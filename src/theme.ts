@@ -66,7 +66,7 @@ export function themeStyle(p:ThemePrefs):Record<string,string>{
   '--danger':'#ac5f68','--danger-soft':'#f4dee1','--warning':'#a87935','--warning-soft':'#f4e8d2',
   '--shadow-card':'none',
   '--shadow-lift':'0 10px 28px rgba(64,50,74,.12)',
-  // 像素风选框/图标：纯黑白灰，不随主题着色。
+  // 默认控件色；主题包可覆盖对应变量。
   '--pixel-ink':'#2f2c33','--pixel-paper':'#f7f5f2',
   '--pixel-shadow':'rgba(47,44,51,.22)',
  }

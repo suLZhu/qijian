@@ -522,16 +522,12 @@ html,body,#root{
   box-shadow:none!important;
 }
 
-/* 开关只保留极简黑白，不使用主题色。 */
+/* 默认使用当前强调色，主题包可覆盖。 */
 .shell input[type="checkbox"],
 .shell input[type="radio"]{
-  accent-color:#222!important;
+  accent-color:var(--accent,#222)!important;
 }
-.shell .tray-switch,
-.shell .memory-auto-switch input+span,
-.shell .switch-track{
-  filter:grayscale(1)!important;
-}
+
 
 
 /* 6.2 页面层级结构统一：一级 / 二级 / 三级只允许一个页头。 */

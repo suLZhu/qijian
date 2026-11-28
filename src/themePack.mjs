@@ -1,4 +1,5 @@
 import { readZip, bytesToDataUrl } from './zip.mjs'
+import { setThemeIcons } from './themeIconStore.mjs'
 // 美化包（Theme Pack）格式 v1（向后兼容，现已升级为全局主题）。
 // 一个包可统一控制整 App 壁纸 / 页面背景 / surface / 控件 / 按钮 / 图标语义色 / 字体 / 聊天气泡。
 // 旧包仍可继续导入；未提供的新 token 会从 accent / surface / field 等基础色自动继承。
@@ -28,7 +29,7 @@ export const PACK_TOKEN_KEYS = [
   'icon','iconMuted','iconAccent','iconOk','iconWarning','iconDanger',
   'buttonPrimary','buttonPrimaryText','buttonSecondary','buttonSecondaryText','buttonSecondaryBorder','buttonDanger','buttonDangerText',
 ]
-export const PACK_ICON_KEYS = ['world', 'chat', 'mcp', 'skill', 'memory', 'settings', 'assistant', 'models', 'appearance', 'workspace', 'system']
+export const PACK_ICON_KEYS = ["home", "chat", "user", "settings", "clock", "memory", "grid", "calendar", "coffee", "photo", "music", "ledger", "book", "plus", "sun", "star", "flower", "list", "palette", "plug", "chart", "sparkles", "folder", "shield", "info", "back", "chevron-right", "chevron-down", "chevron-up", "close", "edit", "trash", "eye", "eye-off", "arrow-up", "arrow-down", "switch", "share", "test", "search", "minus", "file", "warning", "mail", "lock", "check", "more", "video", "copy", "refresh", "emoji", "menu", "mic", "stop", "send", "world", "mcp", "skill", "assistant", "models", "appearance", "workspace", "system"]
 export const PACK_BUBBLE_STYLES = ['soft', 'outlined', 'bare', 'letter', 'frame', 'glass', 'comic', 'note', 'quill', 'pixel']
 
 const isColor = (v) => typeof v === 'string' && /^(#[0-9a-f]{3,8}|rgba?\(|hsla?\(|var\()/i.test(v.trim())
@@ -176,14 +177,13 @@ const PACK_VAR_NAMES=[
 ]
 export function applyPackVars(pack){
   const root=globalThis.document?.documentElement
+  setThemeIcons(pack?.icons)
   if(!root)return
   for(const n of PACK_VAR_NAMES)root.style.removeProperty(n)
   applyPackFont(pack)
   const vars=packCssVars(pack)
-  // React 每次渲染会把主题内联变量写回 .shell，包里的颜色必须用 important 才盖得住，
-  // 否则「美化包」只改了背景、颜色仍是被选中的内置主题。
-  const shellEl=globalThis.document?.querySelector('.qj-preview')
-  for(const [k,v] of Object.entries(vars)){root.style.setProperty(k,v);if(shellEl?.style)shellEl.style.setProperty(k,v,'important')}
+  // 颜色由根节点继承；App 在主题包生效时不再在页面容器覆盖这些变量。
+  for(const [k,v] of Object.entries(vars)) root.style.setProperty(k,v)
   globalThis.document.body?.classList.toggle('has-pack',!!pack)
   // 背景取色是异步的（图片要解码），先铺包自带的 token，取完再覆盖成「跟壁纸走」的配色。
   void applyDerivedPalette(pack)
@@ -321,12 +321,8 @@ export async function applyDerivedPalette(pack) {
   const palette = paletteFromRgb(rgb[0], rgb[1], rgb[2])
   const root = globalThis.document?.documentElement
   if (!root) return null
-  const shell = globalThis.document.querySelector('.qj-preview')
-  for (const [k, v] of Object.entries(palette)) if (k !== 'mode') {
-    root.style.setProperty(k, v)
-    // React 每次渲染都会把主题变量以内联样式写回 .shell，这里用 important 优先级盖住它。
-    if (shell && shell.style) shell.style.setProperty(k, v, 'important')
-  }
+  const explicit = packCssVars(pack)
+  for (const [k, v] of Object.entries(palette)) if (k !== 'mode' && !(k in explicit)) root.style.setProperty(k, v)
   globalThis.document.body?.classList.toggle('pack-dark', palette.mode === 'dark')
   return palette
 }

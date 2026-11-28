@@ -87,7 +87,7 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
       </div>
       {error && <p className="theme-pack-error">{error}</p>}
       {notice && <p className="theme-pack-notice">{notice}</p>}
-      <p className="muted theme-pack-hint">格式见「设置 → 关于栖间 → 使用说明」；一个包可含全局 tokens、整 App background、bubble 与 font。系统功能图标使用统一的本地图片资源，当前极简白底模式下不随主题变色。</p>
+      <p className="muted theme-pack-hint">格式见「设置 → 关于栖间 → 使用说明」；一个包可含全局 tokens、整 App background、bubble 与 font。主题包可提供图标图片；未提供的图标使用默认图标。</p>
     </div>
 
     <div className="theme-fontctl">

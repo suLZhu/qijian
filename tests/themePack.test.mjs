@@ -77,3 +77,11 @@ test('图标支持 data:image，并限制在 400KB 内', () => {
   const huge = 'data:image/png;base64,' + 'A'.repeat(400001)
   assert.equal(normalizeThemePack({ ...valid, icons: { chat: huge } }).icons, undefined)
 })
+
+
+test('主题包支持全部图标名称并忽略未知图标', () => {
+  const pack = normalizeThemePack({ ...valid, icons: { home: 'data:image/png;base64,AAAA', 'chevron-right': 'data:image/png;base64,BBBB', unknown: 'X' } })
+  assert.equal(pack.icons.home, 'data:image/png;base64,AAAA')
+  assert.equal(pack.icons['chevron-right'], 'data:image/png;base64,BBBB')
+  assert.equal(pack.icons.unknown, undefined)
+})
