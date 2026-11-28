@@ -1,4 +1,5 @@
-import { useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { pushBackHandler } from './backStack.mjs'
 import { channelById, SUBSCRIPTION_CHANNELS, blankSubscription, type SubscriptionAccount } from './subscriptionChannels.mjs'
 import { syncVendorProfiles, type Vendor, type VendorModel } from './vendors.mjs'
 import type { ModelProfile } from './resourceBindings.mjs'
@@ -98,6 +99,7 @@ export function SubscriptionAccounts({ vendors, setVendors, setModelProfiles, su
   const [customModel, setCustomModel] = useState('')
   const [modelNote, setModelNote] = useState('')
   const [device, setDevice] = useState<{ userCode: string; url: string; status: string } | null>(null)
+  useEffect(()=>{if(!device&&!menu&&!modelOpen)return;return pushBackHandler(()=>{if(device){deviceCancelledRef.current=true;setDevice(null)}else if(menu)setMenu('');else setModelOpen('');return true})},[device,menu,modelOpen])
   const deviceCancelledRef = useRef(false)
   // 可登录的渠道只有这三家，全部直接列出来；不再做无意义的分类筛选条。
   const rows = ROWS

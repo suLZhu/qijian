@@ -1,4 +1,5 @@
-import { useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { pushBackHandler } from './backStack.mjs'
 import { ASSISTANT_IDS, toAssistantId } from './assistantIdentity'
 import { SoftSelect } from './SoftSelect'
 import { confirmDialog, alertDialog } from './uiDialog'
@@ -32,6 +33,7 @@ export function WorldbookEditor({entries,onChange,personLabel}:{entries:WorldEnt
  const openNew=()=>{clear();setShowForm(true)}
  const closeForm=()=>{clear()}
  const clear=()=>{setShowForm(false);setEditing(null);setTitle('');setKeywords('');setContent('');setAlways(false);setEnabled(true);setBoundCharacters([DEFAULT_PEOPLE[0]]);setUseRegex(false);setCaseSensitive(false);setTarget('system');setPosition('tail');setDepth(4);setPriority(0)}
+ useEffect(()=>showForm?pushBackHandler(()=>{clear();return true}):undefined,[showForm])
  const save=()=>{if(!title.trim()||!content.trim())return;const entry:WorldEntry={id:editing||crypto.randomUUID(),title:title.trim(),keywords:keywords.trim(),content:content.trim(),always,enabled,boundCharacters,useRegex,caseSensitive,scanDepth:4,sticky:0,cooldown:0,delay:0,target,position,depth,priority};onChange(editing?entries.map(e=>e.id===editing?entry:e):[entry,...entries]);clear()}
  const edit=(e:WorldEntry)=>{setShowForm(true);const x=normalize(e,DEFAULT_PEOPLE[0]);setEditing(e.id);setTitle(x.title);setKeywords(x.keywords);setContent(x.content);setAlways(x.always);setEnabled(x.enabled);setBoundCharacters(x.boundCharacters);setUseRegex(x.useRegex);setCaseSensitive(x.caseSensitive);setTarget(x.target);setPosition(x.position);setDepth(x.depth);setPriority(x.priority)}
  const importFile=async(event:ChangeEvent<HTMLInputElement>)=>{const file=event.target.files?.[0];if(!file)return;try{const parsed=JSON.parse(await file.text());const list=Array.isArray(parsed)?parsed:Array.isArray(parsed.entries)?parsed.entries:Array.isArray(parsed.data)?parsed.data:parsed?.entries&&typeof parsed.entries==='object'?Object.values(parsed.entries):null;if(!list)throw new Error('找不到条目数组。请使用本应用导出的 JSON 或包含 entries 数组的世界书 JSON。');const imported=list.map((x:any)=>normalize(x,boundCharacters[0]||DEFAULT_PEOPLE[0])).filter((x:WorldEntry)=>x.title&&x.content).map((x:WorldEntry)=>({...x,id:crypto.randomUUID()}));if(!imported.length)throw new Error('文件里没有可导入的有效条目。');onChange([...imported,...entries]);void alertDialog('已导入 '+imported.length+' 条世界书条目。', '导入完成')}catch(e){void alertDialog('导入失败：'+(e instanceof Error?e.message:'文件格式错误'), '导入失败')}finally{event.target.value=''}}

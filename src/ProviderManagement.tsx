@@ -195,6 +195,8 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   const showKeyManager=section.startsWith('vendor:keys:')
   const activeId=showKeyManager?section.slice('vendor:keys:'.length):(section.startsWith('vendor:')&&!showNew&&!showChoice&&!showSubscription&&!showDefault&&!showCatalog?section.slice('vendor:'.length):'')
   const [tab,setTab]=useState<'config'|'model'>('config')
+  const detailOrigin=useRef('vendor')
+  const subscriptionOrigin=useRef('vendor')
   const [,setPickerOpen]=useState(false)
   const [modelSheetOpen,setModelSheetOpen]=useState(false)
   const [modelSheetQuery,setModelSheetQuery]=useState('')
@@ -300,7 +302,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   const resetEditUI=()=>{setSpecTarget('');setAddedGroupOpen({});setTestState({busy:false,text:''});setSortMode(false);setSelectMode(false);setSelectedVendors([]);setGroupPrompt(false);setGroupDraft('');setCapTest(null);setPickerOpen(false);setModelSheetQuery('');setModelSheetOpen(false);setSheetGroupOpen({});setBatchIds([]);setModelSelectMode(false);setKeyDraftRole('backup');setListState({loading:false,error:''});setCustomModelOpen(false);setModelDraft('');setShowKey(false);setShowBackupKeys(false);setKeyDraft({label:'',value:''});setAddTab('openai');setNewEnabled(true);setNewResponseApi(false)}
   // 返回列表：清掉详情页的临时 UI 状态，页面由 section 决定。
   const backToList=()=>{resetEditUI();onSection('vendor')}
-  const openVendorPage=(id:string)=>{setTab('config');resetEditUI();setShowBackupKeys((vendors.find(v=>v.id===id)?.keys.length||0)>1);onSection('vendor:'+id)}
+  const openVendorPage=(id:string)=>{detailOrigin.current=showCatalog?'vendor:catalog':'vendor';setTab('config');resetEditUI();setShowBackupKeys((vendors.find(v=>v.id===id)?.keys.length||0)>1);onSection('vendor:'+id)}
   const addVendor=(e:FormEvent)=>{
     e.preventDefault()
     const name=newName.trim(),endpoint=newEndpoint.trim()
@@ -308,7 +310,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     const id='custom-'+Math.random().toString(36).slice(2,10)
     const keys=[...(newKey.trim()?[{id:crypto.randomUUID(),label:'主号',value:newKey.trim(),role:'primary' as const}]:[]),...(newMultiKey?newExtraKeys.filter(k=>k.value.trim()).map((k,i)=>({id:k.id,label:k.label.trim()||('备用 '+(i+1)),value:k.value.trim(),role:'backup' as const})):[])]
     commit([...vendors,{id,name,endpoint,apiPath:newApiPath.trim(),modelsPath:'',builtin:false,enabled:newEnabled,group:'',avatar:'',providerType:addTab,apiProtocol:addTab==='claude'?'anthropic':addTab==='google'?'gemini':newResponseApi?'responses':'openai',responseApi:newResponseApi,promptCacheKey:false,keys,models:[],modelOverrides:{}}] as Vendor[])
-    setTab('config');resetEditUI();setShowBackupKeys(true)
+    detailOrigin.current='vendor';setTab('config');resetEditUI();setShowBackupKeys(true)
     setNewName('');setNewKey('');setNewMultiKey(false);setNewExtraKeys([]);setNewEndpoint('');setNewApiPath('');setNewEnabled(true);setNewResponseApi(false)
     onSection('vendor:'+id)
   }
@@ -441,9 +443,28 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   }
   const isList=!showNew&&!showChoice&&!showSubscription&&!showDefault&&!showCatalog&&!showKeyManager&&!active
   useEffect(()=>{
-    if ((!showNew&&!showChoice&&!showSubscription&&!showKeyManager&&!active)||modelSheetOpen||importOpen||specTarget) return
-    return pushBackHandler(()=>{backToList();return true})
-  },[section,modelSheetOpen,importOpen,specTarget])
+    if ((!showNew&&!showChoice&&!showSubscription&&!showKeyManager&&!active)||modelSheetOpen||importOpen||specTarget||capTest||groupPrompt||customModelOpen||modelSelectMode||selectMode||sortMode) return
+    return pushBackHandler(()=>{
+      if(showNew) onSection('vendor:choose')
+      else if(showSubscription) onSection(subscriptionOrigin.current)
+      else if(showKeyManager) onSection('vendor:'+activeId)
+      else if(active){resetEditUI();onSection(detailOrigin.current)}
+      else backToList()
+      return true
+    })
+  },[section,modelSheetOpen,importOpen,specTarget,capTest,groupPrompt,customModelOpen,modelSelectMode,selectMode,sortMode])
+  useEffect(()=>{
+    if(!capTest&&!groupPrompt&&!customModelOpen&&!modelSelectMode&&!selectMode&&!sortMode)return
+    return pushBackHandler(()=>{
+      if(capTest)setCapTest(null)
+      else if(groupPrompt)setGroupPrompt(false)
+      else if(customModelOpen)setCustomModelOpen(false)
+      else if(modelSelectMode){setModelSelectMode(false);setBatchIds([])}
+      else if(selectMode){setSelectMode(false);setSelectedVendors([])}
+      else setSortMode(false)
+      return true
+    })
+  },[capTest,groupPrompt,customModelOpen,modelSelectMode,selectMode,sortMode])
   return <div className="vendor-center">
     {isList&&<>
       <div className="vendor-kelivo-list-head">
@@ -454,7 +475,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
         </div>
       </div>
       <div className="vendor-kelivo-search"><span aria-hidden="true"><IconSearch size={15}/></span><input aria-label="搜索供应商" placeholder="搜索供应商或分组" value={vendorQuery} onChange={e=>setVendorQuery(e.target.value)}/>{!!vendorQuery&&<button type="button" aria-label="清除搜索" onClick={()=>setVendorQuery('')}><IconClose size={15}/></button>}</div>
-      <button type="button" className="qj-row" onClick={()=>onSection('vendor:subscription')}><span>订阅账号</span><small>管理登录、模型与用量</small><i><IconChevronRight size={15}/></i></button>
+      <button type="button" className="qj-row" onClick={()=>{subscriptionOrigin.current='vendor';onSection('vendor:subscription')}}><span>订阅账号</span><small>管理登录、模型与用量</small><i><IconChevronRight size={15}/></i></button>
       <div className="vendor-kelivo-provider-list" aria-label="供应商列表">
         {(()=>{
           const q=vendorQuery.trim().toLowerCase()
@@ -536,10 +557,10 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
       <section className="vendor-kelivo-sheet vendor-add-choice" role="dialog" aria-modal="true" aria-label="添加供应商" onClick={e=>e.stopPropagation()}>
         <header className="vendor-add-head"><button type="button" aria-label="关闭" onClick={backToList}><IconClose size={15}/></button><b>添加供应商</b><span aria-hidden="true"/></header>
         <button type="button" className="qj-row" onClick={()=>{setNewName('OpenAI 兼容');setNewEndpoint('');onSection('vendor:add')}}><span>API 供应商</span><small>中转或国内模型接口</small><i><IconChevronRight size={15}/></i></button>
-        <button type="button" className="qj-row" onClick={()=>onSection('vendor:subscription')}><span>订阅账号</span><small>登录并查看订阅用量</small><i><IconChevronRight size={15}/></i></button>
+        <button type="button" className="qj-row" onClick={()=>{subscriptionOrigin.current='vendor:choose';onSection('vendor:subscription')}}><span>订阅账号</span><small>登录并查看订阅用量</small><i><IconChevronRight size={15}/></i></button>
       </section>
     </div>}
-    {showSubscription&&<section className="vendor-subscription-page"><button type="button" className="qj-row" onClick={backToList}><span>返回供应商</span><i><IconChevronRight size={15}/></i></button>{subscriptionPage}</section>}
+    {showSubscription&&<section className="vendor-subscription-page"><button type="button" className="qj-row" onClick={()=>onSection(subscriptionOrigin.current)}><span>返回供应商</span><i><IconChevronRight size={15}/></i></button>{subscriptionPage}</section>}
     {showCatalog&&<><ModelCatalogPage vendors={vendors} onBack={backToList} onOpenVendor={id=>{openVendorPage(id);setTab('model')}}/></>}
 
     {showDefault&&<DefaultModelPage profiles={modelProfiles} vendors={vendors} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId} onBack={backToList}/>}
@@ -603,10 +624,10 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
       </section>
     </div>}
 
-    {showNew&&<div className="vendor-kelivo-sheet-overlay vendor-add-overlay" role="presentation" onClick={backToList}>
+    {showNew&&<div className="vendor-kelivo-sheet-overlay vendor-add-overlay" role="presentation" onClick={()=>onSection('vendor:choose')}>
       <section className="vendor-kelivo-sheet vendor-add-sheet" role="dialog" aria-modal="true" aria-label="添加供应商" onClick={e=>e.stopPropagation()}>
         <div className="vendor-kelivo-sheet-grip"/>
-        <header className="vendor-add-head"><button type="button" aria-label="关闭" onClick={backToList}><IconClose size={15}/></button><b>添加供应商</b><span aria-hidden="true"/></header>
+        <header className="vendor-add-head"><button type="button" aria-label="返回" onClick={()=>onSection('vendor:choose')}><IconClose size={15}/></button><b>添加供应商</b><span aria-hidden="true"/></header>
         <div className="vendor-add-tabs" role="tablist" aria-label="供应商类型">
           {([['openai','OpenAI'],['google','Google'],['claude','Claude']] as const).map(([id,label])=>(
             <button type="button" key={id} role="tab" aria-selected={addTab===id} className={addTab===id?'active':''} onClick={()=>{

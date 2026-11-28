@@ -13,7 +13,7 @@ import { IconBook, IconPlug, IconBack, IconChevronRight, IconClose, IconHome, Ic
 import { settingItems, settingTabs, assistantSettingTabs } from './layout/sections'
 import { SoftSelect } from './SoftSelect'
 import { confirmDialog } from './uiDialog'
-import { pushBackHandler } from './backStack.mjs'
+import { pushBackHandler, handleBack } from './backStack.mjs'
 import { RoomWidgets } from './RoomWidgets'
 
 type View = 'home' | 'chat' | 'room' | 'settings' | 'theme' | 'profile'
@@ -246,6 +246,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if(drawer){setDrawer(false);return true}
     if(section){setSection(null);return true}
     if(view==='profile'){go(profileReturn.current);return true}
+    if(view==='theme'){go('settings');return true}
     if(view!=='home'){go('home');return true}
     return false
   } })
@@ -257,12 +258,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     <div className="qj-status" aria-hidden="true" />
     <header className="qj-topbar">
       {(view === 'chat' || view === 'home') ? <button className="qj-icon" aria-label="打开侧边栏" onClick={() => setDrawer(true)}><IconMenu size={18}/></button> :
-       <button className="qj-icon" aria-label="返回" onClick={() => {
-         if (section) setSection(null)
-         else if (view === 'theme') go('settings')
-         else if (view === 'profile') go(profileReturn.current)
-         else go('home')
-       }}><IconBack size={18}/></button>}
+       <button className="qj-icon" aria-label="返回" onClick={() => { handleBack() }}><IconBack size={18}/></button>}
       {view === 'chat' ? <button className="qj-chat-identity" aria-label="查看当前助手详情" onClick={() => go('profile')}><span className="qj-avatar">{avatar(person)}</span><span className="qj-top-title"><strong>{title}</strong><small>{activeConversation?.title||'新对话'}</small></span></button> : <div className="qj-top-title"><strong>{title}</strong></div>}
       {view === 'chat' && <div className="qj-chat-switch" aria-label="快速切换聊天助手">
         {people.map(p => <button key={p} className={p === person ? 'selected' : ''} onClick={() => setPerson(p)} aria-pressed={p === person}>{displayName(p)}</button>)}
