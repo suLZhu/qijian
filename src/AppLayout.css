@@ -160,3 +160,10 @@
 .qj-settings-assistant{display:flex;align-items:center;gap:12px;padding:10px 0;margin-bottom:10px;border-bottom:1px solid var(--qj-line)}
 .qj-settings-assistant>span{flex:none;white-space:nowrap;font-size:13px}
 .qj-settings-assistant>.soft-select{flex:1;min-width:0}
+
+/* 设置分组的二级页面横向切换，助手选择只出现在按助手配置的内容中。 */
+.qj-settings-tabs{display:flex;align-items:stretch;gap:0;overflow-x:auto;overscroll-behavior-x:contain;border-bottom:1px solid var(--qj-line);margin:0 0 16px;scrollbar-width:none}
+.qj-settings-tabs::-webkit-scrollbar{display:none}
+.qj-settings-tabs button{flex:0 0 auto;min-height:44px;padding:0 16px;background:transparent;border:0;border-bottom:2px solid transparent;border-radius:0;color:inherit;font:inherit;white-space:nowrap;cursor:pointer}
+.qj-settings-tabs button.active{border-bottom-color:currentColor;font-weight:600}
+.qj-settings-tabs button:focus-visible{outline:2px solid currentColor;outline-offset:-3px}

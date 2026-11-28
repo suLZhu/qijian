@@ -391,7 +391,7 @@ const settingTabs: Record<string,string[]> = {
   '供应商与订阅':['中转','订阅账号'],
   '模型功能':['聊天模型','模型目录','生图','视频','语音','听觉'],
   '聊天与消息':['聊天展示','上下文','信息注入'],
-  '世界书与 MCP':['MCP','世界书','SKILL'],
+  '世界书与 MCP':['世界书','MCP','SKILL'],
   '主动任务':['定时任务','自主生活'],
   '数据与连接':['备份与恢复','可选云同步'],
   '诊断与维护':['请求诊断','工具看板','缓存'],
@@ -399,5 +399,5 @@ const settingTabs: Record<string,string[]> = {
 function SettingsContent({section,selected,onSelect,render}:{section:string;selected:string;onSelect:(v:string)=>void;render:(v:string)=>ReactNode}){
   const tabs=settingTabs[section]||[section]
   const current=tabs.includes(selected)?selected:tabs[0]
-  return <>{tabs.length>1&&<SoftSelect ariaLabel={section} value={current} options={tabs.map(value=>({value,label:value}))} onChange={onSelect}/>}<div key={current}>{render(current)}</div></>
+  return <>{tabs.length>1&&<nav className="qj-settings-tabs" aria-label={section+'分类'}>{tabs.map(tab=><button key={tab} type="button" className={tab===current?'active':''} aria-current={tab===current?'page':undefined} onClick={()=>onSelect(tab)}>{tab}</button>)}</nav>}<div key={current}>{render(current)}</div></>
 }
