@@ -1,0 +1,1 @@
+export function worldEntryMatches(entry: { enabled?: boolean; always?: boolean; scanDepth?: number; keywords?: string; useRegex?: boolean; caseSensitive?: boolean }, text: string, history: Array<{ content?: string }>): boolean

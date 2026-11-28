@@ -13,6 +13,7 @@ import { DEFAULT_THEME,themeStyle,type ThemePrefs,type CustomAssets,type PersonA
 import { LEGACY_ASSISTANTS, DEFAULT_DISPLAY_NAMES, migrateLocalStorage, toAssistantId, type AssistantRecord } from './assistantIdentity'
 import { CharacterSettings, blankCard, type CharacterCard } from './CharacterSettings'
 import type { WorldEntry } from './WorldbookEditor'
+import { worldEntryMatches } from './worldbookMatch.mjs'
 const WorldbookEditor = lazy(() => import('./WorldbookEditor').then(module => ({ default: module.WorldbookEditor })))
 import { enabledSkillsBlock, loadSkills, parseSkillMarkdown } from './skills.mjs'
 import { loadDiagLogs, formatDiagSummary, appendDiagLog, saveDiagLogs, buildDiagSnapshot } from './requestDiag.mjs'
@@ -1277,22 +1278,7 @@ export default function App() {
     const priorHistory = pendingUserId ? convHistory.filter(m => m.id !== pendingUserId && m.id !== pendingReplyId) : convHistory
     const history = options.historyEndIndex!=null ? convHistory.slice(0,Math.max(0,options.historyEndIndex)) : priorHistory
     const card = characters[target]
-    const messageCount=history.length+1
-    const runtimeKey='ai-home.worldbookRuntime.'+target
-    let runtime:Record<string,{activeUntil?:number;cooldownUntil?:number}>={};try{runtime=JSON.parse(localStorage.getItem(runtimeKey)||'{}')}catch{}
-    const matched:WorldEntry[]=[]
-    for(const entry of worldEntries.filter(e=>e.enabled&&isWorldEntryBound(e,target))){
-      const scanText=[text,...history.slice(-(entry.scanDepth||4)).reverse().map(m=>m.content)].join('\n')
-      const state=runtime[entry.id]||{}
-      const stickyActive=messageCount<=(state.activeUntil||0)
-      const inCooldown=messageCount<=(state.cooldownUntil||0)
-      const keywordHit=entry.keywords.split(/[,，、\n]/).map(k=>k.trim()).filter(Boolean).some(k=>{if(entry.useRegex){try{return new RegExp(k,entry.caseSensitive?'u':'iu').test(scanText)}catch{return false}}return entry.caseSensitive?scanText.includes(k):scanText.toLowerCase().includes(k.toLowerCase())})
-      if(stickyActive){matched.push(entry);continue}
-      if(messageCount<(entry.delay||0)||inCooldown||(!entry.always&&!keywordHit))continue
-      matched.push(entry)
-      runtime[entry.id]={activeUntil:messageCount+(entry.sticky||0),cooldownUntil:messageCount+(entry.cooldown||0)}
-    }
-    try{localStorage.setItem(runtimeKey,JSON.stringify(runtime))}catch{}
+    const matched=worldEntries.filter(entry=>isWorldEntryBound(entry,target)&&worldEntryMatches(entry,text,history))
     matched.sort((a,b)=>(b.priority||0)-(a.priority||0))
     const systemWorldTop=takeWithinBudget(
       matched.filter(e=>e.target==='system'&&e.position==='top').map(e=>'['+clipContextText(e.title,120)+']\n'+clipContextText(e.content,1800)),

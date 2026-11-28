@@ -1740,6 +1740,7 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .shell .world-editor .world-switch-row input:checked{background:var(--accent,#8b593b)!important}
 .shell .world-editor .world-switch-row input::after{content:"";position:absolute;width:16px;height:16px;left:3px;top:3px;border-radius:50%;background:#fff;transition:transform .15s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
 .shell .world-editor .world-switch-row input:checked::after{transform:translateX(16px)}
+.world-trigger-setting{display:flex;flex-direction:column;gap:5px}.world-trigger-setting b{font-size:12.5px}.world-trigger-setting small,.world-match-options{font-size:11px;line-height:1.5;color:var(--muted,#858b82)}.world-match-options summary{cursor:pointer;padding:6px 0}
 .world-bound-roles{display:flex;flex-direction:column;gap:6px;margin-top:14px}
 .world-bound-roles .soft-select{width:100%}
 .world-bound-roles .soft-select>button.soft-select-trigger{width:100%}
