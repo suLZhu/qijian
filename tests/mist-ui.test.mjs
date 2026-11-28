@@ -119,7 +119,7 @@ test('Mist 顶栏保留 Android 状态栏安全区与可点击热区', () => {
 })
 
 test('供应商多 Key 新建与独立管理页可用', () => {
-  const app = read('src/App.tsx')
+  const app = read('src/ProviderManagement.tsx')
   assert.match(app, /newMultiKey&&/)
   assert.match(app, /vendor-new-keys/)
   assert.match(app, /vendor-key-manager-row/)
@@ -127,7 +127,7 @@ test('供应商多 Key 新建与独立管理页可用', () => {
 })
 
 test('供应商列表与新增和密钥管理页面分离', () => {
-  const app = read('src/App.tsx')
+  const app = read('src/ProviderManagement.tsx')
   assert.match(app, /onSection\('vendor:add'\)/)
   assert.match(app, /aria-label="添加供应商"/)
   assert.match(app, /vendor:subscription/)
