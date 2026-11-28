@@ -71,7 +71,7 @@ function MediaForm({mode,vendors}:{mode:Mode;vendors:Vendor[]}) {
     }catch(e){setNotice(controller.signal.aborted?'已停止等待，供应商任务可能仍在执行':e instanceof Error?e.message:'请求失败')}
     finally{clearTimeout(timer);active.current=null;setBusy(false)}
   }
-  return <fieldset><legend>{modes[mode][0]} · OpenAI 兼容 API</legend>
+  return <fieldset className="settings-form"><legend>{modes[mode][0]} · OpenAI 兼容 API</legend>
     <label>供应商<select disabled={busy} value={cfg.vendor} onChange={e=>setCfg({...cfg,vendor:e.target.value,model:''})}><option value="">请选择</option>{vendors.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
     <label>模型<input disabled={busy} list="media-models" value={cfg.model} onChange={e=>setCfg({...cfg,model:e.target.value})}/></label><datalist id="media-models">{vendor?.models.map(m=><option key={m.id} value={m.id}/>)}</datalist>
     {mode==='audio'&&<label>音色<input value={cfg.voice} onChange={e=>setCfg({...cfg,voice:e.target.value})}/></label>}

@@ -1,0 +1,16 @@
+/* 设置表单共用布局；颜色由当前主题变量提供。 */
+.settings-form{display:flex;flex-direction:column;gap:0;min-width:0;margin:0;padding:0;border:0;background:transparent;color:var(--ink,#292d28)}
+.settings-form>legend{padding:0 2px 10px;font-size:14px;font-weight:600}
+.settings-form>label,.settings-form>form,.settings-form>div:not([role]),.settings-form>details{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;padding:10px 2px;border-bottom:1px solid var(--line,#e7e7e7);font-size:13px}
+.settings-form>label:has(textarea){align-items:stretch;flex-direction:column}
+.settings-form>label:has(input[type=checkbox]){justify-content:flex-start}
+.settings-form label>input:not([type=checkbox]):not([type=file]),.settings-form label>select,.settings-form label>textarea{min-width:0;max-width:65%;min-height:36px;padding:6px 8px;border:1px solid var(--line,#dedede);border-radius:var(--radius,6px);background:var(--surface,#fff);color:var(--ink,#292d28);font:inherit}
+.settings-form label>textarea{max-width:none;width:100%;min-height:80px;resize:vertical}
+.settings-form input[type=file]{max-width:65%;min-width:0;font:inherit}
+.settings-form>button,.settings-form>form button{align-self:flex-start;min-height:40px;margin:8px 0;padding:8px 14px;border:1px solid var(--line,#dedede);border-radius:var(--radius,6px);background:var(--surface,#fff);color:var(--ink,#292d28);font:inherit}
+.settings-form>button:active,.settings-form>form button:active{box-shadow:var(--selection-shadow,0 2px 9px #0002)}
+.settings-form>button:disabled{opacity:.45;cursor:not-allowed}
+.settings-form>p{margin:10px 2px;color:var(--muted,#858b82);font-size:12px;line-height:1.6}
+.settings-form details>summary{cursor:pointer}
+.settings-form details[open]{align-items:stretch;flex-direction:column}
+.settings-form details input,.settings-form details select{max-width:100%;min-height:36px}

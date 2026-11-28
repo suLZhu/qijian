@@ -120,7 +120,7 @@ export function HearingSettings({vendors,person,onUse}:{vendors:Vendor[];person:
       clearTimeout(timer);active.current=null;setBusy(false)
     }
   }
-  return <fieldset><legend>听觉</legend>
+  return <fieldset className="settings-form"><legend>听觉</legend>
     <label><input type="checkbox" checked={enabled} disabled={busy||recording||starting||sentinelActive} onChange={e=>setEnabled(e.target.checked)}/>启用当前助手的听觉</label>
     <label>供应商<select disabled={busy||sentinelActive} value={cfg.vendor} onChange={e=>setCfg({...cfg,vendor:e.target.value})}><option value="">请选择</option>{available.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
     <label>听觉模式<select disabled={busy||recording||starting||sentinelActive} value={cfg.mode} onChange={e=>{const mode=e.target.value==='understand'?'understand':'transcribe';setCfg({...cfg,mode,model:mode==='transcribe'?'whisper-1':'',path:mode==='transcribe'?'audio/transcriptions':'chat/completions'});setResult('')}}><option value="transcribe">语音转文字</option><option value="understand">音频内容理解</option></select></label>
