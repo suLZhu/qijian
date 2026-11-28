@@ -1,6 +1,7 @@
 // 记忆的三种可视化：星空 / 花园 / 日记本，外加原来的列表。
 // 只负责画和点开详情；状态变更仍交给 MemoryGovernancePanel 的 transition。
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { pushBackHandler } from './backStack.mjs'
 import './MemoryViews.css'
 import { IconStar, IconFlower, IconBook, IconList, IconClose, type IconComponent } from './icons'
 import {
@@ -60,6 +61,7 @@ function MemoryRecordSheet({ record, onClose, onTransition }: {
   onTransition: (record: MemoryRecord, lifecycle: MemoryLifecycle) => Promise<boolean>
 }) {
   const [busy, setBusy] = useState('')
+  useEffect(() => pushBackHandler(() => { if (!busy) onClose(); return true }), [busy, onClose])
   async function act(lifecycle: MemoryLifecycle) {
     if (busy) return
     setBusy(lifecycle)

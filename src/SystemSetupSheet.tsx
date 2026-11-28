@@ -2,6 +2,7 @@
 // 原生桥没有或全部就绪时不显示；用户点「稍后」只在本次会话隐藏，下次启动还会提醒。
 import { useEffect, useState } from 'react'
 import './SystemSetup.css'
+import { pushBackHandler } from './backStack.mjs'
 import { readSystemCapabilities, registerSystemHandlers, openSystemSetting, systemBridgeAvailable } from './nativeSystem.mjs'
 import { normalizeCapabilities } from './systemCapabilities.mjs'
 import { missingSetupRows } from './systemSetup.mjs'
@@ -31,6 +32,9 @@ export function SystemSetupSheet({ active }: { active: boolean }) {
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [active])
+
+  const visible = !!(active && !dismissed && ready && caps && missingSetupRows(caps).length)
+  useEffect(() => visible ? pushBackHandler(() => { setDismissed(true); return true }) : undefined, [visible])
 
   if (!active || dismissed || !ready || !caps) return null
   const missing = missingSetupRows(caps)

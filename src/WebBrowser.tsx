@@ -1,5 +1,7 @@
 // App 内置浏览器：助手调用 open_web_page 时弹出，用户随时可以关掉。
 // 用 iframe 做内嵌；部分站点禁止被 iframe 嵌入，底部提供「在浏览器打开」兜底。
+import { useEffect } from 'react'
+import { pushBackHandler } from './backStack.mjs'
 import './WebBrowser.css'
 import { openNativeWebView } from './nativeSystem.mjs'
 import { IconClose } from './icons'
@@ -7,6 +9,7 @@ import { IconClose } from './icons'
 export type WebPage = { url: string; title?: string }
 
 export function WebBrowser({ page, onClose }: { page: WebPage | null; onClose: () => void }) {
+  useEffect(() => page ? pushBackHandler(() => { onClose(); return true }) : undefined, [page, onClose])
   if (!page) return null
   let host = ''
   try { host = new URL(page.url).hostname } catch { host = page.url }

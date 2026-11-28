@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { IconCheck, IconChevronDown } from './icons'
+import { pushBackHandler } from './backStack.mjs'
 
 export type SoftOption = { value: string; label: string; disabled?: boolean }
 
@@ -19,17 +20,18 @@ export function SoftSelect({ value, options, onChange, ariaLabel, className = ''
   const ref = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    if (!open) return
+    if (!open || disabled) return
+    const unregister = pushBackHandler(() => { setOpen(false); triggerRef.current?.focus(); return true })
     const close = (e: PointerEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false)
     }
     const keydown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); setOpen(false); triggerRef.current?.focus() }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); triggerRef.current?.focus() }
     }
     document.addEventListener('pointerdown', close)
     document.addEventListener('keydown', keydown)
-    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', keydown) }
-  }, [open])
+    return () => { unregister(); document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', keydown) }
+  }, [open, disabled])
   const current = options.find(o => o.value === value)
   return <div ref={ref} className={'soft-select' + (className ? ' ' + className : '')}>
     <button ref={triggerRef} type="button" className="soft-select-trigger" aria-label={ariaLabel} aria-haspopup="listbox" aria-expanded={open && !disabled} disabled={disabled}

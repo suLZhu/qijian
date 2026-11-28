@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import './RoomWidgets.css'
 import { apiFetch } from './apiBase.mjs'
 import { confirmDialog } from './uiDialog'
+import { pushBackHandler } from './backStack.mjs'
 import { IconCheck, IconChevronRight, IconClose, IconEdit, IconGrid, IconMinus, IconPlus, IconSparkles, IconTrash, type IconComponent } from './icons'
 
 export type WidgetType = 'custom' | 'checklist' | 'note' | 'counter'
@@ -188,6 +189,8 @@ function WidgetSheet({ widget, onClose, onSaved }: { widget: RoomWidget; onClose
     const saved = await flushCustom()
     if (saved) onClose()
   }
+
+  useEffect(() => pushBackHandler(() => { void closeSheet(); return true }), [flushCustom, onClose])
 
   async function rename() {
     const nextTitle = title.trim()
