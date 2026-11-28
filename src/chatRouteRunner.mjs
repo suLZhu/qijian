@@ -7,6 +7,7 @@
 // 正文已经写出后不会再回头换线路，避免聊天窗口出现两遍答案。
 
 import { subscriptionChatResponse } from './subscriptionChatResponse.mjs'
+import { providerChatResponse } from './providerProtocols.mjs'
 import { isSubscriptionProtocol } from './server/subscriptionChat.mjs'
 import { chatRequestUrl, isRetryableKeyStatus } from './vendors.mjs'
 import { injectTimeContext } from './timeContext.mjs'
@@ -24,7 +25,7 @@ export function normalizeChatRoutes(raw) {
     .map((r) => ({
       routeId: str(r.routeId) || 'route',
       source: r.source === 'subscription' ? 'subscription' : 'api',
-      protocol: str(r.subscriptionProtocol), accountId: str(r.subscriptionAccountId),
+      protocol: str(r.subscriptionProtocol), providerProtocol: str(r.providerProtocol), accountId: str(r.subscriptionAccountId),
       label: str(r.label) || str(r.routeId) || '线路',
       endpoint: str(r.endpoint),
       chatUrl: str(r.chatUrl),
@@ -82,7 +83,7 @@ export async function runRouteChat({
           ? await subscriptionChatResponse({
               subscriptionProtocol: r.protocol, subscriptionAccountId: r.accountId, apiKey: keys[ki], body: payload,
             }, { signal, propagateNetworkFailure: true }, subscriptionFetchImpl)
-          : await fetchImpl(target, {
+          : r.providerProtocol ? await providerChatResponse({protocol:r.providerProtocol,endpoint:r.endpoint||r.chatUrl,apiKey:keys[ki],body:payload},{signal,propagateNetworkFailure:true},fetchImpl) : await fetchImpl(target, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + keys[ki] },
           body: JSON.stringify(payload),

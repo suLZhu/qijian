@@ -55,6 +55,7 @@ import { parseSearchResults } from './webSearch.mjs'
 import { injectTimeContext } from './timeContext.mjs'
 import { readKeyCandidates, isRetryableKeyStatus } from './vendors.mjs'
 import { subscriptionOperations } from './subscriptionOperations.mjs'
+import { fetchProviderModels } from './providerModels.mjs'
 import { runRouteChat } from './chatRouteRunner.mjs'
 import { ensureMcpSchema, listMcpServices, boundMcpIds, replaceMcpBindings, boundMcpService, deleteMcpService } from './server/mcpStore.mjs'
 import { exportMcpBackup, restoreMcpBackup } from './server/mcpBackup.mjs'
@@ -478,15 +479,10 @@ const apiServer = createServer(async (req, res) => {
       const customModelsUrl = String(b.modelsUrl || '').trim()
       const target = /^https?:\/\//i.test(customModelsUrl)
         ? customModelsUrl
-        : /\/v1$/.test(raw) ? raw + '/models' : raw + '/v1/models'
+        : b.accountType !== 'subscription' && b.providerProtocol === 'gemini' ? raw.replace(/\/models$/,'') + '/models' : /\/v1$/.test(raw) ? raw + '/models' : raw + '/v1/models'
       const fetchModels = b.accountType === 'subscription' ? subscriptionFetch : directFetch
-      const upstream = await fetchModels(target, { headers: { Authorization: `Bearer ${apiKey}` }, redirect: 'error', signal: AbortSignal.timeout(15000) })
-      const text = await upstream.text()
-      if (!upstream.ok) return send(res, 502, { error: `上游返回 HTTP ${upstream.status}${text ? ' · ' + text.slice(0, 180) : ''}` })
-      let data; try { data = JSON.parse(text) } catch { return send(res, 502, { error: '上游返回的不是合法 JSON' }) }
-      const ids = (Array.isArray(data?.data) ? data.data : []).map(m => m?.id).filter(x => typeof x === 'string' && x)
-      if (!ids.length) return send(res, 502, { error: '接口响应正常，但未返回可用模型列表' })
-      return send(res, 200, { models: ids })
+      const models = await fetchProviderModels({target,apiKey,protocol:b.accountType === 'subscription' ? '' : b.providerProtocol,fetchImpl:fetchModels,signal:AbortSignal.timeout(15000)})
+      return send(res, 200, { models })
     } catch (error) {
       const msg = error?.name === 'TimeoutError' || error?.name === 'AbortError' ? '请求上游超时' : (error?.cause?.code || error?.message || '请求失败')
       return send(res, 502, { error: '无法连接该接口：' + msg })
@@ -525,9 +521,10 @@ const apiServer = createServer(async (req, res) => {
       // 线路模式：前端给同一个逻辑模型配了多条线路时，走共享执行器
       // （主线路优先 → 只对网络/超时/429/部分 5xx 自动 fallback → 最多 3 次）。
       // 没有 routes 时沿用下面的老链路，多 KEY 行为与旧客户端完全一致。
-      if (Array.isArray(b.routes) && b.routes.length) {
+      if ((Array.isArray(b.routes) && b.routes.length) || b.providerProtocol) {
+        const routes = Array.isArray(b.routes) && b.routes.length ? b.routes : [{routeId:'provider',label:'供应商',source:'api',endpoint:b.endpoint,chatUrl:b.chatUrl,providerProtocol:b.providerProtocol,apiKeys:readKeyCandidates(b)}]
         const result = await runRouteChat({
-          routes: b.routes, timeEnabled: b.timeEnabled, body: b.body, timeZone: b.timeZone,
+          routes, timeEnabled: b.timeEnabled, body: b.body, timeZone: b.timeZone,
           signal: controller.signal, fetchImpl: directFetch, subscriptionFetchImpl: subscriptionFetch,
         })
         if (!result.ok) {

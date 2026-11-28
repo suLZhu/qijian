@@ -10,6 +10,7 @@ import { createDecipheriv } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
+import { createServer as createHttpServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -395,4 +396,52 @@ test('服务器停用旧账本和日记接口，不删除已保存数据',async(
     for(const path of ['/api/diary','/api/ledger']) assert.equal((await fetch(BASE+path,{headers})).status,404)
     assert.equal(db.prepare('SELECT body FROM diary_entries WHERE id=?').get(id).body,'保留')
   } finally {db.prepare('DELETE FROM diary_entries WHERE id=?').run(id);db.close()}
+})
+
+test('服务器 Responses 供应商走直连并返回真实流式内容',async t=>{
+  let received
+  const upstream=createHttpServer(async(req,res)=>{
+    let text='';for await(const chunk of req)text+=chunk
+    received={url:req.url,authorization:req.headers.authorization,body:JSON.parse(text)}
+    res.writeHead(200,{'Content-Type':'text/event-stream'})
+    res.end('data: '+JSON.stringify({type:'response.output_text.delta',delta:'服务器测试'})+'\n\n'+'data: '+JSON.stringify({type:'response.completed',response:{usage:{input_tokens:2,output_tokens:3,total_tokens:5}}})+'\n\n')
+  })
+  await new Promise(resolve=>upstream.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>{upstream.closeAllConnections();upstream.close(resolve)}))
+  const token=(await login()).body.token
+  const response=await fetch(BASE+'/api/chat',{method:'POST',signal:AbortSignal.timeout(5000),headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({endpoint:'http://127.0.0.1:'+upstream.address().port+'/v1',apiKey:'fake',providerProtocol:'responses',timeEnabled:false,body:{model:'test',messages:[{role:'user',content:'你好'}],stream:true}})})
+  assert.equal(response.status,200);assert.match(await response.text(),/服务器测试/);assert.equal(received.url,'/v1/responses');assert.equal(received.authorization,'Bearer fake');assert.equal(received.body.input[0].content[0].text,'你好')
+})
+
+test('服务器 Claude 供应商目录与聊天使用原生协议直连',async t=>{
+  const requests=[]
+  const upstream=createHttpServer(async(req,res)=>{
+    let text='';for await(const chunk of req)text+=chunk
+    requests.push({url:req.url,key:req.headers['x-api-key'],version:req.headers['anthropic-version'],body:text?JSON.parse(text):null})
+    if(req.url==='/v1/models'){res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({data:[{id:'claude-test'}]}));return}
+    res.writeHead(200,{'Content-Type':'text/event-stream'})
+    res.end('event: content_block_delta\ndata: '+JSON.stringify({type:'content_block_delta',delta:{type:'text_delta',text:'Claude 可用'}})+'\n\n'+'event: message_stop\ndata: '+JSON.stringify({type:'message_stop'})+'\n\n')
+  })
+  await new Promise(resolve=>upstream.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>{upstream.closeAllConnections();upstream.close(resolve)}))
+  const token=(await login()).body.token,headers={Authorization:'Bearer '+token,'Content-Type':'application/json'},endpoint='http://127.0.0.1:'+upstream.address().port+'/v1'
+  const model=await fetch(BASE+'/api/models',{method:'POST',headers,body:JSON.stringify({endpoint,apiKey:'fake',providerProtocol:'anthropic'})})
+  assert.equal(model.status,200);assert.deepEqual((await model.json()).models,['claude-test'])
+  const chat=await fetch(BASE+'/api/chat',{method:'POST',signal:AbortSignal.timeout(5000),headers,body:JSON.stringify({endpoint,apiKey:'fake',providerProtocol:'anthropic',timeEnabled:false,body:{model:'claude-test',messages:[{role:'user',content:'你好'}],stream:true}})})
+  assert.equal(chat.status,200);assert.match(await chat.text(),/Claude 可用/)
+  assert.deepEqual(requests.map(r=>r.url),['/v1/models','/v1/messages']);assert.ok(requests.every(r=>r.key==='fake'&&r.version==='2023-06-01'));assert.equal(requests[1].body.messages[0].content[0].text,'你好')
+})
+
+test('服务器 Gemini 原生目录与聊天使用直连请求',async t=>{
+ const requests=[]
+ const upstream=createHttpServer(async(req,res)=>{
+  let text='';for await(const chunk of req)text+=chunk
+  requests.push({url:req.url,key:req.headers['x-goog-api-key'],body:text?JSON.parse(text):null})
+  if(req.url==='/v1beta/models'){res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({models:[{name:'models/gemini-test'}]}));return}
+  res.writeHead(200,{'Content-Type':'text/event-stream'});res.end('data: '+JSON.stringify({candidates:[{content:{parts:[{text:'Gemini 可用'}]}}],usageMetadata:{promptTokenCount:3,candidatesTokenCount:2,totalTokenCount:5}})+'\n\n')
+ })
+ await new Promise(resolve=>upstream.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>{upstream.closeAllConnections();upstream.close(resolve)}))
+ const token=(await login()).body.token,headers={Authorization:'Bearer '+token,'Content-Type':'application/json'},endpoint='http://127.0.0.1:'+upstream.address().port+'/v1beta'
+ const models=await fetch(BASE+'/api/models',{method:'POST',headers,body:JSON.stringify({endpoint,modelsUrl:endpoint+'/models',apiKey:'fake',providerProtocol:'gemini'})})
+ assert.equal(models.status,200);assert.deepEqual((await models.json()).models,['gemini-test'])
+ const chat=await fetch(BASE+'/api/chat',{method:'POST',signal:AbortSignal.timeout(5000),headers,body:JSON.stringify({endpoint,apiKey:'fake',providerProtocol:'gemini',timeEnabled:false,body:{model:'gemini-test',messages:[{role:'user',content:'你好'}],stream:true}})})
+ assert.equal(chat.status,200);assert.match(await chat.text(),/Gemini 可用/);assert.ok(requests.every(x=>x.key==='fake'));assert.match(requests[1].url,/streamGenerateContent/);assert.equal(requests[1].body.contents[0].parts[0].text,'你好')
 })

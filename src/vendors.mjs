@@ -28,6 +28,13 @@ const LEGACY_PRESET_MODELS = new Set([
 
 const str = (v) => String(v ?? '').trim()
 
+// 订阅协议不进入供应商适配，旧供应商继续使用原来的兼容接口。
+export function providerProtocolOf(vendor) {
+  if (!vendor || vendor.subscription || vendor.subscriptionChannel || vendor.subscriptionAccountId) return ''
+  if (['responses','anthropic','gemini'].includes(vendor.apiProtocol)) return vendor.apiProtocol
+  return !vendor.apiProtocol && vendor.responseApi ? 'responses' : ''
+}
+
 export const DEFAULT_API_PATH = '/chat/completions'
 
 // 只收相对 Base URL 的路径：'/chat/completions'、'v1/models' 都规范化成开头带 / 的形式。
@@ -57,7 +64,7 @@ export function modelListUrl(vendor) {
   const custom = str(vendor?.modelsPath)
   const suffix = custom
     ? '/' + custom.replace(/^\/+/, '').replace(/\/+$/, '')
-    : /\/v\d+(?:[.-]\w+)?$/i.test(base) ? '/models' : '/v1/models'
+    : vendor?.apiProtocol === 'gemini' || /\/v\d+(?:[.-]\w+)?$/i.test(base) ? '/models' : '/v1/models'
   return joinEndpoint(base, suffix)
 }
 
@@ -204,7 +211,7 @@ export function normalizeVendors(raw) {
       apiPath: str(v.apiPath), modelsPath: str(v.modelsPath),
       builtin: !!preset, enabled: v.enabled !== false, hidden: v.hidden === true,
       group: str(v.group), avatar: str(v.avatar) || preset?.avatar || '',
-      providerType: normalizeProviderType(v.providerType), responseApi: v.responseApi === true,
+      providerType: normalizeProviderType(v.providerType), apiProtocol: ['openai','responses','anthropic','gemini'].includes(v.apiProtocol) ? v.apiProtocol : v.responseApi === true ? 'responses' : 'openai', responseApi: v.responseApi === true,
       promptCacheKey: v.promptCacheKey === true,
       subscription: !!v.subscription, subscriptionChannel: str(v.subscriptionChannel),
       subscriptionAccountId: str(v.subscriptionAccountId),
@@ -327,5 +334,5 @@ export function readKeyCandidates(body) {
 
 // 自定义供应商 / 自定义模型的空白模板。
 export function blankVendor(name = '', endpoint = '') {
-  return { id: 'custom-' + Math.random().toString(36).slice(2, 10), name, endpoint, apiPath: '', modelsPath: '', builtin: false, enabled: true, group: '', avatar: '', providerType: 'openai', responseApi: false, promptCacheKey: false, keys: [], models: [], modelOverrides: {} }
+  return { id: 'custom-' + Math.random().toString(36).slice(2, 10), name, endpoint, apiPath: '', modelsPath: '', builtin: false, enabled: true, group: '', avatar: '', providerType: 'openai', apiProtocol: 'openai', responseApi: false, promptCacheKey: false, keys: [], models: [], modelOverrides: {} }
 }

@@ -169,24 +169,28 @@ function sse(payload) {
 export async function* sseEvents(stream) {
   const decoder = new TextDecoder()
   let buffer = ''
+  function parse(raw) {
+    let event = ''
+    const dataLines = []
+    for (const line of raw.split(/\r?\n/)) {
+      if (line.startsWith('event:')) event = line.slice(6).trim()
+      else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim())
+    }
+    return {event,data:dataLines.join('\n')}
+  }
   for await (const chunk of stream) {
     buffer += typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true })
-    let index
-    while ((index = buffer.indexOf('\n\n')) >= 0) {
-      const raw = buffer.slice(0, index)
-      buffer = buffer.slice(index + 2)
-      let event = ''
-      const dataLines = []
-      for (const line of raw.split('\n')) {
-        if (line.startsWith('event:')) event = line.slice(6).trim()
-        else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim())
-      }
-      const data = dataLines.join('\n')
-      if (data) yield { event, data }
+    let match
+    while ((match = /\r?\n\r?\n/.exec(buffer))) {
+      const raw = buffer.slice(0, match.index)
+      buffer = buffer.slice(match.index + match[0].length)
+      const item = parse(raw)
+      if (item.data) yield item
     }
   }
-  const tail = buffer.trim()
-  if (tail.startsWith('data:')) yield { event: '', data: tail.slice(5).trim() }
+  buffer += decoder.decode()
+  const tail = parse(buffer)
+  if (tail.data) yield tail
 }
 
 function toolCallChunk(tool, index) {

@@ -42,6 +42,7 @@ export type RouteRequestParams = {
   routeId: string
   label: string
   source: 'api' | 'subscription'
+  providerProtocol?: string
   endpoint: string
   chatUrl: string
   apiPath: string

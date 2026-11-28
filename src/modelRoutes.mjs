@@ -9,7 +9,7 @@
 //    优先用 keyId 引用 vendors.keys（现成的安全方案），内联 apiKey 仅作兼容。
 // 4) 本阶段只留计费 / 延迟 / 活动价 / 优先级 / 启用状态的字段，不做自动成本算法。
 
-import { resolveChatAccess } from './vendors.mjs'
+import { resolveChatAccess, providerProtocolOf } from './vendors.mjs'
 
 const str = (v) => String(v ?? '').trim()
 const num = (v, fallback = 0) => {
@@ -217,6 +217,7 @@ export function routeRequestParams(route, vendors = [], fallbackKeys = [], subsc
     label: route.label,
     source,
     subscriptionProtocol: protocol,
+    providerProtocol: source === 'api' ? providerProtocolOf(owner) : '',
     subscriptionAccountId: accountId,
     endpoint: route.baseUrl,
     chatUrl: route.chatUrl,

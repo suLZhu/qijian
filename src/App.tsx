@@ -68,7 +68,7 @@ import { createToolExecutionBudget } from './toolExecutionBudget.mjs'
 import { clipContextText, compactToolSchema, takeWithinBudget } from './contextBudget.mjs'
 import { restoreModelConfigs, emptyBinding, normalizeProfiles, normalizeBindings, normalizePool, isInPool, togglePool, resolveModelConfig, resolveMcpConnections, isWorldEntryBound, toggleWorldEntryBinding, type ModelProfile, type PersonBinding, type ChatPool } from './resourceBindings.mjs'
 // 供应商中心：预置服务商 + 模型多选 + 多 KEY；勾选结果同步进模型预设池。
-import { normalizeVendors, allVendorKeys, resolveChatAccess, chatRequestUrl, type Vendor } from './vendors.mjs'
+import { normalizeVendors, allVendorKeys, resolveChatAccess, chatRequestUrl, providerProtocolOf, type Vendor } from './vendors.mjs'
 // 订阅账号：本地持久化归一化；极简账号登录面板单独放一个文件。
 import { SUBSCRIPTION_STORAGE_KEY, normalizeSubscriptions, type SubscriptionAccount } from './subscriptionChannels.mjs'
 const SubscriptionAccounts = lazy(() => import('./SubscriptionAccounts').then(module => ({ default: module.SubscriptionAccounts })))
@@ -1618,7 +1618,7 @@ export default function App() {
           diagnosticIds.add(snapshot.id)
           saveDiagLogs(localStorage,appendDiagLog(loadDiagLogs(localStorage),snapshot))
         } catch { /* 诊断存储不可用时继续聊天 */ }
-        const chatProxy=()=>apiFetch('/api/chat',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:abortController.signal,body:JSON.stringify({assistantId:target,endpoint:activeModel.endpoint.trim(),chatUrl:activeChatUrl,apiKey:activeApiKey.trim(),apiKeys:apiKeyCandidates,timeZone,timeEnabled:chatPrefs.timeEnabled,body:requestBody,...(subscriptionProtocol?{subscriptionProtocol,subscriptionAccountId}:{}),...(routeMode?{routes:routePlan}:{})})})
+        const chatProxy=()=>apiFetch('/api/chat',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:abortController.signal,body:JSON.stringify({assistantId:target,endpoint:activeModel.endpoint.trim(),chatUrl:activeChatUrl,apiKey:activeApiKey.trim(),apiKeys:apiKeyCandidates,timeZone,timeEnabled:chatPrefs.timeEnabled,body:requestBody,...(subscriptionProtocol?{subscriptionProtocol,subscriptionAccountId}:{}),...(!subscriptionProtocol&&!routeMode&&providerProtocolOf(activeVendor)?{providerProtocol:providerProtocolOf(activeVendor)}:{}),...(routeMode?{routes:routePlan}:{})})})
         if(!upstreamStartedAt){
           preflightFinishedAt=performance.now()
           upstreamStartedAt=preflightFinishedAt
@@ -2110,7 +2110,7 @@ export default function App() {
     if (subscriptionProtocol && isLocalMode() && !nativeHttpStreamAvailable()) throw new Error('订阅模型需要 App 原生网络桥，请用最新 APK 或连接服务器。')
     if (!routeMode && !subscriptionProtocol && (!activeModel.endpoint.trim() || !activeModel.model.trim() || !activeApiKey.trim())) throw new Error('尚未配置可用的模型。')
     return observeAuxiliaryRequest({storage:localStorage,person:target,trigger,body,
-      request:()=>apiFetch('/api/chat',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({assistantId:target,endpoint:activeModel.endpoint.trim(),chatUrl:activeChatUrl,apiKey:activeApiKey.trim(),apiKeys:apiKeyCandidates,timeZone,body:{...body,model:activeModel.model.trim()},...(subscriptionProtocol?{subscriptionProtocol,subscriptionAccountId:access.accountId}:{}),...(routeMode?{routes:routePlan}:{})})}),
+      request:()=>apiFetch('/api/chat',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({assistantId:target,endpoint:activeModel.endpoint.trim(),chatUrl:activeChatUrl,apiKey:activeApiKey.trim(),apiKeys:apiKeyCandidates,timeZone,body:{...body,model:activeModel.model.trim()},...(subscriptionProtocol?{subscriptionProtocol,subscriptionAccountId:access.accountId}:{}),...(!subscriptionProtocol&&!routeMode&&providerProtocolOf(activeVendor)?{providerProtocol:providerProtocolOf(activeVendor)}:{}),...(routeMode?{routes:routePlan}:{})})}),
       identify:response=>{
         const used = response.headers.get('X-Route-Used') || ''
         const route = routePlan.find(r=>r.routeId===used)

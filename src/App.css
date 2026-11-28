@@ -3092,10 +3092,11 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-kelivo-sheet-search{flex:0 0 auto}
 .vendor-kelivo-sheet-items{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:12px;padding:2px 0}
 .vendor-kelivo-sheet-group-head{width:100%;display:flex;align-items:center;gap:12px;padding:12px 14px;min-height:72px;text-align:left;border:none;border-radius:17px;background:var(--field,#f4f0f6);color:var(--ink)}
-.vendor-kelivo-sheet-group-head>span:first-child{font-size:24px;min-width:24px}
+.vendor-kelivo-sheet-group-toggle{display:flex;align-items:center;gap:12px;flex:1;min-width:0;padding:0;border:0;background:transparent;color:inherit;text-align:left}
+.vendor-kelivo-sheet-group-toggle>span{min-width:24px}
 .vendor-kelivo-sheet-group-head b{font-size:16px;font-weight:500;flex:1}
 .vendor-kelivo-sheet-group-head small{font-size:12px;color:var(--muted)}
-.vendor-kelivo-sheet-group-add{display:grid;place-items:center;min-width:42px;min-height:42px;font-size:27px}
+.vendor-kelivo-sheet-group-add{display:grid;place-items:center;min-width:42px;min-height:42px;border:0;background:transparent;color:inherit;font-size:27px}
 .vendor-kelivo-sheet-model{padding:12px 6px;min-height:83px}
 .vendor-kelivo-sheet-done{flex:0 0 auto;align-self:stretch;padding:13px;border:none;border-radius:15px;background:var(--accent,#9078ad);color:#fff;font-size:15px}
 @media(max-width:430px){.vendor-kelivo-sheet{padding-left:12px;padding-right:12px}.vendor-center .vendor-kelivo-added-row{gap:8px}.vendor-center .vendor-kelivo-model-label b{font-size:14px}}
@@ -3566,16 +3567,16 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-config-menu .vendor-config-info{padding-top:6px!important;padding-bottom:6px!important}
 .vendor-inline-keys{margin:2px 0 4px!important;padding-top:6px!important}
 
-/* 供应商页：去掉卡片边框，tab 固定屏幕底部 */
+/* 供应商页 */
 .vendor-card,.vendor-card.open{border:0!important;box-shadow:none!important;background:transparent!important;border-radius:0!important}
 .vendor-page,.vendor-center{background:transparent!important;border:0!important;box-shadow:none!important}
 .vendor-kelivo-model-page,.vendor-config-kelivo{padding:0 2px 8px!important}
 .vendor-model-cards{border:0!important;background:transparent!important;border-radius:0!important}
 .vendor-model-card{border:0!important;border-bottom:1px solid var(--line,#eee7dc)!important;border-radius:0!important;padding:7px 2px!important}
-.vendor-tabs{position:fixed!important;left:12px!important;right:12px!important;bottom:calc(6px + var(--app-safe-bottom,0px))!important;z-index:40;border:0!important;border-radius:14px!important;background:var(--surface,#fffdf9)!important;box-shadow:0 6px 20px rgba(40,30,20,.10)!important;padding:4px!important;margin:0!important}
+.vendor-tabs{position:static!important;z-index:auto;border:0!important;border-bottom:1px solid var(--line,#e6ded2)!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;padding:4px 0!important;margin:0 0 8px!important}
 .vendor-tabs button{padding:9px 6px!important;border:0!important;border-radius:10px!important;background:transparent!important;color:var(--muted,#8a7d6d)!important}
 .vendor-tabs button.active{color:var(--accent,#7b6389)!important;font-weight:600;box-shadow:inset 0 -2px 0 var(--accent,#7b6389)}
-.vendor-page{padding-bottom:70px!important}
+.vendor-page{padding-bottom:20px!important}
 /* 配置页更紧凑 */
 .vendor-inline-keys .vendor-key-manager-row{padding:7px!important;margin-bottom:5px!important}
 .vendor-inline-keys .vendor-key-manager-row-head{gap:6px!important;margin-bottom:4px!important}

@@ -19,6 +19,7 @@ function subscriptionSink(controller, streaming) {
       text += chunk
       write({ choices: [{ index: 0, delta: { content: chunk } }] })
     },
+    reasoning(delta) { if (delta) write({ choices: [{ index: 0, delta: { reasoning_content: String(delta) } }] }) },
     setTools(list, reason) {
       tools = Array.isArray(list) ? list.filter(tool => tool && tool.name) : []
       if (reason) finish = reason
@@ -59,13 +60,20 @@ export async function subscriptionChatResponse(b, init, fetchImpl) {
   const protocol = String(b.subscriptionProtocol || '')
   const config = subscriptionProtocolConfig(protocol, String(b.apiKey || ''), String(b.subscriptionAccountId || ''))
   if (!config) return json(400, { error: '未知的订阅聊天协议' })
+  return mappedChatResponse(b, init, fetchImpl, config)
+}
+
+// 所有协议转换共享一个流式响应执行器；传入的 fetch 决定直连或订阅代理。
+export async function mappedChatResponse(b, init, fetchImpl, config) {
   if (!b.body || typeof b.body !== 'object') return json(400, { error: '缺少请求体' })
-  const request = config.build(b.body)
+  let request
+  try { request = config.build(b.body) } catch (error) { return json(400, { error: error instanceof Error ? error.message : '请求内容不受支持' }) }
   const requestController = new AbortController()
   const abort = () => requestController.abort(init.signal.reason)
   if (init?.signal?.aborted) abort()
   else init?.signal?.addEventListener('abort', abort, { once: true })
   const cleanup = () => init?.signal?.removeEventListener('abort', abort)
+  const sourceLabel = config.errorLabel || '订阅'
   let upstream
   try {
     upstream = await fetchImpl(config.url, {
@@ -74,12 +82,12 @@ export async function subscriptionChatResponse(b, init, fetchImpl) {
     if (!upstream.ok || !upstream.body) {
       const detail = (await upstream.text()).slice(0, 400)
       cleanup()
-      return json(upstream.ok ? 502 : upstream.status, { error: '订阅接口返回 HTTP ' + upstream.status + (detail ? ' · ' + detail : '') })
+      return json(upstream.ok ? 502 : upstream.status, { error: sourceLabel + '接口返回 HTTP ' + upstream.status + (detail ? ' · ' + detail : '') })
     }
   } catch (error) {
     cleanup()
     if (init?.propagateNetworkFailure) throw error
-    return json(502, { error: error.message || '订阅网络请求失败' })
+    return json(502, { error: error.message || sourceLabel + '网络请求失败' })
   }
   async function* responseBytes() {
     const reader = upstream.body.getReader()
@@ -99,7 +107,7 @@ export async function subscriptionChatResponse(b, init, fetchImpl) {
   if (b.body.stream === false) {
     const sink = subscriptionSink(null, false)
     try { await config.convert(stream, sink); return json(200, sink.result()) }
-    catch (error) { return json(502, { error: error instanceof Error ? error.message : '订阅接口返回错误' }) }
+    catch (error) { return json(502, { error: error instanceof Error ? error.message : sourceLabel + '接口返回错误' }) }
   }
   const encoder = new TextEncoder()
   const responseStream = new ReadableStream({
@@ -110,7 +118,7 @@ export async function subscriptionChatResponse(b, init, fetchImpl) {
         try { controller.close() } catch { /* 已断开 */ }
       }).catch(error => {
         try {
-          controller.enqueue(encoder.encode('data: ' + JSON.stringify({ error: error instanceof Error ? error.message : '订阅接口返回错误' }) + '\n\n'))
+          controller.enqueue(encoder.encode('data: ' + JSON.stringify({ error: error instanceof Error ? error.message : sourceLabel + '接口返回错误' }) + '\n\n'))
           controller.enqueue(encoder.encode('data: [DONE]\n\n'))
         } catch { /* 已断开 */ }
         try { controller.close() } catch { /* 已断开 */ }

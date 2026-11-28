@@ -26,6 +26,7 @@ import { scheduledConversationInstructions, isScheduledConversationTask, schedul
 import { taskResultEnvelope, parseTaskEnvelope } from './taskResult.mjs'
 import { normalizeLocalTask, makeLocalTask, dueLocalTasks, advanceLocalTask } from './localTasks.mjs'
 import { subscriptionOperations } from './subscriptionOperations.mjs'
+import { fetchProviderModels } from './providerModels.mjs'
 import { runRouteChat } from './chatRouteRunner.mjs'
 import { subscriptionChatResponse } from './subscriptionChatResponse.mjs'
 import { directModelFetch, subscriptionModelFetch, nativeHttpStreamAvailable } from './nativeSystem.mjs'
@@ -289,6 +290,7 @@ async function handleChat(init) {
     return subscriptionChatResponse(b, init, subscriptionModelFetch)
   }
   if (Array.isArray(b.routes) && b.routes.length) return handleRouteChat(b, init)
+  if (b.providerProtocol) return handleRouteChat({...b,routes:[{routeId:'provider',label:'供应商',source:'api',endpoint:b.endpoint,chatUrl:b.chatUrl,providerProtocol:b.providerProtocol,apiKeys:readKeyCandidates(b)}]},init)
   const raw = String(b.endpoint || '').trim().replace(/\/+$/, '')
   if (!raw) return json(400, { error: '请先填写 API 地址' })
   if (!/^https?:\/\//i.test(raw)) return json(400, { error: 'API 地址需以 http:// 或 https:// 开头' })
@@ -343,16 +345,10 @@ async function handleModels(init) {
   const customModelsUrl = String(b.modelsUrl || '').trim()
   const target = /^https?:\/\//i.test(customModelsUrl)
     ? customModelsUrl
-    : /\/v1$/.test(raw) ? raw + '/models' : raw + '/v1/models'
+    : b.accountType !== 'subscription' && b.providerProtocol === 'gemini' ? raw.replace(/\/models$/,'') + '/models' : /\/v1$/.test(raw) ? raw + '/models' : raw + '/v1/models'
   try {
-    const upstream = await fetchModel(target, { headers: { Authorization: 'Bearer ' + apiKey }, redirect: 'error', signal: AbortSignal.timeout(15000) })
-    const text = await upstream.text()
-    if (!upstream.ok) return json(502, { error: `上游返回 HTTP ${upstream.status}${text ? ' · ' + text.slice(0, 180) : ''}` })
-    let data
-    try { data = JSON.parse(text) } catch { return json(502, { error: '上游返回的不是合法 JSON' }) }
-    const ids = (Array.isArray(data && data.data) ? data.data : []).map(m => m && m.id).filter(x => typeof x === 'string' && x)
-    if (!ids.length) return json(502, { error: '接口响应正常，但未返回可用模型列表' })
-    return json(200, { models: ids })
+    const models = await fetchProviderModels({target,apiKey,protocol:b.accountType === 'subscription' ? '' : b.providerProtocol,fetchImpl:fetchModel,signal:AbortSignal.timeout(15000)})
+    return json(200, { models })
   } catch (error) {
     const msg = error && (error.name === 'TimeoutError' || error.name === 'AbortError') ? '请求上游超时' : (error && error.cause && error.cause.code) || (error && error.message) || '请求失败'
     return json(502, { error: '无法连接该接口：' + msg })

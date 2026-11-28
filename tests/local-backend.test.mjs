@@ -367,3 +367,26 @@ test('停用的账本和日记接口不改变已有数据', async t => {
     assert.equal(localStorage.getItem(key),saved)
   }
 })
+
+test('Responses 模式实际经过本机聊天入口且使用直连模型网络',async t=>{
+  let called=''
+  stubFetch(t,async (url,init)=>{called=String(url);const data=JSON.parse(init.body);assert.ok(Array.isArray(data.input));return new Response('data: '+JSON.stringify({type:'response.output_text.delta',delta:'测试成功'})+'\n\n',{status:200,headers:{'Content-Type':'text/event-stream'}})})
+  const response=await localHandle('/api/chat',{method:'POST',body:JSON.stringify({endpoint:'https://example.org/v1',apiKey:'test-key',providerProtocol:'responses',timeEnabled:false,body:{model:'test-model',messages:[{role:'user',content:'测试'}],stream:true}})})
+  assert.equal(response.status,200);assert.equal(called,'https://example.org/v1/responses');assert.match(await response.text(),/测试成功/)
+})
+
+test('Claude 模型目录使用原生 API Key 请求头并直连',async t=>{
+ let captured
+ stubFetch(t,async(url,init)=>{captured={url,headers:init.headers};return Response.json({data:[{id:'claude-test'}]})})
+ const result=await body('/api/models',{method:'POST',body:JSON.stringify({endpoint:'https://example.org/v1',apiKey:'test',providerProtocol:'anthropic'})})
+ assert.equal(result.status,200);assert.equal(captured.headers['x-api-key'],'test');assert.equal(captured.headers['anthropic-version'],'2023-06-01');assert.deepEqual(result.data.models,['claude-test'])
+})
+
+test('Gemini 原生目录和聊天从本机入口使用直连',async t=>{
+ const seen=[]
+ stubFetch(t,async(url,init)=>{seen.push({url:String(url),key:init.headers['x-goog-api-key']});if(String(url).endsWith('/models'))return Response.json({models:[{name:'models/gemini-test'}]});return new Response('data: '+JSON.stringify({candidates:[{content:{parts:[{text:'Gemini 可用'}]}}]})+'\n\n',{status:200})})
+ const list=await body('/api/models',{method:'POST',body:JSON.stringify({endpoint:'https://example.org/v1beta',modelsUrl:'https://example.org/v1beta/models',apiKey:'fake',providerProtocol:'gemini'})})
+ assert.deepEqual(list.data.models,['gemini-test'])
+ const chat=await localHandle('/api/chat',{method:'POST',body:JSON.stringify({endpoint:'https://example.org/v1beta',apiKey:'fake',providerProtocol:'gemini',timeEnabled:false,body:{model:'gemini-test',messages:[{role:'user',content:'你好'}],stream:true}})})
+ assert.equal(chat.status,200);assert.match(await chat.text(),/Gemini 可用/);assert.ok(seen.every(x=>x.key==='fake'));assert.match(seen[1].url,/streamGenerateContent/)
+})
