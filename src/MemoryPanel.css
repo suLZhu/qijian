@@ -49,7 +49,7 @@
 .memory-auto-switch input:focus-visible + span { outline: 2px solid var(--accent, #8871a5); outline-offset: 2px; }
 .memory-auto-switch input:disabled { cursor: not-allowed; }
 
-.memory-auto-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.memory-auto-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 12px; }
 .memory-auto-field {
   display: flex;
   flex-direction: column;
@@ -76,9 +76,10 @@
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 9px 11px;
-  border-radius: 10px;
-  background: var(--card, #e9e1f0);
+  padding: 9px 2px;
+  border-bottom: 1px solid var(--line, #e7e7e7);
+  border-radius: 0;
+  background: transparent;
   font-size: 0.8em;
   line-height: 1.5;
 }
@@ -102,7 +103,7 @@
 .memory-auto-actions .memory-auto-run { background: var(--ok, #4f7d62); border-color: transparent; color: #fbf9fd; }
 
 /* 自动生效开关 + 整理规则 */
-.memory-auto-option{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 11px;border:1px solid var(--line,#cbc0d3);border-radius:10px;background:var(--card,#e9e1f0)}
+.memory-auto-option{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 2px;border:0;border-bottom:1px solid var(--line,#cbc0d3);border-radius:0;background:transparent}
 .memory-auto-option-text b{display:block;font-size:12.5px;color:var(--ink,#41384b)}
 .memory-auto-option-text small{display:block;margin-top:2px;font-size:10.5px;line-height:1.5;color:var(--muted,#7b7183)}
 .memory-auto-option .memory-auto-switch{display:inline-block;flex:0 0 auto;margin-top:0}

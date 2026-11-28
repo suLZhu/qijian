@@ -12,7 +12,8 @@ import './ThemePage.css'
 import { DEFAULT_THEME,themeStyle,type ThemePrefs,type CustomAssets,type PersonAppearancePref,EMPTY_ASSETS } from './theme'
 import { LEGACY_ASSISTANTS, DEFAULT_DISPLAY_NAMES, migrateLocalStorage, toAssistantId, type AssistantRecord } from './assistantIdentity'
 import { CharacterSettings, blankCard, type CharacterCard } from './CharacterSettings'
-import { WorldbookEditor, type WorldEntry } from './WorldbookEditor'
+import type { WorldEntry } from './WorldbookEditor'
+const WorldbookEditor = lazy(() => import('./WorldbookEditor').then(module => ({ default: module.WorldbookEditor })))
 import { enabledSkillsBlock, loadSkills, parseSkillMarkdown } from './skills.mjs'
 import { loadDiagLogs, formatDiagSummary, appendDiagLog, saveDiagLogs, buildDiagSnapshot } from './requestDiag.mjs'
 const ToolDashboard = lazy(() => import('./ToolDashboard').then(module => ({ default: module.ToolDashboard })))
@@ -79,9 +80,9 @@ import { ROUTE_STATE_KEY, normalizeRouteState, activeLogicalId, fixedRouteId, ty
 import { summarizeRouteReport } from './routeFallback.mjs'
 // 统一简洁下拉：替换原生 select，避免 Android WebView 弹系统白方框。
 import { SoftSelect } from './SoftSelect'
-import { ModelPickerSheet } from './ModelPickerSheet'
-import { ProviderManagement, DefaultModelPage } from './ProviderManagement'
-export { ProviderManagement, DefaultModelPage } from './ProviderManagement'
+const ModelPickerSheet = lazy(() => import('./ModelPickerSheet').then(module => ({ default: module.ModelPickerSheet })))
+const ProviderManagement = lazy(() => import('./ProviderManagement').then(module => ({ default: module.ProviderManagement })))
+const DefaultModelPage = lazy(() => import('./ProviderManagement').then(module => ({ default: module.DefaultModelPage })))
 // 用户设置：每位助手单独记「怎么称呼用户 / 用户是谁 / 偏好」，聊天时注入 system 提示。
 import { USER_SETTINGS_KEY, blankUserSettings, normalizeUserSettings, buildUserContext, type UserSettings } from './userSettings.mjs'
 // 头像：本机选图裁方压缩，两位助手各存一份，互不影响。
