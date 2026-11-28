@@ -222,7 +222,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setSection(name)
   }
 
+  const profileReturn = useRef<View>('home')
   function go(next: View) {
+    if (next === 'profile' && view !== 'profile') profileReturn.current = view
     setModelOpen(false)
     setView(next)
     setSection(null)
@@ -243,6 +245,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if(toolsOpen){setToolsOpen(false);return true}
     if(drawer){setDrawer(false);return true}
     if(section){setSection(null);return true}
+    if(view==='profile'){go(profileReturn.current);return true}
     if(view!=='home'){go('home');return true}
     return false
   } })
@@ -257,6 +260,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
        <button className="qj-icon" aria-label="返回" onClick={() => {
          if (section) setSection(null)
          else if (view === 'theme') go('settings')
+         else if (view === 'profile') go(profileReturn.current)
          else go('home')
        }}><IconBack size={18}/></button>}
       {view === 'chat' ? <button className="qj-chat-identity" aria-label="查看当前助手详情" onClick={() => go('profile')}><span className="qj-avatar">{avatar(person)}</span><span className="qj-top-title"><strong>{title}</strong><small>{activeConversation?.title||'新对话'}</small></span></button> : <div className="qj-top-title"><strong>{title}</strong></div>}
