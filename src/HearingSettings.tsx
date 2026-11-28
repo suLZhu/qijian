@@ -3,6 +3,7 @@ import {recordMediaUsage} from './usageLedger.mjs'
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {recognizeAudio} from './hearingProtocol.mjs'
 import {type Vendor} from './vendors.mjs'
+import {SoftSelect} from './SoftSelect'
 import {apiFetch,isLocalMode} from './apiBase.mjs'
 
 type Config={vendor:string;model:string;path:string;mode:'transcribe'|'understand';trigger:string;triggerIntervalSeconds:number;sentinelEnabled:boolean}
@@ -120,10 +121,10 @@ export function HearingSettings({vendors,person,onUse}:{vendors:Vendor[];person:
       clearTimeout(timer);active.current=null;setBusy(false)
     }
   }
-  return <fieldset className="settings-form"><legend>听觉</legend>
-    <label><input type="checkbox" checked={enabled} disabled={busy||recording||starting||sentinelActive} onChange={e=>setEnabled(e.target.checked)}/>启用当前助手的听觉</label>
-    <label>供应商<select disabled={busy||sentinelActive} value={cfg.vendor} onChange={e=>setCfg({...cfg,vendor:e.target.value})}><option value="">请选择</option>{available.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
-    <label>听觉模式<select disabled={busy||recording||starting||sentinelActive} value={cfg.mode} onChange={e=>{const mode=e.target.value==='understand'?'understand':'transcribe';setCfg({...cfg,mode,model:mode==='transcribe'?'whisper-1':'',path:mode==='transcribe'?'audio/transcriptions':'chat/completions'});setResult('')}}><option value="transcribe">语音转文字</option><option value="understand">音频内容理解</option></select></label>
+  return <section className="settings-form hearing-settings" aria-label="听觉设置"><header className="settings-form-heading"><h2>听觉设置</h2><p>为当前助手选择识别方式并配置使用权限。</p></header>
+    <label className="settings-form-switch"><input type="checkbox" checked={enabled} disabled={busy||recording||starting||sentinelActive} onChange={e=>setEnabled(e.target.checked)}/>启用当前助手的听觉</label>
+    <div className="settings-form-row"><span>供应商</span><SoftSelect ariaLabel="听觉供应商" disabled={busy||sentinelActive} value={cfg.vendor} onChange={value=>setCfg({...cfg,vendor:value})} options={[{value:'',label:'请选择'},...available.map(v=>({value:v.id,label:v.name}))]}/></div>
+    <div className="settings-form-row"><span>听觉模式</span><SoftSelect ariaLabel="听觉模式" disabled={busy||recording||starting||sentinelActive} value={cfg.mode} onChange={value=>{const mode=value==='understand'?'understand':'transcribe';setCfg({...cfg,mode,model:mode==='transcribe'?'whisper-1':'',path:mode==='transcribe'?'audio/transcriptions':'chat/completions'});setResult('')}} options={[{value:'transcribe',label:'语音转文字'},{value:'understand',label:'音频内容理解'}]}/></div>
     {cfg.mode==='understand'&&<p>需要支持 OpenAI input_audio 协议的模型，当前支持 WAV、MP3 文件。</p>}
     <label>模型<input disabled={busy||sentinelActive} value={cfg.model} onChange={e=>setCfg({...cfg,model:e.target.value})}/></label>
     <label>接口路径<input disabled={busy||sentinelActive} value={cfg.path} onChange={e=>setCfg({...cfg,path:e.target.value})}/></label>
@@ -141,6 +142,6 @@ export function HearingSettings({vendors,person,onUse}:{vendors:Vendor[];person:
     {recording?<button onClick={()=>recorder.current?.stop()}>停止录音</button>:<button disabled={!enabled||busy||starting||sentinelActive||cfg.mode==='understand'} onClick={()=>void startRecording()}>{starting?'等待麦克风权限…':'开始录音'}</button>}
     {file&&<p>已选择：{file.name} · {Math.ceil(file.size/1024)} KB</p>}
     <button disabled={busy||!file||!enabled||recording||starting||sentinelActive} onClick={()=>void recognize()}>识别音频</button>{busy&&<button onClick={()=>active.current?.abort()}>取消</button>}
-    <p role="status">{notice}</p>{result&&<><label>识别结果<textarea readOnly value={result}/></label>{onUse&&<button onClick={()=>onUse(result)}>加入聊天输入框</button>}</>}
-  </fieldset>
+    <p role="status">{notice}</p>{result&&<><label className="settings-form-stacked">识别结果<textarea readOnly value={result}/></label>{onUse&&<button onClick={()=>onUse(result)}>加入聊天输入框</button>}</>}
+  </section>
 }

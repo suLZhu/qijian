@@ -1,9 +1,11 @@
 /* 设置表单共用布局；颜色由当前主题变量提供。 */
 .settings-form{display:flex;flex-direction:column;gap:0;min-width:0;margin:0;padding:0;border:0;background:transparent;color:var(--ink,#292d28)}
-.settings-form>legend{padding:0 2px 12px;font-size:15px;font-weight:600}
+.settings-form-heading{padding:2px 2px 14px;border-bottom:1px solid var(--line,#e7e7e7)}
+.settings-form-heading h2{margin:0;font-size:16px;font-weight:600}
+.settings-form-heading p{margin:5px 0 0;font-size:12px;line-height:1.5;color:var(--muted,#858b82)}
 .settings-form>label,.settings-form>form,.settings-form>.settings-form-row,.settings-form>details{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:11px 2px;border-bottom:1px solid var(--line,#e7e7e7);font-size:13px}
-.settings-form>label:has(textarea){align-items:stretch;flex-direction:column}
-.settings-form>label:has(input[type=checkbox]){justify-content:space-between}.settings-form>label:has(input[type=checkbox]) input{order:1;accent-color:var(--accent,#82957c);width:20px;height:20px;flex:none}
+.settings-form>label.settings-form-stacked{align-items:stretch;flex-direction:column}
+.settings-form>label.settings-form-switch{justify-content:space-between}.settings-form>label.settings-form-switch input{order:1;accent-color:var(--accent,#82957c);width:20px;height:20px;flex:none}
 .settings-form label>input:not([type=checkbox]):not([type=file]),.settings-form label>select,.settings-form label>textarea{min-width:0;max-width:65%;min-height:36px;padding:6px 8px;border:1px solid var(--line,#dedede);border-radius:var(--radius,6px);background:var(--surface,#fff);color:var(--ink,#292d28);font:inherit}
 .settings-form label>textarea{max-width:none;width:100%;min-height:80px;resize:vertical}
 .settings-form input[type=file]{max-width:65%;min-width:0;font:inherit}
@@ -11,12 +13,12 @@
 .settings-form>button:active,.settings-form>form button:active{box-shadow:var(--selection-shadow,0 2px 9px #0002)}
 .settings-form>button:disabled{opacity:.45;cursor:not-allowed}
 .settings-form>p{margin:10px 2px;color:var(--muted,#858b82);font-size:12px;line-height:1.6}
-.settings-form details>summary{cursor:pointer}
-.settings-form details[open]{align-items:stretch;flex-direction:column}
+.settings-form>details{display:block}.settings-form details>summary{min-height:34px;display:flex;align-items:center;cursor:pointer}.settings-form details>summary::after{content:"⌄";margin-left:auto;color:var(--muted,#858b82)}.settings-form details[open]>summary::after{content:"⌃"}.settings-form details>label{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0}
+.settings-form details[open]{display:block}
 .settings-form details input,.settings-form details select{max-width:100%;min-height:36px}
 
 .settings-form>h3{margin:22px 2px 6px;font-size:14px;font-weight:600;color:var(--ink,#292d28)}
 .settings-form :focus-visible,.syscap-panel :focus-visible{outline:2px solid var(--accent,#82957c);outline-offset:2px}
 .settings-form input:disabled,.settings-form select:disabled{opacity:.55}
 .settings-form>.setting-card{display:block;min-width:0;margin-top:20px}
-.settings-form>.settings-form-row>.soft-select{width:auto;min-width:96px}
+.settings-form>.settings-form-row>.soft-select{width:min(60%,240px);min-width:110px}.settings-form>.settings-form-row>span{min-width:0}.settings-form>.settings-form-row .soft-select-trigger:disabled{opacity:.55;cursor:not-allowed}

@@ -5,13 +5,14 @@ export type SoftOption = { value: string; label: string; disabled?: boolean }
 
 // 统一的下拉：不用原生 <select>，Android WebView 就不会再弹那块又白又方的系统选择框。
 // 点击后在页面内展开一张小卡片，选中项打勾，点外面 / 选中即收起。
-export function SoftSelect({ value, options, onChange, ariaLabel, className = '', placeholder = '请选择' }: {
+export function SoftSelect({ value, options, onChange, ariaLabel, className = '', placeholder = '请选择', disabled = false }: {
   value: string
   options: SoftOption[]
   onChange: (value: string) => void
   ariaLabel?: string
   className?: string
   placeholder?: string
+  disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [dropUp, setDropUp] = useState(false)
@@ -31,7 +32,7 @@ export function SoftSelect({ value, options, onChange, ariaLabel, className = ''
   }, [open])
   const current = options.find(o => o.value === value)
   return <div ref={ref} className={'soft-select' + (className ? ' ' + className : '')}>
-    <button ref={triggerRef} type="button" className="soft-select-trigger" aria-label={ariaLabel} aria-haspopup="listbox" aria-expanded={open}
+    <button ref={triggerRef} type="button" className="soft-select-trigger" aria-label={ariaLabel} aria-haspopup="listbox" aria-expanded={open && !disabled} disabled={disabled}
       onClick={() => {
         if (!open) {
           // 靠近屏幕底部时向上展开，避免菜单被键盘或底栏截断。
@@ -42,7 +43,7 @@ export function SoftSelect({ value, options, onChange, ariaLabel, className = ''
       }}>
       <span>{current?.label || placeholder}</span><i aria-hidden="true"><IconChevronDown size={13}/></i>
     </button>
-    {open && <div className={'soft-select-menu' + (dropUp ? ' drop-up' : '')} role="listbox" aria-label={ariaLabel}>
+    {open && !disabled && <div className={'soft-select-menu' + (dropUp ? ' drop-up' : '')} role="listbox" aria-label={ariaLabel}>
       {options.length === 0 && <p className="soft-select-empty">暂无选项</p>}
       {options.map(o => <button type="button" role="option" aria-selected={o.value === value} key={o.value}
         disabled={o.disabled} className={'soft-select-option' + (o.value === value ? ' active' : '')}

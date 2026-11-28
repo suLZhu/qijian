@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
 import {directModelFetch} from './nativeSystem.mjs'
 import {modelListUrl,orderedKeys,type Vendor} from './vendors.mjs'
+import {SoftSelect} from './SoftSelect'
 
 const modes={image:['生图','images/generations'],video:['视频','videos'],audio:['语音','audio/speech']} as const
 type Mode=keyof typeof modes
@@ -71,15 +72,15 @@ function MediaForm({mode,vendors}:{mode:Mode;vendors:Vendor[]}) {
     }catch(e){setNotice(controller.signal.aborted?'已停止等待，供应商任务可能仍在执行':e instanceof Error?e.message:'请求失败')}
     finally{clearTimeout(timer);active.current=null;setBusy(false)}
   }
-  return <fieldset className="settings-form"><legend>{modes[mode][0]} · OpenAI 兼容 API</legend>
-    <label>供应商<select disabled={busy} value={cfg.vendor} onChange={e=>setCfg({...cfg,vendor:e.target.value,model:''})}><option value="">请选择</option>{vendors.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
-    <label>模型<input disabled={busy} list="media-models" value={cfg.model} onChange={e=>setCfg({...cfg,model:e.target.value})}/></label><datalist id="media-models">{vendor?.models.map(m=><option key={m.id} value={m.id}/>)}</datalist>
+  return <section className="settings-form media-settings" aria-label={modes[mode][0]+"设置"}><header className="settings-form-heading"><h2>{modes[mode][0]}设置</h2><p>选择供应商与模型，保存后可在下方试用。</p></header>
+    <div className="settings-form-row"><span>供应商</span><SoftSelect ariaLabel="供应商" disabled={busy} value={cfg.vendor} onChange={value=>setCfg({...cfg,vendor:value,model:''})} options={[{value:'',label:'请选择'},...vendors.map(v=>({value:v.id,label:v.name}))]}/></div>
+    <label>模型<input placeholder="输入或选择模型" disabled={busy} list="media-models" value={cfg.model} onChange={e=>setCfg({...cfg,model:e.target.value})}/></label><datalist id="media-models">{vendor?.models.map(m=><option key={m.id} value={m.id}/>)}</datalist>
     {mode==='audio'&&<label>音色<input value={cfg.voice} onChange={e=>setCfg({...cfg,voice:e.target.value})}/></label>}
-    <details><summary>接口设置</summary>{mode==='video'&&<label>请求格式<select value={cfg.videoFormat} onChange={e=>setCfg({...cfg,videoFormat:e.target.value==='json'?'json':'multipart'})}><option value="multipart">表单</option><option value="json">JSON</option></select></label>}<input value={cfg.path} onChange={e=>setCfg({...cfg,path:e.target.value})}/></details>
+    <details className="settings-form-details"><summary>接口设置</summary>{mode==='video'&&<label>请求格式<select value={cfg.videoFormat} onChange={e=>setCfg({...cfg,videoFormat:e.target.value==='json'?'json':'multipart'})}><option value="multipart">表单</option><option value="json">JSON</option></select></label>}<label>接口路径<input value={cfg.path} onChange={e=>setCfg({...cfg,path:e.target.value})}/></label></details>
     <button onClick={()=>{try{save();setNotice('配置已保存')}catch{setNotice('保存失败')}}}>保存配置</button>
     <h3>试用生成</h3>
-    <label>{mode==='audio'?'朗读文本':'生成描述'}<textarea value={prompt} onChange={e=>setPrompt(e.target.value)}/></label>
-    <button disabled={busy||!prompt.trim()} onClick={()=>void generate()}>生成{modes[mode][0]}</button>{busy&&<button onClick={()=>active.current?.abort()}>停止等待</button>}
+    <label className="settings-form-stacked">{mode==='audio'?'朗读文本':'生成描述'}<textarea placeholder={mode==='audio'?'输入要朗读的文字':'描述想要生成的内容'} value={prompt} onChange={e=>setPrompt(e.target.value)}/></label>
+    <button disabled={busy||!prompt.trim()} onClick={()=>void generate()}>{mode==='image'?'生成图片':mode==='video'?'生成视频':'生成语音'}</button>{busy&&<button onClick={()=>active.current?.abort()}>停止等待</button>}
     <p role="status">{notice}</p>{result&&(mode==='audio'?<audio controls src={result}/>:mode==='video'?<video controls src={result}/>:<img src={result} alt="生成结果" style={{maxWidth:'100%'}}/>)}
-  </fieldset>
+  </section>
 }
