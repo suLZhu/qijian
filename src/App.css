@@ -1635,12 +1635,12 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .syscap-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:6px 6px 12px}
 .syscap-head b{font-size:15px;font-weight:600;color:var(--ink,#403b35)}
 .syscap-head span{font-size:11px;color:var(--muted,#81786d)}
-.syscap-list{border:1px solid var(--line,#e5e0d8)!important;border-radius:14px!important;background:var(--card,#fff)!important;box-shadow:none!important;overflow:hidden}
-.syscap-item{border-bottom:.6px solid var(--line,#eee9e2)}
+.syscap-list{border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
+.syscap-item,.syscap-list>label{border-bottom:1px solid var(--line,#eee9e2)}
 .syscap-item:last-child{border-bottom:0}
-.syscap-row{display:flex;align-items:center;gap:10px;width:100%;min-height:46px;padding:0 14px;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;color:var(--ink,#403b35);text-align:left;font-size:14px;appearance:none;-webkit-appearance:none}
+.syscap-row{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:10px 2px;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;color:var(--ink,#403b35);text-align:left;font-size:14px;appearance:none;-webkit-appearance:none}
 .syscap-row:active{background:rgba(0,0,0,.035)!important}
-.syscap-label{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.syscap-label{flex:1;min-width:0;line-height:1.45;overflow-wrap:anywhere}
 .syscap-status{flex:0 0 auto;font-size:12.5px;letter-spacing:.01em}
 .syscap-status.ok{color:var(--accent,#4e7863)}
 .syscap-status.bad{color:#c0735c}
@@ -1657,7 +1657,7 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .shell #android-system-panel .syscap-row,
 .shell #android-system-panel .syscap-foot button{border:0!important;border-radius:999px!important;box-shadow:none!important;outline:none!important}
 .shell #android-system-panel .syscap-row{border-radius:0!important}
-.shell #android-system-panel .syscap-list{border:1px solid var(--line,#e5e0d8)!important;border-radius:14px!important;box-shadow:none!important}
+.shell #android-system-panel .syscap-list{border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
 
 /* ── P2-2：输入栏瘦身 ──
    视觉图标缩小到 17px，但按钮触摸热区保持 42dp（约 40–44dp 要求）。
@@ -1888,10 +1888,10 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .shell .mcp-tool-picker .mcp-card-switch:checked::after{transform:translateX(14px)!important}
 
 /* 聊天展示设置：同类型两列 + 时间位置内联 + 实时预览 */
-.chat-display-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;margin-top:8px}
-.chat-display-option{display:flex;align-items:center;gap:7px;padding:8px 0;border-bottom:1px solid var(--line,#eee7db);min-width:0}
-.chat-display-option input{flex:0 0 16px;width:16px;height:16px;accent-color:var(--accent,#8a79aa)}
-.chat-display-option span{font-size:12px;color:var(--ink,#302c37);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-display-grid{display:flex;flex-direction:column;gap:0;margin-top:8px}
+.chat-display-option{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:8px 2px;border-bottom:1px solid var(--line,#eee7db);min-width:0}
+.chat-display-option input{order:1;flex:0 0 20px;width:20px;height:20px;accent-color:var(--accent,#8a79aa)}
+.chat-display-option span{font-size:13px;color:var(--ink,#302c37);min-width:0;overflow-wrap:anywhere}
 .chat-display-time-cell{display:flex;flex-direction:column;gap:0;border-bottom:1px solid var(--line,#eee7db);padding:0;min-width:0}
 .chat-display-time-cell .chat-display-option{border-bottom:0;padding:6px 0 2px}
 .chat-display-timepos{display:flex;align-items:center;gap:10px;margin:0 0 6px 23px;font-size:10.5px;color:var(--muted,#8a7d6d)}
@@ -2114,7 +2114,7 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .usage-model-price input{width:96px}
 
 /* 用量：每个模型一块，计费方式与单价上下排列 */
-.usage-model-block{display:flex;flex-direction:column;gap:6px;padding:9px 10px;border:1px solid var(--line,#e6ded2);border-radius:10px;background:var(--card,#fffdf9);margin-bottom:6px}
+.usage-model-block{display:flex;flex-direction:column;gap:8px;padding:14px 2px;border:0;border-bottom:1px solid var(--line,#e6ded2);border-radius:0;background:transparent;margin-bottom:0}
 .usage-model-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .usage-model-head b{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .usage-model-head small{font-size:9.5px;color:var(--muted,#8a7d6d);white-space:nowrap}
@@ -2443,8 +2443,8 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .settings-row-chev{flex:0 0 auto;font-size:16px;color:#bcb5aa;line-height:1}
 
 /* 用量统计：统计数字改成横排，长数字不再撑出屏幕 */
-.usage-summary-rows{display:flex!important;flex-direction:column!important;gap:0!important;border:1px solid var(--line,#e6ded2);border-radius:11px;overflow:hidden;background:var(--field,#f7f3ec)}
-.usage-summary-rows>div{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border-bottom:1px solid var(--line,#e6ded2);min-width:0;background:transparent}
+.usage-summary-rows{display:flex!important;flex-direction:column!important;gap:0!important;border:0;border-radius:0;background:transparent}
+.usage-summary-rows>div{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:48px;padding:10px 2px;border-bottom:1px solid var(--line,#e6ded2);min-width:0;background:transparent}
 .usage-summary-rows>div:last-child{border-bottom:0}
 .usage-summary-rows small{font-size:10px;color:var(--muted,#8a7d6d);flex:0 0 auto}
 .usage-summary-rows b{font-size:13px;min-width:0;text-align:right;overflow-wrap:anywhere}
@@ -2898,7 +2898,7 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .settings-screen .settings-flat-list .settings-row-chev{margin-left:auto}
 
 /* Independent, theme-aware thinking and tool timeline cards */
-.chat-thinking-settings{display:grid;gap:12px;margin:18px 0;padding:16px;border:1px solid var(--line,#ddd4e8);border-radius:18px;background:var(--field,#f8f4fc)}
+.chat-thinking-settings{display:grid;gap:8px;margin:20px 0;padding:0;border:0;border-radius:0;background:transparent}
 .chat-thinking-settings h3{margin:8px 0 0;font-size:16px}
 .chat-tool-limit{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px}
 .chat-tool-limit select{border:1px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--card,#fff);color:var(--ink)}

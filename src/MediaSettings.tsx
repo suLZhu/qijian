@@ -77,6 +77,7 @@ function MediaForm({mode,vendors}:{mode:Mode;vendors:Vendor[]}) {
     {mode==='audio'&&<label>音色<input value={cfg.voice} onChange={e=>setCfg({...cfg,voice:e.target.value})}/></label>}
     <details><summary>接口设置</summary>{mode==='video'&&<label>请求格式<select value={cfg.videoFormat} onChange={e=>setCfg({...cfg,videoFormat:e.target.value==='json'?'json':'multipart'})}><option value="multipart">表单</option><option value="json">JSON</option></select></label>}<input value={cfg.path} onChange={e=>setCfg({...cfg,path:e.target.value})}/></details>
     <button onClick={()=>{try{save();setNotice('配置已保存')}catch{setNotice('保存失败')}}}>保存配置</button>
+    <h3>试用生成</h3>
     <label>{mode==='audio'?'朗读文本':'生成描述'}<textarea value={prompt} onChange={e=>setPrompt(e.target.value)}/></label>
     <button disabled={busy||!prompt.trim()} onClick={()=>void generate()}>生成{modes[mode][0]}</button>{busy&&<button onClick={()=>active.current?.abort()}>停止等待</button>}
     <p role="status">{notice}</p>{result&&(mode==='audio'?<audio controls src={result}/>:mode==='video'?<video controls src={result}/>:<img src={result} alt="生成结果" style={{maxWidth:'100%'}}/>)}

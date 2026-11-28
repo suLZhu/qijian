@@ -88,7 +88,7 @@ export function UsageStats({ people, conversations, models, displayName }: {
 
   return <div className="usage-stats">
 
-    <div className="usage-people" role="tablist" aria-label="选择助手">
+    <div className="usage-people">
       <SoftSelect ariaLabel="选择助手" value={active} options={people.map(p=>({value:p,label:displayName(p)}))} onChange={setActive}/>
     </div>
     <div className="usage-summary usage-summary-rows">
