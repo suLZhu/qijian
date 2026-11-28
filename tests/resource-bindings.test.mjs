@@ -292,3 +292,14 @@ test('同一供应商的订阅与普通凭据按账号关联隔离', async () =>
   assert.deepEqual(access('auth', []).apiKeys, [])
   assert.deepEqual(access('auth', [{ ...account, loggedIn: false }]).apiKeys, [])
 })
+
+test('供应商改名、清空地址及模型自定义费率在同步和重启后保留',()=>{
+  const vendors=normalizeVendors([{id:'deepseek',name:'我的中转',endpoint:'',keys:[],models:[{id:'my-model',name:'模型',selected:true}]}])
+  const vendor=vendors.find(v=>v.id==='deepseek')
+  assert.equal(vendor.name,'我的中转');assert.equal(vendor.endpoint,'')
+  const id=vendorModelProfileId('deepseek','my-model')
+  const old={id,name:'旧名',model:'my-model',endpoint:'旧地址',vendorId:'deepseek',inputPrice:'0.5',outputPrice:'1.2',cachedInputPrice:'0.1',usdToCny:'7.1',customField:'keep'}
+  const result=syncVendorProfiles(vendors,[old]).find(p=>p.id===id)
+  assert.equal(result.name,'模型');assert.equal(result.endpoint,'');assert.equal(result.vendor,'我的中转')
+  assert.equal(result.inputPrice,'0.5');assert.equal(result.outputPrice,'1.2');assert.equal(result.cachedInputPrice,'0.1');assert.equal(result.usdToCny,'7.1');assert.equal(result.customField,'keep')
+})

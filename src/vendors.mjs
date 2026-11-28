@@ -200,8 +200,8 @@ export function normalizeVendors(raw) {
     const s = saved.get(v.id)
     return {
       id: v.id,
-      name: v.name,
-      endpoint: s ? str(s.endpoint) || v.endpoint : v.endpoint,
+      name: s ? str(s.name) || v.name : v.name,
+      endpoint: s ? str(s.endpoint) : v.endpoint,
       apiPath: s ? str(s.apiPath) : '',
       modelsPath: s ? str(s.modelsPath) : '',
       builtin: true,
@@ -253,20 +253,25 @@ export function vendorModelProfileId(vendorId, modelId) {
 // 勾选 / 取消勾选模型后，把「可用模型池」同步进 modelProfiles。
 // 手动添加的老预设（id 不以 vendor: 开头）原样保留，不会被覆盖。
 export function syncVendorProfiles(vendors, profiles) {
-  const manual = (Array.isArray(profiles) ? profiles : []).filter((p) => p && typeof p.id === 'string' && !p.id.startsWith('vendor:'))
+  const existing = Array.isArray(profiles) ? profiles : []
+  const manual = existing.filter((p) => p && typeof p.id === 'string' && !p.id.startsWith('vendor:'))
+  const previous = new Map(existing.filter(p => p && typeof p.id === 'string').map(p => [p.id, p]))
   const picked = []
   for (const v of Array.isArray(vendors) ? vendors : []) {
     if (!v || v.enabled === false) continue
     for (const m of Array.isArray(v.models) ? v.models : []) {
       if (!m || !m.selected) continue
+      const id = vendorModelProfileId(v.id, m.id)
+      const old = previous.get(id)
       picked.push({
-        id: vendorModelProfileId(v.id, m.id),
+        ...(old || {}),
+        id,
         name: str(m.name) || m.id,
         endpoint: str(v.endpoint),
         model: m.id,
         vendor: str(v.name) || v.id,
         vendorId: v.id,
-        inputPrice: '', outputPrice: '', cachedInputPrice: '', usdToCny: '7.2',
+        inputPrice: old?.inputPrice ?? '', outputPrice: old?.outputPrice ?? '', cachedInputPrice: old?.cachedInputPrice ?? '', usdToCny: old?.usdToCny ?? '7.2',
       })
     }
   }
