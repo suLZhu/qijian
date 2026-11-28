@@ -1,0 +1,5 @@
+<!doctype html><html><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react';import {createRoot} from 'react-dom/client';import {ModelSpecPage} from '/src/ModelSpecPage.tsx';import {normalizeModelSpec} from '/src/modelSpecs.mjs';
+const wait=ms=>new Promise(r=>setTimeout(r,ms));const q=s=>document.querySelector(s);
+try{let saved=null;const root=createRoot(q('#app'));root.render(React.createElement(ModelSpecPage,{vendorName:'测试供应商',modelId:'example-model',spec:normalizeModelSpec({}),onSave:s=>saved=s,onReset:()=>{},onClose:()=>{}}));await wait(250);if(!q('.mep-card'))throw Error('缺少模型设置');const style=getComputedStyle(q('.mep-card'));if(style.borderBottomStyle!=='solid'||style.borderRadius!=='0px')throw Error('字段未按行分隔');[...document.querySelectorAll('.mep-tabs button')].find(e=>e.textContent==='高级设置').click();await wait(100);if(!q('.mep-tabs [aria-selected="true"]')?.textContent.includes('高级'))throw Error('标签未切换');q('.mep-save').click();await wait(50);if(!saved)throw Error('模型设置未保存');q('#result').textContent='PASS';root.unmount()}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>

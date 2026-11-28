@@ -47,6 +47,13 @@ function readFavorites(): string[] {
   } catch { return [] }
 }
 
+function readCollapsedVendors(): string[] {
+  try {
+    const value = JSON.parse(localStorage.getItem('ai-home.modelPicker.collapsedVendors') || '[]')
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+  } catch { return [] }
+}
+
 function vendorInitial(name: string) {
   const s = (name || '').trim()
   if (/gpt|openai|chatgpt/i.test(s)) return 'G'
@@ -65,11 +72,12 @@ export function ModelPickerSheet({
   const [filter, setFilter] = useState('all')
   const [keyOpen, setKeyOpen] = useState(false)
   const [routesOpen, setRoutesOpen] = useState('')
-  const [collapsedVendors, setCollapsedVendors] = useState<string[]>([])
+  const [collapsedVendors, setCollapsedVendors] = useState<string[]>(readCollapsedVendors)
   const [favorites, setFavorites] = useState<string[]>(readFavorites)
   const keyRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => { try { localStorage.setItem('ai-home.favoriteModels', JSON.stringify(favorites)) } catch { /* 私密模式 */ } }, [favorites])
+  useEffect(() => { try { localStorage.setItem('ai-home.modelPicker.collapsedVendors', JSON.stringify(collapsedVendors)) } catch { /* 私密模式 */ } }, [collapsedVendors])
   useEffect(() => pushBackHandler(() => { onClose(); return true }), [onClose])
   useEffect(() => {
     if (!keyOpen) return

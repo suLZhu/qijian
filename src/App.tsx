@@ -2966,10 +2966,12 @@ function ModelCatalogPage({vendors,onBack,onOpenVendor}:{
 }
 
 // 默认模型：助手没单独选模型时的兜底。只列已经勾进池子的模型，按供应商分组。
-function DefaultModelPage({profiles,vendors,defaultModelId,setDefaultModelId,onBack}:{
+export function DefaultModelPage({profiles,vendors,defaultModelId,setDefaultModelId,onBack}:{
   profiles:ModelProfile[]; vendors:Vendor[]; defaultModelId:string; setDefaultModelId:(v:string)=>void; onBack:()=>void
 }) {
   const [query,setQuery]=useState('')
+  const [open,setOpen]=useState(false)
+  useEffect(()=>open?pushBackHandler(()=>{setOpen(false);return true}):undefined,[open])
   const vendorName=new Map(vendors.map(v=>[v.id,v.name]))
   const rows=profiles.filter(p=>{
     const q=query.trim().toLowerCase()
@@ -2984,13 +2986,16 @@ function DefaultModelPage({profiles,vendors,defaultModelId,setDefaultModelId,onB
   }
   const current=profiles.find(p=>p.id===defaultModelId)
   void onBack
-  return <section className="vendor-page default-model-page">
-    <div className="vendor-card open">
-      <div className="vendor-page-meta"><span>{current?(current.name||current.model):'未设置'}</span></div>
-      <div className="vendor-card-body vendor-kelivo-model-page">
-        <p className="resource-hint">助手没有单独选模型时，聊天用这个兜底；助手自己选过的，仍以助手的为准。</p>
+  return <section className="vendor-center default-model-page">
+    <button type="button" className="qj-row" aria-label="选择默认聊天模型" onClick={()=>{setQuery('');setOpen(true)}}>
+      <span>默认聊天模型</span><small>{current?(current.name||current.model):'未设置'}</small><i><IconChevronRight size={15}/></i>
+    </button>
+    <p className="resource-hint">助手没有单独选模型时使用；助手自己选择的模型优先。</p>
+    {open&&<div className="vendor-kelivo-sheet-overlay" role="presentation" onClick={()=>setOpen(false)}>
+      <section className="vendor-kelivo-sheet" role="dialog" aria-modal="true" aria-label="选择默认聊天模型" onClick={event=>event.stopPropagation()}>
+        <div className="vendor-kelivo-sheet-grip" aria-hidden="true"/>
         <div className="vendor-kelivo-search"><span aria-hidden="true"><IconSearch size={15}/></span><input aria-label="搜索默认模型" placeholder="搜索模型或供应商" value={query} onChange={e=>setQuery(e.target.value)}/>{!!query&&<button type="button" aria-label="清除搜索" onClick={()=>setQuery('')}><IconClose size={15}/></button>}</div>
-        <div className="vendor-kelivo-added">
+        <div className="vendor-kelivo-added vendor-kelivo-sheet-items">
           {rows.length===0&&<div className="vendor-kelivo-empty"><b>还没有可用模型</b><small>到「供应商 → 模型」里勾选模型后再回来</small></div>}
           {[...groups.entries()].map(([vendorId,group])=><div className="vendor-kelivo-added-group" key={vendorId}>
             <div className="vendor-kelivo-added-group-head static"><b>{group.name}</b><small>{group.items.length}</small></div>
@@ -3001,17 +3006,18 @@ function DefaultModelPage({profiles,vendors,defaultModelId,setDefaultModelId,onB
               const badges=spec?specBadges(spec):[]
               return <div className={'vendor-kelivo-added-row'+(on?' selected':'')} key={p.id}>
                 <span className="vendor-kelivo-model-mark" aria-hidden="true">{p.name.slice(0,1).toUpperCase()}</span>
-                <button type="button" className="vendor-kelivo-model-label" aria-pressed={on} onClick={()=>setDefaultModelId(on?'':p.id)}>
+                <button type="button" className="vendor-kelivo-model-label" aria-pressed={on} onClick={()=>{setDefaultModelId(p.id);setOpen(false)}}>
                   <b>{p.name||p.model}</b>
                   <span className="vendor-kelivo-badges">{badges.length?badges.map(b=><small key={b.id} className={'m-spec-badge '+b.tone}>{b.label}</small>):<small>{p.model}</small>}</span>
                 </button>
-                <button type="button" className={'default-model-pick'+(on?' on':'')} aria-label={on?'取消默认':'设为默认'} onClick={()=>setDefaultModelId(on?'':p.id)}>{on?<IconCheck size={13}/>:null}</button>
+                <button type="button" className={'default-model-pick'+(on?' on':'')} aria-label={on?'取消默认':'设为默认'} onClick={()=>{setDefaultModelId(p.id);setOpen(false)}}>{on?<IconCheck size={13}/>:null}</button>
               </div>})}
           </div>)}
         </div>
-        <div className="vendor-kelivo-floating-actions"><button type="button" disabled={!defaultModelId} onClick={()=>setDefaultModelId('')}>清除默认</button></div>
-      </div>
-    </div>
+        <button type="button" disabled={!defaultModelId} onClick={()=>{setDefaultModelId('');setOpen(false)}}>清除默认模型</button>
+        <button type="button" className="vendor-kelivo-sheet-done" onClick={()=>setOpen(false)}>完成</button>
+      </section>
+    </div>}
   </section>
 }
 
