@@ -303,3 +303,11 @@ test('供应商改名、清空地址及模型自定义费率在同步和重启�
   assert.equal(result.name,'模型');assert.equal(result.endpoint,'');assert.equal(result.vendor,'我的中转')
   assert.equal(result.inputPrice,'0.5');assert.equal(result.outputPrice,'1.2');assert.equal(result.cachedInputPrice,'0.1');assert.equal(result.usdToCny,'7.1');assert.equal(result.customField,'keep')
 })
+
+test('删除和排序供应商在重新加载后保持，订阅配置不受影响',()=>{
+  const saved=[{id:'custom-2',name:'第二家',endpoint:'https://two.example',keys:[],models:[]},{id:'deepseek',name:'第一家',endpoint:'https://first.example',keys:[],models:[]},{id:'sub-gpt',name:'订阅账号',endpoint:'https://sub.example',subscription:true,subscriptionChannel:'gpt',subscriptionAccountId:'account',keys:[{id:'token',label:'订阅',value:'secret',role:'primary'}],models:[{id:'gpt-test',name:'gpt-test',selected:true,source:'subscription'}]}]
+  const first=normalizeVendors(saved),second=normalizeVendors(JSON.parse(JSON.stringify(first)))
+  assert.deepEqual(second.map(v=>v.id),['custom-2','deepseek','sub-gpt'])
+  assert.equal(second[2].subscriptionChannel,'gpt');assert.equal(second[2].keys[0].value,'secret');assert.equal(second[2].models[0].source,'subscription')
+  assert.deepEqual(normalizeVendors([]),[])
+})

@@ -191,59 +191,27 @@ function normalizeModels(raw, fallback) {
 
 // 兼容原则：旧版本没有 vendors 数据时，只给出预置「服务商 + 接口地址」，模型清单为空。
 export function normalizeVendors(raw) {
-  const saved = new Map(
-    (Array.isArray(raw) ? raw : [])
-      .filter((v) => v && typeof v === 'object' && typeof v.id === 'string' && v.id)
-      .map((v) => [v.id, v]),
-  )
-  const builtins = BUILTIN_VENDORS.map((v) => {
-    const s = saved.get(v.id)
+  // 只在首次启动时填充预置项；已有列表按用户保存的顺序恢复，删除不会在重启后复活。
+  const input = Array.isArray(raw) ? raw : BUILTIN_VENDORS
+  const presets = new Map(BUILTIN_VENDORS.map(item => [item.id, item]))
+  const seen = new Set()
+  return input.filter(v => v && typeof v === 'object' && typeof v.id === 'string' && v.id && !seen.has(v.id) && seen.add(v.id)).map(v => {
+    const preset = presets.get(v.id)
     return {
       id: v.id,
-      name: s ? str(s.name) || v.name : v.name,
-      endpoint: s ? str(s.endpoint) : v.endpoint,
-      apiPath: s ? str(s.apiPath) : '',
-      modelsPath: s ? str(s.modelsPath) : '',
-      builtin: true,
-      enabled: s ? s.enabled !== false : true,
-      hidden: s ? s.hidden === true : false,
-      group: s ? str(s.group) : '',
-      avatar: s ? (str(s.avatar) || v.avatar || '') : (v.avatar || ''),
-      providerType: normalizeProviderType(s?.providerType),
-      responseApi: s ? s.responseApi === true : false,
-      promptCacheKey: s ? s.promptCacheKey === true : false,
-      subscription: s ? !!s.subscription : false,
-      subscriptionChannel: str(s?.subscriptionChannel),
-      subscriptionAccountId: str(s?.subscriptionAccountId),
-      keys: s ? normalizeKeys(s.keys) : [],
-      models: s ? normalizeModels(s.models, v.models) : [],
-      modelOverrides: s ? normalizeOverrides(s.modelOverrides) : {},
+      name: str(v.name) || preset?.name || '自定义供应商',
+      endpoint: typeof v.endpoint === 'string' ? str(v.endpoint) : (preset?.endpoint || ''),
+      apiPath: str(v.apiPath), modelsPath: str(v.modelsPath),
+      builtin: !!preset, enabled: v.enabled !== false, hidden: v.hidden === true,
+      group: str(v.group), avatar: str(v.avatar) || preset?.avatar || '',
+      providerType: normalizeProviderType(v.providerType), responseApi: v.responseApi === true,
+      promptCacheKey: v.promptCacheKey === true,
+      subscription: !!v.subscription, subscriptionChannel: str(v.subscriptionChannel),
+      subscriptionAccountId: str(v.subscriptionAccountId),
+      keys: normalizeKeys(v.keys), models: normalizeModels(v.models, preset?.models || []),
+      modelOverrides: normalizeOverrides(v.modelOverrides),
     }
   })
-  const custom = (Array.isArray(raw) ? raw : [])
-    .filter((v) => v && typeof v.id === 'string' && v.id && !BUILTIN_VENDORS.some((b) => b.id === v.id))
-    .map((v) => ({
-      id: v.id,
-      name: str(v.name) || '自定义供应商',
-      endpoint: str(v.endpoint),
-      apiPath: str(v.apiPath),
-      modelsPath: str(v.modelsPath),
-      builtin: false,
-      enabled: v.enabled !== false,
-      hidden: v.hidden === true,
-      group: str(v.group),
-      avatar: str(v.avatar),
-      providerType: normalizeProviderType(v.providerType),
-      responseApi: v.responseApi === true,
-      promptCacheKey: v.promptCacheKey === true,
-      subscription: !!v.subscription,
-      subscriptionChannel: str(v.subscriptionChannel),
-      subscriptionAccountId: str(v.subscriptionAccountId),
-      keys: normalizeKeys(v.keys),
-      models: normalizeModels(v.models, []),
-      modelOverrides: normalizeOverrides(v.modelOverrides),
-    }))
-  return [...builtins, ...custom]
 }
 
 export function vendorModelProfileId(vendorId, modelId) {

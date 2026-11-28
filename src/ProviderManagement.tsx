@@ -511,11 +511,11 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
         <button type="button" onClick={()=>setSelectedVendors(selectedVendors.length===vendors.length?[]:vendors.map(v=>v.id))}>{selectedVendors.length===vendors.length?'全不选':'全选'}</button>
         <button type="button" disabled={!selectedVendors.length} onClick={()=>{setGroupPrompt(true);setGroupDraft('')}}>分组</button>
         <button type="button" className="danger" disabled={!selectedVendors.length} onClick={()=>{
-          const customs=selectedVendors.filter(id=>!vendors.find(v=>v.id===id)?.builtin)
-          if(!customs.length){void confirmDialog({title:'无法删除',message:'内置供应商不能删除；可以在详情页把它停用或清空 Key。',confirmLabel:'知道了'}).then(()=>{});return}
-          void confirmDialog({title:'删除供应商',message:'删除选中的 '+customs.length+' 家自建供应商及其 Key 与模型？',confirmLabel:'删除',danger:true}).then(ok=>{
+          const selected=selectedVendors.filter(id=>{const vendor=vendors.find(v=>v.id===id);return vendor&&!vendor.subscription&&!vendor.subscriptionChannel&&!vendor.subscriptionAccountId})
+          if(!selected.length)return
+          void confirmDialog({title:'删除供应商',message:'删除选中的 '+selected.length+' 家供应商及其 Key 与模型？',confirmLabel:'删除',danger:true}).then(ok=>{
             if(!ok) return
-            commit(vendors.filter(v=>!customs.includes(v.id)))
+            commit(vendors.filter(v=>!selected.includes(v.id)))
             setSelectedVendors([]);setSelectMode(false)
           })
         }}>删除</button>
