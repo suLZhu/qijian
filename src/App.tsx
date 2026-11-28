@@ -2342,7 +2342,6 @@ export default function App() {
     onDeleteConversation={drawerDelete}
     onDraftChange={v=>setDraft(v)}
     onSend={sendChatMessage}
-    renderSubscription={()=> <SubscriptionAccounts vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} subscriptions={subscriptions} setSubscriptions={setSubscriptions}/>}
     renderSystem={()=> <AndroidSystemSettings people={assistants.map(a=>a.id)} displayName={displayName} avatarOf={id=>characters[id]?.avatar||''}/>}
     renderHearing={(target,onUse)=><HearingSettings key={target} vendors={vendors} person={target} onUse={onUse}/>}
     renderSettings={(section,target)=>{
@@ -2351,7 +2350,7 @@ export default function App() {
       if(section==='工具看板') return <ToolDashboard key={target} person={target} personLabel={displayName(target)}/>
       if(section==='全局主题') return <ThemeSettings value={themePrefs} onChange={setThemePrefs}/>
       if(section==='助手主题') return <AssistantThemeSettings person={target} personAppearance={personAppearance} setPersonAppearance={setPersonAppearance} assets={customAssets}/>
-      if(section==='中转') return <ProviderManagement section={modelSettingsSection} onSection={setModelSettingsSection} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} modelProfiles={modelProfiles} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId}/>
+      if(section==='中转') return <ProviderManagement section={modelSettingsSection} onSection={setModelSettingsSection} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} modelProfiles={modelProfiles} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId} subscriptionPage={<SubscriptionAccounts vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} subscriptions={subscriptions} setSubscriptions={setSubscriptions}/>}/>
       if(section==='模型目录') return <ProviderManagement section={catalogSection} onSection={s=>setCatalogSection(s==='vendor'?'vendor:catalog':s)} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} modelProfiles={modelProfiles} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId}/>
       if(section==='聊天模型') return <DefaultModelPage profiles={modelProfiles} vendors={vendors} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId} onBack={()=>{}}/>
       if(section==='生图'||section==='视频'||section==='语音') return <MediaSettings vendors={vendors} fixedMode={section==='生图'?'image':section==='视频'?'video':'audio'}/>
@@ -3028,18 +3027,21 @@ const CAP_ROWS: [CapKey, string][] = [['text', '文本'], ['image', '图片'], [
 // 1×1 透明 PNG，用来验证模型是否接受图片输入。
 const CAP_TINY_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 
-function ProviderManagement({vendors,setVendors,setModelProfiles,section,onSection,modelProfiles,defaultModelId,setDefaultModelId}:{
+export function ProviderManagement({vendors,setVendors,setModelProfiles,section,onSection,modelProfiles,defaultModelId,setDefaultModelId,subscriptionPage}:{
   vendors:Vendor[]; setVendors:React.Dispatch<React.SetStateAction<Vendor[]>>
   setModelProfiles:React.Dispatch<React.SetStateAction<ModelProfile[]>>
   section:string; onSection:(s:string)=>void
   modelProfiles:ModelProfile[]; defaultModelId:string; setDefaultModelId:(v:string)=>void
+  subscriptionPage?:React.ReactNode
 }) {
   // 列表 / 新增 / 某家详情各自是一个独立页面（section 驱动），不再在列表下面展开面板。
+  const showChoice=section==='vendor:choose'
+  const showSubscription=section==='vendor:subscription'
   const showNew=section==='vendor:add'
   const showDefault=section==='vendor:default'
   const showCatalog=section==='vendor:catalog'
   const showKeyManager=section.startsWith('vendor:keys:')
-  const activeId=showKeyManager?section.slice('vendor:keys:'.length):(section.startsWith('vendor:')&&!showNew&&!showDefault&&!showCatalog?section.slice('vendor:'.length):'')
+  const activeId=showKeyManager?section.slice('vendor:keys:'.length):(section.startsWith('vendor:')&&!showNew&&!showChoice&&!showSubscription&&!showDefault&&!showCatalog?section.slice('vendor:'.length):'')
   const [tab,setTab]=useState<'config'|'model'>('config')
   const [,setPickerOpen]=useState(false)
   const [modelSheetOpen,setModelSheetOpen]=useState(false)
@@ -3285,23 +3287,28 @@ function ProviderManagement({vendors,setVendors,setModelProfiles,section,onSecti
     if(modelSelectMode){setBatchIds(ids=>ids.includes(id)?ids.filter(x=>x!==id):[...ids,id]);return}
     setSpecTarget(id)
   }
-  const isList=!showNew&&!showDefault&&!showCatalog&&!showKeyManager&&!active
+  const isList=!showNew&&!showChoice&&!showSubscription&&!showDefault&&!showCatalog&&!showKeyManager&&!active
+  useEffect(()=>{
+    if ((!showNew&&!showChoice&&!showSubscription&&!showKeyManager&&!active)||modelSheetOpen||importOpen||specTarget) return
+    return pushBackHandler(()=>{backToList();return true})
+  },[section,modelSheetOpen,importOpen,specTarget])
   return <div className="vendor-center">
     {isList&&<>
       <div className="vendor-kelivo-list-head">
 
         <div className="vendor-kelivo-head-actions">
-          <button type="button" className="vendor-head-add" onClick={()=>{resetEditUI();setNewName('OpenAI');setNewEndpoint('https://api.openai.com/v1');onSection('vendor:add')}}><IconPlus className="ui-icon-inline" size={14}/> 添加</button>
+          <button type="button" className="vendor-head-add" onClick={()=>{resetEditUI();onSection('vendor:choose')}}><IconPlus className="ui-icon-inline" size={14}/> 添加</button>
           <button type="button" className={'vendor-head-hide'+(showHidden?' on':'')} aria-pressed={showHidden} onClick={()=>setShowHidden(v=>!v)}>隐藏</button>
         </div>
       </div>
       <div className="vendor-kelivo-search"><span aria-hidden="true"><IconSearch size={15}/></span><input aria-label="搜索供应商" placeholder="搜索供应商或分组" value={vendorQuery} onChange={e=>setVendorQuery(e.target.value)}/>{!!vendorQuery&&<button type="button" aria-label="清除搜索" onClick={()=>setVendorQuery('')}><IconClose size={15}/></button>}</div>
+      <button type="button" className="qj-row" onClick={()=>onSection('vendor:subscription')}><span>订阅账号</span><small>管理登录、模型与用量</small><i><IconChevronRight size={15}/></i></button>
       <div className="vendor-kelivo-provider-list" aria-label="供应商列表">
         {(()=>{
           const q=vendorQuery.trim().toLowerCase()
           const match=(v:Vendor)=>!q||v.name.toLowerCase().includes(q)||(v.group||'').toLowerCase().includes(q)
-          const visibleVendors=showHidden?[]:vendors.filter(match).filter(v=>!v.hidden)
-          const hiddenVendors=showHidden?vendors.filter(match).filter(v=>v.hidden):[]
+          const visibleVendors=showHidden?[]:vendors.filter(match).filter(v=>!v.hidden&&!v.subscription&&!v.subscriptionChannel&&!v.subscriptionAccountId)
+          const hiddenVendors=showHidden?vendors.filter(match).filter(v=>v.hidden&&!v.subscription&&!v.subscriptionChannel&&!v.subscriptionAccountId):[]
           const map=new Map<string,Vendor[]>()
           for(const v of visibleVendors){const key=v.group||'';if(!map.has(key))map.set(key,[]);map.get(key)!.push(v)}
           const entries=[...map.entries()].sort((a,b)=>!a[0]?1:!b[0]?-1:0)
@@ -3343,7 +3350,7 @@ function ProviderManagement({vendors,setVendors,setModelProfiles,section,onSecti
                 {!collapsed&&list.map(row)}
               </div>
             })}
-            <button type="button" className="vendor-kelivo-provider-row add" onClick={()=>{resetEditUI();onSection('vendor:add')}}><span className="vendor-kelivo-provider-icon" aria-hidden="true"><IconPlus size={15}/></span><span className="vendor-kelivo-provider-info"><b>添加供应商</b></span><span className="vendor-kelivo-provider-caret"><IconChevronRight size={14}/></span></button>
+            <button type="button" className="vendor-kelivo-provider-row add" onClick={()=>{resetEditUI();onSection('vendor:choose')}}><span className="vendor-kelivo-provider-icon" aria-hidden="true"><IconPlus size={15}/></span><span className="vendor-kelivo-provider-info"><b>添加供应商</b></span><span className="vendor-kelivo-provider-caret"><IconChevronRight size={14}/></span></button>
           </>
         })()}
       </div>
@@ -3373,6 +3380,14 @@ function ProviderManagement({vendors,setVendors,setModelProfiles,section,onSecti
 
     </>}
 
+    {showChoice&&<div className="vendor-kelivo-sheet-overlay" role="presentation" onClick={backToList}>
+      <section className="vendor-kelivo-sheet vendor-add-choice" role="dialog" aria-modal="true" aria-label="添加供应商" onClick={e=>e.stopPropagation()}>
+        <header className="vendor-add-head"><button type="button" aria-label="关闭" onClick={backToList}><IconClose size={15}/></button><b>添加供应商</b><span aria-hidden="true"/></header>
+        <button type="button" className="qj-row" onClick={()=>{setNewName('OpenAI 兼容');setNewEndpoint('');onSection('vendor:add')}}><span>API 供应商</span><small>中转或国内模型接口</small><i><IconChevronRight size={15}/></i></button>
+        <button type="button" className="qj-row" onClick={()=>onSection('vendor:subscription')}><span>订阅账号</span><small>登录并查看订阅用量</small><i><IconChevronRight size={15}/></i></button>
+      </section>
+    </div>}
+    {showSubscription&&<section className="vendor-subscription-page"><button type="button" className="qj-row" onClick={backToList}><span>返回供应商</span><i><IconChevronRight size={15}/></i></button>{subscriptionPage}</section>}
     {showCatalog&&<><ModelCatalogPage vendors={vendors} onBack={backToList} onOpenVendor={id=>{openVendorPage(id);setTab('model')}}/></>}
 
     {showDefault&&<DefaultModelPage profiles={modelProfiles} vendors={vendors} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId} onBack={backToList}/>}

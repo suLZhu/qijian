@@ -37,7 +37,6 @@ type AppLayoutProps = {
   openChatSignal?:number
   openSettingsSignal?:number
   onViewChange?:(view:View)=>void
-  renderSubscription?:()=>ReactNode
   renderTasks?:(person:string)=>ReactNode
   renderSystem?: () => ReactNode
   renderRoomScene?: (person: string, onAction: (action: string) => void) => ReactNode
@@ -316,8 +315,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           {
             section === '安卓原生设置' ? props.renderSystem?.() :
             <SettingsContent key={section} section={section} selected={subsection} onSelect={setSubsection} render={tab=>{
-              if(tab==='中转') return props.renderSettings?.('中转',person)
-              if(tab==='订阅账号') return props.renderSubscription?.()
+              if(tab==='供应商与订阅') return props.renderSettings?.('中转',person)
               if(tab==='世界书'||tab==='MCP') return props.renderResource?.(tab==='世界书'?'world':'mcp')
               if(tab==='备份与恢复') return props.renderBackup?.()
               if(['定时任务','自主生活','记忆管理','工具看板','SKILL','助手主题','听觉'].includes(tab)) return <><div className="qj-settings-assistant"><span>选择助手</span><SoftSelect ariaLabel="选择助手" value={settingsPerson} options={people.map(id=>({value:id,label:displayName(id)}))} onChange={setSettingsAssistant}/></div><div key={tab+settingsPerson}>{tab==='定时任务'?props.renderTasks?.(settingsPerson):props.renderSettings?.(tab,settingsPerson)}</div></>
@@ -389,7 +387,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
 
 const settingTabs: Record<string,string[]> = {
   '外观与主题':['全局主题','助手主题'],
-  '供应商与订阅':['中转','订阅账号'],
   '模型功能':['聊天模型','模型目录','生图','视频','语音','听觉'],
   '聊天与消息':['聊天展示','上下文','信息注入'],
   '世界书与 MCP':['世界书','MCP','SKILL'],
