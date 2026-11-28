@@ -2718,7 +2718,7 @@ function AppUpdateCard() {
       if (!version || !bundleUrl) { setMsg('清单缺少 webVersion / webUrl'); return }
       const cur = await currentBundle()
       if (cur?.bundle?.version && compareVersions(version, cur.bundle.version) <= 0) { setMsg('界面已是最新：' + cur.bundle.version); return }
-      if (!window.confirm('发现新界面 ' + version + '，下载后立即生效，继续？')) { setMsg('已取消'); return }
+      if (!(await confirmDialog({title:'更新界面',message:'发现新界面 ' + version + '，下载后立即生效，继续？',confirmLabel:'更新'}))) { setMsg('已取消'); return }
       setMsg('正在下载界面包…')
       await applyWebUpdate(bundleUrl, version, String(data.webChecksum || '') || undefined)
     } catch (e: any) {
@@ -2726,7 +2726,7 @@ function AppUpdateCard() {
     }
   }
   const resetWeb = async () => {
-    if (!window.confirm('恢复到 App 内置界面？')) return
+    if (!(await confirmDialog({title:'恢复内置界面',message:'恢复到 App 内置界面？',confirmLabel:'恢复'}))) return
     try { await resetToBuiltin(); setMsg('已恢复内置界面，正在重载…') } catch (e: any) { setMsg('恢复失败：' + (e?.message || e)) }
   }
   return <div className="setting-card settings-inner-card">

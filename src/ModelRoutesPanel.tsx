@@ -3,6 +3,7 @@ import { SoftSelect, type SoftOption } from './SoftSelect'
 import type { ModelRoute } from './modelRoutes.mjs'
 import type { Vendor } from './vendors.mjs'
 import { IconPlus } from './icons'
+import { confirmDialog } from './uiDialog'
 
 // 模型面板里的线路编辑区：和「选择模型 / 账号登录」同一套半屏视觉，
 // 不新造弹窗。用户在这里看线路、设主线路、手动固定、启用/停用、增删线路。
@@ -80,7 +81,7 @@ export function ModelRoutesPanel({ logicalId, defaultModel, routes, vendors, fix
             {fixedRouteId === r.id ? '取消固定' : '固定'}
           </button>
           <button type="button" onClick={() => onUpdate(r.id, { enabled: !r.enabled })}>{r.enabled ? '停用' : '启用'}</button>
-          <button type="button" className="route-remove" onClick={() => onRemove(r.id)}>删除</button>
+          <button type="button" className="route-remove" onClick={() => void confirmDialog({title:'删除线路',message:'删除「'+r.label+'」？',confirmLabel:'删除',danger:true}).then(ok=>{if(ok)onRemove(r.id)})}>删除</button>
         </div>
       </div>)}
     </div>

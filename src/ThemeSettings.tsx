@@ -4,6 +4,7 @@ import { getActivePackId, loadThemePacks, packFromZip, parseThemePack, removeThe
 import './ThemeSettings.css'
 import { IconTrash } from './icons'
 import { SoftSelect } from './SoftSelect'
+import { confirmDialog } from './uiDialog'
 
 // 主题系统：像手机主题一样统一整 App 的背景、surface、控件、按钮、线性图标语义色、字体与聊天气泡。
 // 功能图标的形状固定为同一套线性 SVG，主题只负责颜色与状态，不再替换成 emoji。
@@ -47,7 +48,9 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
     }
   }
 
-  const removePack = (id: string) => {
+  const removePack = async (id: string) => {
+    const pack = packs.find(item => item.id === id)
+    if (!pack || !(await confirmDialog({ title:'删除美化包', message:'删除「'+pack.name+'」？'+(activeId===id?'当前正在使用，删除后将恢复默认外观。':''), confirmLabel:'删除', danger:true }))) return
     const next = removeThemePack(id)
     setPacks(next)
     if (activeId === id) applyPack(null)
@@ -77,7 +80,7 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
             <span className="theme-pack-text"><b>{pack.name}</b><small>{pack.author || '未署名'}{pack.description ? ' · ' + pack.description : ''}</small></span>
             <span className="theme-pack-state">{pack.id === activeId ? '使用中' : '应用'}</span>
           </button>
-          {<button type="button" className="theme-pack-del" aria-label={'删除 ' + pack.name} onClick={() => removePack(pack.id)}><IconTrash size={14}/></button>}
+          {<button type="button" className="theme-pack-del" aria-label={'删除 ' + pack.name} onClick={() => void removePack(pack.id)}><IconTrash size={14}/></button>}
         </div>)}
       </div>}
       <div className="theme-pack-actions">

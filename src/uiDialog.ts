@@ -14,14 +14,16 @@ type DialogState = { options: DialogOptions; resolve: (value: boolean) => void }
 
 let listener: ((state: DialogState | null) => void) | null = null
 let current: DialogState | null = null
+const pending: DialogState[] = []
 
 export function confirmDialog(input: DialogOptions | string): Promise<boolean> {
   const options: DialogOptions = typeof input === 'string' ? { message: input } : input
   // 极端情况下宿主还没挂载：退回原生确认，绝不把操作卡死。
   if (!listener) return Promise.resolve(typeof window !== 'undefined' ? window.confirm(options.message) : false)
   return new Promise(resolve => {
-    current = { options, resolve }
-    listener?.(current)
+    const next = { options, resolve }
+    if (current) pending.push(next)
+    else { current = next; listener?.(current) }
   })
 }
 
@@ -36,7 +38,8 @@ export function subscribeDialog(fn: (state: DialogState | null) => void) {
 
 export function resolveDialog(value: boolean) {
   const state = current
-  current = null
-  listener?.(null)
-  state?.resolve(value)
+  if (!state) return
+  current = pending.shift() || null
+  listener?.(current)
+  state.resolve(value)
 }
