@@ -10,7 +10,7 @@ import { LEGACY_ASSISTANTS, migrateLocalStorage } from './assistantIdentity'
 import './AppLayout.css'
 import './SettingsForm.css'
 import { IconBook, IconPlug, IconBack, IconChevronRight, IconClose, IconHome, IconChat, IconMenu, IconPlus, IconSend, IconStop, IconSettings } from './icons'
-import { settingItems } from './layout/sections'
+import { settingItems, settingTabs, assistantSettingTabs } from './layout/sections'
 import { SoftSelect } from './SoftSelect'
 import { confirmDialog } from './uiDialog'
 import { pushBackHandler } from './backStack.mjs'
@@ -318,7 +318,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
               if(tab==='供应商与订阅') return props.renderSettings?.('中转',person)
               if(tab==='世界书'||tab==='MCP') return props.renderResource?.(tab==='世界书'?'world':'mcp')
               if(tab==='备份与恢复') return props.renderBackup?.()
-              if(['定时任务','自主生活','记忆管理','工具看板','SKILL','助手主题','听觉'].includes(tab)) return <><div className="qj-settings-assistant"><span>选择助手</span><SoftSelect ariaLabel="选择助手" value={settingsPerson} options={people.map(id=>({value:id,label:displayName(id)}))} onChange={setSettingsAssistant}/></div><div key={tab+settingsPerson}>{tab==='定时任务'?props.renderTasks?.(settingsPerson):props.renderSettings?.(tab,settingsPerson)}</div></>
+              if(assistantSettingTabs.has(tab)) return <><div className="qj-settings-assistant"><span>选择助手</span><SoftSelect ariaLabel="选择助手" value={settingsPerson} options={people.map(id=>({value:id,label:displayName(id)}))} onChange={setSettingsAssistant}/></div><div key={tab+settingsPerson}>{tab==='定时任务'?props.renderTasks?.(settingsPerson):props.renderSettings?.(tab,settingsPerson)}</div></>
               if(tab==='聊天展示') return <ChatDisplaySettings compact/>
               return props.renderSettings?.(tab,person)
             }}/>}
@@ -385,17 +385,26 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   </div>
 }
 
-const settingTabs: Record<string,string[]> = {
-  '外观与主题':['全局主题','助手主题'],
-  '模型功能':['聊天模型','模型目录','生图','视频','语音','听觉'],
-  '聊天与消息':['聊天展示','上下文','信息注入'],
-  '世界书与 MCP':['世界书','MCP','SKILL'],
-  '主动任务':['定时任务','自主生活'],
-  '数据与连接':['备份与恢复','可选云同步'],
-  '诊断与维护':['请求诊断','工具看板','缓存'],
-}
 function SettingsContent({section,selected,onSelect,render}:{section:string;selected:string;onSelect:(v:string)=>void;render:(v:string)=>ReactNode}){
   const tabs=settingTabs[section]||[section]
   const current=tabs.includes(selected)?selected:tabs[0]
-  return <>{tabs.length>1&&<nav className="qj-settings-tabs" aria-label={section+'分类'}>{tabs.map(tab=><button key={tab} type="button" className={tab===current?'active':''} aria-current={tab===current?'page':undefined} onClick={()=>onSelect(tab)}>{tab}</button>)}</nav>}<div key={current}>{render(current)}</div></>
+  const tabsRef=useRef<HTMLElement>(null)
+  useLayoutEffect(()=>{
+    const list=tabsRef.current
+    const active=list?.querySelector<HTMLElement>('[aria-selected="true"]')
+    if(!list||!active)return
+    const left=active.offsetLeft-list.offsetLeft
+    if(left<list.scrollLeft)list.scrollLeft=left
+    else if(left+active.offsetWidth>list.scrollLeft+list.clientWidth)list.scrollLeft=left+active.offsetWidth-list.clientWidth
+  },[current])
+  const move=(event:React.KeyboardEvent<HTMLButtonElement>,index:number)=>{
+    let next=index
+    if(event.key==='ArrowRight')next=(index+1)%tabs.length
+    else if(event.key==='ArrowLeft')next=(index+tabs.length-1)%tabs.length
+    else if(event.key==='Home')next=0
+    else if(event.key==='End')next=tabs.length-1
+    else return
+    event.preventDefault();onSelect(tabs[next]);tabsRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus()
+  }
+  return <>{tabs.length>1&&<nav ref={tabsRef} className="qj-settings-tabs" role="tablist" aria-label={section+'分类'}>{tabs.map((tab,index)=><button key={tab} type="button" role="tab" aria-selected={tab===current} tabIndex={tab===current?0:-1} className={tab===current?'active':''} onKeyDown={event=>move(event,index)} onClick={()=>onSelect(tab)}>{tab}</button>)}</nav>}<div key={current}>{render(current)}</div></>
 }

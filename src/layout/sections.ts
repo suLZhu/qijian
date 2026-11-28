@@ -22,3 +22,15 @@ export const settingItems = [
 ] as const
 
 export type SettingsSection = (typeof settingItems)[number][0]
+
+/** 二级页面和需要独立选择助手的功能统一登记。 */
+export const settingTabs: Record<string, readonly string[]> = {
+  '外观与主题':['全局主题','助手主题'],
+  '模型功能':['聊天模型','模型目录','生图','视频','语音','听觉'],
+  '聊天与消息':['聊天展示','上下文','信息注入'],
+  '世界书与 MCP':['世界书','MCP','SKILL'],
+  '主动任务':['定时任务','自主生活'],
+  '数据与连接':['备份与恢复','可选云同步'],
+  '诊断与维护':['请求诊断','工具看板','缓存'],
+}
+export const assistantSettingTabs = new Set(['定时任务','自主生活','记忆管理','工具看板','SKILL','助手主题','听觉'])

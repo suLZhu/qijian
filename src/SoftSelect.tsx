@@ -16,17 +16,22 @@ export function SoftSelect({ value, options, onChange, ariaLabel, className = ''
   const [open, setOpen] = useState(false)
   const [dropUp, setDropUp] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!open) return
     const close = (e: PointerEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false)
     }
+    const keydown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); setOpen(false); triggerRef.current?.focus() }
+    }
     document.addEventListener('pointerdown', close)
-    return () => document.removeEventListener('pointerdown', close)
+    document.addEventListener('keydown', keydown)
+    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', keydown) }
   }, [open])
   const current = options.find(o => o.value === value)
   return <div ref={ref} className={'soft-select' + (className ? ' ' + className : '')}>
-    <button type="button" className="soft-select-trigger" aria-label={ariaLabel} aria-expanded={open}
+    <button ref={triggerRef} type="button" className="soft-select-trigger" aria-label={ariaLabel} aria-haspopup="listbox" aria-expanded={open}
       onClick={() => {
         if (!open) {
           // 靠近屏幕底部时向上展开，避免菜单被键盘或底栏截断。
