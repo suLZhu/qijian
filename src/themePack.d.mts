@@ -9,6 +9,7 @@ export type ThemePack = {
   bubble?: { style?: string; radius?: number; me?: string; ai?: string }
   background?: { image?: string; color?: string; opacity?: number }
   icons?: Record<string, string>
+  controls?: { radius?: number; motionMs?: number }
 }
 
 export const PACK_FORMAT: string

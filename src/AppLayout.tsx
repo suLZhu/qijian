@@ -406,5 +406,5 @@ function SettingsContent({section,selected,onSelect,render}:{section:string;sele
     else return
     event.preventDefault();onSelect(tabs[next]);tabsRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus()
   }
-  return <>{tabs.length>1&&<nav ref={tabsRef} className="qj-settings-tabs" role="tablist" aria-label={section+'分类'}>{tabs.map((tab,index)=><button key={tab} type="button" role="tab" aria-selected={tab===current} tabIndex={tab===current?0:-1} className={tab===current?'active':''} onKeyDown={event=>move(event,index)} onClick={()=>onSelect(tab)}>{tab}</button>)}</nav>}<div key={current}>{render(current)}</div></>
+  return <>{tabs.length>1&&<nav ref={tabsRef} className="qj-settings-tabs" role="tablist" aria-label={section+'分类'}>{tabs.map((tab,index)=><button key={tab} type="button" role="tab" aria-selected={tab===current} tabIndex={tab===current?0:-1} className={tab===current?'active':''} onKeyDown={event=>move(event,index)} onClick={()=>onSelect(tab)}>{tab}</button>)}</nav>}<div key={current}><Suspense fallback={<p role="status">正在加载设置…</p>}>{render(current)}</Suspense></div></>
 }

@@ -62,6 +62,10 @@ export function normalizeThemePack(input) {
     family: typeof input.font.family === 'string' ? input.font.family.trim().slice(0, 60) : undefined,
     src: typeof input.font.src === 'string' && /^data:font\//.test(input.font.src) && input.font.src.length < 2_000_000 ? input.font.src : undefined,
   } : undefined
+  const controls = input.controls && typeof input.controls === 'object' ? {
+    radius: input.controls.radius != null && Number.isFinite(Number(input.controls.radius)) ? Math.min(32, Math.max(0, Number(input.controls.radius))) : undefined,
+    motionMs: input.controls.motionMs != null && Number.isFinite(Number(input.controls.motionMs)) ? Math.min(600, Math.max(0, Number(input.controls.motionMs))) : undefined,
+  } : undefined
   const icons = {}
   if (input.icons && typeof input.icons === 'object') {
     for (const [key, value] of Object.entries(input.icons)) {
@@ -78,7 +82,7 @@ export function normalizeThemePack(input) {
     name,
     author: String(input.author || '').slice(0, 40),
     description: String(input.description || '').slice(0, 120),
-    tokens, bubble, background,
+    tokens, bubble, background, controls,
     font: font && (font.family || font.src) ? font : undefined,
     icons: Object.keys(icons).length ? icons : undefined,
   }
@@ -144,6 +148,8 @@ export function packCssVars(pack) {
     buttonDanger:'--button-danger-bg', buttonDangerText:'--button-danger-fg',
   }
   for (const [key, cssVar] of Object.entries(map)) if (pack.tokens[key]) vars[cssVar] = pack.tokens[key]
+  if (pack.controls?.radius != null) vars['--theme-control-radius'] = pack.controls.radius + 'px'
+  if (pack.controls?.motionMs != null) vars['--interaction-duration'] = pack.controls.motionMs + 'ms'
   if (pack.tokens.accent) vars['--accent-ink'] = pack.tokens.accent
   if (pack.tokens.pageBg) vars['--app-bg'] = pack.tokens.pageBg
   if (pack.background?.image) {
@@ -173,6 +179,7 @@ const PACK_VAR_NAMES=[
   '--control-bg','--control-bg-hover','--control-border',
   '--icon','--icon-muted','--icon-accent','--icon-ok','--icon-warning','--icon-danger',
   '--button-primary-bg','--button-primary-fg','--button-secondary-bg','--button-secondary-fg','--button-secondary-border','--button-danger-bg','--button-danger-fg',
+  '--theme-control-radius','--interaction-duration',
   '--wallpaper','--wallpaper-opacity','--theme-font-family','--pack-chat-bg','--pack-bg-opacity','--pack-font-family','--bubble-me-bg','--bubble-ai-bg',
 ]
 export function applyPackVars(pack){

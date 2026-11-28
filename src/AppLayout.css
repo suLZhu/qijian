@@ -27,7 +27,7 @@
 .qj-chat-identity .qj-avatar{width:32px;height:32px}
 .qj-chat-identity .qj-top-title{flex:1}
 .qj-chat-switch{margin-left:auto}
-.qj-tool-tray{position:absolute;z-index:11;left:12px;right:12px;bottom:calc(136px + env(safe-area-inset-bottom,0px));padding:16px;border:1px solid var(--qj-line);border-radius:var(--radius,12px);background:var(--surface-elevated,var(--surface));box-shadow:var(--dialog-shadow,0 8px 24px #0002)}
+.qj-tool-tray{position:absolute;z-index:11;left:12px;right:12px;bottom:calc(136px + env(safe-area-inset-bottom,0px));padding:16px;border:1px solid var(--qj-line);border-radius:var(--theme-control-radius,var(--radius,12px));background:var(--surface-elevated,var(--surface));box-shadow:var(--dialog-shadow,0 8px 24px #0002)}
 .qj-tool-tray strong{font-size:14px}
 .qj-tool-tray p{margin:8px 0 12px;color:var(--qj-muted);font-size:12px}
 .qj-tool-tray button{border:0;border-radius:9px;background:var(--qj-soft);padding:8px 14px}
@@ -75,7 +75,7 @@
   box-shadow:none;
 ;border-bottom:1px solid var(--qj-line)}
 .qj-row,.qj-home-person,.qj-theme-tile,.qj-assistant,.qj-drawer-conv,.qj-new{
-  transition:background .16s ease,border-color .16s ease,transform .12s ease;
+  transition:background var(--interaction-duration,.16s) ease,border-color var(--interaction-duration,.16s) ease,transform var(--interaction-duration,.12s) ease;
 ;border-bottom:1px solid var(--qj-line)}
 .qj-row:active,.qj-home-person:active,.qj-theme-tile:active,.qj-assistant:active,.qj-drawer-conv:active,.qj-new:active{
   transform:scale(.992);
@@ -142,7 +142,7 @@
 .qj-generation-status { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 12px; background: var(--qj-soft); color: var(--qj-ink); font-size: 11px; }
 .qj-generation-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: qj-generation-pulse 1.2s ease-in-out infinite alternate; }
 @keyframes qj-generation-pulse { from { opacity: .35; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .qj-generation-dot { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .qj-generation-dot { animation: none; } .qj-row,.qj-home-person,.qj-settings-tabs button,.qj-chat-switch button,.soft-select-trigger { transition:none; } .qj-row:active,.qj-home-person:active { transform:none; } }
 
 .qj-chat-scroll { scrollbar-width: none; }
 .qj-chat-scroll::-webkit-scrollbar { display: none; }
@@ -164,6 +164,6 @@
 /* 设置分组的二级页面横向切换，助手选择只出现在按助手配置的内容中。 */
 .qj-settings-tabs{display:flex;align-items:stretch;gap:4px;overflow-x:auto;overscroll-behavior-x:contain;scroll-behavior:smooth;border-bottom:1px solid var(--qj-line);margin:0 0 18px;scrollbar-width:none}
 .qj-settings-tabs::-webkit-scrollbar{display:none}
-.qj-settings-tabs button{flex:0 0 auto;min-height:48px;padding:0 14px;background:transparent;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--qj-muted);font:inherit;white-space:nowrap;cursor:pointer}
+.qj-settings-tabs button{flex:0 0 auto;min-height:48px;padding:0 14px;background:transparent;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--qj-muted);font:inherit;white-space:nowrap;cursor:pointer;transition:color var(--interaction-duration,.16s) ease,border-color var(--interaction-duration,.16s) ease}
 .qj-settings-tabs button.active{border-bottom-color:var(--qj-accent);color:var(--qj-ink);font-weight:600}
 .qj-settings-tabs button:focus-visible{outline:2px solid currentColor;outline-offset:-3px}

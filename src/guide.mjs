@@ -96,7 +96,7 @@ AiHomeRoom.template   // 只读模板
 
 ## 十、美化包（Theme Pack）
 
-- 位置：设置 → 外观与聊天 → 主题 → 美化包；
+- 位置：设置 → 外观与主题 → 全局主题 → 美化包；
 - 一个包可以是单个 .json，也可以是 .zip（根目录 pack.json + bg.png / font.ttf 等资源，自动转 data URL）；导入后出现在列表里，点一下应用、点 × 删除；
 - 助手可以直接改：用「theme_pack_list」查看已安装的包、「theme_pack_apply」按名字切换、「theme_pack_save」提交一份新包并立即生效；
 - 包里可以一次换掉：色调 tokens、聊天背景、气泡颜色、可选图标。
@@ -111,15 +111,17 @@ AiHomeRoom.template   // 只读模板
               "field": "#ffffff", "ink": "#33414d", "line": "#dbe6ee" },
   "background": { "color": "#eaf4fb" },
   "bubble": { "style": "soft", "me": "#dcecf7", "ai": "#ffffff" },
+  "controls": { "radius": 12, "motionMs": 160 },
   "icons": { "world": "📚", "chat": "💬" }
 }
 \`\`\`
 
-- tokens 支持 accent / accentSoft / surface / field / ink / muted / line / danger / ok；不给 tokens 时按 background 自动取色；
+- tokens 支持 accent / accentSoft / surface / field / ink / muted / line / danger / ok 等，至少提供一个颜色；背景可辅助推导未指定的颜色；
 - background 支持 color 或 image（https 或 data:image），opacity 0.1–1；背景会铺满整机（首页、设置、侧边栏、聊天），不只聊天窗口；
 - bubble.style 选 soft / outlined / bare / letter / frame / glass / comic / note / quill / pixel，me/ai 是气泡底色；
 - font 支持 family（系统字体名）或 src（data:font/… 内嵌字体，< 2MB）；应用后全站字体切换。
-- icons 可用键：world / chat / mcp / skill / memory / settings / assistant / models / appearance / workspace / system，显示为对应 emoji 或图片；
+- controls 可设置部分控件的 radius（0–32 像素）和 motionMs（0–600 毫秒）；系统减少动态效果时会减少过渡。
+- icons 支持统一图标名（如 home / chat / book / settings / chevron-right）及 world、mcp 等旧名称，可用 emoji 或图片；未指定的图标使用默认图。
 - 激活美化包时，页面卡片改成平铺 + 细线分隔，写作「像手机主题一样整机换皮」。
 
 ## 十一、应用更新

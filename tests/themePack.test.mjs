@@ -85,3 +85,13 @@ test('主题包支持全部图标名称并忽略未知图标', () => {
   assert.equal(pack.icons['chevron-right'], 'data:image/png;base64,BBBB')
   assert.equal(pack.icons.unknown, undefined)
 })
+
+
+test('主题包可设置控件圆角与交互时长并限制范围', () => {
+  const p = normalizeThemePack({ ...valid, controls: { radius: 18, motionMs: 220 } })
+  assert.equal(packCssVars(p)['--theme-control-radius'], '18px')
+  assert.equal(packCssVars(p)['--interaction-duration'], '220ms')
+  const clamped = normalizeThemePack({ ...valid, controls: { radius: -2, motionMs: 900 } })
+  assert.equal(packCssVars(clamped)['--theme-control-radius'], '0px')
+  assert.equal(packCssVars(clamped)['--interaction-duration'], '600ms')
+})

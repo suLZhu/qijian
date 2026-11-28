@@ -5,6 +5,10 @@ const apiTarget = process.env.AI_HOME_DEV_API || 'http://127.0.0.1:4180'
 
 export default defineConfig({
   plugins: [react()],
+  // React 运行时独立缓存，页面代码更新时不必重复下载框架。
+  build: { rolldownOptions: { output: { codeSplitting: { groups: [
+    { name: 'react-runtime', test: /[\/]node_modules[\/](react|react-dom|scheduler)[\/]/ },
+  ] } } } },
   server: {
     allowedHosts: ['.trycloudflare.com', 'attendance-lamps-ist-unavailable.trycloudflare.com', 'rhythm-repeated-start-prices.trycloudflare.com'],
     // Keep the original Host header: the backend's same-origin CSRF check compares
