@@ -174,4 +174,4 @@
 .qj-tools-panel .qj-attachment-actions button:active{box-shadow:var(--selection-shadow,0 2px 9px #0002)}
 .qj-tools-panel .qj-attachment-actions span{font-size:12px;color:var(--muted)}
 
-.qj-emoji-panel{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}.qj-emoji-panel button{padding:8px 0;border:0;background:transparent;font-size:21px}.qj-drawer .qj-assistant,.qj-drawer .qj-drawer-conv{background:transparent;box-shadow:none}.qj-drawer .qj-assistant.selected,.qj-drawer .qj-drawer-conv.selected{color:var(--accent);font-weight:600}
+.qj-drawer .qj-assistant,.qj-drawer .qj-drawer-conv{background:transparent;box-shadow:none}.qj-drawer .qj-assistant.selected,.qj-drawer .qj-drawer-conv.selected{color:var(--accent);font-weight:600}
