@@ -128,8 +128,8 @@ html{-webkit-text-size-adjust:none;text-size-adjust:none}
 .world-switch-row span{display:flex;flex-direction:column;gap:4px}
 .world-switch-row b{font-size:13px;font-weight:500;color:#5e554c}
 .world-switch-row small{font-size:11px;color:#8a7f73}
-.world-switch-row input{appearance:none;width:38px!important;height:22px;border-radius:20px;background:#d8d7d3;position:relative;flex-shrink:0;cursor:pointer}
-.world-switch-row input:checked{background:#52649f}
+.world-switch-row input{appearance:none;width:38px!important;min-width:38px!important;max-width:38px!important;height:22px;flex:0 0 38px!important;border-radius:20px;background:#d8d7d3;position:relative;flex-shrink:0;cursor:pointer}
+.world-switch-row input:checked{background:var(--accent,#52649f)}
 .world-switch-row input:after{content:'';position:absolute;width:16px;height:16px;left:3px;top:3px;border-radius:50%;background:white;transition:transform .15s}
 .world-switch-row input:checked:after{transform:translateX(16px)}
 .world-bound-roles{margin-top:14px;padding-top:12px;border-top:1px solid #d7cdbf;display:flex;flex-direction:column;gap:8px}
@@ -1736,10 +1736,6 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .chat-config-panel .wm-col .tray-option{margin:0}
 
 /* 世界书编辑：开关用明显的强调色表示「开」；绑定角色用整行下拉 */
-.shell .world-editor .world-switch-row input{background:#d8d7d3!important;border:0!important;box-shadow:none!important;appearance:none}
-.shell .world-editor .world-switch-row input:checked{background:var(--accent,#8b593b)!important}
-.shell .world-editor .world-switch-row input::after{content:"";position:absolute;width:16px;height:16px;left:3px;top:3px;border-radius:50%;background:#fff;transition:transform .15s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
-.shell .world-editor .world-switch-row input:checked::after{transform:translateX(16px)}
 .world-trigger-setting{display:flex;flex-direction:column;gap:5px}.world-trigger-setting b{font-size:12.5px}.world-trigger-setting small,.world-match-options{font-size:11px;line-height:1.5;color:var(--muted,#858b82)}.world-match-options summary{cursor:pointer;padding:6px 0}
 .world-bound-roles{display:flex;flex-direction:column;gap:6px;margin-top:14px}
 .world-bound-roles .soft-select{width:100%}
@@ -1748,8 +1744,6 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .world-entry-bindings span{font-size:11px;color:var(--muted,#8a7d6d)}
 
 /* 世界书开关固定短条，不再被通用 input 规则拉满整行 */
-.shell .world-editor .world-switch-row input{width:40px!important;min-width:40px!important;max-width:40px!important;height:22px!important;flex:0 0 40px!important}
-.shell .world-editor .world-switch-row input:checked::after{transform:translateX(18px)}
 
 /* 世界书编辑页更紧凑：字段间距、内边距、卡片间距都收一档 */
 .shell .worldbook-panel .world-editor{margin-top:10px;padding:10px;border-radius:12px}
@@ -2903,7 +2897,7 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .chat-thinking-settings{display:grid;gap:8px;margin:20px 0;padding:0;border:0;border-radius:0;background:transparent}
 .chat-thinking-settings h3{margin:8px 0 0;font-size:16px}
 .chat-tool-limit{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px}
-.chat-tool-limit select{border:1px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--card,#fff);color:var(--ink)}
+.chat-tool-limit .soft-select{min-width:100px}
 .bubble.assistant .reasoning{margin:0 0 10px;padding:10px 12px;border:1px solid var(--line,#ded4e9);border-radius:14px;background:var(--field,#f7f3fa)}
 .bubble.assistant .reasoning summary{cursor:pointer;color:var(--muted);font-weight:600}
 .bubble.assistant .reasoning-body{padding-top:12px;white-space:pre-wrap;overflow-wrap:anywhere}

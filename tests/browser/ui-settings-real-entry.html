@@ -1,0 +1,20 @@
+<!doctype html><html><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react';import {createRoot} from 'react-dom/client';import App from '/src/App.tsx';
+const wait=ms=>new Promise(r=>setTimeout(r,ms)),q=s=>document.querySelector(s), find=(s,t)=>[...document.querySelectorAll(s)].find(x=>x.textContent.trim()===t);
+try {
+ const root=createRoot(q('#app'));root.render(React.createElement(App));await wait(500);
+ q('[aria-label="主要导航"]').lastElementChild.click();await wait(200);
+ find('.qj-row span','世界书与 MCP').click();await wait(250);
+ const world=find('.qj-settings-tabs button','世界书');if(world){world.click();await wait(300)}
+ const add=q('[aria-label="添加世界书"]');if(!add)throw Error('找不到添加世界书入口');add.click();await wait(150);
+ const sw=q('.world-switch-row input');if(!sw)throw Error('找不到世界书开关');const w=sw.getBoundingClientRect().width;if(w<30||w>50)throw Error('世界书开关宽度异常 '+w);
+ const editorBack=find('button','返回');if(editorBack){editorBack.click();await wait(100)}
+ q('.qj-topbar [aria-label=返回]').click();await wait(200);
+ if(!find('.qj-row span','聊天与消息')) {q('.qj-topbar [aria-label=返回]')?.click();await wait(200)}
+ const chat=find('.qj-row span','聊天与消息');if(!chat)throw Error('未回到设置列表');chat.click();await wait(200);
+ const display=find('.qj-settings-tabs button','聊天展示');if(display){display.click();await wait(250)}
+ const trigger=q('[aria-label="聊天字号"]');if(!trigger||trigger.tagName!=='BUTTON')throw Error('聊天字号未使用统一下拉');trigger.click();await wait(80);
+ const menu=q('[role="listbox"][aria-label="聊天字号"]');if(!menu)throw Error('字号选项未展开');const option=[...menu.querySelectorAll('[role=option]')].find(b=>b.textContent.includes('13 号'));if(!option)throw Error('没有字号选项');option.click();await wait(80);if(q('[role="listbox"][aria-label="聊天字号"]'))throw Error('选中后下拉未收起');
+ q('#result').textContent='PASS';root.unmount();
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>

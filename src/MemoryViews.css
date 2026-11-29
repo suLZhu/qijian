@@ -1,6 +1,6 @@
 /* 记忆的星空 / 花园 / 日记本 / 切换条 */
-.memory-view-switch{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:3px;border:1px solid var(--line,#ddd5c7);border-radius:12px;background:var(--field,#faf6ef)}
-.memory-view-tab{display:flex;align-items:center;justify-content:center;gap:4px;min-height:32px;padding:0 4px;border:0;border-radius:9px;background:transparent;color:var(--muted,#81786d);font-size:10.5px;font-weight:500}
+.memory-view-switch{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:3px 0;border-bottom:1px solid var(--line,#ddd5c7);background:transparent}
+.memory-view-tab{display:flex;align-items:center;justify-content:center;gap:4px;min-height:32px;padding:0 4px;border:0;border-radius:var(--theme-control-radius,9px);background:transparent;color:var(--muted,#81786d);font-size:10.5px;font-weight:500}
 .memory-view-tab svg{width:14px;height:14px}
 .memory-view-tab.active{background:var(--surface-elevated,var(--card,#fff));color:var(--accent,#8871a5);font-weight:600;box-shadow:0 2px 8px rgba(56,39,59,.08)}
 .memory-view-empty{margin:8px 0 0;padding:18px 12px;border:1px dashed var(--line,#ddd5c7);border-radius:12px;text-align:center;font-size:11.5px;color:var(--muted,#81786d)}
@@ -60,7 +60,7 @@
 
 /* 详情卡片 */
 .memory-sheet-scrim{position:fixed;inset:0;z-index:950;display:flex;align-items:flex-end;justify-content:center;background:rgba(32,24,38,.4);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)}
-.memory-sheet{width:min(430px,100%);max-height:80vh;overflow-y:auto;padding:18px 18px calc(16px + var(--app-safe-bottom,0px));border-radius:22px 22px 0 0;background:var(--surface-elevated,var(--surface,#fffdf9));border:1px solid var(--line,#ddd5c7);border-bottom:0;box-shadow:0 -14px 40px rgba(30,24,38,.2)}
+.memory-sheet{width:min(430px,100%);max-height:80vh;overflow-y:auto;padding:18px 18px calc(16px + var(--app-safe-bottom,0px));border-radius:var(--theme-control-radius,22px) var(--theme-control-radius,22px) 0 0;background:var(--surface-elevated,var(--surface,#fffdf9));border:1px solid var(--line,#ddd5c7);border-bottom:0;box-shadow:0 -14px 40px rgba(30,24,38,.2)}
 .memory-sheet-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
 .memory-sheet-badge{font-size:10px;padding:3px 9px;border-radius:999px;background:var(--field,#faf6ef);color:var(--muted,#81786d)}
 .memory-sheet-badge.candidate{background:var(--running-soft,#e8e3f6);color:var(--running,#7a71b5)}

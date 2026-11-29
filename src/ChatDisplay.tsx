@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { SoftSelect } from './SoftSelect'
 import { CHAT_DISPLAY_EVENT, loadChatDisplay, saveChatDisplay, type ChatDisplayPrefs } from './chatDisplayPrefs.mjs'
 
 export function useChatDisplay() {
@@ -36,11 +37,9 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
     <b>聊天展示设置</b>
     <p className="muted">勾选的内容才会出现在对话气泡周围；不勾选就保持干净。时间与名称并排显示在气泡上方。</p>
 
-    {compact && <label className="chat-tool-limit">聊天字号
-      <select value={prefs.fontSize} onChange={e => patch('fontSize', Number(e.target.value))}>
-        {[12, 13, 14, 15, 16].map(size => <option key={size} value={size}>{size} 号</option>)}
-      </select>
-    </label>}
+    {compact && <div className="chat-tool-limit"><span>聊天字号</span>
+      <SoftSelect ariaLabel="聊天字号" value={String(prefs.fontSize)} options={[12, 13, 14, 15, 16].map(size => ({ value: String(size), label: `${size} 号` }))} onChange={value => patch('fontSize', Number(value))}/>
+    </div>}
     <div className="chat-display-grid">
       <Option checked={prefs.assistantAvatar} label="助手头像" onChange={(v) => patch('assistantAvatar', v)}/>
       {<Option checked={prefs.userAvatar} label="用户头像" onChange={(v) => patch('userAvatar', v)}/>}
@@ -58,11 +57,9 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
       <Option checked={prefs.autoTranslateReasoning} label="自动翻译英文思考内容（需额外请求）" onChange={v=>patch('autoTranslateReasoning',v)}/>
       <Option checked={prefs.showReasoningDuration} label="显示思考耗时" onChange={v=>patch('showReasoningDuration',v)}/>
       </>}
-      {!compact&&<><label className="chat-tool-limit">连续工具调用最大轮数
-        <select value={prefs.toolRoundLimit} onChange={e=>patch('toolRoundLimit',Number(e.target.value))}>
-          {[5,10,15,20].map(n=><option key={n} value={n}>{n} 轮</option>)}
-        </select>
-      </label>
+      {!compact&&<><div className="chat-tool-limit"><span>连续工具调用最大轮数</span>
+        <SoftSelect ariaLabel="连续工具调用最大轮数" value={String(prefs.toolRoundLimit)} options={[5, 10, 15, 20].map(n => ({ value: String(n), label: `${n} 轮` }))} onChange={value => patch('toolRoundLimit', Number(value))}/>
+      </div>
       <p className="muted">轮数是连续请求上限；单轮可能调用多个工具。提高上限可能增加用量。</p></>}
     </section>
     <div className="chat-display-preview" aria-label="聊天展示实时预览">
