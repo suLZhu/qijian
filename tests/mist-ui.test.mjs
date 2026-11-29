@@ -205,10 +205,10 @@ test('世界书编辑器：去掉粘滞/冷却/延迟，数字可清空，绑定
   assert.doesNotMatch(app, /section==='bind'&&<><WorldMcpMatrix mode="pool"/)
   // 开关用强调色表示开启
   const css = read('src/App.css')
-  assert.match(css, /\.world-editor \.world-switch-row input:checked\{background:var\(--accent/)
-  // 筛选条整行去掉；开关固定 40px 短条；不绑定角色也能保存
+  assert.match(css, /\.world-switch-row input:checked\{background:var\(--accent/)
+  // 筛选条整行去掉；开关固定短条；不绑定角色也能保存
   assert.doesNotMatch(wb, /library-filter-tabs/)
-  assert.match(css, /\.world-switch-row input\{width:40px!important/)
+  assert.match(css, /\.world-switch-row input\{[^}]*min-width:38px!important;max-width:38px!important/)
   assert.match(wb, /if\(!title\.trim\(\)\|\|!content\.trim\(\)\)return;/)
   // 扫描深度与插入深度重复，删掉上面的；列表折叠成「名字 + 三角」
   assert.doesNotMatch(wb, /扫描深度/)

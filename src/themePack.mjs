@@ -148,6 +148,7 @@ export function packCssVars(pack) {
     buttonDanger:'--button-danger-bg', buttonDangerText:'--button-danger-fg',
   }
   for (const [key, cssVar] of Object.entries(map)) if (pack.tokens[key]) vars[cssVar] = pack.tokens[key]
+  if (pack.tokens.icon) vars['--theme-icon-color'] = pack.tokens.icon
   if (pack.controls?.radius != null) vars['--theme-control-radius'] = pack.controls.radius + 'px'
   if (pack.controls?.motionMs != null) vars['--interaction-duration'] = pack.controls.motionMs + 'ms'
   if (pack.tokens.accent) vars['--accent-ink'] = pack.tokens.accent
@@ -179,7 +180,7 @@ const PACK_VAR_NAMES=[
   '--control-bg','--control-bg-hover','--control-border',
   '--icon','--icon-muted','--icon-accent','--icon-ok','--icon-warning','--icon-danger',
   '--button-primary-bg','--button-primary-fg','--button-secondary-bg','--button-secondary-fg','--button-secondary-border','--button-danger-bg','--button-danger-fg',
-  '--theme-control-radius','--interaction-duration',
+  '--theme-control-radius','--interaction-duration','--theme-icon-color',
   '--wallpaper','--wallpaper-opacity','--theme-font-family','--pack-chat-bg','--pack-bg-opacity','--pack-font-family','--bubble-me-bg','--bubble-ai-bg',
 ]
 export function applyPackVars(pack){
@@ -324,7 +325,8 @@ export async function applyDerivedPalette(pack) {
   let rgb = null
   if (bg.color) rgb = colorToRgb(bg.color)
   else if (bg.image) rgb = await imageAverageRgb(bg.image)
-  if (!rgb || seq !== paletteSeq) return null
+  if (seq !== paletteSeq) return null
+  if (!rgb) { globalThis.document?.body?.classList.remove('pack-dark'); return null }
   const palette = paletteFromRgb(rgb[0], rgb[1], rgb[2])
   const root = globalThis.document?.documentElement
   if (!root) return null

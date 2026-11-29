@@ -35,15 +35,15 @@ try {
   console.log('Browser startup:',JSON.stringify(result))
   assert(!result.recovery,'Startup recovery overlay shown')
   assert(result.rootChildren>0,'React did not render any child')
-  await page.evaluate(async()=>{await Promise.all(Array.from(document.querySelectorAll('.ui-icon-image')).map(el=>el.decode()))})
+  await page.evaluate(async()=>{await Promise.all(Array.from(document.querySelectorAll('img.ui-icon-image')).map(el=>el.decode()))})
   const icons=await page.evaluate(()=>Array.from(document.querySelectorAll('.ui-icon-image')).map(el=>{
     const r=el.getBoundingClientRect(), css=getComputedStyle(el)
-    return {width:r.width,height:r.height,tag:el.tagName,loaded:el.complete&&el.naturalWidth===96&&el.naturalHeight===96}
+    return {width:r.width,height:r.height,tag:el.tagName,loaded:el.tagName==='IMG'?el.complete&&el.naturalWidth>0:css.maskImage.includes('/ui-icons/')}
   }))
   assert(icons.length>0,'No shared icons rendered on startup')
   for(const icon of icons){
     assert(icon.width>0 && icon.width<=48 && icon.height>0 && icon.height<=48,'Icon exceeds its layout cell: '+JSON.stringify(icon))
-    assert(icon.tag.toLowerCase()==='img' && icon.loaded,'Unclipped icon sprite: '+JSON.stringify(icon))
+    assert(icon.loaded,'Icon asset missing: '+JSON.stringify(icon))
   }
   const assets=await page.evaluate(async(names)=>Promise.all(names.map(async name=>{
     const img=new Image();img.src='/ui-icons/'+name+'.png';await img.decode()

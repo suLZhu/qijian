@@ -8,7 +8,9 @@ function IconImage({name,size=20,className}:{name:string}&IconProps){
   const aliases: Record<string,string> = {book:'world',plug:'mcp',user:'assistant',grid:'models',palette:'appearance',folder:'workspace',shield:'system',sparkles:'skill'}
   const themed = icons[name] || icons[aliases[name]]
   if (themed && !themed.startsWith('data:image/')) return <span className={'ui-icon-image'+(className?' '+className:'')} style={{display:'inline-flex',width:size,height:size,minWidth:size,maxWidth:size,flex:'0 0 '+size+'px',alignItems:'center',justifyContent:'center',fontSize:size,lineHeight:1}} aria-hidden="true">{themed}</span>
-  return <img className={'ui-icon-image'+(className?' '+className:'')} src={themed || import.meta.env.BASE_URL+'ui-icons/'+name+'.png'} width={size} height={size} style={{display:'inline-block',width:size,height:size,minWidth:size,maxWidth:size,flex:'0 0 '+size+'px',objectFit:'contain',verticalAlign:'middle'}} alt="" aria-hidden="true" draggable={false}/>
+  if (themed) return <img className={'ui-icon-image'+(className?' '+className:'')} src={themed} width={size} height={size} style={{display:'inline-block',width:size,height:size,minWidth:size,maxWidth:size,flex:'0 0 '+size+'px',objectFit:'contain',verticalAlign:'middle'}} alt="" aria-hidden="true" draggable={false}/>
+  const mask = `url("${import.meta.env.BASE_URL}ui-icons/${name}.png")`
+  return <span className={'ui-icon-image ui-icon-default'+(className?' '+className:'')} style={{display:'inline-block',width:size,height:size,minWidth:size,maxWidth:size,flex:'0 0 '+size+'px',verticalAlign:'middle',backgroundColor:'var(--theme-icon-color, currentColor)',maskImage:mask,WebkitMaskImage:mask,maskSize:'contain',WebkitMaskSize:'contain',maskRepeat:'no-repeat',WebkitMaskRepeat:'no-repeat',maskPosition:'center',WebkitMaskPosition:'center'}} aria-hidden="true"/>
 }
 export const IconHome: IconComponent = props => <IconImage name="home" {...props}/>
 export const IconChat: IconComponent = props => <IconImage name="chat" {...props}/>
