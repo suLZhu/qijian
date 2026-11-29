@@ -139,7 +139,7 @@ export function HearingSettings({vendors,person,onUse,compact=false}:{vendors:Ve
     <label>接口路径<input disabled={busy||sentinelActive} value={cfg.path} onChange={e=>setCfg({...cfg,path:e.target.value})}/></label>
     <button disabled={busy||sentinelActive} onClick={()=>{try{save();setNotice('配置已保存')}catch{setNotice('保存失败')}}}>保存配置</button>
     <h3>识别音频</h3>
-    <label>音频文件<input disabled={busy||recording||starting||sentinelActive} type="file" accept="audio/*,.webm,.mp4,.m4a" onChange={e=>setFile(e.target.files?.[0]||null)}/></label>
+    <label className="settings-form-file"><span>音频文件</span><span className="settings-file-choice">{file?.name||'选择文件'}</span><input aria-label="音频文件" disabled={busy||recording||starting||sentinelActive} type="file" accept="audio/*,.webm,.mp4,.m4a" onChange={e=>setFile(e.target.files?.[0]||null)}/></label>
     <p>单次识别仅上传所选文件。实时听觉每次录音 10 秒并上传至所选供应商，识别期间暂停录音；切到后台或关闭页面会停止。</p>
     <h3>实时听觉</h3>
     <label>触发词<input disabled={sentinelActive||busy} value={cfg.trigger} onChange={e=>setCfg({...cfg,trigger:e.target.value})}/></label>
