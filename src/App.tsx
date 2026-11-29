@@ -2509,7 +2509,7 @@ function RoomDecoration({person,onAction}:{person:Person;onAction:(action:string
 
   return <div>
     <div className="room-screen"><RoomScene layout={layout} counts={{}} onAction={onAction}/></div>
-    <label>选择房间背景<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={event=>{
+    <label className="room-bg-select"><span>选择房间背景</span><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={event=>{
       const file=event.currentTarget.files?.[0]
       event.currentTarget.value=''
       if(file)void chooseImage(file)
@@ -2519,7 +2519,7 @@ function RoomDecoration({person,onAction}:{person:Person;onAction:(action:string
   </div>
 }
 
-// 助手档案：房间里 / 聊天里点助手头像后共用的设置面板。名称直接在这里改，
+// 助手档案：从助手头像进入，名称直接在这里改，
 // 人物设定、用户设定两段；长期/短期记忆已并入独立的记忆面板，不再在这里重复。
 function AssistantProfile(p: any) {
   const person=p.person as Person
@@ -2528,15 +2528,6 @@ function AssistantProfile(p: any) {
   // 不让 displayName 的兜底默认名「蹦」回输入框。空值不写进数据，失焦才恢复显示名。
   // ToolPanel 用 key={person} 挂载，切换助手时草稿随组件重建自动同步，无需 effect 回填。
   const [nameDraft,setNameDraft]=useState(()=>String(p.displayName(person)||''))
-  const pRef=useRef(p)
-  useEffect(()=>{pRef.current=p})
-  useEffect(()=>pushBackHandler(()=>{
-    const q=pRef.current
-    if (!q.setActiveTool) return false
-    if(q.profileFromChat){q.setProfileFromChat(false);q.setActiveTool('');q.setChatOpen(true)}
-    else q.setActiveTool('')
-    return true
-  }),[person])
   const tabs=[['人物','人物设置'],['用户','用户设置']] as const
   const rename=(value:string)=>{
     setNameDraft(value)
@@ -2571,7 +2562,7 @@ function AssistantProfile(p: any) {
       <div className="ap-head-text"><input className="ap-name-input" aria-label="助手名称" title="直接改助手名称" maxLength={32} value={nameDraft} onChange={e=>rename(e.target.value)} onBlur={()=>{if(!nameDraft.trim())setNameDraft(String(p.displayName(person)||''))}}/><small>名称可直接修改 · 点头像换头像</small></div>
     </div>
     <div className="ap-avatar-bar"><button type="button" onClick={()=>fileRef.current?.click()}>更换头像</button>{!!card.avatar&&<button type="button" onClick={resetAvatar}>恢复默认</button>}<small>只改当前助手，另一位不受影响</small></div>
-    <input ref={fileRef} className="ap-avatar-file" type="file" accept="image/*" aria-label="选择助手头像图片" onChange={e=>void changeAvatar(e)}/>
+    <input ref={fileRef} className="ap-avatar-file" hidden type="file" accept="image/*" aria-label="选择助手头像图片" onChange={e=>void changeAvatar(e)}/>
     {avatarError&&<p className="ap-avatar-error" role="alert">{avatarError}</p>}
     <div className="ap-tabs" role="tablist" aria-label="助手档案">{tabs.map(([key,label])=><button type="button" role="tab" aria-selected={tab===key} className={'ap-tab'+(tab===key?' active':'')} key={key} onClick={()=>setTab(key)}>{label}</button>)}</div>
     <div className="ap-body">
@@ -2606,7 +2597,7 @@ function UserSettingsEditor({value,onChange,assistantName}:{value:UserSettings;o
       <button type="button" onClick={()=>fileRef.current?.click()}>更改</button>
       {value.avatar&&<button type="button" onClick={()=>onChange('avatar','')}>清除</button>}
     </div>
-    <input ref={fileRef} className="ap-avatar-file" type="file" accept="image/*" aria-label="选择我的头像图片" onChange={e=>void changeAvatar(e)}/>
+    <input ref={fileRef} className="ap-avatar-file" hidden type="file" accept="image/*" aria-label="选择我的头像图片" onChange={e=>void changeAvatar(e)}/>
     {avatarError&&<p className="ap-avatar-error" role="alert">{avatarError}</p>}
     <p className="us-intro">只作用于「{assistantName}」：告诉它该怎么称呼你、你是谁、有哪些偏好。修改即时保存，聊天时自动生效。</p>
     {fields.map(([key,label])=><label className="us-field" key={key}>{label}<input aria-label={label} value={value[key]} onChange={e=>onChange(key,e.target.value)}/></label>)}
@@ -2630,7 +2621,7 @@ function SkillWorkbench({person, personLabel}:{person:Person;personLabel?:(p:Per
  function save(e:FormEvent){e.preventDefault();if(!name.trim()||!instructions.trim())return;const item:SkillRecord={id:editing||crypto.randomUUID(),name:name.trim(),description:description.trim(),instructions:instructions.trim(),enabled:editing?skills.find(s=>s.id===editing)?.enabled??true:true,updatedAt:new Date().toISOString()};setSkills(old=>editing?old.map(s=>s.id===editing?item:s):[item,...old]);clear()}
  function clear(){setName('');setDescription('');setInstructions('');setEditing(null)}
  async function importSkillFile(e:ChangeEvent<HTMLInputElement>){const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;try{const parsed=parseSkillMarkdown(await f.text());if(!parsed.instructions){setSkillNotice('文件里没有可用内容');return}const fallback=f.name.replace(/\.md$/i,'');setSkills(old=>[{id:crypto.randomUUID(),name:(parsed.name||fallback).slice(0,100),description:parsed.description.slice(0,300),instructions:parsed.instructions,enabled:true,updatedAt:new Date().toISOString()},...old]);setSkillNotice('已导入 '+(parsed.name||fallback))}catch(err){setSkillNotice('导入失败：'+(err instanceof Error?err.message:String(err)))}}
- return <div className="tool-panel skill-workbench"><h3>{who} · SKILL 技能库</h3><p className="muted">启用的技能会按当前助手注入 system 提示（有长度预算，超出的会截断）；停用后不再注入。支持导入 SKILL.md。</p><div className="skill-import"><button type="button" onClick={()=>skillFileRef.current?.click()}>导入 SKILL.md</button><input ref={skillFileRef} type="file" accept=".md,text/markdown,text/plain" aria-label="导入 SKILL.md" onChange={e=>void importSkillFile(e)}/>{skillNotice&&<small>{skillNotice}</small>}</div><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索技能" aria-label="搜索技能"/><form className="memory-create" onSubmit={save}><h4>{editing?'编辑技能':'新增技能'}</h4><label>技能名称<input required maxLength={100} value={name} onChange={e=>setName(e.target.value)} placeholder="例如：旅行日志整理"/></label><label>简介<input value={description} onChange={e=>setDescription(e.target.value)} placeholder="这个技能解决什么问题"/></label><label>工作流程与规则<textarea required rows={5} value={instructions} onChange={e=>setInstructions(e.target.value)} placeholder="写清触发条件、步骤、限制与输出格式"/></label><div className="memory-form-actions"><button disabled={!name.trim()||!instructions.trim()}>{editing?'保存修改':'保存技能'}</button>{editing&&<button type="button" onClick={clear}>取消</button>}</div></form><div className="skill-list">{visible.map(skill=><article key={skill.id} className="skill-card"><div><b>{skill.name}</b><span className={skill.enabled?'skill-enabled':'skill-disabled'}>{skill.enabled?'已启用':'已停用'}</span></div>{skill.description&&<p>{skill.description}</p>}<pre>{skill.instructions}</pre><small>更新于 {new Date(skill.updatedAt).toLocaleString('zh-CN')}</small><div className="memory-form-actions"><button type="button" onClick={()=>{setEditing(skill.id);setName(skill.name);setDescription(skill.description);setInstructions(skill.instructions)}}>编辑</button><button type="button" onClick={()=>setSkills(old=>old.map(s=>s.id===skill.id?{...s,enabled:!s.enabled,updatedAt:new Date().toISOString()}:s))}>{skill.enabled?'停用':'启用'}</button><button type="button" onClick={()=>{void confirmDialog({ title:'删除技能', message:'删除「'+skill.name+'」？', confirmLabel:'删除', danger:true }).then(ok=>{if(ok)setSkills(old=>old.filter(s=>s.id!==skill.id))})}}>删除</button></div></article>)}</div>{visible.length===0&&<p className="muted">还没有匹配的技能，可以先创建一个。</p>}</div>
+ return <div className="tool-panel skill-workbench"><h3>{who} · SKILL 技能库</h3><p className="muted">启用的技能会按当前助手注入 system 提示（有长度预算，超出的会截断）；停用后不再注入。支持导入 SKILL.md。</p><div className="skill-import"><button type="button" onClick={()=>skillFileRef.current?.click()}>导入 SKILL.md</button><input ref={skillFileRef} hidden type="file" accept=".md,text/markdown,text/plain" aria-label="导入 SKILL.md" onChange={e=>void importSkillFile(e)}/>{skillNotice&&<small>{skillNotice}</small>}</div><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索技能" aria-label="搜索技能"/><form className="memory-create" onSubmit={save}><h4>{editing?'编辑技能':'新增技能'}</h4><label>技能名称<input required maxLength={100} value={name} onChange={e=>setName(e.target.value)} placeholder="例如：旅行日志整理"/></label><label>简介<input value={description} onChange={e=>setDescription(e.target.value)} placeholder="这个技能解决什么问题"/></label><label>工作流程与规则<textarea required rows={5} value={instructions} onChange={e=>setInstructions(e.target.value)} placeholder="写清触发条件、步骤、限制与输出格式"/></label><div className="memory-form-actions"><button disabled={!name.trim()||!instructions.trim()}>{editing?'保存修改':'保存技能'}</button>{editing&&<button type="button" onClick={clear}>取消</button>}</div></form><div className="skill-list">{visible.map(skill=><article key={skill.id} className="skill-card"><div><b>{skill.name}</b><span className={skill.enabled?'skill-enabled':'skill-disabled'}>{skill.enabled?'已启用':'已停用'}</span></div>{skill.description&&<p>{skill.description}</p>}<pre>{skill.instructions}</pre><small>更新于 {new Date(skill.updatedAt).toLocaleString('zh-CN')}</small><div className="memory-form-actions"><button type="button" onClick={()=>{setEditing(skill.id);setName(skill.name);setDescription(skill.description);setInstructions(skill.instructions)}}>编辑</button><button type="button" onClick={()=>setSkills(old=>old.map(s=>s.id===skill.id?{...s,enabled:!s.enabled,updatedAt:new Date().toISOString()}:s))}>{skill.enabled?'停用':'启用'}</button><button type="button" onClick={()=>{void confirmDialog({ title:'删除技能', message:'删除「'+skill.name+'」？', confirmLabel:'删除', danger:true }).then(ok=>{if(ok)setSkills(old=>old.filter(s=>s.id!==skill.id))})}}>删除</button></div></article>)}</div>{visible.length===0&&<p className="muted">还没有匹配的技能，可以先创建一个。</p>}</div>
 }
 
 type ScheduledTask = { id:string; person:Person; title:string; prompt:string; run_at:string; recurrence:'once'|'daily'|'weekly'; interval_minutes?:number; status:'scheduled'|'running'|'ready'|'completed'|'paused'; last_run_at:string|null; last_error?:string; created_at:string; updated_at:string }
@@ -2781,7 +2772,7 @@ function ContextSettings() {
   const [limits,setLimits]=useState(readContextLimits)
   const [notice,setNotice]=useState('')
   const fields=[['maxMessages','裁剪前消息数'],['keepMessages','裁剪后保留消息数'],['maxChars','历史字符预算']] as const
-  return <form onSubmit={event=>{
+  return <form className="settings-form" onSubmit={event=>{
     event.preventDefault()
     try {
       localStorage.setItem(CONTEXT_SETTINGS_KEY,JSON.stringify(limits))

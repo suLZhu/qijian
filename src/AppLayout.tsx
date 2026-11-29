@@ -9,7 +9,7 @@ import { readChatAttachment } from './chatAttachment'
 import { LEGACY_ASSISTANTS, migrateLocalStorage } from './assistantIdentity'
 import './AppLayout.css'
 import './SettingsForm.css'
-import { IconBook, IconPlug, IconBack, IconChevronRight, IconClose, IconHome, IconChat, IconMenu, IconPlus, IconSend, IconStop, IconSettings } from './icons'
+import { IconBook, IconPlug, IconBack, IconChevronRight, IconClose, IconHome, IconChat, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid } from './icons'
 import { settingItems, settingTabs, assistantSettingTabs } from './layout/sections'
 import { SoftSelect } from './SoftSelect'
 import { confirmDialog } from './uiDialog'
@@ -259,7 +259,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     <header className="qj-topbar">
       {(view === 'chat' || view === 'home') ? <button className="qj-icon" aria-label="打开侧边栏" onClick={() => setDrawer(true)}><IconMenu size={18}/></button> :
        <button className="qj-icon" aria-label="返回" onClick={() => { handleBack() }}><IconBack size={18}/></button>}
-      {view === 'chat' ? <button className="qj-chat-identity" aria-label="查看当前助手详情" onClick={() => go('profile')}><span className="qj-avatar">{avatar(person)}</span><span className="qj-top-title"><strong>{title}</strong><small>{activeConversation?.title||'新对话'}</small></span></button> : <div className="qj-top-title"><strong>{title}</strong></div>}
+      {view === 'chat' ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{avatar(person)}</button><span className="qj-top-title"><strong>{title}</strong><small>{activeConversation?.title||'新对话'}</small></span></div> : <div className="qj-top-title"><strong>{title}</strong></div>}
       {view === 'chat' && <div className="qj-chat-switch" aria-label="快速切换聊天助手">
         {people.map(p => <button key={p} className={p === person ? 'selected' : ''} onClick={() => setPerson(p)} aria-pressed={p === person}>{displayName(p)}</button>)}
       </div>}
@@ -274,15 +274,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view === 'home' && <div className="qj-home">
         <div className="qj-home-hero"><strong>{clock.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})}</strong><span>{clock.toLocaleDateString('zh-CN',{weekday:'long',month:'long',day:'numeric'})}</span><p>{clock.getHours()<6?'夜深了':clock.getHours()<12?'早上好':clock.getHours()<18?'下午好':'晚上好'}。欢迎回家。</p></div>
         <div className="qj-home-people">
-          {people.map(p => <button key={p} className="qj-home-person" onClick={() => { setPerson(p); go('chat') }}>
-            <span className="qj-home-avatar">{avatar(p)}</span>
-            <span className="qj-home-person-info"><b>{displayName(p)}</b><small>{data.conversations[p]?.find(c=>!c.archived)?.title || '暂无会话'}</small><em>{data.conversations[p]?.filter(c=>!c.archived).length || 0} 个会话</em></span>
-            <span className="qj-home-chevron"><IconChevronRight size={16}/></span>
-          </button>)}
+          {people.map(p => <div key={p} className="qj-home-person">
+            <button type="button" className="qj-home-avatar qj-profile-avatar" aria-label={'查看'+displayName(p)+'的资料'} onClick={() => {setPerson(p);go('profile')}}>{avatar(p)}</button>
+            <button type="button" className="qj-home-chat-entry" onClick={() => {setPerson(p);go('chat')}}><span className="qj-home-person-info"><b>{displayName(p)}</b><small>{data.conversations[p]?.find(c=>!c.archived)?.title || '暂无会话'}</small><em>{data.conversations[p]?.filter(c=>!c.archived).length || 0} 个会话</em></span><span className="qj-home-chevron"><IconChevronRight size={16}/></span></button>
+          </div>)}
         </div>
         <div className="qj-home-heading">常用入口</div>
         <div className="qj-row-group">
-          <button className="qj-row" onClick={() => go('profile')}><span>助手档案</span><small>查看和编辑当前助手的资料</small><i><IconChevronRight size={15}/></i></button>
           <button className="qj-row" onClick={() => go('room')}><span>房间与日常</span><small>查看助手的房间</small><i><IconChevronRight size={15}/></i></button>
           <button className="qj-row" onClick={() => {go('settings');setSection('记忆管理')}}><span>记忆与记录</span><small>查看和管理助手的记忆</small><i><IconChevronRight size={15}/></i></button>
         </div>
@@ -307,7 +305,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             setSection('世界书与 MCP'); setSubsection(action==='world'?'世界书':'MCP')
           }
         })}
-        <button className="qj-row" onClick={() => go('profile')}><span>助手档案</span><i><IconChevronRight size={15}/></i></button>
         <RoomWidgets key={person} person={person}/>
       </div>}
       {view === 'settings' && <div className="qj-page">
@@ -334,7 +331,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         <button className="qj-row" onClick={() => go('room')}><span>进入房间</span><i><IconChevronRight size={15}/></i></button>
       </div>}
     </main>
-    {view === 'chat' && props.renderBinding && <div className="qj-chat-resource-actions">{props.renderModelPicker&&<button className="qj-conversation-action" aria-label="选择模型" onClick={()=>{setBindingPanel(null);setToolsOpen(false);setModelOpen(true)}}>{props.modelLabel||'选择模型'}</button>}<button className="qj-icon" aria-label="世界书" aria-expanded={bindingPanel==='world'} onClick={()=>{setToolsOpen(false);setBindingPanel(v=>v==='world'?null:'world')}}><IconBook size={16}/></button><button className="qj-icon" aria-label="MCP" aria-expanded={bindingPanel==='mcp'} onClick={()=>{setToolsOpen(false);setBindingPanel(v=>v==='mcp'?null:'mcp')}}><IconPlug size={16}/></button></div>}
     {view === 'chat' && modelOpen && <Suspense fallback={<div className="qj-tool-tray" role="status">正在加载模型…</div>}>{props.renderModelPicker?.(()=>setModelOpen(false))}</Suspense>}
     {view === 'chat' && bindingPanel && <div className="qj-tool-tray" role="dialog" aria-label={bindingPanel==='world'?'世界书':'MCP'}><strong>{bindingPanel==='world'?'世界书':'MCP'} · {displayName(person)}</strong>{props.renderBinding?.(bindingPanel)}<button onClick={()=>setBindingPanel(null)}>关闭</button></div>}
     {view === 'chat' && props.pending && <div className="qj-attachment-list" aria-label="待发送消息"><span>{props.pending.status==='needs_review'?'等待确认':'待发送'}：{props.pending.text||'附件'}{props.pending.attachments?.map(a=>' · '+(a.name||'附件')).join('')}<button onClick={()=>setPendingEdit({scope,text:props.pending?.text||''})}>编辑</button><button onClick={()=>{setPendingEdit(null);props.onCancelPending?.()}}>撤回</button>{props.pending.status==='needs_review'&&<button disabled={props.sending} onClick={props.onConfirmPending}>发送</button>}</span></div>}
@@ -344,7 +340,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     <input ref={imagePicker} hidden type="file" accept="image/*" multiple onChange={e=>void addFiles(e.target.files)}/>
     <input ref={filePicker} hidden type="file" multiple onChange={e=>void addFiles(e.target.files)}/>
     <input ref={cameraPicker} hidden type="file" accept="image/*" capture="environment" onChange={e=>void addFiles(e.target.files)}/>
-    {view === 'chat' && <div className="qj-composer"><button className="qj-icon" aria-label="添加附件" aria-expanded={toolsOpen} onClick={() => {setBindingPanel(null);setToolsOpen(v=>!v)}}><IconPlus size={18}/></button><textarea className="qj-compose-input" value={draft} onChange={e=>props.onDraftChange?.(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void submit()}}} placeholder="输入消息…" rows={1}/>{props.sending&&!draft.trim()&&!attachments.length?<button className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>:<button className="qj-send" aria-label="发送" disabled={(!draft.trim()&&!attachments.length)||readingFiles} onClick={()=>void submit()}><IconSend size={17}/></button>}</div>}
+    {view === 'chat' && <div className="qj-composer"><textarea className="qj-compose-input" value={draft} onChange={e=>props.onDraftChange?.(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void submit()}}} placeholder="输入消息…" rows={1}/>{props.sending&&!draft.trim()&&!attachments.length?<button className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>:<button className="qj-send" aria-label="发送" disabled={(!draft.trim()&&!attachments.length)||readingFiles} onClick={()=>void submit()}><IconSend size={17}/></button>}<button className="qj-icon" aria-label="聊天工具" aria-expanded={toolsOpen} onClick={() => {setBindingPanel(null);setHearingOpen(false);setToolsOpen(v=>!v)}}><IconPlus size={18}/></button></div>}
     {view === 'chat' && props.chatError && <div className="qj-chat-error" role="status">{props.chatError}</div>}
     <nav className="qj-bottom" aria-label="主要导航">
       <button className={view === 'home'||view === 'chat'?'active':''} onClick={() => go('home')}><span><IconHome size={19}/></span>主页</button>
@@ -353,7 +349,14 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     </nav>
     {view==='chat'&&(toolsOpen||bindingPanel)&&<button className="qj-chat-scrim" aria-label="关闭聊天工具" onClick={()=>{setToolsOpen(false);setBindingPanel(null)}}/>}
     {view==='chat'&&hearingOpen&&<><button className="qj-chat-scrim" aria-label="关闭听觉" onClick={()=>setHearingOpen(false)}/><div className="qj-tool-tray" role="dialog" aria-label="听觉"><button onClick={()=>setHearingOpen(false)}>关闭</button><Suspense fallback={<p>正在加载听觉…</p>}>{props.renderHearing?.(person,text=>{props.onDraftChange?.([draft,text].filter(Boolean).join('\n'));setHearingOpen(false)})}</Suspense></div></>}
-    {view==='chat'&&toolsOpen && <div className="qj-tool-tray" role="dialog" aria-label="添加聊天附件"><strong>添加附件</strong><div className="qj-attachment-actions"><button onClick={()=>{setToolsOpen(false);imagePicker.current?.click()}}>图片</button><button onClick={()=>{setToolsOpen(false);filePicker.current?.click()}}>文件</button><button onClick={()=>{setToolsOpen(false);cameraPicker.current?.click()}}>拍照</button><button onClick={()=>{setToolsOpen(false);setHearingOpen(true)}}>听觉</button><button onClick={()=>setToolsOpen(false)}>收起</button></div></div>}
+    {view==='chat'&&toolsOpen && <div className="qj-tool-tray qj-tools-panel" role="dialog" aria-label="聊天工具"><strong>聊天工具</strong><div className="qj-attachment-actions">
+      <button type="button" onClick={()=>{setToolsOpen(false);imagePicker.current?.click()}}><IconPhoto size={22}/><span>相册</span></button>
+      <button type="button" onClick={()=>{setToolsOpen(false);cameraPicker.current?.click()}}><IconVideo size={22}/><span>拍照</span></button>
+      <button type="button" onClick={()=>{setToolsOpen(false);filePicker.current?.click()}}><IconFile size={22}/><span>文件</span></button>
+      {props.renderHearing&&<button type="button" onClick={()=>{setToolsOpen(false);setHearingOpen(true)}}><IconMic size={22}/><span>听觉</span></button>}
+      {props.renderModelPicker&&<button type="button" onClick={()=>{setToolsOpen(false);setModelOpen(true)}}><IconGrid size={22}/><span>模型</span></button>}
+      {props.renderBinding&&<><button type="button" onClick={()=>{setToolsOpen(false);setBindingPanel('world')}}><IconBook size={22}/><span>世界书</span></button><button type="button" onClick={()=>{setToolsOpen(false);setBindingPanel('mcp')}}><IconPlug size={22}/><span>MCP</span></button></>}
+    </div></div>}
     {drawer && <div className="qj-drawer-layer"><button className="qj-scrim" aria-label="关闭菜单" onClick={() => setDrawer(false)} /><aside className="qj-drawer">
       <div className="qj-drawer-title"><b>栖间</b><button className="qj-icon" aria-label="关闭侧边栏" onClick={()=>setDrawer(false)}><IconClose size={18}/></button></div>
       <h3 className="qj-label">我的助手</h3>

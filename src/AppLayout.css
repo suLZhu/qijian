@@ -112,14 +112,13 @@
 }
 
 /* Shared chat resource and attachment controls. */
-.qj-chat-resource-actions,.qj-attachment-actions,.qj-attachment-list{display:flex;gap:8px;align-items:center;padding:4px 13px;flex-shrink:0;flex-wrap:wrap}
-.qj-chat-resource-actions{justify-content:flex-end}
+.qj-attachment-actions,.qj-attachment-list{display:flex;gap:8px;align-items:center;padding:4px 13px;flex-shrink:0;flex-wrap:wrap}
 .qj-attachment-list{max-height:96px;overflow:auto}
 .qj-attachment-list>span{display:flex;align-items:center;gap:6px;padding:5px 8px;border:1px solid var(--qj-line);border-radius:8px;overflow-wrap:anywhere;min-width:0}
 .qj-attachment-list button{border:0;background:transparent}
 .qj-message-content{min-width:0;max-width:100%;flex:0 1 auto;overflow-wrap:anywhere}.qj-message.mine .qj-message-meta{text-align:right}
 .qj-message-attachment img{display:block;max-width:100%;max-height:240px;object-fit:contain;border-radius:10px}
-.qj-tool-tray{max-height:50%;overflow:auto}.qj-chat-scrim{position:absolute;inset:0;z-index:10;border:0;background:transparent;padding:0}.qj-attachment-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:8px 0 0}.qj-attachment-actions button{min-height:40px;padding:6px 3px;font-size:12px}.qj-chat-resource-actions .qj-conversation-action{min-height:32px;max-width:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+.qj-tool-tray{max-height:50%;overflow:auto}.qj-chat-scrim{position:absolute;inset:0;z-index:10;border:0;background:transparent;padding:0}.qj-attachment-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:8px 0 0}.qj-attachment-actions button{min-height:40px;padding:6px 3px;font-size:12px}
 
 .qj-pending-edit{display:flex;align-items:center;gap:6px;padding:8px 13px;flex-shrink:0}
 .qj-pending-edit textarea{flex:1;min-width:0;resize:vertical;max-height:100px;border:1px solid var(--qj-line);border-radius:8px;padding:6px;font:inherit}
@@ -167,3 +166,10 @@
 .qj-settings-tabs button{flex:0 0 auto;min-height:48px;padding:0 14px;background:transparent;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--qj-muted);font:inherit;white-space:nowrap;cursor:pointer;transition:color var(--interaction-duration,.16s) ease,border-color var(--interaction-duration,.16s) ease}
 .qj-settings-tabs button.active{border-bottom-color:var(--qj-accent);color:var(--qj-ink);font-weight:600}
 .qj-settings-tabs button:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
+/* 助手资料由头像进入，姓名区域单独进入聊天。 */
+.qj-profile-avatar{padding:0;border:0;cursor:pointer;flex:none}
+.qj-home-chat-entry{display:flex;align-items:center;gap:12px;flex:1;min-width:0;padding:0;border:0;background:transparent;text-align:left;color:inherit}
+.qj-tools-panel .qj-attachment-actions{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 8px}
+.qj-tools-panel .qj-attachment-actions button{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;min-height:64px;border:0;background:transparent;color:var(--ink)}
+.qj-tools-panel .qj-attachment-actions button:active{box-shadow:var(--selection-shadow,0 2px 9px #0002)}
+.qj-tools-panel .qj-attachment-actions span{font-size:12px;color:var(--muted)}

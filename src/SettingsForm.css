@@ -22,3 +22,21 @@
 .settings-form input:disabled,.settings-form select:disabled{opacity:.55}
 .settings-form>.setting-card{display:block;min-width:0;margin-top:20px}
 .settings-form>.settings-form-row>.soft-select{width:min(60%,240px);min-width:110px}.settings-form>.settings-form-row>span{min-width:0}.settings-form>.settings-form-row .soft-select-trigger:disabled{opacity:.55;cursor:not-allowed}
+/* 资料和设置中的既有表单统一使用主题控制色与细分隔线。 */
+.assistant-profile .ap-head{display:flex;align-items:center;gap:12px;padding:12px 0}
+.assistant-profile .ap-name-input{box-sizing:border-box;width:100%;min-width:0;min-height:38px;padding:7px 10px;border:1px solid var(--line);border-radius:var(--theme-control-radius,6px);background:var(--field);color:var(--ink);font:inherit}
+.assistant-profile .ap-avatar-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0}
+.assistant-profile .ap-avatar-bar button,.assistant-profile .character-editor button,.qj-page .tool-panel button:not(.soft-select-trigger):not(.soft-select-option){min-height:36px;padding:7px 12px;border:1px solid var(--line);border-radius:var(--theme-control-radius,6px);background:var(--field);color:var(--ink);font:inherit}
+.assistant-profile .ap-tabs{display:flex;gap:0;border-bottom:1px solid var(--line)}
+.assistant-profile .ap-tab{flex:1;min-height:44px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--muted);font:inherit}
+.assistant-profile .ap-tab.active{border-bottom-color:var(--accent);color:var(--ink)}
+.assistant-profile .character-editor input,.assistant-profile .character-editor textarea{box-sizing:border-box;width:100%;min-width:0;padding:9px 10px;border:1px solid var(--line);border-radius:var(--theme-control-radius,6px);background:var(--field);color:var(--ink);font:inherit}
+.assistant-profile .character-editor label{display:block;margin:12px 0;color:var(--ink)}
+.qj-page .tool-panel{background:transparent;color:var(--ink)}
+.qj-page .tool-panel label{color:var(--ink)}
+.qj-page .setting-card{border-color:var(--line);background:transparent}
+.qj-page .setting-card input:not([type=checkbox]):not([type=file]),.qj-page .setting-card textarea{box-sizing:border-box;max-width:100%;min-height:38px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--theme-control-radius,6px);background:var(--field);color:var(--ink);font:inherit}
+.qj-page .setting-card button{min-height:38px;padding:7px 12px;border:1px solid var(--line);border-radius:var(--theme-control-radius,6px);background:var(--field);color:var(--ink);font:inherit}
+.room-bg-select{display:flex;align-items:center;min-height:46px;padding:6px 2px;border-bottom:1px solid var(--line);color:var(--ink);cursor:pointer}
+.room-bg-select input{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0}
+.room-bg-select:focus-within{outline:2px solid var(--accent);outline-offset:2px}
