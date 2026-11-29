@@ -41,7 +41,7 @@ test('摘要提示词合并已有摘要与新增旧对话', () => {
 
 test('前情提要消息告诉模型覆盖了多少条、可以回顾原文', () => {
   const text = buildSummarySystemMessage('摘要正文', 12)
-  assert.match(text, /更早的 12 条对话已压缩/)
+  assert.match(text, /更早的 12 条对话未逐条发送/)
   assert.match(text, /摘要正文/)
   assert.match(text, /conversation_search/)
 })
@@ -93,4 +93,16 @@ test('摘录保留早期背景及最近进展，编辑后按现有原文重算',
   rows[0].content = '改过的称呼'
   assert.doesNotMatch(conversationExcerpt(rows), /原话-0。/)
   assert.match(conversationExcerpt(rows), /改过的称呼/)
+})
+
+ test('摘录覆盖早期、中段和最近内容，不宣称是完整总结', async () => {
+  const { conversationExcerpt } = await import('../src/contextCompression.mjs')
+  const rows = Array.from({length:40},(_,i)=>({role:'user',content:'记录编号 '+i}))
+  const excerpt=conversationExcerpt(rows)
+  assert.match(excerpt,/记录编号 0/); assert.match(excerpt,/记录编号 39/)
+  assert.ok([10,19,27].some(i=>excerpt.includes('记录编号 '+i)))
+  assert.match(buildSummarySystemMessage(excerpt,40),/部分摘录/)
+})
+ test('当前聊天召回英文不区分大小写',()=>{
+  assert.equal(searchMessageList([{role:'user',content:'My project is called Qijian'}],'qijian')[0]?.content,'My project is called Qijian')
 })

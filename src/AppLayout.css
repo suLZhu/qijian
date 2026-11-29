@@ -27,7 +27,7 @@
 .qj-chat-identity .qj-avatar{width:32px;height:32px}
 .qj-chat-identity .qj-top-title{flex:1}
 .qj-chat-switch{margin-left:auto}
-.qj-tool-tray{position:absolute;z-index:11;left:12px;right:12px;bottom:calc(136px + env(safe-area-inset-bottom,0px));padding:16px;border:1px solid var(--qj-line);border-radius:var(--theme-control-radius,var(--radius,12px));background:var(--surface-elevated,var(--surface));box-shadow:var(--dialog-shadow,0 8px 24px #0002)}
+.qj-tool-tray{position:absolute;z-index:11;left:12px;right:12px;bottom:calc(70px + env(safe-area-inset-bottom,0px));padding:16px;border:1px solid var(--qj-line);border-radius:var(--theme-control-radius,var(--radius,12px));background:var(--surface-elevated,var(--surface));box-shadow:var(--dialog-shadow,0 8px 24px #0002)}
 .qj-tool-tray strong{font-size:14px}
 .qj-tool-tray p{margin:8px 0 12px;color:var(--qj-muted);font-size:12px}
 .qj-tool-tray button{border:0;border-radius:9px;background:var(--qj-soft);padding:8px 14px}

@@ -2211,7 +2211,7 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 
 /* 用量统计：统计数字改成横排，长数字不再撑出屏幕 */
 .usage-summary-rows{display:flex!important;flex-direction:column!important;gap:0!important;border:0;border-radius:0;background:transparent}
-.usage-summary-rows>div{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:48px;padding:10px 2px;border-bottom:1px solid var(--line,#e6ded2);min-width:0;background:transparent}
+.usage-summary-rows>div{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:10px;min-height:48px;padding:10px 2px;border:0;border-bottom:1px solid var(--line,#e6ded2);border-radius:0;min-width:0;background:transparent}
 .usage-summary-rows>div:last-child{border-bottom:0}
 .usage-summary-rows small{font-size:10px;color:var(--muted,#8a7d6d);flex:0 0 auto}
 .usage-summary-rows b{font-size:13px;min-width:0;text-align:right;overflow-wrap:anywhere}

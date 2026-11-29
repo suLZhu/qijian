@@ -1,9 +1,8 @@
-// 上下文压缩：聊天窗口变长时，把「较早的对话」压成一份前情提要，而不是直接丢掉。
+// 上下文压缩：保留较早对话的有限原文摘录，并按当前话题检索遗漏内容。
 //
 // 设计目标（避免「压缩后失忆」）：
 //   1. 原文永不删除：只把早段总结进 conversation.summary，messages 仍完整保留；
-//   2. 摘要之后的消息全部原样带上：summary 覆盖到某个消息 id，之后的消息继续逐条发送，
-//      所以任何一条消息要么在摘要里、要么在原文里，绝不会凭空消失；
+//   2. 摘录之后的消息原样带上；摘录只覆盖部分内容，未被选中的原文仍可检索；
 //   3. AI 可以回顾：摘要会作为 system 消息注入，同时提供 conversation_search 工具，
 //      需要核对原话时按关键词检索当前助手的所有会话。
 //
@@ -86,7 +85,7 @@ export function buildSummaryPrompt(previousSummary, messages, { maxChars = 12000
 export function buildSummarySystemMessage(summary, coveredMessages) {
   const count = Math.max(0, Number(coveredMessages) || 0)
   return [
-    '【前情提要（更早的 ' + count + ' 条对话已压缩）】',
+    '【前情参考（更早的 ' + count + ' 条对话未逐条发送，内容可能只是部分摘录）】',
     String(summary || '').trim(),
     '',
     '需要核对原话或细节时，可以用 conversation_search 工具按关键词检索更早的对话。',
@@ -132,9 +131,10 @@ export function searchMessageList(messages, query, limit = 4) {
     if (!message || (message.role !== 'user' && message.role !== 'assistant')) continue
     const content = String(message.content || '').trim()
     if (!content) continue
+    const normalizedContent = content.toLocaleLowerCase()
     let score = 0
     for (const term of terms) {
-      if (!content.includes(term)) continue
+      if (!normalizedContent.includes(term.toLocaleLowerCase())) continue
       score += term.length >= 5 ? 4 : term.length >= 3 ? 2 : 1
     }
     if (!score) continue
@@ -184,22 +184,17 @@ export function searchHistory(conversations, person, query, limit = 6) {
 
 // 对被裁剪的原文保留开头的背景和最近的进展；摘录可以在本机随编辑重新生成。
 export function conversationExcerpt(messages) {
-  const first = []
-  const recent = []
-  let count = 0
-  for (const message of messages) {
-    if (!message || !['user', 'assistant'].includes(message.role) || typeof message.content !== 'string' || !message.content.trim()) continue
-    count++
-    if (first.length < 3) first.push(message)
-    else {
-      recent.push(message)
-      if (recent.length > 7) recent.shift()
-    }
+  const list = (Array.isArray(messages) ? messages : []).filter(message => message && ['user','assistant'].includes(message.role) && typeof message.content === 'string' && message.content.trim())
+  const count = list.length
+  const indexes = count <= 10 ? list.map((_,index)=>index) : [...new Set([0,1,2,...[1,2,3].map(i=>Math.floor(3 + i * (count - 7) / 4)),count-4,count-3,count-2,count-1])].sort((a,b)=>a-b)
+  const lines = []
+  let previous = -1
+  for (const index of indexes) {
+    if (index > previous + 1) lines.push('…')
+    const message = list[index], content = message.content.trim().replace(/\s+/g, ' ')
+    const excerpt = content.length > 180 ? content.slice(0,110) + '…' + content.slice(-65) : content
+    lines.push((message.role === 'user' ? '用户：' : '助手：') + excerpt)
+    previous = index
   }
-  const format = message => {
-    const content = message.content.trim().replace(/\s+/g, ' ')
-    const excerpt = content.length > 180 ? content.slice(0, 110) + '…' + content.slice(-65) : content
-    return (message.role === 'user' ? '用户：' : '助手：') + excerpt
-  }
-  return [...first.map(format), ...(count > 10 ? ['…'] : []), ...recent.map(format)].join('\n')
+  return lines.join('\n')
 }

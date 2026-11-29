@@ -347,11 +347,11 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     <input ref={cameraPicker} hidden type="file" accept="image/*" capture="environment" onChange={e=>void addFiles(e.target.files)}/>
     {view === 'chat' && <div className="qj-composer">{props.renderHearing&&<button type="button" className="qj-icon" aria-label="语音输入" onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setHearingOpen(true)}}><IconMic size={19}/></button>}<textarea ref={composeRef} className="qj-compose-input" value={draft} onChange={e=>props.onDraftChange?.(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void submit()}}} placeholder="输入消息…" rows={1}/>{props.sending&&!draft.trim()&&!attachments.length?<button className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>:<button className="qj-send" aria-label="发送" disabled={(!draft.trim()&&!attachments.length)||readingFiles} onClick={()=>void submit()}><IconSend size={17}/></button>}<button type="button" className="qj-icon" aria-label="表情" aria-expanded={emojiOpen} onClick={()=>{setToolsOpen(false);setBindingPanel(null);setHearingOpen(false);setEmojiOpen(v=>!v)}}><IconEmoji size={19}/></button><button className="qj-icon" aria-label="聊天工具" aria-expanded={toolsOpen} onClick={() => {setBindingPanel(null);setHearingOpen(false);setEmojiOpen(false);setToolsOpen(v=>!v)}}><IconPlus size={18}/></button></div>}
     {view === 'chat' && props.chatError && <div className="qj-chat-error" role="status">{props.chatError}</div>}
-    <nav className="qj-bottom" aria-label="主要导航">
-      <button className={view === 'home'||view === 'chat'?'active':''} onClick={() => go('home')}><span><IconHome size={19}/></span>主页</button>
+    {view !== 'chat' && <nav className="qj-bottom" aria-label="主要导航">
+      <button className={view === 'home'?'active':''} onClick={() => go('home')}><span><IconHome size={19}/></span>主页</button>
       <button className={view === 'room'?'active':''} onClick={() => go('room')}><span><IconChat size={19}/></span>房间</button>
       <button className={view === 'settings'||view==='theme'?'active':''} onClick={() => go('settings')}><span><IconSettings size={19}/></span>设置</button>
-    </nav>
+    </nav>}
     {view==='chat'&&(toolsOpen||bindingPanel)&&<button className="qj-chat-scrim" aria-label="关闭聊天工具" onClick={()=>{setToolsOpen(false);setBindingPanel(null)}}/>}
     {view==='chat'&&hearingOpen&&<><button className="qj-chat-scrim" aria-label="关闭听觉" onClick={()=>setHearingOpen(false)}/><div className="qj-tool-tray" role="dialog" aria-label="听觉"><button onClick={()=>setHearingOpen(false)}>关闭</button><Suspense fallback={<p>正在加载听觉…</p>}>{props.renderHearing?.(person,text=>{props.onDraftChange?.([draft,text].filter(Boolean).join('\n'));setHearingOpen(false)})}</Suspense></div></>}
     {view==='chat'&&emojiOpen&&<><button className="qj-chat-scrim" aria-label="关闭表情" onClick={()=>setEmojiOpen(false)}/><div className="qj-tool-tray" role="dialog" aria-label="选择表情"><EmojiPicker onEmoji={emoji=>{const field=composeRef.current,start=field?.selectionStart??draft.length,end=field?.selectionEnd??start;props.onDraftChange?.(draft.slice(0,start)+emoji+draft.slice(end));requestAnimationFrame(()=>{field?.focus();field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>{const type=url.startsWith('data:image/')?(url.slice(5,url.indexOf(';'))||'image/webp'):/\.png(?:\?|$)/i.test(url)?'image/png':/\.jpe?g(?:\?|$)/i.test(url)?'image/jpeg':/\.gif(?:\?|$)/i.test(url)?'image/gif':'image/webp';setAttachments(old=>[...old,{name:'图片表情',type,size:Math.max(1,Math.round(url.length*.75)),dataUrl:url,preview:url}].slice(0,8));setEmojiOpen(false)}}/></div></>}
@@ -387,6 +387,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       </div>
       <button className="qj-new" onClick={()=>{props.onCreateConversation?.();setConversation('');setView('chat');setDrawer(false)}}><IconPlus size={15}/> 新建会话</button>
       <div className="qj-drawer-spacer" />
+      <button className="qj-drawer-settings" onClick={()=>go('home')}><IconHome size={16}/>主页</button>
       <button className="qj-drawer-settings" onClick={()=>go('settings')}><IconSettings size={16}/>设置</button>
     </aside></div>}
     

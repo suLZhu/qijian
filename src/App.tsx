@@ -1429,8 +1429,7 @@ export default function App() {
       const queuedFilter=options.queuedIds?new Set(options.queuedIds):null
       const priorHistory=queuedFilter?history.filter(m=>!(m&&m.id&&queuedFilter.has(m.id))):history
       // ── 上下文压缩 ──────────────────────────────────────────────
-      // 不再静默丢掉更早的消息：把早段压成 conversation.summary，摘要覆盖点之后的消息
-      // 全部原样带上。这样任何一条消息要么在摘要里、要么在原文里，不会失忆。
+      // 早段仅生成有限摘录；未送入模型的原文仍留在会话中，可按当前话题检索。
       const activeConv=(conversations[target]||[]).find(c=>c.id===sendConversationId)
       const anchor = activeConv?.summaryThroughId
       const anchorIndex = anchor ? priorHistory.findIndex(m => m.id === anchor) : -1
@@ -2350,7 +2349,6 @@ export default function App() {
       if(section==='聊天模型') return <DefaultModelPage profiles={modelProfiles} vendors={vendors} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId} onBack={()=>{}}/>
       if(section==='生图'||section==='视频'||section==='语音') return <MediaSettings vendors={vendors} fixedMode={section==='生图'?'image':section==='视频'?'video':'audio'}/>
       if(section==='听觉') return <HearingSettings key={target} vendors={vendors} person={target}/>
-      if(section==='上下文') return <ContextSettings/>
       if(section==='记忆管理') return <MemoryPanel key={target} person={target} personLabel={displayName(target)} personMessages={messages[target]||[]}
         modelOptions={vendors.filter(v=>v.enabled!==false).flatMap(v=>v.models.map(m=>({vendorId:v.id,model:m.id,label:v.name+' · '+m.name})))}
         onRunOrganize={cfg=>runLocalOrganize({person:target,messages:messages[target]||[],cfg,requestChat:body=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'记忆整理'),embedTarget:embeddingTarget(vendors,readMemoryModels(target).embed)})}
@@ -2766,25 +2764,6 @@ function readContextLimits() {
     keepMessages:limit(raw?.keepMessages,2,maxMessages,Math.min(maxMessages,CONTEXT_LIMITS.keepMessages)),
     maxChars:limit(raw?.maxChars,2000,250000,CONTEXT_LIMITS.maxChars),
   }
-}
-
-function ContextSettings() {
-  const [limits,setLimits]=useState(readContextLimits)
-  const [notice,setNotice]=useState('')
-  const fields=[['maxMessages','裁剪前消息数'],['keepMessages','裁剪后保留消息数'],['maxChars','历史字符预算']] as const
-  return <form className="settings-form" onSubmit={event=>{
-    event.preventDefault()
-    try {
-      localStorage.setItem(CONTEXT_SETTINGS_KEY,JSON.stringify(limits))
-      setLimits(readContextLimits())
-      setNotice('已保存，下次聊天请求生效')
-    } catch { setNotice('保存失败') }
-  }}>
-    <h3>聊天上下文</h3>
-    {fields.map(([key,label])=><label key={key}>{label}<input type="number" step="1" value={limits[key]} onChange={event=>setLimits({...limits,[key]:Number(event.target.value)})}/></label>)}
-    <button type="submit">保存上下文设置</button>
-    {notice&&<p role="status">{notice}</p>}
-  </form>
 }
 
 function WebCacheSettings() {

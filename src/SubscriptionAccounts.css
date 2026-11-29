@@ -1,0 +1,10 @@
+#subscription-accounts{min-width:0;background:transparent;color:var(--ink)}
+#subscription-accounts .account-page-head{padding:4px 0 12px;border-bottom:1px solid var(--line)}
+#subscription-accounts .account-page-lead{font-size:12px;line-height:1.6;color:var(--muted)}
+#subscription-accounts .account-rows,#subscription-accounts .account-row-wrap{display:flex;flex-direction:column}
+#subscription-accounts .account-row{display:flex;align-items:center;gap:12px;min-height:58px;padding:10px 2px;border-bottom:1px solid var(--line)}
+#subscription-accounts .account-row-text{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}
+#subscription-accounts .account-row-text small{font-size:11px;color:var(--muted)}
+#subscription-accounts .account-mark{display:grid;place-items:center;width:28px;height:28px;color:var(--ink)}
+#subscription-accounts .account-login-btn,#subscription-accounts .account-row-links button,#subscription-accounts .account-row-menu button{min-height:36px;padding:7px 10px;border:1px solid var(--line);border-radius:var(--theme-control-radius,6px);background:var(--field);color:var(--ink);font:inherit}
+#subscription-accounts .account-row-links,#subscription-accounts .account-row-menu{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;padding:8px 0}
