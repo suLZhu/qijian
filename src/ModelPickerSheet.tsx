@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react'
 import { pushBackHandler } from './backStack.mjs'
+import { SoftSelect } from './SoftSelect'
+import './ModelPickerSheet.css'
 import type { ModelProfile, PersonBinding } from './resourceBindings.mjs'
 import type { Vendor } from './vendors.mjs'
 import { buildModelCatalog, filterCatalog, profileIdForCatalogEntry } from './unifiedModels.mjs'
@@ -70,21 +72,13 @@ export function ModelPickerSheet({
 }: Props) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
-  const [keyOpen, setKeyOpen] = useState(false)
   const [routesOpen, setRoutesOpen] = useState('')
   const [collapsedVendors, setCollapsedVendors] = useState<string[]>(readCollapsedVendors)
   const [favorites, setFavorites] = useState<string[]>(readFavorites)
-  const keyRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => { try { localStorage.setItem('ai-home.favoriteModels', JSON.stringify(favorites)) } catch { /* 私密模式 */ } }, [favorites])
   useEffect(() => { try { localStorage.setItem('ai-home.modelPicker.collapsedVendors', JSON.stringify(collapsedVendors)) } catch { /* 私密模式 */ } }, [collapsedVendors])
   useEffect(() => pushBackHandler(() => { onClose(); return true }), [onClose])
-  useEffect(() => {
-    if (!keyOpen) return
-    const close = (e: PointerEvent) => { if (!keyRef.current?.contains(e.target as Node)) setKeyOpen(false) }
-    document.addEventListener('pointerdown', close)
-    return () => document.removeEventListener('pointerdown', close)
-  }, [keyOpen])
   // 展开线路区时把它滚到可见范围，别让底部「添加线路」被筛选栏压住。
   useEffect(() => {
     if (!routesOpen) return
@@ -99,13 +93,11 @@ export function ModelPickerSheet({
   const list = useMemo(() => filterCatalog(catalog, { filter, query, favorites }), [catalog, filter, query, favorites])
   const toggleFav = (id: string) => setFavorites(old => old.includes(id) ? old.filter(x => x !== id) : [...old, id])
 
-  const currentKey = vendorKeys.find(k => k.id === (binding.keyId || ''))
-  const keyLabel = currentKey ? `${currentKey.vendorName || ''} · ${currentKey.label || ''}` : '自动 · 先备用再主号'
   const fixed = fixedRouteId(routeState, person)
   const update = (fn: (s: RouteState) => RouteState) => setRouteState(fn)
 
   return <div className="model-sheet-backdrop" onClick={onClose}>
-    <section className="model-sheet" role="dialog" aria-label="选择模型" onClick={e => e.stopPropagation()}>
+    <section className="model-sheet" role="dialog" aria-modal="true" aria-label="选择模型" onClick={e => e.stopPropagation()}>
       <span className="model-sheet-handle" aria-hidden="true"/>
       <div className="model-sheet-head">
         <button type="button" className="model-sheet-close" aria-label="关闭模型面板" onClick={onClose}><IconClose size={16}/></button>
@@ -120,20 +112,7 @@ export function ModelPickerSheet({
       </div>
       {vendorKeys.length > 0 && <div className="model-sheet-keyrow">
         <span className="model-sheet-keylabel">密钥</span>
-        <div className="model-sheet-keyselect" ref={keyRef}>
-          <button type="button" className="model-sheet-keytrigger" aria-expanded={keyOpen} aria-label="选择 API Key" onClick={() => setKeyOpen(v => !v)}>
-            <span>{keyLabel}</span><i aria-hidden="true"><IconChevronDown size={13}/></i>
-          </button>
-          {keyOpen && <div className="model-sheet-keymenu" role="listbox" aria-label="选择 API Key">
-            <button type="button" role="option" aria-selected={!binding.keyId} className={'model-sheet-keyoption' + (!binding.keyId ? ' active' : '')}
-              onClick={() => { onPatchBinding({ ...binding, keyId: '' }); setKeyOpen(false) }}><span>自动 · 先备用再主号</span>{!binding.keyId && <b aria-hidden="true"><IconCheck size={13}/></b>}</button>
-            {vendorKeys.map(k => <button type="button" role="option" aria-selected={binding.keyId === k.id} key={k.id}
-              className={'model-sheet-keyoption' + (binding.keyId === k.id ? ' active' : '')}
-              onClick={() => { onPatchBinding({ ...binding, keyId: k.id }); setKeyOpen(false) }}>
-              <span>{k.vendorName} · {k.label}</span>{binding.keyId === k.id && <b aria-hidden="true"><IconCheck size={13}/></b>}
-            </button>)}
-          </div>}
-        </div>
+        <SoftSelect className="model-sheet-keyselect" ariaLabel="选择 API Key" value={binding.keyId || ''} options={[{value:'',label:'自动 · 先备用再主号'},...vendorKeys.map(k=>({value:k.id,label:[k.vendorName,k.label].filter(Boolean).join(' · ')}))]} onChange={keyId=>onPatchBinding({...binding,keyId})}/>
       </div>}
       <div className="model-sheet-list">
         {list.length === 0 && <p className="model-sheet-empty">{catalog.length ? '没有匹配的模型，换个关键词或换个筛选。' : '还没有可用模型。到「设置 → 供应商」添加模型后再回来选择。'}</p>}
