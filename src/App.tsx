@@ -11,6 +11,7 @@ const ThemeSettings = lazy(() => import('./ThemeSettings').then(module => ({ def
 import './ThemePage.css'
 import { DEFAULT_THEME,themeStyle,type ThemePrefs,type CustomAssets,type PersonAppearancePref,EMPTY_ASSETS } from './theme'
 import { LEGACY_ASSISTANTS, DEFAULT_DISPLAY_NAMES, migrateLocalStorage, toAssistantId, type AssistantRecord } from './assistantIdentity'
+import { assistantStateIds, assistantStateMap } from './assistantState.mjs'
 import { CharacterSettings, blankCard, type CharacterCard } from './CharacterSettings'
 import type { WorldEntry } from './WorldbookEditor'
 import { worldEntryMatches } from './worldbookMatch.mjs'
@@ -123,7 +124,7 @@ migrateLocalStorage()
 // 两处各改各的就会出现「assistant-002 / 助手2号」不一致。初始化 / 云端恢复时统一对齐，
 // 保证系统提示词里的角色名跟界面上的名字一致；names 为空时沿用旧值，避免覆盖老快照。
 function alignCardNames(cards:Record<string,CharacterCard>|null|undefined, names:AssistantRecord[]):Record<Person,CharacterCard>{
-  return Object.fromEntries(ASSISTANT_PEOPLE.map(id=>{
+  return Object.fromEntries(assistantStateIds(names.length?names:ASSISTANT_PEOPLE, cards).map(id=>{
     const label=names.find(a=>a.id===id)?.name
     const card=cards?.[id]||blankCard(id)
     return [id,{...card,name:label||card.name||DEFAULT_DISPLAY_NAMES[id]||id}]
@@ -174,7 +175,7 @@ type MemoryEntry = { id:string; title:string; content:string; keywords:string; c
 function readMessages(): Record<Person,ChatMessage[]> {
   const old = read<any>('ai-home.messages', {})
   const migrate = (xs:any[]):ChatMessage[] => xs.map(x => typeof x === 'string' ? {role:'user',content:x} : x).filter(x => x && (x.role === 'user' || x.role === 'assistant') && typeof x.content === 'string').map(x=>({...x,attachments:(x.attachments||[]).map((a:any)=>({name:a.name,type:a.type,size:a.size,preview:a.preview,assetId:a.assetId,textContent:a.textContent}))}))
-  return Object.fromEntries(ASSISTANT_PEOPLE.map(id=>[id,migrate(Array.isArray(old?.[id])?old[id]:[])])) as Record<Person,ChatMessage[]>
+  return Object.fromEntries(assistantStateIds(ASSISTANT_PEOPLE,old).map(id=>[id,migrate(Array.isArray(old?.[id])?old[id]:[])])) as Record<Person,ChatMessage[]>
 }
 
 // 工作区只陈列 6 个「小程序」卡片：模型 / 世界书 / MCP 的选择与绑定在聊天窗口，
@@ -341,7 +342,7 @@ export default function App() {
   },[customAssets.fontData,themePrefs.font])
   const [assistants, setAssistants] = useState<AssistantRecord[]>(() => applyDefaultDisplayNames(read<AssistantRecord[]>('ai-home.assistants', LEGACY_ASSISTANTS.map(a => ({...a, createdAt:'1970-01-01T00:00:00.000Z'})))))
   const displayName = (id: Person) => assistants.find(a => a.id === id)?.name || DEFAULT_DISPLAY_NAMES[id] || id
-  const [person, setPerson] = useState<Person>(YWX)
+  const [person, setPerson] = useState<Person>(() => assistants[0]?.id || YWX)
   const [chatOpen, setChatOpen] = useState(false)
   const [openChatSignal, setOpenChatSignal] = useState(0)
   const [openSettingsSignal, setOpenSettingsSignal] = useState(0)
@@ -370,23 +371,23 @@ export default function App() {
   const conversationsRef = useRef(conversations)
   useEffect(() => { conversationsRef.current = conversations }, [conversations])
   const [modelConfig, setModelConfig] = useState<Record<Person,ModelConfig>>(() => restoreModelConfigs(read('ai-home.modelConfig', null), assistants.map(a => a.id)))
-  const [apiKey, setApiKey] = useState<Record<Person,string>>(() => { const saved=read<Record<string,string>|null>('ai-home.apiKey',null); return Object.fromEntries(ASSISTANT_PEOPLE.map(id=>[id,saved?.[id]||''])) as Record<Person,string> })
+  const [apiKey, setApiKey] = useState<Record<Person,string>>(() => { const saved=read<Record<string,string>|null>('ai-home.apiKey',null); return assistantStateMap(assistants,saved,()=>'',v=>typeof v==='string') as Record<Person,string> })
   // 本机工作区配置（按助手）：只在服务器模式下有；聊天工具据此决定是否向模型开放文件/Git/命令。
   const [workspaceConfigs, setWorkspaceConfigs] = useState<Record<string, WorkspaceConfig>>({})
   const [webPage, setWebPage] = useState<WebPage | null>(null)
   const [chatError, setChatError] = useState('')
-  const [memory, setMemory] = useState<Record<Person, string>>(() => { const saved=read<Record<string,string>>('ai-home.memory',{}); return Object.fromEntries(ASSISTANT_PEOPLE.map(id=>[id,saved?.[id]||''])) as Record<Person,string> })
-  const [memoryEntries, setMemoryEntries] = useState<Record<Person,MemoryEntry[]>>(() => { const saved=read<Record<string,MemoryEntry[]>>('ai-home.memoryEntries',{}); return Object.fromEntries(ASSISTANT_PEOPLE.map(id=>[id,Array.isArray(saved?.[id])?saved[id]:[]])) as Record<Person,MemoryEntry[]> })
-  const [prompt, setPrompt] = useState<Record<Person, string>>(() => { const saved=read<Record<string,string>>('ai-home.prompt',{}); return Object.fromEntries(ASSISTANT_PEOPLE.map(id=>[id,saved?.[id]||''])) as Record<Person,string> })
+  const [memory, setMemory] = useState<Record<Person, string>>(() => { const saved=read<Record<string,string>>('ai-home.memory',{}); return assistantStateMap(assistants,saved,()=>'',v=>typeof v==='string') as Record<Person,string> })
+  const [memoryEntries, setMemoryEntries] = useState<Record<Person,MemoryEntry[]>>(() => { const saved=read<Record<string,MemoryEntry[]>>('ai-home.memoryEntries',{}); return assistantStateMap<MemoryEntry[]>(assistants,saved,()=>[],Array.isArray) })
+  const [prompt, setPrompt] = useState<Record<Person, string>>(() => { const saved=read<Record<string,string>>('ai-home.prompt',{}); return assistantStateMap(assistants,saved,()=>'',v=>typeof v==='string') as Record<Person,string> })
   const [characters, setCharacters] = useState<Record<Person,CharacterCard>>(() => alignCardNames(read<Record<string,CharacterCard>>('ai-home.characters',{}), assistants))
   // 用户设置按助手隔离：这个助手怎么称呼我、我是谁、有哪些偏好，聊天时注入首条 system 提示。
-  const [userSettings,setUserSettings]=useState<Record<Person,UserSettings>>(()=>normalizeUserSettings(read<unknown>(USER_SETTINGS_KEY,null),ASSISTANT_PEOPLE))
-  const [worldEntries, setWorldEntries] = useState<WorldEntry[]>(() => { const raw:any=read('ai-home.worldEntries', []); if(Array.isArray(raw)) return raw.map((e:any)=>({...e,boundCharacters:(Array.isArray(e.boundCharacters)?e.boundCharacters:(e.boundCharacter?[e.boundCharacter]:[])).map((x:string)=>toAssistantId(String(x)))})); return ASSISTANT_PEOPLE.flatMap((id:any)=>Array.isArray(raw?.[id])?raw[id].map((e:any)=>({...e,boundCharacters:[id]})):[]) })
-  const [worldbook, setWorldbook] = useState<Record<Person, string>>(() => { const saved=read<Record<string,string>>('ai-home.worldbook',{}); return Object.fromEntries(ASSISTANT_PEOPLE.map(id=>[id,saved?.[id]||''])) as Record<Person,string> })
-  const [mcpConnections, setMcpConnections] = useState<Record<Person, MCPConnection[]>>(() => { const saved=read<Record<string,MCPConnection[]>>('ai-home.mcpConnections',{}); return Object.fromEntries(ASSISTANT_PEOPLE.map(id=>[id,Array.isArray(saved?.[id])?saved[id]:[]])) as Record<Person,MCPConnection[]> })
+  const [userSettings,setUserSettings]=useState<Record<Person,UserSettings>>(()=>normalizeUserSettings(read<unknown>(USER_SETTINGS_KEY,null),assistantStateIds(assistants,read<unknown>(USER_SETTINGS_KEY,null))))
+  const [worldEntries, setWorldEntries] = useState<WorldEntry[]>(() => { const raw:any=read('ai-home.worldEntries', []); if(Array.isArray(raw)) return raw.map((e:any)=>({...e,boundCharacters:(Array.isArray(e.boundCharacters)?e.boundCharacters:(e.boundCharacter?[e.boundCharacter]:[])).map((x:string)=>toAssistantId(String(x)))})); return assistantStateIds(assistants,raw).flatMap((id:any)=>Array.isArray(raw?.[id])?raw[id].map((e:any)=>({...e,boundCharacters:[id]})):[]) })
+  const [worldbook, setWorldbook] = useState<Record<Person, string>>(() => { const saved=read<Record<string,string>>('ai-home.worldbook',{}); return assistantStateMap(assistants,saved,()=>'',v=>typeof v==='string') as Record<Person,string> })
+  const [mcpConnections, setMcpConnections] = useState<Record<Person, MCPConnection[]>>(() => { const saved=read<Record<string,MCPConnection[]>>('ai-home.mcpConnections',{}); return assistantStateMap<MCPConnection[]>(assistants,saved,()=>[],Array.isArray) })
   // 设置区「资源库」统一维护：模型预设是全局池，bindings 记录每位助手用哪套。
   const [modelProfiles, setModelProfiles] = useState<ModelProfile[]>(() => normalizeProfiles(read<unknown>(MODEL_PROFILES_KEY, [])))
-  const [bindings, setBindings] = useState<Record<Person,PersonBinding>>(() => normalizeBindings(read<unknown>(BINDINGS_KEY, null), ASSISTANT_PEOPLE))
+  const [bindings, setBindings] = useState<Record<Person,PersonBinding>>(() => normalizeBindings(read<unknown>(BINDINGS_KEY, null), assistantStateIds(assistants,read<unknown>(BINDINGS_KEY,null))))
   // 供应商与 Key 只落本机；聊天窗口「设置页勾选池」决定哪些世界书 / MCP 会出现在图标面板。
   const [vendors, setVendors] = useState<Vendor[]>(() => normalizeVendors(read<unknown>(VENDORS_KEY, null)))
   // 默认模型：助手没单独选模型时用它兜底，只存本机。
@@ -611,7 +612,7 @@ export default function App() {
     pendingSendsRef.current = next
     setPendingSends(next)
   }
-  const [tasks, setTasks] = useState<Record<Person, string[]>>(() => { const saved=read<Record<string,string[]>>('ai-home.tasks',{}); return Object.fromEntries(ASSISTANT_PEOPLE.map(id=>[id,Array.isArray(saved?.[id])?saved[id]:[]])) as Record<Person,string[]> })
+  const [tasks, setTasks] = useState<Record<Person, string[]>>(() => { const saved=read<Record<string,string[]>>('ai-home.tasks',{}); return assistantStateMap<string[]>(assistants,saved,()=>[],Array.isArray) })
   const [activeTool, setActiveTool] = useState<Tool | ''>('')
   // 页面/房间/聊天之间切换时记住各自的窗口滚动位置，返回不再弹回顶部。
   const navScrollRef=useRef<Record<string,number>>({})
@@ -768,6 +769,7 @@ export default function App() {
   const [loginPassword, setLoginPassword] = useState('')
   const [authError, setAuthError] = useState('')
   const [cloudReady, setCloudReady] = useState(false)
+  const [apiKeysReady, setApiKeysReady] = useState(false)
   const [cloudStatus, setCloudStatus] = useState<'loading'|'saving'|'saved'|'error'>('loading')
   const cloudSaveInFlight = useRef(false)
   const queuedCloudSnapshot = useRef<any>(null)
@@ -798,27 +800,28 @@ export default function App() {
     if (data.modelConfig && typeof data.modelConfig === 'object') {
       setModelConfig(previous => restoreModelConfigs(data.modelConfig, restoredNames.map(a => a.id), previous))
     }
-    if (data.memory && typeof data.memory === 'object') setMemory(Object.fromEntries(ASSISTANT_PEOPLE.map(id=>[id,data.memory[id]||''])) as Record<Person,string>)
-    if (data.memoryEntries && typeof data.memoryEntries === 'object') setMemoryEntries(Object.fromEntries(ASSISTANT_PEOPLE.map(id=>[id,Array.isArray(data.memoryEntries[id])?data.memoryEntries[id]:[]])) as Record<Person,MemoryEntry[]>)
-    if (data.prompt && typeof data.prompt === 'object') setPrompt(Object.fromEntries(ASSISTANT_PEOPLE.map(id=>[id,data.prompt[id]||''])) as Record<Person,string>)
-    if (data.characters && typeof data.characters === 'object') setCharacters(alignCardNames(data.characters, restoredNames))
+    if (data.memory && typeof data.memory === 'object') setMemory(previous=>({...previous,...assistantStateMap<string>([],data.memory,()=>'',v=>typeof v==='string')}))
+    if (data.memoryEntries && typeof data.memoryEntries === 'object') setMemoryEntries(previous=>({...previous,...assistantStateMap<MemoryEntry[]>([],data.memoryEntries,()=>[],Array.isArray)}))
+    if (data.prompt && typeof data.prompt === 'object') setPrompt(previous=>({...previous,...assistantStateMap<string>([],data.prompt,()=>'',v=>typeof v==='string')}))
+    if (data.characters && typeof data.characters === 'object') setCharacters(previous=>alignCardNames({...previous,...data.characters},restoredNames))
     else if (restoredNames.length) setCharacters((old:Record<Person,CharacterCard>)=>alignCardNames(old, restoredNames))
     // 用户设置是附加字段：旧快照没有时保持本机值不变。
-    if (data.userSettings && typeof data.userSettings === 'object') setUserSettings(normalizeUserSettings(data.userSettings, ASSISTANT_PEOPLE))
-    if (Array.isArray(data.worldEntries)) setWorldEntries(data.worldEntries.map((e:any)=>({...{enabled:true,always:false,useRegex:false,caseSensitive:false,scanDepth:4,sticky:0,cooldown:0,delay:0,target:'system',position:'tail',depth:4,priority:0},...e,boundCharacters:(Array.isArray(e.boundCharacters)?e.boundCharacters:(e.boundCharacter?[e.boundCharacter]:[])).map((x:string)=>toAssistantId(String(x)))}))); else if (data.worldEntries && typeof data.worldEntries === 'object') setWorldEntries(ASSISTANT_PEOPLE.flatMap((id:any)=>Array.isArray(data.worldEntries[id])?data.worldEntries[id].map((e:any)=>({...{enabled:true,always:false,useRegex:false,caseSensitive:false,scanDepth:4,sticky:0,cooldown:0,delay:0,target:'system',position:'tail',depth:4,priority:0},...e,boundCharacters:[id]})):[]))
-    if (data.worldbook && typeof data.worldbook === 'object') setWorldbook(Object.fromEntries(ASSISTANT_PEOPLE.map(id=>[id,data.worldbook[id]||''])) as Record<Person,string>)
-    if (data.mcpConnections && typeof data.mcpConnections === 'object') setMcpConnections(Object.fromEntries(ASSISTANT_PEOPLE.map(id=>[id,Array.isArray(data.mcpConnections[id])?data.mcpConnections[id].map((x:MCPConnection)=>({...x,person:id})):[]])) as Record<Person,MCPConnection[]>)
-    if (data.tasks && typeof data.tasks === 'object') setTasks(Object.fromEntries(ASSISTANT_PEOPLE.map(id=>[id,Array.isArray(data.tasks[id])?data.tasks[id]:[]])) as Record<Person,string[]>)
+    if (data.userSettings && typeof data.userSettings === 'object') setUserSettings(previous=>({...previous,...normalizeUserSettings(data.userSettings,assistantStateIds([],data.userSettings))}))
+    if (Array.isArray(data.worldEntries)) setWorldEntries(data.worldEntries.map((e:any)=>({...{enabled:true,always:false,useRegex:false,caseSensitive:false,scanDepth:4,sticky:0,cooldown:0,delay:0,target:'system',position:'tail',depth:4,priority:0},...e,boundCharacters:(Array.isArray(e.boundCharacters)?e.boundCharacters:(e.boundCharacter?[e.boundCharacter]:[])).map((x:string)=>toAssistantId(String(x)))}))); else if (data.worldEntries && typeof data.worldEntries === 'object') setWorldEntries(assistantStateIds([],data.worldEntries).flatMap((id:any)=>Array.isArray(data.worldEntries[id])?data.worldEntries[id].map((e:any)=>({...{enabled:true,always:false,useRegex:false,caseSensitive:false,scanDepth:4,sticky:0,cooldown:0,delay:0,target:'system',position:'tail',depth:4,priority:0},...e,boundCharacters:[id]})):[]))
+    if (data.worldbook && typeof data.worldbook === 'object') setWorldbook(previous=>({...previous,...assistantStateMap<string>([],data.worldbook,()=>'',v=>typeof v==='string')}))
+    if (data.mcpConnections && typeof data.mcpConnections === 'object') setMcpConnections(previous=>({...previous,...Object.fromEntries(assistantStateIds([],data.mcpConnections).map(id=>[id,Array.isArray(data.mcpConnections[id])?data.mcpConnections[id].map((x:MCPConnection)=>({...x,person:id})):[]]))}))
+    if (data.tasks && typeof data.tasks === 'object') setTasks(previous=>({...previous,...assistantStateMap<string[]>([],data.tasks,()=>[],Array.isArray)}))
     if (Array.isArray(data.projects)) setProjects(data.projects)
     // 未知/非法时区回退默认值；旧快照没有 timeZone 字段时保持本机配置不变。
     if (typeof data.timeZone === 'string' && data.timeZone.trim()) setTimeZone(normalizeTimeZone(data.timeZone))
     // 资源库字段是附加的：旧快照没有时不动本机值，行为与改造前一致。
     if (Array.isArray(data.modelProfiles)) setModelProfiles(normalizeProfiles(data.modelProfiles))
-    if (data.bindings && typeof data.bindings === 'object') setBindings(normalizeBindings(data.bindings, ASSISTANT_PEOPLE))
+    if (data.bindings && typeof data.bindings === 'object') setBindings(previous=>({...previous,...normalizeBindings(data.bindings,assistantStateIds([],data.bindings))}))
     // 勾选池是附加字段：旧快照没有时保持本机值。供应商与 Key 从不进快照。
     if (data.chatPool && typeof data.chatPool === 'object') setChatPool(normalizePool(data.chatPool))
   }, [])
   const loadCloudState = useCallback(async () => {
+    setApiKeysReady(false)
     if (!latestSnapshot.current) throw new Error('本机状态尚未准备好，请稍后重试')
     // 刚恢复过备份：先把恢复后的本地快照推到服务器，避免被旧云端快照盖回去。
     if (localStorage.getItem('ai-home.restorePending') === '1') {
@@ -863,9 +866,10 @@ export default function App() {
       if (!saved) return
       setApiKey(prev => {
         const next = { ...prev }
-        for (const p of ASSISTANT_PEOPLE) if (typeof saved[p] === 'string' && saved[p]) next[p] = saved[p]
+        for (const p of Object.keys(saved)) if (typeof saved[p] === 'string' && saved[p]) next[p] = saved[p]
         return next
       })
+      setApiKeysReady(true)
     }).catch(() => { /* 非关键路径，失败则仅用本机缓存 */ })
   }, [applySnapshot])
   // 云端凭证失效的统一降级（根治「一直弹云端登录页」）：清掉残留的服务器地址
@@ -1054,7 +1058,7 @@ export default function App() {
     let alive = true
     ;(async () => {
       const next: Record<string, WorkspaceConfig> = {}
-      for (const id of ASSISTANT_PEOPLE) {
+      for (const id of assistantStateIds(assistants)) {
         try {
           const response = await apiFetch('/api/workspace?person=' + encodeURIComponent(id), { credentials: 'include' })
           if (response.ok) next[id] = await response.json()
@@ -1063,7 +1067,7 @@ export default function App() {
       if (alive) setWorkspaceConfigs(next)
     })()
     return () => { alive = false }
-  }, [authStatus])
+  }, [authStatus, assistants])
 
 
   useEffect(() => { localStorage.setItem('ai-home.assistants', JSON.stringify(assistants)) }, [assistants])
@@ -1079,7 +1083,7 @@ export default function App() {
     let viewDirty = false
     const nextConversations: Record<Person, Conversation[]> = { ...conversations }
     const nextMessages: Record<Person, ChatMessage[]> = { ...messages }
-    for (const id of ASSISTANT_PEOPLE) {
+    for (const id of assistantStateIds(assistants,conversations,messages)) {
       const convs = conversations[id] || []
       let personConvDirty = false
       let alignedView: ChatMessage[] | null = null
@@ -1101,16 +1105,16 @@ export default function App() {
     }
     if (convDirty) setConversations(nextConversations)
     if (viewDirty) setMessages(nextMessages)
-  }, [messages, conversations, activeConversationIds])
+  }, [messages, conversations, activeConversationIds, assistants])
   useEffect(() => localStorage.setItem('ai-home.modelConfig', JSON.stringify(modelConfig)), [modelConfig])
   useEffect(() => { try { localStorage.setItem('ai-home.apiKey', JSON.stringify(apiKey)) } catch { /* private mode */ } }, [apiKey])
   useEffect(() => {
-    if (!cloudReady) return
+    if (!cloudReady || !apiKeysReady) return
     const t = window.setTimeout(() => {
-      for (const p of ASSISTANT_PEOPLE) apiFetch('/api/keys', { method:'PUT', credentials:'include', headers:{'Content-Type':'application/json'}, body:JSON.stringify({person:p, apiKey:apiKey[p]||''}) }).catch(() => {})
+      for (const p of assistantStateIds(assistants)) apiFetch('/api/keys', { method:'PUT', credentials:'include', headers:{'Content-Type':'application/json'}, body:JSON.stringify({person:p, apiKey:apiKey[p]||''}) }).catch(() => {})
     }, 600)
     return () => window.clearTimeout(t)
-  }, [apiKey, cloudReady])
+  }, [apiKey, cloudReady, apiKeysReady, assistants])
   useEffect(() => localStorage.setItem('ai-home.memory', JSON.stringify(memory)), [memory])
   useEffect(() => localStorage.setItem('ai-home.memoryEntries', JSON.stringify(memoryEntries)), [memoryEntries])
   useEffect(() => localStorage.setItem('ai-home.prompt', JSON.stringify(prompt)), [prompt])
@@ -1167,7 +1171,7 @@ export default function App() {
         if(!alive||!fired.length)return
         for(const f of fired){
           const who=String(f.person||''),runId=String(f.runId||''),content=String(f.answer||'')
-          if(!ASSISTANT_PEOPLE.includes(who)||!runId||!content)continue
+          if(!who||!runId||!content)continue
           const conversationId=String(f.conversationId||activeConversationIdsRef.current[who]||'')
           if (!conversationId || !conversationsRef.current[who]?.some(c=>c.id===conversationId)) continue
           genDebug('task_exec_started',{runId,person:who,scheduledAt:String(f.runAt||''),conversationId})
@@ -1242,7 +1246,7 @@ export default function App() {
     if ((!text && !attachments.length) || sendingRef.current[pendingScopeKey(target,requestedConversationId)]) return 'noop'
     if(options.conversationId && !conversationsRef.current[target]?.some(c=>c.id===requestedConversationId)) return 'fail'
     // 聊天窗口选的模型预设优先；未绑定时回退旧的「每助手一份」配置（老数据零影响）。
-    const activeModel = resolveModelConfig(bindings[target]?.modelProfileId || defaultModelId || '', modelProfiles, modelConfig[target])
+    const activeModel = resolveModelConfig(bindings[target]?.modelProfileId || defaultModelId || '', modelProfiles, modelConfig[target] || {endpoint:'',model:''})
     // 多 KEY：默认「备用优先、主号兜底」，服务端按顺序自动换下一把；
     // 聊天窗口显式选了某把 Key 就把它提到队首。旧的「每助手一份」Key 永远排在最后。
     const activeVendor = activeModel.vendorId ? vendors.find(v=>v.id===activeModel.vendorId) : undefined
@@ -1277,7 +1281,7 @@ export default function App() {
     const pendingReplyId = options.pendingId && 'pending-reply-' + options.pendingId
     const priorHistory = pendingUserId ? convHistory.filter(m => m.id !== pendingUserId && m.id !== pendingReplyId) : convHistory
     const history = options.historyEndIndex!=null ? convHistory.slice(0,Math.max(0,options.historyEndIndex)) : priorHistory
-    const card = characters[target]
+    const card = characters[target] || {...blankCard(target),name:displayName(target)}
     const matched=worldEntries.filter(entry=>isWorldEntryBound(entry,target)&&worldEntryMatches(entry,text,history))
     matched.sort((a,b)=>(b.priority||0)-(a.priority||0))
     const systemWorldTop=takeWithinBudget(
@@ -2079,7 +2083,7 @@ export default function App() {
   // P1-5：按需翻译 reasoning。与 send() 完全隔离——不写会话历史、不发通知、不自动触发。
   // 复用同一 /api/chat 代理与当前模型配置，但用 stream:false 取一次完整回复。
   async function requestAuxiliaryModel(target: string, body: {stream:boolean; temperature?:number; messages:{role:string;content:string}[]}, preferred?: MemoryModelSlot, trigger = '辅助模型'): Promise<Response> {
-    const base = resolveModelConfig(bindings[target]?.modelProfileId || defaultModelId || '', modelProfiles, modelConfig[target])
+    const base = resolveModelConfig(bindings[target]?.modelProfileId || defaultModelId || '', modelProfiles, modelConfig[target] || {endpoint:'',model:''})
     const chosen = preferred?.model ? vendors.find(v => v.id === preferred.vendorId && v.enabled !== false) : undefined
     if (preferred?.model && !chosen) throw new Error('记忆整理模型的供应商不存在或已停用。')
     const activeModel = chosen ? {...base, vendorId:chosen.id, endpoint:chosen.endpoint, model:preferred!.model} : base
@@ -2251,12 +2255,18 @@ export default function App() {
   }
   function selectChatAssistant(id:string){
     const target=id as Person
-    if(target===person)return
-    drawerWriteBack()
-    const targetId=activeConversationIds[target]||conversations[target]?.[0]?.id||''
-    const targetConv=(conversations[target]||[]).find(c=>c.id===targetId)
+    const available=(conversations[target]||[]).filter(c=>!c.archived)
+    let targetConv=available.find(c=>c.id===activeConversationIds[target])||available[0]
+    if(target===person && targetConv)return
+    if(target!==person)drawerWriteBack()
+    if(!targetConv){
+      targetConv={id:crypto.randomUUID(),title:'新对话',messages:[],updatedAt:new Date().toISOString()}
+      const created=targetConv
+      setConversations(old=>({...old,[target]:[...(old[target]||[]),created]}))
+    }
+    setActiveConversationIds(old=>({...old,[target]:targetConv!.id}))
     setPerson(target)
-    setMessages(old=>({...old,[target]:targetConv?.messages||[]}))
+    setMessages(old=>({...old,[target]:targetConv!.messages||[]}))
     setChatError('')
   }
   function sendChatMessage(text:string,attachments:MessageAttachment[]){
@@ -2348,7 +2358,7 @@ export default function App() {
       if(section==='信息注入') return <><TimeZoneSettings timeZone={timeZone} setTimeZone={setTimeZone}/><SettingsInjection/></>
       if(section==='工具与扩展') return <SettingsTools/>
       if(section==='可选云同步') return <><ApiBaseSettings onApplied={recheckAfterApiChange}/>{!isLocalMode()&&<button className="settings-logout" onClick={logout}>退出登录</button>}</>
-      if(section==='AI 用量账本') return <UsageStats people={assistants.map(a=>a.id)} conversations={conversations} models={Object.fromEntries(assistants.map(a=>[a.id,resolveModelConfig(bindings[a.id]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[a.id]).model]))} displayName={displayName}/>
+      if(section==='AI 用量账本') return <UsageStats people={assistants.map(a=>a.id)} conversations={conversations} models={Object.fromEntries(assistants.map(a=>[a.id,resolveModelConfig(bindings[a.id]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[a.id]||{endpoint:'',model:''}).model]))} displayName={displayName}/>
       if(section==='关于栖间') return <><AppUpdateCard/><SettingsGuidePage/></>
       if(section==='请求诊断') return <RequestDiagnostics/>
       if(section==='缓存') return <WebCacheSettings/>
@@ -2969,7 +2979,7 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldEntries, setWorl
     void confirmDialog({ title:'删除模型预设', message:'删除这套模型预设？已选用它的助手会回退到工作区里的旧模型配置。', confirmLabel:'删除', danger:true }).then(ok => {
       if (!ok) return
       setModelProfiles(old => old.filter(p => p.id !== id))
-      setBindings(old => Object.fromEntries(ASSISTANT_PEOPLE.map(p => [p, old[p]?.modelProfileId === id ? { ...(old[p] || emptyBinding()), modelProfileId: '' } : (old[p] || emptyBinding())])) as Record<Person,PersonBinding>)
+      setBindings(old => Object.fromEntries(Object.keys(old).map(p => [p, old[p]?.modelProfileId === id ? { ...(old[p] || emptyBinding()), modelProfileId: '' } : (old[p] || emptyBinding())])) as Record<Person,PersonBinding>)
     })
   }
   const testMcp = async () => {
@@ -3044,7 +3054,7 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldEntries, setWorl
     {tab==='model' && <>
       <div className="resource-list">
         {modelProfiles.length===0 && <p className="muted">还没有模型预设。添加一套后，聊天窗口里所有助手都能直接选用。</p>}
-        {modelProfiles.map(p => <article className="resource-row" key={p.id}><div><b>{p.name}</b><small>{p.model} · {p.endpoint}</small><small>使用者：{ASSISTANT_PEOPLE.filter(x=>bindings[x]?.modelProfileId===p.id).map(displayName).join('、')||'暂未分配（聊天窗口可选用）'}</small></div><div className="resource-row-actions"><button type="button" onClick={()=>setDraft({...p})}>编辑</button><button type="button" className="resource-remove" onClick={()=>removeProfile(p.id)}>删除</button></div></article>)}
+        {modelProfiles.map(p => <article className="resource-row" key={p.id}><div><b>{p.name}</b><small>{p.model} · {p.endpoint}</small><small>使用者：{people.filter(x=>bindings[x]?.modelProfileId===p.id).map(displayName).join('、')||'暂未分配（聊天窗口可选用）'}</small></div><div className="resource-row-actions"><button type="button" onClick={()=>setDraft({...p})}>编辑</button><button type="button" className="resource-remove" onClick={()=>removeProfile(p.id)}>删除</button></div></article>)}
       </div>
       <form className="resource-form" onSubmit={saveProfile}><h4>{draft.id?'编辑模型预设':'新增模型预设'}</h4>
         <label>预设名称<input value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})} placeholder="例如：日常聊天 · 便宜档" required/></label>
