@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import './WorldbookEditor.css'
 import { pushBackHandler } from './backStack.mjs'
 import { ASSISTANT_IDS, toAssistantId } from './assistantIdentity'
 import { SoftSelect } from './SoftSelect'

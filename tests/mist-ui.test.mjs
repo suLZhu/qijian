@@ -204,7 +204,7 @@ test('世界书编辑器：去掉粘滞/冷却/延迟，数字可清空，绑定
   assert.match(app, /<ResourceLibrary key=\{kind\} only=\{kind\}/)
   assert.doesNotMatch(app, /section==='bind'&&<><WorldMcpMatrix mode="pool"/)
   // 开关用强调色表示开启
-  const css = read('src/App.css')
+  const css = read('src/WorldbookEditor.css')
   assert.match(css, /\.world-switch-row input:checked\{background:var\(--accent/)
   // 筛选条整行去掉；开关固定短条；不绑定角色也能保存
   assert.doesNotMatch(wb, /library-filter-tabs/)

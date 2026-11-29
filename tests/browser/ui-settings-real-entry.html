@@ -7,6 +7,7 @@ try {
  find('.qj-row span','世界书与 MCP').click();await wait(250);
  const world=find('.qj-settings-tabs button','世界书');if(world){world.click();await wait(300)}
  const add=q('[aria-label="添加世界书"]');if(!add)throw Error('找不到添加世界书入口');add.click();await wait(150);
+ const grid=q('.world-editor-grid');if(getComputedStyle(grid).gridTemplateColumns.split(' ').length!==1)throw Error('世界书表单未采用单列');if(getComputedStyle(q('.world-editor')).borderTopStyle!=='none')throw Error('世界书编辑区仍有卡片边框');
  const sw=q('.world-switch-row input');if(!sw)throw Error('找不到世界书开关');const w=sw.getBoundingClientRect().width;if(w<30||w>50)throw Error('世界书开关宽度异常 '+w);
  const editorBack=find('button','返回');if(editorBack){editorBack.click();await wait(100)}
  q('.qj-topbar [aria-label=返回]').click();await wait(200);
