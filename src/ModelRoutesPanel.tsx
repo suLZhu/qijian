@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { pushBackHandler } from './backStack.mjs'
+import './ModelRoutesPanel.css'
 import { SoftSelect, type SoftOption } from './SoftSelect'
 import type { ModelRoute } from './modelRoutes.mjs'
 import type { Vendor } from './vendors.mjs'
@@ -29,6 +31,9 @@ export function ModelRoutesPanel({ logicalId, defaultModel, routes, vendors, fix
   const [keyChoice, setKeyChoice] = useState('')
   const [inlineKey, setInlineKey] = useState('')
   const [error, setError] = useState('')
+  const [adding, setAdding] = useState(false)
+  const [showMore, setShowMore] = useState(false)
+  useEffect(() => adding ? pushBackHandler(() => { if (showMore) setShowMore(false); else setAdding(false); return true }) : undefined, [adding, showMore])
 
   const keyOptions: SoftOption[] = [
     { value: '__inline__', label: '手动填写 API Key' },
@@ -85,7 +90,7 @@ export function ModelRoutesPanel({ logicalId, defaultModel, routes, vendors, fix
         </div>
       </div>)}
     </div>
-    <details className="route-add">
+    <details className="route-add" open={adding} onToggle={event => { const open = event.currentTarget.open; setAdding(open); if (!open) setShowMore(false) }}>
       <summary>添加线路</summary>
       <div className="route-add-grid">
         <SoftSelect value={source} options={keyOptions} onChange={setKeyChoice} ariaLabel="选择账号"/>
@@ -93,7 +98,7 @@ export function ModelRoutesPanel({ logicalId, defaultModel, routes, vendors, fix
           <input aria-label="接口地址" value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder="接口地址"/>
           <input aria-label="线路 API Key" type="password" value={inlineKey} onChange={e => setInlineKey(e.target.value)} placeholder="API Key"/>
         </>}
-        <details><summary>更多设置</summary>
+        <details open={showMore} onToggle={event => setShowMore(event.currentTarget.open)}><summary>更多设置</summary>
           <input aria-label="线路名称" value={label} onChange={e => setLabel(e.target.value)} placeholder={vendor?.name || '线路名称'}/>
           <input aria-label="实际模型 ID" value={model} onChange={e => setModel(e.target.value)} placeholder="实际模型 ID"/>
         </details>
