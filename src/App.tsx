@@ -2338,7 +2338,7 @@ export default function App() {
     onDraftChange={v=>setDraft(v)}
     onSend={sendChatMessage}
     renderSystem={()=> <AndroidSystemSettings people={assistants.map(a=>a.id)} displayName={displayName} avatarOf={id=>characters[id]?.avatar||''}/>}
-    renderHearing={(target,onUse)=><HearingSettings key={target} vendors={vendors} person={target} onUse={onUse}/>}
+    renderHearing={(target,onUse)=><HearingSettings key={target} vendors={vendors} person={target} onUse={onUse} compact/>}
     renderSettings={(section,target)=>{
       if(section==='自主生活') return <ProactivePanel key={target} person={target} personLabel={displayName}/>
       if(section==='SKILL') return <SkillWorkbench key={target} person={target} personLabel={displayName}/>

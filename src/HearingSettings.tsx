@@ -8,7 +8,7 @@ import {apiFetch,isLocalMode} from './apiBase.mjs'
 
 type Config={vendor:string;model:string;path:string;mode:'transcribe'|'understand';trigger:string;triggerIntervalSeconds:number;sentinelEnabled:boolean}
 const defaults:Config={mode:'transcribe',vendor:'',model:'whisper-1',path:'audio/transcriptions',trigger:'',triggerIntervalSeconds:120,sentinelEnabled:false}
-export function HearingSettings({vendors,person,onUse}:{vendors:Vendor[];person:string;onUse?:(text:string)=>void}){
+export function HearingSettings({vendors,person,onUse,compact=false}:{vendors:Vendor[];person:string;onUse?:(text:string)=>void;compact?:boolean}){
   const available=vendors.filter(v=>v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
   const [cfg,setCfg]=useState<Config>(()=>{try{return {...defaults,...JSON.parse(localStorage.getItem('ai-home.hearing.'+person)||'{}'),sentinelEnabled:false}}catch{return defaults}})
   const [enabled,setEnabled]=useState(()=>localStorage.getItem('ai-home.hearing.enabled.'+person)==='true')
@@ -121,6 +121,15 @@ export function HearingSettings({vendors,person,onUse}:{vendors:Vendor[];person:
       clearTimeout(timer);active.current=null;setBusy(false)
     }
   }
+  if(compact) return <section className="voice-input" aria-label="语音输入">
+    <h3>语音输入</h3>
+    {!enabled&&<p>请先在设置里的听觉页面为当前助手开启听觉并保存配置。</p>}
+    {enabled&&cfg.mode!=='transcribe'&&<p>请在听觉设置中选择语音转文字模式。</p>}
+    {recording?<button type="button" onClick={()=>recorder.current?.stop()}>停止录音</button>:<button type="button" disabled={!enabled||busy||starting||cfg.mode!=='transcribe'} onClick={()=>void startRecording()}>{starting?'等待麦克风权限…':'开始录音'}</button>}
+    {file&&<button type="button" disabled={busy||recording} onClick={()=>void recognize()}>识别录音</button>}
+    {busy&&<button type="button" onClick={()=>active.current?.abort()}>取消识别</button>}
+    <p role="status">{notice}</p>{result&&<><p>{result}</p><button type="button" onClick={()=>onUse?.(result)}>加入输入框</button></>}
+  </section>
   return <section className="settings-form hearing-settings" aria-label="听觉设置"><header className="settings-form-heading"><h2>听觉设置</h2><p>为当前助手选择识别方式并配置使用权限。</p></header>
     <label className="settings-form-switch"><input type="checkbox" checked={enabled} disabled={busy||recording||starting||sentinelActive} onChange={e=>setEnabled(e.target.checked)}/>启用当前助手的听觉</label>
     <div className="settings-form-row"><span>供应商</span><SoftSelect ariaLabel="听觉供应商" disabled={busy||sentinelActive} value={cfg.vendor} onChange={value=>setCfg({...cfg,vendor:value})} options={[{value:'',label:'请选择'},...available.map(v=>({value:v.id,label:v.name}))]}/></div>

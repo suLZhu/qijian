@@ -9,7 +9,7 @@ import { readChatAttachment } from './chatAttachment'
 import { LEGACY_ASSISTANTS, migrateLocalStorage } from './assistantIdentity'
 import './AppLayout.css'
 import './SettingsForm.css'
-import { IconBook, IconPlug, IconBack, IconChevronRight, IconClose, IconHome, IconChat, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid } from './icons'
+import { IconBook, IconPlug, IconBack, IconChevronRight, IconClose, IconHome, IconChat, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji } from './icons'
 import { settingItems, settingTabs, assistantSettingTabs } from './layout/sections'
 import { SoftSelect } from './SoftSelect'
 import { confirmDialog } from './uiDialog'
@@ -104,7 +104,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [subsection,setSubsection]=useState('')
   const [toolsOpen, setToolsOpen] = useState(false)
   const [hearingOpen,setHearingOpen]=useState(false)
-  useEffect(()=>setHearingOpen(false),[props.person,view])
+  const [emojiOpen,setEmojiOpen]=useState(false)
+  const composeRef=useRef<HTMLTextAreaElement>(null)
+  useEffect(()=>{setHearingOpen(false);setEmojiOpen(false)},[person,view])
   const [pendingEdit,setPendingEdit]=useState<{scope:string;text:string}|null>(null)
   const [bindingPanel,setBindingPanel]=useState<'world'|'mcp'|null>(null)
   useEffect(() => {
@@ -230,6 +232,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setSection(null)
     setDrawer(false)
     setToolsOpen(false)
+    setEmojiOpen(false)
     setBindingPanel(null)
   }
   const backState = useRef<()=>boolean>(()=>false)
@@ -242,6 +245,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if(pendingEdit){setPendingEdit(null);return true}
     if(bindingPanel){setBindingPanel(null);return true}
     if(hearingOpen){setHearingOpen(false);return true}
+    if(emojiOpen){setEmojiOpen(false);return true}
     if(toolsOpen){setToolsOpen(false);return true}
     if(drawer){setDrawer(false);return true}
     if(section){setSection(null);return true}
@@ -340,7 +344,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     <input ref={imagePicker} hidden type="file" accept="image/*" multiple onChange={e=>void addFiles(e.target.files)}/>
     <input ref={filePicker} hidden type="file" multiple onChange={e=>void addFiles(e.target.files)}/>
     <input ref={cameraPicker} hidden type="file" accept="image/*" capture="environment" onChange={e=>void addFiles(e.target.files)}/>
-    {view === 'chat' && <div className="qj-composer"><textarea className="qj-compose-input" value={draft} onChange={e=>props.onDraftChange?.(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void submit()}}} placeholder="输入消息…" rows={1}/>{props.sending&&!draft.trim()&&!attachments.length?<button className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>:<button className="qj-send" aria-label="发送" disabled={(!draft.trim()&&!attachments.length)||readingFiles} onClick={()=>void submit()}><IconSend size={17}/></button>}<button className="qj-icon" aria-label="聊天工具" aria-expanded={toolsOpen} onClick={() => {setBindingPanel(null);setHearingOpen(false);setToolsOpen(v=>!v)}}><IconPlus size={18}/></button></div>}
+    {view === 'chat' && <div className="qj-composer">{props.renderHearing&&<button type="button" className="qj-icon" aria-label="语音输入" onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setHearingOpen(true)}}><IconMic size={19}/></button>}<textarea ref={composeRef} className="qj-compose-input" value={draft} onChange={e=>props.onDraftChange?.(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void submit()}}} placeholder="输入消息…" rows={1}/>{props.sending&&!draft.trim()&&!attachments.length?<button className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>:<button className="qj-send" aria-label="发送" disabled={(!draft.trim()&&!attachments.length)||readingFiles} onClick={()=>void submit()}><IconSend size={17}/></button>}<button type="button" className="qj-icon" aria-label="表情" aria-expanded={emojiOpen} onClick={()=>{setToolsOpen(false);setBindingPanel(null);setHearingOpen(false);setEmojiOpen(v=>!v)}}><IconEmoji size={19}/></button><button className="qj-icon" aria-label="聊天工具" aria-expanded={toolsOpen} onClick={() => {setBindingPanel(null);setHearingOpen(false);setEmojiOpen(false);setToolsOpen(v=>!v)}}><IconPlus size={18}/></button></div>}
     {view === 'chat' && props.chatError && <div className="qj-chat-error" role="status">{props.chatError}</div>}
     <nav className="qj-bottom" aria-label="主要导航">
       <button className={view === 'home'||view === 'chat'?'active':''} onClick={() => go('home')}><span><IconHome size={19}/></span>主页</button>
@@ -349,11 +353,11 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     </nav>
     {view==='chat'&&(toolsOpen||bindingPanel)&&<button className="qj-chat-scrim" aria-label="关闭聊天工具" onClick={()=>{setToolsOpen(false);setBindingPanel(null)}}/>}
     {view==='chat'&&hearingOpen&&<><button className="qj-chat-scrim" aria-label="关闭听觉" onClick={()=>setHearingOpen(false)}/><div className="qj-tool-tray" role="dialog" aria-label="听觉"><button onClick={()=>setHearingOpen(false)}>关闭</button><Suspense fallback={<p>正在加载听觉…</p>}>{props.renderHearing?.(person,text=>{props.onDraftChange?.([draft,text].filter(Boolean).join('\n'));setHearingOpen(false)})}</Suspense></div></>}
+    {view==='chat'&&emojiOpen&&<><button className="qj-chat-scrim" aria-label="关闭表情" onClick={()=>setEmojiOpen(false)}/><div className="qj-tool-tray qj-emoji-panel" role="dialog" aria-label="选择表情">{['😀','😂','🥰','😍','😘','😊','😎','🤔','😭','😅','🙈','😴','🥺','😡','👍','❤️','🎉','🌸','✨','🐱'].map(emoji=><button type="button" key={emoji} aria-label={'插入'+emoji} onClick={()=>{const field=composeRef.current,start=field?.selectionStart??draft.length,end=field?.selectionEnd??start;props.onDraftChange?.(draft.slice(0,start)+emoji+draft.slice(end));requestAnimationFrame(()=>{field?.focus();field?.setSelectionRange(start+emoji.length,start+emoji.length)})}}>{emoji}</button>)}</div></>}
     {view==='chat'&&toolsOpen && <div className="qj-tool-tray qj-tools-panel" role="dialog" aria-label="聊天工具"><strong>聊天工具</strong><div className="qj-attachment-actions">
       <button type="button" onClick={()=>{setToolsOpen(false);imagePicker.current?.click()}}><IconPhoto size={22}/><span>相册</span></button>
       <button type="button" onClick={()=>{setToolsOpen(false);cameraPicker.current?.click()}}><IconVideo size={22}/><span>拍照</span></button>
       <button type="button" onClick={()=>{setToolsOpen(false);filePicker.current?.click()}}><IconFile size={22}/><span>文件</span></button>
-      {props.renderHearing&&<button type="button" onClick={()=>{setToolsOpen(false);setHearingOpen(true)}}><IconMic size={22}/><span>听觉</span></button>}
       {props.renderModelPicker&&<button type="button" onClick={()=>{setToolsOpen(false);setModelOpen(true)}}><IconGrid size={22}/><span>模型</span></button>}
       {props.renderBinding&&<><button type="button" onClick={()=>{setToolsOpen(false);setBindingPanel('world')}}><IconBook size={22}/><span>世界书</span></button><button type="button" onClick={()=>{setToolsOpen(false);setBindingPanel('mcp')}}><IconPlug size={22}/><span>MCP</span></button></>}
     </div></div>}
