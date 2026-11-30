@@ -9,6 +9,7 @@
 .worldbook-list h4{display:flex;align-items:center;gap:8px;margin:16px 0 4px;font-size:13px}.worldbook-list h4 small{color:var(--muted);font-weight:400}
 .worldbook-panel .world-entry{margin:0;padding:0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;overflow:hidden}
 .world-entry-heading{display:flex;align-items:center;gap:8px}.world-entry-toggle{display:flex;align-items:center;gap:8px;flex:1;min-width:0;width:100%;padding:12px 0;border:0;background:transparent;color:var(--ink);text-align:left}
+.worldbook-panel .world-entry-switch{flex:0 0 38px!important;width:38px!important;min-width:38px!important;max-width:38px!important;height:22px!important}
 .world-entry-toggle b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.world-entry-caret{color:var(--muted)}
 .world-entry.open>small,.world-entry.open>p,.world-entry.open>.world-entry-enabled,.world-entry.open>.world-entry-meta,.world-entry.open>.world-entry-bindings,.world-entry.open>.world-actions{margin:8px 0}
 .world-entry>small,.world-entry-bindings,.world-entry-enabled{font-size:11px;line-height:1.5;color:var(--muted)}.world-entry>p{font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}

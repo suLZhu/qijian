@@ -2608,19 +2608,17 @@ function AssistantProfile(p: any) {
     <div className="ap-tabs" role="tablist" aria-label="助手档案">{tabs.map(([key,label])=><button type="button" role="tab" aria-selected={tab===key} className={'ap-tab'+(tab===key?' active':'')} key={key} onClick={()=>setTab(key)}>{label}</button>)}</div>
     <div className="ap-body">
       {tab==='人物'&&<CharacterSettings key={person} value={card} onSave={(v:CharacterCard)=>p.setCharacters((x:Record<Person,CharacterCard>)=>({...x,[person]:v}))} hideAvatar/>}
-      {tab==='用户'&&<UserSettingsEditor value={userValue} onChange={patchUser} assistantName={p.displayName(person)}/>}
+      {tab==='用户'&&<UserSettingsEditor value={userValue} onChange={patchUser}/>}
     </div>
   </div>
 }
 
 // 用户设置一栏：只作用于当前助手，修改即时保存，聊天时由 buildUserContext 注入 system 提示。
 // 输入框一律留白，不再铺「例如：…」的示例文字；我的头像也按助手各存一份。
-function UserSettingsEditor({value,onChange,assistantName}:{value:UserSettings;onChange:(field:keyof UserSettings,v:string)=>void;assistantName:string}){
+function UserSettingsEditor({value,onChange}:{value:UserSettings;onChange:(field:keyof UserSettings,v:string)=>void}){
   const fields:[keyof UserSettings,string][]=[
     ['callName','助手怎么称呼你'],
     ['userName','你的名字'],
-    ['identity','你的身份 / 职业'],
-    ['relationship','你们的关系'],
   ]
   const fileRef=useRef<HTMLInputElement>(null)
   const [avatarError,setAvatarError]=useState('')
@@ -2640,12 +2638,7 @@ function UserSettingsEditor({value,onChange,assistantName}:{value:UserSettings;o
     </div>
     <input ref={fileRef} className="ap-avatar-file" hidden type="file" accept="image/*" aria-label="选择我的头像图片" onChange={e=>void changeAvatar(e)}/>
     {avatarError&&<p className="ap-avatar-error" role="alert">{avatarError}</p>}
-    <p className="us-intro">只作用于「{assistantName}」：告诉它该怎么称呼你、你是谁、有哪些偏好。修改即时保存，聊天时自动生效。</p>
     {fields.map(([key,label])=><label className="us-field" key={key}>{label}<input aria-label={label} value={value[key]} onChange={e=>onChange(key,e.target.value)}/></label>)}
-    <label className="us-field">偏好与忌讳<textarea rows={3} aria-label="偏好与忌讳" value={value.preferences} onChange={e=>onChange('preferences',e.target.value)}/></label>
-    <label className="us-field">其他用户设定<textarea rows={3} aria-label="其他用户设定" value={value.notes} onChange={e=>onChange('notes',e.target.value)}/></label>
-    <div className="us-preview"><b>聊天时会自动告诉助手</b><pre>{buildUserContext(value)||'（还没有填写任何设定）'}</pre></div>
-    <small className="us-foot">这些设定按助手单独保存，只留在这台设备的本机数据里；没填的项目不会出现。</small>
   </div>
 }
 

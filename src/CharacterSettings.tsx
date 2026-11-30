@@ -22,7 +22,7 @@ export function CharacterSettings({value,onSave,hideAvatar}:{value:CharacterCard
  // 保存时沿用外部传入的 name，避免界面叫小禾、提示词里还叫旧编号。
  function save(){
   const name = (value.name || draft.name || '助手').trim()
-  try{onSave({...draft,name,avatar:hideAvatar?value.avatar:draft.avatar});setStatus('已保存到当前浏览器')}catch{setStatus('保存失败，请检查浏览器存储空间')}
+  try{onSave({...draft,name,avatar:hideAvatar?value.avatar:draft.avatar});setStatus('已保存')}catch{setStatus('保存失败，请检查浏览器存储空间')}
  }
  return <div className="character-editor">
   {!hideAvatar&&<div className="character-head"><div className="character-avatar">{draft.avatar?<img src={draft.avatar} alt="角色头像"/>:<span>{draft.name.slice(0,1)||'角'}</span>}</div><label className="avatar-upload">更换头像<input type="file" accept="image/*" onChange={upload}/></label></div>}
@@ -31,6 +31,5 @@ export function CharacterSettings({value,onSave,hideAvatar}:{value:CharacterCard
   <label className="character-field">其他内容（语言）<textarea rows={3} value={draft.language} onChange={e=>set('language',e.target.value)} placeholder="语气、遣词、语言风格等……"/></label>
   <div className="character-actions"><button type="button" onClick={()=>{setDraft({...value,avatar:hideAvatar?value.avatar:draft.avatar});setStatus('已撤销未保存的更改')}}>取消</button><button type="button" onClick={save}>保存</button></div>
   {status&&<p className="character-status" role="status">{status}</p>}
-  <small className="character-warning">目前仅保存在此浏览器；尚未同步云端，也未注入 AI。请勿填写 API 密钥。</small>
  </div>
 }
