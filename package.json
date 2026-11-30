@@ -12,7 +12,7 @@
     "preview": "vite preview",
     "android:sync": "npm run build && cap sync android",
     "android:apk": "npm run android:sync && cd android && gradlew assembleDebug",
-    "android:assets": "node scripts/gen-android-assets.mjs"
+    "android:assets": "python3 scripts/generate-launcher-icon.py"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.0",

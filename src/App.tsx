@@ -2840,7 +2840,7 @@ function SettingsGuidePage() {
     if (/^[-*] /.test(line)) { blocks.push(<p key={i} className="guide-p guide-li">• {inline(line.slice(2))}</p>); return }
     blocks.push(<p key={i} className="guide-p">{inline(line)}</p>)
   })
-  return <div className="setting-card settings-inner-card guide-page"><b>栖间使用说明</b><p className="muted">这份说明同时挂在 window.AiHomeGuide，助手可以读取。</p>{blocks}</div>
+  return <div className="setting-card settings-inner-card guide-page"><b>栖间使用说明</b><p className="muted">从这里了解栖间的常用功能。</p>{blocks}</div>
 }
 
 const CONTEXT_SETTINGS_KEY='ai-home.contextLimits'

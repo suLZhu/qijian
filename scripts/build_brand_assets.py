@@ -9,7 +9,7 @@
   public/brand/light/*.png              前端运行时资源（浅色）
   public/brand/dark/fallback.json       深色资源预留；当前明确回退到 light
   public/favicon.png                    浏览器标签图标（同一套简化裁切）
-  android/.../mipmap-*/ic_launcher*.png  按 5 档密度从母版重新采样，不复制同一张 PNG
+  Android 桌面图标由 generate-launcher-icon.py 单独生成
   android/.../drawable*/splash.png       启动页：米白 + 完整图片1 Logo 居中
 
 设计约束：只做原图裁切 / 等比缩放 / 背景平铺，不重绘、不 AI 生成、不改字体与花色。
@@ -17,6 +17,8 @@
 from pathlib import Path
 from PIL import Image
 import json
+import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 MASTER_PRIMARY = ROOT / 'brand/masters/qijian-logo-primary.jpg'
@@ -112,19 +114,8 @@ def main():
     # 浏览器标签：同一套简化裁切，不做第二套造型
     save(compose(crop, 128, FILL_SOURCE), ROOT / 'public/favicon.png')
 
-    # 3) Android launcher 图标：每档密度都从 1254px 母版重新采样，不复制同一 PNG
-    densities = {
-        'mdpi': (48, 108), 'hdpi': (72, 162), 'xhdpi': (96, 216),
-        'xxhdpi': (144, 324), 'xxxhdpi': (192, 432),
-    }
-    for dpi, (legacy, foreground) in densities.items():
-        folder = ANDROID_RES / ('mipmap-' + dpi)
-        save(compose(crop, legacy, FILL_SOURCE).convert('RGBA'),
-             folder / 'ic_launcher.png')
-        save(compose(crop, legacy, FILL_ROUND).convert('RGBA'),
-             folder / 'ic_launcher_round.png')
-        save(compose(crop, foreground, FILL_FOREGROUND, transparent=True),
-             folder / 'ic_launcher_foreground.png')
+    # 桌面图标使用独立简洁图形，避免品牌资源重建时覆盖。
+    subprocess.run([sys.executable, str(ROOT / 'scripts/generate-launcher-icon.py')], check=True)
 
     # 4) Android 启动页资源：竖屏 / 横屏 / 默认，共 11 张，全部米白 + 完整 Logo
     port = {'mdpi': (320, 480), 'hdpi': (480, 720), 'xhdpi': (640, 960),
