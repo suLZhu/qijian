@@ -3122,11 +3122,10 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldEntries, setWorl
             const count = mcpCounts[service.id]
             const status = mcpStatus[service.id]
             const enabled = service.enabled !== false
-            const host = (() => { try { return new URL(service.url).hostname } catch { return service.url } })()
             return <article className="mcp-card mcp-card-row" key={service.id}>
-              <span className="mcp-card-main"><b>{service.name}</b><small>{count === undefined ? '工具 —' : '工具 ' + count + '/' + count} · {host}</small></span>
-              <span className={'mcp-card-status' + (status === 'ok' ? ' ok' : status === 'fail' ? ' bad' : '')}>{status === 'ok' ? '已连通' : status === 'fail' ? '未连通' : status === 'unbound' ? '未绑定' : '未测试'}</span>
-              <label className="mcp-card-enable"><span>{enabled ? '启用' : '停用'}</span><input type="checkbox" className="tray-switch mcp-card-switch" checked={enabled} aria-label={enabled ? '停用这个 MCP' : '启用这个 MCP'} onChange={(e) => void setMcpEnabled(service, e.target.checked)}/></label>
+              <span className="mcp-list-icon"><IconPlug size={18}/></span>
+              <span className="mcp-card-main"><b>{service.name}</b><small className="mcp-card-status">{count === undefined ? '工具数量未知' : count + ' 个工具'} · {status === 'ok' ? '已连通' : status === 'fail' ? '未连通' : status === 'unbound' ? '未绑定' : '未测试'}</small></span>
+              <label className="mcp-card-enable"><input type="checkbox" className="tray-switch mcp-card-switch" checked={enabled} aria-label={enabled ? '停用这个 MCP' : '启用这个 MCP'} onChange={(e) => void setMcpEnabled(service, e.target.checked)}/></label>
               <button type="button" className="mcp-card-edit" aria-label={'编辑 ' + service.name} title="编辑" onClick={() => startEditMcp(service)}><IconEdit size={14}/></button>
               <button type="button" className="mcp-card-delete" aria-label={'删除 ' + service.name} title="删除" onClick={() => void removeMcp(service)}><IconClose size={15}/></button>
             </article>

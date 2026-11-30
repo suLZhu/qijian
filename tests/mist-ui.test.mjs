@@ -217,12 +217,12 @@ test('世界书编辑器：去掉粘滞/冷却/延迟，数字可清空，绑定
   assert.match(wb, /aria-expanded=\{openId===e\.id\}/)
 })
 
-test('MCP 服务改成一行小横条：开关有文字，笔形按钮直接进编辑', () => {
+test('MCP 服务紧凑显示状态和开关，编辑保留服务绑定', () => {
   const app = read('src/App.tsx')
   assert.match(app, /className="mcp-card mcp-card-row"/)
   assert.match(app, /mcp-card-main/)
   assert.match(app, /mcp-card-status/)
-  assert.match(app, /className="mcp-card-enable"><span>\{enabled \? '启用' : '停用'\}/)
+  assert.match(app, /className="mcp-card-enable"><input type="checkbox"/)
   assert.match(app, /className="mcp-card-edit"/)
   assert.match(app, /startEditMcp\(service\)/)
   assert.match(app, /className="mcp-card-delete"/)
