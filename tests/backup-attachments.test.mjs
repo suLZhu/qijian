@@ -36,3 +36,11 @@ test('本机附件支持非图片旧文件，迁往服务器时安全拒绝',asy
   assert.equal(backed.indexed.attachments[0].sha256,remote.sha256)
   await assert.rejects(prepareBackupAttachments('chat',{attachments:[legacy]},null,false),/格式无效/)
 })
+
+
+test('语音附件可以从本地备份迁移到服务器',async()=>{
+  const voice={...local,name:'voice.webm',mime:'audio/webm'}
+  const result=await prepareBackupAttachments('full',{attachments:[voice]},null,false)
+  assert.equal(result.serverAttachments[0].mime,'audio/webm')
+  assert.equal(result.serverAttachments[0].id,id)
+})

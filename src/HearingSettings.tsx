@@ -8,11 +8,12 @@ import {apiFetch,isLocalMode} from './apiBase.mjs'
 
 type Config={vendor:string;model:string;path:string;mode:'transcribe'|'understand';trigger:string;triggerIntervalSeconds:number;sentinelEnabled:boolean}
 const defaults:Config={mode:'transcribe',vendor:'',model:'whisper-1',path:'audio/transcriptions',trigger:'',triggerIntervalSeconds:120,sentinelEnabled:false}
-export function HearingSettings({vendors,person,onUse,compact=false}:{vendors:Vendor[];person:string;onUse?:(text:string)=>void;compact?:boolean}){
+export function HearingSettings({vendors,person,onUse,onSendVoice,compact=false}:{vendors:Vendor[];person:string;onUse?:(text:string)=>void;onSendVoice?:(file:File,text:string)=>Promise<boolean>;compact?:boolean}){
   const available=vendors.filter(v=>v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
   const [cfg,setCfg]=useState<Config>(()=>{try{return {...defaults,...JSON.parse(localStorage.getItem('ai-home.hearing.'+person)||'{}'),sentinelEnabled:false}}catch{return defaults}})
   const [enabled,setEnabled]=useState(()=>localStorage.getItem('ai-home.hearing.enabled.'+person)==='true')
   const [file,setFile]=useState<File|null>(null),[result,setResult]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false)
+  const [voiceSending,setVoiceSending]=useState(false)
   const active=useRef<AbortController|null>(null)
   const recorder=useRef<MediaRecorder|null>(null),stream=useRef<MediaStream|null>(null),recordTimer=useRef<ReturnType<typeof setTimeout>|null>(null)
   const alive=useRef(true),[recording,setRecording]=useState(false),[starting,setStarting]=useState(false)
@@ -44,7 +45,7 @@ export function HearingSettings({vendors,person,onUse,compact=false}:{vendors:Ve
       const r=new MediaRecorder(input);recorder.current=r
       const chunks:Blob[]=[];let failed=false
       r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
-      r.onstop=()=>{release();recorder.current=null;if(!alive.current)return;setRecording(false);if(failed)return;const type=r.mimeType||'audio/webm';const ext=type.includes('mp4')?'m4a':type.includes('ogg')?'ogg':'webm';setFile(new File(chunks,'recording.'+ext,{type}));setNotice('录音已停止，请确认后识别')}
+      r.onstop=()=>{release();recorder.current=null;if(!alive.current)return;setRecording(false);if(failed)return;const type=r.mimeType||'audio/webm';const ext=type.includes('mp4')?'m4a':type.includes('ogg')?'ogg':'webm';setFile(new File(chunks,'recording.'+ext,{type}));setResult('');setNotice('录音已停止，请确认后识别')}
       r.onerror=()=>{failed=true;if(r.state==='recording')r.stop();release();if(alive.current){setRecording(false);setNotice('录音失败')}}
       r.start(1000);setRecording(true);setNotice('正在录音…')
       recordTimer.current=setTimeout(()=>{if(r.state==='recording')r.stop()},120000)
@@ -128,7 +129,7 @@ export function HearingSettings({vendors,person,onUse,compact=false}:{vendors:Ve
     {recording?<button type="button" onClick={()=>recorder.current?.stop()}>停止录音</button>:<button type="button" disabled={!enabled||busy||starting||cfg.mode!=='transcribe'} onClick={()=>void startRecording()}>{starting?'等待麦克风权限…':'开始录音'}</button>}
     {file&&<button type="button" disabled={busy||recording} onClick={()=>void recognize()}>识别录音</button>}
     {busy&&<button type="button" onClick={()=>active.current?.abort()}>取消识别</button>}
-    <p role="status">{notice}</p>{result&&<><p>{result}</p><button type="button" onClick={()=>onUse?.(result)}>加入输入框</button></>}
+    <p role="status">{notice}</p>{result&&<><p>{result}</p><button type="button" onClick={()=>onUse?.(result)}>加入输入框</button>{onSendVoice&&file&&<button type="button" disabled={voiceSending} onClick={async()=>{setVoiceSending(true);try{if(await onSendVoice(file,result)){setFile(null);setResult('');setNotice('语音已发送')}else setNotice('语音未发送，请重试')}catch(error){setNotice(error instanceof Error?error.message:'语音发送失败')}finally{if(alive.current)setVoiceSending(false)}}}>{voiceSending?'正在发送…':'发送语音'}</button>}</>}
   </section>
   return <section className="settings-form hearing-settings" aria-label="听觉设置"><header className="settings-form-heading"><h2>听觉设置</h2><p>为当前助手选择识别方式并配置使用权限。</p></header>
     <label className="settings-form-switch"><input type="checkbox" checked={enabled} disabled={busy||recording||starting||sentinelActive} onChange={e=>setEnabled(e.target.checked)}/>启用当前助手的听觉</label>

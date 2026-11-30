@@ -1,0 +1,5 @@
+<!doctype html><html><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react';import {createRoot} from 'react-dom/client';import AppLayout from '/src/AppLayout.tsx';
+const wait=ms=>new Promise(r=>setTimeout(r,ms));const q=s=>document.querySelector(s);
+try{const messages=[{id:'m1',role:'user',content:'你好',attachments:[{name:'语音',type:'audio/webm',size:2,preview:'data:audio/webm;base64,AAE='}]}];const root=createRoot(q('#app'));root.render(React.createElement(AppLayout,{assistants:[{id:'a',name:'晏未晞'}],person:'a',messages,conversations:{a:[{id:'c',title:'聊天',messages}]},activeIds:{a:'c'}}));await wait(200);q('.qj-home-chat-entry').click();await wait(150);const audio=q('audio[aria-label="播放语音消息"]');if(!audio||!audio.controls||!audio.src.startsWith('data:audio/webm'))throw Error('语音消息不可播放');if(!q('.qj-message').textContent.includes('你好'))throw Error('语音识别文字丢失');q('#result').textContent='PASS';root.unmount()}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>

@@ -1,3 +1,4 @@
+import { readChatAttachment } from './chatAttachment'
 const HearingSettings = lazy(() => import('./HearingSettings').then(module => ({ default: module.HearingSettings })))
 const UsageStats = lazy(() => import('./UsageStats').then(module => ({ default: module.UsageStats })))
 import { SettingsInjection, SettingsTools } from './SettingsControls'
@@ -2337,7 +2338,13 @@ export default function App() {
     onDraftChange={v=>setDraft(v)}
     onSend={sendChatMessage}
     renderSystem={()=> <AndroidSystemSettings people={assistants.map(a=>a.id)} displayName={displayName} avatarOf={id=>characters[id]?.avatar||''}/>}
-    renderHearing={(target,onUse)=><HearingSettings key={target} vendors={vendors} person={target} onUse={onUse} compact/>}
+    renderHearing={(target,onUse,onSendVoice)=><HearingSettings key={target} vendors={vendors} person={target} onUse={onUse} onSendVoice={onSendVoice} compact/>}
+    onSendVoice={async(target,conversationId,file,text)=>{
+      if(sendingRef.current[pendingScopeKey(target,conversationId)])throw Error('助手正在回复，请稍后发送语音')
+      const attachment=await readChatAttachment(file)
+      const result=await send(text,[attachment],{assistantId:target,conversationId,preserveDraft:true})
+      return result==='ok'
+    }}
     renderSettings={(section,target)=>{
       if(section==='自主生活') return <ProactivePanel key={target} person={target} personLabel={displayName}/>
       if(section==='SKILL') return <SkillWorkbench key={target} person={target} personLabel={displayName}/>

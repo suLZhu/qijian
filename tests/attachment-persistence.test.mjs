@@ -190,7 +190,7 @@ test('存储失败：非法/超限 base64 被明确拒绝而不是存脏数据',
   assert.throws(() => saveAttachment(db, { name: 'a.png', mime: 'image/png', data: '!!!not-base64!!!' }), /不是有效的 base64/)
   assert.throws(() => saveAttachment(db, { name: 'a.png', mime: 'image/png', data: Buffer.from('x').toString('base64') + 'A'.repeat(10) }), /不是有效的 base64/)
   assert.throws(() => saveAttachment(db, { name: '', mime: 'image/png', data: PNG_B64 }), /附件名不能为空/)
-  assert.throws(() => saveAttachment(db, { name: 'a.txt', mime: 'text/plain', data: PNG_B64 }), /仅支持图片附件/)
+  assert.throws(() => saveAttachment(db, { name: 'a.txt', mime: 'text/plain', data: PNG_B64 }), /仅支持图片或音频附件/)
   // 超限
   const huge = 'A'.repeat(ATTACH_MAX_BODY + 1)
   assert.throws(() => decodeBase64Image(huge), /超出单次上传上限/)
@@ -222,4 +222,15 @@ test('服务器附件备份校验失败不写入任何条目', () => {
     assert.throws(()=>restoreBackupAttachments(target,[record,{...record,id:'11111111-1111-4111-8111-111111111111',sha256:'0'.repeat(64)}]),/校验失败/)
     assert.equal(listBackupAttachments(target).length,0)
   } finally {source.close();target.close()}
+})
+
+
+test('服务器语音附件保存及恢复保留原始字节', () => {
+  const source=makeDb(), target=makeDb()
+  const data=Buffer.from('voice-data').toString('base64')
+  const saved=saveAttachment(source,{name:'语音.webm',mime:'audio/webm',data})
+  const row=getAttachment(source,saved.id)
+  assert.equal(row.data.toString(),'voice-data')
+  restoreBackupAttachments(target,[{...row,data:row.data.toString('base64')}])
+  assert.equal(getAttachment(target,saved.id).data.toString(),'voice-data')
 })
