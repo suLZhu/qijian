@@ -310,7 +310,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     const id='custom-'+Math.random().toString(36).slice(2,10)
     const keys=[...(newKey.trim()?[{id:crypto.randomUUID(),label:'主号',value:newKey.trim(),role:'primary' as const}]:[]),...(newMultiKey?newExtraKeys.filter(k=>k.value.trim()).map((k,i)=>({id:k.id,label:k.label.trim()||('备用 '+(i+1)),value:k.value.trim(),role:'backup' as const})):[])]
     commit([...vendors,{id,name,endpoint,apiPath:newApiPath.trim(),modelsPath:'',builtin:false,enabled:newEnabled,group:'',avatar:'',providerType:addTab,apiProtocol:addTab==='claude'?'anthropic':addTab==='google'?'gemini':newResponseApi?'responses':'openai',responseApi:newResponseApi,promptCacheKey:false,keys,models:[],modelOverrides:{}}] as Vendor[])
-    detailOrigin.current='vendor';setTab('config');resetEditUI();setShowBackupKeys(true)
+    detailOrigin.current='vendor';setTab('config');resetEditUI();setShowBackupKeys(newMultiKey)
     setNewName('');setNewKey('');setNewMultiKey(false);setNewExtraKeys([]);setNewEndpoint('');setNewApiPath('');setNewEnabled(true);setNewResponseApi(false)
     onSection('vendor:'+id)
   }

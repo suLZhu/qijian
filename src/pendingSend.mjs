@@ -162,3 +162,15 @@ export function savePendingSends(storage, store) {
   try { if (storage) storage.setItem(PENDING_STORAGE_KEY, JSON.stringify(sanitized)) } catch { /* keep in-memory */ }
   return sanitized
 }
+
+// Only clear after the matching user message has been durably saved in its own conversation.
+export function clearAcceptedPending(store, conversations) {
+  let next = store || {}
+  for (const item of Object.values(store || {})) {
+    if (item.status !== 'needs_review') continue
+    const conversation = (conversations?.[item.assistantId] || []).find(c => c.id === item.conversationId)
+    const accepted = (conversation?.messages || []).some(m => m.role === 'user' && m.id === 'pending-user-' + item.id && m.content === item.text.trim())
+    if (accepted) next = clearPending(next, item.assistantId, item.conversationId)
+  }
+  return next
+}

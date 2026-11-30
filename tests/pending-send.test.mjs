@@ -141,3 +141,14 @@ test('两端协同：生成报错 pending 保留为 needs_review，不自动发'
   const key = pendingScopeKey('a', 'c1')
   assert.equal(store[key].status, 'needs_review', '报错后保留，等待用户确认')
 })
+
+
+test('用户消息持久化后移除对应待发送，失败前和其他会话不误删', async () => {
+  const {clearAcceptedPending} = await import('../src/pendingSend.mjs')
+  const item = makePending('下一条', [], {...A, id:'sent', now:1})
+  const waiting = markNeedsReview(setPending({}, item), 'a', 'c1')
+  const wrong = {a:[{id:'c2',messages:[{id:'pending-user-sent',role:'user',content:'下一条'}]}]}
+  assert.equal(clearAcceptedPending(waiting, wrong), waiting)
+  const saved = {a:[{id:'c1',messages:[{id:'pending-user-sent',role:'user',content:'下一条'}]}]}
+  assert.deepEqual(clearAcceptedPending(waiting,saved), {})
+})

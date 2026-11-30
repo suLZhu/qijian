@@ -8,7 +8,7 @@ import { SoftSelect } from './SoftSelect'
 const PRICING_KEY = 'ai-home.usagePricing'
 
 type Mode = 'perToken' | 'perCall'
-type Price = { mode: Mode; price: string; amount?: string }
+type Price = { mode: Mode; price: string; inputPrice?: string; outputPrice?: string; cachePrice?: string; amount?: string }
 type Usage = { at?: string; model?: string; promptTokens?: number; completionTokens?: number }
 type Msg = { role?: string; usage?: Usage }
 type Conv = { messages?: Msg[] }
@@ -35,12 +35,15 @@ function savePricing(all: Record<string, Record<string, Price>>) {
   try { localStorage.setItem(PRICING_KEY, JSON.stringify(all)) } catch { /* 隐私模式 */ }
 }
 
-function costOf(calls: number, tokens: number, p: Price | undefined) {
+function costOf(row: {calls:number;tokens:number;promptTokens:number;completionTokens:number;cachedTokens:number}, p: Price | undefined) {
   const amount = p?.amount?.trim()
   if (amount && Number.isFinite(Number(amount)) && Number(amount) >= 0) return Number(amount)
-  const price = Number(p && p.price)
-  if (!p || !Number.isFinite(price) || price <= 0) return 0
-  return p.mode === 'perCall' ? calls * price : (tokens / 1000) * price
+  if (!p) return 0
+  const value=(raw:string|undefined)=>Math.max(0,Number(raw)||0)
+  if(p.mode==='perCall')return row.calls*value(p.price)
+  if(p.inputPrice===undefined&&p.outputPrice===undefined&&p.cachePrice===undefined)return row.tokens*value(p.price)/1000
+  const cached=Math.min(row.promptTokens,row.cachedTokens)
+  return ((row.promptTokens-cached)*value(p.inputPrice)+row.completionTokens*value(p.outputPrice)+cached*value(p.cachePrice))/1000
 }
 
 export function UsageStats({ people, conversations, models, displayName }: {
@@ -78,7 +81,7 @@ export function UsageStats({ people, conversations, models, displayName }: {
   const totals = rows.reduce((acc, row) => {
     acc.calls += row.calls
     acc.tokens += row.tokens
-    if (!row.subscription) acc.cost += costOf(row.calls, row.tokens, priceFor(active, row.key))
+    if (!row.subscription) acc.cost += costOf(row, priceFor(active, row.key))
     return acc
   }, { calls: 0, tokens: 0, cost: 0 })
   const latest = rows[0] && rows[0].model !== '未标记模型' ? rows[0].model : (models[active] || '')
@@ -101,13 +104,11 @@ export function UsageStats({ people, conversations, models, displayName }: {
       {rows.map((row) => {
         const p = priceFor(active, row.key)
         return <div className="usage-model-block" key={row.key}>
-          <div className="usage-model-head"><b>{row.vendor} · {row.model}</b><small>{row.calls} 次 · {row.tokens.toLocaleString()} Token{row.subscription ? ' · 订阅' : ' · ≈ ¥' + costOf(row.calls, row.tokens, p).toFixed(2)}</small></div>
+          <div className="usage-model-head"><b>{row.vendor} · {row.model}</b><small>{row.calls} 次 · {row.tokens.toLocaleString()} Token{row.subscription ? ' · 订阅' : ' · ≈ ¥' + costOf(row, p).toFixed(2)}</small></div>
           {!row.subscription && <><label className="usage-field">计费方式
             <SoftSelect ariaLabel={'计费方式 ' + row.model} value={p.mode} onChange={(value) => patchPrice(active, row.key, { mode: value as Mode })} options={[{ value: 'perToken', label: '按量（元 / 千 Token）' }, { value: 'perCall', label: '按次（元 / 次）' }]}/>
           </label>
-          <label className="usage-field">单价
-            <input aria-label={'单价 ' + row.model} type="number" min="0" step="0.0001" value={p.price} placeholder={p.mode === 'perToken' ? '例如 0.008' : '例如 0.02'} onChange={(e) => patchPrice(active, row.key, { price: e.target.value })}/>
-          </label>
+          {p.mode==='perCall'?<label className="usage-field">单价（元 / 次）<input aria-label={'单价 '+row.model} type="number" min="0" step="0.0001" value={p.price} onChange={e=>patchPrice(active,row.key,{price:e.target.value})}/></label>:<div className="usage-prices">{([['inputPrice','输入'],['outputPrice','输出'],['cachePrice','缓存']] as const).map(([key,label])=><label className="usage-field" key={key}>{label}（元 / 千 Token）<input aria-label={label+'单价 '+row.model} type="number" min="0" step="0.0001" value={p[key]??p.price} onChange={e=>patchPrice(active,row.key,{inputPrice:p.inputPrice??p.price,outputPrice:p.outputPrice??p.price,cachePrice:p.cachePrice??p.price,[key]:e.target.value})}/></label>)}</div>}
           <label className="usage-field">实付总额（元）
             <input type="number" min="0" step="0.01" value={p.amount || ''} placeholder="留空按单价估算" onChange={e => patchPrice(active, row.key, { amount: e.target.value })}/>
           </label></>}

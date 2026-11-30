@@ -28,3 +28,5 @@ export function markNeedsReview(store: Record<string, PendingItem> | null | unde
 export function recoverPending(raw: unknown): PendingItem | null
 export function loadPendingSends(storage: { getItem(k: string): string | null } | null | undefined): Record<string, PendingItem>
 export function savePendingSends(storage: { setItem(k: string, v: string): void } | null | undefined, store: Record<string, PendingItem> | null | undefined): Record<string, PendingItem>
+
+export function clearAcceptedPending(store: Record<string, PendingItem>, conversations: Record<string, {id: string; messages?: Array<{id?: string; role: string; content: string}>}[]>): Record<string, PendingItem>

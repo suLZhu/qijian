@@ -11,3 +11,9 @@ test('一次回复的多次模型调用按实际站点、模型和订阅类型�
   assert.deepEqual(rows.map(r => [r.calls, r.tokens, r.subscription]), [[2,10,false],[1,5,true],[1,5,false],[1,8,false]])
   assert.equal(rows[3].vendor, '未记录来源')
 })
+
+
+test('分别汇总输入、输出和缓存，不把缓存重复计入总量',()=>{
+ const rows=usageRows([{messages:[{role:'assistant',usage:{promptTokens:100,completionTokens:20,cachedTokens:40}}]}])
+ assert.deepEqual([rows[0].promptTokens,rows[0].completionTokens,rows[0].cachedTokens,rows[0].tokens],[100,20,40,120])
+})

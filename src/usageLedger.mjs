@@ -8,9 +8,15 @@ export function usageRows(conversations) {
       for (const round of rounds) {
         const model = round.model || '未标记模型'
         const key = round.vendorId ? JSON.stringify([round.vendorId, model, !!round.subscription]) : model
-        const row = groups.get(key) || { key, model, vendor: round.vendor || '未记录来源', subscription: !!round.subscription, calls: 0, tokens: 0, lastAt: '' }
+        const row = groups.get(key) || { key, model, vendor: round.vendor || '未记录来源', subscription: !!round.subscription, calls: 0, tokens: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, lastAt: '' }
         row.calls++
-        row.tokens += (Number(round.promptTokens) || 0) + (Number(round.completionTokens) || 0)
+        const input = Math.max(0, Number(round.promptTokens) || 0)
+        const output = Math.max(0, Number(round.completionTokens) || 0)
+        const cache = Math.min(input, Math.max(0, Number(round.cachedTokens) || 0, Number(round.cacheReadTokens) || 0))
+        row.tokens += input + output
+        row.promptTokens += input
+        row.completionTokens += output
+        row.cachedTokens += cache
         if (usage.at > row.lastAt) row.lastAt = usage.at
         groups.set(key, row)
       }
