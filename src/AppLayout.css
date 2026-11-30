@@ -189,3 +189,5 @@
 .vendor-inline-toolbar .vendor-actions-text button.danger{color:var(--danger,#a64b3f)!important}
 
 .usage-prices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.usage-prices .usage-field{min-width:0}.usage-prices input{min-width:0;width:100%}
+
+.task-time-select{display:flex;align-items:center;gap:8px}.task-time-select .soft-select{flex:1;min-width:0}

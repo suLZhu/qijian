@@ -2153,6 +2153,22 @@ export default function App() {
     markConversationDirty()
     releaseUnusedAssets(idSet)
   }
+  // 编辑后重发只处理当前会话最后一轮，保留更早的对话及失败时的旧回复。
+  async function editAndResend(messageId:string,newText:string):Promise<'ok'|'fail'|'noop'> {
+    if(sending || regenLockRef.current)return 'noop'
+    const target=person, convId=activeConversationIds[target]||''
+    const list=(conversations[target]||[]).find(c=>c.id===convId)?.messages||[]
+    const index=list.findIndex(m=>m.id===messageId&&m.role==='user')
+    const last=list[list.length-1]
+    if(index<0||!(index===list.length-1||(index===list.length-2&&last?.role==='assistant'&&!!last.id&&!last.taskRunId))){setChatError('保存并重发目前只支持最新一轮消息；其他消息可以直接保存。');return 'fail'}
+    const original=list[index], text=newText.trim()
+    if(!text)return 'fail'
+    const attachments=(original.attachments||[]).map(a=>({...a,dataUrl:a.dataUrl||(a.type?.startsWith('image/')&&a.preview?.startsWith('data:')?a.preview:undefined)}))
+    editMessage(messageId,text)
+    regenLockRef.current=true
+    try{return await send(text,attachments,{conversationId:convId,historyEndIndex:index,insertUser:false,preserveDraft:true,...(index===list.length-2?{regenerate:{replaceId:last.id!,originalContent:last.content,originalUsage:last.usage}}:{})})}
+    finally{regenLockRef.current=false}
+  }
   // 附件引用安全：删除后扫描全局（全部助手会话 + 视图镜像 + 待发送队列），
   // 只对「本次被移除且已无人再引用」的图片调 DELETE，绝不误删其他消息仍在使用的文件。
   function releaseUnusedAssets(excludedMessageIds:Set<string>){
@@ -2415,6 +2431,7 @@ export default function App() {
     onEditPending={editPendingText}
     onStop={stopGeneration}
     onEditMessage={editMessage}
+    onEditAndResend={editAndResend}
     onDeleteMessages={deleteMessages}
     onRegenerateMessage={regenerateMessage}
     onConfirmPending={()=>void flushPending(person,activeConversationIds[person]||'',true)}
@@ -2665,7 +2682,8 @@ function TaskManager({person,personLabel,conversationId}:{person:Person;personLa
   const [title,setTitle]=useState('')
   const [prompt,setPrompt]=useState('')
   const [runAt,setRunAt]=useState('')
-  const [recurrence,setRecurrence]=useState<'once'|'daily'|'weekly'|'every2h'>('once')
+  const [recurrence,setRecurrence]=useState<'once'|'daily'|'weekly'|'biweekly'|'interval'>('once')
+  const [intervalMinutes,setIntervalMinutes]=useState('120')
   const [executionMode,setExecutionMode]=useState<'reminder'|'agent'>('agent')
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
@@ -2674,14 +2692,23 @@ function TaskManager({person,personLabel,conversationId}:{person:Person;personLa
   useEffect(()=>{refresh().catch(e=>setError(e.message))},[refresh])
   // 任务状态由服务端调度器推进；有未完成任务时轻量轮询，避免看到过期状态。
   useEffect(()=>{if(!tasks.some(t=>t.status==='scheduled'||t.status==='running'||t.status==='ready'))return;const timer=window.setInterval(()=>{if(!document.hidden)refresh().catch(()=>{})},10000);return()=>window.clearInterval(timer)},[tasks,refresh])
-  async function create(e:FormEvent){e.preventDefault();setBusy(true);setError('');setNotice('');try{const r=await apiFetch('/api/tasks',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person,title,prompt,runAt:new Date(runAt).toISOString(),recurrence:recurrence==='every2h'?'daily':recurrence,intervalMinutes:recurrence==='every2h'?120:0,conversationId:conversationId||undefined,executionMode})});const d=await r.json();if(!r.ok)throw new Error(d.error||'创建任务失败');setTitle('');setPrompt('');setNotice(isLocalMode()?(executionMode==='agent'?'AI 工作流已保存，应用前台到期执行。':'提醒已保存到本机。'):'任务已保存到云端调度队列。');await refresh();try{window.dispatchEvent(new Event('aihome:alarms-changed'))}catch{}}catch(e){setError(e instanceof Error?e.message:'创建任务失败')}finally{setBusy(false)}}
+  async function create(e:FormEvent){e.preventDefault();setBusy(true);setError('');setNotice('');try{const r=await apiFetch('/api/tasks',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person,title,prompt,runAt:new Date(runAt).toISOString(),recurrence:recurrence==='interval'||recurrence==='biweekly'?'daily':recurrence,intervalMinutes:recurrence==='interval'?Number(intervalMinutes):recurrence==='biweekly'?20160:0,conversationId:conversationId||undefined,executionMode})});const d=await r.json();if(!r.ok)throw new Error(d.error||'创建任务失败');setTitle('');setPrompt('');setNotice(isLocalMode()?(executionMode==='agent'?'AI 工作流已保存，应用前台到期执行。':'提醒已保存到本机。'):'任务已保存到云端调度队列。');await refresh();try{window.dispatchEvent(new Event('aihome:alarms-changed'))}catch{}}catch(e){setError(e instanceof Error?e.message:'创建任务失败')}finally{setBusy(false)}}
   async function update(task:ScheduledTask,patch:Record<string,unknown>){setError('');setNotice('');try{const r=await apiFetch('/api/tasks/'+task.id,{method:'PUT',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person,...patch})});const d=await r.json();if(!r.ok)throw new Error(d.error||'更新任务失败');await refresh();try{window.dispatchEvent(new Event('aihome:alarms-changed'))}catch{}}catch(e){setError(e instanceof Error?e.message:'更新任务失败')}}
   async function remove(task:ScheduledTask){if(!(await confirmDialog({ title:'删除任务', message:'删除「'+task.title+'」？', confirmLabel:'删除', danger:true })))return;try{const r=await apiFetch('/api/tasks/'+task.id,{method:'DELETE',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person})});const d=await r.json();if(!r.ok)throw new Error(d.error||'删除失败');await refresh();try{window.dispatchEvent(new Event('aihome:alarms-changed'))}catch{}}catch(e){setError(e instanceof Error?e.message:'删除失败')}}
   const localDate=(iso:string)=>{const d=new Date(iso);return Number.isNaN(d.getTime())?'时间无效':d.toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})}
   const statusLabel=(s:ScheduledTask['status'])=>({scheduled:'等待执行',running:'正在生成',ready:'执行中 · 助手正在跑',completed:'已完成',paused:'已暂停'}[s])
   return <div className="tool-panel task-manager"><h3>{who} · 工作流</h3><p className="muted">{isLocalMode()?'任务保存在本机。普通提醒到期通知；AI 工作流在 App 前台执行，回到前台补跑（重复任务只补最近一次）。进程被回收时不会执行 AI。':'到期任务会由服务端 Agent Runner 真实执行（最多 5 轮工具循环），执行记录见「工具调用看板 · Agent 运行」。'}</p>{error&&<p className="mcp-error">{error}</p>}{notice&&<p className="mcp-notice">{notice}</p>}
-    <form className="task-create" onSubmit={create}><label>工作流名称<input required maxLength={160} value={title} onChange={e=>setTitle(e.target.value)} placeholder="例如：早上检查雾潮群岛进度"/></label>{isLocalMode()&&<label>任务类型<SoftSelect value={executionMode} onChange={v=>setExecutionMode(v as typeof executionMode)} options={[{value:'agent',label:'AI 工作流'},{value:'reminder',label:'普通提醒'}]}/></label>}<label>执行时间<input required type="datetime-local" value={runAt} onChange={e=>setRunAt(e.target.value)}/></label><label>重复规则<SoftSelect value={recurrence} onChange={v=>setRecurrence(v as typeof recurrence)} options={[{value:'once',label:'仅一次'},{value:'every2h',label:'每两小时'},{value:'daily',label:'每天'},{value:'weekly',label:'每周'}]}/></label><label>执行步骤（每行一步）<textarea required rows={5} value={prompt} onChange={e=>setPrompt(e.target.value)} placeholder="第一步：检查状态\n第二步：判断条件\n第三步：执行操作\n第四步：保存结果"/></label><button type="submit" disabled={busy||!title.trim()||!prompt.trim()||!runAt}>{busy?'保存中…':'保存任务'}</button></form>
-    <div className="task-list-heading"><b>任务列表</b><button type="button" onClick={()=>refresh().catch(e=>setError(e.message))}>刷新</button></div>{tasks.length===0?<p className="muted">这里还没有任务。</p>:tasks.map(task=><article className="scheduled-task" key={task.id}><div className="scheduled-task-top"><b>{task.title}</b><span className={'task-status '+task.status}>{statusLabel(task.status)}</span></div><ol className="workflow-steps">{task.prompt.split('\n').filter(line=>line.trim()).map((step,i)=><li key={i}>{step.replace(/^(?:第[一二三四五六七八九十]+步[：:]?|[0-9]+[.、：:]|[-•]\s*)/,'').trim()}</li>)}</ol><small>执行时间：{localDate(task.run_at)} · {Number(task.interval_minutes)>0?'每 '+task.interval_minutes+' 分钟':task.recurrence==='once'?'仅一次':task.recurrence==='daily'?'每天':'每周'}{task.last_run_at?' · 上次触发：'+localDate(task.last_run_at):''}</small>{task.last_error&&<p className="mcp-error">{task.last_error}</p>}<div className="scheduled-task-actions">{task.status==='scheduled'&&<button type="button" onClick={()=>update(task,{status:'paused'})}>暂停</button>}{task.status==='paused'&&<button type="button" onClick={()=>update(task,{status:'scheduled'})}>恢复</button>}{task.status==='ready'&&<button type="button" onClick={()=>update(task,{status:'completed'})}>标记完成</button>}<button type="button" onClick={()=>remove(task)}>删除</button></div></article>)}</div>
+    <form className="task-create" onSubmit={create}>
+      <label>任务名称<input required maxLength={160} value={title} onChange={e=>setTitle(e.target.value)} placeholder="输入任务名称"/></label>
+      <label>任务内容<textarea required rows={4} value={prompt} onChange={e=>setPrompt(e.target.value)} placeholder="添加提示词"/></label>
+      {isLocalMode()&&<label>任务类型<SoftSelect value={executionMode} onChange={v=>setExecutionMode(v as typeof executionMode)} options={[{value:'agent',label:'AI 工作流'},{value:'reminder',label:'普通提醒'}]}/></label>}
+      <label>重复<SoftSelect value={recurrence} onChange={v=>setRecurrence(v as typeof recurrence)} options={[{value:'once',label:'单次'},{value:'interval',label:'间隔'},{value:'daily',label:'每天'},{value:'weekly',label:'每周'},{value:'biweekly',label:'每双周'}]}/></label>
+      {recurrence==='interval'&&<label>间隔（分钟）<input type="number" min="1" max="144000000000" required value={intervalMinutes} onChange={e=>setIntervalMinutes(e.target.value)}/></label>}
+      <label>日期<input type="date" required value={runAt.slice(0,10)} onChange={e=>setRunAt(e.target.value?(e.target.value+'T'+(runAt.slice(11,16)||'09:00')):'')}/></label>
+      <div className="task-time-select"><span>时间</span><SoftSelect ariaLabel="小时" value={runAt.slice(11,13)||'09'} onChange={v=>setRunAt((runAt.slice(0,10)||new Date().toLocaleDateString('sv-SE'))+'T'+v+':'+(runAt.slice(14,16)||'00'))} options={Array.from({length:24},(_,i)=>({value:String(i).padStart(2,'0'),label:String(i).padStart(2,'0')}))}/><span>：</span><SoftSelect ariaLabel="分钟" value={runAt.slice(14,16)||'00'} onChange={v=>setRunAt((runAt.slice(0,10)||new Date().toLocaleDateString('sv-SE'))+'T'+(runAt.slice(11,13)||'09')+':'+v)} options={Array.from({length:60},(_,i)=>({value:String(i).padStart(2,'0'),label:String(i).padStart(2,'0')}))}/></div>
+      <button type="submit" disabled={busy||!title.trim()||!prompt.trim()||!runAt||(recurrence==='interval'&&(!Number.isSafeInteger(Number(intervalMinutes))||Number(intervalMinutes)<1))}>{busy?'保存中…':'保存任务'}</button>
+    </form>
+    <div className="task-list-heading"><b>任务列表</b><button type="button" onClick={()=>refresh().catch(e=>setError(e.message))}>刷新</button></div>{tasks.length===0?<p className="muted">这里还没有任务。</p>:tasks.map(task=><article className="scheduled-task" key={task.id}><div className="scheduled-task-top"><b>{task.title}</b><span className={'task-status '+task.status}>{statusLabel(task.status)}</span></div><ol className="workflow-steps">{task.prompt.split('\n').filter(line=>line.trim()).map((step,i)=><li key={i}>{step.replace(/^(?:第[一二三四五六七八九十]+步[：:]?|[0-9]+[.、：:]|[-•]\s*)/,'').trim()}</li>)}</ol><small>执行时间：{localDate(task.run_at)} · {Number(task.interval_minutes)===20160?'每双周':Number(task.interval_minutes)>0?'每 '+task.interval_minutes+' 分钟':task.recurrence==='once'?'仅一次':task.recurrence==='daily'?'每天':'每周'}{task.last_run_at?' · 上次触发：'+localDate(task.last_run_at):''}</small>{task.last_error&&<p className="mcp-error">{task.last_error}</p>}<div className="scheduled-task-actions">{task.status==='scheduled'&&<button type="button" onClick={()=>update(task,{status:'paused'})}>暂停</button>}{task.status==='paused'&&<button type="button" onClick={()=>update(task,{status:'scheduled'})}>恢复</button>}{task.status==='ready'&&<button type="button" onClick={()=>update(task,{status:'completed'})}>标记完成</button>}<button type="button" onClick={()=>remove(task)}>删除</button></div></article>)}</div>
 }
 
 function ProactivePanel({person,personLabel}:{person:Person;personLabel?:(p:Person)=>string}) {
