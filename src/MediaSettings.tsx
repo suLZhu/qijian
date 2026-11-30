@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import {directModelFetch} from './nativeSystem.mjs'
 import {modelListUrl,orderedKeys,type Vendor} from './vendors.mjs'
 import {SoftSelect} from './SoftSelect'
+import {synthesizeSpeech} from './speechProtocol.mjs'
 
 const modes={image:['生图','images/generations'],video:['视频','videos'],audio:['语音','audio/speech']} as const
 type Mode=keyof typeof modes
@@ -46,14 +47,15 @@ function MediaForm({mode,vendors}:{mode:Mode;vendors:Vendor[]}) {
         if(!response.ok)throw Error('供应商返回 HTTP '+response.status)
         return response
       }
-      const response=await request(url.href,mode==='audio'?{model:cfg.model,input:prompt,voice:cfg.voice}:{model:cfg.model,prompt})
       let source=''
-      if(mode==='audio')source=URL.createObjectURL(await response.blob())
+      if(mode==='audio')source=URL.createObjectURL(await synthesizeSpeech({vendor,config:cfg,text:prompt,signal:controller.signal}))
       else if(mode==='image'){
+        const response=await request(url.href,{model:cfg.model,prompt})
         const item=(await response.json()).data?.[0]
         source=item?.b64_json?'data:image/png;base64,'+item.b64_json:item?.url
         if(!source||!(/^(https?:\/\/|data:image\/png;base64,)/i.test(source)))throw Error('接口没有返回可显示的图片')
       }else{
+        const response=await request(url.href,{model:cfg.model,prompt})
         let job=await response.json()
         if(!job.id)throw Error('视频接口没有返回任务编号')
         const jobUrl=new URL(url)
