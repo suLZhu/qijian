@@ -56,3 +56,12 @@ export function buildUserContext(settings, extras = {}) {
   if (!lines.length) return ''
   return '【用户设定（请始终遵守）】\n' + lines.join('\n')
 }
+
+// 助手只可设置自己的称呼，保留用户已保存的称呼与其他助手数据。
+export function chooseAssistantCallName(settings, assistantId, name) {
+  const value = typeof name === 'string' ? name.trim() : ''
+  if (!assistantId || !value || value.length > 40 || /[\r\n]/.test(value)) throw new Error('称呼需为 1 至 40 个字符的单行文字')
+  const current = settings?.[assistantId] || blankUserSettings()
+  if (str(current.callName)) return { settings, saved: false, name: str(current.callName) }
+  return { settings: { ...(settings || {}), [assistantId]: { ...current, callName: value } }, saved: true, name: value }
+}

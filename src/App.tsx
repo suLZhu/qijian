@@ -89,7 +89,7 @@ const ModelPickerSheet = lazy(() => import('./ModelPickerSheet').then(module => 
 const ProviderManagement = lazy(() => import('./ProviderManagement').then(module => ({ default: module.ProviderManagement })))
 const DefaultModelPage = lazy(() => import('./ProviderManagement').then(module => ({ default: module.DefaultModelPage })))
 // 用户设置：每位助手单独记「怎么称呼用户 / 用户是谁 / 偏好」，聊天时注入 system 提示。
-import { USER_SETTINGS_KEY, blankUserSettings, normalizeUserSettings, buildUserContext, type UserSettings } from './userSettings.mjs'
+import { USER_SETTINGS_KEY, blankUserSettings, normalizeUserSettings, buildUserContext, chooseAssistantCallName, type UserSettings } from './userSettings.mjs'
 // 头像：本机选图裁方压缩，两位助手各存一份，互不影响。
 import { fileToAvatar, isAvatarDataUrl } from './avatarImage.mjs'
 import { loadChatDisplay } from './chatDisplayPrefs.mjs'
@@ -385,6 +385,8 @@ export default function App() {
   const [characters, setCharacters] = useState<Record<Person,CharacterCard>>(() => alignCardNames(read<Record<string,CharacterCard>>('ai-home.characters',{}), assistants))
   // 用户设置按助手隔离：这个助手怎么称呼我、我是谁、有哪些偏好，聊天时注入首条 system 提示。
   const [userSettings,setUserSettings]=useState<Record<Person,UserSettings>>(()=>normalizeUserSettings(read<unknown>(USER_SETTINGS_KEY,null),assistantStateIds(assistants,read<unknown>(USER_SETTINGS_KEY,null))))
+  const userSettingsRef=useRef(userSettings)
+  userSettingsRef.current=userSettings
   const [worldEntries, setWorldEntries] = useState<WorldEntry[]>(() => { const raw:any=read('ai-home.worldEntries', []); if(Array.isArray(raw)) return raw.map((e:any)=>({...e,boundCharacters:(Array.isArray(e.boundCharacters)?e.boundCharacters:(e.boundCharacter?[e.boundCharacter]:[])).map((x:string)=>toAssistantId(String(x)))})); return assistantStateIds(assistants,raw).flatMap((id:any)=>Array.isArray(raw?.[id])?raw[id].map((e:any)=>({...e,boundCharacters:[id]})):[]) })
   const [worldbook, setWorldbook] = useState<Record<Person, string>>(() => { const saved=read<Record<string,string>>('ai-home.worldbook',{}); return assistantStateMap(assistants,saved,()=>'',v=>typeof v==='string') as Record<Person,string> })
   const [mcpConnections, setMcpConnections] = useState<Record<Person, MCPConnection[]>>(() => { const saved=read<Record<string,MCPConnection[]>>('ai-home.mcpConnections',{}); return assistantStateMap<MCPConnection[]>(assistants,saved,()=>[],Array.isArray) })
@@ -1302,6 +1304,7 @@ export default function App() {
       card.description && '【角色描述】\n'+clipContextText(card.description,4000),
       // 用户设定：助手该怎么称呼我、我是谁、偏好与忌讳；每个助手单独配置，直接进入提示词。
       buildUserContext(userSettings[target], {roomName}),
+      !userSettings[target]?.callName && !options.agent && loadChatDisplay().toolsEnabled && '【称呼】称呼尚未设置。你可以根据你们的交流，自行选择自然的称呼并用 user_choose_call_name 保存；不要覆盖已有称呼。',
       card.definition && '【角色设定】\n'+clipContextText(card.definition,12000),
       card.language && '【语言与表达要求】\n'+clipContextText(card.language,4000),
       prompt[target] && '【补充人物提示】\n'+clipContextText(prompt[target],6000),
@@ -1531,6 +1534,7 @@ export default function App() {
       let mcpToolCount=0
       // The active assistant may manage only worldbook entries bound to itself.
       if (chatPrefs.toolsEnabled && options.agent?.allowTools !== false) {
+      if(!options.agent&&!userSettings[target]?.callName)openAITools.push({type:'function',function:{name:'user_choose_call_name',description:'为当前助手自己选择对用户的称呼，仅在尚未设置称呼时保存。',parameters:{type:'object',properties:{name:{type:'string',description:'自然的单行称呼，最多40字'}},required:['name'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'worldbook_create_entry',description:'在当前助手自己的世界书中新增条目。仅当用户明确要求记录或更新世界设定时使用；不要写入用户未确认的重大设定。',parameters:{type:'object',properties:{title:{type:'string'},keywords:{type:'string'},content:{type:'string'},always:{type:'boolean'},enabled:{type:'boolean'}},required:['title','keywords','content'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'worldbook_search_entries',description:'搜索当前助手有权限访问的世界书条目。',parameters:{type:'object',properties:{query:{type:'string'}},required:['query'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'worldbook_update_entry',description:'更新当前助手已绑定的世界书条目；必须先搜索并使用准确条目 ID。',parameters:{type:'object',properties:{id:{type:'string'},title:{type:'string'},keywords:{type:'string'},content:{type:'string'},always:{type:'boolean'},enabled:{type:'boolean'}},required:['id'],additionalProperties:false}}})
@@ -1676,6 +1680,7 @@ export default function App() {
           let callKey:string|null=null
           try{
             const proactivePlanTool=call.function.name==='proactive_plan_update' && options.agent?.source==='proactive'
+            const callNameTool=call.function.name==='user_choose_call_name'&&!options.agent
             const localWorldbookTool=['worldbook_create_entry','worldbook_search_entries','worldbook_update_entry'].includes(call.function.name)
             const scheduledTaskTool=['scheduled_task_list','scheduled_task_create','scheduled_task_manage'].includes(call.function.name)
             const conversationTool=call.function.name==='conversation_search'
@@ -1695,14 +1700,18 @@ export default function App() {
               serverName:route?route.connectionName:'',
               arguments:argsParsed?args:call.function.arguments||'{}',eventId:toolRunId+':'+call.id,
             })
-            if(!proactivePlanTool&&!webTool&&!widgetTool&&!roomTool&&!themeTool&&!workspaceTool&&!conversationTool&&!localWorldbookTool&&!scheduledTaskTool&&(!route||route.person!==target)) throw new Error('工具没有绑定到当前人物，已拒绝调用。')
+            if(!callNameTool&&!proactivePlanTool&&!webTool&&!widgetTool&&!roomTool&&!themeTool&&!workspaceTool&&!conversationTool&&!localWorldbookTool&&!scheduledTaskTool&&(!route||route.person!==target)) throw new Error('工具没有绑定到当前人物，已拒绝调用。')
             if(!argsParsed)throw new Error('模型生成的工具参数不是合法 JSON。')
             if(!args||typeof args!=='object'||Array.isArray(args))throw new Error('工具参数必须是 JSON 对象。')
             await authorizeChatTool({ person:target, tool:route?route.name:call.function.name, signal:abortController.signal, fetchPolicy:apiFetch,
               confirm:tool=>confirmDialog({title:'工具调用确认',message:'允许本次调用「'+tool+'」吗？',confirmLabel:'允许'}) })
             const toolLabel=route?route.name:(webTool?'联网 / 内置浏览器':widgetTool?'房间小组件':workspaceTool?'本机工作区':conversationTool?'回顾更早的对话':scheduledTaskTool?'定时任务':'本地工具')
             updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:(answer?answer+'\n\n':'')+'正在调用工具：'+toolLabel+'…'}:m),sendConversationId)
-            if(proactivePlanTool){
+            if(callNameTool){
+              const chosen=chooseAssistantCallName(userSettingsRef.current,target,args.name)
+              if(chosen.saved){localStorage.setItem(USER_SETTINGS_KEY,JSON.stringify(chosen.settings));userSettingsRef.current=chosen.settings;setUserSettings(chosen.settings)}
+              resultContent=JSON.stringify({ok:true,name:chosen.name,saved:chosen.saved,message:chosen.saved?'称呼已保存':'已有称呼，未覆盖'})
+            }else if(proactivePlanTool){
               const response=await apiFetch('/api/proactive/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({person:target,note:args.note}),signal:abortController.signal})
               const data=await response.json();if(!response.ok)throw new Error(data.error||'计划保存失败')
               resultContent=JSON.stringify({ok:true,message:'自主计划已更新'})
@@ -2655,7 +2664,7 @@ function UserSettingsEditor({value,onChange}:{value:UserSettings;onChange:(field
     </div>
     <input ref={fileRef} className="ap-avatar-file" hidden type="file" accept="image/*" aria-label="选择我的头像图片" onChange={e=>void changeAvatar(e)}/>
     {avatarError&&<p className="ap-avatar-error" role="alert">{avatarError}</p>}
-    {fields.map(([key,label])=><label className="us-field" key={key}>{label}<input aria-label={label} value={value[key]} onChange={e=>onChange(key,e.target.value)}/></label>)}
+    {fields.map(([key,label])=><label className="us-field" key={key}>{label}<input aria-label={label} value={value[key]} readOnly={key==='callName'} placeholder={key==='callName'?'助手自己填写':undefined} onChange={e=>onChange(key,e.target.value)}/></label>)}
   </div>
 }
 

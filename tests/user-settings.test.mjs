@@ -49,3 +49,13 @@ test('用户设置：没填名字时才用应用昵称，且忽略默认「用�
   assert.equal(buildUserContext({ callName: '' }, { roomName: '用户' }), '')
   assert.ok(buildUserContext({ identity: '安环部' }, { roomName: '阿顺' }).includes('阿顺'))
 })
+
+
+test('助手只填写自己的空称呼，不覆盖已有称呼或另一助手',async()=>{
+ const {chooseAssistantCallName}=await import('../src/userSettings.mjs')
+ const start={a:{...blankUserSettings()},b:{...blankUserSettings(),callName:'小顾'}}
+ const result=chooseAssistantCallName(start,'a','  小懒  ')
+ assert.equal(result.settings.a.callName,'小懒');assert.equal(result.settings.b.callName,'小顾')
+ assert.equal(chooseAssistantCallName(result.settings,'a','其他').saved,false)
+ assert.throws(()=>chooseAssistantCallName(start,'a','坏\n内容'))
+})
