@@ -112,12 +112,16 @@ final class SystemBridge {
             java.net.HttpURLConnection conn = null;
             try {
                 if (!"POST".equals(method) && !"GET".equals(method)) throw new java.io.IOException("不支持的模型请求方法");
-                conn = ModelNetwork.open(new java.net.URL(url), policy);
+                java.net.URL target = new java.net.URL(url);
+                conn = ModelNetwork.open(target, policy);
                 streams.put(id, conn);
                 if (cancelled.get()) return;
                 conn.setRequestMethod(method);
                 conn.setConnectTimeout(15000);
-                conn.setReadTimeout(120000);
+                boolean codexImage = "subscription".equals(policy)
+                        && "chatgpt.com".equalsIgnoreCase(target.getHost())
+                        && "/backend-api/codex/images/generations".equals(target.getPath());
+                conn.setReadTimeout(codexImage ? 300000 : 120000);
                 JSONObject headers = new JSONObject(headersJson);
                 java.util.Iterator<String> keys = headers.keys();
                 while (keys.hasNext()) {

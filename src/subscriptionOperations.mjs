@@ -235,7 +235,29 @@ async function quota({ channelId, token, accountId }, subscriptionFetch) {
   } catch (error) { return result(502, { error: error.message || '查询额度失败' }) }
 }
 
+// Codex Images: fixed upstream destination and JSON protocol; never forward secrets in errors.
+async function codexImage(b, subscriptionFetch) {
+  const token = typeof b.token === 'string' ? b.token.trim() : ''
+  const prompt = typeof b.prompt === 'string' ? b.prompt.trim() : ''
+  const accountId = typeof b.accountId === 'string' ? b.accountId.trim() : ''
+  const model = typeof b.model === 'string' ? b.model.trim() : ''
+  if (!token || token.length > 8192) return result(400, {error:'订阅登录已失效，请重新登录'})
+  if (!prompt || prompt.length > 32000) return result(400, {error:'生图描述需为 1 至 32000 字'})
+  if (model !== 'gpt-image-2') return result(400, {error:'当前订阅生图模型不受支持'})
+  const headers = {Authorization:'Bearer '+token, originator:'codex_cli_rs', 'User-Agent':'codex_cli_rs/0.167.1 (Qijian Android)', 'Content-Type':'application/json', Accept:'application/json'}
+  if (accountId) headers['chatgpt-account-id'] = accountId
+  try {
+    const response = await subscriptionFetch('https://chatgpt.com/backend-api/codex/images/generations', {method:'POST',headers,body:JSON.stringify({model,prompt}),redirect:'error',signal:AbortSignal.timeout(300000),timeoutMs:300000})
+    if (!response.ok) return result(response.status===401||response.status===403?response.status:502,{error:'订阅生图请求失败（HTTP '+response.status+'）'})
+    const data=await response.json()
+    const image=data?.data?.[0]?.b64_json
+    if(typeof image!=='string'||image.length<4||image.length>16*1024*1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(image))return result(502,{error:'订阅接口没有返回可用图片'})
+    return result(200,{data:[{b64_json:image}]})
+  } catch(error) { return result(502,{error:error?.name==='AbortError'||error?.name==='TimeoutError'?'订阅生图请求中断或超时':'订阅生图网络请求失败'}) }
+}
+
 export const subscriptionOperations = new Map([
+  ['/api/subscription/codex-image', codexImage],
   ['/api/subscription/quota', quota],
   ['/api/subscription/login', login],
   ['/api/subscription/oauth/exchange', exchange],

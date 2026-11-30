@@ -84,7 +84,7 @@ async function fetchThroughBridge(policy, url, { method = 'GET', headers, body, 
       reject(error)
     }
     const abort = () => fail(signal.reason || new DOMException('请求已取消', 'AbortError'))
-    const timer = setTimeout(() => fail(new Error('等待模型接口响应超时')), Math.max(1000, Math.min(120000, Number(timeoutMs) || 30000)))
+    const timer = setTimeout(() => fail(new Error('等待模型接口响应超时')), Math.max(1000, Math.min(300000, Number(timeoutMs) || 30000)))
     const stream = new ReadableStream({ start(c) { controller = c }, cancel: stop })
     signal?.addEventListener('abort', abort, { once: true })
     streamCallbacks.set(id, event => {

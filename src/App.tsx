@@ -2372,6 +2372,25 @@ export default function App() {
     onSend={sendChatMessage}
     renderSystem={()=> <AndroidSystemSettings people={assistants.map(a=>a.id)} displayName={displayName} avatarOf={id=>characters[id]?.avatar||''}/>}
     renderHearing={(target,onUse,onSendVoice)=><HearingSettings key={target} vendors={vendors} person={target} onUse={onUse} onSendVoice={onSendVoice} compact/>}
+    renderImage={(target,conversationId,initialPrompt)=><MediaSettings vendors={vendors} subscriptions={subscriptions} fixedMode="image" initialPrompt={initialPrompt} onImageGenerated={async(text,base64,account)=>{
+      if(!conversationsRef.current[target]?.some(c=>c.id===conversationId))throw Error('原会话已不存在')
+      const mime=base64.startsWith('iVBORw0KGgo')?'image/png':base64.startsWith('/9j/')?'image/jpeg':base64.startsWith('UklGR')?'image/webp':''
+      if(!mime)throw Error('图片格式不受支持')
+      const extension=mime==='image/jpeg'?'jpg':mime==='image/webp'?'webp':'png'
+      const response=await apiFetch('/api/attachments',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'生成图片.'+extension,mime,data:base64})})
+      const data=await response.json().catch(()=>({}))
+      if(!response.ok||!data.id||!data.url)throw Error(data.error||'图片存储失败')
+      if(!conversationsRef.current[target]?.some(c=>c.id===conversationId))throw Error('原会话已不存在')
+      const now=new Date().toISOString()
+      const attachment={name:'生成图片.'+extension,type:mime,size:Math.floor(base64.length*3/4),preview:String(data.url),assetId:String(data.id)}
+      const userId=crypto.randomUUID(),imageId=crypto.randomUUID()
+      updateActiveConversationMessages(target,prev=>[...prev,{role:'user',id:userId,at:now,content:text},{role:'assistant',id:imageId,at:now,content:'',attachments:[attachment]}],conversationId)
+      markConversationDirty()
+      await new Promise<void>((resolve,reject)=>{const deadline=Date.now()+5000;const check=()=>{try{const saved=JSON.parse(localStorage.getItem('ai-home.conversations')||'{}');const messages=saved?.[target]?.find((c:Conversation)=>c.id===conversationId)?.messages||[];if(messages.some((m:ChatMessage)=>m.id===userId)&&messages.some((m:ChatMessage)=>m.id===imageId&&m.attachments?.some(a=>a.assetId===String(data.id))))return resolve()}catch{/* 等待写入 */}if(Date.now()>=deadline)return reject(Error('会话保存未确认'));setTimeout(check,50)};check()})
+      const imageScope=pendingScopeKey(target,conversationId)
+      setDrafts(previous=>(previous[imageScope]||'').trim()===text.trim()?{...previous,[imageScope]:''}:previous)
+      if(account)recordMediaUsage(localStorage,target,{at:now,model:'gpt-image-2',vendorId:account.vendorId,vendor:account.label||'GPT 订阅',subscription:true})
+    }}/>}
     onVoiceTurn={async(target,conversationId,file,signal)=>{
       if(sendingRef.current[pendingScopeKey(target,conversationId)])throw Error('助手正在回复，请稍后再试')
       const cfg=read<{vendor:string;model:string;path:string;mode:'transcribe'|'understand'}>('ai-home.hearing.'+target,{vendor:'',model:'',path:'audio/transcriptions',mode:'transcribe'})
@@ -2415,7 +2434,7 @@ export default function App() {
       if(section==='中转') return <ProviderManagement section={modelSettingsSection} onSection={setModelSettingsSection} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} modelProfiles={modelProfiles} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId} subscriptionPage={<SubscriptionAccounts vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} subscriptions={subscriptions} setSubscriptions={setSubscriptions}/>}/>
       if(section==='模型目录') return <ProviderManagement section={catalogSection} onSection={s=>setCatalogSection(s==='vendor'?'vendor:catalog':s)} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} modelProfiles={modelProfiles} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId}/>
       if(section==='聊天模型') return <DefaultModelPage profiles={modelProfiles} vendors={vendors} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId} onBack={()=>{}}/>
-      if(section==='生图'||section==='视频'||section==='语音') return <MediaSettings vendors={vendors} fixedMode={section==='生图'?'image':section==='视频'?'video':'audio'}/>
+      if(section==='生图'||section==='视频'||section==='语音') return <MediaSettings vendors={vendors} subscriptions={subscriptions} fixedMode={section==='生图'?'image':section==='视频'?'video':'audio'}/>
       if(section==='听觉') return <HearingSettings key={target} vendors={vendors} person={target}/>
       if(section==='记忆管理') return <MemoryPanel key={target} person={target} personLabel={displayName(target)} personMessages={messages[target]||[]}
         modelOptions={vendors.filter(v=>v.enabled!==false).flatMap(v=>v.models.map(m=>({vendorId:v.id,model:m.id,label:v.name+' · '+m.name})))}
