@@ -9,13 +9,14 @@ import { readChatAttachment } from './chatAttachment'
 import { LEGACY_ASSISTANTS, migrateLocalStorage } from './assistantIdentity'
 import './AppLayout.css'
 import './SettingsForm.css'
-import { IconBook, IconPlug, IconBack, IconChevronRight, IconClose, IconHome, IconChat, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji } from './icons'
+import { IconBook, IconPlug, IconBack, IconChevronRight, IconClose, IconHome, IconChat, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconPhone } from './icons'
 import { settingItems, settingTabs, assistantSettingTabs } from './layout/sections'
 import { SoftSelect } from './SoftSelect'
 import { confirmDialog } from './uiDialog'
 import { pushBackHandler, handleBack } from './backStack.mjs'
 import { RoomWidgets } from './RoomWidgets'
 import { EmojiPicker } from './EmojiPicker'
+import { VoiceCall } from './VoiceCall'
 
 type View = 'home' | 'chat' | 'room' | 'settings' | 'theme' | 'profile'
 type Person = string
@@ -44,6 +45,7 @@ type AppLayoutProps = {
   renderHearing?: (person:string,onUse:(text:string)=>void,onSendVoice:(file:File,text:string)=>Promise<boolean>)=>ReactNode
   onSendVoice?: (person:string,conversationId:string,file:File,text:string)=>Promise<boolean>
   onSpeak?: (person:string,text:string,signal:AbortSignal)=>Promise<Blob>
+  onVoiceTurn?: (person:string,conversationId:string,file:File,signal:AbortSignal)=>Promise<Blob>
   renderSettings?: (section: string, person: string) => ReactNode
   renderProfile?: (person: string) => ReactNode
   renderBackup?: () => ReactNode
@@ -107,9 +109,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [subsection,setSubsection]=useState('')
   const [toolsOpen, setToolsOpen] = useState(false)
   const [hearingOpen,setHearingOpen]=useState(false)
+  const [callOpen,setCallOpen]=useState(false)
   const [emojiOpen,setEmojiOpen]=useState(false)
   const composeRef=useRef<HTMLTextAreaElement>(null)
-  useEffect(()=>{setHearingOpen(false);setEmojiOpen(false)},[person,view])
+  useEffect(()=>{setHearingOpen(false);setEmojiOpen(false);setCallOpen(false)},[person,view,data.activeIds[person]])
   const [pendingEdit,setPendingEdit]=useState<{scope:string;text:string}|null>(null)
   const [bindingPanel,setBindingPanel]=useState<'world'|'mcp'|null>(null)
   useEffect(() => {
@@ -259,6 +262,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if(selection){setSelection(null);return true}
     if(pendingEdit){setPendingEdit(null);return true}
     if(bindingPanel){setBindingPanel(null);return true}
+    if(callOpen){setCallOpen(false);return true}
     if(hearingOpen){setHearingOpen(false);return true}
     if(emojiOpen){setEmojiOpen(false);return true}
     if(toolsOpen){setToolsOpen(false);return true}
@@ -359,7 +363,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     <input ref={imagePicker} hidden type="file" accept="image/*" multiple onChange={e=>void addFiles(e.target.files)}/>
     <input ref={filePicker} hidden type="file" multiple onChange={e=>void addFiles(e.target.files)}/>
     <input ref={cameraPicker} hidden type="file" accept="image/*" capture="environment" onChange={e=>void addFiles(e.target.files)}/>
-    {view === 'chat' && <div className="qj-composer">{props.renderHearing&&<button type="button" className="qj-icon" aria-label="语音输入" onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setHearingOpen(true)}}><IconMic size={19}/></button>}<textarea ref={composeRef} className="qj-compose-input" value={draft} onChange={e=>props.onDraftChange?.(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void submit()}}} placeholder="输入消息…" rows={1}/>{props.sending&&!draft.trim()&&!attachments.length?<button className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>:<button className="qj-send" aria-label="发送" disabled={(!draft.trim()&&!attachments.length)||readingFiles} onClick={()=>void submit()}><IconSend size={17}/></button>}<button type="button" className="qj-icon" aria-label="表情" aria-expanded={emojiOpen} onClick={()=>{setToolsOpen(false);setBindingPanel(null);setHearingOpen(false);setEmojiOpen(v=>!v)}}><IconEmoji size={19}/></button><button className="qj-icon" aria-label="聊天工具" aria-expanded={toolsOpen} onClick={() => {setBindingPanel(null);setHearingOpen(false);setEmojiOpen(false);setToolsOpen(v=>!v)}}><IconPlus size={18}/></button></div>}
+    {view === 'chat' && <div className="qj-composer">{props.onVoiceTurn&&<button type="button" className="qj-icon" aria-label="语音通话" onClick={()=>{setToolsOpen(false);setHearingOpen(false);setEmojiOpen(false);stopSpeech();setSpeechStatus('');setCallOpen(true)}}><IconPhone size={19}/></button>}{props.renderHearing&&<button type="button" className="qj-icon" aria-label="语音输入" onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setHearingOpen(true)}}><IconMic size={19}/></button>}<textarea ref={composeRef} className="qj-compose-input" value={draft} onChange={e=>props.onDraftChange?.(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void submit()}}} placeholder="输入消息…" rows={1}/>{props.sending&&!draft.trim()&&!attachments.length?<button className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>:<button className="qj-send" aria-label="发送" disabled={(!draft.trim()&&!attachments.length)||readingFiles} onClick={()=>void submit()}><IconSend size={17}/></button>}<button type="button" className="qj-icon" aria-label="表情" aria-expanded={emojiOpen} onClick={()=>{setToolsOpen(false);setBindingPanel(null);setHearingOpen(false);setEmojiOpen(v=>!v)}}><IconEmoji size={19}/></button><button className="qj-icon" aria-label="聊天工具" aria-expanded={toolsOpen} onClick={() => {setBindingPanel(null);setHearingOpen(false);setEmojiOpen(false);setToolsOpen(v=>!v)}}><IconPlus size={18}/></button></div>}
     {view === 'chat' && speechStatus && <div className="qj-chat-error" role="status">{speechStatus}{speechPlayer.current&&<button type="button" onClick={()=>{stopSpeech();setSpeechStatus('')}}>停止播放</button>}</div>}
     {view === 'chat' && props.chatError && <div className="qj-chat-error" role="status">{props.chatError}</div>}
     {view !== 'chat' && <nav className="qj-bottom" aria-label="主要导航">
@@ -368,6 +372,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       <button className={view === 'settings'||view==='theme'?'active':''} onClick={() => go('settings')}><span><IconSettings size={19}/></span>设置</button>
     </nav>}
     {view==='chat'&&(toolsOpen||bindingPanel)&&<button className="qj-chat-scrim" aria-label="关闭聊天工具" onClick={()=>{setToolsOpen(false);setBindingPanel(null)}}/>}
+    {view==='chat'&&callOpen&&props.onVoiceTurn&&activeConversation?.id&&<><button className="qj-chat-scrim" aria-label="关闭语音通话" onClick={()=>setCallOpen(false)}/><div className="qj-tool-tray"><VoiceCall onClose={()=>setCallOpen(false)} onTurn={(file,signal)=>props.onVoiceTurn!(person,activeConversation.id,file,signal)}/></div></>}
     {view==='chat'&&hearingOpen&&<><button className="qj-chat-scrim" aria-label="关闭听觉" onClick={()=>setHearingOpen(false)}/><div className="qj-tool-tray" role="dialog" aria-label="听觉"><button onClick={()=>setHearingOpen(false)}>关闭</button><Suspense fallback={<p>正在加载听觉…</p>}>{props.renderHearing?.(person,text=>{props.onDraftChange?.([draft,text].filter(Boolean).join('\n'));setHearingOpen(false)},async(file,text)=>{if(!props.onSendVoice||!activeConversation?.id)return false;return props.onSendVoice(person,activeConversation.id,file,text)})}</Suspense></div></>}
     {view==='chat'&&emojiOpen&&<><button className="qj-chat-scrim" aria-label="关闭表情" onClick={()=>setEmojiOpen(false)}/><div className="qj-tool-tray" role="dialog" aria-label="选择表情"><EmojiPicker onEmoji={emoji=>{const field=composeRef.current,start=field?.selectionStart??draft.length,end=field?.selectionEnd??start;props.onDraftChange?.(draft.slice(0,start)+emoji+draft.slice(end));requestAnimationFrame(()=>{field?.focus();field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>{const type=url.startsWith('data:image/')?(url.slice(5,url.indexOf(';'))||'image/webp'):/\.png(?:\?|$)/i.test(url)?'image/png':/\.jpe?g(?:\?|$)/i.test(url)?'image/jpeg':/\.gif(?:\?|$)/i.test(url)?'image/gif':'image/webp';setAttachments(old=>[...old,{name:'图片表情',type,size:Math.max(1,Math.round(url.length*.75)),dataUrl:url,preview:url}].slice(0,8));setEmojiOpen(false)}}/></div></>}
     {view==='chat'&&toolsOpen && <div className="qj-tool-tray qj-tools-panel" role="dialog" aria-label="聊天工具"><strong>聊天工具</strong><div className="qj-attachment-actions">

@@ -53,5 +53,6 @@
   "menu": "menu",
   "mic": "mic",
   "stop": "square",
-  "send": "send-horizontal"
+  "send": "send-horizontal",
+  "phone": "phone"
 }

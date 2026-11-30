@@ -6,6 +6,7 @@ const MediaSettings = lazy(() => import('./MediaSettings').then(module => ({ def
 import { readWeatherContext } from './weatherContext.mjs'
 import { recordMediaUsage, type LedgerRound } from './usageLedger.mjs'
 import { synthesizeSpeech } from './speechProtocol.mjs'
+import { recognizeAudio } from './hearingProtocol.mjs'
 import { lazy, useCallback, useEffect, useState, useRef, type FormEvent, type ChangeEvent } from 'react'
 import './App.css'
 import AppLayout from './AppLayout'
@@ -1240,7 +1241,7 @@ export default function App() {
   // 正在进行的模型请求：删除「正在生成」的助手消息时中止它；回写全部按 id 匹配，
   //   消息删除后天然无处可写，绝不会删除后又重新出现。
   const sendAbortRef = useRef<Record<string,{ id: string; controller: AbortController }>>({})
-  async function send(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage }; pendingId?: string; preserveDraft?: boolean; onUserAccepted?:()=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string } } = {}): Promise<'ok'|'fail'|'noop'> {
+  async function send(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage }; pendingId?: string; preserveDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; onAnswer?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string } } = {}): Promise<'ok'|'fail'|'noop'> {
     const text = textInput.trim()
     const target = options.assistantId ?? person
     const updateMessages = options.agent ? (() => {}) as typeof updateActiveConversationMessages : updateActiveConversationMessages
@@ -1323,6 +1324,9 @@ export default function App() {
     const toolRunId = options.agent?.id || crypto.randomUUID()
     const toolConversationId = sendConversationId
     const abortController = new AbortController()
+    const abortExternal=()=>abortController.abort(options.externalSignal?.reason)
+    options.externalSignal?.addEventListener('abort',abortExternal,{once:true})
+    if(options.externalSignal?.aborted)abortExternal()
     const abortAgent = () => abortController.abort(options.agent?.signal.reason)
     options.agent?.signal.addEventListener('abort', abortAgent, { once: true })
     if (options.agent?.signal.aborted) abortAgent()
@@ -1903,6 +1907,7 @@ export default function App() {
         conversationId:sendConversationId, text:answer, at:Date.now(),
       });genDebug('conversation_write_completed',{person:target,conversationId:sendConversationId,messageId:assistantMessageId})}
       options.agent?.onResult({ answer, usage: finalUsage, model: activeModel.model, rounds: usageRounds.length, toolCalls: agentToolCalls })
+      if(answer)options.onAnswer?.(answer)
       genOutcome='ok'
       return 'ok'
     } catch(err) {
@@ -1937,6 +1942,7 @@ export default function App() {
           error:abortController.signal.aborted?'':diagnosticError,
         }:log))
       } catch { /* 诊断存储不可用时继续收尾 */ }
+      options.externalSignal?.removeEventListener('abort',abortExternal)
       options.agent?.signal.removeEventListener('abort', abortAgent)
       if (!options.agent) finishGeneration(localStorage, assistantMessageId)
       setGenerationForeground({action:'stop', messageId:assistantMessageId})
@@ -2341,6 +2347,25 @@ export default function App() {
     onSend={sendChatMessage}
     renderSystem={()=> <AndroidSystemSettings people={assistants.map(a=>a.id)} displayName={displayName} avatarOf={id=>characters[id]?.avatar||''}/>}
     renderHearing={(target,onUse,onSendVoice)=><HearingSettings key={target} vendors={vendors} person={target} onUse={onUse} onSendVoice={onSendVoice} compact/>}
+    onVoiceTurn={async(target,conversationId,file,signal)=>{
+      if(sendingRef.current[pendingScopeKey(target,conversationId)])throw Error('助手正在回复，请稍后再试')
+      const cfg=read<{vendor:string;model:string;path:string;mode:'transcribe'|'understand'}>('ai-home.hearing.'+target,{vendor:'',model:'',path:'audio/transcriptions',mode:'transcribe'})
+      if(localStorage.getItem('ai-home.hearing.enabled.'+target)!=='true'||cfg.mode!=='transcribe')throw Error('请先在听觉设置中启用语音转文字')
+      const vendor=vendors.find(v=>v.id===cfg.vendor&&v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
+      if(!vendor)throw Error('请先在听觉设置中配置供应商和模型')
+      const result=await recognizeAudio({vendor,config:cfg,file,signal})
+      recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:cfg.model,vendorId:vendor.id,vendor:vendor.name,subscription:false,promptTokens:result.usage?.prompt_tokens,completionTokens:result.usage?.completion_tokens})
+      signal.throwIfAborted()
+      const attachment=await readChatAttachment(file);signal.throwIfAborted()
+      let answer='';const status=await send(result.text,[attachment],{assistantId:target,conversationId,preserveDraft:true,externalSignal:signal,onAnswer:text=>{answer=text}})
+      signal.throwIfAborted();if(status!=='ok'||!answer)throw Error('助手未能回复，请检查聊天设置')
+      const speech=read<{vendor:string;model:string;voice:string;path:string}>('ai-home.media.audio',{vendor:'',model:'',voice:'alloy',path:'audio/speech'})
+      const speaker=vendors.find(v=>v.id===speech.vendor&&v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
+      if(!speaker)throw Error('请先在语音设置中配置供应商和模型')
+      const audio=await synthesizeSpeech({vendor:speaker,config:speech,text:cleanupMessageText(answer),signal})
+      recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:speech.model,vendorId:speaker.id,vendor:speaker.name,subscription:false})
+      return audio
+    }}
     onSpeak={async(target,text,signal)=>{
       const cfg=read<{vendor:string;model:string;voice:string;path:string}>('ai-home.media.audio',{vendor:'',model:'',voice:'alloy',path:'audio/speech'})
       const vendor=vendors.find(v=>v.id===cfg.vendor&&v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)

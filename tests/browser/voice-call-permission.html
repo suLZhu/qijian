@@ -1,0 +1,5 @@
+<!doctype html><html><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react';import {createRoot} from 'react-dom/client';import {VoiceCall} from '/src/VoiceCall.tsx';
+const wait=ms=>new Promise(r=>setTimeout(r,ms)),q=s=>document.querySelector(s);let grant,stops=0,opened=0;Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{getUserMedia:()=>new Promise(r=>grant=r)}});window.MediaRecorder=class{};window.AudioContext=class{constructor(){opened++}};
+try{const root=createRoot(q('#app'));root.render(React.createElement(VoiceCall,{onTurn:async()=>new Blob(),onClose:()=>root.unmount()}));await wait(100);[...document.querySelectorAll('button')].find(b=>b.textContent==='开始通话').click();await wait(50);[...document.querySelectorAll('button')].find(b=>b.textContent==='挂断').click();grant({getTracks:()=>[{stop:()=>stops++}]});await wait(100);if(stops!==1||opened!==0)throw Error('挂断后权限回调未释放麦克风');q('#result').textContent='PASS'}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>
