@@ -16,6 +16,7 @@ export function HearingSettings({vendors,person,onUse,onSendVoice,compact=false}
   const [voiceSending,setVoiceSending]=useState(false)
   const active=useRef<AbortController|null>(null)
   const recorder=useRef<MediaRecorder|null>(null),stream=useRef<MediaStream|null>(null),recordTimer=useRef<ReturnType<typeof setTimeout>|null>(null)
+  const discardRecording=useRef(false),permissionEpoch=useRef(0)
   const alive=useRef(true),[recording,setRecording]=useState(false),[starting,setStarting]=useState(false)
   const sentinel=useRef(false),[sentinelActive,setSentinelActive]=useState(false)
   const [sentinelPhase,setSentinelPhase]=useState<'recording'|'recognizing'|''>('')
@@ -32,20 +33,22 @@ export function HearingSettings({vendors,person,onUse,onSendVoice,compact=false}
     if(alive.current){setSentinelActive(false);setSentinelPhase('');setNotice('实时听觉已停止')}
     void apiFetch('/api/hearing/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({person})}).catch(()=>{})
   },[person,release,setNotice])
-  useEffect(()=>{alive.current=true;if(isLocalMode())void apiFetch('/api/hearing/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({person})}).catch(()=>{});const hidden=()=>{if(document.hidden&&sentinel.current)stopSentinel()};document.addEventListener('visibilitychange',hidden);return ()=>{alive.current=false;document.removeEventListener('visibilitychange',hidden);if(sentinel.current)stopSentinel();active.current?.abort();if(recorder.current?.state==='recording')recorder.current.stop();release()}},[person,stopSentinel,release])
+  useEffect(()=>{alive.current=true;if(isLocalMode())void apiFetch('/api/hearing/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({person})}).catch(()=>{});const hidden=()=>{if(!document.hidden)return;permissionEpoch.current++;if(sentinel.current)stopSentinel();else if(recorder.current?.state==='recording'){discardRecording.current=true;recorder.current.stop();release();if(alive.current)setNotice('切到后台，录音已取消')}};document.addEventListener('visibilitychange',hidden);return ()=>{alive.current=false;permissionEpoch.current++;document.removeEventListener('visibilitychange',hidden);if(sentinel.current)stopSentinel();active.current?.abort();if(recorder.current?.state==='recording')recorder.current.stop();release()}},[person,stopSentinel,release])
 
   async function startRecording(){
     if(!enabled||starting||recording||busy)return
     setStarting(true)
+    const requestEpoch=permissionEpoch.current
     try{
       if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==='undefined')throw Error('当前环境不支持麦克风录音，请上传音频文件')
       const input=await navigator.mediaDevices.getUserMedia({audio:true})
-      if(!alive.current){input.getTracks().forEach(t=>t.stop());return}
+      if(!alive.current||document.hidden||requestEpoch!==permissionEpoch.current){input.getTracks().forEach(t=>t.stop());return}
+      discardRecording.current=false
       stream.current=input
       const r=new MediaRecorder(input);recorder.current=r
       const chunks:Blob[]=[];let failed=false
       r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
-      r.onstop=()=>{release();recorder.current=null;if(!alive.current)return;setRecording(false);if(failed)return;const type=r.mimeType||'audio/webm';const ext=type.includes('mp4')?'m4a':type.includes('ogg')?'ogg':'webm';setFile(new File(chunks,'recording.'+ext,{type}));setResult('');setNotice('录音已停止，请确认后识别')}
+      r.onstop=()=>{release();recorder.current=null;if(!alive.current)return;setRecording(false);if(failed||discardRecording.current)return;const type=r.mimeType||'audio/webm';const ext=type.includes('mp4')?'m4a':type.includes('ogg')?'ogg':'webm';setFile(new File(chunks,'recording.'+ext,{type}));setResult('');setNotice('录音已停止，请确认后识别')}
       r.onerror=()=>{failed=true;if(r.state==='recording')r.stop();release();if(alive.current){setRecording(false);setNotice('录音失败')}}
       r.start(1000);setRecording(true);setNotice('正在录音…')
       recordTimer.current=setTimeout(()=>{if(r.state==='recording')r.stop()},120000)
