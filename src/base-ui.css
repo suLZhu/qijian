@@ -1,0 +1,99 @@
+/* 默认基础界面。仅在默认主题且未启用美化包时生效；聊天壁纸、
+   房间布景与记忆星图/花园保留各自的自定义绘制。 */
+body.base-ui {
+  --line:#111111; --divider:#111111; --border-subtle:#111111;
+  --page-bg:#fff; --surface:#fff; --surface-elevated:#fff; --card:#fff;
+}
+body.base-ui .qj-preview {
+  --qj-line:#111; --line:#111; --divider:#111; --border-subtle:#111;
+}
+body.base-ui :is(.qj-preview,.qj-topbar,.qj-bottom,.qj-drawer,.qj-page,
+.settings-screen,.settings-detail,.vendor-center,.vendor-kelivo-page,
+.vendor-kelivo-detail,.model-edit-page,.mep-head,.mep-foot,.worldbook-panel,
+.tool-dashboard,.memory-panel,.model-sheet,.memory-sheet,.widget-sheet,
+.setup-sheet,.ui-dialog,.web-browser,.web-browser-head,.web-browser-foot) {
+  background-color:#fff !important;
+}
+body.base-ui :is(.qj-topbar,.qj-bottom,.setup-scrim,.memory-sheet-scrim,
+.widget-sheet-scrim,.web-browser-scrim,.ui-dialog-scrim) {
+  backdrop-filter:none !important; -webkit-backdrop-filter:none !important;
+}
+/* 组件容器只保留底部分隔线，输入控件与用户内容不受此规则影响。 */
+body.base-ui :is(.tool-dash-stats>div,.tool-dash-filters,.tool-dash-empty,
+.tool-dash-skeleton,.tool-dash-item,.tool-dash-runs,.tool-dash-approvals,
+.tool-dash-approval,.tool-dash-policy,.tool-dash-memory-create,
+.room-widgets-empty,.widget-ledger-total span,.backup-warning,
+.setup-row,.memory-create-fold,.vendor-key-manager-stats>div,
+.vendor-key-manager-row,.vendor-key-add-card,.vendor-group-prompt,
+.vendor-config-more-head,.vendor-model-cards,.vendor-selected-models,
+.vendor-available-models,.theme-page .beautify-list,.theme-page .theme-gallery) {
+  background:#fff !important; border:0 !important;
+  border-bottom:1px solid #111 !important; border-radius:0 !important;
+  box-shadow:none !important;
+}
+body.base-ui :is(.tool-dash-stats .stat-running,.tool-dash-stats .stat-success,
+.tool-dash-stats .stat-error,.tool-dash-error,.tool-dash-badge,
+.room-widget-icon,.room-widget-card.type-ledger .room-widget-icon,
+.room-widget-card.type-checklist .room-widget-icon,.room-widget-card.type-note .room-widget-icon,
+.memory-sheet-badge,.memory-sheet-badge.candidate,.memory-sheet-badge.active,
+.memory-sheet-badge.rejected) { background:#fff !important; }
+body.base-ui :is(.model-sheet,.memory-sheet,.widget-sheet,.setup-sheet,.ui-dialog,.web-browser,
+.qj-tool-tray,.qj-mini-menu) {
+  border-radius:0 !important; border:0 !important; background:#fff !important;
+}
+body.base-ui :is(.web-browser-head,.web-browser-foot,.backup-files-head,.backup-file,
+.widget-entry,.widget-check-item,.widget-sheet-actions,.memory-auto-option,
+.memory-diary-day>header,.settings-form>label,.settings-form>form,
+.settings-form>.settings-form-row,.settings-form>details,.route-item,
+.account-row,.world-entry,.world-switch-row,.mep-card,.mep-plain-row,
+.mep-tool-row,.mep-summary,.model-sheet-row,.qj-row,.qj-home-person,
+.qj-assistant,.qj-drawer-conv,.qj-topbar,.qj-bottom) {
+  border-bottom:1px solid #111;
+}
+body.base-ui :is(.rich-text code,.rich-text pre,.rich-text th,.rich-text mark,
+.rich-text kbd,.rich-text details) { background:#fff; border-radius:0; }
+body.base-ui .rich-text :is(pre,blockquote,hr,th,td,details) { border-color:#111; }
+
+/* 输入和选中：浅灰控件，状态以阴影区分。保留浏览器键盘焦点可见。 */
+body.base-ui :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),textarea,select,
+.soft-select-trigger,.model-sheet-search) {
+  background-color:#f4f4f4 !important; border-color:#d8d8d8 !important;
+  color:#111 !important;
+}
+body.base-ui :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]),textarea,select,
+.soft-select-trigger):focus {
+  outline:none !important; border-color:#d8d8d8 !important;
+  box-shadow:0 2px 9px rgba(0,0,0,.18) !important;
+}
+body.base-ui :is(input[type=checkbox],input[type=radio]) { accent-color:#777; }
+body.base-ui :is(.tray-switch,.world-switch-row input,.memory-auto-switch input+span,
+.vendor-center .vendor-config-info.vendor-config-switch input[type=checkbox]) {
+  background:#e4e4e4 !important; border-color:#d0d0d0 !important;
+}
+body.base-ui :is(.tray-switch:checked,.world-switch-row input:checked,
+.memory-auto-switch input:checked+span,
+.vendor-center .vendor-config-info.vendor-config-switch input[type=checkbox]:checked) {
+  background:#e4e4e4 !important; border-color:#d0d0d0 !important;
+  box-shadow:0 2px 9px rgba(0,0,0,.24) !important;
+}
+body.base-ui :is(.soft-select-menu button.soft-select-option.active,
+.soft-select-menu button.soft-select-option:active,.model-sheet-row.selected,
+.route-actions button.active,.theme-page .beautify-row.active,.theme-page .theme-tile.selected,
+.bubble-style-tile.selected,.bubble-style-row.selected,.tool-dash-chip.active,
+.vendor-kelivo-added-row.selected,.vendor-sort-toggle.on,.vendor-avatar-grid button.on,
+.vendor-head-hide.on,.vendor-kelivo-head-actions button.on,
+.vendor-center .vendor-model-check.on,.vendor-model-check input:checked,
+.qj-drawer .qj-assistant.selected,.qj-drawer .qj-drawer-conv.selected,
+.qj-chat-switch button.selected,.memory-view-tab.active,.widget-kind.income,
+.emoji-picker-tabs button[aria-selected=true],.assistant-profile .ap-tab.active,
+.qj-settings-tabs button.active,.mep-tabs button.active,.theme-setting-tabs button.active) {
+  background:#fff !important; color:#111 !important; border-color:#d8d8d8 !important;
+  box-shadow:0 2px 9px rgba(0,0,0,.18) !important;
+}
+body.base-ui :is(.emoji-picker-tabs button[aria-selected=true],.assistant-profile .ap-tab.active,
+.qj-settings-tabs button.active,.mep-tabs button.active,.theme-setting-tabs button.active) {
+  border-bottom-color:transparent !important;
+}
+body.base-ui :is(.qj-row,.qj-home-person,.room-widget-card,.vendor-model-card):active {
+  background:#fff !important; box-shadow:0 2px 9px rgba(0,0,0,.18) !important;
+}

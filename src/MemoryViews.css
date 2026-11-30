@@ -87,6 +87,6 @@
 .memory-create-fold{margin-top:4px;padding:0 12px;border:1px dashed var(--line,#ddd5c7);border-radius:12px;background:var(--field,#faf6ef)}
 .memory-create-fold>summary{list-style:none;cursor:pointer;padding:10px 0;font-size:11.5px;font-weight:600;color:var(--muted,#81786d);user-select:none}
 .memory-create-fold>summary::-webkit-details-marker{display:none}
-.memory-create-fold>summary::before{content:'＋';display:inline-block;margin-right:6px;color:var(--accent,#8871a5)}
-.memory-create-fold[open]>summary::before{content:'－'}
+.memory-create-fold>summary::before{content:"";display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:middle;background-color:currentColor;mask:url("/ui-icons/plus.png") center/contain no-repeat;-webkit-mask:url("/ui-icons/plus.png") center/contain no-repeat}
+.memory-create-fold[open]>summary::before{mask-image:url("/ui-icons/minus.png");-webkit-mask-image:url("/ui-icons/minus.png")}
 .memory-create-fold .tool-dash-memory-create{padding:0 0 10px;border:0;background:transparent}

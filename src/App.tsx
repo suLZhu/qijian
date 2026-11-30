@@ -113,6 +113,7 @@ import { readActiveGenerations, startGeneration, finishGeneration, needsGenerati
 import './mist.css'
 // 极简白底基线必须最后加载：先统一结构，再做下一轮主题。
 import './minimal.css'
+import './base-ui.css'
 
 type InboxMessage={id:string;person:Person;content:string;kind:string;created_at:string;read_at?:string|null}
 type Page = 'home' | 'room' | 'fun' | 'settings'
@@ -683,6 +684,10 @@ export default function App() {
     return ()=>window.clearTimeout(timer)
   },[])
   const [activePack,setActivePack]=useState<ThemePack|null>(()=>{const id=getActivePackId();return loadThemePacks().find(p=>p.id===id)||null})
+  useEffect(() => {
+    document.body.classList.toggle('base-ui', !activePack && themePrefs.theme === 'lavender')
+    return () => document.body.classList.remove('base-ui')
+  }, [activePack, themePrefs.theme])
   useEffect(()=>{ applyPackVars(activePack) },[activePack])
   useEffect(()=>{ const on=()=>{const id=getActivePackId();setActivePack(loadThemePacks().find(p=>p.id===id)||null)}; window.addEventListener('aihome:theme-pack',on); return ()=>window.removeEventListener('aihome:theme-pack',on) },[])
   useEffect(()=>{

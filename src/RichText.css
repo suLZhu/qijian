@@ -49,8 +49,8 @@
 }
 .rich-text summary{cursor:pointer;padding:8px 0;font-weight:600;list-style:none;user-select:none}
 .rich-text summary::-webkit-details-marker{display:none}
-.rich-text summary::before{content:'▸';display:inline-block;margin-right:6px;transition:transform .15s ease;color:var(--muted,#81786d)}
-.rich-text details[open]>summary::before{content:'▾'}
+.rich-text summary::before{content:"";display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:middle;background-color:currentColor;mask:url("/ui-icons/chevron-right.png") center/contain no-repeat;-webkit-mask:url("/ui-icons/chevron-right.png") center/contain no-repeat}
+.rich-text details[open]>summary::before{mask-image:url("/ui-icons/chevron-down.png");-webkit-mask-image:url("/ui-icons/chevron-down.png")}
 .rich-text details>summary+*{margin-top:0}
 .rich-text details>*:not(summary):last-child{margin-bottom:8px}
 

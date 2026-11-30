@@ -13,7 +13,7 @@
 .settings-form>button:active,.settings-form>form button:active{box-shadow:var(--selection-shadow,0 2px 9px #0002)}
 .settings-form>button:disabled{opacity:.45;cursor:not-allowed}
 .settings-form>p{margin:10px 2px;color:var(--muted,#858b82);font-size:12px;line-height:1.6}
-.settings-form>details{display:block}.settings-form details>summary{min-height:34px;display:flex;align-items:center;cursor:pointer}.settings-form details>summary::after{content:"⌄";margin-left:auto;color:var(--muted,#858b82)}.settings-form details[open]>summary::after{content:"⌃"}.settings-form details>label,.settings-form details>.settings-form-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0}.settings-form details>.settings-form-row>.soft-select{width:min(60%,240px);min-width:110px}
+.settings-form>details{display:block}.settings-form details>summary{min-height:34px;display:flex;align-items:center;cursor:pointer}.settings-form details>summary::after{content:"";display:inline-block;flex:none;width:16px;height:16px;margin-left:auto;background-color:currentColor;mask:url("/ui-icons/chevron-down.png") center/contain no-repeat;-webkit-mask:url("/ui-icons/chevron-down.png") center/contain no-repeat}.settings-form details[open]>summary::after{mask-image:url("/ui-icons/chevron-up.png");-webkit-mask-image:url("/ui-icons/chevron-up.png")}.settings-form details>label,.settings-form details>.settings-form-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0}.settings-form details>.settings-form-row>.soft-select{width:min(60%,240px);min-width:110px}
 .settings-form details[open]{display:block}
 .settings-form details input,.settings-form details select{max-width:100%;min-height:36px}
 
