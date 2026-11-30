@@ -74,16 +74,13 @@ export function UsageStats({ people, conversations, models, displayName }: {
     savePricing(all)
   }
 
-  const totals = people.reduce((acc, p) => {
-    for (const row of perPerson[p] || []) {
-      acc.calls += row.calls
-      acc.tokens += row.tokens
-      if (!row.subscription) acc.cost += costOf(row.calls, row.tokens, priceFor(p, row.key))
-    }
+  const rows = perPerson[active] || []
+  const totals = rows.reduce((acc, row) => {
+    acc.calls += row.calls
+    acc.tokens += row.tokens
+    if (!row.subscription) acc.cost += costOf(row.calls, row.tokens, priceFor(active, row.key))
     return acc
   }, { calls: 0, tokens: 0, cost: 0 })
-
-  const rows = perPerson[active] || []
   const latest = rows[0] && rows[0].model !== '未标记模型' ? rows[0].model : (models[active] || '')
 
   return <div className="usage-stats">
@@ -92,7 +89,7 @@ export function UsageStats({ people, conversations, models, displayName }: {
       <SoftSelect ariaLabel="选择助手" value={active} options={people.map(p=>({value:p,label:displayName(p)}))} onChange={setActive}/>
     </div>
     <div className="usage-summary usage-summary-rows">
-      <div><small>合计花费（估算）</small><b>≈ ¥{totals.cost.toFixed(2)}</b></div>
+      <div><small>当前助手花费（估算）</small><b>≈ ¥{totals.cost.toFixed(2)}</b></div>
       <div><small>调用次数</small><b>{totals.calls}</b></div>
       <div><small>Token 总量</small><b>{totals.tokens.toLocaleString()}</b></div>
     </div>
