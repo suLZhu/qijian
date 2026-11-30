@@ -35,7 +35,7 @@ export function HearingSettings({vendors,person,onUse,onSendVoice,compact=false}
   },[person,release,setNotice])
   useEffect(()=>{alive.current=true;if(isLocalMode())void apiFetch('/api/hearing/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({person})}).catch(()=>{});const hidden=()=>{if(!document.hidden)return;permissionEpoch.current++;if(sentinel.current)stopSentinel();else if(recorder.current?.state==='recording'){discardRecording.current=true;recorder.current.stop();release();if(alive.current)setNotice('切到后台，录音已取消')}};document.addEventListener('visibilitychange',hidden);return ()=>{alive.current=false;permissionEpoch.current++;document.removeEventListener('visibilitychange',hidden);if(sentinel.current)stopSentinel();active.current?.abort();if(recorder.current?.state==='recording')recorder.current.stop();release()}},[person,stopSentinel,release])
 
-  async function startRecording(){
+  async function startRecording(hold=false){
     if(!enabled||starting||recording||busy)return
     setStarting(true)
     const requestEpoch=permissionEpoch.current
@@ -48,7 +48,7 @@ export function HearingSettings({vendors,person,onUse,onSendVoice,compact=false}
       const r=new MediaRecorder(input);recorder.current=r
       const chunks:Blob[]=[];let failed=false
       r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
-      r.onstop=()=>{release();recorder.current=null;if(!alive.current)return;setRecording(false);if(failed||discardRecording.current)return;const type=r.mimeType||'audio/webm';const ext=type.includes('mp4')?'m4a':type.includes('ogg')?'ogg':'webm';setFile(new File(chunks,'recording.'+ext,{type}));setResult('');setNotice('录音已停止，请确认后识别')}
+      r.onstop=()=>{release();recorder.current=null;if(!alive.current)return;setRecording(false);if(failed||discardRecording.current)return;const type=r.mimeType||'audio/webm';const ext=type.includes('mp4')?'m4a':type.includes('ogg')?'ogg':'webm';const recorded=new File(chunks,'recording.'+ext,{type});if(!recorded.size){setNotice('录音太短，请重试');return}setFile(recorded);setResult('');if(hold)void recognize(recorded,true);else setNotice('录音已停止，请确认后识别')}
       r.onerror=()=>{failed=true;if(r.state==='recording')r.stop();release();if(alive.current){setRecording(false);setNotice('录音失败')}}
       r.start(1000);setRecording(true);setNotice('正在录音…')
       recordTimer.current=setTimeout(()=>{if(r.state==='recording')r.stop()},120000)
@@ -106,8 +106,8 @@ export function HearingSettings({vendors,person,onUse,onSendVoice,compact=false}
     finally{if(alive.current)setStarting(false)}
   }
   function save(){localStorage.setItem('ai-home.hearing.'+person,JSON.stringify({...cfg,sentinelEnabled:false}));localStorage.setItem('ai-home.hearing.enabled.'+person,String(enabled))}
-  async function recognize(){
-    if(active.current||!file)return
+  async function recognize(inputFile=file,autoSend=false){
+    if(active.current||!inputFile)return
     const controller=new AbortController();active.current=controller;setBusy(true);setResult('');setNotice('正在识别…')
     const started=Date.now();let attempted=false,outcome="失败",status=0
     const timer=setTimeout(()=>controller.abort(),120000)
@@ -115,13 +115,14 @@ export function HearingSettings({vendors,person,onUse,onSendVoice,compact=false}
       if(!enabled)throw Error('请先启用当前助手的听觉')
       if(!vendor)throw Error('请选择供应商和模型')
       save()
-      const {text,usage,status:responseStatus}=await recognizeAudio({vendor,config:cfg,file,signal:controller.signal,onAttempt:()=>{attempted=true}})
+      const {text,usage,status:responseStatus}=await recognizeAudio({vendor,config:cfg,file:inputFile,signal:controller.signal,onAttempt:()=>{attempted=true}})
       status=responseStatus
       recordMediaUsage(localStorage,person,{at:new Date().toISOString(),model:cfg.model,vendorId:vendor.id,vendor:vendor.name,subscription:false,promptTokens:usage?.prompt_tokens,completionTokens:usage?.completion_tokens})
       setResult(text);setNotice('识别完成');outcome='成功'
+      if(autoSend&&onSendVoice&&!controller.signal.aborted&&alive.current){setVoiceSending(true);try{if(await onSendVoice(inputFile,text)){if(alive.current){setFile(null);setResult('');setNotice('语音已发送')}}else if(alive.current)setNotice('语音未发送，请重试')}finally{if(alive.current)setVoiceSending(false)}}
     }catch(e){status=Number((e as {status?:number})?.status)||status;setNotice(controller.signal.aborted?'识别已取消或超时':e instanceof Error?e.message:'识别失败')}
     finally{
-      if(attempted){const log=buildDiagSnapshot({assistantId:person,trigger:'听觉',provider:vendor?.name,requestBody:{model:cfg.model},requestChars:file.size});log.serverInjects=[];log.elapsedMs=Date.now()-started;log.outcome=controller.signal.aborted?'取消或超时':outcome;log.error=outcome==='失败'?(status?'HTTP '+status:'网络或响应异常'):undefined;saveDiagLogs(localStorage,appendDiagLog(loadDiagLogs(localStorage),log))}
+      if(attempted){const log=buildDiagSnapshot({assistantId:person,trigger:'听觉',provider:vendor?.name,requestBody:{model:cfg.model},requestChars:inputFile.size});log.serverInjects=[];log.elapsedMs=Date.now()-started;log.outcome=controller.signal.aborted?'取消或超时':outcome;log.error=outcome==='失败'?(status?'HTTP '+status:'网络或响应异常'):undefined;saveDiagLogs(localStorage,appendDiagLog(loadDiagLogs(localStorage),log))}
       clearTimeout(timer);active.current=null;setBusy(false)
     }
   }
@@ -129,7 +130,8 @@ export function HearingSettings({vendors,person,onUse,onSendVoice,compact=false}
     <h3>语音输入</h3>
     {!enabled&&<p>请先在设置里的听觉页面为当前助手开启听觉并保存配置。</p>}
     {enabled&&cfg.mode!=='transcribe'&&<p>请在听觉设置中选择语音转文字模式。</p>}
-    {recording?<button type="button" onClick={()=>recorder.current?.stop()}>停止录音</button>:<button type="button" disabled={!enabled||busy||starting||cfg.mode!=='transcribe'} onClick={()=>void startRecording()}>{starting?'等待麦克风权限…':'开始录音'}</button>}
+    <button type="button" className="voice-hold" disabled={!enabled||busy||voiceSending||cfg.mode!=='transcribe'} onContextMenu={e=>e.preventDefault()} onPointerDown={e=>{if(starting||recording)return;e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);void startRecording(true)}} onPointerUp={e=>{e.preventDefault();if(recorder.current?.state==='recording')recorder.current.stop();else {permissionEpoch.current++;setNotice('未录到声音，请按住重新说话')}}} onPointerCancel={()=>{discardRecording.current=true;permissionEpoch.current++;if(recorder.current?.state==='recording')recorder.current.stop();release();setNotice('录音已取消')}}>{starting?'等待麦克风权限…':recording?'松开发送':'按住说话'}</button>
+    {recording&&<button type="button" onClick={()=>{discardRecording.current=true;recorder.current?.stop();release();setNotice('录音已取消')}}>取消录音</button>}
     {file&&<button type="button" disabled={busy||recording} onClick={()=>void recognize()}>识别录音</button>}
     {busy&&<button type="button" onClick={()=>active.current?.abort()}>取消识别</button>}
     <p role="status">{notice}</p>{result&&<><p>{result}</p><button type="button" onClick={()=>onUse?.(result)}>加入输入框</button>{onSendVoice&&file&&<button type="button" disabled={voiceSending} onClick={async()=>{setVoiceSending(true);try{if(await onSendVoice(file,result)){setFile(null);setResult('');setNotice('语音已发送')}else setNotice('语音未发送，请重试')}catch(error){setNotice(error instanceof Error?error.message:'语音发送失败')}finally{if(alive.current)setVoiceSending(false)}}}>{voiceSending?'正在发送…':'发送语音'}</button>}</>}
@@ -152,7 +154,7 @@ export function HearingSettings({vendors,person,onUse,onSendVoice,compact=false}
     {sentinelActive&&<p role="status">{sentinelPhase==='recording'?'正在录音':'录音已暂停，正在识别'} · 离开页面或切到后台会停止</p>}
     {!isLocalMode()&&<p>实时听觉目前仅支持本地模式。</p>}
 
-    {recording?<button onClick={()=>recorder.current?.stop()}>停止录音</button>:<button disabled={!enabled||busy||starting||sentinelActive||cfg.mode==='understand'} onClick={()=>void startRecording()}>{starting?'等待麦克风权限…':'开始录音'}</button>}
+    {recording?<button onClick={()=>recorder.current?.stop()}>停止录音</button>:<button disabled={!enabled||busy||starting||sentinelActive||cfg.mode==='understand'} onClick={()=>void startRecording(false)}>{starting?'等待麦克风权限…':'开始录音'}</button>}
     {file&&<p>已选择：{file.name} · {Math.ceil(file.size/1024)} KB</p>}
     <button disabled={busy||!file||!enabled||recording||starting||sentinelActive} onClick={()=>void recognize()}>识别音频</button>{busy&&<button onClick={()=>active.current?.abort()}>取消</button>}
     <p role="status">{notice}</p>{result&&<><label className="settings-form-stacked">识别结果<textarea readOnly value={result}/></label>{onUse&&<button onClick={()=>onUse(result)}>加入聊天输入框</button>}</>}
