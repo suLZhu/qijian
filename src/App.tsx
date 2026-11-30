@@ -2840,7 +2840,7 @@ function readContextLimits() {
 
 function WebCacheSettings() {
   const [notice,setNotice]=useState('')
-  return <section>
+  return <section className="maintenance-panel">
     <button type="button" onClick={async()=>{
       const confirmed=await confirmDialog({
         title:'清理网页缓存',
@@ -2855,7 +2855,7 @@ function WebCacheSettings() {
 
 function RequestDiagnostics() {
   const [logs,setLogs]=useState(()=>loadDiagLogs(localStorage))
-  return <section>
+  return <section className="maintenance-panel">
     <h3>模型请求记录</h3>
     <button type="button" onClick={()=>setLogs(loadDiagLogs(localStorage))}>刷新</button>
     {!logs.length&&<p>暂无请求记录</p>}
@@ -2896,7 +2896,7 @@ function useMcpLibrary() {
 
 const EMPTY_PROFILE = { id: '', name: '', endpoint: '', model: '', inputPrice: '', outputPrice: '', cachedInputPrice: '', usdToCny: '7.2' }
 
-function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setChatPool,worldEntries,setWorldEntries,only}:{
+export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setChatPool,worldEntries,setWorldEntries,only}:{
   only?:'world'|'mcp'
   mode:'pool'|'bind'; person?:Person; people?:Person[]; personLabel?:(person:Person)=>string
   chatPool?:ChatPool; setChatPool?:React.Dispatch<React.SetStateAction<ChatPool>>
@@ -2907,17 +2907,23 @@ function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setChatPool,
   const [serverMcpIds,setServerMcpIds]=useState<string[]>([])
   const [mcpOwners,setMcpOwners]=useState<Record<string,string[]>>({})
   const [mcpBindingError,setMcpBindingError]=useState('')
+  const [bindingBusy,setBindingBusy]=useState(false)
+  const [bindingLoaded,setBindingLoaded]=useState(false)
+  const bindingBusyRef=useRef(false)
+  const [bindingCounts,setBindingCounts]=useState<Record<string,number>>({})
   useEffect(()=>{
     if(mode!=='bind'||!person)return
     let active=true
+    setBindingLoaded(false)
     void apiFetch('/api/mcp/bindings?person='+encodeURIComponent(person),{credentials:'include'})
-      .then(async response=>{const data=await response.json();if(!response.ok)throw new Error(data.error||'读取 MCP 绑定失败');if(active)setServerMcpIds(data.connectionIds||[])})
+      .then(async response=>{const data=await response.json();if(!response.ok||!Array.isArray(data.connectionIds))throw new Error(data.error||'读取 MCP 绑定失败');if(active){setServerMcpIds(data.connectionIds);setBindingLoaded(true)}})
       .catch(error=>{if(active)setMcpBindingError(String(error.message||error))})
     void Promise.all(people.filter(id=>id!==person).map(async id=>{const response=await apiFetch('/api/mcp/bindings?person='+encodeURIComponent(id),{credentials:'include'});if(!response.ok)throw Error('读取助手绑定失败');const data=await response.json();return [id,Array.isArray(data.connectionIds)?data.connectionIds:[]] as const})).then(entries=>{if(active)setMcpOwners(Object.fromEntries(entries))}).catch(()=>{if(active){setMcpOwners({});setMcpBindingError('其他助手的 MCP 分组读取失败')}})
     return ()=>{active=false}
   },[mode,person,people.join('\0')])
   const saveMcpBinding=async(id:string,enabled:boolean)=>{
-    if(!person)return
+    if(!person||!bindingLoaded||bindingBusyRef.current)return
+    bindingBusyRef.current=true;setBindingBusy(true)
     const next=enabled?[...new Set([...serverMcpIds,id])]:serverMcpIds.filter(value=>value!==id)
     setMcpBindingError('')
     try {
@@ -2926,14 +2932,26 @@ function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setChatPool,
       if(!response.ok)throw new Error(data.error||'保存 MCP 绑定失败')
       setServerMcpIds(data.connectionIds||[])
     }catch(error){setMcpBindingError(error instanceof Error?error.message:String(error))}
+    finally{bindingBusyRef.current=false;setBindingBusy(false)}
   }
+  useEffect(()=>{
+    if(mode!=='bind'||!person||only==='world')return
+    let active=true
+    const controller=new AbortController()
+    const timer=window.setTimeout(()=>controller.abort(),10000)
+    setBindingCounts({})
+    void Promise.all(mcp.connections.filter(c=>c.enabled!==false&&serverMcpIds.includes(c.id)).map(async c=>{
+      try{const response=await apiFetch('/api/mcp/'+encodeURIComponent(c.id)+'/tools',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person}),signal:controller.signal});if(!response.ok)return null;const data=await response.json();return Array.isArray(data.tools)?[c.id,data.tools.length] as const:null}catch{return null}
+    })).then(items=>{if(active)setBindingCounts(Object.fromEntries(items.filter((v):v is readonly [string,number]=>v!==null)))})
+    return ()=>{active=false;clearTimeout(timer);controller.abort()}
+  },[mode,person,only,mcp.connections,serverMcpIds])
   const pool=chatPool||{worldIds:null,mcpIds:null}
   const worldAll=worldEntries.map(e=>e.id)
   const mineMine=mcp.connections
   const mcpAll=mineMine.map(c=>c.id)
 
-  const row=(id:string,label:string,sub:string,checked:boolean,onChange:(v:boolean)=>void,kind:'world'|'mcp')=>
-    <label className="binding-row" key={id}><span className="binding-icon">{kind==='world'?<IconBook size={19}/>:<IconPlug size={19}/>}</span><span className="binding-label">{label}{sub&&<small>{sub}</small>}</span><input type="checkbox" className="tray-switch binding-switch" aria-label={(checked?'取消绑定 ':'绑定 ')+label} checked={checked} onChange={e=>onChange(e.target.checked)}/></label>
+  const row=(id:string,label:string,sub:string,checked:boolean,onChange:(v:boolean)=>void,kind:'world'|'mcp',disabled=false)=>
+    <label className="binding-row" key={id}><span className="binding-icon">{kind==='world'?<IconBook size={19}/>:<IconPlug size={19}/>}</span><span className="binding-label">{label}{sub&&<small>{sub}</small>}</span><input type="checkbox" className="tray-switch binding-switch" disabled={disabled} aria-label={(checked?'取消绑定 ':'绑定 ')+label} checked={checked} onChange={e=>onChange(e.target.checked)}/></label>
   const grouped=<T,>(items:T[], owners:(item:T)=>string[], render:(item:T)=>React.ReactNode)=>{
     const groups=new Map<string,T[]>()
     for(const item of items){const ids=owners(item);const group=person&&ids.includes(person)?person:ids.length===1?ids[0]:ids.length?'多个助手':'其他';groups.set(group,[...(groups.get(group)||[]),item])}
@@ -2948,7 +2966,7 @@ function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setChatPool,
     {only!=='world'&&<section className="wm-col">
       {(mcp.error||mcpBindingError)&&<p className="mcp-error">{mcp.error||mcpBindingError}</p>}
       {mineMine.length===0&&<p className="muted tray-empty">还没有 MCP 服务。</p>}
-      {grouped(mineMine,c=>people.filter(id=>id===person?serverMcpIds.includes(c.id):(mcpOwners[id]||[]).includes(c.id)),c=>row(c.id,c.name,c.enabled===false?'服务已停用':'',mode==='bind'&&person?serverMcpIds.includes(c.id):isInPool(pool,'mcpIds',c.id,mcpAll),v=>{if(mode==='bind'&&person)void saveMcpBinding(c.id,v);else setChatPool?.(old=>togglePool(old,'mcpIds',c.id,v,mcpAll))},'mcp'))}
+      {grouped(mineMine,c=>people.filter(id=>id===person?serverMcpIds.includes(c.id):(mcpOwners[id]||[]).includes(c.id)),c=>row(c.id,c.name,c.enabled===false?'服务已停用':bindingCounts[c.id]!==undefined?bindingCounts[c.id]+' 个工具':'',mode==='bind'&&person?serverMcpIds.includes(c.id):isInPool(pool,'mcpIds',c.id,mcpAll),v=>{if(mode==='bind'&&person)void saveMcpBinding(c.id,v);else setChatPool?.(old=>togglePool(old,'mcpIds',c.id,v,mcpAll))},'mcp',bindingBusy||(mode==='bind'&&!bindingLoaded)))}
     </section>}
   </div>
 }
