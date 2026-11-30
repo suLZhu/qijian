@@ -4,7 +4,8 @@ const UsageStats = lazy(() => import('./UsageStats').then(module => ({ default: 
 import { SettingsInjection, SettingsTools } from './SettingsControls'
 const MediaSettings = lazy(() => import('./MediaSettings').then(module => ({ default: module.MediaSettings })))
 import { readWeatherContext } from './weatherContext.mjs'
-import type { LedgerRound } from './usageLedger.mjs'
+import { recordMediaUsage, type LedgerRound } from './usageLedger.mjs'
+import { synthesizeSpeech } from './speechProtocol.mjs'
 import { lazy, useCallback, useEffect, useState, useRef, type FormEvent, type ChangeEvent } from 'react'
 import './App.css'
 import AppLayout from './AppLayout'
@@ -1239,7 +1240,7 @@ export default function App() {
   // 正在进行的模型请求：删除「正在生成」的助手消息时中止它；回写全部按 id 匹配，
   //   消息删除后天然无处可写，绝不会删除后又重新出现。
   const sendAbortRef = useRef<Record<string,{ id: string; controller: AbortController }>>({})
-  async function send(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage }; pendingId?: string; preserveDraft?: boolean; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string } } = {}): Promise<'ok'|'fail'|'noop'> {
+  async function send(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage }; pendingId?: string; preserveDraft?: boolean; onUserAccepted?:()=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string } } = {}): Promise<'ok'|'fail'|'noop'> {
     const text = textInput.trim()
     const target = options.assistantId ?? person
     const updateMessages = options.agent ? (() => {}) as typeof updateActiveConversationMessages : updateActiveConversationMessages
@@ -1359,6 +1360,7 @@ export default function App() {
       : options.insertUser===false
         ? [...prev,{role:'assistant',at:new Date().toISOString(),content:'',id:assistantMessageId}]
         : [...(pendingUserId ? prev.filter(m => m.id !== pendingUserId && m.id !== pendingReplyId) : prev),userMessage,{role:'assistant',at:new Date().toISOString(),content:'',id:assistantMessageId}],sendConversationId)
+    if(options.insertUser!==false)options.onUserAccepted?.()
     if(options.insertUser!==false && !options.preserveDraft)setDrafts(previous=>({...previous,[pendingScopeKey(target,sendConversationId)]:''}))
     setChatError('');sendingRef.current[sendScope]=true;setSendingScopes(prev=>({...prev,[sendScope]:true}));setGenerationStages(prev=>({...prev,[sendScope]:'preparing'}))
     // 进程被系统回收时靠这条标记恢复「上次未完成的生成」，不丢空白占位气泡。
@@ -2339,11 +2341,20 @@ export default function App() {
     onSend={sendChatMessage}
     renderSystem={()=> <AndroidSystemSettings people={assistants.map(a=>a.id)} displayName={displayName} avatarOf={id=>characters[id]?.avatar||''}/>}
     renderHearing={(target,onUse,onSendVoice)=><HearingSettings key={target} vendors={vendors} person={target} onUse={onUse} onSendVoice={onSendVoice} compact/>}
+    onSpeak={async(target,text,signal)=>{
+      const cfg=read<{vendor:string;model:string;voice:string;path:string}>('ai-home.media.audio',{vendor:'',model:'',voice:'alloy',path:'audio/speech'})
+      const vendor=vendors.find(v=>v.id===cfg.vendor&&v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
+      if(!vendor)throw Error('请先在设置的语音页面配置供应商和模型')
+      const audio=await synthesizeSpeech({vendor,config:cfg,text,signal})
+      recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:cfg.model,vendorId:vendor.id,vendor:vendor.name,subscription:false})
+      return audio
+    }}
     onSendVoice={async(target,conversationId,file,text)=>{
       if(sendingRef.current[pendingScopeKey(target,conversationId)])throw Error('助手正在回复，请稍后发送语音')
       const attachment=await readChatAttachment(file)
-      const result=await send(text,[attachment],{assistantId:target,conversationId,preserveDraft:true})
-      return result==='ok'
+      let accepted=false
+      const result=await send(text,[attachment],{assistantId:target,conversationId,preserveDraft:true,onUserAccepted:()=>{accepted=true}})
+      return accepted||result==='ok'
     }}
     renderSettings={(section,target)=>{
       if(section==='自主生活') return <ProactivePanel key={target} person={target} personLabel={displayName}/>
