@@ -162,6 +162,11 @@ body.base-ui .qj-settings-page {
   --settings-section-gap:8px; --settings-tabs-gap:8px;
   --settings-tab-height:38px; --settings-tab-padding:10px;
   --settings-button-height:34px; --settings-button-padding:5px 10px;
+  --settings-control-height:34px; --settings-control-padding:5px 8px;
+  --settings-heading-padding:2px 2px 7px;
+  --vendor-search-height:34px; --vendor-search-padding:3px 8px; --vendor-search-radius:5px; --vendor-search-font:12px;
+  --vendor-head-width:auto; --vendor-head-height:34px; --vendor-head-font:12px; --vendor-head-padding:0 6px; --vendor-head-radius:0;
+  --vendor-row-height:44px; --vendor-row-padding:6px 2px; --vendor-control-height:34px; --vendor-control-radius:5px;
   --settings-world-row-padding:7px 0;
   --filter-gap:4px 10px; --filter-height:32px; --filter-padding:4px 2px;
   --filter-radius:0; --filter-border:0; --filter-background:transparent;
@@ -181,7 +186,7 @@ body.base-ui :is(.chat-display-preview,#user-settings-panel .us-preview) {
   border:1px solid #dedede !important; border-radius:4px !important; background:#f7f7f7 !important; box-shadow:none !important;
 }
 body.base-ui .chat-display-preview .cdp-bubble.me { background:#ededed !important; border:0 !important; color:#222 !important; }
-body.base-ui :is(.settings-detail,.vendor-center,.memory-panel) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),select,.soft-select-trigger) {
+body.base-ui :is(.qj-settings-page,.settings-detail,.vendor-center,.memory-panel) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),select,.soft-select-trigger) {
   min-height:34px; padding:5px 9px !important; border-color:#dedede !important;
 }
 body.base-ui :is(.memory-auto,.memory-models,.tool-dash-memory) { margin-block:4px; }
@@ -195,6 +200,16 @@ body.base-ui .syscap-row { min-height:42px; padding:6px 2px; }
 body.base-ui .syscap-hint { padding:0 8px 6px; }
 body.base-ui .syscap-item { border-color:#dedede; }
 body.base-ui .qj-settings-page :is(.vendor-kelivo-provider-row,.vendor-kelivo-added-row) { min-height:44px; }
+body.base-ui .qj-settings-page .vendor-kelivo-search { box-sizing:border-box; margin:2px 0 5px; border:1px solid #dedede; background:#f7f7f7; }
+body.base-ui .qj-settings-page .vendor-kelivo-search input { min-height:0 !important; padding:0 !important; border:0 !important; background:transparent !important; }
+body.base-ui .qj-settings-page .vendor-kelivo-search button { min-height:28px; min-width:28px; font-size:14px; }
+body.base-ui .qj-settings-page .vendor-kelivo-head-actions { gap:8px; }
+body.base-ui .qj-settings-page .vendor-kelivo-head-actions :is(.vendor-head-add,.vendor-head-hide) { width:auto; color:#333 !important; font-weight:400; }
+body.base-ui .qj-settings-page .vendor-kelivo-head-actions .vendor-head-hide.on { font-weight:700; }
+body.base-ui .qj-settings-page :is(.vendor-card,.vendor-config-menu,.vendor-config-fields,.vendor-config-keys) { border:0 !important; border-radius:0 !important; background:#fff !important; box-shadow:none !important; }
+body.base-ui .qj-settings-page .vendor-config-info { border-color:#dedede; }
+body.base-ui .qj-settings-page .chat-display-option { border-color:#dedede; }
+body.base-ui .qj-settings-page .settings-form-heading { border-color:#dedede; }
 body.base-ui .qj-settings-page :is(.vendor-add-form .vendor-field input,.vendor-config-fields input) { min-height:34px; }
 body.base-ui .qj-settings-page :is(.backup-center,.tool-dashboard) { gap:8px; }
 body.base-ui .qj-settings-page .tool-dash-filters { min-width:0; padding:4px 0 !important; }

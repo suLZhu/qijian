@@ -1656,7 +1656,7 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 
 /* 聊天展示设置：同类型两列 + 时间位置内联 + 实时预览 */
 .chat-display-grid{display:flex;flex-direction:column;gap:0;margin-top:8px}
-.chat-display-option{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:8px 2px;border-bottom:1px solid var(--line,#eee7db);min-width:0}
+.chat-display-option{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:var(--settings-row-height,48px);padding:var(--settings-row-padding,8px 2px);border-bottom:1px solid var(--line,#eee7db);min-width:0}
 .chat-display-option input{order:1;flex:0 0 20px;width:20px;height:20px;accent-color:var(--accent,#8a79aa)}
 .chat-display-option span{font-size:13px;color:var(--ink,#302c37);min-width:0;overflow-wrap:anywhere}
 .chat-display-time-cell{display:flex;flex-direction:column;gap:0;border-bottom:1px solid var(--line,#eee7db);padding:0;min-width:0}
@@ -2999,7 +2999,7 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-kelivo-list-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 2px 8px}
 .vendor-kelivo-list-head b{font-size:20px;font-weight:500}
 .vendor-kelivo-head-actions{display:flex;align-items:center;gap:4px}
-.vendor-kelivo-head-actions button{width:38px;height:38px;min-height:38px;border:0!important;background:transparent!important;color:var(--ink)!important;font-size:19px!important;box-shadow:none!important;padding:0!important;border-radius:50%!important}
+.vendor-kelivo-head-actions button{width:var(--vendor-head-width,38px);height:var(--vendor-head-height,38px);min-height:var(--vendor-head-height,38px);border:0!important;background:transparent!important;color:var(--ink)!important;font-size:var(--vendor-head-font,19px)!important;box-shadow:none!important;padding:var(--vendor-head-padding,0)!important;border-radius:var(--vendor-head-radius,50%)!important}
 .vendor-kelivo-head-actions button.on{background:var(--field,#efeaf4)!important;color:var(--accent,#8a5a3b)!important}
 
 /* 圆形勾选（压过设置页通用 input 样式） */
@@ -3091,9 +3091,9 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-center{gap:8px;margin-top:4px}
 .vendor-center .vendor-kelivo-list-head{padding:0 2px 6px}
 .vendor-center .vendor-kelivo-list-head>b{font-size:18px;font-weight:500}
-.vendor-center .vendor-kelivo-search,.vendor-center .vendor-kelivo-sheet-search{min-height:44px;padding:6px 11px;border-radius:13px}
+.vendor-center .vendor-kelivo-search,.vendor-center .vendor-kelivo-sheet-search{min-height:var(--vendor-search-height,44px);padding:var(--vendor-search-padding,6px 11px);border-radius:var(--vendor-search-radius,13px)}
 .vendor-center .vendor-kelivo-search>span,.vendor-center .vendor-kelivo-sheet-search>span{font-size:21px}
-.vendor-center .vendor-kelivo-search input,.vendor-center .vendor-kelivo-sheet-search input{font-size:14px}
+.vendor-center .vendor-kelivo-search input,.vendor-center .vendor-kelivo-sheet-search input{font-size:var(--vendor-search-font,14px)}
 .vendor-center .vendor-kelivo-provider-list{padding:0 2px;border:0;border-radius:0;background:transparent;gap:0}
 .vendor-center .vendor-kelivo-provider-row{min-height:48px;padding:7px 5px;gap:10px;border-bottom:1px solid var(--line,#eee9f1)}
 .vendor-center .vendor-kelivo-provider-icon{flex:0 0 26px;width:26px;height:26px;font-size:12px}
@@ -3118,10 +3118,10 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-center .vendor-config-kelivo{gap:12px;padding:8px 0 14px}
 .vendor-center .vendor-config-section-title{font-size:12px;padding:2px 12px 0}
 .vendor-center .vendor-config-menu,.vendor-center .vendor-config-fields,.vendor-center .vendor-config-keys{border-radius:15px;padding:3px 12px}
-.vendor-center .vendor-config-info{min-height:46px;padding:7px 2px;font-size:13px;gap:9px}
+.vendor-center .vendor-config-info{min-height:var(--vendor-row-height,46px);padding:var(--vendor-row-padding,7px 2px);font-size:13px;gap:9px}
 .vendor-center .vendor-config-info small{font-size:10px}
 .vendor-center .vendor-config-fields .vendor-field{gap:6px;padding:9px 0;font-size:12px}
-.vendor-center .vendor-config-fields input{min-height:40px;border-radius:11px;font-size:13px}
+.vendor-center .vendor-config-fields input{min-height:var(--vendor-control-height,40px);border-radius:var(--vendor-control-radius,11px);font-size:13px}
 .vendor-center .vendor-config-fields .vendor-key-input input{min-width:0}
 .vendor-center .vendor-tabs{padding:7px 10px max(9px,env(safe-area-inset-bottom));border-radius:15px}
 .vendor-center .vendor-tabs button{min-height:40px;font-size:13px}

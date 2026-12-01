@@ -35,7 +35,7 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
   }
   return <div className="setting-card settings-inner-card chat-display-settings">
     <b>聊天展示设置</b>
-    <p className="muted">勾选的内容才会出现在对话气泡周围；不勾选就保持干净。时间与名称并排显示在气泡上方。</p>
+
 
     {compact && <div className="chat-tool-limit"><span>聊天字号</span>
       <SoftSelect ariaLabel="聊天字号" value={String(prefs.fontSize)} options={[12, 13, 14, 15, 16].map(size => ({ value: String(size), label: `${size} 号` }))} onChange={value => patch('fontSize', Number(value))}/>
@@ -51,7 +51,7 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
 
     <section className="chat-thinking-settings" aria-label="思考模式">
       <h3>思考模式</h3>
-      <p className="muted">只展示模型接口实际返回的思考内容；默认折叠，不会生成或猜测隐藏推理。</p>
+
       <Option checked={prefs.showReasoning} label="显示思考过程（折叠卡片）" onChange={v=>patch('showReasoning',v)}/>
       {!compact && <>
       <Option checked={prefs.autoTranslateReasoning} label="自动翻译英文思考内容（需额外请求）" onChange={v=>patch('autoTranslateReasoning',v)}/>
