@@ -155,10 +155,10 @@ body.base-ui .theme-radius-preview :is(button,span) {
 }
 
 /* 默认界面密度与中性色；美化包启用时不适用。 */
-body.base-ui .qj-page { padding:14px 14px 28px; }
-body.base-ui .qj-row { min-height:48px; padding:7px 10px; }
+body.base-ui .qj-page { padding:11px 14px 24px; }
+body.base-ui .qj-row { min-height:46px; padding:6px 10px; }
 body.base-ui :is(.settings-form>label,.settings-form>.settings-form-row,.vendor-kelivo-provider-row,.vendor-model-card,.model-sheet-row,.memory-item,.app-lock-row) {
-  padding:7px 8px !important; border-color:#dedede !important; box-shadow:none !important;
+  padding:6px 8px !important; border-color:#dedede !important; box-shadow:none !important;
 }
 body.base-ui :is(.vendor-model-card,.app-lock-row) {
   background:#fff !important; border:0 !important; border-bottom:1px solid #dedede !important; border-radius:0 !important;
@@ -172,6 +172,6 @@ body.base-ui :is(.chat-display-preview,#user-settings-panel .us-preview) {
 }
 body.base-ui .chat-display-preview .cdp-bubble.me { background:#ededed !important; border:0 !important; color:#222 !important; }
 body.base-ui :is(.settings-detail,.vendor-center,.memory-panel) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),select,.soft-select-trigger) {
-  min-height:36px; padding:6px 9px !important; border-color:#dedede !important;
+  min-height:34px; padding:5px 9px !important; border-color:#dedede !important;
 }
-body.base-ui :is(.memory-auto,.memory-models,.tool-dash-memory) { margin-block:8px; }
+body.base-ui :is(.memory-auto,.memory-models,.tool-dash-memory) { margin-block:6px; }

@@ -56,6 +56,36 @@ final class SystemBridge {
 
     private Context ctx() { return activity.getApplicationContext(); }
 
+    /** 保存用户确认的聊天海报；失败时返回原因，不伪报成功。 */
+    @JavascriptInterface
+    public String saveImageToGallery(String filename, String base64) {
+        Uri uri = null;
+        try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) throw new Exception("Android 9 及以下暂不支持保存相册");
+            if (base64 == null || base64.length() > 20000000) throw new Exception("图片过大");
+            byte[] data = android.util.Base64.decode(base64, android.util.Base64.DEFAULT);
+            if (data.length < 8 || data[0] != (byte) 0x89 || data[1] != 0x50 || data[2] != 0x4e || data[3] != 0x47) throw new Exception("图片格式无效");
+            ContentResolver resolver = ctx().getContentResolver();
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, "qijian-" + System.currentTimeMillis() + ".png");
+            values.put(MediaStore.MediaColumns.MIME_TYPE, "image/png");
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Qijian");
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+            if (uri == null) throw new Exception("无法创建相册图片");
+            try (OutputStream out = resolver.openOutputStream(uri)) {
+                if (out == null) throw new Exception("无法写入相册");
+                out.write(data);
+            }
+            ContentValues done = new ContentValues(); done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            if (resolver.update(uri, done, null, null) != 1) throw new Exception("无法完成相册保存");
+            return new JSONObject().put("ok", true).toString();
+        } catch (Exception error) {
+            if (uri != null) try { ctx().getContentResolver().delete(uri, null, null); } catch (Exception ignored) {}
+            try { return new JSONObject().put("ok", false).put("error", error.getMessage()).toString(); } catch (Exception ignored) { return "{\"ok\":false}"; }
+        }
+    }
+
     @JavascriptInterface
     public void clearWebCache() {
         activity.runOnUiThread(() -> {

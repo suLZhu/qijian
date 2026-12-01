@@ -2377,7 +2377,7 @@ export default function App() {
     onSend={sendChatMessage}
     renderSystem={()=> <AndroidSystemSettings people={assistants.map(a=>a.id)} displayName={displayName} avatarOf={id=>characters[id]?.avatar||''}/>}
     renderHearing={(target,onUse,onSendVoice)=><HearingSettings key={target} vendors={vendors} person={target} onUse={onUse} onSendVoice={onSendVoice} compact/>}
-    renderImage={(target,conversationId,initialPrompt)=><MediaSettings vendors={vendors} subscriptions={subscriptions} fixedMode="image" initialPrompt={initialPrompt} onImageGenerated={async(text,base64,account)=>{
+    renderImage={(target,conversationId,initialPrompt,generationSignal,onComplete)=><MediaSettings vendors={vendors} subscriptions={subscriptions} fixedMode="image" initialPrompt={initialPrompt} generationSignal={generationSignal} onImageGenerated={async(text,base64,account)=>{
       if(!conversationsRef.current[target]?.some(c=>c.id===conversationId))throw Error('原会话已不存在')
       const mime=base64.startsWith('iVBORw0KGgo')?'image/png':base64.startsWith('/9j/')?'image/jpeg':base64.startsWith('UklGR')?'image/webp':''
       if(!mime)throw Error('图片格式不受支持')
@@ -2395,6 +2395,7 @@ export default function App() {
       const imageScope=pendingScopeKey(target,conversationId)
       setDrafts(previous=>(previous[imageScope]||'').trim()===text.trim()?{...previous,[imageScope]:''}:previous)
       if(account)recordMediaUsage(localStorage,target,{at:now,model:'gpt-image-2',vendorId:account.vendorId,vendor:account.label||'GPT 订阅',subscription:true})
+      onComplete()
     }}/>}
     onVoiceTurn={async(target,conversationId,file,signal)=>{
       if(sendingRef.current[pendingScopeKey(target,conversationId)])throw Error('助手正在回复，请稍后再试')
