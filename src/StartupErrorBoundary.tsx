@@ -26,7 +26,7 @@ export default class StartupErrorBoundary extends Component<Props, State> {
       <h1 style={{ fontSize: 24, margin: '16px 0 0' }}>栖间暂时无法打开</h1>
       <p>界面加载遇到了错误。这里不会清除你的聊天记录、世界书或密钥，请先尝试重新打开。</p>
       <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', padding: 14,
-        background: '#ffffff', borderTop: '1px solid #111111', borderBottom: '1px solid #111111', fontSize: 12 }}>{text}</pre>
+        background: '#ffffff', borderTop: '1px solid #e5e7eb', borderBottom: '1px solid #e5e7eb', fontSize: 12 }}>{text}</pre>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
         <button type="button" onClick={() => window.location.reload()}>重新加载</button>
         <button type="button" onClick={() => {

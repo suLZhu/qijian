@@ -5,11 +5,11 @@
   --font-scale:1;
   --page-bg:#ffffff; --surface:#ffffff; --surface-elevated:#ffffff;
   --card:#ffffff; --field:#ffffff;
-  --ink:#302c37; --muted:#8b8494;
-  --text-primary:#302c37; --text-secondary:#8b8494;
-  --line:#111111; --divider:#111111; --border-subtle:#111111;
-  --accent:#8a79aa; --accent-soft:#ede7f4; --accent-contrast:#ffffff;
-  --primary:#8a79aa; --primary-soft:#ede7f4;
+  --ink:#111111; --muted:#777777;
+  --text-primary:#111111; --text-secondary:#777777;
+  --line:#e5e7eb; --divider:#e5e7eb; --border-subtle:#e5e7eb;
+  --accent:#111111; --accent-soft:#f2f2f2; --accent-contrast:#ffffff;
+  --primary:#111111; --primary-soft:#f2f2f2;
   --ok:#4f7d62; --ok-soft:#dcecdf;
   --warning:#a87935; --warning-soft:#f4e8d2;
   --danger:#ac5f68; --danger-soft:#f4dee1;
@@ -20,8 +20,8 @@
   --button-primary-bg:var(--accent); --button-primary-fg:var(--accent-contrast);
   --button-secondary-bg:var(--field); --button-secondary-fg:var(--ink); --button-secondary-border:var(--line);
   --button-danger-bg:var(--danger-soft); --button-danger-fg:var(--danger);
-  --bubble-assistant:#f8f6fa; --bubble-user:#e9e1f3;
-  --assistant-bubble:#f8f6fa; --user-bubble:#e9e1f3;
+  --bubble-assistant:#f6f6f6; --bubble-user:#ededed;
+  --assistant-bubble:#f6f6f6; --user-bubble:#ededed;
   --radius-sm:10px; --radius-md:14px; --radius-lg:20px; --radius-sheet:24px; --radius-pill:999px;
   --shadow-sm:0 2px 8px rgba(48,42,58,.06); --shadow-md:0 10px 28px rgba(48,42,58,.10);
   --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:20px; --space-6:24px;

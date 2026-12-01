@@ -248,7 +248,7 @@ export function BackupCenter({ people, vendors, setVendors, setModelProfiles }: 
   }
 
   return <section className="backup-center">
-    <p className="backup-path">备份固定保存到 <b>{BACKUP_DIR_LABEL}</b>。可以只备份其中一类，恢复时按类覆盖，不会动其它数据。</p>
+    <p className="backup-path">备份固定保存到 <b>{BACKUP_DIR_LABEL}</b>。</p>
     <div className="backup-kind-list">
       {BACKUP_KINDS.map(kind => <div className="backup-kind" key={kind.id}>
         <span className="backup-kind-text"><b>{kind.label}</b><small>{kind.desc}</small></span>
@@ -269,9 +269,9 @@ export function BackupCenter({ people, vendors, setVendors, setModelProfiles }: 
         <button type="button" className="backup-file-delete" aria-label={'删除 ' + file.name} onClick={() => void removeListed(file)}><IconTrash size={14}/></button>
       </div>)}
     </div>}
-    {!native && <p className="backup-hint">当前环境没有本机存储桥：备份会走浏览器下载；恢复请用各分类右侧的「恢复」选文件。</p>}
+    {!native && <p className="backup-hint">浏览器模式下，备份会下载到设备。</p>}
     {error && <p className="mcp-error" role="alert">{error}</p>}
     {message && <p className="mcp-notice" role="status">{message}</p>}
-    <p className="backup-warning">模型 / MCP / 整体备份可能包含 API Key、MCP 令牌等敏感配置，请只留在自己的设备上，不要把文件发给别人。</p>
+    <p className="backup-warning">备份可能包含密钥和令牌，请妥善保管。</p>
   </section>
 }

@@ -267,7 +267,7 @@ function LocalAutoCard({ person, personMessages, onRun }: {
     <div className="memory-auto-head">
       <div>
         <b>自动整理</b>
-        <small>本地模式：打开记忆面板且攒够条件时，用当前模型把新对话整理成记忆。对话片段会发送至所选模型供应商。</small>
+        <small>打开面板时满足条件即整理；对话片段会发送至模型供应商。</small>
       </div>
       <label className="memory-auto-switch">
         <span className="memory-auto-state">{cfg.enabled ? '已开启' : '已关闭'}</span>
@@ -300,7 +300,7 @@ function LocalAutoCard({ person, personMessages, onRun }: {
     <label className="memory-auto-option">
       <span className="memory-auto-option-text">
         <b>整理后自动生效</b>
-        <small>打开后整理出的记忆直接生效；关掉则先进候选区，由你逐条确认。</small>
+        <small>开启后记忆直接生效；关闭则需确认。</small>
       </span>
       <span className="memory-auto-switch">
         <span className="memory-auto-state">{cfg.autoConfirm ? '已开启' : '已关闭'}</span>
