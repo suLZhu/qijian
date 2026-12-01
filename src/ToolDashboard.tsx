@@ -8,7 +8,7 @@ import {
 import { MemoryGovernancePanel } from './MemoryGovernancePanel'
 import { IconChevronDown, IconChevronUp } from './icons'
 // P1-8：权限页面显示中文化；内部 mode / 工具 ID 不变。
-import { POLICY_MODES, policyLabel, POLICY_HELP, toolPurpose } from './toolPolicyLabels.mjs'
+import { POLICY_MODES, policyLabel, toolPurpose } from './toolPolicyLabels.mjs'
 
 type ToolLogStatus = 'queued' | 'awaiting_confirmation' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'timed_out'
 type ToolLog = {
@@ -230,13 +230,13 @@ export function ToolDashboard({ person, personLabel, onJumpToSource }: {
     {/* ── Agent 运行：服务端 Runner 执行的后台任务 ── */}
     <section className="tool-dash-runs" aria-label="Agent 运行任务">
       <header className="tool-dash-runs-head">
-        <div><b>Agent 运行</b><small>任务由服务端 Runner 执行（最多 5 轮工具循环），关掉页面也会继续跑完。</small></div>
+        <div><b>Agent 运行</b><small>后台运行，最多调用工具 5 轮。</small></div>
       </header>
       <div className="tool-dash-run-input">
         <textarea
           value={runPrompt}
           onChange={e => setRunPrompt(e.target.value)}
-          placeholder={'给当前助手布置一个任务，例如：\n看看这个月的记账，把咖啡相关的支出汇总告诉我'}
+          placeholder="输入任务内容"
           rows={2}
           maxLength={20000}
           aria-label="任务内容"
@@ -248,7 +248,7 @@ export function ToolDashboard({ person, personLabel, onJumpToSource }: {
       {startError && <p className="tool-dash-error" role="alert">{startError}</p>}
       {runsError && <p className="tool-dash-error" role="alert">{runsError}</p>}
       {runs.length === 0
-        ? <p className="tool-dash-note">还没有运行记录。在上面输入任务即可让当前助手在服务端执行。</p>
+        ? <p className="tool-dash-note">还没有运行记录。</p>
         : <ul className="tool-dash-run-list">{runs.map(run => <RunCard key={run.id} run={run} personLabel={personLabel} open={openRun === run.id}
             onToggle={() => setOpenRun(old => old === run.id ? null : run.id)}
             onCancel={() => void handleCancelRun(run.id)} />)}</ul>}
@@ -257,7 +257,7 @@ export function ToolDashboard({ person, personLabel, onJumpToSource }: {
     {/* ── 待审批：policy=ask 的工具调用在这里放行/拒绝 ── */}
     {approvals.length > 0 && <section className="tool-dash-approvals" aria-label="待审批的工具调用">
       <header className="tool-dash-runs-head">
-        <div><b>待审批</b><small>这些工具调用在等你确认；批准后运行会继续执行并把结果交给模型。</small></div>
+        <div><b>待审批</b><small>工具调用等待确认。</small></div>
       </header>
       {approvalError && <p className="tool-dash-error" role="alert">{approvalError}</p>}
       <ul className="tool-dash-approval-list">{approvals.map(item =>
@@ -281,7 +281,7 @@ export function ToolDashboard({ person, personLabel, onJumpToSource }: {
     {/* ── 工具权限策略 ── */}
     <section className="tool-dash-policies" aria-label="工具权限策略">
       <header className="tool-dash-runs-head">
-        <div><b>工具权限</b><small>{POLICY_HELP}</small></div>
+        <div><b>工具权限</b><small>自动执行、询问或禁止。</small></div>
       </header>
       {policyError && <p className="tool-dash-error" role="alert">{policyError}</p>}
       <ul className="tool-dash-policy-list">{policyTools.map(tool => {
@@ -299,7 +299,7 @@ export function ToolDashboard({ person, personLabel, onJumpToSource }: {
     <MemoryGovernancePanel person={person} onJumpToSource={onJumpToSource} showViews={false} />
     {error && <p className="tool-dash-error" role="alert" aria-live="polite">{error}</p>}
     {loading ? <div className="tool-dash-skeletons" aria-label="正在读取调用记录"><div className="tool-dash-skeleton"><i/><i/><i/></div><div className="tool-dash-skeleton"><i/><i/><i/></div><div className="tool-dash-skeleton"><i/><i/><i/></div></div>
-      : logs.length === 0 ? <div className="tool-dash-empty"><span>⚡</span><b>还没有符合条件的调用记录</b><small>在聊天中让助手使用 MCP、世界书或记账工具后，这里会出现真实的执行记录。</small></div>
+      : logs.length === 0 ? <div className="tool-dash-empty"><span>⚡</span><b>还没有符合条件的调用记录</b><small>工具调用后显示在这里。</small></div>
       : <ul className="tool-dash-list">{logs.map(log => {
         const open = expanded.includes(log.id)
         // CSS 只有 running/success/error 三组配色，新状态归并到最近的一组。
@@ -323,7 +323,7 @@ export function ToolDashboard({ person, personLabel, onJumpToSource }: {
           {open && <pre className="tool-dash-detail">{JSON.stringify({ 参数: log.arguments, 结果: log.resultSummary, ...(log.errorMessage ? { 错误: log.errorMessage } : {}), ...(log.errorCode ? { 错误码: log.errorCode } : {}), 服务: log.serverName || '—', 会话: log.conversationId || '—', 开始时间: log.startedAt, 结束时间: log.finishedAt || '—' }, null, 2)}</pre>}
         </li>
       })}</ul>}
-    <p className="tool-dash-note">记录保存在私人云服务器 SQLite 中；参数与结果已自动脱敏（API Key、Token、Cookie 等会被掩码）。超过 10 分钟未完成的记录会自动标记为失败。</p>
+    <p className="tool-dash-note">记录已脱敏；超过 10 分钟未完成会标记为失败。</p>
   </section>
 }
 

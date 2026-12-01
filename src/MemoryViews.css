@@ -1,5 +1,5 @@
 /* 记忆的星空 / 花园 / 日记本 / 切换条 */
-.memory-view-switch{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:3px 0;border-bottom:1px solid var(--line,#ddd5c7);background:transparent}
+.memory-view-switch{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,68px),1fr));gap:4px;padding:3px 0;border-bottom:1px solid var(--line,#ddd5c7);background:transparent}
 .memory-view-tab{display:flex;align-items:center;justify-content:center;gap:4px;min-height:32px;padding:0 4px;border:0;border-radius:var(--theme-control-radius,9px);background:transparent;color:var(--muted,#81786d);font-size:10.5px;font-weight:500}
 .memory-view-tab svg{width:14px;height:14px}
 .memory-view-tab.active{background:var(--surface-elevated,var(--card,#fff));color:var(--accent,#8871a5);font-weight:600;box-shadow:0 2px 8px rgba(56,39,59,.08)}

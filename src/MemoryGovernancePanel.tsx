@@ -145,8 +145,8 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, showViews 
     <details className="memory-create-fold">
       <summary>手动新增记忆（直接生效）</summary>
     <form className="tool-dash-memory-create" onSubmit={e => void create(e)}>
-      <input required maxLength={120} value={draft.title} onChange={e => setDraft(old => ({ ...old, title: e.target.value }))} placeholder="记忆标题，例如：我们决定周六去看展" aria-label="记忆标题" />
-      <textarea required rows={2} maxLength={4000} value={draft.content} onChange={e => setDraft(old => ({ ...old, content: e.target.value }))} placeholder="值得长期记住的事实、约定或偏好" aria-label="记忆内容" />
+      <input required maxLength={120} value={draft.title} onChange={e => setDraft(old => ({ ...old, title: e.target.value }))} placeholder="输入记忆标题" aria-label="记忆标题" />
+      <textarea required rows={2} maxLength={4000} value={draft.content} onChange={e => setDraft(old => ({ ...old, content: e.target.value }))} placeholder="输入记忆内容" aria-label="记忆内容" />
       <div className="tool-dash-memory-create-row">
         <input value={draft.keywords} onChange={e => setDraft(old => ({ ...old, keywords: e.target.value }))} placeholder="召回关键词，逗号分隔" aria-label="召回关键词" />
         <SoftSelect ariaLabel="分类" value={draft.category} onChange={value => setDraft(old => ({ ...old, category: value }))} options={CATEGORIES.map(category => ({ value: category, label: category }))}/>

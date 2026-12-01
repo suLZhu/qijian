@@ -161,7 +161,7 @@ function AutoOrganizeCard({ person }: { person: string }) {
     <label className="memory-auto-rules">整理规则（可选）
       <textarea rows={2} maxLength={500} value={shown.rules} disabled={!!busy}
         onChange={e => setEdited({ ...shown, rules: e.target.value })}
-        placeholder="例如：只记约定和偏好，不记日常寒暄；提到的人名一定要记。" />
+        placeholder="例如：优先记录约定和偏好" />
       <span>{shown.rules.length}/500</span>
     </label>
 
@@ -311,7 +311,7 @@ function LocalAutoCard({ person, personMessages, onRun }: {
 
     <label className="memory-auto-rules">整理规则（可选）
       <textarea rows={2} maxLength={500} value={cfg.rules} onChange={e => patch({ rules: e.target.value })}
-        placeholder="例如：只记约定和偏好，不记日常寒暄；提到的人名一定要记。" />
+        placeholder="例如：优先记录约定和偏好" />
       <span>{cfg.rules.length}/500</span>
     </label>
 

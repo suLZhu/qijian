@@ -81,20 +81,22 @@
 }
 .tool-dash-chip-row {
   display: flex;
-  gap: 8px;
-  overflow-x: auto;
+  gap: var(--filter-gap,8px);
+  flex-wrap: wrap;
+  min-width: 0;
+  overflow: visible;
   padding-bottom: 2px;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
 }
 .tool-dash-chip-row::-webkit-scrollbar { display: none; }
 .tool-dash-chip {
-  flex: 0 0 auto;
-  min-height: 40px;
-  padding: 0 16px;
-  border-radius: 999px;
-  border: 1px solid var(--line, #cbc0d3);
-  background: var(--field, #fcf9fd);
+  flex: 0 1 auto;
+  max-width: 100%;
+  box-sizing: border-box;
+  min-height: var(--filter-height,40px);
+  padding: var(--filter-padding,0 16px);
+  border-radius: var(--filter-radius,999px);
+  border: var(--filter-border,1px solid var(--line, #cbc0d3));
+  background: var(--filter-background,var(--field, #fcf9fd));
   color: var(--muted, #7b7183);
   font-size: 0.86em;
   cursor: pointer;

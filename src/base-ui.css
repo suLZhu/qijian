@@ -163,6 +163,8 @@ body.base-ui .qj-settings-page {
   --settings-tab-height:38px; --settings-tab-padding:10px;
   --settings-button-height:34px; --settings-button-padding:5px 10px;
   --settings-world-row-padding:7px 0;
+  --filter-gap:4px 10px; --filter-height:32px; --filter-padding:4px 2px;
+  --filter-radius:0; --filter-border:0; --filter-background:transparent;
 }
 body.base-ui .qj-row { min-height:46px; padding:6px 10px; }
 body.base-ui :is(.settings-form>label,.settings-form>.settings-form-row,.vendor-kelivo-provider-row,.vendor-model-card,.model-sheet-row,.memory-item,.app-lock-row) {
@@ -187,7 +189,7 @@ body.base-ui .memory-panel { gap:8px; }
 body.base-ui .memory-auto { gap:7px; padding-block:8px; }
 body.base-ui .memory-auto-fields { gap:8px; }
 body.base-ui .memory-auto-field { gap:3px; }
-body.base-ui .memory-auto-actions button { min-height:30px; padding:4px 10px; }
+body.base-ui .memory-auto-actions button { min-height:34px; padding:4px 8px; background:transparent; border:0; border-radius:0; color:#111; box-shadow:none; }
 body.base-ui .syscap-head { margin:4px 6px 7px; }
 body.base-ui .syscap-row { min-height:42px; padding:6px 2px; }
 body.base-ui .syscap-hint { padding:0 8px 6px; }
@@ -195,4 +197,11 @@ body.base-ui .syscap-item { border-color:#dedede; }
 body.base-ui .qj-settings-page :is(.vendor-kelivo-provider-row,.vendor-kelivo-added-row) { min-height:44px; }
 body.base-ui .qj-settings-page :is(.vendor-add-form .vendor-field input,.vendor-config-fields input) { min-height:34px; }
 body.base-ui .qj-settings-page :is(.backup-center,.tool-dashboard) { gap:8px; }
+body.base-ui .qj-settings-page .tool-dash-filters { min-width:0; padding:4px 0 !important; }
+body.base-ui .qj-settings-page .tool-dash-chip-row { width:100%; max-width:100%; box-sizing:border-box; }
+body.base-ui .qj-settings-page .tool-dash-chip { white-space:normal; line-height:1.3; overflow-wrap:anywhere; }
+body.base-ui .qj-settings-page .tool-dash-policy .tool-dash-chip { min-height:32px; padding:4px 2px; }
+body.base-ui .qj-settings-page .tool-dash-chip.active { font-weight:700; text-decoration:underline; text-underline-offset:4px; }
+body.base-ui .qj-settings-page .memory-view-switch { min-width:0; }
+body.base-ui .qj-settings-page .memory-view-tab { min-width:0; white-space:normal; }
 body.base-ui .qj-settings-page :is(.world-editor-grid,.world-editor-main,.world-editor-side) { gap:8px; }
