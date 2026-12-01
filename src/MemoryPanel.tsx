@@ -114,7 +114,7 @@ function AutoOrganizeCard({ person }: { person: string }) {
     <div className="memory-auto-head">
       <div>
         <b>自动整理</b>
-        <small>每 5 分钟检查一次：轮数、字数、天数任一满足，就让助手把新对话整理成记忆。</small>
+        <small>每 5 分钟检查一次，满足任一条件时整理。</small>
       </div>
       <label className="memory-auto-switch">
         <span className="memory-auto-state">{status.enabled ? '已开启' : '已关闭'}</span>
@@ -148,7 +148,7 @@ function AutoOrganizeCard({ person }: { person: string }) {
     <label className="memory-auto-option">
       <span className="memory-auto-option-text">
         <b>整理后自动生效</b>
-        <small>打开后，整理出的记忆直接生效、不再逐条确认；仍可在下面归档或拒绝。</small>
+        <small>整理后直接生效，仍可归档或拒绝。</small>
       </span>
       <span className="memory-auto-switch">
         <span className="memory-auto-state">{shown.autoConfirm ? '已开启' : '已关闭'}</span>
@@ -196,7 +196,7 @@ function MemoryModelCard({ person, options }: { person: string; options: { vendo
     <div className="memory-auto-head">
       <div>
         <b>记忆模型</b>
-        <small>整理和向量可以各用各的模型，不必跟聊天模型挤在一起。整理留空＝跟随聊天模型；向量留空＝不做语义检索，退回关键词。</small>
+        <small>整理默认跟随聊天模型；未选向量模型时使用关键词检索。</small>
       </div>
     </div>
     {notice && <p className="tool-dash-note" role="status">{notice}</p>}
@@ -209,13 +209,13 @@ function MemoryModelCard({ person, options }: { person: string; options: { vendo
     <div className="memory-auto-fields memory-model-fields">
       <label className="memory-auto-field">向量模型
         <SoftSelect ariaLabel="向量模型" value={encode(models.embed)} onChange={value => setModels(old => ({ ...old, embed: decode(value) }))} options={[{ value: '', label: '不使用向量' }, ...picks]} />
-        <span>写入记忆时算 embedding，聊天召回按相似度排序</span>
+        <span>用于按语义检索记忆</span>
       </label>
     </div>
     <div className="memory-auto-actions">
       <button type="button" onClick={() => { writeMemoryModels(models,person); setNotice('记忆模型已保存。') }}>保存模型设置</button>
     </div>
-    <p className="tool-dash-note">向量模型要供应商提供 OpenAI 兼容的 <code>/v1/embeddings</code>，并且先在该供应商的「模型」里加上它（例如 text-embedding-3-small）才能选到；不支持的供应商会自动退回关键词匹配，记忆本身照常保存。</p>
+    <p className="tool-dash-note">需添加支持 <code>/v1/embeddings</code> 的模型；不支持时使用关键词匹配。</p>
   </section>
 }
 
@@ -344,7 +344,7 @@ export function MemoryPanel({ person, personLabel, onJumpToSource, personMessage
   return <div className="memory-panel">
     <header className="memory-panel-head">
       <h3>{personLabel ? personLabel + ' 的记忆' : '记忆面板'}</h3>
-      <p>助手记下来的事默认先进候选区；打开「整理后自动生效」后会直接进入记忆库。你随时可以归档或拒绝，拒绝过的内容会留下墓碑，不会再被重复提议。</p>
+      <p>新记忆默认进入候选区；可设置自动生效、归档或拒绝。</p>
     </header>
     {isLocalMode() && !!modelOptions?.length && <MemoryModelCard person={person} options={modelOptions} />}
     {isLocalMode()

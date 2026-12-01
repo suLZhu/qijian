@@ -92,7 +92,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, showViews 
 
   return <section className="tool-dash-memory" aria-label="记忆治理">
     <header className="tool-dash-runs-head">
-      <div><b>记忆治理</b><small>{hint || '助手提议的记忆进候选区（自动整理可在上方设为直接生效）；拒绝会留墓碑，同样的内容不会再被提议。'}</small></div>
+      <div><b>记忆治理</b><small>{hint || '助手提议的记忆默认进入候选区。'}</small></div>
       <div className="tool-dash-runs-actions">
         {onTidy && records.length > 0 && <button type="button" className="tool-dash-refresh" disabled={tidying || !!busy} onClick={() => void tidy()}>{tidying ? '整理中…' : 'AI 整理'}</button>}
         <button type="button" className="tool-dash-refresh" onClick={() => void refresh()}>刷新</button>
@@ -108,7 +108,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, showViews 
         aria-pressed={filter === option.key} onClick={() => setFilter(option.key)}>{option.text}</button>)}
     </div>
     {records.length === 0
-      ? <p className="tool-dash-note">还没有记忆记录。助手在对话中调用 memory_add 提议、或你手动新增后，会出现在这里。</p>
+      ? <p className="tool-dash-note">还没有记忆记录。</p>
       : visible.length === 0
       ? <p className="memory-view-empty">这个筛选下还没有记忆。</p>
       : view !== 'list' && showViews
