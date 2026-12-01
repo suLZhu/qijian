@@ -174,4 +174,13 @@ body.base-ui .chat-display-preview .cdp-bubble.me { background:#ededed !importan
 body.base-ui :is(.settings-detail,.vendor-center,.memory-panel) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),select,.soft-select-trigger) {
   min-height:34px; padding:5px 9px !important; border-color:#dedede !important;
 }
-body.base-ui :is(.memory-auto,.memory-models,.tool-dash-memory) { margin-block:6px; }
+body.base-ui :is(.memory-auto,.memory-models,.tool-dash-memory) { margin-block:4px; }
+body.base-ui .memory-panel { gap:8px; }
+body.base-ui .memory-auto { gap:7px; padding-block:8px; }
+body.base-ui .memory-auto-fields { gap:8px; }
+body.base-ui .memory-auto-field { gap:3px; }
+body.base-ui .memory-auto-actions button { min-height:30px; padding:4px 10px; }
+body.base-ui .syscap-head { margin:4px 6px 7px; }
+body.base-ui .syscap-row { min-height:42px; padding:6px 2px; }
+body.base-ui .syscap-hint { padding:0 8px 6px; }
+body.base-ui .syscap-item { border-color:#dedede; }
