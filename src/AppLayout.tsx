@@ -339,7 +339,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         })}
         <RoomWidgets key={person} person={person}/>
       </div>}
-      {view === 'settings' && <div className="qj-page">
+      {view === 'settings' && <div className="qj-page qj-settings-page">
         <Suspense fallback={<p role="status">正在加载设置…</p>}>{section ? <>
           {
             section === '安卓原生设置' ? props.renderSystem?.() :

@@ -156,14 +156,14 @@
 .qj-chat[data-bubble='outlined'] .qj-message-content>p,.qj-chat[data-bubble='outlined'] .qj-message-content>.rich-text{background:none;border:1px solid var(--qj-line)}
 .qj-chat[data-bubble='image'] .qj-message-content>p,.qj-chat[data-bubble='image'] .qj-message-content>.rich-text{background-image:var(--qj-bubble-image);background-size:100% 100%}
 
-.qj-settings-assistant{display:flex;align-items:center;gap:16px;min-height:64px;padding:10px 2px;margin-bottom:12px;border-bottom:1px solid var(--qj-line)}
+.qj-settings-assistant{display:flex;align-items:center;gap:12px;min-height:var(--settings-assistant-height,64px);padding:var(--settings-assistant-padding,10px 2px);margin-bottom:var(--settings-section-gap,12px);border-bottom:1px solid var(--qj-line)}
 .qj-settings-assistant>span{flex:none;white-space:nowrap;font-size:13px;font-weight:600}
 .qj-settings-assistant>.soft-select{flex:1;min-width:0}
 
 /* 设置分组的二级页面横向切换，助手选择只出现在按助手配置的内容中。 */
-.qj-settings-tabs{display:flex;align-items:stretch;gap:4px;overflow-x:auto;overscroll-behavior-x:contain;scroll-behavior:smooth;border-bottom:1px solid var(--qj-line);margin:0 0 18px;scrollbar-width:none}
+.qj-settings-tabs{display:flex;align-items:stretch;gap:4px;overflow-x:auto;overscroll-behavior-x:contain;scroll-behavior:smooth;border-bottom:1px solid var(--qj-line);margin:0 0 var(--settings-tabs-gap,18px);scrollbar-width:none}
 .qj-settings-tabs::-webkit-scrollbar{display:none}
-.qj-settings-tabs button{flex:0 0 auto;min-height:48px;padding:0 14px;background:transparent;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--qj-muted);font:inherit;white-space:nowrap;cursor:pointer;transition:color var(--interaction-duration,.16s) ease,border-color var(--interaction-duration,.16s) ease}
+.qj-settings-tabs button{flex:0 0 auto;min-height:var(--settings-tab-height,48px);padding:0 var(--settings-tab-padding,14px);background:transparent;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--qj-muted);font:inherit;white-space:nowrap;cursor:pointer;transition:color var(--interaction-duration,.16s) ease,border-color var(--interaction-duration,.16s) ease}
 .qj-settings-tabs button.active{border-bottom-color:var(--qj-accent);color:var(--qj-ink);font-weight:600}
 .qj-settings-tabs button:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
 /* 助手资料由头像进入，姓名区域单独进入聊天。 */

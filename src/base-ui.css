@@ -156,6 +156,14 @@ body.base-ui .theme-radius-preview :is(button,span) {
 
 /* 默认界面密度与中性色；美化包启用时不适用。 */
 body.base-ui .qj-page { padding:11px 14px 24px; }
+body.base-ui .qj-settings-page {
+  --settings-row-height:44px; --settings-row-padding:6px 2px;
+  --settings-assistant-height:48px; --settings-assistant-padding:6px 2px;
+  --settings-section-gap:8px; --settings-tabs-gap:8px;
+  --settings-tab-height:38px; --settings-tab-padding:10px;
+  --settings-button-height:34px; --settings-button-padding:5px 10px;
+  --settings-world-row-padding:7px 0;
+}
 body.base-ui .qj-row { min-height:46px; padding:6px 10px; }
 body.base-ui :is(.settings-form>label,.settings-form>.settings-form-row,.vendor-kelivo-provider-row,.vendor-model-card,.model-sheet-row,.memory-item,.app-lock-row) {
   padding:6px 8px !important; border-color:#dedede !important; box-shadow:none !important;
@@ -184,3 +192,7 @@ body.base-ui .syscap-head { margin:4px 6px 7px; }
 body.base-ui .syscap-row { min-height:42px; padding:6px 2px; }
 body.base-ui .syscap-hint { padding:0 8px 6px; }
 body.base-ui .syscap-item { border-color:#dedede; }
+body.base-ui .qj-settings-page :is(.vendor-kelivo-provider-row,.vendor-kelivo-added-row) { min-height:44px; }
+body.base-ui .qj-settings-page :is(.vendor-add-form .vendor-field input,.vendor-config-fields input) { min-height:34px; }
+body.base-ui .qj-settings-page :is(.backup-center,.tool-dashboard) { gap:8px; }
+body.base-ui .qj-settings-page :is(.world-editor-grid,.world-editor-main,.world-editor-side) { gap:8px; }
