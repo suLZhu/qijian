@@ -60,8 +60,8 @@ export function themeStyle(p:ThemePrefs):Record<string,string>{
  // green / red family so the sidebar, entertainment room, dashboard and chat never
  // drift into different purples. Night theme keeps the same meanings with lighter ink.
  const lightSemantics:Record<string,string>={
-  '--accent-soft':'#ede7f4',
-  '--running':'#7a71b5','--running-soft':'#e8e3f6',
+  '--accent-soft':p.theme==='lavender'?'#f2f2f2':'#ede7f4',
+  '--running':p.theme==='lavender'?'#333333':'#7a71b5','--running-soft':p.theme==='lavender'?'#f2f2f2':'#e8e3f6',
   '--ok':'#4f7d62','--ok-soft':'#dcecdf',
   '--danger':'#ac5f68','--danger-soft':'#f4dee1','--warning':'#a87935','--warning-soft':'#f4e8d2',
   '--shadow-card':'none',
@@ -109,8 +109,8 @@ export function themeStyle(p:ThemePrefs):Record<string,string>{
  }
  // 每套主题都给出完整语义色；新增 Liquid / Soft / Paper / Aurora / OLED 时只需替换这一层。
  const themes:Record<ThemeId,Record<string,string>>={
-  // 薄雾 Mist：奶灰页面、白色 surface、低饱和薰衣草强调、极淡灰紫描边。
-  lavender:{'--accent-contrast':'#ffffff','--page-bg':'#ffffff','--surface':'#ffffff','--surface-elevated':'#ffffff','--card':'#ffffff','--field':'#ffffff','--line':'#111111','--divider':'#111111','--border-subtle':'#111111','--muted':'#8b8494','--ink':'#302c37','--text-primary':'#302c37','--text-secondary':'#8b8494','--accent':'#8a79aa','--primary':'#8a79aa','--primary-soft':'#ede7f4','--user-bubble':'#e9e1f3','--assistant-bubble':'#f8f6fa','--bubble-user':'#e9e1f3','--bubble-assistant':'#f8f6fa'},
+  // 默认外观：白底与黑白灰语义色；美化包仍可覆盖这些颜色。
+  lavender:{'--accent-contrast':'#ffffff','--page-bg':'#ffffff','--surface':'#ffffff','--surface-elevated':'#ffffff','--card':'#ffffff','--field':'#f4f4f4','--line':'#111111','--divider':'#111111','--border-subtle':'#111111','--muted':'#888888','--ink':'#111111','--text-primary':'#111111','--text-secondary':'#888888','--accent':'#111111','--primary':'#111111','--primary-soft':'#f2f2f2','--user-bubble':'#ededed','--assistant-bubble':'#f6f6f6','--bubble-user':'#ededed','--bubble-assistant':'#f6f6f6'},
   paper:{'--accent-contrast':'#ffffff','--page-bg':'#ded6c9','--surface':'#f5f0e6','--surface-elevated':'#fffdf9','--card':'#eee8dc','--field':'#faf6ef','--line':'#ddd5c7','--divider':'#e6ded1','--border-subtle':'#e6ded1','--muted':'#81786d','--ink':'#403b35','--text-primary':'#403b35','--text-secondary':'#81786d','--accent':'#9b7b64','--primary':'#9b7b64','--primary-soft':'#ede3d5','--user-bubble':'#e7dfd1','--assistant-bubble':'#f6f1e7','--bubble-user':'#e7dfd1','--bubble-assistant':'#f6f1e7'},
   forest:{'--accent-contrast':'#ffffff','--page-bg':'#dbe5dd','--surface':'#f0f5ef','--surface-elevated':'#ffffff','--card':'#dce9df','--field':'#f9fcf9','--line':'#d3e2d6','--divider':'#e0ebe2','--border-subtle':'#e0ebe2','--muted':'#667a6a','--ink':'#334a3a','--text-primary':'#334a3a','--text-secondary':'#667a6a','--accent':'#4e7863','--primary':'#4e7863','--primary-soft':'#dcecdf','--user-bubble':'#d4e8d9','--assistant-bubble':'#f1f7f2','--bubble-user':'#d4e8d9','--bubble-assistant':'#f1f7f2'},
   night:{'--accent-contrast':'#1b1a25','--page-bg':'#171b27','--surface':'#222735','--surface-elevated':'#2b3142','--card':'#333a4e','--field':'#2c3344','--line':'#414a61','--divider':'#3a4358','--border-subtle':'#3a4358','--muted':'#b6b6c9','--ink':'#f0eef7','--text-primary':'#f0eef7','--text-secondary':'#b6b6c9','--accent':'#a8a3d9','--primary':'#a8a3d9','--primary-soft':'#343049','--user-bubble':'#444668','--assistant-bubble':'#2c3344','--bubble-user':'#444668','--bubble-assistant':'#2c3344'}
