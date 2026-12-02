@@ -4,7 +4,7 @@ export function memorySourceWindow(record, person, conversations, before = 1, af
   const conversation = conversations.find(item => item.id === sessionId)
   const ids = new Set([record.source?.startMessageId,record.source?.endMessageId,...(record.sourceMessageIds || [])].filter(Boolean))
   if (!conversation || !ids.size) return null
-  const messages = conversation.messages
+  const messages = conversation.messages.filter(message=>!message.nonFactual)
   const first = messages.findIndex(message => ids.has(message.id))
   if (first < 0) return null
   let last = first

@@ -1,0 +1,89 @@
+import { useEffect, useState } from 'react'
+import { editDreamTrait, readDreamDashboard, type DreamDashboard, type ProfileTrait } from './dreamStore.mjs'
+import { DREAM_UPDATED } from './dreamRunner.mjs'
+import type { MemorySourceConversation } from './memorySource.mjs'
+import { chooseDialog, confirmDialog } from './uiDialog'
+
+const modeLabel = {full:'完整模式',basic:'基础模式',offline:'离线保底模式'}
+const subjects = {user:'用户动态画像',assistant:'助手关系成长',relationship:'相处潜规则'}
+const status = {candidate:'待确认',confirmed:'已确认',superseded:'已修订'}
+const jobs = {queued:'待补跑',running:'运行中',success:'已完成'}
+
+export function DreamPanel({person,conversations=[],onRun,diagnostic=false}:{
+  person:string;conversations?:MemorySourceConversation[];onRun?:()=>Promise<unknown>;diagnostic?:boolean
+}) {
+  const [data,setData]=useState<DreamDashboard|null>(null)
+  const [error,setError]=useState('')
+  const [busy,setBusy]=useState(false)
+  useEffect(()=>{
+    let alive=true
+    const refresh=()=>void readDreamDashboard(person).then(value=>{if(alive)setData(value)}).catch(()=>{
+      if(alive)setError('读取记忆整理状态失败')
+    })
+    const changed=(event:Event)=>{if((event as CustomEvent).detail===person)refresh()}
+    window.addEventListener(DREAM_UPDATED,changed)
+    refresh()
+    return ()=>{alive=false; window.removeEventListener(DREAM_UPDATED,changed)}
+  },[person])
+  async function run(){
+    if(!onRun || busy)return
+    setBusy(true)
+    setError('')
+    try {
+      const result=await onRun()
+      setData(await readDreamDashboard(person))
+      if (!result) setError('本周期已处理、任务正在运行，或暂无可整理会话。')
+    } catch {setError('无法启动整理，请稍后重试。')}
+    finally {setBusy(false)}
+  }
+  async function update(trait:ProfileTrait,action:'confirm'|'correct'|'delete') {
+    let statement: string | undefined
+    if (action !== 'delete' && !trait.evidence.some(ref=>conversations.some(session=>session.id===ref.sessionId && session.messages.some(message=>message.id===ref.id)))) {
+      setError('来源原文不可查看，此条目无法确认或纠正。')
+      return
+    }
+    if (action === 'delete' && !await confirmDialog({title:'删除画像条目',message:'从画像中移除此项及其召回资格？',danger:true,confirmLabel:'删除'})) return
+    if (action === 'correct') {
+      const value = await chooseDialog({title:'纠正画像条目',message:trait.statement,hideConfirm:true,alternativeLabel:'保存纠正',inputLabel:'输入修订内容'})
+      if (typeof value !== 'string') return
+      statement=value
+    }
+    try {
+      if (!await editDreamTrait(person,{id:trait.id,subject:trait.subject,action,statement})) throw new Error()
+      setData(await readDreamDashboard(person))
+    } catch {setError('条目修改未保存，请检查内容与证据。')}
+  }
+  const latest=data?.jobs[0]
+  const latestMode=data?.jobs.find(job=>job.mode)?.mode
+  return <section className="memory-panel-section">
+    <h4>{diagnostic ? '做梦任务' : '做梦整理'}</h4>
+    <p role="status">{latestMode ? modeLabel[latestMode] : '等待检测运行模式'}{latest && ' · '+jobs[latest.status]}</p>
+    {latest?.reason && <p>{latest.reason}</p>}
+    {error && <p role="alert">{error}</p>}
+    {onRun && <button type="button" disabled={busy} onClick={()=>void run()}>{busy ? '整理中…' : '立即做梦整理'}</button>}
+    {latest?.counts && <p>合并 {latest.counts.merged} · 待观察 {latest.counts.observed} · 关联 {latest.counts.linked} · 摘要 {latest.summaryCount || 0}</p>}
+    {!!data?.relations.length && <details><summary>事实关联</summary><ul>{data.relations.map(row=><li key={row.id}>
+      {({merge:'已合并',observe:'疑似同一事件',link:'已关联'})[row.decision as 'merge'|'observe'|'link']} · 证据 {row.evidenceMessageIds.join('、')}
+    </li>)}</ul></details>}
+    {!diagnostic && data && <>
+      <details><summary>私密梦境回顾（{data.notes.length}）</summary>
+        {data.notes.map(note=><article key={note.id}><small>{new Date(note.createdAt).toLocaleString('zh-CN')} · 文学梦境</small><p>{note.monologue}</p><p>{note.summary}</p></article>)}
+      </details>
+      {Object.entries(subjects).map(([subject,title])=><details key={subject}><summary>{title}</summary>
+        {data.traits.filter(trait=>trait.subject===subject).map(trait=><article key={trait.id}>
+          <p>{trait.statement} · {status[trait.status]}</p>
+          <details><summary>来源证据（{trait.evidenceMessageIds.length}）</summary>
+            {trait.evidence.map(ref=>{
+              const session=conversations.find(item=>item.id===ref.sessionId)
+              const message=session?.messages.find(item=>item.id===ref.id)
+              return <p key={ref.id}>{ref.role==='user' ? '用户' : '助手'} · {message?.content || '原文当前不可用'}</p>
+            })}
+          </details>
+          {trait.status==='candidate' && <button type="button" onClick={()=>void update(trait,'confirm')}>确认</button>}
+          {trait.status!=='superseded' && <button type="button" onClick={()=>void update(trait,'correct')}>纠正</button>}
+          <button type="button" onClick={()=>void update(trait,'delete')}>删除</button>
+        </article>)}
+      </details>)}
+    </>}
+  </section>
+}

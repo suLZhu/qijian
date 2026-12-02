@@ -240,26 +240,29 @@ function searchLocalMemory({ person, query, exclude, limit = 5 }) {
   for (const rawKey of Object.keys(convs)) {
     if (toAssistantId(rawKey) !== person) continue
     const list = Array.isArray(convs[rawKey]) ? convs[rawKey] : []
-    for (const conversation of list.slice(0, 300)) {
+    for (const conversation of list) {
       if (!conversation || conversation.id === exclude || !Array.isArray(conversation.messages)) continue
       const title = String(conversation.title || '未命名会话').slice(0, 120)
-      conversation.messages.slice(0, 1200).forEach((message, index) => {
-        if (!message || (message.role !== 'user' && message.role !== 'assistant')) return
-        const content = typeof message.content === 'string' ? message.content.trim().slice(0, 5000) : ''
+      conversation.messages.forEach((message, index) => {
+        if (!message || message.nonFactual || (message.role !== 'user' && message.role !== 'assistant')) return
+        const content = typeof message.content === 'string' ? message.content.trim() : ''
         if (content.length < 2) return
-        rows.push({ conversationId: conversation.id, title, messageIndex: index, role: message.role, content })
+        const normalized = content.toLowerCase()
+        const position = terms.map(term=>normalized.indexOf(term.toLowerCase())).filter(index=>index>=0).sort((a,b)=>a-b)[0]
+        if (position === undefined) return
+        rows.push({ conversationId: conversation.id, title, messageIndex: index, role: message.role, content, position })
       })
     }
   }
   // 后出现的会话/消息（更近）排前面；打分使用稳定排序保持该次序。
   rows.reverse()
   const scored = rows
-    .map(r => ({ ...r, score: terms.reduce((n, t) => n + (r.content.includes(t) ? 1 : 0), 0) }))
+    .map(r => ({ ...r, score: terms.reduce((n, t) => n + (r.content.toLowerCase().includes(t.toLowerCase()) ? 1 : 0), 0) }))
     .filter(r => r.score > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, Math.min(30, Math.max(1, limit * 6)))
   return scored
-    .map(r => ({ ...r, content: r.content.slice(0, 700) }))
+    .map(({position,...row}) => ({ ...row, content: row.content.slice(Math.max(0,position-160),Math.max(0,position-160)+700) }))
     .sort((a, b) => b.score - a.score)
     .slice(0, limit)
 }

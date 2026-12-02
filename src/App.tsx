@@ -1,3 +1,7 @@
+import { DreamPanel } from './DreamPanel'
+import { DREAM_UPDATED, runDreamJob } from './dreamRunner.mjs'
+import { collectDreamEvidence, isDreamQuery, proceduralContext } from './dreamRules.mjs'
+import { readDreamDashboard } from './dreamStore.mjs'
 import { classifyTurnEmotion } from './emotionState.mjs'
 import { EMOTION_UPDATED, readLatestEmotion, saveTurnEmotion } from './emotionStore.mjs'
 import { readChatAttachment } from './chatAttachment'
@@ -141,7 +145,7 @@ function alignCardNames(cards:Record<string,CharacterCard>|null|undefined, names
 type Tool = '人物设置' | '世界书' | '记忆面板' | '工作流' | '自主生活' | 'MCP' | '模型设置' | 'SKILL 技能库' | '角色外观' | '工具调用看板' | '助手档案'
 type MessageAttachment = { name: string; type: string; size: number; preview?: string; dataUrl?: string; textContent?: string; assetId?: string }
 type TokenUsage = { rounds?: LedgerRound[]; at?: string; model?: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; cacheReadTokens?: number; elapsedMs?: number; preflightMs?: number; firstTokenMs?: number; streamMs?: number; tokensPerSecond?: number }
-type ChatMessage = { role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string }
+type ChatMessage = { nonFactual?:boolean; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string }
 type Conversation = { archived?:boolean; id:string; title:string; messages:ChatMessage[]; updatedAt:string; summary?:string; summaryThroughId?:string; summaryThrough?:number; summaryAt?:string; summaryKind?:'excerpt' }
 
 async function fetchWithSoftTimeout(input:string, init:RequestInit, timeoutMs:number, parentSignal?:AbortSignal):Promise<Response>{
@@ -1253,6 +1257,34 @@ export default function App() {
   // 正在进行的模型请求：删除「正在生成」的助手消息时中止它；回写全部按 id 匹配，
   //   消息删除后天然无处可写，绝不会删除后又重新出现。
   const sendAbortRef = useRef<Record<string,{ id: string; controller: AbortController }>>({})
+  const dreamTick = useRef<()=>Promise<void>>(async()=>{})
+  const lastDreamActivity = useRef<Record<string,number>>({})
+  const dreamActive = useRef(new Set<string>())
+  useEffect(()=>{
+    let running=false
+    const tick=async()=>{
+      if (running || !isLocalMode()) return
+      running=true
+      try { await dreamTick.current() } catch { /* persisted jobs are retried after their lease */ }
+      finally { running=false }
+    }
+    const run=()=>void tick()
+    const timer=window.setInterval(run,30000)
+    window.addEventListener('online',run)
+    document.addEventListener('visibilitychange',run)
+    run()
+    return ()=>{window.clearInterval(timer);window.removeEventListener('online',run);document.removeEventListener('visibilitychange',run)}
+  },[])
+  useEffect(()=>{
+    dreamTick.current=async()=>{
+      for (const assistant of assistants) {
+        if (!isLocalMode()) return
+        if (Object.keys(sendAbortRef.current).some(key=>key.startsWith('['+JSON.stringify(assistant.id)+','))) continue
+        await runAssistantDream(assistant.id,false)
+      }
+    }
+  })
+
   async function send(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage }; pendingId?: string; preserveDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; onAnswer?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string } } = {}): Promise<'ok'|'fail'|'noop'> {
     const text = textInput.trim()
     const target = options.assistantId ?? person
@@ -1329,7 +1361,8 @@ export default function App() {
     const attachmentLabel = attachments.length ? '\n[附件：'+attachments.map(a=>a.name).join('、')+']' : ''
     // 气泡里只显示用户输入的文字；动态时间上下文由服务端在每次模型请求前
     // 实时生成并作为独立 system 消息注入，前端不再附带任何本地上下文。
-    const userMessage: ChatMessage = {id:pendingUserId || crypto.randomUUID(),at:new Date().toISOString(),role:'user',content:text,attachments:attachments.map(a=>({...a,preview:a.preview||a.dataUrl,dataUrl:undefined}))}
+    const asksForDream = isLocalMode() && isDreamQuery(text)
+    const userMessage: ChatMessage = {nonFactual:asksForDream || undefined,id:pendingUserId || crypto.randomUUID(),at:new Date().toISOString(),role:'user',content:text,attachments:attachments.map(a=>({...a,preview:a.preview||a.dataUrl,dataUrl:undefined}))}
     // 工具调用事件绑定：一次 send() = 一个 runId；助手消息带 id，调用卡片按 messageId 挂到消息下方。
     // 重新生成复用原回复的 id：流式回写天然落在同一条消息上（= 覆盖旧回复，不新增第二版）。
     const regen = options.regenerate || null
@@ -1376,12 +1409,13 @@ export default function App() {
       ? prev.map(m=>m.id===assistantMessageId?{...m,content:'',usage:undefined}:m)
       : options.insertUser===false
         ? [...prev,{role:'assistant',at:new Date().toISOString(),content:'',id:assistantMessageId}]
-        : [...(pendingUserId ? prev.filter(m => m.id !== pendingUserId && m.id !== pendingReplyId) : prev),userMessage,{role:'assistant',at:new Date().toISOString(),content:'',id:assistantMessageId}],sendConversationId)
+        : [...(pendingUserId ? prev.filter(m => m.id !== pendingUserId && m.id !== pendingReplyId) : prev),userMessage,{role:'assistant',at:new Date().toISOString(),content:'',id:assistantMessageId,nonFactual:asksForDream || undefined}],sendConversationId)
     if(options.insertUser!==false)options.onUserAccepted?.()
     if(options.insertUser!==false && !options.preserveDraft)setDrafts(previous=>({...previous,[pendingScopeKey(target,sendConversationId)]:''}))
     setChatError('');sendingRef.current[sendScope]=true;setSendingScopes(prev=>({...prev,[sendScope]:true}));setGenerationStages(prev=>({...prev,[sendScope]:'preparing'}))
     // 进程被系统回收时靠这条标记恢复「上次未完成的生成」，不丢空白占位气泡。
     if (!options.agent) startGeneration(localStorage,{person:target,conversationId:sendConversationId,messageId:assistantMessageId},Date.now())
+    lastDreamActivity.current[target]=Date.now()
     genDebug('generation_started',{person:target,conversationId:sendConversationId,messageId:assistantMessageId})
     // Android: generation is a user-initiated long-running operation. Keep the app
     // in foreground-service priority while the existing JS stream/tool loop runs.
@@ -1401,15 +1435,30 @@ export default function App() {
     // because its recent messages are already provided verbatim below.
     // 注意：必须在气泡插入之后 await——否则用户消息要陪检索一起等云端往返。
     let recalledContext = ''
+    let dreamContext = ''
+    let recallLogged = false
     if (text.length >= 2 && options.agent?.allowMemorySearch !== false) {
       // 记忆相关请求是增强项，不得拖住普通聊天：并行发起，超过软超时就跳过。
       const memoryModelConfig = readMemoryModels(target)
       const localRecall = isLocalMode()
-      const [recallResponse, memoryRecords, queryEmotion] = await Promise.all([
+      const [recallResponse, memoryRecords, queryEmotion, dreamDashboard] = await Promise.all([
         fetchWithSoftTimeout('/api/memory/search?person='+encodeURIComponent(target)+'&q='+encodeURIComponent(text.slice(0,160))+'&exclude='+encodeURIComponent(sendConversationId||''), { credentials:'include' }, 900, abortController.signal).catch(()=>null),
         fetchMemoryRecordsWithin(target, localRecall ? undefined : 'active', {signal:abortController.signal, timeoutMs:900, recall:localRecall, includeEmbedding:!!memoryModelConfig.embed.model}).catch(()=>null),
         localRecall ? settleWithin(readLatestEmotion(target).catch(()=>null),200,null) : null,
+        localRecall ? settleWithin(readDreamDashboard(target).catch(()=>null),200,null) : null,
       ])
+      if (dreamDashboard) {
+        const existing = new Set(collectDreamEvidence(conversationsRef.current[target] || [],1000).map(ref=>JSON.stringify([ref.sessionId,ref.id])))
+        const usable = dreamDashboard.traits.filter(trait=>trait.evidence.every(ref=>existing.has(JSON.stringify([ref.sessionId,ref.id]))))
+        const rules = proceduralContext(usable,text)
+        if (rules.length) {
+          dreamContext = '【有证据的相处建议，仅供参考。当前明确拒绝、隐私、安全和边界始终优先】\n'+rules.map(rule=>rule.statement).join('\n')
+          genDebug('memory_procedure',{assistantId:target,ids:rules.map(rule=>rule.id),estimatedTokens:new TextEncoder().encode(dreamContext).length})
+        }
+        if (asksForDream && dreamDashboard.notes.length) {
+          dreamContext += '\n【以下是虚构的文学梦境，仅回答用户明确的梦境回顾，不当作现实经历】\n'+dreamDashboard.notes.slice(0,2).map(note=>note.monologue).join('\n')
+        }
+      }
       if (recallResponse?.ok) {
         try {
           const recallData = await recallResponse.json()
@@ -1436,6 +1485,7 @@ export default function App() {
             const parts = selected ? selected.hits.map(hit=>hit.content) :
               takeWithinBudget(rankMemoryRecords(list,text,queryVector,cosine,memoryModelConfig.embed.model).map(({record})=>renderMemory(record,false)),5000,1200)
             if (selected && !abortController.signal.aborted) {
+              recallLogged = true
               genDebug('memory_recall',{person:target,conversationId:sendConversationId, messageId:assistantMessageId,
                 estimatedTokens:selected.hits.length ? selected.tokens : new TextEncoder().encode(recalledContext).length,hits:selected.hits.map(hit=>({id:hit.record.id,channel:hit.channel,tier:hit.tier,cooldownPenalty:hit.penalty,tokens:hit.tokens,reason:hit.reason}))})
               if (selected.hits.length && isLocalMode()) void apiFetch('/api/memory/recall', {
@@ -1451,6 +1501,10 @@ export default function App() {
         } catch { /* optional memory parse/rank failure */ }
       }
     }
+    if (isLocalMode() && !recallLogged && !abortController.signal.aborted) genDebug('memory_recall',{
+      person:target,conversationId:sendConversationId,messageId:assistantMessageId,
+      hits:[],reason:recalledContext ? '本地原文关键词命中' : '无记忆命中',estimatedTokens:new TextEncoder().encode(recalledContext).length,
+    })
     let agentToolCalls = 0
     const usageRounds: LedgerRound[] = []
     const usageTotals:TokenUsage={promptTokens:0,completionTokens:0,cachedTokens:0,cacheReadTokens:0}
@@ -1467,7 +1521,7 @@ export default function App() {
       // 缓发 flush：把已显示的待发消息从历史里排除，随后合并成一条最终 user 消息——
       // 同一条消息绝不在请求里出现两次（气泡也不重复插入）。
       const queuedFilter=options.queuedIds?new Set(options.queuedIds):null
-      const priorHistory=queuedFilter?history.filter(m=>!(m&&m.id&&queuedFilter.has(m.id))):history
+      const priorHistory=history.filter(m=>(asksForDream || !m.nonFactual) && !(m.id && queuedFilter?.has(m.id)))
       // ── 上下文压缩 ──────────────────────────────────────────────
       // 早段仅生成有限摘录；未送入模型的原文仍留在会话中，可按当前话题检索。
       const activeConv=(conversations[target]||[]).find(c=>c.id===sendConversationId)
@@ -1552,6 +1606,7 @@ export default function App() {
         ...(contextSummary?[{role:'system',content:buildSummarySystemMessage(contextSummary,summaryCovered)}]:[]),
         ...(localRecallContext?[{role:'system',content:localRecallContext}]:[]),
         ...(recalledContext?[{role:'system',content:recalledContext}]:[]),
+        ...(dreamContext?[{role:'system',content:dreamContext}]:[]),
         ...historyWithWorld,
         {role:'user',content:currentContent},
       ]
@@ -1937,7 +1992,7 @@ export default function App() {
         if (options.pendingId || options.agent) throw new Error('模型没有返回可用回复，请确认后重试')
         updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:'（接口已响应，但没有收到文本内容。请检查模型名称、工具调用兼容性或接口的流式支持。）',usage:finalUsage}:m),sendConversationId)
       }
-      else if(finalUsage) updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,usage:finalUsage}:m),sendConversationId)
+      else if(finalUsage || asksForDream) updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,usage:finalUsage,nonFactual:asksForDream || undefined}:m),sendConversationId)
       // Ordinary replies now use the same deduplicated native notification path as
       // proactive/task messages. The decision layer suppresses it only while the
       // exact conversation is visibly open; background/lock-screen/other-chat gets it.
@@ -1945,13 +2000,23 @@ export default function App() {
         kind:'message', person:target, messageId:assistantMessageId,
         conversationId:sendConversationId, text:answer, at:Date.now(),
       });genDebug('conversation_write_completed',{person:target,conversationId:sendConversationId,messageId:assistantMessageId})}
+      lastDreamActivity.current[target]=Date.now()
       if (answer.trim() && sendConversationId && isLocalMode()) {
         const turnOrder = Math.max(Date.now(),emotionTurnOrder.current+1)
         emotionTurnOrder.current = turnOrder
         const controller = new AbortController()
         const timeout = window.setTimeout(()=>controller.abort(),15000)
         void classifyTurnEmotion({userText:text,assistantText:answer,signal:controller.signal,
-          request:(body,signal)=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'即时情绪标注',signal),
+          request:async(body,signal)=>{
+            const preferred=readMemoryModels(target).organize
+            if (preferred.model) {
+              try {
+                const response=await requestAuxiliaryModel(target,body,preferred,'即时情绪标注',signal)
+                if (response.ok) return response
+              } catch { /* try the main model */ }
+            }
+            return requestAuxiliaryModel(target,body,undefined,'即时情绪标注',signal)
+          },
         }).then(async state=>{
           if (!state || !isLocalMode() || !conversationsRef.current[target]?.some(conversation=>conversation.id === sendConversationId && conversation.messages.some(message=>message.id === assistantMessageId))) return
           if (await saveTurnEmotion({assistantId:target,sessionId:sendConversationId,assistantMessageId,turnOrder,state})) {
@@ -2143,6 +2208,31 @@ export default function App() {
 
   // P1-5：按需翻译 reasoning。与 send() 完全隔离——不写会话历史、不发通知、不自动触发。
   // 复用同一 /api/chat 代理与当前模型配置，但用 stream:false 取一次完整回复。
+  async function runAssistantDream(target:string,manual=true) {
+    if (!isLocalMode() || dreamActive.current.has(target)) return null
+    dreamActive.current.add(target)
+    const source=conversationsRef.current[target] || []
+    const models=readMemoryModels(target)
+    const vector=embeddingTarget(vendors,models.embed)
+    const latestMessage=collectDreamEvidence(source,1)[0]
+    try {
+      const result = await runDreamJob({person:target,conversations:source,manual,preferred:models.organize,
+        lastActivity:Math.max(lastDreamActivity.current[target] || 0,Date.parse(latestMessage?.at) || 0),
+        probeEmbedding:async()=>!!vector && Boolean(await settleWithin(embedText(vector,'栖间记忆向量检查').catch(()=>null),3000,null)),
+        request:(body,slot,trigger,signal)=>{
+          if (!isLocalMode()) throw new Error('连接模式已切换')
+          return requestAuxiliaryModel(target,body,slot,trigger,signal)
+        },
+        readCurrentEvidence:()=>isLocalMode() ? collectDreamEvidence(conversationsRef.current[target] || []) : [],
+      })
+      if (result) genDebug('dream_job',{assistantId:target,...result})
+      return result
+    } finally {
+      dreamActive.current.delete(target)
+      window.dispatchEvent(new CustomEvent(DREAM_UPDATED,{detail:target}))
+    }
+  }
+
   async function requestAuxiliaryModel(target: string, body: {stream:boolean; temperature?:number; messages:{role:string;content:string}[]}, preferred?: MemoryModelSlot, trigger = '辅助模型', signal?:AbortSignal): Promise<Response> {
     const base = resolveModelConfig(bindings[target]?.modelProfileId || defaultModelId || '', modelProfiles, modelConfig[target] || {endpoint:'',model:''})
     const chosen = preferred?.model ? vendors.find(v => v.id === preferred.vendorId && v.enabled !== false) : undefined
@@ -2493,6 +2583,7 @@ export default function App() {
       if(section==='听觉') return <HearingSettings key={target} vendors={vendors} person={target}/>
       if(section==='记忆管理') return <MemoryPanel key={target} person={target} personLabel={displayName(target)} personMessages={messages[target]||[]} sourceConversations={conversations[target]||[]}
         modelOptions={vendors.filter(v=>v.enabled!==false).flatMap(v=>v.models.map(m=>({vendorId:v.id,model:m.id,label:v.name+' · '+m.name})))}
+        onDream={()=>runAssistantDream(target)}
         onRunOrganize={cfg=>runLocalOrganize({person:target,conversationId:activeConversationIds[target]||'',messages:messages[target]||[],cfg,requestChat:body=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'记忆整理'),embedTarget:embeddingTarget(vendors,readMemoryModels(target).embed)})}
         onTidyMemories={records=>tidyMemoryLibrary({person:target,records,autoConfirm:readLocalAuto(target).autoConfirm,requestChat:body=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'记忆整理')})}/>
       if(section==='信息注入') return <><TimeZoneSettings timeZone={timeZone} setTimeZone={setTimeZone}/><SettingsInjection/></>
@@ -2500,7 +2591,7 @@ export default function App() {
       if(section==='可选云同步') return <><ApiBaseSettings onApplied={recheckAfterApiChange}/>{!isLocalMode()&&<button className="settings-logout" onClick={logout}>退出登录</button>}</>
       if(section==='AI 用量账本') return <UsageStats people={assistants.map(a=>a.id)} conversations={conversations} models={Object.fromEntries(assistants.map(a=>[a.id,resolveModelConfig(bindings[a.id]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[a.id]||{endpoint:'',model:''}).model]))} displayName={displayName}/>
       if(section==='关于栖间') return <><AppUpdateCard/><SettingsGuidePage/></>
-      if(section==='请求诊断') return <RequestDiagnostics/>
+      if(section==='请求诊断') return <RequestDiagnostics person={target}/>
       if(section==='缓存') return <WebCacheSettings/>
       return null
     }}
@@ -2927,9 +3018,9 @@ function WebCacheSettings() {
   </section>
 }
 
-function RequestDiagnostics() {
+function RequestDiagnostics({person}:{person:string}) {
   const [logs,setLogs]=useState(()=>loadDiagLogs(localStorage))
-  const [recalls,setRecalls]=useState(()=>getGenDebugLog().filter(entry=>entry.stage === 'memory_recall'))
+  const [recalls,setRecalls]=useState(()=>getGenDebugLog().filter(entry=>['memory_recall','memory_procedure','dream_job'].includes(entry.stage)))
   const [audit,setAudit]=useState('')
   useEffect(()=>{
     if (!isLocalMode()) return
@@ -2943,8 +3034,9 @@ function RequestDiagnostics() {
   },[])
   return <section className="maintenance-panel">
     <h3>模型请求记录</h3>
-    <button type="button" onClick={()=>{setLogs(loadDiagLogs(localStorage));setRecalls(getGenDebugLog().filter(entry=>entry.stage === 'memory_recall'))}}>刷新</button>
+    <button type="button" onClick={()=>{setLogs(loadDiagLogs(localStorage));setRecalls(getGenDebugLog().filter(entry=>['memory_recall','memory_procedure','dream_job'].includes(entry.stage)))}}>刷新</button>
     {!logs.length&&<p>暂无请求记录</p>}
+    {isLocalMode() && <DreamPanel key={person} person={person} diagnostic/>}
     {audit && <details><summary>本机记忆迁移对账</summary><pre>{audit}</pre></details>}
     {recalls.slice().reverse().map((entry,index)=><details key={entry.iso+'-'+index}>
       <summary>{entry.iso} · 记忆召回</summary><pre>{JSON.stringify(entry.detail,null,2)}</pre>

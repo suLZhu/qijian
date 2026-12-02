@@ -1,3 +1,4 @@
+import { DREAM_TABLES } from './dreamStore.mjs'
 import { warmupLocalMemory } from './memoryDatabase.mjs'
 import { MEMORY_SCOPE, memoryScope, memoryIdempotencyKey } from './memorySchema.mjs'
 import { normalizeEmotionState } from './emotionState.mjs'
@@ -58,10 +59,12 @@ export async function readLatestEmotion(assistantId, db, partition) {
 export async function exportEmotionMemorySnapshot(db) {
   db ??= await warmupLocalMemory()
   return new Promise((resolve,reject)=>{
-    const tx = db.transaction(['items','emotionStates'])
+    const tx = db.transaction(['items','emotionStates',...DREAM_TABLES])
     const memories = tx.objectStore('items').getAll()
     const emotions = tx.objectStore('emotionStates').getAll()
-    tx.oncomplete=()=>resolve({memories:memories.result,emotions:emotions.result})
+    const dreams = Object.fromEntries(DREAM_TABLES.map(name=>[name,tx.objectStore(name).getAll()]))
+    tx.oncomplete=()=>resolve({memories:memories.result,emotions:emotions.result,
+      dreams:Object.fromEntries(Object.entries(dreams).map(([name,read])=>[name,read.result]))})
     tx.onabort=()=>reject(tx.error || new Error('读取情绪备份失败'))
   })
 }

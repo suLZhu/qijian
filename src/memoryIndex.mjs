@@ -30,7 +30,7 @@ export function rebuildMemoryIndex(db, state) {
       if (typeof conversation?.id !== 'string' || !Array.isArray(conversation.messages)) continue
       const title = String(conversation.title || '未命名会话').slice(0, 120)
       for (const [index, message] of conversation.messages.entries()) {
-        if (!['user','assistant'].includes(message?.role)) continue
+        if (message?.nonFactual || !['user','assistant'].includes(message?.role)) continue
         const content = typeof message.content === 'string' ? message.content.trim() : ''
         if (content.length < 2) continue
         insert.run(person, conversation.id.slice(0, 120), title, index, message.role, content)

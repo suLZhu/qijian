@@ -1,3 +1,4 @@
+import { DreamPanel } from './DreamPanel'
 import type { MemorySourceConversation } from './memorySource.mjs'
 // 记忆面板：自动整理策略 + 待整理进度 + 候选/生效记忆的确认。
 //
@@ -333,7 +334,7 @@ function LocalAutoCard({ person, personMessages, onRun }: {
   </section>
 }
 
-export function MemoryPanel({ person, personLabel, onJumpToSource, personMessages, sourceConversations, modelOptions, onRunOrganize, onTidyMemories }: {
+export function MemoryPanel({ person, personLabel, onJumpToSource, personMessages, sourceConversations, modelOptions, onRunOrganize, onTidyMemories, onDream }: {
   person: string
   personLabel?: string
   onJumpToSource?: (conversationId: string, messageId?: string) => void
@@ -341,6 +342,7 @@ export function MemoryPanel({ person, personLabel, onJumpToSource, personMessage
   sourceConversations?: MemorySourceConversation[]
   modelOptions?: { vendorId: string; model: string; label: string }[]
   onRunOrganize?: (cfg: LocalAuto) => Promise<{ created: number; scanned: number; duplicate: number }>
+  onDream?: () => Promise<unknown>
   onTidyMemories?: (records: unknown[]) => Promise<{ created: number; archived: number; scanned: number }>
 }) {
   return <div className="memory-panel">
@@ -348,6 +350,7 @@ export function MemoryPanel({ person, personLabel, onJumpToSource, personMessage
       <h3>{personLabel ? personLabel + ' 的记忆' : '记忆面板'}</h3>
       <p>新记忆默认进入候选区；可设置自动生效、归档或拒绝。</p>
     </header>
+    {isLocalMode() && <DreamPanel person={person} conversations={sourceConversations} onRun={onDream}/>}
     {isLocalMode() && !!modelOptions?.length && <MemoryModelCard person={person} options={modelOptions} />}
     {isLocalMode()
       ? <LocalAutoCard key={person} person={person} personMessages={personMessages || []} onRun={onRunOrganize} />

@@ -41,7 +41,7 @@ export function UiDialogHost() {
       <div className="ui-dialog-actions">
         {!options.hideCancel && <button type="button" className="ui-dialog-cancel" onClick={() => resolveDialog(false)}>{options.cancelLabel || '取消'}</button>}
         {options.alternativeLabel && <button type="button" disabled={!!options.inputLabel && !input.trim()} onClick={()=>resolveDialog(options.inputLabel ? input.trim() : 'alternative')}>{options.alternativeLabel}</button>}
-        <button type="button" className={'ui-dialog-ok' + (options.danger ? ' danger' : '')} onClick={() => resolveDialog(true)}>{options.confirmLabel || '确定'}</button>
+        {!options.hideConfirm && <button type="button" className={'ui-dialog-ok' + (options.danger ? ' danger' : '')} onClick={() => resolveDialog(true)}>{options.confirmLabel || '确定'}</button>}
       </div>
     </div>
   </div>

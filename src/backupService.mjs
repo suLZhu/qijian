@@ -81,18 +81,20 @@ export async function buildBackupPayload(kindId, people, options = {}) {
   if (!localMode && (kindId === 'full' || kindId === 'chat')) server.attachments = await collectServerAttachments(fetchApi)
   if (new TextEncoder().encode(JSON.stringify(server)).length > 60 * 1024 * 1024) throw new Error('服务器数据超过单次恢复上限，请先备份服务器数据库')
   const local = collectBackupLocal(storage, kindId)
-  let emotionStates
+  let emotionStates, dreaming
   if (kind.serverMemory) {
     delete local[LEGACY_MEMORY_KEY]
     if (localMode) {
       const snapshot = await (options.collectMemorySnapshot || exportEmotionMemorySnapshot)()
       local[LEGACY_MEMORY_KEY] = JSON.stringify(snapshot.memories)
       emotionStates = snapshot.emotions
+      dreaming = snapshot.dreams
     }
   }
   const payload = makeBackupEnvelope(kindId, local, server)
   payload.data.storageMode = localMode ? 'local' : 'server'
   if (kindId === 'full' || kindId === 'chat') payload.data.indexed = await (options.collectIndexed || collectBackupIndexed)(kindId)
+  if (dreaming !== undefined) payload.data.dreaming = dreaming
   if (emotionStates !== undefined) payload.data.emotionStates = emotionStates
   return payload
 }

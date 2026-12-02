@@ -11,7 +11,7 @@ export function tierForMemory(record, now = Date.now()) {
 }
 
 export function eligibleForRecall(record) {
-  return !record.deletedAt && ['active', 'archived'].includes(record.lifecycle)
+  return !record.deletedAt && !record.nonFactual && !record.supersededBy && ['active', 'archived'].includes(record.lifecycle)
 }
 
 export function softArchiveMemory(record, now = Date.now()) {

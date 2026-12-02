@@ -7,7 +7,7 @@ const MARKER = 'legacy-migration-v1'
 export function openMemoryDatabase(indexed = globalThis.indexedDB) {
   if (!indexed) return Promise.reject(new Error('记忆数据库不可用'))
   return new Promise((resolve, reject) => {
-    const request = indexed.open(MEMORY_DATABASE, 3)
+    const request = indexed.open(MEMORY_DATABASE, 4)
     request.onupgradeneeded = event => {
       const db = request.result
       const tx = request.transaction
@@ -40,7 +40,14 @@ export function openMemoryDatabase(indexed = globalThis.indexedDB) {
           }
         }
       }
-      tx.objectStore('emotionStates').createIndex('scopeByTurn', [...MEMORY_SCOPE,'turnOrder'])
+      if (event.oldVersion < 3) tx.objectStore('emotionStates').createIndex('scopeByTurn', [...MEMORY_SCOPE,'turnOrder'])
+      if (event.oldVersion < 4) {
+        for (const name of ['dreamJobs','memoryRelations','procedures']) db.createObjectStore(name,{keyPath:[...MEMORY_SCOPE,'id']})
+        for (const name of ['dreamJobs','memoryRelations','procedures','dreamNotes','userProfiles','assistantProfiles']) {
+          if (!db.objectStoreNames.contains(name)) db.createObjectStore(name,{keyPath:[...MEMORY_SCOPE,'id']})
+          tx.objectStore(name).createIndex('scope', MEMORY_SCOPE)
+        }
+      }
     }
     let blocked = false
     request.onsuccess = () => {

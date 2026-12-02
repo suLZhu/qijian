@@ -254,7 +254,7 @@ export async function tidyMemoryLibrary({ person, records, requestChat, autoConf
 export async function runLocalOrganize({ person, conversationId = '', messages, requestChat, cfg, embedTarget }) {
   if (typeof requestChat !== 'function') throw new Error('尚未配置记忆整理模型')
   const startedAt = new Date().toISOString()
-  const list = (Array.isArray(messages) ? messages : []).filter(m => m && (m.role === 'user' || m.role === 'assistant') && messageText(m))
+  const list = (Array.isArray(messages) ? messages : []).filter(m => m && !m.nonFactual && (m.role === 'user' || m.role === 'assistant') && messageText(m))
   const since = cfg.lastRunAt ? new Date(cfg.lastRunAt).getTime() : 0
   const recent = list.filter(m => { const at = new Date(m.at || m.createdAt || 0).getTime() || 0; if (at > Date.now() + 60000) return false; if (!since) return true; return !!at && at > since }).slice(-60)
   if (!recent.length) return { created: 0, scanned: 0, duplicate: 0 }
