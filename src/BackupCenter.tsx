@@ -129,6 +129,7 @@ export function BackupCenter({ people, vendors, setVendors, setModelProfiles }: 
       local,
       markPending: needsRestoredSnapshotSync(local, kindId, restoreLocalMode, converted.crossMode),
       memoryBackup,
+      emotionBackup: restoreLocalMode && kind.serverMemory ? payload.data?.emotionStates : undefined,
       applyIndexed: () => applyBackupIndexed(kindId, prepared.indexed),
       syncServer: async () => {
         if (restoreLocalMode) return

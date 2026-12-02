@@ -1,0 +1,15 @@
+export type EmotionTag = '悸动' | '渴慕' | '撩拨' | '沉溺' | '偏爱' | '妒意' | '委屈' | '嗔怒' | '戏谑' | '雀跃' | '思念' | '平淡'
+export interface EmotionState {
+  primaryEmotion: EmotionTag
+  secondaryEmotion?: EmotionTag
+  emotionIntensity: 1 | 2 | 3 | 4 | 5
+  confidence?: number
+  innerPhrase: string
+}
+export type EmotionRequest = {stream:false;temperature:number;messages:{role:string;content:string}[]}
+export const EMOTION_TAGS: readonly EmotionTag[]
+export function cleanInnerPhrase(value:unknown):string
+export function normalizeEmotionState(value:unknown):EmotionState|null
+export function parseEmotionResponse(value:unknown):EmotionState|null
+export function buildEmotionRequest(userText:string,assistantText:string):EmotionRequest
+export function classifyTurnEmotion(input:{userText:string;assistantText:string;request:(body:EmotionRequest,signal?:AbortSignal)=>Promise<Response>;signal?:AbortSignal}):Promise<EmotionState|null>

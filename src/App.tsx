@@ -1,3 +1,5 @@
+import { classifyTurnEmotion } from './emotionState.mjs'
+import { EMOTION_UPDATED, readLatestEmotion, saveTurnEmotion } from './emotionStore.mjs'
 import { readChatAttachment } from './chatAttachment'
 const HearingSettings = lazy(() => import('./HearingSettings').then(module => ({ default: module.HearingSettings })))
 const UsageStats = lazy(() => import('./UsageStats').then(module => ({ default: module.UsageStats })))
@@ -348,6 +350,7 @@ export default function App() {
   },[customAssets.fontData,themePrefs.font])
   const [assistants, setAssistants] = useState<AssistantRecord[]>(() => applyDefaultDisplayNames(read<AssistantRecord[]>('ai-home.assistants', LEGACY_ASSISTANTS.map(a => ({...a, createdAt:'1970-01-01T00:00:00.000Z'})))))
   const displayName = (id: Person) => assistants.find(a => a.id === id)?.name || DEFAULT_DISPLAY_NAMES[id] || id
+  const emotionTurnOrder = useRef(0)
   const [person, setPerson] = useState<Person>(() => assistants[0]?.id || YWX)
   const [chatOpen, setChatOpen] = useState(false)
   const [openChatSignal, setOpenChatSignal] = useState(0)
@@ -1402,9 +1405,10 @@ export default function App() {
       // 记忆相关请求是增强项，不得拖住普通聊天：并行发起，超过软超时就跳过。
       const memoryModelConfig = readMemoryModels(target)
       const localRecall = isLocalMode()
-      const [recallResponse, memoryRecords] = await Promise.all([
+      const [recallResponse, memoryRecords, queryEmotion] = await Promise.all([
         fetchWithSoftTimeout('/api/memory/search?person='+encodeURIComponent(target)+'&q='+encodeURIComponent(text.slice(0,160))+'&exclude='+encodeURIComponent(sendConversationId||''), { credentials:'include' }, 900, abortController.signal).catch(()=>null),
         fetchMemoryRecordsWithin(target, localRecall ? undefined : 'active', {signal:abortController.signal, timeoutMs:900, recall:localRecall, includeEmbedding:!!memoryModelConfig.embed.model}).catch(()=>null),
+        localRecall ? settleWithin(readLatestEmotion(target).catch(()=>null),200,null) : null,
       ])
       if (recallResponse?.ok) {
         try {
@@ -1427,7 +1431,7 @@ export default function App() {
             }
             const selected = localRecall ? selectMemoryRecall(list,text,{
               vector:queryVector, cosine,model:memoryModelConfig.embed.model,sessionId:sendConversationId,
-              budget:4000, render:record=>renderMemory(record,true),
+              budget:4000, queryEmotion, render:record=>renderMemory(record,true),
             }) : null
             const parts = selected ? selected.hits.map(hit=>hit.content) :
               takeWithinBudget(rankMemoryRecords(list,text,queryVector,cosine,memoryModelConfig.embed.model).map(({record})=>renderMemory(record,false)),5000,1200)
@@ -1941,6 +1945,20 @@ export default function App() {
         kind:'message', person:target, messageId:assistantMessageId,
         conversationId:sendConversationId, text:answer, at:Date.now(),
       });genDebug('conversation_write_completed',{person:target,conversationId:sendConversationId,messageId:assistantMessageId})}
+      if (answer.trim() && sendConversationId && isLocalMode()) {
+        const turnOrder = Math.max(Date.now(),emotionTurnOrder.current+1)
+        emotionTurnOrder.current = turnOrder
+        const controller = new AbortController()
+        const timeout = window.setTimeout(()=>controller.abort(),15000)
+        void classifyTurnEmotion({userText:text,assistantText:answer,signal:controller.signal,
+          request:(body,signal)=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'即时情绪标注',signal),
+        }).then(async state=>{
+          if (!state || !isLocalMode() || !conversationsRef.current[target]?.some(conversation=>conversation.id === sendConversationId && conversation.messages.some(message=>message.id === assistantMessageId))) return
+          if (await saveTurnEmotion({assistantId:target,sessionId:sendConversationId,assistantMessageId,turnOrder,state})) {
+            window.dispatchEvent(new CustomEvent(EMOTION_UPDATED,{detail:target}))
+          }
+        }).catch(()=>{}).finally(()=>window.clearTimeout(timeout))
+      }
       options.agent?.onResult({ answer, usage: finalUsage, model: activeModel.model, rounds: usageRounds.length, toolCalls: agentToolCalls })
       if(answer)options.onAnswer?.(answer)
       genOutcome='ok'
@@ -2125,7 +2143,7 @@ export default function App() {
 
   // P1-5：按需翻译 reasoning。与 send() 完全隔离——不写会话历史、不发通知、不自动触发。
   // 复用同一 /api/chat 代理与当前模型配置，但用 stream:false 取一次完整回复。
-  async function requestAuxiliaryModel(target: string, body: {stream:boolean; temperature?:number; messages:{role:string;content:string}[]}, preferred?: MemoryModelSlot, trigger = '辅助模型'): Promise<Response> {
+  async function requestAuxiliaryModel(target: string, body: {stream:boolean; temperature?:number; messages:{role:string;content:string}[]}, preferred?: MemoryModelSlot, trigger = '辅助模型', signal?:AbortSignal): Promise<Response> {
     const base = resolveModelConfig(bindings[target]?.modelProfileId || defaultModelId || '', modelProfiles, modelConfig[target] || {endpoint:'',model:''})
     const chosen = preferred?.model ? vendors.find(v => v.id === preferred.vendorId && v.enabled !== false) : undefined
     if (preferred?.model && !chosen) throw new Error('记忆整理模型的供应商不存在或已停用。')
@@ -2144,7 +2162,7 @@ export default function App() {
     if (subscriptionProtocol && isLocalMode() && !nativeHttpStreamAvailable()) throw new Error('订阅模型需要 App 原生网络桥，请用最新 APK 或连接服务器。')
     if (!routeMode && !subscriptionProtocol && (!activeModel.endpoint.trim() || !activeModel.model.trim() || !activeApiKey.trim())) throw new Error('尚未配置可用的模型。')
     return observeAuxiliaryRequest({storage:localStorage,person:target,trigger,body,
-      request:()=>apiFetch('/api/chat',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({assistantId:target,endpoint:activeModel.endpoint.trim(),chatUrl:activeChatUrl,apiKey:activeApiKey.trim(),apiKeys:apiKeyCandidates,timeZone,body:{...body,model:activeModel.model.trim()},...(subscriptionProtocol?{subscriptionProtocol,subscriptionAccountId:access.accountId}:{}),...(!subscriptionProtocol&&!routeMode&&providerProtocolOf(activeVendor)?{providerProtocol:providerProtocolOf(activeVendor)}:{}),...(routeMode?{routes:routePlan}:{})})}),
+      request:()=>apiFetch('/api/chat',{method:'POST',signal,credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({assistantId:target,endpoint:activeModel.endpoint.trim(),chatUrl:activeChatUrl,apiKey:activeApiKey.trim(),apiKeys:apiKeyCandidates,timeZone,body:{...body,model:activeModel.model.trim()},...(subscriptionProtocol?{subscriptionProtocol,subscriptionAccountId:access.accountId}:{}),...(!subscriptionProtocol&&!routeMode&&providerProtocolOf(activeVendor)?{providerProtocol:providerProtocolOf(activeVendor)}:{}),...(routeMode?{routes:routePlan}:{})})}),
       identify:response=>{
         const used = response.headers.get('X-Route-Used') || ''
         const route = routePlan.find(r=>r.routeId===used)
@@ -2386,6 +2404,7 @@ export default function App() {
     openChatSignal={openChatSignal}
     onViewChange={onLayoutViewChange}
     assistants={assistants.map(a=>({id:a.id,name:a.name,avatar:characters[a.id]?.avatar||''}))}
+    showAssistantEmotion={isLocalMode()}
     userAvatar={userSettings[person]?.avatar||''}
     userName={roomName}
     onRenameConversation={(id,title)=>setConversations(old=>({...old,[person]:(old[person]||[]).map(c=>c.id===id?{...c,title}:c)}))}

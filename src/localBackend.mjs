@@ -1,3 +1,4 @@
+import { emotionTurnId } from './emotionStore.mjs'
 import { memoryIdempotencyKey, memoryKey, normalizeMemory, reviseMemory } from './memorySchema.mjs'
 import { eligibleForRecall, recordMemoryRecall, softArchiveMemory, tierForMemory } from './memoryActivity.mjs'
 import { memoryMigrationAudit, memoryTransaction } from './memoryDatabase.mjs'
@@ -760,9 +761,10 @@ export async function localHandle(path, init) {
       const write = b.asyncWrite
       const idempotencyKey = write && memoryIdempotencyKey(write.sessionId,write.assistantMessageId,write.taskType)
       const writeOrdinal = write?.ordinal
+      const emotionId = emotionTurnId(b.sourceConversationId,Object.hasOwn(b,'emotionAssistantMessageId') ? b.emotionAssistantMessageId : write?.assistantMessageId)
       if (write && (!idempotencyKey || !Number.isSafeInteger(writeOrdinal) || writeOrdinal < 0 || writeOrdinal > 40 || write.sessionId !== b.sourceConversationId)) return json(400,{error:'异步记忆写入标识无效'})
       const writeControl = idempotencyKey ? 'write:'+idempotencyKey+':'+writeOrdinal : undefined
-      return await memoryTransaction(person, (all, store, controls) => {
+      return await memoryTransaction(person, (all, store, controls, saveControl, emotion) => {
         if (controls.has(sourceControl)) return json(409,{error:'来源会话已删除，记忆未写入'})
         if (controls.has(writeControl)) return json(200,{duplicate:true,destroyed:true})
         const duplicate = all.find(r => idempotencyKey ? r.idempotencyKey === idempotencyKey && r.writeOrdinal === writeOrdinal : r.title === title && r.content === content)
@@ -791,6 +793,8 @@ export async function localHandle(path, init) {
         const item = normalizeMemory({
           ...record,
           ...(idempotencyKey ? {idempotencyKey,writeOrdinal} : {}),
+          ...(emotionId ? {emotionTurnId:emotionId} : {}),
+          ...(emotion ? {emotion} : {}),
           ...(record.sourceConversationId ? {source:{
             sessionId:record.sourceConversationId,
             startMessageId:record.sourceMessageIds[0],endMessageId:record.sourceMessageIds.at(-1),
@@ -799,7 +803,7 @@ export async function localHandle(path, init) {
         })
         store.add(item)
         return json(201, { record:item, duplicate: false })
-      },undefined,undefined,[sourceControl,writeControl].filter(Boolean))
+      },undefined,undefined,[sourceControl,writeControl].filter(Boolean),emotionId)
     }
     const memRec = p.match(/^\/api\/memory\/records\/([^/]+)$/)
     if (memRec && method === 'GET') {
@@ -854,7 +858,7 @@ export async function localHandle(path, init) {
         saveControl('source:'+sessionId,{deletedAt:nowISO()})
         for (const record of rows) {
           if (record.source?.sessionId !== sessionId && record.sourceConversationId !== sessionId) continue
-          store.put({...record,sourceConversationId:'',sourceMessageIds:[],source:action === 'redact' ? {
+          store.put({...record,emotionTurnId:undefined,sourceConversationId:'',sourceMessageIds:[],source:action === 'redact' ? {
             occurredAt:record.source?.occurredAt,coreQuote:quote.trim(),redacted:true,
           } : null})
         }

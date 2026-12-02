@@ -1,3 +1,5 @@
+import type { EmotionState } from './emotionState.mjs'
+export type { EmotionState, EmotionTag } from './emotionState.mjs'
 // Client for the server-side memory governance store (lifecycle records +
 // Recall Ledger). Candidate memories wait here for a human decision; the
 // chat prompt never sees them until they are confirmed active.
@@ -7,7 +9,6 @@ export type MemoryLifecycle = 'candidate' | 'active' | 'archived' | 'rejected'
 export type MemoryScope = 'world' | 'private' | 'ops'
 
 export type StateRevision = { state:{title?:string;summary?:string;lifecycle?:MemoryLifecycle;tier?:string}; changedAt:string; reason:string }
-export type EmotionState = { primaryEmotion:string; secondaryEmotion?:string; emotionIntensity:number; innerPhrase:string }
 export type MemoryRecord = {
   schemaVersion?: 1
   workspaceId?: string
@@ -15,6 +16,8 @@ export type MemoryRecord = {
   assistantId?: string
   personaVersion?: string
   idempotencyKey?: string
+  emotion?: EmotionState
+  emotionTurnId?: string
   tier?: 'pinned' | 'hot' | 'archived'
   summary?: string
   currentState?: StateRevision['state']

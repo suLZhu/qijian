@@ -5,7 +5,7 @@ import {buildBackupPayload, savePreUpdateBackup} from '../src/backupService.mjs'
 
 function storage(entries) { const m=new Map(Object.entries(entries)); return {get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null} }
 test('整体备份统一收集本地设置、附件及素材', async () => {
-  const payload=await buildBackupPayload('full',['a'],{storage:storage({'ai-home.messages':'history','ai-home.sessionToken':'private'}),localMode:true,collectMemories:async()=>[],collectIndexed:async()=>({attachments:[{id:'a'}],customAssets:{background:'b'}})})
+  const payload=await buildBackupPayload('full',['a'],{storage:storage({'ai-home.messages':'history','ai-home.sessionToken':'private'}),localMode:true,collectMemorySnapshot:async()=>({memories:[],emotions:[]}),collectIndexed:async()=>({attachments:[{id:'a'}],customAssets:{background:'b'}})})
   assert.equal(payload.data.local['ai-home.messages'],'history')
   assert.equal(payload.data.local['ai-home.sessionToken'],undefined)
   assert.equal(payload.data.indexed.attachments.length,1)

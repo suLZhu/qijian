@@ -7,43 +7,49 @@ const MARKER = 'legacy-migration-v1'
 export function openMemoryDatabase(indexed = globalThis.indexedDB) {
   if (!indexed) return Promise.reject(new Error('记忆数据库不可用'))
   return new Promise((resolve, reject) => {
-    const request = indexed.open(MEMORY_DATABASE, 2)
-    request.onupgradeneeded = () => {
+    const request = indexed.open(MEMORY_DATABASE, 3)
+    request.onupgradeneeded = event => {
       const db = request.result
       const tx = request.transaction
-      const items = db.createObjectStore('items', {keyPath:[...MEMORY_SCOPE,'id']})
-      items.createIndex('scope', MEMORY_SCOPE)
-      items.createIndex('asyncWrite', [...MEMORY_SCOPE,'idempotencyKey','writeOrdinal'], {unique:true})
-      for (const name of ['emotionStates','userProfiles','assistantProfiles','dreamNotes']) {
-        db.createObjectStore(name, {keyPath:[...MEMORY_SCOPE,'id']})
-      }
-      db.createObjectStore('memoryControls', {keyPath:[...MEMORY_SCOPE,'id']})
-      const metadata = db.objectStoreNames.contains('metadata') ? tx.objectStore('metadata') : db.createObjectStore('metadata')
-      if (db.objectStoreNames.contains('records')) {
-        const copy = tx.objectStore('records').getAll()
-        copy.onsuccess = () => {
-          try {
-            const perAssistant = Object.create(null)
-            for (const row of copy.result) {
-              items.add(normalizeMemory(row))
-              perAssistant[row.person] = (perAssistant[row.person] || 0) + 1
-            }
-            const check = items.getAll()
-            check.onsuccess = () => {
-              const actual = Object.create(null)
-              for (const row of check.result) actual[row.assistantId] = (actual[row.assistantId] || 0) + 1
-              if (check.result.length !== copy.result.length || Object.keys(perAssistant).some(key => perAssistant[key] !== actual[key])) { tx.abort(); return }
-              metadata.put({sourceCount:copy.result.length,targetCount:check.result.length,perAssistant,completedAt:new Date().toISOString()},'items-migration-v1')
-            }
-          } catch { tx.abort() }
+      if (event.oldVersion < 2) {
+        const items = db.createObjectStore('items', {keyPath:[...MEMORY_SCOPE,'id']})
+        items.createIndex('scope', MEMORY_SCOPE)
+        items.createIndex('asyncWrite', [...MEMORY_SCOPE,'idempotencyKey','writeOrdinal'], {unique:true})
+        for (const name of ['emotionStates','userProfiles','assistantProfiles','dreamNotes']) {
+          db.createObjectStore(name, {keyPath:[...MEMORY_SCOPE,'id']})
+        }
+        db.createObjectStore('memoryControls', {keyPath:[...MEMORY_SCOPE,'id']})
+        const metadata = db.objectStoreNames.contains('metadata') ? tx.objectStore('metadata') : db.createObjectStore('metadata')
+        if (db.objectStoreNames.contains('records')) {
+          const copy = tx.objectStore('records').getAll()
+          copy.onsuccess = () => {
+            try {
+              const perAssistant = Object.create(null)
+              for (const row of copy.result) {
+                items.add(normalizeMemory(row))
+                perAssistant[row.person] = (perAssistant[row.person] || 0) + 1
+              }
+              const check = items.getAll()
+              check.onsuccess = () => {
+                const actual = Object.create(null)
+                for (const row of check.result) actual[row.assistantId] = (actual[row.assistantId] || 0) + 1
+                if (check.result.length !== copy.result.length || Object.keys(perAssistant).some(key => perAssistant[key] !== actual[key])) { tx.abort(); return }
+                metadata.put({sourceCount:copy.result.length,targetCount:check.result.length,perAssistant,completedAt:new Date().toISOString()},'items-migration-v1')
+              }
+            } catch { tx.abort() }
+          }
         }
       }
+      tx.objectStore('emotionStates').createIndex('scopeByTurn', [...MEMORY_SCOPE,'turnOrder'])
     }
     let blocked = false
     request.onsuccess = () => {
       const db = request.result
       if (blocked) db.close()
-      else resolve(db)
+      else {
+        db.onversionchange = () => { db.close(); opening = undefined }
+        resolve(db)
+      }
     }
     request.onerror = () => reject(request.error || new Error('记忆数据库打开失败'))
     request.onblocked = () => {
@@ -152,10 +158,13 @@ export function warmupLocalMemory() {
   return opening
 }
 
-export async function memoryTransaction(person, mutate, db, partition, controlIds = []) {
+export async function memoryTransaction(person, mutate, db, partition, controlIds = [], emotionId) {
   db ??= await warmupLocalMemory()
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(mutate && person !== undefined ? ['items','memoryControls'] : 'items', mutate ? 'readwrite' : 'readonly')
+    const names = ['items']
+    if (mutate && person !== undefined) names.push('memoryControls')
+    if (emotionId) names.push('emotionStates')
+    const tx = db.transaction(names, mutate ? 'readwrite' : 'readonly')
     const store = tx.objectStore('items')
     const scope = person === undefined ? null : memoryScope(person, partition)
     const request = scope ? store.index('scope').getAll(scope) : store.getAll()
@@ -164,18 +173,23 @@ export async function memoryTransaction(person, mutate, db, partition, controlId
       if (!mutate) { result = request.result; return }
       const found = new Map()
       const controls = scope ? tx.objectStore('memoryControls') : null
+      let emotion
       const apply = () => {
         try {
           result = mutate(request.result, store, found, (id, data) => {
             controls.put({...Object.fromEntries(MEMORY_SCOPE.map((key,index)=>[key,scope[index]])),id,...data})
-          })
+          },emotion)
         } catch (error) {
           failure = error
           tx.abort()
         }
       }
-      let pending = controlIds.length
+      let pending = controlIds.length + Number(Boolean(emotionId))
       if (!pending) { apply(); return }
+      if (emotionId) {
+        const read = tx.objectStore('emotionStates').get([...scope,emotionId])
+        read.onsuccess = () => { emotion = read.result?.state; if (--pending === 0) apply() }
+      }
       for (const id of controlIds) {
         const control = controls.get([...scope,id])
         control.onsuccess = () => {

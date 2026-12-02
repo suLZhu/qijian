@@ -1,3 +1,4 @@
+import { AssistantEmotionBadge } from './AssistantEmotionBadge'
 import { summarizeTokenUsage } from './messagePresentation.mjs'
 import { ChatDisplaySettings, useChatDisplay } from './ChatDisplay'
 import { formatMessageTime, saveChatDisplay } from './chatDisplayPrefs.mjs'
@@ -28,6 +29,7 @@ type ConversationView = { archived?: boolean; id: string; title: string; message
 type Attachment = { name:string; type:string; size:number; preview?:string; dataUrl?:string; textContent?:string; assetId?:string }
 type AppLayoutProps = {
   modelLabel?:string
+  showAssistantEmotion?:boolean
   renderModelPicker?:(close:()=>void)=>ReactNode
   appearanceStyle?:CSSProperties
   chatBackground?:string
@@ -291,7 +293,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     <header className="qj-topbar">
       {(view === 'chat' || view === 'home') ? <button className="qj-icon" aria-label="打开侧边栏" onClick={() => setDrawer(true)}><IconMenu size={18}/></button> :
        <button className="qj-icon" aria-label="返回" onClick={() => { handleBack() }}><IconBack size={18}/></button>}
-      {view === 'chat' ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{avatar(person)}</button><span className="qj-top-title"><strong>{title}</strong><small>{activeConversation?.title||'新对话'}</small></span></div> : <div className="qj-top-title"><strong>{title}</strong></div>}
+      {view === 'chat' ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{avatar(person)}</button><span className="qj-top-title"><strong>{title}</strong><small>{activeConversation?.title||'新对话'}</small></span>{props.showAssistantEmotion && <AssistantEmotionBadge key={person} assistantId={person}/>}</div> : <div className="qj-top-title"><strong>{title}</strong></div>}
       {view === 'chat' && <div className="qj-chat-switch" aria-label="快速切换聊天助手">
         {people.map(p => <button key={p} className={p === person ? 'selected' : ''} onClick={() => setPerson(p)} aria-pressed={p === person}>{displayName(p)}</button>)}
       </div>}

@@ -100,7 +100,7 @@ function buildPrompt(transcript, rules) {
     '要求：',
     '1. 只提炼事实、约定、偏好、人物关系、项目进度，不要日常寒暄。',
     '2. 每条给出 title（不超过 24 字）、content（一到两句，具体可复查）、keywords（逗号分隔的召回关键词）、category（人物关系 / 经历事件 / 偏好习惯 / 项目进度 / 相处潜规则 / 其他 之一）。',
-    '3. 最多 5 条；没有值得记的内容就输出 []。',
+    '3. 每条可给 sourceTurn，填写最能支持该条记忆的唯一助手回合编号（整数）；无明确对应则省略。最多 5 条；没有值得记的内容就输出 []。',
     '4. 不要编造对话里没出现的信息。',
     rules ? '5. 用户指定的整理规则：' + rules : '',
     '',
@@ -140,7 +140,7 @@ export function parseProposals(text) {
     const content = String(item.content || item.内容 || '').trim().slice(0, 4000)
     if (!title || !content) continue
     const category = CATEGORIES.includes(item.category) ? item.category : '其他'
-    out.push({ title, content, keywords: String(item.keywords || '').trim().slice(0, 500), category })
+    out.push({ title, content, keywords: String(item.keywords || '').trim().slice(0, 500), category, ...(Number.isSafeInteger(item.sourceTurn) && item.sourceTurn > 0 ? {sourceTurn:item.sourceTurn} : {}) })
   }
   return out.slice(0, 5)
 }
@@ -264,7 +264,7 @@ export async function runLocalOrganize({ person, conversationId = '', messages, 
   let remaining = 12000
   for (let index = recent.length - 1; index >= 0; index--) {
     const message = recent[index]
-    const line = (message.role === 'user' ? '用户：' : '助手：') + messageText(message).slice(0, 800)
+    const line = (message.role === 'user' ? '用户：' : '助手回合 '+(index+1)+'：') + messageText(message).slice(0, 800)
     if (line.length > remaining) break
     suppliedMessages.unshift(message)
     transcriptLines.unshift(line)
@@ -292,9 +292,13 @@ export async function runLocalOrganize({ person, conversationId = '', messages, 
   let created = 0
   let duplicate = 0
   let embedded = 0
-  const assistantMessageId = [...suppliedMessages].reverse().find(message => message.role === 'assistant' && message.id)?.id
+  const assistantTurns = suppliedMessages.filter(message=>message.role === 'assistant' && message.id)
+  const assistantMessageId = assistantTurns.at(-1)?.id
   const coreQuote = [...suppliedMessages].reverse().find(message => message.role === 'user')
   for (const [ordinal, proposal] of proposals.entries()) {
+    const {sourceTurn,...fields} = proposal
+    const sourceMessage = Number.isSafeInteger(sourceTurn) && sourceTurn >= recent.length - suppliedMessages.length + 1 ? recent[sourceTurn-1] : undefined
+    const emotionAssistantMessageId = sourceMessage?.role === 'assistant' && sourceMessage.id ? sourceMessage.id : assistantTurns.length === 1 ? assistantMessageId : null
     // 向量是可选的：拿不到 embedding 不影响记忆本身写入。
     let embedding = null
     if (embedTarget) {
@@ -308,7 +312,7 @@ export async function runLocalOrganize({ person, conversationId = '', messages, 
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         person,
-        ...proposal,
+        ...fields,
         lifecycle: cfg.autoConfirm ? 'active' : 'candidate',
         createdBy: 'model',
         // These are the messages provided to the model as a batch, not a claim
@@ -318,6 +322,7 @@ export async function runLocalOrganize({ person, conversationId = '', messages, 
           sourceMessageIds: suppliedMessages.map(message => message.id).filter(id => typeof id === 'string' && id),
           occurredAt: recent[recent.length - 1]?.at || recent[recent.length - 1]?.createdAt,
           ...(coreQuote ? {coreQuote:messageText(coreQuote).slice(0,120)} : {}),
+          emotionAssistantMessageId,
           ...(assistantMessageId ? {asyncWrite:{sessionId:conversationId,assistantMessageId,taskType:'organize',ordinal}} : {}),
         } : {}),
         ...(embedding ? { embedding, embedModel: embedTarget.model } : {}),

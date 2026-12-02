@@ -10,7 +10,16 @@ const emotionTerms = {
   lonely:/孤单|孤独|寂寞/u,
 }
 
-export function selectMemoryRecall(records, query, { now = Date.now(), vector, cosine, model, sessionId, budget = 2000, render } = {}) {
+const tensionTerms = {
+  悸动:/心跳|心动|怦然/u, 渴慕:/渴望|好想靠近|好想抱/u,
+  撩拨:/撩拨|撩我|撩你|暧昧/u, 沉溺:/沉溺|上瘾|越陷越深/u,
+  偏爱:/偏爱|例外|只对我|只对你/u, 妒意:/妒意|吃醋|嫉妒|醋了/u,
+  委屈:/委屈|难过|受伤/u, 嗔怒:/嗔怒|嗔怪|讨厌你|生气/u,
+  戏谑:/戏谑|逗你|逗我|调侃/u, 雀跃:/雀跃|开心|兴奋/u,
+  思念:/思念|想你|想我|想念/u,
+}
+
+export function selectMemoryRecall(records, query, { now = Date.now(), vector, cosine, model, sessionId, budget = 2000, render, queryEmotion } = {}) {
   const text = String(query).toLowerCase().slice(0, 500)
   const words = text.match(/[\p{L}\p{N}]+/gu) || []
   const terms = [...new Set(words.flatMap(word => {
@@ -19,6 +28,8 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     return Array.from({length:Math.min(32, word.length - 1)}, (_, index) => word.slice(index,index+2))
   }))].slice(0,40)
   const moods = Object.keys(emotionTerms).filter(key => emotionTerms[key].test(text))
+  const cues = Object.keys(tensionTerms).filter(key=>tensionTerms[key].test(text))
+  const affinity = tag => !tag || tag === '平淡' ? 0 : cues.includes(tag) ? 1 : tag === queryEmotion?.primaryEmotion ? 0.55 : tag === queryEmotion?.secondaryEmotion ? 0.4 : 0
   const candidates = records.filter(record => eligibleForRecall(record)).map(record => {
     const value = (record.title + '\n' + (record.summary ?? record.content)).toLowerCase()
     const keyword = String(record.keywords || '').toLowerCase().split(/[,，、\s]+/).filter(word => word.length >= 2 && text.includes(word)).length
@@ -28,7 +39,11 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     const tier = tierForMemory(record,now)
     const time = Date.parse(record.source?.occurredAt || record.occurredAt || record.updatedAt || record.createdAt) || 0
     const emotional = moods.some(key => emotionTerms[key].test(value) || record.emotion?.primaryEmotion === key)
-    return {record, tier, penalty, keyword, matches, similarity, time, emotional}
+    const primary = affinity(record.emotion?.primaryEmotion)
+    const secondary = affinity(record.emotion?.secondaryEmotion)
+    const intensity = Number(record.emotion?.emotionIntensity) || 3
+    const emotionScore = (primary * 2 + secondary * 1.25) * (0.8 + intensity * 0.08) + (emotional ? 0.6 : 0)
+    return {record, tier, penalty, keyword, matches, similarity, time, emotionScore, primary, secondary}
   })
   const hits = [], seen = new Set()
   let remaining = budget
@@ -64,7 +79,7 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     if (!item.time || item.time > now || now - item.time > 7*DAY) return 0
     return (item.record.source?.sessionId === sessionId ? 2 : 1) + (1-(now-item.time)/(7*DAY))
   },item=>({sameSession:item.record.source?.sessionId === sessionId, occurredAt:item.time}))
-  pick('emotion',2,item=>item.emotional ? 1 + factual(item) : 0,()=>({emotions:moods}))
+  pick('emotion',2,item=>item.emotionScore ? item.emotionScore + Math.min(2,factual(item))*0.2 : 0,item=>({emotions:[...cues,...moods],primaryMatch:item.primary,secondaryMatch:item.secondary}))
   pick('relationship',2,item=>item.record.category === '相处潜规则' || item.record.channel === 'relationship' ? 1 + factual(item) : 0,()=>({relationship:true}))
   return {hits, tokens:budget-remaining}
 }

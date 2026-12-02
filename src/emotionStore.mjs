@@ -1,0 +1,110 @@
+import { warmupLocalMemory } from './memoryDatabase.mjs'
+import { MEMORY_SCOPE, memoryScope, memoryIdempotencyKey } from './memorySchema.mjs'
+import { normalizeEmotionState } from './emotionState.mjs'
+
+export const EMOTION_UPDATED = 'aihome:emotion-updated'
+
+export function emotionTurnId(sessionId, assistantMessageId) {
+  return memoryIdempotencyKey(sessionId,assistantMessageId,'emotion')
+}
+
+export async function saveTurnEmotion(input, db) {
+  const {assistantId, sessionId, assistantMessageId, turnOrder, partition} = input
+  const id = emotionTurnId(sessionId,assistantMessageId)
+  const state = normalizeEmotionState(input.state)
+  if (!assistantId || !id || !Number.isSafeInteger(turnOrder) || turnOrder <= 0 || !state) return false
+  db ??= await warmupLocalMemory()
+  const scope = memoryScope(assistantId,partition)
+  const key = [...scope,id]
+  return new Promise((resolve,reject)=>{
+    const tx = db.transaction(['emotionStates','items','memoryControls'],'readwrite')
+    const store = tx.objectStore('emotionStates')
+    const items = tx.objectStore('items')
+    let saved = false
+    const policy = tx.objectStore('memoryControls').get([...scope,'source:'+sessionId])
+    policy.onsuccess = () => {
+      if (policy.result) return
+      const read = store.get(key)
+      read.onsuccess = () => {
+        if (read.result?.turnOrder >= turnOrder) return
+        store.put({...Object.fromEntries(MEMORY_SCOPE.map((name,index)=>[name,scope[index]])),id,sessionId,assistantMessageId,turnOrder,state})
+        const related = items.index('scope').getAll(scope)
+        related.onsuccess = () => {
+          for (const item of related.result) {
+            if (item.emotionTurnId === id && !item.deletedAt) items.put({...item,emotion:state})
+          }
+        }
+        saved = true
+      }
+    }
+    tx.oncomplete=()=>resolve(saved)
+    tx.onabort=()=>reject(tx.error || new Error('保存回合情绪失败'))
+  })
+}
+
+export async function readLatestEmotion(assistantId, db, partition) {
+  if (!assistantId) return null
+  db ??= await warmupLocalMemory()
+  const scope = memoryScope(assistantId,partition)
+  return new Promise((resolve,reject)=>{
+    const tx = db.transaction('emotionStates')
+    const range = IDBKeyRange.bound([...scope,0],[...scope,Number.MAX_SAFE_INTEGER])
+    const cursor = tx.objectStore('emotionStates').index('scopeByTurn').openCursor(range,'prev')
+    cursor.onsuccess=()=>resolve(cursor.result?.value?.state || null)
+    tx.onabort=()=>reject(tx.error || new Error('读取回合情绪失败'))
+  })
+}
+
+export async function exportEmotionMemorySnapshot(db) {
+  db ??= await warmupLocalMemory()
+  return new Promise((resolve,reject)=>{
+    const tx = db.transaction(['items','emotionStates'])
+    const memories = tx.objectStore('items').getAll()
+    const emotions = tx.objectStore('emotionStates').getAll()
+    tx.oncomplete=()=>resolve({memories:memories.result,emotions:emotions.result})
+    tx.onabort=()=>reject(tx.error || new Error('读取情绪备份失败'))
+  })
+}
+
+export async function restoreTurnEmotions(rows, db) {
+  if (!Array.isArray(rows)) throw new Error('回合情绪备份格式无效')
+  const seen = new Set()
+  const incoming = rows.map(row=>{
+    const scope = MEMORY_SCOPE.map(name=>row?.[name])
+    const id = emotionTurnId(row?.sessionId,row?.assistantMessageId)
+    const state = normalizeEmotionState(row?.state)
+    if (!scope.every(value=>typeof value === 'string' && value) || !id || row.id !== id ||
+        !Number.isSafeInteger(row.turnOrder) || row.turnOrder <= 0 || !state) throw new Error('回合情绪备份条目无效')
+    const key = [...scope,id]
+    const encoded = JSON.stringify(key)
+    if (seen.has(encoded)) throw new Error('回合情绪备份包含重复编号')
+    seen.add(encoded)
+    return {key,row:{...row,state}}
+  })
+  db ??= await warmupLocalMemory()
+  const transaction = (entries,apply) => new Promise((resolve,reject)=>{
+    const tx = db.transaction('emotionStates','readwrite')
+    const store = tx.objectStore('emotionStates')
+    const changes = []
+    let failure
+    for (const entry of entries) {
+      const read = store.get(entry.key)
+      read.onsuccess=()=>{
+        try { apply(store,entry,read.result,changes) }
+        catch (error) { failure=error; tx.abort() }
+      }
+    }
+    tx.oncomplete=()=>resolve(changes)
+    tx.onabort=()=>reject(failure || tx.error || new Error('回合情绪恢复事务失败'))
+  })
+  const changes = await transaction(incoming,(store,{key,row},before,changed)=>{
+    if (before?.turnOrder >= row.turnOrder) return
+    changed.push({key,row,before})
+    store.put(row)
+  })
+  return () => transaction(changes,(store,{key,row,before},current)=>{
+    if (JSON.stringify(current) !== JSON.stringify(row)) throw new Error('恢复期间回合情绪已改变')
+    if (before) store.put(before)
+    else store.delete(key)
+  })
+}
