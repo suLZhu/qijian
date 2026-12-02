@@ -7,7 +7,9 @@ export const phoneLayoutKey=(assistantId,partition)=>'ai-home.phoneLayout.'+enco
 export function arrangePhoneLayout(items,registry) {
   if(!Array.isArray(items)||items.length>48)throw Error('最多可布置 48 个组件')
   const occupied=new Set(), ids=new Set()
-  return items.map(item=>{
+  return items.map(source=>{
+    const item=source && (source.type==='album'||source.type==='custom') && source.size==='1×1' && registry[source.type]?.sizes.includes('2×2')
+      ? {...source,size:'2×2',x:Math.min(2,source.x),y:Math.min(118,source.y)} : source
     if (!item || typeof item.id!=='string' || !/^[\w-]{1,80}$/.test(item.id) || ids.has(item.id) || !Object.hasOwn(registry,item.type) || !registry[item.type].sizes.includes(item.size)) throw Error('组件、尺寸或编号无效')
     ids.add(item.id)
     const [width,height]=PHONE_SIZES[item.size]

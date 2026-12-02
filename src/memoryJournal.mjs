@@ -1,7 +1,7 @@
 export const DIRECTORY_STATE_KEY = 'ai-home.fixedMemoryDirectory'
 export const OUTBOX = 'memoryOutbox'
 export const JOURNAL_META = 'memoryJournalMeta'
-export const JOURNALED_TABLES = ['items','emotionStates','dreamJobs','memoryRelations','procedures','dreamNotes','userProfiles','assistantProfiles','memoryControls']
+export const JOURNALED_TABLES = ['items','albums','emotionStates','dreamJobs','memoryRelations','procedures','dreamNotes','userProfiles','assistantProfiles','memoryControls']
 
 export function directoryState(storage=globalThis.localStorage) {
   try {

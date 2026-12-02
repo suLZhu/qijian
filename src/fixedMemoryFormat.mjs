@@ -1,3 +1,4 @@
+import { validAlbumRow } from './albumStore.mjs'
 import { JOURNALED_TABLES } from './memoryJournal.mjs'
 import { MEMORY_SCOPE, MEMORY_PARTITION, inMemoryPartition, memoryScope, normalizeMemory } from './memorySchema.mjs'
 import { normalizeEmotionState } from './emotionState.mjs'
@@ -23,6 +24,8 @@ export function validateJournalRow(table,row) {
         typeof row.content !== 'string' || typeof row.title !== 'string' || !['pinned','hot','archived'].includes(row.tier) ||
         !['active','candidate','archived','rejected'].includes(row.lifecycle)) throw new Error('独立记忆记录结构无效')
     normalizeMemory(row)
+  } else if (table === 'albums') {
+    if (!validAlbumRow(row)) throw Error('相册索引无效')
   } else if (table === 'emotionStates') {
     if (!normalizeEmotionState(row.state) || !identifier(row.sessionId) || !identifier(row.assistantMessageId) || !Number.isSafeInteger(row.turnOrder)) throw new Error('回合情绪结构无效')
   } else if (table === 'dreamNotes') {
@@ -134,6 +137,7 @@ export async function parseFixedSnapshot(text) {
   if (!/^[a-f0-9]{64}$/.test(checksum) || await sha256(JSON.stringify(body)) !== checksum) throw new Error('备份 SHA-256 校验失败')
   if (!identifier(body.appVersion) || !Number.isFinite(Date.parse(body.createdAt)) || !Number.isInteger(body.storageVersion) ||
       body.storageVersion < 2 || !/^[a-f0-9-]{36}$/.test(body.epoch) || !Number.isSafeInteger(body.checkpoint) || body.checkpoint < 0) throw new Error('备份元数据无效')
+  if (body.storageVersion < 6 && body.payload?.tables && !Object.hasOwn(body.payload.tables,'albums')) body.payload.tables.albums=[]
   validateFixedPayload(body.payload)
   return snapshot
 }

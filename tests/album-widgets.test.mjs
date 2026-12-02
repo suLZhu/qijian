@@ -1,0 +1,85 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import 'fake-indexeddb/auto'
+import {addAlbumPhoto,editAlbumPhoto,listAlbum,albumAsset,albumPath,fetchAlbumOriginal,publishAlbumOriginals} from '../src/albumStore.mjs'
+import {albumChatContext,handleWidgetRequest,widgetMessage} from '../src/widgetContext.mjs'
+import {normalizeSandboxConfig,sandboxDocument,sampleWidget} from '../src/sandboxWidget.mjs'
+import {warmupLocalMemory} from '../src/memoryDatabase.mjs'
+import {OUTBOX,DIRECTORY_STATE_KEY} from '../src/memoryJournal.mjs'
+const values=new Map()
+globalThis.localStorage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)}
+const png=new Blob([new Uint8Array([137,80,78,71,13,10,26,10,1,2,3])],{type:'image/png'})
+
+test('相册原件、元数据与助手隔离，回收站可恢复，近期批注只含文本',async()=>{
+  const row=await addAlbumPhoto('a',png,{note:'春天',date:'2026-03-01'})
+  await assert.rejects(addAlbumPhoto('a',new Blob(['not really png'],{type:'image/png'})),/格式/)
+  assert.deepEqual(await listAlbum('b'),[])
+  await assert.rejects(editAlbumPhoto('b',row.id,{note:'越界'}),/不存在/)
+  await editAlbumPhoto('a',row.id,{note:'银杏',pinned:true})
+  const latest=await albumChatContext('a',row.activityAt)
+  assert.deepEqual(latest.rows,[{date:'2026-03-01',note:'银杏',action:'更新批注'}])
+  assert.equal(await albumChatContext('b',0),null)
+  await editAlbumPhoto('a',row.id,{trash:true})
+  assert.equal(await albumChatContext('a',0),null)
+  assert.equal((await listAlbum('a'))[0].deletedAt>0,true)
+  await editAlbumPhoto('a',row.id,{trash:false})
+  assert.equal((await listAlbum('a'))[0].pinned,true)
+  assert.equal((await albumAsset(row)).size,png.size)
+})
+
+test('SAF 写入图片原件并校验回读，增量只写元数据',async()=>{
+  values.set(DIRECTORY_STATE_KEY,JSON.stringify({binding:'test',epoch:crypto.randomUUID()}))
+  const row=await addAlbumPhoto('c',png)
+  const db=await warmupLocalMemory()
+  const events=await new Promise(resolve=>{
+    const read=db.transaction(OUTBOX).objectStore(OUTBOX).getAll()
+    read.onsuccess=()=>resolve(read.result)
+  })
+  assert.equal(events.at(-1).table,'albums')
+  assert.equal(events.at(-1).value.digest,row.digest)
+  assert.ok(!('blob' in events.at(-1).value))
+  const path=await albumPath(row),files=new Map()
+  const bridge={hasBinary:async(_,path)=>files.has(path),writeBinary:async(_,path,data)=>files.set(path,data),readBinary:async(_,path)=>files.get(path)}
+  await publishAlbumOriginals(bridge,'test',[row],db)
+  assert.match(path,/^albums\/assistant-[0-9a-f]{32}\/[a-f0-9-]+\.png$/)
+  assert.deepEqual(await (await fetchAlbumOriginal(bridge,'test',row)).arrayBuffer(),await png.arrayBuffer())
+  files.set(path,btoa('damaged'))
+  await assert.rejects(fetchAlbumOriginal(bridge,'test',row),/校验/)
+})
+
+test('微件消息来源和授权必须匹配，KV 按实例与助手隔离并限额',async()=>{
+  const frame={},other={}
+  const data={channel:'qijian-widget-v1',token:'token',id:1,op:'context'}
+  assert.equal(widgetMessage({source:frame,origin:'null',data},frame,'token'),data)
+  assert.equal(widgetMessage({source:other,origin:'null',data},frame,'token'),null)
+  assert.equal(widgetMessage({source:frame,origin:'https://other.test',data},frame,'token'),null)
+  assert.equal(widgetMessage({source:frame,origin:'null',data},frame,'different'),null)
+  const a={person:'a',id:'first'}
+  await assert.rejects(handleWidgetRequest(data,a),/未授权/)
+  const read=async()=>({emotion:null,memories:['摘要'],dream:{nonFactual:true},album:{secret:true}})
+  assert.deepEqual(await handleWidgetRequest(data,{...a,approved:true,read}),{emotion:null,memories:['摘要'],dream:{nonFactual:true}})
+  await handleWidgetRequest({op:'set',key:'note',value:'便签'},a)
+  assert.equal(await handleWidgetRequest({op:'get',key:'note'},a),'便签')
+  for(const b of [{person:'b',id:'first'},{person:'a',id:'second'}])assert.equal(await handleWidgetRequest({op:'get',key:'note'},b),null)
+  await assert.rejects(handleWidgetRequest({op:'set',key:'__proto__',value:{}},a),/键/)
+  await assert.rejects(handleWidgetRequest({op:'set',key:'large',value:'a'.repeat(3000)},a),/2 KB/)
+})
+test('沙盒文档限制联网及子框架，用户脚本作为 Worker 源数据编码',()=>{
+  const document=sandboxDocument({...sampleWidget,js:'// </script> literal',token:'test',theme:{'--ink':'#111','--evil':'bad'}})
+  assert.match(document,/connect-src 'none'/)
+  assert.match(document,/frame-src 'none'/)
+  assert.match(document,/new Worker/)
+  assert.match(document,/\\u003c\/script>/)
+  assert.ok(!document.includes('--evil'))
+  assert.throws(()=>normalizeSandboxConfig({html:''}))
+})
+
+test('微件授权不会随普通整机备份导出或恢复，数据键仍可备份',async()=>{
+  const {collectBackupLocal,localKeysForRestore}=await import('../src/backups.mjs')
+  const local={'ai-home.widgetContext.widget.grant':'configuration','ai-home.widgetContext.widget':'{"note":"hello"}'}
+  const storage={length:2,key:index=>Object.keys(local)[index],getItem:key=>local[key]??null}
+  for(const value of [collectBackupLocal(storage,'full'),localKeysForRestore({app:'qijian',kind:'full',data:{local}},'full')]){
+    assert.equal(value['ai-home.widgetContext.widget.grant'],undefined)
+    assert.equal(value['ai-home.widgetContext.widget'],local['ai-home.widgetContext.widget'])
+  }
+})

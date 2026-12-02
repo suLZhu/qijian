@@ -1,3 +1,4 @@
+import { fetchAlbumOriginal,publishAlbumOriginals } from './albumStore.mjs'
 import { MEMORY_PARTITION } from './memorySchema.mjs'
 import { memoryDirectoryBridge } from './memoryDirectoryBridge.mjs'
 import { appVersion } from './nativeSystem.mjs'
@@ -144,6 +145,7 @@ async function flushBound(bridge,binding,db,epoch) {
   for (let pass=0;pass<8;pass++) {
     const batch=await outboxBatch(db)
     if (!batch.length) break
+    await publishAlbumOriginals(bridge,binding,batch.filter(row=>row.table==='albums'&&row.operation==='put').map(row=>row.value),db)
     const groups=new Map()
     for (const event of batch) {
       const scope=JSON.stringify([event.epoch,...event.key.slice(0,4)])
@@ -241,6 +243,7 @@ export function saveFixedDirectory({bridge=memoryDirectoryBridge(),storage=globa
         }
       }
       const snapshot=await createFixedSnapshot({tables,chat},{appVersion:appVersion(),createdAt:clock(),storageVersion:db.version,epoch:state.epoch,checkpoint})
+      await publishAlbumOriginals(bridge,status.binding,tables.albums,db)
       await writeSnapshot(bridge,status.binding,snapshot,{preUpgrade})
       saveStatus(storage,status.binding,{lastBackup:snapshot.createdAt,error:null})
       if (!preUpgrade) {
@@ -305,18 +308,19 @@ export async function findFixedRestore({bridge=memoryDirectoryBridge()}={}) {
       const snapshot=await parseFixedSnapshot(await bridge.read(binding,file))
       if (snapshot.storageVersion > MEMORY_DB_VERSION) throw new Error('备份来自更新版本，请升级栖间再恢复')
       const payload=await readRestoreLogs(bridge,binding,snapshot)
-      return {binding,path,file,checksum:snapshot.checksum,createdAt:snapshot.createdAt,payload}
+      return {binding,path,file,checksum:snapshot.checksum,createdAt:snapshot.createdAt,payload,preserveAlbums:snapshot.storageVersion<6}
     } catch(error) { failure ??= error }
   }
   throw new Error('没有可恢复的校验通过备份。'+(failure?.message || ''))
 }
 
-function installFixedRows(db,payload,directory,scopes) {
+function installFixedRows(db,payload,directory,scopes,assets,preserveAlbums) {
   return new Promise((resolve,reject)=>{
-    const tx=db.transaction([...JOURNALED_TABLES,OUTBOX,JOURNAL_META],'readwrite')
+    const tx=db.transaction([...JOURNALED_TABLES,'albumAssets',OUTBOX,JOURNAL_META],'readwrite')
     let failure
     for (const name of JOURNALED_TABLES) {
       const store=tx.objectStore(name)
+      if(name==='albums'&&preserveAlbums){for(const row of payload.tables.albums)store.put(row);continue}
       const cursor=store.openKeyCursor()
       cursor.onsuccess=()=>{
         const current=cursor.result
@@ -328,6 +332,7 @@ function installFixedRows(db,payload,directory,scopes) {
         for (const row of payload.tables[name]) store.add(name === 'dreamJobs' && row.status === 'running' ? {...row,status:'queued',leaseUntil:0,retryAt:0} : row)
       }
     }
+    for(const asset of assets)tx.objectStore('albumAssets').put(asset)
     const outbox=tx.objectStore(OUTBOX)
     const pending=outbox.openCursor()
     pending.onsuccess=()=>{
@@ -420,6 +425,9 @@ export function applyFixedRestore(candidate,{bridge=memoryDirectoryBridge(),stor
     if (verify && !verify()) throw new Error('聊天仍在写入，请稍后恢复')
     const scopes=fixedPayloadScopes(latest.payload)
     const payload={...latest.payload,chat:mergeRestoreChat(readChat(storage),latest.payload.chat,scopes)}
+    const assets=[]
+    for(const row of payload.tables.albums) assets.push({...row,blob:await fetchAlbumOriginal(bridge,latest.binding,row)})
+    if (verify && !verify()) throw new Error('聊天仍在写入，请稍后恢复')
     const previous=Object.fromEntries([...Object.values(CHAT_KEYS),'ai-home.restorePending','ai-home.messages','ai-home.local.state'].map(key=>[key,storage.getItem(key)]))
     storage.setItem(FIXED_RESTORE_PENDING,'1')
     await pendingChat(db,'write',{previous})
@@ -427,7 +435,7 @@ export function applyFixedRestore(candidate,{bridge=memoryDirectoryBridge(),stor
     const state={binding:latest.binding,epoch:crypto.randomUUID(),needsBaseline:true}
     try {
       rollback=writeRestoredChat(storage,payload.chat)
-      await installFixedRows(db,payload,state,scopes)
+      await installFixedRows(db,payload,state,scopes,assets,latest.preserveAlbums)
     } catch(error) {
       rollback?.()
       await pendingChat(db,'clear')

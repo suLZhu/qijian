@@ -1,6 +1,7 @@
 package com.sulzhu.aihome;
 
 import android.app.Activity;
+import android.util.Base64;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
@@ -26,6 +27,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.DigestInputStream;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -155,14 +158,19 @@ public class MemoryDirectoryPlugin extends Plugin {
         return created;
     }
 
-    private String[] location(PluginCall call, boolean file) throws IOException {
+    private String[] location(PluginCall call, boolean file, boolean binary) throws IOException {
         String path = call.getString("path","");
         String[] parts = path.split("/", -1);
-        if (parts.length < 1 || parts.length > 3 || !parts[0].matches("logs|snapshots|backups")) throw new IOException("存储路径无效");
+        if (parts.length < 1 || parts.length > 3 || !(binary ? parts.length == 3 && parts[0].equals("albums") : parts[0].matches("logs|snapshots|backups"))) throw new IOException("存储路径无效");
         if ((file && parts.length < 2) || (!file && parts.length > 2)) throw new IOException("存储路径无效");
-        if (parts.length == 3 && !parts[0].equals("logs")) throw new IOException("存储路径无效");
+        if (parts.length == 3 && !parts[0].equals("logs") && !binary) throw new IOException("存储路径无效");
         for (int i = 1; i < parts.length; i++) {
             boolean leaf = file && i == parts.length - 1;
+            if (binary) {
+                if (!parts[i].matches(leaf ? "[a-f0-9-]{36}-[a-f0-9]{64}\\.(jpg|png|webp|gif)" : "assistant-[a-f0-9]{32}"))
+                    throw new IOException("相册路径无效");
+                continue;
+            }
             if (!parts[i].matches(leaf ? "[A-Za-z0-9_-]{1,160}\\.(json|jsonl)" : "[A-Za-z0-9_-]{1,100}")) throw new IOException("文件名无效");
         }
         return parts;
@@ -184,7 +192,7 @@ public class MemoryDirectoryPlugin extends Plugin {
             try {
                 Uri tree = verifiedTree(call);
                 Uri parent = selectedRoot(tree);
-                for (String part : location(call,false)) {
+                for (String part : location(call,false,false)) {
                     parent = directory(tree,parent,part,false);
                     if (parent == null) { call.resolve(new JSObject().put("entries",new JSArray())); return; }
                 }
@@ -207,7 +215,7 @@ public class MemoryDirectoryPlugin extends Plugin {
             Uri created = null;
             try {
                 Uri tree = verifiedTree(call);
-                String[] parts = location(call,true);
+                String[] parts = location(call,true,false);
                 Uri parent = selectedRoot(tree);
                 for (int i=0;i<parts.length-1;i++) {
                     parent = directory(tree,parent,parts[i],action.equals("write"));
@@ -245,6 +253,87 @@ public class MemoryDirectoryPlugin extends Plugin {
                 call.reject(error.getMessage());
             }
         });
+    }
+
+    @PluginMethod
+    public void hasBinary(PluginCall call) { albumOperation(call,"has"); }
+    @PluginMethod
+    public void readBinary(PluginCall call) { albumOperation(call,"read"); }
+    @PluginMethod
+    public void writeBinary(PluginCall call) { albumOperation(call,"write"); }
+
+    private static final int PHOTO_LIMIT = 12 * 1024 * 1024;
+
+    private void albumOperation(PluginCall call, String action) {
+        execute(() -> {
+            Uri created = null;
+            try {
+                Uri tree = verifiedTree(call);
+                String[] path = location(call,true,true);
+                Uri root = directory(tree,selectedRoot(tree),path[0],action.equals("write"));
+                Uri parent = root == null ? null : directory(tree,root,path[1],action.equals("write"));
+                Uri existing = parent == null ? null : children(tree,parent).get(path[2]);
+                String expected = path[2].substring(37,101);
+                if (action.equals("has")) {
+                    if (existing != null && !expected.equals(photoDigest(existing,null))) throw new IOException("相册原件校验失败");
+                    call.resolve(new JSObject().put("exists",existing != null));
+                    return;
+                }
+                if (action.equals("read")) {
+                    if (existing == null) { call.resolve(new JSObject().put("missing",true)); return; }
+                    ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+                    if (!expected.equals(photoDigest(existing,buffer))) throw new IOException("相册原件校验失败");
+                    call.resolve(new JSObject().put("content",Base64.encodeToString(buffer.toByteArray(),Base64.NO_WRAP)));
+                    return;
+                }
+                if (existing != null) {
+                    if (!expected.equals(photoDigest(existing,null))) throw new IOException("相册存在损坏的同名原件");
+                    call.resolve();
+                    return;
+                }
+                String text = call.getString("content","");
+                if (text.length() > (PHOTO_LIMIT / 3) * 4 || text.isEmpty()) throw new IOException("照片超过大小上限");
+                byte[] bytes = Base64.decode(text,Base64.NO_WRAP);
+                if (bytes.length > PHOTO_LIMIT || !expected.equals(hex(MessageDigest.getInstance("SHA-256").digest(bytes)))) throw new IOException("相册写入校验失败");
+                String extension = path[2].substring(path[2].lastIndexOf('.')+1);
+                String mime = "image/" + (extension.equals("jpg") ? "jpeg" : extension);
+                created = DocumentsContract.createDocument(resolver(),parent,mime,path[2]);
+                if (created == null || !path[2].equals(displayName(created))) throw new IOException("照片提供方修改了文件名");
+                try (OutputStream stream = resolver().openOutputStream(created,"wt")) {
+                    if (stream == null) throw new IOException("相册目录不可写");
+                    stream.write(bytes);
+                }
+                if (!expected.equals(photoDigest(created,null))) throw new IOException("相册原件回读校验失败");
+                call.resolve();
+            } catch (Exception error) {
+                if (created != null) try { DocumentsContract.deleteDocument(resolver(),created); } catch (Exception ignored) {}
+                call.reject(error.getMessage());
+            }
+        });
+    }
+
+    private String photoDigest(Uri uri, ByteArrayOutputStream output) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        InputStream input = resolver().openInputStream(uri);
+        if (input == null) throw new IOException("相册原件不可读取");
+        try (DigestInputStream stream = new DigestInputStream(input,digest)) {
+            byte[] buffer = new byte[8192];
+            int count = 0;
+            int size;
+            while ((size=stream.read(buffer)) != -1) {
+                count += size;
+                if (count > PHOTO_LIMIT) throw new IOException("照片超过大小上限");
+                if (output != null) output.write(buffer,0,size);
+            }
+            return hex(digest.digest());
+        }
+    }
+
+    private String hex(byte[] bytes) {
+        char[] digits = "0123456789abcdef".toCharArray();
+        StringBuilder value = new StringBuilder(bytes.length * 2);
+        for (byte item : bytes) value.append(digits[(item & 255) >>> 4]).append(digits[item & 15]);
+        return value.toString();
     }
 
     private String readFile(Uri file) throws IOException {

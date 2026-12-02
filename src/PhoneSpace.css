@@ -70,3 +70,14 @@
 .memory-space summary { cursor: pointer; }
 
 .memory-space .memory-sheet-scrim { background: var(--overlay, color-mix(in srgb, var(--ink) 22%, transparent)); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.phone-custom-widget{height:100%;display:flex;flex-direction:column;border-bottom:1px solid var(--line)}
+.phone-custom-widget iframe{border:0;width:100%;min-height:0;flex:1;background:var(--surface)}
+.phone-custom-widget label{font-size:.75em;color:var(--muted);display:flex;align-items:center}
+.phone-album-widget img{min-height:0;flex:1}
+.phone-album-image{display:block;width:100%;height:auto;max-height:360px;object-fit:contain;background:var(--surface)}
+.phone-album-entry{border-bottom:1px solid var(--line);padding:8px 0}
+.phone-album-entry form{display:grid;gap:4px}
+.phone-album-entry label,.phone-editor details label{display:grid;gap:3px}
+.phone-album-entry textarea,.phone-editor textarea{width:100%;min-height:72px;background:var(--surface);color:var(--ink);border:1px solid var(--line);font:inherit}
+.qj-album-notice{margin:0;padding:4px 12px;display:flex;justify-content:space-between;align-items:center;color:var(--muted);border-top:1px solid var(--line)}
+.qj-album-notice button{border:0;background:var(--surface)}

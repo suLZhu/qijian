@@ -3,6 +3,7 @@ export const BACKUP_APP = 'qijian'
 export const BACKUP_VERSION = 1
 export const BACKUP_DIR_LABEL = '下载/栖间/'
 const EXCLUDED_LOCAL_KEYS = new Set(['ai-home.sessionToken', 'ai-home.restorePending'])
+const excludedLocalKey=key=>EXCLUDED_LOCAL_KEYS.has(key) || key.startsWith('ai-home.widgetContext.') && key.endsWith('.grant')
 
 export const BACKUP_KINDS = [
   { id: 'models', label: '模型配置', prefix: '模型', desc: '供应商 / 模型 / 绑定 / API Key', keys: ['ai-home.vendors', 'ai-home.modelProfiles', 'ai-home.bindings', 'ai-home.modelConfig', 'ai-home.subscriptions', 'ai-home.apiKey'], serverKeys: true },
@@ -24,7 +25,7 @@ export function collectBackupLocal(storage, kindId) {
   if (kind.all) {
     for (let i = 0; i < storage.length; i++) {
       const key = storage.key(i)
-      if (!key || !key.startsWith('ai-home.') || EXCLUDED_LOCAL_KEYS.has(key)) continue
+      if (!key || !key.startsWith('ai-home.') || excludedLocalKey(key)) continue
       out[key] = storage.getItem(key) || ''
     }
     return out
@@ -48,7 +49,7 @@ export function localKeysForRestore(payload, kindId) {
     const source = payload.data.local && typeof payload.data.local === 'object' ? payload.data.local : {}
     // A category restore must never overwrite unrelated settings, even with a malformed file.
     if (kind.all) return Object.fromEntries(Object.entries(source).filter(([key,value]) =>
-      key.startsWith('ai-home.') && !EXCLUDED_LOCAL_KEYS.has(key) && typeof value === 'string'))
+      key.startsWith('ai-home.') && !excludedLocalKey(key) && typeof value === 'string'))
     return Object.fromEntries(Object.entries(source).filter(([key,value]) => typeof value === 'string' && ((kind.keys || []).includes(key) || (kind.keyPrefixes || []).some(prefix => key.startsWith(prefix)))))
   }
   if (payload.kind === 'full' && kindId !== 'full') {

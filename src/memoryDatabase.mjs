@@ -2,7 +2,7 @@ import { OUTBOX, JOURNAL_META, journalStore, journalStores } from './memoryJourn
 import { MEMORY_SCOPE, memoryKey, memoryScope, normalizeMemory, reviseMemory } from './memorySchema.mjs'
 // Independent local memory database. Legacy localStorage remains untouched.
 export const MEMORY_DATABASE = 'qijian-memory-v1'
-export const MEMORY_DB_VERSION = 5
+export const MEMORY_DB_VERSION = 6
 let startupGate
 export function gateMemoryDatabase(promise) { startupGate=promise }
 export const LEGACY_MEMORY_KEY = 'ai-home.local.memoryRecords'
@@ -68,6 +68,10 @@ export function openMemoryDatabase(indexed = globalThis.indexedDB) {
           if (!db.objectStoreNames.contains(name)) db.createObjectStore(name,{keyPath:[...MEMORY_SCOPE,'id']})
           tx.objectStore(name).createIndex('scope', MEMORY_SCOPE)
         }
+      }
+      if (event.oldVersion < 6) {
+        db.createObjectStore('albums',{keyPath:[...MEMORY_SCOPE,'id']}).createIndex('scope',MEMORY_SCOPE)
+        db.createObjectStore('albumAssets',{keyPath:[...MEMORY_SCOPE,'id']})
       }
       if (event.oldVersion < 5) {
         db.createObjectStore(OUTBOX,{keyPath:'seq',autoIncrement:true})

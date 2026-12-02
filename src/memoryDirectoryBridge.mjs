@@ -6,6 +6,9 @@ export function memoryDirectoryBridge() {
   return {
     status:()=>plugin.status(),
     bind:()=>plugin.bind(),
+    hasBinary:async(binding,path)=>(await plugin.hasBinary({binding,path})).exists,
+    readBinary:async(binding,path)=>(await plugin.readBinary({binding,path})).content ?? null,
+    writeBinary:(binding,path,content)=>plugin.writeBinary({binding,path,content}),
     list:async(binding,path)=>(await plugin.list({binding,path})).entries,
     read:async(binding,path)=>(await plugin.read({binding,path})).content ?? null,
     write:(binding,path,content)=>plugin.write({binding,path,content}),
