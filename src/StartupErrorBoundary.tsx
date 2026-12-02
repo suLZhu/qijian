@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { App as NativeApp } from '@capacitor/app'
+import './StartupErrorBoundary.css'
 
 type Props = { children: ReactNode }
 type State = { failure: string | null }
@@ -18,16 +19,11 @@ export default class StartupErrorBoundary extends Component<Props, State> {
   render() {
     if (!this.state.failure) return this.props.children
     const text = this.state.failure
-    return <main role="alert" style={{
-      boxSizing: 'border-box', padding: 'max(48px, env(safe-area-inset-top, 0px)) 24px 32px',
-      minHeight: '100dvh', background: '#ffffff', color: '#111111',
-      fontFamily: 'system-ui, sans-serif', display: 'flex', flexDirection: 'column', gap: 16,
-    }}>
-      <h1 style={{ fontSize: 24, margin: '16px 0 0' }}>栖间暂时无法打开</h1>
-      <p>界面加载遇到了错误。这里不会清除你的聊天记录、世界书或密钥，请先尝试重新打开。</p>
-      <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', padding: 14,
-        background: '#ffffff', borderTop: '1px solid #e5e7eb', borderBottom: '1px solid #e5e7eb', fontSize: 12 }}>{text}</pre>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+    return <main role="alert" className="startup-error">
+      <h1>栖间暂时无法打开</h1>
+      <p>界面加载出错，请尝试重新打开。</p>
+      <pre>{text}</pre>
+      <div className="startup-error-actions">
         <button type="button" onClick={() => window.location.reload()}>重新加载</button>
         <button type="button" onClick={() => {
           const report = '栖间启动错误：' + text

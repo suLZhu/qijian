@@ -42,8 +42,8 @@ export function SystemSetupSheet({ active }: { active: boolean }) {
 
   return <div className="setup-scrim" role="presentation">
     <div className="setup-sheet" role="dialog" aria-modal="true" aria-label="系统提醒权限">
-      <b className="setup-title">先把提醒的开关打开</b>
-      <p className="setup-intro">下面几项系统权限没开时，定时任务到点可能不响、锁屏也不会弹。开一次就好。</p>
+      <b className="setup-title">系统提醒权限</b>
+      <p className="setup-intro">未开启的权限可能影响定时提醒。</p>
       <div className="setup-list">
         {missing.map(row => <div className="setup-row" key={row.id}>
           <span className="setup-row-text">

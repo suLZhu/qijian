@@ -1,0 +1,6 @@
+.startup-error{box-sizing:border-box;min-height:100dvh;padding:max(32px,env(safe-area-inset-top,0px)) 16px 24px;display:flex;flex-direction:column;gap:12px;background:var(--surface,#fff);color:var(--ink,#111);font-family:system-ui,sans-serif}
+.startup-error h1{margin:8px 0 0;font-size:24px}
+.startup-error p{margin:0}
+.startup-error pre{margin:0;padding:10px 0;white-space:pre-wrap;overflow-wrap:anywhere;border-block:1px solid var(--line,#e5e7eb);font-size:12px}
+.startup-error-actions{display:flex;flex-wrap:wrap;gap:8px}
+.startup-error-actions button{min-height:var(--ui-control-height,34px);padding:5px 10px;border:1px solid var(--line,#e5e7eb);border-radius:var(--ui-radius,5px);background:var(--surface,#fff);color:var(--ink,#111)}
