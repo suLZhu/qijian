@@ -91,14 +91,7 @@ export function localTrigger(cfg, stats) {
 
 const SYSTEM_PROMPT = '你负责把对话整理成长期记忆条目。只输出 JSON 数组，不要任何解释、不要代码块围栏。'
 
-function buildPrompt(messages, rules) {
-  const lines = []
-  for (const m of messages) {
-    const text = messageText(m)
-    if (!text) continue
-    lines.push((m.role === 'user' ? '用户：' : '助手：') + text.slice(0, 800))
-  }
-  const transcript = lines.join('\n').slice(-12000)
+function buildPrompt(transcript, rules) {
   return [
     '下面是你和用户最近的对话片段（按时间先后）。请从中提炼值得长期记住的内容。',
     '',
@@ -245,10 +238,10 @@ export async function tidyMemoryLibrary({ person, records, requestChat, autoConf
     created += 1
     for (const id of autoConfirm ? item.sources : []) {
       if (!list.some(r => r.id === id)) continue
-      const moved = await apiFetch('/api/memory/records/' + id + '/transition', {
+      const moved = await apiFetch('/api/memory/records/' + encodeURIComponent(id) + '/transition', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lifecycle: 'archived' }),
+        body: JSON.stringify({ lifecycle: 'archived', person }),
       })
       if (!moved.ok) throw new Error('整理后的记忆已保存，但原记忆归档失败，请检查记忆库')
       archived += 1
@@ -258,7 +251,7 @@ export async function tidyMemoryLibrary({ person, records, requestChat, autoConf
 }
 
 // embedTarget 有值时顺带算 embedding，聊天召回就能走语义相似度。
-export async function runLocalOrganize({ person, messages, requestChat, cfg, embedTarget }) {
+export async function runLocalOrganize({ person, conversationId = '', messages, requestChat, cfg, embedTarget }) {
   if (typeof requestChat !== 'function') throw new Error('尚未配置记忆整理模型')
   const startedAt = new Date().toISOString()
   const list = (Array.isArray(messages) ? messages : []).filter(m => m && (m.role === 'user' || m.role === 'assistant') && messageText(m))
@@ -266,12 +259,23 @@ export async function runLocalOrganize({ person, messages, requestChat, cfg, emb
   const recent = list.filter(m => { const at = new Date(m.at || m.createdAt || 0).getTime() || 0; if (at > Date.now() + 60000) return false; if (!since) return true; return !!at && at > since }).slice(-60)
   if (!recent.length) return { created: 0, scanned: 0, duplicate: 0 }
 
+  const suppliedMessages = []
+  const transcriptLines = []
+  let remaining = 12000
+  for (let index = recent.length - 1; index >= 0; index--) {
+    const message = recent[index]
+    const line = (message.role === 'user' ? '用户：' : '助手：') + messageText(message).slice(0, 800)
+    if (line.length > remaining) break
+    suppliedMessages.unshift(message)
+    transcriptLines.unshift(line)
+    remaining -= line.length + 1
+  }
   const body = {
     stream: false,
     temperature: 0.2,
     messages: [
       { role: 'system', content: SYSTEM_PROMPT },
-      { role: 'user', content: buildPrompt(recent, cfg.rules) },
+      { role: 'user', content: buildPrompt(transcriptLines.join('\n'), cfg.rules) },
     ],
   }
   const response = await requestChat(body)
@@ -305,6 +309,13 @@ export async function runLocalOrganize({ person, messages, requestChat, cfg, emb
         ...proposal,
         lifecycle: cfg.autoConfirm ? 'active' : 'candidate',
         createdBy: 'model',
+        // These are the messages provided to the model as a batch, not a claim
+        // that a particular sentence alone proves the generated memory.
+        ...(conversationId ? {
+          sourceConversationId: String(conversationId),
+          sourceMessageIds: suppliedMessages.map(message => message.id).filter(id => typeof id === 'string' && id),
+          occurredAt: recent[recent.length - 1]?.at || recent[recent.length - 1]?.createdAt,
+        } : {}),
         ...(embedding ? { embedding, embedModel: embedTarget.model } : {}),
       }),
     })

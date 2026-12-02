@@ -1,9 +1,12 @@
+import { MemorySourceDetails } from './MemorySourceDetails'
+import type { MemorySourceConversation } from './memorySource.mjs'
+import { isLocalMode } from './apiBase.mjs'
 // 记忆治理面板：助手提议的记忆先进候选区，用户确认后才生效；拒绝会留墓碑，
 // 同样的内容不会再被提议。工具调用看板和「记忆面板」共用这一份实现。
 import { useState } from 'react'
 import { SoftSelect } from './SoftSelect'
 import {
-  useMemoryRecords, transitionMemoryRecord, createMemoryRecord,
+  useMemoryRecords, transitionMemoryRecord, createMemoryRecord, pinMemoryRecord,
   LIFECYCLE_LABEL, SCOPE_LABEL, type MemoryLifecycle, type MemoryRecord,
 } from './memoryGovernance'
 import { MemoryViewSwitcher, MemoryVisualizer, type MemoryView } from './memoryViews'
@@ -18,11 +21,12 @@ function formatWhen(iso: string): string {
   return date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
-export function MemoryGovernancePanel({ person, onJumpToSource, hint, showViews = true, onTidy }: {
+export function MemoryGovernancePanel({ person, onJumpToSource, hint, showViews = true, onTidy, sourceConversations }: {
   person: string
   onJumpToSource?: (conversationId: string, messageId?: string) => void
   hint?: string
   showViews?: boolean
+  sourceConversations?: MemorySourceConversation[]
   onTidy?: (records: MemoryRecord[]) => Promise<{ created: number; archived: number; scanned: number }>
 }) {
   const { records, error, refresh } = useMemoryRecords(person)
@@ -48,12 +52,31 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, showViews 
     setActionError('')
     setNotice('')
     try {
-      await transitionMemoryRecord(record.id, lifecycle)
+      await transitionMemoryRecord(record.id, lifecycle, record.person)
       setNotice(`「${record.title}」${lifecycle === 'active' ? '已生效' : lifecycle === 'rejected' ? '已拒绝（保留墓碑，不会再次提议）' : '已归档'}。`)
       await refresh()
       return true
     } catch (e) { setActionError(e instanceof Error ? e.message : '记忆状态变更失败'); return false }
     finally { setBusy('') }
+  }
+
+  async function togglePin(record: MemoryRecord) {
+    if (busy) return
+    setBusy(record.id + ':pin')
+    setActionError('')
+    try {
+      await pinMemoryRecord(record, record.activityTier !== 'pinned')
+      await refresh()
+    } catch (e) { setActionError(e instanceof Error ? e.message : '修改置顶失败') }
+    finally { setBusy('') }
+  }
+
+  function sourceDetails(record: MemoryRecord) {
+    return <>
+      {record.activityTier && <small className="tool-dash-note">{record.activityTier === 'pinned' ? '常驻' : record.activityTier === 'hot' ? '活跃' : '归档'} · 唤醒 {record.wakeCount || 0} 次</small>}
+      {sourceConversations && <MemorySourceDetails key={record.id} record={record} person={person} conversations={sourceConversations}/>}
+      {isLocalMode() && record.lifecycle === 'active' && <button type="button" className="tool-dash-chip" disabled={!!busy} onClick={() => void togglePin(record)}>{record.activityTier === 'pinned' ? '取消常驻' : '设为常驻'}</button>}
+    </>
   }
 
   async function tidy() {
@@ -112,7 +135,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, showViews 
       : visible.length === 0
       ? <p className="memory-view-empty">这个筛选下还没有记忆。</p>
       : view !== 'list' && showViews
-      ? <MemoryVisualizer view={view as Exclude<MemoryView, 'list'>} records={visible} onTransition={transition}/>
+      ? <MemoryVisualizer view={view as Exclude<MemoryView, 'list'>} records={visible} onTransition={transition} renderDetails={sourceDetails}/>
       : <ul className="tool-dash-memory-list">{visible.map(record => <li className={'tool-dash-memory-item lifecycle-' + record.lifecycle} key={record.id}>
           <div className="tool-dash-item-top">
             <span className={'tool-dash-badge ' + (record.lifecycle === 'active' ? 'success' : record.lifecycle === 'candidate' ? 'running' : 'error')}>
@@ -127,6 +150,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, showViews 
             <span>被召回 {record.recallCount} 次</span>
             <span>更新于 {formatWhen(record.updatedAt)}</span>
           </div>
+          {sourceDetails(record)}
           <div className="tool-dash-memory-actions">
             {record.sourceConversationId && onJumpToSource && <button type="button" className="tool-dash-jump"
               onClick={() => onJumpToSource(record.sourceConversationId, record.sourceMessageIds[0])}>跳回来源会话 <IconShare className="ui-icon-inline" size={13}/></button>}

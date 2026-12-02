@@ -1,3 +1,5 @@
+import { tierForMemory, eligibleForRecall, recordMemoryRecall } from './memoryActivity.mjs'
+import { memoryTransaction } from './memoryDatabase.mjs'
 import { normalizeMcpHeaders } from './mcpCredentials.mjs'
 import { startLocalAgentRun, listLocalAgentRuns, getLocalAgentRun, cancelLocalAgentRun, subscribeLocalAgentEvents, isLocalAgentBusy } from './localAgentRuns.mjs'
 import { createMcpConnectionPool } from './server/mcpConnectionPool.mjs'
@@ -12,7 +14,8 @@ import { createMcpConnectionPool } from './server/mcpConnectionPool.mjs'
 //   - 模型列表 /api/models       → 直连上游 /models
 //   - 记忆检索 /api/memory/search → 本机会话关键词检索（镜像服务端 FTS 语义）
 //   - 附件 /api/attachments      → IndexedDB 存字节 + objectURL 注册表（<img> 直接可用）
-//   - 记账/日记/工具日志/收件箱/记忆治理/MCP 配置/定时任务 → localStorage CRUD
+//   - 记忆治理 → 独立 IndexedDB
+//   - 工具日志/收件箱/MCP 配置/定时任务 → localStorage CRUD
 //   - 定时任务由 App 前台调度器结算（/api/tasks/run），不依赖云端常驻进程
 //   - 本地 Agent 在注册真实执行器前拒绝启动，不伪装成功。
 //
@@ -39,7 +42,6 @@ const K = {
   stateUpdatedAt: 'ai-home.local.stateUpdatedAt',
   keys: 'ai-home.local.keys',
   toolLogs: 'ai-home.local.toolLogs',
-  memoryRecords: 'ai-home.local.memoryRecords',
   mcp: 'ai-home.local.mcp',
   mcpBindings: 'ai-home.local.mcpBindings',
   inbox: 'ai-home.local.inbox',
@@ -719,11 +721,24 @@ export async function localHandle(path, init) {
       const since = days ? new Date(Date.now() - days * 86400000).toISOString().slice(0, 10) : ''
       const limit = Math.min(1000, Math.max(1, Math.trunc(Number(q.get('limit')) || 100)))
       const offset = Math.min(1000000, Math.max(0, Math.trunc(Number(q.get('offset')) || 0)))
-      const all = readJSON(K.memoryRecords, [])
-      const records = all.filter(r => r && r.person === person && (!lifecycle || r.lifecycle === lifecycle))
+      const forRecall = q.get('recall') === '1'
+      const all = (await memoryTransaction(person)).map(record => ({ ...record, activityTier: tierForMemory(record) }))
+      const records = all.filter(r => (!lifecycle || r.lifecycle === lifecycle) && (!forRecall || eligibleForRecall(r)) && (!since || String(r.occurredAt || r.createdAt || '') >= since))
         .sort((a,b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')) || String(b.id || '').localeCompare(String(a.id || '')))
         .slice(offset, offset + limit)
-      return json(200, { records: since ? records.filter(r => String(r.occurredAt || '') >= since) : records, days })
+      return json(200, { records, days })
+    }
+    if (p === '/api/memory/recall' && method === 'POST') {
+      const {person, ids} = await readBody(init)
+      if (typeof person !== 'string' || !person || !Array.isArray(ids) || ids.length > 4 || ids.some(id => typeof id !== 'string')) return json(400, { error: '无效的记忆召回记录' })
+      return await memoryTransaction(person, (rows, store) => {
+        for (const row of rows) {
+          if (!ids.includes(row.id)) continue
+          const recalled = recordMemoryRecall(row)
+          if (recalled) store.put(recalled)
+        }
+        return json(200, { ok: true })
+      })
     }
     if (p === '/api/memory/records' && method === 'POST') {
       const b = await readBody(init)
@@ -732,64 +747,77 @@ export async function localHandle(path, init) {
       const title = String(b.title || '').trim().slice(0, 160)
       const content = String(b.content || '').trim().slice(0, 4000)
       if (!title || !content) return json(400, { error: '标题与内容不能为空' })
-      const all = readJSON(K.memoryRecords, [])
-      const duplicate = all.find(r => r && r.person === person && r.title === title && r.content === content)
-      if (duplicate) return json(200, { record: duplicate, duplicate: true })
-      if (all.length >= 2000) return json(507, { error: '本机记忆已达到容量上限，未保存新记忆，请先备份并处理旧记忆' })
-      if (b.embedding !== undefined && (!Array.isArray(b.embedding) || !b.embedding.length || b.embedding.length > 4096 || !b.embedding.every(Number.isFinite))) return json(400, { error: '记忆向量格式无效' })
-      const ts = nowISO()
-      // 本地自动整理会以 candidate（或直接 active）+ createdBy:'model' 写入，语义与服务端一致。
-      const lifecycle = b.lifecycle === 'candidate' ? 'candidate' : 'active'
-      const createdBy = b.createdBy === 'model' ? 'model' : 'user'
-      const record = {
-        id: uuid(), person,
-        scope: ['world', 'private', 'ops'].includes(b.scope) ? b.scope : 'private',
-        lifecycle, // 用户亲手创建即生效；模型提议默认进候选区
-        title, content,
-        keywords: String(b.keywords || '').slice(0, 500),
-        category: String(b.category || '其他').slice(0, 40),
-        sourceConversationId: String(b.sourceConversationId || '').slice(0, 120),
-        sourceMessageIds: Array.isArray(b.sourceMessageIds) ? b.sourceMessageIds.slice(0, 50) : [],
-        createdBy, recallCount: 0, createdAt: ts, updatedAt: ts,
-      }
-      // 向量模型给的 embedding 存在本机记录上，供聊天召回时做余弦排序。
-      if (Array.isArray(b.embedding) && b.embedding.length) { record.embedding = b.embedding.slice(0, 4096); record.embedModel = String(b.embedModel || '').slice(0,160) }
-      all.unshift(record)
-      try { writeJSON(K.memoryRecords, all) } catch { return json(500, { error: '本地存储写入失败' }) }
-      return json(201, { record, duplicate: false })
+      return await memoryTransaction(person, (all, store) => {
+        const duplicate = all.find(r => r && r.person === person && r.title === title && r.content === content)
+        if (duplicate) return json(200, { record: duplicate, duplicate: true })
+        if (b.embedding !== undefined && (!Array.isArray(b.embedding) || !b.embedding.length || b.embedding.length > 4096 || !b.embedding.every(Number.isFinite))) return json(400, { error: '记忆向量格式无效' })
+        const ts = nowISO()
+        // 本地自动整理会以 candidate（或直接 active）+ createdBy:'model' 写入，语义与服务端一致。
+        const lifecycle = b.lifecycle === 'candidate' ? 'candidate' : 'active'
+        const createdBy = b.createdBy === 'model' ? 'model' : 'user'
+        const record = {
+          id: uuid(), person,
+          scope: ['world', 'private', 'ops'].includes(b.scope) ? b.scope : 'private',
+          lifecycle, // 用户亲手创建即生效；模型提议默认进候选区
+          title, content,
+          keywords: String(b.keywords || '').slice(0, 500),
+          category: String(b.category || '其他').slice(0, 40),
+          sourceConversationId: String(b.sourceConversationId || '').slice(0, 120),
+          sourceMessageIds: Array.isArray(b.sourceMessageIds) ? b.sourceMessageIds.filter(id => typeof id === 'string' && id).slice(0, 60) : [],
+          activityTier: b.activityTier === 'pinned' && createdBy === 'user' ? 'pinned' : 'hot',
+          schemaVersion: 1,
+          occurredAt: typeof b.occurredAt === 'string' && Number.isFinite(Date.parse(b.occurredAt)) ? new Date(b.occurredAt).toISOString() : ts,
+          createdBy, recallCount: 0, createdAt: ts, updatedAt: ts,
+        }
+        // 向量模型给的 embedding 存在本机记录上，供聊天召回时做余弦排序。
+        if (Array.isArray(b.embedding) && b.embedding.length) { record.embedding = b.embedding.slice(0, 4096); record.embedModel = String(b.embedModel || '').slice(0,160) }
+        store.add(record)
+        return json(201, { record, duplicate: false })
+      })
     }
-    const memRec = p.match(/^\/api\/memory\/records\/([0-9a-f-]{36})$/)
+    const memRec = p.match(/^\/api\/memory\/records\/([^/]+)$/)
     if (memRec && method === 'GET') {
-      const record = readJSON(K.memoryRecords, []).find(r => r && r.id === memRec[1])
+      const person = q.get('person')
+      if (!person) return json(400, { error: '无效人物' })
+      const record = (await memoryTransaction(person)).find(r => r.id === decodeURIComponent(memRec[1]))
       return record ? json(200, { record }) : json(404, { error: '记忆不存在' })
     }
     if (memRec && method === 'PATCH') {
       const b = await readBody(init)
-      const all = readJSON(K.memoryRecords, [])
-      const record = all.find(r => r && r.id === memRec[1])
-      if (!record) return json(404, { error: '记忆不存在' })
-      if (typeof b.title === 'string' && b.title.trim()) record.title = b.title.trim().slice(0, 160)
-      if (typeof b.content === 'string' && b.content.trim()) record.content = b.content.trim().slice(0, 4000)
-      if (typeof b.keywords === 'string') record.keywords = b.keywords.slice(0, 500)
-      if (typeof b.category === 'string' && b.category.trim()) record.category = b.category.trim().slice(0, 40)
-      if (b.embedding !== undefined && (!Array.isArray(b.embedding) || !b.embedding.length || b.embedding.length > 4096 || !b.embedding.every(Number.isFinite))) return json(400, { error: '记忆向量格式无效' })
-      if (Array.isArray(b.embedding) && b.embedding.length) { record.embedding = b.embedding.slice(0, 4096); record.embedModel = String(b.embedModel || '').slice(0,160) }
-      record.updatedAt = nowISO()
-      try { writeJSON(K.memoryRecords, all) } catch { return json(500, { error: '本地存储写入失败' }) }
-      return json(200, { record })
+      const person = String(b.person || q.get('person') || '')
+      if (!person) return json(400, { error: '无效人物' })
+      return await memoryTransaction(person, (all, store) => {
+        const record = all.find(r => r && r.id === decodeURIComponent(memRec[1]))
+        if (!record) return json(404, { error: '记忆不存在' })
+        if (typeof b.title === 'string' && b.title.trim()) record.title = b.title.trim().slice(0, 160)
+        if (typeof b.content === 'string' && b.content.trim()) record.content = b.content.trim().slice(0, 4000)
+        if (typeof b.keywords === 'string') record.keywords = b.keywords.slice(0, 500)
+        if (typeof b.category === 'string' && b.category.trim()) record.category = b.category.trim().slice(0, 40)
+        if (b.embedding !== undefined && (!Array.isArray(b.embedding) || !b.embedding.length || b.embedding.length > 4096 || !b.embedding.every(Number.isFinite))) return json(400, { error: '记忆向量格式无效' })
+        if (Array.isArray(b.embedding) && b.embedding.length) { record.embedding = b.embedding.slice(0, 4096); record.embedModel = String(b.embedModel || '').slice(0,160) }
+        if (record.lifecycle === 'active' && ['pinned', 'hot'].includes(b.activityTier)) record.activityTier = b.activityTier
+        record.updatedAt = nowISO()
+        store.put(record)
+        return json(200, { record })
+      })
     }
-    const memTrans = p.match(/^\/api\/memory\/records\/([0-9a-f-]{36})\/transition$/)
+    const memTrans = p.match(/^\/api\/memory\/records\/([^/]+)\/transition$/)
     if (memTrans && method === 'POST') {
       const b = await readBody(init)
       const lifecycle = String(b.lifecycle || '')
       if (!['candidate', 'active', 'archived', 'rejected'].includes(lifecycle)) return json(400, { error: '记忆状态无效' })
-      const all = readJSON(K.memoryRecords, [])
-      const record = all.find(r => r && r.id === memTrans[1])
-      if (!record) return json(404, { error: '记忆不存在' })
-      record.lifecycle = lifecycle
-      record.updatedAt = nowISO()
-      try { writeJSON(K.memoryRecords, all) } catch { return json(500, { error: '本地存储写入失败' }) }
-      return json(200, { record })
+      const person = String(b.person || q.get('person') || '')
+      if (!person) return json(400, { error: '无效人物' })
+      return await memoryTransaction(person, (all, store) => {
+        const record = all.find(r => r && r.id === decodeURIComponent(memTrans[1]))
+        if (!record) return json(404, { error: '记忆不存在' })
+        record.lifecycle = lifecycle
+        record.activityTier = lifecycle === 'archived' ? 'archived' : record.activityTier === 'pinned' ? 'pinned' : 'hot'
+        record.manualArchive = lifecycle === 'archived'
+        record.updatedAt = nowISO()
+        store.put(record)
+        return json(200, { record })
+      })
     }
 
     // ── 记账单 ──

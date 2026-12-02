@@ -1,3 +1,4 @@
+import type { MemorySourceConversation } from './memorySource.mjs'
 // 记忆面板：自动整理策略 + 待整理进度 + 候选/生效记忆的确认。
 //
 // 把原先埋在「工具调用看板」里的记忆治理搬到助手自己的长期记忆入口，
@@ -332,11 +333,12 @@ function LocalAutoCard({ person, personMessages, onRun }: {
   </section>
 }
 
-export function MemoryPanel({ person, personLabel, onJumpToSource, personMessages, modelOptions, onRunOrganize, onTidyMemories }: {
+export function MemoryPanel({ person, personLabel, onJumpToSource, personMessages, sourceConversations, modelOptions, onRunOrganize, onTidyMemories }: {
   person: string
   personLabel?: string
   onJumpToSource?: (conversationId: string, messageId?: string) => void
   personMessages?: unknown[]
+  sourceConversations?: MemorySourceConversation[]
   modelOptions?: { vendorId: string; model: string; label: string }[]
   onRunOrganize?: (cfg: LocalAuto) => Promise<{ created: number; scanned: number; duplicate: number }>
   onTidyMemories?: (records: unknown[]) => Promise<{ created: number; archived: number; scanned: number }>
@@ -350,6 +352,6 @@ export function MemoryPanel({ person, personLabel, onJumpToSource, personMessage
     {isLocalMode()
       ? <LocalAutoCard key={person} person={person} personMessages={personMessages || []} onRun={onRunOrganize} />
       : <AutoOrganizeCard person={person} />}
-    <MemoryGovernancePanel person={person} onJumpToSource={onJumpToSource} onTidy={onTidyMemories} />
+    <MemoryGovernancePanel person={person} onJumpToSource={onJumpToSource} onTidy={onTidyMemories} sourceConversations={sourceConversations} />
   </div>
 }

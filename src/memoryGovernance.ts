@@ -18,6 +18,11 @@ export type MemoryRecord = {
   sourceConversationId: string
   sourceMessageIds: string[]
   createdBy: 'model' | 'user' | 'system'
+  activityTier?: 'pinned' | 'hot' | 'archived'
+  occurredAt?: string
+  wakeCount?: number
+  embedding?: number[]
+  embedModel?: string
   recallCount: number
   createdAt: string
   updatedAt: string
@@ -44,12 +49,20 @@ export function fetchMemoryRecords(person: string, lifecycle?: MemoryLifecycle) 
   return fetchAllMemoryRecords(person, lifecycle)
 }
 
-export function transitionMemoryRecord(id: string, lifecycle: MemoryLifecycle) {
-  return request<{ record: MemoryRecord }>('/api/memory/records/' + id + '/transition', {
+export function transitionMemoryRecord(id: string, lifecycle: MemoryLifecycle, person: string) {
+  return request<{ record: MemoryRecord }>('/api/memory/records/' + encodeURIComponent(id) + '/transition', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ lifecycle }),
+    body: JSON.stringify({ lifecycle, person }),
   }).then(d => d.record)
+}
+
+export function pinMemoryRecord(record: MemoryRecord, pinned: boolean) {
+  return request<{ record: MemoryRecord }>('/api/memory/records/' + encodeURIComponent(record.id), {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ person: record.person, activityTier: pinned ? 'pinned' : 'hot' }),
+  })
 }
 
 export function createMemoryRecord(person: string, input: { title: string; content: string; keywords?: string; category?: string; scope?: MemoryScope }) {

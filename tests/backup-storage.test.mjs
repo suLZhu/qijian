@@ -19,9 +19,13 @@ test('本机备份转服务器时按助手分组并保留向量',()=>{
  const result=prepareBackupStorage(payload,'full',local,false)
  assert.equal(result.server.memory[a][0].id,id);assert.deepEqual(result.server.memory[a][0].embedding,[0.25,-0.5]);assert.equal(result.server.keys[a],'k')
 })
-test('不同助手的相同编号和无法安全迁移的内容拒绝恢复',()=>{
+test('本机按助手隔离相同编号，服务器拒绝相同主键和不兼容内容',()=>{
  const payload={data:{storageMode:'server',server:{memory:{[b]:[{...record,person:b}]}}}}
- assert.throws(()=>prepareBackupStorage(payload,'memory',{'ai-home.local.memoryRecords':JSON.stringify([record])},true),/编号冲突/)
+ const incoming={'ai-home.local.memoryRecords':JSON.stringify([record])}
+ const converted=prepareBackupStorage(payload,'memory',incoming,true)
+ assert.deepEqual(JSON.parse(converted.local['ai-home.local.memoryRecords']).map(row=>row.person),[a,b])
+ const duplicate={'ai-home.local.memoryRecords':JSON.stringify([record,{...record,person:b}])}
+ assert.throws(()=>prepareBackupStorage({data:{storageMode:'local',server:{}}},'memory',duplicate,false),/编号冲突/)
  const local={'ai-home.local.memoryRecords':JSON.stringify([{...record,title:'x'.repeat(121)}])}
  assert.throws(()=>prepareBackupStorage({data:{storageMode:'local',server:{}}},'memory',local,false),/格式不兼容/)
 })

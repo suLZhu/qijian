@@ -5,6 +5,7 @@ export async function fetchAllMemoryRecords(person, lifecycle, fetchApi = apiFet
   const records = [], seen = new Set(), pageSize = 500
   for (let offset = 0; offset < 100000; offset += pageSize) {
     const params = new URLSearchParams({person,limit:String(pageSize),offset:String(offset)})
+    if (options.recall) params.set('recall','1')
     if (lifecycle) params.set('lifecycle',lifecycle)
     if (options.includeEmbedding) params.set('includeEmbedding','1')
     const response = await fetchApi('/api/memory/records?' + params, {credentials:'include'})
@@ -23,7 +24,7 @@ export async function fetchAllMemoryRecords(person, lifecycle, fetchApi = apiFet
 }
 
 // 聊天召回整个分页过程共用一个软时限，超时或停止生成后取消后续请求。
-export async function fetchMemoryRecordsWithin(person, lifecycle, {signal, timeoutMs = 900, fetchApi = apiFetch, includeEmbedding = false} = {}) {
+export async function fetchMemoryRecordsWithin(person, lifecycle, {signal, timeoutMs = 900, fetchApi = apiFetch, includeEmbedding = false, recall = false} = {}) {
   if (signal?.aborted) throw new Error('记忆检索已取消')
   const controller = new AbortController()
   let timer, onAbort
@@ -38,7 +39,7 @@ export async function fetchMemoryRecordsWithin(person, lifecycle, {signal, timeo
       fetchAllMemoryRecords(person, lifecycle, (url,init) => {
         if (controller.signal.aborted) throw new Error('记忆检索已取消')
         return fetchApi(url,{...init,signal:controller.signal})
-      }, {includeEmbedding}),
+      }, {includeEmbedding, recall}),
       stop,
     ])
   } finally {
@@ -63,6 +64,7 @@ export function rankMemoryRecords(records, query, queryVector, cosine, queryMode
     const keywordScore=keywords.filter(keyword=>text.includes(keyword)).length
     const textScore=terms.filter(term=>content.includes(term)).length * 0.5
     const vectorScore=queryVector && Array.isArray(record.embedding) && (!record.embedModel || record.embedModel === queryModel) && typeof cosine === 'function' ? cosine(queryVector,record.embedding) : 0
-    return {record,score:vectorScore*2+keywordScore+textScore}
+    const weight = record.activityTier === 'archived' ? 0.65 : record.activityTier === 'pinned' ? 1.15 : 1
+    return {record,score:(vectorScore*2+keywordScore+textScore)*weight}
   }).filter(item=>item.score>0.15).sort((a,b)=>b.score-a.score).slice(0,4)
 }

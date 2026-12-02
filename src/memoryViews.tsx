@@ -1,6 +1,6 @@
 // 记忆的三种可视化：星空 / 花园 / 日记本，外加原来的列表。
 // 只负责画和点开详情；状态变更仍交给 MemoryGovernancePanel 的 transition。
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { pushBackHandler } from './backStack.mjs'
 import './MemoryViews.css'
 import { IconStar, IconFlower, IconBook, IconList, IconClose, type IconComponent } from './icons'
@@ -55,9 +55,10 @@ function FlowerShape({ color, petals, size }: { color: string; petals: number; s
   </span>
 }
 
-function MemoryRecordSheet({ record, onClose, onTransition }: {
+function MemoryRecordSheet({ record, onClose, onTransition, renderDetails }: {
   record: MemoryRecord
   onClose: () => void
+  renderDetails?: (record: MemoryRecord) => ReactNode
   onTransition: (record: MemoryRecord, lifecycle: MemoryLifecycle) => Promise<boolean>
 }) {
   const [busy, setBusy] = useState('')
@@ -80,6 +81,7 @@ function MemoryRecordSheet({ record, onClose, onTransition }: {
       <p className="memory-sheet-content">{record.content}</p>
       {record.keywords && <small className="memory-sheet-keywords">关键词：{record.keywords}</small>}
       <small className="memory-sheet-foot">被召回 {record.recallCount} 次 · 更新于 {formatWhen(record.updatedAt)}</small>
+      {renderDetails?.(record)}
       <div className="memory-sheet-actions">
         {record.lifecycle === 'candidate' && <>
           <button type="button" className="memory-sheet-ok" disabled={!!busy} onClick={() => void act('active')}>{busy === 'active' ? '确认中…' : '确认生效'}</button>
@@ -96,9 +98,10 @@ function MemoryRecordSheet({ record, onClose, onTransition }: {
   </div>
 }
 
-export function MemoryVisualizer({ view, records, onTransition }: {
+export function MemoryVisualizer({ view, records, onTransition, renderDetails }: {
   view: Exclude<MemoryView, 'list'>
   records: MemoryRecord[]
+  renderDetails?: (record: MemoryRecord) => ReactNode
   onTransition: (record: MemoryRecord, lifecycle: MemoryLifecycle) => Promise<boolean>
 }) {
   const [detail, setDetail] = useState<MemoryRecord | null>(null)
@@ -152,7 +155,7 @@ export function MemoryVisualizer({ view, records, onTransition }: {
       </section>)}
     </div>}
 
-    {detail && <MemoryRecordSheet record={detail} onClose={() => setDetail(null)} onTransition={onTransition}/>}
+    {detail && <MemoryRecordSheet record={records.find(record => record.id === detail.id) || detail} onClose={() => setDetail(null)} onTransition={onTransition} renderDetails={renderDetails}/>}
   </>
 }
 

@@ -1,3 +1,5 @@
+import { indexedDB } from 'fake-indexeddb'
+import { restoreLocalMemories } from '../src/memoryDatabase.mjs'
 // 本地模式后端垫片（LocalBackend）单元测试：
 //   会话恒登录 / 状态快照读写与配额 / 直连聊天（URL 拼接·时间注入·错误映射·流式透传）/
 //   模型列表 / 本机记忆检索 / 服务端专属能力的明确降级 / SSE 心跳 / 附件与未匹配路由收敛。
@@ -294,6 +296,7 @@ test('旧 MCP 升级按凭据及启用状态保留服务，同名服务可以独
 
 test('本机记忆列表按状态分页，更新时间相同时顺序稳定', async t => {
   const key = 'ai-home.local.memoryRecords', previous = localStorage.getItem(key)
+  globalThis.indexedDB = indexedDB
   t.after(()=>{ if(previous===null)localStorage.removeItem(key);else localStorage.setItem(key,previous) })
   const person='assistant-memory-page'
   const records=Array.from({length:125},(_,i)=>({id:String(i).padStart(3,'0'),person,lifecycle:'active',title:String(i),content:'内容',updatedAt:'2026-01-01T00:00:00Z'}))
@@ -308,15 +311,17 @@ test('本机记忆列表按状态分页，更新时间相同时顺序稳定', as
 })
 
 
-test('本机记忆达到容量上限时拒绝新增，不静默删除旧记忆',async t=>{
-  const key='ai-home.local.memoryRecords', previous=localStorage.getItem(key)
-  t.after(()=>{if(previous===null)localStorage.removeItem(key);else localStorage.setItem(key,previous)})
-  const all=Array.from({length:2000},(_,i)=>({id:String(i),person:'assistant-memory-page',title:'旧'+i,content:'原内容'}))
-  localStorage.setItem(key,JSON.stringify(all))
-  const result=await body('/api/memory/records',{method:'POST',body:JSON.stringify({person:'assistant-memory-page',title:'新增',content:'新内容'})})
-  assert.equal(result.status,507);assert.deepEqual(JSON.parse(localStorage.getItem(key)),all)
+test('独立记忆库可超过旧条数上限，保留已有记忆', async () => {
+  const person = 'assistant-memory-capacity'
+  const all = Array.from({length:2000}, (_, i) => ({id:String(i),person,title:'旧'+i,content:'原内容'}))
+  const rollback = await restoreLocalMemories(JSON.stringify(all))
+  try {
+    const result = await body('/api/memory/records',{method:'POST',body:JSON.stringify({person,title:'新增',content:'新内容'})})
+    assert.equal(result.status,201)
+    const listed = await fetchMemoryRecordsWithin(person,undefined,{fetchApi:localHandle,timeoutMs:5000})
+    assert.equal(listed.length,2001)
+  } finally { await rollback() }
 })
-
 
 test('本机聊天分类恢复先更新后端快照，旧快照不会盖回',async t=>{
   const keys=['ai-home.conversations','ai-home.restorePending','ai-home.local.state','ai-home.local.stateUpdatedAt']

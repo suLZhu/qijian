@@ -26,12 +26,12 @@ export function rebuildMemoryIndex(db, state) {
   for (const person of people) {
     const sourceKey = Object.keys(state?.conversations || {}).find(k => toId(k) === person) || person
     const conversations = Array.isArray(state?.conversations?.[sourceKey]) ? state.conversations[sourceKey] : []
-    for (const conversation of conversations.slice(0, 300)) {
+    for (const conversation of conversations) {
       if (typeof conversation?.id !== 'string' || !Array.isArray(conversation.messages)) continue
       const title = String(conversation.title || '未命名会话').slice(0, 120)
-      for (const [index, message] of conversation.messages.slice(0, 1200).entries()) {
+      for (const [index, message] of conversation.messages.entries()) {
         if (!['user','assistant'].includes(message?.role)) continue
-        const content = typeof message.content === 'string' ? message.content.trim().slice(0, 5000) : ''
+        const content = typeof message.content === 'string' ? message.content.trim() : ''
         if (content.length < 2) continue
         insert.run(person, conversation.id.slice(0, 120), title, index, message.role, content)
       }
@@ -52,6 +52,10 @@ export function searchMemoryIndex(db, { person, query, exclude = '', limit = 5 }
     return segments
   }))].slice(0, 20)
   const clauses = terms.map(() => 'instr(content, ?) > 0').join(' OR ')
-  const rows = db.prepare(`SELECT conversation_id AS conversationId,title,message_index AS messageIndex,role,substr(content,1,700) AS content FROM conversation_recall WHERE person=? AND conversation_id != ? AND (${clauses}) ORDER BY rowid DESC LIMIT ?`).all(person, exclude, ...terms, Math.min(30, Math.max(1,limit*6)))
-  return rows.map(r => ({...r, score: terms.reduce((n,t)=>n+(r.content.includes(t)?1:0),0)})).sort((a,b)=>b.score-a.score).slice(0,limit)
+  const rows = db.prepare(`SELECT conversation_id AS conversationId,title,message_index AS messageIndex,role,content FROM conversation_recall WHERE person=? AND conversation_id != ? AND (${clauses}) ORDER BY rowid DESC LIMIT ?`).all(person, exclude, ...terms, Math.min(30, Math.max(1,limit*6)))
+  return rows.map(r => {
+    const positions = terms.map(term => r.content.indexOf(term)).filter(index => index >= 0)
+    const start = Math.max(0, Math.min(...positions) - 160)
+    return {...r, content:r.content.slice(start, start + 700), score:positions.length}
+  }).sort((a,b)=>b.score-a.score).slice(0,limit)
 }

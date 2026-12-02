@@ -1,3 +1,4 @@
+import { LEGACY_MEMORY_KEY } from './memoryDatabase.mjs'
 // 分类备份与恢复：模型 / 记忆 / 聊天 / 整体。
 // 固定保存到手机「下载/栖间/」：有原生桥用 MediaStore，浏览器环境退回普通下载。
 import { useEffect, useRef, useState } from 'react'
@@ -102,6 +103,8 @@ export function BackupCenter({ people, vendors, setVendors, setModelProfiles }: 
     const restoreLocalMode = isLocalMode()
     const converted = prepareBackupMcp(prepareBackupStorage(payload, kindId, localKeysForRestore(payload, kindId), restoreLocalMode), kindId, restoreLocalMode)
     const local = converted.local
+    const memoryBackup = restoreLocalMode ? local[LEGACY_MEMORY_KEY] : undefined
+    delete local[LEGACY_MEMORY_KEY]
     if (restoreLocalMode && converted.crossMode && converted.server.records !== undefined) {
       const records = converted.server.records
       if (records?.version !== 1 || !records.tables || ['scheduled_tasks'].some(key => !Array.isArray(records.tables[key]))) throw new Error('服务器记录备份数据无效')
@@ -115,7 +118,7 @@ export function BackupCenter({ people, vendors, setVendors, setModelProfiles }: 
     ].filter(Boolean).join(' · ') || '空内容'
     const ok = await confirmDialog({
       title: '恢复' + kind.label,
-      message: '用「' + sourceName + '」覆盖当前' + kind.label + '？\n包含：' + details + (restoreLocalMode ? '' : '\n服务器上的对应数据也会被写回。') + (converted.crossMode ? '\n跨模式恢复会保留当前连接模式，并迁移记忆、图片和 MCP 配置。' : ''),
+      message: '用「' + sourceName + '」覆盖当前' + kind.label + '？\n包含：' + details + (memoryBackup !== undefined ? '\n本机记忆按助手和编号合并。' : '') + (restoreLocalMode ? '' : '\n服务器上的对应数据也会被写回。') + (converted.crossMode ? '\n跨模式恢复会保留当前连接模式，并迁移记忆、图片和 MCP 配置。' : ''),
       confirmLabel: '恢复',
       danger: true,
     })
@@ -125,6 +128,7 @@ export function BackupCenter({ people, vendors, setVendors, setModelProfiles }: 
       storage: localStorage,
       local,
       markPending: needsRestoredSnapshotSync(local, kindId, restoreLocalMode, converted.crossMode),
+      memoryBackup,
       applyIndexed: () => applyBackupIndexed(kindId, prepared.indexed),
       syncServer: async () => {
         if (restoreLocalMode) return

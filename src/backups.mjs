@@ -97,7 +97,11 @@ export function summarizeBackup(payload) {
   const local = payload?.data?.local && typeof payload.data.local === 'object' ? payload.data.local : {}
   const server = payload?.data?.server && typeof payload.data.server === 'object' ? payload.data.server : {}
   const memory = server.memory && typeof server.memory === 'object' ? server.memory : {}
-  const memoryCount = Object.values(memory).reduce((sum, list) => sum + (Array.isArray(list) ? list.length : 0), 0)
+  let memoryCount = Object.values(memory).reduce((sum, list) => sum + (Array.isArray(list) ? list.length : 0), 0)
+  try {
+    const localMemory = JSON.parse(local['ai-home.local.memoryRecords'] || '[]')
+    if (Array.isArray(localMemory)) memoryCount += localMemory.length
+  } catch { /* Invalid backups are rejected during restore. */ }
   const keys = server.keys && typeof server.keys === 'object' ? server.keys : {}
   return {
     localKeys: Object.keys(local).length,

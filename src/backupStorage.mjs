@@ -1,5 +1,5 @@
 // 在本机和服务器之间恢复时转换记忆、密钥，保留当前连接模式。
-const MEMORY_KEY = 'ai-home.local.memoryRecords'
+import { LEGACY_MEMORY_KEY as MEMORY_KEY } from './memoryDatabase.mjs'
 const KEY_KEY = 'ai-home.apiKey'
 const BASE_KEY = 'ai-home.apiBaseOverride'
 const validPerson = x => typeof x === 'string' && /^assistant-[a-zA-Z0-9-]{4,}$/.test(x) && x.length <= 64
@@ -34,13 +34,14 @@ export function prepareBackupStorage(payload, kind, local, targetLocal) {
     function add(record, owner) {
       if (!record || !validPerson(owner) || !validId(record.id) || (record.person && record.person !== owner) || typeof record.title !== 'string' || !record.title.trim() || record.title.length > (targetLocal ? 160 : 120) || typeof record.content !== 'string' || !record.content.trim() || record.content.length > 4000 || !['candidate','active','archived','rejected'].includes(record.lifecycle) || !['world','private','ops'].includes(record.scope)) throw new Error('备份记忆格式不兼容当前模式，未恢复')
       if (record.embedding != null && (!Array.isArray(record.embedding) || !record.embedding.length || record.embedding.length > 4096 || !record.embedding.every(Number.isFinite))) throw new Error('备份记忆向量无效')
-      const old=rows.get(record.id)
+      const key = targetLocal ? JSON.stringify([owner, record.id]) : record.id
+      const old=rows.get(key)
       if (old) {
         const fields = ['person','title','content','lifecycle','scope','keywords','category','sourceConversationId','sourceRunId','occurredAt','createdBy','sourceMessageIds']
         if (fields.some(key => old[key] !== undefined && record[key] !== undefined && JSON.stringify(old[key]) !== JSON.stringify(record[key])) || old.person !== owner) throw new Error('备份中记忆编号冲突，未恢复')
         if (old.embedding && record.embedding && (JSON.stringify(old.embedding) !== JSON.stringify(record.embedding) || (old.embedModel && record.embedModel && old.embedModel !== record.embedModel))) throw new Error('备份中记忆向量冲突，未恢复')
       }
-      rows.set(record.id,{...(old || {}),...record,person:owner,embedding:record.embedding ?? old?.embedding,embedModel:record.embedding ? record.embedModel : old?.embedModel})
+      rows.set(key,{...(old || {}),...record,person:owner,embedding:record.embedding ?? old?.embedding,embedModel:record.embedding ? record.embedModel : old?.embedModel})
     }
     for (const record of own) add(record,record?.person)
     for (const [person,list] of Object.entries(remote)) {
@@ -48,7 +49,6 @@ export function prepareBackupStorage(payload, kind, local, targetLocal) {
       for (const record of list) add(record,person)
     }
     if (targetLocal) {
-      if (rows.size > 2000) throw new Error('服务器记忆超过本机容量，不能安全迁移')
       out[MEMORY_KEY] = JSON.stringify([...rows.values()])
     } else {
       const memory = {}

@@ -3,8 +3,9 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import StartupErrorBoundary from './StartupErrorBoundary'
-import { API_BASE_STORAGE_KEY, resolveApiBase, setApiBase } from './apiBase.mjs'
+import { API_BASE_STORAGE_KEY, resolveApiBase, setApiBase, isLocalMode } from './apiBase.mjs'
 import { warmupLocalAttachments } from './localBackend.mjs'
+import { warmupLocalMemory } from './memoryDatabase.mjs'
 
 // 统一 API Base URL 启动初始化。
 // 优先级：开发者设置里的运行时覆盖（localStorage）> 构建期 VITE_API_BASE_URL > 空。
@@ -18,6 +19,8 @@ try {
   // localStorage 不可用（隐私模式等）时退回同源，不阻塞启动。
   setApiBase('')
 }
+
+if (isLocalMode()) void warmupLocalMemory().catch(error => console.warn("[startup] memory migration failed", error))
 
 // The UI must not depend on an IndexedDB transaction completing.
 // Some Android WebViews can leave getAll() pending when the attachment store

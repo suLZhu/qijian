@@ -1,3 +1,5 @@
+import 'fake-indexeddb/auto'
+import { warmupLocalMemory } from '../src/memoryDatabase.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readLocalAuto, writeLocalAuto, runLocalOrganize, tidyMemoryLibrary } from '../src/memoryLocalOrganize.mjs'
@@ -5,10 +7,9 @@ import { readMemoryModels, writeMemoryModels } from '../src/memoryModels.mjs'
 import { localHandle } from '../src/localBackend.mjs'
 
 const storage = new Map()
-let failRecords = false
 globalThis.localStorage = {
   getItem: key => storage.get(key) ?? null,
-  setItem: (key, value) => { if (failRecords && key === 'ai-home.local.memoryRecords') throw Error('quota'); storage.set(key, String(value)) },
+  setItem: (key, value) => { storage.set(key, String(value)) },
   removeItem: key => storage.delete(key),
   key: index => [...storage.keys()][index] ?? null,
   get length() { return storage.size },
@@ -39,8 +40,16 @@ test('整理真实写入本机记忆，异常不推进进度', async () => {
   assert.equal(records.records[0].title,'喜欢茉莉花茶')
   await assert.rejects(runLocalOrganize({person:'b',messages,cfg:readLocalAuto('b'),requestChat:async()=>Response.json({choices:[{message:{content:'错误'}}]})}),/有效/)
   assert.equal(readLocalAuto('b').lastRunAt,null)
-  failRecords = true
-  try { await assert.rejects(runLocalOrganize({person:'b',messages,cfg:readLocalAuto('b'),requestChat:reply(proposal)}),/失败/) } finally { failRecords = false }
+  const db = await warmupLocalMemory()
+  const transaction = db.transaction
+  db.transaction = function (...args) {
+    const tx = transaction.apply(this, args)
+    if (args[1] === 'readwrite') queueMicrotask(() => tx.abort())
+    return tx
+  }
+  try {
+    await assert.rejects(runLocalOrganize({person:'b',messages,cfg:readLocalAuto('b'),requestChat:reply(proposal)}),/失败/)
+  } finally { db.transaction = transaction }
   assert.equal(readLocalAuto('b').lastRunAt,null)
 })
 
@@ -63,4 +72,33 @@ test('整理过程中新增的消息不会被完成时间跳过', async () => {
   let requestAt
   await runLocalOrganize({person:'a',messages,cfg:readLocalAuto('a'),requestChat:async()=>{requestAt = Date.now(); return Response.json({choices:[{message:{content:'[]'}}]})}})
   assert.ok(Date.parse(readLocalAuto('a').lastRunAt) <= requestAt)
+})
+
+test('整理保留模型看到的来源会话和消息批次，且不同助手互不混入', async () => {
+  storage.clear()
+  const source = [
+    {id:'first',role:'user',content:'我喜欢茉莉花茶',at:new Date().toISOString()},
+    {id:'second',role:'assistant',content:'我记住了',at:new Date().toISOString()},
+  ]
+  await runLocalOrganize({person:'source-a',conversationId:'session-a',messages:source,cfg:readLocalAuto('a'),requestChat:reply(proposal)})
+  const a = await (await localHandle('/api/memory/records?person=source-a')).json()
+  const b = await (await localHandle('/api/memory/records?person=b')).json()
+  assert.equal(a.records[0].sourceConversationId, 'session-a')
+  assert.deepEqual(a.records[0].sourceMessageIds, ['first','second'])
+  assert.deepEqual(b.records, [])
+})
+
+test('原文来源批次只记录实际送入整理模型的消息', async () => {
+  const person = 'source-budget'
+  const batch = Array.from({length:25}, (_, index) => ({
+    id:'source-'+index, role:'user', content:'消息编号'+index+'：'+'长'.repeat(900),
+  }))
+  let prompt = ''
+  await runLocalOrganize({person,conversationId:'budget-chat',messages:batch,cfg:readLocalAuto(person),requestChat:async body=>{
+    prompt = body.messages[1].content
+    return reply(proposal)()
+  }})
+  const {records} = await (await localHandle('/api/memory/records?person='+person)).json()
+  assert.ok(records[0].sourceMessageIds.length < batch.length)
+  assert.deepEqual(records[0].sourceMessageIds, batch.filter((_, index)=>prompt.includes('消息编号'+index+'：')).map(message=>message.id))
 })

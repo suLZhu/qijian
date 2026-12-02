@@ -1,3 +1,5 @@
+import 'fake-indexeddb/auto'
+import { restoreLocalMemories } from '../src/memoryDatabase.mjs'
 // Android 局域网登录链路验收：
 // A) 客户端（apiBase.mjs）：token 存取、apiFetch 附加 Authorization、assetUrl 跨源拼 ?token=；
 // B) 服务端（真实拉起 src/server.mjs 子进程）：三凭证通道（Cookie/Bearer/查询参数）、
@@ -336,9 +338,7 @@ test('记忆跨本机与服务器恢复保留助手、生命周期、原 ID 和�
   const saved=read.records.find(x=>x.id===id)
   assert.deepEqual(saved.embedding,[0.25,-0.5]);assert.equal(saved.lifecycle,'active')
   const toLocal=prepareBackupStorage({data:{storageMode:'server',server:{memory:{[person]:[saved]}}}},'memory',{},true)
-  const key='ai-home.local.memoryRecords',old=localStorage.getItem(key)
-  t.after(()=>{if(old===null)localStorage.removeItem(key);else localStorage.setItem(key,old)})
-  localStorage.setItem(key,toLocal.local[key])
+  t.after(await restoreLocalMemories(toLocal.local['ai-home.local.memoryRecords']))
   const restored=await (await localHandle('/api/memory/records?person='+person)).json()
   assert.equal(restored.records[0].id,id);assert.equal(restored.records[0].lifecycle,'active');assert.deepEqual(restored.records[0].embedding,[0.25,-0.5])
 })

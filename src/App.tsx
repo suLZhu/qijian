@@ -27,6 +27,7 @@ import { readMemoryModels, embeddingTarget, embedText, cosine, type MemoryModelS
 import { runLocalOrganize, tidyMemoryLibrary, readLocalAuto } from './memoryLocalOrganize.mjs'
 import { observeAuxiliaryRequest } from './auxiliaryModel.mjs'
 import { savePreUpdateBackup } from './backupService.mjs'
+import { memorySourceWindow, relativeMemoryTime } from './memorySource.mjs'
 import { fetchMemoryRecordsWithin, rankMemoryRecords } from './memoryPages.mjs'
 import { UiDialogHost } from './UiDialogHost'
 import { SystemSetupSheet } from './SystemSetupSheet'
@@ -1399,9 +1400,10 @@ export default function App() {
     if (text.length >= 2 && options.agent?.allowMemorySearch !== false) {
       // 记忆相关请求是增强项，不得拖住普通聊天：并行发起，超过软超时就跳过。
       const memoryModelConfig = readMemoryModels(target)
+      const localRecall = isLocalMode()
       const [recallResponse, memoryRecords] = await Promise.all([
         fetchWithSoftTimeout('/api/memory/search?person='+encodeURIComponent(target)+'&q='+encodeURIComponent(text.slice(0,160))+'&exclude='+encodeURIComponent(sendConversationId||''), { credentials:'include' }, 900, abortController.signal).catch(()=>null),
-        fetchMemoryRecordsWithin(target, 'active', {signal:abortController.signal, timeoutMs:900, includeEmbedding:!!memoryModelConfig.embed.model}).catch(()=>null),
+        fetchMemoryRecordsWithin(target, localRecall ? undefined : 'active', {signal:abortController.signal, timeoutMs:900, recall:localRecall, includeEmbedding:!!memoryModelConfig.embed.model}).catch(()=>null),
       ])
       if (recallResponse?.ok) {
         try {
@@ -1412,13 +1414,24 @@ export default function App() {
       }
       if (memoryRecords) {
         try {
-          const list = memoryRecords as { title: string; content: string; keywords?: string; embedding?: number[] }[]
+          const list = memoryRecords
           if (list.length) {
             const embedTarget = memoryModelConfig.embed.model ? embeddingTarget(vendors, memoryModelConfig.embed) : null
             const queryVector = embedTarget ? await settleWithin(embedText(embedTarget, text.slice(0, 500)).catch(()=>null), 700, null) : null
             const scored = rankMemoryRecords(list, text, queryVector, cosine, memoryModelConfig.embed.model)
             if (scored.length) {
-              const memoryParts = scored.map(item => '· ' + clipContextText(item.record.title,120) + '\n' + clipContextText(item.record.content,1000))
+              const memoryParts = scored.map(({record}) => {
+                const source = memorySourceWindow(record, target, conversations[target] || [], 1, 1, 4)
+                const age = relativeMemoryTime(source?.at || record.occurredAt || record.createdAt)
+                const excerpt = source?.messages.map(message => (message.role === 'user' ? '用户' : '助手') + '：' + clipContextText(message.content, 140)).join('\n')
+                return '· ' + clipContextText(record.title,100) + (age ? '（' + age + '）' : '') + '\n' + clipContextText(record.content,440) + (excerpt ? '\n来源会话摘录：\n' + excerpt : '')
+              })
+              if (localRecall && isLocalMode() && !abortController.signal.aborted) {
+                void apiFetch('/api/memory/recall', {
+                  method: 'POST', headers: {'Content-Type':'application/json'},
+                  body: JSON.stringify({person:target, ids:scored.map(({record}) => record.id)}),
+                }).catch(() => {})
+              }
               const block = '【记忆库召回（长期记忆，按相关性挑选）】\n' + takeWithinBudget(memoryParts,5000,1200).join('\n\n')
               recalledContext = recalledContext ? recalledContext + '\n\n' + block : block
             }
@@ -2442,9 +2455,9 @@ export default function App() {
       if(section==='聊天模型') return <DefaultModelPage profiles={modelProfiles} vendors={vendors} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId} onBack={()=>{}}/>
       if(section==='生图'||section==='视频'||section==='语音') return <MediaSettings vendors={vendors} subscriptions={subscriptions} fixedMode={section==='生图'?'image':section==='视频'?'video':'audio'}/>
       if(section==='听觉') return <HearingSettings key={target} vendors={vendors} person={target}/>
-      if(section==='记忆管理') return <MemoryPanel key={target} person={target} personLabel={displayName(target)} personMessages={messages[target]||[]}
+      if(section==='记忆管理') return <MemoryPanel key={target} person={target} personLabel={displayName(target)} personMessages={messages[target]||[]} sourceConversations={conversations[target]||[]}
         modelOptions={vendors.filter(v=>v.enabled!==false).flatMap(v=>v.models.map(m=>({vendorId:v.id,model:m.id,label:v.name+' · '+m.name})))}
-        onRunOrganize={cfg=>runLocalOrganize({person:target,messages:messages[target]||[],cfg,requestChat:body=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'记忆整理'),embedTarget:embeddingTarget(vendors,readMemoryModels(target).embed)})}
+        onRunOrganize={cfg=>runLocalOrganize({person:target,conversationId:activeConversationIds[target]||'',messages:messages[target]||[],cfg,requestChat:body=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'记忆整理'),embedTarget:embeddingTarget(vendors,readMemoryModels(target).embed)})}
         onTidyMemories={records=>tidyMemoryLibrary({person:target,records,autoConfirm:readLocalAuto(target).autoConfirm,requestChat:body=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'记忆整理')})}/>
       if(section==='信息注入') return <><TimeZoneSettings timeZone={timeZone} setTimeZone={setTimeZone}/><SettingsInjection/></>
       if(section==='工具与扩展') return <SettingsTools/>

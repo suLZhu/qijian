@@ -31,6 +31,7 @@ export function tidyMemoryLibrary(input: {
 }): Promise<{ created: number; archived: number; scanned: number }>
 export function runLocalOrganize(input: {
   person: string
+  conversationId?: string
   messages: unknown[]
   requestChat: (body: { stream: boolean; temperature: number; messages: {role: string; content: string}[] }) => Promise<Response>
   cfg: LocalAuto
