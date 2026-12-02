@@ -352,12 +352,15 @@ export function MemoryPanel({ person, personLabel, onJumpToSource, personMessage
       <h3>{personLabel ? personLabel + ' 的记忆' : '记忆面板'}</h3>
       <p>新记忆默认进入候选区；可设置自动生效、归档或拒绝。</p>
     </header>
+    <MemoryGovernancePanel person={person} onJumpToSource={onJumpToSource} onTidy={onTidyMemories} sourceConversations={sourceConversations} />
+    <details className="settings-form-details"><summary>整理配置</summary>
     {isLocalMode() && canRestoreFixed && <FixedMemoryPanel canRestore={canRestoreFixed}/>}
     {isLocalMode() && <DreamPanel person={person} conversations={sourceConversations} onRun={onDream}/>}
     {isLocalMode() && !!modelOptions?.length && <MemoryModelCard person={person} options={modelOptions} />}
     {isLocalMode()
       ? <LocalAutoCard key={person} person={person} personMessages={personMessages || []} onRun={onRunOrganize} />
-      : <AutoOrganizeCard person={person} />}
-    <MemoryGovernancePanel person={person} onJumpToSource={onJumpToSource} onTidy={onTidyMemories} sourceConversations={sourceConversations} />
+       : <AutoOrganizeCard person={person} />}
+    </details>
+
   </div>
 }

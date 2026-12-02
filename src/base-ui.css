@@ -203,7 +203,7 @@ body.base-ui .syscap-row { min-height:42px; padding:6px 2px; }
 body.base-ui .syscap-hint { padding:0 8px 6px; }
 body.base-ui .syscap-item { border-color:var(--ui-line); }
 body.base-ui .qj-settings-page :is(.vendor-kelivo-provider-row,.vendor-kelivo-added-row) { min-height:44px; }
-body.base-ui .qj-settings-page .vendor-kelivo-search { box-sizing:border-box; margin:2px 0 5px; border:0; background:var(--transparent); }
+body.base-ui .qj-settings-page .vendor-kelivo-search { box-sizing:border-box; margin:2px 0 5px; border:0; background:var(--transparent);box-shadow:var(--shadow-none); }
 body.base-ui .qj-settings-page .vendor-kelivo-search input { min-height:0 !important; padding:0 !important; border:0 !important; background:transparent !important; }
 body.base-ui .qj-settings-page .vendor-kelivo-search button { min-height:28px; min-width:28px; font-size:14px; }
 body.base-ui .qj-settings-page .vendor-kelivo-head-actions { gap:8px; }
@@ -298,4 +298,16 @@ body.base-ui .qj-settings-tabs{mask-image:linear-gradient(to right,var(--text-pr
 
 body.base-ui .vendor-kelivo-added-group-head>b{white-space:nowrap;flex-shrink:0}
 body.base-ui .account-row-links{justify-content:flex-start;margin-inline-start:0}
-body.base-ui .vendor-kelivo-search{background:var(--transparent);border:0;box-shadow:var(--shadow-none)}
+
+
+body.base-ui .compact-section-head{display:flex;align-items:center;gap:8px}
+body.base-ui .compact-section-head h3{flex:1;min-width:0}
+body.base-ui .settings-nowrap{white-space:nowrap;flex-shrink:0}
+body.base-ui .proactive-quiet-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+body.base-ui .proactive-actions{display:flex;flex-direction:column;align-items:stretch}
+body.base-ui .proactive-actions details{width:100%}
+body.base-ui .mcp-list-head{display:flex;justify-content:flex-end}
+body.base-ui :is(.memory-panel,.resource-library,.worldbook-panel,.resource-form){border:0;border-radius:var(--radius-none);box-shadow:var(--shadow-none)}
+body.base-ui :is(.memory-view-switch button.active,.tool-dash-chip.active){color:var(--accent-text);background:var(--accent-color)}
+
+body.base-ui .worldbook-form-head{display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:center}
