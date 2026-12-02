@@ -4,8 +4,9 @@ import './index.css'
 import App from './App.tsx'
 import StartupErrorBoundary from './StartupErrorBoundary'
 import { API_BASE_STORAGE_KEY, resolveApiBase, setApiBase, isLocalMode } from './apiBase.mjs'
+import { checkpointBeforeMemoryUpgrade, FIXED_RESTORE_PENDING, resumeFixedRestore } from './fixedMemoryDirectory.mjs'
 import { warmupLocalAttachments } from './localBackend.mjs'
-import { warmupLocalMemory } from './memoryDatabase.mjs'
+import { gateMemoryDatabase, warmupLocalMemory } from './memoryDatabase.mjs'
 
 // 统一 API Base URL 启动初始化。
 // 优先级：开发者设置里的运行时覆盖（localStorage）> 构建期 VITE_API_BASE_URL > 空。
@@ -20,16 +21,23 @@ try {
   setApiBase('')
 }
 
-if (isLocalMode()) void warmupLocalMemory().catch(error => console.warn("[startup] memory migration failed", error))
+if (isLocalMode()) {
+  gateMemoryDatabase(checkpointBeforeMemoryUpgrade())
+  void warmupLocalMemory().catch(error => console.warn('[startup] memory migration failed',error))
+}
 
-// The UI must not depend on an IndexedDB transaction completing.
-// Some Android WebViews can leave getAll() pending when the attachment store
-// is busy or large; previously that prevented the entire app from rendering.
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <StartupErrorBoundary><App /></StartupErrorBoundary>
-  </StrictMode>,
-)
+function renderApp() {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode><StartupErrorBoundary><App /></StartupErrorBoundary></StrictMode>,
+  )
+}
+let recovering=false
+try { recovering=!!localStorage.getItem(FIXED_RESTORE_PENDING) } catch { /* private mode */ }
+if (recovering) void resumeFixedRestore().then(renderApp,error=>{
+  const root=document.getElementById('root')
+  if (root) root.textContent='恢复未完成。请保留固定目录备份并重新打开栖间。'+(error?.message || '')
+})
+else renderApp()
 // Rehydrate attachment preview object URLs asynchronously. A delayed/failed
 // attachment database must never block navigation or the Android back button.
 void warmupLocalAttachments().then(() => {

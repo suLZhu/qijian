@@ -1,3 +1,4 @@
+import { maintainFixedDirectory, saveFixedDirectory } from './fixedMemoryDirectory.mjs'
 import { DreamPanel } from './DreamPanel'
 import { DREAM_UPDATED, runDreamJob } from './dreamRunner.mjs'
 import { collectDreamEvidence, isDreamQuery, proceduralContext } from './dreamRules.mjs'
@@ -663,7 +664,7 @@ export default function App() {
       if (Object.values(sendingScopes).some(Boolean)) { bridge.completeUpdateBackup(false, '助手正在生成，请结束后再更新'); return }
       if (!latestSnapshot.current) { bridge.completeUpdateBackup(false, '应用数据尚未准备好，请稍后重试'); return }
       const snapshot = latestSnapshot.current
-      void savePreUpdateBackup(assistants.map(a=>a.id), {requiredState:snapshot,verify:()=>latestSnapshot.current===snapshot && Object.keys(sendAbortRef.current).length===0}).then(
+      void saveFixedDirectory({preUpgrade:true}).then(()=>savePreUpdateBackup(assistants.map(a=>a.id), {requiredState:snapshot,verify:()=>latestSnapshot.current===snapshot && Object.keys(sendAbortRef.current).length===0})).then(
         () => bridge.completeUpdateBackup(true, ''),
         (error:unknown) => bridge.completeUpdateBackup(false, error instanceof Error ? error.message : '备份失败'),
       )
@@ -672,6 +673,14 @@ export default function App() {
     return () => { if ((window as any).__aihomePrepareUpdateBackup === prepare) delete (window as any).__aihomePrepareUpdateBackup }
   }, [assistants, sendingScopes])
   useEffect(()=>{ void notifyAppReady() },[])
+  useEffect(()=>{
+    const maintain=()=>{if(isLocalMode())void maintainFixedDirectory().catch(()=>{})}
+    const timer=window.setInterval(maintain,20000)
+    window.addEventListener('focus',maintain)
+    document.addEventListener('visibilitychange',maintain)
+    maintain()
+    return ()=>{window.clearInterval(timer);window.removeEventListener('focus',maintain);document.removeEventListener('visibilitychange',maintain)}
+  },[])
   useEffect(()=>{
     if(!liveUpdateSupported())return
     let target=''
@@ -2225,6 +2234,7 @@ export default function App() {
         },
         readCurrentEvidence:()=>isLocalMode() ? collectDreamEvidence(conversationsRef.current[target] || []) : [],
       })
+      if (result?.status==='success') void saveFixedDirectory().catch(()=>{})
       if (result) genDebug('dream_job',{assistantId:target,...result})
       return result
     } finally {
@@ -2584,6 +2594,7 @@ export default function App() {
       if(section==='记忆管理') return <MemoryPanel key={target} person={target} personLabel={displayName(target)} personMessages={messages[target]||[]} sourceConversations={conversations[target]||[]}
         modelOptions={vendors.filter(v=>v.enabled!==false).flatMap(v=>v.models.map(m=>({vendorId:v.id,model:m.id,label:v.name+' · '+m.name})))}
         onDream={()=>runAssistantDream(target)}
+        canRestoreFixed={()=>isLocalMode() && !Object.keys(sendAbortRef.current).length && !dreamActive.current.size}
         onRunOrganize={cfg=>runLocalOrganize({person:target,conversationId:activeConversationIds[target]||'',messages:messages[target]||[],cfg,requestChat:body=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'记忆整理'),embedTarget:embeddingTarget(vendors,readMemoryModels(target).embed)})}
         onTidyMemories={records=>tidyMemoryLibrary({person:target,records,autoConfirm:readLocalAuto(target).autoConfirm,requestChat:body=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'记忆整理')})}/>
       if(section==='信息注入') return <><TimeZoneSettings timeZone={timeZone} setTimeZone={setTimeZone}/><SettingsInjection/></>

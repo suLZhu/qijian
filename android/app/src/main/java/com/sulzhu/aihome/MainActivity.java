@@ -133,6 +133,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(MemoryDirectoryPlugin.class);
         super.onCreate(savedInstanceState);
         taskHost = new java.lang.ref.WeakReference<>(this);
         setupEdgeToEdge();

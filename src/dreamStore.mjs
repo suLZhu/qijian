@@ -1,3 +1,4 @@
+import { journalStore, journalStores } from './memoryJournal.mjs'
 import { warmupLocalMemory } from './memoryDatabase.mjs'
 import { MEMORY_SCOPE, memoryScope, normalizeMemory, reviseMemory, memoryIdempotencyKey } from './memorySchema.mjs'
 import { consolidationDecision, traitEvidence, validateEvidence, literaryNote, EXPLICIT_BOUNDARY } from './dreamRules.mjs'
@@ -11,8 +12,8 @@ export async function dreamTransaction(person, names, operation, db, partition) 
   db ??= await warmupLocalMemory()
   const scope = memoryScope(person,partition)
   return new Promise((resolve,reject)=>{
-    const tx=db.transaction(names,operation ? 'readwrite' : 'readonly')
-    const tables=Object.fromEntries(names.map(name=>[name,tx.objectStore(name)]))
+    const tx=db.transaction(operation ? journalStores(names) : names,operation ? 'readwrite' : 'readonly')
+    const tables=Object.fromEntries(names.map(name=>[name,operation ? journalStore(tx,name) : tx.objectStore(name)]))
     const data={}
     let waiting=names.length, result, failed
     for (const [name,table] of Object.entries(tables)) {

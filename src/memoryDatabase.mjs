@@ -1,13 +1,17 @@
+import { OUTBOX, JOURNAL_META, journalStore, journalStores } from './memoryJournal.mjs'
 import { MEMORY_SCOPE, memoryKey, memoryScope, normalizeMemory, reviseMemory } from './memorySchema.mjs'
 // Independent local memory database. Legacy localStorage remains untouched.
 export const MEMORY_DATABASE = 'qijian-memory-v1'
+export const MEMORY_DB_VERSION = 5
+let startupGate
+export function gateMemoryDatabase(promise) { startupGate=promise }
 export const LEGACY_MEMORY_KEY = 'ai-home.local.memoryRecords'
 const MARKER = 'legacy-migration-v1'
 
 export function openMemoryDatabase(indexed = globalThis.indexedDB) {
   if (!indexed) return Promise.reject(new Error('记忆数据库不可用'))
   return new Promise((resolve, reject) => {
-    const request = indexed.open(MEMORY_DATABASE, 4)
+    const request = indexed.open(MEMORY_DATABASE, MEMORY_DB_VERSION)
     request.onupgradeneeded = event => {
       const db = request.result
       const tx = request.transaction
@@ -47,6 +51,10 @@ export function openMemoryDatabase(indexed = globalThis.indexedDB) {
           if (!db.objectStoreNames.contains(name)) db.createObjectStore(name,{keyPath:[...MEMORY_SCOPE,'id']})
           tx.objectStore(name).createIndex('scope', MEMORY_SCOPE)
         }
+      }
+      if (event.oldVersion < 5) {
+        db.createObjectStore(OUTBOX,{keyPath:'seq',autoIncrement:true})
+        db.createObjectStore(JOURNAL_META)
       }
     }
     let blocked = false
@@ -149,7 +157,7 @@ export function listMemoryDatabase(db, person) {
 let opening
 export function warmupLocalMemory() {
   if (!opening) {
-    opening = openMemoryDatabase().then(async db => {
+    opening = Promise.resolve(startupGate).then(()=>openMemoryDatabase()).then(async db => {
       try {
         await migrateLegacyMemories(db)
         return db
@@ -171,15 +179,15 @@ export async function memoryTransaction(person, mutate, db, partition, controlId
     const names = ['items']
     if (mutate && person !== undefined) names.push('memoryControls')
     if (emotionId) names.push('emotionStates')
-    const tx = db.transaction(names, mutate ? 'readwrite' : 'readonly')
-    const store = tx.objectStore('items')
+    const tx = db.transaction(mutate ? journalStores(names) : names, mutate ? 'readwrite' : 'readonly')
+    const store = mutate ? journalStore(tx,'items') : tx.objectStore('items')
     const scope = person === undefined ? null : memoryScope(person, partition)
     const request = scope ? store.index('scope').getAll(scope) : store.getAll()
     let result, failure
     request.onsuccess = () => {
       if (!mutate) { result = request.result; return }
       const found = new Map()
-      const controls = scope ? tx.objectStore('memoryControls') : null
+      const controls = scope ? journalStore(tx,'memoryControls') : null
       let emotion
       const apply = () => {
         try {

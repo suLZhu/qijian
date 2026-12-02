@@ -1,3 +1,4 @@
+import { journalStore, journalStores } from './memoryJournal.mjs'
 import { DREAM_TABLES } from './dreamStore.mjs'
 import { warmupLocalMemory } from './memoryDatabase.mjs'
 import { MEMORY_SCOPE, memoryScope, memoryIdempotencyKey } from './memorySchema.mjs'
@@ -18,9 +19,9 @@ export async function saveTurnEmotion(input, db) {
   const scope = memoryScope(assistantId,partition)
   const key = [...scope,id]
   return new Promise((resolve,reject)=>{
-    const tx = db.transaction(['emotionStates','items','memoryControls'],'readwrite')
-    const store = tx.objectStore('emotionStates')
-    const items = tx.objectStore('items')
+    const tx = db.transaction(journalStores(['emotionStates','items','memoryControls']),'readwrite')
+    const store = journalStore(tx,'emotionStates')
+    const items = journalStore(tx,'items')
     let saved = false
     const policy = tx.objectStore('memoryControls').get([...scope,'source:'+sessionId])
     policy.onsuccess = () => {

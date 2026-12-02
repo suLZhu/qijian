@@ -1,0 +1,12 @@
+export const FIXED_MEMORY_CHANGED:string
+export const FIXED_RESTORE_PENDING:string
+export type FixedDirectoryStatus={available:boolean;bound:boolean;binding?:string;path?:string;active?:boolean;needsBaseline?:boolean;hasBackups?:boolean;lastBackup?:string;error?:string|null}
+export type FixedRestore={binding:string;path:string;file:string;checksum:string;createdAt:string;payload:unknown}
+export function fixedDirectoryStatus():Promise<FixedDirectoryStatus>
+export function bindFixedDirectory():Promise<unknown>
+export function findFixedRestore():Promise<FixedRestore>
+export function applyFixedRestore(restore:FixedRestore,options?:{verify?:()=>boolean}):Promise<boolean>
+export function saveFixedDirectory(options?:{manual?:boolean;preUpgrade?:boolean}):Promise<unknown>
+export function maintainFixedDirectory():Promise<unknown>
+export function resumeFixedRestore():Promise<boolean>
+export function checkpointBeforeMemoryUpgrade():Promise<void>
