@@ -29,6 +29,7 @@ const WorldbookEditor = lazy(() => import('./WorldbookEditor').then(module => ({
 import { enabledSkillsBlock, loadSkills, parseSkillMarkdown } from './skills.mjs'
 import { loadDiagLogs, formatDiagSummary, appendDiagLog, saveDiagLogs, buildDiagSnapshot } from './requestDiag.mjs'
 const ToolDashboard = lazy(() => import('./ToolDashboard').then(module => ({ default: module.ToolDashboard })))
+const MemorySpace = lazy(() => import('./MemorySpace').then(module => ({ default: module.MemorySpace })))
 const MemoryPanel = lazy(() => import('./MemoryPanel').then(module => ({ default: module.MemoryPanel })))
 import { readMemoryModels, embeddingTarget, embedText, cosine, type MemoryModelSlot } from './memoryModels.mjs'
 import { runLocalOrganize, tidyMemoryLibrary, readLocalAuto } from './memoryLocalOrganize.mjs'
@@ -44,7 +45,6 @@ import { WebBrowser, type WebPage } from './WebBrowser'
 import { GUIDE_BRIEF, GUIDE_MARKDOWN } from './guide.mjs'
 import { applyWebUpdate, compareVersions, currentBundle, liveUpdateSupported, notifyAppReady, resetToBuiltin } from './liveUpdate.mjs'
 import { applyPackVars, getActivePackId, loadThemePacks, normalizeThemePack, setActivePack as setStoredActivePack, upsertThemePack, type ThemePack } from './themePack.mjs'
-import { loadRoomLayout, saveRoomLayout, type RoomItem, type RoomLayout } from './roomLayout.mjs'
 type WorkspaceConfig = {
   person: string
   root: string
@@ -125,7 +125,7 @@ import './minimal.css'
 import './base-ui.css'
 
 type InboxMessage={id:string;person:Person;content:string;kind:string;created_at:string;read_at?:string|null}
-type Page = 'home' | 'room' | 'fun' | 'settings'
+type Page = 'home' | 'phone' | 'fun' | 'settings'
 // v3 起 Person 就是 assistantId；显示名只在渲染层查 displayName(id)。
 type Person = string
 const YWX: Person = 'assistant-yanweixi'
@@ -446,7 +446,7 @@ export default function App() {
   // This does not stop or dismiss the foreground generation service.
   useEffect(() => {
     const clearViewed = () => {
-      if (page !== 'room' || !chatOpen || document.hidden || !readNotificationPrefs().autoClear) return
+      if (page !== 'phone' || !chatOpen || document.hidden || !readNotificationPrefs().autoClear) return
       clearConversationNotifications(person, activeConversationIds[person] || '')
     }
     clearViewed()
@@ -510,7 +510,7 @@ export default function App() {
     const activateConversation = (personId: string, conversationId: string) => {
       const target = conversationId ? (conversationsRef.current[personId] || []).find(c => c.id === conversationId) : null
       if (conversationId && !target) { setChatError('通知对应的会话已不存在'); return }
-      setPerson(personId); setPage('room'); setChatOpen(true); setActiveTool(''); setToast(null)
+      setPerson(personId); setPage('phone'); setChatOpen(true); setActiveTool(''); setToast(null)
       setOpenChatSignal(value => value + 1)
       if (!target) return
       const prevActive = activeConversationIdsRef.current[personId]
@@ -772,7 +772,7 @@ export default function App() {
       return
     }
     setOpenChatSignal(value => value + 1)
-    setPerson(message.person);setPage('room');setChatOpen(true);setActiveTool('');setToast(null)
+    setPerson(message.person);setPage('phone');setChatOpen(true);setActiveTool('');setToast(null)
     if (['task_result','proactive_result','hearing_result'].includes(message.kind)) {
       // 任务结果：跳到绑定会话供查看；已读确认交给「持久化成功后 ack」的管线，
       // 点击本身绝不提前确认——否则可能确认一条尚未落盘的消息。
@@ -1641,17 +1641,9 @@ export default function App() {
       openAITools.push({type:'function',function:{name:'scheduled_task_manage',description:'管理当前助手已创建的定时任务：pause 暂停、resume 恢复、delete 删除。仅能操作助手自己创建的任务；用户创建的或长期(非临时)任务会被服务端拒绝，此时应如实告知用户去工作区手动处理。',parameters:{type:'object',properties:{id:{type:'string',description:'任务 ID，来自 scheduled_task_list'},action:{type:'string',enum:['pause','resume','delete']}},required:['id','action'],additionalProperties:false}}})
       // 回顾更早的对话：上下文压缩后，摘要之外的细节用这个只读工具回查原始消息。
       openAITools.push({type:'function',function:{name:'conversation_search',description:'检索当前助手所有会话的原始消息（包括已被上下文压缩的更早对话）。需要核对前情、原话或细节时使用；只读，不会修改任何数据。',parameters:{type:'object',properties:{query:{type:'string',description:'关键词或短句，1 至 60 字'},limit:{type:'number',description:'返回条数，默认 6，最多 12'}},required:['query'],additionalProperties:false}}})
-      // 房间小组件：助手创建后长期存在，只有用户手动删除；本地/服务器模式都可用。
-      openAITools.push({type:'function',function:{name:'widget_list',description:'列出当前助手房间工作区里已有的小组件（清单/便签/计数器）。',parameters:{type:'object',properties:{},additionalProperties:false}}})
-      openAITools.push({type:'function',function:{name:'widget_create',description:'在房间工作区创建一个长期存在的、由你自由设计的小组件（不限于固定类型：打卡、进度、倒计时、收藏、统计等都可以）。html 只写 body 内容（可含 style/script，不要 html/body 标签），不要依赖外部库；数据用 window.qijian.getData() 读、qijian.setData(obj) 存、qijian.onData(fn) 监听，数据会自动持久化。创建后一直留在工作区，除非用户手动删除。',parameters:{type:'object',properties:{title:{type:'string',description:'显示名称，例如“本周清单”'},html:{type:'string',description:'小组件的 HTML/CSS/JS（body 内容）；用 qijian API 读写数据'},data:{type:'object',description:'可选初始 JSON 数据'},summary:{type:'string',description:'可选一句话摘要，卡片上显示'}},required:['title','html'],additionalProperties:false}}})
-      openAITools.push({type:'function',function:{name:'widget_append',description:'往已有小组件里追加内容：清单加一项、便签追加文字、计数器加减。先用 widget_list 拿到 id。',parameters:{type:'object',properties:{id:{type:'string'},action:{type:'string',enum:['checklist','note','counter']},amount:{type:'number'},note:{type:'string'},kind:{type:'string',enum:['expense','income']},text:{type:'string'},delta:{type:'number'}},required:['id','action'],additionalProperties:false}}})
       // 联网搜索 + 内置浏览器：搜索结果由 web_search 返回，open_web_page 打开页面。
       openAITools.push({type:'function',function:{name:'web_search',description:'联网搜索网页，返回标题、真实链接和摘要。用户要求查最新信息、新闻、资料，或你不确定时使用。搜到后可以调用 open_web_page 打开具体网页。',parameters:{type:'object',properties:{query:{type:'string',description:'搜索词'}},required:['query'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'open_web_page',description:'在 App 内置浏览器里打开一个网页，用户随时可以关掉。只接受 http/https 链接。',parameters:{type:'object',properties:{url:{type:'string'},title:{type:'string',description:'可选标题'}},required:['url'],additionalProperties:false}}})
-
-      // 房间场景：读取/改写开放式布局，客户端即时生效。
-      openAITools.push({type:'function',function:{name:'room_get_layout',description:'读取当前助手房间的场景布局（JSON）。想改房间前先调用它，在原有 items 上增删，不要凭空整份覆盖。',parameters:{type:'object',properties:{},additionalProperties:false}}})
-      openAITools.push({type:'function',function:{name:'room_set_layout',description:'把你设计的房间场景保存并立即生效。layout.background 支持任意 CSS 渐变/颜色/图片；layout.items 每项可用 x/y/w/h（百分比）、style（任意 CSS）、emoji/text、action（chat/world/mcp/skill/memory/settings，没有 action 就是纯装饰）。',parameters:{type:'object',properties:{layout:{type:'object',description:'完整房间布局',properties:{name:{type:'string'},background:{type:'object',properties:{css:{type:'string'},color:{type:'string'},image:{type:'string'}}},items:{type:'array',items:{type:'object'}}},required:['items']}},required:['layout'],additionalProperties:false}}})      // 本机工作区：只有开启后才把工具给模型；写/删/提交/命令还会在客户端逐次确认。
 
       // 美化包：让助手自己设计配色并应用。
       openAITools.push({type:'function',function:{name:'theme_pack_list',description:'列出用户已安装的美化包（名字、作者、主色）。想改主题前先看看已有的包。',parameters:{type:'object',properties:{},additionalProperties:false}}})
@@ -1782,11 +1774,9 @@ export default function App() {
             const scheduledTaskTool=['scheduled_task_list','scheduled_task_create','scheduled_task_manage'].includes(call.function.name)
             const conversationTool=call.function.name==='conversation_search'
             const workspaceTool=call.function.name.startsWith('workspace_')
-            const widgetTool=call.function.name.startsWith('widget_')
-            const roomTool=call.function.name==='room_get_layout'||call.function.name==='room_set_layout'
             const themeTool=call.function.name==='theme_pack_list'||call.function.name==='theme_pack_apply'||call.function.name==='theme_pack_save'
             const webTool=call.function.name==='web_search'||call.function.name==='open_web_page'
-            const logSource:ToolCallSource=proactivePlanTool?'workflow':webTool?'web':widgetTool?'widget':workspaceTool?'workspace':conversationTool?'memory':localWorldbookTool?'worldbook':scheduledTaskTool?'workflow':'mcp'
+            const logSource:ToolCallSource=proactivePlanTool?'workflow':webTool?'web':workspaceTool?'workspace':conversationTool?'memory':localWorldbookTool?'worldbook':scheduledTaskTool?'workflow':'mcp'
             // 真实调用点：模型发起的每一次工具调用都先登记（含随后被拒绝的），供聊天卡片与看板共用。
             let args:any;let argsParsed=true
             try{args=JSON.parse(call.function.arguments||'{}')}catch{argsParsed=false}
@@ -1797,12 +1787,12 @@ export default function App() {
               serverName:route?route.connectionName:'',
               arguments:argsParsed?args:call.function.arguments||'{}',eventId:toolRunId+':'+call.id,
             })
-            if(!callNameTool&&!proactivePlanTool&&!webTool&&!widgetTool&&!roomTool&&!themeTool&&!workspaceTool&&!conversationTool&&!localWorldbookTool&&!scheduledTaskTool&&(!route||route.person!==target)) throw new Error('工具没有绑定到当前人物，已拒绝调用。')
+            if(!callNameTool&&!proactivePlanTool&&!webTool&&!themeTool&&!workspaceTool&&!conversationTool&&!localWorldbookTool&&!scheduledTaskTool&&(!route||route.person!==target)) throw new Error('工具没有绑定到当前人物，已拒绝调用。')
             if(!argsParsed)throw new Error('模型生成的工具参数不是合法 JSON。')
             if(!args||typeof args!=='object'||Array.isArray(args))throw new Error('工具参数必须是 JSON 对象。')
             await authorizeChatTool({ person:target, tool:route?route.name:call.function.name, signal:abortController.signal, fetchPolicy:apiFetch,
               confirm:tool=>confirmDialog({title:'工具调用确认',message:'允许本次调用「'+tool+'」吗？',confirmLabel:'允许'}) })
-            const toolLabel=route?route.name:(webTool?'联网 / 内置浏览器':widgetTool?'房间小组件':workspaceTool?'本机工作区':conversationTool?'回顾更早的对话':scheduledTaskTool?'定时任务':'本地工具')
+            const toolLabel=route?route.name:(webTool?'联网 / 内置浏览器':workspaceTool?'本机工作区':conversationTool?'回顾更早的对话':scheduledTaskTool?'定时任务':'本地工具')
             updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:(answer?answer+'\n\n':'')+'正在调用工具：'+toolLabel+'…'}:m),sendConversationId)
             if(callNameTool){
               const chosen=chooseAssistantCallName(userSettingsRef.current,target,args.name)
@@ -1827,57 +1817,6 @@ export default function App() {
                 const opened=openNativeWebView(url,String(args.title||''))
                 if(!opened)setWebPage({url,title:String(args.title||'')})
                 resultContent=JSON.stringify({ok:true,message:opened?'已在应用内置浏览器中打开，用户可以随时关闭。':'已打开内置浏览器。'})
-              }
-            }else if(widgetTool){
-              const name=call.function.name
-              const listResponse=await apiFetch('/api/widgets?person='+encodeURIComponent(target),{credentials:'include'})
-              const listData=await listResponse.json()
-              if(!listResponse.ok)throw new Error(listData.error||'读取小组件失败')
-              if(name==='widget_list'){
-                resultContent=JSON.stringify({widgets:(listData.widgets||[]).map((w:any)=>({id:w.id,type:w.type,title:w.title,summary:w.type==='custom'?String(w.config?.summary||'AI 小组件'):w.type==='checklist'?((w.config?.items||[]).length+' 项'):w.type==='counter'?String(w.config?.count||0):'便签'}))})
-              }else if(name==='widget_create'){
-                const html=String(args.html||'').trim()
-                const legacyType=String(args.type||'')
-                const type=html?'custom':(legacyType||'custom')
-                const config=html?{html,data:args.data&&typeof args.data==='object'?args.data:{},summary:String(args.summary||'')}:(args.config||{})
-                const createResponse=await apiFetch('/api/widgets',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person:target,type,title:String(args.title||''),config})})
-                const createData=await createResponse.json()
-                if(!createResponse.ok)throw new Error(createData.error||'创建小组件失败')
-                try{window.dispatchEvent(new Event('aihome:widgets-changed'))}catch{}
-                resultContent=JSON.stringify({ok:true,widget:createData.widget,message:'小组件已创建，已出现在房间工作区。'})
-              }else{
-                const widget=(listData.widgets||[]).find((w:any)=>w.id===String(args.id||''))
-                if(!widget)throw new Error('找不到这个小组件，请先用 widget_list 查看 id。')
-                const config:any={...(widget.config||{})}
-                const action=String(args.action||'')
-                if(action==='checklist'){
-                  if(widget.type!=='checklist')throw new Error('这个小组件不是清单。')
-                  const text=String(args.text||'').trim()
-                  if(!text)throw new Error('清单内容不能为空。')
-                  config.items=[...(Array.isArray(config.items)?config.items:[]),{id:crypto.randomUUID(),text,done:false}]
-                }else if(action==='note'){
-                  if(widget.type!=='note')throw new Error('这个小组件不是便签。')
-                  config.text=(config.text?String(config.text)+'\n':'')+String(args.text||'')
-                }else if(action==='counter'){
-                  if(widget.type!=='counter')throw new Error('这个小组件不是计数器。')
-                  config.count=(Number(config.count)||0)+(Number(args.delta)||1)
-                }else throw new Error('不支持的小组件操作。')
-                const updateResponse=await apiFetch('/api/widgets/'+encodeURIComponent(widget.id),{method:'PATCH',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person:target,config})})
-                const updateData=await updateResponse.json()
-                if(!updateResponse.ok)throw new Error(updateData.error||'更新小组件失败')
-                try{window.dispatchEvent(new Event('aihome:widgets-changed'))}catch{}
-                resultContent=JSON.stringify({ok:true,widget:updateData.widget})
-              }
-            }else if(roomTool){
-              const name=call.function.name
-              if(name==='room_get_layout'){
-                resultContent=JSON.stringify({ok:true,layout:loadRoomLayout(target),actions:['chat','world','mcp','skill','memory','settings'],note:'位置都是百分比；修改后在原布局上增删，再用 room_set_layout 保存。'})
-              }else{
-                const layout=args.layout
-                if(!layout||typeof layout!=='object')throw new Error('layout 必须是对象。')
-                const saved=saveRoomLayout(target,layout)
-                try{window.dispatchEvent(new Event('aihome:room-layout'))}catch{}
-                resultContent=JSON.stringify({ok:true,layout:saved,message:'房间已更新，界面立即生效。'})
               }
             }else if(themeTool){
               const name=call.function.name
@@ -2369,7 +2308,7 @@ export default function App() {
   }
 
 
-  const onLayoutViewChange=useCallback((view:string)=>{setChatOpen(view==='chat');setPage(view==='home'?'home':view==='settings'||view==='theme'?'settings':'room')},[])
+  const onLayoutViewChange=useCallback((view:string)=>{setChatOpen(view==='chat');setPage(view==='home'?'home':view==='settings'||view==='theme'?'settings':'phone')},[])
   if (apiSetupActive) return <ApiSetupScreen onSubmit={applyApiAddress}/>
   // 启动探测期（checking）用中性加载页：不再渲染 LoginScreen，避免真机上
   // 网络慢时闪现/停留「云端登录」页（用户反馈「一直会有登录云端」的一半来源）。
@@ -2391,7 +2330,7 @@ export default function App() {
       setMessages((old:Record<Person,ChatMessage[]>)=>({...old,[person]:target?.messages||[]}))
       setChatError('')
     }
-    setPage('room');setActiveTool('');setChatOpen(true);setSidebarOpen(false)
+    setPage('phone');setActiveTool('');setChatOpen(true);setSidebarOpen(false)
   }
   function drawerCreate(){
     drawerWriteBack()
@@ -2401,7 +2340,7 @@ export default function App() {
     setActiveConversationIds((old:Record<Person,string>)=>({...old,[person]:id}))
     setMessages((old:Record<Person,ChatMessage[]>)=>({...old,[person]:[]}))
     setChatError('')
-    setPage('room');setActiveTool('');setChatOpen(true);setSidebarOpen(false)
+    setPage('phone');setActiveTool('');setChatOpen(true);setSidebarOpen(false)
   }
   function drawerArchive(id: string, archived: boolean) {
     const list = conversationsRef.current[person] || []
@@ -2614,7 +2553,9 @@ export default function App() {
       if(section==='缓存') return <WebCacheSettings/>
       return null
     }}
-    renderRoomScene={(target, onAction)=> <RoomDecoration key={target} person={target} onAction={onAction}/>}
+    renderMemorySpace={(target,tab,openSettings)=><MemorySpace key={target+':'+tab} person={target} initialTab={tab} conversations={conversations[target]||[]}
+      onDream={()=>runAssistantDream(target)} openSettings={openSettings}
+      canRestore={()=>isLocalMode() && !Object.keys(sendAbortRef.current).length && !dreamActive.current.size && !pendingEmotions.current.size}/>}
     renderProfile={target=> <AssistantProfile key={target} person={target} displayName={displayName} setAssistants={setAssistants} characters={characters} setCharacters={setCharacters} userSettings={userSettings} setUserSettings={setUserSettings}/>}
     renderBackup={()=> <BackupCenter people={assistants.map(a=>a.id)} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles}/>}
     renderResource={kind=> <ResourceLibrary key={kind} only={kind} people={assistants.map(a=>a.id)} worldEntries={worldEntries} setWorldEntries={setWorldEntries} modelProfiles={modelProfiles} setModelProfiles={setModelProfiles} bindings={bindings} setBindings={setBindings} displayName={displayName}/>}
@@ -2642,13 +2583,13 @@ export default function App() {
 
 function LoginScreen({status,password,setPassword,error,onSubmit,onUseLocal}:{status:'checking'|'signedOut'|'signedIn',password:string,setPassword:(v:string)=>void,error:string,onSubmit:(e:FormEvent)=>void,onUseLocal?:()=>void}) {
   return <main className="login-shell"><form className="login-card" onSubmit={onSubmit}>
-    <div className="login-mark">居</div><p className="login-eyebrow">A SMALL PRIVATE SPACE</p><h1>回到自己的房间</h1>
+    <div className="login-mark">居</div><p className="login-eyebrow">A SMALL PRIVATE SPACE</p><h1>回到栖间</h1>
     <p className="login-copy">登录后，聊天记录、人物设置、世界书和长期记忆会保存到你的云服务器。</p>
     {status==='checking'?<p className="login-copy">正在检查登录状态……</p>:<>
-      <label>房间密码<input type="password" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password" placeholder="输入房间密码" autoFocus/></label>
+      <label>登录密码<input type="password" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password" placeholder="输入登录密码" autoFocus/></label>
       {error&&<p className="login-error">{error}</p>}
-      <button className="login-submit" type="submit" disabled={!password}>进入房间</button>
-      <small>这是私人预览版。请勿把房间密码分享给别人。</small>
+      <button className="login-submit" type="submit" disabled={!password}>进入栖间</button>
+      <small>这是私人预览版。请勿把登录密码分享给别人。</small>
       {onUseLocal&&<button type="button" className="login-local-mode" onClick={onUseLocal}>清除服务器地址，改用本地模式（数据只存本机）</button>}
     </>}
   </form></main>
@@ -2656,7 +2597,7 @@ function LoginScreen({status,password,setPassword,error,onSubmit,onUseLocal}:{st
 
 // Android 首启动「连接服务器」向导：填一次 API 地址，保存即探测会话并推进到
 // 登录页或直接进入（见 applyApiAddress）。样式复用 login-shell/login-card，
-// 与登录页形成同一条视觉动线：连接 → 登录 → 进入房间。
+// 与登录页形成同一条视觉动线：连接 → 登录 → 进入栖间。
 function ApiSetupScreen({ onSubmit }: { onSubmit: (raw: string) => Promise<string> }) {
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
@@ -2672,7 +2613,7 @@ function ApiSetupScreen({ onSubmit }: { onSubmit: (raw: string) => Promise<strin
   }
   return <main className="login-shell"><form className="login-card" onSubmit={submit}>
     <div className="login-mark">居</div><p className="login-eyebrow">A SMALL PRIVATE SPACE</p><h1>连接你的服务器</h1>
-    <p className="login-copy">第一次使用，先填写后端 API 地址。保存后会立即连接：已登录直接进入，否则输入房间密码。</p>
+    <p className="login-copy">第一次使用，先填写后端 API 地址。保存后会立即连接：已登录直接进入，否则输入登录密码。</p>
     <label>API 服务器地址
       <input value={draft} onChange={e=>setDraft(e.target.value)} inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false}
         placeholder="http://192.168.1.5:4180" autoFocus/>
@@ -2681,93 +2622,6 @@ function ApiSetupScreen({ onSubmit }: { onSubmit: (raw: string) => Promise<strin
     <button className="login-submit" type="submit" disabled={busy||!draft.trim()}>{busy?'正在连接……':'保存并继续'}</button>
     <small>地址来自电脑运行 npm start 后打印的卡片；手机需与电脑在同一 Wi-Fi。之后可在 设置 → 开发者 中修改。</small>
   </form></main>
-}
-
-// 关于页：主品牌 Logo 大尺寸展示，插画版作为完整品牌素材同位展示。
-// 沿用 Mist 的 surface / 圆角 / 字阶，不把整页改成古风界面。
-function PackIcon({ value }: { value?: string }) {
-  if (!value) return null
-  if (/^data:image\//.test(value)) return <img className="pack-icon" src={value} alt="" aria-hidden="true"/>
-  return <>{value}</>
-}
-
-// Only hide duplicate built-in navigation in the room scene. Keep custom widgets,
-// decorations and saved layouts intact; settings and chat remain accessible elsewhere.
-const ROOM_DUPLICATE_ACTIONS = new Set(['world','mcp','settings','chat','skill','memory'])
-function RoomScene({layout,counts,onAction,icons}:{layout:RoomLayout;counts:Record<string,number>;onAction:(action:string)=>void;icons?:Record<string,string>}) {
-  const bg=layout.background as Record<string,string>|undefined
-  const bgStyle:React.CSSProperties|undefined=bg?(bg.image?{backgroundImage:`url(${bg.image})`,backgroundSize:'cover',backgroundPosition:'center'}:bg.css?{background:bg.css}:bg.color?{background:bg.color}:undefined):undefined
-  return <div className={'room-illustration'+(bgStyle?' free-bg':'')} style={bgStyle}>
-    {layout.items.filter((item:RoomItem)=>!ROOM_DUPLICATE_ACTIONS.has(String(item.action||''))).map((item:RoomItem)=>{
-      const legacy=item.kind==='decor'&&item.type
-      if(legacy){
-        const cls='ri-'+String(item.type||'')+(item.cls?' '+item.cls:'')
-        const kids=item.type==='window'?<><i/><i/><i/></>:item.type==='shelf'?<><i/><i/><i/><i/></>:item.type==='desk'?<><span className="ri-monitor"/><span className="ri-leg l"/><span className="ri-leg r"/></>:item.text?item.text:null
-        return <div key={item.id} className={cls} style={item.style as any|undefined} aria-hidden="true">{kids}</div>
-      }
-      // 模板热点：沿用房间 CSS 的位置
-      if(item.kind==='hotspot'&&item.hit){
-        return <button key={item.id} type="button" className={'ri-hit '+item.hit} style={item.style as any|undefined} aria-label={item.label||'房间入口'} onClick={()=>onAction(item.action||'chat')}><span className="ri-tag">{icons?.[item.action||'']?<PackIcon value={icons[item.action||'']}/>:null}{icons?.[item.action||'']?' ':''}{item.label||'入口'}{item.countKey?<small> {counts[item.countKey]??0}</small>:null}</span></button>
-      }
-      // 自由物件：任意位置/尺寸/样式/文字，AI 可以画公园、星空、太空……
-      const pos:React.CSSProperties={
-        position:'absolute',
-        left:item.x!=null?`${item.x}%`:(item.style?.left as string|undefined),
-        top:item.y!=null?`${item.y}%`:(item.style?.top as string|undefined),
-        width:item.w!=null?`${item.w}%`:(item.style?.width as string|undefined),
-        height:item.h!=null?`${item.h}%`:(item.style?.height as string|undefined),
-        ...(item.style as any|undefined),
-      }
-      const content=item.emoji||item.text||null
-      if(item.action){
-        return <button key={item.id} type="button" className="free-hotspot" style={pos} aria-label={item.label||item.action} onClick={()=>onAction(item.action as string)}>{content}{item.label&&<span className="ri-tag">{item.label}</span>}</button>
-      }
-      return <div key={item.id} className="free-item" style={pos} aria-hidden="true">{content}</div>
-    })}
-  </div>
-}
-
-function RoomDecoration({person,onAction}:{person:Person;onAction:(action:string)=>void}) {
-  const [layout,setLayout]=useState(()=>loadRoomLayout(person))
-  const [error,setError]=useState('')
-  useEffect(()=>{
-    const refresh=()=>setLayout(loadRoomLayout(person))
-    window.addEventListener('aihome:room-layout',refresh)
-    return ()=>window.removeEventListener('aihome:room-layout',refresh)
-  },[person])
-
-  function changeBackground(background:RoomLayout['background']) {
-    const next=saveRoomLayout(person,{...loadRoomLayout(person),background})
-    const persisted=loadRoomLayout(person)
-    if(JSON.stringify(persisted)!==JSON.stringify(next)) {
-      setError('背景保存失败，请检查本机存储空间')
-      return
-    }
-    setError('')
-    window.dispatchEvent(new Event('aihome:room-layout'))
-  }
-
-  async function chooseImage(file:File) {
-    if(!/^image\/(png|jpeg|webp|gif)$/.test(file.type)||file.size>1024*1024) {
-      setError('请选择 1 MB 以内的 PNG、JPEG、WebP 或 GIF 图片')
-      return
-    }
-    const reader=new FileReader()
-    reader.onload=()=>{if(typeof reader.result==='string')changeBackground({image:reader.result})}
-    reader.onerror=()=>setError('无法读取图片')
-    reader.readAsDataURL(file)
-  }
-
-  return <div>
-    <div className="room-screen"><RoomScene layout={layout} counts={{}} onAction={onAction}/></div>
-    <label className="room-bg-select"><span>选择房间背景</span><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={event=>{
-      const file=event.currentTarget.files?.[0]
-      event.currentTarget.value=''
-      if(file)void chooseImage(file)
-    }}/></label>
-    {layout.background&&<button type="button" onClick={()=>changeBackground(undefined)}>恢复默认背景</button>}
-    {error&&<p role="alert">{error}</p>}
-  </div>
 }
 
 // 助手档案：从助手头像进入，名称直接在这里改，

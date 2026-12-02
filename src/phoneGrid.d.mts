@@ -1,0 +1,9 @@
+export type PhoneSize='1×1'|'2×1'|'2×2'|'4×2'|'4×4'
+export type WidgetItem={id:string;type:string;size:PhoneSize;x:number;y:number;hidden:boolean;state:Record<string,unknown>}
+type Registry=Record<string,{sizes:readonly PhoneSize[];normalizeState?:(input:unknown)=>Record<string,unknown>}>
+export const PHONE_SIZES:Record<PhoneSize,[number,number]>
+export function phoneLayoutKey(assistantId:string,partition?:{workspaceId:string;userId:string;personaVersion:string}):string
+export function arrangePhoneLayout(items:WidgetItem[],registry:Registry):WidgetItem[]
+export function editPhoneLayout(items:WidgetItem[],id:string,patch:Partial<WidgetItem>,registry:Registry):WidgetItem[]
+export function phoneLayoutJSON(items:WidgetItem[],kind?:'desktop'|'widget'):string
+export function importPhoneLayout(raw:string,existing:WidgetItem[],registry:Registry):WidgetItem[]

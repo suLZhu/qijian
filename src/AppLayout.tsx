@@ -15,13 +15,14 @@ import { settingItems, settingTabs, assistantSettingTabs } from './layout/sectio
 import { SoftSelect } from './SoftSelect'
 import { confirmDialog } from './uiDialog'
 import { pushBackHandler, handleBack } from './backStack.mjs'
-import { RoomWidgets } from './RoomWidgets'
+import { PhoneDesktop } from './PhoneDesktop'
+import type {MemorySpaceTab} from './MemorySpace'
 import { EmojiPicker } from './EmojiPicker'
 import { VoiceCall } from './VoiceCall'
 import { ChatPoster } from './ChatPoster'
 import translateIcon from './assets/translate-reference.png'
 
-type View = 'home' | 'chat' | 'room' | 'settings' | 'theme' | 'profile'
+type View = 'home' | 'chat' | 'phone' | 'memory-space' | 'settings' | 'theme' | 'profile'
 type Person = string
 type AssistantView = { id: string; name: string; avatar?:string }
 type MessageView = { at?: string; usage?: { at?: string; promptTokens?: number; completionTokens?: number }; role:string; content:string; id?:string; reasoning?:string; taskRunId?:string; contextNote?:string; taskDetails?:string; attachments?:Attachment[] }
@@ -45,7 +46,7 @@ type AppLayoutProps = {
   onViewChange?:(view:View)=>void
   renderTasks?:(person:string)=>ReactNode
   renderSystem?: () => ReactNode
-  renderRoomScene?: (person: string, onAction: (action: string) => void) => ReactNode
+  renderMemorySpace?: (person:string,tab:MemorySpaceTab,openSettings:()=>void)=>ReactNode
   renderHearing?: (person:string,onUse:(text:string)=>void,onSendVoice:(file:File,text:string)=>Promise<boolean>)=>ReactNode
   renderImage?: (person:string,conversationId:string,initialPrompt:string,generationSignal:number,onComplete:()=>void)=>ReactNode
   onSendVoice?: (person:string,conversationId:string,file:File,text:string)=>Promise<boolean>
@@ -105,6 +106,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const setPerson = (id:string) => { if(props.onPersonChange) props.onPersonChange(id); else setLocalPerson(id) }
   const displayName = (id:string)=>data.assistants.find(a=>a.id===id)?.name || id
   const avatar=(id:string)=>{const src=(data.assistants.find(a=>a.id===id) as AssistantView|undefined)?.avatar;return src?<img src={assetUrl(src)} alt=""/>:displayName(id).slice(0,1)}
+  const memorySpaceReturn=useRef<'home'|'phone'>('phone')
+  const [memoryTab,setMemoryTab]=useState<MemorySpaceTab>('river')
   const [modelOpen,setModelOpen]=useState(false)
   const [imageOpen,setImageOpen]=useState(false)
   const [imageSignal,setImageSignal]=useState(0)
@@ -252,7 +255,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   }
 
   const profileReturn = useRef<View>('home')
-  function go(next: View) {
+  function go(route: View | 'room') {
+    const next:View=route==='room'?'phone':route
     if (next === 'profile' && view !== 'profile') profileReturn.current = view
     setModelOpen(false)
     setImageOpen(false)
@@ -280,12 +284,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if(drawer){setDrawer(false);return true}
     if(section){setSection(null);return true}
     if(view==='profile'){go(profileReturn.current);return true}
+    if(view==='memory-space'){go(memorySpaceReturn.current);return true}
     if(view==='theme'){go('settings');return true}
     if(view!=='home'){go('home');return true}
     return false
   } })
   useEffect(()=>pushBackHandler(()=>backState.current()),[])
-  const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'room' ? displayName(person) + '的房间' :
+  const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? '小手机' : view==='memory-space' ? '记忆空间' :
     view === 'settings' ? (section || '设置') :
     view === 'theme' ? '主题中心' : displayName(person) + '的资料'
   return <div className="qj-preview" style={props.appearanceStyle}>
@@ -294,7 +299,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {(view === 'chat' || view === 'home') ? <button className="qj-icon" aria-label="打开侧边栏" onClick={() => setDrawer(true)}><IconMenu size={18}/></button> :
        <button className="qj-icon" aria-label="返回" onClick={() => { handleBack() }}><IconBack size={18}/></button>}
       {view === 'chat' ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{avatar(person)}</button><span className="qj-top-title"><strong>{title}</strong><small>{activeConversation?.title||'新对话'}</small></span>{props.showAssistantEmotion && <AssistantEmotionBadge key={person} assistantId={person}/>}</div> : <div className="qj-top-title"><strong>{title}</strong></div>}
-      {view === 'chat' && <div className="qj-chat-switch" aria-label="快速切换聊天助手">
+      {(view === 'chat'||view==='phone'||view==='memory-space') && <div className="qj-chat-switch" aria-label="快速切换助手">
         {people.map(p => <button key={p} className={p === person ? 'selected' : ''} onClick={() => setPerson(p)} aria-pressed={p === person}>{displayName(p)}</button>)}
       </div>}
 
@@ -315,8 +320,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         </div>
         <div className="qj-home-heading">常用入口</div>
         <div className="qj-row-group">
-          <button className="qj-row" onClick={() => go('room')}><span>房间与日常</span><small>查看助手的房间</small><i><IconChevronRight size={15}/></i></button>
-          <button className="qj-row" onClick={() => {go('settings');setSection('记忆管理')}}><span>记忆与记录</span><small>查看和管理助手的记忆</small><i><IconChevronRight size={15}/></i></button>
+          <button className="qj-row" onClick={() => go('phone')}><span>小手机</span><small>查看助手桌面</small><i><IconChevronRight size={15}/></i></button>
+          <button className="qj-row" onClick={() => {memorySpaceReturn.current='home';setMemoryTab('river');go('memory-space')}}><span>记忆空间</span><small>回顾助手的记忆</small><i><IconChevronRight size={15}/></i></button>
         </div>
       </div>}
       {view === 'chat' && <div className="qj-chat" ref={chatRef} data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={{ fontSize: display.fontSize, backgroundImage:props.chatBackgroundUrl?`url(${assetUrl(props.chatBackgroundUrl)})`:undefined, ...(props.bubbleImageUrl?{"--qj-bubble-image":`url(${assetUrl(props.bubbleImageUrl)})`}:{}) } as CSSProperties}>
@@ -330,17 +335,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         </span>}
 
       </div>}
-      {view === 'room' && <div className="qj-page">
-        {props.renderRoomScene?.(person,action=>{
-          if(action==='chat') go('chat')
-          else if(action==='settings') go('settings')
-          else if(action==='world'||action==='mcp') {
-            go('settings')
-            setSection('世界书与 MCP'); setSubsection(action==='world'?'世界书':'MCP')
-          }
-        })}
-        <RoomWidgets key={person} person={person}/>
-      </div>}
+      {view === 'phone' && <PhoneDesktop key={person} person={person} open={tab=>{memorySpaceReturn.current='phone';setMemoryTab(tab);go('memory-space')}}/>}
+      {view === 'memory-space' && <Suspense fallback={<p role="status">正在加载记忆空间…</p>}>
+        {props.renderMemorySpace?.(person,memoryTab,()=>{go('settings');setSection('记忆管理')})}
+      </Suspense>}
       {view === 'settings' && <div className="qj-page qj-settings-page">
         <Suspense fallback={<p role="status">正在加载设置…</p>}>{section ? <>
           {
@@ -362,7 +360,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       </div>}
       {view === 'profile' && <div className="qj-page">
         {props.renderProfile?.(person)}
-        <button className="qj-row" onClick={() => go('room')}><span>进入房间</span><i><IconChevronRight size={15}/></i></button>
+        <button className="qj-row" onClick={() => go('phone')}><span>打开小手机</span><i><IconChevronRight size={15}/></i></button>
       </div>}
     </main>
     {view==='chat'&&selection?.scope===scope&&<div className="qj-select-bar" aria-label="多选操作"><button disabled={!selected.length} onClick={()=>setPosterOpen(true)}><IconShare size={18}/>合并转发</button><button disabled={!selected.length} onClick={async()=>{if(await confirmDialog({title:'删除消息',message:'删除选中的 '+selected.length+' 条消息？',danger:true,confirmLabel:'删除'})){props.onDeleteMessages?.(selected);setSelection(null)}}}><IconTrash size={18}/>删除</button><button onClick={()=>setSelection(null)}><IconClose size={18}/>关闭</button></div>}
@@ -392,7 +390,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     {view === 'chat' && props.chatError && <div className="qj-chat-error" role="status">{props.chatError}</div>}
     {view !== 'chat' && <nav className="qj-bottom" aria-label="主要导航">
       <button className={view === 'home'?'active':''} onClick={() => go('home')}><span><IconHome size={19}/></span>主页</button>
-      <button className={view === 'room'?'active':''} onClick={() => go('room')}><span><IconChat size={19}/></span>房间</button>
+      <button className={view === 'phone'?'active':''} onClick={() => go('phone')}><span><IconChat size={19}/></span>小手机</button>
       <button className={view === 'settings'||view==='theme'?'active':''} onClick={() => go('settings')}><span><IconSettings size={19}/></span>设置</button>
     </nav>}
     {view==='chat'&&(toolsOpen||bindingPanel)&&<button className="qj-chat-scrim" aria-label="关闭聊天工具" onClick={()=>{setToolsOpen(false);setBindingPanel(null)}}/>}

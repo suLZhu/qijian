@@ -35,3 +35,8 @@ export function relativeMemoryTime(at, now = Date.now()) {
   const hours = Math.floor(elapsed / 3600000)
   return hours > 0 ? hours + ' 小时前' : '一小时内'
 }
+
+export function memoryEvidenceMessage(conversations, ref) {
+  return conversations.find(session => session.id === ref.sessionId && inMemoryPartition(session))
+    ?.messages.find(message => message.id === ref.id && !message.nonFactual) ?? null
+}

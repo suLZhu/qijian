@@ -55,7 +55,7 @@ function FlowerShape({ color, petals, size }: { color: string; petals: number; s
   </span>
 }
 
-function MemoryRecordSheet({ record, onClose, onTransition, renderDetails }: {
+export function MemoryRecordSheet({ record, onClose, onTransition, renderDetails }: {
   record: MemoryRecord
   onClose: () => void
   renderDetails?: (record: MemoryRecord) => ReactNode

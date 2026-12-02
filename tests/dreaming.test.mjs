@@ -55,6 +55,8 @@ test('整固在同一事务内保留旧状态与原始证据，观察和关联�
   const view=await readDreamDashboard(person)
   assert.deepEqual(view.jobs[0].counts,{merged:1,observed:1,linked:1})
   assert.equal(view.notes[0].nonFactual,true)
+  assert.equal(view.notes[0].relations.length,3)
+  assert.deepEqual(view.notes[0].relations[0].evidence.map(ref=>[ref.sessionId,ref.id]),[['s','u1'],['s','u2']])
   const items=await memoryTransaction(person)
   assert.deepEqual(items.find(row=>row.id==='m1').history.at(-1).evidenceMessageIds,['u1','u2'])
   assert.equal(items.find(row=>row.id==='m2').supersededBy,'m1')
@@ -95,6 +97,9 @@ test('画像证据状态机可确认、修订、删除，拒绝与隐私优先',
   await editDreamTrait(person,{id:corrected.id,subject:'user',action:'delete'})
   assert.equal((await readDreamDashboard(person)).traits.find(row=>row.id===user.id).status,'superseded')
   assert.equal((await readDreamDashboard(person)).traits.some(row=>row.id===corrected.id),false)
+  assert.ok((await readDreamDashboard(person,undefined,undefined,true)).traits.find(row=>row.id===corrected.id).deletedAt)
+  await editDreamTrait(person,{id:corrected.id,subject:'user',action:'restore'})
+  assert.equal((await readDreamDashboard(person)).traits.find(row=>row.id===corrected.id).status,'confirmed')
 })
 
 test('离线任务持久等候，恢复后同一任务补跑，可降级主模型或进入完整模式',async()=>{
