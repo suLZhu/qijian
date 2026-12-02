@@ -1,11 +1,9 @@
 /* 默认基础界面。仅在默认主题且未启用美化包时生效；聊天壁纸、
    房间布景与记忆星图/花园保留各自的自定义绘制。 */
 body.base-ui {
-  --ui-line:#e5e7eb; --ui-ink:#111111; --ui-muted:#777777;
-  --ui-control-height:34px; --ui-row-height:44px; --ui-radius:5px;
-  --ui-section-gap:12px; --ui-selection:#333333;
-  --line:var(--ui-line); --divider:var(--ui-line); --border-subtle:var(--ui-line);
-  --page-bg:#fff; --surface:#fff; --surface-elevated:#fff; --card:#fff;
+  --ui-line:var(--border-color); --ui-ink:var(--text-primary); --ui-muted:var(--text-secondary);
+  --ui-control-height:34px; --ui-row-height:44px; --ui-radius:var(--radius-control);
+  --ui-section-gap:12px; --ui-selection:var(--accent-color);
 }
 body.base-ui .qj-preview {
   --qj-line:var(--ui-line) !important; --line:var(--ui-line) !important; --divider:var(--ui-line) !important; --border-subtle:var(--ui-line) !important;
@@ -67,15 +65,15 @@ body.base-ui :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):
 .soft-select-trigger):focus {
   border-color:var(--ui-line) !important; box-shadow:none !important;
 }
-body.base-ui :is(input[type=checkbox],input[type=radio]) { accent-color:#777; }
+body.base-ui :is(input[type=checkbox],input[type=radio]) { accent-color:var(--accent-color); }
 body.base-ui :is(.tray-switch,.world-switch-row input,.memory-auto-switch input+span,
 .vendor-center .vendor-config-info.vendor-config-switch input[type=checkbox]) {
-  background:#e4e4e4 !important; border-color:#d0d0d0 !important;
+  background:var(--bg-subtle) !important; border-color:var(--border-color) !important;
 }
 body.base-ui :is(.tray-switch:checked,.world-switch-row input:checked,
 .memory-auto-switch input:checked+span,
 .vendor-center .vendor-config-info.vendor-config-switch input[type=checkbox]:checked) {
-  background:#e4e4e4 !important; border-color:#d0d0d0 !important;
+  background:var(--accent-color) !important; border-color:var(--accent-color) !important;
   box-shadow:none !important;
 }
 body.base-ui :is(.soft-select-menu button.soft-select-option.active,
@@ -93,7 +91,7 @@ body.base-ui :is(.soft-select-menu button.soft-select-option.active,
 }
 body.base-ui :is(.emoji-picker-tabs button[aria-selected=true],.assistant-profile .ap-tab.active,
 .qj-settings-tabs button.active,.mep-tabs button.active,.theme-setting-tabs button.active) {
-  border-bottom:1.5px solid var(--ui-selection) !important;
+  border-bottom:var(--tab-indicator-width) var(--border-style) var(--ui-selection) !important;
 }
 body.base-ui :is(.qj-row,.qj-home-person,.room-widget-card,.vendor-model-card):active {
   background:#fff !important; box-shadow:none !important;
@@ -205,7 +203,7 @@ body.base-ui .syscap-row { min-height:42px; padding:6px 2px; }
 body.base-ui .syscap-hint { padding:0 8px 6px; }
 body.base-ui .syscap-item { border-color:var(--ui-line); }
 body.base-ui .qj-settings-page :is(.vendor-kelivo-provider-row,.vendor-kelivo-added-row) { min-height:44px; }
-body.base-ui .qj-settings-page .vendor-kelivo-search { box-sizing:border-box; margin:2px 0 5px; border:1px solid var(--ui-line); background:#f7f7f7; }
+body.base-ui .qj-settings-page .vendor-kelivo-search { box-sizing:border-box; margin:2px 0 5px; border:0; background:var(--transparent); }
 body.base-ui .qj-settings-page .vendor-kelivo-search input { min-height:0 !important; padding:0 !important; border:0 !important; background:transparent !important; }
 body.base-ui .qj-settings-page .vendor-kelivo-search button { min-height:28px; min-width:28px; font-size:14px; }
 body.base-ui .qj-settings-page .vendor-kelivo-head-actions { gap:8px; }
@@ -221,7 +219,7 @@ body.base-ui .qj-settings-page .tool-dash-filters { min-width:0; padding:4px 0 !
 body.base-ui .qj-settings-page .tool-dash-chip-row { width:100%; max-width:100%; box-sizing:border-box; }
 body.base-ui .qj-settings-page .tool-dash-chip { white-space:normal; line-height:1.3; overflow-wrap:anywhere; }
 body.base-ui .qj-settings-page .tool-dash-policy .tool-dash-chip { min-height:32px; padding:4px 2px; }
-body.base-ui .qj-settings-page .tool-dash-chip.active { font-weight:700; text-decoration:none; border-bottom:1.5px solid var(--ui-selection) !important; }
+body.base-ui .qj-settings-page .tool-dash-chip.active { font-weight:700; text-decoration:none; border-bottom:var(--tab-indicator-width) var(--border-style) var(--ui-selection) !important; }
 body.base-ui .qj-settings-page .memory-view-switch { min-width:0; }
 body.base-ui .qj-settings-page .memory-view-tab { min-width:0; white-space:normal; }
 body.base-ui .qj-settings-page :is(.world-editor-grid,.world-editor-main,.world-editor-side) { gap:8px; }
@@ -262,7 +260,7 @@ body.base-ui :is(.qj-settings-tabs,.mep-tabs,.mep-seg,.theme-setting-tabs,.emoji
 body.base-ui .mep-seg button { flex:0 0 auto; border:0; border-radius:0; background:transparent; }
 body.base-ui :is(.qj-settings-tabs button.active,.mep-tabs button.active,.mep-seg button.active,.theme-setting-tabs button.active,
 .emoji-picker-tabs button[aria-selected=true],.memory-view-tab.active,.model-sheet-filter button.active) {
-  border:0 !important; border-bottom:1.5px solid var(--ui-selection) !important; border-radius:0 !important;
+  border:0 !important; border-bottom:var(--tab-indicator-width) var(--border-style) var(--ui-selection) !important; border-radius:0 !important;
   background:transparent !important; color:var(--ui-ink) !important; font-weight:700 !important; box-shadow:none !important;
 }
 body.base-ui :is(.qj-settings-page,.model-edit-page,.ui-dialog,.model-sheet,.memory-sheet,.widget-sheet,.setup-sheet) :focus-visible {
@@ -280,3 +278,24 @@ body.base-ui .qj-settings-page .primary {
   border-radius:var(--ui-radius) !important; background:#fff !important; color:var(--ui-ink) !important; box-shadow:none !important;
 }
 body.base-ui .backup-warning { color:#555 !important; }
+
+body.base-ui .vendor-add-tabs button.active{background:var(--accent-color);color:var(--accent-text)}
+body.base-ui .vendor-config-pair.two{display:flex;flex-direction:column}
+body.base-ui .vendor-config-hero>b{font-size:12px}
+body.base-ui .vendor-inline-toolbar{min-height:36px;display:flex;align-items:center;justify-content:space-between}
+body.base-ui .vendor-kelivo-head-actions{justify-content:flex-end;margin-inline-start:auto}
+body.base-ui .model-sheet-check{background:var(--transparent);border:0;color:var(--accent-color);width:16px;height:16px}
+body.base-ui .chat-display-settings{border:0;border-radius:var(--radius-none);box-shadow:var(--shadow-none)}
+body.base-ui .chat-display-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+body.base-ui .chat-tool-limit>span{white-space:nowrap;flex-shrink:0}
+body.base-ui .chat-display-option{display:flex;flex-direction:row-reverse;justify-content:space-between}
+body.base-ui :is(.chat-display-option,.settings-form-switch,.vendor-config-switch,.vendor-multi-toggle) input[type=checkbox]{appearance:none;width:32px;height:18px;flex-shrink:0;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-pill);background:var(--bg-subtle);position:relative}
+body.base-ui :is(.chat-display-option,.settings-form-switch,.vendor-config-switch,.vendor-multi-toggle) input[type=checkbox]:checked{background:var(--accent-color);border-color:var(--accent-color)}
+body.base-ui :is(.chat-display-option,.settings-form-switch,.vendor-config-switch,.vendor-multi-toggle) input[type=checkbox]::after{content:"";position:absolute;inset-block-start:2px;inset-inline-start:2px;width:12px;height:12px;border-radius:var(--radius-pill);background:var(--bg-surface)}
+body.base-ui :is(.chat-display-option,.settings-form-switch,.vendor-config-switch,.vendor-multi-toggle) input[type=checkbox]:checked::after{transform:translateX(14px);background:var(--accent-text)}
+body.base-ui .hearing-settings{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+body.base-ui .qj-settings-tabs{mask-image:linear-gradient(to right,var(--text-primary) 95%,var(--transparent))}
+
+body.base-ui .vendor-kelivo-added-group-head>b{white-space:nowrap;flex-shrink:0}
+body.base-ui .account-row-links{justify-content:flex-start;margin-inline-start:0}
+body.base-ui .vendor-kelivo-search{background:var(--transparent);border:0;box-shadow:var(--shadow-none)}

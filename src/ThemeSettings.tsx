@@ -4,6 +4,7 @@ import { getActivePackId, loadThemePacks, packFromZip, parseThemePack, removeThe
 import './ThemeSettings.css'
 import { IconTrash } from './icons'
 import { SoftSelect } from './SoftSelect'
+import { HelpHint } from './HelpHint'
 import { confirmDialog } from './uiDialog'
 
 // 主题系统：像手机主题一样统一整 App 的背景、surface、控件、按钮、线性图标语义色、字体与聊天气泡。
@@ -59,20 +60,11 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
   return <section className="theme-settings" aria-label="全局外观设置">
     <div className="theme-tab-panel">
       <div className="theme-font-choice"><span>界面字体</span><SoftSelect value={value.font || 'serif'} onChange={v=>update({font:v as ThemePrefs['font']})} options={[{value:'serif',label:'书页宋体'},{value:'sans',label:'简洁无衬线'},{value:'custom',label:'自定义字体'}]}/></div>
-      <div className="theme-radius-setting">
-        <span className="theme-control-title">全局圆角 <strong>{value.radius}px</strong></span>
-        <small className="theme-control-hint">调整主要控件的圆角：按钮、输入框、下拉框、聊天气泡和输入栏。头像与分隔线不受影响。</small>
-        <div className="theme-radius-preview" aria-label="圆角效果预览">
-          <button type="button" className="theme-radius-preview-button" style={{ borderRadius: value.radius + 'px' }} tabIndex={-1}>按钮</button>
-          <span className="theme-radius-preview-field" style={{ borderRadius: value.radius + 'px' }}>输入框</span>
-          <span className="theme-radius-preview-bubble" style={{ borderRadius: (value.radius + 4) + 'px' }}>消息气泡</span>
-        </div>
-        <input type="range" min="4" max="24" step="2" value={value.radius} aria-label="全局圆角" onChange={e => update({ radius: Number(e.target.value) })}/>
-      </div>
+
     </div>
 
     <div className="theme-pack-block">
-      <div className="theme-pack-head"><b>美化包</b><small>{packs.length ? `${packs.length} 个已安装` : '还没有安装'}</small></div>
+      <div className="theme-pack-head"><b>美化包 <HelpHint text="格式见设置 → 关于栖间 → 使用说明。支持全局颜色、背景、气泡、字体与图标。"/></b><small>{packs.length ? `${packs.length} 个已安装` : '还没有安装'}</small></div>
       {packs.length > 0 && <div className="theme-pack-list">
         {packs.map(pack => <div className={'theme-pack-row' + (pack.id === activeId ? ' active' : '')} key={pack.id}>
           <button type="button" className="theme-pack-main" onClick={() => applyPack(pack)} title="应用这个美化包">
@@ -90,12 +82,10 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
       </div>
       {error && <p className="theme-pack-error">{error}</p>}
       {notice && <p className="theme-pack-notice">{notice}</p>}
-      <p className="muted theme-pack-hint">格式见「设置 → 关于栖间 → 使用说明」；一个包可含全局 tokens、整 App background、bubble 与 font。主题包可提供图标图片；未提供的图标使用默认图标。</p>
     </div>
 
     <div className="theme-fontctl">
-      <div className="theme-fontctl-head"><b>字体大小</b><span>{value.scale}%</span></div>
-      <p className="theme-fontctl-hint">默认跟随系统字体和系统字号；觉得字小就把拉条往右拉。</p>
+      <div className="theme-fontctl-head"><b>字体大小 <HelpHint text="默认跟随系统字体和字号，向右拖动可放大。"/></b><span>{value.scale}%</span></div>
       <div className="theme-fontctl-range">
         <span className="theme-fontctl-a" aria-hidden="true">A</span>
         <input type="range" min="80" max="160" step="5" value={value.scale} aria-label="字体大小" onChange={e => update({ scale: Number(e.target.value) })}/>

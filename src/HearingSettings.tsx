@@ -1,3 +1,4 @@
+import { HelpHint } from './HelpHint'
 import {appendDiagLog,buildDiagSnapshot,loadDiagLogs,saveDiagLogs} from './requestDiag.mjs'
 import {recordMediaUsage} from './usageLedger.mjs'
 import {useCallback,useEffect,useRef,useState} from 'react'
@@ -144,9 +145,9 @@ export function HearingSettings({vendors,person,onUse,onSendVoice,compact=false}
     <label>模型<input disabled={busy||sentinelActive} value={cfg.model} onChange={e=>setCfg({...cfg,model:e.target.value})}/></label>
     <label>接口路径<input disabled={busy||sentinelActive} value={cfg.path} onChange={e=>setCfg({...cfg,path:e.target.value})}/></label>
     <button disabled={busy||sentinelActive} onClick={()=>{try{save();setNotice('配置已保存')}catch{setNotice('保存失败')}}}>保存配置</button>
-    <h3>识别音频</h3>
+    <h3>识别音频 <HelpHint text="单次识别仅上传所选文件。实时听觉每次录音 10 秒并上传至所选供应商，识别期间暂停录音；切到后台或关闭页面会停止。"/></h3>
     <label className="settings-form-file"><span>音频文件</span><span className="settings-file-choice">{file?.name||'选择文件'}</span><input aria-label="音频文件" disabled={busy||recording||starting||sentinelActive} type="file" accept="audio/*,.webm,.mp4,.m4a" onChange={e=>setFile(e.target.files?.[0]||null)}/></label>
-    <p>单次识别仅上传所选文件。实时听觉每次录音 10 秒并上传至所选供应商，识别期间暂停录音；切到后台或关闭页面会停止。</p>
+
     <h3>实时听觉</h3>
     <label>触发词<input disabled={sentinelActive||busy} value={cfg.trigger} onChange={e=>setCfg({...cfg,trigger:e.target.value})}/></label>
     <label>触发间隔（秒）<input type="number" min={60} max={3600} disabled={sentinelActive||busy} value={cfg.triggerIntervalSeconds} onChange={e=>setCfg({...cfg,triggerIntervalSeconds:Math.max(60,Math.min(3600,Number(e.target.value)||120))})}/></label>

@@ -1,3 +1,4 @@
+import { HelpHint } from './HelpHint'
 import {albumChatContext,widgetStorageKey} from './widgetContext.mjs'
 import { maintainFixedDirectory, saveFixedDirectory, scheduleFixedCheckpoint } from './fixedMemoryDirectory.mjs'
 import { DreamPanel } from './DreamPanel'
@@ -2427,9 +2428,9 @@ export default function App() {
     })
   }
   // 聊天页优先用当前助手的独立外观（角色外观），否则跟随全局
-  const effAppearance=chatOpen?personAppearance[person]:undefined
-  const bgId=(effAppearance&&effAppearance.chatBackground)||themePrefs.chatBackground||'theme'
-  const bubbleId=(effAppearance&&effAppearance.bubble)||themePrefs.bubble||'soft'
+  const effAppearance=personAppearance[person]
+  const bgId=(effAppearance?.chatBackground==='follow'?undefined:effAppearance?.chatBackground)||themePrefs.chatBackground||'theme'
+  const bubbleId=(effAppearance?.bubble==='follow'?undefined:effAppearance?.bubble)||themePrefs.bubble||'soft'
   const bgClass=bgId==='custom1'||bgId==='custom2'?'image':bgId
   const bubbleClass=bubbleId==='image'?'image':bubbleId
   const bgUrl=bgId==='custom1'?customAssets.bg1:bgId==='custom2'?customAssets.bg2:''
@@ -2440,7 +2441,7 @@ export default function App() {
   const themeVars = {...themeStyle(themePrefs), ...(nativeTextZoomAvailable()?{'--font-scale':'1'}:{})}
   const packColorKeys = new Set([
     '--accent','--accent-soft','--accent-contrast','--accent-ink','--page-bg','--app-bg','--surface','--surface-elevated','--card','--field',
-    '--ink','--muted','--line','--divider','--border-subtle','--ok','--warning','--danger',
+    '--ink','--muted','--text-primary','--text-secondary','--line','--divider','--border-subtle','--ok','--warning','--danger',
     '--control-bg','--control-bg-hover','--control-bg-active','--control-border',
     '--icon','--icon-muted','--icon-accent','--icon-ok','--icon-warning','--icon-danger',
     '--button-primary-bg','--button-primary-fg','--button-secondary-bg','--button-secondary-fg','--button-secondary-border','--button-danger-bg','--button-danger-fg',
@@ -2793,7 +2794,7 @@ function TimeZoneSettings({timeZone,setTimeZone}:{timeZone:string;setTimeZone:(v
   // 时区预览：只读展示当前时区此刻的日期/星期/时间/时段。
   const tzPreview=buildTimeContext(new Date(timeTick),timeZone)
   const tzError=(()=>{const raw=tzInput.trim();if(!raw)return '';try{new Intl.DateTimeFormat('en-US',{timeZone:raw});return ''}catch{return '无法识别的时区名称，请输入 IANA 时区（如 Asia/Shanghai）'}})()
-  return <div className="setting-card settings-inner-card"><b>时区（动态时间上下文）</b><p className="muted">助手感知到的日期、星期、时间与时段按此时区在服务端实时生成；默认 Asia/Shanghai（UTC+8）。只保存配置，不会获取你的位置或天气。</p><input className="memory-search" list="time-zone-options" value={tzInput} placeholder="如 Asia/Shanghai" aria-label="IANA 时区" onChange={e=>setTzDraft(e.target.value)} onBlur={()=>{if(!tzError&&tzInput.trim()){const tz=normalizeTimeZone(tzInput.trim());setTimeZone(tz);setTzDraft(null)}}}/><datalist id="time-zone-options">{['Asia/Shanghai','Asia/Hong_Kong','Asia/Taipei','Asia/Tokyo','Asia/Seoul','Asia/Singapore','Europe/London','Europe/Paris','America/New_York','America/Los_Angeles','UTC'].map(z=><option key={z} value={z}/>)}</datalist>{tzError?<p className="chat-error" style={{marginTop:8}}>{tzError}</p>:<p className="muted" style={{marginTop:8}}>当前生效：{timeZone} · 预览 {tzPreview.date} {tzPreview.weekday} {tzPreview.time}（{tzPreview.partOfDay}，{tzPreview.utcOffset}）</p>}</div>
+  return <div className="setting-card settings-inner-card"><b>时区（动态时间上下文） <HelpHint text="助手感知到的日期、星期、时间与时段按此时区在服务端实时生成；默认 Asia/Shanghai（UTC+8）。只保存配置，不会获取你的位置或天气。"/></b><input className="memory-search" list="time-zone-options" value={tzInput} placeholder="如 Asia/Shanghai" aria-label="IANA 时区" onChange={e=>setTzDraft(e.target.value)} onBlur={()=>{if(!tzError&&tzInput.trim()){const tz=normalizeTimeZone(tzInput.trim());setTimeZone(tz);setTzDraft(null)}}}/><datalist id="time-zone-options">{['Asia/Shanghai','Asia/Hong_Kong','Asia/Taipei','Asia/Tokyo','Asia/Seoul','Asia/Singapore','Europe/London','Europe/Paris','America/New_York','America/Los_Angeles','UTC'].map(z=><option key={z} value={z}/>)}</datalist>{tzError?<p className="chat-error" style={{marginTop:8}}>{tzError}</p>:<p className="muted" style={{marginTop:8}}>当前生效：{timeZone} · 预览 {tzPreview.date} {tzPreview.weekday} {tzPreview.time}（{tzPreview.partOfDay}，{tzPreview.utcOffset}）</p>}</div>
 }
 
 function AppUpdateCard() {
@@ -2933,8 +2934,6 @@ function AssistantThemeSettings({person,personAppearance,setPersonAppearance,ass
   assets:CustomAssets
 }) {
   return <div className="theme-page assistant-theme">
-    <b>助手主题</b>
-    <p className="muted">只影响所选助手的聊天气泡、背景与头像；整个小家的配色在「全局主题」。</p>
     <PersonAppearance key={person} value={personAppearance[person]||null} assets={assets} onChange={v=>setPersonAppearance(old=>{const next={...old};if(v)next[person]=v;else delete next[person];return next})}/>
   </div>
 }

@@ -13,7 +13,7 @@ import { LEGACY_ASSISTANTS, migrateLocalStorage } from './assistantIdentity'
 import './AppLayout.css'
 import './SettingsForm.css'
 import { IconBook, IconPlug, IconBack, IconChevronRight, IconClose, IconHome, IconChat, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconPhone, IconTrash, IconEdit, IconList, IconRefresh, IconMusic, IconShare } from './icons'
-import { settingItems, settingTabs, assistantSettingTabs } from './layout/sections'
+import { settingGroups, settingTabs, assistantSettingTabs } from './layout/sections'
 import { SoftSelect } from './SoftSelect'
 import { confirmDialog } from './uiDialog'
 import { pushBackHandler, handleBack } from './backStack.mjs'
@@ -113,6 +113,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [modelOpen,setModelOpen]=useState(false)
   const [imageOpen,setImageOpen]=useState(false)
   const [imageSignal,setImageSignal]=useState(0)
+  const [conversationMenu,setConversationMenu]=useState<string|null>(null)
   const [rename,setRename]=useState<{id:string;title:string}|null>(null)
   const [translations,setTranslations]=useState<Record<string,string>>({})
   const [clock,setClock]=useState(()=>new Date())
@@ -329,6 +330,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
 
 
     </header>
+    <div className="theme-decoration-top" aria-hidden="true"/>
     <main className={view === 'chat' ? 'qj-main qj-chat-scroll' : 'qj-main'} ref={mainRef} onScroll={event => {
       if (view !== 'chat') return
       const main = event.currentTarget
@@ -339,7 +341,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         <div className="qj-home-people">
           {people.map(p => <div key={p} className="qj-home-person">
             <button type="button" className="qj-home-avatar qj-profile-avatar" aria-label={'查看'+displayName(p)+'的资料'} onClick={() => {setPerson(p);go('profile')}}>{avatar(p)}</button>
-            <button type="button" className="qj-home-chat-entry" onClick={() => {setPerson(p);go('chat')}}><span className="qj-home-person-info"><b>{displayName(p)}</b><small>{data.conversations[p]?.find(c=>!c.archived)?.title || '暂无会话'}</small><em>{data.conversations[p]?.filter(c=>!c.archived).length || 0} 个会话</em></span><span className="qj-home-chevron"><IconChevronRight size={16}/></span></button>
+            <button type="button" className="qj-home-chat-entry" onClick={() => {setPerson(p);go('chat')}}><span className="qj-home-person-info"><b>{displayName(p)}</b><em>{data.conversations[p]?.filter(c=>!c.archived).length || 0} 个会话</em></span><span className="qj-home-chevron"><IconChevronRight size={16}/></span></button>
           </div>)}
         </div>
         <div className="qj-home-heading">常用入口</div>
@@ -348,7 +350,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           <button className="qj-row" onClick={() => {memorySpaceReturn.current='home';setMemoryTab('river');go('memory-space')}}><span>记忆空间</span><small>回顾助手的记忆</small><i><IconChevronRight size={15}/></i></button>
         </div>
       </div>}
-      {view === 'chat' && <div className="qj-chat" ref={chatRef} data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={{ fontSize: display.fontSize, backgroundImage:props.chatBackgroundUrl?`url(${assetUrl(props.chatBackgroundUrl)})`:undefined, ...(props.bubbleImageUrl?{"--qj-bubble-image":`url(${assetUrl(props.bubbleImageUrl)})`}:{}) } as CSSProperties}>
+      {view === 'chat' && <div className="qj-chat assistant-theme-scope" ref={chatRef} data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={{ fontSize: display.fontSize, backgroundImage:props.chatBackgroundUrl?`url(${assetUrl(props.chatBackgroundUrl)})`:undefined, ...(props.bubbleImageUrl?{"--qj-bubble-image":`url(${assetUrl(props.bubbleImageUrl)})`}:{}) } as CSSProperties}>
         <div className="qj-chat-date">{activeConversation?.title || '暂无会话'}</div>
         {historyStart > 0 && <button type="button" className="qj-history-more" onClick={loadOlderMessages}>加载更早消息</button>}
         {actualMessages.slice(historyStart).map((m,i)=><div key={m.id||historyStart+i} className={'qj-message '+(selection?.scope===scope?'selecting ':'')+(m.role==='user'?'mine':'from')+(m.id&&selected.includes(m.id)?' qj-message-selected':'')} onPointerDown={e=>{if(!m.id||selection?.scope===scope|| (e.target as HTMLElement).closest('button,input,textarea,summary'))return;cancelPress();pressStart.current={x:e.clientX,y:e.clientY};pressTimer.current=setTimeout(()=>{setMessageAction({scope,id:m.id!});pressTimer.current=null},500)}} onPointerMove={e=>{if(Math.hypot(e.clientX-pressStart.current.x,e.clientY-pressStart.current.y)>10)cancelPress()}} onPointerUp={cancelPress} onPointerCancel={cancelPress} onContextMenu={e=>{if(m.id){e.preventDefault();setMessageAction({scope,id:m.id})}}} onClick={()=>{if(m.id&&selection?.scope===scope)toggleSelected(m.id)}}>{selection?.scope===scope&&m.id&&<span className={'qj-select-mark'+(selected.includes(m.id)?' checked':'')} aria-label={selected.includes(m.id)?'已选中':'未选中'}>{selected.includes(m.id)?'✓':''}</span>}{m.role!=='user'&&display.assistantAvatar&&<span className="qj-avatar">{avatar(person)}</span>}<div className="qj-message-content">{(display.time || (m.role === 'user' ? display.userName : display.assistantName)) && <div className="qj-message-meta">
@@ -359,7 +361,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         </span>}
 
       </div>}
-      {view === 'phone' && <PhoneDesktop key={person} person={person} open={tab=>{if(tab==='album'){go('album');return}memorySpaceReturn.current='phone';setMemoryTab(tab);go('memory-space')}}/>}
+      {view === 'phone' && <div className="assistant-theme-scope phone-theme-scope" data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={{'--assistant-wallpaper':props.chatBackgroundUrl?`url(${assetUrl(props.chatBackgroundUrl)})`:undefined} as CSSProperties}><PhoneDesktop key={person} person={person} open={tab=>{if(tab==='album'){go('album');return}memorySpaceReturn.current='phone';setMemoryTab(tab);go('memory-space')}}/></div>}
       {view === 'album' && <PhotoAlbum key={person} person={person}/>}
       {view === 'memory-space' && <Suspense fallback={<p role="status">正在加载记忆空间…</p>}>
         {props.renderMemorySpace?.(person,memoryTab,()=>{go('settings');setSection('记忆管理')})}
@@ -379,8 +381,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
 
         </> : <>
 
-          <div className="qj-row-group">{settingItems.map(([name, desc]) => <button key={name} className="qj-row" onClick={() => openSection(name)}>
-            <span>{name}</span><small>{desc}</small><i><IconChevronRight size={15}/></i></button>)}</div>
+          {settingGroups.map(group=><section className="qj-settings-group" key={group.title}><h3>{group.title}</h3><div className="qj-row-group">{group.items.map(([name, desc]) => <button key={name} className="qj-row" onClick={() => openSection(name)}>
+            <span>{name}</span><small>{desc}</small><i><IconChevronRight size={15}/></i></button>)}</div></section>)}
         </>}</Suspense>
       </div>}
       {view === 'profile' && <div className="qj-page">
@@ -440,10 +442,14 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           <button className={'qj-drawer-conv ' + (activeConversation?.id === item.id ? 'selected' : '')} onClick={() => {
             setConversation(item.id); props.onConversationChange?.(item.id); setView('chat'); setDrawer(false)
           }}>{item.title}</button>
-          {props.onRenameConversation&&<button className="qj-conversation-action" onClick={()=>setRename({id:item.id,title:item.title})}>改名</button>}
-          {props.onDeleteConversation&&<button className="qj-conversation-action" onClick={()=>void props.onDeleteConversation?.(item.id)}>删除</button>}
+          <button type="button" className="qj-conversation-more" aria-label={'会话操作 '+item.title} aria-expanded={conversationMenu===item.id} onClick={()=>setConversationMenu(old=>old===item.id?null:item.id)}>···</button>
+          {conversationMenu===item.id&&<div className="qj-conversation-menu">
+            {props.onRenameConversation&&<button onClick={()=>{setConversationMenu(null);setRename({id:item.id,title:item.title})}}>改名</button>}
+            {props.onDeleteConversation&&<button onClick={()=>{setConversationMenu(null);void props.onDeleteConversation?.(item.id)}}>删除</button>}
+            {props.onArchiveConversation&&<button onClick={()=>{setConversationMenu(null);props.onArchiveConversation?.(item.id,true)}}>归档</button>}
+          </div>}
           {rename?.id===item.id&&<div className="qj-pending-edit"><input aria-label="会话名称" value={rename.title} onChange={e=>setRename({...rename,title:e.target.value})}/><button disabled={!rename.title.trim()} onClick={()=>{props.onRenameConversation?.(item.id,rename.title.trim());setRename(null)}}>保存</button><button onClick={()=>setRename(null)}>取消</button></div>}
-          {props.onArchiveConversation && <button className="qj-conversation-action" aria-label={'归档 ' + item.title} onClick={() => props.onArchiveConversation?.(item.id, true)}>归档</button>}
+
         </div>)}
         {availableConversations.some(item => item.archived) && <details className="qj-archived">
           <summary>已归档</summary>

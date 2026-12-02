@@ -84,6 +84,10 @@ export function themeStyle(p:ThemePrefs):Record<string,string>{
  // 全局 UI 语义层：页面只认这些 token，不再自己写一套颜色。
  // 美化包可以覆盖其中任意 token；未覆盖的值会继续从 accent / surface / field 等基础色派生。
  const uiSemantics:Record<string,string>={
+  '--bg-page':'var(--page-bg)', '--bg-surface':'var(--surface)', '--bg-subtle':'var(--accent-soft)',
+  '--border-color':'var(--line)', '--divider-color':'var(--divider)',
+  '--accent-color':'var(--accent)', '--accent-text':'var(--accent-contrast)',
+  '--radius-control':'var(--theme-control-radius,var(--radius-sm))',
   '--app-bg':'var(--page-bg)',
   '--wallpaper':'var(--page-bg)',
   '--wallpaper-opacity':'1',

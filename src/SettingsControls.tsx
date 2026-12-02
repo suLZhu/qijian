@@ -6,7 +6,7 @@ import { AppLockSettings } from './AppLockSettings'
 export function SettingsInjection(){
  const prefs=useChatDisplay()
  const [city,setCity]=useState(prefs.weatherCity)
- return <div className="settings-form"><label className="settings-form-switch"><input type="checkbox" checked={prefs.timeEnabled} onChange={e=>saveChatDisplay({...prefs,timeEnabled:e.target.checked})}/> 注入当前时间</label><form onSubmit={e=>{e.preventDefault();saveChatDisplay({...prefs,weatherCity:city.trim()})}}><label>天气城市<input value={city} maxLength={80} onChange={e=>setCity(e.target.value)} placeholder="留空关闭天气"/></label><button type="submit">保存</button></form></div>
+ return <div className="settings-form"><label className="settings-form-switch"><input type="checkbox" checked={prefs.timeEnabled} onChange={e=>saveChatDisplay({...prefs,timeEnabled:e.target.checked})}/> 注入当前时间</label><form onSubmit={e=>{e.preventDefault();saveChatDisplay({...prefs,weatherCity:city.trim()})}}><label>天气城市<input value={city} maxLength={80} onChange={e=>setCity(e.target.value)} placeholder="留空关闭天气"/></label><button className="settings-injection-save" type="submit">保存</button></form></div>
 }
 export function SettingsTools(){
  const prefs=useChatDisplay()

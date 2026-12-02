@@ -23,6 +23,16 @@ export const PACK_VERSION = 1
 export const PACKS_KEY = 'ai-home.themePacks'
 export const ACTIVE_PACK_KEY = 'ai-home.themePackActive'
 
+export const DESIGN_TOKEN_KEYS = ['bg-page','bg-surface','bg-subtle','bg-image-page','border-color','border-width','border-style','divider-color','text-primary','text-secondary','accent-color','accent-text','radius-card','radius-control','shadow-card']
+const designAliases = {'bg-page':'pageBg','bg-surface':'surface','bg-subtle':'field','border-color':'line','divider-color':'line','text-primary':'ink','text-secondary':'muted','accent-color':'accent','accent-text':'accentContrast'}
+function validDesignToken(key,value){
+  if(typeof value!=='string'||/[;{}]/.test(value))return false
+  if(key==='bg-image-page')return value==='none'||/^url\(["']?(https?:|data:image\/)/.test(value)
+  if(key==='border-style')return /^(none|solid|dashed|dotted|double)$/.test(value)
+  if(key==='border-width'||key.startsWith('radius-'))return /^(0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em|%))$/.test(value)
+  if(key==='shadow-card')return value==='none'||/^[#(),.% a-z0-9-]+$/i.test(value)&&!/(url|expression)\(/i.test(value)
+  return isColor(value)||value==='transparent'
+}
 export const PACK_TOKEN_KEYS = [
   'accent','accentSoft','accentContrast','pageBg','surface','surfaceElevated','card','field','ink','muted','line',
   'ok','warning','danger','control','controlHover','controlBorder',
@@ -45,6 +55,13 @@ export function normalizeThemePack(input) {
     if (value == null) continue
     if (!isColor(value)) throw new Error(`颜色 ${key} 格式不对：${value}`)
     tokens[key] = String(value).trim()
+  }
+  for(const key of DESIGN_TOKEN_KEYS){
+    const value=input.tokens?.['--'+key]??input.tokens?.[key]
+    if(value==null)continue
+    if(!validDesignToken(key,value))throw new Error('主题变量格式不对：'+key)
+    tokens['--'+key]=value.trim()
+    if(designAliases[key])tokens[designAliases[key]]=value.trim()
   }
   if (!Object.keys(tokens).length) throw new Error('美化包至少要有一个颜色 token。')
   const bubble = input.bubble && typeof input.bubble === 'object' ? {
@@ -148,6 +165,10 @@ export function packCssVars(pack) {
     buttonDanger:'--button-danger-bg', buttonDangerText:'--button-danger-fg',
   }
   for (const [key, cssVar] of Object.entries(map)) if (pack.tokens[key]) vars[cssVar] = pack.tokens[key]
+  if (pack.tokens.ink) vars['--text-primary'] = pack.tokens.ink
+  if (pack.tokens.muted) vars['--text-secondary'] = pack.tokens.muted
+  if (pack.tokens.line) vars['--divider'] = pack.tokens.line
+  if (pack.background?.image) vars['--bg-image-page'] = `url(${pack.background.image})`
   if (pack.tokens.icon) vars['--theme-icon-color'] = pack.tokens.icon
   if (pack.controls?.radius != null) vars['--theme-control-radius'] = pack.controls.radius + 'px'
   if (pack.controls?.motionMs != null) vars['--interaction-duration'] = pack.controls.motionMs + 'ms'
@@ -171,12 +192,14 @@ export function packCssVars(pack) {
   }
   if (pack.bubble?.me) vars['--bubble-me-bg'] = pack.bubble.me
   if (pack.bubble?.ai) vars['--bubble-ai-bg'] = pack.bubble.ai
+  for(const key of DESIGN_TOKEN_KEYS)if(pack.tokens['--'+key])vars['--'+key]=pack.tokens['--'+key]
   return vars
 }
 
 const PACK_VAR_NAMES=[
+  ...DESIGN_TOKEN_KEYS.map(key=>'--'+key),
   '--accent','--accent-soft','--accent-contrast','--accent-ink','--page-bg','--app-bg','--surface','--surface-elevated','--card','--field',
-  '--ink','--muted','--line','--ok','--warning','--danger',
+  '--ink','--muted','--text-primary','--text-secondary','--divider','--bg-image-page','--line','--ok','--warning','--danger',
   '--control-bg','--control-bg-hover','--control-border',
   '--icon','--icon-muted','--icon-accent','--icon-ok','--icon-warning','--icon-danger',
   '--button-primary-bg','--button-primary-fg','--button-secondary-bg','--button-secondary-fg','--button-secondary-border','--button-danger-bg','--button-danger-fg',

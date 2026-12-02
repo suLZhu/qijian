@@ -231,3 +231,26 @@
 }
 @keyframes qj-emotion-appear { from { opacity: .35; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .qj-emotion-status > span { animation: none; } }
+
+/* 页面作用域与装饰挂载点 */
+.theme-decoration-top,.theme-decoration-card,.setting-card::after{display:none}
+.setting-card{position:relative}
+.setting-card::after{content:"";position:absolute;inset-block-start:0;inset-inline-end:0;pointer-events:none}
+.phone-slot{position:relative}
+.theme-decoration-card{position:absolute;inset-block-start:0;inset-inline-end:0;pointer-events:none}
+.phone-theme-scope{background-color:var(--bg-page);background-image:var(--assistant-wallpaper,var(--bg-image-page));background-size:cover;background-position:center;min-height:100%}
+.phone-theme-scope .phone-space{background:var(--transparent)}
+.phone-theme-scope[data-background=plain]{background-image:none;background-color:var(--bg-surface)}
+.phone-theme-scope[data-bubble=outlined] .phone-widget{border:var(--border-width) var(--border-style) var(--border-color);background:var(--transparent)}
+.phone-theme-scope[data-bubble=bare] .phone-widget{background:var(--transparent);border:0;box-shadow:var(--shadow-none)}
+.qj-settings-group{margin-block:0 12px}
+.qj-settings-group h3{font-size:var(--type-caption);color:var(--text-secondary);font-weight:500;margin:8px 0 2px;padding-inline:12px}
+.qj-conversation-row{position:relative;flex-wrap:wrap}
+.qj-conversation-more{background:var(--transparent);color:var(--text-secondary);border:0;padding:6px 10px;font-size:var(--type-title)}
+.qj-conversation-menu{display:flex;flex-basis:100%;justify-content:flex-end;gap:4px;padding:4px;background:var(--bg-surface);border-bottom:var(--border-width) var(--border-style) var(--divider-color)}
+.qj-conversation-menu button{background:var(--bg-subtle);color:var(--text-primary);border:0;border-radius:var(--radius-control);padding:6px 10px}
+.theme-help{position:relative;display:inline-flex;vertical-align:middle;font-weight:400}
+.theme-help>button{border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-pill);background:var(--bg-surface);color:var(--text-secondary);width:20px;height:20px;padding:0}
+.theme-help-pop{position:absolute;z-index:10;inset-block-start:100%;inset-inline-start:0;width:min(220px,60vw);padding:10px;background:var(--bg-surface);color:var(--text-primary);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);box-shadow:var(--shadow-card);font-size:var(--type-caption)}
+.theme-help-pop button{display:block;margin-inline-start:auto;border:0;background:var(--transparent);color:var(--text-secondary)}
+.theme-settings,.assistant-theme{padding-bottom:calc(24px + env(safe-area-inset-bottom))}

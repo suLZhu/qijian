@@ -1,5 +1,6 @@
 import type { CustomAssets, PersonAppearancePref } from './theme'
 import './PersonAppearance.css'
+import { HelpHint } from './HelpHint'
 import { SoftSelect } from './SoftSelect'
 
 // 角色外观：每位助手独立的聊天背景与聊天气泡（与全局外观分开）。
@@ -17,8 +18,7 @@ export function PersonAppearance({ value, assets, onChange }: {
     onChange(next)
   }
   return <section className="person-appearance">
-    <h3>角色外观</h3>
-    <p className="muted">这位助手聊天页的背景与气泡，和全局外观分开设置。选「跟随全局」就用 设置 → 外观与美化 里的样式；自定义图片也在那边的「界面」页上传。</p>
+    <h3>角色外观 <HelpHint text="仅影响当前助手的聊天和小手机桌面；跟随全局时继承全局主题。自定义素材在外观设置上传。"/></h3>
     <label>聊天背景
       <SoftSelect ariaLabel="聊天背景" value={v.chatBackground} onChange={value => set({ chatBackground: value })} options={[
         { value: 'follow', label: '跟随全局' },

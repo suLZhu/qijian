@@ -34,3 +34,10 @@ export const settingTabs: Record<string, readonly string[]> = {
   '诊断与维护':['请求诊断','工具看板','缓存'],
 }
 export const assistantSettingTabs = new Set(['定时任务','自主生活','记忆管理','工具看板','SKILL','助手主题','听觉'])
+
+export const settingGroups = [
+  { title:'基础与外观', items:settingItems.filter(([name])=>['外观与主题','聊天与消息'].includes(name)) },
+  { title:'模型与对话', items:settingItems.filter(([name])=>['供应商与订阅','模型功能','AI 用量账本'].includes(name)) },
+  { title:'记忆与扩展', items:settingItems.filter(([name])=>['世界书与 MCP','记忆管理','工具与扩展','主动任务'].includes(name)) },
+  { title:'系统与关于', items:settingItems.filter(([name])=>['安卓原生设置','数据与连接','诊断与维护','关于栖间'].includes(name)) },
+]

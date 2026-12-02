@@ -1,6 +1,23 @@
 /* 系统「字体大小 / 显示大小」由原生层 WebView.setTextZoom 承载，
    这里不再用 -webkit-text-size-adjust:100% 全局禁用用户字体缩放。 */
 :root {
+  --bg-page:var(--page-bg);
+  --bg-surface:var(--surface);
+  --bg-subtle:var(--accent-soft);
+  --bg-image-page:none;
+  --border-color:var(--line);
+  --border-width:1px;
+  --border-style:solid;
+  --divider-color:var(--divider);
+  --accent-color:var(--accent);
+  --accent-text:var(--accent-contrast);
+  --radius-card:0px;
+  --radius-control:var(--theme-control-radius,var(--radius-sm));
+  --shadow-card:none;
+  --transparent:transparent;
+  --shadow-none:none;
+  --radius-none:0px;
+  --tab-indicator-width:2px;
   /* Mist 兜底：正式值由 theme.ts 注入到 .shell，此处保证 .shell 外也能解析变量。 */
   --font-scale:1;
   --page-bg:#ffffff; --surface:#ffffff; --surface-elevated:#ffffff;
@@ -35,3 +52,6 @@
   --type-meta:calc(11px * var(--font-scale,1));
 }
 html { -webkit-text-size-adjust:auto; text-size-adjust:auto; }
+
+* { -webkit-tap-highlight-color: transparent; }
+textarea { resize: none !important; }

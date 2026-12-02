@@ -73,7 +73,7 @@ export function PhoneDesktop({person,open}:{person:string;open:(tab:'river'|'dre
     {exported&&<label>导出 JSON<textarea className="phone-json" readOnly value={exported} onFocus={e=>e.currentTarget.select()}/></label>}
     <div className="phone-grid">{items.filter(item=>!item.hidden).map(item=>{
       const [width,height]=PHONE_SIZES[item.size]
-      return <div className="phone-slot" data-size={item.size} key={item.id} style={{gridColumn:`${item.x+1} / span ${width}`,gridRow:`${item.y+1} / span ${height}`}}>
+      return <div className="phone-slot" data-size={item.size} key={item.id} style={{gridColumn:`${item.x+1} / span ${width}`,gridRow:`${item.y+1} / span ${height}`}}><span className="theme-decoration-card" aria-hidden="true"/>
         {phoneWidgets[item.type].render?.({person,id:item.id,note:data?.dream||undefined,photo:data?.album,open,state:item.state,setState:state=>change(()=>editPhoneLayout(items,item.id,{state},phoneWidgets))}) ??
           <span className="phone-widget">{phoneWidgets[item.type].label}<small>预留</small></span>}
       </div>

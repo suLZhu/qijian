@@ -35,6 +35,26 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
   }
   return <div className="setting-card settings-inner-card chat-display-settings">
     <b>聊天展示设置</b>
+    <div className="chat-display-preview" aria-label="聊天展示实时预览">
+      <span className="chat-display-preview-label">实时预览</span>
+      <div className="cdp-row assistant">
+        {prefs.assistantAvatar && <span className="cdp-avatar" aria-hidden="true">A</span>}
+        <div className="cdp-stack start">
+          {prefs.time && <span className="cdp-time">26/11/14 14:35</span>}
+          {prefs.assistantName && <span className="cdp-name">助手</span>}
+          <span className="cdp-bubble">这是一条助手预览消息</span>
+          {prefs.token && <span className="cdp-token">Token 128</span>}
+        </div>
+      </div>
+      <div className="cdp-row user">
+        {prefs.userAvatar && <span className="cdp-avatar me" aria-hidden="true">我</span>}
+        <div className="cdp-stack start">
+          {prefs.time && <span className="cdp-time">26/11/14 14:36</span>}
+          {prefs.userName && <span className="cdp-name">我</span>}
+          <span className="cdp-bubble me">这是一条用户预览消息</span>
+        </div>
+      </div>
+    </div>
 
 
     {compact && <div className="chat-tool-limit"><span>聊天字号</span>
@@ -62,25 +82,6 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
       </div>
       <p className="muted">轮数是连续请求上限；单轮可能调用多个工具。提高上限可能增加用量。</p></>}
     </section>
-    <div className="chat-display-preview" aria-label="聊天展示实时预览">
-      <span className="chat-display-preview-label">实时预览</span>
-      <div className="cdp-row assistant">
-        {prefs.assistantAvatar && <span className="cdp-avatar" aria-hidden="true">A</span>}
-        <div className="cdp-stack start">
-          {prefs.time && <span className="cdp-time">26/11/14 14:35</span>}
-          {prefs.assistantName && <span className="cdp-name">助手</span>}
-          <span className="cdp-bubble">这是一条助手预览消息</span>
-          {prefs.token && <span className="cdp-token">Token 128</span>}
-        </div>
-      </div>
-      <div className="cdp-row user">
-        {prefs.userAvatar && <span className="cdp-avatar me" aria-hidden="true">我</span>}
-        <div className="cdp-stack start">
-          {prefs.time && <span className="cdp-time">26/11/14 14:36</span>}
-          {prefs.userName && <span className="cdp-name">我</span>}
-          <span className="cdp-bubble me">这是一条用户预览消息</span>
-        </div>
-      </div>
-    </div>
+
   </div>
 }

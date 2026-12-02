@@ -108,9 +108,9 @@ function MediaForm({mode,vendors,allVendors,subscriptions,onImageGenerated,initi
     {mode==='audio'&&<label>音色<input value={cfg.voice} onChange={e=>setCfg({...cfg,voice:e.target.value})}/></label>}
     {!(mode==='image'&&cfg.source==='subscription')&&<details className="settings-form-details"><summary>接口设置</summary>{mode==='video'&&<div className="settings-form-row"><span>请求格式</span><SoftSelect ariaLabel="请求格式" value={cfg.videoFormat} onChange={value=>setCfg({...cfg,videoFormat:value==='json'?'json':'multipart'})} options={[{value:'multipart',label:'表单'},{value:'json',label:'JSON'}]}/></div>}<label>接口路径<input value={cfg.path} onChange={e=>setCfg({...cfg,path:e.target.value})}/></label></details>}
     <button onClick={()=>{try{save();setNotice('配置已保存')}catch{setNotice('保存失败')}}}>保存配置</button>
-    {mode!=='image'&&<><h3>试用生成</h3>
+    {mode!=='image'&&<details className="settings-form-details"><summary>试用生成</summary>
     <label className="settings-form-stacked">{mode==='audio'?'朗读文本':'生成描述'}<textarea placeholder={mode==='audio'?'输入要朗读的文字':'描述想要生成的内容'} value={prompt} onChange={e=>setPrompt(e.target.value)}/></label>
     <button disabled={busy||!prompt.trim()} onClick={()=>void generate()}>{mode==='video'?'生成视频':'生成语音'}</button>{busy&&<button onClick={()=>active.current?.abort()}>停止等待</button>}
-    </>}<p role="status">{notice}</p>{result&&(mode==='audio'?<audio controls src={result}/>:mode==='video'?<video controls src={result}/>:<img src={result} alt="生成结果" style={{maxWidth:'100%'}}/>)}
+    </details>}<p role="status">{notice}</p>{result&&(mode==='audio'?<audio controls src={result}/>:mode==='video'?<video controls src={result}/>:<img src={result} alt="生成结果" style={{maxWidth:'100%'}}/>)}
   </section>
 }

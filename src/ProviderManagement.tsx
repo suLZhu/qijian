@@ -470,8 +470,8 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
       <div className="vendor-kelivo-list-head">
 
         <div className="vendor-kelivo-head-actions">
-          <button type="button" className="vendor-head-add" onClick={()=>{resetEditUI();onSection('vendor:choose')}}><IconPlus className="ui-icon-inline" size={14}/> 添加</button>
-          <button type="button" className={'vendor-head-hide'+(showHidden?' on':'')} aria-pressed={showHidden} onClick={()=>setShowHidden(v=>!v)}>隐藏</button>
+          <button type="button" className="vendor-head-add" aria-label="添加供应商" onClick={()=>{resetEditUI();onSection('vendor:choose')}}><IconPlus className="ui-icon-inline" size={14}/></button>
+          <button type="button" className={'vendor-head-hide'+(showHidden?' on':'')} aria-pressed={showHidden} aria-label="显示隐藏供应商" onClick={()=>setShowHidden(v=>!v)}>{showHidden?<IconEyeOff size={16}/>:<IconEye size={16}/>}</button>
         </div>
       </div>
       <div className="vendor-kelivo-search"><span aria-hidden="true"><IconSearch size={15}/></span><input aria-label="搜索供应商" placeholder="搜索供应商或分组" value={vendorQuery} onChange={e=>setVendorQuery(e.target.value)}/>{!!vendorQuery&&<button type="button" aria-label="清除搜索" onClick={()=>setVendorQuery('')}><IconClose size={15}/></button>}</div>
@@ -560,7 +560,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
         <button type="button" className="qj-row" onClick={()=>{subscriptionOrigin.current='vendor:choose';onSection('vendor:subscription')}}><span>订阅账号</span><small>登录并查看订阅用量</small><i><IconChevronRight size={15}/></i></button>
       </section>
     </div>}
-    {showSubscription&&<section className="vendor-subscription-page"><button type="button" className="qj-row" onClick={()=>onSection(subscriptionOrigin.current)}><span>返回供应商</span><i><IconChevronRight size={15}/></i></button>{subscriptionPage}</section>}
+    {showSubscription&&<section className="vendor-subscription-page">{subscriptionPage}</section>}
     {showCatalog&&<><ModelCatalogPage vendors={vendors} onBack={backToList} onOpenVendor={id=>{openVendorPage(id);setTab('model')}}/></>}
 
     {showDefault&&<DefaultModelPage profiles={modelProfiles} vendors={vendors} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId} onBack={backToList}/>}
@@ -655,10 +655,10 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     {active&&!showKeyManager&&<section className="vendor-page">
       <div className="vendor-inline-toolbar">
         <span className="vendor-inline-meta">{pickedModels.length} 个模型</span>
-        {tab==='config'&&<div className="vendor-kelivo-head-actions vendor-actions-text">
-          <button type="button" aria-label="测试连接" title="测试连接" disabled={testState.busy} onClick={()=>void testVendor(active)}><IconTest size={14}/><span>{testState.busy?'测试中':'测试'}</span></button>
-          <button type="button" aria-label="删除供应商" title="删除供应商" className="danger" onClick={()=>void deleteVendor(active)}><IconTrash size={14}/><span>删除</span></button>
-        </div>}
+        <div className="vendor-kelivo-head-actions vendor-actions-text">
+          <button type="button" aria-label="测试连接" title="测试连接" disabled={testState.busy} onClick={()=>void testVendor(active)}><IconTest size={14}/></button>
+          <button type="button" aria-label="删除供应商" title="删除供应商" className="danger" onClick={()=>void deleteVendor(active)}><IconTrash size={14}/></button>
+        </div>
       </div>
       <div className="vendor-card open" key={active.id}>
       <div className="vendor-tabs" role="tablist" aria-label="供应商设置">
