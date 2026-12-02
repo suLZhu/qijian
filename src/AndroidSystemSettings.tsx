@@ -6,7 +6,7 @@ import {
 } from './nativeSystem.mjs'
 import { notificationPayload } from './notificationDispatch.mjs'
 import { readNotificationPrefs, saveNotificationPrefs } from './notificationPreferences.mjs'
-import { IconChevronRight } from './icons'
+import { IconChevronRight, IconRefresh } from './icons'
 
 /**
  * 「Android 系统能力」设置页：只有标题 + 真实状态 + 一行点击。
@@ -72,14 +72,14 @@ export function AndroidSystemSettings({
         ['vibration','震动提醒','跟随系统通知渠道设置'],
         ['proactive','主动任务提醒','定时任务与主动消息'],
         ['autoClear','查看后清除','进入对应会话时移除该会话的通知'],
-      ] as const).map(([key,label,hint]) => <label className="syscap-row" key={key}>
+      ] as const).map(([key,label,hint]) => <label className="syscap-row settings-form-switch" key={key}>
         <span className="syscap-label">{label}<small style={{display:'block',opacity:.65}}>{hint}</small></span>
         <input type="checkbox" checked={notificationPrefs[key]} onChange={e=>updateNotificationPref(key,e.target.checked)}/>
       </label>)}
     </div>
     <div className="syscap-head">
       <b>Android 系统能力</b>
-      <span>{caps.available ? '本机状态' : '仅 Android App 内可用'}</span>
+      <span>{caps.available ? '本机状态' : '仅 Android App 内可用'}</span><button type="button" aria-label="刷新系统能力" onClick={refresh}><IconRefresh size={15}/></button>
     </div>
     <div className="kelivo-list syscap-list">
       {caps.rows.map((row) => <div className="syscap-item" key={row.id}>
@@ -94,7 +94,7 @@ export function AndroidSystemSettings({
     <div className="syscap-foot">
       <span>{caps.available ? '已登记 ' + caps.alarm.registered + ' 条定时提醒' + (caps.alarm.degraded ? ' · 非精确调度' : ' · 精确定时') : '当前为电脑预览'}</span>
       <div>
-        <button type="button" className="btn btn-ghost" onClick={refresh}>刷新</button>
+
         <button type="button" className="btn btn-secondary" onClick={testNotification}>测试通知</button>
       </div>
     </div>

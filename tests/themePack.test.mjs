@@ -95,3 +95,30 @@ test('主题包可设置控件圆角与交互时长并限制范围', () => {
   assert.equal(packCssVars(clamped)['--theme-control-radius'], '0px')
   assert.equal(packCssVars(clamped)['--interaction-duration'], '600ms')
 })
+
+test('新主题变量独立覆盖，旧 line 仍兼容',()=>{
+ const vars=packCssVars(normalizeThemePack({name:'tokens',tokens:{line:'#111','--border-color':'#222','--divider-color':'#333','--radius-control':'8px'}}))
+ assert.equal(vars['--border-color'],'#222')
+ assert.equal(vars['--divider-color'],'#333')
+ assert.equal(vars['--divider'],'#333')
+ assert.equal(vars['--theme-control-radius'],'8px')
+ const old=packCssVars(normalizeThemePack({name:'old',tokens:{line:'#abc'}}))
+ assert.equal(old['--border-color'],'#abc')
+ assert.equal(old['--divider-color'],'#abc')
+ assert.deepEqual(packCssVars(null),{})
+})
+
+test('全部十五项变量解析、应用、清除与助手局部覆盖',()=>{
+ const tokens={'bg-page':'#123','bg-surface':'#234','bg-subtle':'#345','bg-image-page':'none','border-color':'#456','border-width':'2px','border-style':'dashed','divider-color':'#567','text-primary':'#678','text-secondary':'#789','accent-color':'#89a','accent-text':'#9ab','radius-card':'3px','radius-control':'4px','shadow-card':'0 2px 3px #123'}
+ const vars=packCssVars(normalizeThemePack({name:'all',tokens}))
+ for(const [key,value] of Object.entries(tokens))assert.equal(vars['--'+key],value,key)
+ const assistant=packCssVars(normalizeThemePack({name:'assistant',tokens:{'accent-color':'#abc'}}))
+ assert.equal({...vars,...assistant}['--accent-color'],'#abc')
+ assert.equal({...vars,...assistant}['--divider-color'],'#567')
+ assert.equal(vars['--accent-color'],'#89a')
+ assert.deepEqual({...vars,...packCssVars(null)},vars)
+})
+test('拒绝主题变量自引用与互相引用',()=>{
+ assert.throws(()=>normalizeThemePack({name:'cycle',tokens:{'accent-color':'var(--accent-color)'}}),/循环/)
+ assert.throws(()=>normalizeThemePack({name:'cycle',tokens:{'accent-color':'var(--text-primary)','text-primary':'var(--accent-color)'}}),/循环/)
+})

@@ -3,7 +3,7 @@
 :root {
   --bg-page:var(--page-bg);
   --bg-surface:var(--surface);
-  --bg-subtle:var(--accent-soft);
+  --bg-subtle:var(--field);
   --bg-image-page:none;
   --border-color:var(--line);
   --border-width:1px;

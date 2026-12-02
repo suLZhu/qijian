@@ -253,10 +253,7 @@ export function BackupCenter({ people, vendors, setVendors, setModelProfiles }: 
     setFiles(old => old.filter(item => item.name !== file.name))
   }
 
-  return <section className="backup-center">
-    <p className="backup-path">备份固定保存到 <b>{BACKUP_DIR_LABEL}</b>。</p>
-    <div className="backup-kind-list">
-      {BACKUP_KINDS.map(kind => <div className="backup-kind" key={kind.id}>
+  const renderKinds=(kinds:typeof BACKUP_KINDS)=><>{kinds.map(kind => <div className="backup-kind" key={kind.id}>
         <span className="backup-kind-text"><b>{kind.label}</b><small>{kind.desc}</small></span>
         <span className="backup-kind-actions">
           <button type="button" className="backup-save" disabled={!!busy} onClick={() => void createBackup(kind.id)}>{busy === kind.id ? '备份中…' : '备份'}</button>
@@ -265,7 +262,12 @@ export function BackupCenter({ people, vendors, setVendors, setModelProfiles }: 
               onChange={event => void restoreFromFile(event.currentTarget, kind.id)}/>
           </label>
         </span>
-      </div>)}
+      </div>)}</>
+  return <section className="backup-center">
+    <p className="backup-path">备份固定保存到 <b>{BACKUP_DIR_LABEL}</b>。</p>
+    <div className="backup-kind-list">
+      {renderKinds(BACKUP_KINDS.filter(kind=>kind.id==='full'))}
+      <details className="settings-form-details"><summary>分项备份与恢复</summary>{renderKinds(BACKUP_KINDS.filter(kind=>kind.id!=='full'))}</details>
     </div>
     {native && <div className="backup-files">
       <div className="backup-files-head"><b>本机备份</b><span>{files.length ? files.length + ' 个' : '还没有'}</span></div>

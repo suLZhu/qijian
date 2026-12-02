@@ -24,7 +24,7 @@ export const PACKS_KEY = 'ai-home.themePacks'
 export const ACTIVE_PACK_KEY = 'ai-home.themePackActive'
 
 export const DESIGN_TOKEN_KEYS = ['bg-page','bg-surface','bg-subtle','bg-image-page','border-color','border-width','border-style','divider-color','text-primary','text-secondary','accent-color','accent-text','radius-card','radius-control','shadow-card']
-const designAliases = {'bg-page':'pageBg','bg-surface':'surface','bg-subtle':'field','border-color':'line','divider-color':'line','text-primary':'ink','text-secondary':'muted','accent-color':'accent','accent-text':'accentContrast'}
+const designAliases = {'bg-page':'pageBg','bg-surface':'surface','bg-subtle':'field','border-color':'line','text-primary':'ink','text-secondary':'muted','accent-color':'accent','accent-text':'accentContrast'}
 function validDesignToken(key,value){
   if(typeof value!=='string'||/[;{}]/.test(value))return false
   if(key==='bg-image-page')return value==='none'||/^url\(["']?(https?:|data:image\/)/.test(value)
@@ -63,6 +63,10 @@ export function normalizeThemePack(input) {
     tokens['--'+key]=value.trim()
     if(designAliases[key])tokens[designAliases[key]]=value.trim()
   }
+  const edges=Object.fromEntries(Object.entries(packCssVars({tokens})).map(([key,value])=>[key,[...value.matchAll(/var\(\s*(--[\w-]+)/g)].map(m=>m[1])]))
+  const visiting=new Set(),done=new Set()
+  function visit(key){if(visiting.has(key))throw new Error('主题变量循环引用：'+key);if(done.has(key)||!edges[key])return;visiting.add(key);edges[key].forEach(visit);visiting.delete(key);done.add(key)}
+  Object.keys(edges).forEach(visit)
   if (!Object.keys(tokens).length) throw new Error('美化包至少要有一个颜色 token。')
   const bubble = input.bubble && typeof input.bubble === 'object' ? {
     style: PACK_BUBBLE_STYLES.includes(input.bubble.style) ? input.bubble.style : undefined,
@@ -165,6 +169,9 @@ export function packCssVars(pack) {
     buttonDanger:'--button-danger-bg', buttonDangerText:'--button-danger-fg',
   }
   for (const [key, cssVar] of Object.entries(map)) if (pack.tokens[key]) vars[cssVar] = pack.tokens[key]
+  for(const [key,legacy] of Object.entries(designAliases))if(pack.tokens[legacy])vars['--'+key]=pack.tokens[legacy]
+  if(pack.tokens.line)vars['--divider-color']=pack.tokens.line
+  if(pack.controls?.radius!=null)vars['--radius-control']=pack.controls.radius+'px'
   if (pack.tokens.ink) vars['--text-primary'] = pack.tokens.ink
   if (pack.tokens.muted) vars['--text-secondary'] = pack.tokens.muted
   if (pack.tokens.line) vars['--divider'] = pack.tokens.line
@@ -193,10 +200,12 @@ export function packCssVars(pack) {
   if (pack.bubble?.me) vars['--bubble-me-bg'] = pack.bubble.me
   if (pack.bubble?.ai) vars['--bubble-ai-bg'] = pack.bubble.ai
   for(const key of DESIGN_TOKEN_KEYS)if(pack.tokens['--'+key])vars['--'+key]=pack.tokens['--'+key]
+  if(pack.tokens['--divider-color'])vars['--divider']=pack.tokens['--divider-color']
+  if(pack.tokens['--radius-control'])vars['--theme-control-radius']=pack.tokens['--radius-control']
   return vars
 }
 
-const PACK_VAR_NAMES=[
+export const PACK_VAR_NAMES=[
   ...DESIGN_TOKEN_KEYS.map(key=>'--'+key),
   '--accent','--accent-soft','--accent-contrast','--accent-ink','--page-bg','--app-bg','--surface','--surface-elevated','--card','--field',
   '--ink','--muted','--text-primary','--text-secondary','--divider','--bg-image-page','--line','--ok','--warning','--danger',
@@ -354,7 +363,8 @@ export async function applyDerivedPalette(pack) {
   const root = globalThis.document?.documentElement
   if (!root) return null
   const explicit = packCssVars(pack)
-  for (const [k, v] of Object.entries(palette)) if (k !== 'mode' && !(k in explicit)) root.style.setProperty(k, v)
+  const derived=packCssVars({tokens:Object.fromEntries(Object.entries(designAliases).map(([key,legacy])=>[legacy,palette['--'+key]||palette[({pageBg:'--page-bg',accentContrast:'--accent-contrast'})[legacy]||'--'+legacy]]).filter(([,v])=>v))})
+  for (const [k, v] of Object.entries({...palette,...derived})) if (k !== 'mode' && !(k in explicit)) root.style.setProperty(k, v)
   globalThis.document.body?.classList.toggle('pack-dark', palette.mode === 'dark')
   return palette
 }

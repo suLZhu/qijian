@@ -22,7 +22,7 @@ export const BUBBLE_STYLES = [
   { id: 'image', name: '自定义图', desc: '上传底图' },
 ] as const
 
-export type PersonAppearancePref={chatBackground:string;bubble:string}
+export type PersonAppearancePref={chatBackground:string;bubble:string;themePackId?:string}
 export const DEFAULT_THEME:ThemePrefs={theme:'lavender',font:'serif',scale:100,radius:16,chatBackground:'theme',chatBgOpacity:100,bubble:'soft'}
 export const THEMES:{id:ThemeId;name:string;description:string;swatches:string[]}[]=[
  {id:'lavender',name:'薄雾 Mist',description:'奶灰 · 低饱和浅紫',swatches:['#f3f0f4','#ffffff','#8a79aa']},
@@ -84,7 +84,7 @@ export function themeStyle(p:ThemePrefs):Record<string,string>{
  // 全局 UI 语义层：页面只认这些 token，不再自己写一套颜色。
  // 美化包可以覆盖其中任意 token；未覆盖的值会继续从 accent / surface / field 等基础色派生。
  const uiSemantics:Record<string,string>={
-  '--bg-page':'var(--page-bg)', '--bg-surface':'var(--surface)', '--bg-subtle':'var(--accent-soft)',
+  '--bg-page':'var(--page-bg)', '--bg-surface':'var(--surface)', '--bg-subtle':'var(--field)',
   '--border-color':'var(--line)', '--divider-color':'var(--divider)',
   '--accent-color':'var(--accent)', '--accent-text':'var(--accent-contrast)',
   '--radius-control':'var(--theme-control-radius,var(--radius-sm))',

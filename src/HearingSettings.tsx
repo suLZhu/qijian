@@ -9,7 +9,7 @@ import {apiFetch,isLocalMode} from './apiBase.mjs'
 
 type Config={vendor:string;model:string;path:string;mode:'transcribe'|'understand';trigger:string;triggerIntervalSeconds:number;sentinelEnabled:boolean}
 const defaults:Config={mode:'transcribe',vendor:'',model:'whisper-1',path:'audio/transcriptions',trigger:'',triggerIntervalSeconds:120,sentinelEnabled:false}
-export function HearingSettings({vendors,person,onUse,onSendVoice,compact=false}:{vendors:Vendor[];person:string;onUse?:(text:string)=>void;onSendVoice?:(file:File,text:string)=>Promise<boolean>;compact?:boolean}){
+export function HearingSettings({vendors,person,onUse,onSendVoice,onOpenSettings,compact=false}:{vendors:Vendor[];person:string;onUse?:(text:string)=>void;onSendVoice?:(file:File,text:string)=>Promise<boolean>;onOpenSettings?:()=>void;compact?:boolean}){
   const available=vendors.filter(v=>v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
   const [cfg,setCfg]=useState<Config>(()=>{try{return {...defaults,...JSON.parse(localStorage.getItem('ai-home.hearing.'+person)||'{}'),sentinelEnabled:false}}catch{return defaults}})
   const [enabled,setEnabled]=useState(()=>localStorage.getItem('ai-home.hearing.enabled.'+person)==='true')
@@ -129,7 +129,7 @@ export function HearingSettings({vendors,person,onUse,onSendVoice,compact=false}
   }
   if(compact) return <section className="voice-input" aria-label="语音输入">
     <h3>语音输入</h3>
-    {!enabled&&<p>请先在设置里的听觉页面为当前助手开启听觉并保存配置。</p>}
+    {!enabled&&<p>请先在设置里的听觉页面为当前助手开启听觉并保存配置。{onOpenSettings&&<button type="button" onClick={onOpenSettings}>去开启 ›</button>}</p>}
     {enabled&&cfg.mode!=='transcribe'&&<p>请在听觉设置中选择语音转文字模式。</p>}
     <button type="button" className="voice-hold" disabled={!enabled||busy||voiceSending||cfg.mode!=='transcribe'} onContextMenu={e=>e.preventDefault()} onPointerDown={e=>{if(starting||recording)return;e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);void startRecording(true)}} onPointerUp={e=>{e.preventDefault();if(recorder.current?.state==='recording')recorder.current.stop();else {permissionEpoch.current++;setNotice('未录到声音，请按住重新说话')}}} onPointerCancel={()=>{discardRecording.current=true;permissionEpoch.current++;if(recorder.current?.state==='recording')recorder.current.stop();release();setNotice('录音已取消')}}>{starting?'等待麦克风权限…':recording?'松开发送':'按住说话'}</button>
     {recording&&<button type="button" onClick={()=>{discardRecording.current=true;recorder.current?.stop();release();setNotice('录音已取消')}}>取消录音</button>}

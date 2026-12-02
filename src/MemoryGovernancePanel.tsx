@@ -134,7 +134,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, showViews 
       <div><b>记忆治理</b><small>{hint || '助手提议的记忆默认进入候选区。'}</small></div>
       <div className="tool-dash-runs-actions">
         {onTidy && records.length > 0 && <button type="button" className="tool-dash-refresh" disabled={tidying || !!busy} onClick={() => void tidy()}>{tidying ? '整理中…' : 'AI 整理'}</button>}
-        <button type="button" className="tool-dash-refresh" onClick={() => void refresh()}>刷新</button>
+        <button type="button" className="tool-dash-refresh" aria-label="刷新记忆治理" onClick={() => void refresh()}>↻</button>
       </div>
     </header>
     {showViews && <MemoryViewSwitcher value={view} onChange={changeView}/>}

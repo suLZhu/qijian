@@ -103,8 +103,8 @@ export function UsageStats({ people, conversations, models, displayName }: {
       {rows.length === 0 && <p className="muted">这个助手还没有带用量记录的消息。</p>}
       {rows.map((row) => {
         const p = priceFor(active, row.key)
-        return <div className="usage-model-block" key={row.key}>
-          <div className="usage-model-head"><b>{row.vendor} · {row.model}</b><small>{row.calls} 次 · {row.tokens.toLocaleString()} Token{row.subscription ? ' · 订阅' : ' · ≈ ¥' + costOf(row, p).toFixed(2)}</small></div>
+        return <details className="usage-model-block" key={row.key}>
+          <summary className="usage-model-head"><b>{row.vendor} · {row.model}</b><span>{row.subscription?'订阅':'≈ ¥'+costOf(row,p).toFixed(2)} ∨</span><small>{row.calls} 次 · {row.tokens.toLocaleString()} Token</small></summary>
           {!row.subscription && <><label className="usage-field">计费方式
             <SoftSelect ariaLabel={'计费方式 ' + row.model} value={p.mode} onChange={(value) => patchPrice(active, row.key, { mode: value as Mode })} options={[{ value: 'perToken', label: '按量（元 / 千 Token）' }, { value: 'perCall', label: '按次（元 / 次）' }]}/>
           </label>
@@ -112,7 +112,7 @@ export function UsageStats({ people, conversations, models, displayName }: {
           <label className="usage-field">实付总额（元）
             <input type="number" min="0" step="0.01" value={p.amount || ''} placeholder="留空按单价估算" onChange={e => patchPrice(active, row.key, { amount: e.target.value })}/>
           </label></>}
-        </div>
+        </details>
       })}
     </div>
     <p className="muted">每个模型单独计价：按量按「元 / 千 Token」，按次按每次调用；价格只存本机。</p>

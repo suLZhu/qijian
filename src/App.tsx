@@ -1,3 +1,4 @@
+import { isValidElement } from 'react'
 import { HelpHint } from './HelpHint'
 import {albumChatContext,widgetStorageKey} from './widgetContext.mjs'
 import { maintainFixedDirectory, saveFixedDirectory, scheduleFixedCheckpoint } from './fixedMemoryDirectory.mjs'
@@ -46,7 +47,7 @@ const BackupCenter = lazy(() => import('./BackupCenter').then(module => ({ defau
 import { WebBrowser, type WebPage } from './WebBrowser'
 import { GUIDE_BRIEF, GUIDE_MARKDOWN } from './guide.mjs'
 import { applyWebUpdate, compareVersions, currentBundle, liveUpdateSupported, notifyAppReady, resetToBuiltin } from './liveUpdate.mjs'
-import { applyPackVars, getActivePackId, loadThemePacks, normalizeThemePack, setActivePack as setStoredActivePack, upsertThemePack, type ThemePack } from './themePack.mjs'
+import { PACK_VAR_NAMES, packCssVars, applyPackVars, getActivePackId, loadThemePacks, normalizeThemePack, setActivePack as setStoredActivePack, upsertThemePack, type ThemePack } from './themePack.mjs'
 type WorkspaceConfig = {
   person: string
   root: string
@@ -58,7 +59,7 @@ type WorkspaceConfig = {
 }
 import { confirmDialog, chooseDialog } from './uiDialog'
 import { CONTEXT_LIMITS, planCompaction, conversationExcerpt, buildSummarySystemMessage, searchHistory, searchMessageList } from './contextCompression.mjs'
-import { IconPlus, IconEye, IconEyeOff, IconClose, IconEdit, IconWarning, IconMail, IconCheck, IconBook, IconPlug } from './icons'
+import { IconPlus, IconRefresh, IconEye, IconEyeOff, IconClose, IconEdit, IconWarning, IconMail, IconCheck, IconBook, IconPlug } from './icons'
 const PersonAppearance = lazy(() => import('./PersonAppearance').then(module => ({ default: module.PersonAppearance })))
 import { reportToolCallStart, reportToolCallEnd, classifyToolError, type ToolCallSource } from './toolCalls'
 import { authorizeChatTool } from './chatToolPolicy.mjs'
@@ -2439,18 +2440,14 @@ export default function App() {
   // 消息列表成为唯一滚动容器，页面整体不再被聊天记录撑长。
   // 美化包激活时颜色变量交给包（写在 :root 上），shell 不再用内置主题色覆盖，否则包只换背景、颜色还是紫的。
   const themeVars = {...themeStyle(themePrefs), ...(nativeTextZoomAvailable()?{'--font-scale':'1'}:{})}
-  const packColorKeys = new Set([
-    '--accent','--accent-soft','--accent-contrast','--accent-ink','--page-bg','--app-bg','--surface','--surface-elevated','--card','--field',
-    '--ink','--muted','--text-primary','--text-secondary','--line','--divider','--border-subtle','--ok','--warning','--danger',
-    '--control-bg','--control-bg-hover','--control-bg-active','--control-border',
-    '--icon','--icon-muted','--icon-accent','--icon-ok','--icon-warning','--icon-danger',
-    '--button-primary-bg','--button-primary-fg','--button-secondary-bg','--button-secondary-fg','--button-secondary-border','--button-danger-bg','--button-danger-fg',
-    '--wallpaper','--wallpaper-opacity','--theme-font-family',
-  ])
-  const shellVars = activePack ? Object.fromEntries(Object.entries(themeVars).filter(([k]) => !packColorKeys.has(k))) : themeVars
+  const packColorKeys = new Set(PACK_VAR_NAMES)
+  const shellVars = activePack ? {...Object.fromEntries(Object.entries(themeVars).filter(([k]) => !packColorKeys.has(k))),...packCssVars(activePack)} : themeVars
+  const assistantPack=effAppearance?.themePackId?loadThemePacks().find(p=>p.id===effAppearance.themePackId):null
+  const assistantVars=packCssVars(assistantPack||null)
   return <>
   <AppLayout
     appearanceStyle={shellVars as React.CSSProperties}
+    assistantAppearanceStyle={assistantVars as React.CSSProperties}
     chatBackground={bgClass}
     bubbleStyle={bubbleClass}
     chatBackgroundUrl={bgUrl}
@@ -2482,7 +2479,7 @@ export default function App() {
     onDraftChange={v=>setDraft(v)}
     onSend={sendChatMessage}
     renderSystem={()=> <AndroidSystemSettings people={assistants.map(a=>a.id)} displayName={displayName} avatarOf={id=>characters[id]?.avatar||''}/>}
-    renderHearing={(target,onUse,onSendVoice)=><HearingSettings key={target} vendors={vendors} person={target} onUse={onUse} onSendVoice={onSendVoice} compact/>}
+    renderHearing={(target,onUse,onSendVoice,onOpenSettings)=><HearingSettings key={target} vendors={vendors} person={target} onUse={onUse} onSendVoice={onSendVoice} onOpenSettings={onOpenSettings} compact/>}
     renderImage={(target,conversationId,initialPrompt,generationSignal,onComplete)=><MediaSettings vendors={vendors} subscriptions={subscriptions} fixedMode="image" initialPrompt={initialPrompt} generationSignal={generationSignal} onImageGenerated={async(text,base64,account)=>{
       if(!conversationsRef.current[target]?.some(c=>c.id===conversationId))throw Error('原会话已不存在')
       const mime=base64.startsWith('iVBORw0KGgo')?'image/png':base64.startsWith('/9j/')?'image/jpeg':base64.startsWith('UklGR')?'image/webp':''
@@ -2559,8 +2556,7 @@ export default function App() {
       if(section==='可选云同步') return <><ApiBaseSettings onApplied={recheckAfterApiChange}/>{!isLocalMode()&&<button className="settings-logout" onClick={logout}>退出登录</button>}</>
       if(section==='AI 用量账本') return <UsageStats people={assistants.map(a=>a.id)} conversations={conversations} models={Object.fromEntries(assistants.map(a=>[a.id,resolveModelConfig(bindings[a.id]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[a.id]||{endpoint:'',model:''}).model]))} displayName={displayName}/>
       if(section==='关于栖间') return <><AppUpdateCard/><SettingsGuidePage/></>
-      if(section==='请求诊断') return <RequestDiagnostics person={target}/>
-      if(section==='缓存') return <WebCacheSettings/>
+      if(section==='请求诊断') return <><RequestDiagnostics person={target}/><WebCacheSettings/></>
       return null
     }}
     renderMemorySpace={(target,tab,openSettings)=><MemorySpace key={target+':'+tab} person={target} initialTab={tab} conversations={conversations[target]||[]}
@@ -2837,16 +2833,15 @@ function AppUpdateCard() {
     try { await resetToBuiltin(); setMsg('已恢复内置界面，正在重载…') } catch (e: any) { setMsg('恢复失败：' + (e?.message || e)) }
   }
   return <div className="setting-card settings-inner-card">
-    <b>应用更新</b>
-    <p className="muted">清单 JSON：versionCode / versionName / apkUrl / notes，以及可选的 webVersion / webUrl。「检查 APK 更新」走系统安装；「检查界面更新」走 Live Update，只替换网页资源、立即生效，不用装 APK。</p>
+    <b>应用更新 <HelpHint text="清单 JSON：versionCode / versionName / apkUrl / notes，以及可选的 webVersion / webUrl。APK 更新走系统安装；界面更新只替换网页资源。"/></b>
     <input className="memory-search" value={url} onChange={e => setUrl(e.target.value)} placeholder="https://your-server/qijian/latest.json" aria-label="更新清单地址"/>
-    <label className="update-auto"><input type="checkbox" checked={auto} onChange={e => { setAuto(e.target.checked); try { localStorage.setItem('ai-home.autoUpdate', e.target.checked ? '1' : '0') } catch {} }}/> 启动时自动检查界面更新</label>
+    <label className="update-auto settings-form-switch"><input type="checkbox" checked={auto} onChange={e => { setAuto(e.target.checked); try { localStorage.setItem('ai-home.autoUpdate', e.target.checked ? '1' : '0') } catch {} }}/> 启动时自动检查界面更新</label>
     <div className="settings-shortcuts">
       <div className="settings-shortcut-group"><div>
-        <button type="button" onClick={save}>保存地址</button>
+        <button type="button" className="settings-primary-action" onClick={save}>保存地址</button>
         <button type="button" onClick={check}>检查 APK 更新</button>
         <button type="button" onClick={() => void checkWeb()}>检查界面更新</button>
-        <button type="button" onClick={() => void resetWeb()}>恢复内置界面</button>
+        <details className="settings-form-details"><summary>高级更新配置</summary><button type="button" onClick={() => void resetWeb()}>恢复内置界面</button></details>
       </div></div>
     </div>
     {msg && <p className="muted">{msg}</p>}
@@ -2871,7 +2866,9 @@ function SettingsGuidePage() {
     if (/^[-*] /.test(line)) { blocks.push(<p key={i} className="guide-p guide-li">• {inline(line.slice(2))}</p>); return }
     blocks.push(<p key={i} className="guide-p">{inline(line)}</p>)
   })
-  return <div className="setting-card settings-inner-card guide-page"><b>栖间使用说明</b><p className="muted">从这里了解栖间的常用功能。</p>{blocks}</div>
+  const groups:{title:React.ReactNode;body:React.ReactNode[]}[]=[]
+  for(const block of blocks){if(isValidElement(block)&&block.type==='h3')groups.push({title:block,body:[]});else{if(!groups.length)groups.push({title:'入门',body:[]});groups[groups.length-1].body.push(block)}}
+  return <div className="setting-card settings-inner-card guide-page"><b>栖间使用说明</b><p className="muted">从这里了解栖间的常用功能。</p>{groups.map((group,i)=><details key={i} className="settings-form-details"><summary>{group.title}</summary>{group.body}</details>)}</div>
 }
 
 const CONTEXT_SETTINGS_KEY='ai-home.contextLimits'
@@ -2903,6 +2900,8 @@ function WebCacheSettings() {
   </section>
 }
 
+function compactDiagnosticTime(value:string){const d=new Date(value);if(Number.isNaN(d.getTime()))return value;const pad=(n:number)=>String(n).padStart(2,'0');return pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds())}
+
 function RequestDiagnostics({person}:{person:string}) {
   const [logs,setLogs]=useState(()=>loadDiagLogs(localStorage))
   const [recalls,setRecalls]=useState(()=>getGenDebugLog().filter(entry=>['memory_recall','memory_procedure','dream_job'].includes(entry.stage)))
@@ -2918,15 +2917,15 @@ function RequestDiagnostics({person}:{person:string}) {
     return ()=>{alive=false}
   },[])
   return <section className="maintenance-panel">
-    <h3>模型请求记录</h3>
-    <button type="button" onClick={()=>{setLogs(loadDiagLogs(localStorage));setRecalls(getGenDebugLog().filter(entry=>['memory_recall','memory_procedure','dream_job'].includes(entry.stage)))}}>刷新</button>
+    <div className="compact-section-head"><h3>模型请求记录</h3>
+    <button type="button" aria-label="刷新请求记录" onClick={()=>{setLogs(loadDiagLogs(localStorage));setRecalls(getGenDebugLog().filter(entry=>['memory_recall','memory_procedure','dream_job'].includes(entry.stage)))}}><IconRefresh size={15}/></button></div>
     {!logs.length&&<p>暂无请求记录</p>}
     {isLocalMode() && <DreamPanel key={person} person={person} diagnostic/>}
     {audit && <details><summary>本机记忆迁移对账</summary><pre>{audit}</pre></details>}
     {recalls.slice().reverse().map((entry,index)=><details key={entry.iso+'-'+index}>
-      <summary>{entry.iso} · 记忆召回</summary><pre>{JSON.stringify(entry.detail,null,2)}</pre>
+      <summary>{compactDiagnosticTime(entry.iso)} · 记忆召回</summary><pre>{JSON.stringify(entry.detail,null,2)}</pre>
     </details>)}
-    {logs.map(log=><details key={log.id}><summary>{log.at} · {log.model}</summary><pre>{[log.outcome,log.elapsedMs===undefined?'':'总耗时 '+log.elapsedMs+' ms',log.firstTokenMs===undefined?'':'首字 '+log.firstTokenMs+' ms',log.error,formatDiagSummary(log)].filter(Boolean).join("\n")}</pre></details>)}
+    {logs.map(log=><details key={log.id}><summary>{compactDiagnosticTime(log.at)} · {log.model}</summary><pre>{[log.outcome,log.elapsedMs===undefined?'':'总耗时 '+log.elapsedMs+' ms',log.firstTokenMs===undefined?'':'首字 '+log.firstTokenMs+' ms',log.error,formatDiagSummary(log)].filter(Boolean).join("\n")}</pre></details>)}
   </section>
 }
 
@@ -3250,6 +3249,6 @@ function ApiBaseSettings({ onApplied }: { onApplied?: () => void } = {}) {
     try { localStorage.removeItem(API_BASE_STORAGE_KEY) } catch { /* 忽略 */ }
     setDraft(''); setApiBase(resolveApiBase({ buildBase })); setNote('已切回本地模式：数据只保存在本机')
   }
-  return <div className="setting-card settings-inner-card"><b>云同步服务器地址（可选）</b><p className="muted">默认是本地模式：聊天与设置只保存在这台设备，开箱即用。填写后端地址（如 https://你的域名）并保存 = 开启云同步（登录后快照与 API Key 同步到该服务器）；清空并保存 = 切回本地模式。</p><input className="memory-search" value={draft} onChange={e=>{setDraft(e.target.value);setNote('')}} placeholder="https://example.com" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false}/><div className="settings-shortcuts"><button type="button" onClick={apply}>保存地址</button><button type="button" onClick={reset}>切回本地模式</button></div>{note&&<p className="muted" role="status">{note}</p>}</div>
+  return <div className="setting-card settings-inner-card"><b>云同步服务器地址（可选） <HelpHint text="默认本地模式，聊天与设置仅保存在本机。填写后端地址并保存开启云同步，登录后快照与 API Key 同步到该服务器；清空并保存切回本地模式。"/></b><input className="memory-search" value={draft} onChange={e=>{setDraft(e.target.value);setNote('')}} placeholder="https://example.com" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false}/><div className="settings-shortcuts"><button type="button" className="settings-primary-action" onClick={apply}>保存地址</button><button type="button" disabled={isLocalMode()} onClick={reset}>切回本地模式</button></div>{note&&<p className="muted" role="status">{note}</p>}</div>
 }
 

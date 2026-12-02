@@ -1,3 +1,5 @@
+import { HelpHint } from './HelpHint'
+import { SoftSelect } from './SoftSelect'
 import { useCallback, useEffect, useState } from 'react'
 import './ToolDashboard.css'
 import { apiFetch } from './apiBase.mjs'
@@ -205,14 +207,12 @@ export function ToolDashboard({ person, personLabel, onJumpToSource }: {
   const todayCount = logs.filter(l => String(l.startedAt).slice(0, 10) === today).length
 
   const chipRow = (label: string, value: string, setValue: (v: string) => void, options: { key: string; text: string }[]) =>
-    <div className="tool-dash-chip-row" role="group" aria-label={label}>
-      {options.map(option => <button type="button" key={option.key} className={'tool-dash-chip' + (value === option.key ? ' active' : '')} aria-pressed={value === option.key} onClick={() => setValue(option.key)}>{option.text}</button>)}
-    </div>
+    <SoftSelect ariaLabel={label} value={value} onChange={setValue} options={options.map(o=>({value:o.key,label:o.text}))}/>
 
   return <section className="tool-dashboard">
     <header className="tool-dash-heading">
-      <div><h3>工具调用看板{personLabel ? ' · ' + personLabel : ''}</h3><p>只记录这位助手真实执行的 MCP、世界书与记账工具调用；模型口头描述不会出现在这里。助手之间互相隔离。</p></div>
-      <label className="tool-dash-auto"><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)}/> 自动刷新</label>
+      <div><h3>工具调用看板{personLabel ? ' · ' + personLabel : ''} <HelpHint text="只记录当前助手真实执行的工具调用，模型口头描述不记录。助手之间互相隔离。"/></h3></div>
+      <label className="tool-dash-auto settings-form-switch"><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)}/> 自动刷新</label>
     </header>
     <div className="tool-dash-stats">
       <div><small>当前筛选</small><b>{logs.length}</b></div>
@@ -222,15 +222,12 @@ export function ToolDashboard({ person, personLabel, onJumpToSource }: {
       <div className="stat-error"><small>超时</small><b>{counts.timedOut}</b></div>
       <div><small>今日调用</small><b>{todayCount}</b></div>
     </div>
-    <div className="tool-dash-filters">
-      {chipRow('工具类型筛选', source, setSource, [{ key: '全部', text: '全部类型' }, { key: 'mcp', text: 'MCP' }, { key: 'worldbook', text: '世界书' }, { key: 'ledger', text: '记账' }, { key: 'workflow', text: '定时任务' }, { key: 'memory', text: '记忆' }, { key: 'workspace', text: '工作区' }, { key: 'widget', text: '小组件' }, { key: 'web', text: '联网' }])}
-      {chipRow('状态筛选', status, setStatus, STATUS_FILTERS)}
-    </div>
+
 
     {/* ── Agent 运行：服务端 Runner 执行的后台任务 ── */}
-    <section className="tool-dash-runs" aria-label="Agent 运行任务">
+    <details className="tool-dash-runs" aria-label="Agent 运行任务"><summary>Agent 运行</summary>
       <header className="tool-dash-runs-head">
-        <div><b>Agent 运行</b><small>后台运行，最多调用工具 5 轮。</small></div>
+        <small>后台运行，最多调用工具 5 轮。</small>
       </header>
       <div className="tool-dash-run-input">
         <textarea
@@ -252,7 +249,7 @@ export function ToolDashboard({ person, personLabel, onJumpToSource }: {
         : <ul className="tool-dash-run-list">{runs.map(run => <RunCard key={run.id} run={run} personLabel={personLabel} open={openRun === run.id}
             onToggle={() => setOpenRun(old => old === run.id ? null : run.id)}
             onCancel={() => void handleCancelRun(run.id)} />)}</ul>}
-    </section>
+    </details>
 
     {/* ── 待审批：policy=ask 的工具调用在这里放行/拒绝 ── */}
     {approvals.length > 0 && <section className="tool-dash-approvals" aria-label="待审批的工具调用">
@@ -279,15 +276,15 @@ export function ToolDashboard({ person, personLabel, onJumpToSource }: {
     </section>}
 
     {/* ── 工具权限策略 ── */}
-    <section className="tool-dash-policies" aria-label="工具权限策略">
+    <details className="tool-dash-policies" aria-label="工具权限策略"><summary>工具权限</summary>
       <header className="tool-dash-runs-head">
-        <div><b>工具权限</b><small>自动执行、询问或禁止。</small></div>
+        <small>自动执行、询问或禁止。</small>
       </header>
       {policyError && <p className="tool-dash-error" role="alert">{policyError}</p>}
       <ul className="tool-dash-policy-list">{policyTools.map(tool => {
         const mode = policies[tool] || 'auto'
         return <li className="tool-dash-policy" key={tool}>
-          <div className="tool-dash-policy-name"><code>{tool}</code>{toolPurpose(tool)&&<small>{toolPurpose(tool)}</small>}</div>
+          <div className="tool-dash-policy-name"><code>{tool}</code><small>{toolPurpose(tool)||'扩展工具，按当前权限策略执行。'}</small></div>
           <div className="tool-dash-chip-row" role="group" aria-label={tool + ' 的权限设置'}>
             {POLICY_MODES.map(m =>
               <button type="button" key={m} className={'tool-dash-chip' + (mode === m ? ' active' : '')}
@@ -295,8 +292,13 @@ export function ToolDashboard({ person, personLabel, onJumpToSource }: {
           </div>
         </li>
       })}</ul>
-    </section>
-    <MemoryGovernancePanel person={person} onJumpToSource={onJumpToSource} showViews={false} />
+    </details>
+    <details className="settings-form-details"><summary>记忆治理</summary><MemoryGovernancePanel person={person} onJumpToSource={onJumpToSource} showViews={false} /></details>
+    <details className="settings-form-details"><summary>调用日志</summary>
+    <div className="tool-dash-filters">
+      {chipRow('工具类型筛选', source, setSource, [{ key: '全部', text: '全部类型' }, { key: 'mcp', text: 'MCP' }, { key: 'worldbook', text: '世界书' }, { key: 'ledger', text: '记账' }, { key: 'workflow', text: '定时任务' }, { key: 'memory', text: '记忆' }, { key: 'workspace', text: '工作区' }, { key: 'widget', text: '小组件' }, { key: 'web', text: '联网' }])}
+      {chipRow('状态筛选', status, setStatus, STATUS_FILTERS)}
+    </div>
     {error && <p className="tool-dash-error" role="alert" aria-live="polite">{error}</p>}
     {loading ? <div className="tool-dash-skeletons" aria-label="正在读取调用记录"><div className="tool-dash-skeleton"><i/><i/><i/></div><div className="tool-dash-skeleton"><i/><i/><i/></div><div className="tool-dash-skeleton"><i/><i/><i/></div></div>
       : logs.length === 0 ? <div className="tool-dash-empty"><span>⚡</span><b>还没有符合条件的调用记录</b><small>工具调用后显示在这里。</small></div>
@@ -323,7 +325,7 @@ export function ToolDashboard({ person, personLabel, onJumpToSource }: {
           {open && <pre className="tool-dash-detail">{JSON.stringify({ 参数: log.arguments, 结果: log.resultSummary, ...(log.errorMessage ? { 错误: log.errorMessage } : {}), ...(log.errorCode ? { 错误码: log.errorCode } : {}), 服务: log.serverName || '—', 会话: log.conversationId || '—', 开始时间: log.startedAt, 结束时间: log.finishedAt || '—' }, null, 2)}</pre>}
         </li>
       })}</ul>}
-    <p className="tool-dash-note">记录已脱敏；超过 10 分钟未完成会标记为失败。</p>
+    <p className="tool-dash-note">记录已脱敏；超过 10 分钟未完成会标记为失败。</p></details>
   </section>
 }
 
