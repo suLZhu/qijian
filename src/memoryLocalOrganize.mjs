@@ -99,7 +99,7 @@ function buildPrompt(transcript, rules) {
     '',
     '要求：',
     '1. 只提炼事实、约定、偏好、人物关系、项目进度，不要日常寒暄。',
-    '2. 每条给出 title（不超过 24 字）、content（一到两句，具体可复查）、keywords（逗号分隔的召回关键词）、category（人物关系 / 经历事件 / 偏好习惯 / 项目进度 / 其他 之一）。',
+    '2. 每条给出 title（不超过 24 字）、content（一到两句，具体可复查）、keywords（逗号分隔的召回关键词）、category（人物关系 / 经历事件 / 偏好习惯 / 项目进度 / 相处潜规则 / 其他 之一）。',
     '3. 最多 5 条；没有值得记的内容就输出 []。',
     '4. 不要编造对话里没出现的信息。',
     rules ? '5. 用户指定的整理规则：' + rules : '',
@@ -108,7 +108,7 @@ function buildPrompt(transcript, rules) {
   ].filter(Boolean).join('\n')
 }
 
-const CATEGORIES = ['人物关系', '经历事件', '偏好习惯', '项目进度', '其他']
+const CATEGORIES = ['人物关系', '经历事件', '偏好习惯', '项目进度', '相处潜规则', '其他']
 
 function stripFence(text) {
   const t = String(text || '').trim()
@@ -292,7 +292,9 @@ export async function runLocalOrganize({ person, conversationId = '', messages, 
   let created = 0
   let duplicate = 0
   let embedded = 0
-  for (const proposal of proposals) {
+  const assistantMessageId = [...suppliedMessages].reverse().find(message => message.role === 'assistant' && message.id)?.id
+  const coreQuote = [...suppliedMessages].reverse().find(message => message.role === 'user')
+  for (const [ordinal, proposal] of proposals.entries()) {
     // 向量是可选的：拿不到 embedding 不影响记忆本身写入。
     let embedding = null
     if (embedTarget) {
@@ -315,6 +317,8 @@ export async function runLocalOrganize({ person, conversationId = '', messages, 
           sourceConversationId: String(conversationId),
           sourceMessageIds: suppliedMessages.map(message => message.id).filter(id => typeof id === 'string' && id),
           occurredAt: recent[recent.length - 1]?.at || recent[recent.length - 1]?.createdAt,
+          ...(coreQuote ? {coreQuote:messageText(coreQuote).slice(0,120)} : {}),
+          ...(assistantMessageId ? {asyncWrite:{sessionId:conversationId,assistantMessageId,taskType:'organize',ordinal}} : {}),
         } : {}),
         ...(embedding ? { embedding, embedModel: embedTarget.model } : {}),
       }),

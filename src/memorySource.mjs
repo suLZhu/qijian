@@ -1,7 +1,8 @@
 export function memorySourceWindow(record, person, conversations, before = 1, after = 1, limit = 6) {
-  if (record.person !== person || !record.sourceConversationId) return null
-  const conversation = conversations.find(item => item.id === record.sourceConversationId)
-  const ids = new Set(record.sourceMessageIds || [])
+  const sessionId = record.source?.sessionId || record.sourceConversationId
+  if ((record.assistantId ?? record.person) !== person || !sessionId) return null
+  const conversation = conversations.find(item => item.id === sessionId)
+  const ids = new Set([record.source?.startMessageId,record.source?.endMessageId,...(record.sourceMessageIds || [])].filter(Boolean))
   if (!conversation || !ids.size) return null
   const messages = conversation.messages
   const first = messages.findIndex(message => ids.has(message.id))

@@ -7,6 +7,7 @@ import { buildBackupPayload } from '../src/backupService.mjs'
 import { executeBackupRestore } from '../src/backupRestore.mjs'
 import { fetchMemoryRecordsWithin, rankMemoryRecords } from '../src/memoryPages.mjs'
 import { memorySourceWindow, relativeMemoryTime } from '../src/memorySource.mjs'
+import { selectMemoryRecall } from '../src/memoryRecall.mjs'
 import { eligibleForRecall, recordMemoryRecall } from '../src/memoryActivity.mjs'
 
 const storage = new Map()
@@ -43,11 +44,13 @@ test('启动迁移、聊天唤醒、记忆管理和备份共用一个本机数�
   const awake = (await call(endpoint + '?person=first')).record
   assert.equal(awake.activityTier,'hot')
   assert.equal(awake.wakeCount,1)
-  assert.equal((await call(endpoint + '?person=second')).record.wakeCount,undefined)
+  assert.equal((await call(endpoint + '?person=second')).record.wakeCount,0)
 
   await call(endpoint,'PATCH',{person:'first',activityTier:'pinned'})
   await call(endpoint + '/transition','POST',{person:'second',lifecycle:'archived'})
-  assert.deepEqual(await fetchMemoryRecordsWithin('second',undefined,{fetchApi:localHandle,recall:true}),[])
+  const archived = await fetchMemoryRecordsWithin('second',undefined,{fetchApi:localHandle,recall:true})
+  assert.equal(archived[0].tier,'archived')
+  assert.deepEqual(selectMemoryRecall(archived,'全无相关查询').hits,[])
   const payload = await buildBackupPayload('memory',['first'],{localMode:true})
   const exported = JSON.parse(payload.data.local[LEGACY_MEMORY_KEY])
   assert.equal(exported.length,2)
@@ -85,9 +88,84 @@ test('原文只能从该助手的来源会话取出，可扩展上下文', () =>
 test('归档冷却、常驻及候选保护', () => {
   const now = Date.parse('2026-12-02T00:00:00Z')
   const archived = {...first,activityTier:'archived',lastWokenAt:new Date(now-1000).toISOString()}
-  assert.equal(recordMemoryRecall(archived,now),null)
+  assert.equal(recordMemoryRecall(archived,now).wakeCount,1)
   assert.equal(recordMemoryRecall(archived,now+86400000).wakeCount,1)
   assert.equal(recordMemoryRecall({...first,activityTier:'pinned'},now).activityTier,'pinned')
   assert.equal(eligibleForRecall({...first,lifecycle:'candidate'},now),false)
   assert.equal(eligibleForRecall({...first,lifecycle:'rejected'},now),false)
+})
+
+test('并发重试写入及召回幂等，状态与回收站轨迹保留到用户确认销毁', async () => {
+  const person = 'history-person'
+  const record = {person,title:'状态一',content:'第一版',sourceConversationId:'session',sourceMessageIds:['a','b'],coreQuote:'核心引文',
+    asyncWrite:{sessionId:'session',assistantMessageId:'b',taskType:'organize',ordinal:0}}
+  const results = await Promise.all([
+    call('/api/memory/records','POST',record),
+    call('/api/memory/records','POST',{...record,title:'模型重试输出不同'}),
+  ])
+  assert.deepEqual(results.map(row=>row.status).sort(),[200,201])
+  const item = results[0].record
+  assert.deepEqual(JSON.parse(item.idempotencyKey),['session','b','organize'])
+  const route = '/api/memory/records/'+item.id
+  const current = (await call(route,'PATCH',{person,title:'状态二',content:'第二版'})).record
+  assert.equal(current.currentState.summary,'第二版')
+  assert.equal(current.history[0].state.summary,'第一版')
+  assert.equal(current.source.coreQuote,'核心引文')
+  const recall = {person,sessionId:'session',assistantMessageId:'turn',ids:[item.id]}
+  await Promise.all([call('/api/memory/recall','POST',recall),call('/api/memory/recall','POST',recall)])
+  assert.equal((await call(route+'?person='+person)).record.recallCount,1)
+  assert.equal((await call(route,'DELETE',{person,action:'destroy',confirmId:item.id})).status,409)
+  await call(route,'DELETE',{person,action:'trash'})
+  assert.deepEqual((await call('/api/memory/records?person='+person+'&recall=1')).records,[])
+  assert.equal((await call('/api/memory/records?person='+person+'&trash=1')).records[0].history.at(-1).reason,'trash')
+  await call(route,'DELETE',{person,action:'restore'})
+  assert.equal((await call(route+'?person='+person)).record.history.at(-1).reason,'restore')
+  await call(route,'DELETE',{person,action:'trash'})
+  assert.equal((await call(route,'DELETE',{person,action:'destroy',confirmId:item.id})).status,200)
+  assert.equal((await call(route+'?person='+person)).status,404)
+  assert.equal((await call('/api/memory/records','POST',record)).destroyed,true)
+})
+
+test('删除会话时处理来源证据，阻止异步写回，同时隔离同名会话的其他助手', async () => {
+  const body = {title:'证据记忆',content:'摘要',sourceConversationId:'evidence',sourceMessageIds:['start','end'],coreQuote:'一段原话'}
+  const add = person=>call('/api/memory/records','POST',{...body,person})
+  const redacted = (await add('redact')).record
+  const removed = (await add('remove')).record
+  const separate = (await add('separate')).record
+  await call('/api/memory/source','POST',{person:'redact',sessionId:'evidence',action:'redact',quote:'脱敏版本'})
+  await call('/api/memory/source','POST',{person:'remove',sessionId:'evidence',action:'remove'})
+  const get = async (person,id)=>(await call('/api/memory/records/'+id+'?person='+person)).record
+  const retained = await get('redact',redacted.id)
+  assert.equal(retained.source.coreQuote,'脱敏版本')
+  assert.equal(retained.source.startMessageId,undefined)
+  assert.deepEqual(retained.sourceMessageIds,[])
+  assert.equal(retained.currentState.summary,'摘要')
+  assert.equal((await get('remove',removed.id)).source,null)
+  assert.equal((await get('separate',separate.id)).source.coreQuote,'一段原话')
+  assert.equal((await add('remove')).status,409)
+})
+
+test('多通道遵守配额、去重和预算，冷却降权后仍可被明确追问命中', () => {
+  const now = Date.parse('2026-12-02T00:00:00Z')
+  const make = (id,patch={})=>({id,title:id,content:id,lifecycle:'active',tier:'hot',...patch})
+  const group = (name,count,patch)=>Array.from({length:count},(_,i)=>make(name+i,patch))
+  const records = [
+    ...group('pinned',5,{tier:'pinned'}),
+    ...group('fact',4,{keywords:'航班改签'}),
+    ...group('recent',3,{source:{sessionId:'s',occurredAt:new Date(now-1000).toISOString()}}),
+    ...group('mood',3,{emotion:{primaryEmotion:'anxious'}}),
+    ...group('rule',3,{category:'相处潜规则'}),
+  ]
+  const result = selectMemoryRecall(records,'航班改签，我好焦虑',{now,sessionId:'s',budget:500,render:r=>r.title+'词'.repeat(100)})
+  assert.deepEqual(Object.groupBy(result.hits,hit=>hit.channel).facts.length,3)
+  assert.deepEqual(Object.fromEntries(Object.entries(Object.groupBy(result.hits,hit=>hit.channel)).map(([key,items])=>[key,items.length])),{
+    pinned:4,facts:3,recent:2,emotion:2,relationship:2,
+  })
+  assert.equal(new Set(result.hits.map(hit=>hit.record.id)).size,13)
+  assert.ok(result.tokens <= 500)
+  const cooled = make('older',{manualArchive:true,tier:'archived',keywords:'茉莉花茶',cooldownUntil:new Date(now+3600000).toISOString()})
+  const selected = selectMemoryRecall([cooled],'茉莉花茶',{now}).hits[0]
+  assert.equal(selected.penalty,0.25)
+  assert.equal(selected.channel,'facts')
+  assert.equal(recordMemoryRecall(cooled,now).wakeCount,1)
 })

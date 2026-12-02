@@ -1,3 +1,4 @@
+import { MEMORY_SCOPE, memoryKey, memoryScope, normalizeMemory, reviseMemory } from './memorySchema.mjs'
 // Independent local memory database. Legacy localStorage remains untouched.
 export const MEMORY_DATABASE = 'qijian-memory-v1'
 export const LEGACY_MEMORY_KEY = 'ai-home.local.memoryRecords'
@@ -6,14 +7,37 @@ const MARKER = 'legacy-migration-v1'
 export function openMemoryDatabase(indexed = globalThis.indexedDB) {
   if (!indexed) return Promise.reject(new Error('记忆数据库不可用'))
   return new Promise((resolve, reject) => {
-    const request = indexed.open(MEMORY_DATABASE, 1)
+    const request = indexed.open(MEMORY_DATABASE, 2)
     request.onupgradeneeded = () => {
       const db = request.result
-      if (!db.objectStoreNames.contains('records')) {
-        const records = db.createObjectStore('records', {keyPath:['person','id']})
-        records.createIndex('person', 'person', {unique:false})
+      const tx = request.transaction
+      const items = db.createObjectStore('items', {keyPath:[...MEMORY_SCOPE,'id']})
+      items.createIndex('scope', MEMORY_SCOPE)
+      items.createIndex('asyncWrite', [...MEMORY_SCOPE,'idempotencyKey','writeOrdinal'], {unique:true})
+      for (const name of ['emotionStates','userProfiles','assistantProfiles','dreamNotes']) {
+        db.createObjectStore(name, {keyPath:[...MEMORY_SCOPE,'id']})
       }
-      if (!db.objectStoreNames.contains('metadata')) db.createObjectStore('metadata')
+      db.createObjectStore('memoryControls', {keyPath:[...MEMORY_SCOPE,'id']})
+      const metadata = db.objectStoreNames.contains('metadata') ? tx.objectStore('metadata') : db.createObjectStore('metadata')
+      if (db.objectStoreNames.contains('records')) {
+        const copy = tx.objectStore('records').getAll()
+        copy.onsuccess = () => {
+          try {
+            const perAssistant = Object.create(null)
+            for (const row of copy.result) {
+              items.add(normalizeMemory(row))
+              perAssistant[row.person] = (perAssistant[row.person] || 0) + 1
+            }
+            const check = items.getAll()
+            check.onsuccess = () => {
+              const actual = Object.create(null)
+              for (const row of check.result) actual[row.assistantId] = (actual[row.assistantId] || 0) + 1
+              if (check.result.length !== copy.result.length || Object.keys(perAssistant).some(key => perAssistant[key] !== actual[key])) { tx.abort(); return }
+              metadata.put({sourceCount:copy.result.length,targetCount:check.result.length,perAssistant,completedAt:new Date().toISOString()},'items-migration-v1')
+            }
+          } catch { tx.abort() }
+        }
+      }
     }
     let blocked = false
     request.onsuccess = () => {
@@ -38,20 +62,11 @@ function legacyRecords(storage) {
   const keys = new Set()
   for (const record of records) {
     if (!record || typeof record.person !== 'string' || !record.person || typeof record.id !== 'string' || !record.id) throw new Error('旧记忆缺少助手或编号，迁移已停止')
-    const key = JSON.stringify([record.person,record.id])
+    const key = JSON.stringify(memoryKey(normalizeMemory(record)))
     if (keys.has(key)) throw new Error('旧记忆编号重复，迁移已停止')
     keys.add(key)
   }
   return records
-}
-
-function normalizeMemory(record) {
-  return {
-    ...record,
-    schemaVersion: record.schemaVersion ?? 1,
-    activityTier: record.activityTier ?? (record.lifecycle === 'archived' ? 'archived' : 'hot'),
-    manualArchive: record.manualArchive ?? record.lifecycle === 'archived',
-  }
 }
 
 // All records and the completion marker share one read/write transaction.
@@ -59,8 +74,8 @@ function normalizeMemory(record) {
 export async function migrateLegacyMemories(db, storage = globalThis.localStorage) {
   if (!storage) throw new Error('旧记忆存储不可用')
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(['records','metadata'], 'readwrite')
-    const records = tx.objectStore('records'), meta = tx.objectStore('metadata')
+    const tx = db.transaction(['items','metadata'], 'readwrite')
+    const records = tx.objectStore('items'), meta = tx.objectStore('metadata')
     let result, failure
     const marker = meta.get(MARKER)
     marker.onsuccess = () => {
@@ -72,7 +87,7 @@ export async function migrateLegacyMemories(db, storage = globalThis.localStorag
         if (count.result !== 0) { failure = new Error('新库已有数据，未自动覆盖'); tx.abort(); return }
         const perAssistant = Object.create(null)
         for (const row of rows) {
-          records.add(normalizeMemory(row))
+          try { records.add(normalizeMemory(row)) } catch (error) { failure = error; tx.abort(); return }
           perAssistant[row.person] = (perAssistant[row.person] || 0) + 1
         }
         const verify = records.count()
@@ -86,7 +101,7 @@ export async function migrateLegacyMemories(db, storage = globalThis.localStorag
           }
           if (!remaining) { finish(); return }
           for (const [person,expected] of entries) {
-            const perPerson = records.index('person').count(person)
+            const perPerson = records.index('scope').count(memoryScope(person))
             perPerson.onsuccess = () => {
               if (perPerson.result !== expected) { failure = new Error('助手记忆数量不一致，已回滚'); tx.abort(); return }
               if (--remaining === 0) finish()
@@ -100,14 +115,21 @@ export async function migrateLegacyMemories(db, storage = globalThis.localStorag
   })
 }
 
-export function listMemoryDatabase(db, person, keyRange = globalThis.IDBKeyRange) {
-  if (!person || !keyRange) return Promise.reject(new Error('无效助手或数据库不可用'))
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction('records', 'readonly')
-    const request = tx.objectStore('records').index('person').getAll(keyRange.only(person))
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error || new Error('记忆读取失败'))
+export async function memoryMigrationAudit() {
+  const db = await warmupLocalMemory()
+  return new Promise((resolve,reject)=>{
+    const tx = db.transaction('metadata','readonly')
+    const metadata = tx.objectStore('metadata')
+    const legacy = metadata.get(MARKER)
+    const upgrade = metadata.get('items-migration-v1')
+    tx.oncomplete = () => resolve({legacy:legacy.result,upgrade:upgrade.result})
+    tx.onabort = () => reject(tx.error || new Error('读取迁移对账失败'))
   })
+}
+
+export function listMemoryDatabase(db, person) {
+  if (!person) return Promise.reject(new Error('无效助手'))
+  return memoryTransaction(person, undefined, db)
 }
 
 // Startup and the first API request share the same migration barrier.
@@ -130,21 +152,36 @@ export function warmupLocalMemory() {
   return opening
 }
 
-export async function memoryTransaction(person, mutate, db) {
+export async function memoryTransaction(person, mutate, db, partition, controlIds = []) {
   db ??= await warmupLocalMemory()
   return new Promise((resolve, reject) => {
-    const tx = db.transaction('records', mutate ? 'readwrite' : 'readonly')
-    const store = tx.objectStore('records')
-    const request = person === undefined ? store.getAll() : store.index('person').getAll(person)
+    const tx = db.transaction(mutate && person !== undefined ? ['items','memoryControls'] : 'items', mutate ? 'readwrite' : 'readonly')
+    const store = tx.objectStore('items')
+    const scope = person === undefined ? null : memoryScope(person, partition)
+    const request = scope ? store.index('scope').getAll(scope) : store.getAll()
     let result, failure
     request.onsuccess = () => {
-      const rows = request.result
-      if (!mutate) { result = rows; return }
-      try {
-        result = mutate(rows, store)
-      } catch (error) {
-        failure = error
-        tx.abort()
+      if (!mutate) { result = request.result; return }
+      const found = new Map()
+      const controls = scope ? tx.objectStore('memoryControls') : null
+      const apply = () => {
+        try {
+          result = mutate(request.result, store, found, (id, data) => {
+            controls.put({...Object.fromEntries(MEMORY_SCOPE.map((key,index)=>[key,scope[index]])),id,...data})
+          })
+        } catch (error) {
+          failure = error
+          tx.abort()
+        }
+      }
+      let pending = controlIds.length
+      if (!pending) { apply(); return }
+      for (const id of controlIds) {
+        const control = controls.get([...scope,id])
+        control.onsuccess = () => {
+          if (control.result) found.set(id,control.result)
+          if (--pending === 0) apply()
+        }
       }
     }
     tx.oncomplete = () => resolve(result)
@@ -155,18 +192,22 @@ export async function memoryTransaction(person, mutate, db) {
 export async function restoreLocalMemories(raw, db) {
   const incoming = legacyRecords({getItem: () => raw})
   const touched = await memoryTransaction(undefined, (rows, store) => {
-    const prior = new Map(rows.map(row => [JSON.stringify([row.person, row.id]), row]))
+    const prior = new Map(rows.map(row => [JSON.stringify(memoryKey(row)), row]))
     return incoming.map(row => {
-      const before = prior.get(JSON.stringify([row.person, row.id]))
-      const after = normalizeMemory(row)
+      const normalized = normalizeMemory(row)
+      const before = prior.get(JSON.stringify(memoryKey(normalized)))
+      const after = before ? reviseMemory(before, {
+        ...normalized,
+        history:[...new Map([...before.history,...normalized.history].map(revision=>[JSON.stringify(revision),revision])).values()],
+      }, 'restore', new Date().toISOString()) : normalized
       store.put(after)
       return {before, after}
     })
   }, db)
   return () => memoryTransaction(undefined, (rows, store) => {
-    const current = new Map(rows.map(row => [JSON.stringify([row.person, row.id]), row]))
+    const current = new Map(rows.map(row => [JSON.stringify(memoryKey(row)), row]))
     for (const {before, after} of touched) {
-      const key = [after.person, after.id]
+      const key = memoryKey(after)
       if (JSON.stringify(current.get(JSON.stringify(key))) !== JSON.stringify(after)) throw new Error('恢复期间记忆已发生变化')
       if (before) store.put(before)
       else store.delete(key)

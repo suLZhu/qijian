@@ -1,3 +1,4 @@
+import { confirmDialog } from './uiDialog'
 import { MemorySourceDetails } from './MemorySourceDetails'
 import type { MemorySourceConversation } from './memorySource.mjs'
 import { isLocalMode } from './apiBase.mjs'
@@ -6,14 +7,14 @@ import { isLocalMode } from './apiBase.mjs'
 import { useState } from 'react'
 import { SoftSelect } from './SoftSelect'
 import {
-  useMemoryRecords, transitionMemoryRecord, createMemoryRecord, pinMemoryRecord,
+  useMemoryRecords, transitionMemoryRecord, createMemoryRecord, pinMemoryRecord, changeMemoryTrash,
   LIFECYCLE_LABEL, SCOPE_LABEL, type MemoryLifecycle, type MemoryRecord,
 } from './memoryGovernance'
 import { MemoryViewSwitcher, MemoryVisualizer, type MemoryView } from './memoryViews'
 import { MEMORY_VIEW_KEY, normalizeMemoryView } from './memoryVisuals.mjs'
 import { IconShare } from './icons'
 
-const CATEGORIES = ['人物关系', '经历事件', '偏好习惯', '项目进度', '其他']
+const CATEGORIES = ['人物关系', '经历事件', '偏好习惯', '项目进度', '相处潜规则', '其他']
 
 function formatWhen(iso: string): string {
   const date = new Date(iso)
@@ -30,7 +31,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, showViews 
   onTidy?: (records: MemoryRecord[]) => Promise<{ created: number; archived: number; scanned: number }>
 }) {
   const { records, error, refresh } = useMemoryRecords(person)
-  const [filter, setFilter] = useState<'全部' | MemoryLifecycle>('全部')
+  const [filter, setFilter] = useState<'全部' | 'trash' | MemoryLifecycle>('全部')
   const [busy, setBusy] = useState('')
   const [tidying, setTidying] = useState(false)
   const [actionError, setActionError] = useState('')
@@ -71,11 +72,25 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, showViews 
     finally { setBusy('') }
   }
 
+  async function trash(record: MemoryRecord, action: 'trash' | 'restore' | 'destroy') {
+    if (busy) return
+    if (action === 'destroy' && !(await confirmDialog({title:'永久销毁记忆',message:'销毁「'+record.title+'」及其历史轨迹？此操作无法撤销。旧库和此前导出的备份仍可能保留副本。',confirmLabel:'永久销毁',danger:true}))) return
+    setBusy(record.id)
+    setActionError('')
+    try { await changeMemoryTrash(record, action); await refresh() }
+    catch (e) { setActionError(e instanceof Error ? e.message : '更新回收站失败') }
+    finally { setBusy('') }
+  }
+
   function sourceDetails(record: MemoryRecord) {
     return <>
       {record.activityTier && <small className="tool-dash-note">{record.activityTier === 'pinned' ? '常驻' : record.activityTier === 'hot' ? '活跃' : '归档'} · 唤醒 {record.wakeCount || 0} 次</small>}
       {sourceConversations && <MemorySourceDetails key={record.id} record={record} person={person} conversations={sourceConversations}/>}
-      {isLocalMode() && record.lifecycle === 'active' && <button type="button" className="tool-dash-chip" disabled={!!busy} onClick={() => void togglePin(record)}>{record.activityTier === 'pinned' ? '取消常驻' : '设为常驻'}</button>}
+      {!!record.history?.length && <details><summary>历史轨迹（{record.history.length}）</summary>
+        <ol>{record.history.map((revision,index)=><li key={index}><time>{formatWhen(revision.changedAt)}</time> {revision.state.title} · {revision.state.summary}</li>)}</ol>
+      </details>}
+      {isLocalMode() && !record.deletedAt && <button type="button" className="tool-dash-chip" disabled={!!busy} onClick={()=>void trash(record,'trash')}>移到回收站</button>}
+      {isLocalMode() && !record.deletedAt && record.lifecycle === 'active' && <button type="button" className="tool-dash-chip" disabled={!!busy} onClick={() => void togglePin(record)}>{record.activityTier === 'pinned' ? '取消常驻' : '设为常驻'}</button>}
     </>
   }
 
@@ -83,7 +98,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, showViews 
     if (!onTidy || tidying) return
     setTidying(true); setActionError(''); setNotice('')
     try {
-      const result = await onTidy(records)
+      const result = await onTidy(records.filter(record=>!record.deletedAt))
       setNotice(result.scanned === 0
         ? '还没有可整理的记忆。'
         : `AI 整理完成：看了 ${result.scanned} 条，合并/改写后新增 ${result.created} 条，归档 ${result.archived} 条。`)
@@ -107,11 +122,12 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, showViews 
     finally { setCreating(false) }
   }
 
-  const statusOptions: { key: '全部' | MemoryLifecycle; text: string }[] = [
+  const statusOptions: { key: '全部' | 'trash' | MemoryLifecycle; text: string }[] = [
     { key: '全部', text: '全部' }, { key: 'candidate', text: '候选' }, { key: 'active', text: '已生效' },
     { key: 'archived', text: '已归档' }, { key: 'rejected', text: '已拒绝' },
   ]
-  const visible = records.filter(r => filter === '全部' || r.lifecycle === filter)
+  if (isLocalMode()) statusOptions.push({key:'trash',text:'回收站'})
+  const visible = records.filter(r => filter === 'trash' ? !!r.deletedAt : !r.deletedAt && (filter === '全部' || r.lifecycle === filter))
 
   return <section className="tool-dash-memory" aria-label="记忆治理">
     <header className="tool-dash-runs-head">
@@ -134,7 +150,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, showViews 
       ? <p className="tool-dash-note">还没有记忆记录。</p>
       : visible.length === 0
       ? <p className="memory-view-empty">这个筛选下还没有记忆。</p>
-      : view !== 'list' && showViews
+      : filter !== 'trash' && view !== 'list' && showViews
       ? <MemoryVisualizer view={view as Exclude<MemoryView, 'list'>} records={visible} onTransition={transition} renderDetails={sourceDetails}/>
       : <ul className="tool-dash-memory-list">{visible.map(record => <li className={'tool-dash-memory-item lifecycle-' + record.lifecycle} key={record.id}>
           <div className="tool-dash-item-top">
@@ -151,7 +167,10 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, showViews 
             <span>更新于 {formatWhen(record.updatedAt)}</span>
           </div>
           {sourceDetails(record)}
-          <div className="tool-dash-memory-actions">
+          {record.deletedAt ? <div className="tool-dash-memory-actions">
+            <button type="button" disabled={!!busy} onClick={()=>void trash(record,'restore')}>保留并恢复</button>
+            <button type="button" disabled={!!busy} onClick={()=>void trash(record,'destroy')}>永久销毁</button>
+          </div> : <div className="tool-dash-memory-actions">
             {record.sourceConversationId && onJumpToSource && <button type="button" className="tool-dash-jump"
               onClick={() => onJumpToSource(record.sourceConversationId, record.sourceMessageIds[0])}>跳回来源会话 <IconShare className="ui-icon-inline" size={13}/></button>}
             {record.lifecycle === 'candidate' && <>
@@ -164,7 +183,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, showViews 
             </>}
             {(record.lifecycle === 'archived' || record.lifecycle === 'rejected') &&
               <button type="button" className="tool-dash-approve" disabled={!!busy} onClick={() => void transition(record, 'active')}>恢复生效</button>}
-          </div>
+          </div>}
         </li>)}</ul>}
     <details className="memory-create-fold">
       <summary>手动新增记忆（直接生效）</summary>

@@ -8,13 +8,14 @@ type State = { options: DialogOptions } | null
 // 全局确认框：管理焦点和返回行为，调用方继续使用 Promise<boolean>。
 export function UiDialogHost() {
   const [state, setState] = useState<State>(null)
+  const [input, setInput] = useState('')
   const dialogRef = useRef<HTMLDivElement>(null)
-  useEffect(() => subscribeDialog(next => setState(next)), [])
+  useEffect(() => subscribeDialog(next => {setInput(''); setState(next)}), [])
   useEffect(() => {
     if (!state) return
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const dialog = dialogRef.current
-    const buttons = () => [...(dialog?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') || [])]
+    const buttons = () => [...(dialog?.querySelectorAll<HTMLElement>('button:not(:disabled), textarea') || [])]
     // 危险操作优先聚焦取消，避免误确认。
     ;(buttons()[0] || dialog)?.focus()
     const keydown = (event: KeyboardEvent) => {
@@ -22,7 +23,7 @@ export function UiDialogHost() {
       if (event.key !== 'Tab') return
       const items = buttons()
       if (!items.length) { event.preventDefault(); dialog?.focus(); return }
-      const index = items.indexOf(document.activeElement as HTMLButtonElement)
+      const index = items.indexOf(document.activeElement as HTMLElement)
       if (event.shiftKey && index <= 0) { event.preventDefault(); items[items.length - 1].focus() }
       else if (!event.shiftKey && (index === -1 || index === items.length - 1)) { event.preventDefault(); items[0].focus() }
     }
@@ -36,8 +37,10 @@ export function UiDialogHost() {
     <div ref={dialogRef} tabIndex={-1} className="ui-dialog" role="dialog" aria-modal="true" aria-label={options.title || '确认'} aria-describedby="ui-dialog-message" onClick={event => event.stopPropagation()}>
       {options.title && <b className="ui-dialog-title">{options.title}</b>}
       <p id="ui-dialog-message" className="ui-dialog-message">{options.message}</p>
+      {options.inputLabel && <label>{options.inputLabel}<textarea maxLength={120} value={input} onChange={event=>setInput(event.target.value)}/></label>}
       <div className="ui-dialog-actions">
         {!options.hideCancel && <button type="button" className="ui-dialog-cancel" onClick={() => resolveDialog(false)}>{options.cancelLabel || '取消'}</button>}
+        {options.alternativeLabel && <button type="button" disabled={!!options.inputLabel && !input.trim()} onClick={()=>resolveDialog(options.inputLabel ? input.trim() : 'alternative')}>{options.alternativeLabel}</button>}
         <button type="button" className={'ui-dialog-ok' + (options.danger ? ' danger' : '')} onClick={() => resolveDialog(true)}>{options.confirmLabel || '确定'}</button>
       </div>
     </div>

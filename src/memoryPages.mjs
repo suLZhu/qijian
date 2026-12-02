@@ -5,6 +5,7 @@ export async function fetchAllMemoryRecords(person, lifecycle, fetchApi = apiFet
   const records = [], seen = new Set(), pageSize = 500
   for (let offset = 0; offset < 100000; offset += pageSize) {
     const params = new URLSearchParams({person,limit:String(pageSize),offset:String(offset)})
+    if (options.trash) params.set('trash','1')
     if (options.recall) params.set('recall','1')
     if (lifecycle) params.set('lifecycle',lifecycle)
     if (options.includeEmbedding) params.set('includeEmbedding','1')

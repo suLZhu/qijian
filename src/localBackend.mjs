@@ -1,5 +1,6 @@
-import { tierForMemory, eligibleForRecall, recordMemoryRecall } from './memoryActivity.mjs'
-import { memoryTransaction } from './memoryDatabase.mjs'
+import { memoryIdempotencyKey, memoryKey, normalizeMemory, reviseMemory } from './memorySchema.mjs'
+import { eligibleForRecall, recordMemoryRecall, softArchiveMemory, tierForMemory } from './memoryActivity.mjs'
+import { memoryMigrationAudit, memoryTransaction } from './memoryDatabase.mjs'
 import { normalizeMcpHeaders } from './mcpCredentials.mjs'
 import { startLocalAgentRun, listLocalAgentRuns, getLocalAgentRun, cancelLocalAgentRun, subscribeLocalAgentEvents, isLocalAgentBusy } from './localAgentRuns.mjs'
 import { createMcpConnectionPool } from './server/mcpConnectionPool.mjs'
@@ -712,6 +713,7 @@ export async function localHandle(path, init) {
     }
 
     // ── 记忆治理（lifecycle 记录） ──
+    if (p === '/api/memory/migration' && method === 'GET') return json(200,await memoryMigrationAudit())
     if (p === '/api/memory/records' && method === 'GET') {
       const person = q.get('person') || ''
       if (!person) return json(400, { error: '无效人物' })
@@ -722,23 +724,30 @@ export async function localHandle(path, init) {
       const limit = Math.min(1000, Math.max(1, Math.trunc(Number(q.get('limit')) || 100)))
       const offset = Math.min(1000000, Math.max(0, Math.trunc(Number(q.get('offset')) || 0)))
       const forRecall = q.get('recall') === '1'
-      const all = (await memoryTransaction(person)).map(record => ({ ...record, activityTier: tierForMemory(record) }))
-      const records = all.filter(r => (!lifecycle || r.lifecycle === lifecycle) && (!forRecall || eligibleForRecall(r)) && (!since || String(r.occurredAt || r.createdAt || '') >= since))
+      const all = (await memoryTransaction(person)).map(record=>{
+        const tier = tierForMemory(record)
+        return {...record,tier,activityTier:tier}
+      })
+      const trash = q.get('trash') === '1'
+      const records = all.filter(r => (!r.deletedAt || trash) && (!lifecycle || r.lifecycle === lifecycle) && (!forRecall || eligibleForRecall(r)) && (!since || String(r.occurredAt || r.createdAt || '') >= since))
         .sort((a,b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')) || String(b.id || '').localeCompare(String(a.id || '')))
         .slice(offset, offset + limit)
       return json(200, { records, days })
     }
     if (p === '/api/memory/recall' && method === 'POST') {
-      const {person, ids} = await readBody(init)
-      if (typeof person !== 'string' || !person || !Array.isArray(ids) || ids.length > 4 || ids.some(id => typeof id !== 'string')) return json(400, { error: '无效的记忆召回记录' })
-      return await memoryTransaction(person, (rows, store) => {
+      const {person, ids, sessionId, assistantMessageId} = await readBody(init)
+      const event = memoryIdempotencyKey(sessionId,assistantMessageId,'recall')
+      if (typeof person !== 'string' || !person || !Array.isArray(ids) || ids.length > 13 || ids.some(id => typeof id !== 'string')) return json(400, { error: '无效的记忆召回记录' })
+      return await memoryTransaction(person, (rows, store, controls, saveControl) => {
+        if (controls.has(event)) return json(200,{ok:true,duplicate:true})
         for (const row of rows) {
           if (!ids.includes(row.id)) continue
-          const recalled = recordMemoryRecall(row)
+          const recalled = recordMemoryRecall(softArchiveMemory(row))
           if (recalled) store.put(recalled)
         }
+        if (event) saveControl(event,{completedAt:nowISO()})
         return json(200, { ok: true })
-      })
+      },undefined,undefined,event ? [event] : [])
     }
     if (p === '/api/memory/records' && method === 'POST') {
       const b = await readBody(init)
@@ -747,8 +756,16 @@ export async function localHandle(path, init) {
       const title = String(b.title || '').trim().slice(0, 160)
       const content = String(b.content || '').trim().slice(0, 4000)
       if (!title || !content) return json(400, { error: '标题与内容不能为空' })
-      return await memoryTransaction(person, (all, store) => {
-        const duplicate = all.find(r => r && r.person === person && r.title === title && r.content === content)
+      const sourceControl = typeof b.sourceConversationId === 'string' && b.sourceConversationId ? 'source:'+b.sourceConversationId : undefined
+      const write = b.asyncWrite
+      const idempotencyKey = write && memoryIdempotencyKey(write.sessionId,write.assistantMessageId,write.taskType)
+      const writeOrdinal = write?.ordinal
+      if (write && (!idempotencyKey || !Number.isSafeInteger(writeOrdinal) || writeOrdinal < 0 || writeOrdinal > 40 || write.sessionId !== b.sourceConversationId)) return json(400,{error:'异步记忆写入标识无效'})
+      const writeControl = idempotencyKey ? 'write:'+idempotencyKey+':'+writeOrdinal : undefined
+      return await memoryTransaction(person, (all, store, controls) => {
+        if (controls.has(sourceControl)) return json(409,{error:'来源会话已删除，记忆未写入'})
+        if (controls.has(writeControl)) return json(200,{duplicate:true,destroyed:true})
+        const duplicate = all.find(r => idempotencyKey ? r.idempotencyKey === idempotencyKey && r.writeOrdinal === writeOrdinal : r.title === title && r.content === content)
         if (duplicate) return json(200, { record: duplicate, duplicate: true })
         if (b.embedding !== undefined && (!Array.isArray(b.embedding) || !b.embedding.length || b.embedding.length > 4096 || !b.embedding.every(Number.isFinite))) return json(400, { error: '记忆向量格式无效' })
         const ts = nowISO()
@@ -771,9 +788,18 @@ export async function localHandle(path, init) {
         }
         // 向量模型给的 embedding 存在本机记录上，供聊天召回时做余弦排序。
         if (Array.isArray(b.embedding) && b.embedding.length) { record.embedding = b.embedding.slice(0, 4096); record.embedModel = String(b.embedModel || '').slice(0,160) }
-        store.add(record)
-        return json(201, { record, duplicate: false })
-      })
+        const item = normalizeMemory({
+          ...record,
+          ...(idempotencyKey ? {idempotencyKey,writeOrdinal} : {}),
+          ...(record.sourceConversationId ? {source:{
+            sessionId:record.sourceConversationId,
+            startMessageId:record.sourceMessageIds[0],endMessageId:record.sourceMessageIds.at(-1),
+            occurredAt:record.occurredAt,coreQuote:typeof b.coreQuote === 'string' ? b.coreQuote.slice(0,120) : undefined,
+          }} : {}),
+        })
+        store.add(item)
+        return json(201, { record:item, duplicate: false })
+      },undefined,undefined,[sourceControl,writeControl].filter(Boolean))
     }
     const memRec = p.match(/^\/api\/memory\/records\/([^/]+)$/)
     if (memRec && method === 'GET') {
@@ -787,18 +813,52 @@ export async function localHandle(path, init) {
       const person = String(b.person || q.get('person') || '')
       if (!person) return json(400, { error: '无效人物' })
       return await memoryTransaction(person, (all, store) => {
-        const record = all.find(r => r && r.id === decodeURIComponent(memRec[1]))
-        if (!record) return json(404, { error: '记忆不存在' })
+        const previous = all.find(r => r.id === decodeURIComponent(memRec[1]))
+        if (!previous || previous.deletedAt) return json(404, { error: '记忆不存在' })
+        const record = {...previous}
         if (typeof b.title === 'string' && b.title.trim()) record.title = b.title.trim().slice(0, 160)
         if (typeof b.content === 'string' && b.content.trim()) record.content = b.content.trim().slice(0, 4000)
         if (typeof b.keywords === 'string') record.keywords = b.keywords.slice(0, 500)
         if (typeof b.category === 'string' && b.category.trim()) record.category = b.category.trim().slice(0, 40)
         if (b.embedding !== undefined && (!Array.isArray(b.embedding) || !b.embedding.length || b.embedding.length > 4096 || !b.embedding.every(Number.isFinite))) return json(400, { error: '记忆向量格式无效' })
         if (Array.isArray(b.embedding) && b.embedding.length) { record.embedding = b.embedding.slice(0, 4096); record.embedModel = String(b.embedModel || '').slice(0,160) }
-        if (record.lifecycle === 'active' && ['pinned', 'hot'].includes(b.activityTier)) record.activityTier = b.activityTier
+        if (record.lifecycle === 'active' && ['pinned', 'hot'].includes(b.activityTier)) record.tier = record.activityTier = b.activityTier
         record.updatedAt = nowISO()
-        store.put(record)
-        return json(200, { record })
+        const revised = reviseMemory(previous,record,'edit',record.updatedAt)
+        store.put(revised)
+        return json(200, { record:revised })
+      })
+    }
+    if (memRec && method === 'DELETE') {
+      const {person, action, confirmId} = await readBody(init)
+      const id = decodeURIComponent(memRec[1])
+      if (typeof person !== 'string' || !person || !['trash','restore','destroy'].includes(action)) return json(400,{error:'无效的记忆删除请求'})
+      return await memoryTransaction(person,(rows,store,controls,saveControl)=>{
+        const record = rows.find(row=>row.id === id)
+        if (!record) return json(404,{error:'记忆不存在'})
+        if (action === 'destroy') {
+          if (!record.deletedAt || confirmId !== id) return json(409,{error:'请先移入回收站再确认销毁'})
+          if (record.idempotencyKey) saveControl('write:'+record.idempotencyKey+':'+record.writeOrdinal,{destroyedAt:nowISO()})
+          store.delete(memoryKey(record))
+        } else if (Boolean(record.deletedAt) !== (action === 'trash')) {
+          const at = nowISO()
+          store.put(reviseMemory(record,{...record,deletedAt:action === 'trash' ? at : null},action,at))
+        }
+        return json(200,{ok:true})
+      })
+    }
+    if (p === '/api/memory/source' && method === 'POST') {
+      const {person, sessionId, action, quote} = await readBody(init)
+      if (typeof person !== 'string' || !person || typeof sessionId !== 'string' || !sessionId || !['remove','redact'].includes(action) || (action === 'redact' && (typeof quote !== 'string' || !quote.trim() || quote.length > 120))) return json(400,{error:'无效的原文处理请求'})
+      return await memoryTransaction(person,(rows,store,previous,saveControl)=>{
+        saveControl('source:'+sessionId,{deletedAt:nowISO()})
+        for (const record of rows) {
+          if (record.source?.sessionId !== sessionId && record.sourceConversationId !== sessionId) continue
+          store.put({...record,sourceConversationId:'',sourceMessageIds:[],source:action === 'redact' ? {
+            occurredAt:record.source?.occurredAt,coreQuote:quote.trim(),redacted:true,
+          } : null})
+        }
+        return json(200,{ok:true})
       })
     }
     const memTrans = p.match(/^\/api\/memory\/records\/([^/]+)\/transition$/)
@@ -809,14 +869,15 @@ export async function localHandle(path, init) {
       const person = String(b.person || q.get('person') || '')
       if (!person) return json(400, { error: '无效人物' })
       return await memoryTransaction(person, (all, store) => {
-        const record = all.find(r => r && r.id === decodeURIComponent(memTrans[1]))
-        if (!record) return json(404, { error: '记忆不存在' })
-        record.lifecycle = lifecycle
-        record.activityTier = lifecycle === 'archived' ? 'archived' : record.activityTier === 'pinned' ? 'pinned' : 'hot'
+        const previous = all.find(r => r.id === decodeURIComponent(memTrans[1]))
+        if (!previous || previous.deletedAt) return json(404, { error: '记忆不存在' })
+        const record = {...previous,lifecycle}
+        record.tier = record.activityTier = lifecycle === 'archived' ? 'archived' : record.activityTier === 'pinned' ? 'pinned' : 'hot'
         record.manualArchive = lifecycle === 'archived'
         record.updatedAt = nowISO()
-        store.put(record)
-        return json(200, { record })
+        const revised = reviseMemory(previous,record,'transition',record.updatedAt)
+        store.put(revised)
+        return json(200, { record:revised })
       })
     }
 

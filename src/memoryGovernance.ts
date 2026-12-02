@@ -6,7 +6,23 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 export type MemoryLifecycle = 'candidate' | 'active' | 'archived' | 'rejected'
 export type MemoryScope = 'world' | 'private' | 'ops'
 
+export type StateRevision = { state:{title?:string;summary?:string;lifecycle?:MemoryLifecycle;tier?:string}; changedAt:string; reason:string }
+export type EmotionState = { primaryEmotion:string; secondaryEmotion?:string; emotionIntensity:number; innerPhrase:string }
 export type MemoryRecord = {
+  schemaVersion?: 1
+  workspaceId?: string
+  userId?: string
+  assistantId?: string
+  personaVersion?: string
+  idempotencyKey?: string
+  tier?: 'pinned' | 'hot' | 'archived'
+  summary?: string
+  currentState?: StateRevision['state']
+  history?: StateRevision[]
+  source?: {sessionId?:string;startMessageId?:string;endMessageId?:string;occurredAt?:string;coreQuote?:string;redacted?:boolean} | null
+  lastWokenAt?: string | null
+  cooldownUntil?: string | null
+  deletedAt?: string | null
   id: string
   person: string
   scope: MemoryScope
@@ -28,6 +44,14 @@ export type MemoryRecord = {
   updatedAt: string
 }
 
+export type MemoryItem = MemoryRecord & Required<Pick<MemoryRecord,
+  'schemaVersion' | 'workspaceId' | 'userId' | 'assistantId' | 'personaVersion' |
+  'tier' | 'summary' | 'currentState' | 'history' | 'source' | 'wakeCount' | 'lastWokenAt' | 'cooldownUntil'>>
+type MemoryTableRow = Pick<MemoryItem,'workspaceId' | 'userId' | 'assistantId' | 'personaVersion'> & {id:string;occurredAt:string}
+export type EmotionStateRow = MemoryTableRow & EmotionState
+export type ProfileRow = MemoryTableRow & {subject:'user' | 'assistant';summary:string;sourceMemoryIds:string[]}
+export type DreamNoteRow = MemoryTableRow & {summary:string;sourceMemoryIds:string[]}
+
 export const LIFECYCLE_LABEL: Record<MemoryLifecycle, string> = {
   candidate: '候选 · 待确认', active: '已生效', archived: '已归档', rejected: '已拒绝（墓碑）',
 }
@@ -35,7 +59,7 @@ export const SCOPE_LABEL: Record<MemoryScope, string> = {
   world: '世界观', private: '私密', ops: '事务',
 }
 
-import { apiFetch } from './apiBase.mjs'
+import { apiFetch, isLocalMode } from './apiBase.mjs'
 import { fetchAllMemoryRecords } from './memoryPages.mjs'
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
@@ -46,7 +70,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export function fetchMemoryRecords(person: string, lifecycle?: MemoryLifecycle) {
-  return fetchAllMemoryRecords(person, lifecycle)
+  return fetchAllMemoryRecords(person, lifecycle, apiFetch, {trash:isLocalMode()})
 }
 
 export function transitionMemoryRecord(id: string, lifecycle: MemoryLifecycle, person: string) {
@@ -55,6 +79,13 @@ export function transitionMemoryRecord(id: string, lifecycle: MemoryLifecycle, p
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ lifecycle, person }),
   }).then(d => d.record)
+}
+
+export function changeMemoryTrash(record: MemoryRecord, action: 'trash' | 'restore' | 'destroy') {
+  return request<{ok:boolean}>('/api/memory/records/' + encodeURIComponent(record.id), {
+    method:'DELETE', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({person:record.person,action,confirmId:action === 'destroy' ? record.id : undefined}),
+  })
 }
 
 export function pinMemoryRecord(record: MemoryRecord, pinned: boolean) {

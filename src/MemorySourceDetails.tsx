@@ -10,7 +10,7 @@ export function MemorySourceDetails({ record, person, conversations }: {
   const [before, setBefore] = useState(2)
   const [after, setAfter] = useState(2)
   const [limit, setLimit] = useState(12)
-  if (!record.sourceConversationId) return null
+  if (!record.sourceConversationId && !record.source?.coreQuote) return null
   const source = memorySourceWindow(record, person, conversations, before, after, limit)
   return <details>
     <summary>来源原文</summary>
@@ -22,6 +22,6 @@ export function MemorySourceDetails({ record, person, conversations }: {
       </p>)}
       {!!source.omitted && <button type="button" onClick={() => setLimit(limit + 20)}>展开锚点之间的消息</button>}
       {source.moreAfter && <button type="button" onClick={() => { setAfter(after + 5); setLimit(limit + 10) }}>向后展开</button>}
-    </> : <p>当前设备找不到这条记忆对应的原文。</p>}
+    </> : record.source?.coreQuote ? <p>{record.source.coreQuote}</p> : <p>当前设备找不到这条记忆对应的原文。</p>}
   </details>
 }

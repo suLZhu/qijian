@@ -1,7 +1,8 @@
+import { normalizeMemory } from '../src/memorySchema.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { indexedDB, IDBKeyRange } from 'fake-indexeddb'
-import {openMemoryDatabase, migrateLegacyMemories, listMemoryDatabase, MEMORY_DATABASE, LEGACY_MEMORY_KEY} from '../src/memoryDatabase.mjs'
+import {openMemoryDatabase, migrateLegacyMemories, listMemoryDatabase, memoryTransaction, MEMORY_DATABASE, LEGACY_MEMORY_KEY} from '../src/memoryDatabase.mjs'
 
 async function clean() {
   await new Promise((resolve, reject) => { const request=indexedDB.deleteDatabase(MEMORY_DATABASE); request.onsuccess=resolve; request.onerror=()=>reject(request.error) })
@@ -42,8 +43,8 @@ test('新库存在未迁移记录时拒绝覆盖，重复迁移调用不会重�
   const db=await openMemoryDatabase(indexedDB)
   try {
     await new Promise((resolve,reject)=>{
-      const tx=db.transaction('records','readwrite')
-      tx.objectStore('records').add(a)
+      const tx=db.transaction('items','readwrite')
+      tx.objectStore('items').add(normalizeMemory(a))
       tx.oncomplete=resolve;tx.onabort=tx.onerror=()=>reject(tx.error)
     })
     await assert.rejects(migrateLegacyMemories(db,storage(JSON.stringify([b]))),/已有数据/)
@@ -56,4 +57,78 @@ test('新库存在未迁移记录时拒绝覆盖，重复迁移调用不会重�
     assert.equal(results.filter(item=>item.alreadyMigrated).length,1)
     assert.equal((await listMemoryDatabase(fresh,'assistant-a',IDBKeyRange)).length,1)
   } finally { fresh.close(); await clean() }
+})
+
+async function seedPreviousDatabase(rows) {
+  await new Promise((resolve,reject)=>{
+    const request = indexedDB.open(MEMORY_DATABASE,1)
+    request.onupgradeneeded = () => {
+      const records = request.result.createObjectStore('records',{keyPath:['person','id']})
+      records.createIndex('person','person')
+      for (const row of rows) records.add(row)
+      request.result.createObjectStore('metadata').put({sourceCount:rows.length,targetCount:rows.length},'legacy-migration-v1')
+    }
+    request.onsuccess = () => { request.result.close(); resolve() }
+    request.onerror = () => reject(request.error)
+  })
+}
+
+test('上一版 IndexedDB 升级逐助手对账并保留只读来源，已有新写入时重开也不重复迁移', async () => {
+  await clean()
+  await seedPreviousDatabase([a,{...b,id:a.id}])
+  const db = await openMemoryDatabase(indexedDB)
+  try {
+    const report = await new Promise(resolve=>{
+      const read = db.transaction('metadata').objectStore('metadata').get('items-migration-v1')
+      read.onsuccess = () => resolve(read.result)
+    })
+    assert.equal(report.sourceCount,2)
+    assert.equal(report.targetCount,2)
+    assert.deepEqual(report.perAssistant,{'assistant-a':1,'assistant-b':1})
+    const item = (await listMemoryDatabase(db,a.person))[0]
+    assert.deepEqual([item.schemaVersion,item.workspaceId,item.userId,item.assistantId,item.personaVersion],[1,'local','local',a.person,'1'])
+    assert.deepEqual(item.source,{sessionId:'chat-a',startMessageId:'m1',endMessageId:'m1',occurredAt:undefined})
+    const old = await new Promise(resolve=>{
+      const read = db.transaction('records').objectStore('records').getAll()
+      read.onsuccess = () => resolve(read.result)
+    })
+    assert.deepEqual(old,[a,{...b,id:a.id}])
+    assert.equal((await migrateLegacyMemories(db,storage(JSON.stringify([b])))).alreadyMigrated,true)
+  } finally { db.close(); await clean() }
+})
+
+test('旧 IndexedDB 升级遇到无法识别的版本时整体回滚', async () => {
+  await clean()
+  await seedPreviousDatabase([a,{...b,schemaVersion:9}])
+  await assert.rejects(openMemoryDatabase(indexedDB))
+  const reopened = await new Promise((resolve,reject)=>{
+    const request=indexedDB.open(MEMORY_DATABASE)
+    request.onsuccess=()=>resolve(request.result)
+    request.onerror=()=>reject(request.error)
+  })
+  try {
+    assert.equal(reopened.version,1)
+    assert.equal(reopened.objectStoreNames.contains('items'),false)
+    const rows = await new Promise(resolve=>{
+      const request=reopened.transaction('records').objectStore('records').count()
+      request.onsuccess=()=>resolve(request.result)
+    })
+    assert.equal(rows,2)
+  } finally { reopened.close(); await clean() }
+})
+
+test('同一记忆编号在工作区、用户、助手、人格版本间分别隔离', async () => {
+  await clean()
+  const db = await openMemoryDatabase(indexedDB)
+  const base = normalizeMemory(a)
+  const rows = [
+    base, {...base,workspaceId:'other-workspace'}, {...base,userId:'other-user'},
+    {...base,assistantId:'other-assistant',person:'other-assistant'}, {...base,personaVersion:'2'},
+  ]
+  try {
+    await memoryTransaction(undefined, (_,store)=>rows.forEach(row=>store.add(row)),db)
+    for (const row of rows) {
+      assert.deepEqual(await memoryTransaction(row.assistantId,undefined,db,row),[row])
+    }
+  } finally { db.close(); await clean() }
 })

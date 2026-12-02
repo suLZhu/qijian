@@ -8,9 +8,12 @@ export type DialogOptions = {
   cancelLabel?: string
   danger?: boolean
   hideCancel?: boolean
+  alternativeLabel?: string
+  inputLabel?: string
 }
 
-type DialogState = { options: DialogOptions; resolve: (value: boolean) => void }
+type DialogResult = boolean | string
+type DialogState = { options: DialogOptions; resolve: (value: DialogResult) => void }
 
 let listener: ((state: DialogState | null) => void) | null = null
 let current: DialogState | null = null
@@ -18,6 +21,14 @@ const pending: DialogState[] = []
 
 export function confirmDialog(input: DialogOptions | string): Promise<boolean> {
   const options: DialogOptions = typeof input === 'string' ? { message: input } : input
+  return showDialog(options).then(result=>result === true)
+}
+
+export function chooseDialog(options: DialogOptions): Promise<DialogResult> {
+  return showDialog(options)
+}
+
+function showDialog(options: DialogOptions): Promise<DialogResult> {
   // 极端情况下宿主还没挂载：退回原生确认，绝不把操作卡死。
   if (!listener) return Promise.resolve(typeof window !== 'undefined' ? window.confirm(options.message) : false)
   return new Promise(resolve => {
@@ -36,7 +47,7 @@ export function subscribeDialog(fn: (state: DialogState | null) => void) {
   return () => { if (listener === fn) listener = null }
 }
 
-export function resolveDialog(value: boolean) {
+export function resolveDialog(value: DialogResult) {
   const state = current
   if (!state) return
   current = pending.shift() || null
