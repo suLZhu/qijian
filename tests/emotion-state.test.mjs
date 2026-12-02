@@ -142,3 +142,13 @@ test('阶段 1 数据库原地升级情绪索引，保留已有记忆和分区',
     assert.deepEqual(await readLatestEmotion('upgraded',db),state)
   } finally { db.close() }
 })
+
+test('迟到标注只能匹配原始有效回复，编辑、重新生成和虚构回顾不复用旧标注',async()=>{
+  const {isCurrentEmotionReply}=await import('../src/emotionStore.mjs')
+  const reply={id:'r',role:'assistant',content:'新回复'}
+  const conversations=[{id:'s',messages:[reply]}]
+  assert.equal(isCurrentEmotionReply(conversations,'s','r','旧回复'),false)
+  assert.equal(isCurrentEmotionReply(conversations,'s','r','新回复'),true)
+  assert.equal(isCurrentEmotionReply([{id:'s',messages:[{...reply,nonFactual:true}]}],'s','r','新回复'),false)
+  assert.equal(isCurrentEmotionReply(conversations,'other','r','新回复'),false)
+})

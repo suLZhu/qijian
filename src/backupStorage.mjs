@@ -1,3 +1,4 @@
+import { MEMORY_PARTITION } from './memorySchema.mjs'
 // 在本机和服务器之间恢复时转换记忆、密钥，保留当前连接模式。
 import { LEGACY_MEMORY_KEY as MEMORY_KEY } from './memoryDatabase.mjs'
 const KEY_KEY = 'ai-home.apiKey'
@@ -33,8 +34,9 @@ export function prepareBackupStorage(payload, kind, local, targetLocal) {
     const rows = new Map()
     function add(record, owner) {
       if (!record || !validPerson(owner) || !validId(record.id) || (record.person && record.person !== owner) || typeof record.title !== 'string' || !record.title.trim() || record.title.length > (targetLocal ? 160 : 120) || typeof record.content !== 'string' || !record.content.trim() || record.content.length > 4000 || !['candidate','active','archived','rejected'].includes(record.lifecycle) || !['world','private','ops'].includes(record.scope)) throw new Error('备份记忆格式不兼容当前模式，未恢复')
+      if (!targetLocal && (record.nonFactual || record.deletedAt || record.supersededBy || Object.keys(MEMORY_PARTITION).some(field=>record[field] !== undefined && record[field] !== MEMORY_PARTITION[field]))) throw new Error('服务器模式无法保留此记忆的虚构、删除、整固状态或分区，恢复已停止')
       if (record.embedding != null && (!Array.isArray(record.embedding) || !record.embedding.length || record.embedding.length > 4096 || !record.embedding.every(Number.isFinite))) throw new Error('备份记忆向量无效')
-      const key = targetLocal ? JSON.stringify([owner, record.id]) : record.id
+      const key = targetLocal ? JSON.stringify([record.workspaceId ?? MEMORY_PARTITION.workspaceId,record.userId ?? MEMORY_PARTITION.userId,owner,record.personaVersion ?? MEMORY_PARTITION.personaVersion,record.id]) : record.id
       const old=rows.get(key)
       if (old) {
         const fields = ['person','title','content','lifecycle','scope','keywords','category','sourceConversationId','sourceRunId','occurredAt','createdBy','sourceMessageIds']

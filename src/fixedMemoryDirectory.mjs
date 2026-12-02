@@ -1,11 +1,13 @@
+import { MEMORY_PARTITION } from './memorySchema.mjs'
 import { memoryDirectoryBridge } from './memoryDirectoryBridge.mjs'
 import { appVersion } from './nativeSystem.mjs'
 import { MEMORY_DATABASE, MEMORY_DB_VERSION, warmupLocalMemory } from './memoryDatabase.mjs'
-import { DIRECTORY_STATE_KEY, JOURNALED_TABLES, OUTBOX, JOURNAL_META, directoryState } from './memoryJournal.mjs'
-import { createFixedSnapshot, parseFixedSnapshot, createLogSegment, parseLogSegment, replayFixedLogs, sha256, textEncoder, validateFixedPayload } from './fixedMemoryFormat.mjs'
+import { DIRECTORY_STATE_KEY, JOURNALED_TABLES, OUTBOX, JOURNAL_META, directoryState, enqueueJournalEvent } from './memoryJournal.mjs'
+import { createFixedSnapshot, parseFixedSnapshot, createLogSegment, parseLogSegment, replayFixedLogs, sha256, textEncoder, validateFixedPayload, fixedPayloadScopes, chatJournalRows } from './fixedMemoryFormat.mjs'
 
 const CHAT_KEYS={assistants:'ai-home.assistants',conversations:'ai-home.conversations',activeConversationIds:'ai-home.activeConversationIds'}
 const STATUS_KEY='ai-home.fixedMemoryStatus'
+const CHECKPOINT_KEY='ai-home.fixedMemoryCheckpointPending'
 const RESTORE_KEY='pending-chat-restore'
 export const FIXED_RESTORE_PENDING='ai-home.fixedRestorePending'
 export const FIXED_MEMORY_CHANGED='aihome:fixed-memory-changed'
@@ -113,6 +115,30 @@ function acknowledge(db,events) {
   })
 }
 
+async function recordChatJournal(db,epoch,chat,baseline=false) {
+  const rows=chatJournalRows(chat)
+  const keys=Object.fromEntries(await Promise.all(rows.map(async row=>[JSON.stringify(row.key),await sha256(JSON.stringify(row.value))])))
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction([OUTBOX,JOURNAL_META],'readwrite')
+    const meta=tx.objectStore(JOURNAL_META)
+    const name='chat:'+epoch
+    const read=meta.get(name)
+    read.onsuccess=()=>{
+      const previous=read.result || {}
+      if (!baseline) {
+        for (const row of rows) {
+          const key=JSON.stringify(row.key)
+          if (previous[key]!==keys[key]) enqueueJournalEvent(tx,epoch,'chat','put',row.key,row.value)
+        }
+        for (const key of Object.keys(previous)) if (!Object.hasOwn(keys,key)) enqueueJournalEvent(tx,epoch,'chat','delete',JSON.parse(key))
+      }
+      meta.put(keys,name)
+    }
+    tx.oncomplete=()=>resolve()
+    tx.onabort=()=>reject(tx.error || new Error('聊天原文增量未写入'))
+  })
+}
+
 async function flushBound(bridge,binding,db,epoch) {
   let written=0
   for (let pass=0;pass<8;pass++) {
@@ -180,7 +206,9 @@ export function flushFixedDirectory({bridge=memoryDirectoryBridge(),storage=glob
     const status=await bridge.status()
     if (!status?.bound || state.binding !== status.binding) return 0
     try {
-      const count=await flushBound(bridge,status.binding,db ?? await warmupLocalMemory(),state.epoch)
+      db ??= await warmupLocalMemory()
+      await recordChatJournal(db,state.epoch,readChat(storage))
+      const count=await flushBound(bridge,status.binding,db,state.epoch)
       if (count) saveStatus(storage,status.binding,{error:null})
       return count
     } catch(error) {
@@ -201,14 +229,25 @@ export function saveFixedDirectory({bridge=memoryDirectoryBridge(),storage=globa
     if (existing?.binding !== status.binding && existing && (await outboxBatch(db)).length) throw new Error('原目录还有待导出的日志，请先绑定原目录')
     const state=existing?.binding === status.binding ? existing : {binding:status.binding,epoch:crypto.randomUUID(),needsBaseline:true}
     if (!preUpgrade) storage.setItem(DIRECTORY_STATE_KEY,JSON.stringify(state))
+    const pending=storage.getItem(CHECKPOINT_KEY)
     try {
+      if (!preUpgrade && !state.needsBaseline) await recordChatJournal(db,state.epoch,readChat(storage))
       const {tables,chat,checkpoint}=await capturePrivateMemory(db,storage)
+      if (!preUpgrade && state.needsBaseline && !countData({tables,chat})) {
+        const anchor=names(await bridge.list(status.binding,'backups'),'last_verified')[0]
+        if (anchor) {
+          const prior=await parseFixedSnapshot(await bridge.read(status.binding,'backups/'+anchor)).catch(()=>null)
+          if (prior && countData(prior.payload)) throw new Error('当前库为空，固定目录已有数据，请先恢复')
+        }
+      }
       const snapshot=await createFixedSnapshot({tables,chat},{appVersion:appVersion(),createdAt:clock(),storageVersion:db.version,epoch:state.epoch,checkpoint})
       await writeSnapshot(bridge,status.binding,snapshot,{preUpgrade})
       saveStatus(storage,status.binding,{lastBackup:snapshot.createdAt,error:null})
       if (!preUpgrade) {
+        if (state.needsBaseline) await recordChatJournal(db,state.epoch,chat,true)
         if (state.needsBaseline) storage.setItem(DIRECTORY_STATE_KEY,JSON.stringify({...state,needsBaseline:false}))
         await flushBound(bridge,status.binding,db,state.epoch)
+        if (pending && storage.getItem(CHECKPOINT_KEY)===pending) storage.removeItem(CHECKPOINT_KEY)
       }
       return snapshot
     } catch(error) {
@@ -272,18 +311,39 @@ export async function findFixedRestore({bridge=memoryDirectoryBridge()}={}) {
   throw new Error('没有可恢复的校验通过备份。'+(failure?.message || ''))
 }
 
-function installFixedRows(db,payload,directory) {
+function installFixedRows(db,payload,directory,scopes) {
   return new Promise((resolve,reject)=>{
     const tx=db.transaction([...JOURNALED_TABLES,OUTBOX,JOURNAL_META],'readwrite')
+    let failure
     for (const name of JOURNALED_TABLES) {
       const store=tx.objectStore(name)
-      store.clear()
-      for (const row of payload.tables[name]) store.add(name === 'dreamJobs' && row.status === 'running' ? {...row,status:'queued',leaseUntil:0,retryAt:0} : row)
+      const cursor=store.openKeyCursor()
+      cursor.onsuccess=()=>{
+        const current=cursor.result
+        if (current) {
+          if (scopes.has(JSON.stringify(current.primaryKey.slice(0,4)))) store.delete(current.primaryKey)
+          current.continue()
+          return
+        }
+        for (const row of payload.tables[name]) store.add(name === 'dreamJobs' && row.status === 'running' ? {...row,status:'queued',leaseUntil:0,retryAt:0} : row)
+      }
     }
-    tx.objectStore(OUTBOX).clear()
+    const outbox=tx.objectStore(OUTBOX)
+    const pending=outbox.openCursor()
+    pending.onsuccess=()=>{
+      const event=pending.result
+      if(!event)return
+      if(!scopes.has(JSON.stringify(event.value.key.slice(0,4)))) {
+        failure=new Error('其他分区有尚未导出的变更，请先备份当前目录')
+        tx.abort()
+        return
+      }
+      event.delete()
+      event.continue()
+    }
     tx.objectStore(JOURNAL_META).put({chat:payload.chat,directory,committed:true},RESTORE_KEY)
     tx.oncomplete=()=>resolve()
-    tx.onabort=()=>reject(tx.error || new Error('恢复事务已回滚'))
+    tx.onabort=()=>reject(failure || tx.error || new Error('恢复事务已回滚'))
   })
 }
 
@@ -340,6 +400,15 @@ export async function resumeFixedRestore(storage=globalThis.localStorage,db) {
   return Boolean(pending)
 }
 
+function mergeRestoreChat(current,incoming,scopes) {
+  const nativeScope=(scope)=>scope[0]===MEMORY_PARTITION.workspaceId && scope[1]===MEMORY_PARTITION.userId && scope[3]===MEMORY_PARTITION.personaVersion
+  const people=new Set([...scopes.values()].filter(nativeScope).map(scope=>scope[2]))
+  const keep=object=>Object.fromEntries(Object.entries(object).filter(([person])=>!people.has(person)))
+  return {assistants:[...current.assistants.filter(row=>!people.has(row.id)),...incoming.assistants],
+    conversations:{...keep(current.conversations),...incoming.conversations},
+    activeConversationIds:{...keep(current.activeConversationIds),...incoming.activeConversationIds}}
+}
+
 export function applyFixedRestore(candidate,{bridge=memoryDirectoryBridge(),storage=globalThis.localStorage,db,verify}={}) {
   return serialized(async()=>{
     const latest=await findFixedRestore({bridge})
@@ -349,14 +418,16 @@ export function applyFixedRestore(candidate,{bridge=memoryDirectoryBridge(),stor
     if (verify && !verify()) throw new Error('聊天仍在写入，请稍后恢复')
     db ??= await warmupLocalMemory()
     if (verify && !verify()) throw new Error('聊天仍在写入，请稍后恢复')
+    const scopes=fixedPayloadScopes(latest.payload)
+    const payload={...latest.payload,chat:mergeRestoreChat(readChat(storage),latest.payload.chat,scopes)}
     const previous=Object.fromEntries([...Object.values(CHAT_KEYS),'ai-home.restorePending','ai-home.messages','ai-home.local.state'].map(key=>[key,storage.getItem(key)]))
     storage.setItem(FIXED_RESTORE_PENDING,'1')
     await pendingChat(db,'write',{previous})
     let rollback
     const state={binding:latest.binding,epoch:crypto.randomUUID(),needsBaseline:true}
     try {
-      rollback=writeRestoredChat(storage,latest.payload.chat)
-      await installFixedRows(db,latest.payload,state)
+      rollback=writeRestoredChat(storage,payload.chat)
+      await installFixedRows(db,payload,state,scopes)
     } catch(error) {
       rollback?.()
       await pendingChat(db,'clear')
@@ -401,9 +472,16 @@ export async function checkpointBeforeMemoryUpgrade({bridge=memoryDirectoryBridg
   } finally { db.close() }
 }
 
-export async function maintainFixedDirectory() {
-  const state=directoryState()
+export function scheduleFixedCheckpoint({storage=globalThis.localStorage,...options}={}) {
+  const state=directoryState(storage)
+  if (!state) return Promise.resolve(null)
+  storage.setItem(CHECKPOINT_KEY,state.epoch+':'+crypto.randomUUID())
+  return saveFixedDirectory({storage,...options})
+}
+
+export async function maintainFixedDirectory({storage=globalThis.localStorage,...options}={}) {
+  const state=directoryState(storage)
   if (!state) return 0
-  if (state.needsBaseline) return saveFixedDirectory()
-  return flushFixedDirectory()
+  if (state.needsBaseline || storage.getItem(CHECKPOINT_KEY)?.startsWith(state.epoch+':')) return saveFixedDirectory({storage,...options})
+  return flushFixedDirectory({storage,...options})
 }

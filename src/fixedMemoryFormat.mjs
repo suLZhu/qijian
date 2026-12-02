@@ -1,5 +1,5 @@
 import { JOURNALED_TABLES } from './memoryJournal.mjs'
-import { MEMORY_SCOPE, normalizeMemory } from './memorySchema.mjs'
+import { MEMORY_SCOPE, MEMORY_PARTITION, inMemoryPartition, memoryScope, normalizeMemory } from './memorySchema.mjs'
 import { normalizeEmotionState } from './emotionState.mjs'
 
 export const FIXED_MEMORY_SCHEMA = 1
@@ -41,9 +41,42 @@ export function validateJournalRow(table,row) {
   return row
 }
 
+export function fixedPayloadScopes(payload) {
+  const scopes=new Map()
+  const add=scope=>scopes.set(JSON.stringify(scope),scope)
+  for (const scope of payload.scopes || []) add(scope)
+  for (const row of Object.values(payload.tables).flat()) add(scopedKey(row).slice(0,4))
+  for (const person of [...payload.chat.assistants.map(row=>row.id),...Object.keys(payload.chat.conversations),...Object.keys(payload.chat.activeConversationIds)]) add(memoryScope(person))
+  return scopes
+}
+
+export function chatJournalRows(chat) {
+  const byId=new Map(chat.assistants.map(row=>[row.id,row]))
+  const people=new Set([...byId.keys(),...Object.keys(chat.conversations),...Object.keys(chat.activeConversationIds)])
+  return [...people].flatMap(person=>{
+    const scope=memoryScope(person)
+    const key=id=>[...scope,id]
+    return [
+      ...(byId.has(person) ? [{key:key('assistant'),value:byId.get(person)}] : []),
+      ...(chat.activeConversationIds[person] ? [{key:key('active'),value:chat.activeConversationIds[person]}] : []),
+      ...(chat.conversations[person] || []).map(session=>({key:key('session:'+session.id),value:session})),
+    ]
+  })
+}
+
+function validateChatEvent(event) {
+  const [workspace,user,person,persona,id]=event.key
+  if (workspace!==MEMORY_PARTITION.workspaceId || user!==MEMORY_PARTITION.userId || persona!==MEMORY_PARTITION.personaVersion) throw new Error('原文增量分区无效')
+  if (!(id==='assistant' || id==='active' || id.startsWith('session:') && id.length>8)) throw new Error('原文增量标识无效')
+  if (event.operation==='delete') return
+  const value=event.value
+  if (id==='assistant' && value?.id!==person || id==='active' && !identifier(value) || id.startsWith('session:') && value?.id!==id.slice(8)) throw new Error('原文增量记录无效')
+}
+
 export function validateFixedPayload(payload) {
   if (!object(payload?.tables) || !object(payload.chat) || !object(payload.chat.conversations) ||
       !object(payload.chat.activeConversationIds) || !Array.isArray(payload.chat.assistants)) throw new Error('备份缺少聊天原文或记忆表')
+  if (payload.scopes !== undefined && (!Array.isArray(payload.scopes) || payload.scopes.some(scope=>!Array.isArray(scope) || scope.length!==4 || !scope.every(safeKey)))) throw new Error('备份分区清单无效')
   for (const table of JOURNALED_TABLES) {
     const rows=payload.tables[table]
     if (!Array.isArray(rows)) throw new Error('备份缺少记忆表 '+table)
@@ -71,7 +104,7 @@ export function validateFixedPayload(payload) {
     if (!safeKey(person) || !Array.isArray(conversations)) throw new Error('聊天助手标识无效')
     const sessions=new Set()
     for (const session of conversations) {
-      if (!identifier(session?.id) || sessions.has(session.id) || !Array.isArray(session.messages) || typeof session.title !== 'string') throw new Error('会话结构无效')
+      if (!inMemoryPartition(session) || !identifier(session?.id) || sessions.has(session.id) || !Array.isArray(session.messages) || typeof session.title !== 'string') throw new Error('会话结构无效')
       sessions.add(session.id)
       const messages=new Set()
       for (const message of session.messages) {
@@ -119,20 +152,24 @@ export async function parseLogSegment(text,epoch) {
   return entries.map(line=>{
     const event=JSON.parse(line)
     if (event.epoch !== epoch || !identifier(event.id) || !Number.isSafeInteger(event.seq) || event.seq < 1 ||
-        !JOURNALED_TABLES.includes(event.table) || !['put','delete'].includes(event.operation) ||
+        !(event.table==='chat' || JOURNALED_TABLES.includes(event.table)) || !['put','delete'].includes(event.operation) ||
         !Array.isArray(event.key) || event.key.length !== 5 || !event.key.every(safeKey)) throw new Error('增量日志结构无效')
-    if (event.operation === 'put' && JSON.stringify(scopedKey(validateJournalRow(event.table,event.value))) !== JSON.stringify(event.key)) throw new Error('增量记录分区不一致')
+    if (event.table==='chat') validateChatEvent(event)
+    else if (event.operation === 'put' && JSON.stringify(scopedKey(validateJournalRow(event.table,event.value))) !== JSON.stringify(event.key)) throw new Error('增量记录分区不一致')
     return event
   })
 }
 
 export function replayFixedLogs(snapshot,events) {
   const maps=Object.fromEntries(JOURNALED_TABLES.map(name=>[name,new Map(snapshot.payload.tables[name].map(row=>[JSON.stringify(scopedKey(row)),row]))]))
+  const scopes=fixedPayloadScopes(snapshot.payload)
+  maps.chat=new Map(chatJournalRows(snapshot.payload.chat).map(row=>[JSON.stringify(row.key),row.value]))
   let last=snapshot.checkpoint
   let prior
   for (const event of events.filter(event=>event.seq>snapshot.checkpoint).sort((a,b)=>a.seq-b.seq)) {
     if (event.seq === last && prior && JSON.stringify(event) === JSON.stringify(prior)) continue
     if (event.seq !== last+1) throw new Error('增量日志缺失或重复冲突，已停止恢复')
+    if (event.table!=='chat') scopes.set(JSON.stringify(event.key.slice(0,4)),event.key.slice(0,4))
     const map=maps[event.table]
     const key=JSON.stringify(event.key)
     if (event.operation === 'delete') map.delete(key)
@@ -140,5 +177,14 @@ export function replayFixedLogs(snapshot,events) {
     prior=event
     last=event.seq
   }
-  return validateFixedPayload({...snapshot.payload,tables:Object.fromEntries(Object.entries(maps).map(([name,map])=>[name,[...map.values()]]))})
+  const chat={assistants:[],conversations:Object.create(null),activeConversationIds:Object.create(null)}
+  for (const [key,value] of maps.chat) {
+    const [,,person,,id]=JSON.parse(key)
+    if (id==='assistant') chat.assistants.push(value)
+    else if (id==='active') chat.activeConversationIds[person]=value
+    else (chat.conversations[person] ||= []).push(value)
+  }
+  for (const row of snapshot.payload.chat.assistants) if (!chat.assistants.some(item=>item.id===row.id)) scopes.set(JSON.stringify(memoryScope(row.id)),memoryScope(row.id))
+  delete maps.chat
+  return validateFixedPayload({chat,scopes:[...scopes.values()],tables:Object.fromEntries(Object.entries(maps).map(([name,map])=>[name,[...map.values()]]))})
 }

@@ -132,3 +132,25 @@ test('同一记忆编号在工作区、用户、助手、人格版本间分别�
     }
   } finally { db.close(); await clean() }
 })
+
+test('大量旧 IndexedDB 记录按游标复制并逐助手对账，重开后数量保持一致',async()=>{
+  await clean()
+  const rows=Array.from({length:2400},(_,index)=>({
+    ...(index%2 ? a : b),id:'migration-volume-'+index,
+    content:'原始记录'.repeat(200),embedding:Array.from({length:96},(_,dimension)=>index+dimension),
+  }))
+  await seedPreviousDatabase(rows)
+  const first=await openMemoryDatabase(indexedDB)
+  try {
+    assert.equal((await listMemoryDatabase(first,a.person)).length,1200)
+    assert.equal((await listMemoryDatabase(first,b.person)).length,1200)
+    const audit=await new Promise(resolve=>{
+      const request=first.transaction('metadata').objectStore('metadata').get('items-migration-v1')
+      request.onsuccess=()=>resolve(request.result)
+    })
+    assert.deepEqual([audit.sourceCount,audit.targetCount],[2400,2400])
+  } finally {first.close()}
+  const reopened=await openMemoryDatabase(indexedDB)
+  try { assert.equal((await memoryTransaction(undefined,undefined,reopened)).length,2400) }
+  finally {reopened.close();await clean()}
+})

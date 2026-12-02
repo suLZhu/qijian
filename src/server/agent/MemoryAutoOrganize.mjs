@@ -148,7 +148,7 @@ export function collectNewMaterialFromState(state, person, { since = '' } = {}) 
     const title = String(conversation.title || '未命名会话').slice(0, 60)
     const recent = [] // 每段会话只保留最新 N 条，避免长会话把内存撑爆
     for (const message of conversation.messages) {
-      if (!message || !['user', 'assistant'].includes(message.role)) continue
+      if (!message || message.nonFactual || !['user', 'assistant'].includes(message.role)) continue
       const content = typeof message.content === 'string' ? message.content.trim() : ''
       if (!content) continue
       const at = Date.parse(message.at || '') || convMs

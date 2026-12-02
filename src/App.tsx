@@ -1,10 +1,10 @@
-import { maintainFixedDirectory, saveFixedDirectory } from './fixedMemoryDirectory.mjs'
+import { maintainFixedDirectory, saveFixedDirectory, scheduleFixedCheckpoint } from './fixedMemoryDirectory.mjs'
 import { DreamPanel } from './DreamPanel'
 import { DREAM_UPDATED, runDreamJob } from './dreamRunner.mjs'
 import { collectDreamEvidence, isDreamQuery, proceduralContext } from './dreamRules.mjs'
 import { readDreamDashboard } from './dreamStore.mjs'
 import { classifyTurnEmotion } from './emotionState.mjs'
-import { EMOTION_UPDATED, readLatestEmotion, saveTurnEmotion } from './emotionStore.mjs'
+import { EMOTION_UPDATED, isCurrentEmotionReply, readLatestEmotion, saveTurnEmotion } from './emotionStore.mjs'
 import { readChatAttachment } from './chatAttachment'
 const HearingSettings = lazy(() => import('./HearingSettings').then(module => ({ default: module.HearingSettings })))
 const UsageStats = lazy(() => import('./UsageStats').then(module => ({ default: module.UsageStats })))
@@ -356,6 +356,7 @@ export default function App() {
   const [assistants, setAssistants] = useState<AssistantRecord[]>(() => applyDefaultDisplayNames(read<AssistantRecord[]>('ai-home.assistants', LEGACY_ASSISTANTS.map(a => ({...a, createdAt:'1970-01-01T00:00:00.000Z'})))))
   const displayName = (id: Person) => assistants.find(a => a.id === id)?.name || DEFAULT_DISPLAY_NAMES[id] || id
   const emotionTurnOrder = useRef(0)
+  const pendingEmotions = useRef(new Map<string,number>())
   const [person, setPerson] = useState<Person>(() => assistants[0]?.id || YWX)
   const [chatOpen, setChatOpen] = useState(false)
   const [openChatSignal, setOpenChatSignal] = useState(0)
@@ -664,7 +665,7 @@ export default function App() {
       if (Object.values(sendingScopes).some(Boolean)) { bridge.completeUpdateBackup(false, '助手正在生成，请结束后再更新'); return }
       if (!latestSnapshot.current) { bridge.completeUpdateBackup(false, '应用数据尚未准备好，请稍后重试'); return }
       const snapshot = latestSnapshot.current
-      void saveFixedDirectory({preUpgrade:true}).then(()=>savePreUpdateBackup(assistants.map(a=>a.id), {requiredState:snapshot,verify:()=>latestSnapshot.current===snapshot && Object.keys(sendAbortRef.current).length===0})).then(
+      void (isLocalMode() ? saveFixedDirectory({preUpgrade:true}) : Promise.resolve()).then(()=>savePreUpdateBackup(assistants.map(a=>a.id), {requiredState:snapshot,verify:()=>latestSnapshot.current===snapshot && Object.keys(sendAbortRef.current).length===0})).then(
         () => bridge.completeUpdateBackup(true, ''),
         (error:unknown) => bridge.completeUpdateBackup(false, error instanceof Error ? error.message : '备份失败'),
       )
@@ -1370,12 +1371,14 @@ export default function App() {
     const attachmentLabel = attachments.length ? '\n[附件：'+attachments.map(a=>a.name).join('、')+']' : ''
     // 气泡里只显示用户输入的文字；动态时间上下文由服务端在每次模型请求前
     // 实时生成并作为独立 system 消息注入，前端不再附带任何本地上下文。
-    const asksForDream = isLocalMode() && isDreamQuery(text)
+    const asksForDream = isLocalMode() && !options.agent && isDreamQuery(text)
     const userMessage: ChatMessage = {nonFactual:asksForDream || undefined,id:pendingUserId || crypto.randomUUID(),at:new Date().toISOString(),role:'user',content:text,attachments:attachments.map(a=>({...a,preview:a.preview||a.dataUrl,dataUrl:undefined}))}
     // 工具调用事件绑定：一次 send() = 一个 runId；助手消息带 id，调用卡片按 messageId 挂到消息下方。
     // 重新生成复用原回复的 id：流式回写天然落在同一条消息上（= 覆盖旧回复，不新增第二版）。
     const regen = options.regenerate || null
     const assistantMessageId = regen ? regen.replaceId : pendingReplyId || crypto.randomUUID()
+    const emotionKey=JSON.stringify([target,sendConversationId,assistantMessageId])
+    pendingEmotions.current.delete(emotionKey)
     const toolRunId = options.agent?.id || crypto.randomUUID()
     const toolConversationId = sendConversationId
     const abortController = new AbortController()
@@ -2010,9 +2013,10 @@ export default function App() {
         conversationId:sendConversationId, text:answer, at:Date.now(),
       });genDebug('conversation_write_completed',{person:target,conversationId:sendConversationId,messageId:assistantMessageId})}
       lastDreamActivity.current[target]=Date.now()
-      if (answer.trim() && sendConversationId && isLocalMode()) {
+      if (answer.trim() && sendConversationId && isLocalMode() && !asksForDream && !options.agent) {
         const turnOrder = Math.max(Date.now(),emotionTurnOrder.current+1)
         emotionTurnOrder.current = turnOrder
+        pendingEmotions.current.set(emotionKey,turnOrder)
         const controller = new AbortController()
         const timeout = window.setTimeout(()=>controller.abort(),15000)
         void classifyTurnEmotion({userText:text,assistantText:answer,signal:controller.signal,
@@ -2027,11 +2031,15 @@ export default function App() {
             return requestAuxiliaryModel(target,body,undefined,'即时情绪标注',signal)
           },
         }).then(async state=>{
-          if (!state || !isLocalMode() || !conversationsRef.current[target]?.some(conversation=>conversation.id === sendConversationId && conversation.messages.some(message=>message.id === assistantMessageId))) return
+          if (!state || !isLocalMode() || pendingEmotions.current.get(emotionKey)!==turnOrder ||
+              !isCurrentEmotionReply(conversationsRef.current[target] || [],sendConversationId,assistantMessageId,answer)) return
           if (await saveTurnEmotion({assistantId:target,sessionId:sendConversationId,assistantMessageId,turnOrder,state})) {
             window.dispatchEvent(new CustomEvent(EMOTION_UPDATED,{detail:target}))
           }
-        }).catch(()=>{}).finally(()=>window.clearTimeout(timeout))
+        }).catch(()=>{}).finally(()=>{
+          window.clearTimeout(timeout)
+          if(pendingEmotions.current.get(emotionKey)===turnOrder)pendingEmotions.current.delete(emotionKey)
+        })
       }
       options.agent?.onResult({ answer, usage: finalUsage, model: activeModel.model, rounds: usageRounds.length, toolCalls: agentToolCalls })
       if(answer)options.onAnswer?.(answer)
@@ -2234,7 +2242,7 @@ export default function App() {
         },
         readCurrentEvidence:()=>isLocalMode() ? collectDreamEvidence(conversationsRef.current[target] || []) : [],
       })
-      if (result?.status==='success') void saveFixedDirectory().catch(()=>{})
+      if (result?.status==='success') void scheduleFixedCheckpoint().catch(()=>{})
       if (result) genDebug('dream_job',{assistantId:target,...result})
       return result
     } finally {
@@ -2594,7 +2602,7 @@ export default function App() {
       if(section==='记忆管理') return <MemoryPanel key={target} person={target} personLabel={displayName(target)} personMessages={messages[target]||[]} sourceConversations={conversations[target]||[]}
         modelOptions={vendors.filter(v=>v.enabled!==false).flatMap(v=>v.models.map(m=>({vendorId:v.id,model:m.id,label:v.name+' · '+m.name})))}
         onDream={()=>runAssistantDream(target)}
-        canRestoreFixed={()=>isLocalMode() && !Object.keys(sendAbortRef.current).length && !dreamActive.current.size}
+        canRestoreFixed={()=>isLocalMode() && !Object.keys(sendAbortRef.current).length && !dreamActive.current.size && !pendingEmotions.current.size}
         onRunOrganize={cfg=>runLocalOrganize({person:target,conversationId:activeConversationIds[target]||'',messages:messages[target]||[],cfg,requestChat:body=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'记忆整理'),embedTarget:embeddingTarget(vendors,readMemoryModels(target).embed)})}
         onTidyMemories={records=>tidyMemoryLibrary({person:target,records,autoConfirm:readLocalAuto(target).autoConfirm,requestChat:body=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'记忆整理')})}/>
       if(section==='信息注入') return <><TimeZoneSettings timeZone={timeZone} setTimeZone={setTimeZone}/><SettingsInjection/></>

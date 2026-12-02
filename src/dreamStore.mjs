@@ -34,8 +34,8 @@ export async function dreamTransaction(person, names, operation, db, partition) 
   })
 }
 
-export async function readDreamDashboard(person, db) {
-  const rows=await dreamTransaction(person,DREAM_TABLES,undefined,db)
+export async function readDreamDashboard(person, db, partition) {
+  const rows=await dreamTransaction(person,DREAM_TABLES,undefined,db,partition)
   return {
     jobs:rows.dreamJobs.sort((a,b)=>b.updatedAt-a.updatedAt).slice(0,12),
     notes:rows.dreamNotes.filter(note=>note.nonFactual === true).sort((a,b)=>b.createdAt-a.createdAt).slice(0,20),
@@ -44,7 +44,7 @@ export async function readDreamDashboard(person, db) {
   }
 }
 
-export async function claimDreamJob(person, {id,owner,now,manual=false}, db) {
+export async function claimDreamJob(person, {id,owner,now,manual=false}, db, partition) {
   return dreamTransaction(person,['dreamJobs'],(rows,tables,scope)=>{
     if (rows.dreamJobs.some(row=>row.status === 'running' && row.leaseUntil > now)) return null
     const pending=rows.dreamJobs.filter(row=>row.status !== 'success').sort((a,b)=>a.createdAt-b.createdAt)[0]
@@ -55,20 +55,22 @@ export async function claimDreamJob(person, {id,owner,now,manual=false}, db) {
       attempts:(existing?.attempts || 0)+1,leaseUntil:now+120000}
     tables.dreamJobs.put(job)
     return job
-  },db)
+  },db,partition)
 }
 
-export async function queueDreamJob(person,job,{reason,now,retryAt},db) {
+export async function queueDreamJob(person,job,{reason,now,retryAt},db,partition) {
   return dreamTransaction(person,['dreamJobs'],(rows,tables)=>{
     const stored=rows.dreamJobs.find(row=>row.id === job.id)
     if (stored?.owner !== job.owner || stored.status !== 'running') return false
     tables.dreamJobs.put({...stored,status:'queued',mode:'offline',reason,updatedAt:now,retryAt})
     return true
-  },db)
+  },db,partition)
 }
 
 function itemEvidence(item) {
-  return new Set([item.source?.startMessageId,item.source?.endMessageId,...(item.sourceMessageIds || []),...(item.evidenceMessageIds || [])].filter(Boolean))
+  const sessionId=item.source?.sessionId || item.sourceConversationId
+  const refs=sessionId ? [item.source?.startMessageId,item.source?.endMessageId,...(item.sourceMessageIds || [])].filter(Boolean).map(id=>({sessionId,id})) : []
+  return [...new Map([...refs,...(item.evidenceRefs || [])].map(ref=>[JSON.stringify([ref.sessionId,ref.id]),ref])).values()]
 }
 
 function applyConsolidation(proposals,items,table,relations,scope,evidence,similarity,now) {
@@ -79,7 +81,7 @@ function applyConsolidation(proposals,items,table,relations,scope,evidence,simil
     const left=byId.get(proposal?.targetId), right=byId.get(proposal?.sourceId)
     if (!left || !right || left.id === right.id || used.has(left.id) || used.has(right.id)) continue
     const refs=validateEvidence(proposal.evidenceMessageIds,evidence)
-    if (!refs || ![left,right].every(item=>refs.some(ref=>itemEvidence(item).has(ref.id)))) continue
+    if (!refs || ![left,right].every(item=>itemEvidence(item).some(anchor=>refs.some(ref=>ref.id===anchor.id && ref.sessionId===anchor.sessionId)))) continue
     const confidence=proposal.confidence
     if (typeof confidence !== 'number' || !Number.isFinite(confidence) || confidence < 0 || confidence > 1) continue
     const score=similarity(left,right)
@@ -93,7 +95,8 @@ function applyConsolidation(proposals,items,table,relations,scope,evidence,simil
     const rightTime=Date.parse(right.source?.occurredAt || right.occurredAt) || 0
     const supported=leftTime === rightTime ? (proposal.keep === 'target' ? left : right) : leftTime > rightTime ? left : right
     const state=reviseMemory(left,{...left,content:supported.content,updatedAt:at,
-      evidenceMessageIds:[...new Set([...itemEvidence(left),...itemEvidence(right)])],
+      evidenceRefs:[...itemEvidence(left),...itemEvidence(right)],
+      evidenceMessageIds:[...new Set([...itemEvidence(left),...itemEvidence(right)].map(ref=>ref.id))],
     },'dream-merge',at)
     const revision={state:left.currentState,reason:'dream-merge',changedAt:at,evidenceMessageIds}
     const history=state.history.length === left.history.length ? [...state.history,revision] : [...state.history.slice(0,-1),revision]
@@ -154,7 +157,7 @@ function applySummaries(proposals, rows, table, scope, evidence, now, jobId, emo
     const row=normalizeMemory({...scope,person:scope.assistantId,id:crypto.randomUUID(),title,content,lifecycle:'candidate',
       scope:'private',category:'其他',createdBy:'model',createdAt:at,updatedAt:at,recallCount:0,
       idempotencyKey:jobId,writeOrdinal:ordinal,
-      sourceConversationId:source[0].sessionId,sourceMessageIds:source.map(ref=>ref.id),evidenceMessageIds:refs.map(ref=>ref.id),
+      sourceConversationId:source[0].sessionId,sourceMessageIds:source.map(ref=>ref.id),evidenceMessageIds:refs.map(ref=>ref.id),evidenceRefs:refs.map(({sessionId,id})=>({sessionId,id})),
       occurredAt:source.at(-1).at,
       ...(linked ? {emotionTurnId:linked} : {}),...(emotion ? {emotion} : {}),
     })
@@ -165,7 +168,7 @@ function applySummaries(proposals, rows, table, scope, evidence, now, jobId, emo
   return count
 }
 
-export async function completeDreamJob(person,job,{facts,dream,mode,reason,evidence,similarity,snapshot,now},db) {
+export async function completeDreamJob(person,job,{facts,dream,mode,reason,evidence,similarity,snapshot,now},db,partition) {
   return dreamTransaction(person,['items','memoryControls','emotionStates',...DREAM_TABLES],(rows,tables,scope)=>{
     const stored=rows.dreamJobs.find(row=>row.id === job.id)
     if (stored?.owner !== job.owner || stored.status !== 'running') return false
@@ -187,10 +190,10 @@ export async function completeDreamJob(person,job,{facts,dream,mode,reason,evide
     })
     tables.dreamJobs.put({...stored,status:'success',mode,reason,updatedAt:now,counts,traitCount,summaryCount,dreamSaved:!!note})
     return true
-  },db)
+  },db,partition)
 }
 
-export async function editDreamTrait(person, {id,subject,action,statement}, db) {
+export async function editDreamTrait(person, {id,subject,action,statement}, db, partition) {
   if (!Object.hasOwn(stores,subject) || !['confirm','correct','delete'].includes(action)) return false
   const name=stores[subject]
   return dreamTransaction(person,[name],(rows,tables)=>{
@@ -208,7 +211,7 @@ export async function editDreamTrait(person, {id,subject,action,statement}, db) 
       table.add(replacement)
     }
     return true
-  },db)
+  },db,partition)
 }
 
 export async function restoreDreamData(data, db) {

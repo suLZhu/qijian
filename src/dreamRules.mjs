@@ -1,18 +1,20 @@
+import { MEMORY_PARTITION, inMemoryPartition } from './memorySchema.mjs'
 export const DREAM_IDLE_MS = 90000
 export const DREAM_PERIOD_MS = 6 * 3600000
 export const DREAM_RETRY_MS = 60000
 export const TRAIT_SUBJECTS = ['user','assistant','relationship']
 export const TRAIT_KINDS = ['routine','preference','boundary','concern','indirect','growth','procedure']
-export const EXPLICIT_BOUNDARY = /不要|不想|不愿|不同意|不可以|不许|不能|不接受|没同意|别|拒绝|停止|隐私|安全|边界|不授权|离开我|\b(?:no|stop|do not|don't|refuse|private|unsafe)\b/iu
+export const EXPLICIT_BOUNDARY = /不要|不想|不愿|不同意|不可以|不许|不能|不行|不接受|放开我|到此为止|没同意|别|拒绝|停止|隐私|安全|边界|不授权|离开我|\b(?:no|stop|do not|don't|refuse|private|unsafe)\b/iu
 
 export function consolidationDecision(similarity, confidence) {
   const score = Math.min(similarity, confidence)
   return score > 0.9 ? 'merge' : score >= 0.7 ? 'observe' : 'link'
 }
 
-export function collectDreamEvidence(conversations, limit = 100) {
+export function collectDreamEvidence(conversations, limit = 100, partition=MEMORY_PARTITION) {
   const rows = []
   for (const session of conversations || []) {
+    if (!inMemoryPartition(session,partition)) continue
     for (const message of session.messages || []) {
       if (message.nonFactual || !message.id || !['user','assistant'].includes(message.role) || !message.content?.trim()) continue
       rows.push({id:message.id,sessionId:session.id,role:message.role,content:message.content.trim().slice(0,300),at:message.at || session.updatedAt || ''})

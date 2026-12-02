@@ -25,22 +25,39 @@ export function openMemoryDatabase(indexed = globalThis.indexedDB) {
         db.createObjectStore('memoryControls', {keyPath:[...MEMORY_SCOPE,'id']})
         const metadata = db.objectStoreNames.contains('metadata') ? tx.objectStore('metadata') : db.createObjectStore('metadata')
         if (db.objectStoreNames.contains('records')) {
-          const copy = tx.objectStore('records').getAll()
-          copy.onsuccess = () => {
-            try {
-              const perAssistant = Object.create(null)
-              for (const row of copy.result) {
-                items.add(normalizeMemory(row))
-                perAssistant[row.person] = (perAssistant[row.person] || 0) + 1
+          const perAssistant=Object.create(null)
+          const counts=new Map()
+          let sourceCount=0
+          const copy=tx.objectStore('records').openCursor()
+          copy.onsuccess=()=>{
+            const cursor=copy.result
+            if (cursor) {
+              try {
+                const row=normalizeMemory(cursor.value)
+                items.add(row)
+                const scoped=MEMORY_SCOPE.map(field=>row[field])
+                const key=JSON.stringify(scoped)
+                counts.set(key,(counts.get(key) || 0)+1)
+                perAssistant[row.assistantId]=(perAssistant[row.assistantId] || 0)+1
+                sourceCount++
+                cursor.continue()
+              } catch { tx.abort() }
+              return
+            }
+            const verify=items.count()
+            verify.onsuccess=()=>{
+              if (verify.result!==sourceCount) {tx.abort();return}
+              let remaining=counts.size
+              const finish=()=>metadata.put({sourceCount,targetCount:verify.result,perAssistant,completedAt:new Date().toISOString()},'items-migration-v1')
+              if (!remaining) {finish();return}
+              for (const [key,expected] of counts) {
+                const count=items.index('scope').count(JSON.parse(key))
+                count.onsuccess=()=>{
+                  if (count.result!==expected) {tx.abort();return}
+                  if (!--remaining) finish()
+                }
               }
-              const check = items.getAll()
-              check.onsuccess = () => {
-                const actual = Object.create(null)
-                for (const row of check.result) actual[row.assistantId] = (actual[row.assistantId] || 0) + 1
-                if (check.result.length !== copy.result.length || Object.keys(perAssistant).some(key => perAssistant[key] !== actual[key])) { tx.abort(); return }
-                metadata.put({sourceCount:copy.result.length,targetCount:check.result.length,perAssistant,completedAt:new Date().toISOString()},'items-migration-v1')
-              }
-            } catch { tx.abort() }
+            }
           }
         }
       }

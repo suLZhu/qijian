@@ -14,15 +14,17 @@ export function journalStores(names,storage=globalThis.localStorage) {
   return directoryState(storage) ? [...new Set([...names,OUTBOX,JOURNAL_META])] : names
 }
 
+export function enqueueJournalEvent(tx,epoch,table,operation,key,value) {
+  const add=tx.objectStore(OUTBOX).add({epoch,id:crypto.randomUUID(),at:new Date().toISOString(),table,operation,key,value})
+  add.onsuccess=()=>tx.objectStore(JOURNAL_META).put(add.result,'head')
+}
+
 export function journalStore(tx,name,storage=globalThis.localStorage) {
   const table=tx.objectStore(name)
   if (!tx.objectStoreNames.contains(OUTBOX) || !JOURNALED_TABLES.includes(name)) return table
   const state=directoryState(storage)
   if (!state) return table
-  const append=(operation,key,value)=>{
-    const add=tx.objectStore(OUTBOX).add({epoch:state.epoch,id:crypto.randomUUID(),at:new Date().toISOString(),table:name,operation,key,value})
-    add.onsuccess=()=>tx.objectStore(JOURNAL_META).put(add.result,'head')
-  }
+  const append=(operation,key,value)=>enqueueJournalEvent(tx,state.epoch,name,operation,key,value)
   return new Proxy(table,{
     get(target,property) {
       if (property === 'add' || property === 'put') return value=>{

@@ -35,3 +35,12 @@ test('兼容旧备份模式推断，同模式不改写数据',()=>{
  const local={'ai-home.apiBaseOverride':'https://same.example'}
  assert.deepEqual(prepareBackupStorage({data:{storageMode:'server',server:{}}},'full',local,false).local,local)
 })
+
+test('迁往旧服务器时拒绝丢失虚构、回收站与人格分区状态',()=>{
+  const person='assistant-test'
+  const base={person,id:'00000000-0000-4000-8000-000000000199',title:'记忆',content:'内容',scope:'private',lifecycle:'active'}
+  for (const extra of [{nonFactual:true},{deletedAt:'2026-01-02'},{supersededBy:'new'},{personaVersion:'2'}]) {
+    const local={'ai-home.local.memoryRecords':JSON.stringify([{...base,...extra}])}
+    assert.throws(()=>prepareBackupStorage({data:{storageMode:'local'}},'memory',local,false),/无法保留/)
+  }
+})

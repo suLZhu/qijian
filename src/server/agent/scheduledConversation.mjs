@@ -28,7 +28,7 @@ export function scheduledConversationContext(state, person, conversation) {
     .filter(value => typeof value === 'string' && value.trim())
     .map(value => value.slice(0, 4000)).join('\n\n')
   const history = (Array.isArray(conversation?.messages) ? conversation.messages : [])
-    .filter(message => (message?.role === 'user' || message?.role === 'assistant') && typeof message.content === 'string' && message.content.trim())
+    .filter(message => !message?.nonFactual && (message?.role === 'user' || message?.role === 'assistant') && typeof message.content === 'string' && message.content.trim())
     .slice(-12)
     .map(message => ({ role: message.role, content: message.content.slice(0, 1200) }))
   return profile ? [{ role: 'system', content: '【助手与用户设定】\n' + profile }, ...history] : history

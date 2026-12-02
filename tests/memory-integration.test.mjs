@@ -169,3 +169,11 @@ test('多通道遵守配额、去重和预算，冷却降权后仍可被明确�
   assert.equal(selected.channel,'facts')
   assert.equal(recordMemoryRecall(cooled,now).wakeCount,1)
 })
+
+test('同助手同会话编号在不同人格下只显示匹配的原文',()=>{
+  const base={id:'source',messages:[{id:'m1',role:'user',content:'默认原文'}]}
+  const other={...base,personaVersion:'2',messages:[{id:'m1',role:'user',content:'人格二原文'}]}
+  const record={person:'first',sourceConversationId:'source',sourceMessageIds:['m1'],personaVersion:'2'}
+  assert.equal(memorySourceWindow(record,'first',[base,other]).messages[0].content,'人格二原文')
+  assert.equal(memorySourceWindow(record,'first',[base]),null)
+})

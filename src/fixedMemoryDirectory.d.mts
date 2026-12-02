@@ -10,3 +10,4 @@ export function saveFixedDirectory(options?:{manual?:boolean;preUpgrade?:boolean
 export function maintainFixedDirectory():Promise<unknown>
 export function resumeFixedRestore():Promise<boolean>
 export function checkpointBeforeMemoryUpgrade():Promise<void>
+export function scheduleFixedCheckpoint():Promise<unknown>

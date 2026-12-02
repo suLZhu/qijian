@@ -169,3 +169,31 @@ test('模型运行期间删除或编辑原话时拒绝写入这条证据及文�
   assert.deepEqual(await memoryTransaction(person),[])
   assert.deepEqual((await readDreamDashboard(person)).notes,[])
 })
+
+test('事实画像提炼使用精确分区和来源回合的主次情绪，梦境上下文不会作为证据',async()=>{
+  const {saveTurnEmotion}=await import('../src/emotionStore.mjs')
+  const person='emotion-evidence'
+  const partition={workspaceId:'work-two',userId:'user-two',personaVersion:'2'}
+  const state={primaryEmotion:'戏谑',secondaryEmotion:'妒意',emotionIntensity:4,innerPhrase:'想靠近你'}
+  await saveTurnEmotion({assistantId:person,sessionId:'second',assistantMessageId:'a1',turnOrder:1,state,partition})
+  await saveTurnEmotion({assistantId:person,sessionId:'second',assistantMessageId:'a1',turnOrder:2,state:{...state,primaryEmotion:'思念'}})
+  const ref={id:'a1',role:'assistant',content:'这是当前文案',at:date}
+  let sent
+  await runDreamJob({person,partition,conversations:[...conversations,{...partition,id:'second',messages:[ref,{...ref,id:'fiction-two',nonFactual:true}]}],
+    request:async(body,slot,trigger)=>{
+      if(trigger.includes('文学'))return model(dream)
+      sent=JSON.parse(body.messages[1].content)
+      return model(facts)
+    },manual:true,now:()=>now})
+  assert.deepEqual(sent.evidence,[{id:'a1',sessionId:'second',role:'assistant',content:ref.content,at:date,emotion:{primaryEmotion:'戏谑',secondaryEmotion:'妒意',intensity:4}}])
+  assert.equal((await readDreamDashboard(person)).jobs.length,0)
+  assert.equal((await readDreamDashboard(person,undefined,partition)).notes.length,1)
+})
+
+test('服务端自动记忆和定时聊天上下文均排除已标记的文学回顾',async()=>{
+  const {collectNewMaterialFromState}=await import('../src/server/agent/MemoryAutoOrganize.mjs')
+  const {scheduledConversationContext}=await import('../src/server/agent/scheduledConversation.mjs')
+  const person='assistant-factual'
+  assert.ok(collectNewMaterialFromState({conversations:{[person]:conversations}},person).messages.every(row=>!row.content.includes('大海')))
+  assert.ok(scheduledConversationContext({},person,conversations[0]).every(row=>!row.content.includes('大海')))
+})

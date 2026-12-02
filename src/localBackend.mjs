@@ -1,5 +1,5 @@
 import { emotionTurnId } from './emotionStore.mjs'
-import { memoryIdempotencyKey, memoryKey, normalizeMemory, reviseMemory } from './memorySchema.mjs'
+import { inMemoryPartition, memoryIdempotencyKey, memoryKey, normalizeMemory, reviseMemory } from './memorySchema.mjs'
 import { eligibleForRecall, recordMemoryRecall, softArchiveMemory, tierForMemory } from './memoryActivity.mjs'
 import { memoryMigrationAudit, memoryTransaction } from './memoryDatabase.mjs'
 import { normalizeMcpHeaders } from './mcpCredentials.mjs'
@@ -241,7 +241,7 @@ function searchLocalMemory({ person, query, exclude, limit = 5 }) {
     if (toAssistantId(rawKey) !== person) continue
     const list = Array.isArray(convs[rawKey]) ? convs[rawKey] : []
     for (const conversation of list) {
-      if (!conversation || conversation.id === exclude || !Array.isArray(conversation.messages)) continue
+      if (!conversation || !inMemoryPartition(conversation) || conversation.id === exclude || !Array.isArray(conversation.messages)) continue
       const title = String(conversation.title || '未命名会话').slice(0, 120)
       conversation.messages.forEach((message, index) => {
         if (!message || message.nonFactual || (message.role !== 'user' && message.role !== 'assistant')) return

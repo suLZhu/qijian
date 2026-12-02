@@ -2,6 +2,9 @@ export const MEMORY_PARTITION = Object.freeze({workspaceId:'local', userId:'loca
 export const MEMORY_SCOPE = ['workspaceId','userId','assistantId','personaVersion']
 export const memoryScope = (assistantId, partition = MEMORY_PARTITION) =>
   [partition.workspaceId, partition.userId, assistantId, partition.personaVersion]
+export function inMemoryPartition(value,partition=MEMORY_PARTITION) {
+  return Object.keys(MEMORY_PARTITION).every(key=>(value?.[key] ?? MEMORY_PARTITION[key])===partition[key])
+}
 export const memoryKey = record => [...MEMORY_SCOPE.map(key => record[key]), record.id]
 
 export function memoryIdempotencyKey(sessionId, assistantMessageId, taskType) {

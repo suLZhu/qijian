@@ -112,3 +112,19 @@ export async function restoreTurnEmotions(rows, db) {
     else store.delete(key)
   })
 }
+
+export function isCurrentEmotionReply(conversations, sessionId, messageId, answer) {
+  const reply=conversations.find(conversation=>conversation.id === sessionId)?.messages.find(message=>message.id === messageId)
+  return reply?.role === 'assistant' && !reply.nonFactual && reply.content === answer
+}
+
+export async function readScopedTurnEmotions(assistantId, db, partition) {
+  db ??= await warmupLocalMemory()
+  const scope=memoryScope(assistantId,partition)
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('emotionStates')
+    const read=tx.objectStore('emotionStates').index('scopeByTurn').getAll(IDBKeyRange.bound([...scope,0],[...scope,Number.MAX_SAFE_INTEGER]))
+    tx.oncomplete=()=>resolve(read.result)
+    tx.onabort=()=>reject(tx.error || new Error('读取情绪证据失败'))
+  })
+}

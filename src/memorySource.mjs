@@ -1,7 +1,9 @@
+import { inMemoryPartition, MEMORY_PARTITION } from './memorySchema.mjs'
 export function memorySourceWindow(record, person, conversations, before = 1, after = 1, limit = 6) {
   const sessionId = record.source?.sessionId || record.sourceConversationId
   if ((record.assistantId ?? record.person) !== person || !sessionId) return null
-  const conversation = conversations.find(item => item.id === sessionId)
+  const partition=Object.fromEntries(Object.entries(MEMORY_PARTITION).map(([key,value])=>[key,record[key] ?? value]))
+  const conversation = conversations.find(item => item.id === sessionId && inMemoryPartition(item,partition))
   const ids = new Set([record.source?.startMessageId,record.source?.endMessageId,...(record.sourceMessageIds || [])].filter(Boolean))
   if (!conversation || !ids.size) return null
   const messages = conversation.messages.filter(message=>!message.nonFactual)
