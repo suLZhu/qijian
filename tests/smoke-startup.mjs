@@ -139,8 +139,16 @@ try {
   assert.equal(await page.$eval(translate,el=>el.checkVisibility({contentVisibilityAuto:true,visibilityProperty:true})),false)
   await page.click('.qj-chat details.reasoning > summary')
   await page.waitForFunction(selector=>document.querySelector(selector)?.checkVisibility({contentVisibilityAuto:true,visibilityProperty:true}),{},translate)
-  assert(await page.$eval(translate,el=>getComputedStyle(el.querySelector('.ui-icon-default')).maskImage.includes('/ui-icons/translate.png')))
+  assert(await page.$eval(translate,el=>{
+    const icon=el.querySelector('.ui-icon-default'), button=el.getBoundingClientRect()
+    const header=el.parentElement.querySelector(':scope > summary').getBoundingClientRect()
+    return getComputedStyle(icon).maskImage.includes('/ui-icons/translate.png') &&
+      icon.getBoundingClientRect().width<=14 &&
+      Math.abs(button.top-header.top)<=1 && Math.abs(button.right-header.right)<=1 &&
+      button.bottom<=header.bottom+1
+  }),'The small translation icon shares the reasoning header row')
   await page.click('.qj-chat details.reasoning > summary')
+  assert.equal(await page.$eval(translate,el=>el.checkVisibility({contentVisibilityAuto:true,visibilityProperty:true})),false)
   await page.click('.chat-widget summary')
   const inChat=await frameAt('.chat-widget[open] iframe')
   await waitCaption(inChat,0)

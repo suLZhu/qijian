@@ -22,6 +22,17 @@
 .settings-form input:disabled,.settings-form select:disabled{opacity:.55}
 .settings-form>.setting-card{display:block;min-width:0;margin-top:20px}
 .settings-form>.settings-form-row>.soft-select{width:min(60%,240px);min-width:110px}.settings-form>.settings-form-row>span{min-width:0}.settings-form>.settings-form-row .soft-select-trigger:disabled{opacity:.55;cursor:not-allowed}
+/* 媒体模型保留手填，用站内下拉替代 WebView 原生 datalist 弹窗。 */
+.media-settings .media-model-entry{position:relative;display:flex;align-items:center;width:min(70%,240px);min-width:0;min-height:var(--ui-control-height,34px);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface)}
+.media-settings .media-model-entry:focus-within{border-color:var(--accent-color)}
+.media-settings .media-model-entry input{width:0;flex:1;min-width:0;border:0!important;background:var(--transparent)!important;outline:0!important;box-shadow:var(--shadow-none)!important;color:var(--text-primary);padding:4px 7px;font-size:var(--type-caption);text-overflow:ellipsis}
+.media-settings .media-model-options{position:static;flex:none;width:auto}
+.media-settings .media-model-options .soft-select-trigger{width:var(--ui-control-height,34px);min-height:var(--ui-control-height,34px);justify-content:center;padding:0!important;border:0!important;background:var(--transparent)!important;box-shadow:var(--shadow-none)!important}
+.media-settings .media-model-options .soft-select-trigger>span{display:none}
+.media-settings .media-model-options .soft-select-menu{box-sizing:border-box;min-width:100%;max-width:100%;padding:2px;border:var(--border-width) var(--border-style) var(--border-color)!important;border-radius:var(--radius-control)!important;background:var(--bg-surface)!important;box-shadow:var(--shadow-none)!important}
+.media-settings .media-model-options .soft-select-option{min-height:var(--ui-control-height,34px);gap:4px;padding:4px 6px!important;border-radius:var(--radius-control)!important;font-size:var(--type-caption)}
+.media-settings .media-model-options .soft-select-option>span{overflow-wrap:anywhere;white-space:normal;text-align:start}
+
 /* 资料和设置中的既有表单统一使用主题控制色与细分隔线。 */
 .assistant-profile .ap-head{display:flex;align-items:center;gap:12px;padding:12px 0}
 .assistant-profile .ap-name-input{box-sizing:border-box;width:100%;min-width:0;min-height:38px;padding:7px 10px;border:1px solid var(--line);border-radius:var(--theme-control-radius,6px);background:var(--field);color:var(--ink);font:inherit}

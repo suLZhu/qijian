@@ -210,7 +210,7 @@ body.base-ui .qj-settings-page .memory-view-tab { min-width:0; white-space:norma
 body.base-ui .qj-settings-page :is(.world-editor-grid,.world-editor-main,.world-editor-side) { gap:8px; }
 
 /* 默认态统一控件，用户启用美化包后继续由主题变量接管。 */
-body.base-ui :is(.qj-settings-page,.model-edit-page,.emoji-picker,.model-sheet,.memory-sheet,.widget-sheet,.setup-sheet,.ui-dialog,.web-browser) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),select,.soft-select-trigger) {
+body.base-ui :is(.qj-settings-page,.model-edit-page,.emoji-picker,.model-sheet,.memory-sheet,.widget-sheet,.setup-sheet,.ui-dialog,.web-browser) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),select,.soft-select-trigger):not(:is(.vendor-kelivo-sheet-search input,.media-model-entry input,.media-model-entry .soft-select-trigger)) {
   box-sizing:border-box !important; min-height:var(--ui-control-height) !important; height:auto !important; border:var(--border-width) var(--border-style) var(--ui-line) !important;
   border-radius:var(--ui-radius) !important; background:var(--bg-surface) !important; color:var(--ui-ink) !important; box-shadow:none !important;
 }
@@ -248,7 +248,7 @@ body.base-ui :is(.mep-tabs button.active,.mep-seg button.active,.theme-setting-t
   border:0 !important; border-bottom:var(--tab-indicator-width) var(--border-style) var(--ui-selection) !important; border-radius:0 !important;
   background:transparent !important; color:var(--ui-ink) !important; font-weight:700 !important; box-shadow:none !important;
 }
-body.base-ui :is(.qj-settings-page,.model-edit-page,.ui-dialog,.model-sheet,.memory-sheet,.widget-sheet,.setup-sheet) :focus-visible:not(input[type=checkbox]):not(.ap-tab):not(.qj-settings-tabs button) {
+body.base-ui :is(.qj-settings-page,.model-edit-page,.ui-dialog,.model-sheet,.memory-sheet,.widget-sheet,.setup-sheet) :focus-visible:not(input[type=checkbox]):not(.ap-tab):not(.qj-settings-tabs button):not(:is(.vendor-kelivo-sheet-search input,.media-model-entry input)) {
   outline:2px solid #777 !important; outline-offset:2px;
 }
 body.base-ui :is(.qj-settings-page,.ui-dialog,.model-sheet,.memory-sheet,.widget-sheet,.setup-sheet) :is(.route-item,.mep-card,.memory-view-empty,.app-lock-row,.world-editor,.vendor-card) {
@@ -265,8 +265,6 @@ body.base-ui .qj-settings-page .primary {
 body.base-ui .backup-warning { color:#555 !important; }
 
 body.base-ui .vendor-add-tabs button.active{background:var(--accent-color);color:var(--accent-text)}
-body.base-ui .vendor-config-pair.two{display:flex;flex-direction:column}
-body.base-ui .vendor-config-hero>b{font-size:12px}
 body.base-ui .vendor-inline-toolbar{min-height:36px;display:flex;align-items:center;justify-content:space-between}
 body.base-ui .vendor-kelivo-head-actions{justify-content:flex-end;margin-inline-start:auto}
 body.base-ui .chat-display-settings{border:0;border-radius:var(--radius-none);box-shadow:var(--shadow-none)}

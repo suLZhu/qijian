@@ -967,7 +967,7 @@ details[open]>summary .fold-chevron{transform:rotate(90deg)}
 /* ── 设置页：供应商中心 ───────────────────────────────────────────── */
 .vendor-center{display:flex;flex-direction:column;gap:9px;width:100%;min-width:0;margin:8px 0 12px}
 /* 供应商列表 → 详情 / 手动新增：两个独立页面，直接替换列表，不再在下面展开面板 */
-.vendor-page{display:flex;flex-direction:column;gap:10px;min-width:0;width:100%}
+.vendor-page{display:flex;flex-direction:column;gap:4px;min-width:0;width:100%}
 .vendor-page>.settings-back{align-self:flex-start;justify-self:auto}
 .vendor-page .vendor-new{margin-top:0}
 .vendor-page .vendor-card{width:100%}
@@ -1037,10 +1037,6 @@ details[open]>summary .fold-chevron{transform:rotate(90deg)}
 .vendor-key-input{display:flex;align-items:center;gap:6px;min-width:0}
 .vendor-key-input input{flex:1 1 auto}
 .shell .settings-screen .vendor-key-input button{flex:0 0 auto;padding:7px 9px!important;border:1px solid var(--line,#e3ddd3)!important;border-radius:8px!important;background:var(--field,#faf6ef)!important;box-shadow:none!important;color:var(--ink,#403b35);font-size:10.5px;white-space:nowrap}
-.shell .settings-screen .vendor-tabs{display:flex;gap:6px;padding:8px 12px 0;border-top:1px solid var(--line,#e6ded2);background:var(--surface,#fbf8f2)}
-.shell .settings-screen .vendor-tabs button{flex:1;padding:8px 6px!important;border:1px solid transparent!important;border-bottom:2px solid transparent!important;border-radius:9px 9px 0 0!important;background:transparent!important;box-shadow:none!important;color:var(--muted,#8a7d6d);font-size:11.5px;text-align:center}
-.shell .settings-screen .vendor-tabs button.active{border-bottom-color:var(--accent,#8b593b)!important;color:var(--accent,#8b593b);font-weight:600}
-.vendor-tabs button small{font-size:9.5px;font-weight:400}
 .shell .settings-screen button.vendor-submit{width:100%;padding:9px!important;border:1px solid var(--accent,#8b593b)!important;border-radius:10px!important;background:color-mix(in srgb,var(--accent,#8b593b) 12%,var(--field,#fff))!important;box-shadow:none!important;color:var(--accent,#8b593b);font-size:12px;font-weight:600}
 .shell .settings-screen button.vendor-model-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-width:0;margin-top:10px;padding:9px 11px!important;border:1px solid var(--line,#e2d9cc)!important;border-radius:10px!important;background:var(--field,#fff)!important;box-shadow:none!important;color:var(--ink,#403b35);font-size:11.5px;text-align:left}
 .shell .settings-screen button.vendor-model-toggle.open{border-color:var(--accent,#8b593b)!important}
@@ -2678,20 +2674,28 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-center .vendor-model-manual-area{padding:0 2px 8px}
 
 /* Provider configuration — Kelivo-inspired mobile settings, without changing Settings categories. */
-.vendor-center .vendor-config-kelivo{display:flex;flex-direction:column;gap:16px;padding:12px 0 18px}
-.vendor-center .vendor-config-section-title{font-size:13px;letter-spacing:.08em;color:var(--muted);padding:2px 12px 0}
-.vendor-center .vendor-config-section-title small{letter-spacing:normal;font-size:11px}
-.vendor-center .vendor-config-menu,.vendor-center .vendor-config-fields,.vendor-center .vendor-config-keys{background:var(--card,#fff);border:1px solid var(--line,#e6e1e9);border-radius:20px;padding:5px 14px}
-.vendor-center .vendor-config-info{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:54px;padding:9px 3px;border-bottom:1px solid var(--line,#ece8ef);font-size:14px}
-.vendor-center .vendor-config-info:last-child{border-bottom:0}
+/* 供应商详情：配置 / 模型用字重和主题色标记选中，不绘制下沿。 */
+.vendor-center .vendor-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:0 0 4px}
+.vendor-center .vendor-tabs button{min-height:var(--ui-control-height,34px);padding:4px 6px;border:0;border-radius:var(--radius-none);background:var(--transparent);color:var(--text-secondary);box-shadow:var(--shadow-none);font-size:var(--type-caption)}
+.vendor-center .vendor-tabs button[aria-selected=true]{color:var(--accent-color);font-weight:600}
+.vendor-center .vendor-config-kelivo{display:flex;flex-direction:column;gap:4px;padding:0 2px max(12px,var(--app-safe-bottom))!important}
+.vendor-center .vendor-config-hero{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px;min-height:var(--ui-row-height,44px)}
+.vendor-center .vendor-config-hero>b,.vendor-center .vendor-config-section-title{font-size:var(--type-caption)}
+.vendor-center .vendor-config-hero .vendor-config-select{justify-self:end;width:min(100%,200px)}
+.vendor-center .vendor-config-section-title{color:var(--text-secondary);padding:4px 0 0}
+.vendor-center .vendor-config-menu,.vendor-center .vendor-config-fields{padding:0}
+.vendor-center .vendor-config-info,.vendor-center .vendor-config-fields .vendor-field{box-sizing:border-box;min-height:var(--ui-row-height,44px);margin:0;padding:4px 0;border-bottom:var(--border-width) var(--border-style) var(--divider-color);font-size:var(--type-caption)}
+.vendor-center .vendor-config-info{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.vendor-center .vendor-config-pair.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.vendor-center .vendor-config-fields .vendor-field{display:grid;grid-template-columns:7em minmax(0,1fr);align-items:center;gap:6px}
+.vendor-center .vendor-config-fields .vendor-field:last-of-type{border-bottom:0}
+.vendor-center .vendor-config-fields input{box-sizing:border-box;width:100%;min-width:0;min-height:var(--ui-control-height,34px);border-radius:var(--radius-control);font-size:var(--type-caption)}
+.vendor-center .vendor-config-kelivo .vendor-config-more-head{margin:0;padding:4px 0;min-height:var(--ui-row-height,44px);border:0;border-bottom:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-none);background:var(--transparent);font-size:var(--type-caption);color:var(--text-primary)}
+
 .vendor-center .vendor-config-info>span:first-child{font-weight:500;color:var(--ink)}
 .vendor-center .vendor-config-info>span:last-child{color:var(--muted);text-align:right}
 .vendor-center .vendor-config-info button{border:0;background:transparent;color:var(--muted);text-align:right;font:inherit;padding:6px 0}
 .vendor-center .vendor-config-info small{display:block;font-size:11px;line-height:1.5;font-weight:400;color:var(--muted)}
-.vendor-center .vendor-config-fields .vendor-field{display:flex;flex-direction:column;gap:8px;padding:12px 0;margin:0;border-bottom:1px solid var(--line,#ece8ef);font-size:13px}
-.vendor-center .vendor-config-fields .vendor-field:last-of-type{border-bottom:0}
-.vendor-center .vendor-config-fields .vendor-field small{font-size:11px;color:var(--muted);font-weight:400}
-.vendor-center .vendor-config-fields input{max-width:100%;width:100%;min-height:45px;border-radius:13px}
 .vendor-center .vendor-config-fields .vendor-key-input{display:flex;align-items:center;gap:6px;min-width:0}
 .vendor-center .vendor-config-fields .vendor-key-input input{flex:1;min-width:0;width:0}
 .vendor-center .vendor-config-fields .vendor-key-input button{flex:0 0 auto}
@@ -2702,7 +2706,6 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-center .vendor-config-keys .vendor-key-row input{min-width:0;flex:1 1 130px}
 .vendor-center .vendor-config-keys .vendor-add-row{display:flex;flex-wrap:wrap;gap:8px}
 .vendor-center .vendor-config-keys .vendor-add-row input{min-width:0;flex:1 1 130px}
-@media(max-width:520px){.vendor-center .vendor-config-kelivo{padding-top:8px}.vendor-center .vendor-config-menu,.vendor-center .vendor-config-fields{padding-left:12px;padding-right:12px}}
 
 /* Vendor model manager: Kelivo-inspired group rows, loose spacing, fixed actions. */
 .vendor-center .kelivo-model-screen{position:relative;display:flex;flex-direction:column;gap:12px;min-height:min(72dvh,720px);padding:10px 6px 92px!important;background:var(--card,#fff)}
@@ -2790,21 +2793,21 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 /* Kelivo reference: provider detail model list + separate fetch picker bottom sheet.
    Changes intentionally scoped to VendorCenter. */
 .vendor-center .vendor-kelivo-model-page{position:relative;display:flex;flex-direction:column;min-height:calc(100dvh - 280px);padding:8px 10px 100px!important}
-.vendor-center .vendor-kelivo-search,.vendor-center .vendor-kelivo-sheet-search{display:flex;align-items:center;gap:8px;padding:10px 13px;min-height:56px;border:1px solid var(--line,#e6dfeb);border-radius:17px;background:var(--field,#f5f2f7)}
-.vendor-center .vendor-kelivo-search>span,.vendor-center .vendor-kelivo-sheet-search>span{font-size:27px;color:var(--muted)}
-.vendor-center .vendor-kelivo-search input,.vendor-center .vendor-kelivo-sheet-search input{flex:1;min-width:0;border:none!important;background:transparent!important;box-shadow:none!important;outline:none!important;font-size:15px;color:var(--ink)}
-.vendor-center .vendor-kelivo-search button,.vendor-center .vendor-kelivo-sheet-search button{border:0;background:transparent;font-size:23px;min-width:35px;min-height:35px;color:var(--muted)}
+.vendor-center .vendor-kelivo-search{display:flex;align-items:center;gap:8px;padding:10px 13px;min-height:56px;border:1px solid var(--line,#e6dfeb);border-radius:17px;background:var(--field,#f5f2f7)}
+.vendor-center .vendor-kelivo-search>span{font-size:27px;color:var(--muted)}
+.vendor-center .vendor-kelivo-search input{flex:1;min-width:0;border:none!important;background:transparent!important;box-shadow:none!important;outline:none!important;font-size:15px;color:var(--ink)}
+.vendor-center .vendor-kelivo-search button{border:0;background:transparent;font-size:23px;min-width:35px;min-height:35px;color:var(--muted)}
 .vendor-center .vendor-kelivo-added{display:flex;flex-direction:column;flex:1;gap:4px;padding:20px 2px}
 .vendor-center .vendor-kelivo-empty{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;min-height:270px;text-align:center;color:var(--ink)}
 .vendor-center .vendor-kelivo-empty b{font-size:21px;font-weight:400}
 .vendor-center .vendor-kelivo-empty small{color:var(--accent,#937caf);font-size:13px}
-.vendor-center .vendor-kelivo-added-row,.vendor-center .vendor-kelivo-sheet-model{display:flex;align-items:center;gap:12px;min-height:91px;padding:14px 8px;border-bottom:1px solid var(--line,#ece7ed)}
+.vendor-center .vendor-kelivo-added-row{display:flex;align-items:center;gap:12px;min-height:91px;padding:14px 8px;border-bottom:1px solid var(--line,#ece7ed)}
 .vendor-center .vendor-kelivo-model-mark{display:grid;place-items:center;flex:0 0 42px;width:42px;height:42px;border-radius:50%;background:var(--field,#f0ebf4);color:var(--accent,#8a73a6);font-size:27px}
 .vendor-center .vendor-kelivo-model-label{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}
 .vendor-center .vendor-kelivo-model-label b{font-size:15px;font-weight:500;overflow-wrap:anywhere}
 .vendor-center .vendor-kelivo-badges{display:flex;flex-wrap:wrap;gap:6px}
 .vendor-center .vendor-kelivo-badges small{display:inline-flex;border:1px solid var(--line,#ded8e2);border-radius:999px;padding:3px 9px;background:var(--field,#f4f1f4);font-size:11px;color:var(--muted)}
-.vendor-center .vendor-kelivo-remove-one,.vendor-center .vendor-kelivo-sheet-model>button{flex:0 0 40px;width:40px;height:42px;border:none;background:transparent;color:var(--ink);font-size:30px;font-weight:300}
+.vendor-center .vendor-kelivo-remove-one{flex:0 0 40px;width:40px;height:42px;border:none;background:transparent;color:var(--ink);font-size:30px;font-weight:300}
 .vendor-center .vendor-kelivo-floating-actions{position:sticky;bottom:12px;z-index:5;align-self:center;display:flex;align-items:center;justify-content:center;gap:9px;padding:10px;border-radius:999px;background:var(--field,#f4eff4);border:1px solid var(--line,#ded7e5);box-shadow:0 5px 16px #2b1f3210}
 .vendor-center .vendor-kelivo-floating-actions button{min-height:48px;min-width:48px;padding:8px 15px;border-radius:999px;border:1px solid var(--line,#e3dce9);background:var(--card,#fff);font-size:19px;color:var(--ink)}
 .vendor-center .vendor-kelivo-floating-actions button:nth-child(2){background:var(--accent,#967caf);color:var(--bg-surface)}
@@ -2815,15 +2818,7 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-kelivo-sheet-overlay{position:fixed;inset:0;z-index:1000;background:rgba(22,17,29,.48);display:flex;align-items:flex-end;justify-content:center}
 .vendor-kelivo-sheet{box-sizing:border-box;width:100%;max-width:750px;height:min(82dvh,920px);display:flex;flex-direction:column;gap:15px;padding:8px 18px max(14px,env(safe-area-inset-bottom));border-radius:28px 28px 0 0;background:var(--card,#fff);color:var(--ink);box-shadow:0 -14px 45px #201a3222}
 .vendor-kelivo-sheet-grip{align-self:center;flex:0 0 5px;width:48px;height:5px;border-radius:999px;background:var(--line,#cec7d4)}
-.vendor-kelivo-sheet-search{flex:0 0 auto}
 .vendor-kelivo-sheet-items{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:12px;padding:2px 0}
-.vendor-kelivo-sheet-group-head{width:100%;display:flex;align-items:center;gap:12px;padding:12px 14px;min-height:72px;text-align:left;border:none;border-radius:17px;background:var(--field,#f4f0f6);color:var(--ink)}
-.vendor-kelivo-sheet-group-toggle{display:flex;align-items:center;gap:12px;flex:1;min-width:0;padding:0;border:0;background:transparent;color:inherit;text-align:left}
-.vendor-kelivo-sheet-group-toggle>span{min-width:24px}
-.vendor-kelivo-sheet-group-head b{font-size:16px;font-weight:500;flex:1}
-.vendor-kelivo-sheet-group-head small{font-size:12px;color:var(--muted)}
-.vendor-kelivo-sheet-group-add{display:grid;place-items:center;min-width:42px;min-height:42px;border:0;background:transparent;color:inherit;font-size:27px}
-.vendor-kelivo-sheet-model{padding:12px 6px;min-height:83px}
 .vendor-kelivo-sheet-done{flex:0 0 auto;align-self:stretch;padding:13px;border:none;border-radius:15px;background:var(--accent,#9078ad);color:var(--bg-surface);font-size:15px}
 @media(max-width:430px){.vendor-kelivo-sheet{padding-left:12px;padding-right:12px}.vendor-center .vendor-kelivo-added-row{gap:8px}.vendor-center .vendor-kelivo-model-label b{font-size:14px}}
 
@@ -2840,9 +2835,6 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-center .vendor-kelivo-detail-head{display:flex;align-items:center;gap:12px;padding:10px 4px}
 .vendor-center .vendor-kelivo-detail-head>b{font-size:17px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vendor-center .vendor-kelivo-provider-meta{font-size:12px;color:var(--muted)}
-.vendor-center .vendor-tabs{position:sticky;bottom:0;z-index:6;display:grid;grid-template-columns:repeat(2,1fr);gap:8px;background:var(--card,#fff);padding:9px 12px max(12px,env(safe-area-inset-bottom));border:1px solid var(--line,#e8e0eb);border-radius:18px}
-.vendor-center .vendor-tabs button{min-height:45px;border:none;border-radius:13px;background:transparent;color:var(--muted)}
-.vendor-center .vendor-tabs button.active{background:var(--field,#f2ebf6);color:var(--accent,#9179b0)}
 
 /* ── 模型规格：分组列表 + 能力徽标（Kelivo 风格） ───────────────────────── */
 .vendor-center .vendor-kelivo-added-group{display:flex;flex-direction:column;min-width:0}
@@ -3022,9 +3014,9 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-center{gap:8px;margin-top:4px}
 .vendor-center .vendor-kelivo-list-head{padding:0 2px 6px}
 .vendor-center .vendor-kelivo-list-head>b{font-size:18px;font-weight:500}
-.vendor-center .vendor-kelivo-search,.vendor-center .vendor-kelivo-sheet-search{min-height:var(--vendor-search-height,44px);padding:var(--vendor-search-padding,6px 11px);border-radius:var(--vendor-search-radius,13px)}
-.vendor-center .vendor-kelivo-search>span,.vendor-center .vendor-kelivo-sheet-search>span{font-size:21px}
-.vendor-center .vendor-kelivo-search input,.vendor-center .vendor-kelivo-sheet-search input{font-size:var(--vendor-search-font,14px)}
+.vendor-center .vendor-kelivo-search{min-height:var(--vendor-search-height,44px);padding:var(--vendor-search-padding,6px 11px);border-radius:var(--vendor-search-radius,13px)}
+.vendor-center .vendor-kelivo-search>span{font-size:21px}
+.vendor-center .vendor-kelivo-search input{font-size:var(--vendor-search-font,14px)}
 .vendor-center .vendor-kelivo-provider-list{padding:0 2px;border:0;border-radius:0;background:transparent;gap:0}
 .vendor-center .vendor-kelivo-provider-row{min-height:48px;padding:7px 5px;gap:10px;border-bottom:1px solid var(--line,#eee9f1)}
 .vendor-center .vendor-kelivo-provider-icon{flex:0 0 26px;width:26px;height:26px;font-size:12px}
@@ -3046,16 +3038,8 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-center .vendor-kelivo-page-head .vendor-kelivo-head-actions button{width:34px;height:36px;min-height:36px;font-size:17px!important}
 .vendor-center .vendor-kelivo-page-head .vendor-kelivo-head-actions button:disabled{opacity:.3}
 .vendor-center .vendor-kelivo-page-head .vendor-kelivo-head-actions button.danger{color:#a64b3f!important}
-.vendor-center .vendor-config-kelivo{gap:12px;padding:8px 0 14px}
-.vendor-center .vendor-config-section-title{font-size:12px;padding:2px 12px 0}
-.vendor-center .vendor-config-menu,.vendor-center .vendor-config-fields,.vendor-center .vendor-config-keys{border-radius:15px;padding:3px 12px}
-.vendor-center .vendor-config-info{min-height:var(--vendor-row-height,46px);padding:var(--vendor-row-padding,7px 2px);font-size:13px;gap:9px}
 .vendor-center .vendor-config-info small{font-size:10px}
-.vendor-center .vendor-config-fields .vendor-field{gap:6px;padding:9px 0;font-size:12px}
-.vendor-center .vendor-config-fields input{min-height:var(--vendor-control-height,40px);border-radius:var(--vendor-control-radius,11px);font-size:13px}
 .vendor-center .vendor-config-fields .vendor-key-input input{min-width:0}
-.vendor-center .vendor-tabs{padding:7px 10px max(9px,env(safe-area-inset-bottom));border-radius:15px}
-.vendor-center .vendor-tabs button{min-height:40px;font-size:13px}
 .vendor-center .vendor-kelivo-model-page{min-height:calc(100dvh - 230px);padding:6px 8px 84px!important}
 .vendor-center .vendor-kelivo-added{padding:12px 2px;gap:2px}
 .vendor-center .vendor-kelivo-added-row{min-height:66px;padding:9px 4px;gap:9px}
@@ -3070,10 +3054,23 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-center .vendor-kelivo-batchbar{gap:6px;padding:6px 8px}
 .vendor-center .vendor-kelivo-batchbar button{min-height:38px;padding:0 11px;font-size:12px!important}
 .vendor-center .vendor-kelivo-sheet{height:min(80dvh,920px);padding:8px 14px max(12px,env(safe-area-inset-bottom));gap:11px;border-radius:22px 22px 0 0}
-.vendor-center .vendor-kelivo-sheet-group-head{min-height:58px;padding:9px 11px;border-radius:14px}
-.vendor-center .vendor-kelivo-sheet-group-head b{font-size:14px}
-.vendor-center .vendor-kelivo-sheet-model{min-height:68px;padding:9px 5px}
 .vendor-center .vendor-kelivo-sheet-done{padding:11px;font-size:14px}
+/* 供应商的模型选择抽屉：不影响默认聊天模型选择及其他抽屉。 */
+.vendor-center .vendor-model-select-sheet{gap:6px;padding:8px 12px max(8px,var(--app-safe-bottom));border-radius:var(--radius-card) var(--radius-card) var(--radius-none) var(--radius-none);background:var(--bg-surface);color:var(--text-primary)}
+.vendor-model-select-sheet .vendor-kelivo-sheet-grip{height:3px;flex-basis:3px;background:var(--divider-color)}
+.vendor-model-select-sheet .vendor-kelivo-sheet-search{display:flex;align-items:center;gap:6px;min-height:var(--ui-control-height,34px);padding:0 2px;flex:none;border-bottom:var(--border-width) var(--border-style) var(--divider-color);color:var(--text-secondary)}
+.vendor-model-select-sheet .vendor-kelivo-sheet-search:focus-within{border-bottom-color:var(--accent-color)}
+.vendor-model-select-sheet .vendor-kelivo-sheet-search input,.vendor-model-select-sheet .vendor-kelivo-sheet-search input:focus-visible{flex:1;min-width:0;min-height:0;border:0!important;border-radius:var(--radius-none)!important;background:var(--transparent)!important;box-shadow:var(--shadow-none)!important;outline:0!important;color:var(--text-primary);font-size:var(--type-caption)}
+.vendor-model-select-sheet :is(.vendor-kelivo-sheet-search button,.vendor-kelivo-sheet-group-add,.vendor-kelivo-sheet-model>button){display:inline-grid;place-items:center;flex:none;min-width:var(--ui-control-height,34px);min-height:var(--ui-control-height,34px);padding:0;border:0;background:var(--transparent);color:var(--text-primary)}
+.vendor-model-select-sheet .vendor-kelivo-sheet-items{gap:2px;padding:0}
+.vendor-kelivo-sheet-group-head,.vendor-center .vendor-kelivo-sheet-model{display:flex;align-items:center;gap:8px;min-height:var(--ui-row-height,44px);padding:2px 0;border-bottom:var(--border-width) var(--border-style) var(--divider-color);color:var(--text-primary)}
+.vendor-kelivo-sheet-group-toggle{display:flex;align-items:center;gap:6px;flex:1;min-width:0;min-height:var(--ui-control-height,34px);padding:0;border:0;background:var(--transparent);color:inherit;text-align:left}
+.vendor-kelivo-sheet-group-head b{flex:1;font-size:var(--type-caption);font-weight:600}
+.vendor-kelivo-sheet-group-head small{font-size:var(--type-caption);color:var(--text-secondary)}
+.vendor-model-select-sheet .vendor-kelivo-model-label{gap:2px}
+.vendor-model-select-sheet .vendor-kelivo-model-label b{font-size:var(--type-caption)}
+.vendor-model-select-sheet .vendor-model-brand{width:24px;height:24px;flex:0 0 24px;border-radius:var(--radius-control);background:var(--bg-subtle);color:var(--text-secondary)}
+.vendor-center .vendor-model-select-sheet .vendor-kelivo-sheet-done{min-height:var(--ui-control-height,34px);padding:4px 8px;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-subtle);color:var(--text-primary);box-shadow:var(--shadow-none);font-size:var(--type-caption)}
 .vendor-center .vendor-add-sheet{height:min(80dvh,920px);max-height:80dvh;padding-bottom:0}
 .vendor-center .vendor-add-form{gap:10px;padding-bottom:calc(14px + env(safe-area-inset-bottom,0px))}
 .vendor-center .vendor-add-form .vendor-field input{min-height:42px;font-size:13px}
@@ -3165,19 +3162,10 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .shell .settings-screen .vendor-kelivo-head-actions .vendor-head-hide{font-size:12px!important;color:var(--muted,#8a7d6d)!important;background:transparent!important;border:0!important;height:auto!important;padding:0 2px!important}
 .shell .settings-screen .vendor-kelivo-head-actions .vendor-head-hide.on{color:var(--accent,#7b6389)!important;font-weight:600}
 /* 详情页重排 */
-.vendor-config-hero{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 4px 12px}
-.vendor-config-hero>b{font-size:20px;font-weight:600}
-.vendor-config-pair{display:flex;align-items:center;gap:14px}
-.vendor-config-pair>.vendor-config-inline{flex:1 1 auto}
-.vendor-config-pair>.vendor-config-switch.compact{flex:0 0 auto;width:auto;gap:10px}
 .vendor-config-more-head{display:flex;align-items:center;justify-content:space-between;width:100%;margin:8px 0 2px;padding:11px 12px;border:1px solid var(--line,#e6ded2);border-radius:10px;background:var(--field,#f7f3ec);font-size:12.5px;color:var(--ink,#403b35)}
 .vendor-config-more-head span{color:var(--muted,#8a7d6d)}
 .vendor-account-back{margin:0 0 8px}
 
-.vendor-config-hero>b{white-space:nowrap;flex:0 0 auto;font-size:19px}
-.vendor-config-pair>.vendor-config-inline>span{white-space:nowrap}
-.vendor-config-pair>.vendor-config-switch.compact>span{white-space:nowrap}
-.vendor-config-hero .vendor-config-select{flex:1 1 auto;max-width:62%}
 
 /* 隐藏按钮：任何状态都保持纯文字 */
 .shell .settings-screen .vendor-kelivo-head-actions .vendor-head-hide,
@@ -3197,12 +3185,7 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-inline-keys .vendor-submit{margin-top:6px}
 
 /* 分组/隐藏一行不溢出，控件收窄 */
-.vendor-config-pair{display:grid!important;grid-template-columns:auto minmax(0,1fr) auto!important;align-items:center!important;gap:10px!important;width:100%;box-sizing:border-box;padding:0 2px}
-.vendor-config-pair .vendor-config-inline{display:grid!important;grid-template-columns:auto minmax(0,1fr)!important;align-items:center;gap:8px;min-width:0;padding:0!important;border:0!important}
-.vendor-config-pair .vendor-config-inline input{width:100%!important;max-width:120px!important;min-width:0!important}
-.vendor-config-pair .vendor-config-switch.compact{display:flex!important;align-items:center;gap:6px;flex:0 0 auto!important;padding:0!important;border:0!important;min-width:0}
 /* 连接设置的输入框也收成窄长条 */
-.vendor-config-fields .vendor-field input{max-width:260px!important}
 
 /* 模型卡片 */
 .vendor-model-cards{display:flex;flex-direction:column;gap:8px}
@@ -3226,16 +3209,10 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-kelivo-provider-row{padding-top:7px!important;padding-bottom:7px!important}
 .vendor-kelivo-provider-list{display:flex;flex-direction:column;gap:0}
 .vendor-kelivo-provider-info b{font-size:12.5px}
-.vendor-config-menu{gap:2px!important}
-.vendor-config-info{padding-top:7px!important;padding-bottom:7px!important}
-.vendor-config-hero{padding:4px 2px 8px!important}
-.vendor-config-fields{gap:8px!important}
-.vendor-config-section-title{margin:6px 0 2px!important}
 .vendor-key-manager-row{margin-bottom:6px!important}
 .vendor-model-cards{gap:6px!important}
 .vendor-model-card{padding:8px!important}
 .vendor-model-card-main{gap:2px!important}
-.vendor-tabs{margin-top:4px}
 
 /* 合并为一张卡片：设置列表 + 模型列表 */
 .settings-screen .settings-flat-list .settings-row-list{background:var(--surface,#fffdf9)!important;border:1px solid var(--line,#e6ded2)!important;border-radius:16px!important;overflow:hidden!important;gap:0!important}
@@ -3248,37 +3225,27 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 /* 全局卡片与间距再收一档 */
 .settings-inner-card{padding:10px 12px!important}
 .vendor-card-body{padding:8px 0 10px!important}
-.vendor-config-menu .vendor-config-info{padding-top:6px!important;padding-bottom:6px!important}
 .vendor-inline-keys{margin:2px 0 4px!important;padding-top:6px!important}
 
 /* 供应商页 */
 .vendor-card,.vendor-card.open{border:0!important;box-shadow:none!important;background:transparent!important;border-radius:0!important}
 .vendor-page,.vendor-center{background:transparent!important;border:0!important;box-shadow:none!important}
-.vendor-kelivo-model-page,.vendor-config-kelivo{padding:0 2px max(16px,var(--app-safe-bottom))!important}
+.vendor-kelivo-model-page{padding:0 2px max(16px,var(--app-safe-bottom))!important}
 .vendor-model-cards{border:0!important;background:transparent!important;border-radius:0!important}
 .vendor-model-card{border:0!important;border-bottom:1px solid var(--line,#eee7dc)!important;border-radius:0!important;padding:7px 2px!important}
-.vendor-tabs{position:static!important;z-index:auto;border:0!important;border-bottom:1px solid var(--line,#e6ded2)!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;padding:4px 0!important;margin:0 0 8px!important}
-.vendor-tabs button{padding:9px 6px!important;border:0!important;border-radius:10px!important;background:transparent!important;color:var(--muted,#8a7d6d)!important}
-.vendor-tabs button.active{color:var(--accent,#7b6389)!important;font-weight:600;box-shadow:inset 0 -2px 0 var(--accent,#7b6389)}
 .vendor-page{padding-bottom:20px!important}
 /* 配置页更紧凑 */
 .vendor-inline-keys .vendor-key-manager-row{padding:7px!important;margin-bottom:5px!important}
 .vendor-inline-keys .vendor-key-manager-row-head{gap:6px!important;margin-bottom:4px!important}
 .vendor-inline-keys .vendor-key-add-card.inline{padding:7px!important}
-.vendor-config-hero{padding:2px 0 6px!important}
-.vendor-config-menu .vendor-config-info{padding-top:5px!important;padding-bottom:5px!important}
 
 .vendor-inline-keys{padding:4px 0 0!important;margin:0!important}
 .vendor-key-add-card.inline{margin-top:4px!important;padding:6px!important}
 .vendor-key-add-meta{gap:4px!important;margin-bottom:4px!important}
 .vendor-inline-keys .vendor-key-manager-row{padding:6px!important;margin-bottom:4px!important}
 .vendor-inline-keys .vendor-submit{margin-top:4px!important;padding:7px!important}
-.vendor-config-fields{gap:6px!important}
 .vendor-field{gap:3px!important}
 
-.vendor-config-pair.two{display:grid!important;grid-template-columns:1fr 1fr!important;gap:10px!important;align-items:center!important}
-.vendor-config-pair.two>.vendor-config-switch{display:flex!important;align-items:center;justify-content:space-between;gap:6px;padding:0!important;min-width:0}
-.vendor-config-pair.two>.vendor-config-switch>span{white-space:nowrap;font-size:13px}
 
 /* 模型页顶部：标题居中，右上角图标去掉 */
 .vendor-center .vendor-kelivo-page-head.vendor-head-centered{position:relative;justify-content:center;gap:8px}
@@ -3299,12 +3266,10 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-center .vendor-kelivo-model-page{padding-bottom:132px!important}
 
 /* 隐藏 / 启用：同一行两列 */
-.vendor-config-pair.two>.vendor-config-switch{border-bottom:0!important;min-height:44px!important}
-.vendor-config-pair.two{gap:14px!important;padding:2px 2px 0!important;margin-bottom:2px}
 
 /* 输入框焦点：去掉 WebView 默认黑框，改柔和的强调色描边 */
 .vendor-center input:focus,.vendor-center textarea:focus,.vendor-center select:focus{outline:none!important}
-.vendor-center input:focus-visible,.vendor-center textarea:focus-visible{outline:none!important;border-color:color-mix(in srgb,var(--accent,#7b6389) 55%,transparent)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#7b6389) 13%,transparent)!important}
+.vendor-center input:focus-visible:not(.vendor-kelivo-sheet-search input),.vendor-center textarea:focus-visible{outline:none!important;border-color:color-mix(in srgb,var(--accent,#7b6389) 55%,transparent)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#7b6389) 13%,transparent)!important}
 
 /* Key 显示按钮统一成眼睛图标，宽度一致 */
 .vendor-center .key-eye-btn{width:38px;min-width:38px;padding:0!important;display:grid;place-items:center;font-size:15px!important;line-height:1}

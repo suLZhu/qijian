@@ -1,0 +1,68 @@
+<!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="app"></div><pre id="result" style="white-space:pre-wrap;overflow-wrap:anywhere">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+
+const q=s=>document.querySelector(s)
+const find=(s,t)=>[...document.querySelectorAll(s)].find(el=>el.textContent.trim()===t)
+const wait=ms=>new Promise(r=>setTimeout(r,ms))
+const check=(ok,label)=>{if(!ok)throw Error(label)}
+const until=async(read,label)=>{for(let i=0;i<80;i++){const value=read();if(value)return value;await wait(50)}throw Error(label)}
+const rect=el=>el.getBoundingClientRect()
+
+try {
+  localStorage.setItem('ai-home.vendors',JSON.stringify([{id:'fixture',name:'测试供应商',endpoint:'https://example.invalid/v1',keys:[],models:[{id:'deepseek-ai/DeepSeek-R1',selected:true},{id:'grok-fixture',selected:true},{id:'FunAudioLLM/CosyVoice2-0.5B',selected:true}]}]))
+  createRoot(q('#app')).render(React.createElement(App))
+  ;(await until(()=>q('[aria-label="主要导航"]')?.lastElementChild,'主导航未打开')).click()
+  ;(await until(()=>find('.qj-row span','供应商与订阅'),'没有供应商设置入口')).click()
+  ;(await until(()=>find('.vendor-kelivo-provider-row b','测试供应商'),'没有测试供应商')).click()
+  const selected=await until(()=>q('.vendor-tabs button[aria-selected="true"]'),'没有供应商选项卡')
+  const config=q('.vendor-config-kelivo'), label=q('.vendor-config-fields label'), field=q('input[aria-label="供应商名称"]')
+  const style=getComputedStyle(selected)
+  check(style.boxShadow==='none'&&style.borderBottomWidth==='0px'&&getComputedStyle(selected,'::after').content==='none','选项卡下沿仍然可见')
+  check(rect(selected).height<=38,'选项卡过高')
+  check(rect(config).top-rect(selected).bottom<=10,'选项卡与配置间留白过大')
+  const toggles=[...q('.vendor-config-pair').children]
+  check(toggles.length===2&&rect(toggles[0]).top===rect(toggles[1]).top&&rect(toggles[0]).right<rect(toggles[1]).left,'隐藏与启用没有紧凑地排在同一行')
+  check(rect(label).height<=48&&rect(field).height<=36,'配置输入仍然过高')
+  check(rect(q('input[aria-label="API Base URL"]')).bottom<innerHeight-50,'紧凑配置未显示到 API Base URL')
+  const more=find('button','其他设置');more.click();await wait(50)
+  check(more.getAttribute('aria-expanded')==='true','其他设置无法展开')
+  more.click()
+  find('.vendor-tabs button','模型').click()
+  ;(await until(()=>q('[aria-label="获取模型列表"]'),'没有模型选择入口')).click()
+  const sheet=await until(()=>q('.vendor-model-select-sheet'),'模型选择抽屉未打开')
+  const search=q('.vendor-model-select-sheet input'), heading=q('.vendor-kelivo-sheet-group-head'), model=q('.vendor-kelivo-sheet-model'), done=q('.vendor-model-select-sheet .vendor-kelivo-sheet-done')
+  check(rect(search.parentElement).height<=38&&getComputedStyle(search).outlineStyle==='none'&&getComputedStyle(search).boxShadow==='none','搜索条仍然过大或有重叠描边')
+  check(rect(heading).height<=48&&getComputedStyle(heading).backgroundColor==='rgba(0, 0, 0, 0)','分组标题还有大色块')
+  check(rect(model).height<=52&&rect(done).height<=38,'模型行或完成按钮没有收紧')
+  check(getComputedStyle(done).color!==getComputedStyle(done).backgroundColor,'完成按钮文字和背景同色')
+  check(sheet.scrollWidth<=sheet.clientWidth&&rect(sheet).width<=innerWidth,'窄屏模型列表横向溢出')
+  const groupToggle=q('.vendor-kelivo-sheet-group-toggle');groupToggle.click();await wait(50)
+  check(groupToggle.getAttribute('aria-expanded')==='false','模型分组无法折叠')
+  done.click();await wait(50)
+  check(!q('.vendor-model-select-sheet'),'完成按钮没有关闭抽屉')
+  const modelsSection=()=>find('.qj-row span','模型功能')
+  for(let i=0;i<3&&!modelsSection();i++){q('.qj-topbar [aria-label="返回"]').click();await wait(100)}
+  ;(await until(modelsSection,'未返回到设置列表')).click()
+  ;(await until(()=>find('.qj-settings-tabs button','语音'),'没有语音选项卡')).click()
+  const media=await until(()=>q('.media-settings'),'语音配置未打开')
+  ;(await until(()=>media.querySelector('button[aria-label="供应商"]'),'没有供应商下拉')).click()
+  ;(await until(()=>find('.media-settings [role=option]','测试供应商'),'没有语音供应商选项')).click()
+  const modelInput=media.querySelector('.media-model-entry input')
+  check(!modelInput.hasAttribute('list')&&!media.querySelector('datalist'),'仍然使用原生模型弹窗')
+  ;(await until(()=>media.querySelector('button[aria-label="选择模型"]'),'没有语音模型下拉')).click()
+  const menu=await until(()=>q('.media-model-options [role=listbox]'),'没有应用内模型下拉')
+  check(rect(menu).width<=rect(q('.media-model-entry')).width&&rect(menu).right<=innerWidth,'长模型名撑开窄屏下拉')
+  ;(await until(()=>find('.media-model-options [role=option]','FunAudioLLM/CosyVoice2-0.5B'),'长模型名无法选择')).click()
+  await wait(50)
+  check(modelInput.value==='FunAudioLLM/CosyVoice2-0.5B'&&!q('.media-model-options [role=listbox]'),'选择后没有填入 ID 并收起下拉')
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(modelInput,'manual-voice')
+  modelInput.dispatchEvent(new Event('input',{bubbles:true}))
+  await wait(50)
+  find('.media-settings button','保存配置').click()
+  check(JSON.parse(localStorage.getItem('ai-home.media.audio')).model==='manual-voice','未保留手动输入和保存')
+  q('#result').textContent='PASS'
+} catch(e) { q('#result').textContent='FAIL '+(e.stack||e) }
+</script></body></html>

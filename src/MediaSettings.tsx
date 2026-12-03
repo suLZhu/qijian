@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react'
+import {useEffect,useId,useRef,useState} from 'react'
 import {directModelFetch} from './nativeSystem.mjs'
 import {apiFetch} from './apiBase.mjs'
 import type {SubscriptionAccount} from './subscriptionChannels.mjs'
@@ -26,6 +26,8 @@ function MediaForm({mode,vendors,allVendors,subscriptions,onImageGenerated,initi
   useEffect(()=>()=>active.current?.abort(),[])
   useEffect(()=>()=>{if(result.startsWith('blob:'))URL.revokeObjectURL(result)},[result])
   const vendor=vendors.find(v=>v.id===cfg.vendor)
+  const modelInputId=useId()
+  const modelOptions=(vendor?.models||[]).map(({id})=>({value:id,label:id}))
   const accounts=subscriptions.filter(a=>a.channelId==='gpt'&&a.loggedIn)
   const subscription=accounts.find(a=>a.id===cfg.subscriptionId)
   function save(){localStorage.setItem('ai-home.media.'+mode,JSON.stringify(cfg))}
@@ -104,7 +106,13 @@ function MediaForm({mode,vendors,allVendors,subscriptions,onImageGenerated,initi
   return <section className="settings-form media-settings" aria-label={modes[mode][0]+"设置"}><header className="settings-form-heading"><h2>{modes[mode][0]}设置</h2></header>
     {mode==='image'&&<div className="settings-form-row"><span>生图来源</span><SoftSelect ariaLabel="生图来源" value={cfg.source||'api'} onChange={value=>setCfg({...cfg,source:value==='subscription'?'subscription':'api'})} options={[{value:'api',label:'API 供应商'},{value:'subscription',label:'GPT 订阅'}]}/></div>}
     {mode==='image'&&cfg.source==='subscription'?<><div className="settings-form-row"><span>订阅账号</span><SoftSelect ariaLabel="生图订阅账号" disabled={busy} value={cfg.subscriptionId||''} onChange={value=>setCfg({...cfg,subscriptionId:value})} options={[{value:'',label:'请选择'},...accounts.map(a=>({value:a.id,label:a.label||'GPT 订阅'}))]}/></div><div className="settings-form-row"><span>模型</span><span>GPT Image 2</span></div></>:<><div className="settings-form-row"><span>供应商</span><SoftSelect ariaLabel="供应商" disabled={busy} value={cfg.vendor} onChange={value=>setCfg({...cfg,vendor:value,model:''})} options={[{value:'',label:'请选择'},...vendors.map(v=>({value:v.id,label:v.name}))]}/></div>
-    <label>模型<input placeholder="输入或选择模型" disabled={busy} list="media-models" value={cfg.model} onChange={e=>setCfg({...cfg,model:e.target.value})}/></label><datalist id="media-models">{vendor?.models.map(m=><option key={m.id} value={m.id}/>)}</datalist></>}
+    <div className="settings-form-row">
+      <label htmlFor={modelInputId}>模型</label>
+      <div className="media-model-entry">
+        <input id={modelInputId} placeholder="输入或选择模型" disabled={busy} value={cfg.model} onChange={e=>setCfg({...cfg,model:e.target.value})}/>
+        {modelOptions.length>0&&<SoftSelect className="media-model-options" ariaLabel="选择模型" disabled={busy} value={cfg.model} onChange={model=>setCfg({...cfg,model})} options={modelOptions}/>}
+      </div>
+    </div></>}
     {mode==='audio'&&<label>音色<input value={cfg.voice} onChange={e=>setCfg({...cfg,voice:e.target.value})}/></label>}
     {!(mode==='image'&&cfg.source==='subscription')&&<details className="settings-form-details"><summary>接口设置</summary>{mode==='video'&&<div className="settings-form-row"><span>请求格式</span><SoftSelect ariaLabel="请求格式" value={cfg.videoFormat} onChange={value=>setCfg({...cfg,videoFormat:value==='json'?'json':'multipart'})} options={[{value:'multipart',label:'表单'},{value:'json',label:'JSON'}]}/></div>}<label>接口路径<input value={cfg.path} onChange={e=>setCfg({...cfg,path:e.target.value})}/></label></details>}
     <button onClick={()=>{try{save();setNotice('配置已保存')}catch{setNotice('保存失败')}}}>保存配置</button>
