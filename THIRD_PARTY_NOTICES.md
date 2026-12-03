@@ -28,3 +28,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Ma Shan Zheng
+
+The two glyph outlines in `src/assets/qijian-home-wordmark.svg` are derived
+from Ma Shan Zheng, used only for the 栖间 home wordmark. No font is downloaded
+at runtime.
+
+Project: https://github.com/googlefonts/mashanzheng
+License: SIL Open Font License 1.1 (see `brand/MA_SHAN_ZHENG_OFL.txt`).

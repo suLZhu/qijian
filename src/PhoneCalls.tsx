@@ -1,0 +1,79 @@
+import {useEffect,useMemo,useRef,type CSSProperties,type ReactNode} from 'react'
+import {IconChevronRight,IconPhone} from './icons'
+import {phoneCallDuration,readPhoneCallHistory,type PhoneCallRecord} from './phoneCallHistory.mjs'
+import {VoiceCall} from './VoiceCall'
+import {pushBackHandler} from './backStack.mjs'
+import './PhoneCalls.css'
+
+const pad=(value:number)=>String(value).padStart(2,'0')
+function callTime(value:number){
+  const date=new Date(value)
+  return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+const callLength=(value:number)=>`${pad(Math.floor(value/60))}:${pad(value%60)}`
+function labelFor(call:PhoneCallRecord){
+  if(call.state==='missed')return '未接来电'
+  const direction=call.direction==='incoming'?'来电':'去电'
+  const status=({ringing:'待接听',connecting:'连接中',connected:'通话中',completed:'',declined:'已拒绝',cancelled:'已取消',failed:'未能完成'})[call.state]
+  return direction+(status?' · '+status:'')
+}
+
+export function PhoneCallPage({assistantId,name,avatar,canCall,busy,version,activeId,onDial,onRedial}:{
+  assistantId:string;name:string;avatar:ReactNode;canCall:boolean;busy:boolean;version:number;activeId?:string;
+  onDial:()=>void;onRedial:(id?:string)=>void;
+}){
+  const history=useMemo(()=>readPhoneCallHistory(assistantId,{activeId}),[assistantId,version,activeId])
+  return <section className="phone-call-page" aria-label="电话">
+    <header className="phone-call-page-header">
+      <span className="phone-call-avatar" aria-hidden="true">{avatar}</span>
+      <div><h2>{name}</h2><small>应用内语音通话</small></div>
+      <button type="button" className="phone-call-primary" disabled={!canCall||busy} onClick={onDial}><IconPhone size={16}/>发起通话</button>
+    </header>
+    <section className="phone-call-history" aria-label="通话记录">
+      <h3>通话记录</h3>
+      {history.length===0?<p className="phone-call-empty">暂无通话记录</p>:history.map(call=>
+        <button type="button" className="phone-call-history-row" key={call.id} disabled={!canCall||busy}
+          aria-label={`回拨 ${labelFor(call)} ${callTime(call.createdAt)}`} onClick={()=>onRedial(call.conversationId||undefined)}>
+          <IconPhone size={16}/><span className="phone-call-history-meta">
+            <b data-state={call.state}>{labelFor(call)}</b><time dateTime={new Date(call.createdAt).toISOString()}>{callTime(call.createdAt)}</time>
+          </span><span className="phone-call-length" aria-label={'时长 '+callLength(phoneCallDuration(call))}>{callLength(phoneCallDuration(call))}</span>
+          <IconChevronRight size={14}/>
+        </button>)}
+    </section>
+  </section>
+}
+
+export function PhoneCallOverlay({call,name,avatar,now,theme,onAccept,onClose,onConnected,onStopped,onTurn}:{
+  call:PhoneCallRecord; name:string; avatar:ReactNode; now:number; theme?:CSSProperties;
+  onAccept:()=>void;onClose:()=>void;onConnected:()=>void;onStopped:(message:string)=>void;
+  onTurn:(file:File,signal:AbortSignal)=>Promise<Blob>;
+}){
+  const ref=useRef<HTMLDialogElement>(null)
+  const closeRef=useRef(onClose)
+  closeRef.current=onClose
+  const ringing=call.state==='ringing'
+  useEffect(()=>{
+    const dialog=ref.current
+    if(!dialog)return
+    const previouslyFocused=document.activeElement instanceof HTMLElement?document.activeElement:null
+    if(!dialog.open){if(typeof dialog.showModal==='function')dialog.showModal();else dialog.setAttribute('open','')}
+    const unregister=pushBackHandler(()=>{closeRef.current();return true})
+    return()=>{
+      unregister()
+      if(dialog.open){if(typeof dialog.close==='function')dialog.close();else dialog.removeAttribute('open')}
+      if(previouslyFocused?.isConnected)previouslyFocused.focus()
+    }
+  },[])
+  return <dialog ref={ref} className="phone-call-modal assistant-theme-scope" style={theme}
+      aria-label={ringing?'模拟来电':'语音通话'} onCancel={e=>{e.preventDefault();onClose()}}>
+    <header className="phone-call-modal-heading">
+      <span className="phone-call-avatar" aria-hidden="true">{avatar}</span>
+      <h2>{name}</h2>
+      <p>{ringing?'模拟来电':call.state==='connected'?callLength(phoneCallDuration(call,now)):'正在建立应用内通话'}</p>
+    </header>
+    {ringing?<><p className="phone-call-consent">接听后才会启用麦克风。</p><div className="phone-call-ringing-actions">
+      <button type="button" className="phone-call-decline" onClick={onClose}><IconPhone size={16}/>拒绝</button>
+      <button type="button" className="phone-call-primary" onClick={onAccept}><IconPhone size={16}/>接听</button>
+    </div></>:<VoiceCall autoStart onTurn={onTurn} onClose={onClose} onConnected={onConnected} onStopped={onStopped}/>}
+  </dialog>
+}

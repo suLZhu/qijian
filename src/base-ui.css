@@ -47,8 +47,7 @@ body.base-ui :is(.web-browser-head,.web-browser-foot,.backup-files-head,.backup-
 .memory-diary-day>header,.settings-form>label,.settings-form>form,
 .settings-form>.settings-form-row,.settings-form>details,.route-item,
 .account-row,.world-entry,.world-switch-row,.mep-card,.mep-plain-row,
-.mep-tool-row,.mep-summary,.model-sheet-row,.qj-row,.qj-home-person,
-.qj-assistant,.qj-drawer-conv,.qj-topbar,.qj-bottom) {
+.mep-tool-row,.mep-summary,.model-sheet-row,.qj-row,.qj-topbar,.qj-bottom) {
   border-bottom:var(--border-width) var(--border-style) var(--ui-line);
 }
 body.base-ui :is(.rich-text code,.rich-text pre,.rich-text th,.rich-text mark,
@@ -79,7 +78,7 @@ body.base-ui :is(.soft-select-menu button.soft-select-option.active,
 body.base-ui :is(.emoji-picker-tabs button[aria-selected=true],.mep-tabs button.active,.theme-setting-tabs button.active) {
   border-bottom:var(--tab-indicator-width) var(--border-style) var(--ui-selection) !important;
 }
-body.base-ui :is(.qj-row,.qj-home-person,.room-widget-card,.vendor-model-card):active {
+body.base-ui :is(.qj-row,.room-widget-card,.vendor-model-card):active {
   background:var(--bg-surface) !important; box-shadow:none !important;
 }
 
@@ -100,17 +99,7 @@ body.base-ui .theme-settings .theme-pack-block {
 body.base-ui .theme-settings .theme-pack-row {
   border:0 !important; border-bottom:var(--border-width) var(--border-style) var(--ui-line) !important; border-radius:0 !important; background:var(--bg-surface) !important; box-shadow:none !important;
 }
-body.base-ui .qj-drawer .qj-new {
-  justify-content:flex-start !important; padding:10px 12px !important; border:0 !important; border-bottom:var(--border-width) var(--border-style) var(--ui-line) !important;
-  border-radius:0 !important; background:var(--bg-surface) !important; box-shadow:none !important;
-}
-body.base-ui .qj-drawer :is(.qj-assistant,.qj-drawer-conv),
-body.base-ui .qj-drawer :is(.qj-assistant.selected,.qj-drawer-conv.selected) {
-  background:var(--bg-surface) !important; box-shadow:none !important; border-radius:0 !important;
-}
-body.base-ui .qj-drawer :is(.qj-assistant.selected,.qj-drawer-conv.selected) { color:var(--text-primary) !important; font-weight:700 !important; }
 body.base-ui .qj-bottom button.active { background:transparent !important; box-shadow:none !important; color:var(--text-primary) !important; font-weight:700 !important; }
-body.base-ui .qj-drawer .qj-avatar { background:var(--bg-subtle) !important; color:var(--text-primary) !important; }
 body.base-ui input[type=range] {
   accent-color:var(--text-primary) !important;
   -webkit-appearance:none !important; appearance:none !important;

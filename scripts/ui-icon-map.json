@@ -57,5 +57,7 @@
   "phone": "phone",
   "translate": "languages",
   "gamepad": "gamepad-2",
-  "database": "database"
+  "database": "database",
+  "smartphone": "smartphone",
+  "moon": "moon"
 }

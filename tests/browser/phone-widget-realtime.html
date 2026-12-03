@@ -1,0 +1,42 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>栖间 · 实时小游戏测试</title>
+<body><div id="root"></div>
+<script type="module">
+import React from 'react';import {createRoot} from 'react-dom/client'
+import {GomokuGame} from '/src/phoneWidgets/GomokuGame.tsx'
+import {CustomSandboxWidget} from '/src/phoneWidgets/custom.tsx'
+import {widgetStorageKey} from '/src/widgetContext.mjs'
+import '/src/index.css'
+import '/src/PhoneSpace.css'
+
+const root=createRoot(document.getElementById('root'))
+const person='assistant-widget-smoke'
+const create=React.createElement
+const fixture=window.widgetFixture={events:[],invalid:false}
+let whiteCount=0,finishCount=0
+const onEvent=async(event)=>{
+  fixture.events.push(event)
+  if(event.game==='custom')return {type:'widget_update',key:event.kind==='game_finished'?'result':'status',value:event.kind==='app_opened'?'已连接':event.kind==='game_finished'?'已结束':'<b>按严格文本下发</b>'}
+  if(event.kind==='app_opened')return {type:'gomoku_move',row:8,column:8}
+  if(event.kind==='game_finished'){
+    if(++finishCount===1)throw Error('first write fails')
+    return {type:'gomoku_comment',comment:'这局下得漂亮。'}
+  }
+  if(event.state.winner||event.state.draw)return null
+  await new Promise(resolve=>setTimeout(resolve,150))
+  if(fixture.invalid)return {type:'gomoku_move',row:1,column:1,comment:'无效棋步不应展示'}
+  return {type:'gomoku_move',row:2,column:++whiteCount,comment:'按约定下在第二行。'}
+}
+const sandbox={config:{realtime:true,html:'<button data-action="tap">我点了一下</button><p data-output="status"></p><p data-output="result"></p><span data-output="callback"></span>',js:`
+  qijian.onCommand(command=>qijian.render('callback',command.key));
+  qijian.onAction((action,fields,emit)=>{
+    emit('user_action',{id:7});
+    emit('game_finished',{result:'win'});
+  });
+`}}
+fixture.mount=(first=true,custom=true)=>root.render(create(React.Fragment,null,
+  first&&create('main',{key:'a',id:'chat'},create(GomokuGame,{person,id:'gomoku-fixture',onEvent})),
+  create('main',{key:'b',id:'phone'},create(GomokuGame,{person,id:'gomoku-fixture',onEvent})),
+  custom&&create('main',{key:'c',id:'sandbox'},create(CustomSandboxWidget,{person,id:'sandbox-fixture',state:sandbox,onEvent}))))
+fixture.cache=()=>JSON.parse(localStorage.getItem(widgetStorageKey(person,'gomoku-fixture'))||'{}')
+fixture.mount()
+</script></body></html>

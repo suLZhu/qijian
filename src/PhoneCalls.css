@@ -1,0 +1,91 @@
+.phone-call-page {
+  display:grid;
+  gap:var(--space-4);
+  padding:var(--space-4);
+  color:var(--text-primary);
+}
+.phone-call-page-header {
+  display:flex;
+  align-items:center;
+  gap:var(--space-2);
+  min-width:0;
+  flex-wrap:wrap;
+}
+.phone-call-avatar {
+  inline-size:calc(var(--space-6) * 2);
+  block-size:calc(var(--space-6) * 2);
+  display:inline-grid;
+  place-items:center;
+  flex:none;
+  overflow:hidden;
+  border-radius:var(--radius-pill);
+  background:var(--accent-soft);
+  color:var(--text-primary);
+  font-size:var(--type-title);
+}
+.phone-call-avatar img {inline-size:100%;block-size:100%;object-fit:cover}
+.phone-call-page-header h2,.phone-call-modal-heading h2,.phone-call-history h3 {
+  margin:0;
+  color:var(--text-primary);
+  font-size:var(--type-title);
+}
+.phone-call-page-header small,.phone-call-empty,.phone-call-history-meta time,.phone-call-modal p {
+  color:var(--text-secondary);
+  font-size:var(--type-caption);
+}
+.phone-call-page-header .phone-call-primary {margin-inline-start:auto}
+.phone-call-primary,.phone-call-decline {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:var(--space-1);
+  min-block-size:calc(var(--space-6) + var(--space-3));
+  padding:0 var(--space-2);
+  border:var(--border-width) var(--border-style) var(--border-color);
+  border-radius:var(--radius-control);
+  font-size:var(--type-caption);
+  white-space:nowrap;
+}
+.phone-call-primary {background:var(--accent-color);color:var(--accent-text)}
+.phone-call-decline {background:var(--bg-surface);color:var(--danger)}
+.phone-call-decline .ui-icon-image {transform:rotate(135deg)}
+.phone-call-history {display:grid;gap:var(--space-1);min-width:0}
+.phone-call-history .phone-call-history-row {
+  display:flex;
+  align-items:center;
+  gap:var(--space-2);
+  min-height:calc(var(--space-6) * 2);
+  min-width:0;
+  text-align:start;
+  padding:0;
+  color:var(--text-primary);
+  background:var(--transparent);
+  border:0;
+  border-block-end:var(--border-width) var(--border-style) var(--divider-color);
+  border-radius:var(--radius-none);
+  box-shadow:var(--shadow-none);
+}
+.phone-call-history-meta {flex:1;min-width:0;display:grid;font-size:var(--type-caption)}
+.phone-call-history-meta b[data-state=missed] {color:var(--danger)}
+.phone-call-length {font-size:var(--type-caption);font-variant-numeric:tabular-nums;white-space:nowrap}
+.phone-call-modal {
+  box-sizing:border-box;
+  inline-size:min(calc(100% - var(--space-6) * 2),22rem);
+  max-block-size:calc(100dvh - var(--space-6) * 2);
+  padding:var(--space-5);
+  color:var(--text-primary);
+  background:var(--bg-surface);
+  border:var(--border-width) var(--border-style) var(--border-color);
+  border-radius:var(--radius-control);
+  box-shadow:var(--shadow-card);
+}
+.phone-call-modal::backdrop {background:color-mix(in srgb,var(--text-primary) 35%,var(--transparent))}
+.phone-call-modal-heading {display:grid;justify-items:center;gap:var(--space-2);text-align:center}
+.phone-call-modal-heading p,.phone-call-consent {margin:0;text-align:center}
+.phone-call-modal .phone-call-avatar {inline-size:calc(var(--space-6) * 3);block-size:calc(var(--space-6) * 3)}
+.phone-call-ringing-actions {display:flex;justify-content:space-between;gap:var(--space-3);margin-block-start:var(--space-4)}
+.phone-call-ringing-actions button {flex:1}
+.phone-call-modal .voice-call {text-align:center;margin-block-start:var(--space-3)}
+.phone-call-modal .voice-call .tray-close-icon {inset-block-start:var(--space-2);inset-inline-end:var(--space-2)}
+.phone-call-modal .voice-call>button:not(.tray-close-icon) {color:var(--danger)}
+.phone-call-notice {display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);background:var(--bg-surface);color:var(--text-secondary);font-size:var(--type-caption);padding:var(--space-2) var(--space-4)}

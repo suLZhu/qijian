@@ -11,19 +11,33 @@ export function normalizeSandboxConfig(input){
     out[key]=input[key] || ''
   }
   if(!out.html)throw Error('缺少微件 HTML')
+  if(input.realtime===true)out.realtime=true
   return out
 }
 const encode=value=>JSON.stringify(value).replace(/</g,'\\u003c')
-export function sandboxDocument({html,css,js,token,theme}){
+export function sandboxDocument({html,css,js,token,theme,realtime=false}){
   const variables=Object.entries(theme).filter(([key,value])=>/^--(ink|surface|line|field|muted|font-family|radius)$/.test(key)&&typeof value==='string'&&!/[{};<>&]/.test(value))
     .map(([key,value])=>key+':'+value).join(';')
   const worker=`
-  const pending=new Map();let sequence=0;let actionHandler;
+  const pending=new Map();let sequence=0;let eventSequence=0;let actionHandler,commandHandler,activeClick;
   const send=(op,key,value)=>new Promise((resolve,reject)=>{const id=++sequence;pending.set(id,{resolve,reject});postMessage({kind:'request',id,op,key,value});});
+  const emit=(click,kind,state)=>{
+    if(!click||!['user_action','game_finished'].includes(kind))return false;
+    try{if((JSON.stringify(state)||'').length>4096)return false;}catch{return false;}
+    postMessage({kind:'realtime',event:kind,clickId:click,id:++eventSequence,state});
+    return true;
+  };
   self.qijian=Object.freeze({get:key=>send('get',key),set:(key,value)=>send('set',key,value),context:()=>send('context'),
-    render:(key,value)=>postMessage({kind:'render',key,value:String(value)}),onAction:callback=>{actionHandler=callback;}});
+    render:(key,value)=>postMessage({kind:'render',key,value:String(value)}),onAction:callback=>{actionHandler=callback;},
+    emit:(kind,state)=>emit(activeClick,kind,state),onCommand:callback=>{commandHandler=callback;}});
   self.addEventListener('message',event=>{
-    const m=event.data;if(m?.kind==='action'){actionHandler?.(m.action,m.fields);return;}
+    const m=event.data;if(m?.kind==='action'){
+      activeClick=m.clickId;
+      try{Promise.resolve(actionHandler?.(m.action,m.fields,(kind,state)=>emit(m.clickId,kind,state)))
+        .catch(()=>{}).finally(()=>{if(activeClick===m.clickId)activeClick=null;});}catch{activeClick=null;}
+      return;
+    }
+    if(m?.kind==='command'){try{Promise.resolve(commandHandler?.(m.command)).catch(()=>{});}catch{}return;}
     const item=pending.get(m?.id);if(!item)return;pending.delete(m.id);
     if(m.ok)item.resolve(m.value);else item.reject(Error(m.error));
   });
@@ -32,29 +46,54 @@ export function sandboxDocument({html,css,js,token,theme}){
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'">
 <style>:root{${variables}}body{margin:0;padding:5px;background:var(--surface);color:var(--ink);font:12px var(--font-family,system-ui)}button{color:inherit;background:var(--field);border:1px solid var(--line);border-radius:var(--radius,0px)}${css.replace(/[<>]/g,'')}</style></head>
 <body>${html}<script>
-const token=${encode(token)}, channel='qijian-widget-v1';
+const token=${encode(token)}, channel='qijian-widget-v1', realtimeChannel='qijian-widget-realtime-v1',realtime=${realtime===true};
 const blob=URL.createObjectURL(new Blob([${encode(worker)}],{type:'text/javascript'}));
 const worker=new Worker(blob); URL.revokeObjectURL(blob);
-let count=0, tick=Date.now();
+let count=0, tick=Date.now(), clickSequence=0;
+const clicks=new Map();
+function render(key,value){
+  for(const el of document.querySelectorAll('[data-output],[data-input]')){
+    if(el.dataset.output===key)el.textContent=value.slice(0,2048);
+    if(el.dataset.input===key&&'value'in el)el.value=value.slice(0,2048);
+  }
+}
 worker.onmessage=event=>{
   if(Date.now()-tick>10000){tick=Date.now();count=0;}
   if(++count>100){worker.terminate();return;}
   const m=event.data;
   if(m?.kind==='request'){parent.postMessage({channel,token,id:m.id,op:m.op,key:m.key,value:m.value},'*');return;}
-  if(m?.kind==='render'&&typeof m.key==='string'&&typeof m.value==='string'){
-    for(const el of document.querySelectorAll('[data-output],[data-input]')){
-      if(el.dataset.output===m.key)el.textContent=m.value.slice(0,2048);
-      if(el.dataset.input===m.key&&'value'in el)el.value=m.value.slice(0,2048);
-    }
+  if(m?.kind==='render'&&typeof m.key==='string'&&typeof m.value==='string')render(m.key,m.value);
+  if(realtime&&m?.kind==='realtime'){
+    const click=clicks.get(m.clickId);
+    if(!click||Date.now()-click.at>10000||!['user_action','game_finished'].includes(m.event)||click.used.has(m.event))return;
+    try{if((JSON.stringify(m.state)||'').length>4096)return;}catch{return;}
+    click.used.add(m.event);
+    parent.postMessage({channel:realtimeChannel,token,id:m.id,clickId:m.clickId,kind:m.event,action:click.action,state:m.state},'*');
   }
 };
-window.addEventListener('message',event=>{if(event.source===parent&&event.data?.channel===channel&&event.data.token===token)worker.postMessage(event.data);});
+window.addEventListener('message',event=>{
+  const m=event.data;
+  if(event.source!==parent||m?.token!==token)return;
+  if(m.channel===channel){worker.postMessage(m);return;}
+  const command=m.command;
+  if(realtime&&m.channel===realtimeChannel&&m.kind==='command'&&command?.type==='widget_update'&&
+    typeof command.key==='string'&&/^[A-Za-z0-9_-]{1,40}$/.test(command.key)&&typeof command.value==='string'&&command.value.length<=800){
+    render(command.key,command.value);
+    worker.postMessage({kind:'command',command});
+  }
+});
 document.addEventListener('click',event=>{
  const target=event.target.closest('[data-action]');
  if(!target)return;
  const fields=Object.create(null);
  for(const el of [...document.querySelectorAll('[data-input]')].slice(0,30))fields[el.dataset.input]=String(el.value||'').slice(0,2048);
- worker.postMessage({kind:'action',action:target.dataset.action,fields});
+ let clickId=null;
+ if(realtime&&event.isTrusted){
+   clickId=++clickSequence;
+   clicks.set(clickId,{at:Date.now(),action:target.dataset.action,used:new Set()});
+   if(clicks.size>8)clicks.delete(clicks.keys().next().value);
+ }
+ worker.postMessage({kind:'action',action:target.dataset.action,fields,clickId});
 });
 </script></body></html>`
 }

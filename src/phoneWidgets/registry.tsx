@@ -1,3 +1,4 @@
+import type {WidgetBridge} from '../phoneWidgetBridge.mjs'
 import {AlbumWidget} from './album'
 import {CustomSandboxWidget} from './custom'
 import {GomokuGame} from './GomokuGame'
@@ -10,7 +11,7 @@ import type {PhoneSize,WidgetItem} from '../phoneGrid.mjs'
 import {DreamWidget} from './dream'
 import {MemoryWidget} from './memory'
 
-type WidgetContext={person:string;id:string;note?:Pick<DreamNote,'monologue'|'summary'>;photo?:AlbumPhoto|null;open:(tab:'river'|'dream'|'album')=>void;state:WidgetItem['state'];setState:(state:WidgetItem['state'])=>void}
+type WidgetContext={person:string;id:string;note?:Pick<DreamNote,'monologue'|'summary'>;photo?:AlbumPhoto|null;open:(tab:'river'|'dream'|'album')=>void;state:WidgetItem['state'];setState:(state:WidgetItem['state'])=>void;onEvent?:WidgetBridge}
 type WidgetDefinition={label:string;sizes:readonly PhoneSize[];render?:(context:WidgetContext)=>ReactNode;normalizeState?:(input:unknown)=>Record<string,unknown>}
 export const phoneWidgets:Record<string,WidgetDefinition>={
   dream:{label:'夜梦回响',sizes:['2×1','2×2','4×2','4×4'],render:({note,open})=><DreamWidget note={note} open={()=>open('dream')}/>},
@@ -21,7 +22,7 @@ export const phoneWidgets:Record<string,WidgetDefinition>={
     const title=String(raw?.title||'自定义微件').slice(0,40)
     if(raw?.game==='gomoku'||isGomokuTitle(title))return {title,game:'gomoku',...(raw?.config===undefined?{}:{config:raw.config})}
     return {title,config:normalizeSandboxConfig(raw?.config)}
-  },render:({person,id,state})=>state.game==='gomoku'?<GomokuGame key={person+':'+id} person={person} id={id}/>:<CustomSandboxWidget person={person} id={id} state={state}/>},
+  },render:({person,id,state,onEvent})=>state.game==='gomoku'?<GomokuGame key={person+':'+id} person={person} id={id} onEvent={onEvent}/>:<CustomSandboxWidget person={person} id={id} state={state} onEvent={onEvent}/>},
 }
 export const defaultPhoneLayout:WidgetItem[]=[
   {id:'dream',type:'dream',size:'4×2',x:0,y:0,hidden:false,state:{}},

@@ -19,6 +19,15 @@ const model=createServer(async(req,res)=>{
   let raw=''
   for await(const chunk of req)raw+=chunk
   const body=JSON.parse(raw)
+  if(body.stream===false){
+    let turn
+    try{turn=JSON.parse(body.messages.at(-1).content)}catch{}
+    const data=turn?.event==='user_action'
+      ? {type:'gomoku_move',row:2,column:(turn.state.moves.length+1)/2,comment:'跟你下一手。'}
+      : {type:'gomoku_comment',comment:'继续下棋吧。'}
+    res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({choices:[{message:{content:JSON.stringify(data)}}]}))
+    return
+  }
   const tool=body.messages.findLast(row=>row.role==='tool'&&row.tool_call_id==='game-smoke')
   let delta,usage
   if(tool){
@@ -146,8 +155,8 @@ try {
   await page.waitForSelector('.qj-compose-input')
   await clickText('.chat-widget summary','旧五子棋')
   const legacyChat='.chat-widget[open]'
+  await turn(legacyChat,'黑棋落子')
   await verifyBoard(legacyChat)
-  await turn(legacyChat,'白棋落子')
   assert(await page.$(legacyChat+' [data-stone=black][aria-label="第8行第8列，黑棋"]'))
   await clickText('.chat-widget summary','旧五子棋')
   await page.type('.qj-compose-input','在桌面挂载一个五子棋，并放进这条聊天')
@@ -181,30 +190,26 @@ try {
   await verifyBoard(inChat)
   await turn(inChat,'黑棋落子')
   await page.click(cell(inChat,1,1))
-  await turn(inChat,'白棋落子')
-  await page.click('.qj-topbar button[aria-label="打开侧边栏"]')
-  await clickText('.qj-drawer-settings','主页')
-  await page.waitForSelector('.qj-home-chat-entry')
-  await clickText('.qj-bottom button','小手机')
+  await turn(inChat,'黑棋落子')
+  await page.click('.qj-compose-actions [aria-label="打开小手机"]')
   await page.waitForSelector(gameIcon)
-  assert.equal(await page.$$('.phone-icon-slot').then(rows=>rows.length),6)
-  await clickText('.phone-tools button','整理')
-  await page.click('.phone-icon-slot:last-child button[aria-label="前移"]')
-  assert.equal(await page.$eval('.phone-icon-slot:nth-child(5) .phone-app-icon',el=>el.getAttribute('aria-label')),gameTitle)
-  await clickText('.phone-tools button','完成')
+  assert.equal(await page.$$('.phone-icon-slot').then(rows=>rows.length),10)
+  await clickText('.qj-topbar .qj-phone-top-action','整理')
+  await page.click('.phone-icon-slot:last-child button[aria-label="'+gameTitle+'前移"]')
+  assert.equal(await page.$eval('.phone-icon-slot:nth-child(9) .phone-app-icon',el=>el.getAttribute('aria-label')),gameTitle)
+  await clickText('.qj-topbar .qj-phone-top-action','完成')
   const inPhone='.phone-open-widget'
   await page.click(gameIcon)
   await verifyBoard(inPhone)
-  await turn(inPhone,'白棋落子')
-  assert(await page.$(inPhone+' [data-stone=black][aria-label="第1行第1列，黑棋"]'))
-  await page.click(cell(inPhone,2,1))
   await turn(inPhone,'黑棋落子')
-  await clickText('.phone-tools button','返回桌面')
+  assert(await page.$(inPhone+' [data-stone=black][aria-label="第1行第1列，黑棋"]'))
+  assert(await page.$(inPhone+' [data-stone=white][aria-label="第2行第1列，白棋"]'))
+  await back()
   await page.click('.phone-app-icon[aria-label="旧五子棋"]')
+  await turn(inPhone,'黑棋落子')
   await verifyBoard(inPhone)
-  await turn(inPhone,'白棋落子')
   assert(await page.$(inPhone+' [data-stone=black][aria-label="第8行第8列，黑棋"]'))
-  await clickText('.phone-tools button','返回桌面')
+  await back()
   await page.click('.phone-app-icon[aria-label="便签联调"]')
   const iframe=await page.waitForSelector(inPhone+' iframe')
   const sandbox=await iframe.contentFrame()
@@ -212,23 +217,19 @@ try {
   await sandbox.type('[data-input=note]','沙盒照常使用')
   await sandbox.click('[data-action=save]')
   await sandbox.waitForFunction(()=>document.querySelector('[data-output=note]')?.textContent==='沙盒照常使用')
-  await clickText('.phone-tools button','返回桌面')
+  await back()
   await page.evaluate(()=>{
     const next=document.querySelector('.qj-chat-switch button[aria-pressed="false"]')
     if(!next)throw Error('缺少助手切换')
     next.click()
   })
   await page.waitForFunction(selector=>!document.querySelector(selector),{},gameIcon)
-  await page.click('.phone-app-icon[aria-label="记忆空间"]')
-  await page.waitForSelector('.memory-scene-theme-scope.assistant-theme-scope .phone-memory-entrance')
-  assert.equal(await page.$$('.memory-space-tabs,.memory-space-status,.memory-emotion-filters').then(rows=>rows.length),0,'Phone should not render management navigation')
-  for(const scene of ['stars','garden','diary']){
-    await page.click('.phone-memory-entry[data-scene="'+scene+'"]')
+  for(const [scene,label] of [['stars','记忆星空'],['garden','记忆花园'],['diary','记忆日记']]){
+    await page.click('.phone-app-icon[aria-label="'+label+'"]')
     await page.waitForSelector('[data-memory-scene="'+scene+'"] .phone-memory-scene-empty')
-    await page.click('.phone-memory-back')
-    await page.waitForSelector('.phone-memory-entrance')
+    assert.equal(await page.$$('.memory-space-tabs,.memory-space-status,.memory-emotion-filters').then(rows=>rows.length),0,'Phone should not render management navigation')
+    await back()
   }
-  await back()
   await page.click('.phone-app-icon[aria-label="夜梦回响"]')
   await page.waitForSelector('[data-memory-scene="dream"] .phone-memory-scene-empty')
   await back()
@@ -253,7 +254,7 @@ try {
   assert(await page.$(inChat+' [data-stone=white][aria-label="第2行第1列，白棋"]'))
   for(let column=2;column<=5;column++){
     await page.click(cell(inChat,1,column))
-    if(column<5)await page.click(cell(inChat,2,column))
+    if(column<5)await turn(inChat,'黑棋落子')
   }
   await turn(inChat,'黑棋获胜')
   assert.equal(await page.$$eval(inChat+' .qj-gomoku-cell:not(:disabled)',rows=>rows.length),0)

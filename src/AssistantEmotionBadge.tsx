@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { EMOTION_UPDATED, readLatestEmotion } from './emotionStore.mjs'
 import type { EmotionState } from './emotionState.mjs'
 
-export function AssistantEmotionBadge({assistantId}: {assistantId:string}) {
+export function AssistantEmotionBadge({assistantId,fallback}: {assistantId:string;fallback?:string}) {
   const [state,setState] = useState<EmotionState|null>(null)
   useEffect(()=>{
     let active = true
@@ -23,7 +23,7 @@ export function AssistantEmotionBadge({assistantId}: {assistantId:string}) {
       window.removeEventListener(EMOTION_UPDATED,changed)
     }
   },[assistantId])
-  if (!state) return null
+  if (!state) return fallback?<small className="phone-emotion-empty">{fallback}</small>:null
   const text = state.primaryEmotion + (state.innerPhrase ? ' · '+state.innerPhrase : '')
   return <span className="qj-emotion-status" role="status" title={text}>
     <span key={text}>{text}</span>

@@ -19,22 +19,6 @@
 }
 .phone-space [aria-pressed=true] { font-weight: 700; box-shadow: inset 0 -1px var(--ink); }
 .phone-space small,.phone-space time { color: var(--muted); font-size: .82em; }
-.phone-tools {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 0;
-  border-bottom: var(--border-width) var(--border-style) var(--border-color);
-}
-.phone-tools { flex-wrap: wrap; }
-.phone-tools > button:first-child { margin-inline-end: auto; }
-.phone-grid {
-  display: grid;
-  grid-template-columns: repeat(4,minmax(0,1fr));
-  grid-auto-rows: clamp(48px,16vw,70px);
-  gap: 6px;
-  padding: 8px 0;
-}
 .phone-space .phone-widget {
   width: 100%; height: 100%;
   display: flex; flex-direction: column; gap: 4px;
@@ -61,14 +45,24 @@
 .qj-album-notice{margin:0;padding:4px 12px;display:flex;justify-content:space-between;align-items:center;color:var(--muted);border-top:var(--border-width) var(--border-style) var(--border-color)}
 .qj-album-notice button{border:0;background:var(--surface)}
 
-.phone-icon-grid{grid-auto-rows:auto;align-items:start}
+.phone-launcher{padding:var(--space-3) var(--space-4) var(--space-6)}
+.phone-assistant-note{display:flex;align-items:center;gap:var(--space-3);padding-block:var(--space-4) var(--space-6);color:var(--text-primary)}
+.phone-assistant-note>div{display:grid;gap:var(--space-1);min-width:0;flex:1}
+.phone-assistant-note strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-item)}
+.phone-assistant-note .qj-emotion-status{padding:0;margin:0;border:0;background:var(--transparent);box-shadow:var(--shadow-none);color:var(--text-secondary)}
+.phone-assistant-note .phone-state{flex-shrink:0;align-self:start;font-size:var(--type-meta)}
+.phone-icon-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:start;gap:var(--space-3) var(--space-1)}
 .phone-icon-slot{min-width:0;text-align:center}
-.phone-space .phone-app-icon{display:flex;flex-direction:column;align-items:center;gap:4px;width:100%;min-height:58px;color:var(--text-primary);background:var(--transparent)}
+.phone-launcher .phone-app-icon{display:flex;flex-direction:column;align-items:center;gap:var(--space-1);width:100%;min-height:calc(var(--space-6)*2 + var(--space-2));color:var(--text-primary);background:var(--transparent);padding:var(--space-1)}
 .phone-app-icon small{max-width:100%;overflow-wrap:anywhere;font-size:var(--type-caption)}
-.phone-order{display:flex;justify-content:center;gap:4px}
-.phone-open-widget{height:calc(100dvh - 150px);min-height:240px}
-
-.chat-widget{width:100%;min-width:0;color:var(--text-primary);background:var(--bg-surface)}.chat-widget-body{height:360px;max-height:65dvh}.chat-widget summary{padding:6px;cursor:pointer}
+.phone-order{display:flex;justify-content:center;gap:var(--space-1)}
+.phone-launcher .phone-order button{background:var(--transparent);border:var(--border-width) var(--border-style) var(--divider-color);min-width:var(--space-6)}
+.phone-order button:disabled{visibility:hidden}
+.phone-open-widget{min-height:min(45dvh,calc(var(--space-6)*12));display:flex;flex-direction:column}
+.phone-open-widget>.phone-custom-widget{flex:1}
+.chat-widget{width:100%;min-width:0;color:var(--text-primary);background:var(--bg-surface)}
+.chat-widget-body{height:min(65dvh,calc(var(--space-6)*15))}
+.chat-widget summary{padding:var(--space-2);cursor:pointer}
 
 /* First-party board: fit every intersection into the chat or desktop width. */
 .qj-gomoku{width:100%;max-width:390px;min-width:0;box-sizing:border-box;margin-inline:auto}
@@ -91,5 +85,6 @@
 .qj-gomoku-cell[data-stone=white] .qj-gomoku-stone{background:var(--bg-surface)}
 .phone-open-widget:has(.qj-gomoku){height:auto;min-height:0}
 .chat-widget-body:has(.qj-gomoku){height:auto;max-height:none}
-.qj-chat .qj-message:has(.chat-widget[open] .qj-gomoku){width:100%}
-.qj-chat .qj-message-content:has(.chat-widget[open] .qj-gomoku){flex:1 1 0}
+.qj-chat .qj-message:has(.chat-widget[open]){width:100%}
+.qj-chat .qj-message-content:has(.chat-widget[open]){flex:1 1 0}
+.qj-gomoku-comment{margin:0 0 var(--space-2);color:var(--text-secondary);font-size:var(--type-caption);line-height:1.4;overflow-wrap:anywhere}

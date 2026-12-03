@@ -1,0 +1,118 @@
+// Production Web app: grouped chats -> actual handset routing -> model-backed board -> shared chat -> memory.
+import {spawn} from 'node:child_process'
+import {setTimeout as delay} from 'node:timers/promises'
+import assert from 'node:assert/strict'
+import puppeteer from 'puppeteer-core'
+import {phoneLayoutKey} from '../src/phoneGrid.mjs'
+const port=4192
+const origin='http://127.0.0.1:'+port
+const endpoint=origin+'/phone-smoke/v1'
+const owner='assistant-yanweixi',other='assistant-yanshuo',boardId='smoke-gomoku'
+const preview=spawn(process.execPath,['node_modules/vite/bin/vite.js','preview','--host','127.0.0.1','--port',String(port),'--strictPort'],{stdio:'inherit'})
+let browser
+try{
+  for(let i=0;;i++){
+    try{if((await fetch(origin)).ok)break}catch{}
+    assert(i<60&&preview.exitCode===null,'Vite did not start')
+    await delay(200)
+  }
+  browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']})
+  const page=await browser.newPage()
+  await page.setViewport({width:360,height:820})
+  page.setDefaultTimeout(12000)
+  const turns=[]
+  const issues=[]
+  page.on('pageerror',error=>issues.push(error.message))
+  await page.setRequestInterception(true)
+  page.on('request',async req=>{
+    if(req.url()!==endpoint+'/chat/completions')return req.continue()
+    try{
+      const body=JSON.parse(req.postData())
+      let event
+      try{event=JSON.parse(body.messages.at(-1).content)}catch{}
+      let command={}
+      if(event?.event)turns.push({event,body})
+      if(event?.event==='user_action')command={type:'gomoku_move',row:2,column:(event.state.moves.length+1)/2,comment:'白棋接招'}
+      if(event?.event==='app_opened')command={type:'gomoku_comment',comment:'来下一局'}
+      if(event?.event==='game_finished')command={type:'gomoku_comment',comment:'这一局算你赢'}
+      await req.respond({status:200,contentType:'application/json',body:JSON.stringify({choices:[{message:{content:JSON.stringify(command)}}]})})
+    }catch(error){issues.push(error.message);await req.abort().catch(()=>{})}
+  })
+  await page.evaluateOnNewDocument(({owner,other,endpoint,key,boardId})=>{
+    if(localStorage.getItem('phone-smoke'))return
+    localStorage.setItem('phone-smoke','1')
+    const timestamp='2026-11-01T09:30:00.000Z'
+    const entries={
+      'ai-home.assistants':[{id:owner,name:'阿晏',createdAt:timestamp},{id:other,name:'小朔',createdAt:timestamp}],
+      'ai-home.conversations':{[owner]:[
+        {id:'old-a',title:'较旧会话',updatedAt:'2026-10-01T00:00:00Z',messages:[]},
+        {id:'latest-a',title:'最新会话',updatedAt:timestamp,messages:[{id:'msg-a',at:timestamp,role:'assistant',content:'最近一起散步'}]},
+      ],[other]:[{id:'other-b',title:'另一位的会话',updatedAt:timestamp,messages:[]}]},
+      'ai-home.activeConversationIds':{[owner]:'old-a',[other]:'other-b'},
+      'ai-home.modelConfig':{[owner]:{endpoint,model:'fixture-chat'}},
+      'ai-home.apiKey':{[owner]:'fixture-key'},
+      [key]:{schemaVersion:1,kind:'desktop',items:[{id:boardId,type:'custom',size:'2×2',x:0,y:0,hidden:false,state:{title:'五子棋',game:'gomoku'}}]},
+    }
+    for(const [key,value] of Object.entries(entries))localStorage.setItem(key,JSON.stringify(value))
+  },{owner,other,endpoint,key:phoneLayoutKey(owner),boardId})
+  const label=name=>'button[aria-label="'+name+'"]'
+  const click=async selector=>{await page.waitForSelector(selector,{visible:true});await page.click(selector)}
+  const textButton=async (selector,value)=>{
+    await page.waitForFunction((selector,value)=>[...document.querySelectorAll(selector)].some(el=>el.textContent.trim()===value),{},selector,value)
+    await page.evaluate((selector,value)=>[...document.querySelectorAll(selector)].find(el=>el.textContent.trim()===value).click(),selector,value)
+  }
+  await page.goto(origin+'/',{waitUntil:'domcontentloaded'})
+  await page.waitForSelector('.qj-home-chat-entry')
+  assert(!await page.$('.qj-home-shortcuts'))
+  await click(label('打开侧边栏'))
+  assert(!await page.$('.qj-drawer-title'))
+  assert(!await page.$('.qj-drawer-settings'))
+  await page.mouse.click(347,400)
+  await page.waitForSelector('.qj-drawer',{hidden:true})
+  await click('.qj-home-chat-entry')
+  await page.waitForFunction(()=>document.querySelector('.qj-chat-identity')?.textContent.includes('最新会话'))
+  await click(label('打开小手机'))
+  await page.waitForSelector('.phone-assistant-note')
+  const iconLabels=await page.$$eval('.phone-app-icon',buttons=>buttons.map(button=>button.getAttribute('aria-label')))
+  assert.deepEqual(iconLabels,['记忆星空','记忆花园','记忆日记','夜梦回响','私人相册','信息','电话','五子棋'])
+  assert.equal(await page.$eval('.phone-icon-grid',el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),4)
+  await textButton('.qj-topbar .qj-phone-top-action','整理')
+  await click(label('五子棋前移'))
+  await textButton('.qj-topbar .qj-phone-top-action','完成')
+  assert.equal(await page.$$eval('.phone-app-icon',buttons=>buttons.at(-2).getAttribute('aria-label')),'五子棋')
+  await click(label('记忆星空'))
+  await page.waitForSelector('[data-memory-scene="stars"]')
+  await click(label('返回'))
+  await click(label('电话'))
+  await page.waitForFunction(()=>document.querySelector('.qj-main')?.innerText.includes('通话记录'))
+  await click(label('返回'))
+  await click(label('信息'))
+  await page.waitForSelector('.qj-compose-input')
+  await click(label('打开小手机'))
+  assert.equal(await page.$$eval('.phone-app-icon',buttons=>buttons.at(-2).getAttribute('aria-label')),'五子棋')
+  await click(label('五子棋'))
+  await page.waitForSelector('.qj-gomoku-board')
+  const play=async(index)=>page.evaluate(index=>document.querySelectorAll('.qj-gomoku-cell')[index].click(),index)
+  const count=async(expected)=>page.waitForFunction(expected=>document.querySelectorAll('.qj-gomoku-cell[data-stone]').length===expected,{},expected)
+  await play(0)
+  await count(2)
+  await page.waitForFunction(()=>document.querySelector('.qj-gomoku')?.textContent.includes('白棋接招'))
+  await textButton('.qj-topbar .qj-phone-top-action','发到对话')
+  await page.waitForSelector('.chat-widget[open] .qj-gomoku')
+  await count(2)
+  for(let i=1;i<=4;i++){await play(i);await count(i<4?(i+1)*2:9)}
+  await page.waitForFunction(()=>document.querySelector('.qj-gomoku')?.textContent.includes('黑棋获胜'))
+  await page.waitForFunction(()=>document.querySelector('.qj-gomoku')?.textContent.includes('这一局算你赢'))
+  assert.deepEqual(turns.filter(row=>row.event.event==='user_action').map(row=>row.event.state.moves.length),[1,3,5,7])
+  assert.ok(turns.every(row=>row.body.max_tokens<=200),'Board requests lack a bounded output budget')
+  assert.equal(turns.filter(row=>row.event.event==='game_finished').length,1)
+  await click(label('打开小手机'))
+  await click(label('五子棋'))
+  await count(9)
+  await click(label('返回'))
+  await click(label('记忆日记'))
+  await page.waitForSelector('[data-memory-scene="diary"]')
+  await page.waitForFunction(()=>document.querySelector('[data-memory-scene="diary"]')?.textContent.includes('一起下五子棋'))
+  assert.deepEqual(issues,[])
+  console.log('Phone integration smoke passed: 4-column launcher, order, chat/phone, legal moves, finish memory')
+}finally{await browser?.close();preview.kill()}

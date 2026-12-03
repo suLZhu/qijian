@@ -2,6 +2,17 @@ export const GOMOKU_SIZE=15
 const capacity=GOMOKU_SIZE**2
 const validCell=value=>Number.isInteger(value)&&value>=0&&value<capacity
 const cellAt=(column,row)=>column>=0&&column<GOMOKU_SIZE&&row>=0&&row<GOMOKU_SIZE?row*GOMOKU_SIZE+column:-1
+const directions=[[1,0],[0,1],[1,1],[1,-1]]
+function winningMove(cells,cell,color){
+  const x=cell%GOMOKU_SIZE,y=Math.floor(cell/GOMOKU_SIZE)
+  return directions.some(([dx,dy])=>{
+    let length=1
+    for(const sign of [-1,1]){
+      for(let step=1;cells[cellAt(x+dx*step*sign,y+dy*step*sign)]===color;step++)length++
+    }
+    return length>=5
+  })
+}
 
 export function isGomokuTitle(title){
   // Recover recognizable installed games; other custom sandboxes are unchanged.
@@ -15,14 +26,7 @@ export function gomokuPosition(moves){
   for(const [turn,cell] of moves.entries()){
     const color=turn%2?'white':'black'
     cells[cell]=color
-    const x=cell%GOMOKU_SIZE,y=Math.floor(cell/GOMOKU_SIZE)
-    for(const [dx,dy] of [[1,0],[0,1],[1,1],[1,-1]]){
-      let length=1
-      for(const sign of [-1,1]){
-        for(let step=1;cells[cellAt(x+dx*step*sign,y+dy*step*sign)]===color;step++)length++
-      }
-      if(length>=5){winner=color;break}
-    }
+    if(winningMove(cells,cell,color))winner=color
     if(winner)break
   }
   return {cells,winner,turn:moves.length%2?'white':'black',draw:moves.length===capacity&&!winner}
@@ -30,6 +34,50 @@ export function gomokuPosition(moves){
 export function gomokuMove(moves,cell){
   if(!validCell(cell)||moves.includes(cell)||moves.length>=capacity||gomokuPosition(moves).winner)return moves
   return [...moves,cell]
+}
+
+export function gomokuBridgeState(moves){
+  const {winner,turn,draw}=gomokuPosition(moves)
+  return {moves:[...moves],turn,winner,draw,lastMove:moves.at(-1)??null}
+}
+
+export function readGomokuBridgeState(value){
+  const moves=value?.moves
+  if(!Array.isArray(moves)||moves.length>capacity||moves.some(cell=>!validCell(cell)))return null
+  let accepted=[]
+  for(const cell of moves){
+    const next=gomokuMove(accepted,cell)
+    if(next===accepted)return null
+    accepted=next
+  }
+  const result=gomokuBridgeState(accepted)
+  return value.winner===result.winner&&value.turn===result.turn&&value.draw===result.draw&&value.lastMove===result.lastMove?result:null
+}
+
+export function gomokuWhiteCell(moves,command){
+  const {turn,winner,draw,cells}=gomokuPosition(moves)
+  if(winner||draw||turn!=='white'||command?.type!=='gomoku_move'||!Number.isInteger(command.row)||!Number.isInteger(command.column))return null
+  const cell=cellAt(command.column-1,command.row-1)
+  return validCell(cell)&&!cells[cell]?cell:null
+}
+
+export function chooseOfflineWhiteMove(moves){
+  const {turn,winner,draw,cells}=gomokuPosition(moves)
+  if(winner||draw||turn!=='white')return null
+  let block=null,best=null,bestScore=-Infinity
+  for(let cell=0;cell<capacity;cell++){
+    if(cells[cell])continue
+    if(winningMove(cells,cell,'white'))return cell
+    if(block===null&&winningMove(cells,cell,'black'))block=cell
+    const x=cell%GOMOKU_SIZE,y=Math.floor(cell/GOMOKU_SIZE)
+    let score=-(Math.abs(x-7)+Math.abs(y-7))*.15
+    for(const [dx,dy] of directions)for(const sign of [-1,1])for(let radius=1;radius<=2;radius++){
+      const neighbor=cells[cellAt(x+dx*sign*radius,y+dy*sign*radius)]
+      score+=(neighbor==='black'?5:neighbor==='white'?4:0)/radius
+    }
+    if(score>bestScore){best=cell;bestScore=score}
+  }
+  return block??best
 }
 
 function legacyCell(value){

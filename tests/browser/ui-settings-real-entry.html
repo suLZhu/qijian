@@ -78,12 +78,10 @@ try {
  await wait(150);
  q('.qj-topbar [aria-label=返回]').click();await wait(100);
  q('[aria-label="主要导航"]').firstElementChild.click();await wait(120);
- ;(await eventually(()=>find('.qj-row span','小手机'),'找不到小手机入口')).click();
- ;(await eventually(()=>q('button[aria-label="记忆空间"]'),'找不到小手机记忆空间图标')).click();
- await eventually(()=>q('.memory-scene-theme-scope.assistant-theme-scope .phone-memory-entrance'),'找不到继承助手主题的记忆空间');
- if(q('.memory-scene-theme-scope input[type=checkbox],.memory-scene-theme-scope .settings-form-details,.memory-space-tabs,.memory-space-status,.memory-emotion-filters'))throw Error('小手机记忆空间没有与设置分开');
- const diary=await eventually(()=>q('.phone-memory-entry[data-scene="diary"]'),'找不到记忆日记');diary.click();
- await eventually(()=>q('[data-memory-scene="diary"] .phone-memory-scene-empty'),'记忆日记或日记信笺没有出现');
+ ;(await eventually(()=>find('[aria-label="主要导航"] button','小手机'),'找不到小手机入口')).click();
+ ;(await eventually(()=>q('button[aria-label="记忆日记"]'),'找不到小手机记忆日记图标')).click();
+ await eventually(()=>q('.memory-scene-theme-scope.assistant-theme-scope [data-memory-scene="diary"] .phone-memory-paper'),'找不到继承助手主题的记忆日记');
+ if(q('.memory-scene-theme-scope input[type=checkbox],.memory-scene-theme-scope .settings-form-details,.memory-space-tabs,.memory-space-status,.memory-emotion-filters,.phone-memory-entrance'))throw Error('小手机记忆日记没有直达，或仍有设置控件');
  q('#result').textContent='PASS';root.unmount();
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>
