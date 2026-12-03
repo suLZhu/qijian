@@ -33,6 +33,7 @@ import { normalizeLocalTask, makeLocalTask, dueLocalTasks, advanceLocalTask } fr
 import { subscriptionOperations } from './subscriptionOperations.mjs'
 import { fetchProviderModels } from './providerModels.mjs'
 import { runRouteChat } from './chatRouteRunner.mjs'
+import { routeTraceHeader } from './routeFallback.mjs'
 import { subscriptionChatResponse } from './subscriptionChatResponse.mjs'
 import { directModelFetch, subscriptionModelFetch, nativeHttpStreamAvailable } from './nativeSystem.mjs'
 import { parseSearchResults } from './webSearch.mjs'
@@ -279,9 +280,10 @@ async function handleRouteChat(b, init) {
     signal: (init && init.signal) || null,
     fetchImpl: directModelFetch, subscriptionFetchImpl: subscriptionModelFetch,
   })
-  if (!result.ok) return json(result.status || 502, { error: result.error, routeReport: result.report })
+  if (!result.ok) return json(result.status || 502, { error: result.error, routeReport: result.report }, {'X-Route-Trace':routeTraceHeader(result.report)})
   const upstream = result.upstream
   const headers = new Headers(upstream.headers)
+  headers.set('X-Route-Trace', routeTraceHeader(result.report))
   headers.set('X-Route-Used', String(result.routeId || ''))
   headers.set('X-Route-Label', encodeURIComponent(String(result.routeLabel || '')))
   // 成功即锁定线路：这里开始流式透传，正文写出后不会再回头换线重新生成。

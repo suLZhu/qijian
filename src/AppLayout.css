@@ -97,16 +97,24 @@
 .qj-archived>summary{cursor:pointer;padding:var(--space-2);color:var(--text-secondary);font-size:var(--type-caption)}
 .qj-drawer-archived-title{padding-inline-start:var(--space-2);font-size:var(--type-caption)}
 
-/* 在聊天顶部直接切换两个助手，不必退回主页或打开菜单。 */
+/* 小手机及其子页继续保留原有的助手切换。 */
 .qj-chat-switch{display:flex;align-items:center;gap:3px;flex:0 1 auto;min-width:0;max-width:50%;overflow-x:auto;scrollbar-width:none;padding:3px;border:0;border-radius:0;background:transparent}
 .qj-chat-switch button{border:0;border-radius:0;background:transparent;padding:7px 9px;font-size:11px;white-space:nowrap;color:var(--qj-muted)}
 .qj-chat-switch button.selected{background:transparent;color:var(--qj-accent);font-weight:700;box-shadow:var(--selection-shadow)}
 @media(max-width:355px){.qj-chat-switch button{padding:7px 6px}.qj-topbar{gap:5px;padding:0 8px}}
 
-/* 固定布局：聊天标题区内的头像为助手详情入口。无需右上角更多菜单。 */
-.qj-chat-identity{display:flex;align-items:center;gap:8px;flex:1;min-width:0;text-align:left;padding:0;border:0;background:transparent}
-.qj-chat-identity .qj-avatar{width:32px;height:32px}
-.qj-chat-identity .qj-top-title{flex:1}
+/* Chat only: compact identity, one switch action, and a baseline-aligned mood phrase. */
+.qj-topbar.qj-chat-topbar{
+  height:calc(var(--space-6) * 2);padding-inline:var(--space-2);gap:var(--space-1);
+}
+.qj-chat-identity{display:flex;align-items:center;gap:var(--space-2);flex:1;min-width:0}
+.qj-chat-identity .qj-avatar{width:calc(var(--space-6) + var(--space-2));height:calc(var(--space-6) + var(--space-2))}
+.qj-chat-identity .qj-chat-title-line{display:flex;flex-direction:row;align-items:baseline;gap:var(--space-1);min-width:0}
+.qj-chat-title-line>strong{flex:0 1 auto;min-width:0;font-size:var(--type-title)}
+.qj-chat-topbar .qj-switch-assistant{color:var(--text-secondary);border-radius:var(--radius-control)}
+.qj-chat-topbar .qj-switch-assistant:focus-visible{
+  outline:var(--border-width) var(--border-style) var(--accent-color);outline-offset:calc(-1 * var(--border-width));
+}
 .qj-chat-switch{margin-left:auto}
 .qj-tool-tray{position:absolute;z-index:11;left:12px;right:12px;bottom:calc(70px + env(safe-area-inset-bottom,0px));padding:16px;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--theme-control-radius,var(--radius,12px));background:var(--surface-elevated,var(--surface));box-shadow:var(--dialog-shadow,0 8px 24px #0002)}
 .qj-tool-tray strong{font-size:14px}
@@ -295,6 +303,24 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.qj-chat-title-line .qj-emotion-status{
+  flex:0 1 auto;min-width:0;padding:0;border:0;border-radius:0;background:var(--transparent);box-shadow:var(--shadow-none);
+  border-block-end:var(--border-width) var(--border-style) var(--qj-emotion-line,var(--accent-color));
+  color:var(--text-secondary);font-size:var(--type-meta);line-height:inherit;
+}
+/* Presentation only: the existing 12 stored tags are not changed. */
+.qj-chat-title-line .qj-emotion-status[data-emotion="悸动"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-danger,var(--danger)) 75%,var(--qj-mood-warning,var(--warning)))}
+.qj-chat-title-line .qj-emotion-status[data-emotion="渴慕"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-danger,var(--danger)) 65%,var(--accent-color))}
+.qj-chat-title-line .qj-emotion-status[data-emotion="撩拨"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-warning,var(--warning)) 70%,var(--qj-mood-danger,var(--danger)))}
+.qj-chat-title-line .qj-emotion-status[data-emotion="沉溺"]{--qj-emotion-line:color-mix(in srgb,var(--running) 70%,var(--qj-mood-danger,var(--danger)))}
+.qj-chat-title-line .qj-emotion-status[data-emotion="偏爱"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-danger,var(--danger)) 45%,var(--divider-color))}
+.qj-chat-title-line .qj-emotion-status[data-emotion="妒意"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-ok,var(--ok)) 70%,var(--accent-color))}
+.qj-chat-title-line .qj-emotion-status[data-emotion="委屈"]{--qj-emotion-line:color-mix(in srgb,var(--running) 35%,var(--divider-color))}
+.qj-chat-title-line .qj-emotion-status[data-emotion="嗔怒"]{--qj-emotion-line:var(--qj-mood-danger,var(--danger))}
+.qj-chat-title-line .qj-emotion-status[data-emotion="戏谑"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-warning,var(--warning)) 60%,var(--qj-mood-ok,var(--ok)))}
+.qj-chat-title-line .qj-emotion-status[data-emotion="雀跃"]{--qj-emotion-line:var(--qj-mood-warning,var(--warning))}
+.qj-chat-title-line .qj-emotion-status[data-emotion="思念"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-ok,var(--ok)) 70%,var(--running))}
+.qj-chat-title-line .qj-emotion-status[data-emotion="平淡"]{--qj-emotion-line:var(--border-color)}
 .qj-emotion-status > span {
   animation: qj-emotion-appear 180ms ease-out both;
 }

@@ -9,7 +9,7 @@
 //    优先用 keyId 引用 vendors.keys（现成的安全方案），内联 apiKey 仅作兼容。
 // 4) 本阶段只留计费 / 延迟 / 活动价 / 优先级 / 启用状态的字段，不做自动成本算法。
 
-import { resolveChatAccess, providerProtocolOf } from './vendors.mjs'
+import { chatRequestUrl, resolveChatAccess, providerProtocolOf } from './vendors.mjs'
 
 const str = (v) => String(v ?? '').trim()
 const num = (v, fallback = 0) => {
@@ -234,4 +234,29 @@ export function buildRoutePlan({ routes = [], logicalId = '', vendors = [], fall
   return ordered
     .map((r) => routeRequestParams(r, vendors, fallbackKeys, subscriptions))
     .filter((r) => r && r.apiKeys.length > 0 && (r.endpoint || r.chatUrl))
+}
+
+// Only explicit mappings in the selected aggregate leave this device. No
+// fallback assistant Key is ever applied to a different gateway.
+export function buildAggregatePlan(group,logicalId,vendors=[],subscriptions=[],health={}){
+  const key=logicalModelId(logicalId)
+  if(!group?.logicalIds?.includes(key))return []
+  return group.nodes.flatMap(node=>{
+    const model=node.models[key]
+    const vendor=vendors.find(row=>row.id===node.vendorId&&row.enabled!==false)
+    if(!node.enabled||!model||!vendor||(node.keyId&&!vendor.keys?.some(item=>item.id===node.keyId&&item.enabled!==false&&item.value)))return []
+    const routeId='aggregate:'+group.id+':'+node.id
+    const baseUrl=str(vendor.endpoint)
+    if(!/^https?:\/\//i.test(baseUrl))return []
+    const access=resolveChatAccess(vendors,subscriptions,vendor.id,node.keyId||'','')
+    if(access.error||!access.apiKeys.length)return []
+    return [{
+      routeId,vendorId:vendor.id,label:vendor.name||'网关',
+      source:access.protocol?'subscription':'api',
+      subscriptionProtocol:access.protocol,subscriptionAccountId:access.accountId,
+      providerProtocol:access.protocol?'':providerProtocolOf(vendor),endpoint:baseUrl,
+      chatUrl:chatRequestUrl(vendor),apiPath:vendor.apiPath||'',apiKeys:access.apiKeys.slice(0,6),model,
+      aggregate:true,cooldownMs:group.cooldownMs,cooldownUntil:Number(health[routeId])||0,
+    }]
+  })
 }

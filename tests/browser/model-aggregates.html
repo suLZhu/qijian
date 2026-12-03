@@ -1,0 +1,112 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>栖间 · 模型聚合测试</title>
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React,{useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import {ModelPickerSheet} from '/src/ModelPickerSheet.tsx'
+import {UiDialogHost} from '/src/UiDialogHost.tsx'
+import {normalizeRouteState,selectedAggregate,activeLogicalId} from '/src/routeState.mjs'
+import {buildAggregatePlan} from '/src/modelRoutes.mjs'
+import {handleBack} from '/src/backStack.mjs'
+import '/src/index.css'
+import '/src/App.css'
+
+const people='fixture-assistant'
+const vendors=[
+  ['site-a','站点 A',['SiteA/core','provider-a-gemini']],
+  ['site-b','站点 B',['siteb-actual-thinking']],
+  ['site-c','站点 C',['site-c-fallback']],
+].map(([id,name,models])=>({id,name,endpoint:'https://'+id+'.example.test/v1',builtin:false,keys:[{id:id+'-key',label:'已保存密钥',value:'fixture-secret-'+id,role:'primary'}],
+  models:models.map(model=>({id:model,name:model,selected:true}))}))
+const profiles=[{id:'base-profile',name:'主模型',model:'logical-pro',endpoint:vendors[0].endpoint,vendorId:'site-a'},
+  {id:'other-profile',name:'快模型',model:'logical-flash',endpoint:vendors[0].endpoint,vendorId:'site-a'}]
+let latest,profile
+const root=createRoot(document.querySelector('#app'))
+function Demo(){
+  const [show,setShow]=useState(true),[routeState,setRouteState]=useState(()=>normalizeRouteState(null))
+  const [binding,setBinding]=useState({keyId:'',modelProfileId:'other-profile'})
+  latest=routeState;profile=binding.modelProfileId
+  return React.createElement('div',{className:'qj-preview'},
+    React.createElement(UiDialogHost),
+    React.createElement('button',{id:'reopen',onClick:()=>setShow(true)},'重新打开'),
+    show&&React.createElement(ModelPickerSheet,{profiles,activeId:binding.modelProfileId,vendorKeys:[],binding,
+      onPatchBinding:setBinding,onPick:id=>{setBinding(old=>({...old,modelProfileId:id}));setShow(false)},onClose:()=>setShow(false),
+      vendors,routeState,setRouteState,lastRouteInfo:'',person:people}))
+}
+const query=s=>document.querySelector(s)
+const until=async(fn,label)=>{
+  const end=performance.now()+6000
+  while(performance.now()<end){const found=fn();if(found)return found;await new Promise(resolve=>setTimeout(resolve,20))}
+  throw Error(label||'等待超时')
+}
+const check=(condition,msg)=>{if(!condition)throw Error(msg)}
+const byText=(selector,text)=>[...document.querySelectorAll(selector)].find(node=>node.textContent.trim()===text)
+const click=async(selector,text)=>{(await until(()=>text?byText(selector,text):query(selector),text||selector)).click()}
+const fill=async(selector,value)=>{
+  const input=await until(()=>query(selector),selector)
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value)
+  input.dispatchEvent(new Event('input',{bubbles:true}))
+  await new Promise(resolve=>setTimeout(resolve,30))
+}
+const actual=(index,id)=>'[aria-label="节点 '+index+' · '+id+' 的实际模型 ID"]'
+const selectProvider=async(index,name)=>{
+  await click('[aria-label="节点 '+index+'供应商"]')
+  await click('[role=option]',name)
+}
+try{
+  root.render(React.createElement(Demo))
+  await click('.aggregate-action','新建聚合')
+  await fill('.aggregate-form-grid input:not([type=number])','深夜聚合')
+  await fill('.aggregate-form-grid input[type=number]','95')
+  await click('.aggregate-save')
+  await until(()=>query('.aggregate-error')?.textContent.includes('至少选择'))
+  await click('[aria-label="启用逻辑模型 logical-pro"]')
+  await fill('[aria-label="自定义逻辑模型 ID"]','new-logical')
+  await click('.aggregate-manual button','加入')
+  await click('.aggregate-action','添加节点')
+  await click('[aria-label="节点 1 · logical-pro 选择已知模型"]')
+  await click('[role=option]','SiteA/core')
+  await fill(actual(1,'new-logical'),'provider-a-only')
+  await click('.aggregate-action','添加节点')
+  await selectProvider(2,'站点 B')
+  await fill(actual(2,'logical-pro'),'site-b/actual-think')
+  await click('.aggregate-action','添加节点')
+  await selectProvider(3,'站点 C')
+  await fill(actual(3,'logical-pro'),'c-backup-model')
+  await click('[aria-label="节点 2上移"]')
+  await click('.aggregate-save')
+  await until(()=>latest.aggregates.length===1,'保存聚合')
+  const group=latest.aggregates[0]
+  check(group.name==='深夜聚合'&&group.cooldownMs===95000,'名称或自定义冷却未保存')
+  check(group.logicalIds.join(',')==='logical-pro,new-logical','聚合处理了未选逻辑模型')
+  check(group.nodes.map(node=>node.vendorId).join(',')==='site-b,site-a,site-c','没有保存节点排序')
+  check(buildAggregatePlan(group,'logical-pro',vendors).map(node=>node.model).join(',')==='site-b/actual-think,SiteA/core,c-backup-model','逻辑模型到实际 ID 的映射错误')
+  check(buildAggregatePlan(group,'new-logical',vendors).map(node=>node.model).join(',')==='provider-a-only','没有跳过缺少映射的节点')
+  check(buildAggregatePlan(group,'logical-flash',vendors).length===0,'误命中不在聚合内的模型')
+  check(!JSON.stringify(group).includes('fixture-secret'),'聚合存储了密钥原值')
+  await click('.model-sheet-filter button','API')
+  await until(()=>!query('.aggregate-panel'),'API 筛选不应伪装成聚合')
+  await click('.model-sheet-filter button','多线路')
+  await click('[aria-label="深夜聚合 · new-logical"]')
+  await until(()=>!query('.model-sheet'),'选择聚合后未关闭模型面板')
+  check(selectedAggregate(latest,people)?.id===group.id&&activeLogicalId(latest,people)==='new-logical','聚合未绑定到当前助手模型')
+  check(profile==='other-profile','选用聚合覆盖了原有单站模型')
+  await click('#reopen')
+  await until(()=>query('[aria-label="深夜聚合 · new-logical"]')?.getAttribute('aria-pressed')==='true')
+  check(!query('.model-sheet-row .model-sheet-pick[aria-pressed="true"]'),'聚合和单站同时显示选中')
+  await click('[aria-label="编辑聚合 深夜聚合"]')
+  await fill('.aggregate-form-grid input:not([type=number])','还没有保存')
+  handleBack()
+  await until(()=>query('.model-sheet')&&!query('.aggregate-editor'),'返回未先退出编辑')
+  check(latest.aggregates[0].name==='深夜聚合','取消时意外保存')
+  await click('.model-sheet-pick')
+  await until(()=>!query('.model-sheet'))
+  check(selectedAggregate(latest,people)===null,'切回单站时未解除聚合')
+  await click('#reopen')
+  await click('[aria-label="删除聚合 深夜聚合"]')
+  await click('.ui-dialog button','删除')
+  await until(()=>latest.aggregates.length===0)
+  document.querySelector('#result').textContent='PASS'
+}catch(error){
+  document.querySelector('#result').textContent='FAIL '+(error.stack||error)
+}
+</script></body></html>

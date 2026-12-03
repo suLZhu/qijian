@@ -13,7 +13,7 @@ import { chatRequestUrl, isRetryableKeyStatus } from './vendors.mjs'
 import { injectTimeContext } from './timeContext.mjs'
 import {
   shouldFallbackRoute, classifyRouteFailure, isRetryableRouteError,
-  createRouteReport, recordRouteAttempt, finishRouteReport, summarizeRouteReport,
+  createRouteReport, recordRouteAttempt, finishRouteReport, summarizeRouteReport, classifyAggregateFailure,
 } from './routeFallback.mjs'
 import { MAX_ROUTE_ATTEMPTS } from './modelRoutes.mjs'
 
@@ -23,7 +23,9 @@ export function normalizeChatRoutes(raw) {
   return (Array.isArray(raw) ? raw : [])
     .filter((r) => r && typeof r === 'object')
     .map((r) => ({
-      routeId: str(r.routeId) || 'route',
+      routeId: str(r.routeId).slice(0,150) || 'route',
+      aggregate: r.aggregate===true,
+      cooldownUntil: Math.max(0,Math.min(Date.now()+1800000,Number(r.cooldownUntil)||0)),
       source: r.source === 'subscription' ? 'subscription' : 'api',
       protocol: str(r.subscriptionProtocol), providerProtocol: str(r.providerProtocol), accountId: str(r.subscriptionAccountId),
       label: str(r.label) || str(r.routeId) || '线路',
@@ -34,7 +36,7 @@ export function normalizeChatRoutes(raw) {
       apiKeys: (Array.isArray(r.apiKeys) ? r.apiKeys : []).map(str).filter(Boolean).slice(0, 6),
     }))
     .filter((r) => (r.endpoint || r.chatUrl) && r.apiKeys.length)
-    .slice(0, MAX_ROUTE_ATTEMPTS)
+    .slice(0, Array.isArray(raw)&&raw.some(row=>row?.aggregate===true)?8:MAX_ROUTE_ATTEMPTS)
 }
 
 // 与旧 /api/chat 完全相同的地址推导；线路额外允许 apiPath / 完整 chatUrl 覆盖。
@@ -49,9 +51,10 @@ export function routeChatTarget(r) {
 // 返回值：{ ok, upstream, routeId, routeLabel, report, error, status }
 export async function runRouteChat({
   routes = [], body = {}, timeZone = '', timeEnabled = true, signal = null,
-  fetchImpl = fetch, subscriptionFetchImpl, maxAttempts = MAX_ROUTE_ATTEMPTS, now = new Date(),
+  fetchImpl = fetch, subscriptionFetchImpl, maxAttempts = MAX_ROUTE_ATTEMPTS, now = new Date(), aggregateTimeoutMs = 20000,
 } = {}) {
   const list = normalizeChatRoutes(routes)
+  if(list.some(row=>row.aggregate))return runAggregateChat({list,body,timeZone,timeEnabled,signal,fetchImpl,subscriptionFetchImpl,now,timeoutMs:aggregateTimeoutMs})
   if (!list.length) return { ok: false, error: '没有可用线路：请检查线路地址与 API Key', report: createRouteReport(), status: 400 }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, error: '缺少请求体', report: createRouteReport(), status: 400 }
 
@@ -155,4 +158,137 @@ export async function runRouteChat({
   const reason = '所有线路均未能完成请求 · ' + summarizeRouteReport(report)
   report = finishRouteReport(report, { failureReason: reason })
   return { ok: false, error: reason, report, status: 502 }
+}
+
+async function readAggregateResponse(response,wantsStream){
+  const stream=response?.body
+  if(!stream)return {response}
+  const type=response.headers.get('content-type')||''
+  const sse=wantsStream&&(!type||/text\/(event-stream|plain)/i.test(type))
+  const jsonType=!wantsStream||/json/i.test(response.headers.get('content-type')||'')
+  if(response.ok&&!sse&&!jsonType)return {response}
+  const reader=stream.getReader(),decoder=new TextDecoder()
+  const pending=[]
+  let text='',bytes=0,done=false
+  const decodeError=value=>{
+    if(!value||Array.isArray(value)||typeof value!=='object')return null
+    const explicitCode=Number(value.status||value.code)
+    const error=value.error||(value.success===false||(!value.choices&&explicitCode>=400&&value.message)?value:null)
+    if(!error)return null
+    const text=typeof error==='string'?error:[error.message,error.code,error.status,error.type].filter(v=>typeof v==='string').join(' ')
+    return {text,status:Number(error.status||error.code)||200}
+  }
+  let envelope=null
+  try{
+    while(bytes<8192){
+      const item=await reader.read();done=item.done
+      if(done)break
+      pending.push(item.value);bytes+=item.value.byteLength
+      text+=decoder.decode(item.value,{stream:true})
+      if(response.ok&&sse){
+        let locked=false
+        const lines=text.split(/\r?\n/)
+        for(const line of lines.slice(0,-1)){
+          const data=/^data:\s*(.+)$/.exec(line)?.[1]
+          if(!data)continue
+          if(data==='[DONE]'){locked=true;break}
+          try{
+            const value=JSON.parse(data)
+            envelope=decodeError(value)
+            const firstOutput=Array.isArray(value?.choices)&&value.choices.some(choice=>choice?.finish_reason||choice?.text||
+              choice?.delta?.content||choice?.delta?.reasoning_content||choice?.delta?.reasoning||choice?.delta?.tool_calls?.length)
+            if(envelope||firstOutput){locked=true;break}
+          }catch{/* A partial frame is either completed next or transparently replayed. */}
+        }
+        if(locked)break
+      }
+    }
+    if(!response.ok||envelope){
+      if(!done)void reader.cancel().catch(()=>{})
+      return {status:envelope?.status||response.status,text:envelope?.text??text}
+    }
+    if(response.ok&&done&&!sse){
+      try{envelope=decodeError(JSON.parse(text+decoder.decode()))}catch{}
+      if(envelope)return {status:envelope.status,text:envelope.text}
+    }
+    // Replay everything peeked at, then transfer the same stream. Never try
+    // another node after yielding the first actual model content.
+    const replay=new ReadableStream({
+      async pull(controller){
+        if(pending.length){controller.enqueue(pending.shift());return}
+        if(done){controller.close();return}
+        const item=await reader.read()
+        if(item.done){done=true;controller.close()}else controller.enqueue(item.value)
+      },
+      cancel(reason){return reader.cancel(reason)},
+    })
+    return {response:new Response(replay,{status:response.status,statusText:response.statusText,headers:response.headers})}
+  }catch(error){void reader.cancel().catch(()=>{});throw error}
+}
+function aggregateAttempt(report,r,failure,status=0,ok=false){
+  return {...report,attempts:[...report.attempts,{
+    routeId:r.routeId,label:r.label,status,ok,
+    kind:ok?'ok':failure.kind,retryable:ok?false:failure.retryable,reason:ok?'成功':failure.reason,
+  }]}
+}
+async function runAggregateChat({list,body,timeZone,timeEnabled,signal,fetchImpl,subscriptionFetchImpl,now,timeoutMs}){
+  let report=createRouteReport(str(body?.model))
+  const finish=(error,status)=>({ok:false,error,status,report:finishRouteReport(report,{failureReason:error})})
+  if(!body||typeof body!=='object'||Array.isArray(body))return finish('缺少请求体',400)
+  const chatBody={...body,messages:timeEnabled===false?body.messages:injectTimeContext(body.messages,now,timeZone)}
+  for(const r of list){
+    if(signal?.aborted)return finish('请求已被取消',499)
+    if(r.cooldownUntil>Date.now()){
+      report=aggregateAttempt(report,r,{kind:'cooldown',retryable:false,reason:'冷却中，剩余 '+Math.ceil((r.cooldownUntil-Date.now())/1000)+' 秒'})
+      continue
+    }
+    const subscribed=r.source==='subscription'
+    const target=routeChatTarget(r)
+    if(subscribed&&(!isSubscriptionProtocol(r.protocol)||!subscriptionFetchImpl)||!subscribed&&!/^https?:\/\//i.test(target)){
+      report=aggregateAttempt(report,r,{kind:'unavailable',retryable:false,reason:'线路配置或授权不可用'})
+      continue
+    }
+    const payload={...chatBody,model:r.model||body.model}
+    let earlierQuota=null
+    for(let ki=0;ki<r.apiKeys.length;ki++){
+      const key=r.apiKeys[ki],controller=new AbortController()
+      const requestSignal=signal?AbortSignal.any([signal,controller.signal]):controller.signal
+      const timer=setTimeout(()=>controller.abort(new DOMException('等待上游响应超时','TimeoutError')),Math.max(1,Math.min(120000,Number(timeoutMs)||20000)))
+      let status=0,failure
+      let stop
+      try{
+        const cancelled=new Promise((_,reject)=>{
+          stop=()=>reject(requestSignal.reason)
+          requestSignal.addEventListener('abort',stop,{once:true})
+          if(requestSignal.aborted)stop()
+        })
+        const send=async()=>{
+          const upstream=subscribed
+            ?await subscriptionChatResponse({subscriptionProtocol:r.protocol,subscriptionAccountId:r.accountId,apiKey:key,body:payload},{signal:requestSignal,propagateNetworkFailure:true},subscriptionFetchImpl)
+            :r.providerProtocol?await providerChatResponse({protocol:r.providerProtocol,endpoint:r.endpoint||r.chatUrl,apiKey:key,body:payload},{signal:requestSignal,propagateNetworkFailure:true},fetchImpl)
+            :await fetchImpl(target,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify(payload),redirect:'error',signal:requestSignal})
+          return readAggregateResponse(upstream,payload.stream===true)
+        }
+        const result=await Promise.race([cancelled,send()])
+        if(signal?.aborted)return finish('请求已被取消',499)
+        if(result.response?.ok){
+          report=aggregateAttempt(report,r,null,result.response.status,true)
+          report=finishRouteReport(report,{usedRouteId:r.routeId,usedRouteLabel:r.label})
+          return {ok:true,upstream:result.response,routeId:r.routeId,routeLabel:r.label,report}
+        }
+        status=result.status||0
+        failure=classifyAggregateFailure({status,responseText:result.text})
+      }catch(error){
+        if(signal?.aborted)return finish('请求已被取消',499)
+        failure=classifyAggregateFailure({error:controller.signal.aborted?controller.signal.reason:error})
+      }finally{clearTimeout(timer);if(stop)requestSignal.removeEventListener('abort',stop)}
+      if(failure.kind==='quota')earlierQuota={failure,status}
+      if(status===401&&earlierQuota){failure=earlierQuota.failure;status=earlierQuota.status}
+      report=aggregateAttempt(report,r,failure,status)
+      if(ki+1<r.apiKeys.length&&(failure.kind==='quota'||status===401))continue
+      if(!failure.retryable)return finish('聚合线路请求未完成 · '+summarizeRouteReport(report),status>=400?status:502)
+      break
+    }
+  }
+  return finish('聚合线路暂无可用节点 · '+summarizeRouteReport(report),503)
 }

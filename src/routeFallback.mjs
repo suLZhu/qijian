@@ -109,3 +109,28 @@ export function summarizeRouteReport(report) {
   const used = String(report?.usedRouteId || '')
   return parts.join(' → ') + (used ? `（实际使用 ${report.usedRouteLabel || used}）` : '')
 }
+
+// Gateways can express a quota failure with 400/200 or a machine-only
+// error code. Inspect only explicit error responses, never assistant text.
+export function aggregateQuotaError(text){
+  return /余额(?:不足|已?耗尽|已用完)|(?:可用)?(?:配额|额度)(?:不足|耗尽|超限|用完|已用尽|达到上限)|超出.{0,8}(?:配额|额度)|(?:渠道|通道)(?:不可用|已禁用|无可用)|无可用(?:渠道|通道)|insufficient[ _-]*(?:quota|balance|credits?)|(?:quota|credits?|balance)[ _-]*(?:exceeded|exhausted|depleted)|(?:out of|not enough)[ _-]*(?:credits?|quota)|(?:no (?:available )?(?:channel|route)|(?:channel|route)[ _-]*(?:unavailable|disabled))|resource[ _-]*exhausted|payment[ _-]*required|(?:rate[ _-]*limit|too[ _-]*many[ _-]*requests)(?:[ _-]*exceeded)?/i.test(String(text||'').slice(0,8192))
+}
+export function classifyAggregateFailure({status=0,error=null,aborted=false,responseText=''}={}){
+  if(aborted)return {kind:'aborted',retryable:false,reason:'请求已被取消'}
+  if(error){
+    const retryable=isRetryableRouteError(error)
+    return {kind:error.name==='TimeoutError'?'timeout':'network',retryable,reason:error.name==='TimeoutError'?'等待上游响应超时':'连接上游失败'}
+  }
+  const code=asStatus(status)
+  if(code===402||code===403||aggregateQuotaError(responseText))return {kind:'quota',retryable:true,reason:'额度、权限或渠道受限'+(code>=400?'（HTTP '+code+'）':'')}
+  if(code===408||code===425||code===429||code>=500&&code<=599)return {kind:code===429?'rate-limit':'upstream',retryable:true,reason:'上游 HTTP '+code}
+  return {kind:'auth-or-config',retryable:false,reason:code>=400?'上游 HTTP '+code:'上游返回无效响应'}
+}
+
+// A sanitized header also carries the failed nodes when a later node
+// succeeds. No remote text, URL, or key is ever copied into this header.
+export function routeTraceHeader(report){
+  const nodes=new Map()
+  for(const row of report?.attempts||[])nodes.set(row.routeId,[row.routeId,row.status,row.kind,row.retryable,row.ok])
+  return encodeURIComponent(JSON.stringify([...nodes.values()].slice(0,8)))
+}

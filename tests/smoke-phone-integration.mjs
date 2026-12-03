@@ -70,7 +70,7 @@ try{
   await page.mouse.click(347,400)
   await page.waitForSelector('.qj-drawer',{hidden:true})
   await click('.qj-home-chat-entry')
-  await page.waitForFunction(()=>document.querySelector('.qj-chat-identity')?.textContent.includes('最新会话'))
+  await page.waitForFunction(()=>document.querySelector('.qj-chat-date')?.textContent.includes('最新会话'))
   await click(label('打开小手机'))
   await page.waitForSelector('.phone-assistant-note')
   const iconLabels=await page.$$eval('.phone-app-icon',buttons=>buttons.map(button=>button.getAttribute('aria-label')))

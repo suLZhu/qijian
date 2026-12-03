@@ -69,3 +69,35 @@ test('Claude 模型目录分页完整读取并拒绝不完整游标',async()=>{
  assert.deepEqual(items,['a','b'])
  await assert.rejects(fetchProviderModels({target:'https://example.org/v1/models',apiKey:'k',protocol:'anthropic',fetchImpl:async()=>Response.json({data:[{id:'a'}],has_more:true})}),/分页异常/)
 })
+
+test('Antigravity 网关只使用用户输入的兼容地址与独立 Key，模型可加入普通聊天和聚合映射',async()=>{
+ const {normalizeVendors,normalizeAntigravityBaseUrl,normalizeAntigravityToken,modelListUrl,chatRequestUrl,syncVendorProfiles,resolveChatAccess}=await import('../src/vendors.mjs')
+ const {buildAggregatePlan}=await import('../src/modelRoutes.mjs')
+ const invalid=['','http://example.test/v1','ftp://127.0.0.1/v1','http://169.254.169.254/v1','https://user@host.test/v1','https://host.test/v1?token=bad','https://host.test/v1#fragment']
+ for(const url of invalid)assert.equal(normalizeAntigravityBaseUrl(url),'',url)
+ assert.equal(normalizeAntigravityBaseUrl('http://127.0.0.1:7070'),'http://127.0.0.1:7070/v1')
+ assert.equal(normalizeAntigravityBaseUrl('http://192.168.0.9:7070/custom/'),'http://192.168.0.9:7070/custom')
+ assert.equal(normalizeAntigravityBaseUrl('https://gateway.example.test/v1/chat/completions'),'https://gateway.example.test/v1')
+ assert.equal(normalizeAntigravityToken('Bearer fixture-key'),'fixture-key')
+ assert.equal(normalizeAntigravityToken('token\nmalformed'),'')
+ const [gateway]=normalizeVendors([{
+  id:'gateway-test',providerType:'antigravity',endpoint:'http://192.168.0.9:7070/custom/',apiProtocol:'gemini',
+  subscription:true,subscriptionAccountId:'unrelated',keys:[{id:'a',value:'Bearer fixture-key',role:'primary'}],
+  models:[{id:'gateway-test/model-v1',selected:true}],
+ }])
+ assert.equal(gateway.apiProtocol,'openai')
+ assert.equal(gateway.subscription,false)
+ assert.equal(gateway.subscriptionAccountId,'')
+ assert.equal(modelListUrl(gateway),'http://192.168.0.9:7070/custom/models')
+ assert.equal(chatRequestUrl(gateway),'http://192.168.0.9:7070/custom/chat/completions')
+ const profiles=syncVendorProfiles([gateway],[])
+ assert.equal(profiles[0].endpoint,gateway.endpoint)
+ assert.equal(profiles[0].model,'gateway-test/model-v1')
+ assert.deepEqual(resolveChatAccess([gateway],[],gateway.id,'a','unrelated-assistant-key'),{apiKeys:['fixture-key'],protocol:'',accountId:''})
+ assert.deepEqual(resolveChatAccess([{...gateway,keys:[]}],[],gateway.id,'','unrelated-assistant-key').apiKeys,[])
+ const plan=buildAggregatePlan({id:'group',logicalIds:['model-v1'],nodes:[{id:'node',enabled:true,vendorId:gateway.id,keyId:'a',models:{'model-v1':'gateway-test/model-v1'}}]},'model-v1',[gateway])
+ assert.equal(plan[0].source,'api')
+ assert.equal(plan[0].model,'gateway-test/model-v1')
+ assert.equal(plan[0].chatUrl,chatRequestUrl(gateway))
+ assert.deepEqual(plan[0].apiKeys,['fixture-key'])
+})

@@ -57,6 +57,7 @@ import { readKeyCandidates, isRetryableKeyStatus } from './vendors.mjs'
 import { subscriptionOperations } from './subscriptionOperations.mjs'
 import { fetchProviderModels } from './providerModels.mjs'
 import { runRouteChat } from './chatRouteRunner.mjs'
+import { routeTraceHeader } from './routeFallback.mjs'
 import { ensureMcpSchema, listMcpServices, boundMcpIds, replaceMcpBindings, boundMcpService, deleteMcpService } from './server/mcpStore.mjs'
 import { exportMcpBackup, restoreMcpBackup } from './server/mcpBackup.mjs'
 import { normalizeMcpHeaders } from './mcpCredentials.mjs'
@@ -339,6 +340,7 @@ const apiServer = createServer(async (req, res) => {
     res.corsHeaders = {
       'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
       'Access-Control-Allow-Credentials': 'true',
+      'Access-Control-Expose-Headers': 'X-Route-Used, X-Route-Label, X-Route-Trace',
       'Vary': 'Origin',
     }
   }
@@ -529,13 +531,15 @@ const apiServer = createServer(async (req, res) => {
         })
         if (!result.ok) {
           finished = true
-          return send(res, result.status || 502, { error: result.error, routeReport: result.report })
+          return send(res, result.status || 502, { error: result.error, routeReport: result.report }, {'X-Route-Trace':routeTraceHeader(result.report)})
         }
         const upstream = result.upstream
         res.writeHead(upstream.status, {
           'Content-Type': upstream.headers.get('content-type') || 'application/json; charset=utf-8',
           'Cache-Control': 'no-cache, no-store',
           'X-Accel-Buffering': 'no',
+          ...(res.corsHeaders || {}),
+          'X-Route-Trace': routeTraceHeader(result.report),
           'X-Route-Used': String(result.routeId || ''),
           'X-Route-Label': encodeURIComponent(String(result.routeLabel || '')),
         })

@@ -1,6 +1,8 @@
 export type ChatRoute = {
   routeId: string
   source: 'api' | 'subscription'
+  aggregate?: boolean
+  cooldownUntil?: number
   label: string
   endpoint: string
   chatUrl: string
@@ -39,4 +41,5 @@ export declare function runRouteChat(args: {
   fetchImpl?: typeof fetch
   maxAttempts?: number
   now?: Date
+  aggregateTimeoutMs?: number
 }): Promise<RouteChatResult>

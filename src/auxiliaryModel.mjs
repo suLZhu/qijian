@@ -17,6 +17,7 @@ export async function observeAuxiliaryRequest({ storage, person, trigger, body, 
       const log = buildDiagSnapshot({assistantId:person,trigger,provider:actual.vendor,requestBody:{model:actual.model || '',stream:false,messages:body.messages.map(m=>({role:m.role}))}})
       log.elapsedMs = Date.now() - started
       log.outcome = response.ok ? '成功' : '失败'
+      if(actual.routeTrace)log.routeTrace=actual.routeTrace
       if (!response.ok) log.error = 'HTTP ' + response.status
       saveDiagLogs(storage, appendDiagLog(loadDiagLogs(storage), log))
     } catch { /* 诊断不可用不影响请求 */ }

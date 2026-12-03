@@ -12,7 +12,7 @@ import { readChatAttachment } from './chatAttachment'
 import { LEGACY_ASSISTANTS, migrateLocalStorage } from './assistantIdentity'
 import './AppLayout.css'
 import './SettingsForm.css'
-import { IconBook, IconChevronDown, IconMore, IconPlug, IconBack, IconChevronRight, IconClose, IconHome, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconList, IconRefresh, IconMusic, IconShare, IconTranslate } from './icons'
+import { IconBook, IconChevronDown, IconMore, IconPlug, IconBack, IconChevronRight, IconClose, IconHome, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconList, IconRefresh, IconMusic, IconShare, IconTranslate, IconSwitch } from './icons'
 import { settingGroups, settingTabs, assistantSettingTabs } from './layout/sections'
 import { SoftSelect } from './SoftSelect'
 import { confirmDialog } from './uiDialog'
@@ -495,17 +495,28 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? (phoneApp?.title||'小手机') : view==='phone-call' ? '电话' : view==='memory-space' ? (({dream:'夜梦回响',stars:'记忆星空',garden:'记忆花园',diary:'记忆日记'} as Partial<Record<MemorySpaceTab,string>>)[memoryTab]||'记忆空间') : view==='album' ? '私人相册' :
     view === 'settings' ? (section || '设置') :
     view === 'theme' ? '主题中心' : displayName(person) + '的资料'
+  const nextChatAssistant=people.length>1?people[(people.indexOf(person)+1)%people.length]:undefined
+  // The base theme deliberately paints ordinary status controls gray. The mood
+  // underline is the one exception and uses the same palette before that override.
+  const sourcePalette=props.appearanceStyle as Record<string,string>|undefined
+  const moodColors=sourcePalette?{
+    '--qj-mood-danger':sourcePalette['--danger'],
+    '--qj-mood-warning':sourcePalette['--warning'],
+    '--qj-mood-ok':sourcePalette['--ok'],
+  } as CSSProperties:undefined
   const phoneThemeStyle = {
     ...props.assistantAppearanceStyle,
     '--assistant-wallpaper': props.chatBackgroundUrl ? `url(${assetUrl(props.chatBackgroundUrl)})` : undefined,
   } as CSSProperties
   return <div className="qj-preview" style={props.appearanceStyle}>
     <div className="qj-status" aria-hidden="true" />
-    <header className="qj-topbar">
+    <header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar':'')} style={view==='chat'?moodColors:undefined}>
       {(view === 'chat' || view === 'home') ? <button ref={drawerOpener} className="qj-icon" aria-label="打开侧边栏" aria-expanded={drawer} onClick={() => {setConversationMenu(null);setRename(null);setDrawer(true)}}><IconMenu size={18}/></button> :
        <button className="qj-icon" aria-label="返回" onClick={() => { handleBack() }}><IconBack size={18}/></button>}
-      {view === 'chat' ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{avatar(person)}</button><span className="qj-top-title"><strong>{title}</strong><small>{activeConversation?.title||'新对话'}</small></span>{props.showAssistantEmotion && <AssistantEmotionBadge key={person} assistantId={person}/>}</div> : <div className="qj-top-title">{view==='home'?<strong className="qj-home-wordmark" role="img" aria-label="栖间"/>:<strong>{title}</strong>}</div>}
-      {(view === 'chat'||view==='phone'||view==='phone-call'||view==='memory-space'||view==='album') && <div className="qj-chat-switch" aria-label="快速切换助手">
+      {view === 'chat' ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{avatar(person)}</button><span className="qj-top-title qj-chat-title-line"><strong>{title}</strong>{props.showAssistantEmotion&&<AssistantEmotionBadge key={person} assistantId={person}/>}</span></div> : <div className="qj-top-title">{view==='home'?<strong className="qj-home-wordmark" role="img" aria-label="栖间"/>:<strong>{title}</strong>}</div>}
+      {view==='chat'&&nextChatAssistant&&<button type="button" className="qj-icon qj-switch-assistant" aria-label="切换助手"
+        title={'切换到'+displayName(nextChatAssistant)} onClick={()=>setPerson(nextChatAssistant)}><IconSwitch size={17}/></button>}
+      {(view==='phone'||view==='phone-call'||view==='memory-space'||view==='album') && <div className="qj-chat-switch" aria-label="快速切换助手">
         {people.map(p => <button key={p} className={p === person ? 'selected' : ''} onClick={() => setPerson(p)} aria-pressed={p === person}>{displayName(p)}</button>)}
       </div>}
       {view==='phone'&&(phoneApp?props.onSharePhoneWidget&&<button type="button" className="qj-phone-top-action" onClick={()=>{

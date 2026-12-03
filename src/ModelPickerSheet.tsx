@@ -9,9 +9,9 @@ import { routesForModel } from './modelRoutes.mjs'
 import { specForModel, specBadges } from './modelSpecs.mjs'
 import {
   addRoute, updateRoute, removeRoute, primaryRoute, setFixedRoute,
-  selectLogicalModel, fixedRouteId, type RouteState,
+  selectLogicalModel, fixedRouteId, selectedAggregate, activeLogicalId, saveRouteAggregate, removeRouteAggregate, selectAggregateModel, type RouteState,
 } from './routeState.mjs'
-import { ModelRoutesPanel } from './ModelRoutesPanel'
+import { ModelAggregatePanel, ModelRoutesPanel } from './ModelRoutesPanel'
 import { IconCheck, IconChevronDown, IconChevronUp, IconClose, IconSearch, IconSettings, IconStar } from './icons'
 
 // 统一模型面板：订阅账号模型和 API 模型在这里是同一份目录、同一个选择入口，
@@ -31,6 +31,7 @@ type Props = {
   vendors: Vendor[]
   routeState: RouteState
   setRouteState: Dispatch<SetStateAction<RouteState>>
+  routeHealth?:Record<string,number>
   lastRouteInfo: string
   person: string
 }
@@ -68,7 +69,7 @@ function vendorInitial(name: string) {
 
 export function ModelPickerSheet({
   profiles, activeId, vendorKeys, binding, onPatchBinding, onPick, onClose,
-  subscriptionVendorIds, vendors, routeState, setRouteState, lastRouteInfo, person,
+  subscriptionVendorIds, vendors, routeState, setRouteState, routeHealth, lastRouteInfo, person,
 }: Props) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
@@ -94,6 +95,8 @@ export function ModelPickerSheet({
   const toggleFav = (id: string) => setFavorites(old => old.includes(id) ? old.filter(x => x !== id) : [...old, id])
 
   const fixed = fixedRouteId(routeState, person)
+  const aggregate = selectedAggregate(routeState,person)
+  const showAggregates=filter==='all'||filter==='multi'
   const update = (fn: (s: RouteState) => RouteState) => setRouteState(fn)
 
   return <div className="model-sheet-backdrop" onClick={onClose}>
@@ -107,7 +110,7 @@ export function ModelPickerSheet({
       {lastRouteInfo && <p className="model-sheet-routeinfo" data-route-info>{lastRouteInfo}</p>}
       <div className="model-sheet-search">
         <IconSearch size={16}/>
-        <input id="model-sheet-search-input" value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索模型或服务商" aria-label="搜索模型或服务商"/>
+        <input id="model-sheet-search-input" value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索模型、服务商或聚合" aria-label="搜索模型或服务商"/>
         {query && <button type="button" className="model-sheet-clear" aria-label="清除搜索" onClick={() => setQuery('')}><IconClose size={14}/></button>}
       </div>
       {vendorKeys.length > 0 && <div className="model-sheet-keyrow">
@@ -115,6 +118,12 @@ export function ModelPickerSheet({
         <SoftSelect className="model-sheet-keyselect" ariaLabel="选择 API Key" value={binding.keyId || ''} options={[{value:'',label:'自动 · 先备用再主号'},...vendorKeys.map(k=>({value:k.id,label:[k.vendorName,k.label].filter(Boolean).join(' · ')}))]} onChange={keyId=>onPatchBinding({...binding,keyId})}/>
       </div>}
       <div className="model-sheet-list">
+        {showAggregates&&<ModelAggregatePanel groups={routeState.aggregates||[]} vendors={vendors}
+          logicalModels={catalog.map(model=>({id:model.id,label:model.name}))} query={query} routeHealth={routeHealth}
+          selectedGroupId={aggregate?.id} selectedLogicalId={activeLogicalId(routeState,person)}
+          onSave={group=>update(state=>saveRouteAggregate(state,group))}
+          onRemove={id=>update(state=>removeRouteAggregate(state,id))}
+          onPick={(id,logicalId)=>{update(state=>selectAggregateModel(state,person,id,logicalId));onClose()}}/>}
         {list.length === 0 && <p className="model-sheet-empty">{catalog.length ? '没有匹配的模型，换个关键词或换个筛选。' : '还没有可用模型。到「设置 → 供应商」添加模型后再回来选择。'}</p>}
         {(() => {
           const vendorMap = new Map(vendors.map(v => [v.id, v.name || v.id]))
@@ -152,7 +161,7 @@ export function ModelPickerSheet({
             return specBadges(specForModel(vendor,choice.model))
           }
           const renderRow=(choice:Choice)=>{
-            const selected=choice.routeId?fixed===choice.routeId:activeId===choice.profileId&&!fixed
+            const selected=!aggregate&&(choice.routeId?fixed===choice.routeId:activeId===choice.profileId&&!fixed)
             const badges=badgesOf(choice)
             return <div className={'model-sheet-row'+(selected?' selected':'')} key={choice.id}>
               <button type="button" className="model-sheet-pick" aria-pressed={selected} onClick={()=>{
@@ -195,7 +204,7 @@ export function ModelPickerSheet({
         })()}
       </div>
       <div className="model-sheet-filter" aria-label="按来源筛选">
-        {FILTERS.map(f => <button type="button" key={f.id} className={filter === f.id ? 'active' : ''} onClick={() => setFilter(f.id)}>{f.label}</button>)}
+        {FILTERS.map(f => <button type="button" key={f.id} className={filter === f.id ? 'active' : ''} aria-pressed={filter===f.id} onClick={() => setFilter(f.id)}>{f.label}</button>)}
       </div>
     </section>
   </div>

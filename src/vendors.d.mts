@@ -13,7 +13,7 @@ export type Vendor = {
   hidden?: boolean
   group?: string
   avatar?: string
-  providerType?: 'openai' | 'google' | 'claude'
+  providerType?: 'openai' | 'google' | 'claude' | 'antigravity'
   apiProtocol?: 'openai' | 'responses' | 'anthropic' | 'gemini'
   responseApi?: boolean
   promptCacheKey?: boolean
@@ -33,6 +33,10 @@ export declare function orderedKeys(keys: unknown): VendorKey[]
 export declare const BUILTIN_VENDORS: { id: string; name: string; endpoint: string; models: string[] }[]
 export declare function providerProtocolOf(vendor: Partial<Vendor> | null | undefined): string
 export declare const DEFAULT_API_PATH: string
+export declare const ANTIGRAVITY_GATEWAY_NAME: string
+export declare const ANTIGRAVITY_GATEWAY_URL_HINT: string
+export declare function normalizeAntigravityBaseUrl(raw:unknown):string
+export declare function normalizeAntigravityToken(raw:unknown):string
 export declare function normalizeApiPath(raw?: string): string
 export declare function chatRequestUrl(vendor: Partial<Vendor> | null | undefined): string
 export declare function modelListUrl(vendor: Partial<Vendor> | null | undefined): string

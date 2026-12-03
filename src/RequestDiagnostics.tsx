@@ -61,7 +61,7 @@ export function RequestDiagnostics({person}:{person:string}){
     {!logs.length&&<p>暂无请求记录</p>}
     {logs.map(log=><details key={log.id} data-stage="model_request">
       <summary>{compactDiagnosticTime(log.at)} · {log.model}</summary>
-      <pre>{[log.outcome,log.elapsedMs===undefined?'':'总耗时 '+log.elapsedMs+' ms',log.firstTokenMs===undefined?'':'首字 '+log.firstTokenMs+' ms',log.error,formatDiagSummary(log)].filter(Boolean).join('\n')}</pre>
+      <pre>{[log.outcome,log.elapsedMs===undefined?'':'总耗时 '+log.elapsedMs+' ms',log.firstTokenMs===undefined?'':'首字 '+log.firstTokenMs+' ms',log.error,log.routeTrace?('线路尝试：'+log.routeTrace):'',formatDiagSummary(log)].filter(Boolean).join('\n')}</pre>
     </details>)}
     {other.map((entry,index)=><DiagnosticEntry key={entry.iso+'-'+index} entry={entry} label={entry.stage==='memory_procedure'?'记忆潜规则':'夜梦任务'}/>)}
     {isLocalMode()&&<DreamPanel key={person} person={person} diagnostic/>}

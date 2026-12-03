@@ -1,6 +1,11 @@
 import type { ModelRoute } from './modelRoutes.d.mts'
 
+export type RouteAggregateNode={id:string;vendorId:string;keyId:string;enabled:boolean;models:Record<string,string>}
+export type RouteAggregate={id:string;name:string;logicalIds:string[];nodes:RouteAggregateNode[];cooldownMs:number}
+
 export type RouteState = {
+  aggregates:RouteAggregate[]
+  aggregate:Record<string,string>
   routes: ModelRoute[]
   active: Record<string, string>
   fixed: Record<string, string>
@@ -19,3 +24,13 @@ export declare function updateRoute(state: RouteState, routeId: string, patch: P
 export declare function removeRoute(state: RouteState, routeId: string): RouteState
 export declare function primaryRoute(state: RouteState, logicalId: string, routeId: string): RouteState
 export declare function exportRouteState(state: RouteState): Omit<RouteState, 'routes'> & { routes: Partial<ModelRoute>[] }
+
+export const MAX_AGGREGATE_GROUPS:number
+export const MAX_AGGREGATE_NODES:number
+export const MAX_AGGREGATE_MODELS:number
+export const DEFAULT_ROUTE_COOLDOWN_MS:number
+export function normalizeRouteAggregate(raw:unknown):RouteAggregate|null
+export function saveRouteAggregate(state:RouteState,group:RouteAggregate):RouteState
+export function removeRouteAggregate(state:RouteState,id:string):RouteState
+export function selectedAggregate(state:unknown,person:string):RouteAggregate|null
+export function selectAggregateModel(state:RouteState,person:string,id:string,logicalId:string):RouteState

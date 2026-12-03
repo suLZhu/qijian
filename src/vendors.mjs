@@ -30,12 +30,39 @@ const str = (v) => String(v ?? '').trim()
 
 // 订阅协议不进入供应商适配，旧供应商继续使用原来的兼容接口。
 export function providerProtocolOf(vendor) {
-  if (!vendor || vendor.subscription || vendor.subscriptionChannel || vendor.subscriptionAccountId) return ''
+  if (!vendor || vendor.subscription || vendor.subscriptionChannel || vendor.subscriptionAccountId || vendor.providerType==='antigravity') return ''
   if (['responses','anthropic','gemini'].includes(vendor.apiProtocol)) return vendor.apiProtocol
   return !vendor.apiProtocol && vendor.responseApi ? 'responses' : ''
 }
 
 export const DEFAULT_API_PATH = '/chat/completions'
+
+export const ANTIGRAVITY_GATEWAY_NAME = 'Google Antigravity（网关）'
+export const ANTIGRAVITY_GATEWAY_URL_HINT = '填写自己的 OpenAI 兼容网关地址；公网地址须使用 HTTPS。'
+
+// Public HTTP should never carry a bearer key. Private LAN addresses remain
+// available for an explicitly configured, trusted development gateway.
+function localGatewayHost(hostname) {
+  const host=hostname.toLowerCase().replace(/\.$/,'')
+  if(host==='localhost'||host.endsWith('.localhost')||host.endsWith('.local')||host==='[::1]'||/^\[(?:fc|fd)[\da-f]{2}:/i.test(host))return true
+  if(!/^\d+\.\d+\.\d+\.\d+$/.test(host))return false
+  const [a,b]=host.split('.').map(Number)
+  return a===127||a===10||a===192&&b===168||a===172&&b>=16&&b<=31
+}
+
+export function normalizeAntigravityBaseUrl(raw) {
+  let url
+  try{url=new URL(str(raw))}catch{return ''}
+  if(!['http:','https:'].includes(url.protocol)||!url.hostname||url.username||url.password||url.search||url.hash)return ''
+  if(url.protocol==='http:'&&!localGatewayHost(url.hostname))return ''
+  const path=url.pathname.replace(/\/+$/,'').replace(/\/(?:chat\/completions|models)$/i,'')
+  return url.origin+(path||'/v1')
+}
+
+export function normalizeAntigravityToken(raw) {
+  const key=str(raw)
+  return /[\r\n]/.test(key)?'':key.replace(/^Bearer[ \t]+/i,'').trim()
+}
 
 // 只收相对 Base URL 的路径：'/chat/completions'、'v1/models' 都规范化成开头带 / 的形式。
 export function normalizeApiPath(raw = '') {
@@ -52,13 +79,15 @@ function joinEndpoint(base, path) {
 
 // 聊天请求真实发出去的地址（UI 里的「请求地址」预览、modelProfiles.endpoint 都用它）。
 export function chatRequestUrl(vendor) {
-  return joinEndpoint(vendor?.endpoint, normalizeApiPath(vendor?.apiPath))
+  const base=vendor?.providerType==='antigravity'?normalizeAntigravityBaseUrl(vendor.endpoint):vendor?.endpoint
+  return joinEndpoint(base, normalizeApiPath(vendor?.apiPath))
 }
 
 // 模型列表地址：Base URL 以 /vN 结尾时补 /models，否则补 /v1/models；
 // 用户可在「模型列表路径」里自定义相对路径覆盖自动推导。
 export function modelListUrl(vendor) {
   // 容错：有人把完整 chat 地址粘进 Base URL 时，先剥掉末尾的 chat 路径再推导。
+  if(vendor?.providerType==='antigravity')return joinEndpoint(normalizeAntigravityBaseUrl(vendor.endpoint),vendor.modelsPath||'/models')
   const base = str(vendor?.endpoint).replace(/\/+$/, '').replace(/\/chat\/completions$/i, '')
   if (!base) return ''
   const custom = str(vendor?.modelsPath)
@@ -162,7 +191,7 @@ function normalizeKeys(raw) {
 // 供应商协议类型：暂只按 OpenAI 兼容发请求，类型用于标识与后续切换。
 export function normalizeProviderType(raw) {
   const v = str(raw).toLowerCase()
-  return v === 'google' || v === 'claude' ? v : 'openai'
+  return v === 'google' || v === 'claude' || v === 'antigravity' ? v : 'openai'
 }
 
 // 模型规格覆盖表：{ [modelId]: ModelSpec }，只存用户改过的字段；坏数据直接丢掉。
@@ -204,18 +233,21 @@ export function normalizeVendors(raw) {
   const seen = new Set()
   return input.filter(v => v && typeof v === 'object' && typeof v.id === 'string' && v.id && !seen.has(v.id) && seen.add(v.id)).map(v => {
     const preset = presets.get(v.id)
+    const providerType=normalizeProviderType(v.providerType)
+    const gateway=providerType==='antigravity'
+    const endpoint=typeof v.endpoint==='string'?str(v.endpoint):(preset?.endpoint||'')
     return {
       id: v.id,
-      name: str(v.name) || preset?.name || '自定义供应商',
-      endpoint: typeof v.endpoint === 'string' ? str(v.endpoint) : (preset?.endpoint || ''),
+      name: str(v.name) || preset?.name || (gateway?ANTIGRAVITY_GATEWAY_NAME:'自定义供应商'),
+      endpoint: gateway?normalizeAntigravityBaseUrl(endpoint):endpoint,
       apiPath: str(v.apiPath), modelsPath: str(v.modelsPath),
       builtin: !!preset, enabled: v.enabled !== false, hidden: v.hidden === true,
       group: str(v.group), avatar: str(v.avatar) || preset?.avatar || '',
-      providerType: normalizeProviderType(v.providerType), apiProtocol: ['openai','responses','anthropic','gemini'].includes(v.apiProtocol) ? v.apiProtocol : v.responseApi === true ? 'responses' : 'openai', responseApi: v.responseApi === true,
+      providerType, apiProtocol: gateway?'openai': ['openai','responses','anthropic','gemini'].includes(v.apiProtocol) ? v.apiProtocol : v.responseApi === true ? 'responses' : 'openai', responseApi: !gateway && v.responseApi === true,
       promptCacheKey: v.promptCacheKey === true,
-      subscription: !!v.subscription, subscriptionChannel: str(v.subscriptionChannel),
-      subscriptionAccountId: str(v.subscriptionAccountId),
-      keys: normalizeKeys(v.keys), models: normalizeModels(v.models, preset?.models || []),
+      subscription: !gateway&&!!v.subscription, subscriptionChannel: gateway?'':str(v.subscriptionChannel),
+      subscriptionAccountId: gateway?'':str(v.subscriptionAccountId),
+      keys: normalizeKeys(v.keys).map(key=>gateway?{...key,value:normalizeAntigravityToken(key.value)}:key), models: normalizeModels(v.models, preset?.models || []),
       modelOverrides: normalizeOverrides(v.modelOverrides),
     }
   })
@@ -260,8 +292,9 @@ export function allVendorKeys(vendors) {
   for (const v of Array.isArray(vendors) ? vendors : []) {
     if (!v || v.enabled === false) continue
     for (const k of orderedKeys(normalizeKeys(v.keys))) {
-      if (!k || !k.value) continue
-      out.push({ id: k.id, label: k.label, role: k.role, vendorId: v.id, vendorName: v.name, value: k.value })
+      const value=v.providerType==='antigravity'?normalizeAntigravityToken(k?.value):k?.value
+      if (!k || !value) continue
+      out.push({ id: k.id, label: k.label, role: k.role, vendorId: v.id, vendorName: v.name, value })
     }
   }
   return out
@@ -289,7 +322,7 @@ export function resolveKeyCandidates(vendors, keyId, fallbackKey = '', vendorId 
   const fb = str(fallbackKey)
   const belongsElsewhere = (Array.isArray(vendors) ? vendors : []).some(v =>
     v?.id !== owner && v?.keys?.some(k => str(k?.value) === fb))
-  if (!subscription && fb && !belongsElsewhere && !out.includes(fb)) out.push(fb)
+  if (!subscription && vendor?.providerType!=='antigravity' && fb && !belongsElsewhere && !out.includes(fb)) out.push(fb)
   return out.slice(0, 6)
 }
 
@@ -297,6 +330,7 @@ export function resolveKeyCandidates(vendors, keyId, fallbackKey = '', vendorId 
 export function resolveChatAccess(vendors, subscriptions, vendorId, keyId, fallbackKey) {
   const keys = resolveKeyCandidates(vendors, keyId, fallbackKey, vendorId)
   const vendor = vendors.find(item => item.id === vendorId)
+  if(vendor?.providerType==='antigravity') return {apiKeys:keys,protocol:'',accountId:''}
   const accounts = subscriptions.filter(item => item.vendorId === vendorId && item.vendorKeyId)
   const tokenFor = account => vendor?.keys.find(key => key.id === account.vendorKeyId)?.value
   const reserved = new Set(accounts.map(tokenFor).filter(Boolean))

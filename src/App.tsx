@@ -99,11 +99,13 @@ import { SUBSCRIPTION_STORAGE_KEY, normalizeSubscriptions, type SubscriptionAcco
 const SubscriptionAccounts = lazy(() => import('./SubscriptionAccounts').then(module => ({ default: module.SubscriptionAccounts })))
 // 统一模型线路层：一个逻辑模型可挂多条线路，主线路优先 + 自动 fallback。
 // 线路配置（可能含内联 Key）只存本机，整包不进云端快照。
-import { logicalModelId, buildRoutePlan, MAX_ROUTE_ATTEMPTS } from './modelRoutes.mjs'
-import { ROUTE_STATE_KEY, normalizeRouteState, activeLogicalId, fixedRouteId, type RouteState } from './routeState.mjs'
+import { logicalModelId, buildRoutePlan, buildAggregatePlan, MAX_ROUTE_ATTEMPTS } from './modelRoutes.mjs'
+import { ROUTE_STATE_KEY, normalizeRouteState, activeLogicalId, fixedRouteId, selectedAggregate, saveRouteAggregate, removeRouteAggregate, type RouteState } from './routeState.mjs'
 import { summarizeRouteReport } from './routeFallback.mjs'
+import { observeRouteTrace, refreshRouteHealth, readRouteHealth } from './routeHealth.mjs'
 // 统一简洁下拉：替换原生 select，避免 Android WebView 弹系统白方框。
 import { SoftSelect } from './SoftSelect'
+const ModelAggregatePanel = lazy(() => import('./ModelRoutesPanel').then(module => ({default:module.ModelAggregatePanel})))
 const ModelPickerSheet = lazy(() => import('./ModelPickerSheet').then(module => ({ default: module.ModelPickerSheet })))
 const ProviderManagement = lazy(() => import('./ProviderManagement').then(module => ({ default: module.ProviderManagement })))
 const DefaultModelPage = lazy(() => import('./ProviderManagement').then(module => ({ default: module.DefaultModelPage })))
@@ -1363,13 +1365,14 @@ export default function App() {
     // 统一模型线路层：当前逻辑模型挂了显式线路时，改走「主线路 → 自动 fallback」。
     // 没有线路就完全沿用上面的老链路（订阅登录 / 模型预设 / 多 KEY 零影响）。
     const logicalId = activeLogicalId(routeState, target, logicalModelId(activeModel.model || ''))
-    const routePlan = buildRoutePlan({
+    const aggregate=selectedAggregate(routeState,target)
+    const routeConfig = aggregate ? buildAggregatePlan(aggregate,logicalId,vendors,subscriptions) : buildRoutePlan({
       routes: routeState.routes, logicalId, vendors, subscriptions,
       fallbackKeys: [],
       binding: { fixedRouteId: fixedRouteId(routeState, target) },
       maxAttempts: MAX_ROUTE_ATTEMPTS,
     })
-    const routeMode = routePlan.length > 0
+    const routeMode = !!aggregate || routeConfig.length > 0
     const subscriptionProtocol = routeMode ? '' : access.protocol
     const subscriptionAccountId = access.accountId
     if (!routeMode && access.error) { setChatError(access.error); return 'fail' }
@@ -1760,17 +1763,43 @@ export default function App() {
       let lastDesktopWidgetTitle=''
       const toolBudget=createToolExecutionBudget({roundLimit:chatPrefs.toolRoundLimit})
       for(let round=0;round<toolBudget.roundLimit&&!finished;round++){
-        const requestBody:any={model:activeModel.model.trim(),messages:requestMessages,stream:true,stream_options:{include_usage:true}}
+        const requestBody:any={model:aggregate?logicalId:activeModel.model.trim(),messages:requestMessages,stream:true,stream_options:{include_usage:true}}
         if(openAITools.length){requestBody.tools=openAITools;requestBody.tool_choice='auto'}
+        let diagnosticId=''
         try {
           const snapshot=buildDiagSnapshot({
             requestBody:{model:requestBody.model,stream:true,messages:requestMessages.map(message=>({role:message.role}))},
-            assistantId:target, conversationId:sendConversationId, round, endpoint:activeModel.endpoint,
+            assistantId:target, conversationId:sendConversationId, round, endpoint:aggregate?'':activeModel.endpoint,provider:aggregate?.name,
           })
+          diagnosticId=snapshot.id
           diagnosticIds.add(snapshot.id)
           saveDiagLogs(localStorage,appendDiagLog(loadDiagLogs(localStorage),snapshot))
         } catch { /* 诊断存储不可用时继续聊天 */ }
-        const chatProxy=()=>apiFetch('/api/chat',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:abortController.signal,body:JSON.stringify({assistantId:target,endpoint:activeModel.endpoint.trim(),chatUrl:activeChatUrl,apiKey:activeApiKey.trim(),apiKeys:apiKeyCandidates,timeZone,timeEnabled:chatPrefs.timeEnabled,body:requestBody,...(subscriptionProtocol?{subscriptionProtocol,subscriptionAccountId}:{}),...(!subscriptionProtocol&&!routeMode&&providerProtocolOf(activeVendor)?{providerProtocol:providerProtocolOf(activeVendor)}:{}),...(routeMode?{routes:routePlan}:{})})})
+        let aggregateResult=''
+        const chatProxy=async()=>{
+          if(aggregate&&!routeConfig.length){
+            aggregateResult='聚合线路没有可用节点，请检查模型映射、节点开关和凭据。'
+            setLastRouteInfo(aggregateResult)
+            writeRouteDiagnostic(diagnosticId,aggregateResult)
+            return new Response(JSON.stringify({error:aggregateResult}),{status:503})
+          }
+          const routes=aggregate?refreshRouteHealth(routeConfig,localStorage):routeConfig
+          const response=await apiFetch('/api/chat',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:abortController.signal,body:JSON.stringify({
+            assistantId:target,timeZone,timeEnabled:chatPrefs.timeEnabled,body:requestBody,
+            ...(routeMode?{routes}:{endpoint:activeModel.endpoint.trim(),chatUrl:activeChatUrl,apiKey:activeApiKey.trim(),apiKeys:apiKeyCandidates}),
+            ...(subscriptionProtocol?{subscriptionProtocol,subscriptionAccountId}:{}),...(!subscriptionProtocol&&!routeMode&&providerProtocolOf(activeVendor)?{providerProtocol:providerProtocolOf(activeVendor)}:{})
+          })})
+          if(aggregate){
+            const trace=observeRouteTrace(localStorage,response.headers.get('X-Route-Trace'),routes)
+            aggregateResult=trace || (response.ok?'':'聚合线路没有完成请求（HTTP '+response.status+'）')
+            if(aggregateResult){
+              setLastRouteInfo(aggregateResult)
+              writeRouteDiagnostic(diagnosticId,aggregateResult)
+            }
+          }
+          return response
+        }
+
         if(!upstreamStartedAt){
           preflightFinishedAt=performance.now()
           upstreamStartedAt=preflightFinishedAt
@@ -1781,20 +1810,20 @@ export default function App() {
           const detail=await response.text()
           // 上游原始报文（JSON / HTML / 堆栈）只进控制台，绝不直接显示在聊天气泡或错误条里。
           console.warn('[chat] upstream HTTP error',response.status,detail.slice(0,2000))
-          if(routeMode){
+          if(routeMode&&!aggregate){
             let report:any=null
             try{report=JSON.parse(detail)?.routeReport}catch{report=null}
             setLastRouteInfo(report?(summarizeRouteReport(report)||routeInfoFromError(response.status,detail)):routeInfoFromError(response.status,detail))
           }
           if(response.status===400&&/stream_options|include_usage/i.test(detail)){
             delete requestBody.stream_options;response=await chatProxy()
-            if(!response.ok){const retryDetail=await response.text();console.warn('[chat] retry upstream HTTP error',response.status,retryDetail.slice(0,2000));throw new Error(friendlyHttpError(response.status,retryDetail))}
-          }else throw new Error(friendlyHttpError(response.status,detail))
+            if(!response.ok){const retryDetail=await response.text();console.warn('[chat] retry upstream HTTP error',response.status,retryDetail.slice(0,2000));throw new Error(aggregate&&aggregateResult?'聚合线路未完成：'+aggregateResult:friendlyHttpError(response.status,retryDetail))}
+          }else throw new Error(aggregate&&aggregateResult?'聚合线路未完成：'+aggregateResult:friendlyHttpError(response.status,detail))
         }
-        if(routeMode){const used=response.headers.get('X-Route-Used')||'';const usedLabel=(()=>{try{return decodeURIComponent(response.headers.get('X-Route-Label')||'')}catch{return ''}})();if(used)setLastRouteInfo('实际使用线路：'+(usedLabel||used))}
+        if(routeMode&&!aggregate){const used=response.headers.get('X-Route-Used')||'';const usedLabel=(()=>{try{return decodeURIComponent(response.headers.get('X-Route-Label')||'')}catch{return ''}})();if(used)setLastRouteInfo('实际使用线路：'+(usedLabel||used))}
         const usedRouteId = response.headers.get('X-Route-Used')
-        const route = usedRouteId ? routePlan.find(r => r.routeId === usedRouteId) : undefined
-        const routeVendorId = routeState.routes.find(r => r.id === usedRouteId)?.vendorId
+        const route = usedRouteId ? routeConfig.find(r => r.routeId === usedRouteId) : undefined
+        const routeVendorId = route?.vendorId || routeState.routes.find(r => r.id === usedRouteId)?.vendorId
         const roundUsage: LedgerRound = {
           model: route?.model || activeModel.model,
           vendorId: route ? routeVendorId || 'route:' + route.routeId : activeVendor?.id || '',
@@ -1811,7 +1840,7 @@ export default function App() {
       while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split(/\r?\n/);buffer=lines.pop()||'';for(const line of lines){if(!line.startsWith('data:'))continue;const data=line.slice(5).trim();if(!data||data==='[DONE]')continue;let chunk;try{chunk=JSON.parse(data)}catch{continue}if(chunk?.error)throw new Error(typeof chunk.error==='string'?chunk.error:chunk.error.message||'模型输出中断');try{if(mergeStreamUsageSnapshot(roundUsage,chunk.usage)){
           if(!usageRounds.includes(roundUsage))usageRounds.push(roundUsage)
           usageTotals=summarizeUsageRounds(usageRounds)
-          if(options.agent)reportLocalAgentUsage(options.agent.id,{...usageTotals,rounds:usageRounds.map(item=>({...item})),model:activeModel.model,at:new Date().toISOString()})
+          if(options.agent)reportLocalAgentUsage(options.agent.id,{...usageTotals,rounds:usageRounds.map(item=>({...item})),model:aggregate?logicalId:activeModel.model,at:new Date().toISOString()})
         }const delta=chunk.choices?.[0]?.delta;const thinkPiece=(delta as any)?.reasoning_content ?? (delta as any)?.reasoning;if(typeof thinkPiece==='string'&&thinkPiece){if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:'streaming'}))}thinking+=reasoningCleanup.push(thinkPiece);queueStreamPaint(answer,thinking)}const piece=delta?.content;if(typeof piece==='string'&&piece){if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:'streaming'}))}const cleanPiece=contentCleanup.push(piece);roundText+=cleanPiece;answer+=cleanPiece;{const _now=Date.now();if(_now-lastStreamLog>2000){lastStreamLog=_now;genDebug('stream_receiving',{person:target,conversationId:sendConversationId,messageId:assistantMessageId,len:answer.length})}queueStreamPaint(answer,thinking)}}for(const call of (delta?.tool_calls||[])){const idx=call.index??0;calls[idx]??={id:'',type:'function',function:{name:'',arguments:''}};if(call.id)calls[idx].id+=call.id;if(call.type)calls[idx].type=call.type;if(call.function?.name)calls[idx].function.name+=call.function.name;if(call.function?.arguments)calls[idx].function.arguments+=call.function.arguments}}catch{}}}
         // 本轮流结束：冲刷清洗器缓冲，把暂缓的尾部补回；未闭合的抑制块由 flush 丢弃，
         // 绝不把半截系统注入写进聊天记录或下一轮工具请求。
@@ -2035,7 +2064,7 @@ export default function App() {
       const preflightMs=Math.max(0,Math.round(preflightFinishedAt-requestStartedAt))
       const firstTokenMs=firstTokenAt?Math.max(0,Math.round(firstTokenAt-upstreamStartedAt)):undefined
       const streamMs=firstTokenAt?Math.max(0,Math.round(performance.now()-firstTokenAt)):undefined
-      const finalUsage:TokenUsage|undefined=hasUsage?{...usageTotals,rounds:usageRounds,model:activeModel.model,at:new Date().toISOString(),elapsedMs,preflightMs,firstTokenMs,streamMs,tokensPerSecond:completionTokens&&streamMs?Math.round(completionTokens/(streamMs/1000)*10)/10:undefined}:undefined
+      const finalUsage:TokenUsage|undefined=hasUsage?{...usageTotals,rounds:usageRounds,model:aggregate?logicalId:activeModel.model,at:new Date().toISOString(),elapsedMs,preflightMs,firstTokenMs,streamMs,tokensPerSecond:completionTokens&&streamMs?Math.round(completionTokens/(streamMs/1000)*10)/10:undefined}:undefined
       if(voiceSent)answer=''
       const voiceTextFallback=!voiceSent&&!answer.trim()?voiceFallback:''
       if(voiceTextFallback)answer=voiceTextFallback
@@ -2084,7 +2113,7 @@ export default function App() {
           if(pendingEmotions.current.get(emotionKey)===turnOrder)pendingEmotions.current.delete(emotionKey)
         })
       }
-      options.agent?.onResult({ answer, usage: finalUsage, model: activeModel.model, rounds: usageRounds.length, toolCalls: agentToolCalls })
+      options.agent?.onResult({ answer, usage: finalUsage, model: aggregate?logicalId:activeModel.model, rounds: usageRounds.length, toolCalls: agentToolCalls })
       if(answer&&recentAlbum){
         try{localStorage.setItem(albumCursor,String(Math.max(recentAlbum.through,Number(localStorage.getItem(albumCursor))||0)))}catch{/* The reply already succeeded. */}
       }
@@ -2307,6 +2336,11 @@ export default function App() {
     }
   }
 
+  function writeRouteDiagnostic(id:string,routeTrace:string){
+    if(!id)return
+    try{saveDiagLogs(localStorage,loadDiagLogs(localStorage).map(log=>log.id===id?{...log,routeTrace}:log))}catch{}
+  }
+
   async function requestAuxiliaryModel(target: string, body: {stream:boolean; temperature?:number; max_tokens?:number; messages:{role:string;content:string}[]}, preferred?: MemoryModelSlot, trigger = '辅助模型', signal?:AbortSignal): Promise<Response> {
     const base = resolveModelConfig(bindings[target]?.modelProfileId || defaultModelId || '', modelProfiles, modelConfig[target] || {endpoint:'',model:''})
     const chosen = preferred?.model ? vendors.find(v => v.id === preferred.vendorId && v.enabled !== false) : undefined
@@ -2319,20 +2353,28 @@ export default function App() {
     const apiKeyCandidates = access.apiKeys
     const activeApiKey = apiKeyCandidates[0] || ''
     const logicalId = activeLogicalId(routeState, target, logicalModelId(activeModel.model || ''))
-    const routePlan = chosen ? [] : buildRoutePlan({routes:routeState.routes,logicalId,vendors,subscriptions,fallbackKeys:[],binding:{fixedRouteId:fixedRouteId(routeState,target)},maxAttempts:MAX_ROUTE_ATTEMPTS})
-    const routeMode = routePlan.length > 0
+    const aggregate=chosen?null:selectedAggregate(routeState,target)
+    const routePlan = aggregate?buildAggregatePlan(aggregate,logicalId,vendors,subscriptions):chosen ? [] : buildRoutePlan({routes:routeState.routes,logicalId,vendors,subscriptions,fallbackKeys:[],binding:{fixedRouteId:fixedRouteId(routeState,target)},maxAttempts:MAX_ROUTE_ATTEMPTS})
+    const routeMode = !!aggregate || routePlan.length > 0
     const subscriptionProtocol = routeMode ? '' : access.protocol
     if (!routeMode && access.error) throw new Error(access.error)
     if (subscriptionProtocol && isLocalMode() && !nativeHttpStreamAvailable()) throw new Error('订阅模型需要 App 原生网络桥，请用最新 APK 或连接服务器。')
     if (!routeMode && !subscriptionProtocol && (!activeModel.endpoint.trim() || !activeModel.model.trim() || !activeApiKey.trim())) throw new Error('尚未配置可用的模型。')
     return observeAuxiliaryRequest({storage:localStorage,person:target,trigger,body,
-      request:()=>apiFetch('/api/chat',{method:'POST',signal,credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({assistantId:target,endpoint:activeModel.endpoint.trim(),chatUrl:activeChatUrl,apiKey:activeApiKey.trim(),apiKeys:apiKeyCandidates,timeZone,body:{...body,model:activeModel.model.trim()},...(subscriptionProtocol?{subscriptionProtocol,subscriptionAccountId:access.accountId}:{}),...(!subscriptionProtocol&&!routeMode&&providerProtocolOf(activeVendor)?{providerProtocol:providerProtocolOf(activeVendor)}:{}),...(routeMode?{routes:routePlan}:{})})}),
+      request:()=>aggregate&&!routePlan.length
+        ?Promise.resolve(new Response(null,{status:503}))
+        :apiFetch('/api/chat',{method:'POST',signal,credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+          assistantId:target,timeZone,body:{...body,model:aggregate?logicalId:activeModel.model.trim()},
+          ...(routeMode?{routes:aggregate?refreshRouteHealth(routePlan,localStorage):routePlan}:{endpoint:activeModel.endpoint.trim(),chatUrl:activeChatUrl,apiKey:activeApiKey.trim(),apiKeys:apiKeyCandidates}),
+          ...(subscriptionProtocol?{subscriptionProtocol,subscriptionAccountId:access.accountId}:{}),...(!subscriptionProtocol&&!routeMode&&providerProtocolOf(activeVendor)?{providerProtocol:providerProtocolOf(activeVendor)}:{})
+        })}),
       identify:response=>{
+        const routeTrace=aggregate?(observeRouteTrace(localStorage,response.headers.get('X-Route-Trace'),routePlan)||(!response.ok?'聚合线路没有完成请求（HTTP '+response.status+'）':'')):''
         const used = response.headers.get('X-Route-Used') || ''
         const route = routePlan.find(r=>r.routeId===used)
-        const routeVendorId = routeState.routes.find(r=>r.id===used)?.vendorId || ''
-        if (routeMode && !route) return {model:'',vendorId:'',vendor:'未记录来源',subscription:false,known:false}
-        return {model:route?.model || activeModel.model,vendorId:route ? routeVendorId || 'route:'+route.routeId : activeVendor?.id || '',vendor:route ? vendors.find(v=>v.id===routeVendorId)?.name || route.label : activeVendor?.name || '',subscription:route ? route.source==='subscription' : !!subscriptionProtocol}
+        const routeVendorId = route?.vendorId || routeState.routes.find(r=>r.id===used)?.vendorId || ''
+        if (routeMode && !route) return {model:aggregate?logicalId:'',vendorId:'',vendor:aggregate?.name||'未记录来源',subscription:false,known:false,routeTrace}
+        return {model:route?.model || activeModel.model,vendorId:route ? routeVendorId || 'route:'+route.routeId : activeVendor?.id || '',vendor:route ? vendors.find(v=>v.id===routeVendorId)?.name || route.label : activeVendor?.name || '',subscription:route ? route.source==='subscription' : !!subscriptionProtocol,routeTrace}
       }})
   }
 
@@ -2611,8 +2653,8 @@ export default function App() {
     bubbleStyle={bubbleClass}
     chatBackgroundUrl={bgUrl}
     bubbleImageUrl={bubbleUrl}
-    modelLabel={resolveModelConfig(bindings[person]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[person]).model||'选择模型'}
-    renderModelPicker={close=> <ModelPickerSheet profiles={modelProfiles} activeId={bindings[person]?.modelProfileId||defaultModelId||''} vendorKeys={allVendorKeys(vendors)} binding={bindings[person]||emptyBinding()} onPatchBinding={next=>setBindings(old=>({...old,[person]:next}))} onPick={id=>{setBindings(old=>({...old,[person]:{...(old[person]||emptyBinding()),modelProfileId:id}}));close()}} onClose={close} subscriptionVendorIds={vendors.filter(v=>v.subscription).map(v=>v.id)} vendors={vendors} routeState={routeState} setRouteState={setRouteState} lastRouteInfo={lastRouteInfo} person={person}/>}
+    modelLabel={selectedAggregate(routeState,person)?activeLogicalId(routeState,person):resolveModelConfig(bindings[person]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[person]).model||'选择模型'}
+    renderModelPicker={close=> <ModelPickerSheet profiles={modelProfiles} activeId={bindings[person]?.modelProfileId||defaultModelId||''} vendorKeys={allVendorKeys(vendors)} binding={bindings[person]||emptyBinding()} onPatchBinding={next=>setBindings(old=>({...old,[person]:next}))} onPick={id=>{setBindings(old=>({...old,[person]:{...(old[person]||emptyBinding()),modelProfileId:id}}));close()}} onClose={close} subscriptionVendorIds={vendors.filter(v=>v.subscription).map(v=>v.id)} vendors={vendors} routeState={routeState} setRouteState={setRouteState} lastRouteInfo={lastRouteInfo} routeHealth={readRouteHealth(localStorage)} person={person}/>}
     openSettingsSignal={openSettingsSignal}
     openChatSignal={openChatSignal}
     onViewChange={onLayoutViewChange}
@@ -2697,6 +2739,11 @@ export default function App() {
       if(section==='全局主题') return <ThemeSettings value={themePrefs} onChange={setThemePrefs}/>
       if(section==='助手主题') return <AssistantThemeSettings person={target} personAppearance={personAppearance} setPersonAppearance={setPersonAppearance} assets={customAssets}/>
       if(section==='中转') return <ProviderManagement section={modelSettingsSection} onSection={setModelSettingsSection} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} modelProfiles={modelProfiles} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId} subscriptionPage={<SubscriptionAccounts vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} subscriptions={subscriptions} setSubscriptions={setSubscriptions}/>}/>
+      if(section==='聚合线路')return <ModelAggregatePanel groups={routeState.aggregates} vendors={vendors}
+        logicalModels={modelProfiles.map(p=>({id:logicalModelId(p.model),label:p.name||p.model}))}
+        selectedGroupId={routeState.aggregate[target]} selectedLogicalId={routeState.active[target]} routeHealth={readRouteHealth(localStorage)}
+        onSave={group=>{setRouteState(state=>saveRouteAggregate(state,group))}}
+        onRemove={id=>{setRouteState(state=>removeRouteAggregate(state,id))}}/>
       if(section==='聊天模型') return <DefaultModelPage profiles={modelProfiles} vendors={vendors} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId} onBack={()=>{}}/>
       if(section==='生图'||section==='视频'||section==='语音') return <MediaSettings vendors={vendors} subscriptions={subscriptions} fixedMode={section==='生图'?'image':section==='视频'?'video':'audio'}/>
       if(section==='听觉') return <HearingSettings key={target} vendors={vendors} person={target}/>

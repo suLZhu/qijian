@@ -37,3 +37,7 @@ export declare function createRouteReport(logicalId?: string): RouteReport
 export declare function recordRouteAttempt(report: RouteReport, args?: { routeId?: string; label?: string; status?: number; error?: unknown; aborted?: boolean; responseText?: string; ok?: boolean }): RouteReport
 export declare function finishRouteReport(report: RouteReport, args?: { usedRouteId?: string; usedRouteLabel?: string; failureReason?: string }): RouteReport
 export declare function summarizeRouteReport(report: RouteReport | null): string
+
+export function aggregateQuotaError(text:unknown):boolean
+export function classifyAggregateFailure(args?:{status?:number;error?:unknown;aborted?:boolean;responseText?:string}):{kind:string;retryable:boolean;reason:string}
+export function routeTraceHeader(report:RouteReport):string

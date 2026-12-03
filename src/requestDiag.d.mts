@@ -10,6 +10,7 @@ export interface DiagSnapshot {
   firstTokenMs?: number
   outcome?: string
   error?: string
+  routeTrace?: string
   id: string
   at: string
   assistantId: string

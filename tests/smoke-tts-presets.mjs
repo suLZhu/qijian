@@ -69,8 +69,8 @@ try {
     assert.equal(await page.$('.qj-voice-transcript'),null)
   }
   await sendVoice()
-  await page.$$eval('.qj-chat-switch button',items=>items.find(button=>button.textContent.trim()==='测试乙').click())
-  await page.waitForFunction(()=>document.querySelector('.qj-chat-switch button[aria-pressed="true"]')?.textContent.trim()==='测试乙')
+  await page.click('.qj-chat-topbar button[aria-label="切换助手"]')
+  await page.waitForFunction(()=>document.querySelector('.qj-chat-title-line strong')?.textContent.trim()==='测试乙')
   await sendVoice()
   assert.deepEqual(calls,['only-first-voice','global-voice-id'].map(voice=>({
     path:'/v1/text-to-speech/'+voice,method:'POST',key:'elevenlabs-test-value-not-real',

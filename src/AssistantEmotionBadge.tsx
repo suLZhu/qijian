@@ -25,7 +25,7 @@ export function AssistantEmotionBadge({assistantId,fallback}: {assistantId:strin
   },[assistantId])
   if (!state) return fallback?<small className="phone-emotion-empty">{fallback}</small>:null
   const text = state.primaryEmotion + (state.innerPhrase ? ' · '+state.innerPhrase : '')
-  return <span className="qj-emotion-status" role="status" title={text}>
+  return <span className="qj-emotion-status" data-emotion={state.primaryEmotion} role="status" title={text}>
     <span key={text}>{text}</span>
   </span>
 }

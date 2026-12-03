@@ -42,6 +42,10 @@ export type RouteRequestParams = {
   routeId: string
   label: string
   source: 'api' | 'subscription'
+  vendorId?: string
+  aggregate?: boolean
+  cooldownMs?: number
+  cooldownUntil?: number
   providerProtocol?: string
   endpoint: string
   chatUrl: string
@@ -74,3 +78,5 @@ export declare function buildRoutePlan(args: {
   binding?: { fixedRouteId?: string }
   maxAttempts?: number
 }): RouteRequestParams[]
+
+export function buildAggregatePlan(group:import('./routeState.mjs').RouteAggregate,logicalId:string,vendors?:import('./vendors.mjs').Vendor[],subscriptions?:import('./subscriptionChannels.mjs').SubscriptionAccount[],health?:Record<string,number>):RouteRequestParams[]
