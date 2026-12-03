@@ -67,3 +67,18 @@ test('空文本不产生空标签', () => {
   assert.equal(markdownToHtml(''), '')
   assert.equal(markdownToHtml('   '), '')
 })
+
+test('代码高亮仍转义 HTML 特殊字符',async()=>{
+  const {highlightedCode}=await import('../src/richText.mjs')
+  assert.match(highlightedCode('const n = 42; // demo','js'),/qj-syntax-keyword.*qj-syntax-number.*qj-syntax-comment/)
+  assert.match(highlightedCode('<img onerror="script">','html'),/&lt;img/)
+  assert.doesNotMatch(highlightedCode('<img onerror="script">','html'),/<img/)
+  assert.match(markdownToHtml('```python\nreturn 4\n```'),/qj-syntax-keyword.*qj-syntax-number/)
+})
+
+test('仅完整 HTML 围栏进入网页预览，保留前后 Markdown 且不执行不完整片段',async()=>{
+  const {partitionHtmlPreviews}=await import('../src/richText.mjs')
+  const source='前置说明\n\n```html\n<h1>可见</h1>\n```\n\n后置说明'
+  assert.deepEqual(partitionHtmlPreviews(source).map(x=>[x.kind,x.text.trim()]),[['markdown','前置说明'],['preview','<h1>可见</h1>'],['markdown','后置说明']])
+  assert.deepEqual(partitionHtmlPreviews('```html\n<div>等待'),[{kind:'markdown',text:'```html\n<div>等待'}])
+})

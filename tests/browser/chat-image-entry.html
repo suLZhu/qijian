@@ -1,5 +1,18 @@
 <!doctype html><html><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
-import React from 'react';import{createRoot}from'react-dom/client';import AppLayout from '/src/AppLayout.tsx';import {handleBack} from '/src/backStack.mjs';
-const wait=ms=>new Promise(r=>setTimeout(r,ms)),q=s=>document.querySelector(s);let seen;
-try{const root=createRoot(q('#app'));root.render(React.createElement(AppLayout,{assistants:[{id:'a',name:'助手'}],person:'a',draft:'蓝色小猫',conversations:{a:[{id:'c',title:'聊天',messages:[]}]},activeIds:{a:'c'},renderImage:(person,conversation,prompt)=>{seen=[person,conversation,prompt];return React.createElement('p',null,'生图配置')}}));await wait(250);q('.qj-home-chat-entry').click();await wait(100);q('[aria-label="聊天工具"]').click();await wait(100);[...document.querySelectorAll('.qj-attachment-actions button')].find(b=>b.textContent.includes('生图')).click();await wait(100);if(!q('[aria-label="聊天生图"]')||seen.join('|')!=='a|c|蓝色小猫')throw Error('生图入口未绑定会话和当前输入');handleBack();await wait(100);if(q('[aria-label="聊天生图"]')||!q('.qj-chat'))throw Error('返回没有关闭生图面板');q('#result').textContent='PASS';root.unmount()}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+import React from 'react';import{createRoot}from'react-dom/client';import {RichText} from '/src/RichText.tsx';
+const q=s=>document.querySelector(s);let network=0;
+try{
+  const root=createRoot(q('#app'));const text='| 项目 | 数值 |\n| --- | --- |\n| 咖啡 | 28 |\n\n<span style="color:teal;position:fixed">变色</span>\n\n```js\nconst n = 42;\n```\n\n```html\n<style>h1{color:teal;background-image:url(/preview-forbidden)}</style><h1 id="card">聊天内预览</h1><script>document.body.textContent="脚本不应运行"</'+'script><img src="/preview-forbidden" onerror="alert(1)">\n```';
+  const resources=new PerformanceObserver(list=>{for(const row of list.getEntries())if(row.name.includes('preview-forbidden'))network++});resources.observe({entryTypes:['resource']});
+  root.render(React.createElement(RichText,{text,previewHtml:true}));let iframe;
+  for(let i=0;i<30&&!(iframe=q('iframe'));i++)await new Promise(r=>setTimeout(r,50));
+  if(!iframe||iframe.getAttribute('sandbox')!==''||!iframe.srcdoc.includes("script-src 'none'")||!iframe.srcdoc.includes('聊天内预览'))throw Error('网页没有进入受限预览');
+  if(iframe.srcdoc.includes('脚本不应运行')||iframe.srcdoc.includes('<img'))throw Error('可执行或外部资源标签未过滤');
+  if(iframe.contentDocument!==null)throw Error('隔离网页可被父文档读取');
+  if(q('table tbody td')?.textContent!=='咖啡'||q('.qj-syntax-keyword')?.textContent!=='const')throw Error('表格或代码高亮未渲染');
+  const coloured=[...document.querySelectorAll('span')].find(el=>el.textContent==='变色');
+  if(coloured.style.color!=='teal'||coloured.style.position)throw Error('正文颜色保留或过滤错误');
+  await new Promise(r=>setTimeout(r,250));if(network)throw Error('预览意外发起网络请求');
+  q('#result').textContent='PASS';resources.disconnect();root.unmount();
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>

@@ -1,14 +1,18 @@
 import {useEffect,useMemo,useRef,type CSSProperties,type ReactNode} from 'react'
-import {IconChevronRight,IconPhone} from './icons'
+import {IconPhone} from './icons'
 import {phoneCallDuration,readPhoneCallHistory,type PhoneCallRecord} from './phoneCallHistory.mjs'
 import {VoiceCall} from './VoiceCall'
 import {pushBackHandler} from './backStack.mjs'
 import './PhoneCalls.css'
 
 const pad=(value:number)=>String(value).padStart(2,'0')
+function callDay(value:number){
+  const date=new Date(value)
+  return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}`
+}
 function callTime(value:number){
   const date=new Date(value)
-  return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
 const callLength=(value:number)=>`${pad(Math.floor(value/60))}:${pad(value%60)}`
 function labelFor(call:PhoneCallRecord){
@@ -18,28 +22,41 @@ function labelFor(call:PhoneCallRecord){
   return direction+(status?' · '+status:'')
 }
 
-export function PhoneCallPage({assistantId,name,avatar,canCall,busy,version,activeId,onDial,onRedial}:{
+export function PhoneCallPage({assistantId,name,avatar,canCall,busy,version,activeId,onDial}:{
   assistantId:string;name:string;avatar:ReactNode;canCall:boolean;busy:boolean;version:number;activeId?:string;
-  onDial:()=>void;onRedial:(id?:string)=>void;
+  onDial:()=>void;
 }){
-  const history=useMemo(()=>readPhoneCallHistory(assistantId,{activeId}),[assistantId,version,activeId])
+  const days=useMemo(()=>{
+    const groups=new Map<string,PhoneCallRecord[]>()
+    for(const call of readPhoneCallHistory(assistantId,{activeId})){
+      const date=callDay(call.createdAt)
+      const rows=groups.get(date)
+      if(rows)rows.push(call)
+      else groups.set(date,[call])
+    }
+    return [...groups]
+  },[assistantId,version,activeId])
   return <section className="phone-call-page" aria-label="电话">
     <header className="phone-call-page-header">
       <span className="phone-call-avatar" aria-hidden="true">{avatar}</span>
-      <div><h2>{name}</h2><small>应用内语音通话</small></div>
-      <button type="button" className="phone-call-primary" disabled={!canCall||busy} onClick={onDial}><IconPhone size={16}/>发起通话</button>
+      <h2>{name}</h2>
     </header>
     <section className="phone-call-history" aria-label="通话记录">
       <h3>通话记录</h3>
-      {history.length===0?<p className="phone-call-empty">暂无通话记录</p>:history.map(call=>
-        <button type="button" className="phone-call-history-row" key={call.id} disabled={!canCall||busy}
-          aria-label={`回拨 ${labelFor(call)} ${callTime(call.createdAt)}`} onClick={()=>onRedial(call.conversationId||undefined)}>
-          <IconPhone size={16}/><span className="phone-call-history-meta">
-            <b data-state={call.state}>{labelFor(call)}</b><time dateTime={new Date(call.createdAt).toISOString()}>{callTime(call.createdAt)}</time>
-          </span><span className="phone-call-length" aria-label={'时长 '+callLength(phoneCallDuration(call))}>{callLength(phoneCallDuration(call))}</span>
-          <IconChevronRight size={14}/>
-        </button>)}
+      {days.length===0?<p className="phone-call-empty">暂无通话记录</p>:days.map(([date,rows])=>
+        <section className="phone-call-day" key={date} aria-label={date}>
+          <h4><time dateTime={date}>{date}</time></h4>
+          <ul>{rows.map(call=>
+            <li className="phone-call-history-row" key={call.id}>
+              <span className="phone-call-history-meta">
+                <b data-state={call.state}>{labelFor(call)}</b><time dateTime={new Date(call.createdAt).toISOString()}>{callTime(call.createdAt)}</time>
+              </span><span className="phone-call-length" aria-label={'时长 '+callLength(phoneCallDuration(call))}>{callLength(phoneCallDuration(call))}</span>
+            </li>)}</ul>
+        </section>)}
     </section>
+    <footer className="phone-call-footer">
+      <button type="button" className="phone-call-dial" aria-label="发起通话" title="发起通话" disabled={!canCall||busy} onClick={onDial}><IconPhone size={19}/></button>
+    </footer>
   </section>
 }
 

@@ -3,8 +3,9 @@
 import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {ModelPickerSheet} from '/src/ModelPickerSheet.tsx'
+import {ModelAggregatePanel} from '/src/ModelRoutesPanel.tsx'
 import {UiDialogHost} from '/src/UiDialogHost.tsx'
-import {normalizeRouteState,selectedAggregate,activeLogicalId} from '/src/routeState.mjs'
+import {normalizeRouteState,selectedAggregate,activeLogicalId,saveRouteAggregate,removeRouteAggregate} from '/src/routeState.mjs'
 import {buildAggregatePlan} from '/src/modelRoutes.mjs'
 import {handleBack} from '/src/backStack.mjs'
 import '/src/index.css'
@@ -22,15 +23,18 @@ const profiles=[{id:'base-profile',name:'主模型',model:'logical-pro',endpoint
 let latest,profile
 const root=createRoot(document.querySelector('#app'))
 function Demo(){
-  const [show,setShow]=useState(true),[routeState,setRouteState]=useState(()=>normalizeRouteState(null))
+  const [show,setShow]=useState(false),[routeState,setRouteState]=useState(()=>normalizeRouteState(null))
   const [binding,setBinding]=useState({keyId:'',modelProfileId:'other-profile'})
   latest=routeState;profile=binding.modelProfileId
   return React.createElement('div',{className:'qj-preview'},
     React.createElement(UiDialogHost),
     React.createElement('button',{id:'reopen',onClick:()=>setShow(true)},'重新打开'),
-    show&&React.createElement(ModelPickerSheet,{profiles,activeId:binding.modelProfileId,vendorKeys:[],binding,
-      onPatchBinding:setBinding,onPick:id=>{setBinding(old=>({...old,modelProfileId:id}));setShow(false)},onClose:()=>setShow(false),
-      vendors,routeState,setRouteState,lastRouteInfo:'',person:people}))
+    !show&&React.createElement(ModelAggregatePanel,{groups:routeState.aggregates,vendors,
+      logicalModels:profiles.map(row=>({id:row.model,label:row.name})),
+      onSave:row=>setRouteState(old=>saveRouteAggregate(old,row)),onRemove:id=>setRouteState(old=>removeRouteAggregate(old,id))}),
+    show&&React.createElement(ModelPickerSheet,{profiles,activeId:binding.modelProfileId,
+      onPick:id=>{setBinding(old=>({...old,modelProfileId:id}));setShow(false)},onClose:()=>setShow(false),
+      vendors,routeState,setRouteState,person:people}))
 }
 const query=s=>document.querySelector(s)
 const until=async(fn,label)=>{
@@ -83,25 +87,24 @@ try{
   check(buildAggregatePlan(group,'new-logical',vendors).map(node=>node.model).join(',')==='provider-a-only','没有跳过缺少映射的节点')
   check(buildAggregatePlan(group,'logical-flash',vendors).length===0,'误命中不在聚合内的模型')
   check(!JSON.stringify(group).includes('fixture-secret'),'聚合存储了密钥原值')
-  await click('.model-sheet-filter button','API')
-  await until(()=>!query('.aggregate-panel'),'API 筛选不应伪装成聚合')
-  await click('.model-sheet-filter button','多线路')
+  await click('[aria-label="编辑聚合 深夜聚合"]')
+  await fill('.aggregate-form-grid input:not([type=number])','还没有保存')
+  handleBack()
+  await until(()=>!query('.aggregate-editor'),'返回未先退出编辑')
+  check(latest.aggregates[0].name==='深夜聚合','取消时意外保存')
+  await click('#reopen')
+  await until(()=>query('.model-sheet'))
+  check(!query('.model-sheet .aggregate-panel,.model-sheet .model-sheet-filter'),'选择页暴露了管理或分类')
   await click('[aria-label="深夜聚合 · new-logical"]')
   await until(()=>!query('.model-sheet'),'选择聚合后未关闭模型面板')
   check(selectedAggregate(latest,people)?.id===group.id&&activeLogicalId(latest,people)==='new-logical','聚合未绑定到当前助手模型')
   check(profile==='other-profile','选用聚合覆盖了原有单站模型')
   await click('#reopen')
   await until(()=>query('[aria-label="深夜聚合 · new-logical"]')?.getAttribute('aria-pressed')==='true')
-  check(!query('.model-sheet-row .model-sheet-pick[aria-pressed="true"]'),'聚合和单站同时显示选中')
-  await click('[aria-label="编辑聚合 深夜聚合"]')
-  await fill('.aggregate-form-grid input:not([type=number])','还没有保存')
-  handleBack()
-  await until(()=>query('.model-sheet')&&!query('.aggregate-editor'),'返回未先退出编辑')
-  check(latest.aggregates[0].name==='深夜聚合','取消时意外保存')
-  await click('.model-sheet-pick')
+  check(!query('[data-model-source=vendor] .model-sheet-pick[aria-pressed="true"]'),'聚合和单站同时显示选中')
+  await click('[aria-label="站点 A · 主模型"]')
   await until(()=>!query('.model-sheet'))
-  check(selectedAggregate(latest,people)===null,'切回单站时未解除聚合')
-  await click('#reopen')
+  check(selectedAggregate(latest,people)===null&&profile==='base-profile','切回单站时未解除聚合')
   await click('[aria-label="删除聚合 深夜聚合"]')
   await click('.ui-dialog button','删除')
   await until(()=>latest.aggregates.length===0)

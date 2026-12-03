@@ -20,6 +20,7 @@ export const POLICY_HELP = '自动执行：工具直接运行 · 执行前询问
 // 工具 ID → 中文用途。ID 原样保留在页面上（便于对照日志），中文用途只是辅助说明。
 const TOOL_PURPOSES = {
   phone_widget_mount:'挂载互动桌面图标',
+  chat_send_image:'在聊天发送生成图片',
   chat_send_voice:'发送助手语音条',
   ledger_add: '共享记账 · 记一笔',
   ledger_add_entry: '共享记账 · 记一笔',

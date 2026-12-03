@@ -38,7 +38,7 @@ try{
  const bar=header()
  if(bar.getBoundingClientRect().height>=homeHeight)throw Error('聊天顶栏没有压缩')
  if(bar.textContent.includes('旧聊天')||q('.qj-chat-title-line small')||q('.qj-chat-switch',bar))throw Error('顶栏仍有会话副标题或平铺助手')
- if(!q('button[aria-label="打开侧边栏"]',bar)||!q('button[aria-label="查看当前助手资料"]',bar)||!cycle()||cycle().textContent.trim())throw Error('顶栏左侧入口或右侧单图标不正确')
+ if(!q('button[aria-label="打开侧边栏"]',bar)||!q('button[aria-label="查看当前助手资料"]',bar)||!cycle()||cycle().textContent.trim()!=='切换')throw Error('顶栏左侧入口或右侧统一切换胶囊不正确')
  if(getComputedStyle(q('.qj-chat-title-line')).alignItems!=='baseline'||!mood().textContent.includes('来局解解暑'))throw Error('名称和完整心情短语未对齐')
  if(cycle().getBoundingClientRect().right>window.innerWidth||getComputedStyle(mood()).borderTopWidth!=='0px'||getComputedStyle(mood()).borderBottomWidth==='0px'||getComputedStyle(mood()).backgroundColor!=='rgba(0, 0, 0, 0)')throw Error('窄屏溢出或仍显示心情胶囊')
  const colors=new Map()
@@ -62,7 +62,7 @@ try{
  await until(()=>name()===people[0][1]&&mood()?.dataset.emotion==='嗔怒'&&q('.qj-chat-date').textContent==='旧聊天-0','未循环回到第一位助手及原会话')
  const phone=q('[aria-label="打开小手机"]')
  phone.click()
- await until(()=>q('.qj-topbar .qj-chat-switch button[aria-pressed=true]')&&!header(),'手机顶栏的原助手切换被改动')
+ await until(()=>q('.qj-topbar button[aria-label="切换助手"]')&&!header(),'手机顶栏未统一助手切换胶囊')
  q('#result').textContent='PASS'
  root.unmount()
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}

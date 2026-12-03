@@ -6,6 +6,7 @@ export type RouteAggregate={id:string;name:string;logicalIds:string[];nodes:Rout
 export type RouteState = {
   aggregates:RouteAggregate[]
   aggregate:Record<string,string>
+  direct:Record<string,string>
   routes: ModelRoute[]
   active: Record<string, string>
   fixed: Record<string, string>
@@ -34,3 +35,6 @@ export function saveRouteAggregate(state:RouteState,group:RouteAggregate):RouteS
 export function removeRouteAggregate(state:RouteState,id:string):RouteState
 export function selectedAggregate(state:unknown,person:string):RouteAggregate|null
 export function selectAggregateModel(state:RouteState,person:string,id:string,logicalId:string):RouteState
+
+export function selectDirectModel(state:RouteState,person:string):RouteState
+export function isDirectModel(state:unknown,person:string):boolean

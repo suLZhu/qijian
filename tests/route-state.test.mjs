@@ -8,7 +8,7 @@ import {
 const empty = () => normalizeRouteState(null)
 
 test('线路状态：兼容空数据与只有线路数组的旧结构', () => {
-  assert.deepEqual(empty(), { routes: [], active: {}, fixed: {}, aggregates:[],aggregate:{} })
+  assert.deepEqual(empty(), { routes: [], active: {}, fixed: {}, aggregates:[],aggregate:{},direct:{} })
   const legacy = normalizeRouteState([{ id: 'r1', logicalId: 'gpt-4o', baseUrl: 'https://a.example.com/v1' }])
   assert.equal(legacy.routes.length, 1)
   assert.equal(legacy.routes[0].logicalId, 'gpt-4o')

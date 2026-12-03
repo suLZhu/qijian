@@ -7,20 +7,14 @@ import {useDreamSpace} from './useDreamSpace'
 import type {MemorySourceConversation} from './memorySource.mjs'
 import {pushBackHandler} from './backStack.mjs'
 import {starLayout} from './memoryVisuals.mjs'
-import {IconBack,IconBook,IconChevronRight,IconClose,IconFlower,IconStar} from './icons'
+import {IconBack,IconChevronRight,IconClose} from './icons'
 import './PhoneSpace.css'
 import './PhoneMemoryScenes.css'
 
-const SCENES=[
-  {id:'stars',label:'记忆星空',Icon:IconStar},
-  {id:'garden',label:'记忆花园',Icon:IconFlower},
-  {id:'dream',label:'夜梦回响',Icon:IconBook},
-  {id:'diary',label:'记忆日记',Icon:IconBook},
-] as const
-type Scene=typeof SCENES[number]['id']
-export type MemorySpaceTab=Scene|'river'|'profile'
-const sceneLabel=(scene:Scene)=>SCENES.find(row=>row.id===scene)!.label
-const validScene=(initial:MemorySpaceTab)=>initial==='river'||initial==='profile'?null:initial
+const galleryTabs=[{id:'stars',label:'星空'},{id:'garden',label:'花园'},{id:'diary',label:'日记'}] as const
+type GalleryTab=typeof galleryTabs[number]['id']
+type Scene=GalleryTab|'dream'
+export type MemorySpaceTab=Scene|'memory'|'river'|'profile'
 const dateOf=(record:MemoryRecord)=>record.source?.occurredAt||record.occurredAt||record.createdAt||record.updatedAt
 const dateLabel=(value:string|number)=>{
   const date=new Date(value)
@@ -209,9 +203,14 @@ function Diary({records,traits,onOpen}:{records:MemoryRecord[];traits:ProfileTra
 export function MemorySpace({person,initialTab,conversations}:{
   person:string;initialTab:MemorySpaceTab;conversations:MemorySourceConversation[]
 }){
-  const directScene=validScene(initialTab)
-  const [scene,setScene]=useState<Scene|null>(directScene),[detail,setDetail]=useState<string|null>(null)
-  const space=useRef<HTMLDivElement>(null),lastScene=useRef<Scene|null>(scene)
+  const isDream=initialTab==='dream'
+  const [gallery,setGallery]=useState<GalleryTab>(initialTab==='garden'||initialTab==='diary'?initialTab:'stars')
+  const [detail,setDetail]=useState<string|null>(null)
+  const space=useRef<HTMLDivElement>(null)
+  const scene:Scene=isDream?'dream':gallery
+  function switchGallery(next:GalleryTab){
+    setDetail(null);setGallery(next);space.current?.closest('.qj-main')?.scrollTo({top:0})
+  }
   const {records,error:recordsError}=useMemoryRecords(person)
   const {data,error:dreamError}=useDreamSpace(person,true)
   const visible=useMemo(()=>records.filter(row=>!row.deletedAt&&
@@ -219,17 +218,6 @@ export function MemorySpace({person,initialTab,conversations}:{
     (row.lifecycle==='active'||row.lifecycle==='archived')).sort(chrono),[records])
   const traits=useMemo(()=>(data?.traits??[]).filter(row=>!row.deletedAt&&row.status==='confirmed').sort((a,b)=>b.updatedAt-a.updatedAt),[data])
   const selected=visible.find(row=>row.id===detail)
-  useEffect(()=>scene&&!directScene?pushBackHandler(()=>{setScene(null);return true}):undefined,[scene,directScene])
-  useEffect(()=>{
-    const previous=lastScene.current
-    lastScene.current=scene
-    if(previous===scene)return
-    const root=space.current
-    root?.closest('.qj-main')?.scrollTo({top:0})
-    const focus=scene?root?.querySelector<HTMLElement>('.phone-memory-scene-head h2'):
-      previous?root?.querySelector<HTMLElement>('.phone-memory-entry[data-scene="'+previous+'"]'):null
-    focus?.focus({preventScroll:true})
-  },[scene])
   const panels:Record<Scene,ReactNode>={
     stars:<Sky records={visible} onOpen={setDetail}/>,
     garden:<Garden records={visible} traits={traits} onOpen={setDetail}/>,
@@ -237,18 +225,25 @@ export function MemorySpace({person,initialTab,conversations}:{
     diary:<Diary records={visible} traits={traits} onOpen={setDetail}/>,
   }
   return <div ref={space} className="phone-space memory-space phone-memory-space">
-    {!scene?<div className="phone-memory-entrance" aria-label="记忆空间场景">
-      {SCENES.filter(({id})=>id!=='dream').map(({id,label,Icon})=><button type="button" className="phone-memory-entry" data-scene={id} key={id} onClick={()=>setScene(id)}>
-        <SceneIllustration scene={id}/><span><Icon size={14}/>{label}</span>
-      </button>)}
-    </div>:<section data-memory-scene={scene} aria-label={sceneLabel(scene)}>
-      <header className="phone-memory-scene-head">
-        {!directScene&&<button type="button" className="phone-memory-back" aria-label="返回记忆场景" onClick={()=>setScene(null)}><IconBack size={16}/></button>}
-        <h2 tabIndex={-1}>{sceneLabel(scene)}</h2>
-      </header>
+    {!isDream&&<div className="phone-memory-gallery-tabs" role="tablist" aria-label="记忆回廊场景">
+      {galleryTabs.map(({id,label},index)=><button type="button" key={id} id={'phone-memory-tab-'+id} data-scene={id} role="tab"
+        tabIndex={gallery===id?0:-1} aria-selected={gallery===id} aria-controls="phone-memory-panel" onClick={()=>switchGallery(id)}
+        onKeyDown={event=>{
+          const count=galleryTabs.length
+          const target=({ArrowLeft:(index+count-1)%count,ArrowRight:(index+1)%count,Home:0,End:count-1} as Record<string,number>)[event.key]
+          if(target===undefined)return
+          event.preventDefault()
+          const next=galleryTabs[target].id
+          switchGallery(next)
+          space.current?.querySelector<HTMLButtonElement>('[role="tab"][data-scene="'+next+'"]')?.focus({preventScroll:true})
+        }}>{label}</button>)}
+    </div>}
+    <section id={isDream?undefined:'phone-memory-panel'} role={isDream?undefined:'tabpanel'} data-memory-scene={scene}
+      aria-label={isDream?'夜梦回响':undefined} aria-labelledby={isDream?undefined:'phone-memory-tab-'+scene}>
+      {isDream&&<header className="phone-memory-scene-head"><h2>夜梦回响</h2></header>}
       {((scene==='dream'&&dreamError)||(scene!=='dream'&&recordsError))&&<p role="alert">暂时读不到{scene==='dream'?'夜梦':'这片记忆'}。</p>}
       {panels[scene]}
-    </section>}
+    </section>
     {selected&&<RecordCard record={selected} person={person} conversations={conversations}
       traits={traits.filter(trait=>trait.subject==='relationship'&&isRelated(trait,selected)).slice(0,3)}
       onClose={()=>setDetail(null)}/>}

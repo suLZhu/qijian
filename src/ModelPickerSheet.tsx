@@ -1,210 +1,139 @@
-import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react'
-import { pushBackHandler } from './backStack.mjs'
-import { SoftSelect } from './SoftSelect'
+import {useEffect,useMemo,useRef,useState,type Dispatch,type SetStateAction} from 'react'
+import {pushBackHandler} from './backStack.mjs'
+import type {ModelProfile} from './resourceBindings.mjs'
+import type {Vendor} from './vendors.mjs'
+import type {SubscriptionAccount} from './subscriptionChannels.mjs'
+import {buildAggregatePlan,logicalModelId} from './modelRoutes.mjs'
+import {activeLogicalId,fixedRouteId,selectAggregateModel,selectedAggregate,selectDirectModel,selectLogicalModel,setFixedRoute,type RouteState} from './routeState.mjs'
+import {IconCheck,IconClose,IconSearch} from './icons'
 import './ModelPickerSheet.css'
-import type { ModelProfile, PersonBinding } from './resourceBindings.mjs'
-import type { Vendor } from './vendors.mjs'
-import { buildModelCatalog, filterCatalog, profileIdForCatalogEntry } from './unifiedModels.mjs'
-import { routesForModel } from './modelRoutes.mjs'
-import { specForModel, specBadges } from './modelSpecs.mjs'
-import {
-  addRoute, updateRoute, removeRoute, primaryRoute, setFixedRoute,
-  selectLogicalModel, fixedRouteId, selectedAggregate, activeLogicalId, saveRouteAggregate, removeRouteAggregate, selectAggregateModel, type RouteState,
-} from './routeState.mjs'
-import { ModelAggregatePanel, ModelRoutesPanel } from './ModelRoutesPanel'
-import { IconCheck, IconChevronDown, IconChevronUp, IconClose, IconSearch, IconSettings, IconStar } from './icons'
 
-// 统一模型面板：订阅账号模型和 API 模型在这里是同一份目录、同一个选择入口，
-// 来源只是行上一枚小标；同一个逻辑模型挂 A/B/C 三条线路也只显示一行。
-// 视觉沿用「选择模型 / 账号登录」半屏面板，全部页面内自定义控件，无原生 select。
-export type ModelSheetKey = { id: string; vendorName?: string; label?: string; role?: string }
-
-type Props = {
-  profiles: ModelProfile[]
-  activeId: string
-  vendorKeys: ModelSheetKey[]
-  binding: PersonBinding
-  onPatchBinding: (b: PersonBinding) => void
-  onPick: (id: string) => void
-  onClose: () => void
-  subscriptionVendorIds?: string[]
-  vendors: Vendor[]
-  routeState: RouteState
-  setRouteState: Dispatch<SetStateAction<RouteState>>
-  routeHealth?:Record<string,number>
-  lastRouteInfo: string
-  person: string
+type Props={
+  profiles:ModelProfile[]
+  activeId:string
+  onPick:(id:string)=>void
+  onClose:()=>void
+  vendors:Vendor[]
+  routeState:RouteState
+  setRouteState:Dispatch<SetStateAction<RouteState>>
+  person:string
+  subscriptions?:SubscriptionAccount[]
 }
+type Choice={id:string;name:string;model:string;profileId:string;logicalId:string;routeId?:string;legacyMatch?:string}
+type Group={id:string;label:string;kind:'vendor'|'aggregate';choices:Choice[]}
+const noSubscriptions:SubscriptionAccount[]=[]
+const norm=(text:string)=>text.trim().toLocaleLowerCase()
 
-const FILTERS = [
-  { id: 'all', label: '全部' },
-  { id: 'subscription', label: '订阅' },
-  { id: 'api', label: 'API' },
-  { id: 'multi', label: '多线路' },
-]
+// Choosing a model is intentionally not a way to edit any model, credential,
+// or provider. Both direct models and named aggregate targets remain pickable.
+export function ModelPickerSheet({profiles,activeId,onPick,onClose,vendors,routeState,setRouteState,person,subscriptions=noSubscriptions}:Props){
+  const [searchOpen,setSearchOpen]=useState(false),[query,setQuery]=useState('')
+  const searchInput=useRef<HTMLInputElement>(null),searchButton=useRef<HTMLButtonElement>(null)
+  const dismissSearch=()=>{
+    setSearchOpen(false)
+    setQuery('')
+    requestAnimationFrame(()=>searchButton.current?.focus())
+  }
+  useEffect(()=>{if(searchOpen)searchInput.current?.focus()},[searchOpen])
+  useEffect(()=>pushBackHandler(()=>{
+    if(searchOpen)dismissSearch()
+    else onClose()
+    return true
+  }),[onClose,searchOpen])
 
-function readFavorites(): string[] {
-  try {
-    const raw = JSON.parse(localStorage.getItem('ai-home.favoriteModels') || '[]')
-    return Array.isArray(raw) ? raw.filter((x) => typeof x === 'string') : []
-  } catch { return [] }
-}
+  const fixed=fixedRouteId(routeState,person)
+  const aggregate=selectedAggregate(routeState,person),selectedLogicalId=activeLogicalId(routeState,person)
+  const groups=useMemo(()=>{
+    const sources=new Map(vendors.map(vendor=>[vendor.id,vendor]))
+    const direct=new Map<string,Group>()
+    const routes=(routeState.routes||[]).filter(route=>route.enabled&&(!route.vendorId||sources.get(route.vendorId)?.enabled!==false))
+    const matches=(profile:ModelProfile,route:(typeof routes)[number])=>Boolean(route.vendorId)&&route.vendorId===profile.vendorId&&route.model===profile.model
+    const add=(id:string,label:string,choice:Choice)=>{
+      const group=direct.get(id)||{id,label,kind:'vendor',choices:[]}
+      group.choices.push(choice)
+      direct.set(id,group)
+    }
+    for(const profile of profiles){
+      if(!profile.id||!profile.model?.trim())continue
+      const source=profile.vendorId?sources.get(profile.vendorId):undefined
+      if(source?.enabled===false)continue
+      const label=source?.name||profile.vendor||'其他供应商'
+      const legacyMatch=routes.find(route=>route.id===fixed&&matches(profile,route))
+      add(profile.vendorId?'vendor:'+profile.vendorId:'manual:'+label,label,
+        {id:'profile:'+profile.id,name:profile.name||profile.model,model:profile.model,profileId:profile.id,
+          logicalId:logicalModelId(profile.model),legacyMatch:legacyMatch?.id})
+    }
+    // Already-saved standalone routes without a matching catalog profile are
+    // still selectable. They never mutate or delete the user's route setup.
+    for(const route of routes){
+      if(!route.id||!route.model||profiles.some(profile=>matches(profile,route)))continue
+      const source=route.vendorId?sources.get(route.vendorId):undefined
+      const label=source?.name||route.label||'独立供应商'
+      const backupProfile=profiles.find(profile=>logicalModelId(profile.model)===route.logicalId)
+      add(route.vendorId?'vendor:'+route.vendorId:'route-label:'+label,label,
+        {id:'route:'+route.id,name:route.model,model:route.model,profileId:backupProfile?.id||'',logicalId:route.logicalId,routeId:route.id})
+    }
+    const aggregates:Group[]=(routeState.aggregates||[]).map(group=>({
+      id:group.id,label:group.name,kind:'aggregate',
+      choices:group.logicalIds.filter(logicalId=>buildAggregatePlan(group,logicalId,vendors,subscriptions).length>0).map(logicalId=>({
+        id:group.id+':'+logicalId,name:logicalId,model:logicalId,profileId:'',logicalId,
+      })),
+    }))
+    return [...aggregates,...direct.values()].filter(group=>group.choices.length)
+  },[profiles,vendors,subscriptions,routeState.routes,routeState.aggregates,fixed])
 
-function readCollapsedVendors(): string[] {
-  try {
-    const value = JSON.parse(localStorage.getItem('ai-home.modelPicker.collapsedVendors') || '[]')
-    return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
-  } catch { return [] }
-}
+  const search=norm(query)
+  const visible=search?groups.flatMap(group=>{
+    if(norm(group.label).includes(search))return[group]
+    const choices=group.choices.filter(choice=>[choice.name,choice.model,choice.logicalId].some(value=>norm(value).includes(search)))
+    return choices.length?[{...group,choices}]:[]
+  }):groups
 
-function vendorInitial(name: string) {
-  const s = (name || '').trim()
-  if (/gpt|openai|chatgpt/i.test(s)) return 'G'
-  if (/claude|anthropic/i.test(s)) return 'C'
-  if (/grok|xai|x\.ai/i.test(s)) return 'X'
-  if (/gemini|google/i.test(s)) return 'G'
-  if (/deepseek/i.test(s)) return 'D'
-  return s ? s.slice(0, 1).toUpperCase() : 'AI'
-}
-
-export function ModelPickerSheet({
-  profiles, activeId, vendorKeys, binding, onPatchBinding, onPick, onClose,
-  subscriptionVendorIds, vendors, routeState, setRouteState, routeHealth, lastRouteInfo, person,
-}: Props) {
-  const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState('all')
-  const [routesOpen, setRoutesOpen] = useState('')
-  const [collapsedVendors, setCollapsedVendors] = useState<string[]>(readCollapsedVendors)
-  const [favorites, setFavorites] = useState<string[]>(readFavorites)
-
-  useEffect(() => { try { localStorage.setItem('ai-home.favoriteModels', JSON.stringify(favorites)) } catch { /* 私密模式 */ } }, [favorites])
-  useEffect(() => { try { localStorage.setItem('ai-home.modelPicker.collapsedVendors', JSON.stringify(collapsedVendors)) } catch { /* 私密模式 */ } }, [collapsedVendors])
-  useEffect(() => pushBackHandler(() => { onClose(); return true }), [onClose])
-  // 展开线路区时把它滚到可见范围，别让底部「添加线路」被筛选栏压住。
-  useEffect(() => {
-    if (!routesOpen) return
-    const panel = document.querySelector('.model-sheet-row .route-panel')
-    panel?.scrollIntoView({ block: 'nearest' })
-  }, [routesOpen])
-
-  const catalog = useMemo(() => buildModelCatalog({
-    profiles, vendors, routes: routeState.routes,
-    subscriptionVendorIds: subscriptionVendorIds || [],
-  }), [profiles, vendors, routeState.routes, subscriptionVendorIds])
-  const list = useMemo(() => filterCatalog(catalog, { filter, query, favorites }), [catalog, filter, query, favorites])
-  const toggleFav = (id: string) => setFavorites(old => old.includes(id) ? old.filter(x => x !== id) : [...old, id])
-
-  const fixed = fixedRouteId(routeState, person)
-  const aggregate = selectedAggregate(routeState,person)
-  const showAggregates=filter==='all'||filter==='multi'
-  const update = (fn: (s: RouteState) => RouteState) => setRouteState(fn)
+  const pick=(group:Group,choice:Choice)=>{
+    if(group.kind==='aggregate'){
+      setRouteState(state=>selectAggregateModel(state,person,group.id,choice.logicalId))
+      onClose()
+      return
+    }
+    setRouteState(state=>{
+      if(!choice.routeId)return selectDirectModel(state,person)
+      return setFixedRoute(selectLogicalModel(state,person,choice.logicalId),person,choice.routeId)
+    })
+    if(choice.profileId)onPick(choice.profileId)
+    else onClose()
+  }
 
   return <div className="model-sheet-backdrop" onClick={onClose}>
-    <section className="model-sheet" role="dialog" aria-modal="true" aria-label="选择模型" onClick={e => e.stopPropagation()}>
+    <section className="model-sheet" role="dialog" aria-modal="true" aria-label="选择模型"
+      onClick={event=>event.stopPropagation()}
+      onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();if(searchOpen)dismissSearch();else onClose()}}}>
       <span className="model-sheet-handle" aria-hidden="true"/>
-      <div className="model-sheet-head">
+      <header className="model-sheet-head">
         <button type="button" className="model-sheet-close" aria-label="关闭模型面板" onClick={onClose}><IconClose size={16}/></button>
         <b>选择模型</b>
-        <span aria-hidden="true"/>
-      </div>
-      {lastRouteInfo && <p className="model-sheet-routeinfo" data-route-info>{lastRouteInfo}</p>}
-      <div className="model-sheet-search">
-        <IconSearch size={16}/>
-        <input id="model-sheet-search-input" value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索模型、服务商或聚合" aria-label="搜索模型或服务商"/>
-        {query && <button type="button" className="model-sheet-clear" aria-label="清除搜索" onClick={() => setQuery('')}><IconClose size={14}/></button>}
-      </div>
-      {vendorKeys.length > 0 && <div className="model-sheet-keyrow">
-        <span className="model-sheet-keylabel">密钥</span>
-        <SoftSelect className="model-sheet-keyselect" ariaLabel="选择 API Key" value={binding.keyId || ''} options={[{value:'',label:'自动 · 先备用再主号'},...vendorKeys.map(k=>({value:k.id,label:[k.vendorName,k.label].filter(Boolean).join(' · ')}))]} onChange={keyId=>onPatchBinding({...binding,keyId})}/>
+        <button type="button" ref={searchButton} className="model-sheet-search-toggle" aria-label={searchOpen?'收起搜索':'搜索模型'}
+          aria-expanded={searchOpen} onClick={()=>searchOpen?dismissSearch():setSearchOpen(true)}><IconSearch size={16}/></button>
+      </header>
+      {searchOpen&&<div className="model-sheet-search">
+        <input id="model-sheet-search-input" ref={searchInput} type="search" value={query} onChange={event=>setQuery(event.target.value)}
+          placeholder="搜索模型、供应商或聚合" aria-label="搜索模型、供应商或聚合"/>
       </div>}
       <div className="model-sheet-list">
-        {showAggregates&&<ModelAggregatePanel groups={routeState.aggregates||[]} vendors={vendors}
-          logicalModels={catalog.map(model=>({id:model.id,label:model.name}))} query={query} routeHealth={routeHealth}
-          selectedGroupId={aggregate?.id} selectedLogicalId={activeLogicalId(routeState,person)}
-          onSave={group=>update(state=>saveRouteAggregate(state,group))}
-          onRemove={id=>update(state=>removeRouteAggregate(state,id))}
-          onPick={(id,logicalId)=>{update(state=>selectAggregateModel(state,person,id,logicalId));onClose()}}/>}
-        {list.length === 0 && <p className="model-sheet-empty">{catalog.length ? '没有匹配的模型，换个关键词或换个筛选。' : '还没有可用模型。到「设置 → 供应商」添加模型后再回来选择。'}</p>}
-        {(() => {
-          const vendorMap = new Map(vendors.map(v => [v.id, v.name || v.id]))
-          type Choice = { id: string; logicalId: string; name: string; model: string; vendorId: string; vendorName: string; profileId: string; routeId: string; subscription: boolean }
-          const choices: Choice[] = []
-          const seen = new Set<string>()
-          for (const m of list) {
-            const explicit = routesForModel(routeState.routes, m.id)
-            if (explicit.length) {
-              for (const route of explicit) {
-                if (!route.enabled) continue
-                const vendorId = route.vendorId || 'route:' + route.id
-                const vendorName = vendorMap.get(route.vendorId) || route.label || '独立线路'
-                const id = 'route:' + route.id
-                if (seen.has(id)) continue
-                seen.add(id)
-                choices.push({id,logicalId:m.id,name:route.model || m.name,model:route.model || m.model,vendorId,vendorName,profileId:m.profileIds.find((id:string)=>profiles.some(p=>p.id===id&&p.vendorId===route.vendorId)) || profileIdForCatalogEntry(m),routeId:route.id,subscription:route.source==='subscription'})
-              }
-            } else {
-              for (const profileId of m.profileIds) {
-                const profile = profiles.find(p=>p.id===profileId)
-                if (!profile) continue
-                const vendorId = profile.vendorId || 'profile:' + profile.id
-                const vendorName = vendorMap.get(profile.vendorId || '') || profile.vendor || '未命名来源'
-                const id = 'profile:' + profile.id
-                if (seen.has(id)) continue
-                seen.add(id)
-                choices.push({id,logicalId:m.id,name:profile.name || profile.model,model:profile.model,vendorId,vendorName,profileId:profile.id,routeId:'',subscription:(subscriptionVendorIds||[]).includes(profile.vendorId || '')})
-              }
-            }
-          }
-          const badgesOf=(choice:Choice)=>{
-            const vendor=vendors.find(v=>v.id===choice.vendorId)
-            if(!vendor) return [] as {id:string;label:string;tone:string}[]
-            return specBadges(specForModel(vendor,choice.model))
-          }
-          const renderRow=(choice:Choice)=>{
-            const selected=!aggregate&&(choice.routeId?fixed===choice.routeId:activeId===choice.profileId&&!fixed)
-            const badges=badgesOf(choice)
+        {!visible.length&&<p className="model-sheet-empty">{search?'没有找到匹配的模型。':'请先在设置中勾选要使用的模型。'}</p>}
+        {visible.map(group=><section className="model-sheet-group" key={group.kind+':'+group.id} data-model-source={group.kind}>
+          <h3 className="model-vendor-heading">{group.label}</h3>
+          {group.choices.map(choice=>{
+            const selected=group.kind==='aggregate'?aggregate?.id===group.id&&selectedLogicalId===choice.logicalId:
+              !aggregate&&(fixed?fixed===(choice.routeId||choice.legacyMatch):!choice.routeId&&activeId===choice.profileId)
             return <div className={'model-sheet-row'+(selected?' selected':'')} key={choice.id}>
-              <button type="button" className="model-sheet-pick" aria-pressed={selected} onClick={()=>{
-                onPatchBinding({...binding,modelProfileId:choice.profileId})
-                onPick(choice.profileId)
-                setRouteState(s=>{
-                  const next=selectLogicalModel(s,person,choice.logicalId)
-                  return setFixedRoute(next,person,choice.routeId)
-                })
-              }}>
-                <span className="model-sheet-avatar">{vendorInitial(choice.name)}</span>
-                <span className="model-sheet-main"><b>{choice.name}</b><small>{choice.model}</small>{badges.length>0&&<span className="model-sheet-specs">{badges.map(b=><em key={b.id} className={'m-spec-badge '+b.tone}>{b.label}</em>)}</span>}</span>
-                {choice.subscription&&<span className="model-sheet-badge">订阅</span>}
-                <span className="model-sheet-check" aria-hidden="true">{selected&&<IconCheck size={12}/>}</span>
+              <button type="button" className="model-sheet-pick" aria-label={group.label+' · '+choice.name} aria-pressed={selected}
+                title={choice.model} onClick={()=>pick(group,choice)}>
+                <span className="model-sheet-name">{choice.name}</span>
+                {selected&&<span className="model-sheet-selected" aria-hidden="true"><IconCheck size={15}/></span>}
               </button>
-              {choice.routeId&&<button type="button" className="model-sheet-route-toggle" aria-label={'编辑线路 · '+choice.vendorName} onClick={()=>setRoutesOpen(routesOpen===choice.routeId?'':choice.routeId)}><IconSettings size={15}/></button>}
-              <button type="button" className={'model-sheet-fav'+(favorites.includes(choice.logicalId)?' on':'')} onClick={()=>toggleFav(choice.logicalId)} aria-label="收藏模型"><IconStar size={15}/></button>
-              {choice.routeId&&routesOpen===choice.routeId&&<ModelRoutesPanel logicalId={choice.logicalId} defaultModel={choice.model} routes={routesForModel(routeState.routes,choice.logicalId)} vendors={vendors} fixedRouteId={fixed} onAdd={patch=>update(s=>addRoute(s,choice.logicalId,patch,crypto.randomUUID()))} onUpdate={(id,patch)=>update(s=>updateRoute(s,id,patch))} onRemove={id=>update(s=>removeRoute(s,id))} onPrimary={id=>update(s=>primaryRoute(s,choice.logicalId,id))} onFixed={id=>update(s=>setFixedRoute(s,person,id))}/>}
             </div>
-          }
-          const favItems=choices.filter(c=>favorites.includes(c.logicalId))
-          const groups=new Map<string,{name:string;items:Choice[]}>()
-          for(const choice of choices){
-            if(favorites.includes(choice.logicalId)) continue
-            const group=groups.get(choice.vendorId)||{name:choice.vendorName,items:[]}
-            group.items.push(choice);groups.set(choice.vendorId,group)
-          }
-          return <>
-            {favItems.length>0&&<section className="model-sheet-group model-sheet-favgroup">
-              <div className="model-vendor-heading static"><b>收藏</b><small>{favItems.length} 个模型</small><span aria-hidden="true"><IconStar size={14}/></span></div>
-              {favItems.map(renderRow)}
-            </section>}
-            {[...groups.entries()].map(([vendorId,group])=><section className="model-sheet-group" key={vendorId}>
-              <button type="button" className="model-vendor-heading" aria-expanded={!collapsedVendors.includes(vendorId)} onClick={()=>setCollapsedVendors(old=>old.includes(vendorId)?old.filter(id=>id!==vendorId):[...old,vendorId])}>
-                <b>{group.name}</b><small>{group.items.length} 个模型</small><span>{collapsedVendors.includes(vendorId)?<IconChevronDown size={13}/>:<IconChevronUp size={13}/>}</span>
-              </button>
-              {!collapsedVendors.includes(vendorId)&&group.items.map(renderRow)}
-            </section>)}
-          </>
-        })()}
-      </div>
-      <div className="model-sheet-filter" aria-label="按来源筛选">
-        {FILTERS.map(f => <button type="button" key={f.id} className={filter === f.id ? 'active' : ''} aria-pressed={filter===f.id} onClick={() => setFilter(f.id)}>{f.label}</button>)}
+          })}
+        </section>)}
       </div>
     </section>
   </div>

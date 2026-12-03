@@ -39,7 +39,7 @@ function AutomaticRecalls({entries}:{entries:GenDebugEntry[]}){
   </details>
 }
 
-export function RequestDiagnostics({person}:{person:string}){
+export function RequestDiagnostics({person,lastRouteInfo}:{person:string;lastRouteInfo?:string}){
   const [logs,setLogs]=useState(()=>loadDiagLogs(localStorage))
   const [{recalls,other},setMemoryDiagnostics]=useState(readMemoryDiagnostics)
   const [audit,setAudit]=useState('')
@@ -57,6 +57,7 @@ export function RequestDiagnostics({person}:{person:string}){
     <div className="compact-section-head"><h3>模型请求记录</h3>
       <button type="button" aria-label="刷新请求记录" onClick={()=>{setLogs(loadDiagLogs(localStorage));setMemoryDiagnostics(readMemoryDiagnostics())}}><IconRefresh size={15}/></button>
     </div>
+    {lastRouteInfo&&<p role="status">{lastRouteInfo}</p>}
     {recalls.length>0&&<AutomaticRecalls entries={recalls}/>}
     {!logs.length&&<p>暂无请求记录</p>}
     {logs.map(log=><details key={log.id} data-stage="model_request">

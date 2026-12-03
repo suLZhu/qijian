@@ -17,7 +17,7 @@ export function UiDialogHost() {
     const dialog = dialogRef.current
     const buttons = () => [...(dialog?.querySelectorAll<HTMLElement>('button:not(:disabled), textarea') || [])]
     // 危险操作优先聚焦取消，避免误确认。
-    ;(buttons()[0] || dialog)?.focus()
+    ;(dialog?.querySelector<HTMLElement>('.ui-dialog-cancel') || buttons()[0] || dialog)?.focus()
     const keydown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); resolveDialog(false); return }
       if (event.key !== 'Tab') return
@@ -34,14 +34,16 @@ export function UiDialogHost() {
   if (!state) return null
   const { options } = state
   return <div className="ui-dialog-scrim" onClick={() => resolveDialog(false)}>
-    <div ref={dialogRef} tabIndex={-1} className="ui-dialog" role="dialog" aria-modal="true" aria-label={options.title || '确认'} aria-describedby="ui-dialog-message" onClick={event => event.stopPropagation()}>
+    <div ref={dialogRef} tabIndex={-1} className={'ui-dialog'+(options.layout==='conversation-delete'?' ui-dialog--conversation-delete':'')} role="dialog" aria-modal="true" aria-label={options.title || '确认'} aria-describedby="ui-dialog-message" onClick={event => event.stopPropagation()}>
       {options.title && <b className="ui-dialog-title">{options.title}</b>}
       <p id="ui-dialog-message" className="ui-dialog-message">{options.message}</p>
-      {options.inputLabel && <label>{options.inputLabel}<textarea maxLength={120} value={input} onChange={event=>setInput(event.target.value)}/></label>}
+      {options.inputLabel && <label className="ui-dialog-input">
+        <span>{options.inputLabel}</span><textarea maxLength={120} rows={3} value={input} onChange={event=>setInput(event.target.value)}/>
+      </label>}
       <div className="ui-dialog-actions">
         {!options.hideCancel && <button type="button" className="ui-dialog-cancel" onClick={() => resolveDialog(false)}>{options.cancelLabel || '取消'}</button>}
-        {options.alternativeLabel && <button type="button" disabled={!!options.inputLabel && !input.trim()} onClick={()=>resolveDialog(options.inputLabel ? input.trim() : 'alternative')}>{options.alternativeLabel}</button>}
-        {!options.hideConfirm && <button type="button" className={'ui-dialog-ok' + (options.danger ? ' danger' : '')} onClick={() => resolveDialog(true)}>{options.confirmLabel || '确定'}</button>}
+        {options.alternativeLabel && <button type="button" className="ui-dialog-alternative" title={options.alternativeLabel} disabled={!!options.inputLabel && !input.trim()} onClick={()=>resolveDialog(options.inputLabel ? input.trim() : 'alternative')}>{options.alternativeLabel}</button>}
+        {!options.hideConfirm && <button type="button" title={options.confirmLabel} className={'ui-dialog-ok' + (options.danger ? ' danger' : '')} onClick={() => resolveDialog(true)}>{options.confirmLabel || '确定'}</button>}
       </div>
     </div>
   </div>

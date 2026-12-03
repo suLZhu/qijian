@@ -11,6 +11,7 @@ export type DialogOptions = {
   hideConfirm?: boolean
   alternativeLabel?: string
   inputLabel?: string
+  layout?: 'conversation-delete'
 }
 
 type DialogResult = boolean | string

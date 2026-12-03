@@ -1,3 +1,5 @@
+import {assistantVoiceRepliesEnabled} from './assistantVoiceReplies.mjs'
+import {generateConfiguredImage, hasConfiguredImage, saveGeneratedImage} from './chatImage'
 import {mountPhoneWidget,readPhoneLayout} from './PhoneDesktop'
 import {normalizeWidgetCommand,type WidgetBridge} from './phoneWidgetBridge.mjs'
 import {readGomokuBridgeState} from './phoneWidgets/gomoku.mjs'
@@ -93,14 +95,14 @@ import { createToolExecutionBudget } from './toolExecutionBudget.mjs'
 import { clipContextText, compactToolSchema, takeWithinBudget } from './contextBudget.mjs'
 import { restoreModelConfigs, emptyBinding, normalizeProfiles, normalizeBindings, normalizePool, isInPool, togglePool, resolveModelConfig, resolveMcpConnections, isWorldEntryBound, toggleWorldEntryBinding, type ModelProfile, type PersonBinding, type ChatPool } from './resourceBindings.mjs'
 // 供应商中心：预置服务商 + 模型多选 + 多 KEY；勾选结果同步进模型预设池。
-import { normalizeVendors, allVendorKeys, resolveChatAccess, chatRequestUrl, providerProtocolOf, type Vendor } from './vendors.mjs'
+import { normalizeVendors, resolveChatAccess, chatRequestUrl, providerProtocolOf, type Vendor } from './vendors.mjs'
 // 订阅账号：本地持久化归一化；极简账号登录面板单独放一个文件。
 import { SUBSCRIPTION_STORAGE_KEY, normalizeSubscriptions, type SubscriptionAccount } from './subscriptionChannels.mjs'
 const SubscriptionAccounts = lazy(() => import('./SubscriptionAccounts').then(module => ({ default: module.SubscriptionAccounts })))
 // 统一模型线路层：一个逻辑模型可挂多条线路，主线路优先 + 自动 fallback。
 // 线路配置（可能含内联 Key）只存本机，整包不进云端快照。
 import { logicalModelId, buildRoutePlan, buildAggregatePlan, MAX_ROUTE_ATTEMPTS } from './modelRoutes.mjs'
-import { ROUTE_STATE_KEY, normalizeRouteState, activeLogicalId, fixedRouteId, selectedAggregate, saveRouteAggregate, removeRouteAggregate, type RouteState } from './routeState.mjs'
+import { ROUTE_STATE_KEY, normalizeRouteState, activeLogicalId, fixedRouteId, isDirectModel, selectedAggregate, saveRouteAggregate, removeRouteAggregate, type RouteState } from './routeState.mjs'
 import { summarizeRouteReport } from './routeFallback.mjs'
 import { observeRouteTrace, refreshRouteHealth, readRouteHealth } from './routeHealth.mjs'
 // 统一简洁下拉：替换原生 select，避免 Android WebView 弹系统白方框。
@@ -1366,7 +1368,7 @@ export default function App() {
     // 没有线路就完全沿用上面的老链路（订阅登录 / 模型预设 / 多 KEY 零影响）。
     const logicalId = activeLogicalId(routeState, target, logicalModelId(activeModel.model || ''))
     const aggregate=selectedAggregate(routeState,target)
-    const routeConfig = aggregate ? buildAggregatePlan(aggregate,logicalId,vendors,subscriptions) : buildRoutePlan({
+    const routeConfig = aggregate ? buildAggregatePlan(aggregate,logicalId,vendors,subscriptions) : isDirectModel(routeState,target)?[]:buildRoutePlan({
       routes: routeState.routes, logicalId, vendors, subscriptions,
       fallbackKeys: [],
       binding: { fixedRouteId: fixedRouteId(routeState, target) },
@@ -1448,6 +1450,7 @@ export default function App() {
     let latestStreamContent = ''
     let latestStreamReasoning = ''
     let voiceSent=false
+    let imageSent=false
     let voicePending=false
     let voiceFallback=''
     const visibleReply=(content:string)=>voiceSent||voicePending?'':content
@@ -1690,10 +1693,13 @@ export default function App() {
       const openAITools:any[]=[]
       let mcpToolSchemaChars=0
       let mcpToolCount=0
+      const allowAssistantVoice=!options.agent&&!options.onAnswer&&!!sendConversationId&&assistantVoiceRepliesEnabled(target)
+      const allowImageTool=!options.agent&&!options.onAnswer&&!!sendConversationId&&hasConfiguredImage({vendors,subscriptions})
       // The active assistant may manage only worldbook entries bound to itself.
       if (chatPrefs.toolsEnabled && options.agent?.allowTools !== false) {
       openAITools.push({type:'function',function:{name:'phone_widget_mount',description:'在当前助手的小手机桌面新增可点击互动图标。五子棋用 game=gomoku 内置模板，不传网页代码；其他微件提供 HTML，可选 CSS/JS，使用 qijian.onAction、qijian.render、qijian.get/set；禁止外部网络。需由助手响应的应用用 realtime=true，用户许可后可通过 onAction 第三参数 emit 上报交互，通过 qijian.onCommand 接收文本更新。',parameters:{type:'object',properties:{title:{type:'string'},game:{type:'string',enum:['gomoku'],description:'内置 15×15 五子棋，用户执黑、当前助手执白'},html:{type:'string'},css:{type:'string'},js:{type:'string'},realtime:{type:'boolean',description:'允许应用在用户明确开启联动后发送合规的互动状态，由助手返回文本更新'},embed:{type:'boolean',description:'同时在当前聊天展示互动游戏'}},required:['title'],additionalProperties:false}}})
-      if(!options.agent&&!options.onAnswer&&sendConversationId)openAITools.push({type:'function',function:{name:'chat_send_voice',description:'把本次真正要说的话合成一条语音，直接发进聊天。所有需要用户听到的内容都放进 text；只写自然口语台词，不写动作、括号舞台提示、旁白、语音说明或发送通知。调用前不写正文；成功后直接结束，不复述、不改写、不宣布已发送。失败时才用正常文字回答。',parameters:{type:'object',properties:{text:{type:'string',description:'仅口语台词，无动作、旁白、发送状态。',maxLength:2000}},required:['text'],additionalProperties:false}}})
+      if(allowAssistantVoice)openAITools.push({type:'function',function:{name:'chat_send_voice',description:'把本次真正要说的话合成一条语音，直接发进聊天。所有需要用户听到的内容都放进 text；只写自然口语台词，不写动作、括号舞台提示、旁白、语音说明或发送通知。调用前不写正文；成功后直接结束，不复述、不改写、不宣布已发送。失败时才用正常文字回答。',parameters:{type:'object',properties:{text:{type:'string',description:'仅口语台词，无动作、旁白、发送状态。',maxLength:2000}},required:['text'],additionalProperties:false}}})
+      if(allowImageTool)openAITools.push({type:'function',function:{name:'chat_send_image',description:'仅在用户明确要求生成/绘制图片时使用。直接将图片作为助手消息发进当前聊天；不能用 Markdown 图片链接假装生图。成功后无需解释过程；失败请如实说明。',parameters:{type:'object',properties:{prompt:{type:'string',maxLength:3000,description:'用户要求的最终生图描述'}},required:['prompt'],additionalProperties:false}}})
       if(!options.agent&&!userSettings[target]?.callName)openAITools.push({type:'function',function:{name:'user_choose_call_name',description:'为当前助手自己选择对用户的称呼，仅在尚未设置称呼时保存。',parameters:{type:'object',properties:{name:{type:'string',description:'自然的单行称呼，最多40字'}},required:['name'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'worldbook_create_entry',description:'在当前助手自己的世界书中新增条目。仅当用户明确要求记录或更新世界设定时使用；不要写入用户未确认的重大设定。',parameters:{type:'object',properties:{title:{type:'string'},keywords:{type:'string'},content:{type:'string'},always:{type:'boolean'},enabled:{type:'boolean'}},required:['title','keywords','content'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'worldbook_search_entries',description:'搜索当前助手有权限访问的世界书条目。',parameters:{type:'object',properties:{query:{type:'string'}},required:['query'],additionalProperties:false}}})
@@ -1862,7 +1868,8 @@ export default function App() {
           const route=toolRoutes.get(call.function.name)
           let resultContent=''
           let callKey:string|null=null
-          const voiceTool=call.function.name==='chat_send_voice'&&!options.agent&&!options.onAnswer
+          const voiceTool=call.function.name==='chat_send_voice'&&allowAssistantVoice
+          const imageTool=call.function.name==='chat_send_image'&&allowImageTool
           try{
             const phoneTool=call.function.name==='phone_widget_mount'
             const proactivePlanTool=call.function.name==='proactive_plan_update' && options.agent?.source==='proactive'
@@ -1873,7 +1880,7 @@ export default function App() {
             const workspaceTool=call.function.name.startsWith('workspace_')
             const themeTool=call.function.name==='theme_pack_list'||call.function.name==='theme_pack_apply'||call.function.name==='theme_pack_save'
             const webTool=call.function.name==='web_search'||call.function.name==='open_web_page'
-            const logSource:ToolCallSource=phoneTool?'widget':proactivePlanTool?'workflow':webTool?'web':workspaceTool?'workspace':conversationTool?'memory':localWorldbookTool?'worldbook':scheduledTaskTool?'workflow':'mcp'
+            const logSource:ToolCallSource=(phoneTool||imageTool)?'widget':proactivePlanTool?'workflow':webTool?'web':workspaceTool?'workspace':conversationTool?'memory':localWorldbookTool?'worldbook':scheduledTaskTool?'workflow':'mcp'
             // 真实调用点：模型发起的每一次工具调用都先登记（含随后被拒绝的），供聊天卡片与看板共用。
             let args:any;let argsParsed=true
             try{args=JSON.parse(call.function.arguments||'{}')}catch{argsParsed=false}
@@ -1884,12 +1891,12 @@ export default function App() {
               serverName:route?route.connectionName:'',
               arguments:argsParsed?args:call.function.arguments||'{}',eventId:toolRunId+':'+call.id,
             })
-            if(!phoneTool&&!voiceTool&&!callNameTool&&!proactivePlanTool&&!webTool&&!themeTool&&!workspaceTool&&!conversationTool&&!localWorldbookTool&&!scheduledTaskTool&&(!route||route.person!==target)) throw new Error('工具没有绑定到当前人物，已拒绝调用。')
+            if(!phoneTool&&!voiceTool&&!imageTool&&!callNameTool&&!proactivePlanTool&&!webTool&&!themeTool&&!workspaceTool&&!conversationTool&&!localWorldbookTool&&!scheduledTaskTool&&(!route||route.person!==target)) throw new Error('工具没有绑定到当前人物，已拒绝调用。')
             if(!argsParsed)throw new Error('模型生成的工具参数不是合法 JSON。')
             if(!args||typeof args!=='object'||Array.isArray(args))throw new Error('工具参数必须是 JSON 对象。')
             await authorizeChatTool({ person:target, tool:route?route.name:call.function.name, signal:abortController.signal, fetchPolicy:apiFetch,
               confirm:tool=>confirmDialog({title:'工具调用确认',message:'允许本次调用「'+tool+'」吗？',confirmLabel:'允许'}) })
-            const toolLabel=route?route.name:(webTool?'联网 / 内置浏览器':workspaceTool?'本机工作区':conversationTool?'回顾更早的对话':scheduledTaskTool?'定时任务':phoneTool?'挂载互动组件':voiceTool?'发送语音条':'本地工具')
+            const toolLabel=route?route.name:(webTool?'联网 / 内置浏览器':workspaceTool?'本机工作区':conversationTool?'回顾更早的对话':scheduledTaskTool?'定时任务':phoneTool?'挂载互动组件':voiceTool?'发送语音条':imageTool?'生图':'本地工具')
             if(voiceTool)voicePending=true
             const toolStatus=visibleReply((answer?answer+'\n\n':'')+'正在调用工具：'+toolLabel+'…')
             updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:toolStatus}:m),sendConversationId)
@@ -1901,6 +1908,23 @@ export default function App() {
               lastDesktopWidgetTitle=title
               if(args.embed===true&&!options.agent){updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,attachments:[...(m.attachments||[]),{name:title,type:'application/x-qijian-widget',size:0,widgetId:id}]}:m),sendConversationId);widgetSent=true}
               resultContent=JSON.stringify({ok:true,id,title,message:'已挂载到当前助手的小手机'})
+            }else if(imageTool){
+              if(!imageSent){
+                const description=typeof args.prompt==='string'?args.prompt.trim():''
+                const result=await generateConfiguredImage(description,{vendors,subscriptions},abortController.signal)
+                if(!conversationsRef.current[target]?.some(c=>c.id===sendConversationId))throw Error('原会话已不存在')
+                const attachment=await saveGeneratedImage(result,abortController.signal)
+                abortController.signal.throwIfAborted()
+                if(!conversationsRef.current[target]?.some(c=>c.id===sendConversationId)){
+                  void apiFetch('/api/attachments/'+encodeURIComponent(attachment.assetId),{method:'DELETE',credentials:'include'}).catch(()=>{})
+                  throw Error('原会话已不存在')
+                }
+                updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:'',attachments:[...(m.attachments||[]),attachment]}:m),sendConversationId)
+                imageSent=true
+                markConversationDirty()
+                recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:result.model,vendorId:result.vendor.id,vendor:result.vendor.name,subscription:!!result.account})
+              }
+              resultContent=JSON.stringify({ok:true,imageAttached:true})
             }else if(voiceTool){
               if(voiceSent){
                 // A repetitive model can acknowledge the existing result without creating or charging for another voice.
@@ -2068,21 +2092,21 @@ export default function App() {
       if(voiceSent)answer=''
       const voiceTextFallback=!voiceSent&&!answer.trim()?voiceFallback:''
       if(voiceTextFallback)answer=voiceTextFallback
-      const widgetReceipt=!answer.trim()&&!voiceSent&&!widgetSent&&lastDesktopWidgetTitle?'已把「'+lastDesktopWidgetTitle+'」放到小手机桌面。':''
+      const widgetReceipt=!answer.trim()&&!voiceSent&&!widgetSent&&!imageSent&&lastDesktopWidgetTitle?'已把「'+lastDesktopWidgetTitle+'」放到小手机桌面。':''
       if(widgetReceipt)answer=widgetReceipt
-      if(!answer&&!voiceSent&&!widgetSent){
+      if(!answer&&!voiceSent&&!widgetSent&&!imageSent){
         // 重新生成拿到空白回复：不覆盖旧回复，恢复原样并提示（防止有效回复被空白顶掉）。
         if(regen){restoreRegenerate();setChatError('重新生成没有返回内容，已保留原来的回复。');return 'fail'}
         if (options.pendingId || options.agent) throw new Error('模型没有返回可用回复，请确认后重试')
         updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:'（接口已响应，但没有收到文本内容。请检查模型名称、工具调用兼容性或接口的流式支持。）',usage:finalUsage}:m),sendConversationId)
       }
-      else if(finalUsage || asksForDream || voiceSent || widgetSent || widgetReceipt || voiceTextFallback) updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:voiceSent||widgetSent||widgetReceipt||voiceTextFallback?answer:m.content,usage:finalUsage,nonFactual:asksForDream || undefined}:m),sendConversationId)
+      else if(finalUsage || asksForDream || voiceSent || widgetSent || imageSent || widgetReceipt || voiceTextFallback) updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:voiceSent||widgetSent||imageSent||widgetReceipt||voiceTextFallback?answer:m.content,usage:finalUsage,nonFactual:asksForDream || undefined}:m),sendConversationId)
       // Ordinary replies now use the same deduplicated native notification path as
       // proactive/task messages. The decision layer suppresses it only while the
       // exact conversation is visibly open; background/lock-screen/other-chat gets it.
-      if((answer||voiceSent||widgetSent) && !options.agent){notifyAfterWrite({
+      if((answer||voiceSent||widgetSent||imageSent) && !options.agent){notifyAfterWrite({
         kind:'message', person:target, messageId:assistantMessageId,
-        conversationId:sendConversationId, text:answer || (voiceSent?'语音消息':'发送了一个互动组件'), at:Date.now(),
+        conversationId:sendConversationId, text:answer || (voiceSent?'语音消息':imageSent?'生成了一张图片':'发送了一个互动组件'), at:Date.now(),
       });genDebug('conversation_write_completed',{person:target,conversationId:sendConversationId,messageId:assistantMessageId})}
       lastDreamActivity.current[target]=Date.now()
       if (answer.trim() && sendConversationId && isLocalMode() && !asksForDream && !options.agent) {
@@ -2124,9 +2148,9 @@ export default function App() {
       if (streamPaintTimer !== undefined) flushStreamPaint()
       // If the audio was already saved, a later model-stream failure is not a failed delivery.
       // Keep the playable voice and never append mechanical failure text or retransmit it.
-      if(voiceSent){
+      if(voiceSent||imageSent){
         updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:''}:m),sendConversationId)
-        if(!options.agent)notifyAfterWrite({kind:'message',person:target,messageId:assistantMessageId,conversationId:sendConversationId,text:'语音消息',at:Date.now()})
+        if(!options.agent)notifyAfterWrite({kind:'message',person:target,messageId:assistantMessageId,conversationId:sendConversationId,text:voiceSent?'语音消息':'生成了一张图片',at:Date.now()})
         genOutcome='ok'
         return 'ok'
       }
@@ -2354,7 +2378,7 @@ export default function App() {
     const activeApiKey = apiKeyCandidates[0] || ''
     const logicalId = activeLogicalId(routeState, target, logicalModelId(activeModel.model || ''))
     const aggregate=chosen?null:selectedAggregate(routeState,target)
-    const routePlan = aggregate?buildAggregatePlan(aggregate,logicalId,vendors,subscriptions):chosen ? [] : buildRoutePlan({routes:routeState.routes,logicalId,vendors,subscriptions,fallbackKeys:[],binding:{fixedRouteId:fixedRouteId(routeState,target)},maxAttempts:MAX_ROUTE_ATTEMPTS})
+    const routePlan = aggregate?buildAggregatePlan(aggregate,logicalId,vendors,subscriptions):chosen||isDirectModel(routeState,target) ? [] : buildRoutePlan({routes:routeState.routes,logicalId,vendors,subscriptions,fallbackKeys:[],binding:{fixedRouteId:fixedRouteId(routeState,target)},maxAttempts:MAX_ROUTE_ATTEMPTS})
     const routeMode = !!aggregate || routePlan.length > 0
     const subscriptionProtocol = routeMode ? '' : access.protocol
     if (!routeMode && access.error) throw new Error(access.error)
@@ -2570,8 +2594,8 @@ export default function App() {
     const target=(conversationsRef.current[owner]||[]).find(c=>c.id===id)
     if(!target)return
     const local = isLocalMode()
-    const options = {title:'删除会话', message:'删除「'+(target.title||'新对话')+'」？会话及消息将无法恢复。',confirmLabel:local ? '删除会话及原文证据' : '删除',danger:true}
-    const decision = local ? await chooseDialog({...options,alternativeLabel:'删除会话并保留脱敏引文',inputLabel:'可选：自行输入已脱敏的核心引文（120 字以内）'}) : await confirmDialog(options)
+    const options = {title:'删除会话', message:'删除「'+(target.title||'新对话')+'」？会话及消息将无法恢复。',confirmLabel:local ? '删会话和原文' : '删除',danger:true}
+    const decision = local ? await chooseDialog({...options,layout:'conversation-delete',alternativeLabel:'删除并留引文',inputLabel:'脱敏引文（仅在保留引文时填写，最多 120 字）'}) : await confirmDialog(options)
     if (!decision || local !== isLocalMode()) return
     const scope = pendingScopeKey(owner, id)
     sendAbortRef.current[scope]?.controller.abort()
@@ -2654,7 +2678,7 @@ export default function App() {
     chatBackgroundUrl={bgUrl}
     bubbleImageUrl={bubbleUrl}
     modelLabel={selectedAggregate(routeState,person)?activeLogicalId(routeState,person):resolveModelConfig(bindings[person]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[person]).model||'选择模型'}
-    renderModelPicker={close=> <ModelPickerSheet profiles={modelProfiles} activeId={bindings[person]?.modelProfileId||defaultModelId||''} vendorKeys={allVendorKeys(vendors)} binding={bindings[person]||emptyBinding()} onPatchBinding={next=>setBindings(old=>({...old,[person]:next}))} onPick={id=>{setBindings(old=>({...old,[person]:{...(old[person]||emptyBinding()),modelProfileId:id}}));close()}} onClose={close} subscriptionVendorIds={vendors.filter(v=>v.subscription).map(v=>v.id)} vendors={vendors} routeState={routeState} setRouteState={setRouteState} lastRouteInfo={lastRouteInfo} routeHealth={readRouteHealth(localStorage)} person={person}/>}
+    renderModelPicker={close=> <ModelPickerSheet profiles={modelProfiles} activeId={bindings[person]?.modelProfileId||defaultModelId||''} onPick={id=>{setBindings(old=>({...old,[person]:{...(old[person]||emptyBinding()),modelProfileId:id}}));close()}} onClose={close} vendors={vendors} routeState={routeState} setRouteState={setRouteState} subscriptions={subscriptions} person={person}/>}
     openSettingsSignal={openSettingsSignal}
     openChatSignal={openChatSignal}
     onViewChange={onLayoutViewChange}
@@ -2683,27 +2707,14 @@ export default function App() {
     onPhoneWidgetEvent={respondToPhoneWidget}
     onResolveCallConversation={(owner,preferred)=>resolveConversation(owner,preferred)?.id??null}
     renderSystem={()=> <AndroidSystemSettings people={assistants.map(a=>a.id)} displayName={displayName} avatarOf={id=>characters[id]?.avatar||''}/>}
-    renderHearing={(target,onUse,onSendVoice,onOpenSettings)=><HearingSettings key={target} vendors={vendors} person={target} onUse={onUse} onSendVoice={onSendVoice} onOpenSettings={onOpenSettings} compact/>}
-    renderImage={(target,conversationId,initialPrompt,generationSignal,onComplete)=><MediaSettings vendors={vendors} subscriptions={subscriptions} fixedMode="image" initialPrompt={initialPrompt} generationSignal={generationSignal} onImageGenerated={async(text,base64,account)=>{
-      if(!conversationsRef.current[target]?.some(c=>c.id===conversationId))throw Error('原会话已不存在')
-      const mime=base64.startsWith('iVBORw0KGgo')?'image/png':base64.startsWith('/9j/')?'image/jpeg':base64.startsWith('UklGR')?'image/webp':''
-      if(!mime)throw Error('图片格式不受支持')
-      const extension=mime==='image/jpeg'?'jpg':mime==='image/webp'?'webp':'png'
-      const response=await apiFetch('/api/attachments',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'生成图片.'+extension,mime,data:base64})})
-      const data=await response.json().catch(()=>({}))
-      if(!response.ok||!data.id||!data.url)throw Error(data.error||'图片存储失败')
-      if(!conversationsRef.current[target]?.some(c=>c.id===conversationId))throw Error('原会话已不存在')
-      const now=new Date().toISOString()
-      const attachment={name:'生成图片.'+extension,type:mime,size:Math.floor(base64.length*3/4),preview:String(data.url),assetId:String(data.id)}
-      const userId=crypto.randomUUID(),imageId=crypto.randomUUID()
-      updateActiveConversationMessages(target,prev=>[...prev,{role:'user',id:userId,at:now,content:text},{role:'assistant',id:imageId,at:now,content:'',attachments:[attachment]}],conversationId)
-      markConversationDirty()
-      await new Promise<void>((resolve,reject)=>{const deadline=Date.now()+5000;const check=()=>{try{const saved=JSON.parse(localStorage.getItem('ai-home.conversations')||'{}');const messages=saved?.[target]?.find((c:Conversation)=>c.id===conversationId)?.messages||[];if(messages.some((m:ChatMessage)=>m.id===userId)&&messages.some((m:ChatMessage)=>m.id===imageId&&m.attachments?.some(a=>a.assetId===String(data.id))))return resolve()}catch{/* 等待写入 */}if(Date.now()>=deadline)return reject(Error('会话保存未确认'));setTimeout(check,50)};check()})
-      const imageScope=pendingScopeKey(target,conversationId)
-      setDrafts(previous=>(previous[imageScope]||'').trim()===text.trim()?{...previous,[imageScope]:''}:previous)
-      if(account)recordMediaUsage(localStorage,target,{at:now,model:'gpt-image-2',vendorId:account.vendorId,vendor:account.label||'GPT 订阅',subscription:true})
-      onComplete()
-    }}/>}
+    onTranscribeVoice={async(target,file,signal)=>{
+      const cfg=read<{vendor:string;model:string;path:string;mode:'transcribe'|'understand'}>('ai-home.hearing.'+target,{vendor:'',model:'',path:'audio/transcriptions',mode:'transcribe'})
+      const vendor=vendors.find(v=>v.id===cfg.vendor&&v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
+      if(!vendor||!cfg.model||cfg.mode!=='transcribe')throw Error('尚未在「模型功能 → 听觉」配置转文字；也可以直接发送录音。')
+      const result=await recognizeAudio({vendor,config:cfg,file,signal})
+      recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:cfg.model,vendorId:vendor.id,vendor:vendor.name,subscription:false,promptTokens:result.usage?.prompt_tokens,completionTokens:result.usage?.completion_tokens})
+      return result.text
+    }}
     onVoiceTurn={async(target,conversationId,file,signal)=>{
       if(sendingRef.current[pendingScopeKey(target,conversationId)])throw Error('助手正在回复，请稍后再试')
       const cfg=read<{vendor:string;model:string;path:string;mode:'transcribe'|'understand'}>('ai-home.hearing.'+target,{vendor:'',model:'',path:'audio/transcriptions',mode:'transcribe'})
@@ -2726,11 +2737,23 @@ export default function App() {
       return audio
     }}
     onSendVoice={async(target,conversationId,file,text)=>{
-      if(sendingRef.current[pendingScopeKey(target,conversationId)])throw Error('助手正在回复，请稍后发送语音')
+      const id=conversationId||resolveConversation(target)?.id
+      if(!id||!conversationsRef.current[target]?.some(c=>c.id===id&&!c.archived))throw Error('原会话已不存在')
       const attachment=await readChatAttachment(file)
+      if(!conversationsRef.current[target]?.some(c=>c.id===id&&!c.archived))throw Error('原会话已不存在')
+      const message:ChatMessage={role:'user',id:crypto.randomUUID(),at:new Date().toISOString(),content:text.trim(),attachments:[{...attachment,dataUrl:undefined}]}
+      if(!text.trim()||sendingRef.current[pendingScopeKey(target,id)]){
+        updateActiveConversationMessages(target,items=>[...items,message],id)
+        markConversationDirty()
+        return true
+      }
       let accepted=false
-      const result=await send(text,[attachment],{assistantId:target,conversationId,preserveDraft:true,onUserAccepted:()=>{accepted=true}})
-      return accepted||result==='ok'
+      const result=await send(text,[attachment],{assistantId:target,conversationId:id,preserveDraft:true,onUserAccepted:()=>{accepted=true}})
+      if(!accepted&&result!=='ok'){
+        updateActiveConversationMessages(target,items=>[...items,message],id)
+        markConversationDirty()
+      }
+      return true
     }}
     renderSettings={(section,target)=>{
       if(section==='自主生活') return <ProactivePanel key={target} person={target} personLabel={displayName}/>
@@ -2758,7 +2781,7 @@ export default function App() {
       if(section==='可选云同步') return <><ApiBaseSettings onApplied={recheckAfterApiChange}/>{!isLocalMode()&&<button className="settings-logout" onClick={logout}>退出登录</button>}</>
       if(section==='AI 用量账本') return <UsageStats people={assistants.map(a=>a.id)} conversations={conversations} models={Object.fromEntries(assistants.map(a=>[a.id,resolveModelConfig(bindings[a.id]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[a.id]||{endpoint:'',model:''}).model]))} displayName={displayName}/>
       if(section==='关于栖间') return <><AppUpdateCard/><SettingsGuidePage/></>
-      if(section==='请求诊断') return <><RequestDiagnostics person={target}/><WebCacheSettings/></>
+      if(section==='请求诊断') return <><RequestDiagnostics person={target} lastRouteInfo={lastRouteInfo}/><WebCacheSettings/></>
       return null
     }}
     renderMemorySpace={(target,tab)=><MemorySpace key={target+':'+tab} person={target} initialTab={tab} conversations={conversations[target]||[]}/>}

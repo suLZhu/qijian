@@ -16,3 +16,4 @@
 .speech-settings .speech-settings-advanced {
   border-block-start:var(--border-width) var(--border-style) var(--divider-color);
 }
+.media-image-result{display:block;max-inline-size:100%;block-size:auto}

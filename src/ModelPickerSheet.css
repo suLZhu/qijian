@@ -1,27 +1,46 @@
-/* 聊天模型选择：白底、分隔线，颜色与控件可由主题覆盖。 */
-.model-sheet-backdrop{position:fixed;inset:0;z-index:130;display:flex;align-items:flex-end;justify-content:center;background:rgba(30,27,24,.42)}
-.model-sheet{display:flex;flex-direction:column;width:100%;max-width:480px;height:min(74dvh,620px);padding:0 0 max(10px,var(--app-safe-bottom,0px));border-radius:var(--theme-control-radius,22px) var(--theme-control-radius,22px) 0 0;background:var(--surface-elevated,var(--surface,#fff));color:var(--ink,#302c37);box-shadow:0 -12px 34px rgba(0,0,0,.14);overflow:visible}
-.model-sheet-handle{flex:none;width:36px;height:4px;margin:9px auto 2px;border-radius:999px;background:var(--line,#ddd)}
-.model-sheet-head{display:grid;grid-template-columns:40px 1fr 40px;align-items:center;padding:2px 14px 10px;text-align:center}
-.model-sheet-head button,.model-sheet-search button,.model-sheet-fav,.model-sheet-route-toggle{border:0;background:transparent;color:var(--muted);padding:8px}
-.model-sheet-search{display:flex;align-items:center;gap:8px;height:40px;margin:0 16px 10px;padding:0 10px;border:1px solid var(--line);border-radius:var(--theme-control-radius,8px);color:var(--muted)}
-#model-sheet-search-input{flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;color:var(--ink);font-size:13px}
-.model-sheet-keyrow{position:relative;z-index:6;display:flex;align-items:center;gap:10px;padding:0 16px 10px}
-.model-sheet-keylabel{font-size:12px;color:var(--muted)}
-.model-sheet-keyselect{flex:1;min-width:0}
-.model-sheet-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 16px 8px}
-.model-vendor-heading{display:flex;align-items:center;gap:8px;width:100%;padding:12px 2px 6px;border:0;background:transparent;text-align:left;color:var(--ink)}
-.model-vendor-heading small{color:var(--muted)}.model-vendor-heading span{margin-left:auto}
-.model-sheet-row{display:flex;flex-wrap:wrap;align-items:center;gap:2px;border-bottom:1px solid var(--line);transition:background var(--interaction-duration,150ms)}
-.model-sheet-row.selected{background:var(--accent-soft)}
-.model-sheet-pick{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:10px 2px;border:0;background:transparent;text-align:left;color:inherit}
-.model-sheet-avatar{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:var(--theme-control-radius,8px);background:var(--field);color:var(--accent);font-weight:600}
-.model-sheet-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}.model-sheet-main>b,.model-sheet-main>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.model-sheet-main>small{color:var(--muted);font-size:11px}
-.model-sheet-badge{font-size:10px;color:var(--accent)}.model-sheet-fav.on{color:var(--accent)}
-.model-sheet-filter{display:flex;gap:8px;overflow-x:auto;padding:10px 16px 6px;border-top:1px solid var(--line)}
-.model-sheet-filter button{flex:none;padding:7px 13px;border:0;border-radius:var(--theme-control-radius,8px);background:transparent;color:var(--muted);white-space:nowrap}
-.model-sheet-filter button.active{background:var(--surface);color:var(--accent);box-shadow:var(--shadow-sm,0 2px 8px #0002)}
-.model-sheet-empty{margin:34px 8px;text-align:center;font-size:12px;line-height:1.8;color:var(--muted)}
-.model-sheet-routeinfo{margin:0 16px 8px;color:var(--muted);font-size:11px;line-height:1.5}
-.model-sheet-row .route-panel{flex:0 0 100%;min-width:0}
+/* The chat sheet is a read-only model list. Management lives in Settings. */
+.model-sheet-backdrop{
+  position:fixed;inset:0;z-index:130;display:flex;align-items:flex-end;justify-content:center;
+  background:color-mix(in srgb,var(--text-primary) 30%,var(--transparent))
+}
+.model-sheet{
+  display:flex;flex-direction:column;width:100%;max-width:480px;height:min(74dvh,620px);
+  padding:0 0 max(var(--space-2),var(--app-safe-bottom,0px));
+  border-radius:var(--radius-control) var(--radius-control) var(--radius-none) var(--radius-none);
+  background:var(--bg-surface);color:var(--text-primary);box-shadow:var(--shadow-card);overflow:hidden
+}
+.model-sheet-handle{flex:none;width:36px;height:4px;margin:var(--space-2) auto var(--space-1);border-radius:var(--radius-pill);background:var(--divider-color)}
+.model-sheet-head{display:grid;grid-template-columns:36px minmax(0,1fr) 36px;align-items:center;padding:0 var(--space-3) var(--space-2);text-align:center}
+.model-sheet-head b{font-size:var(--type-title);line-height:1.35}
+.model-sheet-head button{
+  display:grid;place-items:center;min-width:0;min-height:34px;padding:var(--space-1);
+  border:0;border-radius:var(--radius-control);background:var(--transparent);color:var(--text-secondary);cursor:pointer
+}
+.model-sheet-head button[aria-expanded=true]{color:var(--accent-color)}
+.model-sheet-search{
+  display:flex;align-items:center;min-height:34px;margin:0 var(--space-4) var(--space-2);padding-inline:var(--space-2);
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control)
+}
+.model-sheet-search:focus-within{border-color:var(--accent-color)}
+#model-sheet-search-input{
+  flex:1;min-width:0;width:100%;margin:0;padding:var(--space-1) 0;border:0;outline:0;
+  background:var(--transparent);color:var(--text-primary);font:inherit;font-size:var(--type-item)
+}
+body.base-ui .model-sheet #model-sheet-search-input:focus-visible{outline:none!important}
+.model-sheet-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 var(--space-4) var(--space-2)}
+.model-sheet-group{min-width:0}
+.model-vendor-heading{
+  margin:var(--space-3) 0 var(--space-1);padding:0;color:var(--text-secondary);font-size:var(--type-caption);
+  font-weight:600;line-height:1.4;overflow-wrap:anywhere
+}
+.model-sheet-row{min-width:0;border-bottom:var(--border-width) var(--border-style) var(--divider-color)}
+.model-sheet-row.selected{background:var(--bg-subtle)}
+.model-sheet-pick{
+  box-sizing:border-box;display:flex;align-items:center;gap:var(--space-2);width:100%;min-height:40px;
+  padding:var(--space-2) var(--space-1);border:0;background:var(--transparent);
+  text-align:start;color:var(--text-primary);font:inherit;font-size:var(--type-item);cursor:pointer
+}
+.model-sheet-name{flex:1;min-width:0;overflow-wrap:anywhere}
+.model-sheet-selected{display:inline-grid;place-items:center;flex:none;color:var(--accent-color)}
+.model-sheet-empty{margin:var(--space-6) var(--space-2);text-align:center;font-size:var(--type-caption);line-height:1.65;color:var(--text-secondary)}
 html[data-keyboard="open"] .model-sheet{height:min(56dvh,430px)}

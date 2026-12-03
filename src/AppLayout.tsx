@@ -12,7 +12,7 @@ import { readChatAttachment } from './chatAttachment'
 import { LEGACY_ASSISTANTS, migrateLocalStorage } from './assistantIdentity'
 import './AppLayout.css'
 import './SettingsForm.css'
-import { IconBook, IconChevronDown, IconMore, IconPlug, IconBack, IconChevronRight, IconClose, IconHome, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconList, IconRefresh, IconMusic, IconShare, IconTranslate, IconSwitch } from './icons'
+import { IconBook, IconMore, IconPlug, IconBack, IconChevronRight, IconClose, IconHome, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconList, IconRefresh, IconMusic, IconShare, IconTranslate, IconSwitch } from './icons'
 import { settingGroups, settingTabs, assistantSettingTabs } from './layout/sections'
 import { SoftSelect } from './SoftSelect'
 import { confirmDialog } from './uiDialog'
@@ -25,6 +25,7 @@ import { EmojiPicker } from './EmojiPicker'
 import { PhoneCallOverlay, PhoneCallPage } from './PhoneCalls'
 import { usePhoneCalls } from './usePhoneCalls'
 import { VoiceMessage } from './VoiceMessage'
+import { ComposerVoiceRecorder } from './ComposerVoiceRecorder'
 import { ChatPoster } from './ChatPoster'
 
 type View = 'home' | 'chat' | 'phone' | 'phone-call' | 'memory-space' | 'album' | 'settings' | 'theme' | 'profile'
@@ -53,8 +54,7 @@ type AppLayoutProps = {
   renderTasks?:(person:string)=>ReactNode
   renderSystem?: () => ReactNode
   renderMemorySpace?: (person:string,tab:MemorySpaceTab)=>ReactNode
-  renderHearing?: (person:string,onUse:(text:string)=>void,onSendVoice:(file:File,text:string)=>Promise<boolean>,onOpenSettings?:()=>void)=>ReactNode
-  renderImage?: (person:string,conversationId:string,initialPrompt:string,generationSignal:number,onComplete:()=>void)=>ReactNode
+  onTranscribeVoice?: (person:string,file:File,signal:AbortSignal)=>Promise<string>
   onSendVoice?: (person:string,conversationId:string,file:File,text:string)=>Promise<boolean>
   onSharePhoneWidget?:(person:string,widgetId:string)=>boolean
   onPhoneWidgetEvent?:WidgetBridge
@@ -166,7 +166,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const avatar=(id:string)=>{const src=(data.assistants.find(a=>a.id===id) as AssistantView|undefined)?.avatar;return src?<img src={assetUrl(src)} alt=""/>:displayName(id).slice(0,1)}
   const memorySpaceReturn=useRef<'home'|'phone'>('phone')
   const phoneReturn=useRef<'home'|'chat'>('home')
-  const [phoneEditing,setPhoneEditing]=useState(false)
   const [phoneApp,setPhoneApp]=useState<OpenPhoneApp|null>(null)
   const [phoneNotice,setPhoneNotice]=useState('')
   const [sharedWidget,setSharedWidget]=useState<{person:string;id:string}|null>(null)
@@ -177,11 +176,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     window.addEventListener('online',sync);window.addEventListener('offline',sync)
     return()=>{window.removeEventListener('online',sync);window.removeEventListener('offline',sync)}
   },[])
-  useEffect(()=>{setPhoneApp(null);setPhoneEditing(false);setPhoneNotice('');setSharedWidget(null)},[person])
-  const [memoryTab,setMemoryTab]=useState<MemorySpaceTab>('river')
+  useEffect(()=>{setPhoneApp(null);setPhoneNotice('');setSharedWidget(null)},[person])
+  const [memoryTab,setMemoryTab]=useState<MemorySpaceTab>('memory')
   const [modelOpen,setModelOpen]=useState(false)
-  const [imageOpen,setImageOpen]=useState(false)
-  const [imageSignal,setImageSignal]=useState(0)
   const [conversationMenu,setConversationMenu]=useState<string|null>(null)
   const [rename,setRename]=useState<{assistantId:string;id:string;title:string}|null>(null)
   const [translations,setTranslations]=useState<Record<string,string>>({})
@@ -247,10 +244,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [section, setSection] = useState<string | null>(()=>{try{if(sessionStorage.getItem('ai-home.afterRestoreSection')==='data'){sessionStorage.removeItem('ai-home.afterRestoreSection');return '数据与连接'}}catch{}return null})
   const [subsection,setSubsection]=useState('')
   const [toolsOpen, setToolsOpen] = useState(false)
-  const [hearingOpen,setHearingOpen]=useState(false)
+  const [voiceScope,setVoiceScope]=useState<string|null>(null)
+  const [imageChoices,setImageChoices]=useState(false)
+  useEffect(()=>{if(!toolsOpen)setImageChoices(false)},[toolsOpen])
   const [emojiOpen,setEmojiOpen]=useState(false)
   const composeRef=useRef<HTMLTextAreaElement>(null)
-  useEffect(()=>{setHearingOpen(false);setEmojiOpen(false);setImageOpen(false)},[person,view,data.activeIds[person]])
+  useEffect(()=>{setVoiceScope(null);setEmojiOpen(false);setToolsOpen(false)},[person,view,data.activeIds[person]])
   const [pendingEdit,setPendingEdit]=useState<{scope:string;text:string}|null>(null)
   const [bindingPanel,setBindingPanel]=useState<'world'|'mcp'|null>(null)
   useEffect(() => {
@@ -284,7 +283,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       const available=(data.conversations[id]||[]).filter(item=>!item.archived)
       return available.find(item=>item.id===preferred)?.id||available.find(item=>item.id===data.activeIds[id])?.id||available[0]?.id||null
     },
-    onOpening:()=>{setToolsOpen(false);setHearingOpen(false);setEmojiOpen(false);setModelOpen(false);stopSpeech();setSpeechStatus('')},
+    onOpening:()=>{setToolsOpen(false);setVoiceScope(null);setEmojiOpen(false);setModelOpen(false);stopSpeech();setSpeechStatus('')},
   })
   async function speak(text:string){
     if(!props.onSpeak||!text.trim())return
@@ -298,7 +297,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [messageEdit,setMessageEdit]=useState<{scope:string;id:string;text:string}|null>(null)
   const [selection,setSelection]=useState<{scope:string;ids:string[]}|null>(null)
   const [posterOpen,setPosterOpen]=useState(false)
-  const selected=selection?.scope===scope?selection.ids:[]
+  const selecting=selection?.scope===scope
+  const selected=selecting?selection.ids:[]
   const pressTimer=useRef<ReturnType<typeof setTimeout>|null>(null)
   const pressStart=useRef({x:0,y:0})
   const cancelPress=()=>{if(pressTimer.current!==null){clearTimeout(pressTimer.current);pressTimer.current=null}}
@@ -351,7 +351,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const activeConversation=availableConversations.find(c=>!c.archived&&c.id===activeConversationId)||availableConversations.find(c=>!c.archived)
   const actualMessages = props.messages || activeConversation?.messages || stored<Record<string,MessageView[]>>('ai-home.messages', {})[activeConversation?.id || ''] || []
   const draft = props.draft ?? ''
-  const submit = async () => { if(imageOpen){if(draft.trim())setImageSignal(v=>v+1);return} const text=draft.trim(); if((!text&&!attachments.length)||readingFiles||!props.onSend)return; const result=await props.onSend(text,attachments);if(result==='ok')setAttachments(old=>old.filter(attachment=>!attachments.includes(attachment))) }
+  const submit = async () => { const text=draft.trim(); if((!text&&!attachments.length)||readingFiles||!props.onSend)return; const result=await props.onSend(text,attachments);if(result==='ok')setAttachments(old=>old.filter(attachment=>!attachments.includes(attachment))) }
   const mainRef = useRef<HTMLElement>(null)
   const chatRef = useRef<HTMLDivElement>(null)
   const followLatest = useRef(true)
@@ -418,10 +418,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   function go(route: View | 'room') {
     const next:View=route==='room'?'phone':route
     if (next==='phone'&&(view==='home'||view==='chat')) phoneReturn.current=view
-    setPhoneApp(null);setPhoneEditing(false);setPhoneNotice('')
+    setPhoneApp(null);setPhoneNotice('')
     if (next === 'profile' && view !== 'profile') profileReturn.current = view
     setModelOpen(false)
-    setImageOpen(false)
     setView(next)
     setSection(null)
     setDrawer(false)
@@ -459,7 +458,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const backState = useRef<()=>boolean>(()=>false)
   useLayoutEffect(()=>{ backState.current=()=>{
     if(phoneCalls.dismiss())return true
-    if(imageOpen){setImageOpen(false);return true}
     if(modelOpen){setModelOpen(false);return true}
     if(conversationMenu&&drawer){
       const buttons=drawerPanel.current?.querySelectorAll<HTMLButtonElement>('[data-qj-conversation-menu] > .qj-conversation-more')
@@ -473,15 +471,14 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if(selection){setSelection(null);return true}
     if(pendingEdit){setPendingEdit(null);return true}
     if(bindingPanel){setBindingPanel(null);return true}
-    if(hearingOpen){setHearingOpen(false);return true}
+    if(voiceScope===scope){setVoiceScope(null);return true}
     if(emojiOpen){setEmojiOpen(false);return true}
-    if(toolsOpen){setToolsOpen(false);return true}
+    if(toolsOpen){if(imageChoices)setImageChoices(false);else setToolsOpen(false);return true}
     if(drawer){closeDrawer(true);return true}
     if(section){setSection(null);return true}
     if(view==='profile'){go(profileReturn.current);return true}
     if(view==='phone'){
       if(phoneApp){setPhoneApp(null);setPhoneNotice('');return true}
-      if(phoneEditing){setPhoneEditing(false);return true}
       go(phoneReturn.current);return true
     }
     if(view==='phone-call'){go('phone');return true}
@@ -492,7 +489,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     return false
   } })
   useEffect(()=>pushBackHandler(()=>backState.current()),[])
-  const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? (phoneApp?.title||'小手机') : view==='phone-call' ? '电话' : view==='memory-space' ? (({dream:'夜梦回响',stars:'记忆星空',garden:'记忆花园',diary:'记忆日记'} as Partial<Record<MemorySpaceTab,string>>)[memoryTab]||'记忆空间') : view==='album' ? '私人相册' :
+  const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? (phoneApp?.title||'小手机') : view==='phone-call' ? '电话' : view==='memory-space' ? (memoryTab==='dream'?'夜梦回响':'记忆回廊') : view==='album' ? '私人相册' :
     view === 'settings' ? (section || '设置') :
     view === 'theme' ? '主题中心' : displayName(person) + '的资料'
   const nextChatAssistant=people.length>1?people[(people.indexOf(person)+1)%people.length]:undefined
@@ -509,20 +506,19 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     '--assistant-wallpaper': props.chatBackgroundUrl ? `url(${assetUrl(props.chatBackgroundUrl)})` : undefined,
   } as CSSProperties
   return <div className="qj-preview" style={props.appearanceStyle}>
-    <div className="qj-status" aria-hidden="true" />
     <header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar':'')} style={view==='chat'?moodColors:undefined}>
       {(view === 'chat' || view === 'home') ? <button ref={drawerOpener} className="qj-icon" aria-label="打开侧边栏" aria-expanded={drawer} onClick={() => {setConversationMenu(null);setRename(null);setDrawer(true)}}><IconMenu size={18}/></button> :
        <button className="qj-icon" aria-label="返回" onClick={() => { handleBack() }}><IconBack size={18}/></button>}
       {view === 'chat' ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{avatar(person)}</button><span className="qj-top-title qj-chat-title-line"><strong>{title}</strong>{props.showAssistantEmotion&&<AssistantEmotionBadge key={person} assistantId={person}/>}</span></div> : <div className="qj-top-title">{view==='home'?<strong className="qj-home-wordmark" role="img" aria-label="栖间"/>:<strong>{title}</strong>}</div>}
-      {view==='chat'&&nextChatAssistant&&<button type="button" className="qj-icon qj-switch-assistant" aria-label="切换助手"
-        title={'切换到'+displayName(nextChatAssistant)} onClick={()=>setPerson(nextChatAssistant)}><IconSwitch size={17}/></button>}
-      {(view==='phone'||view==='phone-call'||view==='memory-space'||view==='album') && <div className="qj-chat-switch" aria-label="快速切换助手">
-        {people.map(p => <button key={p} className={p === person ? 'selected' : ''} onClick={() => setPerson(p)} aria-pressed={p === person}>{displayName(p)}</button>)}
-      </div>}
-      {view==='phone'&&(phoneApp?props.onSharePhoneWidget&&<button type="button" className="qj-phone-top-action" onClick={()=>{
+      {view==='chat'&&<button type="button" className="qj-icon qj-chat-phone" aria-label="打开小手机" title="小手机"
+        onClick={()=>{stopSpeech();setSpeechStatus('');go('phone')}}><IconSmartphone size={18}/></button>}
+      {nextChatAssistant&&(view==='chat'||view==='phone'||view==='phone-call'||view==='memory-space'||view==='album')&&
+        <button type="button" className="qj-switch-assistant" aria-label="切换助手" title={'切换到'+displayName(nextChatAssistant)}
+          onClick={()=>setPerson(nextChatAssistant)}><IconSwitch size={14}/><span>切换</span></button>}
+      {view==='phone'&&phoneApp&&props.onSharePhoneWidget&&<button type="button" className="qj-phone-top-action" onClick={()=>{
         if(props.onSharePhoneWidget?.(person,phoneApp.id)){setSharedWidget({person,id:phoneApp.id});go('chat')}
         else setPhoneNotice('暂时无法发到对话，请重试。')
-      }}><IconShare size={15}/>发到对话</button>:<button type="button" className="qj-phone-top-action" onClick={()=>setPhoneEditing(v=>!v)}>{phoneEditing?'完成':'整理'}</button>)}
+      }}><IconShare size={15}/>发到对话</button>}
     </header>
     <div className="theme-decoration-top" aria-hidden="true"/>
     <main className={view === 'chat' ? 'qj-main qj-chat-scroll' : 'qj-main'} ref={mainRef} onScroll={event => {
@@ -541,7 +537,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
               <button type="button" className="qj-home-chat-entry" onClick={()=>openAssistantChat(p,recent?.id)}>
                 <span className="qj-home-person-info"><b>{displayName(p)}</b><small>{excerpt||'还没有互动'}</small></span>
               </button>
-              {props.onCreateConversation&&<button type="button" className="qj-home-quick" aria-label={displayName(p)+'：新建会话'} title="新建会话" onClick={()=>createAssistantChat(p)}><IconPlus size={16}/></button>}
             </div>
           })}
         </div>
@@ -558,9 +553,15 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           const text=cleanupMessageText(m.content||'')
           const showReasoning=Boolean(display.showReasoning&&m.reasoning)
           const voiceOnly=hasVoice&&!text&&!showReasoning&&!m.taskRunId
-          return <div key={m.id||historyStart+i} className={'qj-message '+(selection?.scope===scope?'selecting ':'')+(m.role==='user'?'mine':'from')+(m.id&&selected.includes(m.id)?' qj-message-selected':'')} onPointerDown={e=>{if(!m.id||selection?.scope===scope|| (e.target as HTMLElement).closest('button,input,textarea,summary'))return;cancelPress();pressStart.current={x:e.clientX,y:e.clientY};pressTimer.current=setTimeout(()=>{setMessageAction({scope,id:m.id!});pressTimer.current=null},500)}} onPointerMove={e=>{if(Math.hypot(e.clientX-pressStart.current.x,e.clientY-pressStart.current.y)>10)cancelPress()}} onPointerUp={cancelPress} onPointerCancel={cancelPress} onContextMenu={e=>{if(m.id){e.preventDefault();setMessageAction({scope,id:m.id})}}} onClick={()=>{if(m.id&&selection?.scope===scope)toggleSelected(m.id)}}>{selection?.scope===scope&&m.id&&<span className={'qj-select-mark'+(selected.includes(m.id)?' checked':'')} aria-label={selected.includes(m.id)?'已选中':'未选中'}>{selected.includes(m.id)?'✓':''}</span>}{m.role!=='user'&&display.assistantAvatar&&<span className="qj-avatar">{avatar(person)}</span>}<div className="qj-message-content">{(display.time || (m.role === 'user' ? display.userName : display.assistantName)) && <div className="qj-message-meta">
+          return <div key={m.id||historyStart+i} className={'qj-message '+(selecting?'selecting ':'')+(m.role==='user'?'mine':'from')} onPointerDown={e=>{if(!m.id||selection?.scope===scope|| (e.target as HTMLElement).closest('button,input,textarea,summary'))return;cancelPress();pressStart.current={x:e.clientX,y:e.clientY};pressTimer.current=setTimeout(()=>{setMessageAction({scope,id:m.id!});pressTimer.current=null},500)}} onPointerMove={e=>{if(Math.hypot(e.clientX-pressStart.current.x,e.clientY-pressStart.current.y)>10)cancelPress()}} onPointerUp={cancelPress} onPointerCancel={cancelPress} onContextMenu={e=>{if(m.id){e.preventDefault();if(!selecting)setMessageAction({scope,id:m.id})}}}
+            onClickCapture={event=>{
+              if(!selecting||!m.id||(event.target as HTMLElement).closest('.qj-select-rail'))return
+              event.preventDefault();event.stopPropagation();toggleSelected(m.id)
+            }}>
+            {selecting&&m.id&&<label className="qj-select-rail"><input type="checkbox" checked={selected.includes(m.id)}
+              aria-label={'选择第 '+(historyStart+i+1)+' 条消息'} onChange={()=>toggleSelected(m.id!)}/></label>}{m.role!=='user'&&display.assistantAvatar&&<span className="qj-avatar">{avatar(person)}</span>}<div className="qj-message-content">{(display.time || (m.role === 'user' ? display.userName : display.assistantName)) && <div className="qj-message-meta">
           {m.role==='user' ? (display.userName && (props.userName||'我')) : (display.assistantName && displayName(person))} {display.time && formatMessageTime(m)}
-        </div>}{m.role==='assistant'?(m.content||m.reasoning||hasVoice||!m.attachments?.length)?<div className={'qj-ai-bubble'+(voiceOnly?' qj-voice-only':'')}>{showReasoning&&m.reasoning&&<details className="reasoning"><summary>思考过程</summary>{m.id&&props.onTranslateReasoning&&<button type="button" className="qj-reasoning-translate" aria-label="翻译思考过程" title="翻译" onClick={async e=>{e.stopPropagation();const key=scope+m.id;try{const result=await props.onTranslateReasoning!(m.reasoning!);setTranslations(old=>({...old,[key]:result}))}catch(error){setTranslations(old=>({...old,[key]:String(error)}))}}}><IconTranslate size={13}/></button>}<div className="reasoning-body">{cleanupMessageText(m.reasoning)}{m.id&&translations[scope+m.id]&&<p>{translations[scope+m.id]}</p>}</div></details>}{m.taskRunId&&<details className="reasoning"><summary>定时任务</summary><div className="reasoning-body">{m.taskDetails||m.contextNote||'定时任务'}</div></details>}{text&&<RichText text={text}/>}
+        </div>}{m.role==='assistant'?(m.content||m.reasoning||hasVoice||!m.attachments?.length)?<div className={'qj-ai-bubble'+(voiceOnly?' qj-voice-only':'')}>{showReasoning&&m.reasoning&&<details className="reasoning"><summary>思考过程</summary>{m.id&&props.onTranslateReasoning&&<button type="button" className="qj-reasoning-translate" aria-label="翻译思考过程" title="翻译" onClick={async e=>{e.stopPropagation();const key=scope+m.id;try{const result=await props.onTranslateReasoning!(m.reasoning!);setTranslations(old=>({...old,[key]:result}))}catch(error){setTranslations(old=>({...old,[key]:String(error)}))}}}><IconTranslate size={13}/></button>}<div className="reasoning-body">{cleanupMessageText(m.reasoning)}{m.id&&translations[scope+m.id]&&<p>{translations[scope+m.id]}</p>}</div></details>}{m.taskRunId&&<details className="reasoning"><summary>定时任务</summary><div className="reasoning-body">{m.taskDetails||m.contextNote||'定时任务'}</div></details>}{text&&<RichText text={text} previewHtml/>}
           {hasVoice&&<div className="qj-bubble-voices">{voiceBars}</div>}
         </div>:null:hasVoice?<div className={'qj-ai-bubble qj-user-voice-bubble'+(voiceOnly?' qj-voice-only':'')}>
           {m.content&&<p className="qj-user-voice-text">{m.content}</p>}<div className="qj-bubble-voices">{voiceBars}</div>
@@ -570,14 +571,14 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         </span>}
 
       </div>}
-      {view === 'phone' && <div className="assistant-theme-scope phone-theme-scope" data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
+      {view === 'phone' && <div className={'assistant-theme-scope phone-theme-scope'+(phoneApp?'':' phone-desktop-theme-scope')} data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
         {phoneNotice&&<p role="alert" className="qj-phone-notice">{phoneNotice}</p>}
-        <PhoneDesktop key={person} person={person} name={displayName(person)} avatar={avatar(person)} online={phoneOnline} selected={phoneApp} editing={phoneEditing} open={openPhoneApp} onSelect={setPhoneApp} onEvent={props.onPhoneWidgetEvent}/>
+        <PhoneDesktop key={person} person={person} name={displayName(person)} avatar={avatar(person)} online={phoneOnline} selected={phoneApp} open={openPhoneApp} onSelect={setPhoneApp} onEvent={props.onPhoneWidgetEvent}/>
       </div>}
       {view === 'album' && <div className="assistant-theme-scope phone-theme-scope" data-background={props.chatBackground} style={phoneThemeStyle}><PhotoAlbum key={person} person={person}/></div>}
-      {view==='phone-call'&&<div className="assistant-theme-scope phone-theme-scope" data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
+      {view==='phone-call'&&<div className="assistant-theme-scope phone-theme-scope phone-call-theme-scope" data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
         <PhoneCallPage assistantId={person} name={displayName(person)} avatar={avatar(person)} canCall={!!props.onVoiceTurn}
-          busy={!!phoneCalls.active} version={phoneCalls.version} activeId={phoneCalls.active?.id} onDial={()=>{phoneCalls.dial(person)}} onRedial={preferred=>{phoneCalls.dial(person,preferred)}}/>
+          busy={!!phoneCalls.active} version={phoneCalls.version} activeId={phoneCalls.active?.id} onDial={()=>{phoneCalls.dial(person)}}/>
       </div>}
       {view === 'memory-space' && <div className="assistant-theme-scope phone-theme-scope memory-scene-theme-scope" data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
         <Suspense fallback={<p role="status">正在加载记忆空间…</p>}>
@@ -607,10 +608,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         {props.renderProfile?.(person)}
       </div>}
     </main>
-    {view==='chat'&&selection?.scope===scope&&<div className="qj-select-bar" aria-label="多选操作"><button disabled={!selected.length} onClick={()=>setPosterOpen(true)}><IconShare size={18}/>合并转发</button><button disabled={!selected.length} onClick={async()=>{if(await confirmDialog({title:'删除消息',message:'删除选中的 '+selected.length+' 条消息？',danger:true,confirmLabel:'删除'})){props.onDeleteMessages?.(selected);setSelection(null)}}}><IconTrash size={18}/>删除</button><button onClick={()=>setSelection(null)}><IconClose size={18}/>关闭</button></div>}
+    {view==='chat'&&selecting&&<div className="qj-select-bar" aria-label="多选操作"><button type="button" disabled={!selected.length} onClick={()=>setPosterOpen(true)}><IconShare size={15}/>合并转发</button><button type="button" disabled={!selected.length} onClick={async()=>{if(await confirmDialog({title:'删除消息',message:'删除选中的 '+selected.length+' 条消息？',danger:true,confirmLabel:'删除'})){props.onDeleteMessages?.(selected);setSelection(null)}}}><IconTrash size={15}/>删除</button><button type="button" onClick={()=>setSelection(null)}><IconClose size={15}/>关闭</button></div>}
     {view==='chat'&&posterOpen&&<ChatPoster messages={actualMessages.filter(m=>m.id&&selected.includes(m.id))} assistantName={displayName(person)} userName={props.userName||'我'} onClose={()=>setPosterOpen(false)}/>}
     {view === 'chat' && modelOpen && <Suspense fallback={<div className="qj-tool-tray" role="status">正在加载模型…</div>}>{props.renderModelPicker?.(()=>setModelOpen(false))}</Suspense>}
-    {view==='chat'&&imageOpen&&activeConversation?.id&&<div className="qj-image-mode"><span>生图模式 · 在输入框描述图片</span><button type="button" aria-label="关闭生图模式" onClick={()=>setImageOpen(false)}>×</button><Suspense fallback={<span>正在加载…</span>}>{props.renderImage?.(person,activeConversation.id,draft,imageSignal,()=>setImageOpen(false))}</Suspense></div>}
     {view === 'chat' && bindingPanel && <div className="qj-tool-tray qj-binding-tray" role="dialog" aria-label={bindingPanel==='world'?'世界书':'MCP'}><div className="qj-binding-handle"/><header><strong>{bindingPanel==='world'?'世界书':'MCP'}</strong><button aria-label="关闭" onClick={()=>setBindingPanel(null)}><IconClose size={18}/></button></header><small>当前助手：{displayName(person)}</small>{props.renderBinding?.(bindingPanel)}</div>}
     {view === 'chat' && props.pending && <div className="qj-attachment-list" aria-label="待发送消息"><span>{props.pending.status==='needs_review'?'等待确认':'待发送'}：{props.pending.text||'附件'}{props.pending.attachments?.map(a=>' · '+(a.name||'附件')).join('')}<button onClick={()=>setPendingEdit({scope,text:props.pending?.text||''})}>编辑</button><button onClick={()=>{setPendingEdit(null);props.onCancelPending?.()}}>撤回</button>{props.pending.status==='needs_review'&&<button disabled={props.sending} onClick={props.onConfirmPending}>发送</button>}</span></div>}
     {view === 'chat' && props.pending && pendingEdit?.scope===scope && <div className="qj-pending-edit"><textarea aria-label="编辑待发送消息" value={pendingEdit.text} onChange={e=>setPendingEdit({scope,text:e.target.value})}/><button onClick={()=>{if(props.onEditPending?.(pendingEdit.text))setPendingEdit(null)}} disabled={!pendingEdit.text.trim()&&!props.pending.attachments?.length}>保存</button><button onClick={()=>setPendingEdit(null)}>取消</button></div>}
@@ -620,22 +620,26 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     <input ref={imagePicker} hidden type="file" accept="image/*" multiple onChange={e=>void addFiles(e.target.files)}/>
     <input ref={filePicker} hidden type="file" multiple onChange={e=>void addFiles(e.target.files)}/>
     <input ref={cameraPicker} hidden type="file" accept="image/*" capture="environment" onChange={e=>void addFiles(e.target.files)}/>
-    {view === 'chat' && selection?.scope!==scope && <div className="qj-composer"><div className="qj-compose-box">
+    {view==='chat'&&selection?.scope!==scope&&voiceScope===scope&&activeConversation?.id&&props.onSendVoice&&<ComposerVoiceRecorder key={scope}
+      onClose={()=>setVoiceScope(null)} sending={props.sending}
+      onSend={file=>props.onSendVoice!(person,activeConversation.id,file,'')}
+      onTranscribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}
+      onUse={text=>{props.onDraftChange?.([draft,text].filter(Boolean).join('\n'));setVoiceScope(null);requestAnimationFrame(()=>composeRef.current?.focus())}}/>}
+    {view === 'chat' && selection?.scope!==scope && voiceScope!==scope && <div className="qj-composer"><div className="qj-compose-box">
       <textarea ref={composeRef} className="qj-compose-input" value={draft} onChange={e=>props.onDraftChange?.(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void submit()}}} placeholder="输入消息…" rows={1}/>
       <div className="qj-compose-actions">
         {props.renderModelPicker&&<button type="button" className="qj-compose-model" aria-label="选择模型" onClick={()=>{setToolsOpen(false);setModelOpen(true)}}><IconGrid size={15}/><span>{props.modelLabel||'选择模型'}</span></button>}
         <div className="qj-compose-spacer"/>
-        <button type="button" className="qj-icon" aria-label="表情" aria-expanded={emojiOpen} onClick={()=>{setToolsOpen(false);setBindingPanel(null);setHearingOpen(false);setEmojiOpen(v=>!v)}}><IconEmoji size={19}/></button>
-        <button type="button" className="qj-icon" aria-label="打开小手机" onClick={()=>{setHearingOpen(false);stopSpeech();setSpeechStatus('');go('phone')}}><IconSmartphone size={19}/></button>
-        {props.renderHearing&&<button type="button" className="qj-icon" aria-label="语音输入" onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setHearingOpen(true)}}><IconMic size={19}/></button>}
-        <button type="button" className="qj-icon" aria-label="聊天工具" aria-expanded={toolsOpen} onClick={()=>{setBindingPanel(null);setHearingOpen(false);setEmojiOpen(false);setToolsOpen(v=>!v)}}><IconPlus size={18}/></button>
-        {props.sending&&!draft.trim()&&!attachments.length?<button type="button" className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>:<button type="button" className="qj-send" aria-label={imageOpen?"生成图片":"发送"} disabled={(!draft.trim()&&!attachments.length)||readingFiles} onClick={()=>void submit()}><IconSend size={17}/></button>}
+        <button type="button" className="qj-icon" aria-label="表情" aria-expanded={emojiOpen} onClick={()=>{setToolsOpen(false);setBindingPanel(null);setVoiceScope(null);setEmojiOpen(v=>!v)}}><IconEmoji size={19}/></button>
+        {props.onSendVoice&&activeConversation?.id&&<button type="button" className="qj-icon" aria-label="语音输入" onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceScope(scope)}}><IconMic size={19}/></button>}
+        <button type="button" className="qj-icon" aria-label="聊天工具" aria-expanded={toolsOpen} onClick={()=>{setBindingPanel(null);setVoiceScope(null);setEmojiOpen(false);setToolsOpen(v=>!v)}}><IconPlus size={18}/></button>
+        {props.sending&&!draft.trim()&&!attachments.length?<button type="button" className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>:<button type="button" className="qj-send" aria-label="发送" disabled={(!draft.trim()&&!attachments.length)||readingFiles} onClick={()=>void submit()}><IconSend size={17}/></button>}
       </div></div></div>}
     {view === 'chat' && speechStatus && <div className="qj-chat-error" role="status">{speechStatus}{speechPlayer.current&&<button type="button" onClick={()=>{stopSpeech();setSpeechStatus('')}}>停止播放</button>}</div>}
     {view === 'chat' && props.chatError && <div className="qj-chat-error" role="status">{props.chatError}</div>}
-    {view !== 'chat' && <nav className="qj-bottom" aria-label="主要导航">
+    {(view==='home'||view==='settings'||view==='theme'||view==='profile') && <nav className="qj-bottom" aria-label="主要导航">
       <button className={view === 'home'?'active':''} onClick={() => go('home')}><span><IconHome size={19}/></span>主页</button>
-      <button className={view==='phone'||view==='phone-call'||view==='album'||(view==='memory-space'&&memorySpaceReturn.current==='phone')?'active':''} onClick={() => go('phone')}><span><IconSmartphone size={19}/></span>小手机</button>
+      <button onClick={() => go('phone')}><span><IconSmartphone size={19}/></span>小手机</button>
       <button className={view === 'settings'||view==='theme'?'active':''} onClick={() => go('settings')}><span><IconSettings size={19}/></span>设置</button>
     </nav>}
     {view==='chat'&&(toolsOpen||bindingPanel)&&<button className="qj-chat-scrim" aria-label="关闭聊天工具" onClick={()=>{setToolsOpen(false);setBindingPanel(null)}}/>}
@@ -646,15 +650,15 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       onConnected={()=>phoneCalls.change(call.id,'connected')} onStopped={message=>phoneCalls.fail(call.id,message)}
       onTurn={(file,signal)=>props.onVoiceTurn!(call.assistantId,call.conversationId,file,signal)}/>)(phoneCalls.active)}
     {!phoneCalls.active&&phoneCalls.notice&&<div className="phone-call-notice" role="status">{phoneCalls.notice}<button type="button" aria-label="关闭通话提示" onClick={phoneCalls.clearNotice}><IconClose size={14}/></button></div>}
-    {view==='chat'&&hearingOpen&&<><button className="qj-chat-scrim" aria-label="关闭听觉" onClick={()=>setHearingOpen(false)}/><div className="qj-tool-tray" role="dialog" aria-label="听觉"><button className="tray-close-icon" aria-label="关闭语音输入" onClick={()=>setHearingOpen(false)}>×</button><Suspense fallback={<p>正在加载听觉…</p>}>{props.renderHearing?.(person,text=>{props.onDraftChange?.([draft,text].filter(Boolean).join('\n'));setHearingOpen(false)},async(file,text)=>{if(!props.onSendVoice||!activeConversation?.id)return false;return props.onSendVoice(person,activeConversation.id,file,text)},()=>{setHearingOpen(false);setView('settings');setSection('模型功能');setSubsection('听觉');setSettingsAssistant(person)})}</Suspense></div></>}
     {view==='chat'&&emojiOpen&&<><button className="qj-chat-scrim" aria-label="关闭表情" onClick={()=>setEmojiOpen(false)}/><div className="qj-tool-tray" role="dialog" aria-label="选择表情"><button className="tray-close-icon" aria-label="关闭表情" onClick={()=>setEmojiOpen(false)}>×</button><EmojiPicker onEmoji={emoji=>{const field=composeRef.current,start=field?.selectionStart??draft.length,end=field?.selectionEnd??start;props.onDraftChange?.(draft.slice(0,start)+emoji+draft.slice(end));requestAnimationFrame(()=>{field?.focus();field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>{const type=url.startsWith('data:image/')?(url.slice(5,url.indexOf(';'))||'image/webp'):/\.png(?:\?|$)/i.test(url)?'image/png':/\.jpe?g(?:\?|$)/i.test(url)?'image/jpeg':/\.gif(?:\?|$)/i.test(url)?'image/gif':'image/webp';setAttachments(old=>[...old,{name:'图片表情',type,size:Math.max(1,Math.round(url.length*.75)),dataUrl:url,preview:url}].slice(0,8));setEmojiOpen(false)}}/></div></>}
-    {view==='chat'&&toolsOpen && <div className="qj-tool-tray qj-tools-panel" role="dialog" aria-label="聊天工具"><button className="tray-close-icon" aria-label="关闭聊天工具" onClick={()=>setToolsOpen(false)}>×</button><strong>聊天工具</strong><label className="tray-switch-row"><span>工具调用</span><input className="tray-switch" type="checkbox" aria-label="工具调用总开关" checked={display.toolsEnabled} onChange={e=>saveChatDisplay({...display,toolsEnabled:e.target.checked})}/></label><div className="qj-attachment-actions">
-      <button type="button" onClick={()=>{setToolsOpen(false);imagePicker.current?.click()}}><IconPhoto size={22}/><span>相册</span></button>
-      <button type="button" onClick={()=>{setToolsOpen(false);cameraPicker.current?.click()}}><IconVideo size={22}/><span>拍照</span></button>
-      <button type="button" onClick={()=>{setToolsOpen(false);filePicker.current?.click()}}><IconFile size={22}/><span>文件</span></button>
-      {props.renderImage&&<button type="button" onClick={()=>{setToolsOpen(false);setImageSignal(0);setImageOpen(true)}}><IconPhoto size={22}/><span>生图</span></button>}
-      {props.renderBinding&&<><button type="button" onClick={()=>{setToolsOpen(false);setBindingPanel('world')}}><IconBook size={22}/><span>世界书</span></button><button type="button" onClick={()=>{setToolsOpen(false);setBindingPanel('mcp')}}><IconPlug size={22}/><span>MCP</span></button></>}
-    </div></div>}
+    {view==='chat'&&toolsOpen && <div className="qj-tool-tray qj-tools-panel" role="dialog" aria-label="聊天工具"><header className="qj-tools-row"><strong>聊天工具</strong><label className="tray-switch-row"><span>工具调用</span><input className="tray-switch" type="checkbox" aria-label="工具调用总开关" checked={display.toolsEnabled} onChange={e=>saveChatDisplay({...display,toolsEnabled:e.target.checked})}/></label></header><div className="qj-attachment-actions">
+      <button type="button" aria-expanded={imageChoices} onClick={()=>setImageChoices(value=>!value)}><IconPhoto size={19}/><span>图片</span></button>
+      <button type="button" onClick={()=>{setToolsOpen(false);filePicker.current?.click()}}><IconFile size={19}/><span>文件</span></button>
+      {props.renderBinding&&<><button type="button" onClick={()=>{setToolsOpen(false);setBindingPanel('world')}}><IconBook size={19}/><span>世界书</span></button><button type="button" onClick={()=>{setToolsOpen(false);setBindingPanel('mcp')}}><IconPlug size={19}/><span>MCP</span></button></>}
+    </div>{imageChoices&&<div className="qj-image-choices" role="group" aria-label="图片来源">
+      <button type="button" onClick={()=>{setToolsOpen(false);imagePicker.current?.click()}}><IconPhoto size={16}/>相册</button>
+      <button type="button" onClick={()=>{setToolsOpen(false);cameraPicker.current?.click()}}><IconVideo size={16}/>拍照</button>
+    </div>}</div>}
     {drawer && <div className="qj-drawer-layer">
       <button type="button" className="qj-scrim" tabIndex={-1} aria-label="关闭菜单" onClick={()=>closeDrawer(true)}/>
       <aside className="qj-drawer" ref={drawerPanel} role="dialog" aria-modal="true" aria-label="助手会话" tabIndex={-1}>
@@ -671,7 +675,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
                 <button type="button" className="qj-drawer-assistant-toggle" aria-expanded={expanded} aria-controls={groupId}
                   onClick={()=>{setDrawerGroups(old=>({...old,[p]:!expanded}));setConversationMenu(null);setRename(null)}}>
                   <span className="qj-drawer-avatar">{avatar(p)}</span><span className="qj-drawer-assistant-name">{displayName(p)}</span>
-                  {expanded?<IconChevronDown size={13}/>:<IconChevronRight size={13}/>}
+                  <small className="qj-drawer-count" aria-label={live.length+' 个聊天窗口'}>{live.length} 个</small>
                 </button>
                 {props.onCreateConversation&&<button type="button" className="qj-drawer-create" aria-label={displayName(p)+'：新建会话'} title="新建会话" onClick={()=>createAssistantChat(p)}><IconPlus size={15}/></button>}
               </div>

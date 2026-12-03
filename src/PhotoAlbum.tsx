@@ -1,52 +1,81 @@
 import {useEffect,useRef,useState} from 'react'
 import {addAlbumPhoto,albumAsset,ALBUM_UPDATED,editAlbumPhoto,listAlbum,type AlbumPhoto} from './albumStore.mjs'
+import {pushBackHandler} from './backStack.mjs'
 import {confirmDialog} from './uiDialog'
-import './PhoneSpace.css'
+import {IconBack,IconChevronRight,IconPhoto,IconPlus} from './icons'
+import './PhotoAlbum.css'
 
-export function AlbumImage({row}:{row:AlbumPhoto}){
-  const [url,setUrl]=useState('')
+export function AlbumImage({row,decorative=false}:{row:AlbumPhoto;decorative?:boolean}){
+  const [image,setImage]=useState<{key:string;url:string}|null>(null)
+  const key=JSON.stringify([row.workspaceId,row.userId,row.assistantId,row.personaVersion,row.id,row.digest])
   useEffect(()=>{
     let active=true,objectUrl=''
-    setUrl('')
     void albumAsset(row).then(blob=>{
-      if(!active||!blob)return
-      objectUrl=URL.createObjectURL(blob);setUrl(objectUrl)
-    }).catch(()=>{})
+      if(!active)return
+      if(blob)objectUrl=URL.createObjectURL(blob)
+      setImage({key,url:objectUrl})
+    }).catch(()=>{if(active)setImage({key,url:''})})
     return()=>{active=false;if(objectUrl)URL.revokeObjectURL(objectUrl)}
-  },[row.id,row.assistantId,row.digest])
-  return url?<img className="phone-album-image" src={url} alt={row.note||'私人相册照片'}/>:<small>原件暂不可用</small>
+  },[key])
+  return image?.key===key&&image.url
+    ?<img className="phone-album-image" src={image.url} alt={decorative?'':row.note||'私人相册照片'} loading={decorative?'lazy':'eager'}/>
+    :<small>{image?.key===key?'原件暂不可用':'正在读取…'}</small>
 }
 
-function PhotoDetails({row,mutate}:{row:AlbumPhoto;mutate:(row:AlbumPhoto,patch:Parameters<typeof editAlbumPhoto>[2])=>Promise<void>}){
-  const [note,setNote]=useState(row.note),[date,setDate]=useState(row.date),[busy,setBusy]=useState(false)
-  const save=async(patch:Parameters<typeof editAlbumPhoto>[2])=>{
+type PhotoPatch=Parameters<typeof editAlbumPhoto>[2]
+
+function PhotoDetails({row,mutate}:{row:AlbumPhoto;mutate:(row:AlbumPhoto,patch:PhotoPatch)=>Promise<boolean>}){
+  const [draft,setDraft]=useState<{note?:string;date?:string}>({})
+  const [busy,setBusy]=useState(false),[saved,setSaved]=useState(false)
+  const note=draft.note??row.note,date=draft.date??row.date
+  async function save(patch:PhotoPatch){
     if(busy)return
-    setBusy(true)
-    try{await mutate(row,patch)}finally{setBusy(false)}
+    setBusy(true);setSaved(false)
+    try{
+      if(await mutate(row,patch)&&patch.note!==undefined){setDraft({note:patch.note.trim(),date:patch.date});setSaved(true)}
+    }finally{setBusy(false)}
   }
-  return <article className="phone-album-entry">
-    <AlbumImage row={row}/>
-    {row.deletedAt?<><time>{row.date}</time><p>{row.note}</p><button disabled={busy} onClick={()=>void save({trash:false})}>恢复</button></>:
-      <details><summary>{row.pinned?'置顶 · ':''}{row.date}{row.note?' · '+row.note.slice(0,24):''}</summary>
-        <form onSubmit={event=>{event.preventDefault();void save({date,note})}}>
-          <label>日期<input type="date" required value={date} onChange={event=>setDate(event.target.value)}/></label>
-          <label>批注<textarea maxLength={500} value={note} onChange={event=>setNote(event.target.value)}/></label>
-          <button disabled={busy||!date}>保存</button>
+  return <article className="album-photo-details" data-photo-id={row.id}>
+    <figure className="album-photo-full"><AlbumImage row={row}/></figure>
+    {row.deletedAt?<div className="album-photo-trash">
+      <time dateTime={row.date}>{row.date}</time>
+      {row.note&&<p>{row.note}</p>}
+      <button type="button" disabled={busy} onClick={()=>void save({trash:false})}>恢复照片</button>
+    </div>:
+      <form className="album-photo-form" onSubmit={event=>{event.preventDefault();void save({date,note})}}>
+        <label className="album-photo-date">照片日期 <input type="date" required value={date} onChange={event=>{setDraft(value=>({...value,date:event.target.value}));setSaved(false)}}/></label>
+        <label>照片备注<textarea rows={3} maxLength={500} value={note} placeholder="写点想记下来的事…" onChange={event=>{setDraft(value=>({...value,note:event.target.value}));setSaved(false)}}/></label>
+        <div className="album-photo-actions">
           <button type="button" disabled={busy} onClick={()=>void save({pinned:!row.pinned})}>{row.pinned?'取消置顶':'置顶'}</button>
-          <button type="button" disabled={busy} onClick={async()=>{if(await confirmDialog({title:'移到回收站',message:'将这张照片暂时移出相册？'}))void save({trash:true})}}>移入回收站</button>
-        </form>
-      </details>}
+          <button type="button" disabled={busy} onClick={async()=>{if(await confirmDialog({title:'移入回收站',message:'暂时从相册移出这张照片，可以在回收站恢复。'}))void save({trash:true})}}>移入回收站</button>
+          <button type="submit" disabled={busy||!date}>保存备注</button>
+        </div>
+        {saved&&<small role="status">备注已保存。</small>}
+      </form>}
   </article>
 }
 
 export function PhotoAlbum({person}:{person:string}){
+  return <ScopedAlbum key={person} person={person}/>
+}
+
+function ScopedAlbum({person}:{person:string}){
   const [rows,setRows]=useState<AlbumPhoto[]>([]),[trash,setTrash]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false)
+  const [loading,setLoading]=useState(true),[selectedId,setSelectedId]=useState<string|null>(null)
   const file=useRef<HTMLInputElement>(null)
+  const openTile=useRef<string|null>(null)
+  const browseOrder=useRef<string[]>([])
+  const grid=useRef<HTMLUListElement>(null)
+  const detail=useRef<HTMLElement>(null)
   useEffect(()=>{
     let active=true,version=0
     const refresh=()=>{
       const ticket=++version
-      void listAlbum(person).then(value=>{if(active&&ticket===version)setRows(value)}).catch(()=>{if(active)setError('无法读取相册')})
+      void listAlbum(person).then(value=>{
+        if(active&&ticket===version){setRows(value);setLoading(false)}
+      }).catch(()=>{
+        if(active&&ticket===version){setError('无法读取相册');setLoading(false)}
+      })
     }
     const changed=(event:Event)=>{if((event as CustomEvent).detail===person)refresh()}
     window.addEventListener(ALBUM_UPDATED,changed)
@@ -54,25 +83,83 @@ export function PhotoAlbum({person}:{person:string}){
     return()=>{active=false;window.removeEventListener(ALBUM_UPDATED,changed)}
   },[person])
   const visible=rows.filter(row=>!!row.deletedAt===trash)
-  return <section className="phone-space">
-    <div className="phone-tools">
-      <button type="button" disabled={busy} onClick={()=>file.current?.click()}>{busy?'正在导入…':'导入照片'}</button>
-      <button type="button" aria-pressed={trash} onClick={()=>setTrash(!trash)}>{trash?'返回相册':'回收站'}</button>
-      <input ref={file} hidden type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple onChange={async event=>{
-        const files=Array.from(event.currentTarget.files||[]);event.currentTarget.value=''
-        setBusy(true);setError('')
+  const available=new Map(visible.map(row=>[row.id,row] as const))
+  const browseRows=selectedId?browseOrder.current.flatMap(id=>available.has(id)?[available.get(id)!]:[]):[]
+  const selectedIndex=browseRows.findIndex(row=>row.id===selectedId)
+  const selected=browseRows[selectedIndex]
+  const closePhoto=()=>{
+    setSelectedId(null)
+    requestAnimationFrame(()=>Array.from(grid.current?.querySelectorAll<HTMLButtonElement>('button[data-photo-id]')||[])
+      .find(button=>button.dataset.photoId===openTile.current)?.focus({preventScroll:true}))
+  }
+  useEffect(()=>{
+    if(!selected)return
+    const handler=pushBackHandler(()=>{closePhoto();return true})
+    return handler
+  },[selected?.id])
+  useEffect(()=>{if(selectedId)detail.current?.focus({preventScroll:true})},[selectedId])
+
+  function browse(offset:number){
+    const next=browseRows[selectedIndex+offset]
+    if(next)setSelectedId(next.id)
+  }
+  return <section className="private-album" aria-label={trash?'私人相册回收站':'私人相册'}>
+    <input ref={file} hidden type="file" aria-label="选取相册照片" accept="image/jpeg,image/png,image/webp,image/gif" multiple onChange={async event=>{
+      const files=Array.from(event.currentTarget.files||[]);event.currentTarget.value=''
+      if(!files.length)return
+      setBusy(true);setError('')
+      try{
+        for(const image of files)await addAlbumPhoto(person,image)
+        setTrash(false)
+      }catch(cause){setError(cause instanceof Error?cause.message:'无法导入照片')}
+      finally{setBusy(false)}
+    }}/>
+    {error&&<p className="album-error" role="alert">{error}</p>}
+    {selected?<section className="album-browser" ref={detail} tabIndex={-1} aria-label="浏览照片" onKeyDown={event=>{
+      if((event.target as HTMLElement).closest('input,textarea'))return
+      if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closePhoto()}
+      if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();browse(event.key==='ArrowLeft'?-1:1)}
+    }}>
+      <div className="album-toolbar">
+        <button type="button" onClick={closePhoto}><IconBack size={15}/>{trash?'返回回收站':'返回相册'}</button>
+        <div className="album-pagination" aria-label="照片翻页">
+          <button type="button" aria-label="上一张" disabled={selectedIndex===0} onClick={()=>browse(-1)}><IconBack size={13}/></button>
+          <span role="status">{selectedIndex+1} / {browseRows.length}</span>
+          <button type="button" aria-label="下一张" disabled={selectedIndex+1===browseRows.length} onClick={()=>browse(1)}><IconChevronRight size={13}/></button>
+        </div>
+      </div>
+      <PhotoDetails key={selected.id} row={selected} mutate={async(row,patch)=>{
+        setError('')
         try{
-          for(const image of files)await addAlbumPhoto(person,image)
-          setTrash(false)
-        }catch(cause){setError(cause instanceof Error?cause.message:'无法导入照片')}
-        finally{setBusy(false)}
+          await editAlbumPhoto(person,row.id,patch)
+          if(patch.trash!==undefined)closePhoto()
+          return true
+        }catch(cause){setError(cause instanceof Error?cause.message:'无法更新照片');return false}
       }}/>
-    </div>
-    {error&&<p role="alert">{error}</p>}
-    {!visible.length&&<p>{trash?'回收站为空。':'还没有照片。'}</p>}
-    {visible.map(row=><PhotoDetails key={row.id+':'+Boolean(row.deletedAt)} row={row} mutate={async(row,patch)=>{
-      setError('')
-      try{await editAlbumPhoto(person,row.id,patch)}catch(cause){setError(cause instanceof Error?cause.message:'无法更新照片')}
-    }}/>)}
+    </section>:<>
+      <div className="album-toolbar">
+        <span>{trash?'回收站':'照片'} · {visible.length} 张</span>
+        <div>
+          {!trash&&visible.length>0&&<button type="button" disabled={busy} onClick={()=>file.current?.click()}><IconPlus size={14}/>{busy?'正在导入…':'导入照片'}</button>}
+          <button type="button" aria-pressed={trash} onClick={()=>{setSelectedId(null);setTrash(!trash)}}>{trash?'返回相册':'回收站'}</button>
+        </div>
+      </div>
+      {loading?<p className="album-empty" role="status">正在读取相册…</p>:
+        !visible.length?<div className="album-empty">
+          <IconPhoto size={24}/>
+          <b>{trash?'回收站为空':'还没有照片'}</b>
+          {!trash&&<><span>从手机选一张照片，为这本相册留一页。</span>
+            <button type="button" disabled={busy} onClick={()=>file.current?.click()}><IconPlus size={14}/>{busy?'正在导入…':'导入照片'}</button></>}
+        </div>:<ul className="album-grid" aria-label={trash?'回收站照片':'照片网格'} ref={grid}>
+          {visible.map(row=><li key={row.id}>
+            <button className="album-grid-tile" type="button" data-photo-id={row.id}
+              aria-label={'查看 '+row.date+(row.note?' · '+row.note:'')} onClick={()=>{openTile.current=row.id;browseOrder.current=visible.map(item=>item.id);setSelectedId(row.id)}}>
+              <span className="album-grid-thumb"><AlbumImage row={row} decorative/></span>
+              <span className="album-grid-meta"><time dateTime={row.date}>{row.date}</time>{row.pinned&&!trash&&<small>置顶</small>}</span>
+              {row.note&&<span className="album-grid-note">{row.note}</span>}
+            </button>
+          </li>)}
+        </ul>}
+    </>}
   </section>
 }

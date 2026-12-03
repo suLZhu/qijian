@@ -10,8 +10,6 @@ import {
   useMemoryRecords, transitionMemoryRecord, createMemoryRecord, pinMemoryRecord, changeMemoryTrash,
   LIFECYCLE_LABEL, SCOPE_LABEL, type MemoryLifecycle, type MemoryRecord,
 } from './memoryGovernance'
-import { MemoryViewSwitcher, MemoryVisualizer, type MemoryView } from './memoryViews'
-import { MEMORY_VIEW_KEY, normalizeMemoryView } from './memoryVisuals.mjs'
 import { IconChevronRight, IconMore, IconRefresh, IconShare } from './icons'
 import { EMOTION_TAGS, type EmotionTag } from './emotionState.mjs'
 import { pushBackHandler } from './backStack.mjs'
@@ -128,12 +126,11 @@ function MemoryRecordRow({ record, busy, actions, renderDetails }: {
   </li>
 }
 
-export function MemoryGovernancePanel({ person, onJumpToSource, hint, showViews = true, onTidy, sourceConversations, autoRules }: {
+export function MemoryGovernancePanel({ person, onJumpToSource, hint, onTidy, sourceConversations, autoRules }: {
   person: string
   onJumpToSource?: (conversationId: string, messageId?: string) => void
   hint?: string
   autoRules?: ReactNode
-  showViews?: boolean
   sourceConversations?: MemorySourceConversation[]
   onTidy?: (records: MemoryRecord[]) => Promise<{ created: number; archived: number; scanned: number }>
 }) {
@@ -146,15 +143,6 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, showViews 
   const [notice, setNotice] = useState('')
   const [draft, setDraft] = useState({ title: '', content: '', keywords: '', category: '其他' })
   const [creating, setCreating] = useState(false)
-  // 首次进入显示折叠列表；已选择的可视化视图仍会保存。
-  const [view, setView] = useState<MemoryView>(() => {
-    try { return normalizeMemoryView(localStorage.getItem(MEMORY_VIEW_KEY) || 'list') } catch { return 'list' }
-  })
-  const changeView = (next: MemoryView) => {
-    setView(next)
-    try { localStorage.setItem(MEMORY_VIEW_KEY, next) } catch { /* 私密模式忽略 */ }
-  }
-
   async function transition(record: MemoryRecord, lifecycle: MemoryLifecycle): Promise<boolean> {
     if (busy) return false
     setBusy(record.id + ':' + lifecycle)
@@ -256,8 +244,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, showViews 
     { key: 'archived', text: '已归档' }, { key: 'rejected', text: '已拒绝' },
   ]
   if (isLocalMode()) statusOptions.push({key:'trash',text:'回收站'})
-  const list = !showViews || view === 'list' || filter === 'trash'
-  const emotionEnabled = showViews && list && filter !== 'trash'
+  const emotionEnabled = filter !== 'trash'
   const visible = records.filter(record => {
     if (filter === 'trash') return !!record.deletedAt
     if (record.deletedAt || (filter !== '全部' && record.lifecycle !== filter)) return false
@@ -273,7 +260,6 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, showViews 
       </div>
     </header>
     {autoRules}
-    {showViews && <MemoryViewSwitcher value={view} onChange={changeView}/>}
     {error && <p className="tool-dash-error" role="alert">{error}</p>}
     {actionError && <p className="tool-dash-error" role="alert">{actionError}</p>}
     {notice && <p className="tool-dash-note" role="status">{notice}</p>}
@@ -293,9 +279,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, showViews 
     {records.length === 0
       ? <p className="tool-dash-note">还没有记忆记录。</p>
       : visible.length === 0
-      ? <p className="memory-view-empty">这个筛选下还没有记忆。</p>
-      : !list
-      ? <MemoryVisualizer view={view as Exclude<MemoryView, 'list'>} records={visible} onTransition={transition} renderDetails={sourceDetails}/>
+      ? <p className="tool-dash-note">这个筛选下还没有记忆。</p>
       : <ul className="memory-record-list">{visible.map(record =>
         <MemoryRecordRow key={person + ':' + record.id} record={record} busy={!!busy} actions={recordActions(record)} renderDetails={() => <>
           {sourceDetails(record, false)}

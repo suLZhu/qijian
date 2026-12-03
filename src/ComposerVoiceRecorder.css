@@ -1,0 +1,9 @@
+.qj-compose-recorder{flex-shrink:0;min-width:0;margin:6px 12px;padding:4px 6px;background:var(--bg-subtle);color:var(--text-primary);border-radius:var(--radius-control)}
+.qj-compose-recorder-row{display:flex;align-items:center;gap:7px;min-height:34px}
+.qj-compose-recorder-row button{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;min-height:32px;min-width:32px;padding:4px 8px;border:0;border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font-size:13px}
+.qj-compose-recorder-row span{display:inline-flex;align-items:center;gap:4px;margin-inline-end:auto;color:var(--text-secondary);font-size:12px}
+.qj-compose-wave{display:flex;align-items:center;gap:3px;flex:0 1 auto;min-width:0}
+.qj-compose-wave i{display:block;width:2px;border-radius:2px;background:var(--text-primary);animation:qj-compose-wave .8s alternate infinite ease-in-out}
+@keyframes qj-compose-wave{from{transform:scaleY(.4)}to{transform:scaleY(1)}}
+@media(prefers-reduced-motion:reduce){.qj-compose-wave i{animation:none}}
+.qj-compose-recorder-notice{margin:4px 6px;color:var(--text-secondary);font-size:12px}

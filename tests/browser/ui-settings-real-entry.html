@@ -79,7 +79,8 @@ try {
  q('.qj-topbar [aria-label=返回]').click();await wait(100);
  q('[aria-label="主要导航"]').firstElementChild.click();await wait(120);
  ;(await eventually(()=>find('[aria-label="主要导航"] button','小手机'),'找不到小手机入口')).click();
- ;(await eventually(()=>q('button[aria-label="记忆日记"]'),'找不到小手机记忆日记图标')).click();
+ ;(await eventually(()=>q('button[aria-label="记忆回廊"]'),'找不到小手机记忆回廊图标')).click();
+ ;(await eventually(()=>q('[role="tab"][data-scene="diary"]'),'找不到记忆回廊日记标签')).click();
  await eventually(()=>q('.memory-scene-theme-scope.assistant-theme-scope [data-memory-scene="diary"] .phone-memory-paper'),'找不到继承助手主题的记忆日记');
  if(q('.memory-scene-theme-scope input[type=checkbox],.memory-scene-theme-scope .settings-form-details,.memory-space-tabs,.memory-space-status,.memory-emotion-filters,.phone-memory-entrance'))throw Error('小手机记忆日记没有直达，或仍有设置控件');
  q('#result').textContent='PASS';root.unmount();

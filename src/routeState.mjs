@@ -28,6 +28,7 @@ export function normalizeRouteState(raw) {
     if(row&&!ids.has(row.id)){ids.add(row.id);aggregates.push(row)}
     if(aggregates.length>=MAX_AGGREGATE_GROUPS)break
   }
+  const direct=Object.fromEntries(Object.entries(cleanMap(o.direct)).filter(([,flag])=>flag==='1'))
   const active=cleanMap(o.active)
   const aggregate=cleanMap(o.aggregate)
   const fixed=cleanMap(o.fixed)
@@ -39,7 +40,7 @@ export function normalizeRouteState(raw) {
     }else delete fixed[person]
   }
   return {
-    aggregates,aggregate,
+    aggregates,aggregate,direct,
     routes: normalizeRoutes(Array.isArray(o.routes) ? o.routes : (Array.isArray(raw) ? raw : [])),
     active,fixed,
   }
@@ -65,7 +66,8 @@ export function selectLogicalModel(state, person, logicalId) {
   // 换模型时解除旧的手动固定，避免固定到别的模型的线路上。
   delete fixed[key]
   const aggregate={...s.aggregate};delete aggregate[key]
-  return { ...s, active, fixed,aggregate }
+  const direct={...s.direct};delete direct[key]
+  return { ...s, active, fixed,aggregate,direct }
 }
 
 export function setFixedRoute(state, person, routeId) {
@@ -76,7 +78,8 @@ export function setFixedRoute(state, person, routeId) {
   if (id) fixed[key] = id
   else delete fixed[key]
   const aggregate={...s.aggregate};if(id)delete aggregate[key]
-  return { ...s, fixed,aggregate }
+  const direct={...s.direct};if(id)delete direct[key]
+  return { ...s, fixed,aggregate,direct }
 }
 
 export function addRoute(state, logicalId, patch = {}, id = '') {
@@ -176,5 +179,13 @@ export function selectAggregateModel(state,person,id,logical){
   const group=s.aggregates.find(row=>row.id===id&&row.logicalIds.includes(logicalId))
   if(!group||!key)return s
   const fixed={...s.fixed};delete fixed[key]
-  return {...s,active:{...s.active,[key]:logicalId},aggregate:{...s.aggregate,[key]:group.id},fixed}
+  const direct={...s.direct};delete direct[key]
+  return {...s,active:{...s.active,[key]:logicalId},aggregate:{...s.aggregate,[key]:group.id},fixed,direct}
 }
+
+export function selectDirectModel(state,person){
+  const key=str(person)
+  const s=selectLogicalModel(state,key,'')
+  return key?{...s,direct:{...s.direct,[key]:'1'}}:s
+}
+export function isDirectModel(state,person){return normalizeRouteState(state).direct[str(person)]==='1'}

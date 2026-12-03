@@ -1,0 +1,48 @@
+<!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {createMemoryRecord} from '/src/memoryGovernance.ts'
+const q=(selector)=>document.querySelector(selector)
+const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function until(test,label){for(let i=0;i<100;i++){const v=test();if(v)return v;await pause(35)}throw Error(label)}
+const click=async selector=>(await until(()=>q(selector),'缺少控件 '+selector)).click()
+const clickText=async(selector,text)=>(await until(()=>[...document.querySelectorAll(selector)].find(x=>x.textContent.trim()===text),'缺少 '+text)).click()
+const idA='assistant-yanweixi',idB='assistant-yanshuo',titleA='甲的海边记录',titleB='乙的雪山记录'
+try{
+ localStorage.setItem('ai-home.assistants',JSON.stringify([{id:idA,name:'助手甲',createdAt:'2026-01-01'},{id:idB,name:'助手乙',createdAt:'2026-01-01'}]))
+ await createMemoryRecord(idA,{title:titleA,content:'甲独有：海风与灯塔',scope:'private'})
+ await createMemoryRecord(idB,{title:titleB,content:'乙独有：下雪和木屋',scope:'private'})
+ const root=createRoot(q('#app'));root.render(React.createElement(App))
+ await clickText('.qj-bottom button','小手机')
+ await click('button[aria-label="记忆回廊"]')
+ const star=title=>'button[aria-label^="记忆星：'+title+'"]'
+ const flower=title=>'button[aria-label^="记忆花：'+title+'"]'
+ await until(()=>q(star(titleA)),'星空没有加载甲记忆')
+ if(q(star(titleB))||q('[data-memory-scene="stars"] h2'))throw Error('星空串助手或有重复标题')
+ await click(star(titleA))
+ await until(()=>q('dialog[open]')?.textContent.includes('海风与灯塔'),'记忆详情没有当前助手原文')
+ await click('button[aria-label="关闭记忆卡片"]')
+ await click('button[data-scene="garden"]')
+ await until(()=>q(flower(titleA)),'花园没有甲记忆')
+ if(q(flower(titleB)))throw Error('花园串助手')
+ await click('button[data-scene="diary"]')
+ await until(()=>q('.phone-memory-diary-page')?.textContent.includes(titleA),'日记没有甲记忆')
+ await click('.qj-topbar button[aria-label="切换助手"]')
+ await until(()=>q(star(titleB)),'切助手后回廊没有加载乙记忆')
+ if(q(star(titleA)))throw Error('切换期间混入上一位助手数据')
+ await click('button[data-scene="garden"]')
+ await until(()=>q(flower(titleB))&&!q(flower(titleA)),'切换后的花园错误')
+ await click('button[data-scene="diary"]')
+ await until(()=>q('.phone-memory-diary-page')?.textContent.includes(titleB),'日记没有乙记忆')
+ if(q('.phone-memory-diary-page')?.textContent.includes(titleA))throw Error('日记串到甲')
+ await click('.qj-topbar button[aria-label="返回"]')
+ await click('.qj-topbar button[aria-label="返回"]')
+ await clickText('.qj-bottom button','设置')
+ await until(()=>[...document.querySelectorAll('.qj-row')].find(row=>row.firstElementChild.textContent==='记忆管理'),'设置未加载').then(el=>el.click())
+ await until(()=>q('.memory-record-list')?.textContent.includes(titleB),'后台记忆列表未读取乙')
+ if(q('.memory-view-switch,.phone-memory-gallery-tabs')||q('.memory-record-list')?.textContent.includes(titleA))throw Error('后台仍保留可视化或跨助手记忆')
+ q('#result').textContent='PASS';root.unmount()
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>

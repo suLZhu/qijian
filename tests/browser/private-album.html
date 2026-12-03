@@ -1,0 +1,73 @@
+<!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {listAlbum} from '/src/albumStore.mjs'
+import {handleBack} from '/src/backStack.mjs'
+const q=(s,base=document)=>base?.querySelector(s)
+const all=(s,base=document)=>[...base.querySelectorAll(s)]
+const button=(scope,label)=>all(scope).find(el=>el.textContent.trim()===label)
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function until(check,message){for(let i=0;i<100;i++){const value=await check();if(value)return value;await wait(30)}throw Error(message)}
+async function click(find,message){(await until(find,message)).click()}
+const canvas=document.createElement('canvas')
+const makeFile=async(i)=>{
+ canvas.width=32+i;canvas.height=24+i
+ canvas.getContext('2d').fillRect(0,0,16,16)
+ return new File([await new Promise(resolve=>canvas.toBlob(resolve,'image/png'))],i+'.png',{type:'image/png'})
+}
+const a='assistant-yanweixi', b='assistant-yanshuo'
+const notes=()=>q('.album-photo-form textarea')
+
+try{
+ const root=createRoot(q('#app'));root.render(React.createElement(App))
+ await click(()=>button('[aria-label="主要导航"] button','小手机'),'小手机入口未加载')
+ await click(()=>q('.phone-app-icon[aria-label="私人相册"]'),'私人相册入口未加载')
+ await until(()=>q('.album-empty b')?.textContent==='还没有照片','未显示空状态')
+ if(!button('.album-empty button','导入照片'))throw Error('空状态缺少导入引导')
+ const input=q('input[aria-label="选取相册照片"]')
+ const contents=new DataTransfer()
+ for(let i=0;i<4;i++)contents.items.add(await makeFile(i))
+ input.files=contents.files
+ input.dispatchEvent(new Event('change',{bubbles:true}))
+ const grid=await until(()=>all('.album-grid-tile').length===4&&q('.album-grid'),'照片未形成网格')
+ if(getComputedStyle(grid).gridTemplateColumns.split(' ').length!==3)throw Error('窄屏网格不是三列')
+ for(const tile of all('.album-grid-thumb')){
+   const b=tile.getBoundingClientRect()
+   if(Math.abs(b.width-b.height)>2)throw Error('缩略图不是方形')
+ }
+ await click(()=>q('.album-grid-tile'),'找不到缩略图')
+ await until(()=>q('.album-photo-full img')?.naturalWidth,'未加载大图')
+ if(q('.album-pagination [role="status"]')?.textContent.trim()!=='1 / 4')throw Error('照片浏览位置错误')
+ const photoId=(await listAlbum(a))[0]?.id
+ Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(notes(),'窗边的一张照片')
+ notes().dispatchEvent(new Event('input',{bubbles:true}))
+ await click(()=>button('.album-photo-actions button','保存备注'),'找不到备注保存入口')
+ await until(async()=>(await listAlbum(a)).find(row=>row.id===photoId)?.note==='窗边的一张照片','备注未写入原存储')
+ await click(()=>q('[aria-label="下一张"]'),'未提供下一张')
+ await until(()=>q('.album-pagination [role="status"]')?.textContent.trim()==='2 / 4'&&notes()?.value==='','翻页位置不正确或备注串照片')
+ await click(()=>q('[aria-label="上一张"]'),'未提供上一张')
+ try{await until(()=>notes()?.value==='窗边的一张照片','翻回时没有加载已保存备注')}
+ catch{throw Error('翻回时没有加载已保存备注: '+JSON.stringify({position:q('.album-pagination [role="status"]')?.textContent,id:q('.album-photo-details')?.dataset.photoId,note:notes()?.value,photoId,rows:(await listAlbum(a)).map(r=>[r.id,r.note])}))}
+ if(!handleBack())throw Error('照片详情不支持返回')
+ await until(()=>q('.album-grid')&&!q('.album-browser'),'返回没有先离开详情')
+ if(!q('.album-grid-note')?.textContent.includes('窗边'))throw Error('网格没有显示已保存备注')
+ await click(()=>q('.qj-topbar button[aria-label="切换助手"]'),'缺少相册助手切换')
+ await until(()=>q('.album-empty b')?.textContent==='还没有照片','相册在切换助手后串照片')
+ if((await listAlbum(a)).length!==4||(await listAlbum(b)).length!==0)throw Error('照片所属助手被改动')
+ await click(()=>q('.qj-topbar button[aria-label="切换助手"]'),'无法返回原助手相册')
+ await click(()=>all('.album-grid-tile').find(tile=>tile.dataset.photoId===photoId),'未找回原相册照片')
+ await click(()=>button('.album-photo-actions button','置顶'),'没有保留置顶入口')
+ await until(async()=>(await listAlbum(a)).find(row=>row.id===photoId)?.pinned,'置顶未保存')
+ await click(()=>button('.album-photo-actions button','移入回收站'),'没有保留回收站入口')
+ await click(()=>q('[role="dialog"][aria-label="移入回收站"] .ui-dialog-ok'),'未弹出照片移除确认')
+ await until(async()=>(await listAlbum(a)).find(row=>row.id===photoId)?.deletedAt,'照片未进入回收站')
+ await click(()=>button('.album-toolbar button','回收站'),'缺少回收站视图')
+ await click(()=>all('.album-grid-tile').find(tile=>tile.dataset.photoId===photoId),'回收站未显示照片')
+ await click(()=>button('.album-photo-trash button','恢复照片'),'缺少照片恢复操作')
+ await until(async()=>!(await listAlbum(a)).find(row=>row.id===photoId)?.deletedAt,'照片未恢复')
+ q('#result').textContent='PASS';root.unmount()
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+</script></body></html>

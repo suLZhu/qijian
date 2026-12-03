@@ -2,8 +2,9 @@
 // 先由 marked 转 HTML，再交给 DOMPurify 白名单消毒；最终用 React 注入。
 import { useMemo } from 'react'
 import DOMPurify from 'dompurify'
-import { markdownToHtml, sanitizeInlineStyle } from './richText.mjs'
+import { markdownToHtml, sanitizeInlineStyle, partitionHtmlPreviews } from './richText.mjs'
 import './RichText.css'
+import {ChatHtmlPreview} from './ChatHtmlPreview'
 
 // 只放行排版类标签；script/iframe/form/img/svg 等一律不在名单里。
 const ALLOWED_TAGS = [
@@ -11,13 +12,14 @@ const ALLOWED_TAGS = [
   'h1', 'h2', 'h3', 'h4', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td',
   'details', 'summary', 'span', 'div', 'sup', 'sub', 'mark', 'kbd', 'a', 'img',
 ]
-const ALLOWED_ATTR = ['href', 'title', 'target', 'rel', 'colspan', 'rowspan', 'align', 'open', 'style', 'src', 'alt', 'width', 'height', 'loading', 'referrerpolicy']
+const ALLOWED_ATTR = ['href', 'title', 'target', 'rel', 'colspan', 'rowspan', 'align', 'open', 'style', 'src', 'alt', 'width', 'height', 'loading', 'referrerpolicy', 'class']
 
 let hooksInstalled = false
 function ensureHooks() {
   if (hooksInstalled) return
   hooksInstalled = true
   DOMPurify.addHook('uponSanitizeAttribute', (_node, data) => {
+    if(data.attrName==='class'&&!/^qj-syntax-(?:comment|tag|string|number|keyword)$/.test(data.attrValue))data.keepAttr=false
     if (data.attrName === 'style') {
       const clean = sanitizeInlineStyle(data.attrValue)
       if (!clean) data.keepAttr = false
@@ -46,7 +48,7 @@ function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] || ch))
 }
 
-export function RichText({ text }: { text: string }) {
+function MarkdownFragment({ text }: { text: string }) {
   const html = useMemo(() => {
     if (!text) return ''
     try {
@@ -72,5 +74,10 @@ export function RichText({ text }: { text: string }) {
     try { window.open(href, '_blank', 'noopener,noreferrer') } catch { /* 打不开就保持原文 */ }
   }
 
-  return <div className="rich-text" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />
+  return <div className="rich-markdown" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />
+}
+
+export function RichText({text,previewHtml=false}:{text:string;previewHtml?:boolean}){
+  const parts=useMemo(()=>previewHtml?partitionHtmlPreviews(text):[{kind:'markdown',text}], [text,previewHtml])
+  return <div className="rich-text">{parts.map(({kind,text},index)=>kind==='preview'?<ChatHtmlPreview key={index} source={text}/>:<MarkdownFragment key={index} text={text}/>)}</div>
 }

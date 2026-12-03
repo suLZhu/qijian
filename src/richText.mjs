@@ -58,6 +58,49 @@ export function normalizeRichText(text) {
 export function markdownToHtml(text) {
   const source = normalizeRichText(text)
   if (!source.trim()) return ''
-  const html = marked.parse(source, { async: false, gfm: true, breaks: true })
+  const renderer=new marked.Renderer()
+  renderer.code=({text,lang})=>'<pre><code>'+highlightedCode(text,lang)+'\n</code></pre>\n'
+  const html = marked.parse(source, { async: false, gfm: true, breaks: true, renderer })
   return typeof html === 'string' ? html : ''
+}
+
+const ESCAPE={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}
+const escapeCode=s=>s.replace(/[&<>"']/g,c=>ESCAPE[c])
+const keywords=/^(?:async|await|break|case|catch|class|const|continue|def|elif|else|enum|export|extends|false|finally|for|from|function|if|import|in|interface|let|new|nil|None|null|print|raise|return|self|static|struct|super|switch|this|throw|true|try|type|undefined|using|var|void|while|with|yield|True|False|SELECT|WHERE|FROM|INSERT|UPDATE|DELETE|JOIN|AND|AS)$/
+const supported=/^(?:html?|xml|svg|css|scss|js|javascript|jsx|ts|typescript|tsx|json|py|python|sh|bash|shell|sql|go|rs|rust|java|c|cpp|cs)$/
+export function highlightedCode(text,language){
+  const source=String(text||'')
+  const lang=String(language||'').toLowerCase().split(/\s+/)[0]
+  if(!supported.test(lang)||source.length>40000)return escapeCode(source)
+  const html=/^(?:html?|xml|svg)$/.test(lang)
+  const scriptComment=!/^(?:css|scss|json|html?|xml|svg)$/.test(lang)
+  const hashComment=/^(?:py|python|sh|bash|shell)$/.test(lang)
+  const pattern=html? /<!--[\s\S]*?-->|<\/?[\w:-]+|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b\d+(?:\.\d+)?\b/g
+    :new RegExp((scriptComment?'//[^\\n]*|':'')+(hashComment?'#[^\\n]*|':'')+String.raw`/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^\x60\\])*\x60|\b\d+(?:\.\d+)?\b|[A-Za-z_$][\w$]*`,'g')
+  let last=0,out=''
+  for(const match of source.matchAll(pattern)){
+    const raw=match[0],start=match.index
+    const kind=/^(?:<!--|\/\/|\/\*|#)/.test(raw)?'comment':raw.startsWith('<')?'tag':/^["'\x60]/.test(raw)?'string':/^\d/.test(raw)?'number':keywords.test(raw)?'keyword':''
+    out+=escapeCode(source.slice(last,start))
+    out+=kind?'<span class="qj-syntax-'+kind+'">'+escapeCode(raw)+'</span>':escapeCode(raw)
+    last=start+raw.length
+  }
+  return out+escapeCode(source.slice(last))
+}
+
+export function partitionHtmlPreviews(source){
+  const text=String(source||'')
+  if(!/(?:`{3,}|~{3,})[ \t]*html?\b/i.test(text))return [{kind:'markdown',text}]
+  const parts=[]
+  let remaining='',count=0
+  for(const token of marked.lexer(text)){
+    const fence=token.type==='code'&&/^ {0,3}(`{3,}|~{3,})[ \t]*html?[ \t]*\r?\n/i.exec(token.raw)
+    const closed=fence&&new RegExp('\\n {0,3}'+fence[1][0]+'{'+fence[1].length+',}[ \\t]*(?:\\n|$)').test(token.raw.slice(fence[0].length-1))
+    if(!closed||count>=3||!token.text?.trim()||token.text.length>40000){remaining+=token.raw;continue}
+    if(remaining.trim())parts.push({kind:'markdown',text:remaining})
+    parts.push({kind:'preview',text:token.text})
+    remaining='';count++
+  }
+  if(remaining.trim()||!parts.length)parts.push({kind:'markdown',text:remaining})
+  return parts
 }
