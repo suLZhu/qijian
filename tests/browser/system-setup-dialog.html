@@ -1,0 +1,69 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body class="base-ui">
+<button id="origin">原控件</button><div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {SystemSetupSheet} from '/src/SystemSetupSheet.tsx'
+import {handleBack} from '/src/backStack.mjs'
+import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
+import '/src/index.css'
+import '/src/base-ui.css'
+const wait=ms=>new Promise(r=>setTimeout(r,ms)), q=s=>document.querySelector(s)
+async function until(check,why){for(let i=0;i<120;i++){const v=check();if(v)return v;await wait(20)}throw Error(why)}
+const calls=[];let openFailure=false;const state={sdk:34,notifications:false,exactAlarm:false,fullScreen:false,battery:false}
+const dialog=()=>q('.setup-sheet')
+const root=createRoot(q('#app'))
+Object.entries(themeStyle(DEFAULT_THEME)).forEach(([k,v])=>document.documentElement.style.setProperty(k,v))
+function render(key='a'){root.render(React.createElement(SystemSetupSheet,{key,active:true}))}
+try{
+ q('#origin').focus()
+ window.AiHomeSystem={status:()=>JSON.stringify(state),open:raw=>{if(openFailure)throw Error('bridge');calls.push(JSON.parse(raw))}}
+ render()
+ const card=await until(dialog,'没有权限说明弹窗')
+ const box=card.getBoundingClientRect(), viewport=window.innerWidth
+ if(box.width<viewport*.79||box.width>viewport*.87||Math.abs(box.top+box.height/2-window.innerHeight/2)>2||getComputedStyle(card).borderTopWidth!=='1px')throw Error('权限说明不是居中 80–86% 宽度的细线卡片')
+ const actions=[...card.querySelectorAll('.setup-actions button')]
+ if(actions.map(el=>el.textContent).join('/')!=='暂不/去设置'||actions[0].getBoundingClientRect().top!==actions[1].getBoundingClientRect().top||card.querySelectorAll('button').length!==2)throw Error('操作按钮不是同排的暂不/去设置')
+ if(document.activeElement!==actions[0])throw Error('未优先聚焦暂不')
+ actions[1].focus()
+ actions[1].dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}))
+ if(!card.contains(document.activeElement)||document.activeElement===actions[1])throw Error('Tab 没有循环回弹窗')
+ openFailure=true;actions[1].click()
+ await until(()=>card.querySelector('[role=status]')?.textContent.includes('无法打开系统设置'),'跳转失败没有反馈')
+ openFailure=false
+ const exact=card.querySelector('[aria-label="精确定时"]');exact.click()
+ await until(()=>exact.tabIndex===0,'所选权限没有进入 Tab 顺序')
+ actions[1].focus()
+ actions[1].dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}))
+ if(document.activeElement!==exact)throw Error('Tab 应回到当前所选权限')
+ actions[1].click()
+ if(calls[0]?.action!=='exact_alarm_permission'||card.querySelectorAll('input').length!==4)throw Error('错误系统设置意图，或未核实就标为已授权')
+ state.exactAlarm=true
+ window.dispatchEvent(new Event('focus'))
+ await until(()=>!q('.setup-sheet [aria-label="精确定时"]'),'从设置返回未刷新')
+ if(!q('.setup-sheet [aria-label="通知权限"]').checked)throw Error('刷新后未选择下一个未开启权限')
+ actions[1].click()
+ if(calls[1]?.action!=='notification_permission')throw Error('通知设置意图未保留')
+ state.notifications=state.fullScreen=state.battery=true
+ window.__aihomeSystemStatusChanged()
+ await until(()=>!dialog(),'全部开启后未关闭说明')
+ if(document.activeElement!==q('#origin'))throw Error('关闭后未还原焦点')
+ state.fullScreen=false;render('back')
+ await until(dialog,'没有重新打开弹窗')
+ if(!handleBack())throw Error('安卓返回未先关闭权限说明')
+ await until(()=>!dialog(),'返回仍未关闭权限说明')
+ render('escape')
+ await until(dialog,'没有再次打开说明')
+ q('.setup-later').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))
+ await until(()=>!dialog(),'Escape 未关闭权限说明')
+ render('outside')
+ await until(dialog,'没有再次打开说明')
+ q('.setup-scrim').click()
+ await until(()=>!dialog(),'点击外部未关闭权限说明')
+ delete window.AiHomeSystem;render('web')
+ await wait(980)
+ if(dialog())throw Error('没有原生桥时伪造缺少权限')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount();delete window.AiHomeSystem}
+</script></body></html>

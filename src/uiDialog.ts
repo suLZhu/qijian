@@ -1,6 +1,4 @@
-// 应用内确认/提示框：替代 window.confirm / window.alert。
-// 原生对话框在 Android WebView 里是系统白底方块，和栖间的色调完全不一致；
-// 这里用一个全局宿主统一成主题卡片，调用方仍然按 Promise<boolean> 使用。
+// 应用内轻量确认、提示和输入；每个请求只可结算一次。
 export type DialogOptions = {
   title?: string
   message: string
@@ -11,14 +9,20 @@ export type DialogOptions = {
   hideConfirm?: boolean
   alternativeLabel?: string
   inputLabel?: string
+  inputMode?: 'text'
+  inputInitialValue?: string
+  inputPlaceholder?: string
+  inputMaxLength?: number
+  inputAllowEmpty?: boolean
   layout?: 'conversation-delete'
 }
 
 type DialogResult = boolean | string
-type DialogState = { options: DialogOptions; resolve: (value: DialogResult) => void }
+export type DialogState = { id: number; options: DialogOptions; resolve: (value: DialogResult) => void }
 
 let listener: ((state: DialogState | null) => void) | null = null
 let current: DialogState | null = null
+let sequence=0
 const pending: DialogState[] = []
 
 export function confirmDialog(input: DialogOptions | string): Promise<boolean> {
@@ -31,10 +35,11 @@ export function chooseDialog(options: DialogOptions): Promise<DialogResult> {
 }
 
 function showDialog(options: DialogOptions): Promise<DialogResult> {
-  // 极端情况下宿主还没挂载：退回原生确认，绝不把操作卡死。
-  if (!listener) return Promise.resolve(typeof window !== 'undefined' ? window.confirm(options.message) : false)
+  // If the page has been left, cancel rather than authorize an irreversible
+  // action using a different, unthemed native browser prompt.
+  if (!listener) return Promise.resolve(false)
   return new Promise(resolve => {
-    const next = { options, resolve }
+    const next = { id:++sequence, options, resolve }
     if (current) pending.push(next)
     else { current = next; listener?.(current) }
   })
@@ -46,12 +51,20 @@ export function alertDialog(message: string, title = '提示'): Promise<void> {
 
 export function subscribeDialog(fn: (state: DialogState | null) => void) {
   listener = fn
-  return () => { if (listener === fn) listener = null }
+  if(current)fn(current)
+  return () => {
+    if (listener !== fn) return
+    listener = null
+    current?.resolve(false)
+    current=null
+    for(const entry of pending.splice(0))entry.resolve(false)
+  }
 }
 
-export function resolveDialog(value: DialogResult) {
+export function resolveDialog(id:number,value: DialogResult) {
   const state = current
-  if (!state) return
+  // A stale click/Enter/Escape or back handler must not confirm the next request.
+  if (!state||state.id!==id) return
   current = pending.shift() || null
   listener?.(current)
   state.resolve(value)

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { editDreamTrait, readDreamDashboard, type DreamDashboard, type ProfileTrait } from './dreamStore.mjs'
 import { DREAM_UPDATED } from './dreamRunner.mjs'
 import type { MemorySourceConversation } from './memorySource.mjs'
@@ -15,6 +15,7 @@ export function DreamPanel({person,conversations=[],onRun,diagnostic=false}:{
   const [data,setData]=useState<DreamDashboard|null>(null)
   const [error,setError]=useState('')
   const [busy,setBusy]=useState(false)
+  const pendingTrait=useRef(new Set<string>())
   useEffect(()=>{
     let alive=true
     const refresh=()=>void readDreamDashboard(person).then(value=>{if(alive)setData(value)}).catch(()=>{
@@ -42,16 +43,20 @@ export function DreamPanel({person,conversations=[],onRun,diagnostic=false}:{
       setError('来源原文不可查看，此条目无法确认或纠正。')
       return
     }
-    if (action === 'delete' && !await confirmDialog({title:'删除画像条目',message:'从画像中移除此项及其召回资格？',danger:true,confirmLabel:'删除'})) return
-    if (action === 'correct') {
-      const value = await chooseDialog({title:'纠正画像条目',message:trait.statement,hideConfirm:true,alternativeLabel:'保存纠正',inputLabel:'输入修订内容'})
-      if (typeof value !== 'string') return
-      statement=value
-    }
+    const key=JSON.stringify([person,trait.subject,trait.id])
+    if(pendingTrait.current.has(key))return
+    pendingTrait.current.add(key)
     try {
+      if (action === 'delete' && !await confirmDialog({title:'删除画像条目',message:'从画像中移除此项及其召回资格？',danger:true,confirmLabel:'删除'})) return
+      if (action === 'correct') {
+        const value = await chooseDialog({title:'纠正画像条目',message:trait.statement,inputLabel:'输入修订内容',inputMode:'text',confirmLabel:'保存纠正'})
+        if (typeof value !== 'string') return
+        statement=value
+      }
       if (!await editDreamTrait(person,{id:trait.id,subject:trait.subject,action,statement})) throw new Error()
       setData(await readDreamDashboard(person))
     } catch {setError('条目修改未保存，请检查内容与证据。')}
+    finally{pendingTrait.current.delete(key)}
   }
   const latest=data?.jobs[0]
   const latestMode=data?.jobs.find(job=>job.mode)?.mode

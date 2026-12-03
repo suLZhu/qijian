@@ -172,6 +172,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
   const [filter, setFilter] = useState<'全部' | 'trash' | MemoryLifecycle>('全部')
   const [emotion, setEmotion] = useState<EmotionTag | ''>('')
   const [busy, setBusy] = useState('')
+  const destroying = useRef(false)
   const [tidying, setTidying] = useState(false)
   const [actionError, setActionError] = useState('')
   const [notice, setNotice] = useState('')
@@ -224,13 +225,16 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
   }
 
   async function trash(record: MemoryRecord, action: 'trash' | 'restore' | 'destroy') {
-    if (busy) return
-    if (action === 'destroy' && !(await confirmDialog({title:'永久销毁记忆',message:'销毁「'+record.title+'」及其历史轨迹？此操作无法撤销。旧库和此前导出的备份仍可能保留副本。',confirmLabel:'永久销毁',danger:true}))) return
-    setBusy(record.id)
-    setActionError('')
-    try { await changeMemoryTrash(record, action); await refresh() }
-    catch (e) { setActionError(e instanceof Error ? e.message : '更新回收站失败') }
-    finally { setBusy('') }
+    if (busy || destroying.current) return
+    if (action === 'destroy') destroying.current = true
+    try {
+      if (action === 'destroy' && !(await confirmDialog({title:'永久销毁记忆',message:'销毁「'+record.title+'」及其历史轨迹？此操作无法撤销。旧库和此前导出的备份仍可能保留副本。',confirmLabel:'永久销毁',danger:true}))) return
+      setBusy(record.id)
+      setActionError('')
+      try { await changeMemoryTrash(record, action); await refresh() }
+      catch (e) { setActionError(e instanceof Error ? e.message : '更新回收站失败') }
+      finally { setBusy('') }
+    } finally { if (action === 'destroy') destroying.current = false }
   }
 
   function sourceDetails(record: MemoryRecord) {

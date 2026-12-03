@@ -1,0 +1,75 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {UiDialogHost} from '/src/UiDialogHost.tsx'
+import {alertDialog,chooseDialog,confirmDialog} from '/src/uiDialog.ts'
+import {handleBack} from '/src/backStack.mjs'
+const q=s=>document.querySelector(s)
+const wait=(ms=35)=>new Promise(r=>setTimeout(r,ms))
+const until=async(fn,why)=>{for(let i=0;i<100;i++){const v=fn();if(v)return v;await wait()}throw Error(why)}
+const check=(cond,why)=>{if(!cond)throw Error(why)}
+const root=createRoot(q('#app'))
+const card=()=>q('.qj-dialog-card')
+const footer=()=>q('.qj-dialog-actions')
+const field=()=>q('.ui-dialog-input input')
+const show=()=>until(card,'没有显示弹窗')
+const fill=(el,value)=>{
+ Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,value)
+ el.dispatchEvent(new Event('input',{bubbles:true}))
+}
+try{
+ document.body.classList.add('base-ui')
+ root.render(React.createElement(React.Fragment,null,
+   React.createElement('div',{id:'scroll',style:{height:240,overflowY:'auto'}},
+     React.createElement('div',{style:{height:160}}),
+     React.createElement('button',{id:'anchor'},'打开弹窗'),
+     React.createElement('div',{style:{height:450}})),
+   React.createElement(UiDialogHost)))
+ await until(()=>q('#anchor'),'入口未装载');await wait()
+ const scroll=q('#scroll')
+ scroll.scrollTop=130
+ q('#anchor').focus({preventScroll:true})
+ let answered=0
+ const first=confirmDialog({title:'删除很长的测试对象名称'.repeat(8),message:'请确认是否移除。长模型 ID：'+'A'.repeat(180),danger:true,confirmLabel:'删除'}).then(x=>{if(x)answered++;return x})
+ const second=confirmDialog({title:'第二个请求',message:'不能被第一个请求的第二次点击确认。'})
+ const initial=await show()
+ const box=initial.getBoundingClientRect(),style=getComputedStyle(initial)
+ check(Math.abs(box.width-Math.min(innerWidth*.85,360))<2&&Math.abs((box.top+box.bottom)/2-innerHeight/2)<2,'不是 85% 的居中弹窗')
+ check(style.backgroundColor==='rgb(255, 255, 255)'&&style.borderTopWidth==='1px'&&parseFloat(style.borderTopLeftRadius)>0&&style.boxShadow==='none','白底细线和小圆角不正确')
+ check(getComputedStyle(q('.qj-dialog-title')).whiteSpace==='nowrap'&&q('.qj-dialog-body').scrollWidth<=q('.qj-dialog-body').clientWidth,'标题或长 ID 撑宽')
+ const buttons=[...footer().querySelectorAll('button')],a=buttons[0].getBoundingClientRect(),b=buttons[1].getBoundingClientRect()
+ check(a.height>=44&&Math.abs(a.width-b.width)<1&&Math.abs(a.top-b.top)<1&&document.activeElement===buttons[0],'按钮没等宽同排或没有安全焦点：'+[a.width,b.width,a.height,document.activeElement?.className].join('/'))
+ const stale=buttons[1]
+ stale.click();stale.click()
+ check(await first===true&&answered===1,'确认重复调用')
+ await until(()=>card()?.ariaLabel==='第二个请求','队列没有展示第二个请求')
+ check(handleBack()&&await second===false,'旧确认误操作第二个请求或返回失效')
+ await until(()=>!card(),'返回后仍有遮罩')
+ check(document.activeElement===q('#anchor')&&scroll.scrollTop===130,'焦点或背景滚动未恢复')
+ const prompt=chooseDialog({title:'命名',message:'保存前可修改。',inputLabel:'名称',inputMode:'text',inputInitialValue:'初始名',confirmLabel:'保存'})
+ await show()
+ check(field()?.value==='初始名'&&document.activeElement===field(),'输入不是单行，或没有自动聚焦')
+ fill(field(),'  ');await until(()=>q('.ui-dialog-ok')?.disabled,'不可空的输入没有校验')
+ fill(field(),'  新分组  ');await until(()=>!q('.ui-dialog-ok')?.disabled,'有效输入未解锁')
+ document.documentElement.dataset.keyboardNative='open'
+ document.documentElement.style.setProperty('--app-keyboard-height','270px')
+ await until(()=>card()?.getBoundingClientRect().bottom<=innerHeight-270,'键盘遮住了输入弹窗')
+ field().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))
+ check(await prompt==='新分组','Enter 没提交修剪后的文本')
+ delete document.documentElement.dataset.keyboardNative
+ document.documentElement.style.removeProperty('--app-keyboard-height')
+ const empty=chooseDialog({title:'取消分组',message:'',inputLabel:'分组名称',inputMode:'text',inputAllowEmpty:true,confirmLabel:'保存'})
+ await show();q('.ui-dialog-ok').click();check(await empty==='','留空保存被当成取消')
+ const notice=alertDialog('操作完成。')
+ await show()
+ const single=footer().querySelector('button').getBoundingClientRect(),r=footer().getBoundingClientRect()
+ check(Math.abs((single.left+single.right-r.left-r.right)/2)<1,'单按钮未居中')
+ q('.qj-dialog-overlay').click()
+ await notice
+ await until(()=>!card(),'遮罩取消后弹窗未卸载')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+finally{root.unmount()}
+</script></body></html>

@@ -1,0 +1,41 @@
+<!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body class="base-ui"><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {SubscriptionAccounts} from '/src/SubscriptionAccounts.tsx'
+import {DEFAULT_THEME, themeStyle} from '/src/theme.ts'
+import {setApiBase} from '/src/apiBase.mjs'
+import {handleBack} from '/src/backStack.mjs'
+import '/src/index.css'
+const q=s=>document.querySelector(s), wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function until(read,why){for(let i=0;i<90;i++){const v=read();if(v)return v;await wait(40)}throw Error(why)}
+const check=(condition,why)=>{if(!condition)throw Error(why)}
+try{
+ for(const [key,value] of Object.entries(themeStyle(DEFAULT_THEME)))document.documentElement.style.setProperty(key,value)
+ setApiBase('https://example.test')
+ let polls=0
+ const opened=[]
+ window.open=(...args)=>{opened.push(args)}
+ window.fetch=async url=>{
+  if(String(url).endsWith('/api/oauth/device/start'))return Response.json({device_code:'fake-device',user_code:'DEMO-X1',verification_uri:'https://example.test/device',interval:2})
+  if(String(url).endsWith('/api/oauth/device/poll')){polls++;return Response.json({error:'authorization_pending'})}
+  throw Error('Unexpected provider request')
+ }
+ const root=createRoot(q('#app'))
+ root.render(React.createElement(SubscriptionAccounts,{vendors:[],setVendors:()=>{},setModelProfiles:()=>{},subscriptions:[],setSubscriptions:()=>{}}))
+ ;(await until(()=>q('[data-channel-id="grok"] button'),'缺少 Grok 登录按钮')).click()
+ const dialog=await until(()=>q('[role=dialog][aria-label="Grok 登录"]'),'未显示设备码弹窗')
+ check(dialog.classList.contains('qj-dialog-card')&&q('.device-code').textContent==='DEMO-X1','没有共用弹窗或丢失设备码')
+ check(getComputedStyle(dialog).borderTopWidth==='1px'&&getComputedStyle(dialog).boxShadow==='none'&&dialog.getBoundingClientRect().width<=innerWidth*.87,'设备码弹窗边框、阴影或宽度不正确')
+ check(dialog.contains(document.activeElement),'设备码弹窗未管理焦点')
+ q('.device-code').click()
+ check(dialog.isConnected,'点击设备码错误关闭')
+ q('.provider-dialog-proceed').click()
+ await until(()=>opened.length===2,'授权动作未保留')
+ check(opened.every(args=>args[0]==='https://example.test/device'),'打开了错误的授权链接')
+ check(handleBack(),'安卓返回没有被弹窗消费')
+ await until(()=>!dialog.isConnected,'返回后弹窗未关闭')
+ await wait(2250)
+ check(polls===0,'取消后仍发起新轮询')
+ q('#result').textContent='PASS';root.unmount()
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+</script></body></html>

@@ -3,6 +3,7 @@
 import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {WorkflowPanel} from '/src/WorkflowPanel.tsx'
+import {UiDialogHost} from '/src/UiDialogHost.tsx'
 import {saveWorkflow,readWorkflows,runWorkflow,deleteWorkflow,WORKFLOW_STORAGE_KEY} from '/src/workflows.mjs'
 import {handleBack} from '/src/backStack.mjs'
 import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
@@ -27,10 +28,10 @@ function Fixture(){
   widgets:[{assistantId:'a',id:'wa',label:'甲微件'},{assistantId:'b',id:'wb',label:'乙微件'}],workflows:rows,requestNew,
   onSave:async draft=>{const row=saveWorkflow(draft);setRows(readWorkflows());return row},
   onRun:async id=>{if(rejectTrial){rejectTrial=false;throw Error('模拟失败')}await runWorkflow({id,manual:true,execute:(_workflow,step)=>{runs.push(step.type)}});setRows(readWorkflows())},
-  onDelete:async id=>{deleteWorkflow(id);setRows(readWorkflows())},renderLegacy:()=>React.createElement('span',null,'旧任务条目')}))
+  onDelete:async id=>{deleteWorkflow(id);setRows(readWorkflows())},renderLegacy:()=>React.createElement('span',null,'旧任务条目')}),
+ React.createElement(UiDialogHost))
 }
 const root=createRoot(q('#app'))
-const oldConfirm=window.confirm
 try{
  localStorage.removeItem(WORKFLOW_STORAGE_KEY)
  root.render(React.createElement(Fixture))
@@ -67,10 +68,10 @@ try{
  await click(()=>q('.workflow-record-actions button[aria-label="立即运行"]:not(:disabled)'),'无法执行已经启用的工作流')
  await until(()=>q('.workflow-state b')?.textContent==='成功','缺少最近运行结果')
  if(runs.join('/')!=='fixed/prompt')throw Error('执行顺序错误')
- window.confirm=()=>true
  await click(()=>q('.workflow-record-actions button[aria-label="删除"]'),'没有删除操作')
+ await click(()=>q('.ui-dialog-ok'),'没有共享确认框')
  await until(()=>!q('.workflow-record')&&!readWorkflows().length,'确认后没有删除')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
-finally{window.confirm=oldConfirm;root.unmount()}
+finally{root.unmount()}
 </script></body></html>

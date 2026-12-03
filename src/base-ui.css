@@ -11,11 +11,11 @@ body.base-ui :is(.qj-preview,.qj-topbar,.qj-bottom,.qj-drawer,.qj-page,
 .settings-screen,.settings-detail,.vendor-center,.vendor-kelivo-page,
 .vendor-kelivo-detail,.worldbook-panel,
 .tool-dashboard,.memory-panel,.model-sheet,.memory-sheet,.widget-sheet,
-.setup-sheet,.ui-dialog,.web-browser,.web-browser-head,.web-browser-foot) {
+.web-browser,.web-browser-head,.web-browser-foot) {
   background-color:var(--bg-surface) !important;
 }
-body.base-ui :is(.qj-topbar,.qj-bottom,.setup-scrim,.memory-sheet-scrim,
-.widget-sheet-scrim,.web-browser-scrim,.ui-dialog-scrim) {
+body.base-ui :is(.qj-topbar,.qj-bottom,.memory-sheet-scrim,
+.widget-sheet-scrim,.web-browser-scrim) {
   backdrop-filter:none !important; -webkit-backdrop-filter:none !important;
 }
 /* 组件容器只保留底部分隔线，输入控件与用户内容不受此规则影响。 */
@@ -23,8 +23,8 @@ body.base-ui :is(.tool-dash-stats>div,.tool-dash-filters,.tool-dash-empty,
 .tool-dash-skeleton,.tool-dash-item,.tool-dash-approvals,
 .tool-dash-approval,.tool-dash-policy,
 .room-widgets-empty,.widget-ledger-total span,.backup-warning,
-.setup-row,.memory-create-fold,.vendor-key-manager-stats>div,
-.vendor-key-manager-row,.vendor-key-add-card,.vendor-group-prompt,
+.memory-create-fold,.vendor-key-manager-stats>div,
+.vendor-key-manager-row,.vendor-key-add-card,
 .vendor-config-more-head,.vendor-model-cards,.vendor-selected-models,
 .vendor-available-models,.theme-page .beautify-list) {
   background:var(--bg-surface) !important; border:0 !important;
@@ -37,7 +37,7 @@ body.base-ui :is(.tool-dash-stats .stat-running,.tool-dash-stats .stat-success,
 .room-widget-card.type-checklist .room-widget-icon,.room-widget-card.type-note .room-widget-icon,
 .memory-sheet-badge,.memory-sheet-badge.candidate,.memory-sheet-badge.active,
 .memory-sheet-badge.rejected) { background:var(--bg-surface) !important; }
-body.base-ui :is(.model-sheet,.memory-sheet,.widget-sheet,.setup-sheet,.web-browser,
+body.base-ui :is(.model-sheet,.memory-sheet,.widget-sheet,.web-browser,
 .qj-tool-tray) {
   border-radius:0 !important; border:0 !important; background:var(--bg-surface) !important;
 }
@@ -184,7 +184,7 @@ body.base-ui .qj-settings-page .tool-dash-chip.active { font-weight:700; text-de
 body.base-ui .qj-settings-page :is(.world-editor-grid,.world-editor-main,.world-editor-side) { gap:8px; }
 
 /* 默认态统一控件，用户启用美化包后继续由主题变量接管。 */
-body.base-ui :is(.qj-settings-page,.model-edit-page,.emoji-picker,.model-sheet,.memory-sheet,.widget-sheet,.setup-sheet,.ui-dialog,.web-browser) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),select,.soft-select-trigger):not(:is(.vendor-kelivo-sheet-search input,.media-model-entry input,.media-model-entry .soft-select-trigger)) {
+body.base-ui :is(.qj-settings-page,.model-edit-page,.emoji-picker,.model-sheet,.memory-sheet,.widget-sheet,.web-browser) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),select,.soft-select-trigger):not(:is(.vendor-kelivo-sheet-search input,.media-model-entry input,.media-model-entry .soft-select-trigger)) {
   box-sizing:border-box !important; min-height:var(--ui-control-height) !important; height:auto !important; border:var(--border-width) var(--border-style) var(--ui-line) !important;
   border-radius:var(--ui-radius) !important; background:var(--bg-surface) !important; color:var(--ui-ink) !important; box-shadow:none !important;
 }
@@ -192,22 +192,22 @@ body.base-ui .qj-settings-page :is(.vendor-kelivo-search input,.vendor-kelivo-sh
 body.base-ui .model-sheet #model-sheet-search-input {
   min-height:0 !important; height:auto !important; border:0 !important; background:transparent !important;
 }
-body.base-ui :is(.qj-settings-page,.model-edit-page,.model-sheet,.memory-sheet,.widget-sheet,.setup-sheet,.ui-dialog) textarea:not(.ui-dialog-input textarea) {
+body.base-ui :is(.qj-settings-page,.model-edit-page,.model-sheet,.memory-sheet,.widget-sheet) textarea:not(.ui-dialog-input textarea) {
   border:var(--border-width) var(--border-style) var(--ui-line) !important; border-radius:var(--ui-radius) !important;
   background:var(--bg-surface) !important; color:var(--ui-ink) !important; box-shadow:none !important;
 }
 body.base-ui :is(.backup-save,.backup-file-restore,.backup-restore,.settings-form>button,.world-save-actions button:first-child,
-.memory-auto-run,.tool-dash-run-start,.tool-dash-approve,.setup-row button,.memory-sheet-ok,.vendor-submit,.web-browser-inapp,.account-login-btn,
+.memory-auto-run,.tool-dash-run-start,.tool-dash-approve,.memory-sheet-ok,.vendor-submit,.web-browser-inapp,.account-login-btn,
 .resource-form button[type=submit],.vendor-import-actions .primary) {
   min-height:var(--ui-control-height) !important; height:auto !important; padding:5px 10px !important;
   border:var(--border-width) var(--border-style) var(--ui-line) !important; border-radius:var(--ui-radius) !important;
   background:var(--bg-surface) !important; color:var(--ui-ink) !important; box-shadow:none !important;
 }
 body.base-ui :is(.backup-file-delete,.worldbook-back,
-.setup-later,.memory-sheet-danger,.memory-sheet-muted,.web-browser-external,.web-browser-close,.account-row-links button,.account-row-menu button,.tool-dash-reject,.theme-fontctl-foot button) {
+.memory-sheet-danger,.memory-sheet-muted,.web-browser-external,.web-browser-close,.account-row-links button,.account-row-menu button,.tool-dash-reject,.theme-fontctl-foot button) {
   border:0 !important; background:transparent !important; color:var(--ui-ink) !important; box-shadow:none !important;
 }
-body.base-ui :is(.ui-dialog,.model-sheet,.memory-sheet,.widget-sheet,.setup-sheet,.web-browser) { box-shadow:none !important; }
+body.base-ui :is(.model-sheet,.memory-sheet,.widget-sheet,.web-browser) { box-shadow:none !important; }
 body.base-ui .model-sheet-search { height:var(--ui-control-height); border-color:var(--ui-line); border-radius:var(--ui-radius); }
 body.base-ui .model-sheet-pick { padding:6px 2px; }
 body.base-ui #subscription-accounts .account-row { min-height:var(--ui-row-height); padding:6px 2px; }
@@ -219,13 +219,13 @@ body.base-ui :is(.theme-setting-tabs button.active,
   border:0 !important; border-bottom:var(--tab-indicator-width) var(--border-style) var(--ui-selection) !important; border-radius:0 !important;
   background:transparent !important; color:var(--ui-ink) !important; font-weight:700 !important; box-shadow:none !important;
 }
-body.base-ui :is(.qj-settings-page,.model-edit-page,.ui-dialog,.model-sheet,.memory-sheet,.widget-sheet,.setup-sheet) :focus-visible:not(input[type=checkbox]):not(.ap-tab):not(.qj-settings-tabs button):not(:is(.vendor-kelivo-sheet-search input,.media-model-entry input,.ui-dialog-input textarea)) {
+body.base-ui :is(.qj-settings-page,.model-edit-page,.model-sheet,.memory-sheet,.widget-sheet) :focus-visible:not(input[type=checkbox]):not(.ap-tab):not(.qj-settings-tabs button):not(:is(.vendor-kelivo-sheet-search input,.media-model-entry input,.ui-dialog-input textarea)) {
   outline:2px solid #777 !important; outline-offset:2px;
 }
-body.base-ui :is(.qj-settings-page,.ui-dialog,.model-sheet,.memory-sheet,.widget-sheet,.setup-sheet) :is(.route-item,.app-lock-row,.world-editor,.vendor-card) {
+body.base-ui :is(.qj-settings-page,.model-sheet,.memory-sheet,.widget-sheet) :is(.route-item,.app-lock-row,.world-editor,.vendor-card) {
   border-color:var(--ui-line) !important; box-shadow:none !important;
 }
-body.base-ui :is(.qj-settings-page,.ui-dialog,.model-sheet) :is(.route-item) {
+body.base-ui :is(.qj-settings-page,.model-sheet) :is(.route-item) {
   border-width:1px !important; border-style:solid !important; border-radius:var(--ui-radius) !important; background:var(--bg-surface) !important;
 }
 body.base-ui .qj-send { background:var(--bg-surface) !important; color:var(--text-primary) !important; border:var(--border-width) var(--border-style) var(--ui-line) !important; }

@@ -1,0 +1,91 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body>
+<div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {phoneLayoutKey} from '/src/phoneGrid.mjs'
+
+const q=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function until(fn,message){for(let i=0;i<160;i++){const result=fn();if(result)return result;await wait(30)}throw Error(message)}
+const click=async (fn,label)=>{(await until(fn,label)).click();await wait(40)}
+const button=(selector,text)=>all(selector).find(b=>b.textContent.trim()===text)
+const check=(ok,message)=>{if(!ok)throw Error(message)}
+const dialog=label=>q('.ui-dialog[role="dialog"][aria-label="'+label+'"]')
+const labelled=label=>q('button[aria-label="'+label+'"]')
+const row=text=>all('.qj-message').find(node=>node.textContent.includes(text))
+const at='2026-11-24T12:00:00Z', owner='assistant-yanweixi', other='assistant-yanshuo'
+const widget={name:'五子棋',type:'application/x-qijian-widget',size:0,widgetId:'fixture-board'}
+const msg=(id,content,attachments)=>({id,content,role:'assistant',at,attachments})
+const chats={
+ [owner]:[{id:'chat-owner',title:'用来验收的会话',updatedAt:at,messages:[msg('destroy','第一条验收消息'),msg('keep','确认后仍然保留'),msg('widget','附带微件的消息',[widget])]},
+          {id:'secondary',title:'另一个会话',updatedAt:'2026-11-23T12:00:00Z',messages:[msg('destroy','另一会话同编号的验收消息')]}],
+ [other]:[{id:'chat-other',title:'另一位助手的会话',updatedAt:at,messages:[msg('destroy','另一位助手同编号的验收消息')]}],
+}
+try{
+ const seed={
+  'ai-home.assistants':[{id:owner,name:'阿晏'},{id:other,name:'小朔'}],
+  'ai-home.conversations':chats,
+  'ai-home.activeConversationIds':{[owner]:'chat-owner',[other]:'chat-other'},
+  [phoneLayoutKey(owner)]:{schemaVersion:1,kind:'desktop',items:[{id:'fixture-board',type:'custom',size:'2×2',x:0,y:0,hidden:false,state:{title:'五子棋',game:'gomoku'}}]},
+ }
+ for(const [key,value] of Object.entries(seed))localStorage.setItem(key,JSON.stringify(value))
+ const originalConfirm=window.confirm
+ window.confirm=()=>{throw Error('业务操作使用了系统确认框')}
+ const root=createRoot(q('#app'));root.render(React.createElement(App))
+ await click(()=>q('.qj-home-chat-entry'),'进入聊天')
+ const first=await until(()=>row('第一条验收消息'),'没有验收消息')
+ // Real message-menu entry, then the shared multi-select confirmation.
+ first.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
+ await click(()=>labelled('多选消息'),'没有多选入口')
+ await click(()=>row('附带微件')?.querySelector('input[type=checkbox]'),'没有微件消息复选框')
+ const selectedDelete=()=>button('.qj-select-bar button','删除')
+ await click(selectedDelete,'没有删除所选入口')
+ let confirm=await until(()=>dialog('删除消息'),'删除所选未经过共享弹窗')
+ check(confirm.textContent.includes('2 条')&&document.activeElement===confirm.querySelector('.ui-dialog-cancel'),'危险操作应显示条数并聚焦取消')
+ confirm.querySelector('.ui-dialog-cancel').click()
+ await until(()=>!dialog('删除消息'),'共享弹窗未关闭')
+ check(row('第一条验收消息')&&row('附带微件'),'取消影响了聊天记录')
+ const deleteButton=await until(selectedDelete,'取消后失去原有多选')
+ deleteButton.click();deleteButton.click()
+ confirm=await until(()=>dialog('删除消息'),'确认无法再次打开')
+ confirm.querySelector('.ui-dialog-ok').click()
+ await until(()=>!row('第一条验收消息')&&!row('附带微件'),'确认没有精确删除所选消息')
+ check(!dialog('删除消息'),'快速连按排入了第二个确认框')
+ check(row('确认后仍然保留'),'删除影响未选消息')
+ await click(()=>labelled('打开小手机'),'小手机')
+ await until(()=>q('.phone-app-icon[aria-label="五子棋"]'),'删除聊天中的微件消息不应移除桌面程序')
+ await click(()=>labelled('返回'),'返回聊天')
+
+ await click(()=>labelled('打开侧边栏'),'会话侧边栏')
+ await click(()=>labelled('会话操作 用来验收的会话'),'会话菜单')
+ await click(()=>button('.qj-conversation-menu button','删除'),'删除会话菜单项')
+ confirm=await until(()=>dialog('删除会话'),'删除会话未经过共享弹窗')
+ check(confirm.textContent.includes('用来验收的会话')&&confirm.querySelector('textarea')?.maxLength===120,'本地删除未展示正确会话或脱敏输入')
+ check(confirm.querySelector('.ui-dialog-alternative')?.disabled,'空引文可误提交')
+ confirm.querySelector('.ui-dialog-cancel').click()
+ await until(()=>!dialog('删除会话'),'会话确认取消未关闭')
+ check(all('.qj-drawer-conv-title').some(el=>el.textContent==='用来验收的会话'),'取消误删会话')
+ await click(()=>labelled('会话操作 用来验收的会话'),'再次打开会话菜单')
+ await click(()=>button('.qj-conversation-menu button','删除'),'再次删除会话')
+ confirm=await until(()=>dialog('删除会话'),'缺少会话确认')
+ confirm.querySelector('.ui-dialog-ok').click()
+ await until(()=>!all('.qj-drawer-conv-title').some(el=>el.textContent==='用来验收的会话'),'没有删除指定会话')
+ await click(()=>button('.qj-drawer-conv-title','另一个会话'),'另一会话未保留')
+ await until(()=>row('另一会话同编号'),'删除串到同助手另一会话')
+ await click(()=>labelled('删除消息'),'另一会话的删除按钮')
+ confirm=await until(()=>dialog('删除消息'),'单条删除未经过共享弹窗')
+ // Simulate an external scope change while an old confirmation is pending.
+ await click(()=>labelled('切换助手'),'切换助手')
+ await until(()=>row('另一位助手同编号'),'未切到另一助手')
+ confirm.querySelector('.ui-dialog-ok').click()
+ await until(()=>!dialog('删除消息'),'过期确认未关闭')
+ check(row('另一位助手同编号'),'过期确认错误删除了另一助手的消息')
+ await click(()=>labelled('切换助手'),'切回原助手')
+ await until(()=>row('另一会话同编号'),'离开会话后的过期确认仍然删除了消息')
+ window.confirm=originalConfirm
+ q('#result').textContent='PASS';root.unmount()
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+</script></body></html>

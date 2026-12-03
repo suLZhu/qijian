@@ -72,7 +72,7 @@ try{
   assert(!await page.$('.qj-home-shortcuts'))
   await click(label('打开侧边栏'))
   assert(!await page.$('.qj-drawer-title'))
-  assert(!await page.$('.qj-drawer-settings'))
+  assert(await page.$('.qj-drawer-footer .qj-drawer-settings'),'fixed settings entry missing')
   await page.mouse.click(347,400)
   await page.waitForSelector('.qj-drawer',{hidden:true})
   await click('.qj-home-chat-entry')

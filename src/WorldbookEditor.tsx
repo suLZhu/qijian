@@ -54,11 +54,22 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  const searchText=query.trim().toLocaleLowerCase()
  const visible=entries.map(raw=>normalize(raw,fallbackPerson,people)).filter(e=>!searchText||
    (e.title+' '+e.keywords+' '+e.content).toLocaleLowerCase().includes(searchText))
+ const deleting=useRef(new Set<string>())
  const remove=async(id:string)=>{
-   if(await confirmDialog({title:'删除世界书条目',message:'删除这条世界书条目？',confirmLabel:'删除',danger:true})){
-     onChange(entriesRef.current.filter(entry=>entry.id!==id))
-   }
+   if(deleting.current.has(id))return
+   deleting.current.add(id)
+   try{
+     if(await confirmDialog({title:'删除世界书条目',message:'删除这条世界书条目？',confirmLabel:'删除',danger:true})){
+       const current=entriesRef.current
+       if(current.some(entry=>entry.id===id)){
+         const next=current.filter(entry=>entry.id!==id)
+         entriesRef.current=next
+         onChange(next)
+       }
+     }
+   }finally{deleting.current.delete(id)}
  }
+
  return <div className="tool-panel worldbook-panel">
  <div className="worldbook-list-page" hidden={showForm}>
    <div className="worldbook-title-row">

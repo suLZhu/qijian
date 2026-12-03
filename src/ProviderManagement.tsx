@@ -3,7 +3,8 @@ import './ProviderManagement.css'
 import { lazy, useEffect,useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { IconActivity, IconCheckCheck, IconChat, IconClock, IconMemory, IconSparkles, IconPlus, IconChevronRight, IconChevronDown, IconChevronUp, IconClose, IconTrash, IconEye, IconEyeOff, IconArrowUp, IconArrowDown, IconSearch, IconMinus, IconCheck, IconRefresh, IconGrid, IconMore, IconStar, type IconComponent } from './icons'
 import { apiFetch } from './apiBase.mjs'
-import { confirmDialog } from './uiDialog'
+import { chooseDialog, confirmDialog } from './uiDialog'
+import { ProviderDialog } from './ProviderDialog'
 import { pushBackHandler } from './backStack.mjs'
 import { SoftSelect } from './SoftSelect'
 import { ModelChips } from './ModelChips'
@@ -112,14 +113,10 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   const [sortMode,setSortMode]=useState(false)
   const [selectMode,setSelectMode]=useState(false)
   const [selectedVendors,setSelectedVendors]=useState<string[]>([])
-  const [groupPrompt,setGroupPrompt]=useState(false)
-  const [groupDraft,setGroupDraft]=useState('')
   const [remoteModels,setRemoteModels]=useState<Record<string,string[]>>({})
   const [listStates,setListStates]=useState<Record<string,{loading:boolean;error:string}>>({})
   const modelListRequests=useRef(new Map<string,symbol>())
   const listState=listStates[activeId]??{loading:false,error:''}
-  const [customModelOpen,setCustomModelOpen]=useState(false)
-  const [modelDraft,setModelDraft]=useState('')
   const [detailDraft,setDetailDraft]=useState<Partial<DetailDraft>>({})
   const [detailNotice,setDetailNotice]=useState<{text:string;field?:'name'|'endpoint';error?:boolean}>({text:''})
   const updateDetail=<K extends keyof DetailDraft,>(field:K,value:DetailDraft[K])=>{
@@ -241,7 +238,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     if(!ok)return
     invalidateModelList(v.id);commit(currentVendors.current.filter(x=>x.id!==v.id));backToList()
   }
-  const resetEditUI=()=>{setDetailDraft({});setDetailNotice({text:''});setSpecTarget('');setAddedGroupOpen({});setSortMode(false);setSelectMode(false);setSelectedVendors([]);setGroupPrompt(false);setGroupDraft('');setCapTest(null);setPickerOpen(false);setModelSheetQuery('');setModelSheetOpen(false);setSheetGroupOpen({});setBatchIds([]);setModelSelectMode(false);setKeyDraftRole('backup');setCustomModelOpen(false);setModelDraft('');setShowKey(false);setShowBackupKeys(false);setKeyDraft({label:'',value:''});setAddTab('openai');setNewKeyVisible(false);setNewEnabled(true);setNewResponseApi(false)}
+  const resetEditUI=()=>{setDetailDraft({});setDetailNotice({text:''});setSpecTarget('');setAddedGroupOpen({});setSortMode(false);setSelectMode(false);setSelectedVendors([]);setCapTest(null);setPickerOpen(false);setModelSheetQuery('');setModelSheetOpen(false);setSheetGroupOpen({});setBatchIds([]);setModelSelectMode(false);setKeyDraftRole('backup');setShowKey(false);setShowBackupKeys(false);setKeyDraft({label:'',value:''});setAddTab('openai');setNewKeyVisible(false);setNewEnabled(true);setNewResponseApi(false)}
   // 返回列表：清掉详情页的临时 UI 状态，页面由 section 决定。
   const backToList=()=>{resetEditUI();onSection('vendor')}
   const openVendorPage=(id:string)=>{setTab('config');resetEditUI();setShowBackupKeys((vendors.find(v=>v.id===id)?.keys.length||0)>1);onSection('vendor:'+id)}
@@ -386,7 +383,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   }
   const isList=!showNew&&!showChoice&&!showSubscription&&!showAggregate&&!active
   useLayoutEffect(()=>{
-    if ((!showNew&&!showChoice&&!showSubscription&&!showAggregate&&!active)||modelSheetOpen||importOpen||specTarget||capTest||groupPrompt||customModelOpen||modelSelectMode||selectMode||sortMode) return
+    if (showChoice||(!showNew&&!showSubscription&&!showAggregate&&!active)||modelSheetOpen||importOpen||specTarget||capTest||modelSelectMode||selectMode||sortMode) return
     return pushBackHandler(()=>{
       if(showNew) onSection('vendor:choose')
       else if(showSubscription) onSection(subscriptionOrigin.current)
@@ -395,19 +392,16 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
       else backToList()
       return true
     })
-  },[section,modelSheetOpen,importOpen,specTarget,capTest,groupPrompt,customModelOpen,modelSelectMode,selectMode,sortMode])
+  },[section,modelSheetOpen,importOpen,specTarget,capTest,modelSelectMode,selectMode,sortMode])
   useEffect(()=>{
-    if(!capTest&&!groupPrompt&&!customModelOpen&&!modelSelectMode&&!selectMode&&!sortMode)return
+    if(!modelSelectMode&&!selectMode&&!sortMode)return
     return pushBackHandler(()=>{
-      if(capTest)setCapTest(null)
-      else if(groupPrompt)setGroupPrompt(false)
-      else if(customModelOpen)setCustomModelOpen(false)
-      else if(modelSelectMode){setModelSelectMode(false);setBatchIds([])}
+      if(modelSelectMode){setModelSelectMode(false);setBatchIds([])}
       else if(selectMode){setSelectMode(false);setSelectedVendors([])}
       else setSortMode(false)
       return true
     })
-  },[capTest,groupPrompt,customModelOpen,modelSelectMode,selectMode,sortMode])
+  },[modelSelectMode,selectMode,sortMode])
   useEffect(()=>isList&&vendorSearchOpen?pushBackHandler(()=>{closeVendorSearch();return true}):undefined,[isList,vendorSearchOpen])
   const actionHost=document.getElementById('vendor-detail-top-actions')
   const detailActions=active?<div className="vendor-detail-top-actions">
@@ -480,7 +474,15 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
       {!vendors.some(v=>{const q=vendorQuery.trim().toLowerCase();return !q||v.name.toLowerCase().includes(q)||(v.group||'').toLowerCase().includes(q)})&&<p className="muted vendor-kelivo-empty-hint">没有匹配的供应商</p>}
       {selectMode&&<div className="vendor-kelivo-batchbar vendor-select-bar">
         <button type="button" onClick={()=>setSelectedVendors(selectedVendors.length===vendors.length?[]:vendors.map(v=>v.id))}>{selectedVendors.length===vendors.length?'全不选':'全选'}</button>
-        <button type="button" disabled={!selectedVendors.length} onClick={()=>{setGroupPrompt(true);setGroupDraft('')}}>分组</button>
+        <button type="button" disabled={!selectedVendors.length} onClick={()=>{
+          const selected = new Set(selectedVendors)
+          void chooseDialog({title:'供应商分组',message:'留空可移到未分组。',inputLabel:'新分组名称',inputMode:'text',inputAllowEmpty:true,confirmLabel:'保存'})
+            .then(name=>{
+              if(typeof name!=='string')return
+              commit(vendors.map(v=>selected.has(v.id)?{...v,group:name}:v))
+              setSelectedVendors([]);setSelectMode(false)
+            })
+        }}>分组</button>
         <button type="button" className="danger" disabled={!selectedVendors.length} onClick={()=>{
           const selected=selectedVendors.filter(id=>{const vendor=vendors.find(v=>v.id===id);return vendor&&!vendor.subscription&&!vendor.subscriptionChannel&&!vendor.subscriptionAccountId})
           if(!selected.length)return
@@ -491,25 +493,13 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
           })
         }}>删除</button>
       </div>}
-      {groupPrompt&&<div className="vendor-group-prompt">
-        <input aria-label="新分组名称" value={groupDraft} placeholder="分组名称，留空表示未分组" onChange={e=>setGroupDraft(e.target.value)}/>
-        <button type="button" onClick={()=>{
-          const name=groupDraft.trim()
-          commit(vendors.map(v=>selectedVendors.includes(v.id)?{...v,group:name}:v))
-          setGroupPrompt(false);setGroupDraft('');setSelectedVendors([]);setSelectMode(false)
-        }}>确定</button>
-        <button type="button" onClick={()=>setGroupPrompt(false)}>取消</button>
-      </div>}
-
     </>}
 
-    {showChoice&&<div className="vendor-kelivo-sheet-overlay" role="presentation" onClick={backToList}>
-      <section className="vendor-kelivo-sheet vendor-add-choice" role="dialog" aria-modal="true" aria-label="添加供应商" onClick={e=>e.stopPropagation()}>
-        <header className="vendor-add-head"><button type="button" aria-label="关闭" onClick={backToList}><IconClose size={15}/></button><b>添加供应商</b><span aria-hidden="true"/></header>
+    {showChoice&&<ProviderDialog title="添加供应商" className="vendor-add-choice" onDismiss={backToList}>
         <button type="button" className="qj-row" onClick={()=>{setAddTab('openai');setNewName('OpenAI 兼容');setNewEndpoint('');setNewApiPath('');setNewKey('');setNewMultiKey(false);setNewExtraKeys([]);setNewGatewayError('');onSection('vendor:add')}}><span>API 供应商</span><small>中转或国内模型接口</small><i><IconChevronRight size={15}/></i></button>
         <button type="button" className="qj-row" onClick={()=>{setAddTab('antigravity');setNewName(ANTIGRAVITY_GATEWAY_NAME);setNewEndpoint('');setNewApiPath('');setNewKey('');setNewMultiKey(false);setNewExtraKeys([]);setNewResponseApi(false);setNewGatewayError('');onSection('vendor:add')}}><span>{ANTIGRAVITY_GATEWAY_NAME}</span><small>连接你自己的 OpenAI 兼容反代</small><i><IconChevronRight size={15}/></i></button>
-      </section>
-    </div>}
+        <div className="qj-dialog-actions"><button type="button" className="provider-dialog-cancel" aria-label="关闭" onClick={backToList}>取消</button></div>
+    </ProviderDialog>}
     {showSubscription&&<section className="vendor-subscription-page">{subscriptionPage}</section>}
     {showAggregate&&<section className="vendor-aggregate-page">{aggregatePage}</section>}
 
@@ -705,12 +695,13 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
             <button type="button" aria-label="退出多选" title="退出多选" onClick={()=>{setModelSelectMode(false);setBatchIds([])}}><IconClose size={15}/></button>
           </div>:<div className="vendor-kelivo-floating-actions">
             <button type="button" aria-label="获取模型列表" title="获取模型列表" onClick={()=>{setModelSheetQuery('');setModelSheetOpen(true);if(!remoteIds.length)void fetchRemote(active)}}><IconGrid size={15}/></button>
-            <button type="button" aria-label="手动添加模型" title="手动添加模型" onClick={()=>setCustomModelOpen(v=>!v)}><IconPlus size={15}/></button>
+            <button type="button" aria-label="手动添加模型" title="手动添加模型" onClick={()=>{
+              void chooseDialog({title:'手动添加模型',message:'填写供应商返回的模型 ID。',inputLabel:'手动添加模型 ID',inputMode:'text',inputMaxLength:512,confirmLabel:'添加'})
+                .then(id=>{if(typeof id==='string'&&id)pickModel(active.id,id)})
+            }}><IconPlus size={15}/></button>
           </div>}
         </div>
-        {capTest&&<div className="vendor-cap-layer" role="presentation" onClick={()=>setCapTest(null)}>
-          <section className="vendor-cap-card" role="dialog" aria-label="模型测试" onClick={e=>e.stopPropagation()}>
-            <header className="vendor-cap-head"><b>模型测试</b><button type="button" aria-label="关闭测试" onClick={()=>setCapTest(null)}><IconClose size={15}/></button></header>
+        {capTest&&<ProviderDialog title="模型测试" className="vendor-cap-card" onDismiss={()=>setCapTest(null)}>
             {capTest.models.map(id=>{
               const res=capTest.results[id]||{}
               const done=CAP_ROWS.every(([k])=>res[k]&&res[k]!.state!=='run')
@@ -726,9 +717,8 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
                 })}
               </div>
             })}
-          </section>
-        </div>}
-        {customModelOpen&&<div className="vendor-kelivo-custom"><input aria-label="手动添加模型 ID" value={modelDraft} placeholder="输入模型 ID" onChange={e=>setModelDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&modelDraft.trim()){pickModel(active.id,modelDraft.trim());setModelDraft('');setCustomModelOpen(false)}}}/><button type="button" onClick={()=>{if(!modelDraft.trim())return;pickModel(active.id,modelDraft.trim());setModelDraft('');setCustomModelOpen(false)}}>添加</button><button type="button" onClick={()=>setCustomModelOpen(false)}>取消</button></div>}
+          <div className="qj-dialog-actions"><button type="button" className="provider-dialog-cancel" aria-label="关闭测试" onClick={()=>setCapTest(null)}>关闭</button></div>
+        </ProviderDialog>}
         {modelSheetOpen&&<div className="vendor-kelivo-sheet-overlay" role="presentation" onClick={()=>setModelSheetOpen(false)}>
           <section className="vendor-kelivo-sheet vendor-model-select-sheet" role="dialog" aria-modal="true" aria-label={'从 '+active.name+' 添加模型'} onClick={e=>e.stopPropagation()}>
             <div className="vendor-kelivo-sheet-grip"/>

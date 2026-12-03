@@ -8,7 +8,21 @@ import android.content.ContentValues;
 import android.database.Cursor;
 import android.os.Environment;
 import android.provider.MediaStore;
-import android.app.AlertDialog;
+import android.app.Dialog;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import android.app.DownloadManager;
 import android.app.NotificationManager;
 import android.content.BroadcastReceiver;
@@ -49,6 +63,7 @@ final class SystemBridge {
     private static final int REQ_NOTIFICATIONS = 4401;
     private final MainActivity activity;
     private String pendingUpdateUrl;
+    private Dialog activeUpdateDialog;
     private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicBoolean> pendingModelRequests = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.concurrent.ConcurrentHashMap<String, java.net.HttpURLConnection> streams = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -723,16 +738,128 @@ final class SystemBridge {
                     activity.runOnUiThread(() -> android.widget.Toast.makeText(ctx(), "已是最新版本（" + current + "）", android.widget.Toast.LENGTH_SHORT).show());
                     return;
                 }
-                activity.runOnUiThread(() -> new AlertDialog.Builder(activity)
-                    .setTitle("发现新版本 " + (name.isEmpty() ? String.valueOf(latest) : name))
-                    .setMessage(notes.isEmpty() ? "是否下载并安装？" : notes)
-                    .setPositiveButton("更新", (d, w) -> prepareUpdateBackup(apkUrl))
-                    .setNegativeButton("稍后", null)
-                    .show());
+                activity.runOnUiThread(() -> showUpdateDialog(
+                    "发现新版本 " + (name.isEmpty() ? String.valueOf(latest) : name),
+                    notes.isEmpty() ? "是否下载并安装？" : notes, apkUrl));
             } catch (Exception e) {
                 activity.runOnUiThread(() -> android.widget.Toast.makeText(ctx(), "检查更新失败：" + e.getMessage(), android.widget.Toast.LENGTH_LONG).show());
             }
         }).start();
+    }
+
+    private int dialogSize(int id) { return activity.getResources().getDimensionPixelSize(id); }
+
+    private int dialogColor(int id) { return ContextCompat.getColor(activity, id); }
+
+    private GradientDrawable dialogOutline(int stroke) {
+        GradientDrawable outline = new GradientDrawable();
+        outline.setColor(dialogColor(R.color.qijian_dialog_surface));
+        outline.setStroke(dialogSize(R.dimen.qijian_dialog_line), dialogColor(stroke));
+        outline.setCornerRadius(dialogSize(R.dimen.qijian_dialog_radius));
+        return outline;
+    }
+
+    private Button updateDialogButton(String text, boolean primary) {
+        Button button = new Button(activity);
+        button.setText(text);
+        button.setAllCaps(false);
+        button.setSingleLine(true);
+        button.setTextColor(dialogColor(R.color.qijian_dialog_text));
+        button.setTextSize(TypedValue.COMPLEX_UNIT_PX, dialogSize(R.dimen.qijian_dialog_caption_size));
+        if (primary) button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setMinHeight(dialogSize(R.dimen.qijian_dialog_action_height));
+        button.setMinimumHeight(dialogSize(R.dimen.qijian_dialog_action_height));
+        button.setPadding(0, 0, 0, 0);
+        button.setStateListAnimator(null);
+        button.setBackground(dialogOutline(primary ? R.color.qijian_dialog_muted : R.color.qijian_dialog_border));
+        return button;
+    }
+
+    // App-owned confirmation only. Android's permission and installer prompts
+    // remain OS-controlled; backup and download still use their original path.
+    private void showUpdateDialog(String titleText, String notes, String apkUrl) {
+        if (activity.isFinishing() || activity.isDestroyed() || activeUpdateDialog != null) return;
+        synchronized (this) { if (pendingUpdateUrl != null) return; }
+        final int wrap = ViewGroup.LayoutParams.WRAP_CONTENT;
+        final int match = ViewGroup.LayoutParams.MATCH_PARENT;
+        final int padding = dialogSize(R.dimen.qijian_dialog_padding);
+        final int gap = dialogSize(R.dimen.qijian_dialog_gap);
+        final int bodySize = dialogSize(R.dimen.qijian_dialog_caption_size);
+        final Dialog dialog = new Dialog(activity);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setCancelable(true);
+        dialog.setCanceledOnTouchOutside(true);
+        final LinearLayout content = new LinearLayout(activity);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(padding, padding, padding, padding);
+        content.setBackground(dialogOutline(R.color.qijian_dialog_border));
+
+        TextView title = new TextView(activity);
+        title.setText(titleText);
+        title.setTextColor(dialogColor(R.color.qijian_dialog_text));
+        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, dialogSize(R.dimen.qijian_dialog_title_size));
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        content.addView(title, new LinearLayout.LayoutParams(match, wrap));
+
+        TextView body = new TextView(activity);
+        body.setText(notes);
+        body.setTextColor(dialogColor(R.color.qijian_dialog_muted));
+        body.setTextSize(TypedValue.COMPLEX_UNIT_PX, bodySize);
+        body.setHorizontallyScrolling(false);
+        ScrollView details = new ScrollView(activity) {
+            @Override protected void onMeasure(int width, int height) {
+                // Small messages wrap tightly; full release notes remain readable by scrolling.
+                final int max = bodySize * 6;
+                final int available = MeasureSpec.getMode(height) == MeasureSpec.UNSPECIFIED
+                        ? max : Math.min(max, MeasureSpec.getSize(height));
+                super.onMeasure(width, MeasureSpec.makeMeasureSpec(available, MeasureSpec.AT_MOST));
+            }
+        };
+        details.addView(body, new ScrollView.LayoutParams(match, wrap));
+        LinearLayout.LayoutParams bodyLayout = new LinearLayout.LayoutParams(match, wrap);
+        bodyLayout.topMargin = gap;
+        content.addView(details, bodyLayout);
+
+        LinearLayout actions = new LinearLayout(activity);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        Button cancel = updateDialogButton("稍后", false);
+        Button update = updateDialogButton("更新", true);
+        actions.addView(cancel, new LinearLayout.LayoutParams(0, wrap, 1f));
+        LinearLayout.LayoutParams updateLayout = new LinearLayout.LayoutParams(0, wrap, 1f);
+        updateLayout.leftMargin = gap;
+        actions.addView(update, updateLayout);
+        LinearLayout.LayoutParams actionsLayout = new LinearLayout.LayoutParams(match, wrap);
+        actionsLayout.topMargin = gap;
+        content.addView(actions, actionsLayout);
+
+        cancel.setOnClickListener(view -> dialog.dismiss());
+        update.setOnClickListener(view -> {
+            if (activeUpdateDialog != dialog || !update.isEnabled()) return;
+            update.setEnabled(false);
+            dialog.dismiss();
+            prepareUpdateBackup(apkUrl);
+        });
+        dialog.setOnDismissListener(ignored -> { if (activeUpdateDialog == dialog) activeUpdateDialog = null; });
+        dialog.setContentView(content);
+        activeUpdateDialog = dialog;
+        dialog.show();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.getDecorView().setElevation(0);
+            window.setGravity(Gravity.CENTER);
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            WindowManager.LayoutParams windowLayout = window.getAttributes();
+            windowLayout.width = Math.min(dialogSize(R.dimen.qijian_dialog_max_width),
+                    Math.round(activity.getResources().getDisplayMetrics().widthPixels * .85f));
+            windowLayout.height = wrap;
+            windowLayout.dimAmount = .32f;
+            window.setAttributes(windowLayout);
+        }
     }
 
     // 用户确认后先让现有 Web 数据层生成备份；备份失败或前端不可用都不启动下载。

@@ -42,3 +42,16 @@
 }
 .vendor-center .vendor-detail-config-notice{margin:var(--space-1) 0 0;font-size:var(--type-caption);color:var(--text-secondary)}
 .vendor-center .vendor-detail-config-notice[role=alert]{color:var(--danger)}
+
+/* Only small provider dialogs use this surface; pickers and configuration sheets keep their layout. */
+.provider-dialog.vendor-add-choice .qj-row{padding-inline:0}
+.provider-dialog.vendor-add-choice .qj-row + .qj-row{border-block-start:var(--border-width) var(--border-style) var(--divider-color)}
+.provider-dialog .vendor-cap-block + .vendor-cap-block{border-block-start:var(--border-width) var(--border-style) var(--divider-color);padding-block-start:var(--space-2)}
+.provider-dialog .vendor-cap-model,.provider-dialog .vendor-cap-row{display:flex;align-items:center;gap:var(--space-1);min-width:0}
+.provider-dialog .vendor-cap-model{color:var(--text-secondary);overflow-wrap:anywhere}
+.provider-dialog .vendor-cap-model em{font-style:normal;font-size:var(--type-meta)}
+.provider-dialog .vendor-cap-row{min-block-size:var(--ui-control-height,34px);font-size:var(--type-caption)}
+.provider-dialog .vendor-cap-note{margin-inline-start:auto;text-align:end;color:var(--text-secondary);font-size:var(--type-meta);overflow-wrap:anywhere;min-width:0}
+.provider-dialog .vendor-cap-state{display:grid;place-items:center;flex:none;margin-inline-start:auto;color:var(--text-secondary)}
+.provider-dialog .vendor-cap-state.ok{color:var(--ok)}
+.provider-dialog .vendor-cap-state.fail{color:var(--danger)}

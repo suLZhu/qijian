@@ -1,0 +1,124 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body class="base-ui"><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React,{useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import {UiDialogHost} from '/src/UiDialogHost.tsx'
+import {WorldbookEditor} from '/src/WorldbookEditor.tsx'
+import {MemoryGovernancePanel} from '/src/MemoryGovernancePanel.tsx'
+import {LegacyWorkflowPanel} from '/src/LegacyWorkflowPanel.tsx'
+import {WorkflowPanel} from '/src/WorkflowPanel.tsx'
+import {normalizeMemory} from '/src/memorySchema.mjs'
+import {memoryTransaction} from '/src/memoryDatabase.mjs'
+import {handleBack} from '/src/backStack.mjs'
+import '/src/index.css'
+import '/src/base-ui.css'
+const q=(s,el=document)=>el.querySelector(s)
+const byText=(s,value)=>[...document.querySelectorAll(s)].find(el=>el.textContent.trim()===value)
+const wait=(ms=25)=>new Promise(resolve=>setTimeout(resolve,ms))
+const check=(v,msg)=>{if(!v)throw Error(msg)}
+const until=async (f,msg)=>{for(let i=0;i<160;i++){const v=await f();if(v)return v;await wait()}throw Error(msg)}
+const click=async(f,msg)=>(await until(f,msg)).click()
+const testOwner='dialog-fixture-owner', other='dialog-fixture-other'
+const people=[{id:testOwner,name:'甲'},{id:other,name:'乙'}]
+const iso='2031-02-03T12:00:00.000Z'
+const world=(id,title,owner)=>({id,title,content:'测试设定',keywords:'词',enabled:true,always:false,boundCharacters:[owner]})
+const task=(id,title,person)=>({id,title,person,prompt:'提示',run_at:iso,recurrence:'weekly',status:'paused',conversation_id:'既有会话'})
+const flow=(id,name,assistantId)=>({id,name,assistantId,enabled:false,createdAt:1,updatedAt:1,trigger:{type:'manual'},steps:[{type:'fixed',text:'旧内容'}]})
+const counter={world:0,memory:0,legacy:0,workflow:0,native:0}
+const oldConfirm=window.confirm, oldAlert=window.alert, oldPrompt=window.prompt
+window.confirm=window.alert=window.prompt=()=>{counter.native++;throw Error('使用了原生系统弹窗')}
+const tasksKey='ai-home.local.tasks'
+const originalSet=Storage.prototype.setItem
+const originalDelete=IDBObjectStore.prototype.delete
+Storage.prototype.setItem=function(key,value){if(key===tasksKey)counter.legacy++;return originalSet.call(this,key,value)}
+IDBObjectStore.prototype.delete=function(key){if(JSON.stringify(key).includes('memory-target'))counter.memory++;return originalDelete.call(this,key)}
+function Fixture(){
+ const [section,setSection]=useState('world')
+ const [entries,setEntries]=useState(()=>[world('wb-target','待删除世界书',testOwner),world('wb-other','保留世界书',other)])
+ const [workflows,setWorkflows]=useState(()=>[flow('wf-target','新版测试任务',testOwner),flow('wf-other','另一个新版任务',other)])
+ return React.createElement(React.Fragment,null,
+ React.createElement('nav',null,...['world','memory','workflow','legacy'].map(name=>React.createElement('button',{id:name,key:name,onClick:()=>setSection(name)},name))),
+ React.createElement('main',{id:'scrollable',className:'qj-settings-page',style:{height:'55vh',overflow:'auto'}},
+ React.createElement('div',{style:{height:200}}),
+ section==='world'?React.createElement(WorldbookEditor,{entries,onChange:next=>{counter.world++;setEntries(next)},people:people.map(row=>row.id),viewedPerson:testOwner}):
+ section==='memory'?React.createElement(MemoryGovernancePanel,{person:testOwner}):
+ section==='workflow'?React.createElement(WorkflowPanel,{scope:'',people,defaultAssistant:testOwner,models:[],workflows,requestNew:0,onSave:async value=>value,onRun:async()=>{},onDelete:async id=>{counter.workflow++;await wait(100);setWorkflows(rows=>rows.filter(row=>row.id!==id))}}):
+ React.createElement(LegacyWorkflowPanel,{scope:'',people}),
+ React.createElement('div',{style:{height:400}})),
+ React.createElement(UiDialogHost))
+}
+const root=createRoot(q('#app'))
+const record=async (owner,id)=>(await memoryTransaction(owner)).find(row=>row.id===id)
+const openDialog=async (launch,title)=>{
+ const button=await until(launch,'缺少 '+title+' 入口')
+ button.focus({preventScroll:true})
+ button.click();button.click()
+ const dialog=await until(()=>q('[role=dialog][aria-label="'+title+'"]'),'未出现共享弹窗：'+title)
+ const box=dialog.getBoundingClientRect()
+ check(dialog.classList.contains('ui-dialog')&&dialog.getAttribute('aria-modal')==='true'&&box.width>0&&box.left>=0&&box.right<=innerWidth+1,'弹窗不是统一组件或超出视口')
+ check(q('.ui-dialog-cancel')===document.activeElement,'危险操作未默认聚焦取消')
+ return button
+}
+async function verify({section,title,prepare=async()=>{},launch,kept,removed,key}){
+ q('#'+section).click()
+ await prepare()
+ const scroll=q('#scrollable')
+ scroll.scrollTop=170
+ const before=scroll.scrollTop
+ await openDialog(launch,title)
+ check(await kept()&&counter[key]===0,'确认前已发生写入：'+title)
+ check(handleBack(),'返回事件未被弹窗接管：'+title)
+ await until(()=>!q('[role=dialog]'),'返回未取消或重复弹出：'+title)
+ check(scroll.scrollTop===before&&await kept()&&counter[key]===0,'取消后滚动位置或数据变化：'+title)
+ await prepare()
+ await openDialog(launch,title)
+ const ok=q('.ui-dialog-ok')
+ ok.click();ok.click()
+ await until(removed,'确认后未生效：'+title)
+ await wait(110)
+ check(!q('[role=dialog]')&&counter[key]===1,'重复执行/排队：'+title+' '+counter[key])
+}
+try{
+ const memory=(person,id,title)=>normalizeMemory({person,id,scope:'private',category:'其他',lifecycle:'active',title,content:'需确认删除的记忆',createdAt:iso,updatedAt:iso,deletedAt:iso,createdBy:'user'})
+ await memoryTransaction(testOwner,(_rows,store)=>store.put(memory(testOwner,'memory-target','待销毁的记忆')))
+ await memoryTransaction(other,(_rows,store)=>store.put(memory(other,'memory-neighbor','保留的另一助手记忆')))
+ originalSet.call(localStorage,tasksKey,JSON.stringify([task('task-target','待删除旧任务',testOwner),task('task-other','保留旧任务',other)]))
+ root.render(React.createElement(Fixture))
+ await until(()=>q('.worldbook-panel'),'世界书未加载')
+ const row=title=>[...document.querySelectorAll('.world-entry')].find(el=>q('b',el)?.textContent===title)
+ await verify({section:'world',title:'删除世界书条目',key:'world',
+ prepare:async()=>{const toggle=await until(()=>q('.world-entry-toggle',row('待删除世界书')),'测试世界书未显示');if(toggle.getAttribute('aria-expanded')!=='true')toggle.click()},
+ launch:()=>byText('.world-actions button','删除'),kept:()=>row('待删除世界书'),removed:()=>!row('待删除世界书')&&row('保留世界书')})
+ const input=q('.worldbook-panel input[type=file]')
+ const file=new DataTransfer()
+ file.items.add(new File(['not valid json'],'invalid.json',{type:'application/json'}))
+ input.files=file.files
+ input.dispatchEvent(new Event('change',{bubbles:true}))
+ await until(()=>q('[role=dialog][aria-label="导入失败"]'),'导入提示没有复用统一弹窗')
+ check(!q('.ui-dialog-cancel')&&q('.ui-dialog-ok')?.textContent==='知道了','反馈提示按钮不正确')
+ q('.ui-dialog-ok').click()
+ await until(()=>!q('[role=dialog]'),'导入提示未关闭')
+ check(counter.world===1,'导入失败改动数据')
+ await verify({section:'memory',title:'永久销毁记忆',key:'memory',
+ prepare:async()=>{
+  if(!q('.memory-record-more')){
+   await click(()=>q('button[aria-label="记忆状态筛选"]'),'状态选择器缺失')
+   await click(()=>byText('[role=option]','回收站'),'回收站入口不存在')
+  }
+  await click(()=>q('.memory-record-more'),'测试记忆未显示')
+ },
+ launch:()=>byText('[role=menuitem]','永久销毁'),
+ kept:()=>record(testOwner,'memory-target'),
+ removed:async()=>!await record(testOwner,'memory-target')&&!!await record(other,'memory-neighbor')})
+ await verify({section:'workflow',title:'删除工作流',key:'workflow',
+ launch:()=>q('.workflow-record [aria-label="删除"]'),kept:()=>document.querySelectorAll('.workflow-record').length===2,
+ removed:()=>document.querySelectorAll('.workflow-record').length===1&&q('.workflow-record')?.textContent.includes('另一个新版任务')})
+ const tasks=()=>JSON.parse(localStorage.getItem(tasksKey))
+ await verify({section:'legacy',title:'删除旧任务',key:'legacy',
+ launch:()=>q('[aria-label="删除 待删除旧任务"]'),kept:()=>tasks().length===2,
+ removed:()=>tasks().length===1&&tasks()[0].id==='task-other'&&tasks()[0].recurrence==='weekly'})
+ check(counter.native===0,'调用了系统弹窗')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+finally{root.unmount();window.confirm=oldConfirm;window.alert=oldAlert;window.prompt=oldPrompt;Storage.prototype.setItem=originalSet;IDBObjectStore.prototype.delete=originalDelete}
+</script></body></html>

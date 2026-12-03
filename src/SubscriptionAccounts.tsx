@@ -1,6 +1,7 @@
 import './SubscriptionAccounts.css'
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { pushBackHandler } from './backStack.mjs'
+import { ProviderDialog } from './ProviderDialog'
 import { channelById, SUBSCRIPTION_CHANNELS, blankSubscription, type SubscriptionAccount } from './subscriptionChannels.mjs'
 import { syncVendorProfiles, type Vendor, type VendorModel } from './vendors.mjs'
 import type { ModelProfile } from './resourceBindings.mjs'
@@ -100,7 +101,7 @@ export function SubscriptionAccounts({ vendors, setVendors, setModelProfiles, su
   const [customModel, setCustomModel] = useState('')
   const [modelNote, setModelNote] = useState('')
   const [device, setDevice] = useState<{ userCode: string; url: string; status: string } | null>(null)
-  useEffect(()=>{if(!device&&!menu&&!modelOpen)return;return pushBackHandler(()=>{if(device){deviceCancelledRef.current=true;setDevice(null)}else if(menu)setMenu('');else setModelOpen('');return true})},[device,menu,modelOpen])
+  useEffect(()=>{if(device||(!menu&&!modelOpen))return;return pushBackHandler(()=>{if(menu)setMenu('');else setModelOpen('');return true})},[device,menu,modelOpen])
   const deviceCancelledRef = useRef(false)
   // 可登录的渠道只有这三家，全部直接列出来；不再做无意义的分类筛选条。
   const rows = ROWS
@@ -495,18 +496,15 @@ export function SubscriptionAccounts({ vendors, setVendors, setModelProfiles, su
           {showErrorDetail && <pre className="account-error-detail">{errorInfo.detail}</pre>}
         </>}
       </div>}
-      {device && <div className="device-scrim" role="presentation">
-        <div className="device-card" role="dialog" aria-modal="true" aria-label="Grok 登录">
-          <b>登录 Grok</b>
-          <p>在 xAI 授权页输入下面的代码：</p>
+      {device && <ProviderDialog title="Grok 登录" className="device-card" onDismiss={() => { deviceCancelledRef.current = true; setDevice(null) }}>
+          <p className="qj-dialog-body">在 xAI 授权页输入设备码：</p>
           <strong className="device-code">{device.userCode}</strong>
-          <p className="device-status">{device.status}</p>
-          <div className="device-actions">
-            <button type="button" onClick={() => void openDeviceAuthorization(device.url, device.userCode).catch(e => setErrorInfo(formatLoginError(e)))}>打开授权页</button>
-            <button type="button" className="device-cancel" onClick={() => { deviceCancelledRef.current = true; setDevice(null) }}>取消</button>
-          </div>
+          <p className="device-status" role="status">{device.status}</p>
           <small className="device-url">{device.url}</small>
-        </div>
-      </div>}
+          <div className="qj-dialog-actions">
+            <button type="button" className="provider-dialog-proceed" onClick={() => void openDeviceAuthorization(device.url, device.userCode).catch(e => setErrorInfo(formatLoginError(e)))}>打开授权页</button>
+            <button type="button" className="provider-dialog-cancel" onClick={() => { deviceCancelledRef.current = true; setDevice(null) }}>取消</button>
+          </div>
+      </ProviderDialog>}
   </section>
 }

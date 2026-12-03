@@ -149,14 +149,20 @@ export function LegacyWorkflowPanel({scope,people,revision=0,renderAutonomy,onTr
       preserveSaved(task,saved.task)
     },checked?'旧任务已启用。':'旧任务已暂停。')
   }
+  const removing = useRef(false)
   async function remove(task:LegacyTask){
-    if(lock.current||!(await confirmDialog({title:'删除旧任务',message:'删除「'+task.title+'」？已发出的消息不会被删除。',confirmLabel:'删除',danger:true})))return
-    await doTask(task,async()=>{
-      await readJson('/api/tasks/'+encodeURIComponent(task.id),readPayload(task.person,{},'DELETE'))
-      setRows(old=>({...old,[task.person]:{...old[task.person],tasks:(old[task.person]?.tasks||[]).filter(t=>t.id!==task.id)}}))
-      setEdit(old=>old&&taskKey(old.task)!==taskKey(task)?old:null)
-    },'旧任务已删除。')
+    if(lock.current||removing.current)return
+    removing.current=true
+    try{
+      if(!(await confirmDialog({title:'删除旧任务',message:'删除「'+task.title+'」？已发出的消息不会被删除。',confirmLabel:'删除',danger:true})))return
+      await doTask(task,async()=>{
+        await readJson('/api/tasks/'+encodeURIComponent(task.id),readPayload(task.person,{},'DELETE'))
+        setRows(old=>({...old,[task.person]:{...old[task.person],tasks:(old[task.person]?.tasks||[]).filter(t=>t.id!==task.id)}}))
+        setEdit(old=>old&&taskKey(old.task)!==taskKey(task)?old:null)
+      },'旧任务已删除。')
+    }finally{removing.current=false}
   }
+
 
   const tasks=chosen.flatMap(person=>(rows[person.id]?.tasks||[]).map(task=>({task,owner:person})))
   const policies=chosen.filter(person=>rows[person.id]?.policy)
