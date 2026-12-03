@@ -185,13 +185,20 @@ final class SystemNotifier {
         if (title.isEmpty()) title = "栖间";
         long at = payload.optLong("at", System.currentTimeMillis());
 
+        String assistantId = payload.optString("assistantId", "");
+        // One visible slot per assistant for opt-in workflow messages, while the
+        // unique run/step key still controls delivery deduplication.
+        boolean replaceWorkflow = payload.optBoolean("replaceAssistantWorkflow", false)
+                && "task".equals(payload.optString("kind")) && !assistantId.isEmpty();
+        String displayKey = replaceWorkflow ? "workflow.latest." + assistantId : key;
+        int displayId = notificationId(displayKey);
         Intent click = new Intent(c, MainActivity.class);
         click.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         click.putExtra(EXTRA_FROM_NOTIFICATION, true);
         click.putExtra(EXTRA_PAYLOAD, payload.toString());
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
-        PendingIntent content = PendingIntent.getActivity(c, notificationId(key), click, flags);
+        PendingIntent content = PendingIntent.getActivity(c, displayId, click, flags);
 
         final boolean reminder = REMINDER_CHANNEL_ID.equals(channelId);
         NotificationCompat.Builder b = new NotificationCompat.Builder(c, channelId)
@@ -209,10 +216,9 @@ final class SystemNotifier {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPriority(reminder ? NotificationCompat.PRIORITY_HIGH : NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(reminder ? NotificationCompat.CATEGORY_ALARM : NotificationCompat.CATEGORY_MESSAGE)
-            .setOnlyAlertOnce(true);
+            .setOnlyAlertOnce(!replaceWorkflow);
 
         // 助手消息通知带「浮窗回复」：点通知按钮直接弹一个小浮动输入窗。
-        String assistantId = payload.optString("assistantId", "");
         String conversationId = payload.optString("conversationId", "");
         if (!assistantId.isEmpty()) b.setGroup("aihome.chat." + assistantId + "." + conversationId);
         if (payload.optBoolean("silent", false)) b.setSilent(true);
@@ -222,7 +228,7 @@ final class SystemNotifier {
             reply.putExtra("assistantId", assistantId);
             reply.putExtra("conversationId", conversationId);
             reply.putExtra("assistantName", payload.optString("label", title));
-            PendingIntent replyPending = PendingIntent.getActivity(c, notificationId(key) + 31, reply, flags);
+            PendingIntent replyPending = PendingIntent.getActivity(c, displayId + 31, reply, flags);
             b.addAction(new NotificationCompat.Action.Builder(
                 R.drawable.ic_stat_aihome, "浮窗回复", replyPending)
                 .build());
@@ -240,7 +246,7 @@ final class SystemNotifier {
                 Intent full = new Intent(c, ReminderActivity.class);
                 full.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                 full.putExtra(EXTRA_PAYLOAD, payload.toString());
-                PendingIntent fullScreen = PendingIntent.getActivity(c, notificationId(key) + 17, full, flags);
+                PendingIntent fullScreen = PendingIntent.getActivity(c, displayId + 17, full, flags);
                 b.setFullScreenIntent(fullScreen, true);
             } else {
                 Log.i("AiHome:gen", "full_screen_intent_unavailable key=" + key);
@@ -251,7 +257,7 @@ final class SystemNotifier {
         // 助手名作为标题时，用 LargeIcon 头像；非助手消息（定时任务）不强行塞头像。
         Notification n = b.build();
         try {
-            NotificationManagerCompat.from(c).notify(notificationId(key), n);
+            NotificationManagerCompat.from(c).notify(displayId, n);
             if (!test) SystemStore.addDelivered(c, key);
             // 真机证据：通知实际投递。adb logcat -s AiHome:gen 可见。
             Log.i("AiHome:gen", "notification_posted key=" + key + " channel=" + channelId);

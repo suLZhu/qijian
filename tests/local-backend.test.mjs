@@ -205,7 +205,7 @@ test('降级：后台 Agent 明确报错；MCP 在本地真连；定时任务已
   const tasks = await body('/api/tasks', { method: 'POST', body: '{}' })
   assert.equal(tasks.status, 400)
   assert.doesNotMatch(tasks.data.error, /云服务器|暂不支持/)
-  assert.deepEqual((await getJSON('/api/tasks')).data, { tasks: [] })
+  assert.deepEqual((await getJSON('/api/tasks')).data, { tasks: [], textEditing: true })
 
   const wf = await body('/api/workflows/manage', { method: 'POST', body: '{}' })
   assert.equal(wf.status, 400)

@@ -1,0 +1,54 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><div id="root"></div><pre id="result">RUNNING</pre><script type="module">
+import React,{useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import {LegacyWorkflowPanel} from '../../src/LegacyWorkflowPanel.tsx'
+import {UiDialogHost} from '../../src/UiDialogHost.tsx'
+import '../../src/index.css'
+const taskKey='ai-home.local.tasks', first='old-agent-a',second='old-agent-b'
+const when='2037-01-12T10:35:42.321Z'
+const agent={id:'old-task-id',person:first,title:'原定时任务',prompt:'原提示词',run_at:when,recurrence:'weekly',status:'scheduled',conversation_id:'same-conversation',execution_mode:'agent',interval_minutes:0}
+const reminder={id:'old-other-id',person:second,title:'另一个助手',prompt:'固定提醒',run_at:when,recurrence:'daily',interval_minutes:20160,status:'scheduled',conversation_id:'other-conversation',execution_mode:'reminder'}
+localStorage.setItem(taskKey,JSON.stringify([agent,reminder]))
+localStorage.setItem('ai-home.local.proactive',JSON.stringify({[second]:{person:second,enabled:0,mode:'quiet',quiet_start:23,quiet_end:9,interval_hours:12}}))
+const q=s=>document.querySelector(s), stored=()=>JSON.parse(localStorage.getItem(taskKey)||'[]')
+const eq=(actual,expected,message)=>{if(JSON.stringify(actual)!==JSON.stringify(expected))throw Error(message)}
+const wait=async(fn,msg)=>{for(let n=0;n<100;n++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,30))}throw Error(msg)}
+function Test(){
+  const [scope,setScope]=useState('')
+  return React.createElement(React.Fragment,null,
+    React.createElement('button',{id:'owner-a',onClick:()=>setScope(first)},'只看甲'),
+    React.createElement('button',{id:'all',onClick:()=>setScope('')},'全部'),
+    React.createElement(LegacyWorkflowPanel,{scope,people:[{id:first,name:'甲'},{id:second,name:'乙'}],
+      renderAutonomy:id=>React.createElement('p',{id:'policy-data'},id)}),
+    React.createElement(UiDialogHost))
+}
+try{
+  createRoot(q('#root')).render(React.createElement(Test))
+  await wait(()=>document.querySelectorAll('.legacy-workflow-card').length===2,'旧工作流未读到')
+  eq(stored(),[agent,reminder],'打开页面改变了调度存储')
+  if(!q('.legacy-workflow-policy button')?.textContent.includes('已停用'))throw Error('已配置但停用的旧自主策略没展示')
+  q('.legacy-workflow-policy button').click();await wait(()=>q('#policy-data')?.textContent===second,'旧自主策略串助手')
+  q('#owner-a').click();await wait(()=>document.querySelectorAll('.legacy-workflow-card').length===1,'范围切换未过滤')
+  if(q('.legacy-workflow-policy'))throw Error('其他助手旧策略串到当前助手')
+  q('button[aria-label="编辑 原定时任务"]').click()
+  const title=await wait(()=>q('.legacy-workflow-edit input'),'编辑表单没打开')
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(title,'已改名称')
+  title.dispatchEvent(new Event('input',{bubbles:true}))
+  q('.legacy-workflow-edit button[type=submit]').click()
+  await wait(()=>q('button[aria-label="编辑 已改名称"]'),'保存后未刷新')
+  const {updated_at,...persisted}=stored()[0]
+  eq(persisted,{...agent,title:'已改名称'},'编辑改动了旧任务的调度信息')
+  q('input[aria-label="启用 已改名称"]').click()
+  await wait(()=>stored()[0].status==='paused','暂停未持久化')
+  q('#all').click();await wait(()=>document.querySelectorAll('.legacy-workflow-card').length===2,'全部没恢复')
+  q('button[aria-label="删除 已改名称"]').click()
+  const cancel=await wait(()=>q('.ui-dialog-cancel'),'没有删除确认')
+  cancel.click();await new Promise(r=>setTimeout(r,120))
+  eq(stored().length,2,'取消删除后任务消失')
+  q('button[aria-label="删除 已改名称"]').click()
+  ;(await wait(()=>q('.ui-dialog-ok'),'没有第二次删除确认')).click()
+  await wait(()=>document.querySelectorAll('.legacy-workflow-card').length===1,'删除未同步')
+  eq(stored(),[reminder],'删除改到其他任务')
+  q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></html>

@@ -1,4 +1,5 @@
 import { normalizeIntervalMinutes } from './localTasks.mjs'
+import { legacyTaskTextPatch } from './legacyTaskEdit.mjs'
 import { subscriptionFetch, directFetch } from './server/outboundFetch.mjs'
 import { createServer } from 'node:http'
 import { randomBytes, createHash, timingSafeEqual, createCipheriv, createDecipheriv, randomUUID } from 'node:crypto'
@@ -778,7 +779,7 @@ const apiServer = createServer(async (req, res) => {
     const person = url.searchParams.get('person')
     if (!isValidAssistantId(person)) return send(res, 400, { error: '人物身份无效' })
     const rows = db.prepare('SELECT * FROM scheduled_tasks WHERE person=? ORDER BY run_at ASC').all(person)
-    return send(res, 200, { tasks: rows })
+    return send(res, 200, { tasks: rows, textEditing:true })
   }
   if (url.pathname === '/api/tasks' && req.method === 'POST') {
     try {
@@ -804,11 +805,16 @@ const apiServer = createServer(async (req, res) => {
       if (!isValidAssistantId(person)) return send(res, 400, { error: '必须指定有效的人物身份' })
       const row = db.prepare('SELECT * FROM scheduled_tasks WHERE id=? AND person=?').get(taskMatch[1],person)
       if (!row) return send(res, 404, { error: '找不到该人物的任务' })
+      const textPatch = legacyTaskTextPatch(row, body)
+      if ((row.status === 'ready' || taskScheduler.inFlight.has(row.id)) &&
+          (body.status === 'scheduled' || body.runAt !== undefined || Object.keys(textPatch).length)) {
+        return send(res, 409, { error:'任务正在执行，请等本次执行结束后再编辑' })
+      }
       const status = ['scheduled','paused','completed'].includes(body.status) ? body.status : row.status
       let runAt = row.run_at
       if (body.runAt !== undefined) { if (!Number.isFinite(Date.parse(String(body.runAt)))) return send(res, 400, { error: '执行时间无效' }); runAt = new Date(body.runAt).toISOString() }
       const now = new Date().toISOString()
-      db.prepare('UPDATE scheduled_tasks SET status=?,run_at=?,updated_at=? WHERE id=? AND person=?').run(status,runAt,now,taskMatch[1],person)
+      db.prepare('UPDATE scheduled_tasks SET status=?,run_at=?,updated_at=?,title=?,prompt=? WHERE id=? AND person=?').run(status,runAt,now,textPatch.title ?? row.title,textPatch.prompt ?? row.prompt,taskMatch[1],person)
       return send(res, 200, { task: db.prepare('SELECT * FROM scheduled_tasks WHERE id=?').get(taskMatch[1]) })
     } catch (error) { return send(res, error.status || 400, { error: error.message || '更新任务失败' }) }
   }

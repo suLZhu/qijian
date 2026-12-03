@@ -79,11 +79,13 @@
 .qj-drawer-layer{position:absolute;inset:0;z-index:20;display:flex}
 .qj-scrim{position:absolute;inset:0;border:0;background:color-mix(in srgb,var(--text-primary) 38%,var(--transparent))}
 .qj-drawer{
-  position:relative;z-index:1;width:50%;height:100%;background:var(--bg-surface);display:flex;min-inline-size:0;
+  position:relative;z-index:1;width:50%;height:100%;background:var(--bg-surface);display:flex;flex-direction:column;min-inline-size:0;
   padding:calc(var(--app-safe-top,env(safe-area-inset-top,0px)) + var(--space-2)) var(--space-2) calc(var(--app-safe-bottom,env(safe-area-inset-bottom,0px)) + var(--space-2));
   box-shadow:var(--shadow-md);outline:0;
 }
-.qj-drawer-groups{inline-size:100%;min-block-size:0;overflow:auto;overscroll-behavior:contain}
+.qj-drawer-groups{flex:1;inline-size:100%;min-block-size:0;overflow:auto;overscroll-behavior:contain}
+.qj-drawer-footer{flex:none;border-block-start:var(--border-width) var(--border-style) var(--divider-color);padding-block-start:var(--space-1)}
+.qj-drawer-settings{display:flex;align-items:center;gap:var(--space-2);inline-size:100%;min-block-size:var(--ui-row-height,44px);padding:0 var(--space-2);border:0;border-radius:var(--radius-control);background:var(--transparent);color:var(--text-primary);font-size:var(--type-caption);text-align:start}
 .qj-drawer-group+.qj-drawer-group{margin-block-start:var(--space-1);padding-block-start:var(--space-1);border-block-start:var(--border-width) var(--border-style) var(--divider-color)}
 .qj-drawer-group-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--space-1)}
 .qj-drawer-assistant-toggle{
@@ -344,8 +346,9 @@
 .phone-theme-scope[data-background=plain]{background-image:none;background-color:var(--bg-surface)}
 .phone-theme-scope[data-bubble=outlined] .phone-widget{border:var(--border-width) var(--border-style) var(--border-color);background:var(--transparent)}
 .phone-theme-scope[data-bubble=bare] .phone-widget{background:var(--transparent);border:0;box-shadow:var(--shadow-none)}
-.qj-settings-group{margin-block:0 var(--ui-section-gap)}
-.qj-settings-group h3{font-size:var(--type-caption);color:var(--text-secondary);font-weight:500;margin:var(--space-1) 0;padding-inline:var(--space-2)}
+.qj-settings-group{margin-block:0 var(--space-4)}
+.qj-settings-group:last-child{margin-block-end:0}
+.qj-settings-group h3{font-size:var(--type-title);color:var(--text-primary);font-weight:650;margin:0 0 var(--space-1);padding-inline:var(--space-2)}
 .assistant-theme{padding-block-end:var(--ui-section-gap)}
 
 .assistant-theme-scope{--qj-ink:var(--text-primary);--qj-muted:var(--text-secondary);--qj-line:var(--border-color);--qj-accent:var(--accent-color);--qj-soft:var(--bg-subtle);color:var(--text-primary)}
@@ -362,3 +365,14 @@
 .qj-settings-switch-assistant:disabled{cursor:default}
 .qj-preview .qj-settings-tabs[data-settings-section="模型功能"]{margin-block-end:var(--space-1);gap:var(--space-1)}
 .qj-preview .qj-settings-tabs[data-settings-section="模型功能"] button{min-block-size:calc(var(--space-6) + var(--space-2));padding-block:var(--space-1)}
+
+.qj-workflow-actions{display:flex;align-items:center;gap:var(--space-1);flex:0 1 auto;min-width:0}
+.qj-workflow-scope{min-inline-size:0;max-inline-size:min(35vw,11rem)}
+.qj-preview .qj-topbar .qj-workflow-scope .soft-select-trigger,.qj-preview .qj-topbar .qj-workflow-create{
+  display:flex;align-items:center;gap:var(--space-1);min-block-size:var(--ui-control-height,34px);padding:0 var(--space-2);
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-pill);
+  background:var(--bg-surface);color:var(--text-primary);font-size:var(--type-caption);white-space:nowrap;
+}
+.qj-workflow-scope .soft-select-trigger>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.qj-workflow-scope .soft-select-menu{inset-inline-start:auto;inset-inline-end:0;min-inline-size:100%;inline-size:max-content;max-inline-size:min(65vw,17rem)}
+.qj-workflow-create{flex:none}

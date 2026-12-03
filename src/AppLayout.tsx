@@ -16,6 +16,7 @@ import './SettingsForm.css'
 import { IconBook, IconMore, IconPlug, IconBack, IconChevronRight, IconClose, IconHome, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconList, IconRefresh, IconMusic, IconShare, IconTranslate, IconSwitch } from './icons'
 import { settingGroups, settingTabs, assistantSettingTabs } from './layout/sections'
 import { confirmDialog } from './uiDialog'
+import { SoftSelect } from './SoftSelect'
 import { pushBackHandler, handleBack } from './backStack.mjs'
 import { PhoneDesktop, ChatWidget, type OpenPhoneApp, type PhoneBuiltin } from './PhoneDesktop'
 import { IconSmartphone } from './icons'
@@ -52,7 +53,6 @@ type AppLayoutProps = {
   openChatSignal?:number
   openSettingsSignal?:number
   onViewChange?:(view:View)=>void
-  renderTasks?:(person:string)=>ReactNode
   renderSystem?: () => ReactNode
   renderMemorySpace?: (person:string,tab:MemorySpaceTab)=>ReactNode
   onTranscribeVoice?: (person:string,file:File,signal:AbortSignal)=>Promise<string>
@@ -63,6 +63,7 @@ type AppLayoutProps = {
   onVoiceTurn?: (person:string,conversationId:string,file:File,signal:AbortSignal)=>Promise<Blob>
   onResolveCallConversation?: (assistantId:string,preferredId?:string)=>string|null
   renderSettings?: (section: string, person: string) => ReactNode
+  renderWorkflow?: (scope: string, defaultAssistant: string, requestNew: number) => ReactNode
   renderProfile?: (person: string) => ReactNode
   renderBackup?: () => ReactNode
   renderResource?:(kind:'world'|'mcp', worldAssistant?:string)=>ReactNode
@@ -244,6 +245,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   }
   const [section, setSection] = useState<string | null>(()=>{try{if(sessionStorage.getItem('ai-home.afterRestoreSection')==='data'){sessionStorage.removeItem('ai-home.afterRestoreSection');return '数据与连接'}}catch{}return null})
   const [subsection,setSubsection]=useState('')
+  const [workflowScope,setWorkflowScope]=useState('')
+  const [workflowNew,setWorkflowNew]=useState(0)
   const [toolsOpen, setToolsOpen] = useState(false)
   const [voiceScope,setVoiceScope]=useState<string|null>(null)
   const [imageChoices,setImageChoices]=useState(false)
@@ -413,6 +416,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   function openSection(name: string) {
     if (view === 'settings' && !section) settingsScrollRef.current = mainRef.current?.scrollTop || 0
     setSubsection('')
+    if(name==='工作流'){setWorkflowScope('');setWorkflowNew(0)}
     setSection(name)
   }
 
@@ -498,7 +502,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const currentSettingsTab=section&&settingTabs[section]
     ? (settingTabs[section].includes(subsection)?subsection:settingTabs[section][0])
     : (subsection||section||'')
-  const settingsHeaderSwitch=view==='settings'&&(currentSettingsTab==='世界书'||assistantSettingTabs.has(currentSettingsTab))
+  const settingsHeaderSwitch=view==='settings'&&!!section&&(currentSettingsTab==='世界书'||assistantSettingTabs.has(currentSettingsTab))
+  const workflowPage=view==='settings'&&section==='工作流'
+  const workflowAssistant=people.includes(workflowScope)?workflowScope:''
 
   const nextSettingsAssistant=people.length>1?people[(people.indexOf(settingsPerson)+1)%people.length]:undefined
   const nextChatAssistant=people.length>1?people[(people.indexOf(person)+1)%people.length]:undefined
@@ -531,6 +537,11 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         if(props.onSharePhoneWidget?.(person,phoneApp.id)){setSharedWidget({person,id:phoneApp.id});go('chat')}
         else setPhoneNotice('暂时无法发到对话，请重试。')
       }}><IconShare size={15}/>发到对话</button>}
+      {workflowPage&&props.renderWorkflow&&<div className="qj-workflow-actions">
+        <SoftSelect className="qj-workflow-scope" ariaLabel="工作流助手范围" value={workflowAssistant} onChange={setWorkflowScope}
+          options={[{value:'',label:'全部助手'},...people.map(id=>({value:id,label:displayName(id)}))]}/>
+        <button type="button" className="qj-workflow-create" aria-label="新建工作流" onClick={()=>setWorkflowNew(count=>count+1)}><IconPlus size={14}/><span>新建</span></button>
+      </div>}
       {view==='settings'&&section==='供应商与订阅'&&<div id="vendor-detail-top-actions" className="qj-vendor-top-actions"/>}
     </header>
     <div className="theme-decoration-top" aria-hidden="true"/>
@@ -602,8 +613,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         <Suspense fallback={<p role="status">正在加载设置…</p>}>{section ? <>
           {
             section === '安卓原生设置' ? props.renderSystem?.() :
+            section === '工作流' ? props.renderWorkflow?.(workflowAssistant,workflowAssistant||(people.includes(person)?person:people[0]||person),workflowNew) :
             section === '自主与工具' ? (
-              subsection==='定时任务'?<div className="qj-autonomy-tasks" key={settingsPerson}>{props.renderTasks?.(settingsPerson)}</div>:
               subsection==='自主生活'?<ReservedAutonomy key={settingsPerson} renderExisting={props.renderSettings?()=>props.renderSettings?.('自主生活',settingsPerson):undefined}/>:
               subsection==='应用锁'?<ReservedAppLock/>:<SettingsTools onOpen={setSubsection}/>
             ) :
@@ -739,6 +750,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             </section>
           })}
         </div>
+        <footer className="qj-drawer-footer">
+          <button type="button" className="qj-drawer-settings" onClick={()=>{closeDrawer();go('settings')}}><IconSettings size={16}/><span>设置</span></button>
+        </footer>
       </aside>
     </div>}
 

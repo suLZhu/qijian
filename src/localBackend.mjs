@@ -30,6 +30,7 @@ import { readKeyCandidates, isRetryableKeyStatus } from './vendors.mjs'
 import { scheduledConversationInstructions, isScheduledConversationTask, scheduledConversationAnswer } from './server/agent/scheduledConversation.mjs'
 import { taskResultEnvelope, parseTaskEnvelope } from './taskResult.mjs'
 import { normalizeLocalTask, makeLocalTask, dueLocalTasks, advanceLocalTask } from './localTasks.mjs'
+import { legacyTaskTextPatch } from './legacyTaskEdit.mjs'
 import { subscriptionOperations } from './subscriptionOperations.mjs'
 import { fetchProviderModels } from './providerModels.mjs'
 import { runRouteChat } from './chatRouteRunner.mjs'
@@ -1154,7 +1155,7 @@ export async function localHandle(path, init) {
       const tasks = (Array.isArray(all) ? all : [])
         .filter(t => t && (!person || t.person === person))
         .sort((a, b) => Date.parse(a.run_at) - Date.parse(b.run_at))
-      return json(200, { tasks })
+      return json(200, { tasks, textEditing:true })
     }
     if (p === '/api/tasks' && method === 'POST') {
       const b = await readBody(init)
@@ -1220,7 +1221,10 @@ export async function localHandle(path, init) {
       const i = list.findIndex(t => t && t.id === taskMatch[1] && t.person === String(b.person || ''))
       if (i < 0) return json(404, { error: '找不到该人物的任务' })
       const row = list[i]
-      if (row.status === 'running' && (b.status === 'scheduled' || b.runAt !== undefined)) {
+      let textPatch
+      try { textPatch = legacyTaskTextPatch(row, b) }
+      catch (e) { return json(e.status || 400, { error:e.message }) }
+      if (row.status === 'running' && (b.status === 'scheduled' || b.runAt !== undefined || Object.keys(textPatch).length)) {
         return json(409, { error: '任务正在生成，请等结果落盘后再修改执行时间或恢复' })
       }
       let runAt = row.run_at
@@ -1228,7 +1232,7 @@ export async function localHandle(path, init) {
         if (!Number.isFinite(Date.parse(String(b.runAt)))) return json(400, { error: '执行时间无效' })
         runAt = new Date(b.runAt).toISOString()
       }
-      const task = { ...row, status: ['scheduled', 'paused', 'completed'].includes(b.status) ? b.status : row.status, last_error: b.status === 'scheduled' ? '' : row.last_error, run_at: runAt, updated_at: nowISO() }
+      const task = { ...row, ...textPatch, status: ['scheduled', 'paused', 'completed'].includes(b.status) ? b.status : row.status, last_error: b.status === 'scheduled' ? '' : row.last_error, run_at: runAt, updated_at: nowISO() }
       list[i] = task
       try { writeJSON(K.tasks, list) } catch { return json(500, { error: '本地存储写入失败' }) }
       if (b.status === 'paused' && activeLocalTaskRuns.has(row.id)) cancelLocalAgentRun(activeLocalTaskRuns.get(row.id))

@@ -1,0 +1,37 @@
+.legacy-workflows{
+  min-inline-size:0;margin-block-start:var(--space-3);padding-block-start:var(--space-2);
+  border-block-start:var(--border-width) var(--border-style) var(--divider-color);display:grid;gap:var(--space-2);
+}
+.legacy-workflows h3{margin:0;font-size:var(--type-item);color:var(--text-primary)}
+.legacy-workflow-note,.legacy-workflow-error{margin:0;font-size:var(--type-caption);line-height:var(--ui-copy-line);color:var(--text-secondary)}
+.legacy-workflow-error{color:var(--danger)}
+.legacy-workflow-card{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--space-1) var(--space-2);
+  align-items:center;min-inline-size:0;padding:var(--space-2);
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);
+}
+.legacy-workflow-info{min-inline-size:0;display:grid;gap:var(--space-1);line-height:1.15;color:var(--text-secondary);font-size:var(--type-meta)}
+.legacy-workflow-info>div{display:flex;align-items:center;gap:var(--space-1);min-inline-size:0}
+.legacy-workflow-info :is(strong,small,span){min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.legacy-workflow-info strong{color:var(--text-primary);font-size:var(--type-caption)}
+.legacy-workflow-info small{
+  flex:0 1 auto;max-inline-size:45%;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-pill);
+  padding-inline:var(--space-1);
+}
+.legacy-workflow-actions{display:flex;gap:var(--space-1);align-items:center}
+.legacy-workflow-actions button,.legacy-workflow-note button,.legacy-workflow-policy>button{
+  display:inline-grid;place-items:center;min-block-size:var(--ui-control-height);min-inline-size:var(--ui-control-height);
+  padding:var(--space-1);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
+  background:var(--bg-surface);color:var(--text-primary);font-size:var(--type-caption);white-space:nowrap;
+}
+.legacy-workflow-actions button:disabled{opacity:.55}
+.legacy-workflow-edit{grid-column:1/-1;min-inline-size:0;display:grid;gap:var(--space-2);padding-block-start:var(--space-2)}
+.legacy-workflow-edit label{display:grid;gap:var(--space-1);min-inline-size:0;font-size:var(--type-caption)}
+.legacy-workflow-edit :is(input,textarea){
+  inline-size:100%;min-inline-size:0;min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-2);
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
+  background:var(--bg-surface);color:var(--text-primary);font:inherit;
+}
+.legacy-workflow-policy>button{inline-size:100%;display:flex;justify-content:space-between;gap:var(--space-2);padding-inline:var(--space-2)}
+.legacy-workflow-policy>button>strong{min-inline-size:0;overflow:hidden;text-overflow:ellipsis}
+.legacy-workflow-policy>button>span{color:var(--text-secondary)}

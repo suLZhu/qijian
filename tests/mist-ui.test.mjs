@@ -275,14 +275,16 @@ test('本地模式真连远程 MCP：原生 HTTP 桥 + JSON-RPC 客户端', () =
   assert.match(local, /Accept: 'application\/json, text\/event-stream'/)
 })
 
-test('新版自主生活与定时任务独立接入真实组件', () => {
+test('自主生活和合并后的工作流均接入真实组件', () => {
   const app = read('src/App.tsx')
   const layout = read('src/AppLayout.tsx')
   const sections = read('src/layout/sections.ts')
-  assert.match(sections, /\['自主与工具','工具权限、定时任务、自主生活'\]/)
+  assert.match(sections, /\['自主与工具','工具权限、自主生活、应用锁'\]/)
   assert.doesNotMatch(sections, /\['主动任务'|\['工具与扩展'/)
   assert.match(layout, /section === '自主与工具'/)
   assert.match(layout, /settingTabs\[section\]/)
   assert.match(app, /if\(section==='自主生活'\) return <ProactivePanel/)
-  assert.match(app, /renderTasks=\{target=> <TaskManager/)
+  assert.match(sections, /\['工作流','定时触发、主动消息与自动任务编排'\]/)
+  assert.match(app, /renderWorkflow=\{\(scope,defaultAssistant,requestNew\)=><WorkflowPanel/)
+  assert.match(app, /<LegacyWorkflowPanel/)
 })

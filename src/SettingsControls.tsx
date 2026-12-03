@@ -4,12 +4,11 @@ import { saveChatDisplay } from './chatDisplayPrefs.mjs'
 import { SoftSelect } from './SoftSelect'
 import { AppLockSettings } from './AppLockSettings'
 import { appLockStatus } from './appLock.mjs'
-import { IconChevronRight,IconClock,IconShield,IconSparkles } from './icons'
+import { IconChevronRight,IconShield,IconSparkles } from './icons'
 import type {ReactNode} from 'react'
 import './ToolsSettings.css'
-export type ToolsSubpage='定时任务'|'自主生活'|'应用锁'
+export type ToolsSubpage='自主生活'|'应用锁'
 const TASK_ENTRIES=[
- {label:'定时任务',Icon:IconClock},
  {label:'自主生活',Icon:IconSparkles},
  {label:'应用锁',Icon:IconShield},
 ] as const

@@ -1,0 +1,88 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {saveWorkflow,readWorkflows,WORKFLOW_EVENT} from '/src/workflows.mjs'
+import {saveChatInjection} from '/src/chatInjectionPrefs.mjs'
+import {handleBack} from '/src/backStack.mjs'
+const q=s=>document.querySelector(s)
+const node=(s,t)=>[...document.querySelectorAll(s)].find(el=>el.textContent.trim()===t)
+const row=name=>[...document.querySelectorAll('.workflow-record')].find(el=>el.querySelector('h3,b')?.textContent===name)
+const wait=(ms=35)=>new Promise(r=>setTimeout(r,ms))
+const until=async(fn,msg)=>{for(let i=0;i<160;i++){const v=fn();if(v)return v;await wait()}throw Error(msg)}
+const check=(v,msg)=>{if(!v)throw Error(msg)}
+const original=window.fetch
+const root=createRoot(q('#app'))
+const a='assistant-yanweixi',b='assistant-yanshuo',origin='https://workflow.fixture.invalid/v1'
+const calls=[],notifications=[]
+try{
+ const at=new Date(Date.now()-131*60000).toISOString(), now=Date.now()
+ const conv={ [a]:[{id:'a-chat',title:'甲聊天',updatedAt:at,messages:[{id:'user-a',role:'user',at,content:'甲自己的旧消息'}]}],
+   [b]:[{id:'b-chat',title:'乙聊天',updatedAt:at,messages:[{id:'user-b',role:'user',at,content:'乙不可外泄的旧消息'}]}] }
+ const skip={id:'legacy-fixture-1',person:a,title:'以前的夜间任务',run_at:new Date(now+86400000).toISOString(),prompt:'旧提醒内容',recurrence:'weekly',status:'paused',execution_mode:'reminder',conversation_id:'a-chat'}
+ const seed={
+   'ai-home.assistants':[{id:a,name:'工作流甲',createdAt:at},{id:b,name:'工作流乙',createdAt:at}],
+   'ai-home.conversations':conv,'ai-home.activeConversationIds':{[a]:'a-chat',[b]:'b-chat'},
+   'ai-home.modelConfig':{[a]:{endpoint:origin,model:'mock-a'},[b]:{endpoint:origin,model:'mock-b'}},
+   'ai-home.apiKey':{[a]:'only-test-a',[b]:'only-test-b'},'ai-home.chatDisplay':{toolsEnabled:false,timeEnabled:false},
+   'ai-home.local.tasks':[skip],
+ }
+ for(const [k,v] of Object.entries(seed))localStorage.setItem(k,JSON.stringify(v))
+ window.AiHomeSystem={
+   status:()=>JSON.stringify({}),notify:raw=>{notifications.push(JSON.parse(raw));return true},
+   modelHttp(id,_policy,_method,url,_headers,body){
+     queueMicrotask(()=>{
+       if(url!==origin+'/chat/completions'){window.__aihomeHttpStream(id,{type:'error',message:'拒绝非测试地址'});return}
+       const payload=JSON.parse(body);calls.push(payload);const txt=payload.messages.at(-1).content
+       const response=JSON.stringify({choices:[{message:{content:txt==='主动第二步'?'第二步生成文本':txt==='静默第三步'?'第三步后台文本':'[]'}}]})
+       window.__aihomeHttpStream(id,{type:'start',status:200,headers:{'content-type':'application/json'}})
+       const bytes=btoa(Array.from(new TextEncoder().encode(response),b=>String.fromCharCode(b)).join(''))
+       window.__aihomeHttpStream(id,{type:'chunk',bytes});window.__aihomeHttpStream(id,{type:'done'})
+     })
+   },httpStreamCancel(){},
+ }
+ const legacyBytes=localStorage.getItem('ai-home.local.tasks')
+ saveChatInjection(a,{timeZone:'Asia/Tokyo',timeEnabled:true,weatherCity:'',lastChatEnabled:false,locationEnabled:true,locationLabel:'甲的最新标签'})
+ saveWorkflow({id:'run-a',assistantId:a,name:'多步工作流',enabled:true,trigger:{type:'manual'},
+   steps:[{id:'a-1',type:'fixed',text:'第一步固定文本',notify:true},
+          {id:'a-2',type:'ai',prompt:'主动第二步',recent:true,context:true,notify:true},
+          {id:'a-3',type:'prompt',prompt:'静默第三步',output:'background'},
+          {id:'a-4',type:'memory'}]})
+ saveWorkflow({id:'run-b',assistantId:b,name:'自动工作流',enabled:true,createdAt:Date.now()-61000,
+   trigger:{type:'interval',amount:1,unit:'minutes'},steps:[{id:'b-0',type:'fixed',text:'乙的自动固定文本',notify:false}]})
+ window.fetch=async(url,init)=>{
+   if(new URL(String(url),location.href).origin!==location.origin)throw Error('禁止未模拟的外部请求')
+   return original(url,init)
+ }
+ root.render(React.createElement(App))
+ await until(()=>q('.qj-bottom'),'应用未启动')
+ q('.qj-bottom button:last-child').click()
+ ;(await until(()=>node('.qj-row span','工作流'),'工作流导航缺失')).click()
+ const flow=await until(()=>row('多步工作流'),'找不到工作流卡')
+ flow.querySelector('[aria-label="立即运行"]').click()
+ await until(()=>readWorkflows().find(x=>x.id==='run-a')?.lastRun?.status==='success',
+   '多步工作流未成功：'+(readWorkflows().find(x=>x.id==='run-a')?.lastRun?.detail||''))
+ const saved=()=>JSON.parse(localStorage.getItem('ai-home.conversations'))
+ const texts=()=>saved()[a][0].messages.map(m=>m.content)
+ await until(()=>texts().includes('第二步生成文本'),'生成消息没写回')
+ check(texts().indexOf('第一步固定文本')<texts().indexOf('第二步生成文本')&&!texts().includes('第三步后台文本'),'顺序失效或后台结果泄露在聊天')
+ const background=JSON.parse(localStorage.getItem('ai-home.workflowBackground.v1'))
+ check(Object.values(background).some(x=>x.assistantId===a&&x.text==='第三步后台文本'),'后台结果没写入当前助手')
+ check(calls.length===3&&calls.every(p=>p.model==='mock-a'),'固定文本消耗模型额度或执行用了其他助手模型')
+ const ai=calls[0].messages.map(m=>m.content).join('\n')
+ check(ai.includes('甲自己的旧消息')&&ai.includes('甲的最新标签')&&/【当前时间上下文】.*Asia\/Tokyo/.test(ai)&&!ai.includes('乙不可外泄'),'工作流没有读取最新配置或把另一助手历史送给模型')
+ await until(()=>saved()[b][0].messages.some(m=>m.content==='乙的自动固定文本'),'间隔触发没有自动写回')
+ for(let i=0;i<4;i++){window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event(WORKFLOW_EVENT));await wait(220)}
+ check(saved()[b][0].messages.filter(m=>m.content==='乙的自动固定文本').length===1,'同一间隔被重复触发')
+ check(!saved()[b][0].messages.some(m=>m.content==='第一步固定文本'),'消息串到乙')
+ const notices=notifications.filter(n=>n.replaceAssistantWorkflow)
+ check(notices.length===2&&notices.every(n=>n.assistantId===a&&n.conversationId==='a-chat')&&notices[0].key!==notices[1].key,'通知桥没有独立去重键与助手覆盖标记')
+ check(localStorage.getItem('ai-home.local.tasks')===legacyBytes,'接入新版工作流改写了旧调度行')
+ if(q('.setup-later')){q('.setup-later').click();await until(()=>!q('.setup-sheet'),'权限提示未关闭')}
+ check(handleBack(),'工作流返回未响应')
+ await until(()=>node('.qj-row span','工作流'),'未回设置')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)+' :: '+JSON.stringify(readWorkflows().map(({id,lastRun})=>({id,lastRun})))+' :: '+(q('.workflow-note[role=status]')?.textContent||'')+' :: '+calls.length}
+finally{window.fetch=original;delete window.AiHomeSystem;root.unmount()}
+</script></body></html>

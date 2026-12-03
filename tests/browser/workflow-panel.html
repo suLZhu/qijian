@@ -1,0 +1,76 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import React,{useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import {WorkflowPanel} from '/src/WorkflowPanel.tsx'
+import {saveWorkflow,readWorkflows,runWorkflow,deleteWorkflow,WORKFLOW_STORAGE_KEY} from '/src/workflows.mjs'
+import {handleBack} from '/src/backStack.mjs'
+import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
+import '/src/index.css'
+import '/src/base-ui.css'
+const q=s=>document.querySelector(s),wait=ms=>new Promise(r=>setTimeout(r,ms))
+const text=(s,t)=>[...document.querySelectorAll(s)].find(el=>el.textContent.trim()===t)
+async function until(check,why){for(let i=0;i<100;i++){const v=check();if(v)return v;await wait(20)}throw Error(why)}
+async function click(check,why){(await until(check,why)).click();await wait(30)}
+async function select(label,option){
+ await click(()=>[...document.querySelectorAll('button')].find(el=>el.getAttribute('aria-label')===label),'缺失选择器 '+label)
+ await click(()=>text('[role=option]',option),'缺失选项 '+option)
+}
+function fill(el,value){const p=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(p,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}))}
+const people=[{id:'a',name:'甲'},{id:'b',name:'乙'}], runs=[];let rejectTrial=true
+function Fixture(){
+ const [scope,setScope]=useState(''),[requestNew,setRequestNew]=useState(7),[rows,setRows]=useState(()=>readWorkflows())
+ return React.createElement('main',{className:'qj-settings-page',style:themeStyle(DEFAULT_THEME)},
+ React.createElement('button',{id:'top-new',onClick:()=>setRequestNew(x=>x+1)},'新建'),
+ React.createElement('button',{id:'to-b',onClick:()=>setScope('b')},'过滤为乙'),
+ React.createElement(WorkflowPanel,{scope,people,defaultAssistant:'a',models:[{vendorId:'v',model:'m',label:'模型 M'}],
+  widgets:[{assistantId:'a',id:'wa',label:'甲微件'},{assistantId:'b',id:'wb',label:'乙微件'}],workflows:rows,requestNew,
+  onSave:async draft=>{const row=saveWorkflow(draft);setRows(readWorkflows());return row},
+  onRun:async id=>{if(rejectTrial){rejectTrial=false;throw Error('模拟失败')}await runWorkflow({id,manual:true,execute:(_workflow,step)=>{runs.push(step.type)}});setRows(readWorkflows())},
+  onDelete:async id=>{deleteWorkflow(id);setRows(readWorkflows())},renderLegacy:()=>React.createElement('span',null,'旧任务条目')}))
+}
+const root=createRoot(q('#app'))
+const oldConfirm=window.confirm
+try{
+ localStorage.removeItem(WORKFLOW_STORAGE_KEY)
+ root.render(React.createElement(Fixture))
+ await until(()=>q('.workflow-templates'),'缺少工作流列表')
+ if(q('.workflow-editor')||[...document.querySelectorAll('.workflow-templates button')].map(e=>e.textContent).join('/')!=='每日定时问候/睡前自动整理记忆/久未对话主动关心')throw Error('初始挂载错误打开编辑器或缺少模板')
+ await click(()=>text('.workflow-templates button','睡前自动整理记忆'),'睡前模板缺失')
+ if(q('input[type=time]').value!=='22:30'||!q('.workflow-editor').textContent.includes('整理记忆')||!q('.workflow-editor input[type=checkbox]').checked||readWorkflows().length)throw Error('模板未正确预填或自动保存')
+ if(!handleBack())throw Error('编辑器没有返回处理')
+ await click(()=>!q('.workflow-editor')&&q('#top-new'),'无法返回并从顶栏新增')
+ if(!q('.workflow-editor'))throw Error('顶栏增量没有打开编辑器')
+ const defaults=[...document.querySelectorAll('.workflow-editor input[type=checkbox]')];
+ if(!defaults[0]?.checked||!defaults.at(-1)?.checked)throw Error('新建默认未启用或未开启 AI 通知')
+ await click(()=>q('#to-b'),'无法切换筛选')
+ if(!q('.workflow-editor input[placeholder="留空自动命名"]'))throw Error('更换筛选丢失草稿')
+ await select('运行助手','乙')
+ await select('触发方式','固定间隔')
+ await select('间隔单位','天')
+ await select('步骤 1 类型','执行提示词')
+ fill(q('.workflow-step textarea'),'生成日程摘要')
+ await click(()=>q('button[aria-label="写入小组件"]'),'没有小组件目标')
+ if(text('[role=option]','甲微件'))throw Error('暴露另一助手小组件')
+ await click(()=>text('[role=option]','乙微件'),'没有乙微件')
+ await click(()=>text('.workflow-add-step','添加步骤'),'无法添加第二行动')
+ await select('步骤 2 类型','固定消息')
+ fill(q('.workflow-step:nth-of-type(2) textarea')||[...document.querySelectorAll('.workflow-step textarea')][1],'这是固定通知')
+ await click(()=>q('[aria-label="上移步骤 2"]'),'没有重新排序')
+ await click(()=>text('.workflow-editor-actions button','保存并试运行一次'),'找不到保存')
+ const record=await until(()=>q('.workflow-record'),'保存后没有列表记录')
+ let saved=readWorkflows()[0]
+ if(!q('[role=status]')?.textContent.includes('已保存，试运行失败')||record.scrollWidth>record.clientWidth+1||record.querySelector('.workflow-owner')?.textContent!=='乙'||saved.assistantId!=='b'||!saved.enabled||!saved.name.includes('每 2 天')||saved.trigger.unit!=='days'||saved.steps.map(row=>row.type).join('/')!=='fixed/prompt'||saved.steps[1].widgetId!=='wb')throw Error('保存结果、隔离或窄屏布局错误')
+ await click(()=>q('.workflow-record input[type=checkbox]'),'找不到启停')
+ await until(()=>!readWorkflows()[0]?.enabled,'关闭未保存')
+ await click(()=>q('.workflow-record input[type=checkbox]'),'找不到启用')
+ await click(()=>q('.workflow-record-actions button[aria-label="立即运行"]:not(:disabled)'),'无法执行已经启用的工作流')
+ await until(()=>q('.workflow-state b')?.textContent==='成功','缺少最近运行结果')
+ if(runs.join('/')!=='fixed/prompt')throw Error('执行顺序错误')
+ window.confirm=()=>true
+ await click(()=>q('.workflow-record-actions button[aria-label="删除"]'),'没有删除操作')
+ await until(()=>!q('.workflow-record')&&!readWorkflows().length,'确认后没有删除')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{window.confirm=oldConfirm;root.unmount()}
+</script></body></html>

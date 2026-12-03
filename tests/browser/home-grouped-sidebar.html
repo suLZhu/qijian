@@ -55,7 +55,7 @@ try{
  await click(()=>q('[aria-label="打开侧边栏"]'),'侧栏入口丢失')
  await until(drawer,'侧栏未打开')
  const [a,b]=groups()
- if(!a||!b||!a.classList.contains('selected')||q('.qj-drawer-title,.qj-drawer-settings,[aria-label="关闭侧边栏"]',drawer())||drawer().textContent.includes('栖间'))throw Error('侧栏未分组或保留重复头尾')
+ if(!a||!b||!a.classList.contains('selected')||q('.qj-drawer-title,[aria-label="关闭侧边栏"]',drawer())||drawer().textContent.includes('栖间'))throw Error('侧栏未分组或保留重复头尾')
  if(parseFloat(getComputedStyle(drawer()).paddingTop)<=0)throw Error('侧栏顶部未留安全空间')
  const aList=q('.qj-conversation-list',a), bList=q('.qj-conversation-list',b)
  if(aList.hidden||!bList.hidden)throw Error('默认未只展开当前助手')
