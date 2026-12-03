@@ -1,0 +1,18 @@
+.speech-settings-actions {
+  display:flex;
+  flex-wrap:wrap;
+  gap:var(--space-2);
+  align-items:center;
+  padding-block:var(--space-2);
+}
+.speech-settings-notice {
+  margin:0;
+  color:var(--text-secondary);
+  font-size:var(--type-caption);
+}
+.speech-settings .speech-preview {
+  padding-block:var(--space-2);
+}
+.speech-settings .speech-settings-advanced {
+  border-block-start:var(--border-width) var(--border-style) var(--divider-color);
+}

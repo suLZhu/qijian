@@ -29,7 +29,7 @@ type Person = string
 type AssistantView = { id: string; name: string; avatar?:string }
 type MessageView = { at?: string; usage?: { at?: string; promptTokens?: number; completionTokens?: number }; role:string; content:string; id?:string; reasoning?:string; taskRunId?:string; contextNote?:string; taskDetails?:string; attachments?:Attachment[] }
 type ConversationView = { archived?: boolean; id: string; title: string; messages: MessageView[]; updatedAt?:string }
-type Attachment = { name:string; type:string; size:number; preview?:string; dataUrl?:string; textContent?:string; assetId?:string; widgetId?:string }
+type Attachment = { name:string; type:string; size:number; preview?:string; dataUrl?:string; textContent?:string; assetId?:string; widgetId?:string; voiceTranscript?:string }
 type AppLayoutProps = {
   modelLabel?:string
   showAssistantEmotion?:boolean
@@ -361,7 +361,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         {actualMessages.slice(historyStart).map((m,i)=>{
           const isPlayableVoice=(a:Attachment)=>a.type?.startsWith('audio/')&&Boolean(a.preview||a.dataUrl||a.assetId)
           const voiceBars=m.attachments?.filter(isPlayableVoice).map((a,j)=>
-            <VoiceMessage key={a.assetId||j} src={assetUrl(a.preview||a.dataUrl||'/api/attachments/'+encodeURIComponent(a.assetId||''))}/>
+            <VoiceMessage key={a.assetId||j} transcript={a.voiceTranscript} src={assetUrl(a.preview||a.dataUrl||'/api/attachments/'+encodeURIComponent(a.assetId||''))}/>
           )||[]
           const hasVoice=voiceBars.length>0
           const text=cleanupMessageText(m.content||'')

@@ -2,7 +2,7 @@
 export const BACKUP_APP = 'qijian'
 export const BACKUP_VERSION = 1
 export const BACKUP_DIR_LABEL = '下载/栖间/'
-const EXCLUDED_LOCAL_KEYS = new Set(['ai-home.sessionToken', 'ai-home.restorePending'])
+const EXCLUDED_LOCAL_KEYS = new Set(['ai-home.sessionToken', 'ai-home.restorePending', 'ai-home.speech.elevenlabs-key'])
 const excludedLocalKey=key=>EXCLUDED_LOCAL_KEYS.has(key) || key.startsWith('ai-home.widgetContext.') && key.endsWith('.grant')
 
 export const BACKUP_KINDS = [

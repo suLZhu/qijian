@@ -26,12 +26,16 @@ try {
   await page.setViewport({ width:393,height:852 })
   page.setDefaultTimeout(12000)
   const endpoint = origin+'/voice-fixture/v1'
-  const chatRequests = [], speechRequests = [], routeErrors = []
-  const sse = delta => 'data: '+JSON.stringify({choices:[{delta}]})+'\n\ndata: [DONE]\n\n'
+  const chatRequests = [], speechRequests = [], transcriptionRequests=[], routeErrors = []
+  const sse = (...deltas) => deltas.map(delta=>'data: '+JSON.stringify({choices:[{delta}]})+'\n\n').join('')+'data: [DONE]\n\n'
   const spoken = '今晚想听你说晚安。'
+  const action = '（晏未晞把手机拿起来）'
+  const announcement = '我已经发了一条语音，点开听就好。'
+  const fallbackSpoken = '语音失败也请记得晚安。'
+  const preservedText = '这条是普通文字，照常显示。'
   const playerSelector = '.qj-message.from .qj-voice-message'
   const listenSelector = playerSelector+' audio'
-  const buttonSelector = playerSelector+' button'
+  const buttonSelector = playerSelector+' .qj-voice-button'
   await page.setRequestInterception(true)
   page.on('request', async request => {
     try {
@@ -42,12 +46,25 @@ try {
           return
         }
         chatRequests.push(body)
-        const response = body.messages.some(m=>m.role==='tool') ? {}
-          : {tool_calls:[{index:0,id:'voice-fixture-call',type:'function',function:{name:'chat_send_voice',arguments:JSON.stringify({text:spoken})}}]}
-        await request.respond({status:200,contentType:'text/event-stream',body:sse(response)})
+        const user=body.messages.findLast(message=>message.role==='user')
+        const input=typeof user?.content==='string'?user.content:''
+        const fail=input.includes('模拟语音供应商失败')
+        const plain=input.includes('只回普通文字')
+        const usedVoice=body.messages.some(m=>m.role==='tool')
+        const call={tool_calls:[{index:0,id:'voice-fixture-call',type:'function',function:{name:'chat_send_voice',
+          arguments:JSON.stringify({text:fail?fallbackSpoken:action+'\n'+spoken})}}]}
+        const response=plain?sse({content:preservedText})
+          :usedVoice?(fail?sse({}):sse({content:spoken+'\n'+announcement,reasoning_content:'单独保留的思考内容。'}))
+          :fail?sse(call):sse({content:action},call)
+        await request.respond({status:200,contentType:'text/event-stream',body:response})
       } else if (request.url() === endpoint+'/audio/speech') {
-        speechRequests.push({body:JSON.parse(request.postData()),headers:request.headers()})
-        await request.respond({status:200,contentType:'application/octet-stream',body:wav})
+        const body=JSON.parse(request.postData())
+        speechRequests.push({body,headers:request.headers()})
+        if(body.input===fallbackSpoken)await request.respond({status:503,contentType:'application/json',body:'{"error":"test TTS unavailable"}'})
+        else await request.respond({status:200,contentType:'application/octet-stream',body:wav})
+      } else if(request.url()===endpoint+'/audio/transcriptions') {
+        transcriptionRequests.push(request.url())
+        await request.respond({status:400,body:'unexpected transcription request'})
       } else await request.continue()
     } catch (error) { routeErrors.push(error.message) }
   })
@@ -81,7 +98,25 @@ try {
   assert.equal(JSON.parse(chatRequests[1].messages.find(m=>m.tool_call_id==='voice-fixture-call').content).ok,true)
   assert.deepEqual(speechRequests.map(r=>r.body),[{model:'fixture-tts',voice:'fixture-voice',input:spoken}])
   assert.equal(speechRequests[0].headers.authorization,'Bearer fixture-voice-key')
-  const waitForPersistedVoice = () => page.waitForFunction(()=>Object.values(JSON.parse(localStorage.getItem('ai-home.conversations')||'{}')).flat().some(conversation=>conversation.messages.some(message=>message.role==='assistant'&&message.content===''&&message.attachments?.some(a=>a.assetId&&a.preview==='/api/attachments/'+a.assetId&&a.type==='audio/wav'&&!a.dataUrl))))
+  const waitForPersistedVoice = () => page.waitForFunction(spoken=>Object.values(JSON.parse(localStorage.getItem('ai-home.conversations')||'{}')).flat().some(conversation=>conversation.messages.some(message=>message.role==='assistant'&&message.content===''&&message.attachments?.some(a=>a.assetId&&a.preview==='/api/attachments/'+a.assetId&&a.type==='audio/wav'&&!a.dataUrl&&a.voiceTranscript===spoken))),{},spoken)
+  const verifyHiddenTranscript = async(index=0)=>{
+    const player=(await page.$$(playerSelector))[index]
+    const message=await player.evaluateHandle(el=>el.closest('.qj-message'))
+    assert.equal(await message.evaluate(el=>el.querySelector('.qj-voice-transcript')),null)
+    const transcriptToggle=await message.$('button[aria-expanded="false"]')
+    assert(transcriptToggle,'Expected an explicit saved-transcript toggle')
+    assert.equal(await transcriptToggle.evaluate(el=>el.textContent.trim()),'转文字')
+    const visible=await message.evaluate(el=>el.innerText)
+    assert(!visible.includes(spoken)&&!visible.includes(action)&&!visible.includes(announcement),'Voice duplicated its spoken transcript or preamble')
+    assert((await message.evaluate(el=>el.querySelector('details.reasoning')?.textContent))?.includes('单独保留的思考内容。'),'Voice suppressed separate reasoning')
+    await transcriptToggle.click()
+    await page.waitForFunction((el,spoken)=>el.querySelector('.qj-voice-transcript')?.textContent.trim()===spoken,{},message,spoken)
+    const hide=await message.$('button[aria-expanded="true"]')
+    assert(hide)
+    assert.equal(await hide.evaluate(el=>el.textContent.trim()),'收起文字')
+    await hide.click()
+    await page.waitForFunction(el=>!el.querySelector('.qj-voice-transcript'),{},message)
+  }
   const verifyPlayback = async(index=0)=>{
     await page.waitForFunction(({playerSelector,index})=>{
       const player=document.querySelectorAll(playerSelector)[index]
@@ -110,6 +145,7 @@ try {
     await page.waitForFunction(el=>el.querySelector('audio').paused&&el.querySelector('button').getAttribute('aria-label')?.startsWith('播放'),{},player)
   }
   await waitForPersistedVoice()
+  await verifyHiddenTranscript()
   await verifyPlayback()
   // Reproduce a process restart after the conversation mirror is committed but
   // before the debounced local snapshot write has captured the new attachment.
@@ -123,7 +159,7 @@ try {
   })
   await page.reload({waitUntil:'domcontentloaded'})
   await openChat()
-  try { await verifyPlayback() } catch (error) {
+  try { await verifyHiddenTranscript(); await verifyPlayback() } catch (error) {
     const actual = await page.evaluate(() => ({
       audio: [...document.querySelectorAll('audio')].map(el=>el.src),
       text: document.querySelector('.qj-chat')?.innerText?.slice(0,420),
@@ -143,8 +179,19 @@ try {
   await second.click()
   await page.waitForFunction(selector=>[...document.querySelectorAll(selector)].map(a=>a.paused).join(',')==='true,false',{},listenSelector)
   assert.equal(speechRequests.length,2)
+  assert(chatRequests[2].messages.some(message=>message.role==='assistant'&&message.content===spoken),'Next chat turn lost voice-only dialogue context')
+  await page.type('.qj-compose-input','模拟语音供应商失败')
+  await page.click('button[aria-label="发送"]')
+  await page.waitForFunction(expected=>[...document.querySelectorAll('.qj-message.from .rich-text')].some(el=>el.textContent.trim()===expected),{},fallbackSpoken)
+  assert.equal(await page.$$(playerSelector).then(rows=>rows.length),2,'Failed synthesis produced a voice bar')
+  assert.equal(speechRequests.length,3)
+  await page.type('.qj-compose-input','只回普通文字')
+  await page.click('button[aria-label="发送"]')
+  await page.waitForFunction(expected=>[...document.querySelectorAll('.qj-message.from .rich-text')].some(el=>el.textContent.trim()===expected),{},preservedText)
+  assert.equal(speechRequests.length,3)
+  assert.deepEqual(transcriptionRequests,[],'Saved transcripts may not trigger ASR')
   assert.deepEqual(routeErrors,[])
-  console.log('Assistant voice tool, compact in-bubble controls, saved playback, reload and exclusive playback passed')
+  console.log('Voice-only delivery, opt-in saved transcript, replay/reload, fallback and ordinary text passed')
 } finally {
   if(browser) await browser.close()
   preview.kill('SIGTERM')

@@ -59,3 +59,28 @@ test('助手只填写自己的空称呼，不覆盖已有称呼或另一助手',
  assert.equal(chooseAssistantCallName(result.settings,'a','其他').saved,false)
  assert.throws(()=>chooseAssistantCallName(start,'a','坏\n内容'))
 })
+
+test('助手语音 ID：按助手独立保存，清空只恢复该助手的全局音色', async()=>{
+ const {readAssistantVoiceId,writeAssistantVoiceId}=await import('../src/assistantVoice.mjs')
+ const values=new Map()
+ const store={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)}
+ const [first,second]=PEOPLE
+ assert.equal(readAssistantVoiceId(first,store),'')
+ writeAssistantVoiceId(first,'  Speaker-A/custom.zh  ',store)
+ writeAssistantVoiceId(second,'Speaker-B',store)
+ assert.equal(readAssistantVoiceId(first,store),'Speaker-A/custom.zh')
+ assert.equal(readAssistantVoiceId(second,store),'Speaker-B')
+ writeAssistantVoiceId(first,'   ',store)
+ assert.equal(readAssistantVoiceId(first,store),'')
+ assert.equal(readAssistantVoiceId(second,store),'Speaker-B')
+ assert.equal(values.size,1)
+ assert.equal(values.has(USER_SETTINGS_KEY),false)
+})
+
+test('助手语音 ID：存储不可读时仍回退全局，存储失败不能冒充保存成功',async()=>{
+ const {readAssistantVoiceId,writeAssistantVoiceId}=await import('../src/assistantVoice.mjs')
+ const unreadable={getItem(){throw Error('storage disabled')}}
+ const readonly={setItem(){throw Error('storage readonly')}}
+ assert.equal(readAssistantVoiceId(PEOPLE[0],unreadable),'')
+ assert.throws(()=>writeAssistantVoiceId(PEOPLE[0],'Voice-A',readonly),/storage readonly/)
+})

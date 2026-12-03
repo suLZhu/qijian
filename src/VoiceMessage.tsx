@@ -1,15 +1,16 @@
-import {useEffect,useRef,useState} from 'react'
+import {useEffect,useId,useRef,useState} from 'react'
 import {IconWarning} from './icons'
 import './VoiceMessage.css'
 
 let activeVoice:HTMLAudioElement|null=null
 
 /** The attachment remains a real audio element, but its WebView controls are never shown. */
-export function VoiceMessage({src}:{src:string}){
-  return <VoicePlayer key={src} src={src}/>
+type VoiceMessageProps = {src:string;transcript?:string}
+export function VoiceMessage({src,transcript}:VoiceMessageProps){
+  return <VoicePlayer key={src} src={src} transcript={transcript}/>
 }
 
-function VoicePlayer({src}:{src:string}){
+function VoicePlayer({src,transcript}:VoiceMessageProps){
   const audioRef=useRef<HTMLAudioElement>(null)
   const pendingRef=useRef(false)
   const attemptRef=useRef(0)
@@ -18,6 +19,9 @@ function VoicePlayer({src}:{src:string}){
   const [seconds,setSeconds]=useState<number>()
   const [unavailable,setUnavailable]=useState(!src)
   const [failed,setFailed]=useState(false)
+  const [showText,setShowText]=useState(false)
+  const transcriptId=useId()
+  const savedText=transcript?.trim()
 
   useEffect(()=>{
     mounted.current=true
@@ -74,9 +78,15 @@ function VoicePlayer({src}:{src:string}){
       <span className="qj-voice-duration" aria-hidden="true">{unavailable?'无法播放':seconds!==undefined?seconds+'″':'语音'}</span>
     </button>
     {failed&&!unavailable&&<span role="status" className="qj-voice-status">播放失败，点按重试</span>}
+    {savedText&&<button type="button" className="qj-voice-text-toggle"
+      aria-expanded={showText} aria-controls={showText?transcriptId:undefined}
+      onClick={event=>{event.stopPropagation();setShowText(value=>!value)}}>{showText?'收起文字':'转文字'}</button>}
+    {savedText&&showText&&<span id={transcriptId} className="qj-voice-transcript">{savedText}</span>}
     {src&&<audio className="qj-voice-audio" ref={audioRef} src={src} preload="metadata" hidden aria-hidden="true"
       onLoadedMetadata={updateDuration} onDurationChange={updateDuration}
-      onPlay={e=>{if(activeVoice===e.currentTarget)setPlaying(true);else e.currentTarget.pause()}}
+      onPlay={e=>{if(activeVoice!==e.currentTarget)e.currentTarget.pause()}}
+      onPlaying={e=>{if(activeVoice===e.currentTarget)setPlaying(true);else e.currentTarget.pause()}}
+      onWaiting={()=>setPlaying(false)}
       onPause={e=>{if(activeVoice===e.currentTarget&&e.currentTarget.paused&&!pendingRef.current)activeVoice=null;setPlaying(false)}}
       onEnded={e=>{if(activeVoice===e.currentTarget)activeVoice=null;setPlaying(false)}}
       onError={e=>{if(activeVoice===e.currentTarget)activeVoice=null;setPlaying(false);setUnavailable(true)}}/>}

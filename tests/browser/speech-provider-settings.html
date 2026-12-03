@@ -1,0 +1,89 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {ELEVENLABS_KEY,SPEECH_SETTINGS_KEY,readSpeechSettings} from '/src/speechProtocol.mjs'
+const q=s=>document.querySelector(s)
+const match=(s,label)=>[...document.querySelectorAll(s)].find(el=>el.textContent.trim()===label)
+const wait=ms=>new Promise(r=>setTimeout(r,ms))
+async function until(read,detail){
+  for(let i=0;i<100;i++){const value=read();if(value)return value;await wait(50)}
+  throw Error(detail)
+}
+function input(element,value){
+  const prototype=element.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype
+  Object.getOwnPropertyDescriptor(prototype,'value').set.call(element,value)
+  element.dispatchEvent(new Event('input',{bubbles:true}))
+}
+const root=createRoot(q('#app'))
+const originalFetch=window.fetch
+const requests=[]
+const bytes=new ArrayBuffer(44+32000)
+const dv=new DataView(bytes)
+const tag=(at,text)=>Array.from(text).forEach((char,i)=>dv.setUint8(at+i,char.charCodeAt(0)))
+tag(0,'RIFF');dv.setUint32(4,bytes.byteLength-8,true);tag(8,'WAVEfmt ')
+dv.setUint32(16,16,true);dv.setUint16(20,1,true);dv.setUint16(22,1,true)
+dv.setUint32(24,8000,true);dv.setUint32(28,16000,true);dv.setUint16(32,2,true)
+dv.setUint16(34,16,true);tag(36,'data');dv.setUint32(40,bytes.byteLength-44,true)
+const audio=()=>new Response(bytes,{headers:{'Content-Type':'audio/wav'}})
+try{
+  localStorage.clear()
+  localStorage.setItem(SPEECH_SETTINGS_KEY,JSON.stringify({vendor:'siliconflow',model:'legacy-fixture-tts',voice:'legacy-voice',path:'/v1/audio/speech'}))
+  localStorage.setItem('ai-home.vendors',JSON.stringify([{id:'siliconflow',name:'硅基流动',endpoint:'https://api.siliconflow.cn/v1',keys:[{id:'legacy-key',value:'legacy-synthetic',enabled:true}]}]))
+  window.fetch=async(url,init)=>{
+    const address=new URL(String(url),location.href)
+    if(address.origin==='https://api.elevenlabs.io'||address.origin==='https://api.siliconflow.cn'){
+      requests.push({url:address.href,body:JSON.parse(init.body),headers:init.headers})
+      return audio()
+    }
+    if(address.origin!==location.origin)throw Error('Unexpected external fixture request')
+    return originalFetch(url,init)
+  }
+  root.render(React.createElement(App))
+  ;(await until(()=>q('[aria-label="主要导航"]')?.lastElementChild,'未启动栖间')).click()
+  ;(await until(()=>match('.qj-row span','模型功能'),'找不到模型功能')).click()
+  ;(await until(()=>match('.qj-settings-tabs button','语音'),'找不到语音设置入口')).click()
+  const settings=await until(()=>q('.speech-settings'),'缺少语音设置')
+  if(!q('[aria-label="供应商"]').textContent.includes('硅基流动')||settings.querySelector('.media-model-entry input').value!=='legacy-fixture-tts')throw Error('未保留旧语音配置')
+  const playTest=async(expected)=>{
+    const previous=settings.querySelector('.speech-preview audio')?.src
+    ;(await until(()=>match('.speech-settings-actions button:not(:disabled)','试听测试'),'试听不可用')).click()
+    const preview=await until(()=>{
+      const candidate=settings.querySelector('.speech-preview audio')
+      return requests.length===expected&&candidate?.src&&candidate.src!==previous&&candidate
+    },'没有生成新的试听：'+settings.innerText)
+    await until(()=>Number.isFinite(preview.duration)&&preview.duration>0,'试听音频不可解码')
+    if(preview.controls||!preview.hidden)throw Error('试听使用了原生大播放器')
+    const play=settings.querySelector('.speech-preview button')
+    play.click()
+    await until(()=>!preview.paused,'试听按钮无法播放')
+    play.click()
+    await until(()=>preview.paused,'试听按钮无法暂停')
+  }
+  await playTest(1)
+  if(requests[0].url!=='https://api.siliconflow.cn/v1/audio/speech'||requests[0].headers.Authorization!=='Bearer legacy-synthetic'||requests[0].body.voice!=='legacy-voice')throw Error('旧兼容请求不正确')
+  q('[aria-label="语音供应商"]').click()
+  ;(await until(()=>match('[role=option]','ElevenLabs'),'缺少 ElevenLabs 预设')).click()
+  const key=await until(()=>q('[aria-label="ElevenLabs API Key"]'),'没有 ElevenLabs 密钥输入')
+  if(key.type!=='password'||q('.speech-settings-advanced').open)throw Error('密钥未隐藏或高级选项未折叠')
+  input(key,'elevenlabs-fixture-secret')
+  input(q('[aria-label="默认 Voice ID"]'),'default-voice-fixture')
+  await playTest(2)
+  const official=requests[1]
+  if(official.url!=='https://api.elevenlabs.io/v1/text-to-speech/default-voice-fixture'||official.headers['xi-api-key']!=='elevenlabs-fixture-secret'||official.headers.Authorization||official.body.model_id!=='eleven_flash_v2_5')throw Error('官方预设请求不正确')
+  if(localStorage.getItem(ELEVENLABS_KEY)!==null)throw Error('试听提前保存了 ElevenLabs 密钥')
+  q('.speech-settings-advanced summary').click()
+  q('[aria-label="ElevenLabs 语音模型"]').click()
+  ;(await until(()=>match('[role=option]','Multilingual v2'),'缺少进阶语音模型')).click()
+  input(q('.speech-settings-advanced textarea'),'*抬眼* 听见了吗？（轻声）😊 ☆')
+  await playTest(3)
+  if(requests[2].body.model_id!=='eleven_multilingual_v2'||requests[2].body.text!=='听见了吗？')throw Error('进阶语音模型或合成文本不对')
+  ;(await until(()=>match('.speech-settings-actions button:not(:disabled)','保存配置'),'缺少保存')).click()
+  await until(()=>localStorage.getItem(ELEVENLABS_KEY)==='elevenlabs-fixture-secret','密钥没有保存在本机')
+  const saved=readSpeechSettings()
+  if(saved.provider!=='elevenlabs'||saved.elevenLabs.voiceId!=='default-voice-fixture'||saved.vendor!=='siliconflow'||localStorage.getItem(SPEECH_SETTINGS_KEY).includes('elevenlabs-fixture-secret'))throw Error('设置未保存或密钥进入了媒体配置')
+  q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{window.fetch=originalFetch;root.unmount()}
+</script></body></html>

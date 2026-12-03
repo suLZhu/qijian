@@ -14,7 +14,7 @@
   min-block-size:calc(var(--space-6) + var(--space-3));
   max-inline-size:100%;
   padding:0 var(--space-2);
-  border:0;
+  border:var(--border-width) var(--border-style) var(--border-color);
   border-radius:var(--radius-control);
   background:var(--bg-subtle);
   color:var(--text-primary);
@@ -39,6 +39,7 @@
 }
 .qj-voice-message[data-playing]>.qj-voice-button {
   color:var(--accent-color);
+  border-color:var(--accent-color);
 }
 .qj-voice-wave {
   display:inline-flex;
@@ -57,8 +58,29 @@
 }
 .qj-voice-wave>i:nth-child(even){block-size:var(--space-2)}
 .qj-voice-wave>i:nth-child(3){block-size:var(--space-3)}
-.qj-voice-message[data-playing] .qj-voice-wave>i{display:none}
-.qj-voice-message[data-playing] .qj-voice-wave>i:nth-child(even){display:block;block-size:var(--space-3)}
+@keyframes qj-voice-wave-play {
+  from{transform:scaleY(.6)}
+  to{transform:scaleY(1.45)}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .qj-voice-message[data-playing=true] .qj-voice-wave>i{animation:qj-voice-wave-play .42s ease-in-out infinite alternate}
+  .qj-voice-message[data-playing=true] .qj-voice-wave>i:nth-child(2n){animation-delay:-.24s}
+  .qj-voice-message[data-playing=true] .qj-voice-wave>i:nth-child(3){animation-delay:-.12s}
+}
 .qj-voice-duration{font-variant-numeric:tabular-nums;white-space:nowrap}
 .qj-voice-status{color:var(--text-secondary);font-size:var(--type-meta)}
 .qj-voice-audio[hidden]{display:none}
+
+.qj-voice-text-toggle{
+  margin-block-start:var(--space-1);padding:var(--space-1) var(--space-2);
+  border:0;border-radius:var(--radius-control);background:var(--transparent);color:var(--text-secondary);
+  font:inherit;font-size:var(--type-caption);line-height:1.2;cursor:pointer;
+}
+.qj-voice-text-toggle:focus-visible{outline:var(--border-width) var(--border-style) var(--accent-color)}
+.qj-voice-transcript{
+  inline-size:fit-content;max-inline-size:100%;box-sizing:border-box;
+  margin-block-start:var(--space-1);padding:var(--space-1) var(--space-2);
+  border-inline-start:var(--border-width) var(--border-style) var(--divider-color);
+  background:var(--bg-subtle);border-radius:var(--radius-control);color:var(--text-primary);
+  font-size:var(--type-caption);line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;
+}

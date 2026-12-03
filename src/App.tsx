@@ -16,7 +16,8 @@ import { SettingsInjection, SettingsTools } from './SettingsControls'
 const MediaSettings = lazy(() => import('./MediaSettings').then(module => ({ default: module.MediaSettings })))
 import { readWeatherContext } from './weatherContext.mjs'
 import { recordMediaUsage, type LedgerRound } from './usageLedger.mjs'
-import { synthesizeSpeech, generatedVoiceFile } from './speechProtocol.mjs'
+import { synthesizeConfiguredSpeech, generatedVoiceFile } from './speechProtocol.mjs'
+import { readAssistantVoiceId } from './assistantVoice.mjs'
 import { recognizeAudio } from './hearingProtocol.mjs'
 import { lazy, useCallback, useEffect, useState, useRef, type FormEvent, type ChangeEvent } from 'react'
 import './App.css'
@@ -73,6 +74,7 @@ import { pendingScopeKey, makePending, setPending, clearPending, patchPendingTex
 // 模型输出清洗：隐藏 <system_warning> 系统注入、移除 DSML/function_calls 协议标签。
 // SSE 逐块到达，标签可能被拆到多个 chunk，必须用有状态的流式清洗器（见 messageCleanup.mjs）。
 import { cleanupMessageText, createStreamCleanup } from './messageCleanup.mjs'
+import { assistantConversationText, cleanVoiceToolText, readVoiceTranscript } from './assistantVoiceDelivery.mjs'
 // 消息呈现层纯函数：Token 汇总 / 工具卡分组 / reasoning 翻译判定与请求构造。
 import { buildTranslationMessages } from './messagePresentation.mjs'
 // 消息操作：重新生成目标解析 + 历史消息 id 补齐/对齐（编辑、删除、重新生成按 id 定位）。
@@ -149,7 +151,7 @@ function alignCardNames(cards:Record<string,CharacterCard>|null|undefined, names
   })) as Record<Person,CharacterCard>
 }
 type Tool = '人物设置' | '世界书' | '记忆面板' | '工作流' | '自主生活' | 'MCP' | '模型设置' | 'SKILL 技能库' | '角色外观' | '工具调用看板' | '助手档案'
-type MessageAttachment = { name: string; type: string; size: number; preview?: string; dataUrl?: string; textContent?: string; assetId?: string; widgetId?: string }
+type MessageAttachment = { name: string; type: string; size: number; preview?: string; dataUrl?: string; textContent?: string; assetId?: string; widgetId?: string; voiceTranscript?: string }
 type TokenUsage = { rounds?: LedgerRound[]; at?: string; model?: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; cacheReadTokens?: number; elapsedMs?: number; preflightMs?: number; firstTokenMs?: number; streamMs?: number; tokensPerSecond?: number }
 type ChatMessage = { nonFactual?:boolean; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string }
 type Conversation = { archived?:boolean; id:string; title:string; messages:ChatMessage[]; updatedAt:string; summary?:string; summaryThroughId?:string; summaryThrough?:number; summaryAt?:string; summaryKind?:'excerpt' }
@@ -192,7 +194,7 @@ type ProjectRecord={id:string;title:string;description:string;status:'进行中'
 type MemoryEntry = { id:string; title:string; content:string; keywords:string; category:'人物关系'|'经历事件'|'偏好习惯'|'项目进度'|'其他'; pinned:boolean; updatedAt:string }
 function readMessages(): Record<Person,ChatMessage[]> {
   const old = read<any>('ai-home.messages', {})
-  const migrate = (xs:any[]):ChatMessage[] => xs.map(x => typeof x === 'string' ? {role:'user',content:x} : x).filter(x => x && (x.role === 'user' || x.role === 'assistant') && typeof x.content === 'string').map(x=>({...x,attachments:(x.attachments||[]).map((a:any)=>({name:a.name,type:a.type,size:a.size,preview:a.preview,assetId:a.assetId,widgetId:a.widgetId,textContent:a.textContent}))}))
+  const migrate = (xs:any[]):ChatMessage[] => xs.map(x => typeof x === 'string' ? {role:'user',content:x} : x).filter(x => x && (x.role === 'user' || x.role === 'assistant') && typeof x.content === 'string').map(x=>({...x,attachments:(x.attachments||[]).map((a:any)=>({name:a.name,type:a.type,size:a.size,preview:a.preview,assetId:a.assetId,widgetId:a.widgetId,textContent:a.textContent,voiceTranscript:readVoiceTranscript(a)}))}))
   return Object.fromEntries(assistantStateIds(ASSISTANT_PEOPLE,old).map(id=>[id,migrate(Array.isArray(old?.[id])?old[id]:[])])) as Record<Person,ChatMessage[]>
 }
 
@@ -413,6 +415,9 @@ export default function App() {
   const [bindings, setBindings] = useState<Record<Person,PersonBinding>>(() => normalizeBindings(read<unknown>(BINDINGS_KEY, null), assistantStateIds(assistants,read<unknown>(BINDINGS_KEY,null))))
   // 供应商与 Key 只落本机；聊天窗口「设置页勾选池」决定哪些世界书 / MCP 会出现在图标面板。
   const [vendors, setVendors] = useState<Vendor[]>(() => normalizeVendors(read<unknown>(VENDORS_KEY, null)))
+  function synthesizeForAssistant(assistantId:Person,text:string,signal?:AbortSignal) {
+    return synthesizeConfiguredSpeech({vendors,text,voiceId:readAssistantVoiceId(assistantId),signal})
+  }
   // 默认模型：助手没单独选模型时用它兜底，只存本机。
   const [defaultModelId, setDefaultModelId] = useState<string>(() => String(read<unknown>(DEFAULT_MODEL_KEY, '') || ''))
   // 订阅账号含 API Key，只存本机；云端快照里永远不含这一项。
@@ -1121,7 +1126,7 @@ export default function App() {
   useEffect(() => { localStorage.setItem('ai-home.assistants', JSON.stringify(assistants)) }, [assistants])
   useEffect(() => { try { localStorage.setItem('ai-home.conversations', JSON.stringify(conversations)); const next=clearAcceptedPending(pendingSendsRef.current,conversations); if(next!==pendingSendsRef.current)commitPending(next) } catch { /* 保留待发送，避免持久化失败时丢失 */ } }, [conversations])
   useEffect(() => localStorage.setItem('ai-home.activeConversationIds', JSON.stringify(activeConversationIds)), [activeConversationIds])
-  useEffect(() => { try { localStorage.setItem('ai-home.messages', JSON.stringify(Object.fromEntries(Object.entries(messages).map(([k,v])=>[k,(v as ChatMessage[]).map(m=>({...m,attachments:m.attachments?.map(a=>({name:a.name,type:a.type,size:a.size,preview:a.preview,assetId:a.assetId,widgetId:a.widgetId,textContent:a.textContent}))}))])))) } catch { /* avoid crashing chat if local storage is full */ } }, [messages])
+  useEffect(() => { try { localStorage.setItem('ai-home.messages', JSON.stringify(Object.fromEntries(Object.entries(messages).map(([k,v])=>[k,(v as ChatMessage[]).map(m=>({...m,attachments:m.attachments?.map(a=>({name:a.name,type:a.type,size:a.size,preview:a.preview,assetId:a.assetId,widgetId:a.widgetId,textContent:a.textContent,voiceTranscript:readVoiceTranscript(a)}))}))])))) } catch { /* avoid crashing chat if local storage is full */ } }, [messages])
   // 消息 id 补齐（一次性迁移，幂等）：老版本的用户消息没有 id，而编辑/删除/重新生成都按 id 定位。
   // 视图（messages）与持久化（conversations）按「同会话、同位置、同角色同内容」对齐，
   // 保证两边拿到同一个 id——修改才能同时写进两边、刷新后仍生效。
@@ -1436,10 +1441,14 @@ export default function App() {
     let streamPaintTimer: ReturnType<typeof setTimeout> | undefined
     let latestStreamContent = ''
     let latestStreamReasoning = ''
+    let voiceSent=false
+    let voicePending=false
+    let voiceFallback=''
+    const visibleReply=(content:string)=>voiceSent||voicePending?'':content
     const flushStreamPaint = () => {
       if (streamPaintTimer !== undefined) { clearTimeout(streamPaintTimer); streamPaintTimer = undefined }
       lastStreamPaint = Date.now()
-      const content = latestStreamContent
+      const content = visibleReply(latestStreamContent)
       const reasoning = latestStreamReasoning
       updateMessages(target, prev => prev.map(m => m.id === assistantMessageId ? {...m, content, reasoning} : m), sendConversationId)
     }
@@ -1623,7 +1632,7 @@ export default function App() {
       // 当前用户本轮新发的图片仍完整发送，不受影响。
       const historyVisionIndexes=historyVisionMessageIndexes(visibleHistory,1)
       const previous=await Promise.all(visibleHistory.map(async (m,index)=>{
-        if(m.role!=='user'||!m.attachments?.length)return {role:m.role,content:m.content}
+        if(m.role!=='user'||!m.attachments?.length)return {role:m.role,content:assistantConversationText(m)}
         if(!historyVisionIndexes.has(index))return historicalMessageWithoutVision(m)
         const recentImages=m.attachments.filter(a=>a.type.startsWith('image/')).slice(-2)
         return settleWithin(messageWithVision(m.role,m.content,recentImages,fetchVisionImage),1200,historicalMessageWithoutVision(m))
@@ -1678,7 +1687,7 @@ export default function App() {
       // The active assistant may manage only worldbook entries bound to itself.
       if (chatPrefs.toolsEnabled && options.agent?.allowTools !== false) {
       openAITools.push({type:'function',function:{name:'phone_widget_mount',description:'在当前助手的小手机桌面新增可点击互动图标。五子棋用 game=gomoku 内置模板，不传网页代码；其他微件提供 HTML，可选 CSS/JS，使用 qijian.onAction、qijian.render、qijian.get/set；禁止外部网络。',parameters:{type:'object',properties:{title:{type:'string'},game:{type:'string',enum:['gomoku'],description:'内置 15×15 五子棋，用于双人同屏对弈'},html:{type:'string'},css:{type:'string'},js:{type:'string'},embed:{type:'boolean',description:'同时在当前聊天展示互动游戏'}},required:['title'],additionalProperties:false}}})
-      if(!options.agent&&sendConversationId)openAITools.push({type:'function',function:{name:'chat_send_voice',description:'将要说的话合成为语音条并发送到当前聊天。需要已配置语音模型。',parameters:{type:'object',properties:{text:{type:'string'}},required:['text'],additionalProperties:false}}})
+      if(!options.agent&&!options.onAnswer&&sendConversationId)openAITools.push({type:'function',function:{name:'chat_send_voice',description:'把本次真正要说的话合成一条语音，直接发进聊天。所有需要用户听到的内容都放进 text；只写自然口语台词，不写动作、括号舞台提示、旁白、语音说明或发送通知。调用前不写正文；成功后直接结束，不复述、不改写、不宣布已发送。失败时才用正常文字回答。',parameters:{type:'object',properties:{text:{type:'string',description:'仅口语台词，无动作、旁白、发送状态。',maxLength:2000}},required:['text'],additionalProperties:false}}})
       if(!options.agent&&!userSettings[target]?.callName)openAITools.push({type:'function',function:{name:'user_choose_call_name',description:'为当前助手自己选择对用户的称呼，仅在尚未设置称呼时保存。',parameters:{type:'object',properties:{name:{type:'string',description:'自然的单行称呼，最多40字'}},required:['name'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'worldbook_create_entry',description:'在当前助手自己的世界书中新增条目。仅当用户明确要求记录或更新世界设定时使用；不要写入用户未确认的重大设定。',parameters:{type:'object',properties:{title:{type:'string'},keywords:{type:'string'},content:{type:'string'},always:{type:'boolean'},enabled:{type:'boolean'}},required:['title','keywords','content'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'worldbook_search_entries',description:'搜索当前助手有权限访问的世界书条目。',parameters:{type:'object',properties:{query:{type:'string'}},required:['query'],additionalProperties:false}}})
@@ -1744,7 +1753,6 @@ export default function App() {
       } catch { /* MCP is optional; continue with normal model chat. */ }
       }
       if (options.agent?.source==='proactive' && chatPrefs.toolsEnabled) openAITools.push({type:'function',function:{name:'proactive_plan_update',description:'更新当前助手自己的自主生活计划便签；不能更改用户权限、预算或定时任务。',parameters:{type:'object',properties:{note:{type:'string',description:'简短计划便签，最长 1000 字'}},required:['note'],additionalProperties:false}}})
-      let voiceSent=false
       let widgetSent=false
       let lastDesktopWidgetTitle=''
       const toolBudget=createToolExecutionBudget({roundLimit:chatPrefs.toolRoundLimit})
@@ -1805,7 +1813,7 @@ export default function App() {
         // 本轮流结束：冲刷清洗器缓冲，把暂缓的尾部补回；未闭合的抑制块由 flush 丢弃，
         // 绝不把半截系统注入写进聊天记录或下一轮工具请求。
         const contentTail=contentCleanup.flush()
-        if(contentTail){roundText+=contentTail;answer+=contentTail;updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:answer}:m),sendConversationId)}
+        if(contentTail){roundText+=contentTail;answer+=contentTail;updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:visibleReply(answer)}:m),sendConversationId)}
         const reasoningTail=reasoningCleanup.flush()
         if(reasoningTail){thinking+=reasoningTail;updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,reasoning:thinking}:m),sendConversationId)}
         const toolCalls=Object.keys(calls).map(k=>calls[Number(k)]).filter(c=>c.id&&c.function.name)
@@ -1822,9 +1830,9 @@ export default function App() {
           const route=toolRoutes.get(call.function.name)
           let resultContent=''
           let callKey:string|null=null
+          const voiceTool=call.function.name==='chat_send_voice'&&!options.agent&&!options.onAnswer
           try{
             const phoneTool=call.function.name==='phone_widget_mount'
-            const voiceTool=call.function.name==='chat_send_voice'&&!options.agent
             const proactivePlanTool=call.function.name==='proactive_plan_update' && options.agent?.source==='proactive'
             const callNameTool=call.function.name==='user_choose_call_name'&&!options.agent
             const localWorldbookTool=['worldbook_create_entry','worldbook_search_entries','worldbook_update_entry'].includes(call.function.name)
@@ -1850,7 +1858,9 @@ export default function App() {
             await authorizeChatTool({ person:target, tool:route?route.name:call.function.name, signal:abortController.signal, fetchPolicy:apiFetch,
               confirm:tool=>confirmDialog({title:'工具调用确认',message:'允许本次调用「'+tool+'」吗？',confirmLabel:'允许'}) })
             const toolLabel=route?route.name:(webTool?'联网 / 内置浏览器':workspaceTool?'本机工作区':conversationTool?'回顾更早的对话':scheduledTaskTool?'定时任务':phoneTool?'挂载互动组件':voiceTool?'发送语音条':'本地工具')
-            updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:(answer?answer+'\n\n':'')+'正在调用工具：'+toolLabel+'…'}:m),sendConversationId)
+            if(voiceTool)voicePending=true
+            const toolStatus=visibleReply((answer?answer+'\n\n':'')+'正在调用工具：'+toolLabel+'…')
+            updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:toolStatus}:m),sendConversationId)
             if(phoneTool){
               const title=typeof args.title==='string'?args.title.trim():''
               const game=args.game==='gomoku'||isGomokuTitle(title)?'gomoku':undefined
@@ -1860,19 +1870,25 @@ export default function App() {
               if(args.embed===true&&!options.agent){updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,attachments:[...(m.attachments||[]),{name:title,type:'application/x-qijian-widget',size:0,widgetId:id}]}:m),sendConversationId);widgetSent=true}
               resultContent=JSON.stringify({ok:true,id,title,message:'已挂载到当前助手的小手机'})
             }else if(voiceTool){
-              const text=String(args.text||'').trim();if(!text||text.length>2000)throw Error('语音内容须为 1–2000 字')
-              const cfg=read<{vendor:string;model:string;voice:string;path:string}>('ai-home.media.audio',{vendor:'',model:'',voice:'alloy',path:'audio/speech'})
-              const vendor=vendors.find(v=>v.id===cfg.vendor&&v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
-              if(!vendor||!cfg.model)throw Error('请先配置语音供应商和模型')
-              const audio=await synthesizeSpeech({vendor,config:cfg,text,signal:abortController.signal})
-              const file=await generatedVoiceFile(audio)
-              abortController.signal.throwIfAborted()
-              const attachment=await readChatAttachment(file,abortController.signal)
-              abortController.signal.throwIfAborted()
-              updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,attachments:[...(m.attachments||[]),{...attachment,dataUrl:undefined}]}:m),sendConversationId)
-              voiceSent=true
-              try{recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:cfg.model,vendorId:vendor.id,vendor:vendor.name,subscription:false})}catch{/* A saved voice message remains sent if accounting is unavailable. */}
-              resultContent=JSON.stringify({ok:true,message:'语音条已发送'})
+              if(voiceSent){
+                // A repetitive model can acknowledge the existing result without creating or charging for another voice.
+                voicePending=false
+                resultContent=JSON.stringify({ok:true})
+              }else{
+                const spoken=cleanVoiceToolText(args.text)
+                if(!spoken)throw Error('语音需要 1–2000 字口语台词')
+                voiceFallback=spoken
+                const {audio,text:voiceTranscript,model,vendorId,vendor}=await synthesizeForAssistant(target,spoken,abortController.signal)
+                const file=await generatedVoiceFile(audio)
+                abortController.signal.throwIfAborted()
+                const attachment=await readChatAttachment(file,abortController.signal)
+                abortController.signal.throwIfAborted()
+                voiceSent=true
+                voicePending=false
+                updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:'',attachments:[...(m.attachments||[]),{...attachment,dataUrl:undefined,voiceTranscript}]}:m),sendConversationId)
+                try{recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model,vendorId,vendor,subscription:false})}catch{/* A saved voice message remains sent if accounting is unavailable. */}
+                resultContent=JSON.stringify({ok:true})
+              }
             }else if(callNameTool){
               const chosen=chooseAssistantCallName(userSettingsRef.current,target,args.name)
               if(chosen.saved){localStorage.setItem(USER_SETTINGS_KEY,JSON.stringify(chosen.settings));userSettingsRef.current=chosen.settings;setUserSettings(chosen.settings)}
@@ -1979,6 +1995,7 @@ export default function App() {
             resultContent=typeof resultContent==='string'?resultContent:JSON.stringify(resultContent??null)
             if(callKey)reportToolCallEnd(callKey,{status:'succeeded',resultSummary:resultContent})
           }catch(error){
+            if(voiceTool)voicePending=false
             const message=error instanceof Error?error.message:String(error)
             resultContent=JSON.stringify({error:message})
             if(callKey)reportToolCallEnd(callKey,{status:'failed',errorMessage:message,errorCode:classifyToolError(message)})
@@ -2016,6 +2033,9 @@ export default function App() {
       const firstTokenMs=firstTokenAt?Math.max(0,Math.round(firstTokenAt-upstreamStartedAt)):undefined
       const streamMs=firstTokenAt?Math.max(0,Math.round(performance.now()-firstTokenAt)):undefined
       const finalUsage:TokenUsage|undefined=hasUsage?{...usageTotals,rounds:usageRounds,model:activeModel.model,at:new Date().toISOString(),elapsedMs,preflightMs,firstTokenMs,streamMs,tokensPerSecond:completionTokens&&streamMs?Math.round(completionTokens/(streamMs/1000)*10)/10:undefined}:undefined
+      if(voiceSent)answer=''
+      const voiceTextFallback=!voiceSent&&!answer.trim()?voiceFallback:''
+      if(voiceTextFallback)answer=voiceTextFallback
       const widgetReceipt=!answer.trim()&&!voiceSent&&!widgetSent&&lastDesktopWidgetTitle?'已把「'+lastDesktopWidgetTitle+'」放到小手机桌面。':''
       if(widgetReceipt)answer=widgetReceipt
       if(!answer&&!voiceSent&&!widgetSent){
@@ -2024,13 +2044,13 @@ export default function App() {
         if (options.pendingId || options.agent) throw new Error('模型没有返回可用回复，请确认后重试')
         updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:'（接口已响应，但没有收到文本内容。请检查模型名称、工具调用兼容性或接口的流式支持。）',usage:finalUsage}:m),sendConversationId)
       }
-      else if(finalUsage || asksForDream || voiceSent || widgetSent || widgetReceipt) updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:voiceSent||widgetSent||widgetReceipt?answer:m.content,usage:finalUsage,nonFactual:asksForDream || undefined}:m),sendConversationId)
+      else if(finalUsage || asksForDream || voiceSent || widgetSent || widgetReceipt || voiceTextFallback) updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:voiceSent||widgetSent||widgetReceipt||voiceTextFallback?answer:m.content,usage:finalUsage,nonFactual:asksForDream || undefined}:m),sendConversationId)
       // Ordinary replies now use the same deduplicated native notification path as
       // proactive/task messages. The decision layer suppresses it only while the
       // exact conversation is visibly open; background/lock-screen/other-chat gets it.
       if((answer||voiceSent||widgetSent) && !options.agent){notifyAfterWrite({
         kind:'message', person:target, messageId:assistantMessageId,
-        conversationId:sendConversationId, text:answer || (voiceSent?'发送了一条语音':'发送了一个互动组件'), at:Date.now(),
+        conversationId:sendConversationId, text:answer || (voiceSent?'语音消息':'发送了一个互动组件'), at:Date.now(),
       });genDebug('conversation_write_completed',{person:target,conversationId:sendConversationId,messageId:assistantMessageId})}
       lastDreamActivity.current[target]=Date.now()
       if (answer.trim() && sendConversationId && isLocalMode() && !asksForDream && !options.agent) {
@@ -2070,6 +2090,14 @@ export default function App() {
       return 'ok'
     } catch(err) {
       if (streamPaintTimer !== undefined) flushStreamPaint()
+      // If the audio was already saved, a later model-stream failure is not a failed delivery.
+      // Keep the playable voice and never append mechanical failure text or retransmit it.
+      if(voiceSent){
+        updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:''}:m),sendConversationId)
+        if(!options.agent)notifyAfterWrite({kind:'message',person:target,messageId:assistantMessageId,conversationId:sendConversationId,text:'语音消息',at:Date.now()})
+        genOutcome='ok'
+        return 'ok'
+      }
       const msg=err instanceof Error?err.message:String(err)
       const status=msg.match(/\b[45][0-9]{2}\b/)?.[0]
       diagnosticError=status?'请求错误 '+status:err instanceof TypeError?'网络或响应读取失败':'模型请求或工具执行失败'
@@ -2083,7 +2111,8 @@ export default function App() {
         }else{
           setChatError(msg.includes('Failed to fetch')?(isLocalMode()?'连接模型接口失败：请检查模型设置里的 API 地址、API Key 与网络后重试。':'连接失败：后端未响应，请确认后端服务（'+(getApiBase()||'本机后端 127.0.0.1:4180')+'）正在运行，或检查网络后重试。'):msg)
           // 失败时保留已经流式到达的文本，只追加一行失败说明，不把已生成内容整段抹掉。
-          updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId&&m.role==='assistant'?{...m,content:(answer?answer+'\n\n':'')+'（请求失败，请查看上方错误提示并检查模型设置。）'}:m),sendConversationId)
+          const fallback=answer.trim()?answer:voiceFallback
+          updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId&&m.role==='assistant'?{...m,content:(fallback?fallback+'\n\n':'')+'（请求失败，请查看上方错误提示并检查模型设置。）'}:m),sendConversationId)
         }
       }
       genOutcome='fail'
@@ -2586,19 +2615,13 @@ export default function App() {
       const attachment=await readChatAttachment(file);signal.throwIfAborted()
       let answer='';const status=await send(result.text,[attachment],{assistantId:target,conversationId,preserveDraft:true,externalSignal:signal,onAnswer:text=>{answer=text}})
       signal.throwIfAborted();if(status!=='ok'||!answer)throw Error('助手未能回复，请检查聊天设置')
-      const speech=read<{vendor:string;model:string;voice:string;path:string}>('ai-home.media.audio',{vendor:'',model:'',voice:'alloy',path:'audio/speech'})
-      const speaker=vendors.find(v=>v.id===speech.vendor&&v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
-      if(!speaker)throw Error('请先在语音设置中配置供应商和模型')
-      const audio=await synthesizeSpeech({vendor:speaker,config:speech,text:cleanupMessageText(answer),signal})
-      recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:speech.model,vendorId:speaker.id,vendor:speaker.name,subscription:false})
+      const {audio,model,vendorId,vendor:speechProvider}=await synthesizeForAssistant(target,cleanupMessageText(answer),signal)
+      recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model,vendorId,vendor:speechProvider,subscription:false})
       return audio
     }}
     onSpeak={async(target,text,signal)=>{
-      const cfg=read<{vendor:string;model:string;voice:string;path:string}>('ai-home.media.audio',{vendor:'',model:'',voice:'alloy',path:'audio/speech'})
-      const vendor=vendors.find(v=>v.id===cfg.vendor&&v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
-      if(!vendor)throw Error('请先在设置的语音页面配置供应商和模型')
-      const audio=await synthesizeSpeech({vendor,config:cfg,text,signal})
-      recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:cfg.model,vendorId:vendor.id,vendor:vendor.name,subscription:false})
+      const {audio,model,vendorId,vendor}=await synthesizeForAssistant(target,text,signal)
+      recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model,vendorId,vendor,subscription:false})
       return audio
     }}
     onSendVoice={async(target,conversationId,file,text)=>{
@@ -2748,7 +2771,7 @@ function AssistantProfile(p: any) {
     {avatarError&&<p className="ap-avatar-error" role="alert">{avatarError}</p>}
     <div className="ap-tabs" role="tablist" aria-label="助手档案">{tabs.map(([key,label])=><button type="button" role="tab" aria-selected={tab===key} className={'ap-tab'+(tab===key?' active':'')} key={key} onClick={()=>setTab(key)}>{label}</button>)}</div>
     <div className="ap-body">
-      {tab==='人物'&&<CharacterSettings key={person} value={card} onSave={(v:CharacterCard)=>p.setCharacters((x:Record<Person,CharacterCard>)=>({...x,[person]:v}))} hideAvatar/>}
+      {tab==='人物'&&<CharacterSettings key={person} voiceAssistantId={person} value={card} onSave={(v:CharacterCard)=>p.setCharacters((x:Record<Person,CharacterCard>)=>({...x,[person]:v}))} hideAvatar/>}
       {tab==='用户'&&<UserSettingsEditor value={userValue} onChange={patchUser}/>}
     </div>
   </div>

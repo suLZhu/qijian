@@ -1,4 +1,4 @@
-<!doctype html><html><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
@@ -28,7 +28,7 @@ const root=createRoot(q('#app'))
 try{
   const messages=[
     {id:'u',role:'user',content:'你好',attachments:[voice]},
-    {id:'m',role:'assistant',content:'晚上好',attachments:[voice]},
+    {id:'m',role:'assistant',content:'晚上好',attachments:[{...voice,voiceTranscript:'语音附件已保存的原文。'}]},
     {id:'e',role:'assistant',content:'',attachments:[broken]},
   ]
   root.render(React.createElement(AppLayout,{assistants:[{id:'a',name:'晏未晞'}],person:'a',messages,conversations:{a:[{id:'c',title:'聊天',messages}]},activeIds:{a:'c'}}))
@@ -42,6 +42,33 @@ try{
     if(audio.controls||!audio.hidden||!audio.paused)throw Error('原生播放器外露，或语音在无交互时开始播放')
   }
   await until(()=>q('.qj-voice-button[disabled]')?.textContent.includes('无法播放'),'损坏附件没有不可播放提示')
+  const modern=q('.qj-message.from .qj-voice-message:not(:has(.qj-voice-button[disabled]))')
+  const legacy=q('.qj-message.mine .qj-voice-message')
+  const toggle=modern.querySelector('.qj-voice-text-toggle')
+  if(!toggle||toggle.textContent!=='转文字'||toggle.getAttribute('aria-expanded')!=='false'||q('.qj-voice-transcript')||legacy.querySelector('.qj-voice-text-toggle'))throw Error('旧语音或默认折叠状态错误')
+  const originalFetch=window.fetch
+  let requests=0
+  window.fetch=(...args)=>{requests++;return originalFetch(...args)}
+  try{
+    toggle.click()
+    await until(()=>q('.qj-voice-transcript')?.textContent==='语音附件已保存的原文。','未展开已保存原文')
+    if(toggle.textContent!=='收起文字'||toggle.getAttribute('aria-expanded')!=='true'||q('.qj-voice-transcript').closest('.qj-voice-message')!==modern)throw Error('原文未留在当前语音气泡')
+    toggle.click()
+    await until(()=>!q('.qj-voice-transcript'),'原文没有收起')
+    if(requests!==0)throw Error('展开已保存原文不应发起额外请求')
+  }finally{window.fetch=originalFetch}
+  if(getComputedStyle(modern.querySelector('.qj-voice-button')).borderTopStyle==='none')throw Error('语音条缺少分层边线')
+  const bars=modern.querySelector('.qj-voice-wave i')
+  if(getComputedStyle(bars).animationName!=='none')throw Error('未播放时波形也在动')
+  modern.querySelector('.qj-voice-button').click()
+  await until(()=>modern.dataset.playing==='true','实际播放未激活状态')
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+  if(getComputedStyle(bars).animationName!==(reduced?'none':'qj-voice-wave-play'))throw Error('波形未跟随播放或减弱动效设置')
+  legacy.querySelector('.qj-voice-button').click()
+  await until(()=>legacy.dataset.playing==='true'&&!modern.dataset.playing,'旧语音不可播，或未停止前一个语音')
+  if(getComputedStyle(bars).animationName!=='none')throw Error('暂停后波形还在动')
+  legacy.querySelector('.qj-voice-button').click()
+  await until(()=>!legacy.dataset.playing,'旧语音不能暂停')
   q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{root.unmount();URL.revokeObjectURL(audioUrl)}

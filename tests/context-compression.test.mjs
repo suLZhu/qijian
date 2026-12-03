@@ -1,8 +1,9 @@
 // 上下文压缩：只压早段、摘要之后的消息必须全部保留、AI 能检索原文。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { assistantConversationText } from '../src/assistantVoiceDelivery.mjs'
 import {
-  CONTEXT_LIMITS, planCompaction, buildSummaryPrompt,
+  CONTEXT_LIMITS, planCompaction, buildSummaryPrompt, conversationExcerpt,
   buildSummarySystemMessage, searchHistory, searchMessageList,
 } from '../src/contextCompression.mjs'
 
@@ -105,4 +106,18 @@ test('摘录保留早期背景及最近进展，编辑后按现有原文重算',
 })
  test('当前聊天召回英文不区分大小写',()=>{
   assert.equal(searchMessageList([{role:'user',content:'My project is called Qijian'}],'qijian')[0]?.content,'My project is called Qijian')
+})
+
+test('语音台词作为助手上下文回退，不改可见正文或重复注入', () => {
+  const voiceOnly={role:'assistant',content:'',attachments:[
+    {type:'audio/wav',voiceTranscript:'今晚在港口见。'},
+    {type:'text/plain',voiceTranscript:'不应被当作语音'},
+  ]}
+  assert.equal(assistantConversationText(voiceOnly),'今晚在港口见。')
+  assert.equal(assistantConversationText({...voiceOnly,content:'旧版已有正文'}),'旧版已有正文')
+  assert.equal(assistantConversationText({...voiceOnly,role:'user'}),'')
+  assert.equal(voiceOnly.content,'')
+  assert.match(buildSummaryPrompt('',[voiceOnly])[1].content,/今晚在港口见/)
+  assert.match(conversationExcerpt([voiceOnly]),/今晚在港口见/)
+  assert.doesNotMatch(conversationExcerpt([voiceOnly]),/不应被当作语音/)
 })
