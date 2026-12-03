@@ -1,4 +1,4 @@
-// 订阅账号渠道目录：只保留用户点名的 GPT / Claude / Grok 三家。
+// 订阅渠道目录：可授权渠道和只保留旧账号的渠道统一展示。
 // 网页登录用官方 OAuth / 设备码流程（见 subscriptionOAuth.mjs）；凭据只落本机
 // localStorage（'ai-home.subscriptions' 与 vendors.keys），不进云端快照。
 
@@ -19,7 +19,7 @@ export const SUBSCRIPTION_CHANNELS = [
     id: 'claude', name: 'Claude / Anthropic', short: 'CL', category: '订阅账号',
     aliases: ['claude', 'anthropic', 'opus', 'sonnet', 'haiku', 'claude-code', '克劳德'],
     endpoint: '', vendorId: 'sub-anthropic',
-    hint: 'Claude Pro / Max：走 Claude Code OAuth，登录后自动同步可用模型。',
+    hint: '保留旧账号。新连接请使用 Anthropic API 供应商。',
     needsCompatibleUrl: false,
   },
   {
@@ -28,16 +28,22 @@ export const SUBSCRIPTION_CHANNELS = [
     endpoint: 'https://api.x.ai/v1', vendorId: 'sub-xai',
     hint: 'Grok / X 订阅：官方设备码登录后自动同步可用模型。', needsCompatibleUrl: false,
   },
+  {
+    id: 'gemini', name: 'Gemini / Google', short: 'GM', category: '订阅账号',
+    aliases: ['gemini', 'google', 'google one'],
+    endpoint: '', vendorId: 'sub-gemini', needsCompatibleUrl: false,
+    hint: '栖间没有获准的 Google AI 订阅授权入口。可使用 Gemini API 或已配置的网关。',
+  },
 ]
 
-export const SUBSCRIPTION_QUICK_TERMS = ['GPT', 'Claude', 'Grok']
+export const SUBSCRIPTION_QUICK_TERMS = ['GPT', 'Claude', 'Grok', 'Gemini']
 
 export function channelById(id) {
   return SUBSCRIPTION_CHANNELS.find((c) => c.id === str(id))
 }
 
 // 支持空格分词的 AND 匹配；命中 id / 别名给高分，命中说明文字给低分。
-export function searchSubscriptionChannels(query = '', limit = 3) {
+export function searchSubscriptionChannels(query = '', limit = SUBSCRIPTION_CHANNELS.length) {
   const q = str(query).toLowerCase()
   if (!q) return SUBSCRIPTION_CHANNELS.slice(0, limit)
   const terms = q.split(/\s+/).filter(Boolean)
@@ -98,11 +104,14 @@ export function normalizeSubscriptions(raw) {
       vendorKeyId: str(x.vendorKeyId),
       loggedIn: !!x.loggedIn,
       accountId: str(x.accountId),
+      identity: str(x.identity).slice(0, 120),
+      lastAuthAttempt: str(x.lastAuthAttempt).slice(0, 80),
       modelSource: x.modelSource === 'account' || x.modelSource === 'candidate' ? x.modelSource : '',
       modelCount: Number.isFinite(Number(x.modelCount)) ? Math.max(0, Number(x.modelCount)) : 0,
       lastVerified: str(x.lastVerified),
       availableModels: models(x.availableModels),
       pickedModels: models(x.pickedModels),
+      manualModels: models(x.manualModels),
     })
   }
   return out
@@ -135,5 +144,6 @@ export function blankSubscription(channel) {
     lastVerified: '',
     availableModels: [],
     pickedModels: [],
+    manualModels: [],
   }
 }

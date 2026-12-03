@@ -1,20 +1,21 @@
 import {useEffect,useId,useRef,useState} from 'react'
-import {generateConfiguredImage} from './chatImage'
+import {generateConfiguredImage,subscriptionImageAccounts,subscriptionImageChoices} from './chatImage'
 import type {SubscriptionAccount} from './subscriptionChannels.mjs'
 import type {Vendor} from './vendors.mjs'
 import {SoftSelect} from './SoftSelect'
-import {DEFAULT_ELEVENLABS_MODEL,ELEVENLABS_MODELS,readElevenLabsKey,readSpeechSettings,saveSpeechSettings,synthesizeConfiguredSpeech,type SpeechSettings} from './speechProtocol.mjs'
+import {DEFAULT_ELEVENLABS_MODEL,ELEVENLABS_MODELS,readElevenLabsKey,readSpeechSettings,saveSpeechSettings,speechVoiceScope,synthesizeConfiguredSpeech,type SpeechSettings} from './speechProtocol.mjs'
 import {VoiceMessage} from './VoiceMessage'
+import {AssistantVoiceSettings} from './AssistantVoiceSettings'
 import './MediaSpeechSettings.css'
 
-type Config={vendor:string;model:string;path:string;source?:"api"|"subscription";subscriptionId?:string}
+type Config={vendor:string;model:string;path:string;source?:"api"|"subscription";subscriptionId?:string;subscriptionModel?:string}
 function loadImageSettings():Config {
   const defaults:Config={vendor:'',model:'',path:'images/generations'}
   try{return {...defaults,...JSON.parse(localStorage.getItem('ai-home.media.image')||'{}')}}catch{return defaults}
 }
-export function MediaSettings({vendors,fixedMode,subscriptions=[]}:{vendors:Vendor[];fixedMode:'image'|'audio';subscriptions?:SubscriptionAccount[]}) {
+export function MediaSettings({vendors,fixedMode,subscriptions=[],voiceAssistantId}:{vendors:Vendor[];voiceAssistantId?:string;fixedMode:'image'|'audio';subscriptions?:SubscriptionAccount[]}) {
   const compatible=vendors.filter(v=>v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
-  return fixedMode==='audio'?<SpeechSettingsForm vendors={compatible}/>:<ImageSettingsForm vendors={compatible} allVendors={vendors} subscriptions={subscriptions}/>
+  return fixedMode==='audio'?<SpeechSettingsForm vendors={compatible} voiceAssistantId={voiceAssistantId}/>:<ImageSettingsForm vendors={compatible} allVendors={vendors} subscriptions={subscriptions}/>
 }
 function ImageSettingsForm({vendors,allVendors,subscriptions}:{vendors:Vendor[];allVendors:Vendor[];subscriptions:SubscriptionAccount[]}) {
   const [cfg,setCfg]=useState(loadImageSettings),[prompt,setPrompt]=useState(''),[notice,setNotice]=useState(''),[result,setResult]=useState(''),[busy,setBusy]=useState(false)
@@ -23,8 +24,12 @@ function ImageSettingsForm({vendors,allVendors,subscriptions}:{vendors:Vendor[];
   const vendor=vendors.find(v=>v.id===cfg.vendor)
   const modelInputId=useId()
   const modelOptions=(vendor?.models||[]).map(({id})=>({value:id,label:id}))
-  const accounts=subscriptions.filter(a=>a.channelId==='gpt'&&a.loggedIn)
-  function save(){localStorage.setItem('ai-home.media.image',JSON.stringify(cfg))}
+  const accounts=subscriptionImageAccounts({vendors:allVendors,subscriptions})
+  const accountId=cfg.subscriptionId||accounts[0]?.id||''
+  const imageModels=subscriptionImageChoices(accounts.find(a=>a.id===accountId))
+  const imageModel=imageModels.find(id=>id===cfg.subscriptionModel)||imageModels[0]||''
+  const effective=cfg.source==='subscription'?{...cfg,subscriptionId:accountId,subscriptionModel:imageModel}:cfg
+  function save(){localStorage.setItem('ai-home.media.image',JSON.stringify(effective))}
   async function generate(text=prompt){
     if(active.current)return
     const controller=new AbortController()
@@ -32,7 +37,7 @@ function ImageSettingsForm({vendors,allVendors,subscriptions}:{vendors:Vendor[];
     const timer=setTimeout(()=>controller.abort(),600000)
     setBusy(true);setResult('');setNotice('正在生成…')
     try{
-      const result=await generateConfiguredImage(text,{vendors:allVendors,subscriptions},controller.signal,cfg)
+      const result=await generateConfiguredImage(text,{vendors:allVendors,subscriptions},controller.signal,effective)
       save()
       setResult('data:'+result.mime+';base64,'+result.base64);setNotice('已收到生成结果')
     }catch(e){setNotice(controller.signal.aborted?'已停止等待，供应商任务可能仍在执行':e instanceof Error?e.message:'请求失败')}
@@ -41,7 +46,8 @@ function ImageSettingsForm({vendors,allVendors,subscriptions}:{vendors:Vendor[];
 
   return <section className="settings-form media-settings" aria-label="生图设置"><header className="settings-form-heading"><h2>生图设置</h2></header>
     <div className="settings-form-row"><span>生图来源</span><SoftSelect ariaLabel="生图来源" value={cfg.source||'api'} onChange={value=>setCfg({...cfg,source:value==='subscription'?'subscription':'api'})} options={[{value:'api',label:'API 供应商'},{value:'subscription',label:'GPT 订阅'}]}/></div>
-    {cfg.source==='subscription'?<><div className="settings-form-row"><span>订阅账号</span><SoftSelect ariaLabel="生图订阅账号" disabled={busy} value={cfg.subscriptionId||''} onChange={value=>setCfg({...cfg,subscriptionId:value})} options={[{value:'',label:'请选择'},...accounts.map(a=>({value:a.id,label:a.label||'GPT 订阅'}))]}/></div><div className="settings-form-row"><span>模型</span><span>GPT Image 2</span></div></>:<><div className="settings-form-row"><span>供应商</span><SoftSelect ariaLabel="供应商" disabled={busy} value={cfg.vendor} onChange={value=>setCfg({...cfg,vendor:value,model:''})} options={[{value:'',label:'请选择'},...vendors.map(v=>({value:v.id,label:v.name}))]}/></div>
+    {cfg.source==='subscription'?<><div className="settings-form-row"><span>订阅账号</span><SoftSelect ariaLabel="生图订阅账号" disabled={busy} value={accountId} onChange={value=>setCfg({...cfg,subscriptionId:value})} options={[{value:'',label:'自动选用'},...accounts.map(a=>({value:a.id,label:a.identity||a.label||'GPT 订阅'}))]}/></div>
+      <div className="settings-form-row"><span>模型</span>{imageModels.length?<SoftSelect ariaLabel="订阅生图模型" value={imageModel} disabled={busy} onChange={value=>setCfg({...cfg,subscriptionModel:value})} options={imageModels.map(value=>({value,label:'GPT Image 2'}))}/>:<small>没有启用的订阅生图模型</small>}</div></>:<><div className="settings-form-row"><span>供应商</span><SoftSelect ariaLabel="供应商" disabled={busy} value={cfg.vendor} onChange={value=>setCfg({...cfg,vendor:value,model:''})} options={[{value:'',label:'请选择'},...vendors.map(v=>({value:v.id,label:v.name}))]}/></div>
     <div className="settings-form-row">
       <label htmlFor={modelInputId}>模型</label>
       <div className="media-model-entry">
@@ -67,7 +73,7 @@ function ImageSettingsForm({vendors,allVendors,subscriptions}:{vendors:Vendor[];
 
 
 const SPEECH_EXAMPLE='你好，这是一段试听语音。'
-function SpeechSettingsForm({vendors}:{vendors:Vendor[]}){
+function SpeechSettingsForm({vendors,voiceAssistantId}:{vendors:Vendor[];voiceAssistantId?:string}){
   const [settings,setSettings]=useState(readSpeechSettings)
   const [key,setKey]=useState(readElevenLabsKey)
   const [sample,setSample]=useState(SPEECH_EXAMPLE)
@@ -79,6 +85,10 @@ function SpeechSettingsForm({vendors}:{vendors:Vendor[]}){
   const official=settings.provider==='elevenlabs'
   const vendor=vendors.find(v=>v.id===settings.vendor)
   const models=(vendor?.models||[]).map(({id})=>({value:id,label:id}))
+  const [presetName,setPresetName]=useState('')
+  const [presetId,setPresetId]=useState('')
+  const presetScope=speechVoiceScope(settings)
+  const presets=(settings.voicePresets||[]).filter(item=>item.scope===presetScope)
   const patch=(partial:Partial<SpeechSettings>)=>setSettings(prev=>({...prev,...partial}))
   useEffect(()=>()=>active.current?.abort(),[])
   useEffect(()=>()=>{if(result)URL.revokeObjectURL(result)},[result])
@@ -145,6 +155,23 @@ function SpeechSettingsForm({vendors}:{vendors:Vendor[]}){
     </div>
     {notice&&<p className="media-settings-notice" role="status">{notice}</p>}
     {result&&<div className="speech-preview"><VoiceMessage src={result}/></div>}
+    {voiceAssistantId&&<AssistantVoiceSettings assistantId={voiceAssistantId}/>}
+    <details className="settings-form-details speech-voice-presets">
+      <summary>音色预设</summary>
+      <p className="settings-inline-note">录入当前供应商的音色。保存配置后，可在助手设置中选用。</p>
+      {presets.map(item=><div className="speech-preset-row" key={item.voiceId}>
+        <span>{item.name} · {item.voiceId}</span><button type="button" disabled={busy} aria-label={'删除音色预设 '+item.name} onClick={()=>patch({voicePresets:(settings.voicePresets||[]).filter(p=>p!==item)})}>删除</button>
+      </div>)}
+      <label>预设名称<input aria-label="音色预设名称" value={presetName} maxLength={48} onChange={e=>setPresetName(e.target.value)}/></label>
+      <label>Voice ID<input aria-label="预设 Voice ID" value={presetId} maxLength={256} onChange={e=>setPresetId(e.target.value)}/></label>
+      <div className="media-settings-actions"><button type="button" disabled={busy||!presetName.trim()||!presetId.trim()||(!official&&!settings.vendor)||(settings.voicePresets||[]).length>=80}
+        onClick={()=>{
+          const voiceId=presetId.trim()
+          if(official&&!/^[A-Za-z0-9_-]{1,128}$/u.test(voiceId)){setNotice('请输入正确的 ElevenLabs Voice ID');return}
+          patch({voicePresets:[...(settings.voicePresets||[]).filter(p=>p.scope!==presetScope||p.voiceId!==voiceId),{name:presetName.trim(),voiceId,scope:presetScope}]})
+          setPresetName('');setPresetId('')
+        }}>添加预设</button></div>
+    </details>
     <details className="settings-form-details speech-settings-advanced">
       <summary>高级选项</summary>
       {official?<div className="settings-form-row"><span>语音模型</span>

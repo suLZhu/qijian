@@ -5,46 +5,77 @@ import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
 import {readAssistantVoiceId} from '/src/assistantVoice.mjs'
-const q=s=>document.querySelector(s)
-const button=(selector,text)=>[...document.querySelectorAll(selector)].find(el=>el.textContent.trim()===text)
+import {readSpeechSettings,synthesizeConfiguredSpeech,SPEECH_SETTINGS_KEY,ELEVENLABS_KEY} from '/src/speechProtocol.mjs'
+const q=s=>document.querySelector(s), button=(selector,text)=>[...document.querySelectorAll(selector)].find(el=>el.textContent.trim()===text)
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set
+async function until(check,message){for(let i=0;i<90;i++){const value=check();if(value)return value;await wait(40)}throw Error(message)}
+async function click(check,message){(await until(check,message)).click()}
 const input=()=>q('input[aria-label="语音 ID（Voice ID）"]')
-async function until(check,message){for(let i=0;i<60;i++){const value=check();if(value)return value;await wait(50)}throw Error(message)}
-const open=async index=>{
- const avatar=await until(()=>document.querySelectorAll('.qj-home-avatar')[index],'助手资料入口未加载')
- avatar.click()
- return until(input,'人物设置未显示语音 ID')
-}
-const change=value=>{setter.call(input(),value);input().dispatchEvent(new Event('input',{bubbles:true}))}
-const clickAction=async label=>(await until(()=>button('.character-actions button',label),'未找到'+label+'按钮')).click()
+const chooser=()=>q('button[aria-label="语音音色"]')
 const back=()=>q('.qj-topbar [aria-label="返回"]').click()
+const change=(el,value)=>{setter.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}))}
 const people=['assistant-yanweixi','assistant-yanshuo']
+const root=createRoot(q('#app'))
+async function choose(value){
+ await click(chooser,'没有助手音色选择')
+ await click(()=>button('[role=option]',value),'没有音色选项 '+value)
+}
+async function openVoiceTab(){
+ await click(()=>q('[aria-label="主要导航"]')?.lastElementChild,'没有设置入口')
+ await click(()=>button('.qj-row span','模型功能'),'没有模型功能')
+ await click(()=>button('.qj-settings-tabs button','语音'),'没有语音标签')
+ await until(()=>q('.speech-settings')&&chooser(),'没有按助手语音配置')
+}
+async function openProfile(index){
+ await click(()=>document.querySelectorAll('.qj-home-avatar')[index],'没有助手资料入口')
+ await until(chooser,'助手资料没有语音选择')
+}
 try {
- const root=createRoot(q('#app'))
+ localStorage.setItem(SPEECH_SETTINGS_KEY,JSON.stringify({provider:'elevenlabs',elevenLabs:{voiceId:'global-custom'},voicePresets:[{scope:'compatible:other',voiceId:'wrong-scope',name:'不应显示'}]}))
+ localStorage.setItem(ELEVENLABS_KEY,'mock-voice-key')
  root.render(React.createElement(App))
- const first=await open(0)
- const hint=document.getElementById(first.getAttribute('aria-describedby'))
- if(first.value||!hint?.textContent.includes('留空时使用全局语音音色'))throw Error('未说明留空时继承全局')
- change(' Voice-A-zh ')
- await clickAction('保存')
- await until(()=>readAssistantVoiceId(people[0])==='Voice-A-zh','第一助手没有保存音色')
+ await openVoiceTab()
+ await click(()=>q('.speech-voice-presets summary'),'没有音色预设配置')
+ change(q('[aria-label="音色预设名称"]'),'柔和')
+ change(q('[aria-label="预设 Voice ID"]'),'soft-preset')
+ await click(()=>button('button:not(:disabled)','添加预设'),'无法添加预设')
+ await click(()=>button('.speech-settings-actions button','保存配置'),'无法保存全局配置')
+ await until(()=>readSpeechSettings().voicePresets?.some(p=>p.name==='柔和'),'没有保存预设')
+ const globalVoiceSettings=localStorage.getItem(SPEECH_SETTINGS_KEY)
+ await choose('柔和 · soft-preset')
+ await until(()=>readAssistantVoiceId(people[0])==='soft-preset','TTS 音色未即时保存')
+ back();await until(()=>button('.qj-row span','模型功能'),'未返回设置主页')
+ await click(()=>q('[aria-label="主要导航"] button:first-child'),'没有主页')
+ await openProfile(0)
+ if(!chooser().textContent.includes('柔和'))throw Error('助手资料未回显 TTS 已选音色')
+ await choose('自定义 Voice ID')
+ await until(input,'没有自定义输入')
+ change(input(),' Voice-A-zh ')
+ await until(()=>readAssistantVoiceId(people[0])==='Voice-A-zh','未即时保存自定义音色')
  back()
- const second=await open(1)
- if(second.value||readAssistantVoiceId(people[1]))throw Error('第一助手的语音 ID 串入第二助手')
- change('Voice-B')
- await clickAction('保存')
- await until(()=>readAssistantVoiceId(people[1])==='Voice-B','第二助手没有保存音色')
- change('unsaved')
- await clickAction('取消')
- if(input().value!=='Voice-B'||readAssistantVoiceId(people[1])!=='Voice-B')throw Error('取消时未恢复已保存的音色')
+ await openProfile(1)
+ if(!chooser().textContent.includes('使用全局默认')||readAssistantVoiceId(people[1]))throw Error('音色串助手')
+ await click(chooser,'没有音色选择')
+ if(button('[role=option]','不应显示 · wrong-scope'))throw Error('供应商之间的音色串入')
+ await click(()=>button('[role=option]','全局已保存音色 · global-custom'),'缺少全局自定义音色选项')
+ await until(()=>readAssistantVoiceId(people[1])==='global-custom','没有即时保存第二位助手')
  back()
- if((await open(0)).value!=='Voice-A-zh')throw Error('切回第一助手时没有恢复专属音色')
- change('')
- await clickAction('保存')
- await until(()=>readAssistantVoiceId(people[0])==='','清空没有恢复全局音色')
- if(readAssistantVoiceId(people[1])!=='Voice-B')throw Error('清空第一助手影响到第二助手')
+ await openVoiceTab()
+ if(!input())await click(()=>q('.qj-topbar [aria-label="切换助手"]'),'语音页缺少顶栏切换助手')
+ await until(()=>input()?.value==='Voice-A-zh','语音页未加载第一位助手')
+ if(!chooser().textContent.includes('自定义 Voice ID')||input()?.value!=='Voice-A-zh')throw Error('TTS 页未回显助手资料所填写的音色')
+ const requests=[]
+ const synth=person=>synthesizeConfiguredSpeech({voiceId:readAssistantVoiceId(person),text:'你好',fetchImpl:async url=>{
+  requests.push(url);return new Response(new Uint8Array([1,2,3]),{headers:{'content-type':'audio/mpeg'}})
+ }})
+ await synth(people[0])
+ if(!requests[0]?.endsWith('/Voice-A-zh'))throw Error('TTS 请求没有使用助手自定义 Voice ID')
+ await choose('使用全局默认')
+ await until(()=>readAssistantVoiceId(people[0])==='','未清除单助手覆盖')
+ await synth(people[0])
+ if(!requests[1]?.endsWith('/global-custom')||localStorage.getItem(SPEECH_SETTINGS_KEY)!==globalVoiceSettings||readAssistantVoiceId(people[1])!=='global-custom')throw Error('默认音色回退失败或修改了其他配置')
  q('#result').textContent='PASS'
- root.unmount()
-} catch(error) {q('#result').textContent='FAIL '+(error.stack||error)}
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount()}
 </script></body></html>

@@ -30,11 +30,14 @@ export type SubscriptionAccount = {
   vendorKeyId: string
   loggedIn: boolean
   accountId?: string
+  identity?: string
+  lastAuthAttempt?: string
   modelSource?: 'account' | 'candidate' | ''
   modelCount: number
   lastVerified: string
   availableModels: string[]
   pickedModels: string[]
+  manualModels?: string[]
 }
 
 export const SUBSCRIPTION_STORAGE_KEY: string

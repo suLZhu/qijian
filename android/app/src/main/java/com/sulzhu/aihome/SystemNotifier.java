@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Build;
+import android.net.Uri;
 import android.provider.Settings;
 import android.util.Base64;
 import android.util.Log;
@@ -138,7 +139,7 @@ final class SystemNotifier {
             if (nm == null) return;
             String group = "aihome.chat." + assistantId + "." + (conversationId == null ? "" : conversationId);
             for (android.service.notification.StatusBarNotification item : nm.getActiveNotifications()) {
-                if (item.getNotification() != null && group.equals(item.getNotification().getGroup())) nm.cancel(item.getId());
+                if (item.getNotification() != null && group.equals(item.getNotification().getGroup())) nm.cancel(item.getTag(), item.getId());
             }
         } catch (Exception ignored) { }
     }
@@ -166,7 +167,7 @@ final class SystemNotifier {
      * 发一条系统通知。返回 false = 未授权 / 无效 / 已投递过，调用方不得把它当作成功。
      * test=true 只用于设置页「测试通知」：不进去重集合、可反复测试。
      */
-    static boolean post(Context c, JSONObject payload) {
+    static synchronized boolean post(Context c, JSONObject payload) {
         if (payload == null) return false;
         final String key = payload.optString("key", "");
         if (key.isEmpty()) return false;
@@ -186,14 +187,19 @@ final class SystemNotifier {
         long at = payload.optLong("at", System.currentTimeMillis());
 
         String assistantId = payload.optString("assistantId", "");
-        // One visible slot per assistant for opt-in workflow messages, while the
-        // unique run/step key still controls delivery deduplication.
-        boolean replaceWorkflow = payload.optBoolean("replaceAssistantWorkflow", false)
-                && "task".equals(payload.optString("kind")) && !assistantId.isEmpty();
-        String displayKey = replaceWorkflow ? "workflow.latest." + assistantId : key;
+        // Notification tag is stable per assistant; the event key above still
+        // deduplicates each delivery. Distinct assistant IDs cannot hash-collide.
+        String kind = payload.optString("kind", "");
+        String displayTag = SystemNotificationSlot.automationTag(assistantId, kind,
+                payload.optBoolean("replaceAssistantAutomation", false),
+                payload.optBoolean("replaceAssistantWorkflow", false), test);
+        boolean replaceAutomation = displayTag != null;
+        String displayKey = replaceAutomation ? displayTag : key;
         int displayId = notificationId(displayKey);
+        Uri identity = new Uri.Builder().scheme("aihome-notification").authority("display").appendPath(displayKey).build();
         Intent click = new Intent(c, MainActivity.class);
         click.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        click.setData(identity.buildUpon().appendPath("open").build());
         click.putExtra(EXTRA_FROM_NOTIFICATION, true);
         click.putExtra(EXTRA_PAYLOAD, payload.toString());
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
@@ -216,7 +222,7 @@ final class SystemNotifier {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPriority(reminder ? NotificationCompat.PRIORITY_HIGH : NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(reminder ? NotificationCompat.CATEGORY_ALARM : NotificationCompat.CATEGORY_MESSAGE)
-            .setOnlyAlertOnce(!replaceWorkflow);
+            .setOnlyAlertOnce(!replaceAutomation);
 
         // 助手消息通知带「浮窗回复」：点通知按钮直接弹一个小浮动输入窗。
         String conversationId = payload.optString("conversationId", "");
@@ -225,6 +231,7 @@ final class SystemNotifier {
         if (!assistantId.isEmpty() && channelId.startsWith("aihome.msg.")) {
             Intent reply = new Intent(c, QuickReplyActivity.class);
             reply.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            reply.setData(identity.buildUpon().appendPath("reply").build());
             reply.putExtra("assistantId", assistantId);
             reply.putExtra("conversationId", conversationId);
             reply.putExtra("assistantName", payload.optString("label", title));
@@ -257,7 +264,10 @@ final class SystemNotifier {
         // 助手名作为标题时，用 LargeIcon 头像；非助手消息（定时任务）不强行塞头像。
         Notification n = b.build();
         try {
-            NotificationManagerCompat.from(c).notify(displayId, n);
+            NotificationManagerCompat manager = NotificationManagerCompat.from(c);
+            if (replaceAutomation) {
+                manager.notify(displayTag, displayId, n);
+            } else manager.notify(displayId, n);
             if (!test) SystemStore.addDelivered(c, key);
             // 真机证据：通知实际投递。adb logcat -s AiHome:gen 可见。
             Log.i("AiHome:gen", "notification_posted key=" + key + " channel=" + channelId);

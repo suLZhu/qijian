@@ -1,6 +1,7 @@
 export type NotificationPayload = {
   key: string
   kind: string
+  replaceAssistantAutomation?:true
   channelId: string
   channelName: string
   title: string
@@ -19,6 +20,7 @@ export type NotifyDecision = { notify: boolean; reason: string }
 export declare const SYSTEM_CHANNEL_ID: string
 export declare const SYSTEM_CHANNEL_NAME: string
 export declare const NOTIFIED_STORAGE_KEY: string
+export declare function isAutomatedNotification(kind:unknown):boolean
 export declare function assistantChannelId(person: string): string
 export declare function channelIdFor(kind: string, person: string): string
 export declare function channelNameFor(kind: string, person: string, label: string): string

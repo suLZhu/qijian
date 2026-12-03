@@ -51,9 +51,10 @@ try{
   q('button[aria-label="聊天工具"]').click()
   const tray=await until(()=>q('.qj-tools-panel'),'没有打开+面板')
   const composer=q('.qj-composer')
-  if(composer.getBoundingClientRect().top<tray.getBoundingClientRect().bottom||
+  const field=composer.querySelector('.qj-compose-input'), line=parseFloat(getComputedStyle(field).lineHeight)
+  if(composer.getBoundingClientRect().top+1<tray.getBoundingClientRect().bottom||
     parseFloat(getComputedStyle(composer).paddingBottom)<21||
-    composer.querySelector('.qj-compose-box').getBoundingClientRect().height>80)throw Error('+面板遮住输入框、底部安全区丢失，或输入框不紧凑')
+    field.getBoundingClientRect().height<line*3||field.getBoundingClientRect().height>line*6.6)throw Error('+面板遮住输入框、底部安全区丢失，或输入框超出 3–6 行预期')
   const names=[...document.querySelectorAll('.qj-tools-panel .qj-attachment-actions button')].map(element=>element.textContent)
   if(names.join('|')!=='图片|文件|世界书|MCP'||!q('.qj-tools-row [aria-label="工具调用总开关"]'))throw Error('工具项或开关位置不符')
   button('.qj-attachment-actions button','图片').click()

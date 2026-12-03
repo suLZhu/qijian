@@ -55,7 +55,7 @@ export function buildSubscriptionModels(existing, available, picked) {
   const ids = normalizeModelIds(available)
   const manual = (Array.isArray(existing) ? existing : [])
     .filter((m) => m && typeof m.id === 'string' && m.id && m.source !== 'subscription')
-    .map((m) => ({ id: m.id, name: str(m.name) || m.id, selected: !!m.selected, source: '' }))
+    .map((m) => ({ ...m, name: str(m.name) || m.id, selected: !!m.selected }))
 
   const chosen = picked === null || picked === undefined
     ? []
@@ -66,7 +66,8 @@ export function buildSubscriptionModels(existing, available, picked) {
     selected: chosen.includes(id),
     source: 'subscription',
   }))
-  return [...injected, ...manual]
+  const manualIds = new Set(manual.map(m => m.id))
+  return [...injected.filter(m => !manualIds.has(m.id)), ...manual]
 }
 
 // 把模型清单写回某个供应商，并打上订阅标记（模型面板据此显示「订阅」）。

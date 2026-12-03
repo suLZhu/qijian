@@ -1,0 +1,6 @@
+.assistant-voice-field{min-width:0;color:var(--text-primary)}
+.assistant-voice-choice,.assistant-voice-custom{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-height:var(--ui-row-height);font-size:var(--type-caption)}
+.assistant-voice-choice .soft-select,.assistant-voice-custom input{width:min(66%,260px);min-width:0}
+.assistant-voice-choice .soft-select-trigger,.assistant-voice-custom input{min-height:var(--ui-control-height);border:1px solid var(--divider-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary)}
+.assistant-voice-custom input{padding:var(--space-1) var(--space-2);font:inherit}
+.assistant-voice-field>small,.assistant-voice-field>p{display:block;margin:0;color:var(--text-secondary);font-size:var(--type-caption)}

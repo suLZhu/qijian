@@ -1,36 +1,107 @@
 <!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
-import React from 'react'
+import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {SubscriptionAccounts} from '/src/SubscriptionAccounts.tsx'
+import {UiDialogHost} from '/src/UiDialogHost.tsx'
+import {MediaSettings} from '/src/MediaSettings.tsx'
+import {normalizeSubscriptions} from '/src/subscriptionChannels.mjs'
+import {applyAccountCatalog,accountVendorId} from '/src/subscriptionAccountCatalog.mjs'
+import {subscriptionImageChoices,subscriptionImageAccounts} from '/src/chatImage.ts'
 import {setApiBase} from '/src/apiBase.mjs'
+import '/src/index.css';import '/src/SettingsForm.css';import '/src/App.css'
 const q=s=>document.querySelector(s),wait=ms=>new Promise(r=>setTimeout(r,ms))
-async function until(fn,label){for(let i=0;i<65;i++){const v=fn();if(v)return v;await wait(35)}throw Error(label)}
-const button=label=>[...document.querySelectorAll('button')].find(e=>e.textContent.trim()===label)
+async function until(fn,label){for(let i=0;i<150;i++){const v=fn();if(v)return v;await wait(35)}throw Error(label)}
+const check=(v,m)=>{if(!v)throw Error(m)}
 const old=window.fetch,calls=[]
+let weak=false, pending=null, answer=null, opened=0, snapshot, show, ack=0, submitted=0, polled=0, loginConfig
+const accounts=normalizeSubscriptions([
+ {id:'a-one',channelId:'gpt',label:'旧账号一',identity:'one@test.invalid',vendorId:'openai',vendorKeyId:'ka',loggedIn:true,accountId:'one',modelSource:'account',availableModels:['gpt-image-2','gpt-one'],pickedModels:['gpt-image-2']},
+ {id:'a-two',channelId:'gpt',label:'旧账号二',identity:'two@test.invalid',vendorKeyId:'kb',loggedIn:true,accountId:'two',modelSource:'account',availableModels:['gpt-two'],pickedModels:['gpt-two']},
+ {id:'a-three',channelId:'grok',label:'旧 Grok',vendorKeyId:'kc',loggedIn:true,modelSource:'account',availableModels:['grok-4'],pickedModels:['grok-4']},
+ {id:'a-old',channelId:'gemini',label:'旧 Gemini',vendorKeyId:'kg',loggedIn:true,availableModels:['gemini-old'],pickedModels:['gemini-old']},
+]).map((row,i)=>i?{...row,vendorId:accountVendorId(row)}:row)
+const seeded=accounts.reduce((vendors,row,i)=>applyAccountCatalog(vendors,row,'fixture-'+i),[])
+const card=id=>q('[data-subscription-id="'+id+'"]')
+const wrap=()=>q('.qj-subscriptions')
+function Test(){
+ const [visible,setShow]=useState(true),[vendors,setVendors]=useState(seeded),[subscriptions,setSubscriptions]=useState(accounts),[profiles,setModelProfiles]=useState([])
+ show=setShow;snapshot={vendors,subscriptions,profiles}
+ return React.createElement(React.Fragment,null,visible&&React.createElement(SubscriptionAccounts,{vendors,setVendors,subscriptions,setSubscriptions,setModelProfiles}),React.createElement(UiDialogHost))
+}
 try{
+ document.body.classList.add('base-ui')
  setApiBase('https://fixture.invalid')
- const vendor={id:'gpt',name:'GPT',keys:[{id:'test-key',value:'test-token'}],models:[]}
- const account={id:'login1',channelId:'gpt',vendorId:'gpt',vendorKeyId:'test-key',loggedIn:true}
+ window.AiHomeOAuth={
+  systemOAuthAvailable:()=>true,
+  login:str=>{loginConfig=JSON.parse(str);opened++;pending={...loginConfig,expiresAt:Date.now()+60000,status:'pending',callbackAvailable:true};return ''},
+  pending:()=>pending?JSON.stringify(pending):'',
+  result:()=>{polled++;return answer?JSON.stringify(answer):''},
+  reopen:()=>{opened++;return ''},
+  submit:(state,raw)=>{
+   submitted++;   if(state!==pending.state||!raw.includes('fixture-code'))return 'state 校验失败'
+   const token='x.'+btoa(JSON.stringify({email:'new@test.invalid','https://api.openai.com/auth':{chatgpt_account_id:'new'}}))+'.x'
+   answer={ok:true,token,idToken:token,refreshToken:'fixture-refresh',expiresIn:3600};pending.status='success'
+   return ''
+  },
+  complete:()=>{
+   const saved=JSON.parse(localStorage.getItem('ai-home.subscriptions')||'[]')
+   const newAccount=saved.find(a=>a.accountId==='new')
+   check(newAccount?.vendorKeyId&&JSON.parse(localStorage.getItem('ai-home.vendors')).find(v=>v.id===newAccount.vendorId).keys[0].value===answer.token,'原生结果在持久化前被消费')
+   ack++;pending=null;answer=null
+  },
+  cancel:()=>{pending=null;answer=null},
+ }
  window.fetch=async(url,init)=>{
-  const path=new URL(typeof url==='string'?url:url.url).pathname
-  const body=JSON.parse(init.body)
+  const path=new URL(String(url)).pathname,body=JSON.parse(init.body)
   calls.push([path,body])
-  if(path.endsWith('/quota'))return Response.json({windows:[{label:'主额度',remaining:71,reset:'2027-01-02T00:00:00Z'}]})
-  if(path.endsWith('/proxy-check'))return Response.json({reachable:true,status:401})
+  if(path.endsWith('/proxy-check'))throw Error('仍发送代理检查')
+  if(body.accountId==='one'&&weak)throw new DOMException('timed out','TimeoutError')
+  if(path.endsWith('/quota')){
+   if(body.accountId==='one')return Response.json({windows:[{label:'5 小时',remaining:71,reset:'2027-01-02T00:00:00Z'},{label:'每周',remaining:46}]})
+   if(body.accountId==='two')return Response.json({windows:[{label:'每周',remaining:31}]})
+   return Response.json({windows:[]})
+  }
+  if(path.endsWith('/models'))return Response.json({models:body.accountId==='one'?['gpt-image-2','gpt-one']:body.accountId==='two'?['gpt-two']:body.accountId==='new'?['gpt-new']:['grok-4']})
   throw Error('unexpected '+path)
  }
- const root=createRoot(q('#app'));root.render(React.createElement(SubscriptionAccounts,{
-    vendors:[vendor],subscriptions:[account],setVendors:()=>{},setModelProfiles:()=>{},setSubscriptions:()=>{}
- }))
- ;(await until(()=>button('查额度'),'未显示额度入口')).click()
- await until(()=>q('progress')?.value===71,'未显示条状订阅额度')
- ;(await until(()=>button('检查代理'),'未显示代理检查')).click()
- await until(()=>q('.account-check-note')?.textContent.includes('已通过订阅代理连接'),'未显示代理检测结果')
- const check=calls.find(x=>x[0].endsWith('/proxy-check'))
- if(JSON.stringify(check?.[1])!==JSON.stringify({channelId:'gpt'}))throw Error('代理检查携带了账号或其他无关数据')
- if(q('progress')?.value!==71)throw Error('代理检查清空了用量条')
- root.unmount()
- q('#result').textContent='PASS'
-}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
-finally{window.fetch=old;setApiBase('')}
+ const root=createRoot(q('#app'));root.render(React.createElement(Test))
+ await until(()=>card('a-one')?.querySelectorAll('progress').length===2&&card('a-two')?.querySelector('progress')?.value===31,'进入页面未同步双窗口和单窗口')
+ check(card('a-three').textContent.includes('订阅有效 · 已自动同步')&&!card('a-three').querySelector('progress'),'没有明细时仍绘制空用量条')
+ check(card('a-old').textContent.includes('旧 Gemini')&&card('a-old').textContent.includes('未开放订阅同步'),'旧 Gemini 凭据记录丢失或错误承诺同步')
+ check(!/查额度|检查代理/.test(wrap().textContent)&&!calls.some(([p])=>p.endsWith('/proxy-check')),'冗余按钮还在')
+ check(!calls.some(([path,body])=>body.accountId==='one'&&body.token!=='fixture-0'||body.accountId==='two'&&body.token!=='fixture-1'),'同渠道凭据串台')
+ check(wrap().scrollWidth<=wrap().clientWidth&&getComputedStyle(card('a-one')).borderTopWidth==='1px','白底细线卡片或窄屏约束错误')
+ const count=calls.length
+ await wait(200)
+ check(calls.length===count,'状态变化后不断重拉')
+ const chip=card('a-one').querySelector('[data-model-id="gpt-image-2"]')
+ chip.click();await until(()=>chip.getAttribute('aria-pressed')==='false','不能直接取消勾选')
+ check(!snapshot.profiles.some(p=>p.model==='gpt-image-2'),'模型池没同步')
+ check(!subscriptionImageChoices(snapshot.subscriptions[0]).length&&subscriptionImageAccounts(snapshot).length===2,'生图模型或账号不同步')
+ chip.click();await until(()=>snapshot.profiles.some(p=>p.model==='gpt-image-2'),'勾选没有回写模型池')
+ weak=true
+ card('a-one').querySelector('[aria-label^="刷新"]').click()
+ await until(()=>card('a-one').textContent.includes('连接超时'),'弱网没有短状态提示')
+ check(card('a-one').querySelector('progress')?.value===71&&card('a-two').querySelector('progress')?.value===31,'弱网破坏已经同步的额度')
+ weak=false
+ q('[data-sub-channel="gpt"] .sub-add').click()
+ await until(()=>q('.sub-auth-card details')&&opened===1,'未调用系统浏览器桥')
+ check(loginConfig.targetAccountId===''&&loginConfig.url.startsWith('https://auth.openai.com/'),'新增登录尝试错误绑定已有账号')
+ show(false);await until(()=>!wrap(),'不能退出授权页')
+ show(true);await until(()=>q('.sub-auth-card details'),'未恢复后台授权尝试')
+ q('.sub-auth-card details').open=true
+ const input=q('.sub-auth-card input')
+ Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'http://localhost:1455/auth/callback?code=fixture-code&state='+pending.state)
+ input.focus();input.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText'}));input.dispatchEvent(new Event('change',{bubbles:true}));
+ ;(await until(()=>q('.sub-auth-card button[type=submit]:enabled'),'粘贴输入没有启用按钮')).click()
+ await until(()=>ack===1&&snapshot.subscriptions.find(a=>a.accountId==='new')?.availableModels.includes('gpt-new'),'粘贴接回，持久化后自动同步失败').catch(e=>{throw Error(e.message+' '+JSON.stringify({submitted,polled,ack,ready:!!answer,ids:snapshot.subscriptions.map(a=>[a.id,a.accountId]),last:calls.slice(-3).map(([p,b])=>[p,b.accountId])}))})
+ check(snapshot.vendors.find(v=>v.id==='openai').keys[0].value==='fixture-0','新登录覆盖旧供应商')
+ check(calls.some(([p,b])=>p.endsWith('/quota')&&b.accountId==='new'),'新账号登录没自动拉额度')
+ card('a-two').querySelector('[aria-label^="移除"]').click()
+ ;(await until(()=>q('.ui-dialog-ok'),'移除未确认')).click()
+ await until(()=>!card('a-two')&&snapshot.subscriptions.length===4,'无法移除目标账号')
+ check(card('a-one')&&card('a-three')&&card('a-old')&&subscriptionImageAccounts(snapshot).length===2,'移除跨账号误伤或未同步生图候选')
+ q('#result').textContent='PASS';root.unmount()
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)+'\n'+document.body.innerText.slice(0,1600)}
+finally{window.fetch=old;setApiBase('');delete window.AiHomeOAuth}
 </script></body></html>

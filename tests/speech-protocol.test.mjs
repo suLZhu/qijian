@@ -122,3 +122,16 @@ test('官方密钥不进入整体备份或从备份覆盖', async()=>{
   assert.deepEqual(Object.keys(exported),[settings])
   assert.deepEqual(Object.keys(localKeysForRestore({app:'qijian',kind:'full',data:{local:{...exported,[key]:'untrusted-key'}}},'full')),[settings])
 })
+
+test('已保存音色按语音供应商隔离，包含当前手填的默认音色',async()=>{
+  const {availableSpeechVoices,readSpeechSettings,saveSpeechSettings}=await import('../src/speechProtocol.mjs')
+  const storage=fakeStorage()
+  const settings=saveSpeechSettings({provider:'compatible',vendor:'sf',voice:'my-voice',model:'keep-model',voicePresets:[
+    {scope:'compatible:sf',voiceId:'cn-1',name:'中文'},
+    {scope:'compatible:sf',voiceId:'cn-1',name:'重复预设'},
+    {scope:'elevenlabs',voiceId:'other',name:'其他供应商'},
+  ]},{storage})
+  assert.equal(readSpeechSettings(storage).model,'keep-model')
+  assert.deepEqual(availableSpeechVoices(settings).map(p=>p.voiceId),['my-voice','cn-1'])
+  assert.deepEqual(availableSpeechVoices({...settings,provider:'elevenlabs',elevenLabs:{voiceId:'other',model:'eleven_flash_v2_5'}}).map(p=>p.voiceId),['other'])
+})

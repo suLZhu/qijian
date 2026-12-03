@@ -11,7 +11,10 @@ export const SUMMARY_LIMIT = 110
 export const BODY_LIMIT = 3600
 export const AVATAR_LIMIT = 200000
 
-const TASK_KINDS = new Set(['task', 'task_result', 'task_notice', 'test', 'system'])
+const TASK_KINDS = new Set(['task', 'task_result', 'task_notice', 'workflow', 'workflow_result', 'test', 'system'])
+
+const AUTOMATED_KINDS = new Set(['proactive','proactive_result','workflow','workflow_result'])
+export function isAutomatedNotification(kind) { return AUTOMATED_KINDS.has(String(kind||'')) }
 
 export function safeChannelPart(value) {
   const s = String(value ?? '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
@@ -88,13 +91,15 @@ export function notificationPayload(input = {}) {
   const channelId = channelIdFor(kind, person)
   const avatar = String(input.avatar || '')
   const key = notificationKey(input)
+  const systemLabel=kind==='workflow'||kind==='workflow_result'?'工作流':'定时任务'
   return {
     key,
     kind,
+    ...(person&&isAutomatedNotification(kind)?{replaceAssistantAutomation:true}:{}),
     channelId,
     channelName: channelId === SYSTEM_CHANNEL_ID ? SYSTEM_CHANNEL_NAME : channelNameFor(kind, person, label),
     title: (channelId === SYSTEM_CHANNEL_ID
-      ? (label ? label + ' · 定时任务' : '定时任务')
+      ? (label ? label + ' · '+systemLabel : systemLabel)
       : (label || '助手')).slice(0, 60),
     body,
     summary: summarize(body),
@@ -131,8 +136,10 @@ export function markNotified(storage, key, now = Date.now()) {
   if (store.has(key)) return false
   store.add(key)
   const keys = pruneNotified(store)
-  const record = {}
-  for (const k of keys) record[k] = now
+  let previous={}
+  try{previous=JSON.parse(String(storage.getItem(NOTIFIED_STORAGE_KEY)||'{}'))||{}}catch{/* unusable record */}
+  const record = Object.create(null)
+  for (const k of keys) record[k] = k===key?now:Number(previous[k])
   try { storage.setItem(NOTIFIED_STORAGE_KEY, JSON.stringify(record)); return true } catch { return false }
 }
 

@@ -137,12 +137,13 @@ test('供应商列表与新增和密钥管理页面分离', () => {
 test('订阅账号直接作为设置页内容渲染，不再从底部弹半屏面板', () => {
   const sub = read('src/SubscriptionAccounts.tsx')
   const css = read('src/App.css')
-  assert.match(sub, /<section id="subscription-accounts" className="account-login-page">/)
-  assert.match(sub, /className="account-page-head"/)
+  assert.match(sub, /<section id="subscription-accounts" className="qj-subscriptions"/)
+  assert.match(sub, /className="sub-channel-head"/)
   assert.doesNotMatch(sub, /account-login-layer|account-login-sheet/, '不应再有全屏遮罩 + 底部面板')
-  assert.match(css, /\.shell #subscription-accounts\.account-login-page\{/)
+  assert.match(read('src/SubscriptionAccounts.css'), /\.qj-subscriptions\{/)
+  assert.doesNotMatch(css, /#subscription-accounts\b/)
   assert.doesNotMatch(css, /account-login-layer|account-login-sheet/)
-  // 只有三家可登录渠道，不再保留「全部 / ChatGPT / Claude / Grok」分类筛选条。
+  // 渠道使用同一列表，不再保留额外分类筛选条。
   assert.doesNotMatch(sub, /account-tabs|account-tab\b/)
   assert.doesNotMatch(css, /account-tabs|account-tab\b/)
   // 订阅页里的历史折叠入口（按助手填旧 API Key / 重复的用量面板）已清理，只留账号登录。

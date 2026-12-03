@@ -101,3 +101,22 @@ test('Antigravity 网关只使用用户输入的兼容地址与独立 Key，模�
  assert.equal(plan[0].chatUrl,chatRequestUrl(gateway))
  assert.deepEqual(plan[0].apiKeys,['fixture-key'])
 })
+
+test('订阅 Codex/Grok 和 Claude 的图文与纯图都完整进入真实 SSE 配置',async()=>{
+ const {subscriptionChatResponse}=await import('../src/subscriptionChatResponse.mjs')
+ const image={type:'image_url',image_url:{url:'data:image/jpg;base64,AAAA'}}
+ for(const protocol of ['codex','grok','anthropic']){
+  for(const mixed of [false,true]){
+   const content=[{type:'text',text:mixed?'看图':''},image]
+   let captured
+   const event=protocol==='anthropic'?{type:'content_block_delta',delta:{type:'text_delta',text:'图片已读'}}:{type:'response.output_text.delta',delta:'图片已读'}
+   const result=await subscriptionChatResponse({subscriptionProtocol:protocol,apiKey:'fixture',body:{model:'fixture',messages:[{role:'user',content}],stream:true}},{},async(url,init)=>{captured=JSON.parse(init.body);return new Response('data: '+JSON.stringify(event)+'\n\n',{headers:{'Content-Type':'text/event-stream'}})})
+   const parts=(protocol==='anthropic'?captured.messages:captured.input)[0].content
+   assert.equal(parts.length,mixed?2:1)
+   assert.equal(parts.at(-1).type,protocol==='anthropic'?'image':'input_image')
+   if(protocol==='anthropic')assert.deepEqual(parts.at(-1).source,{type:'base64',media_type:'image/jpeg',data:'AAAA'})
+   else assert.equal(parts.at(-1).image_url,image.image_url.url)
+   assert.match(await result.text(),/图片已读/)
+  }
+ }
+})

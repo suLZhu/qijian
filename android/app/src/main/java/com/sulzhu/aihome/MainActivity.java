@@ -1,28 +1,18 @@
 package com.sulzhu.aihome;
 
 import android.annotation.SuppressLint;
-import android.app.Dialog;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.content.res.Resources;
-import android.graphics.Bitmap;
 import android.graphics.Color;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
-import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebSettings;
 import android.webkit.WebView;
-import android.webkit.WebViewClient;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -32,18 +22,8 @@ import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.WebViewListener;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
-import java.util.Iterator;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 public class MainActivity extends BridgeActivity {
     private static java.lang.ref.WeakReference<MainActivity> taskHost = new java.lang.ref.WeakReference<>(null);
@@ -117,16 +97,7 @@ public class MainActivity extends BridgeActivity {
     private int lastGoodTop = 0;
     private int lastGoodBottom = 0;
 
-    // ── 账号登录：App 内可控 WebView ────────────────────────────────────────
-    // 官方 Codex / Claude Code OAuth 的回调是 http://localhost:1455/auth/callback
-    // 这类「桌面 CLI 的本地端口」。手机没有那个服务，用系统浏览器打开必然报
-    // ERR_CONNECTION_REFUSED。这里改为在 App 内 WebView 打开授权页，并在导航到
-    // 回调地址时直接拦下来取 code，再用原生 HttpURLConnection 换成令牌（不受 CORS
-    // 限制）。用户点一下「登录」，登录完自动回到 App，不用填网址也不用复制地址。
-    private JSONObject pendingOAuth;
-    private static final int SUBSCRIPTION_LOGIN = 47321;
-    private boolean oauthHandled = false;
-    private final ExecutorService oauthExecutor = Executors.newSingleThreadExecutor();
+    private SubscriptionOAuthBridge oauthBridge;
 
     // Android 系统能力桥：通知 / 渠道 / 精确定时 / 开机恢复 / 权限状态。
     private SystemBridge systemBridge;
@@ -154,6 +125,7 @@ public class MainActivity extends BridgeActivity {
         injectSafeArea();
         applyFontScaleToWebView();
         if (systemBridge != null) systemBridge.onResume();
+        if (oauthBridge != null) oauthBridge.restore();
     }
 
     @Override
@@ -218,8 +190,10 @@ public class MainActivity extends BridgeActivity {
         if (webView == null) return;
         // 前端可随时按主题切换系统栏图标明暗（夜间主题要亮色图标）。
         webView.addJavascriptInterface(new BarBridge(), "AiHomeBars");
-        // 账号登录弹层：只对主 WebView 注入；授权页跑在另一个独立 WebView 里。
-        webView.addJavascriptInterface(new OAuthBridge(), "AiHomeOAuth");
+        // 账号授权桥只对主 WebView 注入。授权页由系统浏览器承载。
+        oauthBridge = new SubscriptionOAuthBridge(this);
+        webView.addJavascriptInterface(oauthBridge, "AiHomeOAuth");
+        oauthBridge.restore();
         // 系统能力：状态检测、通知、渠道、精确定时、开机恢复共用同一个桥。
         systemBridge = new SystemBridge(this);
         webView.addJavascriptInterface(systemBridge, "AiHomeSystem");
@@ -275,166 +249,6 @@ public class MainActivity extends BridgeActivity {
         public void setDarkIcons(final boolean darkIcons) {
             runOnUiThread(() -> setDarkBarIcons(darkIcons));
         }
-    }
-
-    /** 账号登录：前端把授权页 / 回调前缀 / 换令牌参数一次性传进来。 */
-    private class OAuthBridge {
-        @JavascriptInterface
-        public boolean proxyLoginAvailable() { return true; }
-        @JavascriptInterface
-        public void login(final String configJson) {
-            runOnUiThread(() -> openOAuthDialog(configJson));
-        }
-    }
-
-    private void openOAuthDialog(String configJson) {
-        try {
-            pendingOAuth = new JSONObject(configJson);
-            oauthHandled = false;
-            Intent page = new Intent(this, SubscriptionLoginActivity.class);
-            page.putExtra("url", pendingOAuth.getString("url"));
-            page.putExtra("callbacks", pendingOAuth.optString("callbackPrefixes", "[]"));
-            page.putExtra("userCode", pendingOAuth.optString("userCode"));
-            page.putExtra("device", pendingOAuth.optBoolean("device"));
-            startActivityForResult(page, SUBSCRIPTION_LOGIN);
-        } catch (Exception e) { deliverOAuth(oauthError("登录页打开失败：" + safeMessage(e))); }
-    }
-
-    @Override
-    protected void onActivityResult(int request, int result, Intent data) {
-        if (request != SUBSCRIPTION_LOGIN) { super.onActivityResult(request, result, data); return; }
-        JSONObject config = pendingOAuth;
-        pendingOAuth = null;
-        if (config == null) return;
-        if (data != null && data.hasExtra("error")) deliverOAuth(oauthError(data.getStringExtra("error")));
-        else if (result != RESULT_OK || data == null) deliverOAuth(oauthError("已取消登录"));
-        else if (config.optBoolean("device")) deliverOAuth("{\"ok\":true,\"deviceClosed\":true}");
-        else handleOAuthCallback(data.getStringExtra("callback"), config);
-    }
-
-    private void handleOAuthCallback(String u, JSONObject cfg) {
-        if (oauthHandled) return;
-        oauthHandled = true;
-        try {
-            Uri uri = Uri.parse(u);
-            String err = uri.getQueryParameter("error");
-            if (err != null && !err.isEmpty()) { deliverOAuth(oauthError("授权未完成：" + err)); return; }
-            String expected = cfg.optString("state", "");
-            String state = uri.getQueryParameter("state");
-            if (!expected.isEmpty() && !expected.equals(state)) {
-                deliverOAuth(oauthError("state 校验失败，请重新登录"));
-                return;
-            }
-            String token = uri.getQueryParameter("access_token");
-            if (token == null || token.isEmpty()) token = fragmentParam(uri.getFragment(), "access_token");
-            if (token != null && !token.isEmpty()) { deliverOAuth(oauthOk(token, "", 0, "")); return; }
-            String code = uri.getQueryParameter("code");
-            if (code == null || code.isEmpty()) code = fragmentParam(uri.getFragment(), "code");
-            if (code == null || code.isEmpty()) { deliverOAuth(oauthError("没有拿到授权码，请重新登录")); return; }
-            final String tokenUrl = cfg.optString("tokenUrl", "");
-            if (tokenUrl.isEmpty()) {
-                deliverOAuth(oauthError("官方没有回传可用令牌，这个渠道暂时无法自动登录"));
-                return;
-            }
-            JSONObject body = cfg.optJSONObject("tokenBody");
-            if (body == null) body = new JSONObject();
-            body.put("code", code);
-            if (!expected.isEmpty()) body.put("state", expected);
-            final String bodyJson = body.toString();
-            final JSONObject headers = cfg.optJSONObject("tokenHeaders");
-            oauthExecutor.execute(() -> exchangeToken(tokenUrl, bodyJson, headers));
-        } catch (Exception e) {
-            deliverOAuth(oauthError("回调解析失败：" + safeMessage(e)));
-        }
-    }
-
-    private String fragmentParam(String fragment, String key) {
-        if (fragment == null || fragment.isEmpty()) return "";
-        for (String part : fragment.split("&")) {
-            int i = part.indexOf('=');
-            if (i > 0 && key.equals(part.substring(0, i))) return Uri.decode(part.substring(i + 1));
-        }
-        return "";
-    }
-
-    /** 原生发 POST，不受 WebView CORS 限制。 */
-    private void exchangeToken(String tokenUrl, String bodyJson, JSONObject headers) {
-        HttpURLConnection conn = null;
-        try {
-            URL u = new URL(tokenUrl);
-            conn = ModelNetwork.open(u, "subscription");
-            conn.setRequestMethod("POST");
-            conn.setConnectTimeout(15000);
-            conn.setReadTimeout(20000);
-            conn.setDoOutput(true);
-            conn.setRequestProperty("Content-Type", "application/json");
-            conn.setRequestProperty("Accept", "application/json");
-            if (headers != null) {
-                Iterator<String> it = headers.keys();
-                while (it.hasNext()) {
-                    String k = it.next();
-                    conn.setRequestProperty(k, headers.optString(k, ""));
-                }
-            }
-            byte[] out = bodyJson.getBytes(StandardCharsets.UTF_8);
-            conn.setFixedLengthStreamingMode(out.length);
-            try (OutputStream os = conn.getOutputStream()) { os.write(out); }
-            int status = conn.getResponseCode();
-            InputStream in = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
-            String text = readAll(in);
-            if (status < 200 || status >= 300) {
-                deliverOAuth(oauthError("令牌接口 HTTP " + status + " · "
-                    + text.substring(0, Math.min(120, text.length()))));
-                return;
-            }
-            JSONObject data = new JSONObject(text);
-            String token = data.optString("access_token", "");
-            if (token.isEmpty()) token = data.optString("token", "");
-            if (token.isEmpty()) { deliverOAuth(oauthError("令牌接口没有返回 access_token")); return; }
-            deliverOAuth(oauthOk(token, data.optString("refresh_token", ""), data.optLong("expires_in", 0), data.optString("id_token", "")));
-        } catch (Exception e) {
-            deliverOAuth(oauthError("经订阅代理换取令牌失败：" + safeMessage(e)));
-        } finally {
-            if (conn != null) conn.disconnect();
-        }
-    }
-
-    private String readAll(InputStream in) throws Exception {
-        if (in == null) return "";
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        byte[] buf = new byte[4096];
-        int n;
-        try (InputStream src = in) {
-            while ((n = src.read(buf)) > 0) bos.write(buf, 0, n);
-        }
-        return new String(bos.toByteArray(), StandardCharsets.UTF_8);
-    }
-
-    private void deliverOAuth(final String json) {
-        runOnUiThread(() -> {
-            WebView main = (getBridge() != null) ? getBridge().getWebView() : null;
-            if (main == null) return;
-            main.evaluateJavascript("window.__aihomeOAuthResult && window.__aihomeOAuthResult("
-                + JSONObject.quote(json) + ")", null);
-        });
-    }
-
-    private String oauthError(String message) {
-        try { return new JSONObject().put("ok", false).put("error", message).toString(); }
-        catch (Exception e) { return "{\"ok\":false,\"error\":\"登录失败\"}"; }
-    }
-
-    private String oauthOk(String token, String refresh, long expires, String idToken) {
-        try {
-            return new JSONObject().put("ok", true).put("token", token)
-                .put("refreshToken", refresh).put("expiresIn", expires)
-                .put("idToken", idToken == null ? "" : idToken).toString();
-        } catch (Exception e) { return oauthError("登录结果生成失败"); }
-    }
-
-    private String safeMessage(Exception e) {
-        String m = e.getMessage();
-        return m == null || m.isEmpty() ? "未知错误" : m;
     }
 
     private int dp(int v) {

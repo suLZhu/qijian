@@ -1,38 +1,18 @@
 import './SubscriptionAccounts.css'
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { pushBackHandler } from './backStack.mjs'
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { ProviderDialog } from './ProviderDialog'
-import { channelById, SUBSCRIPTION_CHANNELS, blankSubscription, type SubscriptionAccount } from './subscriptionChannels.mjs'
-import { syncVendorProfiles, type Vendor, type VendorModel } from './vendors.mjs'
+import { confirmDialog } from './uiDialog'
+import { channelById, SUBSCRIPTION_CHANNELS, SUBSCRIPTION_STORAGE_KEY, blankSubscription, type SubscriptionAccount } from './subscriptionChannels.mjs'
+import { syncVendorProfiles, type Vendor } from './vendors.mjs'
 import type { ModelProfile } from './resourceBindings.mjs'
 import { makePkce, buildLoginConfig, chatGptAccountIdFromToken } from './subscriptionOAuth.mjs'
-import { startOAuthLogin, openDeviceAuthorization } from './nativeOAuth.mjs'
-// P1-9：上游原始 JSON / 错误码统一转成中文短句，原文只在「查看详情」里展开。
-import { formatLoginError, type LoginErrorInfo } from './loginError.mjs'
+import { startOAuthLogin, openDeviceAuthorization, resumeOAuthLogin, reopenOAuthLogin, waitForOAuthLogin, submitOAuthCallback, completeOAuthLogin, cancelOAuthLogin } from './nativeOAuth.mjs'
+import { formatLoginError } from './loginError.mjs'
 import { apiFetch } from './apiBase.mjs'
-import { IconChat, IconCheck, IconChevronRight, IconGrid, IconMore, IconSparkles, IconStar, type IconComponent } from './icons'
-import {
-  mergeAvailableModels, normalizeModelIds, buildSubscriptionModels,
-  pickedModelIds, type ModelState,
-} from './subscriptionModels.mjs'
+import { IconChat, IconPlus, IconRefresh, IconSparkles, IconStar, IconTrash, type IconComponent } from './icons'
+import { normalizeModelIds } from './subscriptionModels.mjs'
+import { accountVendorId, applyAccountCatalog, reconcileAccountCatalog, removeAccountCatalog, subscriptionToken, PENDING_SUBSCRIPTION_DEVICE_KEY as DEVICE_KEY, readPendingSubscriptionDevice as readPendingDevice, type SubscriptionDevice as Device } from './subscriptionAccountCatalog.mjs'
 
-const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-
-// 账号登录：只做「点一下 → App 内官方授权页 → 自动拿回令牌 → 自动带上模型」。
-// 面板里没有任何网址 / 回调地址 / 令牌 / 账号密码输入框，也不需要复制粘贴。
-// Android 侧由 MainActivity 的可控 WebView 拦截 localhost:1455 这类回调并原地换令牌。
-// 登录后优先用令牌拉该账号真实模型列表；官方订阅端点不提供 /models 时列出可增删的
-// 常用模型，勾进池子后聊天窗口的模型面板就能像填 API 一样选到它们。
-//
-// P1-9 功能调查（与「显示问题」分开，不能靠错误文案修复）：
-// 1) unsupported_country_region_territory 来自 OpenAI 官方授权页 auth.openai.com
-//    按「发起请求的出口 IP / 地区」拒绝，与账号密码、redirect_uri、endpoint 配置无关：
-//    callbackPrefixes 只是 App 内 WebView 的拦截规则，不会真的去请求 localhost。
-// 2) GPT 渠道 endpoint 是 https://api.openai.com/v1（subscriptionChannels.mjs），
-//    但 ChatGPT/Codex 订阅 OAuth 拿到的是会话令牌，对应 chatgpt.com/backend-api 协议，
-//    并非 /v1/chat/completions 的 API Key。即使登录成功，本实现目前也不能稳定把
-//    subscription 额度用于聊天，仍需一层协议适配 / 兼容网关（见 subscriptionOAuth.mjs 头部）。
-// 本文件只完成显示层中文化；上述功能限制需在报告中如实说明。
 type Props = {
   vendors: Vendor[]
   setVendors: Dispatch<SetStateAction<Vendor[]>>
@@ -40,471 +20,386 @@ type Props = {
   subscriptions: SubscriptionAccount[]
   setSubscriptions: Dispatch<SetStateAction<SubscriptionAccount[]>>
 }
+type Credential = {token:string; refreshToken?:string; expiresIn?:number; idToken?:string}
+type QuotaWindow = {label:string; remaining:number; reset:string|null}
+type SyncState = {loading:boolean; status:string; windows?:QuotaWindow[]}
+type OAuthJob = NonNullable<ReturnType<typeof resumeOAuthLogin>>
+const marks:Record<string,IconComponent>={gpt:IconChat,claude:IconSparkles,grok:IconStar,gemini:IconSparkles}
+const catalogRoutes:Record<string,string>={gpt:'codex',claude:'claude',grok:'grok'}
+const browserLogin=(id:string)=>id==='gpt'||id==='grok'
+const expired=(e:unknown)=>/\b(?:401|403)\b|invalid[_ -]?(?:grant|token)|expired|unauth/i.test(String(e))
+const stamp=()=>new Date().toISOString()
+const tokenExpiry=(seconds:number)=>seconds>0&&seconds<=31536000?new Date(Date.now()+seconds*1000).toISOString():''
+const accountLabel=(account:SubscriptionAccount)=>account.identity||account.username||account.label
+const shortError=(e:unknown)=>expired(e)?'需重新登录':/超时|timeout|timed out|abort/i.test(String(e))?'连接超时':/代理|proxy/i.test(String(e))?'订阅网络不可用':'同步失败，稍后重试'
 
-const ROWS: Array<{ id: string; name: string; sub: string; mark: IconComponent }> = [
-  { id: 'gpt', name: 'ChatGPT', sub: 'GPT / Codex 订阅', mark: IconChat },
-  { id: 'claude', name: 'Claude', sub: 'Pro / Max 订阅', mark: IconSparkles },
-  { id: 'grok', name: 'Grok', sub: 'X / xAI 订阅', mark: IconStar },
-]
-
-// 放到模块级，避免组件渲染作用域里出现不纯的时间调用。
-const nowStamp = () => new Date().toISOString()
-
-// 官方订阅端点多数不是 OpenAI 兼容 /models；给 3 秒超时，失败就静默回退到候选清单。
-async function fetchStandardModels(endpoint: string, token: string): Promise<{ models: string[]; error: string }> {
-  const raw = String(endpoint || '').trim().replace(/\/+$/, '')
-  const directModelsUrl = /\/models(?:\?.*)?$/i.test(raw) ? raw : ''
-  const baseEndpoint = directModelsUrl
-    ? raw.replace(/\/models(?:\?.*)?$/i, '').replace(/\/+$/, '')
-    : raw
-  const work = (async () => {
-    const r = await apiFetch('/api/models', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ accountType: 'subscription', endpoint: baseEndpoint, apiKey: token, modelsUrl: directModelsUrl }),
-    })
-    const d = await r.json().catch(() => ({}))
-    if (!r.ok) return { models: [], error: String(d?.error || ('HTTP ' + r.status)).slice(0, 240) }
-    const models = normalizeModelIds(d?.models)
-    return { models, error: models.length ? '' : '接口没有返回模型列表' }
-  })()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<{ models: string[]; error: string }>(res => { timer = setTimeout(() => res({ models: [], error: '拉取超时' }), 4000) })
-  try { return await Promise.race([work, timeout]) } catch (e) { return { models: [], error: e instanceof Error ? e.message : '拉取失败' } }
-  finally { if (timer) clearTimeout(timer) }
+function emailFromToken(token?:string) {
+  try {
+    const part=token?.split('.')[1]
+    if(!part||part.length>20000)return ''
+    const raw=Uint8Array.from(atob(part.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))
+    const payload=JSON.parse(new TextDecoder().decode(raw))
+    return [payload.email,payload['https://api.openai.com/profile']?.email]
+      .find(x=>typeof x==='string'&&x.length<=120&&/^[^@\s]+@[^@\s]+$/.test(x))||''
+  }catch{return ''}
 }
+function clearDevice(){localStorage.removeItem(DEVICE_KEY)}
 
-async function fetchRemoteModels(endpoint: string, token: string, channelId = '', accountId = ''): Promise<{ models: string[]; error: string }> {
-  if (!token) return { models: [], error: '缺少登录令牌' }
-  const catalogs: Record<string, string> = { gpt: 'codex', claude: 'claude', grok: 'grok' }
-  const catalog = catalogs[channelId]
-  if (catalog) {
-    try {
-      const response = await apiFetch('/api/' + catalog + '/models', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, accountId }),
-      })
-      const data = await response.json()
-      if (!response.ok) return { models: [], error: data.error || ('HTTP ' + response.status) }
-      return { models: normalizeModelIds(data.models), error: '' }
-    } catch (error) { return { models: [], error: error instanceof Error ? error.message : '拉取失败' } }
-  }
-  if (!endpoint) return { models: [], error: '缺少接口地址' }
-  return fetchStandardModels(endpoint, token)
+async function post(path:string,body:object,signal?:AbortSignal){
+  const timeout=AbortSignal.timeout(16000)
+  const response=await apiFetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:signal?AbortSignal.any([timeout,signal]):timeout})
+  const data=await response.json().catch(()=>({}))
+  if(!response.ok)throw Error('HTTP '+response.status+' '+(data.error||''))
+  return data
 }
+const delay=(ms:number,signal:AbortSignal)=>new Promise<void>((resolve,reject)=>{
+  signal.throwIfAborted()
+  const end=()=>{clearTimeout(timer);reject(signal.reason)}
+  const timer=setTimeout(()=>{signal.removeEventListener('abort',end);resolve()},ms)
+  signal.addEventListener('abort',end,{once:true})
+})
 
-export function SubscriptionAccounts({ vendors, setVendors, setModelProfiles, subscriptions, setSubscriptions }: Props) {
-  const [busy, setBusy] = useState('')
-  const [menu, setMenu] = useState('')
-  const [errorInfo, setErrorInfo] = useState<LoginErrorInfo | null>(null)
-  const [showErrorDetail, setShowErrorDetail] = useState(false)
-  const [modelOpen, setModelOpen] = useState('')
-  const [customModel, setCustomModel] = useState('')
-  const [modelNote, setModelNote] = useState('')
-  const [device, setDevice] = useState<{ userCode: string; url: string; status: string } | null>(null)
-  useEffect(()=>{if(device||(!menu&&!modelOpen))return;return pushBackHandler(()=>{if(menu)setMenu('');else setModelOpen('');return true})},[device,menu,modelOpen])
-  const deviceCancelledRef = useRef(false)
-  // 可登录的渠道只有这三家，全部直接列出来；不再做无意义的分类筛选条。
-  const rows = ROWS
-  const accountOf = (id: string) => subscriptions.find(s => s.channelId === id)
+export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscriptions,setSubscriptions}:Props){
+  const [sync,setSync]=useState<Record<string,SyncState>>({})
+  const [authBusy,setAuthBusy]=useState('')
+  const [notice,setNotice]=useState('')
+  const [oauth,setOAuth]=useState<OAuthJob|null>(null)
+  const [callback,setCallback]=useState('')
+  const [device,setDevice]=useState<Device|null>(null)
+  const [custom,setCustom]=useState<Record<string,string>>({})
+  const latest=useRef({vendors,subscriptions})
+  const live=useRef(false)
+  const requests=useRef(new Map<string,AbortController>())
+  const auth=useRef<AbortController|null>(null)
+  const removing=useRef(new Set<string>())
+  useLayoutEffect(()=>{latest.current={vendors,subscriptions}},[vendors,subscriptions])
+  const account=(id:string)=>latest.current.subscriptions.find(a=>a.id===id)
+  const setStatus=(id:string,delta:Partial<SyncState>)=>setSync(prev=>({...prev,[id]:{...(prev[id]??{loading:false,status:''}),...delta}}))
 
-  // 凭据只有一份：订阅登录拿到的令牌直接进供应商的多 KEY 队列；
-  // 模型清单同一处写进该供应商，勾选结果立刻同步到聊天模型池。
-  // keyValue: 令牌 = 写入 / 空串 = 移除 / null = 保留现有 Key 不动（只改模型）。
-  const commit = (a: SubscriptionAccount, keyValue: string | null, state: ModelState | null) => {
-    const ch = channelById(a.channelId)
-    const vid = a.vendorId || ch?.vendorId || ('sub-' + a.channelId)
-    const current = vendors.find(v => v.id === vid)
-    const base: Vendor = current || ({
-      id: vid, name: ch?.name || a.label,
-      endpoint: a.endpoint || ch?.endpoint || '',
-      apiPath: '', modelsPath: '', builtin: false, keys: [], models: [],
-    } as Vendor)
-    const keys = keyValue === null
-      ? (base.keys || []).slice()
-      : (base.keys || []).filter(k => k.id !== a.vendorKeyId)
-    let keyId = keyValue === '' ? '' : (a.vendorKeyId || '')
-    if (keyValue) {
-      keyId = a.vendorKeyId || crypto.randomUUID()
-      keys.push({ id: keyId, label: '订阅号 · ' + (a.label || '我的账号'), value: keyValue, role: 'primary' as const })
-    }
-    const existing: VendorModel[] = base.models || []
-    const models = state
-      ? buildSubscriptionModels(existing, state.available, state.picked)
-      : existing.filter(m => m?.source !== 'subscription')
-    const vendor: Vendor = {
-      ...base, endpoint: a.endpoint || base.endpoint, keys, models,
-      subscription: !!state,
-      // 聊天时据此选择 Codex / Messages / xAI Responses 适配器；退出登录后不再标记。
-      subscriptionChannel: state ? a.channelId : (keyValue === '' ? '' : base.subscriptionChannel),
-      subscriptionAccountId: state ? (a.accountId || '') : base.subscriptionAccountId,
-    }
-    const emptyShell = keyValue === '' && !current?.builtin && keys.length === 0 && models.length === 0
-    const next = emptyShell
-      ? vendors.filter(v => v.id !== vid)
-      : current ? vendors.map(v => v.id === vid ? vendor : v) : [...vendors, vendor]
-    setVendors(next)
-    setModelProfiles(old => syncVendorProfiles(next, old))
-    return { keyId, vendor }
-  }
-
-  const tokenExpiry = (seconds: number) => seconds > 0 ? new Date(Date.now() + seconds * 1000).toISOString() : ''
-
-  const replaceVendorToken = (a: SubscriptionAccount, token: string) => {
-    const ch = channelById(a.channelId)
-    const vid = a.vendorId || ch?.vendorId || ('sub-' + a.channelId)
-    const nextVendors = vendors.map(v => v.id !== vid ? v : ({
-      ...v,
-      keys: (v.keys || []).map(k => k.id === a.vendorKeyId ? { ...k, value: token } : k),
-    }))
-    setVendors(nextVendors)
-    setModelProfiles(old => syncVendorProfiles(nextVendors, old))
-  }
-
-  const refreshOAuthToken = async (a: SubscriptionAccount, currentToken: string) => {
-    const refreshToken = String(a.refreshToken || '')
-    if (!refreshToken) return { account: a, token: currentToken, error: '登录凭证来自旧版本，请重新登录一次' }
-    try {
-      const response = await apiFetch('/api/subscription/oauth/refresh', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ channelId: a.channelId, refreshToken }),
-      })
-      const data = await response.json()
-      if (!response.ok || data.error) throw new Error(data.error_description || data.error || ('续期失败 HTTP ' + response.status))
-      const token = String(data.access_token || '')
-      if (!token) return { account: a, token: currentToken, error: '续期响应没有 access_token' }
-      const patched: SubscriptionAccount = {
-        ...a,
-        refreshToken: String(data.refresh_token || refreshToken),
-        tokenExpiresAt: tokenExpiry(Number(data.expires_in || 0)),
-        loggedIn: true,
-        lastVerified: nowStamp(),
+  function commit(nextVendors:Vendor[],nextSubs:SubscriptionAccount[],durable=false){
+    if(durable){
+      // Native keeps the exchange result until both credential and owner are persisted.
+      const oldVendors=localStorage.getItem('ai-home.vendors')
+      try {
+        localStorage.setItem('ai-home.vendors',JSON.stringify(nextVendors))
+        localStorage.setItem(SUBSCRIPTION_STORAGE_KEY,JSON.stringify(nextSubs))
+      }catch(e){
+        if(oldVendors===null)localStorage.removeItem('ai-home.vendors')
+        else localStorage.setItem('ai-home.vendors',oldVendors)
+        throw e
       }
-      replaceVendorToken(patched, token)
-      setSubscriptions(subs => subs.map(x => x.id === a.id ? patched : x))
-      return { account: patched, token, error: '' }
-    } catch (e) {
-      return { account: a, token: currentToken, error: e instanceof Error ? e.message : '自动续期失败' }
     }
+    latest.current={vendors:nextVendors,subscriptions:nextSubs}
+    setVendors(nextVendors);setSubscriptions(nextSubs)
+    setModelProfiles(old=>syncVendorProfiles(nextVendors,old))
   }
-
-  const ensureFreshToken = async (a: SubscriptionAccount, currentToken: string, force = false) => {
-    const expiresAt = Date.parse(String(a.tokenExpiresAt || ''))
-    const shouldRefresh = force || (Number.isFinite(expiresAt) && expiresAt <= Date.now() + 60_000)
-    if (!shouldRefresh) return { account: a, token: currentToken, error: '' }
-    return refreshOAuthToken(a, currentToken)
+  function persist(next:SubscriptionAccount,token?:string,durable=false){
+    const current=latest.current
+    const subscriptions=current.subscriptions.some(a=>a.id===next.id)
+      ?current.subscriptions.map(a=>a.id===next.id?next:a):[...current.subscriptions,next]
+    commit(applyAccountCatalog(current.vendors,next,token),subscriptions,durable)
   }
-
-  const applyLogin = async (
-    id: string,
-    auth: { token: string; refreshToken?: string; expiresIn?: number; idToken?: string },
-    source = '网页授权登录',
-  ) => {
-    const found = subscriptions.find(s => s.channelId === id)
-    const a = found || blankSubscription(channelById(id) || SUBSCRIPTION_CHANNELS[0])
-    const ch = channelById(id)
-    const endpoint = a.endpoint || ch?.endpoint || ''
-    const token = String(auth.token || '')
-    const idToken = String(auth.idToken || '')
-    const accountId = chatGptAccountIdFromToken(idToken) || chatGptAccountIdFromToken(token) || a.accountId || ''
-    const credentialAccount: SubscriptionAccount = {
-      ...a,
-      refreshToken: String(auth.refreshToken || ''),
-      tokenExpiresAt: tokenExpiry(Number(auth.expiresIn || 0)),
-      accountId,
-    }
-    const fetched = await fetchRemoteModels(endpoint, token, id, accountId)
-    // 重新登录时保留用户以前增删 / 勾选过的模型，不让它一登录就丢。
-    const available = mergeAvailableModels([...fetched.models, ...(a.availableModels || [])], id)
-    const state: ModelState = { available, picked: a.pickedModels?.length ? a.pickedModels : null }
-    const { keyId, vendor } = commit(credentialAccount, token, state)
-    const picked = pickedModelIds(vendor)
-    const patched: SubscriptionAccount = {
-      ...credentialAccount,
-      loginMode: 'web', vendorKeyId: keyId, apiKey: '',
-      tokenSource: source, loggedIn: true, accountId,
-      modelSource: fetched.models.length ? 'account' : 'candidate',
-      modelCount: picked.length, availableModels: available, pickedModels: picked,
-      lastVerified: nowStamp(),
-    }
-    setSubscriptions(found ? subscriptions.map(s => s.id === a.id ? patched : s) : [...subscriptions, patched])
-    setModelNote(fetched.models.length
-      ? '已从账号拉取 ' + fetched.models.length + ' 个模型，可在「选择模型」里调整。'
-      : '未能自动同步模型' + (fetched.error ? '（' + fetched.error + '）' : '') + '。可以点「重新同步」再试。')
-    setModelOpen(id)
+  function selectModels(id:string,mode:'toggle'|'add',model:string){
+    const a=account(id)
+    const normalized=normalizeModelIds([model])[0]
+    if(!a||!normalized)return
+    const availableModels=normalizeModelIds([...a.availableModels,normalized])
+    if(!availableModels.includes(normalized))return
+    const pickedModels=mode==='toggle'&&a.pickedModels.includes(normalized)
+      ?a.pickedModels.filter(m=>m!==normalized):normalizeModelIds([...a.pickedModels,normalized])
+    const manualModels=mode==='add'?normalizeModelIds([...(a.manualModels||[]),normalized]):a.manualModels
+    persist({...a,availableModels,pickedModels,manualModels,modelCount:pickedModels.length})
+    if(mode==='add')setCustom(old=>({...old,[id]:''}))
   }
-
-  const login = async (id: string) => {
-    setBusy(id); setErrorInfo(null); setShowErrorDetail(false); setMenu(''); setModelNote('')
-    try {
-      const pkce = await makePkce()
-      const config = buildLoginConfig(id, pkce)
-      if (!config) throw new Error('这个渠道暂时不支持网页登录')
-      const result = await startOAuthLogin(config)
-      await applyLogin(id, result)
-    } catch (e) {
-      setErrorInfo(formatLoginError(e))
-      setShowErrorDetail(false)
-    } finally {
-      setBusy('')
-    }
-  }
-
-  const grokDeviceStart = async () => {
-    const r = await apiFetch('/api/oauth/device/start', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ channel: 'grok' }),
-    })
-    const d = await r.json().catch(() => ({}))
-    if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status))
-    return d
-  }
-
-  const grokDevicePoll = async (deviceCode: string) => {
-    const r = await apiFetch('/api/oauth/device/poll', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ channel: 'grok', deviceCode }),
-    })
-    const d = await r.json().catch(() => ({}))
-    if (!r.ok && d.error) return d
-    return d
-  }
-
-  const startGrokLogin = async () => {
-    if (busy) return
-    setBusy('grok'); setErrorInfo(null); setShowErrorDetail(false); setMenu(''); setModelNote('')
-    deviceCancelledRef.current = false
-    try {
-      const start = await grokDeviceStart()
-      const url = String(start.verification_uri_complete || start.verification_uri || '')
-      if (!start.device_code || !start.user_code || !url.startsWith('https://')) throw new Error('xAI 没有返回可用的设备码')
-      setDevice({ userCode: String(start.user_code), url, status: '等待你在 xAI 页面完成授权…' })
-      const deadline = Date.now() + Math.min(1800, Math.max(60, Number(start.expires_in) || 600)) * 1000
-      await openDeviceAuthorization(url, String(start.user_code))
-      let interval = Math.min(60, Math.max(2, Number(start.interval) || 5)) * 1000
-      while (Date.now() < deadline) {
-        await sleep(interval)
-        if (deviceCancelledRef.current) { setDevice(null); return }
-        const poll = await grokDevicePoll(String(start.device_code))
-        if (poll?.access_token) {
-          setDevice(null)
-          await applyLogin('grok', {
-            token: String(poll.access_token),
-            refreshToken: String(poll.refresh_token || ''),
-            expiresIn: Number(poll.expires_in || 0),
-          }, '设备码登录')
-          return
-        }
-        if (poll?.error === 'authorization_pending') continue
-        if (poll?.error === 'slow_down') { interval += 5000; continue }
-        throw new Error(poll?.error_description || poll?.error || 'Grok 授权失败')
+  async function refreshAccount(id:string){
+    const a=account(id)
+    if(!a?.loggedIn||requests.current.has(id)||!live.current)return
+    if(!catalogRoutes[a.channelId]){setStatus(id,{status:'此渠道未开放订阅同步'});return}
+    const controller=new AbortController(),{signal}=controller
+    let didRenew=false
+    requests.current.set(id,controller)
+    const active=()=>!signal.aborted&&live.current&&requests.current.get(id)===controller&&!!account(id)
+    setStatus(id,{loading:true,status:''})
+    let token=subscriptionToken(a,latest.current.vendors)
+    const renew=async()=>{
+      didRenew=true
+      const current=account(id)
+      if(!current?.refreshToken)throw Error('401')
+      const response=await post('/api/subscription/oauth/refresh',{channelId:current.channelId,refreshToken:current.refreshToken},signal)
+      if(!response.access_token||response.error)throw Error(response.error||'401')
+      if(!active())return
+      token=String(response.access_token)
+      const patch={...account(id)!,refreshToken:String(response.refresh_token||current.refreshToken),
+        tokenExpiresAt:tokenExpiry(Number(response.expires_in)||0)}
+      if(patch.vendorKeyId)persist(patch,token,true)
+      else{
+        // Older credential-only records must become a regular dedicated account slot.
+        persist({...patch,apiKey:'',vendorId:accountVendorId(patch),vendorKeyId:crypto.randomUUID()},token,true)
       }
-      throw new Error('Grok 授权超时，请重新登录')
-    } catch (e) {
-      setErrorInfo(formatLoginError(e))
-      setShowErrorDetail(false)
-      setDevice(null)
-    } finally {
-      setBusy('')
     }
-  }
-
-  // 勾选 / 取消 / 手动添加 / 重新拉取，全部走同一条写入路径。
-  const updateModels = (a: SubscriptionAccount, available: string[], picked: string[], note = '', modelSource = a.modelSource) => {
-    const nextAvailable = normalizeModelIds(available)
-    const state: ModelState = { available: nextAvailable, picked }
-    const { vendor } = commit(a, null, state)
-    const chosen = pickedModelIds(vendor)
-    const patched: SubscriptionAccount = {
-      ...a, modelSource, modelCount: chosen.length, availableModels: nextAvailable, pickedModels: chosen,
-    }
-    setSubscriptions(subscriptions.map(s => s.id === a.id ? patched : s))
-    if (note) setModelNote(note)
-    return nextAvailable
-  }
-
-  type QuotaWindow={label:string;remaining:number;reset:string|null}
-  const [quotaWindows,setQuotaWindows]=useState<Record<string,QuotaWindow[]>>({})
-  const [quotaNotes, setQuotaNotes] = useState<Record<string, string>>({})
-  const [proxyNotes,setProxyNotes]=useState<Record<string,string>>({})
-  const checkProxy=async(a:SubscriptionAccount)=>{
-    const id=a.id+'/'+a.vendorKeyId
-    const show=(note:string)=>setProxyNotes(old=>({...old,[id]:note}))
-    show('检查代理中…')
     try{
-      const response=await apiFetch('/api/subscription/proxy-check',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({channelId:a.channelId}),signal:AbortSignal.timeout(12000)})
-      const answer=await response.json().catch(()=>null)
-      if(response.status===404)throw Error('当前服务端不支持此检查，请更新服务端')
-      if(!response.ok||answer?.reachable!==true)throw Error(answer?.error||'无法检查订阅代理')
-      show('已通过订阅代理连接（HTTP '+answer.status+'）')
-    }catch(error){show(error instanceof Error?error.message:'无法检查订阅代理')}
+      const currentExpiry=Date.parse(a.tokenExpiresAt||'')
+      if(!token||currentExpiry<=Date.now()+60000)await renew()
+      const request=()=>Promise.allSettled([
+        post('/api/'+catalogRoutes[a.channelId]+'/models',{token,accountId:a.accountId||''},signal),
+        post('/api/subscription/quota',{channelId:a.channelId,token,accountId:a.accountId||''},signal),
+      ])
+      let [models,quota]=await request()
+      if(!active())return
+      const authFailure=[models,quota].some(x=>x.status==='rejected'&&expired(x.reason))
+      if(authFailure&&a.refreshToken&&!didRenew){
+        await renew()
+        if(active())[models,quota]=await request()
+      }
+      if(!active())return
+      const gotModels=models.status==='fulfilled'?normalizeModelIds(models.value.models):[]
+      const gotWindows=quota.status==='fulfilled'&&Array.isArray(quota.value.windows)
+        ?quota.value.windows.filter((w:QuotaWindow)=>typeof w?.label==='string'&&Number.isFinite(w.remaining)).slice(0,8) as QuotaWindow[]
+        :undefined
+      const current=account(id)!
+      if(gotModels.length||!current.availableModels.length){
+        const catalog=reconcileAccountCatalog(current,gotModels)
+        persist({...current,...catalog,lastVerified:gotModels.length?stamp():current.lastVerified})
+      }
+      const problem=[models,quota].find(x=>x.status==='rejected')
+      setStatus(id,{loading:false,...(gotWindows&&{windows:gotWindows}),status:problem?shortError(problem.reason):'已自动同步'})
+    }catch(e){if(live.current&&!signal.aborted)setStatus(id,{loading:false,status:shortError(e)})}
+    finally{
+      if(requests.current.get(id)===controller){
+        requests.current.delete(id)
+        if(live.current&&!signal.aborted)setStatus(id,{loading:false})
+      }
+    }
   }
-  const checkQuota = async (a: SubscriptionAccount) => {
-    const key = a.id + '/' + a.vendorKeyId
-    const show = (note: string) => setQuotaNotes(old => ({ ...old, [key]: note }))
-    setQuotaWindows(old=>({...old,[key]:[]}))
-    show('查询中…')
-    try {
-      const token = vendors.find(v => v.id === a.vendorId)?.keys.find(k => k.id === a.vendorKeyId)?.value || ''
-      const fresh = await ensureFreshToken(a, token)
-      if (fresh.error) throw new Error(fresh.error)
-      const response = await apiFetch('/api/subscription/quota', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ channelId: a.channelId, accountId: a.accountId, token: fresh.token }),
+  function applyLogin(channel:string,target:string,credential:Credential,source:string,attempt:string){
+    const info=channelById(channel)
+    if(!info||!credential.token)throw Error('未收到可用的授权结果')
+    const identity=emailFromToken(credential.idToken)||emailFromToken(credential.token)
+    const providerId=channel==='gpt'?(chatGptAccountIdFromToken(credential.idToken||'')||chatGptAccountIdFromToken(credential.token)): ''
+    const existing=target?account(target):latest.current.subscriptions.find(a=>a.channelId===channel&&((attempt&&a.lastAuthAttempt===attempt)||(providerId&&a.accountId===providerId&&(!identity||!a.identity||identity.toLowerCase()===a.identity.toLowerCase()))))
+    if(target&&existing?.channelId!==channel)throw Error('原账号已移除，请重新添加')
+    if((existing?.accountId&&providerId&&existing.accountId!==providerId)||(existing?.identity&&identity&&existing.identity.toLowerCase()!==identity.toLowerCase()))throw Error('浏览器当前登录的是另一个账号，请切回原账号，或选择添加账号')
+    const a=existing||blankSubscription(info)
+    const index=latest.current.subscriptions.filter(saved=>saved.channelId===channel).length+1
+    const next={...a,label:existing?a.label:info.short+' '+index,identity:identity||a.identity||'',
+      vendorId:existing?.vendorKeyId?a.vendorId:accountVendorId(a),vendorKeyId:a.vendorKeyId||crypto.randomUUID(),
+      apiKey:'',lastAuthAttempt:attempt,loginMode:'web' as const,loggedIn:true,tokenSource:source,refreshToken:credential.refreshToken||'',
+      tokenExpiresAt:tokenExpiry(Number(credential.expiresIn)||0),lastVerified:stamp(),accountId:providerId||a.accountId||''}
+    requests.current.get(next.id)?.abort();requests.current.delete(next.id)
+    persist(next,credential.token,true)
+    void refreshAccount(next.id)
+  }
+
+  async function trackOAuth(job:OAuthJob,signal:AbortSignal){
+    setOAuth(job)
+    const result=await waitForOAuthLogin(job.state,signal)
+    signal.throwIfAborted()
+    applyLogin(job.channelId,job.targetAccountId,result,'系统浏览器授权',job.state)
+    completeOAuthLogin(job.state)
+    setOAuth(null);setCallback('')
+  }
+
+  async function trackDevice(job:Device,signal:AbortSignal){
+    setDevice(job)
+    let interval=job.interval
+    while(Date.now()<job.expiresAt){
+      await delay(interval,signal)
+      const data=await post('/api/oauth/device/poll',{channel:'grok',deviceCode:job.code},signal).catch(e=>{
+        if(signal.aborted)throw e
+        const message=String(e)
+        if(/authorization_pending/i.test(message))return {error:'authorization_pending'}
+        if(/slow_down/i.test(message))return {error:'slow_down'}
+        if(/expired_token|access_denied/i.test(message))throw e
+        return {error:'network'}
       })
-      const data = await response.json()
-      if (!response.ok) throw new Error(data.error || '查询额度失败')
-      const windows:QuotaWindow[]=Array.isArray(data.windows)?data.windows.filter((w:QuotaWindow)=>Number.isFinite(w.remaining)):[]
-      setQuotaWindows(old=>({...old,[key]:windows}))
-      show(windows.length?'':'接口未返回可用额度')
-    } catch (error) { show(error instanceof Error ? error.message : '查询额度失败') }
-  }
-
-  const refreshModels = async (a: SubscriptionAccount) => {
-    setBusy(a.channelId); setModelNote('')
-    try {
-      const ch = channelById(a.channelId)
-      const endpoint = a.endpoint || ch?.endpoint || ''
-      const currentKey = (vendors.find(v => v.id === (a.vendorId || ch?.vendorId))?.keys || [])
-        .find(k => k.id === a.vendorKeyId)?.value || ''
-      let resolved = await ensureFreshToken(a, currentKey)
-      if (resolved.error && !resolved.token) {
-        setModelNote(resolved.error)
-        return
+      signal.throwIfAborted()
+      if(data.access_token){
+        applyLogin('grok',job.target,{token:String(data.access_token),refreshToken:data.refresh_token,
+          expiresIn:Number(data.expires_in),idToken:data.id_token},'系统浏览器设备码',job.attempt)
+        clearDevice();setDevice(null);return
       }
-      let fetched = await fetchRemoteModels(endpoint, resolved.token, a.channelId, resolved.account.accountId || '')
-      if (!fetched.models.length && /401|403|bad-credentials|invalid[_ -]?token|unauth/i.test(fetched.error)) {
-        resolved = await ensureFreshToken(resolved.account, resolved.token, true)
-        if (!resolved.error) {
-          fetched = await fetchRemoteModels(endpoint, resolved.token, a.channelId, resolved.account.accountId || '')
-        }
+      if(data.error==='authorization_pending')continue
+      if(data.error==='slow_down'||data.error==='network'){interval=Math.min(60000,interval+5000);continue}
+      throw Error(data.error||'设备码授权失败')
+    }
+    throw Error('设备码授权已过期，请重新开始')
+  }
+  function authError(error:unknown){
+    const formatted=formatLoginError(error)
+    setNotice([formatted.title,formatted.hint].filter(Boolean).join('。'))
+  }
+  async function runAuth(scope:string,task:(signal:AbortSignal)=>Promise<void>){
+    if(auth.current||!live.current)return
+    const controller=new AbortController()
+    auth.current=controller;setAuthBusy(scope);setNotice('')
+    try{await task(controller.signal)}
+    catch(e){
+      if(live.current&&!controller.signal.aborted){
+        authError(e)
+        if(scope==='grok'||readPendingDevice()){clearDevice();setDevice(null)}
+        setOAuth(resumeOAuthLogin())
       }
-      if (!fetched.models.length) {
-        if (!resolved.account.refreshToken && /401|403|bad-credentials|invalid[_ -]?token|unauth/i.test(fetched.error)) {
-          setModelNote('登录状态已经过期，而且这是旧版保存的账号凭证。请点右侧菜单「重新登录」一次，之后会自动续期和同步模型。')
-          return
-        }
-        setModelNote('自动同步失败' + (fetched.error ? '：' + fetched.error : '') + '。可稍后重试；如果持续失败请重新登录。')
-        return
+    }finally{
+      if(auth.current===controller){auth.current=null;if(live.current)setAuthBusy('')}
+    }
+  }
+  function login(channel:string,target=''){
+    void runAuth(target||channel,async signal=>{
+      if(channel==='grok'){
+        const data=await post('/api/oauth/device/start',{channel},signal)
+        const url=String(data.verification_uri_complete||data.verification_uri||'')
+        if(!data.device_code||!data.user_code||!url.startsWith('https://'))throw Error('xAI 没有返回可用的设备码')
+        const job:Device={code:String(data.device_code),userCode:String(data.user_code),url,target,attempt:crypto.randomUUID(),
+          expiresAt:Date.now()+Math.min(1800,Math.max(60,Number(data.expires_in)||600))*1000,
+          interval:Math.min(60,Math.max(2,Number(data.interval)||5))*1000}
+        localStorage.setItem(DEVICE_KEY,JSON.stringify(job))
+        setDevice(job)
+        await openDeviceAuthorization(url,job.userCode)
+        await trackDevice(job,signal)
+      }else if(channel==='gpt'){
+        const pkce=await makePkce()
+        const config=buildLoginConfig(channel,pkce)
+        if(!config)throw Error('此渠道未开放浏览器授权')
+        signal.throwIfAborted()
+        const pending=startOAuthLogin({...config,targetAccountId:target},signal)
+        setOAuth(resumeOAuthLogin())
+        const result=await pending
+        signal.throwIfAborted()
+        applyLogin(channel,target,result,'系统浏览器授权',pkce.state)
+        completeOAuthLogin(pkce.state)
+        setOAuth(null);setCallback('')
       }
-      const merged = mergeAvailableModels(fetched.models, a.channelId)
-      updateModels(resolved.account, merged, merged, '已自动同步 ' + fetched.models.length + ' 个模型。', 'account')
-    } finally { setBusy('') }
+    })
+  }
+  function cancelLogin(){
+    const state=resumeOAuthLogin()?.state||oauth?.state
+    auth.current?.abort()
+    auth.current=null
+    if(state)try{cancelOAuthLogin(state)}catch{}
+    clearDevice()
+    setAuthBusy('');setOAuth(null);setCallback('');setDevice(null)
+  }
+  function submitCallback(e:React.FormEvent<HTMLFormElement>){
+    e.preventDefault()
+    if(!oauth||!callback.trim())return
+    try{
+      submitOAuthCallback(oauth.state,callback.trim())
+      setCallback('')
+      if(!auth.current)void runAuth(oauth.targetAccountId||oauth.channelId,signal=>trackOAuth(oauth,signal))
+    }catch(error){authError(error)}
+  }
+  function refreshEntered(){
+    for(const a of latest.current.subscriptions)if(a.loggedIn)void refreshAccount(a.id)
+  }
+  // Only page entry starts a bulk refresh; state changes do not cause a loop.
+  useEffect(()=>{
+    live.current=true
+    const pending=resumeOAuthLogin()
+    const devicePending=readPendingDevice()
+    if(pending)void runAuth(pending.targetAccountId||pending.channelId,signal=>trackOAuth(pending,signal))
+    else if(devicePending)void runAuth(devicePending.target||'grok',signal=>trackDevice(devicePending,signal))
+    refreshEntered()
+    return ()=>{
+      live.current=false;auth.current?.abort();auth.current=null
+      for(const request of requests.current.values())request.abort()
+      requests.current.clear()
+    }
+    // The functions read latest refs instead of re-triggering on persisted updates.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[])
+  async function remove(a:SubscriptionAccount){
+    if(removing.current.has(a.id))return
+    removing.current.add(a.id)
+    try{
+      if(!await confirmDialog({title:'移除订阅账号',message:'从这台设备移除「'+accountLabel(a)+'」及其登录凭据？不会取消你的订阅。',confirmLabel:'移除',danger:true}))return
+      if(!live.current||!account(a.id))return
+      requests.current.get(a.id)?.abort();requests.current.delete(a.id)
+      const remaining=latest.current.subscriptions.filter(x=>x.id!==a.id)
+      commit(removeAccountCatalog(latest.current.vendors,a,remaining),remaining,true)
+      setSync(prev=>Object.fromEntries(Object.entries(prev).filter(([id])=>id!==a.id)))
+    }catch{setNotice('没能保存移除结果，请重试。')}
+    finally{removing.current.delete(a.id)}
   }
 
-  const openModels = (a: SubscriptionAccount) => {
-    setModelOpen(modelOpen === a.channelId ? '' : a.channelId)
-  }
-
-  const logout = (id: string) => {
-    const a = accountOf(id)
-    if (!a) return
-    commit(a, '', null)
-    setSubscriptions(subscriptions.map(s => s.id === a.id ? {
-      ...s, vendorKeyId: '', apiKey: '', tokenSource: '', refreshToken: '', tokenExpiresAt: '',
-      loggedIn: false, modelSource: '', modelCount: 0, lastVerified: '',
-    } : s))
-    setMenu(''); setModelOpen(''); setModelNote('')
-  }
-
-  // 和供应商列表一样直接作为设置页内容显示，不再从底部弹出半屏面板。
-  return <section id="subscription-accounts" className="account-login-page">
-      <header className="account-page-head">
-        <b>账号登录</b>
-        <p className="account-page-lead">登录成功后会自动同步这个账号可用的模型；令牌过期会自动续期，不需要填写网址或 API Key。</p>
-      </header>
-      <div className="account-rows">
-        {rows.map(r => {
-          const a = accountOf(r.id)
-          const on = !!a?.loggedIn
-          const available = a?.availableModels?.length ? a.availableModels : mergeAvailableModels([], r.id)
-          const picked = a?.pickedModels || []
-          const expanded = modelOpen === r.id && on
-          const MarkIcon = r.mark
-          return <div className="account-row-wrap" key={r.id}>
-            <div className="account-row" data-channel-id={r.id}>
-              <span className={'account-mark mark-' + r.id} aria-hidden="true"><MarkIcon size={17}/></span>
-              <span className="account-row-text">
-                <b>{r.name}</b>
-                <small>{on ? (a!.modelSource === 'candidate' ? '已登录 · 模型未拉取（候选 ' + (picked.length || 0) + ' 个）' : '已登录 · ' + (picked.length || 0) + ' 个模型') : r.sub}</small>
-              </span>
-              <button type="button" disabled={busy === r.id}
-                className={'account-login-btn' + (on ? ' done' : '')}
-                aria-label={(on ? '已登录 ' : '登录 ') + r.name}
-                onClick={() => { if (on) setMenu(menu === r.id ? '' : r.id); else if (r.id === 'grok') void startGrokLogin(); else void login(r.id) }}>
-                {busy === r.id ? '登录中…' : on ? <><IconCheck className="ui-icon-inline" size={13}/> 已登录</> : <><IconChevronRight className="ui-icon-inline" size={13}/> 登录</>}
-              </button>
-            </div>
-            {on && <div className="account-row-links">
-              <button type="button" disabled={quotaNotes[a!.id + '/' + a!.vendorKeyId] === '查询中…'} onClick={() => void checkQuota(a!)}>查额度</button>
-              <button type="button" disabled={proxyNotes[a!.id+'/'+a!.vendorKeyId]==='检查代理中…'} onClick={()=>void checkProxy(a!)}>检查代理</button>
-              <button type="button" className={expanded ? 'active' : ''}
-                onClick={() => openModels(a!)}><IconGrid className="ui-icon-inline" size={13}/> 选择模型 · {picked.length || 0}</button>
-              <button type="button" onClick={() => setMenu(menu === r.id ? '' : r.id)} aria-label="更多账号操作"><IconMore size={15}/></button>
-            </div>}
-            {on && proxyNotes[a!.id+'/'+a!.vendorKeyId]&&<p className="account-check-note" role="status">{proxyNotes[a!.id+'/'+a!.vendorKeyId]}</p>}
-            {on && quotaNotes[a!.id + '/' + a!.vendorKeyId] && <p role="status">{quotaNotes[a!.id + '/' + a!.vendorKeyId]}</p>}
-            {on && (quotaWindows[a!.id + '/' + a!.vendorKeyId]||[]).map((w,i)=>{const remaining=Math.max(0,Math.min(100,w.remaining));const reset=w.reset?new Date(w.reset):null;return <div className="account-quota" key={i}><div><span>{w.label}</span><b>{Number(remaining.toFixed(2))}%</b></div><progress aria-label={w.label+'剩余额度'} max={100} value={remaining}/>{reset&&!Number.isNaN(reset.getTime())&&<small>重置 {reset.toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})}</small>}</div>})}
-            {expanded && <div className="account-models" data-models-for={r.id}>
-              <p className="account-models-lead">勾选的模型会进入聊天模型面板；可自己增删。</p>
-              {a!.modelSource !== 'account' && <p className="account-model-warning">当前还没有同步到账号真实模型。可以点下面的「重新同步」；如果提示登录过期，请重新登录一次。</p>}
-              {a!.modelSource === 'account' && <p className="account-endpoint-hint">模型目录已从账号自动同步。</p>}
-              <div className="account-model-chips">
-                {available.map(id => <button type="button" key={id}
-                  className={'account-model-chip' + (picked.includes(id) ? ' on' : '')}
-                  aria-pressed={picked.includes(id)} data-model-id={id}
-                  onClick={() => updateModels(a!, available,
-                    picked.includes(id) ? picked.filter(x => x !== id) : [...picked, id])}>
-                  {picked.includes(id) ? <IconCheck className="ui-icon-inline" size={12}/> : null}{id}
-                </button>)}
-              </div>
-              <div className="account-model-actions">
-                <input aria-label="添加模型 ID" value={customModel}
-                  onChange={e => setCustomModel(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key !== 'Enter' || !customModel.trim()) return
-                    e.preventDefault()
-                    const id = customModel.trim()
-                    updateModels(a!, [...available, id], [...picked, id], '已添加模型 ' + id)
-                    setCustomModel('')
-                  }}
-                  placeholder="添加模型 ID，回车确认"/>
-                <button type="button" onClick={() => {
-                  const id = customModel.trim()
-                  if (!id) return
-                  updateModels(a!, [...available, id], [...picked, id], '已添加模型 ' + id)
-                  setCustomModel('')
-                }}>添加</button>
-                <button type="button" disabled={busy === r.id} onClick={() => void refreshModels(a!)}>
-                  {busy === r.id ? '同步中…' : '重新同步'}
-                </button>
-              </div>
-            </div>}
-            {menu === r.id && on && <div className="account-row-menu">
-              <button type="button" onClick={() => void login(r.id)}>重新登录</button>
-              <button type="button" onClick={() => logout(r.id)}>退出登录</button>
-            </div>}
-          </div>
-        })}
+  return <section id="subscription-accounts" className="qj-subscriptions" aria-label="订阅账号">
+    {notice&&<p className="sub-notice" role="alert">{notice}</p>}
+    {oauth&&<div className="sub-auth-card">
+      <b>在系统浏览器完成授权</b>
+      <span className="sub-state">没有自动返回时，切回栖间粘贴回调链接或授权码。</span>
+      <div className="sub-actions">
+        {oauth.status==='pending'&&<button type="button" onClick={()=>{try{reopenOAuthLogin(oauth.state)}catch(error){authError(error)}}}>打开授权页</button>}
+        <button type="button" onClick={cancelLogin}>取消授权</button>
       </div>
-      {modelNote && <p className="account-note">{modelNote}</p>}
-      {errorInfo && <div className="account-error" role="alert">
-        <p>{errorInfo.title}</p>
-        {errorInfo.hint && <small>{errorInfo.hint}</small>}
-        {errorInfo.detail && <>
-          <button type="button" className="account-error-toggle" aria-expanded={showErrorDetail} onClick={() => setShowErrorDetail(v => !v)}>{showErrorDetail ? '收起详情' : '查看详情'}</button>
-          {showErrorDetail && <pre className="account-error-detail">{errorInfo.detail}</pre>}
-        </>}
-      </div>}
-      {device && <ProviderDialog title="Grok 登录" className="device-card" onDismiss={() => { deviceCancelledRef.current = true; setDevice(null) }}>
-          <p className="qj-dialog-body">在 xAI 授权页输入设备码：</p>
-          <strong className="device-code">{device.userCode}</strong>
-          <p className="device-status" role="status">{device.status}</p>
-          <small className="device-url">{device.url}</small>
-          <div className="qj-dialog-actions">
-            <button type="button" className="provider-dialog-proceed" onClick={() => void openDeviceAuthorization(device.url, device.userCode).catch(e => setErrorInfo(formatLoginError(e)))}>打开授权页</button>
-            <button type="button" className="provider-dialog-cancel" onClick={() => { deviceCancelledRef.current = true; setDevice(null) }}>取消</button>
-          </div>
-      </ProviderDialog>}
+      <details>
+        <summary>粘贴回调链接 / 授权码</summary>
+        <form className="sub-input-row" onSubmit={submitCallback}>
+          <input aria-label="粘贴回调链接或授权码" type="password" autoComplete="off" spellCheck={false} value={callback} maxLength={4096} onChange={e=>setCallback(e.target.value)}/>
+          <button type="submit" disabled={!callback.trim()}>完成登录</button>
+        </form>
+      </details>
+    </div>}
+    {SUBSCRIPTION_CHANNELS.map(channel=>{
+      const accounts=subscriptions.filter(a=>a.channelId===channel.id)
+      const Mark=marks[channel.id]
+      return <section className="sub-channel" data-sub-channel={channel.id} key={channel.id}>
+        <header className="sub-channel-head"><Mark size={15}/><h3>{channel.name}</h3>
+          {browserLogin(channel.id)&&<button type="button" className="sub-add" disabled={!!authBusy||!!oauth||!!device}
+            onClick={()=>login(channel.id)}><IconPlus size={13}/> {authBusy===channel.id?'授权中':accounts.length?'添加账号':'登录'}</button>}
+        </header>
+        {!browserLogin(channel.id)&&<p className="sub-state">{channel.hint}</p>}
+        {accounts.map(a=>{
+          const state=sync[a.id],windows=state?.windows||[]
+          const available=normalizeModelIds([...a.availableModels,...a.pickedModels])
+          return <article className="sub-account-card" data-subscription-id={a.id} key={a.id}>
+            <header className="sub-account-head">
+              <div className="sub-account-identity">
+                <b title={accountLabel(a)}>{accountLabel(a)}</b>
+                <span className="sub-state" role="status">{state?.loading?'同步中…':state?.status==='已自动同步'
+                  ?(windows.length?'订阅有效':'订阅有效 · 已自动同步')
+                  :state?.status||(a.loggedIn?'已登录':'未授权')}</span>
+              </div>
+              <div className="sub-actions">
+                {a.loggedIn&&!!catalogRoutes[a.channelId]&&<button type="button" className="sub-icon" aria-label={'刷新 '+accountLabel(a)} disabled={state?.loading||!!authBusy} onClick={()=>void refreshAccount(a.id)}><IconRefresh size={15}/></button>}
+                {browserLogin(a.channelId)&&<button type="button" disabled={!!authBusy||!!oauth||!!device} onClick={()=>login(a.channelId,a.id)}>{a.loggedIn?'重新登录':'登录'}</button>}
+                <button type="button" className="sub-icon" aria-label={'移除 '+accountLabel(a)} disabled={authBusy===a.id||oauth?.targetAccountId===a.id||device?.target===a.id} onClick={()=>void remove(a)}><IconTrash size={14}/></button>
+              </div>
+            </header>
+            {a.loggedIn&&windows.length>0&&<div className="sub-quotas" aria-label="订阅用量">
+              {windows.map((w,i)=>{
+                const remaining=Math.max(0,Math.min(100,w.remaining))
+                const date=w.reset?new Date(w.reset):null
+                return <div className="sub-quota" key={w.label+':'+i}>
+                  <div><span>{w.label}</span><span>剩余 <b>{Number(remaining.toFixed(1))}%</b>
+                    {date&&Number.isFinite(date.getTime())&&<small> · {date.toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})} 重置</small>}</span></div>
+                  <progress aria-label={w.label+'剩余额度'} max={100} value={remaining}/>
+                </div>
+              })}
+            </div>}
+            {a.loggedIn&&<div className="sub-models" aria-label="可用模型">
+              {a.modelSource==='candidate'&&<p className="sub-state">以下是候选模型，尚未从账号确认。</p>}
+              {!available.length&&<p className="sub-state">暂无模型目录</p>}
+              <div className="sub-chips">{available.map(id=><button type="button" className="sub-chip" key={id}
+                aria-pressed={a.pickedModels.includes(id)} data-model-id={id} onClick={()=>selectModels(a.id,'toggle',id)}>{id}</button>)}</div>
+              <details><summary>手动添加模型</summary>
+                <form className="sub-input-row" onSubmit={e=>{e.preventDefault();selectModels(a.id,'add',custom[a.id]||'')}}>
+                  <input aria-label="添加模型 ID" value={custom[a.id]||''} onChange={e=>setCustom(prev=>({...prev,[a.id]:e.target.value}))} maxLength={120} placeholder="模型 ID"/>
+                  <button type="submit" disabled={!custom[a.id]?.trim()}>添加</button>
+                </form>
+              </details>
+            </div>}
+          </article>
+        })}
+      </section>
+    })}
+    {device&&<ProviderDialog title="Grok 登录" className="device-card" onDismiss={cancelLogin}>
+      <p className="qj-dialog-body">在系统浏览器的 xAI 页面输入设备码：</p>
+      <strong className="device-code">{device.userCode}</strong>
+      <p className="device-status" role="status">等待授权，完成后会自动接回。</p>
+      <small className="device-status">{device.url}</small>
+      <div className="qj-dialog-actions">
+        <button type="button" className="provider-dialog-cancel" onClick={cancelLogin}>取消</button>
+        <button type="button" className="provider-dialog-proceed" onClick={()=>void openDeviceAuthorization(device.url,device.userCode).catch(authError)}>打开授权页</button>
+      </div>
+    </ProviderDialog>}
   </section>
 }

@@ -230,3 +230,17 @@ test('decideNotification 合并原生已投递键，且不污染传入的 Set', 
   assert.equal(decision.reason, 'duplicate')
   assert.equal(store.size, 0)
 })
+
+test('自主与工作流共享每位助手的展示策略，事件键仍分别去重',()=>{
+ const a=notificationPayload({kind:'proactive_result',person:'a',runId:'p1',text:'早安'})
+ const b=notificationPayload({kind:'workflow',person:'a',runId:'w1',text:'提醒'})
+ const c=notificationPayload({kind:'workflow',person:'b',runId:'w2',text:'提醒'})
+ assert.equal(a.replaceAssistantAutomation,true)
+ assert.equal(b.replaceAssistantAutomation,true)
+ assert.equal(c.replaceAssistantAutomation,true)
+ assert.equal(notificationPayload({kind:'task',person:'a',runId:'legacy',text:'定时'}).replaceAssistantAutomation,undefined)
+ assert.equal(notificationPayload({kind:'message',person:'a',messageId:'m1',text:'聊天'}).replaceAssistantAutomation,undefined)
+ assert.equal(new Set([a.key,b.key,c.key]).size,3)
+ assert.equal(decideNotification({payload:a,nativeDelivered:[a.key]}).notify,false)
+ assert.equal(decideNotification({payload:b,nativeDelivered:[a.key]}).notify,true)
+})

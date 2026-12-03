@@ -2,8 +2,9 @@ import {apiFetch} from './apiBase.mjs'
 import {directModelFetch} from './nativeSystem.mjs'
 import {modelListUrl,orderedKeys,type Vendor} from './vendors.mjs'
 import type {SubscriptionAccount} from './subscriptionChannels.mjs'
+import {subscriptionToken} from './subscriptionAccountCatalog.mjs'
 
-export type ChatImageConfig={vendor:string;model:string;path:string;source?:'api'|'subscription';subscriptionId?:string}
+export type ChatImageConfig={vendor:string;model:string;path:string;source?:'api'|'subscription';subscriptionId?:string;subscriptionModel?:string}
 type Sources={vendors:Vendor[];subscriptions:SubscriptionAccount[]}
 const MAX_BYTES=12*1024*1024
 export function loadImageConfig():ChatImageConfig {
@@ -11,15 +12,28 @@ export function loadImageConfig():ChatImageConfig {
 }
 function scope(config:ChatImageConfig,{vendors,subscriptions}:Sources){
   if(config.source==='subscription'){
-    const account=subscriptions.find(a=>a.id===config.subscriptionId&&a.channelId==='gpt'&&a.loggedIn)
+    const accounts=subscriptionImageAccounts({vendors,subscriptions})
+    const account=config.subscriptionId?accounts.find(a=>a.id===config.subscriptionId):accounts[0]
     const vendor=account&&vendors.find(v=>v.id===account.vendorId&&v.enabled!==false)
-    const key=vendor?.keys.find(k=>k.id===account?.vendorKeyId)?.value
-    return key&&account&&vendor?{vendor,key,account,model:'gpt-image-2'}:null
+    const key=account&&subscriptionToken(account,vendors)
+    const models=subscriptionImageChoices(account)
+    const model=models.find(id=>id===config.subscriptionModel)||models[0]
+    return key&&account&&vendor&&model?{vendor,key,account,model}:null
   }
   const vendor=vendors.find(v=>v.id===config.vendor&&v.enabled!==false&&!v.subscription&&!v.subscriptionChannel&&!v.subscriptionAccountId)
   const key=vendor&&orderedKeys(vendor.keys).find(k=>k.value)?.value
   const model=config.model?.trim()
   return key&&vendor&&model?{vendor,key,account:undefined,model}:null
+}
+export function subscriptionImageAccounts({vendors,subscriptions}:Sources){
+  return subscriptions.filter(a=>a.channelId==='gpt'&&a.loggedIn&&vendors.some(v=>v.id===a.vendorId&&v.enabled!==false)&&subscriptionToken(a,vendors))
+}
+export function subscriptionImageChoices(account?:SubscriptionAccount){
+  if(!account)return []
+  // The existing Codex image adapter supports this exact model; a chat-only
+  // catalog may omit it. Explicit opt-out in a catalog that lists it wins.
+  const id='gpt-image-2'
+  return account.availableModels?.includes(id)&&!account.pickedModels?.includes(id)?[]:[id]
 }
 export function hasConfiguredImage(sources:Sources){return !!scope(loadImageConfig(),sources)}
 async function downloadImage(value:unknown,signal?:AbortSignal){

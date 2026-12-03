@@ -3,6 +3,14 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
@@ -25,10 +33,15 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-
+            <!-- Navigation only. OAuth codes never pass through this scheme. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="qijian" android:host="subscription-return" />
+            </intent-filter>
         </activity>
 
-        <activity android:name=".SubscriptionLoginActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:process=":subscription_login" android:exported="false" android:theme="@android:style/Theme.Material.Light" />
 
         <!-- 应用锁：只监听前台应用切换，命中锁定名单时拉起解锁页。 -->
         <service

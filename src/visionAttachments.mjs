@@ -43,7 +43,7 @@ export function gifFirstFrame(dataUrl) {
 
 export async function visionPartForAttachment(attachment, fetchAttachment) {
   const a = attachment || {}
-  if (!imageMime(a.type)) return { part: null, problem: '' }
+  if (!imageMime(a.type)) return { part: null, problem: /^image\//i.test(String(a.type||'')) ? '图片格式不受支持：'+String(a.name||'未命名图片') : '' }
   let url = String(a.dataUrl || '')
   if (!dataImage(url)) {
     const ref = stableAttachmentReference(a)
@@ -63,7 +63,7 @@ export async function visionPartForAttachment(attachment, fetchAttachment) {
     }
   }
   if (!dataImage(url)) return { part: null, problem: '图片格式不受支持：' + String(a.name || '未命名图片') }
-  url = await gifFirstFrame(url)
+  url = await gifFirstFrame(url.replace(/^data:image\/jpg;/i,'data:image/jpeg;'))
   return { part: { type: 'image_url', image_url: { url } }, problem: '' }
 }
 
@@ -78,7 +78,7 @@ export async function messageWithVision(role, text, attachments, fetchAttachment
   if (problems.length) parts[0].text += '\n[附件读取状态：' + problems.join('；') + '。请勿猜测缺失的图片内容]'
   return {
     role,
-    content: parts.length > 1 ? parts : parts[0].text,
+    content: parts.length > 1 ? (parts[0].text.trim()?parts:parts.slice(1)) : parts[0].text.trimStart(),
   }
 }
 

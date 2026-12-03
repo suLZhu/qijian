@@ -106,7 +106,7 @@ test('设备码、续期和订阅模型目录全部通过策略桥，普通模�
   }
   for (const [path, body] of [
     ['/api/subscription/login', { endpoint: 'https://vendor.example', username: 'a', password: 'b' }],
-    ['/api/subscription/oauth/exchange', { channelId: 'gpt', code: 'test', codeVerifier: 'verifier' }],
+    ['/api/subscription/oauth/exchange', { channelId: 'gpt', code: 'fixture-code', codeVerifier: 'a'.repeat(43) }],
     ['/api/subscription/oauth/refresh', { channelId: 'gpt', refreshToken: 'test' }],
     ['/api/oauth/device/start', { channel: 'grok' }],
     ['/api/oauth/device/poll', { channel: 'grok', deviceCode: 'test' }],

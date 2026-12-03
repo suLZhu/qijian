@@ -1317,22 +1317,8 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .shell .sub-models{display:flex;flex-direction:column;gap:6px;margin-top:2px}
 .shell .sub-model-toggle{display:flex;align-items:center;justify-content:space-between;padding:8px 10px!important;border:1px dashed var(--line,#e6ded2)!important;border-radius:10px!important;background:var(--surface,#fbf8f4)!important;box-shadow:none!important;font-size:11px;color:var(--ink,#403b35)!important}
 .shell .sub-model-toggle>span{font-size:10px;color:var(--muted,#8a8378)}
-.shell .sub-model-picker{display:flex;flex-direction:column;gap:8px;max-height:230px;overflow-y:auto;padding:8px;border:1px solid var(--line,#e6ded2)!important;border-radius:10px!important;background:var(--field,#f5f1ea)!important}
-.shell .sub-model-group{display:flex;flex-direction:column;gap:3px}
-.shell .sub-model-group>b{font-size:10px;color:var(--muted,#8a8378);font-weight:600}
-.shell .sub-model-item{display:flex;align-items:center;gap:8px;padding:5px 7px;border-radius:8px!important;background:var(--surface,#fbf8f4)!important;font-size:11px;color:var(--ink,#403b35)}
-.shell .sub-model-item>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.shell .sub-model-item>button{flex:0 0 auto;width:22px;height:22px;padding:0!important;border:1px solid var(--line,#e6ded2)!important;border-radius:6px!important;background:transparent!important;box-shadow:none!important;font-size:12px;color:var(--muted,#8a8378)!important}
-.shell .sub-model-item.picked>button{background:var(--accent-soft,#f7ece5)!important;color:var(--ink,#403b35)!important}
 /* 像素主题对 input 用了 6 个 :not() 的高权重 !important 规则，容器 ID 才能稳定压住。 */
-#subscription-accounts input{border:1px solid var(--line,#e6ded2)!important;border-radius:9px!important;background:var(--field,#f5f1ea)!important;box-shadow:none!important;color:var(--ink,#403b35)!important;box-sizing:border-box}
-#subscription-accounts .sub-search{border:1px solid var(--line,#e6ded2)!important;border-radius:999px!important;background:var(--surface,#fbf8f4)!important;box-shadow:none!important}
-#subscription-accounts .sub-search input{border:0!important;border-radius:0!important;background:transparent!important;padding:7px 0!important;font-size:12.5px}
 /* 订阅号登录方式切换 / 登录成功提示 */
-.shell .sub-mode-row{display:flex;gap:6px;padding:3px;border:1px solid var(--line,#e6ded2)!important;border-radius:999px!important;background:var(--field,#f5f1ea)!important;box-shadow:none!important}
-.shell .sub-mode-row>button{flex:1;padding:6px 10px!important;border:0!important;border-radius:999px!important;background:transparent!important;box-shadow:none!important;font-size:11px;color:var(--muted,#8a8378)!important}
-.shell .sub-mode-row>button.active{background:var(--accent-soft,#f7ece5)!important;color:var(--ink,#403b35)!important;font-weight:600}
-.shell .sub-login-note{margin:0;padding:7px 9px;border-radius:9px!important;background:#e7f3e6!important;color:#39713a!important;font-size:10px;line-height:1.5}
 /* 用户设置一栏：细线圆角，容器 ID 压住像素主题对 input 的高权重覆盖 */
 .shell #user-settings-panel{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--line,#e6ded2)!important;border-radius:12px!important;background:var(--surface,#fbf8f4)!important;box-shadow:none!important}
 .shell #user-settings-panel .us-intro{margin:0;font-size:10.5px;line-height:1.55;color:var(--muted,#8a8378)}
@@ -1363,36 +1349,9 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .shell #user-settings-panel .us-avatar-row>button:not(.us-avatar){padding:4px 8px!important;border:1px solid var(--line,#e6ded2)!important;border-radius:8px!important;background:var(--card,#fffdf9)!important;box-shadow:none!important;font-size:10px;color:var(--muted,#8a8378)!important}
 .shell button.message-avatar.message-avatar-me.avatar-link{padding:0!important;border:1px solid var(--line,#e6ded2)!important;box-shadow:none!important;cursor:pointer;font-size:11px;overflow:hidden}
 .shell button.message-avatar.message-avatar-me.avatar-link img{width:100%;height:100%;object-fit:cover}
-/* 订阅账号：网页登录与 GitHub 参考链接 */
-.shell #subscription-accounts .sub-web{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line,#e6ded2)!important;border-radius:10px!important;background:var(--surface,#fbf8f4)!important}
-.sub-web-lead,.sub-web-hint{margin:0;font-size:10px;line-height:1.5;color:var(--muted,#8a8378)}
-.sub-web-actions{display:flex;gap:6px}
-.shell #subscription-accounts .sub-web-actions>button{padding:5px 9px!important;border:1px solid var(--line,#e6ded2)!important;border-radius:8px!important;background:var(--card,#fffdf9)!important;box-shadow:none!important;font-size:10.5px;color:var(--accent,#8b593b)!important}
-.shell #subscription-accounts .sub-refs{margin:8px 0;padding:7px 9px;border:1px solid var(--line,#e6ded2)!important;border-radius:10px!important;background:var(--surface,#fbf8f4)!important}
-.shell #subscription-accounts .sub-refs summary{font-size:10.5px;color:var(--muted,#8a8378);cursor:pointer}
-.shell #subscription-accounts .sub-refs a{display:block;margin-top:5px;font-size:10px;color:var(--accent,#8b593b);word-break:break-all}
-.shell #subscription-accounts .sub-refs p{margin:6px 0 0;font-size:9.5px;line-height:1.5}
-#subscription-accounts textarea{width:100%;min-width:0;box-sizing:border-box;padding:7px 9px!important;border:1px solid var(--line,#e6ded2)!important;border-radius:9px!important;background:var(--field,#f5f1ea)!important;box-shadow:none!important;color:var(--ink,#403b35)!important;font-size:11px;line-height:1.5;resize:vertical}
 /* 面板底部留白，别被底部导航压住 */
 .shell #user-settings-panel{padding-bottom:22px}
 /* 订阅账号：作为设置页内容直接显示（和供应商列表一致），不再从底部弹出半屏面板。 */
-.shell #subscription-accounts.account-login-page{display:flex;flex-direction:column;width:100%;min-width:0;box-sizing:border-box;margin:0;padding:14px;border:1px solid var(--line,#e2d9cc)!important;border-radius:16px!important;background:var(--card,#fffdf9)!important;box-shadow:none!important}
-.shell #subscription-accounts .account-page-head{display:flex;flex-direction:column;gap:5px;margin:0 0 12px}
-.shell #subscription-accounts .account-page-head>b{font-size:15px;font-weight:600;color:#403b35}
-.shell #subscription-accounts .account-page-lead{margin:0;font-size:11px;line-height:1.6;color:#9a9186}
-.shell #subscription-accounts .account-rows{flex:0 0 auto;display:flex;flex-direction:column;gap:8px;padding-top:0;border-top:0}
-.shell #subscription-accounts .account-row-wrap{display:flex;flex-direction:column}
-.shell #subscription-accounts .account-row{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid #f0e5d9!important;border-radius:12px!important;background:#fffdfa!important;box-shadow:none!important}
-.shell #subscription-accounts .account-mark{flex:0 0 auto;width:36px;height:36px;display:grid;place-items:center;border-radius:50%;background:#f3ece4;color:#4a423a;font-size:19px;line-height:1}
-.shell #subscription-accounts .account-row-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-.shell #subscription-accounts .account-row-text>b{font-size:14px;font-weight:600;color:#403b35}
-.shell #subscription-accounts .account-row-text>small{font-size:11px;color:#9a9085}
-.shell #subscription-accounts button.account-login-btn{flex:0 0 auto;min-width:88px;padding:8px 12px!important;border:1px solid #dcc0ad!important;border-radius:10px!important;background:#fffaf5!important;box-shadow:none!important;font-size:12px;color:#8b593b;white-space:nowrap;cursor:pointer}
-.shell #subscription-accounts button.account-login-btn.done{background:#f6e6db!important;border-color:#e7d2c2!important;color:#7a5a44!important}
-.shell #subscription-accounts button.account-login-btn:disabled{opacity:.6}
-.shell #subscription-accounts .account-row-menu{display:flex;justify-content:flex-end;gap:6px;padding:6px 2px 4px}
-.shell #subscription-accounts .account-row-menu button{padding:5px 10px!important;border:1px solid #e6ded2!important;border-radius:8px!important;background:#fffaf5!important;box-shadow:none!important;font-size:11px;color:#8a8378;cursor:pointer}
-.shell #subscription-accounts .account-error{margin:12px 0 0;padding:8px 10px;border-radius:9px;background:#fdeeee;color:#a94442;font-size:11px;line-height:1.5}
 
 /* ── v11 视觉统一：简洁半屏面板 / 页面内下拉 / 账号登录 + 模型选择 ─────────
    放在文件末尾覆盖早期像素主题和旧半屏样式。白底、细线、小圆角、无粗框。 */
@@ -1416,40 +1375,6 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .soft-select-menu button.soft-select-option>b{flex:0 0 auto;color:var(--accent,#8b593b)}
 .soft-select-menu .soft-select-empty{margin:8px;font-size:11px;color:var(--muted,#9a9186)}
 
-/* 账号登录：页面内白底细线卡片；新增模型选择区 */
-.shell #subscription-accounts.account-login-page{padding:14px;border:1px solid #eeeae4!important;border-radius:18px!important;background:var(--bg-surface)!important;box-shadow:none!important}
-.shell #subscription-accounts .account-page-head>b{font-size:14.5px;color:#302b26}
-.shell #subscription-accounts .account-page-lead{font-size:10.5px;color:#9a9186}
-.shell #subscription-accounts .account-rows{gap:9px;padding-top:0;border-top:0}
-.shell #subscription-accounts .account-row{gap:11px;padding:11px 12px;border:1px solid #eeeae4!important;border-radius:13px!important;background:var(--bg-surface)!important}
-.shell #subscription-accounts .account-mark{width:34px;height:34px;border-radius:10px;background:#f2eee9;color:#6b5b4d;font-size:17px}
-.shell #subscription-accounts .account-mark.mark-gpt{background:#eaf4ee;color:#3f7a5a}
-.shell #subscription-accounts .account-mark.mark-claude{background:#fbeee6;color:#b4644d}
-.shell #subscription-accounts .account-mark.mark-grok{background:#eeeff2;color:#4b443c}
-.shell #subscription-accounts .account-row-text>b{font-size:13.5px;color:#302b26}
-.shell #subscription-accounts .account-row-text>small{font-size:10.5px;color:#a0988c}
-.shell #subscription-accounts button.account-login-btn{min-width:82px;padding:7px 12px!important;border:0!important;border-radius:999px!important;background:#8b593b!important;color:var(--bg-surface)!important;font-size:11.5px;font-weight:500}
-.shell #subscription-accounts button.account-login-btn.done{background:#eaf4ee!important;color:#3f7a5a!important}
-.shell #subscription-accounts .account-row-links{display:flex;align-items:center;gap:6px;padding:6px 2px 0}
-.shell #subscription-accounts .account-row-links button{padding:4px 10px!important;border:0!important;border-radius:999px!important;background:#f6f4f1!important;box-shadow:none!important;font-size:10.5px;color:#8e867b;cursor:pointer}
-.shell #subscription-accounts .account-row-links button.active{background:#f8efe9!important;color:#8b593b!important}
-.shell #subscription-accounts .account-models{display:flex;flex-direction:column;gap:8px;margin-top:8px;padding:11px;border:1px solid #eeeae4!important;border-radius:13px!important;background:#fcfaf8!important}
-.shell #subscription-accounts .account-models-lead{margin:0;font-size:10px;line-height:1.6;color:#9a9186}
-.shell #subscription-accounts .account-model-chips{display:flex;flex-wrap:wrap;gap:6px}
-.shell #subscription-accounts button.account-model-chip{padding:5px 10px!important;border:1px solid #eeeae4!important;border-radius:999px!important;background:var(--bg-surface)!important;box-shadow:none!important;font-size:10.5px;color:#6f665c;cursor:pointer}
-.shell #subscription-accounts button.account-model-chip.on{border-color:#cfe3d6!important;background:#eaf4ee!important;color:#3f7a5a!important}
-.shell #subscription-accounts .account-model-actions{display:flex;gap:6px;margin-top:2px}
-.shell #subscription-accounts .account-model-actions input,.shell #subscription-accounts .account-model-actions button{padding:6px 9px!important;border:1px solid #eeeae4!important;border-radius:9px!important;background:var(--bg-surface)!important;box-shadow:none!important;font-size:10.5px;color:#6f665c;box-sizing:border-box}
-.shell #subscription-accounts .account-model-actions input{flex:1;min-width:0}
-.shell #subscription-accounts .account-model-actions button{flex:0 0 auto;white-space:nowrap;cursor:pointer}
-.shell #subscription-accounts .account-note{margin:12px 2px 0;padding:8px 10px;border-radius:10px;background:#f6f4f1;color:#6f665c;font-size:10.5px;line-height:1.6}
-.shell #subscription-accounts .account-error{margin:10px 2px 0;padding:8px 10px;border-radius:10px;background:#fdeeee;color:#a94442;font-size:10.5px;line-height:1.5}
-/* P1-9：中文友好错误 + 可折叠的原始详情，原始 JSON 不再整段铺在登录页。 */
-.shell #subscription-accounts .account-error p{margin:0;font-size:12px;font-weight:600}
-.shell #subscription-accounts .account-error small{display:block;margin-top:4px;color:#8c5a58;line-height:1.5}
-.shell #subscription-accounts .account-error-toggle{margin-top:6px;padding:2px 0;border:0;background:transparent;color:inherit;font-size:10.5px;text-decoration:underline;cursor:pointer;min-height:28px}
-.shell #subscription-accounts .account-error-detail{margin:6px 0 0;padding:8px;border-radius:8px;background:rgba(0,0,0,.05);font-size:10px;line-height:1.5;white-space:pre-wrap;word-break:break-all;max-height:160px;overflow:auto}
-.shell #subscription-accounts .account-row-menu button{border:1px solid #eeeae4!important;border-radius:999px!important;background:var(--bg-surface)!important;font-size:10.5px;color:#8e867b}
 
 /* 其余组件里残留的原生 select：控件外观统一，去掉老式粗框 */
 .shell select{appearance:none!important;-webkit-appearance:none!important;padding:6px 28px 6px 10px!important;border:1px solid #e8e2da!important;border-radius:10px!important;background-color:#fffdfa!important;background-image:url("/ui-icons/chevron-down.png")!important;background-repeat:no-repeat!important;background-position:right 9px center!important;background-size:12px 12px!important;box-shadow:none!important;font-size:11.5px;color:#4b443c}
@@ -2003,12 +1928,6 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 
 .soft-select-menu.drop-up{top:auto;bottom:calc(100% + 5px)}
 
-.shell #subscription-accounts .account-endpoint-row{display:flex;gap:6px;margin:6px 0 2px}
-.shell #subscription-accounts .account-endpoint-row input{flex:1;min-width:0;padding:7px 9px!important;border:1px solid #eeeae4!important;border-radius:9px!important;background:var(--bg-surface)!important;font-size:10.5px;color:#6f665c;box-sizing:border-box}
-.shell #subscription-accounts .account-endpoint-row button{flex:0 0 auto;padding:7px 10px!important;border:0!important;border-radius:9px!important;background:#8a79aa!important;color:#fbf9fd!important;font-size:10.5px;cursor:pointer;white-space:nowrap}
-.shell #subscription-accounts .account-endpoint-row button:disabled{opacity:.55}
-.shell #subscription-accounts .account-endpoint-hint{margin:0 0 6px;font-size:9px;line-height:1.5;color:#9a9186;word-break:break-all}
-.shell #subscription-accounts .account-model-warning{margin:0 0 6px;padding:8px 9px;border-radius:9px;background:#f7ecec;color:#a15d5d;font-size:9.5px;line-height:1.55}
 
 /* 图床直链表情包 */
 .sticker-link-add{display:flex;gap:6px;margin:6px 0 2px}
@@ -3305,8 +3224,7 @@ body.has-pack .shell .ap-avatar-bar button{background:transparent!important;bord
 .shell .settings-heading,
 .shell .settings-detail>.settings-back,
 .shell .vendor-account-back,
-.shell .vendor-center .vendor-kelivo-page-head,
-.shell #subscription-accounts .account-page-head{
+.shell .vendor-center .vendor-kelivo-page-head{
   box-sizing:border-box;
   min-height:var(--page-header-height)!important;
 }
@@ -3367,12 +3285,6 @@ body.has-pack .shell .ap-avatar-bar button{background:transparent!important;bord
 .shell .vendor-center .vendor-kelivo-page-head>.vendor-kelivo-back{
   height:var(--page-header-control)!important;
   min-height:var(--page-header-control)!important;
-}
-
-/* 订阅账号不再自己用内容高度当页头高度。 */
-.shell #subscription-accounts .account-page-head{
-  justify-content:center;
-  margin:0 0 8px!important;
 }
 
 /* 房间工具页与普通页面使用同一顶部基线；聊天本身仍走沉浸式 safe-area 顶栏。 */

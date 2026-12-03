@@ -1,9 +1,8 @@
 // 订阅账号「网页登录」：GitHub 上 Kelivo / Codex CLI / Claude Code CLI 的公开做法。
 // 只放官方公开的 OAuth 端点与开源实现里公开的参数，不硬编码任何来路不明的中转站。
 //
-// v10：回调不再交给系统浏览器加载。Android 侧用可控 WebView 打开授权页，
-// 一旦跳到 callbackPrefixes 里的地址就拦截并原地换令牌（见 MainActivity.java），
-// 所以不会出现 localhost:1455 连接被拒绝，也不需要用户复制地址或填任何网址。
+// Android 通过系统浏览器打开 Codex 的公开 CLI 授权。官方 localhost 回调用
+// 本机短时监听接收；若端口不可用，可在同一个 PKCE 尝试中粘贴回调或授权码。
 //
 // 边界（如实说明）：ChatGPT Plus / Claude Pro / Grok 这类「网页订阅」不是 API Key，
 // 授权后拿到的是 OAuth 令牌，对应后端协议不是标准 /v1/chat/completions；
@@ -26,35 +25,26 @@ export const OAUTH_PROFILES = {
     clientId: 'app_EMoamEEZ73f0CkXaXp7hrann',
     redirectUri: 'http://localhost:1455/auth/callback',
     scope: 'openid profile email offline_access api.connectors.read api.connectors.invoke',
-    // 拦截规则（不是请求地址）：官方 CLI 注册的回调，App 内 WebView 在这里接住授权码。
+    // 官方 CLI 注册的回调：短时本地监听，仅接受本次状态值。
     callbackPrefixes: ['http://localhost:1455/auth/callback'],
-    callbackHint: '授权后自动回到 App，不用复制地址。',
+    callbackHint: '浏览器授权后切回栖间。若浏览器未连上本地回调，可手动粘贴回调地址。',
     note: '取自开源 Codex OAuth 实现；client_id / 回调地址可能随官方 CLI 变更。',
   },
   claude: {
     channelId: 'claude',
     label: 'Claude Pro / Max 订阅',
-    flow: 'pkce',
-    authorizeUrl: 'https://claude.ai/oauth/authorize',
+    flow: 'legacy',
     tokenUrl: 'https://api.anthropic.com/v1/oauth/token',
     clientId: '9d1c250a-e61b-44d9-88ed-5944d1962f5e',
-    redirectUri: 'http://localhost:54545/callback',
-    scope: 'org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload',
-    callbackPrefixes: ['http://localhost:54545/callback'],
-    callbackHint: '授权后自动回到 App，不用复制地址。',
-    note: 'Claude Code 的 OAuth 流程；官方对第三方客户端使用订阅额度有限制，随时可能失效。',
+    note: '不提供第三方 Claude.ai 登录；保留既有账号记录。',
   },
   grok: {
     channelId: 'grok',
     tokenUrl: 'https://auth.x.ai/oauth2/token',
     clientId: 'b1a00492-073a-47ea-816f-4c329264a828',
     label: 'Grok / X 订阅',
-    flow: 'web',
-    loginUrl: 'https://accounts.x.ai/',
-    // 仅作为「如果官方跳回来就接住」的匹配规则，不发起任何请求、不编造授权端点。
-    callbackPrefixes: ['https://accounts.x.ai/oauth/callback', 'https://auth.x.ai/oauth2/callback'],
-    callbackHint: '打开 xAI 官方账户页登录；若官方没有回传授权码会明确提示，不会假装登录成功。',
-    note: 'xAI 未公开第三方网页授权端点，这里不编造地址；官方 CLI 走设备码或浏览器 OAuth。',
+    flow: 'device',
+    note: '使用现有 Grok CLI 设备码，不把网页登录页当成授权接口。',
   },
 }
 
@@ -96,33 +86,27 @@ export function buildAuthorizeUrl(channelId, opts = {}) {
   u.searchParams.set('code_challenge', str(opts.codeChallenge))
   u.searchParams.set('code_challenge_method', 'S256')
   u.searchParams.set('state', str(opts.state))
-  if (channelId === 'claude') u.searchParams.set('code', 'true')
+  u.searchParams.set('id_token_add_organizations', 'true')
+  u.searchParams.set('codex_cli_simplified_flow', 'true')
   return u.toString()
 }
 
-// 交给 Android 原生登录弹层的一份完整配置：打开哪个页面、拦截哪些回调、
-// 拿到 code 后往哪里换令牌。前端不再出现任何 URL / 回调 / 令牌输入框。
+// 交给 Android 系统浏览器或手动回调的一次性 PKCE 配置。
 export function buildLoginConfig(channelId, pkce = {}) {
   const p = oauthProfile(channelId)
-  if (!p) return null
-  const isPkce = p.flow === 'pkce'
-  // makePkce() 给的字段叫 challenge，而 buildAuthorizeUrl 收的是 codeChallenge；
-  // 这里显式对齐，免得授权页把 code_challenge 发成空值。
+  if (!p || p.flow !== 'pkce') return null
   const cfg = {
     channelId,
-    url: isPkce ? buildAuthorizeUrl(channelId, {
-      codeChallenge: str(pkce.challenge),
-      state: str(pkce.state),
-    }) : (p.loginUrl || ''),
-    callbackPrefixes: (p.callbackPrefixes || (p.redirectUri ? [p.redirectUri] : [])).slice(),
-    state: isPkce ? str(pkce.state) : '',
-    tokenUrl: isPkce ? (p.tokenUrl || '') : '',
-    tokenBody: isPkce ? {
+    url: buildAuthorizeUrl(channelId, { codeChallenge: str(pkce.challenge), state: str(pkce.state) }),
+    callbackPrefixes: [...p.callbackPrefixes],
+    state: str(pkce.state),
+    tokenUrl: p.tokenUrl,
+    tokenBody: {
       grant_type: 'authorization_code',
-      client_id: p.clientId || '',
-      redirect_uri: p.redirectUri || '',
+      client_id: p.clientId,
+      redirect_uri: p.redirectUri,
       code_verifier: str(pkce.verifier),
-    } : {},
+    },
     tokenHeaders: {},
   }
   return cfg.url ? cfg : null
@@ -130,26 +114,24 @@ export function buildLoginConfig(channelId, pkce = {}) {
 
 // 授权码 → 令牌。浏览器直连官方 token 接口会被 CORS 拦住；
 // Android 走原生 HttpURLConnection（MainActivity），服务端仍保留这个代发函数。
-export async function exchangeOAuthCode({ channelId, code, codeVerifier, state, userAgent = '', fetchImpl = fetch }) {
+export async function exchangeOAuthCode({ channelId, code, codeVerifier, fetchImpl = fetch }) {
   const p = oauthProfile(channelId)
-  if (!p || p.flow !== 'pkce') throw new Error('这个渠道没有公开的 OAuth 令牌接口，请改用设备码或直接粘贴令牌。')
+  if (!p || p.flow !== 'pkce') throw new Error('这个渠道不支持授权码换取令牌。')
   const c = str(code), v = str(codeVerifier)
-  if (!c || !v) throw new Error('缺少授权码或 PKCE verifier，请重新点「打开登录页」。')
-  const body = {
+  if (!/^[A-Za-z0-9._~-]{8,1024}$/.test(c) || !/^[A-Za-z0-9._~-]{43,128}$/.test(v)) {
+    throw new Error('缺少有效的授权码或 PKCE verifier，请重新点「打开登录页」。')
+  }
+  const body = new URLSearchParams({
     grant_type: 'authorization_code', code: c, code_verifier: v,
     client_id: p.clientId, redirect_uri: p.redirectUri,
-  }
-  if (str(state)) body.state = str(state)
-  const headers = { 'Content-Type': 'application/json' }
-  if (userAgent) headers['User-Agent'] = userAgent
-  const r = await fetchImpl(p.tokenUrl, { method: 'POST', headers, body: JSON.stringify(body) })
-  const text = await r.text()
-  let data = {}
-  try { data = JSON.parse(text) } catch { throw new Error('令牌接口返回的不是 JSON') }
-  if (!r.ok) throw new Error('令牌接口返回 HTTP ' + r.status + (data?.error ? ' · ' + String(data.error).slice(0, 120) : ''))
-  const token = str(data?.access_token || data?.token)
+  })
+  const headers = { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }
+  const r = await fetchImpl(p.tokenUrl, { method: 'POST', headers, body: body.toString(), redirect: 'error', signal: AbortSignal.timeout(20000) })
+  if (!r.ok) throw new Error('官方令牌接口返回 HTTP ' + r.status)
+  const data = await r.json().catch(()=>null)
+  const token = str(data?.access_token)
   if (!token) throw new Error('令牌接口没有返回 access_token')
-  return { token, refreshToken: str(data?.refresh_token), expiresIn: Number(data?.expires_in || 0) }
+  return { token, refreshToken: str(data?.refresh_token), expiresIn: Number(data?.expires_in || 0), idToken: str(data?.id_token) }
 }
 
 export function refreshTokenRequest(channelId, refreshToken) {
@@ -171,31 +153,24 @@ export function looksLikeToken(v) {
   return /^(sk-|xai-|eyJ[A-Za-z0-9_-]{6,})/.test(s) && !/\s/.test(s) && s.length >= 16
 }
 
-// 解析用户粘回来的「完整回调地址 / 裸授权码 / 现成令牌」。
+// Manual fallback is a one-time code for the current PKCE attempt, not an access-token importer.
 export function parseOAuthCallback(raw, expectedState = '') {
   const text = str(raw).trim()
-  if (!text) return { ok: false, error: '请先粘贴登录后的回调地址或令牌' }
-  if (looksLikeToken(text)) return { ok: true, token: text }
-  let params
-  try {
-    const u = new URL(text)
-    params = new URLSearchParams(u.search.replace(/^#/, '') || (u.hash.includes('=') ? u.hash.slice(1) : ''))
-  } catch {
-    params = null
-  }
-  if (!params) {
-    if (/^[A-Za-z0-9._~-]{16,}$/.test(text) && !/\s/.test(text)) return { ok: true, code: text, state: '' }
-    return { ok: false, error: '这不像回调地址或令牌，请把浏览器地址栏整条链接复制过来' }
-  }
-  const err = params.get('error') || ''
-  if (err) return { ok: false, error: '授权未完成：' + err }
-  const token = params.get('access_token') || params.get('token') || ''
-  if (token) return { ok: true, token }
-  const code = params.get('code') || ''
-  const state = params.get('state') || ''
-  if (!code) return { ok: false, error: '这个地址里没有授权码（code），请确认已登录并点过授权' }
-  if (expectedState && state && state !== expectedState) return { ok: false, error: 'state 校验失败，请重新点一次「打开登录页」' }
-  return { ok: true, code, state }
+  const error = message=>({ok:false,error:message})
+  if (!expectedState || !text || text.length>4096) return error('没有有效登录尝试或回调为空')
+  if (looksLikeToken(text)) return error('请粘贴授权码，而不是访问令牌')
+  const isCode = value=>/^[A-Za-z0-9._~-]{8,1024}$/.test(value || '')
+  if (isCode(text)) return {ok:true,code:text,state:''}
+  let url
+  try { url = new URL(text) } catch { return error('请粘贴授权码或浏览器完整回调地址') }
+  const query = new URLSearchParams(url.search)
+  url.search = ''
+  if (url.href!==OAUTH_PROFILES.gpt.redirectUri || text.includes('#')) return error('不是官方 localhost 回调地址')
+  if (query.getAll('state').length!==1 || query.get('state')!==expectedState) return error('state 校验失败，请使用本次回调')
+  if (query.has('error')) return error('授权被拒绝或取消，请重新登录')
+  const code = query.get('code')
+  if (query.getAll('code').length!==1 || !isCode(code)) return error('地址中没有有效授权码')
+  return {ok:true,code,state:expectedState}
 }
 
 /** 解析 JWT 的 payload（不校验签名）；失败返回 null。 */

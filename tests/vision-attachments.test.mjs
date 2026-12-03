@@ -46,3 +46,11 @@ test('older image history becomes a lightweight textual marker',()=>{
   assert.match(String(out.content),/较早图片未重复发送/)
   assert.match(String(out.content),/huge\.png/)
 })
+
+test('pure image has no blank text element, JPEG alias normalizes and unsupported formats explain failure',async()=>{
+ const photo={type:'image/jpg',name:'photo.jpg',dataUrl:'data:image/jpg;base64,AAAA'}
+ const result=await messageWithVision('user','',[photo],()=>{throw Error('embedded data should not be fetched')})
+ assert.deepEqual(result.content,[{type:'image_url',image_url:{url:'data:image/jpeg;base64,AAAA'}}])
+ const missing=await messageWithVision('user','',[{type:'image/heic',name:'test.heic'}],()=>{throw Error()})
+ assert.match(missing.content,/图片格式不受支持.*test\.heic/)
+})

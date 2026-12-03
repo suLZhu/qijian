@@ -1,7 +1,7 @@
 export type OAuthProfile = {
   channelId: string
   label: string
-  flow: 'pkce' | 'device' | 'web'
+  flow: 'pkce' | 'legacy' | 'device'
   authorizeUrl?: string
   tokenUrl?: string
   clientId?: string
@@ -10,7 +10,7 @@ export type OAuthProfile = {
   loginUrl?: string
   deviceUrl?: string
   callbackPrefixes?: string[]
-  callbackHint: string
+  callbackHint?: string
   note: string
 }
 export type OAuthLoginConfig = {
@@ -29,7 +29,7 @@ export function oauthLoginUrl(channelId: string): string
 export function makePkce(): Promise<{ verifier: string; challenge: string; state: string }>
 export function buildAuthorizeUrl(channelId: string, opts?: { codeChallenge?: string; state?: string; clientId?: string }): string
 export function buildLoginConfig(channelId: string, pkce?: { verifier?: string; challenge?: string; state?: string }): OAuthLoginConfig | null
-export function exchangeOAuthCode(args: { channelId: string; code: string; codeVerifier: string; state?: string; userAgent?: string; fetchImpl?: typeof fetch }): Promise<{ token: string; refreshToken: string; expiresIn: number }>
+export function exchangeOAuthCode(args: { channelId: string; code: string; codeVerifier: string; fetchImpl?: typeof fetch }): Promise<{ token: string; refreshToken: string; expiresIn: number; idToken: string }>
 export function looksLikeToken(v: unknown): boolean
 export function parseOAuthCallback(raw: unknown, expectedState?: string): { ok: boolean; error?: string; token?: string; code?: string; state?: string }
 export declare function decodeJwtPayload(token: string): any | null

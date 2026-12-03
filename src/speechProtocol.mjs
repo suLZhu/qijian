@@ -8,6 +8,29 @@ export const DEFAULT_ELEVENLABS_MODEL = ELEVENLABS_MODELS[0]
 const ELEVENLABS_BASE = 'https://api.elevenlabs.io/v1/text-to-speech/'
 const trimmed = value => typeof value === 'string' ? value.trim() : ''
 
+export function speechVoiceScope(settings) {
+  return settings?.provider==='elevenlabs'?'elevenlabs':'compatible:'+trimmed(settings?.vendor)
+}
+
+function normalizeVoicePresets(raw) {
+  const presets=[]
+  for(const item of Array.isArray(raw)?raw:[]){
+    const scope=trimmed(item?.scope),voiceId=trimmed(item?.voiceId).slice(0,256),name=trimmed(item?.name).slice(0,48)
+    if(!scope||!voiceId||!name||presets.some(p=>p.scope===scope&&p.voiceId===voiceId))continue
+    presets.push({scope,voiceId,name})
+    if(presets.length>=80)break
+  }
+  return presets
+}
+
+export function availableSpeechVoices(settings) {
+  const scope=speechVoiceScope(settings)
+  const current=trimmed(settings?.provider==='elevenlabs'?settings?.elevenLabs?.voiceId:settings?.voice)
+  const voices=normalizeVoicePresets(settings?.voicePresets).filter(p=>p.scope===scope)
+  if(current&&!voices.some(p=>p.voiceId===current))voices.unshift({scope,voiceId:current,name:'全局已保存音色'})
+  return voices
+}
+
 function normalizeSpeechSettings(value) {
   const config = value && typeof value === 'object' ? value : {}
   const official = config.elevenLabs && typeof config.elevenLabs === 'object' ? config.elevenLabs : {}
@@ -17,6 +40,7 @@ function normalizeSpeechSettings(value) {
     model:trimmed(config.model),
     voice:trimmed(config.voice) || 'alloy',
     path:trimmed(config.path) || 'audio/speech',
+    ...(Array.isArray(config.voicePresets)?{voicePresets:normalizeVoicePresets(config.voicePresets)}:{}),
     elevenLabs:{
       voiceId:trimmed(official.voiceId),
       model:ELEVENLABS_MODELS.includes(official.model) ? official.model : DEFAULT_ELEVENLABS_MODEL,

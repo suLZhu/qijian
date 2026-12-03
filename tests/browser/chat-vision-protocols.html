@@ -1,0 +1,76 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+const protocol=new URL(location.href).searchParams.get('protocol')||'openai'
+const assistant='assistant-yanweixi'
+const endpoint=location.origin+'/vision-fixture/v1'
+const model=protocol==='responses'?'grok-vision-fixture':'vision-fixture'
+const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jv9sAAAAASUVORK5CYII='
+const encoded='data:image/png;base64,'+png
+const captured=[]
+const realFetch=window.fetch
+window.fetch=async(url,init={})=>{
+ const path=new URL(url,location.href).pathname
+ if(!path.startsWith('/vision-fixture/'))return realFetch(url,init)
+ const payload=JSON.parse(init.body)
+ if(protocol==='openai'&&!payload.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+ const messages=protocol==='responses'?payload.input:protocol==='gemini'?payload.contents:payload.messages
+ const user=messages?.findLast(item=>item.role==='user')
+ const parts=user?.content||user?.parts
+ const withImage=Array.isArray(parts)&&parts.some(part=>part.type==='image_url'||part.type==='input_image'||part.type==='image'||part.inlineData)
+ if(withImage)captured.push({path,payload})
+ const output=withImage?'识图验证 '+captured.length:'{}'
+ const data=protocol==='openai'?{choices:[{delta:{content:output}}]}:
+  protocol==='responses'?{type:'response.output_text.delta',delta:output}:
+  protocol==='anthropic'?{type:'content_block_delta',delta:{type:'text_delta',text:output}}:
+  {candidates:[{content:{parts:[{text:output}]}}]}
+ return new Response('data: '+JSON.stringify(data)+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+}
+const q=s=>document.querySelector(s), wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function until(fn,message){for(let i=0;i<220;i++){const v=fn();if(v)return v;await wait(30)}throw Error(message)}
+const textButton=(scope,text)=>[...document.querySelectorAll(scope+' button')].find(b=>b.textContent.trim()===text)
+const check=(value,message)=>{if(!value)throw Error(message)}
+function inspect(request,text){
+ const body=request.payload
+ const expectedPath={openai:'/chat/completions',responses:'/responses',anthropic:'/messages',gemini:'/models/'+model+':streamGenerateContent'}
+ check(request.path.endsWith(expectedPath[protocol]),'错发到 '+request.path)
+ const items=protocol==='responses'?body.input:protocol==='gemini'?body.contents:body.messages
+ const last=items.findLast(x=>x.role==='user')
+ const parts=last.content||last.parts
+ check(parts.length===(text?2:1),'纯图不应附带空文本，图文应保留两种内容')
+ if(text)check(parts[0].text===text,'文字没有跟随图片')
+ const image=parts.at(-1)
+ if(protocol==='openai')check(image.type==='image_url'&&image.image_url.url===encoded,'OpenAI 格式或原图错误')
+ else if(protocol==='responses')check(image.type==='input_image'&&image.image_url===encoded,'Responses/Grok 格式或原图错误')
+ else if(protocol==='anthropic')check(image.type==='image'&&image.source.type==='base64'&&image.source.media_type==='image/png'&&image.source.data===png,'Claude 格式或原图错误')
+ else check(image.inlineData.mimeType==='image/png'&&image.inlineData.data===png,'Gemini 格式或原图错误')
+}
+try{
+ const seed={'ai-home.vendors':[{id:'vision',name:'看图测试',endpoint,apiProtocol:protocol,keys:[{id:'k',label:'主号',value:'mock'}],models:[{id:model,selected:true}]}],
+ 'ai-home.modelProfiles':[{id:'vision-model',name:model,vendorId:'vision',endpoint,model}],'ai-home.defaultModel':'vision-model','ai-home.chatDisplay':{toolsEnabled:false,timeEnabled:false}}
+ for(const [key,value] of Object.entries(seed))localStorage.setItem(key,JSON.stringify(value))
+ const root=createRoot(q('#app'));root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry'),'无法进入聊天')).click()
+ for(const [index,text] of ['', '这张图是什么？'].entries()){
+  ;(await until(()=>q('button[aria-label="聊天工具"]'),'无聊天工具')).click()
+  ;(await until(()=>textButton('.qj-attachment-actions','图片'),'无图片操作')).click()
+  const input=await until(()=>q('input[type=file][accept="image/*"]:not([capture])'),'无照片上载控件')
+  const list=new DataTransfer();list.items.add(new File([Uint8Array.from(atob(png),c=>c.charCodeAt(0))],'验收图片.png',{type:'image/png'}))
+  input.files=list.files;input.dispatchEvent(new Event('change',{bubbles:true}))
+  const compose=await until(()=>q('.qj-compose-input'),'无输入框')
+  if(text){
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(compose,text)
+    compose.dispatchEvent(new Event('input',{bubbles:true}))
+  }
+  ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'图片不能单独发送')).click()
+  await until(()=>q('.qj-chat')?.textContent.includes('识图验证 '+(index+1)),'没有显示模型流式回包')
+  await until(()=>!q('button[aria-label="停止生成"]'),'流未结束')
+  inspect(captured[index],text)
+ }
+ check([...document.querySelectorAll('.qj-message.mine .qj-message-attachment img')].length===2,'聊天中没有保留两张用户上传的原图')
+ q('#result').textContent='PASS '+protocol;root.unmount()
+}catch(error){q('#result').textContent='FAIL '+protocol+' '+(error.stack||error)+' '+JSON.stringify(captured.map(x=>x.path))}
+finally{window.fetch=realFetch}
+</script></body></html>

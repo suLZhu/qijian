@@ -1,6 +1,6 @@
 // 订阅账号聊天协议适配：ChatGPT(Codex Responses) / Claude(Messages) / Grok(xAI Responses)。
 // 前端仍按 OpenAI Chat Completions 发请求，这里做「请求转换 + 流式事件转回 Chat Completions」。
-// 只处理文本与客户端工具调用；图片/思考回传暂不展开，失败会原样报错，不伪造成功。
+// 请求保留文本、用户图片和客户端工具调用；转换失败时显式报错。
 
 const CLAUDE_BETAS = [
   'claude-code-20250219', 'oauth-2025-04-20', 'interleaved-thinking-2025-05-14',
@@ -25,6 +25,34 @@ function textOf(content) {
     }).join('')
   }
   return content == null ? '' : String(content)
+}
+
+function chatParts(raw,role,mapImage,makeText){
+  if(raw==null||raw==='')return []
+  if(typeof raw==='string')return [makeText(raw)]
+  if(!Array.isArray(raw))throw Error('当前协议不支持这种消息内容')
+  return raw.flatMap(part=>{
+    if(typeof part==='string')return part?[makeText(part)]:[]
+    if(part?.type==='text'||part?.type==='input_text'||(role==='assistant'&&part?.type==='output_text'))return part.text?[makeText(String(part.text))]:[]
+    if(role==='user'&&part?.type==='image_url'){
+      const url=typeof part.image_url==='string'?part.image_url:part.image_url?.url
+      if(typeof url!=='string'||!url)throw Error('图片内容无效')
+      return [mapImage(url,part.image_url?.detail)]
+    }
+    throw Error('当前协议不支持这种消息内容')
+  })
+}
+export function imageDataParts(url){
+  const parsed=/^data:(image\/(?:png|jpe?g|gif|webp));base64,([A-Za-z0-9+/]+={0,2})$/i.exec(String(url||''))
+  if(!parsed)return null
+  const mime=parsed[1].toLowerCase()
+  return {mimeType:mime==='image/jpg'?'image/jpeg':mime,data:parsed[2]}
+}
+function anthropicImage(url){
+  const data=imageDataParts(url)
+  if(data)return {type:'image',source:{type:'base64',media_type:data.mimeType,data:data.data}}
+  if(/^https:\/\//i.test(url))return {type:'image',source:{type:'url',url}}
+  throw Error('Claude 图片格式或地址不受支持')
 }
 
 function safeArgs(value) {
@@ -56,12 +84,13 @@ function convertToolChoice(choice, protocol) {
 }
 
 /** Chat Completions messages → Anthropic Messages 请求体。 */
-export function toAnthropicRequest(body = {}) {
+export function toAnthropicRequest(body = {}, {cacheSystem=true,strictTools=false,stringContent=true} = {}) {
   const messages = Array.isArray(body.messages) ? body.messages : []
   const out = []
   const systems = []
   const push = (role, content) => {
     const last = out[out.length - 1]
+    if(!content?.length)return
     if (last && last.role === role) {
       const prev = Array.isArray(last.content) ? last.content : [{ type: 'text', text: String(last.content || '') }]
       const next = Array.isArray(content) ? content : [{ type: 'text', text: String(content || '') }]
@@ -74,25 +103,24 @@ export function toAnthropicRequest(body = {}) {
     const role = String(message?.role || '')
     if (role === 'system' || role === 'developer') { systems.push(textOf(message.content)); continue }
     if (role === 'tool') {
-      push('user', [{ type: 'tool_result', tool_use_id: String(message.tool_call_id || ''), content: textOf(message.content) }])
+      push('user', [{ type: 'tool_result', tool_use_id: String(message.tool_call_id || ''), content: strictTools&&typeof message.content!=='string'?JSON.stringify(message.content??''):textOf(message.content) }])
       continue
     }
     if (role === 'assistant') {
-      const content = []
-      const text = textOf(message.content)
-      if (text) content.push({ type: 'text', text })
+      const content = chatParts(message.content,'assistant',null,text=>({type:'text',text}))
       for (const call of Array.isArray(message.tool_calls) ? message.tool_calls : []) {
         content.push({
           type: 'tool_use',
           id: String(call.id || ''),
           name: String(call.function?.name || ''),
-          input: (() => { try { return JSON.parse(safeArgs(call.function?.arguments)) } catch { return {} } })(),
+          input: (() => { try { return JSON.parse(safeArgs(call.function?.arguments)) } catch { if(strictTools)throw Error('工具调用参数无效');return {} } })(),
         })
       }
       push('assistant', content.length ? content : '')
       continue
     }
-    push('user', textOf(message.content))
+    const content=chatParts(message.content,'user',anthropicImage,text=>({type:'text',text}))
+    if(content.length)push('user',stringContent&&typeof message.content==='string'?message.content:content)
   }
   const request = {
     model: String(body.model || ''),
@@ -106,7 +134,7 @@ export function toAnthropicRequest(body = {}) {
     request.system = systems.map((text, index) => ({
       type: 'text',
       text,
-      ...(index === cacheIndex ? { cache_control: { type: 'ephemeral' } } : {}),
+      ...(cacheSystem&&index === cacheIndex ? { cache_control: { type: 'ephemeral' } } : {}),
     }))
   }
   const tools = convertTools(body.tools)
@@ -128,12 +156,12 @@ export function toResponsesRequest(body = {}) {
     const role = String(message?.role || '')
     if (role === 'system' || role === 'developer') { instructions.push(textOf(message.content)); continue }
     if (role === 'tool') {
-      input.push({ type: 'function_call_output', call_id: String(message.tool_call_id || ''), output: textOf(message.content) })
+      input.push({ type: 'function_call_output', call_id: String(message.tool_call_id || ''), output: typeof message.content==='string'?message.content:JSON.stringify(message.content??'') })
       continue
     }
     if (role === 'assistant') {
-      const text = textOf(message.content)
-      if (text) input.push({ role: 'assistant', content: [{ type: 'output_text', text }] })
+      const content=chatParts(message.content,'assistant',null,text=>({type:'output_text',text}))
+      if(content.length)input.push({role:'assistant',content})
       for (const call of Array.isArray(message.tool_calls) ? message.tool_calls : []) {
         input.push({
           type: 'function_call',
@@ -144,7 +172,10 @@ export function toResponsesRequest(body = {}) {
       }
       continue
     }
-    input.push({ role: 'user', content: [{ type: 'input_text', text: textOf(message.content) }] })
+    const content=chatParts(message.content,'user',(image_url,detail)=>({
+      type:'input_image',image_url,...(['auto','low','high'].includes(detail)?{detail}:{}),
+    }),text=>({type:'input_text',text}))
+    if(content.length)input.push({role:'user',content})
   }
   const request = {
     model: String(body.model || ''),

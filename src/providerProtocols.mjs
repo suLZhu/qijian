@@ -1,30 +1,9 @@
-import { convertAnthropicStream, convertResponsesStream, toResponsesRequest, sseEvents } from './server/subscriptionChat.mjs'
+import { convertAnthropicStream, convertResponsesStream, toResponsesRequest, toAnthropicRequest, imageDataParts, sseEvents } from './server/subscriptionChat.mjs'
 import { mappedChatResponse } from './subscriptionChatResponse.mjs'
 
 // Responses 保持原始图像与工具调用，不支持的内容必须报错，不能悄悄丢弃。
 export function buildResponsesRequest(body) {
   const request=toResponsesRequest(body)
-  const converted=[]
-  for (const message of Array.isArray(body.messages)?body.messages:[]) {
-    if (message?.role==='system'||message?.role==='developer') continue
-    if (message?.role==='tool') { converted.push({type:'function_call_output',call_id:String(message.tool_call_id||''),output:typeof message.content==='string'?message.content:JSON.stringify(message.content??'')}); continue }
-    const role=message?.role==='assistant'?'assistant':'user'
-    const raw=message?.content
-    if (Array.isArray(raw)) {
-      const content=raw.map(part=>{
-        if (part?.type==='text'||part?.type==='input_text') return {type:role==='assistant'?'output_text':'input_text',text:String(part.text||'')}
-        if (role==='user' && part?.type==='image_url') {
-          const image=typeof part.image_url==='string'?part.image_url:part.image_url?.url
-          if(typeof image!=='string'||!image)throw new Error('图片内容无效')
-          return {type:'input_image',image_url:image,...(part.image_url?.detail?{detail:part.image_url.detail}:{})}
-        }
-        throw new Error('当前 Responses 协议不支持这种消息内容')
-      })
-      if(content.length) converted.push({role,content})
-    } else if (raw != null && raw !== '') converted.push({role,content:[{type:role==='assistant'?'output_text':'input_text',text:String(raw)}]})
-    for(const call of Array.isArray(message?.tool_calls)?message.tool_calls:[]) converted.push({type:'function_call',call_id:String(call.id||''),name:String(call.function?.name||''),arguments:String(call.function?.arguments||'{}')})
-  }
-  request.input=converted
   const max=Number(body.max_completion_tokens ?? body.max_tokens)
   if(Number.isFinite(max)&&max>0)request.max_output_tokens=Math.floor(max)
   if(Number.isFinite(body.temperature))request.temperature=body.temperature
@@ -39,43 +18,7 @@ export function responsesUrl(base) {
 }
 // 原生 Anthropic Messages：文本、图片和工具轮次均保持，不把内容降为纯文本。
 export function buildAnthropicRequest(body) {
-  const system=[], messages=[]
-  const append=(role,parts)=>{if(!parts.length)return;const last=messages[messages.length-1];if(last?.role===role)last.content.push(...parts);else messages.push({role,content:parts})}
-  for (const item of Array.isArray(body.messages)?body.messages:[]) {
-    if(item?.role==='system'||item?.role==='developer') {
-      if(typeof item.content!=='string')throw new Error('系统消息格式不受支持')
-      if(item.content)system.push(item.content)
-      continue
-    }
-    if(item?.role==='tool') {append('user',[{type:'tool_result',tool_use_id:String(item.tool_call_id||''),content:typeof item.content==='string'?item.content:JSON.stringify(item.content??'')}]);continue}
-    const role=item?.role==='assistant'?'assistant':'user',parts=[]
-    const content=Array.isArray(item?.content)?item.content:typeof item?.content==='string'?[{type:'text',text:item.content}]:[]
-    for(const part of content) {
-      if(part?.type==='text'||part?.type==='input_text') {if(part.text)parts.push({type:'text',text:String(part.text)});continue}
-      if(role==='user'&&part?.type==='image_url') {
-        const url=typeof part.image_url==='string'?part.image_url:part.image_url?.url
-        const data=/^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(String(url||''))
-        if(data)parts.push({type:'image',source:{type:'base64',media_type:data[1].toLowerCase(),data:data[2]}})
-        else if(/^https:\/\//i.test(String(url||'')))parts.push({type:'image',source:{type:'url',url}})
-        else throw new Error('Claude 图片格式或地址不受支持')
-        continue
-      }
-      throw new Error('Claude 协议不支持这种消息内容')
-    }
-    for(const call of Array.isArray(item?.tool_calls)?item.tool_calls:[]) {
-      let args;try{args=JSON.parse(call.function?.arguments||'{}')}catch{throw new Error('工具调用参数无效')}
-      parts.push({type:'tool_use',id:String(call.id||''),name:String(call.function?.name||''),input:args})
-    }
-    append(role,parts)
-  }
-  const max=Number(body.max_completion_tokens??body.max_tokens)
-  const request={model:String(body.model||''),max_tokens:Number.isFinite(max)&&max>0?Math.floor(max):8192,messages,stream:true}
-  if(system.length)request.system=system.map(text=>({type:'text',text}))
-  const tools=(Array.isArray(body.tools)?body.tools:[]).map(item=>item?.function).filter(item=>item?.name).map(fn=>({name:fn.name,description:String(fn.description||''),input_schema:fn.parameters||{type:'object',properties:{}}}))
-  if(tools.length){request.tools=tools;const choice=body.tool_choice;if(choice==='required')request.tool_choice={type:'any'};else if(choice==='none')request.tool_choice={type:'none'};else if(choice?.function?.name)request.tool_choice={type:'tool',name:choice.function.name};else request.tool_choice={type:'auto'}}
-  if(Number.isFinite(body.temperature))request.temperature=body.temperature
-  if(Number.isFinite(body.top_p))request.top_p=body.top_p
-  return request
+  return toAnthropicRequest(body,{cacheSystem:false,strictTools:true,stringContent:false})
 }
 export function anthropicUrl(base) {
   const url=new URL(String(base||''))
@@ -101,9 +44,9 @@ export function buildGeminiRequest(body) {
       if(part?.type==='text'||part?.type==='input_text'){if(part.text)parts.push({text:String(part.text)});continue}
       if(role==='user'&&part?.type==='image_url'){
         const url=typeof part.image_url==='string'?part.image_url:part.image_url?.url
-        const match=/^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(String(url||''))
-        if(!match)throw new Error('Gemini 图片需要 PNG、JPEG、GIF 或 WEBP 原始数据')
-        parts.push({inlineData:{mimeType:match[1].toLowerCase(),data:match[2]}});continue
+        const image=imageDataParts(url)
+        if(!image)throw new Error('Gemini 图片需要 PNG、JPEG、GIF 或 WEBP 原始数据')
+        parts.push({inlineData:image});continue
       }
       throw new Error('Gemini 协议不支持这种消息内容')
     }

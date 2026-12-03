@@ -19,7 +19,7 @@ async function exchange(b, subscriptionFetch) {
   try {
     const credentials = await exchangeOAuthCode({
       channelId: b.channelId, code: b.code, codeVerifier: b.codeVerifier,
-      state: b.state, userAgent: 'anthropic', fetchImpl: subscriptionFetch,
+      fetchImpl: subscriptionFetch,
     })
     return result(200, credentials)
   } catch (error) {
@@ -242,7 +242,7 @@ async function quota({ channelId, token, accountId }, subscriptionFetch) {
   try {
     const url=quotaEndpoint(channelId)
     const response = await subscriptionFetch(url, { headers, redirect: 'error', signal: AbortSignal.timeout(15000) })
-    if (!response.ok) return result(502, { error: '额度接口返回 HTTP ' + response.status })
+    if (!response.ok) return result([401,403].includes(response.status)?response.status:502, { error: '额度接口返回 HTTP ' + response.status })
     const data = await response.json()
     const entries = codex
       ? [['主额度', data?.rate_limit?.primary_window], ['次额度', data?.rate_limit?.secondary_window]]
@@ -253,7 +253,9 @@ async function quota({ channelId, token, accountId }, subscriptionFetch) {
       const used = codex ? entry?.used_percent : entry?.utilization
       if (!Number.isFinite(used) || used < 0 || used > 100) continue
       const reset = codex ? (Number.isFinite(entry.reset_at) && entry.reset_at > 0 ? entry.reset_at * 1000 : NaN) : Date.parse(entry.resets_at)
-      windows.push({ label, remaining: 100 - used, reset: Number.isFinite(reset) && Math.abs(reset) <= 8.64e15 ? new Date(reset).toISOString() : null })
+      const seconds=entry.limit_window_seconds
+      const title=codex&&seconds===18000?'5 小时':codex&&seconds===604800?'每周':label
+      windows.push({ label:title, remaining: 100 - used, reset: Number.isFinite(reset) && Math.abs(reset) <= 8.64e15 ? new Date(reset).toISOString() : null })
     }
     return result(200, { windows })
   } catch (error) { return result(502, { error: error.message || '查询额度失败' }) }

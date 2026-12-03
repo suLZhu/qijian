@@ -1,0 +1,80 @@
+<!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+const q=s=>document.querySelector(s), wait=(ms=40)=>new Promise(r=>setTimeout(r,ms))
+async function until(f,message){for(let i=0;i<120;i++){const result=f();if(result)return result;await wait()}throw Error(message)}
+function fill(el,value){Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}))}
+const check=(ok,why)=>{if(!ok)throw Error(why)}
+const person='assistant-yanweixi',peer='assistant-yanshuo',conv='one',source='https://tokens.fixture.invalid/v1'
+const seed={
+ assistants:[{id:person,name:'甲'},{id:peer,name:'乙'}],
+ conversations:{[person]:[{id:conv,title:'验收',messages:[]}],[peer]:[{id:'two',title:'他人草稿',messages:[]}]},
+ activeConversationIds:{[person]:conv,[peer]:'two'},
+ chatDrafts:{[JSON.stringify([peer,'two'])]:'保留其他聊天'},
+ modelConfig:{[person]:{endpoint:source,model:'fixture'}},apiKey:{[person]:'test-token'},
+ chatDisplay:{token:true,toolsEnabled:false},
+}
+try{
+ for(const [key,value] of Object.entries(seed))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ const original=window.fetch;let count=0
+ window.fetch=async(url,init)=>{
+   const endpoint=new URL(String(url),location.href)
+   if(endpoint.origin===location.origin)return original(url,init)
+   if(endpoint.href!==source+'/chat/completions')throw Error('意外请求 '+endpoint.href)
+   const payload=JSON.parse(init.body)
+   if(!payload.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+   count++
+   return new Response('data: '+JSON.stringify({choices:[{delta:{content:'真实模拟回复 '+count}}]})+'\n\ndata: '+JSON.stringify({usage:count===2?{completion_tokens:7}:{prompt_tokens:119,completion_tokens:7},choices:[]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}})
+ }
+ const root=createRoot(q('#app'));root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry'),'无法进入聊天')).click()
+ const compose=await until(()=>q('.qj-compose-input'),'主输入框未加载')
+ const line=parseFloat(getComputedStyle(compose).lineHeight)
+ check(compose.clientHeight>=line*3&&compose.clientHeight<line*4+6,'空输入框没有三至四行')
+ fill(compose,Array(12).fill('滚动文字').join('\n'))
+ await wait()
+ check(compose.clientHeight>=line*5&&compose.clientHeight<=line*6+8&&compose.scrollHeight>compose.clientHeight,'输入框未增长到六行后内部滚动')
+ compose.focus()
+ document.documentElement.style.setProperty('--native-ime-bottom',Math.max(120,innerHeight-345)+'px')
+ window.dispatchEvent(new Event('aihome:insets'))
+ await until(()=>document.documentElement.dataset.keyboardNative==='open'&&compose.clientHeight<line*5,'原生键盘空间变小时输入框未收紧')
+ document.documentElement.style.removeProperty('--native-ime-bottom')
+ window.dispatchEvent(new Event('aihome:insets'));compose.blur();await wait()
+ q('[aria-label="表情"]').click()
+ await until(()=>q('[aria-label="选择表情"]'),'无表情托盘')
+ q('.qj-topbar strong').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch'}))
+ await until(()=>!q('[aria-label="选择表情"]'),'顶栏触摸未收起表情')
+ // React commits between synthetic clicks, so wait for the tray to mount first.
+ async function showTokens(){q('[aria-label="聊天工具"].qj-icon').click();(await until(()=>q('[aria-label="Token 明细"]'),'工具内缺少齿轮')).click();return until(()=>q('.qj-turn-tokens'),'明细未打开')}
+ check((await showTokens()).textContent.includes('还没有'),'无记录提示缺失')
+ q('[aria-label="关闭 Token 明细"]').click()
+ fill(compose,'第一条消息');await wait()
+ q('.qj-send').click()
+ await until(()=>q('.qj-message.from .qj-token'),'未获得用量')
+ const row=q('.qj-message.from .qj-message-meta-actions'), del=row.querySelector('button'), tok=row.querySelector('summary')
+ const center=el=>{const r=el.getBoundingClientRect();return (r.top+r.bottom)/2}
+ check(Math.abs(center(del)-center(tok))<=1,'删除按钮与 Token 未水平对齐')
+ const panel=await showTokens()
+ check(panel.textContent.includes('系统／人设提示词')&&panel.textContent.includes('首个请求的文字分项为估算')&&/总计\s*126/.test(panel.textContent),'分项与供应商已上报总计不正确')
+ q('[aria-label="关闭 Token 明细"]').click()
+ fill(compose,'旧主草稿');await wait()
+ q('.qj-message.mine').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
+ ;(await until(()=>q('.qj-message.mine [aria-label="编辑消息"]'),'缺少编辑')).click()
+ const editor=await until(()=>q('[aria-label="编辑消息正文"]'),'没有泡内编辑')
+ check(!q('.qj-message.mine .qj-message-content>p'),'泡内仍有重复旧正文')
+ fill(editor,'修改的文本')
+ ;([...q('.qj-inline-edit-actions').querySelectorAll('button')].find(el=>el.textContent==='保存并重发')).click()
+ await until(()=>count===2&&compose.value===''&&!q('.qj-inline-edit'),'重发未同步清空当前主输入框')
+ await until(()=>q('.qj-message.from .qj-token'),'重发未完成')
+ check(/总计\s*未上报/.test((await showTokens()).textContent),'只有输出用量时不能把缺失输入算作 0')
+ q('[aria-label="关闭 Token 明细"]').click()
+ fill(compose,'重生前旧草稿');await wait()
+ q('.qj-message.from').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
+ ;(await until(()=>q('.qj-message.from [aria-label="重新生成"]'),'缺少重新生成')).click()
+ await until(()=>count===3&&compose.value==='','重新生成未清空当前主输入框')
+ check(JSON.parse(localStorage.getItem('ai-home.chatDrafts')||'{}')[JSON.stringify([peer,'two'])]==='保留其他聊天','清除了其他会话草稿')
+ q('#result').textContent='PASS';root.unmount()
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+</script></body></html>

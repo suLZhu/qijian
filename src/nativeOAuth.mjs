@@ -1,68 +1,96 @@
-// Android 原生网页授权弹层的 JS 侧通道。
-// MainActivity.java 用 App 内可控 WebView 打开官方授权页，拦截 localhost:1455 等回调，
-// 原生代发 code→token，再通过全局 __aihomeOAuthResult 把令牌交回来。
-// 电脑浏览器没有原生桥时不会打开任何外部页面，避免出现 localhost 报错页
-// （390×844 探针会注入 mock 桥来验证完整登录链路）。
-const CALLBACK = '__aihomeOAuthResult'
-const LOGIN_TIMEOUT_MS = 5 * 60 * 1000
+// Android starts the official browser flow. PKCE verifier, callback and result
+// remain in the native protected store until the settings page saves the account.
+const POLL_MS = 600
+const DEVICE_SUFFIXES = ['x.ai','grok.com']
 
 export function nativeOAuthAvailable() {
-  try { return typeof globalThis.AiHomeOAuth?.login === 'function' } catch { return false }
+  try {
+    const bridge = globalThis.AiHomeOAuth
+    return bridge?.systemOAuthAvailable?.() === true && typeof bridge.login === 'function'
+  } catch { return false }
 }
 
-export function startOAuthLogin(config) {
-  return new Promise((resolve, reject) => {
-    if (!config || !config.url) { reject(new Error('登录地址为空，请重新点一次')); return }
-    let done = false
-    let timer = null
-    const finish = (err, value) => {
-      if (done) return
-      done = true
-      if (timer) clearTimeout(timer)
-      try { delete globalThis[CALLBACK] } catch { globalThis[CALLBACK] = undefined }
-      if (err) reject(err)
-      else resolve(value)
+function nativeBridge() {
+  if (!nativeOAuthAvailable()) throw new Error('此网页登录需使用支持系统浏览器授权的最新版 Android App')
+  return globalThis.AiHomeOAuth
+}
+
+function parse(raw) { try { return raw ? JSON.parse(raw) : null } catch { return null } }
+
+export function resumeOAuthLogin() {
+  if (!nativeOAuthAvailable()) return null
+  try { return parse(nativeBridge().pending()) } catch { return null }
+}
+
+function check(error) {
+  if (typeof error === 'string' && error) throw new Error(error)
+}
+
+export function submitOAuthCallback(state, raw) {
+  const value = String(raw || '').trim()
+  if (!value) throw new Error('请先粘贴官方回调链接或授权码')
+  check(nativeBridge().submit(state, value))
+}
+
+export function reopenOAuthLogin(state) { check(nativeBridge().reopen(state)) }
+export function completeOAuthLogin(state) { nativeBridge().complete(state) }
+export function cancelOAuthLogin(state) { nativeBridge().cancel(state) }
+
+function wait(ms, signal) {
+  if (signal?.aborted) return Promise.reject(signal.reason || new DOMException('已取消等待','AbortError'))
+  return new Promise((resolve,reject)=>{
+    const abort=()=>{
+      clearTimeout(timer)
+      signal.removeEventListener('abort',abort)
+      reject(signal.reason || new DOMException('已取消等待','AbortError'))
     }
-    globalThis[CALLBACK] = (payload) => {
-      let data = payload
-      if (typeof payload === 'string') {
-        try { data = JSON.parse(payload) } catch { data = { ok: false, error: '登录结果无法解析' } }
-      }
-      if (config.device && data?.ok && data.deviceClosed) { finish(null); return }
-      if (data && data.ok && data.token) {
-        finish(null, {
-          token: String(data.token),
-          refreshToken: String(data.refreshToken || ''),
-          expiresIn: Number(data.expiresIn || 0),
-          idToken: String(data.idToken || ''),
-        })
-      } else {
-        finish(new Error((data && data.error) || '登录未完成，请再试一次'))
-      }
-    }
-    timer = setTimeout(() => finish(new Error('登录超时，请重新点一次登录')), LOGIN_TIMEOUT_MS)
-    try {
-      if (nativeOAuthAvailable()) {
-        if (!globalThis.AiHomeOAuth.proxyLoginAvailable?.()) {
-          finish(new Error('请更新 APK 以使用订阅授权代理'))
-          return
-        }
-        globalThis.AiHomeOAuth.login(JSON.stringify(config))
-      } else {
-        // 电脑浏览器没有原生层，绝不再把官方授权页丢给外部浏览器——
-        // 那样只会又跳到 localhost:1455 并报连接被拒绝。
-        finish(new Error('网页授权登录需要在 App 内完成，请安装最新版 APK'))
-      }
-    } catch (e) {
-      finish(e instanceof Error ? e : new Error('无法打开登录页'))
-    }
+    const timer=setTimeout(()=>{signal?.removeEventListener('abort',abort);resolve()},ms)
+    signal?.addEventListener('abort',abort,{once:true})
   })
 }
 
-export function openDeviceAuthorization(url, userCode) {
-  if (globalThis.AiHomeOAuth || globalThis.AiHomeSystem) {
-    return startOAuthLogin({ url, device: true, userCode, callbackPrefixes: [] })
+export async function waitForOAuthLogin(state, signal) {
+  const bridge = nativeBridge()
+  for (;;) {
+    if (signal?.aborted) throw signal.reason || new DOMException('已取消等待','AbortError')
+    const current = parse(bridge.pending())
+    if (!current || current.state !== state || current.expiresAt <= Date.now()) {
+      throw new Error('授权已取消或过期，请重新登录')
+    }
+    const result = (current.status === 'success' || current.status === 'error') ? parse(bridge.result(state)) : null
+    if (result) {
+      if (result.ok && result.token) return {
+        token: String(result.token), refreshToken: String(result.refreshToken || ''),
+        expiresIn: Number(result.expiresIn || 0), idToken: String(result.idToken || ''),
+      }
+      throw new Error(String(result.error || '授权未完成，请重新登录'))
+    }
+    await wait(POLL_MS, signal)
   }
-  globalThis.open(url, '_blank', 'noopener')
-  return Promise.resolve()
+}
+
+export async function startOAuthLogin(config, signal) {
+  if (!config?.url || !config?.state) throw new Error('登录地址为空，请重新点一次')
+  if (signal?.aborted) throw signal.reason || new DOMException('已取消等待','AbortError')
+  check(nativeBridge().login(JSON.stringify(config)))
+  return waitForOAuthLogin(config.state, signal)
+}
+
+export async function openDeviceAuthorization(value, _userCode) {
+  let url
+  try {
+    const parsed = new URL(value)
+    const allowed = DEVICE_SUFFIXES.some(suffix=>parsed.hostname === suffix || parsed.hostname.endsWith('.'+suffix))
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || (parsed.port && parsed.port !== '443') || !allowed) throw new Error()
+    url = parsed.href
+  } catch { throw new Error('xAI 验证地址无效') }
+  if (nativeOAuthAvailable()) {
+    check(nativeBridge().openDevice(url))
+  } else if (globalThis.AiHomeOAuth || globalThis.AiHomeSystem) {
+    throw new Error('请更新 APK 以使用系统浏览器授权')
+  } else {
+    // A noopener popup can return null even when opened; the visible URL/device
+    // code remain the manual fallback if the browser blocks this popup.
+    globalThis.open?.(url,'_blank','noopener,noreferrer')
+  }
 }
