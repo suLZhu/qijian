@@ -3,7 +3,7 @@ import {isGomokuTitle} from './phoneWidgets/gomoku.mjs'
 import { isValidElement } from 'react'
 import {albumChatContext,widgetStorageKey} from './widgetContext.mjs'
 import { maintainFixedDirectory, saveFixedDirectory, scheduleFixedCheckpoint } from './fixedMemoryDirectory.mjs'
-import { DreamPanel } from './DreamPanel'
+import { RequestDiagnostics } from './RequestDiagnostics'
 import { DREAM_UPDATED, runDreamJob } from './dreamRunner.mjs'
 import { collectDreamEvidence, isDreamQuery, proceduralContext } from './dreamRules.mjs'
 import { readDreamDashboard } from './dreamStore.mjs'
@@ -31,7 +31,7 @@ import type { WorldEntry } from './WorldbookEditor'
 import { worldEntryMatches } from './worldbookMatch.mjs'
 const WorldbookEditor = lazy(() => import('./WorldbookEditor').then(module => ({ default: module.WorldbookEditor })))
 import { enabledSkillsBlock, loadSkills, parseSkillMarkdown } from './skills.mjs'
-import { loadDiagLogs, formatDiagSummary, appendDiagLog, saveDiagLogs, buildDiagSnapshot } from './requestDiag.mjs'
+import { loadDiagLogs, appendDiagLog, saveDiagLogs, buildDiagSnapshot } from './requestDiag.mjs'
 const ToolDashboard = lazy(() => import('./ToolDashboard').then(module => ({ default: module.ToolDashboard })))
 const MemorySpace = lazy(() => import('./MemorySpace').then(module => ({ default: module.MemorySpace })))
 const MemoryPanel = lazy(() => import('./MemoryPanel').then(module => ({ default: module.MemoryPanel })))
@@ -60,7 +60,7 @@ type WorkspaceConfig = {
 }
 import { confirmDialog, chooseDialog } from './uiDialog'
 import { CONTEXT_LIMITS, planCompaction, conversationExcerpt, buildSummarySystemMessage, searchHistory, searchMessageList } from './contextCompression.mjs'
-import { IconPlus, IconRefresh, IconEye, IconEyeOff, IconClose, IconEdit, IconWarning, IconMail, IconCheck, IconBook, IconPlug } from './icons'
+import { IconPlus, IconEye, IconEyeOff, IconClose, IconEdit, IconWarning, IconMail, IconCheck, IconBook, IconPlug } from './icons'
 const PersonAppearance = lazy(() => import('./PersonAppearance').then(module => ({ default: module.PersonAppearance })))
 import { reportToolCallStart, reportToolCallEnd, classifyToolError, type ToolCallSource } from './toolCalls'
 import { authorizeChatTool } from './chatToolPolicy.mjs'
@@ -226,7 +226,7 @@ function initialConversations():Record<Person,Conversation[]> {
 // --native-ime-bottom 兜底（见 MainActivity 的 ime inset 处理）。判定逻辑抽到
 // keyboardViewport.mjs，便于单测。原生 inset 重分发（aihome:insets）也触发重算。
 import { computeKeyboardState } from './keyboardViewport.mjs'
-import { genDebug, getGenDebugLog } from './generationDebug.mjs'
+import { genDebug } from './generationDebug.mjs'
 function useKeyboardViewport(){
   useEffect(()=>{
     const vv=window.visualViewport
@@ -2965,35 +2965,6 @@ function WebCacheSettings() {
       if(confirmed) setNotice(requestWebCacheClear()?'已提交清理请求':'当前环境无法清理 Android 网页缓存')
     }}>清理网页缓存</button>
     {notice&&<p role="status">{notice}</p>}
-  </section>
-}
-
-function compactDiagnosticTime(value:string){const d=new Date(value);if(Number.isNaN(d.getTime()))return value;const pad=(n:number)=>String(n).padStart(2,'0');return pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds())}
-
-function RequestDiagnostics({person}:{person:string}) {
-  const [logs,setLogs]=useState(()=>loadDiagLogs(localStorage))
-  const [recalls,setRecalls]=useState(()=>getGenDebugLog().filter(entry=>['memory_recall','memory_procedure','dream_job'].includes(entry.stage)))
-  const [audit,setAudit]=useState('')
-  useEffect(()=>{
-    if (!isLocalMode()) return
-    let alive = true
-    void apiFetch('/api/memory/migration').then(async response=>{
-      const data = await response.json()
-      if (!response.ok) throw new Error(data.error || '读取对账失败')
-      if (alive) setAudit(JSON.stringify(data,null,2))
-    }).catch(error=>{if (alive) setAudit(error instanceof Error ? error.message : '读取对账失败')})
-    return ()=>{alive=false}
-  },[])
-  return <section className="maintenance-panel">
-    <div className="compact-section-head"><h3>模型请求记录</h3>
-    <button type="button" aria-label="刷新请求记录" onClick={()=>{setLogs(loadDiagLogs(localStorage));setRecalls(getGenDebugLog().filter(entry=>['memory_recall','memory_procedure','dream_job'].includes(entry.stage)))}}><IconRefresh size={15}/></button></div>
-    {!logs.length&&<p>暂无请求记录</p>}
-    {isLocalMode() && <DreamPanel key={person} person={person} diagnostic/>}
-    {audit && <details><summary>本机记忆迁移对账</summary><pre>{audit}</pre></details>}
-    {recalls.slice().reverse().map((entry,index)=><details key={entry.iso+'-'+index}>
-      <summary>{compactDiagnosticTime(entry.iso)} · 记忆召回</summary><pre>{JSON.stringify(entry.detail,null,2)}</pre>
-    </details>)}
-    {logs.map(log=><details key={log.id}><summary>{compactDiagnosticTime(log.at)} · {log.model}</summary><pre>{[log.outcome,log.elapsedMs===undefined?'':'总耗时 '+log.elapsedMs+' ms',log.firstTokenMs===undefined?'':'首字 '+log.firstTokenMs+' ms',log.error,formatDiagSummary(log)].filter(Boolean).join("\n")}</pre></details>)}
   </section>
 }
 

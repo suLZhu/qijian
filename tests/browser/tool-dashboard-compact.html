@@ -1,0 +1,54 @@
+<!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body>
+<div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {listLocalAgentRuns, registerLocalAgentExecutor} from '/src/localAgentRuns.mjs'
+
+const get=(selector,scope=document)=>scope.querySelector(selector)
+const byText=(selector,text,scope=document)=>[...scope.querySelectorAll(selector)].find(el=>el.textContent.trim()===text)
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function eventually(lookup,message){for(let i=0;i<60;i++){const value=await lookup();if(value)return value;await wait(50)}throw Error(message)}
+const click=async(lookup,message)=>(await eventually(()=>{const el=lookup();return el&&!el.disabled&&el},message)).click()
+let unregister
+try {
+ const root=createRoot(get('#app'))
+ root.render(React.createElement(App))
+ await click(()=>get('[aria-label="主要导航"]')?.lastElementChild,'未加载主页')
+ await click(()=>byText('.qj-row span','诊断与维护'),'未加载诊断与维护')
+ await click(()=>byText('.qj-settings-tabs button','工具看板'),'未找到工具看板')
+ const dashboard=await eventually(()=>get('.tool-dashboard'),'工具看板未出现')
+ if(dashboard.textContent.includes('记忆治理')||get('.tool-dash-memory',dashboard))throw Error('看板仍重复挂载记忆治理')
+ const logs=byText('.tool-dashboard summary','调用日志')
+ const toolPermissions=byText('.tool-dashboard summary','工具权限')
+ const advanced=get('.tool-dash-runs',dashboard)
+ if(!logs||!toolPermissions||!advanced||advanced.open||advanced.getBoundingClientRect().height>get('summary',advanced).getBoundingClientRect().height+2)throw Error('默认未收起高级运行，或者少了日志与权限：'+[!!logs,!!toolPermissions,advanced?.open,advanced?.getBoundingClientRect().height,get('summary',advanced)?.getBoundingClientRect().height].join('/'))
+ if(!(logs.compareDocumentPosition(advanced)&Node.DOCUMENT_POSITION_FOLLOWING))throw Error('高级运行抢占主区')
+ logs.click();toolPermissions.click()
+ if(!get('button[aria-label="工具类型筛选"]',dashboard)||!get('button[aria-label="状态筛选"]',dashboard)||!get('.tool-dash-policy-list',dashboard))throw Error('工具筛选或权限列表丢失')
+ logs.click();toolPermissions.click()
+ get('summary',advanced).click()
+ const input=get('textarea[aria-label="任务内容"]',advanced)
+ const submit=get('button[type=submit]',advanced)
+ const inputBounds=input.getBoundingClientRect(), submitBounds=submit.getBoundingClientRect()
+ if(!advanced.open||!inputBounds.height||inputBounds.right>submitBounds.left||submitBounds.right>window.innerWidth||!submit.disabled)throw Error('高级输入未正确打开或窄屏溢出')
+ unregister=registerLocalAgentExecutor((_run,signal)=>new Promise((resolve,reject)=>{
+   signal.addEventListener('abort',()=>reject(signal.reason),{once:true})
+ }))
+ const text='跨入口验证手动任务'
+ Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,text)
+ input.dispatchEvent(new Event('input',{bubbles:true}))
+ await click(()=>submit,'填写任务后不能提交')
+ await eventually(()=>listLocalAgentRuns().some(run=>run.source==='manual'&&run.prompt===text&&run.status==='running'),'手动任务未通过本地运行接口保存')
+ await click(()=>byText('.tool-dash-run-cancel','取消',advanced),'取消入口丢失')
+ await eventually(()=>listLocalAgentRuns().some(run=>run.prompt===text&&run.status==='cancelled'),'任务未通过取消接口更新')
+ await click(()=>get('.qj-topbar [aria-label="返回"]'),'无法回到设置')
+ await click(()=>byText('.qj-row span','记忆管理'),'独立记忆管理入口丢失')
+ await eventually(()=>get('[aria-label="记忆治理"]'),'独立记忆治理页面未加载')
+ get('#result').textContent='PASS'
+ root.unmount()
+}catch(error){get('#result').textContent='FAIL '+(error.stack||error)}
+finally{unregister?.()}
+</script></body></html>

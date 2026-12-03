@@ -6,7 +6,6 @@ import {
   useAgentRuns, useAgentRunDetail, useApprovals, startRun, cancelRun, decideApproval, subscribeAgentEvents,
   RUN_STATUS_LABEL, RUN_SOURCE_LABEL, isRunActive, type AgentRun,
 } from './agentRuns'
-import { MemoryGovernancePanel } from './MemoryGovernancePanel'
 import { IconChevronDown, IconChevronUp } from './icons'
 // P1-8：权限页面显示中文化；内部 mode / 工具 ID 不变。
 import { POLICY_MODES, policyLabel, toolPurpose } from './toolPolicyLabels.mjs'
@@ -54,11 +53,7 @@ function brief(value: unknown, max = 90): string {
 }
 
 // 工作区看板：按助手隔离——只看这位助手的调用记录，人物筛选不开放。
-export function ToolDashboard({ person, personLabel, onJumpToSource }: {
-  person: string; personLabel?: string
-  // 跳回来源会话：由外层关闭看板、切到对应会话并滚动到原消息。
-  onJumpToSource?: (conversationId: string, messageId?: string) => void
-}) {
+export function ToolDashboard({ person, personLabel }: { person: string; personLabel?: string }) {
   const [logs, setLogs] = useState<ToolLog[]>([])
   const [source, setSource] = useState('全部')
   const [status, setStatus] = useState('全部')
@@ -223,33 +218,6 @@ export function ToolDashboard({ person, personLabel, onJumpToSource }: {
     </div>
 
 
-    {/* ── Agent 运行：服务端 Runner 执行的后台任务 ── */}
-    <details className="tool-dash-runs" aria-label="Agent 运行任务"><summary>Agent 运行</summary>
-      <header className="tool-dash-runs-head">
-        <small>后台运行，最多调用工具 5 轮。</small>
-      </header>
-      <div className="tool-dash-run-input">
-        <textarea
-          value={runPrompt}
-          onChange={e => setRunPrompt(e.target.value)}
-          placeholder="输入任务内容"
-          rows={2}
-          maxLength={20000}
-          aria-label="任务内容"
-        />
-        <button type="button" className="tool-dash-run-start" disabled={starting || !runPrompt.trim()} onClick={() => void handleStartRun()}>
-          {starting ? '提交中…' : '开始运行'}
-        </button>
-      </div>
-      {startError && <p className="tool-dash-error" role="alert">{startError}</p>}
-      {runsError && <p className="tool-dash-error" role="alert">{runsError}</p>}
-      {runs.length === 0
-        ? <p className="tool-dash-note">还没有运行记录。</p>
-        : <ul className="tool-dash-run-list">{runs.map(run => <RunCard key={run.id} run={run} personLabel={personLabel} open={openRun === run.id}
-            onToggle={() => setOpenRun(old => old === run.id ? null : run.id)}
-            onCancel={() => void handleCancelRun(run.id)} />)}</ul>}
-    </details>
-
     {/* ── 待审批：policy=ask 的工具调用在这里放行/拒绝 ── */}
     {approvals.length > 0 && <section className="tool-dash-approvals" aria-label="待审批的工具调用">
       <header className="tool-dash-runs-head">
@@ -289,7 +257,6 @@ export function ToolDashboard({ person, personLabel, onJumpToSource }: {
         </li>
       })}</ul>
     </details>
-    <details className="settings-form-details"><summary>记忆治理</summary><MemoryGovernancePanel person={person} onJumpToSource={onJumpToSource} showViews={false} /></details>
     <details className="settings-form-details"><summary>调用日志</summary>
     <div className="tool-dash-filters">
       {chipRow('工具类型筛选', source, setSource, [{ key: '全部', text: '全部类型' }, { key: 'mcp', text: 'MCP' }, { key: 'worldbook', text: '世界书' }, { key: 'ledger', text: '记账' }, { key: 'workflow', text: '定时任务' }, { key: 'memory', text: '记忆' }, { key: 'workspace', text: '工作区' }, { key: 'widget', text: '小组件' }, { key: 'web', text: '联网' }])}
@@ -322,6 +289,32 @@ export function ToolDashboard({ person, personLabel, onJumpToSource }: {
         </li>
       })}</ul>}
     <p className="tool-dash-note">记录已脱敏；超过 10 分钟未完成会标记为失败。</p></details>
+
+    {/* ── Agent 运行：服务端 Runner 执行的后台任务 ── */}
+    <details className="tool-dash-runs" aria-label="Agent 运行任务"><summary>Agent 运行 <small>高级</small></summary>
+      <div className="tool-dash-run-panel">
+        <form className="tool-dash-run-input" onSubmit={event => { event.preventDefault(); void handleStartRun() }}>
+          <textarea
+            value={runPrompt}
+            onChange={e => setRunPrompt(e.target.value)}
+            placeholder="输入任务内容"
+            rows={2}
+            maxLength={20000}
+            aria-label="任务内容"
+          />
+          <button type="submit" className="tool-dash-run-start" disabled={starting || !runPrompt.trim()}>
+            {starting ? '提交中…' : '开始运行'}
+          </button>
+        </form>
+        {startError && <p className="tool-dash-error" role="alert">{startError}</p>}
+        {runsError && <p className="tool-dash-error" role="alert">{runsError}</p>}
+        {runs.length === 0
+          ? <p className="tool-dash-note">还没有运行记录。</p>
+          : <ul className="tool-dash-run-list">{runs.map(run => <RunCard key={run.id} run={run} personLabel={personLabel} open={openRun === run.id}
+              onToggle={() => setOpenRun(old => old === run.id ? null : run.id)}
+              onCancel={() => void handleCancelRun(run.id)} />)}</ul>}
+      </div>
+    </details>
   </section>
 }
 

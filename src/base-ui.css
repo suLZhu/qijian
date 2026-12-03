@@ -21,7 +21,7 @@ body.base-ui :is(.qj-topbar,.qj-bottom,.setup-scrim,.memory-sheet-scrim,
 }
 /* 组件容器只保留底部分隔线，输入控件与用户内容不受此规则影响。 */
 body.base-ui :is(.tool-dash-stats>div,.tool-dash-filters,.tool-dash-empty,
-.tool-dash-skeleton,.tool-dash-item,.tool-dash-runs,.tool-dash-approvals,
+.tool-dash-skeleton,.tool-dash-item,.tool-dash-approvals,
 .tool-dash-approval,.tool-dash-policy,.tool-dash-memory-create,
 .room-widgets-empty,.widget-ledger-total span,.backup-warning,
 .setup-row,.memory-create-fold,.vendor-key-manager-stats>div,
@@ -297,9 +297,6 @@ body.base-ui .syscap-status.bad::before{background:var(--danger)}
 body.base-ui .tool-dash-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
 body.base-ui .tool-dash-stats>div{padding:5px;min-height:0}
 body.base-ui .tool-dash-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-body.base-ui .tool-dash-run-input{position:relative;display:block}
-body.base-ui .tool-dash-run-input textarea{width:100%;padding-bottom:36px}
-body.base-ui .tool-dash-run-start{position:absolute;inset-inline-end:5px;inset-block-end:5px}
 body.base-ui .usage-model-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px}
 body.base-ui .usage-model-head small{grid-column:1/-1}
 body.base-ui .usage-model-head span{color:var(--text-secondary)}

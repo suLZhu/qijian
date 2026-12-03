@@ -289,45 +289,25 @@
 .tool-dash-note { margin: 0; color: var(--muted, #7b7183); font-size: 0.75em; line-height: 1.7; }
 
 /* ── Agent 运行区 ────────────────────── */
-.tool-dash-runs {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--line, #cbc0d3);
-  border-radius: 14px;
-  background: var(--surface, #f5f1f7);
-}
+.tool-dash-runs{margin:0;padding:0;border:0;background:var(--transparent)}
+.tool-dash-runs>summary{padding:5px 0;cursor:pointer;color:var(--text-secondary);font-size:var(--type-caption)}
+.tool-dash-runs>summary small{margin-inline-start:4px;font:inherit}
+.tool-dash-run-panel{display:grid;gap:6px;min-width:0;padding-block:4px}
 .tool-dash-runs-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .tool-dash-runs-head b { font-size: 0.95em; }
 .tool-dash-runs-head small { color: var(--muted, #7b7183); font-size: 0.76em; line-height: 1.6; margin-left: 8px; }
-.tool-dash-run-input { display: flex; gap: 8px; align-items: flex-end; }
-.tool-dash-run-input textarea {
-  flex: 1;
-  min-width: 0;
-  min-height: 56px;
-  resize: vertical;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--line, #cbc0d3);
-  background: var(--field, #fcf9fd);
-  color: var(--ink, #41384b);
-  font-size: 0.85em;
-  line-height: 1.6;
-  font-family: inherit;
+.tool-dash-run-input{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:6px;min-width:0}
+.tool-dash-run-input textarea{
+  box-sizing:border-box;min-width:0;width:100%;min-height:36px;resize:none;
+  padding:5px 7px;border:var(--border-width) var(--border-style) var(--border-color);
+  border-radius:var(--radius-control);background:var(--bg-subtle);color:var(--text-primary);
+  font:inherit;font-size:var(--type-caption);line-height:1.4;
 }
-.tool-dash-run-input textarea:focus { outline: 2px solid var(--accent, #8871a5); outline-offset: 1px; }
-.tool-dash-run-start {
-  flex-shrink: 0;
-  min-height: 42px;
-  padding: 0 18px;
-  border-radius: 10px;
-  border: none;
-  background: var(--accent, #8871a5);
-  color: #fbf9fd;
-  font-size: 0.86em;
-  font-weight: 600;
-  cursor: pointer;
+.tool-dash-run-input textarea:focus-visible{outline:var(--tab-indicator-width) var(--border-style) var(--accent-color);outline-offset:1px}
+.tool-dash-run-start{
+  min-height:36px;padding-inline:8px;border:0;border-radius:var(--radius-control);
+  background:var(--accent-color);color:var(--accent-text);font-size:var(--type-caption);
+  font-weight:600;white-space:nowrap;cursor:pointer;
 }
 .tool-dash-run-start:disabled { opacity: .55; cursor: not-allowed; }
 .tool-dash-run-start:active:not(:disabled) { transform: scale(0.98); }

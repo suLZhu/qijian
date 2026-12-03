@@ -1,0 +1,56 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {genDebug,getGenDebugLog} from '/src/generationDebug.mjs'
+import {buildDiagSnapshot,loadDiagLogs,saveDiagLogs} from '/src/requestDiag.mjs'
+const q=s=>document.querySelector(s)
+const match=(s,label)=>[...document.querySelectorAll(s)].find(el=>el.textContent.trim()===label)
+const wait=ms=>new Promise(r=>setTimeout(r,ms))
+async function until(read,description){
+  for(let i=0;i<100;i++){const value=read();if(value)return value;await wait(50)}
+  throw Error(description)
+}
+const root=createRoot(q('#app'))
+try{
+  localStorage.clear()
+  const model=buildDiagSnapshot({assistantId:'assistant-yanweixi',requestBody:{
+    model:'fixture-记忆召回-对话模型',messages:[{role:'user',content:'这里提到记忆召回，但不是自动记录。'}],
+  }})
+  const previous=buildDiagSnapshot({assistantId:'assistant-yanweixi',requestBody:{model:'fixture-older-model'}})
+  saveDiagLogs(localStorage,[{...model,outcome:'失败',error:'fixture-network-error'},previous])
+  genDebug('memory_recall',{tag:'recall-details-1'})
+  genDebug('memory_recall',{tag:'recall-details-2'})
+  genDebug('memory_procedure',{text:'记忆召回设定有一条潜规则'})
+  genDebug('dream_job',{text:'记忆召回设定与夜梦'})
+  root.render(React.createElement(App))
+  ;(await until(()=>q('[aria-label="主要导航"]')?.lastElementChild,'未启动栖间')).click()
+  ;(await until(()=>match('.qj-row span','诊断与维护'),'找不到诊断与维护设置')).click()
+  const panel=await until(()=>q('.request-diagnostics'),'没有显示请求诊断')
+  const group=q('.request-diagnostic-recalls')
+  if(!group||group.open||group.querySelector('[data-stage="memory_recall"]'))throw Error('高频记录没有默认折叠')
+  if(q('.request-diagnostic-recalls>summary small').textContent.trim()!=='2 条')throw Error('分组数量不对')
+  for(const stage of ['model_request','memory_procedure','dream_job']){
+    if(!panel.querySelector('[data-stage="'+stage+'"]')||group.querySelector('[data-stage="'+stage+'"]'))throw Error('误折叠关键记录：'+stage)
+  }
+  const modelRows=[...panel.querySelectorAll('[data-stage="model_request"]')]
+  if(modelRows.length!==2||!modelRows[0].querySelector('summary').textContent.includes(model.model)||!modelRows[1].querySelector('summary').textContent.includes(previous.model))throw Error('模型记录被过滤或改变顺序')
+  if(!modelRows[0].querySelector('pre').textContent.includes('fixture-network-error'))throw Error('模型错误详情丢失')
+  group.querySelector('summary').click()
+  await until(()=>group.querySelectorAll('[data-stage="memory_recall"]').length===2,'展开后没加载完整召回记录')
+  const newest=group.querySelector('[data-stage="memory_recall"]')
+  newest.querySelector('summary').click()
+  if(!newest.querySelector('pre').textContent.includes('recall-details-2'))throw Error('最新记录详情或顺序不正确')
+  group.querySelector('summary').click()
+  await until(()=>!group.querySelector('[data-stage="memory_recall"]'),'再次折叠没有收起记录')
+  genDebug('memory_recall',{tag:'recall-details-3'})
+  panel.querySelector('button[aria-label="刷新请求记录"]').click()
+  await until(()=>group.querySelector('small').textContent.trim()==='3 条','刷新后计数不正确')
+  if(group.open||group.querySelector('[data-stage="memory_recall"]'))throw Error('刷新意外展开记录')
+  if(getGenDebugLog().filter(e=>e.stage==='memory_recall').length!==3||loadDiagLogs(localStorage)[0]?.id!==model.id)throw Error('UI 分组改动了诊断存储')
+  if(!match('button','清理网页缓存'))throw Error('清理缓存入口丢失')
+  q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount()}
+</script></body></html>

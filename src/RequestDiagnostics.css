@@ -1,0 +1,20 @@
+.request-diagnostic-recalls {
+  border-block-end:var(--border-width) var(--border-style) var(--divider-color);
+}
+.request-diagnostic-recalls>summary {
+  display:flex;
+  align-items:center;
+  gap:var(--space-2);
+  padding-block:var(--space-2);
+  color:var(--text-primary);
+  font-size:var(--type-caption);
+  list-style:none;
+  cursor:pointer;
+}
+.request-diagnostic-recalls>summary::-webkit-details-marker {display:none}
+.request-diagnostic-recalls>summary small {
+  margin-inline-start:auto;
+  color:var(--text-secondary);
+}
+.request-diagnostic-recalls[open]>summary .request-diagnostic-recall-arrow {transform:rotate(180deg)}
+.request-diagnostic-recall-list {padding-inline-start:var(--space-2)}
