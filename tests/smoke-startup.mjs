@@ -37,7 +37,7 @@ const model=createServer(async(req,res)=>{
   }else if(body.tools?.some(row=>row.function?.name==='phone_widget_mount')){
     usage={prompt_tokens:11,completion_tokens:3,prompt_tokens_details:{cached_tokens:2}}
     delta={tool_calls:[{index:0,id:'game-smoke',type:'function',function:{name:'phone_widget_mount',
-      arguments:JSON.stringify({title:gameTitle,game:'gomoku',embed:true})}}]}
+      arguments:JSON.stringify({operation:'create',title:gameTitle,game:'gomoku',embed:true})}}]}
   }else{
     delta={content:'模拟模型响应'}
   }
@@ -161,6 +161,7 @@ try {
   await clickText('.chat-widget summary','旧五子棋')
   await page.type('.qj-compose-input','在桌面挂载一个五子棋，并放进这条聊天')
   await page.click('.qj-send[aria-label="发送"]')
+  await clickText('.ui-dialog button','新建')
   await page.waitForSelector('.chat-widget summary')
   await page.waitForFunction(()=>document.body.innerText.includes('桌面和聊天都可以下棋。'))
   assert.equal(toolResults.length,1)

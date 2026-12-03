@@ -1,0 +1,108 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {readPhoneLayout} from '/src/PhoneDesktop.tsx'
+import {handleWidgetRequest,widgetStorageKey} from '/src/widgetContext.mjs'
+import {memoryTransaction} from '/src/memoryDatabase.mjs'
+const a='assistant-yanweixi',b='assistant-yanshuo'
+const endpoint=location.origin+'/widget-fixture/v1'
+const title='简易记账本'
+const rootElement=document.querySelector('#app')
+const q=selector=>document.querySelector(selector)
+const button=(selector,label)=>[...document.querySelectorAll(selector)].find(node=>node.textContent.trim()===label)
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function until(find,message){for(let i=0;i<220;i++){const value=find();if(value)return value;await wait(35)}throw Error(message)}
+const check=(value,message)=>{if(!value)throw Error(message)}
+const click=async(find,message)=>(await until(find,message)).click()
+const oldFetch=window.fetch
+const sse=delta=>new Response('data: '+JSON.stringify({choices:[{delta}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}})
+const userHtml='<div class="book"><p data-output="mood"></p><p data-output="context"></p><output data-output="balance"></output><button data-action="save">记一笔</button></div>'
+const js=`const refresh=async()=>{const value=await qijian.get('entries');qijian.render('balance',value?.at(-1)?.total||'空账本')};
+refresh();qijian.context().then(ctx=>qijian.render('context',JSON.stringify(ctx)));
+qijian.onAction(async action=>{if(action!=='save')return;const entries=Array.from({length:340},(_,i)=>({text:'测试项目'+i,total:35}));await qijian.set('entries',entries);await refresh()});`
+const toolResults=[]
+let activeArgs,turn=0
+window.fetch=async(url,init={})=>{
+ if(!String(url).startsWith(endpoint+'/'))return oldFetch(url,init)
+ const body=JSON.parse(init.body)
+ if(!body.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+ const previous=body.messages.at(-1)
+ if(previous?.role==='tool'){
+  toolResults.push(JSON.parse(previous.content))
+  return sse({content:'处理完成'})
+ }
+ return sse({tool_calls:[{index:0,id:'widget-test-'+(++turn),type:'function',function:{name:'phone_widget_mount',arguments:JSON.stringify(activeArgs)}}]})
+}
+async function send(args,label,choice){
+ activeArgs=args
+ const compose=await until(()=>q('.qj-compose-input'),'无聊天输入框')
+ Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(compose,label)
+ compose.dispatchEvent(new Event('input',{bubbles:true}))
+ const before=toolResults.length
+ await click(()=>q('button[aria-label="发送"]:not(:disabled)'),'不能发出测试请求')
+ if(choice)await click(()=>button('.ui-dialog button',choice),'新建确认没有显示')
+ const result=await until(()=>toolResults[before],'工具结果缺失 '+label)
+ await until(()=>!q('button[aria-label="停止生成"]'),'模型未完成')
+ return result
+}
+const openChat=()=>click(()=>q('.qj-home-chat-entry'),'无聊天入口')
+const openPhone=()=>click(()=>q('.qj-topbar button[aria-label="打开小手机"]'),'无小手机入口')
+const openBook=label=>click(()=>q('.phone-app-icon[aria-label="'+label+'"]'),'无自定义组件入口')
+const status=selector=>until(()=>q(selector),'缺少 '+selector)
+const renamed='日常小账本'
+let root
+const mount=()=>{root=createRoot(rootElement);root.render(React.createElement(App))}
+try{
+ const reloadId=sessionStorage.getItem('widget-fixture-reload')
+ if(reloadId){
+  mount();await openChat();await openPhone();await openBook(renamed)
+  await status('.phone-custom-widget iframe')
+  check(JSON.parse(localStorage.getItem(widgetStorageKey(a,reloadId))).entries.length===340,'重载后账本不完整')
+  q('#result').textContent='RELOADED'
+ }else{
+ const vendor={id:'widget-vendor',name:'组件测试',apiProtocol:'openai',endpoint,keys:[{id:'k',value:'fixture-key'}],models:[{id:'fake',selected:true}]}
+ for(const [key,value] of Object.entries({'ai-home.vendors':[vendor],
+  'ai-home.modelProfiles':[{id:'test',name:'模拟',vendorId:vendor.id,endpoint,model:'fake'}],
+  'ai-home.defaultModel':'test','ai-home.chatDisplay':{toolsEnabled:true,timeEnabled:false}}))localStorage.setItem(key,JSON.stringify(value))
+ await memoryTransaction(undefined,(_,store)=>{
+  for(const [person,id,summary,lifecycle] of [[a,'visible','当前助手的摘要','active'],[a,'archive','不可默认读取的归档','archived'],[b,'other','其他助手的摘要','active']]){
+   store.put({id,person,assistantId:person,personaVersion:'1',workspaceId:'local',userId:'local',summary,content:'原始说明',source:{quote:'原始引文'},lifecycle,manualArchive:lifecycle==='archived',tier:lifecycle==='archived'?'archived':'hot',updatedAt:'2026-12-01T00:00:00Z'})
+  }
+ })
+ mount();await openChat()
+ const draft={title,html:userHtml,css:'.book{background:gold}',js}
+ const legacy=await send(draft,'调整不存在的组件')
+ check(legacy.ok!==true&&readPhoneLayout(a).filter(row=>row.state.title===title).length===0,'未明确新建却创建了应用')
+ const declined=await send({operation:'create',...draft},'新建记账本但取消','取消')
+ check(declined.ok!==true&&readPhoneLayout(a).filter(row=>row.state.title===title).length===0,'取消新建仍然创建')
+ const create=await send({operation:'create',...draft,embed:true},'确认新建记账本','新建')
+ check(create.ok===true&&create.id,'新建未返回组件 ID')
+ const before=readPhoneLayout(a).find(row=>row.id===create.id)
+ const scope={person:a,id:create.id}
+ await handleWidgetRequest({op:'set',id:1,key:'draft',value:{opening:35}},scope)
+ const update=await send({operation:'update',name:title,css:'.book > output{color:green}'},'把记账数字改成绿')
+ check(update.ok===true&&update.id===create.id,'改样式没有更新同一 ID')
+ check(document.querySelectorAll('.chat-widget').length===1,'更改样式增加或丢失了原聊天附件')
+ const rename=await send({operation:'update',id:create.id,title:renamed},'将原账本改名')
+ const after=readPhoneLayout(a).find(row=>row.id===create.id)
+ check(rename.ok&&rename.id===create.id&&after.state.title===renamed&&after.state.config.js===js&&after.state.config.html===userHtml,'改名覆盖了原内容')
+ check(after.x===before.x&&after.y===before.y&&after.size===before.size,'原位更新移动了图标')
+ check(readPhoneLayout(a).filter(row=>!row.hidden&&row.type==='custom').length===1,'存在重复应用')
+ check(readPhoneLayout(b).filter(row=>!row.hidden&&row.type==='custom').length===0,'组件串到另一助手')
+ check((await handleWidgetRequest({op:'get',id:1,key:'draft'},scope)).opening===35,'配置更新覆盖了已有存档')
+ await openPhone();await openBook(renamed)
+ const frame=await status('.phone-custom-widget iframe')
+ check(frame.getAttribute('sandbox')==='allow-scripts'&&!q('.phone-custom-widget input[type=checkbox]'),'读取开关残留或沙盒模式改变')
+ // Wait for a real iframe click from the browser runner, not a host-side test write.
+ q('#result').textContent='READY'
+ await until(()=>JSON.parse(localStorage.getItem(widgetStorageKey(a,create.id))||'{}').entries?.length===340,'组件内保存未能写入完整账本')
+ check(await handleWidgetRequest({op:'get',id:1,key:'entries'},{person:b,id:create.id})===null,'助手之间读取到相同 ID 的数据')
+ sessionStorage.setItem('widget-fixture-reload',create.id)
+ q('#result').textContent='SAVED'
+ }
+
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)+' '+JSON.stringify(toolResults)}
+finally{window.fetch=oldFetch}
+</script></body></html>

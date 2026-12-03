@@ -1,6 +1,7 @@
 import {IconBook,IconChat,IconGamepad,IconMoon,IconPhone,IconPhoto} from './icons'
 import {useEffect,useRef,useState,type ReactNode,type PointerEvent} from 'react'
-import {arrangePhoneLayout,importPhoneLayout,serializePhoneLayoutForStorage,phoneLayoutKey,type WidgetItem} from './phoneGrid.mjs'
+import {importPhoneLayout,serializePhoneLayoutForStorage,phoneLayoutKey,type WidgetItem} from './phoneGrid.mjs'
+import {changePhoneWidget,phoneLauncherIds,type PhoneWidgetRequest} from './phoneWidgetIdentity.mjs'
 import {defaultPhoneLayout,phoneWidgets} from './phoneWidgets/registry'
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
 import {AssistantEmotionBadge} from './AssistantEmotionBadge'
@@ -10,28 +11,31 @@ export const PHONE_LAYOUT_UPDATED='qijian:phone-layout-updated'
 export function readPhoneLayout(person:string){
   const raw=localStorage.getItem(phoneLayoutKey(person));return raw?importPhoneLayout(raw,[],phoneWidgets):defaultPhoneLayout
 }
-export function mountPhoneWidget(person:string,title:string,config:unknown,game?:'gomoku'){
+export function mountPhoneWidget(person:string,request:PhoneWidgetRequest,config?:unknown,game?:'gomoku'){
   const items=readPhoneLayout(person)
-  if(items.length>=48)throw Error('桌面已满')
-  const id=crypto.randomUUID()
-  const next=arrangePhoneLayout([...items,{id,type:'custom',size:'2×2',x:0,y:0,hidden:false,state:{title,config,game}}],phoneWidgets)
-  localStorage.setItem(phoneLayoutKey(person),serializePhoneLayoutForStorage(next))
+  const result=changePhoneWidget(items,readOrder(person),request,config,game,phoneWidgets)
+  localStorage.setItem(phoneLayoutKey(person),serializePhoneLayoutForStorage(result.items))
   window.dispatchEvent(new CustomEvent(PHONE_LAYOUT_UPDATED,{detail:person}))
-  return id
+  return result.id
 }
-function usePhoneLayout(person:string){
+export function usePhoneLayout(person:string){
   const read=()=>{try{return readPhoneLayout(person)}catch{return defaultPhoneLayout}}
-  const [items,setItems]=useState(read)
+  const [snapshot,setSnapshot]=useState(()=>({person,items:read()}))
   useEffect(()=>{
-    const update=()=>setItems(read())
+    const update=()=>setSnapshot({person,items:read()})
     const refresh=(e:Event)=>{if((e as CustomEvent).detail===person)update()}
     window.addEventListener(PHONE_LAYOUT_UPDATED,refresh)
     update()
     return()=>window.removeEventListener(PHONE_LAYOUT_UPDATED,refresh)
   },[person])
-  return items
+  // During a scope switch, never expose an old assistant's item with the new scope.
+  return snapshot.person===person?snapshot.items:read()
 }
 const titleOf=(item:WidgetItem)=>String(item.state.title||phoneWidgets[item.type].label)
+export function usePhoneWidgetTitle(person:string,id:string|undefined){
+  const item=usePhoneLayout(person).find(row=>row.id===id&&row.type==='custom')
+  return item?titleOf(item):''
+}
 function widget(person:string,item:WidgetItem,onEvent?:WidgetBridge){
   return phoneWidgets.custom.render?.({person,id:item.id,state:item.state,open:()=>{},setState:()=>{},onEvent})
 }
@@ -66,9 +70,10 @@ export function PhoneDesktop({person,name,avatar,online,selected,open,onSelect,o
   const [order,setOrder]=useState(()=>readOrder(person)),[error,setError]=useState('')
   const apps=[...builtinApps.map(([id,label,Icon])=>({id:'builtin:'+id,label,Icon,open:()=>open(id)})),
     ...items.filter(row=>!row.hidden&&row.type==='custom').map(row=>({id:row.id,label:titleOf(row),Icon:IconGamepad,open:()=>onSelect({id:row.id,title:titleOf(row)})}))]
-  const ordered=apps.slice().sort((a,b)=>{
-    const i=order.indexOf(a.id),j=order.indexOf(b.id)
-    return (i<0?Number.MAX_SAFE_INTEGER:i)-(j<0?Number.MAX_SAFE_INTEGER:j)
+  const appsById=new Map(apps.map(app=>[app.id,app]))
+  const ordered=phoneLauncherIds(items,order).flatMap(id=>{
+    const app=appsById.get(id)
+    return app?[app]:[]
   })
   const [drag,setDrag]=useState<{from:string;over:string}|null>(null)
   const [announcement,setAnnouncement]=useState('')

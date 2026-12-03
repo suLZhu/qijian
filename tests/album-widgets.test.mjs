@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
 import {addAlbumPhoto,editAlbumPhoto,listAlbum,albumAsset,albumPath,fetchAlbumOriginal,publishAlbumOriginals} from '../src/albumStore.mjs'
-import {albumChatContext,handleWidgetRequest,widgetMessage} from '../src/widgetContext.mjs'
+import {albumChatContext,handleWidgetRequest,widgetMessage,widgetStorageKey} from '../src/widgetContext.mjs'
 import {normalizeSandboxConfig,sandboxDocument,sampleWidget} from '../src/sandboxWidget.mjs'
 import {warmupLocalMemory} from '../src/memoryDatabase.mjs'
 import {OUTBOX,DIRECTORY_STATE_KEY} from '../src/memoryJournal.mjs'
@@ -62,7 +62,25 @@ test('微件消息来源和授权必须匹配，KV 按实例与助手隔离并�
   assert.equal(await handleWidgetRequest({op:'get',key:'note'},a),'便签')
   for(const b of [{person:'b',id:'first'},{person:'a',id:'second'}])assert.equal(await handleWidgetRequest({op:'get',key:'note'},b),null)
   await assert.rejects(handleWidgetRequest({op:'set',key:'__proto__',value:{}},a),/键/)
-  await assert.rejects(handleWidgetRequest({op:'set',key:'large',value:'a'.repeat(3000)},a),/2 KB/)
+  await assert.rejects(handleWidgetRequest({op:'set',key:'large',value:'账'.repeat(23000)},a),/64 KB/)
+})
+test('账本沿用旧存档键，可写大于旧上限的记录，超限或存储失败不覆盖存档',async()=>{
+  const person='ledger-fixture',id='old-widget',key=widgetStorageKey(person,id)
+  const store=new Map([[key,'{"balance":35}']])
+  const entries=Array.from({length:340},(_,i)=>({when:'2026-12-03',note:'午餐 '+i,amount:-35}))
+  const storage={getItem:key=>store.get(key)??null,setItem:(key,value)=>store.set(key,value)}
+  const options={person,id,storage}
+  assert.equal(await handleWidgetRequest({op:'get',key:'balance'},options),35)
+  await handleWidgetRequest({op:'set',key:'entries',value:entries},options)
+  assert.deepEqual(await handleWidgetRequest({op:'get',key:'entries'},options),entries)
+  assert.equal(await handleWidgetRequest({op:'get',key:'entries'},{...options,partition:{workspaceId:'second',userId:'local',personaVersion:'1'}}),null)
+  const corruptedKey=widgetStorageKey(person,'corrupted')
+  store.set(corruptedKey,'[')
+  await assert.rejects(handleWidgetRequest({op:'set',key:'balance',value:50},{...options,id:'corrupted'}),/原数据已保留/)
+  assert.equal(store.get(corruptedKey),'[')
+  const record=store.get(key)
+  await assert.rejects(handleWidgetRequest({op:'set',key:'balance',value:50},{...options,storage:{...storage,setItem(){throw Error('storage full')}}}),/原存档未改动/)
+  assert.equal(store.get(key),record)
 })
 test('沙盒文档限制联网及子框架，用户脚本作为 Worker 源数据编码',()=>{
   const document=sandboxDocument({...sampleWidget,js:'// </script> literal',token:'test',theme:{'--ink':'#111','--evil':'bad'}})
@@ -72,6 +90,16 @@ test('沙盒文档限制联网及子框架，用户脚本作为 Worker 源数据
   assert.match(document,/\\u003c\/script>/)
   assert.ok(!document.includes('--evil'))
   assert.throws(()=>normalizeSandboxConfig({html:''}))
+})
+
+test('沙盒 CSS 文本保留子级选择器、范围查询及嵌入样式的媒体属性',()=>{
+  const css='.tile > span {color:blue} @media (width > 250px) {.tile {gap:8px}}'
+  const embeddedStyles=[{css:'.tile {display:grid}',media:'(min-width:200px)'}]
+  const html=sandboxDocument({...sampleWidget,css,embeddedStyles,token:'test',theme:{}})
+  assert.ok(html.includes(css))
+  assert.ok(html.includes(JSON.stringify(embeddedStyles[0])))
+  assert.match(html,/style\.textContent=block\.css/)
+  assert.match(html,/style-src 'unsafe-inline'; worker-src blob:; connect-src 'none'; img-src 'none'/)
 })
 
 test('微件授权不会随普通整机备份导出或恢复，数据键仍可备份',async()=>{

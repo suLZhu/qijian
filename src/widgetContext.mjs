@@ -1,24 +1,34 @@
 import { memoryScope } from './memorySchema.mjs'
 import { memoryTransaction } from './memoryDatabase.mjs'
 import { readLatestEmotion } from './emotionStore.mjs'
+import { normalizeEmotionState } from './emotionState.mjs'
 import { readDreamDashboard } from './dreamStore.mjs'
 import { listAlbum } from './albumStore.mjs'
 
 export const widgetStorageKey=(person,id,partition)=>'ai-home.widgetContext.'+encodeURIComponent(JSON.stringify([...memoryScope(person,partition),id]))
 const safeKey=key=>typeof key==='string'&&/^[a-zA-Z0-9_-]{1,40}$/.test(key)&&!['__proto__','constructor','prototype'].includes(key)
 
+// Explicit scope is supplied by the host, never by the iframe. No source
+// excerpts, chat messages, avatar/album assets, or unabridged dream text.
 export async function readWidgetContext(person,partition){
-  const [emotion,memories,dashboard,album]=await Promise.all([
-    readLatestEmotion(person,undefined,partition),memoryTransaction(person,undefined,undefined,partition),
-    readDreamDashboard(person,undefined,partition),listAlbum(person,undefined,partition),
+  if(typeof person!=='string'||!person.trim())throw Error('缺少助手上下文')
+  const [emotion,memories,dashboard]=await Promise.all([
+    readLatestEmotion(person,undefined,partition).catch(()=>null),
+    memoryTransaction(person,undefined,undefined,partition).catch(()=>[]),
+    readDreamDashboard(person,undefined,partition).catch(()=>null),
   ])
-  const latestDream=dashboard.notes.find(row=>row.nonFactual===true)
-  return {emotion,memories:memories.filter(row=>row.lifecycle==='active'&&!row.deletedAt&&!row.nonFactual&&!row.supersededBy)
-    .sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0,5).map(row=>String(row.summary??row.content??'').slice(0,240)),
-    dream:latestDream ? {monologue:latestDream.monologue,summary:latestDream.summary,nonFactual:true} : null,
-    album:album.find(row=>!row.deletedAt) || null,
+  const latestDream=dashboard?.notes.find(row=>row.nonFactual===true)
+  return {
+    emotion:normalizeEmotionState(emotion),
+    memories:memories.filter(row=>row.lifecycle==='active'&&!row.deletedAt&&!row.nonFactual&&!row.supersededBy&&!row.manualArchive&&
+      row.tier!=='archived'&&row.activityTier!=='archived'&&typeof row.summary==='string'&&row.summary.trim())
+      .sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0,5).map(row=>row.summary.trim().slice(0,240)),
+    dream:typeof latestDream?.summary==='string'?{summary:latestDream.summary.slice(0,240),nonFactual:true}:null,
   }
 }
+const encoder=new TextEncoder()
+const bytes=text=>encoder.encode(text).byteLength
+const VALUE_BYTES=64*1024, WIDGET_BYTES=160*1024
 export function widgetMessage(event,source,token){
   const data=event.data
   return source&&event.source===source&&event.origin==='null'&&data?.channel==='qijian-widget-v1'&&data.token===token &&
@@ -31,16 +41,23 @@ export async function handleWidgetRequest(message,{person,id,storage=localStorag
     return {emotion,memories,dream}
   }
   if(!['get','set'].includes(message.op)||!safeKey(message.key))throw Error('微件键无效')
+  if(typeof person!=='string'||!person.trim()||typeof id!=='string'||!id.trim())throw Error('缺少微件存储范围')
   const storageKey=widgetStorageKey(person,id,partition)
-  const saved=JSON.parse(storage.getItem(storageKey)||'{}')
+  let saved
+  try{
+    saved=JSON.parse(storage.getItem(storageKey)??'{}')
+    if(!saved||typeof saved!=='object'||Array.isArray(saved))throw Error('Invalid widget store')
+  }catch{throw Error('微件存档无法读取，原数据已保留')}
   if(message.op==='get')return Object.hasOwn(saved,message.key)?saved[message.key]:null
   if(message.value===undefined)throw Error('值必须可序列化为 JSON')
-  const value=JSON.stringify(message.value)
-  if(!value||value.length>2048)throw Error('单项数据最多 2 KB')
+  let value
+  try{value=JSON.stringify(message.value)}catch{throw Error('值必须可序列化为 JSON')}
+  if(value===undefined)throw Error('值必须可序列化为 JSON')
+  if(bytes(value)>VALUE_BYTES)throw Error('微件单项数据最多 64 KB')
   const next={...saved,[message.key]:JSON.parse(value)}
   const raw=JSON.stringify(next)
-  if(Object.keys(next).length>30||raw.length>8192)throw Error('微件存储已满')
-  storage.setItem(storageKey,raw)
+  if(Object.keys(next).length>30||bytes(raw)>WIDGET_BYTES)throw Error('微件存储已满（最多 160 KB）')
+  try{storage.setItem(storageKey,raw)}catch{throw Error('本地存储空间不足，原存档未改动')}
   return true
 }
 export async function albumChatContext(person,lastSeen,db,partition){

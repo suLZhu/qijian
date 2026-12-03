@@ -14,8 +14,36 @@ export function normalizeSandboxConfig(input){
   if(input.realtime===true)out.realtime=true
   return out
 }
+const HTML_TAGS=['div','span','p','strong','em','small','section','ul','li','button','input','textarea','label','select','option','output','br',
+  'main','article','aside','header','footer','figure','figcaption','h1','h2','h3','h4','h5','h6','b','i','sub','sup','mark','hr','ol','dl','dt','dd',
+  'pre','code','blockquote','table','caption','thead','tbody','tfoot','tr','th','td','details','summary','progress','meter']
+const HTML_ATTRS=['class','id','style','type','placeholder','aria-label','value','data-action','data-input','data-output','disabled','checked',
+  'title','lang','dir','role','for','open','min','max','step','selected','colspan','rowspan']
+
+// Templates are inert: user markup is not attached to the host DOM. Treat
+// embedded styles as text and use the HTML allowlist on the remaining fragment.
+export function prepareSandboxMarkup(source,sanitize,doc=document){
+  const fragment=doc.createElement('template')
+  fragment.innerHTML=source
+  const embeddedStyles=[]
+  for(const node of fragment.content.querySelectorAll('style')){
+    if(node.namespaceURI!=='http://www.w3.org/1999/xhtml')continue
+    const type=node.getAttribute('type')?.trim().toLowerCase()
+    if(!type||type==='text/css')embeddedStyles.push({css:node.textContent||'',media:node.getAttribute('media')||''})
+    node.remove()
+  }
+  const html=sanitize(fragment.innerHTML,{
+    ALLOWED_TAGS:HTML_TAGS,ALLOWED_ATTR:HTML_ATTRS,ALLOW_DATA_ATTR:false,ALLOW_ARIA_ATTR:false,
+    FORBID_TAGS:['script','style','iframe','object','embed','form','link','base','meta','svg','math','img'],
+  })
+  return {html,embeddedStyles}
+}
+// The parent must use sandbox="allow-scripts" without allow-same-origin.
+// The iframe CSP separately suppresses remote styles, fonts and other loads,
+// even when local layout CSS (including style attributes) sets a resource URL.
+// This bootstrap only assigns stylesheet text and media within the iframe.
 const encode=value=>JSON.stringify(value).replace(/</g,'\\u003c')
-export function sandboxDocument({html,css,js,token,theme,realtime=false}){
+export function sandboxDocument({html,css,js,token,theme,realtime=false,embeddedStyles=[]}){
   const variables=Object.entries(theme).filter(([key,value])=>/^--(ink|surface|line|field|muted|font-family|radius)$/.test(key)&&typeof value==='string'&&!/[{};<>&]/.test(value))
     .map(([key,value])=>key+':'+value).join(';')
   const worker=`
@@ -44,7 +72,16 @@ export function sandboxDocument({html,css,js,token,theme,realtime=false}){
   `+js
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'">
-<style>:root{${variables}}body{margin:0;padding:5px;background:var(--surface);color:var(--ink);font:12px var(--font-family,system-ui)}button{color:inherit;background:var(--field);border:1px solid var(--line);border-radius:var(--radius,0px)}${css.replace(/[<>]/g,'')}</style></head>
+<style>:root{${variables}}body{margin:0;padding:5px;background:var(--surface);color:var(--ink);font:12px var(--font-family,system-ui)}button{color:inherit;background:var(--field);border:1px solid var(--line);border-radius:var(--radius,0px)}</style>
+<script>
+for(const block of ${encode([...embeddedStyles,{css,media:''}])}){
+  if(!block.css)continue;
+  const style=document.createElement('style');
+  if(block.media)style.media=block.media;
+  style.textContent=block.css;
+  document.head.appendChild(style);
+}
+</script></head>
 <body>${html}<script>
 const token=${encode(token)}, channel='qijian-widget-v1', realtimeChannel='qijian-widget-realtime-v1',realtime=${realtime===true};
 const blob=URL.createObjectURL(new Blob([${encode(worker)}],{type:'text/javascript'}));

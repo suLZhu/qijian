@@ -1,0 +1,85 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {changePhoneWidget,phoneLauncherIds} from '../src/phoneWidgetIdentity.mjs'
+import {arrangePhoneLayout,phoneLayoutKey,importPhoneLayout,serializePhoneLayoutForStorage} from '../src/phoneGrid.mjs'
+import {normalizeSandboxConfig} from '../src/sandboxWidget.mjs'
+import {isGomokuTitle} from '../src/phoneWidgets/gomoku.mjs'
+import {widgetStorageKey} from '../src/widgetContext.mjs'
+
+const registry={
+  memory:{sizes:['1×1']},
+  custom:{sizes:['2×2','4×2','4×4'],normalizeState:state=>state.game==='gomoku'||isGomokuTitle(state.title)
+    ? {title:state.title,game:'gomoku'} : {title:state.title,config:normalizeSandboxConfig(state.config)}},
+}
+const stub=(id,title,opts={})=>({id,type:'custom',size:'2×2',hidden:false,x:0,y:0,
+  state:{title,config:{html:'<p>一</p>',css:'p{color:black}',js:'qijian.get("score")',realtime:true},...opts.state},...opts.item})
+const records=()=>arrangePhoneLayout([
+  {id:'memory',type:'memory',size:'1×1',hidden:false,x:0,y:0,state:{}},
+  stub('aa','便签',{item:{x:2,y:3}}),
+  stub('bb','纸牌',{item:{x:0,y:17,size:'4×4'}}),
+  stub('cc','隐形棋盘',{state:{game:'gomoku'},item:{x:0,y:6,hidden:true}}),
+],registry)
+const order=['bb','builtin:memory','missing','aa','cc','bb']
+const change=(items,request,config,game,makeId=()=>assert.fail('不该分配新编号'))=>changePhoneWidget(items,order,request,config,game,registry,makeId)
+
+test('按编号原位更新并改名：位置、尺寸、隐显、嵌入编号、状态存储不变',()=>{
+  const before=records()
+  const key=widgetStorageKey('assistant-a','aa')
+  const local=new Map([[key,'{"score":9}'],[widgetStorageKey('assistant-b','aa'),'{"score":65}']])
+  const attachment={widgetId:'aa'}
+  const {items,id}=change(before,{operation:'update',id:attachment.widgetId,title:'便签新版'},{css:'p{color:red}'})
+  assert.equal(id,attachment.widgetId)
+  assert.equal(widgetStorageKey('assistant-a',id),key)
+  assert.equal(local.get(key),'{"score":9}')
+  assert.deepEqual(items[1],{...before[1],state:{...before[1].state,title:'便签新版',config:{...before[1].state.config,css:'p{color:red}'}}})
+  assert.equal(items[0],before[0])
+  assert.equal(items[2],before[2])
+  assert.equal(items[3],before[3])
+  const storage=new Map([[phoneLayoutKey('assistant-a'),serializePhoneLayoutForStorage(items)],
+    [phoneLayoutKey('assistant-b'),serializePhoneLayoutForStorage(before)]])
+  assert.deepEqual(importPhoneLayout(storage.get(phoneLayoutKey('assistant-a')),[],registry),items)
+  assert.deepEqual(importPhoneLayout(storage.get(phoneLayoutKey('assistant-b')),[],registry),before)
+})
+
+test('用桌面位置或唯一完全匹配名称更新；无效、越界和冲突目标拒绝写入',()=>{
+  const items=records()
+  assert.deepEqual(phoneLauncherIds(items,order),['bb','builtin:memory','aa','builtin:dream','builtin:album'])
+  assert.equal(change(items,{operation:'update',slot:1,title:'新纸牌'}).id,'bb')
+  assert.equal(change(items,{operation:'update',name:'便签',title:'新便签'}).id,'aa')
+  assert.equal(change(items,{title:'便签'}, {realtime:false}).items[1].state.config.realtime,undefined)
+  assert.equal(change(items,{operation:'update',id:'cc',title:'新棋盘'}).items[3].hidden,true)
+  assert.throws(()=>change(items,{operation:'update',id:'aa',slot:1}),/不同图标/)
+  assert.throws(()=>change(items,{operation:'update',id:'aa',name:'纸牌'}),/不一致/)
+  for(const slot of [0,2,9,-1,1.5,NaN])assert.throws(()=>change(items,{operation:'update',slot}),/位置/)
+  assert.throws(()=>change(items,{operation:'update',id:'memory'}),/当前助手没有/)
+  assert.throws(()=>change(items,{operation:'update',title:'签'}),/找不到同名图标/)
+  assert.throws(()=>change(items,{operation:'update',id:'aa',title:'纸牌'}),/同名图标/)
+  const ambiguous=[...items,stub('other','纸牌')]
+  assert.throws(()=>change(ambiguous,{operation:'update',title:'纸牌'}),/多个同名/)
+  assert.equal(change(ambiguous,{operation:'update',id:'bb',name:'纸牌'}).id,'bb')
+  assert.deepEqual(items,records())
+})
+
+test('仅显式新建时才分配编号；旧调用、无 HTML、无效类型均不凭空新建',()=>{
+  const before=records()
+  assert.throws(()=>change(before,{title:'不存在'}, {html:'<b>新</b>'}),/明确指定新建/)
+  assert.throws(()=>change(before,{operation:'create',title:'新建但没有 HTML'}),/名称和内容/)
+  assert.throws(()=>change(before,{operation:'create',title:'不匹配',id:'bb'},{html:'<b>新</b>'}),/不可指定/)
+  assert.throws(()=>change(before,{operation:'create',title:' 便签 '},{html:'<b>新</b>'}),/同名图标/)
+  assert.throws(()=>change(before,{operation:'update',id:'aa',title:'五子棋'}),/不可更换/)
+  assert.throws(()=>change(before,{operation:'update',id:'cc'},{js:'1'}),/不接受网页代码/)
+  assert.throws(()=>change(before,{operation:'update',id:'aa'},{html:' '}),/缺少微件 HTML/)
+  const {id,items}=change(before,{operation:'create',title:'新便签'},{html:'<b>新</b>'},undefined,()=> 'new')
+  assert.equal(id,'new')
+  assert.deepEqual(items.slice(0,-1),before)
+  assert.equal(items.at(-1).state.config.html,'<b>新</b>')
+})
+
+test('满桌仍允许更新；设置坏了不能覆盖旧内容',()=>{
+  const full=arrangePhoneLayout(Array.from({length:48},(_,i)=>stub('widget-'+i,'便签 '+i)),registry)
+  assert.equal(change(full,{operation:'update',id:'widget-47'},{html:'<i>更新</i>'}).items.length,48)
+  assert.throws(()=>change(full,{operation:'create',title:'额外'},{html:'<i>额外</i>'},undefined,()=> 'new'),/48/)
+  const before=serializePhoneLayoutForStorage(full)
+  assert.throws(()=>change(full,{operation:'update',id:'widget-47'},{html:'a'.repeat(8001)}),/格式或长度/)
+  assert.equal(serializePhoneLayoutForStorage(full),before)
+})

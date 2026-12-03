@@ -1,0 +1,47 @@
+<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><body><pre id="result">RUNNING</pre><div id="app"></div><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {phoneLayoutKey} from '/src/phoneGrid.mjs'
+import {PhoneDesktop,ChatWidget,mountPhoneWidget,usePhoneWidgetTitle,readPhoneLayout} from '/src/PhoneDesktop.tsx'
+import {widgetStorageKey} from '/src/widgetContext.mjs'
+const q=s=>document.querySelector(s),sleep=()=>new Promise(r=>setTimeout(r,30)),h=React.createElement
+async function check(predicate,error){
+  for(let n=0;n<100;n++){if(predicate())return;await sleep()}
+  throw Error(error)
+}
+const assistant='identity-browser-one', other='identity-browser-two'
+const root=createRoot(q('#app'))
+function Harness({id,person}){
+  const [selection,select]=React.useState(null)
+  const liveTitle=usePhoneWidgetTitle(person,selection?.id)
+  return h('div',null,h('h1',null,liveTitle||'小手机'),
+    h(PhoneDesktop,{person,name:'测试助手',avatar:'啊',online:true,selected:selection,open:()=>{},onSelect:select}),
+    h(ChatWidget,{person,id,expanded:true}))
+}
+try{
+  for(const owner of [assistant,other])localStorage.removeItem(phoneLayoutKey(owner))
+  const id=mountPhoneWidget(assistant,{operation:'create',title:'原便签'},{html:'<p>原内容</p>',css:'p{margin:0}'})
+  mountPhoneWidget(other,{operation:'create',title:'其他助手便签'},{html:'<p>另一份内容</p>'})
+  const key=widgetStorageKey(assistant,id)
+  localStorage.setItem(key,JSON.stringify({note:'手写内容'}))
+  const before=readPhoneLayout(assistant).find(row=>row.id===id)
+  const orderKey=phoneLayoutKey(assistant)+'.launcherOrder'
+  const order=JSON.stringify([id,'builtin:memory'])
+  localStorage.setItem(orderKey,order)
+  root.render(h(Harness,{id,person:assistant}))
+  await check(()=>q('.phone-icon-slot')?.dataset.phoneIconSlot===id,'已有排序未恢复')
+  q('button[aria-label="原便签"]')?.click()
+  await check(()=>q('h1')?.textContent==='原便签' && q('.chat-widget iframe')?.srcdoc.includes('原内容'),'桌面或聊天未打开同一微件')
+  const updated=mountPhoneWidget(assistant,{operation:'update',id,title:'便签新版'},{html:'<p>更新内容</p>'})
+  if(updated!==id)throw Error('改版创建了新编号')
+  await check(()=>q('h1')?.textContent==='便签新版' && q('.chat-widget summary')?.textContent==='便签新版' &&
+    q('.chat-widget iframe')?.srcdoc.includes('更新内容') && q('.phone-open-widget iframe')?.srcdoc.includes('更新内容'),'现存页面未同步同一个编号')
+  const after=readPhoneLayout(assistant).find(row=>row.id===id)
+  if(before.x!==after.x||before.y!==after.y||before.size!==after.size||before.hidden!==after.hidden||
+     JSON.parse(localStorage.getItem(key)).note!=='手写内容'||localStorage.getItem(orderKey)!==order||
+     readPhoneLayout(assistant).filter(row=>!row.hidden&&row.type==='custom').length!==1||
+     !readPhoneLayout(other).some(row=>row.state.title==='其他助手便签'))throw Error('改版覆盖位置、尺寸、状态、排序，或污染其他助手')
+  q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount()}
+</script></body></html>

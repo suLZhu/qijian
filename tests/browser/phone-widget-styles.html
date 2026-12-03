@@ -1,0 +1,28 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>栖间 · 微件原样样式</title>
+<body><div id="root"></div>
+<script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {RichText} from '/src/RichText'
+import {CustomSandboxWidget} from '/src/phoneWidgets/custom'
+import {widgetStorageKey} from '/src/widgetContext.mjs'
+import '/src/index.css'
+import '/src/PhoneSpace.css'
+
+const root=createRoot(document.getElementById('root'))
+const html=`
+  <style>.card{display:grid;gap:7px}.card > .title {font-weight:700;font-size:19px;color:rgb(16,32,64)} @media (width > 200px){.title{letter-spacing:1px}}</style>
+  <style media="(min-width:120px)">.stage{border-radius:8px}</style>
+  <main class="card"><h2 class="title">互动便签</h2><section class="stage"><p id="inline" style="background-color:rgb(20,40,60);font-family:monospace;padding:6px;margin:1px;min-height:31px;border-radius:9px">原样布局</p></section><button data-action="task">更新文本</button><output data-output="notice"></output><output data-output="saved"></output></main>
+`
+const css=`.stage > p { color:rgb(22,55,77) } .card > .title::after { content:" a > b" }`
+const js=`qijian.get('assistant_marker').then(value=>qijian.render('saved',value));qijian.onAction(action=>{if(action==='task')qijian.render('notice','布局不影响交互')})`
+const scope=(person)=>root.render(React.createElement(React.Fragment,null,
+  React.createElement('div',{className:'card',id:'outside'},React.createElement(RichText,{text:'普通聊天 <span style="color: teal">先挂载</span>'})),
+  React.createElement(CustomSandboxWidget,{person,id:'first',state:{config:{html,css,js}}})
+))
+localStorage.setItem(widgetStorageKey('wid-style-fixture','first'),JSON.stringify({assistant_marker:'甲的数据'}))
+localStorage.setItem(widgetStorageKey('wid-style-other','first'),JSON.stringify({assistant_marker:'乙的数据'}))
+window.switchWidgetOwner=()=>scope('wid-style-other')
+scope('wid-style-fixture')
+</script></body></html>

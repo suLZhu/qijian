@@ -1759,7 +1759,18 @@ export default function App() {
       const allowImageTool=!options.agent&&!options.onAnswer&&!!sendConversationId&&hasConfiguredImage({vendors,subscriptions},target)
       // The active assistant may manage only worldbook entries bound to itself.
       if (chatPrefs.toolsEnabled && options.agent?.allowTools !== false) {
-      openAITools.push({type:'function',function:{name:'phone_widget_mount',description:'在当前助手的小手机桌面新增可点击互动图标。五子棋用 game=gomoku 内置模板，不传网页代码；其他微件提供 HTML，可选 CSS/JS，使用 qijian.onAction、qijian.render、qijian.get/set；禁止外部网络。需由助手响应的应用用 realtime=true，用户许可后可通过 onAction 第三参数 emit 上报交互，通过 qijian.onCommand 接收文本更新。',parameters:{type:'object',properties:{title:{type:'string'},game:{type:'string',enum:['gomoku'],description:'内置 15×15 五子棋，用户执黑、当前助手执白'},html:{type:'string'},css:{type:'string'},js:{type:'string'},realtime:{type:'boolean',description:'允许应用在用户明确开启联动后发送合规的互动状态，由助手返回文本更新'},embed:{type:'boolean',description:'同时在当前聊天展示互动游戏'}},required:['title'],additionalProperties:false}}})
+      openAITools.push({type:'function',function:{name:'phone_widget_mount',
+        description:'管理当前助手的小手机组件。修改、重新生成或调整样式必须用 operation=update，按 id、准确旧名称 name 或桌面槽位 slot 找原组件，保留同一 ID 和本地存档。只传要替换的 HTML/CSS/JS 字段。仅当用户明确要求新建时用 operation=create，并等用户确认。五子棋用 game=gomoku 内置模板。自定义组件可调用 qijian.onAction、render、get/set、context；context 只读本助手的有限摘要，禁止外部网络。realtime 另需用户授权。',
+        parameters:{type:'object',properties:{
+          operation:{type:'string',enum:['update','create']},
+          id:{type:'string',description:'更新时优先用原组件 ID'},
+          name:{type:'string',description:'更新时用准确旧名称查找，不是新名称'},
+          slot:{type:'integer',minimum:1,description:'更新时可选桌面图标槽位，从 1 起，不含底部 Dock'},
+          title:{type:'string',maxLength:40,description:'创建时必填；更新时可填新名称'},
+          game:{type:'string',enum:['gomoku'],description:'仅用于内置五子棋'},
+          html:{type:'string'},css:{type:'string'},js:{type:'string'},realtime:{type:'boolean',description:'仅设置互动开关，实际外发由用户另行授权'},
+          embed:{type:'boolean',description:'将同一个组件显示到当前聊天'},
+        },required:['operation'],additionalProperties:false}}})
       if(allowAssistantVoice)openAITools.push({type:'function',function:{name:'chat_send_voice',description:'把本次真正要说的话合成一条语音，直接发进聊天。所有需要用户听到的内容都放进 text；只写自然口语台词，不写动作、括号舞台提示、旁白、语音说明或发送通知。调用前不写正文；成功后直接结束，不复述、不改写、不宣布已发送。失败时才用正常文字回答。',parameters:{type:'object',properties:{text:{type:'string',description:'仅口语台词，无动作、旁白、发送状态。',maxLength:2000}},required:['text'],additionalProperties:false}}})
       if(allowImageTool)openAITools.push({type:'function',function:{name:'chat_send_image',description:'仅在用户明确要求生成/绘制图片时使用。直接将图片作为助手消息发进当前聊天；不能用 Markdown 图片链接假装生图。成功后无需解释过程；失败请如实说明。',parameters:{type:'object',properties:{prompt:{type:'string',maxLength:3000,description:'用户要求的最终生图描述'}},required:['prompt'],additionalProperties:false}}})
       if(!options.agent&&!userSettings[target]?.callName)openAITools.push({type:'function',function:{name:'user_choose_call_name',description:'为当前助手自己选择对用户的称呼，仅在尚未设置称呼时保存。',parameters:{type:'object',properties:{name:{type:'string',description:'自然的单行称呼，最多40字'}},required:['name'],additionalProperties:false}}})
@@ -1974,13 +1985,27 @@ export default function App() {
             const toolStatus=visibleReply((answer?answer+'\n\n':'')+'正在调用工具：'+toolLabel+'…')
             updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:toolStatus}:m),sendConversationId)
             if(phoneTool){
-              const title=typeof args.title==='string'?args.title.trim():''
-              const game=args.game==='gomoku'||isGomokuTitle(title)?'gomoku':undefined
-              if(!title||title.length>40||(args.game!==undefined&&args.game!=='gomoku')||(!game&&(typeof args.html!=='string'||!args.html.trim())))throw Error('图标名称或内容无效')
-              const id=mountPhoneWidget(target,title,game?undefined:{html:args.html,css:args.css,js:args.js,realtime:args.realtime===true},game)
-              lastDesktopWidgetTitle=title
-              if(args.embed===true&&!options.agent){updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,attachments:[...(m.attachments||[]),{name:title,type:'application/x-qijian-widget',size:0,widgetId:id}]}:m),sendConversationId);widgetSent=true}
-              resultContent=JSON.stringify({ok:true,id,title,message:'已挂载到当前助手的小手机'})
+              const {operation='update',id:widgetId,name,slot,title:rawTitle,game:requestedGame}=args
+              if(!['create','update'].includes(operation)||requestedGame!==undefined&&requestedGame!=='gomoku')throw Error('组件操作无效')
+              const title=typeof rawTitle==='string'?rawTitle.trim():undefined
+              const game=requestedGame==='gomoku'||operation==='create'&&title&&isGomokuTitle(title)?'gomoku':undefined
+              const patch=Object.fromEntries(['html','css','js','realtime'].filter(key=>Object.hasOwn(args,key)).map(key=>[key,args[key]]))
+              if(operation==='create'){
+                if(options.agent)throw Error('自动任务不能新建小手机组件')
+                if(!title||title.length>40||(!game&&(typeof patch.html!=='string'||!patch.html.trim())))throw Error('新建组件需要名称和组件内容')
+                const confirmed=await confirmDialog({title:'新建小手机组件',message:'在「'+displayName(target)+'」的小手机新建「'+title+'」？',confirmLabel:'新建'})
+                if(!confirmed)throw Error('用户取消了新建；不要重试或改为新建其他组件')
+                abortController.signal.throwIfAborted()
+              }
+              const id=mountPhoneWidget(target,{operation,id:widgetId,name,slot,title},Object.keys(patch).length&&!game?patch:undefined,game)
+              const finalTitle=String(readPhoneLayout(target).find(row=>row.id===id)?.state.title||title||name||'互动组件')
+              lastDesktopWidgetTitle=finalTitle
+              if(args.embed===true&&!options.agent){
+                updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId&&!m.attachments?.some(a=>a.widgetId===id)
+                  ?{...m,attachments:[...(m.attachments||[]),{name:finalTitle,type:'application/x-qijian-widget',size:0,widgetId:id}]}:m),sendConversationId)
+                widgetSent=true
+              }
+              resultContent=JSON.stringify({ok:true,id,title:finalTitle,message:operation==='create'?'已挂载到当前助手的小手机':'已原位更新，原组件及存档保留'})
             }else if(imageTool){
               if(!imageSent){
                 const description=typeof args.prompt==='string'?args.prompt.trim():''

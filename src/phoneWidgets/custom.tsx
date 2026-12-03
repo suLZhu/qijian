@@ -1,9 +1,11 @@
-import {useEffect,useMemo,useRef,useState} from 'react'
-import DOMPurify from 'dompurify'
+import {useLayoutEffect,useMemo,useRef,useState} from 'react'
+import createDOMPurify from 'dompurify'
 import {handleWidgetRequest,widgetMessage,widgetStorageKey} from '../widgetContext.mjs'
-import {normalizeSandboxConfig,sandboxDocument} from '../sandboxWidget.mjs'
+import {normalizeSandboxConfig,prepareSandboxMarkup,sandboxDocument} from '../sandboxWidget.mjs'
 import {normalizeWidgetCommand,parseWidgetRealtimeMessage,runWidgetJob,type WidgetBridge,type WidgetEventKind,type WidgetJson,type WidgetUpdateCommand} from '../phoneWidgetBridge.mjs'
 
+// RichText has its own stricter policy and global hooks. Do not share their purifier.
+const widgetPurifier=createDOMPurify(window)
 const realtimeChannel='qijian-widget-realtime-v1'
 const commandChanged='qijian:widget-command'
 const requests=new Map<string,Set<AbortController>>()
@@ -18,27 +20,32 @@ function readInteraction(key:string,config:string):CachedInteraction|null{
   }catch{return null}
 }
 
-export function CustomSandboxWidget({person,id,state,onEvent}:{person:string;id:string;state:Record<string,unknown>;onEvent?:WidgetBridge}) {
+type WidgetProps={person:string;id:string;state:Record<string,unknown>;onEvent?:WidgetBridge}
+export function CustomSandboxWidget(props:WidgetProps){
+  // Two assistants may have identical component IDs and config. Never reuse
+  // the same Worker (with its old context) across either scope boundary.
+  return <WidgetFrame key={JSON.stringify([props.person,props.id])} {...props}/>
+}
+function WidgetFrame({person,id,state,onEvent}:WidgetProps) {
+  const container=useRef<HTMLDivElement>(null)
   const frame=useRef<HTMLIFrameElement>(null)
   const callback=useRef(onEvent)
   callback.current=onEvent
   const key=widgetStorageKey(person,id)
-  const grantKey=key+'.grant',interactiveGrantKey=key+'.interactive.grant',runtimeKey=key+'.interactive-state'
+  const interactiveGrantKey=key+'.interactive.grant',runtimeKey=key+'.interactive-state'
   const configKey=JSON.stringify(normalizeSandboxConfig(state.config))
   const config=useMemo(()=>normalizeSandboxConfig(JSON.parse(configKey)),[configKey])
-  const [grant,setGrant]=useState(()=>readGrant(grantKey))
   const [interactiveGrant,setInteractiveGrant]=useState(()=>readGrant(interactiveGrantKey))
-  const allow=grant===configKey
   const canInteract=config.realtime===true&&!!onEvent
   const interactive=canInteract&&interactiveGrant===configKey
-  const [theme,setTheme]=useState<Record<string,string>>({})
+  const [theme,setTheme]=useState<Record<string,string>|null>(null)
   const themeKey=JSON.stringify(theme)
   const token=useMemo(()=>crypto.randomUUID(),[configKey,themeKey])
   const sessionId=useMemo(()=>crypto.randomUUID(),[configKey])
   const nextTime=()=>requestClock=Math.max(Date.now(),requestClock+1)
-  useEffect(()=>{
-    const shell=frame.current?.closest('.qj-preview') || document.documentElement
-    const root=frame.current?.closest('.assistant-theme-scope') || shell
+  useLayoutEffect(()=>{
+    const shell=container.current?.closest('.qj-preview') || document.documentElement
+    const root=container.current?.closest('.assistant-theme-scope') || shell
     const themeTokens={ink:'text-primary',surface:'bg-surface',line:'border-color',field:'bg-subtle',muted:'text-secondary',radius:'radius-control'}
     const refresh=()=>{
       const css=getComputedStyle(root)
@@ -54,17 +61,17 @@ export function CustomSandboxWidget({person,id,state,onEvent}:{person:string;id:
     }
     return ()=>observer.disconnect()
   },[])
-  const srcDoc=useMemo(()=>sandboxDocument({...config,token,theme,html:DOMPurify.sanitize(config.html,{
-    ALLOWED_TAGS:['div','span','p','strong','em','small','section','ul','li','button','input','textarea','label','select','option','output','br'],
-    ALLOWED_ATTR:['class','id','type','placeholder','aria-label','value','data-action','data-input','data-output','disabled','checked'],ALLOW_DATA_ATTR:false,
-  })}),[config,token,theme])
+  const srcDoc=useMemo(()=>theme?sandboxDocument({...config,token,theme,
+    ...prepareSandboxMarkup(config.html,(markup,options)=>widgetPurifier.sanitize(markup,options)),
+  }):null,[config,token,theme])
 
   const restoreCommand=()=>{
     if(!interactive||readGrant(interactiveGrantKey)!==configKey)return
     const saved=readInteraction(runtimeKey,configKey)
     if(saved?.command)frame.current?.contentWindow?.postMessage({channel:realtimeChannel,token,kind:'command',command:saved.command},'*')
   }
-  useEffect(()=>{
+  useLayoutEffect(()=>{
+    if(!srcDoc)return
     let active=true, inFlight=0,lastUserAction=0,received=0
     const seen=new Set<string>()
     function relay(kind:WidgetEventKind,action:string|undefined,value:WidgetJson,sequence:string){
@@ -101,14 +108,23 @@ export function CustomSandboxWidget({person,id,state,onEvent}:{person:string;id:
       if(!active||(event&&event.detail!==runtimeKey)||readGrant(interactiveGrantKey)!==configKey)return
       restoreCommand()
     }
+    let sharedContext:ReturnType<typeof handleWidgetRequest>|undefined
     const listen=(event:MessageEvent)=>{
       const target=frame.current?.contentWindow
       if(!target)return
       const request=widgetMessage(event,target,token)
-      if(request&&inFlight<8){
+      if(request){
+        if(inFlight>=8){
+          target.postMessage({channel:'qijian-widget-v1',token,id:request.id,ok:false,error:'微件请求太多，请稍后重试'},'*')
+          return
+        }
         inFlight++
         const respond=(ok:boolean,value:unknown)=>{if(active)target.postMessage({channel:'qijian-widget-v1',token,id:request.id,ok,...(ok?{value}:{error:String(value)})},'*')}
-        void handleWidgetRequest(request,{person,id,approved:allow&&readGrant(grantKey)===configKey}).then(value=>respond(true,value),error=>respond(false,error)).finally(()=>inFlight--)
+        const resolve=()=>handleWidgetRequest(request,{person,id,approved:true})
+        const work=request.op==='context'
+          ? (sharedContext??=resolve().finally(()=>{sharedContext=undefined}))
+          : resolve()
+        void work.then(value=>respond(true,value),error=>respond(false,error instanceof Error?error.message:'微件请求失败')).finally(()=>inFlight--)
         return
       }
       if(!interactive)return
@@ -131,10 +147,9 @@ export function CustomSandboxWidget({person,id,state,onEvent}:{person:string;id:
       else publishSaved()
     }
     return()=>{active=false;window.removeEventListener('message',listen);window.removeEventListener(commandChanged,receiveCommand)}
-  },[person,id,token,allow,interactive,configKey,sessionId,grantKey,interactiveGrantKey,runtimeKey,srcDoc])
-  return <div className="phone-custom-widget">
-    <iframe title="自定义微件" sandbox="allow-scripts" referrerPolicy="no-referrer" ref={frame} srcDoc={srcDoc} onLoad={restoreCommand}/>
-    <label><input type="checkbox" checked={allow} onChange={event=>{try{localStorage.setItem(grantKey,event.target.checked?configKey:'');setGrant(event.target.checked?configKey:null)}catch{/* Keep the prior grant if persistence failed. */}}}/>允许读取当前助手的私人上下文</label>
+  },[person,id,token,interactive,configKey,sessionId,interactiveGrantKey,runtimeKey,srcDoc])
+  return <div ref={container} className="phone-custom-widget">
+    {srcDoc&&<iframe title="自定义微件" sandbox="allow-scripts" referrerPolicy="no-referrer" ref={frame} srcDoc={srcDoc} onLoad={restoreCommand}/>}
     {canInteract&&<label><input type="checkbox" checked={interactive} onChange={event=>{
       try{
         const enabled=event.target.checked

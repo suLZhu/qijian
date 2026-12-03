@@ -19,7 +19,7 @@ import { settingGroups, settingTabs, assistantSettingTabs } from './layout/secti
 import { confirmDialog } from './uiDialog'
 import { SoftSelect } from './SoftSelect'
 import { pushBackHandler, handleBack } from './backStack.mjs'
-import { PhoneDesktop, ChatWidget, type OpenPhoneApp, type PhoneBuiltin } from './PhoneDesktop'
+import { PhoneDesktop, ChatWidget, usePhoneWidgetTitle, type OpenPhoneApp, type PhoneBuiltin } from './PhoneDesktop'
 import { IconSmartphone } from './icons'
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
 import type {MemorySpaceTab} from './MemorySpace'
@@ -171,6 +171,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const memorySpaceReturn=useRef<'home'|'phone'>('phone')
   const phoneReturn=useRef<'home'|'chat'>('home')
   const [phoneApp,setPhoneApp]=useState<OpenPhoneApp|null>(null)
+  const livePhoneTitle=usePhoneWidgetTitle(person,phoneApp?.id)
   const [phoneNotice,setPhoneNotice]=useState('')
   const [sharedWidget,setSharedWidget]=useState<{person:string;id:string}|null>(null)
   useEffect(()=>{if(view==='chat'&&sharedWidget)setSharedWidget(null)},[view,sharedWidget])
@@ -556,7 +557,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     return false
   } })
   useEffect(()=>pushBackHandler(()=>backState.current()),[])
-  const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? (phoneApp?.title||'小手机') : view==='phone-call' ? '电话' : view==='memory-space' ? (memoryTab==='dream'?'夜梦回响':'记忆回廊') : view==='album' ? '私人相册' :
+  const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? (livePhoneTitle||phoneApp?.title||'小手机') : view==='phone-call' ? '电话' : view==='memory-space' ? (memoryTab==='dream'?'夜梦回响':'记忆回廊') : view==='album' ? '私人相册' :
     view === 'settings' ? (section==='供应商与订阅'&&props.vendorPageTitle?props.vendorPageTitle:section==='自主与工具'&&subsection?subsection:section || '设置') :
     view === 'theme' ? '主题中心' : displayName(person) + '的资料'
   const currentSettingsTab=section&&settingTabs[section]
