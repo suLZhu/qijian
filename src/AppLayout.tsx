@@ -49,7 +49,7 @@ type AppLayoutProps = {
   onViewChange?:(view:View)=>void
   renderTasks?:(person:string)=>ReactNode
   renderSystem?: () => ReactNode
-  renderMemorySpace?: (person:string,tab:MemorySpaceTab,openSettings:()=>void)=>ReactNode
+  renderMemorySpace?: (person:string,tab:MemorySpaceTab)=>ReactNode
   renderHearing?: (person:string,onUse:(text:string)=>void,onSendVoice:(file:File,text:string)=>Promise<boolean>,onOpenSettings?:()=>void)=>ReactNode
   renderImage?: (person:string,conversationId:string,initialPrompt:string,generationSignal:number,onComplete:()=>void)=>ReactNode
   onSendVoice?: (person:string,conversationId:string,file:File,text:string)=>Promise<boolean>
@@ -316,9 +316,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     return false
   } })
   useEffect(()=>pushBackHandler(()=>backState.current()),[])
-  const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? '小手机' : view==='memory-space' ? '记忆空间' : view==='album' ? '私人相册' :
+  const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? '小手机' : view==='memory-space' ? (memoryTab==='dream'?'夜梦回响':'记忆空间') : view==='album' ? '私人相册' :
     view === 'settings' ? (section || '设置') :
     view === 'theme' ? '主题中心' : displayName(person) + '的资料'
+  const phoneThemeStyle = {
+    ...props.assistantAppearanceStyle,
+    '--assistant-wallpaper': props.chatBackgroundUrl ? `url(${assetUrl(props.chatBackgroundUrl)})` : undefined,
+  } as CSSProperties
   return <div className="qj-preview" style={props.appearanceStyle}>
     <div className="qj-status" aria-hidden="true" />
     <header className="qj-topbar">
@@ -375,11 +379,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         </span>}
 
       </div>}
-      {view === 'phone' && <div className="assistant-theme-scope phone-theme-scope" data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={{...props.assistantAppearanceStyle,'--assistant-wallpaper':props.chatBackgroundUrl?`url(${assetUrl(props.chatBackgroundUrl)})`:undefined} as CSSProperties}><PhoneDesktop key={person} person={person} open={tab=>{if(tab==='album'){go('album');return}memorySpaceReturn.current='phone';setMemoryTab(tab);go('memory-space')}}/></div>}
+      {view === 'phone' && <div className="assistant-theme-scope phone-theme-scope" data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}><PhoneDesktop key={person} person={person} open={tab=>{if(tab==='album'){go('album');return}memorySpaceReturn.current='phone';setMemoryTab(tab);go('memory-space')}}/></div>}
       {view === 'album' && <PhotoAlbum key={person} person={person}/>}
-      {view === 'memory-space' && <Suspense fallback={<p role="status">正在加载记忆空间…</p>}>
-        {props.renderMemorySpace?.(person,memoryTab,()=>{go('settings');setSection('记忆管理')})}
-      </Suspense>}
+      {view === 'memory-space' && <div className="assistant-theme-scope phone-theme-scope memory-scene-theme-scope" data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
+        <Suspense fallback={<p role="status">正在加载记忆空间…</p>}>
+          {props.renderMemorySpace?.(person,memoryTab)}
+        </Suspense>
+      </div>}
       {view === 'settings' && <div className="qj-page qj-settings-page">
         <Suspense fallback={<p role="status">正在加载设置…</p>}>{section ? <>
           {

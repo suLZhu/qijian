@@ -4,16 +4,20 @@ export type LocalAuto = {
   minChars: number
   minDays: number
   autoConfirm: boolean
+  autoMerge: boolean
+  archiveAfterDays: number
   rules: string
   lastRunAt: string | null
   lastRun: { status?: string; finishedAt?: string; error?: string; scanned?: number; created?: number } | null
 }
 
+export type LocalOrganizeResult = { created:number; scanned:number; duplicate:number; merged:number; archived:number }
 export type LocalAutoStats = { pendingMessages: number; pendingChars: number; daysSinceLast: number }
 export type LocalTrigger = 'disabled' | 'no_new_messages' | 'messages' | 'chars' | 'days' | 'below_threshold'
 export type LocalProposal = { title: string; content: string; keywords: string; category: string }
 
 export const LOCAL_AUTO_KEY: string
+export const LOCAL_MEMORY_RULES_CHANGED: string
 export const DEFAULT_LOCAL_AUTO: LocalAuto
 export function normalizeLocalAuto(raw: unknown): LocalAuto
 export function readLocalAuto(person?: string): LocalAuto
@@ -29,6 +33,7 @@ export function tidyMemoryLibrary(input: {
   autoConfirm?: boolean
   rules?: string
 }): Promise<{ created: number; archived: number; scanned: number }>
+export function runLocalMemoryMaintenance(person:string, config:Partial<LocalAuto>, now?:number): Promise<{merged:number;archived:number}>
 export function runLocalOrganize(input: {
   person: string
   conversationId?: string
@@ -36,4 +41,4 @@ export function runLocalOrganize(input: {
   requestChat: (body: { stream: boolean; temperature: number; messages: {role: string; content: string}[] }) => Promise<Response>
   cfg: LocalAuto
   embedTarget?: { endpoint: string; apiKey: string; model: string } | null
-}): Promise<{ created: number; scanned: number; duplicate: number }>
+}): Promise<LocalOrganizeResult>

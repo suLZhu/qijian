@@ -12,8 +12,9 @@ import './MemoryPanel.css'
 import { isLocalMode } from './apiBase.mjs'
 import { SoftSelect } from './SoftSelect'
 import { MemoryGovernancePanel } from './MemoryGovernancePanel'
+import { MemoryAutoRules } from './MemoryAutoRules'
 import { saveAutoOrganize, runAutoOrganize, useAutoOrganize, type AutoOrganizeStatus } from './memoryGovernance'
-import { localTrigger, pendingStats, readLocalAuto, writeLocalAuto, type LocalAuto } from './memoryLocalOrganize.mjs'
+import { localTrigger, pendingStats, readLocalAuto, writeLocalAuto, type LocalAuto, type LocalOrganizeResult } from './memoryLocalOrganize.mjs'
 import { readMemoryModels, writeMemoryModels } from './memoryModels.mjs'
 
 const RUN_STATUS_TEXT: Record<string, string> = {
@@ -45,14 +46,14 @@ function pendingText(status: AutoOrganizeStatus): string {
 function AutoOrganizeCard({ person }: { person: string }) {
   const { status, error, loading, refresh, apply } = useAutoOrganize(person)
   // edited 为 null 时直接跟随服务端值；用户一动手就切到本地草稿，轮询不会覆盖。
-  type AutoDraft = { minMessages: string; minChars: string; minDays: string; autoConfirm: boolean; rules: string }
+  type AutoDraft = { minMessages: string; minChars: string; minDays: string; rules: string }
   const [edited, setEdited] = useState<AutoDraft | null>(null)
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState('')
   const [actionError, setActionError] = useState('')
   const shown: AutoDraft = edited ?? (status
-    ? { minMessages: String(status.minMessages), minChars: String(status.minChars), minDays: String(status.minDays), autoConfirm: status.autoConfirm, rules: status.rules }
-    : { minMessages: '', minChars: '', minDays: '', autoConfirm: true, rules: '' })
+    ? { minMessages: String(status.minMessages), minChars: String(status.minChars), minDays: String(status.minDays), rules: status.rules }
+    : { minMessages: '', minChars: '', minDays: '', rules: '' })
   const draftValid = [shown.minMessages, shown.minChars, shown.minDays].every(value => Number(value) >= 1)
 
   async function toggle() {
@@ -83,10 +84,9 @@ function AutoOrganizeCard({ person }: { person: string }) {
         minMessages: Math.round(Number(shown.minMessages)),
         minChars: Math.round(Number(shown.minChars)),
         minDays: Math.round(Number(shown.minDays)),
-        autoConfirm: shown.autoConfirm,
         rules: shown.rules,
       })
-      apply({ minMessages: saved.minMessages, minChars: saved.minChars, minDays: saved.minDays, autoConfirm: saved.autoConfirm, rules: saved.rules, lastRunAt: saved.lastRunAt })
+      apply({ minMessages: saved.minMessages, minChars: saved.minChars, minDays: saved.minDays, rules: saved.rules, lastRunAt: saved.lastRunAt })
       setEdited(null)
       setNotice('策略已保存，下一次扫描按新阈值判断。')
       await refresh()
@@ -101,7 +101,8 @@ function AutoOrganizeCard({ person }: { person: string }) {
     setNotice('')
     try {
       const result = await runAutoOrganize(person)
-      setNotice(`已开始整理：${result.messages ?? 0} 条对话、${result.chars ?? 0} 字，完成后候选会出现在下面。`)
+      setNotice(result.runId ? `已开始整理：${result.messages ?? 0} 条对话、${result.chars ?? 0} 字。`
+        : `已完成维护：合并 ${result.maintenance?.merged ?? 0} 条、归档 ${result.maintenance?.archived ?? 0} 条。`)
       await refresh()
     } catch (e) { setActionError(e instanceof Error ? e.message : '整理启动失败') }
     finally { setBusy('') }
@@ -147,19 +148,6 @@ function AutoOrganizeCard({ person }: { person: string }) {
         <span>每 N 天至少一次</span>
       </label>
     </div>
-
-    <label className="memory-auto-option">
-      <span className="memory-auto-option-text">
-        <b>整理后自动生效</b>
-        <small>整理后直接生效，仍可归档或拒绝。</small>
-      </span>
-      <span className="memory-auto-switch">
-        <span className="memory-auto-state">{shown.autoConfirm ? '已开启' : '已关闭'}</span>
-        <input type="checkbox" checked={shown.autoConfirm} disabled={!!busy}
-          onChange={e => setEdited({ ...shown, autoConfirm: e.target.checked })} aria-label="整理后自动生效" />
-
-      </span>
-    </label>
 
     <label className="memory-auto-rules">整理规则（可选）
       <textarea rows={2} maxLength={500} value={shown.rules} disabled={!!busy}
@@ -227,7 +215,7 @@ function MemoryModelCard({ person, options }: { person: string; options: { vendo
 function LocalAutoCard({ person, personMessages, onRun }: {
   person: string
   personMessages: unknown[]
-  onRun?: (cfg: LocalAuto) => Promise<{ created: number; scanned: number; duplicate: number }>
+  onRun?: (cfg: LocalAuto) => Promise<LocalOrganizeResult>
 }) {
   const [cfg, setCfg] = useState<LocalAuto>(() => readLocalAuto(person))
   const [busy, setBusy] = useState('')
@@ -242,11 +230,13 @@ function LocalAutoCard({ person, personMessages, onRun }: {
     if (!onRun || busy) return
     setBusy('run'); setError(''); setNotice('')
     try {
-      const result = await onRun(current)
+      const {autoConfirm,autoMerge,archiveAfterDays}=readLocalAuto(person)
+      const result = await onRun({...current,autoConfirm,autoMerge,archiveAfterDays})
       setCfg(readLocalAuto(person))
-      setNotice(result.scanned === 0
-        ? '上次整理之后没有新的对话。'
-        : `看了 ${result.scanned} 条对话，新增 ${result.created} 条记忆${result.duplicate ? `（${result.duplicate} 条重复已跳过）` : ''}。`)
+      const summary=result.scanned === 0 ? '上次整理之后没有新的对话。'
+        : `看了 ${result.scanned} 条对话，新增 ${result.created} 条记忆${result.duplicate ? `（${result.duplicate} 条重复已跳过）` : ''}。`
+      const maintained=[result.merged&&`合并 ${result.merged} 条`,result.archived&&`归档 ${result.archived} 条`].filter(Boolean).join('，')
+      setNotice(maintained ? summary+maintained+'。' : summary)
     } catch (e) { setError(e instanceof Error ? e.message : '整理失败') }
     finally { setBusy('') }
   }, [onRun, busy, person])
@@ -300,18 +290,6 @@ function LocalAutoCard({ person, personMessages, onRun }: {
       </label>
     </div>
 
-    <label className="memory-auto-option">
-      <span className="memory-auto-option-text">
-        <b>整理后自动生效</b>
-        <small>开启后记忆直接生效；关闭则需确认。</small>
-      </span>
-      <span className="memory-auto-switch">
-        <span className="memory-auto-state">{cfg.autoConfirm ? '已开启' : '已关闭'}</span>
-        <input type="checkbox" checked={cfg.autoConfirm} onChange={() => patch({ autoConfirm: !cfg.autoConfirm })} aria-label="整理后自动生效" />
-
-      </span>
-    </label>
-
     <label className="memory-auto-rules">整理规则（可选）
       <textarea rows={2} maxLength={500} value={cfg.rules} onChange={e => patch({ rules: e.target.value })}
         placeholder="例如：优先记录约定和偏好" />
@@ -327,7 +305,7 @@ function LocalAutoCard({ person, personMessages, onRun }: {
     </div>
 
     <div className="memory-auto-actions">
-      <button type="button" onClick={() => { writeLocalAuto(cfg,person); setCfg(readLocalAuto(person)); setNotice('策略已保存。') }}>{busy === 'save' ? '保存中…' : '保存策略'}</button>
+      <button type="button" onClick={() => { writeLocalAuto({enabled:cfg.enabled,minMessages:cfg.minMessages,minChars:cfg.minChars,minDays:cfg.minDays,rules:cfg.rules},person); setCfg(readLocalAuto(person)); setNotice('策略已保存。') }}>{busy === 'save' ? '保存中…' : '保存策略'}</button>
       <button type="button" className="memory-auto-run" onClick={() => void run(cfg)} disabled={!!busy || !onRun}>
         {busy === 'run' ? '整理中…' : '立即整理'}
       </button>
@@ -342,7 +320,7 @@ export function MemoryPanel({ person, personLabel, onJumpToSource, personMessage
   personMessages?: unknown[]
   sourceConversations?: MemorySourceConversation[]
   modelOptions?: { vendorId: string; model: string; label: string }[]
-  onRunOrganize?: (cfg: LocalAuto) => Promise<{ created: number; scanned: number; duplicate: number }>
+  onRunOrganize?: (cfg: LocalAuto) => Promise<LocalOrganizeResult>
   canRestoreFixed?: () => boolean
   onDream?: () => Promise<unknown>
   onTidyMemories?: (records: unknown[]) => Promise<{ created: number; archived: number; scanned: number }>
@@ -350,9 +328,9 @@ export function MemoryPanel({ person, personLabel, onJumpToSource, personMessage
   return <div className="memory-panel">
     <header className="memory-panel-head">
       <h3>{personLabel ? personLabel + ' 的记忆' : '记忆面板'}</h3>
-      <p>新记忆默认进入候选区；可设置自动生效、归档或拒绝。</p>
+      <p>可确认候选记忆，也可在这里设置 AI 自动整理规则。</p>
     </header>
-    <MemoryGovernancePanel person={person} onJumpToSource={onJumpToSource} onTidy={onTidyMemories} sourceConversations={sourceConversations} />
+    <MemoryGovernancePanel person={person} autoRules={<MemoryAutoRules key={person} person={person}/>} onJumpToSource={onJumpToSource} onTidy={onTidyMemories} sourceConversations={sourceConversations} />
     <details className="settings-form-details"><summary>整理配置</summary>
     {isLocalMode() && canRestoreFixed && <FixedMemoryPanel canRestore={canRestoreFixed}/>}
     {isLocalMode() && <DreamPanel person={person} conversations={sourceConversations} onRun={onDream}/>}

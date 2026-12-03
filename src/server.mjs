@@ -879,7 +879,7 @@ const apiServer = createServer(async (req, res) => {
       const body = await readBody(req)
       if (!isValidAssistantId(body.person)) return send(res, 400, { error: '无效人物' })
       const saved = saveAutoConfig(db, body.person, body)
-      return send(res, 200, { enabled: saved.enabled, minMessages: saved.minMessages, minChars: saved.minChars, minDays: saved.minDays, autoConfirm: saved.autoConfirm, rules: saved.rules, lastRunAt: saved.lastRunAt })
+      return send(res, 200, { enabled: saved.enabled, minMessages: saved.minMessages, minChars: saved.minChars, minDays: saved.minDays, autoConfirm: saved.autoConfirm, rules: saved.rules, autoMerge: saved.autoMerge, archiveAfterDays: saved.archiveAfterDays, lastRunAt: saved.lastRunAt })
     } catch (error) { return send(res, error.status || 400, { error: error.message || '保存失败' }) }
   }
   if (url.pathname === '/api/memory/auto-config/run' && req.method === 'POST') {
@@ -890,7 +890,7 @@ const apiServer = createServer(async (req, res) => {
         db, runner: agentRunner, bus: agentEvents, person: body.person,
         provider: providerFor(body.person), displayName: displayNameFor(body.person), force: true,
       })
-      if (result.ok) return send(res, 202, { ok: true, runId: result.runId, messages: result.totalMessages, chars: result.totalChars, reason: result.reason })
+      if (result.ok) return send(res, 202, { ok: true, runId: result.runId, messages: result.totalMessages, chars: result.totalChars, reason: result.reason, maintenance:result.maintenance })
       const errors = {
         running: '正在整理中，请稍后再试',
         no_provider: '请先给该助手配置模型（工作区 → 模型设置）',

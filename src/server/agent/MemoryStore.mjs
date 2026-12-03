@@ -21,6 +21,7 @@
 // indexed, so candidates and tombstones can never leak into a prompt.
 import { randomUUID } from 'node:crypto'
 import { encodeVector } from './memoryVectors.mjs'
+import { normalizeMemoryAutoRules, planMemoryMaintenance } from '../../memoryAutoRules.mjs'
 
 export const MEMORY_LIFECYCLES = ['candidate', 'active', 'archived', 'rejected']
 export const MEMORY_SCOPES = ['world', 'private', 'ops']
@@ -300,5 +301,27 @@ export function SQLiteMemoryProvider(db) {
     return hits
   }
 
-  return { get, list, transition, confirm: id => transition(id, 'active'), reject: id => transition(id, 'rejected'), archive: id => transition(id, 'archived'), propose, search, recordRecall, confirmRun }
+  function maintain(person, config, now = Date.now()) {
+    const rules = normalizeMemoryAutoRules(config)
+    if (!rules.autoMerge && !rules.archiveAfterDays) return { merged:0, archived:0 }
+    const rows = db.prepare(`SELECT r.*, h.last_recalled_at FROM memory_records r
+      LEFT JOIN (SELECT memory_id,MAX(injected_at) AS last_recalled_at FROM recall_ledger WHERE person=? GROUP BY memory_id) h ON h.memory_id=r.id
+      WHERE r.person=? AND r.lifecycle='active'`).all(person,person)
+      .map(row=>({...mapRecord(row),lastRecalledAt:row.last_recalled_at}))
+    const plan = planMemoryMaintenance(rows,person,rules,now)
+    // This legacy store has no revision/evidence relation table. Keep the
+    // full duplicate row and its source metadata under archived, not deleted.
+    db.exec('SAVEPOINT memory_auto_maintenance')
+    try {
+      for (const {sourceId} of plan.merge) transition(sourceId,'archived')
+      for (const id of plan.archive) transition(id,'archived')
+      db.exec('RELEASE memory_auto_maintenance')
+    } catch (error) {
+      db.exec('ROLLBACK TO memory_auto_maintenance; RELEASE memory_auto_maintenance')
+      throw error
+    }
+    return {merged:plan.merge.length, archived:plan.archive.length}
+  }
+
+  return { get, list, transition, maintain, confirm: id => transition(id, 'active'), reject: id => transition(id, 'rejected'), archive: id => transition(id, 'archived'), propose, search, recordRecall, confirmRun }
 }

@@ -377,3 +377,38 @@ test('12 整理规则原样进入提示词', () => {
   assert.match(prompt, /只记约定和偏好，不记寒暄/)
   assert.match(prompt, /用户写的整理规则/)
 })
+
+test('空闲调度按助手规则维护旧记录，不需要发模型请求',()=>{
+  const db=makeDb()
+  const store=SQLiteMemoryProvider(db)
+  const now=new Date(), old=new Date(now.getTime()-120*DAY).toISOString()
+  const add=(person,title,content,opts={})=>{
+    const {record}=store.propose({person,title,content,category:'偏好习惯',occurredAt:old,createdBy:'user',...opts})
+    db.prepare('UPDATE memory_records SET created_at=?,updated_at=? WHERE id=?').run(old,old,record.id)
+    return record.id
+  }
+  const canonical=add(PERSON,'first','用户喜欢茉莉花茶',{sourceConversationId:'first-evidence'})
+  const alias=add(PERSON,'alias','用户喜欢茉莉花茶。',{sourceConversationId:'second-evidence'})
+  const dormant=add(PERSON,'dormant','用户早睡')
+  const candidate=add(PERSON,'candidate','用户睡前阅读',{createdBy:'model'})
+  const recentlyRead=add(PERSON,'recent','用户早起')
+  const sibling=add(OTHER,'same','用户早睡')
+  const distinct=add(PERSON,'distinct','用户不喜欢茉莉花茶')
+  db.prepare('UPDATE memory_records SET updated_at=? WHERE id=?').run(now.toISOString(),distinct)
+  store.recordRecall({person:PERSON,conversationId:'current',memoryId:recentlyRead})
+  assert.equal(saveAutoConfig(db,PERSON,{autoMerge:true,archiveAfterDays:90,enabled:false}).archiveAfterDays,90)
+  const run=()=>tickMemoryAutoOrganize({db,now,runner:{start(){throw Error('no model needed')}}})
+  run()
+  assert.equal(store.get(dormant).lifecycle,'active','主开关关掉时不归档')
+  saveAutoConfig(db,PERSON,{enabled:true})
+  const result=run()
+  assert.deepEqual(result.skipped.find(row=>row.person===PERSON).maintenance,{merged:1,archived:1})
+  const resultPair=[store.get(alias),store.get(canonical)]
+  assert.deepEqual(resultPair.map(row=>row.lifecycle).sort(),['active','archived'])
+  assert.deepEqual(resultPair.map(row=>row.sourceConversationId).sort(),['first-evidence','second-evidence'])
+  assert.equal(store.get(dormant).lifecycle,'archived')
+  assert.equal(store.get(candidate).lifecycle,'candidate')
+  for(const id of [recentlyRead,sibling,distinct])assert.equal(store.get(id).lifecycle,'active')
+  assert.equal(readAutoConfig(db,OTHER).archiveAfterDays,0)
+  assert.equal(readAutoConfig(db,PERSON).lastRunAt,null,'无新对话不前移整理水位线')
+})

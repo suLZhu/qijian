@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="app"></div><pre id="result" style="white-space:pre-wrap;overflow-wrap:anywhere">RUNNING</pre><script type="module">
 import '/src/index.css';import React from 'react';import {createRoot} from 'react-dom/client';import App from '/src/App.tsx';
 const wait=ms=>new Promise(r=>setTimeout(r,ms)),q=s=>document.querySelector(s), find=(s,t)=>[...document.querySelectorAll(s)].find(x=>x.textContent.trim()===t);
 const eventually=async (read,label)=>{
@@ -63,20 +63,27 @@ try {
  q('.qj-topbar [aria-label=返回]').click();await wait(150);
  ;(await eventually(()=>find('.qj-row span','记忆管理'),'找不到记忆管理入口')).click();
  ;(await eventually(()=>find('summary','整理配置'),'找不到整理配置')).click();await wait(100);
- const memoryToggle=q('[aria-label="自动整理开关"]'), memoryConfirm=q('[aria-label="整理后自动生效"]');
- assertCheck(memoryToggle,'自动整理');assertCheck(memoryConfirm,'整理后自动生效');
- for(const input of [memoryToggle,memoryConfirm]){
-  const prev=input.checked;input.click();await wait(50);
-  if(input.checked===prev||input.previousElementSibling?.textContent!==(prev?'已关闭':'已开启'))throw Error('记忆设置状态没有随勾选更新');
- }
+ const memoryToggle=q('[aria-label="自动整理开关"]');
+ assertCheck(memoryToggle,'自动整理');
+ const wasEnabled=memoryToggle.checked;memoryToggle.click();await wait(50);
+ if(memoryToggle.checked===wasEnabled||memoryToggle.previousElementSibling?.textContent!==(wasEnabled?'已关闭':'已开启'))throw Error('记忆设置状态没有随勾选更新');
+ const disclosure=await eventually(()=>q('.memory-auto-rule-disclosure'),'找不到后台 AI 自动整理规则');
+ if(disclosure.open)throw Error('规则应当默认折叠');
+ disclosure.querySelector('summary').click();
+ const activeRule=await eventually(()=>q('[aria-label="整理出的新记忆直接生效"]'),'找不到新记忆处理策略');
+ assertCheck(activeRule,'整理出的新记忆直接生效');
+ const initialPolicy=activeRule.checked;activeRule.click();await wait(50);
+ if(activeRule.checked===initialPolicy)throw Error('无法切换新记忆处理策略');
+ ;(await eventually(()=>find('.memory-auto-rule-disclosure button','保存规则'),'找不到规则保存按钮')).click();
+ await wait(150);
  q('.qj-topbar [aria-label=返回]').click();await wait(100);
  q('[aria-label="主要导航"]').firstElementChild.click();await wait(120);
  ;(await eventually(()=>find('.qj-row span','小手机'),'找不到小手机入口')).click();
  ;(await eventually(()=>q('button[aria-label="记忆空间"]'),'找不到小手机记忆空间图标')).click();
- await eventually(()=>q('.memory-space'),'找不到记忆空间');
- if(q('.memory-space input[type=checkbox],.memory-space .settings-form-details'))throw Error('小手机记忆空间没有与设置分开');
- const diary=await eventually(()=>find('.memory-space-tabs button','记忆日记'),'找不到记忆日记');diary.click();await wait(80);
- if(diary.getAttribute('aria-pressed')!=='true')throw Error('记忆日记不可切换');
+ await eventually(()=>q('.memory-scene-theme-scope.assistant-theme-scope .phone-memory-entrance'),'找不到继承助手主题的记忆空间');
+ if(q('.memory-scene-theme-scope input[type=checkbox],.memory-scene-theme-scope .settings-form-details,.memory-space-tabs,.memory-space-status,.memory-emotion-filters'))throw Error('小手机记忆空间没有与设置分开');
+ const diary=await eventually(()=>q('.phone-memory-entry[data-scene="diary"]'),'找不到记忆日记');diary.click();
+ await eventually(()=>q('[data-memory-scene="diary"] .phone-memory-scene-empty'),'记忆日记或日记信笺没有出现');
  q('#result').textContent='PASS';root.unmount();
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>

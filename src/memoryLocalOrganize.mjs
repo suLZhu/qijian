@@ -4,8 +4,12 @@
 // 候选区（除非用户打开「整理后自动生效」）；同样的内容不会重复写入。
 import { apiFetch } from './apiBase.mjs'
 import { embedText } from './memoryModels.mjs'
+import { memoryTransaction } from './memoryDatabase.mjs'
+import { reviseMemory } from './memorySchema.mjs'
+import { normalizeMemoryAutoRules, planMemoryMaintenance } from './memoryAutoRules.mjs'
 
 export const LOCAL_AUTO_KEY = 'ai-home.memoryAuto'
+export const LOCAL_MEMORY_RULES_CHANGED = 'aihome:memory-auto-rules-changed'
 
 export const DEFAULT_LOCAL_AUTO = {
   enabled: true,
@@ -13,6 +17,8 @@ export const DEFAULT_LOCAL_AUTO = {
   minChars: 1200,
   minDays: 3,
   autoConfirm: true,
+  autoMerge: false,
+  archiveAfterDays: 0,
   rules: '',
   lastRunAt: null,
 }
@@ -29,6 +35,7 @@ export function normalizeLocalAuto(raw) {
     minChars: num(v.minChars, 100, 200000, DEFAULT_LOCAL_AUTO.minChars),
     minDays: num(v.minDays, 1, 365, DEFAULT_LOCAL_AUTO.minDays),
     autoConfirm: v.autoConfirm !== false,
+    ...normalizeMemoryAutoRules(v),
     rules: typeof v.rules === 'string' ? v.rules.slice(0, 500) : '',
     lastRunAt: typeof v.lastRunAt === 'string' && v.lastRunAt ? v.lastRunAt : null,
     lastRun: v.lastRun && typeof v.lastRun === 'object' ? v.lastRun : null,
@@ -41,7 +48,7 @@ export function readLocalAuto(person = '') {
   try {
     const own = localStorage.getItem(localAutoKey(person))
     const legacy = JSON.parse(own ?? localStorage.getItem(LOCAL_AUTO_KEY) ?? 'null')
-    return normalizeLocalAuto(person && own === null && legacy ? { ...legacy, lastRunAt: null, lastRun: null } : legacy)
+    return normalizeLocalAuto(person && own === null && legacy ? { ...legacy, autoMerge:false, archiveAfterDays:0, lastRunAt: null, lastRun: null } : legacy)
   } catch { return normalizeLocalAuto(null) }
 }
 
@@ -250,6 +257,39 @@ export async function tidyMemoryLibrary({ person, records, requestChat, autoConf
   return { created, archived, scanned: list.length }
 }
 
+function evidenceRefs(row) {
+  const sessionId=row.source?.sessionId || row.sourceConversationId
+  const ids=[row.source?.startMessageId,row.source?.endMessageId,...(row.sourceMessageIds || [])]
+  return [...(row.evidenceRefs || []),...(sessionId ? ids.filter(Boolean).map(id=>({sessionId,id})) : [])]
+}
+
+export async function runLocalMemoryMaintenance(person, config, now = Date.now()) {
+  const rules=normalizeMemoryAutoRules(config)
+  if (!person || (!rules.autoMerge && !rules.archiveAfterDays)) return {merged:0,archived:0}
+  return memoryTransaction(person,(rows,store)=>{
+    const plan=planMemoryMaintenance(rows,person,rules,now)
+    const current=new Map(rows.map(row=>[row.id,row]))
+    const at=new Date(now).toISOString()
+    for(const pair of plan.merge){
+      const target=current.get(pair.targetId),source=current.get(pair.sourceId)
+      const evidence=[...new Map([...evidenceRefs(target),...evidenceRefs(source)].map(ref=>[JSON.stringify([ref.sessionId,ref.id]),ref])).values()]
+      const evidenceMessageIds=[...new Set(evidence.map(ref=>ref.id))]
+      const merged={...target,updatedAt:at,evidenceRefs:evidence,evidenceMessageIds,history:[...target.history,
+        {state:target.currentState,reason:'auto-merge',changedAt:at,evidenceMessageIds}]}
+      current.set(target.id,merged)
+      store.put(merged)
+      store.put({...reviseMemory(source,{...source,lifecycle:'archived',tier:'archived',activityTier:'archived',
+        manualArchive:true,updatedAt:at},'auto-merged-into',at),supersededBy:target.id})
+    }
+    for(const id of plan.archive){
+      const record=current.get(id)
+      store.put(reviseMemory(record,{...record,lifecycle:'archived',tier:'archived',activityTier:'archived',
+        manualArchive:false,updatedAt:at},'auto-idle-archive',at))
+    }
+    return {merged:plan.merge.length,archived:plan.archive.length}
+  })
+}
+
 // embedTarget 有值时顺带算 embedding，聊天召回就能走语义相似度。
 export async function runLocalOrganize({ person, conversationId = '', messages, requestChat, cfg, embedTarget }) {
   if (typeof requestChat !== 'function') throw new Error('尚未配置记忆整理模型')
@@ -257,7 +297,7 @@ export async function runLocalOrganize({ person, conversationId = '', messages, 
   const list = (Array.isArray(messages) ? messages : []).filter(m => m && !m.nonFactual && (m.role === 'user' || m.role === 'assistant') && messageText(m))
   const since = cfg.lastRunAt ? new Date(cfg.lastRunAt).getTime() : 0
   const recent = list.filter(m => { const at = new Date(m.at || m.createdAt || 0).getTime() || 0; if (at > Date.now() + 60000) return false; if (!since) return true; return !!at && at > since }).slice(-60)
-  if (!recent.length) return { created: 0, scanned: 0, duplicate: 0 }
+  if (!recent.length) return { created: 0, scanned: 0, duplicate: 0, ...await runLocalMemoryMaintenance(person,cfg) }
 
   const suppliedMessages = []
   const transcriptLines = []
@@ -335,5 +375,5 @@ export async function runLocalOrganize({ person, conversationId = '', messages, 
   }
   const lastRunAt = startedAt
   writeLocalAuto({ lastRunAt, lastRun: { status: 'succeeded', finishedAt: new Date().toISOString(), error: '', scanned: recent.length, created, proposals: proposals.length, embedded } }, person)
-  return { created, scanned: recent.length, duplicate }
+  return { created, scanned: recent.length, duplicate, ...await runLocalMemoryMaintenance(person,cfg) }
 }

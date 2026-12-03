@@ -1,0 +1,87 @@
+<!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body>
+<div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {memoryTransaction} from '/src/memoryDatabase.mjs'
+import {normalizeMemory} from '/src/memorySchema.mjs'
+
+const person='assistant-yanweixi'
+const get=(selector, scope=document)=>scope.querySelector(selector)
+const byText=(selector,text,scope=document)=>[...scope.querySelectorAll(selector)].find(el=>el.textContent.trim()===text)
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function eventually(lookup,message){for(let i=0;i<60;i++){const value=await lookup();if(value)return value;await wait(50)}throw Error(message)}
+const click=async(lookup,message)=>(await eventually(()=>{const el=lookup();return el&&!el.disabled&&el},message)).click()
+const row=title=>[...document.querySelectorAll('.memory-record-row')].find(el=>get('.memory-record-summary b',el)?.textContent===title)
+const active='项目记忆：越窄越容易检查截断行为'.repeat(4)
+const noEmotion='未标注情绪'
+const candidate='副情绪候选'
+const action=(text)=>byText('[role=menuitem]',text)
+const status=(text)=>byText('[aria-label="记忆状态筛选"] button',text)
+const onDisk=async id=>(await memoryTransaction(person)).find(record=>record.id===id)
+
+try {
+ const now=new Date().toISOString()
+ const base={person,scope:'private',category:'项目进度',lifecycle:'active',content:'展开后才看见原始全文。',keywords:'上下文,回归',createdAt:now,updatedAt:now,createdBy:'user',recallCount:7,sourceMessageIds:[]}
+ await memoryTransaction(person,(_records,store)=>{
+  store.put(normalizeMemory({...base,id:'compact-primary',title:active,summary:'摘要保持在一行，不能挤掉菜单。'.repeat(12),sourceConversationId:'source-conversation',source:{sessionId:'source-conversation',coreQuote:'测试来源引文'},emotion:{primaryEmotion:'思念',emotionIntensity:2,innerPhrase:'想你'}}))
+  store.put(normalizeMemory({...base,id:'compact-secondary',title:candidate,lifecycle:'candidate',emotion:{primaryEmotion:'平淡',secondaryEmotion:'思念',emotionIntensity:1,innerPhrase:'如常'}}))
+  store.put(normalizeMemory({...base,id:'compact-none',title:noEmotion}))
+ })
+ const root=createRoot(get('#app'))
+ root.render(React.createElement(App))
+ await click(()=>get('[aria-label="主要导航"]')?.lastElementChild,'未加载主页')
+ await click(()=>byText('.qj-row span','记忆管理'),'未加载记忆管理')
+ const record=await eventually(()=>row(active),'默认未显示折叠记忆列表')
+ if(get('.memory-record-expanded',record)||get('details',record).open||get('.memory-record-menu',record))throw Error('默认不应铺开详情或操作')
+ if(get('summary',record).getBoundingClientRect().height>57)throw Error('默认摘要在窄屏超过两行')
+ const summary=get('.memory-record-summary',record)
+ const more=get('.memory-record-more',record)
+ if(summary.getBoundingClientRect().right>window.innerWidth||more.getBoundingClientRect().right>window.innerWidth)throw Error('摘要或菜单按钮溢出')
+ summary.click()
+ const expanded=await eventually(()=>get('.memory-record-expanded',record),'点击后未展开')
+ if(!expanded.textContent.includes('展开后才看见原始全文。')||!expanded.textContent.includes('关键词：上下文,回归')||!expanded.textContent.includes('被召回 7 次'))throw Error('展开丢失正文、关键词或召回统计')
+ await click(()=>byText('summary','来源原文',expanded),'缺少来源原文入口')
+ if(!expanded.innerText.includes('测试来源引文'))throw Error('来源原文未展示')
+ if(get('button',expanded)?.textContent.includes('设为常驻'))throw Error('展开区仍有常驻操作')
+ more.click()
+ await eventually(()=>get('.memory-record-menu',record),'右侧更多菜单未打开')
+ for(const name of ['设为常驻','归档','拒绝','移到回收站'])if(!action(name))throw Error('菜单缺少'+name)
+ if(document.activeElement!==action('设为常驻'))throw Error('菜单未把键盘焦点放到首项')
+ document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}))
+ if(document.activeElement!==action('归档'))throw Error('菜单不能用方向键切换')
+ document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))
+ await eventually(()=>!get('.memory-record-menu',record),'Esc 未关闭菜单')
+ if(document.activeElement!==more)throw Error('Esc 未将焦点还给按钮')
+ more.click()
+ await eventually(()=>get('.memory-record-menu',record),'菜单不能再次打开')
+ get('.memory-record-filters').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))
+ await eventually(()=>!get('.memory-record-menu',record),'点击外侧没有关闭')
+ more.click()
+ await click(()=>action('设为常驻'),'未找到常驻')
+ await eventually(async()=>(await onDisk('compact-primary'))?.activityTier==='pinned','常驻未写入本地记忆')
+ const emotion=await eventually(()=>get('button[aria-label="记忆情绪筛选"]'),'缺少情绪下拉')
+ emotion.click()
+ await click(()=>byText('[aria-label="记忆情绪筛选"] [role=option]','思念'),'缺少思念选项')
+ await eventually(()=>row(active)&&row(candidate)&&!row(noEmotion),'主/副情绪筛选不正确，或错误猜测未标注情绪')
+ emotion.click()
+ await click(()=>byText('[aria-label="记忆情绪筛选"] [role=option]','全部'),'缺少全部情绪选项')
+ await eventually(()=>row(noEmotion),'全部未恢复未标注记录')
+ more.click()
+ await click(()=>action('归档'),'归档不可用')
+ await eventually(async()=>(await onDisk('compact-primary'))?.lifecycle==='archived','归档未写入本地记忆')
+ await click(()=>get('.memory-record-more',row(active)),'归档后更多不可用')
+ await click(()=>action('移到回收站'),'移到回收站不可用')
+ await eventually(async()=>(await onDisk('compact-primary'))?.deletedAt,'回收站状态未写入本地记忆')
+ await click(()=>status('回收站'),'回收站筛选不可用')
+ await click(()=>row(active)&&get('.memory-record-more',row(active)),'回收站条目未显示')
+ if(!action('永久销毁'))throw Error('永久销毁入口丢失')
+ await click(()=>action('保留并恢复'),'恢复入口不可用')
+ await eventually(async()=>!(await onDisk('compact-primary'))?.deletedAt,'未从回收站恢复')
+ await eventually(()=>get('.memory-view-empty')?.textContent.includes('这个筛选下还没有记忆'),'复用原筛选空状态失败')
+ get('#result').textContent='PASS'
+ root.unmount()
+}catch(error){get('#result').textContent='FAIL '+(error.stack||error)}
+</script></body></html>

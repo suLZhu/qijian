@@ -15,6 +15,7 @@ import { createAgentRun } from './AgentRunStore.mjs'
 import { getPolicy } from './ToolPolicy.mjs'
 import { SQLiteMemoryProvider } from './MemoryStore.mjs'
 import { isValidAssistantId, toAssistantId } from '../identity.mjs'
+import { normalizeMemoryAutoRules } from '../../memoryAutoRules.mjs'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -26,7 +27,7 @@ export const AUTO_LIMITS = {
 }
 // autoConfirm：整理完直接把这一轮产出的候选转正（用户要求「不用自己逐条确认」）。
 // rules：用户写的整理规则，原样附在提示词里，用来约束「记什么 / 不记什么」。
-export const AUTO_DEFAULTS = { enabled: true, minMessages: 20, minChars: 4000, minDays: 3, autoConfirm: true, rules: '' }
+export const AUTO_DEFAULTS = { enabled: true, minMessages: 20, minChars: 4000, minDays: 3, autoConfirm: true, autoMerge: false, archiveAfterDays: 0, rules: '' }
 export const AUTO_RULES_MAX = 500
 
 // 单次整理最多提议几条。候选区是给用户看的，一次倒 20 条只会让人不想看。
@@ -43,13 +44,16 @@ export function initMemoryAutoOrganize(db) {
       person TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1,
       min_messages INTEGER NOT NULL DEFAULT 20, min_chars INTEGER NOT NULL DEFAULT 4000,
       min_days INTEGER NOT NULL DEFAULT 3, auto_confirm INTEGER NOT NULL DEFAULT 1,
-      rules TEXT NOT NULL DEFAULT '', last_run_at TEXT, updated_at TEXT NOT NULL
+      rules TEXT NOT NULL DEFAULT '', auto_merge INTEGER NOT NULL DEFAULT 0,
+      archive_after_days INTEGER NOT NULL DEFAULT 0, last_run_at TEXT, updated_at TEXT NOT NULL
     );
   `)
   // 旧库补列（幂等）：自动生效开关 + 用户整理规则。
   const columns = db.prepare('PRAGMA table_info(memory_auto_config)').all().map(row => row.name)
   if (!columns.includes('auto_confirm')) db.exec('ALTER TABLE memory_auto_config ADD COLUMN auto_confirm INTEGER NOT NULL DEFAULT 1')
   if (!columns.includes('rules')) db.exec("ALTER TABLE memory_auto_config ADD COLUMN rules TEXT NOT NULL DEFAULT ''")
+  if (!columns.includes('auto_merge')) db.exec('ALTER TABLE memory_auto_config ADD COLUMN auto_merge INTEGER NOT NULL DEFAULT 0')
+  if (!columns.includes('archive_after_days')) db.exec('ALTER TABLE memory_auto_config ADD COLUMN archive_after_days INTEGER NOT NULL DEFAULT 0')
 }
 
 function clampInt(value, [min, max], fallback) {
@@ -68,6 +72,7 @@ export function readAutoConfig(db, person) {
     minChars: clampInt(row?.min_chars, AUTO_LIMITS.minChars, AUTO_DEFAULTS.minChars),
     minDays: clampInt(row?.min_days, AUTO_LIMITS.minDays, AUTO_DEFAULTS.minDays),
     autoConfirm: row ? row.auto_confirm !== 0 : AUTO_DEFAULTS.autoConfirm,
+    ...normalizeMemoryAutoRules({autoMerge:row?.auto_merge===1,archiveAfterDays:row?.archive_after_days}),
     rules: String(row?.rules || '').trim().slice(0, AUTO_RULES_MAX),
     lastRunAt: row?.last_run_at || null,
     updatedAt: row?.updated_at || null,
@@ -86,13 +91,16 @@ export function saveAutoConfig(db, person, patch = {}) {
     : clampInt(patch.minDays, AUTO_LIMITS.minDays, current.minDays)
   const autoConfirm = patch.autoConfirm === undefined ? current.autoConfirm : patch.autoConfirm !== false
   const rules = patch.rules === undefined ? current.rules : String(patch.rules || '').trim().slice(0, AUTO_RULES_MAX)
+  const maintenance = normalizeMemoryAutoRules({
+    autoMerge:patch.autoMerge ?? current.autoMerge,archiveAfterDays:patch.archiveAfterDays ?? current.archiveAfterDays,
+  })
   const now = new Date().toISOString()
-  db.prepare(`INSERT INTO memory_auto_config (person,enabled,min_messages,min_chars,min_days,auto_confirm,rules,updated_at)
-    VALUES (?,?,?,?,?,?,?,?)
+  db.prepare(`INSERT INTO memory_auto_config (person,enabled,min_messages,min_chars,min_days,auto_confirm,rules,auto_merge,archive_after_days,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(person) DO UPDATE SET enabled=excluded.enabled, min_messages=excluded.min_messages,
       min_chars=excluded.min_chars, min_days=excluded.min_days, auto_confirm=excluded.auto_confirm,
-      rules=excluded.rules, updated_at=excluded.updated_at`)
-    .run(current.person, enabled ? 1 : 0, minMessages, minChars, minDays, autoConfirm ? 1 : 0, rules, now)
+      rules=excluded.rules, auto_merge=excluded.auto_merge, archive_after_days=excluded.archive_after_days, updated_at=excluded.updated_at`)
+    .run(current.person, enabled ? 1 : 0, minMessages, minChars, minDays, autoConfirm ? 1 : 0, rules, maintenance.autoMerge ? 1 : 0, maintenance.archiveAfterDays, now)
   return readAutoConfig(db, person)
 }
 
@@ -242,19 +250,22 @@ export function triggerAutoOrganize({ db, runner, bus, person, provider, display
   if (!isValidAssistantId(person)) return { ok: false, reason: 'invalid_person' }
   const running = runningAutoRun(db, person)
   if (running) return { ok: false, reason: 'running', runId: running.id }
+  const config = readAutoConfig(db, person)
+  const maintenance = config.enabled || force ? SQLiteMemoryProvider(db).maintain(person,config,now.getTime()) : {merged:0,archived:0}
+  const maintained = maintenance.merged || maintenance.archived
+  const skip = reason => maintained ? {ok:true,reason,maintenance} : {ok:false,reason}
   // memory_add 需要自动执行：deny 时整理没有意义；ask 会让后台运行卡在审批上
   // 直到超时，所以两者都在派发前拦下，让用户先去改策略。
   const policy = getPolicy(db, person, 'memory_add')
-  if (policy === 'deny') return { ok: false, reason: 'policy_denied' }
-  if (policy === 'ask') return { ok: false, reason: 'policy_ask' }
-  if (!providerReady(provider)) return { ok: false, reason: 'no_provider' }
+  if (policy === 'deny') return skip('policy_denied')
+  if (policy === 'ask') return skip('policy_ask')
+  if (!providerReady(provider)) return skip('no_provider')
 
-  const config = readAutoConfig(db, person)
   const source = material || collectNewMaterialFromState(state || readSnapshot(db), person, { since: config.lastRunAt || '' })
-  if (!source.totalMessages) return { ok: false, reason: 'no_new_messages' }
+  if (!source.totalMessages) return skip('no_new_messages')
   const decision = decideAutoOrganize({ config, material: source, now })
   if (!force && !decision.trigger) {
-    return { ok: false, reason: decision.reason, days: decision.days, totalMessages: source.totalMessages, totalChars: source.totalChars }
+    return { ...skip(decision.reason), days: decision.days, totalMessages: source.totalMessages, totalChars: source.totalChars }
   }
 
   const prompt = buildAutoOrganizePrompt(displayName || person, source, config.rules)
@@ -268,7 +279,12 @@ export function triggerAutoOrganize({ db, runner, bus, person, provider, display
       // 自动生效：只转正这一轮 run 产出的候选；聊天里同时提议的记忆不受影响。
       if (!config.autoConfirm || !finished || finished.status !== 'succeeded') return
       try {
-        const count = SQLiteMemoryProvider(db).confirmRun(run.id)
+        const store = SQLiteMemoryProvider(db)
+        const count = store.confirmRun(run.id)
+        if (count) {
+          const latest = readAutoConfig(db, person)
+          if (latest.autoMerge) store.maintain(person,{autoMerge:true})
+        }
         if (count) bus?.publish({ type: 'memory_auto_confirmed', person, runId: run.id, count })
       } catch (error) { console.error('[memory-auto] auto-confirm failed', error.message) }
     }).catch(error => console.error('[memory-auto] run failed', run.id, error?.message || error))
@@ -279,6 +295,7 @@ export function triggerAutoOrganize({ db, runner, bus, person, provider, display
   return {
     ok: true,
     runId: run.id,
+    ...(maintained ? {maintenance} : {}),
     reason: force ? 'manual' : decision.reason,
     totalMessages: source.totalMessages,
     totalChars: source.totalChars,
@@ -298,8 +315,8 @@ export function tickMemoryAutoOrganize({ db, runner, bus, providerFor, displayNa
       displayName: typeof displayNameFor === 'function' ? displayNameFor(person) : '',
       state, now,
     })
-    if (result.ok) summary.dispatched.push({ person, runId: result.runId, reason: result.reason, messages: result.totalMessages })
-    else summary.skipped.push({ person, reason: result.reason, days: result.days })
+    if (result.ok && result.runId) summary.dispatched.push({ person, runId: result.runId, reason: result.reason, messages: result.totalMessages })
+    else summary.skipped.push({ person, reason: result.reason, days: result.days, ...(result.maintenance ? {maintenance:result.maintenance} : {}) })
   }
   return summary
 }

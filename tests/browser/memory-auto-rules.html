@@ -1,0 +1,61 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {memoryTransaction} from '/src/memoryDatabase.mjs'
+import {normalizeMemory} from '/src/memorySchema.mjs'
+import {readLocalAuto} from '/src/memoryLocalOrganize.mjs'
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+const q=selector=>document.querySelector(selector)
+const text=(selector,value)=>[...document.querySelectorAll(selector)].find(el=>el.textContent.trim()===value)
+const until=async(read,reason)=>{
+  for(let i=0;i<120;i++){const result=await read();if(result)return result;await wait(50)}
+  throw Error(reason)
+}
+const owner='assistant-yanweixi', sibling='assistant-yanshuo'
+const old=new Date(Date.now()-120*86400000).toISOString()
+const make=(person,id,content,extra={})=>normalizeMemory({
+  id,person,scope:'private',title:id,content,lifecycle:'active',category:'偏好习惯',keywords:'',
+  createdBy:'model',createdAt:old,updatedAt:old,occurredAt:old,...extra,
+})
+const root=createRoot(q('#app'))
+try{
+  localStorage.clear()
+  await memoryTransaction(undefined,(_rows,store)=>{
+    store.put(make(owner,'fixture-inactive','用户喜欢清晨跑步'))
+    store.put(make(owner,'fixture-keep','用户喜欢茉莉花茶',{createdBy:'user'}))
+    store.put(make(owner,'fixture-merge','用户喜欢茉莉花茶。'))
+    store.put(make(owner,'fixture-pinned','用户睡觉前关灯',{tier:'pinned'}))
+    store.put(make(sibling,'fixture-sibling','用户喜欢清晨跑步'))
+  })
+  root.render(React.createElement(App))
+  ;(await until(()=>q('[aria-label="主要导航"]')?.lastElementChild,'未启动栖间')).click()
+  ;(await until(()=>text('.qj-row span','记忆管理'),'找不到记忆管理')).click()
+  const rules=await until(()=>q('.memory-auto-rule-disclosure'),'记忆治理区缺少规则')
+  if(rules.open)throw Error('规则应当默认折叠')
+  if((await memoryTransaction(owner)).find(row=>row.id==='fixture-inactive').lifecycle!=='active')throw Error('未开启规则就归档了旧记忆')
+  rules.querySelector('summary').click()
+  const option=value=>[...rules.querySelectorAll('label')].find(el=>el.querySelector('b')?.textContent===value)?.querySelector('input')
+  ;(await until(()=>option('整理出的新记忆直接生效'),'缺少候选策略')).click()
+  await wait(50)
+  option('相似记忆自动合并').click()
+  await wait(50)
+  option('长期未唤醒自动归档').click()
+  await wait(50)
+  if (rules.querySelector('input[type=number]')?.value !== '90') throw Error('未提示默认归档天数')
+  ;(await until(()=>text('.memory-auto-rule-footer button:not(:disabled)','保存规则'),'缺少可用保存按钮')).click()
+  await until(()=>q('.memory-auto-rule-footer [role=status]')?.textContent==='整理规则已保存','保存规则失败：'+(rules.querySelector('[role=alert]')?.textContent||rules.innerText))
+  const cfg=readLocalAuto(owner)
+  if(cfg.autoConfirm||!cfg.autoMerge||cfg.archiveAfterDays!==90)throw Error('规则没有按助手保存：'+JSON.stringify(cfg)+' keys '+Object.keys(localStorage).filter(key=>key.startsWith('ai-home.memoryAuto')).join(','))
+  const archive=await until(async()=>{
+    const rows=await memoryTransaction(owner)
+    return rows.find(row=>row.id==='fixture-inactive'&&row.lifecycle==='archived')&&rows
+  },'未在无新消息时运行真实本地维护')
+  if(archive.find(row=>row.id==='fixture-merge').supersededBy!=='fixture-keep')throw Error('近似条目没有安全合并')
+  if(archive.find(row=>row.id==='fixture-pinned').lifecycle!=='active')throw Error('归档误伤了置顶记忆')
+  if((await memoryTransaction(sibling)).find(row=>row.id==='fixture-sibling').lifecycle!=='active')throw Error('规则串到了另一个助手')
+  q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount()}
+</script></body></html>

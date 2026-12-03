@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>栖间 · 小手机记忆场景测试</title>
+<body><pre id="result">RUNNING</pre><iframe id="qijian" title="栖间" style="width:393px;height:852px;border:0"></iframe>
+<script type="module">
+import {restoreLocalMemories} from '/src/memoryDatabase.mjs'
+import {restoreDreamData} from '/src/dreamStore.mjs'
+
+const frame=document.querySelector('#qijian')
+const person='assistant-yanweixi',evidenceMessageIds=['seed-chat']
+const when=Date.now(),today=new Date(when).toISOString(),lastNight=new Date(when-36000000).toISOString()
+const record=(id,title,content,primaryEmotion,emotionIntensity,extra={})=>({
+  id,person,title,content,summary:content,lifecycle:'active',scope:'private',category:'人物关系',
+  createdBy:'user',createdAt:today,updatedAt:today,occurredAt:today,recallCount:0,keywords:'',
+  sourceConversationId:'scenes-fixture',sourceMessageIds:evidenceMessageIds,
+  emotion:{primaryEmotion,emotionIntensity,innerPhrase:'随身短笺'},...extra,
+})
+const records=[
+  record('harbor-light','港口灯','第一场海风吹过栏杆。','雀跃',5,{tier:'pinned',activityTier:'pinned',
+    source:{sessionId:'scenes-fixture',startMessageId:'seed-chat',endMessageId:'seed-chat',occurredAt:today,coreQuote:'我们一起去港口看灯。'}}),
+  record('folded-map','折好的地图','把地图夹回日记。','平淡',1,{occurredAt:lastNight,recallCount:1,sourceMessageIds:['different']}),
+]
+const scope={workspaceId:'local',userId:'local',assistantId:person,personaVersion:'1'}
+const trait=(id,subject,statement)=>({...scope,id,subject,statement,status:'confirmed',kind:'fixture',trigger:'港口',
+  evidence:[{sessionId:'scenes-fixture',id:'seed-chat',role:'user'}],evidenceMessageIds,updatedAt:when})
+const dreams={dreamNotes:[
+  {...scope,id:'dream-paper-boat',createdAt:when,nonFactual:true,summary:'纸船靠近窗台',monologue:'我把纸船放在窗边。月亮照在纸船的折痕上。',
+    relations:[{id:'r',sourceId:'harbor-light',targetId:'same-visit',decision:'link',evidenceMessageIds}]},
+  {...scope,id:'dream-tide',createdAt:when-86400000,nonFactual:true,summary:'潮声是一封信',monologue:'我在海边等潮水。一封写给远处的信，随着潮水回来。'},
+],userProfiles:[trait('memory-user','user','你留恋海边的路。')],assistantProfiles:[trait('memory-assistant','assistant','助手愿意把一起走过的路记下来。')],
+  procedures:[trait('memory-relationship','relationship','走到港口时习惯肩并肩停一会。')]}
+
+const timeout=7000
+const wait=async(fn,message)=>{
+  const end=performance.now()+timeout
+  while(performance.now()<end){
+    const value=fn()
+    if(value)return value
+    await new Promise(resolve=>setTimeout(resolve,25))
+  }
+  throw Error(message||'等待场景超时')
+}
+const check=(condition,message)=>{if(!condition)throw Error(message)}
+const within=()=>frame.contentDocument
+const find=(selector)=>within()?.querySelector(selector)
+const open=(selector)=>wait(()=>find(selector),selector).then(element=>element.click())
+const mentions=(selector,text)=>wait(()=>find(selector)?.textContent.includes(text),selector+' 未显示 '+text)
+const scene=id=>open('.phone-memory-entry[data-scene="'+id+'"]')
+const back=()=>open('.phone-memory-back')
+const flip=(direction)=>open('.phone-memory-pager button[aria-label="'+direction+'页"]')
+const pane=id=>'[data-memory-scene="'+id+'"]'
+const blank=id=>pane(id)+' .phone-memory-scene-empty'
+const textButton=async(selector,label)=>(await wait(()=>[...within().querySelectorAll(selector)].find(el=>el.textContent.trim()===label),label)).click()
+
+try{
+  await restoreLocalMemories(JSON.stringify(records))
+  await restoreDreamData(dreams)
+  localStorage.setItem('ai-home.conversations',JSON.stringify({[person]:[{id:'scenes-fixture',title:'港口见',messages:[
+    {id:'seed-chat',role:'user',content:'我们一起去港口看灯。',at:today},
+  ]}]}))
+  frame.src='/'
+  await wait(()=>find('.qj-home-chat-entry'))
+  await textButton('.qj-bottom button','小手机')
+  await open('.phone-app-icon[aria-label="记忆空间"]')
+  const entrance=await wait(()=>find('.phone-memory-entrance'))
+  check(entrance.querySelectorAll('.phone-memory-entry').length===3&&!entrance.querySelector('[data-scene="dream"]'),'记忆空间应只有星空、花园、日记；夜梦走独立入口')
+  check(!find('.memory-space-tabs,.memory-space-status,.memory-emotion-filters,.memory-river,.memory-profile,[role=tablist]'),'小手机仍展示管理分区')
+  await scene('stars')
+  const bright=await wait(()=>find('.phone-memory-star[data-emotion="雀跃"]'))
+  const calm=await wait(()=>find('.phone-memory-star[data-emotion="平淡"]'))
+  check(parseFloat(bright.style.getPropertyValue('--star-size'))>parseFloat(calm.style.getPropertyValue('--star-size')),'星光大小未关联情绪强度')
+  check(parseFloat(bright.style.getPropertyValue('--star-light'))>parseFloat(calm.style.getPropertyValue('--star-light')),'星光亮度未关联情绪强度')
+  bright.click()
+  await mentions('dialog[open]','第一场海风吹过栏杆。')
+  await open('dialog[open] button[aria-label="关闭记忆卡片"]')
+  await back()
+  await wait(()=>within().activeElement?.matches('.phone-memory-entry[data-scene="stars"]'))
+  await scene('garden')
+  const bloom=await wait(()=>find('.phone-memory-plant[data-growth=bloom]'))
+  check(find('.phone-memory-plant[data-growth=sprout]'),'缺少不同成长状态的花植')
+  bloom.click()
+  await mentions('dialog[open]','走到港口时习惯肩并肩停一会。')
+  await mentions('dialog[open]','我们一起去港口看灯。')
+  await open('dialog[open] button[aria-label="关闭记忆卡片"]')
+  await back()
+  await scene('diary')
+  await mentions(pane('diary'),'港口灯')
+  await flip('下一')
+  await mentions(pane('diary'),'折好的地图')
+  await flip('下一')
+  await mentions(pane('diary'),'你留恋海边的路。')
+  await mentions(pane('diary'),'助手愿意把一起走过的路记下来。')
+  await flip('上一')
+  await mentions(pane('diary'),'折好的地图')
+  await back()
+  await open('.qj-topbar button[aria-label="返回"]')
+  await open('.phone-app-icon[aria-label="夜梦回响"]')
+  await mentions(pane('dream'),'纸船靠近窗台')
+  await mentions(pane('dream'),'雀跃 · 梦境')
+  check(find(pane('dream')+' time[datetime]'),'梦记没有日期标记')
+  await open(pane('dream')+' button[aria-expanded="false"]')
+  await mentions('.phone-memory-letter-text','月亮照在纸船的折痕上。')
+  await flip('下一')
+  await mentions(pane('dream'),'潮声是一封信')
+  check(!find('.phone-memory-letter-text'),'翻页后不该继续展开上一封梦笺')
+  await flip('上一')
+  await mentions(pane('dream'),'纸船靠近窗台')
+  await open('.qj-topbar button[aria-label="返回"]')
+  await open('.phone-app-icon[aria-label="记忆空间"]')
+  await open('.qj-chat-switch button[aria-pressed="false"]')
+  await wait(()=>find('.phone-memory-entrance'))
+  for(const id of ['stars','garden','diary']){
+    await scene(id)
+    const illustration=await wait(()=>find(blank(id)),id+' 未显示空白插画')
+    check(illustration.textContent.trim()===''&&illustration.querySelector('.phone-memory-art'),'空场景必须是插画，而非文本空状态')
+    check(!find('dialog,.phone-memory-star,.phone-memory-plant,.phone-memory-letter-text'),'助手切换后串入了记忆')
+    await back()
+  }
+  await open('.qj-topbar button[aria-label="返回"]')
+  await open('.phone-app-icon[aria-label="夜梦回响"]')
+  await wait(()=>find(blank('dream')))
+  check(!find('.phone-memory-back'),'独立夜梦入口不应返回记忆场景索引')
+  await open('.qj-topbar button[aria-label="返回"]')
+  await wait(()=>find('.phone-app-icon[aria-label="记忆空间"]'))
+  document.querySelector('#result').textContent='PASS'
+}catch(error){
+  document.querySelector('#result').textContent='FAIL '+(error.stack||error)
+}
+</script></body></html>

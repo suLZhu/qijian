@@ -161,6 +161,8 @@ export type AutoOrganizeStatus = {
   minDays: number
   // 整理完是否把这一轮候选直接转正；rules 是用户写的整理规则，原样进提示词。
   autoConfirm: boolean
+  autoMerge?: boolean
+  archiveAfterDays?: number
   rules: string
   lastRunAt: string | null
   pendingMessages: number
@@ -175,9 +177,9 @@ export function fetchAutoOrganize(person: string) {
   return request<AutoOrganizeStatus>('/api/memory/auto-config?person=' + encodeURIComponent(person))
 }
 
-export function saveAutoOrganize(person: string, patch: { enabled?: boolean; minMessages?: number; minChars?: number; minDays?: number; autoConfirm?: boolean; rules?: string }) {
+export function saveAutoOrganize(person: string, patch: { enabled?: boolean; minMessages?: number; minChars?: number; minDays?: number; autoConfirm?: boolean; autoMerge?: boolean; archiveAfterDays?: number; rules?: string }) {
   // PUT 只回显策略字段（不重新统计待整理量），保存后用 apply() 合并回状态。
-  return request<Pick<AutoOrganizeStatus, 'enabled' | 'minMessages' | 'minChars' | 'minDays' | 'autoConfirm' | 'rules' | 'lastRunAt'>>('/api/memory/auto-config', {
+  return request<Pick<AutoOrganizeStatus, 'enabled' | 'minMessages' | 'minChars' | 'minDays' | 'autoConfirm' | 'autoMerge' | 'archiveAfterDays' | 'rules' | 'lastRunAt'>>('/api/memory/auto-config', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ person, ...patch }),
@@ -185,7 +187,7 @@ export function saveAutoOrganize(person: string, patch: { enabled?: boolean; min
 }
 
 export function runAutoOrganize(person: string) {
-  return request<{ ok: boolean; runId?: string; messages?: number; chars?: number }>('/api/memory/auto-config/run', {
+  return request<{ ok: boolean; runId?: string; messages?: number; chars?: number; maintenance?: { merged:number; archived:number } }>('/api/memory/auto-config/run', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ person }),

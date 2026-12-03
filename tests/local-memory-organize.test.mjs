@@ -102,3 +102,61 @@ test('原文来源批次只记录实际送入整理模型的消息', async () =>
   assert.ok(records[0].sourceMessageIds.length < batch.length)
   assert.deepEqual(records[0].sourceMessageIds, batch.filter((_, index)=>prompt.includes('消息编号'+index+'：')).map(message=>message.id))
 })
+
+test('自动规则：候选策略保存后驱动提炼结果，另一个助手仍按原默认策略', async () => {
+  const person='local-rule-candidate'
+  writeLocalAuto({autoConfirm:false,autoMerge:true,archiveAfterDays:90},person)
+  await runLocalOrganize({person,cfg:readLocalAuto(person),messages,requestChat:reply(proposal)})
+  const {records}=await (await localHandle('/api/memory/records?person='+person)).json()
+  assert.equal(records[0].lifecycle,'candidate')
+  assert.equal(readLocalAuto('local-rule-other').autoConfirm,true)
+  assert.equal(readLocalAuto('local-rule-other').autoMerge,false)
+  assert.equal(readLocalAuto('local-rule-other').archiveAfterDays,0)
+})
+
+test('本机静默维护保留来源和历史，不合并冲突事实，不归档置顶、候选或近期召回',async()=>{
+  const {memoryTransaction}=await import('../src/memoryDatabase.mjs')
+  const {normalizeMemory}=await import('../src/memorySchema.mjs')
+  const {runLocalMemoryMaintenance}=await import('../src/memoryLocalOrganize.mjs')
+  const now=Date.now(), ago=days=>new Date(now-days*86400000).toISOString()
+  const person='local-rule-maintenance',other='local-rule-owner-isolated'
+  function row(owner,id,content,patch={}){
+    return normalizeMemory({
+      id,person:owner,title:id,content,keywords:'',scope:'private',category:'偏好习惯',createdBy:'model',
+      lifecycle:'active',createdAt:ago(120),updatedAt:ago(120),occurredAt:ago(120),
+      sourceConversationId:'main-source', sourceMessageIds:['evidence-reply'], ...patch,
+    })
+  }
+  const seed=[
+    row(person,'canonical','用户喜欢茉莉花茶',{createdBy:'user'}),
+    row(person,'wrapper','用户表示：喜欢茉莉花茶。'),
+    row(person,'duplicate-other-session','用户喜欢茉莉花茶。',{sourceConversationId:'second-source'}),
+    row(person,'contradiction','用户不喜欢茉莉花茶',{updatedAt:ago(1)}),
+    row(person,'pinned','用户喜欢茉莉花茶',{tier:'pinned'}),
+    row(person,'candidate','用户喜欢茉莉花茶',{lifecycle:'candidate'}),
+    row(person,'deleted','用户喜欢茉莉花茶',{deletedAt:ago(50)}),
+    row(person,'dormant','用户睡前关灯'),
+    row(person,'recent','用户早晨写日记',{lastRecalledAt:ago(2),recallCount:1}),
+    row(other,'other','用户睡前关灯')
+  ]
+  await memoryTransaction(undefined,(_rows,table)=>{for(const item of seed)table.put(item)})
+  assert.deepEqual(await runLocalMemoryMaintenance(person,readLocalAuto(person),now),{merged:0,archived:0})
+  writeLocalAuto({autoMerge:true,archiveAfterDays:90},person)
+  // Even without a new dialog or a model response, the existing organizer runs maintenance.
+  const result=await runLocalOrganize({person,cfg:readLocalAuto(person),messages:[],requestChat:()=>{throw Error('must not call model')}})
+  assert.equal(result.scanned,0)
+  assert.equal(result.merged,2)
+  assert.equal(result.archived,1)
+  const byId=new Map((await memoryTransaction(person)).map(r=>[r.id,r]))
+  assert.equal(byId.get('canonical').lifecycle,'active')
+  assert.deepEqual(byId.get('canonical').evidenceRefs.map(ref=>ref.sessionId).sort(),['main-source','second-source'])
+  assert.equal(byId.get('canonical').history.at(-1).reason,'auto-merge')
+  assert.equal(byId.get('duplicate-other-session').source.sessionId,'second-source')
+  assert.equal(byId.get('duplicate-other-session').supersededBy,'canonical')
+  assert.equal(byId.get('dormant').lifecycle,'archived')
+  assert.equal(byId.get('dormant').history.at(-1).reason,'auto-idle-archive')
+  for(const id of ['contradiction','pinned','deleted','recent'])assert.equal(byId.get(id).lifecycle,'active',id)
+  assert.equal(byId.get('candidate').lifecycle,'candidate')
+  assert.equal((await memoryTransaction(other))[0].lifecycle,'active')
+  assert.deepEqual(await runLocalMemoryMaintenance(person,readLocalAuto(person),now),{merged:0,archived:0})
+})

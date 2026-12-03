@@ -36,7 +36,7 @@ const ToolDashboard = lazy(() => import('./ToolDashboard').then(module => ({ def
 const MemorySpace = lazy(() => import('./MemorySpace').then(module => ({ default: module.MemorySpace })))
 const MemoryPanel = lazy(() => import('./MemoryPanel').then(module => ({ default: module.MemoryPanel })))
 import { readMemoryModels, embeddingTarget, embedText, cosine, type MemoryModelSlot } from './memoryModels.mjs'
-import { runLocalOrganize, tidyMemoryLibrary, readLocalAuto } from './memoryLocalOrganize.mjs'
+import { LOCAL_MEMORY_RULES_CHANGED, runLocalMemoryMaintenance, runLocalOrganize, tidyMemoryLibrary, readLocalAuto } from './memoryLocalOrganize.mjs'
 import { observeAuxiliaryRequest } from './auxiliaryModel.mjs'
 import { savePreUpdateBackup } from './backupService.mjs'
 import { selectMemoryRecall } from './memoryRecall.mjs'
@@ -1287,6 +1287,25 @@ export default function App() {
   //   消息删除后天然无处可写，绝不会删除后又重新出现。
   const sendAbortRef = useRef<Record<string,{ id: string; controller: AbortController }>>({})
   const dreamTick = useRef<()=>Promise<void>>(async()=>{})
+  const localMaintenanceAt=useRef(new Map<string,number>())
+  const localMaintenanceInFlight=useRef(new Map<string,Promise<void>>())
+  const maintainLocalMemoryIfDue=useCallback(async(owner:string,force=false)=>{
+    if(!isLocalMode()||!assistantsRef.current.some(assistant=>assistant.id===owner))return
+    if(force)localMaintenanceAt.current.delete(owner)
+    const pending=localMaintenanceInFlight.current.get(owner)
+    if(pending){if(!force)return;await pending}
+    if(Object.keys(sendAbortRef.current).some(key=>key.startsWith('['+JSON.stringify(owner)+',')))return
+    const now=Date.now()
+    if(now-(localMaintenanceAt.current.get(owner)||0)<300000)return
+    const config=readLocalAuto(owner)
+    if(!config.enabled||(!config.autoMerge&&!config.archiveAfterDays))return
+    localMaintenanceAt.current.set(owner,now)
+    const job=runLocalMemoryMaintenance(owner,config,now).then(()=>{},error=>{
+      console.warn('[memory-auto] local maintenance failed',error)
+    }).finally(()=>{localMaintenanceInFlight.current.delete(owner)})
+    localMaintenanceInFlight.current.set(owner,job)
+    await job
+  },[])
   const lastDreamActivity = useRef<Record<string,number>>({})
   const dreamActive = useRef(new Set<string>())
   useEffect(()=>{
@@ -1301,14 +1320,17 @@ export default function App() {
     const timer=window.setInterval(run,30000)
     window.addEventListener('online',run)
     document.addEventListener('visibilitychange',run)
+    const onRulesChanged=(event:Event)=>void maintainLocalMemoryIfDue((event as CustomEvent<string>).detail,true)
+    window.addEventListener(LOCAL_MEMORY_RULES_CHANGED,onRulesChanged)
     run()
-    return ()=>{window.clearInterval(timer);window.removeEventListener('online',run);document.removeEventListener('visibilitychange',run)}
-  },[])
+    return ()=>{window.clearInterval(timer);window.removeEventListener('online',run);document.removeEventListener('visibilitychange',run);window.removeEventListener(LOCAL_MEMORY_RULES_CHANGED,onRulesChanged)}
+  },[maintainLocalMemoryIfDue])
   useEffect(()=>{
     dreamTick.current=async()=>{
       for (const assistant of assistants) {
         if (!isLocalMode()) return
         if (Object.keys(sendAbortRef.current).some(key=>key.startsWith('['+JSON.stringify(assistant.id)+','))) continue
+        await maintainLocalMemoryIfDue(assistant.id)
         await runAssistantDream(assistant.id,false)
       }
     }
@@ -2610,9 +2632,7 @@ export default function App() {
       if(section==='请求诊断') return <><RequestDiagnostics person={target}/><WebCacheSettings/></>
       return null
     }}
-    renderMemorySpace={(target,tab,openSettings)=><MemorySpace key={target+':'+tab} person={target} initialTab={tab} conversations={conversations[target]||[]}
-      onDream={()=>runAssistantDream(target)} openSettings={openSettings}
-      canRestore={()=>isLocalMode() && !Object.keys(sendAbortRef.current).length && !dreamActive.current.size && !pendingEmotions.current.size}/>}
+    renderMemorySpace={(target,tab)=><MemorySpace key={target+':'+tab} person={target} initialTab={tab} conversations={conversations[target]||[]}/>}
     renderProfile={target=> <AssistantProfile key={target} person={target} displayName={displayName} setAssistants={setAssistants} characters={characters} setCharacters={setCharacters} userSettings={userSettings} setUserSettings={setUserSettings}/>}
     renderBackup={()=> <BackupCenter people={assistants.map(a=>a.id)} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles}/>}
     renderResource={kind=> <ResourceLibrary key={kind} only={kind} people={assistants.map(a=>a.id)} worldEntries={worldEntries} setWorldEntries={setWorldEntries} modelProfiles={modelProfiles} setModelProfiles={setModelProfiles} bindings={bindings} setBindings={setBindings} displayName={displayName}/>}
