@@ -2,8 +2,8 @@
 export const BACKUP_APP = 'qijian'
 export const BACKUP_VERSION = 1
 export const BACKUP_DIR_LABEL = '下载/栖间/'
-const EXCLUDED_LOCAL_KEYS = new Set(['ai-home.sessionToken', 'ai-home.restorePending', 'ai-home.speech.elevenlabs-key'])
-const excludedLocalKey=key=>EXCLUDED_LOCAL_KEYS.has(key) || key.startsWith('ai-home.widgetContext.') && key.endsWith('.grant')
+const EXCLUDED_LOCAL_KEYS = new Set(['ai-home.sessionToken', 'ai-home.restorePending', 'ai-home.speech.elevenlabs-key', 'ai-home.image.local-key'])
+const excludedLocalKey=key=>EXCLUDED_LOCAL_KEYS.has(key) || key.startsWith('ai-home.speech.local-key.') || key.startsWith('ai-home.image.local-key.') || key.startsWith('ai-home.widgetContext.') && key.endsWith('.grant')
 
 export const BACKUP_KINDS = [
   { id: 'models', label: '模型配置', prefix: '模型', desc: '供应商 / 模型 / 绑定 / API Key', keys: ['ai-home.vendors', 'ai-home.modelProfiles', 'ai-home.bindings', 'ai-home.modelConfig', 'ai-home.subscriptions', 'ai-home.apiKey'], serverKeys: true },

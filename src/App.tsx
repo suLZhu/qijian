@@ -2,7 +2,7 @@ import {announceMcpBindingChange,useMcpSettings,type McpLibraryItem} from './use
 import './McpSettings.css'
 import {buildOptionalChatContext} from './chatInjectionContext.mjs'
 import {assistantVoiceRepliesEnabled} from './assistantVoiceReplies.mjs'
-import {generateConfiguredImage, hasConfiguredImage, saveGeneratedImage} from './chatImage'
+import {generateConfiguredImage, hasConfiguredImage, loadImageConfig, saveGeneratedImage} from './chatImage'
 import {mountPhoneWidget,readPhoneLayout} from './PhoneDesktop'
 import {normalizeWidgetCommand,type WidgetBridge} from './phoneWidgetBridge.mjs'
 import {readGomokuBridgeState} from './phoneWidgets/gomoku.mjs'
@@ -30,9 +30,8 @@ const MediaSettings = lazy(() => import('./MediaSettings').then(module => ({ def
 import { readWeatherContext } from './weatherContext.mjs'
 import { recordMediaUsage, type LedgerRound } from './usageLedger.mjs'
 import { estimateTurnTokens, type TurnTokens } from './chatTurnTokens'
-import { synthesizeConfiguredSpeech, generatedVoiceFile } from './speechProtocol.mjs'
-import { readAssistantVoiceId } from './assistantVoice.mjs'
-import { recognizeAudio } from './hearingProtocol.mjs'
+import { synthesizeConfiguredSpeech, generatedVoiceFile, readAssistantSpeechSettings } from './speechProtocol.mjs'
+import { DEFAULT_HEARING_PATH, recognizeAudio, type HearingConfig } from './hearingProtocol.mjs'
 import { lazy, useCallback, useEffect, useState, useRef, type FormEvent, type ChangeEvent } from 'react'
 import './App.css'
 import AppLayout from './AppLayout'
@@ -148,6 +147,7 @@ import './mist.css'
 // 极简白底基线必须最后加载：先统一结构，再做下一轮主题。
 import './minimal.css'
 import './base-ui.css'
+import './MediaSpeechSettings.css'
 
 type InboxMessage={id:string;person:Person;content:string;kind:string;created_at:string;read_at?:string|null}
 type Page = 'home' | 'phone' | 'fun' | 'settings'
@@ -451,7 +451,7 @@ export default function App() {
   // 供应商与 Key 只落本机；聊天窗口「设置页勾选池」决定哪些世界书 / MCP 会出现在图标面板。
   const [vendors, setVendors] = useState<Vendor[]>(() => normalizeVendors(read<unknown>(VENDORS_KEY, null)))
   function synthesizeForAssistant(assistantId:Person,text:string,signal?:AbortSignal) {
-    return synthesizeConfiguredSpeech({vendors,text,voiceId:readAssistantVoiceId(assistantId),signal})
+    return synthesizeConfiguredSpeech({vendors,text,assistantId,signal})
   }
   // 默认模型：助手没单独选模型时用它兜底，只存本机。
   const [defaultModelId] = useState<string>(() => String(read<unknown>(DEFAULT_MODEL_KEY, '') || ''))
@@ -1378,9 +1378,10 @@ export default function App() {
   })
 
   function recognitionRoute(target:string){
-    const cfg=read<{vendor:string;model:string;path:string;mode:'transcribe'|'understand'}>('ai-home.hearing.'+target,{vendor:'',model:'',path:'audio/transcriptions',mode:'transcribe'})
+    const cfg=read<(HearingConfig & {vendor:string})|null>('ai-home.hearing.'+target,null)
+    if(!cfg||typeof cfg.vendor!=='string'||typeof cfg.model!=='string')return null
     const vendor=vendors.find(v=>v.id===cfg.vendor&&v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
-    return vendor&&cfg.model?.trim()&&cfg.mode!=='understand'?{vendor,config:{...cfg,path:cfg.path||'audio/transcriptions',mode:'transcribe' as const}}:null
+    return vendor&&cfg.model?.trim()&&cfg.mode!=='understand'?{vendor,config:{...cfg,path:typeof cfg.path==='string'&&cfg.path.trim()?cfg.path:DEFAULT_HEARING_PATH,mode:'transcribe' as const}}:null
   }
   async function transcribeForAssistant(target:string,file:File,signal?:AbortSignal){
     const source=recognitionRoute(target)
@@ -1755,7 +1756,7 @@ export default function App() {
       let mcpToolSchemaChars=0
       let mcpToolCount=0
       const allowAssistantVoice=!options.agent&&!options.onAnswer&&!!sendConversationId&&assistantVoiceRepliesEnabled(target)
-      const allowImageTool=!options.agent&&!options.onAnswer&&!!sendConversationId&&hasConfiguredImage({vendors,subscriptions})
+      const allowImageTool=!options.agent&&!options.onAnswer&&!!sendConversationId&&hasConfiguredImage({vendors,subscriptions},target)
       // The active assistant may manage only worldbook entries bound to itself.
       if (chatPrefs.toolsEnabled && options.agent?.allowTools !== false) {
       openAITools.push({type:'function',function:{name:'phone_widget_mount',description:'在当前助手的小手机桌面新增可点击互动图标。五子棋用 game=gomoku 内置模板，不传网页代码；其他微件提供 HTML，可选 CSS/JS，使用 qijian.onAction、qijian.render、qijian.get/set；禁止外部网络。需由助手响应的应用用 realtime=true，用户许可后可通过 onAction 第三参数 emit 上报交互，通过 qijian.onCommand 接收文本更新。',parameters:{type:'object',properties:{title:{type:'string'},game:{type:'string',enum:['gomoku'],description:'内置 15×15 五子棋，用户执黑、当前助手执白'},html:{type:'string'},css:{type:'string'},js:{type:'string'},realtime:{type:'boolean',description:'允许应用在用户明确开启联动后发送合规的互动状态，由助手返回文本更新'},embed:{type:'boolean',description:'同时在当前聊天展示互动游戏'}},required:['title'],additionalProperties:false}}})
@@ -1983,7 +1984,7 @@ export default function App() {
             }else if(imageTool){
               if(!imageSent){
                 const description=typeof args.prompt==='string'?args.prompt.trim():''
-                const result=await generateConfiguredImage(description,{vendors,subscriptions},abortController.signal)
+                const result=await generateConfiguredImage(description,{vendors,subscriptions},abortController.signal,loadImageConfig(target))
                 if(!conversationsRef.current[target]?.some(c=>c.id===sendConversationId))throw Error('原会话已不存在')
                 const attachment=await saveGeneratedImage(result,abortController.signal)
                 abortController.signal.throwIfAborted()
@@ -2003,7 +2004,7 @@ export default function App() {
                 voicePending=false
                 resultContent=JSON.stringify({ok:true})
               }else{
-                const spoken=cleanVoiceToolText(args.text)
+                const spoken=cleanVoiceToolText(args.text,{filterDirections:readAssistantSpeechSettings(target).settings.filterDirections!==false})
                 if(!spoken)throw Error('语音需要 1–2000 字口语台词')
                 voiceFallback=spoken
                 const {audio,text:voiceTranscript,model,vendorId,vendor}=await synthesizeForAssistant(target,spoken,abortController.signal)
@@ -3056,7 +3057,7 @@ export default function App() {
           selectedGroupId={routeState.aggregate[target]} selectedLogicalId={routeState.active[target]} routeHealth={readRouteHealth(localStorage)}
           onSave={group=>{setRouteState(state=>saveRouteAggregate(state,group))}}
           onRemove={id=>{setRouteState(state=>removeRouteAggregate(state,id))}}/>}/>
-      if(section==='生图'||section==='语音') return <MediaSettings vendors={vendors} subscriptions={subscriptions} fixedMode={section==='生图'?'image':'audio'} voiceAssistantId={section==='语音'?target:undefined}/>
+      if(section==='生图'||section==='语音') return <MediaSettings vendors={vendors} subscriptions={subscriptions} fixedMode={section==='生图'?'image':'audio'} voiceAssistantId={section==='语音'?target:undefined} imageAssistantId={section==='生图'?target:undefined}/>
       if(section==='听觉') return <HearingSettings key={target} vendors={vendors} person={target}/>
       if(section==='记忆管理') return <MemoryPanel key={target} person={target} personMessages={messages[target]||[]} sourceConversations={conversations[target]||[]}
         modelOptions={vendors.filter(v=>v.enabled!==false).flatMap(v=>v.models.map(m=>({vendorId:v.id,model:m.id,label:v.name+' · '+m.name})))}

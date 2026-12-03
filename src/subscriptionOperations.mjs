@@ -1,5 +1,6 @@
 import { performSubscriptionLogin } from './subscriptionLogin.mjs'
 import { exchangeOAuthCode, refreshTokenRequest } from './subscriptionOAuth.mjs'
+import { codexImageOutputOptions } from './imageOutputOptions.mjs'
 
 const result = (status, data) => ({ status, data })
 
@@ -270,10 +271,12 @@ async function codexImage(b, subscriptionFetch) {
   if (!token || token.length > 8192) return result(400, {error:'订阅登录已失效，请重新登录'})
   if (!prompt || prompt.length > 32000) return result(400, {error:'生图描述需为 1 至 32000 字'})
   if (model !== 'gpt-image-2') return result(400, {error:'当前订阅生图模型不受支持'})
+  const imageOptions=codexImageOutputOptions(b)
+  if(!imageOptions)return result(400,{error:'不支持的订阅生图比例或画质'})
   const headers = {Authorization:'Bearer '+token, originator:'codex_cli_rs', 'User-Agent':'codex_cli_rs/0.167.1 (Qijian Android)', 'Content-Type':'application/json', Accept:'application/json'}
   if (accountId) headers['chatgpt-account-id'] = accountId
   try {
-    const response = await subscriptionFetch('https://chatgpt.com/backend-api/codex/images/generations', {method:'POST',headers,body:JSON.stringify({model,prompt}),redirect:'error',signal:AbortSignal.timeout(300000),timeoutMs:300000})
+    const response = await subscriptionFetch('https://chatgpt.com/backend-api/codex/images/generations', {method:'POST',headers,body:JSON.stringify({model,prompt,...imageOptions}),redirect:'error',signal:AbortSignal.timeout(300000),timeoutMs:300000})
     if (!response.ok) return result(response.status===401||response.status===403?response.status:502,{error:'订阅生图请求失败（HTTP '+response.status+'）'})
     const data=await response.json()
     const image=data?.data?.[0]?.b64_json

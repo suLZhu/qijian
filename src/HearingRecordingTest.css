@@ -1,0 +1,3 @@
+.hearing-recording-test { min-inline-size:0; }
+.hearing-recording-test .hearing-hold-to-test { touch-action:none; user-select:none; -webkit-user-select:none; }
+.hearing-recording-test .hearing-test-result { overflow-wrap:anywhere; white-space:pre-wrap; }

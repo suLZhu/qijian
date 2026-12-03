@@ -1,0 +1,96 @@
+<!doctype html><meta charset="utf-8"><div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {MediaSettings} from '/src/MediaSettings'
+import {generateConfiguredImage,hasConfiguredImage,loadImageConfig,saveImageConfig} from '/src/chatImage'
+import {setApiBase} from '/src/apiBase.mjs'
+import '/src/index.css'
+
+const q=selector=>document.querySelector(selector), stage=ms=>new Promise(r=>setTimeout(r,ms))
+async function until(test,msg='timeout'){for(let i=0;i<80;i++){const result=test();if(result)return result;await stage(20)}throw Error(msg)}
+const check=(value,message)=>{if(!value)throw Error(message)}
+const clickButton=text=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===text).click()
+async function choose(name,text){
+  const button=await until(()=>q(`button[aria-label="${name}"]`),name);button.click()
+  const option=await until(()=>[...document.querySelectorAll('[role=option]')].find(e=>e.textContent.includes(text)),text)
+  option.click()
+  await until(()=>button.textContent.includes(text),text+' not selected')
+}
+function write(selector,value){
+  const input=q(selector),prototype=input instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype
+  Object.getOwnPropertyDescriptor(prototype,'value').set.call(input,value)
+  input.dispatchEvent(new Event('input',{bubbles:true}))
+}
+const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jv9sAAAAASUVORK5CYII='
+const providers=[
+  {id:'paint',name:'已有生图中转',endpoint:'https://legacy.invalid/v1',keys:[{id:'legacy',value:'legacy-only'}],models:[]},
+  ...['first','second'].map(id=>({id,name:'测试订阅 '+id,endpoint:'',subscription:true,keys:[{id:'test-key',value:id+'-token'}],models:[]}))
+]
+const accounts=['first','second'].map(id=>({id,channelId:'gpt',label:'订阅 '+id,vendorId:id,vendorKeyId:'test-key',loggedIn:true,accountId:id+'-upstream',availableModels:['gpt-image-2'],pickedModels:id==='first'?[]:['gpt-image-2']}))
+const sources={vendors:providers,subscriptions:accounts},requests=[]
+const originalFetch=window.fetch,root=createRoot(q('#app'))
+try{
+  localStorage.clear()
+  setApiBase('https://qijian.invalid')
+  localStorage.setItem('ai-home.media.image',JSON.stringify({vendor:'paint',model:'old-model',path:'images/generations'}))
+  window.fetch=async(url,init)=>{
+    requests.push({url:String(url),body:JSON.parse(init.body),auth:new Headers(init.headers).get('Authorization')})
+    return Response.json({data:[{b64_json:png}]})
+  }
+  const render=id=>root.render(React.createElement(MediaSettings,{vendors:providers,subscriptions:accounts,fixedMode:'image',imageAssistantId:id}))
+  render('one')
+  await until(()=>q('input[id$="-model"]')?.value==='old-model','legacy not visible')
+  await choose('生图接口来源','独立配置')
+  write('input[type=url]','https://custom.invalid/image-api')
+  write('input[type=password]','assistant-one-secret')
+  write('input[id$="-model"]','mock-model-one')
+  await choose('画面比例','16:9')
+  await choose('画质','高清')
+  q('details:has(textarea)').open=true
+  write('textarea','preview one')
+  clickButton('生成图片')
+  await until(()=>q('figcaption')?.textContent.includes('1 × 1'),'preview did not decode')
+  const first=requests[0]
+  check(first.url==='https://custom.invalid/image-api/images/generations','custom URL')
+  check(first.auth==='Bearer assistant-one-secret'&&first.body.model==='mock-model-one'&&first.body.size==='1536x864'&&first.body.quality==='high','custom request options')
+  check(loadImageConfig('one').model==='old-model','preview saved draft')
+  clickButton('保存配置')
+  await until(()=>loadImageConfig('one').model==='mock-model-one','assistant one not saved')
+  check(!localStorage.getItem('ai-home.media.image.one').includes('assistant-one-secret'),'credential in metadata')
+
+  render('two')
+  await until(()=>q('input[id$="-model"]')?.value==='old-model','legacy fallback changed')
+  check(!q('img[alt="生成结果"]'),'preview leaked across assistants')
+  await choose('生图来源','订阅额度')
+  check(q('button[aria-label="生图订阅账号"]').textContent.includes('订阅 second'),'automatic eligible account')
+  await choose('画面比例','3:4')
+  await choose('画质','标准')
+  clickButton('保存配置')
+  await until(()=>loadImageConfig('two').source==='subscription','assistant two not saved')
+  await generateConfiguredImage('preview two',sources,undefined,loadImageConfig('two'))
+  const second=requests[1]
+  check(second.url==='https://qijian.invalid/api/subscription/codex-image','subscription URL')
+  check(second.body.accountId==='second-upstream'&&second.body.token==='second-token'&&second.body.model==='gpt-image-2'&&second.body.size==='1152x1536'&&second.body.quality==='medium','subscription request options')
+  check(loadImageConfig('one').apiKey==='assistant-one-secret'&&loadImageConfig('two').apiKey==='','credential isolation')
+  check(loadImageConfig('three').model==='old-model','other assistant inherits legacy config without mutation')
+  saveImageConfig('two',{...loadImageConfig('two'),subscriptionId:'deleted-account'})
+  check(!hasConfiguredImage(sources,'two'),'explicit unavailable account silently fell back')
+  await generateConfiguredImage('legacy runtime',sources,undefined,loadImageConfig('three'))
+  check(JSON.stringify(requests[2].body)===JSON.stringify({model:'old-model',prompt:'legacy runtime'}),'legacy body changed')
+  let rejected=false
+  try{await generateConfiguredImage('wrong origin',sources,undefined,{...loadImageConfig('one'),path:'https://invalid.example/steal'})}catch{rejected=true}
+  check(rejected&&requests.length===3,'cross-origin independent path sent credentials')
+  render('one')
+  await until(()=>q('input[type=password]')?.value==='assistant-one-secret','key absent after refreshing saved configuration')
+  write('input[type=url]','https://custom.invalid/image-api/')
+  await stage(50)
+  check(q('input[type=password]')?.value==='assistant-one-secret','trailing slash changed credential identity')
+  write('input[type=url]','https://different.invalid/new')
+  await until(()=>q('input[type=password]')?.value==='','draft credential not cleared for new endpoint')
+  // Simulate restoring non-secret configuration over an existing local key.
+  localStorage.setItem('ai-home.media.image.one',JSON.stringify({apiSource:'custom',baseUrl:'https://restored.invalid/v1',model:'restore-test'}))
+  check(!hasConfiguredImage(sources,'one'),'locally stored key reused against an unrelated restored endpoint')
+  q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}finally{root.unmount();setApiBase('');window.fetch=originalFetch;localStorage.clear()}
+</script>

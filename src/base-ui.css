@@ -240,7 +240,6 @@ body.base-ui .vendor-inline-toolbar{min-height:36px;display:flex;align-items:cen
 body.base-ui .vendor-kelivo-head-actions{justify-content:flex-end;margin-inline-start:auto}
 body.base-ui .chat-display-settings{border:0;border-radius:var(--radius-none);box-shadow:var(--shadow-none)}
 body.base-ui .chat-tool-limit>span{white-space:nowrap;flex-shrink:0}
-body.base-ui .hearing-settings{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
 
 body.base-ui .vendor-kelivo-added-group-head>b{white-space:nowrap;flex-shrink:0}
 body.base-ui .account-row-links{justify-content:flex-start;margin-inline-start:0}

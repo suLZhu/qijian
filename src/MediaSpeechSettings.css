@@ -1,45 +1,122 @@
-/* Shared image and speech rhythm; do not affect other settings panels. */
+/* Shared, scoped settings controls. Inherit global/theme tokens, not chat bubble styles. */
 .settings-form.media-settings {
-  --settings-row-height:var(--ui-row-height,44px);
+  --settings-row-height:var(--ui-row-height);
   --settings-row-padding:var(--space-1) 0;
   --settings-heading-padding:0 0 var(--space-2);
-  --settings-control-height:var(--ui-control-height,34px);
+  --settings-control-height:var(--ui-control-height);
+  --media-field-width:60%;
+  box-sizing:border-box;
+  background:var(--bg-surface);
   color:var(--text-primary);
 }
-.settings-form.media-settings > :is(.settings-form-heading,label,.settings-form-row,details) {
-  border-block-end:var(--border-width) var(--border-style) var(--divider-color);
+body.base-ui .settings-form.media-settings > :is(label,.settings-form-row) {
+  padding:var(--settings-row-padding) !important;
+}
+.settings-form.media-settings :is(.settings-form-heading,label,.settings-form-row,.settings-form-details) {
+  border-color:var(--divider-color);
 }
 .media-settings .settings-form-heading h2 { font-size:var(--type-title); }
+.media-settings .settings-form-heading p {
+  margin:var(--space-1) 0 0;
+  font-size:var(--type-caption);
+  color:var(--text-secondary);
+}
 .settings-form.media-settings > :is(label,.settings-form-row),
 .settings-form.media-settings .settings-form-details > :is(label,.settings-form-row) {
   gap:var(--space-2);
   font-size:var(--type-caption);
+  white-space:nowrap;
 }
-.settings-form.media-settings :is(.settings-form-row,label) > :is(.soft-select,.media-model-entry,input:not([type=checkbox])) {
+.settings-form.media-settings :is(.settings-form-row,label) > :is(.soft-select,.media-model-entry,input:not([type=checkbox]),select) {
   box-sizing:border-box;
-  width:min(60%,240px);
+  flex:0 1 var(--media-field-width);
+  width:var(--media-field-width);
   max-width:100%;
   min-width:0;
 }
-.settings-form.media-settings label > :is(input:not([type=checkbox]),textarea) {
+.settings-form.media-settings :is(.soft-select-trigger,label > input:not([type=checkbox]):not([type=range]),label > select,label > textarea) {
   box-sizing:border-box;
   min-height:var(--settings-control-height);
   border:var(--border-width) var(--border-style) var(--border-color);
   border-radius:var(--radius-control);
   background:var(--bg-surface);
   color:var(--text-primary);
+  box-shadow:var(--shadow-none);
+}
+.settings-form.media-settings .soft-select-trigger > span {
+  min-inline-size:0;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
 }
 .settings-form.media-settings .settings-form-details > summary {
   min-height:var(--settings-control-height);
   font-size:var(--type-caption);
 }
 .settings-form.media-settings .settings-form-details > label { padding-block:var(--space-1); }
-.settings-form.media-settings .settings-form-details > .settings-form-stacked {
+.settings-form.media-settings .settings-form-stacked {
   flex-direction:column;
   align-items:stretch;
 }
-.settings-form.media-settings .settings-form-details textarea {
+.settings-form.media-settings textarea {
   min-block-size:calc(var(--settings-control-height) + var(--space-3));
+  white-space:pre-wrap;
+}
+.media-settings .media-model-entry {
+  position:relative;
+  display:flex;
+  align-items:center;
+  min-height:var(--settings-control-height);
+  border:var(--border-width) var(--border-style) var(--border-color);
+  border-radius:var(--radius-control);
+  background:var(--bg-surface);
+}
+.media-settings .media-model-entry:focus-within { border-color:var(--accent-color); }
+.settings-form.media-settings .media-model-entry > input {
+  box-sizing:border-box;
+  width:0;
+  flex:1;
+  min-width:0;
+  border:0!important;
+  background:var(--transparent)!important;
+  outline:0!important;
+  box-shadow:var(--shadow-none)!important;
+  color:var(--text-primary);
+  padding:var(--space-1) var(--space-2)!important;
+  font-size:var(--type-caption);
+  text-overflow:ellipsis;
+}
+.media-settings .media-model-options { position:static;flex:none;width:auto; }
+.media-settings .media-model-options .soft-select-trigger {
+  width:var(--settings-control-height);
+  min-height:var(--settings-control-height);
+  justify-content:center;
+  padding:0!important;
+  border:0!important;
+  background:var(--transparent)!important;
+}
+.media-settings .media-model-options .soft-select-trigger > span { display:none; }
+.media-settings .media-model-options .soft-select-menu {
+  box-sizing:border-box;
+  min-width:100%;
+  max-width:100%;
+  padding:var(--space-1);
+  border:var(--border-width) var(--border-style) var(--border-color)!important;
+  border-radius:var(--radius-control)!important;
+  background:var(--bg-surface)!important;
+  box-shadow:var(--shadow-none)!important;
+}
+.media-settings .media-model-options .soft-select-option {
+  min-height:var(--settings-control-height);
+  gap:var(--space-1);
+  padding:var(--space-1) var(--space-2)!important;
+  border-radius:var(--radius-control)!important;
+  font-size:var(--type-caption);
+}
+.media-settings .media-model-options .soft-select-option > span {
+  overflow-wrap:anywhere;
+  white-space:normal;
+  text-align:start;
 }
 .media-settings-actions {
   display:flex;
@@ -48,8 +125,9 @@
   align-items:center;
   padding-block:var(--space-2);
 }
-/* Intentionally outranks legacy .qj-page .tool-panel generic buttons. */
-:is(.tool-panel .settings-form.media-settings, .settings-form.media-settings) .media-settings-actions > button[type=button] {
+/* Match the app's settings scope without modifying other tool panels. */
+:is(.qj-page .tool-panel,.qj-page) .settings-form.media-settings :is(.media-settings-actions,.speech-preset-row) > button:not(.soft-select-trigger):not(.soft-select-option),
+.settings-form.media-settings :is(.media-settings-actions,.speech-preset-row) > button {
   box-sizing:border-box;
   min-block-size:var(--settings-control-height);
   padding:var(--space-1) var(--space-3);
@@ -57,20 +135,43 @@
   border-radius:var(--radius-control);
   background:var(--bg-surface);
   color:var(--text-primary);
-  box-shadow:none;
+  box-shadow:var(--shadow-none);
   font:inherit;
   font-size:var(--type-caption);
+  white-space:nowrap;
 }
-.settings-form.media-settings .media-settings-actions > button:disabled { opacity:.55; cursor:not-allowed; }
+.settings-form.media-settings .media-settings-actions > button:disabled { opacity:.55;cursor:not-allowed; }
 .settings-form.media-settings .media-settings-notice {
   margin:0 0 var(--space-2);
   color:var(--text-secondary);
   font-size:var(--type-caption);
+  overflow-wrap:anywhere;
+  white-space:normal;
 }
 .media-settings .speech-preview { padding-block:var(--space-2); }
-.speech-settings .speech-settings-advanced { border-block-start:var(--border-width) var(--border-style) var(--divider-color); }
-.media-image-result { display:block;max-inline-size:100%;block-size:auto; }
-
-.speech-preset-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-height:var(--ui-control-height);border-block-end:1px solid var(--divider-color)}
-.speech-preset-row>span{min-width:0;overflow-wrap:anywhere}
-.speech-preset-row>button{flex:none;border:1px solid var(--divider-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);min-height:var(--ui-control-height)}
+.media-image-result {
+  display:block;
+  max-inline-size:100%;
+  block-size:auto;
+  border-radius:var(--radius-control);
+}
+.speech-preset-row {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:var(--space-2);
+  min-height:var(--settings-control-height);
+  border-block-end:var(--border-width) var(--border-style) var(--divider-color);
+}
+.speech-preset-row > span { min-width:0;overflow-wrap:anywhere; }
+.speech-preset-row > button { flex:none; }
+.media-settings .media-image-preview {
+  min-inline-size:0;
+  margin:var(--space-2) 0 0;
+}
+.media-settings .media-image-preview figcaption {
+  padding-block-start:var(--space-1);
+  color:var(--text-secondary);
+  font-size:var(--type-caption);
+  overflow-wrap:anywhere;
+}

@@ -1,14 +1,23 @@
 import { modelListUrl, orderedKeys } from './vendors.mjs'
 import { directModelFetch } from './nativeSystem.mjs'
+import { readAssistantVoiceId,writeAssistantVoiceId } from './assistantVoice.mjs'
 
 export const SPEECH_SETTINGS_KEY = 'ai-home.media.audio'
 export const ELEVENLABS_KEY = 'ai-home.speech.elevenlabs-key'
 export const ELEVENLABS_MODELS = ['eleven_flash_v2_5','eleven_multilingual_v2']
 export const DEFAULT_ELEVENLABS_MODEL = ELEVENLABS_MODELS[0]
-const ELEVENLABS_BASE = 'https://api.elevenlabs.io/v1/text-to-speech/'
+export const ELEVENLABS_ENDPOINT = 'https://api.elevenlabs.io/v1'
+const SPEECH_LOCAL_KEYS='ai-home.speech.local-key.'
+const assistantKey=id=>SPEECH_SETTINGS_KEY+'.'+encodeURIComponent(id)
+const secretKey=id=>SPEECH_LOCAL_KEYS+encodeURIComponent(id)
 const trimmed = value => typeof value === 'string' ? value.trim() : ''
 
 export function speechVoiceScope(settings) {
+  const independent=trimmed(settings?.endpoint)
+  if(settings?.source==='independent'&&independent){
+    if(settings.provider==='elevenlabs'&&trimmed(independent).replace(/\/+$/u,'')===ELEVENLABS_ENDPOINT)return 'elevenlabs'
+    return settings.provider+':independent:'+independent.replace(/\/+$/u,'')
+  }
   return settings?.provider==='elevenlabs'?'elevenlabs':'compatible:'+trimmed(settings?.vendor)
 }
 
@@ -23,11 +32,34 @@ function normalizeVoicePresets(raw) {
   return presets
 }
 
-export function availableSpeechVoices(settings) {
+// Built-in examples from the provider's reference; gateways may expose a subset.
+function builtinVoiceOptions(settings){
+  if(settings?.provider==='elevenlabs')return [{name:'George（官方示例）',voiceId:'JBFqnCBsd6RMkjVDRZzb'}]
+  const silicon=/siliconflow/i.test(settings?.source==='independent'?settings.endpoint:settings?.vendor)
+    || /^(?:fishaudio\/fish-speech-1\.5|FunAudioLLM\/CosyVoice2-0\.5B)$/i.test(settings?.model||'')
+  if(silicon){
+    if(!/^(?:fishaudio\/fish-speech-1\.5|FunAudioLLM\/CosyVoice2-0\.5B)$/i.test(settings?.model||''))return []
+    return ['alex','anna','bella','diana'].map(id=>({name:id,voiceId:settings.model+':'+id}))
+  }
+  return ['alloy','nova','onyx','echo','shimmer','fable'].map(id=>({name:id,voiceId:id}))
+}
+
+export function speechVoiceId(settings) {
+  return trimmed(settings?.provider==='elevenlabs'?settings?.elevenLabs?.voiceId:settings?.voice)
+}
+
+export function withSpeechVoiceId(settings,voiceId) {
+  return settings.provider==='elevenlabs'?{...settings,elevenLabs:{...settings.elevenLabs,voiceId}}:{...settings,voice:voiceId}
+}
+
+export function availableSpeechVoices(settings,{builtins=false,scoped=false}={}) {
   const scope=speechVoiceScope(settings)
-  const current=trimmed(settings?.provider==='elevenlabs'?settings?.elevenLabs?.voiceId:settings?.voice)
+  const current=speechVoiceId(settings)
   const voices=normalizeVoicePresets(settings?.voicePresets).filter(p=>p.scope===scope)
-  if(current&&!voices.some(p=>p.voiceId===current))voices.unshift({scope,voiceId:current,name:'全局已保存音色'})
+  if(builtins)for(const item of builtinVoiceOptions(settings)){
+    if(!voices.some(p=>p.voiceId===item.voiceId))voices.push({...item,scope})
+  }
+  if(current&&!voices.some(p=>p.voiceId===current))voices.unshift({scope,voiceId:current,name:scoped?'已保存音色':'全局已保存音色'})
   return voices
 }
 
@@ -36,6 +68,10 @@ function normalizeSpeechSettings(value) {
   const official = config.elevenLabs && typeof config.elevenLabs === 'object' ? config.elevenLabs : {}
   return {
     provider:config.provider==='elevenlabs' ? 'elevenlabs' : 'compatible',
+    ...(config.source==='vendor'||config.source==='independent'?{source:config.source,endpoint:trimmed(config.endpoint)}:{}),
+    ...(Number.isFinite(config.speed)?{speed:Math.max(.75,Math.min(config.provider==='elevenlabs'?1.2:1.5,config.speed))}:{}),
+    ...(typeof config.filterDirections==='boolean'?{filterDirections:config.filterDirections}:{}),
+    ...(trimmed(config.profileVoiceId)?{profileVoiceId:trimmed(config.profileVoiceId).slice(0,256)}:{}),
     vendor:trimmed(config.vendor),
     model:trimmed(config.model),
     voice:trimmed(config.voice) || 'alloy',
@@ -78,6 +114,78 @@ export function saveSpeechSettings(settings, {elevenLabsApiKey,storage=globalThi
   return normalized
 }
 
+export function readAssistantSpeechSettings(assistantId,storage=globalThis.localStorage) {
+  try {
+    const config=assistantId?JSON.parse(storage.getItem(assistantKey(assistantId))||'null'):null
+    if(config&&typeof config==='object'&&!Array.isArray(config)){
+      return {settings:normalizeSpeechSettings(config),scoped:true}
+    }
+  } catch { /* Legacy fallback if scoped data is unavailable. */ }
+  const base=readSpeechSettings(storage)
+  const profileVoiceId=readAssistantVoiceId(assistantId,storage)
+  return {settings:{...base,...(profileVoiceId?{profileVoiceId}:{})},scoped:false}
+}
+
+export function setAssistantSpeechVoice(assistantId,voiceId,storage=globalThis.localStorage) {
+  const {settings,scoped}=readAssistantSpeechSettings(assistantId,storage)
+  if(!scoped){
+    writeAssistantVoiceId(assistantId,voiceId,storage)
+    return
+  }
+  storage.setItem(assistantKey(assistantId),JSON.stringify(normalizeSpeechSettings({...settings,profileVoiceId:voiceId})))
+}
+
+export function normalizeSpeechEndpoint(raw,allowPublicHttp=false) {
+  let url
+  try{url=new URL(trimmed(raw))}catch{return ''}
+  if(!['http:','https:'].includes(url.protocol)||!url.hostname||url.username||url.password||url.search||url.hash)return ''
+  const host=url.hostname.toLowerCase().replace(/\.$/u,'')
+  const [a,b]=host.split('.').map(Number)
+  const local=host==='localhost'||host.endsWith('.localhost')||host.endsWith('.local')||host==='[::1]'||
+    /^\[(?:fc|fd)[0-9a-f]{2}:/iu.test(host)||(/^\d+(?:\.\d+){3}$/u.test(host)&&(a===127||a===10||a===192&&b===168||a===172&&b>=16&&b<=31))
+  if(!allowPublicHttp&&url.protocol==='http:'&&!local)return ''
+  return url.origin+url.pathname.replace(/\/+$/u,'')
+}
+
+function independentEndpoint(settings) {
+  return normalizeSpeechEndpoint(settings.endpoint || (settings.provider==='elevenlabs'?ELEVENLABS_ENDPOINT:''))
+}
+
+function independentBinding(settings) {
+  const endpoint=independentEndpoint(settings)
+  return endpoint?settings.provider+' '+endpoint:''
+}
+
+export function readAssistantSpeechKey(assistantId,settings,storage=globalThis.localStorage) {
+  if(!assistantId)return settings.provider==='elevenlabs'?readElevenLabsKey(storage):''
+  const {scoped}=readAssistantSpeechSettings(assistantId,storage)
+  const binding=independentBinding(settings)
+  if(!scoped&&binding==='elevenlabs '+ELEVENLABS_ENDPOINT)return readElevenLabsKey(storage)
+  try {
+    const slot=JSON.parse(storage.getItem(secretKey(assistantId))||'null')
+    return binding&&slot?.binding===binding?trimmed(slot.value):''
+  }catch{return ''}
+}
+
+export function saveAssistantSpeechSettings(assistantId,settings,{apiKey,storage=globalThis.localStorage}={}) {
+  if(!assistantId)return saveSpeechSettings(settings,{elevenLabsApiKey:apiKey,storage})
+  const normalized=normalizeSpeechSettings({...settings,source:settings.source || (settings.provider==='elevenlabs'?'independent':'vendor')})
+  const slot=assistantKey(assistantId)
+  const previous=storage.getItem(slot)
+  storage.setItem(slot,JSON.stringify(normalized))
+  try {
+    if(apiKey!==undefined&&normalized.source==='independent'){
+      const binding=independentBinding(normalized),value=trimmed(apiKey)
+      if(binding&&value)storage.setItem(secretKey(assistantId),JSON.stringify({binding,value}))
+      else storage.removeItem(secretKey(assistantId))
+    }
+  }catch(error){
+    try{if(previous===null)storage.removeItem(slot);else storage.setItem(slot,previous)}catch{ /* Keep the original error. */ }
+    throw error
+  }
+  return normalized
+}
+
 const emojiAndOrnaments = /(?:[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Modifier}|[\u200D\uFE0E\uFE0F]|[\u{E0020}-\u{E007F}]|[☆★♡♥♬♪♫♩◆◇■□▪▫✧✦])/gu
 
 // Remove stage directions from speech without changing the original chat text.
@@ -85,8 +193,8 @@ export function cleanSpeechText(text) {
   const withoutActions = String(text ?? '').replace(emojiAndOrnaments,'').replace(/(?<![*＊])([*＊])[^*＊\n]+\1(?![*＊])/gu,' ')
   let depth=0, spoken=''
   for(const char of withoutActions) {
-    if(char==='('||char==='（') { if(!depth)spoken+=' ';depth++;continue }
-    if(char===')'||char==='）') { if(depth)depth--;continue }
+    if(char==='('||char==='（'||char==='['||char==='【'||char==='［') { if(!depth)spoken+=' ';depth++;continue }
+    if(char===')'||char==='）'||char===']'||char==='】'||char==='］') { if(depth)depth--;continue }
     if(!depth)spoken+=char
   }
   return spoken
@@ -96,24 +204,43 @@ export function cleanSpeechText(text) {
     .trim()
 }
 
-function requireSpokenText(value) {
-  const text=cleanSpeechText(value)
-  if(!/[\p{L}\p{N}]/u.test(text)) throw new Error('没有可朗读的内容。括号动作、表情和装饰不会读出。')
+function requireSpokenText(value,filter=true) {
+  const text=filter?cleanSpeechText(value):trimmed(value)
+  if(!/[\p{L}\p{N}]/u.test(text)) throw new Error(filter?'没有可朗读的内容。括号动作、表情和装饰不会读出。':'没有可朗读的内容。')
   return text
 }
 
+function speechHttpError(status){
+  const suffix='（HTTP '+status+'）'
+  if(status===401||status===403)return '语音接口鉴权失败，请检查 API Key 或权限'+suffix
+  if(status===400||status===422)return '语音参数无效，请检查模型、音色和语速'+suffix
+  if(status===404)return '未找到语音接口、模型或音色，请检查配置'+suffix
+  if(status===408||status===504)return '语音请求超时，请重试'+suffix
+  if(status===429)return '语音请求受限，请稍后重试或检查配额'+suffix
+  return '语音接口请求失败'+suffix
+}
+
+function compatibleVoice(config,vendor){
+  const value=config.voice||'alloy'
+  // Only the official OpenAI endpoint uses the object syntax for custom voice IDs.
+  return /^voice_[A-Za-z0-9_-]+$/u.test(value)&&/^https:\/\/api\.openai\.com(?:[:/]|$)/iu.test(vendor.endpoint)?{id:value}:value
+}
+
 async function postCompatibleSpeech({vendor,config,text,signal,fetchImpl}) {
-  if (!vendor || !trimmed(config?.model)) throw new Error('请选择语音供应商并填写模型')
-  const base = new URL('./', modelListUrl({ ...vendor, modelsPath: '' }))
+  if (!vendor || !trimmed(config?.model)) throw new Error('请选择语音接口并填写模型')
+  const endpoint=normalizeSpeechEndpoint(vendor.endpoint,config.source!=='independent')
+  if(!endpoint) throw new Error('请填写有效的语音 Base URL')
+  const base = config.source==='independent'?new URL(endpoint+'/'):new URL('./',modelListUrl({ ...vendor, endpoint, modelsPath: '' }))
   const url = new URL(config.path || 'audio/speech', base)
-  if (!['http:', 'https:'].includes(base.protocol) || url.origin !== base.origin || url.username || url.password) throw new Error('接口路径必须属于所选供应商')
+  if (url.protocol!==base.protocol || url.origin !== base.origin || url.username || url.password) throw new Error('接口路径必须属于所选供应商')
   const key = orderedKeys(vendor.keys).find(item => item.value)?.value
-  if (!key) throw new Error('请先在供应商设置中保存 API Key')
+  if (!key || /[\r\n]/u.test(key)) throw new Error('请填写有效的语音 API Key')
+  const speed=config.speed??1
   const response = await fetchImpl(url.href, {
-    method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model:config.model.trim(), input:text, voice:config.voice || 'alloy' }), signal,
+    method: 'POST', redirect:'error',headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model:config.model.trim(), input:text, voice:compatibleVoice(config,vendor),...(speed!==1?{speed}:{}) }), signal,
   })
-  if (!response.ok) throw new Error('供应商返回 HTTP ' + response.status)
+  if (!response.ok) throw new Error(speechHttpError(response.status))
   const audio = await response.blob()
   if (!audio.size) throw new Error('语音接口没有返回音频')
   return audio
@@ -125,32 +252,37 @@ export async function synthesizeSpeech({vendor,config,text,signal,fetchImpl=dire
   return postCompatibleSpeech({vendor,config,text:requireSpokenText(text),signal,fetchImpl})
 }
 
-/** One runtime and settings transport; provider credentials never cross origins. */
-export async function synthesizeConfiguredSpeech({vendors=[],text:rawText,voiceId,signal,fetchImpl=directModelFetch,
-  settings,elevenLabsApiKey,storage=globalThis.localStorage}) {
+/** Resolve credentials and settings for the originating assistant at request time. */
+export async function synthesizeConfiguredSpeech({vendors=[],text:rawText,assistantId,voiceId,signal,fetchImpl=directModelFetch,
+  settings,apiKey,elevenLabsApiKey,storage=globalThis.localStorage}) {
   signal?.throwIfAborted()
-  const text = requireSpokenText(rawText)
-  const config = settings===undefined ? readSpeechSettings(storage) : normalizeSpeechSettings(settings)
-  const voiceOverride = trimmed(voiceId)
+  const config = settings===undefined ? readAssistantSpeechSettings(assistantId,storage).settings : normalizeSpeechSettings(settings)
+  const text = requireSpokenText(rawText,config.filterDirections!==false)
+  const voiceOverride = trimmed(voiceId) || config.profileVoiceId
+  const getKey=()=>trimmed(apiKey??elevenLabsApiKey??readAssistantSpeechKey(assistantId,config,storage))
   if(config.provider==='elevenlabs') {
-    const key=elevenLabsApiKey===undefined ? readElevenLabsKey(storage) : trimmed(elevenLabsApiKey)
+    const key=getKey()
     if(!key || /[\r\n]/u.test(key)) throw new Error('请填写有效的 ElevenLabs API Key')
     const selectedVoice=voiceOverride || config.elevenLabs.voiceId
     if(!/^[A-Za-z0-9_-]{1,128}$/u.test(selectedVoice)) throw new Error('请填写 ElevenLabs 的 Voice ID，不要粘贴网址')
-    const model=config.elevenLabs.model
-    const response=await fetchImpl(ELEVENLABS_BASE+encodeURIComponent(selectedVoice),{
+    const model=config.elevenLabs.model, speed=config.speed??1
+    const endpoint=config.source==='independent'?independentEndpoint(config):ELEVENLABS_ENDPOINT
+    if(!endpoint) throw new Error('请填写有效的语音 Base URL')
+    const response=await fetchImpl(endpoint+'/text-to-speech/'+encodeURIComponent(selectedVoice),{
       method:'POST',redirect:'error',signal,
       headers:{'xi-api-key':key,'Content-Type':'application/json',Accept:'audio/mpeg'},
-      body:JSON.stringify({text,model_id:model}),
+      body:JSON.stringify({text,model_id:model,...(speed!==1?{voice_settings:{speed}}:{})}),
     })
-    if(!response.ok) throw new Error('ElevenLabs 返回 HTTP '+response.status)
+    if(!response.ok) throw new Error(speechHttpError(response.status))
     const decoded=await response.blob()
     if(!decoded.size) throw new Error('ElevenLabs 未返回音频')
     const audio=await generatedVoiceFile(decoded)
     signal?.throwIfAborted()
     return {audio,text,model,vendorId:'elevenlabs',vendor:'ElevenLabs'}
   }
-  const vendor=vendors.find(v=>v?.id===config.vendor&&v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
+  const vendor=config.source==='independent'
+    ?{id:'speech-custom',name:'独立语音接口',endpoint:config.endpoint,keys:[{value:getKey(),enabled:true}]}
+    :vendors.find(v=>v?.id===config.vendor&&v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
   const audio=await postCompatibleSpeech({vendor,config:{...config,voice:voiceOverride||config.voice},text,signal,fetchImpl})
   signal?.throwIfAborted()
   return {audio,text,model:config.model,vendorId:vendor.id,vendor:vendor.name||vendor.id}
@@ -176,7 +308,7 @@ const voiceFormats = new Map([
 export async function generatedVoiceFile(audio) {
   const type = audio.type.split(';')[0].trim().toLowerCase()
   let format = voiceFormats.get(type)
-  if (!format && (!type || type === 'application/octet-stream' || type === 'binary/octet-stream')) {
+  if (!format && (!type || type === 'application/octet-stream' || type === 'binary/octet-stream' || type === 'application/audio' || type === 'audio')) {
     const bytes = new Uint8Array(await audio.slice(0, 12).arrayBuffer())
     const head = String.fromCharCode(...bytes)
     if (head.startsWith('RIFF') && head.slice(8) === 'WAVE') format = voiceFormats.get('audio/wav')

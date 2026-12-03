@@ -5,7 +5,8 @@ import {setTimeout as delay} from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import puppeteer from 'puppeteer-core'
 const port=4201,origin='http://127.0.0.1:'+port,owner='assistant-yanweixi'
-const preview=spawn(process.execPath,['node_modules/vite/bin/vite.js','preview','--host','127.0.0.1','--port',String(port),'--strictPort'],{stdio:'inherit'})
+const outDir=process.env.QIJIAN_SMOKE_OUT_DIR
+const preview=spawn(process.execPath,['node_modules/vite/bin/vite.js','preview','--host','127.0.0.1','--port',String(port),'--strictPort',...(outDir?['--outDir',outDir]:[])],{stdio:'inherit'})
 const wav=Buffer.alloc(44+16000)
 wav.write('RIFF',0);wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8)
 wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22)
@@ -63,7 +64,7 @@ try{
       'ai-home.vendors':[vendor],
       'ai-home.modelConfig':{[owner]:{endpoint:origin+'/chat/v1',model:'chat-fixture'}},
       'ai-home.apiKey':{[owner]:'chat-fixture-key'},
-      ['ai-home.hearing.'+owner]:{vendor:vendor.id,model:'speech-recognizer',path:'audio/transcriptions',mode:'transcribe'},
+      ['ai-home.hearing.'+owner]:{vendor:vendor.id,model:'speech-recognizer',path:'audio/transcriptions',mode:'transcribe',language:'ja',prompt:'音声試験'},
       ['ai-home.hearing.enabled.'+owner]:false,
       'ai-home.media.audio':{vendor:vendor.id,model:'speech-output',voice:'sample',path:'audio/speech'},
       'ai-home.chatDisplay':{toolsEnabled:false,timeEnabled:false},
@@ -93,6 +94,7 @@ try{
   assert.equal(recognition.length,2)
   assert.deepEqual(recognition.map(r=>r.headers.authorization),['Bearer speech-fixture-key','Bearer speech-fixture-key'])
   assert(recognition.every(row=>row.payload.includes('speech-recognizer')&&row.payload.includes('filename=')&&/multipart\/form-data/.test(row.headers['content-type'])))
+  assert(recognition.every(row=>/name="language"\r\n\r\nja/.test(row.payload)&&/name="prompt"\r\n\r\n音声試験/.test(row.payload)))
   assert.equal(turns.length,2)
   assert.match(turns[1].messages.filter(m=>m.role==='user').at(-1)?.content,new RegExp(text2))
   assert.equal(turns[1].messages.filter(m=>m.role==='user'&&m.content.includes(text1)).length,1,'已识别语音应保留在后续上下文')

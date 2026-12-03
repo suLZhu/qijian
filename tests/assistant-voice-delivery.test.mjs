@@ -7,6 +7,7 @@ test('语音工具只读口语：去掉标注的动作、旁白、平台协议�
   assert.equal(cleanVoiceToolText('语音条已发送。'),'')
   assert.equal(cleanVoiceToolText('语音条已发送啦！\n要是你现在不方便听，可以告诉我哦。\n晚安。'),'晚安。')
   assert.equal(cleanVoiceToolText('你若不方便听这一场雨，就一起看看窗外。'),'你若不方便听这一场雨，就一起看看窗外。')
+  assert.equal(cleanVoiceToolText('（轻笑） *放下杯子* [歪头] 好。\n语音条已发送。\n<action>转身</action>',{filterDirections:false}),'（轻笑） *放下杯子* [歪头] 好。')
   assert.equal(cleanVoiceToolText({text:'你好'}),'')
   assert.equal(cleanVoiceToolText('词'.repeat(2001)),'')
 })

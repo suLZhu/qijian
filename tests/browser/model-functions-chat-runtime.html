@@ -1,0 +1,91 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {saveImageConfig} from '/src/chatImage.ts'
+import {saveAssistantSpeechSettings} from '/src/speechProtocol.mjs'
+
+const people=['assistant-yanweixi','assistant-yanshuo']
+const base=location.origin+'/fixture-media'
+const chatBase=base+'/chat/v1'
+const prompt='画一只小猫'
+const replyText='（动作）已配图 [旁白]'
+const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jv9sAAAAASUVORK5CYII='
+const speech=[],images=[]
+const oldFetch=window.fetch, OldAudio=window.Audio
+const q=selector=>document.querySelector(selector)
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function until(find,message){for(let i=0;i<230;i++){const value=find();if(value)return value;await wait(30)}throw Error(message)}
+const check=(value,message)=>{if(!value)throw Error(message)}
+let requests=0,plays=0
+window.Audio=class{pause(){}async play(){plays++}}
+const sse=delta=>new Response('data: '+JSON.stringify({choices:[{delta}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}})
+window.fetch=async(url,init={})=>{
+ if(!String(url).startsWith(base+'/'))return oldFetch(url,init)
+ const path=new URL(url).pathname
+ const body=JSON.parse(init.body)
+ const token=new Headers(init.headers).get('Authorization')
+ if(path.endsWith('/audio/speech')){
+  speech.push({path,body,token})
+  return new Response(new Uint8Array([1,2,3]),{headers:{'Content-Type':'audio/mpeg'}})
+ }
+ if(path.endsWith('/images/generations')){
+  images.push({path,body,token})
+  return Response.json({data:[{b64_json:png}]})
+ }
+ if(!path.endsWith('/chat/completions'))throw Error('意外请求 '+path)
+ if(!body.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+ if(body.messages.at(-1)?.role==='tool')return sse({content:replyText})
+ if(!body.tools?.some(tool=>tool.function.name==='chat_send_image'))throw Error('当前助手缺少生图工具')
+ return sse({tool_calls:[{index:0,id:'image-call-'+(++requests),type:'function',function:{name:'chat_send_image',arguments:JSON.stringify({prompt})}}]})
+}
+function config(index,variant=''){
+ const person=people[index]
+ const key=(index?'B':'A')+variant
+ saveAssistantSpeechSettings(person,{provider:'compatible',source:'independent',endpoint:base+'/'+key+'/v1',model:'tts-'+key,voice:'voice-'+key,speed:index?1.2:.8,filterDirections:!index},{apiKey:'speech-'+key})
+ saveImageConfig(person,{apiSource:'custom',baseUrl:base+'/'+key+'/v1',apiKey:'image-'+key,model:'gpt-image-2',ratio:index?'16:9':'1:1',quality:index?'high':'standard'})
+}
+const root=createRoot(q('#app'))
+try{
+ const model='mock-chat'
+ const seed={
+  'ai-home.vendors':[{id:'media-chat',name:'聊天测试',endpoint:chatBase,apiProtocol:'openai',keys:[{id:'k',label:'主号',value:'mock'}],models:[{id:model,selected:true,tools:true}]}],
+  'ai-home.modelProfiles':[{id:'media-chat-model',name:model,vendorId:'media-chat',endpoint:chatBase,model,tools:true}],
+  'ai-home.defaultModel':'media-chat-model','ai-home.chatDisplay':{toolsEnabled:true,timeEnabled:false}
+ }
+ for(const [key,value] of Object.entries(seed))localStorage.setItem(key,JSON.stringify(value))
+ config(0);config(1)
+ root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry'),'无法进入聊天')).click()
+ for(let index=0;index<2;index++){
+  if(index){
+   ;(await until(()=>q('.qj-topbar [aria-label="切换助手"]'),'缺少助手切换')).click()
+   await until(()=>!q('.qj-message-attachment img'),'切换后仍显示上个助手的生图')
+   // The running app should use the newest saved configuration, not its mount-time copy.
+   config(index,'-new')
+  }
+  const key=index?'B-new':'A'
+  const compose=await until(()=>q('.qj-compose-input'),'无聊天输入框')
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(compose,prompt)
+  compose.dispatchEvent(new Event('input',{bubbles:true}))
+  ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'无发送按钮')).click()
+  await until(()=>q('.qj-message-attachment img[alt="生成图片.png"]'),'生图没有通过工具渲染到当前助手：'+(q('.qj-chat')?.textContent||''))
+  await until(()=>!q('button[aria-label="停止生成"]'),'聊天未完成')
+  const image=images[index]
+  check(images.length===index+1&&image.path.includes('/'+key+'/v1/')&&image.token==='Bearer image-'+key&&image.body.prompt===prompt&&
+    image.body.size===(index?'1536x864':'1024x1024')&&image.body.quality===(index?'high':'medium'),'聊天生图未携带当前助手保存的凭据和规格')
+  const reply=[...document.querySelectorAll('.qj-message')].findLast(row=>!row.classList.contains('mine')&&row.textContent.includes('已配图'))
+  if(!reply)throw Error('没有后续文本以测试朗读')
+  reply.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
+  ;(await until(()=>q('.qj-message-actions [aria-label="播放语音"]'),'缺少聊天朗读')).click()
+  await until(()=>plays===index+1,'聊天朗读没有成功播放')
+  const voice=speech[index]
+  check(speech.length===index+1&&voice.path.includes('/'+key+'/v1/')&&voice.token==='Bearer speech-'+key&&voice.body.voice==='voice-'+key&&
+    voice.body.model==='tts-'+key&&voice.body.speed===(index?1.2:.8)&&voice.body.input===(index?replyText:'已配图'),'聊天朗读未携带当前助手保存的模型、音色、密钥或语速')
+  q('[aria-label="停止播放"]')?.click()
+ }
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount();window.fetch=oldFetch;window.Audio=OldAudio}
+</script></body></html>

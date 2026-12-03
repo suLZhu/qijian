@@ -135,3 +135,56 @@ test('已保存音色按语音供应商隔离，包含当前手填的默认音�
   assert.deepEqual(availableSpeechVoices(settings).map(p=>p.voiceId),['my-voice','cn-1'])
   assert.deepEqual(availableSpeechVoices({...settings,provider:'elevenlabs',elevenLabs:{voiceId:'other',model:'eleven_flash_v2_5'}}).map(p=>p.voiceId),['other'])
 })
+
+test('语音配置按助手隔离：回退旧配置，复用供应商密钥，独立接口保存音色和语速',async()=>{
+  const {readAssistantSpeechSettings,saveAssistantSpeechSettings,readAssistantSpeechKey,setAssistantSpeechVoice,synthesizeConfiguredSpeech}=await import('../src/speechProtocol.mjs')
+  const storage=fakeStorage({
+    'ai-home.media.audio':JSON.stringify({provider:'elevenlabs',elevenLabs:{voiceId:'legacy-default'}}),
+    'ai-home.speech.elevenlabs-key':'old-eleven',
+    'ai-home.assistant.voice-id.B':'legacy-override',
+  })
+  const requests=[]
+  const synth=(assistantId,text,init={})=>synthesizeConfiguredSpeech({assistantId,text,storage,vendors:[{...vendor,id:'reuse',name:'已有供应商'}],fetchImpl:async(url,options)=>{
+    requests.push({url,headers:options.headers,body:JSON.parse(options.body),redirect:options.redirect})
+    return new Response(new Uint8Array([1,2]),{headers:{'content-type':'audio/mpeg'}})
+  },...init})
+  await synth('B','（动作）好')
+  const configA=saveAssistantSpeechSettings('A',{provider:'compatible',source:'independent',endpoint:'https://a.example/compatible/media',model:'tts-a',voice:'voice-a',speed:1.35,filterDirections:false},{storage,apiKey:'api-a'})
+  await synth('A','[拍手] *动作* 好')
+  const configB=saveAssistantSpeechSettings('B',{provider:'compatible',source:'vendor',vendor:'reuse',model:'tts-b',voice:'voice-b',speed:.85,filterDirections:true},{storage})
+  await synth('B','[拍手] *动作* 好')
+  setAssistantSpeechVoice('A','voice-a-new',storage)
+  await synth('A','好')
+  assert.deepEqual(requests.map(r=>r.url),['https://api.elevenlabs.io/v1/text-to-speech/legacy-override','https://a.example/compatible/media/audio/speech','https://example.com/v1/audio/speech','https://a.example/compatible/media/audio/speech'])
+  assert.equal(requests[0].headers['xi-api-key'],'old-eleven')
+  assert.deepEqual(requests[1].body,{model:'tts-a',input:'[拍手] *动作* 好',voice:'voice-a',speed:1.35})
+  assert.equal(requests[1].headers.Authorization,'Bearer api-a')
+  assert.deepEqual(requests[2].body,{model:'tts-b',input:'好',voice:'voice-b',speed:.85})
+  assert.equal(requests[2].headers.Authorization,'Bearer secret')
+  assert.equal(requests[3].body.voice,'voice-a-new')
+  assert.ok(requests.every(r=>r.redirect==='error'))
+  assert.equal(readAssistantSpeechSettings('C',storage).scoped,false)
+  assert.equal(readAssistantSpeechKey('A',{...configA,endpoint:'https://changed.example/v1'},storage),'')
+  assert.equal(readAssistantSpeechKey('A',{...configA,provider:'elevenlabs'},storage),'')
+  assert.equal(readAssistantSpeechKey('B',configB,storage),'')
+  assert.equal(JSON.parse(storage.getItem('ai-home.media.audio.A')).profileVoiceId,'voice-a-new')
+  assert.ok(!storage.getItem('ai-home.media.audio.A').includes('api-a'))
+  const {collectBackupLocal,localKeysForRestore}=await import('../src/backups.mjs')
+  assert.ok(!JSON.stringify(collectBackupLocal(storage,'full')).includes('api-a'))
+  assert.deepEqual(localKeysForRestore({app:'qijian',kind:'full',data:{local:{'ai-home.speech.local-key.A':'fixture','ai-home.image.local-key.A':'fixture','ai-home.image.local-key':'fixture'}}},'full'),{})
+})
+
+test('ElevenLabs 语速按协议嵌套并约束范围，试听失败不提交旧配置',async()=>{
+  const {synthesizeConfiguredSpeech,readAssistantSpeechSettings}=await import('../src/speechProtocol.mjs')
+  let req
+  const storage=fakeStorage()
+  const opts={assistantId:'A',storage,text:'[轻声] 【微笑】 [（动作）] 你好。',settings:{provider:'elevenlabs',source:'independent',endpoint:'https://gateway.example/v1',elevenLabs:{voiceId:'a'},speed:1.5},apiKey:'key-a'}
+  await assert.rejects(synthesizeConfiguredSpeech({...opts,fetchImpl:async(url,init)=>{
+    req={url,...init}
+    return new Response(null,{status:401})
+  }}),/鉴权失败/)
+  assert.equal(req.url,'https://gateway.example/v1/text-to-speech/a')
+  assert.deepEqual(JSON.parse(req.body),{text:'你好。',model_id:'eleven_flash_v2_5',voice_settings:{speed:1.2}})
+  assert.equal(readAssistantSpeechSettings('A',storage).scoped,false)
+  await assert.rejects(synthesizeConfiguredSpeech({...opts,settings:{...opts.settings,endpoint:'https://attacker@host.invalid'},fetchImpl:()=>{throw Error('must not send')}}),/Base URL/)
+})

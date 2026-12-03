@@ -7,11 +7,11 @@ const deliveryAnnouncement=/^\s*(?:语音(?:条)?(?:已发送|已发出|发送�
 const listeningBoilerplate=/^\s*(?:(?:如果|要是)\s*)?(?:你\s*)?(?:现在\s*)?不方便听\s*[，,]?\s*(?:就|可以|请)?\s*告诉我(?:一下)?(?:哦|呀|吧)?\s*[。！!，,～~]*\s*$/u
 
 /** This protocol speaks dialogue, not explicitly marked action or delivery narration. */
-export function cleanVoiceToolText(input){
+export function cleanVoiceToolText(input,{filterDirections=true}={}){
   if(typeof input!=='string'||input.length>2000)return ''
   return cleanupMessageText(input).replace(stageTag,'').split(/\r?\n/u)
-    .map(line=>line.replace(stagePrefix,'').trim())
-    .filter(line=>line&&!stageLine.test(line)&&!deliveryAnnouncement.test(line)&&!listeningBoilerplate.test(line))
+    .map(line=>(filterDirections?line.replace(stagePrefix,''):line).trim())
+    .filter(line=>line&&(!filterDirections||!stageLine.test(line))&&!deliveryAnnouncement.test(line)&&!listeningBoilerplate.test(line))
     .map(line=>line.replace(/\*\*([^*\r\n]+)\*\*/gu,'$1'))
     .join('\n')
 }

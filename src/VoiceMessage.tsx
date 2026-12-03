@@ -5,12 +5,12 @@ import './VoiceMessage.css'
 let activeVoice:HTMLAudioElement|null=null
 
 /** The attachment remains a real audio element, but its WebView controls are never shown. */
-type VoiceMessageProps = {src:string;transcript?:string}
-export function VoiceMessage({src,transcript}:VoiceMessageProps){
-  return <VoicePlayer key={src} src={src} transcript={transcript}/>
+type VoiceMessageProps = {src:string;transcript?:string;autoPlay?:boolean}
+export function VoiceMessage({src,transcript,autoPlay}:VoiceMessageProps){
+  return <VoicePlayer key={src} src={src} transcript={transcript} autoPlay={autoPlay}/>
 }
 
-function VoicePlayer({src,transcript}:VoiceMessageProps){
+function VoicePlayer({src,transcript,autoPlay}:VoiceMessageProps){
   const audioRef=useRef<HTMLAudioElement>(null)
   const pendingRef=useRef(false)
   const attemptRef=useRef(0)
@@ -26,6 +26,7 @@ function VoicePlayer({src,transcript}:VoiceMessageProps){
   useEffect(()=>{
     mounted.current=true
     const element=audioRef.current
+    if(autoPlay)void toggle()
     return ()=>{
       mounted.current=false
       pendingRef.current=false
