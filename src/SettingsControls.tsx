@@ -8,7 +8,20 @@ import { AppLockSettings } from './AppLockSettings'
 export function SettingsInjection(){
  const prefs=useChatDisplay()
  const [city,setCity]=useState(prefs.weatherCity)
- return <div className="settings-form"><label className="settings-form-switch"><input type="checkbox" checked={prefs.timeEnabled} onChange={e=>saveChatDisplay({...prefs,timeEnabled:e.target.checked})}/> 注入当前时间</label><form onSubmit={e=>{e.preventDefault();saveChatDisplay({...prefs,weatherCity:city.trim()})}}><label>天气城市<input value={city} maxLength={80} onChange={e=>setCity(e.target.value)} placeholder="留空关闭天气"/></label><button className="settings-injection-save" type="submit">保存</button></form></div>
+ const [location,setLocation]=useState(prefs.locationLabel)
+ const [notice,setNotice]=useState('')
+ return <div className="settings-form settings-chat-injection">
+  <label className="settings-form-switch"><input type="checkbox" checked={prefs.timeEnabled} onChange={e=>saveChatDisplay({...prefs,timeEnabled:e.target.checked})}/>注入当前时间</label>
+  <label className="settings-form-switch"><input type="checkbox" checked={prefs.lastChatEnabled} onChange={e=>saveChatDisplay({...prefs,lastChatEnabled:e.target.checked})}/>注入距上次聊天的时长</label>
+  <form onSubmit={e=>{e.preventDefault();saveChatDisplay({...prefs,weatherCity:city,locationLabel:location});setNotice('已保存')}}>
+   <label>天气城市<input value={city} maxLength={80} onChange={e=>{setCity(e.target.value);setNotice('')}} placeholder="留空关闭天气"/></label>
+   <label className="settings-form-switch"><input type="checkbox" checked={prefs.locationEnabled} onChange={e=>saveChatDisplay({...prefs,locationEnabled:e.target.checked})}/>注入手填地点标签</label>
+   {prefs.locationEnabled&&<><label>地点标签<input value={location} maxLength={48} onChange={e=>{setLocation(e.target.value);setNotice('')}} placeholder="例如：家里、公司"/></label>
+    <small className="settings-inline-note">开启后，你保存的标签会随聊天请求发给模型。不读取设备位置，也不需要定位权限。</small></>}
+   <button className="settings-injection-save" type="submit">保存</button>
+   {notice&&<small role="status">{notice}</small>}
+  </form>
+ </div>
 }
 export function SettingsTools(){
  const prefs=useChatDisplay()

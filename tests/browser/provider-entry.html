@@ -1,7 +1,71 @@
-<!doctype html><html><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
-import React,{useState} from 'react';import{createRoot}from'react-dom/client';import{ProviderManagement}from'/src/ProviderManagement.tsx';import{handleBack}from'/src/backStack.mjs';
-const wait=ms=>new Promise(r=>setTimeout(r,ms)),q=s=>document.querySelector(s),click=t=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim().includes(t));if(!b)throw Error('找不到 '+t);b.click()};
-const v={id:'vendor-a',name:'直连中转',endpoint:'https://example.org/v1',keys:[],models:[],enabled:true,builtin:false};const sub={id:'sub-gpt',name:'订阅内部',endpoint:'https://example.org',keys:[],models:[],subscription:true,builtin:false};
-function Wrap(){const[vendors,setVendors]=useState([v,sub]),[profiles,setModelProfiles]=useState([]),[section,onSection]=useState('vendor');return React.createElement(ProviderManagement,{vendors,setVendors,setModelProfiles,section,onSection,modelProfiles:profiles,defaultModelId:'',setDefaultModelId:()=>{},subscriptionPage:React.createElement('p',{'data-subscription':'yes'},'订阅及额度')})}
-try{const root=createRoot(q('#app'));root.render(React.createElement(Wrap));await wait(250);if(!q('.vendor-kelivo-provider-list')?.textContent.includes('直连中转'))throw Error('中转未显示');if(q('.vendor-kelivo-provider-list').textContent.includes('订阅内部'))throw Error('订阅供应商重复显示');click('添加');await wait(100);if(!q('[role=dialog]')?.textContent.includes('订阅账号'))throw Error('加号没有订阅入口');click('订阅账号');await wait(100);if(!q('[data-subscription]'))throw Error('订阅页未接入');if(!handleBack())throw Error('未处理返回');await wait(100);if(q('[data-subscription]')||!q('[role=dialog]')?.textContent.includes('API 供应商'))throw Error('返回未回到添加类型');click('API 供应商');await wait(100);if(!q('input[aria-label="API Base URL"]'))throw Error('供应商表单未出现');q('#result').textContent='PASS';root.unmount()}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="vendor-detail-top-actions"></div><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React,{useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import {ProviderManagement} from '/src/ProviderManagement.tsx'
+import {handleBack} from '/src/backStack.mjs'
+const q=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
+const check=(value,message)=>{if(!value)throw Error(message)}
+const wait=(ms=45)=>new Promise(r=>setTimeout(r,ms))
+async function until(f,message){for(let i=0;i<100;i++){const r=f();if(r)return r;await wait()}throw Error(message)}
+async function click(selector){(await until(()=>q(selector),selector)).click();await wait()}
+const vendor={id:'vendor-a',name:'直连中转',endpoint:'https://example.org/v1',keys:[{id:'k',label:'主号',value:'fixture',role:'primary'}],models:[{id:'m1',selected:true},{id:'m2',selected:true}],enabled:true,builtin:false}
+const off={id:'vendor-off',name:'停用供应商',endpoint:'https://example.net/v1',keys:[],models:[],enabled:false}
+const sub={id:'sub-gpt',name:'订阅内部',endpoint:'https://example.org',keys:[],models:[],subscription:true,builtin:false}
+let state
+function Fixture(){
+ const [vendors,setVendors]=useState([vendor,off,sub]),[profiles,setModelProfiles]=useState([]),[section,onSection]=useState('vendor')
+ state=vendors
+ return React.createElement(ProviderManagement,{vendors,setVendors,setModelProfiles,section,onSection,modelProfiles:profiles,defaultModelId:'',setDefaultModelId:()=>{},subscriptionPage:React.createElement('p',{'data-subscription':''},'订阅及额度'),aggregatePage:React.createElement('p',{'data-aggregate':''},'聚合线路管理')})
+}
+const calls=[]
+const fetchOriginal=globalThis.fetch
+globalThis.fetch=async(url,init)=>{
+ if(!String(url).includes('example.org')&&!String(url).endsWith('/api/chat'))return fetchOriginal(url,init)
+ const body=JSON.parse(init.body);const model=body.model||body.payload?.model
+ calls.push(model)
+ return Response.json({choices:[{message:{content:'可用',tool_calls:[{id:'fixture',type:'function',function:{name:'echo',arguments:'{}'}}]}}]})
+}
+try{
+ const root=createRoot(q('#app'));root.render(React.createElement(Fixture))
+ await until(()=>q('.vendor-kelivo-provider-list'),'供应商列表')
+ const head=all('.vendor-kelivo-head-actions button')
+ check(head[0].ariaLabel==='搜索供应商'&&head[1].ariaLabel==='添加供应商'&&!q('.vendor-list-search'),'搜索应默认收起，图标应在加号前')
+ check(JSON.stringify(all('.vendor-kelivo-provider-row').map(b=>b.textContent))===JSON.stringify(['直连中转启用','停用供应商禁用']),'行只应显示名称及启用状态')
+ const links=all('.vendor-main-links button')
+ check(links.length===2&&links[0].getBoundingClientRect().top===links[1].getBoundingClientRect().top,'订阅和聚合入口应在同一行')
+ links[0].click();await until(()=>q('[data-subscription]'),'订阅入口')
+ check(handleBack(),'订阅返回未接管');await wait()
+ all('.vendor-main-links button')[1].click();await until(()=>q('[data-aggregate]'),'聚合入口')
+ check(handleBack(),'聚合返回未接管');await wait()
+ await click('.vendor-head-search')
+ const search=q('.vendor-list-search input')
+ check(search===document.activeElement,'搜索输入未自动聚焦')
+ Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search,'停用')
+ search.dispatchEvent(new Event('input',{bubbles:true}));await wait()
+ check(all('.vendor-kelivo-provider-row').length===1&&q('.vendor-kelivo-provider-row').textContent.includes('停用供应商'),'搜索没有过滤行')
+ check(handleBack(),'搜索返回未接管');await wait()
+ await click('.vendor-kelivo-provider-row')
+ const actions=all('#vendor-detail-top-actions button')
+ check(actions.length===2&&actions[0].ariaLabel==='隐藏供应商'&&actions[1].ariaLabel==='删除供应商','隐藏应在顶栏删除之前')
+ check(!q('.vendor-inline-toolbar,[aria-label="测试连接"]'),'站点测试与统计条未移除')
+ check(all('.vendor-config-pair label').map(x=>x.textContent).join('/')==='启用/多 Key 模式','开关未在同一行')
+ actions[0].click();await wait()
+ check(state[0].hidden,'隐藏未保存');q('[aria-label="取消隐藏供应商"]').click();await wait()
+ const modelTab=all('.vendor-tabs button').find(x=>x.textContent==='模型');modelTab.click();await wait()
+ await click('[aria-label="测试 m1"]')
+ await until(()=>q('.vendor-cap-card')?.textContent.includes('m1'),'单模型测试未打开或选错模型')
+ await until(()=>calls.length>=3,'单模型未发起三个检查')
+ check(calls.every(id=>id==='m1'),'单模型测试不应探测其他模型')
+ await click('[aria-label="关闭测试"]')
+ const first=q('.vendor-model-card');first.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:1}))
+ await until(()=>q('.vendor-model-pick-actions'),'模型长按未进入多选')
+ check(all('.vendor-model-pick-actions button').map(x=>x.ariaLabel).join('/')==='清空选择/测试所选模型/删除所选模型/退出多选','浮动操作按钮不正确')
+ check(all('.vendor-model-pick-actions button').every(b=>!b.textContent.trim()),'浮动操作须为图标')
+ await click('[aria-label="清空选择"]')
+ check(q('[aria-label="测试所选模型"]').disabled,'清空选择后仍可测试')
+ await click('[aria-label="退出多选"]')
+ q('#result').textContent='PASS';root.unmount()
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+finally{globalThis.fetch=fetchOriginal}
 </script></body></html>

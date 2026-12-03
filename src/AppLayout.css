@@ -372,3 +372,6 @@
 .qj-topbar .qj-phone-top-action{display:flex;flex-shrink:0;align-items:center;gap:var(--space-1);min-height:calc(var(--space-6) + var(--space-2));padding-inline:var(--space-1);border:0;border-radius:var(--radius-control);background:var(--transparent);color:var(--text-primary);font-size:var(--type-caption);white-space:nowrap}
 .qj-phone-top-action:focus-visible{outline:var(--border-width) var(--border-style) var(--accent-color)}
 .qj-phone-notice{padding:var(--space-2) var(--space-4);margin:0;color:var(--danger);font-size:var(--type-caption)}
+
+.qj-vendor-top-actions:not(:empty){display:flex;flex:none;align-items:center;gap:var(--space-1)}
+.qj-vendor-top-actions:empty{display:none}

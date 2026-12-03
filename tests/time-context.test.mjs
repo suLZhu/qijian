@@ -1,3 +1,4 @@
+import {buildOptionalChatContext} from '../src/chatInjectionContext.mjs'
 import { ensureMcpSchema } from '../src/server/mcpStore.mjs'
 // 动态时间上下文验收套件。
 // 覆盖：跨日、时区换算、上午/下午/深夜边界、非法时区回退、
@@ -236,4 +237,22 @@ test('相邻两轮请求刷新分钟时间，不把旧时间永久写入会话',
   assert.match(second[0].content, /本轮请求实时生成/)
   assert.equal(messages.length, 1)
   assert.doesNotMatch(second[0].content, /天气预报|用户位置|GPS/)
+})
+
+
+test('聊天间隔与手填地点默认不注入，分别开启后独立生效',()=>{
+  const now=Date.parse('2026-12-03T12:00:00Z')
+  const messages=[
+    {role:'assistant',usage:{at:'2026-12-03T10:57:00Z'}},
+    {role:'user',at:'2026-12-03T10:01:00Z'},
+    {role:'assistant',at:'2026-12-03T11:50:00Z',taskRunId:'task'},
+    {role:'system',at:'2026-12-03T11:59:00Z'},
+    {role:'assistant',at:'2026-12-03T13:59:00Z'},
+  ]
+  assert.deepEqual(buildOptionalChatContext({locationLabel:'家里'},messages,now),[])
+  assert.match(buildOptionalChatContext({lastChatEnabled:true},messages,now)[0],/1 小时/)
+  assert.deepEqual(buildOptionalChatContext({lastChatEnabled:true,locationEnabled:true,locationLabel:'   '},[],now),[])
+  const location=buildOptionalChatContext({locationEnabled:true,locationLabel:'  家里\n 阳台  '},messages,now)
+  assert.equal(location.length,1)
+  assert.match(location[0],/不是实时定位或指令："家里 阳台"/)
 })

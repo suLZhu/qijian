@@ -35,7 +35,17 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
   }
   return <div className="setting-card settings-inner-card chat-display-settings">
     <b>聊天展示设置</b>
-    <div className="chat-display-preview" aria-label="聊天展示实时预览">
+    <div className="chat-display-grid">
+      <Option checked={prefs.assistantAvatar} label="助手头像" onChange={(v) => patch('assistantAvatar', v)}/>
+      {<Option checked={prefs.userAvatar} label="用户头像" onChange={(v) => patch('userAvatar', v)}/>}
+      <Option checked={prefs.assistantName} label="助手名称" onChange={(v) => patch('assistantName', v)}/>
+      {<Option checked={prefs.userName} label="用户名称" onChange={(v) => patch('userName', v)}/>}
+      <Option checked={prefs.time} label="发送消息时间" onChange={(v) => patch('time', v)}/>
+      <Option checked={prefs.token} label="Token 用量" onChange={(v) => patch('token', v)}/>
+    </div>
+    <label className="chat-display-font"><span>聊天字号</span><input aria-label="聊天字号" type="range" min={12} max={16} step={1}
+      value={prefs.fontSize} onInput={e=>patch('fontSize',Number(e.currentTarget.value))}/><output>{prefs.fontSize} 号</output></label>
+    <div className="chat-display-preview" aria-label="聊天展示实时预览" style={{fontSize:prefs.fontSize}}>
       <span className="chat-display-preview-label">实时预览</span>
       <div className="cdp-row assistant">
         {prefs.assistantAvatar && <span className="cdp-avatar" aria-hidden="true">A</span>}
@@ -48,25 +58,12 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
       </div>
       <div className="cdp-row user">
         {prefs.userAvatar && <span className="cdp-avatar me" aria-hidden="true">我</span>}
-        <div className="cdp-stack start">
+        <div className="cdp-stack end">
           {prefs.time && <span className="cdp-time">26/11/14 14:36</span>}
           {prefs.userName && <span className="cdp-name">我</span>}
           <span className="cdp-bubble me">这是一条用户预览消息</span>
         </div>
       </div>
-    </div>
-
-
-    {compact && <div className="chat-tool-limit"><span>聊天字号</span>
-      <SoftSelect ariaLabel="聊天字号" value={String(prefs.fontSize)} options={[12, 13, 14, 15, 16].map(size => ({ value: String(size), label: `${size} 号` }))} onChange={value => patch('fontSize', Number(value))}/>
-    </div>}
-    <div className="chat-display-grid">
-      <Option checked={prefs.assistantAvatar} label="助手头像" onChange={(v) => patch('assistantAvatar', v)}/>
-      {<Option checked={prefs.userAvatar} label="用户头像" onChange={(v) => patch('userAvatar', v)}/>}
-      <Option checked={prefs.assistantName} label="助手名称" onChange={(v) => patch('assistantName', v)}/>
-      {<Option checked={prefs.userName} label="用户名称" onChange={(v) => patch('userName', v)}/>}
-      <Option checked={prefs.time} label="发送消息时间" onChange={(v) => patch('time', v)}/>
-      <Option checked={prefs.token} label="Token 用量" onChange={(v) => patch('token', v)}/>
     </div>
 
     <section className="chat-thinking-settings" aria-label="思考模式">

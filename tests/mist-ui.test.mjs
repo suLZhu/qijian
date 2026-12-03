@@ -118,10 +118,10 @@ test('Mist 顶栏保留 Android 状态栏安全区与可点击热区', () => {
   assert.match(appCss, /--app-safe-top:max\(env\(safe-area-inset-top/)
 })
 
-test('供应商多 Key 新建与独立管理页可用', () => {
+test('供应商多 Key 新建与详情共用紧凑输入区', () => {
   const app = read('src/ProviderManagement.tsx')
   assert.match(app, /newMultiKey&&/)
-  assert.match(app, /vendor-new-keys/)
+  assert.match(app, /newMultiKey&&<div className="vendor-inline-keys">/)
   assert.match(app, /vendor-key-manager-row/)
   assert.match(app, /添加一把 Key/)
 })

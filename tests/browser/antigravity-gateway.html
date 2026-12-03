@@ -43,9 +43,8 @@ try{
  fill('.vendor-add-sheet [aria-label="API Base URL"]','http://192.168.0.9:7070/fixture/')
  await wait(100)
  q('.vendor-add-sheet .vendor-submit').click()
- ;(await until(()=>q('button[aria-label="测试连接"]'),'网关配置没有保存')).click()
- await until(()=>document.body.textContent.includes('连接成功'),'测试连接没有通过')
- if(requests[0]?.headers.get('Authorization')!=='Bearer fixture-local-token')throw Error('未使用正确的网关鉴权')
+ await until(()=>q('button[aria-label="删除供应商"]'),'网关配置没有保存')
+ if(q('[aria-label="测试连接"]'))throw Error('供应商级测试条不应再出现')
  ;(await until(()=>match('.vendor-tabs [role=tab]','模型'),'未保留模型页')).click()
  ;(await until(()=>q('button[aria-label="获取模型列表"]'),'未保留模型列表')).click()
  ;(await until(()=>q('button[aria-label="添加 fixture/gateway-model"]'),'模型列表没有按原样返回网关 ID')).click()
@@ -57,7 +56,7 @@ try{
  match('.vendor-kelivo-custom button','添加').click()
  const vendor=await until(()=>JSON.parse(localStorage.getItem('ai-home.vendors')||'[]').find(row=>row.providerType==='antigravity'&&row.models?.length===2),'网关与两个模型未保存')
  if(vendor.apiProtocol!=='openai'||vendor.endpoint!=='http://192.168.0.9:7070/fixture'||vendor.keys[0].value!=='fixture-local-token')throw Error('保存的网关协议、地址或 Key 不正确')
- if(requests.length!==2||requests.some(row=>row.url!==expected))throw Error('模型列表或连接测试没有走同一个网关')
+ if(requests.length!==1||requests[0].url!==expected||requests[0].headers.get('Authorization')!=='Bearer fixture-local-token')throw Error('模型列表没有使用指定网关和鉴权')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)+'\n'+document.body.innerText.slice(0,900)+'\n'+attempts.join(' ')}
 finally{window.fetch=originalFetch;root.unmount()}

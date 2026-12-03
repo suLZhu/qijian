@@ -1,0 +1,36 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React, {useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import {ThemeSettings} from '/src/ThemeSettings.tsx'
+import {DEFAULT_THEME, themeStyle} from '/src/theme.ts'
+import {parseThemePack, upsertThemePack} from '/src/themePack.mjs'
+import '/src/index.css'
+const q = s => document.querySelector(s)
+const flush = () => new Promise(r => setTimeout(r, 100))
+const assert = (pass, text) => { if (!pass) throw Error(text) }
+try {
+  upsertThemePack(parseThemePack(JSON.stringify({id:'font-fixture',name:'测试字体美化包',tokens:{surface:'#ffffff'},font:{family:'monospace'}})))
+  function Settings() {
+    const [prefs, setPrefs] = useState({...DEFAULT_THEME, font:'serif', scale:125})
+    return React.createElement('div',{style:themeStyle(prefs)},React.createElement(ThemeSettings,{value:prefs,onChange:setPrefs}))
+  }
+  const root = createRoot(q('#app'))
+  root.render(React.createElement(Settings))
+  await flush()
+  const panel = q('.theme-settings')
+  assert(!panel.textContent.includes('界面字体') && !q('.theme-font-choice'), '旧字体下拉未移除')
+  assert(getComputedStyle(panel).getPropertyValue('--font-family').trimStart().startsWith('system-ui'), '旧宋体偏好盖住系统字体')
+  assert(q('[aria-label="字体大小"]')?.value === '125', '字号设置丢失')
+  q('.theme-fontctl-foot button').click()
+  await flush()
+  assert(q('[aria-label="字体大小"]')?.value === '100', '跟随系统未重置字号')
+  q('.theme-pack-main').click()
+  await flush()
+  assert(getComputedStyle(panel).getPropertyValue('--theme-font-family').includes('monospace'), '美化包字体未应用')
+  q('.theme-pack-reset').click()
+  await flush()
+  assert(!getComputedStyle(panel).getPropertyValue('--theme-font-family'), '取消美化包后字体残留')
+  q('#result').textContent = 'PASS'
+  root.unmount()
+} catch(e) { q('#result').textContent = 'FAIL ' + (e.stack || e) }
+</script></body></html>

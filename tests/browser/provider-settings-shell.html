@@ -1,0 +1,38 @@
+<!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+const q=(s)=>document.querySelector(s),pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function until(test,label){for(let i=0;i<90;i++){const v=test();if(v)return v;await pause(35)}throw Error(label)}
+const hit=async text=>{
+ const item=await until(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===text||b.firstElementChild?.textContent.trim()===text),'缺少 '+text)
+ item.click()
+}
+const button=label=>q('button[aria-label="'+label+'"]')
+const back=()=>q('.qj-topbar button[aria-label="返回"]').click()
+try{
+ localStorage.setItem('ai-home.vendors',JSON.stringify([{id:'site',name:'测试中转',endpoint:'https://fixture.invalid/v1',keys:[{id:'key',value:'test-only'}],models:[{id:'model1',name:'模型一',selected:true}]}]))
+ const root=createRoot(q('#app'));root.render(React.createElement(App))
+ await hit('设置')
+ await hit('供应商与订阅')
+ await until(()=>button('添加供应商')&&button('搜索供应商'),'供应商新工具栏未加载')
+ await hit('聚合线路')
+ await until(()=>q('.qj-topbar')?.textContent.includes('聚合线路')&&q('.vendor-aggregate-page'),'聚合配置未进入供应商子页')
+ back()
+ await until(()=>button('添加供应商'),'聚合设置返回错误')
+ await hit('订阅账号')
+ await until(()=>q('#subscription-accounts')&&q('.qj-topbar')?.textContent.includes('订阅账号'),'订阅子页或顶栏错误')
+ back()
+ await until(()=>button('添加供应商'),'订阅返回错误')
+ const entry=await until(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.includes('测试中转')&&!b.closest('.qj-topbar')),'供应商条目缺失')
+ entry.click()
+ await until(()=>q('#vendor-detail-top-actions button[aria-label="删除供应商"]'),'详情的删除按钮没有进全局顶栏')
+ if(!q('.qj-topbar')?.textContent.includes('测试中转')||!q('#vendor-detail-top-actions button[aria-label="隐藏供应商"]'))throw Error('详情标题或隐藏操作位置错误')
+ back();await until(()=>button('添加供应商'),'详情未返回列表')
+ back();await hit('模型功能')
+ await until(()=>q('.qj-settings-tabs'),'模型功能未显示')
+ if([...q('.qj-settings-tabs').querySelectorAll('button')].some(b=>b.textContent.includes('聚合线路')))throw Error('模型功能仍重复保留聚合管理')
+ q('#result').textContent='PASS';root.unmount()
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>

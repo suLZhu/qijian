@@ -2,6 +2,9 @@ export type ChatDisplayPrefs = {
   toolsEnabled: boolean
   timeEnabled: boolean
   weatherCity: string
+  lastChatEnabled: boolean
+  locationEnabled: boolean
+  locationLabel: string
   fontSize: number
   assistantAvatar: boolean
   userAvatar: boolean

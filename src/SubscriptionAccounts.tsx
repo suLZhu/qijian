@@ -324,6 +324,20 @@ export function SubscriptionAccounts({ vendors, setVendors, setModelProfiles, su
   type QuotaWindow={label:string;remaining:number;reset:string|null}
   const [quotaWindows,setQuotaWindows]=useState<Record<string,QuotaWindow[]>>({})
   const [quotaNotes, setQuotaNotes] = useState<Record<string, string>>({})
+  const [proxyNotes,setProxyNotes]=useState<Record<string,string>>({})
+  const checkProxy=async(a:SubscriptionAccount)=>{
+    const id=a.id+'/'+a.vendorKeyId
+    const show=(note:string)=>setProxyNotes(old=>({...old,[id]:note}))
+    show('检查代理中…')
+    try{
+      const response=await apiFetch('/api/subscription/proxy-check',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({channelId:a.channelId}),signal:AbortSignal.timeout(12000)})
+      const answer=await response.json().catch(()=>null)
+      if(response.status===404)throw Error('当前服务端不支持此检查，请更新服务端')
+      if(!response.ok||answer?.reachable!==true)throw Error(answer?.error||'无法检查订阅代理')
+      show('已通过订阅代理连接（HTTP '+answer.status+'）')
+    }catch(error){show(error instanceof Error?error.message:'无法检查订阅代理')}
+  }
   const checkQuota = async (a: SubscriptionAccount) => {
     const key = a.id + '/' + a.vendorKeyId
     const show = (note: string) => setQuotaNotes(old => ({ ...old, [key]: note }))
@@ -422,10 +436,12 @@ export function SubscriptionAccounts({ vendors, setVendors, setModelProfiles, su
             </div>
             {on && <div className="account-row-links">
               <button type="button" disabled={quotaNotes[a!.id + '/' + a!.vendorKeyId] === '查询中…'} onClick={() => void checkQuota(a!)}>查额度</button>
+              <button type="button" disabled={proxyNotes[a!.id+'/'+a!.vendorKeyId]==='检查代理中…'} onClick={()=>void checkProxy(a!)}>检查代理</button>
               <button type="button" className={expanded ? 'active' : ''}
                 onClick={() => openModels(a!)}><IconGrid className="ui-icon-inline" size={13}/> 选择模型 · {picked.length || 0}</button>
               <button type="button" onClick={() => setMenu(menu === r.id ? '' : r.id)} aria-label="更多账号操作"><IconMore size={15}/></button>
             </div>}
+            {on && proxyNotes[a!.id+'/'+a!.vendorKeyId]&&<p className="account-check-note" role="status">{proxyNotes[a!.id+'/'+a!.vendorKeyId]}</p>}
             {on && quotaNotes[a!.id + '/' + a!.vendorKeyId] && <p role="status">{quotaNotes[a!.id + '/' + a!.vendorKeyId]}</p>}
             {on && (quotaWindows[a!.id + '/' + a!.vendorKeyId]||[]).map((w,i)=>{const remaining=Math.max(0,Math.min(100,w.remaining));const reset=w.reset?new Date(w.reset):null;return <div className="account-quota" key={i}><div><span>{w.label}</span><b>{Number(remaining.toFixed(2))}%</b></div><progress aria-label={w.label+'剩余额度'} max={100} value={remaining}/>{reset&&!Number.isNaN(reset.getTime())&&<small>重置 {reset.toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})}</small>}</div>})}
             {expanded && <div className="account-models" data-models-for={r.id}>

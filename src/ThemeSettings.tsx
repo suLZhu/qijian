@@ -3,7 +3,6 @@ import { DEFAULT_THEME, type ThemePrefs } from './theme'
 import { getActivePackId, loadThemePacks, packFromZip, parseThemePack, removeThemePack, setActivePack, upsertThemePack, applyPackVars, type ThemePack } from './themePack.mjs'
 import './ThemeSettings.css'
 import { IconTrash } from './icons'
-import { SoftSelect } from './SoftSelect'
 import { confirmDialog } from './uiDialog'
 
 // 主题系统：像手机主题一样统一整 App 的背景、surface、控件、按钮、线性图标语义色、字体与聊天气泡。
@@ -57,11 +56,6 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
   }
 
   return <section className="theme-settings" aria-label="全局外观设置">
-    <div className="theme-tab-panel">
-      <div className="theme-font-choice"><span>界面字体</span><SoftSelect value={value.font || 'serif'} onChange={v=>update({font:v as ThemePrefs['font']})} options={[{value:'serif',label:'书页宋体'},{value:'sans',label:'简洁无衬线'},{value:'custom',label:'自定义字体'}]}/></div>
-
-    </div>
-
     <div className="theme-pack-block">
       <div className="theme-pack-head"><b>美化包</b><small>{packs.length ? `${packs.length} 个已安装` : '还没有安装'}</small></div>
       {packs.length > 0 && <div className="theme-pack-list">

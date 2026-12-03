@@ -1,0 +1,11 @@
+.vendor-center .vendor-main-links{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:var(--space-3);border-bottom:var(--border-width) var(--border-style) var(--divider-color)}
+.vendor-center .vendor-main-links button{display:flex;justify-content:space-between;align-items:center;min-width:0;min-height:var(--ui-row-height,44px);padding:0 var(--space-1);background:var(--transparent);border:0;border-radius:0;font-weight:500;color:var(--text-primary)}
+.vendor-center .vendor-list-search{min-height:var(--ui-control-height,34px);padding-block:0}
+.vendor-center .vendor-list-search:focus-within{outline:var(--border-width) solid var(--accent-color);outline-offset:-1px}
+.vendor-center .vendor-kelivo-provider-list .vendor-kelivo-provider-row{min-height:var(--ui-row-height,44px)}
+.vendor-center .vendor-kelivo-provider-info>b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vendor-center .vendor-kelivo-provider-status:is(.on,.off){color:var(--text-secondary);background:var(--transparent);border:0}
+.vendor-detail-top-actions{display:flex;align-items:center;justify-content:flex-end;gap:var(--space-1)}
+.vendor-detail-top-actions button{display:grid;place-items:center;width:var(--ui-control-height,34px);height:var(--ui-control-height,34px);padding:0;background:var(--transparent);border:0;border-radius:var(--radius-control);color:var(--text-primary)}
+.vendor-detail-top-actions button[aria-pressed=true]{color:var(--accent-color)}
+.vendor-center .vendor-model-pick-actions button:disabled{opacity:.4}

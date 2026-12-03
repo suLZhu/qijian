@@ -53,3 +53,8 @@
 .resource-form{padding:0;border:0;border-radius:0;background:transparent}.mcp-empty{border:0;background:transparent}
 
 .settings-form-file{position:relative;cursor:pointer}.settings-form-file input[type=file]{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}.settings-form-file:focus-within{outline:2px solid var(--accent);outline-offset:2px}.settings-file-choice{max-width:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:7px 10px;border:1px solid var(--line);border-radius:var(--theme-control-radius,6px);color:var(--ink);background:var(--field)}
+
+.settings-form.settings-chat-timezone{display:grid;gap:var(--space-1);padding-block:0 var(--space-2);border-block-end:var(--border-width) var(--border-style) var(--divider-color);margin-block-end:var(--space-2)}
+.settings-chat-timezone .settings-form-row{min-block-size:calc(var(--space-6) + var(--space-3));margin:0;gap:var(--space-2)}
+.settings-chat-timezone .settings-inline-note{color:var(--text-secondary);font-size:var(--type-meta)}
+.settings-chat-timezone .settings-inline-note[role=alert]{color:var(--danger)}

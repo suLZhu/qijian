@@ -35,6 +35,7 @@ type MessageView = { at?: string; usage?: { at?: string; promptTokens?: number; 
 type ConversationView = { archived?: boolean; id: string; title: string; messages: MessageView[]; updatedAt?:string }
 type Attachment = { name:string; type:string; size:number; preview?:string; dataUrl?:string; textContent?:string; assetId?:string; widgetId?:string; voiceTranscript?:string }
 type AppLayoutProps = {
+  vendorPageTitle?:string
   modelLabel?:string
   showAssistantEmotion?:boolean
   renderModelPicker?:(close:()=>void)=>ReactNode
@@ -490,7 +491,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   } })
   useEffect(()=>pushBackHandler(()=>backState.current()),[])
   const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? (phoneApp?.title||'小手机') : view==='phone-call' ? '电话' : view==='memory-space' ? (memoryTab==='dream'?'夜梦回响':'记忆回廊') : view==='album' ? '私人相册' :
-    view === 'settings' ? (section || '设置') :
+    view === 'settings' ? (section==='供应商与订阅'&&props.vendorPageTitle?props.vendorPageTitle:section || '设置') :
     view === 'theme' ? '主题中心' : displayName(person) + '的资料'
   const nextChatAssistant=people.length>1?people[(people.indexOf(person)+1)%people.length]:undefined
   // The base theme deliberately paints ordinary status controls gray. The mood
@@ -519,6 +520,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         if(props.onSharePhoneWidget?.(person,phoneApp.id)){setSharedWidget({person,id:phoneApp.id});go('chat')}
         else setPhoneNotice('暂时无法发到对话，请重试。')
       }}><IconShare size={15}/>发到对话</button>}
+      {view==='settings'&&section==='供应商与订阅'&&<div id="vendor-detail-top-actions" className="qj-vendor-top-actions"/>}
     </header>
     <div className="theme-decoration-top" aria-hidden="true"/>
     <main className={view === 'chat' ? 'qj-main qj-chat-scroll' : 'qj-main'} ref={mainRef} onScroll={event => {

@@ -8,6 +8,9 @@ export const DEFAULT_CHAT_DISPLAY = {
   toolsEnabled: true,
   timeEnabled: true,
   weatherCity: '',
+  lastChatEnabled: false,
+  locationEnabled: false,
+  locationLabel: '',
   assistantAvatar: true,
   userAvatar: true,
   assistantName: false,
@@ -25,12 +28,13 @@ export const DEFAULT_CHAT_DISPLAY = {
 export function normalizeChatDisplay(raw) {
   const d = { ...DEFAULT_CHAT_DISPLAY }
   if (!raw || typeof raw !== 'object') return d
-  for (const k of ['toolsEnabled', 'timeEnabled', 'assistantAvatar', 'userAvatar', 'assistantName', 'userName', 'time', 'token', 'showReasoning', 'autoTranslateReasoning', 'showReasoningDuration', 'showToolCalls']) {
+  for (const k of ['toolsEnabled', 'timeEnabled', 'lastChatEnabled', 'locationEnabled', 'assistantAvatar', 'userAvatar', 'assistantName', 'userName', 'time', 'token', 'showReasoning', 'autoTranslateReasoning', 'showReasoningDuration', 'showToolCalls']) {
     if (typeof raw[k] === 'boolean') d[k] = raw[k]
   }
   if ([5,10,15,20].includes(Number(raw.toolRoundLimit))) d.toolRoundLimit = Number(raw.toolRoundLimit)
   if ([12, 13, 14, 15, 16].includes(Number(raw.fontSize))) d.fontSize = Number(raw.fontSize)
   if (typeof raw.weatherCity === 'string') d.weatherCity = raw.weatherCity.trim().slice(0, 80)
+  if (typeof raw.locationLabel === 'string') d.locationLabel = raw.locationLabel.replace(/[\s\p{Cc}\p{Cf}]+/gu,' ').trim().slice(0, 48)
   if (raw.timePos === 'above' || raw.timePos === 'below') d.timePos = raw.timePos
   return d
 }

@@ -206,6 +206,30 @@ async function grokModels(b, subscriptionFetch) {
   }
 }
 
+const quotaEndpoint=channelId=>({
+  gpt:'https://chatgpt.com/backend-api/wham/usage',
+  grok:'https://cli-chat-proxy.grok.com/v1/billing?format=credits',
+  claude:'https://api.anthropic.com/api/oauth/usage',
+})[channelId]
+
+async function checkSubscriptionProxy({channelId},subscriptionFetch){
+  const target=['gpt','claude','grok'].includes(channelId)?quotaEndpoint(channelId):''
+  if(!target)return result(400,{error:'未知订阅渠道'})
+  try{
+    // Fixed known endpoint through the actual subscription transport. No
+    // account credential, user-supplied address, or inference request.
+    const response=await subscriptionFetch(target,{method:'HEAD',redirect:'error',signal:AbortSignal.timeout(8000)})
+    if(response.status===407)return result(502,{error:'订阅代理要求认证，请检查代理配置'})
+    if(response.status>=500)return result(502,{error:'订阅通道暂不可用（HTTP '+response.status+'）'})
+    return result(200,{reachable:true,status:response.status})
+  }catch(error){
+    const message=String(error?.message||'')
+    if(/未.{0,10}配置.{0,10}代理|代理.{0,9}未配置|proxy is not configured/.test(message))return result(502,{error:'没有配置订阅代理，请检查 Android 系统代理或自建服务设置'})
+    if(/格式无效|仅支持 HTTP\/HTTPS/.test(message))return result(502,{error:'代理地址无效，请检查代理配置'})
+    return result(502,{error:'无法通过订阅代理连通，请检查代理地址和网络'})
+  }
+}
+
 async function quota({ channelId, token, accountId }, subscriptionFetch) {
   const codex = channelId === 'gpt'
   const grok = channelId === 'grok'
@@ -216,7 +240,7 @@ async function quota({ channelId, token, accountId }, subscriptionFetch) {
   if (grok) headers['X-XAI-Token-Auth'] = 'xai-grok-cli'
   if (channelId === 'claude') headers['anthropic-beta'] = 'oauth-2025-04-20'
   try {
-    const url = codex ? 'https://chatgpt.com/backend-api/wham/usage' : grok ? 'https://cli-chat-proxy.grok.com/v1/billing?format=credits' : 'https://api.anthropic.com/api/oauth/usage'
+    const url=quotaEndpoint(channelId)
     const response = await subscriptionFetch(url, { headers, redirect: 'error', signal: AbortSignal.timeout(15000) })
     if (!response.ok) return result(502, { error: '额度接口返回 HTTP ' + response.status })
     const data = await response.json()
@@ -259,6 +283,7 @@ async function codexImage(b, subscriptionFetch) {
 export const subscriptionOperations = new Map([
   ['/api/subscription/codex-image', codexImage],
   ['/api/subscription/quota', quota],
+  ['/api/subscription/proxy-check', checkSubscriptionProxy],
   ['/api/subscription/login', login],
   ['/api/subscription/oauth/exchange', exchange],
   ['/api/subscription/oauth/refresh', refresh],

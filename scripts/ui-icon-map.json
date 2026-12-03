@@ -59,5 +59,7 @@
   "gamepad": "gamepad-2",
   "database": "database",
   "smartphone": "smartphone",
-  "moon": "moon"
+  "moon": "moon",
+  "activity": "activity",
+  "check-check": "check-check"
 }

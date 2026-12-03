@@ -16,3 +16,4 @@
 .account-quota progress::-webkit-progress-value{background:var(--accent-color);border-radius:var(--radius-pill)}
 .account-quota progress::-moz-progress-bar{background:var(--accent-color);border-radius:var(--radius-pill)}
 .account-quota small{display:block;color:var(--text-secondary);text-align:end;font-size:var(--type-caption)}
+#subscription-accounts .account-check-note{margin:0;padding:var(--space-1) 0;color:var(--text-secondary);font-size:var(--type-caption);overflow-wrap:anywhere}

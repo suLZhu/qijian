@@ -1,5 +1,42 @@
-<!doctype html><html><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
-import React from 'react';import {createRoot} from 'react-dom/client';import {ModelSpecPage} from '/src/ModelSpecPage.tsx';import {normalizeModelSpec} from '/src/modelSpecs.mjs';
-const wait=ms=>new Promise(r=>setTimeout(r,ms));const q=s=>document.querySelector(s);
-try{let saved=null;const root=createRoot(q('#app'));root.render(React.createElement(ModelSpecPage,{vendorName:'测试供应商',modelId:'example-model',spec:normalizeModelSpec({}),onSave:s=>saved=s,onReset:()=>{},onClose:()=>{}}));await wait(250);if(!q('.mep-card'))throw Error('缺少模型设置');const style=getComputedStyle(q('.mep-card'));if(style.borderBottomStyle!=='solid'||style.borderRadius!=='0px')throw Error('字段未按行分隔');[...document.querySelectorAll('.mep-tabs button')].find(e=>e.textContent==='高级设置').click();await wait(100);if(!q('.mep-tabs [aria-selected="true"]')?.textContent.includes('高级'))throw Error('标签未切换');q('.mep-save').click();await wait(50);if(!saved)throw Error('模型设置未保存');q('#result').textContent='PASS';root.unmount()}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body class="base-ui"><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react'
+import { createRoot } from 'react-dom/client'
+import { ModelSpecPage } from '/src/ModelSpecPage.tsx'
+import { normalizeModelSpec } from '/src/modelSpecs.mjs'
+import { handleBack } from '/src/backStack.mjs'
+import { DEFAULT_THEME, themeStyle } from '/src/theme.ts'
+import '/src/index.css'
+import '/src/base-ui.css'
+const q = s => document.querySelector(s)
+const flush = () => new Promise(r => setTimeout(r, 100))
+const assert = (pass, text) => { if (!pass) throw Error(text) }
+for (const [key, value] of Object.entries(themeStyle(DEFAULT_THEME))) document.documentElement.style.setProperty(key, value)
+try {
+  let saved, closed = 0
+  const root = createRoot(q('#app'))
+  root.render(React.createElement(ModelSpecPage, {
+    vendorName:'测试供应商', modelId:'example-model',
+    spec:normalizeModelSpec({ contextWindow: 32768, input: ['text'] }),
+    onSave:s => saved = s, onReset:() => {}, onClose:() => closed++,
+  }))
+  await flush()
+  const style = getComputedStyle(q('.mep-card'))
+  assert(style.borderBottomStyle === 'solid' && style.borderTopWidth === '0px' && style.borderRadius === '0px', '字段未按细线分隔')
+  assert(q('.model-edit-page').scrollWidth <= innerWidth, '模型页横向溢出')
+  assert(!q('.mep-foot') && q('.mep-head .mep-save')?.textContent === '保存', '保存操作不在唯一顶栏入口')
+  assert(q('input[aria-label="自定义上下文"]')?.value === '32768', '已有自定义上下文未显示')
+  const image = [...document.querySelectorAll('.mep-seg button')].find(e => e.textContent === '图片')
+  image.click()
+  await flush()
+  assert(image.getAttribute('aria-pressed') === 'true', '没有切换模型输入')
+  assert(handleBack() && closed === 1 && !saved, '返回不应保存草稿')
+  q('[role=tab]:nth-child(2)').click()
+  await flush()
+  assert(q('.mep-tabs [aria-selected=true]')?.textContent === '高级设置', '标签未切换')
+  q('.mep-save').click()
+  await flush()
+  assert(saved?.input.includes('image') && saved.contextWindow === 32768, '顶栏保存没有保留输入和上下文')
+  q('#result').textContent = 'PASS'
+  root.unmount()
+} catch(e) { q('#result').textContent = 'FAIL ' + (e.stack || e) }
 </script></body></html>

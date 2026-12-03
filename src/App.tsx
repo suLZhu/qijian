@@ -1,3 +1,4 @@
+import {buildOptionalChatContext} from './chatInjectionContext.mjs'
 import {assistantVoiceRepliesEnabled} from './assistantVoiceReplies.mjs'
 import {generateConfiguredImage, hasConfiguredImage, saveGeneratedImage} from './chatImage'
 import {mountPhoneWidget,readPhoneLayout} from './PhoneDesktop'
@@ -1678,6 +1679,7 @@ export default function App() {
       const requestMessages:any[]=[
         ...(system?[{role:'system',content:system}]:[]),
         ...(weather ? [{ role: 'system', content: weather }] : []),
+        ...(!options.agent?buildOptionalChatContext(chatPrefs,history).map(content=>({role:'system',content})):[]),
         ...(contextSummary?[{role:'system',content:buildSummarySystemMessage(contextSummary,summaryCovered)}]:[]),
         ...(localRecallContext?[{role:'system',content:localRecallContext}]:[]),
         ...(recalledContext?[{role:'system',content:recalledContext}]:[]),
@@ -2669,8 +2671,11 @@ export default function App() {
   const shellVars = activePack ? {...Object.fromEntries(Object.entries(themeVars).filter(([k]) => !packColorKeys.has(k))),...packCssVars(activePack)} : themeVars
   const assistantPack=effAppearance?.themePackId?loadThemePacks().find(p=>p.id===effAppearance.themePackId):null
   const assistantVars=packCssVars(assistantPack||null)
+  const vendorPageTitle=modelSettingsSection==='vendor:aggregate'?'聚合线路':modelSettingsSection==='vendor:subscription'?'订阅账号':
+    vendors.find(v=>'vendor:'+v.id===modelSettingsSection)?.name
   return <>
   <AppLayout
+    vendorPageTitle={vendorPageTitle}
     appearanceStyle={shellVars as React.CSSProperties}
     assistantAppearanceStyle={assistantVars as React.CSSProperties}
     chatBackground={bgClass}
@@ -2761,12 +2766,13 @@ export default function App() {
       if(section==='工具看板') return <ToolDashboard key={target} person={target} personLabel={displayName(target)}/>
       if(section==='全局主题') return <ThemeSettings value={themePrefs} onChange={setThemePrefs}/>
       if(section==='助手主题') return <AssistantThemeSettings person={target} personAppearance={personAppearance} setPersonAppearance={setPersonAppearance} assets={customAssets}/>
-      if(section==='中转') return <ProviderManagement section={modelSettingsSection} onSection={setModelSettingsSection} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} modelProfiles={modelProfiles} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId} subscriptionPage={<SubscriptionAccounts vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} subscriptions={subscriptions} setSubscriptions={setSubscriptions}/>}/>
-      if(section==='聚合线路')return <ModelAggregatePanel groups={routeState.aggregates} vendors={vendors}
-        logicalModels={modelProfiles.map(p=>({id:logicalModelId(p.model),label:p.name||p.model}))}
-        selectedGroupId={routeState.aggregate[target]} selectedLogicalId={routeState.active[target]} routeHealth={readRouteHealth(localStorage)}
-        onSave={group=>{setRouteState(state=>saveRouteAggregate(state,group))}}
-        onRemove={id=>{setRouteState(state=>removeRouteAggregate(state,id))}}/>
+      if(section==='中转') return <ProviderManagement section={modelSettingsSection} onSection={setModelSettingsSection} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} modelProfiles={modelProfiles} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId}
+        subscriptionPage={<SubscriptionAccounts vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} subscriptions={subscriptions} setSubscriptions={setSubscriptions}/>}
+        aggregatePage={<ModelAggregatePanel groups={routeState.aggregates} vendors={vendors}
+          logicalModels={modelProfiles.map(p=>({id:logicalModelId(p.model),label:p.name||p.model}))}
+          selectedGroupId={routeState.aggregate[target]} selectedLogicalId={routeState.active[target]} routeHealth={readRouteHealth(localStorage)}
+          onSave={group=>{setRouteState(state=>saveRouteAggregate(state,group))}}
+          onRemove={id=>{setRouteState(state=>removeRouteAggregate(state,id))}}/>}/>
       if(section==='聊天模型') return <DefaultModelPage profiles={modelProfiles} vendors={vendors} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId} onBack={()=>{}}/>
       if(section==='生图'||section==='视频'||section==='语音') return <MediaSettings vendors={vendors} subscriptions={subscriptions} fixedMode={section==='生图'?'image':section==='视频'?'video':'audio'}/>
       if(section==='听觉') return <HearingSettings key={target} vendors={vendors} person={target}/>
@@ -3015,7 +3021,11 @@ function TimeZoneSettings({timeZone,setTimeZone}:{timeZone:string;setTimeZone:(v
   // 时区预览：只读展示当前时区此刻的日期/星期/时间/时段。
   const tzPreview=buildTimeContext(new Date(timeTick),timeZone)
   const tzError=(()=>{const raw=tzInput.trim();if(!raw)return '';try{new Intl.DateTimeFormat('en-US',{timeZone:raw});return ''}catch{return '无法识别的时区名称，请输入 IANA 时区（如 Asia/Shanghai）'}})()
-  return <div className="setting-card settings-inner-card"><b>时区（动态时间上下文）</b><input className="memory-search" list="time-zone-options" value={tzInput} placeholder="如 Asia/Shanghai" aria-label="IANA 时区" onChange={e=>setTzDraft(e.target.value)} onBlur={()=>{if(!tzError&&tzInput.trim()){const tz=normalizeTimeZone(tzInput.trim());setTimeZone(tz);setTzDraft(null)}}}/><datalist id="time-zone-options">{['Asia/Shanghai','Asia/Hong_Kong','Asia/Taipei','Asia/Tokyo','Asia/Seoul','Asia/Singapore','Europe/London','Europe/Paris','America/New_York','America/Los_Angeles','UTC'].map(z=><option key={z} value={z}/>)}</datalist>{tzError?<p className="chat-error" style={{marginTop:8}}>{tzError}</p>:<p className="muted" style={{marginTop:8}}>当前生效：{timeZone} · 预览 {tzPreview.date} {tzPreview.weekday} {tzPreview.time}（{tzPreview.partOfDay}，{tzPreview.utcOffset}）</p>}</div>
+  return <div className="settings-form settings-chat-timezone">
+    <label className="settings-form-row"><span>时区</span><input list="time-zone-options" value={tzInput} placeholder="如 Asia/Shanghai" aria-label="IANA 时区" onChange={e=>setTzDraft(e.target.value)} onBlur={()=>{if(!tzError&&tzInput.trim()){setTimeZone(normalizeTimeZone(tzInput.trim()));setTzDraft(null)}}}/></label>
+    <datalist id="time-zone-options">{['Asia/Shanghai','Asia/Hong_Kong','Asia/Taipei','Asia/Tokyo','Asia/Seoul','Asia/Singapore','Europe/London','Europe/Paris','America/New_York','America/Los_Angeles','UTC'].map(z=><option key={z} value={z}/>)}</datalist>
+    <small className="settings-inline-note" role={tzError?'alert':undefined}>{tzError||tzPreview.date+' · '+tzPreview.time+'（'+tzPreview.utcOffset+'）'}</small>
+  </div>
 }
 
 function AppUpdateCard() {

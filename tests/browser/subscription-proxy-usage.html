@@ -1,0 +1,36 @@
+<!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {SubscriptionAccounts} from '/src/SubscriptionAccounts.tsx'
+import {setApiBase} from '/src/apiBase.mjs'
+const q=s=>document.querySelector(s),wait=ms=>new Promise(r=>setTimeout(r,ms))
+async function until(fn,label){for(let i=0;i<65;i++){const v=fn();if(v)return v;await wait(35)}throw Error(label)}
+const button=label=>[...document.querySelectorAll('button')].find(e=>e.textContent.trim()===label)
+const old=window.fetch,calls=[]
+try{
+ setApiBase('https://fixture.invalid')
+ const vendor={id:'gpt',name:'GPT',keys:[{id:'test-key',value:'test-token'}],models:[]}
+ const account={id:'login1',channelId:'gpt',vendorId:'gpt',vendorKeyId:'test-key',loggedIn:true}
+ window.fetch=async(url,init)=>{
+  const path=new URL(typeof url==='string'?url:url.url).pathname
+  const body=JSON.parse(init.body)
+  calls.push([path,body])
+  if(path.endsWith('/quota'))return Response.json({windows:[{label:'主额度',remaining:71,reset:'2027-01-02T00:00:00Z'}]})
+  if(path.endsWith('/proxy-check'))return Response.json({reachable:true,status:401})
+  throw Error('unexpected '+path)
+ }
+ const root=createRoot(q('#app'));root.render(React.createElement(SubscriptionAccounts,{
+    vendors:[vendor],subscriptions:[account],setVendors:()=>{},setModelProfiles:()=>{},setSubscriptions:()=>{}
+ }))
+ ;(await until(()=>button('查额度'),'未显示额度入口')).click()
+ await until(()=>q('progress')?.value===71,'未显示条状订阅额度')
+ ;(await until(()=>button('检查代理'),'未显示代理检查')).click()
+ await until(()=>q('.account-check-note')?.textContent.includes('已通过订阅代理连接'),'未显示代理检测结果')
+ const check=calls.find(x=>x[0].endsWith('/proxy-check'))
+ if(JSON.stringify(check?.[1])!==JSON.stringify({channelId:'gpt'}))throw Error('代理检查携带了账号或其他无关数据')
+ if(q('progress')?.value!==71)throw Error('代理检查清空了用量条')
+ root.unmount()
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+finally{window.fetch=old;setApiBase('')}
+</script></body></html>

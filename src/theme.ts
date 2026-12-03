@@ -23,7 +23,7 @@ export const BUBBLE_STYLES = [
 ] as const
 
 export type PersonAppearancePref={chatBackground:string;bubble:string;themePackId?:string}
-export const DEFAULT_THEME:ThemePrefs={theme:'lavender',font:'serif',scale:100,radius:16,chatBackground:'theme',chatBgOpacity:100,bubble:'soft'}
+export const DEFAULT_THEME:ThemePrefs={theme:'lavender',font:'sans',scale:100,radius:16,chatBackground:'theme',chatBgOpacity:100,bubble:'soft'}
 export const THEMES:{id:ThemeId;name:string;description:string;swatches:string[]}[]=[
  {id:'lavender',name:'薄雾 Mist',description:'奶灰 · 低饱和浅紫',swatches:['#f3f0f4','#ffffff','#8a79aa']},
  {id:'paper',name:'暖米白书页',description:'午后的旧书房',swatches:['#f5f0e6','#eee8dc','#9b7b64']},
@@ -121,7 +121,8 @@ export function themeStyle(p:ThemePrefs):Record<string,string>{
  }
  return {
   ...themes[p.theme], ...semantics, ...uiSemantics, ...TYPOGRAPHY_TOKENS, ...SHAPE_TOKENS,
-  '--font-family':p.font==='custom'?'"CustomUpload","Noto Serif SC","Songti SC",serif':p.font==='serif'?'"Noto Serif SC","Songti SC",serif':'system-ui,"Noto Sans SC",sans-serif',
+  // Legacy saved font choices remain readable; only active theme packs override the system face.
+  '--font-family':'system-ui,"Noto Sans SC",sans-serif',
   '--font-scale':String(p.scale/100),'--radius':p.radius+'px',
  }
 }

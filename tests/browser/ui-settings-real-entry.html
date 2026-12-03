@@ -57,8 +57,22 @@ try {
  if(!checked||!unchecked||getComputedStyle(checked).backgroundColor!=='rgb(33, 77, 111)'||getComputedStyle(checked,'::after').borderRightColor!=='rgb(255, 255, 255)'||getComputedStyle(unchecked).borderTopColor!=='rgb(91, 122, 144)'||getComputedStyle(unchecked).borderRadius!=='1px')throw Error('勾选样式未跟随主题变量');
  assertTabs(q('.qj-settings-tabs'),'聊天与消息');
  if(getComputedStyle(q('.qj-settings-tabs button[aria-selected=true]'),'::after').backgroundColor!=='rgb(33, 77, 111)')throw Error('标签未跟随主题强调色');
- const trigger=q('[aria-label="聊天字号"]');if(!trigger||trigger.tagName!=='BUTTON')throw Error('聊天字号未使用统一下拉');trigger.click();await wait(80);
- const menu=q('[role="listbox"][aria-label="聊天字号"]');if(!menu)throw Error('字号选项未展开');const option=[...menu.querySelectorAll('[role=option]')].find(b=>b.textContent.includes('13 号'));if(!option)throw Error('没有字号选项');option.click();await wait(80);if(q('[role="listbox"][aria-label="聊天字号"]'))throw Error('选中后下拉未收起');
+ const trigger=q('input[aria-label="聊天字号"][type=range]'), preview=q('.chat-display-preview'), text=q('.cdp-bubble');
+ if(!trigger||!preview||trigger.closest('label').nextElementSibling!==preview||!(displayChecks[0].closest('.chat-display-grid').compareDocumentPosition(trigger)&Node.DOCUMENT_POSITION_FOLLOWING))throw Error('未按勾选、字号滑条、预览排列');
+ const before=getComputedStyle(text).fontSize;
+ Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(trigger,before==='16px'?'12':'16');
+ trigger.dispatchEvent(new Event('input',{bubbles:true}));await wait(80);
+ if(getComputedStyle(text).fontSize===before||getComputedStyle(text).fontSize!==trigger.value+'px'||getComputedStyle(preview).borderTopStyle!=='none')throw Error('预览字号未实时响应或边框叠加：'+[before,getComputedStyle(text).fontSize,trigger.value,getComputedStyle(preview).borderTopStyle].join('/'));
+ const injection=find('.qj-settings-tabs button','信息注入');
+ if(injection){
+  injection.click();await wait(100);
+  const form=q('.settings-chat-injection');
+  if(!form?.textContent.includes('天气城市')||!form.textContent.includes('距上次聊天'))throw Error('缺少信息注入配置');
+  const location=[...form.querySelectorAll('label')].find(el=>el.textContent.includes('注入手填地点标签'))?.querySelector('input');
+  if(!location||location.checked||form.querySelector('[placeholder="例如：家里、公司"]'))throw Error('地点标签未默认关闭');
+  location.click();await wait(80);
+  if(!form.querySelector('[placeholder="例如：家里、公司"]'))throw Error('启用后未显示手工标签');
+ }
 
  q('.qj-topbar [aria-label=返回]').click();await wait(150);
  ;(await eventually(()=>find('.qj-row span','记忆管理'),'找不到记忆管理入口')).click();
