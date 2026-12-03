@@ -4,7 +4,6 @@ import { getActivePackId, loadThemePacks, packFromZip, parseThemePack, removeThe
 import './ThemeSettings.css'
 import { IconTrash } from './icons'
 import { SoftSelect } from './SoftSelect'
-import { HelpHint } from './HelpHint'
 import { confirmDialog } from './uiDialog'
 
 // 主题系统：像手机主题一样统一整 App 的背景、surface、控件、按钮、线性图标语义色、字体与聊天气泡。
@@ -64,7 +63,7 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
     </div>
 
     <div className="theme-pack-block">
-      <div className="theme-pack-head"><b>美化包 <HelpHint text="格式见设置 → 关于栖间 → 使用说明。支持全局颜色、背景、气泡、字体与图标。"/></b><small>{packs.length ? `${packs.length} 个已安装` : '还没有安装'}</small></div>
+      <div className="theme-pack-head"><b>美化包</b><small>{packs.length ? `${packs.length} 个已安装` : '还没有安装'}</small></div>
       {packs.length > 0 && <div className="theme-pack-list">
         {packs.map(pack => <div className={'theme-pack-row' + (pack.id === activeId ? ' active' : '')} key={pack.id}>
           <button type="button" className="theme-pack-main" onClick={() => applyPack(pack)} title="应用这个美化包">
@@ -85,7 +84,7 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
     </div>
 
     <div className="theme-fontctl">
-      <div className="theme-fontctl-head"><b>字体大小 <HelpHint text="默认跟随系统字体和字号，向右拖动可放大。"/></b><span>{value.scale}%</span></div>
+      <div className="theme-fontctl-head"><b>字体大小</b><span>{value.scale}%</span></div>
       <div className="theme-fontctl-range">
         <span className="theme-fontctl-a" aria-hidden="true">A</span>
         <input type="range" min="80" max="160" step="5" value={value.scale} aria-label="字体大小" onChange={e => update({ scale: Number(e.target.value) })}/>

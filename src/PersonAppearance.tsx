@@ -1,7 +1,6 @@
 import { loadThemePacks } from './themePack.mjs'
 import type { CustomAssets, PersonAppearancePref } from './theme'
 import './PersonAppearance.css'
-import { HelpHint } from './HelpHint'
 import { SoftSelect } from './SoftSelect'
 
 // 角色外观：每位助手独立的聊天背景与聊天气泡（与全局外观分开）。
@@ -19,7 +18,7 @@ export function PersonAppearance({ value, assets, onChange }: {
     onChange(next)
   }
   return <section className="person-appearance">
-    <h3>角色外观 <HelpHint text="仅影响当前助手的聊天和小手机桌面；跟随全局时继承全局主题。自定义素材在外观设置上传。"/></h3>
+    <h3>角色外观</h3>
     <label>助手主题包<SoftSelect ariaLabel="助手主题包" value={v.themePackId||''} onChange={themePackId=>set({themePackId})} options={[{value:'',label:'跟随全局'},...loadThemePacks().map(p=>({value:p.id,label:p.name}))]}/></label>
     <label>聊天背景
       <SoftSelect ariaLabel="聊天背景" value={v.chatBackground} onChange={value => set({ chatBackground: value })} options={[

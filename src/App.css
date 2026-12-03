@@ -1118,10 +1118,10 @@ details[open]>summary .fold-chevron{transform:rotate(90deg)}
 .shell .settings-screen .resource-world .library-filter-tabs{width:100%;max-width:100%;min-width:0;overflow-x:auto;box-sizing:border-box}
 .shell .settings-screen .resource-world .world-editor-grid{grid-template-columns:minmax(0,1fr)}
 .shell .settings-screen .resource-world .world-editor,
-.shell .settings-screen .resource-world .world-entry{margin:10px 0;padding:11px;border:1px solid var(--line,#e6ded2)!important;border-radius:12px!important;background:var(--surface,#fbf8f2)!important;box-shadow:none!important}
+.shell .settings-screen .resource-world .world-entry{margin:0;padding:6px 0;border:0!important;border-bottom:var(--border-width) var(--border-style) var(--divider-color)!important;border-radius:var(--radius-none)!important;background:var(--transparent)!important;box-shadow:var(--shadow-none)!important}
 
 /* ── MCP：已添加的工具收进一行下拉，选中才展开详情 ── */
-.mcp-tool-picker{display:flex;flex-direction:column;gap:7px;min-width:0;width:100%;box-sizing:border-box;padding:12px;border:1px solid var(--line,#e2d9cc);border-radius:14px!important;background:var(--card,#fffdf9)}
+.mcp-tool-picker{display:flex;flex-direction:column;gap:0;min-width:0;width:100%;box-sizing:border-box;padding:0;border:0;border-radius:var(--radius-none);background:var(--transparent)}
 .mcp-tool-picker>label{display:flex;flex-direction:column;gap:6px;font-size:11.5px;color:var(--muted,#8a7d6d)}
 .shell .settings-screen .mcp-tool-picker select{width:100%;box-sizing:border-box;padding:8px 10px!important;border:1px solid var(--line,#e3ddd3)!important;border-radius:9px!important;background:var(--field,#fff)!important;color:var(--ink,#403b35)!important;box-shadow:none!important;font-size:12px}
 .mcp-tool-picker .resource-row{margin:0}
@@ -1606,7 +1606,7 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .shell .resource-library .resource-hint{font-size:10.5px!important;margin:4px 0 8px!important;line-height:1.45}
 
 /* 世界书：已添加条目独立分区，三角更显眼 */
-.shell .worldbook-panel .worldbook-list{margin:2px 0 12px;padding-bottom:8px;border-bottom:1px dashed var(--line,#e6ded2)}
+.shell .worldbook-panel .worldbook-list{margin:0;padding-bottom:0;border:0}
 .shell .worldbook-panel .worldbook-list>h4{display:flex;align-items:center;gap:6px;margin:0 0 6px;font-size:11.5px;font-weight:500;color:var(--muted,#8a7d6d);letter-spacing:.02em}
 .shell .worldbook-panel .worldbook-list>h4 small{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--field,#efeae1);font-size:10px;color:var(--muted,#8a7d6d)}
 .shell .worldbook-panel .worldbook-list>p.muted{margin:0 0 6px;font-size:11px}
@@ -2309,7 +2309,7 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .settings-detail>.settings-back{margin:0 0 8px!important}
 .settings-tabs{margin:0 0 8px!important}
 .settings-tab{height:28px!important;padding:0 12px!important;font-size:11.5px!important}
-.settings-detail .setting-card,.settings-detail .settings-inner-card,.settings-detail .theme-page,.settings-detail .worldbook-panel,.settings-detail .usage-stats,.settings-detail .app-lock{border:1px solid var(--line,#e8dfd3)!important;border-radius:14px!important;background:var(--card,#fffdf8)!important;padding:12px 13px!important;margin:0 0 8px!important;box-shadow:none!important}
+.settings-detail .setting-card,.settings-detail .settings-inner-card,.settings-detail .theme-page,.settings-detail .worldbook-panel,.settings-detail .usage-stats{border:1px solid var(--line,#e8dfd3)!important;border-radius:14px!important;background:var(--card,#fffdf8)!important;padding:12px 13px!important;margin:0 0 8px!important;box-shadow:none!important}
 .settings-detail .setting-card>b,.settings-detail .settings-inner-card>b{display:block;font-size:13px;margin-bottom:4px}
 .settings-detail .muted{font-size:11px!important;line-height:1.55}
 .settings-detail .settings-inner-card p{margin:2px 0 0!important}
@@ -2362,7 +2362,7 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .shell .settings-detail .settings-tabs{margin:0 0 6px!important}
 .shell .settings-detail .settings-tabs-title{display:none!important}
 .shell .settings-detail .settings-back{margin:0 0 6px!important;height:28px!important;min-height:28px!important;padding:0 10px!important;font-size:11px!important;border-radius:8px!important}
-.shell .settings-detail .world-entry{margin:3px 0!important;border-radius:10px!important}
+.shell .settings-detail .world-entry{margin:0!important;border-radius:var(--radius-none)!important}
 .shell .settings-detail .world-entry-toggle{min-height:40px!important;padding:5px 10px!important}
 .shell .settings-detail .world-entry-caret{font-size:11px!important}
 .shell .settings-detail .worldbook-footnote{font-size:10px!important;line-height:1.45;margin-top:4px!important}
@@ -2487,7 +2487,7 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 
 /* 使用说明页 */
 .guide-page{max-height:none}
-.guide-page .guide-h{font-size:13px;margin:10px 0 4px;color:var(--ink,#403b35)}
+.guide-page .guide-h{font-size:var(--type-caption);margin:0;color:var(--ink,#403b35)}
 .guide-page .guide-h4{font-size:12px;margin:8px 0 3px;color:var(--ink,#403b35)}
 .guide-page .guide-p{font-size:11px;line-height:1.65;margin:2px 0;color:var(--muted,#6f6357)}
 .guide-page .guide-code{font-size:10.5px;line-height:1.55;background:rgba(120,100,80,.06);border:1px solid var(--line,#e6ded2);border-radius:8px;padding:6px 8px;overflow:auto;margin:4px 0;white-space:pre-wrap;word-break:break-word}
@@ -3337,7 +3337,7 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 /* 供应商页 */
 .vendor-card,.vendor-card.open{border:0!important;box-shadow:none!important;background:transparent!important;border-radius:0!important}
 .vendor-page,.vendor-center{background:transparent!important;border:0!important;box-shadow:none!important}
-.vendor-kelivo-model-page,.vendor-config-kelivo{padding:0 2px 8px!important}
+.vendor-kelivo-model-page,.vendor-config-kelivo{padding:0 2px max(16px,var(--app-safe-bottom))!important}
 .vendor-model-cards{border:0!important;background:transparent!important;border-radius:0!important}
 .vendor-model-card{border:0!important;border-bottom:1px solid var(--line,#eee7dc)!important;border-radius:0!important;padding:7px 2px!important}
 .vendor-tabs{position:static!important;z-index:auto;border:0!important;border-bottom:1px solid var(--line,#e6ded2)!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;padding:4px 0!important;margin:0 0 8px!important}
@@ -4002,3 +4002,11 @@ body.has-pack .settings-screen{
 .settings-screen .settings-flat-list .settings-row-text small{
   display:none!important;
 }
+
+.update-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}.update-actions button{min-width:0;padding:4px 2px;white-space:nowrap;font-size:var(--type-caption)}
+.settings-inline-note{display:block;color:var(--text-secondary);font-size:var(--type-caption);line-height:1.4;margin:2px 0 4px}
+.guide-page .settings-form-details{margin:0;padding:4px 0}.guide-page .settings-form-details summary{padding:4px 0;min-height:0}
+.settings-detail .app-lock,.settings-form>.qj-row:has(>i),.resource-library .mcp-card-row,.worldbook-panel .worldbook-list,.worldbook-panel .world-entry,.worldbook-panel .world-entry-heading{border:0!important;border-radius:var(--radius-none)!important;background:var(--transparent)!important;box-shadow:var(--shadow-none)!important}
+.resource-library .mcp-card-row,.worldbook-panel .world-entry{border-bottom:var(--border-width) var(--border-style) var(--divider-color)!important}
+.vendor-url-hint,.vendor-url-hint b,.usage-model-head,.account-quota{font-variant-numeric:tabular-nums;letter-spacing:normal;overflow-wrap:anywhere;line-height:1.45}
+.vendor-url-hint{padding-bottom:8px!important;flex-shrink:0}

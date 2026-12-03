@@ -321,10 +321,13 @@ export function SubscriptionAccounts({ vendors, setVendors, setModelProfiles, su
     return nextAvailable
   }
 
+  type QuotaWindow={label:string;remaining:number;reset:string|null}
+  const [quotaWindows,setQuotaWindows]=useState<Record<string,QuotaWindow[]>>({})
   const [quotaNotes, setQuotaNotes] = useState<Record<string, string>>({})
   const checkQuota = async (a: SubscriptionAccount) => {
     const key = a.id + '/' + a.vendorKeyId
     const show = (note: string) => setQuotaNotes(old => ({ ...old, [key]: note }))
+    setQuotaWindows(old=>({...old,[key]:[]}))
     show('查询中…')
     try {
       const token = vendors.find(v => v.id === a.vendorId)?.keys.find(k => k.id === a.vendorKeyId)?.value || ''
@@ -336,9 +339,9 @@ export function SubscriptionAccounts({ vendors, setVendors, setModelProfiles, su
       })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || '查询额度失败')
-      show(data.windows.map((w: { label: string; remaining: number; reset: string | null }) =>
-        w.label + '剩余 ' + Number(w.remaining.toFixed(2)) + '%' + (w.reset ? ' · ' + new Date(w.reset).toLocaleString('zh-CN') + ' 重置' : '')
-      ).join('；') || '接口未返回可用额度')
+      const windows:QuotaWindow[]=Array.isArray(data.windows)?data.windows.filter((w:QuotaWindow)=>Number.isFinite(w.remaining)):[]
+      setQuotaWindows(old=>({...old,[key]:windows}))
+      show(windows.length?'':'接口未返回可用额度')
     } catch (error) { show(error instanceof Error ? error.message : '查询额度失败') }
   }
 
@@ -424,6 +427,7 @@ export function SubscriptionAccounts({ vendors, setVendors, setModelProfiles, su
               <button type="button" onClick={() => setMenu(menu === r.id ? '' : r.id)} aria-label="更多账号操作"><IconMore size={15}/></button>
             </div>}
             {on && quotaNotes[a!.id + '/' + a!.vendorKeyId] && <p role="status">{quotaNotes[a!.id + '/' + a!.vendorKeyId]}</p>}
+            {on && (quotaWindows[a!.id + '/' + a!.vendorKeyId]||[]).map((w,i)=>{const remaining=Math.max(0,Math.min(100,w.remaining));const reset=w.reset?new Date(w.reset):null;return <div className="account-quota" key={i}><div><span>{w.label}</span><b>{Number(remaining.toFixed(2))}%</b></div><progress aria-label={w.label+'剩余额度'} max={100} value={remaining}/>{reset&&!Number.isNaN(reset.getTime())&&<small>重置 {reset.toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})}</small>}</div>})}
             {expanded && <div className="account-models" data-models-for={r.id}>
               <p className="account-models-lead">勾选的模型会进入聊天模型面板；可自己增删。</p>
               {a!.modelSource !== 'account' && <p className="account-model-warning">当前还没有同步到账号真实模型。可以点下面的「重新同步」；如果提示登录过期，请重新登录一次。</p>}

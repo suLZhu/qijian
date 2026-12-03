@@ -388,7 +388,7 @@
 .tool-dash-run-timeline-meta { font-size: 0.72em; color: var(--muted, #7b7183); }
 
 /* ── 审批与策略 ──────────────────────── */
-.tool-dash-approvals, .tool-dash-policies {
+.tool-dash-approvals {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -422,37 +422,15 @@
 .tool-dash-reject { background: transparent; border-color: var(--danger, #ac5f68); color: var(--danger, #ac5f68); }
 .tool-dash-approve:disabled, .tool-dash-reject:disabled { opacity: .55; cursor: not-allowed; }
 .tool-dash-approve:active:not(:disabled), .tool-dash-reject:active:not(:disabled) { transform: scale(0.98); }
-.tool-dash-policy {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  background: var(--card, #e9e1f0);
-  border: 1px solid var(--line, #cbc0d3);
-  border-radius: 12px;
-  padding: 9px 12px;
-  flex-wrap: wrap;
-}
-.tool-dash-policy code {
-  font-size: 0.78em;
-  color: var(--ink, #41384b);
-  background: var(--field, #fcf9fd);
-  border: 1px solid var(--line, #cbc0d3);
-  border-radius: 7px;
-  padding: 3px 9px;
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 100%;
-  min-width: 0;
-}
-.tool-dash-policy .tool-dash-chip { min-height: 34px; padding: 0 12px; font-size: 0.78em; }
-/* P1-8：中文权限标签更长，工具 ID 与用途占一行、三个中文按钮独占一行。 */
-.tool-dash-policy-name { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 100%; }
-.tool-dash-policy-name code { align-self: flex-start; }
-.tool-dash-policy-name small { color: var(--muted, #7b7183); font-size: 0.72em; line-height: 1.3; }
-.tool-dash-policy .tool-dash-chip-row { flex: 1 1 100%; justify-content: flex-start; }
+.tool-dash-policies{padding:0;border:0;background:var(--transparent);box-shadow:var(--shadow-none)}
+.tool-dash-policy-list{gap:0}
+.tool-dash-policy{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:6px 0;border:0;border-bottom:var(--border-width) var(--border-style) var(--divider-color);background:var(--transparent);border-radius:var(--radius-none)}
+.tool-dash-policy-name{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;min-width:0}
+.tool-dash-policy code{font:500 var(--type-caption)/1.4 ui-monospace,monospace;color:var(--text-primary);overflow-wrap:anywhere;background:var(--transparent);border:0;padding:0}
+.tool-dash-policy-name small{font-size:var(--type-caption);color:var(--text-secondary);line-height:1.4}
+.tool-dash-policy .tool-dash-chip-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;background:var(--bg-subtle);border-radius:var(--radius-pill);padding:2px}
+.tool-dash-policy .tool-dash-chip{min-height:28px;padding:2px 4px;border:0;border-radius:var(--radius-pill);background:var(--transparent);color:var(--text-secondary);font-size:var(--type-caption);white-space:nowrap}
+.tool-dash-policy .tool-dash-chip.active{background:var(--accent-color);color:var(--accent-text)}
 
 /* ── 记忆治理 ─────────────────────────── */
 .tool-dash-memory {

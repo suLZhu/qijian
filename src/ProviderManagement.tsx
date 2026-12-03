@@ -557,7 +557,6 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
       <section className="vendor-kelivo-sheet vendor-add-choice" role="dialog" aria-modal="true" aria-label="添加供应商" onClick={e=>e.stopPropagation()}>
         <header className="vendor-add-head"><button type="button" aria-label="关闭" onClick={backToList}><IconClose size={15}/></button><b>添加供应商</b><span aria-hidden="true"/></header>
         <button type="button" className="qj-row" onClick={()=>{setNewName('OpenAI 兼容');setNewEndpoint('');onSection('vendor:add')}}><span>API 供应商</span><small>中转或国内模型接口</small><i><IconChevronRight size={15}/></i></button>
-        <button type="button" className="qj-row" onClick={()=>{subscriptionOrigin.current='vendor:choose';onSection('vendor:subscription')}}><span>订阅账号</span><small>登录并查看订阅用量</small><i><IconChevronRight size={15}/></i></button>
       </section>
     </div>}
     {showSubscription&&<section className="vendor-subscription-page">{subscriptionPage}</section>}

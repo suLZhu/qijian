@@ -1,4 +1,3 @@
-import { HelpHint } from './HelpHint'
 import { SoftSelect } from './SoftSelect'
 import { useCallback, useEffect, useState } from 'react'
 import './ToolDashboard.css'
@@ -211,7 +210,7 @@ export function ToolDashboard({ person, personLabel, onJumpToSource }: {
 
   return <section className="tool-dashboard">
     <header className="tool-dash-heading">
-      <div><h3>工具调用看板{personLabel ? ' · ' + personLabel : ''} <HelpHint text="只记录当前助手真实执行的工具调用，模型口头描述不记录。助手之间互相隔离。"/></h3></div>
+      <div><h3>工具调用看板{personLabel ? ' · ' + personLabel : ''}</h3></div>
       <label className="tool-dash-auto settings-form-switch"><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)}/> 自动刷新</label>
     </header>
     <div className="tool-dash-stats">
@@ -277,9 +276,6 @@ export function ToolDashboard({ person, personLabel, onJumpToSource }: {
 
     {/* ── 工具权限策略 ── */}
     <details className="tool-dash-policies" aria-label="工具权限策略"><summary>工具权限</summary>
-      <header className="tool-dash-runs-head">
-        <small>自动执行、询问或禁止。</small>
-      </header>
       {policyError && <p className="tool-dash-error" role="alert">{policyError}</p>}
       <ul className="tool-dash-policy-list">{policyTools.map(tool => {
         const mode = policies[tool] || 'auto'

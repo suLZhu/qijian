@@ -218,7 +218,6 @@ body.base-ui .qj-settings-page :is(.backup-center,.tool-dashboard) { gap:var(--u
 body.base-ui .qj-settings-page .tool-dash-filters { min-width:0; padding:4px 0 !important; }
 body.base-ui .qj-settings-page .tool-dash-chip-row { width:100%; max-width:100%; box-sizing:border-box; }
 body.base-ui .qj-settings-page .tool-dash-chip { white-space:normal; line-height:1.3; overflow-wrap:anywhere; }
-body.base-ui .qj-settings-page .tool-dash-policy .tool-dash-chip { min-height:32px; padding:4px 2px; }
 body.base-ui .qj-settings-page .tool-dash-chip.active { font-weight:700; text-decoration:none; border-bottom:var(--tab-indicator-width) var(--border-style) var(--ui-selection) !important; }
 body.base-ui .qj-settings-page .memory-view-switch { min-width:0; }
 body.base-ui .qj-settings-page .memory-view-tab { min-width:0; white-space:normal; }
@@ -323,9 +322,6 @@ body.base-ui .tool-dash-filters{display:grid;grid-template-columns:repeat(2,minm
 body.base-ui .tool-dash-run-input{position:relative;display:block}
 body.base-ui .tool-dash-run-input textarea{width:100%;padding-bottom:36px}
 body.base-ui .tool-dash-run-start{position:absolute;inset-inline-end:5px;inset-block-end:5px}
-body.base-ui .tool-dash-policy{display:flex;align-items:center;justify-content:space-between;gap:6px}
-body.base-ui .tool-dash-policy .tool-dash-chip-row{flex-shrink:0;gap:2px}
-body.base-ui .tool-dash-policy .tool-dash-chip{padding:3px 5px;min-height:24px}
 body.base-ui .usage-model-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px}
 body.base-ui .usage-model-head small{grid-column:1/-1}
 body.base-ui .usage-model-head span{color:var(--text-secondary)}
