@@ -1,102 +1,47 @@
-import {useEffect,useRef,useState} from 'react'
-import {arrangePhoneLayout,editPhoneLayout,importPhoneLayout,phoneLayoutJSON,phoneLayoutKey,PHONE_SIZES,type WidgetItem,type PhoneSize} from './phoneGrid.mjs'
+import {useEffect,useState} from 'react'
+import {importPhoneLayout,phoneLayoutJSON,phoneLayoutKey,type WidgetItem} from './phoneGrid.mjs'
 import {defaultPhoneLayout,phoneWidgets} from './phoneWidgets/registry'
-import {saveBackupFile,backupFilesAvailable} from './nativeSystem.mjs'
-import {confirmDialog} from './uiDialog'
 import {readWidgetContext} from './widgetContext.mjs'
-import {ALBUM_UPDATED} from './albumStore.mjs'
-import {DREAM_UPDATED} from './dreamRunner.mjs'
-import {normalizeSandboxConfig,sampleWidget} from './sandboxWidget.mjs'
+import {pushBackHandler} from './backStack.mjs'
 import './PhoneSpace.css'
 
+export const PHONE_LAYOUT_UPDATED='qijian:phone-layout-updated'
+export function readPhoneLayout(person:string){
+  const raw=localStorage.getItem(phoneLayoutKey(person));return raw?importPhoneLayout(raw,[],phoneWidgets):defaultPhoneLayout
+}
+export function mountPhoneWidget(person:string,title:string,config:unknown){
+  const items=readPhoneLayout(person)
+  if(items.length>=48)throw Error('桌面已满')
+  const id=crypto.randomUUID()
+  const next=importPhoneLayout(phoneLayoutJSON([...items,{id,type:'custom',size:'2×2',x:0,y:0,hidden:false,state:{title,config}}]),[],phoneWidgets)
+  localStorage.setItem(phoneLayoutKey(person),phoneLayoutJSON(next))
+  window.dispatchEvent(new CustomEvent(PHONE_LAYOUT_UPDATED,{detail:person}))
+  return id
+}
+export function ChatWidget({person,id}:{person:string;id:string}){
+ let item:WidgetItem|undefined;try{item=readPhoneLayout(person).find(row=>row.id===id&&row.type==='custom')}catch{/* preserve unreadable layout */}
+ return item?<details className="chat-widget"><summary>{String(item.state.title||'互动游戏')}</summary><div className="chat-widget-body">{phoneWidgets.custom.render?.({person,id,state:item.state,open:()=>{},setState:()=>{}})}</div></details>:<span>互动组件不可用</span>
+}
 export function PhoneDesktop({person,open}:{person:string;open:(tab:'river'|'dream'|'album')=>void}){
-  const key=phoneLayoutKey(person)
-  const [items,setItems]=useState(()=>{
-    try{return importPhoneLayout(localStorage.getItem(key)||'',[],phoneWidgets)}catch{return defaultPhoneLayout}
-  })
-  const [editing,setEditing]=useState(false),[error,setError]=useState(''),[exported,setExported]=useState('')
-  const file=useRef<HTMLInputElement>(null)
+  const [items,setItems]=useState(()=>{try{return readPhoneLayout(person)}catch{return defaultPhoneLayout}})
+  const [editing,setEditing]=useState(false),[selected,setSelected]=useState<string|null>(null),[error,setError]=useState('')
   const [data,setData]=useState<Awaited<ReturnType<typeof readWidgetContext>>|null>(null)
-  const [drafts,setDrafts]=useState<Record<string,string>>({})
-  useEffect(()=>{
-    let version=0
-    const refresh=()=>{const ticket=++version;void readWidgetContext(person).then(value=>{if(ticket===version)setData(value)}).catch(()=>{})}
-    const listener=(event:Event)=>{if((event as CustomEvent).detail===person)refresh()}
-    window.addEventListener(ALBUM_UPDATED,listener)
-    window.addEventListener(DREAM_UPDATED,listener)
-    refresh()
-    return()=>{version++;window.removeEventListener(ALBUM_UPDATED,listener);window.removeEventListener(DREAM_UPDATED,listener)}
-  },[person])
-  function change(update:()=>WidgetItem[]){
-    try{const next=update();localStorage.setItem(key,phoneLayoutJSON(next));setItems(next);setError('')}
-    catch(e){setError(e instanceof Error?e.message:'桌面保存失败')}
+  useEffect(()=>{const refresh=(e:Event)=>{if((e as CustomEvent).detail===person)setItems(readPhoneLayout(person))};window.addEventListener(PHONE_LAYOUT_UPDATED,refresh);return()=>window.removeEventListener(PHONE_LAYOUT_UPDATED,refresh)},[person])
+  useEffect(()=>{let active=true;void readWidgetContext(person).then(v=>{if(active)setData(v)}).catch(()=>{});return()=>{active=false}},[person,selected])
+  useEffect(()=>selected?pushBackHandler(()=>{setSelected(null);return true}):undefined,[selected])
+  const visible=items.filter(item=>!item.hidden)
+  const label=(item:WidgetItem)=>String(item.state.title||phoneWidgets[item.type].label)
+  function move(id:string,delta:number){
+    const index=visible.findIndex(row=>row.id===id),other=visible[index+delta]
+    if(!other)return
+    const next=[...items],a=next.findIndex(row=>row.id===id),b=next.findIndex(row=>row.id===other.id)
+    ;[next[a],next[b]]=[next[b],next[a]]
+    try{localStorage.setItem(phoneLayoutKey(person),phoneLayoutJSON(next));setItems(next);setError('')}catch{setError('桌面保存失败')}
   }
-  function exportLayout(item?:WidgetItem){
-    const json=phoneLayoutJSON(item?[item]:items,item?'widget':'desktop')
-    setExported(json)
-    const name=(item?'qijian-widget-':'qijian-desktop-')+crypto.randomUUID()+'.json'
-    if(backupFilesAvailable()){
-      const saved=saveBackupFile(name,json)
-      if(saved?.ok){setError('');return}
-      setError(saved?.error||'文件保存失败，可从下方复制 JSON')
-      return
-    }
-    const url=URL.createObjectURL(new Blob([json],{type:'application/json'}))
-    const link=document.createElement('a')
-    link.href=url;link.download=name;link.click()
-    window.setTimeout(()=>URL.revokeObjectURL(url),1000)
-  }
+  const item=visible.find(row=>row.id===selected)
   return <div className="phone-space">
-    <div className="phone-tools"><button type="button" onClick={()=>{setEditing(!editing);setExported('')}}>{editing?'完成':'布置桌面'}</button>
-      {editing&&<>
-        <button type="button" onClick={()=>file.current?.click()}>导入 JSON</button>
-        <button type="button" onClick={()=>exportLayout()}>导出桌面</button>
-        <button type="button" onClick={async()=>{if(await confirmDialog({title:'恢复默认桌面',message:'重置当前助手的桌面布局？'}))change(()=>defaultPhoneLayout)}}>恢复默认</button>
-        <input ref={file} type="file" accept=".json,application/json" hidden onChange={async e=>{
-          const input=e.currentTarget,selected=input.files?.[0];input.value=''
-          if(!selected)return
-          try{
-            if(selected.size>128000)throw Error('桌面文件过大')
-            const raw=await selected.text()
-            change(()=>{
-              const config=JSON.parse(raw)
-              if(config && typeof config.html==='string' && !Object.hasOwn(config,'kind'))return arrangePhoneLayout([...items,{id:crypto.randomUUID(),type:'custom',size:'2×2',x:0,y:0,hidden:false,state:{config:normalizeSandboxConfig(config)}}],phoneWidgets)
-              const incoming=importPhoneLayout(raw,items,phoneWidgets)
-              return config?.kind==='desktop' ? incoming.map(item=>item.type==='custom'?{...item,id:crypto.randomUUID()}:item) : incoming
-            })
-          }
-          catch(err){setError(err instanceof Error?err.message:'无法读取桌面文件')}
-        }}/>
-      </>}
-    </div>
+    <div className="phone-tools"><button type="button" onClick={()=>{if(item)setSelected(null);else setEditing(!editing)}}>{item?'返回桌面':editing?'完成':'整理'}</button>{item&&<span>{label(item)}</span>}</div>
     {error&&<p role="alert">{error}</p>}
-    {exported&&<label>导出 JSON<textarea className="phone-json" readOnly value={exported} onFocus={e=>e.currentTarget.select()}/></label>}
-    <div className="phone-grid">{items.filter(item=>!item.hidden).map(item=>{
-      const [width,height]=PHONE_SIZES[item.size]
-      return <div className="phone-slot" data-size={item.size} key={item.id} style={{gridColumn:`${item.x+1} / span ${width}`,gridRow:`${item.y+1} / span ${height}`}}><span className="theme-decoration-card" aria-hidden="true"/>
-        {phoneWidgets[item.type].render?.({person,id:item.id,note:data?.dream||undefined,photo:data?.album,open,state:item.state,setState:state=>change(()=>editPhoneLayout(items,item.id,{state},phoneWidgets))}) ??
-          <span className="phone-widget">{phoneWidgets[item.type].label}<small>预留</small></span>}
-      </div>
-    })}</div>
-    {editing&&<div className="phone-editor">
-      {Object.entries(phoneWidgets).filter(([type])=>type==='custom'||!items.some(item=>item.type===type)).map(([type,widget])=><button key={type} onClick={()=>change(()=>arrangePhoneLayout([...items,{id:crypto.randomUUID(),type,size:widget.sizes[0],x:0,y:0,hidden:false,state:{}}],phoneWidgets))}>添加{widget.label}</button>)}
-      {items.map((item,index)=>{
-        const widget=phoneWidgets[item.type]
-        const patch=(value:Partial<WidgetItem>)=>change(()=>editPhoneLayout(items,item.id,value,phoneWidgets))
-        return <fieldset key={item.id}><legend>{widget.label} {items.filter(row=>row.type===item.type).length>1?index+1:''}</legend>
-          <label><input type="checkbox" checked={!item.hidden} onChange={e=>patch({hidden:!e.target.checked})}/>显示</label>
-          <label>尺寸 <select value={item.size} onChange={e=>patch({size:e.target.value as PhoneSize})}>{widget.sizes.map(size=><option key={size}>{size}</option>)}</select></label>
-          <label>列 <input type="number" min={1} max={4} value={item.x+1} onChange={e=>{if(e.target.value)patch({x:Number(e.target.value)-1})}}/></label>
-          <label>行 <input type="number" min={1} max={120} value={item.y+1} onChange={e=>{if(e.target.value)patch({y:Number(e.target.value)-1})}}/></label>
-          {item.type==='custom'&&<details><summary>编辑 HTML / CSS / JS</summary>
-            <label>配置 JSON<textarea value={drafts[item.id]??JSON.stringify(item.state.config||sampleWidget,null,2)}
-              onChange={event=>setDrafts(old=>({...old,[item.id]:event.target.value}))}/></label>
-            <button type="button" onClick={()=>change(()=>editPhoneLayout(items,item.id,{state:{config:normalizeSandboxConfig(JSON.parse(drafts[item.id]||JSON.stringify(item.state.config||sampleWidget)))}},phoneWidgets))}>应用配置</button>
-          </details>}
-          <button type="button" onClick={()=>exportLayout(item)}>导出组件</button>
-          <button type="button" onClick={()=>change(()=>items.filter(row=>row.id!==item.id))}>移除</button>
-        </fieldset>
-      })}
-    </div>}
+    {item?<div className="phone-open-widget">{phoneWidgets[item.type].render?.({person,id:item.id,note:data?.dream||undefined,photo:data?.album,open,state:item.state,setState:()=>{}})}</div>:<div className="phone-grid phone-icon-grid">{visible.map((row,index)=><div className="phone-icon-slot" key={row.id}><button type="button" className="phone-app-icon" aria-label={label(row)} onClick={()=>{if(editing)return;if(row.type==='memory')open('river');else if(row.type==='dream')open('dream');else if(row.type==='album')open('album');else setSelected(row.id)}}><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M7 7h10c3 0 4 3 5 7s-1 6-4 3l-3-3H9l-3 3c-3 3-5 1-4-3s2-7 5-7Z"/><path d="M6 10v4M4 12h4M16 11h1M19 13h1"/></svg><small>{label(row)}</small></button>{editing&&<div className="phone-order"><button disabled={!index} aria-label="前移" onClick={()=>move(row.id,-1)}>‹</button><button disabled={index===visible.length-1} aria-label="后移" onClick={()=>move(row.id,1)}>›</button></div>}</div>)}</div>}
   </div>
 }

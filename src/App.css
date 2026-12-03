@@ -1527,10 +1527,6 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .tray-section-title{font-size:11px;color:var(--muted,#8a7d6d);margin:2px 0 2px;letter-spacing:.02em}
 .tray-switch-row{display:flex;align-items:center;gap:10px}
 .tray-switch-row>span{flex:1;min-width:0}
-.shell .fullscreen-chat .tray-switch,.tray-switch{position:relative;flex:0 0 auto;width:38px;height:22px;margin:0;padding:0;appearance:none;-webkit-appearance:none;border:0;border-radius:999px;background:#d9d3dd;cursor:pointer;transition:background .15s}
-.tray-switch::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:var(--bg-surface);box-shadow:0 1px 2px rgba(30,24,18,.25);transition:transform .15s}
-.shell .fullscreen-chat .tray-switch:checked{background:var(--accent,#8b593b)!important}
-.shell .fullscreen-chat .tray-switch:checked::after{transform:translateX(16px)}
 .tray-empty{margin:4px 0;font-size:10.5px}
 
 /* 输入栏微调：图标行收窄 + 发送键正圆，避免发送键顶出内边距 */
@@ -1575,7 +1571,6 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .mcp-card-body{display:flex;flex-direction:column;gap:8px;padding:10px 12px}
 .mcp-card-body>small{font-size:11px;color:var(--muted,#8a7d6d);overflow-wrap:anywhere}
 .mcp-enable-row{display:inline-flex;align-items:center;justify-content:flex-start;gap:8px;width:auto;font-size:12px;color:var(--muted,#8a7d6d)}
-.mcp-enable-row .tray-switch{flex:0 0 38px}
 .mcp-empty{margin:6px 0;font-size:11px}
 
 /* MCP 卡片：名称/工具数两行 + 连通状态 + 测试结果 */
@@ -2142,9 +2137,6 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .shell .mcp-tool-picker .mcp-card-row .mcp-card-main small{font-size:9.5px;color:var(--muted,#8a7d6d);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .shell .mcp-tool-picker .mcp-card-row .mcp-card-status{flex:0 0 auto;font-size:9.5px;white-space:nowrap}
 .shell .mcp-tool-picker .mcp-card-enable{display:flex;align-items:center;gap:4px;flex:0 0 auto;font-size:9.5px;color:var(--muted,#8a7d6d)}
-.shell .mcp-tool-picker .mcp-card-enable .tray-switch{width:32px;height:19px}
-.shell .mcp-tool-picker .mcp-card-enable .tray-switch::after{width:15px;height:15px}
-.shell .mcp-tool-picker .mcp-card-enable .tray-switch:checked::after{transform:translateX(13px)}
 .shell .mcp-tool-picker .mcp-card-edit{flex:0 0 auto;width:28px;height:28px;padding:0!important;border:1px solid color-mix(in srgb,var(--accent,#8b593b) 35%,transparent)!important;border-radius:50%!important;background:var(--primary-soft,#ede3d5)!important;color:var(--accent,#8b593b)!important;font-size:13px;line-height:1;display:grid;place-items:center}
 .shell .mcp-tool-picker .mcp-card-delete{flex:0 0 auto;width:24px;height:24px;padding:0!important;border:0!important;border-radius:50%!important;background:transparent!important;color:var(--muted,#8a7d6d)!important;font-size:15px;line-height:1}
 .shell .mcp-tool-picker .mcp-card-delete:hover{color:var(--danger,#ac5f68)!important}
@@ -2319,11 +2311,6 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .theme-settings h3{font-size:13px;margin:0 0 4px}
 .theme-settings .theme-tab-panel{gap:8px!important}
 
-/* 开关统一：关=灰、开=强调色（设置页此前只有聊天内生效） */
-.tray-switch{background:#d8d5cf!important}
-.tray-switch:checked{background:var(--accent,#8a79aa)!important}
-.tray-switch:checked::after{transform:translateX(16px)!important}
-
 /* 设置页头与返回更紧凑 */
 .shell .settings-heading{padding:0 2px 2px!important}
 .shell .settings-heading>span{font-size:9px!important;letter-spacing:.28em}
@@ -2347,16 +2334,6 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .shell .settings-detail .setting-card{padding:10px 12px!important}
 .shell .settings-detail .setting-card>p.muted{font-size:10.5px!important;line-height:1.5!important;margin-top:2px!important}
 .shell .settings-detail .settings-row{padding:7px 9px!important}
-
-/* 高优先级覆盖：资源库里的开关必须保持 38×22，且开/关颜色分明 */
-.shell .settings-screen .resource-world input.tray-switch,
-.shell .settings-detail input.tray-switch{width:38px!important;min-width:38px!important;max-width:38px!important;height:22px!important;padding:0!important;border:0!important;border-radius:20px!important;background:#d8d5cf!important;box-shadow:none!important}
-.shell .settings-screen .resource-world input.tray-switch:checked,
-.shell .settings-detail input.tray-switch:checked{background:var(--accent,#8a79aa)!important}
-.shell .settings-screen .resource-world input.tray-switch::after,
-.shell .settings-detail input.tray-switch::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:var(--bg-surface);box-shadow:0 1px 2px rgba(30,24,18,.2)}
-.shell .settings-screen .resource-world input.tray-switch:checked::after,
-.shell .settings-detail input.tray-switch:checked::after{transform:translateX(16px)!important}
 
 /* 设置详情页：去掉大标题，tab 直接当页头；行更矮、卡片更紧 */
 .shell .settings-detail .settings-tabs{margin:0 0 6px!important}
@@ -2727,7 +2704,6 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-center .vendor-config-info>span:last-child{color:var(--muted);text-align:right}
 .vendor-center .vendor-config-info button{border:0;background:transparent;color:var(--muted);text-align:right;font:inherit;padding:6px 0}
 .vendor-center .vendor-config-info small{display:block;font-size:11px;line-height:1.5;font-weight:400;color:var(--muted)}
-.vendor-center .vendor-config-switch input{height:22px;width:40px;flex:0 0 auto;accent-color:var(--accent,#917ab0)}
 .vendor-center .vendor-config-fields .vendor-field{display:flex;flex-direction:column;gap:8px;padding:12px 0;margin:0;border-bottom:1px solid var(--line,#ece8ef);font-size:13px}
 .vendor-center .vendor-config-fields .vendor-field:last-of-type{border-bottom:0}
 .vendor-center .vendor-config-fields .vendor-field small{font-size:11px;color:var(--muted);font-weight:400}
@@ -2844,7 +2820,6 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-center .vendor-kelivo-model-label b{font-size:15px;font-weight:500;overflow-wrap:anywhere}
 .vendor-center .vendor-kelivo-badges{display:flex;flex-wrap:wrap;gap:6px}
 .vendor-center .vendor-kelivo-badges small{display:inline-flex;border:1px solid var(--line,#ded8e2);border-radius:999px;padding:3px 9px;background:var(--field,#f4f1f4);font-size:11px;color:var(--muted)}
-.vendor-center .vendor-kelivo-added-row input[type=checkbox]{width:23px;height:23px;flex:0 0 23px;accent-color:var(--accent)}
 .vendor-center .vendor-kelivo-remove-one,.vendor-center .vendor-kelivo-sheet-model>button{flex:0 0 40px;width:40px;height:42px;border:none;background:transparent;color:var(--ink);font-size:30px;font-weight:300}
 .vendor-center .vendor-kelivo-floating-actions{position:sticky;bottom:12px;z-index:5;align-self:center;display:flex;align-items:center;justify-content:center;gap:9px;padding:10px;border-radius:999px;background:var(--field,#f4eff4);border:1px solid var(--line,#ded7e5);box-shadow:0 5px 16px #2b1f3210}
 .vendor-center .vendor-kelivo-floating-actions button{min-height:48px;min-width:48px;padding:8px 15px;border-radius:999px;border:1px solid var(--line,#e3dce9);background:var(--card,#fff);font-size:19px;color:var(--ink)}
@@ -2951,9 +2926,6 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 /* 模型行：圆形勾选 + 品牌图标 + 胶囊（对齐 Kelivo） */
 .vendor-center .vendor-kelivo-added-row{align-items:flex-start;gap:10px;padding:12px 4px}
 .vendor-model-check{display:flex;align-items:center;justify-content:center;flex:0 0 30px;width:30px;height:44px}
-.vendor-model-check input{appearance:none;width:23px;height:23px;border-radius:50%;border:1.5px solid var(--line,#cfc6d6);background:transparent;position:relative;margin:0}
-.vendor-model-check input:checked{border-color:var(--accent,#8a5a3b);background:var(--accent,#8a5a3b)}
-.vendor-model-check input:checked::after{content:'✓';position:absolute;inset:0;display:grid;place-items:center;color:var(--bg-surface);font-size:13px;line-height:1}
 .vendor-model-brand{flex:0 0 38px;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-size:19px;line-height:1;background:var(--field,#f2edf6);color:var(--accent,#8a5a3b)}
 .vendor-model-brand.brand-gpt{background:#eef3ee;color:#2f6b4f}
 .vendor-model-brand.brand-claude{background:#fbeee6;color:#c0603a}
@@ -3002,17 +2974,7 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-kelivo-head-actions button{width:var(--vendor-head-width,38px);height:var(--vendor-head-height,38px);min-height:var(--vendor-head-height,38px);border:0!important;background:transparent!important;color:var(--ink)!important;font-size:var(--vendor-head-font,19px)!important;box-shadow:none!important;padding:var(--vendor-head-padding,0)!important;border-radius:var(--vendor-head-radius,50%)!important}
 .vendor-kelivo-head-actions button.on{background:var(--field,#efeaf4)!important;color:var(--accent,#8a5a3b)!important}
 
-/* 圆形勾选（压过设置页通用 input 样式） */
-.vendor-center .vendor-model-check input,.model-edit-page .mep-check input{border-radius:999px!important;width:23px!important;height:23px!important;min-height:23px!important;flex:0 0 23px!important;padding:0!important;box-sizing:border-box}
 
-.shell .settings-detail .vendor-card-body .vendor-model-check input[type=checkbox],
-.shell .vendor-center .vendor-model-check input[type=checkbox],
-.shell .model-edit-page .mep-check input[type=checkbox]{
-  width:23px!important;height:23px!important;min-height:23px!important;max-height:23px!important;
-  border-radius:999px!important;padding:0!important;flex:0 0 23px!important;
-}
-.shell .settings-detail .vendor-card-body .vendor-model-check input[type=checkbox]:checked,
-.shell .vendor-center .vendor-model-check input[type=checkbox]:checked{background:var(--accent,#8a5a3b)!important;border-color:var(--accent,#8a5a3b)!important}
 
 /* 胶囊单行，放不下就裁掉，避免把上下文挤到分隔线下 */
 .vendor-center .model-chips,.model-edit-page .model-chips{flex-wrap:nowrap;overflow:hidden;gap:4px}
@@ -3065,17 +3027,6 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-add-form .vendor-submit{margin-top:4px;min-height:52px;border-radius:14px;background:color-mix(in srgb,var(--accent,#8a5a3b) 12%,transparent);color:var(--accent,#8a5a3b);border:1px solid color-mix(in srgb,var(--accent,#8a5a3b) 30%,transparent);font-size:15px;font-weight:500}
 .vendor-add-account{display:flex;flex-direction:column;gap:14px;padding:10px 16px 20px}
 .vendor-add-account p{margin:0;font-size:13px;color:var(--muted)}
-
-/* 供应商开关统一成拨动样式 */
-.vendor-center .vendor-config-info.vendor-config-switch input[type=checkbox]{
-  appearance:none!important;width:48px!important;height:28px!important;min-height:28px!important;flex:0 0 48px;
-  border-radius:999px!important;background:var(--field,#e5dfe9)!important;border:0!important;position:relative;transition:background .15s;padding:0!important
-}
-.vendor-center .vendor-config-info.vendor-config-switch input[type=checkbox]:checked{background:var(--accent,#8a5a3b)!important}
-.vendor-center .vendor-config-info.vendor-config-switch input[type=checkbox]::after{
-  content:'';position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:var(--bg-surface);transition:transform .15s
-}
-.vendor-center .vendor-config-info.vendor-config-switch input[type=checkbox]:checked::after{transform:translateX(20px)}
 
 /* 供应商多选 */
 .vendor-center .pickrow{cursor:pointer}
@@ -3257,16 +3208,6 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
   color:var(--muted,#8a7d6d)!important
 }
 .shell .settings-screen .vendor-kelivo-head-actions .vendor-head-hide.on{color:var(--accent,#7b6389)!important;font-weight:600!important}
-/* 开关轨道：关闭态也要看得见 */
-.vendor-center .vendor-config-info.vendor-config-switch input[type=checkbox]{
-  background:#e7e1ea!important;box-shadow:inset 0 0 0 1px rgba(70,50,80,.08)!important
-}
-.vendor-center .vendor-config-info.vendor-config-switch input[type=checkbox]:checked{
-  background:var(--accent,#7b6389)!important;box-shadow:none!important
-}
-.vendor-center .vendor-config-info.vendor-config-switch input[type=checkbox]::after{
-  box-shadow:0 1px 2px rgba(0,0,0,.18)
-}
 
 /* 多 Key 内联 */
 .vendor-inline-keys{margin:4px 0 6px;padding:10px 0 2px;border-top:1px solid var(--line,#ece4d8)}

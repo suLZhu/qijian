@@ -66,16 +66,6 @@ body.base-ui :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):
   border-color:var(--ui-line) !important; box-shadow:none !important;
 }
 body.base-ui :is(input[type=checkbox],input[type=radio]) { accent-color:var(--accent-color); }
-body.base-ui :is(.tray-switch,.world-switch-row input,.memory-auto-switch input+span,
-.vendor-center .vendor-config-info.vendor-config-switch input[type=checkbox]) {
-  background:var(--bg-subtle) !important; border-color:var(--border-color) !important;
-}
-body.base-ui :is(.tray-switch:checked,.world-switch-row input:checked,
-.memory-auto-switch input:checked+span,
-.vendor-center .vendor-config-info.vendor-config-switch input[type=checkbox]:checked) {
-  background:var(--accent-color) !important; border-color:var(--accent-color) !important;
-  box-shadow:none !important;
-}
 body.base-ui :is(.soft-select-menu button.soft-select-option.active,
 .soft-select-menu button.soft-select-option:active,.model-sheet-row.selected,
 .route-actions button.active,.theme-page .beautify-row.active,.theme-page .theme-tile.selected,
@@ -288,10 +278,6 @@ body.base-ui .chat-display-settings{border:0;border-radius:var(--radius-none);bo
 body.base-ui .chat-display-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 body.base-ui .chat-tool-limit>span{white-space:nowrap;flex-shrink:0}
 body.base-ui .chat-display-option{display:flex;flex-direction:row-reverse;justify-content:space-between}
- :is(.chat-display-option,.settings-form-switch,.vendor-config-switch,.vendor-multi-toggle) input[type=checkbox]{appearance:none;width:32px;height:18px;flex-shrink:0;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-pill);background:var(--bg-subtle);position:relative}
- :is(.chat-display-option,.settings-form-switch,.vendor-config-switch,.vendor-multi-toggle) input[type=checkbox]:checked{background:var(--accent-color);border-color:var(--accent-color)}
- :is(.chat-display-option,.settings-form-switch,.vendor-config-switch,.vendor-multi-toggle) input[type=checkbox]::after{content:"";position:absolute;inset-block-start:2px;inset-inline-start:2px;width:12px;height:12px;border-radius:var(--radius-pill);background:var(--bg-surface)}
- :is(.chat-display-option,.settings-form-switch,.vendor-config-switch,.vendor-multi-toggle) input[type=checkbox]:checked::after{transform:translateX(14px);background:var(--accent-text)}
 body.base-ui .hearing-settings{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
 body.base-ui .qj-settings-tabs{scroll-padding-inline-end:12px}
 
@@ -328,3 +314,18 @@ body.base-ui .usage-model-head span{color:var(--text-secondary)}
 body.base-ui .settings-primary-action{background:var(--accent-color);color:var(--accent-text);border-radius:var(--radius-control)}
 body.base-ui .tray-close-icon{position:absolute;inset-inline-end:10px;inset-block-start:8px;background:var(--transparent);color:var(--text-secondary);border:0;z-index:2}
 body.base-ui .qj-tool-tray:has(>.tray-close-icon){padding-top:30px}
+
+/* Shared check control, including legacy switch markup. */
+.shell input[type=checkbox]:not([hidden]){appearance:none!important;position:relative!important;display:inline-grid!important;place-content:center;flex:0 0 16px!important;width:16px!important;min-width:16px!important;max-width:16px!important;height:16px!important;min-height:16px!important;margin:0!important;padding:0!important;opacity:1!important;border:var(--border-width) var(--border-style) var(--border-color)!important;border-radius:min(3px,var(--radius-control))!important;background:var(--bg-surface)!important;box-shadow:var(--shadow-none)!important;vertical-align:middle}
+.shell input[type=checkbox]:checked{border-color:var(--accent-color)!important;background:var(--accent-color)!important}
+.shell input[type=checkbox]::before{content:none!important}
+.shell input[type=checkbox]::after{content:""!important;position:static!important;width:4px!important;height:8px!important;border:solid var(--accent-text)!important;border-width:0 2px 2px 0!important;border-radius:0!important;background:var(--transparent)!important;transform:rotate(45deg)!important;opacity:0}
+.shell input[type=checkbox]:checked::after{opacity:1}
+.shell input[type=checkbox]:disabled{opacity:.45!important}
+.shell input[type=checkbox]:focus-visible{outline:2px solid var(--accent-color);outline-offset:2px}
+.shell .memory-auto-switch{display:inline-flex;align-items:center;gap:5px;width:auto;height:auto}
+.shell .memory-auto-switch input+span:not(.memory-auto-state){display:none!important}
+.shell .ap-tabs{display:flex;gap:16px;border-bottom:var(--border-width) var(--border-style) var(--divider-color)}
+.shell .ap-tabs button,.shell .qj-settings-tabs button{position:relative;border:0!important;border-radius:var(--radius-none)!important;background:var(--transparent)!important;box-shadow:var(--shadow-none)!important;color:var(--text-secondary)!important}
+.shell .ap-tabs button.active,.shell .qj-settings-tabs button.active{color:var(--accent-color)!important}
+.shell .ap-tabs button.active::after,.shell .qj-settings-tabs button.active::after{content:"";position:absolute;bottom:0;left:25%;width:50%;height:var(--tab-indicator-width);background:var(--accent-color)}

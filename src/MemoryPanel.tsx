@@ -122,7 +122,7 @@ function AutoOrganizeCard({ person }: { person: string }) {
       <label className="memory-auto-switch">
         <span className="memory-auto-state">{status.enabled ? '已开启' : '已关闭'}</span>
         <input type="checkbox" checked={status.enabled} disabled={!!busy} onChange={() => void toggle()} aria-label="自动整理开关" />
-        <span aria-hidden="true" />
+
       </label>
     </div>
 
@@ -157,7 +157,7 @@ function AutoOrganizeCard({ person }: { person: string }) {
         <span className="memory-auto-state">{shown.autoConfirm ? '已开启' : '已关闭'}</span>
         <input type="checkbox" checked={shown.autoConfirm} disabled={!!busy}
           onChange={e => setEdited({ ...shown, autoConfirm: e.target.checked })} aria-label="整理后自动生效" />
-        <span aria-hidden="true" />
+
       </span>
     </label>
 
@@ -275,7 +275,7 @@ function LocalAutoCard({ person, personMessages, onRun }: {
       <label className="memory-auto-switch">
         <span className="memory-auto-state">{cfg.enabled ? '已开启' : '已关闭'}</span>
         <input type="checkbox" checked={cfg.enabled} onChange={() => patch({ enabled: !cfg.enabled })} aria-label="自动整理开关" />
-        <span aria-hidden="true" />
+
       </label>
     </div>
 
@@ -308,7 +308,7 @@ function LocalAutoCard({ person, personMessages, onRun }: {
       <span className="memory-auto-switch">
         <span className="memory-auto-state">{cfg.autoConfirm ? '已开启' : '已关闭'}</span>
         <input type="checkbox" checked={cfg.autoConfirm} onChange={() => patch({ autoConfirm: !cfg.autoConfirm })} aria-label="整理后自动生效" />
-        <span aria-hidden="true" />
+
       </span>
     </label>
 

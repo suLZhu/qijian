@@ -59,12 +59,12 @@ export function MemoryRecordSheet({ record, onClose, onTransition, renderDetails
   record: MemoryRecord
   onClose: () => void
   renderDetails?: (record: MemoryRecord) => ReactNode
-  onTransition: (record: MemoryRecord, lifecycle: MemoryLifecycle) => Promise<boolean>
+  onTransition?: (record: MemoryRecord, lifecycle: MemoryLifecycle) => Promise<boolean>
 }) {
   const [busy, setBusy] = useState('')
   useEffect(() => pushBackHandler(() => { if (!busy) onClose(); return true }), [busy, onClose])
   async function act(lifecycle: MemoryLifecycle) {
-    if (busy) return
+    if (busy || !onTransition) return
     setBusy(lifecycle)
     const ok = await onTransition(record, lifecycle)
     setBusy('')
@@ -82,7 +82,7 @@ export function MemoryRecordSheet({ record, onClose, onTransition, renderDetails
       {record.keywords && <small className="memory-sheet-keywords">关键词：{record.keywords}</small>}
       <small className="memory-sheet-foot">被召回 {record.recallCount} 次 · 更新于 {formatWhen(record.updatedAt)}</small>
       {renderDetails?.(record)}
-      <div className="memory-sheet-actions">
+      {onTransition&&<div className="memory-sheet-actions">
         {record.lifecycle === 'candidate' && <>
           <button type="button" className="memory-sheet-ok" disabled={!!busy} onClick={() => void act('active')}>{busy === 'active' ? '确认中…' : '确认生效'}</button>
           <button type="button" className="memory-sheet-danger" disabled={!!busy} onClick={() => void act('rejected')}>拒绝</button>
@@ -93,7 +93,7 @@ export function MemoryRecordSheet({ record, onClose, onTransition, renderDetails
         </>}
         {(record.lifecycle === 'archived' || record.lifecycle === 'rejected') &&
           <button type="button" className="memory-sheet-ok" disabled={!!busy} onClick={() => void act('active')}>恢复生效</button>}
-      </div>
+      </div>}
     </div>
   </div>
 }
@@ -102,7 +102,7 @@ export function MemoryVisualizer({ view, records, onTransition, renderDetails }:
   view: Exclude<MemoryView, 'list'>
   records: MemoryRecord[]
   renderDetails?: (record: MemoryRecord) => ReactNode
-  onTransition: (record: MemoryRecord, lifecycle: MemoryLifecycle) => Promise<boolean>
+  onTransition?: (record: MemoryRecord, lifecycle: MemoryLifecycle) => Promise<boolean>
 }) {
   const [detail, setDetail] = useState<MemoryRecord | null>(null)
   const stars = useMemo(() => starLayout(records), [records])

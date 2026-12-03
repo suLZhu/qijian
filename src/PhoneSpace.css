@@ -82,3 +82,12 @@
 .phone-album-entry textarea,.phone-editor textarea{width:100%;min-height:72px;background:var(--surface);color:var(--ink);border:var(--border-width) var(--border-style) var(--border-color);font:inherit}
 .qj-album-notice{margin:0;padding:4px 12px;display:flex;justify-content:space-between;align-items:center;color:var(--muted);border-top:var(--border-width) var(--border-style) var(--border-color)}
 .qj-album-notice button{border:0;background:var(--surface)}
+
+.phone-icon-grid{grid-auto-rows:auto;align-items:start}
+.phone-icon-slot{min-width:0;text-align:center}
+.phone-space .phone-app-icon{display:flex;flex-direction:column;align-items:center;gap:4px;width:100%;min-height:58px;color:var(--text-primary);background:var(--transparent)}
+.phone-app-icon small{max-width:100%;overflow-wrap:anywhere;font-size:var(--type-caption)}
+.phone-order{display:flex;justify-content:center;gap:4px}
+.phone-open-widget{height:calc(100dvh - 150px);min-height:240px}
+
+.chat-widget{width:100%;min-width:0;color:var(--text-primary);background:var(--bg-surface)}.chat-widget-body{height:360px;max-height:65dvh}.chat-widget summary{padding:6px;cursor:pointer}

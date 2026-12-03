@@ -1,3 +1,4 @@
+import {mountPhoneWidget} from './PhoneDesktop'
 import { isValidElement } from 'react'
 import {albumChatContext,widgetStorageKey} from './widgetContext.mjs'
 import { maintainFixedDirectory, saveFixedDirectory, scheduleFixedCheckpoint } from './fixedMemoryDirectory.mjs'
@@ -298,7 +299,6 @@ function useKeyboardViewport(){
 export default function App() {
   useKeyboardViewport()
   const [modelSettingsSection,setModelSettingsSection]=useState("vendor")
-  const [catalogSection,setCatalogSection]=useState("vendor:catalog")
   // 真机证据：切后台 / 回前台打点（对照 generation 链路日志，判断后台是否被系统暂停）。
   useEffect(() => {
     const onVis = () => genDebug(document.hidden ? 'app_backgrounded' : 'app_foregrounded', { hidden: document.hidden })
@@ -1638,6 +1638,8 @@ export default function App() {
       let mcpToolCount=0
       // The active assistant may manage only worldbook entries bound to itself.
       if (chatPrefs.toolsEnabled && options.agent?.allowTools !== false) {
+      openAITools.push({type:'function',function:{name:'phone_widget_mount',description:'在当前助手的小手机桌面新增可点击互动图标。提供安全沙盒 HTML/CSS/JS，使用 qijian.onAction、qijian.render、qijian.get/set；禁止外部网络。',parameters:{type:'object',properties:{title:{type:'string'},html:{type:'string'},css:{type:'string'},js:{type:'string'},embed:{type:'boolean',description:'同时在当前聊天展示互动游戏'}},required:['title','html'],additionalProperties:false}}})
+      if(!options.agent&&sendConversationId)openAITools.push({type:'function',function:{name:'chat_send_voice',description:'将要说的话合成为语音条并发送到当前聊天。需要已配置语音模型。',parameters:{type:'object',properties:{text:{type:'string'}},required:['text'],additionalProperties:false}}})
       if(!options.agent&&!userSettings[target]?.callName)openAITools.push({type:'function',function:{name:'user_choose_call_name',description:'为当前助手自己选择对用户的称呼，仅在尚未设置称呼时保存。',parameters:{type:'object',properties:{name:{type:'string',description:'自然的单行称呼，最多40字'}},required:['name'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'worldbook_create_entry',description:'在当前助手自己的世界书中新增条目。仅当用户明确要求记录或更新世界设定时使用；不要写入用户未确认的重大设定。',parameters:{type:'object',properties:{title:{type:'string'},keywords:{type:'string'},content:{type:'string'},always:{type:'boolean'},enabled:{type:'boolean'}},required:['title','keywords','content'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'worldbook_search_entries',description:'搜索当前助手有权限访问的世界书条目。',parameters:{type:'object',properties:{query:{type:'string'}},required:['query'],additionalProperties:false}}})
@@ -1703,6 +1705,8 @@ export default function App() {
       } catch { /* MCP is optional; continue with normal model chat. */ }
       }
       if (options.agent?.source==='proactive' && chatPrefs.toolsEnabled) openAITools.push({type:'function',function:{name:'proactive_plan_update',description:'更新当前助手自己的自主生活计划便签；不能更改用户权限、预算或定时任务。',parameters:{type:'object',properties:{note:{type:'string',description:'简短计划便签，最长 1000 字'}},required:['note'],additionalProperties:false}}})
+      let voiceSent=false
+      let widgetSent=false
       const toolBudget=createToolExecutionBudget({roundLimit:chatPrefs.toolRoundLimit})
       for(let round=0;round<toolBudget.roundLimit&&!finished;round++){
         const requestBody:any={model:activeModel.model.trim(),messages:requestMessages,stream:true,stream_options:{include_usage:true}}
@@ -1775,6 +1779,8 @@ export default function App() {
           let resultContent=''
           let callKey:string|null=null
           try{
+            const phoneTool=call.function.name==='phone_widget_mount'
+            const voiceTool=call.function.name==='chat_send_voice'&&!options.agent
             const proactivePlanTool=call.function.name==='proactive_plan_update' && options.agent?.source==='proactive'
             const callNameTool=call.function.name==='user_choose_call_name'&&!options.agent
             const localWorldbookTool=['worldbook_create_entry','worldbook_search_entries','worldbook_update_entry'].includes(call.function.name)
@@ -1783,7 +1789,7 @@ export default function App() {
             const workspaceTool=call.function.name.startsWith('workspace_')
             const themeTool=call.function.name==='theme_pack_list'||call.function.name==='theme_pack_apply'||call.function.name==='theme_pack_save'
             const webTool=call.function.name==='web_search'||call.function.name==='open_web_page'
-            const logSource:ToolCallSource=proactivePlanTool?'workflow':webTool?'web':workspaceTool?'workspace':conversationTool?'memory':localWorldbookTool?'worldbook':scheduledTaskTool?'workflow':'mcp'
+            const logSource:ToolCallSource=phoneTool?'widget':proactivePlanTool?'workflow':webTool?'web':workspaceTool?'workspace':conversationTool?'memory':localWorldbookTool?'worldbook':scheduledTaskTool?'workflow':'mcp'
             // 真实调用点：模型发起的每一次工具调用都先登记（含随后被拒绝的），供聊天卡片与看板共用。
             let args:any;let argsParsed=true
             try{args=JSON.parse(call.function.arguments||'{}')}catch{argsParsed=false}
@@ -1794,14 +1800,31 @@ export default function App() {
               serverName:route?route.connectionName:'',
               arguments:argsParsed?args:call.function.arguments||'{}',eventId:toolRunId+':'+call.id,
             })
-            if(!callNameTool&&!proactivePlanTool&&!webTool&&!themeTool&&!workspaceTool&&!conversationTool&&!localWorldbookTool&&!scheduledTaskTool&&(!route||route.person!==target)) throw new Error('工具没有绑定到当前人物，已拒绝调用。')
+            if(!phoneTool&&!voiceTool&&!callNameTool&&!proactivePlanTool&&!webTool&&!themeTool&&!workspaceTool&&!conversationTool&&!localWorldbookTool&&!scheduledTaskTool&&(!route||route.person!==target)) throw new Error('工具没有绑定到当前人物，已拒绝调用。')
             if(!argsParsed)throw new Error('模型生成的工具参数不是合法 JSON。')
             if(!args||typeof args!=='object'||Array.isArray(args))throw new Error('工具参数必须是 JSON 对象。')
             await authorizeChatTool({ person:target, tool:route?route.name:call.function.name, signal:abortController.signal, fetchPolicy:apiFetch,
               confirm:tool=>confirmDialog({title:'工具调用确认',message:'允许本次调用「'+tool+'」吗？',confirmLabel:'允许'}) })
             const toolLabel=route?route.name:(webTool?'联网 / 内置浏览器':workspaceTool?'本机工作区':conversationTool?'回顾更早的对话':scheduledTaskTool?'定时任务':'本地工具')
             updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:(answer?answer+'\n\n':'')+'正在调用工具：'+toolLabel+'…'}:m),sendConversationId)
-            if(callNameTool){
+            if(phoneTool){
+              const title=String(args.title||'').trim();if(!title||title.length>40||typeof args.html!=='string'||!args.html.trim())throw Error('图标名称或内容无效')
+              const id=mountPhoneWidget(target,title,{html:args.html,css:args.css,js:args.js})
+              if(args.embed===true&&!options.agent){updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,attachments:[...(m.attachments||[]),{name:title,type:'application/x-qijian-widget',size:0,assetId:id}]}:m),sendConversationId);widgetSent=true}
+              resultContent=JSON.stringify({ok:true,id,title,message:'已挂载到当前助手的小手机'})
+            }else if(voiceTool){
+              const text=String(args.text||'').trim();if(!text||text.length>2000)throw Error('语音内容须为 1–2000 字')
+              const cfg=read<{vendor:string;model:string;voice:string;path:string}>('ai-home.media.audio',{vendor:'',model:'',voice:'alloy',path:'audio/speech'})
+              const vendor=vendors.find(v=>v.id===cfg.vendor&&v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
+              if(!vendor||!cfg.model)throw Error('请先配置语音供应商和模型')
+              const audio=await synthesizeSpeech({vendor,config:cfg,text,signal:abortController.signal})
+              const attachment=await readChatAttachment(new File([audio],'助手语音.'+(audio.type.includes('wav')?'wav':'mp3'),{type:audio.type||'audio/mpeg'}))
+              abortController.signal.throwIfAborted()
+              updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,attachments:[...(m.attachments||[]),{...attachment,dataUrl:undefined}]}:m),sendConversationId)
+              recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:cfg.model,vendorId:vendor.id,vendor:vendor.name,subscription:false})
+              voiceSent=true
+              resultContent=JSON.stringify({ok:true,message:'语音条已发送'})
+            }else if(callNameTool){
               const chosen=chooseAssistantCallName(userSettingsRef.current,target,args.name)
               if(chosen.saved){localStorage.setItem(USER_SETTINGS_KEY,JSON.stringify(chosen.settings));userSettingsRef.current=chosen.settings;setUserSettings(chosen.settings)}
               resultContent=JSON.stringify({ok:true,name:chosen.name,saved:chosen.saved,message:chosen.saved?'称呼已保存':'已有称呼，未覆盖'})
@@ -1944,13 +1967,13 @@ export default function App() {
       const firstTokenMs=firstTokenAt?Math.max(0,Math.round(firstTokenAt-upstreamStartedAt)):undefined
       const streamMs=firstTokenAt?Math.max(0,Math.round(performance.now()-firstTokenAt)):undefined
       const finalUsage:TokenUsage|undefined=hasUsage?{...usageTotals,rounds:usageRounds,model:activeModel.model,at:new Date().toISOString(),elapsedMs,preflightMs,firstTokenMs,streamMs,tokensPerSecond:completionTokens&&streamMs?Math.round(completionTokens/(streamMs/1000)*10)/10:undefined}:undefined
-      if(!answer){
+      if(!answer&&!voiceSent&&!widgetSent){
         // 重新生成拿到空白回复：不覆盖旧回复，恢复原样并提示（防止有效回复被空白顶掉）。
         if(regen){restoreRegenerate();setChatError('重新生成没有返回内容，已保留原来的回复。');return 'fail'}
         if (options.pendingId || options.agent) throw new Error('模型没有返回可用回复，请确认后重试')
         updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:'（接口已响应，但没有收到文本内容。请检查模型名称、工具调用兼容性或接口的流式支持。）',usage:finalUsage}:m),sendConversationId)
       }
-      else if(finalUsage || asksForDream) updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,usage:finalUsage,nonFactual:asksForDream || undefined}:m),sendConversationId)
+      else if(finalUsage || asksForDream || voiceSent || widgetSent) updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:voiceSent||widgetSent?answer:m.content,usage:finalUsage,nonFactual:asksForDream || undefined}:m),sendConversationId)
       // Ordinary replies now use the same deduplicated native notification path as
       // proactive/task messages. The decision layer suppresses it only while the
       // exact conversation is visibly open; background/lock-screen/other-chat gets it.
@@ -2540,7 +2563,6 @@ export default function App() {
       if(section==='全局主题') return <ThemeSettings value={themePrefs} onChange={setThemePrefs}/>
       if(section==='助手主题') return <AssistantThemeSettings person={target} personAppearance={personAppearance} setPersonAppearance={setPersonAppearance} assets={customAssets}/>
       if(section==='中转') return <ProviderManagement section={modelSettingsSection} onSection={setModelSettingsSection} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} modelProfiles={modelProfiles} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId} subscriptionPage={<SubscriptionAccounts vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} subscriptions={subscriptions} setSubscriptions={setSubscriptions}/>}/>
-      if(section==='模型目录') return <ProviderManagement section={catalogSection} onSection={s=>setCatalogSection(s==='vendor'?'vendor:catalog':s)} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} modelProfiles={modelProfiles} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId}/>
       if(section==='聊天模型') return <DefaultModelPage profiles={modelProfiles} vendors={vendors} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId} onBack={()=>{}}/>
       if(section==='生图'||section==='视频'||section==='语音') return <MediaSettings vendors={vendors} subscriptions={subscriptions} fixedMode={section==='生图'?'image':section==='视频'?'video':'audio'}/>
       if(section==='听觉') return <HearingSettings key={target} vendors={vendors} person={target}/>

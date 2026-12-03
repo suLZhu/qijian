@@ -14,7 +14,7 @@ export const phoneWidgets:Record<string,WidgetDefinition>={
   dream:{label:'夜梦回响',sizes:['2×1','2×2','4×2','4×4'],render:({note,open})=><DreamWidget note={note} open={()=>open('dream')}/>},
   memory:{label:'记忆空间',sizes:['1×1','2×1','2×2','4×2','4×4'],render:({open})=><MemoryWidget open={()=>open('river')}/>},
   album:{label:'私人相册',sizes:['2×2','4×2','4×4'],render:({photo,open})=><AlbumWidget row={photo} open={()=>open('album')}/>},
-  custom:{label:'自定义微件',sizes:['2×2','4×2','4×4'],normalizeState:input=>({config:normalizeSandboxConfig((input as Record<string,unknown>|undefined)?.config)}),render:({person,id,state})=><CustomSandboxWidget person={person} id={id} state={state}/>},
+  custom:{label:'自定义微件',sizes:['2×2','4×2','4×4'],normalizeState:input=>({title:String((input as Record<string,unknown>|undefined)?.title||'自定义微件').slice(0,40),config:normalizeSandboxConfig((input as Record<string,unknown>|undefined)?.config)}),render:({person,id,state})=><CustomSandboxWidget person={person} id={id} state={state}/>},
 }
 export const defaultPhoneLayout:WidgetItem[]=[
   {id:'dream',type:'dream',size:'4×2',x:0,y:0,hidden:false,state:{}},
