@@ -10,11 +10,11 @@ export const PHONE_LAYOUT_UPDATED='qijian:phone-layout-updated'
 export function readPhoneLayout(person:string){
   const raw=localStorage.getItem(phoneLayoutKey(person));return raw?importPhoneLayout(raw,[],phoneWidgets):defaultPhoneLayout
 }
-export function mountPhoneWidget(person:string,title:string,config:unknown){
+export function mountPhoneWidget(person:string,title:string,config:unknown,game?:'gomoku'){
   const items=readPhoneLayout(person)
   if(items.length>=48)throw Error('桌面已满')
   const id=crypto.randomUUID()
-  const next=arrangePhoneLayout([...items,{id,type:'custom',size:'2×2',x:0,y:0,hidden:false,state:{title,config}}],phoneWidgets)
+  const next=arrangePhoneLayout([...items,{id,type:'custom',size:'2×2',x:0,y:0,hidden:false,state:{title,config,game}}],phoneWidgets)
   localStorage.setItem(phoneLayoutKey(person),serializePhoneLayoutForStorage(next))
   window.dispatchEvent(new CustomEvent(PHONE_LAYOUT_UPDATED,{detail:person}))
   return id

@@ -56,5 +56,6 @@
   "send": "send-horizontal",
   "phone": "phone",
   "translate": "languages",
-  "gamepad": "gamepad-2"
+  "gamepad": "gamepad-2",
+  "database": "database"
 }

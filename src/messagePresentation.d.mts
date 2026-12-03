@@ -1,6 +1,6 @@
 export declare function formatDuration(ms: unknown): string
 
-export type TokenRow = { label: string; value: string | number }
+export type TokenRow = { label: '输入' | '输出' | '缓存' | '耗时'; value: string | number }
 export type TokenSummary = {
   total: number
   label: string

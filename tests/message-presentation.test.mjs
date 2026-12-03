@@ -5,6 +5,9 @@ import {
   needsChineseTranslation, buildTranslationMessages,
 } from '../src/messagePresentation.mjs'
 
+import { mergeStreamUsageSnapshot, summarizeUsageRounds } from '../src/streamTokenUsage.mjs'
+import { usageRows } from '../src/usageLedger.mjs'
+
 // ── P1-6 Token 汇总 ──
 
 test('Token 汇总：总数 = 输入 + 输出，默认标签简洁', () => {
@@ -26,10 +29,10 @@ test('Token 汇总：有缓存才出现「缓存」行，永不显示「缓存 0
   assert.ok(!absent.rows.some(r => r.label === '缓存'))
 })
 
-test('Token 汇总：速度 / 耗时按中文标签展开，缓存不会超过输入', () => {
+test('Token 汇总：仅显示耗时、不显示速度，缓存不会超过输入', () => {
   const s = summarizeTokenUsage({ promptTokens: 100, completionTokens: 20, cacheReadTokens: 999, tokensPerSecond: 6.9, elapsedMs: 12800 })
   assert.equal(s.rows.find(r => r.label === '缓存').value, 100)
-  assert.equal(s.rows.find(r => r.label === '速度').value, '6.9 tok/s')
+  assert.ok(!s.rows.some(r => r.label === '速度' || String(r.value).includes('tok/s')))
   assert.equal(s.rows.find(r => r.label === '耗时').value, '12.8s')
 })
 
@@ -40,6 +43,32 @@ test('Token 汇总：脏数据（NaN/负数/字符串/null）不产生 NaN 或�
   assert.deepEqual(s.rows, [{ label: '输入', value: 0 }, { label: '输出', value: 0 }])
   assert.equal(summarizeTokenUsage(null).total, 0)
   assert.equal(summarizeTokenUsage(undefined).total, 0)
+})
+
+test('同一请求重复的流式 usage 只计一次；后续工具请求分别记账', () => {
+  const mkRound = () => ({ model:'m', vendorId:'vendor', vendor:'服务商', subscription:false, promptTokens:0, completionTokens:0 })
+  const first=mkRound(), second=mkRound()
+  const snapshot={ prompt_tokens:39000, completion_tokens:128, prompt_tokens_details:{cached_tokens:38000} }
+  for(let i=0;i<7;i++)assert.equal(mergeStreamUsageSnapshot(first,snapshot),true)
+  // Same HTTP request’s newer cumulative output replaces the earlier count.
+  mergeStreamUsageSnapshot(first,{completion_tokens:256})
+  // A different HTTP request is genuinely billable even if its prompt repeats.
+  mergeStreamUsageSnapshot(second,{ input_tokens:40000, output_tokens:100, cache_read_input_tokens:39000 })
+  assert.deepEqual(summarizeUsageRounds([first,second]),{
+    promptTokens:79000, completionTokens:356, cachedTokens:77000, cacheReadTokens:39000,
+  })
+  const usage={...summarizeUsageRounds([first,second]),rounds:[first,second]}
+  assert.equal(summarizeTokenUsage(usage).total,79356)
+  const [ledger]=usageRows([{messages:[{role:'assistant',usage}]}])
+  assert.deepEqual([ledger.calls,ledger.tokens,ledger.promptTokens,ledger.completionTokens,ledger.cachedTokens],[2,79356,79000,356,77000])
+})
+
+test('usage 分块合并：空块/非法值不覆盖，显式零有效，兼容接口字段别名', () => {
+  const round={promptTokens:30,completionTokens:16,cachedTokens:15}
+  assert.equal(mergeStreamUsageSnapshot(round,{}),false)
+  assert.equal(mergeStreamUsageSnapshot(round,{input_tokens:null,output_tokens:NaN,prompt_tokens:-10}),false)
+  assert.equal(mergeStreamUsageSnapshot(round,{input_tokens:'36',output_tokens:0,prompt_tokens_cached:20}),true)
+  assert.deepEqual(round,{promptTokens:36,completionTokens:0,cachedTokens:20})
 })
 
 test('formatDuration：毫秒 / 秒 / 非法值', () => {

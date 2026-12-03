@@ -71,3 +71,4 @@ export const IconSend: IconComponent = props => <IconImage name="send" {...props
 export const IconPhone: IconComponent = props => <IconImage name="phone" {...props}/>
 export const IconTranslate: IconComponent = props => <IconImage name="translate" {...props}/>
 export const IconGamepad: IconComponent = props => <IconImage name="gamepad" {...props}/>
+export const IconDatabase: IconComponent = props => <IconImage name="database" {...props}/>

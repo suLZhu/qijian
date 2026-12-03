@@ -25,14 +25,12 @@ export function summarizeTokenUsage(usage) {
   const prompt = num(u.promptTokens)
   const completion = num(u.completionTokens)
   const cached = Math.min(prompt, Math.max(num(u.cachedTokens), num(u.cacheReadTokens)))
-  const speed = num(u.tokensPerSecond)
   const elapsed = num(u.elapsedMs)
   const rows = [
     { label: '输入', value: prompt },
     { label: '输出', value: completion },
   ]
   if (cached > 0) rows.push({ label: '缓存', value: cached })
-  if (speed > 0) rows.push({ label: '速度', value: speed + ' tok/s' })
   if (elapsed > 0) rows.push({ label: '耗时', value: formatDuration(elapsed) })
   return {
     total: prompt + completion,

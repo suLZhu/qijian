@@ -1,4 +1,5 @@
 import {mountPhoneWidget} from './PhoneDesktop'
+import {isGomokuTitle} from './phoneWidgets/gomoku.mjs'
 import { isValidElement } from 'react'
 import {albumChatContext,widgetStorageKey} from './widgetContext.mjs'
 import { maintainFixedDirectory, saveFixedDirectory, scheduleFixedCheckpoint } from './fixedMemoryDirectory.mjs'
@@ -63,6 +64,7 @@ import { IconPlus, IconRefresh, IconEye, IconEyeOff, IconClose, IconEdit, IconWa
 const PersonAppearance = lazy(() => import('./PersonAppearance').then(module => ({ default: module.PersonAppearance })))
 import { reportToolCallStart, reportToolCallEnd, classifyToolError, type ToolCallSource } from './toolCalls'
 import { authorizeChatTool } from './chatToolPolicy.mjs'
+import {mergeStreamUsageSnapshot, summarizeUsageRounds} from './streamTokenUsage.mjs'
 import { registerLocalAgentExecutor, reportLocalAgentUsage, recoverInterruptedLocalAgentRuns, type LocalAgentResult } from './localAgentRuns.mjs'
 import { decideTaskConsumption, parseTaskEnvelope } from './taskResult.mjs'
 import { normalizeTimeZone, buildTimeContext } from './timeContext.mjs'
@@ -1540,7 +1542,7 @@ export default function App() {
     })
     let agentToolCalls = 0
     const usageRounds: LedgerRound[] = []
-    const usageTotals:TokenUsage={promptTokens:0,completionTokens:0,cachedTokens:0,cacheReadTokens:0}
+    let usageTotals=summarizeUsageRounds(usageRounds)
     // 真机证据：流式过程中每 2s 打一次「仍在接收」，用于判断后台是否被系统暂停。
     let lastStreamLog=0
     // 声明在 try 之外：catch 需要读取 answer，保留已流式到达的文本（块级作用域 let 进不了 catch）。
@@ -1653,7 +1655,7 @@ export default function App() {
       let mcpToolCount=0
       // The active assistant may manage only worldbook entries bound to itself.
       if (chatPrefs.toolsEnabled && options.agent?.allowTools !== false) {
-      openAITools.push({type:'function',function:{name:'phone_widget_mount',description:'在当前助手的小手机桌面新增可点击互动图标。提供安全沙盒 HTML/CSS/JS，使用 qijian.onAction、qijian.render、qijian.get/set；禁止外部网络。',parameters:{type:'object',properties:{title:{type:'string'},html:{type:'string'},css:{type:'string'},js:{type:'string'},embed:{type:'boolean',description:'同时在当前聊天展示互动游戏'}},required:['title','html'],additionalProperties:false}}})
+      openAITools.push({type:'function',function:{name:'phone_widget_mount',description:'在当前助手的小手机桌面新增可点击互动图标。五子棋用 game=gomoku 内置模板，不传网页代码；其他微件提供 HTML，可选 CSS/JS，使用 qijian.onAction、qijian.render、qijian.get/set；禁止外部网络。',parameters:{type:'object',properties:{title:{type:'string'},game:{type:'string',enum:['gomoku'],description:'内置 15×15 五子棋，用于双人同屏对弈'},html:{type:'string'},css:{type:'string'},js:{type:'string'},embed:{type:'boolean',description:'同时在当前聊天展示互动游戏'}},required:['title'],additionalProperties:false}}})
       if(!options.agent&&sendConversationId)openAITools.push({type:'function',function:{name:'chat_send_voice',description:'将要说的话合成为语音条并发送到当前聊天。需要已配置语音模型。',parameters:{type:'object',properties:{text:{type:'string'}},required:['text'],additionalProperties:false}}})
       if(!options.agent&&!userSettings[target]?.callName)openAITools.push({type:'function',function:{name:'user_choose_call_name',description:'为当前助手自己选择对用户的称呼，仅在尚未设置称呼时保存。',parameters:{type:'object',properties:{name:{type:'string',description:'自然的单行称呼，最多40字'}},required:['name'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'worldbook_create_entry',description:'在当前助手自己的世界书中新增条目。仅当用户明确要求记录或更新世界设定时使用；不要写入用户未确认的重大设定。',parameters:{type:'object',properties:{title:{type:'string'},keywords:{type:'string'},content:{type:'string'},always:{type:'boolean'},enabled:{type:'boolean'}},required:['title','keywords','content'],additionalProperties:false}}})
@@ -1773,7 +1775,11 @@ export default function App() {
         const contentCleanup=createStreamCleanup();const reasoningCleanup=createStreamCleanup()
         const reader=response.body.getReader();const decoder=new TextDecoder();let buffer='';let roundText='';let thinking='';const calls:Record<number,{id:string;type:string;function:{name:string;arguments:string}}>={}
         let toolPayloadChars=0
-      while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split(/\r?\n/);buffer=lines.pop()||'';for(const line of lines){if(!line.startsWith('data:'))continue;const data=line.slice(5).trim();if(!data||data==='[DONE]')continue;let chunk;try{chunk=JSON.parse(data)}catch{continue}if(chunk?.error)throw new Error(typeof chunk.error==='string'?chunk.error:chunk.error.message||'模型输出中断');try{const usage=chunk.usage;if(usage&&typeof usage==='object'){const promptTokens=Number(usage.prompt_tokens??usage.input_tokens??0);const completionTokens=Number(usage.completion_tokens??usage.output_tokens??0);const cachedTokens=Number(usage.prompt_tokens_details?.cached_tokens??usage.input_tokens_details?.cached_tokens??0);const cacheReadTokens=Number(usage.prompt_tokens_details?.cache_read_input_tokens??usage.input_tokens_details?.cache_read_input_tokens??usage.cache_read_input_tokens??0);if(!usageRounds.includes(roundUsage))usageRounds.push(roundUsage);roundUsage.promptTokens+=Number.isFinite(promptTokens)?promptTokens:0;roundUsage.completionTokens+=Number.isFinite(completionTokens)?completionTokens:0;roundUsage.cachedTokens=(roundUsage.cachedTokens||0)+(Number.isFinite(cachedTokens)?cachedTokens:0);roundUsage.cacheReadTokens=(roundUsage.cacheReadTokens||0)+(Number.isFinite(cacheReadTokens)?cacheReadTokens:0);if(Number.isFinite(promptTokens))usageTotals.promptTokens=(usageTotals.promptTokens||0)+promptTokens;if(Number.isFinite(completionTokens))usageTotals.completionTokens=(usageTotals.completionTokens||0)+completionTokens;if(Number.isFinite(cachedTokens))usageTotals.cachedTokens=(usageTotals.cachedTokens||0)+cachedTokens;if(Number.isFinite(cacheReadTokens))usageTotals.cacheReadTokens=(usageTotals.cacheReadTokens||0)+cacheReadTokens;if(options.agent)reportLocalAgentUsage(options.agent.id,{...usageTotals,rounds:usageRounds.map(item=>({...item})),model:activeModel.model,at:new Date().toISOString()})}const delta=chunk.choices?.[0]?.delta;const thinkPiece=(delta as any)?.reasoning_content ?? (delta as any)?.reasoning;if(typeof thinkPiece==='string'&&thinkPiece){if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:'streaming'}))}thinking+=reasoningCleanup.push(thinkPiece);queueStreamPaint(answer,thinking)}const piece=delta?.content;if(typeof piece==='string'&&piece){if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:'streaming'}))}const cleanPiece=contentCleanup.push(piece);roundText+=cleanPiece;answer+=cleanPiece;{const _now=Date.now();if(_now-lastStreamLog>2000){lastStreamLog=_now;genDebug('stream_receiving',{person:target,conversationId:sendConversationId,messageId:assistantMessageId,len:answer.length})}queueStreamPaint(answer,thinking)}}for(const call of (delta?.tool_calls||[])){const idx=call.index??0;calls[idx]??={id:'',type:'function',function:{name:'',arguments:''}};if(call.id)calls[idx].id+=call.id;if(call.type)calls[idx].type=call.type;if(call.function?.name)calls[idx].function.name+=call.function.name;if(call.function?.arguments)calls[idx].function.arguments+=call.function.arguments}}catch{}}}
+      while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split(/\r?\n/);buffer=lines.pop()||'';for(const line of lines){if(!line.startsWith('data:'))continue;const data=line.slice(5).trim();if(!data||data==='[DONE]')continue;let chunk;try{chunk=JSON.parse(data)}catch{continue}if(chunk?.error)throw new Error(typeof chunk.error==='string'?chunk.error:chunk.error.message||'模型输出中断');try{if(mergeStreamUsageSnapshot(roundUsage,chunk.usage)){
+          if(!usageRounds.includes(roundUsage))usageRounds.push(roundUsage)
+          usageTotals=summarizeUsageRounds(usageRounds)
+          if(options.agent)reportLocalAgentUsage(options.agent.id,{...usageTotals,rounds:usageRounds.map(item=>({...item})),model:activeModel.model,at:new Date().toISOString()})
+        }const delta=chunk.choices?.[0]?.delta;const thinkPiece=(delta as any)?.reasoning_content ?? (delta as any)?.reasoning;if(typeof thinkPiece==='string'&&thinkPiece){if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:'streaming'}))}thinking+=reasoningCleanup.push(thinkPiece);queueStreamPaint(answer,thinking)}const piece=delta?.content;if(typeof piece==='string'&&piece){if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:'streaming'}))}const cleanPiece=contentCleanup.push(piece);roundText+=cleanPiece;answer+=cleanPiece;{const _now=Date.now();if(_now-lastStreamLog>2000){lastStreamLog=_now;genDebug('stream_receiving',{person:target,conversationId:sendConversationId,messageId:assistantMessageId,len:answer.length})}queueStreamPaint(answer,thinking)}}for(const call of (delta?.tool_calls||[])){const idx=call.index??0;calls[idx]??={id:'',type:'function',function:{name:'',arguments:''}};if(call.id)calls[idx].id+=call.id;if(call.type)calls[idx].type=call.type;if(call.function?.name)calls[idx].function.name+=call.function.name;if(call.function?.arguments)calls[idx].function.arguments+=call.function.arguments}}catch{}}}
         // 本轮流结束：冲刷清洗器缓冲，把暂缓的尾部补回；未闭合的抑制块由 flush 丢弃，
         // 绝不把半截系统注入写进聊天记录或下一轮工具请求。
         const contentTail=contentCleanup.flush()
@@ -1824,8 +1830,10 @@ export default function App() {
             const toolLabel=route?route.name:(webTool?'联网 / 内置浏览器':workspaceTool?'本机工作区':conversationTool?'回顾更早的对话':scheduledTaskTool?'定时任务':phoneTool?'挂载互动组件':voiceTool?'发送语音条':'本地工具')
             updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:(answer?answer+'\n\n':'')+'正在调用工具：'+toolLabel+'…'}:m),sendConversationId)
             if(phoneTool){
-              const title=String(args.title||'').trim();if(!title||title.length>40||typeof args.html!=='string'||!args.html.trim())throw Error('图标名称或内容无效')
-              const id=mountPhoneWidget(target,title,{html:args.html,css:args.css,js:args.js})
+              const title=typeof args.title==='string'?args.title.trim():''
+              const game=args.game==='gomoku'||isGomokuTitle(title)?'gomoku':undefined
+              if(!title||title.length>40||(args.game!==undefined&&args.game!=='gomoku')||(!game&&(typeof args.html!=='string'||!args.html.trim())))throw Error('图标名称或内容无效')
+              const id=mountPhoneWidget(target,title,game?undefined:{html:args.html,css:args.css,js:args.js},game)
               lastDesktopWidgetTitle=title
               if(args.embed===true&&!options.agent){updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,attachments:[...(m.attachments||[]),{name:title,type:'application/x-qijian-widget',size:0,widgetId:id}]}:m),sendConversationId);widgetSent=true}
               resultContent=JSON.stringify({ok:true,id,title,message:'已挂载到当前助手的小手机'})

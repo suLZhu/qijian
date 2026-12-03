@@ -9,20 +9,6 @@ import puppeteer from 'puppeteer-core'
 // Deterministic local OpenAI-compatible endpoint. The app still uses its
 // real composer, model transport, streaming tool loop and desktop storage.
 const gameTitle='五子棋联调'
-const gameHtml='<p data-output="count"></p>'+Array.from({length:25},(_,i)=>
-  '<button data-action="place-'+i+'" data-output="cell-'+i+'" aria-label="格 '+i+'">·</button>').join('')
-const gameJs=`
-const draw=moves=>{
-  qijian.render('count','落子 '+moves.length);
-  moves.forEach((cell,index)=>qijian.render('cell-'+cell,index%2?'白':'黑'));
-};
-qijian.get('moves').then(moves=>draw(moves||[]));
-qijian.onAction(async action=>{
-  const moves=await qijian.get('moves')||[];
-  const cell=Number(action.slice(6));
-  if(!moves.includes(cell)){moves.push(cell);await qijian.set('moves',moves);draw(moves);}
-});
-`
 const toolResults=[]
 const model=createServer(async(req,res)=>{
   res.setHeader('Access-Control-Allow-Origin','*')
@@ -34,18 +20,22 @@ const model=createServer(async(req,res)=>{
   for await(const chunk of req)raw+=chunk
   const body=JSON.parse(raw)
   const tool=body.messages.findLast(row=>row.role==='tool'&&row.tool_call_id==='game-smoke')
-  let delta
+  let delta,usage
   if(tool){
+    usage={prompt_tokens:17,completion_tokens:5,prompt_tokens_details:{cached_tokens:4}}
     toolResults.push(JSON.parse(tool.content))
     delta={reasoning_content:'按已完成的工具结果提供棋盘。',content:'桌面和聊天都可以下棋。'}
   }else if(body.tools?.some(row=>row.function?.name==='phone_widget_mount')){
+    usage={prompt_tokens:11,completion_tokens:3,prompt_tokens_details:{cached_tokens:2}}
     delta={tool_calls:[{index:0,id:'game-smoke',type:'function',function:{name:'phone_widget_mount',
-      arguments:JSON.stringify({title:gameTitle,html:gameHtml,js:gameJs,embed:true})}}]}
+      arguments:JSON.stringify({title:gameTitle,game:'gomoku',embed:true})}}]}
   }else{
     delta={content:'模拟模型响应'}
   }
   res.writeHead(200,{'Content-Type':'text/event-stream'})
-  res.end('data: '+JSON.stringify({choices:[{delta}]})+'\n\ndata: [DONE]\n\n')
+  const frame=payload=>'data: '+JSON.stringify(payload)+'\n\n'
+  const stats=usage?frame({choices:[],usage}):''
+  res.end(frame({choices:[{delta}]})+stats+stats+'data: [DONE]\n\n')
 })
 model.listen(0,'127.0.0.1')
 await once(model,'listening')
@@ -71,11 +61,28 @@ try {
   page.on('console', event=>{if(event.type()==='error')errors.push('CONSOLE: '+event.text())})
   page.on('requestfailed', request=>errors.push('NETWORK: '+request.url()+' '+request.failure()?.errorText))
   await page.evaluateOnNewDocument(endpoint=>{
+    // Reproduce an existing installation with only a header and no board.
+    // The old assetId attachment and scoped move data must stay usable without re-mounting it.
     if(location.protocol!=='http:'||localStorage.getItem('smoke-seeded'))return
     const save=(key,value)=>localStorage.setItem('ai-home.'+key,JSON.stringify(value))
     save('vendors',[{id:'smoke',name:'本地联调',endpoint,keys:[{id:'smoke-key',value:'local-test-key'}]}])
     save('modelProfiles',[{id:'smoke-model',vendorId:'smoke',endpoint,model:'smoke-chat'}])
     save('defaultModel','smoke-model')
+    const person='assistant-yanweixi',legacyId='legacy-gomoku'
+    const scope=['local','local',person,'1']
+    const item=(id,type,size,x,y,state={})=>({id,type,size,x,y,state,hidden:false})
+    save('phoneLayout.'+encodeURIComponent(JSON.stringify(scope)),{schemaVersion:1,kind:'desktop',items:[
+      item('dream','dream','4×2',0,0),item('memory','memory','1×1',0,2),item('album','album','2×2',1,2),
+      item(legacyId,'custom','2×2',0,4,{title:'旧五子棋',config:{html:'<p>黑棋 / 新开局</p>',js:'',css:''}}),
+      item('sandbox-note','custom','2×2',2,4,{title:'便签联调',config:{
+        html:'<input data-input="note"><button data-action="save">保存</button><output data-output="note"></output>',
+        js:"qijian.onAction((action,fields)=>qijian.render('note',fields.note))",css:'',
+      }}),
+    ]})
+    save('widgetContext.'+encodeURIComponent(JSON.stringify([...scope,legacyId])),{moves:[112],note:'保留旧存档'})
+    save('conversations',{[person]:[{id:'legacy-chat',title:'旧聊天',updatedAt:'2026-12-01T00:00:00Z',messages:[
+      {id:'legacy-game-message',role:'assistant',content:'',attachments:[{type:'application/x-qijian-widget',name:'旧五子棋',size:0,assetId:legacyId}]},
+    ]}]})
     localStorage.setItem('smoke-seeded','yes')
   },endpoint)
   await page.goto('http://127.0.0.1:4173/',{waitUntil:'domcontentloaded',timeout:15000})
@@ -118,15 +125,31 @@ try {
   const gameIcon='.phone-app-icon[aria-label="'+gameTitle+'"]'
   const back=()=>page.click('.qj-topbar button[aria-label="返回"]')
   const openChat=()=>page.click('.qj-home-chat-entry')
-  const waitCaption=(frame,count)=>frame.waitForFunction(count=>document.querySelector('[data-output="count"]')?.textContent==='落子 '+count,{},count)
-  const frameAt=async selector=>{
-    const element=await page.waitForSelector(selector)
-    const iframe=await element.contentFrame()
-    assert(iframe,'Missing sandbox browsing context')
-    return iframe
+  const turn=(scope,text)=>page.waitForFunction((scope,text)=>document.querySelector(scope+' .qj-gomoku [role=status]')?.textContent===text,{},scope,text)
+  const cell=(scope,row,column)=>scope+' button[aria-label="第'+row+'行第'+column+'列"]'
+  const verifyBoard=async(scope)=>{
+    await page.waitForSelector(scope+' .qj-gomoku-board',{visible:true})
+    await page.$eval(scope+' .qj-gomoku-board',el=>el.scrollIntoView({block:'center',behavior:'instant'}))
+    assert(await page.$eval(scope+' .qj-gomoku-board',el=>{
+      const size=el.getBoundingClientRect()
+      const first=el.firstElementChild,last=el.lastElementChild
+      const target=el.querySelector('button:not(:disabled)')
+      const tap=target?.getBoundingClientRect()
+      return el.getAttribute('aria-label')==='15×15 五子棋棋盘'&&el.children.length===225&&
+        size.width>190&&size.width<=window.innerWidth&&Math.abs(size.width-size.height)<2&&
+        first.getBoundingClientRect().width>10&&last.getBoundingClientRect().height>10&&
+        getComputedStyle(first,'::before').height!=='0px'&&
+        tap&&document.elementFromPoint(tap.left+tap.width/2,tap.top+tap.height/2)?.closest('button')===target
+    }), '15×15 board must be visible and tappable at narrow phone width')
   }
   await openChat()
   await page.waitForSelector('.qj-compose-input')
+  await clickText('.chat-widget summary','旧五子棋')
+  const legacyChat='.chat-widget[open]'
+  await verifyBoard(legacyChat)
+  await turn(legacyChat,'白棋落子')
+  assert(await page.$(legacyChat+' [data-stone=black][aria-label="第8行第8列，黑棋"]'))
+  await clickText('.chat-widget summary','旧五子棋')
   await page.type('.qj-compose-input','在桌面挂载一个五子棋，并放进这条聊天')
   await page.click('.qj-send[aria-label="发送"]')
   await page.waitForSelector('.chat-widget summary')
@@ -134,6 +157,10 @@ try {
   assert.equal(toolResults.length,1)
   assert.equal(toolResults[0].ok,true)
   assert.equal(toolResults[0].title,gameTitle)
+  await clickText('.qj-token summary','Token 36')
+  assert.deepEqual(await page.$$eval('.qj-token[open] .qj-token-stat',rows=>rows.map(row=>row.lastElementChild.textContent).slice(0,3)),['28','8','6'])
+  assert.equal(await page.$$eval('.qj-token[open] .qj-token-stat',rows=>rows.some(row=>/速度|token\/s/i.test(row.textContent))),false)
+  await clickText('.qj-token summary','Token 36')
   const translate='.qj-chat details.reasoning .qj-reasoning-translate'
   await page.waitForSelector(translate)
   assert.equal(await page.$eval(translate,el=>el.checkVisibility({contentVisibilityAuto:true,visibilityProperty:true})),false)
@@ -149,27 +176,42 @@ try {
   }),'The small translation icon shares the reasoning header row')
   await page.click('.qj-chat details.reasoning > summary')
   assert.equal(await page.$eval(translate,el=>el.checkVisibility({contentVisibilityAuto:true,visibilityProperty:true})),false)
-  await page.click('.chat-widget summary')
-  const inChat=await frameAt('.chat-widget[open] iframe')
-  await waitCaption(inChat,0)
-  await inChat.click('[data-action="place-0"]')
-  await waitCaption(inChat,1)
+  await clickText('.chat-widget summary',gameTitle)
+  const inChat='.chat-widget[open]'
+  await verifyBoard(inChat)
+  await turn(inChat,'黑棋落子')
+  await page.click(cell(inChat,1,1))
+  await turn(inChat,'白棋落子')
   await page.click('.qj-topbar button[aria-label="打开侧边栏"]')
   await clickText('.qj-drawer-settings','主页')
   await page.waitForSelector('.qj-home-chat-entry')
   await clickText('.qj-bottom button','小手机')
   await page.waitForSelector(gameIcon)
-  assert.equal(await page.$$('.phone-icon-slot').then(rows=>rows.length),4)
+  assert.equal(await page.$$('.phone-icon-slot').then(rows=>rows.length),6)
   await clickText('.phone-tools button','整理')
   await page.click('.phone-icon-slot:last-child button[aria-label="前移"]')
-  assert.equal(await page.$eval('.phone-icon-slot:nth-child(3) .phone-app-icon',el=>el.getAttribute('aria-label')),gameTitle)
+  assert.equal(await page.$eval('.phone-icon-slot:nth-child(5) .phone-app-icon',el=>el.getAttribute('aria-label')),gameTitle)
   await clickText('.phone-tools button','完成')
+  const inPhone='.phone-open-widget'
   await page.click(gameIcon)
-  const inPhone=await frameAt('.phone-open-widget iframe')
-  await waitCaption(inPhone,1)
-  assert.equal(await inPhone.$eval('[data-output="cell-0"]',el=>el.textContent),'黑')
-  await inPhone.click('[data-action="place-1"]')
-  await waitCaption(inPhone,2)
+  await verifyBoard(inPhone)
+  await turn(inPhone,'白棋落子')
+  assert(await page.$(inPhone+' [data-stone=black][aria-label="第1行第1列，黑棋"]'))
+  await page.click(cell(inPhone,2,1))
+  await turn(inPhone,'黑棋落子')
+  await clickText('.phone-tools button','返回桌面')
+  await page.click('.phone-app-icon[aria-label="旧五子棋"]')
+  await verifyBoard(inPhone)
+  await turn(inPhone,'白棋落子')
+  assert(await page.$(inPhone+' [data-stone=black][aria-label="第8行第8列，黑棋"]'))
+  await clickText('.phone-tools button','返回桌面')
+  await page.click('.phone-app-icon[aria-label="便签联调"]')
+  const iframe=await page.waitForSelector(inPhone+' iframe')
+  const sandbox=await iframe.contentFrame()
+  await sandbox.waitForSelector('[data-input=note]')
+  await sandbox.type('[data-input=note]','沙盒照常使用')
+  await sandbox.click('[data-action=save]')
+  await sandbox.waitForFunction(()=>document.querySelector('[data-output=note]')?.textContent==='沙盒照常使用')
   await clickText('.phone-tools button','返回桌面')
   await page.evaluate(()=>{
     const next=document.querySelector('.qj-chat-switch button[aria-pressed="false"]')
@@ -203,12 +245,21 @@ try {
   await page.waitForSelector('.qj-home-chat-entry')
   await openChat()
   await page.waitForSelector('.chat-widget summary')
-  await page.click('.chat-widget summary')
-  const reopened=await frameAt('.chat-widget[open] iframe')
-  await waitCaption(reopened,2)
-  assert.equal(await reopened.$eval('[data-output="cell-1"]',el=>el.textContent),'白')
+  assert.equal(await page.$eval('.qj-token summary',el=>el.textContent),'Token 36')
+  await clickText('.chat-widget summary',gameTitle)
+  await verifyBoard(inChat)
+  assert(await page.$(inChat+' [data-stone=white][aria-label="第2行第1列，白棋"]'))
+  for(let column=2;column<=5;column++){
+    await page.click(cell(inChat,1,column))
+    if(column<5)await page.click(cell(inChat,2,column))
+  }
+  await turn(inChat,'黑棋获胜')
+  assert.equal(await page.$$eval(inChat+' .qj-gomoku-cell:not(:disabled)',rows=>rows.length),0)
+  await clickText(inChat+' .qj-gomoku-bar button','新开局')
+  await turn(inChat,'黑棋落子')
+  assert.equal(await page.$$eval(inChat+' [data-stone]',rows=>rows.length),0)
   assert.deepEqual(errors,[],'Chat, phone or memory-space navigation produced browser errors')
-  console.log('Model tool → in-chat game → phone desktop → shared persistent moves; reorder, assistant isolation, memory and album passed')
+  console.log('Model tool → 15×15 game → shared moves, win/reset; legacy recovery, sandbox, desktop, album and memory passed')
   console.log('Qijian browser startup smoke test PASSED')
 } catch(error) {
   console.error('Browser errors:',errors)

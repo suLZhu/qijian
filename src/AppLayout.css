@@ -117,6 +117,13 @@
 .qj-attachment-list>span{display:flex;align-items:center;gap:6px;padding:5px 8px;border:var(--border-width) var(--border-style) var(--border-color);border-radius:8px;overflow-wrap:anywhere;min-width:0}
 .qj-attachment-list button{border:0;background:transparent}
 .qj-message-content{min-width:0;max-width:100%;flex:0 1 auto;overflow-wrap:anywhere}.qj-message.mine .qj-message-meta{text-align:right}
+/* Voice occupies the same bubble as its message rather than an attachment row. */
+.qj-chat .qj-user-voice-bubble{background:var(--bubble-me-bg,var(--bubble-user))}
+.qj-user-voice-text{margin:0;white-space:pre-wrap}
+.qj-bubble-voices{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.qj-message.mine .qj-bubble-voices{align-items:flex-end}
+.qj-ai-bubble>.rich-text+.qj-bubble-voices,.qj-ai-bubble>.reasoning+.qj-bubble-voices,.qj-user-voice-text+.qj-bubble-voices{margin-block-start:5px}
+.qj-chat .qj-message .qj-ai-bubble.qj-voice-only{padding:0;border:0;background:var(--transparent);box-shadow:var(--shadow-none)}
 .qj-message-attachment img{display:block;max-width:100%;max-height:240px;object-fit:contain;border-radius:10px}
 .qj-tool-tray{max-height:50%;overflow:auto}.qj-chat-scrim{position:absolute;inset:0;z-index:10;border:0;background:transparent;padding:0}.qj-attachment-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:8px 0 0}.qj-attachment-actions button{min-height:40px;padding:6px 3px;font-size:12px}
 
