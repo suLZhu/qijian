@@ -94,11 +94,18 @@ function MediaForm({mode,vendors,allVendors,subscriptions}:{mode:VisualMode;vend
       </div>
     </div></>}
     {!(mode==='image'&&cfg.source==='subscription')&&<details className="settings-form-details"><summary>接口设置</summary>{mode==='video'&&<div className="settings-form-row"><span>请求格式</span><SoftSelect ariaLabel="请求格式" value={cfg.videoFormat} onChange={value=>setCfg({...cfg,videoFormat:value==='json'?'json':'multipart'})} options={[{value:'multipart',label:'表单'},{value:'json',label:'JSON'}]}/></div>}<label>接口路径<input value={cfg.path} onChange={e=>setCfg({...cfg,path:e.target.value})}/></label></details>}
-    <button onClick={()=>{try{save();setNotice('配置已保存')}catch{setNotice('保存失败')}}}>保存配置</button>
+    <div className="media-settings-actions">
+      <button type="button" onClick={()=>{try{save();setNotice('配置已保存')}catch{setNotice('保存失败')}}}>保存配置</button>
+    </div>
     <details className="settings-form-details"><summary>试用生成</summary>
     <label className="settings-form-stacked">生成描述<textarea placeholder="描述想要生成的内容" value={prompt} onChange={e=>setPrompt(e.target.value)}/></label>
-    <button disabled={busy||!prompt.trim()} onClick={()=>void generate()}>{mode==='image'?'生成图片':'生成视频'}</button>{busy&&<button onClick={()=>active.current?.abort()}>停止等待</button>}
-    </details><p role="status">{notice}</p>{result&&(mode==='video'?<video controls src={result}/>:<img src={result} alt="生成结果" className="media-image-result"/>)}
+      <div className="media-settings-actions">
+        <button type="button" disabled={busy||!prompt.trim()} onClick={()=>void generate()}>{mode==='image'?'生成图片':'生成视频'}</button>
+        {busy&&<button type="button" onClick={()=>active.current?.abort()}>停止等待</button>}
+      </div>
+    </details>
+    {notice&&<p className="media-settings-notice" role="status">{notice}</p>}
+    {result&&(mode==='video'?<video controls src={result}/>:<img src={result} alt="生成结果" className="media-image-result"/>)}
   </section>
 }
 
@@ -175,12 +182,12 @@ function SpeechSettingsForm({vendors}:{vendors:Vendor[]}){
       </div>
       <label>音色<input value={settings.voice} disabled={busy} onChange={e=>patch({voice:e.target.value})}/></label>
     </>}
-    <div className="speech-settings-actions">
+    <div className="media-settings-actions speech-settings-actions">
       <button type="button" disabled={busy} onClick={()=>{try{save();setNotice('配置已保存')}catch{setNotice('保存失败')}}}>保存配置</button>
       <button type="button" disabled={busy||!sample.trim()} onClick={()=>void testVoice()}>试听测试</button>
       {busy&&<button type="button" onClick={()=>active.current?.abort()}>停止等待</button>}
     </div>
-    {notice&&<p className="speech-settings-notice" role="status">{notice}</p>}
+    {notice&&<p className="media-settings-notice" role="status">{notice}</p>}
     {result&&<div className="speech-preview"><VoiceMessage src={result}/></div>}
     <details className="settings-form-details speech-settings-advanced">
       <summary>高级选项</summary>

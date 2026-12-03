@@ -30,7 +30,7 @@ try {
  q('[aria-label="主要导航"]').lastElementChild.click();await wait(200);
  find('.qj-row span','模型功能').click();await wait(200);
  const modelTabs=q('.qj-settings-tabs');
- if([...modelTabs.querySelectorAll('button')].map(x=>x.textContent).join('/')!=='聊天模型/生图/视频/语音/听觉')throw Error('模型功能标签不正确');
+ if([...modelTabs.querySelectorAll('button')].map(x=>x.textContent).join('/')!=='生图/语音/听觉')throw Error('模型功能标签不正确');
  assertTabs(modelTabs,'模型功能');
  q('.qj-topbar [aria-label=返回]').click();await wait(120);
  find('.qj-row span','世界书与 MCP').click();await wait(250);

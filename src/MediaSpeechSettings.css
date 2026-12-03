@@ -1,19 +1,72 @@
-.speech-settings-actions {
+/* Shared image and speech rhythm; do not affect other settings panels. */
+.settings-form.media-settings {
+  --settings-row-height:var(--ui-row-height,44px);
+  --settings-row-padding:var(--space-1) 0;
+  --settings-heading-padding:0 0 var(--space-2);
+  --settings-control-height:var(--ui-control-height,34px);
+  color:var(--text-primary);
+}
+.settings-form.media-settings > :is(.settings-form-heading,label,.settings-form-row,details) {
+  border-block-end:var(--border-width) var(--border-style) var(--divider-color);
+}
+.media-settings .settings-form-heading h2 { font-size:var(--type-title); }
+.settings-form.media-settings > :is(label,.settings-form-row),
+.settings-form.media-settings .settings-form-details > :is(label,.settings-form-row) {
+  gap:var(--space-2);
+  font-size:var(--type-caption);
+}
+.settings-form.media-settings :is(.settings-form-row,label) > :is(.soft-select,.media-model-entry,input:not([type=checkbox])) {
+  box-sizing:border-box;
+  width:min(60%,240px);
+  max-width:100%;
+  min-width:0;
+}
+.settings-form.media-settings label > :is(input:not([type=checkbox]),textarea) {
+  box-sizing:border-box;
+  min-height:var(--settings-control-height);
+  border:var(--border-width) var(--border-style) var(--border-color);
+  border-radius:var(--radius-control);
+  background:var(--bg-surface);
+  color:var(--text-primary);
+}
+.settings-form.media-settings .settings-form-details > summary {
+  min-height:var(--settings-control-height);
+  font-size:var(--type-caption);
+}
+.settings-form.media-settings .settings-form-details > label { padding-block:var(--space-1); }
+.settings-form.media-settings .settings-form-details > .settings-form-stacked {
+  flex-direction:column;
+  align-items:stretch;
+}
+.settings-form.media-settings .settings-form-details textarea {
+  min-block-size:calc(var(--settings-control-height) + var(--space-3));
+}
+.media-settings-actions {
   display:flex;
   flex-wrap:wrap;
   gap:var(--space-2);
   align-items:center;
   padding-block:var(--space-2);
 }
-.speech-settings-notice {
-  margin:0;
+/* Intentionally outranks legacy .qj-page .tool-panel generic buttons. */
+:is(.tool-panel .settings-form.media-settings, .settings-form.media-settings) .media-settings-actions > button[type=button] {
+  box-sizing:border-box;
+  min-block-size:var(--settings-control-height);
+  padding:var(--space-1) var(--space-3);
+  border:var(--border-width) var(--border-style) var(--border-color);
+  border-radius:var(--radius-control);
+  background:var(--bg-surface);
+  color:var(--text-primary);
+  box-shadow:none;
+  font:inherit;
+  font-size:var(--type-caption);
+}
+.settings-form.media-settings .media-settings-actions > button:disabled { opacity:.55; cursor:not-allowed; }
+.settings-form.media-settings .media-settings-notice {
+  margin:0 0 var(--space-2);
   color:var(--text-secondary);
   font-size:var(--type-caption);
 }
-.speech-settings .speech-preview {
-  padding-block:var(--space-2);
-}
-.speech-settings .speech-settings-advanced {
-  border-block-start:var(--border-width) var(--border-style) var(--divider-color);
-}
-.media-image-result{display:block;max-inline-size:100%;block-size:auto}
+.media-settings .speech-preview { padding-block:var(--space-2); }
+.speech-settings .speech-settings-advanced { border-block-start:var(--border-width) var(--border-style) var(--divider-color); }
+.media-image-result { display:block;max-inline-size:100%;block-size:auto; }

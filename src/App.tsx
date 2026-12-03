@@ -80,7 +80,7 @@ import { pendingScopeKey, makePending, setPending, clearPending, patchPendingTex
 // 模型输出清洗：隐藏 <system_warning> 系统注入、移除 DSML/function_calls 协议标签。
 // SSE 逐块到达，标签可能被拆到多个 chunk，必须用有状态的流式清洗器（见 messageCleanup.mjs）。
 import { cleanupMessageText, createStreamCleanup } from './messageCleanup.mjs'
-import { assistantConversationText, cleanVoiceToolText, readVoiceTranscript } from './assistantVoiceDelivery.mjs'
+import { conversationTextWithVoice, cleanVoiceToolText, readVoiceTranscript } from './assistantVoiceDelivery.mjs'
 // 消息呈现层纯函数：Token 汇总 / 工具卡分组 / reasoning 翻译判定与请求构造。
 import { buildTranslationMessages } from './messagePresentation.mjs'
 // 消息操作：重新生成目标解析 + 历史消息 id 补齐/对齐（编辑、删除、重新生成按 id 定位）。
@@ -111,7 +111,6 @@ import { SoftSelect } from './SoftSelect'
 const ModelAggregatePanel = lazy(() => import('./ModelRoutesPanel').then(module => ({default:module.ModelAggregatePanel})))
 const ModelPickerSheet = lazy(() => import('./ModelPickerSheet').then(module => ({ default: module.ModelPickerSheet })))
 const ProviderManagement = lazy(() => import('./ProviderManagement').then(module => ({ default: module.ProviderManagement })))
-const DefaultModelPage = lazy(() => import('./ProviderManagement').then(module => ({ default: module.DefaultModelPage })))
 // 用户设置：每位助手单独记「怎么称呼用户 / 用户是谁 / 偏好」，聊天时注入 system 提示。
 import { USER_SETTINGS_KEY, blankUserSettings, normalizeUserSettings, buildUserContext, chooseAssistantCallName, type UserSettings } from './userSettings.mjs'
 // 头像：本机选图裁方压缩，两位助手各存一份，互不影响。
@@ -1349,7 +1348,22 @@ export default function App() {
     }
   })
 
-  async function send(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage; originalAttachments?: MessageAttachment[] }; pendingId?: string; preserveDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; onAnswer?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string } } = {}): Promise<'ok'|'fail'|'noop'> {
+  function recognitionRoute(target:string){
+    const cfg=read<{vendor:string;model:string;path:string;mode:'transcribe'|'understand'}>('ai-home.hearing.'+target,{vendor:'',model:'',path:'audio/transcriptions',mode:'transcribe'})
+    const vendor=vendors.find(v=>v.id===cfg.vendor&&v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
+    return vendor&&cfg.model?.trim()&&cfg.mode!=='understand'?{vendor,config:{...cfg,path:cfg.path||'audio/transcriptions',mode:'transcribe' as const}}:null
+  }
+  async function transcribeForAssistant(target:string,file:File,signal?:AbortSignal){
+    const source=recognitionRoute(target)
+    if(!source)throw Error('请先在「模型功能 → 听觉」配置该助手的语音识别。')
+    const result=await recognizeAudio({...source,file,signal})
+    signal?.throwIfAborted()
+    recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:source.config.model,vendorId:source.vendor.id,vendor:source.vendor.name,
+      subscription:false,promptTokens:result.usage?.prompt_tokens,completionTokens:result.usage?.completion_tokens})
+    return result.text.trim().slice(0,2000)
+  }
+
+  async function send(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; existingUserMessageId?:string; userDisplayText?:string; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage; originalAttachments?: MessageAttachment[] }; pendingId?: string; preserveDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; onAnswer?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string } } = {}): Promise<'ok'|'fail'|'noop'> {
     const text = textInput.trim()
     const target = options.assistantId ?? person
     const updateMessages = options.agent ? (() => {}) as typeof updateActiveConversationMessages : updateActiveConversationMessages
@@ -1388,11 +1402,14 @@ export default function App() {
       return 'fail'
     }
     const sendConversationId = requestedConversationId
-    const convHistory = (conversations[target]||[]).find(c=>c.id===sendConversationId)?.messages || (sendConversationId===activeConversationIds[target]?messages[target]:[])
+    const convHistory = (conversationsRef.current[target]||[]).find(c=>c.id===sendConversationId)?.messages || (sendConversationId===activeConversationIds[target]?messages[target]:[])
     const pendingUserId = options.pendingId && 'pending-user-' + options.pendingId
     const pendingReplyId = options.pendingId && 'pending-reply-' + options.pendingId
     const priorHistory = pendingUserId ? convHistory.filter(m => m.id !== pendingUserId && m.id !== pendingReplyId) : convHistory
-    const history = options.historyEndIndex!=null ? convHistory.slice(0,Math.max(0,options.historyEndIndex)) : priorHistory
+    const existingVoiceIndex=options.existingUserMessageId?priorHistory.findIndex(m=>m.id===options.existingUserMessageId):-1
+    if(options.existingUserMessageId&&existingVoiceIndex===-1)return 'noop'
+    const history = options.historyEndIndex!=null ? convHistory.slice(0,Math.max(0,options.historyEndIndex))
+      :existingVoiceIndex>=0?priorHistory.slice(0,existingVoiceIndex):priorHistory
     const card = characters[target] || {...blankCard(target),name:displayName(target)}
     const matched=worldEntries.filter(entry=>isWorldEntryBound(entry,target)&&worldEntryMatches(entry,text,history))
     matched.sort((a,b)=>(b.priority||0)-(a.priority||0))
@@ -1427,7 +1444,7 @@ export default function App() {
     // 气泡里只显示用户输入的文字；动态时间上下文由服务端在每次模型请求前
     // 实时生成并作为独立 system 消息注入，前端不再附带任何本地上下文。
     const asksForDream = isLocalMode() && !options.agent && isDreamQuery(text)
-    const userMessage: ChatMessage = {nonFactual:asksForDream || undefined,id:pendingUserId || crypto.randomUUID(),at:new Date().toISOString(),role:'user',content:text,attachments:attachments.map(a=>({...a,preview:a.preview||a.dataUrl,dataUrl:undefined}))}
+    const userMessage: ChatMessage = {nonFactual:asksForDream || undefined,id:pendingUserId || crypto.randomUUID(),at:new Date().toISOString(),role:'user',content:options.userDisplayText??text,attachments:attachments.map(a=>({...a,preview:a.preview||a.dataUrl,dataUrl:undefined}))}
     // 工具调用事件绑定：一次 send() = 一个 runId；助手消息带 id，调用卡片按 messageId 挂到消息下方。
     // 重新生成复用原回复的 id：流式回写天然落在同一条消息上（= 覆盖旧回复，不新增第二版）。
     const regen = options.regenerate || null
@@ -1627,7 +1644,7 @@ export default function App() {
       // 当前聊天窗优先召回：凡是因为已有摘要或本轮窗口裁剪而没有逐条发送的旧消息，
       // 都先做一次本地关键词检索。零网络、零模型调用，不增加首包前置耗时。
       const omittedCount=Math.max(0,priorHistory.length-visibleHistory.length)
-      const omittedHistory=omittedCount?priorHistory.slice(0,omittedCount):[]
+      const omittedHistory=omittedCount?history.slice(0,omittedCount):[]
       const localRecallHits=text.length>=2?searchMessageList(omittedHistory,text,4):[]
       const localRecallContext=localRecallHits.length
         ? '【当前聊天窗旧原文召回（优先级高于跨会话记忆；仅补充与本轮相关的旧细节）】\n'
@@ -1642,10 +1659,11 @@ export default function App() {
       // 当前用户本轮新发的图片仍完整发送，不受影响。
       const historyVisionIndexes=historyVisionMessageIndexes(visibleHistory,1)
       const previous=await Promise.all(visibleHistory.map(async (m,index)=>{
-        if(m.role!=='user'||!m.attachments?.length)return {role:m.role,content:assistantConversationText(m)}
-        if(!historyVisionIndexes.has(index))return historicalMessageWithoutVision(m)
+        if(m.role!=='user'||!m.attachments?.length)return {role:m.role,content:conversationTextWithVoice(m)}
+        const readable={...m,content:conversationTextWithVoice(m)}
+        if(!historyVisionIndexes.has(index))return historicalMessageWithoutVision(readable)
         const recentImages=m.attachments.filter(a=>a.type.startsWith('image/')).slice(-2)
-        return settleWithin(messageWithVision(m.role,m.content,recentImages,fetchVisionImage),1200,historicalMessageWithoutVision(m))
+        return settleWithin(messageWithVision(m.role,readable.content,recentImages,fetchVisionImage),1200,historicalMessageWithoutVision(readable))
       }))
       const content:any[]=[{type:'text',text:text+(attachments.filter(a=>a.textContent).map(a=>'\n\n【文件 '+a.name+' 内容】\n'+a.textContent).join(''))+(attachments.filter(a=>!a.dataUrl&&!a.textContent).map(a=>'\n[附带文件：'+a.name+'；当前未提取该文件内容]').join(''))}]
       for(const a of attachments.filter(a=>a.type.startsWith('image/'))){
@@ -2712,25 +2730,13 @@ export default function App() {
     onPhoneWidgetEvent={respondToPhoneWidget}
     onResolveCallConversation={(owner,preferred)=>resolveConversation(owner,preferred)?.id??null}
     renderSystem={()=> <AndroidSystemSettings people={assistants.map(a=>a.id)} displayName={displayName} avatarOf={id=>characters[id]?.avatar||''}/>}
-    onTranscribeVoice={async(target,file,signal)=>{
-      const cfg=read<{vendor:string;model:string;path:string;mode:'transcribe'|'understand'}>('ai-home.hearing.'+target,{vendor:'',model:'',path:'audio/transcriptions',mode:'transcribe'})
-      const vendor=vendors.find(v=>v.id===cfg.vendor&&v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
-      if(!vendor||!cfg.model||cfg.mode!=='transcribe')throw Error('尚未在「模型功能 → 听觉」配置转文字；也可以直接发送录音。')
-      const result=await recognizeAudio({vendor,config:cfg,file,signal})
-      recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:cfg.model,vendorId:vendor.id,vendor:vendor.name,subscription:false,promptTokens:result.usage?.prompt_tokens,completionTokens:result.usage?.completion_tokens})
-      return result.text
-    }}
+    onTranscribeVoice={transcribeForAssistant}
     onVoiceTurn={async(target,conversationId,file,signal)=>{
       if(sendingRef.current[pendingScopeKey(target,conversationId)])throw Error('助手正在回复，请稍后再试')
-      const cfg=read<{vendor:string;model:string;path:string;mode:'transcribe'|'understand'}>('ai-home.hearing.'+target,{vendor:'',model:'',path:'audio/transcriptions',mode:'transcribe'})
-      if(localStorage.getItem('ai-home.hearing.enabled.'+target)!=='true'||cfg.mode!=='transcribe')throw Error('请先在听觉设置中启用语音转文字')
-      const vendor=vendors.find(v=>v.id===cfg.vendor&&v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
-      if(!vendor)throw Error('请先在听觉设置中配置供应商和模型')
-      const result=await recognizeAudio({vendor,config:cfg,file,signal})
-      recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:cfg.model,vendorId:vendor.id,vendor:vendor.name,subscription:false,promptTokens:result.usage?.prompt_tokens,completionTokens:result.usage?.completion_tokens})
-      signal.throwIfAborted()
-      const attachment=await readChatAttachment(file);signal.throwIfAborted()
-      let answer='';const status=await send(result.text,[attachment],{assistantId:target,conversationId,preserveDraft:true,externalSignal:signal,onAnswer:text=>{answer=text}})
+      const transcript=await transcribeForAssistant(target,file,signal)
+      const attachment=await readChatAttachment(file,signal);signal.throwIfAborted()
+      let answer='';const status=await send(transcript,[{...attachment,voiceTranscript:transcript}],{assistantId:target,conversationId,preserveDraft:true,
+        userDisplayText:'',externalSignal:signal,onAnswer:text=>{answer=text}})
       signal.throwIfAborted();if(status!=='ok'||!answer)throw Error('助手未能回复，请检查聊天设置')
       const {audio,model,vendorId,vendor:speechProvider}=await synthesizeForAssistant(target,cleanupMessageText(answer),signal)
       recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model,vendorId,vendor:speechProvider,subscription:false})
@@ -2743,21 +2749,33 @@ export default function App() {
     }}
     onSendVoice={async(target,conversationId,file,text)=>{
       const id=conversationId||resolveConversation(target)?.id
-      if(!id||!conversationsRef.current[target]?.some(c=>c.id===id&&!c.archived))throw Error('原会话已不存在')
-      const attachment=await readChatAttachment(file)
-      if(!conversationsRef.current[target]?.some(c=>c.id===id&&!c.archived))throw Error('原会话已不存在')
-      const message:ChatMessage={role:'user',id:crypto.randomUUID(),at:new Date().toISOString(),content:text.trim(),attachments:[{...attachment,dataUrl:undefined}]}
-      if(!text.trim()||sendingRef.current[pendingScopeKey(target,id)]){
-        updateActiveConversationMessages(target,items=>[...items,message],id)
-        markConversationDirty()
-        return true
-      }
-      let accepted=false
-      const result=await send(text,[attachment],{assistantId:target,conversationId:id,preserveDraft:true,onUserAccepted:()=>{accepted=true}})
-      if(!accepted&&result!=='ok'){
-        updateActiveConversationMessages(target,items=>[...items,message],id)
-        markConversationDirty()
-      }
+      const exists=()=>conversationsRef.current[target]?.find(c=>c.id===id&&!c.archived)
+      if(!id||!exists())throw Error('原会话已不存在')
+      const attachment:MessageAttachment=await readChatAttachment(file)
+      if(!attachment.assetId)throw Error('语音存储未确认，请重试')
+      if(!exists())throw Error('原会话已不存在')
+      const messageId=crypto.randomUUID()
+      const message:ChatMessage={role:'user',id:messageId,at:new Date().toISOString(),content:'',attachments:[{...attachment,dataUrl:undefined}]}
+      // Make the newly stored turn visible to recognition's same-conversation
+      // guard even if the provider resolves before React flushes its effects.
+      conversationsRef.current={...conversationsRef.current,[target]:(conversationsRef.current[target]||[]).map(conv=>
+        conv.id===id?{...conv,messages:[...(conv.messages||[]),message],updatedAt:message.at||conv.updatedAt}:conv)}
+      updateActiveConversationMessages(target,items=>items.some(row=>row.id===messageId)?items:[...items,message],id)
+      markConversationDirty()
+      if(text.trim()||recognitionRoute(target))void (async()=>{
+        try{
+          const transcript=text.trim().slice(0,2000)||await transcribeForAssistant(target,file)
+          if(!exists()?.messages.some(m=>m.id===messageId))return
+          updateActiveConversationMessages(target,items=>items.map(m=>m.id===messageId
+            ?{...m,attachments:m.attachments?.map(a=>a.assetId===attachment.assetId?{...a,voiceTranscript:transcript}:a)}:m),id)
+          markConversationDirty()
+          if(!sendingRef.current[pendingScopeKey(target,id)])await send(transcript,[attachment],{assistantId:target,conversationId:id,
+            insertUser:false,existingUserMessageId:messageId,preserveDraft:true})
+        }catch(error){
+          if(exists()?.messages.some(m=>m.id===messageId)&&activeConversationIdsRef.current[target]===id&&personRef.current===target)
+            setChatError('语音已保存，助手未能识别：'+(error instanceof Error?error.message:'请检查语音识别设置'))
+        }
+      })()
       return true
     }}
     renderSettings={(section,target)=>{
@@ -2773,8 +2791,7 @@ export default function App() {
           selectedGroupId={routeState.aggregate[target]} selectedLogicalId={routeState.active[target]} routeHealth={readRouteHealth(localStorage)}
           onSave={group=>{setRouteState(state=>saveRouteAggregate(state,group))}}
           onRemove={id=>{setRouteState(state=>removeRouteAggregate(state,id))}}/>}/>
-      if(section==='聊天模型') return <DefaultModelPage profiles={modelProfiles} vendors={vendors} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId} onBack={()=>{}}/>
-      if(section==='生图'||section==='视频'||section==='语音') return <MediaSettings vendors={vendors} subscriptions={subscriptions} fixedMode={section==='生图'?'image':section==='视频'?'video':'audio'}/>
+      if(section==='生图'||section==='语音') return <MediaSettings vendors={vendors} subscriptions={subscriptions} fixedMode={section==='生图'?'image':'audio'}/>
       if(section==='听觉') return <HearingSettings key={target} vendors={vendors} person={target}/>
       if(section==='记忆管理') return <MemoryPanel key={target} person={target} personLabel={displayName(target)} personMessages={messages[target]||[]} sourceConversations={conversations[target]||[]}
         modelOptions={vendors.filter(v=>v.enabled!==false).flatMap(v=>v.models.map(m=>({vendorId:v.id,model:m.id,label:v.name+' · '+m.name})))}
@@ -2785,7 +2802,7 @@ export default function App() {
       if(section==='信息注入') return <><TimeZoneSettings timeZone={timeZone} setTimeZone={setTimeZone}/><SettingsInjection/></>
       if(section==='工具与扩展') return <SettingsTools/>
       if(section==='可选云同步') return <><ApiBaseSettings onApplied={recheckAfterApiChange}/>{!isLocalMode()&&<button className="settings-logout" onClick={logout}>退出登录</button>}</>
-      if(section==='AI 用量账本') return <UsageStats people={assistants.map(a=>a.id)} conversations={conversations} models={Object.fromEntries(assistants.map(a=>[a.id,resolveModelConfig(bindings[a.id]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[a.id]||{endpoint:'',model:''}).model]))} displayName={displayName}/>
+      if(section==='AI 用量账本') return <UsageStats person={target} conversations={conversations} models={Object.fromEntries(assistants.map(a=>[a.id,resolveModelConfig(bindings[a.id]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[a.id]||{endpoint:'',model:''}).model]))}/>
       if(section==='关于栖间') return <><AppUpdateCard/><SettingsGuidePage/></>
       if(section==='请求诊断') return <><RequestDiagnostics person={target} lastRouteInfo={lastRouteInfo}/><WebCacheSettings/></>
       return null

@@ -1,6 +1,39 @@
-<!doctype html><html><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
-import React from 'react';import {createRoot} from 'react-dom/client';import AppLayout from '/src/AppLayout.tsx';import {UsageStats} from '/src/UsageStats.tsx';
-const wait=ms=>new Promise(r=>setTimeout(r,ms)),q=s=>document.querySelector(s),find=(s,t)=>[...document.querySelectorAll(s)].find(e=>e.textContent.trim()===t);const people=['a','b'];const names={a:'晏未晞',b:'言朔'};
-function Demo(){return React.createElement(AppLayout,{assistants:people.map(id=>({id,name:names[id]})),person:'a',renderSettings:(tab,person)=>tab==='AI 用量账本'?React.createElement(UsageStats,{people,conversations:{},models:{},displayName:p=>names[p]}):React.createElement('div',{'data-person':person},tab),renderTasks:person=>React.createElement('div',{'data-person':person},'任务')})}
-try{const root=createRoot(q('#app'));root.render(React.createElement(Demo));await wait(200);q('[aria-label="主要导航"] button:last-child').click();await wait(80);for(const [section,tab] of [['模型功能','听觉'],['世界书与 MCP','SKILL'],['主动任务','定时任务'],['主动任务','自主生活'],['外观与主题','助手主题'],['记忆管理','记忆管理'],['诊断与维护','工具看板'],['AI 用量账本','AI 用量账本']]){find('.qj-row span',section).click();await wait(120);const tabButton=find('.qj-settings-tabs button',tab);if(tabButton){tabButton.click();await wait(100)}const sel=q('[aria-label="选择助手"]');if(!sel)throw Error(section+'/'+tab+' 缺少助手下拉');sel.click();await wait(50);const opts=[...document.querySelectorAll('[role=option]')];if(!opts.some(o=>o.textContent.includes('晏未晞'))||!opts.some(o=>o.textContent.includes('言朔')))throw Error(section+'/'+tab+' 助手不完整');opts.find(o=>o.textContent.includes('言朔')).click();await wait(70);if(!sel.textContent.includes('言朔'))throw Error(section+'/'+tab+' 未切换');if(tab!=='AI 用量账本'&&!q('[data-person="b"]'))throw Error(section+'/'+tab+' 内容未随助手切换');q('.qj-topbar [aria-label="返回"]').click();await wait(80)}q('#result').textContent='PASS';root.unmount()}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {UsageStats} from '/src/UsageStats.tsx'
+const wait=ms=>new Promise(r=>setTimeout(r,ms)),q=s=>document.querySelector(s),find=(s,t)=>[...document.querySelectorAll(s)].find(e=>e.textContent.trim()===t)
+const people=['a','b'],names={a:'晏未晞',b:'言朔'},models={a:'model-yan',b:'model-shuo'}
+function Demo(){return React.createElement(AppLayout,{assistants:people.map(id=>({id,name:names[id]})),person:'a',renderSettings:(tab,person)=>tab==='AI 用量账本'?React.createElement(UsageStats,{person,conversations:{},models}):React.createElement('div',{'data-person':person},tab),renderTasks:person=>React.createElement('div',{'data-person':person},'任务')})}
+try{
+ const root=createRoot(q('#app'));root.render(React.createElement(Demo));await wait(200)
+ q('[aria-label="主要导航"] button:last-child').click();await wait(80)
+ for(const [section,tab] of [['模型功能','听觉'],['世界书与 MCP','SKILL'],['主动任务','定时任务'],['主动任务','自主生活'],['外观与主题','助手主题'],['记忆管理','记忆管理'],['诊断与维护','工具看板'],['AI 用量账本','AI 用量账本']]){
+  find('.qj-row span',section).click();await wait(120)
+  const tabButton=find('.qj-settings-tabs button',tab)
+  if(tabButton){tabButton.click();await wait(100)}
+  const topbar=['听觉','AI 用量账本'].includes(tab)
+  let target='b'
+  if(topbar){
+   const switchButton=q('.qj-topbar [aria-label="切换助手"]')
+   if(!switchButton||q('.qj-settings-page [aria-label="选择助手"]'))throw Error(section+'/'+tab+' 应只在顶栏切换助手')
+   target=switchButton.textContent.includes(names.a)?'b':'a'
+   switchButton.click();await wait(70)
+   if(!switchButton.textContent.includes(names[target]))throw Error(section+'/'+tab+' 顶栏未更新')
+  }else{
+   const sel=q('[aria-label="选择助手"]')
+   if(!sel)throw Error(section+'/'+tab+' 缺少助手下拉')
+   sel.click();await wait(50)
+   const opts=[...document.querySelectorAll('[role=option]')]
+   if(!people.every(p=>opts.some(o=>o.textContent.includes(names[p]))))throw Error(section+'/'+tab+' 助手不完整')
+   opts.find(o=>o.textContent.includes(names[target])).click();await wait(70)
+   if(!sel.textContent.includes(names[target]))throw Error(section+'/'+tab+' 未切换')
+  }
+  if(tab==='AI 用量账本'&&!q('.qj-usage-recent b')?.textContent.includes(models[target]))throw Error('账本未显示当前助手模型')
+  if(tab!=='AI 用量账本'&&!q('[data-person="'+target+'"]'))throw Error(section+'/'+tab+' 内容未随助手切换')
+  q('.qj-topbar [aria-label="返回"]').click();await wait(80)
+ }
+ q('#result').textContent='PASS';root.unmount()
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>

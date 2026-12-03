@@ -25,7 +25,11 @@ export function readVoiceTranscript(attachment){
 
 /** Voice-only assistant replies are still meaningful dialogue for the next turn. */
 export function assistantConversationText(message){
+  return message?.role==='assistant'?conversationTextWithVoice(message):String(message?.content||'')
+}
+
+export function conversationTextWithVoice(message){
   const content=String(message?.content||'')
-  if(message?.role!=='assistant'||content.trim()||!Array.isArray(message.attachments))return content
+  if(!['user','assistant'].includes(message?.role)||content.trim()||!Array.isArray(message.attachments))return content
   return message.attachments.map(readVoiceTranscript).filter(Boolean).join('\n')
 }

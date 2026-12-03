@@ -1,5 +1,6 @@
 import { useId, useState, type ChangeEvent } from 'react'
 import { readAssistantVoiceId, writeAssistantVoiceId } from './assistantVoice.mjs'
+import {assistantVoiceReplyKey,assistantVoiceRepliesEnabled} from './assistantVoiceReplies.mjs'
 import './CharacterSettings.css'
 export type CharacterCard = {
  name:string; avatar:string; description:string; definition:string; greeting:string;
@@ -17,6 +18,7 @@ function CharacterEditor({value,onSave,hideAvatar,voiceAssistantId}:CharacterSet
  const [draft,setDraft]=useState<CharacterCard>(value)
  const [status,setStatus]=useState('')
  const [voiceId,setVoiceId]=useState(()=>voiceAssistantId?readAssistantVoiceId(voiceAssistantId):'')
+ const [voiceReplies,setVoiceReplies]=useState(()=>voiceAssistantId?assistantVoiceRepliesEnabled(voiceAssistantId):true)
  const voiceHintId=useId()
  function set(field:keyof CharacterCard, v:string){setDraft(p=>({...p,[field]:v}));setStatus('')}
  function upload(e:ChangeEvent<HTMLInputElement>){
@@ -34,6 +36,7 @@ function CharacterEditor({value,onSave,hideAvatar,voiceAssistantId}:CharacterSet
   try{
    if(voiceAssistantId){
     writeAssistantVoiceId(voiceAssistantId,voiceId)
+    localStorage.setItem(assistantVoiceReplyKey(voiceAssistantId),String(voiceReplies))
     setVoiceId(voiceId.trim())
    }
    onSave({...draft,name,avatar:hideAvatar?value.avatar:draft.avatar});setStatus('已保存')
@@ -50,7 +53,8 @@ function CharacterEditor({value,onSave,hideAvatar,voiceAssistantId}:CharacterSet
     spellCheck={false} autoComplete="off" autoCapitalize="none" onChange={e=>{setVoiceId(e.target.value);setStatus('')}}/>
    <small id={voiceHintId}>留空时使用全局语音音色。</small>
   </label>}
-  <div className="character-actions"><button type="button" onClick={()=>{setDraft({...value,avatar:hideAvatar?value.avatar:draft.avatar});if(voiceAssistantId)setVoiceId(readAssistantVoiceId(voiceAssistantId));setStatus('已撤销未保存的更改')}}>取消</button><button type="button" onClick={save}>保存</button></div>
+  {voiceAssistantId&&<label className="settings-form-switch"><input type="checkbox" checked={voiceReplies} onChange={e=>{setVoiceReplies(e.target.checked);setStatus('')}}/>允许助手选择语音回复</label>}
+  <div className="character-actions"><button type="button" onClick={()=>{setDraft({...value,avatar:hideAvatar?value.avatar:draft.avatar});if(voiceAssistantId){setVoiceId(readAssistantVoiceId(voiceAssistantId));setVoiceReplies(assistantVoiceRepliesEnabled(voiceAssistantId))};setStatus('已撤销未保存的更改')}}>取消</button><button type="button" onClick={save}>保存</button></div>
   {status&&<p className="character-status" role="status">{status}</p>}
  </div>
 }

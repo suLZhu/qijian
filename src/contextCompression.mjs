@@ -8,7 +8,7 @@
 //
 // 纯函数放这里，React/网络/存储都不依赖，可直接单测。
 
-import { assistantConversationText } from './assistantVoiceDelivery.mjs'
+import { conversationTextWithVoice } from './assistantVoiceDelivery.mjs'
 
 export const CONTEXT_LIMITS = {
   maxMessages: 24,   // 超过这个条数就考虑压缩
@@ -17,7 +17,7 @@ export const CONTEXT_LIMITS = {
 }
 
 function textLen(message) {
-  return assistantConversationText(message).length
+  return conversationTextWithVoice(message).length
 }
 
 function totalChars(list) {
@@ -64,7 +64,7 @@ export function buildSummaryPrompt(previousSummary, messages, { maxChars = 12000
   let budget = maxChars
   for (let index = list.length - 1; index >= 0 && budget > 0; index--) {
     const message = list[index]
-    const text = assistantConversationText(message).trim()
+    const text = conversationTextWithVoice(message).trim()
     if (!text) continue
     const clipped = text.length > 1200 ? text.slice(0, 1200) + '…' : text
     const role = message.role === 'user' ? '用户' : message.role === 'assistant' ? '助手' : '系统'
@@ -186,14 +186,14 @@ export function searchHistory(conversations, person, query, limit = 6) {
 
 // 对被裁剪的原文保留开头的背景和最近的进展；摘录可以在本机随编辑重新生成。
 export function conversationExcerpt(messages) {
-  const list = (Array.isArray(messages) ? messages : []).filter(message => message && ['user','assistant'].includes(message.role) && assistantConversationText(message).trim())
+  const list = (Array.isArray(messages) ? messages : []).filter(message => message && ['user','assistant'].includes(message.role) && conversationTextWithVoice(message).trim())
   const count = list.length
   const indexes = count <= 10 ? list.map((_,index)=>index) : [...new Set([0,1,2,...[1,2,3].map(i=>Math.floor(3 + i * (count - 7) / 4)),count-4,count-3,count-2,count-1])].sort((a,b)=>a-b)
   const lines = []
   let previous = -1
   for (const index of indexes) {
     if (index > previous + 1) lines.push('…')
-    const message = list[index], content = assistantConversationText(message).trim().replace(/\s+/g, ' ')
+    const message = list[index], content = conversationTextWithVoice(message).trim().replace(/\s+/g, ' ')
     const excerpt = content.length > 180 ? content.slice(0,110) + '…' + content.slice(-65) : content
     lines.push((message.role === 'user' ? '用户：' : '助手：') + excerpt)
     previous = index

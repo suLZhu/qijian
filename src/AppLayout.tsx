@@ -493,6 +493,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? (phoneApp?.title||'小手机') : view==='phone-call' ? '电话' : view==='memory-space' ? (memoryTab==='dream'?'夜梦回响':'记忆回廊') : view==='album' ? '私人相册' :
     view === 'settings' ? (section==='供应商与订阅'&&props.vendorPageTitle?props.vendorPageTitle:section || '设置') :
     view === 'theme' ? '主题中心' : displayName(person) + '的资料'
+  const settingsHeaderSwitch=view==='settings'&&(section==='AI 用量账本'||(section==='模型功能'&&subsection==='听觉'))
+  const nextSettingsAssistant=people.length>1?people[(people.indexOf(settingsPerson)+1)%people.length]:undefined
   const nextChatAssistant=people.length>1?people[(people.indexOf(person)+1)%people.length]:undefined
   // The base theme deliberately paints ordinary status controls gray. The mood
   // underline is the one exception and uses the same palette before that override.
@@ -516,6 +518,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {nextChatAssistant&&(view==='chat'||view==='phone'||view==='phone-call'||view==='memory-space'||view==='album')&&
         <button type="button" className="qj-switch-assistant" aria-label="切换助手" title={'切换到'+displayName(nextChatAssistant)}
           onClick={()=>setPerson(nextChatAssistant)}><IconSwitch size={14}/><span>切换</span></button>}
+      {settingsHeaderSwitch&&<button type="button" className="qj-switch-assistant qj-settings-switch-assistant" aria-label="切换助手"
+        disabled={!nextSettingsAssistant} title={nextSettingsAssistant?'切换到'+displayName(nextSettingsAssistant):displayName(settingsPerson)}
+        onClick={()=>{if(nextSettingsAssistant)setSettingsAssistant(nextSettingsAssistant)}}><IconSwitch size={14}/><span>{displayName(settingsPerson)}</span></button>}
       {view==='phone'&&phoneApp&&props.onSharePhoneWidget&&<button type="button" className="qj-phone-top-action" onClick={()=>{
         if(props.onSharePhoneWidget?.(person,phoneApp.id)){setSharedWidget({person,id:phoneApp.id});go('chat')}
         else setPhoneNotice('暂时无法发到对话，请重试。')
@@ -596,6 +601,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
               if(tab==='世界书'||tab==='MCP') return props.renderResource?.(tab==='世界书'?'world':'mcp')
               if(tab==='备份与恢复') return props.renderBackup?.()
               if(assistantSettingTabs.has(tab)) return <><div className="qj-settings-assistant"><span>选择助手</span><SoftSelect ariaLabel="选择助手" value={settingsPerson} options={people.map(id=>({value:id,label:displayName(id)}))} onChange={setSettingsAssistant}/></div><div key={tab+settingsPerson}>{tab==='定时任务'?props.renderTasks?.(settingsPerson):props.renderSettings?.(tab,settingsPerson)}</div></>
+              if(tab==='听觉'||tab==='AI 用量账本') return <div key={tab+settingsPerson}>{props.renderSettings?.(tab,settingsPerson)}</div>
               if(tab==='聊天展示') return <ChatDisplaySettings compact/>
               return props.renderSettings?.(tab,person)
             }}/>}
@@ -749,5 +755,5 @@ function SettingsContent({section,selected,onSelect,render}:{section:string;sele
     else return
     event.preventDefault();onSelect(tabs[next]);tabsRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus()
   }
-  return <>{tabs.length>1&&<nav ref={tabsRef} className="qj-settings-tabs" role="tablist" aria-label={section+'分类'}>{tabs.map((tab,index)=><button key={tab} type="button" role="tab" aria-selected={tab===current} tabIndex={tab===current?0:-1} className={tab===current?'active':''} onKeyDown={event=>move(event,index)} onClick={()=>onSelect(tab)}>{tab}</button>)}</nav>}<div key={current}><Suspense fallback={<p role="status">正在加载设置…</p>}>{render(current)}</Suspense></div></>
+  return <>{tabs.length>1&&<nav ref={tabsRef} className="qj-settings-tabs" data-settings-section={section} role="tablist" aria-label={section+'分类'}>{tabs.map((tab,index)=><button key={tab} type="button" role="tab" aria-selected={tab===current} tabIndex={tab===current?0:-1} className={tab===current?'active':''} onKeyDown={event=>move(event,index)} onClick={()=>onSelect(tab)}>{tab}</button>)}</nav>}<div key={current}><Suspense fallback={<p role="status">正在加载设置…</p>}>{render(current)}</Suspense></div></>
 }

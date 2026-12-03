@@ -22,3 +22,11 @@ test('原语音转写仅附在音频元数据上；历史正常正文不被转�
   assert.equal(assistantConversationText({role:'assistant',attachments:'not-array'}),'')
   assert.equal(assistantConversationText(null),'')
 })
+
+test('用户语音识别后可进入后续上下文，但不复制外显文字',async()=>{
+  const {conversationTextWithVoice}=await import('../src/assistantVoiceDelivery.mjs')
+  const row={role:'user',content:'',attachments:[{type:'audio/webm',voiceTranscript:'刚才在窗边。'}]}
+  assert.equal(conversationTextWithVoice(row),'刚才在窗边。')
+  assert.equal(conversationTextWithVoice({...row,content:'原正文'}),'原正文')
+  assert.equal(conversationTextWithVoice({...row,attachments:[{type:'text/plain',voiceTranscript:'不要采用'}]}),'')
+})

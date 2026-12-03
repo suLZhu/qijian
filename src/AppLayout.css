@@ -375,3 +375,9 @@
 
 .qj-vendor-top-actions:not(:empty){display:flex;flex:none;align-items:center;gap:var(--space-1)}
 .qj-vendor-top-actions:empty{display:none}
+
+.qj-settings-switch-assistant{max-inline-size:42%;min-inline-size:0}
+.qj-settings-switch-assistant>span:not(.ui-icon-image){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qj-settings-switch-assistant:disabled{cursor:default}
+.qj-preview .qj-settings-tabs[data-settings-section="模型功能"]{margin-block-end:var(--space-1);gap:var(--space-1)}
+.qj-preview .qj-settings-tabs[data-settings-section="模型功能"] button{min-block-size:calc(var(--space-6) + var(--space-2));padding-block:var(--space-1)}
