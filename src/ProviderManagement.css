@@ -55,3 +55,30 @@
 .provider-dialog .vendor-cap-state{display:grid;place-items:center;flex:none;margin-inline-start:auto;color:var(--text-secondary)}
 .provider-dialog .vendor-cap-state.ok{color:var(--ok)}
 .provider-dialog .vendor-cap-state.fail{color:var(--danger)}
+
+/* Vendor model candidate sheet only. */
+.vendor-model-select-sheet .vendor-model-selection-toolbar,
+.vendor-model-select-sheet .vendor-model-selection-actions{
+  display:flex;align-items:center;justify-content:space-between;flex:none;
+  gap:var(--space-2);font-size:var(--type-caption);color:var(--text-secondary);
+}
+.vendor-model-selection-toolbar span{white-space:nowrap}
+.vendor-model-select-sheet button.vendor-model-selection-button{
+  flex:none;min-height:var(--ui-control-height);padding:0 var(--space-2);
+  border:var(--border-width) var(--border-style) var(--border-color);
+  border-radius:var(--radius-control);box-shadow:var(--shadow-none);
+  background:var(--bg-surface);color:var(--text-primary);
+  font-size:var(--type-caption);white-space:nowrap;
+}
+.vendor-model-select-sheet button.vendor-model-selection-button:disabled{
+  color:var(--text-secondary);opacity:.5;cursor:not-allowed;
+}
+.vendor-model-select-sheet .vendor-model-selection-actions button{flex:1}
+.vendor-model-select-sheet .vendor-model-selection-actions button:not(:disabled):last-child{
+  border-color:var(--text-secondary);font-weight:600;
+}
+.vendor-model-select-sheet label.vendor-kelivo-sheet-model{cursor:pointer;margin:0}
+.vendor-model-select-sheet .vendor-kelivo-model-label small{overflow-wrap:anywhere;color:var(--text-secondary)}
+.vendor-center .vendor-model-select-sheet .vendor-kelivo-sheet-model input[type=checkbox]:checked{background:var(--bg-surface)}
+.vendor-center .vendor-model-select-sheet .vendor-kelivo-sheet-model input[type=checkbox]:checked::after{border-color:var(--accent-color)}
+.vendor-model-selection-empty{margin:var(--space-3) 0;color:var(--text-secondary);font-size:var(--type-caption)}

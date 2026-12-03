@@ -1,7 +1,7 @@
 import {createPortal} from 'react-dom'
 import './ProviderManagement.css'
 import { lazy, useEffect,useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { IconActivity, IconCheckCheck, IconChat, IconClock, IconMemory, IconSparkles, IconPlus, IconChevronRight, IconChevronDown, IconChevronUp, IconClose, IconTrash, IconEye, IconEyeOff, IconArrowUp, IconArrowDown, IconSearch, IconMinus, IconCheck, IconRefresh, IconGrid, IconMore, IconStar, type IconComponent } from './icons'
+import { IconActivity, IconCheckCheck, IconChat, IconClock, IconMemory, IconSparkles, IconPlus, IconChevronRight, IconChevronDown, IconChevronUp, IconClose, IconTrash, IconEye, IconEyeOff, IconArrowUp, IconArrowDown, IconSearch, IconCheck, IconRefresh, IconGrid, IconMore, IconStar, type IconComponent } from './icons'
 import { apiFetch } from './apiBase.mjs'
 import { chooseDialog, confirmDialog } from './uiDialog'
 import { ProviderDialog } from './ProviderDialog'
@@ -11,6 +11,7 @@ import { ModelChips } from './ModelChips'
 import { specForModel, withModelSpec, clearModelSpec, inferModelSpec } from './modelSpecs.mjs'
 import { parseKelivoModelConfigs, kelivoConfigsToVendors, kelivoImportSummary } from './kelivoImport.mjs'
 import { syncVendorProfiles, chatRequestUrl, modelListUrl, orderedKeys, DEFAULT_API_PATH, ANTIGRAVITY_GATEWAY_NAME, ANTIGRAVITY_GATEWAY_URL_HINT, normalizeAntigravityBaseUrl, normalizeAntigravityToken, type Vendor } from './vendors.mjs'
+import { applyVendorModelSelection, changeModelSelection, summarizeModelSelection, visibleVendorModelIds } from './vendorModelSelection.mjs'
 import type { ModelProfile } from './resourceBindings.mjs'
 const ModelSpecPage = lazy(() => import('./ModelSpecPage').then(module => ({ default: module.ModelSpecPage })))
 
@@ -67,7 +68,7 @@ function brandOf(modelId:string):{icon:IconComponent;cls:string}{
 
 // ── 供应商中心：一排两个小图标，点一家进入它自己的页面（配置 / 模型两个 tab） ─────────
 // 模型不再来自写死的预置清单：填好 API Key 后按该网址 /models 实时拉取，
-// 搜索 + 折叠分组 + 逐条 ＋ 点选；Key 只留本机，不进云端快照。
+// 搜索 + 折叠分组 + 勾选后保存；Key 只留本机，不进云端快照。
 // 模型能力测试：三项独立探活，结果给测试小卡片用。
 type CapKey = 'text' | 'image' | 'tool'
 type CapResult = { state: 'run' | 'ok' | 'fail'; note: string }
@@ -94,6 +95,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   const [,setPickerOpen]=useState(false)
   const [modelSheetOpen,setModelSheetOpen]=useState(false)
   const [modelSheetQuery,setModelSheetQuery]=useState('')
+  const [modelEdits,setModelEdits]=useState<ReadonlyMap<string,boolean>>(()=>new Map())
   const [sheetGroupOpen,setSheetGroupOpen]=useState<Record<string,boolean>>({})
 
   const [batchIds,setBatchIds]=useState<string[]>([])
@@ -136,10 +138,11 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   const [newEndpoint,setNewEndpoint]=useState('')
   const [newApiPath,setNewApiPath]=useState('')
   const [newGatewayError,setNewGatewayError]=useState('')
+  const closeModelSheet=()=>{setModelSheetOpen(false);setModelEdits(new Map())}
   useEffect(()=>{
     if(!modelSheetOpen&&!importOpen)return
     return pushBackHandler(()=>{
-      if(modelSheetOpen){setModelSheetOpen(false);return true}
+      if(modelSheetOpen){closeModelSheet();return true}
       if(importOpen){setImportOpen(false);return true}
       return false
     })
@@ -154,13 +157,15 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   // 批量点选：一次 patch 落盘，避免连续 setState 互相覆盖。
   const pickModels=(vendorId:string,ids:string[])=>patch(vendorId,v=>{
     const map=new Map(v.models.map(m=>[m.id,m]))
-    for(const id of ids){const m=map.get(id);map.set(id,m?{...m,selected:true}:{id,name:id,selected:true})}
+    for(const id of ids){
+      const {pausedSelection:_oldPause,...model}=map.get(id)??{id,name:id}
+      map.set(id,{...model,selected:true})
+    }
     return {...v,models:[...map.values()]}
   })
   const pickModel=(vendorId:string,modelId:string)=>pickModels(vendorId,[modelId])
-  // 取消选择 = 直接从清单移除。未选中的模型不再占位，下拉里会重新出现 ＋。
+  // 已添加列表的「移除」和候选列表的「取消勾选」是不同的操作。
   const unpickModel=(vendorId:string,modelId:string)=>patch(vendorId,v=>({...v,models:v.models.filter(m=>m.id!==modelId)}))
-  const toggleModel=(vendorId:string,modelId:string,picked:boolean)=>picked?unpickModel(vendorId,modelId):pickModel(vendorId,modelId)
   const detailProtocol=detailDraft.apiProtocol??active?.apiProtocol??(active?.responseApi?'responses':'openai')
   const hasDetailEdits=Object.keys(detailDraft).length>0
 
@@ -238,7 +243,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     if(!ok)return
     invalidateModelList(v.id);commit(currentVendors.current.filter(x=>x.id!==v.id));backToList()
   }
-  const resetEditUI=()=>{setDetailDraft({});setDetailNotice({text:''});setSpecTarget('');setAddedGroupOpen({});setSortMode(false);setSelectMode(false);setSelectedVendors([]);setCapTest(null);setPickerOpen(false);setModelSheetQuery('');setModelSheetOpen(false);setSheetGroupOpen({});setBatchIds([]);setModelSelectMode(false);setKeyDraftRole('backup');setShowKey(false);setShowBackupKeys(false);setKeyDraft({label:'',value:''});setAddTab('openai');setNewKeyVisible(false);setNewEnabled(true);setNewResponseApi(false)}
+  const resetEditUI=()=>{setDetailDraft({});setDetailNotice({text:''});setSpecTarget('');setAddedGroupOpen({});setSortMode(false);setSelectMode(false);setSelectedVendors([]);setCapTest(null);setPickerOpen(false);setModelSheetQuery('');closeModelSheet();setSheetGroupOpen({});setBatchIds([]);setModelSelectMode(false);setKeyDraftRole('backup');setShowKey(false);setShowBackupKeys(false);setKeyDraft({label:'',value:''});setAddTab('openai');setNewKeyVisible(false);setNewEnabled(true);setNewResponseApi(false)}
   // 返回列表：清掉详情页的临时 UI 状态，页面由 section 决定。
   const backToList=()=>{resetEditUI();onSection('vendor')}
   const openVendorPage=(id:string)=>{setTab('config');resetEditUI();setShowBackupKeys((vendors.find(v=>v.id===id)?.keys.length||0)>1);onSection('vendor:'+id)}
@@ -362,6 +367,23 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   }
   const remoteIds=active?(remoteModels[active.id]||[]):[]
   const pickedModels=active?active.models.filter(m=>m.selected):[]
+  const modelNames=new Map(active?.models.map(m=>[m.id,m.name]))
+  const manageableModels=pickedModels.filter(m=>!m.hidden).map(m=>m.id)
+  const batchIsFull=summarizeModelSelection(manageableModels,id=>batchIds.includes(id)).all
+  const batchAction=batchIsFull?'全取消':'全选'
+  const savedSelection=new Set(pickedModels.map(m=>m.id))
+  const isModelSelected=(id:string)=>modelEdits.get(id)??savedSelection.has(id)
+  const sheetGroups=modelSheetOpen?groupModelsByName(visibleVendorModelIds([...remoteIds,...modelEdits.keys()],active?.models??[],modelSheetQuery)):[]
+  // A collapsed group is not on screen. It retains its draft selection and
+  // has its own explicitly labeled toggle, but is outside the global toggle.
+  const visibleModels=sheetGroups.flatMap(group=>sheetGroupOpen[group.id]?[]:group.models)
+  const visibleSelection=summarizeModelSelection(visibleModels,isModelSelected)
+  const changeSelection=(ids:string[],checked?:boolean)=>setModelEdits(edits=>changeModelSelection(edits,savedSelection,ids,checked))
+  const saveModelSheet=()=>{
+    if(!active||!modelEdits.size)return
+    patch(active.id,v=>({...v,models:applyVendorModelSelection(v.models,modelEdits)}))
+    closeModelSheet()
+  }
   const requestUrlPreview=!newEndpoint.trim()?'':addTab==='antigravity' ? chatRequestUrl({endpoint:newEndpoint,providerType:addTab}) : addTab==='google' ? (newEndpoint.trim().replace(/\/+$/,'')+'/models/{模型}:streamGenerateContent') : addTab==='claude' ? (newEndpoint.trim().replace(/\/+$/,'')+'/messages') : newResponseApi ? (newEndpoint.trim().replace(/\/+$/,'')+'/responses') : chatRequestUrl({endpoint:newEndpoint,apiPath:newApiPath})
 
   const [showHidden,setShowHidden]=useState(false)
@@ -642,7 +664,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
             <button type="submit">保存配置</button>
             <button type="button" onClick={()=>{
               if(hasDetailEdits){setDetailNotice({text:'请先保存配置再拉取模型。',error:true});return}
-              setTab('model');setModelSheetQuery('');setModelSheetOpen(true);void fetchRemote(active)
+              setTab('model');setModelEdits(new Map());setModelSheetQuery('');setModelSheetOpen(true);void fetchRemote(active)
             }}>拉取模型</button>
           </div>
           {detailNotice.text&&<p id="vendor-detail-notice" className="vendor-detail-config-notice" role={detailNotice.error?'alert':'status'}>{detailNotice.text}</p>}
@@ -689,12 +711,12 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
         </div>
         <div className="vendor-kelivo-bottomdock">
           {modelSelectMode?<div className="vendor-kelivo-floating-actions vendor-model-pick-actions" aria-label="所选模型操作">
-            <button type="button" aria-label="清空选择" title="清空选择" disabled={!batchIds.length} onClick={()=>setBatchIds([])}><IconCheckCheck size={17}/></button>
+            <button type="button" aria-label={batchAction} title={batchAction} disabled={!manageableModels.length} onClick={()=>setBatchIds(ids=>summarizeModelSelection(manageableModels,id=>ids.includes(id)).all?ids.filter(id=>!manageableModels.includes(id)):Array.from(new Set([...ids,...manageableModels])))}><IconCheckCheck size={17}/></button>
             <button type="button" aria-label="测试所选模型" title="测试所选模型" disabled={!batchIds.length} onClick={()=>{setModelSelectMode(false);void runCapTest(active,batchIds);setBatchIds([])}}><IconActivity size={17}/></button>
             <button type="button" aria-label="删除所选模型" title="删除所选模型" disabled={!batchIds.length} onClick={()=>void removeSelected(active)}><IconTrash size={15}/></button>
             <button type="button" aria-label="退出多选" title="退出多选" onClick={()=>{setModelSelectMode(false);setBatchIds([])}}><IconClose size={15}/></button>
           </div>:<div className="vendor-kelivo-floating-actions">
-            <button type="button" aria-label="获取模型列表" title="获取模型列表" onClick={()=>{setModelSheetQuery('');setModelSheetOpen(true);if(!remoteIds.length)void fetchRemote(active)}}><IconGrid size={15}/></button>
+            <button type="button" aria-label="获取模型列表" title="获取模型列表" onClick={()=>{setModelEdits(new Map());setModelSheetQuery('');setModelSheetOpen(true);if(!remoteIds.length)void fetchRemote(active)}}><IconGrid size={15}/></button>
             <button type="button" aria-label="手动添加模型" title="手动添加模型" onClick={()=>{
               void chooseDialog({title:'手动添加模型',message:'填写供应商返回的模型 ID。',inputLabel:'手动添加模型 ID',inputMode:'text',inputMaxLength:512,confirmLabel:'添加'})
                 .then(id=>{if(typeof id==='string'&&id)pickModel(active.id,id)})
@@ -719,24 +741,48 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
             })}
           <div className="qj-dialog-actions"><button type="button" className="provider-dialog-cancel" aria-label="关闭测试" onClick={()=>setCapTest(null)}>关闭</button></div>
         </ProviderDialog>}
-        {modelSheetOpen&&<div className="vendor-kelivo-sheet-overlay" role="presentation" onClick={()=>setModelSheetOpen(false)}>
-          <section className="vendor-kelivo-sheet vendor-model-select-sheet" role="dialog" aria-modal="true" aria-label={'从 '+active.name+' 添加模型'} onClick={e=>e.stopPropagation()}>
+        {modelSheetOpen&&<div className="vendor-kelivo-sheet-overlay" role="presentation" onClick={closeModelSheet}>
+          <section className="vendor-kelivo-sheet vendor-model-select-sheet" role="dialog" aria-modal="true" aria-label={'从 '+active.name+' 添加模型'} onClick={e=>e.stopPropagation()}
+            onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();closeModelSheet()}}}>
             <div className="vendor-kelivo-sheet-grip"/>
             <div className="vendor-kelivo-sheet-search">
-              <span aria-hidden="true"><IconSearch size={15}/></span><input aria-label="在可用模型中搜索" autoFocus value={modelSheetQuery} onChange={e=>setModelSheetQuery(e.target.value)} placeholder="输入模型名称筛选"/>
-              <button type="button" aria-label="全选" title="全选" onClick={()=>pickModels(active.id,[...new Set([...remoteIds,...pickedModels.map(m=>m.id)])].filter(id=>id.toLowerCase().includes(modelSheetQuery.trim().toLowerCase())))}><IconCheck size={14}/></button>
+              <span aria-hidden="true"><IconSearch size={15}/></span><input aria-label="在可用模型中搜索" autoFocus value={modelSheetQuery} onChange={e=>setModelSheetQuery(e.target.value)} placeholder="搜索模型"/>
               <button type="button" aria-label="刷新当前供应商模型" disabled={listState.loading} onClick={()=>void fetchRemote(active)}>{listState.loading?<IconMore size={14}/>:<IconRefresh size={14}/>}</button>
+            </div>
+            <div className="vendor-model-selection-toolbar">
+              <span role="status" aria-label="当前展开结果已选数量">已选 {visibleSelection.selected} / {visibleSelection.total}</span>
+              <button type="button" className="vendor-model-selection-button" disabled={!visibleSelection.total} onClick={()=>changeSelection(visibleModels)}>{visibleSelection.all?'全取消':'全选'}</button>
             </div>
             {listState.error&&<p className="mcp-error" role="alert">{listState.error}</p>}
             {listState.loading&&<p className="muted">正在读取「{active.name}」的模型…</p>}
             <div className="vendor-kelivo-sheet-items">
-              {groupModelsByName([...new Set([...remoteIds,...pickedModels.map(m=>m.id)])].filter(id=>id.toLowerCase().includes(modelSheetQuery.trim().toLowerCase()))).map(g=><div className="vendor-kelivo-sheet-group" key={g.id}>
-                <div className="vendor-kelivo-sheet-group-head"><button type="button" className="vendor-kelivo-sheet-group-toggle" aria-expanded={!sheetGroupOpen[g.id]} onClick={()=>setSheetGroupOpen(v=>({...v,[g.id]:!v[g.id]}))}><span>{sheetGroupOpen[g.id]?<IconChevronRight size={13}/>:<IconChevronDown size={13}/>}</span><b>{g.label}</b><small>{g.models.length}</small></button><button type="button" className="vendor-kelivo-sheet-group-add" aria-label={'添加 '+g.label+' 全部模型'} onClick={()=>pickModels(active.id,g.models)}><IconPlus size={14}/></button></div>
-                {!sheetGroupOpen[g.id]&&g.models.map(id=>{const added=pickedModels.some(m=>m.id===id);const brand=brandOf(id);const BrandIcon=brand.icon;return <div className={'vendor-kelivo-sheet-model'+(added?' added':'')} key={id}><span className={'vendor-model-brand '+brand.cls} aria-hidden="true"><BrandIcon size={14}/></span><div className="vendor-kelivo-model-label"><b>{id}</b><ModelChips spec={inferModelSpec(id)} dense/></div><button type="button" aria-label={(added?'移除 ':'添加 ')+id} onClick={()=>toggleModel(active.id,id,added)} >{added?<IconMinus size={14}/>:<IconPlus size={14}/>}</button></div>})}
-              </div>)}
-              {!listState.loading&&!remoteIds.length&&<div className="vendor-kelivo-empty"><b>尚未获取模型</b><small>点击右上角刷新，或关闭弹层后手动添加模型</small></div>}
+              {sheetGroups.map(g=>{
+                const selection=summarizeModelSelection(g.models,isModelSelected)
+                const action=selection.all?'全取消':'全选'
+                return <div className="vendor-kelivo-sheet-group" key={g.id}>
+                  <div className="vendor-kelivo-sheet-group-head">
+                    <button type="button" className="vendor-kelivo-sheet-group-toggle" aria-expanded={!sheetGroupOpen[g.id]} onClick={()=>setSheetGroupOpen(v=>({...v,[g.id]:!v[g.id]}))}>
+                      <span>{sheetGroupOpen[g.id]?<IconChevronRight size={13}/>:<IconChevronDown size={13}/>}</span><b>{g.label}</b><small>{selection.selected}/{selection.total}</small>
+                    </button>
+                    <button type="button" className="vendor-model-selection-button" aria-label={g.label+' '+action} onClick={()=>changeSelection(g.models)}>{action}</button>
+                  </div>
+                  {!sheetGroupOpen[g.id]&&g.models.map(id=>{
+                    const brand=brandOf(id),BrandIcon=brand.icon
+                    const name=modelNames.get(id)||id
+                    return <label className="vendor-kelivo-sheet-model" key={id}>
+                      <span className={'vendor-model-brand '+brand.cls} aria-hidden="true"><BrandIcon size={14}/></span>
+                      <span className="vendor-kelivo-model-label"><b>{name}</b>{name!==id&&<small>{id}</small>}<ModelChips spec={inferModelSpec(id)} dense/></span>
+                      <input type="checkbox" aria-label={id} checked={isModelSelected(id)} onChange={event=>changeSelection([id],event.currentTarget.checked)}/>
+                    </label>
+                  })}
+                </div>
+              })}
+              {!listState.loading&&!sheetGroups.length&&<p className="vendor-model-selection-empty">{modelSheetQuery.trim()?'没有匹配的模型。':'暂无可选模型，可刷新或手动添加。'}</p>}
             </div>
-            <button type="button" className="vendor-kelivo-sheet-done" onClick={()=>setModelSheetOpen(false)}>完成 · 已添加 {pickedModels.length} 个</button>
+            <div className="vendor-model-selection-actions">
+              <button type="button" className="vendor-model-selection-button" onClick={closeModelSheet}>取消</button>
+              <button type="button" className="vendor-model-selection-button" disabled={!modelEdits.size} onClick={saveModelSheet}>保存</button>
+            </div>
           </section>
         </div>}
         {!!specTarget&&<ModelSpecPage vendorName={active.name} modelId={specTarget} spec={specForModel(active,specTarget)} onClose={()=>setSpecTarget('')} onReset={()=>{patch(active.id,v=>clearModelSpec(v,specTarget) as Vendor);setSpecTarget('')}} onSave={spec=>{patch(active.id,v=>withModelSpec(v,specTarget,spec) as Vendor);setSpecTarget('')}}/>}

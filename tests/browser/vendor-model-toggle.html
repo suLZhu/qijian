@@ -1,0 +1,126 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {handleBack} from '/src/backStack.mjs'
+
+const q=s=>document.querySelector(s)
+const byText=(s,t)=>[...document.querySelectorAll(s)].find(x=>x.textContent.trim()===t)
+const wait=(ms=35)=>new Promise(resolve=>setTimeout(resolve,ms))
+const until=async(fn,label)=>{for(let i=0;i<140;i++){const v=fn();if(v)return v;await wait()}throw Error(label)}
+const check=(value,label)=>{if(!value)throw Error(label)}
+const stored=key=>JSON.parse(localStorage.getItem('ai-home.'+key))
+const snapshot=(...keys)=>JSON.stringify(keys.map(stored))
+const model=(id)=>q('.vendor-model-select-sheet input[type=checkbox][aria-label="'+id+'"]')
+const bulk=()=>q('.vendor-model-selection-toolbar button')
+const count=()=>q('.vendor-model-selection-toolbar [role=status]').textContent
+const save=()=>q('.vendor-model-selection-actions button:last-child')
+const search=()=>q('[aria-label="在可用模型中搜索"]')
+const setQuery=async value=>{
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search(),value)
+  search().dispatchEvent(new Event('input',{bubbles:true}));await wait()
+}
+const owner='assistant-yanweixi', second='assistant-yanshuo'
+const bound='vendor:test-a:gpt-a', other='vendor:test-b:gpt-stable'
+const baseA='https://module7-a.fixture.invalid/v1',baseB='https://module7-b.fixture.invalid/v1'
+const root=createRoot(q('#app')), originalFetch=window.fetch
+try {
+  const seed={
+    assistants:[{id:owner,name:'测试甲'},{id:second,name:'测试乙'}],
+    vendors:[
+      {id:'test-a',name:'甲站',endpoint:baseA,keys:[{id:'ka',role:'primary',value:'fixture-a'}],
+       models:[{id:'gpt-a',name:'甲专属',selected:true},{id:'claude-old',selected:true}]},
+      {id:'test-b',name:'乙站',endpoint:baseB,keys:[{id:'kb',role:'primary',value:'fixture-b'}],
+       models:[{id:'gpt-stable',selected:true}]},
+      {id:'empty',name:'空站',endpoint:baseB,keys:[],models:[]}
+    ],
+    modelProfiles:[
+      {id:bound,vendorId:'test-a',model:'gpt-a',name:'甲专属',endpoint:baseA},
+      {id:'vendor:test-a:claude-old',vendorId:'test-a',model:'claude-old',name:'claude-old',endpoint:baseA},
+      {id:other,vendorId:'test-b',model:'gpt-stable',name:'gpt-stable',endpoint:baseB}
+    ],
+    bindings:{[owner]:{modelProfileId:bound,keyId:'ka'},[second]:{modelProfileId:other,keyId:'kb'}},
+    usagePricing:{[second]:{'gpt-stable':{input:'4',output:'9'}}}
+  }
+  for(const [key,value] of Object.entries(seed))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+  window.fetch=async(url,args)=>{
+    const target=new URL(String(url),location.href)
+    if(target.origin===location.origin)return originalFetch(url,args)
+    if(target.href===baseA+'/models')return Response.json({data:[{id:'gpt-a'},{id:'gpt-b'},{id:'claude-unused'}]})
+    throw Error('Unexpected test request '+target.href)
+  }
+  root.render(React.createElement(App))
+  const goSettings=async()=>{
+    ;(await until(()=>q('.qj-bottom button:last-child'),'没有设置')).click()
+    ;(await until(()=>byText('.qj-row span','供应商与订阅'),'没有供应商入口')).click()
+  }
+  const openVendor=async(name)=>{
+    ;(await until(()=>byText('.vendor-kelivo-provider-row b',name),'找不到 '+name)).click()
+    ;(await until(()=>byText('.vendor-tabs button','模型'),'没有模型页')).click()
+    ;(await until(()=>q('[aria-label="获取模型列表"]'),'没有获取入口')).click()
+    await until(bulk,'没有批量开关')
+  }
+  const back=async()=>{q('.qj-topbar [aria-label=返回]').click();await wait(60)}
+  await goSettings();await openVendor('空站')
+  await until(()=>q('.vendor-model-selection-empty'),'真正的空列表没有空态')
+  check(bulk().disabled&&save().disabled&&count()==='已选 0 / 0','空列表可点击')
+  check(handleBack(),'系统返回没有关闭候选列表')
+  await until(()=>!bulk(),'系统返回遗留弹层');await back()
+  await openVendor('甲站')
+  await until(()=>model('gpt-b'),'远程候选未出现')
+  const stable=snapshot('bindings','usagePricing','conversations'), originalVendors=snapshot('vendors','modelProfiles')
+  const unrelated=JSON.stringify(stored('vendors').slice(1))
+  check(count()==='已选 2 / 4'&&save().disabled,'初始选中计数或保存状态错误')
+  await setQuery('不存在')
+  check(bulk().disabled&&count()==='已选 0 / 0'&&q('.vendor-model-selection-empty'),'无搜索结果没有禁用')
+  await setQuery('甲专属')
+  check(model('gpt-a')?.checked&&count()==='已选 1 / 1','搜索不匹配设置名称')
+  const style=getComputedStyle(bulk()), markStyle=getComputedStyle(model('gpt-a'))
+  check(style.whiteSpace==='nowrap'&&style.borderTopWidth==='1px'&&style.backgroundColor==='rgb(255, 255, 255)','按钮不符合白底细线')
+  check(markStyle.backgroundColor==='rgb(255, 255, 255)'&&markStyle.width===markStyle.height,'勾选框不是白底小方框')
+  check(bulk().parentElement.scrollWidth<=bulk().parentElement.clientWidth&&q('.vendor-model-select-sheet').scrollWidth<=innerWidth,'窄屏出现横向溢出')
+  bulk().click();await wait()
+  check(!model('gpt-a').checked&&bulk().textContent==='全选'&&save().disabled===false,'单项全取消之后不能再选')
+  bulk().click();bulk().click();bulk().click();bulk().click();await wait()
+  check(!model('gpt-a').checked,'同一批次连点没有按奇偶切换')
+  model('gpt-a').click();await wait()
+  check(model('gpt-a').checked&&save().disabled,'单独勾选没有恢复到无改动')
+  await setQuery('gpt-')
+  bulk().click();await until(()=>count()==='已选 2 / 2','部分选中没有执行全选')
+  bulk().click();await until(()=>count()==='已选 0 / 2','全选之后还在单向添加')
+  check(snapshot('vendors','modelProfiles')===originalVendors,'未保存就写入全局可用模型')
+  await setQuery('')
+  check(model('claude-old').checked&&!model('claude-unused').checked,'搜索批量误改未显示模型')
+  const collapse=byText('.vendor-kelivo-sheet-group-toggle b','Claude').closest('button')
+  collapse.click();await until(()=>!model('claude-old'),'分组未折叠')
+  check(count()==='已选 0 / 2','折叠模型仍在全局批量范围')
+  bulk().click();await wait();collapse.click();await wait()
+  check(model('claude-old').checked&&!model('claude-unused').checked,'折叠/展开改变了分组勾选')
+  // Save a material change with no current search result; hidden drafts remain savable.
+  model('gpt-a').click();await wait();await setQuery('不存在')
+  check(bulk().disabled&&!save().disabled,'空结果错误禁用了待保存改动')
+  save().click()
+  await until(()=>stored('modelProfiles').some(p=>p.model==='gpt-b'),'新模型没进入持久化可用池')
+  check(!stored('modelProfiles').some(p=>p.id===bound),'已取消的模型仍可被新选中')
+  check(snapshot('bindings','usagePricing','conversations')===stable&&JSON.stringify(stored('vendors').slice(1))===unrelated,'修改了其他供应商、聊天历史、账本或助手绑定')
+  check(stored('vendors')[0].keys[0].value==='fixture-a'&&stored('vendors')[0].models.find(m=>m.id==='gpt-a').name==='甲专属','丢失供应商凭据或模型配置')
+  ;(await until(()=>q('[aria-label="获取模型列表"]'),'没有返回模型页')).click()
+  await until(()=>model('gpt-b'),'重开没有恢复可用模型')
+  check(!model('gpt-a').checked&&model('gpt-b').checked,'保存后没有恢复勾选状态')
+  model('gpt-b').click();await wait()
+  q('.vendor-model-selection-actions button:first-child').click()
+  await until(()=>!bulk(),'取消未收起')
+  check(stored('modelProfiles').some(p=>p.model==='gpt-b'),'取消误写数据')
+  await back();await back()
+  q('.qj-bottom button:first-child').click()
+  ;(await until(()=>byText('.qj-home-chat-entry b','测试甲'),'未找到目标助手')).click()
+  const label=await until(()=>(q('.qj-compose-model')?.textContent.trim()==='gpt-a'&&q('.qj-compose-model')),'取消可选后，旧绑定不应掉模型')
+  label.click()
+  await until(()=>q('.model-sheet-pick[aria-label="甲站 · gpt-b"]'),'聊天模型面板没有立即反映保存')
+  check(!q('.model-sheet-pick[aria-label="甲站 · 甲专属"]')&&q('.model-sheet-pick[aria-label="乙站 · gpt-stable"]'),'聊天可选项漏删或误删')
+  q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)+'\n'+document.body.innerText.slice(0,1200)}
+finally{window.fetch=originalFetch;root.unmount()}
+</script></body></html>

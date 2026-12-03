@@ -85,8 +85,20 @@ export function normalizeBindings(raw, people) {
 }
 
 // 聊天请求用哪套模型：优先助手绑定的全局预设；未绑定或预设已删除则回退旧的 modelConfig[person]。
-export function resolveModelConfig(profileId, profiles, fallback) {
+export function resolveModelConfig(profileId, profiles, fallback, vendors = []) {
   const found = normalizeProfiles(profiles).find((p) => p.id === profileId)
+  // A saved catalog opt-out removes this model from new picks, but does
+  // not switch an assistant that was already bound to this vendor and ID.
+  if (!found && profileId?.startsWith('vendor:')) {
+    for (const vendor of vendors) {
+      const prefix = 'vendor:' + vendor.id + ':'
+      if (vendor.enabled === false || !profileId.startsWith(prefix)) continue
+      const id = profileId.slice(prefix.length)
+      if (vendor.models.some(model => model.id === id && !model.selected && model.pausedSelection === true)) {
+        return { endpoint: vendor.endpoint, model: id, vendor: vendor.name, vendorId: vendor.id }
+      }
+    }
+  }
   // 显示名绝不能当请求 model id：预设缺 model 时回退旧配置，而不是拿 name 顶替。
   if (!found || !found.model.trim()) return fallback
   return {

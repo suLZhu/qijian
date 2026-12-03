@@ -2762,7 +2762,6 @@ body.has-pack{font-family:var(--pack-font-family,system-ui,"Noto Sans SC",sans-s
 .vendor-kelivo-sheet{box-sizing:border-box;width:100%;max-width:750px;height:min(82dvh,920px);display:flex;flex-direction:column;gap:15px;padding:8px 18px max(14px,env(safe-area-inset-bottom));border-radius:28px 28px 0 0;background:var(--card,#fff);color:var(--ink);box-shadow:0 -14px 45px #201a3222}
 .vendor-kelivo-sheet-grip{align-self:center;flex:0 0 5px;width:48px;height:5px;border-radius:999px;background:var(--line,#cec7d4)}
 .vendor-kelivo-sheet-items{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:12px;padding:2px 0}
-.vendor-kelivo-sheet-done{flex:0 0 auto;align-self:stretch;padding:13px;border:none;border-radius:15px;background:var(--accent,#9078ad);color:var(--bg-surface);font-size:15px}
 @media(max-width:430px){.vendor-kelivo-sheet{padding-left:12px;padding-right:12px}.vendor-center .vendor-kelivo-added-row{gap:8px}.vendor-center .vendor-kelivo-model-label b{font-size:14px}}
 
 
@@ -2876,7 +2875,6 @@ body.has-pack{font-family:var(--pack-font-family,system-ui,"Noto Sans SC",sans-s
 .vendor-center .vendor-config-info.vendor-config-inline{align-items:center}
 .vendor-center .vendor-config-info .vendor-config-select{flex:0 0 auto;min-width:130px}
 .vendor-center .vendor-config-info .vendor-soon{font-size:11.5px;color:var(--muted);opacity:.75}
-.vendor-kelivo-sheet-model.added{opacity:.55}
 
 /* 供应商列表：扁平化，靠近 Kelivo 的列表感 */
 .vendor-center .vendor-kelivo-provider-list{border:0;border-radius:0;background:transparent;padding:0 0 8px;gap:0}
@@ -2989,14 +2987,13 @@ body.has-pack{font-family:var(--pack-font-family,system-ui,"Noto Sans SC",sans-s
 .vendor-center .vendor-kelivo-batchbar{gap:6px;padding:6px 8px}
 .vendor-center .vendor-kelivo-batchbar button{min-height:38px;padding:0 11px;font-size:12px!important}
 .vendor-center .vendor-kelivo-sheet{height:min(80dvh,920px);padding:8px 14px max(12px,env(safe-area-inset-bottom));gap:11px;border-radius:22px 22px 0 0}
-.vendor-center .vendor-kelivo-sheet-done{padding:11px;font-size:14px}
 /* 供应商的模型选择抽屉：不影响默认聊天模型选择及其他抽屉。 */
 .vendor-center .vendor-model-select-sheet{gap:6px;padding:8px 12px max(8px,var(--app-safe-bottom));border-radius:var(--radius-card) var(--radius-card) var(--radius-none) var(--radius-none);background:var(--bg-surface);color:var(--text-primary)}
 .vendor-model-select-sheet .vendor-kelivo-sheet-grip{height:3px;flex-basis:3px;background:var(--divider-color)}
 .vendor-model-select-sheet .vendor-kelivo-sheet-search{display:flex;align-items:center;gap:6px;min-height:var(--ui-control-height,34px);padding:0 2px;flex:none;border-bottom:var(--border-width) var(--border-style) var(--divider-color);color:var(--text-secondary)}
 .vendor-model-select-sheet .vendor-kelivo-sheet-search:focus-within{border-bottom-color:var(--accent-color)}
 .vendor-model-select-sheet .vendor-kelivo-sheet-search input,.vendor-model-select-sheet .vendor-kelivo-sheet-search input:focus-visible{flex:1;min-width:0;min-height:0;border:0!important;border-radius:var(--radius-none)!important;background:var(--transparent)!important;box-shadow:var(--shadow-none)!important;outline:0!important;color:var(--text-primary);font-size:var(--type-caption)}
-.vendor-model-select-sheet :is(.vendor-kelivo-sheet-search button,.vendor-kelivo-sheet-group-add,.vendor-kelivo-sheet-model>button){display:inline-grid;place-items:center;flex:none;min-width:var(--ui-control-height,34px);min-height:var(--ui-control-height,34px);padding:0;border:0;background:var(--transparent);color:var(--text-primary)}
+.vendor-model-select-sheet .vendor-kelivo-sheet-search button{display:inline-grid;place-items:center;flex:none;min-width:var(--ui-control-height,34px);min-height:var(--ui-control-height,34px);padding:0;border:0;background:var(--transparent);color:var(--text-primary)}
 .vendor-model-select-sheet .vendor-kelivo-sheet-items{gap:2px;padding:0}
 .vendor-kelivo-sheet-group-head,.vendor-center .vendor-kelivo-sheet-model{display:flex;align-items:center;gap:8px;min-height:var(--ui-row-height,44px);padding:2px 0;border-bottom:var(--border-width) var(--border-style) var(--divider-color);color:var(--text-primary)}
 .vendor-kelivo-sheet-group-toggle{display:flex;align-items:center;gap:6px;flex:1;min-width:0;min-height:var(--ui-control-height,34px);padding:0;border:0;background:var(--transparent);color:inherit;text-align:left}
@@ -3005,7 +3002,6 @@ body.has-pack{font-family:var(--pack-font-family,system-ui,"Noto Sans SC",sans-s
 .vendor-model-select-sheet .vendor-kelivo-model-label{gap:2px}
 .vendor-model-select-sheet .vendor-kelivo-model-label b{font-size:var(--type-caption)}
 .vendor-model-select-sheet .vendor-model-brand{width:24px;height:24px;flex:0 0 24px;border-radius:var(--radius-control);background:var(--bg-subtle);color:var(--text-secondary)}
-.vendor-center .vendor-model-select-sheet .vendor-kelivo-sheet-done{min-height:var(--ui-control-height,34px);padding:4px 8px;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-subtle);color:var(--text-primary);box-shadow:var(--shadow-none);font-size:var(--type-caption)}
 .vendor-center .vendor-add-sheet{height:min(80dvh,920px);max-height:80dvh;padding-bottom:0}
 .vendor-center .vendor-add-form{gap:10px;padding-bottom:calc(14px + env(safe-area-inset-bottom,0px))}
 .vendor-center .vendor-add-form .vendor-field input{min-height:42px;font-size:13px}

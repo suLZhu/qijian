@@ -1380,7 +1380,7 @@ export default function App() {
     if ((!text && !attachments.length) || sendingRef.current[pendingScopeKey(target,requestedConversationId)]) return 'noop'
     if(options.conversationId && !conversationsRef.current[target]?.some(c=>c.id===requestedConversationId)) return 'fail'
     // 聊天窗口选的模型预设优先；未绑定时回退旧的「每助手一份」配置（老数据零影响）。
-    const activeModel = resolveModelConfig(bindings[target]?.modelProfileId || defaultModelId || '', modelProfiles, modelConfig[target] || {endpoint:'',model:''})
+    const activeModel = resolveModelConfig(bindings[target]?.modelProfileId || defaultModelId || '', modelProfiles, modelConfig[target] || {endpoint:'',model:''}, vendors)
     // 多 KEY：默认「备用优先、主号兜底」，服务端按顺序自动换下一把；
     // 聊天窗口显式选了某把 Key 就把它提到队首。旧的「每助手一份」Key 永远排在最后。
     const activeVendor = activeModel.vendorId ? vendors.find(v=>v.id===activeModel.vendorId) : undefined
@@ -2396,7 +2396,7 @@ export default function App() {
   }
 
   async function requestAuxiliaryModel(target: string, body: {stream:boolean; temperature?:number; max_tokens?:number; messages:{role:string;content:string}[]}, preferred?: MemoryModelSlot, trigger = '辅助模型', signal?:AbortSignal,timing?:{timeZone:string;timeEnabled:boolean}): Promise<Response> {
-    const base = resolveModelConfig(bindings[target]?.modelProfileId || defaultModelId || '', modelProfiles, modelConfig[target] || {endpoint:'',model:''})
+    const base = resolveModelConfig(bindings[target]?.modelProfileId || defaultModelId || '', modelProfiles, modelConfig[target] || {endpoint:'',model:''}, vendors)
     const chosen = preferred?.model ? vendors.find(v => v.id === preferred.vendorId && v.enabled !== false) : undefined
     if (preferred?.model && !chosen) throw new Error('记忆整理模型的供应商不存在或已停用。')
     const activeModel = chosen ? {...base, vendorId:chosen.id, endpoint:chosen.endpoint, model:preferred!.model} : base
@@ -2917,7 +2917,7 @@ export default function App() {
     bubbleStyle={bubbleClass}
     chatBackgroundUrl={bgUrl}
     bubbleImageUrl={bubbleUrl}
-    modelLabel={selectedAggregate(routeState,person)?activeLogicalId(routeState,person):resolveModelConfig(bindings[person]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[person]).model||'选择模型'}
+    modelLabel={selectedAggregate(routeState,person)?activeLogicalId(routeState,person):resolveModelConfig(bindings[person]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[person],vendors).model||'选择模型'}
     renderModelPicker={close=> <ModelPickerSheet profiles={modelProfiles} activeId={bindings[person]?.modelProfileId||defaultModelId||''} onPick={id=>{setBindings(old=>({...old,[person]:{...(old[person]||emptyBinding()),modelProfileId:id}}));close()}} onClose={close} vendors={vendors} routeState={routeState} setRouteState={setRouteState} subscriptions={subscriptions} person={person}/>}
     openSettingsSignal={openSettingsSignal}
     openChatSignal={openChatSignal}
@@ -3018,7 +3018,7 @@ export default function App() {
         onTidyMemories={records=>tidyMemoryLibrary({person:target,records,autoConfirm:readLocalAuto(target).autoConfirm,requestChat:body=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'记忆整理')})}/>
       if(section==='信息注入') return <SettingsInjection key={target} assistantId={target} legacyZone={timeZone} drafts={injectionDrafts.current}/>
       if(section==='可选云同步') return <><ApiBaseSettings onApplied={recheckAfterApiChange}/>{!isLocalMode()&&<button className="settings-logout" onClick={logout}>退出登录</button>}</>
-      if(section==='AI 用量账本') return <UsageStats person={target} conversations={conversations} models={Object.fromEntries(assistants.map(a=>[a.id,resolveModelConfig(bindings[a.id]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[a.id]||{endpoint:'',model:''}).model]))}/>
+      if(section==='AI 用量账本') return <UsageStats person={target} conversations={conversations} models={Object.fromEntries(assistants.map(a=>[a.id,resolveModelConfig(bindings[a.id]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[a.id]||{endpoint:'',model:''},vendors).model]))}/>
       if(section==='关于栖间') return <><AppUpdateCard/><SettingsGuidePage/></>
       if(section==='请求诊断') return <><RequestDiagnostics person={target} lastRouteInfo={lastRouteInfo}/><WebCacheSettings/></>
       return null

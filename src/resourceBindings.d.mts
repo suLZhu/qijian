@@ -43,7 +43,7 @@ export declare function togglePool(pool: ChatPool | null | undefined, kind: 'wor
 export declare function poolLabel(index: number): string
 export declare function normalizeProfiles(raw: unknown): ModelProfile[]
 export declare function normalizeBindings(raw: unknown, people: string[]): Record<string, PersonBinding>
-export declare function resolveModelConfig(profileId: string, profiles: unknown, fallback: ModelConfigLike): ModelConfigLike
+export declare function resolveModelConfig(profileId: string, profiles: unknown, fallback: ModelConfigLike, vendors?: import('./vendors.mjs').Vendor[]): ModelConfigLike
 export declare function resolveMcpConnections(connections: McpConnectionLike[] | null | undefined, binding: PersonBinding | null | undefined): McpConnectionLike[]
 export declare function isWorldEntryBound(entry: WorldEntryLike | null | undefined, person: string): boolean
 export declare function toggleWorldEntryBinding<T extends WorldEntryLike>(entries: T[], person: string, entryId: string, checked: boolean): T[]

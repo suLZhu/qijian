@@ -1,7 +1,7 @@
 import type { ModelSpec } from './modelSpecs.d.mts'
 
 export type VendorKey = { id: string; label: string; value: string; role: 'primary' | 'backup' }
-export type VendorModel = { id: string; name: string; selected: boolean; source?: string; hidden?: boolean }
+export type VendorModel = { id: string; name: string; selected: boolean; source?: string; hidden?: boolean; pausedSelection?: boolean }
 export type Vendor = {
   id: string
   name: string

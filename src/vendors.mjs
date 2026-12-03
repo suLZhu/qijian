@@ -214,13 +214,13 @@ function normalizeModels(raw, fallback) {
   )
   const list = (Array.isArray(fallback) ? fallback : []).map((name) => {
     const s = saved.get(name)
-    return { id: name, name: str(s?.name) || name, selected: !!(s && s.selected), source: str(s?.source), hidden: !!s?.hidden }
+    return { id: name, name: str(s?.name) || name, selected: !!(s && s.selected), source: str(s?.source), hidden: !!s?.hidden, ...(!s?.selected && s?.pausedSelection === true && { pausedSelection: true }) }
   })
   // 用户自己追加 / 已勾选的模型要保留；旧版本写死、且从未勾选过的预置模型不再出现。
   for (const [id, m] of saved) {
     if (list.some((x) => x.id === id)) continue
-    if (!m.selected && LEGACY_PRESET_MODELS.has(id)) continue
-    list.push({ id, name: str(m.name) || id, selected: !!m.selected, source: str(m.source), hidden: !!m.hidden })
+    if (!m.selected && m.pausedSelection !== true && LEGACY_PRESET_MODELS.has(id)) continue
+    list.push({ id, name: str(m.name) || id, selected: !!m.selected, source: str(m.source), hidden: !!m.hidden, ...(!m.selected && m.pausedSelection === true && { pausedSelection: true }) })
   }
   return list
 }

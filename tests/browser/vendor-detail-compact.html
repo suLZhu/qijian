@@ -53,7 +53,7 @@ try {
   find('.vendor-tabs button','模型').click()
   ;(await until(()=>q('[aria-label="获取模型列表"]'),'没有模型选择入口')).click()
   const sheet=await until(()=>q('.vendor-model-select-sheet'),'模型选择抽屉未打开')
-  const search=q('.vendor-model-select-sheet input'), heading=q('.vendor-kelivo-sheet-group-head'), model=q('.vendor-kelivo-sheet-model'), done=q('.vendor-model-select-sheet .vendor-kelivo-sheet-done')
+  const search=q('.vendor-model-select-sheet input'), heading=q('.vendor-kelivo-sheet-group-head'), model=q('.vendor-kelivo-sheet-model'), done=q('.vendor-model-select-sheet .vendor-model-selection-actions button:first-child')
   check(rect(search.parentElement).height<=38&&getComputedStyle(search).outlineStyle==='none'&&getComputedStyle(search).boxShadow==='none','搜索条仍然过大或有重叠描边')
   check(rect(heading).height<=48&&getComputedStyle(heading).backgroundColor==='rgba(0, 0, 0, 0)','分组标题还有大色块')
   check(rect(model).height<=52&&rect(done).height<=38,'模型行或完成按钮没有收紧')
