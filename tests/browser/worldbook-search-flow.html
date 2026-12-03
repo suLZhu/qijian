@@ -1,0 +1,139 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {handleBack} from '/src/backStack.mjs'
+const q=(s,scope=document)=>scope.querySelector(s)
+const exact=(s,t,scope=document)=>[...scope.querySelectorAll(s)].find(n=>n.textContent.trim()===t)
+const wait=()=>new Promise(r=>setTimeout(r,40))
+const check=(v,msg)=>{if(!v)throw Error(msg)}
+const until=async(fn,msg)=>{for(let i=0;i<125;i++){const n=fn();if(n)return n;await wait()}throw Error(msg)}
+const click=async(fn,msg)=>(await until(fn,msg)).click()
+const fill=(el,v)=>{
+ const proto=el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype
+ Object.getOwnPropertyDescriptor(proto,'value').set.call(el,v)
+ el.dispatchEvent(new Event('input',{bubbles:true}))
+}
+const originals=window.fetch
+const root=createRoot(q('#app'))
+const alice='assistant-yanweixi',bob='assistant-yanshuo'
+const aName='甲站档案'+ '极长的世界书名称'.repeat(10),bName='乙的世界书'
+const aUpdated='仅甲可读的修订设定'
+const bData='仅乙可读的原始设定'
+const source='https://worldbook.fixture.invalid/v1'
+const modelProfileId='vendor:world-fixture:test-world'
+const row=title=>[...document.querySelectorAll('.world-entry')].find(el=>q('b',el)?.textContent===title)
+const search=()=>q('.worldbook-search-input')
+const stored=()=>JSON.parse(localStorage.getItem('ai-home.worldEntries')||'[]')
+const editor=()=>q('.worldbook-form-page:not([hidden])')
+const count=()=>document.querySelectorAll('.world-entry').length
+const captured=[]
+try{
+ const now=new Date().toISOString()
+ if(location.search.includes('large=1'))document.documentElement.style.setProperty('--font-scale','1.25','important')
+ const entry=(id,title,content,keywords,owner)=>({id,title,content,keywords,enabled:true,always:false,boundCharacters:[owner],useRegex:false,caseSensitive:false,scanDepth:0,sticky:0,cooldown:0,delay:0,target:'system',position:'tail',depth:0,priority:0})
+ const seed={
+   assistants:[{id:alice,name:'世界甲',createdAt:now},{id:bob,name:'世界乙',createdAt:now}],
+   vendors:[{id:'world-fixture',name:'模拟供应商',endpoint:source,keys:[{id:'key',label:'主号',value:'fixture-only'}],models:[{id:'test-world',selected:true}]}],
+   modelProfiles:[{id:modelProfileId,vendorId:'world-fixture',name:'测试模型',endpoint:source,model:'test-world'}],
+   bindings:{[alice]:{modelProfileId,keyId:'key'},[bob]:{modelProfileId,keyId:'key'}},
+   worldEntries:[
+     entry('wb-a',aName,'甲的正文特征','验收入口,UniqueKey,'+'NoSpaces'.repeat(50),alice),
+     entry('wb-b',bName,bData,'验收入口',bob),
+   ],chatDisplay:{toolsEnabled:false,timeEnabled:false},
+ }
+ for(const [key,value] of Object.entries(seed))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ window.fetch=async(url,init)=>{
+   const target=new URL(String(url),location.href)
+   if(target.origin===location.origin)return originals(url,init)
+   if(target.href!==source+'/chat/completions')throw Error('意外的非测试地址')
+   const payload=JSON.parse(init.body)
+   if(payload.stream!==true)return Response.json({choices:[{message:{content:'{}'}}]})
+   captured.push(payload.messages.filter(m=>m.role==='system').map(m=>m.content).join('\n'))
+   return new Response('data: '+JSON.stringify({choices:[{delta:{content:'世界书测试回执'}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+ }
+ root.render(React.createElement(App))
+ await click(()=>q('.qj-bottom button:last-child'),'没进入设置')
+ await click(()=>exact('.qj-row span','世界书与 MCP'),'没有世界书设置')
+ await until(()=>row(aName),'世界书数据没有显示')
+ check(!search()&&count()===2,'世界书不应默认显示搜索栏')
+ check(q('.world-entry-current-binding',row(aName)).dataset.bound==='true'&&q('.world-entry-current-binding',row(bName)).dataset.bound==='false','当前助手绑定标注错误')
+ const lens=q('[aria-label="搜索世界书"]')
+ const computed=getComputedStyle(lens)
+ check(computed.borderTopWidth==='1px'&&computed.backgroundColor==='rgb(255, 255, 255)','默认搜索按钮不是白底细线 '+computed.borderTopWidth+' '+computed.backgroundColor)
+ const openSearch=async()=>{
+   await click(()=>q('[aria-label="搜索世界书"]'),'没有放大镜')
+   await until(()=>search()&&document.activeElement===search(),'搜索未自动聚焦')
+ }
+ await openSearch()
+ for(const value of ['甲站档案','uniquekey','甲的正文特征']){
+   fill(search(),value)
+   await until(()=>count()===1&&row(aName),'未按名称／关键词／正文查询')
+ }
+ fill(search(),'无匹配测试')
+ await until(()=>!count()&&q('.worldbook-empty')?.textContent.includes('没有匹配'),'没有轻量空状态')
+ fill(search(),'')
+ await until(()=>!search()&&count()===2,'清空后未收起或还原完整列表')
+ check(document.activeElement===lens,'收起后焦点未返回搜索图标')
+ await openSearch();fill(search(),'uniquekey')
+ await click(()=>q('[aria-label="清空并收起世界书搜索"]'),'缺少明确收起入口')
+ await until(()=>!search()&&count()===2,'取消没恢复列表')
+ await openSearch();fill(search(),'甲站档案')
+ check(handleBack(),'系统返回未关闭搜索')
+ await until(()=>!search()&&count()===2,'系统返回误离开世界书')
+ await openSearch();fill(search(),'uniquekey')
+ await click(()=>q('.world-entry-toggle',row(aName)),'不能展开长条目')
+ const entryA=row(aName)
+ check(entryA.scrollWidth<=entryA.clientWidth+1,'长标题或无空格关键词使条目横向溢出')
+ const beforeB=JSON.stringify(stored().find(e=>e.id==='wb-b'))
+ await click(()=>exact('.world-actions button','编辑',entryA),'不能编辑条目')
+ await until(editor,'没有进入编辑表单')
+ fill(q('.world-content-label textarea',editor()),aUpdated)
+ const switcher=q('.qj-topbar [aria-label="切换助手"]')
+ check(switcher&&switcher.textContent.includes('世界甲')&&getComputedStyle(switcher).borderTopWidth==='1px','缺少顶栏助手胶囊')
+ switcher.click()
+ await until(()=>switcher.textContent.includes('世界乙'),'顶栏未切到世界乙')
+ check(q('.world-content-label textarea',editor()).value===aUpdated&&q('[aria-label="绑定角色"]',editor()).textContent.includes('世界甲'),'切换助手重置了未保存草稿或已有绑定')
+ await click(()=>exact('.world-save-actions button','保存条目'),'编辑无法保存')
+ await until(()=>!editor()&&search()?.value==='uniquekey'&&count()===1,'保存后没有回到原搜索结果')
+ check(stored().find(e=>e.id==='wb-a').content===aUpdated&&JSON.stringify(stored().find(e=>e.id==='wb-b'))===beforeB,'编辑写入不正确，或改到另一助手')
+ await click(()=>q('[aria-label="收起世界书搜索"]'),'收起后原列表入口丢失')
+ await until(()=>count()===2,'未恢复已启用的完整列表')
+ check(q('.world-entry-current-binding',row(aName)).dataset.bound==='false'&&q('.world-entry-current-binding',row(bName)).dataset.bound==='true','浏览助手时绑定标签未刷新')
+ await click(()=>q('[aria-label="添加世界书"]'),'新增入口丢失')
+ await until(editor,'未打开新增表单')
+ check(q('[aria-label="绑定角色"]',editor()).textContent.includes('世界乙'),'新条目未默认关联所看助手')
+ fill(q('[placeholder="条目名称"]',editor()),'临时新增世界书')
+ fill(q('textarea',editor()),'临时条目内容')
+ await click(()=>exact('.world-save-actions button:not(:disabled)','保存条目'),'新增不能保存')
+ await until(()=>row('临时新增世界书'),'新增没保存')
+ check(stored().find(e=>e.title==='临时新增世界书').boundCharacters.join()===bob,'新增未准确保存角色')
+ await click(()=>q('.world-entry-toggle',row('临时新增世界书')),'新增未能展开')
+ await click(()=>exact('.world-actions button','删除',row('临时新增世界书')),'删除按钮不可用')
+ await click(()=>q('.ui-dialog .ui-dialog-ok'),'删除弹窗没有确认')
+ await until(()=>!row('临时新增世界书')&&count()===2,'删除没有同步')
+ const entrySwitch=q('.world-entry-switch',row(aName))
+ entrySwitch.click()
+ await until(()=>stored().find(e=>e.id==='wb-a').enabled===false,'停用未保存')
+ entrySwitch.click()
+ await until(()=>stored().find(e=>e.id==='wb-a').enabled===true,'启用未保存')
+ check(JSON.stringify(stored().find(e=>e.id==='wb-b'))===beforeB,'增删或开关串到乙的世界书')
+ const send=async name=>{
+   await click(()=>exact('.qj-home-chat-entry b',name),'不能进助手对话 '+name)
+   fill(await until(()=>q('.qj-compose-input'),'没有输入框'),'验收入口')
+   await click(()=>q('[aria-label="发送"]:not(:disabled)'),'无法发出模型请求')
+   await until(()=>q('.qj-chat')?.textContent.includes('世界书测试回执'),'聊天未收到回复')
+   await until(()=>!q('[aria-label="停止生成"]'),'聊天未结束')
+ }
+ await click(()=>q('.qj-bottom button:first-child'),'未能回主页')
+ await send('世界甲')
+ check(handleBack(),'对话返回失败')
+ await until(()=>q('.qj-home'),'未回到主页')
+ await send('世界乙')
+ check(captured.length===2&&captured[0].includes(aUpdated)&&!captured[0].includes(bData)&&captured[1].includes(bData)&&!captured[1].includes(aUpdated),'实际聊天请求的世界书注入没有按助手隔离')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+finally{window.fetch=originals;root.unmount()}
+</script></body></html>

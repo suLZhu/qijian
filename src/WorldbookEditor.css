@@ -1,18 +1,36 @@
 /* 世界书列表与编辑表单共用主题色和分隔线。 */
-.worldbook-panel{box-sizing:border-box;min-width:0;padding:0;background:transparent;color:var(--ink)}
+.worldbook-panel{box-sizing:border-box;min-width:0;padding:0;background:var(--bg-surface);color:var(--text-primary)}
 .worldbook-list-page[hidden],.worldbook-form-page[hidden]{display:none!important}
 .worldbook-title-row,.worldbook-form-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);margin:0 0 var(--ui-section-gap,var(--space-2))}
-.worldbook-title-row h3{margin:0;font-size:15px}.worldbook-title-row p{margin:4px 0 0;font-size:11px;color:var(--muted)}
+.worldbook-title-row>div:first-child{min-inline-size:0}
+.worldbook-title-row h3{margin:0;font-size:var(--type-item)}.worldbook-title-row p{margin:0;font-size:var(--type-meta);color:var(--text-secondary);white-space:nowrap}
 .worldbook-form-head{justify-content:flex-start}.worldbook-form-head b{font-size:14px}
-.worldbook-toolbar{display:flex;gap:6px}.worldbook-toolbar button,.worldbook-back,.world-actions button,.world-keyword-row button{display:inline-flex;align-items:center;justify-content:center;min-height:var(--ui-control-height,34px);padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font:inherit}
-.worldbook-panel .memory-search{box-sizing:border-box;width:100%;min-height:var(--ui-control-height,34px);padding:var(--space-1) var(--space-2);border:1px solid var(--line);border-radius:var(--theme-control-radius,8px);background:var(--field);color:var(--ink)}
-.worldbook-list h4{display:flex;align-items:center;gap:8px;margin:16px 0 4px;font-size:13px}.worldbook-list h4 small{color:var(--muted);font-weight:400}
+.worldbook-toolbar{display:flex;flex:none;gap:var(--space-1)}
+.worldbook-toolbar button,.worldbook-back,.world-actions button,.world-keyword-row button,.worldbook-search-dismiss{
+  display:inline-flex;align-items:center;justify-content:center;min-block-size:var(--ui-control-height);
+  padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);
+  border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font:inherit;
+}
+.worldbook-panel .worldbook-toolbar button,.worldbook-panel .worldbook-search-dismiss{inline-size:var(--ui-control-height);padding:0;flex:none}
+.worldbook-toolbar button[aria-expanded="true"]{background:var(--bg-subtle);color:var(--accent-color)}
+.worldbook-search-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-1);margin-block-end:var(--space-2)}
+.worldbook-search-row .worldbook-search-input{
+  box-sizing:border-box;width:100%;min-width:0;min-block-size:var(--ui-control-height);
+  padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);
+  border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font-size:var(--type-caption);
+}
+.worldbook-search-input::-webkit-search-cancel-button{display:none}
+.worldbook-list h4{display:flex;align-items:center;gap:var(--space-2);margin:var(--space-2) 0 var(--space-1);font-size:var(--type-caption)}
+.worldbook-list h4 small,.worldbook-empty{color:var(--text-secondary);font-weight:400;font-size:var(--type-meta)}
+.worldbook-empty{margin:0;padding-block:var(--space-2)}
 .worldbook-panel .world-entry{margin:0;padding:0;border:0;border-bottom:var(--border-width) var(--border-style) var(--divider-color);border-radius:0;background:transparent;overflow:hidden}
-.world-entry-heading{display:flex;align-items:center;gap:8px}.world-entry-toggle{display:flex;align-items:center;gap:8px;flex:1;min-width:0;width:100%;padding:var(--settings-world-row-padding,12px 0);border:0;background:transparent;color:var(--ink);text-align:left}
+.world-entry-heading{display:flex;align-items:center;gap:var(--space-2);min-inline-size:0}.world-entry-toggle{display:flex;align-items:center;gap:var(--space-1);flex:1;min-width:0;width:100%;min-block-size:var(--ui-row-height);padding:var(--space-1) 0;border:0;background:var(--transparent);color:var(--text-primary);text-align:left}
 .worldbook-panel .world-entry-switch{flex:none}
-.world-entry-toggle b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.world-entry-caret{color:var(--muted)}
-.world-entry.open>small,.world-entry.open>p,.world-entry.open>.world-entry-meta,.world-entry.open>.world-entry-bindings,.world-entry.open>.world-actions{margin:8px 0}
-.world-entry>small,.world-entry-bindings{font-size:11px;line-height:1.5;color:var(--muted)}.world-entry>p{font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.world-entry-toggle b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.world-entry-caret,.world-entry-current-binding{flex:none;color:var(--text-secondary)}
+.world-entry-current-binding{font-size:var(--type-meta);white-space:nowrap}
+.world-entry-current-binding[data-bound="true"]{color:var(--accent-color);font-weight:600}
+.world-entry.open>small,.world-entry.open>p,.world-entry.open>.world-entry-meta,.world-entry.open>.world-entry-bindings,.world-entry.open>.world-actions{margin:var(--space-2) 0}
+.world-entry>small,.world-entry-bindings{font-size:var(--type-meta);line-height:var(--ui-copy-line);color:var(--text-secondary);overflow-wrap:anywhere}.world-entry>small{display:block}.world-entry-bindings>span{min-inline-size:0}.world-entry>p{font-size:var(--type-caption);line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .world-entry-meta,.world-entry-bindings,.world-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.world-entry-meta span{font-size:11px;color:var(--muted)}
 .world-editor{margin:0;padding:0;border:0;background:transparent}.world-editor-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--ui-section-gap,var(--space-2))}
 .world-editor-main,.world-editor-side{display:flex;flex-direction:column;gap:var(--ui-section-gap,var(--space-2));min-width:0}.world-editor-main>label,.world-editor-side>label,.world-trigger-setting,.world-bound-roles{display:flex;flex-direction:column;gap:6px;min-width:0;margin:0;color:var(--ink);font-size:13px}

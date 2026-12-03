@@ -203,7 +203,7 @@ body.base-ui :is(.backup-save,.backup-file-restore,.backup-restore,.settings-for
   border:var(--border-width) var(--border-style) var(--ui-line) !important; border-radius:var(--ui-radius) !important;
   background:var(--bg-surface) !important; color:var(--ui-ink) !important; box-shadow:none !important;
 }
-body.base-ui :is(.backup-file-delete,.worldbook-back,.worldbook-toolbar button,.world-actions button,
+body.base-ui :is(.backup-file-delete,.worldbook-back,
 .setup-later,.memory-sheet-danger,.memory-sheet-muted,.web-browser-external,.web-browser-close,.account-row-links button,.account-row-menu button,.tool-dash-reject,.theme-fontctl-foot button) {
   border:0 !important; background:transparent !important; color:var(--ui-ink) !important; box-shadow:none !important;
 }

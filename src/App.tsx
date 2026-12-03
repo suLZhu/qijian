@@ -2813,7 +2813,7 @@ export default function App() {
     renderMemorySpace={(target,tab)=><MemorySpace key={target+':'+tab} person={target} initialTab={tab} conversations={conversations[target]||[]}/>}
     renderProfile={target=> <AssistantProfile key={target} person={target} displayName={displayName} setAssistants={setAssistants} characters={characters} setCharacters={setCharacters} userSettings={userSettings} setUserSettings={setUserSettings}/>}
     renderBackup={()=> <BackupCenter people={assistants.map(a=>a.id)} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles}/>}
-    renderResource={kind=> <ResourceLibrary key={kind} only={kind} mcp={mcpSettings} people={assistants.map(a=>a.id)} worldEntries={worldEntries} setWorldEntries={setWorldEntries} modelProfiles={modelProfiles} setModelProfiles={setModelProfiles} bindings={bindings} setBindings={setBindings} displayName={displayName}/>}
+    renderResource={(kind,worldAssistant)=> <ResourceLibrary key={kind} only={kind} worldAssistant={worldAssistant} mcp={mcpSettings} people={assistants.map(a=>a.id)} worldEntries={worldEntries} setWorldEntries={setWorldEntries} modelProfiles={modelProfiles} setModelProfiles={setModelProfiles} bindings={bindings} setBindings={setBindings} displayName={displayName}/>}
     renderTasks={target=> <TaskManager key={target} person={target} personLabel={displayName} conversationId={activeConversationIds[target]||''}/>}
     pending={pendingSends[pendingScopeKey(person,activeConversationIds[person]||'')]}
     onCancelPending={cancelPending}
@@ -3239,8 +3239,8 @@ export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setCh
 }
 
 // 聊天工具或设置：直接打开「世界书 / MCP」两栏设置（不再跳到模型那一页）。
-function ResourceLibrary({ initialTab, only, tabs, people, worldEntries, setWorldEntries, modelProfiles, setModelProfiles, bindings, setBindings, displayName, mcp }: {
-  initialTab?: 'model'|'world'|'mcp'; only?: 'model'|'world'|'mcp'; people: Person[]
+function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, worldEntries, setWorldEntries, modelProfiles, setModelProfiles, bindings, setBindings, displayName, mcp }: {
+  initialTab?: 'model'|'world'|'mcp'; only?: 'model'|'world'|'mcp'; people: Person[]; worldAssistant?: Person
   // 只显示指定几个 tab（世界书 / MCP 合并页只留 world + mcp，不重复暴露模型预设）。
   tabs?: Array<'model'|'world'|'mcp'>
   worldEntries: WorldEntry[]; setWorldEntries: React.Dispatch<React.SetStateAction<WorldEntry[]>>
@@ -3356,7 +3356,7 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldEntries, setWorl
         <small>价格与汇率不用填。API Key 在「供应商 → 订阅账号」按助手填写，或填在供应商卡片的多 KEY 里；只存本机，不上传云端快照。</small>
       </form>
     </>}
-    {tab==='world' && <div className="resource-world"><WorldbookEditor entries={worldEntries} onChange={setWorldEntries} personLabel={displayName} people={people}/></div>}
+    {tab==='world' && <div className="resource-world"><WorldbookEditor entries={worldEntries} onChange={setWorldEntries} personLabel={displayName} people={people} viewedPerson={worldAssistant}/></div>}
     {tab==='mcp' && <>
       {mcpFormOpen ? <>
         <div className="worldbook-form-head"><button type="button" className="worldbook-back" onClick={() => { setMcpFormOpen(false); setMcpEdit(''); setMcpDraft({ name: '', url: '', token: '', owner: 'all' }); setMcpTest({ busy: false, message: '' }) }}>×</button><b>{mcpEdit ? '编辑 MCP 服务' : '新增 MCP 服务'}</b></div>

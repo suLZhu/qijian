@@ -65,7 +65,7 @@ type AppLayoutProps = {
   renderSettings?: (section: string, person: string) => ReactNode
   renderProfile?: (person: string) => ReactNode
   renderBackup?: () => ReactNode
-  renderResource?:(kind:'world'|'mcp')=>ReactNode
+  renderResource?:(kind:'world'|'mcp', worldAssistant?:string)=>ReactNode
   renderBinding?: (kind:'world'|'mcp')=>ReactNode
   assistants?: AssistantView[]
   conversations?: Record<string,ConversationView[]>
@@ -498,7 +498,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const currentSettingsTab=section&&settingTabs[section]
     ? (settingTabs[section].includes(subsection)?subsection:settingTabs[section][0])
     : (subsection||section||'')
-  const settingsHeaderSwitch=view==='settings'&&assistantSettingTabs.has(currentSettingsTab)
+  const settingsHeaderSwitch=view==='settings'&&(currentSettingsTab==='世界书'||assistantSettingTabs.has(currentSettingsTab))
 
   const nextSettingsAssistant=people.length>1?people[(people.indexOf(settingsPerson)+1)%people.length]:undefined
   const nextChatAssistant=people.length>1?people[(people.indexOf(person)+1)%people.length]:undefined
@@ -609,7 +609,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             ) :
             <SettingsContent key={section} section={section} selected={subsection} onSelect={setSubsection} render={tab=>{
               if(tab==='供应商与订阅') return props.renderSettings?.('中转',person)
-              if(tab==='世界书'||tab==='MCP') return props.renderResource?.(tab==='世界书'?'world':'mcp')
+              if(tab==='世界书') return props.renderResource?.('world',settingsPerson)
+              if(tab==='MCP') return props.renderResource?.('mcp')
               if(tab==='备份与恢复') return props.renderBackup?.()
               if(assistantSettingTabs.has(tab)) return <div key={tab+settingsPerson}>{props.renderSettings?.(tab,settingsPerson)}</div>
               if(tab==='聊天展示') return <ChatDisplaySettings compact/>

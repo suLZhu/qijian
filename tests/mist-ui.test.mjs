@@ -185,7 +185,7 @@ test('正式输入栏附件入口可选择图片文件与拍照', () => {
 test('世界书 / MCP 页面保留完整的新增与编辑入口', () => {
   const app = read('src/App.tsx')
   // 两栏勾选清单之外，必须继续渲染资源库（世界书 / MCP 两个 tab），否则没地方添加。
-  assert.match(app, /renderResource=\{kind=> <ResourceLibrary key=\{kind\} only=\{kind\}/)
+  assert.match(app, /renderResource=\{\(kind,worldAssistant\)=> <ResourceLibrary key=\{kind\} only=\{kind\} worldAssistant=\{worldAssistant\}/)
   assert.match(app, /function ResourceLibrary/)
   assert.match(app, /tabs\?: Array<'model'\|'world'\|'mcp'>/)
   assert.match(app, /\.filter\(\(\[key\]\)=>allowedTabs\.includes\(key\)\)/)
