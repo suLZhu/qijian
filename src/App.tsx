@@ -20,7 +20,8 @@ import { EMOTION_UPDATED, isCurrentEmotionReply, readLatestEmotion, saveTurnEmot
 import { readChatAttachment } from './chatAttachment'
 const HearingSettings = lazy(() => import('./HearingSettings').then(module => ({ default: module.HearingSettings })))
 const UsageStats = lazy(() => import('./UsageStats').then(module => ({ default: module.UsageStats })))
-import { SettingsInjection } from './SettingsControls'
+import {SettingsInjection} from './SettingsInjection'
+import {loadChatInjection,type ChatInjectionPrefs} from './chatInjectionPrefs.mjs'
 const MediaSettings = lazy(() => import('./MediaSettings').then(module => ({ default: module.MediaSettings })))
 import { readWeatherContext } from './weatherContext.mjs'
 import { recordMediaUsage, type LedgerRound } from './usageLedger.mjs'
@@ -77,7 +78,7 @@ import { authorizeChatTool } from './chatToolPolicy.mjs'
 import {mergeStreamUsageSnapshot, summarizeUsageRounds} from './streamTokenUsage.mjs'
 import { registerLocalAgentExecutor, reportLocalAgentUsage, recoverInterruptedLocalAgentRuns, type LocalAgentResult } from './localAgentRuns.mjs'
 import { decideTaskConsumption, parseTaskEnvelope } from './taskResult.mjs'
-import { normalizeTimeZone, buildTimeContext } from './timeContext.mjs'
+import { normalizeTimeZone } from './timeContext.mjs'
 // 生成态待发送队列：纯函数状态机 + 本机持久化（当前生成成功后按 scope 自动补发，非定时缓发）。
 import { pendingScopeKey, makePending, setPending, clearPending, patchPendingText, markNeedsReview, clearAcceptedPending, loadPendingSends, savePendingSends, type PendingItem } from './pendingSend.mjs'
 // 模型输出清洗：隐藏 <system_warning> 系统注入、移除 DSML/function_calls 协议标签。
@@ -440,6 +441,7 @@ export default function App() {
   const [projects,setProjects]=useState<ProjectRecord[]>(()=>read('ai-home.projects',[]))
   // 用户配置的 IANA 时区：只影响服务端生成的时间上下文（日期/星期/时间/时段），
   // 不发起任何网络请求。非法或空值由 normalizeTimeZone 回退到 Asia/Shanghai。
+  const injectionDrafts=useRef(new Map<string,ChatInjectionPrefs>())
   const [timeZone,setTimeZone]=useState<string>(()=>normalizeTimeZone(read<string>('ai-home.timeZone','')))
   useEffect(()=>{ try{localStorage.setItem('ai-home.timeZone',JSON.stringify(timeZone))}catch{ /* private mode */ } },[timeZone])
   // ── Android 返回键 ──
@@ -1692,15 +1694,16 @@ export default function App() {
       )
       for(const content of assistantWorld){historyWithWorld.push({role:'assistant',content})}
       const chatPrefs = loadChatDisplay()
+      const injection = options.agent ? {...chatPrefs,timeZone} : loadChatInjection(target,timeZone)
       let weather = ''
-      if (chatPrefs.weatherCity) {
+      if (injection.weatherCity) {
         const signal = AbortSignal.any([abortController.signal, AbortSignal.timeout(1100)])
-        weather = await readWeatherContext(chatPrefs.weatherCity, { signal }).catch(() => '')
+        weather = await readWeatherContext(injection.weatherCity, { signal }).catch(() => '')
       }
       const requestMessages:any[]=[
         ...(system?[{role:'system',content:system}]:[]),
         ...(weather ? [{ role: 'system', content: weather }] : []),
-        ...(!options.agent?buildOptionalChatContext(chatPrefs,history).map(content=>({role:'system',content})):[]),
+        ...(!options.agent?buildOptionalChatContext(injection,history).map(content=>({role:'system',content})):[]),
         ...(contextSummary?[{role:'system',content:buildSummarySystemMessage(contextSummary,summaryCovered)}]:[]),
         ...(localRecallContext?[{role:'system',content:localRecallContext}]:[]),
         ...(recalledContext?[{role:'system',content:recalledContext}]:[]),
@@ -1814,7 +1817,7 @@ export default function App() {
           }
           const routes=aggregate?refreshRouteHealth(routeConfig,localStorage):routeConfig
           const response=await apiFetch('/api/chat',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:abortController.signal,body:JSON.stringify({
-            assistantId:target,timeZone,timeEnabled:chatPrefs.timeEnabled,body:requestBody,
+            assistantId:target,timeZone:injection.timeZone,timeEnabled:injection.timeEnabled,body:requestBody,
             ...(routeMode?{routes}:{endpoint:activeModel.endpoint.trim(),chatUrl:activeChatUrl,apiKey:activeApiKey.trim(),apiKeys:apiKeyCandidates}),
             ...(subscriptionProtocol?{subscriptionProtocol,subscriptionAccountId}:{}),...(!subscriptionProtocol&&!routeMode&&providerProtocolOf(activeVendor)?{providerProtocol:providerProtocolOf(activeVendor)}:{})
           })})
@@ -2803,7 +2806,7 @@ export default function App() {
         canRestoreFixed={()=>isLocalMode() && !Object.keys(sendAbortRef.current).length && !dreamActive.current.size && !pendingEmotions.current.size}
         onRunOrganize={cfg=>runLocalOrganize({person:target,conversationId:activeConversationIds[target]||'',messages:messages[target]||[],cfg,requestChat:body=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'记忆整理'),embedTarget:embeddingTarget(vendors,readMemoryModels(target).embed)})}
         onTidyMemories={records=>tidyMemoryLibrary({person:target,records,autoConfirm:readLocalAuto(target).autoConfirm,requestChat:body=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'记忆整理')})}/>
-      if(section==='信息注入') return <><TimeZoneSettings timeZone={timeZone} setTimeZone={setTimeZone}/><SettingsInjection/></>
+      if(section==='信息注入') return <SettingsInjection key={target} assistantId={target} legacyZone={timeZone} drafts={injectionDrafts.current}/>
       if(section==='可选云同步') return <><ApiBaseSettings onApplied={recheckAfterApiChange}/>{!isLocalMode()&&<button className="settings-logout" onClick={logout}>退出登录</button>}</>
       if(section==='AI 用量账本') return <UsageStats person={target} conversations={conversations} models={Object.fromEntries(assistants.map(a=>[a.id,resolveModelConfig(bindings[a.id]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[a.id]||{endpoint:'',model:''}).model]))}/>
       if(section==='关于栖间') return <><AppUpdateCard/><SettingsGuidePage/></>
@@ -3014,22 +3017,6 @@ function ProactivePanel({person,personLabel}:{person:Person;personLabel?:(p:Pers
 
 const DEFAULT_AVATAR="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='32' fill='%23ded7ee'/%3E%3Ccircle cx='32' cy='25' r='11' fill='%238b7fb8'/%3E%3Cpath d='M10 57c4-12.5 13-19 22-19s18 6.5 22 19z' fill='%238b7fb8'/%3E%3C/svg%3E"
 
-
-function TimeZoneSettings({timeZone,setTimeZone}:{timeZone:string;setTimeZone:(value:string)=>void}) {
-  const [tzDraft,setTzDraft]=useState<string|null>(null)
-  const tzInput=tzDraft??timeZone
-  // 时区预览用的秒级时钟：只用于刷新展示，不发网络请求。
-  const [timeTick,setTimeTick]=useState(()=>Date.now())
-  useEffect(()=>{const t=window.setInterval(()=>setTimeTick(Date.now()),30000);return()=>window.clearInterval(t)},[])
-  // 时区预览：只读展示当前时区此刻的日期/星期/时间/时段。
-  const tzPreview=buildTimeContext(new Date(timeTick),timeZone)
-  const tzError=(()=>{const raw=tzInput.trim();if(!raw)return '';try{new Intl.DateTimeFormat('en-US',{timeZone:raw});return ''}catch{return '无法识别的时区名称，请输入 IANA 时区（如 Asia/Shanghai）'}})()
-  return <div className="settings-form settings-chat-timezone">
-    <label className="settings-form-row"><span>时区</span><input list="time-zone-options" value={tzInput} placeholder="如 Asia/Shanghai" aria-label="IANA 时区" onChange={e=>setTzDraft(e.target.value)} onBlur={()=>{if(!tzError&&tzInput.trim()){setTimeZone(normalizeTimeZone(tzInput.trim()));setTzDraft(null)}}}/></label>
-    <datalist id="time-zone-options">{['Asia/Shanghai','Asia/Hong_Kong','Asia/Taipei','Asia/Tokyo','Asia/Seoul','Asia/Singapore','Europe/London','Europe/Paris','America/New_York','America/Los_Angeles','UTC'].map(z=><option key={z} value={z}/>)}</datalist>
-    <small className="settings-inline-note" role={tzError?'alert':undefined}>{tzError||tzPreview.date+' · '+tzPreview.time+'（'+tzPreview.utcOffset+'）'}</small>
-  </div>
-}
 
 function AppUpdateCard() {
   const [url, setUrl] = useState(() => { try { return localStorage.getItem('ai-home.updateUrl') || '' } catch { return '' } })

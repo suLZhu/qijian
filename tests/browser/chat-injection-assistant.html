@@ -1,0 +1,127 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {handleBack} from '/src/backStack.mjs'
+import {CHAT_INJECTION_KEY} from '/src/chatInjectionPrefs.mjs'
+const q=s=>document.querySelector(s)
+const text=(s,v)=>[...document.querySelectorAll(s)].find(el=>el.textContent.trim()===v)
+const wait=()=>new Promise(r=>setTimeout(r,45))
+const until=async(fn,msg)=>{for(let i=0;i<130;i++){const v=fn();if(v)return v;await wait()}throw Error(msg)}
+const click=async(fn,msg)=>(await until(fn,msg)).click()
+const check=(v,msg)=>{if(!v)throw Error(msg)}
+const fill=(s,v)=>{
+ const el=q(s), proto=el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype
+ Object.getOwnPropertyDescriptor(proto,'value').set.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}))
+}
+const a='assistant-yanweixi',b='assistant-yanshuo',source='https://injection.fixture.invalid/v1'
+const original=window.fetch
+const requests=[], cities=[]
+const records=()=>JSON.parse(localStorage.getItem(CHAT_INJECTION_KEY)||'{}')
+const form=()=>q('.settings-chat-injection')
+const capsule=()=>q('.qj-topbar [aria-label="切换助手"]')
+const weather=()=>q('[aria-label="天气城市"]')
+const place=()=>q('[aria-label="地点标签"]')
+const save=()=>q('.settings-injection-save')
+const root=createRoot(q('#app'))
+try{
+ document.documentElement.style.setProperty('--native-safe-bottom','28px')
+ if(location.search.includes('large=1'))document.documentElement.style.setProperty('--font-scale','1.25','important')
+ const at=new Date(Date.now()-133*60000).toISOString()
+ const seed={
+   assistants:[{id:a,name:'验收甲',createdAt:at},{id:b,name:'验收乙',createdAt:at}],
+   conversations:Object.fromEntries([a,b].map(id=>[id,[{id:id+'-chat',title:'原对话',updatedAt:at,messages:[{id:id+'-old',at,role:'user',content:'上一轮消息'}]}]])),
+   modelConfig:{[a]:{endpoint:source,model:'test'},[b]:{endpoint:source,model:'test'}},
+   apiKey:{[a]:'mock-local-only',[b]:'mock-local-only'},
+   chatDisplay:{toolsEnabled:false,fontSize:14,timeEnabled:false,lastChatEnabled:false,locationEnabled:false,weatherCity:''},
+   timeZone:'Asia/Shanghai',
+ }
+ for(const [k,v] of Object.entries(seed))localStorage.setItem('ai-home.'+k,JSON.stringify(v))
+ window.fetch=async(url,init)=>{
+   const target=new URL(String(url),location.href)
+   if(target.origin===location.origin)return original(url,init)
+   if(target.hostname==='geocoding-api.open-meteo.com'){
+     const name=target.searchParams.get('name');cities.push(name)
+     return Response.json({results:[{name,latitude:12,longitude:23,country:'模拟地区'}]})
+   }
+   if(target.hostname==='api.open-meteo.com')return Response.json({current:{temperature_2m:19,precipitation:0}})
+   if(target.href!==source+'/chat/completions')throw Error('意外请求非测试外部地址')
+   const payload=JSON.parse(init.body)
+   if(!payload.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+   requests.push(payload.messages.filter(row=>row.role==='system').map(row=>row.content).join('\n'))
+   return new Response('data: '+JSON.stringify({choices:[{delta:{content:'注入测试回执'}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+ }
+ root.render(React.createElement(App))
+ await click(()=>q('.qj-bottom button:last-child'),'没进入设置')
+ check(!capsule(),'设置首页出现助手切换')
+ const open=async()=>{
+   await click(()=>text('.qj-row span','聊天与消息'),'没有聊天与消息')
+   await click(()=>text('.qj-settings-tabs button','信息注入'),'没有信息注入')
+   await until(form,'没有注入表单')
+ }
+ await open()
+ const displayBefore=localStorage.getItem('ai-home.chatDisplay')
+ check(capsule()?.innerText.includes('验收甲')&&!place()&&q('[aria-label="IANA 时区"]').value==='Asia/Shanghai','初始未读取当前助手与旧默认配置')
+ const enabled=()=>q('.injection-check input')
+ await click(enabled,'没有时间开关')
+ await click(()=>q('[aria-label="注入手填地点标签"]'),'没有地点开关')
+ await until(place,'没有地点输入框')
+ fill('[aria-label="IANA 时区"]','不合法');await click(save,'没有保存入口')
+ await until(()=>form().querySelector('[role=alert]'),'时区无效时未阻止保存')
+ check(!records()[a],'无效时区被保存')
+ fill('[aria-label="IANA 时区"]','Asia/Tokyo')
+ fill('[aria-label="天气城市"]','东京')
+ fill('[aria-label="地点标签"]','甲专用地点')
+ await click(()=>[...form().querySelectorAll('.injection-check input')][1],'缺少聊天间隔开关')
+ const rect=el=>el.getBoundingClientRect(), w=q('.injection-weather'),l=q('.injection-location'), s=save()
+ s.scrollIntoView({block:'nearest'})
+ check(rect(w).bottom<=rect(l).top&&Math.abs((rect(place()).top+rect(place()).bottom)-(rect(s).top+rect(s).bottom))<=2&&rect(s).height>=44,'天气与地点没分排，或地点和保存按钮没对齐')
+ check(rect(s).bottom<=rect(q('.qj-bottom')).top+1&&form().scrollWidth<=form().clientWidth+1,'保存被导航栏盖住或表单溢出')
+ const range=document.createRange();range.selectNodeContents(q('.injection-location-toggle span'))
+ check(range.getClientRects().length===1,'地点标签折行')
+ capsule().click()
+ await until(()=>capsule()?.textContent.includes('验收乙')&&weather()?.value==='','切换助手未正确加载乙的旧默认')
+ check(!records()[a]&&!place(),'未保存的甲设置串到了乙')
+ await click(()=>q('[aria-label="注入手填地点标签"]'),'乙地点开关无效')
+ await until(place,'乙地点输入缺失')
+ fill('[aria-label="地点标签"]','乙专用地点')
+ await click(save,'乙不能保存')
+ await until(()=>records()[b]?.locationLabel==='乙专用地点'&&form().querySelector('[role=status]'),'乙保存反馈或持久化缺失')
+ capsule().click()
+ await until(()=>place()?.value==='甲专用地点'&&weather()?.value==='东京','切回甲时草稿丢失')
+ q('.qj-topbar [aria-label="返回"]').click()
+ await open()
+ check(place()?.value==='甲专用地点','返回再进入丢失甲的草稿')
+ await click(save,'甲不能保存')
+ await until(()=>records()[a]?.weatherCity==='东京'&&form().querySelector('[role=status]'),'甲保存失败')
+ check(records()[b].locationLabel==='乙专用地点'&&displayBefore===localStorage.getItem('ai-home.chatDisplay')&&JSON.parse(localStorage.getItem('ai-home.timeZone'))==='Asia/Shanghai','保存覆盖了其他助手、聊天展示或旧全局时区')
+ const send=async(name,n)=>{
+   await click(()=>text('.qj-home-chat-entry b',name),'没有助手 '+name)
+   await until(()=>q('.qj-compose-input'),'聊天没有显示')
+   fill('.qj-compose-input','测试第 '+n+' 轮')
+   await click(()=>q('[aria-label="发送"]:not(:disabled)'),'无法发送')
+   await until(()=>requests.length===n&&q('.qj-chat')?.textContent.includes('注入测试回执')&&!q('[aria-label="停止生成"]'),'未收到模拟回复')
+ }
+ await click(()=>q('.qj-bottom button:first-child'),'不能回主页')
+ await send('验收甲',1)
+ check(/【当前时间上下文】.*Asia\/Tokyo/.test(requests[0])&&requests[0].includes('【天气实况')&&requests[0].includes('东京')&&requests[0].includes('甲专用地点')&&requests[0].includes('【聊天间隔】')&&!requests[0].includes('乙专用地点'),'甲请求漏注入或内容串台')
+ check(handleBack(),'无法从聊天返回');await until(()=>q('.qj-home'),'无法返回主页')
+ await send('验收乙',2)
+ check(!/【当前时间上下文】|【天气实况|【聊天间隔】|甲专用地点/.test(requests[1])&&requests[1].includes('乙专用地点')&&cities.join()==='东京','乙的关闭项被注入，或调用了甲的天气')
+ check(handleBack(),'无法从乙聊天返回');await until(()=>q('.qj-home'),'无法返回主页')
+ await click(()=>q('.qj-bottom button:last-child'),'无法再次进设置');await open()
+ if(capsule().textContent.includes('验收乙'))capsule().click()
+ await until(()=>place()?.value==='甲专用地点','甲设置未重新加载')
+ await click(enabled,'无法关闭甲时间')
+ await click(()=>q('[aria-label="注入手填地点标签"]'),'无法关闭甲地点')
+ fill('[aria-label="天气城市"]','')
+ await click(save,'关闭项无法保存')
+ await until(()=>records()[a]?.timeEnabled===false&&!records()[a].weatherCity&&!records()[a].locationEnabled,'关闭项没有保存')
+ await click(()=>q('.qj-bottom button:first-child'),'无法回主页')
+ await send('验收甲',3)
+ check(!/【当前时间上下文】|【天气实况|【地点标签】/.test(requests[2])&&cities.length===1,'关闭保存后，已关闭的信息仍发给模型')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+finally{window.fetch=original;root.unmount()}
+</script></body></html>

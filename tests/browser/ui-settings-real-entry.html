@@ -68,7 +68,7 @@ try {
   injection.click();await wait(100);
   const form=q('.settings-chat-injection');
   if(!form?.textContent.includes('天气城市')||!form.textContent.includes('距上次聊天'))throw Error('缺少信息注入配置');
-  const location=[...form.querySelectorAll('label')].find(el=>el.textContent.includes('注入手填地点标签'))?.querySelector('input');
+  const location=form.querySelector('input[aria-label="注入手填地点标签"]');
   if(!location||location.checked||form.querySelector('[placeholder="例如：家里、公司"]'))throw Error('地点标签未默认关闭');
   location.click();await wait(80);
   if(!form.querySelector('[placeholder="例如：家里、公司"]'))throw Error('启用后未显示手工标签');

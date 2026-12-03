@@ -14,9 +14,3 @@
 .qj-settings-page .qj-autonomy-tasks .task-manager{padding:0;border:0;background:var(--transparent);box-shadow:var(--shadow-none)}
 .qj-autonomy-tasks .task-manager .compact-section-head{padding-block:var(--space-1)}
 .qj-autonomy-tasks .task-manager .scheduled-task{margin:0;padding-block:var(--space-2);border:0;border-block-end:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-none);box-shadow:var(--shadow-none)}
-
-.settings-chat-injection > form{display:grid;align-items:stretch;justify-content:stretch;gap:0;padding:0;border:0}
-.settings-chat-injection > form > label{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-block-size:var(--ui-row-height,44px);padding-block:var(--space-1);border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
-.settings-chat-injection > form > label > input:not([type=checkbox]){width:min(56%,240px);min-width:0}
-.settings-chat-injection > form > .settings-inline-note{margin-block:var(--space-1);font-size:var(--type-caption);color:var(--text-secondary)}
-.settings-chat-injection .settings-injection-save{justify-self:start;margin-block:var(--space-2) 0}

@@ -1,0 +1,31 @@
+.settings-chat-injection{
+  display:grid;gap:0;min-inline-size:0;margin:0;padding:0 0 max(var(--space-2),var(--app-safe-bottom));
+  border:0;background:var(--bg-surface);color:var(--text-primary);
+}
+.settings-chat-injection .injection-row{
+  display:grid;align-items:center;gap:var(--space-2);min-block-size:var(--ui-row-height);
+  min-inline-size:0;margin:0;padding:var(--space-1) 0;border-block-end:var(--border-width) var(--border-style) var(--divider-color);
+  font-size:var(--type-caption);
+}
+.settings-chat-injection .injection-check{grid-template-columns:minmax(0,1fr) auto;cursor:pointer}
+.settings-chat-injection .injection-field{grid-template-columns:max-content minmax(0,1fr)}
+.settings-chat-injection .injection-weather{grid-template-columns:max-content minmax(0,1fr) max-content}
+.settings-chat-injection .injection-weather :is(span,small){white-space:nowrap}
+.settings-chat-injection .injection-weather small{color:var(--text-secondary);font-size:var(--type-meta)}
+.settings-chat-injection .injection-location{grid-template-columns:minmax(0,1fr) max-content;gap:var(--space-1)}
+.settings-chat-injection .injection-location.has-label{grid-template-columns:max-content minmax(0,1fr) max-content}
+.settings-chat-injection .injection-location-toggle{
+  display:flex;align-items:center;gap:var(--space-1);min-block-size:var(--ui-control-height);
+  white-space:nowrap;cursor:pointer;
+}
+.settings-chat-injection .injection-location-toggle input{flex:none}
+.settings-chat-injection input:not([type=checkbox]),.settings-chat-injection .settings-injection-save{
+  box-sizing:border-box;min-inline-size:0;min-block-size:var(--ui-control-height);
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
+  padding:var(--space-1) var(--space-2);background:var(--bg-surface);color:var(--text-primary);font-size:var(--type-caption);
+}
+.settings-chat-injection input:not([type=checkbox]){inline-size:100%}
+.settings-chat-injection .settings-injection-save{white-space:nowrap;min-inline-size:calc(var(--ui-control-height) + var(--space-2));min-block-size:var(--ui-row-height)}
+.settings-chat-injection .settings-injection-save:disabled{opacity:.55;cursor:default}
+.settings-chat-injection .injection-note{margin:var(--space-1) 0;color:var(--text-secondary);font-size:var(--type-meta);line-height:var(--ui-copy-line)}
+.settings-chat-injection .injection-note[role=alert]{color:var(--danger)}
