@@ -71,6 +71,8 @@ function brandOf(modelId:string):{icon:IconComponent;cls:string}{
 type CapKey = 'text' | 'image' | 'tool'
 type CapResult = { state: 'run' | 'ok' | 'fail'; note: string }
 const CAP_ROWS: [CapKey, string][] = [['text', '文本'], ['image', '图片'], ['tool', '工具']]
+type DetailDraft = {name:string;endpoint:string;key:string;apiPath:string;apiProtocol:NonNullable<Vendor['apiProtocol']>}
+
 // 1×1 透明 PNG，用来验证模型是否接受图片输入。
 const CAP_TINY_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 
@@ -113,9 +115,16 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   const [groupPrompt,setGroupPrompt]=useState(false)
   const [groupDraft,setGroupDraft]=useState('')
   const [remoteModels,setRemoteModels]=useState<Record<string,string[]>>({})
-  const [listState,setListState]=useState<{loading:boolean;error:string}>({loading:false,error:''})
+  const [listStates,setListStates]=useState<Record<string,{loading:boolean;error:string}>>({})
+  const modelListRequests=useRef(new Map<string,symbol>())
+  const listState=listStates[activeId]??{loading:false,error:''}
   const [customModelOpen,setCustomModelOpen]=useState(false)
   const [modelDraft,setModelDraft]=useState('')
+  const [detailDraft,setDetailDraft]=useState<Partial<DetailDraft>>({})
+  const [detailNotice,setDetailNotice]=useState<{text:string;field?:'name'|'endpoint';error?:boolean}>({text:''})
+  const updateDetail=<K extends keyof DetailDraft,>(field:K,value:DetailDraft[K])=>{
+    setDetailDraft(old=>({...old,[field]:value}));setDetailNotice({text:''})
+  }
   const [keyDraft,setKeyDraft]=useState({label:'',value:''})
   const [keyDraftRole,setKeyDraftRole]=useState<'primary'|'backup'>('backup')
   const [showKey,setShowKey]=useState(false)
@@ -139,8 +148,10 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     })
   },[modelSheetOpen,importOpen])
   // 每次改动都基于当前 vendors 算出新数组，再同步模型池；不在 setState updater 里嵌套 setState。
-  const commit=(next:Vendor[])=>{setVendors(next);setModelProfiles(old=>syncVendorProfiles(next,old))}
-  const patch=(id:string,fn:(v:Vendor)=>Vendor)=>commit(vendors.map(v=>v.id===id?fn(v):v))
+  const currentVendors=useRef(vendors)
+  useLayoutEffect(()=>{currentVendors.current=vendors},[vendors])
+  const commit=(next:Vendor[])=>{currentVendors.current=next;setVendors(next);setModelProfiles(old=>syncVendorProfiles(next,old))}
+  const patch=(id:string,fn:(v:Vendor)=>Vendor)=>commit(currentVendors.current.map(v=>v.id===id?fn(v):v))
   const active=activeId?vendors.find(v=>v.id===activeId):undefined
   const primary=active?(active.keys.find(k=>k.role==='primary')||active.keys[0]):undefined
   // 批量点选：一次 patch 落盘，避免连续 setState 互相覆盖。
@@ -153,11 +164,48 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   // 取消选择 = 直接从清单移除。未选中的模型不再占位，下拉里会重新出现 ＋。
   const unpickModel=(vendorId:string,modelId:string)=>patch(vendorId,v=>({...v,models:v.models.filter(m=>m.id!==modelId)}))
   const toggleModel=(vendorId:string,modelId:string,picked:boolean)=>picked?unpickModel(vendorId,modelId):pickModel(vendorId,modelId)
-  const setPrimary=(value:string)=>{if(!active)return;patch(active.id,v=>{
-    const i=v.keys.findIndex(k=>k.role==='primary')
-    if(i>=0)return {...v,keys:v.keys.map((k,j)=>j===i?{...k,value}:k)}
-    return {...v,keys:[{id:crypto.randomUUID(),label:'主号',value,role:'primary'},...v.keys]}
-  })}
+  const detailProtocol=detailDraft.apiProtocol??active?.apiProtocol??(active?.responseApi?'responses':'openai')
+  const hasDetailEdits=Object.keys(detailDraft).length>0
+
+  function saveDetail(e:FormEvent<HTMLFormElement>){
+    e.preventDefault()
+    if(!active)return
+    const name=(detailDraft.name??active.name).trim()
+    const rawEndpoint=(detailDraft.endpoint??active.endpoint).trim()
+    const gateway=active.providerType==='antigravity'
+    const endpoint=gateway?normalizeAntigravityBaseUrl(rawEndpoint):rawEndpoint
+    const invalid=(field:'name'|'endpoint',text:string)=>{
+      setDetailNotice({text,error:true,field})
+      e.currentTarget.querySelector<HTMLInputElement>(field==='name'?'[aria-label="供应商名称"]':'[aria-label="API Base URL"]')?.focus()
+    }
+    if(!name){invalid('name','请填写供应商名称。');return}
+    if(!rawEndpoint){invalid('endpoint','请填写 API Base URL。');return}
+    if(!endpoint){invalid('endpoint',ANTIGRAVITY_GATEWAY_URL_HINT);return}
+    try{
+      if(!['http:','https:'].includes(new URL(endpoint).protocol))throw Error()
+    }catch{
+      invalid('endpoint','请输入以 http:// 或 https:// 开头的有效地址。');return
+    }
+    // Only compose a new configuration for this provider. Existing key IDs,
+    // models and overrides are carried through from the latest stored row.
+    patch(active.id,v=>{
+      let keys=v.keys
+      if(detailDraft.key!==undefined){
+        const value=gateway?normalizeAntigravityToken(detailDraft.key):detailDraft.key
+        const current=keys.find(k=>k.role==='primary')??keys[0]
+        if(current) keys=keys.map(k=>k.id===current.id?{...k,value}:k)
+        else if(value.trim()) keys=[{id:crypto.randomUUID(),label:'主号',role:'primary',value}]
+      }
+      return {...v,name,endpoint,keys,
+        ...(detailDraft.apiPath!==undefined?{apiPath:detailDraft.apiPath}:{}),
+        ...(detailDraft.apiProtocol!==undefined?{apiProtocol:detailProtocol,responseApi:detailProtocol==='responses'}:{})}
+    })
+    if(endpoint!==active.endpoint||detailDraft.apiProtocol!==undefined||detailDraft.key!==undefined){
+      invalidateModelList(active.id)
+    }
+    setDetailDraft({});setDetailNotice({text:'配置已保存。'})
+  }
+
   const addBackupKey=()=>{
     const value=keyDraft.value.trim();if(!value||!active)return
     const role=keyDraftRole
@@ -191,9 +239,9 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
       danger:true
     })
     if(!ok)return
-    commit(vendors.filter(x=>x.id!==v.id));backToList()
+    invalidateModelList(v.id);commit(currentVendors.current.filter(x=>x.id!==v.id));backToList()
   }
-  const resetEditUI=()=>{setSpecTarget('');setAddedGroupOpen({});setSortMode(false);setSelectMode(false);setSelectedVendors([]);setGroupPrompt(false);setGroupDraft('');setCapTest(null);setPickerOpen(false);setModelSheetQuery('');setModelSheetOpen(false);setSheetGroupOpen({});setBatchIds([]);setModelSelectMode(false);setKeyDraftRole('backup');setListState({loading:false,error:''});setCustomModelOpen(false);setModelDraft('');setShowKey(false);setShowBackupKeys(false);setKeyDraft({label:'',value:''});setAddTab('openai');setNewKeyVisible(false);setNewEnabled(true);setNewResponseApi(false)}
+  const resetEditUI=()=>{setDetailDraft({});setDetailNotice({text:''});setSpecTarget('');setAddedGroupOpen({});setSortMode(false);setSelectMode(false);setSelectedVendors([]);setGroupPrompt(false);setGroupDraft('');setCapTest(null);setPickerOpen(false);setModelSheetQuery('');setModelSheetOpen(false);setSheetGroupOpen({});setBatchIds([]);setModelSelectMode(false);setKeyDraftRole('backup');setCustomModelOpen(false);setModelDraft('');setShowKey(false);setShowBackupKeys(false);setKeyDraft({label:'',value:''});setAddTab('openai');setNewKeyVisible(false);setNewEnabled(true);setNewResponseApi(false)}
   // 返回列表：清掉详情页的临时 UI 状态，页面由 section 决定。
   const backToList=()=>{resetEditUI();onSection('vendor')}
   const openVendorPage=(id:string)=>{setTab('config');resetEditUI();setShowBackupKeys((vendors.find(v=>v.id===id)?.keys.length||0)>1);onSection('vendor:'+id)}
@@ -214,7 +262,18 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     onSection('vendor:'+id)
   }
   // 只向「当前这一家」的接口拉模型，用备用优先的第一把有效 Key。
+  function invalidateModelList(id:string){
+    modelListRequests.current.delete(id)
+    setRemoteModels(old=>Object.fromEntries(Object.entries(old).filter(([key])=>key!==id)))
+    setListStates(old=>Object.fromEntries(Object.entries(old).filter(([key])=>key!==id)))
+  }
   const fetchRemote=async(v:Vendor):Promise<string[]>=>{
+    const request=Symbol(v.id)
+    modelListRequests.current.set(v.id,request)
+    const isCurrent=()=>modelListRequests.current.get(v.id)===request
+    const setListState=(state:{loading:boolean;error:string})=>{
+      if(isCurrent())setListStates(old=>({...old,[v.id]:state}))
+    }
     const key=orderedKeys(v.keys).find(k=>k.value)?.value||''
     if(!v.endpoint.trim()){setListState({loading:false,error:'请先填写 API Base URL。'});return []}
     if(!key){setListState({loading:false,error:'请先在「配置」里填写 API Key。'});return []}
@@ -226,6 +285,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
       const ids=Array.isArray(d?.models)?d.models.filter((x:unknown)=>typeof x==='string'&&x.trim()).map((x:string)=>x.trim()):[]
       if(!ids.length)throw new Error('该网址没有返回可用模型，可手动输入模型名。')
       const unique=[...new Set<string>(ids)]
+      if(!isCurrent())return []
       setRemoteModels(m=>({...m,[v.id]:unique}))
       setListState({loading:false,error:''})
       return unique
@@ -536,7 +596,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
       </div>
 
       {tab==='config'&&<div className="vendor-card-body vendor-config-kelivo">
-        <div className="vendor-config-hero"><b>接口协议</b>{active.providerType==='antigravity'?<span>OpenAI 兼容 · Antigravity 网关</span>:<SoftSelect className="vendor-config-select" ariaLabel="接口协议" value={active.apiProtocol||(active.responseApi?'responses':'openai')} onChange={v=>patch(active.id,x=>({...x,apiProtocol:v as 'openai'|'responses'|'anthropic'|'gemini',responseApi:v==='responses'}))} options={[{value:'openai',label:'OpenAI 兼容'},{value:'responses',label:'OpenAI Responses'},{value:'anthropic',label:'Claude Messages'},{value:'gemini',label:'Gemini 原生'}]}/>}</div>
+        <div className="vendor-config-hero"><b>接口协议</b>{active.providerType==='antigravity'?<span>OpenAI 兼容 · Antigravity 网关</span>:<SoftSelect className="vendor-config-select" ariaLabel="接口协议" value={detailProtocol} onChange={v=>updateDetail('apiProtocol',v as DetailDraft['apiProtocol'])} options={[{value:'openai',label:'OpenAI 兼容'},{value:'responses',label:'OpenAI Responses'},{value:'anthropic',label:'Claude Messages'},{value:'gemini',label:'Gemini 原生'}]}/>}</div>
         <div className="vendor-config-menu">
           <div className="vendor-config-pair two">
             <label className="vendor-config-info vendor-config-switch"><span>启用</span><input type="checkbox" checked={active.enabled!==false} onChange={e=>patch(active.id,x=>({...x,enabled:e.target.checked}))}/></label>
@@ -575,18 +635,28 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
           </>}
         </div>
         <div className="vendor-config-section-title">连接设置</div>
-        <div className="vendor-config-fields">
-          <label className="vendor-field">名称<input aria-label="供应商名称" value={active.name} onChange={e=>patch(active.id,x=>({...x,name:e.target.value}))} placeholder="供应商名称"/></label>
-          <datalist id="vendor-group-options">{[...new Set(vendors.map(v=>v.group).filter(Boolean))].map(g=><option key={g} value={g}/>)}</datalist>
-
-          <label className="vendor-field">API Key <div className="vendor-key-input"><input aria-label="API Key" type="text" inputMode="text" style={{WebkitTextSecurity:showKey?'none':'disc'} as any} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={primary?.value||''} onChange={e=>setPrimary(e.target.value)}
-            onBlur={e=>{if(active.providerType==='antigravity')setPrimary(normalizeAntigravityToken(e.target.value))}}
+        <form className="vendor-config-fields" noValidate onSubmit={saveDetail}>
+          <label className="vendor-field">名称<input aria-label="供应商名称" value={detailDraft.name??active.name}
+            aria-invalid={detailNotice.field==='name'||undefined} aria-describedby={detailNotice.field==='name'?'vendor-detail-notice':undefined}
+            onChange={e=>updateDetail('name',e.target.value)} placeholder="供应商名称"/></label>
+          <label className="vendor-field">API Key <div className="vendor-key-input"><input aria-label="API Key" type="text" inputMode="text"
+            style={{WebkitTextSecurity:showKey?'none':'disc'} as any} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
+            value={detailDraft.key??primary?.value??''} onChange={e=>updateDetail('key',e.target.value)}
             placeholder={active.providerType==='antigravity'?'输入网关 Token / Key':'输入 API Key'}/><button type="button" className="paste-key-btn key-eye-btn" aria-label={showKey?'隐藏 Key':'显示 Key'} onClick={()=>setShowKey(s=>!s)}>{showKey?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button></div></label>
-          {active.providerType==='antigravity'
-            ? <AntigravityEndpointField endpoint={active.endpoint} onCommit={endpoint=>patch(active.id,x=>({...x,endpoint}))}/>
-            : <label className="vendor-field">API Base URL<input aria-label="API Base URL" type="url" autoCapitalize="off" spellCheck={false} value={active.endpoint} onChange={e=>patch(active.id,x=>({...x,endpoint:e.target.value}))} placeholder="https://api.example.com/v1"/></label>}
-          {active.providerType!=='antigravity'&&(!active.apiProtocol||active.apiProtocol==='openai')&&!active.responseApi&&<label className="vendor-field">API 路径<input aria-label="API 路径" type="text" autoCapitalize="off" spellCheck={false} value={active.apiPath||''} onChange={e=>patch(active.id,x=>({...x,apiPath:e.target.value}))} placeholder={DEFAULT_API_PATH}/></label>}
-        </div>
+          <label className="vendor-field">API Base URL<input aria-label="API Base URL" type="url" autoCapitalize="off" spellCheck={false}
+            aria-invalid={detailNotice.field==='endpoint'||undefined} aria-describedby={detailNotice.field==='endpoint'?'vendor-detail-notice':undefined}
+            value={detailDraft.endpoint??active.endpoint} onChange={e=>updateDetail('endpoint',e.target.value)}
+            placeholder={active.providerType==='antigravity'?'请输入你的网关 Base URL':'https://api.example.com/v1'}/></label>
+          {active.providerType!=='antigravity'&&detailProtocol==='openai'&&<label className="vendor-field">API 路径<input aria-label="API 路径" type="text" autoCapitalize="off" spellCheck={false} value={detailDraft.apiPath??active.apiPath??''} onChange={e=>updateDetail('apiPath',e.target.value)} placeholder={DEFAULT_API_PATH}/></label>}
+          <div className="vendor-detail-config-actions">
+            <button type="submit">保存配置</button>
+            <button type="button" onClick={()=>{
+              if(hasDetailEdits){setDetailNotice({text:'请先保存配置再拉取模型。',error:true});return}
+              setTab('model');setModelSheetQuery('');setModelSheetOpen(true);void fetchRemote(active)
+            }}>拉取模型</button>
+          </div>
+          {detailNotice.text&&<p id="vendor-detail-notice" className="vendor-detail-config-notice" role={detailNotice.error?'alert':'status'}>{detailNotice.text}</p>}
+        </form>
 
       </div>}
 
@@ -688,24 +758,3 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
 
 // 设置页「聊天可选清单」：勾进池里的条目才会出现在聊天窗口对应小图标里。
 // 世界书 / MCP 两栏并排：设置页（勾选池）和聊天页（绑定当前助手）共用同一套布局。
-
-
-function AntigravityEndpointField({endpoint,onCommit}:{endpoint:string;onCommit:(value:string)=>void}){
-  const [draft,setDraft]=useState(endpoint)
-  const [error,setError]=useState('')
-  useEffect(()=>{setDraft(endpoint)},[endpoint])
-  function apply(){
-    if(draft===endpoint)return
-    const value=normalizeAntigravityBaseUrl(draft)
-    if(value){setError('');setDraft(value);onCommit(value);return}
-    setDraft(endpoint)
-    setError('地址未保存。'+ANTIGRAVITY_GATEWAY_URL_HINT)
-  }
-  return <>
-    <label className="vendor-field">API Base URL<input aria-label="API Base URL" type="url" autoCapitalize="off" spellCheck={false}
-      value={draft} placeholder="请输入你的网关 Base URL" onChange={e=>{setDraft(e.target.value);setError('')}} onBlur={apply}
-      onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/></label>
-    <p className="vendor-url-hint">Android 上的 localhost 指手机本身；电脑网关请填写手机能访问的局域网地址。</p>
-    {error&&<p className="vendor-url-hint" role="alert">{error}</p>}
-  </>
-}

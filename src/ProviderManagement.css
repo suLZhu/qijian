@@ -26,3 +26,19 @@
 .vendor-center .vendor-managed-key-input :is(.paste-key-btn,.vendor-managed-key-remove){display:grid;place-items:center;flex:0 0 var(--ui-control-height,34px);min-height:var(--ui-control-height,34px);padding:0;border:0;border-radius:var(--radius-control);background:var(--transparent);color:var(--text-secondary)}
 .vendor-center .vendor-key-add-card > b,.vendor-center .vendor-inline-empty{margin:0;font-size:var(--type-caption);color:var(--text-secondary)}
 .vendor-center .vendor-key-add-card > .vendor-submit{justify-self:start;min-height:var(--ui-control-height,34px);padding:var(--space-1) var(--space-2);margin:0}
+
+/* Existing-provider configuration only; the add form and model sheet are unchanged. */
+.vendor-center .vendor-config-kelivo .vendor-config-fields .key-eye-btn{
+  inline-size:var(--ui-control-height);min-inline-size:var(--ui-control-height);block-size:var(--ui-control-height);
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
+  background:var(--bg-surface);color:var(--text-secondary);box-shadow:var(--shadow-none);
+}
+.vendor-center .vendor-detail-config-actions{display:flex;align-items:center;gap:var(--space-2);padding-block-start:var(--space-1)}
+.vendor-center .vendor-detail-config-actions button{
+  min-block-size:var(--ui-control-height);padding:0 var(--space-2);
+  background:var(--bg-surface);color:var(--text-primary);box-shadow:var(--shadow-none);
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
+  font-size:var(--type-caption);white-space:nowrap;
+}
+.vendor-center .vendor-detail-config-notice{margin:var(--space-1) 0 0;font-size:var(--type-caption);color:var(--text-secondary)}
+.vendor-center .vendor-detail-config-notice[role=alert]{color:var(--danger)}

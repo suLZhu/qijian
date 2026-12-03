@@ -2638,8 +2638,8 @@ body.has-pack{font-family:var(--pack-font-family,system-ui,"Noto Sans SC",sans-s
 .vendor-center .vendor-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:0 0 4px}
 .vendor-center .vendor-tabs button{min-height:var(--ui-control-height,34px);padding:4px 6px;border:0;border-radius:var(--radius-none);background:var(--transparent);color:var(--text-secondary);box-shadow:var(--shadow-none);font-size:var(--type-caption)}
 .vendor-center .vendor-tabs button[aria-selected=true]{color:var(--accent-color);font-weight:600}
-.vendor-center .vendor-config-kelivo{display:flex;flex-direction:column;gap:4px;padding:0 2px max(12px,var(--app-safe-bottom))!important}
-.vendor-center .vendor-config-hero{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px;min-height:var(--ui-row-height,44px)}
+.vendor-center .vendor-config-kelivo{display:flex;flex-direction:column;gap:var(--space-1);padding:0 2px max(var(--space-3),var(--app-safe-bottom))!important;background:var(--bg-surface);box-shadow:var(--shadow-none)}
+.vendor-center .vendor-config-hero{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:var(--space-2);min-height:var(--ui-row-height,44px)}
 .vendor-center .vendor-config-hero>b,.vendor-center .vendor-config-section-title{font-size:var(--type-caption)}
 .vendor-center .vendor-config-hero .vendor-config-select{justify-self:end;width:min(100%,200px)}
 .vendor-center .vendor-config-section-title{color:var(--text-secondary);padding:4px 0 0}
@@ -2647,7 +2647,7 @@ body.has-pack{font-family:var(--pack-font-family,system-ui,"Noto Sans SC",sans-s
 .vendor-center .vendor-config-info,.vendor-center .vendor-config-fields .vendor-field{box-sizing:border-box;min-height:var(--ui-row-height,44px);margin:0;padding:4px 0;border-bottom:var(--border-width) var(--border-style) var(--divider-color);font-size:var(--type-caption)}
 .vendor-center .vendor-config-info{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .vendor-center .vendor-config-pair.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.vendor-center .vendor-config-fields .vendor-field{display:grid;grid-template-columns:7em minmax(0,1fr);align-items:center;gap:6px}
+.vendor-center .vendor-config-fields .vendor-field{display:grid;grid-template-columns:7em minmax(0,1fr);align-items:center;gap:var(--space-2);padding:var(--space-1) 0}
 .vendor-center .vendor-config-fields .vendor-field:last-of-type{border-bottom:0}
 .vendor-center .vendor-config-fields input{box-sizing:border-box;width:100%;min-width:0;min-height:var(--ui-control-height,34px);border-radius:var(--radius-control);font-size:var(--type-caption)}
 .vendor-center .vendor-config-kelivo .vendor-config-more-head{margin:0;padding:4px 0;min-height:var(--ui-row-height,44px);border:0;border-bottom:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-none);background:var(--transparent);font-size:var(--type-caption);color:var(--text-primary)}
@@ -2656,11 +2656,9 @@ body.has-pack{font-family:var(--pack-font-family,system-ui,"Noto Sans SC",sans-s
 .vendor-center .vendor-config-info>span:last-child{color:var(--muted);text-align:right}
 .vendor-center .vendor-config-info button{border:0;background:transparent;color:var(--muted);text-align:right;font:inherit;padding:6px 0}
 .vendor-center .vendor-config-info small{display:block;font-size:11px;line-height:1.5;font-weight:400;color:var(--muted)}
-.vendor-center .vendor-config-fields .vendor-key-input{display:flex;align-items:center;gap:6px;min-width:0}
+.vendor-center .vendor-config-fields .vendor-key-input{display:flex;align-items:center;gap:var(--space-1);min-width:0}
 .vendor-center .vendor-config-fields .vendor-key-input input{flex:1;min-width:0;width:0}
 .vendor-center .vendor-config-fields .vendor-key-input button{flex:0 0 auto}
-.vendor-center .vendor-config-fields .vendor-url-hint{margin:0;padding:8px 0 12px;font-size:11px;overflow-wrap:anywhere}
-.vendor-center .vendor-config-fields .vendor-url-hint b{font-weight:400}
 .vendor-center .vendor-config-keys{display:flex;flex-direction:column;gap:10px;padding:12px}
 .vendor-center .vendor-config-keys .vendor-key-row{min-width:0;flex-wrap:wrap}
 .vendor-center .vendor-config-keys .vendor-key-row input{min-width:0;flex:1 1 130px}

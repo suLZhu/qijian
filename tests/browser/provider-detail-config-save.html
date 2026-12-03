@@ -1,0 +1,147 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+const q=s=>document.querySelector(s)
+const button=(s,t)=>[...document.querySelectorAll(s)].find(x=>x.textContent.trim()===t)
+const wait=()=>new Promise(r=>setTimeout(r,40))
+async function until(read,message){
+  for(let i=0;i<120;i++){const v=read();if(v)return v;await wait()}
+  throw Error(message)
+}
+const check=(value,text)=>{if(!value)throw Error(text)}
+const stored=key=>JSON.parse(localStorage.getItem('ai-home.'+key)||'null')
+const vendor=id=>stored('vendors').find(v=>v.id===id)
+const profile=id=>stored('modelProfiles').find(p=>p.id===id)
+const snapshot=(...codes)=>JSON.stringify(codes.map(stored))
+const field=label=>'.vendor-config-fields input[aria-label="'+label+'"]'
+const fill=(selector,value)=>{
+  const el=q(selector)
+  const proto=el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype
+  Object.getOwnPropertyDescriptor(proto,'value').set.call(el,value)
+  el.dispatchEvent(new Event('input',{bubbles:true}))
+}
+const save=()=>button('.vendor-detail-config-actions button','保存配置').click()
+const back=()=>q('.qj-topbar [aria-label="返回"]').click()
+const ownerA='assistant-yanweixi',ownerB='assistant-yanshuo'
+const mA='model-a',mB='model-b',pa='vendor:fixture-a:'+mA,pb='vendor:fixture-b:'+mB
+const a0='https://old.fixture.invalid/v1',a1='https://new.fixture.invalid/v1',b0='https://other.fixture.invalid/v1'
+const chatA=a1+'/custom/chat',chatB=b0+'/chat/completions',modelsA=a1+'/models',modelsB=b0+'/models'
+const originalFetch=window.fetch
+const requests=[]
+let delayA=false, finishA
+const root=createRoot(q('#app'))
+try{
+  const seed={
+    assistants:[{id:ownerA,name:'验收甲',createdAt:'2026-01-01'},{id:ownerB,name:'验收乙',createdAt:'2026-01-01'}],
+    vendors:[
+      {id:'fixture-a',name:'测试甲站',endpoint:a0,keys:[{id:'ka',label:'主号',role:'primary',value:'fixture-old'},{id:'ka2',label:'备用',role:'backup',value:'fixture-backup'}],models:[{id:mA,selected:true}]},
+      {id:'fixture-b',name:'测试乙站',endpoint:b0,keys:[{id:'kb',label:'主号',role:'primary',value:'fixture-other'}],models:[{id:mB,selected:true}]}
+    ],
+    modelProfiles:[
+      {id:pa,vendorId:'fixture-a',name:mA,model:mA,endpoint:a0,inputPrice:'3',outputPrice:'4'},
+      {id:pb,vendorId:'fixture-b',name:mB,model:mB,endpoint:b0,inputPrice:'5',outputPrice:'6'}
+    ],
+    bindings:{[ownerA]:{modelProfileId:pa,keyId:'ka'},[ownerB]:{modelProfileId:pb,keyId:'kb'}},
+    chatDisplay:{toolsEnabled:false,timeEnabled:false},usagePricing:{[ownerB]:{[mB]:{input:'4',output:'9'}}}
+  }
+  for(const [k,v] of Object.entries(seed))localStorage.setItem('ai-home.'+k,JSON.stringify(v))
+  window.fetch=async(url,init)=>{
+    const target=new URL(String(url),location.href)
+    if(target.origin===location.origin)return originalFetch(url,init)
+    const auth=new Headers(init?.headers).get('Authorization')
+    if(target.href===modelsA){
+      requests.push({url:target.href,auth})
+      if(delayA)return new Promise(resolve=>{finishA=()=>resolve(new Response('fixture delayed failure',{status:500}))})
+      return Response.json({data:[{id:'unselected-remote'}]})
+    }
+    if(target.href===modelsB)return Response.json({data:[{id:'only-on-b'}]})
+    if([chatA,chatB].includes(target.href)){
+      const body=JSON.parse(init.body)
+      if(body.stream!==true)return Response.json({choices:[{message:{content:'{}'}}]})
+      requests.push({url:target.href,auth,model:body.model})
+      return new Response('data: '+JSON.stringify({choices:[{delta:{content:target.href===chatA?'更新地址回执':'乙站仍可用'}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+    }
+    throw Error(' unexpected external request: '+target.href)
+  }
+  root.render(React.createElement(App))
+  const settings=async()=>{
+    ;(await until(()=>q('.qj-bottom button:last-child'),'没有设置入口')).click()
+    ;(await until(()=>button('.qj-row span','供应商与订阅'),'没有供应商入口')).click()
+  }
+  const openVendor=async name=>{
+    ;(await until(()=>button('.vendor-kelivo-provider-row b',name),'没有供应商 '+name)).click()
+    await until(()=>q(field('API Base URL')),'没有配置页')
+  }
+  await settings();await openVendor('测试甲站')
+  const stable=snapshot('bindings','usagePricing')
+  const other=JSON.stringify(vendor('fixture-b'))
+  const first=JSON.stringify(vendor('fixture-a'))
+  const models=JSON.stringify(vendor('fixture-a').models)
+  const controls=q('.vendor-detail-config-actions')
+  const fields=[...document.querySelectorAll('.vendor-config-fields > .vendor-field')]
+  check(fields.length===4&&!q('.vendor-config-fields .vendor-url-hint'),'字段丢失或请求地址预览仍在')
+  check(fields.every(el=>el.getBoundingClientRect().height<=48&&el.scrollWidth<=el.clientWidth+1),'连接设置行过高或溢出')
+  check(controls.firstElementChild.getBoundingClientRect().top===controls.lastElementChild.getBoundingClientRect().top,'操作折行')
+  const style=getComputedStyle(q(field('API Base URL')))
+  check(style.backgroundColor==='rgb(255, 255, 255)'&&style.borderTopWidth==='1px','Base URL 不是白底细线')
+  q('.vendor-config-fields [aria-label="显示 Key"]').click()
+  await until(()=>q('.vendor-config-fields [aria-label="隐藏 Key"]'),'Key 显隐失效')
+  fill(field('供应商名称'),'  ');await wait();save()
+  await until(()=>q('[role="alert"]')?.textContent.includes('供应商名称'),'未拦截空名称')
+  fill(field('供应商名称'),'测试甲站已更新');fill(field('API Base URL'),'');await wait();save()
+  await until(()=>q('[role="alert"]')?.textContent.includes('API Base URL'),'未拦截空 Base URL')
+  check(JSON.stringify(vendor('fixture-a'))===first,'无效编辑被写入')
+  fill(field('API Base URL'),a1);fill(field('API 路径'),'/custom/chat');fill(field('API Key'),'fixture-new');await wait()
+  button('.vendor-detail-config-actions button','拉取模型').click()
+  await until(()=>q('[role="alert"]')?.textContent.includes('先保存'),'未提交的地址不能被拿来拉模型')
+  save()
+  await until(()=>vendor('fixture-a')?.endpoint===a1&&profile(pa)?.endpoint===a1,'内存或持久化未同步')
+  check(vendor('fixture-a').keys[0].id==='ka'&&vendor('fixture-a').keys[0].value==='fixture-new','Key 没有原位更新')
+  check(JSON.stringify(vendor('fixture-a').models)===models&&profile(pa).inputPrice==='3','覆盖本供应商模型或价格')
+  check(JSON.stringify(vendor('fixture-b'))===other&&snapshot('bindings','usagePricing')===stable&&profile(pb).inputPrice==='5','保存串到另一供应商或账本')
+  button('.vendor-detail-config-actions button','拉取模型').click()
+  await until(()=>q('[aria-label="添加 unselected-remote"]'),'拉取的新模型未出现')
+  check(JSON.stringify(vendor('fixture-a').models)===models&&JSON.stringify(vendor('fixture-b'))===other,'拉模型把返回内容当作已选模型')
+  check(requests[0]?.url===modelsA&&requests[0].auth==='Bearer fixture-backup','模型请求没有使用已保存 Base URL 或原有备用优先规则')
+  q('.vendor-kelivo-sheet-done').click();await wait();back();await wait()
+  await openVendor('测试甲站已更新')
+  check(q(field('API Base URL')).value===a1,'返回后没有读取已保存配置')
+  delayA=true
+  button('.vendor-detail-config-actions button','拉取模型').click()
+  await until(()=>finishA,'甲站请求未进入等待')
+  q('.vendor-kelivo-sheet-done').click();await wait();back();await wait()
+  await openVendor('测试乙站')
+  button('.vendor-detail-config-actions button','拉取模型').click()
+  await until(()=>q('[aria-label="添加 only-on-b"]'),'乙站没拿到自己的模型')
+  finishA();await wait();await wait()
+  check(!q('.vendor-model-select-sheet [role="alert"]')&&!q('[aria-label="添加 unselected-remote"]'),'甲站的迟到错误或模型串到乙站')
+  q('.vendor-kelivo-sheet-done').click();await wait();back();await wait();back();await wait()
+  const home=q('.qj-bottom button:first-child');home.click()
+  const send=async(name,text,result)=>{
+    ;(await until(()=>button('.qj-home-chat-entry b',name),'没有助手 '+name)).click()
+    await until(()=>q('.qj-compose-input'),'聊天页未打开')
+    fill('.qj-compose-input',text);await wait();q('[aria-label="发送"]').click()
+    await until(()=>q('.qj-chat')?.textContent.includes(result),'没有聊天回执：'+result+' '+(q('.qj-chat-error')?.textContent||''))
+    await until(()=>!q('[aria-label="停止生成"]'),'发送没有完成')
+  }
+  await send('验收甲','甲站真链路回归','更新地址回执')
+  check(requests.some(r=>r.url===chatA&&r.model===mA&&r.auth==='Bearer fixture-new'),'聊天没有沿用原模型绑定、原拼接规则或新 Key')
+  // System Back through the same navigation stack used by Android.
+  const {handleBack}=await import('/src/backStack.mjs')
+  check(handleBack(),'聊天不能返回主页')
+  await until(()=>q('.qj-home'),'没有返回主页')
+  await settings(); await openVendor('测试甲站已更新')
+  q('[aria-label="删除供应商"]').click()
+  ;(await until(()=>q('.ui-dialog .ui-dialog-ok'),'删除确认未出现')).click()
+  await until(()=>!vendor('fixture-a')&&q('.vendor-kelivo-provider-list'),'没有删除目标供应商')
+  check(JSON.stringify(vendor('fixture-b'))===other&&snapshot('bindings','usagePricing')===stable&&profile(pb)?.inputPrice==='5','删除误改其他供应商、绑定或账本')
+  back();await wait();q('.qj-bottom button:first-child').click()
+  await send('验收乙','乙站真链路回归','乙站仍可用')
+  check(requests.some(r=>r.url===chatB&&r.model===mB&&r.auth==='Bearer fixture-other'),'另一助手聊天串台')
+  q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{window.fetch=originalFetch;root.unmount()}
+</script></body></html>
