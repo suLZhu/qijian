@@ -13,23 +13,11 @@ try{
   find('.qj-row span',section).click();await wait(120)
   const tabButton=section==='自主与工具'?find('.qj-autonomy-entry',tab):find('.qj-settings-tabs button',tab)
   if(tabButton){tabButton.click();await wait(100)}
-  const topbar=['听觉','SKILL','记忆管理','定时任务','自主生活','AI 用量账本'].includes(tab)
-  let target='b'
-  if(topbar){
-   const switchButton=q('.qj-topbar [aria-label="切换助手"]')
-   if(!switchButton||q('.qj-settings-page [aria-label="选择助手"]'))throw Error(section+'/'+tab+' 应只在顶栏切换助手')
-   target=switchButton.textContent.includes(names.a)?'b':'a'
-   switchButton.click();await wait(70)
-   if(!switchButton.textContent.includes(names[target]))throw Error(section+'/'+tab+' 顶栏未更新')
-  }else{
-   const sel=q('[aria-label="选择助手"]')
-   if(!sel)throw Error(section+'/'+tab+' 缺少助手下拉')
-   sel.click();await wait(50)
-   const opts=[...document.querySelectorAll('[role=option]')]
-   if(!people.every(p=>opts.some(o=>o.textContent.includes(names[p]))))throw Error(section+'/'+tab+' 助手不完整')
-   opts.find(o=>o.textContent.includes(names[target])).click();await wait(70)
-   if(!sel.textContent.includes(names[target]))throw Error(section+'/'+tab+' 未切换')
-  }
+  const switchButton=q('.qj-topbar [aria-label="切换助手"]')
+  if(!switchButton||q('.qj-settings-page [aria-label="选择助手"]'))throw Error(section+'/'+tab+' 应只在顶栏切换助手')
+  const target=switchButton.textContent.includes(names.a)?'b':'a'
+  switchButton.click();await wait(70)
+  if(!switchButton.textContent.includes(names[target]))throw Error(section+'/'+tab+' 顶栏未更新')
   if(tab==='自主生活'){find('.qj-autonomy-reserved-action','查看已有设置').click();await wait(70)}
   if(tab==='AI 用量账本'&&!q('.qj-usage-recent b')?.textContent.includes(models[target]))throw Error('账本未显示当前助手模型')
   if(tab!=='AI 用量账本'&&!q('[data-person="'+target+'"]'))throw Error(section+'/'+tab+' 内容未随助手切换')

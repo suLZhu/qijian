@@ -1,11 +1,9 @@
-/* 工具调用看板：奶灰底 + 浅紫点缀。
-   颜色全部走主题语义变量（--accent/--running/--ok/--danger 及其 soft 变体），
-   与侧边栏、娱乐房、设置页保持同一套紫色，切换主题时自动跟随。 */
+/* 工具看板使用共享密度；主题保留日志的语义状态颜色。 */
 .tool-dashboard {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 4px 0 calc(24px + var(--app-safe-bottom));
+  gap:var(--ui-section-gap);
+  padding:var(--space-1) 0 var(--space-2);
   color: var(--ink, #41384b);
   max-width: 760px;
 }
@@ -15,7 +13,7 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap:var(--ui-section-gap);
   flex-wrap: wrap;
 }
 .tool-dash-heading h3 { margin: 0 0 4px; font-size: 1.15em; letter-spacing: .01em; }
@@ -127,7 +125,7 @@
   flex-direction: column;
   align-items: center;
   gap: 7px;
-  padding: 40px 18px;
+  padding:var(--space-3) var(--space-2);
   border-radius: 16px;
   background: var(--card, #e9e1f0);
   border: 1px dashed var(--line, #cbc0d3);
@@ -171,7 +169,7 @@
   padding: 0 0 0 22px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap:var(--ui-section-gap);
   position: relative;
 }
 .tool-dash-list::before {
@@ -286,7 +284,7 @@
   -webkit-overflow-scrolling: touch;
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
-.tool-dash-note { margin: 0; color: var(--muted, #7b7183); font-size: 0.75em; line-height: 1.7; }
+.tool-dash-note { margin: 0; color: var(--muted, #7b7183); font-size: 0.75em; line-height:var(--ui-copy-line); }
 
 /* ── Agent 运行区 ────────────────────── */
 .tool-dash-runs{margin:0;padding:0;border:0;background:var(--transparent)}
@@ -412,16 +410,6 @@
 .tool-dash-policy .tool-dash-chip{min-height:28px;padding:2px 4px;border:0;border-radius:var(--radius-pill);background:var(--transparent);color:var(--text-secondary);font-size:var(--type-caption);white-space:nowrap}
 .tool-dash-policy .tool-dash-chip.active{background:var(--accent-color);color:var(--accent-text)}
 
-/* ── 记忆治理 ─────────────────────────── */
-.tool-dash-memory {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--line, #cbc0d3);
-  border-radius: 14px;
-  background: var(--surface, #f5f1f7);
-}
 .tool-dash-refresh {
   min-height: 32px;
   padding: 0 14px;
@@ -434,79 +422,6 @@
   color: var(--ink, #41384b);
 }
 .tool-dash-refresh:active { transform: scale(0.97); }
-.tool-dash-memory-create {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 11px 13px;
-  background: var(--card, #e9e1f0);
-  border: 1px dashed var(--line, #cbc0d3);
-  border-radius: 12px;
-}
-.tool-dash-memory-create h4 { margin: 0; font-size: 0.84em; }
-.tool-dash-memory-create input,
-.tool-dash-memory-create textarea,
-.tool-dash-memory-create select {
-  width: 100%;
-  min-height: 38px;
-  padding: 8px 11px;
-  border-radius: 9px;
-  border: 1px solid var(--line, #cbc0d3);
-  background: var(--field, #fcf9fd);
-  color: var(--ink, #41384b);
-  font-size: 0.84em;
-  font-family: inherit;
-}
-.tool-dash-memory-create textarea { resize: vertical; line-height: 1.6; }
-.tool-dash-memory-create input:focus,
-.tool-dash-memory-create textarea:focus,
-.tool-dash-memory-create select:focus { outline: 2px solid var(--accent, #8871a5); outline-offset: 1px; }
-.tool-dash-memory-create-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: stretch; }
-.tool-dash-memory-create-row input { flex: 1 1 12em; min-width: 0; }
-.tool-dash-memory-create-row select { flex: 0 0 auto; }
-.tool-dash-memory-create-row button {
-  min-height: 38px;
-  padding: 0 16px;
-  border-radius: 9px;
-  border: 1px solid transparent;
-  background: var(--ok, #4f7d62);
-  color: #fbf9fd;
-  font-size: 0.82em;
-  font-weight: 600;
-  cursor: pointer;
-}
-.tool-dash-memory-create-row button:disabled { opacity: .55; cursor: not-allowed; }
-.tool-dash-memory-create-row button:active:not(:disabled) { transform: scale(0.98); }
-.tool-dash-memory-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.tool-dash-memory-item {
-  background: var(--card, #e9e1f0);
-  border: 1px solid var(--line, #cbc0d3);
-  border-left: 3px solid var(--line, #cbc0d3);
-  border-radius: 12px;
-  padding: 11px 13px;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-.tool-dash-memory-item.lifecycle-candidate { border-left-color: var(--running, #7a71b5); }
-.tool-dash-memory-item.lifecycle-active { border-left-color: var(--ok, #4f7d62); }
-.tool-dash-memory-item.lifecycle-archived { border-left-color: var(--muted, #7b7183); }
-.tool-dash-memory-item.lifecycle-rejected { border-left-color: var(--danger, #ac5f68); }
-.tool-dash-memory-item b { font-size: 0.9em; }
-.tool-dash-memory-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.tool-dash-jump {
-  min-height: 34px;
-  padding: 0 13px;
-  border-radius: 9px;
-  font-size: 0.78em;
-  font-weight: 600;
-  cursor: pointer;
-  background: transparent;
-  border: 1px solid var(--accent, #8871a5);
-  color: var(--accent, #8871a5);
-}
-.tool-dash-jump:active { transform: scale(0.98); }
-
 /* ── 窄屏（Android 优先） ─────────────── */
 @media (max-width: 560px) {
   .tool-dash-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -517,6 +432,6 @@
 }
 @media (max-width: 360px) {
   .tool-dash-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .tool-dash-item { padding: 11px 11px; }
+  .tool-dash-item { padding:var(--space-2); }
 }
 .tool-dash-runs-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto}

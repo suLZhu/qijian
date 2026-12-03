@@ -61,8 +61,8 @@
 .phone-call-history h3 {font-size:var(--type-body)}
 .phone-call-day h4 {margin:var(--space-3) 0 0;font-size:var(--type-caption);font-weight:normal;color:var(--text-secondary)}
 .phone-call-day ul {list-style:none;margin:0;padding:0}
-.phone-call-footer {display:grid;justify-items:center;flex:none;padding:var(--space-2);border-block-start:1px solid var(--divider-color)}
-.phone-call-footer .phone-call-dial {display:grid;place-items:center;width:38px;height:38px;padding:0;background:var(--bg-surface);color:var(--text-primary);border:1px solid var(--divider-color);border-radius:var(--radius-control)}
+.phone-call-footer {display:grid;justify-items:center;flex:none;padding:var(--space-2);padding-block-end:calc(var(--space-2) + env(safe-area-inset-bottom,0px));border-block-start:var(--border-width) var(--border-style) var(--divider-color)}
+.phone-call-footer .phone-call-dial {display:grid;place-items:center;width:44px;height:44px;padding:0;background:var(--bg-surface);color:var(--text-primary);border:1px solid var(--divider-color);border-radius:var(--radius-control)}
 .phone-call-footer .phone-call-dial:disabled {opacity:.55;cursor:default}
 .phone-call-history .phone-call-history-row {
   display:flex;

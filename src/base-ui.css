@@ -2,8 +2,7 @@
    房间布景与记忆星图/花园保留各自的自定义绘制。 */
 body.base-ui {
   --ui-line:var(--border-color); --ui-ink:var(--text-primary); --ui-muted:var(--text-secondary);
-  --ui-control-height:34px; --ui-row-height:44px; --ui-radius:var(--radius-control);
-  --ui-section-gap:12px; --ui-selection:var(--accent-color);
+  --ui-radius:var(--radius-control); --ui-selection:var(--accent-color);
 }
 body.base-ui .qj-preview {
   --qj-line:var(--border-color);  --border-subtle:var(--ui-line) !important;
@@ -22,12 +21,12 @@ body.base-ui :is(.qj-topbar,.qj-bottom,.setup-scrim,.memory-sheet-scrim,
 /* 组件容器只保留底部分隔线，输入控件与用户内容不受此规则影响。 */
 body.base-ui :is(.tool-dash-stats>div,.tool-dash-filters,.tool-dash-empty,
 .tool-dash-skeleton,.tool-dash-item,.tool-dash-approvals,
-.tool-dash-approval,.tool-dash-policy,.tool-dash-memory-create,
+.tool-dash-approval,.tool-dash-policy,
 .room-widgets-empty,.widget-ledger-total span,.backup-warning,
 .setup-row,.memory-create-fold,.vendor-key-manager-stats>div,
 .vendor-key-manager-row,.vendor-key-add-card,.vendor-group-prompt,
 .vendor-config-more-head,.vendor-model-cards,.vendor-selected-models,
-.vendor-available-models,.theme-page .beautify-list,.theme-page .theme-gallery) {
+.vendor-available-models,.theme-page .beautify-list) {
   background:var(--bg-surface) !important; border:0 !important;
   border-bottom:var(--border-width) var(--border-style) var(--ui-line) !important; border-radius:0 !important;
   box-shadow:none !important;
@@ -38,8 +37,8 @@ body.base-ui :is(.tool-dash-stats .stat-running,.tool-dash-stats .stat-success,
 .room-widget-card.type-checklist .room-widget-icon,.room-widget-card.type-note .room-widget-icon,
 .memory-sheet-badge,.memory-sheet-badge.candidate,.memory-sheet-badge.active,
 .memory-sheet-badge.rejected) { background:var(--bg-surface) !important; }
-body.base-ui :is(.model-sheet,.memory-sheet,.widget-sheet,.setup-sheet,.ui-dialog,.web-browser,
-.qj-tool-tray,.qj-mini-menu) {
+body.base-ui :is(.model-sheet,.memory-sheet,.widget-sheet,.setup-sheet,.web-browser,
+.qj-tool-tray) {
   border-radius:0 !important; border:0 !important; background:var(--bg-surface) !important;
 }
 body.base-ui :is(.web-browser-head,.web-browser-foot,.backup-files-head,.backup-file,
@@ -47,7 +46,7 @@ body.base-ui :is(.web-browser-head,.web-browser-foot,.backup-files-head,.backup-
 .memory-diary-day>header,.settings-form>label,.settings-form>form,
 .settings-form>.settings-form-row,.settings-form>details,.route-item,
 .account-row,.world-entry,.world-switch-row,
-.model-sheet-row,.qj-row,.qj-topbar,.qj-bottom) {
+.model-sheet-row) {
   border-bottom:var(--border-width) var(--border-style) var(--ui-line);
 }
 body.base-ui :is(.rich-text code,.rich-text pre,.rich-text th,.rich-text mark,
@@ -66,7 +65,7 @@ body.base-ui :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):
 }
 body.base-ui :is(.soft-select-menu button.soft-select-option.active,
 .soft-select-menu button.soft-select-option:active,.model-sheet-row.selected,
-.route-actions button.active,.theme-page .beautify-row.active,.theme-page .theme-tile.selected,
+.route-actions button.active,.theme-page .beautify-row.active,
 .bubble-style-tile.selected,.bubble-style-row.selected,.tool-dash-chip.active,
 .vendor-kelivo-added-row.selected,.vendor-sort-toggle.on,.vendor-avatar-grid button.on,
 .vendor-head-hide.on,.vendor-kelivo-head-actions button.on,
@@ -92,12 +91,6 @@ body.base-ui .qj-preview {
   --ok:#444 !important; --ok-soft:#f4f4f4 !important;
   --warning:#444 !important; --warning-soft:#f4f4f4 !important;
   --danger:#444 !important; --danger-soft:#f4f4f4 !important;
-}
-body.base-ui .theme-settings .theme-pack-block {
-  border:0 !important; border-radius:0 !important; box-shadow:none !important; background:var(--bg-surface) !important; padding:12px 0 !important;
-}
-body.base-ui .theme-settings .theme-pack-row {
-  border:0 !important; border-bottom:var(--border-width) var(--border-style) var(--ui-line) !important; border-radius:0 !important; background:var(--bg-surface) !important; box-shadow:none !important;
 }
 body.base-ui .qj-bottom button.active { background:transparent !important; box-shadow:none !important; color:var(--text-primary) !important; font-weight:700 !important; }
 body.base-ui input[type=range] {
@@ -132,11 +125,9 @@ body.base-ui .theme-radius-preview :is(button,span) {
 }
 
 /* 默认界面密度与中性色；美化包启用时不适用。 */
-body.base-ui .qj-page { padding:11px 14px 24px; }
 body.base-ui .qj-settings-page {
   --settings-row-height:var(--ui-row-height); --settings-row-padding:6px 2px;
-  --settings-assistant-height:48px; --settings-assistant-padding:6px 2px;
-  --settings-section-gap:8px; --settings-tabs-gap:8px;
+  --settings-section-gap:var(--ui-section-gap); --settings-tabs-gap:var(--ui-section-gap);
   --settings-tab-height:38px; --settings-tab-padding:10px;
   --settings-button-height:var(--ui-control-height); --settings-button-padding:5px 10px;
   --settings-control-height:var(--ui-control-height); --settings-control-padding:5px 8px;
@@ -148,7 +139,6 @@ body.base-ui .qj-settings-page {
   --filter-gap:4px 10px; --filter-height:32px; --filter-padding:4px 2px;
   --filter-radius:0; --filter-border:0; --filter-background:transparent;
 }
-body.base-ui .qj-row { min-height:46px; padding:6px 10px; }
 body.base-ui :is(.settings-form>label,.settings-form>.settings-form-row,.vendor-kelivo-provider-row,.vendor-model-card,.model-sheet-row,.memory-item,.app-lock-row) {
   padding:6px 8px !important; border-color:var(--ui-line) !important; box-shadow:none !important;
 }
@@ -165,7 +155,7 @@ body.base-ui #user-settings-panel .us-preview {
 body.base-ui :is(.qj-settings-page,.settings-detail,.vendor-center,.memory-panel) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),select,.soft-select-trigger) {
   min-height:34px; padding:5px 9px !important; border-color:var(--ui-line) !important;
 }
-body.base-ui :is(.memory-auto,.memory-models,.tool-dash-memory) { margin-block:4px; }
+body.base-ui :is(.memory-auto,.memory-models) { margin-block:4px; }
 body.base-ui .memory-panel { gap:8px; }
 body.base-ui .memory-auto { gap:7px; padding-block:8px; }
 body.base-ui .memory-auto-fields { gap:8px; }
@@ -207,19 +197,17 @@ body.base-ui :is(.qj-settings-page,.model-edit-page,.model-sheet,.memory-sheet,.
   background:var(--bg-surface) !important; color:var(--ui-ink) !important; box-shadow:none !important;
 }
 body.base-ui :is(.backup-save,.backup-file-restore,.backup-restore,.settings-form>button,.world-save-actions button:first-child,
-.memory-auto-run,.tool-dash-run-start,.tool-dash-approve,.setup-row button,.memory-sheet-ok,.vendor-submit,.ui-dialog-ok,.web-browser-inapp,.account-login-btn,.qj-primary,
-.resource-form button[type=submit],.vendor-import-actions .primary,
-.theme-settings .theme-pack-import,.theme-settings .theme-pack-reset,.theme-settings .theme-reset) {
+.memory-auto-run,.tool-dash-run-start,.tool-dash-approve,.setup-row button,.memory-sheet-ok,.vendor-submit,.web-browser-inapp,.account-login-btn,
+.resource-form button[type=submit],.vendor-import-actions .primary) {
   min-height:var(--ui-control-height) !important; height:auto !important; padding:5px 10px !important;
   border:var(--border-width) var(--border-style) var(--ui-line) !important; border-radius:var(--ui-radius) !important;
   background:var(--bg-surface) !important; color:var(--ui-ink) !important; box-shadow:none !important;
 }
 body.base-ui :is(.backup-file-delete,.worldbook-back,.worldbook-toolbar button,.world-actions button,
-.ui-dialog-cancel,.setup-later,.memory-sheet-danger,.memory-sheet-muted,.web-browser-external,.web-browser-close,.account-row-links button,.account-row-menu button,.tool-dash-reject,.theme-fontctl-foot button) {
+.setup-later,.memory-sheet-danger,.memory-sheet-muted,.web-browser-external,.web-browser-close,.account-row-links button,.account-row-menu button,.tool-dash-reject,.theme-fontctl-foot button) {
   border:0 !important; background:transparent !important; color:var(--ui-ink) !important; box-shadow:none !important;
 }
 body.base-ui :is(.ui-dialog,.model-sheet,.memory-sheet,.widget-sheet,.setup-sheet,.web-browser) { box-shadow:none !important; }
-body.base-ui .ui-dialog:not(.ui-dialog--conversation-delete) .ui-dialog-actions button { min-width:0; min-height:var(--ui-control-height); padding:5px 10px; }
 body.base-ui .model-sheet-search { height:var(--ui-control-height); border-color:var(--ui-line); border-radius:var(--ui-radius); }
 body.base-ui .model-sheet-pick { padding:6px 2px; }
 body.base-ui #subscription-accounts .account-row { min-height:var(--ui-row-height); padding:6px 2px; }

@@ -136,3 +136,9 @@
 .memory-record-menu button:is(:hover,:focus-visible){background:var(--bg-subtle)}
 .memory-record-more:disabled,.memory-record-menu button:disabled{cursor:not-allowed;opacity:.55}
 .memory-record-summary:focus-visible,.memory-record-more:focus-visible,.memory-record-menu button:focus-visible{outline:var(--border-width) var(--border-style) var(--accent-color);outline-offset:-2px}
+
+.memory-governance-source-link{
+  min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-2);
+  border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control);
+  color:var(--accent-color);background:var(--bg-surface);font-size:var(--type-caption);
+}

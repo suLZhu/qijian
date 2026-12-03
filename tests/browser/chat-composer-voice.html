@@ -4,6 +4,7 @@ import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
 import '/src/index.css'
+import '/src/App.css'
 
 const q=selector=>document.querySelector(selector), wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 async function until(check,reason){for(let i=0;i<120;i++){const result=check();if(result)return result;await wait(30)}throw Error(reason)}
@@ -27,10 +28,11 @@ const recorder=()=>q('[aria-label="录制语音消息"]')
 const clickVoice=async()=>{await until(mic,'找不到语音输入');mic().click();await until(()=>recorder()?.querySelector('[aria-label="停止录音"]'),'未直接打开麦克风录音')}
 const stopVoice=async()=>{await wait(350);recorder().querySelector('[aria-label="停止录音"]').click();await until(()=>button('.qj-compose-recorder button','发送'),'停录后没有发送选择')}
 try{
+  document.documentElement.style.setProperty('--native-safe-bottom','21px')
   root.render(React.createElement(Fixture))
   ;(await until(()=>q('.qj-home-chat-entry'),'没有聊天入口')).click()
   await clickVoice()
-  if(!q('.qj-compose-wave i'))throw Error('录音没有波形')
+  if(!q('.qj-compose-wave i')||parseFloat(getComputedStyle(recorder()).marginBottom)<21)throw Error('录音没有波形或忽略了底部安全区')
   recorder().querySelector('[aria-label="取消录音"]').click()
   await until(()=>!recorder()&&streams[0]?.getTracks().every(track=>track.readyState==='ended'),'取消录音未停止麦克风')
   if(sent.length||transcribes)throw Error('取消录音不应发送或识别')
@@ -47,7 +49,11 @@ try{
   await until(()=>q('.qj-compose-input')?.value==='草稿\n录音转写','转写未回填原输入框')
   if(sent.length!==1||transcribes!==2||streams.some(stream=>stream.getTracks().some(track=>track.readyState!=='ended')))throw Error('转写意外发送或麦克风没有释放')
   q('button[aria-label="聊天工具"]').click()
-  await until(()=>q('.qj-tools-panel'),'没有打开+面板')
+  const tray=await until(()=>q('.qj-tools-panel'),'没有打开+面板')
+  const composer=q('.qj-composer')
+  if(composer.getBoundingClientRect().top<tray.getBoundingClientRect().bottom||
+    parseFloat(getComputedStyle(composer).paddingBottom)<21||
+    composer.querySelector('.qj-compose-box').getBoundingClientRect().height>80)throw Error('+面板遮住输入框、底部安全区丢失，或输入框不紧凑')
   const names=[...document.querySelectorAll('.qj-tools-panel .qj-attachment-actions button')].map(element=>element.textContent)
   if(names.join('|')!=='图片|文件|世界书|MCP'||!q('.qj-tools-row [aria-label="工具调用总开关"]'))throw Error('工具项或开关位置不符')
   button('.qj-attachment-actions button','图片').click()

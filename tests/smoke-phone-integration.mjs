@@ -4,6 +4,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import puppeteer from 'puppeteer-core'
 import {phoneLayoutKey} from '../src/phoneGrid.mjs'
+import {PHONE_CALL_HISTORY_PREFIX} from '../src/phoneCallHistory.mjs'
 const port=4192
 const origin='http://127.0.0.1:'+port
 const endpoint=origin+'/phone-smoke/v1'
@@ -38,7 +39,7 @@ try{
       await req.respond({status:200,contentType:'application/json',body:JSON.stringify({choices:[{message:{content:JSON.stringify(command)}}]})})
     }catch(error){issues.push(error.message);await req.abort().catch(()=>{})}
   })
-  await page.evaluateOnNewDocument(({owner,other,endpoint,key,boardId})=>{
+  await page.evaluateOnNewDocument(({owner,other,endpoint,key,boardId,callPrefix})=>{
     if(localStorage.getItem('phone-smoke'))return
     localStorage.setItem('phone-smoke','1')
     const timestamp='2026-11-01T09:30:00.000Z'
@@ -51,10 +52,15 @@ try{
       'ai-home.activeConversationIds':{[owner]:'old-a',[other]:'other-b'},
       'ai-home.modelConfig':{[owner]:{endpoint,model:'fixture-chat'}},
       'ai-home.apiKey':{[owner]:'fixture-key'},
+      [callPrefix+owner]:[
+        {id:'old-a',assistantId:owner,conversationId:'old-a',direction:'outgoing',state:'completed',createdAt:1755000000000,updatedAt:1755000009000,connectedAt:1755000004000,endedAt:1755000009000},
+        {id:'date-b',assistantId:owner,conversationId:'latest-a',direction:'incoming',state:'missed',createdAt:1756000000000,updatedAt:1756000003000,endedAt:1756000003000},
+      ],
+      [callPrefix+other]:[{id:'other-only',assistantId:other,conversationId:'other-b',direction:'incoming',state:'completed',createdAt:1756000000000,updatedAt:1756000020000,connectedAt:1756000003000,endedAt:1756000020000}],
       [key]:{schemaVersion:1,kind:'desktop',items:[{id:boardId,type:'custom',size:'2×2',x:0,y:0,hidden:false,state:{title:'五子棋',game:'gomoku'}}]},
     }
     for(const [key,value] of Object.entries(entries))localStorage.setItem(key,JSON.stringify(value))
-  },{owner,other,endpoint,key:phoneLayoutKey(owner),boardId})
+  },{owner,other,endpoint,key:phoneLayoutKey(owner),boardId,callPrefix:PHONE_CALL_HISTORY_PREFIX})
   const label=name=>'button[aria-label="'+name+'"]'
   const click=async selector=>{await page.waitForSelector(selector,{visible:true});await page.click(selector)}
   const textButton=async (selector,value)=>{
@@ -101,7 +107,14 @@ try{
   await page.waitForSelector('[data-memory-scene="garden"]')
   await click(label('返回'))
   await click(label('电话'))
-  await page.waitForFunction(()=>document.querySelector('.qj-main')?.innerText.includes('通话记录'))
+  await page.waitForSelector('.phone-call-history-row')
+  assert.equal((await page.$$('.phone-call-day')).length,2,'call history lacks date grouping')
+  assert.deepEqual(await page.$$eval('.phone-call-length',rows=>rows.map(row=>row.textContent)),['00:00','00:05'])
+  assert(Math.abs(await page.$eval('.phone-call-footer',el=>el.getBoundingClientRect().bottom)-820)<2,'call footer not docked')
+  await click(label('切换助手'))
+  assert.deepEqual(await page.$$eval('.phone-call-length',rows=>rows.map(row=>row.textContent)),['00:17'])
+  await click(label('切换助手'))
+  assert.deepEqual(await page.$$eval('.phone-call-length',rows=>rows.map(row=>row.textContent)),['00:00','00:05'])
   await click(label('返回'))
   await click(label('信息'))
   await page.waitForSelector('.qj-compose-input')
@@ -131,6 +144,38 @@ try{
   await click('[role="tab"][data-scene="diary"]')
   await page.waitForSelector('[data-memory-scene="diary"]')
   await page.waitForFunction(()=>document.querySelector('[data-memory-scene="diary"]')?.textContent.includes('一起下五子棋'))
+  // The launcher can hold 48 custom widgets. A long drag must reach items that
+  // start below the fold without moving the dock or opening the dragged app.
+  await page.setViewport({width:360,height:560})
+  await page.evaluate(key=>{
+    const layout=JSON.parse(localStorage.getItem(key))
+    for(let i=1;i<48;i++)layout.items.push({id:'overflow-'+i,type:'custom',size:'2×2',x:0,y:0,hidden:false,state:{title:'微件 '+i}})
+    localStorage.setItem(key,JSON.stringify(layout))
+  },phoneLayoutKey(owner))
+  await click(label('返回'))
+  await page.waitForFunction(()=>document.querySelectorAll('[data-phone-icon-slot]').length===51)
+  const dragFrom=await center('记忆回廊')
+  const edge=await page.$eval('.phone-launcher-scroll',node=>node.getBoundingClientRect().bottom-4)
+  await page.touchscreen.touchStart(dragFrom.x,dragFrom.y)
+  await page.waitForSelector('[data-dragging="true"]')
+  await page.touchscreen.touchMove(dragFrom.x,edge)
+  await page.waitForFunction(()=>document.querySelector('.phone-launcher-scroll').scrollTop>260)
+  assert(Math.abs(await page.$eval('.phone-launcher-dock',el=>el.getBoundingClientRect().bottom)-560)<2,'scrolled launcher moved Dock')
+  const target=await page.evaluate(()=>{
+    const scroll=document.querySelector('.phone-launcher-scroll').getBoundingClientRect()
+    return [...document.querySelectorAll('[data-phone-icon-slot]')].map((node,index)=>{
+      const rect=node.getBoundingClientRect()
+      return {index,x:rect.left+rect.width/2,y:rect.top+rect.height/2}
+    }).find(({index,y})=>index>12&&y>scroll.top+50&&y<scroll.bottom-50)
+  })
+  assert(target,'No initially offscreen target reached')
+  await page.touchscreen.touchMove(target.x,target.y)
+  await page.touchscreen.touchEnd()
+  assert.equal((await iconLabels()).indexOf('记忆回廊'),target.index)
+  assert(!await page.$('[data-memory-scene]'),'drag unexpectedly opened app')
+  await click(label('返回'))
+  await click(label('打开小手机'))
+  assert.equal((await iconLabels()).indexOf('记忆回廊'),target.index,'overflow reorder did not persist')
   assert.deepEqual(issues,[])
-  console.log('Phone integration smoke passed: 4-column launcher, order, chat/phone, legal moves, finish memory')
+  console.log('Phone integration smoke passed: 4-column launcher, overflow touch drag, scoped calls, chat/phone, legal moves, finish memory')
 }finally{await browser?.close();preview.kill()}

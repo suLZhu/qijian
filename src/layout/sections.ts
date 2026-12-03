@@ -31,7 +31,7 @@ export const settingTabs: Record<string, readonly string[]> = {
   '数据与连接':['备份与恢复','可选云同步'],
   '诊断与维护':['请求诊断','工具看板'],
 }
-export const assistantSettingTabs = new Set(['工具看板','助手主题'])
+export const assistantSettingTabs = new Set(['助手主题','听觉','SKILL','记忆管理','定时任务','自主生活','工具看板','AI 用量账本'])
 
 export const settingGroups = [
   { title:'基础与外观', items:settingItems.filter(([name])=>['外观与主题','聊天与消息'].includes(name)) },

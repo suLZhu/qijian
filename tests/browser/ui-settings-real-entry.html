@@ -76,7 +76,7 @@ try {
 
  q('.qj-topbar [aria-label=返回]').click();await wait(150);
  ;(await eventually(()=>find('.qj-row span','记忆管理'),'找不到记忆管理入口')).click();
- ;(await eventually(()=>find('summary','整理配置'),'找不到整理配置')).click();await wait(100);
+ ;(await eventually(()=>find('summary','整理配置与维护'),'找不到整理配置')).click();await wait(100);
  const memoryToggle=q('[aria-label="自动整理开关"]');
  assertCheck(memoryToggle,'自动整理');
  const wasEnabled=memoryToggle.checked;memoryToggle.click();await wait(50);

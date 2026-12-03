@@ -335,7 +335,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
             onChange={draft => setEditing({ ...editing, draft })} onSubmit={saveEdit} onCancel={closeEditor} busy={!!busy} error={editError}/>}
           renderDetails={() => <>
           {sourceDetails(record)}
-          {!record.deletedAt && record.sourceConversationId && onJumpToSource && <button type="button" className="tool-dash-jump"
+          {!record.deletedAt && record.sourceConversationId && onJumpToSource && <button type="button" className="memory-governance-source-link"
             onClick={() => onJumpToSource(record.sourceConversationId, record.sourceMessageIds?.[0])}>跳回来源会话 <IconShare className="ui-icon-inline" size={13}/></button>}
         </>}/>)}</ul>}
     <details className="memory-create-fold">

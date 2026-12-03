@@ -15,7 +15,6 @@ import './AppLayout.css'
 import './SettingsForm.css'
 import { IconBook, IconMore, IconPlug, IconBack, IconChevronRight, IconClose, IconHome, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconList, IconRefresh, IconMusic, IconShare, IconTranslate, IconSwitch } from './icons'
 import { settingGroups, settingTabs, assistantSettingTabs } from './layout/sections'
-import { SoftSelect } from './SoftSelect'
 import { confirmDialog } from './uiDialog'
 import { pushBackHandler, handleBack } from './backStack.mjs'
 import { PhoneDesktop, ChatWidget, type OpenPhoneApp, type PhoneBuiltin } from './PhoneDesktop'
@@ -496,9 +495,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? (phoneApp?.title||'小手机') : view==='phone-call' ? '电话' : view==='memory-space' ? (memoryTab==='dream'?'夜梦回响':'记忆回廊') : view==='album' ? '私人相册' :
     view === 'settings' ? (section==='供应商与订阅'&&props.vendorPageTitle?props.vendorPageTitle:section==='自主与工具'&&subsection?subsection:section || '设置') :
     view === 'theme' ? '主题中心' : displayName(person) + '的资料'
-  const settingsHeaderSwitch=view==='settings'&&(section==='AI 用量账本'||section==='记忆管理'||
-    (section==='模型功能'&&subsection==='听觉')||(section==='世界书与 MCP'&&subsection==='SKILL')||
-    (section==='自主与工具'&&(subsection==='定时任务'||subsection==='自主生活')))
+  const currentSettingsTab=section&&settingTabs[section]
+    ? (settingTabs[section].includes(subsection)?subsection:settingTabs[section][0])
+    : (subsection||section||'')
+  const settingsHeaderSwitch=view==='settings'&&assistantSettingTabs.has(currentSettingsTab)
 
   const nextSettingsAssistant=people.length>1?people[(people.indexOf(settingsPerson)+1)%people.length]:undefined
   const nextChatAssistant=people.length>1?people[(people.indexOf(person)+1)%people.length]:undefined
@@ -611,8 +611,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
               if(tab==='供应商与订阅') return props.renderSettings?.('中转',person)
               if(tab==='世界书'||tab==='MCP') return props.renderResource?.(tab==='世界书'?'world':'mcp')
               if(tab==='备份与恢复') return props.renderBackup?.()
-              if(assistantSettingTabs.has(tab)) return <><div className="qj-settings-assistant"><span>选择助手</span><SoftSelect ariaLabel="选择助手" value={settingsPerson} options={people.map(id=>({value:id,label:displayName(id)}))} onChange={setSettingsAssistant}/></div><div key={tab+settingsPerson}>{tab==='定时任务'?props.renderTasks?.(settingsPerson):props.renderSettings?.(tab,settingsPerson)}</div></>
-              if(tab==='听觉'||tab==='AI 用量账本'||tab==='记忆管理'||tab==='SKILL') return <div key={tab+settingsPerson}>{props.renderSettings?.(tab,settingsPerson)}</div>
+              if(assistantSettingTabs.has(tab)) return <div key={tab+settingsPerson}>{props.renderSettings?.(tab,settingsPerson)}</div>
               if(tab==='聊天展示') return <ChatDisplaySettings compact/>
               return props.renderSettings?.(tab,person)
             }}/>}

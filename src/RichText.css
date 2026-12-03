@@ -2,8 +2,8 @@
 .rich-text{white-space:normal;overflow-wrap:anywhere;word-break:break-word}
 .rich-text > :first-child,.rich-markdown > :first-child{margin-top:0}
 .rich-text > :last-child,.rich-markdown > :last-child{margin-bottom:0}
-.rich-text p{margin:.45em 0;line-height:1.68}
-.rich-text h1,.rich-text h2,.rich-text h3,.rich-text h4{margin:.7em 0 .4em;line-height:1.35;font-weight:700}
+.rich-text p{margin:.35em 0;line-height:1.55}
+.rich-text h1,.rich-text h2,.rich-text h3,.rich-text h4{margin:.55em 0 .3em;line-height:1.35;font-weight:700}
 .rich-text h1{font-size:1.32em}
 .rich-text h2{font-size:1.2em}
 .rich-text h3{font-size:1.1em}
@@ -11,8 +11,8 @@
 .rich-text strong{font-weight:700}
 .rich-text em{font-style:italic}
 .rich-text del{opacity:.65}
-.rich-text ul,.rich-text ol{margin:.45em 0;padding-left:1.35em}
-.rich-text li{margin:.18em 0;line-height:1.6}
+.rich-text ul,.rich-text ol{margin:.35em 0;padding-inline-start:1.3em}
+.rich-text li{margin:.12em 0;line-height:1.55}
 .rich-text li>p{margin:.15em 0}
 .rich-text code{
   padding:0 var(--space-1);border-radius:var(--radius-control);
@@ -21,41 +21,41 @@
   font-size:.9em;
 }
 .rich-text pre{
-  margin-block:var(--space-2);padding:var(--space-2) var(--space-3);border-radius:var(--radius-control);overflow-x:auto;
+  margin-block:var(--space-2);padding:var(--space-1) var(--space-2);border-radius:var(--radius-control);overflow-x:auto;
   background:var(--bg-subtle);
   border:var(--border-width) var(--border-style) var(--divider-color);
 }
 .rich-text pre code{padding:0;background:transparent;font-size:.88em;line-height:1.6}
-.rich-text blockquote{margin:.55em 0;padding:2px 0 2px 10px;border-left:3px solid var(--line,#ddd5c7);color:var(--muted,#81786d)}
-.rich-text hr{border:0;border-top:1px solid var(--line,#ddd5c7);margin:.8em 0}
+.rich-text blockquote{margin:.4em 0;padding:var(--space-1) 0 var(--space-1) var(--space-2);border-inline-start:var(--border-width) var(--border-style) var(--divider-color);color:var(--text-secondary)}
+.rich-text hr{border:0;border-block-start:var(--border-width) var(--border-style) var(--divider-color);margin:.5em 0}
 .rich-text table{
   display:block;width:100%;max-width:100%;overflow-x:auto;
   border-collapse:collapse;margin:.6em 0;font-size:.92em;
 }
 .rich-text th,.rich-text td{border-block-end:var(--border-width) var(--border-style) var(--divider-color);padding:var(--space-1) var(--space-2);text-align:left;white-space:nowrap}
 .rich-text th{background:var(--bg-subtle);font-weight:600}
-.rich-text a{color:var(--accent,#8871a5);text-decoration:underline;text-underline-offset:2px}
-.rich-text mark{background:color-mix(in srgb,#f2d06b 55%,transparent);color:inherit;padding:0 2px;border-radius:3px}
+.rich-text a{color:var(--accent-color);text-decoration:underline;text-underline-offset:2px}
+.rich-text mark{background:color-mix(in srgb,var(--warning) 25%,var(--bg-subtle));color:inherit;padding:0 2px;border-radius:var(--radius-control)}
 .rich-text sup,.rich-text sub{font-size:.75em;line-height:0}
 .rich-text kbd{
-  padding:1px 5px;border:1px solid var(--line,#ddd5c7);border-bottom-width:2px;border-radius:5px;
-  background:var(--card,#fffdf9);font-family:ui-monospace,monospace;font-size:.85em;
+  padding:1px var(--space-1);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control);
+  background:var(--bg-subtle);font-family:ui-monospace,monospace;font-size:.85em;
 }
 /* 折叠块 */
 .rich-text details{
-  margin:.55em 0;padding:2px 10px;
-  border:1px solid var(--line,#ddd5c7);border-radius:10px;
-  background:color-mix(in srgb,var(--card,#fffdf9) 70%,transparent);
+  margin:.4em 0;padding:0 var(--space-2);
+  border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control);
+  background:var(--bg-subtle);
 }
-.rich-text summary{cursor:pointer;padding:8px 0;font-weight:600;list-style:none;user-select:none}
+.rich-text summary{cursor:pointer;padding:var(--space-1) 0;font-weight:600;list-style:none;user-select:none}
 .rich-text summary::-webkit-details-marker{display:none}
 .rich-text summary::before{content:"";display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:middle;background-color:currentColor;mask:url("/ui-icons/chevron-right.png") center/contain no-repeat;-webkit-mask:url("/ui-icons/chevron-right.png") center/contain no-repeat}
 .rich-text details[open]>summary::before{mask-image:url("/ui-icons/chevron-down.png");-webkit-mask-image:url("/ui-icons/chevron-down.png")}
 .rich-text details>summary+*{margin-top:0}
-.rich-text details>*:not(summary):last-child{margin-bottom:8px}
+.rich-text details>*:not(summary):last-child{margin-bottom:var(--space-1)}
 
 /* 富文本里的图床图片（AI 也可以用 ![](url) 发表情包） */
-.rich-text img{max-width:100%;height:auto;border-radius:12px;display:block;margin:6px 0}
+.rich-text img{max-width:100%;height:auto;border-radius:var(--radius-control);display:block;margin:var(--space-1) 0}
 
 .rich-text .qj-syntax-comment{color:var(--text-secondary);font-style:italic}
 .rich-text .qj-syntax-tag,.rich-text .qj-syntax-keyword{color:var(--qj-mood-danger,var(--accent-color));font-weight:650}

@@ -42,7 +42,7 @@
 .qj-album-notice button{border:0;background:var(--surface)}
 
 .phone-launcher{padding:var(--space-3) var(--space-4) var(--space-6)}
-.phone-assistant-note{display:flex;align-items:center;gap:var(--space-3);padding-block:var(--space-4) var(--space-6);color:var(--text-primary)}
+.phone-assistant-note{display:flex;align-items:center;gap:var(--space-3);padding-block:var(--space-3) var(--space-4);color:var(--text-primary)}
 .phone-assistant-note>div{display:grid;gap:var(--space-1);min-width:0;flex:1}
 .phone-assistant-note strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-item)}
 .phone-assistant-note .qj-emotion-status{padding:0;margin:0;border:0;background:var(--transparent);box-shadow:var(--shadow-none);color:var(--text-secondary)}

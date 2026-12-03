@@ -1,5 +1,27 @@
-<!doctype html><html><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
-import React from 'react';import {createRoot} from 'react-dom/client';import {HearingSettings} from '/src/HearingSettings.tsx';
-const wait=ms=>new Promise(r=>setTimeout(r,ms)),q=s=>document.querySelector(s);let grant,stops=0,recorders=0;Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{getUserMedia:()=>new Promise(r=>grant=r)}});window.MediaRecorder=class{constructor(){recorders++}};
-try{localStorage.setItem('ai-home.hearing.enabled.a','true');const root=createRoot(q('#app'));root.render(React.createElement(HearingSettings,{person:'a',vendors:[],compact:true}));await wait(150);const hold=q('.voice-hold');hold.setPointerCapture=()=>{};hold.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:1}));await wait(50);hold.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:1}));grant({getTracks:()=>[{stop:()=>stops++}]});await wait(100);if(stops!==1||recorders!==0)throw Error('松手后仍启动录音 '+JSON.stringify({stops,recorders}));q('#result').textContent='PASS';root.unmount()}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+<!doctype html><html><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+const q=s=>document.querySelector(s),wait=ms=>new Promise(r=>setTimeout(r,ms))
+async function until(check,message){for(let i=0;i<120;i++){const found=check();if(found)return found;await wait(25)}throw Error(message)}
+let grant,stopped=false,recorders=0,sent=0
+Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{getUserMedia:()=>new Promise(resolve=>grant=resolve)}})
+window.MediaRecorder=class{constructor(){recorders++}}
+const root=createRoot(q('#app'))
+try{
+ root.render(React.createElement(React.StrictMode,null,React.createElement(AppLayout,{
+  assistants:[{id:'a',name:'助手'}],person:'a',activeIds:{a:'c'},conversations:{a:[{id:'c',title:'聊天',messages:[]}]},
+  onSendVoice:async()=>{sent++;return true}
+ })))
+ ;(await until(()=>q('.qj-home-chat-entry'),'找不到聊天入口')).click()
+ ;(await until(()=>q('[aria-label="语音输入"]'),'找不到录音入口')).click()
+ await until(()=>grant,'麦克风没有开始请求权限')
+ q('[aria-label="取消录音"]').click()
+ await until(()=>q('.qj-compose-input'),'取消时未返回聊天输入框')
+ grant({getTracks:()=>[{stop:()=>{stopped=true}}]})
+ await until(()=>stopped,'迟到的麦克风没有释放')
+ if(recorders||sent||q('.qj-compose-recorder'))throw Error('取消后权限返回仍启动录音')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+finally{root.unmount()}
 </script></body></html>

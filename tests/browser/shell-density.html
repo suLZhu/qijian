@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+const q = s => document.querySelector(s)
+async function until(get) {
+  for(let i=0;i<100;i++){
+    const val=get()
+    if(val) return val
+    await new Promise(r=>setTimeout(r,40))
+  }
+  throw Error('页面未到达预期状态')
+}
+const test = (ok, label) => {if (!ok) throw Error(label)}
+const px = (el,prop) => Number.parseFloat(getComputedStyle(el)[prop])
+const rect = el => el.getBoundingClientRect()
+try {
+  document.documentElement.style.setProperty('--native-safe-top','32px')
+  document.documentElement.style.setProperty('--native-safe-bottom','24px')
+  const root=createRoot(q('#app'))
+  root.render(React.createElement(App))
+  const nav=await until(()=>q('.qj-bottom'))
+  const top=q('.qj-topbar')
+  const menu=q('[aria-label="打开侧边栏"]')
+  test(px(top,'paddingTop')===32 && rect(menu).top>=32,'顶栏进入系统状态区域：'+[px(top,'paddingTop'),rect(menu).top])
+  test(px(nav,'paddingBottom')===28 && rect(nav).bottom<=innerHeight+1,'底部栏未避开系统手势区')
+  const person=q('.qj-home-person')
+  test(person&&rect(person).height<=60,'主页助手列表仍使用宽松行距')
+  test(!q('.qj-home [aria-label*="新建会话"]'),'主页残留新建入口')
+  menu.click()
+  const drawer=await until(()=>q('.qj-drawer'))
+  test(Math.abs(rect(drawer).width*2-rect(q('.qj-preview')).width)<2,'侧边栏未保持半宽')
+  test(px(drawer,'paddingTop')===40 && !drawer.querySelector('.qj-drawer-title'),'侧边栏顶部安全区或标题错误')
+  q('.qj-scrim').click();await until(()=>!q('.qj-drawer'))
+  nav.lastElementChild.click()
+  const row=await until(()=>q('.qj-settings-page .qj-row'))
+  test(rect(row).height>=44&&rect(row).height<=48,'设置列表行未使用紧凑标准')
+  test(px(q('.qj-settings-page'),'paddingTop')===8,'重复的二级页留白')
+  test(q('.qj-main').scrollWidth<=q('.qj-main').clientWidth+1,'设置页横向溢出')
+  q('#result').textContent='PASS'
+  root.unmount()
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+</script></body></html>

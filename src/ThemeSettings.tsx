@@ -87,6 +87,6 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
       <div className="theme-fontctl-foot"><button type="button" onClick={() => update({ scale: 100 })}>跟随系统</button><small>100% = 系统字号</small></div>
     </div>
 
-    <button type="button" className="theme-reset" onClick={() => onChange(DEFAULT_THEME)}>恢复默认外观</button>
+    <button type="button" className="theme-reset" onClick={() => { if (activeId) applyPack(null); onChange(DEFAULT_THEME) }}>恢复默认外观</button>
   </section>
 }

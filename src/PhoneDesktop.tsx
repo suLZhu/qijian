@@ -50,6 +50,11 @@ const dockApps=[['messages','信息',IconChat],['phone-call','电话',IconPhone]
 ] as const
 export type PhoneBuiltin=(typeof builtinApps|typeof dockApps)[number][0]
 export type OpenPhoneApp={id:string;title:string}
+type LauncherGesture={id:number;app:string;x:number;y:number;lastX:number;lastY:number;scrollTop:number;over:string;held:boolean;timer:number;frame?:number}
+function stopLauncherGesture(current:LauncherGesture){
+  window.clearTimeout(current.timer)
+  if(current.frame!==undefined){window.cancelAnimationFrame(current.frame);current.frame=undefined}
+}
 const orderKey=(person:string)=>phoneLayoutKey(person)+'.launcherOrder'
 function readOrder(person:string):string[]{
   try{const value:unknown=JSON.parse(localStorage.getItem(orderKey(person))||'[]');return Array.isArray(value)?[...new Set(value.filter((id):id is string=>typeof id==='string').map(id=>/^builtin:(stars|garden|diary)$/.test(id)?'builtin:memory':id))]:[]}catch{return []}
@@ -68,9 +73,23 @@ export function PhoneDesktop({person,name,avatar,online,selected,open,onSelect,o
   const [drag,setDrag]=useState<{from:string;over:string}|null>(null)
   const [announcement,setAnnouncement]=useState('')
   const launcherScroll=useRef<HTMLDivElement>(null)
-  const gesture=useRef<{id:number;app:string;x:number;y:number;scrollTop:number;over:string;held:boolean;timer:number}|null>(null)
+  const gesture=useRef<LauncherGesture|null>(null)
   const quietClick=useRef(false)
-  useEffect(()=>()=>window.clearTimeout(gesture.current?.timer),[])
+  useEffect(()=>{
+    const cancel=()=>{
+      const current=gesture.current
+      if(!current)return
+      stopLauncherGesture(current)
+      gesture.current=null
+      setDrag(null)
+    }
+    window.addEventListener('blur',cancel)
+    return()=>{
+      window.removeEventListener('blur',cancel)
+      if(gesture.current)stopLauncherGesture(gesture.current)
+      gesture.current=null
+    }
+  },[])
   function move(from:string,to:string){
     const ids=ordered.map(row=>row.id)
     const index=ids.indexOf(from),next=ids.indexOf(to)
@@ -89,9 +108,34 @@ export function PhoneDesktop({person,name,avatar,online,selected,open,onSelect,o
       const current=gesture.current
       if(current?.id!==id)return
       current.held=true;quietClick.current=true;setDrag({from:app,over:app})
+      scrollWhileDragging(current)
     },380)
-    gesture.current={id,app,x:event.clientX,y:event.clientY,scrollTop:launcherScroll.current?.scrollTop||0,over:app,held:false,timer}
+    gesture.current={id,app,x:event.clientX,y:event.clientY,lastX:event.clientX,lastY:event.clientY,scrollTop:launcherScroll.current?.scrollTop||0,over:app,held:false,timer}
     event.currentTarget.setPointerCapture(id)
+  }
+  function dropTarget(current:LauncherGesture){
+    const target=document.elementFromPoint(current.lastX,current.lastY)?.closest<HTMLElement>('[data-phone-icon-slot]')
+    const over=target?.dataset.phoneIconSlot||current.app
+    if(over!==current.over){current.over=over;setDrag({from:current.app,over})}
+  }
+  function scrollWhileDragging(current:LauncherGesture){
+    const scroll=launcherScroll.current
+    if(!scroll||current.frame!==undefined||scroll.scrollHeight<=scroll.clientHeight)return
+    const bounds=scroll.getBoundingClientRect(),edge=Math.min(40,bounds.height/4)
+    const {lastX:x,lastY:y}=current
+    if(x<bounds.left||x>bounds.right||y<bounds.top||y>bounds.bottom)return
+    const speed=y<bounds.top+edge?-(bounds.top+edge-y)/edge:y>bounds.bottom-edge?(y-bounds.bottom+edge)/edge:0
+    if(!speed)return
+    current.frame=window.requestAnimationFrame(()=>{
+      current.frame=undefined
+      if(gesture.current!==current||!current.held)return
+      const last=scroll.scrollTop
+      scroll.scrollTop+=Math.sign(speed)*Math.max(1,Math.round(Math.abs(speed)*13))
+      if(scroll.scrollTop!==last){
+        dropTarget(current)
+        scrollWhileDragging(current)
+      }
+    })
   }
   function track(event:PointerEvent<HTMLButtonElement>){
     const current=gesture.current
@@ -103,15 +147,15 @@ export function PhoneDesktop({person,name,avatar,online,selected,open,onSelect,o
       }
       return
     }
-    const target=document.elementFromPoint(event.clientX,event.clientY)?.closest<HTMLElement>('[data-phone-icon-slot]')
-    const over=target?.dataset.phoneIconSlot||current.app
-    if(over!==current.over){current.over=over;setDrag({from:current.app,over})}
+    current.lastX=event.clientX;current.lastY=event.clientY
+    dropTarget(current)
+    scrollWhileDragging(current)
   }
   function finish(event:PointerEvent<HTMLButtonElement>,drop:boolean){
     const current=gesture.current
     if(current?.id!==event.pointerId)return
     if(drop&&current.held){track(event);move(current.app,current.over)}
-    window.clearTimeout(current.timer);gesture.current=null;setDrag(null)
+    stopLauncherGesture(current);gesture.current=null;setDrag(null)
   }
   const item=selected&&items.find(row=>row.id===selected.id&&row.type==='custom')
   return <div className={'phone-space phone-launcher'+(selected?'':' phone-launcher-home')}>

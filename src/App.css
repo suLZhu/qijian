@@ -29,7 +29,30 @@ html{-webkit-text-size-adjust:none;text-size-adjust:none}
 
 .image-open-button{display:block;padding:0;border:0;background:transparent;cursor:zoom-in}.image-open-button img{display:block;max-width:min(240px,65vw,100%);max-height:280px;object-fit:contain;border-radius:9px}.image-lightbox{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;padding:28px;background:rgba(30,27,24,.88);color:#f8f4ed}.image-lightbox>img{max-width:94vw;max-height:82vh;object-fit:contain;border-radius:8px}.image-lightbox>div{max-width:90vw;overflow-wrap:anywhere;font-size:13px;color:#ded4c5}.lightbox-close{position:absolute;right:18px;top:16px;width:42px;height:42px;border:1px solid #b9ad9d;border-radius:50%;background:#f5f0e6;color:#38322b;font-size:23px}.download-text{display:block;margin-top:5px;border:0;border-radius:6px;background:#ded4c5;padding:4px 7px;font-size:11px;color:#494136}
 
-.login-shell{min-height:100dvh;display:grid;place-items:center;padding:24px;background:#e7dfd1;color:#39332b}.login-card{width:min(100%,390px);padding:30px 26px;border:1px solid #cfc4b3;border-radius:24px;background:#f5f0e6;box-shadow:0 18px 55px #63574718}.login-mark{width:48px;height:48px;display:grid;place-items:center;border:1px solid #b5a58e;border-radius:50%;font-size:19px;color:#715b43}.login-eyebrow{margin:24px 0 8px;color:#988977;font-size:10px;letter-spacing:.18em}.login-card h1{margin:0;font-size:20px;font-weight:500;letter-spacing:.04em}.login-copy{font-size:13px;line-height:1.8;color:#81786d}.login-card label{display:block;margin-top:22px;font-size:12px;color:#716659}.login-card label input{display:block;width:100%;box-sizing:border-box;margin-top:8px;padding:13px;border:1px solid #c9c0b4;border-radius:11px;background:#fbf8f2;color:#39332b;font-size:14px;outline-color:#9b8261}.login-submit{width:100%;margin-top:16px;padding:13px;border:0;border-radius:11px;background:#8b593b;color:#fff8ee;font-size:14px}.login-submit:disabled{opacity:.5}.login-card>small{display:block;margin-top:16px;color:#9a9084;font-size:10px}.login-error{padding:10px;border-radius:9px;background:#f4dfd7;color:#8c392c;font-size:12px}.cloud-status{position:fixed;z-index:30;top:calc(var(--app-safe-top) + 8px);right:10px;display:flex;align-items:center;gap:7px;padding:5px 7px 5px 10px;border:1px solid #d7cdbf;border-radius:20px;background:#f7f2e9ed;color:#7e705e;font-size:10px;box-shadow:0 2px 8px #5146370b}.cloud-status.saved{color:#56745c}.cloud-status.error{color:#a14336}.cloud-status button{border:0;border-radius:13px;background:#e7dfd1;color:#746654;padding:4px 8px;font-size:10px}
+.login-shell{
+  box-sizing:border-box;min-block-size:100dvh;display:grid;place-items:center;
+  padding:calc(var(--ui-content-gutter) + var(--app-safe-top)) var(--ui-content-gutter) calc(var(--ui-content-gutter) + var(--app-safe-bottom));
+  background:var(--bg-page);color:var(--text-primary);
+}
+.login-card{box-sizing:border-box;inline-size:min(100%,390px);padding:var(--space-3);background:var(--bg-surface)}
+.login-mark{inline-size:var(--ui-row-height);block-size:var(--ui-row-height);display:grid;place-items:center;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-pill);font-size:var(--type-title)}
+.login-eyebrow{margin:var(--space-2) 0 var(--space-1);font-size:var(--type-meta);color:var(--text-secondary);letter-spacing:.08em}
+.login-card h1{margin:0;font-size:var(--type-display);line-height:1.3}
+.login-copy,.login-card small,.login-error{font-size:var(--type-caption);line-height:var(--ui-copy-line);overflow-wrap:anywhere}
+.login-copy,.login-card small{color:var(--text-secondary)}
+.login-copy,.login-error{margin:var(--space-2) 0}
+.login-error{color:var(--danger)}
+.login-card label{display:grid;gap:var(--space-1);font-size:var(--type-caption);margin-block:var(--space-2)}
+.login-card input,.login-submit,.login-local-mode{
+  box-sizing:border-box;inline-size:100%;min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-2);
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
+  background:var(--bg-surface);color:var(--text-primary);font:inherit;
+}
+.login-submit,.login-local-mode{cursor:pointer}
+.login-submit:disabled{opacity:.5;cursor:not-allowed}
+.login-card small{display:block;margin-block-start:var(--space-2)}
+.login-local-mode{margin-block-start:var(--space-2);font-size:var(--type-caption)}
+
 .mcp-panel{display:flex;flex-direction:column;gap:12px}.mcp-boundary{display:flex;flex-direction:column;gap:5px;padding:12px;border:1px solid #d6c8b5;border-radius:12px;background:#eee5d7;color:#6f563f;font-size:12px}.mcp-boundary span,.mcp-connection-info small,.mcp-connection-info span{font-size:11px;color:#8a7d6d;overflow-wrap:anywhere}.mcp-connection{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid #ded4c7;border-radius:12px;background:#f8f3ea}.mcp-connection-info{display:flex;flex:1;min-width:0;flex-direction:column;gap:4px}.mcp-connection-info b{font-size:13px;font-weight:500}.mcp-toggle{display:flex;align-items:center;gap:4px;white-space:nowrap;font-size:11px}.mcp-remove{border:0;background:transparent;color:#99664d;font-size:11px}.mcp-add-form{display:grid;gap:10px;padding-top:12px;border-top:1px solid #ded4c7}.mcp-add-form label{display:grid;gap:5px;color:#786957;font-size:12px}.mcp-add-form input{box-sizing:border-box;width:100%;padding:10px;border:1px solid #d3c8b9;border-radius:9px;background:#fbf8f2;color:#39332b}.mcp-add-form>button{padding:11px;border:0;border-radius:10px;background:#8b593b;color:#fff8ee}
 .mcp-error,.mcp-notice{padding:10px 12px;border-radius:9px;font-size:12px;line-height:1.6;overflow-wrap:anywhere}.mcp-error{background:#f4dfd7;color:#8c392c}.mcp-notice{background:#e5eddf;color:#4d6c4e}.mcp-connection-card{border:1px solid #ded4c7;border-radius:12px;overflow:hidden;background:#f8f3ea}.mcp-connection-card .mcp-connection{border:0;border-radius:0;flex-wrap:wrap}.mcp-action{padding:8px 10px;border:1px solid #c8b7a3;border-radius:9px;background:#eee5d7;color:#72553f;font-size:11px;white-space:nowrap}.mcp-action:disabled{opacity:.5}.mcp-tool{display:grid;gap:8px;padding:12px;border-top:1px solid #ded4c7}.mcp-tool>b{font-size:13px;overflow-wrap:anywhere}.mcp-tool p{margin:0;color:#827768;font-size:11px;line-height:1.6}.mcp-tool label{display:grid;gap:5px;color:#786957;font-size:11px}.mcp-tool textarea{box-sizing:border-box;width:100%;padding:9px;border:1px solid #d3c8b9;border-radius:9px;background:#fbf8f2;color:#39332b;font:12px/1.5 monospace}.mcp-tool pre{max-height:280px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;border-radius:8px;background:#eae2d6;color:#4c4338;font-size:11px}.mcp-add-form h4{margin:0;font-size:14px;font-weight:500;color:#67503d}.mcp-add-form select{padding:10px;border:1px solid #d3c8b9;border-radius:9px;background:#fbf8f2;color:#39332b}
 /* MCP configuration is intentionally a full-width vertical mobile form. */
@@ -109,7 +132,7 @@ html{-webkit-text-size-adjust:none;text-size-adjust:none}
 /* 启动门控中性加载页：复用 login 卡片骨架，只加居中与旋转指示，不出现任何登录字样。 */
 .boot-card{display:flex;flex-direction:column;align-items:center;text-align:center}
 .boot-card h1{font-weight:400}
-.boot-spinner{width:22px;height:22px;margin:16px auto 10px;border:2.5px solid #cfc4b3;border-top-color:#8b593b;border-radius:50%;animation:boot-spin .8s linear infinite}
+.boot-spinner{width:22px;height:22px;margin:var(--space-2) auto var(--space-1);border:var(--tab-indicator-width) var(--border-style) var(--divider-color);border-top-color:var(--accent-color);border-radius:50%;animation:boot-spin .8s linear infinite}
 @keyframes boot-spin{to{transform:rotate(360deg)}}
 /* 云端凭证失效自动降级横幅：文案较长且带两个按钮，允许换行、限制宽度，避免右锚定溢出屏幕。 */
 .cloud-status.fallback-notice{flex-wrap:wrap;justify-content:flex-end;max-width:min(92vw,420px);padding:7px 9px 7px 11px;line-height:1.5}
@@ -502,9 +525,6 @@ html{-webkit-text-size-adjust:none;text-size-adjust:none}
 /* ── 云状态 ── */
 .cloud-status{background:var(--surface);border-color:var(--line);color:var(--muted)}
 .cloud-status button{background:var(--accent-soft);color:var(--ink)}
-
-/* ── 登录页：圆角随主题统一 ── */
-.login-card{border-radius:calc(var(--radius,16px) + 8px)}
 
 /* 主页入口圆圈：透明悬浮，不要线条 */
 .shell .home-person-circle{border-color:transparent;background:transparent;box-shadow:none;color:var(--ink)}
@@ -1640,8 +1660,6 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .cdp-stack.end{justify-items:end;text-align:end}
 .chat-display-settings .cdp-bubble{background:var(--bubble-ai-bg,var(--bg-surface));border-radius:var(--radius-control);padding:4px 7px;font-size:inherit;max-width:100%;white-space:normal;overflow-wrap:anywhere;color:var(--text-primary)}
 .cdp-bubble.me{background:var(--bubble-me-bg,var(--bg-page))}
-.settings-chat-injection form{display:grid;gap:8px}
-.settings-chat-injection .settings-injection-save{justify-self:start}
 
 /* 名称+时间一行，气泡上方；思考过程在气泡内 */
 .shell .message-meta{display:flex;align-items:center;gap:8px;margin:0 3px 3px;font-size:10px;color:var(--muted,#8a7d6d)}
@@ -1977,13 +1995,11 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 /* 下拉在各表单里的间距：原来靠 select 选择器给的 margin，换成 SoftSelect 后补回来 */
 .ledger-fields .soft-select{margin-top:6px}
 .person-appearance .soft-select{margin-top:6px}
-.theme-settings .soft-select,.theme-tab-panel .soft-select{margin-top:8px}
 .usage-field .soft-select{margin-top:3px}
 .diary-editor .soft-select{margin-top:2px}
 /* 行内场景不强制撑满 */
 .shell .room-person-switch .soft-select,
 .shell .connection-person .soft-select{width:auto}
-.tool-dash-memory-create-row .soft-select{flex:0 0 auto;width:auto;min-width:112px}
 
 .soft-select-menu.drop-up{top:auto;bottom:calc(100% + 5px)}
 
@@ -2257,8 +2273,6 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .settings-detail .settings-shortcuts{margin-top:6px!important}
 .settings-detail .settings-shortcut-group{gap:2px!important}
 .settings-detail .settings-shortcut-group button{height:28px!important;font-size:11px!important}
-.theme-settings h3{font-size:13px;margin:0 0 4px}
-.theme-settings .theme-tab-panel{gap:8px!important}
 
 /* 设置页头与返回更紧凑 */
 .shell .settings-heading{padding:0 2px 2px!important}
@@ -2418,32 +2432,10 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .guide-page .guide-code{font-size:10.5px;line-height:1.55;background:rgba(120,100,80,.06);border:1px solid var(--line,#e6ded2);border-radius:8px;padding:6px 8px;overflow:auto;margin:4px 0;white-space:pre-wrap;word-break:break-word}
 .guide-page .guide-li{padding-left:2px}
 
-/* 美化包：列表、操作、生效 */
-.theme-pack-block{border:1px solid var(--line,#e6ded2);border-radius:12px;padding:10px;margin:10px 0;background:var(--card,#fffdf9)}
-.theme-pack-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
-.theme-pack-head b{font-size:12.5px}
-.theme-pack-head small{font-size:10px;color:var(--muted,#8a7d6d)}
-.theme-pack-list{display:flex;flex-direction:column;gap:4px;margin:6px 0}
-.theme-pack-row{display:flex;align-items:center;gap:4px;border:1px solid var(--line,#e6ded2);border-radius:10px;padding:5px 6px;background:var(--field,#f7f3ec)}
-.theme-pack-row.active{border-color:var(--accent,#8a79aa);background:var(--accent-soft,#efe9f7)}
-.theme-pack-main{flex:1;display:flex;align-items:center;gap:8px;border:0;background:transparent;text-align:left;padding:0}
-.theme-pack-swatches{display:flex;gap:2px}
-.theme-pack-swatches i{width:12px;height:12px;border-radius:4px;display:block;border:1px solid rgba(0,0,0,.06)}
-.theme-pack-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
-.theme-pack-text b{font-size:11.5px}
-.theme-pack-text small{font-size:9px;color:var(--muted,#8a7d6d);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.theme-pack-state{font-size:10px;color:var(--accent,#8a79aa)}
-.theme-pack-del{border:0;background:transparent;color:var(--muted,#8a7d6d);font-size:14px;padding:2px 4px}
-.theme-pack-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
-.theme-pack-actions button{height:28px;padding:0 10px;border-radius:8px;border:1px solid var(--line,#e6ded2);background:var(--card,#fffdf9);font-size:11px;color:var(--ink,#403b35)}
-.theme-pack-import{background:var(--accent,#8a79aa)!important;color:var(--bg-surface)!important;border-color:transparent!important}
-.theme-pack-error{font-size:10.5px;color:var(--danger,#ac5f68);margin:4px 0 0}
-.theme-pack-notice{font-size:10.5px;color:var(--ok,#4f7d62);margin:4px 0 0}
-.theme-pack-hint{margin-top:6px!important;font-size:9.5px!important}
 body.has-pack .chat-body{background-image:var(--pack-chat-bg,none);background-size:cover;background-position:center;background-repeat:no-repeat}
 body.has-pack .message-row.assistant .bubble{background:var(--bubble-ai-bg,var(--surface))}
 body.has-pack .message-row.user .bubble{background:var(--bubble-me-bg,var(--accent-soft))}
-body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",serif)}
+body.has-pack{font-family:var(--pack-font-family,system-ui,"Noto Sans SC",sans-serif)}
 
 .pack-icon{width:16px;height:16px;object-fit:contain;vertical-align:-3px;image-rendering:pixelated;margin-right:2px}
 .settings-row-icon .pack-icon{width:18px;height:18px;vertical-align:middle}
@@ -2841,7 +2833,6 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 /* 默认模型页 */
 .vendor-center .vendor-kelivo-added-group-head.static{cursor:default}
 .vendor-center .vendor-kelivo-added-row.selected{background:color-mix(in srgb,var(--accent,#8b593b) 7%,transparent);border-radius:12px}
-.default-model-pick{display:grid;place-items:center;flex:0 0 var(--ui-control-height,36px);min-height:var(--ui-control-height,36px);border:0;background:var(--transparent);padding:0}
 
 /* 供应商分组 */
 .vendor-center .vendor-kelivo-provider-group{display:flex;flex-direction:column;min-width:0}
@@ -2941,13 +2932,9 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-import-actions button{flex:1;min-height:46px;border-radius:13px;border:1px solid var(--line,#e6dfeb);background:var(--field,#f7f4fa);color:var(--ink);font-size:14px}
 .vendor-import-actions .primary{flex:2;border-color:transparent;background:var(--accent,#8a5a3b);color:var(--bg-surface);font-weight:600}
 .vendor-center .catalog-row{display:flex;align-items:center;gap:10px;width:100%;border:0!important;background:transparent!important;box-shadow:none!important;text-align:left;padding:12px 4px}
-.catalog-vendor{display:block;font-style:normal;font-size:11px;color:var(--muted);margin-top:2px}
 
 .vendor-center .catalog-row{display:flex;align-items:flex-start;gap:12px;width:100%;padding:12px 4px;border-bottom:1px solid var(--line,#f0ebf4);background:transparent;text-align:left;cursor:pointer}
 .vendor-center .catalog-row:last-child{border-bottom:0}
-.catalog-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
-.catalog-main b{font-size:15px;font-weight:450;line-height:1.35;overflow-wrap:anywhere}
-.catalog-vendor{font-style:normal;font-size:11.5px;color:var(--muted)}
 .vendor-center .vendor-kelivo-added-group-head{margin-top:6px}
 .vendor-kelivo-provider-status.warn{background:var(--field,#f2eef5);color:var(--muted,#8a7d99)}
 
@@ -3044,41 +3031,16 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-center .vendor-add-form .vendor-field input{min-height:42px;font-size:13px}
 .vendor-center .vendor-add-tabs button{min-height:36px;font-size:12px}
 .vendor-center .vendor-add-form .vendor-submit{min-height:46px;font-size:14px}
-.vendor-key-manager-page{gap:10px}
-.vendor-key-manager-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.vendor-key-manager-stats>div{display:flex;flex-direction:column;gap:4px;padding:11px 12px;border:1px solid var(--line,#e6dfeb);border-radius:13px;background:var(--card,#fff);text-align:center}
-.vendor-key-manager-stats small{font-size:10px;color:var(--muted)}
-.vendor-key-manager-stats b{font-size:19px;font-weight:500;color:var(--ink)}
-.vendor-key-manager-list{display:flex;flex-direction:column;gap:8px}
-.vendor-key-manager-row,.vendor-key-add-card{display:flex;flex-direction:column;gap:9px;padding:12px;border:1px solid var(--line,#e6dfeb);border-radius:15px;background:var(--card,#fff)}
-.vendor-key-manager-row-head,.vendor-key-add-meta{display:flex;align-items:center;gap:8px;min-width:0}
-.vendor-key-role-pill{flex:0 0 auto;padding:3px 8px;border-radius:999px;font-size:10px}
-.vendor-key-role-pill.primary{background:color-mix(in srgb,var(--accent,#8a5a3b) 14%,transparent);color:var(--accent,#8a5a3b)}
-.vendor-key-role-pill.backup{background:var(--field,#f3eff5);color:var(--muted)}
-.vendor-key-manager-row-head>input,.vendor-key-add-meta>input{flex:1;min-width:0;width:0;height:34px;padding:0 9px;border:1px solid var(--line,#e6dfeb);border-radius:9px;background:var(--field,#f7f4fa);color:var(--ink);font-size:12px}
-.vendor-key-manager-row-head .vendor-key-role,.vendor-key-add-meta .vendor-key-role{flex:0 0 90px;min-width:90px}
-.vendor-managed-key-input{margin:0}
-.vendor-managed-key-input input{min-height:38px;padding:0 9px;font-size:12px}
-.vendor-managed-key-input .paste-key-btn{min-height:36px}
-.vendor-managed-key-remove{flex:0 0 34px;min-width:34px;border:0;border-radius:9px;background:var(--field,#f7f4fa);color:var(--muted);font-size:19px}
-.vendor-key-add-card>b{font-size:13px;font-weight:500}
-.vendor-key-add-card .vendor-submit{min-height:42px}
-.vendor-key-add-card>small{font-size:10px;line-height:1.5;color:var(--muted)}
 @media(max-width:390px){
  .vendor-center .vendor-kelivo-page-head{gap:6px}
  .vendor-center .vendor-kelivo-page-head .vendor-kelivo-head-actions button{width:30px;min-width:30px}
  .vendor-center .vendor-kelivo-page-head .vendor-kelivo-provider-meta{display:none}
- .vendor-key-manager-row-head .vendor-key-role,.vendor-key-add-meta .vendor-key-role{flex-basis:82px;min-width:82px}
 }
 
 /* 供应商列表：图标带文字 + 默认模型快捷行 + 行内 Key/模型数 */
 .vendor-kelivo-head-actions button{display:inline-flex;align-items:center;gap:3px;width:auto;padding:4px 7px;border-radius:8px}
 .vendor-kelivo-head-actions button em{font-style:normal;font-size:10px;color:var(--muted,#8a7d6d)}
 .vendor-kelivo-head-actions button.on em{color:inherit}
-.vendor-default-row{display:flex;align-items:center;gap:8px;width:100%;margin:2px 0 8px;padding:8px 10px;border:1px solid var(--line,#e6ded2);border-radius:12px;background:var(--card,#fffdf9);color:var(--ink,#403b35)}
-.vendor-default-row span[aria-hidden]{font-size:13px;color:#c9a227}
-.vendor-default-row b{font-size:12px}
-.vendor-default-row small{margin-left:auto;font-size:10.5px;color:var(--muted,#8a7d6d);max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vendor-kelivo-provider-info small{display:block;font-size:9.5px;color:var(--muted,#8a7d6d);margin-top:1px}
 
 /* 设置整体上提 + 紧凑 */
@@ -3144,14 +3106,6 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 }
 .shell .settings-screen .vendor-kelivo-head-actions .vendor-head-hide.on{color:var(--accent,#7b6389)!important;font-weight:600!important}
 
-/* 多 Key 内联 */
-.vendor-inline-keys{margin:4px 0 6px;padding:10px 0 2px;border-top:1px solid var(--line,#ece4d8)}
-.vendor-inline-empty{margin:2px 0 8px;font-size:11px;color:var(--muted,#8a7d6d)}
-.vendor-inline-keys .vendor-key-manager-row{margin-bottom:8px;padding:9px;border:1px solid var(--line,#e6ded2);border-radius:10px;background:var(--card,#fffdf9)}
-.vendor-inline-keys .vendor-key-add-card.inline{margin-top:6px;padding:9px;border-radius:10px;box-shadow:none;background:var(--field,#f7f3ec)}
-.vendor-inline-keys .vendor-key-add-card.inline>b{font-size:11px}
-.vendor-inline-keys .vendor-submit{margin-top:6px}
-
 /* 分组/隐藏一行不溢出，控件收窄 */
 /* 连接设置的输入框也收成窄长条 */
 
@@ -3177,7 +3131,6 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-kelivo-provider-row{padding-top:7px!important;padding-bottom:7px!important}
 .vendor-kelivo-provider-list{display:flex;flex-direction:column;gap:0}
 .vendor-kelivo-provider-info b{font-size:12.5px}
-.vendor-key-manager-row{margin-bottom:6px!important}
 .vendor-model-cards{gap:6px!important}
 .vendor-model-card{padding:8px!important}
 .vendor-model-card-main{gap:2px!important}
@@ -3193,7 +3146,6 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 /* 全局卡片与间距再收一档 */
 .settings-inner-card{padding:10px 12px!important}
 .vendor-card-body{padding:8px 0 10px!important}
-.vendor-inline-keys{margin:2px 0 4px!important;padding-top:6px!important}
 
 /* 供应商页 */
 .vendor-card,.vendor-card.open{border:0!important;box-shadow:none!important;background:transparent!important;border-radius:0!important}
@@ -3203,15 +3155,7 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-model-card{border:0!important;border-bottom:1px solid var(--line,#eee7dc)!important;border-radius:0!important;padding:7px 2px!important}
 .vendor-page{padding-bottom:20px!important}
 /* 配置页更紧凑 */
-.vendor-inline-keys .vendor-key-manager-row{padding:7px!important;margin-bottom:5px!important}
-.vendor-inline-keys .vendor-key-manager-row-head{gap:6px!important;margin-bottom:4px!important}
-.vendor-inline-keys .vendor-key-add-card.inline{padding:7px!important}
 
-.vendor-inline-keys{padding:4px 0 0!important;margin:0!important}
-.vendor-key-add-card.inline{margin-top:4px!important;padding:6px!important}
-.vendor-key-add-meta{gap:4px!important;margin-bottom:4px!important}
-.vendor-inline-keys .vendor-key-manager-row{padding:6px!important;margin-bottom:4px!important}
-.vendor-inline-keys .vendor-submit{margin-top:4px!important;padding:7px!important}
 .vendor-field{gap:3px!important}
 
 
@@ -3337,8 +3281,7 @@ body.has-pack .shell .home-today-row,
 body.has-pack .shell .vendor-kelivo-provider-row,
 body.has-pack .shell .vendor-model-card,
 body.has-pack .shell .usage-card,
-body.has-pack .shell .memory-auto,
-body.has-pack .shell .tool-dash-memory{
+body.has-pack .shell .memory-auto{
   background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important
 }
 body.has-pack .shell .settings-screen .settings-flat-list .settings-row{
@@ -3615,9 +3558,6 @@ body.has-pack .shell .ap-avatar-bar button{background:transparent!important;bord
 /* 常用 surface/card 统一吃主题层级，消灭各页残留的固定白/灰底。 */
 .shell .setting-card,
 .shell .settings-inner-card,
-.shell .theme-tab-panel,
-.shell .theme-pack-block,
-.shell .theme-fontctl,
 .shell .vendor-card,
 .shell .vendor-model-card,
 .shell .account-row,
@@ -3628,9 +3568,6 @@ body.has-pack .shell .ap-avatar-bar button{background:transparent!important;bord
   color:var(--ink,#302c37);
   border-color:var(--line,#e8e2ee);
 }
-.shell .theme-tab-panel,
-.shell .theme-pack-block,
-.shell .theme-fontctl,
 .shell .vendor-card,
 .shell .model-sheet,
 .shell .widget-sheet{

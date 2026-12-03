@@ -30,6 +30,11 @@ try {
   q('.theme-pack-reset').click()
   await flush()
   assert(!getComputedStyle(panel).getPropertyValue('--theme-font-family'), '取消美化包后字体残留')
+  q('.theme-pack-main').click()
+  await flush()
+  q('.theme-reset').click()
+  await flush()
+  assert(!getComputedStyle(panel).getPropertyValue('--theme-font-family') && q('.theme-pack-main'), '恢复默认外观应关闭美化包而非删除安装')
   q('#result').textContent = 'PASS'
   root.unmount()
 } catch(e) { q('#result').textContent = 'FAIL ' + (e.stack || e) }

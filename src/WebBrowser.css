@@ -1,11 +1,11 @@
-.web-browser-scrim{position:fixed;inset:0;z-index:970;display:flex;align-items:stretch;justify-content:center;padding:10px 8px calc(10px + var(--app-safe-bottom,0px));background:rgba(24,20,30,.52);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)}
-.web-browser{display:flex;flex-direction:column;width:min(430px,100%);height:100%;overflow:hidden;border-radius:18px;background:var(--surface,#fff);border:1px solid var(--line,#ddd5c7);box-shadow:0 22px 60px rgba(20,16,28,.3)}
-.web-browser-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line,#e5e7eb);background:var(--surface,#fff)}
+.web-browser-scrim{position:fixed;inset:0;z-index:970;display:flex;align-items:stretch;justify-content:center;padding:calc(var(--space-1) + var(--app-safe-top)) var(--space-2) calc(var(--space-1) + var(--app-safe-bottom));background:color-mix(in srgb,var(--text-primary) 42%,var(--transparent))}
+.web-browser{display:flex;flex-direction:column;width:min(430px,100%);height:100%;overflow:hidden;border-radius:var(--radius-card);background:var(--bg-surface);border:var(--border-width) var(--border-style) var(--border-color)}
+.web-browser-head{display:flex;align-items:center;gap:var(--space-2);min-block-size:var(--ui-row-height);padding:var(--space-1) var(--space-2);border-bottom:1px solid var(--line,#e5e7eb);background:var(--surface,#fff)}
 .web-browser-title{flex:1;min-width:0}
 .web-browser-title b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--ink,#111)}
 .web-browser-title small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9.5px;color:var(--muted,#777)}
-.web-browser-external,.web-browser-close{flex:0 0 auto;border:0;border-radius:999px;font-size:10.5px;color:var(--ink,#111);background:var(--surface,#fff);padding:7px 10px}
+.web-browser-external,.web-browser-close{flex:0 0 auto;border:0;border-radius:999px;font-size:10.5px;color:var(--ink,#111);background:var(--surface,#fff);padding:var(--space-1) var(--space-2);min-block-size:var(--ui-control-height)}
 .web-browser-close{width:30px;height:30px;padding:0;font-size:17px;line-height:1;color:var(--muted,#777)}
-.web-browser-frame{flex:1;width:100%;border:0;background:#fff}
-.web-browser-foot{padding:7px 12px;border-top:1px solid var(--line,#e5e7eb);background:var(--surface,#fff);font-size:9px;line-height:1.5;color:var(--muted,#777)}
-.web-browser-inapp{flex:0 0 auto;border:0;border-radius:999px;font-size:10.5px;color:var(--button-primary-fg,#111);background:var(--button-primary-bg,#fff);padding:7px 10px}
+.web-browser-frame{flex:1;min-block-size:0;inline-size:100%;border:0;background:var(--bg-surface)}
+.web-browser-foot{padding:var(--space-1) var(--space-2);border-top:1px solid var(--line,#e5e7eb);background:var(--surface,#fff);font-size:9px;line-height:1.5;color:var(--muted,#777)}
+.web-browser-inapp{flex:0 0 auto;border:0;border-radius:999px;font-size:10.5px;color:var(--button-primary-fg,#111);background:var(--button-primary-bg,#fff);padding:var(--space-1) var(--space-2);min-block-size:var(--ui-control-height)}

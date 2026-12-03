@@ -1,15 +1,15 @@
 import {createPortal} from 'react-dom'
 import './ProviderManagement.css'
-import { lazy, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { lazy, useEffect,useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { IconActivity, IconCheckCheck, IconChat, IconClock, IconMemory, IconSparkles, IconPlus, IconChevronRight, IconChevronDown, IconChevronUp, IconClose, IconTrash, IconEye, IconEyeOff, IconArrowUp, IconArrowDown, IconSearch, IconMinus, IconCheck, IconRefresh, IconGrid, IconMore, IconStar, type IconComponent } from './icons'
 import { apiFetch } from './apiBase.mjs'
 import { confirmDialog } from './uiDialog'
 import { pushBackHandler } from './backStack.mjs'
 import { SoftSelect } from './SoftSelect'
 import { ModelChips } from './ModelChips'
-import { specForModel, withModelSpec, clearModelSpec, specBadges, inferModelSpec } from './modelSpecs.mjs'
+import { specForModel, withModelSpec, clearModelSpec, inferModelSpec } from './modelSpecs.mjs'
 import { parseKelivoModelConfigs, kelivoConfigsToVendors, kelivoImportSummary } from './kelivoImport.mjs'
-import { syncVendorProfiles, chatRequestUrl, modelListUrl, groupModels, orderedKeys, DEFAULT_API_PATH, ANTIGRAVITY_GATEWAY_NAME, ANTIGRAVITY_GATEWAY_URL_HINT, normalizeAntigravityBaseUrl, normalizeAntigravityToken, type Vendor } from './vendors.mjs'
+import { syncVendorProfiles, chatRequestUrl, modelListUrl, orderedKeys, DEFAULT_API_PATH, ANTIGRAVITY_GATEWAY_NAME, ANTIGRAVITY_GATEWAY_URL_HINT, normalizeAntigravityBaseUrl, normalizeAntigravityToken, type Vendor } from './vendors.mjs'
 import type { ModelProfile } from './resourceBindings.mjs'
 const ModelSpecPage = lazy(() => import('./ModelSpecPage').then(module => ({ default: module.ModelSpecPage })))
 
@@ -67,113 +67,6 @@ function brandOf(modelId:string):{icon:IconComponent;cls:string}{
 // ── 供应商中心：一排两个小图标，点一家进入它自己的页面（配置 / 模型两个 tab） ─────────
 // 模型不再来自写死的预置清单：填好 API Key 后按该网址 /models 实时拉取，
 // 搜索 + 折叠分组 + 逐条 ＋ 点选；Key 只留本机，不进云端快照。
-// 模型目录：跨供应商看所有已添加模型，按大类折叠；点一行回到那家供应商的模型页。
-function ModelCatalogPage({vendors,onBack,onOpenVendor}:{
-  vendors:Vendor[]; onBack:()=>void; onOpenVendor:(vendorId:string)=>void
-}) {
-  const [query,setQuery]=useState('')
-  const [closed,setClosed]=useState<Record<string,boolean>>({})
-  type Entry={vendorId:string;vendorName:string;modelId:string;name:string;spec:ReturnType<typeof specForModel>}
-  const entries:Entry[]=vendors.filter(v=>v.enabled!==false).flatMap(v=>v.models.filter(m=>m.selected).map(m=>({
-    vendorId:v.id,vendorName:v.name,modelId:m.id,name:m.name||m.id,spec:specForModel(v,m.id),
-  })))
-  const q=query.trim().toLowerCase()
-  const filtered=entries.filter(e=>!q||[e.name,e.modelId,e.vendorName].some(x=>String(x||'').toLowerCase().includes(q)))
-  const groups=new Map<string,{label:string;items:Entry[]}>()
-  for(const e of filtered){
-    const fam=groupModels([e.modelId])[0]
-    const key=fam?fam.id:'other'
-    const g=groups.get(key)||{label:fam?fam.label:'其他',items:[]}
-    g.items.push(e);groups.set(key,g)
-  }
-  void onBack
-  return <section className="vendor-page">
-    <div className="vendor-card open">
-      <div className="vendor-page-meta"><span>{entries.length} 个模型</span></div>
-      <div className="vendor-card-body vendor-kelivo-model-page">
-        <div className="vendor-kelivo-search"><span aria-hidden="true"><IconSearch size={15}/></span><input aria-label="搜索模型目录" placeholder="搜索模型或供应商" value={query} onChange={e=>setQuery(e.target.value)}/>{!!query&&<button type="button" aria-label="清除搜索" onClick={()=>setQuery('')}><IconClose size={15}/></button>}</div>
-        <div className="vendor-kelivo-added">
-          {filtered.length===0&&<div className="vendor-kelivo-empty"><b>{entries.length?'没有匹配的模型':'还没有模型'}</b><small>{entries.length?'换个关键词试试':'到某家供应商的「模型」里添加'}</small></div>}
-          {[...groups.entries()].map(([key,g])=>{
-            const collapsed=closed[key]===true
-            return <div className="vendor-kelivo-added-group" key={key}>
-              <button type="button" className="vendor-kelivo-added-group-head" aria-expanded={!collapsed} onClick={()=>setClosed(v=>({...v,[key]:!collapsed}))}><span >{collapsed?<IconChevronRight size={13}/>:<IconChevronDown size={13}/>}</span><b>{g.label}</b><small>{g.items.length}</small></button>
-              {!collapsed&&g.items.map(e=>{
-                const brand=brandOf(e.modelId); const BrandIcon=brand.icon
-                return <div className="catalog-row" role="button" tabIndex={0} key={e.vendorId+':'+e.modelId}
-                  onClick={()=>onOpenVendor(e.vendorId)}
-                  onKeyDown={ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();onOpenVendor(e.vendorId)}}}>
-                  <span className={'vendor-model-brand '+brand.cls} aria-hidden="true"><BrandIcon size={14}/></span>
-                  <span className="catalog-main">
-                    <b>{e.spec.displayName||e.name}</b>
-                    <ModelChips spec={e.spec}/>
-                    <em className="catalog-vendor">{e.vendorName}</em>
-                  </span>
-                </div>})}
-            </div>
-          })}
-        </div>
-      </div>
-    </div>
-  </section>
-}
-
-// 默认模型：助手没单独选模型时的兜底。只列已经勾进池子的模型，按供应商分组。
-export function DefaultModelPage({profiles,vendors,defaultModelId,setDefaultModelId,onBack}:{
-  profiles:ModelProfile[]; vendors:Vendor[]; defaultModelId:string; setDefaultModelId:(v:string)=>void; onBack:()=>void
-}) {
-  const [query,setQuery]=useState('')
-  const [open,setOpen]=useState(false)
-  useEffect(()=>open?pushBackHandler(()=>{setOpen(false);return true}):undefined,[open])
-  const vendorName=new Map(vendors.map(v=>[v.id,v.name]))
-  const rows=profiles.filter(p=>{
-    const q=query.trim().toLowerCase()
-    if(!q)return true
-    return [p.name,p.model,vendorName.get(p.vendorId||'')||p.vendor||''].some(x=>String(x||'').toLowerCase().includes(q))
-  })
-  const groups=new Map<string,{name:string;items:ModelProfile[]}>()
-  for(const p of rows){
-    const id=p.vendorId||'manual'
-    const g=groups.get(id)||{name:vendorName.get(id)||p.vendor||'手动添加',items:[]}
-    g.items.push(p);groups.set(id,g)
-  }
-  const current=profiles.find(p=>p.id===defaultModelId)
-  void onBack
-  return <section className="vendor-center default-model-page">
-    <button type="button" className="qj-row" aria-label="选择默认聊天模型" onClick={()=>{setQuery('');setOpen(true)}}>
-      <span>默认聊天模型</span><small>{current?(current.name||current.model):'未设置'}</small><i><IconChevronRight size={15}/></i>
-    </button>
-    <p className="resource-hint">助手没有单独选模型时使用；助手自己选择的模型优先。</p>
-    {open&&<div className="vendor-kelivo-sheet-overlay" role="presentation" onClick={()=>setOpen(false)}>
-      <section className="vendor-kelivo-sheet" role="dialog" aria-modal="true" aria-label="选择默认聊天模型" onClick={event=>event.stopPropagation()}>
-        <div className="vendor-kelivo-sheet-grip" aria-hidden="true"/>
-        <div className="vendor-kelivo-search"><span aria-hidden="true"><IconSearch size={15}/></span><input aria-label="搜索默认模型" placeholder="搜索模型或供应商" value={query} onChange={e=>setQuery(e.target.value)}/>{!!query&&<button type="button" aria-label="清除搜索" onClick={()=>setQuery('')}><IconClose size={15}/></button>}</div>
-        <div className="vendor-kelivo-added vendor-kelivo-sheet-items">
-          {rows.length===0&&<div className="vendor-kelivo-empty"><b>还没有可用模型</b><small>到「供应商 → 模型」里勾选模型后再回来</small></div>}
-          {[...groups.entries()].map(([vendorId,group])=><div className="vendor-kelivo-added-group" key={vendorId}>
-            <div className="vendor-kelivo-added-group-head static"><b>{group.name}</b><small>{group.items.length}</small></div>
-            {group.items.map(p=>{
-              const on=p.id===defaultModelId
-              const vendor=vendors.find(v=>v.id===p.vendorId)
-              const spec=vendor?specForModel(vendor,p.model):null
-              const badges=spec?specBadges(spec):[]
-              return <div className={'vendor-kelivo-added-row'+(on?' selected':'')} key={p.id}>
-                <span className="vendor-kelivo-model-mark" aria-hidden="true">{p.name.slice(0,1).toUpperCase()}</span>
-                <button type="button" className="vendor-kelivo-model-label" aria-pressed={on} onClick={()=>{setDefaultModelId(p.id);setOpen(false)}}>
-                  <b>{p.name||p.model}</b>
-                  <span className="vendor-kelivo-badges">{badges.length?badges.map(b=><small key={b.id} className={'m-spec-badge '+b.tone}>{b.label}</small>):<small>{p.model}</small>}</span>
-                </button>
-                <button type="button" className={'default-model-pick'+(on?' on':'')} aria-label={on?'取消默认':'设为默认'} onClick={()=>{setDefaultModelId(p.id);setOpen(false)}}><span className="default-model-mark" aria-hidden="true">{on&&<IconCheck size={12}/>}</span></button>
-              </div>})}
-          </div>)}
-        </div>
-        <button type="button" disabled={!defaultModelId} onClick={()=>{setDefaultModelId('');setOpen(false)}}>清除默认模型</button>
-        <button type="button" className="vendor-kelivo-sheet-done" onClick={()=>setOpen(false)}>完成</button>
-      </section>
-    </div>}
-  </section>
-}
-
 // 模型能力测试：三项独立探活，结果给测试小卡片用。
 type CapKey = 'text' | 'image' | 'tool'
 type CapResult = { state: 'run' | 'ok' | 'fail'; note: string }
@@ -181,11 +74,10 @@ const CAP_ROWS: [CapKey, string][] = [['text', '文本'], ['image', '图片'], [
 // 1×1 透明 PNG，用来验证模型是否接受图片输入。
 const CAP_TINY_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 
-export function ProviderManagement({vendors,setVendors,setModelProfiles,section,onSection,modelProfiles,defaultModelId,setDefaultModelId,subscriptionPage,aggregatePage}:{
+export function ProviderManagement({vendors,setVendors,setModelProfiles,section,onSection,subscriptionPage,aggregatePage}:{
   vendors:Vendor[]; setVendors:React.Dispatch<React.SetStateAction<Vendor[]>>
   setModelProfiles:React.Dispatch<React.SetStateAction<ModelProfile[]>>
   section:string; onSection:(s:string)=>void
-  modelProfiles:ModelProfile[]; defaultModelId:string; setDefaultModelId:(v:string)=>void
   subscriptionPage?:ReactNode; aggregatePage?:ReactNode
 }) {
   // 列表 / 新增 / 某家详情各自是一个独立页面（section 驱动），不再在列表下面展开面板。
@@ -193,12 +85,8 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   const showSubscription=section==='vendor:subscription'
   const showAggregate=section==='vendor:aggregate'
   const showNew=section==='vendor:add'
-  const showDefault=section==='vendor:default'
-  const showCatalog=section==='vendor:catalog'
-  const showKeyManager=section.startsWith('vendor:keys:')
-  const activeId=showKeyManager?section.slice('vendor:keys:'.length):(section.startsWith('vendor:')&&!showNew&&!showChoice&&!showSubscription&&!showAggregate&&!showDefault&&!showCatalog?section.slice('vendor:'.length):'')
+  const activeId=section.startsWith('vendor:')&&!showNew&&!showChoice&&!showSubscription&&!showAggregate?section.slice('vendor:'.length):''
   const [tab,setTab]=useState<'config'|'model'>('config')
-  const detailOrigin=useRef('vendor')
   const subscriptionOrigin=useRef('vendor')
   const [,setPickerOpen]=useState(false)
   const [modelSheetOpen,setModelSheetOpen]=useState(false)
@@ -308,7 +196,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   const resetEditUI=()=>{setSpecTarget('');setAddedGroupOpen({});setSortMode(false);setSelectMode(false);setSelectedVendors([]);setGroupPrompt(false);setGroupDraft('');setCapTest(null);setPickerOpen(false);setModelSheetQuery('');setModelSheetOpen(false);setSheetGroupOpen({});setBatchIds([]);setModelSelectMode(false);setKeyDraftRole('backup');setListState({loading:false,error:''});setCustomModelOpen(false);setModelDraft('');setShowKey(false);setShowBackupKeys(false);setKeyDraft({label:'',value:''});setAddTab('openai');setNewKeyVisible(false);setNewEnabled(true);setNewResponseApi(false)}
   // 返回列表：清掉详情页的临时 UI 状态，页面由 section 决定。
   const backToList=()=>{resetEditUI();onSection('vendor')}
-  const openVendorPage=(id:string)=>{detailOrigin.current=showCatalog?'vendor:catalog':'vendor';setTab('config');resetEditUI();setShowBackupKeys((vendors.find(v=>v.id===id)?.keys.length||0)>1);onSection('vendor:'+id)}
+  const openVendorPage=(id:string)=>{setTab('config');resetEditUI();setShowBackupKeys((vendors.find(v=>v.id===id)?.keys.length||0)>1);onSection('vendor:'+id)}
   const addVendor=(e:FormEvent)=>{
     e.preventDefault()
     const gateway=addTab==='antigravity'
@@ -321,7 +209,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     const keys=[...(primaryValue?[{id:crypto.randomUUID(),label:'主号',value:primaryValue,role:'primary' as const}]:[]),
       ...(newMultiKey?newExtraKeys.filter(k=>keyValue(k.value)).map((k,i)=>({id:k.id,label:k.label.trim()||('备用 '+(i+1)),value:keyValue(k.value),role:'backup' as const})):[])]
     commit([...vendors,{id,name,endpoint,apiPath:gateway?'':newApiPath.trim(),modelsPath:'',builtin:false,enabled:newEnabled,group:'',avatar:'',providerType:addTab,apiProtocol:addTab==='claude'?'anthropic':addTab==='google'?'gemini':!gateway&&newResponseApi?'responses':'openai',responseApi:!gateway&&newResponseApi,promptCacheKey:false,keys,models:[],modelOverrides:{}}] as Vendor[])
-    detailOrigin.current='vendor';setTab('config');resetEditUI();setShowBackupKeys(newMultiKey)
+    setTab('config');resetEditUI();setShowBackupKeys(newMultiKey)
     setNewName('');setNewKey('');setNewMultiKey(false);setNewExtraKeys([]);setNewEndpoint('');setNewApiPath('');setNewEnabled(true);setNewResponseApi(false);setNewGatewayError('')
     onSection('vendor:'+id)
   }
@@ -436,15 +324,14 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     if(modelSelectMode){setBatchIds(ids=>ids.includes(id)?ids.filter(x=>x!==id):[...ids,id]);return}
     setSpecTarget(id)
   }
-  const isList=!showNew&&!showChoice&&!showSubscription&&!showAggregate&&!showDefault&&!showCatalog&&!showKeyManager&&!active
-  useEffect(()=>{
-    if ((!showNew&&!showChoice&&!showSubscription&&!showAggregate&&!showKeyManager&&!active)||modelSheetOpen||importOpen||specTarget||capTest||groupPrompt||customModelOpen||modelSelectMode||selectMode||sortMode) return
+  const isList=!showNew&&!showChoice&&!showSubscription&&!showAggregate&&!active
+  useLayoutEffect(()=>{
+    if ((!showNew&&!showChoice&&!showSubscription&&!showAggregate&&!active)||modelSheetOpen||importOpen||specTarget||capTest||groupPrompt||customModelOpen||modelSelectMode||selectMode||sortMode) return
     return pushBackHandler(()=>{
       if(showNew) onSection('vendor:choose')
       else if(showSubscription) onSection(subscriptionOrigin.current)
       else if(showAggregate) onSection('vendor')
-      else if(showKeyManager) onSection('vendor:'+activeId)
-      else if(active){resetEditUI();onSection(detailOrigin.current)}
+      else if(active){resetEditUI();onSection('vendor')}
       else backToList()
       return true
     })
@@ -463,7 +350,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   },[capTest,groupPrompt,customModelOpen,modelSelectMode,selectMode,sortMode])
   useEffect(()=>isList&&vendorSearchOpen?pushBackHandler(()=>{closeVendorSearch();return true}):undefined,[isList,vendorSearchOpen])
   const actionHost=document.getElementById('vendor-detail-top-actions')
-  const detailActions=active&&!showKeyManager?<div className="vendor-detail-top-actions">
+  const detailActions=active?<div className="vendor-detail-top-actions">
     <button type="button" aria-label={active.hidden?'取消隐藏供应商':'隐藏供应商'} title={active.hidden?'取消隐藏':'隐藏'} aria-pressed={active.hidden===true}
       onClick={()=>patch(active.id,x=>({...x,hidden:!x.hidden}))}>{active.hidden?<IconEyeOff size={16}/>:<IconEye size={16}/>}</button>
     <button type="button" aria-label="删除供应商" title="删除供应商" onClick={()=>void deleteVendor(active)}><IconTrash size={16}/></button>
@@ -565,46 +452,8 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     </div>}
     {showSubscription&&<section className="vendor-subscription-page">{subscriptionPage}</section>}
     {showAggregate&&<section className="vendor-aggregate-page">{aggregatePage}</section>}
-    {showCatalog&&<><ModelCatalogPage vendors={vendors} onBack={backToList} onOpenVendor={id=>{openVendorPage(id);setTab('model')}}/></>}
-
-    {showDefault&&<DefaultModelPage profiles={modelProfiles} vendors={vendors} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId} onBack={backToList}/>}
 
 
-    {showKeyManager&&active&&<section className="vendor-page vendor-key-manager-page">
-      <div className="vendor-page-meta"><span>{active.name}</span></div>
-      <div className="vendor-key-manager-stats">
-        <div><small>总计</small><b>{active.keys.length}</b></div>
-        <div><small>主号</small><b>{active.keys.filter(k=>k.role==='primary').length||(active.keys.length?1:0)}</b></div>
-        <div><small>备用</small><b>{active.keys.filter(k=>k.role==='backup').length}</b></div>
-      </div>
-      <div className="vendor-key-manager-list">
-        {active.keys.length===0?<div className="vendor-kelivo-empty"><b>还没有 API Key</b><small>添加后可设置主号与备用 Key</small></div>:active.keys.map((k,index)=><div className="vendor-key-manager-row" key={k.id}>
-          <div className="vendor-key-manager-row-head">
-            <span className={'vendor-key-role-pill '+(k.role==='primary'?'primary':'backup')}>{k.role==='primary'?'主号':'备用 '+(index+1)}</span>
-            <input aria-label="Key 备注名" value={k.label} onChange={e=>patch(active.id,v=>({...v,keys:v.keys.map(x=>x.id===k.id?{...x,label:e.target.value}:x)}))} placeholder="备注名"/>
-            <SoftSelect className="vendor-key-role" ariaLabel="Key 角色" value={k.role||'backup'} onChange={v=>setManagedKeyRole(k.id,v as 'primary'|'backup')} options={[{value:'backup',label:'备用'},{value:'primary',label:'主号'}]}/>
-          </div>
-          <div className="key-input-row vendor-managed-key-input">
-            <input aria-label={'API Key '+(index+1)} type="text" inputMode="text" style={{WebkitTextSecurity:showKey?'none':'disc'} as any} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={k.value} onChange={e=>patch(active.id,v=>({...v,keys:v.keys.map(x=>x.id===k.id?{...x,value:e.target.value}:x)}))} placeholder="API Key"/>
-            <button type="button" className="paste-key-btn key-eye-btn" aria-label={showKey?'隐藏 Key':'显示 Key'} onClick={()=>setShowKey(v=>!v)}>{showKey?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button>
-            <button type="button" className="vendor-managed-key-remove" aria-label="删除这把 Key" onClick={()=>void confirmDialog({title:'删除 API Key',message:'确定删除这把 Key？',confirmLabel:'删除',danger:true}).then(ok=>{if(ok)removeManagedKey(k.id)})}><IconClose size={15}/></button>
-          </div>
-        </div>)}
-      </div>
-      <form className="vendor-key-add-card" onSubmit={e=>{e.preventDefault();addBackupKey()}}>
-        <b>添加 Key</b>
-        <div className="vendor-key-add-meta">
-          <input aria-label="新 Key 备注名" value={keyDraft.label} onChange={e=>setKeyDraft(v=>({...v,label:e.target.value}))} placeholder="备注名"/>
-          <SoftSelect className="vendor-key-role" ariaLabel="新 Key 角色" value={keyDraftRole} onChange={v=>setKeyDraftRole(v as 'primary'|'backup')} options={[{value:'backup',label:'备用'},{value:'primary',label:'主号'}]}/>
-        </div>
-        <div className="key-input-row vendor-managed-key-input">
-          <input aria-label="新 API Key" type="text" inputMode="text" style={{WebkitTextSecurity:showKey?'none':'disc'} as any} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={keyDraft.value} onChange={e=>setKeyDraft(v=>({...v,value:e.target.value}))} placeholder="输入 API Key"/>
-          <button type="button" className="paste-key-btn key-eye-btn" aria-label={showKey?'隐藏 Key':'显示 Key'} onClick={()=>setShowKey(v=>!v)}>{showKey?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button>
-        </div>
-        <button type="submit" className="vendor-submit" disabled={!keyDraft.value.trim()}><IconPlus className="ui-icon-inline" size={14}/> 添加 Key</button>
-
-      </form>
-    </section>}
 
     {importOpen&&<div className="vendor-kelivo-sheet-overlay" role="presentation" onClick={()=>setImportOpen(false)}>
       <section className="vendor-kelivo-sheet vendor-import-sheet" role="dialog" aria-modal="true" aria-label="导入供应商" onClick={e=>e.stopPropagation()}>
@@ -678,7 +527,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
       </section>
     </div>}
 
-    {active&&!showKeyManager&&<section className="vendor-page">
+    {active&&<section className="vendor-page">
       {detailActions&&(actionHost?createPortal(detailActions,actionHost):detailActions)}
       <div className="vendor-card open" key={active.id}>
       <div className="vendor-tabs" role="tablist" aria-label="供应商设置">

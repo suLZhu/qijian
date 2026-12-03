@@ -429,7 +429,7 @@ export default function App() {
     return synthesizeConfiguredSpeech({vendors,text,voiceId:readAssistantVoiceId(assistantId),signal})
   }
   // 默认模型：助手没单独选模型时用它兜底，只存本机。
-  const [defaultModelId, setDefaultModelId] = useState<string>(() => String(read<unknown>(DEFAULT_MODEL_KEY, '') || ''))
+  const [defaultModelId] = useState<string>(() => String(read<unknown>(DEFAULT_MODEL_KEY, '') || ''))
   // 订阅账号含 API Key，只存本机；云端快照里永远不含这一项。
   const [subscriptions, setSubscriptions] = useState<SubscriptionAccount[]>(() => normalizeSubscriptions(read<unknown>(SUBSCRIPTION_STORAGE_KEY, [])))
   const [chatPool, setChatPool] = useState<ChatPool>(() => normalizePool(read<unknown>(CHAT_POOL_KEY, null)))
@@ -2788,7 +2788,7 @@ export default function App() {
       if(section==='工具看板') return <ToolDashboard key={target} person={target} personLabel={displayName(target)}/>
       if(section==='全局主题') return <ThemeSettings value={themePrefs} onChange={setThemePrefs}/>
       if(section==='助手主题') return <AssistantThemeSettings person={target} personAppearance={personAppearance} setPersonAppearance={setPersonAppearance} assets={customAssets}/>
-      if(section==='中转') return <ProviderManagement section={modelSettingsSection} onSection={setModelSettingsSection} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} modelProfiles={modelProfiles} defaultModelId={defaultModelId} setDefaultModelId={setDefaultModelId}
+      if(section==='中转') return <ProviderManagement section={modelSettingsSection} onSection={setModelSettingsSection} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles}
         subscriptionPage={<SubscriptionAccounts vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} subscriptions={subscriptions} setSubscriptions={setSubscriptions}/>}
         aggregatePage={<ModelAggregatePanel groups={routeState.aggregates} vendors={vendors}
           logicalModels={modelProfiles.map(p=>({id:logicalModelId(p.model),label:p.name||p.model}))}
@@ -2875,7 +2875,7 @@ function ApiSetupScreen({ onSubmit }: { onSubmit: (raw: string) => Promise<strin
     </label>
     {error&&<p className="login-error">{error}</p>}
     <button className="login-submit" type="submit" disabled={busy||!draft.trim()}>{busy?'正在连接……':'保存并继续'}</button>
-    <small>地址来自电脑运行 npm start 后打印的卡片；手机需与电脑在同一 Wi-Fi。之后可在 设置 → 开发者 中修改。</small>
+    <small>地址来自电脑运行 npm start 后打印的卡片；手机需与电脑在同一 Wi-Fi。之后可在「设置 → 数据与连接」中修改。</small>
   </form></main>
 }
 
@@ -3238,7 +3238,7 @@ export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setCh
   </div>
 }
 
-// 聊天页齿轮：直接打开「世界书 / MCP」两栏设置（不再跳到模型那一页）。
+// 聊天工具或设置：直接打开「世界书 / MCP」两栏设置（不再跳到模型那一页）。
 function ResourceLibrary({ initialTab, only, tabs, people, worldEntries, setWorldEntries, modelProfiles, setModelProfiles, bindings, setBindings, displayName, mcp }: {
   initialTab?: 'model'|'world'|'mcp'; only?: 'model'|'world'|'mcp'; people: Person[]
   // 只显示指定几个 tab（世界书 / MCP 合并页只留 world + mcp，不重复暴露模型预设）。

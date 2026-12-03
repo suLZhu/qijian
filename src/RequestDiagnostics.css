@@ -18,3 +18,15 @@
 }
 .request-diagnostic-recalls[open]>summary .request-diagnostic-recall-arrow {transform:rotate(180deg)}
 .request-diagnostic-recall-list {padding-inline-start:var(--space-2)}
+
+.request-diagnostics .compact-section-head > button {
+  display:grid;
+  place-items:center;
+  inline-size:var(--ui-control-height,34px);
+  block-size:var(--ui-control-height,34px);
+  padding:0;
+  border:0;
+  border-radius:var(--radius-control);
+  background:var(--transparent);
+  color:var(--text-primary);
+}
