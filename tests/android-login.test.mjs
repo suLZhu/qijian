@@ -445,3 +445,28 @@ test('服务器 Gemini 原生目录与聊天使用直连请求',async t=>{
  const chat=await fetch(BASE+'/api/chat',{method:'POST',signal:AbortSignal.timeout(5000),headers,body:JSON.stringify({endpoint,apiKey:'fake',providerProtocol:'gemini',timeEnabled:false,body:{model:'gemini-test',messages:[{role:'user',content:'你好'}],stream:true}})})
  assert.equal(chat.status,200);assert.match(await chat.text(),/Gemini 可用/);assert.ok(requests.every(x=>x.key==='fake'));assert.match(requests[1].url,/streamGenerateContent/);assert.equal(requests[1].body.contents[0].parts[0].text,'你好')
 })
+
+test('真 HTTP：跨源记忆编辑可预检，并按助手拒绝串改', async () => {
+  const preflight=await fetch(BASE+'/api/memory/records/test',{method:'OPTIONS',headers:{Origin:WEBVIEW_ORIGIN,'Access-Control-Request-Method':'PATCH','Access-Control-Request-Headers':'authorization,content-type'}})
+  assert.equal(preflight.status,204)
+  assert.match(preflight.headers.get('Access-Control-Allow-Methods'),/\bPATCH\b/)
+  const authenticated=await fetch(BASE+'/api/login',{method:'POST',headers:{Origin:WEBVIEW_ORIGIN,'Content-Type':'application/json'},body:JSON.stringify({password:PW})})
+  const {token}=await authenticated.json()
+  assert.ok(token)
+  const headers={Origin:WEBVIEW_ORIGIN,Authorization:'Bearer '+token,'Content-Type':'application/json'}
+  const person='assistant-yanweixi'
+  const created=await fetch(BASE+'/api/memory/records',{method:'POST',headers,body:JSON.stringify({person,title:'远程旧记忆标题',content:'编辑前保留',sourceConversationId:'source-7',sourceMessageIds:['message-7']})})
+  assert.equal(created.status,201)
+  const {record}=await created.json()
+  const url=BASE+'/api/memory/records/'+record.id
+  const edit=(owner,title)=>fetch(url,{method:'PATCH',headers,body:JSON.stringify({person:owner,title})})
+  assert.equal((await edit('assistant-yanshuo','不可串改')).status,404)
+  const saved=await edit(person,'远程新记忆标题')
+  assert.equal(saved.status,200)
+  assert.equal(saved.headers.get('Access-Control-Allow-Origin'),WEBVIEW_ORIGIN)
+  const {record:updated}=await saved.json()
+  assert.equal(updated.title,'远程新记忆标题')
+  assert.equal(updated.sourceConversationId,'source-7')
+  assert.equal(updated.sourceMessageIds[0],'message-7')
+  assert.equal(updated.history[0].state.title,'远程旧记忆标题')
+})

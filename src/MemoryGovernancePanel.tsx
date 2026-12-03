@@ -3,11 +3,11 @@ import { MemorySourceDetails } from './MemorySourceDetails'
 import type { MemorySourceConversation } from './memorySource.mjs'
 import { isLocalMode } from './apiBase.mjs'
 // 记忆治理面板：助手提议的记忆先进候选区，用户确认后才生效；拒绝会留墓碑，
-// 同样的内容不会再被提议。工具调用看板和「记忆面板」共用这一份实现。
+// 同样的内容不会再被提议。设置里的记忆管理是唯一治理入口。
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { SoftSelect } from './SoftSelect'
 import {
-  useMemoryRecords, transitionMemoryRecord, createMemoryRecord, pinMemoryRecord, changeMemoryTrash,
+  useMemoryRecords, transitionMemoryRecord, createMemoryRecord, pinMemoryRecord, changeMemoryTrash, updateMemoryRecord,
   LIFECYCLE_LABEL, SCOPE_LABEL, type MemoryLifecycle, type MemoryRecord,
 } from './memoryGovernance'
 import { IconChevronRight, IconMore, IconRefresh, IconShare } from './icons'
@@ -97,8 +97,31 @@ function MemoryActionMenu({ title, actions, busy }: { title: string; actions: Me
   </div>
 }
 
-function MemoryRecordRow({ record, busy, actions, renderDetails }: {
-  record: MemoryRecord; busy: boolean; actions: MemoryAction[]; renderDetails: () => ReactNode
+type MemoryDraft = Pick<MemoryRecord, 'title' | 'content' | 'keywords' | 'category'>
+
+function MemoryRecordForm({ draft, onChange, onSubmit, onCancel, busy, error }: {
+  draft: MemoryDraft; onChange: (draft: MemoryDraft) => void;
+  onSubmit: (event: React.FormEvent) => void; onCancel?: () => void; busy: boolean; error?: string
+}) {
+  const titleInput = useRef<HTMLInputElement>(null)
+  const editing = !!onCancel
+  useEffect(() => { if (editing) titleInput.current?.focus() }, [editing])
+  const categories = CATEGORIES.includes(draft.category) ? CATEGORIES : [...CATEGORIES, draft.category]
+  return <form className="memory-record-form" aria-label={editing ? '编辑记忆' : '新增记忆'} onSubmit={onSubmit}>
+    <input ref={titleInput} required maxLength={160} value={draft.title} disabled={busy} onChange={e => onChange({ ...draft, title: e.target.value })} placeholder="记忆标题" aria-label="记忆标题" />
+    <textarea required rows={2} maxLength={4000} value={draft.content} disabled={busy} onChange={e => onChange({ ...draft, content: e.target.value })} placeholder="记忆内容" aria-label="记忆内容" />
+    <input maxLength={500} value={draft.keywords} disabled={busy} onChange={e => onChange({ ...draft, keywords: e.target.value })} placeholder="召回关键词，逗号分隔" aria-label="召回关键词" />
+    {error && <p className="tool-dash-error" role="alert">{error}</p>}
+    <div className="memory-record-form-actions">
+      <SoftSelect ariaLabel="分类" value={draft.category} disabled={busy} onChange={value => onChange({ ...draft, category: value })} options={categories.map(category => ({ value: category, label: category }))}/>
+      {onCancel && <button type="button" disabled={busy} onClick={onCancel}>取消</button>}
+      <button type="submit" disabled={busy || !draft.title.trim() || !draft.content.trim()}>{busy ? '保存中…' : '保存记忆'}</button>
+    </div>
+  </form>
+}
+
+function MemoryRecordRow({ record, busy, actions, renderDetails, editor }: {
+  record: MemoryRecord; busy: boolean; actions: MemoryAction[]; renderDetails: () => ReactNode; editor?: ReactNode
 }) {
   const [expanded, setExpanded] = useState(false)
   const title = record.title || '未命名记忆'
@@ -123,18 +146,18 @@ function MemoryRecordRow({ record, busy, actions, renderDetails }: {
       </div>}
     </details>
     {actions.length > 0 && <MemoryActionMenu title={title} actions={actions} busy={busy}/>}
+    {editor}
   </li>
 }
 
-export function MemoryGovernancePanel({ person, onJumpToSource, hint, onTidy, sourceConversations, autoRules }: {
+export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceConversations, autoRules }: {
   person: string
   onJumpToSource?: (conversationId: string, messageId?: string) => void
-  hint?: string
   autoRules?: ReactNode
   sourceConversations?: MemorySourceConversation[]
   onTidy?: (records: MemoryRecord[]) => Promise<{ created: number; archived: number; scanned: number }>
 }) {
-  const { records, error, refresh } = useMemoryRecords(person)
+  const { records, error, loading, refresh } = useMemoryRecords(person)
   const [filter, setFilter] = useState<'全部' | 'trash' | MemoryLifecycle>('全部')
   const [emotion, setEmotion] = useState<EmotionTag | ''>('')
   const [busy, setBusy] = useState('')
@@ -143,6 +166,27 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, onTidy, so
   const [notice, setNotice] = useState('')
   const [draft, setDraft] = useState({ title: '', content: '', keywords: '', category: '其他' })
   const [creating, setCreating] = useState(false)
+  const [editing, setEditing] = useState<{ record: MemoryRecord; draft: MemoryDraft } | null>(null)
+  const [editError, setEditError] = useState('')
+  const closeEditor = () => { setEditing(null); setEditError('') }
+  useEffect(() => {
+    if (!editing || busy) return
+    return pushBackHandler(() => { setEditing(null); setEditError(''); return true })
+  }, [editing?.record.id, busy])
+  async function saveEdit(event: React.FormEvent) {
+    event.preventDefault()
+    if (!editing || busy || !editing.draft.title.trim() || !editing.draft.content.trim()) return
+    setBusy(editing.record.id)
+    setEditError('')
+    setNotice('')
+    try {
+      await updateMemoryRecord(editing.record, editing.draft)
+      await refresh()
+      closeEditor()
+      setNotice('记忆已更新。')
+    } catch (error) { setEditError(error instanceof Error ? error.message : '更新记忆失败') }
+    finally { setBusy('') }
+  }
   async function transition(record: MemoryRecord, lifecycle: MemoryLifecycle): Promise<boolean> {
     if (busy) return false
     setBusy(record.id + ':' + lifecycle)
@@ -178,15 +222,13 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, onTidy, so
     finally { setBusy('') }
   }
 
-  function sourceDetails(record: MemoryRecord, includeActions = true) {
+  function sourceDetails(record: MemoryRecord) {
     return <>
       {record.activityTier && <small className="tool-dash-note">{record.activityTier === 'pinned' ? '常驻' : record.activityTier === 'hot' ? '活跃' : '归档'} · 唤醒 {record.wakeCount || 0} 次</small>}
       {sourceConversations && <MemorySourceDetails key={record.id} record={record} person={person} conversations={sourceConversations}/>}
       {!!record.history?.length && <details><summary>历史轨迹（{record.history.length}）</summary>
         <ol>{record.history.map((revision,index)=><li key={index}><time>{formatWhen(revision.changedAt)}</time> {revision.state.title} · {revision.state.summary}</li>)}</ol>
       </details>}
-      {includeActions && isLocalMode() && !record.deletedAt && <button type="button" className="tool-dash-chip" disabled={!!busy} onClick={()=>void trash(record,'trash')}>移到回收站</button>}
-      {includeActions && isLocalMode() && !record.deletedAt && record.lifecycle === 'active' && <button type="button" className="tool-dash-chip" disabled={!!busy} onClick={() => void togglePin(record)}>{record.activityTier === 'pinned' ? '取消常驻' : '设为常驻'}</button>}
     </>
   }
 
@@ -207,6 +249,11 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, onTidy, so
     if (record.lifecycle === 'candidate' || record.lifecycle === 'active') {
       actions.push({ label: '拒绝', danger: true, run: () => void transition(record, 'rejected') })
     }
+    actions.push({ label: '编辑', run: () => {
+      const {title,content,keywords,category} = record
+      setEditing({record,draft:{title,content,keywords,category:category || '其他'}})
+      setEditError('')
+    } })
     if (isLocalMode()) actions.push({ label: '移到回收站', danger: true, run: () => void trash(record, 'trash') })
     return actions
   }
@@ -244,6 +291,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, onTidy, so
     { key: 'archived', text: '已归档' }, { key: 'rejected', text: '已拒绝' },
   ]
   if (isLocalMode()) statusOptions.push({key:'trash',text:'回收站'})
+  const candidateCount = records.filter(record => !record.deletedAt && record.lifecycle === 'candidate').length
   const emotionEnabled = filter !== 'trash'
   const visible = records.filter(record => {
     if (filter === 'trash') return !!record.deletedAt
@@ -251,52 +299,49 @@ export function MemoryGovernancePanel({ person, onJumpToSource, hint, onTidy, so
     return !emotionEnabled || !emotion || record.emotion?.primaryEmotion === emotion || record.emotion?.secondaryEmotion === emotion
   })
 
-  return <section className="tool-dash-memory" aria-label="记忆治理">
-    <header className="tool-dash-runs-head">
-      <div><b>记忆治理</b><small>{hint || '助手提议的记忆默认进入候选区。'}</small></div>
-      <div className="tool-dash-runs-actions">
-        {onTidy && records.length > 0 && <button type="button" className="tool-dash-refresh" disabled={tidying || !!busy} onClick={() => void tidy()}>{tidying ? '整理中…' : 'AI 整理'}</button>}
-        <button type="button" className="tool-dash-refresh" aria-label="刷新记忆治理" onClick={() => void refresh()}><IconRefresh size={14}/></button>
+  return <section className="memory-governance" aria-label="记忆治理">
+    <header className="memory-record-toolbar">
+      <b>记忆记录</b>
+      <div className="memory-record-tools">
+        {onTidy && records.some(record => !record.deletedAt) && <button type="button" className="memory-record-tidy" disabled={tidying || !!busy} onClick={() => void tidy()}>{tidying ? '整理中…' : 'AI 整理'}</button>}
+        <button type="button" className="memory-record-refresh" aria-label="刷新记忆记录" onClick={() => void refresh()}><IconRefresh size={14}/></button>
       </div>
     </header>
-    {autoRules}
     {error && <p className="tool-dash-error" role="alert">{error}</p>}
     {actionError && <p className="tool-dash-error" role="alert">{actionError}</p>}
     {notice && <p className="tool-dash-note" role="status">{notice}</p>}
-    <div className="tool-dash-chip-row" role="group" aria-label="记忆状态筛选">
-      {statusOptions.map(option => <button type="button" key={option.key}
-        className={'tool-dash-chip' + (filter === option.key ? ' active' : '')}
-        aria-pressed={filter === option.key} onClick={() => setFilter(option.key)}>{option.text}</button>)}
-    </div>
-    {emotionEnabled && <div className="memory-record-filters">
-      <b>记忆长河</b>
-      <div className="memory-record-emotion">
-        <span>情绪：</span>
-        <SoftSelect className="memory-record-emotion-select" ariaLabel="记忆情绪筛选" value={emotion} options={emotionOptions}
-          onChange={value => setEmotion(value as EmotionTag | '')}/>
+    <div className="memory-record-filters" role="group" aria-label="记忆筛选">
+      <div className="memory-record-filter">
+        <span>状态</span>
+        <SoftSelect ariaLabel="记忆状态筛选" value={filter} options={statusOptions.map(option => ({
+          value: option.key,
+          label: option.key === 'candidate' && candidateCount ? `候选 (${candidateCount})` : option.text,
+        }))} onChange={value => { closeEditor(); setFilter(value as typeof filter) }}/>
       </div>
-    </div>}
-    {records.length === 0
+      {emotionEnabled && <div className="memory-record-filter memory-record-emotion">
+        <span>情绪</span>
+        <SoftSelect className="memory-record-emotion-select" ariaLabel="记忆情绪筛选" value={emotion} options={emotionOptions}
+          onChange={value => { closeEditor(); setEmotion(value as EmotionTag | '') }}/>
+      </div>}
+    </div>
+    {loading && !records.length ? <p className="tool-dash-note" role="status">正在读取记忆…</p>
+      : records.length === 0
       ? <p className="tool-dash-note">还没有记忆记录。</p>
       : visible.length === 0
-      ? <p className="tool-dash-note">这个筛选下还没有记忆。</p>
+      ? <p className="tool-dash-note memory-view-empty">这个筛选下还没有记忆。</p>
       : <ul className="memory-record-list">{visible.map(record =>
-        <MemoryRecordRow key={person + ':' + record.id} record={record} busy={!!busy} actions={recordActions(record)} renderDetails={() => <>
-          {sourceDetails(record, false)}
+        <MemoryRecordRow key={person + ':' + record.id} record={record} busy={!!busy} actions={recordActions(record)}
+          editor={editing?.record.id === record.id && <MemoryRecordForm draft={editing.draft}
+            onChange={draft => setEditing({ ...editing, draft })} onSubmit={saveEdit} onCancel={closeEditor} busy={!!busy} error={editError}/>}
+          renderDetails={() => <>
+          {sourceDetails(record)}
           {!record.deletedAt && record.sourceConversationId && onJumpToSource && <button type="button" className="tool-dash-jump"
             onClick={() => onJumpToSource(record.sourceConversationId, record.sourceMessageIds?.[0])}>跳回来源会话 <IconShare className="ui-icon-inline" size={13}/></button>}
         </>}/>)}</ul>}
     <details className="memory-create-fold">
       <summary>手动新增记忆（直接生效）</summary>
-    <form className="tool-dash-memory-create" onSubmit={e => void create(e)}>
-      <input required maxLength={120} value={draft.title} onChange={e => setDraft(old => ({ ...old, title: e.target.value }))} placeholder="输入记忆标题" aria-label="记忆标题" />
-      <textarea required rows={2} maxLength={4000} value={draft.content} onChange={e => setDraft(old => ({ ...old, content: e.target.value }))} placeholder="输入记忆内容" aria-label="记忆内容" />
-      <div className="tool-dash-memory-create-row">
-        <input value={draft.keywords} onChange={e => setDraft(old => ({ ...old, keywords: e.target.value }))} placeholder="召回关键词，逗号分隔" aria-label="召回关键词" />
-        <SoftSelect ariaLabel="分类" value={draft.category} onChange={value => setDraft(old => ({ ...old, category: value }))} options={CATEGORIES.map(category => ({ value: category, label: category }))}/>
-        <button type="submit" disabled={creating || !draft.title.trim() || !draft.content.trim()}>{creating ? '保存中…' : '保存记忆'}</button>
-      </div>
-    </form>
+      <MemoryRecordForm draft={draft} onChange={setDraft} onSubmit={create} busy={creating}/>
     </details>
+    {autoRules}
   </section>
 }

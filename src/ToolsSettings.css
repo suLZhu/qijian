@@ -1,0 +1,16 @@
+.qj-autonomy-settings{display:grid;gap:var(--space-3);min-inline-size:0;color:var(--text-primary)}
+.qj-autonomy-group{min-inline-size:0;margin:0}
+.qj-autonomy-group h3{margin:0;padding:var(--space-1) 0;color:var(--text-secondary);font-size:var(--type-caption)}
+.qj-autonomy-row{display:flex;align-items:center;gap:var(--space-2);min-inline-size:0;min-block-size:calc(var(--space-6) + var(--space-4));padding:var(--space-1) 0;border:0;border-block-end:var(--border-width) var(--border-style) var(--divider-color);background:var(--transparent);color:var(--text-primary);font-size:var(--type-item)}
+.qj-autonomy-row>span:not(.ui-icon-image){flex:1;min-inline-size:0;text-align:start}
+.qj-autonomy-row .soft-select{min-inline-size:calc(var(--space-6)*3);max-inline-size:48%}
+.qj-autonomy-entry{inline-size:100%;border-radius:var(--radius-none)}
+.qj-autonomy-entry>.ui-icon-image:last-child{color:var(--text-secondary)}
+.qj-autonomy-entry:focus-visible,.qj-autonomy-reserved-action:focus-visible{outline:var(--border-width) var(--border-style) var(--accent-color)}
+.qj-autonomy-reserved{min-inline-size:0;color:var(--text-primary)}
+.qj-autonomy-reserved p{margin:0 0 var(--space-2);color:var(--text-secondary);font-size:var(--type-caption)}
+.qj-autonomy-reserved-action{background:var(--bg-surface);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control);min-block-size:calc(var(--space-6) + var(--space-2));padding:0 var(--space-2);color:var(--text-primary)}
+.qj-autonomy-existing{margin-block-start:var(--space-3);border-block-start:var(--border-width) var(--border-style) var(--divider-color)}
+.qj-settings-page .qj-autonomy-tasks .task-manager{padding:0;border:0;background:var(--transparent);box-shadow:var(--shadow-none)}
+.qj-autonomy-tasks .task-manager .compact-section-head{padding-block:var(--space-1)}
+.qj-autonomy-tasks .task-manager .scheduled-task{margin:0;padding-block:var(--space-2);border:0;border-block-end:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-none);box-shadow:var(--shadow-none)}

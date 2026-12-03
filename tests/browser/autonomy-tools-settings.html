@@ -1,0 +1,36 @@
+<!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+const q=s=>document.querySelector(s),pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function until(fn,label){for(let i=0;i<85;i++){const v=fn();if(v)return v;await pause(35)}throw Error(label)}
+const hit=async(selector,text)=>(await until(()=>[...document.querySelectorAll(selector)].find(e=>e.textContent.trim()===text),'缺少 '+text)).click()
+const back=()=>q('.qj-topbar button[aria-label="返回"]').click()
+try{
+ const root=createRoot(q('#app'));root.render(React.createElement(App))
+ await hit('.qj-bottom button','设置')
+ const home=[...document.querySelectorAll('.qj-row span')].map(e=>e.textContent)
+ if(home.filter(x=>x==='自主与工具').length!==1||home.includes('工具与扩展')||home.includes('主动任务'))throw Error('仍有重复设置入口')
+ await hit('.qj-row span','自主与工具')
+ const flag=await until(()=>q('.qj-autonomy-settings input[aria-label="工具调用"]'),'工具开关缺失')
+ const before=flag.checked;flag.click()
+ await until(()=>JSON.parse(localStorage.getItem('ai-home.chatDisplay')||'{}').toolsEnabled===!before,'开关未写入现有设置')
+ q('[aria-label="最大调用轮数"]').click()
+ await hit('[role=option]','5 轮')
+ await until(()=>JSON.parse(localStorage.getItem('ai-home.chatDisplay')).toolRoundLimit===5,'最大轮数未写入现有设置')
+ await hit('.qj-autonomy-entry','定时任务')
+ await until(()=>q('.qj-topbar')?.textContent.includes('定时任务')&&q('.task-manager'),'定时任务页未加载')
+ if(!q('.qj-topbar [aria-label="切换助手"]'))throw Error('定时助手切换未使用顶栏')
+ back();await until(()=>q('.qj-autonomy-settings'),'未返回自主与工具')
+ await hit('.qj-autonomy-entry','自主生活')
+ await until(()=>q('.qj-autonomy-reserved[aria-label="自主生活"]'),'自主生活预留页未出现')
+ if(q('.qj-autonomy-existing')||q('input[aria-label="自主唤醒"]'))throw Error('进入预留页即加载现有自动功能')
+ back();await hit('.qj-autonomy-entry','应用锁')
+ await until(()=>q('.qj-autonomy-reserved[aria-label="应用锁"]'),'应用锁预留页未保留')
+ if(q('.app-lock-pin')||q('input[type=password]'))throw Error('此版本不应默认展开原生应用锁')
+ back();await until(()=>q('.qj-autonomy-settings'),'应用锁未返回入口')
+ back();await until(()=>q('.qj-settings-group'),'外层返回失败')
+ q('#result').textContent='PASS';root.unmount()
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>

@@ -1,0 +1,64 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {SkillWorkbench} from '/src/SkillWorkbench.tsx'
+import {enabledSkillsBlock,loadSkills} from '/src/skills.mjs'
+import '/src/index.css'
+import '/src/base-ui.css'
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+const q=s=>document.querySelector(s)
+const button=(s,text)=>[...document.querySelectorAll(s)].find(el=>el.textContent.trim()===text)
+const until=async(fn,error)=>{for(let i=0;i<80;i++){const value=fn();if(value)return value;await wait(30)}throw Error(error)}
+const setText=(element,value)=>{
+ const proto=element.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype
+ Object.getOwnPropertyDescriptor(proto,'value').set.call(element,value)
+ element.dispatchEvent(new Event('input',{bubbles:true}))
+}
+const root=createRoot(q('#app'))
+try{
+ localStorage.clear()
+ localStorage.setItem('ai-home.skills.b',JSON.stringify([{id:'b-only',name:'独享技能',description:'',instructions:'助手乙可见',enabled:true}]))
+ root.render(React.createElement(AppLayout,{assistants:[{id:'a',name:'甲'},{id:'b',name:'乙'}],person:'a',
+  renderSettings:(section,target)=>section==='SKILL'?React.createElement(SkillWorkbench,{key:target,person:target}):null}))
+ ;(await until(()=>button('.qj-bottom button','设置'),'设置入口缺失')).click()
+ ;(await until(()=>button('.qj-row span','世界书与 MCP'),'世界书与 MCP 入口缺失')).click()
+ ;(await until(()=>button('.qj-settings-tabs button','SKILL'),'SKILL 入口缺失')).click()
+ const toolbar=await until(()=>q('.skill-toolbar'),'没有紧凑工具条')
+ const controls=[...toolbar.querySelectorAll('input[type=search],button')].map(el=>el.getBoundingClientRect())
+ if(controls.length!==3||Math.max(...controls.map(rect=>rect.bottom))-Math.min(...controls.map(rect=>rect.top))>38)throw Error('搜索和操作没有排在一行')
+ const switcher=q('.qj-topbar button[aria-label="切换助手"]')
+ if(!switcher||q('.qj-settings-page [aria-label="选择助手"]'))throw Error('助手未统一在顶栏切换')
+ q('button[aria-label="新增技能"]').click()
+ const editor=await until(()=>q('.skill-editor'),'没有新增表单')
+ setText(editor.querySelectorAll('input')[0],'散步提醒')
+ setText(editor.querySelector('textarea'),'出门前查看天气。')
+ ;(await until(()=>button('.skill-editor button:not([disabled])','保存技能'),'无法保存技能')).click()
+ const row=await until(()=>q('.skill-record'),'新增技能未显示')
+ if(row.open||row.querySelector('summary').getBoundingClientRect().height>44)throw Error('列表默认展开或过高')
+ row.querySelector('summary').click()
+ await until(()=>row.open,'未展开技能')
+ ;(await until(()=>button('.skill-record-detail button','停用'),'找不到停用')).click()
+ await until(()=>loadSkills('a')[0]?.enabled===false,'停用未保存')
+ if(enabledSkillsBlock(loadSkills('a')))throw Error('停用技能仍会注入')
+ ;(await until(()=>button('.skill-record-detail button','编辑'),'找不到编辑')).click()
+ setText(await until(()=>q('.skill-editor textarea'),'编辑表单未打开'),'编辑过的规则。')
+ ;(await until(()=>button('.skill-editor button','保存修改'),'无法保存编辑')).click()
+ await until(()=>loadSkills('a')[0]?.instructions==='编辑过的规则。','编辑未保存')
+ if(loadSkills('a')[0].enabled!==false)throw Error('编辑意外启用了技能')
+ const file=q('.skill-toolbar input[type=file]'), files=new DataTransfer()
+ files.items.add(new File(['---\nname: 旅行日志\ndescription: 整理行程\n---\n归纳今天的路线。'],'SKILL.md',{type:'text/markdown'}))
+ file.files=files.files
+ file.dispatchEvent(new Event('change',{bubbles:true}))
+ await until(()=>loadSkills('a').length===2,'导入未保存')
+ if(!enabledSkillsBlock(loadSkills('a')).includes('归纳今天的路线。'))throw Error('导入技能未按既有逻辑启用')
+ setText(q('.skill-search input'),'散步')
+ await until(()=>document.querySelectorAll('.skill-record').length===1,'搜索没有过滤')
+ switcher.click()
+ await until(()=>q('.skill-record summary')?.textContent.includes('独享技能'),'未加载另一助手的技能列表')
+ if(q('.skill-workbench').textContent.includes('散步提醒')||loadSkills('b').length!==1||loadSkills('a').length!==2)throw Error('技能串助手')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount()}
+</script></body></html>

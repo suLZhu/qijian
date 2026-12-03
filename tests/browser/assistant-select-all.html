@@ -9,11 +9,11 @@ function Demo(){return React.createElement(AppLayout,{assistants:people.map(id=>
 try{
  const root=createRoot(q('#app'));root.render(React.createElement(Demo));await wait(200)
  q('[aria-label="主要导航"] button:last-child').click();await wait(80)
- for(const [section,tab] of [['模型功能','听觉'],['世界书与 MCP','SKILL'],['主动任务','定时任务'],['主动任务','自主生活'],['外观与主题','助手主题'],['记忆管理','记忆管理'],['诊断与维护','工具看板'],['AI 用量账本','AI 用量账本']]){
+ for(const [section,tab] of [['模型功能','听觉'],['世界书与 MCP','SKILL'],['自主与工具','定时任务'],['自主与工具','自主生活'],['外观与主题','助手主题'],['记忆管理','记忆管理'],['诊断与维护','工具看板'],['AI 用量账本','AI 用量账本']]){
   find('.qj-row span',section).click();await wait(120)
-  const tabButton=find('.qj-settings-tabs button',tab)
+  const tabButton=section==='自主与工具'?find('.qj-autonomy-entry',tab):find('.qj-settings-tabs button',tab)
   if(tabButton){tabButton.click();await wait(100)}
-  const topbar=['听觉','AI 用量账本'].includes(tab)
+  const topbar=['听觉','SKILL','记忆管理','定时任务','自主生活','AI 用量账本'].includes(tab)
   let target='b'
   if(topbar){
    const switchButton=q('.qj-topbar [aria-label="切换助手"]')
@@ -30,9 +30,11 @@ try{
    opts.find(o=>o.textContent.includes(names[target])).click();await wait(70)
    if(!sel.textContent.includes(names[target]))throw Error(section+'/'+tab+' 未切换')
   }
+  if(tab==='自主生活'){find('.qj-autonomy-reserved-action','查看已有设置').click();await wait(70)}
   if(tab==='AI 用量账本'&&!q('.qj-usage-recent b')?.textContent.includes(models[target]))throw Error('账本未显示当前助手模型')
   if(tab!=='AI 用量账本'&&!q('[data-person="'+target+'"]'))throw Error(section+'/'+tab+' 内容未随助手切换')
   q('.qj-topbar [aria-label="返回"]').click();await wait(80)
+  if(section==='自主与工具'){q('.qj-topbar [aria-label="返回"]').click();await wait(80)}
  }
  q('#result').textContent='PASS';root.unmount()
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}

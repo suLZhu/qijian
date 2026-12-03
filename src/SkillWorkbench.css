@@ -1,0 +1,21 @@
+.skill-workbench{min-width:0;color:var(--text-primary);background:var(--bg-surface)}
+.skill-toolbar{display:flex;align-items:center;gap:6px;padding:4px 0 6px}
+.skill-search{display:flex;align-items:center;gap:4px;flex:1;min-width:0;color:var(--text-secondary)}
+.skill-search>input{flex:1;min-width:0;width:100%;height:32px;box-sizing:border-box;border:1px solid var(--divider-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);padding:3px 8px}
+.skill-toolbar>button,.skill-actions>button{display:inline-grid;place-items:center;min-height:32px;min-width:32px;padding:3px 8px;background:var(--bg-surface);color:var(--text-primary);border:1px solid var(--divider-color);border-radius:var(--radius-control);font-size:var(--type-caption)}
+.skill-toolbar>button{flex:none;width:32px;padding:0}
+.skill-actions>button:disabled{opacity:.55}
+.skill-list{min-width:0}
+.skill-record{border-block-end:1px solid var(--divider-color)}
+.skill-record>summary{display:flex;align-items:center;gap:8px;min-height:38px;padding:4px 0;list-style:none;cursor:pointer}
+.skill-record>summary::-webkit-details-marker{display:none}
+.skill-record>summary b{flex:1;min-width:0;overflow-wrap:anywhere;font-size:var(--type-body);font-weight:500}
+.skill-record>summary small,.skill-record-detail small,.skill-note{font-size:var(--type-caption);color:var(--text-secondary)}
+.skill-record>summary::after{content:"";width:5px;height:5px;border:solid var(--text-secondary);border-width:0 1px 1px 0;transform:rotate(45deg);margin:0 4px}
+.skill-record[open]>summary::after{transform:rotate(225deg)}
+.skill-record-detail{padding:0 0 8px;min-width:0}
+.skill-record-detail p,.skill-record-detail pre,.skill-note{margin:4px 0 6px}
+.skill-record-detail pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+.skill-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}
+.skill-editor.settings-form{padding:8px 0;gap:6px;border-block-end:1px solid var(--divider-color)}
+.skill-editor h3{margin:0;font-size:var(--type-body)}

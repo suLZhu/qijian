@@ -830,6 +830,10 @@ export async function localHandle(path, init) {
         if (typeof b.keywords === 'string') record.keywords = b.keywords.slice(0, 500)
         if (typeof b.category === 'string' && b.category.trim()) record.category = b.category.trim().slice(0, 40)
         if (b.embedding !== undefined && (!Array.isArray(b.embedding) || !b.embedding.length || b.embedding.length > 4096 || !b.embedding.every(Number.isFinite))) return json(400, { error: '记忆向量格式无效' })
+        if (b.embedding===undefined&&(record.title!==previous.title||record.content!==previous.content||record.keywords!==previous.keywords)) {
+          delete record.embedding
+          delete record.embedModel
+        }
         if (Array.isArray(b.embedding) && b.embedding.length) { record.embedding = b.embedding.slice(0, 4096); record.embedModel = String(b.embedModel || '').slice(0,160) }
         if (record.lifecycle === 'active' && ['pinned', 'hot'].includes(b.activityTier)) record.tier = record.activityTier = b.activityTier
         record.updatedAt = nowISO()

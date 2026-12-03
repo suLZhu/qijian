@@ -19,7 +19,15 @@ const active='项目记忆：越窄越容易检查截断行为'.repeat(4)
 const noEmotion='未标注情绪'
 const candidate='副情绪候选'
 const action=(text)=>byText('[role=menuitem]',text)
-const status=(text)=>byText('[aria-label="记忆状态筛选"] button',text)
+const chooseStatus=async text=>{
+  await click(()=>get('button[aria-label="记忆状态筛选"]'),'缺少状态下拉')
+  await click(()=>byText('[aria-label="记忆状态筛选"] [role=option]',text),'缺少状态选项：'+text)
+}
+function input(element,value){
+ const proto=element.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype
+ Object.getOwnPropertyDescriptor(proto,'value').set.call(element,value)
+ element.dispatchEvent(new Event('input',{bubbles:true}))
+}
 const onDisk=async id=>(await memoryTransaction(person)).find(record=>record.id===id)
 
 try {
@@ -35,6 +43,8 @@ try {
  await click(()=>get('[aria-label="主要导航"]')?.lastElementChild,'未加载主页')
  await click(()=>byText('.qj-row span','记忆管理'),'未加载记忆管理')
  const record=await eventually(()=>row(active),'默认未显示折叠记忆列表')
+ if(get('.memory-panel-head')||get('.memory-governance [role=tablist]'))throw Error('记忆管理保留了重复页头或视图标签')
+ if(get('.memory-advanced')?.open||get('.memory-auto-rule-disclosure')?.open)throw Error('高级配置和规则须默认折叠')
  if(get('.memory-record-expanded',record)||get('details',record).open||get('.memory-record-menu',record))throw Error('默认不应铺开详情或操作')
  if(get('summary',record).getBoundingClientRect().height>57)throw Error('默认摘要在窄屏超过两行')
  const summary=get('.memory-record-summary',record)
@@ -69,18 +79,45 @@ try {
  emotion.click()
  await click(()=>byText('[aria-label="记忆情绪筛选"] [role=option]','全部'),'缺少全部情绪选项')
  await eventually(()=>row(noEmotion),'全部未恢复未标注记录')
- more.click()
+ await chooseStatus('候选 (1)')
+ if(!row(candidate)||row(active)||row(noEmotion))throw Error('候选状态没有独立筛选')
+ await click(()=>get('.memory-record-more',row(candidate)),'候选缺少审核入口')
+ await click(()=>action('确认生效'),'候选无法批准')
+ await eventually(async()=>(await onDisk('compact-secondary'))?.lifecycle==='active','确认生效没有更新状态')
+ await chooseStatus('全部')
+ await eventually(()=>row(active),'切回全部未恢复记录')
+ await click(()=>get('.memory-record-more',row(active)),'切换筛选后主记录无操作入口')
  await click(()=>action('归档'),'归档不可用')
  await eventually(async()=>(await onDisk('compact-primary'))?.lifecycle==='archived','归档未写入本地记忆')
  await click(()=>get('.memory-record-more',row(active)),'归档后更多不可用')
  await click(()=>action('移到回收站'),'移到回收站不可用')
  await eventually(async()=>(await onDisk('compact-primary'))?.deletedAt,'回收站状态未写入本地记忆')
- await click(()=>status('回收站'),'回收站筛选不可用')
+ await chooseStatus('回收站')
  await click(()=>row(active)&&get('.memory-record-more',row(active)),'回收站条目未显示')
  if(!action('永久销毁'))throw Error('永久销毁入口丢失')
  await click(()=>action('保留并恢复'),'恢复入口不可用')
  await eventually(async()=>!(await onDisk('compact-primary'))?.deletedAt,'未从回收站恢复')
  await eventually(()=>get('.memory-view-empty')?.textContent.includes('这个筛选下还没有记忆'),'复用原筛选空状态失败')
+ await chooseStatus('全部')
+ await click(()=>get('.memory-record-more', row(active)),'恢复后无操作入口')
+ await click(()=>action('编辑'),'缺少记忆编辑入口')
+ const editor=await eventually(()=>get('form[aria-label="编辑记忆"]'),'编辑表单未打开')
+ if(get('[aria-label="记忆标题"]',editor).value!==active)throw Error('编辑未载入旧标题')
+ input(get('[aria-label="记忆标题"]',editor),'更新后的记忆')
+ input(get('[aria-label="记忆内容"]',editor),'修订后的实际正文')
+ await click(()=>get('button[type=submit]',editor),'编辑保存不可用')
+ const revised=await eventually(async()=>{
+  const item=await onDisk('compact-primary')
+  return item?.content==='修订后的实际正文' && item
+ },'编辑没有更新原记忆')
+ if(revised.title!=='更新后的记忆'||revised.source.coreQuote!=='测试来源引文'||!revised.history.some(rev=>rev.state.title===active))throw Error('编辑没有保留同一记录的来源和历史')
+ await eventually(()=>row('更新后的记忆'),'列表未更新编辑后的标题')
+ await click(()=>get('.memory-create-fold summary'),'缺少手动新增入口')
+ const create=await eventually(()=>get('form[aria-label="新增记忆"]'),'缺少新增表单')
+ input(get('[aria-label="记忆标题"]',create),'手动新建')
+ input(get('[aria-label="记忆内容"]',create),'手工写入的记忆')
+ await click(()=>get('button[type=submit]',create),'无法保存新增记忆')
+ await eventually(()=>row('手动新建'),'新增记忆未显示')
  get('#result').textContent='PASS'
  root.unmount()
 }catch(error){get('#result').textContent='FAIL '+(error.stack||error)}

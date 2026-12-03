@@ -10,7 +10,7 @@
 }
 .memory-auto-rule-content {
   display:grid;
-  gap:var(--space-1);
+  gap:0;
   padding:0 0 var(--space-2);
   font-size:var(--type-caption);
 }
@@ -21,11 +21,12 @@
   justify-content:space-between;
   gap:var(--space-2);
   padding:var(--space-1) 0;
+  border-block-end:var(--border-width) var(--border-style) var(--divider-color);
 }
 .memory-auto-rule-option>span {
   min-inline-size:0;
   display:grid;
-  gap:var(--space-1);
+  gap:0;
 }
 .memory-auto-rule-option input[type=checkbox] {flex:none}
 .memory-auto-rule-content small,.memory-auto-rule-content p {color:var(--text-secondary)}
@@ -35,3 +36,7 @@
   gap:var(--space-2);
 }
 .memory-auto-rule-days input {box-sizing:border-box;inline-size:calc(var(--space-6) * 4);max-inline-size:100%}
+
+.memory-auto-rule-footer{padding-block-start:var(--space-2);flex-wrap:wrap}
+.memory-auto-rule-footer button{min-block-size:var(--ui-control-height,34px);padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font:inherit}
+.memory-auto-rule-footer button:disabled{opacity:.55;cursor:not-allowed}

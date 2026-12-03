@@ -1,3 +1,5 @@
+import {announceMcpBindingChange,useMcpSettings,type McpLibraryItem} from './useMcpSettings'
+import './McpSettings.css'
 import {buildOptionalChatContext} from './chatInjectionContext.mjs'
 import {assistantVoiceRepliesEnabled} from './assistantVoiceReplies.mjs'
 import {generateConfiguredImage, hasConfiguredImage, saveGeneratedImage} from './chatImage'
@@ -18,7 +20,7 @@ import { EMOTION_UPDATED, isCurrentEmotionReply, readLatestEmotion, saveTurnEmot
 import { readChatAttachment } from './chatAttachment'
 const HearingSettings = lazy(() => import('./HearingSettings').then(module => ({ default: module.HearingSettings })))
 const UsageStats = lazy(() => import('./UsageStats').then(module => ({ default: module.UsageStats })))
-import { SettingsInjection, SettingsTools } from './SettingsControls'
+import { SettingsInjection } from './SettingsControls'
 const MediaSettings = lazy(() => import('./MediaSettings').then(module => ({ default: module.MediaSettings })))
 import { readWeatherContext } from './weatherContext.mjs'
 import { recordMediaUsage, type LedgerRound } from './usageLedger.mjs'
@@ -37,7 +39,8 @@ import { CharacterSettings, blankCard, type CharacterCard } from './CharacterSet
 import type { WorldEntry } from './WorldbookEditor'
 import { worldEntryMatches } from './worldbookMatch.mjs'
 const WorldbookEditor = lazy(() => import('./WorldbookEditor').then(module => ({ default: module.WorldbookEditor })))
-import { enabledSkillsBlock, loadSkills, parseSkillMarkdown } from './skills.mjs'
+import { enabledSkillsBlock, loadSkills } from './skills.mjs'
+import { SkillWorkbench } from './SkillWorkbench'
 import { loadDiagLogs, appendDiagLog, saveDiagLogs, buildDiagSnapshot } from './requestDiag.mjs'
 const ToolDashboard = lazy(() => import('./ToolDashboard').then(module => ({ default: module.ToolDashboard })))
 const MemorySpace = lazy(() => import('./MemorySpace').then(module => ({ default: module.MemorySpace })))
@@ -1424,7 +1427,7 @@ export default function App() {
     const system = [
       '【当前扮演角色】你是 '+(card.name||target)+'。请始终保持该角色身份。',
       '【排版】需要时可以用 Markdown：表格、列表、代码块、标题；折叠用 <details><summary>标题</summary>正文</details>；强调颜色或字号用 <span style="color:#c46a5a;font-size:15px">文字</span>。只在确实更清楚时使用，不要每句都上颜色，也不要输出脚本或外部样式。',
-      '定时/提醒能力说明：用户想定时做事时，直接用 scheduled_task_create 创建定时任务（先问清时间和要做的事），到点系统会把提醒发进聊天，本地模式同样可用、不需要云端。也可以在「工具 → 主动任务/工作流」里手动管理，或用输入框的「延期发送」。不要简单回答「我做不到」。',
+      '定时/提醒能力说明：用户想定时做事时，直接用 scheduled_task_create 创建定时任务（先问清时间和要做的事），到点系统会把提醒发进聊天，本地模式同样可用、不需要云端。也可以在「设置 → 自主与工具 → 定时任务」里手动管理，或用输入框的「延期发送」。不要简单回答「我做不到」。',
       card.description && '【角色描述】\n'+clipContextText(card.description,4000),
       // 用户设定：助手该怎么称呼我、我是谁、偏好与忌讳；每个助手单独配置，直接进入提示词。
       buildUserContext(userSettings[target], {roomName}),
@@ -2558,6 +2561,7 @@ export default function App() {
   if (apiSetupActive) return <ApiSetupScreen onSubmit={applyApiAddress}/>
   // 启动探测期（checking）用中性加载页：不再渲染 LoginScreen，避免真机上
   // 网络慢时闪现/停留「云端登录」页（用户反馈「一直会有登录云端」的一半来源）。
+  const mcpSettings=useMcpSettings(authStatus+':'+getApiBase(),assistants.map(a=>a.id))
   if (authStatus === 'checking') return <main className="login-shell"><div className="login-card boot-card"><div className="login-mark">居</div><p className="login-eyebrow">A SMALL PRIVATE SPACE</p><h1>正在进入小家</h1><div className="boot-spinner" aria-hidden="true"/><p className="login-copy">正在准备房间……</p></div></main>
   if (authStatus !== 'signedIn') return <LoginScreen status={authStatus} password={loginPassword} setPassword={setLoginPassword} error={authError} onSubmit={login} onUseLocal={() => { try { localStorage.removeItem(API_BASE_STORAGE_KEY) } catch { /* 忽略 */ } setApiBase(''); void recheckAfterApiChange() }}/>
 
@@ -2780,7 +2784,7 @@ export default function App() {
     }}
     renderSettings={(section,target)=>{
       if(section==='自主生活') return <ProactivePanel key={target} person={target} personLabel={displayName}/>
-      if(section==='SKILL') return <SkillWorkbench key={target} person={target} personLabel={displayName}/>
+      if(section==='SKILL') return <SkillWorkbench key={target} person={target}/>
       if(section==='工具看板') return <ToolDashboard key={target} person={target} personLabel={displayName(target)}/>
       if(section==='全局主题') return <ThemeSettings value={themePrefs} onChange={setThemePrefs}/>
       if(section==='助手主题') return <AssistantThemeSettings person={target} personAppearance={personAppearance} setPersonAppearance={setPersonAppearance} assets={customAssets}/>
@@ -2793,14 +2797,13 @@ export default function App() {
           onRemove={id=>{setRouteState(state=>removeRouteAggregate(state,id))}}/>}/>
       if(section==='生图'||section==='语音') return <MediaSettings vendors={vendors} subscriptions={subscriptions} fixedMode={section==='生图'?'image':'audio'}/>
       if(section==='听觉') return <HearingSettings key={target} vendors={vendors} person={target}/>
-      if(section==='记忆管理') return <MemoryPanel key={target} person={target} personLabel={displayName(target)} personMessages={messages[target]||[]} sourceConversations={conversations[target]||[]}
+      if(section==='记忆管理') return <MemoryPanel key={target} person={target} personMessages={messages[target]||[]} sourceConversations={conversations[target]||[]}
         modelOptions={vendors.filter(v=>v.enabled!==false).flatMap(v=>v.models.map(m=>({vendorId:v.id,model:m.id,label:v.name+' · '+m.name})))}
         onDream={()=>runAssistantDream(target)}
         canRestoreFixed={()=>isLocalMode() && !Object.keys(sendAbortRef.current).length && !dreamActive.current.size && !pendingEmotions.current.size}
         onRunOrganize={cfg=>runLocalOrganize({person:target,conversationId:activeConversationIds[target]||'',messages:messages[target]||[],cfg,requestChat:body=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'记忆整理'),embedTarget:embeddingTarget(vendors,readMemoryModels(target).embed)})}
         onTidyMemories={records=>tidyMemoryLibrary({person:target,records,autoConfirm:readLocalAuto(target).autoConfirm,requestChat:body=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'记忆整理')})}/>
       if(section==='信息注入') return <><TimeZoneSettings timeZone={timeZone} setTimeZone={setTimeZone}/><SettingsInjection/></>
-      if(section==='工具与扩展') return <SettingsTools/>
       if(section==='可选云同步') return <><ApiBaseSettings onApplied={recheckAfterApiChange}/>{!isLocalMode()&&<button className="settings-logout" onClick={logout}>退出登录</button>}</>
       if(section==='AI 用量账本') return <UsageStats person={target} conversations={conversations} models={Object.fromEntries(assistants.map(a=>[a.id,resolveModelConfig(bindings[a.id]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[a.id]||{endpoint:'',model:''}).model]))}/>
       if(section==='关于栖间') return <><AppUpdateCard/><SettingsGuidePage/></>
@@ -2810,7 +2813,7 @@ export default function App() {
     renderMemorySpace={(target,tab)=><MemorySpace key={target+':'+tab} person={target} initialTab={tab} conversations={conversations[target]||[]}/>}
     renderProfile={target=> <AssistantProfile key={target} person={target} displayName={displayName} setAssistants={setAssistants} characters={characters} setCharacters={setCharacters} userSettings={userSettings} setUserSettings={setUserSettings}/>}
     renderBackup={()=> <BackupCenter people={assistants.map(a=>a.id)} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles}/>}
-    renderResource={kind=> <ResourceLibrary key={kind} only={kind} people={assistants.map(a=>a.id)} worldEntries={worldEntries} setWorldEntries={setWorldEntries} modelProfiles={modelProfiles} setModelProfiles={setModelProfiles} bindings={bindings} setBindings={setBindings} displayName={displayName}/>}
+    renderResource={kind=> <ResourceLibrary key={kind} only={kind} mcp={mcpSettings} people={assistants.map(a=>a.id)} worldEntries={worldEntries} setWorldEntries={setWorldEntries} modelProfiles={modelProfiles} setModelProfiles={setModelProfiles} bindings={bindings} setBindings={setBindings} displayName={displayName}/>}
     renderTasks={target=> <TaskManager key={target} person={target} personLabel={displayName} conversationId={activeConversationIds[target]||''}/>}
     pending={pendingSends[pendingScopeKey(person,activeConversationIds[person]||'')]}
     onCancelPending={cancelPending}
@@ -2956,23 +2959,6 @@ function UserSettingsEditor({value,onChange}:{value:UserSettings;onChange:(field
     {avatarError&&<p className="ap-avatar-error" role="alert">{avatarError}</p>}
     {fields.map(([key,label])=><label className="us-field" key={key}>{label}<input aria-label={label} value={value[key]} readOnly={key==='callName'} placeholder={key==='callName'?'助手自己填写':undefined} onChange={e=>onChange(key,e.target.value)}/></label>)}
   </div>
-}
-
-type SkillRecord={id:string;name:string;description:string;instructions:string;enabled:boolean;updatedAt:string}
-function SkillWorkbench({person, personLabel}:{person:Person;personLabel?:(p:Person)=>string}) {
- const who = personLabel ? personLabel(person) : person
- const storageKey='ai-home.skills.'+person
- const [skills,setSkills]=useState<SkillRecord[]>(()=>{try{const v=JSON.parse(localStorage.getItem(storageKey)||'[]');return Array.isArray(v)?v:[]}catch{return []}})
- const skillFileRef=useRef<HTMLInputElement>(null)
- const [skillNotice,setSkillNotice]=useState('')
- const [skillFormOpen,setSkillFormOpen]=useState(false)
- const [name,setName]=useState('');const [description,setDescription]=useState('');const [instructions,setInstructions]=useState('');const [editing,setEditing]=useState<string|null>(null);const [query,setQuery]=useState('')
- useEffect(()=>{localStorage.setItem(storageKey,JSON.stringify(skills))},[storageKey,skills])
- const visible=skills.filter(s=>(s.name+' '+s.description+' '+s.instructions).toLowerCase().includes(query.toLowerCase()))
- function save(e:FormEvent){e.preventDefault();if(!name.trim()||!instructions.trim())return;const item:SkillRecord={id:editing||crypto.randomUUID(),name:name.trim(),description:description.trim(),instructions:instructions.trim(),enabled:editing?skills.find(s=>s.id===editing)?.enabled??true:true,updatedAt:new Date().toISOString()};setSkills(old=>editing?old.map(s=>s.id===editing?item:s):[item,...old]);clear()}
- function clear(){setName('');setDescription('');setInstructions('');setEditing(null);setSkillFormOpen(false)}
- async function importSkillFile(e:ChangeEvent<HTMLInputElement>){const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;try{const parsed=parseSkillMarkdown(await f.text());if(!parsed.instructions){setSkillNotice('文件里没有可用内容');return}const fallback=f.name.replace(/\.md$/i,'');setSkills(old=>[{id:crypto.randomUUID(),name:(parsed.name||fallback).slice(0,100),description:parsed.description.slice(0,300),instructions:parsed.instructions,enabled:true,updatedAt:new Date().toISOString()},...old]);setSkillNotice('已导入 '+(parsed.name||fallback))}catch(err){setSkillNotice('导入失败：'+(err instanceof Error?err.message:String(err)))}}
- return <div className="tool-panel skill-workbench"><div className="compact-section-head"><h3>{who} · SKILL 技能库</h3><button type="button" aria-label="新增技能" onClick={()=>setSkillFormOpen(v=>!v)}><IconPlus size={15}/></button></div><div className="skill-import"><button type="button" onClick={()=>skillFileRef.current?.click()}>导入 SKILL.md</button><input ref={skillFileRef} hidden type="file" accept=".md,text/markdown,text/plain" aria-label="导入 SKILL.md" onChange={e=>void importSkillFile(e)}/>{skillNotice&&<small>{skillNotice}</small>}</div><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索技能" aria-label="搜索技能"/>{skillFormOpen&&<form className="memory-create" onSubmit={save}><h4>{editing?'编辑技能':'新增技能'}</h4><label>技能名称<input required maxLength={100} value={name} onChange={e=>setName(e.target.value)} placeholder="例如：旅行日志整理"/></label><label>简介<input value={description} onChange={e=>setDescription(e.target.value)} placeholder="这个技能解决什么问题"/></label><label>工作流程与规则<textarea required rows={5} value={instructions} onChange={e=>setInstructions(e.target.value)} placeholder="写清触发条件、步骤、限制与输出格式"/></label><div className="memory-form-actions"><button disabled={!name.trim()||!instructions.trim()}>{editing?'保存修改':'保存技能'}</button>{editing&&<button type="button" onClick={clear}>取消</button>}</div></form>}<div className="skill-list">{visible.map(skill=><article key={skill.id} className="skill-card"><div><b>{skill.name}</b><span className={skill.enabled?'skill-enabled':'skill-disabled'}>{skill.enabled?'已启用':'已停用'}</span></div>{skill.description&&<p>{skill.description}</p>}<pre>{skill.instructions}</pre><small>更新于 {new Date(skill.updatedAt).toLocaleString('zh-CN')}</small><div className="memory-form-actions"><button type="button" onClick={()=>{setSkillFormOpen(true);setEditing(skill.id);setName(skill.name);setDescription(skill.description);setInstructions(skill.instructions)}}>编辑</button><button type="button" onClick={()=>setSkills(old=>old.map(s=>s.id===skill.id?{...s,enabled:!s.enabled,updatedAt:new Date().toISOString()}:s))}>{skill.enabled?'停用':'启用'}</button><button type="button" onClick={()=>{void confirmDialog({ title:'删除技能', message:'删除「'+skill.name+'」？', confirmLabel:'删除', danger:true }).then(ok=>{if(ok)setSkills(old=>old.filter(s=>s.id!==skill.id))})}}>删除</button></div></article>)}</div>{visible.length===0&&<p className="muted">还没有匹配的技能，可以先创建一个。</p>}</div>
 }
 
 type ScheduledTask = { id:string; person:Person; title:string; prompt:string; run_at:string; recurrence:'once'|'daily'|'weekly'; interval_minutes?:number; status:'scheduled'|'running'|'ready'|'completed'|'paused'; last_run_at:string|null; last_error?:string; created_at:string; updated_at:string }
@@ -3158,9 +3144,7 @@ function AssistantThemeSettings({person,personAppearance,setPersonAppearance,ass
 }
 
 // ── 资源库：设置区一次性添加模型 / 世界书 / MCP，聊天窗口按助手选用 ──────────
-type McpLibraryItem = { id: string; name: string; url: string; transport: string; enabled: boolean }
-
-function useMcpLibrary() {
+function useMcpLibrary(enabled=true) {
   const [connections, setConnections] = useState<McpLibraryItem[]>([])
   const [error, setError] = useState('')
   const refresh = useCallback(async () => {
@@ -3172,7 +3156,7 @@ function useMcpLibrary() {
       setError('')
     } catch (error) { setError(error instanceof Error ? error.message : '读取 MCP 服务失败') }
   }, [])
-  useEffect(() => { void refresh() }, [refresh])
+  useEffect(() => { if(enabled)void refresh() }, [enabled,refresh])
   return { connections, error, setError, refresh }
 }
 
@@ -3185,7 +3169,7 @@ export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setCh
   worldEntries:WorldEntry[]; setWorldEntries:React.Dispatch<React.SetStateAction<WorldEntry[]>>
   bindings?:Record<Person,PersonBinding>; setBindings?:React.Dispatch<React.SetStateAction<Record<Person,PersonBinding>>>
 }) {
-  const mcp=useMcpLibrary()
+  const mcp=useMcpLibrary(only!=='world')
   const [serverMcpIds,setServerMcpIds]=useState<string[]>([])
   const [mcpOwners,setMcpOwners]=useState<Record<string,string[]>>({})
   const [mcpBindingError,setMcpBindingError]=useState('')
@@ -3194,7 +3178,7 @@ export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setCh
   const bindingBusyRef=useRef(false)
   const [bindingCounts,setBindingCounts]=useState<Record<string,number>>({})
   useEffect(()=>{
-    if(mode!=='bind'||!person)return
+    if(mode!=='bind'||!person||only==='world')return
     let active=true
     setBindingLoaded(false)
     void apiFetch('/api/mcp/bindings?person='+encodeURIComponent(person),{credentials:'include'})
@@ -3202,7 +3186,7 @@ export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setCh
       .catch(error=>{if(active)setMcpBindingError(String(error.message||error))})
     void Promise.all(people.filter(id=>id!==person).map(async id=>{const response=await apiFetch('/api/mcp/bindings?person='+encodeURIComponent(id),{credentials:'include'});if(!response.ok)throw Error('读取助手绑定失败');const data=await response.json();return [id,Array.isArray(data.connectionIds)?data.connectionIds:[]] as const})).then(entries=>{if(active)setMcpOwners(Object.fromEntries(entries))}).catch(()=>{if(active){setMcpOwners({});setMcpBindingError('其他助手的 MCP 分组读取失败')}})
     return ()=>{active=false}
-  },[mode,person,people.join('\0')])
+  },[mode,person,only,people.join('\0')])
   const saveMcpBinding=async(id:string,enabled:boolean)=>{
     if(!person||!bindingLoaded||bindingBusyRef.current)return
     bindingBusyRef.current=true;setBindingBusy(true)
@@ -3213,6 +3197,7 @@ export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setCh
       const data=await response.json()
       if(!response.ok)throw new Error(data.error||'保存 MCP 绑定失败')
       setServerMcpIds(data.connectionIds||[])
+      announceMcpBindingChange()
     }catch(error){setMcpBindingError(error instanceof Error?error.message:String(error))}
     finally{bindingBusyRef.current=false;setBindingBusy(false)}
   }
@@ -3254,7 +3239,7 @@ export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setCh
 }
 
 // 聊天页齿轮：直接打开「世界书 / MCP」两栏设置（不再跳到模型那一页）。
-function ResourceLibrary({ initialTab, only, tabs, people, worldEntries, setWorldEntries, modelProfiles, setModelProfiles, bindings, setBindings, displayName }: {
+function ResourceLibrary({ initialTab, only, tabs, people, worldEntries, setWorldEntries, modelProfiles, setModelProfiles, bindings, setBindings, displayName, mcp }: {
   initialTab?: 'model'|'world'|'mcp'; only?: 'model'|'world'|'mcp'; people: Person[]
   // 只显示指定几个 tab（世界书 / MCP 合并页只留 world + mcp，不重复暴露模型预设）。
   tabs?: Array<'model'|'world'|'mcp'>
@@ -3262,6 +3247,7 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldEntries, setWorl
   modelProfiles: ModelProfile[]; setModelProfiles: React.Dispatch<React.SetStateAction<ModelProfile[]>>
   bindings: Record<Person,PersonBinding>; setBindings: React.Dispatch<React.SetStateAction<Record<Person,PersonBinding>>>
   displayName: (p: Person) => string
+  mcp:ReturnType<typeof useMcpSettings>
 }) {
   // 直达某个 tab 靠父层给的 key 重新挂载，初始 state 直接取 initialTab，不必在 effect 里 setState。
   const allowedTabs = tabs && tabs.length ? tabs : (['model','world','mcp'] as const)
@@ -3269,51 +3255,13 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldEntries, setWorl
   const [draft, setDraft] = useState({ ...EMPTY_PROFILE })
   const [mcpDraft, setMcpDraft] = useState({ name: '', url: '', token: '', owner: 'all' })
   const [mcpBusy, setMcpBusy] = useState(false)
-  const [mcpCounts, setMcpCounts] = useState<Record<string, number | undefined>>({})
-  const [mcpStatus, setMcpStatus] = useState<Record<string, 'ok' | 'fail' | 'unbound'>>({})
   const [mcpEdit, setMcpEdit] = useState<string>('')
   const [mcpTest, setMcpTest] = useState<{ busy: boolean; ok?: boolean; message: string }>({ busy: false, message: '' })
   const [mcpFormOpen, setMcpFormOpen] = useState(false)
   useEffect(()=>mcpFormOpen?pushBackHandler(()=>{setMcpFormOpen(false);setMcpEdit('');setMcpDraft({name:'',url:'',token:'',owner:'all'});setMcpTest({busy:false,message:''});return true}):undefined,[mcpFormOpen])
   const [mcpShowToken, setMcpShowToken] = useState(false)
-  const mcp = useMcpLibrary()
-  useEffect(() => {
-    if (tab !== 'mcp') return
-    let cancelled = false
-    const load = async () => {
-      const pending = mcp.connections.filter(connection => connection.enabled !== false)
-      if (!pending.length) return
-      const people = Object.keys(bindings)
-      const lookups = await Promise.all(people.map(async person => {
-        const response = await apiFetch('/api/mcp/bindings?person=' + encodeURIComponent(person), { credentials: 'include' })
-        if (!response.ok) throw new Error('读取 MCP 绑定失败')
-        const data = await response.json()
-        return { person, ids: Array.isArray(data.connectionIds) ? data.connectionIds : [] }
-      })).catch(() => null)
-      if (!lookups || cancelled) return
-      await Promise.all(pending.map(async connection => {
-        const bound = lookups.find(item => item.ids.includes(connection.id))
-        if (!bound) {
-          if (!cancelled) setMcpStatus(old => ({ ...old, [connection.id]: 'unbound' }))
-          return
-        }
-        try {
-          const response = await apiFetch('/api/mcp/' + encodeURIComponent(connection.id) + '/tools', {
-            method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ person: bound.person }),
-          })
-          const data = await response.json().catch(() => ({}))
-          if (cancelled) return
-          setMcpStatus(old => ({ ...old, [connection.id]: response.ok ? 'ok' : response.status === 404 ? 'unbound' : 'fail' }))
-          if (response.ok && Array.isArray(data.tools)) setMcpCounts(old => ({ ...old, [connection.id]: data.tools.length }))
-        } catch {
-          if (!cancelled) setMcpStatus(old => ({ ...old, [connection.id]: 'fail' }))
-        }
-      }))
-    }
-    void load()
-    return () => { cancelled = true }
-  }, [tab, mcp.connections, bindings])
+  const ensureMcp=mcp.ensure
+  useEffect(()=>{if(tab==='mcp')void ensureMcp()},[tab,ensureMcp])
 
   const saveProfile = (e: FormEvent) => {
     e.preventDefault()
@@ -3356,8 +3304,7 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldEntries, setWorl
       setMcpDraft({ name: '', url: '', token: '', owner: 'all' })
       setMcpTest({ busy: false, message: '' })
       setMcpFormOpen(false)
-      setMcpStatus({}); setMcpCounts({})
-      await mcp.refresh()
+      await mcp.refresh(mcpEdit||'new')
     } catch (err) { mcp.setError(err instanceof Error ? err.message : String(err)) }
     finally { setMcpBusy(false) }
   }
@@ -3376,8 +3323,7 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldEntries, setWorl
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(data.error || '更新 MCP 失败')
-      setMcpStatus({}); setMcpCounts({})
-      await mcp.refresh()
+      await mcp.refresh(service.id)
     } catch (error) {
       mcp.setError(error instanceof Error ? error.message : String(error))
     }
@@ -3389,8 +3335,7 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldEntries, setWorl
     try {
       const r = await apiFetch('/api/mcp/' + encodeURIComponent(service.id), { method: 'DELETE', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) })
       if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || '移除失败') }
-      setMcpStatus({}); setMcpCounts({})
-      await mcp.refresh()
+      await mcp.refresh(service.id)
     } catch (err) { mcp.setError(err instanceof Error ? err.message : String(err)) }
   }
   return <div className="resource-library">
@@ -3424,17 +3369,18 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldEntries, setWorl
           <small>添加后所有助手都可用；到聊天窗口的「MCP」里为助手绑定服务。</small>
         </form>
       </> : <>
-        <div className="mcp-list-head"><button type="button" className="worldbook-add-btn" aria-label="添加 MCP 服务" onClick={() => { setMcpFormOpen(true); setMcpEdit(''); setMcpDraft({ name: '', url: '', token: '', owner: 'all' }); setMcpTest({ busy: false, message: '' }) }}><IconPlus className="ui-icon-inline" size={14}/></button></div>
+        <div className="mcp-list-head"><button type="button" className="mcp-settings-add" aria-label="添加 MCP 服务" onClick={() => { setMcpFormOpen(true); setMcpEdit(''); setMcpDraft({ name: '', url: '', token: '', owner: 'all' }); setMcpTest({ busy: false, message: '' }) }}><IconPlus className="ui-icon-inline" size={14}/></button></div>
         <div className="mcp-tool-picker">
-          {mcp.error && <p className="mcp-error">{mcp.error}</p>}
-          {mcp.connections.length === 0 && <p className="muted mcp-empty">还没有 MCP 服务，点上面的按钮添加。</p>}
+          {mcp.error && <p className="mcp-error" role="alert">{mcp.error} <button type="button" onClick={()=>void mcp.refresh()}>重试</button></p>}
+          {mcp.loading && !mcp.connections.length && <p role="status" className="mcp-empty">正在读取 MCP 服务…</p>}
+          {!mcp.loading && !mcp.error && mcp.connections.length === 0 && <p className="muted mcp-empty">还没有 MCP 服务，点上面的按钮添加。</p>}
           {mcp.connections.map(service => {
-            const count = mcpCounts[service.id]
-            const status = mcpStatus[service.id]
+            const count = mcp.checks[service.id]?.count
+            const status = mcp.checks[service.id]?.status
             const enabled = service.enabled !== false
             return <article className="mcp-card mcp-card-row" key={service.id}>
               <span className="mcp-list-icon"><IconPlug size={18}/></span>
-              <span className="mcp-card-main"><b>{service.name}</b><small className="mcp-card-status">{count === undefined ? '工具数量未知' : count + ' 个工具'} · {status === 'ok' ? '已连通' : status === 'fail' ? '未连通' : status === 'unbound' ? '未绑定' : '未测试'}</small></span>
+              <span className="mcp-card-main"><b>{service.name}</b><small className="mcp-card-status">{count === undefined ? '工具数量未知' : count + ' 个工具'} · {status === 'ok' ? '已连通' : status === 'fail' ? '未连通' : status === 'unbound' ? '未绑定' : status==='disabled'||!enabled?'已停用':mcp.loading?'读取中':'未测试'}</small></span>
               <label className="mcp-card-enable"><input type="checkbox" className="tray-switch mcp-card-switch" checked={enabled} aria-label={enabled ? '停用这个 MCP' : '启用这个 MCP'} onChange={(e) => void setMcpEnabled(service, e.target.checked)}/></label>
               <button type="button" className="mcp-card-edit" aria-label={'编辑 ' + service.name} title="编辑" onClick={() => startEditMcp(service)}><IconEdit size={14}/></button>
               <button type="button" className="mcp-card-delete" aria-label={'删除 ' + service.name} title="删除" onClick={() => void removeMcp(service)}><IconClose size={15}/></button>

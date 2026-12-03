@@ -74,17 +74,39 @@ export function initMemoryStore(db) {
   // 记忆增强列：事件发生时间、向量与向量模型（旧库自动补齐，幂等）
   const columns = db.prepare('PRAGMA table_info(memory_records)').all().map(row => row.name)
   if (!columns.includes('occurred_at')) db.exec("ALTER TABLE memory_records ADD COLUMN occurred_at TEXT NOT NULL DEFAULT ''")
+  if (!columns.includes('revision_history')) db.exec("ALTER TABLE memory_records ADD COLUMN revision_history TEXT NOT NULL DEFAULT '[]'")
   if (!columns.includes('embedding')) db.exec('ALTER TABLE memory_records ADD COLUMN embedding BLOB')
   if (!columns.includes('embed_model')) db.exec("ALTER TABLE memory_records ADD COLUMN embed_model TEXT NOT NULL DEFAULT ''")
   // 自动整理按 run 归属：整理完成后只把这一轮产生的候选转正，绝不误伤聊天里同时提议的记忆。
   if (!columns.includes('source_run_id')) db.exec('ALTER TABLE memory_records ADD COLUMN source_run_id TEXT')
 }
 
+function normalizeHistory(value){
+  if(!Array.isArray(value))return []
+  return value.flatMap(item=>{
+    if(!item||typeof item!=='object'||!Number.isFinite(Date.parse(item.changedAt))||!item.state||typeof item.state!=='object')return []
+    const {state}=item
+    return [{changedAt:new Date(item.changedAt).toISOString(),reason:String(item.reason||'edit').slice(0,40),state:{
+      ...(typeof state.title==='string'?{title:state.title.slice(0,160)}:{}),
+      ...(typeof state.summary==='string'?{summary:state.summary.slice(0,4000)}:{}),
+      ...(typeof state.content==='string'?{content:state.content.slice(0,4000)}:{}),
+      ...(typeof state.keywords==='string'?{keywords:state.keywords.slice(0,500)}:{}),
+      ...(typeof state.category==='string'?{category:state.category.slice(0,40)}:{}),
+      ...(MEMORY_LIFECYCLES.includes(state.lifecycle)?{lifecycle:state.lifecycle}:{}),
+    }}]
+  })
+}
+function decodeHistory(text){
+  try{return normalizeHistory(JSON.parse(text||'[]'))}catch{return []}
+}
+
 export function mapRecord(row) {
   if (!row) return null
   let sourceMessageIds = []
   try { sourceMessageIds = JSON.parse(row.source_message_ids || '[]') } catch { sourceMessageIds = [] }
+  const history=decodeHistory(row.revision_history)
   return {
+    ...(history.length?{history}:{}),
     id: row.id,
     person: row.person,
     scope: row.scope,
@@ -159,6 +181,7 @@ export function importMemoryRecords(db, person, records) {
       upsert.run(id, person, scope, lifecycle, title, content, keywords, category,
         String(raw.sourceConversationId || '').slice(0, 120), String(raw.sourceRunId || '').slice(0, 160),
         sourceMessageIds, createdBy, recallCount, createdAt, updatedAt, occurredAt)
+      if (Array.isArray(raw.history)) db.prepare('UPDATE memory_records SET revision_history=? WHERE id=? AND person=?').run(JSON.stringify(normalizeHistory(raw.history)),id,person)
       if (Array.isArray(raw.embedding)) setVector.run(encodeVector(raw.embedding), String(raw.embedModel || '').slice(0, 160), id)
       reindex(db, { id, person, lifecycle, title, content, keywords })
       imported++
@@ -211,6 +234,36 @@ export function SQLiteMemoryProvider(db) {
     const updated = mapRecord(db.prepare('SELECT * FROM memory_records WHERE id=?').get(row.id))
     reindex(db, updated)
     return updated
+  }
+
+  function edit(id,person,patch){
+    const row=db.prepare('SELECT * FROM memory_records WHERE id=? AND person=?').get(String(id||''),String(person||''))
+    if(!row)throw Object.assign(new Error('记忆不存在'),{status:404})
+    const limits={title:160,content:4000,keywords:500,category:40}
+    const next={}
+    for(const [key,limit] of Object.entries(limits)){
+      if(!Object.hasOwn(patch,key)){next[key]=row[key];continue}
+      if(typeof patch[key]!=='string'||(key!=='keywords'&&!patch[key].trim()))throw Object.assign(new Error('记忆内容无效'),{status:400})
+      next[key]=patch[key].trim().slice(0,limit)
+    }
+    if(Object.keys(limits).every(key=>next[key]===row[key]))return mapRecord(row)
+    const updatedAt=new Date().toISOString()
+    const history=normalizeHistory([...decodeHistory(row.revision_history),{
+      changedAt:updatedAt,reason:'edit',state:{title:row.title,summary:row.content,content:row.content,keywords:row.keywords,category:row.category,lifecycle:row.lifecycle},
+    }])
+    db.exec('SAVEPOINT memory_edit')
+    try{
+      const resetVector=next.title!==row.title||next.content!==row.content||next.keywords!==row.keywords
+      db.prepare('UPDATE memory_records SET title=?,content=?,keywords=?,category=?,updated_at=?,revision_history=?,embedding=?,embed_model=? WHERE id=? AND person=?')
+        .run(next.title,next.content,next.keywords,next.category,updatedAt,JSON.stringify(history),resetVector?null:row.embedding,resetVector?'':row.embed_model,id,person)
+      const updated=get(id)
+      reindex(db,updated)
+      db.exec('RELEASE memory_edit')
+      return updated
+    }catch(error){
+      db.exec('ROLLBACK TO memory_edit; RELEASE memory_edit')
+      throw error
+    }
   }
 
   function propose(input) {
@@ -323,5 +376,5 @@ export function SQLiteMemoryProvider(db) {
     return {merged:plan.merge.length, archived:plan.archive.length}
   }
 
-  return { get, list, transition, maintain, confirm: id => transition(id, 'active'), reject: id => transition(id, 'rejected'), archive: id => transition(id, 'archived'), propose, search, recordRecall, confirmRun }
+  return { get, list, edit, transition, maintain, confirm: id => transition(id, 'active'), reject: id => transition(id, 'rejected'), archive: id => transition(id, 'archived'), propose, search, recordRecall, confirmRun }
 }

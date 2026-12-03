@@ -1,0 +1,80 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {announceMcpBindingChange} from '/src/useMcpSettings.ts'
+import {setApiBase} from '/src/apiBase.mjs'
+
+const q=s=>document.querySelector(s),wait=(ms=30)=>new Promise(r=>setTimeout(r,ms))
+const check=(ok,msg)=>{if(!ok)throw Error(msg)}
+const observers={catalog:0,binding:0,probe:0,update:0}
+const rows=[
+ {id:'ab-01',name:'已绑定甲',url:'https://example.test/mcp/1',enabled:true,transport:'httpStream',updatedAt:'1'},
+ {id:'ab-02',name:'已绑定乙',url:'https://example.test/mcp/2',enabled:true,transport:'httpStream',updatedAt:'1'},
+ {id:'ab-03',name:'停用',url:'https://example.test/mcp/3',enabled:false,transport:'httpStream',updatedAt:'1'},
+]
+const alice='assistant-yanweixi',bob='assistant-yanshuo'
+const bound={ [alice]:['ab-01'],[bob]:['ab-02'] }
+const oldFetch=globalThis.fetch
+setApiBase('https://mcp-fixture.test')
+globalThis.fetch=async(url,init={})=>{
+ const parsed=new URL(url,location.origin),path=parsed.pathname,method=init.method||'GET'
+ if(path==='/api/mcp'&&method==='GET'){
+   observers.catalog++
+   return Response.json({connections:rows})
+ }
+ if(path==='/api/mcp/bindings'&&method==='GET'){
+   observers.binding++
+   return Response.json({connectionIds:bound[parsed.searchParams.get('person')]||[]})
+ }
+ if(/^\/api\/mcp\/ab-0[12]\/tools$/.test(path)){
+   observers.probe++
+   const id=path.split('/')[3],person=JSON.parse(init.body).person
+   if(!bound[person]?.includes(id))return Response.json({error:'未绑定'},{status:404})
+   await wait(230)
+   return Response.json({tools:[{name:'only_listed_never_called'}]})
+ }
+ if(path==='/api/mcp/ab-01'&&method==='PUT'){
+   observers.update++;Object.assign(rows[0],JSON.parse(init.body),{updatedAt:'2'})
+   return Response.json({connection:rows[0]})
+ }
+ if(path.startsWith('/api/mcp'))throw Error('不应有其他 MCP 请求 '+method+' '+path)
+ if(parsed.host==='mcp-fixture.test')return Response.json(path==='/api/session'?{authenticated:true}:path==='/api/state'?{state:null}:{})
+ return oldFetch(url,init)
+}
+async function until(fn,error){for(let i=0;i<180;i++){const result=fn();if(result)return result;await wait()}throw Error(error)}
+const tab=label=>[...document.querySelectorAll('.qj-settings-tabs [role=tab]')].find(x=>x.textContent.trim()===label)
+const status=()=>[...document.querySelectorAll('.mcp-card-status')].map(x=>x.textContent.trim())
+try {
+ localStorage.setItem('ai-home.assistants',JSON.stringify([{id:alice,name:'阿晏'},{id:bob,name:'小朔'}]))
+ const root=createRoot(q('#app'));root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-bottom button:last-child'),'设置入口')).click()
+ ;(await until(()=>[...document.querySelectorAll('.qj-row')].find(x=>x.querySelector('span')?.textContent==='世界书与 MCP'),'世界书与 MCP')).click()
+ await until(()=>tab('世界书'),'世界书和 MCP 标签')
+ await wait(90)
+ check(observers.catalog===0&&observers.probe===0,'世界书标签不应加载 MCP')
+ tab('MCP').click()
+ const add=await until(()=>q('[aria-label="添加 MCP 服务"]'),'添加 MCP 图标')
+ check(add.getBoundingClientRect().height<=34&&add.getBoundingClientRect().width<=34,'MCP 加号仍然偏大')
+ await until(()=>observers.probe===2,'第一次进入未发起一次探测')
+ tab('世界书').click();await wait(40);tab('MCP').click()
+ await until(()=>status().filter(x=>x.includes('1 个工具')).length===2,'恢复标签未保留已连通状态')
+ check(observers.catalog===1&&observers.probe===2,'未完成请求被重复发起')
+ const displayed=status().join('|')
+ for(let i=0;i<2;i++){tab('世界书').click();await wait();tab('MCP').click();await wait()}
+ check(status().join('|')===displayed&&observers.catalog===1&&observers.probe===2,'切换标签刷新状态或重新探测')
+ const enabled=q('article .mcp-card-switch');enabled.click()
+ await until(()=>status()[0]?.includes('已停用'),'停用操作应更新状态')
+ check(observers.update===1&&observers.probe===2,'停用不应重探其他 MCP')
+ enabled.click()
+ await until(()=>status()[0]?.includes('1 个工具'),'重新启用应更新工具数')
+ check(observers.update===2&&observers.probe===3,'要且只要重探重新启用的 MCP')
+ bound[bob]=[]
+ tab('世界书').click();await wait();announceMcpBindingChange();tab('MCP').click()
+ await until(()=>status()[1]?.includes('未绑定'),'绑定变化应刷新设置状态')
+ check(observers.probe===3,'解绑不应探测服务或清空其他服务状态')
+ q('#result').textContent='PASS';root.unmount()
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)+' / '+JSON.stringify(observers)}
+finally{globalThis.fetch=oldFetch;setApiBase('')}
+</script></body></html>

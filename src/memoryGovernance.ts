@@ -99,6 +99,14 @@ export function pinMemoryRecord(record: MemoryRecord, pinned: boolean) {
   })
 }
 
+export function updateMemoryRecord(record: MemoryRecord, input: { title: string; content: string; keywords: string; category: string }) {
+  return request<{ record: MemoryRecord }>('/api/memory/records/' + encodeURIComponent(record.id), {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ person: record.person, ...input }),
+  }).then(d => d.record)
+}
+
 export function createMemoryRecord(person: string, input: { title: string; content: string; keywords?: string; category?: string; scope?: MemoryScope }) {
   return request<{ record: MemoryRecord; duplicate: boolean }>('/api/memory/records', {
     method: 'POST',

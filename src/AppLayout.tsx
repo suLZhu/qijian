@@ -1,3 +1,4 @@
+import {ReservedAppLock, ReservedAutonomy, SettingsTools} from './SettingsControls'
 import {PhotoAlbum} from './PhotoAlbum'
 import {addAlbumPhoto,ALBUM_LIMIT} from './albumStore.mjs'
 import { AssistantEmotionBadge } from './AssistantEmotionBadge'
@@ -375,18 +376,19 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   }
 
   const settingsScrollRef = useRef(0)
-  const previousNav = useRef({view: 'home' as View, section: null as string | null})
+  const previousNav = useRef({view: 'home' as View, section: null as string | null, toolsPage:''})
+  const toolsPage=section==='自主与工具'?subsection:''
   useLayoutEffect(() => {
     const before = previousNav.current
     if (mainRef.current) {
       if (view === 'settings' && !section && before.view === 'settings' && before.section) {
         mainRef.current.scrollTop = settingsScrollRef.current
-      } else if (view !== before.view || section !== before.section) {
+      } else if (view !== before.view || section !== before.section || toolsPage!==before.toolsPage) {
         mainRef.current.scrollTop = 0
       }
     }
-    previousNav.current = {view, section}
-  }, [view, section])
+    previousNav.current = {view, section,toolsPage}
+  }, [view, section,toolsPage])
   useLayoutEffect(() => {
     if (view !== 'chat' || !mainRef.current || !chatRef.current) return
     const main = mainRef.current
@@ -476,6 +478,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if(emojiOpen){setEmojiOpen(false);return true}
     if(toolsOpen){if(imageChoices)setImageChoices(false);else setToolsOpen(false);return true}
     if(drawer){closeDrawer(true);return true}
+    if(section==='自主与工具'&&subsection){setSubsection('');return true}
     if(section){setSection(null);return true}
     if(view==='profile'){go(profileReturn.current);return true}
     if(view==='phone'){
@@ -491,9 +494,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   } })
   useEffect(()=>pushBackHandler(()=>backState.current()),[])
   const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? (phoneApp?.title||'小手机') : view==='phone-call' ? '电话' : view==='memory-space' ? (memoryTab==='dream'?'夜梦回响':'记忆回廊') : view==='album' ? '私人相册' :
-    view === 'settings' ? (section==='供应商与订阅'&&props.vendorPageTitle?props.vendorPageTitle:section || '设置') :
+    view === 'settings' ? (section==='供应商与订阅'&&props.vendorPageTitle?props.vendorPageTitle:section==='自主与工具'&&subsection?subsection:section || '设置') :
     view === 'theme' ? '主题中心' : displayName(person) + '的资料'
-  const settingsHeaderSwitch=view==='settings'&&(section==='AI 用量账本'||(section==='模型功能'&&subsection==='听觉'))
+  const settingsHeaderSwitch=view==='settings'&&(section==='AI 用量账本'||section==='记忆管理'||
+    (section==='模型功能'&&subsection==='听觉')||(section==='世界书与 MCP'&&subsection==='SKILL')||
+    (section==='自主与工具'&&(subsection==='定时任务'||subsection==='自主生活')))
+
   const nextSettingsAssistant=people.length>1?people[(people.indexOf(settingsPerson)+1)%people.length]:undefined
   const nextChatAssistant=people.length>1?people[(people.indexOf(person)+1)%people.length]:undefined
   // The base theme deliberately paints ordinary status controls gray. The mood
@@ -596,12 +602,17 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         <Suspense fallback={<p role="status">正在加载设置…</p>}>{section ? <>
           {
             section === '安卓原生设置' ? props.renderSystem?.() :
+            section === '自主与工具' ? (
+              subsection==='定时任务'?<div className="qj-autonomy-tasks" key={settingsPerson}>{props.renderTasks?.(settingsPerson)}</div>:
+              subsection==='自主生活'?<ReservedAutonomy key={settingsPerson} renderExisting={props.renderSettings?()=>props.renderSettings?.('自主生活',settingsPerson):undefined}/>:
+              subsection==='应用锁'?<ReservedAppLock/>:<SettingsTools onOpen={setSubsection}/>
+            ) :
             <SettingsContent key={section} section={section} selected={subsection} onSelect={setSubsection} render={tab=>{
               if(tab==='供应商与订阅') return props.renderSettings?.('中转',person)
               if(tab==='世界书'||tab==='MCP') return props.renderResource?.(tab==='世界书'?'world':'mcp')
               if(tab==='备份与恢复') return props.renderBackup?.()
               if(assistantSettingTabs.has(tab)) return <><div className="qj-settings-assistant"><span>选择助手</span><SoftSelect ariaLabel="选择助手" value={settingsPerson} options={people.map(id=>({value:id,label:displayName(id)}))} onChange={setSettingsAssistant}/></div><div key={tab+settingsPerson}>{tab==='定时任务'?props.renderTasks?.(settingsPerson):props.renderSettings?.(tab,settingsPerson)}</div></>
-              if(tab==='听觉'||tab==='AI 用量账本') return <div key={tab+settingsPerson}>{props.renderSettings?.(tab,settingsPerson)}</div>
+              if(tab==='听觉'||tab==='AI 用量账本'||tab==='记忆管理'||tab==='SKILL') return <div key={tab+settingsPerson}>{props.renderSettings?.(tab,settingsPerson)}</div>
               if(tab==='聊天展示') return <ChatDisplaySettings compact/>
               return props.renderSettings?.(tab,person)
             }}/>}

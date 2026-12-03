@@ -33,10 +33,10 @@ function parseTimeWindow(text) {
 async function embedRecordById(person, id) {
   const config = memoryVectorConfig(person)
   if (!config) return
-  const row = db.prepare('SELECT id,title,content,keywords FROM memory_records WHERE id=?').get(id)
+  const row = db.prepare('SELECT id,title,content,keywords FROM memory_records WHERE id=? AND person=?').get(id,person)
   if (!row) return
   const [vector] = await embedTexts(config, [row.title + '\n' + row.content + '\n' + row.keywords])
-  db.prepare('UPDATE memory_records SET embedding=?, embed_model=? WHERE id=?').run(encodeVector(vector), config.model, id)
+  db.prepare('UPDATE memory_records SET embedding=?, embed_model=? WHERE id=? AND person=? AND title=? AND content=? AND keywords=?').run(encodeVector(vector), config.model, id,person,row.title,row.content,row.keywords)
 }
 import { initAgentRuns, createAgentRun, getAgentRun, listAgentRuns } from './server/agent/AgentRunStore.mjs'
 import { AgentEventBus } from './server/agent/AgentEventBus.mjs'
@@ -346,7 +346,7 @@ const apiServer = createServer(async (req, res) => {
   }
   if (req.method === 'OPTIONS') {
     return send(res, 204, {}, res.corsHeaders
-      ? { ...res.corsHeaders, 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS', 'Access-Control-Allow-Headers': req.headers['access-control-request-headers'] || 'Content-Type, Authorization', 'Access-Control-Max-Age': '600', 'Access-Control-Allow-Private-Network': 'true' }
+      ? { ...res.corsHeaders, 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS', 'Access-Control-Allow-Headers': req.headers['access-control-request-headers'] || 'Content-Type, Authorization', 'Access-Control-Max-Age': '600', 'Access-Control-Allow-Private-Network': 'true' }
       : {})
   }
   if (['POST', 'PUT', 'DELETE'].includes(req.method) && !sameOrigin(req)) return send(res, 403, { error: '跨站请求已拒绝' })
@@ -1106,6 +1106,15 @@ const apiServer = createServer(async (req, res) => {
     const record = memoryProvider.get(memoryRecordMatch[1])
     if (!record) return send(res, 404, { error: '记忆不存在' })
     return send(res, 200, { record })
+  }
+  if (memoryRecordMatch && req.method === 'PATCH') {
+    try {
+      const body = await readBody(req)
+      if (!isValidAssistantId(body?.person)) return send(res, 400, { error: '无效人物' })
+      const record=memoryProvider.edit(memoryRecordMatch[1],body.person,body)
+      if(record.lifecycle==='active'&&!record.hasEmbedding)embedRecordById(body.person,record.id).catch(()=>{})
+      return send(res,200,{record})
+    } catch (error) { return send(res,error.status||400,{error:error.message||'保存记忆失败'}) }
   }
   const memoryTransitionMatch = url.pathname.match(/^\/api\/memory\/records\/([0-9a-f-]{36})\/transition$/)
   if (memoryTransitionMatch && req.method === 'POST') {

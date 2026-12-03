@@ -131,21 +131,18 @@ function AutoOrganizeCard({ person }: { person: string }) {
     {actionError && <p className="tool-dash-error" role="alert">{actionError}</p>}
     {notice && <p className="tool-dash-note" role="status">{notice}</p>}
 
-    <div className="memory-auto-fields">
+    <div className="memory-auto-fields memory-thresholds">
       <label className="memory-auto-field">轮数
         <input type="number" inputMode="numeric" min={2} max={500} value={shown.minMessages} disabled={!!busy}
           onChange={e => setEdited({ ...shown, minMessages: e.target.value })} aria-label="最少对话轮数" />
-        <span>攒够 N 条对话</span>
       </label>
       <label className="memory-auto-field">字数
         <input type="number" inputMode="numeric" min={200} max={200000} value={shown.minChars} disabled={!!busy}
           onChange={e => setEdited({ ...shown, minChars: e.target.value })} aria-label="最少字数" />
-        <span>攒够 N 个字</span>
       </label>
       <label className="memory-auto-field">天数
         <input type="number" inputMode="numeric" min={1} max={365} value={shown.minDays} disabled={!!busy}
           onChange={e => setEdited({ ...shown, minDays: e.target.value })} aria-label="最少天数" />
-        <span>每 N 天至少一次</span>
       </label>
     </div>
 
@@ -272,21 +269,18 @@ function LocalAutoCard({ person, personMessages, onRun }: {
     {error && <p className="tool-dash-error" role="alert">{error}</p>}
     {notice && <p className="tool-dash-note" role="status">{notice}</p>}
 
-    <div className="memory-auto-fields">
+    <div className="memory-auto-fields memory-thresholds">
       <label className="memory-auto-field">轮数
         <input type="number" inputMode="numeric" min={2} max={500} value={cfg.minMessages}
           onChange={e => patch({ minMessages: Math.round(Number(e.target.value)) || 0 })} aria-label="最少对话轮数" />
-        <span>攒够 N 条对话</span>
       </label>
       <label className="memory-auto-field">字数
         <input type="number" inputMode="numeric" min={100} max={200000} value={cfg.minChars}
           onChange={e => patch({ minChars: Math.round(Number(e.target.value)) || 0 })} aria-label="最少字数" />
-        <span>攒够 N 个字</span>
       </label>
       <label className="memory-auto-field">天数
         <input type="number" inputMode="numeric" min={1} max={365} value={cfg.minDays}
           onChange={e => patch({ minDays: Math.round(Number(e.target.value)) || 0 })} aria-label="最少天数" />
-        <span>每 N 天至少一次</span>
       </label>
     </div>
 
@@ -313,9 +307,8 @@ function LocalAutoCard({ person, personMessages, onRun }: {
   </section>
 }
 
-export function MemoryPanel({ person, personLabel, onJumpToSource, personMessages, sourceConversations, modelOptions, onRunOrganize, onTidyMemories, onDream, canRestoreFixed }: {
+export function MemoryPanel({ person, onJumpToSource, personMessages, sourceConversations, modelOptions, onRunOrganize, onTidyMemories, onDream, canRestoreFixed }: {
   person: string
-  personLabel?: string
   onJumpToSource?: (conversationId: string, messageId?: string) => void
   personMessages?: unknown[]
   sourceConversations?: MemorySourceConversation[]
@@ -326,12 +319,8 @@ export function MemoryPanel({ person, personLabel, onJumpToSource, personMessage
   onTidyMemories?: (records: unknown[]) => Promise<{ created: number; archived: number; scanned: number }>
 }) {
   return <div className="memory-panel">
-    <header className="memory-panel-head">
-      <h3>{personLabel ? personLabel + ' 的记忆' : '记忆面板'}</h3>
-      <p>可确认候选记忆，也可在这里设置 AI 自动整理规则。</p>
-    </header>
     <MemoryGovernancePanel person={person} autoRules={<MemoryAutoRules key={person} person={person}/>} onJumpToSource={onJumpToSource} onTidy={onTidyMemories} sourceConversations={sourceConversations} />
-    <details className="settings-form-details"><summary>整理配置</summary>
+    <details className="memory-advanced"><summary>整理配置与维护</summary>
     {isLocalMode() && canRestoreFixed && <FixedMemoryPanel canRestore={canRestoreFixed}/>}
     {isLocalMode() && <DreamPanel person={person} conversations={sourceConversations} onRun={onDream}/>}
     {isLocalMode() && !!modelOptions?.length && <MemoryModelCard person={person} options={modelOptions} />}
