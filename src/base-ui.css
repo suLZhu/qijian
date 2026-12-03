@@ -65,22 +65,18 @@ body.base-ui :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):
 .soft-select-trigger):focus {
   border-color:var(--ui-line) !important; box-shadow:none !important;
 }
-body.base-ui :is(input[type=checkbox],input[type=radio]) { accent-color:var(--accent-color); }
 body.base-ui :is(.soft-select-menu button.soft-select-option.active,
 .soft-select-menu button.soft-select-option:active,.model-sheet-row.selected,
 .route-actions button.active,.theme-page .beautify-row.active,.theme-page .theme-tile.selected,
 .bubble-style-tile.selected,.bubble-style-row.selected,.tool-dash-chip.active,
 .vendor-kelivo-added-row.selected,.vendor-sort-toggle.on,.vendor-avatar-grid button.on,
 .vendor-head-hide.on,.vendor-kelivo-head-actions button.on,
-.vendor-center .vendor-model-check.on,.vendor-model-check input:checked,
 .qj-chat-switch button.selected,.memory-view-tab.active,.widget-kind.income,
-.emoji-picker-tabs button[aria-selected=true],.assistant-profile .ap-tab.active,
-.qj-settings-tabs button.active,.mep-tabs button.active,.theme-setting-tabs button.active) {
+.emoji-picker-tabs button[aria-selected=true],.mep-tabs button.active,.theme-setting-tabs button.active) {
   background:transparent !important; color:var(--text-primary) !important; border-color:transparent !important;
   box-shadow:none !important; font-weight:600;
 }
-body.base-ui :is(.emoji-picker-tabs button[aria-selected=true],.assistant-profile .ap-tab.active,
-.qj-settings-tabs button.active,.mep-tabs button.active,.theme-setting-tabs button.active) {
+body.base-ui :is(.emoji-picker-tabs button[aria-selected=true],.mep-tabs button.active,.theme-setting-tabs button.active) {
   border-bottom:var(--tab-indicator-width) var(--border-style) var(--ui-selection) !important;
 }
 body.base-ui :is(.qj-row,.qj-home-person,.room-widget-card,.vendor-model-card):active {
@@ -203,7 +199,7 @@ body.base-ui .qj-settings-page :is(.vendor-card,.vendor-config-menu,.vendor-conf
 body.base-ui .qj-settings-page .vendor-config-info { border-color:var(--ui-line); }
 body.base-ui .qj-settings-page .chat-display-option { border-color:var(--ui-line); }
 body.base-ui .qj-settings-page .settings-form-heading { border-color:var(--ui-line); }
-body.base-ui .qj-settings-page :is(.vendor-add-form .vendor-field input,.vendor-config-fields input) { min-height:34px; }
+body.base-ui .qj-settings-page :is(.vendor-add-form .vendor-field input,.vendor-config-fields input:not([type=checkbox])) { min-height:34px; }
 body.base-ui .qj-settings-page :is(.backup-center,.tool-dashboard) { gap:var(--ui-section-gap); }
 body.base-ui .qj-settings-page .tool-dash-filters { min-width:0; padding:4px 0 !important; }
 body.base-ui .qj-settings-page .tool-dash-chip-row { width:100%; max-width:100%; box-sizing:border-box; }
@@ -243,16 +239,16 @@ body.base-ui .ui-dialog-actions button { min-width:0; min-height:var(--ui-contro
 body.base-ui .model-sheet-search { height:var(--ui-control-height); border-color:var(--ui-line); border-radius:var(--ui-radius); }
 body.base-ui .model-sheet-pick { padding:6px 2px; }
 body.base-ui #subscription-accounts .account-row { min-height:var(--ui-row-height); padding:6px 2px; }
-body.base-ui :is(.qj-settings-tabs,.mep-tabs,.mep-seg,.theme-setting-tabs,.emoji-picker-tabs,.memory-view-switch,.model-sheet-filter) {
+body.base-ui :is(.mep-tabs,.mep-seg,.theme-setting-tabs,.emoji-picker-tabs,.memory-view-switch,.model-sheet-filter) {
   gap:4px; overflow-x:auto; scrollbar-width:thin;
 }
 body.base-ui .mep-seg button { flex:0 0 auto; border:0; border-radius:0; background:transparent; }
-body.base-ui :is(.qj-settings-tabs button.active,.mep-tabs button.active,.mep-seg button.active,.theme-setting-tabs button.active,
+body.base-ui :is(.mep-tabs button.active,.mep-seg button.active,.theme-setting-tabs button.active,
 .emoji-picker-tabs button[aria-selected=true],.memory-view-tab.active,.model-sheet-filter button.active) {
   border:0 !important; border-bottom:var(--tab-indicator-width) var(--border-style) var(--ui-selection) !important; border-radius:0 !important;
   background:transparent !important; color:var(--ui-ink) !important; font-weight:700 !important; box-shadow:none !important;
 }
-body.base-ui :is(.qj-settings-page,.model-edit-page,.ui-dialog,.model-sheet,.memory-sheet,.widget-sheet,.setup-sheet) :focus-visible {
+body.base-ui :is(.qj-settings-page,.model-edit-page,.ui-dialog,.model-sheet,.memory-sheet,.widget-sheet,.setup-sheet) :focus-visible:not(input[type=checkbox]):not(.ap-tab):not(.qj-settings-tabs button) {
   outline:2px solid #777 !important; outline-offset:2px;
 }
 body.base-ui :is(.qj-settings-page,.ui-dialog,.model-sheet,.memory-sheet,.widget-sheet,.setup-sheet) :is(.route-item,.mep-card,.memory-view-empty,.app-lock-row,.world-editor,.vendor-card) {
@@ -273,13 +269,11 @@ body.base-ui .vendor-config-pair.two{display:flex;flex-direction:column}
 body.base-ui .vendor-config-hero>b{font-size:12px}
 body.base-ui .vendor-inline-toolbar{min-height:36px;display:flex;align-items:center;justify-content:space-between}
 body.base-ui .vendor-kelivo-head-actions{justify-content:flex-end;margin-inline-start:auto}
-body.base-ui .model-sheet-check{background:var(--transparent);border:0;color:var(--accent-color);width:16px;height:16px}
 body.base-ui .chat-display-settings{border:0;border-radius:var(--radius-none);box-shadow:var(--shadow-none)}
 body.base-ui .chat-display-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 body.base-ui .chat-tool-limit>span{white-space:nowrap;flex-shrink:0}
 body.base-ui .chat-display-option{display:flex;flex-direction:row-reverse;justify-content:space-between}
 body.base-ui .hearing-settings{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
-body.base-ui .qj-settings-tabs{scroll-padding-inline-end:12px}
 
 body.base-ui .vendor-kelivo-added-group-head>b{white-space:nowrap;flex-shrink:0}
 body.base-ui .account-row-links{justify-content:flex-start;margin-inline-start:0}
@@ -315,17 +309,34 @@ body.base-ui .settings-primary-action{background:var(--accent-color);color:var(-
 body.base-ui .tray-close-icon{position:absolute;inset-inline-end:10px;inset-block-start:8px;background:var(--transparent);color:var(--text-secondary);border:0;z-index:2}
 body.base-ui .qj-tool-tray:has(>.tray-close-icon){padding-top:30px}
 
-/* Shared check control, including legacy switch markup. */
-.shell input[type=checkbox]:not([hidden]){appearance:none!important;position:relative!important;display:inline-grid!important;place-content:center;flex:0 0 16px!important;width:16px!important;min-width:16px!important;max-width:16px!important;height:16px!important;min-height:16px!important;margin:0!important;padding:0!important;opacity:1!important;border:var(--border-width) var(--border-style) var(--border-color)!important;border-radius:min(3px,var(--radius-control))!important;background:var(--bg-surface)!important;box-shadow:var(--shadow-none)!important;vertical-align:middle}
-.shell input[type=checkbox]:checked{border-color:var(--accent-color)!important;background:var(--accent-color)!important}
-.shell input[type=checkbox]::before{content:none!important}
-.shell input[type=checkbox]::after{content:""!important;position:static!important;width:4px!important;height:8px!important;border:solid var(--accent-text)!important;border-width:0 2px 2px 0!important;border-radius:0!important;background:var(--transparent)!important;transform:rotate(45deg)!important;opacity:0}
-.shell input[type=checkbox]:checked::after{opacity:1}
-.shell input[type=checkbox]:disabled{opacity:.45!important}
-.shell input[type=checkbox]:focus-visible{outline:2px solid var(--accent-color);outline-offset:2px}
-.shell .memory-auto-switch{display:inline-flex;align-items:center;gap:5px;width:auto;height:auto}
-.shell .memory-auto-switch input+span:not(.memory-auto-state){display:none!important}
-.shell .ap-tabs{display:flex;gap:16px;border-bottom:var(--border-width) var(--border-style) var(--divider-color)}
-.shell .ap-tabs button,.shell .qj-settings-tabs button{position:relative;border:0!important;border-radius:var(--radius-none)!important;background:var(--transparent)!important;box-shadow:var(--shadow-none)!important;color:var(--text-secondary)!important}
-.shell .ap-tabs button.active,.shell .qj-settings-tabs button.active{color:var(--accent-color)!important}
-.shell .ap-tabs button.active::after,.shell .qj-settings-tabs button.active::after{content:"";position:absolute;bottom:0;left:25%;width:50%;height:var(--tab-indicator-width);background:var(--accent-color)}
+/* Native checkboxes and selection marks share one visual control. */
+:is(.shell,.qj-preview) :is(input[type=checkbox]:not([hidden]),.model-sheet-check,.vendor-model-check,.vendor-pick,.default-model-mark,.qj-select-mark){
+  box-sizing:border-box;display:inline-grid;place-content:center;flex:0 0 16px;
+  inline-size:16px;min-inline-size:16px;block-size:16px;min-block-size:16px;
+  border:var(--border-width) var(--border-style) var(--border-color);
+  border-radius:min(3px,var(--radius-control));background:var(--bg-surface);
+  color:var(--accent-text);box-shadow:var(--shadow-none);vertical-align:middle;
+}
+:is(.shell,.qj-preview) input[type=checkbox]:not([hidden]){appearance:none;margin:0;padding:0;cursor:pointer}
+:is(.shell,.qj-preview) :is(input[type=checkbox]:checked,.model-sheet-pick[aria-pressed=true] .model-sheet-check,.vendor-model-check.on,.pickrow.picked .vendor-pick,.default-model-pick.on .default-model-mark,.qj-select-mark.checked){border-color:var(--accent-color);background:var(--accent-color)}
+:is(.shell,.qj-preview) input[type=checkbox]:checked::after{content:"";box-sizing:content-box;inline-size:4px;block-size:8px;border:solid var(--accent-text);border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
+:is(.shell,.qj-preview) input[type=checkbox]:disabled{opacity:.45;cursor:not-allowed}
+:is(.shell,.qj-preview) input[type=checkbox]:focus-visible{outline:var(--tab-indicator-width) solid var(--accent-color);outline-offset:2px}
+:is(.shell,.qj-preview) :is(.model-sheet-check,.vendor-model-check,.vendor-pick,.default-model-mark) .ui-icon-default{--theme-icon-color:var(--accent-text)}
+
+/* The same short underline follows keyboard or touch selection on both settings tab rows. */
+:is(.shell,.qj-preview) :is(.ap-tabs,.qj-settings-tabs){
+  display:flex;align-items:stretch;gap:4px;overflow-x:auto;overscroll-behavior-x:contain;scroll-padding-inline-end:12px;
+  border-bottom:var(--border-width) var(--border-style) var(--divider-color);scrollbar-width:none;
+}
+:is(.shell,.qj-preview) :is(.ap-tabs,.qj-settings-tabs)::-webkit-scrollbar{display:none}
+:is(.shell,.qj-preview) :is(.ap-tabs,.qj-settings-tabs) button{
+  position:relative;flex:0 0 auto;min-height:var(--settings-tab-height,38px);padding:0 var(--settings-tab-padding,10px);
+  border:0;border-radius:var(--radius-none);background:var(--transparent);box-shadow:var(--shadow-none);
+  color:var(--text-secondary);font:inherit;white-space:nowrap;cursor:pointer;
+}
+:is(.shell,.qj-preview) :is(.ap-tabs,.qj-settings-tabs) button[aria-selected=true]{color:var(--accent-color);font-weight:600}
+:is(.shell,.qj-preview) :is(.ap-tabs,.qj-settings-tabs) button[aria-selected=true]::after{
+  content:"";position:absolute;inset-block-end:0;inset-inline:25%;block-size:var(--tab-indicator-width);background:var(--accent-color);
+}
+:is(.shell,.qj-preview) :is(.ap-tabs,.qj-settings-tabs) button:focus-visible{outline:var(--tab-indicator-width) solid var(--accent-color);outline-offset:-3px}

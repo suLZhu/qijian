@@ -2,6 +2,7 @@ import { memoryScope } from './memorySchema.mjs'
 
 export const PHONE_SIZES = Object.freeze({'1×1':[1,1],'2×1':[2,1],'2×2':[2,2],'4×2':[4,2],'4×4':[4,4]})
 const ROWS=120
+const MAX_SERIALIZED_LENGTH=128000
 export const phoneLayoutKey=(assistantId,partition)=>'ai-home.phoneLayout.'+encodeURIComponent(JSON.stringify(memoryScope(assistantId,partition)))
 
 export function arrangePhoneLayout(items,registry) {
@@ -51,8 +52,14 @@ export function phoneLayoutJSON(items,kind='desktop') {
   return JSON.stringify({schemaVersion:1,kind,items},null,2)
 }
 
+export function serializePhoneLayoutForStorage(items) {
+  const raw=phoneLayoutJSON(items)
+  if(raw.length>MAX_SERIALIZED_LENGTH)throw Error('桌面内容过大，无法保存')
+  return raw
+}
+
 export function importPhoneLayout(raw,existing,registry,makeId=()=>crypto.randomUUID()) {
-  if(typeof raw!=='string'||raw.length>128000)throw Error('桌面文件过大')
+  if(typeof raw!=='string'||raw.length>MAX_SERIALIZED_LENGTH)throw Error('桌面文件过大')
   const data=JSON.parse(raw)
   if(data?.schemaVersion!==1||!Array.isArray(data.items)||data.items.length>48||!['desktop','widget'].includes(data.kind)||(data.kind==='widget'&&data.items.length!==1))throw Error('桌面文件格式无效')
   const items=arrangePhoneLayout(data.items,registry)

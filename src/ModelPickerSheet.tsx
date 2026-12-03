@@ -166,7 +166,7 @@ export function ModelPickerSheet({
                 <span className="model-sheet-avatar">{vendorInitial(choice.name)}</span>
                 <span className="model-sheet-main"><b>{choice.name}</b><small>{choice.model}</small>{badges.length>0&&<span className="model-sheet-specs">{badges.map(b=><em key={b.id} className={'m-spec-badge '+b.tone}>{b.label}</em>)}</span>}</span>
                 {choice.subscription&&<span className="model-sheet-badge">订阅</span>}
-                {selected&&<span className="model-sheet-check"><IconCheck size={13}/></span>}
+                <span className="model-sheet-check" aria-hidden="true">{selected&&<IconCheck size={12}/>}</span>
               </button>
               {choice.routeId&&<button type="button" className="model-sheet-route-toggle" aria-label={'编辑线路 · '+choice.vendorName} onClick={()=>setRoutesOpen(routesOpen===choice.routeId?'':choice.routeId)}><IconSettings size={15}/></button>}
               <button type="button" className={'model-sheet-fav'+(favorites.includes(choice.logicalId)?' on':'')} onClick={()=>toggleFav(choice.logicalId)} aria-label="收藏模型"><IconStar size={15}/></button>

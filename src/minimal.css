@@ -278,7 +278,7 @@ html,body,#root{
   border-radius:7px!important;
   box-shadow:none!important;
 }
-.shell input:focus,
+.shell input:not([type=checkbox]):focus,
 .shell textarea:focus,
 .shell select:focus,
 .shell .soft-select-trigger:focus{
@@ -523,9 +523,8 @@ html,body,#root{
 }
 
 /* 默认使用当前强调色，主题包可覆盖。 */
-.shell input[type="checkbox"],
 .shell input[type="radio"]{
-  accent-color:var(--accent,#222)!important;
+  accent-color:var(--accent-color);
 }
 
 

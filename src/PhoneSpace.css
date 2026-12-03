@@ -5,16 +5,16 @@
   background: var(--surface);
   font-family: var(--theme-font-family, inherit);
 }
-.phone-space button:not(.memory-star),.phone-space input,.phone-space select,.phone-json {
+.phone-space button:not(.memory-star),.phone-space input:not([type=checkbox]),.phone-space select {
   color: inherit;
   background: var(--surface);
   font: inherit;
   border: 0;
-  border-radius: var(--theme-control-radius, 0);
+  border-radius: var(--radius-control);
 }
 .phone-space button:not(.memory-star) { padding: 4px 6px; }
 .phone-space button:focus-visible,.phone-space select:focus-visible,.phone-space input:focus-visible {
-  outline: 1px solid var(--ink);
+  outline: var(--border-width) var(--border-style) var(--accent-color);
   outline-offset: 2px;
 }
 .phone-space [aria-pressed=true] { font-weight: 700; box-shadow: inset 0 -1px var(--ink); }
@@ -35,7 +35,6 @@
   gap: 6px;
   padding: 8px 0;
 }
-.phone-slot { min-width: 0; min-height: 0; overflow: hidden; }
 .phone-space .phone-widget {
   width: 100%; height: 100%;
   display: flex; flex-direction: column; gap: 4px;
@@ -49,15 +48,7 @@
 }
 .phone-dream > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .phone-dream > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100%; flex-shrink: 0; }
-.phone-slot[data-size="2×1"] .phone-dream > span { -webkit-line-clamp: 1; }
-.phone-slot[data-size="2×1"] .phone-dream > small { display: none; }
-.phone-slot[data-size="4×4"] .phone-dream > span { -webkit-line-clamp: 8; }
 .phone-space .phone-icon-widget { align-items: center; justify-content: center; text-align: center; font-size: .87em; }
-.phone-editor fieldset { margin: 0; border: 0; border-bottom: var(--border-width) var(--border-style) var(--border-color); padding: 4px 0 8px; }
-.phone-editor fieldset label { display: inline-flex; gap: 4px; align-items: center; margin-inline-end: 8px; }
-.phone-editor input[type=number] { width: 3.5em; }
-.phone-editor select,.phone-editor input[type=number],.phone-json { border-bottom: var(--border-width) var(--border-style) var(--border-color); }
-.phone-json { width: 100%; min-height: 96px; }
 .memory-space-status { align-items: baseline; color: var(--muted); font-size: .85em; }
 .memory-space-tabs,.memory-emotion-filters { overflow-x: auto; white-space: nowrap; }
 .memory-river { margin: 0; padding: 0; list-style: none; }
@@ -78,8 +69,8 @@
 .phone-album-image{display:block;width:100%;height:auto;max-height:360px;object-fit:contain;background:var(--surface)}
 .phone-album-entry{border-bottom:var(--border-width) var(--border-style) var(--border-color);padding:8px 0}
 .phone-album-entry form{display:grid;gap:4px}
-.phone-album-entry label,.phone-editor details label{display:grid;gap:3px}
-.phone-album-entry textarea,.phone-editor textarea{width:100%;min-height:72px;background:var(--surface);color:var(--ink);border:var(--border-width) var(--border-style) var(--border-color);font:inherit}
+.phone-album-entry label{display:grid;gap:3px}
+.phone-album-entry textarea{width:100%;min-height:72px;background:var(--surface);color:var(--ink);border:var(--border-width) var(--border-style) var(--border-color);font:inherit}
 .qj-album-notice{margin:0;padding:4px 12px;display:flex;justify-content:space-between;align-items:center;color:var(--muted);border-top:var(--border-width) var(--border-style) var(--border-color)}
 .qj-album-notice button{border:0;background:var(--surface)}
 

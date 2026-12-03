@@ -42,7 +42,7 @@ export function assetIdsOfMessages(list) {
   if (!Array.isArray(list)) return ids
   for (const m of list) {
     for (const a of (m && m.attachments) || []) {
-      if (a && a.assetId) ids.add(a.assetId)
+      if (a?.assetId && a.type !== 'application/x-qijian-widget') ids.add(a.assetId)
     }
   }
   return ids

@@ -234,3 +234,13 @@ test('服务器语音附件保存及恢复保留原始字节', () => {
   restoreBackupAttachments(target,[{...row,data:row.data.toString('base64')}])
   assert.equal(getAttachment(target,saved.id).data.toString(),'voice-data')
 })
+
+
+test('聊天互动组件编号不参与文件附件的回收', () => {
+  const attachments = [
+    {type:'application/x-qijian-widget', assetId:'legacy-widget'},
+    {type:'application/x-qijian-widget', widgetId:'current-widget'},
+    {type:'audio/wav', assetId:'voice-file'},
+  ]
+  assert.deepEqual([...assetIdsOfMessages([{attachments}])], ['voice-file'])
+})

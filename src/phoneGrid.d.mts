@@ -6,4 +6,5 @@ export function phoneLayoutKey(assistantId:string,partition?:{workspaceId:string
 export function arrangePhoneLayout(items:WidgetItem[],registry:Registry):WidgetItem[]
 export function editPhoneLayout(items:WidgetItem[],id:string,patch:Partial<WidgetItem>,registry:Registry):WidgetItem[]
 export function phoneLayoutJSON(items:WidgetItem[],kind?:'desktop'|'widget'):string
+export function serializePhoneLayoutForStorage(items:WidgetItem[]):string
 export function importPhoneLayout(raw:string,existing:WidgetItem[],registry:Registry):WidgetItem[]

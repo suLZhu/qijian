@@ -204,12 +204,14 @@ test('世界书编辑器：去掉粘滞/冷却/延迟，数字可清空，绑定
   const app = read('src/App.tsx')
   assert.match(app, /<ResourceLibrary key=\{kind\} only=\{kind\}/)
   assert.doesNotMatch(app, /section==='bind'&&<><WorldMcpMatrix mode="pool"/)
-  // 开关用强调色表示开启
-  const css = read('src/WorldbookEditor.css')
-  assert.match(css, /\.world-switch-row input:checked\{background:var\(--accent/)
-  // 筛选条整行去掉；开关固定短条；不绑定角色也能保存
+  // 世界书复用全局方形勾选框，旧胶囊不得给这个页面单独加宽。
+  assert.doesNotMatch(read('src/WorldbookEditor.css'), /\.world-switch-row input/)
+  const shared = read('src/base-ui.css')
+  assert.match(shared, /input\[type=checkbox\]:checked[^{}]*\{border-color:var\(--accent-color\);background:var\(--accent-color\)/)
+  assert.match(shared, /input\[type=checkbox\]:checked::after\{[^}]*var\(--accent-text\)/)
+  assert.match(wb, /className="world-switch-row"[^]*?<input type="checkbox"/)
+  // 筛选条整行去掉；不绑定角色也能保存。
   assert.doesNotMatch(wb, /library-filter-tabs/)
-  assert.match(css, /\.world-switch-row input\{[^}]*min-width:38px!important;max-width:38px!important/)
   assert.match(wb, /if\(!title\.trim\(\)\|\|!content\.trim\(\)\)return;/)
   // 扫描深度与插入深度重复，删掉上面的；列表折叠成「名字 + 三角」
   assert.doesNotMatch(wb, /扫描深度/)

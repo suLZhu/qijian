@@ -161,7 +161,7 @@ export function DefaultModelPage({profiles,vendors,defaultModelId,setDefaultMode
                   <b>{p.name||p.model}</b>
                   <span className="vendor-kelivo-badges">{badges.length?badges.map(b=><small key={b.id} className={'m-spec-badge '+b.tone}>{b.label}</small>):<small>{p.model}</small>}</span>
                 </button>
-                <button type="button" className={'default-model-pick'+(on?' on':'')} aria-label={on?'取消默认':'设为默认'} onClick={()=>{setDefaultModelId(p.id);setOpen(false)}}>{on?<IconCheck size={13}/>:null}</button>
+                <button type="button" className={'default-model-pick'+(on?' on':'')} aria-label={on?'取消默认':'设为默认'} onClick={()=>{setDefaultModelId(p.id);setOpen(false)}}><span className="default-model-mark" aria-hidden="true">{on&&<IconCheck size={12}/>}</span></button>
               </div>})}
           </div>)}
         </div>

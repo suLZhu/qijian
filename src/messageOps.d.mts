@@ -2,7 +2,7 @@ export type RegenerateContext = {
   userIndex: number
   assistantIndex: number
   userMessage: { role: 'user' | 'assistant'; content: string; id?: string; attachments?: Array<Record<string, unknown>> }
-  original: { role: 'user' | 'assistant'; content: string; id?: string; usage?: Record<string, number | string | undefined>; taskRunId?: string }
+  original: { role: 'user' | 'assistant'; content: string; id?: string; usage?: Record<string, number | string | undefined>; attachments?: Array<Record<string, unknown>>; taskRunId?: string }
 }
 
 export function resolveRegenerateContext(

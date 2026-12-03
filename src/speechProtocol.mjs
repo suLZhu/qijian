@@ -18,3 +18,39 @@ export async function synthesizeSpeech({ vendor, config, text, signal, fetchImpl
   if (!audio.size) throw new Error('语音接口没有返回音频')
   return audio
 }
+
+const voiceFormats = new Map([
+  ['audio/mpeg', ['audio/mpeg', 'mp3']],
+  ['audio/mp3', ['audio/mpeg', 'mp3']],
+  ['audio/wav', ['audio/wav', 'wav']],
+  ['audio/wave', ['audio/wav', 'wav']],
+  ['audio/x-wav', ['audio/wav', 'wav']],
+  ['audio/ogg', ['audio/ogg', 'ogg']],
+  ['audio/opus', ['audio/ogg', 'opus']],
+  ['audio/webm', ['audio/webm', 'webm']],
+  ['audio/flac', ['audio/flac', 'flac']],
+  ['audio/x-flac', ['audio/flac', 'flac']],
+  ['audio/aac', ['audio/aac', 'aac']],
+  ['audio/mp4', ['audio/mp4', 'm4a']],
+  ['audio/x-m4a', ['audio/mp4', 'm4a']],
+])
+
+/** Preserve the audio MIME for attachment persistence, including gateways that omit the MIME. */
+export async function generatedVoiceFile(audio) {
+  const type = audio.type.split(';')[0].trim().toLowerCase()
+  let format = voiceFormats.get(type)
+  if (!format && (!type || type === 'application/octet-stream' || type === 'binary/octet-stream')) {
+    const bytes = new Uint8Array(await audio.slice(0, 12).arrayBuffer())
+    const head = String.fromCharCode(...bytes)
+    if (head.startsWith('RIFF') && head.slice(8) === 'WAVE') format = voiceFormats.get('audio/wav')
+    else if (head.startsWith('OggS')) format = voiceFormats.get('audio/ogg')
+    else if (head.startsWith('fLaC')) format = voiceFormats.get('audio/flac')
+    else if (head.slice(4, 8) === 'ftyp') format = voiceFormats.get('audio/mp4')
+    else if (bytes[0] === 0xff && (bytes[1] & 0xf6) === 0xf0) format = voiceFormats.get('audio/aac')
+    else if (head.startsWith('ID3') || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)) format = voiceFormats.get('audio/mpeg')
+    else if (head.startsWith('\x1a\x45\xdf\xa3')) format = voiceFormats.get('audio/webm')
+  }
+  if (!format || !audio.size) throw new Error('语音接口未返回支持播放的音频格式')
+  const [mime, extension] = format
+  return new File([audio], '助手语音.' + extension, { type: mime })
+}

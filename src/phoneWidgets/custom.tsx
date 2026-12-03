@@ -12,17 +12,21 @@ export function CustomSandboxWidget({person,id,state}:{person:string;id:string;s
   const [theme,setTheme]=useState<Record<string,string>>({})
   const token=useMemo(()=>crypto.randomUUID(),[configKey])
   useEffect(()=>{
-    const root=document.querySelector('.qj-preview') || document.documentElement
+    const shell=frame.current?.closest('.qj-preview') || document.documentElement
+    const root=frame.current?.closest('.assistant-theme-scope') || shell
+    const themeTokens={ink:'text-primary',surface:'bg-surface',line:'border-color',field:'bg-subtle',muted:'text-secondary',radius:'radius-control'}
     const refresh=()=>{
       const css=getComputedStyle(root)
-      const next=Object.fromEntries(['ink','surface','line','field','muted','radius'].map(key=>['--'+key,css.getPropertyValue('--'+key).trim()]))
+      const next=Object.fromEntries(Object.entries(themeTokens).map(([key,alias])=>
+        ['--'+key,(css.getPropertyValue('--'+alias)||css.getPropertyValue('--'+key)).trim()]))
       next['--font-family']=css.fontFamily
       setTheme(old=>JSON.stringify(old)===JSON.stringify(next)?old:next)
     }
     refresh()
     const observer=new MutationObserver(refresh)
-    observer.observe(root,{attributes:true,attributeFilter:['style','class']})
-    observer.observe(document.documentElement,{attributes:true,attributeFilter:['style','class','data-theme']})
+    for(const element of new Set([root,shell,document.documentElement])){
+      observer.observe(element,{attributes:true,attributeFilter:['style','class','data-theme']})
+    }
     return ()=>observer.disconnect()
   },[])
   const srcDoc=useMemo(()=>{

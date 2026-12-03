@@ -863,10 +863,6 @@ details[open]>summary .fold-chevron{transform:rotate(90deg)}
 .ap-avatar{flex:0 0 auto;width:44px;height:44px;border:1px solid #e5dacc;border-radius:50%!important;overflow:hidden}
 .ap-head b{font-size:14px;color:var(--ink,#403b35)}
 .ap-head small{display:block;font-size:10.5px;color:var(--muted,#8a7d6d)}
-.ap-tabs{display:flex;gap:5px;overflow-x:auto;scrollbar-width:none}
-.ap-tabs::-webkit-scrollbar{display:none}
-.shell .room-screen button.ap-tab{flex:0 0 auto;padding:7px 12px;border:1px solid #e2d9cc!important;border-radius:999px!important;background:var(--card,#fffdf9)!important;box-shadow:none!important;font-size:11.5px;color:var(--muted,#8a7d6d);white-space:nowrap}
-.shell .room-screen button.ap-tab.active{border-color:var(--accent,#8b593b)!important;background:#f6efe3!important;color:var(--accent,#8b593b)}
 .ap-body{min-height:110px}
 .ap-panel-link{display:flex;flex-direction:column;gap:5px;margin:0 0 10px;padding:10px 12px;border:1px solid var(--line,#cbc0d3);border-radius:12px!important;background:var(--surface,#f5f1f7)}
 .ap-panel-link button{align-self:flex-start;min-height:34px;padding:0 14px;border:1px solid transparent;border-radius:999px!important;background:var(--accent,#8871a5);color:#fbf9fd;font-size:11.5px;font-weight:600;cursor:pointer}
@@ -999,7 +995,6 @@ details[open]>summary .fold-chevron{transform:rotate(90deg)}
 .vendor-model-row>small{font-size:9.5px;color:var(--muted)}
 /* 已选模型只列已勾选的：右侧「取消」直接从清单移除，未选中的不再占位 */
 .vendor-model-row.selected{cursor:default}
-.shell .settings-screen .vendor-model-row .vendor-model-check{flex:0 0 16px;display:grid;place-items:center;width:16px;height:16px;border-radius:5px!important;background:var(--accent,#8b593b);color:var(--bg-surface);font-size:10px;font-style:normal;line-height:1}
 .shell .settings-screen button.vendor-model-remove{flex:0 0 auto;margin-left:auto;padding:3px 7px!important;border:1px solid var(--line,#e3ddd3)!important;border-radius:7px!important;background:transparent!important;box-shadow:none!important;color:var(--muted,#8a7d6d);font-size:10px;white-space:nowrap}
 .shell .settings-screen button.vendor-model-remove:hover{color:var(--accent,#8b593b);border-color:var(--accent,#8b593b)!important}
 .vendor-model-item.picked>span{color:var(--accent,#8b593b)}
@@ -1021,7 +1016,6 @@ details[open]>summary .fold-chevron{transform:rotate(90deg)}
 .vendor-new>small{font-size:10px;color:var(--muted);line-height:1.5}
 /* 新建供应商时可选的多 Key：勾选后才展开备用 Key 行，删空就只剩主 Key */
 .vendor-multi-toggle{display:flex;align-items:center;gap:7px;min-width:0;font-size:11px;line-height:1.4;color:var(--muted,#8a7d6d)}
-.shell .settings-screen .vendor-multi-toggle input{flex:0 0 auto;width:15px;height:15px;min-width:0;margin:0;padding:0;accent-color:var(--accent,#8b593b)}
 .vendor-new-keys{display:flex;flex-direction:column;gap:6px;min-width:0}
 .vendor-new-key{display:grid;grid-template-columns:minmax(0,.75fr) minmax(0,1.25fr) 30px 26px;align-items:center;gap:5px;min-width:0}
 .vendor-new-key input{box-sizing:border-box;width:100%;min-width:0}
@@ -1110,11 +1104,9 @@ details[open]>summary .fold-chevron{transform:rotate(90deg)}
 .shell .settings-screen .resource-world{width:100%;max-width:100%;min-width:0;box-sizing:border-box;overflow:hidden}
 .shell .settings-screen .resource-world>.worldbook-panel{width:100%;max-width:100%;min-width:0;box-sizing:border-box;margin:0;padding:13px!important;border:1px solid var(--line,#e2d9cc)!important;border-radius:14px!important;background:var(--card,#fffdf9)!important;box-shadow:none!important;overflow:hidden}
 .shell .settings-screen .resource-world .worldbook-panel *{box-sizing:border-box;min-width:0;max-width:100%}
-.shell .settings-screen .resource-world input,
+.shell .settings-screen .resource-world input:not([type=checkbox]):not([type=radio]),
 .shell .settings-screen .resource-world select,
 .shell .settings-screen .resource-world textarea{width:100%;padding:8px 10px!important;border:1px solid var(--line,#e3ddd3)!important;border-radius:9px!important;background:var(--field,#fff)!important;color:var(--ink,#403b35)!important;box-shadow:none!important;font-size:12px}
-.shell .settings-screen .resource-world input[type=checkbox],
-.shell .settings-screen .resource-world input[type=radio]{width:auto;padding:0!important}
 .shell .settings-screen .resource-world .library-filter-tabs{width:100%;max-width:100%;min-width:0;overflow-x:auto;box-sizing:border-box}
 .shell .settings-screen .resource-world .world-editor-grid{grid-template-columns:minmax(0,1fr)}
 .shell .settings-screen .resource-world .world-editor,
@@ -1622,7 +1614,6 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .chat-display-options{display:flex;flex-direction:column;gap:2px;margin-top:8px}
 .chat-display-option{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line,#eee7db)}
 .chat-display-option:last-child{border-bottom:0}
-.chat-display-option input{flex:0 0 auto;width:18px;height:18px;accent-color:var(--accent,#8a79aa)}
 .chat-display-option span{display:flex;align-items:baseline;gap:6px}
 .chat-display-option b{font-size:12.5px;font-weight:500}
 .chat-display-option small{font-size:10.5px;color:var(--muted,#8a7d6d)}
@@ -1644,15 +1635,9 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .mcp-token-field input{flex:1;min-width:0}
 .shell .mcp-token-eye{flex:0 0 auto;height:32px!important;min-height:32px!important;padding:0 10px!important;border-radius:8px!important;border:1px solid var(--line,#e2d9cc)!important;background:var(--card,#fffdf9)!important;color:var(--muted,#8a7d6d)!important;font-size:11px!important;box-shadow:none!important}
 
-/* 行内启用开关（世界书 / MCP） */
-.shell .worldbook-panel .world-entry-switch,.shell .mcp-tool-picker .mcp-card-switch{flex:0 0 34px!important;width:34px!important;min-width:34px!important;max-width:34px!important;height:20px!important;margin:0 2px}
-.shell .worldbook-panel .world-entry-switch:checked::after{transform:translateX(14px)!important}
-.shell .mcp-tool-picker .mcp-card-switch:checked::after{transform:translateX(14px)!important}
-
 /* 聊天展示设置：同类型两列 + 时间位置内联 + 实时预览 */
 .chat-display-grid{display:flex;flex-direction:column;gap:0;margin-top:8px}
 .chat-display-option{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:var(--settings-row-height,48px);padding:var(--settings-row-padding,8px 2px);border-bottom:1px solid var(--line,#eee7db);min-width:0}
-.chat-display-option input{order:1;flex:0 0 20px;width:20px;height:20px;accent-color:var(--accent,#8a79aa)}
 .chat-display-option span{font-size:13px;color:var(--ink,#302c37);min-width:0;overflow-wrap:anywhere}
 .chat-display-time-cell{display:flex;flex-direction:column;gap:0;border-bottom:1px solid var(--line,#eee7db);padding:0;min-width:0}
 .chat-display-time-cell .chat-display-option{border-bottom:0;padding:6px 0 2px}
@@ -2358,7 +2343,6 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 
 /* 应用锁：列表行压成窄条，勾选框变小 */
 .shell .app-lock-row{padding:4px 8px!important;min-height:38px!important;gap:8px!important}
-.shell .app-lock-row input{width:16px!important;height:16px!important;accent-color:var(--accent,#8a79aa)}
 .shell .app-lock-name b{font-size:11.5px!important;line-height:1.25}
 .shell .app-lock-name small{font-size:8.5px!important;line-height:1.2}
 .shell .app-lock-list{gap:2px!important;max-height:56vh!important}
@@ -2897,8 +2881,7 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 /* 默认模型页 */
 .vendor-center .vendor-kelivo-added-group-head.static{cursor:default}
 .vendor-center .vendor-kelivo-added-row.selected{background:color-mix(in srgb,var(--accent,#8b593b) 7%,transparent);border-radius:12px}
-.default-model-pick{flex:0 0 40px;width:40px;height:40px;border:1px solid var(--line,#e2dcea);border-radius:50%;background:var(--field,#f7f4fa);color:var(--muted);font-size:16px}
-.default-model-pick.on{border-color:var(--accent,#8b593b);background:var(--accent,#8b593b);color:var(--bg-surface)}
+.default-model-pick{display:grid;place-items:center;flex:0 0 var(--ui-control-height,36px);min-height:var(--ui-control-height,36px);border:0;background:var(--transparent);padding:0}
 
 /* 供应商分组 */
 .vendor-center .vendor-kelivo-provider-group{display:flex;flex-direction:column;min-width:0}
@@ -2923,9 +2906,8 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-avatar-grid button{width:42px;height:42px;border:1px solid var(--line,#e2dcea)!important;border-radius:12px!important;background:var(--field,#f7f4fa)!important;font-size:20px!important;box-shadow:none!important;padding:0!important;min-height:42px!important}
 .vendor-avatar-grid button.on{border-color:var(--accent,#8b593b)!important;background:color-mix(in srgb,var(--accent,#8b593b) 12%,transparent)!important}
 
-/* 模型行：圆形勾选 + 品牌图标 + 胶囊（对齐 Kelivo） */
+/* 模型行：选择标记 + 品牌图标 + 状态标签 */
 .vendor-center .vendor-kelivo-added-row{align-items:flex-start;gap:10px;padding:12px 4px}
-.vendor-model-check{display:flex;align-items:center;justify-content:center;flex:0 0 30px;width:30px;height:44px}
 .vendor-model-brand{flex:0 0 38px;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-size:19px;line-height:1;background:var(--field,#f2edf6);color:var(--accent,#8a5a3b)}
 .vendor-model-brand.brand-gpt{background:#eef3ee;color:#2f6b4f}
 .vendor-model-brand.brand-claude{background:#fbeee6;color:#c0603a}
@@ -3030,8 +3012,6 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 
 /* 供应商多选 */
 .vendor-center .pickrow{cursor:pointer}
-.vendor-pick{flex:0 0 24px;width:24px;height:24px;border-radius:999px;border:1.5px solid var(--line,#cfc6d6);display:grid;place-items:center;font-size:12px;line-height:1;color:var(--bg-surface);background:transparent}
-.pickrow.picked .vendor-pick{border-color:var(--accent,#8a5a3b);background:var(--accent,#8a5a3b)}
 .vendor-center .vendor-kelivo-batchbar.vendor-select-bar{position:sticky;bottom:8px;z-index:6;justify-content:center;margin:10px auto 4px;width:max-content}
 .vendor-group-prompt{display:flex;gap:8px;align-items:center;margin:8px 0;padding:8px;border:1px solid var(--line,#e6dfeb);border-radius:14px;background:var(--card,#fff)}
 .vendor-group-prompt input{flex:1;min-width:0;min-height:40px;border:1px solid var(--line,#e6dfeb);border-radius:11px;background:var(--field,#f7f4fa);padding:0 10px;font-size:13px}
@@ -3190,7 +3170,6 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-config-pair{display:flex;align-items:center;gap:14px}
 .vendor-config-pair>.vendor-config-inline{flex:1 1 auto}
 .vendor-config-pair>.vendor-config-switch.compact{flex:0 0 auto;width:auto;gap:10px}
-.vendor-config-pair>.vendor-config-switch.compact input{width:38px;height:22px}
 .vendor-config-more-head{display:flex;align-items:center;justify-content:space-between;width:100%;margin:8px 0 2px;padding:11px 12px;border:1px solid var(--line,#e6ded2);border-radius:10px;background:var(--field,#f7f3ec);font-size:12.5px;color:var(--ink,#403b35)}
 .vendor-config-more-head span{color:var(--muted,#8a7d6d)}
 .vendor-account-back{margin:0 0 8px}
@@ -3222,9 +3201,6 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 .vendor-config-pair .vendor-config-inline{display:grid!important;grid-template-columns:auto minmax(0,1fr)!important;align-items:center;gap:8px;min-width:0;padding:0!important;border:0!important}
 .vendor-config-pair .vendor-config-inline input{width:100%!important;max-width:120px!important;min-width:0!important}
 .vendor-config-pair .vendor-config-switch.compact{display:flex!important;align-items:center;gap:6px;flex:0 0 auto!important;padding:0!important;border:0!important;min-width:0}
-.vendor-config-pair .vendor-config-switch.compact input{width:44px!important;height:26px!important;flex:0 0 44px!important}
-.vendor-config-pair .vendor-config-switch.compact input::after{width:20px!important;height:20px!important}
-.vendor-config-pair .vendor-config-switch.compact input:checked::after{transform:translateX(18px)!important}
 /* 连接设置的输入框也收成窄长条 */
 .vendor-config-fields .vendor-field input{max-width:260px!important}
 
@@ -3313,8 +3289,6 @@ body.has-pack{font-family:var(--pack-font-family,"Noto Serif SC","Songti SC",ser
 /* 模型卡片：点一下进设置，长按进多选 */
 .vendor-center .vendor-model-card{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .vendor-center .vendor-model-card.picked{background:rgba(123,99,137,.10)!important}
-.vendor-center .vendor-model-check{flex:0 0 20px;width:20px;height:20px;border-radius:50%;border:1.5px solid var(--line,#d8d0e0);display:grid;place-items:center;font-size:12px;line-height:1;color:var(--bg-surface);background:transparent}
-.vendor-center .vendor-model-check.on{background:var(--accent,#7b6389);border-color:transparent}
 
 /* 底部动作条：贴到 tab 栏上方，不再浮在列表中间 */
 .vendor-center .vendor-kelivo-bottomdock{position:fixed!important;left:0!important;right:0!important;bottom:calc(62px + var(--app-safe-bottom,0px))!important;z-index:30;display:flex;justify-content:center;margin:0!important;padding:0 10px!important;pointer-events:none}
@@ -3473,9 +3447,6 @@ body.has-pack .shell .ap-body,
 body.has-pack .shell .ap-head,
 body.has-pack .shell .ap-avatar-bar{background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important}
 body.has-pack .shell .ap-body{border-top:1px solid var(--line,#d7c4a9)!important;padding:14px 2px!important}
-body.has-pack .shell .ap-tabs{gap:0!important}
-body.has-pack .shell .ap-tabs button{background:transparent!important;border:0!important;border-bottom:1px solid var(--line,#d7c4a9)!important;border-radius:0!important;box-shadow:none!important}
-body.has-pack .shell .ap-tabs button.active{color:var(--accent,#80604b)!important;border-bottom:2px solid var(--accent,#80604b)!important;background:transparent!important}
 body.has-pack .shell .ap-avatar-bar button{background:transparent!important;border:1px solid var(--line,#d7c4a9)!important;border-radius:10px!important}
 
 
@@ -3827,7 +3798,6 @@ body.has-pack .settings-screen{
 .shell .room-screen button.workspace-card,
 .shell .room-screen button.assistant-dock-row,
 .shell .room-screen button.workspace-applet,
-.shell .room-screen button.ap-tab,
 .shell .room-screen button.room-name-avatar,
 .shell .room-screen button.ap-avatar-button,
 .shell .room-screen .ap-avatar-bar>button{
@@ -3837,8 +3807,7 @@ body.has-pack .settings-screen{
   box-shadow:none!important;
 }
 .shell .room-screen button.workspace-card:hover,
-.shell .room-screen button.assistant-dock-row.current,
-.shell .room-screen button.ap-tab.active{
+.shell .room-screen button.assistant-dock-row.current{
   background:var(--accent-soft,#ede7f4)!important;
   border-color:color-mix(in srgb,var(--accent,#8a79aa) 42%,var(--line,#e8e2ee))!important;
   color:var(--accent,#8a79aa)!important;

@@ -199,7 +199,6 @@
   background:var(--surface-elevated)!important;box-shadow:var(--shadow-md)!important;
 }
 .shell .model-sheet-row.selected { background:var(--primary-soft)!important; }
-.shell .model-sheet-check { color:var(--primary)!important; }
 .shell .model-sheet-filter button {
   border:1px solid var(--border-subtle)!important;background:var(--surface)!important;
   color:var(--text-secondary)!important;font-size:var(--type-caption)!important;

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {arrangePhoneLayout,editPhoneLayout,importPhoneLayout,phoneLayoutJSON,phoneLayoutKey,PHONE_SIZES} from '../src/phoneGrid.mjs'
+import {arrangePhoneLayout,editPhoneLayout,importPhoneLayout,phoneLayoutJSON,serializePhoneLayoutForStorage,phoneLayoutKey,PHONE_SIZES} from '../src/phoneGrid.mjs'
 const registry={memory:{sizes:Object.keys(PHONE_SIZES),normalizeState:value=>({count:Number.isInteger(value?.count)?value.count:0})},dream:{sizes:['2×1','2×2','4×2','4×4']}}
 const item=(id,options={})=>({id,type:'memory',x:0,y:0,size:'1×1',hidden:false,state:{},...options})
 function assertNonOverlapping(layout){
@@ -39,4 +39,10 @@ test('桌面键按助手和现有四维分区隔离',()=>{
   const base={workspaceId:'local',userId:'local',personaVersion:'1'}
   const keys=[phoneLayoutKey('a'),phoneLayoutKey('b'),...Object.keys(base).map(key=>phoneLayoutKey('a',{...base,[key]:'different'}))]
   assert.equal(new Set(keys).size,5)
+})
+
+test('手机桌面拒绝写入超出可恢复长度的布局',()=>{
+  const normal=[item('small')]
+  assert.equal(serializePhoneLayoutForStorage(normal),phoneLayoutJSON(normal))
+  assert.throws(()=>serializePhoneLayoutForStorage([item('oversize',{state:{html:'a'.repeat(128001)}})]),/桌面内容过大/)
 })

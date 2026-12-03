@@ -1,21 +1,82 @@
-<!doctype html><html><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
-import React from 'react';import {createRoot} from 'react-dom/client';import App from '/src/App.tsx';
+<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css';import React from 'react';import {createRoot} from 'react-dom/client';import App from '/src/App.tsx';
 const wait=ms=>new Promise(r=>setTimeout(r,ms)),q=s=>document.querySelector(s), find=(s,t)=>[...document.querySelectorAll(s)].find(x=>x.textContent.trim()===t);
+const eventually=async (read,label)=>{
+ for(let i=0;i<40;i++){const value=read();if(value)return value;await wait(50)}
+ throw Error(label+'：'+q('.qj-main')?.innerText.slice(0,200))
+};
+const assertCheck=(sw,label)=>{
+ if(!sw)throw Error('找不到'+label+'勾选框');
+ const {width,height}=sw.getBoundingClientRect(), visual=getComputedStyle(sw);
+ if(width!==16||height!==16||visual.appearance!=='none'||parseFloat(visual.borderRadius)>3)throw Error(label+'不是 16px 方形: '+[width,height,visual.borderRadius,visual.appearance].join('/'));
+};
+const assertTabs=(row,label)=>{
+ if(!row)throw Error('找不到'+label+'标签');
+ const tabs=[...row.querySelectorAll('button')], selected=tabs.filter(tab=>tab.getAttribute('aria-selected')==='true');
+ if(selected.length!==1)throw Error(label+'选中态数量不正确');
+ for(const tab of tabs){
+  const pseudo=getComputedStyle(tab,'::after'), active=tab===selected[0];
+  if(active ? pseudo.content==='none'||parseFloat(pseudo.height)!==2||getComputedStyle(tab).borderBottomWidth!=='0px' : pseudo.content!=='none')throw Error(label+'标签下划线错误：'+tab.textContent+': '+[active,pseudo.content,pseudo.height,getComputedStyle(tab).borderBottomWidth].join('/'));
+ }
+};
 try {
  const root=createRoot(q('#app'));root.render(React.createElement(App));await wait(500);
+ q('.qj-home-avatar').click();await wait(150);
+ assertTabs(q('.ap-tabs'),'助手档案');
+ const userTab=find('.ap-tabs button','用户设置');userTab.click();await wait(100);
+ assertTabs(q('.ap-tabs'),'用户设置');
+ if(userTab.getAttribute('aria-selected')!=='true')throw Error('用户设置标签未切换');
+ q('.qj-topbar [aria-label=返回]').click();await wait(120);
  q('[aria-label="主要导航"]').lastElementChild.click();await wait(200);
+ find('.qj-row span','模型功能').click();await wait(200);
+ const modelTabs=q('.qj-settings-tabs');
+ if([...modelTabs.querySelectorAll('button')].map(x=>x.textContent).join('/')!=='聊天模型/生图/视频/语音/听觉')throw Error('模型功能标签不正确');
+ assertTabs(modelTabs,'模型功能');
+ q('.qj-topbar [aria-label=返回]').click();await wait(120);
  find('.qj-row span','世界书与 MCP').click();await wait(250);
  const world=find('.qj-settings-tabs button','世界书');if(world){world.click();await wait(300)}
  const add=q('[aria-label="添加世界书"]');if(!add)throw Error('找不到添加世界书入口');add.click();await wait(150);
  const grid=q('.world-editor-grid');if(getComputedStyle(grid).gridTemplateColumns.split(' ').length!==1)throw Error('世界书表单未采用单列');if(getComputedStyle(q('.world-editor')).borderTopStyle!=='none')throw Error('世界书编辑区仍有卡片边框');
- const sw=q('.world-switch-row input');if(!sw)throw Error('找不到世界书开关');const w=sw.getBoundingClientRect().width;if(w<30||w>50)throw Error('世界书开关宽度异常 '+w);
+ assertCheck(q('.world-switch-row input[type=checkbox]'),'世界书');
  const editorBack=find('button','返回');if(editorBack){editorBack.click();await wait(100)}
  q('.qj-topbar [aria-label=返回]').click();await wait(200);
  if(!find('.qj-row span','聊天与消息')) {q('.qj-topbar [aria-label=返回]')?.click();await wait(200)}
  const chat=find('.qj-row span','聊天与消息');if(!chat)throw Error('未回到设置列表');chat.click();await wait(200);
  const display=find('.qj-settings-tabs button','聊天展示');if(display){display.click();await wait(250)}
+ const displayChecks=[...document.querySelectorAll('.chat-display-option input[type=checkbox]')];
+ if(!displayChecks.length)throw Error('聊天展示勾选项缺失')
+ for(const sw of displayChecks)assertCheck(sw,'聊天展示');
+ const sw=displayChecks[0], initial=sw.checked;sw.click();await wait(80);
+ if(sw.checked===initial)throw Error('勾选状态未切换');
+ const shell=q('.qj-preview');
+ shell.style.setProperty('--accent-color','rgb(33, 77, 111)');
+ shell.style.setProperty('--accent-text','rgb(255, 255, 255)');
+ shell.style.setProperty('--border-color','rgb(91, 122, 144)');
+ shell.style.setProperty('--radius-control','1px');
+ const checked=displayChecks.find(input=>input.checked), unchecked=displayChecks.find(input=>!input.checked);
+ if(!checked||!unchecked||getComputedStyle(checked).backgroundColor!=='rgb(33, 77, 111)'||getComputedStyle(checked,'::after').borderRightColor!=='rgb(255, 255, 255)'||getComputedStyle(unchecked).borderTopColor!=='rgb(91, 122, 144)'||getComputedStyle(unchecked).borderRadius!=='1px')throw Error('勾选样式未跟随主题变量');
+ assertTabs(q('.qj-settings-tabs'),'聊天与消息');
+ if(getComputedStyle(q('.qj-settings-tabs button[aria-selected=true]'),'::after').backgroundColor!=='rgb(33, 77, 111)')throw Error('标签未跟随主题强调色');
  const trigger=q('[aria-label="聊天字号"]');if(!trigger||trigger.tagName!=='BUTTON')throw Error('聊天字号未使用统一下拉');trigger.click();await wait(80);
  const menu=q('[role="listbox"][aria-label="聊天字号"]');if(!menu)throw Error('字号选项未展开');const option=[...menu.querySelectorAll('[role=option]')].find(b=>b.textContent.includes('13 号'));if(!option)throw Error('没有字号选项');option.click();await wait(80);if(q('[role="listbox"][aria-label="聊天字号"]'))throw Error('选中后下拉未收起');
+
+ q('.qj-topbar [aria-label=返回]').click();await wait(150);
+ ;(await eventually(()=>find('.qj-row span','记忆管理'),'找不到记忆管理入口')).click();
+ ;(await eventually(()=>find('summary','整理配置'),'找不到整理配置')).click();await wait(100);
+ const memoryToggle=q('[aria-label="自动整理开关"]'), memoryConfirm=q('[aria-label="整理后自动生效"]');
+ assertCheck(memoryToggle,'自动整理');assertCheck(memoryConfirm,'整理后自动生效');
+ for(const input of [memoryToggle,memoryConfirm]){
+  const prev=input.checked;input.click();await wait(50);
+  if(input.checked===prev||input.previousElementSibling?.textContent!==(prev?'已关闭':'已开启'))throw Error('记忆设置状态没有随勾选更新');
+ }
+ q('.qj-topbar [aria-label=返回]').click();await wait(100);
+ q('[aria-label="主要导航"]').firstElementChild.click();await wait(120);
+ ;(await eventually(()=>find('.qj-row span','小手机'),'找不到小手机入口')).click();
+ ;(await eventually(()=>q('button[aria-label="记忆空间"]'),'找不到小手机记忆空间图标')).click();
+ await eventually(()=>q('.memory-space'),'找不到记忆空间');
+ if(q('.memory-space input[type=checkbox],.memory-space .settings-form-details'))throw Error('小手机记忆空间没有与设置分开');
+ const diary=await eventually(()=>find('.memory-space-tabs button','记忆日记'),'找不到记忆日记');diary.click();await wait(80);
+ if(diary.getAttribute('aria-pressed')!=='true')throw Error('记忆日记不可切换');
  q('#result').textContent='PASS';root.unmount();
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>

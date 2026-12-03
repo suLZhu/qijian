@@ -161,11 +161,6 @@
 .qj-settings-assistant>.soft-select{flex:1;min-width:0}
 
 /* 设置分组的二级页面横向切换，助手选择只出现在按助手配置的内容中。 */
-.qj-settings-tabs{display:flex;align-items:stretch;gap:4px;overflow-x:auto;overscroll-behavior-x:contain;scroll-behavior:smooth;border-bottom:var(--border-width) var(--border-style) var(--border-color);margin:0 0 var(--settings-tabs-gap,18px);scrollbar-width:none}
-.qj-settings-tabs::-webkit-scrollbar{display:none}
-.qj-settings-tabs button{flex:0 0 auto;min-height:var(--settings-tab-height,48px);padding:0 var(--settings-tab-padding,14px);background:transparent;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--qj-muted);font:inherit;white-space:nowrap;cursor:pointer;transition:color var(--interaction-duration,.16s) ease,border-color var(--interaction-duration,.16s) ease}
-.qj-settings-tabs button.active{border-bottom-color:var(--qj-accent);color:var(--qj-ink);font-weight:600}
-.qj-settings-tabs button:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
 /* 助手资料由头像进入，姓名区域单独进入聊天。 */
 .qj-profile-avatar{padding:0;border:0;cursor:pointer;flex:none}
 .qj-home-chat-entry{display:flex;align-items:center;gap:12px;flex:1;min-width:0;padding:0;border:0;background:transparent;text-align:left;color:inherit}
@@ -209,7 +204,8 @@
 /* 消息操作保持轻巧，点击区域仍适合触屏。 */
 .qj-message-meta-actions{display:flex;align-items:center;gap:4px;min-width:0}.qj-message.mine .qj-message-meta-actions{justify-content:flex-end}.qj-message-meta-actions .qj-message-quick-actions{margin:0}.qj-message-meta-actions .qj-token{margin:0}.qj-message-icon-actions{gap:2px}.qj-message-icon-actions button{display:grid;place-items:center;min-width:36px;min-height:36px;padding:6px;border:0;background:transparent;color:var(--qj-ink);box-shadow:none}.qj-message-icon-actions button:disabled{opacity:.4}
 
-.qj-select-mark{flex:0 0 20px;display:grid;place-items:center;width:20px;height:20px;margin:8px 3px 0 0;border:1px solid #aaa;border-radius:50%;color:var(--bg-surface);font-size:13px}.qj-select-mark.checked{background:#333;border-color:#333}.qj-message.selecting.mine{align-self:stretch;justify-content:flex-end}.qj-message.selecting.mine .qj-select-mark{margin-right:auto}.qj-select-bar{display:flex;justify-content:space-around;flex-shrink:0;background:var(--surface);border-top:var(--border-width) var(--border-style) var(--border-color);padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));z-index:4}.qj-select-bar button{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:64px;min-height:44px;border:0;background:transparent;color:var(--ink);font-size:11px}.qj-select-bar button:disabled{opacity:.4}
+.qj-settings-tabs{margin:0 0 var(--settings-tabs-gap,8px)}
+.qj-select-mark{margin:8px 3px 0 0;font-size:13px;line-height:1}.qj-message.selecting.mine{align-self:stretch;justify-content:flex-end}.qj-message.selecting.mine .qj-select-mark{margin-right:auto}.qj-select-bar{display:flex;justify-content:space-around;flex-shrink:0;background:var(--surface);border-top:var(--border-width) var(--border-style) var(--border-color);padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));z-index:4}.qj-select-bar button{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:64px;min-height:44px;border:0;background:transparent;color:var(--ink);font-size:11px}.qj-select-bar button:disabled{opacity:.4}
 
 .qj-image-mode{display:flex;align-items:center;gap:8px;padding:4px 12px;background:var(--surface);color:var(--muted);font-size:11px}.qj-image-mode button{border:0;background:transparent;color:var(--ink)}.qj-image-status{flex:1;min-width:0}
 

@@ -54,5 +54,7 @@
   "mic": "mic",
   "stop": "square",
   "send": "send-horizontal",
-  "phone": "phone"
+  "phone": "phone",
+  "translate": "languages",
+  "gamepad": "gamepad-2"
 }
