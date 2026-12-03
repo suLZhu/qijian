@@ -23,6 +23,12 @@ function formatWhen(iso: string): string {
   return date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
+const foldSearch = (text: string) => text.normalize('NFKC').toLocaleLowerCase()
+function shortDate(iso: string): string {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'})
+}
+
 const emotionOptions = [
   { value: '', label: '全部' },
   ...EMOTION_TAGS.map(tag => ({ value: tag, label: tag })),
@@ -127,6 +133,7 @@ function MemoryRecordRow({ record, busy, actions, renderDetails, editor }: {
   const title = record.title || '未命名记忆'
   const label = record.deletedAt ? '回收站' : shortLifecycle[record.lifecycle]
   const hint = record.summary?.trim() || record.content?.trim() || ''
+  const date = shortDate(record.updatedAt)
   return <li className="memory-record-row">
     <details className="memory-record-details" onToggle={event => setExpanded(event.currentTarget.open)}>
       <summary className="memory-record-summary">
@@ -135,7 +142,10 @@ function MemoryRecordRow({ record, busy, actions, renderDetails, editor }: {
           <b>{title}</b>
           {hint && <small>{hint}</small>}
         </span>
-        <IconChevronRight size={14} className="memory-record-caret"/>
+        <span className="memory-record-summary-end">
+          {date && <time dateTime={record.updatedAt} title={'更新于 ' + formatWhen(record.updatedAt)}>{date}</time>}
+          <IconChevronRight size={14} className="memory-record-caret"/>
+        </span>
       </summary>
       {expanded && <div className="memory-record-expanded">
         <div className="tool-dash-item-meta">{SCOPE_LABEL[record.scope]} · {record.category} · {record.createdBy === 'model' ? '助手提议' : '手动记录'}</div>
@@ -158,6 +168,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
   onTidy?: (records: MemoryRecord[]) => Promise<{ created: number; archived: number; scanned: number }>
 }) {
   const { records, error, loading, refresh } = useMemoryRecords(person)
+  const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<'全部' | 'trash' | MemoryLifecycle>('全部')
   const [emotion, setEmotion] = useState<EmotionTag | ''>('')
   const [busy, setBusy] = useState('')
@@ -293,11 +304,18 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
   if (isLocalMode()) statusOptions.push({key:'trash',text:'回收站'})
   const candidateCount = records.filter(record => !record.deletedAt && record.lifecycle === 'candidate').length
   const emotionEnabled = filter !== 'trash'
+  const terms = foldSearch(query.trim()).split(/\s+/).filter(Boolean)
+  const filtering = filter !== '全部' || !!emotion || terms.length > 0
   const visible = records.filter(record => {
-    if (filter === 'trash') return !!record.deletedAt
-    if (record.deletedAt || (filter !== '全部' && record.lifecycle !== filter)) return false
-    return !emotionEnabled || !emotion || record.emotion?.primaryEmotion === emotion || record.emotion?.secondaryEmotion === emotion
+    if (filter === 'trash' ? !record.deletedAt : record.deletedAt || (filter !== '全部' && record.lifecycle !== filter)) return false
+    if (emotionEnabled && emotion && record.emotion?.primaryEmotion !== emotion && record.emotion?.secondaryEmotion !== emotion) return false
+    if (!terms.length) return true
+    const text = foldSearch([record.title,record.summary,record.content,record.keywords,record.category].join(' '))
+    return terms.every(term => text.includes(term))
   })
+  const resetFilters = () => {
+    closeEditor(); setQuery(''); setFilter('全部'); setEmotion('')
+  }
 
   return <section className="memory-governance" aria-label="记忆治理">
     <header className="memory-record-toolbar">
@@ -310,25 +328,36 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
     {error && <p className="tool-dash-error" role="alert">{error}</p>}
     {actionError && <p className="tool-dash-error" role="alert">{actionError}</p>}
     {notice && <p className="tool-dash-note" role="status">{notice}</p>}
-    <div className="memory-record-filters" role="group" aria-label="记忆筛选">
-      <div className="memory-record-filter">
-        <span>状态</span>
-        <SoftSelect ariaLabel="记忆状态筛选" value={filter} options={statusOptions.map(option => ({
-          value: option.key,
-          label: option.key === 'candidate' && candidateCount ? `候选 (${candidateCount})` : option.text,
-        }))} onChange={value => { closeEditor(); setFilter(value as typeof filter) }}/>
+    <div className="memory-record-filter-area" role="group" aria-label="记忆筛选">
+      <div className="memory-record-search">
+        <input type="search" aria-label="搜索记忆" placeholder="搜索标题、内容或关键词" value={query}
+          onChange={event => { closeEditor(); setQuery(event.target.value) }}/>
+        <button type="button" aria-label="清空记忆筛选" disabled={!filtering && !query} onClick={resetFilters}>清空筛选</button>
       </div>
-      {emotionEnabled && <div className="memory-record-filter memory-record-emotion">
-        <span>情绪</span>
-        <SoftSelect className="memory-record-emotion-select" ariaLabel="记忆情绪筛选" value={emotion} options={emotionOptions}
-          onChange={value => { closeEditor(); setEmotion(value as EmotionTag | '') }}/>
-      </div>}
+      <div className="memory-record-filters">
+        <div className="memory-record-filter">
+          <span>状态</span>
+          <SoftSelect ariaLabel="记忆状态筛选" value={filter} options={statusOptions.map(option => ({
+            value: option.key,
+            label: option.key === 'candidate' && candidateCount ? `候选 (${candidateCount > 99 ? '99+' : candidateCount})` : option.text,
+          }))} onChange={value => {
+            closeEditor(); setFilter(value as typeof filter)
+            // 回收站保留单独的状态视图，不带上一个列表的情绪条件。
+            if (value === 'trash')setEmotion('')
+          }}/>
+        </div>
+        {emotionEnabled && <div className="memory-record-filter">
+          <span>情绪</span>
+          <SoftSelect ariaLabel="记忆情绪筛选" value={emotion} options={emotionOptions}
+            onChange={value => { closeEditor(); setEmotion(value as EmotionTag | '') }}/>
+        </div>}
+      </div>
     </div>
     {loading && !records.length ? <p className="tool-dash-note" role="status">正在读取记忆…</p>
       : records.length === 0
       ? <p className="tool-dash-note">还没有记忆记录。</p>
       : visible.length === 0
-      ? <p className="tool-dash-note memory-view-empty">这个筛选下还没有记忆。</p>
+      ? <p className="tool-dash-note memory-view-empty" role="status">{terms.length ? '没有符合条件的记忆。' : '这个筛选下还没有记忆。'}</p>
       : <ul className="memory-record-list">{visible.map(record =>
         <MemoryRecordRow key={person + ':' + record.id} record={record} busy={!!busy} actions={recordActions(record)}
           editor={editing?.record.id === record.id && <MemoryRecordForm draft={editing.draft}

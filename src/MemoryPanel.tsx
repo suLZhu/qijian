@@ -318,15 +318,17 @@ export function MemoryPanel({ person, onJumpToSource, personMessages, sourceConv
   onDream?: () => Promise<unknown>
   onTidyMemories?: (records: unknown[]) => Promise<{ created: number; archived: number; scanned: number }>
 }) {
-  return <div className="memory-panel">
+  return <div key={person} className="memory-panel">
     <MemoryGovernancePanel person={person} autoRules={<MemoryAutoRules key={person} person={person}/>} onJumpToSource={onJumpToSource} onTidy={onTidyMemories} sourceConversations={sourceConversations} />
     <details className="memory-advanced"><summary>整理配置与维护</summary>
+    <div className="memory-advanced-content">
     {isLocalMode() && canRestoreFixed && <FixedMemoryPanel canRestore={canRestoreFixed}/>}
     {isLocalMode() && <DreamPanel person={person} conversations={sourceConversations} onRun={onDream}/>}
     {isLocalMode() && !!modelOptions?.length && <MemoryModelCard person={person} options={modelOptions} />}
     {isLocalMode()
       ? <LocalAutoCard key={person} person={person} personMessages={personMessages || []} onRun={onRunOrganize} />
        : <AutoOrganizeCard person={person} />}
+    </div>
     </details>
 
   </div>

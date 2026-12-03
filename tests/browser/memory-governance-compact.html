@@ -7,8 +7,11 @@ import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
 import {memoryTransaction} from '/src/memoryDatabase.mjs'
 import {normalizeMemory} from '/src/memorySchema.mjs'
+const originalFetch=window.fetch
 
 const person='assistant-yanweixi'
+const second='assistant-yanshuo'
+const otherTitle='另一助手的独立记忆'
 const get=(selector, scope=document)=>scope.querySelector(selector)
 const byText=(selector,text,scope=document)=>[...scope.querySelectorAll(selector)].find(el=>el.textContent.trim()===text)
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
@@ -19,9 +22,29 @@ const active='项目记忆：越窄越容易检查截断行为'.repeat(4)
 const noEmotion='未标注情绪'
 const candidate='副情绪候选'
 const action=(text)=>byText('[role=menuitem]',text)
-const chooseStatus=async text=>{
-  await click(()=>get('button[aria-label="记忆状态筛选"]'),'缺少状态下拉')
-  await click(()=>byText('[aria-label="记忆状态筛选"] [role=option]',text),'缺少状态选项：'+text)
+const chooseFilter=async (label,text)=>{
+  await click(()=>get('button[aria-label="'+label+'"]'),'缺少下拉：'+label)
+  const menu=await eventually(()=>get('[role=listbox][aria-label="'+label+'"]'),'下拉未展开')
+  if(!menu.querySelector('[aria-selected=true]'))throw Error('下拉缺少选中标记')
+  await click(()=>byText('[role=option]',text,menu),'缺少选项：'+text)
+}
+const chooseStatus=text=>chooseFilter('记忆状态筛选',text)
+const chooseEmotion=text=>chooseFilter('记忆情绪筛选',text)
+const check=(test,message)=>{if(!test)throw Error(message)}
+function fitFilters(){
+  const area=get('.memory-record-filter-area')
+  const pairs=[...area.querySelectorAll('.memory-record-filter')]
+  for(const pair of pairs){
+    const label=pair.firstElementChild
+    const value=get('button.soft-select-trigger > span',pair)
+    const text=document.createRange()
+    text.selectNodeContents(label)
+    check(text.getClientRects().length===1&&value.scrollWidth<=value.clientWidth+1,'状态/情绪标签换行或选项截断')
+  }
+  check(area.scrollWidth<=area.clientWidth+1,'筛选区横向溢出')
+  if(innerWidth>=320&&new URLSearchParams(location.search).get('large')!=='1'){
+    check(Math.abs(pairs[0].getBoundingClientRect().top-pairs[1].getBoundingClientRect().top)<1,'正常窄屏应双列排布')
+  }
 }
 function input(element,value){
  const proto=element.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype
@@ -32,11 +55,39 @@ const onDisk=async id=>(await memoryTransaction(person)).find(record=>record.id=
 
 try {
  const now=new Date().toISOString()
+ const source='https://memory-management.fixture.invalid/v1'
+ const profile='vendor:memory-fixture:test-model'
+ const seed={
+   assistants:[{id:person,name:'管理甲',createdAt:now},{id:second,name:'管理乙',createdAt:now}],
+   vendors:[{id:'memory-fixture',name:'模拟供应商',endpoint:source,keys:[{id:'fixture-key',label:'主号',value:'fixture-only'}],models:[{id:'test-model',selected:true}]}],
+   modelProfiles:[{id:profile,vendorId:'memory-fixture',name:'测试模型',endpoint:source,model:'test-model'}],
+   bindings:{[person]:{modelProfileId:profile,keyId:'fixture-key'}},
+   chatDisplay:{toolsEnabled:false,timeEnabled:false},
+ }
+ for(const [key,value] of Object.entries(seed))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ let sentSystem=''
+ window.fetch=async(url,init)=>{
+   const target=new URL(String(url),location.href)
+   if(target.origin===location.origin)return originalFetch(url,init)
+   if(target.href!==source+'/chat/completions')throw Error('禁止请求非测试服务')
+   const payload=JSON.parse(init.body)
+   if(payload.stream!==true)return Response.json({choices:[{message:{content:'{}'}}]})
+   sentSystem=payload.messages.filter(msg=>msg.role==='system').map(msg=>msg.content).join('\n')
+   return new Response('data: '+JSON.stringify({choices:[{delta:{content:'记忆回归测试完成'}}]})+'\n\ndata: [DONE]\n\n',
+     {headers:{'content-type':'text/event-stream'}})
+ }
+ if(new URLSearchParams(location.search).get('large')==='1'){
+   document.documentElement.style.setProperty('--type-caption','16px','important')
+   document.documentElement.style.setProperty('--type-item','18px','important')
+ }
  const base={person,scope:'private',category:'项目进度',lifecycle:'active',content:'展开后才看见原始全文。',keywords:'上下文,回归',createdAt:now,updatedAt:now,createdBy:'user',recallCount:7,sourceMessageIds:[]}
  await memoryTransaction(person,(_records,store)=>{
   store.put(normalizeMemory({...base,id:'compact-primary',title:active,summary:'摘要保持在一行，不能挤掉菜单。'.repeat(12),sourceConversationId:'source-conversation',source:{sessionId:'source-conversation',coreQuote:'测试来源引文'},emotion:{primaryEmotion:'思念',emotionIntensity:2,innerPhrase:'想你'}}))
-  store.put(normalizeMemory({...base,id:'compact-secondary',title:candidate,lifecycle:'candidate',emotion:{primaryEmotion:'平淡',secondaryEmotion:'思念',emotionIntensity:1,innerPhrase:'如常'}}))
+  store.put(normalizeMemory({...base,id:'compact-secondary',title:candidate,lifecycle:'candidate',content:'此条独有 FiXtUrE 字样',emotion:{primaryEmotion:'平淡',secondaryEmotion:'思念',emotionIntensity:1,innerPhrase:'如常'}}))
   store.put(normalizeMemory({...base,id:'compact-none',title:noEmotion}))
+ })
+ await memoryTransaction(second,(_records,store)=>{
+   store.put(normalizeMemory({...base,person:second,id:'compact-other',title:otherTitle,content:'只允许助手乙看见',keywords:'验收专用短语'}))
  })
  const root=createRoot(get('#app'))
  root.render(React.createElement(App))
@@ -46,7 +97,18 @@ try {
  if(get('.memory-panel-head')||get('.memory-governance [role=tablist]'))throw Error('记忆管理保留了重复页头或视图标签')
  if(get('.memory-advanced')?.open||get('.memory-auto-rule-disclosure')?.open)throw Error('高级配置和规则须默认折叠')
  if(get('.memory-record-expanded',record)||get('details',record).open||get('.memory-record-menu',record))throw Error('默认不应铺开详情或操作')
- if(get('summary',record).getBoundingClientRect().height>57)throw Error('默认摘要在窄屏超过两行')
+ const header=get('summary',record)
+ check(header.getBoundingClientRect().height<112,'折叠摘要过高')
+ check(get('time[datetime]',header),'缺少更新日期')
+ fitFilters()
+ for(const selector of ['.memory-create-fold','.memory-auto-rule-disclosure','.memory-advanced']){
+   await click(()=>get(selector+'>summary'),'未找到折叠区 '+selector)
+   const section=get(selector)
+   const control=get('summary',section)
+   check(section.open&&control.getBoundingClientRect().height>=44&&section.scrollWidth<=section.clientWidth+1,'折叠区太挤或溢出 '+selector)
+   await click(()=>control,'不能关闭折叠区')
+   check(!section.open,'折叠区未关闭 '+selector)
+ }
  const summary=get('.memory-record-summary',record)
  const more=get('.memory-record-more',record)
  if(summary.getBoundingClientRect().right>window.innerWidth||more.getBoundingClientRect().right>window.innerWidth)throw Error('摘要或菜单按钮溢出')
@@ -81,6 +143,15 @@ try {
  await eventually(()=>row(noEmotion),'全部未恢复未标注记录')
  await chooseStatus('候选 (1)')
  if(!row(candidate)||row(active)||row(noEmotion))throw Error('候选状态没有独立筛选')
+ await chooseEmotion('思念')
+ fitFilters()
+ input(get('[aria-label="搜索记忆"]'),'ＦＩＸＴＵＲＥ 上下文')
+ await eventually(()=>row(candidate)&&!row(active)&&!row(noEmotion),'搜索、状态、副情绪没有联合生效')
+ input(get('[aria-label="搜索记忆"]'),'完全没有匹配')
+ await eventually(()=>get('.memory-view-empty')?.textContent.includes('没有符合条件'),'组合无结果缺少提示')
+ await click(()=>get('[aria-label="清空记忆筛选"]'),'无法清空筛选')
+ await eventually(()=>row(active)&&row(candidate)&&row(noEmotion),'清空三个筛选条件失效')
+ await chooseStatus('候选 (1)')
  await click(()=>get('.memory-record-more',row(candidate)),'候选缺少审核入口')
  await click(()=>action('确认生效'),'候选无法批准')
  await eventually(async()=>(await onDisk('compact-secondary'))?.lifecycle==='active','确认生效没有更新状态')
@@ -116,9 +187,28 @@ try {
  const create=await eventually(()=>get('form[aria-label="新增记忆"]'),'缺少新增表单')
  input(get('[aria-label="记忆标题"]',create),'手动新建')
  input(get('[aria-label="记忆内容"]',create),'手工写入的记忆')
+ input(get('[aria-label="召回关键词"]',create),'验收专用短语')
  await click(()=>get('button[type=submit]',create),'无法保存新增记忆')
  await eventually(()=>row('手动新建'),'新增记忆未显示')
+ await chooseStatus('已归档')
+ input(get('[aria-label="搜索记忆"]'),'切换前的筛选')
+ await click(()=>get('.qj-topbar [aria-label="切换助手"]'),'顶栏缺少切换胶囊')
+ await eventually(()=>row(otherTitle),'切换后没有重新加载另一助手的记忆')
+ check(!row('手动新建')&&!row('更新后的记忆')&&get('[aria-label="搜索记忆"]').value==='','切换助手泄露条目或跨助手保留筛选')
+ await click(()=>get('.qj-topbar [aria-label="切换助手"]'),'无法切回助手')
+ await eventually(()=>row('手动新建')&&row('更新后的记忆')&&!row(otherTitle),'切回助手后没有恢复原记录')
+ await click(()=>get('.qj-topbar [aria-label="返回"]'),'不能返回设置')
+ await eventually(()=>byText('.qj-row span','记忆管理'),'返回后未恢复设置入口')
+ await click(()=>byText('.qj-row span','聊天与消息'),'其他设置导航异常')
+ await eventually(()=>byText('.qj-settings-tabs button','聊天展示'),'相邻设置页未正常挂载')
+ await click(()=>get('.qj-bottom button:first-child'),'无法回主页')
+ await click(()=>byText('.qj-home-chat-entry b','管理甲'),'无法回原助手聊天')
+ input(await eventually(()=>get('.qj-compose-input'),'没有对话输入框'),'验收专用短语')
+ await click(()=>get('[aria-label="发送"]'),'不能提交聊天')
+ await eventually(()=>get('.qj-chat')?.textContent.includes('记忆回归测试完成'),'无模型回复')
+ check(sentSystem.includes('手工写入的记忆')&&!sentSystem.includes('只允许助手乙看见'),'真实聊天请求没召回新记忆或注入了另一助手的记忆')
  get('#result').textContent='PASS'
  root.unmount()
 }catch(error){get('#result').textContent='FAIL '+(error.stack||error)}
+finally{window.fetch=originalFetch}
 </script></body></html>

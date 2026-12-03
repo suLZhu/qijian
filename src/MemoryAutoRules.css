@@ -2,16 +2,12 @@
   color:var(--text-primary);
   border-block-end:var(--border-width) var(--border-style) var(--divider-color);
 }
-.memory-auto-rule-disclosure>summary {
-  padding:var(--space-2) 0;
-  font-size:var(--type-caption);
-  font-weight:600;
-  cursor:pointer;
-}
 .memory-auto-rule-content {
   display:grid;
   gap:0;
-  padding:0 0 var(--space-2);
+  min-inline-size:0;
+  padding:0 var(--space-1) var(--space-2);
+  overflow-wrap:anywhere;
   font-size:var(--type-caption);
 }
 .memory-auto-rule-option {
@@ -20,7 +16,7 @@
   align-items:center;
   justify-content:space-between;
   gap:var(--space-2);
-  padding:var(--space-1) 0;
+  padding:var(--space-2) 0;
   border-block-end:var(--border-width) var(--border-style) var(--divider-color);
 }
 .memory-auto-rule-option>span {
@@ -35,6 +31,7 @@
   align-items:center;
   gap:var(--space-2);
 }
+.memory-auto-rule-days{flex-wrap:wrap;padding-block-start:var(--space-2)}
 .memory-auto-rule-days input {box-sizing:border-box;inline-size:calc(var(--space-6) * 4);max-inline-size:100%}
 
 .memory-auto-rule-footer{padding-block-start:var(--space-2);flex-wrap:wrap}
