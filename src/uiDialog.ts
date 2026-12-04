@@ -7,7 +7,6 @@ export type DialogOptions = {
   danger?: boolean
   hideCancel?: boolean
   hideConfirm?: boolean
-  alternativeLabel?: string
   inputLabel?: string
   inputMode?: 'text'
   inputInitialValue?: string

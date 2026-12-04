@@ -147,14 +147,16 @@ html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(1
 .qj-drawer-pin{color:var(--accent-color)}
 .qj-conversation-actions{display:contents}
 .qj-conversation-menu{
-  grid-column:1/-1;justify-self:end;min-inline-size:0;max-inline-size:100%;display:flex;flex-wrap:wrap;justify-content:end;
-  gap:var(--space-1);padding:var(--space-1);background:var(--bg-subtle);border-radius:var(--radius-control);
+  grid-column:1/-1;justify-self:end;min-inline-size:0;max-inline-size:100%;display:flex;align-items:center;justify-content:end;
+  gap:var(--space-half);padding:var(--space-half);background:var(--qj-panel-bg,var(--bg-subtle));border-radius:var(--qj-panel-radius,var(--radius-control));
 }
 .qj-conversation-menu button,.qj-conversation-action,.qj-conversation-rename button{
   min-block-size:calc(var(--space-6) + var(--space-1));padding:0 var(--space-2);border:0;border-radius:var(--radius-control);
   background:var(--transparent);color:var(--text-secondary);font-size:var(--type-caption);white-space:nowrap;
 }
-.qj-conversation-menu button.is-danger{color:var(--danger)}
+.qj-conversation-menu button{display:grid;place-items:center;inline-size:var(--ui-control-height);max-inline-size:100%;padding:0}
+.qj-conversation-menu button[aria-pressed=true]{background:var(--bg-surface);color:var(--accent-color)}
+.qj-conversation-menu button.is-danger{color:var(--qj-danger-action-fg,var(--qj-mood-danger,var(--danger)));--theme-icon-color:currentColor}
 .qj-conversation-rename{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:var(--space-1);min-inline-size:0}
 .qj-conversation-rename input{grid-column:1/-1}
 .qj-conversation-rename button{justify-self:end}

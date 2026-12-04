@@ -32,7 +32,7 @@
   display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:var(--space-1);margin-block-start:var(--space-2);
 }
 .qj-dialog-actions>button:only-child{justify-self:center;inline-size:min(100%,12em)}
-.qj-dialog-actions>button,.ui-dialog-inline-actions>button,.qj-dialog-close{
+.qj-dialog-actions>button,.qj-dialog-close{
   box-sizing:border-box;min-inline-size:0;min-block-size:var(--qj-pill-height,var(--ui-row-height));padding:var(--qj-pill-padding,var(--space-1));overflow:hidden;text-overflow:ellipsis;
   border:var(--qj-pill-border,var(--border-width) var(--border-style) var(--dialog-outline));border-radius:var(--qj-pill-radius,var(--radius-control));
   font:inherit;font-size:var(--type-caption);font-weight:550;cursor:pointer;white-space:nowrap;
@@ -41,8 +41,8 @@
 }
 .qj-dialog-actions>.qj-dialog-primary{font-weight:650}
 .qj-dialog-actions>.danger{border-color:var(--text-secondary)}
-.qj-dialog-actions>button:disabled,.ui-dialog-inline-actions>button:disabled{opacity:.45;cursor:not-allowed}
-.qj-dialog-actions>button:active:not(:disabled),.ui-dialog-inline-actions>button:active:not(:disabled){background:var(--bg-subtle)}
+.qj-dialog-actions>button:disabled{opacity:.45;cursor:not-allowed}
+.qj-dialog-actions>button:active:not(:disabled){background:var(--bg-subtle)}
 .qj-dialog-card :is(button,input,textarea,summary,[data-scrollable]):focus-visible{
   outline:var(--border-width) solid var(--accent-color);outline-offset:calc(-1 * var(--border-width));
 }
@@ -55,6 +55,11 @@
   border:var(--border-width) var(--border-style) var(--dialog-outline);border-radius:var(--dialog-corner);
   padding:var(--space-1) var(--space-2);background:var(--dialog-surface);color:var(--text-primary);font:inherit;box-shadow:var(--shadow-none);
 }
-.ui-dialog-inline-actions{display:flex;justify-content:flex-end;margin-block-start:var(--space-1)}
-.ui-dialog-inline-actions>button{min-block-size:var(--ui-control-height);padding-inline:var(--space-2)}
+.ui-dialog--conversation-delete .qj-dialog-actions{
+  grid-auto-columns:var(--ui-row-height);justify-content:end;gap:var(--space-2);
+}
+.ui-dialog--conversation-delete .qj-dialog-actions>button{display:grid;place-items:center}
+.ui-dialog--conversation-delete .qj-dialog-actions>.danger{
+  border-color:var(--dialog-outline);color:var(--qj-danger-action-fg,var(--qj-mood-danger,var(--danger)));--theme-icon-color:currentColor;
+}
 @media(prefers-reduced-motion:reduce){.qj-dialog-overlay{animation:none}}

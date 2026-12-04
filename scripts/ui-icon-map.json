@@ -61,5 +61,8 @@
   "smartphone": "smartphone",
   "moon": "moon",
   "activity": "activity",
-  "check-check": "check-check"
+  "check-check": "check-check",
+  "pin": "pin",
+  "pin-off": "pin-off",
+  "archive": "archive"
 }

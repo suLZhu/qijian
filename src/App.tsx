@@ -73,7 +73,7 @@ type WorkspaceConfig = {
   updatedAt?: string | null
   defaultRoot?: string
 }
-import { confirmDialog, chooseDialog } from './uiDialog'
+import { confirmDialog } from './uiDialog'
 import { CONTEXT_LIMITS, planCompaction, conversationExcerpt, buildSummarySystemMessage, searchHistory, searchMessageList } from './contextCompression.mjs'
 import { IconPlus, IconEye, IconEyeOff, IconClose, IconEdit, IconWarning, IconMail, IconCheck, IconBook, IconPlug } from './icons'
 const PersonAppearance = lazy(() => import('./PersonAppearance').then(module => ({ default: module.PersonAppearance })))
@@ -427,6 +427,7 @@ export default function App() {
   useEffect(() => { activeConversationIdsRef.current = activeConversationIds }, [activeConversationIds])
   // 任务结果消费判定要读「最新的持久化会话状态」；轮询回调里的闭包会过期，用 ref 兜底。
   const conversationsRef = useRef(conversations)
+  const deletingConversationsRef = useRef(new Set<string>())
   useEffect(() => { conversationsRef.current = conversations }, [conversations])
   const [modelConfig, setModelConfig] = useState<Record<Person,ModelConfig>>(() => restoreModelConfigs(read('ai-home.modelConfig', null), assistants.map(a => a.id)))
   const [apiKey, setApiKey] = useState<Record<Person,string>>(() => { const saved=read<Record<string,string>|null>('ai-home.apiKey',null); return assistantStateMap(assistants,saved,()=>'',v=>typeof v==='string') as Record<Person,string> })
@@ -2914,31 +2915,33 @@ export default function App() {
   }
   async function drawerDelete(id:string, owner=person){
     const target=(conversationsRef.current[owner]||[]).find(c=>c.id===id)
-    if(!target)return
-    const local = isLocalMode()
-    const options = {title:'删除会话', message:'删除「'+(target.title||'新对话')+'」？会话及消息将无法恢复。',confirmLabel:local ? '删会话和原文' : '删除',danger:true}
-    const decision = local ? await chooseDialog({...options,layout:'conversation-delete',alternativeLabel:'删除并留引文',inputLabel:'脱敏引文（仅在保留引文时填写，最多 120 字）'}) : await confirmDialog(options)
-    if (!decision || local !== isLocalMode()) return
-    const scope = pendingScopeKey(owner, id)
-    sendAbortRef.current[scope]?.controller.abort()
-    if (local) {
-      try {
-        const response = await apiFetch('/api/memory/source',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({person:owner,sessionId:id,action:decision === true ? 'remove' : 'redact',quote:decision === true ? undefined : decision})})
-        if (!response.ok) throw new Error('原文证据处理失败')
-      } catch (error) { setChatError(error instanceof Error ? error.message : '删除会话失败'); return }
-    }
-    commitPending(clearPending(pendingSendsRef.current, owner, id))
-    const list=conversationsRef.current[owner]||[]
-    const remaining=list.filter(c=>c.id!==id)
-    const fallback=remaining.find(c=>!c.archived)||{id:crypto.randomUUID(),title:'新对话',messages:[],updatedAt:new Date().toISOString()}
-    const next=id===activeConversationIdsRef.current[owner]&&!remaining.some(c=>c.id===fallback.id)?[...remaining,fallback]:remaining
-    setConversations((old:Record<Person,Conversation[]>)=>({...old,[owner]:next}))
-    if(id===activeConversationIdsRef.current[owner]){
-      const nextActive=next.find(c=>c.id===fallback.id)!
-      setActiveConversationIds((old:Record<Person,string>)=>({...old,[owner]:nextActive.id}))
-      setMessages((old:Record<Person,ChatMessage[]>)=>({...old,[owner]:nextActive.messages||[]}))
-    }
-    setChatError('')
+    const scope=pendingScopeKey(owner,id)
+    if(!target||deletingConversationsRef.current.has(scope))return
+    deletingConversationsRef.current.add(scope)
+    try {
+      const local=isLocalMode()
+      const confirmed=await confirmDialog({title:'删除会话',message:'删除「'+(target.title||'新对话')+'」？会话和消息无法恢复。',confirmLabel:'删除会话',danger:true,layout:'conversation-delete'})
+      if(!confirmed||local!==isLocalMode()||!(conversationsRef.current[owner]||[]).some(c=>c.id===id))return
+      sendAbortRef.current[scope]?.controller.abort()
+      if (local) {
+        try {
+          const response = await apiFetch('/api/memory/source',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({person:owner,sessionId:id,action:'remove'})})
+          if (!response.ok) throw new Error('原文证据处理失败')
+        } catch (error) { setChatError(error instanceof Error ? error.message : '删除会话失败'); return }
+      }
+      commitPending(clearPending(pendingSendsRef.current, owner, id))
+      const list=conversationsRef.current[owner]||[]
+      const remaining=list.filter(c=>c.id!==id)
+      const fallback=remaining.find(c=>!c.archived)||{id:crypto.randomUUID(),title:'新对话',messages:[],updatedAt:new Date().toISOString()}
+      const next=id===activeConversationIdsRef.current[owner]&&!remaining.some(c=>c.id===fallback.id)?[...remaining,fallback]:remaining
+      setConversations((old:Record<Person,Conversation[]>)=>({...old,[owner]:next}))
+      if(id===activeConversationIdsRef.current[owner]){
+        const nextActive=next.find(c=>c.id===fallback.id)!
+        setActiveConversationIds((old:Record<Person,string>)=>({...old,[owner]:nextActive.id}))
+        setMessages((old:Record<Person,ChatMessage[]>)=>({...old,[owner]:nextActive.messages||[]}))
+      }
+      setChatError('')
+    } finally { deletingConversationsRef.current.delete(scope) }
   }
   function selectChatAssistant(id:string){
     const target=resolveConversation(id)

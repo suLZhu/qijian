@@ -65,7 +65,7 @@ try{
   await until(()=>R(secondMenu).bottom<=R(secondList).bottom+1,'第二分组末尾菜单被裁切')
   T(R(footer).top>=R(second).bottom,'列表滚动挤走了设置入口')
   getButton('会话操作 需要编辑的测试会话').click()
-  const fixtureRename=await until(()=>byText('.qj-drawer-group:first-child .qj-conversation-menu button','重命名'),'没有重命名入口')
+  const fixtureRename=await until(()=>q('.qj-drawer-group:first-child .qj-conversation-menu button[aria-label="重命名"]'),'没有重命名入口')
   fixtureRename.click()
   const input=await until(()=>q('.qj-conversation-rename input'),'没有内联会话名称')
   T(R(input).width>=120,'窄屏会话名称输入被并排按钮挤压')

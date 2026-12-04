@@ -17,7 +17,7 @@ import './uiTokens.css'
 import './AppLayout.css'
 import './ChatQuickPanels.css'
 import './SettingsForm.css'
-import { IconBook, IconMore, IconPlug, IconBack, IconChevronRight, IconArrowDown, IconClose, IconHome, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconList, IconRefresh, IconMusic, IconShare, IconTranslate, IconSwitch } from './icons'
+import { IconBook, IconMore, IconPlug, IconBack, IconChevronRight, IconArrowDown, IconClose, IconHome, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconList, IconRefresh, IconMusic, IconShare, IconTranslate, IconSwitch, IconPin, IconPinOff, IconArchive } from './icons'
 import { settingGroups, settingTabs, assistantSettingTabs } from './layout/sections'
 import { confirmDialog } from './uiDialog'
 import { SoftSelect } from './SoftSelect'
@@ -817,17 +817,17 @@ export default function AppLayout(props:AppLayoutProps = {}) {
                   return <div className="qj-conversation-row" key={item.id}>
                     <button type="button" className={'qj-drawer-conv'+(current?' selected':'')} aria-current={current?'page':undefined} onClick={()=>openAssistantChat(p,item.id)}>
                       <span className="qj-drawer-conv-title">{item.title}</span>
-                      {pinned&&<span className="qj-drawer-pin" title="已置顶">置顶</span>}
+                      {pinned&&<span className="qj-drawer-pin" role="img" aria-label="已置顶" title="已置顶"><IconPin size={12}/></span>}
                       {at?<time dateTime={at} title={formatMessageTime({at})}>{drawerTime(at,clock)}</time>:<small aria-label="无活跃时间">—</small>}
                     </button>
                     <div className="qj-conversation-actions" data-qj-conversation-menu={key}>
                       <button type="button" className="qj-conversation-more" aria-label={'会话操作 '+item.title} aria-expanded={menuOpen}
                         onClick={()=>setConversationMenu(old=>old===key?null:key)}><IconMore size={15}/></button>
                       {menuOpen&&<div className="qj-conversation-menu" role="group" aria-label={'会话操作 '+item.title}>
-                        <button type="button" onClick={()=>{toggleDrawerPin(p,item.id);setConversationMenu(null)}}>{pinned?'取消置顶':'置顶'}</button>
-                        {props.onRenameConversation&&<button type="button" onClick={()=>{setConversationMenu(null);setRename({assistantId:p,id:item.id,title:item.title})}}>重命名</button>}
-                        {props.onArchiveConversation&&<button type="button" onClick={()=>{setConversationMenu(null);props.onArchiveConversation?.(item.id,true,p)}}>归档</button>}
-                        {props.onDeleteConversation&&<button type="button" className="is-danger" onClick={()=>{setConversationMenu(null);void props.onDeleteConversation?.(item.id,p)}}>删除</button>}
+                        <button type="button" aria-label={pinned?'取消置顶':'置顶'} title={pinned?'取消置顶':'置顶'} aria-pressed={pinned} onClick={()=>{toggleDrawerPin(p,item.id);setConversationMenu(null)}}>{pinned?<IconPinOff size={16}/>:<IconPin size={16}/>}</button>
+                        {props.onRenameConversation&&<button type="button" aria-label="重命名" title="重命名" onClick={()=>{setConversationMenu(null);setRename({assistantId:p,id:item.id,title:item.title})}}><IconEdit size={16}/></button>}
+                        {props.onArchiveConversation&&<button type="button" aria-label="归档" title="归档" onClick={()=>{setConversationMenu(null);props.onArchiveConversation?.(item.id,true,p)}}><IconArchive size={16}/></button>}
+                        {props.onDeleteConversation&&<button type="button" className="is-danger" aria-label="删除" title="删除" onClick={()=>{setConversationMenu(null);void props.onDeleteConversation?.(item.id,p)}}><IconClose size={16}/></button>}
                       </div>}
                     </div>
                     {rename?.assistantId===p&&rename.id===item.id&&<form className="qj-conversation-rename" onSubmit={event=>{
