@@ -50,7 +50,7 @@ try {
  localStorage.setItem('ai-home.assistants',JSON.stringify([{id:alice,name:'阿晏'},{id:bob,name:'小朔'}]))
  const root=createRoot(q('#app'));root.render(React.createElement(App))
  ;(await until(()=>q('.qj-bottom button:last-child'),'设置入口')).click()
- ;(await until(()=>[...document.querySelectorAll('.qj-row')].find(x=>x.querySelector('span')?.textContent==='世界书与 MCP'),'世界书与 MCP')).click()
+ ;(await until(()=>q('.qj-row[data-settings-entry="世界书与 MCP"]'),'世界书与 MCP')).click()
  await until(()=>tab('世界书'),'世界书和 MCP 标签')
  await wait(90)
  check(observers.catalog===0&&observers.probe===0,'世界书标签不应加载 MCP')

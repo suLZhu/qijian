@@ -40,7 +40,7 @@ try{
  await click('.qj-topbar button[aria-label="返回"]')
  await click('.qj-topbar button[aria-label="返回"]')
  await clickText('.qj-bottom button','设置')
- await until(()=>[...document.querySelectorAll('.qj-row')].find(row=>row.firstElementChild.textContent==='记忆管理'),'设置未加载').then(el=>el.click())
+ await until(()=>q('.qj-row[data-settings-entry="记忆管理"]'),'设置未加载').then(el=>el.click())
  await until(()=>q('.memory-record-list')?.textContent.includes(titleB),'后台记忆列表未读取乙')
  if(q('.memory-view-switch,.phone-memory-gallery-tabs')||q('.memory-record-list')?.textContent.includes(titleA))throw Error('后台仍保留可视化或跨助手记忆')
  q('#result').textContent='PASS';root.unmount()
