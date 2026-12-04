@@ -1,3 +1,4 @@
+import {ExpandableTextarea} from './ExpandableTextarea'
 import { FixedMemoryPanel } from './FixedMemoryPanel'
 import { DreamPanel } from './DreamPanel'
 import type { MemorySourceConversation } from './memorySource.mjs'
@@ -147,12 +148,11 @@ function AutoOrganizeCard({ person }: { person: string }) {
       </label>
     </div>
 
-    <label className="memory-auto-rules">整理规则（可选）
-      <textarea rows={2} maxLength={500} value={shown.rules} disabled={!!busy}
+    <div className="memory-auto-rules"><ExpandableTextarea fieldLabel="整理规则（可选）" rows={2} maxLength={500} value={shown.rules} disabled={!!busy}
         onChange={e => setEdited({ ...shown, rules: e.target.value })}
         placeholder="例如：优先记录约定和偏好" />
       <span>{shown.rules.length}/500</span>
-    </label>
+    </div>
 
     <div className="memory-auto-actions">
       <button type="button" onClick={() => void save()} disabled={!edited || !draftValid || !!busy}>{busy === 'save' ? '保存中…' : '保存策略'}</button>
@@ -292,11 +292,10 @@ function LocalAutoCard({ person, personMessages, onRun }: {
       </label>
     </div>
 
-    <label className="memory-auto-rules">整理规则（可选）
-      <textarea rows={2} maxLength={500} value={cfg.rules} onChange={e => patch({ rules: e.target.value })}
+    <div className="memory-auto-rules"><ExpandableTextarea fieldLabel="整理规则（可选）" rows={2} maxLength={500} value={cfg.rules} onChange={e => patch({ rules: e.target.value })}
         placeholder="例如：优先记录约定和偏好" />
       <span>{cfg.rules.length}/500</span>
-    </label>
+    </div>
 
     <div className="memory-auto-actions">
       <button type="button" onClick={() => { writeLocalAuto({enabled:cfg.enabled,minMessages:cfg.minMessages,minChars:cfg.minChars,minDays:cfg.minDays,rules:cfg.rules},person); setCfg(readLocalAuto(person)); setNotice('策略已保存。') }}>{busy === 'save' ? '保存中…' : '保存策略'}</button>

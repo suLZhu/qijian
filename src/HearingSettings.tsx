@@ -1,3 +1,4 @@
+import {ExpandableTextarea} from './ExpandableTextarea'
 import {useId,useState} from 'react'
 import {HearingRecordingTest} from './HearingRecordingTest'
 import {SoftSelect} from './SoftSelect'
@@ -83,7 +84,7 @@ function HearingSettingsForm({vendors,person}:{vendors:Vendor[];person:string}){
     </div>
     <label>接口路径<input value={cfg.path} onChange={e=>patch({path:e.target.value})} placeholder={DEFAULT_HEARING_PATH} disabled={testing}/></label>
     <div className="settings-form-row"><span>识别语言</span><SoftSelect ariaLabel="识别语言" value={cfg.language} options={languages} disabled={testing} onChange={language=>patch({language})}/></div>
-    <label>高频词提示<input value={cfg.prompt} maxLength={HEARING_PROMPT_MAX} onChange={e=>patch({prompt:e.target.value})} placeholder="人名、角色名等，以逗号分隔" disabled={testing}/></label>
+    <ExpandableTextarea fieldClassName="settings-form-row settings-form-stacked" fieldLabel="高频词提示" rows={2} value={cfg.prompt} maxLength={HEARING_PROMPT_MAX} onChange={e=>patch({prompt:e.target.value})} placeholder="人名、角色名等，以逗号分隔" disabled={testing}/>
     <div className="media-settings-actions"><button type="submit" disabled={testing}>保存配置</button></div>
     {notice&&<p className="media-settings-notice" role="status">{notice}</p>}
     <HearingRecordingTest

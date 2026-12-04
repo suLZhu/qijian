@@ -1,3 +1,4 @@
+import {ExpandableTextarea} from './ExpandableTextarea'
 import { SoftSelect } from './SoftSelect'
 import { useCallback, useEffect, useState } from 'react'
 import './ToolDashboard.css'
@@ -294,7 +295,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
     <details className="tool-dash-runs" aria-label="Agent 运行任务"><summary>Agent 运行 <small>高级</small></summary>
       <div className="tool-dash-run-panel">
         <form className="tool-dash-run-input" onSubmit={event => { event.preventDefault(); void handleStartRun() }}>
-          <textarea
+          <ExpandableTextarea
             value={runPrompt}
             onChange={e => setRunPrompt(e.target.value)}
             placeholder="输入任务内容"

@@ -14,7 +14,7 @@
   border-block-start:var(--border-width) var(--border-style) var(--divider-color)
 }
 .settings-form>:is(label,form,details):last-child::after,.settings-form>.settings-form-row:last-child::after{content:none}
-.settings-form>label.settings-form-stacked{align-items:stretch;flex-direction:column}
+.settings-form>.settings-form-stacked{align-items:stretch;flex-direction:column}
 .settings-form>label.settings-form-switch input{order:1;flex:none}
 .settings-form label>:is(input:not([type=checkbox]):not([type=file]),select,textarea){
   min-inline-size:0;max-inline-size:65%;min-block-size:var(--settings-control-height,var(--ui-control-height));

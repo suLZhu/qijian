@@ -1,3 +1,4 @@
+import {ExpandableTextarea} from './ExpandableTextarea'
 import {useRef,useState,type ChangeEvent,type FormEvent} from 'react'
 import {IconFile,IconPlus,IconSearch} from './icons'
 import {parseSkillMarkdown,SKILLS_KEY_PREFIX,type SkillRecord} from './skills.mjs'
@@ -70,8 +71,8 @@ export function SkillWorkbench({person}:{person:string}){
     {draft&&<form className="settings-form skill-editor" onSubmit={save}>
       <h3>{editing?'编辑技能':'新增技能'}</h3>
       <label>技能名称<input required maxLength={100} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
-      <label>简介<input value={draft.description} onChange={e=>setDraft({...draft,description:e.target.value})}/></label>
-      <label>工作流程与规则<textarea required rows={5} value={draft.instructions} onChange={e=>setDraft({...draft,instructions:e.target.value})} placeholder="触发条件、步骤、限制与输出格式"/></label>
+      <ExpandableTextarea fieldLabel="简介" fieldClassName="settings-form-row settings-form-stacked" rows={2} maxLength={300} value={draft.description} onChange={e=>setDraft({...draft,description:e.target.value})}/>
+      <ExpandableTextarea fieldLabel="工作流程与规则" fieldClassName="settings-form-row settings-form-stacked" required rows={5} value={draft.instructions} onChange={e=>setDraft({...draft,instructions:e.target.value})} placeholder="触发条件、步骤、限制与输出格式"/>
       <div className="skill-actions"><button type="submit" disabled={!draft.name.trim()||!draft.instructions.trim()}>{editing?'保存修改':'保存技能'}</button><button type="button" onClick={closeEditor}>取消</button></div>
     </form>}
     <div className="skill-list">{visible.map(skill=><details key={skill.id} open={expanded===skill.id} className="skill-record">

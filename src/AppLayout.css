@@ -233,8 +233,9 @@ html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(1
 .qj-message-attachment img{display:block;max-width:100%;max-block-size:min(40dvh,18rem);object-fit:contain;border-radius:var(--radius-control)}
 
 .qj-pending-edit{display:flex;align-items:center;gap:var(--space-1);padding:var(--space-1) var(--qj-pad-right) var(--space-1) var(--qj-pad-left);flex-shrink:0}
-.qj-pending-edit textarea{flex:1;min-width:0;resize:vertical;max-block-size:calc(var(--ui-control-height) * 3);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);padding:var(--space-1);background:var(--bg-surface);color:var(--text-primary);font:inherit}
-.qj-pending-edit button{min-block-size:var(--ui-control-height);border:0;border-radius:var(--radius-control);background:var(--qj-soft);padding:var(--space-1) var(--space-2);white-space:nowrap}
+.qj-pending-edit>.qj-long-text{flex:1}
+.qj-pending-edit textarea{min-width:0;resize:vertical;max-block-size:calc(var(--ui-control-height) * 3);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);padding:var(--space-1);background:var(--bg-surface);color:var(--text-primary);font:inherit}
+.qj-pending-edit>button{min-block-size:var(--ui-control-height);border:0;border-radius:var(--radius-control);background:var(--qj-soft);padding:var(--space-1) var(--space-2);white-space:nowrap}
 
 .qj-message-actions{display:flex;flex-wrap:wrap;gap:var(--space-1);margin-block-start:var(--space-1)}
 
@@ -278,6 +279,8 @@ html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(1
 .qj-composer{padding:var(--chat-composer-block-pad,var(--space-1)) var(--qj-pad-right) calc(var(--chat-composer-block-pad,var(--space-1)) + var(--app-safe-bottom)) var(--qj-pad-left);border:0;background:var(--bg-surface);min-block-size:0}
 .qj-compose-box{display:flex;flex-direction:column;inline-size:100%;min-inline-size:0;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);overflow:hidden}
 .qj-compose-box:focus-within{border-color:var(--accent-color)}
+.qj-compose-box>.qj-long-text{padding-inline-end:var(--space-1)}
+.qj-compose-box .qj-long-text-expand{margin-block-start:var(--space-1);background:var(--transparent)}
 .qj-compose-box .qj-compose-input{display:block;flex:none;inline-size:100%;min-block-size:0;max-block-size:none;padding:var(--space-1) var(--space-2) 0;border:0;border-radius:0;background:var(--transparent);overflow-y:auto;font-size:var(--chat-composer-font,var(--type-button))}
 .qj-compose-actions{display:flex;align-items:center;gap:calc(var(--space-1) / 2);padding:0 var(--space-1) var(--space-1);min-inline-size:0}
 .qj-compose-spacer{flex:1}

@@ -1,3 +1,4 @@
+import {ExpandableTextarea} from './ExpandableTextarea'
 import {useCallback,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react'
 import {apiFetch,isLocalMode} from './apiBase.mjs'
 import {pushBackHandler} from './backStack.mjs'
@@ -191,7 +192,7 @@ export function LegacyWorkflowPanel({scope,people,revision=0,renderAutonomy,onTr
         onDelete={()=>void remove(task)}>
         {editing&&<form className="legacy-workflow-edit" onSubmit={submit}>
           <label>名称<input required maxLength={160} disabled={!textEditing} value={editing.title} onChange={e=>setEdit({...editing,title:e.target.value})}/></label>
-          <label>执行内容<textarea required rows={3} maxLength={12000} disabled={!textEditing} value={editing.prompt} onChange={e=>setEdit({...editing,prompt:e.target.value})}/></label>
+          <ExpandableTextarea fieldLabel="执行内容" required rows={3} maxLength={12000} disabled={!textEditing} value={editing.prompt} onChange={e=>setEdit({...editing,prompt:e.target.value})}/>
           {!textEditing&&<p className="legacy-workflow-note">此服务器仅支持修改旧任务的下次执行时间。</p>}
           <label>原调度的下次执行时间<input type="datetime-local" required value={editing.runAt} onChange={e=>setEdit({...editing,runAt:e.target.value})}/></label>
           <div className="legacy-workflow-actions"><button type="submit" disabled={!!busy}>保存</button><button type="button" disabled={!!busy} onClick={()=>setEdit(null)}>取消</button></div>

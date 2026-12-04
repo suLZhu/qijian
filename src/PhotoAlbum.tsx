@@ -1,3 +1,4 @@
+import {ExpandableTextarea} from './ExpandableTextarea'
 import {useEffect,useRef,useState} from 'react'
 import {addAlbumPhoto,albumAsset,ALBUM_UPDATED,editAlbumPhoto,listAlbum,type AlbumPhoto} from './albumStore.mjs'
 import {pushBackHandler} from './backStack.mjs'
@@ -44,7 +45,7 @@ function PhotoDetails({row,mutate}:{row:AlbumPhoto;mutate:(row:AlbumPhoto,patch:
     </div>:
       <form className="album-photo-form" onSubmit={event=>{event.preventDefault();void save({date,note})}}>
         <label className="album-photo-date">照片日期 <input type="date" required value={date} onChange={event=>{setDraft(value=>({...value,date:event.target.value}));setSaved(false)}}/></label>
-        <label>照片备注<textarea rows={3} maxLength={500} value={note} placeholder="写点想记下来的事…" onChange={event=>{setDraft(value=>({...value,note:event.target.value}));setSaved(false)}}/></label>
+        <ExpandableTextarea fieldLabel="照片备注" fieldClassName="album-note-field" rows={3} maxLength={500} value={note} placeholder="写点想记下来的事…" onChange={event=>{setDraft(value=>({...value,note:event.target.value}));setSaved(false)}}/>
         <div className="album-photo-actions">
           <button type="button" disabled={busy} onClick={()=>void save({pinned:!row.pinned})}>{row.pinned?'取消置顶':'置顶'}</button>
           <button type="button" disabled={busy} onClick={async()=>{if(await confirmDialog({title:'移入回收站',message:'暂时从相册移出这张照片，可以在回收站恢复。'}))void save({trash:true})}}>移入回收站</button>

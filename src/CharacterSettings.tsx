@@ -1,3 +1,4 @@
+import {ExpandableTextarea} from './ExpandableTextarea'
 import { useState, type ChangeEvent } from 'react'
 import { AssistantVoiceSettings } from './AssistantVoiceSettings'
 import {assistantVoiceReplyKey,assistantVoiceRepliesEnabled} from './assistantVoiceReplies.mjs'
@@ -39,9 +40,9 @@ function CharacterEditor({value,onSave,hideAvatar,voiceAssistantId}:CharacterSet
  }
  return <div className="character-editor">
   {!hideAvatar&&<div className="character-head"><div className="character-avatar">{draft.avatar?<img src={draft.avatar} alt="角色头像"/>:<span>{draft.name.slice(0,1)||'角'}</span>}</div><label className="avatar-upload">更换头像<input type="file" accept="image/*" onChange={upload}/></label></div>}
-  <label className="character-field">描述<textarea rows={3} value={draft.description} onChange={e=>set('description',e.target.value)} placeholder="简短介绍这个角色……"/></label>
-  <label className="character-field">角色设定<textarea rows={6} value={draft.definition} onChange={e=>set('definition',e.target.value)} placeholder="角色身份、性格、关系与行为规则……"/></label>
-  <label className="character-field">其他内容（语言）<textarea rows={3} value={draft.language} onChange={e=>set('language',e.target.value)} placeholder="语气、遣词、语言风格等……"/></label>
+  <ExpandableTextarea fieldLabel="描述" fieldClassName="character-field" rows={3} value={draft.description} onChange={e=>set('description',e.target.value)} placeholder="简短介绍这个角色……"/>
+  <ExpandableTextarea fieldLabel="角色设定" fieldClassName="character-field" rows={6} value={draft.definition} onChange={e=>set('definition',e.target.value)} placeholder="角色身份、性格、关系与行为规则……"/>
+  <ExpandableTextarea fieldLabel="其他内容（语言）" fieldClassName="character-field" rows={3} value={draft.language} onChange={e=>set('language',e.target.value)} placeholder="语气、遣词、语言风格等……"/>
   {voiceAssistantId&&<AssistantVoiceSettings assistantId={voiceAssistantId}/>}
   {voiceAssistantId&&<label className="settings-form-switch"><input type="checkbox" checked={voiceReplies} onChange={e=>{setVoiceReplies(e.target.checked);setStatus('')}}/>允许助手选择语音回复</label>}
   <div className="character-actions"><button type="button" onClick={()=>{setDraft({...value,avatar:hideAvatar?value.avatar:draft.avatar});if(voiceAssistantId){setVoiceReplies(assistantVoiceRepliesEnabled(voiceAssistantId))};setStatus('已撤销未保存的更改')}}>取消</button><button type="button" onClick={save}>保存</button></div>

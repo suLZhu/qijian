@@ -1,3 +1,4 @@
+import {ExpandableTextarea} from './ExpandableTextarea'
 import {useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react'
 import {IconArrowDown,IconArrowUp,IconPlus,IconTrash} from './icons'
 import {SoftSelect} from './SoftSelect'
@@ -233,14 +234,14 @@ function TriggerEditor({trigger,onChange}:{trigger:WorkflowTrigger;onChange:(tri
 function StepEditor({step,models,widgets,onChange}:{step:WorkflowStep;models:WorkflowPanelProps['models'];widgets:NonNullable<WorkflowPanelProps['widgets']>;onChange:(step:WorkflowStep)=>void}){
   if(step.type==='memory')return <p className="workflow-note">使用当前助手的记忆整理配置。</p>
   if(step.type==='fixed')return <>
-    <label className="workflow-text">消息正文<textarea required rows={2} value={step.text} onChange={e=>onChange({...step,text:e.target.value})}/></label>
+    <ExpandableTextarea fieldLabel="消息正文" fieldClassName="workflow-text" required rows={2} value={step.text} onChange={e=>onChange({...step,text:e.target.value})}/>
     <Check label="发送通知" checked={step.notify} onChange={notify=>onChange({...step,notify})}/>
   </>
   if(step.type==='prompt'){
     const options=[{value:'',label:'不写入小组件'},...widgets.map(w=>({value:w.id,label:w.label}))]
     if(step.widgetId&&!options.some(o=>o.value===step.widgetId))options.push({value:step.widgetId,label:'原小组件已不可用'})
     return <>
-    <label className="workflow-text">提示词<textarea required rows={2} value={step.prompt} onChange={e=>onChange({...step,prompt:e.target.value})}/></label>
+    <ExpandableTextarea fieldLabel="提示词" fieldClassName="workflow-text" required rows={2} value={step.prompt} onChange={e=>onChange({...step,prompt:e.target.value})}/>
     <Select label="结果去向" value={step.output} options={[{value:'background',label:'仅后台'},{value:'chat',label:'发到聊天'}]} onChange={value=>onChange({...step,output:value==='chat'?'chat':'background'})}/>
     {options.length>1&&<Select label="写入小组件" value={step.widgetId||''} options={options} onChange={value=>onChange({...step,widgetId:value||undefined})}/>}
   </>}
@@ -248,7 +249,7 @@ function StepEditor({step,models,widgets,onChange}:{step:WorkflowStep;models:Wor
   const options=[{value:'',label:'跟随助手当前模型'},...models.map(m=>({value:modelKey(m),label:m.label}))]
   if(step.model&&!options.some(o=>o.value===selected))options.push({value:selected,label:step.model.model+'（不可用）'})
   return <>
-    <label className="workflow-text">消息提示词<textarea required rows={2} value={step.prompt} onChange={e=>onChange({...step,prompt:e.target.value})}/></label>
+    <ExpandableTextarea fieldLabel="消息提示词" fieldClassName="workflow-text" required rows={2} value={step.prompt} onChange={e=>onChange({...step,prompt:e.target.value})}/>
     <details className="workflow-model"><summary>高级 · 模型</summary><Select label="模型" value={selected} options={options} onChange={value=>{const found=models.find(m=>modelKey(m)===value);onChange({...step,model:found?{vendorId:found.vendorId,model:found.model}:undefined})}}/></details>
     <Check label="附带近期聊天" checked={step.recent} onChange={recent=>onChange({...step,recent})}/>
     <Check label="参考记忆和已开启的信息注入" checked={step.context} onChange={context=>onChange({...step,context})}/>

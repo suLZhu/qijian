@@ -1,3 +1,4 @@
+import {ExpandableTextarea} from './ExpandableTextarea'
 import { confirmDialog } from './uiDialog'
 import { MemorySourceDetails } from './MemorySourceDetails'
 import type { MemorySourceConversation } from './memorySource.mjs'
@@ -115,7 +116,7 @@ function MemoryRecordForm({ draft, onChange, onSubmit, onCancel, busy, error }: 
   const categories = CATEGORIES.includes(draft.category) ? CATEGORIES : [...CATEGORIES, draft.category]
   return <form className="memory-record-form" aria-label={editing ? '编辑记忆' : '新增记忆'} onSubmit={onSubmit}>
     <input ref={titleInput} required maxLength={160} value={draft.title} disabled={busy} onChange={e => onChange({ ...draft, title: e.target.value })} placeholder="记忆标题" aria-label="记忆标题" />
-    <textarea required rows={2} maxLength={4000} value={draft.content} disabled={busy} onChange={e => onChange({ ...draft, content: e.target.value })} placeholder="记忆内容" aria-label="记忆内容" />
+    <ExpandableTextarea required rows={2} maxLength={4000} value={draft.content} disabled={busy} onChange={e => onChange({ ...draft, content: e.target.value })} placeholder="记忆内容" aria-label="记忆内容" />
     <input maxLength={500} value={draft.keywords} disabled={busy} onChange={e => onChange({ ...draft, keywords: e.target.value })} placeholder="召回关键词，逗号分隔" aria-label="召回关键词" />
     {error && <p className="tool-dash-error" role="alert">{error}</p>}
     <div className="memory-record-form-actions">

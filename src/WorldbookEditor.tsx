@@ -1,12 +1,11 @@
+import {ExpandableTextarea} from './ExpandableTextarea'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react'
-import { createPortal } from 'react-dom'
-import { useDialogLayer } from './useDialogLayer'
 import './WorldbookEditor.css'
 import { pushBackHandler } from './backStack.mjs'
 import { ASSISTANT_IDS, toAssistantId } from './assistantIdentity'
 import { SoftSelect } from './SoftSelect'
 import { confirmDialog, alertDialog } from './uiDialog'
-import { IconArrowDown, IconArrowUp, IconBook, IconChevronDown, IconChevronRight, IconClose, IconExpand, IconPlus, IconSearch } from './icons'
+import { IconArrowDown, IconArrowUp, IconBook, IconChevronDown, IconChevronRight, IconClose, IconPlus, IconSearch } from './icons'
 
 // 数字输入：允许先把内容删空再输入新数字（输入框里保留空字符串，失焦才落回 0）。
 function NumberField({value,onChange,min,max}:{value:number;onChange:(n:number)=>void;min?:number;max?:number}){
@@ -34,11 +33,6 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  const label=(id:Person)=>personLabel?personLabel(id):id
  const [editing,setEditing]=useState<string|null>(null), [openId,setOpenId]=useState<string|null>(null), [showForm,setShowForm]=useState(false), [title,setTitle]=useState(''), [keywords,setKeywords]=useState(''), [content,setContent]=useState(''), [always,setAlways]=useState(false), [enabled,setEnabled]=useState(true), [query,setQuery]=useState('')
  const [boundCharacters,setBoundCharacters]=useState<Person[]>([fallbackPerson]),[useRegex,setUseRegex]=useState(false),[caseSensitive,setCaseSensitive]=useState(false),[target,setTarget]=useState<WorldEntry['target']>('system'),[position,setPosition]=useState<WorldEntry['position']>('tail'),[depth,setDepth]=useState(4),[priority,setPriority]=useState(0)
- const [fullContent,setFullContent]=useState(false)
- const fullEditor=useRef<HTMLElement>(null)
- useDialogLayer(fullEditor,()=>setFullContent(false),{
-   active:showForm&&fullContent,initialFocus:'.world-content-done',overlaySelector:'.world-content-viewport',
- })
  const fileRef=useRef<HTMLInputElement>(null)
  const entriesRef=useRef(entries)
  useLayoutEffect(()=>{entriesRef.current=entries},[entries])
@@ -52,7 +46,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  useLayoutEffect(()=>searchOpen&&!showForm?pushBackHandler(()=>{closeSearch();return true}):undefined,[searchOpen,showForm])
  const openNew=()=>{clear();setBoundCharacters([currentPerson]);setShowForm(true)}
  const closeForm=()=>{clear()}
- const clear=()=>{setFullContent(false);setShowForm(false);setEditing(null);setTitle('');setKeywords('');setContent('');setAlways(false);setEnabled(true);setBoundCharacters([fallbackPerson]);setUseRegex(false);setCaseSensitive(false);setTarget('system');setPosition('tail');setDepth(4);setPriority(0)}
+ const clear=()=>{setShowForm(false);setEditing(null);setTitle('');setKeywords('');setContent('');setAlways(false);setEnabled(true);setBoundCharacters([fallbackPerson]);setUseRegex(false);setCaseSensitive(false);setTarget('system');setPosition('tail');setDepth(4);setPriority(0)}
  useEffect(()=>showForm?pushBackHandler(()=>{clear();return true}):undefined,[showForm])
  const save=()=>{if(!title.trim()||!content.trim())return;const entryId=editing||crypto.randomUUID();const previous=editing?entries.find(e=>e.id===editing):undefined;const entry:WorldEntry={...(previous?normalize(previous,fallbackPerson,people):defaults(entryId)),id:entryId,title:title.trim(),keywords:keywords.trim(),content:content.trim(),always,enabled,boundCharacters,useRegex,caseSensitive,target,position,depth,priority};onChange(editing?entries.map(e=>e.id===editing?entry:e):[entry,...entries]);clear()}
  const edit=(e:WorldEntry)=>{setShowForm(true);const x=normalize(e,fallbackPerson,people);setEditing(e.id);setTitle(x.title);setKeywords(x.keywords);setContent(x.content);setAlways(x.always);setEnabled(x.enabled);setBoundCharacters(x.boundCharacters);setUseRegex(x.useRegex);setCaseSensitive(x.caseSensitive);setTarget(x.target);setPosition(x.position);setDepth(x.depth);setPriority(x.priority)}
@@ -172,14 +166,8 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
              </div>
            </details>
          </>}
-         <div className="world-content-label">
-           <div className="world-content-field-head">
-             <label htmlFor={searchId+'-content'}>内容</label>
-             <button type="button" aria-label="全屏编辑内容" title="全屏编辑内容" onClick={()=>setFullContent(true)}><IconExpand size={15}/></button>
-           </div>
-           <textarea id={searchId+'-content'} value={content} onChange={event=>setContent(event.target.value)}
-             placeholder="写下世界设定……" rows={6}/>
-         </div>
+         <ExpandableTextarea fieldLabel="内容" fieldClassName="world-content-label" expandLabel="全屏编辑内容"
+           value={content} onChange={event=>setContent(event.target.value)} placeholder="写下世界设定……" rows={6}/>
        </div>
        <div className="world-editor-side">
          <label className="world-switch-row"><b>启用条目</b><input type="checkbox" checked={enabled} onChange={event=>setEnabled(event.target.checked)}/></label>
@@ -209,11 +197,6 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
      </div>
    </section>
  </div>
- {showForm&&fullContent&&createPortal(<div className="world-content-viewport">
-   <section className="world-content-screen" ref={fullEditor} role="dialog" aria-label="全屏编辑内容" aria-modal="true" tabIndex={-1}>
-     <header><b>编辑内容</b><button className="world-content-done" type="button" onClick={()=>setFullContent(false)}>完成</button></header>
-     <textarea aria-label="世界书正文" value={content} onChange={event=>setContent(event.target.value)} placeholder="写下世界设定……"/>
-   </section>
- </div>,document.body)}
+
  </div>
 }

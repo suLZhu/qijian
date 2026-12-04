@@ -1,3 +1,4 @@
+import {ExpandableTextarea} from './ExpandableTextarea'
 import {useEffect,useId,useRef,useState} from 'react'
 import {generateConfiguredImage,loadImageConfig,resolveImageSubscription,saveImageConfig,subscriptionImageAccounts,normalizedImageApiBase,type ChatImageConfig} from './chatImage'
 import {imageOutputOptions,IMAGE_QUALITIES,IMAGE_RATIOS} from './imageOutputOptions.mjs'
@@ -80,7 +81,7 @@ export function ImageSettingsForm({vendors,allVendors,subscriptions,assistantId}
     <div className="media-settings-actions"><button type="button" disabled={busy} onClick={save}>保存配置</button></div>
     <details className="settings-form-details">
       <summary>试生成</summary>
-      <label className="settings-form-stacked">生成描述<textarea disabled={busy} placeholder="描述想要生成的图片" maxLength={3000} value={prompt} onChange={e=>setPrompt(e.target.value)}/></label>
+      <ExpandableTextarea fieldLabel="生成描述" fieldClassName="settings-form-row settings-form-stacked" disabled={busy} placeholder="描述想要生成的图片" maxLength={3000} value={prompt} onChange={e=>setPrompt(e.target.value)}/>
       <div className="media-settings-actions">
         <button type="button" disabled={busy||!prompt.trim()} onClick={()=>void generate()}>生成图片</button>
         {busy&&<button type="button" onClick={()=>active.current?.abort()}>停止等待</button>}

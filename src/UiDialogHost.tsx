@@ -1,3 +1,4 @@
+import {ExpandableTextarea} from './ExpandableTextarea'
 import {useLayoutEffect,useId,useRef,useState} from 'react'
 import {subscribeDialog,resolveDialog,type DialogState} from './uiDialog'
 import {useDialogLayer} from './useDialogLayer'
@@ -36,13 +37,13 @@ function ActiveDialog({state:{id,options}}:{state:DialogState}){
       role="dialog" aria-modal="true" aria-label={title} aria-describedby={options.message?messageId:undefined}>
       <b title={title} className="ui-dialog-title qj-dialog-title">{title}</b>
       {options.message&&<p id={messageId} className="ui-dialog-message qj-dialog-body" tabIndex={longMessage?0:undefined} data-scrollable={longMessage||undefined}>{options.message}</p>}
-      {options.inputLabel&&<label className="ui-dialog-input">
+      {options.inputLabel&&(singleLine?<label className="ui-dialog-input">
         <span>{options.inputLabel}</span>
-        {singleLine?<input type="text" maxLength={maxLength} value={input} placeholder={options.inputPlaceholder}
+        <input type="text" maxLength={maxLength} value={input} placeholder={options.inputPlaceholder}
           onChange={e=>setInput(e.target.value)}
           onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing&&e.keyCode!==229&&!options.hideConfirm){e.preventDefault();complete()}}}/>
-          :<textarea rows={2} maxLength={maxLength} value={input} placeholder={options.inputPlaceholder} onChange={e=>setInput(e.target.value)}/>}
-      </label>}
+      </label>:<div className="ui-dialog-input"><ExpandableTextarea fieldLabel={options.inputLabel} rows={2} maxLength={maxLength}
+        value={input} placeholder={options.inputPlaceholder} onChange={e=>setInput(e.target.value)}/></div>)}
       <div className="ui-dialog-actions qj-dialog-actions">
         {!options.hideCancel&&<button type="button" className="ui-dialog-cancel" aria-label={iconActions?cancelLabel:undefined} title={iconActions?cancelLabel:undefined} onClick={close}>{iconActions?<IconClose size={17}/>:cancelLabel}</button>}
         {!options.hideConfirm&&<button type="button" className={'ui-dialog-ok qj-dialog-primary'+(options.danger?' danger':'')}

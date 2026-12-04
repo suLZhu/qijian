@@ -1,3 +1,4 @@
+import {ExpandableTextarea} from './ExpandableTextarea'
 import {createPortal} from 'react-dom'
 import './ProviderManagement.css'
 import { lazy, useEffect,useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
@@ -530,7 +531,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
         <div className="vendor-kelivo-sheet-grip"/>
         <header className="vendor-import-head"><b>导入供应商</b><button type="button" aria-label="关闭导入" onClick={()=>setImportOpen(false)}><IconClose size={15}/></button></header>
         <p className="vendor-import-hint">粘贴 Kelivo 导出的模型配置 JSON：数组，每项含 name / apiEndpoint / apiKey / modelName。只迁移地址、Key 与模型名。</p>
-        <textarea className="vendor-import-text" aria-label="Kelivo 配置 JSON" placeholder="粘贴 Kelivo 配置 JSON" value={importText} onChange={e=>setImportText(e.target.value)}/>
+        <ExpandableTextarea className="vendor-import-text" aria-label="Kelivo 配置 JSON" placeholder="粘贴 Kelivo 配置 JSON" value={importText} onChange={e=>setImportText(e.target.value)}/>
         {!!importMsg&&<p className="vendor-import-msg" role="status">{importMsg}</p>}
         <div className="vendor-import-actions">
           <button type="button" onClick={()=>setImportOpen(false)}>取消</button>

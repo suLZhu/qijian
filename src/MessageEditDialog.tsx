@@ -1,3 +1,4 @@
+import {ExpandableTextarea} from './ExpandableTextarea'
 import {useRef,useState,type CSSProperties} from 'react'
 import {createPortal} from 'react-dom'
 import {useDialogLayer} from './useDialogLayer'
@@ -28,7 +29,7 @@ export function MessageEditDialog({initialText,style,onCancel,onSave,onResend,bu
       role="dialog" aria-modal="true" aria-label="编辑消息">
       <b className="ui-dialog-title qj-dialog-title">编辑消息</b>
       <div className="ui-dialog-input">
-        <textarea rows={7} aria-label="编辑消息正文" value={text} onChange={event=>setText(event.target.value)}/>
+        <ExpandableTextarea rows={7} expandLabel="放大编辑消息正文" aria-label="编辑消息正文" value={text} onChange={event=>setText(event.target.value)}/>
       </div>
       <div className="ui-dialog-actions qj-dialog-actions">
         <button type="button" className="ui-dialog-cancel" onClick={onCancel}>取消</button>

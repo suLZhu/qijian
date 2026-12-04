@@ -1,3 +1,4 @@
+import {ExpandableTextarea} from './ExpandableTextarea'
 import {useEffect,useId,useRef,useState} from 'react'
 import type {Vendor} from './vendors.mjs'
 import {orderedKeys} from './vendors.mjs'
@@ -156,7 +157,7 @@ function SpeechForm({vendors,assistantId}:{vendors:Vendor[];assistantId?:string}
           onChange={value=>{const model=ELEVENLABS_MODELS.find(item=>item===value)||DEFAULT_ELEVENLABS_MODEL;patch({elevenLabs:{...settings.elevenLabs,model}})}}
           options={[{value:'eleven_flash_v2_5',label:'Flash v2.5（默认）'},{value:'eleven_multilingual_v2',label:'Multilingual v2'}]}/>
       </div>:<label>接口路径<input value={settings.path} disabled={busy} onChange={e=>patch({path:e.target.value})}/></label>}
-      <label className="settings-form-stacked">试听文本<textarea disabled={busy} rows={2} maxLength={500} value={sample} onChange={e=>setSample(e.target.value)}/></label>
+      <ExpandableTextarea fieldLabel="试听文本" fieldClassName="settings-form-row settings-form-stacked" disabled={busy} rows={2} maxLength={500} value={sample} onChange={e=>setSample(e.target.value)}/>
     </details>
   </section>
 }
