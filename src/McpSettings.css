@@ -1,1 +1,21 @@
 .mcp-list-head .mcp-settings-add{display:grid;place-items:center;width:var(--ui-control-height,34px);height:var(--ui-control-height,34px);padding:0;border:0;border-radius:var(--radius-control);background:var(--transparent);color:var(--text-primary)}
+
+/* Keep the visible controls light, but give each its own full touch area. */
+.qj-preview .resource-library .mcp-tool-picker .mcp-card-row{
+  --mcp-action-size:var(--ui-row-height);
+  display:grid;grid-template-columns:var(--space-6) minmax(0,1fr) repeat(3,var(--mcp-action-size));
+  align-items:center;column-gap:var(--space-2);inline-size:100%;min-inline-size:0;
+  padding:var(--space-2) 0;border:0;border-block-end:var(--border-width) var(--border-style) var(--divider-color);background:var(--transparent);
+}
+.qj-preview .mcp-card-main{display:flex;flex-direction:column;gap:var(--space-half);min-inline-size:0}
+.qj-preview .mcp-card-main b{font-size:var(--type-item);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qj-preview .mcp-card-main small{font-size:var(--type-caption);color:var(--text-secondary);overflow-wrap:anywhere}
+.qj-preview .mcp-list-icon{color:var(--accent-color)}
+.qj-preview .mcp-card-row :is(.mcp-card-enable,.mcp-card-edit,.mcp-card-delete){
+  box-sizing:border-box;display:grid;place-items:center;inline-size:var(--mcp-action-size);block-size:var(--mcp-action-size);
+  padding:0;touch-action:manipulation;cursor:pointer;
+}
+.qj-preview .mcp-card-row :is(.mcp-card-edit,.mcp-card-delete){
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
+  background:var(--bg-surface);color:var(--text-primary);
+}

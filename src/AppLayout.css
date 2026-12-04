@@ -292,24 +292,6 @@ html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(1
 
 .task-time-select{display:flex;align-items:center;gap:8px}.task-time-select .soft-select{flex:1;min-width:0}
 
-/* In the narrow MCP list, reserve only the actual affordances; the name may truncate. */
-.qj-preview .mcp-tool-picker .mcp-card-row{
-  --mcp-action-size:var(--ui-check-size);
-  display:grid;grid-template-columns:var(--space-6) minmax(0,1fr) repeat(3,var(--mcp-action-size));
-  align-items:center;gap:var(--space-1);inline-size:100%;min-inline-size:0;
-  padding:var(--space-1) 0;border:0;border-block-end:var(--border-width) var(--border-style) var(--divider-color);background:var(--transparent);
-}
-.qj-preview .mcp-card-main{display:flex;flex-direction:column;min-inline-size:0}
-.qj-preview .mcp-card-main :is(b,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.qj-preview .mcp-card-main small{font-size:var(--type-meta);color:var(--qj-muted)}
-.qj-preview .mcp-list-icon{color:var(--qj-accent)}
-.qj-preview .mcp-card-row .mcp-card-enable{display:grid;place-items:center;min-inline-size:var(--mcp-action-size)}
-.qj-preview .mcp-card-row :is(.mcp-card-edit,.mcp-card-delete){
-  display:grid;place-items:center;inline-size:var(--mcp-action-size);block-size:var(--mcp-action-size);padding:0;
-  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
-  background:var(--bg-surface);color:var(--qj-ink);position:relative;
-}
-.qj-preview .mcp-card-row :is(.mcp-card-edit,.mcp-card-delete)::before{content:"";position:absolute;inset-block:calc(-1 * var(--space-1));inset-inline:0}
 .qj-preview .us-avatar-row button{border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--qj-ink)}
 
 .qj-ai-bubble{max-width:100%;padding:var(--qj-bubble-inset);border-radius:var(--radius-bubble,var(--radius-control));background:var(--bubble-ai-bg,var(--bubble-assistant));font-size:inherit;line-height:var(--ui-copy-line);overflow-wrap:anywhere}.qj-ai-bubble>.rich-text{margin:0;padding:0;background:transparent}.qj-ai-bubble>.reasoning:not(.qj-model-reasoning){

@@ -3687,10 +3687,10 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
             const enabled = service.enabled !== false
             return <article className="mcp-card mcp-card-row" key={service.id}>
               <span className="mcp-list-icon"><IconPlug size={18}/></span>
-              <span className="mcp-card-main"><b>{service.name}</b><small className="mcp-card-status">{count === undefined ? '工具数量未知' : count + ' 个工具'} · {status === 'ok' ? '已连通' : status === 'fail' ? '未连通' : status === 'unbound' ? '未绑定' : status==='disabled'||!enabled?'已停用':mcp.loading?'读取中':'未测试'}</small></span>
+              <span className="mcp-card-main"><b title={service.name}>{service.name}</b><small className="mcp-card-status">{count === undefined ? '工具数量未知' : count + ' 个工具'} · {status === 'ok' ? '已连通' : status === 'fail' ? '未连通' : status === 'unbound' ? '未绑定' : status==='disabled'||!enabled?'已停用':mcp.loading?'读取中':'未测试'}</small></span>
               <label className="mcp-card-enable"><input type="checkbox" className="mcp-card-switch" checked={enabled} aria-label={enabled ? '停用这个 MCP' : '启用这个 MCP'} onChange={(e) => void setMcpEnabled(service, e.target.checked)}/></label>
-              <button type="button" className="mcp-card-edit" aria-label={'编辑 ' + service.name} title="编辑" onClick={() => startEditMcp(service)}><IconEdit size={14}/></button>
-              <button type="button" className="mcp-card-delete" aria-label={'删除 ' + service.name} title="删除" onClick={() => void removeMcp(service)}><IconClose size={14}/></button>
+              <button type="button" className="mcp-card-edit" aria-label={'编辑 ' + service.name} title="编辑" onClick={() => startEditMcp(service)}><IconEdit size={16}/></button>
+              <button type="button" className="mcp-card-delete" aria-label={'删除 ' + service.name} title="删除" onClick={() => void removeMcp(service)}><IconClose size={16}/></button>
             </article>
           })}
         </div>
