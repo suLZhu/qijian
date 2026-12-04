@@ -29,8 +29,12 @@ const densityRanges={
   'ui-control-height':[30,60], 'ui-row-height':[34,76], 'ui-section-gap':[0,24], 'ui-content-gutter':[4,28],
   'space-1':[2,8], 'space-2':[4,16], 'space-3':[6,20],
   'space-4':[8,24], 'space-5':[10,28], 'space-6':[12,36],
+  'pill-height':[26,64],
 }
-export const DESIGN_TOKEN_KEYS = ['bg-page','bg-surface','bg-subtle','bg-image-page','border-color','border-width','border-style','divider-color','text-primary','text-secondary','accent-color','accent-text','radius-card','radius-control','radius-sheet','shadow-card','scrim',...Object.keys(densityRanges)]
+/* 组件统一层（src/uiTokens.css 的 --qj-*）。美化包覆盖这些 token 即可全局更换
+   胶囊 / 面板的颜色、圆角、阴影甚至形状（clip / mask，如撕裂便签纸）。 */
+export const COMPONENT_TOKEN_KEYS = ['pill-height','pill-padding','pill-radius','pill-bg','pill-fg','pill-border','pill-shadow','pill-mask','pill-clip','pill-primary-bg','pill-primary-fg','pill-soft-bg','pill-soft-fg','panel-radius','panel-bg','panel-border','panel-shadow','row-divider-inset']
+export const DESIGN_TOKEN_KEYS = ['bg-page','bg-surface','bg-subtle','bg-image-page','border-color','border-width','border-style','divider-color','text-primary','text-secondary','accent-color','accent-text','radius-card','radius-control','radius-sheet','shadow-card','scrim',...Object.keys(densityRanges),...COMPONENT_TOKEN_KEYS]
 const designAliases = {'bg-page':'pageBg','bg-surface':'surface','bg-subtle':'field','border-color':'line','text-primary':'ink','text-secondary':'muted','accent-color':'accent','accent-text':'accentContrast'}
 function validDesignToken(key,value){
   if(typeof value!=='string'||/[;{}]/.test(value))return false
@@ -41,9 +45,13 @@ function validDesignToken(key,value){
     return number>=min&&number<=max
   }
   if(key==='bg-image-page')return value==='none'||/^url\(["']?(https?:|data:image\/)/.test(value)
+  if(key==='pill-mask')return value==='none'||/^url\(["']?(https?:|data:image\/)/.test(value)
+  if(key==='pill-clip')return value==='none'||/^(polygon|path|circle|ellipse|inset)\(/.test(value)
   if(key==='border-style')return /^(none|solid|dashed|dotted|double)$/.test(value)
-  if(key==='border-width'||key.startsWith('radius-'))return /^(0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em|%))$/.test(value)
-  if(key==='shadow-card')return value==='none'||/^[#(),.% a-z0-9-]+$/i.test(value)&&!/(url|expression)\(/i.test(value)
+  if(key==='border-width'||key.startsWith('radius-')||/-radius$|-inset$/.test(key))return /^(0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em|%))$/.test(value)
+  if(key==='pill-padding')return /^(0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em|%))( (0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em|%)))?$/.test(value)
+  if(key==='pill-border'||key==='panel-border')return value==='none'||/^var\(--[\w-]+\)$/.test(value)||/^(0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em)) (solid|dashed|dotted|double) /.test(value)
+  if(key==='shadow-card'||key==='pill-shadow'||key==='panel-shadow')return value==='none'||/^[#(),.% a-z0-9-]+$/i.test(value)&&!/(url|expression)\(/i.test(value)
   return isColor(value)||value==='transparent'
 }
 export const PACK_TOKEN_KEYS = [
@@ -183,6 +191,7 @@ export function packCssVars(pack) {
   }
   for (const [key, cssVar] of Object.entries(map)) if (pack.tokens[key]) vars[cssVar] = pack.tokens[key]
   for(const [key,legacy] of Object.entries(designAliases))if(pack.tokens[legacy])vars['--'+key]=pack.tokens[legacy]
+  for(const key of COMPONENT_TOKEN_KEYS)if(pack.tokens['--'+key]!=null)vars['--'+key]=pack.tokens['--'+key]
   if(pack.tokens.line)vars['--divider-color']=pack.tokens.line
   if(pack.controls?.radius!=null)vars['--radius-control']=pack.controls.radius+'px'
   if (pack.tokens.ink) vars['--text-primary'] = pack.tokens.ink

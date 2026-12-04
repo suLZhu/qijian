@@ -7,7 +7,7 @@
 .room-widget-card{display:flex;align-items:center;gap:10px;width:100%;padding:11px 2px;border:0;border-bottom:1px solid var(--line,#ddd5c7);border-radius:0;background:transparent;text-align:left;color:var(--ink,#403b35)}
 .room-widget-card:active{background:var(--field,#f4f0f6)}
 .room-widget-icon{flex:0 0 auto;display:grid;place-items:center;width:32px;height:32px;border-radius:var(--theme-control-radius,10px);background:var(--field,#f4f0f6);color:var(--accent,#8871a5);font-size:15px;font-weight:700}
-.room-widget-card.type-ledger .room-widget-icon{background:#f4ece2;color:#a5794b}
+.room-widget-card.type-ledger .room-widget-icon{background:var(--accent-soft,#f4ece2);color:var(--accent-color,#a5794b)}
 .room-widget-card.type-checklist .room-widget-icon{background:#e6efe4;color:#5c7f5a}
 .room-widget-card.type-note .room-widget-icon{background:#e9e6f3;color:#6f5f8f}
 .room-widget-text{flex:1;min-width:0}
@@ -40,13 +40,13 @@
 .widget-entry-main{flex:1;min-width:0}
 .widget-entry-main b{display:block;font-size:11.5px;color:var(--ink,#403b35)}
 .widget-entry-main small{display:block;font-size:9px;color:var(--muted,#81786d)}
-.widget-entry-amount{flex:0 0 auto;font-size:11.5px;font-weight:600;color:#a5794b}
+.widget-entry-amount{flex:0 0 auto;font-size:11.5px;font-weight:600;color:var(--accent-color,#a5794b)}
 .widget-entry-amount.income{color:#4f7d62}
 .widget-entry-delete{flex:0 0 auto;width:24px;height:24px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted,#81786d);font-size:14px}
 .widget-empty{margin:8px 0;font-size:10.5px;color:var(--muted,#81786d)}
 .widget-check-item>span{flex:1;font-size:11.5px;color:var(--ink,#403b35)}
 .widget-check-item.done>span{text-decoration:line-through;opacity:.5}
-.widget-check-box{flex:0 0 auto;width:24px;height:24px;border:1px solid var(--line,#ddd5c7);border-radius:7px;background:#fff;color:#4f7d62;font-size:12px;font-weight:700;line-height:1}
+.widget-check-box{flex:0 0 auto;width:24px;height:24px;border:1px solid var(--line,#ddd5c7);border-radius:7px;background:var(--bg-surface,#fff);color:var(--ok,#4f7d62);font-size:12px;font-weight:700;line-height:1}
 .widget-note{width:100%;box-sizing:border-box;padding:10px;border:1px solid var(--line,#ddd5c7);border-radius:10px;background:var(--field,#fff);color:var(--ink,#403b35);font:inherit;font-size:12px;line-height:1.7;resize:vertical}
 .widget-save{margin-top:8px;padding:8px 14px;border:0;border-radius:999px;background:var(--accent,#8871a5);color:#fbf9fd;font-size:11.5px}
 .widget-counter{display:flex;align-items:center;justify-content:center;gap:16px;padding:18px 0}
@@ -57,5 +57,5 @@
 .widget-delete{padding:8px 14px;border:1px solid var(--danger,#ac5f68);border-radius:999px;background:transparent;color:var(--danger,#ac5f68);font-size:11px}
 
 /* AI 定制小组件：沙箱 iframe + qijian 数据桥 */
-.custom-widget-frame{width:100%;height:56vh;min-height:300px;border:1px solid var(--line,#ddd5c7);border-radius:12px;background:#fffdf9}
+.custom-widget-frame{width:100%;height:56vh;min-height:300px;border:1px solid var(--line,#ddd5c7);border-radius:12px;background:var(--bg-surface,#fffdf9)}
 .custom-widget-hint{margin:8px 0 0;font-size:9.5px;color:var(--muted,#81786d)}

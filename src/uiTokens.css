@@ -1,0 +1,58 @@
+/* 组件统一层（Component Token Layer）
+   所有按钮胶囊 / 面板卡片 / 列表行只认 --qj-* 变量。
+   默认值全部回落到现有主题变量，所以不改美化包 = 外观与现在完全一致。
+   美化包在 tokens 里提供同名变量（如 "pill-radius":"4px"）即可全局换形态，
+   包括撕纸、便签等异形：--qj-pill-clip（clip-path）/ --qj-pill-mask（蒙版图）。 */
+:root,.shell{
+  --qj-pill-height:var(--ui-control-height,34px);
+  --qj-pill-padding:0 var(--space-3,12px);
+  --qj-pill-radius:var(--radius-pill,999px);
+  --qj-pill-bg:var(--bg-surface,#fff);
+  --qj-pill-fg:var(--text-primary,#111);
+  --qj-pill-border:var(--border-width,1px) var(--border-style,solid) var(--border-color,#e5e7eb);
+  --qj-pill-shadow:none;
+  --qj-pill-mask:none;
+  --qj-pill-clip:none;
+  --qj-pill-primary-bg:var(--accent-color,#111);
+  --qj-pill-primary-fg:var(--accent-text,#fff);
+  --qj-pill-soft-bg:var(--accent-soft,#f2f2f2);
+  --qj-pill-soft-fg:var(--accent-color,#111);
+  --qj-panel-bg:var(--bg-surface,#fff);
+  --qj-panel-radius:var(--radius-md,14px);
+  --qj-panel-border:var(--border-width,1px) var(--border-style,solid) var(--border-color,#e5e7eb);
+  --qj-panel-shadow:none;
+  --qj-panel-pad:var(--space-2,8px);
+  --qj-row-height:var(--ui-row-height,44px);
+  --qj-row-divider:var(--border-width,1px) var(--border-style,solid) var(--divider-color,#e5e7eb);
+  --qj-row-divider-inset:var(--space-3,12px);
+}
+/* 胶囊按钮：主 / 次 / 弱 / 幽灵 四态 */
+.qj-pill{
+  display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1);
+  min-inline-size:0;min-block-size:var(--qj-pill-height);padding:var(--qj-pill-padding);
+  border:var(--qj-pill-border);border-radius:var(--qj-pill-radius);
+  background:var(--qj-pill-bg);color:var(--qj-pill-fg);font:inherit;font-size:var(--type-button);
+  cursor:pointer;box-shadow:var(--qj-pill-shadow);
+  -webkit-mask-image:var(--qj-pill-mask);mask-image:var(--qj-pill-mask);
+  clip-path:var(--qj-pill-clip);
+}
+.qj-pill:active{filter:brightness(.96)}
+.qj-pill:disabled{opacity:.45;cursor:not-allowed}
+.qj-pill--primary{background:var(--qj-pill-primary-bg);color:var(--qj-pill-primary-fg);border-color:transparent}
+.qj-pill--soft{background:var(--qj-pill-soft-bg);color:var(--qj-pill-soft-fg);border-color:transparent}
+.qj-pill--ghost{background:transparent}
+/* 面板卡片 + 内缩分隔线行 */
+.qj-panel{
+  background:var(--qj-panel-bg);border:var(--qj-panel-border);
+  border-radius:var(--qj-panel-radius);box-shadow:var(--qj-panel-shadow);overflow:hidden
+}
+.qj-panel-row{
+  position:relative;display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);
+  min-block-size:var(--qj-row-height);padding:0 var(--space-3);
+  font-size:var(--type-item);color:var(--text-primary);min-inline-size:0
+}
+.qj-panel-row+.qj-panel-row::before{
+  content:"";position:absolute;inset-block-start:0;
+  inset-inline-start:var(--qj-row-divider-inset);inset-inline-end:0;
+  border-block-start:var(--qj-row-divider)
+}

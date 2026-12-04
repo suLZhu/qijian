@@ -4,10 +4,16 @@
 .settings-form-heading h2{margin:0;font-size:var(--type-title);font-weight:600}
 .settings-form-heading p{margin:var(--space-1) 0 0;font-size:var(--type-caption);line-height:var(--ui-copy-line);color:var(--text-secondary)}
 .settings-form>:is(label,form,details),.settings-form>.settings-form-row{
+  position:relative;
   display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-inline-size:0;
   min-block-size:var(--settings-row-height,var(--ui-row-height));padding:var(--settings-row-padding,var(--space-1) 0);
-  border-block-end:var(--border-width) var(--border-style) var(--divider-color);font-size:var(--type-caption);
+  font-size:var(--type-caption);
 }
+.settings-form>:is(label,form,details)::after,.settings-form>.settings-form-row::after{
+  content:"";position:absolute;inset-block-end:0;inset-inline-start:var(--qj-row-divider-inset,12px);inset-inline-end:0;
+  border-block-start:var(--qj-row-divider,1px solid var(--divider-color))
+}
+.settings-form>:is(label,form,details):last-child::after,.settings-form>.settings-form-row:last-child::after{content:none}
 .settings-form>label.settings-form-stacked{align-items:stretch;flex-direction:column}
 .settings-form>label.settings-form-switch input{order:1;flex:none}
 .settings-form label>:is(input:not([type=checkbox]):not([type=file]),select,textarea){
@@ -18,10 +24,13 @@
 .settings-form label>textarea{max-inline-size:none;inline-size:100%;min-block-size:calc(var(--ui-control-height) * 2);resize:vertical}
 .settings-form input[type=file]{max-inline-size:65%;min-inline-size:0;font:inherit}
 .settings-form>button,.settings-form>form button{
-  align-self:flex-start;min-block-size:var(--settings-button-height,var(--ui-control-height));margin:var(--space-1) 0;
-  padding:var(--settings-button-padding,var(--space-1) var(--space-3));
-  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
-  background:var(--bg-surface);color:var(--text-primary);font:inherit;
+  align-self:flex-start;min-block-size:var(--qj-pill-height,var(--ui-control-height));margin:var(--space-1) 0;
+  padding:var(--qj-pill-padding,var(--space-1) var(--space-3));
+  border:var(--qj-pill-border,var(--border-width) var(--border-style) var(--border-color));
+  border-radius:var(--qj-pill-radius,var(--radius-pill));
+  background:var(--qj-pill-bg,var(--bg-surface));color:var(--qj-pill-fg,var(--text-primary));font:inherit;
+  box-shadow:var(--qj-pill-shadow,none);clip-path:var(--qj-pill-clip,none);
+  -webkit-mask-image:var(--qj-pill-mask,none);mask-image:var(--qj-pill-mask,none);
 }
 .settings-form>button:active,.settings-form>form button:active{box-shadow:var(--selection-shadow,var(--shadow-none))}
 .settings-form>button:disabled{opacity:.45;cursor:not-allowed}
@@ -47,9 +56,12 @@
 .assistant-profile :is(.ap-avatar-bar,.character-editor) button,
 :where(.qj-page .tool-panel:not(.worldbook-panel)) button:where(:not(.soft-select-trigger,.soft-select-option)),
 .qj-page .setting-card button,.mcp-list-head .worldbook-add-btn,.theme-radius-preview-button{
-  min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-2);
-  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
-  background:var(--bg-surface);color:var(--text-primary);font:inherit;
+  min-block-size:var(--qj-pill-height,var(--ui-control-height));padding:var(--qj-pill-padding,var(--space-1) var(--space-2));
+  border:var(--qj-pill-border,var(--border-width) var(--border-style) var(--border-color));
+  border-radius:var(--qj-pill-radius,var(--radius-pill));
+  background:var(--qj-pill-bg,var(--bg-surface));color:var(--qj-pill-fg,var(--text-primary));font:inherit;
+  box-shadow:var(--qj-pill-shadow,none);clip-path:var(--qj-pill-clip,none);
+  -webkit-mask-image:var(--qj-pill-mask,none);mask-image:var(--qj-pill-mask,none);
 }
 .assistant-profile .character-editor :is(input,textarea),.qj-page .setting-card :is(input:not([type=checkbox]):not([type=file]),textarea){
   box-sizing:border-box;min-inline-size:0;max-inline-size:100%;min-block-size:var(--ui-control-height);

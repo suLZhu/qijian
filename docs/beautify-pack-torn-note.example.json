@@ -1,0 +1,24 @@
+{
+  "format": "qijian-theme-pack",
+  "version": 1,
+  "name": "撕裂便签纸",
+  "author": "栖间",
+  "tokens": {
+    "accent": "#8a6d1a",
+    "accentSoft": "#f6ecd2",
+    "pill-bg": "#fff8d9",
+    "pill-fg": "#5b4a12",
+    "pill-radius": "3px",
+    "pill-shadow": "0 3px 7px rgba(122,96,20,.20)",
+    "pill-clip": "polygon(2% 9%,7% 2%,15% 7%,24% 1%,35% 6%,47% 2%,58% 8%,70% 3%,82% 7%,92% 2%,98% 9%,97% 28%,100% 50%,96% 71%,99% 90%,92% 97%,81% 93%,69% 100%,54% 94%,41% 100%,27% 94%,14% 99%,5% 94%,1% 83%,3% 62%,0% 40%,2% 22%)",
+    "pill-primary-bg": "#8a6d1a",
+    "pill-primary-fg": "#fffbe9",
+    "pill-soft-bg": "#f6ecd2",
+    "pill-soft-fg": "#6d5510",
+    "panel-bg": "#fffdf3",
+    "panel-radius": "6px",
+    "panel-shadow": "0 5px 14px rgba(122,96,20,.12)",
+    "row-divider-inset": "12px"
+  },
+  "bubble": { "style": "note", "radius": 8 }
+}

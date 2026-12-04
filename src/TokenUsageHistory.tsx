@@ -11,6 +11,9 @@ function dateLabel(value:string){
 }
 
 function TokenRecord({record,assistantName}:{record:TokenUsageRecord;assistantName?:string}){
+  const parts=tokenUsageParts(record.parts)
+  const values=parts.filter((part):part is{label:string;value:number}=>part.value!==undefined&&part.value>0)
+  const sum=values.reduce((n,part)=>n+part.value,0)
   return <details className="qj-token-record">
     <summary>
       <time dateTime={record.at||undefined}>{dateLabel(record.at)}</time>
@@ -18,9 +21,15 @@ function TokenRecord({record,assistantName}:{record:TokenUsageRecord;assistantNa
       <span className="qj-token-record-chevron" aria-hidden="true"><IconChevronRight size={14}/></span>
     </summary>
     <div className="qj-token-record-card">
-      <dl>{tokenUsageParts(record.parts).map(({label,value})=><div key={label}><dt>{label}</dt><dd title={value===undefined?'未记录':'估算 '+value}>
-        {value===undefined?'未记录':value===0?'0':'≈'+(value>=100000?Math.round(value/100)/100+'w':value)}
-      </dd></div>)}</dl>
+      {sum>0&&<div className="qj-token-record-bar" aria-hidden="true">
+        {values.map((part,index)=><i key={part.label} style={{flexGrow:part.value,opacity:0.9-index*0.18}} title={part.label}/>)}
+      </div>}
+      <dl>{parts.map(({label,value})=><div key={label}>
+        <dt>{label}</dt>
+        <dd title={value===undefined?'未记录':'估算 '+value}>
+          {value===undefined?'未记录':value===0?'≈0':<><small>≈</small>{value>=100000?Math.round(value/100)/100+'w':value}</>}
+        </dd>
+      </div>)}</dl>
       {assistantName&&<small>助手：{assistantName}</small>}
       {!record.parts?<small>这条旧记录未保存分项。</small>:<small>分项为文字估算，不等于接口总量。</small>}
     </div>
