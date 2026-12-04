@@ -54,7 +54,7 @@ try{
   T(R(first).bottom===R(second).top&&R(second).bottom<=R(footer).top,'分组边界或底部设置位置错误')
   T(css(first,'borderTopStyle')==='none'&&css(second,'borderTopStyle')==='solid'&&css(second,'borderTopColor')==='rgb(204, 195, 182)','只在第二组上方显示主题分隔细线')
   T(getComputedStyle(first.querySelector('.qj-drawer-assistant'),'::before').content==='none','当前助手头像旁仍有竖线')
-  T(getComputedStyle(first.querySelector('.qj-drawer-conv.selected'),'::before').content!=='none','不应移除当前会话定位标记')
+  T(getComputedStyle(first.querySelector('.qj-drawer-conv[aria-current=page]'),'::before').content==='none','当前会话不应有左侧竖线')
   T(!firstList.hidden&&!secondList.hidden&&R(secondList.querySelector('.qj-drawer-conv')).height>0,'非当前助手未直接展开')
   T(R(firstList).top===R(first.querySelector('.qj-drawer-group-head')).bottom&&R(secondList).top===R(second.querySelector('.qj-drawer-group-head')).bottom,'会话列表未紧接助手名下方')
   secondList.scrollTop=secondList.scrollHeight
