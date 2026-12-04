@@ -1,4 +1,5 @@
 import type {CircleReply} from './CompanionCircle'
+import {circleMemoryContext,circleMemoryQuery} from './circleMemory.mjs'
 import {announceMcpBindingChange,useMcpSettings,type McpLibraryItem} from './useMcpSettings'
 import './McpSettings.css'
 import {buildOptionalChatContext} from './chatInjectionContext.mjs'
@@ -2595,13 +2596,27 @@ export default function App() {
     const card=charactersRef.current[target]
     const style=[card?.description,card?.language,card?.definition].filter(Boolean).join('；').slice(0,2400)
     const timed=AbortSignal.any([signal,AbortSignal.timeout(45_000)])
+    const query=circleMemoryQuery(history)
+    let memoryContext=''
+    if(query){
+      const local=isLocalMode()
+      const memoryModel=readMemoryModels(target).embed
+      const embedTarget=memoryModel.model?embeddingTarget(vendors,memoryModel):null
+      const [records,vector]=await Promise.all([
+        fetchMemoryRecordsWithin(target,local?undefined:'active',{signal:timed,timeoutMs:900,recall:local,includeEmbedding:!!embedTarget}).catch(()=>[]),
+        embedTarget ? settleWithin(embedText(embedTarget,query).catch(()=>null),700,null) : null,
+      ])
+      timed.throwIfAborted()
+      memoryContext=circleMemoryContext(records,target,query,{vector,cosine,model:memoryModel.model})
+    }
     const transcript=history.slice(-18).map(row=>({
       speaker:row.authorId===null?'用户':row.authorId===target?'你':row.authorName,
       text:row.text.slice(0,1800),
     }))
     const response=await requestAuxiliaryModel(target,{stream:false,max_tokens:450,messages:[
       {role:'system',content:'你是三人群聊里的'+member.name+'。'+(style?'表达参考：'+style+'。':'')+
-        '结合群聊记录，像群成员一样简短自然地接话，只输出自己的回复。不扮演其他成员，不执行工具，不声称知道群聊以外的私聊或记忆。'},
+        '结合群聊记录，像群成员一样简短自然地接话，只输出自己的回复。不扮演其他成员，不执行工具。可使用提供的记忆摘要，不编造私聊内容。'},
+      ...(memoryContext?[{role:'system',content:memoryContext}]:[]),
       {role:'user',content:'这轮的群聊记录：\n'+JSON.stringify(transcript)},
     ]},undefined,'三人群聊',timed,{timeZone,timeEnabled:false})
     if(!response.ok)throw Error('群聊模型请求失败。')

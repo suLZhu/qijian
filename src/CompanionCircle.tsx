@@ -241,7 +241,7 @@ export function CompanionCircle({assistants,userAvatar,reply}:{assistants:Member
     {panel==='chat'&&<PaperPanel title="三人群聊" onClose={hide}>
       <div className="qj-circle-chat">
         <div className="qj-circle-roster">{[me,...members].map(member=><span key={member.id}><Face member={member}/>{member.name}</span>)}</div>
-        <small>只把群聊内容发给本次选中的助手模型，不读取私聊、记忆、待办或动态。</small>
+        <small>本次回复会参考该助手自己的相关记忆；不发送私聊原文、待办或动态。</small>
         <div className="qj-circle-messages" role="log" aria-label="群聊消息" onScroll={e=>{
           const el=e.currentTarget
           stick.current=el.scrollHeight-el.clientHeight-el.scrollTop<42
