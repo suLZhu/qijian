@@ -113,6 +113,9 @@ if (!workflowColumns.includes('temporary')) db.exec('ALTER TABLE scheduled_tasks
 // Timer tasks must write back into the conversation they were created from.
 if (!workflowColumns.includes('conversation_id')) db.exec('ALTER TABLE scheduled_tasks ADD COLUMN conversation_id TEXT')
 if (!workflowColumns.includes('interval_minutes')) db.exec('ALTER TABLE scheduled_tasks ADD COLUMN interval_minutes INTEGER NOT NULL DEFAULT 0')
+// execution_mode: 'reminder'(固定提醒，零模型调用) 或 'agent'(调模型生成)。
+// 旧记录缺字段时为 NULL；TaskScheduler 用 isScheduledConversationTask 推断作为兼容默认值。
+if (!workflowColumns.includes('execution_mode')) db.exec("ALTER TABLE scheduled_tasks ADD COLUMN execution_mode TEXT CHECK(execution_mode IN ('reminder','agent'))")
 // MCP 5.0：旧版按 person 复制服务；启动时一次性迁移成全局服务 + 独立助手绑定。
 ensureMcpSchema(db, readMcpCredentials)
 migrateDatabase(db)
@@ -757,7 +760,7 @@ const apiServer = createServer(async (req, res) => {
         if (!title || !prompt || !Number.isFinite(Date.parse(runAt))) return send(res, 400, { error: '工作流内容或时间无效' })
         const id = randomUUID()
         const conversationId = typeof body.conversationId === 'string' && body.conversationId.length <= 120 ? body.conversationId : null
-        db.prepare("INSERT INTO scheduled_tasks (id,person,title,prompt,run_at,recurrence,status,created_at,updated_at,created_by,temporary,conversation_id,interval_minutes) VALUES (?,?,?,?,?,?,'scheduled',?,?,?,?,?,?)").run(id,person,title,prompt,new Date(runAt).toISOString(),recurrence,now,now,person,body.temporary === true ? 1 : 0,conversationId,intervalMinutes)
+        db.prepare("INSERT INTO scheduled_tasks (id,person,title,prompt,run_at,recurrence,status,created_at,updated_at,created_by,temporary,conversation_id,interval_minutes,execution_mode) VALUES (?,?,?,?,?,?,'scheduled',?,?,?,?,?,?)").run(id,person,title,prompt,new Date(runAt).toISOString(),recurrence,now,now,person,body.temporary === true ? 1 : 0,conversationId,intervalMinutes,body.executionMode === 'agent' ? 'agent' : 'reminder')
         return send(res, 201, { task: db.prepare('SELECT * FROM scheduled_tasks WHERE id=?').get(id) })
       }
       if (!['pause','resume','delete'].includes(action)) return send(res, 400, { error: '不支持的操作' })
@@ -794,7 +797,7 @@ const apiServer = createServer(async (req, res) => {
       if (!title || !prompt || !runAt || !Number.isFinite(Date.parse(runAt))) return send(res, 400, { error: '请填写任务名称、执行内容和有效执行时间' })
       const now = new Date().toISOString(), id = randomUUID()
       const conversationId = typeof body.conversationId === 'string' && body.conversationId.length <= 120 ? body.conversationId : null
-      db.prepare("INSERT INTO scheduled_tasks (id,person,title,prompt,run_at,recurrence,status,created_at,updated_at,conversation_id,interval_minutes) VALUES (?,?,?,?,?,?,'scheduled',?,?,?,?)").run(id,person,title,prompt,new Date(runAt).toISOString(),recurrence,now,now,conversationId,intervalMinutes)
+      db.prepare("INSERT INTO scheduled_tasks (id,person,title,prompt,run_at,recurrence,status,created_at,updated_at,conversation_id,interval_minutes,execution_mode) VALUES (?,?,?,?,?,?,'scheduled',?,?,?,?)").run(id,person,title,prompt,new Date(runAt).toISOString(),recurrence,now,now,conversationId,intervalMinutes,body.executionMode === 'agent' ? 'agent' : 'reminder')
       return send(res, 201, { task: db.prepare('SELECT * FROM scheduled_tasks WHERE id=?').get(id) })
     } catch (error) { return send(res, error.status || 400, { error: error.message || '创建任务失败' }) }
   }

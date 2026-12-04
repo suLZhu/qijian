@@ -62,6 +62,39 @@ export function createTaskScheduler(ctx) {
   function dispatch(task) {
     if (inFlight.has(task.id)) return false
     inFlight.add(task.id)
+
+    // 固定提醒：不启动模型，直接投递固定内容（与 localBackend /api/tasks/run 的 ordinary 分支一致）。
+    // 旧记录缺 execution_mode 时用 isScheduledConversationTask 推断作为兼容默认值。
+    const mode = task.execution_mode || (isScheduledConversationTask(task.prompt, task.title) ? 'agent' : 'reminder')
+    if (mode === 'reminder') {
+      const now = new Date().toISOString()
+      const answer = '⏰ ' + (task.title || '') + (task.prompt ? '\n' + task.prompt : '')
+      let delivered = false
+      if (typeof deliverTask === 'function') {
+        try {
+          const result = deliverTask({
+            person: task.person,
+            runId: 'reminder:' + task.id + ':' + Date.parse(task.run_at),
+            taskId: task.id,
+            conversationId: task.conversation_id || '',
+            title: task.title || '',
+            prompt: task.prompt || '',
+            answer,
+          })
+          delivered = !!(result && result.inserted)
+        } catch (error) {
+          console.error('[scheduler] reminder deliver failed', task.id, error?.message || error)
+        }
+      }
+      // once 任务标记完成；recurring 已在 claim 时排好下次 run_at（status 保持 scheduled）
+      if (task.recurrence === 'once') {
+        db.prepare(`UPDATE scheduled_tasks SET status='completed', updated_at=? WHERE id=? AND status='ready'`).run(now, task.id)
+      }
+      bus.publish({ type: 'task_finished', taskId: task.id, runId: 'reminder:' + task.id, status: 'succeeded', delivered })
+      inFlight.delete(task.id)
+      return true
+    }
+
     const run = createAgentRun(db, {
       assistantId: task.person,
       source: isScheduledConversationTask(task.prompt, task.title) ? 'scheduled_chat' : 'scheduled',

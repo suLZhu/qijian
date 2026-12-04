@@ -39,7 +39,8 @@ function makeDb() {
     CREATE TABLE scheduled_tasks (id TEXT PRIMARY KEY, person TEXT NOT NULL, title TEXT NOT NULL, prompt TEXT NOT NULL,
       run_at TEXT NOT NULL, recurrence TEXT NOT NULL DEFAULT 'once', status TEXT NOT NULL DEFAULT 'scheduled',
       last_run_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-      created_by TEXT NOT NULL DEFAULT 'user', temporary INTEGER NOT NULL DEFAULT 0, conversation_id TEXT);
+      created_by TEXT NOT NULL DEFAULT 'user', temporary INTEGER NOT NULL DEFAULT 0, conversation_id TEXT,
+      interval_minutes INTEGER NOT NULL DEFAULT 0, execution_mode TEXT CHECK(execution_mode IN ('reminder','agent')));
   `)
   ensureMcpSchema(db)
   initAgentRuns(db)
@@ -103,12 +104,12 @@ async function waitFor(predicate, timeoutMs = 3000) {
 }
 
 let taskSeq = 0
-function insertTask(db, { person = PERSON, recurrence = 'once', conversationId = 'conv-target', runAtOffsetMs = -1000, title = '测试任务' } = {}) {
+function insertTask(db, { person = PERSON, recurrence = 'once', conversationId = 'conv-target', runAtOffsetMs = -1000, title = '测试任务', executionMode = 'agent' } = {}) {
   const id = 'task-' + (++taskSeq) + '-' + Date.now().toString(36)
   const now = new Date()
-  db.prepare(`INSERT INTO scheduled_tasks (id,person,title,prompt,run_at,recurrence,status,created_at,updated_at,conversation_id)
-    VALUES (?,?,?,?,?,?,'scheduled',?,?,?)`)
-    .run(id, person, title, '执行测试内容', new Date(now.getTime() + runAtOffsetMs).toISOString(), recurrence, now.toISOString(), now.toISOString(), conversationId)
+  db.prepare(`INSERT INTO scheduled_tasks (id,person,title,prompt,run_at,recurrence,status,created_at,updated_at,conversation_id,execution_mode)
+    VALUES (?,?,?,?,?,?,'scheduled',?,?,?,?)`)
+    .run(id, person, title, '执行测试内容', new Date(now.getTime() + runAtOffsetMs).toISOString(), recurrence, now.toISOString(), now.toISOString(), conversationId, executionMode)
   return id
 }
 
@@ -688,7 +689,7 @@ test('非聊天型定时任务继续按正常执行与结果汇报处理', async
 
 test('每两小时重复任务运行后推进两小时，错过多轮也只补最近一次', async () => {
   const db=makeDb()
-  db.exec("ALTER TABLE scheduled_tasks ADD COLUMN interval_minutes INTEGER NOT NULL DEFAULT 0")
+  // interval_minutes 已在 makeDb() 的 CREATE TABLE 中定义，无需 ALTER
   installModel([textReply('老婆，在忙什么呀？')])
   const taskId=insertTask(db,{title:'每两小时主动聊天',conversationId:'conv-2h',recurrence:'daily'})
   const original=db.prepare('SELECT run_at FROM scheduled_tasks WHERE id=?').get(taskId).run_at
@@ -742,7 +743,7 @@ test('一次性喝水提醒读取绑定会话，成功投递后删除助手临�
 
 test('服务端十分钟重复任务推进到下一次', async () => {
   const db = makeDb()
-  db.exec('ALTER TABLE scheduled_tasks ADD COLUMN interval_minutes INTEGER NOT NULL DEFAULT 0')
+  // interval_minutes 已在 makeDb() 的 CREATE TABLE 中定义，无需 ALTER
   const taskId = insertTask(db, { title: '每十分钟聊天', recurrence: 'daily' })
   const original = db.prepare('SELECT run_at FROM scheduled_tasks WHERE id=?').get(taskId).run_at
   db.prepare('UPDATE scheduled_tasks SET interval_minutes=10 WHERE id=?').run(taskId)
@@ -782,5 +783,64 @@ test('执行器异常拒绝时一次性任务暂停，不留 ready 卡死状态'
   assert.equal(db.prepare('SELECT status FROM scheduled_tasks WHERE id=?').get(taskId).status, 'paused')
   assert.equal(scheduler.tick(), 0)
   assert.equal(listInbox(db).length, 0)
+  db.close()
+})
+
+test('固定提醒(reminder)零模型调用，直接投递固定内容并标记完成', async () => {
+  const db = makeDb()
+  const taskId = insertTask(db, { conversationId: 'conv-reminder', title: '喝水提醒', executionMode: 'reminder' })
+  const bus = new AgentEventBus()
+  let modelCalled = false
+  const scheduler = createTaskScheduler({
+    db, bus,
+    runner: { start: () => { modelCalled = true; return { promise: Promise.resolve({ status: 'succeeded' }) } } },
+    deliverTask: entry => addTaskResult(db, entry),
+  })
+  assert.equal(scheduler.tick(), 1)
+  // reminder 任务同步完成，不需要 waitFor
+  assert.equal(modelCalled, false, 'reminder 任务不应启动模型')
+  assert.equal(db.prepare('SELECT status FROM scheduled_tasks WHERE id=?').get(taskId).status, 'completed')
+  const inbox = listInbox(db).filter(r => r.kind === 'task_result')
+  assert.equal(inbox.length, 1)
+  assert.ok(inbox[0].content.includes('喝水提醒'), '投递内容含标题')
+  db.close()
+})
+
+test('reminder 重复任务投递后排到下次，不标记完成', async () => {
+  const db = makeDb()
+  const start = Date.now() - 1000
+  const taskId = insertTask(db, { recurrence: 'daily', conversationId: 'conv-recurring-reminder', executionMode: 'reminder', runAtOffsetMs: -1000 })
+  const bus = new AgentEventBus()
+  const scheduler = createTaskScheduler({
+    db, bus,
+    runner: { start: () => { throw new Error('不应启动模型') } },
+    deliverTask: entry => addTaskResult(db, entry),
+  })
+  assert.equal(scheduler.tick(), 1)
+  const row = db.prepare('SELECT status, run_at FROM scheduled_tasks WHERE id=?').get(taskId)
+  assert.equal(row.status, 'scheduled', 'recurring reminder 保持 scheduled')
+  assert.ok(Date.parse(row.run_at) > Date.now(), 'run_at 已排到未来')
+  db.close()
+})
+
+test('旧记录缺 execution_mode 时用 isScheduledConversationTask 推断为 agent', async () => {
+  const db = makeDb()
+  // 手动插入一条没有 execution_mode 的旧记录（模拟升级前的数据）
+  const id = 'legacy-agent-' + Date.now().toString(36)
+  const now = new Date()
+  db.prepare(`INSERT INTO scheduled_tasks (id,person,title,prompt,run_at,recurrence,status,created_at,updated_at,conversation_id)
+    VALUES (?,?,?,?,?,?,'scheduled',?,?,?)`)
+    .run(id, PERSON, '来聊天', '定时找我聊天', new Date(now.getTime() - 1000).toISOString(), 'once', now.toISOString(), now.toISOString(), 'conv-legacy')
+  // isScheduledConversationTask('定时找我聊天','来聊天') 应返回 true → agent
+  const bus = new AgentEventBus()
+  let modelStarted = false
+  const scheduler = createTaskScheduler({
+    db, bus,
+    runner: { start: (run) => { modelStarted = true; return { promise: Promise.resolve({ status: 'succeeded', answer: '你好' }) } } },
+    deliverTask: entry => addTaskResult(db, entry),
+  })
+  assert.equal(scheduler.tick(), 1)
+  assert.ok(await waitFor(() => !scheduler.inFlight.has(id)))
+  assert.equal(modelStarted, true, '推断为 agent 的旧记录应启动模型')
   db.close()
 })
