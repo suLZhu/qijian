@@ -8,7 +8,7 @@ import {handleBack} from '/src/backStack.mjs'
 const q=s=>document.querySelector(s), wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 async function until(test,why){for(let i=0;i<100;i++){const value=test();if(value)return value;await wait(25)}throw Error(why)}
 const check=(value,why)=>{if(!value)throw Error(why)}
-const messages=[{id:'u',role:'user',content:'编辑前正文'}]
+const messages=[{id:'u',role:'user',content:'编辑前正文'},{id:'a',role:'assistant',content:'助手编辑前正文'}]
 const dialog=()=>q('.qj-message-edit-dialog')
 const button=label=>[...dialog().querySelectorAll('button')].find(b=>b.textContent===label)
 function fill(node,value){Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(node,value);node.dispatchEvent(new Event('input',{bubbles:true}))}
@@ -19,8 +19,8 @@ try{
    onEditMessage:(id,text)=>{actions.push('save:'+id+':'+text);return true},
    onEditAndResend:async(id,text)=>{actions.push('resend:'+id+':'+text)}}))
  ;(await until(()=>q('.qj-home-chat-entry'),'无法进入聊天')).click()
- async function open(){
-   ;(await until(()=>q('.qj-message.mine'),'没有待编辑气泡')).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
+ async function open(selector='.qj-message.mine'){
+   ;(await until(()=>q(selector),'没有待编辑气泡')).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
    ;(await until(()=>q('.qj-message-actions [aria-label="编辑消息"]'),'没有长按编辑入口')).click()
    return until(()=>dialog()?.querySelector('textarea'),'没有编辑弹窗')
  }
@@ -56,6 +56,14 @@ try{
  resend.click();resend.click()
  await until(()=>!dialog(),'重发没有关闭弹窗')
  check(actions.join('|')==='save:u:只保存|resend:u:重发正文','编辑回调错误或重复重发：'+actions)
+ field=await open('.qj-message.from')
+ check(field.value==='助手编辑前正文'&&Boolean(button('保存'))&&!button('保存并重发'),'助手与用户没有共用编辑弹窗或助手不应可重发')
+ fill(field,'助手改稿')
+ await wait(40)
+ button('保存').click()
+ await until(()=>!dialog(),'助手编辑没有关闭弹窗')
+ check(actions.at(-1)==='save:a:助手改稿','助手弹窗没有保存到正确消息')
+
  q('#result').textContent='PASS';root.unmount()
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 </script></body></html>

@@ -177,7 +177,7 @@ html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(1
   display:flex;align-items:center;gap:var(--space-2);padding:var(--qj-header-safe) var(--qj-pad-right) 0 var(--qj-pad-left);background:var(--bg-surface);
   border-bottom:var(--border-width) var(--border-style) var(--border-color);
 }
-.qj-topbar.qj-chat-topbar{--qj-gutter:var(--space-2);--qj-header-row:var(--ui-row-height);gap:var(--space-1)}
+.qj-topbar.qj-chat-topbar{position:relative;z-index:1;--qj-gutter:var(--space-2);--qj-header-row:var(--ui-row-height);gap:var(--space-1)}
 .qj-chat-identity{display:flex;align-items:center;gap:var(--space-2);flex:1;min-width:0}
 .qj-chat-identity .qj-avatar{inline-size:var(--qj-chat-icon);block-size:var(--qj-chat-icon)}
 .qj-chat-identity .qj-chat-title-line{display:flex;flex-direction:row;align-items:baseline;gap:var(--space-1);min-width:0}
@@ -206,15 +206,22 @@ html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(1
   padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);
   border-radius:var(--radius-control);background:var(--bg-surface);overflow-wrap:anywhere;
 }
-.qj-attachment-list button,.qj-chat-error button,.qj-album-notice button{
+.qj-attachment-list button,.qj-album-notice button,.qj-chat-speech-status button{
   flex:none;min-block-size:var(--qj-chat-avatar);border:0;padding:var(--space-1);background:var(--transparent);color:var(--text-primary);
 }
-.qj-chat-error,.qj-album-notice{
+.qj-album-notice,.qj-chat-speech-status{
   display:flex;align-items:center;justify-content:space-between;gap:var(--space-1);min-inline-size:0;max-block-size:25dvh;overflow:auto;
   margin:0;padding:var(--space-1) var(--qj-pad-right) var(--space-1) var(--qj-pad-left);
   background:var(--bg-surface);color:var(--text-secondary);font-size:var(--type-caption);overflow-wrap:anywhere;
 }
-.qj-chat-error:last-of-type{padding-block-end:max(var(--space-1),var(--app-safe-bottom))}
+.qj-chat-speech-status:last-of-type{padding-block-end:max(var(--space-1),var(--app-safe-bottom))}
+.qj-chat-error{
+  position:absolute;inset-block-start:100%;inset-inline:var(--qj-pad-left) var(--qj-pad-right);
+  margin:0;padding:var(--space-1) 0;max-block-size:25dvh;overflow:hidden;
+  color:var(--qj-danger-action-fg,var(--qj-mood-danger,var(--danger)));background:var(--transparent);
+  font-size:var(--type-caption);font-weight:600;line-height:var(--ui-copy-line);text-align:center;
+  overflow-wrap:anywhere;pointer-events:none;
+}
 .qj-message-content{min-width:0;max-width:100%;flex:0 1 auto;overflow-wrap:anywhere}.qj-message.mine .qj-message-meta{text-align:right}
 /* Voice occupies the same bubble as its message rather than an attachment row. */
 .qj-chat .qj-user-voice-bubble{background:var(--bubble-me-bg,var(--bubble-user))}

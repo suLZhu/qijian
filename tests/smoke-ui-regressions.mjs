@@ -5,7 +5,7 @@ import {createServer} from 'vite'
 const fixtures=[
   'chat-composer-token','chat-shell-controls','settings-form','chat-topbar',
   'chat-bubble-details','home-grouped-sidebar','workflow-shell','workflow-runtime',
-  'theme-component-coverage','model-picker-layout','mcp-settings-session','chat-phone-dialogs','shell-compact-theme','edit-and-resend',
+  'theme-component-coverage','model-picker-layout','mcp-settings-session','chat-phone-dialogs','shell-compact-theme','edit-and-resend','chat-send-error','chat-speech',
 ]
 
 const server=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:0}})

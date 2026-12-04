@@ -1,0 +1,88 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+
+const q=s=>document.querySelector(s), wait=(ms=30)=>new Promise(resolve=>setTimeout(resolve,ms))
+async function until(fn,why,timeout=5500){
+ const end=performance.now()+timeout
+ while(performance.now()<end){const result=fn();if(result)return result;await wait()}
+ throw Error(why)
+}
+const check=(value,why)=>{if(!value)throw Error(why)}
+const primary='assistant-yanweixi',peer='assistant-yanshuo',endpoint='https://send-error.fixture.invalid/v1'
+const drafts='ai-home.chatDrafts', primaryScope=JSON.stringify([primary,'a']), peerScope=JSON.stringify([peer,'b'])
+const input=()=>q('.qj-compose-input'), notice=()=>q('.qj-chat-topbar .qj-chat-error[role=alert]')
+const scopeNotices=()=>document.querySelectorAll('.qj-chat-error').length
+const switchAssistant=()=>q('.qj-chat-topbar [aria-label="切换助手"]').click()
+const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set
+const fill=text=>{const field=input();setter.call(field,text);field.dispatchEvent(new Event('input',{bubbles:true}))}
+const send=()=>q('.qj-send[aria-label="发送"]').click()
+const bubble=text=>[...document.querySelectorAll('.qj-message.mine')].filter(row=>row.textContent.includes(text))
+let started=0,finish=null
+const original=window.fetch
+try{
+ const seed={
+  assistants:[{id:primary,name:'甲'},{id:peer,name:'乙'}],
+  conversations:{[primary]:[{id:'a',title:'甲的会话',messages:[]}],[peer]:[{id:'b',title:'乙的会话',messages:[]}]},
+  activeConversationIds:{[primary]:'a',[peer]:'b'},
+  chatDrafts:{[peerScope]:'甲失败也不该改掉这段'},
+  modelConfig:{[primary]:{endpoint,model:'fixture'}},
+  apiKey:{[primary]:'mock-only'},
+  chatDisplay:{toolsEnabled:false},
+ }
+ for(const [key,value] of Object.entries(seed))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ window.fetch=async(url,init)=>{
+   const target=new URL(String(url),location.href)
+   if(target.origin===location.origin)return original(url,init)
+   if(target.href!==endpoint+'/chat/completions')throw Error('意外请求 '+target.href)
+   started++
+   return new Promise(resolve=>{finish=()=>resolve(Response.json({error:{message:'上游连接断开'}},{status:502}))})
+ }
+ const root=createRoot(q('#app'));root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry'),'无法进入聊天')).click()
+ await until(input,'输入框未加载')
+ fill('已进入气泡的失败消息')
+ await until(()=>!q('.qj-send')?.disabled,'发送不可用')
+ const file=q('input[type=file]:not([accept])')
+ const files=new DataTransfer();files.items.add(new File(['fixture attachment'],'回归附件.txt',{type:'text/plain'}))
+ file.files=files.files;file.dispatchEvent(new Event('change',{bubbles:true}))
+ await until(()=>q('[aria-label="待发送附件"]'),'测试附件没有加入输入')
+ send()
+ await until(()=>bubble('已进入气泡的失败消息').length===1&&input().value===''&&!q('[aria-label="待发送附件"]'),'输入文字或附件没有在气泡上屏后移出草稿')
+ await until(()=>started===1&&finish,'未请求虚拟模型')
+ finish()
+ const alert=await until(()=>notice()?.textContent.includes('502')&&notice(),'502 没从顶部弹出')
+ const appeared=performance.now(), style=getComputedStyle(alert)
+ const rect=alert.getBoundingClientRect(), top=q('.qj-chat-topbar').getBoundingClientRect()
+ const [red,green,blue]=style.color.match(/\d+/g).map(Number)
+ check(scopeNotices()===1&&style.backgroundColor==='rgba(0, 0, 0, 0)'&&red>green&&red>blue&&rect.top>=top.bottom-1&&rect.bottom<input().getBoundingClientRect().top,'错误不在上方、非透明底或未用红色')
+ check(input().value===''&&bubble('已进入气泡的失败消息').length===1&&!q('[aria-label="待发送附件"]'),'模型失败把已留在气泡里的文字或附件塞回输入框')
+ await wait(4550)
+ check(notice(),'错误不足五秒就消失')
+ await until(()=>!notice(),'错误五秒后仍未收起',850)
+ check(performance.now()-appeared<5850,'错误未按时自动收起')
+
+ fill('第二条失败消息')
+ await until(()=>!q('.qj-send')?.disabled,'第二条没有准备就绪')
+ send()
+ await until(()=>started===2&&input().value==='','第二条未送进气泡')
+ fill('等回复时另打的新草稿')
+ await until(()=>input().value==='等回复时另打的新草稿','输入中断')
+ finish()
+ await until(notice,'第二个错误没有弹出')
+ check(input().value==='等回复时另打的新草稿','失败覆盖了用户新打的内容')
+ switchAssistant()
+ await until(()=>q('.qj-chat-date')?.textContent==='乙的会话','未切到乙')
+ check(input().value==='甲失败也不该改掉这段'&&!notice(),'切换后草稿或错误串进另一会话')
+ send()
+ await until(notice,'缺配置时没有顶部提示')
+ check(input().value==='甲失败也不该改掉这段'&&!bubble('甲失败也不该改掉这段').length&&started===2,'未入气泡的配置错误丢了草稿或误发请求')
+ switchAssistant()
+ await until(()=>q('.qj-chat-date')?.textContent==='甲的会话','未切回甲')
+ check(JSON.parse(localStorage.getItem(drafts))[primaryScope]==='等回复时另打的新草稿','甲的草稿没有照常持久化')
+ q('#result').textContent='PASS';root.unmount()
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{window.fetch=original}
+</script></body></html>

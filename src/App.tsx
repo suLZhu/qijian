@@ -434,7 +434,7 @@ export default function App() {
   // 本机工作区配置（按助手）：只在服务器模式下有；聊天工具据此决定是否向模型开放文件/Git/命令。
   const [workspaceConfigs, setWorkspaceConfigs] = useState<Record<string, WorkspaceConfig>>({})
   const [webPage, setWebPage] = useState<WebPage | null>(null)
-  const [chatError, setChatError] = useState('')
+  const [chatError, setChatErrorState] = useState<{scope:string;message:string}|null>(null)
   const [memory, setMemory] = useState<Record<Person, string>>(() => { const saved=read<Record<string,string>>('ai-home.memory',{}); return assistantStateMap(assistants,saved,()=>'',v=>typeof v==='string') as Record<Person,string> })
   const [memoryEntries, setMemoryEntries] = useState<Record<Person,MemoryEntry[]>>(() => { const saved=read<Record<string,MemoryEntry[]>>('ai-home.memoryEntries',{}); return assistantStateMap<MemoryEntry[]>(assistants,saved,()=>[],Array.isArray) })
   const [prompt, setPrompt] = useState<Record<Person, string>>(() => { const saved=read<Record<string,string>>('ai-home.prompt',{}); return assistantStateMap(assistants,saved,()=>'',v=>typeof v==='string') as Record<Person,string> })
@@ -478,6 +478,20 @@ export default function App() {
   // ── Android 系统能力：通知去重、点击直达会话、原生闹钟同步 ─────────────────
   const personRef = useRef(person)
   useEffect(()=>{ personRef.current = person },[person])
+  const setChatError=useCallback((message:string,sourceScope?:string)=>{
+    const currentScope=pendingScopeKey(personRef.current,activeConversationIdsRef.current[personRef.current]||'')
+    const scope=sourceScope??currentScope
+    if(!message){setChatErrorState(current=>current?.scope===scope?null:current);return}
+    // A late failure from a different conversation may update its own messages,
+    // but it must not replace the error banner in the conversation being read.
+    if(scope===currentScope)setChatErrorState({scope,message})
+  },[])
+  useEffect(()=>{
+    if(!chatError)return
+    const timer=window.setTimeout(()=>setChatErrorState(current=>current===chatError?null:current),5000)
+    return ()=>window.clearTimeout(timer)
+  },[chatError])
+
   const pageRef = useRef(page)
   useEffect(()=>{ pageRef.current = page },[page])
   const assistantsRef = useRef(assistants)
@@ -1394,6 +1408,9 @@ export default function App() {
     const target = options.assistantId ?? person
     const updateMessages = options.agent ? (() => {}) as typeof updateActiveConversationMessages : updateActiveConversationMessages
     const requestedConversationId = options.conversationId ?? activeConversationIdsRef.current[target] ?? ''
+    const sendScope=pendingScopeKey(target,requestedConversationId)
+    const showSendError=(message:string)=>{if(!options.agent)setChatError(message,sendScope)}
+
     if ((!text && !attachments.length) || sendingRef.current[pendingScopeKey(target,requestedConversationId)]) return 'noop'
     if(options.conversationId && !conversationsRef.current[target]?.some(c=>c.id===requestedConversationId)) return 'fail'
     // 聊天窗口选的模型预设优先；未绑定时回退旧的「每助手一份」配置（老数据零影响）。
@@ -1418,13 +1435,13 @@ export default function App() {
     const routeMode = !!aggregate || routeConfig.length > 0
     const subscriptionProtocol = routeMode ? '' : access.protocol
     const subscriptionAccountId = access.accountId
-    if (!routeMode && access.error) { setChatError(access.error); return 'fail' }
+    if (!routeMode && access.error) { showSendError(access.error); return 'fail' }
     if (subscriptionProtocol && isLocalMode() && !nativeHttpStreamAvailable()) {
-      setChatError('订阅聊天需要 App 原生网络桥：请用最新 APK，或连接服务器 / 改用兼容网关。')
+      showSendError('订阅聊天需要 App 原生网络桥：请用最新 APK，或连接服务器 / 改用兼容网关。')
       return 'fail'
     }
     if (!routeMode && !subscriptionProtocol && (!activeModel.endpoint.trim() || !activeModel.model.trim() || !activeApiKey.trim())) {
-      setChatError('请先在「设置 → 资源库」添加模型并在聊天窗口「配置」里选用，然后填写 API Key。')
+      showSendError('请先在「设置 → 资源库」添加模型并在聊天窗口「配置」里选用，然后填写 API Key。')
       return 'fail'
     }
     const sendConversationId = requestedConversationId
@@ -1489,7 +1506,6 @@ export default function App() {
     const abortAgent = () => abortController.abort(options.agent?.signal.reason)
     options.agent?.signal.addEventListener('abort', abortAgent, { once: true })
     if (options.agent?.signal.aborted) abortAgent()
-    const sendScope = pendingScopeKey(target,sendConversationId)
     sendAbortRef.current[sendScope] = { id: assistantMessageId, controller: abortController }
     // Batch high-frequency stream deltas so React does not rerender the whole app per token.
     let lastStreamPaint = 0
@@ -1534,7 +1550,7 @@ export default function App() {
       const key=pendingScopeKey(target,sendConversationId), original=drafts[key]||''
       setDrafts(previous=>(previous[key]||'')===original?{...previous,[key]:''}:previous)
     }
-    setChatError('');sendingRef.current[sendScope]=true;setSendingScopes(prev=>({...prev,[sendScope]:true}));setGenerationStages(prev=>({...prev,[sendScope]:'preparing'}))
+    showSendError('');sendingRef.current[sendScope]=true;setSendingScopes(prev=>({...prev,[sendScope]:true}));setGenerationStages(prev=>({...prev,[sendScope]:'preparing'}))
     // 进程被系统回收时靠这条标记恢复「上次未完成的生成」，不丢空白占位气泡。
     if (!options.agent) startGeneration(localStorage,{person:target,conversationId:sendConversationId,messageId:assistantMessageId},Date.now())
     lastDreamActivity.current[target]=Date.now()
@@ -2212,7 +2228,7 @@ export default function App() {
       if(widgetReceipt)answer=widgetReceipt
       if(!answer&&!voiceSent&&!widgetSent&&!imageSent){
         // 重新生成拿到空白回复：不覆盖旧回复，恢复原样并提示（防止有效回复被空白顶掉）。
-        if(regen){restoreRegenerate();setChatError('重新生成没有返回内容，已保留原来的回复。');return 'fail'}
+        if(regen){restoreRegenerate();showSendError('重新生成没有返回内容，已保留原来的回复。');return 'fail'}
         if (options.pendingId || options.agent) throw new Error('模型没有返回可用回复，请确认后重试')
         updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:'（接口已响应，但没有收到文本内容。请检查模型名称、工具调用兼容性或接口的流式支持。）',usage:finalUsage}:m),sendConversationId)
       }
@@ -2279,12 +2295,12 @@ export default function App() {
         if(regen){
           // 重新生成失败 → 恢复原有有效回复，绝不把旧回复换成失败占位。
           restoreRegenerate()
-          setChatError('重新生成失败：'+(msg.includes('Failed to fetch')?(isLocalMode()?'连接模型接口失败，请检查模型设置里的 API 地址与网络。':'连接失败，请确认后端服务（'+(getApiBase()||'本机后端')+'）正在运行。'):msg))
+          showSendError('重新生成失败：'+(msg.includes('Failed to fetch')?(isLocalMode()?'连接模型接口失败，请检查模型设置里的 API 地址与网络。':'连接失败，请确认后端服务（'+(getApiBase()||'本机后端')+'）正在运行。'):msg))
         }else{
-          setChatError(msg.includes('Failed to fetch')?(isLocalMode()?'连接模型接口失败：请检查模型设置里的 API 地址、API Key 与网络后重试。':'连接失败：后端未响应，请确认后端服务（'+(getApiBase()||'本机后端 127.0.0.1:4180')+'）正在运行，或检查网络后重试。'):msg)
+          showSendError(msg.includes('Failed to fetch')?(isLocalMode()?'连接模型接口失败：请检查模型设置里的 API 地址、API Key 与网络后重试。':'连接失败：后端未响应，请确认后端服务（'+(getApiBase()||'本机后端 127.0.0.1:4180')+'）正在运行，或检查网络后重试。'):msg)
           // 失败时保留已经流式到达的文本，只追加一行失败说明，不把已生成内容整段抹掉。
           const fallback=answer.trim()?answer:voiceFallback
-          updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId&&m.role==='assistant'?{...m,content:(fallback?fallback+'\n\n':'')+'（请求失败，请查看上方错误提示并检查模型设置。）'}:m),sendConversationId)
+          updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId&&m.role==='assistant'?{...m,content:(fallback?fallback+'\n\n':'')+'（回复未完成，可长按重新生成。）'}:m),sendConversationId)
         }
       }
       genOutcome='fail'
@@ -2963,20 +2979,23 @@ export default function App() {
     }
     return true
   }
-  function sendChatMessage(text:string,attachments:MessageAttachment[]){
-    if(sending) {
-      const scope=pendingScopeKey(person,activeConversationIdsRef.current[person]||'')
-      if(pendingSendsRef.current[scope]) { setChatError('已有待发送消息，请先编辑或撤回，当前输入已保留。'); return Promise.resolve('fail' as const) }
-      return Promise.resolve(enqueuePending(text,attachments)?'ok':'fail')
+  function sendChatMessage(text:string,attachments:MessageAttachment[],onUserAccepted?:()=>void){
+    const conversationId=activeConversationIdsRef.current[person]
+    if(!conversationId)return Promise.resolve('fail' as const)
+    const scope=pendingScopeKey(person,conversationId)
+    if(sendingRef.current[scope]) {
+      if(pendingSendsRef.current[scope]) {
+        setChatError('已有待发送消息，请先编辑或撤回，当前输入已保留。',scope)
+        return Promise.resolve('fail' as const)
+      }
+      if(!enqueuePending(text,attachments))return Promise.resolve('fail' as const)
+      onUserAccepted?.()
+      return Promise.resolve('ok' as const)
     }
-    const conversationId = activeConversationIdsRef.current[person]
-    if (!conversationId) return Promise.resolve('fail' as const)
-    const scope = pendingScopeKey(person, conversationId)
-    setDraft('')
-    return send(text,attachments).then(result=>{
-      if(result!=='ok') setDrafts(previous=>previous[scope] ? previous : {...previous, [scope]:text})
-      return result
-    })
+    // send() owns the draft after it inserts the user bubble. A failed model
+    // response must not restore that already-visible message into the composer.
+    // A preflight rejection never inserts a bubble and leaves the draft intact.
+    return send(text,attachments,{conversationId,onUserAccepted})
   }
   // 聊天页优先用当前助手的独立外观（角色外观），否则跟随全局
   const effAppearance=personAppearance[person]
@@ -3016,7 +3035,7 @@ export default function App() {
     draft={draft}
     sending={sending}
     generationStage={generationStages[draftKey]}
-    chatError={chatError}
+    chatError={chatError?.scope===draftKey?chatError.message:undefined}
     onPersonChange={selectChatAssistant}
     onConversationChange={drawerSwitch}
     onCreateConversation={drawerCreate}

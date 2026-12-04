@@ -98,7 +98,7 @@ type AppLayoutProps = {
   onArchiveConversation?: (id: string, archived: boolean, assistantId?:string) => void
   onDeleteConversation?: (id:string,assistantId?:string)=>void|Promise<void>
   onDraftChange?: (value:string)=>void
-  onSend?: (text:string,attachments:Attachment[])=>void|Promise<unknown>
+  onSend?: (text:string,attachments:Attachment[],onUserAccepted?:()=>void)=>void|Promise<unknown>
 }
 function stored<T>(key:string, fallback:T):T { try { return JSON.parse(localStorage.getItem(key) || '') as T } catch { return fallback } }
 function readAssistantState() {
@@ -356,7 +356,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   useLayoutEffect(()=>()=>cancelPress(),[scope,view])
   const toggleSelected=(id:string)=>setSelection(old=>({scope,ids:old?.scope===scope&&old.ids.includes(id)?old.ids.filter(x=>x!==id):[...(old?.scope===scope?old.ids:[]),id]}))
   const setAttachments=(update:Attachment[]|((old:Attachment[])=>Attachment[]))=>setAttachmentDrafts(old=>({...old,[scope]:typeof update==='function'?update(old[scope]||[]):update}))
-  const [attachmentError,setAttachmentError] = useState('')
+  const [attachmentError,setAttachmentError] = useState<{scope:string;message:string}|null>(null)
+  useEffect(()=>{
+    if(!attachmentError)return
+    const timer=window.setTimeout(()=>setAttachmentError(current=>current===attachmentError?null:current),5000)
+    return ()=>window.clearTimeout(timer)
+  },[attachmentError])
+  const errorNotice=props.chatError||(attachmentError?.scope===scope?attachmentError.message:'')
   const [albumNotice,setAlbumNotice]=useState<{scope:string;text:string}>()
   const savingAlbum=useRef(new Set<string>())
   async function saveChatPhoto(attachment:Attachment,message:MessageView,index:number){
@@ -384,15 +390,15 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const cameraPicker=useRef<HTMLInputElement>(null)
   async function addFiles(list:FileList|null){
     if(!list)return
-    setReadingFiles(true);setAttachmentError('')
+    setReadingFiles(true);setAttachmentError(null)
     const added:Attachment[]=[]
     try {
       for(const file of Array.from(list).slice(0,8-attachments.length)){
         try { added.push(await readChatAttachment(file)) }
-        catch (error) { setAttachmentError(file.name + ' · ' + (error instanceof Error ? error.message : '附件读取失败')) }
+        catch (error) { setAttachmentError({scope,message:file.name+' · '+(error instanceof Error?error.message:'附件读取失败')}) }
       }
       setAttachments(old=>[...old,...added].slice(0,8))
-    }catch(error){setAttachmentError(error instanceof Error?error.message:'附件读取失败')}
+    }catch(error){setAttachmentError({scope,message:error instanceof Error?error.message:'附件读取失败'})}
     finally{setReadingFiles(false);if(imagePicker.current)imagePicker.current.value='';if(filePicker.current)filePicker.current.value='';if(cameraPicker.current)cameraPicker.current.value=''}
   }
   const actualMessages = props.messages || activeConversation?.messages || stored<Record<string,MessageView[]>>('ai-home.messages', {})[activeConversation?.id || ''] || []
@@ -424,7 +430,18 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       return conversations.map(c=>({assistantId:owner,conversationId:c.id,messages:tokensOpen&&c.id===activeConversation?.id?actualMessages:c.messages}))
     })
   ):[]
-  const submit = async () => { const text=draft.trim(); if((!text&&!attachments.length)||readingFiles||!props.onSend)return; const result=await props.onSend(text,attachments);if(result==='ok')setAttachments(old=>old.filter(attachment=>!attachments.includes(attachment))) }
+  const submit = async () => {
+    const text=draft.trim()
+    if((!text&&!attachments.length)||readingFiles||!props.onSend)return
+    let consumed=false
+    const consumeAttachments=()=>{
+      if(consumed||!attachments.length)return
+      consumed=true
+      setAttachments(old=>old.filter(attachment=>!attachments.includes(attachment)))
+    }
+    const result=await props.onSend(text,attachments,consumeAttachments)
+    if(result==='ok')consumeAttachments()
+  }
   const mainRef = useRef<HTMLElement>(null)
   const chatRef = useRef<HTMLDivElement>(null)
   const followLatest = useRef(true)
@@ -627,6 +644,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         <button type="button" className="qj-workflow-create" aria-label="新建工作流" onClick={()=>setWorkflowNew(count=>count+1)}><IconPlus size={14}/><span>新建</span></button>
       </div>}
       {view==='settings'&&section==='供应商与订阅'&&<div id="vendor-detail-top-actions" className="qj-vendor-top-actions"/>}
+      {view==='chat'&&errorNotice&&<p className="qj-chat-error" role="alert">{errorNotice}</p>}
     </header>
     <div className="theme-decoration-top" aria-hidden="true"/>
     <main className={view === 'chat' ? 'qj-main qj-chat-scroll assistant-theme-scope' : 'qj-main'} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} onScroll={event => {
@@ -774,7 +792,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     {view === 'chat' && props.pending && pendingEdit?.scope===scope && <div className="qj-pending-edit assistant-theme-scope" style={activeChatStyle}><textarea aria-label="编辑待发送消息" value={pendingEdit.text} onChange={e=>setPendingEdit({scope,text:e.target.value})}/><button onClick={()=>{if(props.onEditPending?.(pendingEdit.text))setPendingEdit(null)}} disabled={!pendingEdit.text.trim()&&!props.pending.attachments?.length}>保存</button><button onClick={()=>setPendingEdit(null)}>取消</button></div>}
     {view === 'chat' && attachments.length>0 && <div className="qj-attachment-list assistant-theme-scope" style={activeChatStyle} aria-label="待发送附件">{attachments.map((a,i)=><span key={i}>{a.name}<button type="button" aria-label={'移除 '+a.name} onClick={()=>setAttachments(old=>old.filter((_,j)=>i!==j))}><IconClose size={16}/></button></span>)}</div>}
     {view === 'chat' && albumNotice?.scope===scope && <p className="qj-album-notice assistant-theme-scope" style={activeChatStyle} role="status">{albumNotice.text}<button type="button" aria-label="关闭提示" onClick={()=>setAlbumNotice(undefined)}><IconClose size={13}/></button></p>}
-    {view === 'chat' && attachmentError && <div className="qj-chat-error assistant-theme-scope" style={activeChatStyle} role="alert">{attachmentError}</div>}
     <input ref={imagePicker} hidden type="file" accept="image/*" multiple onChange={e=>void addFiles(e.target.files)}/>
     <input ref={filePicker} hidden type="file" multiple onChange={e=>void addFiles(e.target.files)}/>
     <input ref={cameraPicker} hidden type="file" accept="image/*" capture="environment" onChange={e=>void addFiles(e.target.files)}/>
@@ -795,8 +812,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         <button type="button" className="qj-icon" aria-label="聊天工具" aria-expanded={toolsOpen} onClick={()=>{setBindingPanel(null);setVoiceScope(null);setEmojiOpen(false);setTokensOpen(false);setToolsOpen(v=>!v)}}><IconPlus size={18}/></button>
         {props.sending&&!draft.trim()&&!attachments.length?<button type="button" className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>:<button type="button" className="qj-send" aria-label="发送" disabled={(!draft.trim()&&!attachments.length)||readingFiles} onClick={()=>void submit()}><IconSend size={17}/></button>}
       </div></div></div>}
-    {view === 'chat' && speechStatus && <div className="qj-chat-error assistant-theme-scope" style={activeChatStyle} role="status">{speechStatus}{speechPlayer.current&&<button type="button" onClick={()=>{stopSpeech();setSpeechStatus('')}}>停止播放</button>}</div>}
-    {view === 'chat' && props.chatError && <div className="qj-chat-error assistant-theme-scope" style={activeChatStyle} role="status">{props.chatError}</div>}
+    {view === 'chat' && speechStatus && <div className="qj-chat-speech-status assistant-theme-scope" style={activeChatStyle} role="status">{speechStatus}{speechPlayer.current&&<button type="button" onClick={()=>{stopSpeech();setSpeechStatus('')}}>停止播放</button>}</div>}
     {(view==='home'||view==='settings'||view==='theme'||view==='profile') && <nav className="qj-bottom" aria-label="主要导航">
       <button className={view === 'home'?'active':''} onClick={() => go('home')}><span><IconHome size={19}/></span>主页</button>
       <button onClick={() => go('phone')}><span><IconSmartphone size={19}/></span>小手机</button>
