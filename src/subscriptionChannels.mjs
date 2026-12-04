@@ -16,17 +16,17 @@ export const SUBSCRIPTION_CHANNELS = [
     hint: 'ChatGPT / Codex 订阅：官方账号授权后自动同步可用模型。', needsCompatibleUrl: false,
   },
   {
+    id: 'grok', name: 'Grok / xAI', short: 'GR', category: '订阅账号',
+    aliases: ['grok', 'xai', 'x.ai', 'grok-3', 'grok3', '马斯克'],
+    endpoint: 'https://api.x.ai/v1', vendorId: 'sub-xai',
+    hint: 'Grok / X 订阅：官方设备码登录后自动同步可用模型。', needsCompatibleUrl: false,
+  },
+  {
     id: 'claude', name: 'Claude / Anthropic', short: 'CL', category: '订阅账号',
     aliases: ['claude', 'anthropic', 'opus', 'sonnet', 'haiku', 'claude-code', '克劳德'],
     endpoint: '', vendorId: 'sub-anthropic',
     hint: '保留旧账号。第三方 App 新接入使用 Claude API Key，不使用 Claude 订阅额度。',
     needsCompatibleUrl: false,
-  },
-  {
-    id: 'grok', name: 'Grok / xAI', short: 'GR', category: '订阅账号',
-    aliases: ['grok', 'xai', 'x.ai', 'grok-3', 'grok3', '马斯克'],
-    endpoint: 'https://api.x.ai/v1', vendorId: 'sub-xai',
-    hint: 'Grok / X 订阅：官方设备码登录后自动同步可用模型。', needsCompatibleUrl: false,
   },
   {
     id: 'gemini', name: 'Gemini / Google', short: 'GM', category: '订阅账号',

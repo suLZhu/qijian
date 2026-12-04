@@ -3152,7 +3152,7 @@ export default function App() {
       if(section==='全局主题') return <ThemeSettings value={themePrefs} onChange={setThemePrefs}/>
       if(section==='助手主题') return <AssistantThemeSettings person={target} personAppearance={personAppearance} setPersonAppearance={setPersonAppearance} assets={customAssets}/>
       if(section==='中转') return <ProviderManagement section={modelSettingsSection} onSection={setModelSettingsSection} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles}
-        subscriptionPage={configureApi=><SubscriptionAccounts vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} subscriptions={subscriptions} setSubscriptions={setSubscriptions} onConfigureApi={configureApi}/>}
+        subscriptionPage={<SubscriptionAccounts vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} subscriptions={subscriptions} setSubscriptions={setSubscriptions}/>}
         aggregatePage={<ModelAggregatePanel groups={routeState.aggregates} vendors={vendors}
           profiles={modelProfiles} subscriptions={subscriptions} routeHealth={readRouteHealth(localStorage)}
           onSave={group=>{setRouteState(state=>saveRouteAggregate(state,group))}}

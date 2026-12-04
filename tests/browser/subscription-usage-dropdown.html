@@ -8,13 +8,13 @@ import {blankSubscription,channelById} from '/src/subscriptionChannels.mjs'
 const q=s=>document.querySelector(s), wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 const check=(value,why)=>{if(!value)throw Error(why)}
 async function until(fn,why){for(let i=0;i<90;i++){const value=fn();if(value)return value;await wait(30)}throw Error(why)}
-const opened=[],presets=[],calls=[]
+const opened=[],calls=[]
 let current
 function Demo(){
  const [subscriptions,setSubscriptions]=useState(['gpt','grok'].map(channelId=>({...blankSubscription(channelById(channelId)),id:channelId,loggedIn:true,apiKey:'test-'+channelId,tokenExpiresAt:new Date(Date.now()+86400000).toISOString()})))
  const [vendors,setVendors]=useState([])
  current=subscriptions
- return React.createElement(SubscriptionAccounts,{vendors,setVendors,subscriptions,setSubscriptions,setModelProfiles:()=>{},onConfigureApi:preset=>presets.push(preset)})
+ return React.createElement(SubscriptionAccounts,{vendors,setVendors,subscriptions,setSubscriptions,setModelProfiles:()=>{}})
 }
 try{
  Object.defineProperty(window,'AiHomeSystem',{configurable:true,value:{status:()=>({}),openUrl:url=>opened.push(url)}})
@@ -47,12 +47,14 @@ try{
  check(style.backgroundColor==='rgb(255, 255, 255)'&&style.borderTopColor==='rgb(17, 17, 17)'&&getComputedStyle(option,'::after').borderRightColor==='rgb(17, 17, 17)','已选模型还在用黑底白勾')
  option.click()
  await until(()=>!current[0].pickedModels.includes('gpt-test-a'),'取消选择没有保存')
- const claude=q('[data-sub-channel="claude"]')
- check(!claude.querySelector('button').textContent.includes('登录'),'API 入口误标成订阅登录')
- claude.querySelector('button').click()
- claude.querySelector('a').click()
- check(!q('[data-sub-channel="gemini"]').querySelector('button,a'),'Gemini 占位不应提供登录或跳转')
- check(presets.join(',')==='claude'&&opened.map(url=>new URL(url).hostname).join(',')==='platform.claude.com','未通往正确的 API 预设和外部浏览器')
+ const requestCount=calls.length
+ for(const id of ['claude','gemini']){
+   const button=q('[data-sub-channel='+id+'] .sub-add')
+   check(button?.disabled&&button.textContent.trim()==='登录',id+' 缺少统一的登录占位')
+   button.click()
+ }
+ await wait(50)
+ check(!opened.length&&calls.length===requestCount,'登录占位不应打开外部浏览器或发起请求')
  q('#result').textContent='PASS';root.unmount()
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 </script></body></html>

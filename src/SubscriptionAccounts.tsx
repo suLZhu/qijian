@@ -1,6 +1,5 @@
 import './SubscriptionAccounts.css'
 import './uiTokens.css'
-import {openExternalUrl} from './nativeSystem.mjs'
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { ProviderDialog } from './ProviderDialog'
 import { confirmDialog } from './uiDialog'
@@ -21,7 +20,6 @@ type Props = {
   setModelProfiles: Dispatch<SetStateAction<ModelProfile[]>>
   subscriptions: SubscriptionAccount[]
   setSubscriptions: Dispatch<SetStateAction<SubscriptionAccount[]>>
-  onConfigureApi?:(preset:'claude')=>void
 }
 type Credential = {token:string; refreshToken?:string; expiresIn?:number; idToken?:string}
 type QuotaWindow = {label:string; remaining:number; reset:string|null}
@@ -30,7 +28,6 @@ type OAuthJob = NonNullable<ReturnType<typeof resumeOAuthLogin>>
 const marks:Record<string,IconComponent>={gpt:IconChat,claude:IconSparkles,grok:IconStar,gemini:IconSparkles}
 const catalogRoutes:Record<string,string>={gpt:'codex',claude:'claude',grok:'grok'}
 const browserLogin=(id:string)=>id==='gpt'||id==='grok'
-const claudeApi={preset:'claude',url:'https://platform.claude.com/settings/keys'} as const
 function windowTitle(label:string){
   if(/5\s*小时/.test(label))return '5 小时限额'
   if(/每周|7\s*天/.test(label))return '每周限额'
@@ -77,7 +74,7 @@ const delay=(ms:number,signal:AbortSignal)=>new Promise<void>((resolve,reject)=>
   signal.addEventListener('abort',end,{once:true})
 })
 
-export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscriptions,setSubscriptions,onConfigureApi}:Props){
+export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscriptions,setSubscriptions}:Props){
   const [sync,setSync]=useState<Record<string,SyncState>>({})
   const [authBusy,setAuthBusy]=useState('')
   const [notice,setNotice]=useState('')
@@ -355,18 +352,13 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
     </div>}
     {SUBSCRIPTION_CHANNELS.map(channel=>{
       const accounts=subscriptions.filter(a=>a.channelId===channel.id)
-      const api=channel.id==='claude'?claudeApi:null
+      const canLogin=browserLogin(channel.id)
       const Mark=marks[channel.id]
       return <section className="sub-channel" data-sub-channel={channel.id} key={channel.id}>
         <header className="sub-channel-head"><Mark size={15}/><h3>{channel.name}</h3>
-          {browserLogin(channel.id)&&<button type="button" className="sub-add" disabled={!!authBusy||!!oauth||!!device}
-            onClick={()=>login(channel.id)}><IconPlus size={13}/> {authBusy===channel.id?'授权中':accounts.length?'添加账号':'登录'}</button>}
-          {api&&onConfigureApi&&<button type="button" className="sub-add" onClick={()=>onConfigureApi(api.preset)}>接入 API</button>}
+          <button type="button" className="sub-add" disabled={!canLogin||!!authBusy||!!oauth||!!device}
+            onClick={canLogin?()=>login(channel.id):undefined}><IconPlus size={13}/> {canLogin&&authBusy===channel.id?'授权中':canLogin&&accounts.length?'添加账号':'登录'}</button>
         </header>
-        {api&&<p className="sub-state">{channel.hint}{' '}
-          <a href={api.url} target="_blank" rel="noopener noreferrer"
-            onClick={event=>{if(openExternalUrl(api.url))event.preventDefault()}}>在浏览器打开控制台</a>
-        </p>}
         {accounts.map(a=>{
           const state=sync[a.id],windows=state?.windows||[]
           const available=normalizeModelIds(a.modelSource==='candidate'?a.pickedModels:[...a.availableModels,...a.pickedModels])

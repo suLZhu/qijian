@@ -74,11 +74,13 @@ try{
  const count=calls.length
  await wait(200)
  check(calls.length===count,'状态变化后不断重拉')
- const chip=card('a-one').querySelector('[data-model-id="gpt-image-2"]')
- chip.click();await until(()=>chip.getAttribute('aria-pressed')==='false','不能直接取消勾选')
+ const models=card('a-one').querySelector('.sub-models')
+ models.querySelector('summary').click()
+ const checkbox=models.querySelector('[aria-label="gpt-image-2"]')
+ checkbox.click();await until(()=>!checkbox.checked,'不能直接取消勾选')
  check(!snapshot.profiles.some(p=>p.model==='gpt-image-2'),'模型池没同步')
  check(!subscriptionImageChoices(snapshot.subscriptions[0]).length&&subscriptionImageAccounts(snapshot).length===2,'生图模型或账号不同步')
- chip.click();await until(()=>snapshot.profiles.some(p=>p.model==='gpt-image-2'),'勾选没有回写模型池')
+ checkbox.click();await until(()=>snapshot.profiles.some(p=>p.model==='gpt-image-2'),'勾选没有回写模型池')
  weak=true
  card('a-one').querySelector('[aria-label^="刷新"]').click()
  await until(()=>card('a-one').textContent.includes('连接超时'),'弱网没有短状态提示')

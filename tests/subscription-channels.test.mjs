@@ -5,8 +5,8 @@ import {
   channelById, searchSubscriptionChannels, normalizeSubscriptions, blankSubscription,
 } from '../src/subscriptionChannels.mjs'
 
-test('渠道目录：列出 GPT / Claude / Grok 和不能新授权的 Gemini', () => {
-  assert.deepEqual(SUBSCRIPTION_CHANNELS.map(c => c.id), ['gpt', 'claude', 'grok', 'gemini'])
+test('渠道目录：先列出 GPT / Grok，再列出 Claude / Gemini', () => {
+  assert.deepEqual(SUBSCRIPTION_CHANNELS.map(c => c.id), ['gpt', 'grok', 'claude', 'gemini'])
   assert.deepEqual(SUBSCRIPTION_QUICK_TERMS, ['GPT', 'Claude', 'Grok', 'Gemini'])
   for (const [q, id] of [['gpt', 'gpt'], ['GPT', 'gpt'], ['claude', 'claude'], ['Claude', 'claude'], ['grok', 'grok'], ['GROK', 'grok'], ['openai', 'gpt'], ['codex', 'gpt']]) {
     assert.equal(searchSubscriptionChannels(q)[0]?.id, id, `搜索 ${q} 应优先命中 ${id}`)

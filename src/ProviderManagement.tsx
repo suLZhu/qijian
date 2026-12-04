@@ -83,7 +83,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   vendors:Vendor[]; setVendors:React.Dispatch<React.SetStateAction<Vendor[]>>
   setModelProfiles:React.Dispatch<React.SetStateAction<ModelProfile[]>>
   section:string; onSection:(s:string)=>void
-  subscriptionPage?:(configureApi:(preset:'claude'|'google')=>void)=>ReactNode; aggregatePage?:ReactNode
+  subscriptionPage?:ReactNode; aggregatePage?:ReactNode
 }) {
   // 列表 / 新增 / 某家详情各自是一个独立页面（section 驱动），不再在列表下面展开面板。
   const showSubscription=section==='vendor:subscription'
@@ -92,8 +92,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   const activeId=section.startsWith('vendor:')&&!showNew&&!showSubscription&&!showAggregate?section.slice('vendor:'.length):''
   const [tab,setTab]=useState<'config'|'model'>('config')
   const subscriptionOrigin=useRef('vendor')
-  const addOrigin=useRef<'vendor'|'vendor:subscription'>('vendor')
-  const dismissAdd=()=>onSection(addOrigin.current)
+  const dismissAdd=()=>onSection('vendor')
   const [,setPickerOpen]=useState(false)
   const [modelSheetOpen,setModelSheetOpen]=useState(false)
   const [modelSheetQuery,setModelSheetQuery]=useState('')
@@ -246,12 +245,10 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   const resetEditUI=()=>{setDetailDraft({});setDetailNotice({text:''});setSpecTarget('');setAddedGroupOpen({});setSortMode(false);setSelectMode(false);setSelectedVendors([]);setCapTest(null);setPickerOpen(false);setModelSheetQuery('');closeModelSheet();setSheetGroupOpen({});setBatchIds([]);setModelSelectMode(false);setKeyDraftRole('backup');setShowKey(false);setShowBackupKeys(false);setKeyDraft({label:'',value:''});setAddTab('openai');setNewKeyVisible(false);setNewEnabled(true);setNewResponseApi(false)}
   // 返回列表：清掉详情页的临时 UI 状态，页面由 section 决定。
   const backToList=()=>{resetEditUI();onSection('vendor')}
-  const openAdd=(origin:'vendor'|'vendor:subscription',preset:'openai'|'claude'|'google'='openai')=>{
+  const openAdd=()=>{
     resetEditUI()
-    addOrigin.current=origin
-    setAddTab(preset)
-    setNewName(preset==='claude'?'Claude':preset==='google'?'Gemini':'OpenAI 兼容')
-    setNewEndpoint(preset==='claude'?'https://api.anthropic.com/v1':preset==='google'?'https://generativelanguage.googleapis.com/v1beta':'')
+    setNewName('OpenAI 兼容')
+    setNewEndpoint('')
     setNewApiPath('');setNewKey('');setNewMultiKey(false);setNewExtraKeys([])
     onSection('vendor:add')
   }
@@ -444,7 +441,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
         <div className="vendor-kelivo-head-actions">
           <button type="button" className="vendor-head-search" aria-label={vendorSearchOpen?'关闭供应商搜索':'搜索供应商'} aria-expanded={vendorSearchOpen}
             onClick={()=>vendorSearchOpen?closeVendorSearch():setVendorSearchOpen(true)}><IconSearch size={16}/></button>
-          <button type="button" className="vendor-head-add" aria-label="添加供应商" onClick={()=>openAdd('vendor')}><IconPlus className="ui-icon-inline" size={14}/></button>
+          <button type="button" className="vendor-head-add" aria-label="添加供应商" onClick={openAdd}><IconPlus className="ui-icon-inline" size={14}/></button>
           <button type="button" className={'vendor-head-hide'+(showHidden?' on':'')} aria-pressed={showHidden} aria-label="显示隐藏供应商" onClick={()=>setShowHidden(v=>!v)}>{showHidden?<IconEyeOff size={16}/>:<IconEye size={16}/>}</button>
         </div>
       </div>
@@ -523,7 +520,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
       </div>}
     </>}
 
-    {showSubscription&&<section className="vendor-subscription-page">{subscriptionPage?.(preset=>openAdd('vendor:subscription',preset))}</section>}
+    {showSubscription&&<section className="vendor-subscription-page">{subscriptionPage}</section>}
     {showAggregate&&<section className="vendor-aggregate-page">{aggregatePage}</section>}
 
 
