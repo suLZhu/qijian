@@ -4,11 +4,12 @@ import {AssistantEmotionBadge} from './AssistantEmotionBadge'
 import {IconArchive,IconClose,IconEdit,IconMore,IconPin,IconUser} from './icons'
 import {chooseDialog} from './uiDialog'
 import {useDialogLayer} from './useDialogLayer'
+import {WindowScene} from './WindowScene'
 import './WindowHome.css'
 
 type Session={id:string;title:string;excerpt:string}
 type WindowInfo={
-  id:string;name:string;avatar:ReactNode;hasPortrait:boolean;recent?:Session;archived:Session[];unread:boolean
+  id:string;name:string;recent?:Session;archived:Session[];unread:boolean
 }
 type HomeProps={
   windows:WindowInfo[]; main:string; date:Date; onPin:(owner:string)=>void
@@ -96,11 +97,10 @@ export function WindowHome({windows,main,date,onPin,onChat,onProfile,onRename,on
             <div className="qj-window-pane">
               {primary&&<div className="qj-window-scene" aria-hidden="true">
                 <div className="qj-window-outlook"/>
-                {item.hasPortrait&&<div className="qj-window-portrait">{item.avatar}</div>}
-                <div className="qj-window-reflection"/>
+                <WindowScene/>
               </div>}
               <div className="qj-window-info">
-                <button type="button" className="qj-home-avatar qj-profile-avatar" aria-label={'查看'+item.name+'的资料'} onClick={()=>onProfile(item.id)}>{primary?<IconUser size={15}/>:item.avatar}</button>
+                <button type="button" className="qj-home-avatar qj-profile-avatar" aria-label={'查看'+item.name+'的资料'} onClick={()=>onProfile(item.id)}>{primary?<IconUser size={15}/>:<WindowScene reading/>}</button>
                 <div className="qj-window-state"><AssistantEmotionBadge assistantId={item.id} fallback={primary?moment.state:'窗边静读'}/></div>
                 <button type="button" className="qj-home-chat-entry" aria-label={'打开'+item.name+'的会话'} onClick={()=>enter(item.id,item.recent?.id)} {...pressHandlers(item.id)}>
                   <span className="qj-home-person-info"><b className="qj-window-sr">{item.name}</b><span>{quote}</span></span>

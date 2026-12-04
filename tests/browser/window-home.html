@@ -5,6 +5,7 @@ import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
 import {windowMoment} from '/src/WindowHome.tsx'
 import {handleBack} from '/src/backStack.mjs'
+import {normalizeThemePack, packCssVars} from '/src/themePack.mjs'
 const q=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
 const find=(s,text)=>all(s).find(e=>e.textContent.trim()===text)
 const wait=(ms=24)=>new Promise(r=>setTimeout(r,ms))
@@ -18,7 +19,7 @@ const data={
  b:[{id:'b1',title:'乙的会话',messages:[{role:'user',id:'b-msg',content:'乙的聊天摘要'}]}],
 }
 let opened=''
-const appearanceStyle={'--bg-surface':'rgb(246, 238, 227)','--home-letter-paper':'rgb(223, 218, 206)'}
+const appearanceStyle=packCssVars(normalizeThemePack({name:'窗景主题',tokens:{surface:'#f6eee3','home-letter-paper':'#dfdace','home-silhouette':'#445566'}}))
 function Demo(){
  const [conversations,set]=useState(data)
  const [person,setPerson]=useState('a')
@@ -49,7 +50,9 @@ try{
  const height=e=>e.getBoundingClientRect().height
  const round=parseFloat(getComputedStyle(scene.parentElement).borderTopLeftRadius.split(" ").at(-1))
  test(q('.qj-home-heading h1')?.textContent==='栖间'&&!q('.qj-home-topbar button')&&q('.qj-home-heading time')?.textContent.includes('·'),'主页顶栏未按设计精简')
- test(height(scene)/height(hero.querySelector('.qj-window-card'))>=.6&&round>68&&q('.qj-window-portrait img')?.getAttribute('src')===sample,'大窗的拱形、占比或头像不正确')
+ test(height(scene)/height(hero.querySelector('.qj-window-card'))>=.6&&round>68,'大窗的拱形或窗景占比不正确')
+ test(scene.querySelector('svg.qj-window-art')&&side.querySelector('svg.qj-window-art')&&!q('.qj-home-people img'),'大小窗应使用内置剪影而非助手头像')
+ test(getComputedStyle(scene.querySelector('.qj-art-ink')).stopColor==='rgb(68, 85, 102)','主题包没有覆盖剪影颜色')
  test(Math.abs(side.getBoundingClientRect().width/hero.getBoundingClientRect().width-.9)<.01,'副窗宽度不正确')
  test(q('.qj-window-letter[data-unread]')&&hero.textContent.includes('要打开的来信')&&!hero.textContent.includes('**')&&!hero.textContent.includes('主窗')&&!side.textContent.includes('副窗'),'信笺预览未清除标记或遗留窗标签')
  test(!q('.qj-window-letter .ui-icon-image')&&getComputedStyle(q('.qj-window-letter'),'::after').content!=='none','信笺仍有旧图标或没有折角')

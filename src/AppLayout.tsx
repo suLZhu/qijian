@@ -739,7 +739,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           const stamp=recent?incomingStamp(recent.messages):''
           const summarize=(item:ConversationView)=>({id:item.id,title:item.title,excerpt:recentInteraction(item)})
           return {
-            id:owner,name:displayName(owner),avatar:avatar(owner),hasPortrait:Boolean(avatarSource(owner)),
+            id:owner,name:displayName(owner),
             recent:recent&&summarize(recent),
             archived:conversations.filter(item=>item.archived).map(summarize),
             unread:Boolean(recent&&stamp&&readLetters[drawerConversationKey(owner,recent.id)]!==stamp),
