@@ -35,11 +35,10 @@ try{
  await wait(60)
  assert(footer.getBoundingClientRect().bottom===bottom&&q('.qj-drawer').getBoundingClientRect().bottom-bottom>=22,'固定设置入口会滚动，或没有留出底部安全区')
  q('.qj-drawer-settings').click()
- await until(()=>!q('.qj-drawer')&&q('.qj-settings-group'),'固定设置入口未关闭侧栏并打开设置')
+ await until(()=>!q('.qj-drawer')&&q('.qj-row-group'),'固定设置入口未关闭侧栏并打开设置')
  assert(!q('.qj-topbar [aria-label="切换助手"]')&&!q('.qj-workflow-actions'),'设置首页不应显示助手开关')
- assert([...document.querySelectorAll('.qj-settings-group h3')].map(x=>x.textContent).join('/')==='基础与外观/模型与对话/记忆与扩展/系统与关于','分组标题错误')
- const row=byText('.qj-settings-group .qj-row span','工作流')
- assert(row?.closest('.qj-settings-group')?.querySelector('h3')?.textContent==='记忆与扩展','工作流设置分组不正确')
+ const row=byText('.qj-row-group .qj-row span','工作流')
+ assert(row?.closest('nav.qj-row-group')?.querySelectorAll('.qj-row').length===13,'工作流未列在单列设置目录')
  row.click()
  const fixture=await until(()=>q('#workflow-fixture'),'没有打开真实工作流组件入口')
  assert(fixture.dataset.scope==='assistant-a'&&fixture.dataset.assistant==='assistant-a'&&fixture.dataset.requestNew==='0','进入已隐式创建/选错初始范围')
@@ -56,7 +55,7 @@ try{
  ;(await until(()=>byText('.workflow-assistant-strip button',assistants[0].name),'无法切回第一位')).click()
  await until(()=>fixture.dataset.scope==='assistant-a','第一位助手范围未恢复')
  q('.qj-topbar [aria-label=返回]').click()
- await until(()=>q('.qj-settings-group')&&!q('.qj-workflow-actions'),'返回没有关闭工作流的独立助手与新建入口')
+ await until(()=>q('.qj-row-group')&&!q('.qj-workflow-actions'),'返回没有关闭工作流的独立助手与新建入口')
  q('#result').textContent='PASS'
  root.unmount()
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}

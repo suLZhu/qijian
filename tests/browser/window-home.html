@@ -185,7 +185,7 @@ try{
  await wait()
  test(tab()==='phone','扫过拖拽图标误切页')
  swipe(-125)
- await until(()=>tab()==='settings'&&q('.qj-settings-group'),'再次左滑没进入现有设置')
+ await until(()=>tab()==='settings'&&q('.qj-row-group'),'再次左滑没进入现有设置')
  q('.qj-row').click()
  await until(()=>!q('.qj-root-swipe'),'子页仍抢横向手势')
  q('[data-destination="circle"]').click()

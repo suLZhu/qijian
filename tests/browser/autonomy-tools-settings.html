@@ -34,7 +34,7 @@ try{
  await hit('.qj-row span','应用锁')
  await until(()=>q('.qj-autonomy-reserved[aria-label="应用锁"]'),'应用锁预留页未保留')
  if(q('.app-lock-pin')||q('input[type=password]'))throw Error('此版本不应默认展开原生应用锁')
- back();await until(()=>q('.qj-settings-group'),'返回设置首页失败')
+ back();await until(()=>q('.qj-row-group'),'返回设置首页失败')
  q('#result').textContent='PASS';root.unmount()
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>

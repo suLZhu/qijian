@@ -46,7 +46,6 @@ try{
   const rootStyle=getComputedStyle(q('.qj-preview'))
   check(rootStyle.getPropertyValue('--accent-color').trim()==='#ffad2e','主色未跟随局部主题包')
   check(getComputedStyle(q('.qj-topbar'),'::after').backgroundImage==='none','默认纸角污染主题包')
-  check(getComputedStyle(q('.qj-settings-folio')).display==='none','默认页签装饰污染主题包')
   check(rootStyle.getPropertyValue('--bg-surface').trim()==='#222735','未指定的主题颜色没有保留夜间底色')
   check(rootStyle.getPropertyValue('--ui-control-height').trim()==='38px','密度变量未应用')
   const dialogPromise=confirmDialog({title:'主题继承检查',message:'长名称用于检查浮层继承和窄屏按钮。'.repeat(4)})
