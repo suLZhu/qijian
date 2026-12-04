@@ -22,6 +22,7 @@ export const DEFAULT_LOCAL_AUTO: LocalAuto
 export function normalizeLocalAuto(raw: unknown): LocalAuto
 export function readLocalAuto(person?: string): LocalAuto
 export function writeLocalAuto(patch: Partial<LocalAuto>, person?: string): LocalAuto
+export function collectLocalMemoryMaterial(conversations:unknown[]):unknown[]
 export function pendingStats(messages: unknown[], lastRunAt: string | null): LocalAutoStats
 export function localTrigger(cfg: LocalAuto, stats: LocalAutoStats): LocalTrigger
 export function parseProposals(text: string): LocalProposal[]
@@ -40,5 +41,6 @@ export function runLocalOrganize(input: {
   messages: unknown[]
   requestChat: (body: { stream: boolean; temperature: number; messages: {role: string; content: string}[] }) => Promise<Response>
   cfg: LocalAuto
+  stillCurrent?: () => boolean
   embedTarget?: { endpoint: string; apiKey: string; model: string } | null
 }): Promise<LocalOrganizeResult>

@@ -51,7 +51,7 @@ const ToolDashboard = lazy(() => import('./ToolDashboard').then(module => ({ def
 const MemorySpace = lazy(() => import('./MemorySpace').then(module => ({ default: module.MemorySpace })))
 const MemoryPanel = lazy(() => import('./MemoryPanel').then(module => ({ default: module.MemoryPanel })))
 import { readMemoryModels, embeddingTarget, embedText, cosine, type MemoryModelSlot } from './memoryModels.mjs'
-import { LOCAL_MEMORY_RULES_CHANGED, runLocalMemoryMaintenance, runLocalOrganize, tidyMemoryLibrary, readLocalAuto } from './memoryLocalOrganize.mjs'
+import { LOCAL_MEMORY_RULES_CHANGED, collectLocalMemoryMaterial, localTrigger, pendingStats, runLocalMemoryMaintenance, runLocalOrganize, tidyMemoryLibrary, readLocalAuto } from './memoryLocalOrganize.mjs'
 import { observeAuxiliaryRequest } from './auxiliaryModel.mjs'
 import { savePreUpdateBackup } from './backupService.mjs'
 import { selectMemoryRecall } from './memoryRecall.mjs'
@@ -1339,6 +1339,8 @@ export default function App() {
   const sendAbortRef = useRef<Record<string,{ id: string; controller: AbortController }>>({})
   const dreamTick = useRef<()=>Promise<void>>(async()=>{})
   const localMaintenanceAt=useRef(new Map<string,number>())
+  const localOrganizeAt=useRef(new Map<string,number>())
+  const localOrganizeTick=useRef<()=>Promise<void>>(async()=>{})
   const localMaintenanceInFlight=useRef(new Map<string,Promise<void>>())
   const maintainLocalMemoryIfDue=useCallback(async(owner:string,force=false)=>{
     if(!isLocalMode()||!assistantsRef.current.some(assistant=>assistant.id===owner))return
@@ -1383,6 +1385,38 @@ export default function App() {
         if (Object.keys(sendAbortRef.current).some(key=>key.startsWith('['+JSON.stringify(assistant.id)+','))) continue
         await maintainLocalMemoryIfDue(assistant.id)
         await runAssistantDream(assistant.id,false)
+      }
+    }
+  })
+
+  useEffect(()=>{
+    let active=true, running=false
+    const run=async()=>{
+      if(!active||running||!isLocalMode()||document.hidden||navigator.onLine===false)return
+      running=true
+      try {await localOrganizeTick.current()} finally {running=false}
+    }
+    const first=window.setTimeout(run,1000)
+    const timer=window.setInterval(run,30000)
+    window.addEventListener('online',run)
+    document.addEventListener('visibilitychange',run)
+    return ()=>{active=false;window.clearTimeout(first);window.clearInterval(timer);window.removeEventListener('online',run);document.removeEventListener('visibilitychange',run)}
+  },[])
+  useEffect(()=>{
+    localOrganizeTick.current=async()=>{
+      if(!isLocalMode())return
+      for(const {id} of assistants){
+        if(document.hidden||Object.keys(sendAbortRef.current).some(key=>key.startsWith('['+JSON.stringify(id)+',')))continue
+        const now=Date.now()
+        if(now-(localOrganizeAt.current.get(id)||0)<300000)continue
+        const cfg=readLocalAuto(id)
+        if(!cfg.enabled)continue
+        const material=collectLocalMemoryMaterial(conversationsRef.current[id]||[])
+        const trigger=localTrigger(cfg,pendingStats(material,cfg.lastRunAt))
+        if(trigger!=='messages'&&trigger!=='chars'&&trigger!=='days')continue
+        localOrganizeAt.current.set(id,now)
+        try {await organizeAssistantMemory(id,cfg,material,AbortSignal.timeout(35000),true)}
+        catch { /* Preserve the watermark on failure; a later tick can retry. */ }
       }
     }
   })
@@ -2492,6 +2526,16 @@ export default function App() {
     }
   }
 
+  function organizeAssistantMemory(target:string,cfg=readLocalAuto(target),material=collectLocalMemoryMaterial(conversationsRef.current[target]||[]),signal?:AbortSignal,automatic=false){
+    const sourceIds=new Set((conversationsRef.current[target]||[]).filter(conversation=>!conversation.archived).map(conversation=>conversation.id))
+    return runLocalOrganize({person:target,messages:material,cfg,
+      stillCurrent:()=>!signal?.aborted&&(!automatic||readLocalAuto(target).enabled)&&assistantsRef.current.some(assistant=>assistant.id===target)&&
+        [...sourceIds].every(id=>conversationsRef.current[target]?.some(conversation=>conversation.id===id&&!conversation.archived)),
+      requestChat:body=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'记忆整理',signal,{timeZone,timeEnabled:false}),
+      embedTarget:embeddingTarget(vendors,readMemoryModels(target).embed),
+    })
+  }
+
   function writeRouteDiagnostic(id:string,routeTrace:string){
     if(!id)return
     try{saveDiagLogs(localStorage,loadDiagLogs(localStorage).map(log=>log.id===id?{...log,routeTrace}:log))}catch{}
@@ -2610,9 +2654,7 @@ export default function App() {
     if(step.type==='fixed'){publish(step.text,step.notify);return '固定文本已发到对话'}
     if(step.type==='memory'){
       if(isLocalMode()){
-        const result=await runLocalOrganize({person:target,conversationId:current?.id,messages:history,cfg:readLocalAuto(target),
-          requestChat:body=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'工作流整理记忆',signal),
-          embedTarget:embeddingTarget(vendors,readMemoryModels(target).embed)})
+        const result=await organizeAssistantMemory(target,undefined,undefined,signal)
         return '记忆整理完成 · 新增 '+result.created+' 条'
       }
       const run=await runAutoOrganize(target)
@@ -3110,11 +3152,11 @@ export default function App() {
           onRemove={id=>{setRouteState(state=>removeRouteAggregate(state,id))}}/>}/>
       if(section==='生图'||section==='语音') return <MediaSettings vendors={vendors} subscriptions={subscriptions} fixedMode={section==='生图'?'image':'audio'} voiceAssistantId={section==='语音'?target:undefined} imageAssistantId={section==='生图'?target:undefined}/>
       if(section==='听觉') return <HearingSettings key={target} vendors={vendors} person={target}/>
-      if(section==='记忆管理') return <MemoryPanel key={target} person={target} personMessages={messages[target]||[]} sourceConversations={conversations[target]||[]}
+      if(section==='记忆管理') return <MemoryPanel key={target} person={target} personMessages={collectLocalMemoryMaterial(conversations[target]||[])} sourceConversations={conversations[target]||[]}
         modelOptions={vendors.filter(v=>v.enabled!==false).flatMap(v=>v.models.map(m=>({vendorId:v.id,model:m.id,label:v.name+' · '+m.name})))}
         onDream={()=>runAssistantDream(target)}
         canRestoreFixed={()=>isLocalMode() && !Object.keys(sendAbortRef.current).length && !dreamActive.current.size && !pendingEmotions.current.size}
-        onRunOrganize={cfg=>runLocalOrganize({person:target,conversationId:activeConversationIds[target]||'',messages:messages[target]||[],cfg,requestChat:body=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'记忆整理'),embedTarget:embeddingTarget(vendors,readMemoryModels(target).embed)})}
+        onRunOrganize={cfg=>organizeAssistantMemory(target,cfg)}
         onTidyMemories={records=>tidyMemoryLibrary({person:target,records,autoConfirm:readLocalAuto(target).autoConfirm,requestChat:body=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'记忆整理')})}/>
       if(section==='信息注入') return <SettingsInjection key={target} assistantId={target} legacyZone={timeZone} drafts={injectionDrafts.current}/>
       if(section==='可选云同步') return <><ApiBaseSettings onApplied={recheckAfterApiChange}/>{!isLocalMode()&&<button className="settings-logout" onClick={logout}>退出登录</button>}</>
@@ -3636,9 +3678,9 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
             return <article className="mcp-card mcp-card-row" key={service.id}>
               <span className="mcp-list-icon"><IconPlug size={18}/></span>
               <span className="mcp-card-main"><b>{service.name}</b><small className="mcp-card-status">{count === undefined ? '工具数量未知' : count + ' 个工具'} · {status === 'ok' ? '已连通' : status === 'fail' ? '未连通' : status === 'unbound' ? '未绑定' : status==='disabled'||!enabled?'已停用':mcp.loading?'读取中':'未测试'}</small></span>
-              <label className="mcp-card-enable"><input type="checkbox" className="tray-switch mcp-card-switch" checked={enabled} aria-label={enabled ? '停用这个 MCP' : '启用这个 MCP'} onChange={(e) => void setMcpEnabled(service, e.target.checked)}/></label>
+              <label className="mcp-card-enable"><input type="checkbox" className="mcp-card-switch" checked={enabled} aria-label={enabled ? '停用这个 MCP' : '启用这个 MCP'} onChange={(e) => void setMcpEnabled(service, e.target.checked)}/></label>
               <button type="button" className="mcp-card-edit" aria-label={'编辑 ' + service.name} title="编辑" onClick={() => startEditMcp(service)}><IconEdit size={14}/></button>
-              <button type="button" className="mcp-card-delete" aria-label={'删除 ' + service.name} title="删除" onClick={() => void removeMcp(service)}><IconClose size={15}/></button>
+              <button type="button" className="mcp-card-delete" aria-label={'删除 ' + service.name} title="删除" onClick={() => void removeMcp(service)}><IconClose size={14}/></button>
             </article>
           })}
         </div>

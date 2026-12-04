@@ -84,12 +84,7 @@ try {
  const disclosure=await eventually(()=>q('.memory-auto-rule-disclosure'),'找不到后台 AI 自动整理规则');
  if(disclosure.open)throw Error('规则应当默认折叠');
  disclosure.querySelector('summary').click();
- const activeRule=await eventually(()=>q('[aria-label="整理出的新记忆直接生效"]'),'找不到新记忆处理策略');
- assertCheck(activeRule,'整理出的新记忆直接生效');
- const initialPolicy=activeRule.checked;activeRule.click();await wait(50);
- if(activeRule.checked===initialPolicy)throw Error('无法切换新记忆处理策略');
- ;(await eventually(()=>find('.memory-auto-rule-disclosure button','保存规则'),'找不到规则保存按钮')).click();
- await wait(150);
+ if(disclosure.querySelector('input[type=checkbox]')||!disclosure.textContent.includes('自动生效'))throw Error('内置规则仍依赖手动勾选');
  q('.qj-topbar [aria-label=返回]').click();await wait(100);
  q('[aria-label="主要导航"]').firstElementChild.click();await wait(120);
  ;(await eventually(()=>find('[aria-label="主要导航"] button','小手机'),'找不到小手机入口')).click();

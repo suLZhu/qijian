@@ -342,7 +342,7 @@ test('10 状态接口给出待整理数量、触发原因与最近一次运行',
 // ============================================================================
 test('11 自动生效只作用于本轮整理，聊天候选仍需确认', async () => {
   const db = makeDb()
-  seedState(db, { [PERSON]: [conversation('conv-1', recentMessages(25))] })
+  seedState(db, { [PERSON]: [conversation('conv-1', recentMessages(25,'我习惯在睡前自动整理项目笔记。'))] })
   const provider = SQLiteMemoryProvider(db)
   // 模拟聊天里模型同时提议的一条记忆（没有 sourceRunId）
   const chatProposal = provider.propose({ person: PERSON, title: '聊天里的提议', content: '聊天中模型自己提到的一条候选', createdBy: 'model' }).record
@@ -350,7 +350,7 @@ test('11 自动生效只作用于本轮整理，聊天候选仍需确认', async
 
   installModel([
     toolReply('memory_add', {
-      title: '自动整理的一条', content: '自动整理运行中提出的记忆',
+      title: '自动整理的一条', content: '我习惯在睡前自动整理项目笔记',
       keywords: '自动,整理', category: '偏好习惯', scope: 'private',
     }),
     textReply('整理完成'),
@@ -364,6 +364,7 @@ test('11 自动生效只作用于本轮整理，聊天候选仍需确认', async
   const auto = provider.list({ person: PERSON, lifecycle: 'active' }).filter(record => record.sourceRunId === runId)
   assert.equal(auto.length, 1, '本轮整理出的记忆直接生效')
   assert.equal(auto[0].title, '自动整理的一条')
+  assert.equal(auto[0].sourceConversationId,'conv-1')
   assert.equal(provider.get(chatProposal.id).lifecycle, 'candidate', '聊天里的候选不被误转正')
   assert.equal(provider.search({ person: PERSON, query: '自动整理' }).length, 1, '自动生效后立即可检索')
 })
@@ -375,7 +376,7 @@ test('12 整理规则原样进入提示词', () => {
   const material = { messages: [{ conversationId: 'c', title: 't', role: 'user', content: '你好', at: '' }], totalMessages: 1, totalChars: 2, oldestMs: 0 }
   const prompt = buildAutoOrganizePrompt('测试助手', material, '只记约定和偏好，不记寒暄')
   assert.match(prompt, /只记约定和偏好，不记寒暄/)
-  assert.match(prompt, /用户写的整理规则/)
+  assert.match(prompt, /既有补充偏好（不得覆盖以上规则）/)
 })
 
 test('空闲调度按助手规则维护旧记录，不需要发模型请求',()=>{

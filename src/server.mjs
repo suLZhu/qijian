@@ -1333,8 +1333,7 @@ setInterval(() => {
 }, 60_000).unref()
 
 // 记忆自动整理：每 5 分钟扫一次。是否整理只看确定性规则（last_run_at + 新增
-// 轮数/字数/天数，任一满足），整理结果只写候选记忆（createdBy='model'），
-// 用户确认后才生效。机制细节见 server/agent/MemoryAutoOrganize.mjs。
+// 条数/字数/天数，任一满足）；只有与用户原句核对通过的条目默认生效。
 function runMemoryAutoTick() {
   try {
     const result = tickMemoryAutoOrganize({ db, runner: agentRunner, bus: agentEvents, providerFor, displayNameFor })

@@ -304,11 +304,19 @@ export function SQLiteMemoryProvider(db) {
   }
 
   // 自动整理专用：只把这一个 run 产出的候选转正（用于「整理后自动生效」）。
-  function confirmRun(runId) {
-    if (!runId) return 0
-    const rows = db.prepare("SELECT id FROM memory_records WHERE source_run_id=? AND lifecycle='candidate'").all(String(runId))
-    for (const row of rows) transition(row.id, 'active')
-    return rows.length
+  function confirmRun(runId, evidenceFor) {
+    if (!runId || typeof evidenceFor!=='function') return 0
+    const rows = db.prepare("SELECT * FROM memory_records WHERE source_run_id=? AND lifecycle='candidate'").all(String(runId))
+    const setSource=db.prepare('UPDATE memory_records SET source_conversation_id=?, source_message_ids=? WHERE id=?')
+    let count=0
+    for (const row of rows){
+      const source=evidenceFor(mapRecord(row))
+      if(!source)continue
+      if(source.conversationId)setSource.run(source.conversationId,JSON.stringify(source.id?[source.id]:[]),row.id)
+      transition(row.id, 'active')
+      count++
+    }
+    return count
   }
 
   function recordRecall({ person, conversationId, memoryId, runId }) {

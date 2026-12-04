@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { warmupLocalMemory } from '../src/memoryDatabase.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readLocalAuto, writeLocalAuto, runLocalOrganize, tidyMemoryLibrary } from '../src/memoryLocalOrganize.mjs'
+import { collectLocalMemoryMaterial, localTrigger, pendingStats, readLocalAuto, writeLocalAuto, runLocalOrganize, tidyMemoryLibrary } from '../src/memoryLocalOrganize.mjs'
 import { readMemoryModels, writeMemoryModels } from '../src/memoryModels.mjs'
 import { localHandle } from '../src/localBackend.mjs'
 
@@ -110,7 +110,7 @@ test('自动规则：候选策略保存后驱动提炼结果，另一个助手�
   const {records}=await (await localHandle('/api/memory/records?person='+person)).json()
   assert.equal(records[0].lifecycle,'candidate')
   assert.equal(readLocalAuto('local-rule-other').autoConfirm,true)
-  assert.equal(readLocalAuto('local-rule-other').autoMerge,false)
+  assert.equal(readLocalAuto('local-rule-other').autoMerge,true)
   assert.equal(readLocalAuto('local-rule-other').archiveAfterDays,0)
 })
 
@@ -140,6 +140,7 @@ test('本机静默维护保留来源和历史，不合并冲突事实，不归�
     row(other,'other','用户睡前关灯')
   ]
   await memoryTransaction(undefined,(_rows,table)=>{for(const item of seed)table.put(item)})
+  writeLocalAuto({autoMerge:false},person)
   assert.deepEqual(await runLocalMemoryMaintenance(person,readLocalAuto(person),now),{merged:0,archived:0})
   writeLocalAuto({autoMerge:true,archiveAfterDays:90},person)
   // Even without a new dialog or a model response, the existing organizer runs maintenance.
@@ -159,4 +160,32 @@ test('本机静默维护保留来源和历史，不合并冲突事实，不归�
   assert.equal(byId.get('candidate').lifecycle,'candidate')
   assert.equal((await memoryTransaction(other))[0].lifecycle,'active')
   assert.deepEqual(await runLocalMemoryMaintenance(person,readLocalAuto(person),now),{merged:0,archived:0})
+})
+
+
+test('默认自动整理：只转正确切原句，跨会话按证据定位，同时运行只请求一次',async()=>{
+  const person='default-evidence',stamp=new Date(Date.now()-1000).toISOString()
+  const cfg=readLocalAuto(person)
+  const material=collectLocalMemoryMaterial([
+    {id:'alpha',messages:[{id:'a-u',role:'user',content:'我喜欢茉莉花茶。',at:stamp}]},
+    {id:'beta',messages:[{id:'b-u',role:'user',content:'我并不喜欢隔夜红茶。',at:stamp},{id:'b-a',role:'assistant',content:'你已完成蔬菜记录任务。',at:stamp}]},
+    {id:'archived',archived:true,messages:[{id:'x',role:'user',content:'此会话已归档。',at:stamp}]},
+  ])
+  assert.equal(localTrigger(cfg,pendingStats(material,null)),'below_threshold','新会话不应因时间默认值而立刻发请求')
+  assert.equal(material.length,3)
+  const proposals=[
+    {title:'喜欢茉莉花茶',content:'我喜欢茉莉花茶',category:'偏好习惯'},
+    {title:'爱喝隔夜红茶',content:'喜欢隔夜红茶',category:'偏好习惯'},
+    {title:'助手猜测完成任务',content:'你已完成蔬菜记录任务',category:'项目进度'},
+  ]
+  let requests=0
+  const opts={person,cfg,messages:material,requestChat:async()=>{requests++;return reply(proposals)()}}
+  await Promise.all([runLocalOrganize(opts),runLocalOrganize(opts)])
+  assert.equal(requests,1)
+  const {records}=await (await localHandle('/api/memory/records?person='+person)).json()
+  const active=records.filter(row=>row.lifecycle==='active')
+  assert.equal(active.length,1)
+  assert.equal(active[0].sourceConversationId,'alpha')
+  assert.deepEqual(active[0].sourceMessageIds,['a-u'])
+  assert.equal(records.filter(row=>row.lifecycle==='candidate').length,2)
 })

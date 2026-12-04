@@ -7,7 +7,7 @@
 //
 // 分工是刻意的：**是否运行**由确定性规则决定（模型不参与），**记什么**才交给
 // 模型。抽出来的内容一律落在 candidate（createdBy='model'），用户在记忆面板
-// 确认后才变成 active，绝不会被直接注入提示词。
+// 默认只自动确认有用户原句依据的记录；其他内容仍为候选。
 //
 // 水位线（last_run_at）在派发那一刻就前移：哪怕运行崩溃或很慢，同一批对话也
 // 不会被重复整理；内容级去重（MemoryStore.propose）是第二道保险。
@@ -15,7 +15,7 @@ import { createAgentRun } from './AgentRunStore.mjs'
 import { getPolicy } from './ToolPolicy.mjs'
 import { SQLiteMemoryProvider } from './MemoryStore.mjs'
 import { isValidAssistantId, toAssistantId } from '../identity.mjs'
-import { normalizeMemoryAutoRules } from '../../memoryAutoRules.mjs'
+import { BUILTIN_MEMORY_RULES, findMemoryUserEvidence, normalizeMemoryAutoRules } from '../../memoryAutoRules.mjs'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -27,7 +27,7 @@ export const AUTO_LIMITS = {
 }
 // autoConfirm：整理完直接把这一轮产出的候选转正（用户要求「不用自己逐条确认」）。
 // rules：用户写的整理规则，原样附在提示词里，用来约束「记什么 / 不记什么」。
-export const AUTO_DEFAULTS = { enabled: true, minMessages: 20, minChars: 4000, minDays: 3, autoConfirm: true, autoMerge: false, archiveAfterDays: 0, rules: '' }
+export const AUTO_DEFAULTS = { enabled: true, minMessages: 20, minChars: 4000, minDays: 3, autoConfirm: true, autoMerge: true, archiveAfterDays: 0, rules: '' }
 export const AUTO_RULES_MAX = 500
 
 // 单次整理最多提议几条。候选区是给用户看的，一次倒 20 条只会让人不想看。
@@ -72,7 +72,7 @@ export function readAutoConfig(db, person) {
     minChars: clampInt(row?.min_chars, AUTO_LIMITS.minChars, AUTO_DEFAULTS.minChars),
     minDays: clampInt(row?.min_days, AUTO_LIMITS.minDays, AUTO_DEFAULTS.minDays),
     autoConfirm: row ? row.auto_confirm !== 0 : AUTO_DEFAULTS.autoConfirm,
-    ...normalizeMemoryAutoRules({autoMerge:row?.auto_merge===1,archiveAfterDays:row?.archive_after_days}),
+    ...normalizeMemoryAutoRules({autoMerge:row?row.auto_merge===1:AUTO_DEFAULTS.autoMerge,archiveAfterDays:row?.archive_after_days}),
     rules: String(row?.rules || '').trim().slice(0, AUTO_RULES_MAX),
     lastRunAt: row?.last_run_at || null,
     updatedAt: row?.updated_at || null,
@@ -106,11 +106,11 @@ export function saveAutoConfig(db, person, patch = {}) {
 
 // 水位线单独写入：整理完成与否都不影响「这批已经处理过」的事实。
 function markAutoRun(db, person, atIso) {
-  db.prepare(`INSERT INTO memory_auto_config (person,enabled,min_messages,min_chars,min_days,last_run_at,updated_at)
-    VALUES (?,?,?,?,?,?,?)
+  db.prepare(`INSERT INTO memory_auto_config (person,enabled,min_messages,min_chars,min_days,last_run_at,updated_at,auto_merge)
+    VALUES (?,?,?,?,?,?,?,?)
     ON CONFLICT(person) DO UPDATE SET last_run_at=excluded.last_run_at, updated_at=excluded.updated_at`)
     .run(String(person), AUTO_DEFAULTS.enabled ? 1 : 0, AUTO_DEFAULTS.minMessages, AUTO_DEFAULTS.minChars,
-      AUTO_DEFAULTS.minDays, atIso, atIso)
+      AUTO_DEFAULTS.minDays, atIso, atIso, AUTO_DEFAULTS.autoMerge ? 1 : 0)
 }
 
 function readSnapshot(db) {
@@ -156,7 +156,7 @@ export function collectNewMaterialFromState(state, person, { since = '' } = {}) 
     const title = String(conversation.title || '未命名会话').slice(0, 60)
     const recent = [] // 每段会话只保留最新 N 条，避免长会话把内存撑爆
     for (const message of conversation.messages) {
-      if (!message || message.nonFactual || !['user', 'assistant'].includes(message.role)) continue
+      if (!message || message.nonFactual || message.taskRunId || String(message.id||'').startsWith('pending-') || !['user', 'assistant'].includes(message.role)) continue
       const content = typeof message.content === 'string' ? message.content.trim() : ''
       if (!content) continue
       const at = Date.parse(message.at || '') || convMs
@@ -168,6 +168,7 @@ export function collectNewMaterialFromState(state, person, { since = '' } = {}) 
       recent.push({
         conversationId: conversation.id.slice(0, 120),
         title,
+        id: typeof message.id==='string'?message.id:'',
         role: message.role,
         content: content.slice(0, 4000),
         at: at ? new Date(at).toISOString() : '',
@@ -204,32 +205,38 @@ export function decideAutoOrganize({ config, material, now = new Date() }) {
   return { trigger: false, reason: 'below_threshold', days }
 }
 
+function shownMaterial(material) {
+  const shown = []
+  let budget = MATERIAL_MAX_CHARS
+  for(const message of material.messages){
+    const content=message.content.slice(0,PROMPT_MESSAGE_CHARS)
+    if(content.length>budget)break
+    budget-=content.length
+    shown.push({...message,content,truncated:message.content.length>content.length})
+  }
+  return shown
+}
+
 export function buildAutoOrganizePrompt(displayName, material, rules = '') {
   const lines = []
-  let budget = MATERIAL_MAX_CHARS
   let lastConversation = ''
-  for (const message of material.messages) {
-    const text = message.content.length > PROMPT_MESSAGE_CHARS
-      ? message.content.slice(0, PROMPT_MESSAGE_CHARS) + '…'
-      : message.content
-    if (budget - text.length < 0) break
-    budget -= text.length
-    if (message.conversationId !== lastConversation) {
+  for(const message of shownMaterial(material)){
+    if(message.conversationId!==lastConversation){
       lines.push(`\n【会话：${message.title}】`)
-      lastConversation = message.conversationId
+      lastConversation=message.conversationId
     }
-    lines.push(`${message.role === 'user' ? '用户' : '助手'}：${text}`)
+    lines.push(`${message.role==='user'?'用户':'助手'}：${message.content}`)
   }
   return [
     `【系统 · 记忆自动整理 · ${displayName}】`,
     '下面是你和用户最近的对话片段（按时间先后）。请从中提炼值得长期记住的内容，用 memory_add 工具写成记忆。',
     '',
     '提炼规则：',
-    '1. 只记稳定的事实、约定、偏好、重要经历和项目进度；寒暄、一次性情绪、重复内容、已经记过的内容都不要。',
+    ...BUILTIN_MEMORY_RULES,
     '2. 一条记忆只写一个事实：标题 2 至 12 字，content 写清事实本身（人名、时间、数字要准确），keywords 用逗号分隔，category 从 人物关系/经历事件/偏好习惯/项目进度/其他 里选。',
     `3. 最多调用 memory_add ${AUTO_MAX_PROPOSALS} 次。没有值得记的内容时不要调用任何工具，只回复「无」。`,
     '4. 不要编造对话里没出现的信息；不要调用 memory_add 以外的工具。',
-    rules ? '5. 用户写的整理规则（优先遵守）：' + rules : '',
+    rules ? '既有补充偏好（不得覆盖以上规则）：' + rules : '',
     '',
     '【新增对话】',
     lines.join('\n') || '（无）',
@@ -280,11 +287,11 @@ export function triggerAutoOrganize({ db, runner, bus, person, provider, display
       if (!config.autoConfirm || !finished || finished.status !== 'succeeded') return
       try {
         const store = SQLiteMemoryProvider(db)
-        const count = store.confirmRun(run.id)
-        if (count) {
-          const latest = readAutoConfig(db, person)
-          if (latest.autoMerge) store.maintain(person,{autoMerge:true})
-        }
+        const latest = readAutoConfig(db, person)
+        if(!latest.autoConfirm || (!force&&!latest.enabled))return
+        const shown=shownMaterial(source)
+        const count = store.confirmRun(run.id,record=>findMemoryUserEvidence(record,shown))
+        if(count&&latest.autoMerge)store.maintain(person,{autoMerge:true})
         if (count) bus?.publish({ type: 'memory_auto_confirmed', person, runId: run.id, count })
       } catch (error) { console.error('[memory-auto] auto-confirm failed', error.message) }
     }).catch(error => console.error('[memory-auto] run failed', run.id, error?.message || error))

@@ -1,12 +1,11 @@
 // 本地模式下的「记忆自动整理」：没有服务器调度器，就在这台设备上用当前模型跑。
 //
-// 规则和服务端保持同一套语义：轮数 / 字数 / 天数任一满足就整理；整理结果只进
-// 候选区（除非用户打开「整理后自动生效」）；同样的内容不会重复写入。
+// 全局默认按任一阈值自动整理；可核对的用户原句才能自动生效。
 import { apiFetch } from './apiBase.mjs'
 import { embedText } from './memoryModels.mjs'
 import { memoryTransaction } from './memoryDatabase.mjs'
 import { reviseMemory } from './memorySchema.mjs'
-import { normalizeMemoryAutoRules, planMemoryMaintenance } from './memoryAutoRules.mjs'
+import { BUILTIN_MEMORY_RULES, findMemoryUserEvidence, normalizeMemoryAutoRules, planMemoryMaintenance } from './memoryAutoRules.mjs'
 
 export const LOCAL_AUTO_KEY = 'ai-home.memoryAuto'
 export const LOCAL_MEMORY_RULES_CHANGED = 'aihome:memory-auto-rules-changed'
@@ -17,7 +16,7 @@ export const DEFAULT_LOCAL_AUTO = {
   minChars: 1200,
   minDays: 3,
   autoConfirm: true,
-  autoMerge: false,
+  autoMerge: true,
   archiveAfterDays: 0,
   rules: '',
   lastRunAt: null,
@@ -35,7 +34,7 @@ export function normalizeLocalAuto(raw) {
     minChars: num(v.minChars, 100, 200000, DEFAULT_LOCAL_AUTO.minChars),
     minDays: num(v.minDays, 1, 365, DEFAULT_LOCAL_AUTO.minDays),
     autoConfirm: v.autoConfirm !== false,
-    ...normalizeMemoryAutoRules(v),
+    ...normalizeMemoryAutoRules({autoMerge:DEFAULT_LOCAL_AUTO.autoMerge,...v}),
     rules: typeof v.rules === 'string' ? v.rules.slice(0, 500) : '',
     lastRunAt: typeof v.lastRunAt === 'string' && v.lastRunAt ? v.lastRunAt : null,
     lastRun: v.lastRun && typeof v.lastRun === 'object' ? v.lastRun : null,
@@ -66,13 +65,25 @@ function messageText(m) {
 }
 
 // 只统计「上次整理之后」的新对话：没有 lastRunAt 时从最近 60 条算起。
+const isOrganizeMessage = m => m && !m.nonFactual && !m.taskRunId && (m.role==='user'||m.role==='assistant') &&
+  !String(m.id||'').startsWith('pending-') && messageText(m)
+export function collectLocalMemoryMaterial(conversations) {
+  const result=[]
+  for(const conversation of (conversations||[]).filter(row=>row?.id&&!row.archived).slice(0,40)){
+    for(const message of (conversation.messages||[]).filter(isOrganizeMessage)){
+      result.push({...message,organizeSession:conversation.id})
+    }
+  }
+  return result.sort((a,b)=>(Date.parse(a.at||a.createdAt)||0)-(Date.parse(b.at||b.createdAt)||0))
+}
 export function pendingStats(messages, lastRunAt) {
   const list = Array.isArray(messages) ? messages : []
   const since = lastRunAt ? new Date(lastRunAt).getTime() : 0
   let pendingMessages = 0
   let pendingChars = 0
+  let oldest = 0
   for (const m of list) {
-    if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue
+    if (!isOrganizeMessage(m)) continue
     const at = new Date(m.at || m.createdAt || 0).getTime() || 0
     if (at > Date.now() + 60000) continue
     // 老消息没有时间戳：首次整理算进来，之后视为已整理过，避免每次打开都重跑。
@@ -80,10 +91,11 @@ export function pendingStats(messages, lastRunAt) {
     if (since && at && at <= since) continue
     const text = messageText(m)
     if (!text) continue
+    if(at&&(!oldest||at<oldest))oldest=at
     pendingMessages += 1
     pendingChars += text.length
   }
-  const daysSinceLast = lastRunAt ? (Date.now() - new Date(lastRunAt).getTime()) / 86400000 : 999
+  const daysSinceLast = lastRunAt ? (Date.now() - new Date(lastRunAt).getTime()) / 86400000 : oldest ? (Date.now()-oldest)/86400000 : 0
   return { pendingMessages, pendingChars, daysSinceLast }
 }
 
@@ -105,11 +117,11 @@ function buildPrompt(transcript, rules) {
     transcript,
     '',
     '要求：',
-    '1. 只提炼事实、约定、偏好、人物关系、项目进度，不要日常寒暄。',
+    ...BUILTIN_MEMORY_RULES,
     '2. 每条给出 title（不超过 24 字）、content（一到两句，具体可复查）、keywords（逗号分隔的召回关键词）、category（人物关系 / 经历事件 / 偏好习惯 / 项目进度 / 相处潜规则 / 其他 之一）。',
     '3. 每条可给 sourceTurn，填写最能支持该条记忆的唯一助手回合编号（整数）；无明确对应则省略。最多 5 条；没有值得记的内容就输出 []。',
     '4. 不要编造对话里没出现的信息。',
-    rules ? '5. 用户指定的整理规则：' + rules : '',
+    rules ? '既有补充偏好（不得覆盖以上规则）：' + rules : '',
     '',
     '只输出 JSON 数组，例如 [{"title":"…","content":"…","keywords":"…","category":"偏好习惯"}]',
   ].filter(Boolean).join('\n')
@@ -206,7 +218,7 @@ export async function tidyMemoryLibrary({ person, records, requestChat, autoConf
     '2. 标题不超过 24 字，内容一到两句话，必须能在原文里找到依据，不要编造。',
     '3. 每条给出 sources：它合并了哪些输入 id（没有合并也要写自己那条的 id）。',
     '4. 只做合并和改写，不要新增输入里没有的事实；实在没法合并就原样保留。',
-    rules ? '5. 用户指定的整理规则：' + rules : '',
+    rules ? '既有补充偏好（不得覆盖以上规则）：' + rules : '',
     '',
     '只输出 JSON 数组：[{"title":"…","content":"…","keywords":"…","category":"偏好习惯","sources":["id1","id2"]}]',
   ].filter(Boolean).join('\n')
@@ -291,10 +303,20 @@ export async function runLocalMemoryMaintenance(person, config, now = Date.now()
 }
 
 // embedTarget 有值时顺带算 embedding，聊天召回就能走语义相似度。
-export async function runLocalOrganize({ person, conversationId = '', messages, requestChat, cfg, embedTarget }) {
+const organizeInFlight=new Map()
+export function runLocalOrganize(input) {
+  if(organizeInFlight.has(input.person))return organizeInFlight.get(input.person)
+  const job=organizeLocal(input).catch(error=>{
+    if(!input.stillCurrent||input.stillCurrent())writeLocalAuto({lastRun:{status:'failed',finishedAt:new Date().toISOString(),error:'未完成，之后会重试。'}},input.person)
+    throw error
+  }).finally(()=>organizeInFlight.delete(input.person))
+  organizeInFlight.set(input.person,job)
+  return job
+}
+async function organizeLocal({ person, conversationId = '', messages, requestChat, cfg, embedTarget, stillCurrent }) {
   if (typeof requestChat !== 'function') throw new Error('尚未配置记忆整理模型')
   const startedAt = new Date().toISOString()
-  const list = (Array.isArray(messages) ? messages : []).filter(m => m && !m.nonFactual && (m.role === 'user' || m.role === 'assistant') && messageText(m))
+  const list = (Array.isArray(messages) ? messages : []).filter(isOrganizeMessage)
   const since = cfg.lastRunAt ? new Date(cfg.lastRunAt).getTime() : 0
   const recent = list.filter(m => { const at = new Date(m.at || m.createdAt || 0).getTime() || 0; if (at > Date.now() + 60000) return false; if (!since) return true; return !!at && at > since }).slice(-60)
   if (!recent.length) return { created: 0, scanned: 0, duplicate: 0, ...await runLocalMemoryMaintenance(person,cfg) }
@@ -329,16 +351,22 @@ export async function runLocalOrganize({ person, conversationId = '', messages, 
   const rawItems = assertModelArray(content)
   const proposals = parseProposals(content)
   if (rawItems.length && !proposals.length) throw new Error('模型返回的记忆内容无效，未更新整理进度')
+  if(stillCurrent&&!stillCurrent())throw Error('原会话已变化，本轮整理未保存')
   let created = 0
   let duplicate = 0
   let embedded = 0
-  const assistantTurns = suppliedMessages.filter(message=>message.role === 'assistant' && message.id)
-  const assistantMessageId = assistantTurns.at(-1)?.id
-  const coreQuote = [...suppliedMessages].reverse().find(message => message.role === 'user')
+  const scopeOf=message=>message?.organizeSession||conversationId
+  const shown=suppliedMessages.map(message=>{const text=messageText(message);return {role:message.role,content:text.slice(0,800),truncated:text.length>800,message}})
   for (const [ordinal, proposal] of proposals.entries()) {
     const {sourceTurn,...fields} = proposal
+    const evidence=findMemoryUserEvidence(fields,shown)?.message
     const sourceMessage = Number.isSafeInteger(sourceTurn) && sourceTurn >= recent.length - suppliedMessages.length + 1 ? recent[sourceTurn-1] : undefined
-    const emotionAssistantMessageId = sourceMessage?.role === 'assistant' && sourceMessage.id ? sourceMessage.id : assistantTurns.length === 1 ? assistantMessageId : null
+    const sessionId=scopeOf(evidence||sourceMessage)
+    const sourceBatch=sessionId?suppliedMessages.filter(message=>scopeOf(message)===sessionId):[]
+    const assistantTurns=sourceBatch.filter(message=>message.role==='assistant'&&message.id)
+    const assistantMessageId=assistantTurns.at(-1)?.id
+    const emotionAssistantMessageId = sourceMessage?.role === 'assistant'&&scopeOf(sourceMessage)===sessionId&&sourceMessage.id
+      ? sourceMessage.id : assistantTurns.length===1?assistantMessageId:null
     // 向量是可选的：拿不到 embedding 不影响记忆本身写入。
     let embedding = null
     if (embedTarget) {
@@ -347,23 +375,22 @@ export async function runLocalOrganize({ person, conversationId = '', messages, 
         if (embedding) embedded += 1
       } catch { embedding = null }
     }
+    if(stillCurrent&&!stillCurrent())throw Error('原会话已变化，本轮整理未保存')
     const saved = await apiFetch('/api/memory/records', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         person,
         ...fields,
-        lifecycle: cfg.autoConfirm ? 'active' : 'candidate',
+        lifecycle: evidence&&cfg.autoConfirm&&readLocalAuto(person).autoConfirm ? 'active' : 'candidate',
         createdBy: 'model',
-        // These are the messages provided to the model as a batch, not a claim
-        // that a particular sentence alone proves the generated memory.
-        ...(conversationId ? {
-          sourceConversationId: String(conversationId),
-          sourceMessageIds: suppliedMessages.map(message => message.id).filter(id => typeof id === 'string' && id),
-          occurredAt: recent[recent.length - 1]?.at || recent[recent.length - 1]?.createdAt,
-          ...(coreQuote ? {coreQuote:messageText(coreQuote).slice(0,120)} : {}),
+        ...(sessionId ? {
+          sourceConversationId: String(sessionId),
+          sourceMessageIds: sourceBatch.map(message => message.id).filter(id => typeof id === 'string' && id),
+          occurredAt: (evidence||sourceMessage||sourceBatch.at(-1))?.at || sourceBatch.at(-1)?.createdAt,
+          ...(evidence ? {coreQuote:messageText(evidence).slice(0,120)} : {}),
           emotionAssistantMessageId,
-          ...(assistantMessageId ? {asyncWrite:{sessionId:conversationId,assistantMessageId,taskType:'organize',ordinal}} : {}),
+          ...(assistantMessageId ? {asyncWrite:{sessionId,assistantMessageId,taskType:'organize',ordinal}} : {}),
         } : {}),
         ...(embedding ? { embedding, embedModel: embedTarget.model } : {}),
       }),

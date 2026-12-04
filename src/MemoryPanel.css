@@ -38,10 +38,10 @@
   background:var(--transparent);
 }
 .memory-auto-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
-.memory-auto-head b { font-size: 0.95em; }
-.memory-auto-head small { display: block; margin-top: 3px; color: var(--text-secondary); font-size: 0.76em; line-height: 1.5; }
+.memory-auto-head b { font-size:var(--type-item); }
+.memory-auto-head small { display: block; margin-top:var(--space-1);color:var(--text-secondary);font-size:var(--type-meta);line-height:var(--ui-copy-line); }
 
-.memory-auto-switch{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto}
+.memory-auto-switch{display:inline-flex;align-items:center;gap:var(--space-1);flex:0 0 auto}
 .memory-auto-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: var(--space-2); }
 .memory-auto-field {
   display: flex;
@@ -81,15 +81,15 @@
 .memory-auto-status b { font-size: 1.02em; }
 .memory-auto-status small { color: var(--text-secondary); }
 
-.memory-auto-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.memory-auto-actions button {
+.memory-auto-actions { display: flex; gap:var(--space-2); flex-wrap: wrap; }
+.memory-auto-actions button,.memory-advanced-content .memory-panel-section button {
   min-height: var(--ui-control-height);
   padding: var(--space-1) var(--space-2);
   border-radius:var(--radius-control);
   border: var(--border-width) var(--border-style) var(--border-color);
   background: var(--bg-surface);
   color: var(--text-primary);
-  font-size: 0.8em;
+  font-family:inherit;font-size:var(--type-button);
   font-weight: 600;
   cursor: pointer;
 }
@@ -162,3 +162,29 @@
   border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control);
   color:var(--accent-color);background:var(--bg-surface);font-size:var(--type-caption);
 }
+
+/* The maintenance view has one shared rhythm for storage, dreams and scheduling. */
+.memory-advanced-content>.memory-panel-section{
+  display:grid;gap:var(--space-2);min-inline-size:0;padding-block:var(--space-2);
+  border-block-end:var(--border-width) var(--border-style) var(--divider-color);
+}
+.memory-advanced-content .memory-panel-section :is(h4,p,ul){margin:0}
+.memory-advanced-content .memory-panel-section h4{font-size:var(--type-item)}
+.memory-advanced-content .memory-panel-section :is(p,summary,li){font-size:var(--type-caption);line-height:var(--ui-copy-line)}
+.memory-advanced-content .memory-panel-section > p{color:var(--text-secondary)}
+.memory-advanced-content .memory-panel-section [role=alert]{color:var(--danger)}
+.memory-advanced-content .memory-panel-section button{justify-self:start}
+.memory-advanced-content .memory-panel-section .memory-form-actions{display:flex;gap:var(--space-1);flex-wrap:wrap}
+.memory-advanced-content .memory-panel-section details,.memory-auto-custom{min-inline-size:0;border-block-start:var(--border-width) var(--border-style) var(--divider-color)}
+.memory-advanced-content .memory-panel-section details>summary,.memory-auto-custom>summary{
+  display:flex;align-items:center;gap:var(--space-2);list-style:none;cursor:pointer;
+  min-block-size:var(--ui-control-height);font-size:var(--type-caption);
+}
+.memory-advanced-content .memory-panel-section details>summary::-webkit-details-marker,.memory-auto-custom>summary::-webkit-details-marker{display:none}
+.memory-advanced-content .memory-panel-section details>summary::after,.memory-auto-custom>summary::after{
+  content:"";margin-inline-start:auto;inline-size:var(--space-3);block-size:var(--space-3);flex:none;
+  background:var(--text-secondary);mask:url("/ui-icons/chevron-down.png") center/contain no-repeat;
+}
+.memory-advanced-content .memory-panel-section details[open]>summary::after,.memory-auto-custom[open]>summary::after{transform:rotate(180deg)}
+.memory-advanced-content .memory-panel-section article{margin-block:var(--space-1);padding-block:var(--space-1);border-block-start:var(--border-width) var(--border-style) var(--divider-color)}
+.memory-auto-custom>.memory-auto-rules,.memory-auto-custom>.memory-auto-actions{margin-block-start:var(--space-2)}

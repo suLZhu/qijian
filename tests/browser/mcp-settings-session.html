@@ -64,7 +64,12 @@ try {
  const displayed=status().join('|')
  for(let i=0;i<2;i++){tab('世界书').click();await wait();tab('MCP').click();await wait()}
  check(status().join('|')===displayed&&observers.catalog===1&&observers.probe===2,'切换标签刷新状态或重新探测')
- const enabled=q('article .mcp-card-switch');enabled.click()
+ const enabled=q('article .mcp-card-switch')
+ const box=enabled.getBoundingClientRect()
+ const edit=q('article .mcp-card-edit').getBoundingClientRect(),remove=q('article .mcp-card-delete').getBoundingClientRect()
+ check([edit,remove].every(rect=>Math.abs(rect.width-box.width)<1&&Math.abs(rect.height-box.height)<1),'编辑和删除按钮与勾选框尺寸不一致')
+ check(getComputedStyle(enabled).backgroundColor==='rgb(255, 255, 255)','MCP 勾选框仍是黑底')
+ enabled.click()
  await until(()=>status()[0]?.includes('已停用'),'停用操作应更新状态')
  check(observers.update===1&&observers.probe===2,'停用不应重探其他 MCP')
  enabled.click()

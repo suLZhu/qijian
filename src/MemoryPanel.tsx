@@ -6,7 +6,7 @@ import type { MemorySourceConversation } from './memorySource.mjs'
 // 把原先埋在「工具调用看板」里的记忆治理搬到助手自己的长期记忆入口，
 // 并接上服务端每 5 分钟一次的自动整理：这里只负责展示和手动触发，
 // 「要不要整理」由服务端规则决定，避免模型自己决定何时记忆。
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import './ToolDashboard.css'
 import './MemoryPanel.css'
 import { isLocalMode } from './apiBase.mjs'
@@ -31,7 +31,7 @@ function formatWhen(iso: string | null | undefined): string {
 // 三个阈值是「或」关系：说清楚还差什么，而不是假装要同时满足。
 function pendingText(status: AutoOrganizeStatus): string {
   if (!status.enabled) return '自动整理已关闭，仍可手动整理。'
-  if (status.runningRunId) return '正在整理，完成后候选会出现在下面。'
+  if (status.runningRunId) return '正在整理，完成后会更新记忆列表。'
   if (status.triggerReason === 'messages' || status.triggerReason === 'chars' || status.triggerReason === 'days') {
     return '已经攒够，等下一次扫描（最多 5 分钟）就会自动整理。'
   }
@@ -131,6 +131,7 @@ function AutoOrganizeCard({ person }: { person: string }) {
     {actionError && <p className="tool-dash-error" role="alert">{actionError}</p>}
     {notice && <p className="tool-dash-note" role="status">{notice}</p>}
 
+    <details className="memory-auto-custom"><summary>调整触发条件</summary>
     <div className="memory-auto-fields memory-thresholds">
       <label className="memory-auto-field">轮数
         <input type="number" inputMode="numeric" min={2} max={500} value={shown.minMessages} disabled={!!busy}
@@ -153,6 +154,11 @@ function AutoOrganizeCard({ person }: { person: string }) {
       <span>{shown.rules.length}/500</span>
     </label>
 
+    <div className="memory-auto-actions">
+      <button type="button" onClick={() => void save()} disabled={!edited || !draftValid || !!busy}>{busy === 'save' ? '保存中…' : '保存策略'}</button>
+    </div>
+    </details>
+
     <div className="memory-auto-status">
       <b>待整理 {status.pendingMessages} 条 · {status.pendingChars} 字</b>
       <small>{pendingText(status)}</small>
@@ -161,7 +167,6 @@ function AutoOrganizeCard({ person }: { person: string }) {
     </div>
 
     <div className="memory-auto-actions">
-      <button type="button" onClick={() => void save()} disabled={!edited || !draftValid || !!busy}>{busy === 'save' ? '保存中…' : '保存策略'}</button>
       <button type="button" className="memory-auto-run" onClick={() => void run()} disabled={!!busy || !!status.runningRunId}>
         {busy === 'run' ? '启动中…' : status.runningRunId ? '整理中…' : '立即整理'}
       </button>
@@ -208,7 +213,7 @@ function MemoryModelCard({ person, options }: { person: string; options: { vendo
 }
 
 // 本地模式的自动整理：没有服务器，就在这台设备上用当前模型跑一次。
-// 交互和服务器版保持一致（阈值 / 自动生效 / 规则 / 立即整理），只是调度换成「打开面板时触发」。
+// 调度在应用活动时由 App 统一执行，面板只读进度并提供手动入口。
 function LocalAutoCard({ person, personMessages, onRun }: {
   person: string
   personMessages: unknown[]
@@ -218,7 +223,6 @@ function LocalAutoCard({ person, personMessages, onRun }: {
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
-  const autoRan = useRef(false)
   const stats = pendingStats(personMessages, cfg.lastRunAt)
   const trigger = localTrigger(cfg, stats)
   const patch = (next: Partial<LocalAuto>) => setCfg(old => ({ ...old, ...next }))
@@ -238,30 +242,33 @@ function LocalAutoCard({ person, personMessages, onRun }: {
     finally { setBusy('') }
   }, [onRun, busy, person])
 
-  // 打开面板时如果已经攒够，就自动跑一次；每个挂载周期只跑一次，避免反复请求模型。
-  useEffect(() => {
-    if (autoRan.current || !onRun || busy) return
-    if (trigger === 'messages' || trigger === 'chars' || trigger === 'days') {
-      autoRan.current = true
-      void run(cfg)
-    }
-  }, [trigger, onRun, busy, run, cfg])
+  useEffect(()=>{
+    let latest=readLocalAuto(person).lastRun?.finishedAt
+    const timer=window.setInterval(()=>{
+      const next=readLocalAuto(person)
+      if(next.lastRun?.finishedAt!==latest){
+        latest=next.lastRun?.finishedAt
+        setCfg(old=>({...old,lastRunAt:next.lastRunAt,lastRun:next.lastRun}))
+      }
+    },2000)
+    return ()=>window.clearInterval(timer)
+  },[person])
 
   const pending = trigger === 'disabled' ? '自动整理已关闭，仍可手动整理。'
     : busy === 'run' ? '正在整理，稍等…'
     : trigger === 'no_new_messages' ? '上次整理之后还没有新对话。'
-    : trigger === 'messages' || trigger === 'chars' || trigger === 'days' ? '已经攒够，打开记忆面板会自动整理；也可以点「立即整理」。'
+    : trigger === 'messages' || trigger === 'chars' || trigger === 'days' ? '已达到整理条件，下次自动检查时运行。'
     : `再攒够任意一项就会整理：${Math.max(0, cfg.minMessages - stats.pendingMessages)} 条对话 / ${Math.max(0, cfg.minChars - stats.pendingChars)} 字 / ${Math.max(0, cfg.minDays - stats.daysSinceLast).toFixed(1)} 天`
 
   return <section className="memory-auto" aria-label="自动整理">
     <div className="memory-auto-head">
       <div>
         <b>自动整理</b>
-        <small>打开面板时满足条件即整理；对话片段会发送至模型供应商。</small>
+        <small>应用运行时自动检查，不用打开本页；整理片段会发给已配置的模型。</small>
       </div>
       <label className="memory-auto-switch">
         <span className="memory-auto-state">{cfg.enabled ? '已开启' : '已关闭'}</span>
-        <input type="checkbox" checked={cfg.enabled} onChange={() => patch({ enabled: !cfg.enabled })} aria-label="自动整理开关" />
+        <input type="checkbox" checked={cfg.enabled} onChange={event => { writeLocalAuto({enabled:event.target.checked},person); patch({enabled:event.target.checked}) }} aria-label="自动整理开关" />
 
       </label>
     </div>
@@ -269,6 +276,7 @@ function LocalAutoCard({ person, personMessages, onRun }: {
     {error && <p className="tool-dash-error" role="alert">{error}</p>}
     {notice && <p className="tool-dash-note" role="status">{notice}</p>}
 
+    <details className="memory-auto-custom"><summary>调整触发条件</summary>
     <div className="memory-auto-fields memory-thresholds">
       <label className="memory-auto-field">轮数
         <input type="number" inputMode="numeric" min={2} max={500} value={cfg.minMessages}
@@ -290,6 +298,11 @@ function LocalAutoCard({ person, personMessages, onRun }: {
       <span>{cfg.rules.length}/500</span>
     </label>
 
+    <div className="memory-auto-actions">
+      <button type="button" onClick={() => { writeLocalAuto({enabled:cfg.enabled,minMessages:cfg.minMessages,minChars:cfg.minChars,minDays:cfg.minDays,rules:cfg.rules},person); setCfg(readLocalAuto(person)); setNotice('策略已保存。') }}>{busy === 'save' ? '保存中…' : '保存策略'}</button>
+    </div>
+    </details>
+
     <div className="memory-auto-status">
       <b>待整理 {stats.pendingMessages} 条 · {stats.pendingChars} 字</b>
       <small>{pending}</small>
@@ -299,7 +312,6 @@ function LocalAutoCard({ person, personMessages, onRun }: {
     </div>
 
     <div className="memory-auto-actions">
-      <button type="button" onClick={() => { writeLocalAuto({enabled:cfg.enabled,minMessages:cfg.minMessages,minChars:cfg.minChars,minDays:cfg.minDays,rules:cfg.rules},person); setCfg(readLocalAuto(person)); setNotice('策略已保存。') }}>{busy === 'save' ? '保存中…' : '保存策略'}</button>
       <button type="button" className="memory-auto-run" onClick={() => void run(cfg)} disabled={!!busy || !onRun}>
         {busy === 'run' ? '整理中…' : '立即整理'}
       </button>
