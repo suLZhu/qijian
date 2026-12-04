@@ -171,6 +171,18 @@ try {
   assert.deepEqual(await page.$$eval('.qj-token[open] .qj-token-stat',rows=>rows.map(row=>row.lastElementChild.textContent).slice(0,3)),['28','8','6'])
   assert.equal(await page.$$eval('.qj-token[open] .qj-token-stat',rows=>rows.some(row=>/速度|token\/s/i.test(row.textContent))),false)
   await clickText('.qj-token summary','Token 36')
+  await page.click('button[aria-label="聊天工具"]')
+  await page.waitForSelector('button[aria-label="Token 明细"]',{visible:true})
+  await page.click('button[aria-label="Token 明细"]')
+  const record='.qj-turn-tokens .qj-token-record'
+  await page.waitForSelector(record+' summary',{visible:true})
+  assert.equal(await page.$eval(record+' summary .qj-token-record-total',el=>el.textContent),'用量：36')
+  await page.click(record+' summary')
+  const recordedParts=await page.$$eval(record+'[open] dl>div',rows=>Object.fromEntries(rows.map(r=>[r.firstElementChild.textContent,r.lastElementChild.textContent])))
+  assert.match(recordedParts['创建组件'],/^≈[1-9]\d*$/,'the actual tool round wrote a component estimate')
+  assert.match(recordedParts['操作工具'],/^≈[1-9]\d*$/)
+  await page.click('button[aria-label="关闭 Token 明细"]')
+
   const translate='.qj-chat details.reasoning .qj-reasoning-translate'
   await page.waitForSelector(translate)
   assert.equal(await page.$eval(translate,el=>el.checkVisibility({contentVisibilityAuto:true,visibilityProperty:true})),false)

@@ -1,0 +1,52 @@
+<!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import '/src/App.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+const q=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
+const T=(ok,why)=>{if(!ok)throw Error(why)}
+async function until(p,why){for(let i=0;i<60;i++){const v=p();if(v)return v;await new Promise(r=>setTimeout(r,40))}throw Error(why)}
+const click=async s=>(await until(()=>q(s),'找不到 '+s)).click()
+const messages=Array.from({length:12},(_,i)=>({id:'a'+i,role:'assistant',content:'回复'+i,
+ at:new Date(Date.UTC(2026,11,3,13,i)).toISOString(),usage:{promptTokens:483000+i,completionTokens:1060},
+ ...(i===11?{turnTokens:{system:14690,world:70000,tools:2800,component:200000,toolTraffic:197200,user:10,history:0,memory:0,injection:0},
+ reportedTurnTokens:{promptTokens:479562,completionTokens:5128}}:{})}))
+const entry=(id,title,messages)=>({id,title,messages})
+const other=Array.from({length:22},(_,i)=>({id:'b'+i,role:'assistant',content:'另一位',at:new Date(Date.UTC(2026,11,4,13,i)).toISOString(),usage:{promptTokens:900000+i,completionTokens:5}}))
+createRoot(q('#app')).render(React.createElement(AppLayout,{
+ assistants:[{id:'one',name:'一号'},{id:'two',name:'二号'}],person:'one',
+ conversations:{one:[entry('c','当前聊天',messages.slice(7)),{...entry('archived','旧聊天',messages.slice(0,7)),archived:true}],two:[entry('other','另一位',other)]},
+ activeIds:{one:'c'},assistantAppearanceStyle:{'--border-color':'#8a7099','--bg-surface':'#fff2fa'}
+}))
+try{
+ await click('.qj-home-chat-entry')
+ await click('[aria-label="聊天工具"]')
+ await click('[aria-label="Token 明细"]')
+ const recent=await until(()=>q('.qj-turn-tokens'),'没有近期列表')
+ const rows=all('.qj-turn-tokens .qj-token-record')
+ T(rows.length===10,'近期列表必须恰好十条且只含当前助手')
+ const first=rows[0], summary=first.querySelector('summary')
+ T(summary.textContent.includes('26/12/03')&&summary.textContent.includes('用量：484690'),'主行漏日期或接口总用量不对')
+ T(!first.open&&first.querySelector('.qj-token-record-card').getBoundingClientRect().height===0,'详情没折叠')
+ summary.click()
+ await until(()=>first.open,'点箭头没有展开该条')
+ const card=first.querySelector('.qj-token-record-card')
+ T(getComputedStyle(card).borderTopColor==='rgb(138, 112, 153)'&&getComputedStyle(card).borderTopStyle==='solid','展开卡片没有主题细边框')
+ T([...card.querySelectorAll('dt,dd')].map(e=>e.textContent).join('|')==='创建组件|≈20w|世界书|≈70000|提示词|≈14690|操作工具|≈20w','四个分类或估值错误')
+ T(recent.scrollWidth<=recent.clientWidth+1,'窄屏用量浮层横向溢出')
+ await click('[aria-label="关闭 Token 明细"]')
+ await click('[aria-label="打开侧边栏"]')
+ await click('.qj-drawer-settings')
+ ;(await until(()=>all('.qj-row').find(e=>e.textContent.includes('诊断与维护')),'诊断入口未出现')).click()
+ ;(await until(()=>all('[role="tab"]').find(e=>e.textContent==='Token 用量'),'缺少单独的 Token 用量标签')).click()
+ await until(()=>all('.qj-token-history-page .qj-token-record').length===30,'历史没有独立分页展示')
+ await click('.qj-token-history-more')
+ await until(()=>all('.qj-token-history-page .qj-token-record').length===34,'更早的记录被截断了')
+ const oldest=all('.qj-token-history-page .qj-token-record').at(-1)
+ T(oldest.textContent.includes('用量：484060'),'超过 10 条的旧记录丢失')
+ oldest.querySelector('summary').click()
+ T(oldest.open&&oldest.textContent.includes('这条旧记录未保存分项'),'缺失的旧分项被猜成数值')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>

@@ -3,7 +3,8 @@ import {PhotoAlbum} from './PhotoAlbum'
 import {addAlbumPhoto,ALBUM_LIMIT} from './albumStore.mjs'
 import { AssistantEmotionBadge } from './AssistantEmotionBadge'
 import { TokenUsageDetails } from './TokenUsageDetails'
-import { tokenLabels, type TurnTokens } from './chatTurnTokens'
+import { TokenUsageHistory,TokenUsageList } from './TokenUsageHistory'
+import { collectTokenUsage,RECENT_TOKEN_LIMIT,type TokenMessage } from './tokenUsageHistory'
 import { ChatDisplaySettings, useChatDisplay } from './ChatDisplay'
 import { formatMessageTime, saveChatDisplay } from './chatDisplayPrefs.mjs'
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react'
@@ -34,7 +35,7 @@ import { ChatPoster } from './ChatPoster'
 type View = 'home' | 'chat' | 'phone' | 'phone-call' | 'memory-space' | 'album' | 'settings' | 'theme' | 'profile'
 type Person = string
 type AssistantView = { id: string; name: string; avatar?:string }
-type MessageView = { turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number}; at?: string; usage?: { at?: string; promptTokens?: number; completionTokens?: number }; role:string; content:string; id?:string; reasoning?:string; taskRunId?:string; contextNote?:string; taskDetails?:string; attachments?:Attachment[] }
+type MessageView = TokenMessage&{ content:string; reasoning?:string; contextNote?:string; taskDetails?:string; attachments?:Attachment[] }
 type ConversationView = { archived?: boolean; id: string; title: string; messages: MessageView[]; updatedAt?:string }
 type Attachment = { name:string; type:string; size:number; preview?:string; dataUrl?:string; textContent?:string; assetId?:string; widgetId?:string; voiceTranscript?:string }
 type AppLayoutProps = {
@@ -412,12 +413,14 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     window.addEventListener('resize',fit);window.visualViewport?.addEventListener('resize',fit)
     return ()=>{observer.disconnect();window.removeEventListener('resize',fit);window.visualViewport?.removeEventListener('resize',fit);shell.style.removeProperty('--chat-composer-height')}
   },[draft,scope,view,selection?.scope,voiceScope,props.appearanceStyle,props.assistantAppearanceStyle])
-  const latestTurn=tokensOpen?[...actualMessages,...availableConversations.flatMap(c=>c.messages)]
-    .filter(m=>m.role==='assistant'&&!m.taskRunId&&(m.usage||m.turnTokens))
-    .sort((a,b)=>(Date.parse(b.usage?.at||b.at||'')||0)-(Date.parse(a.usage?.at||a.at||'')||0)).at(0):undefined
-  const reportedTurn=latestTurn?.turnTokens?latestTurn.reportedTurnTokens:latestTurn?.usage
-  const tokenCount=(value?:number)=>typeof value==='number'?value.toLocaleString('zh-CN'):'未上报'
-
+  const tokenHistoryView=view==='settings'&&section==='诊断与维护'&&subsection==='Token 用量'
+  const tokenRows=tokensOpen||tokenHistoryView?collectTokenUsage(
+    (tokenHistoryView?people:[person]).flatMap(owner=>{
+      const conversations=data.conversations[owner]||[]
+      if(tokensOpen&&!activeConversation)return [...conversations.map(c=>({assistantId:owner,conversationId:c.id,messages:c.messages})),{assistantId:owner,conversationId:'',messages:actualMessages}]
+      return conversations.map(c=>({assistantId:owner,conversationId:c.id,messages:tokensOpen&&c.id===activeConversation?.id?actualMessages:c.messages}))
+    })
+  ):[]
   const submit = async () => { const text=draft.trim(); if((!text&&!attachments.length)||readingFiles||!props.onSend)return; const result=await props.onSend(text,attachments);if(result==='ok')setAttachments(old=>old.filter(attachment=>!attachments.includes(attachment))) }
   const mainRef = useRef<HTMLElement>(null)
   const chatRef = useRef<HTMLDivElement>(null)
@@ -724,6 +727,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
               if(tab==='备份与恢复') return props.renderBackup?.()
               if(assistantSettingTabs.has(tab)) return <div key={tab+settingsPerson}>{props.renderSettings?.(tab,settingsPerson)}</div>
               if(tab==='聊天展示') return <ChatDisplaySettings compact/>
+              if(tab==='Token 用量') return <TokenUsageHistory records={tokenRows} assistantName={displayName}/>
               return props.renderSettings?.(tab,person)
             }}/>}
 
@@ -781,12 +785,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       onConnected={()=>phoneCalls.change(call.id,'connected')} onStopped={message=>phoneCalls.fail(call.id,message)}
       onTurn={(file,signal)=>props.onVoiceTurn!(call.assistantId,call.conversationId,file,signal)}/>)(phoneCalls.active)}
     {!phoneCalls.active&&phoneCalls.notice&&<div className="phone-call-notice" role="status">{phoneCalls.notice}<button type="button" aria-label="关闭通话提示" onClick={phoneCalls.clearNotice}><IconClose size={14}/></button></div>}
-    {view==='chat'&&tokensOpen&&<><button type="button" className="qj-chat-scrim" aria-label="收起 Token 明细" onClick={()=>setTokensOpen(false)}/><section className="qj-tool-tray qj-turn-tokens assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="最近一轮 Token 明细">
-      <header><strong>最近一轮 Token 明细</strong><button type="button" className="qj-icon" aria-label="关闭 Token 明细" onClick={()=>setTokensOpen(false)}><IconClose size={16}/></button></header>
-      {!latestTurn?<p>这位助手还没有可查看的 Token 记录。</p>:<>
-        {latestTurn.turnTokens?<><p>首个请求的文字分项为估算，不含图片、协议开销和后续工具回合。</p><dl>{Object.entries(tokenLabels).map(([key,label])=><div key={key}><dt>{label}</dt><dd>{latestTurn.turnTokens![key as keyof TurnTokens]?'约 '+tokenCount(latestTurn.turnTokens![key as keyof TurnTokens]):'—'}</dd></div>)}</dl></>:<p>旧对话未记录分项估算。</p>}
-        <dl><div><dt>输入（接口上报）</dt><dd>{tokenCount(reportedTurn?.promptTokens)}</dd></div><div><dt>输出消耗</dt><dd>{tokenCount(reportedTurn?.completionTokens)}</dd></div><div><dt>总计</dt><dd>{tokenCount(typeof reportedTurn?.promptTokens==='number'&&typeof reportedTurn?.completionTokens==='number'?reportedTurn.promptTokens+reportedTurn.completionTokens:undefined)}</dd></div></dl>
-      </>}
+    {view==='chat'&&tokensOpen&&<><button type="button" className="qj-chat-scrim" aria-label="收起 Token 明细" onClick={()=>setTokensOpen(false)}/><section className="qj-tool-tray qj-turn-tokens assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="最近 10 条 Token 用量">
+      <header><strong>最近 10 条 Token 用量</strong><button type="button" className="qj-icon" aria-label="关闭 Token 明细" onClick={()=>setTokensOpen(false)}><IconClose size={16}/></button></header>
+      <TokenUsageList records={tokenRows.slice(0,RECENT_TOKEN_LIMIT)}/>
     </section></>}
     {view==='chat'&&toolsOpen && <div className="qj-tool-tray qj-tools-panel assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="聊天工具"><header className="qj-tools-row"><strong>聊天工具</strong><button type="button" className="qj-icon qj-tools-token" aria-label="Token 明细" onClick={()=>{setToolsOpen(false);setTokensOpen(true)}}><IconSettings size={17}/></button><label className="tray-switch-row"><span>工具调用</span><input className="tray-switch" type="checkbox" aria-label="工具调用总开关" checked={display.toolsEnabled} onChange={e=>saveChatDisplay({...display,toolsEnabled:e.target.checked})}/></label></header><div className="qj-attachment-actions">
       <button type="button" aria-expanded={imageChoices} onClick={()=>setImageChoices(value=>!value)}><IconPhoto size={19}/><span>图片</span></button>

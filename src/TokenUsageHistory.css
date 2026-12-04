@@ -1,0 +1,26 @@
+.qj-token-history-list{min-inline-size:0;color:var(--text-primary)}
+.qj-token-record:not(:last-child){border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
+.qj-token-record>summary{
+  display:flex;align-items:center;gap:var(--space-2);min-block-size:var(--ui-control-height);
+  padding:var(--space-1) var(--space-1);font-size:var(--type-caption);cursor:pointer;list-style:none;font-variant-numeric:tabular-nums
+}
+.qj-token-record>summary::-webkit-details-marker{display:none}
+.qj-token-record>summary:focus-visible{outline:var(--border-width) var(--border-style) var(--accent-color);outline-offset:calc(-1 * var(--border-width))}
+.qj-token-record time{color:var(--text-secondary);white-space:nowrap}
+.qj-token-record-total{margin-inline-start:auto;text-align:end;min-inline-size:0;overflow-wrap:anywhere}
+.qj-token-record-chevron{flex:none;display:grid;place-items:center;color:var(--text-secondary)}
+.qj-token-record[open] .qj-token-record-chevron{transform:rotate(90deg)}
+.qj-token-record:not([open]) .qj-token-record-card{display:none}
+.qj-token-record-card{
+  margin:0 var(--space-1) var(--space-2);padding:var(--space-2);min-inline-size:0;
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
+  color:var(--text-primary);background:var(--bg-surface);font-size:var(--type-caption)
+}
+.qj-token-record-card dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9em),1fr));gap:var(--space-1) var(--space-2);margin:0}
+.qj-token-record-card dl>div{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 var(--space-1)}
+.qj-token-record-card dd{margin:0;font-variant-numeric:tabular-nums}
+.qj-token-record-card small,.qj-token-history-empty{display:block;color:var(--text-secondary);font-size:var(--type-meta);margin-block-start:var(--space-1)}
+.qj-token-history-more{
+  margin-block-start:var(--space-2);padding-inline:var(--space-2);min-block-size:var(--ui-control-height);
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary)
+}

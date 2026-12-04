@@ -29,7 +29,7 @@ import {loadChatInjection,type ChatInjectionPrefs} from './chatInjectionPrefs.mj
 const MediaSettings = lazy(() => import('./MediaSettings').then(module => ({ default: module.MediaSettings })))
 import { readWeatherContext } from './weatherContext.mjs'
 import { recordMediaUsage, type LedgerRound } from './usageLedger.mjs'
-import { estimateTurnTokens, type TurnTokens } from './chatTurnTokens'
+import { estimateToolFollowup, estimateTurnTokens, type TurnTokens } from './chatTurnTokens'
 import { synthesizeConfiguredSpeech, generatedVoiceFile, readAssistantSpeechSettings } from './speechProtocol.mjs'
 import { DEFAULT_HEARING_PATH, recognizeAudio, type HearingConfig } from './hearingProtocol.mjs'
 import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useState, useRef, type FormEvent, type ChangeEvent } from 'react'
@@ -1855,9 +1855,16 @@ export default function App() {
         injection:injectionParts,history:[...previous,summaryPart,localRecallContext],
         tools:openAITools,user:inputBeforeWorld,
       })
+      const initialMessageCount=requestMessages.length
+      if(turnTokens){turnTokens.component=0;turnTokens.toolTraffic=0}
       const toolBudget=createToolExecutionBudget({roundLimit:chatPrefs.toolRoundLimit})
       const reportedRounds: {promptTokens?:number;completionTokens?:number}[] = []
       for(let round=0;round<toolBudget.roundLimit&&!finished;round++){
+        if(turnTokens&&round>0){
+          const extra=estimateToolFollowup(requestMessages.slice(initialMessageCount))
+          turnTokens.component=(turnTokens.component??0)+extra.component
+          turnTokens.toolTraffic=(turnTokens.toolTraffic??0)+extra.toolTraffic
+        }
         const requestBody:any={model:aggregate?logicalId:activeModel.model.trim(),messages:requestMessages,stream:true,stream_options:{include_usage:true}}
         if(openAITools.length){requestBody.tools=openAITools;requestBody.tool_choice='auto'}
         let diagnosticId=''
