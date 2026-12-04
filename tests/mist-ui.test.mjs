@@ -213,11 +213,11 @@ test('世界书编辑器：去掉粘滞/冷却/延迟，数字可清空，绑定
   // 筛选条整行去掉；不绑定角色也能保存。
   assert.doesNotMatch(wb, /library-filter-tabs/)
   assert.match(wb, /if\(!title\.trim\(\)\|\|!content\.trim\(\)\)return;/)
-  // 扫描深度与插入深度重复，删掉上面的；列表折叠成「名字 + 三角」
+  // 扫描深度仅显示在卡片摘要里；正文按需展开。
   assert.doesNotMatch(wb, /扫描深度/)
-  assert.match(wb, /className="world-entry-toggle"/)
-  assert.match(wb, /world-entry-caret/)
-  assert.match(wb, /aria-expanded=\{openId===e\.id\}/)
+  assert.match(wb, /className="worldbook-card-title"/)
+  assert.match(wb, /worldbook-card-preview/)
+  assert.match(wb, /aria-expanded=\{expanded\}/)
 })
 
 test('MCP 服务紧凑显示状态和开关，编辑保留服务绑定', () => {

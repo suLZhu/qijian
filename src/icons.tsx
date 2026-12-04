@@ -82,3 +82,4 @@ export const IconPinOff: IconComponent = props => <IconImage name="pin-off" {...
 export const IconArchive: IconComponent = props => <IconImage name="archive" {...props}/>
 export const IconVolume: IconComponent = props => <IconImage name="volume" {...props}/>
 export const IconArrowBottom: IconComponent = props => <IconImage name="arrow-bottom" {...props}/>
+export const IconExpand: IconComponent = props => <IconImage name="expand" {...props}/>

@@ -1,10 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react'
+import { createPortal } from 'react-dom'
+import { useDialogLayer } from './useDialogLayer'
 import './WorldbookEditor.css'
 import { pushBackHandler } from './backStack.mjs'
 import { ASSISTANT_IDS, toAssistantId } from './assistantIdentity'
 import { SoftSelect } from './SoftSelect'
 import { confirmDialog, alertDialog } from './uiDialog'
-import { IconArrowDown, IconArrowUp, IconChevronDown, IconChevronRight, IconClose, IconPlus, IconSearch } from './icons'
+import { IconArrowDown, IconArrowUp, IconBook, IconChevronDown, IconChevronRight, IconClose, IconExpand, IconPlus, IconSearch } from './icons'
 
 // 数字输入：允许先把内容删空再输入新数字（输入框里保留空字符串，失焦才落回 0）。
 function NumberField({value,onChange,min,max}:{value:number;onChange:(n:number)=>void;min?:number;max?:number}){
@@ -32,6 +34,11 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  const label=(id:Person)=>personLabel?personLabel(id):id
  const [editing,setEditing]=useState<string|null>(null), [openId,setOpenId]=useState<string|null>(null), [showForm,setShowForm]=useState(false), [title,setTitle]=useState(''), [keywords,setKeywords]=useState(''), [content,setContent]=useState(''), [always,setAlways]=useState(false), [enabled,setEnabled]=useState(true), [query,setQuery]=useState('')
  const [boundCharacters,setBoundCharacters]=useState<Person[]>([fallbackPerson]),[useRegex,setUseRegex]=useState(false),[caseSensitive,setCaseSensitive]=useState(false),[target,setTarget]=useState<WorldEntry['target']>('system'),[position,setPosition]=useState<WorldEntry['position']>('tail'),[depth,setDepth]=useState(4),[priority,setPriority]=useState(0)
+ const [fullContent,setFullContent]=useState(false)
+ const fullEditor=useRef<HTMLElement>(null)
+ useDialogLayer(fullEditor,()=>setFullContent(false),{
+   active:showForm&&fullContent,initialFocus:'.world-content-done',overlaySelector:'.world-content-viewport',
+ })
  const fileRef=useRef<HTMLInputElement>(null)
  const entriesRef=useRef(entries)
  useLayoutEffect(()=>{entriesRef.current=entries},[entries])
@@ -45,7 +52,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  useLayoutEffect(()=>searchOpen&&!showForm?pushBackHandler(()=>{closeSearch();return true}):undefined,[searchOpen,showForm])
  const openNew=()=>{clear();setBoundCharacters([currentPerson]);setShowForm(true)}
  const closeForm=()=>{clear()}
- const clear=()=>{setShowForm(false);setEditing(null);setTitle('');setKeywords('');setContent('');setAlways(false);setEnabled(true);setBoundCharacters([fallbackPerson]);setUseRegex(false);setCaseSensitive(false);setTarget('system');setPosition('tail');setDepth(4);setPriority(0)}
+ const clear=()=>{setFullContent(false);setShowForm(false);setEditing(null);setTitle('');setKeywords('');setContent('');setAlways(false);setEnabled(true);setBoundCharacters([fallbackPerson]);setUseRegex(false);setCaseSensitive(false);setTarget('system');setPosition('tail');setDepth(4);setPriority(0)}
  useEffect(()=>showForm?pushBackHandler(()=>{clear();return true}):undefined,[showForm])
  const save=()=>{if(!title.trim()||!content.trim())return;const entryId=editing||crypto.randomUUID();const previous=editing?entries.find(e=>e.id===editing):undefined;const entry:WorldEntry={...(previous?normalize(previous,fallbackPerson,people):defaults(entryId)),id:entryId,title:title.trim(),keywords:keywords.trim(),content:content.trim(),always,enabled,boundCharacters,useRegex,caseSensitive,target,position,depth,priority};onChange(editing?entries.map(e=>e.id===editing?entry:e):[entry,...entries]);clear()}
  const edit=(e:WorldEntry)=>{setShowForm(true);const x=normalize(e,fallbackPerson,people);setEditing(e.id);setTitle(x.title);setKeywords(x.keywords);setContent(x.content);setAlways(x.always);setEnabled(x.enabled);setBoundCharacters(x.boundCharacters);setUseRegex(x.useRegex);setCaseSensitive(x.caseSensitive);setTarget(x.target);setPosition(x.position);setDepth(x.depth);setPriority(x.priority)}
@@ -93,31 +100,120 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
        onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeSearch()}}}/>
      <button type="button" className="worldbook-search-dismiss" aria-label="清空并收起世界书搜索" title="清空并收起" onClick={closeSearch}><IconClose size={15}/></button>
    </div>}
-   <section className="worldbook-list">
+   <section className="worldbook-list worldbook-catalog">
      <h4>已添加的条目<small>{searchText?`${visible.length} / ${entries.length}`:entries.length}</small></h4>
      {!visible.length&&<p className="worldbook-empty" role="status">{searchText?'没有匹配的条目。':'还没有条目。'}</p>}
      {visible.map(e=>{
-       const bound=e.boundCharacters.includes(currentPerson)
-       const currentBinding=bound?'已关联':'未关联'
-       return <article className={'world-entry'+(openId===e.id?' open':'')} key={e.id}>
-         <div className="world-entry-heading">
-           <button type="button" className="world-entry-toggle" aria-expanded={openId===e.id} title={e.title} onClick={()=>setOpenId(openId===e.id?null:e.id)}>
-             <b>{e.title}</b>
-             {viewedPerson&&<small className="world-entry-current-binding" data-bound={bound} title={label(currentPerson)+' · '+currentBinding}>{currentBinding}</small>}
-             <span className="world-entry-caret" aria-hidden="true">{openId===e.id?<IconChevronDown size={13}/>:<IconChevronRight size={13}/>}</span>
+       const expanded=openId===e.id
+       const targetLabel=({system:'系统提示词',user:'用户消息',assistant:'助手消息'})[e.target]
+       const positionLabel=({top:'顶部',tail:'尾部',depth:'深度 '+e.depth})[e.position]
+       const keywordLabel=e.keywords||'未设置关键词'
+       return <article className="worldbook-entry-card" key={e.id}>
+         <div className="worldbook-card-head">
+           <button type="button" className="worldbook-card-title" aria-expanded={expanded} title={e.title}
+             onClick={()=>setOpenId(expanded?null:e.id)}>
+             <IconBook size={16}/><b>{e.title}</b>{e.always&&<small>常驻</small>}
            </button>
-           <input type="checkbox" className="tray-switch world-entry-switch" checked={e.enabled} aria-label={e.enabled?'停用这条世界书':'启用这条世界书'}
-             onChange={v=>onChange(entriesRef.current.map(x=>x.id===e.id?{...x,enabled:v.target.checked}:x))}/>
+           <input type="checkbox" checked={e.enabled} aria-label={e.enabled?'停用「'+e.title+'」':'启用「'+e.title+'」'}
+             onChange={event=>onChange(entriesRef.current.map(x=>x.id===e.id?{...x,enabled:event.target.checked}:x))}/>
          </div>
-         {openId===e.id&&<>
-           <small>{e.always?'常驻激活':'关键词：'+(e.keywords||'未设置')}</small>
+         <button type="button" className="worldbook-card-preview" aria-expanded={expanded}
+           aria-label={(expanded?'收起详情：':'展开详情：')+e.title} onClick={()=>setOpenId(expanded?null:e.id)}>
+           <span className="worldbook-card-meta" title={expanded?undefined:keywordLabel}>
+             <span>{keywordLabel}</span><span>优先级 {e.priority}</span><span>扫描 {e.scanDepth}</span>
+             <span>{targetLabel} · {positionLabel}</span>
+           </span>
+           {expanded?<IconChevronDown size={14}/>:<IconChevronRight size={14}/>}
+         </button>
+         {expanded&&<div className="worldbook-card-detail">
+           {e.keywords&&<small>关键词：{e.keywords}</small>}
            <p>{e.content}</p>
-           <div className="world-entry-meta"><span>{({system:'系统提示词',user:'用户消息',assistant:'助手消息'})[e.target]}</span><span>{({top:'顶部',tail:'尾部',depth:'按深度插入'})[e.position]}{e.position==='depth'?' · '+e.depth:''}</span><span>优先级 {e.priority}</span></div>
-           <div className="world-entry-bindings"><small>绑定角色</small><span>{e.boundCharacters.map(label).join('、')||'未绑定（到聊天里再选）'}</span></div>
-           <div className="world-actions"><button type="button" onClick={()=>edit(e)}>编辑</button><button type="button" onClick={()=>void remove(e.id)}>删除</button></div>
-         </>}
+           {!!e.boundCharacters.length&&<small>绑定角色：{e.boundCharacters.map(label).join('、')}</small>}
+         </div>}
+         <div className="world-actions worldbook-card-actions">
+           <button type="button" aria-label={'编辑「'+e.title+'」'} onClick={()=>edit(e)}>编辑</button>
+           <button type="button" aria-label={'复制「'+e.title+'」'} title="复制为停用条目" onClick={()=>{
+             const current=entriesRef.current
+             const original=current.find(entry=>entry.id===e.id)
+             if(!original)return
+             const copy={...normalize(original,fallbackPerson,people),id:crypto.randomUUID(),title:e.title+'（副本）',enabled:false}
+             const at=current.findIndex(entry=>entry.id===e.id)+1
+             const next=[...current.slice(0,at),copy,...current.slice(at)]
+             entriesRef.current=next
+             onChange(next)
+           }}>复制</button>
+           <button type="button" aria-label={'删除「'+e.title+'」'} onClick={()=>void remove(e.id)}>删除</button>
+         </div>
        </article>
      })}
    </section>
- </div><div className="worldbook-form-page" hidden={!showForm}><div className="worldbook-form-head"><button type="button" className="worldbook-back" aria-label="关闭表单" onClick={closeForm}>×</button><b>{editing?'编辑条目':'新增世界书'}</b></div><section className="world-editor"><div className="world-editor-grid"><div className="world-editor-main"><label>条目名称<input value={title} onChange={e=>setTitle(e.target.value)} placeholder="条目名称"/></label><div className="world-trigger-setting"><b>什么时候使用</b><SoftSelect ariaLabel="触发方式" value={always?'always':'keyword'} onChange={v=>setAlways(v==='always')} options={[{value:'always',label:'常驻'},{value:'keyword',label:'关键词'}]}/><small>{always?'每次聊天都会带上这条设定。':'聊天提到关键词时，才带上这条设定。'}</small></div>{!always&&<><label>关键词<div className="world-keyword-row"><input value={keywords} onChange={e=>setKeywords(e.target.value)} placeholder="例如：雾潮、灯塔"/><button type="button" onClick={()=>setKeywords(v=>v.trim()?(v.trim().endsWith(',')?v:v+', '):'')}><IconPlus size={14}/></button></div><small>逗号分隔；留空不会触发。</small></label><details className="world-match-options"><summary>关键词高级选项</summary><div className="world-inline-toggles"><label><input type="checkbox" checked={useRegex} onChange={e=>setUseRegex(e.target.checked)}/>使用正则</label><label><input type="checkbox" checked={caseSensitive} onChange={e=>setCaseSensitive(e.target.checked)}/>区分大小写</label></div></details></>}<label className="world-content-label">内容<textarea value={content} onChange={e=>setContent(e.target.value)} placeholder="写下世界设定……" rows={6}/></label></div><div className="world-editor-side"><label className="world-switch-row"><span><b>启用条目</b><small>关闭后不会注入</small></span><input type="checkbox" checked={enabled} onChange={e=>setEnabled(e.target.checked)}/></label><details className="settings-form-details"><summary>高级注入设置</summary><label>注入目标<SoftSelect ariaLabel="注入目标" value={target} onChange={v=>setTarget(v as WorldEntry['target'])} options={[{value:'system',label:'系统提示词'},{value:'user',label:'用户消息'},{value:'assistant',label:'助手消息'}]}/><small>{target==='system'?'作为给模型的背景说明，通常选这个。':target==='user'?'以用户消息的形式发给模型，不会显示为你的聊天气泡。':'以助手消息的形式发给模型，不会显示为真实回复。'}</small></label><label>注入位置<SoftSelect ariaLabel="注入位置" value={position} onChange={v=>setPosition(v as WorldEntry['position'])} options={[{value:'top',label:'顶部'},{value:'tail',label:'尾部'},{value:'depth',label:'按深度插入'}]}/><small>{target==='assistant'?'助手消息会插在当前用户消息之前，位置选项对它不生效。':position==='depth'?'按最近消息往前数，放入对应位置。':target==='system'?'控制世界书内容在系统说明中的先后。':position==='top'?'放在本次用户消息内容之前。':'放在本次用户消息内容之后。'}</small></label>{position==='depth'&&<label>插入深度<NumberField min={0} max={100} value={depth} onChange={setDepth}/><small>0 表示靠近最新消息，数值越大越靠前。</small></label>}<label>优先级<NumberField min={-100} max={100} value={priority} onChange={setPriority}/><small>数字越大越靠前，默认为 0。</small></label></details></div></div><div className="world-bound-roles"><b>绑定角色</b><small>通用条目对全部助手生效；不绑定时在聊天中选择。</small><SoftSelect ariaLabel="绑定角色" value={people.length>0&&boundCharacters.length===people.length&&people.every(p=>boundCharacters.includes(p))?'all':boundCharacters.length===0?'none':boundCharacters.length===1?boundCharacters[0]:'multi'} onChange={v=>{if(v==='all')setBoundCharacters([...people]);else if(v==='none')setBoundCharacters([]);else if(v!=='multi')setBoundCharacters([v])}} options={[{value:'all',label:'通用（全部助手）'},{value:'none',label:'不绑定（到聊天里再选）'},...(boundCharacters.length>1&&!(people.length>0&&boundCharacters.length===people.length&&people.every(p=>boundCharacters.includes(p)))?[{value:'multi',label:'当前：'+boundCharacters.map(label).join('、')}]:[]),...[...new Set([...people,...boundCharacters])].map(p=>({value:p,label:label(p)}))]}/></div><div className="world-actions world-save-actions"><button type="button" disabled={!title.trim()||!content.trim()} onClick={save}>保存条目</button>{editing&&<button type="button" onClick={clear}>取消</button>}</div></section></div></div>
+ </div>
+ <div className="worldbook-form-page" hidden={!showForm}>
+   <div className="worldbook-form-head">
+     <button type="button" className="worldbook-back" aria-label="关闭表单" onClick={closeForm}>×</button><b>{editing?'编辑条目':'新增世界书'}</b>
+   </div>
+   <section className="world-editor">
+     <div className="world-editor-grid">
+       <div className="world-editor-main">
+         <label>条目名称<input value={title} onChange={event=>setTitle(event.target.value)} placeholder="条目名称"/></label>
+         <div className="world-trigger-choices" role="group" aria-label="触发方式">
+           <label>常驻<input type="checkbox" checked={always} onChange={event=>setAlways(event.target.checked)}/></label>
+           <label>关键词<input type="checkbox" checked={!always} onChange={event=>setAlways(!event.target.checked)}/></label>
+         </div>
+         {!always&&<>
+           <label>关键词<div className="world-keyword-row">
+             <input value={keywords} onChange={event=>setKeywords(event.target.value)} placeholder="例如：雾潮、灯塔"/>
+             <button type="button" aria-label="追加关键词分隔符" onClick={()=>setKeywords(v=>v.trim()?(v.trim().endsWith(',')?v:v+', '):'')}><IconPlus size={14}/></button>
+           </div><small>逗号分隔；留空不会触发。</small></label>
+           <details className="world-match-options"><summary>关键词高级选项</summary>
+             <div className="world-inline-toggles">
+               <label><input type="checkbox" checked={useRegex} onChange={event=>setUseRegex(event.target.checked)}/>使用正则</label>
+               <label><input type="checkbox" checked={caseSensitive} onChange={event=>setCaseSensitive(event.target.checked)}/>区分大小写</label>
+             </div>
+           </details>
+         </>}
+         <div className="world-content-label">
+           <div className="world-content-field-head">
+             <label htmlFor={searchId+'-content'}>内容</label>
+             <button type="button" aria-label="全屏编辑内容" title="全屏编辑内容" onClick={()=>setFullContent(true)}><IconExpand size={15}/></button>
+           </div>
+           <textarea id={searchId+'-content'} value={content} onChange={event=>setContent(event.target.value)}
+             placeholder="写下世界设定……" rows={6}/>
+         </div>
+       </div>
+       <div className="world-editor-side">
+         <label className="world-switch-row"><b>启用条目</b><input type="checkbox" checked={enabled} onChange={event=>setEnabled(event.target.checked)}/></label>
+         <fieldset className="world-injection-fields">
+           <legend>高级注入设置</legend>
+           <label>注入目标<SoftSelect ariaLabel="注入目标" value={target} onChange={v=>setTarget(v as WorldEntry['target'])}
+             options={[{value:'system',label:'系统提示词'},{value:'user',label:'用户消息'},{value:'assistant',label:'助手消息'}]}/>
+           </label>
+           <label>注入位置<SoftSelect ariaLabel="注入位置" value={position} onChange={v=>setPosition(v as WorldEntry['position'])}
+             options={[{value:'top',label:'顶部'},{value:'tail',label:'尾部'},{value:'depth',label:'按深度插入'}]}/>
+             {target==='assistant'&&<small>助手消息固定插在本轮用户消息之前。</small>}
+           </label>
+           {position==='depth'&&<label>插入深度<NumberField min={0} max={100} value={depth} onChange={setDepth}/>
+             <small>0 最靠近最新消息，数值越大越靠前。</small></label>}
+           <label>优先级<NumberField min={-100} max={100} value={priority} onChange={setPriority}/></label>
+         </fieldset>
+       </div>
+     </div>
+     <div className="world-bound-roles"><b>绑定角色</b><small>通用条目对全部助手生效；不绑定时在聊天中选择。</small>
+       <SoftSelect ariaLabel="绑定角色" value={people.length>0&&boundCharacters.length===people.length&&people.every(p=>boundCharacters.includes(p))?'all':boundCharacters.length===0?'none':boundCharacters.length===1?boundCharacters[0]:'multi'}
+         onChange={v=>{if(v==='all')setBoundCharacters([...people]);else if(v==='none')setBoundCharacters([]);else if(v!=='multi')setBoundCharacters([v])}}
+         options={[{value:'all',label:'通用（全部助手）'},{value:'none',label:'不绑定（到聊天里再选）'},...(boundCharacters.length>1&&!(people.length>0&&boundCharacters.length===people.length&&people.every(p=>boundCharacters.includes(p)))?[{value:'multi',label:'当前：'+boundCharacters.map(label).join('、')}]:[]),...[...new Set([...people,...boundCharacters])].map(p=>({value:p,label:label(p)}))]}/>
+     </div>
+     <div className="world-actions world-save-actions">
+       <button type="button" disabled={!title.trim()||!content.trim()} onClick={save}>保存条目</button>
+       {editing&&<button type="button" onClick={clear}>取消</button>}
+     </div>
+   </section>
+ </div>
+ {showForm&&fullContent&&createPortal(<div className="world-content-viewport">
+   <section className="world-content-screen" ref={fullEditor} role="dialog" aria-label="全屏编辑内容" aria-modal="true" tabIndex={-1}>
+     <header><b>编辑内容</b><button className="world-content-done" type="button" onClick={()=>setFullContent(false)}>完成</button></header>
+     <textarea aria-label="世界书正文" value={content} onChange={event=>setContent(event.target.value)} placeholder="写下世界设定……"/>
+   </section>
+ </div>,document.body)}
+ </div>
 }
