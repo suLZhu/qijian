@@ -1,0 +1,87 @@
+<!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import '/src/App.css'
+import React,{useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+const q=s=>document.querySelector(s), main=()=>q('.qj-chat-scroll'), latest=()=>[...document.querySelectorAll('.qj-message')].at(-1)
+const rect=e=>e.getBoundingClientRect(), gap=()=>main().scrollHeight-main().clientHeight-main().scrollTop
+const assert=(ok,why)=>{if(!ok)throw Error(why)}
+async function until(probe,why){for(let i=0;i<75;i++){if(probe())return;await new Promise(r=>setTimeout(r,40))}throw Error(typeof why==='function'?why():why)}
+const tap=async selector=>{await until(()=>q(selector),'找不到 '+selector);q(selector).click()}
+const item=(i,content='聊天内容，需要确认打开面板后仍能看到最后一条。'.repeat(6))=>({id:'m'+i,role:i%2?'assistant':'user',content:'第'+i+'条：'+content})
+const one=Array.from({length:65},(_,i)=>item(i)),two=Array.from({length:18},(_,i)=>item(100+i))
+const root=createRoot(q('#app'))
+let update, setDraft
+function Demo(){
+ const [messages,change]=useState(one),[draft,draftChange]=useState('')
+ update=change;setDraft=draftChange
+ return React.createElement(AppLayout,{
+  assistants:[{id:'a',name:'助手'}],person:'a',conversations:{a:[{id:'first',title:'第一个会话',messages},{id:'second',title:'另一个会话',messages:two}]},activeIds:{a:'first'},
+  draft,onDraftChange:draftChange,onSend:async text=>{change(old=>[...old,item(80,text)]);draftChange('');return 'ok'}
+ })
+}
+try{
+ root.render(React.createElement(Demo))
+ await tap('.qj-home-chat-entry')
+ await until(()=>gap()<=2&&latest()?.textContent.includes('第64条'),'进入会话没有默认定位最新')
+ const normalHeight=main().clientHeight
+ await tap('[aria-label="表情"]')
+ await until(()=>q('.qj-emoji-tray')&&gap()<=2,'打开表情时没有跟随末尾')
+ const panel=q('.qj-emoji-tray')
+ assert(main().clientHeight<normalHeight&&rect(latest()).bottom<=rect(panel).top+.5,'打开表情仍遮挡最新消息')
+ const emojiBody=q('.emoji-picker-body')
+ assert(emojiBody.scrollHeight>emojiBody.clientHeight&&getComputedStyle(emojiBody).overflowY==='auto','表情列表不可独立滚动')
+ await tap('.emoji-picker-grid button')
+ await until(()=>q('.qj-compose-input').value.length>0,'选择表情未插入输入框')
+ await tap('[aria-label="关闭表情"]')
+ await until(()=>!q('.qj-emoji-tray')&&gap()<=2,'关闭表情后没有保持底部')
+
+ document.documentElement.dataset.keyboard='open'
+ document.documentElement.dataset.keyboardNative='open'
+ document.documentElement.style.setProperty('--app-keyboard-height','160px')
+ await until(()=>rect(q('.qj-composer')).bottom<=innerHeight-160+1&&gap()<=2,()=> '原生键盘未避让 '+JSON.stringify([rect(q('.qj-composer')).bottom,gap(),innerHeight,rect(q('.qj-preview')).top,rect(q('.qj-preview')).height,getComputedStyle(q('.qj-preview')).maxBlockSize,main().scrollTop,main().clientHeight]))
+ delete document.documentElement.dataset.keyboardNative
+ document.documentElement.style.setProperty('--app-visual-height',(innerHeight-130)+'px')
+ await until(()=>rect(q('.qj-composer')).bottom<=innerHeight-130+1&&gap()<=2,'浏览器键盘打开时未跟随')
+ delete document.documentElement.dataset.keyboard
+ document.documentElement.style.removeProperty('--app-keyboard-height')
+ document.documentElement.style.removeProperty('--app-visual-height')
+ setDraft('多行草稿\n'.repeat(12))
+ await until(()=>q('.qj-compose-input').value.includes('多行草稿')&&gap()<=2,'输入框增高时没有跟随')
+ await tap('[aria-label="发送"]')
+ await until(()=>latest().textContent.includes('第80条')&&gap()<=2,'发送后未回到最新')
+ update(old=>[...old,item(81,'短的流式回复')])
+ await until(()=>latest().textContent.includes('第81条')&&gap()<=2,'收到回复后未跟随')
+ update(old=>[...old.slice(0,-1),item(81,'流式增长中'.repeat(180))])
+ await until(()=>latest().textContent.includes('流式增长中')&&gap()<=2,'回复内容增长时未跟随')
+ const picture='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="180"><rect width="240" height="180" fill="blue"/></svg>')
+ const attach={...item(82,'图片测试'),attachments:[{name:'后加载图片',type:'image/svg+xml',size:90,dataUrl:picture}]}
+ update(old=>[...old,attach])
+ await until(()=>q('.qj-message-attachment img')?.naturalHeight===180&&gap()<=2,'图片解码撑高后未跟随')
+
+ main().scrollTop=230
+ await until(()=>q('.qj-latest-row button'),'向上翻时未进入阅读模式')
+ const left=main().scrollTop, first=main().querySelector('.qj-message').textContent
+ update(old=>[...old,item(83,'不能把正在翻历史的用户拉走')])
+ await until(()=>latest().textContent.includes('第83条'),'新消息未添加')
+ assert(Math.abs(main().scrollTop-left)<=2&&main().querySelector('.qj-message').textContent===first,'跟丢历史位置或删掉最早展示的气泡')
+ await tap('[aria-label="表情"]')
+ await until(()=>q('.qj-emoji-tray'),'翻历史时表情面板未打开')
+ assert(Math.abs(main().scrollTop-left)<=2,'翻历史时打开表情抢走位置')
+ await tap('[aria-label="关闭表情"]')
+ await tap('.qj-latest-row button')
+ await until(()=>gap()<=2&&!q('.qj-latest-row'),'回到最新没有恢复跟随')
+ main().scrollTop=0
+ await until(()=>q('.qj-latest-row button'),'切换前未脱离底部')
+ const anchor=main().querySelector('.qj-message'), anchorTop=rect(anchor).top
+ await tap('.qj-history-more')
+ await until(()=>!q('.qj-history-more')&&Math.abs(rect(anchor).top-anchorTop)<=2,'加载更早消息时没有保留阅读位置')
+ await tap('[aria-label="打开侧边栏"]')
+ const target=[...document.querySelectorAll('.qj-drawer-conv')].find(e=>e.textContent.includes('另一个会话'))
+ assert(target,'在侧栏找不到另一会话')
+ target.click()
+ await until(()=>latest()?.textContent.includes('第117条')&&gap()<=2&&!q('.qj-latest-row'),'切换会话没有从底部打开')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+</script></body></html>

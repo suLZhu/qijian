@@ -59,3 +59,13 @@
 }
 .qj-turn-tokens dt{min-inline-size:0;overflow-wrap:anywhere}
 .qj-turn-tokens dd{margin:0;flex:none;color:var(--text-primary);font-variant-numeric:tabular-nums}
+
+/* The emoji panel shares space with the thread and composer instead of covering bubbles. */
+.qj-tool-tray.qj-emoji-tray{
+  position:relative;inset:auto;z-index:auto;flex:none;
+  margin-inline:var(--qj-pad-left) var(--qj-pad-right);margin-block-end:var(--space-1);
+  max-block-size:min(40%,calc(var(--ui-row-height) * 6));
+  display:flex;flex-direction:column;overflow:hidden
+}
+.qj-emoji-tray .emoji-picker-head{flex:none}
+.qj-emoji-tray .emoji-picker-body{overflow:auto;overscroll-behavior:contain}

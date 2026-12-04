@@ -5,6 +5,9 @@
   background:var(--wallpaper,var(--bg-page)) center/cover no-repeat;color:var(--qj-ink);
   font:var(--type-button)/var(--ui-copy-line) var(--font-family,system-ui,-apple-system,"Noto Sans SC",sans-serif);
 }
+/* The current chat shell must use the same IME measurements as the dialogs. */
+html[data-keyboard="open"] .qj-preview-chat{max-block-size:var(--app-visual-height,100dvh)}
+html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(100dvh - var(--app-keyboard-height,0px)))}
 .qj-preview,.qj-preview .assistant-theme-scope{
   --qj-ink:var(--text-primary);--qj-muted:var(--text-secondary);--qj-line:var(--border-color);
   --qj-accent:var(--accent-color);--qj-soft:var(--bg-subtle);
@@ -241,7 +244,7 @@
 
 
 
-.qj-chat { overflow-anchor: none; }
+.qj-chat-scroll { overflow-anchor: none; }
 .qj-chat .qj-history-more{align-self:center;min-block-size:var(--ui-control-height);padding-inline:var(--space-2);border:0;border-radius:var(--radius-control);background:var(--transparent);color:var(--qj-muted);font-size:var(--type-caption)}
 
 .qj-generation-status{align-self:flex-start;display:inline-flex;align-items:center;gap:var(--space-1);padding:var(--space-1) var(--space-2);border-radius:var(--radius-control);background:var(--qj-soft);color:var(--qj-ink);font-size:var(--type-meta)}
@@ -251,6 +254,12 @@
 
 .qj-chat-scroll { scrollbar-width: none; }
 .qj-chat-scroll::-webkit-scrollbar { display: none; }
+.qj-latest-row{display:flex;flex:none;justify-content:flex-end;padding:var(--space-1) var(--qj-pad-right)}
+.qj-latest-row button{
+  display:inline-flex;align-items:center;gap:var(--space-1);min-block-size:var(--ui-control-height);padding-inline:var(--space-2);
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-pill);
+  background:var(--bg-surface);color:var(--text-secondary);font-size:var(--type-caption)
+}
 
 
 .qj-message-meta{margin-block-end:calc(var(--space-1) / 2);color:var(--qj-muted);font-size:var(--type-meta)}

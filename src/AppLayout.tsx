@@ -15,7 +15,7 @@ import { LEGACY_ASSISTANTS, migrateLocalStorage } from './assistantIdentity'
 import './AppLayout.css'
 import './ChatQuickPanels.css'
 import './SettingsForm.css'
-import { IconBook, IconMore, IconPlug, IconBack, IconChevronRight, IconClose, IconHome, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconList, IconRefresh, IconMusic, IconShare, IconTranslate, IconSwitch } from './icons'
+import { IconBook, IconMore, IconPlug, IconBack, IconChevronRight, IconArrowDown, IconClose, IconHome, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconList, IconRefresh, IconMusic, IconShare, IconTranslate, IconSwitch } from './icons'
 import { settingGroups, settingTabs, assistantSettingTabs } from './layout/sections'
 import { confirmDialog } from './uiDialog'
 import { SoftSelect } from './SoftSelect'
@@ -272,7 +272,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   },[emojiOpen])
 
   const composeRef=useRef<HTMLTextAreaElement>(null)
-  useEffect(()=>{setVoiceScope(null);setEmojiOpen(false);setToolsOpen(false);setTokensOpen(false)},[person,view,data.activeIds[person]])
   const [pendingEdit,setPendingEdit]=useState<{scope:string;text:string}|null>(null)
   const [bindingPanel,setBindingPanel]=useState<'world'|'mcp'|null>(null)
   useEffect(() => {
@@ -296,7 +295,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setView('settings');setSection('供应商与订阅');setSubsection('')
     setDrawer(false);setToolsOpen(false);setModelOpen(false);setBindingPanel(null)
   },[props.openSubscriptionSignal])
-  const scope=JSON.stringify([person,data.activeIds[person]||''])
+  const [conversation, setConversation] = useState<{assistantId:string;id:string}|null>(null)
+  const availableConversations = data.conversations[person] || []
+  const chosenId=conversation?.assistantId===person?conversation.id:''
+  const activeConversationId=(props.onConversationChange&&data.activeIds[person])||chosenId||data.activeIds[person]
+  const activeConversation=availableConversations.find(c=>!c.archived&&c.id===activeConversationId)||availableConversations.find(c=>!c.archived)
+  const scope=JSON.stringify([person,activeConversation?.id||''])
+  useEffect(()=>{setVoiceScope(null);setEmojiOpen(false);setToolsOpen(false);setTokensOpen(false)},[scope,view])
   const speechAbort=useRef<AbortController|null>(null)
   const speechPlayer=useRef<HTMLAudioElement|null>(null)
   const speechUrl=useRef('')
@@ -386,11 +391,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     }catch(error){setAttachmentError(error instanceof Error?error.message:'附件读取失败')}
     finally{setReadingFiles(false);if(imagePicker.current)imagePicker.current.value='';if(filePicker.current)filePicker.current.value='';if(cameraPicker.current)cameraPicker.current.value=''}
   }
-  const [conversation, setConversation] = useState<{assistantId:string;id:string}|null>(null)
-  const availableConversations = data.conversations[person] || []
-  const chosenId=conversation?.assistantId===person?conversation.id:''
-  const activeConversationId=(props.onConversationChange&&data.activeIds[person])||chosenId||data.activeIds[person]
-  const activeConversation=availableConversations.find(c=>!c.archived&&c.id===activeConversationId)||availableConversations.find(c=>!c.archived)
   const actualMessages = props.messages || activeConversation?.messages || stored<Record<string,MessageView[]>>('ai-home.messages', {})[activeConversation?.id || ''] || []
   const draft = props.draft ?? ''
   useLayoutEffect(()=>{
@@ -408,7 +408,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     }
     fit()
     const observer=new MutationObserver(fit)
-    observer.observe(document.documentElement,{attributes:true,attributeFilter:['style','data-keyboard']})
+    observer.observe(document.documentElement,{attributes:true,attributeFilter:['style','data-keyboard','data-keyboard-native']})
     window.addEventListener('resize',fit);window.visualViewport?.addEventListener('resize',fit)
     return ()=>{observer.disconnect();window.removeEventListener('resize',fit);window.visualViewport?.removeEventListener('resize',fit);shell.style.removeProperty('--chat-composer-height')}
   },[draft,scope,view,selection?.scope,voiceScope,props.appearanceStyle,props.assistantAppearanceStyle])
@@ -422,9 +422,14 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const mainRef = useRef<HTMLElement>(null)
   const chatRef = useRef<HTMLDivElement>(null)
   const followLatest = useRef(true)
+  const lastScroll = useRef({top:0,viewport:0,height:0})
+  const [readingHistory,setReadingHistory]=useState<{scope:string;count:number}|null>(null)
+  const readingThisHistory=readingHistory?.scope===scope?readingHistory:null
   const prependPosition = useRef<{ scope: string; height: number; top: number } | null>(null)
   const [historyWindow, setHistoryWindow] = useState({ scope: '', limit: 40 })
-  const historyLimit = historyWindow.scope === scope ? historyWindow.limit : 40
+  const baseHistoryLimit = historyWindow.scope === scope ? historyWindow.limit : 40
+  // Keep the visible history window stable if a new message arrives while reading older ones.
+  const historyLimit = baseHistoryLimit + (readingThisHistory ? Math.max(0,actualMessages.length-readingThisHistory.count) : 0)
   const display = useChatDisplay()
   const stage = props.generationStage
   const showGeneration = props.sending && stage !== 'streaming'
@@ -436,8 +441,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     const main = mainRef.current
     if (!main) return
     followLatest.current = false
+    setReadingHistory(current=>current?.scope===scope?current:{scope,count:actualMessages.length})
     prependPosition.current = { scope, height: main.scrollHeight, top: main.scrollTop }
-    setHistoryWindow({ scope, limit: historyLimit + 40 })
+    setHistoryWindow({ scope, limit: baseHistoryLimit + 40 })
   }
 
   const settingsScrollRef = useRef(0)
@@ -454,27 +460,42 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     }
     previousNav.current = {view, section,toolsPage}
   }, [view, section,toolsPage])
-  useLayoutEffect(() => {
-    if (view !== 'chat' || !mainRef.current || !chatRef.current) return
-    const main = mainRef.current
-    followLatest.current = true
-    prependPosition.current = null
-    const scrollToLatest = () => {
-      if (followLatest.current) main.scrollTop = main.scrollHeight
-    }
-    scrollToLatest()
-    const observer = new ResizeObserver(scrollToLatest)
-    observer.observe(chatRef.current)
-    return () => observer.disconnect()
-  }, [scope, view])
+  function scrollToChatEnd(main:HTMLElement) {
+    main.scrollTop=main.scrollHeight
+    lastScroll.current={top:main.scrollTop,viewport:main.clientHeight,height:main.scrollHeight}
+  }
+
+  function jumpToLatest() {
+    followLatest.current=true
+    setReadingHistory(null)
+    if(mainRef.current)scrollToChatEnd(mainRef.current)
+  }
 
   useLayoutEffect(() => {
-    const anchor = prependPosition.current
-    const main = mainRef.current
-    if (!anchor || !main || anchor.scope !== scope) return
-    prependPosition.current = null
-    main.scrollTop = anchor.top + main.scrollHeight - anchor.height
-  }, [historyLimit, scope])
+    const main=mainRef.current, content=chatRef.current
+    if(view!=='chat'||!main||!content)return
+    followLatest.current=true
+    setReadingHistory(null)
+    prependPosition.current=null
+    scrollToChatEnd(main)
+    // Content can grow asynchronously; composer, keyboard and panels can instead shrink the viewport.
+    const observer=new ResizeObserver(()=>{
+      if(followLatest.current)scrollToChatEnd(main)
+    })
+    observer.observe(content)
+    observer.observe(main)
+    return ()=>observer.disconnect()
+  }, [scope,view])
+
+  useLayoutEffect(() => {
+    const anchor=prependPosition.current, main=mainRef.current
+    if(view!=='chat'||!main)return
+    if(anchor?.scope===scope){
+      prependPosition.current=null
+      main.scrollTop=anchor.top+main.scrollHeight-anchor.height
+      lastScroll.current={top:main.scrollTop,viewport:main.clientHeight,height:main.scrollHeight}
+    }else if(followLatest.current)scrollToChatEnd(main)
+  }, [actualMessages.length,historyLimit,scope,view])
 
   function openSection(name: string) {
     if (view === 'settings' && !section) settingsScrollRef.current = mainRef.current?.scrollTop || 0
@@ -585,7 +606,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     ...props.assistantAppearanceStyle,
     '--assistant-wallpaper': props.chatBackgroundUrl ? `url(${assetUrl(props.chatBackgroundUrl)})` : undefined,
   } as CSSProperties
-  return <div className="qj-preview" style={props.appearanceStyle}>
+  return <div className={'qj-preview'+(view==='chat'?' qj-preview-chat':'')} style={props.appearanceStyle}>
     <header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':'')} style={view==='chat'?{...activeChatStyle,...moodColors}:undefined}>
       {(view === 'chat' || view === 'home') ? <button ref={drawerOpener} className="qj-icon" aria-label="打开侧边栏" aria-expanded={drawer} onClick={() => {setConversationMenu(null);setRename(null);setDrawer(true)}}><IconMenu size={18}/></button> :
        <button className="qj-icon" aria-label="返回" onClick={() => { handleBack() }}><IconBack size={18}/></button>}
@@ -613,7 +634,19 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     <main className={view === 'chat' ? 'qj-main qj-chat-scroll assistant-theme-scope' : 'qj-main'} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} onScroll={event => {
       if (view !== 'chat') return
       const main = event.currentTarget
-      followLatest.current = main.scrollHeight - main.clientHeight - main.scrollTop < 48
+      const previous=lastScroll.current
+      const viewport=main.clientHeight,height=main.scrollHeight,top=main.scrollTop
+      // Layout changes can clamp scrollTop and fire scroll before ResizeObserver runs.
+      // They must not be mistaken for the user scrolling away from the bottom.
+      if(followLatest.current&&(previous.viewport!==viewport||previous.height!==height)){
+        scrollToChatEnd(main);return
+      }
+      lastScroll.current={top,viewport,height}
+      if(top===previous.top)return
+      const nearEnd=height-viewport-top<Math.min(48,viewport/4)
+      if(nearEnd===followLatest.current)return
+      followLatest.current=nearEnd
+      setReadingHistory(nearEnd?null:{scope,count:actualMessages.length})
     }}>
       {view === 'home' && <div className="qj-home">
         <div className="qj-home-hero"><strong>{clock.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})}</strong><span>{clock.toLocaleDateString('zh-CN',{weekday:'long',month:'long',day:'numeric'})}</span><p>{clock.getHours()<6?'夜深了':clock.getHours()<12?'早上好':clock.getHours()<18?'下午好':'晚上好'}。欢迎回家。</p></div>
@@ -721,6 +754,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       onSend={file=>props.onSendVoice!(person,activeConversation.id,file,'')}
       onTranscribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}
       onUse={text=>{props.onDraftChange?.([draft,text].filter(Boolean).join('\n'));setVoiceScope(null);requestAnimationFrame(()=>composeRef.current?.focus())}}/>}
+    {view==='chat'&&readingThisHistory&&<div className="qj-latest-row assistant-theme-scope" style={activeChatStyle}><button type="button" onClick={jumpToLatest}><IconArrowDown size={13}/>回到最新</button></div>}
+    {view==='chat'&&emojiOpen&&selection?.scope!==scope&&voiceScope!==scope&&<div ref={emojiTray} className="qj-tool-tray qj-emoji-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="选择表情"><EmojiPicker onClose={()=>setEmojiOpen(false)} onEmoji={emoji=>{const field=composeRef.current,start=field?.selectionStart??draft.length,end=field?.selectionEnd??start;props.onDraftChange?.(draft.slice(0,start)+emoji+draft.slice(end));requestAnimationFrame(()=>{field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>{const type=url.startsWith('data:image/')?(url.slice(5,url.indexOf(';'))||'image/webp'):/\.png(?:\?|$)/i.test(url)?'image/png':/\.jpe?g(?:\?|$)/i.test(url)?'image/jpeg':/\.gif(?:\?|$)/i.test(url)?'image/gif':'image/webp';setAttachments(old=>[...old,{name:'图片表情',type,size:Math.max(1,Math.round(url.length*.75)),dataUrl:url,preview:url}].slice(0,8));setEmojiOpen(false)}}/></div>}
     {view === 'chat' && selection?.scope!==scope && voiceScope!==scope && <div className="qj-composer assistant-theme-scope" style={activeChatStyle}><div className="qj-compose-box">
       <textarea ref={composeRef} className="qj-compose-input" value={draft} onChange={e=>props.onDraftChange?.(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void submit()}}} placeholder="输入消息…" rows={1} aria-label="输入消息"/>
       <div className="qj-compose-actions">
@@ -746,7 +781,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       onConnected={()=>phoneCalls.change(call.id,'connected')} onStopped={message=>phoneCalls.fail(call.id,message)}
       onTurn={(file,signal)=>props.onVoiceTurn!(call.assistantId,call.conversationId,file,signal)}/>)(phoneCalls.active)}
     {!phoneCalls.active&&phoneCalls.notice&&<div className="phone-call-notice" role="status">{phoneCalls.notice}<button type="button" aria-label="关闭通话提示" onClick={phoneCalls.clearNotice}><IconClose size={14}/></button></div>}
-    {view==='chat'&&emojiOpen&&<div ref={emojiTray} className="qj-tool-tray qj-emoji-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="选择表情"><EmojiPicker onClose={()=>setEmojiOpen(false)} onEmoji={emoji=>{const field=composeRef.current,start=field?.selectionStart??draft.length,end=field?.selectionEnd??start;props.onDraftChange?.(draft.slice(0,start)+emoji+draft.slice(end));requestAnimationFrame(()=>{field?.focus();field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>{const type=url.startsWith('data:image/')?(url.slice(5,url.indexOf(';'))||'image/webp'):/\.png(?:\?|$)/i.test(url)?'image/png':/\.jpe?g(?:\?|$)/i.test(url)?'image/jpeg':/\.gif(?:\?|$)/i.test(url)?'image/gif':'image/webp';setAttachments(old=>[...old,{name:'图片表情',type,size:Math.max(1,Math.round(url.length*.75)),dataUrl:url,preview:url}].slice(0,8));setEmojiOpen(false)}}/></div>}
     {view==='chat'&&tokensOpen&&<><button type="button" className="qj-chat-scrim" aria-label="收起 Token 明细" onClick={()=>setTokensOpen(false)}/><section className="qj-tool-tray qj-turn-tokens assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="最近一轮 Token 明细">
       <header><strong>最近一轮 Token 明细</strong><button type="button" className="qj-icon" aria-label="关闭 Token 明细" onClick={()=>setTokensOpen(false)}><IconClose size={16}/></button></header>
       {!latestTurn?<p>这位助手还没有可查看的 Token 记录。</p>:<>
