@@ -413,6 +413,12 @@ body.base-ui [data-settings-surface=index] .qj-settings-folio{
   display:inline;font-size:var(--type-meta);font-weight:400;letter-spacing:.07em;font-variant-numeric:tabular-nums;color:var(--text-secondary);
 }
 body.base-ui [data-settings-surface=index] .qj-row{border:0}
+body.base-ui [data-settings-surface=index] .qj-row>small{
+  margin-block-start:var(--space-half);
+  color:var(--qj-settings-note,#76716a);
+  font-size:calc(var(--type-meta) * .96);
+  font-weight:400;line-height:1.35;
+}
 body.base-ui [data-settings-surface=index] .qj-row:focus-visible{
   outline:var(--border-width) var(--border-style) var(--qj-settings-tone);outline-offset:calc(-1 * var(--border-width));
 }
