@@ -1,0 +1,39 @@
+/* This finish is only for the default chat surface. Do not replace a chosen
+   wallpaper, assistant theme, shape, or the layout/scrolling of the chat. */
+body.base-ui .qj-preview[data-chat-stationery] {
+  --chat-paper:var(--chat-paper-surface,#fbfaf8);
+  --chat-paper-line:var(--chat-paper-edge,#e6dfd8);
+  --chat-paper-incoming:var(--chat-paper-incoming-bg,#f8f5f1);
+  --chat-paper-outgoing:var(--chat-paper-outgoing-bg,#eee9e4);
+  --chat-paper-accent:var(--chat-paper-pen,#885b3e);
+  background-color:var(--chat-paper);
+}
+body.base-ui .qj-preview[data-chat-stationery] .qj-chat {
+  background-image:url("./assets/chat-paper-corner.svg");
+  background-size:calc(var(--space-6) * 3);
+  background-repeat:no-repeat;
+  background-position:right var(--space-2) bottom var(--space-1);
+}
+body.base-ui .qj-preview[data-chat-stationery] .qj-chat-topbar {border-block-end-color:var(--chat-paper-line)}
+body.base-ui .qj-preview[data-chat-stationery] .qj-chat-date {
+  display:flex;align-items:center;justify-content:center;gap:var(--space-2);
+}
+body.base-ui .qj-preview[data-chat-stationery] .qj-chat-date::before,
+body.base-ui .qj-preview[data-chat-stationery] .qj-chat-date::after {
+  content:"";flex:0 1 var(--space-6);block-size:var(--border-width);background:var(--chat-paper-line);
+}
+body.base-ui .qj-preview[data-chat-stationery] .qj-chat:where([data-bubble="soft"],:not([data-bubble])) {
+  --bubble-ai-bg:var(--chat-paper-incoming);
+  --bubble-me-bg:var(--chat-paper-outgoing);
+}
+body.base-ui .qj-preview[data-chat-stationery] .qj-chat:where([data-bubble="soft"],:not([data-bubble])) .qj-message.from :is(.qj-ai-bubble,.qj-message-content>p) {
+  box-shadow:inset 0 0 0 var(--border-width) var(--chat-paper-line);
+}
+body.base-ui .qj-preview[data-chat-stationery] .qj-composer {background-color:var(--chat-paper)}
+body.base-ui .qj-preview[data-chat-stationery] .qj-compose-box:not(:focus-within) {border-color:var(--chat-paper-line)}
+body.base-ui .qj-preview[data-chat-stationery] .qj-compose-model {background:var(--transparent);border-color:var(--transparent)}
+body.base-ui .qj-preview[data-chat-stationery] .qj-send[aria-label="发送"] {
+  --qj-send-default-bg:var(--transparent);
+  --qj-send-default-fg:var(--chat-paper-accent);
+  --qj-send-default-border:var(--border-width) var(--border-style) var(--transparent);
+}

@@ -1,6 +1,7 @@
 <!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
 import '/src/index.css'
 import '/src/App.css'
+import '/src/base-ui.css'
 import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
@@ -12,19 +13,33 @@ const tap=async selector=>{await until(()=>q(selector),'找不到 '+selector);q(
 const item=(i,content='聊天内容，需要确认打开面板后仍能看到最后一条。'.repeat(6))=>({id:'m'+i,role:i%2?'assistant':'user',content:'第'+i+'条：'+content})
 const one=Array.from({length:65},(_,i)=>item(i)),two=Array.from({length:18},(_,i)=>item(100+i))
 const root=createRoot(q('#app'))
-let update, setDraft
+let update, setDraft, setAppearance
 function Demo(){
- const [messages,change]=useState(one),[draft,draftChange]=useState('')
- update=change;setDraft=draftChange
+ const [messages,change]=useState(one),[draft,draftChange]=useState(''),[appearance,changeAppearance]=useState({})
+ update=change;setDraft=draftChange;setAppearance=changeAppearance
  return React.createElement(AppLayout,{
-  assistants:[{id:'a',name:'助手'}],person:'a',conversations:{a:[{id:'first',title:'第一个会话',messages},{id:'second',title:'另一个会话',messages:two}]},activeIds:{a:'first'},
+  ...appearance,assistants:[{id:'a',name:'助手'}],person:'a',conversations:{a:[{id:'first',title:'第一个会话',messages},{id:'second',title:'另一个会话',messages:two}]},activeIds:{a:'first'},
   draft,onDraftChange:draftChange,onSend:async text=>{change(old=>[...old,item(old.some(row=>row.id==='m80')?84:80,text)]);draftChange('');return 'ok'}
  })
 }
 try{
+ document.body.classList.add('base-ui')
  root.render(React.createElement(Demo))
  await tap('.qj-home-chat-entry')
  await until(()=>gap()<=2&&latest()?.textContent.includes('第64条'),'进入会话没有默认定位最新')
+ const shell=q('.qj-preview'),chat=q('.qj-chat')
+ assert(shell.hasAttribute('data-chat-stationery')&&getComputedStyle(chat).backgroundImage!=='none','默认聊天未采用信纸压纹')
+ assert(getComputedStyle(shell).backgroundColor==='rgb(251, 250, 248)','默认聊天纸底颜色不正确')
+ assert(getComputedStyle(q('.qj-message.mine p')).backgroundColor==='rgb(238, 233, 228)','默认用户气泡颜色未同步')
+ setAppearance({bubbleStyle:'bare'})
+ await until(()=>getComputedStyle(q('.qj-message.mine p')).backgroundColor==='rgba(0, 0, 0, 0)','信纸气泡覆盖了无框选项')
+ setAppearance({chatBackground:'plain'})
+ await until(()=>!shell.hasAttribute('data-chat-stationery')&&getComputedStyle(chat).backgroundImage==='none','纯色背景选项仍叠加了纸纹')
+ const wallpaper='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><rect width="12" height="12" fill="red"/></svg>')
+ setAppearance({chatBackground:'image',chatBackgroundUrl:wallpaper})
+ await until(()=>!shell.hasAttribute('data-chat-stationery')&&getComputedStyle(chat).backgroundImage.includes(wallpaper),'自定义壁纸被覆盖')
+ setAppearance({})
+ await until(()=>shell.hasAttribute('data-chat-stationery')&&gap()<=2,'回到默认信纸时最新消息失去跟随')
  const normalHeight=main().clientHeight
  await tap('[aria-label="表情"]')
  await until(()=>q('.qj-emoji-tray')&&gap()<=2,'打开表情时没有跟随末尾')

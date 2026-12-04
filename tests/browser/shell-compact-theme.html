@@ -88,6 +88,7 @@ try{
   ;(await until(()=>q('.qj-home-chat-entry'),'无法返回主页')).click()
   const composer=await until(()=>q('.qj-compose-box'),'聊天未打开')
   T(css(q('.qj-chat-topbar'),'backgroundColor')==='rgb(35, 43, 71)'&&css(composer,'backgroundColor')==='rgb(35, 43, 71)','顶栏和输入框未跟随助手主题')
+  T(!shell.hasAttribute('data-chat-stationery'),'默认信纸不应覆盖独立助手主题')
   T(css(composer,'borderRadius')==='11px'&&css(q('.qj-message.mine p'),'backgroundColor')==='rgb(54, 67, 93)','圆角或气泡色被固定皮肤拦截')
   T(R(composer).width<R(shell).width&&q('.qj-chat-scroll').scrollWidth<=q('.qj-chat-scroll').clientWidth+1,'长消息或模型名导致横向溢出')
   const controls=[...composer.querySelectorAll('button')].map(R)

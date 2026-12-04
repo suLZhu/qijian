@@ -7,7 +7,7 @@ body.base-ui {
 body.base-ui .qj-preview {
   --qj-line:var(--border-color);
 }
-body.base-ui :is(.qj-preview:not(.qj-preview-home),.qj-topbar:not(.qj-home-topbar),.qj-preview:not(.qj-preview-home) .qj-bottom,.qj-page,
+body.base-ui :is(.qj-preview:not(.qj-preview-home,[data-chat-stationery]),.qj-topbar:not(.qj-home-topbar),.qj-preview:not(.qj-preview-home) .qj-bottom,.qj-page,
 .settings-screen,.settings-detail,.vendor-center,.vendor-kelivo-page,
 .vendor-kelivo-detail,.worldbook-panel,
 .tool-dashboard,.memory-panel) {
@@ -178,7 +178,7 @@ body.base-ui :is(.qj-settings-page) :is(.route-item,.world-editor,.vendor-card) 
 body.base-ui :is(.qj-settings-page) :is(.route-item) {
   border-width:var(--border-width) !important; border-style:var(--border-style) !important; border-radius:var(--ui-radius) !important; background:var(--bg-surface) !important;
 }
-body.base-ui .qj-send { --qj-send-default-bg:var(--bg-surface); --qj-send-default-fg:var(--text-primary); border:var(--border-width) var(--border-style) var(--ui-border) !important; }
+body.base-ui .qj-send { --qj-send-default-bg:var(--bg-surface); --qj-send-default-fg:var(--text-primary); border:var(--qj-send-default-border,var(--border-width) var(--border-style) var(--ui-border)) !important; }
 body.base-ui .qj-settings-page .primary {
   min-height:var(--ui-control-height) !important; border:var(--border-width) var(--border-style) var(--ui-border) !important;
   border-radius:var(--ui-radius) !important; background:var(--bg-surface) !important; color:var(--ui-ink) !important; box-shadow:none !important;
