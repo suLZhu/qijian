@@ -1,7 +1,7 @@
 /* Neutral default finish plus the shared selection/tab controls. Custom
    component art and author-selected chat wallpaper remain independent. */
 body.base-ui {
-  --ui-line:var(--border-color); --ui-ink:var(--text-primary); --ui-muted:var(--text-secondary);
+  --ui-border:var(--border-color); --ui-divider:var(--divider-color); --ui-ink:var(--text-primary); --ui-muted:var(--text-secondary);
   --ui-radius:var(--radius-control); --ui-selection:var(--accent-color);
 }
 body.base-ui .qj-preview {
@@ -21,40 +21,37 @@ body.base-ui :is(.qj-topbar,.qj-bottom,.memory-sheet-scrim,
 body.base-ui :is(.tool-dash-stats>div,.tool-dash-filters,.tool-dash-empty,
 .tool-dash-skeleton,.tool-dash-item,.tool-dash-approvals,
 .tool-dash-approval,.tool-dash-policy,
-.room-widgets-empty,.widget-ledger-total span,.backup-warning,
+.backup-warning,
 .memory-create-fold,.vendor-key-manager-stats>div,
 .vendor-key-manager-row,.vendor-key-add-card,
 .vendor-config-more-head,.vendor-model-cards,.vendor-selected-models,
 .vendor-available-models,.theme-page .beautify-list) {
   background:var(--bg-surface) !important; border:0 !important;
-  border-bottom:var(--border-width) var(--border-style) var(--ui-line) !important; border-radius:0 !important;
+  border-bottom:var(--border-width) var(--border-style) var(--ui-divider) !important; border-radius:0 !important;
   box-shadow:none !important;
 }
 body.base-ui :is(.tool-dash-stats .stat-running,.tool-dash-stats .stat-success,
 .tool-dash-stats .stat-error,.tool-dash-error,.tool-dash-badge,
-.room-widget-icon,.room-widget-card.type-ledger .room-widget-icon,
-.room-widget-card.type-checklist .room-widget-icon,.room-widget-card.type-note .room-widget-icon,
 .memory-sheet-badge,.memory-sheet-badge.candidate,.memory-sheet-badge.active,
 .memory-sheet-badge.rejected) { background:var(--bg-surface) !important; }
 
 body.base-ui :is(.web-browser-head,.web-browser-foot,.backup-files-head,.backup-file,
-.widget-entry,.widget-check-item,.widget-sheet-actions,.memory-auto-option,
-.memory-diary-day>header,.settings-form>label,.settings-form>form,
-.settings-form>.settings-form-row,.settings-form>details,.route-item,
+.memory-auto-option,
+.memory-diary-day>header,.route-item,
 .account-row,.world-entry,.world-switch-row) {
-  border-bottom:var(--border-width) var(--border-style) var(--ui-line);
+  border-bottom:var(--border-width) var(--border-style) var(--ui-divider);
 }
 body.base-ui :is(.rich-text code,.rich-text pre,.rich-text th,.rich-text mark,
 .rich-text kbd,.rich-text details) { background:var(--bg-surface); border-radius:0; }
-body.base-ui .rich-text :is(pre,blockquote,hr,th,td,details) { border-color:var(--ui-line); }
+body.base-ui .rich-text :is(pre,blockquote,hr,th,td,details) { border-color:var(--ui-border); }
 
 /* 输入和选中：浅灰控件，状态以阴影区分。保留浏览器键盘焦点可见。 */
 body.base-ui :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),textarea,select) {
-  background-color:var(--bg-surface) !important; border-color:var(--ui-line) !important;
+  background-color:var(--bg-surface) !important; border-color:var(--ui-border) !important;
   color:var(--text-primary) !important;
 }
 body.base-ui :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]),textarea,select):focus {
-  border-color:var(--ui-line) !important; box-shadow:none !important;
+  border-color:var(--ui-border) !important; box-shadow:none !important;
 }
 body.base-ui :is(.route-actions button.active,.theme-page .beautify-row.active,
 .bubble-style-tile.selected,.bubble-style-row.selected,.tool-dash-chip.active,
@@ -68,7 +65,7 @@ body.base-ui :is(.route-actions button.active,.theme-page .beautify-row.active,
 body.base-ui .theme-setting-tabs button.active {
   border-bottom:var(--tab-indicator-width) var(--border-style) var(--ui-selection) !important;
 }
-body.base-ui :is(.qj-row,.room-widget-card,.vendor-model-card):active {
+body.base-ui :is(.qj-row,.vendor-model-card):active {
   background:var(--bg-surface) !important; box-shadow:none !important;
 }
 
@@ -102,20 +99,20 @@ body.base-ui .theme-radius-preview :is(button,span) {
   --filter-radius:0; --filter-border:0; --filter-background:transparent;
 }
 body.base-ui :is(.settings-form>label,.settings-form>.settings-form-row,.vendor-kelivo-provider-row,.vendor-model-card,.memory-item,.app-lock-row) {
-  padding:var(--space-1-half) var(--space-2) !important; border-color:var(--ui-line) !important; box-shadow:none !important;
+  padding:var(--space-1-half) var(--space-2) !important; box-shadow:none !important;
 }
 body.base-ui :is(.vendor-model-card,.app-lock-row) {
-  background:var(--bg-surface) !important; border:0 !important; border-bottom:var(--border-width) var(--border-style) var(--ui-line) !important; border-radius:0 !important;
+  background:var(--bg-surface) !important; border:0 !important; border-bottom:var(--border-width) var(--border-style) var(--ui-divider) !important; border-radius:0 !important;
 }
 body.base-ui :is(.settings-detail .setting-card,.settings-detail .settings-inner-card,.settings-detail .theme-page,.settings-detail .app-lock) {
   border:0 !important; border-radius:0 !important; background:var(--bg-surface) !important; box-shadow:none !important;
 }
 body.base-ui :is(.vendor-model-card.picked,.app-lock-state.ok,.app-lock-state.bad) { background:var(--bg-subtle) !important; color:var(--text-primary) !important; }
 body.base-ui #user-settings-panel .us-preview {
-  border:var(--border-width) var(--border-style) var(--ui-line) !important; border-radius:var(--radius-control) !important; background:var(--bg-subtle) !important; box-shadow:none !important;
+  border:var(--border-width) var(--border-style) var(--ui-border) !important; border-radius:var(--radius-control) !important; background:var(--bg-subtle) !important; box-shadow:none !important;
 }
 body.base-ui :is(.qj-settings-page,.settings-detail,.vendor-center,.memory-panel) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),select) {
-  min-height:var(--ui-control-height); padding:calc(var(--space-1) * 1.25) calc(var(--space-2) * 1.125) !important; border-color:var(--ui-line) !important;
+  min-height:var(--ui-control-height); padding:calc(var(--space-1) * 1.25) calc(var(--space-2) * 1.125) !important; border-color:var(--ui-border) !important;
 }
 body.base-ui :is(.memory-auto,.memory-models) { margin-block:var(--space-1); }
 body.base-ui .memory-panel { gap:var(--space-2); }
@@ -131,8 +128,8 @@ body.base-ui .qj-settings-page .vendor-kelivo-head-actions { gap:var(--space-2);
 body.base-ui .qj-settings-page .vendor-kelivo-head-actions :is(.vendor-head-add,.vendor-head-hide) { width:auto; color:var(--text-primary) !important; font-weight:400; }
 body.base-ui .qj-settings-page .vendor-kelivo-head-actions .vendor-head-hide.on { font-weight:700; }
 body.base-ui .qj-settings-page :is(.vendor-card,.vendor-config-menu,.vendor-config-fields,.vendor-config-keys) { border:0 !important; border-radius:0 !important; background:var(--bg-surface) !important; box-shadow:none !important; }
-body.base-ui .qj-settings-page .vendor-config-info { border-color:var(--ui-line); }
-body.base-ui .qj-settings-page .settings-form-heading { border-color:var(--ui-line); }
+body.base-ui .qj-settings-page .vendor-config-info { border-block-end-color:var(--ui-divider); }
+body.base-ui .qj-settings-page .settings-form-heading { border-block-end-color:var(--ui-divider); }
 body.base-ui .qj-settings-page :is(.vendor-add-form .vendor-field input,.vendor-config-fields input:not([type=checkbox])) { min-height:var(--ui-control-height); }
 body.base-ui .qj-settings-page :is(.backup-center,.tool-dashboard) { gap:var(--ui-section-gap); }
 body.base-ui .qj-settings-page .tool-dash-filters { min-width:0; padding:var(--space-1) 0 !important; }
@@ -143,21 +140,21 @@ body.base-ui .qj-settings-page :is(.world-editor-grid,.world-editor-main,.world-
 
 /* 默认态统一控件，用户启用美化包后继续由主题变量接管。 */
 body.base-ui :is(.qj-settings-page,.model-edit-page,.emoji-picker) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),select):not(:is(.vendor-kelivo-sheet-search input,.media-model-entry input,.media-model-entry .soft-select-trigger)) {
-  box-sizing:border-box !important; min-height:var(--ui-control-height) !important; height:auto !important; border:var(--border-width) var(--border-style) var(--ui-line) !important;
+  box-sizing:border-box !important; min-height:var(--ui-control-height) !important; height:auto !important; border:var(--border-width) var(--border-style) var(--ui-border) !important;
   border-radius:var(--ui-radius) !important; background:var(--bg-surface) !important; color:var(--ui-ink) !important; box-shadow:none !important;
 }
 body.base-ui .qj-settings-page :is(.vendor-kelivo-search input,.vendor-kelivo-sheet-search input) {
   min-height:0 !important; height:auto !important; border:0 !important; background:transparent !important;
 }
 body.base-ui :is(.qj-settings-page,.model-edit-page) textarea:not(.ui-dialog-input textarea) {
-  border:var(--border-width) var(--border-style) var(--ui-line) !important; border-radius:var(--ui-radius) !important;
+  border:var(--border-width) var(--border-style) var(--ui-border) !important; border-radius:var(--ui-radius) !important;
   background:var(--bg-surface) !important; color:var(--ui-ink) !important; box-shadow:none !important;
 }
 body.base-ui :is(.backup-save,.backup-file-restore,.backup-restore,.settings-form>button,.world-save-actions button:first-child,
 .memory-auto-run,.tool-dash-run-start,.tool-dash-approve,.memory-sheet-ok,.vendor-submit,.web-browser-inapp,.account-login-btn,
 .resource-form button[type=submit],.vendor-import-actions .primary) {
   min-height:var(--ui-control-height) !important; height:auto !important; padding:calc(var(--space-1) * 1.25) var(--space-2-half) !important;
-  border:var(--border-width) var(--border-style) var(--ui-line) !important; border-radius:var(--ui-radius) !important;
+  border:var(--border-width) var(--border-style) var(--ui-border) !important; border-radius:var(--ui-radius) !important;
   background:var(--bg-surface) !important; color:var(--ui-ink) !important; box-shadow:none !important;
 }
 body.base-ui :is(.backup-file-delete,.worldbook-back,
@@ -175,15 +172,15 @@ body.base-ui .theme-setting-tabs button.active {
 body.base-ui :is(.qj-settings-page,.model-edit-page) :focus-visible:not(input[type=checkbox]):not(.ap-tab):not(.qj-settings-tabs button):not(:is(.vendor-kelivo-sheet-search input,.media-model-entry input,.ui-dialog-input textarea)) {
   outline:var(--tab-indicator-width) solid var(--focus-ring) !important; outline-offset:2px;
 }
-body.base-ui :is(.qj-settings-page) :is(.route-item,.app-lock-row,.world-editor,.vendor-card) {
-  border-color:var(--ui-line) !important; box-shadow:none !important;
+body.base-ui :is(.qj-settings-page) :is(.route-item,.world-editor,.vendor-card) {
+  border-color:var(--ui-border) !important; box-shadow:none !important;
 }
 body.base-ui :is(.qj-settings-page) :is(.route-item) {
   border-width:var(--border-width) !important; border-style:var(--border-style) !important; border-radius:var(--ui-radius) !important; background:var(--bg-surface) !important;
 }
-body.base-ui .qj-send { background:var(--bg-surface) !important; color:var(--text-primary) !important; border:var(--border-width) var(--border-style) var(--ui-line) !important; }
+body.base-ui .qj-send { --qj-send-default-bg:var(--bg-surface); --qj-send-default-fg:var(--text-primary); border:var(--border-width) var(--border-style) var(--ui-border) !important; }
 body.base-ui .qj-settings-page .primary {
-  min-height:var(--ui-control-height) !important; border:var(--border-width) var(--border-style) var(--ui-line) !important;
+  min-height:var(--ui-control-height) !important; border:var(--border-width) var(--border-style) var(--ui-border) !important;
   border-radius:var(--ui-radius) !important; background:var(--bg-surface) !important; color:var(--ui-ink) !important; box-shadow:none !important;
 }
 body.base-ui .backup-warning { color:var(--text-secondary) !important; }

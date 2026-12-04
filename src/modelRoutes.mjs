@@ -3,8 +3,7 @@
 // 设计边界（很重要，别踩）：
 // 1) 叠加层，不是替换层。现有 modelProfiles / vendors.keys / subscriptions 全部原样工作；
 //    只有当用户给某个逻辑模型显式配置了线路，请求链路才切到线路模式。
-// 2) 统一模型描述在这里只负责「模型和线路的映射」，UI 侧的目录见 unifiedModels.mjs，
-//    重试判定见 routeFallback.mjs，三者都是纯函数，可直接 node --test。
+// 2) 这里只负责模型和线路的映射；聊天选择使用 ModelPickerSheet，重试判定见 routeFallback.mjs。
 // 3) 安全：线路里的 API Key 只存本机 localStorage，不进云端快照、不进 Git。
 //    优先用 keyId 引用 vendors.keys（现成的安全方案），内联 apiKey 仅作兼容。
 // 4) 本阶段只留计费 / 延迟 / 活动价 / 优先级 / 启用状态的字段，不做自动成本算法。

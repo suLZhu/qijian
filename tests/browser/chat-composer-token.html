@@ -48,7 +48,7 @@ try{
  await until(()=>!q('[aria-label="选择表情"]'),'顶栏触摸未收起表情')
  // React commits between synthetic clicks, so wait for the tray to mount first.
  async function showTokens(){q('[aria-label="聊天工具"].qj-icon').click();(await until(()=>q('[aria-label="Token 明细"]'),'工具内缺少齿轮')).click();return until(()=>q('.qj-turn-tokens'),'明细未打开')}
- check((await showTokens()).textContent.includes('还没有'),'无记录提示缺失')
+ check((await showTokens()).querySelector('.qj-token-history-empty')?.textContent.includes('暂无 Token 用量记录'),'无记录提示缺失')
  q('[aria-label="关闭 Token 明细"]').click()
  fill(compose,'第一条消息');await wait()
  q('.qj-send').click()
@@ -57,7 +57,10 @@ try{
  const center=el=>{const r=el.getBoundingClientRect();return (r.top+r.bottom)/2}
  check(Math.abs(center(del)-center(tok))<=1,'删除按钮与 Token 未水平对齐')
  const panel=await showTokens()
- check(panel.textContent.includes('系统／人设提示词')&&panel.textContent.includes('首个请求的文字分项为估算')&&/总计\s*126/.test(panel.textContent),'分项与供应商已上报总计不正确')
+ const first=panel.querySelector('.qj-token-record')
+ check(first&&!first.open&&first.querySelector('time').dateTime&&/用量：126/.test(first.querySelector('summary').textContent),'记录未按时间和接口总用量折叠展示')
+ first.querySelector('summary').click()
+ check(first.open&&['创建组件','世界书','提示词','操作工具'].every(label=>first.querySelector('dl').textContent.includes(label))&&first.querySelector('.qj-token-record-card').textContent.includes('分项为文字估算'),'没有四项估算明细')
  q('[aria-label="关闭 Token 明细"]').click()
  fill(compose,'旧主草稿');await wait()
  q('.qj-message.mine').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
@@ -68,7 +71,7 @@ try{
  ;([...q('.qj-inline-edit-actions').querySelectorAll('button')].find(el=>el.textContent==='保存并重发')).click()
  await until(()=>count===2&&compose.value===''&&!q('.qj-inline-edit'),'重发未同步清空当前主输入框')
  await until(()=>q('.qj-message.from .qj-token'),'重发未完成')
- check(/总计\s*未上报/.test((await showTokens()).textContent),'只有输出用量时不能把缺失输入算作 0')
+ check(/用量：未上报/.test((await showTokens()).querySelector('summary').textContent),'只有输出用量时不能把缺失输入算作 0')
  q('[aria-label="关闭 Token 明细"]').click()
  fill(compose,'重生前旧草稿');await wait()
  q('.qj-message.from').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))

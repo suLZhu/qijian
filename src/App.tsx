@@ -780,7 +780,6 @@ export default function App() {
   const [fallbackNotice, setFallbackNotice] = useState('')
   // 首启动不再弹「连接服务器」向导：没有配置地址时默认进入本地模式
   // （LocalBackend 应答全部 /api/*，开箱即用）。云同步地址是设置页里的可选项。
-  const [apiSetupActive, setApiSetupActive] = useState(false)
   const [inbox,setInbox] = useState<InboxMessage[]>([])
   const [toast,setToast] = useState<InboxMessage|null>(null)
   const seenInbox = useRef<Set<string>>(new Set())
@@ -1044,36 +1043,10 @@ export default function App() {
     setCloudStatus('loading')
   }, [])
 
-  // 首启动向导提交：存地址 → 立刻探测 /api/session → 三种结局：
-  // 已登录（直接进）/ 未登录（转登录页）/ 连不上（返回错误留在向导，附排查提示）。
-  const applyApiAddress = useCallback(async (raw: string): Promise<string> => {
-    const norm = normalizeApiBase(raw)
-    if (!norm) return '地址需以 http:// 或 https:// 开头，例如 http://192.168.8.4:4180'
-    try { localStorage.setItem(API_BASE_STORAGE_KEY, norm) } catch { /* 存储不可用则仅本次会话生效 */ }
-    setApiBase(resolveApiBase({ override: norm, buildBase: (import.meta as any).env?.VITE_API_BASE_URL ?? '' }))
-    try {
-      const response = await apiFetch('/api/session', { credentials: 'include' })
-      const result = await response.json()
-      setApiSetupActive(false)
-      if (result.authenticated) {
-        try { await loadCloudState(); setFallbackNotice(''); setAuthStatus('signedIn') }
-        catch (error) { enterOfflineMode(error) }
-      } else {
-        setAuthError('')
-        setAuthStatus('signedOut')
-      }
-      return ''
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error)
-      return `连不上 ${norm}（${detail}）。请确认电脑上已运行 npm start，且手机与电脑在同一 Wi-Fi。`
-    }
-  }, [loadCloudState, enterOfflineMode])
-
   // 开发者设置里改完地址后立刻重查登录态：Android 跨源换地址不用重启 App 才生效。
   const recheckAfterApiChange = useCallback(async () => {
     if (!getApiBase()) {
-      // 清空地址 = 切回本地模式：关掉向导、直接以本地快照进入，不需要密码门。
-      setApiSetupActive(false)
+      // 切回本地模式：直接以本地快照进入，不需要密码门。
       setAuthError('')
       setFallbackNotice('')
       try { await loadCloudState(); setAuthStatus('signedIn') }
@@ -2884,7 +2857,6 @@ export default function App() {
 
 
   const onLayoutViewChange=useCallback((view:string)=>{setChatOpen(view==='chat');setPage(view==='home'?'home':view==='settings'||view==='theme'?'settings':'phone')},[])
-  if (apiSetupActive) return <ApiSetupScreen onSubmit={applyApiAddress}/>
   // 启动探测期（checking）用中性加载页：不再渲染 LoginScreen，避免真机上
   // 网络慢时闪现/停留「云端登录」页（用户反馈「一直会有登录云端」的一半来源）。
   const mcpSettings=useMcpSettings(authStatus+':'+getApiBase(),assistants.map(a=>a.id))
@@ -3190,35 +3162,6 @@ function LoginScreen({status,password,setPassword,error,onSubmit,onUseLocal}:{st
       <small>这是私人预览版。请勿把登录密码分享给别人。</small>
       {onUseLocal&&<button type="button" className="login-local-mode" onClick={onUseLocal}>清除服务器地址，改用本地模式（数据只存本机）</button>}
     </>}
-  </form></main>
-}
-
-// Android 首启动「连接服务器」向导：填一次 API 地址，保存即探测会话并推进到
-// 登录页或直接进入（见 applyApiAddress）。样式复用 login-shell/login-card，
-// 与登录页形成同一条视觉动线：连接 → 登录 → 进入栖间。
-function ApiSetupScreen({ onSubmit }: { onSubmit: (raw: string) => Promise<string> }) {
-  const [draft, setDraft] = useState('')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    if (busy) return
-    setBusy(true); setError('')
-    try {
-      const failure = await onSubmit(draft)
-      if (failure) setError(failure)
-    } finally { setBusy(false) }
-  }
-  return <main className="login-shell"><form className="login-card" onSubmit={submit}>
-    <div className="login-mark">居</div><p className="login-eyebrow">A SMALL PRIVATE SPACE</p><h1>连接你的服务器</h1>
-    <p className="login-copy">第一次使用，先填写后端 API 地址。保存后会立即连接：已登录直接进入，否则输入登录密码。</p>
-    <label>API 服务器地址
-      <input value={draft} onChange={e=>setDraft(e.target.value)} inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false}
-        placeholder="http://192.168.1.5:4180" autoFocus/>
-    </label>
-    {error&&<p className="login-error">{error}</p>}
-    <button className="login-submit" type="submit" disabled={busy||!draft.trim()}>{busy?'正在连接……':'保存并继续'}</button>
-    <small>地址来自电脑运行 npm start 后打印的卡片；手机需与电脑在同一 Wi-Fi。之后可在「设置 → 数据与连接」中修改。</small>
   </form></main>
 }
 

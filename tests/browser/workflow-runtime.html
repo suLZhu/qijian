@@ -76,7 +76,7 @@ try{
  for(let i=0;i<4;i++){window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event(WORKFLOW_EVENT));await wait(220)}
  check(saved()[b][0].messages.filter(m=>m.content==='乙的自动固定文本').length===1,'同一间隔被重复触发')
  check(!saved()[b][0].messages.some(m=>m.content==='第一步固定文本'),'消息串到乙')
- const notices=notifications.filter(n=>n.replaceAssistantWorkflow)
+ const notices=notifications.filter(n=>n.replaceAssistantAutomation)
  check(notices.length===2&&notices.every(n=>n.assistantId===a&&n.conversationId==='a-chat')&&notices[0].key!==notices[1].key,'通知桥没有独立去重键与助手覆盖标记')
  check(localStorage.getItem('ai-home.local.tasks')===legacyBytes,'接入新版工作流改写了旧调度行')
  if(q('.setup-later')){q('.setup-later').click();await until(()=>!q('.setup-sheet'),'权限提示未关闭')}

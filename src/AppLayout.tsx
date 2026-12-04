@@ -597,21 +597,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
 
   const nextSettingsAssistant=people.length>1?people[(people.indexOf(settingsPerson)+1)%people.length]:undefined
   const nextChatAssistant=people.length>1?people[(people.indexOf(person)+1)%people.length]:undefined
-  // The base theme deliberately paints ordinary status controls gray. The mood
-  // underline is the one exception and uses the same palette before that override.
   const activeChatStyle=props.assistantAppearanceStyle??props.appearanceStyle
-  const sourcePalette=activeChatStyle as Record<string,string>|undefined
-  const moodColors=sourcePalette?{
-    '--qj-mood-danger':sourcePalette['--danger'],
-    '--qj-mood-warning':sourcePalette['--warning'],
-    '--qj-mood-ok':sourcePalette['--ok'],
-  } as CSSProperties:undefined
   const phoneThemeStyle = {
     ...props.assistantAppearanceStyle,
     '--assistant-wallpaper': props.chatBackgroundUrl ? `url(${assetUrl(props.chatBackgroundUrl)})` : undefined,
   } as CSSProperties
   return <div className={'qj-preview'+(view==='chat'?' qj-preview-chat':'')} style={props.appearanceStyle}>
-    <header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':'')} style={view==='chat'?{...activeChatStyle,...moodColors}:undefined}>
+    <header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':'')} style={view==='chat'?activeChatStyle:undefined}>
       {(view === 'chat' || view === 'home') ? <button ref={drawerOpener} className="qj-icon" aria-label="打开侧边栏" aria-expanded={drawer} onClick={() => {setConversationMenu(null);setRename(null);setDrawer(true)}}><IconMenu size={18}/></button> :
        <button className="qj-icon" aria-label="返回" onClick={() => { handleBack() }}><IconBack size={18}/></button>}
       {view === 'chat' ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{avatar(person)}</button><span className="qj-top-title qj-chat-title-line"><strong>{title}</strong>{props.showAssistantEmotion&&<AssistantEmotionBadge key={person} assistantId={person}/>}</span></div> : <div className="qj-top-title">{view==='home'?<strong className="qj-home-wordmark" role="img" aria-label="栖间"/>:<strong>{title}</strong>}</div>}

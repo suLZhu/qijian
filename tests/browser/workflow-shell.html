@@ -27,7 +27,7 @@ try{
  await until(()=>q('[aria-label="打开侧边栏"]'),'没有侧栏开关')
  q('[aria-label="打开侧边栏"]').click()
  const footer=await until(()=>q('.qj-drawer-footer'),'没有侧栏固定设置入口')
- const scroller=q('.qj-drawer-groups')
+ const scroller=q('.qj-drawer-groups.split .qj-conversation-list') || q('.qj-drawer-groups')
  assert(!scroller.contains(footer)&&scroller.scrollHeight>scroller.clientHeight,'设置被放进滚动会话列表，或会话列表不滚动')
  const bottom=footer.getBoundingClientRect().bottom
  scroller.scrollTop=scroller.scrollHeight

@@ -161,3 +161,17 @@ test('组件变量从旧版短名和显式名统一映射到实际 CSS 名称',(
   assert.throws(()=>normalizeThemePack({name:'循环',tokens:{'action-fg':'var(--pill-fg)','pill-fg':'var(--qj-action-fg)'}}),/循环/)
   assert.throws(()=>normalizeThemePack({name:'太小',tokens:{'action-height':'2px'}}),/主题变量格式不对/)
 })
+
+
+test('发送色值走组件层，主题边框色与分隔线单独覆盖',()=>{
+  const vars=packCssVars(normalizeThemePack({name:'发送',tokens:{
+    'send-bg':'#184851','--qj-send-fg':'#fff','border-color':'#db6334','divider-color':'#682ec0',
+  }}))
+  assert.equal(vars['--qj-send-bg'],'#184851')
+  assert.equal(vars['--qj-send-fg'],'#fff')
+  assert.equal(vars['--control-border'],'var(--border-color)')
+  assert.equal(vars['--divider'],'#682ec0')
+  const borderOnly=packCssVars(normalizeThemePack({name:'仅外框',tokens:{'border-color':'#db6334'}}))
+  assert.equal(borderOnly['--divider-color'],undefined)
+  assert.equal(packCssVars({tokens:{line:'#db6334','--border-color':'#db6334'}})['--divider-color'],undefined)
+})

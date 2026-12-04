@@ -4,7 +4,6 @@ import {
   ACTIVE_GENERATION_KEY, INTERRUPTED_NOTE, readActiveGeneration, readActiveGenerations, startGeneration,
   finishGeneration, needsGenerationRecovery, recoverInterruptedMessages,
 } from '../src/generationRecovery.mjs'
-import { buildModelCatalog } from '../src/unifiedModels.mjs'
 import { normalizeProfiles, resolveModelConfig } from '../src/resourceBindings.mjs'
 
 function memStorage() {
@@ -49,18 +48,13 @@ test('空白助手占位被标成未完成，已有内容原样保留', () => {
   assert.equal(recoverInterruptedMessages(done, 'm1').messages[0].content, '已经写好的回复')
 })
 
-test('显示名不能变成请求 model ID（模型目录）', () => {
-  const bad = buildModelCatalog({
-    profiles: [{ id: 'p1', name: '我的 GPT 显示名', endpoint: 'https://x/v1', model: '' }],
-    vendors: [], routes: [],
-  })
-  assert.equal(bad.length, 0)
-  const ok = buildModelCatalog({
-    profiles: [{ id: 'p2', name: '我的 GPT 显示名', endpoint: 'https://x/v1', model: 'gpt-4o' }],
-  })
-  assert.equal(ok[0].model, 'gpt-4o')
-  assert.equal(ok[0].name, '我的 GPT 显示名')
-  assert.ok(!ok[0].name.includes('gpt-4o'))
+test('恢复后重发使用已选配置的实际 model ID，不使用显示名', () => {
+  const profiles = [{id:'p2',name:'我的 GPT 显示名',model:'gpt-4o',endpoint:'https://x/v1'}]
+  const recovered = recoverInterruptedMessages([{role:'assistant',id:'lost',content:''}], 'lost')
+  assert.equal(recovered.messages[0].content, INTERRUPTED_NOTE)
+  const config = resolveModelConfig('p2', profiles, {model:'fallback',endpoint:'https://old/v1'})
+  assert.equal(config.model,'gpt-4o')
+  assert.equal(config.endpoint,'https://x/v1')
 })
 
 test('解析模型配置时缺少 model 回退旧配置，不拿 name 顶替', () => {

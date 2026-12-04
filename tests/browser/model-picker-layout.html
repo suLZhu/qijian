@@ -10,6 +10,7 @@ import '/src/App.css'
 
 const person='chooser-a'
 const profiles=[
+  {id:'invalid-model',name:'不能当成模型 ID 的显示名',model:'',vendorId:'a'},
   {id:'a-model',name:'思考模型',model:'thinking-v1',vendorId:'a'},
   {id:'b-model',name:'思考模型',model:'thinking-v1',vendorId:'b'},
   {id:'b-secondary',name:'视觉模型',model:'another-name',vendorId:'b'},
@@ -43,7 +44,8 @@ try{
   check(sheet.scrollWidth<=sheet.clientWidth+1,'窄屏面板横向溢出')
   check(!sheet.querySelector('input,[role=tablist],[aria-label="选择 API Key"],.aggregate-panel,.model-sheet-fav,.model-sheet-specs,.model-sheet-filter,.model-sheet-route-toggle'),'面板默认不是只读平铺')
   check([...sheet.querySelectorAll('.model-vendor-heading')].map(el=>el.textContent).join('|')==='常用组合|站点 A|站点 B|旧线路','模型没有按供应商/聚合名称平铺')
-  check(q(model('旧线路','legacy-model'))?.getAttribute('aria-pressed')==='true','已有固定旧线路未显示选中')
+  check(!sheet.textContent.includes('不能当成模型 ID 的显示名')&&q(model('站点 A','思考模型'))?.title==='thinking-v1','显示名被误当成 model ID')
+ check(q(model('旧线路','legacy-model'))?.getAttribute('aria-pressed')==='true','已有固定旧线路未显示选中')
   await click('[aria-label="搜索模型"]')
   const input=await until(()=>q('#model-sheet-search-input'))
   await until(()=>document.activeElement===input,'搜索没有取得焦点')

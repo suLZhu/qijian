@@ -56,8 +56,7 @@ html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(1
 .qj-message.mine .qj-message-content>p{background:var(--bubble-me-bg,var(--bubble-user))}
 .qj-avatar{display:grid;place-items:center;flex-shrink:0;border-radius:var(--radius-pill);inline-size:var(--qj-chat-avatar);block-size:var(--qj-chat-avatar);background:var(--bg-subtle);color:var(--qj-accent);font-weight:600}
 .qj-compose-input{min-inline-size:0;resize:none;color:var(--qj-ink);font:inherit;line-height:var(--ui-copy-line);outline:none}
-.qj-send{display:grid;place-items:center;flex-shrink:0;border:0;border-radius:var(--radius-control);padding:0;background:var(--button-primary-bg,var(--qj-accent));color:var(--button-primary-fg,var(--accent-text))}
-.qj-preview .qj-compose-actions .qj-send{color:var(--button-primary-fg,var(--accent-text))}
+.qj-send{display:grid;place-items:center;flex-shrink:0;border:0;border-radius:var(--radius-control);padding:0;background:var(--qj-send-bg,var(--qj-send-default-bg,var(--button-primary-bg,var(--qj-accent))));color:var(--qj-send-fg,var(--qj-send-default-fg,var(--button-primary-fg,var(--accent-text))))}
 .qj-send:disabled{opacity:.48;cursor:not-allowed}
 /* Home and assistant drawer share the page tokens, never the chat wallpaper. */
 .qj-home{padding:var(--ui-section-gap) var(--qj-pad-right) var(--ui-section-gap) var(--qj-pad-left);min-block-size:100%;display:flex;flex-direction:column;gap:var(--ui-section-gap);background:var(--transparent)}
@@ -309,7 +308,7 @@ html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(1
 .qj-preview .maintenance-panel>button{min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-3);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--button-secondary-bg,var(--bg-surface));color:var(--button-secondary-fg,var(--qj-ink))}
 
 /* 消息操作保持轻巧，点击区域仍适合触屏。 */
-.qj-message-meta-actions{display:flex;align-items:center;gap:var(--space-1);min-width:0}.qj-message.mine .qj-message-meta-actions{justify-content:flex-end}.qj-message-meta-actions .qj-message-quick-actions{margin:0}.qj-message-icon-actions{gap:var(--space-1)}.qj-message-icon-actions button{display:grid;place-items:center;min-inline-size:var(--qj-chat-icon);min-block-size:var(--qj-chat-icon);padding:var(--space-1);border:0;background:var(--transparent);color:var(--qj-ink);box-shadow:none}.qj-message-icon-actions button:disabled{opacity:.4}
+.qj-message-meta-actions{display:flex;align-items:center;gap:var(--space-1);min-width:0}.qj-message.mine .qj-message-meta-actions{justify-content:flex-end}.qj-message-meta-actions .qj-message-quick-actions{margin:0}.qj-message-meta-actions :is(.qj-message-quick-actions button,.qj-token summary){min-block-size:var(--qj-chat-avatar);line-height:var(--qj-chat-avatar)}.qj-message-icon-actions{gap:var(--space-1)}.qj-message-icon-actions button{display:grid;place-items:center;min-inline-size:var(--qj-chat-icon);min-block-size:var(--qj-chat-icon);padding:var(--space-1);border:0;background:var(--transparent);color:var(--qj-ink);box-shadow:none}.qj-message-icon-actions button:disabled{opacity:.4}
 
 .qj-settings-tabs{margin:0 0 var(--settings-tabs-gap,var(--ui-section-gap))}
 .qj-message.selecting{

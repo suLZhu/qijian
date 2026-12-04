@@ -33,7 +33,7 @@ const densityRanges={
 }
 /* 组件统一层（src/uiTokens.css 的 --qj-*）。美化包覆盖这些 token 即可全局更换
    胶囊 / 面板的颜色、圆角、阴影甚至形状（clip / mask，如撕裂便签纸）。 */
-export const COMPONENT_TOKEN_KEYS = ['pill-height','pill-padding','pill-radius','pill-bg','pill-fg','pill-border','pill-shadow','pill-mask','pill-clip','pill-primary-bg','pill-primary-fg','pill-soft-bg','pill-soft-fg','panel-radius','panel-bg','panel-border','panel-shadow','row-divider-inset','action-height','action-padding','action-radius','action-bg','action-fg','action-border','action-active-fg','action-shadow','action-mask','action-clip','range-track-size','range-track-bg','range-tick-color','range-thumb-size','range-thumb-radius','range-thumb-bg','range-thumb-border']
+export const COMPONENT_TOKEN_KEYS = ['pill-height','pill-padding','pill-radius','pill-bg','pill-fg','pill-border','pill-shadow','pill-mask','pill-clip','pill-primary-bg','pill-primary-fg','pill-soft-bg','pill-soft-fg','panel-radius','panel-bg','panel-border','panel-shadow','row-divider-inset','action-height','action-padding','action-radius','action-bg','action-fg','action-border','action-active-fg','action-shadow','action-mask','action-clip','range-track-size','range-track-bg','range-tick-color','range-thumb-size','range-thumb-radius','range-thumb-bg','range-thumb-border','send-bg','send-fg','mood-danger','mood-warning','mood-ok']
 export const DESIGN_TOKEN_KEYS = ['bg-page','bg-surface','bg-subtle','bg-image-page','border-color','border-width','border-style','divider-color','text-primary','text-secondary','accent-color','accent-text','radius-card','radius-control','radius-sheet','shadow-card','scrim',...Object.keys(densityRanges),...COMPONENT_TOKEN_KEYS]
 const designAliases = {'bg-page':'pageBg','bg-surface':'surface','bg-subtle':'field','border-color':'line','text-primary':'ink','text-secondary':'muted','accent-color':'accent','accent-text':'accentContrast'}
 function validDesignToken(key,value){
@@ -82,7 +82,7 @@ export function normalizeThemePack(input) {
     if(value==null)continue
     if(!validDesignToken(key,value))throw new Error('主题变量格式不对：'+key)
     tokens['--'+key]=value.trim()
-    if(designAliases[key])tokens[designAliases[key]]=value.trim()
+    if(designAliases[key]&&key!=='border-color')tokens[designAliases[key]]=value.trim()
   }
   const edges=Object.fromEntries(Object.entries(packCssVars({tokens})).map(([key,value])=>[key,[...value.matchAll(/var\(\s*(--[\w-]+)/g)].map(m=>m[1])]))
   const visiting=new Set(),done=new Set()
@@ -191,11 +191,14 @@ export function packCssVars(pack) {
   }
   for (const [key, cssVar] of Object.entries(map)) if (pack.tokens[key]) vars[cssVar] = pack.tokens[key]
   for(const [key,legacy] of Object.entries(designAliases))if(pack.tokens[legacy])vars['--'+key]=pack.tokens[legacy]
-  if(pack.tokens.line)vars['--divider-color']=pack.tokens.line
+  // Old packs use line for both meanings. Older normalizers also copied an
+  // explicit border-color into line; don't let that synthetic alias retint dividers.
+  const legacyLine=pack.tokens.line!==pack.tokens['--border-color']?pack.tokens.line:undefined
+  if(legacyLine)vars['--divider-color']=legacyLine
   if(pack.controls?.radius!=null)vars['--radius-control']=pack.controls.radius+'px'
   if (pack.tokens.ink) vars['--text-primary'] = pack.tokens.ink
   if (pack.tokens.muted) vars['--text-secondary'] = pack.tokens.muted
-  if (pack.tokens.line) vars['--divider'] = pack.tokens.line
+  if (legacyLine) vars['--divider'] = legacyLine
   if (pack.background?.image) vars['--bg-image-page'] = `url(${pack.background.image})`
   if (pack.tokens.icon) vars['--theme-icon-color'] = pack.tokens.icon
   if (pack.controls?.radius != null) vars['--theme-control-radius'] = pack.controls.radius + 'px'

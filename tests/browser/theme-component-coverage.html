@@ -22,7 +22,7 @@ try{
  const baseline=cs(importer).borderRadius
  check(cs(action).borderTopWidth==='0px'&&cs(action).backgroundColor==='rgba(0, 0, 0, 0)','默认辅助动作不应有边框或底色')
  const example=await (await fetch('/docs/beautify-pack-torn-note.example.json')).json()
- const pack={...example,tokens:{...example.tokens,'action-fg':'#21456f','range-track-size':'14px','range-thumb-bg':'#236e8a','range-thumb-size':'17px'}}
+ const pack={...example,tokens:{...example.tokens,'action-fg':'#21456f','range-track-size':'14px','range-thumb-bg':'#236e8a','range-thumb-size':'17px','send-bg':'#184851','send-fg':'#fff','border-color':'#db6334','divider-color':'#682ec0'}}
  const dt=new DataTransfer()
  dt.items.add(new File([JSON.stringify(pack)],'主题.json',{type:'application/json'}))
  const input=q('.theme-pack-actions input[type=file]')
@@ -48,11 +48,21 @@ try{
  const chatRange='input[aria-label="聊天字号"]'
  check(cs(chatRange).getPropertyValue('--qj-range-size').trim()==='14px','聊天字号没有继承主题')
  check(q('.qj-range output').textContent.includes('号'),'聊天字号值未显示在轨道下')
+ q('.qj-topbar [aria-label=返回]').click()
+ await until(()=>find('.qj-row span','模型功能'),'没返回设置列表')
+ find('.qj-row span','模型功能').click()
+ await until(()=>find('.qj-settings-tabs button','生图'),'模型功能未打开')
+ find('.qj-settings-tabs button','生图').click()
+ await until(()=>q('.settings-form > .settings-form-row'),'生图表单未打开')
+ const formRow=q('.settings-form > .settings-form-row')
+ check(formRow&&cs(formRow,'::after').borderTopColor==='rgb(104, 46, 192)','表单分隔线没有用独立色值')
  q('[aria-label="主要导航"] button:first-child').click()
  await until(()=>q('.qj-home-chat-entry'),'无法回到主页')
  q('.qj-home-chat-entry').click()
  const switcher='.qj-chat-topbar .qj-switch-assistant'
  await until(()=>q(switcher),'聊天顶栏切换未出现')
+ check(cs('.qj-send').backgroundColor==='rgb(24, 72, 81)'&&cs('.qj-send').color==='rgb(255, 255, 255)','发送按钮颜色没有吃到主题')
+ check(cs('.qj-compose-box').borderTopColor==='rgb(219, 99, 52)','输入外框没有独立使用边框色')
  check(cs(switcher).color==='rgb(33, 69, 111)'&&cs(switcher).borderTopWidth==='0px','聊天切换没有继承辅助动作颜色或无框形态')
  q('[aria-label="打开侧边栏"]').click()
  await until(()=>q('.qj-drawer-settings'),'侧栏设置入口未出现')

@@ -80,6 +80,8 @@ export function themeStyle(p:ThemePrefs):Record<string,string>{
   '--pixel-ink':'#e8e6ee','--pixel-paper':'#262b3a',
   '--pixel-shadow':'rgba(0,0,0,.45)',
  }
+ const moodPalette=p.theme==='night'?nightSemantics:lightSemantics
+ const moods=Object.fromEntries(['danger','warning','ok'].map(name=>['--qj-mood-'+name,moodPalette['--'+name]]))
  const isDefault=p.theme==='lavender'
  const semantics=p.theme==='night'?nightSemantics:isDefault?{...lightSemantics,
   '--ok':'#444444','--warning':'#444444','--danger':'#444444',
@@ -124,7 +126,7 @@ export function themeStyle(p:ThemePrefs):Record<string,string>{
   night:{'--accent-contrast':'#1b1a25','--page-bg':'#171b27','--surface':'#222735','--surface-elevated':'#2b3142','--card':'#333a4e','--field':'#2c3344','--line':'#414a61','--divider':'#3a4358','--border-subtle':'#3a4358','--muted':'#b6b6c9','--ink':'#f0eef7','--text-primary':'#f0eef7','--text-secondary':'#b6b6c9','--accent':'#a8a3d9','--primary':'#a8a3d9','--primary-soft':'#343049','--user-bubble':'#444668','--assistant-bubble':'#2c3344','--bubble-user':'#444668','--bubble-assistant':'#2c3344'}
  }
  return {
-  ...themes[p.theme], ...semantics, ...uiSemantics, ...TYPOGRAPHY_TOKENS, ...SHAPE_TOKENS,
+  ...themes[p.theme], ...semantics,...moods, ...uiSemantics, ...TYPOGRAPHY_TOKENS, ...SHAPE_TOKENS,
   // Legacy saved font choices remain readable; only active theme packs override the system face.
   '--font-family':'system-ui,"Noto Sans SC",sans-serif',
   '--font-scale':String(p.scale/100),'--radius':p.radius+'px',
