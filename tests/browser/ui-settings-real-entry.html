@@ -86,7 +86,7 @@ try {
  disclosure.querySelector('summary').click();
  if(disclosure.querySelector('input[type=checkbox]')||!disclosure.textContent.includes('自动生效'))throw Error('内置规则仍依赖手动勾选');
  q('.qj-topbar [aria-label=返回]').click();await wait(100);
- q('[aria-label="主要导航"]').firstElementChild.click();await wait(120);
+ q('[aria-label="主要导航"] button[data-destination="home"]').click();await wait(120);
  ;(await eventually(()=>find('[aria-label="主要导航"] button','小手机'),'找不到小手机入口')).click();
  ;(await eventually(()=>q('button[aria-label="记忆回廊"]'),'找不到小手机记忆回廊图标')).click();
  ;(await eventually(()=>q('[role="tab"][data-scene="diary"]'),'找不到记忆回廊日记标签')).click();

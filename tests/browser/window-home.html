@@ -1,0 +1,100 @@
+<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width, initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React,{useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {handleBack} from '/src/backStack.mjs'
+const q=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
+const find=(s,text)=>all(s).find(e=>e.textContent.trim()===text)
+const wait=(ms=24)=>new Promise(r=>setTimeout(r,ms))
+const test=(ok,msg)=>{if(!ok)throw Error(msg)}
+async function until(f,msg){for(let i=0;i<120;i++){const result=f();if(result)return result;await wait()}throw Error(msg)}
+const assistants=[{id:'a',name:'窗边甲'},{id:'b',name:'窗边乙'}]
+const data={
+ a:[{id:'a1',title:'甲正在聊',updatedAt:'2026-12-01T04:00Z',messages:[{role:'assistant',id:'a-incoming',content:'要打开的来信'}]},
+    {id:'a-old',title:'不丢失的旧窗',archived:true,messages:[{role:'user',content:'旧窗的原消息'}]}],
+ b:[{id:'b1',title:'乙的会话',messages:[{role:'user',id:'b-msg',content:'乙的聊天摘要'}]}],
+}
+let opened=''
+const appearanceStyle={'--bg-surface':'rgb(246, 238, 227)','--home-letter-paper':'rgb(223, 218, 206)'}
+function Demo(){
+ const [conversations,set]=useState(data)
+ const [person,setPerson]=useState('a')
+ const [ids,setIds]=useState({a:'a1',b:'b1'})
+ return React.createElement(AppLayout,{assistants,conversations,person,activeIds:ids,appearanceStyle,
+  onPersonChange:setPerson,
+  onConversationChange:(id,p)=>{opened=p+':'+id;setPerson(p);setIds({...ids,[p]:id})},
+  onArchiveConversation:(id,archived,p)=>set(c=>({...c,[p]:c[p].map(row=>row.id===id?{...row,archived}:row)})),
+ })
+}
+const root=createRoot(q('#app'))
+const tab=()=>q('.qj-bottom [aria-current=page]')?.dataset.destination
+const swipe=(dx,dy=0,target=q('.qj-main'))=>{
+ const box=q('.qj-main').getBoundingClientRect(),x=box.left+box.width*.5,y=box.top+100
+ const point=(a,b)=>new Touch({identifier:9,target,clientX:x+a,clientY:y+b})
+ const fire=(kind,a,b)=>target.dispatchEvent(new TouchEvent(kind,{bubbles:true,cancelable:true,touches:kind==='touchend'?[]:[point(a,b)],changedTouches:[point(a,b)]}))
+ fire('touchstart',0,0);fire('touchmove',dx/2,dy/2);fire('touchmove',dx,dy);fire('touchend',dx,dy)
+}
+try{
+ localStorage.clear()
+ root.render(React.createElement(Demo))
+ const hero=await until(()=>q('.qj-home-person.is-main'),'主页没有主窗')
+ const side=q('.qj-home-person:not(.is-main)')
+ test(tab()==='home'&&all('.qj-nav-dot').length===4,'没有默认四屏主页')
+ test(hero.getBoundingClientRect().width>side.getBoundingClientRect().width&&hero.getBoundingClientRect().height>side.getBoundingClientRect().height,'主副窗没有错落')
+ test(getComputedStyle(q('.qj-window-letter')).backgroundColor==='rgb(223, 218, 206)','信笺没有继承主题')
+ test(q('.qj-window-letter[data-unread]')&&hero.textContent.includes('要打开的来信'),'来信未读或数据接入错误')
+ const main=q('.qj-main')
+ test(main.scrollWidth<=main.clientWidth+1,'小屏卡片溢出')
+ swipe(25,105)
+ await wait()
+ test(tab()==='home','竖向手势触发翻页')
+ swipe(125)
+ await until(()=>tab()==='circle','右滑没有进圈子')
+ find('button','发动态').click()
+ const editor=await until(()=>q('.qj-circle-form textarea'),'没有动态输入框')
+ const set=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set
+ set.call(editor,'测试动态 <b>显示为普通文字</b>');editor.dispatchEvent(new Event('input',{bubbles:true}))
+ await until(()=>!q('.qj-circle-form button[type=submit]').disabled,'动态没有写入草稿')
+ const choice=q('.qj-circle-form select')
+ choice.value='b';choice.dispatchEvent(new Event('change',{bubbles:true}))
+ q('.qj-circle-form button[type=submit]').click()
+ const post=await until(()=>q('.qj-circle-post'),'未保存动态')
+ test(post.textContent.includes('指定：窗边乙')&&post.textContent.includes('<b>显示为普通文字</b>')&&!post.querySelector('b'),'动态不安全或范围错误')
+ swipe(-135)
+ await until(()=>tab()==='home','从圈子左滑没有回主页')
+ q('[aria-label="窗边乙的窗口操作"]').click()
+ ;(await until(()=>find('.qj-window-actions button','设为主窗'),'没有主窗操作')).click()
+ await until(()=>q('.qj-home-person.is-main').textContent.includes('窗边乙'),'置顶没互换主副窗')
+ const letter=q('[aria-label="打开窗边甲的未读信笺"]')
+ letter.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',isPrimary:true,clientX:100,clientY:240}))
+ await until(()=>q('.qj-window-actions'),'长按没有打开窗口操作')
+ letter.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerType:'touch',isPrimary:true}))
+ test(handleBack(),'返回键未关闭窗口操作')
+ await until(()=>!q('.qj-window-actions'),'窗口操作没有关闭')
+ await wait(800)
+ q('[aria-label="窗边甲的窗后便签"]').click()
+ const archived=await until(()=>q('.qj-window-archives'),'没有窗后便签')
+ test(archived.textContent.includes('不丢失的旧窗')&&archived.textContent.includes('旧窗的原消息'),'便签没有复用会话归档')
+ q('.qj-paper-close').click()
+ await until(()=>!q('.qj-paper-dialog'),'便签关闭失败')
+ letter.click()
+ await until(()=>opened==='a:a1'&&q('.qj-chat'),'信笺未打开原会话')
+ test(handleBack(),'聊天返回键失效')
+ await until(()=>tab()==='home','回主页失败')
+ test(!q('[aria-label="打开窗边甲的未读信笺"]'),'阅读后信笺仍标未读')
+ swipe(-125)
+ await until(()=>tab()==='phone'&&q('.phone-launcher'),'左滑没进入真实小手机')
+ swipe(-125,0,q('.phone-app-icon'))
+ await wait()
+ test(tab()==='phone','扫过拖拽图标误切页')
+ swipe(-125)
+ await until(()=>tab()==='settings'&&q('.qj-settings-group'),'再次左滑没进入现有设置')
+ q('.qj-row').click()
+ await until(()=>!q('.qj-root-swipe'),'子页仍抢横向手势')
+ q('[data-destination="circle"]').click()
+ await until(()=>q('.qj-circle-post')&&tab()==='circle','动态切页后没有保留')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount()}
+</script></body></html>

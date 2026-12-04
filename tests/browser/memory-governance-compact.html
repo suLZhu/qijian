@@ -201,7 +201,7 @@ try {
  await eventually(()=>byText('.qj-row span','记忆管理'),'返回后未恢复设置入口')
  await click(()=>byText('.qj-row span','聊天与消息'),'其他设置导航异常')
  await eventually(()=>byText('.qj-settings-tabs button','聊天展示'),'相邻设置页未正常挂载')
- await click(()=>get('.qj-bottom button:first-child'),'无法回主页')
+ await click(()=>get('.qj-bottom button[data-destination="home"]'),'无法回主页')
  await click(()=>byText('.qj-home-chat-entry b','管理甲'),'无法回原助手聊天')
  input(await eventually(()=>get('.qj-compose-input'),'没有对话输入框'),'验收专用短语')
  await click(()=>get('[aria-label="发送"]'),'不能提交聊天')

@@ -1,3 +1,6 @@
+import {CompanionCircle} from './CompanionCircle'
+import {WindowHome} from './WindowHome'
+import {useShellSwipe} from './useShellSwipe'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {ReservedAppLock, ReservedAutonomy, SettingsTools} from './SettingsControls'
 import {PhotoAlbum} from './PhotoAlbum'
@@ -20,7 +23,7 @@ import './uiTokens.css'
 import './AppLayout.css'
 import './ChatQuickPanels.css'
 import './SettingsForm.css'
-import { IconBook, IconMore, IconPlug, IconBack, IconChevronRight, IconArrowBottom, IconClose, IconHome, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconCheck, IconRefresh, IconVolume, IconShare, IconSwitch, IconPin, IconPinOff, IconArchive } from './icons'
+import { IconBook, IconMore, IconPlug, IconBack, IconChevronRight, IconArrowBottom, IconClose, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconCheck, IconRefresh, IconVolume, IconShare, IconSwitch, IconPin, IconPinOff, IconArchive } from './icons'
 import { settingGroups, settingTabs, assistantSettingTabs } from './layout/sections'
 import { confirmDialog } from './uiDialog'
 import './WorkflowToolbar.css'
@@ -36,7 +39,10 @@ import { VoiceMessage } from './VoiceMessage'
 import { ComposerVoiceRecorder } from './ComposerVoiceRecorder'
 import { ChatPoster } from './ChatPoster'
 
-type View = 'home' | 'chat' | 'phone' | 'phone-call' | 'memory-space' | 'album' | 'settings' | 'theme' | 'profile'
+const rootPages=[['circle','三人圈子'],['home','主页'],['phone','小手机'],['settings','设置']] as const
+const MAIN_WINDOW_KEY='ai-home.home.mainWindow.v1'
+const READ_LETTERS_KEY='ai-home.home.readLetters.v1'
+type View = 'circle' | 'home' | 'chat' | 'phone' | 'phone-call' | 'memory-space' | 'album' | 'settings' | 'theme' | 'profile'
 type Person = string
 type AssistantView = { id: string; name: string; avatar?:string }
 type MessageView = TokenMessage&{ content:string; reasoning?:string; contextNote?:string; taskDetails?:string; attachments?:Attachment[] }
@@ -60,7 +66,7 @@ type AppLayoutProps = {
   openChatSignal?:number
   openSettingsSignal?:number
   openSubscriptionSignal?:number
-  onViewChange?:(view:View)=>void
+  onViewChange?:(view:Exclude<View,'circle'>)=>void
   renderSystem?: () => ReactNode
   renderMemorySpace?: (person:string,tab:MemorySpaceTab)=>ReactNode
   onTranscribeVoice?: (person:string,file:File,signal:AbortSignal)=>Promise<string>
@@ -150,6 +156,15 @@ function recentInteraction(conversation:ConversationView|undefined){
   }
   return ''
 }
+function incomingStamp(messages:MessageView[]|undefined){
+  if(!messages?.length)return ''
+  for(let i=messages.length-1;i>=0;i--){
+    const message=messages[i]
+    if(message.role==='assistant'&&(message.content?.trim()||message.attachments?.length))
+      return message.id||message.at||message.usage?.at||''
+  }
+  return ''
+}
 function drawerTime(iso:string,fallbackDate:Date){
   if(!iso)return '—'
   const date=new Date(iso)
@@ -163,10 +178,17 @@ const drawerConversationKey=(owner:string,id:string)=>JSON.stringify([owner,id])
 
 export default function AppLayout(props:AppLayoutProps = {}) {
   const [view, setView] = useState<View>(()=>{try{return sessionStorage.getItem('ai-home.afterRestoreSection')==='data'?'settings':'home'}catch{return 'home'}})
-  useEffect(() => { props.onViewChange?.(view) }, [view, props.onViewChange])
+  useEffect(() => { props.onViewChange?.(view==='circle'?'home':view) }, [view, props.onViewChange])
   const [storedData] = useState(readAssistantState)
   const data = { assistants: props.assistants || storedData.assistants, conversations: props.conversations || storedData.conversations, activeIds: props.activeIds || storedData.activeIds }
   const people = data.assistants.map(a=>a.id)
+  const [mainWindow,setMainWindow]=useState(()=>stored<string>(MAIN_WINDOW_KEY,''))
+  const mainOwner=people.includes(mainWindow)?mainWindow:people[0]||''
+  const [readLetters,setReadLetters]=useState(()=>stored<Record<string,string>|null>(READ_LETTERS_KEY,{})||{})
+  function pinWindow(owner:string){
+    setMainWindow(owner)
+    try{localStorage.setItem(MAIN_WINDOW_KEY,JSON.stringify(owner))}catch{/* current session stays pinned */}
+  }
   const [localPerson, setLocalPerson] = useState<Person>(()=>readAssistantState().assistants[0]?.id || LEGACY_ASSISTANTS[0].id)
   const person = props.person || localPerson
   const [settingsAssistant,setSettingsAssistant]=useState('')
@@ -403,6 +425,14 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     finally{setReadingFiles(false);if(imagePicker.current)imagePicker.current.value='';if(filePicker.current)filePicker.current.value='';if(cameraPicker.current)cameraPicker.current.value=''}
   }
   const actualMessages = props.messages || activeConversation?.messages || stored<Record<string,MessageView[]>>('ai-home.messages', {})[activeConversation?.id || ''] || []
+  const readLetterKey=activeConversation?.id?drawerConversationKey(person,activeConversation.id):''
+  const openLetterStamp=view==='chat'?incomingStamp(actualMessages):''
+  useEffect(()=>{
+    if(!readLetterKey||!openLetterStamp||readLetters[readLetterKey]===openLetterStamp)return
+    const next={...readLetters,[readLetterKey]:openLetterStamp}
+    setReadLetters(next)
+    try{localStorage.setItem(READ_LETTERS_KEY,JSON.stringify(next))}catch{/* read marker stays for this session */}
+  },[readLetterKey,openLetterStamp,readLetters])
   const draft = props.draft ?? ''
   useLayoutEffect(()=>{
     const field=composeRef.current, shell=field?.closest<HTMLElement>('.qj-preview'), composer=field?.closest<HTMLElement>('.qj-composer')
@@ -550,7 +580,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const profileReturn = useRef<View>('home')
   function go(route: View | 'room') {
     const next:View=route==='room'?'phone':route
-    if (next==='phone'&&(view==='home'||view==='chat')) phoneReturn.current=view
+    if(next==='phone'&&view!=='phone-call'&&view!=='album'&&view!=='memory-space')phoneReturn.current=view==='chat'?'chat':'home'
     setPhoneApp(null);setPhoneNotice('')
     if (next === 'profile' && view !== 'profile') profileReturn.current = view
     setModelOpen(false)
@@ -561,6 +591,23 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setEmojiOpen(false)
     setBindingPanel(null)
   }
+  const rootIndex=rootPages.findIndex(([route])=>route===view)
+  const rootSwipe=rootIndex>=0&&!section&&!phoneApp&&!drawer&&!phoneCalls.active
+  const entryDirection=useRef<0|-1|1>(0)
+  useShellSwipe(mainRef,rootSwipe,delta=>{
+    const destination=rootPages[rootIndex+delta]
+    if(!destination||document.querySelector('[aria-modal="true"]'))return
+    entryDirection.current=delta
+    go(destination[0])
+  })
+  useLayoutEffect(()=>{
+    const direction=entryDirection.current
+    entryDirection.current=0
+    const main=mainRef.current
+    if(!direction||!main||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return
+    const animation=main.animate?.([{transform:'translateX('+(22*direction)+'%)',opacity:.55},{transform:'none',opacity:1}],{duration:230,easing:'ease-out'})
+    return ()=>animation?.cancel()
+  },[view])
   function openPhoneApp(app:PhoneBuiltin){
     if(app==='messages'){
       if(!activeConversation) {if(props.onCreateConversation)props.onCreateConversation();else setPerson(person)}
@@ -623,7 +670,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     return false
   } })
   useEffect(()=>pushBackHandler(()=>backState.current()),[])
-  const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? (livePhoneTitle||phoneApp?.title||'小手机') : view==='phone-call' ? '电话' : view==='memory-space' ? (memoryTab==='dream'?'夜梦回响':'记忆回廊') : view==='album' ? '私人相册' :
+  const title = view === 'circle' ? '三人圈子' : view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? (livePhoneTitle||phoneApp?.title||'小手机') : view==='phone-call' ? '电话' : view==='memory-space' ? (memoryTab==='dream'?'夜梦回响':'记忆回廊') : view==='album' ? '私人相册' :
     view === 'settings' ? (section==='供应商与订阅'&&props.vendorPageTitle?props.vendorPageTitle:section || '设置') :
     view === 'theme' ? '主题中心' : displayName(person) + '的资料'
   const currentSettingsTab=section&&settingTabs[section]
@@ -661,7 +708,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view==='chat'&&errorNotice&&<p className="qj-chat-error" role="alert">{errorNotice}</p>}
     </header>
     <div className="theme-decoration-top" aria-hidden="true"/>
-    <main className={view === 'chat' ? 'qj-main qj-chat-scroll assistant-theme-scope' : 'qj-main'} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} onScroll={event => {
+    <main className={'qj-main'+(view==='chat'?' qj-chat-scroll assistant-theme-scope':'')+(rootSwipe?' qj-root-swipe':'')} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} onScroll={event => {
       if (view !== 'chat') return
       const main = event.currentTarget
       const previous=lastScroll.current
@@ -678,21 +725,28 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         if(!followLatest.current){followLatest.current=true;readingAnchor.current=null;setReadingHistory(null)}
       }else pauseChatFollow()
     }}>
-      {view === 'home' && <div className="qj-home">
-        <div className="qj-home-hero"><strong>{clock.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})}</strong><span>{clock.toLocaleDateString('zh-CN',{weekday:'long',month:'long',day:'numeric'})}</span><p>{clock.getHours()<6?'夜深了':clock.getHours()<12?'早上好':clock.getHours()<18?'下午好':'晚上好'}。欢迎回家。</p></div>
-        <div className="qj-home-people">
-          {people.map(p=>{
-            const recent=liveConversations(data.conversations[p]||[])[0]?.item
-            const excerpt=recentInteraction(recent)
-            return <div key={p} className="qj-home-person">
-              <button type="button" className="qj-home-avatar qj-profile-avatar" aria-label={'查看'+displayName(p)+'的资料'} onClick={() => {setPerson(p);go('profile')}}>{avatar(p)}</button>
-              <button type="button" className="qj-home-chat-entry" onClick={()=>openAssistantChat(p,recent?.id)}>
-                <span className="qj-home-person-info"><b>{displayName(p)}</b><small>{excerpt||'还没有互动'}</small></span>
-              </button>
-            </div>
-          })}
-        </div>
-      </div>}
+      {view==='circle'&&<CompanionCircle assistants={data.assistants}/>}
+      {view==='home'&&<WindowHome
+        main={mainOwner} onPin={pinWindow}
+        windows={people.map(owner=>{
+          const conversations=data.conversations[owner]||[]
+          const recent=liveConversations(conversations)[0]?.item
+          const stamp=recent?incomingStamp(recent.messages):''
+          const summarize=(item:ConversationView)=>({id:item.id,title:item.title,excerpt:recentInteraction(item)})
+          return {
+            id:owner,name:displayName(owner),avatar:avatar(owner),
+            recent:recent&&summarize(recent),
+            archived:conversations.filter(item=>item.archived).map(summarize),
+            unread:Boolean(recent&&stamp&&readLetters[drawerConversationKey(owner,recent.id)]!==stamp),
+          }
+        })}
+        onChat={(owner,id)=>{
+          if(!id&&props.onCreateConversation){createAssistantChat(owner);return}
+          openAssistantChat(owner,id)
+        }}
+        onProfile={owner=>{setPerson(owner);go('profile')}}
+        onRename={props.onRenameConversation} onArchive={props.onArchiveConversation} onDelete={props.onDeleteConversation}
+      />}
       {view === 'chat' && <div className="qj-chat assistant-theme-scope" ref={chatRef} data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={{ fontSize: display.fontSize, backgroundImage:props.chatBackgroundUrl?`url(${assetUrl(props.chatBackgroundUrl)})`:undefined, ...(props.bubbleImageUrl?{"--qj-bubble-image":`url(${assetUrl(props.bubbleImageUrl)})`}:{}) } as CSSProperties}>
         <div className="qj-chat-date">{activeConversation?.title || '暂无会话'}</div>
         {historyStart > 0 && <button type="button" className="qj-history-more" onClick={loadOlderMessages}>加载更早消息</button>}
@@ -837,11 +891,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         {props.sending&&!draft.trim()&&!attachments.length?<button type="button" className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>:<button type="button" className="qj-send" aria-label="发送" disabled={(!draft.trim()&&!attachments.length)||readingFiles} onClick={()=>void submit()}><IconSend size={17}/></button>}
       </div></div></div>}
     {view === 'chat' && speechStatus && <div className="qj-chat-speech-status assistant-theme-scope" style={activeChatStyle} role="status">{speechStatus}{speechPlayer.current&&<button type="button" onClick={()=>{stopSpeech();setSpeechStatus('')}}>停止播放</button>}</div>}
-    {(view==='home'||view==='settings'||view==='theme'||view==='profile') && <nav className="qj-bottom" aria-label="主要导航">
-      <button className={view === 'home'?'active':''} onClick={() => go('home')}><span><IconHome size={19}/></span>主页</button>
-      <button onClick={() => go('phone')}><span><IconSmartphone size={19}/></span>小手机</button>
-      <button className={view === 'settings'||view==='theme'?'active':''} onClick={() => go('settings')}><span><IconSettings size={19}/></span>设置</button>
-    </nav>}
+    {(rootIndex>=0&&!phoneApp&&!(view==='phone'&&phoneReturn.current==='chat')||view==='theme'||view==='profile')&&
+      <nav className="qj-bottom" aria-label="主要导航">
+        {rootPages.map(([destination,label])=><button key={destination} data-destination={destination} type="button" aria-label={label} title={label}
+          aria-current={view===destination||view==='theme'&&destination==='settings'?'page':undefined}
+          onClick={()=>go(destination)}><span className="qj-nav-dot" aria-hidden="true"/><span className="qj-nav-label">{label}</span></button>)}
+      </nav>}
     {view==='chat'&&(toolsOpen||bindingPanel)&&<button className="qj-chat-scrim" aria-label="关闭聊天工具" onClick={()=>{setToolsOpen(false);setBindingPanel(null)}}/>}
     {phoneCalls.active&&props.onVoiceTurn&&((call)=><PhoneCallOverlay key={call.id} call={call}
       name={displayName(call.assistantId)} avatar={avatar(call.assistantId)} now={phoneCalls.now}

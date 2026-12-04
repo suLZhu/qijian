@@ -83,7 +83,7 @@ try{
   const switcher=await until(()=>getButton('切换助手'),'模型功能没有按助手选择')
   const top=R(q('.qj-topbar'))
   T(R(switcher).right<=top.right&&R(q('.qj-top-title')).width>=60,'二级页助手切换挤掉顶栏标题')
-  q('.qj-bottom button:first-child').click()
+  q('.qj-bottom button[data-destination="home"]').click()
   ;(await until(()=>q('.qj-home-chat-entry'),'无法返回主页')).click()
   const composer=await until(()=>q('.qj-compose-box'),'聊天未打开')
   T(css(q('.qj-chat-topbar'),'backgroundColor')==='rgb(35, 43, 71)'&&css(composer,'backgroundColor')==='rgb(35, 43, 71)','顶栏和输入框未跟随助手主题')

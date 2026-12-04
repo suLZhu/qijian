@@ -72,7 +72,7 @@ try{
  await until(()=>q('.settings-form > .settings-form-row'),'生图表单未打开')
  const formRow=q('.settings-form > .settings-form-row')
  check(formRow&&cs(formRow,'::after').borderTopColor==='rgb(104, 46, 192)','表单分隔线没有用独立色值')
- q('[aria-label="主要导航"] button:first-child').click()
+ q('[aria-label="主要导航"] button[data-destination="home"]').click()
  await until(()=>q('.qj-home-chat-entry'),'无法回到主页')
  q('.qj-home-chat-entry').click()
  const switcher='.qj-chat-topbar .qj-switch-assistant'

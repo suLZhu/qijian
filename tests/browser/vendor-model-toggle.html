@@ -114,7 +114,7 @@ try {
   await until(()=>!bulk(),'取消未收起')
   check(stored('modelProfiles').some(p=>p.model==='gpt-b'),'取消误写数据')
   await back();await back()
-  q('.qj-bottom button:first-child').click()
+  q('.qj-bottom button[data-destination="home"]').click()
   ;(await until(()=>byText('.qj-home-chat-entry b','测试甲'),'未找到目标助手')).click()
   const label=await until(()=>(q('.qj-compose-model')?.textContent.trim()==='gpt-a'&&q('.qj-compose-model')),'取消可选后，旧绑定不应掉模型')
   label.click()

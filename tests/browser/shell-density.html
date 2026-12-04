@@ -28,7 +28,7 @@ try {
   test(px(top,'paddingTop')===32 && rect(menu).top>=32,'顶栏进入系统状态区域：'+[px(top,'paddingTop'),rect(menu).top])
   test(px(nav,'paddingBottom')===28 && rect(nav).bottom<=innerHeight+1,'底部栏未避开系统手势区')
   const person=q('.qj-home-person')
-  test(person&&rect(person).height<=60,'主页助手列表仍使用宽松行距')
+  test(person?.classList.contains('is-main')&&rect(person).width<=rect(q('.qj-preview')).width,'主窗布局不正确')
   test(!q('.qj-home [aria-label*="新建会话"]'),'主页残留新建入口')
   menu.click()
   const drawer=await until(()=>q('.qj-drawer'))
