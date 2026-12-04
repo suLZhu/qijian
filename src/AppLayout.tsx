@@ -1,4 +1,4 @@
-import {CompanionCircle} from './CompanionCircle'
+import {CompanionCircle,type CircleReply} from './CompanionCircle'
 import {WindowHome, windowMoment} from './WindowHome'
 import recordWindow from './assets/window-record.webp'
 import {useShellSwipe} from './useShellSwipe'
@@ -75,6 +75,7 @@ type AppLayoutProps = {
   onSendVoice?: (person:string,conversationId:string,file:File,text:string)=>Promise<boolean>
   onSharePhoneWidget?:(person:string,widgetId:string)=>boolean
   onPhoneWidgetEvent?:WidgetBridge
+  onCircleReply?:CircleReply
   onSpeak?: (person:string,text:string,signal:AbortSignal)=>Promise<Blob>
   onVoiceTurn?: (person:string,conversationId:string,file:File,signal:AbortSignal)=>Promise<Blob>
   onResolveCallConversation?: (assistantId:string,preferredId?:string)=>string|null
@@ -738,7 +739,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         if(!followLatest.current){followLatest.current=true;readingAnchor.current=null;setReadingHistory(null)}
       }else pauseChatFollow()
     }}>
-      {view==='circle'&&<CompanionCircle assistants={data.assistants}/>}
+      {view==='circle'&&<CompanionCircle key={JSON.stringify(data.assistants.slice(0,2).map(a=>a.id).sort())} assistants={data.assistants} userAvatar={props.userAvatar} reply={props.onCircleReply}/>}
       {view==='home'&&<WindowHome
         main={mainOwner} date={clock} onPin={pinWindow}
         windows={people.map(owner=>{
@@ -930,7 +931,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       <button type="button" onClick={()=>{setToolsOpen(false);imagePicker.current?.click()}}><IconPhoto size={16}/>相册</button>
       <button type="button" onClick={()=>{setToolsOpen(false);cameraPicker.current?.click()}}><IconVideo size={16}/>拍照</button>
     </div>}</div>}
-    {drawer && <div className="qj-drawer-layer">
+    {view==='chat'&&drawer && <div className="qj-drawer-layer">
       <button type="button" className="qj-scrim" tabIndex={-1} aria-label="关闭菜单" onClick={()=>closeDrawer(true)}/>
       <aside className="qj-drawer" ref={drawerPanel} role="dialog" aria-modal="true" aria-label="助手会话" tabIndex={-1}>
         <div className={'qj-drawer-groups'+(people.length===2?' split':'')}>

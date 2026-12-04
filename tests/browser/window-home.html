@@ -20,6 +20,7 @@ const data={
  b:[{id:'b1',title:'乙的会话',messages:[{role:'user',id:'b-msg',content:'乙的聊天摘要'}]}],
 }
 let opened=''
+const groupCalls=[]
 const appearanceStyle=packCssVars(normalizeThemePack({name:'窗景主题',tokens:{surface:'#f6eee3','home-letter-paper':'#dfdace','home-silhouette':'#445566'}}))
 function Demo(){
  const [conversations,set]=useState(data)
@@ -27,6 +28,11 @@ function Demo(){
  const [ids,setIds]=useState({[personA]:'a1',b:'b1'})
  return React.createElement(AppLayout,{assistants,conversations,person,activeIds:ids,appearanceStyle,
   onPersonChange:setPerson,
+  onCircleReply:async(id,history,signal)=>{
+    groupCalls.push({id,history:structuredClone(history)})
+    await wait(60);signal.throwIfAborted()
+    return id==='b'?'乙来接话':'甲来接话'
+  },
   onConversationChange:(id,p)=>{opened=p+':'+id;setPerson(p);setIds({...ids,[p]:id})},
   onArchiveConversation:(id,archived,p)=>set(c=>({...c,[p]:c[p].map(row=>row.id===id?{...row,archived}:row)})),
  })
@@ -87,9 +93,63 @@ try{
  await until(()=>!q('.qj-circle-form button[type=submit]').disabled,'动态没有写入草稿')
  const choice=q('.qj-circle-form select')
  choice.value='b';choice.dispatchEvent(new Event('change',{bubbles:true}))
+ const canvas=document.createElement('canvas')
+ canvas.width=6;canvas.height=6
+ const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'))
+ const transfer=new DataTransfer()
+ transfer.items.add(new File([png],'窗景.png',{type:'image/png'}))
+ const photoInput=q('.qj-circle-form input[type=file]')
+ photoInput.files=transfer.files
+ photoInput.dispatchEvent(new Event('change',{bubbles:true}))
+ await until(()=>q('.qj-circle-thumb')?.src.startsWith('data:image/jpeg'),'动态照片未压缩预览')
  q('.qj-circle-form button[type=submit]').click()
  const post=await until(()=>q('.qj-circle-post'),'未保存动态')
  test(post.textContent.includes('指定：窗边乙')&&post.textContent.includes('<b>显示为普通文字</b>')&&!post.querySelector('b'),'动态不安全或范围错误')
+ test(post.querySelector('img[alt="动态照片"]')?.src.startsWith('data:image/jpeg'),'照片未随动态保存')
+ const setInput=(input,value)=>{
+   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value)
+   input.dispatchEvent(new Event('input',{bubbles:true}))
+ }
+ const todo=q('[aria-label="添加待办"]')
+ setInput(todo,'看看窗外')
+ await until(()=>!q('[aria-label="保存待办"]').disabled,'待办草稿未更新')
+ q('[aria-label="保存待办"]').click()
+ await until(()=>q('.qj-circle-todo')?.textContent.includes('看看窗外'),'待办未保存')
+ test(q('.qj-circle-calendar-grid [aria-current=date] i'),'有待办的日期没有标记')
+ q('.qj-circle-todo input').click()
+ await until(()=>q('.qj-circle-todo input').checked&&!q('.qj-circle-calendar-grid [aria-current=date] i'),'待办不能勾完')
+ q('[aria-label="下个月"]').click()
+ await until(()=>!q('.qj-circle-todo'),'跨月显示了错误待办')
+ find('.qj-circle-calendar button','今天').click()
+ await until(()=>q('.qj-circle-todo input')?.checked,'返回今天后丢失完成状态')
+ find('.qj-circle-post button','♡ 点赞').click()
+ await until(()=>find('.qj-circle-post button','♥ 已赞'),'动态点赞未保存')
+ find('.qj-circle-post button','评论').click()
+ await until(()=>q('[aria-label="写评论"]'),'评论输入未打开')
+ setInput(q('[aria-label="写评论"]'),'下次再去')
+ await until(()=>!q('[aria-label="发送评论"]').disabled,'评论草稿未更新')
+ q('[aria-label="发送评论"]').click()
+ await until(()=>q('.qj-circle-comments')?.textContent.includes('下次再去'),'评论未保存')
+ q('.qj-circle-group').click()
+ await until(()=>q('.qj-circle-chat'),'三人群聊没有打开')
+ test(!q('.qj-drawer-layer')&&!q('[aria-label="打开侧边栏"]'),'群聊露出侧边栏')
+ const groupInput=q('.qj-circle-chat input')
+ setInput(groupInput,'晚上好')
+ await until(()=>!q('[aria-label="发送群聊消息"]').disabled,'群聊草稿未更新')
+ q('[aria-label="发送群聊消息"]').click()
+ await until(()=>q('.qj-circle-messages')?.textContent.includes('乙来接话'),'第二位助手没有回话')
+ test(groupCalls.length===2&&groupCalls[0].id===personA&&groupCalls[1].id==='b'&&groupCalls[1].history.at(-1).text==='甲来接话','未按顺序接话')
+ test(!JSON.stringify(groupCalls).includes('要打开的来信')&&!JSON.stringify(groupCalls).includes('看看窗外'),'把私聊或待办发给了模型')
+ const recipient=q('.qj-circle-chat select')
+ await until(()=>!recipient.disabled,'群聊回复完后未解锁')
+ recipient.value='b';recipient.dispatchEvent(new Event('change',{bubbles:true}))
+ setInput(groupInput,'只问乙')
+ await until(()=>!q('[aria-label="发送群聊消息"]').disabled,'点名后的草稿未更新')
+ q('[aria-label="发送群聊消息"]').click()
+ await until(()=>groupCalls.length===3&&!recipient.disabled,'点名回复未完成')
+ test(groupCalls[2].id==='b','点名回复发给了错误助手')
+ test(handleBack(),'群聊不能用返回键关闭')
+ await until(()=>!q('.qj-circle-chat'),'返回后群聊没有关闭')
  swipe(-135)
  await until(()=>tab()==='home','从圈子左滑没有回主页')
  q('[aria-label="窗边乙的窗口操作"]').click()
@@ -116,6 +176,11 @@ try{
  test(!q('[aria-label="打开窗边甲的未读信笺"]'),'阅读后信笺仍标未读')
  swipe(-125)
  await until(()=>tab()==='phone'&&q('.phone-launcher'),'左滑没进入真实小手机')
+ const swap=q('.qj-topbar [aria-label="切换助手"]')
+ test(swap&&!q('[aria-label="打开侧边栏"]'),'小手机切换按钮丢失或出现侧边栏')
+ const nextName=swap.title
+ swap.click()
+ await until(()=>q('.qj-topbar [aria-label="切换助手"]')?.title!==nextName,'小手机切换按钮未切换助手')
  swipe(-125,0,q('.phone-app-icon'))
  await wait()
  test(tab()==='phone','扫过拖拽图标误切页')
@@ -125,6 +190,10 @@ try{
  await until(()=>!q('.qj-root-swipe'),'子页仍抢横向手势')
  q('[data-destination="circle"]').click()
  await until(()=>q('.qj-circle-post')&&tab()==='circle','动态切页后没有保留')
+ test(q('.qj-circle-todo input')?.checked&&q('.qj-circle-comments')?.textContent.includes('下次再去'),'切页后丢失待办或评论')
+ q('.qj-circle-group').click()
+ await until(()=>q('.qj-circle-messages')?.textContent.includes('只问乙'),'群聊历史未保留')
+ handleBack()
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{root.unmount()}

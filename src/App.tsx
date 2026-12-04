@@ -1,3 +1,4 @@
+import type {CircleReply} from './CompanionCircle'
 import {announceMcpBindingChange,useMcpSettings,type McpLibraryItem} from './useMcpSettings'
 import './McpSettings.css'
 import {buildOptionalChatContext} from './chatInjectionContext.mjs'
@@ -2588,6 +2589,28 @@ export default function App() {
       }})
   }
 
+  const replyInCircle:CircleReply=async(target,history,signal)=>{
+    const member=assistantsRef.current.find(item=>item.id===target)
+    if(!member)throw Error('群聊助手不存在。')
+    const card=charactersRef.current[target]
+    const style=[card?.description,card?.language,card?.definition].filter(Boolean).join('；').slice(0,2400)
+    const timed=AbortSignal.any([signal,AbortSignal.timeout(45_000)])
+    const transcript=history.slice(-18).map(row=>({
+      speaker:row.authorId===null?'用户':row.authorId===target?'你':row.authorName,
+      text:row.text.slice(0,1800),
+    }))
+    const response=await requestAuxiliaryModel(target,{stream:false,max_tokens:450,messages:[
+      {role:'system',content:'你是三人群聊里的'+member.name+'。'+(style?'表达参考：'+style+'。':'')+
+        '结合群聊记录，像群成员一样简短自然地接话，只输出自己的回复。不扮演其他成员，不执行工具，不声称知道群聊以外的私聊或记忆。'},
+      {role:'user',content:'这轮的群聊记录：\n'+JSON.stringify(transcript)},
+    ]},undefined,'三人群聊',timed,{timeZone,timeEnabled:false})
+    if(!response.ok)throw Error('群聊模型请求失败。')
+    const data=await response.json()
+    const raw=data?.choices?.[0]?.message?.content??data?.choices?.[0]?.text??data?.content
+    timed.throwIfAborted()
+    return (typeof raw==='string'?raw:Array.isArray(raw)?raw.map(item=>typeof item?.text==='string'?item.text:'').join(''):'').trim().slice(0,1800)
+  }
+
   const [workflows,setWorkflows]=useState(()=>readWorkflows())
   const publishedWorkflowOutputs=useRef(new Set<string>())
   const workflowAnchor=useRef(new Map<string,string>())
@@ -3098,6 +3121,7 @@ export default function App() {
     onSend={sendChatMessage}
     onSharePhoneWidget={sharePhoneWidget}
     onPhoneWidgetEvent={respondToPhoneWidget}
+    onCircleReply={replyInCircle}
     onResolveCallConversation={(owner,preferred)=>resolveConversation(owner,preferred)?.id??null}
     renderSystem={()=> <AndroidSystemSettings people={assistants.map(a=>a.id)} displayName={displayName} avatarOf={id=>characters[id]?.avatar||''}/>}
     onTranscribeVoice={transcribeForAssistant}
