@@ -35,7 +35,7 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
     saveChatDisplay(next)
   }
   return <div className="setting-card settings-inner-card chat-display-settings">
-    <b>聊天展示设置</b>
+    <b>{compact?'文字显示':'聊天展示设置'}</b>
     <div className="chat-display-grid">
       <Option checked={prefs.assistantAvatar} label="助手头像" onChange={(v) => patch('assistantAvatar', v)}/>
       {<Option checked={prefs.userAvatar} label="用户头像" onChange={(v) => patch('userAvatar', v)}/>}
@@ -53,7 +53,7 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
         <div className="cdp-stack start">
           {prefs.time && <span className="cdp-time">26/11/14 14:35</span>}
           {prefs.assistantName && <span className="cdp-name">助手</span>}
-          <span className="cdp-bubble">这是一条助手预览消息</span>
+          <span className="cdp-bubble">今天风很轻。</span>
           {prefs.token && <span className="cdp-token">Token 128</span>}
         </div>
       </div>
@@ -62,7 +62,7 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
         <div className="cdp-stack end">
           {prefs.time && <span className="cdp-time">26/11/14 14:36</span>}
           {prefs.userName && <span className="cdp-name">我</span>}
-          <span className="cdp-bubble me">这是一条用户预览消息</span>
+          <span className="cdp-bubble me">那就慢慢走。</span>
         </div>
       </div>
     </div>

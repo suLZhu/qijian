@@ -27,15 +27,16 @@ html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(1
 .qj-page{min-block-size:100%;min-inline-size:0;padding:var(--ui-section-gap) var(--qj-pad-right) var(--ui-section-gap) var(--qj-pad-left)}
 .qj-row-group{background:var(--bg-surface)}
 .qj-row{
-  display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;align-content:center;align-items:center;
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:auto auto;align-content:center;align-items:center;
   inline-size:100%;min-block-size:var(--ui-row-height);padding:var(--space-1) var(--space-2);gap:0 var(--space-2);
   border:0;border-block-end:var(--border-width) var(--border-style) var(--divider-color);background:var(--bg-surface);text-align:start;
   transition:background var(--interaction-duration,.16s) ease;
 }
 .qj-row:last-child{border-block-end:0}
-.qj-row span{grid-column:1;font-weight:600;font-size:var(--type-item);overflow-wrap:anywhere}
-.qj-row small{grid-column:1;color:var(--text-secondary);font-size:var(--type-meta);line-height:var(--ui-copy-line);overflow-wrap:anywhere}
-.qj-row i{grid-column:2;grid-row:1/span 2;display:grid;place-items:center;color:var(--text-secondary);font-style:normal}
+.qj-row>.qj-settings-row-icon{grid-column:1;grid-row:1/span 2;color:var(--qj-settings-tone,var(--text-secondary))}
+.qj-row>span:not([aria-hidden]){grid-column:2;font-weight:600;font-size:var(--type-item);overflow-wrap:anywhere}
+.qj-row small{grid-column:2;color:var(--text-secondary);font-size:var(--type-meta);line-height:var(--ui-copy-line);overflow-wrap:anywhere}
+.qj-row i{grid-column:3;grid-row:1/span 2;display:grid;place-items:center;color:var(--text-secondary);font-style:normal}
 .qj-row:active{background:var(--bg-subtle)}
 .qj-bottom{
   padding:0 var(--qj-pad-right) calc(var(--space-1) + var(--app-safe-bottom)) var(--qj-pad-left);
@@ -377,7 +378,56 @@ html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(1
 .phone-theme-scope[data-bubble=bare] .phone-widget{background:var(--transparent);border:0;box-shadow:var(--shadow-none)}
 .qj-settings-group{margin-block:0 var(--ui-section-gap)}
 .qj-settings-group:last-child{margin-block-end:0}
-.qj-settings-group h3{font-size:var(--type-title);color:var(--text-primary);font-weight:650;margin:0 0 var(--space-1);padding-inline:var(--space-2)}
+.qj-settings-group h3{
+  display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-2);
+  font-size:var(--type-title);color:var(--text-primary);font-weight:650;margin:0 0 var(--space-1);padding-inline:var(--space-2)
+}
+.qj-settings-folio{display:none}
+/* Default setting index: a thin paper edge, with no changes to the settings router or forms.
+   Custom packs and the other built-in themes still use their own surface and icon tokens. */
+body.base-ui .qj-preview[data-settings-surface]{
+  --qj-settings-tone:var(--chat-paper-pen,#885b3e);
+  --qj-settings-line:var(--chat-paper-edge,#e6dfd8);
+}
+body.base-ui .qj-preview[data-settings-surface=index]{
+  --qj-settings-paper:var(--chat-paper-surface,#fbfaf8);
+  --qj-settings-wash:var(--chat-paper-incoming-bg,#f8f5f1);
+  background-color:var(--qj-settings-paper);
+}
+body.base-ui [data-settings-surface=index] :is(.qj-topbar,.qj-bottom,.qj-row-group,.qj-row){
+  background-color:var(--transparent);
+}
+body.base-ui [data-settings-surface=index] .qj-topbar{position:relative;isolation:isolate;border-block-end-color:var(--transparent)}
+body.base-ui [data-settings-surface=index] .qj-topbar::after{
+  content:"";position:absolute;pointer-events:none;inset-block-start:var(--app-safe-top,0px);inset-inline-end:0;
+  inline-size:calc(var(--space-6) + var(--space-3));block-size:calc(var(--space-6) + var(--space-3));
+  background:linear-gradient(45deg,var(--transparent) 47%,var(--qj-settings-line) 48% 49%,var(--qj-settings-wash) 50%);
+  z-index:-1;
+}
+body.base-ui [data-settings-surface=index] .qj-settings-group:not(:last-child){
+  border-block-end:var(--border-width) var(--border-style) var(--qj-settings-line);
+  padding-block-end:var(--space-1);
+}
+body.base-ui [data-settings-surface=index] .qj-settings-group h3{color:var(--qj-settings-tone);font-size:var(--type-item)}
+body.base-ui [data-settings-surface=index] .qj-settings-folio{
+  display:inline;font-size:var(--type-meta);font-weight:400;letter-spacing:.07em;font-variant-numeric:tabular-nums;color:var(--text-secondary);
+}
+body.base-ui [data-settings-surface=index] .qj-row{border:0}
+body.base-ui [data-settings-surface=index] .qj-row:focus-visible{
+  outline:var(--border-width) var(--border-style) var(--qj-settings-tone);outline-offset:calc(-1 * var(--border-width));
+}
+body.base-ui [data-settings-surface=detail] .qj-settings-tabs{--divider-color:var(--qj-settings-line)}
+body.base-ui [data-settings-surface=detail] .chat-display-font{
+  --qj-range-track-bg:var(--qj-settings-line);--qj-range-thumb-bg:var(--qj-settings-tone);
+  --qj-range-tick-color:var(--qj-settings-tone);
+}
+body.base-ui [data-settings-surface=detail] .chat-display-font .qj-range-track{inset-block:25%}
+body.base-ui [data-settings-surface=detail] .chat-display-preview{
+  --bubble-ai-bg:var(--chat-paper-incoming-bg,#f8f5f1);
+  --bubble-me-bg:var(--chat-paper-outgoing-bg,#eee9e4);
+  background:var(--chat-paper-surface,#fbfaf8);
+  border-radius:var(--radius-control);
+}
 .assistant-theme{padding-block-end:var(--ui-section-gap)}
 
 .assistant-theme-scope{color:var(--text-primary);font-family:var(--font-family,system-ui,"Noto Sans SC",sans-serif)}

@@ -14,7 +14,7 @@ import { TokenUsageHistory,TokenUsageList } from './TokenUsageHistory'
 import { collectTokenUsage,RECENT_TOKEN_LIMIT,type TokenMessage } from './tokenUsageHistory'
 import { ChatDisplaySettings, useChatDisplay } from './ChatDisplay'
 import { formatMessageTime, saveChatDisplay } from './chatDisplayPrefs.mjs'
-import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties, type ComponentType } from 'react'
 import { apiFetch, assetUrl } from './apiBase.mjs'
 import { RichText } from './RichText'
 import { cleanupMessageText } from './messageCleanup.mjs'
@@ -26,12 +26,12 @@ import './ChatStationery.css'
 import './ChatQuickPanels.css'
 import './SettingsForm.css'
 import { IconBook, IconMore, IconPlug, IconBack, IconChevronRight, IconArrowBottom, IconClose, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconCheck, IconRefresh, IconVolume, IconShare, IconSwitch, IconPin, IconPinOff, IconArchive } from './icons'
-import { settingGroups, settingTabs, assistantSettingTabs } from './layout/sections'
+import { settingGroups, settingTabs, assistantSettingTabs, type SettingsSection } from './layout/sections'
 import { confirmDialog } from './uiDialog'
 import './WorkflowToolbar.css'
 import { pushBackHandler, handleBack } from './backStack.mjs'
 import { PhoneDesktop, ChatWidget, usePhoneWidgetTitle, type OpenPhoneApp, type PhoneBuiltin } from './PhoneDesktop'
-import { IconSmartphone } from './icons'
+import { IconSmartphone, IconPalette, IconChat, IconDatabase, IconLedger, IconMemory, IconCalendar, IconLock, IconFolder, IconActivity, IconInfo, type IconProps } from './icons'
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
 import type {MemorySpaceTab} from './MemorySpace'
 import { EmojiPicker } from './EmojiPicker'
@@ -42,6 +42,11 @@ import { ComposerVoiceRecorder } from './ComposerVoiceRecorder'
 import { ChatPoster } from './ChatPoster'
 
 const rootPages=[['circle','三人圈子'],['home','主页'],['phone','小手机'],['settings','设置']] as const
+const settingsIcons:Record<SettingsSection,ComponentType<IconProps>>={
+  '外观与主题':IconPalette,'聊天与消息':IconChat,'供应商与订阅':IconDatabase,'模型功能':IconGrid,'AI 用量账本':IconLedger,
+  '世界书与 MCP':IconBook,'记忆管理':IconMemory,'工作流':IconCalendar,'应用锁':IconLock,
+  '安卓原生设置':IconSmartphone,'数据与连接':IconFolder,'诊断与维护':IconActivity,'关于栖间':IconInfo,
+}
 const MAIN_WINDOW_KEY='ai-home.home.mainWindow.v1'
 const READ_LETTERS_KEY='ai-home.home.readLetters.v1'
 type View = 'circle' | 'home' | 'chat' | 'phone' | 'phone-call' | 'memory-space' | 'album' | 'settings' | 'theme' | 'profile'
@@ -697,7 +702,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     ...props.assistantAppearanceStyle,
     '--assistant-wallpaper': props.chatBackgroundUrl ? `url(${assetUrl(props.chatBackgroundUrl)})` : undefined,
   } as CSSProperties
-  return <div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':'')} data-chat-stationery={chatStationery||undefined} style={props.appearanceStyle}>
+  return <div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':'')} data-chat-stationery={chatStationery||undefined} data-settings-surface={view==='settings'?(section?'detail':'index'):undefined} style={props.appearanceStyle}>
     <header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':'')} style={view==='chat'?activeChatStyle:undefined}>
       {view==='chat' ? <button ref={drawerOpener} className="qj-icon" aria-label="打开侧边栏" aria-expanded={drawer} onClick={() => {setConversationMenu(null);setRename(null);setDrawer(true)}}><IconMenu size={18}/></button> :
         view!=='home'&&<button className="qj-icon" aria-label="返回" onClick={() => { handleBack() }}><IconBack size={18}/></button>}
@@ -863,8 +868,15 @@ export default function AppLayout(props:AppLayoutProps = {}) {
 
         </> : <>
 
-          {settingGroups.map(group=><section className="qj-settings-group" key={group.title}><h3>{group.title}</h3><div className="qj-row-group">{group.items.map(([name, desc]) => <button key={name} className="qj-row" onClick={() => openSection(name)}>
-            <span>{name}</span><small>{desc}</small><i><IconChevronRight size={15}/></i></button>)}</div></section>)}
+          {settingGroups.map((group,index)=><section className="qj-settings-group" key={group.title}>
+            <h3>{group.title}<span className="qj-settings-folio" aria-hidden="true">{String(index+1).padStart(2,'0')}</span></h3>
+            <div className="qj-row-group">{group.items.map(([name,desc])=>{
+              const Icon=settingsIcons[name]
+              return <button key={name} className="qj-row" onClick={()=>openSection(name)}>
+                <Icon size={17} className="qj-settings-row-icon"/><span>{name}</span><small>{desc}</small><i aria-hidden="true"><IconChevronRight size={14}/></i>
+              </button>
+            })}</div>
+          </section>)}
         </>}</Suspense>
       </div>}
       {view === 'profile' && <div className="qj-page">

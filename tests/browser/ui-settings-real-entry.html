@@ -28,7 +28,13 @@ try {
  if(userTab.getAttribute('aria-selected')!=='true')throw Error('用户设置标签未切换');
  q('.qj-topbar [aria-label=返回]').click();await wait(120);
  q('[aria-label="主要导航"]').lastElementChild.click();await wait(200);
+ const paper=q('.qj-preview[data-settings-surface="index"]')
+ const rows=[...paper.querySelectorAll('.qj-row')]
+ if(rows.length!==13||paper.querySelectorAll('.qj-settings-group').length!==4||rows.some(row=>!row.querySelector('.qj-settings-row-icon')||!row.querySelector('small')||row.getBoundingClientRect().height<40))throw Error('设置目录丢失入口、说明、图标或点击热区')
+ if(getComputedStyle(paper).backgroundColor!=='rgb(251, 250, 248)'||getComputedStyle(paper.querySelector('.qj-topbar'),'::after').backgroundImage==='none')throw Error('设置目录纸底或纸角未生效')
+ if(paper.querySelector('[aria-label="打开侧边栏"],[aria-label="切换助手"]'))throw Error('设置目录多出侧边栏或助手切换')
  find('.qj-row span','模型功能').click();await wait(200);
+ if(!q('.qj-preview[data-settings-surface="detail"] .qj-topbar [aria-label="切换助手"]'))throw Error('模型功能的助手切换丢失');
  const modelTabs=q('.qj-settings-tabs');
  if([...modelTabs.querySelectorAll('button')].map(x=>x.textContent).join('/')!=='生图/语音/听觉')throw Error('模型功能标签不正确');
  assertTabs(modelTabs,'模型功能');
@@ -51,10 +57,13 @@ try {
  const shell=q('.qj-preview');
  shell.style.setProperty('--accent-color','rgb(33, 77, 111)');
  shell.style.setProperty('--accent-text','rgb(255, 255, 255)');
+ // The shared checkbox uses independent surface and stroke tokens, not an inverted accent fill.
+ shell.style.setProperty('--qj-check-bg','rgb(248, 249, 250)');
+ shell.style.setProperty('--qj-check-fg','rgb(33, 77, 111)');
  shell.style.setProperty('--border-color','rgb(91, 122, 144)');
  shell.style.setProperty('--radius-control','1px');
  const checked=displayChecks.find(input=>input.checked), unchecked=displayChecks.find(input=>!input.checked);
- if(!checked||!unchecked||getComputedStyle(checked).backgroundColor!=='rgb(33, 77, 111)'||getComputedStyle(checked,'::after').borderRightColor!=='rgb(255, 255, 255)'||getComputedStyle(unchecked).borderTopColor!=='rgb(91, 122, 144)'||getComputedStyle(unchecked).borderRadius!=='1px')throw Error('勾选样式未跟随主题变量');
+ if(!checked||!unchecked||getComputedStyle(checked).backgroundColor!=='rgb(248, 249, 250)'||getComputedStyle(checked,'::after').borderRightColor!=='rgb(33, 77, 111)'||getComputedStyle(unchecked).borderTopColor!=='rgb(91, 122, 144)'||getComputedStyle(unchecked).borderRadius!=='1px')throw Error('勾选样式未跟随主题变量');
  assertTabs(q('.qj-settings-tabs'),'聊天与消息');
  if(getComputedStyle(q('.qj-settings-tabs button[aria-selected=true]'),'::after').backgroundColor!=='rgb(33, 77, 111)')throw Error('标签未跟随主题强调色');
  const trigger=q('input[aria-label="聊天字号"][type=range]'), preview=q('.chat-display-preview'), text=q('.cdp-bubble');
@@ -68,10 +77,10 @@ try {
   injection.click();await wait(100);
   const form=q('.settings-chat-injection');
   if(!form?.textContent.includes('天气城市')||!form.textContent.includes('距上次聊天'))throw Error('缺少信息注入配置');
-  const location=form.querySelector('input[aria-label="注入手填地点标签"]');
-  if(!location||location.checked||form.querySelector('[placeholder="例如：家里、公司"]'))throw Error('地点标签未默认关闭');
+  const location=form.querySelector('input[aria-label="开启地点注入"]');
+  if(!location||location.checked||form.querySelector('input[aria-label="地点标签"]'))throw Error('地点标签未默认关闭');
   location.click();await wait(80);
-  if(!form.querySelector('[placeholder="例如：家里、公司"]'))throw Error('启用后未显示手工标签');
+  if(!form.querySelector('input[aria-label="地点标签"]'))throw Error('启用后未显示手工标签');
  }
 
  q('.qj-topbar [aria-label=返回]').click();await wait(150);

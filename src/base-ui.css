@@ -7,7 +7,10 @@ body.base-ui {
 body.base-ui .qj-preview {
   --qj-line:var(--border-color);
 }
-body.base-ui :is(.qj-preview:not(.qj-preview-home,[data-chat-stationery]),.qj-topbar:not(.qj-home-topbar),.qj-preview:not(.qj-preview-home) .qj-bottom,.qj-page,
+body.base-ui :is(.qj-preview:not(.qj-preview-home,[data-chat-stationery],[data-settings-surface=index]),
+.qj-topbar:not(.qj-home-topbar,[data-settings-surface=index] .qj-topbar),
+.qj-preview:not(.qj-preview-home,[data-settings-surface=index]) .qj-bottom,
+.qj-page:not([data-settings-surface=index] .qj-settings-page),
 .settings-screen,.settings-detail,.vendor-center,.vendor-kelivo-page,
 .vendor-kelivo-detail,.worldbook-panel,
 .tool-dashboard,.memory-panel) {
@@ -66,7 +69,7 @@ body.base-ui .theme-setting-tabs button.active {
   border-bottom:var(--tab-indicator-width) var(--border-style) var(--ui-selection) !important;
 }
 body.base-ui :is(.qj-row,.vendor-model-card):active {
-  background:var(--bg-surface) !important; box-shadow:none !important;
+  background:var(--qj-settings-wash,var(--bg-surface)) !important; box-shadow:none !important;
 }
 
 /* 默认界面：内容平铺，只有列表行之间使用横向分隔线。 */
