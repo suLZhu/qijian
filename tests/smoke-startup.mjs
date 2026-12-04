@@ -190,7 +190,7 @@ try {
   await page.waitForFunction(selector=>document.querySelector(selector)?.checkVisibility({contentVisibilityAuto:true,visibilityProperty:true}),{},translate)
   assert(await page.$eval(translate,el=>{
     const icon=el.querySelector('.ui-icon-default'), button=el.getBoundingClientRect()
-    const header=el.parentElement.querySelector(':scope > summary').getBoundingClientRect()
+    const header=el.closest('details').querySelector(':scope > summary').getBoundingClientRect()
     return getComputedStyle(icon).maskImage.includes('/ui-icons/translate.png') &&
       icon.getBoundingClientRect().width<=14 &&
       Math.abs(button.top-header.top)<=1 && Math.abs(button.right-header.right)<=1 &&

@@ -65,5 +65,6 @@
   "pin": "pin",
   "pin-off": "pin-off",
   "archive": "archive",
-  "volume": "volume-2"
+  "volume": "volume-2",
+  "arrow-bottom": "arrow-down-to-line"
 }

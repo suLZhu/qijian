@@ -1,0 +1,38 @@
+.qj-ai-bubble>.qj-model-reasoning{
+  --reasoning-header-height:var(--space-6);
+  position:relative;max-inline-size:100%;margin:0 0 var(--space-2);padding:0;
+  border:0;border-radius:0;background:var(--transparent);color:var(--text-secondary);
+}
+.qj-model-reasoning>summary{
+  display:flex;align-items:center;gap:var(--space-half);list-style:none;cursor:pointer;
+  min-block-size:var(--reasoning-header-height);font-size:var(--type-caption);color:inherit;opacity:1;
+}
+.qj-model-reasoning>summary::-webkit-details-marker{display:none}
+.qj-model-reasoning[open]:has(>.qj-reasoning-tools)>summary{padding-inline-end:calc(var(--reasoning-header-height) + var(--space-6))}
+.qj-model-reasoning[open] .qj-reasoning-chevron{transform:rotate(90deg)}
+.qj-model-reasoning>summary:focus-visible,.qj-reasoning-translate:focus-visible{
+  outline:var(--border-width) var(--border-style) var(--accent-color);
+}
+.qj-reasoning-tools{
+  position:absolute;inset-block-start:0;inset-inline-end:0;display:flex;align-items:center;gap:var(--space-1);
+}
+.qj-model-reasoning:not([open])>.qj-reasoning-tools{display:none}
+.qj-reasoning-tools>.qj-reasoning-translate{
+  display:grid;place-items:center;inline-size:var(--reasoning-header-height);block-size:var(--reasoning-header-height);
+  padding:0;border:0;background:var(--transparent);color:var(--text-secondary);
+}
+.qj-reasoning-translate:disabled{cursor:progress}
+.qj-reasoning-progress{display:inline-flex;align-items:center;gap:var(--space-half)}
+.qj-reasoning-progress i{
+  inline-size:var(--space-1);block-size:var(--space-1);border-radius:var(--radius-pill);background:currentColor;
+  animation:qj-reasoning-pulse 1.05s ease-in-out infinite;
+}
+.qj-reasoning-progress i:nth-child(2){animation-delay:.15s}
+.qj-reasoning-progress i:nth-child(3){animation-delay:.3s}
+@keyframes qj-reasoning-pulse{0%,60%,100%{opacity:.4}30%{opacity:1}}
+@media(prefers-reduced-motion:reduce){.qj-reasoning-progress i{animation:none}}
+.qj-reasoning-body{
+  padding-inline-start:var(--space-2);border-inline-start:var(--border-width) var(--border-style) var(--divider-color);
+  color:var(--text-secondary);font-size:var(--type-caption);line-height:var(--ui-copy-line);white-space:pre-wrap;overflow-wrap:anywhere;
+}
+.qj-reasoning-result{margin-block-start:var(--space-2)}

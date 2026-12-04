@@ -4,6 +4,7 @@ import {addAlbumPhoto,ALBUM_LIMIT} from './albumStore.mjs'
 import { AssistantEmotionBadge } from './AssistantEmotionBadge'
 import { TokenUsageDetails } from './TokenUsageDetails'
 import { MessageEditDialog } from './MessageEditDialog'
+import { MessageReasoning } from './MessageReasoning'
 import { TokenUsageHistory,TokenUsageList } from './TokenUsageHistory'
 import { collectTokenUsage,RECENT_TOKEN_LIMIT,type TokenMessage } from './tokenUsageHistory'
 import { ChatDisplaySettings, useChatDisplay } from './ChatDisplay'
@@ -18,7 +19,7 @@ import './uiTokens.css'
 import './AppLayout.css'
 import './ChatQuickPanels.css'
 import './SettingsForm.css'
-import { IconBook, IconMore, IconPlug, IconBack, IconChevronRight, IconArrowDown, IconClose, IconHome, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconCheck, IconRefresh, IconVolume, IconShare, IconTranslate, IconSwitch, IconPin, IconPinOff, IconArchive } from './icons'
+import { IconBook, IconMore, IconPlug, IconBack, IconChevronRight, IconArrowBottom, IconClose, IconHome, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconCheck, IconRefresh, IconVolume, IconShare, IconSwitch, IconPin, IconPinOff, IconArchive } from './icons'
 import { settingGroups, settingTabs, assistantSettingTabs } from './layout/sections'
 import { confirmDialog } from './uiDialog'
 import { SoftSelect } from './SoftSelect'
@@ -190,7 +191,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [modelOpen,setModelOpen]=useState(false)
   const [conversationMenu,setConversationMenu]=useState<string|null>(null)
   const [rename,setRename]=useState<{assistantId:string;id:string;title:string}|null>(null)
-  const [translations,setTranslations]=useState<Record<string,string>>({})
   const [clock,setClock]=useState(()=>new Date())
   useEffect(()=>{const timer=window.setInterval(()=>setClock(new Date()),15000);return()=>window.clearInterval(timer)},[])
   const [drawer, setDrawer] = useState(false)
@@ -448,7 +448,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const lastScroll = useRef({top:0,viewport:0,height:0})
   const [readingHistory,setReadingHistory]=useState<{scope:string;count:number}|null>(null)
   const readingThisHistory=readingHistory?.scope===scope?readingHistory:null
-  const prependPosition = useRef<{ scope: string; height: number; top: number } | null>(null)
+  const readingAnchor=useRef<{element:HTMLElement;offset:number}|null>(null)
   const [historyWindow, setHistoryWindow] = useState({ scope: '', limit: 40 })
   const baseHistoryLimit = historyWindow.scope === scope ? historyWindow.limit : 40
   // Keep the visible history window stable if a new message arrives while reading older ones.
@@ -460,13 +460,25 @@ export default function AppLayout(props:AppLayoutProps = {}) {
 
   const historyStart = Math.max(0, actualMessages.length - historyLimit)
 
-  function loadOlderMessages() {
-    const main = mainRef.current
-    if (!main) return
-    followLatest.current = false
+  function rememberReadingPosition(main:HTMLElement,preferred?:HTMLElement){
+    const frame=main.getBoundingClientRect()
+    const edge=preferred?.getBoundingClientRect()
+    const element=preferred&&edge&&edge.top<frame.bottom&&edge.bottom>frame.top?preferred:
+      Array.from(main.querySelectorAll<HTMLElement>('.qj-message')).find(row=>row.getBoundingClientRect().bottom>frame.top)
+    readingAnchor.current=element?{element,offset:element.getBoundingClientRect().top-frame.top}:null
+  }
+
+  function pauseChatFollow(element?:HTMLElement){
+    const main=mainRef.current
+    if(!main)return
+    followLatest.current=false
+    rememberReadingPosition(main,element)
     setReadingHistory(current=>current?.scope===scope?current:{scope,count:actualMessages.length})
-    prependPosition.current = { scope, height: main.scrollHeight, top: main.scrollTop }
-    setHistoryWindow({ scope, limit: baseHistoryLimit + 40 })
+  }
+
+  function loadOlderMessages(){
+    pauseChatFollow()
+    setHistoryWindow({scope,limit:baseHistoryLimit+40})
   }
 
   const settingsScrollRef = useRef(0)
@@ -483,42 +495,48 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     }
     previousNav.current = {view, section,toolsPage}
   }, [view, section,toolsPage])
-  function scrollToChatEnd(main:HTMLElement) {
-    main.scrollTop=main.scrollHeight
+  function captureScroll(main:HTMLElement){
     lastScroll.current={top:main.scrollTop,viewport:main.clientHeight,height:main.scrollHeight}
   }
 
-  function jumpToLatest() {
-    followLatest.current=true
-    setReadingHistory(null)
-    if(mainRef.current)scrollToChatEnd(mainRef.current)
+  function settleChatLayout(main:HTMLElement){
+    if(followLatest.current){
+      main.scrollTop=main.scrollHeight
+    }else{
+      const anchor=readingAnchor.current
+      if(anchor&&main.contains(anchor.element)){
+        const top=main.getBoundingClientRect().top
+        const delta=anchor.element.getBoundingClientRect().top-top-anchor.offset
+        if(Math.abs(delta)>.5)main.scrollTop+=delta
+        // If the new height forced a clamp, keep the actual reachable position.
+        anchor.offset=anchor.element.getBoundingClientRect().top-top
+      }else rememberReadingPosition(main)
+    }
+    captureScroll(main)
   }
 
-  useLayoutEffect(() => {
-    const main=mainRef.current, content=chatRef.current
-    if(view!=='chat'||!main||!content)return
+  function jumpToLatest(){
     followLatest.current=true
+    readingAnchor.current=null
     setReadingHistory(null)
-    prependPosition.current=null
-    scrollToChatEnd(main)
-    // Content can grow asynchronously; composer, keyboard and panels can instead shrink the viewport.
-    const observer=new ResizeObserver(()=>{
-      if(followLatest.current)scrollToChatEnd(main)
-    })
+    if(mainRef.current)settleChatLayout(mainRef.current)
+  }
+
+  useLayoutEffect(()=>{
+    const main=mainRef.current,content=chatRef.current
+    if(view!=='chat'||!main||!content)return
+    jumpToLatest()
+    // Resize changes can come from streamed text, unfolded reasoning, media
+    // decoding, or the composer and native keyboard resizing the viewport.
+    const observer=new ResizeObserver(()=>settleChatLayout(main))
     observer.observe(content)
     observer.observe(main)
     return ()=>observer.disconnect()
-  }, [scope,view])
+  },[scope,view])
 
-  useLayoutEffect(() => {
-    const anchor=prependPosition.current, main=mainRef.current
-    if(view!=='chat'||!main)return
-    if(anchor?.scope===scope){
-      prependPosition.current=null
-      main.scrollTop=anchor.top+main.scrollHeight-anchor.height
-      lastScroll.current={top:main.scrollTop,viewport:main.clientHeight,height:main.scrollHeight}
-    }else if(followLatest.current)scrollToChatEnd(main)
-  }, [actualMessages.length,historyLimit,scope,view])
+  useLayoutEffect(()=>{
+    if(view==='chat'&&mainRef.current)settleChatLayout(mainRef.current)
+  },[actualMessages.length,historyLimit,scope,view])
 
   function openSection(name: string) {
     if (view === 'settings' && !section) settingsScrollRef.current = mainRef.current?.scrollTop || 0
@@ -652,17 +670,17 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       const main = event.currentTarget
       const previous=lastScroll.current
       const viewport=main.clientHeight,height=main.scrollHeight,top=main.scrollTop
-      // Layout changes can clamp scrollTop and fire scroll before ResizeObserver runs.
-      // They must not be mistaken for the user scrolling away from the bottom.
-      if(followLatest.current&&(previous.viewport!==viewport||previous.height!==height)){
-        scrollToChatEnd(main);return
+      // A scroll event caused by layout/clamping is not a user gesture.
+      // Preserve the chosen anchor rather than toggling history/follow mode.
+      if(previous.viewport!==viewport||previous.height!==height){
+        settleChatLayout(main);return
       }
-      lastScroll.current={top,viewport,height}
+      captureScroll(main)
       if(top===previous.top)return
       const nearEnd=height-viewport-top<Math.min(48,viewport/4)
-      if(nearEnd===followLatest.current)return
-      followLatest.current=nearEnd
-      setReadingHistory(nearEnd?null:{scope,count:actualMessages.length})
+      if(nearEnd){
+        if(!followLatest.current){followLatest.current=true;readingAnchor.current=null;setReadingHistory(null)}
+      }else pauseChatFollow()
     }}>
       {view === 'home' && <div className="qj-home">
         <div className="qj-home-hero"><strong>{clock.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})}</strong><span>{clock.toLocaleDateString('zh-CN',{weekday:'long',month:'long',day:'numeric'})}</span><p>{clock.getHours()<6?'夜深了':clock.getHours()<12?'早上好':clock.getHours()<18?'下午好':'晚上好'}。欢迎回家。</p></div>
@@ -699,7 +717,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             {selecting&&m.id&&<label className="qj-select-rail"><input type="checkbox" checked={selected.includes(m.id)}
               aria-label={'选择第 '+(historyStart+i+1)+' 条消息'} onChange={()=>toggleSelected(m.id!)}/></label>}{m.role!=='user'&&display.assistantAvatar&&<span className="qj-avatar">{avatar(person)}</span>}<div className="qj-message-content">{(display.time || (m.role === 'user' ? display.userName : display.assistantName)) && <div className="qj-message-meta">
           {m.role==='user' ? (display.userName && (props.userName||'我')) : (display.assistantName && displayName(person))} {display.time && formatMessageTime(m)}
-        </div>}{m.role==='assistant'?(m.content||m.reasoning||hasVoice||!m.attachments?.length)?<div className={'qj-ai-bubble'+(voiceOnly?' qj-voice-only':'')}>{showReasoning&&m.reasoning&&<details className="reasoning"><summary>思考过程</summary>{m.id&&props.onTranslateReasoning&&<button type="button" className="qj-reasoning-translate" aria-label="翻译思考过程" title="翻译" onClick={async e=>{e.stopPropagation();const key=scope+m.id;try{const result=await props.onTranslateReasoning!(m.reasoning!);setTranslations(old=>({...old,[key]:result}))}catch(error){setTranslations(old=>({...old,[key]:String(error)}))}}}><IconTranslate size={13}/></button>}<div className="reasoning-body">{cleanupMessageText(m.reasoning)}{m.id&&translations[scope+m.id]&&<p>{translations[scope+m.id]}</p>}</div></details>}{m.taskRunId&&<details className="reasoning"><summary>定时任务</summary><div className="reasoning-body">{m.taskDetails||m.contextNote||'定时任务'}</div></details>}{text&&<RichText text={text} previewHtml/>}
+        </div>}{m.role==='assistant'?(m.content||m.reasoning||hasVoice||!m.attachments?.length)?<div className={'qj-ai-bubble'+(voiceOnly?' qj-voice-only':'')}>{showReasoning&&m.reasoning&&<MessageReasoning key={scope+m.id} source={m.reasoning}
+          onTranslate={m.id?props.onTranslateReasoning:undefined} onInspect={pauseChatFollow}/>}{m.taskRunId&&<details className="reasoning"><summary>定时任务</summary><div className="reasoning-body">{m.taskDetails||m.contextNote||'定时任务'}</div></details>}{text&&<RichText text={text} previewHtml/>}
           {hasVoice&&<div className="qj-bubble-voices">{voiceBars}</div>}
         </div>:null:hasVoice?<div className={'qj-ai-bubble qj-user-voice-bubble'+(voiceOnly?' qj-voice-only':'')}>
           {m.content&&<p className="qj-user-voice-text">{m.content}</p>}<div className="qj-bubble-voices">{voiceBars}</div>
@@ -800,7 +819,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       onSend={file=>props.onSendVoice!(person,activeConversation.id,file,'')}
       onTranscribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}
       onUse={text=>{props.onDraftChange?.([draft,text].filter(Boolean).join('\n'));setVoiceScope(null);requestAnimationFrame(()=>composeRef.current?.focus())}}/>}
-    {view==='chat'&&readingThisHistory&&<div className="qj-latest-row assistant-theme-scope" style={activeChatStyle}><button type="button" className="qj-action" onClick={jumpToLatest}><IconArrowDown size={13}/>回到最新</button></div>}
+    {view==='chat'&&readingThisHistory&&<div className="qj-latest-row assistant-theme-scope" style={activeChatStyle}><button type="button" className="qj-action" aria-label="回到最新" title="回到最新" onClick={jumpToLatest}><IconArrowBottom size={16}/></button></div>}
     {view==='chat'&&emojiOpen&&selection?.scope!==scope&&voiceScope!==scope&&<div ref={emojiTray} className="qj-tool-tray qj-emoji-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="选择表情"><EmojiPicker onClose={()=>setEmojiOpen(false)} onEmoji={emoji=>{const field=composeRef.current,start=field?.selectionStart??draft.length,end=field?.selectionEnd??start;props.onDraftChange?.(draft.slice(0,start)+emoji+draft.slice(end));requestAnimationFrame(()=>{field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>{const type=url.startsWith('data:image/')?(url.slice(5,url.indexOf(';'))||'image/webp'):/\.png(?:\?|$)/i.test(url)?'image/png':/\.jpe?g(?:\?|$)/i.test(url)?'image/jpeg':/\.gif(?:\?|$)/i.test(url)?'image/gif':'image/webp';setAttachments(old=>[...old,{name:'图片表情',type,size:Math.max(1,Math.round(url.length*.75)),dataUrl:url,preview:url}].slice(0,8));setEmojiOpen(false)}}/></div>}
     {view === 'chat' && selection?.scope!==scope && voiceScope!==scope && <div className="qj-composer assistant-theme-scope" style={activeChatStyle}><div className="qj-compose-box">
       <textarea ref={composeRef} className="qj-compose-input" value={draft} onChange={e=>props.onDraftChange?.(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void submit()}}} placeholder="输入消息…" rows={1} aria-label="输入消息"/>

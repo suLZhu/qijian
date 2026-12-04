@@ -1,0 +1,60 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import '/src/App.css'
+import React,{useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+
+const q=s=>document.querySelector(s), wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+const check=(condition,why)=>{if(!condition)throw Error(why)}
+async function until(fn,why){for(let i=0;i<120;i++){const value=fn();if(value)return value;await wait(25)}throw Error(why)}
+const frame=()=>q('.qj-chat-scroll'), gap=()=>frame().scrollHeight-frame().clientHeight-frame().scrollTop
+const top=el=>el.getBoundingClientRect().top
+const text='These are details to inspect without losing my place.\n\n'.repeat(28)
+const history=Array.from({length:30},(_,i)=>({id:'m-'+i,role:'assistant',content:'历史 '+i+' '+ '供滚动验收的内容。'.repeat(9)}))
+history.push({id:'last',role:'assistant',reasoning:text,content:'这是助手正文，颜色应与思考不同。'})
+let calls=0, complete, change
+function Demo(){
+ const [messages,setMessages]=useState(history)
+ change=setMessages
+ return React.createElement(AppLayout,{
+  assistants:[{id:'a',name:'甲'}],person:'a',conversations:{a:[{id:'chat',title:'思考验收',messages}]},activeIds:{a:'chat'},
+  onTranslateReasoning:source=>{check(source===text,'翻译源内容被偷偷修改');calls++;return new Promise(resolve=>{complete=resolve})}
+ })
+}
+try{
+ const root=createRoot(q('#app'))
+ root.render(React.createElement(Demo))
+ ;(await until(()=>q('.qj-home-chat-entry'),'不能进入聊天')).click()
+ await until(()=>q('.qj-model-reasoning')&&gap()<2,'初次进入聊天没有跟到底部')
+ const reasoning=q('.qj-model-reasoning'),summary=reasoning.querySelector('summary')
+ const initial=top(summary), initialHeight=frame().clientHeight
+ check(getComputedStyle(summary).listStyleType==='none'&&summary.querySelector('.qj-reasoning-chevron').style.maskImage.includes('chevron-right.png'),'思考标题仍用原生三角')
+ summary.click()
+ await until(()=>reasoning.open&&q('.qj-latest-row button'),'打开长思考没有切到阅读模式')
+ await wait(120)
+ check(Math.abs(top(summary)-initial)<=2&&frame().clientHeight===initialHeight&&gap()>200,'打开思考过程导致滚动跳位或按钮挤压视口')
+ const body=q('.qj-reasoning-body'),bodyStyle=getComputedStyle(body)
+ check(bodyStyle.borderLeftStyle==='solid'&&bodyStyle.borderLeftWidth==='1px'&&bodyStyle.color!==getComputedStyle(reasoning.nextElementSibling).color,'思考正文缺灰色侧线或未区分正文颜色')
+ const translate=q('.qj-reasoning-translate')
+ translate.click();translate.click()
+ const dots=await until(()=>q('.qj-reasoning-progress'),'翻译过程中没有三点反馈')
+ check(calls===1&&translate.disabled&&dots.children.length===3&&dots.nextElementSibling===translate&&getComputedStyle(dots.firstElementChild).animationName==='qj-reasoning-pulse','翻译重复提交、非三点动画或没有放在图标前')
+ complete('翻译完成：中文内容')
+ await until(()=>q('.qj-reasoning-result')?.textContent==='翻译完成：中文内容'&&!q('.qj-reasoning-progress'),'翻译完成后没有收起动效或显示结果')
+ check(Math.abs(top(summary)-initial)<=2,'翻译返回后阅读位置跳动')
+
+ change(old=>old.map((m,i)=>i===0?{...m,content:m.content+' 前面的回复后来高度增加。'.repeat(130)}:m))
+ await until(()=>q('.qj-chat').textContent.includes('前面的回复后来高度增加'),'上方内容未增长')
+ await wait(110)
+ check(Math.abs(top(summary)-initial)<=2,'上方消息高度变化挤走了阅读位置')
+ change(old=>[...old,{id:'later',role:'assistant',content:'这条新消息不应抢走位置。'}])
+ await until(()=>q('.qj-chat').textContent.includes('这条新消息不应抢走位置'),'新消息没有加入')
+ check(Math.abs(top(summary)-initial)<=2,'新消息把正在读思考的用户拉走')
+ const latest=q('.qj-latest-row button')
+ check(latest.textContent===''&&latest.getAttribute('aria-label')==='回到最新'&&latest.querySelector('.ui-icon-image').style.maskImage.includes('arrow-bottom.png'),'回到最新还带文字或不是到底部图标')
+ latest.click()
+ await until(()=>gap()<2&&!q('.qj-latest-row'),'点击到底部没有恢复跟随')
+ q('#result').textContent='PASS';root.unmount()
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+</script></body></html>
