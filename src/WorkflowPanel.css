@@ -27,7 +27,7 @@
 .workflow-record header span,.workflow-state,.workflow-note{color:var(--text-secondary)}
 .workflow-panel .workflow-record p,.workflow-panel .workflow-note{margin-block:var(--space-1);font-size:var(--type-caption);overflow-wrap:anywhere}
 .workflow-state time{font-variant-numeric:tabular-nums}
-.workflow-legacy>summary{cursor:pointer;padding-block:var(--space-2);font-size:var(--type-caption)}
+.workflow-list:has(.legacy-workflow-card)>.workflow-empty{display:none}
 .workflow-editor>header{padding-block:var(--space-1);border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
 .workflow-editor fieldset{border:0;padding:0;margin:0;min-inline-size:0}
 .workflow-field,.workflow-check{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-block-size:var(--ui-control-height,34px);font-size:var(--type-caption)}
@@ -57,3 +57,6 @@
 .workflow-field > :is(input,.soft-select){flex:1 1 8em;max-inline-size:100%}
 .workflow-step-header{flex-wrap:wrap}
 .workflow-step-header b{min-inline-size:min(4em,100%);overflow-wrap:anywhere}
+
+.workflow-panel .workflow-templates button{min-block-size:calc(var(--ui-control-height) - var(--space-2));padding:var(--space-half) var(--space-1);font-size:var(--type-meta);white-space:normal;text-align:center}
+.workflow-list:has(.legacy-workflow-card) > .workflow-empty{display:none}

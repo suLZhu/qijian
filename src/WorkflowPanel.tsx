@@ -1,10 +1,11 @@
 import {useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react'
-import {IconArrowDown,IconArrowUp,IconEdit,IconPlus,IconSend,IconTrash} from './icons'
+import {IconArrowDown,IconArrowUp,IconPlus,IconTrash} from './icons'
 import {SoftSelect} from './SoftSelect'
 import {pushBackHandler} from './backStack.mjs'
 import {confirmDialog} from './uiDialog'
 import {workflowTriggerSummary,workflowStepsSummary,type Workflow,type WorkflowStep,type WorkflowTrigger} from './workflows.mjs'
 import './WorkflowPanel.css'
+import {WorkflowRecord} from './WorkflowRecord'
 
 export type WorkflowPanelProps={
   scope:string
@@ -178,32 +179,24 @@ export function WorkflowPanel(props:WorkflowPanelProps){
   </section>
 
   return <section className="workflow-panel" aria-label="工作流">
-    <p className="workflow-note">自动工作流在应用运行时触发。停用只关闭自动触发，仍可手动试运行。</p>
     <section className="workflow-block workflow-templates" aria-label="工作流模板"><h3>模板</h3>
       <div>{templates.map(template=><button type="button" disabled={!exists} key={template.id} onClick={()=>newDraft(template.id)} title={template.description}>{template.name}</button>)}</div>
     </section>
     <section className="workflow-list workflow-block" aria-label="工作流列表"><h3>工作流</h3>
-      {!filtered.length&&<p className="workflow-note">暂无工作流，可点右上角新建，也可选一个模板。</p>}
+      {!filtered.length&&<p className="workflow-note workflow-empty">暂无工作流，可点「＋」新建，也可选一个模板。</p>}
       {filtered.map(w=>{
         const run=w.lastRun
         const running=run?.status==='running'
-        return <article className="workflow-record" key={w.id}>
-          <header>
-            <Check label="" ariaLabel={'启用 '+w.name} checked={w.enabled} disabled={!!busy[w.id]} onChange={enabled=>void perform(w.id,()=>onSave({...w,enabled,updatedAt:Date.now()}),enabled?'已启用':'已停用')}/>
-            <b title={w.name}>{w.name}</b><span className="workflow-owner" title={label(w.assistantId)}>{label(w.assistantId)}</span>
-            <div className="workflow-record-actions">
-              <button type="button" aria-label="立即运行" title="立即运行" disabled={!!busy[w.id]||running} onClick={()=>void perform(w.id,()=>onRun(w.id),'运行请求已完成')}><IconSend size={15}/></button>
-              <button type="button" aria-label="编辑" title="编辑" disabled={!!busy[w.id]||running} onClick={()=>{++revision.current;setNotice('');setEditing(true);setDraft(w)}}><IconEdit size={15}/></button>
-              <button type="button" aria-label="删除" title="删除" disabled={!!busy[w.id]} onClick={()=>void remove(w)}><IconTrash size={15}/></button>
-            </div>
-          </header>
-          <p title={workflowTriggerSummary(w.trigger)}>{workflowTriggerSummary(w.trigger)}</p>
-          <p className="workflow-state" title={run?.detail}>{workflowStepsSummary(w.steps)} · {run?<>最近运行：<time dateTime={new Date(run.at).toISOString()}>{new Date(run.at).toLocaleString('zh-CN')}</time> · <b>{run.status==='success'?'成功':run.status==='failed'?'失败':'运行中'}</b>{run.detail&&<> · {run.detail}</>}</>:'尚未运行'}</p>
-        </article>
+        return <WorkflowRecord key={w.id} name={w.name} owner={label(w.assistantId)} trigger={workflowTriggerSummary(w.trigger)}
+          state={<>{workflowStepsSummary(w.steps)} · {run?<>最近运行：<time dateTime={new Date(run.at).toISOString()}>{new Date(run.at).toLocaleString('zh-CN')}</time> · <b>{run.status==='success'?'成功':run.status==='failed'?'失败':'运行中'}</b>{run.detail&&<> · {run.detail}</>}</>:'尚未运行'}</>}
+          detail={run?.detail} enabled={w.enabled} locked={!!busy[w.id]} noRun={running} noEdit={running}
+          onToggle={enabled=>void perform(w.id,()=>onSave({...w,enabled,updatedAt:Date.now()}),enabled?'已启用':'已停用')}
+          onRun={()=>void perform(w.id,()=>onRun(w.id),'运行请求已完成')}
+          onEdit={()=>{++revision.current;setNotice('');setEditing(true);setDraft(w)}} onDelete={()=>void remove(w)}/>
       })}
+      {renderLegacy?.()}
     </section>
     {message}
-    {renderLegacy&&<details className="workflow-legacy"><summary>旧版定时任务</summary>{renderLegacy()}</details>}
   </section>
 }
 

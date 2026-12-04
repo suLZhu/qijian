@@ -24,7 +24,7 @@ function readRaw(storage){
 function show(row){
   if(!row||typeof row!=='object'||!idOf(row.id)||!idOf(row.assistantId)||!row.trigger||!Array.isArray(row.steps))return null
   const {id,assistantId,name,enabled,trigger,steps,createdAt,updatedAt,lastRun}=row
-  return {id,assistantId,name,enabled:enabled===true,trigger,steps,createdAt,updatedAt,...(lastRun?{lastRun}:{})}
+  return {id,assistantId,name,enabled:enabled===true,trigger,steps,createdAt,updatedAt,...(row.createdBy==='assistant'?{createdBy:'assistant'}:{}),...(lastRun?{lastRun}:{})}
 }
 export function readWorkflows(storage=globalThis.localStorage){
   try{return readRaw(storage).map(show).filter(Boolean)}catch{return []}
@@ -85,7 +85,7 @@ function normalizeSteps(raw){
     invalid('第 '+(index+1)+' 步类型无效')
   })
 }
-export function saveWorkflow(draft,storage=globalThis.localStorage,now=Date.now()){
+export function saveWorkflow(draft,storage=globalThis.localStorage,now=Date.now(),createdBy){
   const rows=readRaw(storage),id=idOf(draft?.id)||makeId()
   const previous=rows.find(row=>row?.id===id)
   const assistantId=idOf(draft?.assistantId),name=text(draft?.name,160)
@@ -94,6 +94,7 @@ export function saveWorkflow(draft,storage=globalThis.localStorage,now=Date.now(
   if(!previous&&rows.length>=MAX_WORKFLOWS)invalid('工作流数量已达上限')
   const trigger=normalizeTrigger(draft.trigger),steps=normalizeSteps(draft.steps)
   const row={...previous,id,assistantId,name,enabled:draft.enabled!==false,trigger,steps,createdAt:millis(previous?.createdAt,millis(draft.createdAt,now)),updatedAt:now}
+  if(!previous&&createdBy==='assistant')row.createdBy='assistant'
   // Never accept lastRun/claim from the editor. A trigger change starts a new
   // interval cadence; it does not reopen a slot already consumed that day.
   if(previous&&(JSON.stringify(previous.trigger)!==JSON.stringify(trigger)||!previous.enabled&&row.enabled))row._triggerSince=now

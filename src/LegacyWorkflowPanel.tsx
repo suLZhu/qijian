@@ -1,7 +1,8 @@
 import {useCallback,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react'
 import {apiFetch,isLocalMode} from './apiBase.mjs'
 import {pushBackHandler} from './backStack.mjs'
-import {IconEdit,IconTrash} from './icons'
+import {WorkflowRecord} from './WorkflowRecord'
+import './WorkflowPanel.css'
 import {confirmDialog} from './uiDialog'
 import './LegacyWorkflowPanel.css'
 
@@ -79,7 +80,7 @@ export function LegacyWorkflowPanel({scope,people,revision=0,renderAutonomy,onTr
           const encoded=encodeURIComponent(id)
           const [tasks,data]=await Promise.allSettled([
             readJson('/api/tasks?person='+encoded,{signal:request?.signal}),
-            readJson('/api/proactive?person='+encoded,{signal:request?.signal}),
+            renderAutonomy ? readJson('/api/proactive?person='+encoded,{signal:request?.signal}) : Promise.resolve(null),
           ])
           return [id,tasks,data] as const
         }))
@@ -90,8 +91,8 @@ export function LegacyWorkflowPanel({scope,people,revision=0,renderAutonomy,onTr
             const t=tasks.status==='fulfilled'&&Array.isArray(tasks.value.tasks)
               ? tasks.value.tasks.filter((row:LegacyTask)=>row&&row.person===id&&typeof row.id==='string')
               : old[id]?.tasks||[]
-            const settings=data.status==='fulfilled'?data.value.settings as OldAutonomy|undefined:undefined
-            const activity=data.status==='fulfilled'&&Array.isArray(data.value.events)&&data.value.events.length>0
+            const settings=data.status==='fulfilled'?data.value?.settings as OldAutonomy|undefined:undefined
+            const activity=data.status==='fulfilled'&&Array.isArray(data.value?.events)&&data.value.events.length>0
             const policy=data.status==='rejected' ? old[id]?.policy
               : settings&&(activity||nonDefault(settings)||(isLocalMode()&&localPolicyConfigured(id))) ? settings : undefined
             next[id]={tasks:t,policy,partial:tasks.status==='rejected'||data.status==='rejected',
@@ -106,7 +107,7 @@ export function LegacyWorkflowPanel({scope,people,revision=0,renderAutonomy,onTr
     const onRefresh=()=>void refresh()
     window.addEventListener('aihome:alarms-changed',onRefresh)
     return ()=>{active=false;request?.abort();window.clearInterval(timer);window.removeEventListener('aihome:alarms-changed',onRefresh)}
-  },[peopleKey,currentScope,reload,revision])
+  },[peopleKey,currentScope,reload,revision,!!renderAutonomy])
   useEffect(()=>edit&&!busy?pushBackHandler(()=>{setEdit(null);return true}):undefined,[edit?.task.id,busy])
 
   const changed=useCallback(()=>{
@@ -169,11 +170,9 @@ export function LegacyWorkflowPanel({scope,people,revision=0,renderAutonomy,onTr
   const loading=chosen.some(person=>!Object.hasOwn(rows,person.id))
   const loadError=chosen.some(person=>rows[person.id]?.partial)
   if(!tasks.length&&!policies.length&&!loadError&&!loading)return null
-  return <section className="legacy-workflows" aria-label="已迁移的旧工作流">
-    <h3>已迁移的旧工作流</h3>
-    <p className="legacy-workflow-note">设置已合并显示，旧任务仍由原调度器执行，不会另外创建一份。</p>
-    {loading&&<p className="legacy-workflow-note" role="status">正在读取旧工作流…</p>}
-    {loadError&&<div className="legacy-workflow-note" role="status">部分旧工作流暂未读到，不会改写原设置。 <button type="button" onClick={()=>setReload(v=>v+1)}>重试</button></div>}
+  return <div className="legacy-workflows">
+    {loading&&<p className="legacy-workflow-note" role="status">正在读取已有工作流…</p>}
+    {loadError&&<div className="legacy-workflow-note" role="status">部分已有工作流暂未读到，不会改写原设置。 <button type="button" onClick={()=>setReload(v=>v+1)}>重试</button></div>}
     {error&&<p className="legacy-workflow-error" role="alert">{error}</p>}
     {note&&<p className="legacy-workflow-note" role="status">{note}</p>}
     {tasks.map(({task,owner})=>{
@@ -182,18 +181,14 @@ export function LegacyWorkflowPanel({scope,people,revision=0,renderAutonomy,onTr
       const editing=edit&&taskKey(edit.task)===key?edit:null
       const disabled=!!busy||taskBusy(task)
       const textEditing=!!rows[owner.id]?.textEditing
-      return <article className="legacy-workflow-card" key={key}>
-        <input type="checkbox" aria-label={'启用 '+task.title} checked={active} disabled={disabled||task.status==='completed'} onChange={e=>void toggle(task,e.target.checked)}/>
-        <div className="legacy-workflow-info">
-          <div><strong title={task.title}>{task.title}</strong><small title={owner.name}>{owner.name}</small></div>
-          <span title={displayWhen(task)}>{displayWhen(task)}</span>
-          <span title={task.last_error||task.prompt}>{task.execution_mode==='reminder'?'普通提醒':'原任务执行'} · {task.last_error?'失败':defaultStatus(task)}{task.last_run_at?' · 上次触发：'+formatTime(task.last_run_at):' · 未执行'}</span>
-        </div>
-        <div className="legacy-workflow-actions">
-          {onTrialTask&&<button type="button" aria-label={'立即运行 '+task.title} title="立即运行" disabled={disabled} onClick={()=>void doTask(task,()=>onTrialTask(task),'试运行已完成。',false)}>运行</button>}
-          <button type="button" aria-label={'编辑 '+task.title} title="编辑" disabled={disabled} onClick={()=>setEdit({task,title:task.title,prompt:task.prompt,runAt:toInput(task.run_at)})}><IconEdit size={15}/></button>
-          <button type="button" aria-label={'删除 '+task.title} title="删除" disabled={disabled} onClick={()=>void remove(task)}><IconTrash size={15}/></button>
-        </div>
+      return <WorkflowRecord className="legacy-workflow-card" key={key} name={task.title} owner={owner.name}
+        trigger={displayWhen(task)} detail={task.last_error||task.prompt} enabled={active} locked={disabled}
+        noToggle={task.status==='completed'} labelWithName
+        state={(task.execution_mode==='reminder'?'普通提醒':'定时执行')+' · '+(task.last_error?'失败':defaultStatus(task))+(task.last_run_at?' · 上次触发：'+formatTime(task.last_run_at):' · 未执行')}
+        onToggle={checked=>void toggle(task,checked)}
+        onRun={onTrialTask?()=>void doTask(task,()=>onTrialTask(task),'试运行已完成。',false):undefined}
+        onEdit={()=>setEdit({task,title:task.title,prompt:task.prompt,runAt:toInput(task.run_at)})}
+        onDelete={()=>void remove(task)}>
         {editing&&<form className="legacy-workflow-edit" onSubmit={submit}>
           <label>名称<input required maxLength={160} disabled={!textEditing} value={editing.title} onChange={e=>setEdit({...editing,title:e.target.value})}/></label>
           <label>执行内容<textarea required rows={3} maxLength={12000} disabled={!textEditing} value={editing.prompt} onChange={e=>setEdit({...editing,prompt:e.target.value})}/></label>
@@ -201,7 +196,7 @@ export function LegacyWorkflowPanel({scope,people,revision=0,renderAutonomy,onTr
           <label>原调度的下次执行时间<input type="datetime-local" required value={editing.runAt} onChange={e=>setEdit({...editing,runAt:e.target.value})}/></label>
           <div className="legacy-workflow-actions"><button type="submit" disabled={!!busy}>保存</button><button type="button" disabled={!!busy} onClick={()=>setEdit(null)}>取消</button></div>
         </form>}
-      </article>
+      </WorkflowRecord>
     })}
     {policies.map(owner=>{
       const cfg=rows[owner.id].policy!
@@ -213,5 +208,5 @@ export function LegacyWorkflowPanel({scope,people,revision=0,renderAutonomy,onTr
         {open&&renderAutonomy?.(owner.id)}
       </div>
     })}
-  </section>
+  </div>
 }

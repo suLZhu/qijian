@@ -1,0 +1,14 @@
+.qj-settings-page .qj-workflow-actions{
+  display:flex;align-items:center;gap:var(--space-2);
+  min-inline-size:0;padding-block:var(--space-1);
+  border-block-end:var(--border-width) var(--border-style) var(--divider-color);
+}
+.workflow-assistant-strip{display:flex;flex:1;min-inline-size:0;overflow-x:auto;gap:var(--space-1)}
+.workflow-assistant-strip button,.qj-settings-page .qj-workflow-create{
+  display:inline-flex;align-items:center;justify-content:center;min-block-size:var(--ui-control-height);
+  border:0;background:var(--transparent);color:var(--text-secondary);font:inherit;font-size:var(--type-caption);cursor:pointer
+}
+.workflow-assistant-strip button{min-inline-size:0;max-inline-size:70%;flex:0 0 auto;padding:var(--space-1) var(--space-2);border-block-end:var(--border-width) var(--border-style) var(--transparent)}
+.workflow-assistant-strip button span{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workflow-assistant-strip button[aria-pressed=true]{color:var(--text-primary);border-block-end-color:var(--accent-color);font-weight:600}
+.qj-settings-page .qj-workflow-create{color:var(--text-primary);inline-size:var(--ui-control-height);flex:none;padding:0}

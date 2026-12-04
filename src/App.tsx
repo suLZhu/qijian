@@ -11,6 +11,7 @@ import {WorkflowPanel} from './WorkflowPanel'
 import {LegacyWorkflowPanel,type LegacyTask} from './LegacyWorkflowPanel'
 import {acknowledgeWorkflowDelivery,enqueueWorkflowDelivery,pendingWorkflowDeliveries,recordWorkflowBackground} from './workflowDelivery'
 import {deleteWorkflow,projectScheduledTask,readWorkflows,runWorkflow,saveWorkflow,tickWorkflows,unifiedScheduledTasks,scheduledTaskDisplay,workflowStepsSummary,WORKFLOW_EVENT,WORKFLOW_STORAGE_KEY,type WorkflowExecute} from './workflows.mjs'
+import {assistantWorkflowTools,isAssistantWorkflowTool,runAssistantWorkflowTool} from './workflowAssistantTools.mjs'
 import {isGomokuTitle} from './phoneWidgets/gomoku.mjs'
 import { isValidElement } from 'react'
 import {albumChatContext,handleWidgetRequest,widgetStorageKey} from './widgetContext.mjs'
@@ -1506,7 +1507,7 @@ export default function App() {
     const system = [
       '【当前扮演角色】你是 '+(card.name||target)+'。请始终保持该角色身份。',
       '【排版】需要时可以用 Markdown：表格、列表、代码块、标题；折叠用 <details><summary>标题</summary>正文</details>；强调颜色或字号用 <span style="color:#c46a5a;font-size:15px">文字</span>。只在确实更清楚时使用，不要每句都上颜色，也不要输出脚本或外部样式。',
-      '定时/提醒能力说明：用户想定时做事时，直接用 scheduled_task_create 创建定时任务（先问清时间和要做的事），到点系统会把提醒发进聊天，本地模式同样可用、不需要云端。也可以在「设置 → 自主与工具 → 定时任务」里手动管理，或用输入框的「延期发送」。不要简单回答「我做不到」。',
+      '工作流能力：用户请你安排周期任务时，优先用 workflow_list 查看并用 workflow_create 安排，可以自行选择合适的时段和频率。请说明新版工作流需要应用运行。用户明确要求系统到点提醒（例如单次、锁屏提醒）时才使用兼容的 scheduled_task_create。用户在「设置 → 工作流」可以统一管理。',
       card.description && '【角色描述】\n'+clipContextText(card.description,4000),
       // 用户设定：助手该怎么称呼我、我是谁、偏好与忌讳；每个助手单独配置，直接进入提示词。
       buildUserContext(userSettings[target], {roomName}),
@@ -1823,9 +1824,10 @@ export default function App() {
       openAITools.push({type:'function',function:{name:'worldbook_create_entry',description:'在当前助手自己的世界书中新增条目。仅当用户明确要求记录或更新世界设定时使用；不要写入用户未确认的重大设定。',parameters:{type:'object',properties:{title:{type:'string'},keywords:{type:'string'},content:{type:'string'},always:{type:'boolean'},enabled:{type:'boolean'}},required:['title','keywords','content'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'worldbook_search_entries',description:'搜索当前助手有权限访问的世界书条目。',parameters:{type:'object',properties:{query:{type:'string'}},required:['query'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'worldbook_update_entry',description:'更新当前助手已绑定的世界书条目；必须先搜索并使用准确条目 ID。',parameters:{type:'object',properties:{id:{type:'string'},title:{type:'string'},keywords:{type:'string'},content:{type:'string'},always:{type:'boolean'},enabled:{type:'boolean'}},required:['id'],additionalProperties:false}}})
+      if(!options.agent&&!options.onAnswer)openAITools.push(...assistantWorkflowTools)
       // 定时任务与工作流：助手可查询/创建/管理「自己名下」的定时任务；归属与临时标记由服务端强制。
       openAITools.push({type:'function',function:{name:'scheduled_task_list',description:'查看当前助手名下所有定时任务与工作流（含标题、执行时间、是否重复、状态）。用户问"我有哪些定时任务/提醒/工作流"时使用。',parameters:{type:'object',properties:{},additionalProperties:false}}})
-      openAITools.push({type:'function',function:{name:'scheduled_task_create',description:'为当前助手创建一条定时任务/工作流。仅当用户明确要求设定提醒、定时或重复任务时使用。若用户没说清时间或到点要做什么，应先询问，不要凭空编造。runAt 用 ISO 时间；recurrence 选 once(仅一次)/daily(每天)/weekly(每周)/every2h(每2小时)。任意分钟重复任务填写 intervalMinutes。temporary=true 表示这条任务之后可被助手自动删除（适合一次性提醒），重复任务应设为 false。',parameters:{type:'object',properties:{title:{type:'string',description:'任务标题'},prompt:{type:'string',description:'到点要执行的内容或要提醒用户的话'},runAt:{type:'string',description:'ISO 8601 时间，如 2026-01-01T09:00'},recurrence:{type:'string',enum:['once','daily','weekly','every2h']},intervalMinutes:{type:'integer',description:'重复间隔分钟数，例如每10分钟填10'},temporary:{type:'boolean',description:'是否为可自动删除的临时任务，默认 true'},executionMode:{type:'string',enum:['reminder','agent'],description:'普通到点提醒选 reminder；需要模型或工具执行选 agent'}},required:['title','prompt','runAt'],additionalProperties:false}}})
+      openAITools.push({type:'function',function:{name:'scheduled_task_create',description:'为当前助手创建旧版原生系统提醒。仅当用户明确要求单次、锁屏或系统到点提醒时使用，日常工作流用 workflow_create。若用户没说清时间或到点要做什么，应先询问，不要凭空编造。runAt 用 ISO 时间；recurrence 选 once(仅一次)/daily(每天)/weekly(每周)/every2h(每2小时)。任意分钟重复任务填写 intervalMinutes。temporary=true 表示这条任务之后可被助手自动删除（适合一次性提醒），重复任务应设为 false。',parameters:{type:'object',properties:{title:{type:'string',description:'任务标题'},prompt:{type:'string',description:'到点要执行的内容或要提醒用户的话'},runAt:{type:'string',description:'ISO 8601 时间，如 2026-01-01T09:00'},recurrence:{type:'string',enum:['once','daily','weekly','every2h']},intervalMinutes:{type:'integer',description:'重复间隔分钟数，例如每10分钟填10'},temporary:{type:'boolean',description:'是否为可自动删除的临时任务，默认 true'},executionMode:{type:'string',enum:['reminder','agent'],description:'普通到点提醒选 reminder；需要模型或工具执行选 agent'}},required:['title','prompt','runAt'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'scheduled_task_manage',description:'管理当前助手已创建的定时任务：pause 暂停、resume 恢复、delete 删除。仅能操作助手自己创建的任务；用户创建的或长期(非临时)任务会被服务端拒绝，此时应如实告知用户去工作区手动处理。',parameters:{type:'object',properties:{id:{type:'string',description:'任务 ID，来自 scheduled_task_list'},action:{type:'string',enum:['pause','resume','delete']}},required:['id','action'],additionalProperties:false}}})
       // 回顾更早的对话：上下文压缩后，摘要之外的细节用这个只读工具回查原始消息。
       openAITools.push({type:'function',function:{name:'conversation_search',description:'检索当前助手所有会话的原始消息（包括已被上下文压缩的更早对话）。需要核对前情、原话或细节时使用；只读，不会修改任何数据。',parameters:{type:'object',properties:{query:{type:'string',description:'关键词或短句，1 至 60 字'},limit:{type:'number',description:'返回条数，默认 6，最多 12'}},required:['query'],additionalProperties:false}}})
@@ -2012,12 +2014,13 @@ export default function App() {
             const proactivePlanTool=call.function.name==='proactive_plan_update' && options.agent?.source==='proactive'
             const callNameTool=call.function.name==='user_choose_call_name'&&!options.agent
             const localWorldbookTool=['worldbook_create_entry','worldbook_search_entries','worldbook_update_entry'].includes(call.function.name)
+            const workflowTool=isAssistantWorkflowTool(call.function.name)&&!options.agent&&!options.onAnswer
             const scheduledTaskTool=['scheduled_task_list','scheduled_task_create','scheduled_task_manage'].includes(call.function.name)
             const conversationTool=call.function.name==='conversation_search'
             const workspaceTool=call.function.name.startsWith('workspace_')
             const themeTool=call.function.name==='theme_pack_list'||call.function.name==='theme_pack_apply'||call.function.name==='theme_pack_save'
             const webTool=call.function.name==='web_search'||call.function.name==='open_web_page'
-            const logSource:ToolCallSource=(phoneTool||imageTool)?'widget':proactivePlanTool?'workflow':webTool?'web':workspaceTool?'workspace':conversationTool?'memory':localWorldbookTool?'worldbook':scheduledTaskTool?'workflow':'mcp'
+            const logSource:ToolCallSource=(phoneTool||imageTool)?'widget':proactivePlanTool?'workflow':webTool?'web':workspaceTool?'workspace':conversationTool?'memory':localWorldbookTool?'worldbook':(workflowTool||scheduledTaskTool)?'workflow':'mcp'
             // 真实调用点：模型发起的每一次工具调用都先登记（含随后被拒绝的），供聊天卡片与看板共用。
             let args:any;let argsParsed=true
             try{args=JSON.parse(call.function.arguments||'{}')}catch{argsParsed=false}
@@ -2028,12 +2031,12 @@ export default function App() {
               serverName:route?route.connectionName:'',
               arguments:argsParsed?args:call.function.arguments||'{}',eventId:toolRunId+':'+call.id,
             })
-            if(!phoneTool&&!voiceTool&&!imageTool&&!callNameTool&&!proactivePlanTool&&!webTool&&!themeTool&&!workspaceTool&&!conversationTool&&!localWorldbookTool&&!scheduledTaskTool&&(!route||route.person!==target)) throw new Error('工具没有绑定到当前人物，已拒绝调用。')
+            if(!phoneTool&&!voiceTool&&!imageTool&&!callNameTool&&!proactivePlanTool&&!webTool&&!themeTool&&!workspaceTool&&!conversationTool&&!localWorldbookTool&&!workflowTool&&!scheduledTaskTool&&(!route||route.person!==target)) throw new Error('工具没有绑定到当前人物，已拒绝调用。')
             if(!argsParsed)throw new Error('模型生成的工具参数不是合法 JSON。')
             if(!args||typeof args!=='object'||Array.isArray(args))throw new Error('工具参数必须是 JSON 对象。')
             await authorizeChatTool({ person:target, tool:route?route.name:call.function.name, signal:abortController.signal, fetchPolicy:apiFetch,
               confirm:tool=>confirmDialog({title:'工具调用确认',message:'允许本次调用「'+tool+'」吗？',confirmLabel:'允许'}) })
-            const toolLabel=route?route.name:(webTool?'联网 / 内置浏览器':workspaceTool?'本机工作区':conversationTool?'回顾更早的对话':scheduledTaskTool?'定时任务':phoneTool?'挂载互动组件':voiceTool?'发送语音条':imageTool?'生图':'本地工具')
+            const toolLabel=route?route.name:(webTool?'联网 / 内置浏览器':workspaceTool?'本机工作区':conversationTool?'回顾更早的对话':(scheduledTaskTool||workflowTool)?'工作流':phoneTool?'挂载互动组件':voiceTool?'发送语音条':imageTool?'生图':'本地工具')
             if(voiceTool)voicePending=true
             const toolStatus=visibleReply((answer?answer+'\n\n':'')+'正在调用工具：'+toolLabel+'…')
             updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:toolStatus}:m),sendConversationId)
@@ -2179,6 +2182,10 @@ export default function App() {
                 const patch:any={};for(const key of ['title','keywords','content','always','enabled'])if(args[key]!==undefined)patch[key]=args[key]
                 setWorldEntries(old=>old.map(e=>e.id===existing.id?{...e,...patch,updatedAt:new Date().toISOString()}:e));resultContent=JSON.stringify({ok:true,person:target,id:existing.id,message:'世界书条目已更新。'})
               }
+            }else if(workflowTool){
+              abortController.signal.throwIfAborted()
+              if(!assistantsRef.current.some(assistant=>assistant.id===target))throw Error('当前助手已不存在')
+              resultContent=JSON.stringify(runAssistantWorkflowTool(call.function.name,args,target))
             }else if(scheduledTaskTool){
             // 定时任务/工作流统一查询：合并新版工作流(localStorage)与旧定时任务(/api/tasks)，
             // 让 AI 能看到设置页创建的工作流，设置页也能看到 AI 创建的旧任务。两套存储不改、不迁移。
@@ -3192,7 +3199,7 @@ export default function App() {
         }finally{if(anchor)workflowAnchor.current.delete(anchor)}
       }}
       renderLegacy={()=> <LegacyWorkflowPanel scope={scope} people={assistants.map(a=>({id:a.id,name:displayName(a.id)}))}
-        onTrialTask={trialLegacyTask} renderAutonomy={id=><ProactivePanel key={id} person={id} personLabel={displayName}/>}/>}
+        onTrialTask={trialLegacyTask}/>}
     />}
     pending={pendingSends[pendingScopeKey(person,activeConversationIds[person]||'')]}
     onCancelPending={cancelPending}

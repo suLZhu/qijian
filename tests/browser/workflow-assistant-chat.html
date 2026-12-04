@@ -1,0 +1,49 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {readWorkflows} from '/src/workflows.mjs'
+import {handleBack} from '/src/backStack.mjs'
+const q=s=>document.querySelector(s),owner='assistant-yanweixi'
+const endpoint=location.origin+'/workflow-chat-fixture/v1'
+const root=createRoot(q('#app')),original=window.fetch
+async function until(read,description){for(let i=0;i<150;i++){const value=read();if(value)return value;await new Promise(resolve=>setTimeout(resolve,40))}throw Error(description)}
+const exact=(s,t)=>[...document.querySelectorAll(s)].find(e=>e.textContent.trim()===t)
+const sse=delta=>new Response('data: '+JSON.stringify({choices:[{delta}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}})
+let result,offered=false
+try{
+ const vendor={id:'workflow-vendor',name:'测试供应商',endpoint,apiProtocol:'openai',keys:[{id:'unused-fixture',value:'local-test-key'}],models:[{id:'fixture',selected:true}]}
+ for(const [key,value] of Object.entries({'ai-home.vendors':[vendor],
+  'ai-home.modelProfiles':[{id:'workflow-fixture',name:'模拟',vendorId:vendor.id,endpoint,model:'fixture'}],
+  'ai-home.defaultModel':'workflow-fixture','ai-home.chatDisplay':{toolsEnabled:true,timeEnabled:false}}))localStorage.setItem(key,JSON.stringify(value))
+ window.fetch=async(url,init)=>{
+  if(!String(url).startsWith(endpoint+'/'))return original(url,init)
+  const body=JSON.parse(init.body)
+  if(!body.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+  const last=body.messages.at(-1)
+  if(last.role==='tool'){result=JSON.parse(last.content);return sse({content:'已经安排。'})}
+  offered=body.tools?.some(row=>row.function.name==='workflow_create')
+  const args={name:'每日整理项目备忘',trigger:'daily',time:'22:30',steps:[{type:'memory'}]}
+  return sse({tool_calls:[{index:0,id:'create-workflow',type:'function',function:{name:'workflow_create',arguments:JSON.stringify(args)}}]})
+ }
+ root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry'),'找不到聊天入口')).click()
+ const composer=await until(()=>q('.qj-compose-input'),'没有输入框')
+ Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(composer,'你自己挑个时间安排每天整理项目备忘')
+ composer.dispatchEvent(new Event('input',{bubbles:true}))
+ ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'不能发送')).click()
+ await until(()=>result,'助手没有返回工作流执行结果')
+ const row=readWorkflows().find(row=>row.name==='每日整理项目备忘')
+ if(!offered||!row||row.assistantId!==owner||row.createdBy!=='assistant'||result.workflow?.id!==row.id||!row.enabled)throw Error('聊天没有写入现役工作流：'+JSON.stringify(result))
+ if(JSON.parse(localStorage.getItem('ai-home.local.tasks')||'[]').length)throw Error('聊天仍把新工作流写入旧任务库')
+ await until(()=>!q('[aria-label="停止生成"]'),'对话未完成')
+ if(!handleBack())throw Error('未回主页')
+ ;(await until(()=>q('.qj-bottom button:last-child'),'没有设置入口')).click()
+ ;(await until(()=>exact('.qj-row span','工作流'),'没有工作流入口')).click()
+ await until(()=>q('.workflow-list')?.textContent.includes('每日整理项目备忘'),'在工作流页面看不到助手创建的工作流')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{window.fetch=original;root.unmount()}
+</script></body></html>
