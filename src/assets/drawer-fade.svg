@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" preserveAspectRatio="none">
+  <defs>
+    <filter id="soft" filterUnits="userSpaceOnUse" x="-280" y="-300" width="1560" height="1600" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="72 28"/>
+    </filter>
+  </defs>
+  <path fill="#000" filter="url(#soft)" d="M-250-240H772V0C818 150 816 244 757 362S744 543 793 647 752 855 778 1000V1240H-250Z"/>
+</svg>

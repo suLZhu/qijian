@@ -34,7 +34,7 @@ try{
  await click(()=>q('[aria-label="打开侧边栏"]'),'没有侧栏按钮')
  await until(drawer,'未打开侧栏')
  const shellWidth=width(q('.qj-preview'))
- const targetWidth=Math.max(shellWidth/2,Math.min(11.5*parseFloat(getComputedStyle(document.documentElement).fontSize),shellWidth-44))
+ const targetWidth=Math.max(shellWidth*.58,Math.min(11.5*parseFloat(getComputedStyle(document.documentElement).fontSize),shellWidth-44))
  if(Math.abs(width(drawer())-targetWidth)>1||safeTop(drawer())<32)throw Error('侧栏没有合理宽度或安全区')
  const group=q('.qj-drawer-assistant',drawer())
  if(!group||q('.ui-icon-image',group)||q('.qj-drawer-count',group)?.textContent!=='1 个'||group.hasAttribute('aria-expanded'))throw Error('分组仍有折叠箭头或未显示窗口数')

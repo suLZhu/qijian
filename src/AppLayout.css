@@ -96,15 +96,28 @@ html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(1
 .qj-home :is(button:focus-visible),.qj-drawer :is(button,input,summary):focus-visible{
   outline:var(--border-width) var(--border-style) var(--accent-color);outline-offset:calc(-1 * var(--border-width));
 }
-.qj-drawer-layer{position:absolute;inset:0;z-index:20;display:flex}
-.qj-scrim{position:absolute;inset:0;border:0;background:color-mix(in srgb,var(--text-primary) 38%,var(--transparent))}
+.qj-drawer-layer{
+  --drawer-content-width:max(58%,min(11.5rem,calc(100% - var(--ui-row-height))));
+  position:absolute;inset:0;z-index:20;display:flex;
+}
+.qj-scrim{position:absolute;inset:0;border:0;padding:0;background:var(--transparent)}
+/* Fade only the surface. Labels and controls stay opaque; the revealed side
+   still belongs to the dismiss button, not to the chat beneath it. */
+.qj-drawer-layer::before{
+  content:"";position:absolute;inset:0;pointer-events:none;background:var(--bg-surface);
+  mask:linear-gradient(to right,#000 58%,transparent 96%);
+  mask:url('./assets/drawer-fade.svg') center / 100% 100% no-repeat;
+}
 .qj-drawer{
   position:relative;z-index:1;
-  /* Half-width where usable; keep at least one name, count and action in narrow windows. */
-  inline-size:max(50%,min(11.5rem,calc(100% - var(--ui-row-height))));block-size:100%;
-  background:var(--bg-surface);display:flex;flex-direction:column;min-inline-size:0;
+  inline-size:var(--drawer-content-width);block-size:100%;
+  background:var(--transparent);display:flex;flex-direction:column;min-inline-size:0;
   padding:calc(var(--app-safe-top,env(safe-area-inset-top,0px)) + var(--space-2)) var(--space-2) calc(var(--app-safe-bottom,env(safe-area-inset-bottom,0px)) + var(--space-2)) max(var(--space-2),var(--qj-safe-left));
-  box-shadow:var(--shadow-md);outline:0;
+  outline:0;
+}
+@media(prefers-reduced-transparency:reduce),(forced-colors:active){
+  .qj-drawer-layer::before{inline-size:var(--drawer-content-width);mask:none}
+  .qj-drawer{border-inline-end:var(--border-width) var(--border-style) var(--divider-color)}
 }
 .qj-drawer-groups{flex:1;inline-size:100%;min-block-size:0;overflow:auto;overscroll-behavior:contain}
 .qj-drawer-footer{flex:none;border-block-start:var(--border-width) var(--border-style) var(--divider-color);padding-block-start:var(--space-1)}
