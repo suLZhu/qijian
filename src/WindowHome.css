@@ -4,7 +4,7 @@
   --window-paper:var(--home-letter-paper,color-mix(in srgb,var(--bg-subtle) 65%,var(--bg-surface)));
   --window-frame:var(--home-window-border,var(--border-color));
   --window-shadow:var(--home-window-shadow,var(--shadow-sm));
-  --window-arch:var(--home-window-arch,clamp(82px,35vw,155px));
+  --window-arch:var(--home-window-arch,clamp(82px,32vw,145px));
   --window-trim:color-mix(in srgb,var(--window-frame) 68%,var(--text-secondary));
   --window-radius:var(--home-window-frame,var(--radius-control));
   --window-ink:var(--home-ink,var(--text-primary));
@@ -65,12 +65,15 @@ body.base-ui .qj-home {
 .qj-home-people {
   display:grid;align-content:start;gap:var(--space-6);min-inline-size:0;
 }
+@media(max-width:22rem) {
+  .qj-home {padding-block:var(--space-1) var(--space-3)}
+  .qj-home-people {gap:var(--space-4)}
+}
 .qj-home-person {
   position:relative;isolation:isolate;
   display:grid;min-inline-size:0;inline-size:90%;justify-self:end;
 }
-.qj-home-person.is-main {inline-size:100%}
-.qj-home-person:has(.qj-window-tab) {margin-block-start:var(--space-3)}
+.qj-home-person.is-main {inline-size:88%;justify-self:center}
 .qj-window-card {
   position:relative;
   display:grid;gap:0;padding:var(--space-1);
@@ -91,18 +94,26 @@ body.base-ui .qj-home {
   box-shadow:0 var(--space-1) var(--space-2) color-mix(in srgb,var(--window-frame) 55%,transparent);
   pointer-events:none;
 }
-.qj-window-tab {
-  position:absolute;z-index:2;
-  inset-block-start:calc(-1 * var(--space-3));
-  inset-inline-end:var(--space-2);
-  padding:var(--space-1) var(--space-2);
-  transform:rotate(6deg);
-  border:var(--border-width) var(--border-style) var(--window-frame);
-  border-radius:var(--space-1);
-  background:var(--window-paper);color:var(--window-muted);font-size:var(--type-meta);
-  box-shadow:0 var(--space-1) var(--space-2) color-mix(in srgb,var(--window-frame) 40%,transparent);
+/* The archive action sits next to its letter, with a visually slim paper tab. */
+.qj-window-mail {
+  display:flex;align-items:stretch;min-inline-size:0;
+  margin:calc(-1 * var(--border-width)) var(--space-3) calc(-1 * var(--space-half));
 }
-.is-main .qj-window-tab {inset-block-start:var(--space-2);inset-inline-end:var(--space-3)}
+.qj-window-mail:has(.qj-window-tab) {margin-inline-end:0}
+.qj-window-tab {
+  position:relative;display:grid;place-items:center;align-self:stretch;
+  flex:none;min-inline-size:max(44px,var(--ui-control-height));padding:0;
+  border:0;border-radius:var(--window-radius);background:var(--transparent);color:var(--window-muted);
+}
+.qj-window-tab-label {
+  margin-inline-start:calc(-1 * var(--space-2));padding:var(--space-half) var(--space-1) var(--space-half) var(--space-2);
+  min-block-size:calc(var(--space-4) + var(--space-1));
+  display:flex;align-items:center;gap:var(--space-half);
+  border:var(--border-width) var(--border-style) var(--window-frame);
+  border-inline-start:0;border-radius:0 calc(var(--window-radius) * .5) calc(var(--window-radius) * .5) 0;
+  background:var(--window-paper);font-size:var(--type-meta);font-variant-numeric:tabular-nums;
+}
+.qj-window-tab-label svg,.qj-window-tab-label img {flex:none}
 .qj-window-pane {
   position:relative;
   min-inline-size:0;overflow:hidden;
@@ -128,28 +139,21 @@ body.base-ui .qj-home {
 }
 .qj-window-scene {
   position:relative;isolation:isolate;overflow:hidden;
-  min-block-size:var(--home-scene-height,clamp(12.75rem,33svh,18.5rem));
+  min-block-size:var(--home-scene-height,0);aspect-ratio:1.04;
   border-block-end:var(--border-width) var(--border-style) var(--window-trim);
   background:
     radial-gradient(ellipse at 72% 43%,color-mix(in srgb,var(--view-horizon) 78%,var(--bg-surface)),transparent 53%),
-    linear-gradient(162deg,var(--view-sky),var(--view-horizon) 72%,var(--view-shade));
+    linear-gradient(162deg,var(--view-sky),var(--view-horizon) 67%,var(--home-silhouette,var(--view-shade)));
 }
-/* The paper-cut paths are SVG geometry; all their colors follow the scene tokens. */
+/* Preserve the painterly dusk illustration for the default theme, and let
+   the window palette tint its lightness in other phases and custom themes. */
 .qj-window-art {
-  --art-ink:var(--home-silhouette,color-mix(in srgb,var(--text-primary) 73%,var(--view-shade)));
-  --art-rim:var(--home-silhouette-rim,color-mix(in srgb,var(--view-shade) 70%,var(--view-horizon)));
-  --art-light:var(--home-window-light,color-mix(in srgb,var(--view-horizon) 75%,var(--bg-surface)));
-  display:block;position:absolute;inset:0;inline-size:100%;block-size:100%;overflow:visible;pointer-events:none;
+  display:block;position:absolute;inset:0;inline-size:100%;block-size:100%;
+  object-fit:cover;object-position:50% 100%;mix-blend-mode:luminosity;pointer-events:none;
 }
-.qj-art-ink {stop-color:var(--art-ink)}
-.qj-art-rim {stop-color:var(--art-rim)}
-.qj-art-light {stop-color:var(--art-light)}
-.qj-art-cloud {fill:var(--view-shade);opacity:.24}
-.qj-art-muntin {fill:var(--view-shade);opacity:.77}
-.qj-art-glint,.qj-art-fold,.qj-art-detail {fill:none;stroke:var(--art-light);stroke-width:1.2;opacity:.66}
-.qj-art-detail {stroke:var(--art-rim);opacity:.64}
-.qj-art-fold {stroke-width:2.4;opacity:.5}
-.qj-art-branch {color:var(--view-shade);fill:currentColor;opacity:.62}
+body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:normal}
+.qj-home[data-window-phase=night] .qj-window-art {filter:brightness(.73)}
+.qj-home[data-window-phase=dawn] .qj-window-art {filter:brightness(1.03)}
 .qj-window-info {
   display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:'portrait state more' 'portrait subject more';
   align-items:center;gap:var(--space-1) var(--space-2);
@@ -164,7 +168,8 @@ body.base-ui .qj-home {
   inline-size:clamp(3.35rem,17vw,5rem);aspect-ratio:1.08;
   display:grid;place-items:center;padding:0;border:0;
   border-radius:var(--window-radius);overflow:hidden;
-  background:linear-gradient(140deg,var(--view-sky),var(--view-horizon));color:var(--window-ink);
+  isolation:isolate;
+  background:linear-gradient(140deg,var(--view-sky),var(--home-silhouette-rim,var(--view-horizon)));color:var(--window-ink);
   font-size:var(--type-title);font-weight:600;
 }
 .is-main .qj-home-avatar {
@@ -200,8 +205,7 @@ body.base-ui .qj-home {
 .qj-home-person-info>span {white-space:pre-line;overflow-wrap:anywhere}
 .qj-window-letter {
   position:relative;z-index:1;display:grid;gap:var(--space-half);
-  margin:calc(-1 * var(--border-width)) var(--space-3) calc(-1 * var(--space-half));
-  min-inline-size:0;padding:var(--space-1) var(--space-4) var(--space-1) var(--space-2);
+  flex:1;min-inline-size:0;padding:var(--space-1) var(--space-4) var(--space-1) var(--space-2);
   border:var(--border-width) var(--border-style) var(--window-frame);
   border-radius:calc(var(--window-radius) * .5);
   background:var(--window-paper);

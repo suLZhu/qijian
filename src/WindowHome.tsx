@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState,type ReactNode,type PointerEvent, type MouseEvent} from 'react'
 import {createPortal} from 'react-dom'
 import {AssistantEmotionBadge} from './AssistantEmotionBadge'
-import {IconArchive,IconClose,IconEdit,IconMore,IconPin,IconUser} from './icons'
+import {IconArchive,IconClose,IconCopy,IconEdit,IconMore,IconPin,IconUser} from './icons'
 import {chooseDialog} from './uiDialog'
 import {useDialogLayer} from './useDialogLayer'
 import {WindowScene} from './WindowScene'
@@ -88,30 +88,33 @@ export function WindowHome({windows,main,date,onPin,onChat,onProfile,onRename,on
     <div className="qj-home-people">
       {ordered.map((item,index)=>{
         const primary=index===0
-        const quote=primary?moment.quote:'门外风起，\n翻开书页正好读到你。'
+        const flowers=item.id!==windows[0]?.id
+        const quote=!flowers?moment.quote:'门外风起，\n花枝还留着晚光。'
         return <article key={item.id} className={'qj-home-person'+(primary?' is-main':'')}>
-          {item.archived.length>0&&<button type="button" className="qj-window-tab" aria-label={item.name+'的窗后便签'} onClick={()=>setPanel({owner:item.id,kind:'archive'})}>
-            便签 <span>{item.archived.length}</span>
-          </button>}
           <div className="qj-window-card">
             <div className="qj-window-pane">
               {primary&&<div className="qj-window-scene" aria-hidden="true">
-                <div className="qj-window-outlook"/>
-                <WindowScene/>
+                <WindowScene flowers={flowers}/>
               </div>}
               <div className="qj-window-info">
-                <button type="button" className="qj-home-avatar qj-profile-avatar" aria-label={'查看'+item.name+'的资料'} onClick={()=>onProfile(item.id)}>{primary?<IconUser size={15}/>:<WindowScene reading/>}</button>
-                <div className="qj-window-state"><AssistantEmotionBadge assistantId={item.id} fallback={primary?moment.state:'窗边静读'}/></div>
+                <button type="button" className="qj-home-avatar qj-profile-avatar" aria-label={'查看'+item.name+'的资料'} onClick={()=>onProfile(item.id)}>{primary?<IconUser size={15}/>:<WindowScene flowers={flowers}/>}</button>
+                <div className="qj-window-state"><AssistantEmotionBadge assistantId={item.id} fallback={flowers?'窗边养花':moment.state}/></div>
                 <button type="button" className="qj-home-chat-entry" aria-label={'打开'+item.name+'的会话'} onClick={()=>enter(item.id,item.recent?.id)} {...pressHandlers(item.id)}>
                   <span className="qj-home-person-info"><b className="qj-window-sr">{item.name}</b><span>{quote}</span></span>
                 </button>
                 <button type="button" className="qj-icon qj-window-more" aria-label={item.name+'的窗口操作'} onClick={()=>openOptions(item.id)}><IconMore size={17}/></button>
               </div>
             </div>
-            <button type="button" className="qj-window-letter" data-unread={item.unread||undefined} aria-label={'打开'+item.name+'的'+(item.unread?'未读':'')+'信笺'} onClick={()=>enter(item.id,item.recent?.id)}
-              {...pressHandlers(item.id)}>
-              <strong>{item.name}</strong><small>{letterPreview(item.recent?.excerpt)}</small>
-            </button>
+            <div className="qj-window-mail">
+              <button type="button" className="qj-window-letter" data-unread={item.unread||undefined} aria-label={'打开'+item.name+'的'+(item.unread?'未读':'')+'信笺'} onClick={()=>enter(item.id,item.recent?.id)}
+                {...pressHandlers(item.id)}>
+                <strong>{item.name}</strong><small>{letterPreview(item.recent?.excerpt)}</small>
+              </button>
+              {item.archived.length>0&&<button type="button" className="qj-window-tab" aria-label={item.name+'的窗后便签'}
+                title={'查看'+item.archived.length+'条归档会话'} onClick={()=>setPanel({owner:item.id,kind:'archive'})}>
+                <span className="qj-window-tab-label" aria-hidden="true"><IconCopy size={13}/>{item.archived.length}</span>
+              </button>}
+            </div>
           </div>
         </article>
       })}
