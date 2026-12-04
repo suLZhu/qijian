@@ -10,6 +10,10 @@
 import { localHandle, localAttachmentUrl } from './localBackend.mjs'
 
 export const API_BASE_STORAGE_KEY = 'ai-home.apiBaseOverride'
+// 显式选择「本机模式」的哨兵值。构建期 VITE_API_BASE_URL 会注入默认服务器地址，
+// 单纯清空 override 会被 buildBase 兜底回服务器——用户手动切回本机时改写这个哨兵，
+// 让「显式本机」优先级高于 buildBase，且跨重启保留。取值必须是 URL 或这个哨兵。
+export const LOCAL_CHOICE = 'local'
 // 登录凭证（服务端 /api/login 返回的 token）。Web 同源主要靠 Cookie，
 // Android 跨源（局域网 http 地址）收不到 Secure Cookie，改由本 token 承载会话：
 // JSON 请求走 Authorization 头，图片/SSE 走 ?token= 查询参数（无法自定义请求头的通道）。
@@ -37,11 +41,24 @@ export function normalizeApiBase(raw) {
   return s.replace(/\/+$/, '')
 }
 
-// 解析最终生效的 base：运行时覆盖优先，其次构建时注入，最后同源。
+// 解析最终生效的 base：显式本机 > 运行时覆盖(服务器地址) > 构建时注入 > 同源。
+// override 为 LOCAL_CHOICE 哨兵时强制本机模式，忽略 buildBase——用户手动切回本机
+// 后这个选择跨重启保留，不会被构建期默认服务器地址兜底回云端。
 export function resolveApiBase(input) {
-  const override = normalizeApiBase(input && input.override)
-  if (override) return override
+  const override = input && input.override
+  if (override === LOCAL_CHOICE) return ''
+  const normalizedOverride = normalizeApiBase(override)
+  if (normalizedOverride) return normalizedOverride
   return normalizeApiBase(input && input.buildBase)
+}
+
+// 读取持久化的 override 原值（可能是 URL、LOCAL_CHOICE 哨兵或 null）。
+// UI 展示服务器地址时用这个：哨兵值映射为空串，避免输入框出现 "local" 字样。
+export function readApiBaseOverride(storage) {
+  try {
+    const v = storage && storage.getItem(API_BASE_STORAGE_KEY)
+    return v === LOCAL_CHOICE ? '' : (v || '')
+  } catch { return '' }
 }
 
 // URL 拼接：base 为空时原样返回 path（同源相对路径，保持旧行为）。

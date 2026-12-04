@@ -125,7 +125,7 @@ import { USER_SETTINGS_KEY, blankUserSettings, normalizeUserSettings, buildUserC
 import { fileToAvatar, isAvatarDataUrl } from './avatarImage.mjs'
 import { loadChatDisplay } from './chatDisplayPrefs.mjs'
 // 统一 API Base URL：Web 同源（空 base）与 Android/生产（构建期 VITE_API_BASE_URL + 开发者设置覆盖）走同一机制。
-import { API_BASE_STORAGE_KEY, resolveApiBase, normalizeApiBase, apiFetch, setApiBase, getApiBase, isLocalMode, setSessionToken, clearSessionToken } from './apiBase.mjs'
+import { API_BASE_STORAGE_KEY, LOCAL_CHOICE, resolveApiBase, normalizeApiBase, apiFetch, setApiBase, getApiBase, isLocalMode, setSessionToken, clearSessionToken } from './apiBase.mjs'
 // Android 返回键处理栈：临时层（灯泡图/搜索/多选/表情/设置子页）先关，栈空才退出到根。
 import { pushBackHandler, handleBack as runBackStack } from './backStack.mjs'
 import { App as CapApp } from '@capacitor/app'
@@ -857,6 +857,9 @@ export default function App() {
   const [cloudStatus, setCloudStatus] = useState<'loading'|'saving'|'saved'|'error'>('loading')
   const cloudSaveInFlight = useRef(false)
   const queuedCloudSnapshot = useRef<any>(null)
+  // 加载代次哨兵：每次 loadCloudState 自增；切换数据模式（本机↔云端）时旧请求迟到
+  // 的响应据此丢弃，避免把上一模式的快照 apply 到切换后的目标模式。
+  const cloudLoadGen = useRef(0)
   // 防抖的最大延迟哨兵：流式生成期间每个 chunk 都会重置 700ms 计时器，
   // 若不设上限，整条流可能一次都不落盘——发送后刷新即丢消息。
   // 记录「最早未保存变更」的时间，超过 CLOUD_FLUSH_MAX_MS 就强制保存。
@@ -907,6 +910,9 @@ export default function App() {
   const loadCloudState = useCallback(async () => {
     setApiKeysReady(false)
     if (!latestSnapshot.current) throw new Error('本机状态尚未准备好，请稍后重试')
+    // 切换数据模式时旧请求的迟到响应必须丢弃：本次加载拿到一个代次，await 后
+    // 若代次已变（模式切换或更新的 loadCloudState 触发），直接返回不 apply/PUT。
+    const gen = ++cloudLoadGen.current
     // 刚恢复过备份：先把恢复后的本地快照推到服务器，避免被旧云端快照盖回去。
     if (localStorage.getItem('ai-home.restorePending') === '1') {
       try {
@@ -914,15 +920,18 @@ export default function App() {
           method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ state }),
         }))
+        if (gen !== cloudLoadGen.current) return
         setCloudReady(true)
         setCloudStatus('saved')
       } catch {
+        if (gen !== cloudLoadGen.current) return
         setCloudReady(true)
         setCloudStatus('error')
       }
       return
     }
     const response = await apiFetch('/api/state', { credentials: 'include' })
+    if (gen !== cloudLoadGen.current) return
     if (!response.ok) {
       // status 挂在错误上：调用方用 classifyCloudLoadError 区分「凭证失效」
       // （必须回登录页）与「云端暂不可用」（离线进入，本地数据保留）。
@@ -931,6 +940,7 @@ export default function App() {
       throw err
     }
     const result = await response.json()
+    if (gen !== cloudLoadGen.current) return
     // 启动决策统一走纯函数（tests/cloud-recovery.test.mjs 锁定）：
     // 云端有快照 → apply（空本地绝无路径进入 PUT 分支，非空云端不被覆盖）；
     // 云端无快照 → 首次迁移上传本机状态。
@@ -950,15 +960,18 @@ export default function App() {
     }
     else {
       const saved = await apiFetch('/api/state', { method: 'PUT', credentials: 'include', headers: {'Content-Type':'application/json'}, body: JSON.stringify({state:latestSnapshot.current}) })
+      if (gen !== cloudLoadGen.current) return
       if (!saved.ok) {
         const err = new Error('首次迁移本机数据到云端失败：HTTP ' + saved.status) as Error & { status?: number }
         err.status = saved.status
         throw err
       }
     }
+    if (gen !== cloudLoadGen.current) return
     setCloudReady(true)
     setCloudStatus('saved')
     apiFetch('/api/keys', { credentials: 'include' }).then(r => r.ok ? r.json() : null).then(d => {
+      if (gen !== cloudLoadGen.current) return
       const saved = d && d.keys && typeof d.keys === 'object' ? d.keys : null
       if (!saved) return
       setApiKey(prev => {
@@ -976,7 +989,8 @@ export default function App() {
   // 在凭证失效时自动触发，不再把用户挡在登录页外。主动场景（设置页填地址、
   // 首启动向导）仍进登录页——只有「被动探测到失效」才自动降级。
   const fallBackToLocal = useCallback(async (reason: string) => {
-    try { localStorage.removeItem(API_BASE_STORAGE_KEY) } catch { /* 忽略 */ }
+    // 显式本机哨兵：写入 LOCAL_CHOICE 而非清空，避免构建期默认服务器地址兜底回云端。
+    try { localStorage.setItem(API_BASE_STORAGE_KEY, LOCAL_CHOICE) } catch { /* 忽略 */ }
     setApiBase('')
     setAuthError('')
     setFallbackNotice(reason)
@@ -2864,7 +2878,7 @@ export default function App() {
   // 网络慢时闪现/停留「云端登录」页（用户反馈「一直会有登录云端」的一半来源）。
   const mcpSettings=useMcpSettings(authStatus+':'+getApiBase(),assistants.map(a=>a.id))
   if (authStatus === 'checking') return <main className="login-shell"><div className="login-card boot-card"><div className="login-mark">居</div><p className="login-eyebrow">A SMALL PRIVATE SPACE</p><h1>正在进入小家</h1><div className="boot-spinner" aria-hidden="true"/><p className="login-copy">正在准备房间……</p></div></main>
-  if (authStatus !== 'signedIn') return <LoginScreen status={authStatus} password={loginPassword} setPassword={setLoginPassword} error={authError} onSubmit={login} onUseLocal={() => { try { localStorage.removeItem(API_BASE_STORAGE_KEY) } catch { /* 忽略 */ } setApiBase(''); void recheckAfterApiChange() }}/>
+  if (authStatus !== 'signedIn') return <LoginScreen status={authStatus} password={loginPassword} setPassword={setLoginPassword} error={authError} onSubmit={login} onUseLocal={() => { try { localStorage.setItem(API_BASE_STORAGE_KEY, LOCAL_CHOICE) } catch { /* 忽略 */ } setApiBase(''); void recheckAfterApiChange() }}/>
 
   // Every in-flight turn writes to the canonical conversation as well as the active view.
   // Browsing or switching drawers does not count as a message or change last active time.
@@ -3660,23 +3674,24 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
 // 聊天窗口的配置抽屉：只决定「当前助手」用哪套模型、哪几条世界书、哪几个 MCP。
 function ApiBaseSettings({ onApplied }: { onApplied?: () => void } = {}) {
   const buildBase = (import.meta as any).env?.VITE_API_BASE_URL ?? ''
-  const [draft, setDraft] = useState(() => { try { return localStorage.getItem(API_BASE_STORAGE_KEY) || '' } catch { return '' } })
+  const [draft, setDraft] = useState(() => { try { const v = localStorage.getItem(API_BASE_STORAGE_KEY); return v === LOCAL_CHOICE ? '' : (v || '') } catch { return '' } })
   const [note, setNote] = useState('')
   const apply = () => {
     try {
       const normalized = normalizeApiBase(draft)
-      if (!normalized) localStorage.removeItem(API_BASE_STORAGE_KEY)
+      // 空地址 = 显式切回本机：写 LOCAL_CHOICE 哨兵，让本机选择跨重启保留并压过 buildBase。
+      if (!normalized) localStorage.setItem(API_BASE_STORAGE_KEY, LOCAL_CHOICE)
       else localStorage.setItem(API_BASE_STORAGE_KEY, normalized)
       setDraft(normalized)
-      setApiBase(resolveApiBase({ override: normalized, buildBase }))
+      setApiBase(resolveApiBase({ override: normalized || LOCAL_CHOICE, buildBase }))
       setNote(normalized ? '已生效：已切换到云同步模式，后续请求将发往 ' + normalized : '已切回本地模式：数据只保存在本机')
     } catch { setNote('保存失败：浏览器存储不可用') }
     // 通知宿主重查登录态（Android 跨源换地址即时生效，无需重启 App）。
     onApplied?.()
   }
   const reset = () => {
-    try { localStorage.removeItem(API_BASE_STORAGE_KEY) } catch { /* 忽略 */ }
-    setDraft(''); setApiBase(resolveApiBase({ buildBase })); setNote('已切回本地模式：数据只保存在本机')
+    try { localStorage.setItem(API_BASE_STORAGE_KEY, LOCAL_CHOICE) } catch { /* 忽略 */ }
+    setDraft(''); setApiBase(resolveApiBase({ override: LOCAL_CHOICE, buildBase })); setNote('已切回本地模式：数据只保存在本机')
   }
   return <div className="setting-card settings-inner-card"><b>云同步服务器地址（可选）</b><small className="settings-inline-note">默认仅保存在本机；保存地址后开启云同步。</small><input className="memory-search" value={draft} onChange={e=>{setDraft(e.target.value);setNote('')}} placeholder="https://example.com" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false}/><div className="settings-shortcuts"><button type="button" className="settings-primary-action" onClick={apply}>保存地址</button><button type="button" disabled={isLocalMode()} onClick={reset}>切回本地模式</button></div>{note&&<p className="muted" role="status">{note}</p>}</div>
 }

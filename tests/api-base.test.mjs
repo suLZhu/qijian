@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  API_BASE_STORAGE_KEY,
+  API_BASE_STORAGE_KEY, LOCAL_CHOICE,
   normalizeApiBase, resolveApiBase, apiUrl, assetUrl,
   setApiBase, getApiBase, apiFetch,
 } from '../src/apiBase.mjs'
@@ -48,6 +48,15 @@ test('resolveApiBase：两者皆空 → 同源空串', () => {
   assert.equal(resolveApiBase({}), '')
   assert.equal(resolveApiBase({ override: '', buildBase: '' }), '')
   assert.equal(resolveApiBase(undefined), '')
+})
+
+test('resolveApiBase：LOCAL_CHOICE 哨兵压过构建期默认服务器地址（切回本机跨重启保留）', () => {
+  // 用户手动切回本机后，即使构建期注入了 VITE_API_BASE_URL，也必须解析为本机模式
+  assert.equal(resolveApiBase({ override: LOCAL_CHOICE, buildBase: 'https://build.example.com' }), '')
+  // 哨兵与空 buildBase 同样为本机（Web 构建下行为不变）
+  assert.equal(resolveApiBase({ override: LOCAL_CHOICE, buildBase: '' }), '')
+  // 显式服务器地址仍正常生效（切回云端）
+  assert.equal(resolveApiBase({ override: 'https://server.example.com', buildBase: 'https://build.example.com' }), 'https://server.example.com')
 })
 
 // ───────────────────────── apiUrl ─────────────────────────
