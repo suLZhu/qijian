@@ -1,0 +1,33 @@
+.soft-select{position:relative;display:flex;inline-size:100%;min-inline-size:0;max-inline-size:100%}
+.soft-select>button.soft-select-trigger{
+  display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);
+  inline-size:100%;min-inline-size:0;min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-2);
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
+  background:var(--bg-surface);color:var(--text-primary);box-shadow:var(--shadow-none);
+  font:inherit;font-size:var(--type-caption);text-align:start;cursor:pointer
+}
+.soft-select>button.soft-select-trigger>span,.soft-select-option>span{
+  min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+}
+.soft-select>button.soft-select-trigger>i{display:grid;place-items:center;flex:none;color:var(--text-secondary)}
+.soft-select :is(.soft-select-trigger,.soft-select-option):focus-visible{
+  outline:var(--border-width) var(--border-style) var(--accent-color);outline-offset:calc(var(--border-width) * -1)
+}
+.soft-select-menu{
+  position:fixed;z-index:300;box-sizing:border-box;min-inline-size:0;min-block-size:0;overflow-y:auto;
+  overscroll-behavior:contain;padding:var(--space-1);
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
+  background:var(--bg-surface);color:var(--text-primary);box-shadow:var(--shadow-none)
+}
+.soft-select-menu.drop-up{transform:translateY(-100%)}
+.soft-select-menu>button.soft-select-option{
+  display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);
+  inline-size:100%;min-inline-size:0;min-block-size:var(--ui-control-height);padding:var(--space-1);
+  border:0;border-radius:var(--radius-control);background:var(--transparent);color:var(--text-primary);
+  font:inherit;font-size:var(--type-caption);text-align:start;cursor:pointer
+}
+.soft-select-menu>button.soft-select-option:is(.active,:active){background:var(--bg-subtle)}
+.soft-select-menu>button.soft-select-option.active{font-weight:650}
+.soft-select-option>b{display:grid;place-items:center;flex:none;color:var(--accent-color)}
+.soft-select :is(.soft-select-trigger,.soft-select-option):disabled{opacity:.5;cursor:not-allowed}
+.soft-select-empty{margin:var(--space-1);color:var(--text-secondary);font-size:var(--type-caption)}

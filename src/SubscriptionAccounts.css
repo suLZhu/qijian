@@ -1,4 +1,4 @@
-.qj-subscriptions{display:grid;gap:var(--space-3);min-width:0;color:var(--text-primary)}
+.qj-subscriptions{display:grid;gap:var(--ui-section-gap);min-width:0;color:var(--text-primary)}
 .qj-subscriptions :is(.sub-channel,.sub-auth-card,.sub-account-card){min-width:0;display:grid;gap:var(--space-2)}
 .qj-subscriptions :is(.sub-auth-card,.sub-account-card){
   padding:var(--space-2);background:var(--bg-surface);
@@ -19,7 +19,7 @@
   min-height:var(--ui-control-height);padding:0 var(--space-2);
   color:var(--text-primary);background:var(--bg-surface);
   border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
-  box-shadow:var(--shadow-none);font-size:var(--type-caption);white-space:nowrap;
+  box-shadow:var(--shadow-none);font-size:var(--type-caption);max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;
 }
 .qj-subscriptions button:disabled{color:var(--text-secondary);opacity:.55}
 .qj-subscriptions button.sub-icon{padding:0;min-width:var(--ui-control-height)}
@@ -28,11 +28,11 @@
 .qj-subscriptions .sub-quota>div{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-1);flex-wrap:wrap}
 .qj-subscriptions .sub-quota progress{
   display:block;appearance:none;inline-size:100%;block-size:var(--space-1);border:0;
-  border-radius:var(--radius-pill);background:var(--bg-subtle);overflow:hidden;accent-color:var(--text-secondary);
+  border-radius:var(--radius-control);background:var(--bg-subtle);overflow:hidden;accent-color:var(--text-secondary);
 }
-.qj-subscriptions progress::-webkit-progress-bar{background:var(--bg-subtle);border-radius:var(--radius-pill)}
-.qj-subscriptions progress::-webkit-progress-value{background:var(--text-secondary);border-radius:var(--radius-pill)}
-.qj-subscriptions progress::-moz-progress-bar{background:var(--text-secondary);border-radius:var(--radius-pill)}
+.qj-subscriptions progress::-webkit-progress-bar{background:var(--bg-subtle);border-radius:var(--radius-control)}
+.qj-subscriptions progress::-webkit-progress-value{background:var(--text-secondary);border-radius:var(--radius-control)}
+.qj-subscriptions progress::-moz-progress-bar{background:var(--text-secondary);border-radius:var(--radius-control)}
 .qj-subscriptions .sub-models{display:grid;gap:var(--space-2);border-top:var(--border-width) var(--border-style) var(--divider-color);padding-top:var(--space-2);min-width:0}
 .qj-subscriptions .sub-chips{display:flex;gap:var(--space-1);flex-wrap:wrap;min-width:0}
 .qj-subscriptions button.sub-chip{
@@ -48,3 +48,14 @@
 }
 .provider-dialog.device-card .device-code{display:block;margin-block:var(--space-2);font-size:var(--type-title);font-weight:650;letter-spacing:.12em;font-variant-numeric:tabular-nums;color:var(--text-primary);user-select:all}
 .provider-dialog.device-card .device-status{display:block;margin:0;color:var(--text-secondary);font-size:var(--type-caption);overflow-wrap:anywhere}
+
+/* On narrow screens or large text, actions can take a second row without
+   compressing the account label or its status out of view. */
+.qj-subscriptions .sub-account-head{flex-wrap:wrap;align-items:flex-start;gap:var(--space-2)}
+.qj-subscriptions .sub-account-identity{flex:1 1 min(100%,16ch);gap:0}
+.qj-subscriptions .sub-account-head .sub-actions{margin-inline-start:auto}
+.qj-subscriptions .sub-actions,.qj-subscriptions .sub-input-row{flex-wrap:wrap}
+.qj-subscriptions .sub-input-row input{flex:1 1 min(100%,12ch);box-sizing:border-box}
+.qj-subscriptions .sub-add{flex:none}
+.qj-subscriptions .sub-quota span{min-inline-size:0;overflow-wrap:anywhere}
+.provider-dialog.device-card .device-code{overflow-wrap:anywhere}

@@ -27,7 +27,6 @@
 .shell .model-sheet-key,
 .shell .syscap-foot>span { font-size:var(--type-meta)!important; }
 .shell .syscap-hint,
-.shell .soft-select-option.active b,
 .shell .model-sheet-check { font-size:var(--type-caption)!important; }
 
 /* ── 统一 Button variants：primary / secondary / ghost / danger / icon ─ */
@@ -191,30 +190,6 @@
 .shell .msg-tool-calls-head b { font-weight:500; }
 .shell .msg-tool-calls-list { border-top:1px solid var(--divider)!important;margin-top:6px; }
 
-/* ── Sheet / 选择面板：同一套大圆角、轻阴影、浅紫选中 + 小 check ────── */
-.shell .model-sheet-backdrop { background:rgba(40,34,52,.30); }
-.shell .model-sheet {
-  border:1px solid var(--border-subtle)!important;border-bottom:0!important;
-  border-radius:var(--radius-sheet) var(--radius-sheet) 0 0!important;
-  background:var(--surface-elevated)!important;box-shadow:var(--shadow-md)!important;
-}
-.shell .model-sheet-row.selected { background:var(--primary-soft)!important; }
-.shell .model-sheet-filter button {
-  border:1px solid var(--border-subtle)!important;background:var(--surface)!important;
-  color:var(--text-secondary)!important;font-size:var(--type-caption)!important;
-}
-.shell .model-sheet-filter button.active {
-  background:var(--primary-soft)!important;color:var(--primary)!important;border-color:transparent!important;
-}
-.shell .model-sheet-empty { font-size:var(--type-caption)!important;color:var(--text-secondary)!important; }
-.shell .model-sheet-routeinfo { background:var(--field)!important;color:var(--text-secondary)!important;font-size:var(--type-meta)!important; }
-.shell .soft-select-trigger { border:1px solid var(--border-subtle)!important;background:var(--surface)!important;color:var(--text-primary)!important;font-size:var(--type-item)!important; }
-.shell .soft-select-menu {
-  border:1px solid var(--border-subtle)!important;border-radius:var(--radius-md)!important;
-  background:var(--surface-elevated)!important;box-shadow:var(--shadow-md)!important;
-}
-.shell .soft-select-option.active { background:var(--primary-soft)!important;color:var(--text-primary)!important; }
-.shell .soft-select-option.active b { color:var(--primary)!important;font-size:var(--type-caption)!important; }
 .shell .chat-config-panel,
 .shell .compose-tray { border:1px solid var(--border-subtle)!important;border-radius:var(--radius-sheet)!important;background:var(--surface-elevated)!important;box-shadow:var(--shadow-md)!important; }
 

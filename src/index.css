@@ -43,12 +43,18 @@
   --shadow-sm:0 2px 8px rgba(48,42,58,.06); --shadow-md:0 10px 28px rgba(48,42,58,.10);
   --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:20px; --space-6:24px;
   /* Shared default density; content can grow for text scaling and wrapping. */
+  --space-half:calc(var(--space-1) / 2);
+  --space-1-half:calc(var(--space-1) * 1.5);
+  --space-2-half:calc(var(--space-2) + var(--space-half));
+  --ui-check-size:var(--space-4); --range-track-size:var(--space-1);
+  --range-track:color-mix(in srgb,var(--border-color),var(--text-secondary) 28%);
   --ui-control-height:34px; --ui-row-height:44px; --ui-section-gap:var(--space-2);
   --ui-content-gutter:var(--space-3); --ui-copy-line:1.45;
+  --scrim:rgba(26,22,31,.28); --focus-ring:var(--accent-color);
   --type-display:calc(21px * var(--font-scale,1));
   --type-title:calc(16px * var(--font-scale,1));
   --type-body:calc(16px * var(--font-scale,1));
-  --type-body-line:calc(24px * var(--font-scale,1));
+  --type-body-line:1.5;
   --type-item:calc(14.5px * var(--font-scale,1));
   --type-button:calc(14px * var(--font-scale,1));
   --type-caption:calc(12.5px * var(--font-scale,1));
@@ -58,3 +64,5 @@ html { -webkit-text-size-adjust:auto; text-size-adjust:auto; }
 
 * { -webkit-tap-highlight-color: transparent; }
 textarea { resize: none !important; }
+
+body { font-family:var(--font-family,system-ui,"Noto Sans SC",sans-serif); }

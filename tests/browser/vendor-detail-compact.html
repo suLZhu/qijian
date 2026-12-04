@@ -3,6 +3,7 @@ import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
+import {readAssistantSpeechSettings} from '/src/speechProtocol.mjs'
 
 const q=s=>document.querySelector(s)
 const find=(s,t)=>[...document.querySelectorAll(s)].find(el=>el.textContent.trim()===t)
@@ -74,7 +75,7 @@ try {
   check(!modelInput.hasAttribute('list')&&!media.querySelector('datalist'),'仍然使用原生模型弹窗')
   ;(await until(()=>media.querySelector('button[aria-label="选择模型"]'),'没有语音模型下拉')).click()
   const menu=await until(()=>q('.media-model-options [role=listbox]'),'没有应用内模型下拉')
-  check(rect(menu).width<=rect(q('.media-model-entry')).width&&rect(menu).right<=innerWidth,'长模型名撑开窄屏下拉')
+  check(rect(menu).left>=0&&rect(menu).right<=innerWidth+1&&menu.scrollWidth<=menu.clientWidth+1,'长模型名撑开窄屏下拉')
   ;(await until(()=>find('.media-model-options [role=option]','FunAudioLLM/CosyVoice2-0.5B'),'长模型名无法选择')).click()
   await wait(50)
   check(modelInput.value==='FunAudioLLM/CosyVoice2-0.5B'&&!q('.media-model-options [role=listbox]'),'选择后没有填入 ID 并收起下拉')
@@ -82,7 +83,8 @@ try {
   modelInput.dispatchEvent(new Event('input',{bubbles:true}))
   await wait(50)
   find('.media-settings button','保存配置').click()
-  check(JSON.parse(localStorage.getItem('ai-home.media.audio')).model==='manual-voice','未保留手动输入和保存')
+  const voice=readAssistantSpeechSettings('assistant-yanweixi')
+  check(voice.scoped&&voice.settings.model==='manual-voice','未把手动模型名保存给当前助手')
   q('#result').textContent='PASS'
 } catch(e) { q('#result').textContent='FAIL '+(e.stack||e) }
 </script></body></html>

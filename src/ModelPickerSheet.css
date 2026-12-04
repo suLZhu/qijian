@@ -1,46 +1,55 @@
 /* The chat sheet is a read-only model list. Management lives in Settings. */
 .model-sheet-backdrop{
-  position:fixed;inset:0;z-index:130;display:flex;align-items:flex-end;justify-content:center;
-  background:color-mix(in srgb,var(--text-primary) 30%,var(--transparent))
+  position:fixed;inset-inline:0;inset-block-start:var(--dialog-top,0px);
+  block-size:var(--dialog-height,100dvh);z-index:var(--dialog-z,130);
+  display:flex;align-items:flex-end;justify-content:center;
+  background:var(--dialog-scrim,color-mix(in srgb,var(--text-primary) 30%,var(--transparent)))
 }
 .model-sheet{
-  display:flex;flex-direction:column;width:100%;max-width:480px;height:min(74dvh,620px);
-  padding:0 0 max(var(--space-2),var(--app-safe-bottom,0px));
+  box-sizing:border-box;display:flex;flex-direction:column;inline-size:min(100%,30rem);min-block-size:0;
+  max-block-size:min(100%,36rem);padding-block-end:max(var(--space-2),var(--app-safe-bottom));
+  border:var(--border-width) var(--border-style) var(--border-color);
   border-radius:var(--radius-control) var(--radius-control) var(--radius-none) var(--radius-none);
-  background:var(--bg-surface);color:var(--text-primary);box-shadow:var(--shadow-card);overflow:hidden
+  background:var(--bg-surface);color:var(--text-primary);box-shadow:var(--shadow-none);overflow:hidden
 }
-.model-sheet-handle{flex:none;width:36px;height:4px;margin:var(--space-2) auto var(--space-1);border-radius:var(--radius-pill);background:var(--divider-color)}
-.model-sheet-head{display:grid;grid-template-columns:36px minmax(0,1fr) 36px;align-items:center;padding:0 var(--space-3) var(--space-2);text-align:center}
-.model-sheet-head b{font-size:var(--type-title);line-height:1.35}
+.model-sheet-head{
+  display:grid;grid-template-columns:var(--ui-control-height) minmax(0,1fr) var(--ui-control-height);
+  align-items:center;flex:none;padding:var(--space-1) var(--ui-content-gutter);text-align:center
+}
+.model-sheet-head b{font-size:var(--type-title);line-height:var(--ui-copy-line)}
 .model-sheet-head button{
-  display:grid;place-items:center;min-width:0;min-height:34px;padding:var(--space-1);
+  display:grid;place-items:center;min-inline-size:0;min-block-size:var(--ui-control-height);padding:var(--space-1);
   border:0;border-radius:var(--radius-control);background:var(--transparent);color:var(--text-secondary);cursor:pointer
 }
 .model-sheet-head button[aria-expanded=true]{color:var(--accent-color)}
 .model-sheet-search{
-  display:flex;align-items:center;min-height:34px;margin:0 var(--space-4) var(--space-2);padding-inline:var(--space-2);
+  display:flex;align-items:center;flex:none;min-block-size:var(--ui-control-height);
+  margin:0 var(--ui-content-gutter) var(--space-1);padding-inline:var(--space-2);
   border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control)
 }
 .model-sheet-search:focus-within{border-color:var(--accent-color)}
 #model-sheet-search-input{
-  flex:1;min-width:0;width:100%;margin:0;padding:var(--space-1) 0;border:0;outline:0;
+  flex:1;min-inline-size:0;inline-size:100%;margin:0;padding:var(--space-1) 0;border:0;outline:0;
   background:var(--transparent);color:var(--text-primary);font:inherit;font-size:var(--type-item)
 }
-body.base-ui .model-sheet #model-sheet-search-input:focus-visible{outline:none!important}
-.model-sheet-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 var(--space-4) var(--space-2)}
-.model-sheet-group{min-width:0}
-.model-vendor-heading{
-  margin:var(--space-3) 0 var(--space-1);padding:0;color:var(--text-secondary);font-size:var(--type-caption);
-  font-weight:600;line-height:1.4;overflow-wrap:anywhere
+.model-sheet :is(button,[tabindex]):focus-visible{
+  outline:var(--border-width) var(--border-style) var(--accent-color);outline-offset:calc(var(--border-width) * -1)
 }
-.model-sheet-row{min-width:0;border-bottom:var(--border-width) var(--border-style) var(--divider-color)}
+.model-sheet-list{min-block-size:0;overflow-y:auto;overscroll-behavior:contain;padding:0 var(--ui-content-gutter)}
+.model-sheet-group{min-inline-size:0}
+.model-vendor-heading{
+  margin:var(--space-2) 0 var(--space-1);padding:0;color:var(--text-secondary);font-size:var(--type-caption);
+  font-weight:600;line-height:var(--ui-copy-line);overflow-wrap:anywhere
+}
+.model-sheet-row{min-inline-size:0;border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
+.model-sheet-row:last-child{border-block-end:0}
 .model-sheet-row.selected{background:var(--bg-subtle)}
 .model-sheet-pick{
-  box-sizing:border-box;display:flex;align-items:center;gap:var(--space-2);width:100%;min-height:40px;
-  padding:var(--space-2) var(--space-1);border:0;background:var(--transparent);
+  box-sizing:border-box;display:flex;align-items:center;gap:var(--space-2);inline-size:100%;min-block-size:var(--ui-row-height);
+  padding:var(--space-1);border:0;background:var(--transparent);
   text-align:start;color:var(--text-primary);font:inherit;font-size:var(--type-item);cursor:pointer
 }
-.model-sheet-name{flex:1;min-width:0;overflow-wrap:anywhere}
+.model-sheet-name{flex:1;min-inline-size:0;line-height:var(--ui-copy-line);overflow-wrap:anywhere}
+.model-sheet-name small{display:block;color:var(--text-secondary);font-size:var(--type-meta)}
 .model-sheet-selected{display:inline-grid;place-items:center;flex:none;color:var(--accent-color)}
-.model-sheet-empty{margin:var(--space-6) var(--space-2);text-align:center;font-size:var(--type-caption);line-height:1.65;color:var(--text-secondary)}
-html[data-keyboard="open"] .model-sheet{height:min(56dvh,430px)}
+.model-sheet-empty{margin:var(--space-3) var(--space-2);text-align:center;font-size:var(--type-caption);line-height:var(--ui-copy-line);color:var(--text-secondary)}

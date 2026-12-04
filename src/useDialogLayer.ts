@@ -7,14 +7,14 @@ const focusable='button:not(:disabled),input:not(:disabled):not([type=hidden]),t
 
 /** The top lightweight modal owns focus and back; the page behind it is not remounted or scrolled. */
 export function useDialogLayer<T extends HTMLElement>(ref:RefObject<T|null>,onDismiss:()=>void,
- {active=true,initialFocus='.ui-dialog-cancel'}:{active?:boolean;initialFocus?:string}={}){
+ {active=true,initialFocus='.ui-dialog-cancel',overlaySelector='.qj-dialog-overlay'}:{active?:boolean;initialFocus?:string;overlaySelector?:string}={}){
   const dismiss=useRef(onDismiss)
   dismiss.current=onDismiss
   useLayoutEffect(()=>{
     const card=ref.current
     if(!active||!card)return
     const previous=document.activeElement instanceof HTMLElement?document.activeElement:null
-    const overlay=card.closest<HTMLElement>('.qj-dialog-overlay')
+    const overlay=card.closest<HTMLElement>(overlaySelector)
     const viewport=window.visualViewport
     const root=document.documentElement
     let animation=0
@@ -78,5 +78,5 @@ export function useDialogLayer<T extends HTMLElement>(ref:RefObject<T|null>,onDi
       overlay?.style.removeProperty('--dialog-z')
       if(previous?.isConnected&&(!layers.length||layers.at(-1)?.contains(previous)))previous.focus({preventScroll:true})
     }
-  },[ref,active,initialFocus])
+  },[ref,active,initialFocus,overlaySelector])
 }

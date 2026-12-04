@@ -1,44 +1,70 @@
-/* 设置表单共用布局；颜色由当前主题变量提供。 */
-.settings-form{display:flex;flex-direction:column;gap:0;min-width:0;margin:0;padding:0;border:0;background:transparent;color:var(--ink,#292d28)}
-.settings-form-heading{padding:var(--settings-heading-padding,0 0 var(--ui-section-gap,var(--space-2)));border-bottom:var(--border-width) var(--border-style) var(--divider-color)}
-.settings-form-heading h2{margin:0;font-size:16px;font-weight:600}
-.settings-form-heading p{margin:5px 0 0;font-size:12px;line-height:1.5;color:var(--muted,#858b82)}
-.settings-form>label,.settings-form>form,.settings-form>.settings-form-row,.settings-form>details{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-height:var(--settings-row-height,var(--ui-row-height,44px));padding:var(--settings-row-padding,var(--space-1) 0);border-bottom:var(--border-width) var(--border-style) var(--divider-color);font-size:13px}
+/* Shared row rhythm. Component rules may choose a denser row without !important. */
+.settings-form{display:flex;flex-direction:column;gap:0;min-inline-size:0;margin:0;padding:0;border:0;background:var(--transparent);color:var(--text-primary)}
+.settings-form-heading{padding:var(--settings-heading-padding,0 0 var(--ui-section-gap));border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
+.settings-form-heading h2{margin:0;font-size:var(--type-title);font-weight:600}
+.settings-form-heading p{margin:var(--space-1) 0 0;font-size:var(--type-caption);line-height:var(--ui-copy-line);color:var(--text-secondary)}
+.settings-form>:is(label,form,details),.settings-form>.settings-form-row{
+  display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-inline-size:0;
+  min-block-size:var(--settings-row-height,var(--ui-row-height));padding:var(--settings-row-padding,var(--space-1) 0);
+  border-block-end:var(--border-width) var(--border-style) var(--divider-color);font-size:var(--type-caption);
+}
 .settings-form>label.settings-form-stacked{align-items:stretch;flex-direction:column}
-.settings-form>label.settings-form-switch{justify-content:space-between}.settings-form>label.settings-form-switch input{order:1;accent-color:var(--accent,#82957c);width:20px;height:20px;flex:none}
-.settings-form label>input:not([type=checkbox]):not([type=file]),.settings-form label>select,.settings-form label>textarea{min-width:0;max-width:65%;min-height:var(--settings-control-height,var(--ui-control-height,34px));padding:var(--settings-control-padding,var(--space-1) var(--space-2));border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font:inherit}
-.settings-form label>textarea{max-width:none;width:100%;min-height:80px;resize:vertical}
-.settings-form input[type=file]{max-width:65%;min-width:0;font:inherit}
-.settings-form>button,.settings-form>form button{align-self:flex-start;min-height:var(--settings-button-height,var(--ui-control-height,34px));margin:6px 0;padding:var(--settings-button-padding,var(--space-1) var(--space-3));border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font:inherit}
-.settings-form>button:active,.settings-form>form button:active{box-shadow:var(--selection-shadow,0 2px 9px #0002)}
+.settings-form>label.settings-form-switch input{order:1;flex:none}
+.settings-form label>:is(input:not([type=checkbox]):not([type=file]),select,textarea){
+  min-inline-size:0;max-inline-size:65%;min-block-size:var(--settings-control-height,var(--ui-control-height));
+  padding:var(--settings-control-padding,var(--space-1) var(--space-2));border:var(--border-width) var(--border-style) var(--border-color);
+  border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font:inherit;
+}
+.settings-form label>textarea{max-inline-size:none;inline-size:100%;min-block-size:calc(var(--ui-control-height) * 2);resize:vertical}
+.settings-form input[type=file]{max-inline-size:65%;min-inline-size:0;font:inherit}
+.settings-form>button,.settings-form>form button{
+  align-self:flex-start;min-block-size:var(--settings-button-height,var(--ui-control-height));margin:var(--space-1) 0;
+  padding:var(--settings-button-padding,var(--space-1) var(--space-3));
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
+  background:var(--bg-surface);color:var(--text-primary);font:inherit;
+}
+.settings-form>button:active,.settings-form>form button:active{box-shadow:var(--selection-shadow,var(--shadow-none))}
 .settings-form>button:disabled{opacity:.45;cursor:not-allowed}
-.settings-form>p{margin:10px 2px;color:var(--muted,#858b82);font-size:12px;line-height:1.6}
-.settings-form>details{display:block}.settings-form details>summary{min-height:var(--ui-control-height,34px);display:flex;align-items:center;cursor:pointer}.settings-form details>summary::after{content:"";display:inline-block;flex:none;width:16px;height:16px;margin-left:auto;background-color:currentColor;mask:url("/ui-icons/chevron-down.png") center/contain no-repeat;-webkit-mask:url("/ui-icons/chevron-down.png") center/contain no-repeat}.settings-form details[open]>summary::after{mask-image:url("/ui-icons/chevron-up.png");-webkit-mask-image:url("/ui-icons/chevron-up.png")}.settings-form details>label,.settings-form details>.settings-form-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);padding:var(--space-1) 0}.settings-form details>.settings-form-row>.soft-select{width:min(60%,240px);min-width:110px}
-.settings-form details[open]{display:block}
-.settings-form details :is(input:not([type=checkbox]),select){max-width:100%;min-height:var(--settings-control-height,var(--ui-control-height,34px))}
+.settings-form>p{margin:var(--space-2) 0;color:var(--text-secondary);font-size:var(--type-caption);line-height:var(--ui-copy-line)}
+.settings-form>details,.settings-form details[open]{display:block}
+.settings-form details>summary{min-block-size:var(--ui-control-height);display:flex;align-items:center;gap:var(--space-1);cursor:pointer}
+.settings-form details>summary::after{content:"";display:inline-block;flex:none;inline-size:var(--space-4);block-size:var(--space-4);margin-inline-start:auto;background-color:currentColor;mask:url("/ui-icons/chevron-down.png") center/contain no-repeat;-webkit-mask:url("/ui-icons/chevron-down.png") center/contain no-repeat}
+.settings-form details[open]>summary::after{mask-image:url("/ui-icons/chevron-up.png");-webkit-mask-image:url("/ui-icons/chevron-up.png")}
+.settings-form details>:is(label,.settings-form-row){display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-inline-size:0;padding:var(--space-1) 0}
+.settings-form details :is(input:not([type=checkbox]),select){max-inline-size:100%;min-block-size:var(--settings-control-height,var(--ui-control-height))}
+.settings-form>h3{margin:var(--ui-section-gap) 0 var(--space-1);font-size:var(--type-item);font-weight:600;color:var(--text-primary)}
+.settings-form :focus-visible,.syscap-panel :focus-visible{outline:var(--tab-indicator-width) var(--border-style) var(--accent-color);outline-offset:calc(var(--space-1) / 2)}
+.settings-form :is(input,select):disabled{opacity:.55}
+.settings-form>.setting-card{display:block;min-inline-size:0;margin-block-start:var(--ui-section-gap)}
+.settings-form :is(.settings-form-row,label)>.soft-select{inline-size:min(60%,15rem);min-inline-size:0}
+.settings-form>.settings-form-row>span{min-inline-size:0;overflow-wrap:break-word}
+.settings-form>.settings-form-row .soft-select-trigger:disabled{opacity:.55;cursor:not-allowed}
 
-.settings-form>h3{margin:22px 2px 6px;font-size:14px;font-weight:600;color:var(--ink,#292d28)}
-.settings-form :focus-visible,.syscap-panel :focus-visible{outline:2px solid var(--accent,#82957c);outline-offset:2px}
-.settings-form input:disabled,.settings-form select:disabled{opacity:.55}
-.settings-form>.setting-card{display:block;min-width:0;margin-top:20px}
-.settings-form>.settings-form-row>.soft-select{width:min(60%,240px);min-width:110px}.settings-form>.settings-form-row>span{min-width:0}.settings-form>.settings-form-row .soft-select-trigger:disabled{opacity:.55;cursor:not-allowed}
-/* 资料和设置中的既有表单统一使用主题控制色与细分隔线。 */
-.assistant-profile .ap-head{display:flex;align-items:center;gap:12px;padding:12px 0}
-.assistant-profile .ap-name-input{box-sizing:border-box;width:100%;min-width:0;min-height:38px;padding:7px 10px;border:1px solid var(--line);border-radius:var(--theme-control-radius,6px);background:var(--field);color:var(--ink);font:inherit}
-.assistant-profile .ap-avatar-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0}
-.assistant-profile .ap-avatar-bar button,.assistant-profile .character-editor button,.qj-page .tool-panel:not(.worldbook-panel) button:not(.soft-select-trigger):not(.soft-select-option){min-height:36px;padding:7px 12px;border:1px solid var(--line);border-radius:var(--theme-control-radius,6px);background:var(--field);color:var(--ink);font:inherit}
-.assistant-profile .character-editor input,.assistant-profile .character-editor textarea{box-sizing:border-box;width:100%;min-width:0;padding:9px 10px;border:1px solid var(--line);border-radius:var(--theme-control-radius,6px);background:var(--field);color:var(--ink);font:inherit}
-.assistant-profile .character-editor label{display:block;margin:12px 0;color:var(--ink)}
-.qj-page .tool-panel{background:transparent;color:var(--ink)}
-.qj-page .tool-panel label{color:var(--ink)}
-.qj-page .setting-card{border-color:var(--line);background:transparent}
-.qj-page .setting-card input:not([type=checkbox]):not([type=file]),.qj-page .setting-card textarea{box-sizing:border-box;max-width:100%;min-height:38px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--theme-control-radius,6px);background:var(--field);color:var(--ink);font:inherit}
-.qj-page .setting-card button{min-height:38px;padding:7px 12px;border:1px solid var(--line);border-radius:var(--theme-control-radius,6px);background:var(--field);color:var(--ink);font:inherit}
-.room-bg-select{display:flex;align-items:center;min-height:46px;padding:6px 2px;border-bottom:1px solid var(--line);color:var(--ink);cursor:pointer}
-.room-bg-select input{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0}
-.room-bg-select:focus-within{outline:2px solid var(--accent);outline-offset:2px}
-
-.mcp-list-head .worldbook-add-btn,.theme-radius-preview-button{min-height:36px;padding:7px 12px;border:1px solid var(--line);border-radius:var(--theme-control-radius,6px);background:var(--field);color:var(--ink);font:inherit}
-.resource-form{padding:0;border:0;border-radius:0;background:transparent}.mcp-empty{border:0;background:transparent}
-
-.settings-form-file{position:relative;cursor:pointer}.settings-form-file input[type=file]{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}.settings-form-file:focus-within{outline:2px solid var(--accent);outline-offset:2px}.settings-file-choice{max-width:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:7px 10px;border:1px solid var(--line);border-radius:var(--theme-control-radius,6px);color:var(--ink);background:var(--field)}
+/* The legacy tool panel fallback must not override feature-owned primary/icon buttons. */
+.assistant-profile .ap-head{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) 0;min-inline-size:0}
+.assistant-profile .ap-name-input{box-sizing:border-box;inline-size:100%;min-inline-size:0;min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font:inherit}
+.assistant-profile .ap-avatar-bar{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;padding:var(--space-1) 0}
+.assistant-profile :is(.ap-avatar-bar,.character-editor) button,
+:where(.qj-page .tool-panel:not(.worldbook-panel)) button:where(:not(.soft-select-trigger,.soft-select-option)),
+.qj-page .setting-card button,.mcp-list-head .worldbook-add-btn,.theme-radius-preview-button{
+  min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-2);
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
+  background:var(--bg-surface);color:var(--text-primary);font:inherit;
+}
+.assistant-profile .character-editor :is(input,textarea),.qj-page .setting-card :is(input:not([type=checkbox]):not([type=file]),textarea){
+  box-sizing:border-box;min-inline-size:0;max-inline-size:100%;min-block-size:var(--ui-control-height);
+  padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);
+  border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font:inherit;
+}
+.assistant-profile .character-editor :is(input,textarea){inline-size:100%}
+.assistant-profile .character-editor label{display:block;margin:var(--ui-section-gap) 0;color:var(--text-primary)}
+:where(.qj-page .tool-panel,.qj-page .tool-panel label){color:var(--text-primary)}
+:where(.qj-page .tool-panel,.qj-page .setting-card){background:var(--transparent)}
+.qj-page .setting-card{border-color:var(--border-color)}
+.room-bg-select{display:flex;align-items:center;min-block-size:var(--ui-row-height);padding:var(--space-1) 0;border-block-end:var(--border-width) var(--border-style) var(--divider-color);color:var(--text-primary);cursor:pointer}
+.room-bg-select input,.settings-form-file input[type=file]{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;opacity:0}
+.room-bg-select:focus-within,.settings-form-file:focus-within{outline:var(--tab-indicator-width) var(--border-style) var(--accent-color);outline-offset:calc(var(--space-1) / 2)}
+.resource-form{padding:0;border:0;border-radius:0;background:var(--transparent)}
+.mcp-empty{border:0;background:var(--transparent)}
+.settings-form-file{position:relative;cursor:pointer}
+.settings-file-choice{max-inline-size:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);color:var(--text-primary);background:var(--bg-surface)}

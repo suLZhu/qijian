@@ -1,0 +1,61 @@
+.qj-picker-scope{display:contents}
+.qj-chat-scrim{position:absolute;inset:0;z-index:10;border:0;background:var(--transparent);padding:0}
+.qj-tool-tray{
+  --tray-offset:calc(var(--chat-composer-height,calc(var(--ui-row-height) * 2)) + var(--space-1));
+  box-sizing:border-box;position:absolute;z-index:11;inset-inline:var(--ui-content-gutter);inset-block-end:var(--tray-offset);
+  max-block-size:min(56%,max(0px,calc(100% - var(--tray-offset) - var(--space-1))));
+  overflow:auto;overscroll-behavior:contain;padding:var(--space-2);
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
+  background:var(--bg-surface);color:var(--text-primary);box-shadow:var(--shadow-none)
+}
+.qj-tool-tray strong{font-size:var(--type-item);line-height:var(--ui-copy-line);overflow-wrap:anywhere}
+.qj-tool-tray p{margin:var(--space-1) 0;color:var(--text-secondary);font-size:var(--type-caption)}
+.qj-tool-tray :is(button,input):focus-visible{
+  outline:var(--border-width) var(--border-style) var(--accent-color);outline-offset:calc(-1 * var(--border-width))
+}
+.qj-tools-row,.qj-binding-tray header,.qj-turn-tokens header{
+  display:flex;align-items:center;justify-content:space-between;gap:var(--space-1);min-inline-size:0
+}
+.qj-tools-row .tray-switch-row,.qj-image-choices button{
+  display:inline-flex;flex:none;align-items:center;gap:var(--space-1);font-size:var(--type-caption);white-space:nowrap
+}
+.qj-tools-row .tray-switch-row{min-block-size:var(--ui-control-height);color:var(--text-secondary);cursor:pointer}
+.qj-tools-token{margin-inline-start:auto}
+.qj-attachment-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-1)}
+.qj-attachment-actions button,.qj-image-choices button{
+  min-inline-size:0;min-block-size:var(--ui-row-height);padding:var(--space-1);border:0;
+  border-radius:var(--radius-control);background:var(--transparent);color:var(--text-primary);cursor:pointer
+}
+.qj-attachment-actions button{display:grid;justify-items:center;align-content:center;gap:var(--space-1)}
+.qj-attachment-actions button:active{background:var(--bg-subtle)}
+.qj-attachment-actions span{
+  max-inline-size:100%;font-size:var(--type-caption);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text-secondary)
+}
+.qj-image-choices{display:flex;flex-wrap:wrap;gap:var(--space-2);margin-block-start:var(--space-1)}
+.qj-image-choices button{
+  min-block-size:var(--ui-control-height);padding-inline:var(--space-2);
+  border:var(--border-width) var(--border-style) var(--border-color)
+}
+.qj-binding-tray{
+  inset-inline:0;inset-block-end:0;max-block-size:75%;
+  padding:var(--space-2) var(--ui-content-gutter) max(var(--space-2),var(--app-safe-bottom));
+  border-radius:var(--radius-card) var(--radius-card) var(--radius-none) var(--radius-none)
+}
+.qj-binding-tray>small,.binding-group h4{color:var(--text-secondary);font-size:var(--type-caption);overflow-wrap:anywhere}
+.binding-group h4{margin:var(--space-2) 0 var(--space-1);font-weight:500}
+.binding-row{
+  display:flex;align-items:center;gap:var(--space-2);min-block-size:var(--ui-row-height);
+  padding:var(--space-1) 0;border-block-end:var(--border-width) var(--border-style) var(--divider-color);color:var(--text-primary)
+}
+.binding-row:last-child{border-block-end:0}
+.binding-icon{display:grid;place-items:center;color:var(--accent-color)}
+.binding-label{flex:1;min-inline-size:0;overflow-wrap:anywhere}
+.binding-label small{display:block;color:var(--text-secondary);font-size:var(--type-meta)}
+.binding-row .binding-switch{flex:none}
+.qj-turn-tokens dl{margin:0;color:var(--text-secondary);font-size:var(--type-caption)}
+.qj-turn-tokens dl>div{
+  display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-block-size:var(--ui-control-height);
+  border-block-end:var(--border-width) var(--border-style) var(--divider-color)
+}
+.qj-turn-tokens dt{min-inline-size:0;overflow-wrap:anywhere}
+.qj-turn-tokens dd{margin:0;flex:none;color:var(--text-primary);font-variant-numeric:tabular-nums}

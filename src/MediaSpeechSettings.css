@@ -96,23 +96,6 @@ body.base-ui .settings-form.media-settings > :is(label,.settings-form-row) {
   background:var(--transparent)!important;
 }
 .media-settings .media-model-options .soft-select-trigger > span { display:none; }
-.media-settings .media-model-options .soft-select-menu {
-  box-sizing:border-box;
-  min-width:100%;
-  max-width:100%;
-  padding:var(--space-1);
-  border:var(--border-width) var(--border-style) var(--border-color)!important;
-  border-radius:var(--radius-control)!important;
-  background:var(--bg-surface)!important;
-  box-shadow:var(--shadow-none)!important;
-}
-.media-settings .media-model-options .soft-select-option {
-  min-height:var(--settings-control-height);
-  gap:var(--space-1);
-  padding:var(--space-1) var(--space-2)!important;
-  border-radius:var(--radius-control)!important;
-  font-size:var(--type-caption);
-}
 .media-settings .media-model-options .soft-select-option > span {
   overflow-wrap:anywhere;
   white-space:normal;

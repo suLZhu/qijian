@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import './ChatPoster.css'
+import {IconClose} from './icons'
+import {useDialogLayer} from './useDialogLayer'
 
 type PosterMessage = { role:string; content:string; attachments?:{name:string}[] }
-export function ChatPoster({messages,assistantName,userName,onClose}:{messages:PosterMessage[];assistantName:string;userName:string;onClose:()=>void}) {
-  const canvas=useRef<HTMLCanvasElement>(null)
+export function ChatPoster({messages,assistantName,userName,onClose,theme}:{messages:PosterMessage[];assistantName:string;userName:string;onClose:()=>void;theme?:CSSProperties}) {
+  const canvas=useRef<HTMLCanvasElement>(null),panel=useRef<HTMLElement>(null)
+  useDialogLayer(panel,onClose,{initialFocus:'.qj-poster-close',overlaySelector:'.qj-poster-overlay'})
   const [background,setBackground]=useState<'paper'|'grey'>('paper')
   const [notice,setNotice]=useState('')
   useEffect(()=>{
@@ -38,5 +41,16 @@ export function ChatPoster({messages,assistantName,userName,onClose}:{messages:P
       else{const a=document.createElement('a');a.href=data;a.download=name;a.click();setNotice('图片已开始下载')}
     }catch(error){setNotice(error instanceof Error?error.message:'保存失败')}
   }
-  return <div className="qj-poster-overlay" role="dialog" aria-modal="true" aria-label="聊天海报"><section className="qj-poster"><header><b>聊天海报</b><button onClick={onClose} aria-label="关闭海报">×</button></header><div className="qj-poster-preview"><canvas ref={canvas} aria-label="海报预览"/></div><div className="qj-poster-controls"><button onClick={()=>setBackground('paper')} aria-pressed={background==='paper'}>暖白</button><button onClick={()=>setBackground('grey')} aria-pressed={background==='grey'}>浅灰</button><button onClick={()=>void save()}>保存图片</button></div>{notice&&<p role="status">{notice}</p>}</section></div>
+  return <div className="qj-poster-overlay assistant-theme-scope" style={theme} onClick={event=>{if(event.target===event.currentTarget)onClose()}}>
+    <section className="qj-poster" role="dialog" aria-modal="true" aria-label="聊天海报" ref={panel} tabIndex={-1}>
+      <header><b>聊天海报</b><button type="button" className="qj-poster-close" onClick={onClose} aria-label="关闭海报"><IconClose size={16}/></button></header>
+      <div className="qj-poster-preview"><canvas ref={canvas} aria-label="海报预览"/></div>
+      <div className="qj-poster-controls">
+        <button type="button" onClick={()=>setBackground('paper')} aria-pressed={background==='paper'}>暖白</button>
+        <button type="button" onClick={()=>setBackground('grey')} aria-pressed={background==='grey'}>浅灰</button>
+        <button type="button" onClick={()=>void save()}>保存图片</button>
+      </div>
+      {notice&&<p role="status">{notice}</p>}
+    </section>
+  </div>
 }

@@ -1,0 +1,78 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {confirmDialog} from '/src/uiDialog'
+import {DEFAULT_THEME} from '/src/theme'
+import {setActivePack,upsertThemePack,normalizeThemePack} from '/src/themePack.mjs'
+const q=selector=>document.querySelector(selector), list=selector=>[...document.querySelectorAll(selector)]
+const find=(selector,text)=>list(selector).find(node=>node.textContent.trim()===text)
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function until(find,label){for(let i=0;i<90;i++){const result=find();if(result)return result;await wait(25)}throw Error(label)}
+const check=(value,message)=>{if(!value)throw Error(message)}
+const mode=new URLSearchParams(location.search).get('theme')||'default'
+const visited=[]
+const root=createRoot(q('#app'))
+function audit(label){
+ const view=q('.qj-preview'), panel=q('.qj-settings-page')
+ for(const node of [view,panel].filter(Boolean)){
+  check(node.scrollWidth<=node.clientWidth+2,label+' 横向溢出 '+node.scrollWidth+'/'+node.clientWidth)
+ }
+ const top=q('.qj-topbar')
+ const bounds=top.getBoundingClientRect()
+ for(const node of top.querySelectorAll('button')){
+  if(node.offsetWidth&&getComputedStyle(node).visibility!=='hidden'){
+   const box=node.getBoundingClientRect()
+   check(box.left>=bounds.left-1&&box.right<=bounds.right+1,label+' 顶部按钮被挤出 '+node.getAttribute('aria-label'))
+  }
+ }
+ check(!q('.startup-error'),label+' 加载错误')
+ visited.push(label)
+}
+try{
+ if(mode==='theme'){
+  localStorage.setItem('ai-home.themePrefs',JSON.stringify({...DEFAULT_THEME,theme:'night',scale:115}))
+  const pack=normalizeThemePack({name:'局部覆盖验收',tokens:{'accent-color':'#ffad2e','border-color':'#347988','border-width':'2px','radius-control':'13px','ui-control-height':'38px','ui-row-height':'48px','ui-content-gutter':'10px','space-2':'9px'}})
+  upsertThemePack(pack);setActivePack(pack.id)
+ }
+ root.render(React.createElement(App))
+ await until(()=>q('[aria-label="主要导航"] button:last-child'),'未进入主页')
+ audit('主页')
+ q('[aria-label="主要导航"] button:last-child').click()
+ await until(()=>find('.qj-row-group .qj-row > span:not([aria-hidden])','模型功能'),'未进入一级设置')
+ audit('设置首页')
+ if(mode==='theme'){
+  const rootStyle=getComputedStyle(q('.qj-preview'))
+  check(rootStyle.getPropertyValue('--accent-color').trim()==='#ffad2e','主色未跟随局部主题包')
+  check(rootStyle.getPropertyValue('--bg-surface').trim()==='#222735','未指定的主题颜色没有保留夜间底色')
+  check(rootStyle.getPropertyValue('--ui-control-height').trim()==='38px','密度变量未应用')
+  const dialogPromise=confirmDialog({title:'主题继承检查',message:'长名称用于检查浮层继承和窄屏按钮。'.repeat(4)})
+  const dialog=await until(()=>q('.ui-dialog'),'弹窗未出现')
+  const ds=getComputedStyle(dialog)
+  check(ds.backgroundColor==='rgb(34, 39, 53)'&&ds.color==='rgb(240, 238, 247)','浮层没有继承全局主题 '+ds.backgroundColor+'/'+ds.color)
+  check(ds.borderTopWidth==='2px','浮层边框宽度没有响应主题')
+  q('.ui-dialog-cancel').click()
+  check(await dialogPromise===false,'弹窗取消异常')
+ }
+ const entries=[...new Set(list('.qj-row-group .qj-row > span:not([aria-hidden])').map(node=>node.textContent.trim()).filter(Boolean))]
+ for(const label of entries){
+  find('.qj-row-group .qj-row > span:not([aria-hidden])',label).click()
+  await until(()=>q('.qj-top-title strong')?.textContent.includes(label),label+' 未进入')
+  const tabs=list('.qj-settings-tabs button').map(node=>node.textContent.trim())
+  if(tabs.length){
+   for(const tab of tabs){
+    find('.qj-settings-tabs button',tab).click()
+    await until(()=>find('.qj-settings-tabs button',tab)?.getAttribute('aria-selected')==='true',label+'/'+tab+' 未选中')
+    await until(()=>!find('[role=status]','正在加载设置…'),label+'/'+tab+' 懒加载超时')
+    await wait(75);audit(label+'/'+tab)
+   }
+  }else{await wait(120);audit(label)}
+  if(mode==='theme'&&label==='外观与主题')check(getComputedStyle(q('.qj-preview')).getPropertyValue('--bg-surface').trim()==='#222735','打开外观页重置了保存的主题')
+  q('.qj-topbar [aria-label="返回"]').click()
+  await until(()=>find('.qj-row-group .qj-row > span:not([aria-hidden])',label),label+' 未返回一级设置')
+ }
+ q('#result').textContent='PASS '+visited.length+' 个页面状态 '+visited.join('、')
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount()}
+</script></body></html>

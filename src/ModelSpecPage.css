@@ -1,12 +1,12 @@
 /* Flat settings rows, with appearance provided by the active theme. */
 .model-edit-page{position:fixed;inset:0;z-index:70;display:flex;flex-direction:column;background:var(--bg-surface);color:var(--text-primary)}
-.mep-head{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:var(--space-1);padding:calc(var(--space-1) + var(--app-safe-top,env(safe-area-inset-top,0px))) var(--space-3) var(--space-1);border-bottom:var(--border-width) var(--border-style) var(--divider-color)}
-.mep-head b{font-size:var(--type-title);font-weight:600}
+.mep-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) minmax(0,1fr);align-items:center;gap:var(--space-1);padding:calc(var(--space-1) + var(--app-safe-top,env(safe-area-inset-top,0px))) var(--space-3) var(--space-1);border-bottom:var(--border-width) var(--border-style) var(--divider-color)}
+.mep-head b{min-inline-size:0;font-size:var(--type-title);font-weight:600;overflow-wrap:anywhere;text-align:center}
 .mep-head button,.mep-kv button,.mep-add{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1);min-height:var(--ui-control-height,34px);min-width:var(--ui-control-height,34px);padding:0 var(--space-1);border:0;background:transparent;color:inherit;font:inherit;font-size:var(--type-caption)}
 .mep-head .mep-close{justify-self:start}
 .mep-head .mep-save{justify-self:end;color:var(--accent-color);white-space:nowrap}
-.mep-tabs{display:flex;overflow-x:auto;margin-inline:var(--space-3);border-bottom:var(--border-width) var(--border-style) var(--divider-color)}
-.mep-tabs button,.mep-seg button{min-height:var(--ui-control-height,34px);padding:0 var(--space-2);border:0;border-bottom:var(--border-width) var(--border-style) transparent;border-radius:0;background:transparent;color:var(--text-secondary);font:inherit;font-size:var(--type-caption);white-space:nowrap}
+.mep-tabs{display:flex;flex-wrap:wrap;margin-inline:var(--space-3);border-bottom:var(--border-width) var(--border-style) var(--divider-color)}
+.mep-tabs button,.mep-seg button{min-height:var(--ui-control-height,34px);padding:0 var(--space-2);border:0;border-bottom:var(--border-width) var(--border-style) transparent;border-radius:0;background:transparent;color:var(--text-secondary);font:inherit;font-size:var(--type-caption);min-inline-size:0;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere}
 .mep-tabs button{flex:1 0 auto}
 .mep-tabs button[aria-selected=true],.mep-seg button[aria-pressed=true]{font-weight:600;color:var(--accent-color);border-bottom-color:currentColor}
 .mep-body{flex:1;min-height:0;overflow:auto;padding:0 var(--space-3) calc(var(--space-3) + var(--app-safe-bottom,env(safe-area-inset-bottom,0px)))}
@@ -19,9 +19,11 @@
 .model-edit-page :is(.mep-card,.mep-kv) input:not([type=checkbox]){box-sizing:border-box;width:100%;min-width:0;min-height:var(--ui-control-height,34px);padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font:inherit;font-size:var(--type-caption)}
 .mep-card .mep-num{margin-top:var(--space-1)}
 .mep-seg{display:flex;flex-wrap:wrap;gap:0 var(--space-1)}
-.mep-desc{margin:0 0 var(--space-2);line-height:1.5}
+.mep-desc{margin:0 0 var(--space-2);line-height:var(--ui-copy-line)}
 .mep-kv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:var(--space-1);margin-top:var(--space-1)}
 .mep-plain-row,.mep-tool-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-height:var(--ui-row-height,44px);padding:var(--space-1) 0;border-bottom:var(--border-width) var(--border-style) var(--divider-color);font-size:var(--type-caption)}
 .mep-tool-row small{display:block;margin-top:var(--space-1)}
 .mep-wide{display:inline-flex;align-items:center;gap:var(--space-1);min-height:var(--ui-control-height,34px);padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:transparent;color:inherit;font:inherit;font-size:var(--type-caption)}
 .model-edit-page button:focus-visible{outline:var(--border-width) var(--border-style) var(--focus-ring);outline-offset:var(--border-width)}
+
+.mep-wide,.mep-plain-row>span,.mep-tool-row>span{min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere}

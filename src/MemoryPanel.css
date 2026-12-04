@@ -13,7 +13,7 @@
 }
 .memory-panel :is(.memory-create-fold,.memory-advanced,.memory-auto-rule-disclosure)[open]>summary::after{transform:rotate(180deg)}
 .memory-panel :is(.memory-create-fold,.memory-advanced,.memory-auto-rule-disclosure)>summary:focus-visible{outline:var(--border-width) var(--border-style) var(--focus-ring)}
-.memory-record-toolbar,.memory-record-tools{display:flex;align-items:center;gap:var(--space-2)}
+.memory-record-toolbar,.memory-record-tools{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;min-inline-size:0}
 .memory-record-toolbar{justify-content:space-between;border-block-end:var(--border-width) var(--border-style) var(--divider-color);font-size:var(--type-caption)}
 .memory-record-tools button{display:inline-flex;align-items:center;justify-content:center;min-block-size:var(--ui-control-height,34px);padding:var(--space-1) var(--space-2);border:0;background:var(--transparent);color:var(--text-primary);font-size:var(--type-caption)}
 .memory-record-tools button:disabled{opacity:.55;cursor:not-allowed}
@@ -37,16 +37,16 @@
   border-radius:var(--radius-none);
   background:var(--transparent);
 }
-.memory-auto-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.memory-auto-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
 .memory-auto-head b { font-size: 0.95em; }
 .memory-auto-head small { display: block; margin-top: 3px; color: var(--text-secondary); font-size: 0.76em; line-height: 1.5; }
 
 .memory-auto-switch{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto}
-.memory-auto-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 12px; }
+.memory-auto-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: var(--space-2); }
 .memory-auto-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   font-size: 0.78em;
   font-weight: 600;
   color: var(--text-primary);
@@ -56,7 +56,7 @@
   width: 100%;
   min-width:0;
   min-height:var(--ui-control-height,34px);
-  padding: 6px 9px;
+  padding: var(--space-1) var(--space-2);
   border-radius:var(--radius-control);
   border: var(--border-width) var(--border-style) var(--border-color);
   background: var(--bg-surface);
@@ -70,8 +70,8 @@
 .memory-auto-status {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 9px 2px;
+  gap: var(--space-half);
+  padding: var(--space-2) var(--space-half);
   border-bottom: var(--border-width) var(--border-style) var(--divider-color);
   border-radius:var(--radius-none);
   background:var(--transparent);
@@ -83,8 +83,8 @@
 
 .memory-auto-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .memory-auto-actions button {
-  min-height: 36px;
-  padding: 0 16px;
+  min-height: var(--ui-control-height);
+  padding: var(--space-1) var(--space-2);
   border-radius:var(--radius-control);
   border: var(--border-width) var(--border-style) var(--border-color);
   background: var(--bg-surface);
@@ -98,8 +98,8 @@
 
 
 /* 自动整理策略 */
-.memory-auto-rules{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--text-secondary)}
-.memory-auto-rules textarea{width:100%;box-sizing:border-box;min-height:54px;padding:8px 10px;border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font:inherit;font-size:12px;line-height:1.5;resize:vertical}
+.memory-auto-rules{display:flex;flex-direction:column;gap:4px;font-size:var(--type-meta);color:var(--text-secondary)}
+.memory-auto-rules textarea{width:100%;box-sizing:border-box;min-block-size:calc(var(--ui-control-height) + var(--space-3));padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font:inherit;font-size:var(--type-caption);line-height:1.5;resize:vertical}
 .memory-auto-rules textarea:focus{outline:2px solid var(--accent-color);outline-offset:1px}
 .memory-auto-rules>span{align-self:flex-end;font-size:10px;color:var(--text-secondary)}
 .memory-auto-state{font-size:var(--type-caption);color:var(--text-secondary);white-space:nowrap}
@@ -108,9 +108,9 @@
 .memory-models .memory-model-fields { grid-template-columns: minmax(0, 1fr); }
 .memory-models .memory-model-fields .memory-auto-field > span { font-weight: 400; font-size: 0.92em; color: var(--muted, #8a7d6d); }
 .memory-models .memory-model-fields .soft-select { width: 100%; }
-.memory-models .memory-auto-actions { margin-top: 8px; }
+.memory-models .memory-auto-actions { margin-top: var(--ui-section-gap); }
 /* Compact management list; expanded content and the menu are separate controls. */
-.memory-thresholds{grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2)}
+.memory-thresholds{grid-template-columns:repeat(auto-fit,minmax(min(100%,7em),1fr));gap:var(--space-2)}
 .memory-record-filter-area{display:grid;gap:var(--space-2);min-inline-size:0;padding-block-end:var(--space-2);border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
 .memory-record-search{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-2)}
 .memory-record-search>:is(input,button){
@@ -130,20 +130,10 @@
 .memory-record-filter .soft-select-trigger{min-block-size:var(--ui-control-height);gap:var(--space-1);font-size:var(--type-caption)}
 .memory-record-filter .soft-select-trigger>i{flex:none}
 .memory-record-filter .soft-select-trigger[aria-expanded=true]{outline:var(--border-width) solid var(--accent-color);outline-offset:calc(-1 * var(--border-width))}
-/* Use the shared selector's behavior, not its roomier legacy popup skin. */
-.memory-record-filter .soft-select-menu{
-  padding:var(--space-1);border:var(--border-width) var(--border-style) var(--border-color)!important;
-  border-radius:var(--radius-control)!important;background:var(--bg-surface)!important;box-shadow:var(--shadow-sm)!important;
-}
-.memory-record-filter .soft-select-menu button.soft-select-option{
-  gap:var(--space-1);min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-2)!important;
-  border-radius:var(--radius-control)!important;
-}
-.memory-record-filter .soft-select-option[aria-selected=true]{color:var(--accent-color);font-weight:650}
 .memory-record-list{list-style:none;margin:0;padding:0;min-width:0}
 .memory-record-row{position:relative;min-width:0;border-bottom:var(--border-width) var(--border-style) var(--divider-color)}
 .memory-record-row:has(.memory-record-menu){z-index:2}
-.memory-record-summary{box-sizing:border-box;min-height:var(--ui-row-height);padding:var(--space-2) calc(var(--ui-control-height) + var(--space-1)) var(--space-2) var(--space-1);display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px;align-items:center;cursor:pointer;list-style:none;color:var(--text-primary);line-height:1.25}
+.memory-record-summary{box-sizing:border-box;min-height:var(--ui-row-height);padding:var(--space-2) calc(var(--ui-control-height) + var(--space-1)) var(--space-2) var(--space-1);display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--space-1-half);align-items:center;cursor:pointer;list-style:none;color:var(--text-primary);line-height:1.25}
 .memory-record-summary::-webkit-details-marker{display:none}
 .memory-record-summary-text{display:grid;gap:1px;min-width:0}
 .memory-record-summary-text :is(b,small){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
@@ -158,10 +148,10 @@
 .memory-record-content{color:var(--text-primary);white-space:pre-wrap;margin:0}
 .memory-record-action{position:absolute;inset-inline-end:0;inset-block-start:var(--space-1)}
 .memory-record-more,.memory-record-menu button{box-sizing:border-box;border:0;border-radius:var(--radius-control);background:var(--transparent);color:var(--text-secondary);cursor:pointer}
-.memory-record-more{display:grid;place-items:center;inline-size:34px;min-block-size:34px;padding:0}
+.memory-record-more{display:grid;place-items:center;inline-size:var(--ui-control-height);min-block-size:var(--ui-control-height);padding:0}
 .memory-record-menu{position:absolute;inset-inline-end:0;inset-block-start:100%;min-inline-size:112px;max-inline-size:calc(100vw - 36px);max-block-size:min(200px,45dvh);overflow:auto;display:grid;gap:0;padding:3px;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);box-shadow:var(--shadow-sm)}
 .memory-record-menu.opens-up{inset-block-start:auto;inset-block-end:100%}
-.memory-record-menu button{display:block;inline-size:100%;min-block-size:34px;text-align:start;padding:4px 8px;color:var(--text-primary);font-size:var(--type-caption);white-space:nowrap}
+.memory-record-menu button{display:block;inline-size:100%;min-block-size:var(--ui-control-height);text-align:start;padding:var(--space-1) var(--space-2);color:var(--text-primary);font-size:var(--type-caption);white-space:nowrap}
 .memory-record-menu button.is-danger{color:var(--danger)}
 .memory-record-menu button:is(:hover,:focus-visible){background:var(--bg-subtle)}
 .memory-record-more:disabled,.memory-record-menu button:disabled{cursor:not-allowed;opacity:.55}

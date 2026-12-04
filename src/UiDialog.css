@@ -2,8 +2,8 @@
    have their own layouts and must never inherit this sizing. */
 .qj-dialog-overlay{
   --dialog-surface:var(--bg-surface);
-  --dialog-outline:var(--divider-color);
-  --dialog-corner:min(var(--radius-control),var(--space-2));
+  --dialog-outline:var(--border-color);
+  --dialog-corner:var(--radius-control);
   box-sizing:border-box;position:fixed;inset-inline:0;inset-block-start:var(--dialog-top,0px);
   block-size:var(--dialog-height,100dvh);z-index:var(--dialog-z,1200);display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;
   padding-block:max(var(--space-2),var(--app-safe-top,0px)) max(var(--space-2),var(--app-safe-bottom,0px));
@@ -29,11 +29,11 @@
 }
 .ui-dialog-message{max-block-size:calc(var(--ui-copy-line) * 4em);overflow:auto;overscroll-behavior:contain}
 .qj-dialog-actions{
-  display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:var(--space-2);margin-block-start:var(--space-3);
+  display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:var(--space-1);margin-block-start:var(--space-2);
 }
 .qj-dialog-actions>button:only-child{justify-self:center;inline-size:min(100%,12em)}
 .qj-dialog-actions>button,.ui-dialog-inline-actions>button,.qj-dialog-close{
-  box-sizing:border-box;min-inline-size:0;min-block-size:var(--ui-row-height);padding:var(--space-1);
+  box-sizing:border-box;min-inline-size:0;min-block-size:var(--ui-row-height);padding:var(--space-1);overflow:hidden;text-overflow:ellipsis;
   border:var(--border-width) var(--border-style) var(--dialog-outline);border-radius:var(--dialog-corner);
   font:inherit;font-size:var(--type-caption);font-weight:550;cursor:pointer;white-space:nowrap;
   background:var(--dialog-surface);color:var(--text-primary);box-shadow:var(--shadow-none);

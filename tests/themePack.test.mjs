@@ -122,3 +122,26 @@ test('拒绝主题变量自引用与互相引用',()=>{
  assert.throws(()=>normalizeThemePack({name:'cycle',tokens:{'accent-color':'var(--accent-color)'}}),/循环/)
  assert.throws(()=>normalizeThemePack({name:'cycle',tokens:{'accent-color':'var(--text-primary)','text-primary':'var(--accent-color)'}}),/循环/)
 })
+
+test('主题密度只接受有界尺寸，不允许把控件挤出屏幕',()=>{
+  const pack=normalizeThemePack({name:'紧凑主题',tokens:{'ui-row-height':'46px','--space-2':'9px','radius-sheet':'12px'}})
+  const vars=packCssVars(pack)
+  assert.equal(vars['--ui-row-height'],'46px')
+  assert.equal(vars['--space-2'],'9px')
+  assert.equal(vars['--radius-sheet'],'12px')
+  assert.equal(vars['--bg-surface'],undefined)
+  for(const [key,value] of [['ui-control-height','2px'],['space-2','400px'],['ui-content-gutter','90%']]){
+    assert.throws(()=>normalizeThemePack({name:'尺寸不安全',tokens:{[key]:value}}),/主题变量格式不对/)
+  }
+})
+
+test('助手局部色值会在同一作用域重绑控件别名，显式按钮颜色优先',()=>{
+  const vars=packCssVars(normalizeThemePack({name:'局部主题',tokens:{
+    'bg-subtle':'#253040','border-color':'#556278','accent-color':'#eaa545',buttonPrimary:'#192819',
+  }}))
+  assert.equal(vars['--control-bg'],'var(--bg-subtle)')
+  assert.equal(vars['--control-border'],'var(--border-color)')
+  assert.equal(vars['--button-secondary-bg'],'var(--bg-subtle)')
+  assert.equal(vars['--button-primary-bg'],'#192819')
+  assert.equal(vars['--text-primary'],undefined)
+})

@@ -4,20 +4,20 @@
 
 :root{
   --minimal-bg:var(--page-bg);
-  --minimal-text:#202020;
-  --minimal-muted:#8a8a8a;
-  --minimal-line:var(--line);
-  --minimal-line-strong:#d8d8d8;
+  --minimal-text:var(--text-primary);
+  --minimal-muted:var(--text-secondary);
+  --minimal-line:var(--divider-color);
+  --minimal-line-strong:var(--border-color);
   --minimal-top:calc(var(--app-safe-top,0px) + 50px);
   --minimal-header:48px;
 }
 
 html,body,#root{
-  background:var(--minimal-bg)!important;
-  color:var(--minimal-text)!important;
+  background:var(--bg-page);
+  color:var(--text-primary);
 }
 
-/* 暂时停用所有主题/壁纸视觉，只保留结构。 */
+/* Legacy shell alignment; colors continue to come from the theme. */
 
 
 /* 所有页面同一坐标系。 */
@@ -270,8 +270,7 @@ html,body,#root{
 /* 表单：白底 + 一条边框，不做大块浅色卡。 */
 .shell input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
 .shell textarea,
-.shell select,
-.shell .soft-select-trigger{
+.shell select{
   background:var(--surface)!important;
   color:#222!important;
   border:1px solid var(--minimal-line-strong)!important;
@@ -280,8 +279,7 @@ html,body,#root{
 }
 .shell input:not([type=checkbox]):focus,
 .shell textarea:focus,
-.shell select:focus,
-.shell .soft-select-trigger:focus{
+.shell select:focus{
   border-color:#888!important;
   outline:none!important;
 }
@@ -388,9 +386,7 @@ html,body,#root{
 }
 
 /* 弹层/半屏保留白色实体面，避免“透明看见后面”。 */
-.shell .model-sheet,
 .shell .widget-sheet,
-.shell .soft-select-menu,
 .shell .web-browser{
   background:var(--surface)!important;
   border:1px solid var(--minimal-line-strong)!important;
@@ -1036,8 +1032,7 @@ html,body{
 /* 圆角设置的作用范围明确且实际生效：常用表单控件与主要操作按钮。 */
 .shell input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
 .shell textarea,
-.shell select,
-.shell .soft-select-trigger{
+.shell select{
   border-radius:var(--radius,7px)!important;
 }
 .shell .primary,

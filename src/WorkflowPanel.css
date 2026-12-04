@@ -3,14 +3,14 @@
 .workflow-panel h2{font-size:var(--type-title)}
 .workflow-panel h3{font-size:var(--type-body);line-height:1.35}
 .workflow-panel :is(input,textarea,button){font:inherit}
-.workflow-panel :is(button,summary):focus-visible{outline:2px solid var(--accent-color);outline-offset:2px}
+.workflow-panel :is(button,summary):focus-visible{outline:var(--tab-indicator-width) solid var(--focus-ring);outline-offset:var(--space-half)}
 .workflow-panel button:disabled{opacity:.55;cursor:default}
-.workflow-block{padding-block:var(--space-2);border-block-end:1px solid var(--divider-color)}
+.workflow-block{padding-block:var(--space-2);border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
 .workflow-block>h3{margin-block-end:var(--space-1)}
 .workflow-templates>div,.workflow-record-actions,.workflow-editor-actions{display:flex;align-items:center;gap:var(--space-1);flex-wrap:wrap}
 .workflow-panel :is(.workflow-templates,.workflow-record-actions,.workflow-editor-actions,.workflow-step-header) button,.workflow-panel button.workflow-add-step{
- display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1);min-block-size:var(--ui-control-height,34px);padding:2px var(--space-2);
- background:var(--bg-surface);color:var(--text-primary);border:1px solid var(--divider-color);border-radius:var(--radius-control);font-size:var(--type-caption);white-space:nowrap
+ display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1);min-block-size:var(--ui-control-height,34px);padding:var(--space-half) var(--space-2);
+ background:var(--bg-surface);color:var(--text-primary);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control);font-size:var(--type-caption);white-space:nowrap
 }
 .workflow-record{
   min-inline-size:0;margin-block:var(--space-1);padding:var(--space-1) var(--space-2);
@@ -20,7 +20,7 @@
 .workflow-record header,.workflow-step-header{display:flex;gap:var(--space-1);align-items:center}
 .workflow-record header{min-inline-size:0}
 .workflow-owner{flex:0 1 auto;max-inline-size:24%;padding:1px var(--space-1);background:var(--bg-subtle);border-radius:var(--radius-control);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.workflow-record .workflow-record-actions{flex:none;flex-wrap:nowrap;gap:2px}
+.workflow-record .workflow-record-actions{flex:none;flex-wrap:nowrap;gap:var(--space-half)}
 .workflow-record .workflow-record-actions>button{min-block-size:calc(var(--ui-control-height) - var(--space-1));inline-size:calc(var(--ui-control-height) - var(--space-1));padding:0}
 .workflow-record header b,.workflow-step-header b{flex:1;min-inline-size:0}
 .workflow-record header>b,.workflow-panel .workflow-record>p{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
@@ -28,19 +28,19 @@
 .workflow-panel .workflow-record p,.workflow-panel .workflow-note{margin-block:var(--space-1);font-size:var(--type-caption);overflow-wrap:anywhere}
 .workflow-state time{font-variant-numeric:tabular-nums}
 .workflow-legacy>summary{cursor:pointer;padding-block:var(--space-2);font-size:var(--type-caption)}
-.workflow-editor>header{padding-block:var(--space-1);border-block-end:1px solid var(--divider-color)}
+.workflow-editor>header{padding-block:var(--space-1);border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
 .workflow-editor fieldset{border:0;padding:0;margin:0;min-inline-size:0}
 .workflow-field,.workflow-check{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-block-size:var(--ui-control-height,34px);font-size:var(--type-caption)}
 .workflow-field>:is(input,.soft-select){inline-size:min(56%,220px);min-inline-size:0}
-.workflow-field input,.workflow-text textarea{min-block-size:var(--ui-control-height,34px);padding:3px var(--space-2);color:var(--text-primary);background:var(--bg-surface);border:1px solid var(--divider-color);border-radius:var(--radius-control)}
-.workflow-check input{inline-size:16px;block-size:16px;flex:none;margin:0;accent-color:var(--accent-color)}
+.workflow-field input,.workflow-text textarea{min-block-size:var(--ui-control-height,34px);padding:var(--space-1) var(--space-2);color:var(--text-primary);background:var(--bg-surface);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control)}
+.workflow-check input{inline-size:var(--ui-check-size);block-size:var(--ui-check-size);flex:none;margin:0;accent-color:var(--accent-color)}
 .workflow-record .workflow-check{min-block-size:22px;flex:none}.workflow-record .workflow-check>span:empty{display:none}
 .workflow-text{display:grid;gap:var(--space-1);font-size:var(--type-caption);margin-block:var(--space-1)}
-.workflow-text textarea{inline-size:100%;min-block-size:54px;resize:vertical}
+.workflow-text textarea{inline-size:100%;min-block-size:calc(var(--ui-control-height) + var(--space-3));resize:vertical}
 .workflow-days{display:flex;gap:var(--space-1) var(--space-2);flex-wrap:wrap}
-.workflow-days .workflow-check{min-block-size:26px;gap:var(--space-1)}
+.workflow-days .workflow-check{min-block-size:var(--ui-control-height);gap:var(--space-1)}
 .workflow-step{min-inline-size:0;margin-block:var(--space-1);padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control);background:var(--bg-surface)}
-.workflow-step-header button{inline-size:32px;padding:0}
+.workflow-step-header button{inline-size:var(--ui-control-height);padding:0}
 .workflow-add-step,.workflow-editor-actions{margin-block-start:var(--space-2)}
 
 .workflow-days-presets button{
@@ -50,3 +50,10 @@
 }
 .workflow-days-presets button[aria-pressed=true]{color:var(--accent-color);border-color:var(--accent-color)}
 .workflow-model>summary{cursor:pointer;padding-block:var(--space-2);font-size:var(--type-caption);color:var(--text-secondary)}
+
+
+/* Leave the input usable with big text and a narrow app pane. */
+.workflow-field{flex-wrap:wrap;padding-block:var(--space-half)}
+.workflow-field > :is(input,.soft-select){flex:1 1 8em;max-inline-size:100%}
+.workflow-step-header{flex-wrap:wrap}
+.workflow-step-header b{min-inline-size:min(4em,100%);overflow-wrap:anywhere}

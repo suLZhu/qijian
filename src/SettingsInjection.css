@@ -29,3 +29,12 @@
 .settings-chat-injection .settings-injection-save:disabled{opacity:.55;cursor:default}
 .settings-chat-injection .injection-note{margin:var(--space-1) 0;color:var(--text-secondary);font-size:var(--type-meta);line-height:var(--ui-copy-line)}
 .settings-chat-injection .injection-note[role=alert]{color:var(--danger)}
+
+
+/* Keep the city/control row intact at ordinary sizes. At increased text scale
+   the manual-location input gets its own line rather than shrinking to zero. */
+.settings-chat-injection{container-type:inline-size;container-name:injection}
+@container injection (max-width:17em){
+  .settings-chat-injection .injection-location.has-label{grid-template-columns:minmax(0,1fr) auto}
+  .settings-chat-injection .injection-location.has-label input:not([type=checkbox]){grid-column:1/-1;grid-row:2}
+}

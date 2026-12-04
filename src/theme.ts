@@ -80,7 +80,11 @@ export function themeStyle(p:ThemePrefs):Record<string,string>{
   '--pixel-ink':'#e8e6ee','--pixel-paper':'#262b3a',
   '--pixel-shadow':'rgba(0,0,0,.45)',
  }
- const semantics=p.theme==='night'?nightSemantics:lightSemantics
+ const isDefault=p.theme==='lavender'
+ const semantics=p.theme==='night'?nightSemantics:isDefault?{...lightSemantics,
+  '--ok':'#444444','--warning':'#444444','--danger':'#444444',
+  '--ok-soft':'#f4f4f4','--warning-soft':'#f4f4f4','--danger-soft':'#f4f4f4',
+ }:lightSemantics
  // 全局 UI 语义层：页面只认这些 token，不再自己写一套颜色。
  // 美化包可以覆盖其中任意 token；未覆盖的值会继续从 accent / surface / field 等基础色派生。
  const uiSemantics:Record<string,string>={
@@ -101,13 +105,13 @@ export function themeStyle(p:ThemePrefs):Record<string,string>{
   '--icon-ok':'var(--ok)',
   '--icon-warning':'var(--warning)',
   '--icon-danger':'var(--danger)',
-  '--button-primary-bg':'var(--accent)',
-  '--button-primary-fg':'var(--accent-contrast,#fff)',
-  '--button-secondary-bg':'var(--field)',
+  '--button-primary-bg':isDefault?'var(--bg-surface)':'var(--accent)',
+  '--button-primary-fg':isDefault?'var(--text-primary)':'var(--accent-contrast)',
+  '--button-secondary-bg':isDefault?'var(--bg-surface)':'var(--field)',
   '--button-secondary-fg':'var(--ink)',
   '--button-secondary-border':'var(--line)',
-  '--button-danger-bg':'var(--danger-soft)',
-  '--button-danger-fg':'var(--danger)',
+  '--button-danger-bg':isDefault?'var(--bg-surface)':'var(--danger-soft)',
+  '--button-danger-fg':isDefault?'var(--text-primary)':'var(--danger)',
   '--focus-ring':'var(--accent)',
   '--scrim':'rgba(26,22,31,.28)',
  }

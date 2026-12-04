@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState,type Dispatch,type SetStateAction} from 'react'
-import {pushBackHandler} from './backStack.mjs'
+import {useDialogLayer} from './useDialogLayer'
 import type {ModelProfile} from './resourceBindings.mjs'
 import type {Vendor} from './vendors.mjs'
 import type {SubscriptionAccount} from './subscriptionChannels.mjs'
@@ -28,18 +28,16 @@ const norm=(text:string)=>text.trim().toLocaleLowerCase()
 // or provider. Both direct models and named aggregate targets remain pickable.
 export function ModelPickerSheet({profiles,activeId,onPick,onClose,vendors,routeState,setRouteState,person,subscriptions=noSubscriptions}:Props){
   const [searchOpen,setSearchOpen]=useState(false),[query,setQuery]=useState('')
-  const searchInput=useRef<HTMLInputElement>(null),searchButton=useRef<HTMLButtonElement>(null)
+  const dialog=useRef<HTMLElement>(null),searchInput=useRef<HTMLInputElement>(null),searchButton=useRef<HTMLButtonElement>(null)
   const dismissSearch=()=>{
     setSearchOpen(false)
     setQuery('')
     requestAnimationFrame(()=>searchButton.current?.focus())
   }
   useEffect(()=>{if(searchOpen)searchInput.current?.focus()},[searchOpen])
-  useEffect(()=>pushBackHandler(()=>{
-    if(searchOpen)dismissSearch()
-    else onClose()
-    return true
-  }),[onClose,searchOpen])
+  useDialogLayer(dialog,searchOpen?dismissSearch:onClose,{
+    initialFocus:'.model-sheet-close',overlaySelector:'.model-sheet-backdrop',
+  })
 
   const fixed=fixedRouteId(routeState,person)
   const aggregate=selectedAggregate(routeState,person),selectedLogicalId=activeLogicalId(routeState,person)
@@ -104,10 +102,8 @@ export function ModelPickerSheet({profiles,activeId,onPick,onClose,vendors,route
   }
 
   return <div className="model-sheet-backdrop" onClick={onClose}>
-    <section className="model-sheet" role="dialog" aria-modal="true" aria-label="选择模型"
-      onClick={event=>event.stopPropagation()}
-      onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();if(searchOpen)dismissSearch();else onClose()}}}>
-      <span className="model-sheet-handle" aria-hidden="true"/>
+    <section ref={dialog} className="model-sheet" role="dialog" aria-modal="true" aria-label="选择模型" tabIndex={-1}
+      onClick={event=>event.stopPropagation()}>
       <header className="model-sheet-head">
         <button type="button" className="model-sheet-close" aria-label="关闭模型面板" onClick={onClose}><IconClose size={16}/></button>
         <b>选择模型</b>
@@ -128,7 +124,9 @@ export function ModelPickerSheet({profiles,activeId,onPick,onClose,vendors,route
             return <div className={'model-sheet-row'+(selected?' selected':'')} key={choice.id}>
               <button type="button" className="model-sheet-pick" aria-label={group.label+' · '+choice.name} aria-pressed={selected}
                 title={choice.model} onClick={()=>pick(group,choice)}>
-                <span className="model-sheet-name">{choice.name}</span>
+                <span className="model-sheet-name">{choice.name}
+                  {choice.name!==choice.model&&<small>{choice.model}</small>}
+                </span>
                 {selected&&<span className="model-sheet-selected" aria-hidden="true"><IconCheck size={15}/></span>}
               </button>
             </div>

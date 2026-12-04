@@ -1,0 +1,129 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React,{useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout'
+import {SoftSelect} from '/src/SoftSelect'
+import {ModelPickerSheet} from '/src/ModelPickerSheet'
+import {UiDialogHost} from '/src/UiDialogHost'
+import {ChatPoster} from '/src/ChatPoster'
+import {WebBrowser} from '/src/WebBrowser'
+import {chooseDialog} from '/src/uiDialog'
+import {normalizeRouteState} from '/src/routeState.mjs'
+import '/src/index.css'
+import '/src/App.css'
+import '/src/base-ui.css'
+
+const q=s=>document.querySelector(s),wait=()=>new Promise(r=>setTimeout(r,25))
+const ok=(value,msg)=>{if(!value)throw Error(msg)}
+const until=async(fn,msg)=>{for(let i=0;i<80;i++){const v=fn();if(v)return v;await wait()}throw Error(msg)}
+const click=async(s)=>{const el=await until(()=>q(s),s);el.focus();el.click()}
+const typeKey=(key,extra={})=>document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...extra}))
+const bounds=element=>element.getBoundingClientRect()
+const styles=style=>Object.entries(style).forEach(([k,v])=>document.documentElement.style.setProperty(k,v))
+const palette={'--bg-surface':'rgb(220, 239, 232)','--border-color':'rgb(43, 104, 86)','--radius-control':'15px','--bg-subtle':'rgb(195, 229, 209)','--type-caption':'14px'}
+const global={'--bg-surface':'rgb(237, 235, 252)','--border-color':'rgb(72, 74, 121)','--radius-control':'12px','--ui-control-height':'37px','--ui-row-height':'46px'}
+const options=[
+  {value:'start',label:'选项一'},
+  {value:'disabled',label:'停用选项',disabled:true},
+  {value:'next',label:'比较长的自定义名称需要在窄屏内保持可读'.repeat(3)},
+  ...Array.from({length:9},(_,i)=>({value:'extra-'+i,label:'更多选项 '+i}))
+]
+function Standalone(){
+  const [value,set]=useState('start')
+  return React.createElement('div',{style:{position:'fixed',bottom:'4px',right:'4px',width:'140px',height:'45px',overflow:'hidden'}},
+    React.createElement(SoftSelect,{options,value,onChange:set,ariaLabel:'窄屏长下拉'}))
+}
+const profiles=[{id:'m1',name:'简短模型',model:'very-long-model-id-'.repeat(7),vendorId:'v'}]
+function Demo(){
+  const [routeState,update]=useState(normalizeRouteState({}))
+  return React.createElement(AppLayout,{
+    appearanceStyle:global,assistantAppearanceStyle:palette,
+    assistants:[{id:'a',name:'当前助手'}],person:'a',
+    messages:[],conversations:{a:[{id:'c',title:'聊天',messages:[]}]},activeIds:{a:'c'},
+    modelLabel:'简短模型',renderBinding:()=>React.createElement('p',null,'绑定列表'),
+    renderModelPicker:close=>React.createElement(ModelPickerSheet,{
+      profiles,activeId:'m1',onPick:close,onClose:close,vendors:[{id:'v',name:'模型站'}],routeState,setRouteState:update,person:'a'
+    })
+  })
+}
+const root=createRoot(q('#app'))
+try{
+  document.body.classList.add('base-ui')
+  styles(global)
+  root.render(React.createElement(React.Fragment,null,React.createElement(Standalone),React.createElement(UiDialogHost)))
+  const trigger=await until(()=>q('[aria-label="窄屏长下拉"]'),'下载菜单未加载')
+  trigger.focus();typeKey('ArrowDown')
+  const menu=await until(()=>q('.soft-select-menu.drop-up'),'靠近底部时未向上定位')
+  await until(()=>document.activeElement?.getAttribute('role')==='option','没有键盘焦点')
+  const mb=bounds(menu),tb=bounds(trigger),ms=getComputedStyle(menu)
+  ok(mb.left>=0&&mb.right<=innerWidth&&mb.bottom<tb.top&&mb.height>100,'下拉出屏或被祖先剪切')
+  ok(ms.backgroundColor===global['--bg-surface']&&ms.borderTopColor===global['--border-color']&&ms.borderTopLeftRadius==='12px','下拉不跟随主题')
+  ok(document.elementFromPoint(mb.left+15,mb.top+15)?.closest('.soft-select-menu')===menu,'菜单仅几何可见，实际被遮挡')
+  typeKey('ArrowDown')
+  ok(document.activeElement.textContent.includes('比较长'),'键盘未跳过禁用项')
+  typeKey('End')
+  ok(document.activeElement.textContent.includes('更多选项 8'),'End 未滚到最后一项')
+  typeKey('Escape')
+  await until(()=>!q('.soft-select-menu')&&document.activeElement===trigger,'下拉 Escape 后焦点丢失')
+
+  const prompt=chooseDialog({title:'一个足够长的弹窗标题'.repeat(5),message:'变换字号与颜色。',confirmLabel:'这个按钮长文字'.repeat(3),cancelLabel:'第二个超长的按钮文本'.repeat(2)})
+  const card=await until(()=>q('.qj-dialog-card'),'轻弹窗未打开')
+  ok(getComputedStyle(card).backgroundColor===global['--bg-surface']&&getComputedStyle(card).borderTopLeftRadius==='12px','轻弹窗不响应主题')
+  ok(card.scrollWidth<=card.clientWidth+1,'长按钮文本撑宽弹窗')
+  typeKey('Escape');await prompt
+
+  root.render(React.createElement(Demo))
+  await click('.qj-home-chat-entry')
+  await click('.qj-compose-model')
+  const sheet=await until(()=>q('.model-sheet'),'模型面板未打开')
+  ok(getComputedStyle(sheet).backgroundColor===palette['--bg-surface']&&getComputedStyle(sheet).borderTopColor===palette['--border-color'],'模型面板未使用助手主题')
+  ok(!q('.model-sheet-handle')&&sheet.scrollWidth<=sheet.clientWidth+1&&bounds(sheet).height<innerHeight*.55,'模型较少时面板仍留有大块空白')
+  ok(q('.model-sheet-name small').textContent===profiles[0].model,'自定义型号只藏在工具提示里')
+  ok(document.activeElement===q('.model-sheet-close'),'模型面板未接管键盘焦点')
+  typeKey('Tab',{shiftKey:true});ok(document.activeElement?.classList.contains('model-sheet-pick'),'模型面板焦点逃到背景')
+  await click('.model-sheet-search-toggle')
+  document.documentElement.dataset.keyboardNative='open'
+  document.documentElement.style.setProperty('--app-keyboard-height','320px')
+  await until(()=>bounds(sheet).bottom<=innerHeight-320+1,'原生键盘遮挡模型搜索')
+  typeKey('Escape')
+  await until(()=>q('.model-sheet')&&!q('#model-sheet-search-input'),'第一次 Escape 未关闭搜索')
+  typeKey('Escape')
+  await until(()=>!q('.model-sheet'),'第二次 Escape 未关闭面板')
+  delete document.documentElement.dataset.keyboardNative
+  document.documentElement.style.removeProperty('--app-keyboard-height')
+
+  await click('[aria-label="聊天工具"]')
+  const tools=await until(()=>q('.qj-tools-panel'),'加号面板未打开')
+  const grid=[...tools.querySelectorAll('.qj-attachment-actions button')]
+  ok(grid.length===4&&grid.every(e=>bounds(e).top===bounds(grid[0]).top),'四项工具没有保持同排')
+  ok(bounds(tools).bottom<=bounds(q('.qj-composer')).top+1&&getComputedStyle(tools).backgroundColor===palette['--bg-surface'],'加号面板遮住输入区或没有助手配色')
+  await click('[aria-label="Token 明细"]')
+  const token=await until(()=>q('.qj-turn-tokens'),'Token 明细未打开')
+  ok(token.scrollWidth<=token.clientWidth+1&&getComputedStyle(token).backgroundColor===palette['--bg-surface'],'Token 弹层溢出或主题不一致')
+  await click('[aria-label="关闭 Token 明细"]')
+  await click('[aria-label="表情"]')
+  const emoji=await until(()=>q('.qj-emoji-tray'),'表情面板未打开')
+  ok(q('.emoji-picker-head').contains(q('[aria-label="关闭表情"]'))&&emoji.scrollWidth<=emoji.clientWidth+1,'表情关闭按钮仍占独立行或撑宽')
+  q('.qj-chat-topbar').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))
+  await until(()=>!q('.qj-emoji-tray'),'外部点击未收起表情栏')
+  function Extras(){
+    const [poster,setPoster]=useState(true),[web,setWeb]=useState(false)
+    return React.createElement(React.Fragment,null,
+      poster&&React.createElement(ChatPoster,{theme:palette,messages:[{role:'user',content:'可导出海报'}],userName:'我',assistantName:'助手',onClose:()=>{setPoster(false);setWeb(true)}}),
+      React.createElement(WebBrowser,{page:web?{url:'about:blank',title:'缩到窄屏也不会挤占按钮'.repeat(9)}:null,onClose:()=>setWeb(false)})
+    )
+  }
+  root.render(React.createElement(Extras))
+  const poster=await until(()=>q('.qj-poster'),'海报未打开')
+  ok(getComputedStyle(poster).backgroundColor===palette['--bg-surface']&&poster.scrollWidth<=poster.clientWidth+1,'海报配色/空间不对齐')
+  ok(q('canvas').width>1,'海报仍应真实绘制')
+  typeKey('Escape')
+  const web=await until(()=>q('.web-browser'),'海报返回或网页入口异常')
+  ok(getComputedStyle(web).backgroundColor===global['--bg-surface']&&web.scrollWidth<=web.clientWidth+1,'内置浏览器配色/空间不对齐')
+  await click('[aria-label="关闭内置浏览器"]')
+  await until(()=>!q('.web-browser'),'浏览器未关闭')
+  q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+finally{root.unmount()}
+</script></body></html>

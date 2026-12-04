@@ -5,6 +5,7 @@ import { IconActivity, IconCheckCheck, IconChat, IconClock, IconMemory, IconSpar
 import { apiFetch } from './apiBase.mjs'
 import { chooseDialog, confirmDialog } from './uiDialog'
 import { ProviderDialog } from './ProviderDialog'
+import { useDialogLayer } from './useDialogLayer'
 import { pushBackHandler } from './backStack.mjs'
 import { SoftSelect } from './SoftSelect'
 import { ModelChips } from './ModelChips'
@@ -139,14 +140,13 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   const [newApiPath,setNewApiPath]=useState('')
   const [newGatewayError,setNewGatewayError]=useState('')
   const closeModelSheet=()=>{setModelSheetOpen(false);setModelEdits(new Map())}
-  useEffect(()=>{
-    if(!modelSheetOpen&&!importOpen)return
-    return pushBackHandler(()=>{
-      if(modelSheetOpen){closeModelSheet();return true}
-      if(importOpen){setImportOpen(false);return true}
-      return false
-    })
-  },[modelSheetOpen,importOpen])
+  const sheet=useRef<HTMLElement>(null)
+  useDialogLayer(sheet,()=>{
+    if(modelSheetOpen)closeModelSheet()
+    else if(importOpen)setImportOpen(false)
+    else if(showNew)onSection('vendor:choose')
+  },{active:modelSheetOpen||importOpen||showNew,initialFocus:modelSheetOpen?'input[aria-label="在可用模型中搜索"]':'button',
+    overlaySelector:'.vendor-kelivo-sheet-overlay'})
   // 每次改动都基于当前 vendors 算出新数组，再同步模型池；不在 setState updater 里嵌套 setState。
   const currentVendors=useRef(vendors)
   useLayoutEffect(()=>{currentVendors.current=vendors},[vendors])
@@ -405,10 +405,9 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   }
   const isList=!showNew&&!showChoice&&!showSubscription&&!showAggregate&&!active
   useLayoutEffect(()=>{
-    if (showChoice||(!showNew&&!showSubscription&&!showAggregate&&!active)||modelSheetOpen||importOpen||specTarget||capTest||modelSelectMode||selectMode||sortMode) return
+    if (showChoice||showNew||(!showSubscription&&!showAggregate&&!active)||modelSheetOpen||importOpen||specTarget||capTest||modelSelectMode||selectMode||sortMode) return
     return pushBackHandler(()=>{
-      if(showNew) onSection('vendor:choose')
-      else if(showSubscription) onSection(subscriptionOrigin.current)
+      if(showSubscription) onSection(subscriptionOrigin.current)
       else if(showAggregate) onSection('vendor')
       else if(active){resetEditUI();onSection('vendor')}
       else backToList()
@@ -528,7 +527,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
 
 
     {importOpen&&<div className="vendor-kelivo-sheet-overlay" role="presentation" onClick={()=>setImportOpen(false)}>
-      <section className="vendor-kelivo-sheet vendor-import-sheet" role="dialog" aria-modal="true" aria-label="导入供应商" onClick={e=>e.stopPropagation()}>
+      <section className="vendor-kelivo-sheet vendor-import-sheet" ref={sheet} tabIndex={-1} role="dialog" aria-modal="true" aria-label="导入供应商" onClick={e=>e.stopPropagation()}>
         <div className="vendor-kelivo-sheet-grip"/>
         <header className="vendor-import-head"><b>导入供应商</b><button type="button" aria-label="关闭导入" onClick={()=>setImportOpen(false)}><IconClose size={15}/></button></header>
         <p className="vendor-import-hint">粘贴 Kelivo 导出的模型配置 JSON：数组，每项含 name / apiEndpoint / apiKey / modelName。只迁移地址、Key 与模型名。</p>
@@ -550,7 +549,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     </div>}
 
     {showNew&&<div className="vendor-kelivo-sheet-overlay vendor-add-overlay" role="presentation" onClick={()=>onSection('vendor:choose')}>
-      <section className="vendor-kelivo-sheet vendor-add-sheet" role="dialog" aria-modal="true" aria-label="添加供应商" onClick={e=>e.stopPropagation()}>
+      <section className="vendor-kelivo-sheet vendor-add-sheet" ref={sheet} tabIndex={-1} role="dialog" aria-modal="true" aria-label="添加供应商" onClick={e=>e.stopPropagation()}>
         <div className="vendor-kelivo-sheet-grip"/>
         <header className="vendor-add-head"><button type="button" aria-label="返回" onClick={()=>onSection('vendor:choose')}><IconClose size={15}/></button><b>添加供应商</b><span aria-hidden="true"/></header>
         <div className="vendor-add-tabs" role="tablist" aria-label="供应商类型">
@@ -742,11 +741,10 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
           <div className="qj-dialog-actions"><button type="button" className="provider-dialog-cancel" aria-label="关闭测试" onClick={()=>setCapTest(null)}>关闭</button></div>
         </ProviderDialog>}
         {modelSheetOpen&&<div className="vendor-kelivo-sheet-overlay" role="presentation" onClick={closeModelSheet}>
-          <section className="vendor-kelivo-sheet vendor-model-select-sheet" role="dialog" aria-modal="true" aria-label={'从 '+active.name+' 添加模型'} onClick={e=>e.stopPropagation()}
-            onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();closeModelSheet()}}}>
+          <section className="vendor-kelivo-sheet vendor-model-select-sheet" ref={sheet} tabIndex={-1} role="dialog" aria-modal="true" aria-label={'从 '+active.name+' 添加模型'} onClick={e=>e.stopPropagation()}>
             <div className="vendor-kelivo-sheet-grip"/>
             <div className="vendor-kelivo-sheet-search">
-              <span aria-hidden="true"><IconSearch size={15}/></span><input aria-label="在可用模型中搜索" autoFocus value={modelSheetQuery} onChange={e=>setModelSheetQuery(e.target.value)} placeholder="搜索模型"/>
+              <span aria-hidden="true"><IconSearch size={15}/></span><input aria-label="在可用模型中搜索" value={modelSheetQuery} onChange={e=>setModelSheetQuery(e.target.value)} placeholder="搜索模型"/>
               <button type="button" aria-label="刷新当前供应商模型" disabled={listState.loading} onClick={()=>void fetchRemote(active)}>{listState.loading?<IconMore size={14}/>:<IconRefresh size={14}/>}</button>
             </div>
             <div className="vendor-model-selection-toolbar">

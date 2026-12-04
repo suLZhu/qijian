@@ -82,3 +82,91 @@
 .vendor-center .vendor-model-select-sheet .vendor-kelivo-sheet-model input[type=checkbox]:checked{background:var(--bg-surface)}
 .vendor-center .vendor-model-select-sheet .vendor-kelivo-sheet-model input[type=checkbox]:checked::after{border-color:var(--accent-color)}
 .vendor-model-selection-empty{margin:var(--space-3) 0;color:var(--text-secondary);font-size:var(--type-caption)}
+
+/* Provider list, configuration and model actions use the same compact dimensions.
+   Grid and flex children have explicit shrink paths even with larger pack controls. */
+.vendor-center{min-inline-size:0}
+.vendor-center .vendor-main-links :is(span,.ui-icon-image){min-inline-size:0;overflow-wrap:anywhere}
+.vendor-center .vendor-kelivo-provider-group-head b{flex:1 1 auto;min-inline-size:0;overflow-wrap:anywhere;letter-spacing:normal}
+.vendor-center .vendor-kelivo-provider-group-head small{flex:none;font-variant-numeric:tabular-nums}
+.vendor-center .vendor-kelivo-provider-group-head{min-block-size:var(--ui-control-height);padding:var(--space-1) 0}
+.vendor-center .vendor-config-fields .vendor-field{grid-template-columns:minmax(0,min(37%,7em)) minmax(0,1fr);overflow-wrap:anywhere}
+.vendor-center .vendor-config-info>span{min-inline-size:0;overflow-wrap:anywhere}
+.vendor-center .vendor-config-info input[type=checkbox]{flex:none}
+.vendor-center .vendor-key-role{flex:0 1 max(5em,var(--ui-control-height))}
+.vendor-center .vendor-key-role .soft-select-trigger{min-inline-size:0;width:100%}
+.vendor-center .vendor-key-role .soft-select-option{white-space:nowrap}
+.vendor-center .vendor-config-hero .vendor-config-select{width:min(100%,24ch);min-inline-size:0}
+.vendor-center .vendor-config-hero>span{min-inline-size:0;overflow-wrap:anywhere;text-align:end}
+.vendor-center .vendor-config-info,.vendor-center .vendor-config-fields .vendor-field{min-block-size:var(--ui-row-height)}
+.vendor-center .vendor-detail-config-actions{flex-wrap:wrap}
+.vendor-center .vendor-detail-config-actions button{max-inline-size:100%;overflow-wrap:anywhere;white-space:normal;text-align:start}
+.vendor-center .model-chips{flex-wrap:wrap;overflow:visible;gap:var(--space-1)}
+.vendor-center .model-chip{min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere;border-radius:var(--radius-control)}
+.vendor-center .vendor-kelivo-model-page{min-inline-size:0;display:flex;flex-direction:column;gap:var(--space-1);padding:0}
+.vendor-center .vendor-kelivo-added{padding:0}
+.vendor-center .vendor-kelivo-empty{min-block-size:calc(2 * var(--ui-row-height));gap:var(--space-1)}
+.vendor-center .vendor-kelivo-bottomdock{
+  position:sticky;inset-block-end:0;z-index:5;min-inline-size:0;
+  display:flex;justify-content:center;padding-block:var(--space-1);
+  background:var(--bg-surface);border-block-start:var(--border-width) var(--border-style) var(--divider-color);
+}
+.vendor-center .vendor-kelivo-floating-actions{
+  display:flex;justify-content:center;gap:var(--space-1);min-inline-size:0;max-inline-size:100%;
+  padding:0;background:var(--transparent);
+}
+.vendor-center .vendor-kelivo-floating-actions button{
+  display:grid;place-items:center;flex:0 1 auto;
+  inline-size:calc(var(--ui-control-height) + var(--space-4));min-inline-size:0;
+  min-block-size:var(--ui-control-height);padding:0 var(--space-1);color:var(--text-primary);background:var(--bg-surface);
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);box-shadow:var(--shadow-none);
+}
+.vendor-center .vendor-kelivo-floating-actions button:disabled{opacity:.5}
+.vendor-center .vendor-kelivo-floating-actions button:focus-visible{
+  outline:var(--border-width) var(--border-style) var(--focus-ring);outline-offset:var(--border-width);
+}
+.vendor-center .vendor-kelivo-sheet-overlay{
+  inset:var(--dialog-top,0px) 0 auto;block-size:var(--dialog-height,100dvh);
+  z-index:var(--dialog-z,1000);background:var(--scrim);overscroll-behavior:contain;
+}
+.vendor-center .vendor-kelivo-sheet{
+  min-inline-size:0;max-block-size:calc(100% - var(--app-safe-top,0px));
+  block-size:min(80dvh,100%);gap:var(--ui-section-gap);padding:var(--space-2) var(--ui-content-gutter) max(var(--space-2),var(--app-safe-bottom,0px));
+  color:var(--text-primary);background:var(--bg-surface);border-radius:var(--radius-card) var(--radius-card) 0 0;
+  border:var(--border-width) var(--border-style) var(--border-color);border-block-end:0;box-shadow:var(--shadow-card);
+}
+.vendor-center .vendor-kelivo-sheet-grip{width:calc(2 * var(--space-6));height:var(--space-1);flex-basis:var(--space-1);background:var(--divider-color)}
+.vendor-center .vendor-add-sheet{padding-block-end:0}
+.vendor-center .vendor-add-head{padding:0;min-block-size:var(--ui-control-height)}
+.vendor-center .vendor-add-head button,.vendor-center .vendor-add-head>span{inline-size:var(--ui-control-height);min-inline-size:var(--ui-control-height)}
+.vendor-center .vendor-add-tabs{display:flex;flex-wrap:wrap;min-inline-size:0;gap:var(--space-1);margin:0;padding:0}
+.vendor-center .vendor-add-tabs button{
+  flex:1 1 auto;max-inline-size:100%;min-inline-size:0;min-block-size:var(--ui-control-height);padding:var(--space-1);
+  font-size:var(--type-caption);overflow-wrap:anywhere;
+}
+.vendor-center .vendor-add-form{
+  min-block-size:0;gap:var(--ui-section-gap);padding:0 0 calc(var(--space-2) + var(--app-safe-bottom,0px));overscroll-behavior:contain;
+}
+.vendor-center .vendor-add-form :is(.vendor-field input,.vendor-submit,.vendor-config-info){min-block-size:var(--ui-control-height)}
+.vendor-center .vendor-add-form .vendor-submit{font-size:var(--type-button)}
+.vendor-center .vendor-import-sheet{overflow:auto;overscroll-behavior:contain}
+.vendor-center .vendor-import-head{padding:0}
+.vendor-center :is(.vendor-import-hint,.vendor-import-msg){margin:0;overflow-wrap:anywhere}
+.vendor-center .vendor-import-text{
+  box-sizing:border-box;min-inline-size:0;max-inline-size:100%;margin:0;
+  min-block-size:calc(3 * var(--ui-control-height));border-radius:var(--radius-control);
+}
+.vendor-center .vendor-import-actions{padding:0;gap:var(--space-2)}
+.vendor-center .vendor-import-actions button{min-block-size:var(--ui-control-height);font-size:var(--type-caption)}
+.vendor-center .vendor-kelivo-sheet-search span{flex:none}
+.vendor-center .vendor-kelivo-sheet-group-toggle b{min-inline-size:0;overflow-wrap:anywhere}
+.vendor-center .vendor-kelivo-sheet-model .vendor-kelivo-model-label b{overflow-wrap:anywhere}
+.vendor-center .vendor-model-select-sheet .vendor-kelivo-sheet-model input[type=checkbox]{flex:none}
+.vendor-center .vendor-kelivo-sheet :is(.muted,[role=alert]){margin:0;overflow-wrap:anywhere}
+
+.vendor-center :is(.vendor-field,.vendor-managed-key-input) input:not([type=checkbox]){
+  box-sizing:border-box;min-inline-size:0;min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-2);
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
+  background:var(--bg-surface);color:var(--text-primary);box-shadow:var(--shadow-none);font-size:var(--type-caption);
+}
+.vendor-center .vendor-config-fields .vendor-detail-config-notice[role=alert]{overflow-wrap:anywhere}

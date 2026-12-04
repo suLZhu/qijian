@@ -32,7 +32,10 @@ try {
   test(!q('.qj-home [aria-label*="新建会话"]'),'主页残留新建入口')
   menu.click()
   const drawer=await until(()=>q('.qj-drawer'))
-  test(Math.abs(rect(drawer).width*2-rect(q('.qj-preview')).width)<2,'侧边栏未保持半宽')
+  const shell=rect(q('.qj-preview'))
+  const standard=Number.parseFloat(getComputedStyle(document.documentElement).fontSize)*11.5
+  test(Math.abs(rect(drawer).width-Math.max(shell.width/2,Math.min(standard,shell.width-px(top.querySelector('button'),'width')-10)))<2,'侧边栏窄屏最小可用宽度或常规半宽不正确')
+  test(drawer.scrollWidth<=drawer.clientWidth+1&&rect(drawer.querySelector('.qj-drawer-assistant-name')).width>=40,'窄视口裁掉会话组操作')
   test(px(drawer,'paddingTop')===40 && !drawer.querySelector('.qj-drawer-title'),'侧边栏顶部安全区或标题错误')
   q('.qj-scrim').click();await until(()=>!q('.qj-drawer'))
   nav.lastElementChild.click()

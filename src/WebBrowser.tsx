@@ -24,7 +24,7 @@ export function WebBrowser({ page, onClose }: { page: WebPage | null; onClose: (
       <iframe className="web-browser-frame" src={page.url} title={page.title || host}
         sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
         referrerPolicy="no-referrer"/>
-      <footer className="web-browser-foot">如果页面空白，是这个站点不允许内嵌；点右上角「在浏览器打开」，或直接关掉。</footer>
+      <footer className="web-browser-foot">若网页留白，可点「外部」用浏览器打开。</footer>
     </div>
   </div>
 }

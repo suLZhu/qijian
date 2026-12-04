@@ -23,10 +23,23 @@ export const PACK_VERSION = 1
 export const PACKS_KEY = 'ai-home.themePacks'
 export const ACTIVE_PACK_KEY = 'ai-home.themePackActive'
 
-export const DESIGN_TOKEN_KEYS = ['bg-page','bg-surface','bg-subtle','bg-image-page','border-color','border-width','border-style','divider-color','text-primary','text-secondary','accent-color','accent-text','radius-card','radius-control','shadow-card']
+// Bounded layout tokens keep imported packs from collapsing touch targets or
+// pushing actions out of a narrow viewport. These are shared across all depths.
+const densityRanges={
+  'ui-control-height':[30,60], 'ui-row-height':[34,76], 'ui-section-gap':[0,24], 'ui-content-gutter':[4,28],
+  'space-1':[2,8], 'space-2':[4,16], 'space-3':[6,20],
+  'space-4':[8,24], 'space-5':[10,28], 'space-6':[12,36],
+}
+export const DESIGN_TOKEN_KEYS = ['bg-page','bg-surface','bg-subtle','bg-image-page','border-color','border-width','border-style','divider-color','text-primary','text-secondary','accent-color','accent-text','radius-card','radius-control','radius-sheet','shadow-card','scrim',...Object.keys(densityRanges)]
 const designAliases = {'bg-page':'pageBg','bg-surface':'surface','bg-subtle':'field','border-color':'line','text-primary':'ink','text-secondary':'muted','accent-color':'accent','accent-text':'accentContrast'}
 function validDesignToken(key,value){
   if(typeof value!=='string'||/[;{}]/.test(value))return false
+  if(Object.hasOwn(densityRanges,key)){
+    const match=/^(0|[0-9]+(?:\.[0-9]+)?px)$/.exec(value.trim())
+    const [min,max]=densityRanges[key]
+    const number=match?Number.parseFloat(match[1]):NaN
+    return number>=min&&number<=max
+  }
   if(key==='bg-image-page')return value==='none'||/^url\(["']?(https?:|data:image\/)/.test(value)
   if(key==='border-style')return /^(none|solid|dashed|dotted|double)$/.test(value)
   if(key==='border-width'||key.startsWith('radius-'))return /^(0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em|%))$/.test(value)
@@ -67,7 +80,7 @@ export function normalizeThemePack(input) {
   const visiting=new Set(),done=new Set()
   function visit(key){if(visiting.has(key))throw new Error('主题变量循环引用：'+key);if(done.has(key)||!edges[key])return;visiting.add(key);edges[key].forEach(visit);visiting.delete(key);done.add(key)}
   Object.keys(edges).forEach(visit)
-  if (!Object.keys(tokens).length) throw new Error('美化包至少要有一个颜色 token。')
+  if (!Object.keys(tokens).length) throw new Error('美化包至少要有一个主题变量。')
   const bubble = input.bubble && typeof input.bubble === 'object' ? {
     style: PACK_BUBBLE_STYLES.includes(input.bubble.style) ? input.bubble.style : undefined,
     radius: Number.isFinite(Number(input.bubble.radius)) ? Math.min(28, Math.max(4, Number(input.bubble.radius))) : undefined,
@@ -193,7 +206,7 @@ export function packCssVars(pack) {
     vars['--pack-bg-opacity'] = String(pack.background.opacity)
   }
   if (pack.font?.family || pack.font?.src) {
-    const family = pack.font.src ? 'pack-' + pack.id : pack.font.family
+    const family = pack.font.src ? packedFontFamily(pack) : pack.font.family
     vars['--theme-font-family'] = family
     vars['--pack-font-family'] = family
   }
@@ -202,6 +215,17 @@ export function packCssVars(pack) {
   for(const key of DESIGN_TOKEN_KEYS)if(pack.tokens['--'+key])vars['--'+key]=pack.tokens['--'+key]
   if(pack.tokens['--divider-color'])vars['--divider']=pack.tokens['--divider-color']
   if(pack.tokens['--radius-control'])vars['--theme-control-radius']=pack.tokens['--radius-control']
+  // CSS aliases resolve on the scope where they are declared. Rebind the
+  // dependent controls at a scope with local source tokens (assistant packs).
+  const linked={
+    '--control-bg':'--bg-subtle','--control-bg-hover':'--accent-soft','--control-bg-active':'--accent-soft',
+    '--control-border':'--border-color','--icon':'--text-primary','--icon-muted':'--text-secondary','--icon-accent':'--accent-color',
+    '--button-primary-bg':'--accent-color','--button-primary-fg':'--accent-text',
+    '--button-secondary-bg':'--bg-subtle','--button-secondary-fg':'--text-primary','--button-secondary-border':'--border-color',
+    '--focus-ring':'--accent-color',
+  }
+  for(const [target,source] of Object.entries(linked))if(!(target in vars)&&source in vars)vars[target]='var('+source+')'
+  if(vars['--theme-font-family'])vars['--font-family']='var(--theme-font-family)'
   return vars
 }
 
@@ -209,36 +233,44 @@ export const PACK_VAR_NAMES=[
   ...DESIGN_TOKEN_KEYS.map(key=>'--'+key),
   '--accent','--accent-soft','--accent-contrast','--accent-ink','--page-bg','--app-bg','--surface','--surface-elevated','--card','--field',
   '--ink','--muted','--text-primary','--text-secondary','--divider','--bg-image-page','--line','--ok','--warning','--danger',
-  '--control-bg','--control-bg-hover','--control-border',
+  '--control-bg','--control-bg-hover','--control-bg-active','--control-border','--focus-ring','--font-family',
   '--icon','--icon-muted','--icon-accent','--icon-ok','--icon-warning','--icon-danger',
   '--button-primary-bg','--button-primary-fg','--button-secondary-bg','--button-secondary-fg','--button-secondary-border','--button-danger-bg','--button-danger-fg',
   '--theme-control-radius','--interaction-duration','--theme-icon-color',
   '--wallpaper','--wallpaper-opacity','--theme-font-family','--pack-chat-bg','--pack-bg-opacity','--pack-font-family','--bubble-me-bg','--bubble-ai-bg',
 ]
-export function applyPackVars(pack){
+let baseThemeVars={}
+let appliedThemeKeys=new Set()
+export function applyPackVars(pack, fallback){
+  if(fallback!==undefined)baseThemeVars={...fallback}
   const root=globalThis.document?.documentElement
   setThemeIcons(pack?.icons)
   if(!root)return
-  for(const n of PACK_VAR_NAMES)root.style.removeProperty(n)
+  const vars={...baseThemeVars,...packCssVars(pack)}
+  for(const key of new Set([...PACK_VAR_NAMES,...appliedThemeKeys]))if(!(key in vars))root.style.removeProperty(key)
+  appliedThemeKeys=new Set(Object.keys(vars))
   applyPackFont(pack)
-  const vars=packCssVars(pack)
-  // 颜色由根节点继承；App 在主题包生效时不再在页面容器覆盖这些变量。
-  for(const [k,v] of Object.entries(vars)) root.style.setProperty(k,v)
+  // The document scope covers page shells and body-level dialogs alike. A
+  // partial pack overrides its own values, not the active built-in fallback.
+  for(const [key,value] of Object.entries(vars)) root.style.setProperty(key,value)
   globalThis.document.body?.classList.toggle('has-pack',!!pack)
-  // 背景取色是异步的（图片要解码），先铺包自带的 token，取完再覆盖成「跟壁纸走」的配色。
   void applyDerivedPalette(pack)
 }
 
 const FONT_STYLE_ID='qijian-pack-font'
-function applyPackFont(pack){
+const ASSISTANT_FONT_STYLE_ID='qijian-assistant-pack-font'
+const packedFontFamily=pack=>'qijian-font-'+hash(pack.id+':'+pack.font.src.length+':'+pack.font.src.slice(-64))
+function applyPackFont(pack,id=FONT_STYLE_ID){
   const doc=globalThis.document
   if(!doc)return
-  let el=doc.getElementById(FONT_STYLE_ID)
+  let el=doc.getElementById(id)
   if(pack?.font?.src){
-    if(!el){el=doc.createElement('style');el.id=FONT_STYLE_ID;doc.head.appendChild(el)}
-    el.textContent='@font-face{font-family:pack-'+pack.id+';src:url('+pack.font.src+');font-display:swap}'
+    if(!el){el=doc.createElement('style');el.id=id;doc.head.appendChild(el)}
+    // JSON quoting keeps the supplied data URL one CSS string.
+    el.textContent='@font-face{font-family:'+packedFontFamily(pack)+';src:url('+JSON.stringify(pack.font.src)+');font-display:swap}'
   }else if(el){el.remove()}
 }
+export function applyAssistantPackFont(pack){applyPackFont(pack,ASSISTANT_FONT_STYLE_ID)}
 
 // ── ZIP 美化包：pack.json + 同目录资源（图片 / 字体）──
 const MIME_BY_EXT = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf' }

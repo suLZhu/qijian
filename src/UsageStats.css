@@ -1,11 +1,11 @@
-.qj-usage-ledger{color:var(--text-primary);background:var(--bg-surface);min-width:0;line-height:1.4}
+.qj-usage-ledger{color:var(--text-primary);background:var(--bg-surface);min-width:0;line-height:var(--ui-copy-line)}
 .qj-usage-ledger :is(.qj-usage-metrics>div,.qj-usage-recent){display:flex;box-sizing:border-box;justify-content:space-between;align-items:center;gap:var(--space-2);min-height:var(--ui-control-height,34px);padding:var(--space-1) 0;border-bottom:var(--border-width) var(--border-style) var(--divider-color)}
 .qj-usage-ledger :is(small,.qj-usage-note,.qj-usage-field){color:var(--text-secondary);font-size:var(--type-caption)}
 .qj-usage-metrics b,.qj-usage-model-head span{font-variant-numeric:tabular-nums}
 .qj-usage-recent b,.qj-usage-model-head b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-item);font-weight:500}
 .qj-usage-recent small{flex-shrink:0}
 .qj-usage-model{min-width:0;border-bottom:var(--border-width) var(--border-style) var(--divider-color)}
-.qj-usage-model-head{box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:var(--space-2);row-gap:0;min-height:var(--ui-row-height,44px);padding:var(--space-1) 0;cursor:pointer}
+.qj-usage-model-head{box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);align-items:center;column-gap:var(--space-2);row-gap:0;min-height:var(--ui-row-height,44px);padding:var(--space-1) 0;cursor:pointer}
 .qj-usage-model-head::-webkit-details-marker{display:none}
 .qj-usage-model-head>small{grid-column:1;grid-row:2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .qj-usage-model-head>span{grid-column:2;grid-row:1/3;display:flex;align-items:center;gap:var(--space-1);font-size:var(--type-caption)}
@@ -16,3 +16,9 @@
 .qj-usage-field,.qj-usage-field input{min-width:0;max-width:100%}
 .qj-usage-field input{box-sizing:border-box;width:100%;min-height:var(--ui-control-height,34px);padding:0 var(--space-2);background:var(--bg-surface);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);color:var(--text-primary);font:inherit}
 .qj-usage-note{margin:var(--space-2) 0 0}
+
+.qj-usage-metrics>div{flex-wrap:wrap}
+.qj-usage-recent small,.qj-usage-model-head>span,.qj-usage-metrics b{min-inline-size:0;overflow-wrap:anywhere}
+.qj-usage-recent small,.qj-usage-model-head>span{text-align:end}
+.qj-usage-model-head>span .ui-icon-image{flex:none}
+.qj-usage-field{overflow-wrap:anywhere}

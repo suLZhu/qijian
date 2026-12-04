@@ -32,7 +32,7 @@ import { recordMediaUsage, type LedgerRound } from './usageLedger.mjs'
 import { estimateTurnTokens, type TurnTokens } from './chatTurnTokens'
 import { synthesizeConfiguredSpeech, generatedVoiceFile, readAssistantSpeechSettings } from './speechProtocol.mjs'
 import { DEFAULT_HEARING_PATH, recognizeAudio, type HearingConfig } from './hearingProtocol.mjs'
-import { lazy, useCallback, useEffect, useState, useRef, type FormEvent, type ChangeEvent } from 'react'
+import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useState, useRef, type FormEvent, type ChangeEvent } from 'react'
 import './App.css'
 import AppLayout from './AppLayout'
 const ThemeSettings = lazy(() => import('./ThemeSettings').then(module => ({ default: module.ThemeSettings })))
@@ -63,7 +63,7 @@ const BackupCenter = lazy(() => import('./BackupCenter').then(module => ({ defau
 import { WebBrowser, type WebPage } from './WebBrowser'
 import { GUIDE_BRIEF, GUIDE_MARKDOWN } from './guide.mjs'
 import { applyWebUpdate, compareVersions, currentBundle, liveUpdateSupported, notifyAppReady, resetToBuiltin } from './liveUpdate.mjs'
-import { PACK_VAR_NAMES, packCssVars, applyPackVars, getActivePackId, loadThemePacks, normalizeThemePack, setActivePack as setStoredActivePack, upsertThemePack, type ThemePack } from './themePack.mjs'
+import { packCssVars, applyPackVars, applyAssistantPackFont, getActivePackId, loadThemePacks, normalizeThemePack, setActivePack as setStoredActivePack, upsertThemePack, type ThemePack } from './themePack.mjs'
 type WorkspaceConfig = {
   person: string
   root: string
@@ -750,11 +750,19 @@ export default function App() {
     return ()=>window.clearTimeout(timer)
   },[])
   const [activePack,setActivePack]=useState<ThemePack|null>(()=>{const id=getActivePackId();return loadThemePacks().find(p=>p.id===id)||null})
+  const assistantPackId=personAppearance[person]?.themePackId
+  const assistantPack=useMemo(()=>assistantPackId?loadThemePacks().find(p=>p.id===assistantPackId)||null:null,[assistantPackId,activePack])
+  useLayoutEffect(()=>{
+    applyAssistantPackFont(assistantPack)
+    return ()=>applyAssistantPackFont(null)
+  },[assistantPack])
   useEffect(() => {
     document.body.classList.toggle('base-ui', !activePack && themePrefs.theme === 'lavender')
     return () => document.body.classList.remove('base-ui')
   }, [activePack, themePrefs.theme])
-  useEffect(()=>{ applyPackVars(activePack) },[activePack])
+  useLayoutEffect(()=>{
+    applyPackVars(activePack,{...themeStyle(themePrefs),...(nativeTextZoomAvailable()?{'--font-scale':'1'}:{})})
+  },[activePack,themePrefs])
   useEffect(()=>{ const on=()=>{const id=getActivePackId();setActivePack(loadThemePacks().find(p=>p.id===id)||null)}; window.addEventListener('aihome:theme-pack',on); return ()=>window.removeEventListener('aihome:theme-pack',on) },[])
   useEffect(()=>{
     if(!sidebarOpen)return
@@ -2971,20 +2979,12 @@ export default function App() {
   const bubbleClass=bubbleId==='image'?'image':bubbleId
   const bgUrl=bgId==='custom1'?customAssets.bg1:bgId==='custom2'?customAssets.bg2:''
   const bubbleUrl=bubbleId==='image'?customAssets.bubble:''
-  // 聊天打开时给整条布局链上锁：shell 用 height 封顶（而非 min-height），
-  // 消息列表成为唯一滚动容器，页面整体不再被聊天记录撑长。
-  // 美化包激活时颜色变量交给包（写在 :root 上），shell 不再用内置主题色覆盖，否则包只换背景、颜色还是紫的。
-  const themeVars = {...themeStyle(themePrefs), ...(nativeTextZoomAvailable()?{'--font-scale':'1'}:{})}
-  const packColorKeys = new Set(PACK_VAR_NAMES)
-  const shellVars = activePack ? {...Object.fromEntries(Object.entries(themeVars).filter(([k]) => !packColorKeys.has(k))),...packCssVars(activePack)} : themeVars
-  const assistantPack=effAppearance?.themePackId?loadThemePacks().find(p=>p.id===effAppearance.themePackId):null
   const assistantVars=packCssVars(assistantPack||null)
   const vendorPageTitle=modelSettingsSection==='vendor:aggregate'?'聚合线路':modelSettingsSection==='vendor:subscription'?'订阅账号':
     vendors.find(v=>'vendor:'+v.id===modelSettingsSection)?.name
   return <>
   <AppLayout
     vendorPageTitle={vendorPageTitle}
-    appearanceStyle={shellVars as React.CSSProperties}
     assistantAppearanceStyle={assistantVars as React.CSSProperties}
     chatBackground={bgClass}
     bubbleStyle={bubbleClass}

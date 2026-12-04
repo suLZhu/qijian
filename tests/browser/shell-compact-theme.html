@@ -1,0 +1,81 @@
+<!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import '/src/App.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {DEFAULT_THEME,themeStyle} from '/src/theme.ts'
+const q=s=>document.querySelector(s)
+const byText=(s,text)=>[...document.querySelectorAll(s)].find(el=>el.textContent.trim()===text)
+const wait=ms=>new Promise(r=>setTimeout(r,ms))
+async function until(probe,why){for(let i=0;i<75;i++){const value=probe();if(value)return value;await wait(40)}throw Error(why)}
+const T=(ok,why)=>{if(!ok)throw Error(why)}
+const R=e=>e.getBoundingClientRect()
+const css=(e,key)=>getComputedStyle(e)[key]
+const people=[{id:'one',name:'这个助手的名称比较长'},{id:'two',name:'另一位助手'}]
+const huge='还带很长的参数ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.repeat(8)
+const root=createRoot(q('#app'))
+try{
+  document.documentElement.style.setProperty('--native-safe-top','30px')
+  document.documentElement.style.setProperty('--native-safe-bottom','26px')
+  const globalStyle={...themeStyle({...DEFAULT_THEME,theme:'paper',scale:125}),
+    '--bg-surface':'#f0e5d2','--bg-page':'#f1dec6','--text-primary':'#291c11','--border-color':'#847062',
+    '--radius-control':'7px','--ui-section-gap':'9px'}
+  const assistantStyle={...themeStyle({...DEFAULT_THEME,theme:'night',scale:125}),
+    '--bg-surface':'#232b47','--bg-page':'#181d2d','--text-primary':'#fffefd','--border-color':'#54607b',
+    '--radius-control':'11px','--bubble-me-bg':'#36435d','--ui-section-gap':'7px'}
+  let edited=''
+  root.render(React.createElement(AppLayout,{
+    appearanceStyle:globalStyle,assistantAppearanceStyle:assistantStyle,person:'one',assistants:people,
+    conversations:{one:[{id:'chat',title:'需要编辑的测试会话',messages:[{id:'m1',role:'user',content:huge}]}]},
+    activeIds:{one:'chat'},
+    draft:'测试',chatError:'请稍后重试',
+    onCreateConversation:()=>Promise.resolve(),onRenameConversation:(_,name)=>{edited=name},
+    onSendVoice:async()=>true,renderModelPicker:()=>null,
+    modelLabel:'很长的模型显示名称 '+huge,
+    renderSettings:(tab,assistant)=>React.createElement('div',{'data-test-setting':tab},assistant)
+  }))
+  const shell=await until(()=>q('.qj-preview'),'没有应用外壳')
+  const getButton=label=>q('button[aria-label="'+label+'"]')
+  T(css(q('.qj-topbar'),'backgroundColor')==='rgb(240, 229, 210)','主页顶栏未跟随全局主题')
+  T(R(getButton('打开侧边栏')).top>=30,'主页顶栏未避让实际安全区')
+  T(parseFloat(css(q('.qj-bottom'),'paddingBottom'))>=26,'主页导航进入系统底部')
+  getButton('打开侧边栏').click()
+  const drawer=await until(()=>q('.qj-drawer'),'侧边栏没有打开')
+  const screen=R(shell), panel=R(drawer)
+  T(panel.width>=(screen.width*0.5-1)&&panel.right<=screen.right-42,'侧栏不再为关闭遮罩保留空间')
+  T(R(q('.qj-drawer-assistant-name')).width>=40,'侧栏助手名显示空间过小')
+  getButton('会话操作 需要编辑的测试会话').click()
+  const fixtureRename=await until(()=>byText('.qj-conversation-menu button','重命名'),'没有重命名入口')
+  fixtureRename.click()
+  const input=await until(()=>q('.qj-conversation-rename input'),'没有内联会话名称')
+  T(R(input).width>=120,'窄屏会话名称输入被并排按钮挤压')
+  T([...drawer.querySelectorAll('button,input')].filter(e=>R(e).width>0).every(e=>R(e).right<=panel.right+.5),'侧栏操作越界')
+  q('.qj-conversation-rename button[type=submit]').click()
+  await until(()=>edited==='需要编辑的测试会话','重命名操作未保留')
+  q('.qj-drawer-settings').click()
+  const settings=await until(()=>q('.qj-settings-page'),'侧栏无法打开设置')
+  T(!q('.qj-topbar [aria-label="切换助手"]'),'设置首页不应有助手操作')
+  T(css(settings,'paddingTop')==='9px','设置页节奏未使用全局 token')
+  const oddRows=[...settings.querySelectorAll('.qj-row')].filter(row=>R(row).right>screen.right+.5||R(row).height>80)
+  T(!oddRows.length,'一级设置项横向越界或重复留白：'+oddRows.map(row=>[row.innerText,R(row).right,R(row).height,screen.right].join(':')).join('/'))
+  byText('.qj-row span','模型功能').click()
+  await until(()=>q('[data-test-setting]'),'二级设置页面未打开')
+  const switcher=await until(()=>getButton('切换助手'),'模型功能没有按助手选择')
+  const top=R(q('.qj-topbar'))
+  T(R(switcher).right<=top.right&&R(q('.qj-top-title')).width>=60,'二级页助手切换挤掉顶栏标题')
+  q('.qj-bottom button:first-child').click()
+  ;(await until(()=>q('.qj-home-chat-entry'),'无法返回主页')).click()
+  const composer=await until(()=>q('.qj-compose-box'),'聊天未打开')
+  T(css(q('.qj-chat-topbar'),'backgroundColor')==='rgb(35, 43, 71)'&&css(composer,'backgroundColor')==='rgb(35, 43, 71)','顶栏和输入框未跟随助手主题')
+  T(css(composer,'borderRadius')==='11px'&&css(q('.qj-message.mine p'),'backgroundColor')==='rgb(54, 67, 93)','圆角或气泡色被固定皮肤拦截')
+  T(R(composer).width<R(shell).width&&q('.qj-chat-scroll').scrollWidth<=q('.qj-chat-scroll').clientWidth+1,'长消息或模型名导致横向溢出')
+  const controls=[...composer.querySelectorAll('button')].map(R)
+  T(controls.every((r,i)=>r.left>=R(composer).left&&r.right<=R(composer).right&&(i===0||r.left>=controls[i-1].right-.5)),'输入区操作重叠或超界')
+  T(parseFloat(css(q('.qj-chat-error'),'paddingBottom'))>=26,'最下方聊天提示未避让系统手势区')
+  getButton('打开侧边栏').click()
+  T(css(await until(()=>q('.qj-drawer'),'聊天侧栏未打开'),'backgroundColor')==='rgb(240, 229, 210)','助手聊天色不应串入全局侧栏')
+  q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount()}
+</script></body></html>

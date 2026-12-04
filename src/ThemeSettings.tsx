@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { DEFAULT_THEME, type ThemePrefs } from './theme'
 import { getActivePackId, loadThemePacks, packFromZip, parseThemePack, removeThemePack, setActivePack, upsertThemePack, applyPackVars, type ThemePack } from './themePack.mjs'
 import './ThemeSettings.css'
@@ -13,11 +13,6 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    if (value.theme !== DEFAULT_THEME.theme) onChange({ ...value, theme: DEFAULT_THEME.theme })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
 
   const update = (patch: Partial<ThemePrefs>) => onChange({ ...value, ...patch })
 

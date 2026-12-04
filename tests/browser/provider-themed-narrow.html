@@ -1,0 +1,112 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {normalizeThemePack,setActivePack,upsertThemePack} from '/src/themePack.mjs'
+import {applyAccountCatalog} from '/src/subscriptionAccountCatalog.mjs'
+import {normalizeSubscriptions} from '/src/subscriptionChannels.mjs'
+
+const q=s=>document.querySelector(s)
+const buttons=(s,text)=>[...document.querySelectorAll(s)].find(el=>el.textContent.trim()===text)
+const wait=()=>new Promise(resolve=>setTimeout(resolve,35))
+async function until(read,error){for(let i=0;i<120;i++){const result=read();if(result)return result;await wait()}throw Error(error)}
+const check=(ok,error)=>{if(!ok)throw Error(error)}
+const rect=el=>el.getBoundingClientRect()
+function fitted(el,label){
+  check(el,label+' 未显示')
+  const {left,right,width}=rect(el)
+  check(width>0&&left>=-1&&right<=innerWidth+1&&el.scrollWidth<=el.clientWidth+2,
+    label+' 横向溢出 '+[left,right,width,el.scrollWidth,el.clientWidth,innerWidth])
+}
+const activeTokens={surface:'#172639',field:'#20384c',ink:'#debfa8',muted:'#a5beb9',
+  'border-color':'#537d87','divider-color':'#6a5e7b','border-width':'2px','border-style':'dashed','radius-control':'11px',
+  'ui-control-height':'42px','ui-row-height':'54px','ui-section-gap':'9px','ui-content-gutter':'14px','space-1':'5px'}
+const colors={surface:'rgb(23, 38, 57)',border:'rgb(83, 125, 135)',ink:'rgb(222, 191, 168)',divider:'rgb(106, 94, 123)'}
+const modelId='gpt-'+ 'verylongmodelwithoutspaces'.repeat(6)
+const title='测试供应商'+' 长名'.repeat(13)
+const gid='group-name-without-spaces-'.repeat(4)
+const oldFetch=window.fetch, root=createRoot(q('#app'))
+const html=document.documentElement
+const initialStyle=html.getAttribute('style')
+try{
+  const alternate=upsertThemePack(normalizeThemePack({id:'provider-ui-test',name:'供应商样式测试',tokens:activeTokens}))
+  setActivePack(alternate[0].id)
+  localStorage.setItem('ai-home.themePrefs',JSON.stringify({theme:'night',scale:135}))
+  const [account]=normalizeSubscriptions([{id:'fixture-sub',channelId:'gpt',identity:'assigned-test-long-email-prefix@example.invalid',
+    vendorId:'fixture-sub-vendor',vendorKeyId:'ssk',accountId:'demo',loggedIn:true,modelSource:'account',availableModels:[modelId],pickedModels:[modelId]}])
+  const vendors=applyAccountCatalog([
+    {id:'fixture',name:title,group:gid,endpoint:'https://provider-fixture.invalid/v1',
+      apiProtocol:'responses',enabled:true,keys:[{id:'fixture-key',value:'test',label:'long label'.repeat(20),role:'backup'}],
+      models:[{id:modelId,name:modelId,selected:true}]},
+  ],account,'fixture-sub-token')
+  localStorage.setItem('ai-home.vendors',JSON.stringify(vendors))
+  localStorage.setItem('ai-home.subscriptions',JSON.stringify([account]))
+  window.fetch=async(url,init)=>{
+    if(String(url).includes('provider-fixture.invalid')&&String(url).endsWith('/models'))return Response.json({data:[{id:modelId}]})
+    if(String(url).includes('/api/subscription/')&&String(url).endsWith('/quota'))return Response.json({windows:[{label:'5 小时窗口',remaining:64},{label:'每周限额',remaining:23}]})
+    if(String(url).includes('/api/subscription/')&&String(url).endsWith('/models'))return Response.json({models:[modelId]})
+    return oldFetch(url,init)
+  }
+  root.render(React.createElement(App))
+  const back=()=>q('.qj-topbar [aria-label="返回"]').click()
+  ;(await until(()=>q('[aria-label="主要导航"] button:last-child'),'未找到设置导航')).click()
+  ;(await until(()=>buttons('.qj-row span','供应商与订阅'),'未找到供应商入口')).click()
+  fitted(await until(()=>q('.vendor-main-links'),'没有并列入口'),'供应商工具行')
+  fitted(await until(()=>q('.vendor-kelivo-provider-group-head'),'没有供应商分组'),'超长分组标题')
+  ;(await until(()=>buttons('.vendor-main-links button','订阅账号'),'未找到订阅账号')).click()
+  const card=await until(()=>q('[data-subscription-id="fixture-sub"]'),'没有已存订阅账号')
+  fitted(card,'订阅账号卡片')
+  fitted(card.querySelector('.sub-account-head'),'订阅账号操作')
+  fitted(card.querySelector('.sub-chips'),'超长订阅模型名')
+  check(getComputedStyle(card).backgroundColor===colors.surface&&getComputedStyle(card).borderTopStyle==='dashed','订阅卡片没有继承主题')
+  back()
+  ;(await until(()=>buttons('.vendor-main-links button','聚合线路'),'未找到聚合线路')).click()
+  ;(await until(()=>buttons('.aggregate-head button','新建聚合'),'未找到新建聚合')).click()
+  fitted(await until(()=>q('.aggregate-form-grid'),'未找到聚合表单'),'聚合名称和故障冷却')
+  fitted(q('.aggregate-manual'),'自定义聚合模型')
+  buttons('.aggregate-foot button','取消').click()
+  await until(()=>!q('.aggregate-form-grid'),'无法退出聚合编辑')
+  back()
+  ;(await until(()=>q('.vendor-kelivo-provider-row'),'未找到供应商')).click()
+  fitted(await until(()=>q('.vendor-config-fields'),'未找到配置表单'),'供应商详情设置')
+  const input=q('.vendor-config-fields [aria-label="供应商名称"]')
+  const style=getComputedStyle(input)
+  check(style.backgroundColor===colors.surface&&style.color===colors.ink&&style.borderTopColor===colors.border&&style.borderTopStyle==='dashed'&&style.borderTopWidth==='2px'&&style.borderRadius==='11px','供应商输入未继承主题: '+[style.backgroundColor,style.color,style.borderTopColor,style.borderTopStyle,style.borderTopWidth,style.borderRadius])
+  check(Math.round(rect(input).height)>=42,'表单输入未遵守主题高度')
+  ;[...q('.vendor-config-pair').querySelectorAll('input')].at(-1).click()
+  const keyRow=await until(()=>q('.vendor-managed-key-input'),'多 Key 展开失败')
+  fitted(keyRow,'多 Key 输入和按钮')
+  fitted(keyRow.closest('.vendor-key-manager-row'),'多 Key 动作组')
+  q('.vendor-key-role [aria-label="Key 角色"]').click()
+  fitted(await until(()=>q('.vendor-key-role [role="listbox"]'),'角色下拉未打开'),'角色下拉')
+  q('.vendor-key-role [role="option"]').click()
+  ;(await until(()=>buttons('.vendor-tabs button','模型'),'没有模型标签')).click()
+  const dock=await until(()=>q('.vendor-kelivo-bottomdock'),'没有模型管理操作')
+  fitted(dock,'供应商模型管理操作栏')
+  const fetchButton=q('[aria-label="获取模型列表"]')
+  fetchButton.click()
+  const sheet=await until(()=>q('.vendor-model-select-sheet'),'没有供应商模型选择抽屉')
+  fitted(sheet,'模型选择抽屉')
+  check(getComputedStyle(sheet).backgroundColor===colors.surface,'模型抽屉没有继承主题')
+  check(sheet.contains(document.activeElement),'模型抽屉未接管焦点')
+  html.style.setProperty('--native-ime-bottom','260px')
+  window.dispatchEvent(new Event('aihome:insets'))
+  await until(()=>rect(sheet).bottom<=innerHeight-259,'模型抽屉被 Android IME 遮挡')
+  fitted(sheet.querySelector('.vendor-model-selection-actions'),'输入时模型选择底部按钮')
+  delete html.dataset.keyboardNative
+  html.style.removeProperty('--native-ime-bottom');window.dispatchEvent(new Event('aihome:insets'))
+  sheet.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+  await until(()=>!q('.vendor-model-select-sheet'),'Escape 未关闭抽屉')
+  const picked=await until(()=>q('.vendor-model-card'),'没有已选模型')
+  picked.click()
+  const editor=await until(()=>q('.model-edit-page'),'没有模型编辑器')
+  fitted(editor.querySelector('.mep-head'),'模型编辑标题栏')
+  fitted(editor.querySelector('.mep-tabs'),'模型编辑选项卡')
+  fitted(editor.querySelector('.mep-body'),'模型详情表单')
+  check(getComputedStyle(editor).backgroundColor===colors.surface,'模型编辑器未继承主题底色')
+  q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount();window.fetch=oldFetch;delete html.dataset.keyboardNative;if(initialStyle===null)html.removeAttribute('style');else html.setAttribute('style',initialStyle)}
+</script></body></html>
