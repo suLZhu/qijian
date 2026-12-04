@@ -63,3 +63,15 @@
   border-color:var(--dialog-outline);color:var(--qj-danger-action-fg,var(--qj-mood-danger,var(--danger)));--theme-icon-color:currentColor;
 }
 @media(prefers-reduced-motion:reduce){.qj-dialog-overlay{animation:none}}
+
+/* Message editing is a centered dialog, not a second bubble or a bottom sheet. */
+.qj-message-edit-dialog{
+  inline-size:min(calc(100% - var(--ui-content-gutter) * 2),42rem);
+}
+.qj-message-edit-dialog .ui-dialog-input textarea{
+  max-block-size:min(calc(var(--ui-control-height) * 6),var(--dialog-height,100dvh));
+  font-size:var(--type-body);line-height:var(--ui-copy-line);
+}
+.qj-message-edit-dialog .qj-dialog-actions{
+  grid-auto-columns:minmax(0,1fr);gap:var(--space-2);
+}

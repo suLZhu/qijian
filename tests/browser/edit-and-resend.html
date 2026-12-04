@@ -1,5 +1,61 @@
-<!doctype html><html><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
-import React from 'react';import{createRoot}from'react-dom/client';import AppLayout from '/src/AppLayout.tsx';
-const wait=ms=>new Promise(r=>setTimeout(r,ms)),q=s=>document.querySelector(s);let action='';const messages=[{id:'u',role:'user',content:'原消息'},{id:'a1',role:'assistant',content:'原回复'}]
-try{const root=createRoot(q('#app'));root.render(React.createElement(AppLayout,{assistants:[{id:'a',name:'助手'}],person:'a',messages,conversations:{a:[{id:'c',title:'聊天',messages}]},activeIds:{a:'c'},onEditMessage:(id,text)=>{action='save:'+id+':'+text;return true},onEditAndResend:async(id,text)=>{action='resend:'+id+':'+text}}));await wait(250);q('.qj-home-chat-entry').click();await wait(100);q('.qj-message.mine').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));await wait(100);q('.qj-message-actions [aria-label="编辑消息"]').click();await wait(100);const buttons=[...document.querySelectorAll('.qj-pending-edit button')];if(!buttons.some(b=>b.textContent==='直接保存')||!buttons.some(b=>b.textContent==='保存并重发'))throw Error('编辑操作缺失');const field=q('.qj-pending-edit textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,'已编辑');field.dispatchEvent(new Event('input',{bubbles:true}));await wait(50);buttons.find(b=>b.textContent==='保存并重发').click();await wait(100);if(action!=='resend:u:已编辑')throw Error('重发未调用正确消息 '+action);q('#result').textContent='PASS';root.unmount()}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {handleBack} from '/src/backStack.mjs'
+
+const q=s=>document.querySelector(s), wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function until(test,why){for(let i=0;i<100;i++){const value=test();if(value)return value;await wait(25)}throw Error(why)}
+const check=(value,why)=>{if(!value)throw Error(why)}
+const messages=[{id:'u',role:'user',content:'编辑前正文'}]
+const dialog=()=>q('.qj-message-edit-dialog')
+const button=label=>[...dialog().querySelectorAll('button')].find(b=>b.textContent===label)
+function fill(node,value){Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(node,value);node.dispatchEvent(new Event('input',{bubbles:true}))}
+const actions=[]
+try{
+ const root=createRoot(q('#app'))
+ root.render(React.createElement(AppLayout,{assistants:[{id:'a',name:'助手'}],person:'a',messages,conversations:{a:[{id:'c',title:'聊天',messages}]},activeIds:{a:'c'},
+   onEditMessage:(id,text)=>{actions.push('save:'+id+':'+text);return true},
+   onEditAndResend:async(id,text)=>{actions.push('resend:'+id+':'+text)}}))
+ ;(await until(()=>q('.qj-home-chat-entry'),'无法进入聊天')).click()
+ async function open(){
+   ;(await until(()=>q('.qj-message.mine'),'没有待编辑气泡')).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
+   ;(await until(()=>q('.qj-message-actions [aria-label="编辑消息"]'),'没有长按编辑入口')).click()
+   return until(()=>dialog()?.querySelector('textarea'),'没有编辑弹窗')
+ }
+ let field=await open()
+ const bounds=dialog().getBoundingClientRect()
+ check(dialog().getAttribute('aria-modal')==='true'&&dialog().classList.contains('qj-dialog-card')&&dialog().parentElement.classList.contains('qj-dialog-overlay'),'编辑弹窗未使用统一外壳')
+ check(Math.abs(bounds.left+bounds.width/2-innerWidth/2)<2&&Math.abs(bounds.top+bounds.height/2-innerHeight/2)<20,'编辑弹窗没有居中')
+ check(field.getBoundingClientRect().height>=140&&document.activeElement===field,'编辑区太小或没聚焦')
+ check(q('.qj-message.mine p')?.textContent==='编辑前正文'&&!q('.qj-message textarea'),'编辑不是独立弹窗')
+ const html=document.documentElement
+ html.style.setProperty('--app-keyboard-height',(innerHeight-340)+'px')
+ html.dataset.keyboardNative='open'
+ window.dispatchEvent(new Event('aihome:insets'))
+ await until(()=>dialog().getBoundingClientRect().bottom<=341,'弹窗未避开原生键盘')
+ delete html.dataset.keyboardNative
+ html.style.removeProperty('--app-keyboard-height')
+ window.dispatchEvent(new Event('aihome:insets'))
+ fill(field,'不应保存的草稿')
+ await wait(40)
+ check(handleBack(),'返回没有关闭弹窗')
+ await until(()=>!dialog(),'弹窗关闭不了')
+ check(actions.length===0,'返回时不应自动保存')
+ field=await open()
+ check(field.value==='编辑前正文','取消后的草稿泄漏到下一次编辑')
+ fill(field,'只保存')
+ await wait(40)
+ button('保存').click()
+ await until(()=>!dialog(),'保存没有关闭弹窗')
+ field=await open()
+ fill(field,'重发正文')
+ await wait(40)
+ const resend=button('保存并重发')
+ resend.click();resend.click()
+ await until(()=>!dialog(),'重发没有关闭弹窗')
+ check(actions.join('|')==='save:u:只保存|resend:u:重发正文','编辑回调错误或重复重发：'+actions)
+ q('#result').textContent='PASS';root.unmount()
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 </script></body></html>

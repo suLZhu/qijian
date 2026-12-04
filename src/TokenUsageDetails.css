@@ -1,6 +1,12 @@
 .qj-token{display:block;min-width:0;max-width:100%;margin:0;color:var(--text-secondary);font-size:var(--type-caption)}
-.qj-token summary{min-height:26px;line-height:26px;cursor:pointer;overflow-wrap:anywhere}
-.qj-token-body{display:flex;flex-wrap:wrap;gap:2px var(--space-2);line-height:1.4}
+.qj-token>summary{
+  display:block;width:max-content;max-inline-size:100%;list-style:none;cursor:pointer;
+  padding-block:var(--space-1);line-height:var(--ui-copy-line);overflow-wrap:anywhere;
+}
+.qj-token>summary::-webkit-details-marker{display:none}
+.qj-token>summary:focus-visible{outline:var(--border-width) var(--border-style) var(--accent-color)}
+.qj-message.mine .qj-token>summary{margin-inline-start:auto}
+.qj-token-body{display:flex;flex-wrap:wrap;gap:var(--space-half) var(--space-2);line-height:1.4}
 .qj-token-body>div{white-space:nowrap}
-.qj-token-stat{display:inline-flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums}
+.qj-token-stat{display:inline-flex;align-items:center;gap:var(--space-1);font-variant-numeric:tabular-nums}
 .qj-token-stat-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

@@ -298,7 +298,6 @@ html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(1
   border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
   background:var(--bg-surface);color:var(--qj-ink);
 }
-.qj-message-quick-actions{display:flex;justify-content:flex-start}.qj-message.mine .qj-message-quick-actions{justify-content:flex-end}.qj-message-quick-actions button{display:grid;place-items:center;inline-size:var(--qj-chat-avatar);block-size:var(--qj-chat-avatar);padding:0;border:0;background:var(--transparent);color:var(--qj-muted)}
 .qj-preview .us-avatar-row button{border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--qj-ink)}
 
 .qj-ai-bubble{max-width:100%;padding:var(--qj-bubble-inset);border-radius:var(--radius-bubble,var(--radius-control));background:var(--bubble-ai-bg,var(--bubble-assistant));font-size:inherit;line-height:var(--ui-copy-line);overflow-wrap:anywhere}.qj-ai-bubble>.rich-text{margin:0;padding:0;background:transparent}.qj-ai-bubble>.reasoning{--reasoning-header-height:var(--space-6);position:relative;max-width:100%;margin:0 0 var(--space-1);padding:0;border:0;background:var(--transparent)}.qj-ai-bubble>.reasoning>summary{box-sizing:border-box;min-height:var(--reasoning-header-height);line-height:var(--reasoning-header-height);display:list-item}.qj-ai-bubble>.reasoning:has(>.qj-reasoning-translate)>summary{padding-inline-end:var(--reasoning-header-height)}.qj-ai-bubble>.reasoning>.qj-reasoning-translate{position:absolute;inset-block-start:0;inset-inline-end:0;display:grid;place-items:center;inline-size:var(--reasoning-header-height);block-size:var(--reasoning-header-height);padding:0;border:0;background:var(--transparent);color:var(--text-secondary);cursor:pointer}.qj-ai-bubble>.reasoning .reasoning-body{margin:calc(var(--space-1) / 2) 0}.qj-chat[data-bubble='bare'] .qj-ai-bubble{background:none}.qj-chat[data-bubble='outlined'] .qj-ai-bubble{background:none;border:var(--border-width) var(--border-style) var(--border-color)}.qj-chat[data-bubble='image'] .qj-ai-bubble{background-image:var(--qj-bubble-image);background-size:100% 100%}
@@ -306,7 +305,8 @@ html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(1
 .qj-preview .maintenance-panel>button{min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-3);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--button-secondary-bg,var(--bg-surface));color:var(--button-secondary-fg,var(--qj-ink))}
 
 /* 消息操作保持轻巧，点击区域仍适合触屏。 */
-.qj-message-meta-actions{display:flex;align-items:center;gap:var(--space-1);min-width:0}.qj-message.mine .qj-message-meta-actions{justify-content:flex-end}.qj-message-meta-actions .qj-message-quick-actions{margin:0}.qj-message-meta-actions :is(.qj-message-quick-actions button,.qj-token summary){min-block-size:var(--qj-chat-avatar);line-height:var(--qj-chat-avatar)}.qj-message-icon-actions{gap:var(--space-1)}.qj-message-icon-actions button{display:grid;place-items:center;min-inline-size:var(--qj-chat-icon);min-block-size:var(--qj-chat-icon);padding:var(--space-1);border:0;background:var(--transparent);color:var(--qj-ink);box-shadow:none}.qj-message-icon-actions button:disabled{opacity:.4}
+.qj-message-icon-actions{gap:var(--space-1)}.qj-message-icon-actions button{display:grid;place-items:center;min-inline-size:var(--qj-chat-icon);min-block-size:var(--qj-chat-icon);padding:var(--space-1);border:0;background:var(--transparent);color:var(--qj-ink);box-shadow:none}.qj-message-icon-actions button:disabled{opacity:.4}
+.qj-message-icon-actions button.is-danger{color:var(--qj-danger-action-fg,var(--qj-mood-danger,var(--danger)));--theme-icon-color:currentColor}
 
 .qj-settings-tabs{margin:0 0 var(--settings-tabs-gap,var(--ui-section-gap))}
 .qj-message.selecting{
@@ -406,10 +406,4 @@ html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(1
 .qj-workflow-scope .soft-select-trigger>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .qj-workflow-create{flex:none}
 
-.qj-message-meta-actions:has(.qj-token[open]){align-items:flex-start}
 .qj-composer,.qj-compose-actions{flex:none}
-
-.qj-inline-edit{display:grid;gap:var(--space-1);min-inline-size:0;padding:var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface)}
-.qj-inline-edit textarea{min-block-size:calc(var(--space-6) * 2);inline-size:100%;min-inline-size:0;padding:var(--space-1);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary)}
-.qj-inline-edit-actions{display:flex;justify-content:flex-end;gap:var(--space-1);flex-wrap:wrap}
-.qj-inline-edit-actions button{min-block-size:var(--ui-control-height);padding:var(--space-1);font-size:var(--type-meta);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);white-space:nowrap}

@@ -75,7 +75,8 @@ try{
  await until(()=>!all('.qj-drawer-conv-title').some(el=>el.textContent==='用来验收的会话'),'没有删除指定会话')
  await click(()=>button('.qj-drawer-conv-title','另一个会话'),'另一会话未保留')
  await until(()=>row('另一会话同编号'),'删除串到同助手另一会话')
- await click(()=>labelled('删除消息'),'另一会话的删除按钮')
+ row('另一会话同编号').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
+ await click(()=>labelled('删除消息'),'另一会话的长按删除按钮')
  confirm=await until(()=>dialog('删除消息'),'单条删除未经过共享弹窗')
  // Simulate an external scope change while an old confirmation is pending.
  await click(()=>labelled('切换助手'),'切换助手')

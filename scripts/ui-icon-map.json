@@ -64,5 +64,6 @@
   "check-check": "check-check",
   "pin": "pin",
   "pin-off": "pin-off",
-  "archive": "archive"
+  "archive": "archive",
+  "volume": "volume-2"
 }
