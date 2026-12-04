@@ -27,6 +27,7 @@ export type SettingsSection = (typeof settingItems)[number][0]
 export const settingsDirectoryLabels: Partial<Record<SettingsSection,string>> = {
   '外观与主题':'外观',
   '聊天与消息':'聊天展示',
+  '供应商与订阅':'模型渠道',
   'AI 用量账本':'AI 用量',
   '安卓原生设置':'安卓权限',
   '数据与连接':'备份与同步',

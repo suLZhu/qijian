@@ -16,7 +16,7 @@ try {
   localStorage.setItem('ai-home.vendors',JSON.stringify([{id:'fixture',name:'测试供应商',endpoint:'https://example.invalid/v1',keys:[],models:[{id:'deepseek-ai/DeepSeek-R1',selected:true},{id:'grok-fixture',selected:true},{id:'FunAudioLLM/CosyVoice2-0.5B',selected:true}]}]))
   createRoot(q('#app')).render(React.createElement(App))
   ;(await until(()=>q('[aria-label="主要导航"]')?.lastElementChild,'主导航未打开')).click()
-  ;(await until(()=>find('.qj-row span','供应商与订阅'),'没有供应商设置入口')).click()
+  ;(await until(()=>find('.qj-row span','模型渠道'),'没有供应商设置入口')).click()
   const links=await until(()=>q('.vendor-main-links'),'没有并列连接入口')
   const aggregate=await until(()=>find('.vendor-main-links button','聚合线路'),'没有聚合线路入口')
   check(links.children.length===2&&rect(links.children[0]).top===rect(links.children[1]).top,'订阅与聚合入口未并排')

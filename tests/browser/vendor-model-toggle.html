@@ -54,7 +54,7 @@ try {
   root.render(React.createElement(App))
   const goSettings=async()=>{
     ;(await until(()=>q('.qj-bottom button:last-child'),'没有设置')).click()
-    ;(await until(()=>byText('.qj-row span','供应商与订阅'),'没有供应商入口')).click()
+    ;(await until(()=>byText('.qj-row span','模型渠道'),'没有供应商入口')).click()
   }
   const openVendor=async(name)=>{
     ;(await until(()=>byText('.vendor-kelivo-provider-row b',name),'找不到 '+name)).click()
