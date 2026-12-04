@@ -26,6 +26,8 @@ const storage = fakeStorage({
   'ai-home.modelConfig': '{}',
   'ai-home.subscriptions': '[]',
   'ai-home.apiKey': '{"a":"sk"}',
+  'ai-home.routeState': '{"agg":[],"routes":{},"current":{}}',
+  'ai-home.defaultModel': '"m1"',
   'ai-home.conversations': '{}',
   'ai-home.messages': '{}',
   'ai-home.activeConversationIds': '{}',
@@ -46,7 +48,7 @@ test('六种备份类型齐全', () => {
 
 test('分类收集只拿自己的键，整体收集拿全部 ai-home.* 但排除会话令牌', () => {
   assert.deepEqual(Object.keys(collectBackupLocal(storage, 'models')).sort(), [
-    'ai-home.apiKey', 'ai-home.bindings', 'ai-home.modelConfig', 'ai-home.modelProfiles', 'ai-home.subscriptions', 'ai-home.vendors',
+    'ai-home.apiKey', 'ai-home.bindings', 'ai-home.defaultModel', 'ai-home.modelConfig', 'ai-home.modelProfiles', 'ai-home.routeState', 'ai-home.subscriptions', 'ai-home.vendors',
   ])
   assert.deepEqual(Object.keys(collectBackupLocal(storage, 'chat')).sort(), [
     'ai-home.activeConversationIds', 'ai-home.conversations', 'ai-home.messages',
@@ -72,6 +74,27 @@ test('整体备份可以恢复子类，子类备份不能跨类型恢复', () =>
   assert.deepEqual(Object.keys(localKeysForRestore(full, 'chat')), ['ai-home.messages'])
   const chat = makeBackupEnvelope('chat', { 'ai-home.messages': '{}' })
   assert.throws(() => localKeysForRestore(chat, 'models'), /类型不匹配/)
+})
+
+test('模型配置备份含 routeState 与 defaultModel，老格式备份恢复不清空当前线路', () => {
+  // 正式导出入口采集到的模型配置备份必须包含聚合/线路/当前选择与默认模型
+  const collected = collectBackupLocal(storage, 'models')
+  assert.equal(collected['ai-home.routeState'], '{"agg":[],"routes":{},"current":{}}')
+  assert.equal(collected['ai-home.defaultModel'], '"m1"')
+  // 恢复过滤只放行该分类键；从整体备份恢复模型配置时这两个键随模型配置一起回写
+  const fullModels = makeBackupEnvelope('full', {
+    'ai-home.vendors': '[]', 'ai-home.routeState': '{"agg":["g1"]}', 'ai-home.defaultModel': '"m2"',
+    'ai-home.messages': '{}',
+  })
+  const restored = localKeysForRestore(fullModels, 'models')
+  assert.deepEqual(restored['ai-home.routeState'], '{"agg":["g1"]}')
+  assert.deepEqual(restored['ai-home.defaultModel'], '"m2"')
+  // 老格式模型配置备份缺少新增字段：恢复计划里不得出现这两个键，避免把缺失解释为“清空当前线路”
+  const legacy = makeBackupEnvelope('models', { 'ai-home.vendors': '[]', 'ai-home.modelProfiles': '[]' })
+  const legacyRestored = localKeysForRestore(legacy, 'models')
+  assert.equal(legacyRestored['ai-home.routeState'], undefined)
+  assert.equal(legacyRestored['ai-home.defaultModel'], undefined)
+  assert.deepEqual(Object.keys(legacyRestored).sort(), ['ai-home.modelProfiles', 'ai-home.vendors'])
 })
 
 test('格式校验：非 JSON / 非栖间 / 未知类型都拒绝', () => {
