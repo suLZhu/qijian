@@ -79,8 +79,6 @@
 }
 .vendor-model-select-sheet label.vendor-kelivo-sheet-model{cursor:pointer;margin:0}
 .vendor-model-select-sheet .vendor-kelivo-model-label small{overflow-wrap:anywhere;color:var(--text-secondary)}
-.vendor-center .vendor-model-select-sheet .vendor-kelivo-sheet-model input[type=checkbox]:checked{background:var(--bg-surface)}
-.vendor-center .vendor-model-select-sheet .vendor-kelivo-sheet-model input[type=checkbox]:checked::after{border-color:var(--accent-color)}
 .vendor-model-selection-empty{margin:var(--space-3) 0;color:var(--text-secondary);font-size:var(--type-caption)}
 
 /* Provider list, configuration and model actions use the same compact dimensions.

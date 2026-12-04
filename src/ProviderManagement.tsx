@@ -83,7 +83,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   vendors:Vendor[]; setVendors:React.Dispatch<React.SetStateAction<Vendor[]>>
   setModelProfiles:React.Dispatch<React.SetStateAction<ModelProfile[]>>
   section:string; onSection:(s:string)=>void
-  subscriptionPage?:ReactNode; aggregatePage?:ReactNode
+  subscriptionPage?:(configureApi:(preset:'claude'|'google')=>void)=>ReactNode; aggregatePage?:ReactNode
 }) {
   // 列表 / 新增 / 某家详情各自是一个独立页面（section 驱动），不再在列表下面展开面板。
   const showChoice=section==='vendor:choose'
@@ -521,7 +521,13 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
         <button type="button" className="qj-row" onClick={()=>{setAddTab('antigravity');setNewName(ANTIGRAVITY_GATEWAY_NAME);setNewEndpoint('');setNewApiPath('');setNewKey('');setNewMultiKey(false);setNewExtraKeys([]);setNewResponseApi(false);setNewGatewayError('');onSection('vendor:add')}}><span>{ANTIGRAVITY_GATEWAY_NAME}</span><small>连接你自己的 OpenAI 兼容反代</small><i><IconChevronRight size={15}/></i></button>
         <div className="qj-dialog-actions"><button type="button" className="provider-dialog-cancel" aria-label="关闭" onClick={backToList}>取消</button></div>
     </ProviderDialog>}
-    {showSubscription&&<section className="vendor-subscription-page">{subscriptionPage}</section>}
+    {showSubscription&&<section className="vendor-subscription-page">{subscriptionPage?.(preset=>{
+      setAddTab(preset);setNewName(preset==='claude'?'Claude':'Gemini')
+      setNewEndpoint(preset==='claude'?'https://api.anthropic.com/v1':'https://generativelanguage.googleapis.com/v1beta')
+      setNewKey('');setNewKeyVisible(false);setNewMultiKey(false);setNewExtraKeys([])
+      setNewApiPath('');setNewResponseApi(false);setNewEnabled(true);setNewGatewayError('')
+      onSection('vendor:add')
+    })}</section>}
     {showAggregate&&<section className="vendor-aggregate-page">{aggregatePage}</section>}
 
 

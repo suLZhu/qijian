@@ -59,6 +59,11 @@ try{
  const chatRange='input[aria-label="聊天字号"]'
  check(cs(chatRange).getPropertyValue('--qj-range-size').trim()==='14px','聊天字号没有继承主题')
  check(q('.qj-range output').textContent.includes('号'),'聊天字号值未显示在轨道下')
+ const tick=q('.chat-display-settings input[type=checkbox]:checked')
+ const unticked=q('.chat-display-settings input[type=checkbox]:not(:checked)')
+ check(tick&&unticked&&cs(tick).backgroundColor===cs(unticked).backgroundColor&&cs(tick).borderTopWidth==='1px','聊天展示选中态改了底色或失去描边')
+ check(cs(tick).backgroundColor!==cs(tick,'::after').borderRightColor,'勾选笔画与底色混成一块')
+
  q('.qj-topbar [aria-label=返回]').click()
  await until(()=>find('.qj-row span','模型功能'),'没返回设置列表')
  find('.qj-row span','模型功能').click()

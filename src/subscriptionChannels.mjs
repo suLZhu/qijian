@@ -19,7 +19,7 @@ export const SUBSCRIPTION_CHANNELS = [
     id: 'claude', name: 'Claude / Anthropic', short: 'CL', category: '订阅账号',
     aliases: ['claude', 'anthropic', 'opus', 'sonnet', 'haiku', 'claude-code', '克劳德'],
     endpoint: '', vendorId: 'sub-anthropic',
-    hint: '保留旧账号。新连接请使用 Anthropic API 供应商。',
+    hint: '保留旧账号。第三方 App 新接入使用 Claude API Key，不使用 Claude 订阅额度。',
     needsCompatibleUrl: false,
   },
   {
@@ -32,7 +32,7 @@ export const SUBSCRIPTION_CHANNELS = [
     id: 'gemini', name: 'Gemini / Google', short: 'GM', category: '订阅账号',
     aliases: ['gemini', 'google', 'google one'],
     endpoint: '', vendorId: 'sub-gemini', needsCompatibleUrl: false,
-    hint: '栖间没有获准的 Google AI 订阅授权入口。可使用 Gemini API 或已配置的网关。',
+    hint: '可用 Gemini API Key 接入；Google AI 订阅额度不会转到这里。',
   },
 ]
 

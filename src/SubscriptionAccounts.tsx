@@ -1,4 +1,6 @@
 import './SubscriptionAccounts.css'
+import './uiTokens.css'
+import {openExternalUrl} from './nativeSystem.mjs'
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { ProviderDialog } from './ProviderDialog'
 import { confirmDialog } from './uiDialog'
@@ -9,7 +11,7 @@ import { makePkce, buildLoginConfig, chatGptAccountIdFromToken } from './subscri
 import { startOAuthLogin, openDeviceAuthorization, resumeOAuthLogin, reopenOAuthLogin, waitForOAuthLogin, submitOAuthCallback, completeOAuthLogin, cancelOAuthLogin } from './nativeOAuth.mjs'
 import { formatLoginError } from './loginError.mjs'
 import { apiFetch } from './apiBase.mjs'
-import { IconChat, IconPlus, IconRefresh, IconSparkles, IconStar, IconTrash, type IconComponent } from './icons'
+import { IconChat, IconChevronRight, IconPlus, IconRefresh, IconSparkles, IconStar, IconTrash, type IconComponent } from './icons'
 import { normalizeModelIds } from './subscriptionModels.mjs'
 import { accountVendorId, applyAccountCatalog, reconcileAccountCatalog, removeAccountCatalog, subscriptionToken, PENDING_SUBSCRIPTION_DEVICE_KEY as DEVICE_KEY, readPendingSubscriptionDevice as readPendingDevice, type SubscriptionDevice as Device } from './subscriptionAccountCatalog.mjs'
 
@@ -19,6 +21,7 @@ type Props = {
   setModelProfiles: Dispatch<SetStateAction<ModelProfile[]>>
   subscriptions: SubscriptionAccount[]
   setSubscriptions: Dispatch<SetStateAction<SubscriptionAccount[]>>
+  onConfigureApi?:(preset:'claude'|'google')=>void
 }
 type Credential = {token:string; refreshToken?:string; expiresIn?:number; idToken?:string}
 type QuotaWindow = {label:string; remaining:number; reset:string|null}
@@ -27,6 +30,23 @@ type OAuthJob = NonNullable<ReturnType<typeof resumeOAuthLogin>>
 const marks:Record<string,IconComponent>={gpt:IconChat,claude:IconSparkles,grok:IconStar,gemini:IconSparkles}
 const catalogRoutes:Record<string,string>={gpt:'codex',claude:'claude',grok:'grok'}
 const browserLogin=(id:string)=>id==='gpt'||id==='grok'
+const apiOptions={claude:{preset:'claude',url:'https://platform.claude.com/settings/keys'},
+  gemini:{preset:'google',url:'https://aistudio.google.com/apikey'}} as const
+const apiOption=(id:string)=>id==='claude'||id==='gemini'?apiOptions[id]:null
+function windowTitle(label:string){
+  if(/5\s*小时/.test(label))return '5 小时限额'
+  if(/每周|7\s*天/.test(label))return '每周限额'
+  return label
+}
+function resetText(reset:string|null,now:number){
+  if(!reset)return ''
+  const ms=Date.parse(reset)-now
+  if(!Number.isFinite(ms))return ''
+  if(ms<=0)return '等待额度刷新'
+  const minutes=Math.ceil(ms/60000), days=Math.floor(minutes/1440), hours=Math.floor(minutes%1440/60), remaining=minutes%60
+  return (days?days+'天':'')+(hours?hours+'小时':'')+(!days&&remaining?remaining+'分钟':'')+'后重置'
+}
+
 const expired=(e:unknown)=>/\b(?:401|403)\b|invalid[_ -]?(?:grant|token)|expired|unauth/i.test(String(e))
 const stamp=()=>new Date().toISOString()
 const tokenExpiry=(seconds:number)=>seconds>0&&seconds<=31536000?new Date(Date.now()+seconds*1000).toISOString():''
@@ -59,14 +79,15 @@ const delay=(ms:number,signal:AbortSignal)=>new Promise<void>((resolve,reject)=>
   signal.addEventListener('abort',end,{once:true})
 })
 
-export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscriptions,setSubscriptions}:Props){
+export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscriptions,setSubscriptions,onConfigureApi}:Props){
   const [sync,setSync]=useState<Record<string,SyncState>>({})
   const [authBusy,setAuthBusy]=useState('')
   const [notice,setNotice]=useState('')
   const [oauth,setOAuth]=useState<OAuthJob|null>(null)
   const [callback,setCallback]=useState('')
   const [device,setDevice]=useState<Device|null>(null)
-  const [custom,setCustom]=useState<Record<string,string>>({})
+  const [now,setNow]=useState(Date.now)
+  useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),60000);return ()=>window.clearInterval(timer)},[])
   const latest=useRef({vendors,subscriptions})
   const live=useRef(false)
   const requests=useRef(new Map<string,AbortController>())
@@ -99,17 +120,13 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
       ?current.subscriptions.map(a=>a.id===next.id?next:a):[...current.subscriptions,next]
     commit(applyAccountCatalog(current.vendors,next,token),subscriptions,durable)
   }
-  function selectModels(id:string,mode:'toggle'|'add',model:string){
+  function selectModel(id:string,model:string,checked:boolean){
     const a=account(id)
-    const normalized=normalizeModelIds([model])[0]
-    if(!a||!normalized)return
-    const availableModels=normalizeModelIds([...a.availableModels,normalized])
-    if(!availableModels.includes(normalized))return
-    const pickedModels=mode==='toggle'&&a.pickedModels.includes(normalized)
-      ?a.pickedModels.filter(m=>m!==normalized):normalizeModelIds([...a.pickedModels,normalized])
-    const manualModels=mode==='add'?normalizeModelIds([...(a.manualModels||[]),normalized]):a.manualModels
-    persist({...a,availableModels,pickedModels,manualModels,modelCount:pickedModels.length})
-    if(mode==='add')setCustom(old=>({...old,[id]:''}))
+    if(!a)return
+    const available=normalizeModelIds([...a.availableModels,...a.pickedModels])
+    if(!available.includes(model))return
+    const pickedModels=checked?normalizeModelIds([...a.pickedModels,model]):a.pickedModels.filter(id=>id!==model)
+    persist({...a,pickedModels,modelCount:pickedModels.length})
   }
   async function refreshAccount(id:string){
     const a=account(id)
@@ -340,16 +357,21 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
     </div>}
     {SUBSCRIPTION_CHANNELS.map(channel=>{
       const accounts=subscriptions.filter(a=>a.channelId===channel.id)
+      const api=apiOption(channel.id)
       const Mark=marks[channel.id]
       return <section className="sub-channel" data-sub-channel={channel.id} key={channel.id}>
         <header className="sub-channel-head"><Mark size={15}/><h3>{channel.name}</h3>
           {browserLogin(channel.id)&&<button type="button" className="sub-add" disabled={!!authBusy||!!oauth||!!device}
             onClick={()=>login(channel.id)}><IconPlus size={13}/> {authBusy===channel.id?'授权中':accounts.length?'添加账号':'登录'}</button>}
+          {api&&onConfigureApi&&<button type="button" className="sub-add" onClick={()=>onConfigureApi(api.preset)}>接入 API</button>}
         </header>
-        {!browserLogin(channel.id)&&<p className="sub-state">{channel.hint}</p>}
+        {api&&<p className="sub-state">{channel.hint}{' '}
+          <a href={api.url} target="_blank" rel="noopener noreferrer"
+            onClick={event=>{if(openExternalUrl(api.url))event.preventDefault()}}>在浏览器打开控制台</a>
+        </p>}
         {accounts.map(a=>{
           const state=sync[a.id],windows=state?.windows||[]
-          const available=normalizeModelIds([...a.availableModels,...a.pickedModels])
+          const available=normalizeModelIds(a.modelSource==='candidate'?a.pickedModels:[...a.availableModels,...a.pickedModels])
           return <article className="sub-account-card" data-subscription-id={a.id} key={a.id}>
             <header className="sub-account-head">
               <div className="sub-account-identity">
@@ -367,26 +389,23 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
             {a.loggedIn&&windows.length>0&&<div className="sub-quotas" aria-label="订阅用量">
               {windows.map((w,i)=>{
                 const remaining=Math.max(0,Math.min(100,w.remaining))
-                const date=w.reset?new Date(w.reset):null
+                const title=windowTitle(w.label)
                 return <div className="sub-quota" key={w.label+':'+i}>
-                  <div><span>{w.label}</span><span>剩余 <b>{Number(remaining.toFixed(1))}%</b>
-                    {date&&Number.isFinite(date.getTime())&&<small> · {date.toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})} 重置</small>}</span></div>
-                  <progress aria-label={w.label+'剩余额度'} max={100} value={remaining}/>
+                  <strong>{title}</strong>
+                  <div><small>{resetText(w.reset,now)}</small><small>剩余 <b>{Number(remaining.toFixed(1))}%</b></small></div>
+                  <progress aria-label={title+'剩余额度'} max={100} value={remaining}/>
                 </div>
               })}
             </div>}
-            {a.loggedIn&&<div className="sub-models" aria-label="可用模型">
-              {a.modelSource==='candidate'&&<p className="sub-state">以下是候选模型，尚未从账号确认。</p>}
-              {!available.length&&<p className="sub-state">暂无模型目录</p>}
-              <div className="sub-chips">{available.map(id=><button type="button" className="sub-chip" key={id}
-                aria-pressed={a.pickedModels.includes(id)} data-model-id={id} onClick={()=>selectModels(a.id,'toggle',id)}>{id}</button>)}</div>
-              <details><summary>手动添加模型</summary>
-                <form className="sub-input-row" onSubmit={e=>{e.preventDefault();selectModels(a.id,'add',custom[a.id]||'')}}>
-                  <input aria-label="添加模型 ID" value={custom[a.id]||''} onChange={e=>setCustom(prev=>({...prev,[a.id]:e.target.value}))} maxLength={120} placeholder="模型 ID"/>
-                  <button type="submit" disabled={!custom[a.id]?.trim()}>添加</button>
-                </form>
-              </details>
-            </div>}
+            {a.loggedIn&&<details className="sub-models">
+              <summary><span>可用模型</span><small>已选 {a.pickedModels.length}</small><IconChevronRight size={13}/></summary>
+              {a.modelSource==='candidate'&&<p className="sub-state">等待账号同步可用模型。</p>}
+              {a.modelSource!=='candidate'&&!available.length&&<p className="sub-state">暂无模型目录</p>}
+              <div className="sub-model-list">{available.map(id=><label className="sub-model-option" key={id}>
+                <span title={id}>{id}</span>
+                <input type="checkbox" aria-label={id} checked={a.pickedModels.includes(id)} onChange={event=>selectModel(a.id,id,event.target.checked)}/>
+              </label>)}</div>
+            </details>}
           </article>
         })}
       </section>

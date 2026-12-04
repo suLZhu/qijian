@@ -1,9 +1,16 @@
 <!doctype html><html><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
-import React from 'react';import {createRoot} from 'react-dom/client';import {SubscriptionAccounts} from '/src/SubscriptionAccounts.tsx';import '/src/index.css';
+import React,{useState} from 'react';import {createRoot} from 'react-dom/client';import {SubscriptionAccounts} from '/src/SubscriptionAccounts.tsx';import {ProviderManagement} from '/src/ProviderManagement.tsx';import '/src/index.css';
 const wait=ms=>new Promise(r=>setTimeout(r,ms)),q=s=>document.querySelector(s);
+let navigate;
+function App(){
+ const [section,setSection]=useState('vendor:subscription')
+ navigate=setSection
+ return React.createElement(ProviderManagement,{vendors:[],setVendors:()=>{},setModelProfiles:()=>{},section,onSection:setSection,
+   subscriptionPage:onConfigureApi=>React.createElement(SubscriptionAccounts,{vendors:[],setVendors:()=>{},setModelProfiles:()=>{},subscriptions:[],setSubscriptions:()=>{},onConfigureApi})})
+}
 try{
  const root=createRoot(q('#app'))
- root.render(React.createElement(SubscriptionAccounts,{vendors:[],setVendors:()=>{},setModelProfiles:()=>{},subscriptions:[],setSubscriptions:()=>{}}))
+ root.render(React.createElement(App))
  await wait(250)
  const rows=[...document.querySelectorAll('.sub-channel')]
  if(rows.length!==4)throw Error('订阅渠道显示不完整')
@@ -14,6 +21,13 @@ try{
   const rect=button.getBoundingClientRect()
   if(heading.right>rect.left+1||rect.right>innerWidth+1)throw Error('标题与按钮重叠')
   if(getComputedStyle(button).backgroundColor!=='rgb(255, 255, 255)')throw Error('订阅按钮底色不是白底')
+ }
+ for(const [channel,tab,endpoint] of [['claude','Claude','https://api.anthropic.com/v1'],['gemini','Google','https://generativelanguage.googleapis.com/v1beta']]){
+  q('[data-sub-channel="'+channel+'"] button').click()
+  await wait(100)
+  const form=q('.vendor-add-form')
+  if(!form||q('.vendor-add-tabs [aria-selected="true"]').textContent!==tab||form.querySelector('[aria-label="API Base URL"]').value!==endpoint)throw Error('API 预设没有进入现役表单：'+channel)
+  navigate('vendor:subscription');await wait(100)
  }
  q('#result').textContent='PASS';root.unmount()
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}

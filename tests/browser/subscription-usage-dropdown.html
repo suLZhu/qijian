@@ -1,0 +1,59 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React,{useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import {SubscriptionAccounts} from '/src/SubscriptionAccounts.tsx'
+import {setApiBase} from '/src/apiBase.mjs'
+import {blankSubscription,channelById} from '/src/subscriptionChannels.mjs'
+const q=s=>document.querySelector(s), wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+const check=(value,why)=>{if(!value)throw Error(why)}
+async function until(fn,why){for(let i=0;i<90;i++){const value=fn();if(value)return value;await wait(30)}throw Error(why)}
+const opened=[],presets=[],calls=[]
+let current
+function Demo(){
+ const [subscriptions,setSubscriptions]=useState(['gpt','grok'].map(channelId=>({...blankSubscription(channelById(channelId)),id:channelId,loggedIn:true,apiKey:'test-'+channelId,tokenExpiresAt:new Date(Date.now()+86400000).toISOString()})))
+ const [vendors,setVendors]=useState([])
+ current=subscriptions
+ return React.createElement(SubscriptionAccounts,{vendors,setVendors,subscriptions,setSubscriptions,setModelProfiles:()=>{},onConfigureApi:preset=>presets.push(preset)})
+}
+try{
+ Object.defineProperty(window,'AiHomeSystem',{configurable:true,value:{status:()=>({}),openUrl:url=>opened.push(url)}})
+ setApiBase('https://subscription-fixture.invalid')
+ window.fetch=async(url,init)=>{
+   const path=new URL(String(url)).pathname, body=JSON.parse(init.body)
+   calls.push([path,body.token])
+   if(path==='/api/codex/models')return Response.json({models:['gpt-test-a','gpt-test-b']})
+   if(path==='/api/grok/models')return Response.json({models:['grok-test']})
+   if(path==='/api/subscription/quota'){
+     const windows=[{label:'每周',remaining:87,reset:new Date(Date.now()+86400000*3).toISOString()}]
+     if(body.channelId==='gpt')windows.unshift({label:'5 小时',remaining:15,reset:new Date(Date.now()+10800000).toISOString()})
+     return Response.json({windows})
+   }
+   throw Error('意外请求：'+path)
+ }
+ const root=createRoot(q('#app'));root.render(React.createElement(Demo))
+ const panels=await until(()=>document.querySelectorAll('.sub-account-card progress').length===3&&document.querySelectorAll('.sub-account-card'),'额度未同步')
+ const [gpt,grok]=panels, p=el=>[...el.querySelectorAll('progress')]
+ check(p(gpt).map(node=>node.value).join(',')==='15,87'&&p(grok).map(node=>node.value).join(',')==='87','限额条没有展示实际周期和剩余比例')
+ check(gpt.textContent.includes('5 小时限额')&&gpt.textContent.includes('后重置')&&grok.textContent.includes('每周限额')&&!grok.textContent.includes('5 小时'),'缺失的 5 小时限额被伪造')
+ check(calls.some(([path,token])=>path==='/api/codex/models'&&token==='test-gpt')&&calls.some(([path,token])=>path==='/api/grok/models'&&token==='test-grok'),'模型拉取串台')
+ const list=gpt.querySelector('.sub-models')
+ check(!list.open&&!gpt.querySelector('.sub-chips,.sub-input-row'),'模型不是默认收起的下拉')
+ list.querySelector('summary').click()
+ const option=await until(()=>list.querySelector('[aria-label="gpt-test-a"]'),'下拉没有已确认的模型名')
+ option.click()
+ await until(()=>current[0].pickedModels.includes('gpt-test-a')&&option.checked,'勾选没有保存')
+ const style=getComputedStyle(option)
+ check(style.backgroundColor==='rgb(255, 255, 255)'&&style.borderTopColor==='rgb(17, 17, 17)'&&getComputedStyle(option,'::after').borderRightColor==='rgb(17, 17, 17)','已选模型还在用黑底白勾')
+ option.click()
+ await until(()=>!current[0].pickedModels.includes('gpt-test-a'),'取消选择没有保存')
+ for(const id of ['claude','gemini']){
+   const section=q('[data-sub-channel="'+id+'"]')
+   check(!section.querySelector('button').textContent.includes('登录'),'API 入口误标成订阅登录')
+   section.querySelector('button').click()
+   section.querySelector('a').click()
+ }
+ check(presets.join(',')==='claude,google'&&opened.map(url=>new URL(url).hostname).join(',')==='platform.claude.com,aistudio.google.com','未通往正确的 API 预设和外部浏览器')
+ q('#result').textContent='PASS';root.unmount()
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+</script></body></html>

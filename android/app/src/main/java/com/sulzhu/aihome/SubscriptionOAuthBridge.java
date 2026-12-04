@@ -145,7 +145,7 @@ public final class SubscriptionOAuthBridge {
             if (!"https".equals(uri.getScheme()) || host == null || uri.getUserInfo() != null ||
                 (uri.getPort() != -1 && uri.getPort() != 443) ||
                 !(host.equals("x.ai") || host.endsWith(".x.ai") || host.equals("grok.com") || host.endsWith(".grok.com"))) return "xAI 验证地址无效";
-            Intent intent = browserIntent(url);
+            Intent intent = systemBrowserIntent(activity,url);
             activity.startActivity(intent);
             return "";
         } catch (Exception malformed) { return "xAI 验证地址无效"; }
@@ -178,12 +178,12 @@ public final class SubscriptionOAuthBridge {
 
     private boolean open(String url) {
         try {
-            activity.startActivity(browserIntent(url));
+            activity.startActivity(systemBrowserIntent(activity,url));
             return true;
         } catch (RuntimeException unavailable) { return false; }
     }
 
-    private Intent browserIntent(String url) {
+    static Intent systemBrowserIntent(MainActivity activity, String url) {
         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
         intent.addCategory(Intent.CATEGORY_BROWSABLE);
         // A neutral HTTP URL resolves the default browser, without choosing a

@@ -69,3 +69,27 @@
 }
 .qj-range-thumb:dir(rtl){transform:translate(50%,-50%)}
 .qj-range output{text-align:center;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+
+
+/* Checked controls keep the same surface as unchecked controls; only the
+   semantic outline and check stroke are emphasized. This applies to dialogs,
+   settings, chat multi-select and model pickers alike. */
+:is(input[type=checkbox]:not([hidden]),.model-sheet-check,.vendor-model-check,.vendor-pick,.default-model-mark){
+  box-sizing:border-box;display:inline-grid;place-content:center;flex:0 0 var(--ui-check-size);
+  inline-size:var(--ui-check-size);min-inline-size:var(--ui-check-size);block-size:var(--ui-check-size);min-block-size:var(--ui-check-size);
+  border:var(--border-width) var(--border-style) var(--border-color);
+  border-radius:min(calc(var(--space-1) * .75),var(--radius-control));background:var(--qj-check-bg,var(--bg-surface));
+  color:var(--qj-check-fg,var(--text-primary));box-shadow:var(--shadow-none);vertical-align:middle;
+}
+input[type=checkbox]:not([hidden]){appearance:none;-webkit-appearance:none;margin:0;padding:0;cursor:pointer}
+:is(input[type=checkbox]:checked,.model-sheet-pick[aria-pressed=true] .model-sheet-check,.vendor-model-check.on,.pickrow.picked .vendor-pick,.default-model-pick.on .default-model-mark){
+  border-color:var(--qj-check-fg,var(--text-primary));background:var(--qj-check-bg,var(--bg-surface));
+}
+input[type=checkbox]:checked::after{
+  content:"";box-sizing:content-box;inline-size:var(--space-1);block-size:var(--space-2);
+  border:solid var(--qj-check-fg,var(--text-primary));border-width:0 var(--tab-indicator-width) var(--tab-indicator-width) 0;
+  transform:translateY(calc(-1 * var(--border-width))) rotate(45deg);
+}
+input[type=checkbox]:disabled{opacity:.45;cursor:not-allowed}
+input[type=checkbox]:focus-visible{outline:var(--tab-indicator-width) solid var(--accent-color);outline-offset:var(--space-half)}
+:is(.model-sheet-check,.vendor-model-check,.vendor-pick,.default-model-mark) .ui-icon-default{--theme-icon-color:var(--qj-check-fg,var(--text-primary))}

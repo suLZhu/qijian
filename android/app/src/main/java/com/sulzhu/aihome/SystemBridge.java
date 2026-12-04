@@ -263,15 +263,17 @@ final class SystemBridge {
         } catch (Exception e) { return ""; }
     }
 
-    /** 只允许打开 https 外部页面（Grok 设备码授权页），不接受任意 Intent。 */
+    /** 外部 HTTPS 页面走同一个系统浏览器选择，不在站内 WebView 登录。 */
     @JavascriptInterface
     public void openUrl(String url) {
         try {
             java.net.URL u = new java.net.URL(url);
-            if (!"https".equalsIgnoreCase(u.getProtocol())) return;
-            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            activity.startActivity(intent);
+            if (!"https".equalsIgnoreCase(u.getProtocol()) || u.getUserInfo() != null ||
+                (u.getPort() != -1 && u.getPort() != 443)) return;
+            activity.runOnUiThread(() -> {
+                try { activity.startActivity(SubscriptionOAuthBridge.systemBrowserIntent(activity,url)); }
+                catch (RuntimeException ignored) { }
+            });
         } catch (Exception ignored) { }
     }
 
