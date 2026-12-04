@@ -50,7 +50,7 @@ public class MainActivity extends BridgeActivity {
     private float appFontFactor() {
         if (appFontFactor == null) {
             appFontFactor = getSharedPreferences(FONT_PREFS, MODE_PRIVATE).getFloat("factor", 1f);
-            if (appFontFactor < 0.8f || appFontFactor > 1.5f) appFontFactor = 1f;
+            if (appFontFactor < 0.8f || appFontFactor > 1.6f) appFontFactor = 1f;
         }
         return appFontFactor;
     }
@@ -59,7 +59,7 @@ public class MainActivity extends BridgeActivity {
     public void setAppFontFactor(float factor) {
         if (Float.isNaN(factor)) return;
         if (factor < 0.8f) factor = 0.8f;
-        if (factor > 1.5f) factor = 1.5f;
+        if (factor > 1.6f) factor = 1.6f;
         appFontFactor = factor;
         getSharedPreferences(FONT_PREFS, MODE_PRIVATE).edit().putFloat("factor", factor).apply();
         applyFontScaleToWebView();
@@ -105,6 +105,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(MemoryDirectoryPlugin.class);
+        registerPlugin(ChatLocationPlugin.class);
         super.onCreate(savedInstanceState);
         taskHost = new java.lang.ref.WeakReference<>(this);
         setupEdgeToEdge();

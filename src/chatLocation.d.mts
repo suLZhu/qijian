@@ -1,0 +1,10 @@
+export type LocationPoint={latitude:number;longitude:number;accuracy:number}
+export type SavedPlace=LocationPoint&{label:string;address:string}
+export const MAX_LABEL_ACCURACY:number
+export function cleanLocationText(value:unknown,limit:number):string
+export function normalizeLocationPoint(value:unknown):LocationPoint|null
+export function normalizeLocationPlaces(value:unknown):SavedPlace[]
+export function matchingLocationPlace(value:unknown,places:unknown):SavedPlace|null
+export function canReadLocationAddress():boolean
+export function readCurrentLocation():Promise<LocationPoint>
+export function readCurrentLocationAddress(point:LocationPoint):Promise<string>

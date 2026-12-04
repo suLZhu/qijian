@@ -12,8 +12,10 @@
 .settings-chat-injection .injection-weather{grid-template-columns:max-content minmax(0,1fr) max-content}
 .settings-chat-injection .injection-weather :is(span,small){white-space:nowrap}
 .settings-chat-injection .injection-weather small{color:var(--text-secondary);font-size:var(--type-meta)}
-.settings-chat-injection .injection-location{grid-template-columns:minmax(0,1fr) max-content;gap:var(--space-1)}
-.settings-chat-injection .injection-location.has-label{grid-template-columns:max-content minmax(0,1fr) max-content}
+.settings-chat-injection .injection-location{grid-template-columns:minmax(0,1fr) auto auto;gap:var(--space-1)}
+.settings-chat-injection .injection-location-toggle span{min-inline-size:0;overflow:hidden;text-overflow:ellipsis}
+.settings-chat-injection .injection-address:has(>button){grid-template-columns:max-content minmax(0,1fr) max-content}
+.settings-chat-injection .injection-field .soft-select{min-inline-size:0}
 .settings-chat-injection .injection-location-toggle{
   display:flex;align-items:center;gap:var(--space-1);min-block-size:var(--ui-control-height);
   white-space:nowrap;cursor:pointer;
@@ -31,10 +33,10 @@
 .settings-chat-injection .injection-note[role=alert]{color:var(--danger)}
 
 
-/* Keep the city/control row intact at ordinary sizes. At increased text scale
-   the manual-location input gets its own line rather than shrinking to zero. */
+/* Keep affordances usable when the system font is enlarged. */
 .settings-chat-injection{container-type:inline-size;container-name:injection}
 @container injection (max-width:17em){
-  .settings-chat-injection .injection-location.has-label{grid-template-columns:minmax(0,1fr) auto}
-  .settings-chat-injection .injection-location.has-label input:not([type=checkbox]){grid-column:1/-1;grid-row:2}
+  .settings-chat-injection .injection-location .qj-action{padding-inline:var(--space-half)}
+  .settings-chat-injection .injection-address:has(>button){grid-template-columns:max-content minmax(0,1fr)}
+  .settings-chat-injection .injection-address>button{grid-column:2;justify-self:start}
 }

@@ -1,5 +1,6 @@
 import {loadChatDisplay,normalizeChatDisplay} from './chatDisplayPrefs.mjs'
 import {normalizeTimeZone} from './timeContext.mjs'
+import {cleanLocationText,normalizeLocationPlaces} from './chatLocation.mjs'
 
 export const CHAT_INJECTION_KEY='ai-home.chatInjectionByAssistant'
 
@@ -11,6 +12,8 @@ function readAll(storage){
 function normalize(value,timeZone){
   const {timeEnabled,weatherCity,lastChatEnabled,locationEnabled,locationLabel}=normalizeChatDisplay(value)
   return {timeEnabled,weatherCity,lastChatEnabled,locationEnabled,locationLabel,
+    locationAddress:cleanLocationText(value?.locationAddress,160),locationIncludeAddress:value?.locationIncludeAddress===true,
+    locationPlaces:normalizeLocationPlaces(value?.locationPlaces),
     timeZone:normalizeTimeZone(value?.timeZone||timeZone)}
 }
 

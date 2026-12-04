@@ -20,6 +20,16 @@ try{
  await until(()=>q('.theme-pack-import'),'外观未打开')
  const action='.theme-reset', importer='.theme-pack-import'
  const baseline=cs(importer).borderRadius
+ const rail=q('.qj-range-track'), marks=q('.qj-range-marks')
+ check(rail.getBoundingClientRect().width>150&&rail.getBoundingClientRect().height>0&&cs(rail).backgroundColor!=='rgba(0, 0, 0, 0)'&&marks.children.length===17,'默认轨道或刻度不可见')
+ check(q('.qj-range output').getBoundingClientRect().top>=rail.getBoundingClientRect().bottom,'字号没有放在拉条下方')
+ const slider=q('input[aria-label="字体大小"]')
+ const sliderValue=slider.value==='120'?'135':'120'
+ Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(slider,sliderValue)
+ slider.dispatchEvent(new Event('input',{bubbles:true}))
+ await until(()=>q('.qj-range output').textContent===sliderValue+'%','拖动后字号没有即时更新')
+ check(q('.qj-range-fill').getBoundingClientRect().width>=rail.getBoundingClientRect().width*.48,'拖动后轨道没有显示选中进度')
+
  check(cs(action).borderTopWidth==='0px'&&cs(action).backgroundColor==='rgba(0, 0, 0, 0)','默认辅助动作不应有边框或底色')
  const example=await (await fetch('/docs/beautify-pack-torn-note.example.json')).json()
  const pack={...example,tokens:{...example.tokens,'action-fg':'#21456f','range-track-size':'14px','range-thumb-bg':'#236e8a','range-thumb-size':'17px','send-bg':'#184851','send-fg':'#fff','border-color':'#db6334','divider-color':'#682ec0'}}
@@ -34,7 +44,8 @@ try{
  check(cs(action).borderTopWidth==='0px'&&cs(action).color==='rgb(33, 69, 111)','无边框动作没有独立主题色')
  const range='input[aria-label="字体大小"]'
  check(cs(range).getPropertyValue('--qj-range-size').trim()==='14px','滑条未响应轨道尺寸')
- check(cs(range).getPropertyValue('--qj-thumb-size').trim()==='17px','滑块未响应尺寸')
+ check(cs(range).getPropertyValue('--qj-thumb-size').trim()==='17px'&&cs('.qj-range-thumb').backgroundColor==='rgb(35, 110, 138)','滑块未响应主题颜色与尺寸')
+ check(rail.getBoundingClientRect().height===14,'显示轨道没有响应主题尺寸')
  check(q('.qj-range output').textContent.endsWith('%'),'全局字号值未显示在轨道下')
  const dialog=confirmDialog({title:'主题面板验收',message:'测试内容'})
  await until(()=>q('.ui-dialog'),'弹窗未出现')

@@ -415,10 +415,13 @@ html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(1
 
 .qj-workflow-actions{display:flex;align-items:center;gap:var(--space-1);flex:0 1 auto;min-width:0}
 .qj-workflow-scope{min-inline-size:0;max-inline-size:min(35vw,11rem)}
-.qj-preview .qj-topbar .qj-workflow-scope .soft-select-trigger,.qj-preview .qj-topbar .qj-workflow-create{
+.qj-preview .qj-topbar .qj-workflow-create{
   display:flex;align-items:center;gap:var(--space-1);min-block-size:var(--ui-control-height,34px);padding:0 var(--space-2);
   border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-pill);
   background:var(--bg-surface);color:var(--text-primary);font-size:var(--type-caption);white-space:nowrap;
+}
+.qj-preview .qj-topbar .qj-workflow-scope .soft-select-trigger{
+  border:0;background:var(--transparent);padding-inline:var(--space-1);color:var(--text-secondary);
 }
 .qj-workflow-scope .soft-select-trigger>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .qj-workflow-create{flex:none}
