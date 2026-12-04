@@ -4,24 +4,15 @@ import { saveChatDisplay } from './chatDisplayPrefs.mjs'
 import { SoftSelect } from './SoftSelect'
 import { AppLockSettings } from './AppLockSettings'
 import { appLockStatus } from './appLock.mjs'
-import { IconChevronRight,IconShield,IconSparkles } from './icons'
 import type {ReactNode} from 'react'
 import './ToolsSettings.css'
-export type ToolsSubpage='自主生活'|'应用锁'
-const TASK_ENTRIES=[
- {label:'自主生活',Icon:IconSparkles},
- {label:'应用锁',Icon:IconShield},
-] as const
-export function SettingsTools({onOpen}:{onOpen?:(page:ToolsSubpage)=>void}){
+export function SettingsTools(){
  const prefs=useChatDisplay()
  return <div className="qj-autonomy-settings">
    <section aria-label="聊天工具权限" className="qj-autonomy-group">
      <h3>聊天工具</h3>
      <label className="qj-autonomy-row"><span>工具调用</span><input type="checkbox" aria-label="工具调用" checked={prefs.toolsEnabled} onChange={e=>saveChatDisplay({...prefs,toolsEnabled:e.target.checked})}/></label>
      <div className="qj-autonomy-row"><span>最大调用轮数</span><SoftSelect ariaLabel="最大调用轮数" value={String(prefs.toolRoundLimit)} options={[5,10,15,20].map(n=>({value:String(n),label:n+' 轮'}))} onChange={v=>saveChatDisplay({...prefs,toolRoundLimit:v==='5'?5:v==='15'?15:v==='20'?20:10})}/></div>
-   </section>
-   <section aria-label="自主与权限入口" className="qj-autonomy-group">
-     {TASK_ENTRIES.map(({label,Icon})=><button type="button" className="qj-autonomy-row qj-autonomy-entry" key={label} onClick={()=>onOpen?.(label)}><Icon size={16}/><span>{label}</span><IconChevronRight size={14}/></button>)}
    </section>
  </div>
 }

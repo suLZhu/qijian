@@ -9,20 +9,26 @@ function Demo(){return React.createElement(AppLayout,{assistants:people.map(id=>
 try{
  const root=createRoot(q('#app'));root.render(React.createElement(Demo));await wait(200)
  q('[aria-label="主要导航"] button:last-child').click();await wait(80)
- for(const [section,tab] of [['模型功能','听觉'],['世界书与 MCP','SKILL'],['自主与工具','自主生活'],['外观与主题','助手主题'],['记忆管理','记忆管理'],['诊断与维护','工具看板'],['AI 用量账本','AI 用量账本']]){
+ for(const [section,tab] of [['模型功能','听觉'],['世界书与 MCP','SKILL'],['外观与主题','助手主题'],['记忆管理','记忆管理'],['诊断与维护','工具看板'],['AI 用量账本','AI 用量账本']]){
   find('.qj-row span',section).click();await wait(120)
-  const tabButton=section==='自主与工具'?find('.qj-autonomy-entry',tab):find('.qj-settings-tabs button',tab)
+  const tabButton=find('.qj-settings-tabs button',tab)
   if(tabButton){tabButton.click();await wait(100)}
   const switchButton=q('.qj-topbar [aria-label="切换助手"]')
   if(!switchButton||q('.qj-settings-page [aria-label="选择助手"]'))throw Error(section+'/'+tab+' 应只在顶栏切换助手')
   const target=switchButton.textContent.includes(names.a)?'b':'a'
   switchButton.click();await wait(70)
   if(!switchButton.textContent.includes(names[target]))throw Error(section+'/'+tab+' 顶栏未更新')
-  if(tab==='自主生活'){find('.qj-autonomy-reserved-action','查看已有设置').click();await wait(70)}
   if(tab==='AI 用量账本'&&!q('.qj-usage-recent b')?.textContent.includes(models[target]))throw Error('账本未显示当前助手模型')
   if(tab!=='AI 用量账本'&&!q('[data-person="'+target+'"]'))throw Error(section+'/'+tab+' 内容未随助手切换')
   q('.qj-topbar [aria-label="返回"]').click();await wait(80)
-  if(section==='自主与工具'){q('.qj-topbar [aria-label="返回"]').click();await wait(80)}
+ }
+ find('.qj-row span','工作流').click();await wait(120)
+ find('.qj-settings-tabs button','自主生活').click();await wait(80)
+ if(q('.qj-topbar [aria-label="切换助手"]'))throw Error('自主生活不应出现重复助手切换胶囊')
+ for(const person of ['b','a']){
+  find('.workflow-assistant-strip button',names[person]).click();await wait(80)
+  find('.qj-autonomy-reserved-action','查看已有设置').click();await wait(80)
+  if(!q('.qj-autonomy-existing [data-person="'+person+'"]'))throw Error('自主生活没有跟随工作流的助手横条')
  }
  q('#result').textContent='PASS';root.unmount()
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}

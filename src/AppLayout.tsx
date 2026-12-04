@@ -483,19 +483,18 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   }
 
   const settingsScrollRef = useRef(0)
-  const previousNav = useRef({view: 'home' as View, section: null as string | null, toolsPage:''})
-  const toolsPage=section==='自主与工具'?subsection:''
+  const previousNav = useRef({view: 'home' as View, section: null as string | null})
   useLayoutEffect(() => {
     const before = previousNav.current
     if (mainRef.current) {
       if (view === 'settings' && !section && before.view === 'settings' && before.section) {
         mainRef.current.scrollTop = settingsScrollRef.current
-      } else if (view !== before.view || section !== before.section || toolsPage!==before.toolsPage) {
+      } else if (view !== before.view || section !== before.section) {
         mainRef.current.scrollTop = 0
       }
     }
-    previousNav.current = {view, section,toolsPage}
-  }, [view, section,toolsPage])
+    previousNav.current = {view, section}
+  }, [view, section])
   function captureScroll(main:HTMLElement){
     lastScroll.current={top:main.scrollTop,viewport:main.clientHeight,height:main.scrollHeight}
   }
@@ -609,7 +608,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if(tokensOpen){setTokensOpen(false);return true}
     if(toolsOpen){if(imageChoices)setImageChoices(false);else setToolsOpen(false);return true}
     if(drawer){closeDrawer(true);return true}
-    if(section==='自主与工具'&&subsection){setSubsection('');return true}
     if(section){setSection(null);return true}
     if(view==='profile'){go(profileReturn.current);return true}
     if(view==='phone'){
@@ -625,12 +623,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   } })
   useEffect(()=>pushBackHandler(()=>backState.current()),[])
   const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? (livePhoneTitle||phoneApp?.title||'小手机') : view==='phone-call' ? '电话' : view==='memory-space' ? (memoryTab==='dream'?'夜梦回响':'记忆回廊') : view==='album' ? '私人相册' :
-    view === 'settings' ? (section==='供应商与订阅'&&props.vendorPageTitle?props.vendorPageTitle:section==='自主与工具'&&subsection?subsection:section || '设置') :
+    view === 'settings' ? (section==='供应商与订阅'&&props.vendorPageTitle?props.vendorPageTitle:section || '设置') :
     view === 'theme' ? '主题中心' : displayName(person) + '的资料'
   const currentSettingsTab=section&&settingTabs[section]
     ? (settingTabs[section].includes(subsection)?subsection:settingTabs[section][0])
     : (subsection||section||'')
-  const settingsHeaderSwitch=view==='settings'&&!!section&&(currentSettingsTab==='世界书'||assistantSettingTabs.has(currentSettingsTab))
+  const settingsHeaderSwitch=view==='settings'&&!!section&&section!=='工作流'&&(currentSettingsTab==='世界书'||assistantSettingTabs.has(currentSettingsTab))
   const workflowPage=view==='settings'&&section==='工作流'
   const workflowAssistant=people.includes(workflowScope)?workflowScope:people.includes(person)?person:people[0]||''
 
@@ -770,18 +768,18 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           {
             section === '安卓原生设置' ? props.renderSystem?.() :
             section === '工作流' ? <>
-              {workflowPage&&props.renderWorkflow&&<div className="qj-workflow-actions" role="group" aria-label="工作流助手范围">
+              {workflowPage&&workflowAssistant&&<div className="qj-workflow-actions" role="group" aria-label="工作流助手范围">
                 <div className="workflow-assistant-strip">{people.map(id=><button type="button" key={id} aria-pressed={workflowAssistant===id}
                   title={displayName(id)} onClick={()=>setWorkflowScope(id)}><span>{displayName(id)}</span></button>)}</div>
-                <button className="qj-workflow-create" aria-label="新建工作流" title="新建工作流" type="button" disabled={!workflowAssistant}
-                  onClick={()=>setWorkflowNew(count=>count+1)}><IconPlus size={16}/></button>
+                {currentSettingsTab==='工作流'&&props.renderWorkflow&&<button className="qj-workflow-create" aria-label="新建工作流" title="新建工作流" type="button"
+                  onClick={()=>setWorkflowNew(count=>count+1)}><IconPlus size={16}/></button>}
               </div>}
-              {props.renderWorkflow?.(workflowAssistant,workflowAssistant,workflowNew)}
+              <SettingsContent section={section} selected={subsection} onSelect={setSubsection} render={tab=>tab==='自主生活'
+                ? <ReservedAutonomy key={workflowAssistant} renderExisting={workflowAssistant&&props.renderSettings
+                    ? ()=>props.renderSettings?.('自主生活',workflowAssistant):undefined}/>
+                : props.renderWorkflow?.(workflowAssistant,workflowAssistant,workflowNew)}/>
             </> :
-            section === '自主与工具' ? (
-              subsection==='自主生活'?<ReservedAutonomy key={settingsPerson} renderExisting={props.renderSettings?()=>props.renderSettings?.('自主生活',settingsPerson):undefined}/>:
-              subsection==='应用锁'?<ReservedAppLock/>:<SettingsTools onOpen={setSubsection}/>
-            ) :
+            section === '应用锁' ? <ReservedAppLock/> :
             <SettingsContent key={section} section={section} selected={subsection} onSelect={setSubsection} render={tab=>{
               if(tab==='供应商与订阅') return props.renderSettings?.('中转',person)
               if(tab==='世界书') return props.renderResource?.('world',settingsPerson)
@@ -789,6 +787,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
               if(tab==='备份与恢复') return props.renderBackup?.()
               if(assistantSettingTabs.has(tab)) return <div key={tab+settingsPerson}>{props.renderSettings?.(tab,settingsPerson)}</div>
               if(tab==='聊天展示') return <ChatDisplaySettings compact/>
+              if(tab==='工具调用') return <SettingsTools/>
               if(tab==='Token 用量') return <TokenUsageHistory records={tokenRows} assistantName={displayName}/>
               return props.renderSettings?.(tab,person)
             }}/>}
