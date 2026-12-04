@@ -282,3 +282,42 @@ export function projectScheduledTask(row,timeZone){
     legacy:{kind:'scheduled-task',runAt:row.run_at,recurrence,intervalMinutes:every,status:row.status,conversationId:row.conversation_id||'',...(row.last_error?{error:row.last_error}:{})},
   }
 }
+
+// 统一查询：合并新版工作流（ai-home.workflows.v1）与旧定时任务（/api/tasks 返回的 scheduled_tasks）。
+// 两套存储不改、不迁移；查询时合并展示，每条标注 source 便于追溯到实际存储与执行器。
+// projectScheduledTask 的 legacy 字段缺少 createdBy/temporary/executionMode，这里补全，保证统一记录可追溯到完整调度信息。
+export function unifiedScheduledTasks(workflows,legacyTasks,timeZone,assistantId){
+  const flows=(Array.isArray(workflows)?workflows:[]).filter(row=>!assistantId||row.assistantId===assistantId).map(row=>({...row,source:'workflow'}))
+  const legacy=(Array.isArray(legacyTasks)?legacyTasks:[]).filter(raw=>{
+    if(!raw)return false
+    const person=String(raw?.person??'').trim()
+    return !assistantId||person===assistantId
+  }).map(raw=>{
+    const projected=projectScheduledTask(raw,timeZone)
+    if(!projected)return null
+    return {...projected,source:'legacy',legacy:{
+      ...projected.legacy,
+      createdBy:String(raw?.created_by??raw?.createdBy??'').trim(),
+      temporary:!(!raw?.temporary&&!raw?.is_temporary),
+      executionMode:['reminder','agent'].includes(raw?.execution_mode??raw?.executionMode)?(raw?.execution_mode??raw?.executionMode):'reminder',
+    }}
+  }).filter(Boolean)
+  // 去重：同 ID 只留一份。新版工作流优先（原生格式，调度器直接消费）。
+  const seen=new Set(flows.map(r=>r.id))
+  return [...flows,...legacy.filter(r=>!seen.has(r.id))]
+}
+
+// 统一展示：生成 trigger 摘要与状态文本。
+// 修复 once 旧任务的"仅手动"缺陷：一次性定时任务显示"定时一次 · 时间"，不丢失调度信息。
+// 其他类型（daily/interval/silence/manual）走 workflowTriggerSummary。
+export function scheduledTaskDisplay(row){
+  if(!row)return{trigger:'',status:''}
+  if(row.source==='legacy'&&row.legacy&&!row.legacy.intervalMinutes&&row.legacy.recurrence==='once'){
+    const at=Date.parse(row.legacy.runAt)
+    if(Number.isFinite(at)){
+      const time=new Date(at).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})
+      return{trigger:'定时一次 · '+time,status:row.legacy.status}
+    }
+  }
+  return{trigger:workflowTriggerSummary(row.trigger),status:row.source==='legacy'?(row.legacy?.status||''):(row.enabled?'scheduled':'paused')}
+}

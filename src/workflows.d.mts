@@ -24,3 +24,6 @@ export function workflowStepsSummary(steps:WorkflowStep[]):string
 export function runWorkflow(options:WorkflowEnvironment&{id:string;execute:WorkflowExecute;manual?:boolean;now?:number;storage?:Storage}):Promise<WorkflowResult>
 export function tickWorkflows(options:{execute:WorkflowExecute;environment:(assistantId:string)=>WorkflowEnvironment|null;storage?:Storage;now?:number}):Promise<Array<WorkflowResult&{id:string}>>
 export function projectScheduledTask(row:unknown,timeZone?:string):LegacyWorkflow|null
+export type UnifiedTask=Workflow&{source:'workflow'|'legacy';legacy?:LegacyWorkflow['legacy']&{createdBy:string;temporary:boolean;executionMode:'reminder'|'agent'}}
+export function unifiedScheduledTasks(workflows:Workflow[],legacyTasks:unknown[],timeZone?:string,assistantId?:string):UnifiedTask[]
+export function scheduledTaskDisplay(row:UnifiedTask|null):{trigger:string;status:string}

@@ -10,7 +10,7 @@ import {createMemoryRecord,fetchAutoOrganize,runAutoOrganize} from './memoryGove
 import {WorkflowPanel} from './WorkflowPanel'
 import {LegacyWorkflowPanel,type LegacyTask} from './LegacyWorkflowPanel'
 import {acknowledgeWorkflowDelivery,enqueueWorkflowDelivery,pendingWorkflowDeliveries,recordWorkflowBackground} from './workflowDelivery'
-import {deleteWorkflow,projectScheduledTask,readWorkflows,runWorkflow,saveWorkflow,tickWorkflows,WORKFLOW_EVENT,WORKFLOW_STORAGE_KEY,type WorkflowExecute} from './workflows.mjs'
+import {deleteWorkflow,projectScheduledTask,readWorkflows,runWorkflow,saveWorkflow,tickWorkflows,unifiedScheduledTasks,scheduledTaskDisplay,workflowStepsSummary,WORKFLOW_EVENT,WORKFLOW_STORAGE_KEY,type WorkflowExecute} from './workflows.mjs'
 import {isGomokuTitle} from './phoneWidgets/gomoku.mjs'
 import { isValidElement } from 'react'
 import {albumChatContext,handleWidgetRequest,widgetStorageKey} from './widgetContext.mjs'
@@ -2156,11 +2156,22 @@ export default function App() {
                 setWorldEntries(old=>old.map(e=>e.id===existing.id?{...e,...patch,updatedAt:new Date().toISOString()}:e));resultContent=JSON.stringify({ok:true,person:target,id:existing.id,message:'世界书条目已更新。'})
               }
             }else if(scheduledTaskTool){
-            // 定时任务/工作流走服务端；创建用 workflows/manage（写入 created_by=当前助手），查询用 /api/tasks。
+            // 定时任务/工作流统一查询：合并新版工作流(localStorage)与旧定时任务(/api/tasks)，
+            // 让 AI 能看到设置页创建的工作流，设置页也能看到 AI 创建的旧任务。两套存储不改、不迁移。
             if(call.function.name==='scheduled_task_list'){
               const r=await apiFetch('/api/tasks?person='+encodeURIComponent(target),{credentials:'include'})
               const d=await r.json();if(!r.ok)throw new Error(d.error||'查询定时任务失败')
-              resultContent=JSON.stringify({person:target,tasks:(d.tasks||[]).map((t:any)=>({id:t.id,title:t.title,prompt:t.prompt,runAt:t.run_at,recurrence:Number(t.interval_minutes)===120?'every2h':t.recurrence,intervalMinutes:Number(t.interval_minutes)||0,status:t.status,createdBy:t.created_by,temporary:!!t.temporary}))})
+              const unified=unifiedScheduledTasks(readWorkflows(),d.tasks||[],undefined,target)
+              resultContent=JSON.stringify({person:target,tasks:unified.map((row:any)=>{
+                const display=scheduledTaskDisplay(row)
+                if(row.source==='legacy'&&row.legacy){
+                  const t=row.legacy
+                  return{id:row.id,title:row.name,prompt:row.steps[0]?.text||'',runAt:t.runAt,recurrence:t.intervalMinutes===120?'every2h':t.recurrence,intervalMinutes:t.intervalMinutes,status:t.status,createdBy:t.createdBy,temporary:t.temporary,source:'legacy',trigger:display.trigger}
+                }
+                // 新版工作流投影成 AI 能理解的格式；trigger 描述让 AI 理解触发方式
+                const step=row.steps[0]
+                return{id:row.id,title:row.name,prompt:step?.text||step?.prompt||workflowStepsSummary(row.steps),runAt:null,recurrence:row.trigger.type==='interval'?'every2h':row.trigger.type==='daily'?'daily':'once',intervalMinutes:row.trigger.type==='interval'&&row.trigger.unit==='minutes'?row.trigger.amount:0,status:row.enabled?'scheduled':'paused',createdBy:'',temporary:false,source:'workflow',trigger:display.trigger}
+              })})
             }else if(call.function.name==='scheduled_task_create'){
               const r=await apiFetch('/api/workflows/manage',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person:target,action:'create',title:args.title,prompt:args.prompt,runAt:args.runAt,recurrence:args.recurrence==='every2h'?'daily':args.recurrence||'once',intervalMinutes:args.recurrence==='every2h'?120:(args.intervalMinutes||0),temporary:args.temporary!==false,conversationId:toolConversationId,executionMode:args.executionMode})})
               const d=await r.json();if(!r.ok)throw new Error(d.error||'创建定时任务失败')
