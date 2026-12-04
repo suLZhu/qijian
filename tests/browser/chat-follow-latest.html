@@ -18,7 +18,7 @@ function Demo(){
  update=change;setDraft=draftChange
  return React.createElement(AppLayout,{
   assistants:[{id:'a',name:'助手'}],person:'a',conversations:{a:[{id:'first',title:'第一个会话',messages},{id:'second',title:'另一个会话',messages:two}]},activeIds:{a:'first'},
-  draft,onDraftChange:draftChange,onSend:async text=>{change(old=>[...old,item(80,text)]);draftChange('');return 'ok'}
+  draft,onDraftChange:draftChange,onSend:async text=>{change(old=>[...old,item(old.some(row=>row.id==='m80')?84:80,text)]);draftChange('');return 'ok'}
  })
 }
 try{
@@ -70,6 +70,12 @@ try{
  await until(()=>q('.qj-emoji-tray'),'翻历史时表情面板未打开')
  assert(Math.abs(main().scrollTop-left)<=2,'翻历史时打开表情抢走位置')
  await tap('[aria-label="关闭表情"]')
+ setDraft('阅读历史时主动发出的消息')
+ await until(()=>q('.qj-compose-input').value==='阅读历史时主动发出的消息','未能输入测试草稿')
+ await tap('[aria-label="发送"]')
+ await until(()=>latest().textContent.includes('主动发出的消息')&&gap()<=2&&!q('.qj-latest-row'),'主动发送没有优先回到最新')
+ main().scrollTop=230
+ await until(()=>q('.qj-latest-row button'),'主动上翻没有重新进入阅读模式')
  await tap('.qj-latest-row button')
  await until(()=>gap()<=2&&!q('.qj-latest-row'),'回到最新没有恢复跟随')
  main().scrollTop=0

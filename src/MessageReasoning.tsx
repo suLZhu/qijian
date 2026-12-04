@@ -6,18 +6,15 @@ import './MessageReasoning.css'
 type Props={
   source:string
   onTranslate?:(text:string)=>Promise<string>
-  onInspect:(element:HTMLElement)=>void
 }
 
-export function MessageReasoning({source,onTranslate,onInspect}:Props){
-  const header=useRef<HTMLElement>(null)
+export function MessageReasoning({source,onTranslate}:Props){
   const translating=useRef(false)
   const [busy,setBusy]=useState(false)
   const [translation,setTranslation]=useState<{source:string;text:string;error?:boolean}>()
   const result=translation?.source===source?translation:undefined
   async function translate(){
     if(!onTranslate||translating.current)return
-    if(header.current)onInspect(header.current)
     translating.current=true
     setBusy(true)
     setTranslation(undefined)
@@ -31,7 +28,7 @@ export function MessageReasoning({source,onTranslate,onInspect}:Props){
     }
   }
   return <details className="reasoning qj-model-reasoning">
-    <summary ref={header} onClick={event=>onInspect(event.currentTarget)}>
+    <summary>
       <IconChevronRight size={12} className="qj-reasoning-chevron"/>思考过程
     </summary>
     {onTranslate&&<div className="qj-reasoning-tools">

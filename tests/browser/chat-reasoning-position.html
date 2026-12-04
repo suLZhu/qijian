@@ -28,12 +28,14 @@ try{
  ;(await until(()=>q('.qj-home-chat-entry'),'不能进入聊天')).click()
  await until(()=>q('.qj-model-reasoning')&&gap()<2,'初次进入聊天没有跟到底部')
  const reasoning=q('.qj-model-reasoning'),summary=reasoning.querySelector('summary')
- const initial=top(summary), initialHeight=frame().clientHeight
+ const initialHeight=frame().clientHeight
  check(getComputedStyle(summary).listStyleType==='none'&&summary.querySelector('.qj-reasoning-chevron').style.maskImage.includes('chevron-right.png'),'思考标题仍用原生三角')
  summary.click()
- await until(()=>reasoning.open&&q('.qj-latest-row button'),'打开长思考没有切到阅读模式')
- await wait(120)
- check(Math.abs(top(summary)-initial)<=2&&frame().clientHeight===initialHeight&&gap()>200,'打开思考过程导致滚动跳位或按钮挤压视口')
+ await until(()=>reasoning.open&&gap()<2,'在底部打开思考后没有优先跟随最新')
+ check(!q('.qj-latest-row')&&frame().clientHeight===initialHeight,'展开思考误进阅读历史模式或挤压视口')
+ frame().scrollTop+=top(summary)-top(frame())-75
+ await until(()=>q('.qj-latest-row button'),'主动上翻不能进入阅读模式')
+ const initial=top(summary)
  const body=q('.qj-reasoning-body'),bodyStyle=getComputedStyle(body)
  check(bodyStyle.borderLeftStyle==='solid'&&bodyStyle.borderLeftWidth==='1px'&&bodyStyle.color!==getComputedStyle(reasoning.nextElementSibling).color,'思考正文缺灰色侧线或未区分正文颜色')
  const translate=q('.qj-reasoning-translate')

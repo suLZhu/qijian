@@ -430,17 +430,20 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       return conversations.map(c=>({assistantId:owner,conversationId:c.id,messages:tokensOpen&&c.id===activeConversation?.id?actualMessages:c.messages}))
     })
   ):[]
+  const visibleChatScope=useRef('')
+  visibleChatScope.current=view==='chat'?scope:''
   const submit = async () => {
     const text=draft.trim()
     if((!text&&!attachments.length)||readingFiles||!props.onSend)return
-    let consumed=false
-    const consumeAttachments=()=>{
-      if(consumed||!attachments.length)return
-      consumed=true
-      setAttachments(old=>old.filter(attachment=>!attachments.includes(attachment)))
+    let accepted=false
+    const onAccepted=()=>{
+      if(accepted)return
+      accepted=true
+      if(attachments.length)setAttachments(old=>old.filter(attachment=>!attachments.includes(attachment)))
+      if(visibleChatScope.current===scope)jumpToLatest()
     }
-    const result=await props.onSend(text,attachments,consumeAttachments)
-    if(result==='ok')consumeAttachments()
+    const result=await props.onSend(text,attachments,onAccepted)
+    if(result==='ok')onAccepted()
   }
   const mainRef = useRef<HTMLElement>(null)
   const chatRef = useRef<HTMLDivElement>(null)
@@ -460,19 +463,17 @@ export default function AppLayout(props:AppLayoutProps = {}) {
 
   const historyStart = Math.max(0, actualMessages.length - historyLimit)
 
-  function rememberReadingPosition(main:HTMLElement,preferred?:HTMLElement){
+  function rememberReadingPosition(main:HTMLElement){
     const frame=main.getBoundingClientRect()
-    const edge=preferred?.getBoundingClientRect()
-    const element=preferred&&edge&&edge.top<frame.bottom&&edge.bottom>frame.top?preferred:
-      Array.from(main.querySelectorAll<HTMLElement>('.qj-message')).find(row=>row.getBoundingClientRect().bottom>frame.top)
+    const element=Array.from(main.querySelectorAll<HTMLElement>('.qj-message')).find(row=>row.getBoundingClientRect().bottom>frame.top)
     readingAnchor.current=element?{element,offset:element.getBoundingClientRect().top-frame.top}:null
   }
 
-  function pauseChatFollow(element?:HTMLElement){
+  function pauseChatFollow(){
     const main=mainRef.current
     if(!main)return
     followLatest.current=false
-    rememberReadingPosition(main,element)
+    rememberReadingPosition(main)
     setReadingHistory(current=>current?.scope===scope?current:{scope,count:actualMessages.length})
   }
 
@@ -526,6 +527,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     const main=mainRef.current,content=chatRef.current
     if(view!=='chat'||!main||!content)return
     jumpToLatest()
+    // Layout changes never switch modes: the default is to follow the latest.
     // Resize changes can come from streamed text, unfolded reasoning, media
     // decoding, or the composer and native keyboard resizing the viewport.
     const observer=new ResizeObserver(()=>settleChatLayout(main))
@@ -718,7 +720,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
               aria-label={'选择第 '+(historyStart+i+1)+' 条消息'} onChange={()=>toggleSelected(m.id!)}/></label>}{m.role!=='user'&&display.assistantAvatar&&<span className="qj-avatar">{avatar(person)}</span>}<div className="qj-message-content">{(display.time || (m.role === 'user' ? display.userName : display.assistantName)) && <div className="qj-message-meta">
           {m.role==='user' ? (display.userName && (props.userName||'我')) : (display.assistantName && displayName(person))} {display.time && formatMessageTime(m)}
         </div>}{m.role==='assistant'?(m.content||m.reasoning||hasVoice||!m.attachments?.length)?<div className={'qj-ai-bubble'+(voiceOnly?' qj-voice-only':'')}>{showReasoning&&m.reasoning&&<MessageReasoning key={scope+m.id} source={m.reasoning}
-          onTranslate={m.id?props.onTranslateReasoning:undefined} onInspect={pauseChatFollow}/>}{m.taskRunId&&<details className="reasoning"><summary>定时任务</summary><div className="reasoning-body">{m.taskDetails||m.contextNote||'定时任务'}</div></details>}{text&&<RichText text={text} previewHtml/>}
+          onTranslate={m.id?props.onTranslateReasoning:undefined}/>}{m.taskRunId&&<details className="reasoning"><summary>定时任务</summary><div className="reasoning-body">{m.taskDetails||m.contextNote||'定时任务'}</div></details>}{text&&<RichText text={text} previewHtml/>}
           {hasVoice&&<div className="qj-bubble-voices">{voiceBars}</div>}
         </div>:null:hasVoice?<div className={'qj-ai-bubble qj-user-voice-bubble'+(voiceOnly?' qj-voice-only':'')}>
           {m.content&&<p className="qj-user-voice-text">{m.content}</p>}<div className="qj-bubble-voices">{voiceBars}</div>
