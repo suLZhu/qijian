@@ -45,13 +45,11 @@ jobs:
           npm ci --no-audit --no-fund --prefer-offline --fetch-retries=3 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
           npm ls --depth=0
       - name: Validate checked-in unified Lucide PNG icons
-        run: |
-          node tests/icon-system-guard.mjs
-          node --test tests/compose-tools.test.mjs
+        run: node tests/icon-system-guard.mjs
+      - name: Run full unit test suite
+        run: npm test
       - name: Type-check and build web assets
         run: npm run build
-      - name: Run vision, backup and time regression tests
-        run: node --test tests/vision-attachments.test.mjs tests/backups.test.mjs tests/time-context.test.mjs
       - name: Chromium startup smoke test
         run: |
           npm install --no-save --no-audit --no-fund --prefer-offline --fetch-retries=3 puppeteer-core
