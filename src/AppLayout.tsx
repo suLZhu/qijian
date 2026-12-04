@@ -26,7 +26,7 @@ import './ChatStationery.css'
 import './ChatQuickPanels.css'
 import './SettingsForm.css'
 import { IconBook, IconMore, IconPlug, IconBack, IconChevronRight, IconArrowBottom, IconClose, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconCheck, IconRefresh, IconVolume, IconShare, IconSwitch, IconPin, IconPinOff, IconArchive } from './icons'
-import { settingGroups, settingTabs, assistantSettingTabs, type SettingsSection } from './layout/sections'
+import { settingGroups, settingTabs, assistantSettingTabs, settingsDirectoryLabels, type SettingsSection } from './layout/sections'
 import { confirmDialog } from './uiDialog'
 import './WorkflowToolbar.css'
 import { pushBackHandler, handleBack } from './backStack.mjs'
@@ -870,10 +870,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
 
           {settingGroups.map((group,index)=><section className="qj-settings-group" key={group.title}>
             <h3>{group.title}<span className="qj-settings-folio" aria-hidden="true">{String(index+1).padStart(2,'0')}</span></h3>
-            <div className="qj-row-group">{group.items.map(([name,desc])=>{
+            <div className="qj-row-group">{group.items.map(([name])=>{
               const Icon=settingsIcons[name]
               return <button key={name} className="qj-row" onClick={()=>openSection(name)}>
-                <Icon size={17} className="qj-settings-row-icon"/><span>{name}</span><small>{desc}</small><i aria-hidden="true"><IconChevronRight size={14}/></i>
+                <Icon size={17} className="qj-settings-row-icon"/><span>{settingsDirectoryLabels[name]??name}</span><i aria-hidden="true"><IconChevronRight size={14}/></i>
               </button>
             })}</div>
           </section>)}

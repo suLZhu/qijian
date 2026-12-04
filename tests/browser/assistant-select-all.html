@@ -9,7 +9,7 @@ function Demo(){return React.createElement(AppLayout,{assistants:people.map(id=>
 try{
  const root=createRoot(q('#app'));root.render(React.createElement(Demo));await wait(200)
  q('[aria-label="主要导航"] button:last-child').click();await wait(80)
- for(const [section,tab] of [['模型功能','听觉'],['世界书与 MCP','SKILL'],['外观与主题','助手主题'],['记忆管理','记忆管理'],['诊断与维护','工具看板'],['AI 用量账本','AI 用量账本']]){
+ for(const [section,tab] of [['模型功能','听觉'],['世界书与 MCP','SKILL'],['外观','助手主题'],['记忆管理','记忆管理'],['诊断','工具看板'],['AI 用量','AI 用量账本']]){
   find('.qj-row span',section).click();await wait(120)
   const tabButton=find('.qj-settings-tabs button',tab)
   if(tabButton){tabButton.click();await wait(100)}

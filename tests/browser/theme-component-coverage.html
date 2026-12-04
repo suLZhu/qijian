@@ -15,8 +15,8 @@ try{
  root.render(React.createElement(App))
  await until(()=>q('[aria-label="主要导航"] button:last-child'),'主页未打开')
  q('[aria-label="主要导航"] button:last-child').click()
- await until(()=>find('.qj-row span','外观与主题'),'设置未打开')
- find('.qj-row span','外观与主题').click()
+ await until(()=>find('.qj-row span','外观'),'设置未打开')
+ find('.qj-row span','外观').click()
  await until(()=>q('.theme-pack-import'),'外观未打开')
  const action='.theme-reset', importer='.theme-pack-import'
  const baseline=cs(importer).borderRadius
@@ -53,8 +53,8 @@ try{
  q('.ui-dialog-cancel').click()
  check(await dialog===false,'取消后业务回调异常')
  q('.qj-topbar [aria-label=返回]').click()
- await until(()=>find('.qj-row span','聊天与消息'),'未回到设置列表')
- find('.qj-row span','聊天与消息').click()
+ await until(()=>find('.qj-row span','聊天'),'未回到设置列表')
+ find('.qj-row span','聊天').click()
  await until(()=>q('input[aria-label="聊天字号"]'),'聊天字号没有共用滑条')
  const chatRange='input[aria-label="聊天字号"]'
  check(cs(chatRange).getPropertyValue('--qj-range-size').trim()==='14px','聊天字号没有继承主题')
@@ -83,8 +83,8 @@ try{
  q('[aria-label="打开侧边栏"]').click()
  await until(()=>q('.qj-drawer-settings'),'侧栏设置入口未出现')
  q('.qj-drawer-settings').click()
- await until(()=>find('.qj-row span','外观与主题'),'返回后未看到外观入口')
- find('.qj-row span','外观与主题').click()
+ await until(()=>find('.qj-row span','外观'),'返回后未看到外观入口')
+ find('.qj-row span','外观').click()
  await until(()=>q('.theme-pack-reset'),'取消美化包入口丢失')
  q('.theme-pack-reset').click()
  await until(()=>cs(importer).borderRadius===baseline&&cs(importer).clipPath==='none','取消美化包后残留圆角或裁切')

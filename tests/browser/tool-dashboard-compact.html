@@ -17,7 +17,7 @@ try {
  const root=createRoot(get('#app'))
  root.render(React.createElement(App))
  await click(()=>get('[aria-label="主要导航"]')?.lastElementChild,'未加载主页')
- await click(()=>byText('.qj-row span','诊断与维护'),'未加载诊断与维护')
+ await click(()=>byText('.qj-row span','诊断'),'未加载诊断与维护')
  await click(()=>byText('.qj-settings-tabs button','工具看板'),'未找到工具看板')
  const dashboard=await eventually(()=>get('.tool-dashboard'),'工具看板未出现')
  if(dashboard.textContent.includes('记忆治理')||get('.tool-dash-memory',dashboard))throw Error('看板仍重复挂载记忆治理')

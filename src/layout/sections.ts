@@ -23,6 +23,16 @@ export const settingItems = [
 
 export type SettingsSection = (typeof settingItems)[number][0]
 
+/** 只覆盖一级目录显示名；路由、子页标题与入口元数据保持不变。 */
+export const settingsDirectoryLabels: Partial<Record<SettingsSection,string>> = {
+  '外观与主题':'外观',
+  '聊天与消息':'聊天',
+  'AI 用量账本':'AI 用量',
+  '安卓原生设置':'安卓',
+  '诊断与维护':'诊断',
+  '关于栖间':'关于',
+}
+
 /** 二级页面和需要独立选择助手的功能统一登记。 */
 export const settingTabs: Record<string, readonly string[]> = {
   '外观与主题':['全局主题','助手主题'],

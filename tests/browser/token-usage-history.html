@@ -38,7 +38,7 @@ try{
  await click('[aria-label="关闭 Token 明细"]')
  await click('[aria-label="打开侧边栏"]')
  await click('.qj-drawer-settings')
- ;(await until(()=>all('.qj-row').find(e=>e.textContent.includes('诊断与维护')),'诊断入口未出现')).click()
+ ;(await until(()=>all('.qj-row').find(e=>e.textContent.includes('诊断')),'诊断入口未出现')).click()
  ;(await until(()=>all('[role="tab"]').find(e=>e.textContent==='Token 用量'),'缺少单独的 Token 用量标签')).click()
  await until(()=>all('.qj-token-history-page .qj-token-record').length===30,'历史没有独立分页展示')
  await click('.qj-token-history-more')

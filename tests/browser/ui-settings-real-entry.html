@@ -30,7 +30,8 @@ try {
  q('[aria-label="主要导航"]').lastElementChild.click();await wait(200);
  const paper=q('.qj-preview[data-settings-surface="index"]')
  const rows=[...paper.querySelectorAll('.qj-row')]
- if(rows.length!==13||paper.querySelectorAll('.qj-settings-group').length!==4||rows.some(row=>!row.querySelector('.qj-settings-row-icon')||!row.querySelector('small')||row.getBoundingClientRect().height<40))throw Error('设置目录丢失入口、说明、图标或点击热区')
+ if(rows.length!==13||paper.querySelectorAll('.qj-settings-group').length!==4||rows.some(row=>!row.querySelector('.qj-settings-row-icon')||row.querySelector('small')||row.getBoundingClientRect().height<40))throw Error('设置目录入口、隐藏说明、图标或点击热区不正确')
+ if(!['外观','聊天','AI 用量','诊断','关于'].every(label=>rows.some(row=>row.textContent.trim()===label)))throw Error('一级设置短标题不正确')
  if(getComputedStyle(paper).backgroundColor!=='rgb(251, 250, 248)'||getComputedStyle(paper.querySelector('.qj-topbar'),'::after').backgroundImage==='none')throw Error('设置目录纸底或纸角未生效')
  if(paper.querySelector('[aria-label="打开侧边栏"],[aria-label="切换助手"]'))throw Error('设置目录多出侧边栏或助手切换')
  find('.qj-row span','模型功能').click();await wait(200);
@@ -46,8 +47,8 @@ try {
  assertCheck(q('.world-switch-row input[type=checkbox]'),'世界书');
  const editorBack=find('button','返回');if(editorBack){editorBack.click();await wait(100)}
  q('.qj-topbar [aria-label=返回]').click();await wait(200);
- if(!find('.qj-row span','聊天与消息')) {q('.qj-topbar [aria-label=返回]')?.click();await wait(200)}
- const chat=find('.qj-row span','聊天与消息');if(!chat)throw Error('未回到设置列表');chat.click();await wait(200);
+ if(!find('.qj-row span','聊天')) {q('.qj-topbar [aria-label=返回]')?.click();await wait(200)}
+ const chat=find('.qj-row span','聊天');if(!chat)throw Error('未回到设置列表');chat.click();await wait(200);
  const display=find('.qj-settings-tabs button','聊天展示');if(display){display.click();await wait(250)}
  const displayChecks=[...document.querySelectorAll('.chat-display-option input[type=checkbox]')];
  if(!displayChecks.length)throw Error('聊天展示勾选项缺失')
