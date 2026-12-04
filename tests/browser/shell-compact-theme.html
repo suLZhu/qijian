@@ -24,12 +24,14 @@ try{
   const assistantStyle={...themeStyle({...DEFAULT_THEME,theme:'night',scale:125}),
     '--bg-surface':'#232b47','--bg-page':'#181d2d','--text-primary':'#fffefd','--border-color':'#54607b',
     '--radius-control':'11px','--bubble-me-bg':'#36435d','--ui-section-gap':'7px'}
-  let edited=''
+  let edited='',opened=''
+  const secondChats=Array.from({length:24},(_,i)=>({id:'other-'+i,title:'助手二号会话 '+i,messages:[]}))
   root.render(React.createElement(AppLayout,{
     appearanceStyle:globalStyle,assistantAppearanceStyle:assistantStyle,person:'one',assistants:people,
-    conversations:{one:[{id:'chat',title:'需要编辑的测试会话',messages:[{id:'m1',role:'user',content:huge}]}]},
+    conversations:{one:[{id:'chat',title:'需要编辑的测试会话',messages:[{id:'m1',role:'user',content:huge}]}],two:secondChats},
     activeIds:{one:'chat'},
     draft:'测试',chatError:'请稍后重试',
+    onConversationChange:(id,owner)=>{opened=owner+':'+id},
     onCreateConversation:()=>Promise.resolve(),onRenameConversation:(_,name)=>{edited=name},
     onSendVoice:async()=>true,renderModelPicker:()=>null,
     modelLabel:'很长的模型显示名称 '+huge,
@@ -45,8 +47,23 @@ try{
   const screen=R(shell), panel=R(drawer)
   T(panel.width>=(screen.width*0.5-1)&&panel.right<=screen.right-42,'侧栏不再为关闭遮罩保留空间')
   T(R(q('.qj-drawer-assistant-name')).width>=40,'侧栏助手名显示空间过小')
+  const [first,second]=drawer.querySelectorAll('.qj-drawer-group')
+  const firstList=first.querySelector('.qj-conversation-list'), secondList=second.querySelector('.qj-conversation-list')
+  const footer=q('.qj-drawer-footer')
+  T(Math.abs(R(first).height-R(second).height)<=1,'两位助手可用高度没有等分')
+  T(R(first).bottom===R(second).top&&R(second).bottom<=R(footer).top,'分组边界或底部设置位置错误')
+  T(css(second,'borderTopStyle')==='none','助手分组不应添加示意线')
+  T(!firstList.hidden&&!secondList.hidden&&R(secondList.querySelector('.qj-drawer-conv')).height>0,'非当前助手未直接展开')
+  T(R(firstList).top===R(first.querySelector('.qj-drawer-group-head')).bottom&&R(secondList).top===R(second.querySelector('.qj-drawer-group-head')).bottom,'会话列表未紧接助手名下方')
+  secondList.scrollTop=secondList.scrollHeight
+  T(secondList.scrollTop>0&&firstList.scrollTop===0,'长列表不能独立滚动')
+  const lastMore=getButton('会话操作 助手二号会话 23')
+  lastMore.click()
+  const secondMenu=await until(()=>second.querySelector('.qj-conversation-menu'),'第二组会话操作未打开')
+  await until(()=>R(secondMenu).bottom<=R(secondList).bottom+1,'第二分组末尾菜单被裁切')
+  T(R(footer).top>=R(second).bottom,'列表滚动挤走了设置入口')
   getButton('会话操作 需要编辑的测试会话').click()
-  const fixtureRename=await until(()=>byText('.qj-conversation-menu button','重命名'),'没有重命名入口')
+  const fixtureRename=await until(()=>byText('.qj-drawer-group:first-child .qj-conversation-menu button','重命名'),'没有重命名入口')
   fixtureRename.click()
   const input=await until(()=>q('.qj-conversation-rename input'),'没有内联会话名称')
   T(R(input).width>=120,'窄屏会话名称输入被并排按钮挤压')
@@ -75,6 +92,8 @@ try{
   T(parseFloat(css(q('.qj-chat-error'),'paddingBottom'))>=26,'最下方聊天提示未避让系统手势区')
   getButton('打开侧边栏').click()
   T(css(await until(()=>q('.qj-drawer'),'聊天侧栏未打开'),'backgroundColor')==='rgb(240, 229, 210)','助手聊天色不应串入全局侧栏')
+  byText('.qj-drawer-group:nth-child(2) .qj-drawer-conv-title','助手二号会话 0').click()
+  await until(()=>opened==='two:other-0'&&!q('.qj-drawer'),'未直接进入第二位助手的对应会话')
   q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{root.unmount()}

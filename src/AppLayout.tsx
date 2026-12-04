@@ -6,7 +6,7 @@ import { TokenUsageDetails } from './TokenUsageDetails'
 import { tokenLabels, type TurnTokens } from './chatTurnTokens'
 import { ChatDisplaySettings, useChatDisplay } from './ChatDisplay'
 import { formatMessageTime, saveChatDisplay } from './chatDisplayPrefs.mjs'
-import { Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react'
 import { apiFetch, assetUrl } from './apiBase.mjs'
 import { RichText } from './RichText'
 import { cleanupMessageText } from './messageCleanup.mjs'
@@ -191,9 +191,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [clock,setClock]=useState(()=>new Date())
   useEffect(()=>{const timer=window.setInterval(()=>setClock(new Date()),15000);return()=>window.clearInterval(timer)},[])
   const [drawer, setDrawer] = useState(false)
-  const [drawerGroups,setDrawerGroups]=useState<Record<string,boolean>>({})
   const [drawerPins,setDrawerPins]=useState(readDrawerPins)
-  const drawerGroupId=useId()
   const drawerPanel=useRef<HTMLElement>(null)
   const drawerOpener=useRef<HTMLButtonElement>(null)
   function closeDrawer(restoreFocus=false){
@@ -235,9 +233,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     const scroller=drawerPanel.current?.querySelector('.qj-drawer-groups')
     const activeMenu=Array.from(scroller?.querySelectorAll('[data-qj-conversation-menu]')||[])
       .find(group=>group.getAttribute('data-qj-conversation-menu')===conversationMenu)?.querySelector('.qj-conversation-menu')
-    if(scroller&&activeMenu){
-      const below=activeMenu.getBoundingClientRect().bottom-scroller.getBoundingClientRect().bottom
-      if(below>0)scroller.scrollTop+=below
+    if(activeMenu){
+      const viewport=activeMenu.closest('.qj-drawer-groups.split .qj-conversation-list')||scroller
+      if(viewport){
+        const bounds=viewport.getBoundingClientRect()
+        const menu=activeMenu.getBoundingClientRect()
+        if(menu.bottom>bounds.bottom)viewport.scrollTop+=menu.bottom-bounds.bottom
+      }
     }
     return ()=>document.removeEventListener('pointerdown',outside)
   },[drawer,conversationMenu])
@@ -763,24 +765,21 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     {drawer && <div className="qj-drawer-layer">
       <button type="button" className="qj-scrim" tabIndex={-1} aria-label="关闭菜单" onClick={()=>closeDrawer(true)}/>
       <aside className="qj-drawer" ref={drawerPanel} role="dialog" aria-modal="true" aria-label="助手会话" tabIndex={-1}>
-        <div className="qj-drawer-groups">
-          {people.map((p,index)=>{
-            const expanded=drawerGroups[p]??p===person
+        <div className={'qj-drawer-groups'+(people.length===2?' split':'')}>
+          {people.map(p=>{
             const items=data.conversations[p]||[]
             const pins=drawerPins[p]||[]
             const live=liveConversations(items,pins)
             const archived=items.filter(item=>item.archived)
-            const groupId=drawerGroupId+'-'+index
             return <section key={p} className={'qj-drawer-group'+(p===person?' selected':'')}>
               <div className="qj-drawer-group-head">
-                <button type="button" className="qj-drawer-assistant-toggle" aria-expanded={expanded} aria-controls={groupId}
-                  onClick={()=>{setDrawerGroups(old=>({...old,[p]:!expanded}));setConversationMenu(null);setRename(null)}}>
+                <h2 className="qj-drawer-assistant">
                   <span className="qj-drawer-avatar">{avatar(p)}</span><span className="qj-drawer-assistant-name">{displayName(p)}</span>
                   <small className="qj-drawer-count" aria-label={live.length+' 个聊天窗口'}>{live.length} 个</small>
-                </button>
+                </h2>
                 {props.onCreateConversation&&<button type="button" className="qj-drawer-create" aria-label={displayName(p)+'：新建会话'} title="新建会话" onClick={()=>createAssistantChat(p)}><IconPlus size={15}/></button>}
               </div>
-              <div className="qj-conversation-list" id={groupId} hidden={!expanded}>
+              <div className="qj-conversation-list">
                 {live.length===0&&<p className="qj-drawer-empty">还没有会话</p>}
                 {live.map(({item,at})=>{
                   const key=drawerConversationKey(p,item.id)
