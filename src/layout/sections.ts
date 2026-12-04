@@ -26,9 +26,10 @@ export type SettingsSection = (typeof settingItems)[number][0]
 /** 只覆盖一级目录显示名；路由、子页标题与入口元数据保持不变。 */
 export const settingsDirectoryLabels: Partial<Record<SettingsSection,string>> = {
   '外观与主题':'外观',
-  '聊天与消息':'聊天',
+  '聊天与消息':'聊天展示',
   'AI 用量账本':'AI 用量',
-  '安卓原生设置':'安卓',
+  '安卓原生设置':'安卓权限',
+  '数据与连接':'备份与同步',
   '诊断与维护':'诊断',
   '关于栖间':'关于',
 }

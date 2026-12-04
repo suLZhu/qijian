@@ -61,7 +61,7 @@ try{
  await click(()=>q('.qj-bottom button:last-child'),'没进入设置')
  check(!capsule(),'设置首页出现助手切换')
  const open=async()=>{
-   await click(()=>text('.qj-row span','聊天'),'没有聊天与消息')
+   await click(()=>text('.qj-row span','聊天展示'),'没有聊天与消息')
    await click(()=>text('.qj-settings-tabs button','信息注入'),'没有信息注入')
    await until(form,'没有注入表单')
  }

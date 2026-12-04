@@ -872,7 +872,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             <h3>{group.title}<span className="qj-settings-folio" aria-hidden="true">{String(index+1).padStart(2,'0')}</span></h3>
             <div className="qj-row-group">{group.items.map(([name])=>{
               const Icon=settingsIcons[name]
-              return <button key={name} className="qj-row" onClick={()=>openSection(name)}>
+              return <button key={name} className="qj-row" data-settings-entry={name} onClick={()=>openSection(name)}>
                 <Icon size={17} className="qj-settings-row-icon"/><span>{settingsDirectoryLabels[name]??name}</span><i aria-hidden="true"><IconChevronRight size={14}/></i>
               </button>
             })}</div>

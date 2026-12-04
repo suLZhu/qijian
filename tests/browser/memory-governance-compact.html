@@ -199,7 +199,7 @@ try {
  await eventually(()=>row('手动新建')&&row('更新后的记忆')&&!row(otherTitle),'切回助手后没有恢复原记录')
  await click(()=>get('.qj-topbar [aria-label="返回"]'),'不能返回设置')
  await eventually(()=>byText('.qj-row span','记忆管理'),'返回后未恢复设置入口')
- await click(()=>byText('.qj-row span','聊天'),'其他设置导航异常')
+ await click(()=>byText('.qj-row span','聊天展示'),'其他设置导航异常')
  await eventually(()=>byText('.qj-settings-tabs button','聊天展示'),'相邻设置页未正常挂载')
  await click(()=>get('.qj-bottom button[data-destination="home"]'),'无法回主页')
  await click(()=>byText('.qj-home-chat-entry b','管理甲'),'无法回原助手聊天')

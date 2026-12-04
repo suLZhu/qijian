@@ -59,8 +59,9 @@ try{
  }
  const entries=[...new Set(list('.qj-row-group .qj-row > span:not([aria-hidden])').map(node=>node.textContent.trim()).filter(Boolean))]
  for(const label of entries){
-  find('.qj-row-group .qj-row > span:not([aria-hidden])',label).click()
-  await until(()=>q('.qj-top-title strong')?.textContent.includes(label),label+' 未进入')
+  const entry=find('.qj-row-group .qj-row > span:not([aria-hidden])',label).closest('button')
+  entry.click()
+  await until(()=>q('.qj-top-title strong')?.textContent.includes(entry.dataset.settingsEntry),label+' 未进入')
   const tabs=list('.qj-settings-tabs button').map(node=>node.textContent.trim())
   if(tabs.length){
    for(const tab of tabs){

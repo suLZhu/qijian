@@ -53,8 +53,8 @@ try{
  q('.ui-dialog-cancel').click()
  check(await dialog===false,'取消后业务回调异常')
  q('.qj-topbar [aria-label=返回]').click()
- await until(()=>find('.qj-row span','聊天'),'未回到设置列表')
- find('.qj-row span','聊天').click()
+ await until(()=>find('.qj-row span','聊天展示'),'未回到设置列表')
+ find('.qj-row span','聊天展示').click()
  await until(()=>q('input[aria-label="聊天字号"]'),'聊天字号没有共用滑条')
  const chatRange='input[aria-label="聊天字号"]'
  check(cs(chatRange).getPropertyValue('--qj-range-size').trim()==='14px','聊天字号没有继承主题')
