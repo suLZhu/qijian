@@ -19,6 +19,20 @@
   border:0;border-radius:var(--radius-control);background:var(--transparent);font-size:var(--type-title);line-height:1
 }
 .emoji-picker .emoji-picker-grid button:active{background:var(--bg-subtle)}
+/* Common emoji have a denser grid than the image and custom-text tiles. */
+.emoji-picker .emoji-picker-common{
+  --emoji-common-columns:13;
+  grid-template-columns:repeat(var(--emoji-common-columns),minmax(0,1fr));gap:var(--space-half) 0;
+}
+@media(max-width:22rem){
+  .emoji-picker .emoji-picker-common{--emoji-common-columns:12}
+}
+@media(max-width:19rem){
+  .emoji-picker .emoji-picker-common{--emoji-common-columns:11}
+}
+.emoji-picker .emoji-picker-common>button{
+  min-block-size:var(--space-6);padding:0;font-size:min(var(--type-title),var(--space-5));
+}
 .emoji-stickers img{display:block;inline-size:100%;aspect-ratio:1;object-fit:contain}
 .emoji-picker-actions{display:flex;flex-wrap:wrap;gap:var(--space-1);margin-block-start:var(--space-2)}
 .emoji-picker-actions input:not([hidden]){

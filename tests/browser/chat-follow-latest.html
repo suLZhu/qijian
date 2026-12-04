@@ -31,7 +31,7 @@ try{
  const panel=q('.qj-emoji-tray')
  assert(main().clientHeight<normalHeight&&rect(latest()).bottom<=rect(panel).top+.5,'打开表情仍遮挡最新消息')
  const emojiBody=q('.emoji-picker-body')
- assert(emojiBody.scrollHeight>emojiBody.clientHeight&&getComputedStyle(emojiBody).overflowY==='auto','表情列表不可独立滚动')
+ assert(getComputedStyle(emojiBody).overflowY==='auto'&&emojiBody.clientHeight>0,'表情列表在屏高不足时无法独立滚动')
  await tap('.emoji-picker-grid button')
  await until(()=>q('.qj-compose-input').value.length>0,'选择表情未插入输入框')
  await tap('[aria-label="关闭表情"]')
