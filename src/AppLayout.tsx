@@ -1,5 +1,6 @@
 import {CompanionCircle} from './CompanionCircle'
 import {WindowHome, windowMoment} from './WindowHome'
+import recordWindow from './assets/window-record.webp'
 import {useShellSwipe} from './useShellSwipe'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {ReservedAppLock, ReservedAutonomy, SettingsTools} from './SettingsControls'
@@ -197,6 +198,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const displayName = (id:string)=>data.assistants.find(a=>a.id===id)?.name || id
   const avatarSource=(id:string)=>(data.assistants.find(a=>a.id===id) as AssistantView|undefined)?.avatar
   const avatar=(id:string)=>{const src=avatarSource(id);return src?<img src={assetUrl(src)} alt=""/>:displayName(id).slice(0,1)}
+  // A view-only placeholder. Never write the illustration to the assistant profile.
+  const chatAvatar=person===LEGACY_ASSISTANTS[0].id&&!avatarSource(person)
+    ? <span className="qj-chat-avatar-fallback"><img src={recordWindow} alt=""/></span>
+    : avatar(person)
   const memorySpaceReturn=useRef<'home'|'phone'>('phone')
   const phoneReturn=useRef<'home'|'chat'>('home')
   const [phoneApp,setPhoneApp]=useState<OpenPhoneApp|null>(null)
@@ -693,7 +698,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view==='chat' ? <button ref={drawerOpener} className="qj-icon" aria-label="打开侧边栏" aria-expanded={drawer} onClick={() => {setConversationMenu(null);setRename(null);setDrawer(true)}}><IconMenu size={18}/></button> :
         view!=='home'&&<button className="qj-icon" aria-label="返回" onClick={() => { handleBack() }}><IconBack size={18}/></button>}
       {view==='chat'
-        ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{avatar(person)}</button><span className="qj-top-title qj-chat-title-line"><strong>{title}</strong>{props.showAssistantEmotion&&<AssistantEmotionBadge key={person} assistantId={person}/>}</span></div>
+        ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{chatAvatar}</button><span className="qj-top-title qj-chat-title-line"><strong>{title}</strong>{props.showAssistantEmotion&&<AssistantEmotionBadge key={person} assistantId={person}/>}</span></div>
         : view==='home'
           ? <div className="qj-home-heading"><h1>栖间</h1><time dateTime={clock.getFullYear()+'-'+String(clock.getMonth()+1).padStart(2,'0')+'-'+String(clock.getDate()).padStart(2,'0')}>{clock.toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'})} · {windowMoment(clock).label}</time></div>
           : <div className="qj-top-title"><strong>{title}</strong></div>}

@@ -172,6 +172,9 @@ html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(1
 .qj-topbar.qj-chat-topbar{position:relative;z-index:1;--qj-gutter:var(--space-2);--qj-header-row:var(--ui-row-height);gap:var(--space-1)}
 .qj-chat-identity{display:flex;align-items:center;gap:var(--space-2);flex:1;min-width:0}
 .qj-chat-identity .qj-avatar{inline-size:var(--qj-chat-icon);block-size:var(--qj-chat-icon)}
+/* Crop the built-in window art as a portrait without affecting user images. */
+.qj-chat-avatar-fallback{display:block;inline-size:100%;block-size:100%;overflow:hidden;border-radius:inherit}
+.qj-chat-avatar-fallback img{transform:scale(1.7);transform-origin:51% 86%}
 .qj-chat-identity .qj-chat-title-line{display:flex;flex-direction:row;align-items:baseline;gap:var(--space-1);min-width:0}
 .qj-chat-title-line>strong{flex:0 1 auto;min-inline-size:min(3em,75%);font-size:var(--type-title)}
 .qj-topbar .qj-switch-assistant{flex:none;font-size:var(--type-meta)}

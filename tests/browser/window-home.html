@@ -12,9 +12,10 @@ const wait=(ms=24)=>new Promise(r=>setTimeout(r,ms))
 const test=(ok,msg)=>{if(!ok)throw Error(msg)}
 async function until(f,msg){for(let i=0;i<120;i++){const result=f();if(result)return result;await wait()}throw Error(msg)}
 const sample='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><circle cx="100" cy="100" r="65" fill="#987b6c"/></svg>')
-const assistants=[{id:'a',name:'窗边甲',avatar:sample},{id:'b',name:'窗边乙'}]
+const personA='assistant-yanweixi'
+const assistants=[{id:personA,name:'窗边甲',avatar:sample},{id:'b',name:'窗边乙'}]
 const data={
- a:[{id:'a1',title:'甲正在聊',updatedAt:'2026-12-01T04:00Z',messages:[{role:'assistant',id:'a-incoming',content:'**要打开的来信**'}]},
+ [personA]:[{id:'a1',title:'甲正在聊',updatedAt:'2026-12-01T04:00Z',messages:[{role:'assistant',id:'a-incoming',content:'**要打开的来信**'}]},
     {id:'a-old',title:'不丢失的旧窗',archived:true,messages:[{role:'user',content:'旧窗的原消息'}]}],
  b:[{id:'b1',title:'乙的会话',messages:[{role:'user',id:'b-msg',content:'乙的聊天摘要'}]}],
 }
@@ -22,8 +23,8 @@ let opened=''
 const appearanceStyle=packCssVars(normalizeThemePack({name:'窗景主题',tokens:{surface:'#f6eee3','home-letter-paper':'#dfdace','home-silhouette':'#445566'}}))
 function Demo(){
  const [conversations,set]=useState(data)
- const [person,setPerson]=useState('a')
- const [ids,setIds]=useState({a:'a1',b:'b1'})
+ const [person,setPerson]=useState(personA)
+ const [ids,setIds]=useState({[personA]:'a1',b:'b1'})
  return React.createElement(AppLayout,{assistants,conversations,person,activeIds:ids,appearanceStyle,
   onPersonChange:setPerson,
   onConversationChange:(id,p)=>{opened=p+':'+id;setPerson(p);setIds({...ids,[p]:id})},
@@ -108,7 +109,8 @@ try{
  q('.qj-paper-close').click()
  await until(()=>!q('.qj-paper-dialog'),'便签关闭失败')
  letter.click()
- await until(()=>opened==='a:a1'&&q('.qj-chat'),'信笺未打开原会话')
+ await until(()=>opened===personA+':a1'&&q('.qj-chat'),'信笺未打开原会话')
+ test(q('.qj-chat-identity .qj-avatar img')?.getAttribute('src')===sample&&!q('.qj-chat-avatar-fallback'),'自定义头像未优先于唱片图')
  test(handleBack(),'聊天返回键失效')
  await until(()=>tab()==='home','回主页失败')
  test(!q('[aria-label="打开窗边甲的未读信笺"]'),'阅读后信笺仍标未读')
