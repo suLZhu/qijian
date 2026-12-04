@@ -29,7 +29,7 @@ import {SettingsInjection} from './SettingsInjection'
 import {loadChatInjection,type ChatInjectionPrefs} from './chatInjectionPrefs.mjs'
 const MediaSettings = lazy(() => import('./MediaSettings').then(module => ({ default: module.MediaSettings })))
 import { readWeatherContext } from './weatherContext.mjs'
-import { recordMediaUsage, type LedgerRound } from './usageLedger.mjs'
+import { recordMediaUsage, requestUsageSource, usageSite, type LedgerRound } from './usageLedger.mjs'
 import { estimateToolFollowup, estimateTurnTokens, type TurnTokens } from './chatTurnTokens'
 import { synthesizeConfiguredSpeech, generatedVoiceFile, readAssistantSpeechSettings } from './speechProtocol.mjs'
 import { DEFAULT_HEARING_PATH, recognizeAudio, type HearingConfig } from './hearingProtocol.mjs'
@@ -171,7 +171,7 @@ function alignCardNames(cards:Record<string,CharacterCard>|null|undefined, names
 }
 type Tool = '人物设置' | '世界书' | '记忆面板' | '工作流' | '自主生活' | 'MCP' | '模型设置' | 'SKILL 技能库' | '角色外观' | '工具调用看板' | '助手档案'
 type MessageAttachment = { name: string; type: string; size: number; preview?: string; dataUrl?: string; textContent?: string; assetId?: string; widgetId?: string; voiceTranscript?: string }
-type TokenUsage = { rounds?: LedgerRound[]; at?: string; model?: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; cacheReadTokens?: number; elapsedMs?: number; preflightMs?: number; firstTokenMs?: number; streamMs?: number; tokensPerSecond?: number }
+type TokenUsage = { rounds?: LedgerRound[]; ledgerRunId?: string; at?: string; model?: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; cacheReadTokens?: number; elapsedMs?: number; preflightMs?: number; firstTokenMs?: number; streamMs?: number; tokensPerSecond?: number }
 type ChatMessage = { turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number}; nonFactual?:boolean; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string }
 type Conversation = { archived?:boolean; id:string; title:string; messages:ChatMessage[]; updatedAt:string; summary?:string; summaryThroughId?:string; summaryThrough?:number; summaryAt?:string; summaryKind?:'excerpt' }
 
@@ -1433,7 +1433,7 @@ export default function App() {
     if(!source)throw Error('请先在「模型功能 → 听觉」配置该助手的语音识别。')
     const result=await recognizeAudio({...source,file,signal})
     signal?.throwIfAborted()
-    recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:source.config.model,vendorId:source.vendor.id,vendor:source.vendor.name,
+    recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:source.config.model,vendorId:source.vendor.id,vendor:source.vendor.name,site:usageSite(source.vendor.endpoint),
       subscription:false,promptTokens:result.usage?.prompt_tokens,completionTokens:result.usage?.completion_tokens})
     return result.text.trim().slice(0,2000)
   }
@@ -1963,16 +1963,11 @@ export default function App() {
           }else throw new Error(aggregate&&aggregateResult?'聚合线路未完成：'+aggregateResult:friendlyHttpError(response.status,detail))
         }
         if(routeMode&&!aggregate){const used=response.headers.get('X-Route-Used')||'';const usedLabel=(()=>{try{return decodeURIComponent(response.headers.get('X-Route-Label')||'')}catch{return ''}})();if(used)setLastRouteInfo('实际使用线路：'+(usedLabel||used))}
-        const usedRouteId = response.headers.get('X-Route-Used')
-        const route = usedRouteId ? routeConfig.find(r => r.routeId === usedRouteId) : undefined
-        const routeVendorId = route?.vendorId || routeState.routes.find(r => r.id === usedRouteId)?.vendorId
-        const roundUsage: LedgerRound = {
-          model: route?.model || activeModel.model,
-          vendorId: route ? routeVendorId || 'route:' + route.routeId : activeVendor?.id || '',
-          vendor: route ? vendors.find(v => v.id === routeVendorId)?.name || route.label : activeVendor?.name || '',
-          subscription: route ? route.source === 'subscription' : !!subscriptionProtocol,
-          promptTokens: 0, completionTokens: 0,
-        }
+        const roundUsage: LedgerRound = requestUsageSource(response.headers, {
+          routed:routeMode,routes:routeConfig,vendors,
+          direct:{model:activeModel.model,vendorId:activeModel.vendorId,vendor:activeVendor?.name||activeModel.vendor,
+            endpoint:activeChatUrl||activeModel.endpoint,subscription:!!subscriptionProtocol},
+        })
         const reportedRound:{promptTokens?:number;completionTokens?:number}={}
         if(turnTokens)reportedRounds.push(reportedRound)
         if(!response.body) throw new Error('当前浏览器未提供流式响应读取能力')
@@ -1985,7 +1980,7 @@ export default function App() {
           if(turnTokens)mergeStreamUsageSnapshot(reportedRound,chunk.usage)
           if(!usageRounds.includes(roundUsage))usageRounds.push(roundUsage)
           usageTotals=summarizeUsageRounds(usageRounds)
-          if(options.agent)reportLocalAgentUsage(options.agent.id,{...usageTotals,rounds:usageRounds.map(item=>({...item})),model:aggregate?logicalId:activeModel.model,at:new Date().toISOString()})
+          if(options.agent)reportLocalAgentUsage(options.agent.id,{...usageTotals,rounds:usageRounds.map(item=>({...item})),ledgerRunId:options.agent.id,model:roundUsage.model,at:new Date().toISOString()})
         }const delta=chunk.choices?.[0]?.delta;const thinkPiece=(delta as any)?.reasoning_content ?? (delta as any)?.reasoning;if(typeof thinkPiece==='string'&&thinkPiece){if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:'streaming'}))}thinking+=reasoningCleanup.push(thinkPiece);queueStreamPaint(answer,thinking)}const piece=delta?.content;if(typeof piece==='string'&&piece){if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:'streaming'}))}const cleanPiece=contentCleanup.push(piece);roundText+=cleanPiece;answer+=cleanPiece;{const _now=Date.now();if(_now-lastStreamLog>2000){lastStreamLog=_now;genDebug('stream_receiving',{person:target,conversationId:sendConversationId,messageId:assistantMessageId,len:answer.length})}queueStreamPaint(answer,thinking)}}for(const call of (delta?.tool_calls||[])){const idx=call.index??0;calls[idx]??={id:'',type:'function',function:{name:'',arguments:''}};if(call.id)calls[idx].id+=call.id;if(call.type)calls[idx].type=call.type;if(call.function?.name)calls[idx].function.name+=call.function.name;if(call.function?.arguments)calls[idx].function.arguments+=call.function.arguments}}catch{}}}
         // 本轮流结束：冲刷清洗器缓冲，把暂缓的尾部补回；未闭合的抑制块由 flush 丢弃，
         // 绝不把半截系统注入写进聊天记录或下一轮工具请求。
@@ -1993,6 +1988,8 @@ export default function App() {
         if(contentTail){roundText+=contentTail;answer+=contentTail;updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:visibleReply(answer)}:m),sendConversationId)}
         const reasoningTail=reasoningCleanup.flush()
         if(reasoningTail){thinking+=reasoningTail;updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,reasoning:thinking}:m),sendConversationId)}
+        // A completed request can still be counted if the gateway omits Token usage.
+        if(!usageRounds.includes(roundUsage))usageRounds.push(roundUsage)
         const toolCalls=Object.keys(calls).map(k=>calls[Number(k)]).filter(c=>c.id&&c.function.name)
         if(!toolCalls.length){finished=true;break}
         const allowedTools = new Set(openAITools.map(tool => tool.function.name))
@@ -2076,7 +2073,7 @@ export default function App() {
                 updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:'',attachments:[...(m.attachments||[]),attachment]}:m),sendConversationId)
                 imageSent=true
                 markConversationDirty()
-                recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:result.model,vendorId:result.vendor.id,vendor:result.vendor.name,subscription:!!result.account})
+                recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:result.model,vendorId:result.vendor.id,vendor:result.vendor.name,site:result.account?'':usageSite(result.vendor.endpoint),subscription:!!result.account})
               }
               resultContent=JSON.stringify({ok:true,imageAttached:true})
             }else if(voiceTool){
@@ -2253,11 +2250,10 @@ export default function App() {
       genDebug('generation_completed',{person:target,conversationId:sendConversationId,messageId:assistantMessageId,elapsedMs:Math.max(1,Math.round(performance.now()-requestStartedAt)),completionTokens:usageTotals.completionTokens||0})
       const elapsedMs=Math.max(1,Math.round(performance.now()-requestStartedAt))
       const completionTokens=usageTotals.completionTokens||0
-      const hasUsage=Boolean(usageTotals.promptTokens||usageTotals.completionTokens||usageTotals.cachedTokens||usageTotals.cacheReadTokens)
       const preflightMs=Math.max(0,Math.round(preflightFinishedAt-requestStartedAt))
       const firstTokenMs=firstTokenAt?Math.max(0,Math.round(firstTokenAt-upstreamStartedAt)):undefined
       const streamMs=firstTokenAt?Math.max(0,Math.round(performance.now()-firstTokenAt)):undefined
-      const finalUsage:TokenUsage|undefined=hasUsage?{...usageTotals,rounds:usageRounds,model:aggregate?logicalId:activeModel.model,at:new Date().toISOString(),elapsedMs,preflightMs,firstTokenMs,streamMs,tokensPerSecond:completionTokens&&streamMs?Math.round(completionTokens/(streamMs/1000)*10)/10:undefined}:undefined
+      const finalUsage:TokenUsage|undefined=usageRounds.length?{...usageTotals,rounds:usageRounds,ledgerRunId:options.agent?.id,model:usageRounds.at(-1)?.model,at:new Date().toISOString(),elapsedMs,preflightMs,firstTokenMs,streamMs,tokensPerSecond:completionTokens&&streamMs?Math.round(completionTokens/(streamMs/1000)*10)/10:undefined}:undefined
       const reportedTurnTokens=turnTokens?{
         promptTokens:reportedRounds.length&&reportedRounds.every(round=>round.promptTokens!==undefined)?usageTotals.promptTokens:undefined,
         completionTokens:reportedRounds.length&&reportedRounds.every(round=>round.completionTokens!==undefined)?usageTotals.completionTokens:undefined,
@@ -2269,7 +2265,10 @@ export default function App() {
       if(widgetReceipt)answer=widgetReceipt
       if(!answer&&!voiceSent&&!widgetSent&&!imageSent){
         // 重新生成拿到空白回复：不覆盖旧回复，恢复原样并提示（防止有效回复被空白顶掉）。
-        if(regen){restoreRegenerate();showSendError('重新生成没有返回内容，已保留原来的回复。');return 'fail'}
+        if(regen){
+          if(finalUsage)recordMediaUsage(localStorage,target,finalUsage)
+          restoreRegenerate();showSendError('重新生成没有返回内容，已保留原来的回复。');return 'fail'
+        }
         if (options.pendingId || options.agent) throw new Error('模型没有返回可用回复，请确认后重试')
         updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:'（接口已响应，但没有收到文本内容。请检查模型名称、工具调用兼容性或接口的流式支持。）',usage:finalUsage}:m),sendConversationId)
       }
@@ -2310,7 +2309,8 @@ export default function App() {
           if(pendingEmotions.current.get(emotionKey)===turnOrder)pendingEmotions.current.delete(emotionKey)
         })
       }
-      options.agent?.onResult({ answer, usage: finalUsage, model: aggregate?logicalId:activeModel.model, rounds: usageRounds.length, toolCalls: agentToolCalls })
+      if (regen?.originalUsage && !options.agent) recordMediaUsage(localStorage,target,regen.originalUsage)
+      options.agent?.onResult({ answer, usage: finalUsage, model: finalUsage?.model, rounds: usageRounds.length, toolCalls: agentToolCalls })
       if(answer&&recentAlbum){
         try{localStorage.setItem(albumCursor,String(Math.max(recentAlbum.through,Number(localStorage.getItem(albumCursor))||0)))}catch{/* The reply already succeeded. */}
       }
@@ -2318,6 +2318,9 @@ export default function App() {
       genOutcome='ok'
       return 'ok'
     } catch(err) {
+      if (!options.agent && usageRounds.length) recordMediaUsage(localStorage,target,{
+        ...usageTotals,at:new Date().toISOString(),rounds:usageRounds,
+      })
       if (streamPaintTimer !== undefined) flushStreamPaint()
       // If the audio was already saved, a later model-stream failure is not a failed delivery.
       // Keep the playable voice and never append mechanical failure text or retransmit it.
@@ -2577,11 +2580,11 @@ export default function App() {
         })}),
       identify:response=>{
         const routeTrace=aggregate?(observeRouteTrace(localStorage,response.headers.get('X-Route-Trace'),routePlan)||(!response.ok?'聚合线路没有完成请求（HTTP '+response.status+'）':'')):''
-        const used = response.headers.get('X-Route-Used') || ''
-        const route = routePlan.find(r=>r.routeId===used)
-        const routeVendorId = route?.vendorId || routeState.routes.find(r=>r.id===used)?.vendorId || ''
-        if (routeMode && !route) return {model:aggregate?logicalId:'',vendorId:'',vendor:aggregate?.name||'未记录来源',subscription:false,known:false,routeTrace}
-        return {model:route?.model || activeModel.model,vendorId:route ? routeVendorId || 'route:'+route.routeId : activeVendor?.id || '',vendor:route ? vendors.find(v=>v.id===routeVendorId)?.name || route.label : activeVendor?.name || '',subscription:route ? route.source==='subscription' : !!subscriptionProtocol,routeTrace}
+        return {...requestUsageSource(response.headers, {
+          routed:routeMode,routes:routePlan,vendors,
+          direct:{model:activeModel.model,vendorId:activeModel.vendorId,vendor:activeVendor?.name||activeModel.vendor,
+            endpoint:activeChatUrl||activeModel.endpoint,subscription:!!subscriptionProtocol},
+        }),routeTrace}
       }})
   }
 
@@ -3167,7 +3170,7 @@ export default function App() {
         onTidyMemories={records=>tidyMemoryLibrary({person:target,records,autoConfirm:readLocalAuto(target).autoConfirm,requestChat:body=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'记忆整理')})}/>
       if(section==='信息注入') return <SettingsInjection key={target} assistantId={target} legacyZone={timeZone} drafts={injectionDrafts.current}/>
       if(section==='可选云同步') return <><ApiBaseSettings onApplied={recheckAfterApiChange}/>{!isLocalMode()&&<button className="settings-logout" onClick={logout}>退出登录</button>}</>
-      if(section==='AI 用量账本') return <UsageStats person={target} conversations={conversations} models={Object.fromEntries(assistants.map(a=>[a.id,resolveModelConfig(bindings[a.id]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[a.id]||{endpoint:'',model:''},vendors).model]))}/>
+      if(section==='AI 用量账本') return <UsageStats person={target} conversations={conversations} vendors={vendors} models={Object.fromEntries(assistants.map(a=>[a.id,resolveModelConfig(bindings[a.id]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[a.id]||{endpoint:'',model:''},vendors).model]))}/>
       if(section==='关于栖间') return <><AppUpdateCard/><SettingsGuidePage/></>
       if(section==='请求诊断') return <><RequestDiagnostics person={target} lastRouteInfo={lastRouteInfo}/><WebCacheSettings/></>
       return null

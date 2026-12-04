@@ -1,8 +1,9 @@
+import type { LedgerRound } from './usageLedger.mjs'
 export type LocalAgentRun = {
   id: string; assistantId: string; source: string; conversationId: string
   prompt: string; answer: string; rounds: number; toolCalls: number
   status: 'running' | 'succeeded' | 'failed' | 'cancelled' | 'timed_out'
-  usage: { promptTokens?: number; completionTokens?: number; cachedTokens?: number; cacheReadTokens?: number; calls?: number; model?: string; at?: string; rounds?: Array<{ model: string; vendorId: string; vendor: string; subscription: boolean; promptTokens: number; completionTokens: number }> }
+  usage: { promptTokens?: number; completionTokens?: number; cachedTokens?: number; cacheReadTokens?: number; calls?: number; model?: string; at?: string; ledgerRunId?: string; rounds?: LedgerRound[] }
   model: string; createdAt: string; updatedAt: string; finishedAt: string | null
   errorCode?: string; errorMessage?: string
 }

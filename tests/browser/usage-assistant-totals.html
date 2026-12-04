@@ -8,33 +8,41 @@ const all=s=>[...document.querySelectorAll(s)], totals=()=>all('.qj-usage-metric
 const at='2026-01-01'
 const usage=(model,promptTokens,completionTokens,extra={})=>({role:'assistant',usage:{model,promptTokens,completionTokens,at,...extra}})
 const model='very-long-provider-model-id-that-cannot-expand-the-ledger'.repeat(3)
+const relay={vendorId:'relay',vendor:'我命名的中转',site:'a.example.test'}
 const check=(value,message)=>{if(!value)throw Error(message)}
 try {
- localStorage.setItem('ai-home.usagePricing',JSON.stringify({a:{mode:'perCall',price:'2'},b:{'*':{mode:'perCall',price:'3'}}}))
- localStorage.setItem('ai-home.mediaUsage.b',JSON.stringify([usage(model,200,30)]))
- const conversations={a:[{messages:[usage(model,100,20),usage('订阅模型',10,20,{subscription:true,vendorId:'sub'})]}],b:[{messages:[usage(model,500,30)]}]}
+ localStorage.setItem('ai-home.usagePricing',JSON.stringify({a:{'*':{mode:'perCall',price:'2'},[JSON.stringify(['sub','订阅模型',true])]:{mode:'perCall',price:'999'}},b:{'*':{mode:'perCall',price:'3'}}}))
+ localStorage.setItem('ai-home.mediaUsage.b',JSON.stringify([usage(model,200,30,relay)]))
+ const conversations={a:[{messages:[
+  usage('不会显示的聚合名称',100,20,{rounds:[{...relay,model,promptTokens:100,completionTokens:20}]}),
+  usage('订阅模型',10,20,{subscription:true,vendorId:'sub',vendor:'Grok / xAI'}),
+  usage(model,0,1),
+ ]}],b:[{messages:[usage(model,500,30,relay)]}]}
  const root=createRoot(q('#app'))
  const render=async person=>{root.render(React.createElement(UsageStats,{person,conversations,models:{c:'备用模型'}}));await wait(100)}
  await render('a')
- check(totals()==='≈ ¥2.00|2|150','初始助手合计不正确：'+totals())
+ check(totals()==='≈ ¥2.00|3|151','初始助手合计不正确：'+totals())
  check(!q('.qj-usage-ledger [aria-label="选择助手"]'),'账本不应有内部助手选择器')
  check(all('.qj-usage-metrics>div').every(x=>x.getBoundingClientRect().height<=40),'概览行未收紧')
  check(all('.qj-usage-model-head').every(x=>x.getBoundingClientRect().height<=48),'模型行未收紧')
  check(q('.qj-usage-ledger').scrollWidth<=q('.qj-usage-ledger').clientWidth,'长模型名导致横向滚动')
- const [paid,subscription]=all('.qj-usage-model')
- check(subscription.textContent.includes('订阅')&&!subscription.querySelector('input'),'订阅模型不应计价')
+ const [paid,subscription,unknown]=all('.qj-usage-model')
+ check(all('.qj-usage-source h3').map(n=>n.textContent).join('|')==='我命名的中转|Grok / xAI · 订阅|未记录来源','来源分组或顺序有误')
+ check(!q('.qj-usage-ledger').textContent.includes('不会显示的聚合名称')&&!unknown.querySelector('input'),'聚合名不应成为账目，未知旧账不应估价')
+ check(subscription.textContent.includes('30 Token')&&!subscription.textContent.includes('¥')&&!subscription.querySelector('input'),'订阅模型只应统计 Token')
  paid.querySelector('summary').click();await wait(40)
+ check(paid.textContent.includes('a.example.test'),'无法追溯请求域名')
  const price=paid.querySelector('input')
  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(price,'4')
- price.dispatchEvent(new Event('input',{bubbles:true}));await wait(40)
- check(totals()==='≈ ¥4.00|2|150','修改单价未刷新合计：'+totals())
+ price.dispatchEvent(new Event('input',{bubbles:true}));price.dispatchEvent(new Event('change',{bubbles:true}));await wait(40)
+ check(totals()==='≈ ¥4.00|3|151','修改单价未刷新合计：'+totals())
  await render('b')
  check(totals()==='≈ ¥6.00|2|760','第二位助手合计不正确：'+totals())
  check(!q('.qj-usage-model[open]')&&all('.qj-usage-model').length===1,'助手切换不应保留上一位模型展开状态')
  await render('a')
- check(totals()==='≈ ¥4.00|2|150','每位助手的定价未独立保存')
+ check(totals()==='≈ ¥4.00|3|151','每位助手的定价未独立保存')
  await render('c')
- check(totals()==='≈ ¥0.00|0|0'&&q('.qj-usage-recent').textContent.includes('备用模型'),'空账本回退未保留')
+ check(totals()==='—|0|0'&&q('.qj-usage-recent').textContent.includes('备用模型'),'空账本回退未保留')
  q('#result').textContent='PASS'
  root.unmount()
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}

@@ -5,7 +5,7 @@ import {createServer} from 'vite'
 const fixtures=[
   'chat-composer-token','chat-shell-controls','settings-form','chat-topbar',
   'chat-bubble-details','home-grouped-sidebar','workflow-shell','autonomy-tools-settings','workflow-runtime','workflow-assistant-chat','legacy-workflow-panel',
-  'theme-component-coverage','model-picker-layout','model-aggregates','provider-themed-narrow','settings-back-hierarchy','worldbook-search-flow','memory-auto-rules','memory-governance-compact','antigravity-gateway','mcp-settings-session','chat-phone-dialogs','shell-compact-theme','edit-and-resend','chat-send-error','chat-speech','chat-follow-latest','chat-reasoning-position','emoji-picker-density','sticker-restore','chat-injection-assistant','subscription-usage-dropdown','subscription-device-dialog','subscription-layout',
+  'theme-component-coverage','usage-assistant-totals','model-picker-layout','model-aggregates','provider-themed-narrow','settings-back-hierarchy','worldbook-search-flow','memory-auto-rules','memory-governance-compact','antigravity-gateway','mcp-settings-session','chat-phone-dialogs','shell-compact-theme','edit-and-resend','chat-send-error','chat-speech','chat-follow-latest','chat-reasoning-position','emoji-picker-density','sticker-restore','chat-injection-assistant','subscription-usage-dropdown','subscription-device-dialog','subscription-layout',
 ]
 
 const server=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:0}})

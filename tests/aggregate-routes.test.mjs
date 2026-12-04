@@ -6,6 +6,7 @@ import {runRouteChat} from '../src/chatRouteRunner.mjs'
 import {routeTraceHeader} from '../src/routeFallback.mjs'
 import {observeRouteTrace,readRouteHealth,refreshRouteHealth} from '../src/routeHealth.mjs'
 import {localHandle} from '../src/localBackend.mjs'
+import {requestUsageSource,usageRows} from '../src/usageLedger.mjs'
 
 const vendors=['a','b','c'].map(id=>({id,name:'站点 '+id,endpoint:'https://'+id+'.example.test/v1',keys:[{id:id+'-1',value:'key-'+id}]}))
 const group=normalizeRouteAggregate({id:'daily',name:'常用中转',logicalIds:['Google/Main','Image'],nodes:vendors.map(v=>({id:v.id,vendorId:v.id,keyId:v.keys[0].id,models:{main:'physical-'+v.id,...(v.id==='c'?{image:'image-c'}:{})}}))})
@@ -117,6 +118,9 @@ test('本地 /api/chat：非流式记忆/辅助请求保留换线报告，次选
   assert.equal(response.headers.get('X-Route-Used'),routes[1].routeId)
   assert.match(observeRouteTrace(memory(),response.headers.get('X-Route-Trace'),routes),/HTTP 403/)
   assert.equal((await response.json()).choices[0].message.content,'OK')
+  const source = requestUsageSource(response.headers,{routed:true,routes,vendors,direct:{model:'常用中转',subscription:false}})
+  const rows = usageRows([{messages:[{role:'assistant',usage:{model:group.name,rounds:[{...source,promptTokens:10,completionTokens:5}]}}]}])
+  assert.deepEqual(rows.map(r=>[r.vendor,r.model,r.sites,r.tokens]),[['站点 b','physical-b',['b.example.test'],15]])
 })
 
 

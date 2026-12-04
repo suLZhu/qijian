@@ -22,3 +22,11 @@
 .qj-usage-recent small,.qj-usage-model-head>span{text-align:end}
 .qj-usage-model-head>span .ui-icon-image{flex:none}
 .qj-usage-field{overflow-wrap:anywhere}
+
+
+.qj-usage-source{min-width:0}
+.qj-usage-source>h3{
+  margin:0;padding:var(--space-2) 0 var(--space-1);font-size:var(--type-caption);
+  color:var(--text-secondary);overflow-wrap:anywhere;
+}
+.qj-usage-details{display:grid;gap:var(--space-1);padding-block-end:var(--space-2);overflow-wrap:anywhere}

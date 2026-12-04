@@ -4,5 +4,5 @@ export function observeAuxiliaryRequest(input: {
   trigger: string
   body: {messages:{role:string;content:string}[]}
   request: () => Promise<Response>
-  identify: (response:Response) => {model:string;vendorId:string;vendor:string;subscription:boolean;known?:boolean;routeTrace?:string}
+  identify: (response:Response) => {model:string;vendorId:string;vendor:string;subscription:boolean;site?:string;known?:boolean;routeTrace?:string}
 }): Promise<Response>

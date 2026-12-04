@@ -11,7 +11,7 @@ export async function observeAuxiliaryRequest({ storage, person, trigger, body, 
     if (response.ok && actual.known !== false) {
       const data = await response.clone().json().catch(() => null)
       const usage = data?.usage || {}
-      recordMediaUsage(storage, person, { at:new Date().toISOString(), model:actual.model || '', vendorId:actual.vendorId || '', vendor:actual.vendor || '', subscription:!!actual.subscription, promptTokens:usage.prompt_tokens ?? usage.input_tokens, completionTokens:usage.completion_tokens ?? usage.output_tokens })
+      recordMediaUsage(storage, person, { at:new Date().toISOString(), model:actual.model || '', vendorId:actual.vendorId || '', vendor:actual.vendor || '', site:actual.site || '', subscription:!!actual.subscription, promptTokens:usage.prompt_tokens ?? usage.input_tokens, completionTokens:usage.completion_tokens ?? usage.output_tokens, cachedTokens:usage.prompt_tokens_details?.cached_tokens ?? usage.cached_tokens, cacheReadTokens:usage.cache_read_input_tokens })
     }
     try {
       const log = buildDiagSnapshot({assistantId:person,trigger,provider:actual.vendor,requestBody:{model:actual.model || '',stream:false,messages:body.messages.map(m=>({role:m.role}))}})

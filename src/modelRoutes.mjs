@@ -213,6 +213,7 @@ export function routeRequestParams(route, vendors = [], fallbackKeys = [], subsc
   }
   return {
     routeId: route.id,
+    vendorId: owner?.id || route.vendorId,
     label: route.label,
     source,
     subscriptionProtocol: protocol,
