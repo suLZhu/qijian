@@ -1,17 +1,17 @@
 import {useEffect,useRef,useState,type ReactNode,type PointerEvent, type MouseEvent} from 'react'
 import {createPortal} from 'react-dom'
 import {AssistantEmotionBadge} from './AssistantEmotionBadge'
-import {IconArchive,IconClose,IconEdit,IconMail,IconMore,IconPin} from './icons'
+import {IconArchive,IconClose,IconEdit,IconMore,IconPin,IconUser} from './icons'
 import {chooseDialog} from './uiDialog'
 import {useDialogLayer} from './useDialogLayer'
 import './WindowHome.css'
 
 type Session={id:string;title:string;excerpt:string}
 type WindowInfo={
-  id:string;name:string;avatar:ReactNode;recent?:Session;archived:Session[];unread:boolean
+  id:string;name:string;avatar:ReactNode;hasPortrait:boolean;recent?:Session;archived:Session[];unread:boolean
 }
 type HomeProps={
-  windows:WindowInfo[]; main:string; onPin:(owner:string)=>void
+  windows:WindowInfo[]; main:string; date:Date; onPin:(owner:string)=>void
   onChat:(owner:string,session?:string)=>void; onProfile:(owner:string)=>void
   onRename?: (session:string,title:string,owner:string)=>void
   onArchive?: (session:string,archive:boolean,owner:string)=>void
@@ -31,7 +31,20 @@ export function PaperPanel({title,onClose,children,sheet=false}:{title:string;on
   </div>,document.body)
 }
 
-export function WindowHome({windows,main,onPin,onChat,onProfile,onRename,onArchive,onDelete}:HomeProps){
+export function windowMoment(date:Date){
+  const hour=date.getHours()
+  if(hour>=5&&hour<11)return {phase:'dawn',label:'清晨',state:'晨光落在窗边',quote:'窗边刚亮起来，慢慢开始今天吧。'}
+  if(hour>=11&&hour<17)return {phase:'day',label:'午后',state:'日光正好',quote:'午后的光落进窗里，时间也慢了下来。'}
+  if(hour>=17&&hour<21)return {phase:'dusk',label:'傍晚',state:'晚霞还在窗边',quote:'晚风吹过窗台的时候，刚好想起你。'}
+  return {phase:'night',label:'深夜',state:'窗边留着一盏灯',quote:'夜里很安静，窗边还留着一点光。'}
+}
+
+function letterPreview(text:string|undefined){
+  // Strip decoration in this plain-text excerpt only, never from stored chat.
+  return text?.replace(/\*{2,}|_{2,}|~~|`{1,3}/g,'').trim()||'窗台上还没有新信。'
+}
+
+export function WindowHome({windows,main,date,onPin,onChat,onProfile,onRename,onArchive,onDelete}:HomeProps){
   const [panel,setPanel]=useState<{owner:string;kind:'options'|'archive'}|null>(null)
   const selected=windows.find(item=>item.id===panel?.owner)
   const hold=useRef<{timer:number;x:number;y:number}|null>(null)
@@ -69,27 +82,39 @@ export function WindowHome({windows,main,onPin,onChat,onProfile,onRename,onArchi
     if(typeof value==='string'&&value.trim()){onRename?.(recent.id,value.trim(),owner);close()}
   }
   const openOptions=(id:string)=>setPanel({owner:id,kind:'options'})
-  return <div className="qj-home">
+  const moment=windowMoment(date)
+  return <div className="qj-home" data-window-phase={moment.phase}>
     <div className="qj-home-people">
-      {ordered.map((item,index)=><article key={item.id} className={'qj-home-person'+(index===0?' is-main':'')}>
-        {item.archived.length>0&&<button type="button" className="qj-window-tab" aria-label={item.name+'的窗后便签'} onClick={()=>setPanel({owner:item.id,kind:'archive'})}>
-          便签 <span>{item.archived.length}</span>
-        </button>}
-        <div className="qj-window-card">
-          <div className="qj-window-pane">
-            <button type="button" className="qj-home-chat-entry" onClick={()=>enter(item.id,item.recent?.id)} {...pressHandlers(item.id)}>
-              <span className="qj-home-person-info"><b>{item.name}</b><small>{item.recent?.excerpt||'还没有互动'}</small></span>
+      {ordered.map((item,index)=>{
+        const primary=index===0
+        const quote=primary?moment.quote:'门外风起，\n翻开书页正好读到你。'
+        return <article key={item.id} className={'qj-home-person'+(primary?' is-main':'')}>
+          {item.archived.length>0&&<button type="button" className="qj-window-tab" aria-label={item.name+'的窗后便签'} onClick={()=>setPanel({owner:item.id,kind:'archive'})}>
+            便签 <span>{item.archived.length}</span>
+          </button>}
+          <div className="qj-window-card">
+            <div className="qj-window-pane">
+              {primary&&<div className="qj-window-scene" aria-hidden="true">
+                <div className="qj-window-outlook"/>
+                {item.hasPortrait&&<div className="qj-window-portrait">{item.avatar}</div>}
+                <div className="qj-window-reflection"/>
+              </div>}
+              <div className="qj-window-info">
+                <button type="button" className="qj-home-avatar qj-profile-avatar" aria-label={'查看'+item.name+'的资料'} onClick={()=>onProfile(item.id)}>{primary?<IconUser size={15}/>:item.avatar}</button>
+                <div className="qj-window-state"><AssistantEmotionBadge assistantId={item.id} fallback={primary?moment.state:'窗边静读'}/></div>
+                <button type="button" className="qj-home-chat-entry" aria-label={'打开'+item.name+'的会话'} onClick={()=>enter(item.id,item.recent?.id)} {...pressHandlers(item.id)}>
+                  <span className="qj-home-person-info"><b className="qj-window-sr">{item.name}</b><span>{quote}</span></span>
+                </button>
+                <button type="button" className="qj-icon qj-window-more" aria-label={item.name+'的窗口操作'} onClick={()=>openOptions(item.id)}><IconMore size={17}/></button>
+              </div>
+            </div>
+            <button type="button" className="qj-window-letter" data-unread={item.unread||undefined} aria-label={'打开'+item.name+'的'+(item.unread?'未读':'')+'信笺'} onClick={()=>enter(item.id,item.recent?.id)}
+              {...pressHandlers(item.id)}>
+              <strong>{item.name}</strong><small>{letterPreview(item.recent?.excerpt)}</small>
             </button>
-            <button type="button" className="qj-home-avatar qj-profile-avatar" aria-label={'查看'+item.name+'的资料'} onClick={()=>onProfile(item.id)}>{item.avatar}</button>
-            <AssistantEmotionBadge assistantId={item.id} fallback={index===0?'主窗':'副窗'}/>
-            <button type="button" className="qj-icon qj-window-more" aria-label={item.name+'的窗口操作'} onClick={()=>openOptions(item.id)}><IconMore size={17}/></button>
           </div>
-          <button type="button" className="qj-window-letter" data-unread={item.unread||undefined} aria-label={'打开'+item.name+'的'+(item.unread?'未读':'')+'信笺'} onClick={()=>enter(item.id,item.recent?.id)}
-            {...pressHandlers(item.id)}>
-            <IconMail size={15}/><span>{item.recent?.excerpt||'窗台还没有信笺'}</span>
-          </button>
-        </div>
-      </article>)}
+        </article>
+      })}
     </div>
     {selected&&panel?.kind==='options'&&<PaperPanel title={selected.name+' · 窗口操作'} onClose={close} sheet>
       <div className="qj-window-actions">
@@ -102,7 +127,7 @@ export function WindowHome({windows,main,onPin,onChat,onProfile,onRename,onArchi
     {selected&&panel?.kind==='archive'&&<PaperPanel title={selected.name+' · 窗后便签'} onClose={close}>
       <div className="qj-window-archives">
         {selected.archived.map(note=><article key={note.id}>
-          <strong>{note.title}</strong>{note.excerpt&&<p>{note.excerpt}</p>}
+          <strong>{note.title}</strong>{note.excerpt&&<p>{letterPreview(note.excerpt)}</p>}
           {onArchive&&<button type="button" className="qj-action" onClick={()=>onArchive(note.id,false,selected.id)}>恢复会话</button>}
         </article>)}
         {!selected.archived.length&&<p role="status">没有归档会话了。</p>}

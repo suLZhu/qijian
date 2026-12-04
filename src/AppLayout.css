@@ -68,12 +68,6 @@ html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(1
 .qj-compose-input{min-inline-size:0;resize:none;color:var(--qj-ink);font:inherit;line-height:var(--ui-copy-line);outline:none}
 .qj-send{display:grid;place-items:center;flex-shrink:0;border:0;border-radius:var(--radius-control);padding:0;background:var(--qj-send-bg,var(--qj-send-default-bg,var(--button-primary-bg,var(--qj-accent))));color:var(--qj-send-fg,var(--qj-send-default-fg,var(--button-primary-fg,var(--accent-text))))}
 .qj-send:disabled{opacity:.48;cursor:not-allowed}
-/* Home and assistant drawer share the page tokens, never the chat wallpaper. */
-.qj-home-wordmark{
-  display:block;inline-size:3em;block-size:1.54em;background:var(--text-primary);
-  mask:url('./assets/qijian-home-wordmark.svg') left center/contain no-repeat;
-  -webkit-mask:url('./assets/qijian-home-wordmark.svg') left center/contain no-repeat;
-}
 .qj-drawer-create,.qj-conversation-more{
   display:grid;place-items:center;inline-size:calc(var(--space-6) + var(--space-3));block-size:calc(var(--space-6) + var(--space-3));
   border:0;border-radius:var(--radius-control);background:var(--transparent);color:var(--text-secondary);padding:0;

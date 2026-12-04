@@ -3,15 +3,17 @@ import '/src/index.css'
 import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
+import {windowMoment} from '/src/WindowHome.tsx'
 import {handleBack} from '/src/backStack.mjs'
 const q=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
 const find=(s,text)=>all(s).find(e=>e.textContent.trim()===text)
 const wait=(ms=24)=>new Promise(r=>setTimeout(r,ms))
 const test=(ok,msg)=>{if(!ok)throw Error(msg)}
 async function until(f,msg){for(let i=0;i<120;i++){const result=f();if(result)return result;await wait()}throw Error(msg)}
-const assistants=[{id:'a',name:'窗边甲'},{id:'b',name:'窗边乙'}]
+const sample='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><circle cx="100" cy="100" r="65" fill="#987b6c"/></svg>')
+const assistants=[{id:'a',name:'窗边甲',avatar:sample},{id:'b',name:'窗边乙'}]
 const data={
- a:[{id:'a1',title:'甲正在聊',updatedAt:'2026-12-01T04:00Z',messages:[{role:'assistant',id:'a-incoming',content:'要打开的来信'}]},
+ a:[{id:'a1',title:'甲正在聊',updatedAt:'2026-12-01T04:00Z',messages:[{role:'assistant',id:'a-incoming',content:'**要打开的来信**'}]},
     {id:'a-old',title:'不丢失的旧窗',archived:true,messages:[{role:'user',content:'旧窗的原消息'}]}],
  b:[{id:'b1',title:'乙的会话',messages:[{role:'user',id:'b-msg',content:'乙的聊天摘要'}]}],
 }
@@ -43,7 +45,21 @@ try{
  test(tab()==='home'&&all('.qj-nav-dot').length===4,'没有默认四屏主页')
  test(hero.getBoundingClientRect().width>side.getBoundingClientRect().width&&hero.getBoundingClientRect().height>side.getBoundingClientRect().height,'主副窗没有错落')
  test(getComputedStyle(q('.qj-window-letter')).backgroundColor==='rgb(223, 218, 206)','信笺没有继承主题')
- test(q('.qj-window-letter[data-unread]')&&hero.textContent.includes('要打开的来信'),'来信未读或数据接入错误')
+ const scene=q('.qj-window-scene')
+ const height=e=>e.getBoundingClientRect().height
+ const round=parseFloat(getComputedStyle(scene.parentElement).borderTopLeftRadius.split(" ").at(-1))
+ test(q('.qj-home-heading h1')?.textContent==='栖间'&&!q('.qj-home-topbar button')&&q('.qj-home-heading time')?.textContent.includes('·'),'主页顶栏未按设计精简')
+ test(height(scene)/height(hero.querySelector('.qj-window-card'))>=.6&&round>68&&q('.qj-window-portrait img')?.getAttribute('src')===sample,'大窗的拱形、占比或头像不正确')
+ test(Math.abs(side.getBoundingClientRect().width/hero.getBoundingClientRect().width-.9)<.01,'副窗宽度不正确')
+ test(q('.qj-window-letter[data-unread]')&&hero.textContent.includes('要打开的来信')&&!hero.textContent.includes('**')&&!hero.textContent.includes('主窗')&&!side.textContent.includes('副窗'),'信笺预览未清除标记或遗留窗标签')
+ test(!q('.qj-window-letter .ui-icon-image')&&getComputedStyle(q('.qj-window-letter'),'::after').content!=='none','信笺仍有旧图标或没有折角')
+ const phaseRoot=q('.qj-home'), original=phaseRoot.dataset.windowPhase
+ const gradient=[6,14,19,23].map(hour=>{
+   phaseRoot.dataset.windowPhase=windowMoment(new Date(2026,11,4,hour)).phase
+   return getComputedStyle(scene).backgroundImage
+ })
+ phaseRoot.dataset.windowPhase=original
+ test(new Set(gradient).size===4,'四个时段的窗景渐变没有变化')
  const main=q('.qj-main')
  test(main.scrollWidth<=main.clientWidth+1,'小屏卡片溢出')
  swipe(25,105)

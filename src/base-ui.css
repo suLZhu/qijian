@@ -7,7 +7,7 @@ body.base-ui {
 body.base-ui .qj-preview {
   --qj-line:var(--border-color);
 }
-body.base-ui :is(.qj-preview,.qj-topbar,.qj-bottom,.qj-page,
+body.base-ui :is(.qj-preview:not(.qj-preview-home),.qj-topbar:not(.qj-home-topbar),.qj-preview:not(.qj-preview-home) .qj-bottom,.qj-page,
 .settings-screen,.settings-detail,.vendor-center,.vendor-kelivo-page,
 .vendor-kelivo-detail,.worldbook-panel,
 .tool-dashboard,.memory-panel) {

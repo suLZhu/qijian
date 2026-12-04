@@ -24,7 +24,8 @@ try{
   assistants,person:'assistant-a',conversations,activeIds:{'assistant-a':'chat-0'},
   renderWorkflow:(scope,assistant,requestNew)=>React.createElement(Workflow,{scope,assistant,requestNew}),
  }))
- await until(()=>q('[aria-label="打开侧边栏"]'),'没有侧栏开关')
+ ;(await until(()=>q('.qj-home-chat-entry'),'主页没有会话入口')).click()
+ await until(()=>q('[aria-label="打开侧边栏"]'),'聊天没有侧栏开关')
  q('[aria-label="打开侧边栏"]').click()
  const footer=await until(()=>q('.qj-drawer-footer'),'没有侧栏固定设置入口')
  const scroller=q('.qj-drawer-groups.split .qj-conversation-list') || q('.qj-drawer-groups')

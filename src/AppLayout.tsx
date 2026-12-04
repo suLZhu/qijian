@@ -1,5 +1,5 @@
 import {CompanionCircle} from './CompanionCircle'
-import {WindowHome} from './WindowHome'
+import {WindowHome, windowMoment} from './WindowHome'
 import {useShellSwipe} from './useShellSwipe'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {ReservedAppLock, ReservedAutonomy, SettingsTools} from './SettingsControls'
@@ -195,7 +195,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const settingsPerson=people.includes(settingsAssistant)?settingsAssistant:people.includes(person)?person:people[0]||person
   const setPerson = (id:string) => { if(props.onPersonChange) props.onPersonChange(id); else setLocalPerson(id) }
   const displayName = (id:string)=>data.assistants.find(a=>a.id===id)?.name || id
-  const avatar=(id:string)=>{const src=(data.assistants.find(a=>a.id===id) as AssistantView|undefined)?.avatar;return src?<img src={assetUrl(src)} alt=""/>:displayName(id).slice(0,1)}
+  const avatarSource=(id:string)=>(data.assistants.find(a=>a.id===id) as AssistantView|undefined)?.avatar
+  const avatar=(id:string)=>{const src=avatarSource(id);return src?<img src={assetUrl(src)} alt=""/>:displayName(id).slice(0,1)}
   const memorySpaceReturn=useRef<'home'|'phone'>('phone')
   const phoneReturn=useRef<'home'|'chat'>('home')
   const [phoneApp,setPhoneApp]=useState<OpenPhoneApp|null>(null)
@@ -687,11 +688,15 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     ...props.assistantAppearanceStyle,
     '--assistant-wallpaper': props.chatBackgroundUrl ? `url(${assetUrl(props.chatBackgroundUrl)})` : undefined,
   } as CSSProperties
-  return <div className={'qj-preview'+(view==='chat'?' qj-preview-chat':'')} style={props.appearanceStyle}>
-    <header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':'')} style={view==='chat'?activeChatStyle:undefined}>
-      {(view === 'chat' || view === 'home') ? <button ref={drawerOpener} className="qj-icon" aria-label="打开侧边栏" aria-expanded={drawer} onClick={() => {setConversationMenu(null);setRename(null);setDrawer(true)}}><IconMenu size={18}/></button> :
-       <button className="qj-icon" aria-label="返回" onClick={() => { handleBack() }}><IconBack size={18}/></button>}
-      {view === 'chat' ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{avatar(person)}</button><span className="qj-top-title qj-chat-title-line"><strong>{title}</strong>{props.showAssistantEmotion&&<AssistantEmotionBadge key={person} assistantId={person}/>}</span></div> : <div className="qj-top-title">{view==='home'?<strong className="qj-home-wordmark" role="img" aria-label="栖间"/>:<strong>{title}</strong>}</div>}
+  return <div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':'')} style={props.appearanceStyle}>
+    <header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':'')} style={view==='chat'?activeChatStyle:undefined}>
+      {view==='chat' ? <button ref={drawerOpener} className="qj-icon" aria-label="打开侧边栏" aria-expanded={drawer} onClick={() => {setConversationMenu(null);setRename(null);setDrawer(true)}}><IconMenu size={18}/></button> :
+        view!=='home'&&<button className="qj-icon" aria-label="返回" onClick={() => { handleBack() }}><IconBack size={18}/></button>}
+      {view==='chat'
+        ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{avatar(person)}</button><span className="qj-top-title qj-chat-title-line"><strong>{title}</strong>{props.showAssistantEmotion&&<AssistantEmotionBadge key={person} assistantId={person}/>}</span></div>
+        : view==='home'
+          ? <div className="qj-home-heading"><h1>栖间</h1><time dateTime={clock.getFullYear()+'-'+String(clock.getMonth()+1).padStart(2,'0')+'-'+String(clock.getDate()).padStart(2,'0')}>{clock.toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'})} · {windowMoment(clock).label}</time></div>
+          : <div className="qj-top-title"><strong>{title}</strong></div>}
       {view==='chat'&&<button type="button" className="qj-icon qj-chat-phone" aria-label="打开小手机" title="小手机"
         onClick={()=>{stopSpeech();setSpeechStatus('');go('phone')}}><IconSmartphone size={18}/></button>}
       {nextChatAssistant&&(view==='chat'||view==='phone'||view==='phone-call'||view==='memory-space'||view==='album')&&
@@ -727,14 +732,14 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     }}>
       {view==='circle'&&<CompanionCircle assistants={data.assistants}/>}
       {view==='home'&&<WindowHome
-        main={mainOwner} onPin={pinWindow}
+        main={mainOwner} date={clock} onPin={pinWindow}
         windows={people.map(owner=>{
           const conversations=data.conversations[owner]||[]
           const recent=liveConversations(conversations)[0]?.item
           const stamp=recent?incomingStamp(recent.messages):''
           const summarize=(item:ConversationView)=>({id:item.id,title:item.title,excerpt:recentInteraction(item)})
           return {
-            id:owner,name:displayName(owner),avatar:avatar(owner),
+            id:owner,name:displayName(owner),avatar:avatar(owner),hasPortrait:Boolean(avatarSource(owner)),
             recent:recent&&summarize(recent),
             archived:conversations.filter(item=>item.archived).map(summarize),
             unread:Boolean(recent&&stamp&&readLetters[drawerConversationKey(owner,recent.id)]!==stamp),
