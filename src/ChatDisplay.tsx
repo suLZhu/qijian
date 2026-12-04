@@ -1,3 +1,4 @@
+import {UiRange} from './UiRange'
 import { useEffect, useState } from 'react'
 import { SoftSelect } from './SoftSelect'
 import { CHAT_DISPLAY_EVENT, loadChatDisplay, saveChatDisplay, type ChatDisplayPrefs } from './chatDisplayPrefs.mjs'
@@ -43,8 +44,8 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
       <Option checked={prefs.time} label="发送消息时间" onChange={(v) => patch('time', v)}/>
       <Option checked={prefs.token} label="Token 用量" onChange={(v) => patch('token', v)}/>
     </div>
-    <label className="chat-display-font"><span>聊天字号</span><input aria-label="聊天字号" type="range" min={12} max={16} step={1}
-      value={prefs.fontSize} onInput={e=>patch('fontSize',Number(e.currentTarget.value))}/><output>{prefs.fontSize} 号</output></label>
+    <UiRange className="chat-display-font" label="聊天字号" min={12} max={16} step={1}
+      value={prefs.fontSize} onChange={size=>patch('fontSize',size)} unit=" 号"/>
     <div className="chat-display-preview" aria-label="聊天展示实时预览" style={{fontSize:prefs.fontSize}}>
       <span className="chat-display-preview-label">实时预览</span>
       <div className="cdp-row assistant">

@@ -78,29 +78,6 @@ body.base-ui .qj-preview {
 
 }
 body.base-ui .qj-bottom button.active { background:transparent !important; box-shadow:none !important; color:var(--text-primary) !important; font-weight:700 !important; }
-body.base-ui input[type=range] {
-  accent-color:var(--text-primary) !important;
-  -webkit-appearance:none !important; appearance:none !important;
-  background:transparent !important;
-}
-body.base-ui input[type=range]::-webkit-slider-runnable-track {
-  height:var(--range-track-size) !important; border:0 !important; border-radius:var(--radius-control) !important;
-  background:var(--range-track) !important; box-shadow:none !important;
-}
-body.base-ui input[type=range]::-webkit-slider-thumb {
-  -webkit-appearance:none !important; appearance:none !important;
-  width:var(--ui-check-size) !important; height:var(--ui-check-size) !important; margin-top:calc((var(--range-track-size) - var(--ui-check-size)) / 2) !important;
-  border:0 !important; border-radius:var(--radius-pill) !important;
-  background:var(--text-primary) !important; box-shadow:none !important;
-}
-body.base-ui input[type=range]::-moz-range-track {
-  height:var(--range-track-size) !important; border:0 !important; border-radius:var(--radius-control) !important; background:var(--range-track) !important;
-}
-body.base-ui input[type=range]::-moz-range-thumb {
-  width:var(--ui-check-size) !important; height:var(--ui-check-size) !important; border:0 !important;
-  border-radius:var(--radius-pill) !important; background:var(--text-primary) !important; box-shadow:none !important;
-}
-body.base-ui .theme-fontctl-head span { color:var(--text-primary) !important; }
 body.base-ui .theme-control-title { display:flex !important; align-items:center !important; justify-content:space-between !important; gap:var(--space-3) !important; margin-top:calc(var(--space-3) + var(--space-half)) !important; }
 body.base-ui .theme-control-hint { display:block !important; margin:var(--space-1-half) 0 !important; line-height:1.5 !important; }
 body.base-ui .theme-radius-preview { display:flex !important; flex-wrap:wrap !important; gap:var(--space-2) !important; margin:var(--space-2-half) 0 !important; }
@@ -184,7 +161,7 @@ body.base-ui :is(.backup-save,.backup-file-restore,.backup-restore,.settings-for
   background:var(--bg-surface) !important; color:var(--ui-ink) !important; box-shadow:none !important;
 }
 body.base-ui :is(.backup-file-delete,.worldbook-back,
-.memory-sheet-danger,.memory-sheet-muted,.web-browser-external,.web-browser-close,.account-row-links button,.account-row-menu button,.tool-dash-reject,.theme-fontctl-foot button) {
+.memory-sheet-danger,.memory-sheet-muted,.web-browser-external,.web-browser-close,.account-row-links button,.account-row-menu button,.tool-dash-reject) {
   border:0 !important; background:transparent !important; color:var(--ui-ink) !important; box-shadow:none !important;
 }
 body.base-ui #subscription-accounts .account-row { min-height:var(--ui-row-height); padding:var(--space-1-half) var(--space-half); }

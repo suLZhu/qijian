@@ -13,14 +13,13 @@
 .qj-token-record:not([open]) .qj-token-record-card{display:none}
 .qj-token-record-card{
   margin:0 var(--space-1) var(--space-2);padding:var(--space-2);min-inline-size:0;
-  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
-  color:var(--text-primary);background:var(--bg-surface);font-size:var(--type-caption)
+  color:var(--text-primary);font-size:var(--type-caption)
 }
 .qj-token-record-bar{
-  display:flex;gap:2px;height:4px;border-radius:2px;overflow:hidden;
+  display:flex;gap:var(--space-half);height:var(--space-1);border-radius:var(--radius-control);overflow:hidden;
   margin-block-end:var(--space-2)
 }
-.qj-token-record-bar i{flex-basis:0;background:var(--accent-color);min-inline-size:2px}
+.qj-token-record-bar i{flex-basis:0;background:var(--accent-color);min-inline-size:var(--space-half)}
 .qj-token-record-card dl{display:grid;grid-template-columns:1fr;gap:0;margin:0}
 .qj-token-record-card dl>div{
   display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-2);
@@ -28,10 +27,9 @@
 }
 .qj-token-record-card dt{color:var(--text-secondary)}
 .qj-token-record-card dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.qj-token-record-card dd small{color:var(--text-secondary);font-size:var(--type-meta);margin-inline-end:1px}
+.qj-token-record-card dd small{color:var(--text-secondary);font-size:var(--type-meta);margin-inline-end:var(--border-width)}
 .qj-token-record-card dl+small{padding-block-start:var(--space-1);border-block-start:var(--border-width) var(--border-style) var(--divider-color)}
 .qj-token-record-card small,.qj-token-history-empty{display:block;color:var(--text-secondary);font-size:var(--type-meta);margin-block-start:var(--space-1)}
 .qj-token-history-more{
-  margin-block-start:var(--space-2);padding-inline:var(--space-2);min-block-size:var(--ui-control-height);
-  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary)
+  margin-block-start:var(--space-2);
 }

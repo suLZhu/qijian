@@ -1,9 +1,9 @@
 /* Lightweight dialogs only. Pickers, browsers, editors and full-screen sheets
    have their own layouts and must never inherit this sizing. */
 .qj-dialog-overlay{
-  --dialog-surface:var(--bg-surface);
+  --dialog-surface:var(--qj-panel-bg,var(--bg-surface));
   --dialog-outline:var(--border-color);
-  --dialog-corner:var(--radius-control);
+  --dialog-corner:var(--qj-panel-radius,var(--radius-control));
   box-sizing:border-box;position:fixed;inset-inline:0;inset-block-start:var(--dialog-top,0px);
   block-size:var(--dialog-height,100dvh);z-index:var(--dialog-z,1200);display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;
   padding-block:max(var(--space-2),var(--app-safe-top,0px)) max(var(--space-2),var(--app-safe-bottom,0px));
@@ -16,8 +16,8 @@
   max-block-size:100%;overflow:auto;overscroll-behavior:contain;
   padding:var(--space-3);border-radius:var(--dialog-corner);
   background:var(--dialog-surface);color:var(--text-primary);
-  border:var(--border-width) var(--border-style) var(--dialog-outline);
-  box-shadow:var(--shadow-none);outline:none;
+  border:var(--qj-panel-border,var(--border-width) var(--border-style) var(--dialog-outline));
+  box-shadow:var(--qj-panel-shadow,var(--shadow-none));outline:none;
 }
 .qj-dialog-title{
   display:block;min-inline-size:0;margin:0 0 var(--space-2);font-size:var(--type-title);
@@ -33,12 +33,13 @@
 }
 .qj-dialog-actions>button:only-child{justify-self:center;inline-size:min(100%,12em)}
 .qj-dialog-actions>button,.ui-dialog-inline-actions>button,.qj-dialog-close{
-  box-sizing:border-box;min-inline-size:0;min-block-size:var(--ui-row-height);padding:var(--space-1);overflow:hidden;text-overflow:ellipsis;
-  border:var(--border-width) var(--border-style) var(--dialog-outline);border-radius:var(--dialog-corner);
+  box-sizing:border-box;min-inline-size:0;min-block-size:var(--qj-pill-height,var(--ui-row-height));padding:var(--qj-pill-padding,var(--space-1));overflow:hidden;text-overflow:ellipsis;
+  border:var(--qj-pill-border,var(--border-width) var(--border-style) var(--dialog-outline));border-radius:var(--qj-pill-radius,var(--radius-control));
   font:inherit;font-size:var(--type-caption);font-weight:550;cursor:pointer;white-space:nowrap;
-  background:var(--dialog-surface);color:var(--text-primary);box-shadow:var(--shadow-none);
+  background:var(--qj-pill-bg,var(--dialog-surface));color:var(--qj-pill-fg,var(--text-primary));box-shadow:var(--qj-pill-shadow,var(--shadow-none));
+  -webkit-mask-image:var(--qj-pill-mask,none);mask-image:var(--qj-pill-mask,none);clip-path:var(--qj-pill-clip,none);
 }
-.qj-dialog-actions>.qj-dialog-primary{font-weight:650;border-color:var(--border-color)}
+.qj-dialog-actions>.qj-dialog-primary{font-weight:650}
 .qj-dialog-actions>.danger{border-color:var(--text-secondary)}
 .qj-dialog-actions>button:disabled,.ui-dialog-inline-actions>button:disabled{opacity:.45;cursor:not-allowed}
 .qj-dialog-actions>button:active:not(:disabled),.ui-dialog-inline-actions>button:active:not(:disabled){background:var(--bg-subtle)}

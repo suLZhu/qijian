@@ -1422,11 +1422,8 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .chat-display-option{display:flex;flex-direction:row-reverse;align-items:center;justify-content:space-between;gap:7px;min-height:36px;padding:4px 0;min-width:0}
 .chat-display-option input{flex:none}
 .chat-display-settings .chat-display-option span{font-size:var(--type-caption);color:var(--text-primary);min-width:0;overflow-wrap:anywhere}
-.chat-display-font{display:flex;align-items:center;gap:8px;min-height:36px;font-size:var(--type-caption);margin-block:4px}
-.chat-display-settings .chat-display-font span,.chat-display-font output{flex:none}
-.chat-display-font input[type=range]{flex:1;min-width:32px;max-width:none;accent-color:var(--accent-color)}
-.chat-display-font output{min-width:36px;text-align:end;color:var(--text-secondary);font-variant-numeric:tabular-nums}
-.chat-display-preview span,.chat-display-font span,.chat-display-option span{margin:0}
+.chat-display-preview span,.chat-display-option span{margin:0}
+.chat-display-font{margin-block:var(--space-1)}
 .chat-display-preview{padding:8px 10px;background:var(--bg-subtle);display:grid;gap:5px}
 .chat-display-settings .chat-display-preview-label,.chat-display-settings .cdp-name,.chat-display-settings .cdp-time,.chat-display-settings .cdp-token{font-size:10px;color:var(--text-secondary)}
 .cdp-row{display:flex;gap:6px;align-items:flex-start;min-width:0}
@@ -2349,7 +2346,7 @@ body.has-pack{font-family:var(--pack-font-family,system-ui,"Noto Sans SC",sans-s
 .vendor-center .vendor-config-info,.vendor-center .vendor-config-fields .vendor-field{box-sizing:border-box;min-height:var(--ui-row-height,44px);margin:0;padding:var(--space-1) 0;border-bottom:var(--border-width) var(--border-style) var(--divider-color);font-size:var(--type-caption)}
 .vendor-center .vendor-config-info{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
 .vendor-center .vendor-config-pair.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-3)}
-.vendor-center .vendor-config-fields .vendor-field{display:grid;grid-template-columns:7em minmax(0,1fr);align-items:center;gap:var(--space-2);padding:var(--space-1) 0}
+.vendor-center .vendor-config-fields .vendor-field{display:grid;align-items:center;gap:var(--space-2);padding:var(--space-1) 0}
 .vendor-center .vendor-config-fields .vendor-field:last-of-type{border-bottom:0}
 .vendor-center .vendor-config-fields input{box-sizing:border-box;width:100%;min-width:0;min-height:var(--ui-control-height,34px);border-radius:var(--radius-control);font-size:var(--type-caption)}
 .vendor-center .vendor-config-kelivo .vendor-config-more-head{margin:0;padding:var(--space-1) 0;min-height:var(--ui-row-height,44px);border:0;border-bottom:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-none);background:var(--transparent);font-size:var(--type-caption);color:var(--text-primary)}
@@ -2556,7 +2553,7 @@ body.has-pack{font-family:var(--pack-font-family,system-ui,"Noto Sans SC",sans-s
 
 
 /* 胶囊单行，放不下就裁掉，避免把上下文挤到分隔线下 */
-.vendor-center .model-chips,.model-edit-page .model-chips{flex-wrap:nowrap;overflow:hidden;gap:var(--space-1)}
+.model-edit-page .model-chips{flex-wrap:nowrap;overflow:hidden;gap:var(--space-1)}
 .vendor-center .model-chip,.model-edit-page .model-chip{padding:0 calc(var(--space-2) - var(--space-1) / 4);font-size:var(--type-meta);line-height:var(--ui-copy-line)}
 
 /* 供应商页底部入口 / 导入面板 / 模型目录行 */
@@ -2648,9 +2645,8 @@ body.has-pack{font-family:var(--pack-font-family,system-ui,"Noto Sans SC",sans-s
 .vendor-center .vendor-kelivo-spec-gear{flex:0 0 32px;width:32px;height:32px;font-size:var(--type-caption)!important}
 .vendor-center .vendor-kelivo-batchbar{gap:calc(var(--space-1) * 1.5);padding:calc(var(--space-1) * 1.5) var(--space-2)}
 .vendor-center .vendor-kelivo-batchbar button{min-height:38px;padding:0 calc(var(--space-3) - var(--space-1) / 4);font-size:var(--type-caption)!important}
-.vendor-center .vendor-kelivo-sheet{height:min(80dvh,920px);padding:var(--space-2) calc(var(--space-3) + var(--space-1) / 2) max(var(--space-3),env(safe-area-inset-bottom));gap:calc(var(--space-3) - var(--space-1) / 4);border-radius:var(--radius-card) var(--radius-card) 0 0}
 /* 供应商的模型选择抽屉：不影响默认聊天模型选择及其他抽屉。 */
-.vendor-center .vendor-model-select-sheet{gap:calc(var(--space-1) * 1.5);padding:var(--space-2) var(--space-3) max(var(--space-2),var(--app-safe-bottom));border-radius:var(--radius-card) var(--radius-card) var(--radius-none) var(--radius-none);background:var(--bg-surface);color:var(--text-primary)}
+.vendor-center .vendor-model-select-sheet{gap:calc(var(--space-1) * 1.5);padding:var(--space-2) var(--space-3) max(var(--space-2),var(--app-safe-bottom));}
 .vendor-model-select-sheet .vendor-kelivo-sheet-grip{height:3px;flex-basis:3px;background:var(--divider-color)}
 .vendor-model-select-sheet .vendor-kelivo-sheet-search{display:flex;align-items:center;gap:calc(var(--space-1) * 1.5);min-height:var(--ui-control-height,34px);padding:0 calc(var(--space-1) / 2);flex:none;border-bottom:var(--border-width) var(--border-style) var(--divider-color);color:var(--text-secondary)}
 .vendor-model-select-sheet .vendor-kelivo-sheet-search:focus-within{border-bottom-color:var(--accent-color)}
@@ -3130,8 +3126,6 @@ body.has-pack .shell .ap-avatar-bar button{background:transparent!important;bord
 .shell .settings-back,
 .shell .worldbook-back,
 .shell .fun-back,
-.shell .theme-reset,
-.shell .theme-pack-actions button,
 .shell .vendor-kelivo-floating-actions button,
 .shell .vendor-kelivo-bottomdock button,
 .shell .account-login-btn,
@@ -3146,7 +3140,6 @@ body.has-pack .shell .ap-avatar-bar button{background:transparent!important;bord
 .shell .vendor-submit,
 .shell .ledger-add,
 .shell .widget-save,
-.shell .theme-pack-import,
 .shell .mep-save,
 .shell .cw-circle.send{
   background:var(--button-primary-bg,var(--accent,#8a79aa))!important;

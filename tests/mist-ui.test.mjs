@@ -156,7 +156,7 @@ test('主题美化底部有微信式字体大小拉条，跟随系统字号并�
   const app = read('src/App.tsx')
   const main = read('android/app/src/main/java/com/sulzhu/aihome/MainActivity.java')
   assert.match(ts, /className="theme-fontctl"/)
-  assert.match(ts, /min="80" max="160"/)
+  assert.match(ts, /<UiRange label="字体大小" min=\{80\} max=\{160\}/)
   assert.match(ts, /跟随系统/)
   assert.match(ts, /100% = 系统字号/)
   // 原生：系统字号 × App 倍数；Web：退回 CSS 变量，避免双重缩放。

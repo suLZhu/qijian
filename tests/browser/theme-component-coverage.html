@@ -1,0 +1,69 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App'
+import {confirmDialog} from '/src/uiDialog'
+const q=s=>document.querySelector(s), cs=(s,pseudo)=>getComputedStyle(typeof s==='string'?q(s):s,pseudo)
+const find=(s,label)=>[...document.querySelectorAll(s)].find(el=>el.textContent.trim()===label)
+function check(value,message){if(!value)throw Error(message)}
+async function until(fn,message){for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,40))}throw Error(message)}
+const result=q('#result')
+const root=createRoot(q('#app'))
+try{
+ root.render(React.createElement(App))
+ await until(()=>q('[aria-label="主要导航"] button:last-child'),'主页未打开')
+ q('[aria-label="主要导航"] button:last-child').click()
+ await until(()=>find('.qj-row span','外观与主题'),'设置未打开')
+ find('.qj-row span','外观与主题').click()
+ await until(()=>q('.theme-pack-import'),'外观未打开')
+ const action='.theme-reset', importer='.theme-pack-import'
+ const baseline=cs(importer).borderRadius
+ check(cs(action).borderTopWidth==='0px'&&cs(action).backgroundColor==='rgba(0, 0, 0, 0)','默认辅助动作不应有边框或底色')
+ const example=await (await fetch('/docs/beautify-pack-torn-note.example.json')).json()
+ const pack={...example,tokens:{...example.tokens,'action-fg':'#21456f','range-track-size':'14px','range-thumb-bg':'#236e8a','range-thumb-size':'17px'}}
+ const dt=new DataTransfer()
+ dt.items.add(new File([JSON.stringify(pack)],'主题.json',{type:'application/json'}))
+ const input=q('.theme-pack-actions input[type=file]')
+ input.files=dt.files
+ input.dispatchEvent(new Event('change',{bubbles:true}))
+ await until(()=>q('.theme-pack-notice')?.textContent.includes('已导入并应用'), '主题导入未生效：'+q('.theme-pack-error')?.textContent)
+ await until(()=>cs(importer).borderRadius==='3px','导入后圆角没有覆盖：'+cs(importer).borderRadius)
+ check(cs(importer).clipPath.startsWith('polygon(')&&cs(importer).backgroundColor==='rgb(255, 248, 217)','撕纸形状或底色没接上')
+ check(cs(action).borderTopWidth==='0px'&&cs(action).color==='rgb(33, 69, 111)','无边框动作没有独立主题色')
+ const range='input[aria-label="字体大小"]'
+ check(cs(range).getPropertyValue('--qj-range-size').trim()==='14px','滑条未响应轨道尺寸')
+ check(cs(range).getPropertyValue('--qj-thumb-size').trim()==='17px','滑块未响应尺寸')
+ check(q('.qj-range output').textContent.endsWith('%'),'全局字号值未显示在轨道下')
+ const dialog=confirmDialog({title:'主题面板验收',message:'测试内容'})
+ await until(()=>q('.ui-dialog'),'弹窗未出现')
+ check(cs('.ui-dialog').backgroundColor==='rgb(255, 253, 243)'&&cs('.ui-dialog').borderTopLeftRadius==='6px','弹窗没有吃到面板变量')
+ q('.ui-dialog-cancel').click()
+ check(await dialog===false,'取消后业务回调异常')
+ q('.qj-topbar [aria-label=返回]').click()
+ await until(()=>find('.qj-row span','聊天与消息'),'未回到设置列表')
+ find('.qj-row span','聊天与消息').click()
+ await until(()=>q('input[aria-label="聊天字号"]'),'聊天字号没有共用滑条')
+ const chatRange='input[aria-label="聊天字号"]'
+ check(cs(chatRange).getPropertyValue('--qj-range-size').trim()==='14px','聊天字号没有继承主题')
+ check(q('.qj-range output').textContent.includes('号'),'聊天字号值未显示在轨道下')
+ q('[aria-label="主要导航"] button:first-child').click()
+ await until(()=>q('.qj-home-chat-entry'),'无法回到主页')
+ q('.qj-home-chat-entry').click()
+ const switcher='.qj-chat-topbar .qj-switch-assistant'
+ await until(()=>q(switcher),'聊天顶栏切换未出现')
+ check(cs(switcher).color==='rgb(33, 69, 111)'&&cs(switcher).borderTopWidth==='0px','聊天切换没有继承辅助动作颜色或无框形态')
+ q('[aria-label="打开侧边栏"]').click()
+ await until(()=>q('.qj-drawer-settings'),'侧栏设置入口未出现')
+ q('.qj-drawer-settings').click()
+ await until(()=>find('.qj-row span','外观与主题'),'返回后未看到外观入口')
+ find('.qj-row span','外观与主题').click()
+ await until(()=>q('.theme-pack-reset'),'取消美化包入口丢失')
+ q('.theme-pack-reset').click()
+ await until(()=>cs(importer).borderRadius===baseline&&cs(importer).clipPath==='none','取消美化包后残留圆角或裁切')
+ check(!document.documentElement.style.getPropertyValue('--qj-range-track-size'),'取消美化包后残留滑条变量')
+ result.textContent='PASS'
+}catch(error){result.textContent='FAIL '+(error.stack||error)}
+finally{root.unmount()}
+</script></body></html>

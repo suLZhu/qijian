@@ -13,6 +13,7 @@ import { RichText } from './RichText'
 import { cleanupMessageText } from './messageCleanup.mjs'
 import { readChatAttachment } from './chatAttachment'
 import { LEGACY_ASSISTANTS, migrateLocalStorage } from './assistantIdentity'
+import './uiTokens.css'
 import './AppLayout.css'
 import './ChatQuickPanels.css'
 import './SettingsForm.css'
@@ -617,12 +618,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view==='chat'&&<button type="button" className="qj-icon qj-chat-phone" aria-label="打开小手机" title="小手机"
         onClick={()=>{stopSpeech();setSpeechStatus('');go('phone')}}><IconSmartphone size={18}/></button>}
       {nextChatAssistant&&(view==='chat'||view==='phone'||view==='phone-call'||view==='memory-space'||view==='album')&&
-        <button type="button" className="qj-switch-assistant" aria-label="切换助手" title={'切换到'+displayName(nextChatAssistant)}
+        <button type="button" className="qj-switch-assistant qj-action" aria-label="切换助手" title={'切换到'+displayName(nextChatAssistant)}
           onClick={()=>setPerson(nextChatAssistant)}><IconSwitch size={14}/><span>切换</span></button>}
-      {settingsHeaderSwitch&&<button type="button" className="qj-switch-assistant qj-settings-switch-assistant" aria-label="切换助手"
+      {settingsHeaderSwitch&&<button type="button" className="qj-switch-assistant qj-settings-switch-assistant qj-pill qj-pill--choice" aria-label="切换助手"
         disabled={!nextSettingsAssistant} title={nextSettingsAssistant?'切换到'+displayName(nextSettingsAssistant):displayName(settingsPerson)}
         onClick={()=>{if(nextSettingsAssistant)setSettingsAssistant(nextSettingsAssistant)}}><IconSwitch size={14}/><span>{displayName(settingsPerson)}</span></button>}
-      {view==='phone'&&phoneApp&&props.onSharePhoneWidget&&<button type="button" className="qj-phone-top-action" onClick={()=>{
+      {view==='phone'&&phoneApp&&props.onSharePhoneWidget&&<button type="button" className="qj-phone-top-action qj-action" onClick={()=>{
         if(props.onSharePhoneWidget?.(person,phoneApp.id)){setSharedWidget({person,id:phoneApp.id});go('chat')}
         else setPhoneNotice('暂时无法发到对话，请重试。')
       }}><IconShare size={15}/>发到对话</button>}
@@ -758,7 +759,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       onSend={file=>props.onSendVoice!(person,activeConversation.id,file,'')}
       onTranscribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}
       onUse={text=>{props.onDraftChange?.([draft,text].filter(Boolean).join('\n'));setVoiceScope(null);requestAnimationFrame(()=>composeRef.current?.focus())}}/>}
-    {view==='chat'&&readingThisHistory&&<div className="qj-latest-row assistant-theme-scope" style={activeChatStyle}><button type="button" onClick={jumpToLatest}><IconArrowDown size={13}/>回到最新</button></div>}
+    {view==='chat'&&readingThisHistory&&<div className="qj-latest-row assistant-theme-scope" style={activeChatStyle}><button type="button" className="qj-action" onClick={jumpToLatest}><IconArrowDown size={13}/>回到最新</button></div>}
     {view==='chat'&&emojiOpen&&selection?.scope!==scope&&voiceScope!==scope&&<div ref={emojiTray} className="qj-tool-tray qj-emoji-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="选择表情"><EmojiPicker onClose={()=>setEmojiOpen(false)} onEmoji={emoji=>{const field=composeRef.current,start=field?.selectionStart??draft.length,end=field?.selectionEnd??start;props.onDraftChange?.(draft.slice(0,start)+emoji+draft.slice(end));requestAnimationFrame(()=>{field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>{const type=url.startsWith('data:image/')?(url.slice(5,url.indexOf(';'))||'image/webp'):/\.png(?:\?|$)/i.test(url)?'image/png':/\.jpe?g(?:\?|$)/i.test(url)?'image/jpeg':/\.gif(?:\?|$)/i.test(url)?'image/gif':'image/webp';setAttachments(old=>[...old,{name:'图片表情',type,size:Math.max(1,Math.round(url.length*.75)),dataUrl:url,preview:url}].slice(0,8));setEmojiOpen(false)}}/></div>}
     {view === 'chat' && selection?.scope!==scope && voiceScope!==scope && <div className="qj-composer assistant-theme-scope" style={activeChatStyle}><div className="qj-compose-box">
       <textarea ref={composeRef} className="qj-compose-input" value={draft} onChange={e=>props.onDraftChange?.(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void submit()}}} placeholder="输入消息…" rows={1} aria-label="输入消息"/>

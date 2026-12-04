@@ -1,3 +1,4 @@
+import {UiRange} from './UiRange'
 import { useRef, useState } from 'react'
 import { DEFAULT_THEME, type ThemePrefs } from './theme'
 import { getActivePackId, loadThemePacks, packFromZip, parseThemePack, removeThemePack, setActivePack, upsertThemePack, applyPackVars, type ThemePack } from './themePack.mjs'
@@ -64,8 +65,8 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
         </div>)}
       </div>}
       <div className="theme-pack-actions">
-        <button type="button" className="theme-pack-import" onClick={() => fileRef.current?.click()}>导入 .json / .zip 美化包</button>
-        {activeId && <button type="button" className="theme-pack-reset" onClick={() => applyPack(null)}>取消美化包</button>}
+        <button type="button" className="theme-pack-import qj-pill" onClick={() => fileRef.current?.click()}>导入 .json / .zip 美化包</button>
+        {activeId && <button type="button" className="theme-pack-reset qj-action" onClick={() => applyPack(null)}>取消美化包</button>}
         <input ref={fileRef} type="file" accept=".json,.zip,application/json,application/zip" hidden onChange={e => void importPack(e.target.files?.[0])}/>
       </div>
       {error && <p className="theme-pack-error">{error}</p>}
@@ -73,15 +74,10 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
     </div>
 
     <div className="theme-fontctl">
-      <div className="theme-fontctl-head"><b>字体大小</b><span>{value.scale}%</span></div>
-      <div className="theme-fontctl-range">
-        <span className="theme-fontctl-a" aria-hidden="true">A</span>
-        <input type="range" min="80" max="160" step="5" value={value.scale} aria-label="字体大小" onChange={e => update({ scale: Number(e.target.value) })}/>
-        <span className="theme-fontctl-a large" aria-hidden="true">A</span>
-      </div>
-      <div className="theme-fontctl-foot"><button type="button" onClick={() => update({ scale: 100 })}>跟随系统</button><small>100% = 系统字号</small></div>
+      <UiRange label="字体大小" min={80} max={160} step={5} value={value.scale} onChange={scale=>update({scale})} unit="%"/>
+      <div className="theme-fontctl-foot"><button type="button" className="qj-action" onClick={() => update({ scale: 100 })}>跟随系统</button><small>100% = 系统字号</small></div>
     </div>
 
-    <button type="button" className="theme-reset" onClick={() => { if (activeId) applyPack(null); onChange(DEFAULT_THEME) }}>恢复默认外观</button>
+    <button type="button" className="theme-reset qj-action" onClick={() => { if (activeId) applyPack(null); onChange(DEFAULT_THEME) }}>恢复默认外观</button>
   </section>
 }

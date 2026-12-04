@@ -19,8 +19,23 @@
 | `space-1` / `space-2` / `space-3` | 2–8px / 4–16px / 6–20px |
 | `space-4` / `space-5` / `space-6` | 8–24px / 10–28px / 12–36px |
 
+## 公共控件的外观变量
+
+普通辅助操作（如切换助手、回到最新、跟随系统字号）默认是图标/文字，无描边和底色；带输入或选中语义的控件仍保留可识别的状态。不要为了统一回到“所有按钮都画胶囊”的做法。
+
+| 使用场景 | 包中可用的变量 |
+| --- | --- |
+| 无框动作（含主壳图标） | `action-{height,padding,radius,bg,fg,border,active-fg,shadow,clip,mask}` |
+| 有框按钮、设置选择胶囊 | `pill-{height,padding,radius,bg,fg,border,shadow,clip,mask}`，以及主/次色 |
+| 对话框、下拉列表、聊天/供应商选模面板和 Token 明细 | `panel-{bg,border,radius,shadow}` |
+| 全局/聊天字号滑条 | `range-{track-size,track-bg,tick-color,thumb-size,thumb-radius,thumb-bg,thumb-border}` |
+| 设置表单分隔线 | `row-divider-inset` |
+
+例如 `"pill-radius": "3px"` 会映射到实际 CSS 读取的 `--qj-pill-radius`；已安装的短名包无需重新导入。关闭美化包会清除它提供的覆盖；助手的局部覆盖出现时优先，未覆盖项继承全局。Android 系统界面与小手机组件自身的绘制依然是独立范围。
+
 ## 验收入口
 
+- `tests/browser/theme-component-coverage.html`：在真实设置页导入撕纸示例，验证按钮形状、无框辅助动作、弹窗和两个字号滑条，取消后恢复。
 - `tests/browser/ui-density-theme-audit.html`：实际主页面、一级设置、各设置页标签和全局弹窗。追加 `?theme=theme` 会使用夜间基础、部分覆盖包和增大字号，而不是直接在测试节点上改颜色。
 - `tests/browser/shell-compact-theme.html`：主页、侧栏、会话管理、按助手设置及模拟 Android 安全区。
 - `tests/browser/provider-themed-narrow.html`：长供应商/模型名称、多 Key、订阅用量、第三层模型编辑和批量操作。

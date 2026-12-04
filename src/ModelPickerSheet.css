@@ -8,9 +8,10 @@
 .model-sheet{
   box-sizing:border-box;display:flex;flex-direction:column;inline-size:min(100%,30rem);min-block-size:0;
   max-block-size:min(100%,36rem);padding-block-end:max(var(--space-2),var(--app-safe-bottom));
-  border:var(--border-width) var(--border-style) var(--border-color);
-  border-radius:var(--radius-control) var(--radius-control) var(--radius-none) var(--radius-none);
-  background:var(--bg-surface);color:var(--text-primary);box-shadow:var(--shadow-none);overflow:hidden
+  --sheet-corner:var(--qj-panel-radius,var(--radius-control));
+  border:var(--qj-panel-border,var(--border-width) var(--border-style) var(--border-color));
+  border-radius:var(--sheet-corner) var(--sheet-corner) 0 0;
+  background:var(--qj-panel-bg,var(--bg-surface));color:var(--text-primary);box-shadow:var(--qj-panel-shadow,var(--shadow-none));overflow:hidden
 }
 .model-sheet-head{
   display:grid;grid-template-columns:var(--ui-control-height) minmax(0,1fr) var(--ui-control-height);

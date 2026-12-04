@@ -145,3 +145,19 @@ test('助手局部色值会在同一作用域重绑控件别名，显式按钮�
   assert.equal(vars['--button-primary-bg'],'#192819')
   assert.equal(vars['--text-primary'],undefined)
 })
+
+test('组件变量从旧版短名和显式名统一映射到实际 CSS 名称',()=>{
+  const p=normalizeThemePack({name:'便签',tokens:{
+    'pill-radius':'3px','--qj-panel-bg':'#fffdf3','--action-bg':'transparent',
+    'action-fg':'var(--panel-bg)','range-track-size':'12px','row-divider-inset':'12px',
+  }})
+  const vars=packCssVars(p)
+  assert.equal(vars['--qj-pill-radius'],'3px')
+  assert.equal(vars['--qj-panel-bg'],'#fffdf3')
+  assert.equal(vars['--qj-action-bg'],'transparent')
+  assert.equal(vars['--qj-action-fg'],'var(--qj-panel-bg)')
+  assert.equal(vars['--qj-range-track-size'],'12px')
+  assert.equal(vars['--qj-row-divider-inset'],'12px')
+  assert.throws(()=>normalizeThemePack({name:'循环',tokens:{'action-fg':'var(--pill-fg)','pill-fg':'var(--qj-action-fg)'}}),/循环/)
+  assert.throws(()=>normalizeThemePack({name:'太小',tokens:{'action-height':'2px'}}),/主题变量格式不对/)
+})

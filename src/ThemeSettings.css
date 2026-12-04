@@ -1,7 +1,7 @@
 /* The global theme page owns these compact rows in both default and packed modes. */
 .theme-settings{display:grid;justify-items:stretch;gap:var(--ui-section-gap,var(--space-2));min-inline-size:0;margin:0;color:var(--text-primary)}
 .theme-pack-block,.theme-fontctl{display:grid;gap:var(--space-1);min-width:0;padding-block:var(--space-1) var(--space-2);border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
-.theme-pack-head,.theme-fontctl-head,.theme-fontctl-foot{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);font-size:var(--type-caption)}
+.theme-pack-head,.theme-fontctl-foot{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);font-size:var(--type-caption)}
 .theme-pack-head small,.theme-pack-text small,.theme-fontctl-foot small{font-size:var(--type-meta);color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .theme-pack-list{display:grid;min-width:0}
 .theme-pack-row{display:flex;align-items:center;gap:var(--space-1);min-block-size:var(--ui-row-height,44px);border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
@@ -14,13 +14,7 @@
 .theme-pack-row.active .theme-pack-state{color:var(--accent-color);font-weight:600}
 .theme-pack-del{display:grid;place-items:center;inline-size:var(--ui-control-height,34px);block-size:var(--ui-control-height,34px);padding:0;border:0;background:var(--transparent);color:var(--text-secondary)}
 .theme-pack-actions{display:flex;gap:var(--space-1) var(--space-2);flex-wrap:wrap}
-.theme-pack-actions button,.theme-reset,.theme-fontctl-foot button{min-block-size:var(--ui-control-height,34px);padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font:inherit;font-size:var(--type-caption)}
 .theme-reset{justify-self:start}
 .theme-pack-error,.theme-pack-notice{margin:0;font-size:var(--type-caption)}
 .theme-pack-error{color:var(--danger)}
 .theme-pack-notice{color:var(--ok)}
-.theme-fontctl-head span{color:var(--accent-color);font-variant-numeric:tabular-nums}
-.theme-fontctl-range{display:flex;align-items:center;gap:var(--space-2)}
-.theme-fontctl-range input[type=range]{flex:1 1 auto;min-width:0;margin:0;block-size:var(--ui-control-height,34px);accent-color:var(--accent-color)}
-.theme-fontctl-a{flex:none;font-size:var(--type-caption);line-height:1;color:var(--text-secondary);font-weight:600}
-.theme-fontctl-a.large{font-size:var(--type-title);color:var(--text-primary)}

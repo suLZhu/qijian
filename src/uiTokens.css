@@ -1,58 +1,69 @@
-/* 组件统一层（Component Token Layer）
-   所有按钮胶囊 / 面板卡片 / 列表行只认 --qj-* 变量。
-   默认值全部回落到现有主题变量，所以不改美化包 = 外观与现在完全一致。
-   美化包在 tokens 里提供同名变量（如 "pill-radius":"4px"）即可全局换形态，
-   包括撕纸、便签等异形：--qj-pill-clip（clip-path）/ --qj-pill-mask（蒙版图）。 */
-:root,.shell{
-  --qj-pill-height:var(--ui-control-height,34px);
-  --qj-pill-padding:0 var(--space-3,12px);
-  --qj-pill-radius:var(--radius-pill,999px);
-  --qj-pill-bg:var(--bg-surface,#fff);
-  --qj-pill-fg:var(--text-primary,#111);
-  --qj-pill-border:var(--border-width,1px) var(--border-style,solid) var(--border-color,#e5e7eb);
-  --qj-pill-shadow:none;
-  --qj-pill-mask:none;
-  --qj-pill-clip:none;
-  --qj-pill-primary-bg:var(--accent-color,#111);
-  --qj-pill-primary-fg:var(--accent-text,#fff);
-  --qj-pill-soft-bg:var(--accent-soft,#f2f2f2);
-  --qj-pill-soft-fg:var(--accent-color,#111);
-  --qj-panel-bg:var(--bg-surface,#fff);
-  --qj-panel-radius:var(--radius-md,14px);
-  --qj-panel-border:var(--border-width,1px) var(--border-style,solid) var(--border-color,#e5e7eb);
-  --qj-panel-shadow:none;
-  --qj-panel-pad:var(--space-2,8px);
-  --qj-row-height:var(--ui-row-height,44px);
-  --qj-row-divider:var(--border-width,1px) var(--border-style,solid) var(--divider-color,#e5e7eb);
-  --qj-row-divider-inset:var(--space-3,12px);
+/* Shared chrome. Resolve fallbacks at the control, not on .shell: a
+   global pack must inherit through the shell and an assistant can override it. */
+:is(.qj-action,.qj-icon){
+  display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1);
+  min-inline-size:0;min-block-size:var(--qj-action-height,var(--ui-control-height));
+  padding:var(--qj-action-padding,0 var(--space-2));white-space:nowrap;
+  border:var(--qj-action-border,0);border-radius:var(--qj-action-radius,var(--radius-control));
+  background:var(--qj-action-bg,var(--transparent));color:var(--qj-action-fg,var(--text-secondary));
+  font:inherit;font-size:var(--type-caption);box-shadow:var(--qj-action-shadow,var(--shadow-none));cursor:pointer;
+  -webkit-mask-image:var(--qj-action-mask,none);mask-image:var(--qj-action-mask,none);clip-path:var(--qj-action-clip,none);
 }
-/* 胶囊按钮：主 / 次 / 弱 / 幽灵 四态 */
+:is(.qj-action,.qj-icon):active:not(:disabled){color:var(--qj-action-active-fg,var(--accent-color))}
+:is(.qj-action,.qj-icon):focus-visible,.qj-pill:focus-visible,.qj-range input:focus-visible{
+  outline:var(--border-width) var(--border-style) var(--accent-color);
+  outline-offset:calc(-1 * var(--border-width));
+}
+:is(.qj-action,.qj-icon):disabled,.qj-pill:disabled{opacity:.45;cursor:not-allowed}
+
 .qj-pill{
   display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1);
-  min-inline-size:0;min-block-size:var(--qj-pill-height);padding:var(--qj-pill-padding);
-  border:var(--qj-pill-border);border-radius:var(--qj-pill-radius);
-  background:var(--qj-pill-bg);color:var(--qj-pill-fg);font:inherit;font-size:var(--type-button);
-  cursor:pointer;box-shadow:var(--qj-pill-shadow);
-  -webkit-mask-image:var(--qj-pill-mask);mask-image:var(--qj-pill-mask);
-  clip-path:var(--qj-pill-clip);
+  min-inline-size:0;min-block-size:var(--qj-pill-height,var(--ui-control-height));
+  padding:var(--qj-pill-padding,0 var(--space-3));
+  border:var(--qj-pill-border,var(--border-width) var(--border-style) var(--border-color));
+  border-radius:var(--qj-pill-radius,var(--radius-control));
+  background:var(--qj-pill-bg,var(--bg-surface));color:var(--qj-pill-fg,var(--text-primary));
+  font:inherit;font-size:var(--type-caption);cursor:pointer;box-shadow:var(--qj-pill-shadow,var(--shadow-none));
+  -webkit-mask-image:var(--qj-pill-mask,none);mask-image:var(--qj-pill-mask,none);
+  clip-path:var(--qj-pill-clip,none);
 }
-.qj-pill:active{filter:brightness(.96)}
-.qj-pill:disabled{opacity:.45;cursor:not-allowed}
-.qj-pill--primary{background:var(--qj-pill-primary-bg);color:var(--qj-pill-primary-fg);border-color:transparent}
-.qj-pill--soft{background:var(--qj-pill-soft-bg);color:var(--qj-pill-soft-fg);border-color:transparent}
-.qj-pill--ghost{background:transparent}
-/* 面板卡片 + 内缩分隔线行 */
+.qj-pill--choice{border-radius:var(--qj-pill-radius,var(--radius-pill));white-space:nowrap}
+.qj-pill--primary{background:var(--qj-pill-primary-bg,var(--qj-pill-bg,var(--bg-surface)));color:var(--qj-pill-primary-fg,var(--qj-pill-fg,var(--text-primary)))}
+.qj-pill--soft{background:var(--qj-pill-soft-bg,var(--bg-subtle));color:var(--qj-pill-soft-fg,var(--accent-color))}
 .qj-panel{
-  background:var(--qj-panel-bg);border:var(--qj-panel-border);
-  border-radius:var(--qj-panel-radius);box-shadow:var(--qj-panel-shadow);overflow:hidden
+  background:var(--qj-panel-bg,var(--bg-surface));
+  border:var(--qj-panel-border,var(--border-width) var(--border-style) var(--border-color));
+  border-radius:var(--qj-panel-radius,var(--radius-control));
+  box-shadow:var(--qj-panel-shadow,var(--shadow-none));
 }
-.qj-panel-row{
-  position:relative;display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);
-  min-block-size:var(--qj-row-height);padding:0 var(--space-3);
-  font-size:var(--type-item);color:var(--text-primary);min-inline-size:0
+
+.qj-range{display:grid;min-inline-size:0;gap:0;font-size:var(--type-caption)}
+.qj-range input{
+  --qj-range-size:var(--qj-range-track-size,calc(var(--space-1) * 3));
+  --qj-thumb-size:var(--qj-range-thumb-size,var(--ui-check-size));
+  --qj-range-tick:var(--qj-range-tick-color,var(--divider-color));
+  --qj-range-fill:var(--qj-range-track-bg,var(--range-track));
+  --qj-track:repeating-linear-gradient(to right,var(--qj-range-tick) 0 var(--border-width),var(--transparent) var(--border-width) var(--qj-step)),var(--qj-range-fill);
+  appearance:none;-webkit-appearance:none;box-sizing:border-box;inline-size:100%;min-inline-size:0;
+  block-size:var(--ui-control-height);margin:0;padding:0;border:0;border-radius:var(--radius-control);
+  background:var(--transparent);cursor:pointer;
 }
-.qj-panel-row+.qj-panel-row::before{
-  content:"";position:absolute;inset-block-start:0;
-  inset-inline-start:var(--qj-row-divider-inset);inset-inline-end:0;
-  border-block-start:var(--qj-row-divider)
+.qj-range input::-webkit-slider-runnable-track{
+  block-size:var(--qj-range-size);border:0;border-radius:var(--radius-pill);background:var(--qj-track);
 }
+.qj-range input::-moz-range-track{
+  block-size:var(--qj-range-size);border:0;border-radius:var(--radius-pill);background:var(--qj-track);
+}
+.qj-range input::-webkit-slider-thumb{
+  appearance:none;-webkit-appearance:none;box-sizing:border-box;
+  inline-size:var(--qj-thumb-size);block-size:var(--qj-thumb-size);
+  margin-block-start:calc((var(--qj-range-size) - var(--qj-thumb-size)) / 2);
+  border:var(--qj-range-thumb-border,0);border-radius:var(--qj-range-thumb-radius,var(--radius-pill));
+  background:var(--qj-range-thumb-bg,var(--accent-color));
+}
+.qj-range input::-moz-range-thumb{
+  box-sizing:border-box;inline-size:var(--qj-thumb-size);block-size:var(--qj-thumb-size);
+  border:var(--qj-range-thumb-border,0);border-radius:var(--qj-range-thumb-radius,var(--radius-pill));
+  background:var(--qj-range-thumb-bg,var(--accent-color));
+}
+.qj-range output{text-align:center;color:var(--text-secondary);font-variant-numeric:tabular-nums}

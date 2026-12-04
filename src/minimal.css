@@ -985,50 +985,6 @@ html,body{
   flex:0 0 auto!important;
   white-space:nowrap!important;
 }
-.shell .theme-settings .theme-pack-actions{
-  display:flex!important;
-  flex-wrap:wrap!important;
-  gap:8px!important;
-  margin:10px 0 0!important;
-}
-.shell .theme-settings .theme-pack-import,
-.shell .theme-settings .theme-pack-reset,
-.shell .theme-settings .theme-reset,
-.shell .theme-settings .theme-fontctl-foot button{
-  min-height:36px!important;
-  padding:7px 0!important;
-  border:0!important;
-  border-bottom:1px solid var(--minimal-line-strong)!important;
-  border-radius:0!important;
-  background:var(--surface)!important;
-  color:#222!important;
-  box-shadow:none!important;
-  text-align:left!important;
-}
-.shell .theme-settings .theme-pack-hint,
-.shell .theme-settings .theme-fontctl-hint{
-  margin:8px 0 0!important;
-  font-size:11px!important;
-  line-height:1.55!important;
-  color:var(--minimal-muted)!important;
-}
-.shell .theme-settings .theme-fontctl-head{
-  display:flex!important;
-  justify-content:space-between!important;
-  align-items:center!important;
-  gap:8px!important;
-}
-.shell .theme-settings .theme-fontctl-range{
-  display:flex!important;
-  width:100%!important;
-  min-width:0!important;
-  box-sizing:border-box!important;
-}
-.shell .theme-settings .theme-fontctl-range input[type="range"]{
-  flex:1 1 auto!important;
-  min-width:0!important;
-}
-
 /* 圆角设置的作用范围明确且实际生效：常用表单控件与主要操作按钮。 */
 .shell input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
 .shell textarea,
@@ -1039,20 +995,7 @@ html,body{
 .shell .vendor-submit,
 .shell .ledger-add,
 .shell .widget-save,
-.shell .mep-save,
-.shell .theme-pack-import,
-.shell .theme-pack-reset,
-.shell .theme-reset,
-.shell .theme-fontctl-foot button{
-  border-radius:var(--radius,7px)!important;
-}
-
-
-/* 圆角滑杆也覆盖主题页动作按钮；列表导航和分隔线仍保持直边。 */
-.shell .theme-settings .theme-pack-import,
-.shell .theme-settings .theme-pack-reset,
-.shell .theme-settings .theme-reset,
-.shell .theme-settings .theme-fontctl-foot button{
+.shell .mep-save{
   border-radius:var(--radius,7px)!important;
 }
 

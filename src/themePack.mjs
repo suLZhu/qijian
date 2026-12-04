@@ -29,11 +29,11 @@ const densityRanges={
   'ui-control-height':[30,60], 'ui-row-height':[34,76], 'ui-section-gap':[0,24], 'ui-content-gutter':[4,28],
   'space-1':[2,8], 'space-2':[4,16], 'space-3':[6,20],
   'space-4':[8,24], 'space-5':[10,28], 'space-6':[12,36],
-  'pill-height':[26,64],
+  'pill-height':[26,64], 'action-height':[30,64], 'range-track-size':[3,24], 'range-thumb-size':[8,32],
 }
 /* 组件统一层（src/uiTokens.css 的 --qj-*）。美化包覆盖这些 token 即可全局更换
    胶囊 / 面板的颜色、圆角、阴影甚至形状（clip / mask，如撕裂便签纸）。 */
-export const COMPONENT_TOKEN_KEYS = ['pill-height','pill-padding','pill-radius','pill-bg','pill-fg','pill-border','pill-shadow','pill-mask','pill-clip','pill-primary-bg','pill-primary-fg','pill-soft-bg','pill-soft-fg','panel-radius','panel-bg','panel-border','panel-shadow','row-divider-inset']
+export const COMPONENT_TOKEN_KEYS = ['pill-height','pill-padding','pill-radius','pill-bg','pill-fg','pill-border','pill-shadow','pill-mask','pill-clip','pill-primary-bg','pill-primary-fg','pill-soft-bg','pill-soft-fg','panel-radius','panel-bg','panel-border','panel-shadow','row-divider-inset','action-height','action-padding','action-radius','action-bg','action-fg','action-border','action-active-fg','action-shadow','action-mask','action-clip','range-track-size','range-track-bg','range-tick-color','range-thumb-size','range-thumb-radius','range-thumb-bg','range-thumb-border']
 export const DESIGN_TOKEN_KEYS = ['bg-page','bg-surface','bg-subtle','bg-image-page','border-color','border-width','border-style','divider-color','text-primary','text-secondary','accent-color','accent-text','radius-card','radius-control','radius-sheet','shadow-card','scrim',...Object.keys(densityRanges),...COMPONENT_TOKEN_KEYS]
 const designAliases = {'bg-page':'pageBg','bg-surface':'surface','bg-subtle':'field','border-color':'line','text-primary':'ink','text-secondary':'muted','accent-color':'accent','accent-text':'accentContrast'}
 function validDesignToken(key,value){
@@ -45,13 +45,13 @@ function validDesignToken(key,value){
     return number>=min&&number<=max
   }
   if(key==='bg-image-page')return value==='none'||/^url\(["']?(https?:|data:image\/)/.test(value)
-  if(key==='pill-mask')return value==='none'||/^url\(["']?(https?:|data:image\/)/.test(value)
-  if(key==='pill-clip')return value==='none'||/^(polygon|path|circle|ellipse|inset)\(/.test(value)
+  if(key==='pill-mask'||key==='action-mask')return value==='none'||/^url\(["']?(https?:|data:image\/)/.test(value)
+  if(key==='pill-clip'||key==='action-clip')return value==='none'||/^(polygon|path|circle|ellipse|inset)\(/.test(value)
   if(key==='border-style')return /^(none|solid|dashed|dotted|double)$/.test(value)
   if(key==='border-width'||key.startsWith('radius-')||/-radius$|-inset$/.test(key))return /^(0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em|%))$/.test(value)
-  if(key==='pill-padding')return /^(0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em|%))( (0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em|%)))?$/.test(value)
-  if(key==='pill-border'||key==='panel-border')return value==='none'||/^var\(--[\w-]+\)$/.test(value)||/^(0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em)) (solid|dashed|dotted|double) /.test(value)
-  if(key==='shadow-card'||key==='pill-shadow'||key==='panel-shadow')return value==='none'||/^[#(),.% a-z0-9-]+$/i.test(value)&&!/(url|expression)\(/i.test(value)
+  if(key==='pill-padding'||key==='action-padding')return /^(0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em|%))( (0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em|%)))?$/.test(value)
+  if(['pill-border','panel-border','action-border','range-thumb-border'].includes(key))return value==='none'||/^var\(--[\w-]+\)$/.test(value)||/^(0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em)) (solid|dashed|dotted|double) /.test(value)
+  if(key==='shadow-card'||key==='pill-shadow'||key==='panel-shadow'||key==='action-shadow')return value==='none'||/^[#(),.% a-z0-9-]+$/i.test(value)&&!/(url|expression)\(/i.test(value)
   return isColor(value)||value==='transparent'
 }
 export const PACK_TOKEN_KEYS = [
@@ -78,7 +78,7 @@ export function normalizeThemePack(input) {
     tokens[key] = String(value).trim()
   }
   for(const key of DESIGN_TOKEN_KEYS){
-    const value=input.tokens?.['--'+key]??input.tokens?.[key]
+    const value=input.tokens?.['--'+key]??input.tokens?.[key]??(COMPONENT_TOKEN_KEYS.includes(key)?input.tokens?.['--qj-'+key]:undefined)
     if(value==null)continue
     if(!validDesignToken(key,value))throw new Error('主题变量格式不对：'+key)
     tokens['--'+key]=value.trim()
@@ -191,7 +191,6 @@ export function packCssVars(pack) {
   }
   for (const [key, cssVar] of Object.entries(map)) if (pack.tokens[key]) vars[cssVar] = pack.tokens[key]
   for(const [key,legacy] of Object.entries(designAliases))if(pack.tokens[legacy])vars['--'+key]=pack.tokens[legacy]
-  for(const key of COMPONENT_TOKEN_KEYS)if(pack.tokens['--'+key]!=null)vars['--'+key]=pack.tokens['--'+key]
   if(pack.tokens.line)vars['--divider-color']=pack.tokens.line
   if(pack.controls?.radius!=null)vars['--radius-control']=pack.controls.radius+'px'
   if (pack.tokens.ink) vars['--text-primary'] = pack.tokens.ink
@@ -221,7 +220,12 @@ export function packCssVars(pack) {
   }
   if (pack.bubble?.me) vars['--bubble-me-bg'] = pack.bubble.me
   if (pack.bubble?.ai) vars['--bubble-ai-bg'] = pack.bubble.ai
-  for(const key of DESIGN_TOKEN_KEYS)if(pack.tokens['--'+key])vars['--'+key]=pack.tokens['--'+key]
+  const componentNames=new Set(COMPONENT_TOKEN_KEYS)
+  const wireName=key=>componentNames.has(key)?'--qj-'+key:'--'+key
+  for(const key of DESIGN_TOKEN_KEYS){
+    const value=pack.tokens['--'+key]
+    if(value)vars[wireName(key)]=value.replace(/var\(\s*--([\w-]+)/g,(reference,target)=>componentNames.has(target)?'var('+wireName(target):reference)
+  }
   if(pack.tokens['--divider-color'])vars['--divider']=pack.tokens['--divider-color']
   if(pack.tokens['--radius-control'])vars['--theme-control-radius']=pack.tokens['--radius-control']
   // CSS aliases resolve on the scope where they are declared. Rebind the
@@ -240,6 +244,7 @@ export function packCssVars(pack) {
 
 export const PACK_VAR_NAMES=[
   ...DESIGN_TOKEN_KEYS.map(key=>'--'+key),
+  ...COMPONENT_TOKEN_KEYS.map(key=>'--qj-'+key),
   '--accent','--accent-soft','--accent-contrast','--accent-ink','--page-bg','--app-bg','--surface','--surface-elevated','--card','--field',
   '--ink','--muted','--text-primary','--text-secondary','--divider','--bg-image-page','--line','--ok','--warning','--danger',
   '--control-bg','--control-bg-hover','--control-bg-active','--control-border','--focus-ring','--font-family',

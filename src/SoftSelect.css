@@ -16,8 +16,8 @@
 .soft-select-menu{
   position:fixed;z-index:1300;box-sizing:border-box;min-inline-size:0;min-block-size:0;overflow-y:auto;
   overscroll-behavior:contain;padding:var(--space-1);
-  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
-  background:var(--bg-surface);color:var(--text-primary);box-shadow:var(--shadow-none)
+  border:var(--qj-panel-border,var(--border-width) var(--border-style) var(--border-color));border-radius:var(--qj-panel-radius,var(--radius-control));
+  background:var(--qj-panel-bg,var(--bg-surface));color:var(--text-primary);box-shadow:var(--qj-panel-shadow,var(--shadow-none))
 }
 .soft-select-menu.drop-up{transform:translateY(-100%)}
 .soft-select-menu>button.soft-select-option{

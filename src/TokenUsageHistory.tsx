@@ -20,7 +20,7 @@ function TokenRecord({record,assistantName}:{record:TokenUsageRecord;assistantNa
       <span className="qj-token-record-total">用量：{record.total??'未上报'}</span>
       <span className="qj-token-record-chevron" aria-hidden="true"><IconChevronRight size={14}/></span>
     </summary>
-    <div className="qj-token-record-card">
+    <div className="qj-token-record-card qj-panel">
       {sum>0&&<div className="qj-token-record-bar" aria-hidden="true">
         {values.map((part,index)=><i key={part.label} style={{flexGrow:part.value,opacity:0.9-index*0.18}} title={part.label}/>)}
       </div>}
@@ -44,6 +44,6 @@ export function TokenUsageHistory({records,assistantName}:{records:readonly Toke
   const [limit,setLimit]=useState(30)
   return <section className="qj-token-history-page" aria-label="历史 Token 用量">
     <TokenUsageList records={records.slice(0,limit)} assistantName={assistantName}/>
-    {records.length>limit&&<button type="button" className="qj-token-history-more" onClick={()=>setLimit(n=>n+30)}>查看更多</button>}
+    {records.length>limit&&<button type="button" className="qj-token-history-more qj-action" onClick={()=>setLimit(n=>n+30)}>查看更多</button>}
   </section>
 }

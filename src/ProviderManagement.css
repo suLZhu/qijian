@@ -132,8 +132,9 @@
 .vendor-center .vendor-kelivo-sheet{
   min-inline-size:0;max-block-size:calc(100% - var(--app-safe-top,0px));
   block-size:min(80dvh,100%);gap:var(--ui-section-gap);padding:var(--space-2) var(--ui-content-gutter) max(var(--space-2),var(--app-safe-bottom,0px));
-  color:var(--text-primary);background:var(--bg-surface);border-radius:var(--radius-card) var(--radius-card) 0 0;
-  border:var(--border-width) var(--border-style) var(--border-color);border-block-end:0;box-shadow:var(--shadow-card);
+  --sheet-corner:var(--qj-panel-radius,var(--radius-card));
+  color:var(--text-primary);background:var(--qj-panel-bg,var(--bg-surface));border-radius:var(--sheet-corner) var(--sheet-corner) 0 0;
+  border:var(--qj-panel-border,var(--border-width) var(--border-style) var(--border-color));border-block-end:0;box-shadow:var(--qj-panel-shadow,var(--shadow-card));
 }
 .vendor-center .vendor-kelivo-sheet-grip{width:calc(2 * var(--space-6));height:var(--space-1);flex-basis:var(--space-1);background:var(--divider-color)}
 .vendor-center .vendor-add-sheet{padding-block-end:0}
