@@ -47,13 +47,12 @@ try{
  check(style.backgroundColor==='rgb(255, 255, 255)'&&style.borderTopColor==='rgb(17, 17, 17)'&&getComputedStyle(option,'::after').borderRightColor==='rgb(17, 17, 17)','已选模型还在用黑底白勾')
  option.click()
  await until(()=>!current[0].pickedModels.includes('gpt-test-a'),'取消选择没有保存')
- for(const id of ['claude','gemini']){
-   const section=q('[data-sub-channel="'+id+'"]')
-   check(!section.querySelector('button').textContent.includes('登录'),'API 入口误标成订阅登录')
-   section.querySelector('button').click()
-   section.querySelector('a').click()
- }
- check(presets.join(',')==='claude,google'&&opened.map(url=>new URL(url).hostname).join(',')==='platform.claude.com,aistudio.google.com','未通往正确的 API 预设和外部浏览器')
+ const claude=q('[data-sub-channel="claude"]')
+ check(!claude.querySelector('button').textContent.includes('登录'),'API 入口误标成订阅登录')
+ claude.querySelector('button').click()
+ claude.querySelector('a').click()
+ check(!q('[data-sub-channel="gemini"]').querySelector('button,a'),'Gemini 占位不应提供登录或跳转')
+ check(presets.join(',')==='claude'&&opened.map(url=>new URL(url).hostname).join(',')==='platform.claude.com','未通往正确的 API 预设和外部浏览器')
  q('#result').textContent='PASS';root.unmount()
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 </script></body></html>

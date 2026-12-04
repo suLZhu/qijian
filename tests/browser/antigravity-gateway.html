@@ -19,6 +19,10 @@ const requests=[]
 const attempts=[]
 try{
  localStorage.clear()
+ localStorage.setItem('ai-home.vendors',JSON.stringify([{
+   id:'saved-gateway',name:'旧网关',providerType:'antigravity',apiProtocol:'openai',enabled:true,
+   endpoint:'http://192.168.0.9:7070/fixture',keys:[{id:'saved-key',role:'primary',value:'fixture-local-token'}],models:[],
+ }]))
  window.fetch=async(url,init)=>{
   attempts.push(String(url))
   if(String(url)===expected){
@@ -32,24 +36,17 @@ try{
  ;(await until(()=>q('[aria-label="主要导航"]')?.lastElementChild,'找不到设置入口')).click()
  ;(await until(()=>match('.qj-row span','供应商与订阅'),'找不到供应商设置')).click()
  ;(await until(()=>q('button[aria-label="添加供应商"]'),'找不到添加入口')).click()
- const typeChoice=await until(()=>q('.vendor-add-choice[role=dialog]'),'供应商类型不是普通居中弹窗')
- const style=getComputedStyle(typeChoice), box=typeChoice.getBoundingClientRect()
- if(!typeChoice.classList.contains('qj-dialog-card')||style.borderTopWidth!=='1px'||(style.boxShadow!=='none')||box.width<innerWidth*.79||box.width>innerWidth*.87||Math.abs((box.top+box.bottom)/2-innerHeight/2)>12)throw Error('供应商类型弹窗不符合轻量居中规格')
+ const addSheet=await until(()=>q('.vendor-add-sheet[role=dialog]'),'加号没有直接进入配置表单')
+ if(q('.vendor-add-choice')||!addSheet.querySelector('form'))throw Error('仍显示中间选择页')
+ fill('.vendor-add-sheet [aria-label="供应商名称"]','未保存供应商')
  document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))
- await until(()=>!q('.vendor-add-choice'),'Esc 未关闭供应商选项')
- ;(await until(()=>q('button[aria-label="添加供应商"]'),'取消后入口消失')).click()
- ;(await until(()=>match('.vendor-add-choice .qj-row span','Google Antigravity（网关）'),'没有独立网关预设入口')).click()
- await until(()=>q('.vendor-add-sheet [aria-label="API Base URL"]'),'网关预设表单未显示')
- if(q('.vendor-add-sheet [aria-label="API Base URL"]').value)throw Error('预设不应填入未经用户提供的地址')
- fill('.vendor-add-sheet [aria-label="API Key"]','Bearer fixture-local-token')
- fill('.vendor-add-sheet [aria-label="API Base URL"]','http://example.test/v1')
- await wait(100)
- q('.vendor-add-sheet .vendor-submit').click()
- await until(()=>q('.vendor-add-sheet [role=alert]'),'公网 HTTP 地址未拦截')
- fill('.vendor-add-sheet [aria-label="API Base URL"]','http://192.168.0.9:7070/fixture/')
- await wait(100)
- q('.vendor-add-sheet .vendor-submit').click()
- await until(()=>q('button[aria-label="删除供应商"]'),'网关配置没有保存')
+ await until(()=>!q('.vendor-add-sheet'),'Esc 未关闭配置表单')
+ ;(await until(()=>q('button[aria-label="添加供应商"]'),'取消后未回到列表')).click()
+ await until(()=>q('.vendor-add-sheet [aria-label="供应商名称"]')?.value==='OpenAI 兼容','重新打开保留了上次未保存草稿')
+ if(q('.vendor-add-tabs').textContent.includes('Antigravity'))throw Error('新增页面仍有 Antigravity 专用模块')
+ q('.vendor-add-head button').click()
+ ;(await until(()=>match('.vendor-kelivo-provider-row b','旧网关'),'已保存的网关配置不见了')).closest('button').click()
+ await until(()=>q('button[aria-label="删除供应商"]'),'没有打开既有网关')
  if(q('[aria-label="测试连接"]'))throw Error('供应商级测试条不应再出现')
  ;(await until(()=>match('.vendor-tabs [role=tab]','模型'),'未保留模型页')).click()
  ;(await until(()=>q('button[aria-label="获取模型列表"]'),'未保留模型列表')).click()

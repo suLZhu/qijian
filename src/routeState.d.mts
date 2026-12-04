@@ -1,7 +1,7 @@
 import type { ModelRoute } from './modelRoutes.d.mts'
 
 export type RouteAggregateNode={id:string;vendorId:string;keyId:string;enabled:boolean;models:Record<string,string>}
-export type RouteAggregate={id:string;name:string;logicalIds:string[];nodes:RouteAggregateNode[];cooldownMs:number}
+export type RouteAggregate={id:string;name:string;logicalIds:string[];nodes:RouteAggregateNode[];cooldownMs:number;chain?:true}
 
 export type RouteState = {
   aggregates:RouteAggregate[]
@@ -30,6 +30,7 @@ export const MAX_AGGREGATE_GROUPS:number
 export const MAX_AGGREGATE_NODES:number
 export const MAX_AGGREGATE_MODELS:number
 export const DEFAULT_ROUTE_COOLDOWN_MS:number
+export const AGGREGATE_CHAIN_TARGET:string
 export function normalizeRouteAggregate(raw:unknown):RouteAggregate|null
 export function saveRouteAggregate(state:RouteState,group:RouteAggregate):RouteState
 export function removeRouteAggregate(state:RouteState,id:string):RouteState

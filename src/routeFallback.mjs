@@ -123,6 +123,7 @@ export function classifyAggregateFailure({status=0,error=null,aborted=false,resp
   }
   const code=asStatus(status)
   if(code===402||code===403||aggregateQuotaError(responseText))return {kind:'quota',retryable:true,reason:'额度、权限或渠道受限'+(code>=400?'（HTTP '+code+'）':'')}
+  if(code===401||code===404)return {kind:'unavailable',retryable:true,reason:code===401?'线路授权不可用':'线路或模型不存在'}
   if(code===408||code===425||code===429||code>=500&&code<=599)return {kind:code===429?'rate-limit':'upstream',retryable:true,reason:'上游 HTTP '+code}
   return {kind:'auth-or-config',retryable:false,reason:code>=400?'上游 HTTP '+code:'上游返回无效响应'}
 }

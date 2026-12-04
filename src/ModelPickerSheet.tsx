@@ -20,7 +20,7 @@ type Props={
   subscriptions?:SubscriptionAccount[]
 }
 type Choice={id:string;name:string;model:string;profileId:string;logicalId:string;routeId?:string;legacyMatch?:string}
-type Group={id:string;label:string;kind:'vendor'|'aggregate';choices:Choice[]}
+type Group={id:string;label:string;kind:'vendor'|'aggregate';chain?:true;choices:Choice[]}
 const noSubscriptions:SubscriptionAccount[]=[]
 const norm=(text:string)=>text.trim().toLocaleLowerCase()
 
@@ -72,9 +72,9 @@ export function ModelPickerSheet({profiles,activeId,onPick,onClose,vendors,route
         {id:'route:'+route.id,name:route.model,model:route.model,profileId:backupProfile?.id||'',logicalId:route.logicalId,routeId:route.id})
     }
     const aggregates:Group[]=(routeState.aggregates||[]).map(group=>({
-      id:group.id,label:group.name,kind:'aggregate',
+      id:group.id,label:group.name,kind:'aggregate',chain:group.chain,
       choices:group.logicalIds.filter(logicalId=>buildAggregatePlan(group,logicalId,vendors,subscriptions).length>0).map(logicalId=>({
-        id:group.id+':'+logicalId,name:logicalId,model:logicalId,profileId:'',logicalId,
+        id:group.id+':'+logicalId,name:group.chain?group.name:logicalId,model:group.chain?group.name:logicalId,profileId:'',logicalId,
       })),
     }))
     return [...aggregates,...direct.values()].filter(group=>group.choices.length)
@@ -117,12 +117,12 @@ export function ModelPickerSheet({profiles,activeId,onPick,onClose,vendors,route
       <div className="model-sheet-list">
         {!visible.length&&<p className="model-sheet-empty">{search?'没有找到匹配的模型。':'请先在设置中勾选要使用的模型。'}</p>}
         {visible.map(group=><section className="model-sheet-group" key={group.kind+':'+group.id} data-model-source={group.kind}>
-          <h3 className="model-vendor-heading">{group.label}</h3>
+          {!group.chain&&<h3 className="model-vendor-heading">{group.label}</h3>}
           {group.choices.map(choice=>{
             const selected=group.kind==='aggregate'?aggregate?.id===group.id&&selectedLogicalId===choice.logicalId:
               !aggregate&&(fixed?fixed===(choice.routeId||choice.legacyMatch):!choice.routeId&&activeId===choice.profileId)
             return <div className={'model-sheet-row'+(selected?' selected':'')} key={choice.id}>
-              <button type="button" className="model-sheet-pick" aria-label={group.label+' · '+choice.name} aria-pressed={selected}
+              <button type="button" className="model-sheet-pick" aria-label={group.chain?choice.name:group.label+' · '+choice.name} aria-pressed={selected}
                 title={choice.model} onClick={()=>pick(group,choice)}>
                 <span className="model-sheet-name">{choice.name}
                   {choice.name!==choice.model&&<small>{choice.model}</small>}

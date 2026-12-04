@@ -5,7 +5,7 @@
 | GPT / OpenAI | 保留现有 Codex 授权流程，Android 默认浏览器，回环或手动回调 | 仍按原账号同步可用模型及服务返回的限额，不把 Codex 授权等同于通用 API Key |
 | Grok / xAI | 保留现有设备码流程，Android 默认浏览器，等候用户授权后再接回 | 仅显示该账号实际返回的目录和周期 |
 | Claude / Anthropic | 使用外部浏览器打开 Claude Console；从「接入 API」打开已预填的原生 Claude 协议表单 | Claude API 账单独立。保留已有账号记录，不新增第三方 Claude.ai 订阅登录 |
-| Gemini / Google | 使用外部浏览器打开 Google AI Studio；从「接入 API」打开已预填的原生 Gemini 协议表单 | Gemini Developer API 额度与 Google AI 消费者订阅不是一回事；不代用其他应用客户端 |
+| Gemini / Google | 订阅账号页仅保留名称，暂无订阅授权；独立 API 仍从供应商页面添加 | Gemini Developer API 额度与 Google AI 消费者订阅不是一回事；不代用其他应用客户端 |
 
 同一账号的额度以服务端返回内容为准，只有每周限额时只显示一条；无数据不画进度条。模型下拉仅保存启用选择。退订不属于账号移除操作。
 

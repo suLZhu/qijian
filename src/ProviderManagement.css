@@ -44,8 +44,6 @@
 .vendor-center .vendor-detail-config-notice[role=alert]{color:var(--danger)}
 
 /* Only small provider dialogs use this surface; pickers and configuration sheets keep their layout. */
-.provider-dialog.vendor-add-choice .qj-row{padding-inline:0}
-.provider-dialog.vendor-add-choice .qj-row + .qj-row{border-block-start:var(--border-width) var(--border-style) var(--divider-color)}
 .provider-dialog .vendor-cap-block + .vendor-cap-block{border-block-start:var(--border-width) var(--border-style) var(--divider-color);padding-block-start:var(--space-2)}
 .provider-dialog .vendor-cap-model,.provider-dialog .vendor-cap-row{display:flex;align-items:center;gap:var(--space-1);min-width:0}
 .provider-dialog .vendor-cap-model{color:var(--text-secondary);overflow-wrap:anywhere}

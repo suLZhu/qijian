@@ -136,6 +136,7 @@ export const MAX_AGGREGATE_GROUPS=12
 export const MAX_AGGREGATE_NODES=8
 export const MAX_AGGREGATE_MODELS=16
 export const DEFAULT_ROUTE_COOLDOWN_MS=180000
+export const AGGREGATE_CHAIN_TARGET='aggregate-chain'
 const identifier=value=>/^[\w-]{1,64}$/.test(str(value))?str(value):''
 const plainModel=value=>{const s=str(value).slice(0,160);return /[\x00-\x1f\x7f]/.test(s)?'':s}
 export function normalizeRouteAggregate(input){
@@ -144,6 +145,7 @@ export function normalizeRouteAggregate(input){
   if(!id||!name)return null
   const logicalIds=[...new Set((Array.isArray(input.logicalIds)?input.logicalIds:[]).map(logicalModelId).filter(Boolean))].slice(0,MAX_AGGREGATE_MODELS)
   if(!logicalIds.length)return null
+  const chain=input.chain===true&&logicalIds.length===1&&logicalIds[0]===AGGREGATE_CHAIN_TARGET
   const used=new Set(),nodes=[]
   for(const node of Array.isArray(input.nodes)?input.nodes:[]){
     const id=identifier(node?.id),vendorId=str(node?.vendorId).slice(0,80)
@@ -154,7 +156,7 @@ export function normalizeRouteAggregate(input){
     if(nodes.length>=MAX_AGGREGATE_NODES)break
   }
   const cooldownMs=Math.min(1800000,Math.max(15000,Math.round(Number(input.cooldownMs)||DEFAULT_ROUTE_COOLDOWN_MS)))
-  return {id,name,logicalIds,nodes,cooldownMs}
+  return {id,name,logicalIds,nodes,cooldownMs,...(chain?{chain:true}:{})}
 }
 export function saveRouteAggregate(state,group){
   const s=normalizeRouteState(state), next=normalizeRouteAggregate(group)

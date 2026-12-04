@@ -21,7 +21,7 @@ type Props = {
   setModelProfiles: Dispatch<SetStateAction<ModelProfile[]>>
   subscriptions: SubscriptionAccount[]
   setSubscriptions: Dispatch<SetStateAction<SubscriptionAccount[]>>
-  onConfigureApi?:(preset:'claude'|'google')=>void
+  onConfigureApi?:(preset:'claude')=>void
 }
 type Credential = {token:string; refreshToken?:string; expiresIn?:number; idToken?:string}
 type QuotaWindow = {label:string; remaining:number; reset:string|null}
@@ -30,9 +30,7 @@ type OAuthJob = NonNullable<ReturnType<typeof resumeOAuthLogin>>
 const marks:Record<string,IconComponent>={gpt:IconChat,claude:IconSparkles,grok:IconStar,gemini:IconSparkles}
 const catalogRoutes:Record<string,string>={gpt:'codex',claude:'claude',grok:'grok'}
 const browserLogin=(id:string)=>id==='gpt'||id==='grok'
-const apiOptions={claude:{preset:'claude',url:'https://platform.claude.com/settings/keys'},
-  gemini:{preset:'google',url:'https://aistudio.google.com/apikey'}} as const
-const apiOption=(id:string)=>id==='claude'||id==='gemini'?apiOptions[id]:null
+const claudeApi={preset:'claude',url:'https://platform.claude.com/settings/keys'} as const
 function windowTitle(label:string){
   if(/5\s*小时/.test(label))return '5 小时限额'
   if(/每周|7\s*天/.test(label))return '每周限额'
@@ -357,7 +355,7 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
     </div>}
     {SUBSCRIPTION_CHANNELS.map(channel=>{
       const accounts=subscriptions.filter(a=>a.channelId===channel.id)
-      const api=apiOption(channel.id)
+      const api=channel.id==='claude'?claudeApi:null
       const Mark=marks[channel.id]
       return <section className="sub-channel" data-sub-channel={channel.id} key={channel.id}>
         <header className="sub-channel-head"><Mark size={15}/><h3>{channel.name}</h3>

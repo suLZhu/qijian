@@ -11,7 +11,7 @@ import { SoftSelect } from './SoftSelect'
 import { ModelChips } from './ModelChips'
 import { specForModel, withModelSpec, clearModelSpec, inferModelSpec } from './modelSpecs.mjs'
 import { parseKelivoModelConfigs, kelivoConfigsToVendors, kelivoImportSummary } from './kelivoImport.mjs'
-import { syncVendorProfiles, chatRequestUrl, modelListUrl, orderedKeys, DEFAULT_API_PATH, ANTIGRAVITY_GATEWAY_NAME, ANTIGRAVITY_GATEWAY_URL_HINT, normalizeAntigravityBaseUrl, normalizeAntigravityToken, type Vendor } from './vendors.mjs'
+import { syncVendorProfiles, chatRequestUrl, modelListUrl, orderedKeys, DEFAULT_API_PATH, ANTIGRAVITY_GATEWAY_URL_HINT, normalizeAntigravityBaseUrl, normalizeAntigravityToken, type Vendor } from './vendors.mjs'
 import { applyVendorModelSelection, changeModelSelection, summarizeModelSelection, visibleVendorModelIds } from './vendorModelSelection.mjs'
 import type { ModelProfile } from './resourceBindings.mjs'
 const ModelSpecPage = lazy(() => import('./ModelSpecPage').then(module => ({ default: module.ModelSpecPage })))
@@ -86,13 +86,14 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   subscriptionPage?:(configureApi:(preset:'claude'|'google')=>void)=>ReactNode; aggregatePage?:ReactNode
 }) {
   // 列表 / 新增 / 某家详情各自是一个独立页面（section 驱动），不再在列表下面展开面板。
-  const showChoice=section==='vendor:choose'
   const showSubscription=section==='vendor:subscription'
   const showAggregate=section==='vendor:aggregate'
   const showNew=section==='vendor:add'
-  const activeId=section.startsWith('vendor:')&&!showNew&&!showChoice&&!showSubscription&&!showAggregate?section.slice('vendor:'.length):''
+  const activeId=section.startsWith('vendor:')&&!showNew&&!showSubscription&&!showAggregate?section.slice('vendor:'.length):''
   const [tab,setTab]=useState<'config'|'model'>('config')
   const subscriptionOrigin=useRef('vendor')
+  const addOrigin=useRef<'vendor'|'vendor:subscription'>('vendor')
+  const dismissAdd=()=>onSection(addOrigin.current)
   const [,setPickerOpen]=useState(false)
   const [modelSheetOpen,setModelSheetOpen]=useState(false)
   const [modelSheetQuery,setModelSheetQuery]=useState('')
@@ -129,7 +130,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   const [keyDraftRole,setKeyDraftRole]=useState<'primary'|'backup'>('backup')
   const [showKey,setShowKey]=useState(false)
   const [showBackupKeys,setShowBackupKeys]=useState(false)
-  const [addTab,setAddTab]=useState<NonNullable<Vendor['providerType']>>('openai')
+  const [addTab,setAddTab]=useState<'openai'|'google'|'claude'>('openai')
   const [newEnabled,setNewEnabled]=useState(true)
   const [newResponseApi,setNewResponseApi]=useState(false)
   const [newName,setNewName]=useState('')
@@ -138,13 +139,12 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   const [newExtraKeys,setNewExtraKeys]=useState<Array<{id:string;label:string;value:string;visible:boolean}>>([])
   const [newEndpoint,setNewEndpoint]=useState('')
   const [newApiPath,setNewApiPath]=useState('')
-  const [newGatewayError,setNewGatewayError]=useState('')
   const closeModelSheet=()=>{setModelSheetOpen(false);setModelEdits(new Map())}
   const sheet=useRef<HTMLElement>(null)
   useDialogLayer(sheet,()=>{
     if(modelSheetOpen)closeModelSheet()
     else if(importOpen)setImportOpen(false)
-    else if(showNew)onSection('vendor:choose')
+    else if(showNew)dismissAdd()
   },{active:modelSheetOpen||importOpen||showNew,initialFocus:modelSheetOpen?'input[aria-label="在可用模型中搜索"]':'button',
     overlaySelector:'.vendor-kelivo-sheet-overlay'})
   // 每次改动都基于当前 vendors 算出新数组，再同步模型池；不在 setState updater 里嵌套 setState。
@@ -246,21 +246,28 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   const resetEditUI=()=>{setDetailDraft({});setDetailNotice({text:''});setSpecTarget('');setAddedGroupOpen({});setSortMode(false);setSelectMode(false);setSelectedVendors([]);setCapTest(null);setPickerOpen(false);setModelSheetQuery('');closeModelSheet();setSheetGroupOpen({});setBatchIds([]);setModelSelectMode(false);setKeyDraftRole('backup');setShowKey(false);setShowBackupKeys(false);setKeyDraft({label:'',value:''});setAddTab('openai');setNewKeyVisible(false);setNewEnabled(true);setNewResponseApi(false)}
   // 返回列表：清掉详情页的临时 UI 状态，页面由 section 决定。
   const backToList=()=>{resetEditUI();onSection('vendor')}
+  const openAdd=(origin:'vendor'|'vendor:subscription',preset:'openai'|'claude'|'google'='openai')=>{
+    resetEditUI()
+    addOrigin.current=origin
+    setAddTab(preset)
+    setNewName(preset==='claude'?'Claude':preset==='google'?'Gemini':'OpenAI 兼容')
+    setNewEndpoint(preset==='claude'?'https://api.anthropic.com/v1':preset==='google'?'https://generativelanguage.googleapis.com/v1beta':'')
+    setNewApiPath('');setNewKey('');setNewMultiKey(false);setNewExtraKeys([])
+    onSection('vendor:add')
+  }
   const openVendorPage=(id:string)=>{setTab('config');resetEditUI();setShowBackupKeys((vendors.find(v=>v.id===id)?.keys.length||0)>1);onSection('vendor:'+id)}
   const addVendor=(e:FormEvent)=>{
     e.preventDefault()
-    const gateway=addTab==='antigravity'
-    const name=newName.trim(),endpoint=gateway?normalizeAntigravityBaseUrl(newEndpoint):newEndpoint.trim()
+    const name=newName.trim(),endpoint=newEndpoint.trim()
     if(!name)return
-    if(gateway&&!endpoint){setNewGatewayError(ANTIGRAVITY_GATEWAY_URL_HINT+' 不要在地址里夹带账号、Token 或查询参数。');return}
     const id='custom-'+Math.random().toString(36).slice(2,10)
-    const keyValue=(value:string)=>gateway?normalizeAntigravityToken(value):value.trim()
+    const keyValue=(value:string)=>value.trim()
     const primaryValue=keyValue(newKey)
     const keys=[...(primaryValue?[{id:crypto.randomUUID(),label:'主号',value:primaryValue,role:'primary' as const}]:[]),
       ...(newMultiKey?newExtraKeys.filter(k=>keyValue(k.value)).map((k,i)=>({id:k.id,label:k.label.trim()||('备用 '+(i+1)),value:keyValue(k.value),role:'backup' as const})):[])]
-    commit([...vendors,{id,name,endpoint,apiPath:gateway?'':newApiPath.trim(),modelsPath:'',builtin:false,enabled:newEnabled,group:'',avatar:'',providerType:addTab,apiProtocol:addTab==='claude'?'anthropic':addTab==='google'?'gemini':!gateway&&newResponseApi?'responses':'openai',responseApi:!gateway&&newResponseApi,promptCacheKey:false,keys,models:[],modelOverrides:{}}] as Vendor[])
+    commit([...vendors,{id,name,endpoint,apiPath:newApiPath.trim(),modelsPath:'',builtin:false,enabled:newEnabled,group:'',avatar:'',providerType:addTab,apiProtocol:addTab==='claude'?'anthropic':addTab==='google'?'gemini':newResponseApi?'responses':'openai',responseApi:newResponseApi,promptCacheKey:false,keys,models:[],modelOverrides:{}}] as Vendor[])
     setTab('config');resetEditUI();setShowBackupKeys(newMultiKey)
-    setNewName('');setNewKey('');setNewMultiKey(false);setNewExtraKeys([]);setNewEndpoint('');setNewApiPath('');setNewEnabled(true);setNewResponseApi(false);setNewGatewayError('')
+    setNewName('');setNewKey('');setNewMultiKey(false);setNewExtraKeys([]);setNewEndpoint('');setNewApiPath('');setNewEnabled(true);setNewResponseApi(false)
     onSection('vendor:'+id)
   }
   // 只向「当前这一家」的接口拉模型，用备用优先的第一把有效 Key。
@@ -384,7 +391,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     patch(active.id,v=>({...v,models:applyVendorModelSelection(v.models,modelEdits)}))
     closeModelSheet()
   }
-  const requestUrlPreview=!newEndpoint.trim()?'':addTab==='antigravity' ? chatRequestUrl({endpoint:newEndpoint,providerType:addTab}) : addTab==='google' ? (newEndpoint.trim().replace(/\/+$/,'')+'/models/{模型}:streamGenerateContent') : addTab==='claude' ? (newEndpoint.trim().replace(/\/+$/,'')+'/messages') : newResponseApi ? (newEndpoint.trim().replace(/\/+$/,'')+'/responses') : chatRequestUrl({endpoint:newEndpoint,apiPath:newApiPath})
+  const requestUrlPreview=!newEndpoint.trim()?'':addTab==='google' ? (newEndpoint.trim().replace(/\/+$/,'')+'/models/{模型}:streamGenerateContent') : addTab==='claude' ? (newEndpoint.trim().replace(/\/+$/,'')+'/messages') : newResponseApi ? (newEndpoint.trim().replace(/\/+$/,'')+'/responses') : chatRequestUrl({endpoint:newEndpoint,apiPath:newApiPath})
 
   const [showHidden,setShowHidden]=useState(false)
   const [showMore,setShowMore]=useState(false)
@@ -403,9 +410,9 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     if(modelSelectMode){setBatchIds(ids=>ids.includes(id)?ids.filter(x=>x!==id):[...ids,id]);return}
     setSpecTarget(id)
   }
-  const isList=!showNew&&!showChoice&&!showSubscription&&!showAggregate&&!active
+  const isList=!showNew&&!showSubscription&&!showAggregate&&!active
   useLayoutEffect(()=>{
-    if (showChoice||showNew||(!showSubscription&&!showAggregate&&!active)||modelSheetOpen||importOpen||specTarget||capTest||modelSelectMode||selectMode||sortMode) return
+    if (showNew||(!showSubscription&&!showAggregate&&!active)||modelSheetOpen||importOpen||specTarget||capTest||modelSelectMode||selectMode||sortMode) return
     return pushBackHandler(()=>{
       if(showSubscription) onSection(subscriptionOrigin.current)
       else if(showAggregate) onSection('vendor')
@@ -437,7 +444,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
         <div className="vendor-kelivo-head-actions">
           <button type="button" className="vendor-head-search" aria-label={vendorSearchOpen?'关闭供应商搜索':'搜索供应商'} aria-expanded={vendorSearchOpen}
             onClick={()=>vendorSearchOpen?closeVendorSearch():setVendorSearchOpen(true)}><IconSearch size={16}/></button>
-          <button type="button" className="vendor-head-add" aria-label="添加供应商" onClick={()=>{resetEditUI();onSection('vendor:choose')}}><IconPlus className="ui-icon-inline" size={14}/></button>
+          <button type="button" className="vendor-head-add" aria-label="添加供应商" onClick={()=>openAdd('vendor')}><IconPlus className="ui-icon-inline" size={14}/></button>
           <button type="button" className={'vendor-head-hide'+(showHidden?' on':'')} aria-pressed={showHidden} aria-label="显示隐藏供应商" onClick={()=>setShowHidden(v=>!v)}>{showHidden?<IconEyeOff size={16}/>:<IconEye size={16}/>}</button>
         </div>
       </div>
@@ -516,18 +523,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
       </div>}
     </>}
 
-    {showChoice&&<ProviderDialog title="添加供应商" className="vendor-add-choice" onDismiss={backToList}>
-        <button type="button" className="qj-row" onClick={()=>{setAddTab('openai');setNewName('OpenAI 兼容');setNewEndpoint('');setNewApiPath('');setNewKey('');setNewMultiKey(false);setNewExtraKeys([]);setNewGatewayError('');onSection('vendor:add')}}><span>API 供应商</span><small>中转或国内模型接口</small><i><IconChevronRight size={15}/></i></button>
-        <button type="button" className="qj-row" onClick={()=>{setAddTab('antigravity');setNewName(ANTIGRAVITY_GATEWAY_NAME);setNewEndpoint('');setNewApiPath('');setNewKey('');setNewMultiKey(false);setNewExtraKeys([]);setNewResponseApi(false);setNewGatewayError('');onSection('vendor:add')}}><span>{ANTIGRAVITY_GATEWAY_NAME}</span><small>连接你自己的 OpenAI 兼容反代</small><i><IconChevronRight size={15}/></i></button>
-        <div className="qj-dialog-actions"><button type="button" className="provider-dialog-cancel" aria-label="关闭" onClick={backToList}>取消</button></div>
-    </ProviderDialog>}
-    {showSubscription&&<section className="vendor-subscription-page">{subscriptionPage?.(preset=>{
-      setAddTab(preset);setNewName(preset==='claude'?'Claude':'Gemini')
-      setNewEndpoint(preset==='claude'?'https://api.anthropic.com/v1':'https://generativelanguage.googleapis.com/v1beta')
-      setNewKey('');setNewKeyVisible(false);setNewMultiKey(false);setNewExtraKeys([])
-      setNewApiPath('');setNewResponseApi(false);setNewEnabled(true);setNewGatewayError('')
-      onSection('vendor:add')
-    })}</section>}
+    {showSubscription&&<section className="vendor-subscription-page">{subscriptionPage?.(preset=>openAdd('vendor:subscription',preset))}</section>}
     {showAggregate&&<section className="vendor-aggregate-page">{aggregatePage}</section>}
 
 
@@ -554,35 +550,29 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
       </section>
     </div>}
 
-    {showNew&&<div className="vendor-kelivo-sheet-overlay vendor-add-overlay" role="presentation" onClick={()=>onSection('vendor:choose')}>
+    {showNew&&<div className="vendor-kelivo-sheet-overlay vendor-add-overlay" role="presentation" onClick={dismissAdd}>
       <section className="vendor-kelivo-sheet vendor-add-sheet" ref={sheet} tabIndex={-1} role="dialog" aria-modal="true" aria-label="添加供应商" onClick={e=>e.stopPropagation()}>
         <div className="vendor-kelivo-sheet-grip"/>
-        <header className="vendor-add-head"><button type="button" aria-label="返回" onClick={()=>onSection('vendor:choose')}><IconClose size={15}/></button><b>添加供应商</b><span aria-hidden="true"/></header>
+        <header className="vendor-add-head"><button type="button" aria-label="返回" onClick={dismissAdd}><IconClose size={15}/></button><b>添加供应商</b><span aria-hidden="true"/></header>
         <div className="vendor-add-tabs" role="tablist" aria-label="供应商类型">
-          {([['openai','OpenAI'],['google','Google'],['claude','Claude'],['antigravity','Antigravity']] as const).map(([id,label])=>(
+          {([['openai','OpenAI'],['google','Google'],['claude','Claude']] as const).map(([id,label])=>(
             <button type="button" key={id} role="tab" aria-selected={addTab===id} className={addTab===id?'active':''} onClick={()=>{
               if(addTab===id)return
               setAddTab(id)
-              if(id==='antigravity'||addTab==='antigravity'){
-                setNewKey('');setNewKeyVisible(false);setNewMultiKey(false);setNewExtraKeys([]);setNewApiPath('');setNewResponseApi(false);setNewGatewayError('')
-              }
-              if(id==='antigravity'){setNewName(ANTIGRAVITY_GATEWAY_NAME);setNewEndpoint('')}
               if(id==='openai'){setNewName('OpenAI');setNewEndpoint('https://api.openai.com/v1')}
               if(id==='google'){setNewName('Gemini');setNewEndpoint('https://generativelanguage.googleapis.com/v1beta')}
               if(id==='claude'){setNewName('Claude');setNewEndpoint('https://api.anthropic.com/v1')}
             }}>{label}</button>))}
         </div>
         {<form className="vendor-add-form" onSubmit={addVendor}>
-          {addTab==='antigravity'&&<p className="vendor-url-hint">通过你自己的 Antigravity 网关连接。这里只接受网关的 Token / Key，不登录 Google 账号。</p>}
           <div className="vendor-config-pair two">
           <label className="vendor-config-info vendor-config-switch"><span>启用</span><input type="checkbox" checked={newEnabled} onChange={e=>setNewEnabled(e.target.checked)}/></label>
           <label className="vendor-config-info vendor-config-switch"><span>多 Key 模式</span><input type="checkbox" checked={newMultiKey} onChange={e=>{setNewMultiKey(e.target.checked);if(e.target.checked&&newExtraKeys.length===0)setNewExtraKeys([{id:crypto.randomUUID(),label:'',value:'',visible:false}])}}/></label>
           </div>
           {addTab==='openai'&&<label className="vendor-config-info vendor-config-switch"><span>Response API <small>使用 /responses 端点</small></span><input type="checkbox" checked={newResponseApi} onChange={e=>setNewResponseApi(e.target.checked)}/></label>}
           <label className="vendor-field">名称<input aria-label="供应商名称" value={newName} onChange={e=>setNewName(e.target.value)} placeholder="例如 OpenAI"/></label>
-          <label className="vendor-field">{addTab==='antigravity'?'网关 Token / Key':'API Key'} <div className="key-input-row"><input aria-label="API Key" type="text" inputMode="text" style={{WebkitTextSecurity:newKeyVisible?'none':'disc'} as any} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={newKey} onChange={e=>setNewKey(e.target.value)} placeholder={addTab==='antigravity'?'网关签发的 Token / Key':'输入 API Key'}/><button className="paste-key-btn key-eye-btn" type="button" aria-label={newKeyVisible?'隐藏 Key':'显示 Key'} onClick={()=>setNewKeyVisible(v=>!v)}>{newKeyVisible?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button></div></label>
-          <label className="vendor-field">API Base URL<input aria-label="API Base URL" value={newEndpoint} onChange={e=>{setNewEndpoint(e.target.value);setNewGatewayError('')}} placeholder={addTab==='antigravity'?'请输入你的网关 Base URL':'https://…/v1'}/></label>
-          {newGatewayError&&<p className="vendor-url-hint" role="alert">{newGatewayError}</p>}
+          <label className="vendor-field">API Key <div className="key-input-row"><input aria-label="API Key" type="text" inputMode="text" style={{WebkitTextSecurity:newKeyVisible?'none':'disc'} as any} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={newKey} onChange={e=>setNewKey(e.target.value)} placeholder="输入 API Key"/><button className="paste-key-btn key-eye-btn" type="button" aria-label={newKeyVisible?'隐藏 Key':'显示 Key'} onClick={()=>setNewKeyVisible(v=>!v)}>{newKeyVisible?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button></div></label>
+          <label className="vendor-field">API Base URL<input aria-label="API Base URL" value={newEndpoint} onChange={e=>setNewEndpoint(e.target.value)} placeholder="https://…/v1"/></label>
           <p className="vendor-url-hint">请求地址 <b>{requestUrlPreview||'填写 Base URL 后显示'}</b></p>
           {addTab==='openai'&&!newResponseApi&&<label className="vendor-field">API 路径<input aria-label="API 路径" value={newApiPath} onChange={e=>setNewApiPath(e.target.value)} placeholder={DEFAULT_API_PATH}/></label>}
           {newMultiKey&&<div className="vendor-inline-keys">
@@ -678,7 +668,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
       </div>}
 
       {tab==='model'&&<div className="vendor-card-body vendor-kelivo-model-page">
-        {active.providerType==='antigravity'&&<p className="vendor-url-hint">模型 ID 按网关返回的值填写；加入聚合时，在聚合设置里映射到对应逻辑模型。</p>}
+        {active.providerType==='antigravity'&&<p className="vendor-url-hint">模型 ID 按网关返回的值填写，启用后可在聚合线路中直接勾选。</p>}
         <div className="vendor-kelivo-added">
           {pickedModels.length>0&&pickedModels.some(m=>m.hidden)&&<div className="vendor-kelivo-added-group vendor-hidden-models">
             <button type="button" className="vendor-kelivo-added-group-head" aria-expanded={addedGroupOpen._hidden!==false} onClick={()=>setAddedGroupOpen(v=>({...v,_hidden:v._hidden!==false?false:true}))}>

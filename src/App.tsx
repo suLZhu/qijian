@@ -3006,6 +3006,7 @@ export default function App() {
   const bgUrl=bgId==='custom1'?customAssets.bg1:bgId==='custom2'?customAssets.bg2:''
   const bubbleUrl=bubbleId==='image'?customAssets.bubble:''
   const assistantVars=packCssVars(assistantPack||null)
+  const chatAggregate=selectedAggregate(routeState,person)
   const vendorPageTitle=modelSettingsSection==='vendor:aggregate'?'聚合线路':modelSettingsSection==='vendor:subscription'?'订阅账号':
     vendors.find(v=>'vendor:'+v.id===modelSettingsSection)?.name
   return <>
@@ -3016,7 +3017,7 @@ export default function App() {
     bubbleStyle={bubbleClass}
     chatBackgroundUrl={bgUrl}
     bubbleImageUrl={bubbleUrl}
-    modelLabel={selectedAggregate(routeState,person)?activeLogicalId(routeState,person):resolveModelConfig(bindings[person]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[person],vendors).model||'选择模型'}
+    modelLabel={chatAggregate?(chatAggregate.chain?chatAggregate.name:activeLogicalId(routeState,person)):resolveModelConfig(bindings[person]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[person],vendors).model||'选择模型'}
     renderModelPicker={close=> <ModelPickerSheet profiles={modelProfiles} activeId={bindings[person]?.modelProfileId||defaultModelId||''} onPick={id=>{setBindings(old=>({...old,[person]:{...(old[person]||emptyBinding()),modelProfileId:id}}));close()}} onClose={close} vendors={vendors} routeState={routeState} setRouteState={setRouteState} subscriptions={subscriptions} person={person}/>}
     openSettingsSignal={openSettingsSignal}
     openSubscriptionSignal={openSubscriptionSignal}
@@ -3104,8 +3105,7 @@ export default function App() {
       if(section==='中转') return <ProviderManagement section={modelSettingsSection} onSection={setModelSettingsSection} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles}
         subscriptionPage={configureApi=><SubscriptionAccounts vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} subscriptions={subscriptions} setSubscriptions={setSubscriptions} onConfigureApi={configureApi}/>}
         aggregatePage={<ModelAggregatePanel groups={routeState.aggregates} vendors={vendors}
-          logicalModels={modelProfiles.map(p=>({id:logicalModelId(p.model),label:p.name||p.model}))}
-          selectedGroupId={routeState.aggregate[target]} selectedLogicalId={routeState.active[target]} routeHealth={readRouteHealth(localStorage)}
+          profiles={modelProfiles} subscriptions={subscriptions} routeHealth={readRouteHealth(localStorage)}
           onSave={group=>{setRouteState(state=>saveRouteAggregate(state,group))}}
           onRemove={id=>{setRouteState(state=>removeRouteAggregate(state,id))}}/>}/>
       if(section==='生图'||section==='语音') return <MediaSettings vendors={vendors} subscriptions={subscriptions} fixedMode={section==='生图'?'image':'audio'} voiceAssistantId={section==='语音'?target:undefined} imageAssistantId={section==='生图'?target:undefined}/>

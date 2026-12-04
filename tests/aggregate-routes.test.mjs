@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {normalizeRouteState,normalizeRouteAggregate,saveRouteAggregate,selectAggregateModel,selectLogicalModel,selectedAggregate,removeRouteAggregate} from '../src/routeState.mjs'
+import {AGGREGATE_CHAIN_TARGET,normalizeRouteState,normalizeRouteAggregate,saveRouteAggregate,selectAggregateModel,selectLogicalModel,selectedAggregate,removeRouteAggregate} from '../src/routeState.mjs'
 import {buildAggregatePlan} from '../src/modelRoutes.mjs'
 import {runRouteChat} from '../src/chatRouteRunner.mjs'
 import {routeTraceHeader} from '../src/routeFallback.mjs'
@@ -40,7 +40,7 @@ test('助手级绑定与旧单站切换互不污染；删组后清除悬空模�
 })
 
 test('共享请求器：402/403、429、5xx 和中文余额错误都切站；每站只用自己的模型与 Key',async()=>{
-  for(const [status,text] of [[402,'quota'],[403,'denied'],[429,'busy'],[507,'server'],[400,'你好，余额不足'],[200,'渠道不可用'],[200,'insufficient_quota']]){
+  for(const [status,text] of [[401,'bad credential'],[402,'quota'],[403,'denied'],[404,'model not found'],[429,'busy'],[507,'server'],[400,'你好，余额不足'],[200,'渠道不可用'],[200,'insufficient_quota']]){
     const calls=[]
     const result=await runRouteChat({routes,body:payload,fetchImpl:async(url,init)=>{
       calls.push({url,headers:init.headers,body:JSON.parse(init.body)})
@@ -117,4 +117,45 @@ test('本地 /api/chat：非流式记忆/辅助请求保留换线报告，次选
   assert.equal(response.headers.get('X-Route-Used'),routes[1].routeId)
   assert.match(observeRouteTrace(memory(),response.headers.get('X-Route-Trace'),routes),/HTTP 403/)
   assert.equal((await response.json()).choices[0].message.content,'OK')
+})
+
+
+test('勾选模型组合是一个可持久化目标，每条只用一把密钥，直接按勾选顺序换线',async()=>{
+  const target=AGGREGATE_CHAIN_TARGET
+  const sources=[
+    {...vendors[0],keys:[{id:'main',value:'main-a',role:'primary'},{id:'backup',value:'backup-a',role:'backup'}]},
+    vendors[1],
+  ]
+  const chain={id:'one-chain',name:'我的组合',chain:true,logicalIds:[target],
+    nodes:[
+      {id:'first',vendorId:'a',enabled:true,keyId:'',models:{[target]:'ProviderA/First'}},
+      {id:'second',vendorId:'b',enabled:true,keyId:'',models:{[target]:'ProviderB/Second'}},
+    ]}
+  let state=saveRouteAggregate(normalizeRouteState({aggregates:[group]}),chain)
+  state=selectAggregateModel(state,'a',chain.id,target)
+  state=normalizeRouteState(JSON.parse(JSON.stringify(state)))
+  assert.equal(selectedAggregate(state,'a')?.chain,true)
+  assert.equal(selectedAggregate(state,'b'),null)
+  assert.deepEqual(state.aggregates.find(row=>row.id===group.id),group)
+  const plan=buildAggregatePlan(selectedAggregate(state,'a'),target,sources)
+  assert.deepEqual(plan.map(row=>row.apiKeys),[['main-a'],['key-b']])
+  const attempts=[]
+  const out=await runRouteChat({routes:[{...plan[0],apiKeys:['main-a','backup-a']},plan[1]],body:{...payload,model:target},fetchImpl:async (_url,init)=>{
+    attempts.push([JSON.parse(init.body).model,init.headers.Authorization])
+    return attempts.length<2?failure(402,'余额不足'):success()
+  }})
+  assert.equal(out.ok,true)
+  assert.deepEqual(attempts,[['ProviderA/First','Bearer main-a'],['ProviderB/Second','Bearer key-b']])
+})
+
+
+test('非聚合单线路保留备用优先，备用额度耗尽可换主号',async()=>{
+  const route={...routes[0],aggregate:false,apiKeys:['backup-a','main-a']}
+  const attempts=[]
+  const result=await runRouteChat({routes:[route],body:payload,fetchImpl:async (_url,init)=>{
+    attempts.push(init.headers.Authorization)
+    return attempts.length===1?failure(402,'余额不足'):success()
+  }})
+  assert.equal(result.ok,true)
+  assert.deepEqual(attempts,['Bearer backup-a','Bearer main-a'])
 })

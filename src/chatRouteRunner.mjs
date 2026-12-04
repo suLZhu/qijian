@@ -1,8 +1,8 @@
 // 线路模式下的真实请求执行器。server.mjs（Node http）与 localBackend.mjs（浏览器降级）
 // 各自只负责把上游 Response 转成本方响应，选路 / 换 Key / fallback 全部共用这里。
 //
-// 顺序：主线路 → 备用线路；每条线路内部先按现有多 KEY 顺序换 Key。
-// 线路层 429/5xx/网络错误可换线，401/403/400 不换线；总尝试次数有硬上限。
+// 聚合线路每个节点只发一次；非聚合线路保留多 Key 行为。
+// 只对可归因于线路的故障换线，避免把同一个无效请求传给多个站点。
 // 一旦某个上游返回 ok，立即把 Response 交回调用方并停止尝试——调用方随即开始流式透传，
 // 正文已经写出后不会再回头换线路，避免聊天窗口出现两遍答案。
 
@@ -33,7 +33,7 @@ export function normalizeChatRoutes(raw) {
       chatUrl: str(r.chatUrl),
       apiPath: str(r.apiPath),
       model: str(r.model),
-      apiKeys: (Array.isArray(r.apiKeys) ? r.apiKeys : []).map(str).filter(Boolean).slice(0, 6),
+      apiKeys: (Array.isArray(r.apiKeys) ? r.apiKeys : []).map(str).filter(Boolean).slice(0, r.aggregate===true?1:6),
     }))
     .filter((r) => (r.endpoint || r.chatUrl) && r.apiKeys.length)
     .slice(0, Array.isArray(raw)&&raw.some(row=>row?.aggregate===true)?8:MAX_ROUTE_ATTEMPTS)
@@ -249,46 +249,39 @@ async function runAggregateChat({list,body,timeZone,timeEnabled,signal,fetchImpl
       continue
     }
     const payload={...chatBody,model:r.model||body.model}
-    let earlierQuota=null
-    for(let ki=0;ki<r.apiKeys.length;ki++){
-      const key=r.apiKeys[ki],controller=new AbortController()
-      const requestSignal=signal?AbortSignal.any([signal,controller.signal]):controller.signal
-      const timer=setTimeout(()=>controller.abort(new DOMException('等待上游响应超时','TimeoutError')),Math.max(1,Math.min(120000,Number(timeoutMs)||20000)))
-      let status=0,failure
-      let stop
-      try{
-        const cancelled=new Promise((_,reject)=>{
-          stop=()=>reject(requestSignal.reason)
-          requestSignal.addEventListener('abort',stop,{once:true})
-          if(requestSignal.aborted)stop()
-        })
-        const send=async()=>{
-          const upstream=subscribed
-            ?await subscriptionChatResponse({subscriptionProtocol:r.protocol,subscriptionAccountId:r.accountId,apiKey:key,body:payload},{signal:requestSignal,propagateNetworkFailure:true},subscriptionFetchImpl)
-            :r.providerProtocol?await providerChatResponse({protocol:r.providerProtocol,endpoint:r.endpoint||r.chatUrl,apiKey:key,body:payload},{signal:requestSignal,propagateNetworkFailure:true},fetchImpl)
-            :await fetchImpl(target,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify(payload),redirect:'error',signal:requestSignal})
-          return readAggregateResponse(upstream,payload.stream===true)
-        }
-        const result=await Promise.race([cancelled,send()])
-        if(signal?.aborted)return finish('请求已被取消',499)
-        if(result.response?.ok){
-          report=aggregateAttempt(report,r,null,result.response.status,true)
-          report=finishRouteReport(report,{usedRouteId:r.routeId,usedRouteLabel:r.label})
-          return {ok:true,upstream:result.response,routeId:r.routeId,routeLabel:r.label,report}
-        }
-        status=result.status||0
-        failure=classifyAggregateFailure({status,responseText:result.text})
-      }catch(error){
-        if(signal?.aborted)return finish('请求已被取消',499)
-        failure=classifyAggregateFailure({error:controller.signal.aborted?controller.signal.reason:error})
-      }finally{clearTimeout(timer);if(stop)requestSignal.removeEventListener('abort',stop)}
-      if(failure.kind==='quota')earlierQuota={failure,status}
-      if(status===401&&earlierQuota){failure=earlierQuota.failure;status=earlierQuota.status}
-      report=aggregateAttempt(report,r,failure,status)
-      if(ki+1<r.apiKeys.length&&(failure.kind==='quota'||status===401))continue
-      if(!failure.retryable)return finish('聚合线路请求未完成 · '+summarizeRouteReport(report),status>=400?status:502)
-      break
-    }
+    const key=r.apiKeys[0],controller=new AbortController()
+    const requestSignal=signal?AbortSignal.any([signal,controller.signal]):controller.signal
+    const timer=setTimeout(()=>controller.abort(new DOMException('等待上游响应超时','TimeoutError')),Math.max(1,Math.min(120000,Number(timeoutMs)||20000)))
+    let status=0,failure
+    let stop
+    try{
+      const cancelled=new Promise((_,reject)=>{
+        stop=()=>reject(requestSignal.reason)
+        requestSignal.addEventListener('abort',stop,{once:true})
+        if(requestSignal.aborted)stop()
+      })
+      const send=async()=>{
+        const upstream=subscribed
+          ?await subscriptionChatResponse({subscriptionProtocol:r.protocol,subscriptionAccountId:r.accountId,apiKey:key,body:payload},{signal:requestSignal,propagateNetworkFailure:true},subscriptionFetchImpl)
+          :r.providerProtocol?await providerChatResponse({protocol:r.providerProtocol,endpoint:r.endpoint||r.chatUrl,apiKey:key,body:payload},{signal:requestSignal,propagateNetworkFailure:true},fetchImpl)
+          :await fetchImpl(target,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify(payload),redirect:'error',signal:requestSignal})
+        return readAggregateResponse(upstream,payload.stream===true)
+      }
+      const result=await Promise.race([cancelled,send()])
+      if(signal?.aborted)return finish('请求已被取消',499)
+      if(result.response?.ok){
+        report=aggregateAttempt(report,r,null,result.response.status,true)
+        report=finishRouteReport(report,{usedRouteId:r.routeId,usedRouteLabel:r.label})
+        return {ok:true,upstream:result.response,routeId:r.routeId,routeLabel:r.label,report}
+      }
+      status=result.status||0
+      failure=classifyAggregateFailure({status,responseText:result.text})
+    }catch(error){
+      if(signal?.aborted)return finish('请求已被取消',499)
+      failure=classifyAggregateFailure({error:controller.signal.aborted?controller.signal.reason:error})
+    }finally{clearTimeout(timer);if(stop)requestSignal.removeEventListener('abort',stop)}
+    report=aggregateAttempt(report,r,failure,status)
+    if(!failure.retryable)return finish('聚合线路请求未完成 · '+summarizeRouteReport(report),status>=400?status:502)
   }
   return finish('聚合线路暂无可用节点 · '+summarizeRouteReport(report),503)
 }

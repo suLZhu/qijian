@@ -25,7 +25,7 @@ export function observeRouteTrace(storage,header,routes,now=Date.now()){
     seen.add(id)
     if(ok===true){delete health[id];notes.push(node.label+'：成功');continue}
     if(!Object.hasOwn(label,kind))continue
-    if(retryable===true&&['quota','rate-limit','upstream','timeout','network'].includes(kind)){
+    if(retryable===true&&['quota','rate-limit','upstream','timeout','network','unavailable'].includes(kind)){
       health[id]=now+Math.min(1800000,Math.max(15000,node.cooldownMs||180000))
     }
     notes.push(node.label+'：'+label[kind]+(Number.isInteger(status)&&status>=400&&status<=599?'（HTTP '+status+'）':''))

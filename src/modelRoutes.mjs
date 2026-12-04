@@ -8,7 +8,7 @@
 //    优先用 keyId 引用 vendors.keys（现成的安全方案），内联 apiKey 仅作兼容。
 // 4) 本阶段只留计费 / 延迟 / 活动价 / 优先级 / 启用状态的字段，不做自动成本算法。
 
-import { chatRequestUrl, resolveChatAccess, providerProtocolOf } from './vendors.mjs'
+import { allVendorKeys, chatRequestUrl, resolveChatAccess, providerProtocolOf } from './vendors.mjs'
 
 const str = (v) => String(v ?? '').trim()
 const num = (v, fallback = 0) => {
@@ -240,6 +240,10 @@ export function buildRoutePlan({ routes = [], logicalId = '', vendors = [], fall
 export function buildAggregatePlan(group,logicalId,vendors=[],subscriptions=[],health={}){
   const key=logicalModelId(logicalId)
   if(!group?.logicalIds?.includes(key))return []
+  const primaries=new Map()
+  for(const item of allVendorKeys(vendors)){
+    if(item.role==='primary'&&!primaries.has(item.vendorId))primaries.set(item.vendorId,item.id)
+  }
   return group.nodes.flatMap(node=>{
     const model=node.models[key]
     const vendor=vendors.find(row=>row.id===node.vendorId&&row.enabled!==false)
@@ -247,14 +251,18 @@ export function buildAggregatePlan(group,logicalId,vendors=[],subscriptions=[],h
     const routeId='aggregate:'+group.id+':'+node.id
     const baseUrl=str(vendor.endpoint)
     if(!/^https?:\/\//i.test(baseUrl))return []
-    const access=resolveChatAccess(vendors,subscriptions,vendor.id,node.keyId||'','')
+    // One credential per node here; multiple keys are a single-provider feature.
+    // Keep a saved explicit key and let subscription accounts resolve their own credential.
+    const subscribed=vendor.subscription||vendor.subscriptionChannel||vendor.subscriptionAccountId||subscriptions.some(account=>account.vendorId===vendor.id)
+    const keyId=node.keyId||(!subscribed?primaries.get(vendor.id):'')||''
+    const access=resolveChatAccess(vendors,subscriptions,vendor.id,keyId,'')
     if(access.error||!access.apiKeys.length)return []
     return [{
       routeId,vendorId:vendor.id,label:vendor.name||'网关',
       source:access.protocol?'subscription':'api',
       subscriptionProtocol:access.protocol,subscriptionAccountId:access.accountId,
       providerProtocol:access.protocol?'':providerProtocolOf(vendor),endpoint:baseUrl,
-      chatUrl:chatRequestUrl(vendor),apiPath:vendor.apiPath||'',apiKeys:access.apiKeys.slice(0,6),model,
+      chatUrl:chatRequestUrl(vendor),apiPath:vendor.apiPath||'',apiKeys:access.apiKeys.slice(0,1),model,
       aggregate:true,cooldownMs:group.cooldownMs,cooldownUntil:Number(health[routeId])||0,
     }]
   })
