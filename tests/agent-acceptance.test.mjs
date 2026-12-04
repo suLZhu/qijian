@@ -45,7 +45,8 @@ function makeDb() {
     CREATE TABLE scheduled_tasks (id TEXT PRIMARY KEY, person TEXT NOT NULL, title TEXT NOT NULL, prompt TEXT NOT NULL,
       run_at TEXT NOT NULL, recurrence TEXT NOT NULL DEFAULT 'once', status TEXT NOT NULL DEFAULT 'scheduled',
       last_run_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-      created_by TEXT NOT NULL DEFAULT 'user', temporary INTEGER NOT NULL DEFAULT 0, conversation_id TEXT);
+      created_by TEXT NOT NULL DEFAULT 'user', temporary INTEGER NOT NULL DEFAULT 0, conversation_id TEXT,
+      interval_minutes INTEGER NOT NULL DEFAULT 0, execution_mode TEXT CHECK(execution_mode IN ('reminder','agent')));
   `)
   ensureMcpSchema(db)
   initAgentRuns(db)
@@ -435,8 +436,8 @@ test('12 定时任务绑定原会话', async () => {
   const runner = new AgentRunner(makeCtx(db, fake))
 
   const now = new Date()
-  db.prepare(`INSERT INTO scheduled_tasks (id,person,title,prompt,run_at,recurrence,status,created_at,updated_at,conversation_id)
-    VALUES ('task-1',?, '早报', '生成早报', ?, 'once', 'scheduled', ?, ?, 'conv-timer-1')`)
+  db.prepare(`INSERT INTO scheduled_tasks (id,person,title,prompt,run_at,recurrence,status,created_at,updated_at,conversation_id,execution_mode)
+    VALUES ('task-1',?, '早报', '生成早报', ?, 'once', 'scheduled', ?, ?, 'conv-timer-1','agent')`)
     .run(PERSON, new Date(now.getTime() - 1000).toISOString(), now.toISOString(), now.toISOString())
 
   let runId = null
