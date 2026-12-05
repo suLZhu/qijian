@@ -3,29 +3,17 @@ package com.sulzhu.aihome;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Locale;
-import java.util.TimeZone;
 
-/**
- * 系统能力的本机持久化：闹钟计划、已注册 requestCode、已通知 key、待消费的通知点击。
- * 全部放在 App 私有 SharedPreferences；开机恢复 / 去重都只依赖这份快照，不依赖 WebView 是否启动。
- */
+/** 系统通知去重与待消费通知点击的私有存储。 */
 final class SystemStore {
     private static final String PREFS = "aihome.system";
-    private static final String K_PLAN = "alarmPlan";
-    private static final String K_REGISTERED = "alarmRegistered";
     private static final String K_DELIVERED = "delivered";
     private static final String K_PENDING_OPEN = "pendingOpen";
-    private static final String K_LAST_RESTORE = "lastRestoreAt";
-    private static final String K_AVATARS = "channelAvatars";
 
     private static final long DELIVERED_TTL = 7L * 24 * 60 * 60 * 1000;
     private static final int MAX_DELIVERED = 400;
@@ -44,17 +32,6 @@ final class SystemStore {
         try { prefs(c).edit().putString(key, value).apply(); } catch (Exception ignored) { }
     }
 
-    private static JSONArray array(Context c, String key) {
-        try { return new JSONArray(get(c, key, "[]")); }
-        catch (Exception e) { return new JSONArray(); }
-    }
-
-    static JSONArray plan(Context c) { return array(c, K_PLAN); }
-    static void setPlan(Context c, JSONArray plan) { put(c, K_PLAN, plan.toString()); }
-
-    static JSONArray registered(Context c) { return array(c, K_REGISTERED); }
-    static void setRegistered(Context c, JSONArray ids) { put(c, K_REGISTERED, ids.toString()); }
-
     private static JSONObject delivered(Context c) {
         try { return new JSONObject(get(c, K_DELIVERED, "{}")); }
         catch (Exception e) { return new JSONObject(); }
@@ -72,7 +49,6 @@ final class SystemStore {
         return out;
     }
 
-    static int deliveredCount(Context c) { return delivered(c).length(); }
 
     /** 带 TTL 与上限的去重集合：重启 / 反复恢复前台后仍能压住重复通知。 */
     static void addDelivered(Context c, String key) {
@@ -111,52 +87,5 @@ final class SystemStore {
         String raw = get(c, K_PENDING_OPEN, "");
         if (!raw.isEmpty()) put(c, K_PENDING_OPEN, "");
         return raw;
-    }
-
-    /**
-     * 助手头像按 assistantId 缓存一份（渠道同步时写入），供开机 / 锁屏期间
-     * AlarmReceiver 直接发通知用；闹钟计划本身不重复存大图，避免快照膨胀。
-     */
-    static void mergeAvatars(Context c, JSONObject updates) {
-        if (updates == null || updates.length() == 0) return;
-        JSONObject all;
-        try { all = new JSONObject(get(c, K_AVATARS, "{}")); } catch (Exception e) { all = new JSONObject(); }
-        Iterator<String> it = updates.keys();
-        while (it.hasNext()) {
-            String id = it.next();
-            String value = updates.optString(id, "");
-            if (!value.startsWith("data:image/") || value.length() > 200000) continue;
-            try { all.put(id, value); } catch (Exception ignored) { }
-        }
-        put(c, K_AVATARS, all.toString());
-    }
-
-    static String avatarFor(Context c, String personId) {
-        if (personId == null || personId.isEmpty()) return "";
-        try { return new JSONObject(get(c, K_AVATARS, "{}")).optString(personId, ""); }
-        catch (Exception e) { return ""; }
-    }
-
-    static void markRestored(Context c) {
-        try { prefs(c).edit().putLong(K_LAST_RESTORE, System.currentTimeMillis()).apply(); }
-        catch (Exception ignored) { }
-    }
-
-    static String lastRestoreAt(Context c) {
-        try {
-            long t = prefs(c).getLong(K_LAST_RESTORE, 0);
-            if (t <= 0) return "";
-            SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
-            fmt.setTimeZone(TimeZone.getTimeZone("UTC"));
-            return fmt.format(new Date(t));
-        } catch (Exception e) { return ""; }
-    }
-
-    /** 开机恢复是否有可读取的计划快照：解析失败才算「异常」，空计划是正常的。 */
-    static boolean restoreHealthy(Context c) {
-        try {
-            new JSONArray(get(c, K_PLAN, "[]"));
-            return true;
-        } catch (Exception e) { return false; }
     }
 }

@@ -17,7 +17,7 @@ export const DEFAULT_DISPLAY_NAMES: Record<string, string> = {
 // 历史上用过的系统默认名：命中即视为「用户从未自定义」，可安全替换为当前默认名。
 // 用户真正改过的名字（不在集合内）一律保留。
 export const LEGACY_DEFAULT_NAMES = new Set(['晏未晞', '言朔', '默认助手', '默认助手2号'])
-const identityFields = ['messages', 'conversations', 'activeConversationIds', 'memory', 'memoryEntries', 'prompt', 'characters', 'worldbook', 'mcpConnections', 'tasks', 'modelConfig', 'apiKey'] as const
+const identityFields = ['messages', 'conversations', 'activeConversationIds', 'memory', 'memoryEntries', 'prompt', 'characters', 'worldbook', 'mcpConnections', 'modelConfig', 'apiKey'] as const
 type Snapshot = Record<string, any>
 const isObject = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v)
 const legacyId = (name: string) => LEGACY_ASSISTANTS.find(a => a.name === name)?.id ?? name
@@ -55,14 +55,14 @@ export function addAssistant(snapshot: Snapshot, id: string, name: string): Snap
   const result: Snapshot = { ...snapshot, assistants: [...(snapshot.assistants || []), { id, name: name.trim(), createdAt: new Date().toISOString() }] }
   for (const field of identityFields) {
     if (!isObject(result[field])) continue
-    const defaults: Record<string, any> = { messages: [], conversations: [], activeConversationIds: '', memory: '', memoryEntries: [], prompt: '', characters: null, worldbook: '', mcpConnections: [], tasks: [] }
+    const defaults: Record<string, any> = { messages: [], conversations: [], activeConversationIds: '', memory: '', memoryEntries: [], prompt: '', characters: null, worldbook: '', mcpConnections: [] }
     result[field] = { ...result[field], [id]: defaults[field] }
   }
   return result
 }
 
 // —— localStorage 一次性迁移（幂等）：把以中文人名为键/后缀的本机数据换成 assistantId。
-const PERSON_KEYED_STORAGE = ['ai-home.messages', 'ai-home.conversations', 'ai-home.activeConversationIds', 'ai-home.modelConfig', 'ai-home.apiKey', 'ai-home.memory', 'ai-home.memoryEntries', 'ai-home.prompt', 'ai-home.characters', 'ai-home.worldbook', 'ai-home.mcpConnections', 'ai-home.tasks', 'ai-home.personAppearance'] as const
+const PERSON_KEYED_STORAGE = ['ai-home.messages', 'ai-home.conversations', 'ai-home.activeConversationIds', 'ai-home.modelConfig', 'ai-home.apiKey', 'ai-home.memory', 'ai-home.memoryEntries', 'ai-home.prompt', 'ai-home.characters', 'ai-home.worldbook', 'ai-home.mcpConnections', 'ai-home.personAppearance'] as const
 function remapPersonKeys(value: unknown): unknown {
   if (!isObject(value)) return value
   let changed = false

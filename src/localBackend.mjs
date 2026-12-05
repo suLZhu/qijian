@@ -18,7 +18,6 @@ import { createMcpConnectionPool } from './server/mcpConnectionPool.mjs'
 //   - 附件 /api/attachments      → IndexedDB 存字节 + objectURL 注册表（<img> 直接可用）
 //   - 记忆治理 → 独立 IndexedDB
 //   - 工具日志/收件箱/MCP 配置/定时任务 → localStorage CRUD
-//   - 定时任务由 App 前台调度器结算（/api/tasks/run），不依赖云端常驻进程
 //   - 本地 Agent 在注册真实执行器前拒绝启动，不伪装成功。
 //
 // 纯 ESM、无框架依赖；apiBase.mjs 在 local 模式下把 apiFetch 路由到这里。
@@ -27,10 +26,7 @@ import { injectTimeContext, buildTimeContext } from './timeContext.mjs'
 import { decideProactiveWake, isQuietHour } from './proactiveRules.mjs'
 import { proactivePrompt, isProactiveSilence } from './proactivePrompt.mjs'
 import { readKeyCandidates, isRetryableKeyStatus } from './vendors.mjs'
-import { scheduledConversationInstructions, isScheduledConversationTask, scheduledConversationAnswer } from './server/agent/scheduledConversation.mjs'
-import { taskResultEnvelope, parseTaskEnvelope } from './taskResult.mjs'
-import { normalizeLocalTask, makeLocalTask, dueLocalTasks, advanceLocalTask } from './localTasks.mjs'
-import { legacyTaskTextPatch } from './legacyTaskEdit.mjs'
+import { taskResultEnvelope } from './taskResult.mjs'
 import { subscriptionOperations } from './subscriptionOperations.mjs'
 import { fetchProviderModels } from './providerModels.mjs'
 import { runRouteChat } from './chatRouteRunner.mjs'
@@ -49,7 +45,6 @@ const K = {
   mcp: 'ai-home.local.mcp',
   mcpBindings: 'ai-home.local.mcpBindings',
   inbox: 'ai-home.local.inbox',
-  tasks: 'ai-home.local.tasks',
   proactive: 'ai-home.local.proactive',
   proactiveEvents: 'ai-home.local.proactiveEvents',
   hearingEvents: 'ai-home.local.hearingEvents',
@@ -455,95 +450,6 @@ function localAgentEventStream() {
     status: 200,
     headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-store', 'X-Accel-Buffering': 'no' },
   })
-}
-
-// The lock only protects the live WebView. The deterministic inbox id protects
-// a completed result if the process stops between writing it and advancing the task.
-const activeLocalTasks = new Set()
-const activeLocalTaskRuns = new Map()
-
-// A persisted running task with no live JS owner has an unknown upstream
-// outcome. Never pay for the same turn twice after a killed WebView.
-function recoverInterruptedLocalTasks() {
-  const tasks = readJSON(K.tasks, [])
-  if (!Array.isArray(tasks) || !tasks.some(t => t?.status === 'running' && !activeLocalTasks.has(t.id))) return tasks
-  const inbox = readJSON(K.inbox, [])
-  const results = new Map((Array.isArray(inbox) ? inbox : [])
-    .filter(item => item?.kind === 'task_result')
-    .map(item => [item.id, parseTaskEnvelope(item.content)]))
-  const recovered = tasks.map(raw => {
-    if (raw?.status !== 'running' || activeLocalTasks.has(raw.id)) return raw
-    const task = normalizeLocalTask(raw)
-    if (!task) return raw
-    const runId = 'local-' + task.id + '-' + Date.parse(task.run_at)
-    const envelope = results.get('task-' + runId)
-    return envelope?.runId === runId && envelope.taskId === task.id
-      ? advanceLocalTask(task, Date.now())
-      : { ...task, status: 'paused', last_error: '上次执行在模型请求途中中断，结果未知；请检查后再手动恢复。', updated_at: nowISO() }
-  })
-  writeJSON(K.tasks, recovered)
-  return recovered
-}
-
-async function runLocalConversationTask(task, nowMs) {
-  if (activeLocalTasks.has(task.id)) return
-  activeLocalTasks.add(task.id)
-  const runId = 'local-' + task.id + '-' + Date.parse(task.run_at)
-  try {
-    const inboxId = 'task-' + runId
-    let inbox = readJSON(K.inbox, [])
-    let result = inbox.find(item => item && item.id === inboxId)
-    const reusedResult = !!result
-    if (!result) {
-      const state = readJSON(K.state, {}) || {}
-      const conversations = state.conversations?.[task.person] || []
-      const conversation = conversations.find(item => item?.id === task.conversation_id)
-      if (!conversation) throw new Error('绑定会话不可用，任务已暂停')
-      if (isLocalAgentBusy(task.person)) return
-      const beforeRequest = readJSON(K.tasks, [])
-      const currentBeforeRequest = beforeRequest.find(item => item?.id === task.id)
-      if (!currentBeforeRequest || currentBeforeRequest.status !== 'scheduled' || currentBeforeRequest.run_at !== task.run_at) return
-      // Reserve before requesting the model; after process death do not automatically repeat.
-      writeJSON(K.tasks, beforeRequest.map(item => item.id === task.id ? { ...item, status:'running', updated_at:nowISO() } : item))
-      const natural = isScheduledConversationTask(task.prompt, task.title)
-      const instruction = natural ? scheduledConversationInstructions() : '【定时工作流】这是用户预先安排的任务，不是用户刚发送的消息。请按任务要求执行，完成后简洁报告实际结果，不要虚构执行情况。'
-      const run = startLocalAgentRun({ person:task.person, conversationId:task.conversation_id, source:'scheduled', internal:true, prompt:instruction + '\n\n【任务内容】\n' + task.prompt })
-      activeLocalTaskRuns.set(task.id, run.id)
-      const finished = await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => { unsubscribe(); cancelLocalAgentRun(run.id); reject(new Error('任务执行超时')) }, 600000)
-        const unsubscribe = subscribeLocalAgentEvents(event => {
-          if (event.type !== 'run_finished' || event.runId !== run.id) return
-          clearTimeout(timer); unsubscribe(); resolve(getLocalAgentRun(run.id))
-        })
-      })
-      if (!finished || finished.status !== 'succeeded') throw new Error(finished?.errorMessage || '模型任务未完成')
-      const answer = natural ? scheduledConversationAnswer(finished.answer, task.prompt) : String(finished.answer || '').trim()
-      if (!answer) throw new Error('模型没有返回任务结果')
-      const current = readJSON(K.tasks, []).find(item => item?.id === task.id)
-      if (!current || current.status !== 'running' || current.run_at !== task.run_at) return
-      const latestState = readJSON(K.state, {}) || {}
-      if (!latestState.conversations?.[task.person]?.some(item => item?.id === task.conversation_id)) throw new Error('绑定会话不可用，任务已暂停')
-      result = { id: inboxId, person: task.person, kind: 'task_result', content: taskResultEnvelope({ runId, taskId: task.id, conversationId: task.conversation_id, title: task.title, prompt: task.prompt, answer }), created_at: new Date(nowMs).toISOString(), read_at: null }
-      inbox = readJSON(K.inbox, [])
-      writeJSON(K.inbox, [result, ...inbox.filter(item => item?.id !== inboxId)])
-    }
-    const latest = readJSON(K.tasks, [])
-    const current = latest.find(item => item?.id === task.id)
-    if (!current || current.run_at !== task.run_at
-      || (current.status !== 'running' && !(reusedResult && current.status === 'scheduled'))) return
-    // The assistant's one-off task is removed after the persisted conversation
-    // acknowledges this inbox result, not merely when the model finishes.
-    writeJSON(K.tasks, latest.map(item => item.id === task.id ? advanceLocalTask(task, nowMs) : item))
-  } catch (error) {
-    const latest = readJSON(K.tasks, [])
-    const current = latest.find(item => item?.id === task.id)
-    if (current && ['scheduled', 'running'].includes(current.status) && current.run_at === task.run_at) {
-      writeJSON(K.tasks, latest.map(item => item.id === task.id ? { ...item, status: 'paused', last_error: String(error?.message || '任务执行失败'), updated_at: nowISO() } : item))
-    }
-  } finally {
-    activeLocalTaskRuns.delete(task.id)
-    activeLocalTasks.delete(task.id)
-  }
 }
 
 // Local proactive runs are bounded by the same wake decisions as the server.
@@ -1148,141 +1054,12 @@ export async function localHandle(path, init) {
     }
 
     // ── 定时任务 / 工作流：纯本机调度，不需要云端常驻服务 ──
-    // 存储形状与 server.mjs 的 scheduled_tasks 同构（snake_case），前端零感知。
-    if (p === '/api/tasks' && method === 'GET') {
-      const person = q.get('person') || ''
-      const all = recoverInterruptedLocalTasks()
-      const tasks = (Array.isArray(all) ? all : [])
-        .filter(t => t && (!person || t.person === person))
-        .sort((a, b) => Date.parse(a.run_at) - Date.parse(b.run_at))
-      return json(200, { tasks, textEditing:true })
-    }
-    if (p === '/api/tasks' && method === 'POST') {
-      const b = await readBody(init)
-      const task = makeLocalTask({
-        person: b.person, title: b.title, prompt: b.prompt, runAt: b.runAt,
-        recurrence: b.recurrence, intervalMinutes: b.intervalMinutes, conversationId: b.conversationId, executionMode: b.executionMode,
-      }, uuid())
-      if (!task) return json(400, { error: '请填写任务名称、执行内容和有效执行时间' })
-      const all = readJSON(K.tasks, [])
-      try { writeJSON(K.tasks, [...(Array.isArray(all) ? all : []), task]) } catch { return json(500, { error: '本地存储写入失败' }) }
-      return json(201, { task })
-    }
-    // App 前台调度器每 15 秒打一次；切回前台时也会打，顺便补跑错过的任务。
-    if (p === '/api/tasks/run' && method === 'POST') {
-      const b = await readBody(init).catch(() => ({}))
-      const parsed = Date.parse(String(b.now || ''))
-      const nowMs = Number.isFinite(parsed) ? parsed : Date.now()
-      const all = recoverInterruptedLocalTasks()
-      const list = (Array.isArray(all) ? all : []).map(normalizeLocalTask).filter(Boolean)
-      const due = dueLocalTasks(list, nowMs).filter(task => {
-        if (!task.conversation_id || !b.conversationIds || typeof b.conversationIds !== 'object') return true
-        const ids = b.conversationIds[task.person]
-        return Array.isArray(ids) && ids.includes(task.conversation_id)
-      })
-      if (!due.length) return json(200, { fired: [], tasks: list })
-      const natural = due.filter(task => task.execution_mode === 'agent')
-      await Promise.all(natural.map(task => runLocalConversationTask(task, nowMs)))
-      const ordinary = due.filter(task => !natural.includes(task))
-      if (!ordinary.length) return json(200, { fired: [], alarmsChanged: natural.length > 0, tasks: readJSON(K.tasks, []) })
-      const fired = [], notices = [], advanced = new Map()
-      const inboxAll = readJSON(K.inbox, [])
-      const existingNotices = new Set((Array.isArray(inboxAll) ? inboxAll : [])
-        .filter(item => item?.kind === 'task_notice').map(item => item.id))
-      for (const t of ordinary) {
-        const runId = 'local-' + t.id + '-' + Date.parse(t.run_at)
-        const noticeId = 'task-' + runId
-        const answer = '⏰ ' + t.title + (t.prompt ? '\n' + t.prompt : '')
-        fired.push({
-          runId, taskId: t.id, person: t.person,
-          title: t.title, prompt: t.prompt, answer, conversationId: t.conversation_id || '', runAt: t.run_at,
-        })
-        // A killed WebView can leave the inbox persisted but the task not yet advanced.
-        // Replaying that run must reuse its notice rather than create a second one.
-        if (!existingNotices.has(noticeId)) {
-          notices.push({ id: noticeId, person: t.person, content: answer, kind: 'task_notice', created_at: new Date(nowMs).toISOString(), read_at: null })
-        }
-        advanced.set(t.id, advanceLocalTask(t, nowMs))
-      }
-      try {
-        writeJSON(K.inbox, [...notices].reverse().concat(Array.isArray(inboxAll) ? inboxAll : []).slice(0, 200))
-        writeJSON(K.tasks, readJSON(K.tasks, []).map(t => {
-          const original = ordinary.find(item => item.id === t.id)
-          return original && t.status === 'scheduled' && t.run_at === original.run_at ? advanced.get(t.id) : t
-        }))
-      } catch { return json(500, { error: '本地存储写入失败' }) }
-      return json(200, { fired, alarmsChanged: natural.length > 0, tasks: readJSON(K.tasks, []) })
-    }
-    const taskMatch = p.match(/^\/api\/tasks\/([^/]+)$/)
-    if (taskMatch && method === 'PUT') {
-      const b = await readBody(init)
-      const all = readJSON(K.tasks, [])
-      const list = Array.isArray(all) ? all : []
-      const i = list.findIndex(t => t && t.id === taskMatch[1] && t.person === String(b.person || ''))
-      if (i < 0) return json(404, { error: '找不到该人物的任务' })
-      const row = list[i]
-      let textPatch
-      try { textPatch = legacyTaskTextPatch(row, b) }
-      catch (e) { return json(e.status || 400, { error:e.message }) }
-      if (row.status === 'running' && (b.status === 'scheduled' || b.runAt !== undefined || Object.keys(textPatch).length)) {
-        return json(409, { error: '任务正在生成，请等结果落盘后再修改执行时间或恢复' })
-      }
-      let runAt = row.run_at
-      if (b.runAt !== undefined) {
-        if (!Number.isFinite(Date.parse(String(b.runAt)))) return json(400, { error: '执行时间无效' })
-        runAt = new Date(b.runAt).toISOString()
-      }
-      const task = { ...row, ...textPatch, status: ['scheduled', 'paused', 'completed'].includes(b.status) ? b.status : row.status, last_error: b.status === 'scheduled' ? '' : row.last_error, run_at: runAt, updated_at: nowISO() }
-      list[i] = task
-      try { writeJSON(K.tasks, list) } catch { return json(500, { error: '本地存储写入失败' }) }
-      if (b.status === 'paused' && activeLocalTaskRuns.has(row.id)) cancelLocalAgentRun(activeLocalTaskRuns.get(row.id))
-      return json(200, { task })
-    }
-    if (taskMatch && method === 'DELETE') {
-      const b = await readBody(init).catch(() => ({}))
-      const all = readJSON(K.tasks, [])
-      const list = Array.isArray(all) ? all : []
-      const next = list.filter(t => !(t && t.id === taskMatch[1] && t.person === String(b.person || '')))
-      if (next.length === list.length) return json(404, { error: '找不到该人物的任务' })
-      try { writeJSON(K.tasks, next) } catch { return json(500, { error: '本地存储写入失败' }) }
-      if (activeLocalTaskRuns.has(taskMatch[1])) cancelLocalAgentRun(activeLocalTaskRuns.get(taskMatch[1]))
-      return json(200, { ok: true })
-    }
-    if (p === '/api/workflows/manage' && method === 'POST') {
-      const b = await readBody(init)
-      const person = String(b.person || '')
-      if (!person) return json(400, { error: '人物身份无效' })
-      const all = readJSON(K.tasks, [])
-      const list = Array.isArray(all) ? all : []
-      if (b.action === 'create') {
-        const task = makeLocalTask({
-          person, title: b.title, prompt: b.prompt, runAt: b.runAt, recurrence: b.recurrence, intervalMinutes: b.intervalMinutes,
-          createdBy: person, temporary: b.temporary === true, conversationId: b.conversationId, executionMode: b.executionMode,
-        }, uuid())
-        if (!task) return json(400, { error: '工作流内容或时间无效' })
-        try { writeJSON(K.tasks, [...list, task]) } catch { return json(500, { error: '本地存储写入失败' }) }
-        return json(201, { task })
-      }
-      if (!['pause', 'resume', 'delete'].includes(String(b.action))) return json(400, { error: '不支持的操作' })
-      const row = list.find(t => t && t.id === String(b.id || '') && t.person === person)
-      if (!row) return json(404, { error: '工作流不存在或不属于当前助手' })
-      if (row.created_by && row.created_by !== person) return json(403, { error: '不能自动管理用户创建的工作流' })
-      if (row.status === 'running' && b.action === 'resume') return json(409, { error: '任务正在生成，不能重复启动' })
-      let next
-      if (b.action === 'delete') {
-        if (!row.temporary) return json(403, { error: '长期工作流禁止自动永久删除，请手动处理' })
-        next = list.filter(t => t.id !== row.id)
-      } else {
-        next = list.map(t => t.id === row.id ? { ...t, status: b.action === 'pause' ? 'paused' : 'scheduled', last_error: b.action === 'resume' ? '' : t.last_error, updated_at: nowISO() } : t)
-      }
-      try { writeJSON(K.tasks, next) } catch { return json(500, { error: '本地存储写入失败' }) }
-      if (b.action !== 'resume' && activeLocalTaskRuns.has(row.id)) cancelLocalAgentRun(activeLocalTaskRuns.get(row.id))
-      return json(200, { ok: true, ...(b.action === 'delete' ? {} : { task: next.find(t => t.id === row.id) }) })
-    }
+    if (p === '/api/tasks' || p.startsWith('/api/tasks/') || p === '/api/workflows/manage')
+      return json(410, { error: '旧定时任务已停用，请使用设置中的工作流' })
 
     // ── 收件箱（本地轮询可用；主动推送来源只有手动测试） ──
     if (p === '/api/inbox' && method === 'GET') {
-      const messages = readJSON(K.inbox, []).slice(0, 100)
+      const messages = readJSON(K.inbox, []).filter(item => item?.kind !== "task_result" && item?.kind !== "task_notice").slice(0, 100)
       return json(200, { messages })
     }
     if (p === '/api/inbox/test' && method === 'POST') {
@@ -1301,17 +1078,6 @@ export async function localHandle(path, init) {
       const all = readJSON(K.inbox, [])
       const message = all.find(m => m && m.id === b.id)
       if (message && !message.read_at) {
-        if (message.kind === 'task_result') {
-          const envelope = parseTaskEnvelope(message.content)
-          if (envelope?.taskId && envelope.conversationId && envelope.answer.trim()) {
-            const tasks = readJSON(K.tasks, [])
-            const task = tasks.find(item => item?.id === envelope.taskId && item.person === message.person && item.conversation_id === envelope.conversationId)
-            if (task?.recurrence === 'once' && task.temporary && task.created_by === task.person && task.status === 'completed') {
-              try { writeJSON(K.tasks, tasks.filter(item => item.id !== task.id)) }
-              catch { return json(500, { error: '任务结果确认失败，请稍后重试' }) }
-            }
-          }
-        }
         message.read_at = nowISO()
         try { writeJSON(K.inbox, all) } catch { return json(500, { error: '收件箱确认失败，请稍后重试' }) }
       }
@@ -1355,7 +1121,7 @@ export async function localHandle(path, init) {
         }
         return json(200, { settings })
       }
-      if (b.action === 'wake') return json(200, startLocalProactive(person, b.conversationId, b.automatic !== true))
+      if (b.action === 'wake') return json(200, b.automatic === true ? { queued:false, reason:'旧自动唤醒已停用' } : startLocalProactive(person, b.conversationId, true))
       if (b.action === 'cool') return json(200, { heat: null })
       if (b.action === 'dismiss') {
         const events = readJSON(K.proactiveEvents, []), event = events.find(item => item?.id === b.id && item.person === person && item.status === 'pending')

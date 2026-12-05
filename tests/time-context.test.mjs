@@ -137,10 +137,6 @@ function makeDb(timeZonePayload) {
     CREATE TABLE ledger_operations (request_id TEXT PRIMARY KEY, entry_id TEXT NOT NULL, actor TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE mcp_connections (id TEXT PRIMARY KEY, person TEXT NOT NULL, name TEXT NOT NULL, url TEXT NOT NULL,
       transport TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, token_enc TEXT NOT NULL, updated_at TEXT NOT NULL);
-    CREATE TABLE scheduled_tasks (id TEXT PRIMARY KEY, person TEXT NOT NULL, title TEXT NOT NULL, prompt TEXT NOT NULL,
-      run_at TEXT NOT NULL, recurrence TEXT NOT NULL DEFAULT 'once', status TEXT NOT NULL DEFAULT 'scheduled',
-      last_run_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-      created_by TEXT NOT NULL DEFAULT 'user', temporary INTEGER NOT NULL DEFAULT 0, conversation_id TEXT);
   `)
   db.prepare('INSERT INTO app_state (id,payload,updated_at) VALUES (1,?,?)')
     .run(JSON.stringify(timeZonePayload || {}), new Date().toISOString())

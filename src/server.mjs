@@ -1,5 +1,3 @@
-import { normalizeIntervalMinutes } from './localTasks.mjs'
-import { legacyTaskTextPatch } from './legacyTaskEdit.mjs'
 import { subscriptionFetch, directFetch } from './server/outboundFetch.mjs'
 import { createServer } from 'node:http'
 import { randomBytes, createHash, timingSafeEqual, createCipheriv, createDecipheriv, randomUUID } from 'node:crypto'
@@ -12,7 +10,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { initMemoryIndex, rebuildMemoryIndex, searchMemoryIndex } from './memoryIndex.mjs'
 import { initAttachments, saveAttachment, getAttachment, deleteAttachment, listBackupAttachments, restoreBackupAttachments, ATTACH_MAX_BODY } from './server/attachments.mjs'
-import { initInbox, addInboxMessage, addTaskResult, listInbox, markInboxRead } from './inbox.mjs'
+import { initInbox, addInboxMessage, listInbox, markInboxRead } from './inbox.mjs'
 import { createRollingBackup } from './server/backup.mjs'
 import { initToolLogs, createToolLog, finishToolLog, listToolLogs } from './toolLog.mjs'
 import { initProactive, settings as proactiveSettings, events as proactiveEvents, configure as configureProactive, proactiveTokenUsage, wake as wakeProactive, dismiss as dismissProactive } from './proactive.mjs'
@@ -44,9 +42,8 @@ import { AgentEventBus } from './server/agent/AgentEventBus.mjs'
 import { AgentRunner } from './server/agent/AgentRunner.mjs'
 import { initToolPolicies, setPolicy, listPolicies } from './server/agent/ToolPolicy.mjs'
 import { decideApproval, isPending } from './server/agent/ApprovalGate.mjs'
-import { createTaskScheduler, recoverInterruptedTasks } from './server/agent/TaskScheduler.mjs'
 import { createChatActivity } from './server/chatActivity.mjs'
-import { initProactiveHeat, tickHeat, coolHeat, readHeat, dispatchProactiveRun, recoverInterruptedWakes } from './server/agent/ProactiveHeat.mjs'
+import { initProactiveHeat, coolHeat, readHeat, dispatchProactiveRun, recoverInterruptedWakes } from './server/agent/ProactiveHeat.mjs'
 import { initMemoryStore, SQLiteMemoryProvider, MEMORY_LIFECYCLES, importMemoryRecords } from './server/agent/MemoryStore.mjs'
 import { initMemoryAutoOrganize, autoConfigStatus, saveAutoConfig, tickMemoryAutoOrganize, triggerAutoOrganize } from './server/agent/MemoryAutoOrganize.mjs'
 import { initWorkspace, readWorkspaceConfig, saveWorkspaceConfig, runWorkspaceAction } from './server/workspace.mjs'
@@ -87,14 +84,6 @@ db.exec(`
     name TEXT NOT NULL, url TEXT NOT NULL, transport TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
     token_enc TEXT NOT NULL, updated_at TEXT NOT NULL
   );
-  CREATE TABLE IF NOT EXISTS scheduled_tasks (
-    id TEXT PRIMARY KEY, person TEXT NOT NULL,
-    title TEXT NOT NULL, prompt TEXT NOT NULL, run_at TEXT NOT NULL,
-    recurrence TEXT NOT NULL DEFAULT 'once' CHECK(recurrence IN ('once','daily','weekly')),
-    status TEXT NOT NULL DEFAULT 'scheduled' CHECK(status IN ('scheduled','ready','completed','paused')),
-    last_run_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS scheduled_tasks_due_idx ON scheduled_tasks(status, run_at);
   CREATE TABLE IF NOT EXISTS memory_embed_config (
     person TEXT PRIMARY KEY, endpoint TEXT NOT NULL, model TEXT NOT NULL,
     key_enc TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL
@@ -106,16 +95,6 @@ db.exec(`
 `)
 // 图片附件字节表：与 app_state 快照解耦，避免 Base64 撞 2 MB 整包上限（详见 REVIEW-2026-10-29）。
 initAttachments(db)
-// Backwards-compatible workflow ownership metadata. Existing user-created tasks stay protected.
-const workflowColumns = db.prepare('PRAGMA table_info(scheduled_tasks)').all().map(row => row.name)
-if (!workflowColumns.includes('created_by')) db.exec("ALTER TABLE scheduled_tasks ADD COLUMN created_by TEXT NOT NULL DEFAULT 'user'")
-if (!workflowColumns.includes('temporary')) db.exec('ALTER TABLE scheduled_tasks ADD COLUMN temporary INTEGER NOT NULL DEFAULT 0')
-// Timer tasks must write back into the conversation they were created from.
-if (!workflowColumns.includes('conversation_id')) db.exec('ALTER TABLE scheduled_tasks ADD COLUMN conversation_id TEXT')
-if (!workflowColumns.includes('interval_minutes')) db.exec('ALTER TABLE scheduled_tasks ADD COLUMN interval_minutes INTEGER NOT NULL DEFAULT 0')
-// execution_mode: 'reminder'(固定提醒，零模型调用) 或 'agent'(调模型生成)。
-// 旧记录缺字段时为 NULL；TaskScheduler 用 isScheduledConversationTask 推断作为兼容默认值。
-if (!workflowColumns.includes('execution_mode')) db.exec("ALTER TABLE scheduled_tasks ADD COLUMN execution_mode TEXT CHECK(execution_mode IN ('reminder','agent'))")
 // MCP 5.0：旧版按 person 复制服务；启动时一次性迁移成全局服务 + 独立助手绑定。
 ensureMcpSchema(db, readMcpCredentials)
 migrateDatabase(db)
@@ -331,9 +310,6 @@ function deliverProactive(person, content) {
 }
 // Timer-task results land in the same inbox too (kind='task_result'), keyed by
 // runId so replays can never duplicate a delivered answer.
-function deliverTaskResult(entry) {
-  return addTaskResult(db, entry)
-}
 
 const apiServer = createServer(async (req, res) => {
   const url = new URL(req.url || '/', 'http://localhost')
@@ -740,93 +716,8 @@ const apiServer = createServer(async (req, res) => {
     } catch (error) { return send(res, error.status || 502, { error: error.message || 'MCP 调用失败' }) }
   }
 
-  // Assistant workflow adapter entrypoint. The future model tool caller must pass its
-  // server-verified identity here; a person in the payload alone is NOT authentication.
-  // Until model identity verification exists, this endpoint is explicitly a logged-in
-  // user-controlled test harness, not an autonomous agent permission boundary.
-  if (url.pathname === '/api/workflows/manage' && req.method === 'POST') {
-    try {
-      const body = await readBody(req)
-      const person = body.person
-      if (!isValidAssistantId(person)) return send(res, 400, { error: '人物身份无效' })
-      const action = body.action
-      const now = new Date().toISOString()
-      if (action === 'create') {
-        const title = String(body.title || '').trim().slice(0, 160)
-        const prompt = String(body.prompt || '').trim().slice(0, 12000)
-        const runAt = String(body.runAt || '')
-        const intervalMinutes = normalizeIntervalMinutes(body.intervalMinutes)
-        const recurrence = intervalMinutes ? 'daily' : (['once','daily','weekly'].includes(body.recurrence) ? body.recurrence : 'once')
-        if (!title || !prompt || !Number.isFinite(Date.parse(runAt))) return send(res, 400, { error: '工作流内容或时间无效' })
-        const id = randomUUID()
-        const conversationId = typeof body.conversationId === 'string' && body.conversationId.length <= 120 ? body.conversationId : null
-        db.prepare("INSERT INTO scheduled_tasks (id,person,title,prompt,run_at,recurrence,status,created_at,updated_at,created_by,temporary,conversation_id,interval_minutes,execution_mode) VALUES (?,?,?,?,?,?,'scheduled',?,?,?,?,?,?)").run(id,person,title,prompt,new Date(runAt).toISOString(),recurrence,now,now,person,body.temporary === true ? 1 : 0,conversationId,intervalMinutes,body.executionMode === 'agent' ? 'agent' : 'reminder')
-        return send(res, 201, { task: db.prepare('SELECT * FROM scheduled_tasks WHERE id=?').get(id) })
-      }
-      if (!['pause','resume','delete'].includes(action)) return send(res, 400, { error: '不支持的操作' })
-      const row = db.prepare('SELECT * FROM scheduled_tasks WHERE id=? AND person=?').get(String(body.id || ''),person)
-      if (!row) return send(res, 404, { error: '工作流不存在或不属于当前助手' })
-      if (row.created_by !== person) return send(res, 403, { error: '不能自动管理用户创建的工作流' })
-      if (action === 'delete') {
-        if (!row.temporary) return send(res, 403, { error: '长期工作流禁止自动永久删除，请手动处理' })
-        db.prepare('DELETE FROM scheduled_tasks WHERE id=? AND person=?').run(row.id,person)
-        return send(res, 200, { ok: true })
-      }
-      const status = action === 'pause' ? 'paused' : 'scheduled'
-      db.prepare('UPDATE scheduled_tasks SET status=?,updated_at=? WHERE id=? AND person=?').run(status,now,row.id,person)
-      return send(res, 200, { task: db.prepare('SELECT * FROM scheduled_tasks WHERE id=?').get(row.id) })
-    } catch (error) { return send(res, error.status || 400, { error: error.message || '工作流管理失败' }) }
-  }
-
-  if (url.pathname === '/api/tasks' && req.method === 'GET') {
-    const person = url.searchParams.get('person')
-    if (!isValidAssistantId(person)) return send(res, 400, { error: '人物身份无效' })
-    const rows = db.prepare('SELECT * FROM scheduled_tasks WHERE person=? ORDER BY run_at ASC').all(person)
-    return send(res, 200, { tasks: rows, textEditing:true })
-  }
-  if (url.pathname === '/api/tasks' && req.method === 'POST') {
-    try {
-      const body = await readBody(req)
-      const person = body.person
-      if (!isValidAssistantId(person)) return send(res, 400, { error: '必须指定有效的人物身份' })
-      const title = String(body.title || '').trim().slice(0, 160)
-      const prompt = String(body.prompt || '').trim().slice(0, 12000)
-      const runAt = String(body.runAt || '')
-      const intervalMinutes = normalizeIntervalMinutes(body.intervalMinutes)
-        const recurrence = intervalMinutes ? 'daily' : (['once','daily','weekly'].includes(body.recurrence) ? body.recurrence : 'once')
-      if (!title || !prompt || !runAt || !Number.isFinite(Date.parse(runAt))) return send(res, 400, { error: '请填写任务名称、执行内容和有效执行时间' })
-      const now = new Date().toISOString(), id = randomUUID()
-      const conversationId = typeof body.conversationId === 'string' && body.conversationId.length <= 120 ? body.conversationId : null
-      db.prepare("INSERT INTO scheduled_tasks (id,person,title,prompt,run_at,recurrence,status,created_at,updated_at,conversation_id,interval_minutes,execution_mode) VALUES (?,?,?,?,?,?,'scheduled',?,?,?,?)").run(id,person,title,prompt,new Date(runAt).toISOString(),recurrence,now,now,conversationId,intervalMinutes,body.executionMode === 'agent' ? 'agent' : 'reminder')
-      return send(res, 201, { task: db.prepare('SELECT * FROM scheduled_tasks WHERE id=?').get(id) })
-    } catch (error) { return send(res, error.status || 400, { error: error.message || '创建任务失败' }) }
-  }
-  const taskMatch = url.pathname.match(/^\/api\/tasks\/([a-f0-9-]+)$/)
-  if (taskMatch && req.method === 'PUT') {
-    try {
-      const body = await readBody(req), person = body.person
-      if (!isValidAssistantId(person)) return send(res, 400, { error: '必须指定有效的人物身份' })
-      const row = db.prepare('SELECT * FROM scheduled_tasks WHERE id=? AND person=?').get(taskMatch[1],person)
-      if (!row) return send(res, 404, { error: '找不到该人物的任务' })
-      const textPatch = legacyTaskTextPatch(row, body)
-      if ((row.status === 'ready' || taskScheduler.inFlight.has(row.id)) &&
-          (body.status === 'scheduled' || body.runAt !== undefined || Object.keys(textPatch).length)) {
-        return send(res, 409, { error:'任务正在执行，请等本次执行结束后再编辑' })
-      }
-      const status = ['scheduled','paused','completed'].includes(body.status) ? body.status : row.status
-      let runAt = row.run_at
-      if (body.runAt !== undefined) { if (!Number.isFinite(Date.parse(String(body.runAt)))) return send(res, 400, { error: '执行时间无效' }); runAt = new Date(body.runAt).toISOString() }
-      const now = new Date().toISOString()
-      db.prepare('UPDATE scheduled_tasks SET status=?,run_at=?,updated_at=?,title=?,prompt=? WHERE id=? AND person=?').run(status,runAt,now,textPatch.title ?? row.title,textPatch.prompt ?? row.prompt,taskMatch[1],person)
-      return send(res, 200, { task: db.prepare('SELECT * FROM scheduled_tasks WHERE id=?').get(taskMatch[1]) })
-    } catch (error) { return send(res, error.status || 400, { error: error.message || '更新任务失败' }) }
-  }
-  if (taskMatch && req.method === 'DELETE') {
-    const body = await readBody(req).catch(() => ({}))
-    if (!isValidAssistantId(body.person)) return send(res, 400, { error: '必须指定有效的人物身份' })
-    const result = db.prepare('DELETE FROM scheduled_tasks WHERE id=? AND person=?').run(taskMatch[1],body.person)
-    return result.changes ? send(res, 200, { ok: true }) : send(res, 404, { error: '找不到该人物的任务' })
-  }
+  if (url.pathname === '/api/tasks' || url.pathname.startsWith('/api/tasks/') || url.pathname === '/api/workflows/manage')
+    return send(res, 410, { error: '旧定时任务已停用，请使用设置中的工作流' })
 
   if (url.pathname === '/api/inbox' && req.method === 'GET') {
     const since=url.searchParams.get('since')||''
@@ -867,9 +758,10 @@ const apiServer = createServer(async (req, res) => {
         return send(res,200,{settings:updated})
       }
       if(body.action==='wake'){
+        if(body.automatic===true)return send(res,200,{queued:false,reason:'旧自动唤醒已停用'})
         const woken=wakeProactive(db,body.person,{manual:true})
         // Manual wake also runs for real through the shared Runner, so the
-        // dashboard's "test wake" exercises the same path as heat-triggered wakes.
+        // request is explicit and does not re-enable automatic wake.
         if(woken.queued)dispatchProactiveRun({db,runner:agentRunner,bus:agentEvents,deliver:deliverProactive,person:body.person,eventId:woken.id,reason:woken.reason})
         return send(res,200,woken)
       }
@@ -1305,32 +1197,6 @@ const apiServer = createServer(async (req, res) => {
 const API_PORT = Number(process.env.AI_HOME_PORT) || 4180
 const API_BIND = process.env.AI_HOME_BIND || '127.0.0.1'
 apiServer.listen(API_PORT, API_BIND, () => console.log(`AI Home private data API listening on ${API_BIND}:${API_PORT}`))
-
-// Durable scheduler: due tasks are claimed atomically and executed through the
-// shared AgentRunner (bounded loop, tool logging, SSE) instead of the old
-// "mark ready and wait for someone to notice" scaffold.
-// Boot recovery first: 'ready' rows left behind by a crash belong to a dead
-// process — re-schedule them so the next tick retries (at-most-one lost run).
-const recoveredTasks = recoverInterruptedTasks(db)
-if (recoveredTasks) console.log(`[scheduler] recovered ${recoveredTasks} interrupted task(s)`)
-const taskScheduler = createTaskScheduler({ db, runner: agentRunner, bus: agentEvents, deliverTask: deliverTaskResult })
-setInterval(() => {
-  try {
-    const dispatched = taskScheduler.tick()
-    if (dispatched) console.log(`[scheduler] dispatched ${dispatched} task run(s)`)
-  } catch (error) { console.error('[scheduler]', error.message) }
-}, 15000).unref()
-
-// Jiwen (积温): warmth accrues per minute (faster in lively mode, slower in
-// quiet), vents on real conversation, and at 100 attempts a wake — which still
-// respects quiet hours / pending / cooldown — then runs the assistant through
-// the shared AgentRunner. Silence is recorded as silence, not a fake message.
-setInterval(() => {
-  try {
-    const result = tickHeat({ db, runner: agentRunner, bus: agentEvents, deliver: deliverProactive, busy: person => chatActivity.busy(person) })
-    if (result.fired) console.log(`[proactive] heat fired for ${result.person} (${result.eventId})`)
-  } catch (error) { console.error('[proactive]', error.message) }
-}, 60_000).unref()
 
 // 记忆自动整理：每 5 分钟扫一次。是否整理只看确定性规则（last_run_at + 新增
 // 条数/字数/天数，任一满足）；只有与用户原句核对通过的条目默认生效。

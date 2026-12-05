@@ -34,6 +34,7 @@ import { confirmDialog } from './uiDialog'
 import './WorkflowToolbar.css'
 import { pushBackHandler, handleBack } from './backStack.mjs'
 import { PhoneDesktop, ChatWidget, usePhoneWidgetTitle, type OpenPhoneApp, type PhoneBuiltin } from './PhoneDesktop'
+import { PhoneMoodDashboard } from './PhoneMoodDashboard'
 import { IconSmartphone, IconPalette, IconChat, IconDatabase, IconLedger, IconMemory, IconCalendar, IconFolder, type IconProps } from './icons'
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
 import type {MemorySpaceTab} from './MemorySpace'
@@ -52,7 +53,7 @@ const settingsIcons:Record<SettingsSection,ComponentType<IconProps>>={
 }
 const MAIN_WINDOW_KEY='ai-home.home.mainWindow.v1'
 const READ_LETTERS_KEY='ai-home.home.readLetters.v1'
-type View = 'circle' | 'circle-chat' | 'home' | 'chat' | 'phone' | 'phone-call' | 'memory-space' | 'album' | 'settings' | 'theme' | 'profile'
+type View = 'circle' | 'circle-chat' | 'home' | 'chat' | 'phone' | 'phone-call' | 'phone-mood' | 'memory-space' | 'album' | 'settings' | 'theme' | 'profile'
 type Person = string
 type AssistantView = { id: string; name: string; avatar?:string }
 type MessageView = TokenMessage&{ content:string; reasoning?:string; contextNote?:string; taskDetails?:string; attachments?:Attachment[] }
@@ -517,7 +518,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const profileReturn = useRef<View>('home')
   function go(route: View | 'room') {
     const next:View=route==='room'?'phone':route
-    if(next==='phone'&&view!=='phone-call'&&view!=='album'&&view!=='memory-space')phoneReturn.current=view==='chat'?'chat':'home'
+    if(next==='phone'&&view!=='phone-call'&&view!=='phone-mood'&&view!=='album'&&view!=='memory-space')phoneReturn.current=view==='chat'?'chat':'home'
     setPhoneApp(null);setPhoneNotice('')
     if (next === 'profile' && view !== 'profile') profileReturn.current = view
     setModelOpen(false)
@@ -550,6 +551,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       go('chat');return
     }
     if(app==='album'||app==='phone-call'){go(app);return}
+    if(app==='mood'){go('phone-mood');return}
     memorySpaceReturn.current='phone';setMemoryTab(app);go('memory-space')
   }
   function openAssistantChat(assistantId:string,conversationId?:string){
@@ -588,7 +590,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       if(phoneApp){setPhoneApp(null);setPhoneNotice('');return true}
       go(phoneReturn.current);return true
     }
-    if(view==='phone-call'){go('phone');return true}
+    if(view==='phone-call'||view==='phone-mood'){go('phone');return true}
     if(view==='album'){go('phone');return true}
     if(view==='memory-space'){go(memorySpaceReturn.current);return true}
     if(view==='circle-chat'){go('circle');return true}
@@ -597,7 +599,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     return false
   } })
   useEffect(()=>pushBackHandler(()=>backState.current()),[])
-  const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? (livePhoneTitle||phoneApp?.title||'小手机') : view==='phone-call' ? '电话' : view==='memory-space' ? (memoryTab==='dream'?'夜梦回响':'记忆回廊') : view==='album' ? '私人相册' :
+  const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? (livePhoneTitle||phoneApp?.title||'小手机') : view==='phone-call' ? '电话' : view==='phone-mood' ? '情绪看板' : view==='memory-space' ? (memoryTab==='dream'?'夜梦回响':'记忆回廊') : view==='album' ? '私人相册' :
     view === 'settings' ? (section==='供应商与订阅'&&props.vendorPageTitle?props.vendorPageTitle:section || '设置') :
     view === 'theme' ? '主题中心' : displayName(person) + '的资料'
   const currentSettingsTab=section&&settingTabs[section]
@@ -620,8 +622,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     ...props.assistantAppearanceStyle,
     '--assistant-wallpaper': props.chatBackgroundUrl ? `url(${assetUrl(props.chatBackgroundUrl)})` : undefined,
   } as CSSProperties
-  const assistantIconScope=view==='chat'||view==='phone'||view==='phone-call'||view==='album'||view==='memory-space'||view==='profile'
-  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-paper-screen={paperScreen} data-phone-widget-page={view==='phone'&&!!phoneApp||undefined} data-default-flower={flower} data-relief-position={settingsDetail?settingsReliefPlacement(section,currentSettingsTab,section==='供应商与订阅'?props.vendorPageTitle:undefined):undefined} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} style={props.appearanceStyle}>
+  const assistantIconScope=view==='chat'||view==='phone'||view==='phone-call'||view==='phone-mood'||view==='album'||view==='memory-space'||view==='profile'
+  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={flower} data-relief-position={settingsDetail?settingsReliefPlacement(section,currentSettingsTab,section==='供应商与订阅'?props.vendorPageTitle:undefined):undefined} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} style={props.appearanceStyle}>
     {view!=='circle-chat'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':'')} style={view==='chat'?activeChatStyle:undefined}>
       {view!=='home'&&<button type="button" className="qj-icon" aria-label="返回" onClick={handleBack}><IconBack size={18}/></button>}
       {view==='chat'
@@ -633,7 +635,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             : view!=='circle'&&<div className="qj-top-title"><strong>{title}</strong></div>}
       {view==='chat'&&<button type="button" className="qj-icon qj-chat-phone" aria-label="打开小手机" title="小手机"
         onClick={()=>{stopSpeech();setSpeechStatus('');go('phone')}}><IconSmartphone size={18}/></button>}
-      {nextChatAssistant&&(view==='chat'||view==='phone'||view==='phone-call'||view==='memory-space'||view==='album')&&
+      {nextChatAssistant&&(view==='chat'||view==='phone'||view==='phone-call'||view==='phone-mood'||view==='memory-space'||view==='album')&&
         <button type="button" className="qj-switch-assistant qj-action" aria-label="切换助手" title={'切换到'+displayName(nextChatAssistant)}
           onClick={()=>setPerson(nextChatAssistant)}><IconSwitch size={14}/><span>切换</span></button>}
       {settingsHeaderSwitch&&<button type="button" className="qj-switch-assistant qj-settings-switch-assistant qj-action" aria-label="切换助手"
@@ -752,6 +754,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view === 'phone' && <div className={'assistant-theme-scope phone-theme-scope'+(phoneApp?'':' phone-desktop-theme-scope')} data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
         {phoneNotice&&<p role="alert" className="qj-phone-notice">{phoneNotice}</p>}
         <PhoneDesktop key={person} person={person} name={displayName(person)} avatar={avatar(person)} online={phoneOnline} selected={phoneApp} open={openPhoneApp} onSelect={setPhoneApp} onEvent={props.onPhoneWidgetEvent}/>
+      </div>}
+      {view === 'phone-mood' && <div className="assistant-theme-scope phone-theme-scope" data-background={props.chatBackground} style={phoneThemeStyle}>
+        <PhoneMoodDashboard key={person} person={person}/>
       </div>}
       {view === 'album' && <div className="assistant-theme-scope phone-theme-scope" data-background={props.chatBackground} style={phoneThemeStyle}><PhotoAlbum key={person} person={person}/></div>}
       {view==='phone-call'&&<div className="assistant-theme-scope phone-theme-scope phone-call-theme-scope" data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>

@@ -1,21 +1,11 @@
-// Jiwen (积温) proactive layer: warmth accumulates like heat in soil —
-// steadily over time, faster in "lively" mode, cooled down by real user
-// interaction. When the heat crosses 100 the layer attempts a wake (which
-// still respects quiet hours / pending / cooldown) and, if queued, dispatches
-// a REAL agent run through the shared Runner. The run's answer lands in the
-// assistant inbox; silence is recorded as silence, not as a fake message.
-//
-// Deterministic rules only — the model never decides *whether* to wake up,
-// only what (if anything) to say once woken.
+// Historical heat values and explicit test wakes retain their API shape.
+// Automatic autonomous life now runs only in the app pulse engine.
 import { createAgentRun } from './AgentRunStore.mjs'
 import { proactivePrompt, isProactiveSilence } from '../../proactivePrompt.mjs'
-import { settings as proactiveSettings, wake as wakeProactive, isQuietHour, proactiveTimeZone } from '../../proactive.mjs'
+import { settings as proactiveSettings, isQuietHour, proactiveTimeZone } from '../../proactive.mjs'
 
-export const HEAT_THRESHOLD = 100
 const HEAT_MAX = 150 // headroom so quiet hours don't lose accumulated heat
 const COOL_PER_MESSAGE = 25 // each real user message vents some heat
-
-const MODE_MULTIPLIER = { quiet: 0.5, natural: 1, lively: 2 }
 
 function ensureHeatTable(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS proactive_heat (
@@ -43,12 +33,6 @@ export function recoverInterruptedWakes(db) {
     .run(new Date().toISOString()).changes
 }
 
-function minHoursFor(config) {
-  if (config.mode === 'quiet') return Math.max(24, config.interval_hours)
-  if (config.mode === 'lively') return Math.max(2, Math.floor(config.interval_hours / 2))
-  return config.interval_hours
-}
-
 export function readHeat(db, person) {
   ensureHeatTable(db)
   const row = db.prepare('SELECT heat FROM proactive_heat WHERE person=?').get(person)
@@ -70,50 +54,6 @@ export function coolHeat(db, person, amount = COOL_PER_MESSAGE) {
   const current = readHeat(db, person)
   return writeHeat(db, person, current - amount, new Date())
 }
-
-// One scheduler tick: accrue heat per elapsed time, then try to fire.
-// `deliver(person, content)` is injected by the server so inbox delivery
-// stays in the existing inbox module — no cross-module hacks.
-// Returns { fired, person, eventId, reason } for observability.
-export function tickHeat({ db, runner, bus, deliver, busy, now = new Date() }) {
-  ensureHeatTable(db)
-  const people = db.prepare('SELECT person FROM proactive_settings').all().map(r => r.person)
-  const result = { fired: false, person: null, eventId: null, reason: 'none' }
-
-  for (const person of people) {
-    const config = proactiveSettings(db, person)
-    if (!config) continue
-    const row = db.prepare('SELECT heat, updated_at FROM proactive_heat WHERE person=?').get(person)
-    const heat = row ? row.heat : 0
-    const updatedAt = row ? new Date(row.updated_at) : now
-    const elapsedMin = Math.max(0, (now.getTime() - updatedAt.getTime()) / 60000)
-
-    let nextHeat
-    if (!config.enabled) {
-      nextHeat = Math.max(0, heat - elapsedMin * 0.5) // disabled slowly cools off
-    } else {
-      // Rate is calibrated so threshold ≈ the configured minimum interval.
-      const ratePerMin = HEAT_THRESHOLD / (minHoursFor(config) * 60)
-      nextHeat = Math.min(HEAT_MAX, heat + elapsedMin * ratePerMin * (MODE_MULTIPLIER[config.mode] || 1))
-    }
-    writeHeat(db, person, nextHeat, now)
-
-    if (nextHeat < HEAT_THRESHOLD) continue
-    const wake = wakeProactive(db, person, { now, busy })
-    if (!wake.queued) { result.reason = wake.reason; continue }
-
-    // Heat is spent the moment a wake is granted, queued or not.
-    writeHeat(db, person, 0, now)
-    const dispatched = dispatchProactiveRun({ db, runner, bus, deliver, person, eventId: wake.id, reason: wake.reason })
-    if (dispatched) {
-      return { fired: true, person, eventId: wake.id, reason: 'heat_threshold' }
-    }
-    result.reason = 'dispatch_failed'
-  }
-  return result
-}
-
-
 
 // Kick off the actual run. The run row is the durable truth; delivery to the
 // inbox happens in the finish handler below.

@@ -114,13 +114,6 @@ final class SystemBridge {
     public String status() {
         try {
             Context c = ctx();
-            boolean exact = SystemAlarms.canScheduleExact(c);
-            JSONObject alarm = new JSONObject()
-                .put("registered", SystemStore.registered(c).length())
-                .put("exact", exact)
-                .put("degraded", !exact)
-                .put("lastRestoreAt", SystemStore.lastRestoreAt(c))
-                .put("deliveredCount", SystemStore.deliveredCount(c));
             return new JSONObject()
                 .put("sdk", Build.VERSION.SDK_INT)
                 .put("notifications", SystemNotifier.notificationsEnabled(c))
@@ -128,10 +121,7 @@ final class SystemBridge {
                 .put("background", !backgroundRestricted(c))
                 .put("battery", ignoringBatteryOptimizations(c))
                 .put("overlay", canDrawOverlay(c))
-                .put("exactAlarm", exact)
                 .put("fullScreen", fullScreenAvailable(c))
-                .put("bootRestore", SystemStore.restoreHealthy(c))
-                .put("alarm", alarm)
                 .toString();
         } catch (Exception e) {
             return "{}";
@@ -402,14 +392,6 @@ final class SystemBridge {
                     start(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
                         .setData(Uri.parse("package:" + ctx().getPackageName())));
                     break;
-                case "exact_alarm_permission":
-                    if (Build.VERSION.SDK_INT >= 31) {
-                        start(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
-                            .setData(Uri.parse("package:" + ctx().getPackageName())));
-                    } else {
-                        appDetails();
-                    }
-                    break;
                 case "full_screen_intent_permission":
                     if (Build.VERSION.SDK_INT >= 34) {
                         start(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT)
@@ -507,15 +489,6 @@ final class SystemBridge {
             JSONArray channels = body.optJSONArray("channels");
             SystemNotifier.ensureChannels(ctx(), channels == null ? new JSONArray() : channels);
         } catch (Exception ignored) { }
-    }
-
-    @JavascriptInterface
-    public String syncAlarms(String json) {
-        try {
-            JSONObject body = new JSONObject(json == null ? "{}" : json);
-            JSONArray tasks = body.optJSONArray("tasks");
-            return SystemAlarms.sync(ctx(), tasks == null ? new JSONArray() : tasks).toString();
-        } catch (Exception e) { return "{}"; }
     }
 
     /** 冷启动时页面还没装载：先把 payload 存住，等 JS 来取，取走即清空。 */

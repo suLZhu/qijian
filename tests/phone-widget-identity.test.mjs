@@ -43,7 +43,8 @@ test('按编号原位更新并改名：位置、尺寸、隐显、嵌入编号�
 
 test('用桌面位置或唯一完全匹配名称更新；无效、越界和冲突目标拒绝写入',()=>{
   const items=records()
-  assert.deepEqual(phoneLauncherIds(items,order),['bb','builtin:memory','aa','builtin:dream','builtin:album'])
+  assert.deepEqual(phoneLauncherIds(items,order),['bb','builtin:memory','aa','builtin:dream','builtin:album','builtin:mood'])
+  assert.deepEqual(phoneLauncherIds(items),['builtin:memory','builtin:dream','builtin:album','aa','bb','builtin:mood'])
   assert.equal(change(items,{operation:'update',slot:1,title:'新纸牌'}).id,'bb')
   assert.equal(change(items,{operation:'update',name:'便签',title:'新便签'}).id,'aa')
   assert.equal(change(items,{title:'便签'}, {realtime:false}).items[1].state.config.realtime,undefined)

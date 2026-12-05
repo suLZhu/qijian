@@ -15,7 +15,7 @@ function setup(overrides={}) {
   values.set('ai-home.local.proactive', JSON.stringify({a:{ person:'a',enabled:1,allow_chat:1,allow_memory_search:1,quiet_start:0,quiet_end:0,interval_hours:12,daily_wake_limit:6,daily_token_limit:12000,mode:'natural',...overrides }}))
 }
 
-test('本地自主唤醒真实启动执行器，结果按绑定会话进入收件箱，冷却期不重复触发', async () => {
+test('本地旧自动唤醒停用，明确手动试运行仍按绑定会话投递', async () => {
   setup()
   const unregister = registerLocalAgentExecutor(async run => {
     assert.equal(run.source,'proactive')
@@ -23,7 +23,11 @@ test('本地自主唤醒真实启动执行器，结果按绑定会话进入收�
     return {answer:'今天忙不忙？',usage:{promptTokens:10,completionTokens:4}}
   })
   try {
-    const wake = await req('/api/proactive',{person:'a',action:'wake',automatic:true})
+    const auto = await req('/api/proactive',{person:'a',action:'wake',automatic:true})
+    assert.equal(auto.queued,false)
+    assert.match(auto.reason,/旧自动唤醒已停用/)
+    assert.deepEqual((await req('/api/proactive?person=a')).events,[])
+    const wake = await req('/api/proactive',{person:'a',action:'wake'})
     assert.equal(wake.queued,true)
     await wait()
     const panel = await req('/api/proactive?person=a')
@@ -33,7 +37,7 @@ test('本地自主唤醒真实启动执行器，结果按绑定会话进入收�
     assert.equal(inbox.messages[0].kind,'proactive_result')
     assert.equal(parseTaskEnvelope(inbox.messages[0].content).conversationId,'c')
     assert.equal(parseTaskEnvelope(inbox.messages[0].content).answer,'今天忙不忙？')
-    assert.equal((await req('/api/proactive',{person:'a',action:'wake',automatic:true})).reason,'cooldown')
+    assert.equal((await req('/api/proactive',{person:'a',action:'wake',automatic:true})).queued,false)
   } finally { unregister() }
 })
 

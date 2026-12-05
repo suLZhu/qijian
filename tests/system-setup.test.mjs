@@ -11,18 +11,18 @@ test('没有原生桥 / 全部就绪 → 不显示引导', () => {
   assert.deepEqual(missingSetupRows(normalizeCapabilities(base)), [])
 })
 
-test('缺哪些列哪些，按通知 → 精确定时 → 全屏 → 电池排序', () => {
+test('缺哪些列哪些，按通知 → 全屏 → 电池排序', () => {
   const caps = normalizeCapabilities({ ...base, notifications: false, exactAlarm: false, fullScreen: false, battery: false })
-  assert.deepEqual(missingSetupRows(caps).map(r => r.id), ['notifications', 'exactAlarm', 'fullScreen', 'battery'])
+  assert.deepEqual(missingSetupRows(caps).map(r => r.id), ['notifications', 'fullScreen', 'battery'])
 })
 
 test('只缺一项时只列一项，并带原生目标动作', () => {
-  const caps = normalizeCapabilities({ ...base, exactAlarm: false })
+  const caps = normalizeCapabilities({ ...base, fullScreen: false })
   const rows = missingSetupRows(caps)
   assert.equal(rows.length, 1)
-  assert.equal(rows[0].id, 'exactAlarm')
-  assert.equal(rows[0].action, 'exact_alarm_permission')
-  assert.match(rows[0].hint, /精确闹钟/)
+  assert.equal(rows[0].id, 'fullScreen')
+  assert.equal(rows[0].action, 'full_screen_intent_permission')
+  assert.match(rows[0].hint, /全屏提醒/)
 })
 
 test('老系统没有 fullScreen 字段时不误报', () => {

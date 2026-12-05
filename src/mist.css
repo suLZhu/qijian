@@ -163,7 +163,6 @@
 /* Token 用量贴在操作图标后面同一行，不单独占一块、也不和气泡隔很远 */
 .shell .message-stack .message-actions .message-tech { margin:0 0 0 3px;display:inline-flex;align-items:center;line-height:1; }
 .shell .message-stack .message-actions .message-tech>summary { gap:2px;padding:0;font-size:var(--type-meta); }
-.shell .message-stack .message-actions .message-tech>summary::after { font-size:var(--type-meta); }
 /* 折叠时明细不参与布局（作者样式里的 display:flex 会盖掉 details 默认隐藏，曾撑出一块空白） */
 .shell .message-tech:not([open])>.message-tech-body { display:none!important; }
 /* 展开时明细独占一行，宽度跟气泡走，不挤在图标行里 */
@@ -178,7 +177,6 @@
   cursor:pointer;opacity:.62;line-height:1.5;user-select:none;
 }
 .shell .message-tech>summary::-webkit-details-marker { display:none; }
-.shell .message-tech>summary::after { content:'›';font-size:var(--type-caption); }
 .shell .message-tech[open]>summary { opacity:.9; }
 .shell .message-tech-body { display:flex;flex-wrap:wrap;gap:3px 10px;margin-top:5px;line-height:1.5; }
 .shell .message-tech-body span { white-space:normal;overflow-wrap:anywhere; }
@@ -384,13 +382,6 @@
   box-shadow:0 3px 10px rgba(80,60,40,.08)!important;
   color:var(--ink)!important;
 }
-.shell.bubble-deco .bubble::before{
-  content:'✦';position:absolute;left:7px;top:2px;font-size:9px;color:#d6a85f;opacity:.85;pointer-events:none;
-}
-.shell.bubble-deco .bubble::after{
-  content:'✧';position:absolute;right:8px;bottom:1px;font-size:9px;color:#c9a0b8;opacity:.85;pointer-events:none;
-}
-
 .shell.bubble-cute .bubble{
   position:relative;
   background:#fff5f9!important;
@@ -402,8 +393,3 @@
 }
 .shell.bubble-cute .bubble.user{background:#ffe4ef!important;border-color:#f0b9cf!important}
 .shell.bubble-cute .bubble.assistant{background:#fff5f9!important}
-.shell.bubble-cute .bubble::before{
-  content:'♡';position:absolute;right:11px;top:-9px;font-size:12px;color:#e79ab8;
-  background:#fff5f9;padding:0 3px;border-radius:50%;pointer-events:none;
-}
-.shell.bubble-cute .bubble.user::before{background:#ffe4ef!important}

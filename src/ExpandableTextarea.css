@@ -15,9 +15,12 @@
   padding:var(--space-1) var(--space-2);font:inherit;line-height:var(--ui-copy-line);resize:none;
 }
 /* Keep copy clear of the hit area even in forms that set their own padding. */
-.qj-long-text-slot>.qj-long-text-input{padding-inline-end:var(--qj-long-text-text-end) !important}
+.qj-long-text-slot>.qj-long-text-input{
+  padding-inline-end:var(--qj-long-text-text-end) !important;
+  padding-block-end:max(var(--space-2),calc(var(--qj-long-text-icon-inset) + var(--border-width)));
+}
 .qj-long-text .qj-long-text-expand{
-  position:absolute;z-index:1;inset-block-start:var(--qj-long-text-icon-inset);inset-inline-end:var(--qj-long-text-icon-inset);
+  position:absolute;z-index:1;inset-block-end:var(--qj-long-text-icon-inset);inset-inline-end:var(--qj-long-text-icon-inset);
   box-sizing:border-box;display:grid;place-items:center;inline-size:var(--qj-long-text-hit);
   block-size:var(--qj-long-text-hit);max-block-size:calc(100% - 2 * var(--qj-long-text-icon-inset));min-block-size:0;margin:0;padding:0;
   border:0;border-radius:var(--radius-control);box-shadow:var(--shadow-none);background:var(--transparent);

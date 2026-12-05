@@ -44,6 +44,14 @@ export async function readDreamDashboard(person, db, partition, full=false) {
   }
 }
 
+/** The mood board needs a single literary note, not the private profile tables. */
+export async function readLatestDreamNote(person,db,partition) {
+  if(!person)return null
+  const {dreamNotes}=await dreamTransaction(person,['dreamNotes'],undefined,db,partition)
+  return dreamNotes.reduce((latest,note)=>note.nonFactual===true&&Number.isFinite(note.createdAt)&&
+    (!latest||note.createdAt>latest.createdAt)?note:latest,null)
+}
+
 export async function claimDreamJob(person, {id,owner,now,manual=false}, db, partition) {
   return dreamTransaction(person,['dreamJobs'],(rows,tables,scope)=>{
     if (rows.dreamJobs.some(row=>row.status === 'running' && row.leaseUntil > now)) return null

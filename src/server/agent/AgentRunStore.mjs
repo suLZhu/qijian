@@ -29,7 +29,7 @@ export function initAgentRuns(db) {
     CREATE INDEX IF NOT EXISTS agent_runs_assistant_idx ON agent_runs(assistant_id, created_at);
     CREATE INDEX IF NOT EXISTS agent_runs_status_idx ON agent_runs(status);
   `)
-  // Backfill for databases created before scheduled-task linkage.
+  // Keep historical run metadata readable without a live scheduled-task module.
   const cols = db.prepare('PRAGMA table_info(agent_runs)').all().map(row => row.name)
   if (!cols.includes('task_id')) db.exec('ALTER TABLE agent_runs ADD COLUMN task_id TEXT')
   // Idempotency key: a retried POST with the same key must never start a
@@ -37,8 +37,7 @@ export function initAgentRuns(db) {
   if (!cols.includes('idempotency_key')) db.exec('ALTER TABLE agent_runs ADD COLUMN idempotency_key TEXT')
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS agent_runs_idem_idx ON agent_runs(assistant_id, idempotency_key) WHERE idempotency_key IS NOT NULL')
   // A restart kills every in-flight loop; orphaned `running` rows would stay
-  // "executing" forever. Fail them once at boot — at-least-once task pickup
-  // will re-run anything that was due (see TaskScheduler).
+  // "executing" forever. Mark them failed at boot and do not replay requests.
   db.prepare(`UPDATE agent_runs SET status='failed', error_code='SERVER_RESTART',
     error_message='服务重启，运行中断', updated_at=?, finished_at=? WHERE status='running'`)
     .run(new Date().toISOString(), new Date().toISOString())

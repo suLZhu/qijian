@@ -195,10 +195,8 @@ test('事实画像提炼使用精确分区和来源回合的主次情绪，梦�
   assert.equal((await readDreamDashboard(person,undefined,partition)).notes.length,1)
 })
 
-test('服务端自动记忆和定时聊天上下文均排除已标记的文学回顾',async()=>{
+test('服务端自动记忆排除已标记的文学回顾',async()=>{
   const {collectNewMaterialFromState}=await import('../src/server/agent/MemoryAutoOrganize.mjs')
-  const {scheduledConversationContext}=await import('../src/server/agent/scheduledConversation.mjs')
   const person='assistant-factual'
   assert.ok(collectNewMaterialFromState({conversations:{[person]:conversations}},person).messages.every(row=>!row.content.includes('大海')))
-  assert.ok(scheduledConversationContext({},person,conversations[0]).every(row=>!row.content.includes('大海')))
 })

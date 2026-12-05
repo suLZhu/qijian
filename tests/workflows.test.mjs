@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {WORKFLOW_STORAGE_KEY,readWorkflows,saveWorkflow,deleteWorkflow,runWorkflow,tickWorkflows,projectScheduledTask} from '../src/workflows.mjs'
+import {WORKFLOW_STORAGE_KEY,readWorkflows,saveWorkflow,deleteWorkflow,runWorkflow,tickWorkflows} from '../src/workflows.mjs'
 
 const store=()=>{const data=new Map();return {getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,String(v))}}
 const at=value=>Date.parse(value)
@@ -95,21 +95,6 @@ test('interrupted automatic run is never replayed in its claimed slot',async()=>
   const result=await runWorkflow({id:'w',storage,now:at('2026-01-01T09:00:00Z'),timeZone:'UTC',execute:()=>assert.fail()})
   assert.equal(result.reason,'already-claimed')
   assert.equal(readWorkflows(storage)[0].lastRun.status,'failed')
-})
-
-test('legacy projection keeps disabled schedule, conversation and last error without writes',()=>{
-  const row=Object.freeze({id:'legacy-id',person:'a',title:'固定提醒',prompt:'去花园',status:'paused',run_at:'2026-01-02T08:00:00Z',last_run_at:'2026-01-01T08:00:00Z',last_error:'失败',recurrence:'weekly',conversation_id:'old-chat'})
-  const result=projectScheduledTask(row,'Asia/Tokyo')
-  assert.equal(result.id,row.id)
-  assert.equal(result.enabled,false)
-  assert.deepEqual(result.trigger,{type:'daily',time:'17:00',days:[5]})
-  assert.equal(result.steps[0].text,row.prompt)
-  assert.deepEqual(result.lastRun,{at:at(row.last_run_at),status:'failed',detail:'失败'})
-  assert.equal(result.legacy.runAt,row.run_at)
-  assert.equal(result.legacy.conversationId,'old-chat')
-  assert.equal(projectScheduledTask({...row,recurrence:'once'}).trigger.type,'manual')
-  assert.equal(projectScheduledTask({...row,interval_minutes:120}).trigger.amount,120)
-  assert.equal(projectScheduledTask({id:'missing-date'}),null)
 })
 
 test('disabled workflow can be tried once intentionally and re-enable starts a fresh interval',async()=>{

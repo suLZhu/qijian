@@ -144,28 +144,26 @@ body.base-ui [data-default-flower=willow]{--qj-relief-tile:url("./assets/flower-
 body.base-ui [data-default-flower=sleeping-cat]{--qj-relief-tile:url("./assets/flower-notes/relief-sleeping-cat.webp")}
 body.base-ui [data-default-flower=butterfly]{--qj-relief-tile:url("./assets/flower-notes/relief-butterfly.webp")}
 
-/* Existing top stamps remain compact between the header actions. Body slots
-   use pre-faded bitmaps so there is no visible rectangle on older WebViews. */
+/* Paint a bounded motif layer; its dimensions never participate in layout. */
 body.base-ui [data-relief-position]:not([data-relief-position=top]) .qj-settings-header-space::after{content:none}
 .qj-preview[data-relief-position]:not([data-relief-position=top])::after{
-  --qj-relief-size:min(50%,14rem);
-  content:"";position:absolute;pointer-events:none;z-index:-1;
-  inset:0;background-image:var(--relief-image,var(--qj-relief-tile,none));
-  background-repeat:no-repeat;background-size:var(--qj-relief-size) auto;
-  background-position:calc(100% - var(--ui-content-gutter)) var(--qj-relief-y);
+  content:var(--relief-image-content,"");position:absolute;pointer-events:none;z-index:-1;
+  inset-inline-end:var(--ui-content-gutter);inset-block-start:var(--qj-relief-y);
+  inline-size:min(50%,14rem);block-size:min(44%,14rem);
+  transform:translateY(calc(-1 * var(--qj-relief-y)));
+  background:var(--qj-relief-tile,var(--qj-relief-overlay,none)) no-repeat right var(--qj-relief-y)/contain;
   opacity:var(--relief-opacity,.62);
 }
 [data-relief-position=middle]{--qj-relief-y:55%}
 [data-relief-position=bottom]{--qj-relief-y:90%}
 .qj-preview:not([data-settings-surface=detail])::after{
-  content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;
+  content:var(--relief-image-content,"");position:absolute;inset:0;pointer-events:none;z-index:-1;
   background:var(--relief-image,none) no-repeat right var(--ui-content-gutter) bottom calc(var(--app-safe-bottom) + var(--ui-control-height))/min(58%,18rem) auto;
   opacity:var(--relief-opacity,.62);
 }
-/* Pack art can also use the top slot without inheriting the Flower Notes atlas. */
 body:not(.base-ui) [data-relief-position=top] .qj-settings-header-space::after{
   content:var(--relief-image-content,none);position:absolute;inset:var(--space-1);pointer-events:none;
-  background:var(--relief-image,none) right center/contain no-repeat;
+  background:var(--qj-relief-tile,var(--qj-relief-overlay,none)) right center/contain no-repeat;
   opacity:var(--relief-opacity,.62);
 }
 .qj-preview[data-phone-widget-page]::after{content:none}
@@ -173,22 +171,35 @@ body:not(.base-ui) [data-relief-position=top] .qj-settings-header-space::after{
   position:relative;isolation:isolate;
 }
 .phone-open-widget::before{
-  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
-  background:var(--relief-image,var(--qj-relief-tile,none)) right bottom/min(58%,16rem) auto no-repeat;
+  content:var(--relief-image-content,"");position:absolute;z-index:-1;pointer-events:none;
+  inset-inline-end:var(--space-2);inset-block-end:var(--space-2);
+  inline-size:min(58%,16rem);block-size:min(58%,16rem);
+  background:var(--qj-relief-tile,var(--qj-relief-overlay,none)) center/contain no-repeat;
   opacity:var(--relief-opacity,.66);
 }
 .phone-open-widget .phone-custom-widget iframe{background:var(--transparent)}
 
-/* Use the surface, not the overlay/scrim; never paint inside authored previews
-   or replace user-drawn widget content.  A layer is above the paper color but
-   below every real control, even in a native HTML dialog's top layer. */
-/* Native <dialog> and chat trays already anchor themselves. */
+/* Decorate the body-level surface, never portal scrims or authored iframe CSS. */
 :where([role=dialog]:not(dialog,.qj-tool-tray)){position:relative}
 :where([role=dialog],dialog){isolation:isolate}
 :where([role=dialog],dialog)::after{
-  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;
-  background:var(--relief-image,var(--qj-relief-overlay,none)) no-repeat right var(--space-2) bottom var(--space-2)/min(43%,10rem) auto;
+  content:var(--relief-image-content,"");position:absolute;z-index:-1;pointer-events:none;
+  inset-inline-end:var(--space-2);inset-block-end:var(--space-2);
+  inline-size:min(43%,10rem);block-size:min(78%,10rem);
+  background:var(--qj-relief-overlay,none) center/contain no-repeat;
   opacity:var(--relief-opacity,.65);
+}
+/* Bitmap crops must fade before the edge. Old WebViews without this mask
+   use the pre-faded built-in art for Flower Notes and omit imported art instead of showing a rectangle. */
+@supports ((mask-image:radial-gradient(black,transparent)) or (-webkit-mask-image:radial-gradient(black,transparent))){
+  .qj-preview[data-relief-position]:not([data-relief-position=top])::after,
+  body:not(.base-ui) [data-relief-position=top] .qj-settings-header-space::after,
+  .phone-open-widget::before,:where([role=dialog],dialog)::after{
+    --qj-relief-feather:radial-gradient(ellipse closest-side,#000 46%,rgb(0 0 0 / .54) 72%,transparent 100%);
+    -webkit-mask-image:var(--qj-relief-feather);mask-image:var(--qj-relief-feather);
+    background-image:var(--relief-image,var(--qj-relief-tile,var(--qj-relief-overlay,none)));
+  }
+  :where([role=dialog],dialog)::after{background-image:var(--relief-image,var(--qj-relief-overlay,none))}
 }
 @media (forced-colors:active),(prefers-contrast:more){
   .qj-preview::after,.qj-settings-header-space::after,.phone-open-widget::before,
@@ -197,7 +208,7 @@ body:not(.base-ui) [data-relief-position=top] .qj-settings-header-space::after{
 /* Desktop WebViews without CSS mask support use the already-faded asset. */
 @supports not ((mask-image:radial-gradient(#000,transparent)) or (-webkit-mask-image:radial-gradient(#000,transparent))){
   body.base-ui [data-relief-position=top] .qj-settings-header-space::after{
-    content:"";position:absolute;inset:var(--space-1);pointer-events:none;
+    content:var(--relief-image-content,"");position:absolute;inset:var(--space-1);pointer-events:none;
     background:var(--qj-relief-tile,none) right center/contain no-repeat;
   }
 }

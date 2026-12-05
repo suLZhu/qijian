@@ -26,17 +26,6 @@ import org.json.JSONObject;
 
 
 public class MainActivity extends BridgeActivity {
-    private static java.lang.ref.WeakReference<MainActivity> taskHost = new java.lang.ref.WeakReference<>(null);
-
-    static boolean hasTaskHost() { return taskHost.get() != null; }
-
-    static boolean dispatchTaskFire(String runId) {
-        MainActivity host = taskHost.get();
-        if (host == null || runId == null || runId.isEmpty()) return false;
-        host.evalJs("window.__aihomeTaskFire && window.__aihomeTaskFire(" + JSONObject.quote(runId) + ")");
-        return true;
-    }
-
     // 不再把本 Activity 的 fontScale 固定为 1（那等于全局禁止用户放大字体）。
     // 改为读取真实系统字体设置，显式写进主 WebView 的 textZoom：
     //   - setTextZoom 是绝对值，不会与系统默认值叠加；
@@ -99,7 +88,7 @@ public class MainActivity extends BridgeActivity {
 
     private SubscriptionOAuthBridge oauthBridge;
 
-    // Android 系统能力桥：通知 / 渠道 / 精确定时 / 开机恢复 / 权限状态。
+    // Android 系统能力桥：通知 / 渠道 / 权限状态。
     private SystemBridge systemBridge;
 
     @Override
@@ -109,7 +98,6 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PhoneFilesPlugin.class);
         registerPlugin(AutonomousLockPlugin.class);
         super.onCreate(savedInstanceState);
-        taskHost = new java.lang.ref.WeakReference<>(this);
         setupEdgeToEdge();
         if (systemBridge != null) systemBridge.handleOpenIntent(getIntent());
     }
@@ -129,12 +117,6 @@ public class MainActivity extends BridgeActivity {
         applyFontScaleToWebView();
         if (systemBridge != null) systemBridge.onResume();
         if (oauthBridge != null) oauthBridge.restore();
-    }
-
-    @Override
-    public void onDestroy() {
-        if (taskHost.get() == this) taskHost.clear();
-        super.onDestroy();
     }
 
     /** 供 SystemBridge 复用：主 WebView 存在时同步执行一小段 JS。 */

@@ -57,6 +57,30 @@ export async function readLatestEmotion(assistantId, db, partition) {
   })
 }
 
+/** UI history stays in the same assistant scope and reads a bounded time window. */
+export async function readRecentTurnEmotions(assistantId, since, db, partition, limit = 2048) {
+  if (!assistantId || !Number.isSafeInteger(since) || since < 0) return []
+  db ??= await warmupLocalMemory()
+  const scope = memoryScope(assistantId,partition)
+  const max = Math.max(1,Math.min(2048,Number.isSafeInteger(limit)?limit:2048))
+  return new Promise((resolve,reject)=>{
+    const tx = db.transaction('emotionStates')
+    const range = IDBKeyRange.bound([...scope,since],[...scope,Number.MAX_SAFE_INTEGER])
+    const read = tx.objectStore('emotionStates').index('scopeByTurn').openCursor(range,'prev')
+    const rows=[]
+    read.onsuccess=()=>{
+      const cursor=read.result
+      if (!cursor) return
+      const { turnOrder, state } = cursor.value
+      const normalized=normalizeEmotionState(state)
+      if (normalized) rows.push({at:turnOrder,state:normalized})
+      if (rows.length < max) cursor.continue()
+    }
+    tx.oncomplete=()=>resolve(rows)
+    tx.onabort=()=>reject(tx.error || new Error('读取近期情绪失败'))
+  })
+}
+
 export async function exportEmotionMemorySnapshot(db) {
   db ??= await warmupLocalMemory()
   return new Promise((resolve,reject)=>{

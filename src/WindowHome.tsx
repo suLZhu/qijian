@@ -5,6 +5,7 @@ import {IconArchive,IconClose,IconCopy,IconEdit,IconMore,IconPin,IconPinOff,Icon
 import {chooseDialog} from './uiDialog'
 import {useDialogLayer} from './useDialogLayer'
 import {WindowScene} from './WindowScene'
+import {PULSE_SURFACE_EVENT,readPulseSurface} from './pulseSurfaces.mjs'
 import './WindowHome.css'
 
 type Session={id:string;title:string;at:string;pinned:boolean;excerpt?:string}
@@ -95,13 +96,20 @@ export function WindowHome({windows,main,date,onPin,onChat,onProfile,onCreate,on
     if(typeof value==='string'&&value.trim()){onRename?.(recent.id,value.trim(),owner);after()}
   }
   const openOptions=(id:string)=>setPanel({owner:id,kind:'options'})
+  const [,refreshPulse]=useState(0)
+  useEffect(()=>{
+    const refresh=()=>refreshPulse(n=>n+1)
+    window.addEventListener(PULSE_SURFACE_EVENT,refresh);window.addEventListener('storage',refresh)
+    return ()=>{window.removeEventListener(PULSE_SURFACE_EVENT,refresh);window.removeEventListener('storage',refresh)}
+  },[])
   const moment=windowMoment(date)
   return <div className="qj-home" data-window-phase={moment.phase}>
     <div className="qj-home-people">
       {ordered.map((item,index)=>{
         const primary=index===0
         const flowers=item.id!==windows[0]?.id
-        const quote=!flowers?moment.quote:'门外风起，\n花枝还留着晚光。'
+        const pulse=readPulseSurface(item.id).status
+        const quote=pulse?.thought||(!flowers?moment.quote:'门外风起，\n花枝还留着晚光。')
         return <article key={item.id} className={'qj-home-person'+(primary?' is-main':'')}>
           <div className="qj-window-card">
             <div className="qj-window-pane">
@@ -110,7 +118,7 @@ export function WindowHome({windows,main,date,onPin,onChat,onProfile,onCreate,on
               </div>}
               <div className="qj-window-info">
                 {!primary&&<div className="qj-home-avatar" aria-hidden="true"><WindowScene flowers={flowers}/></div>}
-                <div className="qj-window-state"><AssistantEmotionBadge assistantId={item.id} fallback={flowers?'窗边养花':moment.state}/></div>
+                <div className="qj-window-state">{pulse?.label?<small className="phone-emotion-empty" role="status">{pulse.label}</small>:<AssistantEmotionBadge assistantId={item.id} fallback={flowers?'窗边养花':moment.state}/>}</div>
                 <button type="button" className="qj-home-chat-entry" aria-label={'打开'+item.name+'的会话'} onClick={()=>enter(item.id,item.recent?.id)} {...pressHandlers(item.id)}>
                   <span className="qj-home-person-info"><b className="qj-window-sr">{item.name}</b><span>{quote}</span></span>
                 </button>

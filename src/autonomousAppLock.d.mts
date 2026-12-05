@@ -8,7 +8,7 @@ export const AUTONOMOUS_LOCK_OPTIONS: readonly AutonomousLockMinutes[]
 export const AUTONOMOUS_LOCK_IDLE_MS:number
 export const AUTONOMOUS_LOCK_MIN_FOREGROUND_MS:number
 export function autonomousAppLockAvailable():boolean
-export function setNativeAppLockTheme(palette:Record<'background'|'surface'|'text'|'muted'|'line'|'accent'|'danger',string>&{motif:boolean}):Promise<boolean>
+export function setNativeAppLockTheme(palette:Record<'background'|'surface'|'text'|'muted'|'line'|'accent'|'danger',string>&{motif:boolean;motifOpacity?:number}):Promise<boolean>
 export function readAutonomousAppLock(includeUsage?:boolean):Promise<AutonomousLockStatus|null>
 export function configureAutonomousAppLock(assistantId:string, packages:readonly string[], enabled:boolean):Promise<boolean>
 export function openAutonomousUsageSettings():Promise<boolean>

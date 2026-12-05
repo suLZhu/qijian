@@ -258,7 +258,7 @@ export function packCssVars(pack) {
       vars[prefix+'skin-host-shadow']=shaped?'var(--shadow-none)':'initial'
     }
   }
-  if(vars['--relief-image']&&vars['--relief-image']!=='none')vars['--relief-image-content']='""'
+  if(vars['--relief-image'])vars['--relief-image-content']=vars['--relief-image']==='none'?'none':'""'
   if(pack.tokens['--divider-color'])vars['--divider']=pack.tokens['--divider-color']
   if(pack.tokens['--radius-control'])vars['--theme-control-radius']=pack.tokens['--radius-control']
   // CSS aliases resolve on the scope where they are declared. Rebind the

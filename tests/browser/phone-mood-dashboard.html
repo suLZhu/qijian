@@ -1,0 +1,99 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body>
+<div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {saveTurnEmotion,EMOTION_UPDATED} from '/src/emotionStore.mjs'
+import {dreamTransaction} from '/src/dreamStore.mjs'
+import {readPulse,PULSE_STORAGE_PREFIX} from '/src/autonomyPulse.mjs'
+import {apiFetch} from '/src/apiBase.mjs'
+import {normalizeThemePack,upsertThemePack,setActivePack} from '/src/themePack.mjs'
+
+const q=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
+const check=(value,error)=>{if(!value)throw Error(error)}
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function until(fn,message){for(let i=0;i<220;i++){const result=fn();if(result)return result;await wait(25)}throw Error(message)}
+const click=async(s)=>(await until(()=>q(s),'missing '+s)).click()
+const appName='[aria-label="情绪看板"]'
+const back='.qj-topbar [aria-label="返回"]'
+const board='.phone-mood-dashboard'
+const pulseCheck=(label,n)=>q(board+' [aria-label="'+label+'"]')?.getAttribute('aria-valuenow')===String(n)
+const owner='assistant-yanweixi', other='assistant-yanshuo', now=Date.now(), hour=3_600_000
+const testImage='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j+z8AAAAASUVORK5CYII='
+const root=createRoot(q('#app'))
+try{
+ localStorage.clear()
+ localStorage.setItem('ai-home.apiBaseOverride','local')
+ localStorage.setItem('ai-home.assistants',JSON.stringify([{id:owner,name:'晏未晞'},{id:other,name:'言朔'}]))
+ const seed1={enabled:true,allowMessages:false,nextAt:now+hour,windowStart:now+hour/2,windowEnd:now+hour*2,
+   drives:{missing:72,sharing:41,curiosity:8,moodSwing:5},trace:[{at:now-1000,kind:'action',action:'status'},{at:now-hour,kind:'quiet'}]}
+ localStorage.setItem(PULSE_STORAGE_PREFIX+owner,JSON.stringify(seed1))
+ const put=(assistantId,assistantMessageId,turnOrder,primaryEmotion,innerPhrase)=>saveTurnEmotion({assistantId,sessionId:'mood-fixture',
+  assistantMessageId,turnOrder,state:{primaryEmotion,emotionIntensity:4,innerPhrase}})
+ await put(owner,'recent',now-hour,'雀跃','正等春风')
+ await put(owner,'older',now-3*24*hour,'委屈','旧雨已过')
+ await put(other,'other',now-hour/2,'平淡','宁静独处')
+ await dreamTransaction(owner,['dreamNotes'],(_,tables,scope)=>{
+  tables.dreamNotes.put({...scope,id:'display',nonFactual:true,createdAt:now-hour,monologue:'独立梦语',summary:'梦见一扇纸做的窗'})
+  tables.dreamNotes.put({...scope,id:'ignore',nonFactual:false,createdAt:now,summary:'不应显示的非梦境'})
+ })
+ for(const [scope,title] of [['ops','待办：再过一遍窄屏'],['private','隐私不能出现在看板']]){
+  const response=await apiFetch('/api/memory/records',{method:'POST',body:JSON.stringify({person:owner,scope,title,
+   category:'未完线头',content:title})})
+  check(response.ok,'记忆夹具未保存')
+ }
+ root.render(React.createElement(App))
+ await click('[data-destination=phone]')
+ const launch=await until(()=>q('.phone-icon-grid '+appName),'桌面未注册情绪看板')
+ const desktop=q('.phone-icon-grid')
+ check(getComputedStyle(desktop).gridTemplateColumns.split(' ').length===4,'桌面四列布局被改动')
+ check(launch.querySelector('[data-icon=activity]')?.getBoundingClientRect().width===24,'没有使用同级主题图标')
+ launch.click()
+ const panel=await until(()=>q(board),'情绪看板页面未打开')
+ await until(()=>panel.textContent.includes('正等春风')&&panel.textContent.includes('待办：再过一遍窄屏'),'没有加载同助手情绪或显式线头')
+ const css=()=>getComputedStyle(panel,'::before')
+ check(css().backgroundImage.includes('relief-butterfly')&&css().pointerEvents==='none','默认花笺独立页未使用共同浮雕层')
+ check(all(board+' [role=progressbar]').length===4&&pulseCheck('想念值',72)&&pulseCheck('分享欲',41),'四维进度不同步')
+ check(all(board+' .phone-mood-distribution dt').length===12&&q(board+' figcaption').textContent.includes('1 条记录'),'24 小时情绪占比或样本错误')
+ await click(board+' button[aria-pressed="false"]')
+ await until(()=>q(board+' figcaption').textContent.includes('2 条记录'),'7 天图未纳入几天前的记录')
+ check(!panel.textContent.includes('隐私不能出现在看板'),'私密记忆意外出现在待办')
+ check(panel.textContent.includes('完成主页状态')&&panel.textContent.includes('静默巡检，未调用模型'),'本地轨迹未渲染')
+ const dream=q(board+' .phone-mood-dream')
+ dream.querySelector('summary').click()
+ check(dream.open&&dream.textContent.includes('梦见一扇纸做的窗')&&!dream.textContent.includes('不应显示的非梦境'),'梦境摘要无法展开或混入现实内容')
+ q(board+' details:not(.phone-mood-dream) summary').click()
+ const controls=q(board+' .phone-mood-controls')
+ check(controls.closest('details').open&&controls.parentElement.textContent.includes('今日剩余'),'未展示设置和配额')
+ const [enable,proactive]=all(board+' .phone-mood-controls input')
+ check(enable.checked&&!proactive.checked,'总开关或主动消息开关默认值错误')
+ proactive.click()
+ await until(()=>readPulse(owner).allowMessages,'没有保存主动消息授权')
+ const updated='柳下听雨'
+ await put(owner,'new',Date.now(),'思念',updated)
+ window.dispatchEvent(new CustomEvent(EMOTION_UPDATED,{detail:owner}))
+ await until(()=>q(board).textContent.includes(updated),'没响应情绪变化')
+ await click('.qj-topbar [aria-label="切换助手"]')
+ const second=await until(()=>q(board)?.textContent.includes('宁静独处')&&q(board),'助手切换未刷新数据')
+ check(!second.textContent.includes(updated)&&!second.textContent.includes('再过一遍')&&!second.textContent.includes('纸做的窗')
+       &&pulseCheck('想念值',0)&&!q(board+' .phone-mood-controls input').checked&&!readPulse(other).allowMessages,'不同助手状态、线头、梦境串台')
+ const pack=normalizeThemePack({name:'晴雨表压纹',tokens:{'relief-image':'url("data:image/png;base64,'+testImage+'")','relief-opacity':'0.4'},icons:{activity:'◈'}})
+ upsertThemePack(pack);setActivePack(pack.id);window.dispatchEvent(new Event('aihome:theme-pack'))
+ await until(()=>getComputedStyle(second,'::before').backgroundImage.includes(testImage),'外部主题未替换看板浮雕')
+ check(getComputedStyle(second,'::before').pointerEvents==='none','外部纹理挡住控制')
+ await click(back)
+ await until(()=>q('.phone-icon-grid '+appName)?.textContent.includes('◈'),'桌面图标未随主题替换')
+ check(q('.phone-launcher-dock [aria-label="电话"]'),'返回时没有保留小手机 Dock')
+ await click('[data-destination=home]')
+ await click('.qj-home-chat-entry')
+ await click('[aria-label="打开小手机"]')
+ await click('.phone-icon-grid '+appName)
+ await until(()=>q(board),'从聊天进入小手机时无法打开情绪看板')
+ await click(back)
+ await click(back)
+ await until(()=>q('.qj-chat'),'看板返回小手机后丢失聊天来路')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount()}
+</script></body></html>

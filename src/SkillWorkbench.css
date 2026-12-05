@@ -11,8 +11,7 @@
 .skill-record>summary::-webkit-details-marker{display:none}
 .skill-record>summary b{flex:1;min-width:0;overflow-wrap:anywhere;font-size:var(--type-body);font-weight:500}
 .skill-record>summary small,.skill-record-detail small,.skill-note{font-size:var(--type-caption);color:var(--text-secondary)}
-.skill-record>summary::after{content:"";width:5px;height:5px;border:solid var(--text-secondary);border-width:0 1px 1px 0;transform:rotate(45deg);margin:0 4px}
-.skill-record[open]>summary::after{transform:rotate(225deg)}
+.skill-record>summary .ui-icon-image{color:var(--text-secondary)}
 .skill-record-detail{padding:0 0 var(--space-2);min-width:0}
 .skill-record-detail p,.skill-record-detail pre,.skill-note{margin:var(--space-1) 0}
 .skill-record-detail pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}

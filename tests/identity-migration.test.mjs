@@ -24,7 +24,7 @@ test('身份迁移兼容全局 MCP 表，并保留其他旧身份数据', () => 
   }
 })
 
-test('旧任务约束迁移保留分钟间隔、绑定会话以及助手和用户各自的创建权', () => {
+test('退役任务表不再参与身份迁移且历史行原封保留', () => {
   const db = new DatabaseSync(':memory:')
   try {
     db.exec(`CREATE TABLE scheduled_tasks (
@@ -38,8 +38,8 @@ test('旧任务约束迁移保留分钟间隔、绑定会话以及助手和用�
     migrateDatabase(db)
     const rows = db.prepare('SELECT person, created_by, conversation_id, interval_minutes, temporary FROM scheduled_tasks ORDER BY id').all()
     assert.deepEqual(rows.map(row => Object.values(row)), [
-      ['assistant-yanweixi','assistant-yanweixi','chat-a',10,1],
-      ['assistant-yanshuo','user','chat-b',0,0],
+      ['晏未晞','晏未晞','chat-a',10,1],
+      ['言朔','user','chat-b',0,0],
     ])
   } finally { db.close() }
 })

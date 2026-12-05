@@ -1,6 +1,6 @@
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {useRef,useState,type ChangeEvent,type FormEvent} from 'react'
-import {IconFile,IconPlus,IconSearch} from './icons'
+import {IconChevronDown,IconChevronUp,IconFile,IconPlus,IconSearch} from './icons'
 import {parseSkillMarkdown,SKILLS_KEY_PREFIX,type SkillRecord} from './skills.mjs'
 import {confirmDialog} from './uiDialog'
 import './SkillWorkbench.css'
@@ -76,7 +76,7 @@ export function SkillWorkbench({person}:{person:string}){
       <div className="skill-actions"><button type="submit" disabled={!draft.name.trim()||!draft.instructions.trim()}>{editing?'保存修改':'保存技能'}</button><button type="button" onClick={closeEditor}>取消</button></div>
     </form>}
     <div className="skill-list">{visible.map(skill=><details key={skill.id} open={expanded===skill.id} className="skill-record">
-      <summary onClick={e=>{e.preventDefault();setExpanded(value=>value===skill.id?null:skill.id)}}><b>{skill.name}</b><small>{skill.enabled?'已启用':'已停用'}</small></summary>
+      <summary onClick={e=>{e.preventDefault();setExpanded(value=>value===skill.id?null:skill.id)}}><b>{skill.name}</b><small>{skill.enabled?'已启用':'已停用'}</small>{expanded===skill.id?<IconChevronUp size={14}/>:<IconChevronDown size={14}/>}</summary>
       <div className="skill-record-detail">
         {skill.description&&<p>{skill.description}</p>}
         <pre>{skill.instructions}</pre>

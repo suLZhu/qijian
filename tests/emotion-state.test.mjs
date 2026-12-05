@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
 import { EMOTION_TAGS, buildEmotionRequest, classifyTurnEmotion, cleanInnerPhrase, parseEmotionResponse } from '../src/emotionState.mjs'
-import { saveTurnEmotion, readLatestEmotion } from '../src/emotionStore.mjs'
+import { saveTurnEmotion, readLatestEmotion, readRecentTurnEmotions } from '../src/emotionStore.mjs'
 import { localHandle } from '../src/localBackend.mjs'
 import { runLocalOrganize, readLocalAuto } from '../src/memoryLocalOrganize.mjs'
 import { selectMemoryRecall } from '../src/memoryRecall.mjs'
@@ -57,6 +57,19 @@ test('乱序写入不会覆盖更新回合，四维分区独立，重试幂等',
   }
   assert.deepEqual(await readLatestEmotion(turn.assistantId),state)
   assert.equal(await readLatestEmotion('different-assistant'),null)
+})
+
+test('晴雨表只读本助手所在分区最近时段，按较新的记录限制采样', async()=>{
+  const put=(assistantId,turnOrder,partition)=>saveTurnEmotion({assistantId,sessionId:'mood',
+    assistantMessageId:'mood-'+turnOrder,turnOrder,state,partition})
+  await put('mood-one',1200)
+  await put('mood-one',1600)
+  await put('mood-one',1100)
+  await put('mood-two',1500)
+  await put('mood-one',1550,{workspaceId:'local',userId:'local',personaVersion:'2'})
+  assert.deepEqual(await readRecentTurnEmotions('mood-one',1200),[{at:1600,state},{at:1200,state}])
+  assert.deepEqual(await readRecentTurnEmotions('mood-one',1200,undefined,undefined,1),[{at:1600,state}])
+  assert.deepEqual(await readRecentTurnEmotions('mood-one',1601),[])
 })
 
 test('先存记忆后标注和先标注后存记忆均绑定正确回合，删除会话拒绝迟到标注', async()=>{

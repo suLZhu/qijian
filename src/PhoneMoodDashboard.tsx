@@ -1,0 +1,191 @@
+import {useEffect,useId,useState,type CSSProperties} from 'react'
+import {configurePulse,PULSE_CAPS,PULSE_EVENT,PULSE_THRESHOLD,pulseRemaining,readPulse,type PulseState,type PulseTrace} from './autonomyPulse.mjs'
+import {EMOTION_UPDATED,readLatestEmotion,readRecentTurnEmotions,type RecentTurnEmotion} from './emotionStore.mjs'
+import {EMOTION_TAGS,type EmotionState,type EmotionTag} from './emotionState.mjs'
+import {readLatestDreamNote,type DreamNote} from './dreamStore.mjs'
+import {readPulseThreads} from './pulseSurfaces.mjs'
+import {loadChatInjection} from './chatInjectionPrefs.mjs'
+import {fetchMemoryRecordsWithin} from './memoryPages.mjs'
+import {IconActivity,IconChevronDown,IconMoon} from './icons'
+import './PhoneMoodDashboard.css'
+
+const HOUR=3_600_000
+const DAY=24*HOUR
+const drives={missing:'想念值',sharing:'分享欲',curiosity:'好奇心',moodSwing:'小情绪'} as const
+const actions={status:'主页状态',moment:'朋友圈',game:'小游戏邀请',message:'主动私聊'} as const
+const weather:Record<EmotionTag,string>={
+  悸动:'心口有微光',渴慕:'候着一阵暖风',撩拨:'晴风来闹',沉溺:'陷进柔软云层',
+  偏爱:'窗边暖晴',妒意:'云边有点酸',委屈:'屋檐下有点小雨',嗔怒:'风有一点急',
+  戏谑:'风里藏着笑',雀跃:'晴得想奔跑',思念:'有一点点想你',平淡:'日光刚刚好',
+}
+const clock=(at:number)=>new Date(at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})
+const stamp=(at:number)=>new Date(at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})
+const percent=(n:number)=>({'--mood-value':n+'%'} as CSSProperties)
+
+function usePulse(person:string){
+  const [snapshot,setSnapshot]=useState(()=>({person,state:readPulse(person)}))
+  useEffect(()=>{
+    const refresh=()=>setSnapshot({person,state:readPulse(person)})
+    const change=(event:Event)=>{if((event as CustomEvent).detail?.assistantId===person)refresh()}
+    refresh()
+    window.addEventListener(PULSE_EVENT,change)
+    window.addEventListener('storage',refresh)
+    return()=>{window.removeEventListener(PULSE_EVENT,change);window.removeEventListener('storage',refresh)}
+  },[person])
+  return snapshot.person===person?snapshot.state:readPulse(person)
+}
+
+export function MoodPulseControls({person}:{person:string}){
+  const pulse=usePulse(person)
+  const [error,setError]=useState('')
+  function configure(patch:{enabled?:boolean;allowMessages?:boolean}){
+    try{
+      const stored=configurePulse(person,patch)
+      setError(Object.entries(patch).every(([key,value])=>stored[key as keyof typeof patch]===value)?'':'未能保存自主生活设置，请重试。')
+    }catch{setError('未能保存自主生活设置，请重试。')}
+  }
+  return <div className="phone-mood-controls">
+    <label><input type="checkbox" checked={pulse.enabled} onChange={e=>configure({enabled:e.target.checked})}/>自主生活</label>
+    <label><input type="checkbox" checked={pulse.allowMessages} onChange={e=>configure({allowMessages:e.target.checked})}/>允许主动发消息</label>
+    <p>仅巡检不消耗 Token。达到触发线且有动作额度时，才可能调用模型。</p>
+    {error&&<p role="alert">{error}</p>}
+  </div>
+}
+
+function useMoodEvidence(person:string){
+  const [evidence,setEvidence]=useState<{person:string;latest:EmotionState|null;rows:RecentTurnEmotion[];note:DreamNote|null;failed:boolean}>()
+  const [threadEvidence,setThreadEvidence]=useState(()=>({person,rows:readPulseThreads(person)}))
+  useEffect(()=>{
+    let stopped=false,sequence=0
+    const run=async()=>{
+      const request=++sequence
+      const [latest,history,dream,records]=await Promise.allSettled([
+        readLatestEmotion(person),readRecentTurnEmotions(person,Math.max(0,Date.now()-7*DAY)),
+        readLatestDreamNote(person),fetchMemoryRecordsWithin(person,'active',{timeoutMs:800}),
+      ])
+      if(stopped||request!==sequence)return
+      const note=dream.status==='fulfilled'?dream.value:null
+      setThreadEvidence({person,rows:readPulseThreads(person,undefined,records.status==='fulfilled'?records.value:[])})
+      setEvidence({person,latest:latest.status==='fulfilled'?latest.value:null,rows:history.status==='fulfilled'?history.value:[],note,failed:latest.status==='rejected'||history.status==='rejected'})
+    }
+    const refresh=()=>void run()
+    const signal=(event:Event)=>{if((event as CustomEvent).detail===person)void run()}
+    refresh()
+    window.addEventListener(EMOTION_UPDATED,signal)
+    window.addEventListener('storage',refresh)
+    window.addEventListener('focus',refresh)
+    return()=>{stopped=true;window.removeEventListener(EMOTION_UPDATED,signal);window.removeEventListener('storage',refresh);window.removeEventListener('focus',refresh)}
+  },[person])
+  return {evidence:evidence?.person===person?evidence:undefined,threads:threadEvidence.person===person?threadEvidence.rows:[]}
+}
+
+function MoodChart({samples,span,now}:{samples:RecentTurnEmotion[];span:number;now:number}){
+  if(!samples.length)return <p className="phone-mood-muted" role="status">这段时间还没有情绪记录。</p>
+  // Time is a real axis; an empty interval is not silently filled with invented observations.
+  const points=samples.slice(0,120).reverse().map(row=>({
+    x:8+304*Math.max(0,Math.min(1,(row.at-now+span)/span)),y:61-11*(row.state.emotionIntensity-1),
+  }))
+  return <figure className="phone-mood-chart">
+    <svg viewBox="0 0 320 70" aria-hidden="true">
+      <path className="phone-mood-chart-guide" d="M8 17H312 M8 39H312 M8 61H312"/>
+      <polyline className="phone-mood-chart-trend" points={points.map(row=>row.x+','+row.y).join(' ')}/>
+      {points.map((row,i)=><circle key={i} cx={row.x} cy={row.y} r={2.2}/>)}
+    </svg>
+    <figcaption><span>{span===DAY?'24 小时前':'7 天前'}</span><span>{samples.length} 条记录 · 最新强度 {samples[0].state.emotionIntensity}/5</span><span>现在</span></figcaption>
+  </figure>
+}
+
+function timelineText(entry:PulseTrace){
+  const label=entry.dominant?drives[entry.dominant]:undefined
+  const delta=entry.delta?(' '+(entry.delta>0?'+':'')+entry.delta):''
+  switch(entry.kind){
+    case 'quiet': return '静默巡检，未调用模型'
+    case 'scored': return label?label+delta+'，已记录本地波动':'记录本地波动'
+    case 'decision': return label?label+'达到触发线，进入决策':'达到触发线，进入决策'
+    case 'action': return entry.action?'完成'+actions[entry.action]:'完成一次自主动作'
+    case 'silent': return '这次没有打扰'
+    case 'failed': return '本次动作未完成'
+    case 'relief': return '聊过以后，想念和分享欲慢慢回落'
+  }
+}
+function pulseWindow(pulse:PulseState){
+  if(!pulse.enabled)return '暂停巡检'
+  if(!pulse.windowStart||!pulse.windowEnd)return '准备计算下次巡检窗口'
+  if(pulse.windowEnd<=Date.now())return '等待应用恢复巡检'
+  return '预计 '+stamp(pulse.windowStart)+' 至 '+stamp(pulse.windowEnd)
+}
+function pulseZone(person:string){
+  try{return loadChatInjection(person,JSON.parse(localStorage.getItem('ai-home.timeZone')||'""')).timeZone}catch{return undefined}
+}
+
+export function PhoneMoodDashboard({person}:{person:string}){
+  const baseId=useId()
+  const pulse=usePulse(person)
+  const {evidence,threads}=useMoodEvidence(person)
+  const [range,setRange]=useState<1|7>(1)
+  const now=Date.now(), span=range*DAY
+  const samples=(evidence?.rows||[]).filter(row=>row.at>now-span&&row.at<=now)
+  const counts=samples.reduce<Partial<Record<EmotionTag,number>>>((memo,row)=>{
+    const key=row.state.primaryEmotion;memo[key]=(memo[key]||0)+1;return memo
+  },{})
+  const latest=evidence?.latest
+  const remaining=pulseRemaining(pulse,pulseZone(person),now)
+  return <article className="phone-mood-dashboard phone-open-widget" aria-label="内心晴雨表">
+    <section className="phone-mood-section phone-mood-weather" aria-labelledby={baseId+'weather'}>
+      <div className="phone-mood-heading"><IconActivity size={16}/><small>当下心理天气</small></div>
+      <h2 id={baseId+'weather'}>{latest?weather[latest.primaryEmotion]:'等一缕新心情'}</h2>
+      <p>{latest?.innerPhrase||(!evidence?'正在翻看情绪记录…':evidence.failed?'暂时读不到情绪记录。':'还没有可以展示的内心独白。')}</p>
+      {latest&&<small className="phone-mood-muted">{latest.primaryEmotion}{latest.secondaryEmotion?' · '+latest.secondaryEmotion:''} · 强度 {latest.emotionIntensity}/5</small>}
+      <div className="phone-mood-range" role="group" aria-label="情绪记录范围">
+        <button type="button" aria-pressed={range===1} onClick={()=>setRange(1)}>24 小时</button>
+        <button type="button" aria-pressed={range===7} onClick={()=>setRange(7)}>7 天</button>
+      </div>
+      <MoodChart samples={samples} span={span} now={now}/>
+      {samples.length>0&&<dl className="phone-mood-distribution" aria-label="12 维主情绪占比">
+        {EMOTION_TAGS.map(tag=>{
+          const ratio=Math.round((counts[tag]||0)/samples.length*100)
+          return <div key={tag}><dt>{tag}</dt><dd><span className="phone-mood-track" aria-hidden="true"><i style={percent(ratio)}/></span><small>{ratio}%</small></dd></div>
+        })}
+      </dl>}
+    </section>
+
+    <section className="phone-mood-section" aria-labelledby={baseId+'pulse'}>
+      <h3 id={baseId+'pulse'}>内驱力脉冲</h3>
+      <p className="phone-mood-muted">细线标记触发阈值 {PULSE_THRESHOLD}。</p>
+      <div className="phone-mood-drives">
+        {(Object.keys(drives) as (keyof typeof drives)[]).map(key=>{
+          const value=Math.round(pulse.drives[key])
+          return <div className="phone-mood-drive" key={key}>
+            <span>{drives[key]}</span>
+            <span className="phone-mood-track phone-mood-pulse" data-active={pulse.enabled||undefined} role="progressbar"
+              aria-label={drives[key]} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} aria-valuetext={value+'，阈值 '+PULSE_THRESHOLD}
+              style={{'--mood-threshold':PULSE_THRESHOLD+'%'} as CSSProperties}><i style={percent(value)}/></span>
+            <output>{value}</output>
+          </div>
+        })}
+      </div>
+      <details className="phone-mood-details">
+        <summary>巡检窗口与设置<IconChevronDown size={15}/></summary>
+        <p>{pulseWindow(pulse)}</p>
+        <p>今日剩余：{(Object.keys(PULSE_CAPS) as (keyof typeof PULSE_CAPS)[]).map(key=>actions[key]+' '+remaining[key]).join(' · ')}</p>
+        <MoodPulseControls person={person}/>
+      </details>
+    </section>
+
+    <section className="phone-mood-section" aria-labelledby={baseId+'threads'}>
+      <h3 id={baseId+'threads'}>未完线头</h3>
+      {threads.length?<ul className="phone-mood-notes">{threads.slice(0,3).map(row=><li key={row.id}>{row.text}</li>)}</ul>:<p className="phone-mood-muted">暂时没有挂着的事项。</p>}
+    </section>
+
+    <section className="phone-mood-section" aria-labelledby={baseId+'trace'}>
+      <h3 id={baseId+'trace'}>起心动念</h3>
+      {pulse.trace.length?<ol className="phone-mood-timeline">
+        {pulse.trace.slice(0,10).map((entry,i)=><li key={entry.at+':'+entry.kind+':'+i}><time dateTime={new Date(entry.at).toISOString()} title={stamp(entry.at)}>{clock(entry.at)}</time><span>{timelineText(entry)}</span></li>)}
+      </ol>:<p className="phone-mood-muted">还没有自主生活轨迹。</p>}
+      <details className="phone-mood-details phone-mood-dream">
+        <summary><IconMoon size={16}/>梦境余韵<IconChevronDown size={15}/></summary>
+        {evidence?.note?<><time dateTime={new Date(evidence.note.createdAt).toISOString()}>{stamp(evidence.note.createdAt)} · 梦境非现实记录</time><p>{evidence.note.summary||evidence.note.monologue||'这段梦还没有摘要。'}</p></>:<p>暂时没有梦境回响。</p>}
+      </details>
+    </section>
+  </article>
+}

@@ -1,0 +1,73 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {PULSE_EVENT,PULSE_STORAGE_PREFIX,readPulse} from '/src/autonomyPulse.mjs'
+import {readPulseSurface,PULSE_POSTS} from '/src/pulseSurfaces.mjs'
+const owner='assistant-yanweixi',q=s=>document.querySelector(s),url=location.origin+'/pulse-fixture/v1'
+const reqs=[], original=window.fetch,root=createRoot(q('#app'))
+const key=PULSE_STORAGE_PREFIX+encodeURIComponent(owner)
+const save=(k,v)=>localStorage.setItem(k,JSON.stringify(v))
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function until(fn,message){for(let i=0;i<200;i++){const got=fn();if(got)return got;await wait(40)}throw Error(message)}
+const check=(v,message)=>{if(!v)throw Error(message)}
+const click=async selector=>(await until(()=>q(selector),'找不到 '+selector)).click()
+try{
+ const vendor={id:'pulse-test',name:'模拟渠道',endpoint:url,apiProtocol:'openai',keys:[{id:'k',value:'test'}],models:[{id:'pulse',selected:true}]}
+ const t=Date.now()
+ for(const [k,v] of Object.entries({'ai-home.vendors':[vendor],
+  'ai-home.modelProfiles':[{id:'pulse',name:'模拟',vendorId:vendor.id,endpoint:url,model:'pulse'}],
+  'ai-home.defaultModel':'pulse','ai-home.chatDisplay':{toolsEnabled:false,timeEnabled:false},
+  'ai-home.conversations':{[owner]:[{id:'existing',title:'现有会话',updatedAt:new Date(t).toISOString(),messages:[{id:'u',role:'user',at:new Date(t-9*3600000).toISOString(),content:'昨晚好'}]}]},
+  'ai-home.activeConversationIds':{[owner]:'existing'}}))save(k,v)
+ save(key,{enabled:true,allowMessages:false,quietStart:'00:00',quietEnd:'00:00',nextAt:t-5,scoredAt:t-60000,
+  drives:{missing:13,sharing:7,curiosity:4,moodSwing:18}})
+ window.fetch=async (input,init)=>{
+  if(!String(input).startsWith(url+'/'))return original(input,init)
+  const body=JSON.parse(init.body)
+  if(!body.messages?.[0]?.content?.startsWith('你在栖间自主生活。')) return Response.json({choices:[{message:{content:'{}'}}]})
+  reqs.push(body)
+  const actions=[
+    {type:'status',label:'窗边听风',thought:'今天的风从窗缝里慢慢经过。'},
+    {type:'moment',text:'窗台的影子在纸上的时候很好看。',visibility:'private'},
+    {type:'game',text:'有空来一局五子棋？'},
+    {type:'message',text:'今天忽然有点惦记你。'},
+  ]
+  return Response.json({choices:[{message:{content:JSON.stringify({actions})}}]})
+ }
+ root.render(React.createElement(App))
+ await until(()=>readPulse(owner).trace.some(x=>x.kind==='scored'),'未完成低阈值巡检')
+ check(reqs.length===0,'低阈值触发了模型请求')
+ const p=readPulse(owner)
+ save(key,{...p,nextAt:Date.now()-1,drives:{...p.drives,curiosity:95}})
+ window.dispatchEvent(new CustomEvent(PULSE_EVENT,{detail:{assistantId:owner}}))
+ await until(()=>readPulse(owner).trace.filter(x=>x.kind==='action').length===3,'没有三个实际落点')
+ check(reqs.length===1,'同一脉冲重复发请求')
+ check(!JSON.stringify(localStorage.getItem('ai-home.conversations')).includes('这条消息未授权'),'未授权时仍发了主动私聊')
+ check(readPulseSurface('other-assistant').status===null,'状态串到其他助手')
+ await until(()=>q('.qj-home')?.textContent.includes('窗边听风')&&q('.qj-home')?.textContent.includes('今天的风从窗缝里慢慢经过。'),'主页没有更新两处状态')
+ await click('.qj-bottom button:first-child')
+ await click('.qj-circle-moments')
+ await until(()=>q('.qj-circle-post')?.textContent.includes('只给你的悄悄话'),'朋友圈没有显示正确范围')
+ check(JSON.parse(localStorage.getItem(PULSE_POSTS))[0].nonFactual===true,'动态没有标注为非事实')
+ await click('.qj-paper-close')
+ await click('.qj-circle-game')
+ await until(()=>q('.qj-paper-overlay')?.textContent.includes('有空来一局五子棋？'),'游戏邀约没有显示')
+ await click('.qj-paper-close')
+ // Explicitly enabling message delivery still uses the same scheduler and cap.
+ await until(()=>!readPulse(owner).runId,'上次动作未完成清算')
+ const after=readPulse(owner)
+ save(key,{...after,allowMessages:true,nextAt:Date.now()-1,drives:{missing:99,sharing:0,curiosity:0,moodSwing:0}})
+ window.dispatchEvent(new CustomEvent(PULSE_EVENT,{detail:{assistantId:owner}}))
+ await until(()=>readPulse(owner).counts.message===1&&!readPulse(owner).runId,'已授权的惦记未发送')
+ check(reqs.length===2,'主动消息应与第二轮心跳共用一次调用')
+ await click('.qj-bottom button:nth-child(2)')
+ await click('.qj-home-chat-entry')
+ await until(()=>q('.qj-chat')?.textContent.includes('今天忽然有点惦记你。'),'主动消息没有到当前助手会话')
+ await until(()=>JSON.parse(localStorage.getItem('ai-home.conversations')||'{}')[owner]?.some(c=>c.messages.some(m=>m.taskRunId?.startsWith('pulse-')&&m.nonFactual===true)),'自主消息没有持久化非事实标记')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount();window.fetch=original}
+</script></body></html>

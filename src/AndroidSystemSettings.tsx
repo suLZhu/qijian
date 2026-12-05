@@ -77,7 +77,7 @@ export function AndroidSystemSettings({
         ['enabled','新消息提醒','助手回复与主动消息通知'],
         ['sound','提示声音','新消息提醒音（系统渠道声音由 Android 管理）'],
         ['vibration','震动提醒','跟随系统通知渠道设置'],
-        ['proactive','主动任务提醒','定时任务与主动消息'],
+        ['proactive','工作流与主动消息提醒','工作流结果与主动消息'],
         ['autoClear','查看后清除','进入对应会话时移除该会话的通知'],
       ] as const).map(([key,label,hint]) => <label className="syscap-row settings-form-switch" key={key}>
         <span className="syscap-label">{label}<small>{hint}</small></span>
@@ -99,7 +99,7 @@ export function AndroidSystemSettings({
       </div>)}
     </div>
     <div className="syscap-foot">
-      <span>{caps.available ? '已登记 ' + caps.alarm.registered + ' 条定时提醒' + (caps.alarm.degraded ? ' · 非精确调度' : ' · 精确定时') : '当前为电脑预览'}</span>
+      {!caps.available&&<span>当前为电脑预览</span>}
       <div>
 
         <button type="button" className="btn btn-secondary" onClick={testNotification}>测试通知</button>

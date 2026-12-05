@@ -4,7 +4,7 @@ const keys={
   background:'bg-page',surface:'bg-surface',text:'text-primary',muted:'text-secondary',
   line:'border-color',accent:'accent-color',danger:'danger',
 } as const
-type Palette=Record<keyof typeof keys,string>&{motif:boolean}
+type Palette=Record<keyof typeof keys,string>&{motif:boolean;motifOpacity?:number}
 let lastTheme=''
 let writing=Promise.resolve()
 
@@ -29,13 +29,19 @@ export function syncNativeAppTheme(root:HTMLElement,defaultMotif:boolean){
   const ground=parse(keys.background,'#f7f3ec')
   const native=style.getPropertyValue('--relief-native').trim()
   const image=style.getPropertyValue('--relief-image').trim()
-  const motif=native==='1'||(native!=='0'&&(image?image!=='none'&&style.getPropertyValue('--relief-opacity').trim()!=='0':defaultMotif))
-  const palette={...Object.fromEntries(Object.entries(keys).map(([key,token])=>[key,parse(token,ground)])),motif} as Palette
+  const opacity=style.getPropertyValue('--relief-opacity').trim()
+  const motifOpacity=opacity?Math.max(0,Math.min(1,Number(opacity))):.66
+  const motif=motifOpacity>0&&(native==='1'||(native!=='0'&&(image?image!=='none':defaultMotif)))
+  const palette={...Object.fromEntries(Object.entries(keys).map(([key,token])=>[key,parse(token,ground)])),motif,motifOpacity} as Palette
   const serialized=JSON.stringify(palette)
   if(serialized===lastTheme)return
   lastTheme=serialized
   writing=writing.then(async()=>{
     if(lastTheme!==serialized)return
-    if(!await setNativeAppLockTheme(palette)&&lastTheme===serialized)lastTheme=''
+    if(await setNativeAppLockTheme(palette))return
+    // An already-installed Android shell may still use the previous payload schema.
+    if(lastTheme!==serialized)return
+    const {motifOpacity: _,...olderPalette}=palette
+    if(!await setNativeAppLockTheme(olderPalette)&&lastTheme===serialized)lastTheme=''
   })
 }

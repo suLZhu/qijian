@@ -10,13 +10,14 @@ import {PaperPanel} from './WindowHome'
 import {confirmDialog} from './uiDialog'
 import {assetUrl} from './apiBase.mjs'
 import {circleDay,circleMonth,circleMonthDays} from './circleDates.mjs'
+import {PULSE_POSTS,PULSE_SURFACE_EVENT,readPulseSurface} from './pulseSurfaces.mjs'
 import './CompanionCircle.css'
 
-const POSTS='ai-home.companionCircle.v1'
+const POSTS=PULSE_POSTS
 const TODOS='ai-home.companionCircle.todos.v1'
 const CHAT='ai-home.companionCircle.chat.v1'
 type Member={id:string;name:string;avatar?:string}
-type Post={id:string;at:string;text:string;audience:string|null;liked?:boolean;comments?:string[];photo?:string}
+type Post={id:string;at:string;text:string;audience:string|null;assistantId?:string;visibility?:'public'|'private';liked?:boolean;comments?:string[];photo?:string}
 type Todo={id:string;day:string;text:string;done:boolean}
 export type CircleMessage={id:string;at:string;authorId:string|null;authorName:string;text:string}
 export type CircleReply=(target:string,history:CircleMessage[],signal:AbortSignal)=>Promise<string>
@@ -35,6 +36,12 @@ function useRows<T extends {id:string}>(key:string,validate:(row:T)=>boolean,onE
     return entries.filter((item):item is T=>item&&typeof item.id==='string'&&validate(item))
   }
   const [rows,setRows]=useState(()=>{try{return read()}catch{return []}})
+  useEffect(()=>{
+    if(key!==POSTS)return
+    const refresh=()=>{try{setRows(read())}catch{/* keep last valid rows */}}
+    window.addEventListener(PULSE_SURFACE_EVENT,refresh);window.addEventListener('storage',refresh)
+    return ()=>{window.removeEventListener(PULSE_SURFACE_EVENT,refresh);window.removeEventListener('storage',refresh)}
+  },[key])
   function update(transform:(before:T[])=>T[]){
     try{
       const next=transform(read())
@@ -151,6 +158,7 @@ export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat
   const [posts,savePosts]=useRows<Post>(POSTS,isPost,setError)
   const [todos,saveTodos]=useRows<Todo>(TODOS,isTodo,setError)
   const members=assistants.slice(0,2)
+  const invites=members.flatMap(member=>{const game=readPulseSurface(member.id).game;return game?[{member,game}]:[]})
   const groupKey=JSON.stringify(members.map(member=>member.id).sort())
   const [history,saveHistory]=useRows<CircleMessage>(CHAT+'.'+groupKey,isMessage,setGroupError)
   const prefsKey='ai-home.companionCircle.reply.v1.'+groupKey
@@ -356,9 +364,9 @@ export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat
     </div>
     {!posts.length&&<p className="qj-circle-empty">圈子还很安静，写一条动态吧。</p>}
     {posts.map(post=><article className="qj-circle-post" key={post.id}>
-      <Face member={me}/>
+      <Face member={assistants.find(a=>a.id===post.assistantId)|| (post.assistantId?{id:post.assistantId,name:'助手'}:me)}/>
       <div className="qj-circle-post-body">
-        <header><strong>我</strong><small>{post.audience?'指定：'+(assistants.find(assistant=>assistant.id===post.audience)?.name||'已移除的助手'):'圈内可见（仅本机）'}</small></header>
+        <header><strong>{post.assistantId?assistants.find(a=>a.id===post.assistantId)?.name||'助手':'我'}</strong><small>{post.visibility==='private'?'只给你的悄悄话':post.audience?'指定：'+(assistants.find(assistant=>assistant.id===post.audience)?.name||'已移除的助手'):'圈内可见（仅本机）'}</small></header>
         {post.text&&<p>{post.text}</p>}
         {typeof post.photo==='string'&&imageType.test(post.photo)&&<button type="button" className="qj-circle-photo" aria-label="查看动态照片" onClick={()=>{setOpenPhoto(post.photo||'');setPanel('photo')}}><img src={post.photo} alt="动态照片" loading="lazy"/></button>}
         <footer>
@@ -405,7 +413,7 @@ export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat
     </PaperPanel>}
     {panel==='photo'&&<PaperPanel title="动态照片" onClose={()=>setPanel('moments')}><img className="qj-circle-full-photo" src={openPhoto} alt="动态照片"/></PaperPanel>}
     {panel==='games'&&<PaperPanel title="小游戏与自主足迹" onClose={hide}>
-      <p>这里先留一个位置。已有小游戏仍可在小手机打开。</p>
+      {invites.length?invites.map(({member,game})=><article className="qj-circle-post" key={member.id}><Face member={member}/><div><strong>{member.name}</strong><p>{game.text}</p><time dateTime={game.at}>{dateTime(game.at)}</time></div></article>):<p>还没有新的游戏邀约。已有小游戏仍可在小手机打开。</p>}
     </PaperPanel>}
   </section>
 }

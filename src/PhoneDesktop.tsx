@@ -1,4 +1,4 @@
-import {IconBook,IconChat,IconGamepad,IconMoon,IconPhone,IconPhoto} from './icons'
+import {IconActivity,IconBook,IconChat,IconGamepad,IconMoon,IconPhone,IconPhoto} from './icons'
 import {useEffect,useRef,useState,type ReactNode,type PointerEvent} from 'react'
 import {importPhoneLayout,serializePhoneLayoutForStorage,phoneLayoutKey,type WidgetItem} from './phoneGrid.mjs'
 import {changePhoneWidget,phoneLauncherIds,type PhoneWidgetRequest} from './phoneWidgetIdentity.mjs'
@@ -48,7 +48,7 @@ export function ChatWidget({person,id,expanded=false,onEvent}:{person:string;id:
 }
 const builtinApps=[
   ['memory','记忆回廊',IconBook],
-  ['dream','夜梦回响',IconMoon],['album','私人相册',IconPhoto],
+  ['dream','夜梦回响',IconMoon],['album','私人相册',IconPhoto],['mood','情绪看板',IconActivity],
 ] as const
 const dockApps=[['messages','信息',IconChat],['phone-call','电话',IconPhone],
 ] as const

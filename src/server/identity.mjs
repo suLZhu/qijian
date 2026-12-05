@@ -36,15 +36,6 @@ const REBUILD_DDL = {
   api_keys: `CREATE TABLE api_keys (
     person TEXT PRIMARY KEY, key_enc TEXT NOT NULL, updated_at TEXT NOT NULL
   )`,
-  scheduled_tasks: `CREATE TABLE scheduled_tasks (
-    id TEXT PRIMARY KEY, person TEXT NOT NULL,
-    title TEXT NOT NULL, prompt TEXT NOT NULL, run_at TEXT NOT NULL,
-    recurrence TEXT NOT NULL DEFAULT 'once' CHECK(recurrence IN ('once','daily','weekly')),
-    status TEXT NOT NULL DEFAULT 'scheduled' CHECK(status IN ('scheduled','ready','completed','paused')),
-    last_run_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-    created_by TEXT NOT NULL DEFAULT 'user', temporary INTEGER NOT NULL DEFAULT 0,
-    conversation_id TEXT, interval_minutes INTEGER NOT NULL DEFAULT 0
-  )`,
 }
 
 function rebuildTableWithoutPersonCheck(db, table) {
@@ -64,7 +55,6 @@ function rebuildTableWithoutPersonCheck(db, table) {
     db.prepare(`INSERT INTO ${temp} (person,${others.join(',')}) SELECT CASE person ${cases} ELSE person END,${others.join(',')} FROM ${table}`).run()
     db.exec('DROP TABLE ' + table)
     db.exec(`ALTER TABLE ${temp} RENAME TO ${table}`)
-    if (table === 'scheduled_tasks') db.exec('CREATE INDEX IF NOT EXISTS scheduled_tasks_due_idx ON scheduled_tasks(status, run_at)')
     db.exec('COMMIT')
     return true
   } catch (error) {
@@ -77,16 +67,13 @@ function rebuildTableWithoutPersonCheck(db, table) {
 // a CHECK constraint. Each UPDATE matches only legacy rows, so re-running is a
 // no-op once values are ids.
 function migratePersonValues(db) {
-  const personTables = ['mcp_connections', 'scheduled_tasks', 'api_keys', 'tool_call_logs', 'proactive_settings', 'proactive_events', 'assistant_inbox']
+  const personTables = ['mcp_connections', 'api_keys', 'tool_call_logs', 'proactive_settings', 'proactive_events', 'assistant_inbox']
   for (const table of personTables) {
     if (!tableSql(db, table)) continue
     const columns = db.prepare('PRAGMA table_info(' + table + ')').all()
     if (!columns.some(column => column.name === 'person')) continue
     for (const [name, id] of Object.entries(LEGACY_NAME_TO_ID)) {
       db.prepare(`UPDATE ${table} SET person=? WHERE person=?`).run(id, name)
-      if (table === 'scheduled_tasks' && columns.some(column => column.name === 'created_by')) {
-        db.prepare('UPDATE scheduled_tasks SET created_by=? WHERE created_by=?').run(id, name)
-      }
     }
   }
   if (tableSql(db, 'mcp_bindings')) {
@@ -113,7 +100,7 @@ export function migrateDatabase(db) {
 const SNAPSHOT_KEYED_FIELDS = [
   'conversations', 'activeConversationIds', 'modelConfig', 'apiKey',
   'memory', 'memoryEntries', 'prompt', 'characters', 'worldbook',
-  'mcpConnections', 'tasks',
+  'mcpConnections',
 ]
 
 function mapObjectKeys(value) {

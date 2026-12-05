@@ -12,4 +12,5 @@ export type DreamRelation={id:string;decision:string;targetId:string;sourceId:st
 export type DreamNote = {id:string;createdAt:number;monologue:string;summary:string;nonFactual:true;relations?:DreamRelation[]}
 export type DreamDashboard = {jobs:DreamJob[];notes:DreamNote[];traits:ProfileTrait[];relations:DreamRelation[]}
 export function readDreamDashboard(person:string,db?:IDBDatabase,partition?:{workspaceId:string;userId:string;personaVersion:string},full?:boolean):Promise<DreamDashboard>
+export function readLatestDreamNote(person:string,db?:IDBDatabase,partition?:{workspaceId:string;userId:string;personaVersion:string}):Promise<DreamNote|null>
 export function editDreamTrait(person:string,input:{id:string;subject:ProfileTrait['subject'];action:'confirm'|'correct'|'delete'|'restore';statement?:string}):Promise<boolean>

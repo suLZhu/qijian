@@ -186,7 +186,8 @@ test('paper relief and utility glyph metrics are validated and themeable',()=>{
   assert.equal(vars['--utility-icon-size'],'17px')
   const fallback=packCssVars(normalizeThemePack({name:'No relief',tokens:{'relief-image':'none'}}))
   assert.equal(fallback['--relief-image'],'none')
-  assert.equal(fallback['--relief-image-content'],undefined)
+  assert.equal(fallback['--relief-image-content'],'none')
+  assert.equal(packCssVars(normalizeThemePack({name:'未指定压纹',tokens:{accent:'#123'}}))['--relief-image-content'],undefined)
   for(const [name,value] of Object.entries({'relief-opacity':'3','relief-native':'yes','utility-icon-size':'600px'})){
     assert.throws(()=>normalizeThemePack({name:'Invalid',tokens:{accent:'#123',[name]:value}}),new RegExp(name))
   }

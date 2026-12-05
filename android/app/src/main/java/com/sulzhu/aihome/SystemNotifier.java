@@ -27,7 +27,7 @@ import org.json.JSONObject;
  */
 final class SystemNotifier {
     static final String SYSTEM_CHANNEL_ID = "aihome.system";
-    static final String SYSTEM_CHANNEL_NAME = "定时任务 / 系统消息";
+    static final String SYSTEM_CHANNEL_NAME = "工作流 / 系统消息";
     // 到点提醒用独立的高重要性渠道：只有新建渠道才能拿到 IMPORTANCE_HIGH，
     // 旧渠道创建后系统不允许再调高。
     static final String REMINDER_CHANNEL_ID = "aihome.reminder";
@@ -68,7 +68,6 @@ final class SystemNotifier {
         ensureOne(nm, SYSTEM_CHANNEL_ID, SYSTEM_CHANNEL_NAME);
         ensureOne(nm, REMINDER_CHANNEL_ID, REMINDER_CHANNEL_NAME);
         if (channels == null) return;
-        JSONObject avatars = new JSONObject();
         for (int i = 0; i < channels.length(); i++) {
             JSONObject ch = channels.optJSONObject(i);
             if (ch == null) continue;
@@ -77,13 +76,7 @@ final class SystemNotifier {
             if (!id.startsWith("aihome.") || id.length() > 80) continue;
             String name = ch.optString("channelName", "");
             ensureOne(nm, id, name.isEmpty() ? "助手消息" : name);
-            String person = ch.optString("id", "");
-            String avatar = ch.optString("avatar", "");
-            if (!person.isEmpty() && avatar.startsWith("data:image/")) {
-                try { avatars.put(person, avatar); } catch (Exception ignored) { }
-            }
         }
-        SystemStore.mergeAvatars(c, avatars);
     }
 
     private static void ensureOne(NotificationManager nm, String id, String name) {

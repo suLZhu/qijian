@@ -109,7 +109,7 @@ public class AppLockActivity extends Activity {
         AppLockPalette paint = AppLockPalette.load(this);
         if (paint.sameAs(currentPalette)) return;
         currentPalette = paint;
-        if (paint.motif) root.setBackground(new PaperMotif(paint.background, paint.line));
+        if (paint.motif) root.setBackground(new PaperMotif(paint.background, paint.line, paint.motifOpacity));
         else root.setBackgroundColor(paint.background);
         getWindow().setBackgroundDrawable(new ColorDrawable(paint.background));
         title.setTextColor(AppLockPalette.readable(paint.text, paint.background));
@@ -150,15 +150,18 @@ public class AppLockActivity extends Activity {
     private static final class PaperMotif extends Drawable {
         private final int background;
         private final int line;
+        private final int opacity;
         private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
-        PaperMotif(int background, int line) { this.background = background; this.line = line; }
+        PaperMotif(int background, int line, float opacity) {
+            this.background = background; this.line = line; this.opacity = Math.round(opacity * 142f);
+        }
         @Override public void draw(Canvas canvas) {
             canvas.drawColor(background);
             float unit = Math.min(getBounds().width(), getBounds().height()) / 360f;
             if (unit <= 0f) return;
             float x = getBounds().right - 42 * unit, y = getBounds().bottom - 58 * unit;
             pen.setColor(line);
-            pen.setAlpha(94);
+            pen.setAlpha(opacity);
             pen.setStyle(Paint.Style.STROKE);
             pen.setStrokeWidth(Math.max(1f, unit));
             for (int i = 0; i < 5; i++) {

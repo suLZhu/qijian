@@ -8,7 +8,6 @@ import { genDebug } from './generationDebug.mjs'
 const BRIDGE = 'AiHomeSystem'
 const CALLBACKS = {
   open: '__aihomeNotificationOpen',
-  task: '__aihomeTaskFire',
   status: '__aihomeSystemStatusChanged',
 }
 
@@ -221,13 +220,6 @@ export function syncSystemChannels(channels) {
   try { b.syncChannels(JSON.stringify({ channels: Array.isArray(channels) ? channels : [] })); return true } catch { return false }
 }
 
-export function syncSystemAlarms(plan) {
-  const b = bridge()
-  if (!b || typeof b.syncAlarms !== 'function') return null
-  try { return parse(b.syncAlarms(JSON.stringify({ tasks: Array.isArray(plan) ? plan : [] }))) } catch { return null }
-}
-
-/** 冷启动：通知点击时 WebView 还没起来，原生层把 payload 存住，等页面来取。 */
 export function consumePendingOpen() {
   if (unhandledOpen) {
     const payload = unhandledOpen
@@ -261,7 +253,6 @@ function emit(type, payload) {
   for (const h of [...handlers]) {
     try {
       if (type === 'open') { if (h.onOpen) { h.onOpen(payload); handled = true } }
-      else if (type === 'task') h.onTaskFire?.(payload)
       else h.onStatusChanged?.()
     } catch { /* 单个订阅者出错不影响其它 */ }
   }
@@ -273,7 +264,6 @@ function install() {
   installed = true
   try {
     globalThis[CALLBACKS.open] = (payload) => emit('open', parse(payload) || payload)
-    globalThis[CALLBACKS.task] = (runId) => emit('task', String(runId ?? ''))
     globalThis[CALLBACKS.status] = () => emit('status')
     globalThis.__aihomeHttpStream = (id, payload) => {
       const callback = streamCallbacks.get(String(id || ''))

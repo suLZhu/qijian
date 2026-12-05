@@ -16,7 +16,6 @@ import { AgentRunner } from '../src/server/agent/AgentRunner.mjs'
 import { initToolLogs, listToolLogs } from '../src/toolLog.mjs'
 import { initToolPolicies, setPolicy } from '../src/server/agent/ToolPolicy.mjs'
 import { decideApproval, pendingList } from '../src/server/agent/ApprovalGate.mjs'
-import { createTaskScheduler } from '../src/server/agent/TaskScheduler.mjs'
 import { createChatActivity } from '../src/server/chatActivity.mjs'
 import { createToolRegistry } from '../src/server/agent/ToolRegistry.mjs'
 import { executeToolCall } from '../src/server/agent/ToolExecutor.mjs'
@@ -25,7 +24,7 @@ import { initProactive, isQuietHour, configure as configureProactive, wake as wa
 import { initProactiveHeat, dispatchProactiveRun, recoverInterruptedWakes } from '../src/server/agent/ProactiveHeat.mjs'
 import { initMemoryStore, SQLiteMemoryProvider } from '../src/server/agent/MemoryStore.mjs'
 import { migrateDatabase, migrateSnapshot } from '../src/server/identity.mjs'
-import { initInbox, addTaskResult, listInbox, markInboxRead } from '../src/inbox.mjs'
+import { initInbox } from '../src/inbox.mjs'
 
 const realFetch = globalThis.fetch
 
@@ -42,11 +41,6 @@ function makeDb() {
     CREATE TABLE ledger_operations (request_id TEXT PRIMARY KEY, entry_id TEXT NOT NULL, actor TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE mcp_connections (id TEXT PRIMARY KEY, person TEXT NOT NULL, name TEXT NOT NULL, url TEXT NOT NULL,
       transport TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, token_enc TEXT NOT NULL, updated_at TEXT NOT NULL);
-    CREATE TABLE scheduled_tasks (id TEXT PRIMARY KEY, person TEXT NOT NULL, title TEXT NOT NULL, prompt TEXT NOT NULL,
-      run_at TEXT NOT NULL, recurrence TEXT NOT NULL DEFAULT 'once', status TEXT NOT NULL DEFAULT 'scheduled',
-      last_run_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-      created_by TEXT NOT NULL DEFAULT 'user', temporary INTEGER NOT NULL DEFAULT 0, conversation_id TEXT,
-      interval_minutes INTEGER NOT NULL DEFAULT 0, execution_mode TEXT CHECK(execution_mode IN ('reminder','agent')));
   `)
   ensureMcpSchema(db)
   initAgentRuns(db)
@@ -427,53 +421,6 @@ test('11 助手之间完全隔离', async () => {
 })
 
 // ============================================================================
-// 12) 定时任务写回原 conversationId
-// ============================================================================
-test('12 定时任务绑定原会话', async () => {
-  const db = makeDb()
-  const fake = createFakeMcpServer()
-  installModel([textReply('定时任务完成')])
-  const runner = new AgentRunner(makeCtx(db, fake))
-
-  const now = new Date()
-  db.prepare(`INSERT INTO scheduled_tasks (id,person,title,prompt,run_at,recurrence,status,created_at,updated_at,conversation_id,execution_mode)
-    VALUES ('task-1',?, '早报', '生成早报', ?, 'once', 'scheduled', ?, ?, 'conv-timer-1','agent')`)
-    .run(PERSON, new Date(now.getTime() - 1000).toISOString(), now.toISOString(), now.toISOString())
-
-  let runId = null
-  const bus = new AgentEventBus()
-  bus.subscribe(e => { if (e.type === 'run_created' && e.taskId === 'task-1') runId = e.runId })
-  const scheduler = createTaskScheduler({ db, runner, bus, deliverTask: entry => addTaskResult(db, entry) })
-  assert.equal(scheduler.tick(), 1)
-
-  const gotRun = await waitFor(() => runId && getAgentRun(db, runId)?.status !== 'running')
-  assert.ok(gotRun, '定时任务运行应完成')
-  const finished = getAgentRun(db, runId)
-  assert.equal(finished.status, 'succeeded')
-  assert.equal(finished.source, 'scheduled')
-  assert.equal(finished.conversationId, 'conv-timer-1') // 写回原会话
-  assert.equal(finished.taskId, 'task-1')
-  // once 任务完成后进入 completed
-  assert.equal(db.prepare('SELECT status FROM scheduled_tasks WHERE id=?').get('task-1').status, 'completed')
-  // 结果必须投递到收件箱（kind=task_result，信封带 runId/conversationId）
-  const results = listInbox(db).filter(m => m.kind === 'task_result')
-  assert.equal(results.length, 1)
-  assert.equal(results[0].id, 'task-' + runId)
-  assert.equal(results[0].person, PERSON)
-  const envelope = JSON.parse(results[0].content)
-  assert.equal(envelope.runId, runId)
-  assert.equal(envelope.conversationId, 'conv-timer-1')
-  assert.equal(envelope.answer, '定时任务完成')
-  // 幂等：同一次运行重复结算不产生第二行
-  const replay = addTaskResult(db, { person: PERSON, runId, taskId: 'task-1', conversationId: 'conv-timer-1', title: '早报', answer: '定时任务完成' })
-  assert.equal(replay.inserted, false)
-  assert.equal(listInbox(db).filter(m => m.kind === 'task_result').length, 1)
-  // 确认已读幂等（read_at IS NULL 条件更新）
-  assert.equal(markInboxRead(db, results[0].id), true)
-  assert.equal(markInboxRead(db, results[0].id), false)
-})
-
-// ============================================================================
 // 13) 主动任务写回原 conversationId
 // ============================================================================
 test('13 主动任务绑定原会话并投递', async () => {
@@ -795,7 +742,6 @@ test('哨兵仅能更新自己的便签计划，不改权限、预算或用户�
   assert.equal(own.daily_token_limit,1000)
   assert.equal(own.allow_chat,1)
   assert.equal(db.prepare('SELECT plan_note FROM proactive_settings WHERE person=?').get('assistant-yanshuo').plan_note,'')
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM scheduled_tasks').get().n,0)
   const manual = await createToolRegistry({db,person:PERSON,mcpList:()=>[],mcpCall:()=>{}})
   assert.equal(manual.describe('proactive_plan_update'),null)
   db.close()

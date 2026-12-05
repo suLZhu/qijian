@@ -39,9 +39,6 @@ const TOOL_PURPOSES = {
   workflow_create: '安排后台工作流',
   workflow_manage: '暂停或恢复助手工作流',
   workflow_list: '查看助手工作流',
-  scheduled_task_create: '创建定时任务',
-  scheduled_task_list: '查看定时任务',
-  scheduled_task_manage: '管理定时任务',
 }
 
 export function toolPurpose(toolId) {

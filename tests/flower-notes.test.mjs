@@ -11,7 +11,7 @@ const { defaultFlower }=await load('src/layout/flowerNotes.ts')
 const { settingItems, settingTabs }=await load('src/layout/sections.ts')
 
 test('花笺覆盖默认页面，设置每个内页挑选稳定的小图案',()=>{
-  const ids=['home','phone','chat','theme','album','phone-call','profile'].map(view=>defaultFlower(view,null,true,false,'stars'))
+  const ids=['home','phone','chat','theme','album','phone-call','phone-mood','profile'].map(view=>defaultFlower(view,null,true,false,'stars'))
   ids.push(defaultFlower('memory-space',null,true,false,'stars'),defaultFlower('memory-space',null,true,false,'dream'))
   ids.push(defaultFlower('settings',null,true,false,'stars'))
   const settings=[]
@@ -33,7 +33,7 @@ test('花笺覆盖默认页面，设置每个内页挑选稳定的小图案',()=
   assert.notEqual(defaultFlower('settings','外观与主题',true,false,'stars','全局主题'),defaultFlower('settings','外观与主题',true,false,'stars','助手主题'))
 })
 test('助手主题和显式壁纸优先；默认小手机独立组件有背景压纹',()=>{
-  for(const view of ['chat','phone','phone-call','memory-space','album','profile'])assert.equal(defaultFlower(view,null,false,false,'stars'),undefined)
+  for(const view of ['chat','phone','phone-call','phone-mood','memory-space','album','profile'])assert.equal(defaultFlower(view,null,false,false,'stars'),undefined)
   assert.equal(defaultFlower('phone',null,true,true,'stars'),'sleeping-cat')
   assert.equal(defaultFlower('phone',null,false,true,'stars'),undefined)
 })

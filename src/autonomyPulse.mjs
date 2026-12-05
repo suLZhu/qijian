@@ -1,0 +1,317 @@
+// Local affect and scheduling state. No network and no memory writes in this module.
+// A persisted claim gates a model decision; only the host can perform a whitelisted action.
+export const PULSE_EVENT = 'qijian:autonomy-pulse-changed'
+export const PULSE_STORAGE_PREFIX = 'qijian.autonomyPulse.v1.'
+export const PULSE_THRESHOLD = 80
+export const PULSE_CAPS = Object.freeze({status:4,moment:2,game:1,message:1})
+export const PULSE_DRIVES = Object.freeze(['missing','sharing','curiosity','moodSwing'])
+const ACTION_TYPES = Object.keys(PULSE_CAPS)
+const TRACE_KINDS = ['quiet','scored','decision','action','silent','failed','relief']
+const MIN = 60_000, HOUR = 60*MIN, DAY = 24*HOUR
+const COOL = 45*MIN, LEASE = 40_000
+const HIDDEN = Symbol('pulse-page-hidden')
+const zeroDrives = () => Object.fromEntries(PULSE_DRIVES.map(d => [d,0]))
+const zeroCounts = () => Object.fromEntries(ACTION_TYPES.map(d => [d,0]))
+const clamp = (x,max) => Math.max(0,Math.min(max,Number.isFinite(x)?x:0))
+const stamp = x => Number.isFinite(x)&&x>0?Math.trunc(x):0
+const hhmm = x => typeof x==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(x)
+const keyOf = id => typeof id==='string'&&id.trim()&&id.length<=180 ? PULSE_STORAGE_PREFIX+encodeURIComponent(id) : ''
+const fallbackStorage = () => { try { return globalThis.localStorage } catch { return undefined } }
+
+function initial(){
+  return {enabled:false,allowMessages:false,quietStart:'23:00',quietEnd:'08:00',
+    drives:zeroDrives(),nextAt:0,windowStart:0,windowEnd:0,cooldownUntil:0,lastInteractionAt:0,
+    day:'',counts:zeroCounts(),trace:[],scoredAt:0,emotionAt:0,dreamAt:0,lockAt:0,hourBand:'',unresolvedCount:0,
+    relievedIds:[],sequence:0,runId:'',leaseUntil:0}
+}
+
+function normalized(raw){
+  const p=initial(),a=raw&&typeof raw==='object'?raw:{}
+  p.enabled=a.enabled===true
+  p.allowMessages=a.allowMessages===true
+  if(hhmm(a.quietStart))p.quietStart=a.quietStart
+  if(hhmm(a.quietEnd))p.quietEnd=a.quietEnd
+  for(const d of PULSE_DRIVES) p.drives[d]=clamp(a.drives?.[d],100)
+  for(const t of ACTION_TYPES) p.counts[t]=Math.floor(clamp(a.counts?.[t],PULSE_CAPS[t]))
+  for(const field of ['nextAt','windowStart','windowEnd','cooldownUntil','lastInteractionAt','scoredAt','emotionAt','dreamAt','lockAt','leaseUntil','sequence'])p[field]=stamp(a[field])
+  p.unresolvedCount=Math.floor(clamp(a.unresolvedCount,3))
+  p.hourBand=['dawn','day','dusk','night'].includes(a.hourBand)?a.hourBand:''
+  p.runId=typeof a.runId==='string'?a.runId.slice(0,80):''
+  p.day=typeof a.day==='string'&&/^\d{4}-\d\d-\d\d$/.test(a.day)?a.day:''
+  p.relievedIds=Array.isArray(a.relievedIds)?a.relievedIds.filter(x=>typeof x==='string'&&x.length<=180).slice(-20):[]
+  p.trace=Array.isArray(a.trace)?a.trace.slice(0,10).flatMap(x=>{
+    if(!x||!stamp(x.at)||!TRACE_KINDS.includes(x.kind))return []
+    return [{at:stamp(x.at),kind:x.kind,...(PULSE_DRIVES.includes(x.dominant)?{dominant:x.dominant}:{}),
+      ...(Number.isFinite(x.delta)?{delta:Math.max(-100,Math.min(100,Math.round(x.delta)))}:{}),
+      ...(ACTION_TYPES.includes(x.action)?{action:x.action}:{})}]
+  }):[]
+  return p
+}
+
+export function readPulse(assistantId,storage=fallbackStorage()){
+  try {const key=keyOf(assistantId);return key?normalized(JSON.parse(storage?.getItem(key)||'null')):initial()} catch {return initial()}
+}
+function notify(assistantId){
+  try{globalThis.window?.dispatchEvent(new CustomEvent(PULSE_EVENT,{detail:{assistantId}}))}catch{}
+}
+function save(assistantId,state,storage){
+  const key=keyOf(assistantId)
+  if(!key||!storage)return false
+  try{storage.setItem(key,JSON.stringify(state));notify(assistantId);return true}catch{return false}
+}
+const push=(p,row)=>({...p,trace:[row,...p.trace].slice(0,10)})
+
+export function configurePulse(assistantId,patch={},storage=fallbackStorage()){
+  const old=readPulse(assistantId,storage)
+  const next={...old}
+  for(const key of ['enabled','allowMessages'])if(typeof patch[key]==='boolean')next[key]=patch[key]
+  for(const key of ['quietStart','quietEnd'])if(hhmm(patch[key]))next[key]=patch[key]
+  if(['enabled','allowMessages','quietStart','quietEnd'].every(k=>old[k]===next[k]))return old
+  // Invalidation is durable even when toggles are changed from another page.
+  next.runId='';next.leaseUntil=0
+  if(old.enabled!==next.enabled||old.quietStart!==next.quietStart||old.quietEnd!==next.quietEnd){
+    next.nextAt=0;next.windowStart=0;next.windowEnd=0;next.scoredAt=0
+  }
+  return save(assistantId,next,storage)?next:old
+}
+
+export function relievePulse(assistantId,{id,now=Date.now()}={},storage=fallbackStorage()){
+  const old=readPulse(assistantId,storage)
+  if(typeof id!=='string'||!id||id.length>180||old.relievedIds.includes(id)||!stamp(now)||now<old.lastInteractionAt)return old
+  // A completed chat turn cancels any pending autonomous output. A disabled assistant
+  // remembers only the latest interaction timestamp, not an inactive pulse timeline.
+  let next={...old,lastInteractionAt:now,cooldownUntil:now+COOL,runId:'',leaseUntil:0,
+    relievedIds:[...old.relievedIds,id].slice(-20)}
+  if(old.enabled){
+    const missing=Math.max(0,old.drives.missing-50),sharing=Math.max(0,old.drives.sharing-45)
+    next=push({...next,drives:{...old.drives,missing,sharing},scoredAt:now},{at:now,kind:'relief',dominant:'missing',delta:missing-old.drives.missing})
+  }
+  return save(assistantId,next,storage)?next:old
+}
+
+function localClock(now,timeZone){
+  let p
+  const options={year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}
+  try{p=new Intl.DateTimeFormat('en-CA',{...options,...(timeZone?{timeZone}:{})}).formatToParts(now)}
+  catch{p=new Intl.DateTimeFormat('en-CA',options).formatToParts(now)}
+  const f=Object.fromEntries(p.map(x=>[x.type,x.value]))
+  return {day:f.year+'-'+f.month+'-'+f.day,hour:+f.hour,minute:+f.minute}
+}
+function hhmmToMinutes(x){return Number(x.slice(0,2))*60+Number(x.slice(3))}
+function quietAt(p,c){
+  const a=hhmmToMinutes(p.quietStart),b=hhmmToMinutes(p.quietEnd),m=c.hour*60+c.minute
+  return a===b?false:a<b?m>=a&&m<b:m>=a||m<b
+}
+export function pulseRemaining(state,timeZone,now=Date.now()){
+  const counts=state.day===localClock(now,timeZone).day?state.counts:zeroCounts()
+  return Object.fromEntries(ACTION_TYPES.map(a=>[a,PULSE_CAPS[a]-clamp(counts?.[a],PULSE_CAPS[a])]))
+}
+function schedule(p,now,quiet,random){
+  const [a,b]=quiet?[120,240]:[35,110]
+  const n=clamp(random(),1)
+  return {...p,windowStart:now+a*MIN,windowEnd:now+b*MIN,nextAt:now+Math.floor(a+n*(b-a))*MIN}
+}
+const recent=(at,now,span)=>at>0&&at<=now&&now-at<=span
+function eventAt(at,now){const instant=stamp(at);return instant<=now?instant:0}
+
+// Pulse inputs are scalars from local context; no snippets or user text are retained.
+export function scorePulse(previous,environment={},now=Date.now()){
+  const last=Math.max(previous.lastInteractionAt,eventAt(environment.lastInteractionAt,now))
+  const since=last?Math.max(0,now-last)/HOUR:0
+  const hours=previous.scoredAt?clamp((now-previous.scoredAt)/HOUR,4):0
+  const clock=localClock(now,environment.timeZone)
+  const band=clock.hour<6||clock.hour>=22?'night':clock.hour<10?'dawn':clock.hour<18?'day':'dusk'
+  const e=environment.emotion||{}, intensity=clamp(e.intensity,5)
+  const emotionAt=eventAt(e.updatedAt,now)
+  const newEmotion=emotionAt>previous.emotionAt&&recent(emotionAt,now,DAY)
+  const primary=typeof e.primary==='string'?e.primary:''
+  const activating=['joy_affection','playful_teasing','touched_grateful','sad_vulnerable','angry_hurt','雀跃','戏谑','委屈','嗔怒','撩拨','偏爱','妒意']
+  const intimate=['intimate_aroused','clingy_longing','悸动','渴慕','沉溺','思念']
+  const unfinished=Math.floor(clamp(environment.unresolvedCount,3))
+  const dreamAt=eventAt(environment.dreamAt,now)
+  const lockAt=eventAt(environment.lockAt,now)
+  const newDream=dreamAt>previous.dreamAt&&recent(dreamAt,now,2*DAY)
+  const newLock=lockAt>previous.lockAt&&recent(lockAt,now,DAY)
+  const privateWarmth=recent(emotionAt,now,DAY)&&intimate.includes(primary)?2:0
+  const inChat=since<0.5
+  const deltas={
+    missing:!last||inChat?0:hours*(Math.min(13,4+since*0.85)+privateWarmth+(unfinished?1.5:0)),
+    sharing:(newEmotion&&activating.includes(primary)?intensity*8:0)+hours*(inChat?0:1),
+    curiosity:(unfinished>previous.unresolvedCount?7*(unfinished-previous.unresolvedCount):0)+(newDream?13:0)+(newLock?8:0)+hours*unfinished*2.1,
+    moodSwing:(previous.hourBand&&previous.hourBand!==band?9:0)+(newEmotion?intensity*3:0)+hours*(band==='dusk'||band==='dawn'?3.3:1.8),
+  }
+  const drives=Object.fromEntries(PULSE_DRIVES.map(d=>[d,Math.min(100,Math.round((previous.drives[d]+deltas[d])*10)/10)]))
+  // Only commit each source activation once; old or invalid snapshots have no effect.
+  return {...previous,drives,lastInteractionAt:last,scoredAt:now,hourBand:band,
+    emotionAt:Math.max(emotionAt,previous.emotionAt),dreamAt:Math.max(dreamAt,previous.dreamAt),lockAt:Math.max(lockAt,previous.lockAt),
+    unresolvedCount:unfinished}
+}
+
+function cleaned(value,max){
+  if(typeof value!=='string')return ''
+  const text=value.replace(/[\p{Cc}\p{Cf}]/gu,' ').replace(/\s+/g,' ').trim()
+  return Array.from(text).slice(0,max).join('')
+}
+function decisionArray(raw){
+  if(typeof raw==='string'){
+    if(raw.length>4000)return null
+    const token=raw.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i,'$1')
+    try{raw=JSON.parse(token)}catch{return null}
+  }
+  return raw&&Array.isArray(raw.actions)?raw.actions:null
+}
+export function parsePulseDecision(raw,eligible=ACTION_TYPES){
+  const output=[],seen=new Set()
+  for(const a of (decisionArray(raw)||[]).slice(0,ACTION_TYPES.length)){
+    if(!a||!eligible.includes(a.type)||seen.has(a.type))continue
+    if(a.type==='status'){
+      const label=cleaned(a.label,24),thought=cleaned(a.thought,100)
+      if(!label||!thought)continue
+      output.push({type:'status',label,thought})
+    }else if(a.type==='moment'){
+      const text=cleaned(a.text,180)
+      if(!text||!['public','private'].includes(a.visibility))continue
+      output.push({type:'moment',text,visibility:a.visibility})
+    }else if(a.type==='game'||a.type==='message'){
+      const text=cleaned(a.text,a.type==='game'?45:120)
+      if(!text)continue
+      output.push({type:a.type,text})
+    }else continue
+    seen.add(a.type)
+  }
+  return output
+}
+
+function eligibleActions(p,dominant){
+  const types=['status']
+  if(dominant==='sharing'||dominant==='curiosity')types.push('moment')
+  if(dominant==='curiosity'||dominant==='moodSwing'||dominant==='sharing')types.push('game')
+  if(p.allowMessages&&dominant==='missing'&&p.drives.missing>=PULSE_THRESHOLD)types.push('message')
+  return types.filter(x=>p.counts[x]<PULSE_CAPS[x])
+}
+
+function dayState(state,now,zone){
+  const {day}=localClock(now,zone)
+  return state.day!==day?{...state,day,counts:zeroCounts()}:state
+}
+
+export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,random=Math.random,decide,apply}={}){
+  const active=new Map()
+  let stopped=false
+  const listen=e=>{
+    for(const [id,c] of active){
+      const matches=e.type===PULSE_EVENT?e.detail?.assistantId===id:!e.key||e.key===keyOf(id)
+      if(matches&&readPulse(id,storage).runId!==c.claim)c.controller.abort()
+    }
+  }
+  const visibility=()=>{if(globalThis.document?.hidden)for(const {controller} of active.values())controller.abort(HIDDEN)}
+  globalThis.document?.addEventListener('visibilitychange',visibility)
+  globalThis.window?.addEventListener(PULSE_EVENT,listen)
+  globalThis.window?.addEventListener('storage',listen)
+  function prepare(id,environment){
+    const started=now()
+    let p=dayState(readPulse(id,storage),started,environment.timeZone)
+    if(globalThis.document?.hidden||!p.enabled||!storage||!keyOf(id))return null
+    if(p.runId&&p.leaseUntil>started)return null
+    const quiet=quietAt(p,localClock(started,environment.timeZone))
+    if(!p.nextAt||p.nextAt>started+4*HOUR){
+      save(id,schedule({...p,scoredAt:started,runId:'',leaseUntil:0},started,quiet,random),storage)
+      return null
+    }
+    if(p.nextAt>started)return null
+    if(quiet){
+      save(id,push(schedule({...p,scoredAt:started,runId:'',leaseUntil:0},started,true,random),{at:started,kind:'quiet'}),storage)
+      return null
+    }
+    const next=scorePulse(p,environment,started)
+    const dominant=PULSE_DRIVES.reduce((a,b)=>next.drives[a]>=next.drives[b]?a:b)
+    const eligible=eligibleActions(next,dominant)
+    const delta=Math.round(next.drives[dominant]-p.drives[dominant])
+    const canRun=next.drives[dominant]>=PULSE_THRESHOLD&&started>=next.cooldownUntil&&eligible.length&&typeof decide==='function'&&typeof apply==='function'
+    p=schedule({...next,runId:'',leaseUntil:0},started,false,random)
+    if(!canRun){
+      save(id,push(p,{at:started,kind:'scored',dominant,delta}),storage)
+      return null
+    }
+    const sequence=p.sequence+1,claim=String(started)+'-'+sequence
+    const leased={...p,runId:claim,leaseUntil:started+LEASE,sequence}
+    if(!save(id,push(leased,{at:started,kind:'decision',dominant,delta}),storage))return null
+    return {claim,started,drives:next.drives,dominant,eligible}
+  }
+  async function tick(id,environment={}){
+    if(stopped||globalThis.document?.hidden||active.has(id)||!keyOf(id))return false
+    // Web Locks synchronize the short claim across tabs; do not hold one during network calls.
+    const locks=globalThis.navigator?.locks
+    const claim=locks?await locks.request('qijian-pulse:'+id,()=>!stopped&&!active.has(id)?prepare(id,environment):null):prepare(id,environment)
+    if(!claim||stopped)return false
+    const controller=new AbortController(),signal=controller.signal
+    active.set(id,{claim:claim.claim,controller})
+    const current=()=>{
+      const latest=readPulse(id,storage)
+      return !stopped&&!globalThis.document?.hidden&&!signal.aborted&&latest.enabled&&latest.runId===claim.claim&&latest.leaseUntil>now()?latest:null
+    }
+    const timeout=setTimeout(()=>controller.abort(),LEASE)
+    const untilAbort=(operation)=>new Promise((resolve,reject)=>{
+      if(signal.aborted){reject(signal.reason);return}
+      const abort=()=>reject(signal.reason)
+      signal.addEventListener('abort',abort,{once:true})
+      Promise.resolve().then(()=>{signal.throwIfAborted();return operation()}).then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort))
+    })
+    const release=(where,{reset=false,kind}={})=>{
+      let latest=readPulse(id,storage)
+      if(latest.runId!==claim.claim)return
+      // Persist the recurrence before awaiting the model for crash recovery; in the
+      // normal path anchor that same random interval to completion, not initiation.
+      const elapsed=clamp(where-claim.started,LEASE)
+      latest={...latest,runId:'',leaseUntil:0,nextAt:latest.nextAt+elapsed,
+        windowStart:latest.windowStart+elapsed,windowEnd:latest.windowEnd+elapsed}
+      if(reset)latest={...latest,drives:{...latest.drives,[claim.dominant]:15}}
+      if(kind)latest=push(latest,{at:where,kind,dominant:claim.dominant})
+      save(id,latest,storage)
+    }
+    let applied=false,errorWhileApplying=false
+    try{
+      if(!current())return false
+      const answer=await untilAbort(()=>decide({assistantId:id,dominant:claim.dominant,drives:claim.drives,eligible:claim.eligible,signal}))
+      if(!current()){release(now(),{kind:globalThis.document?.hidden?'silent':undefined});return false}
+      const requested=decisionArray(answer)
+      const actions=parsePulseDecision({actions:requested},claim.eligible)
+      if(!actions.length){
+        release(now(),{kind:requested?.length===0?'silent':'failed'})
+        return false
+      }
+      for(const action of actions){
+        let latest=current()
+        if(!latest)break
+        latest=dayState(latest,now(),environment.timeZone)
+        if(!eligibleActions(latest,claim.dominant).includes(action.type)||quietAt(latest,localClock(now(),environment.timeZone)))continue
+        // Reserve quota before applying; on an uncertain cancellation we never
+        // risk reissuing something that may already have happened.
+        const reserved={...latest,counts:{...latest.counts,[action.type]:latest.counts[action.type]+1}}
+        if(!save(id,reserved,storage)||!current())break
+        let result=false
+        try{result=(await untilAbort(()=>apply(action,{assistantId:id,dominant:claim.dominant,signal,turnId:claim.claim})))!==false}
+        catch{errorWhileApplying=true;if(!current())break}
+        const after=current()
+        if(!after)break
+        if(result){applied=true;save(id,push(after,{at:now(),kind:'action',dominant:claim.dominant,action:action.type}),storage)}
+        else save(id,{...after,counts:{...after.counts,[action.type]:Math.max(0,after.counts[action.type]-1)}},storage)
+      }
+      release(now(),{reset:applied,kind:applied?undefined:signal.reason===HIDDEN?'silent':errorWhileApplying?'failed':'silent'})
+      return applied
+    }catch{
+      release(now(),{reset:applied,kind:stopped||applied?undefined:signal.reason===HIDDEN?'silent':'failed'})
+      return applied
+    }finally{
+      clearTimeout(timeout)
+      active.delete(id)
+    }
+  }
+  return {tick,stop(){
+    stopped=true
+    globalThis.document?.removeEventListener('visibilitychange',visibility)
+    globalThis.window?.removeEventListener(PULSE_EVENT,listen)
+    globalThis.window?.removeEventListener('storage',listen)
+    for(const {controller} of active.values())controller.abort()
+  }}
+}

@@ -365,25 +365,26 @@ test('服务器 MCP 备份恢复保留凭据、请求头和助手绑定并保证
   try {const row=db.prepare('SELECT token_enc FROM mcp_connections WHERE id=?').get(id);const [iv,tag,ciphertext]=row.token_enc.split(':').map(value=>Buffer.from(value,'hex'));const cipher=createDecipheriv('aes-256-gcm',Buffer.from(SECRET,'hex'),iv);cipher.setAuthTag(tag);const credential=JSON.parse(Buffer.concat([cipher.update(ciphertext),cipher.final()]).toString());assert.deepEqual(credential,{token:'test-mcp-secret',headers:{'X-Workspace':'garden-secret'}})} finally {db.close()}
 })
 
-test('服务器任务备份恢复且拒绝退役记录',async()=>{
+test('服务器退役旧定时任务，旧备份不创建或恢复定时数据',async()=>{
   const headers={Authorization:'Bearer '+(await login()).body.token,'Content-Type':'application/json'}
   const request=(path,method='GET',body)=>fetch(BASE+path,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})})
   assert.equal((await fetch(BASE+'/api/backups/records')).status,401)
+  const snapshot=await (await request('/api/backups/records')).json()
+  assert.deepEqual(snapshot,{version:1,tables:{scheduled_tasks:[]}})
+  const old={version:1,tables:{scheduled_tasks:[{id:'old-timer',person:'assistant-yanweixi',prompt:'不应恢复提醒'}]}}
+  assert.equal((await request('/api/backups/restore','POST',{records:old})).status,200)
+  assert.equal((await request('/api/backups/restore','POST',{records:{...snapshot,tables:{...snapshot.tables,diary_entries:[]}}})).status,400)
+  for(const [path,method] of [['/api/tasks','GET'],['/api/tasks/run','POST'],['/api/tasks/old-timer','DELETE'],['/api/workflows/manage','POST']]){
+    const response=await request(path,method,method==='GET'?undefined:{})
+    assert.equal(response.status,410)
+    assert.match((await response.json()).error,/旧定时任务已停用/)
+  }
+  const autoWake=await request('/api/proactive','POST',{person:'assistant-yanweixi',action:'wake',automatic:true})
+  assert.equal(autoWake.status,200)
+  assert.match((await autoWake.json()).reason,/旧自动唤醒已停用/)
   const db=new DatabaseSync(join(dbDir,'test.sqlite'))
-  const task='cbaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
-  try {
-    db.prepare("INSERT INTO scheduled_tasks(id,person,title,prompt,run_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?)").run(task,'assistant-yanweixi','测试任务','提醒','2030-01-01','2026-01-01','2026-01-01')
-    const snapshot=await (await request('/api/backups/records')).json()
-    assert.deepEqual(Object.keys(snapshot.tables),['scheduled_tasks'])
-    db.prepare('DELETE FROM scheduled_tasks WHERE id=?').run(task)
-    const invalid=structuredClone(snapshot)
-    invalid.tables.scheduled_tasks.push({...invalid.tables.scheduled_tasks[0],id:''})
-    assert.equal((await request('/api/backups/restore','POST',{records:invalid})).status,400)
-    assert.equal(db.prepare('SELECT id FROM scheduled_tasks WHERE id=?').get(task),undefined)
-    assert.equal((await request('/api/backups/restore','POST',{records:{...snapshot,tables:{...snapshot.tables,diary_entries:[]}}})).status,400)
-    assert.equal((await request('/api/backups/restore','POST',{records:snapshot})).status,200)
-    assert.equal(db.prepare('SELECT title FROM scheduled_tasks WHERE id=?').get(task).title,'测试任务')
-  } finally {db.prepare('DELETE FROM scheduled_tasks WHERE id=?').run(task);db.close()}
+  try { assert.equal(db.prepare("SELECT name FROM sqlite_master WHERE name='scheduled_tasks'").get(),undefined) }
+  finally {db.close()}
 })
 
 test('服务器停用旧账本和日记接口，不删除已保存数据',async()=>{

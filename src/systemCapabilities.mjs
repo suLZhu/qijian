@@ -8,9 +8,7 @@ export const CAPABILITY_ROWS = [
   { id: 'background', label: '后台运行', okLabel: '正常', badLabel: '受限制' },
   { id: 'battery', label: '电池优化', okLabel: '已豁免', badLabel: '未豁免' },
   { id: 'overlay', label: '悬浮窗', okLabel: '已授权', badLabel: '未授权' },
-  { id: 'exactAlarm', label: '精确定时', okLabel: '可用', badLabel: '受限制' },
   { id: 'fullScreen', label: '全屏提醒', okLabel: '可用', badLabel: '需授权' },
-  { id: 'bootRestore', label: '开机恢复', okLabel: '正常', badLabel: '异常' },
 ]
 
 // 只在异常时显示的短句；不写教学文案。
@@ -20,9 +18,7 @@ const HINTS = {
   background: '系统限制了后台活动，点此查看',
   battery: '受电池优化限制，点此申请豁免',
   overlay: '未授权悬浮窗，点此开启',
-  exactAlarm: '未获精确闹钟权限，任务可能延迟',
   fullScreen: '未授权全屏提醒，锁屏只弹普通通知',
-  bootRestore: '检查系统自启动与开机广播',
 }
 
 // 每个能力对应的 Android 目标动作（token 白名单在原生层落地）。
@@ -35,29 +31,16 @@ export function systemSettingTarget(id, ok = false, sdk = 0) {
     case 'background': return 'app_details'
     case 'battery': return ok ? 'battery_optimization_settings' : 'battery_optimization_request'
     case 'overlay': return 'overlay_permission'
-    case 'exactAlarm': return ok ? 'app_details' : 'exact_alarm_permission'
     case 'fullScreen': return 'full_screen_intent_permission'
-    case 'bootRestore': return 'autostart_settings'
     default: return 'app_details'
   }
 }
 
 function truthy(v) { return v === true || v === 1 || v === 'true' || v === '1' }
 
-export function normalizeAlarm(raw) {
-  const a = raw && typeof raw === 'object' ? raw : {}
-  return {
-    registered: Number.isFinite(Number(a.registered)) ? Math.max(0, Number(a.registered)) : 0,
-    exact: truthy(a.exact),
-    degraded: truthy(a.degraded),
-    lastRestoreAt: String(a.lastRestoreAt || ''),
-    deliveredCount: Number.isFinite(Number(a.deliveredCount)) ? Math.max(0, Number(a.deliveredCount)) : 0,
-  }
-}
-
 /**
  * raw 来自 AiHomeSystem.status() 的解析结果；null / 非对象 = 没有原生层。
- * 返回的 rows 始终有 7 行，但 desktop 只显示「不可用」，不显示假的开关状态。
+ * 返回的 rows 始终为同一组权限，但 desktop 只显示「不可用」，不显示假的开关状态。
  */
 export function normalizeCapabilities(raw) {
   const source = raw && typeof raw === 'object' ? raw : null
@@ -72,7 +55,7 @@ export function normalizeCapabilities(raw) {
       action: systemSettingTarget(r.id, ok, sdk),
     }
   })
-  return { available: !!source, sdk, rows, alarm: normalizeAlarm(source?.alarm) }
+  return { available: !!source, sdk, rows }
 }
 
 export function capabilitySummary(caps) {

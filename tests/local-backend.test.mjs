@@ -200,16 +200,12 @@ test('记忆检索：镜像会话键按关键词打分返回，支持中文键�
   assert.equal(shortQuery.status, 400)
 })
 
-test('降级：后台 Agent 明确报错；MCP 在本地真连；定时任务已由本地调度器应答', async () => {
-  // 本地模式已支持定时任务：空请求体只做参数校验，绝不伪装成功也不提示「配置云服务器」。
-  const tasks = await body('/api/tasks', { method: 'POST', body: '{}' })
-  assert.equal(tasks.status, 400)
-  assert.doesNotMatch(tasks.data.error, /云服务器|暂不支持/)
-  assert.deepEqual((await getJSON('/api/tasks')).data, { tasks: [], textEditing: true })
-
-  const wf = await body('/api/workflows/manage', { method: 'POST', body: '{}' })
-  assert.equal(wf.status, 400)
-  assert.doesNotMatch(wf.data.error, /云服务器|暂不支持/)
+test('降级：后台 Agent 明确报错，MCP 在本地真连，已退役的任务接口不会触发', async () => {
+  for(const [path,method] of [['/api/tasks','GET'],['/api/tasks','POST'],['/api/tasks/run','POST'],['/api/workflows/manage','POST']]){
+    const retired=await body(path,method==='GET'?undefined:{method,body:'{}'})
+    assert.equal(retired.status,410)
+    assert.match(retired.data.error,/旧定时任务已停用/)
+  }
 
   // 本地模式现在会真连远程 MCP；未知/未绑定的服务是 404，而不是「不支持」。
   const mcp = await body('/api/mcp/00000000-0000-4000-8000-000000000000/call', { method: 'POST', body: '{}' })

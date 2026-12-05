@@ -20,6 +20,20 @@ const platform=Capacitor.getPlatform, headers=Capacitor.PluginHeaders, native=Ca
 const palettes=[]
 const add='[aria-label=添加供应商]'
 const vendor='.vendor-kelivo-head-actions [data-icon-action]'
+const transparent='rgba(0, 0, 0, 0)'
+async function flat(selector){
+ const surface=await until(()=>q(selector),'缺少 '+selector)
+ const style=cs(surface)
+ check(style.backgroundColor===transparent&&style.backgroundImage==='none',selector+' 仍有叠底')
+ return surface
+}
+function checkExpand(label){
+ const button=q('[aria-label="'+label+'"]'),slot=button?.closest('.qj-long-text-slot'),field=slot?.querySelector('textarea')
+ check(field,'缺少 '+label)
+ const a=field.getBoundingClientRect(),b=button.getBoundingClientRect()
+ check(a.left<=b.left&&a.right>=b.right&&a.top<=b.top&&a.bottom>=b.bottom&&a.bottom-b.bottom<=8,'最大主题高度下放大按钮不在文本框右下内侧')
+ check(parseFloat(cs(field).paddingInlineEnd)>=a.right-b.left&&parseFloat(cs(field).paddingBlockEnd)>0,'放大按钮与输入文字没有预留间距')
+}
 function measure(expected){
  const buttons=[...document.querySelectorAll(vendor)].filter(e=>e.offsetWidth)
  check(buttons.length>=3,'missing vendor actions')
@@ -45,11 +59,23 @@ try{
  const widget=await until(()=>q('.phone-open-widget iframe'),'缺少独立组件')
  check(cs('.phone-open-widget','::before').backgroundImage.includes('relief-sleeping-cat')&&cs(widget).backgroundColor==='rgba(0, 0, 0, 0)','组件未透出宿主纹理')
  await back()
- await click('[data-destination=settings]')
+ await click('.phone-launcher-dock [aria-label="电话"]');await flat('.phone-call-page')
+ await back();await click('[data-destination=settings]')
  await enter('外观与主题')
  check(q('.qj-preview').dataset.reliefPosition==='top'&&cs('.qj-settings-header-space','::after').backgroundImage!=='none','缺顶部纹理')
  await back();await enter('聊天与消息');await tab('信息注入')
  check(q('.qj-preview').dataset.reliefPosition==='middle'&&cs('.qj-preview','::after').backgroundPosition.includes('55%'),'缺中部纹理')
+ await flat('.settings-chat-injection')
+ await back();await enter('模型功能');await flat('.image-settings')
+ await tab('语音');await flat('.speech-settings')
+ await back();await enter('工作流');await flat('.workflow-panel')
+ await back();await enter('备份、诊断、说明');await tab('工具看板');await flat('.tool-dashboard')
+ await until(()=>q('.tool-dash-empty [data-icon="activity"]'),'工具看板空状态没有映射主题图标')
+ await back();await enter('世界书与 MCP');await tab('SKILL');await flat('.skill-workbench')
+ await click('.skill-toolbar [aria-label="新增技能"]')
+ const skill=await until(()=>q('.skill-editor'),'技能表单没有打开')
+ skill.style.setProperty('--ui-control-height','60px')
+ checkExpand('放大编辑简介');skill.style.removeProperty('--ui-control-height')
  await back();await enter('供应商与订阅');await until(()=>q(add),'缺模型渠道')
  check(q('.qj-preview').dataset.reliefPosition==='bottom'&&cs('.qj-preview','::after').backgroundPosition.includes('90%'),'缺底部纹理')
  measure(16)
@@ -59,12 +85,12 @@ try{
  await click('.ui-dialog-cancel');check(await pending===false,'弹层取消回调失效')
  const pack=normalizeThemePack({name:'自定义压纹测试',tokens:{'bg-page':'#123456','text-primary':'#ffffff','relief-image':'url("'+img+'")','relief-opacity':'0.35','utility-icon-size':'20px','relief-native':'0'},icons:{plus:'◆'}})
  upsertThemePack(pack);setActivePack(pack.id);window.dispatchEvent(new Event('aihome:theme-pack'))
- await until(()=>palettes.at(-1)?.background==='#123456'&&palettes.at(-1).motif===false,'自定义主题没有同步到原生语义色')
+ await until(()=>palettes.at(-1)?.background==='#123456'&&palettes.at(-1).motif===false&&palettes.at(-1).motifOpacity===0.35,'自定义主题没有同步到原生语义色与压纹透明度')
  measure(20)
- check(q(add).textContent==='◆'&&cs('.qj-preview','::after').backgroundImage.includes(img),'自定义主题未换图或压纹')
+ check(q(add).textContent==='◆'&&cs('.qj-preview','::after').backgroundImage.includes(img)&&cs('.qj-preview','::after').maskImage.includes('radial-gradient'),'自定义主题未换图或压纹没有羽化')
  const pending2=confirmDialog({title:'自定义弹层',message:'验证导入后仍能关闭'})
  await until(()=>q('.ui-dialog'),'自定义弹层没有挂载')
- check(cs('.ui-dialog','::after').backgroundImage.includes(img)&&cs('.ui-dialog','::after').opacity==='0.35','弹层未消费主题纹理 token')
+ check(cs('.ui-dialog','::after').backgroundImage.includes(img)&&cs('.ui-dialog','::after').opacity==='0.35'&&cs('.ui-dialog','::after').maskImage.includes('radial-gradient'),'弹层未消费主题纹理 token 或没有羽化')
  await click('.ui-dialog-cancel');await pending2
  await back();await click('[data-destination=phone]')
  const tileAfter=await until(()=>q('.phone-icon-grid [aria-label="压纹测试组件"]'),'主题切换后缺少桌面图标')

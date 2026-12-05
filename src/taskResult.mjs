@@ -4,7 +4,7 @@
 // created from — without the server ever touching conversation state (which
 // lives entirely in the frontend snapshot).
 //
-// Pure functions only (no DOM, no sqlite): shared by server.mjs / TaskScheduler
+// Pure functions only (no DOM, no sqlite): shared by autonomous/hearing results
 // via inbox.addTaskResult and by App.tsx via decideTaskConsumption, so the
 // consume-decision logic is the SAME code in production and in node tests.
 

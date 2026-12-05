@@ -13,7 +13,6 @@ export type WorkflowDraft=Pick<Workflow,'assistantId'|'name'|'enabled'|'trigger'
 export type WorkflowResult={status:'skipped';reason:string}|{status:'success'|'failed';runId?:string;detail?:string}
 export type WorkflowExecute=(workflow:Workflow,step:WorkflowStep,runId:string,index:number,signal:AbortSignal)=>unknown|Promise<unknown>
 export type WorkflowEnvironment={timeZone?:string;lastUserAt?:number}
-export type LegacyWorkflow=Workflow&{legacy:{kind:'scheduled-task';runAt:string;recurrence:string;intervalMinutes:number;status:string;conversationId:string;error?:string}}
 export const WORKFLOW_EVENT:string
 export const WORKFLOW_STORAGE_KEY:string
 export function readWorkflows(storage?:Storage):Workflow[]
@@ -23,7 +22,3 @@ export function workflowTriggerSummary(trigger:WorkflowTrigger):string
 export function workflowStepsSummary(steps:WorkflowStep[]):string
 export function runWorkflow(options:WorkflowEnvironment&{id:string;execute:WorkflowExecute;manual?:boolean;now?:number;storage?:Storage}):Promise<WorkflowResult>
 export function tickWorkflows(options:{execute:WorkflowExecute;environment:(assistantId:string)=>WorkflowEnvironment|null;storage?:Storage;now?:number}):Promise<Array<WorkflowResult&{id:string}>>
-export function projectScheduledTask(row:unknown,timeZone?:string):LegacyWorkflow|null
-export type UnifiedTask=Workflow&{source:'workflow'|'legacy';legacy?:LegacyWorkflow['legacy']&{createdBy:string;temporary:boolean;executionMode:'reminder'|'agent'}}
-export function unifiedScheduledTasks(workflows:Workflow[],legacyTasks:unknown[],timeZone?:string,assistantId?:string):UnifiedTask[]
-export function scheduledTaskDisplay(row:UnifiedTask|null):{trigger:string;status:string}

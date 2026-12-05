@@ -1,0 +1,69 @@
+.phone-mood-dashboard{
+  box-sizing:border-box;min-block-size:100%;min-inline-size:0;
+  padding:var(--space-3) var(--ui-content-gutter) calc(var(--space-5) + var(--app-safe-bottom,0px));
+  color:var(--text-primary);font-size:var(--type-item);line-height:var(--ui-copy-line);
+}
+.phone-mood-section{padding-block:var(--space-3);min-inline-size:0;overflow-wrap:anywhere}
+.phone-mood-section+.phone-mood-section{border-block-start:var(--border-width) var(--border-style) var(--divider-color)}
+.phone-mood-section :is(h2,h3,p,figure,dl,ul,ol){margin:0}
+.phone-mood-section h2{font-family:var(--qj-paper-heading-font,inherit);font-size:var(--type-display);margin-block:var(--space-1)}
+.phone-mood-section h3{font-size:var(--type-title);margin-block-end:var(--space-1)}
+.phone-mood-heading{display:flex;align-items:center;gap:var(--space-1-half);color:var(--text-secondary)}
+.phone-mood-muted,.phone-mood-controls p,.phone-mood-details p,.phone-mood-details time{color:var(--text-secondary);font-size:var(--type-caption)}
+.phone-mood-range{display:flex;flex-wrap:wrap;gap:var(--space-2);margin-block-start:var(--space-2)}
+.phone-mood-range button{
+  min-block-size:var(--ui-control-height);padding-inline:var(--space-2);
+  color:var(--text-primary);background:var(--transparent);font:inherit;
+  border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control)
+}
+.phone-mood-range button[aria-pressed=true]{background:var(--bg-subtle);border-color:var(--accent-color)}
+.phone-mood-dashboard :is(button,summary,input):focus-visible{outline:var(--border-width) solid var(--focus-ring);outline-offset:var(--space-half)}
+.phone-mood-chart svg{display:block;inline-size:100%;color:var(--accent-color);block-size:auto;max-block-size:calc(var(--ui-row-height) * 2)}
+.phone-mood-chart-guide{stroke:var(--divider-color);fill:none;vector-effect:non-scaling-stroke}
+.phone-mood-chart-trend{stroke:currentColor;stroke-width:1.4;fill:none;vector-effect:non-scaling-stroke}
+.phone-mood-chart circle{fill:currentColor}
+.phone-mood-chart figcaption{display:flex;justify-content:space-between;flex-wrap:wrap;gap:var(--space-1);font-size:var(--type-meta);color:var(--text-secondary)}
+.phone-mood-section .phone-mood-distribution{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));
+  gap:var(--space-half) var(--space-3);margin-block-start:var(--space-2)
+}
+.phone-mood-distribution>div,.phone-mood-drive{display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr);gap:var(--space-2)}
+.phone-mood-distribution dt,.phone-mood-distribution dd{margin:0;font-size:var(--type-caption)}
+.phone-mood-distribution dd{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:var(--space-1);align-items:center}
+.phone-mood-distribution dd small,.phone-mood-drive output{font-variant-numeric:tabular-nums;text-align:end;min-inline-size:3ch}
+.phone-mood-drives{display:grid;gap:var(--space-1-half);margin-block:var(--space-2)}
+.phone-mood-drive{grid-template-columns:minmax(4em,auto) minmax(0,1fr) max-content}
+.phone-mood-track{
+  position:relative;display:block;inline-size:100%;block-size:var(--range-track-size);
+  border-radius:var(--radius-control);background:var(--divider-color)
+}
+.phone-mood-track i{display:block;inline-size:var(--mood-value,0%);block-size:100%;border-radius:inherit;background:var(--accent-color)}
+.phone-mood-pulse{block-size:var(--space-1-half)}
+.phone-mood-pulse::after{
+  content:"";position:absolute;inset-inline-start:var(--mood-threshold);
+  inset-block:calc(-1 * var(--space-half));inline-size:var(--border-width);background:var(--text-primary)
+}
+.phone-mood-pulse[data-active=true] i{animation:phone-mood-breath 4s ease-in-out infinite alternate}
+@keyframes phone-mood-breath{from{opacity:.6}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.phone-mood-pulse[data-active=true] i{animation:none}}
+.phone-mood-details summary{
+  display:flex;align-items:center;gap:var(--space-2);cursor:pointer;min-block-size:var(--ui-control-height);
+  color:var(--text-primary);font-size:var(--type-caption);list-style:none
+}
+.phone-mood-details summary::-webkit-details-marker{display:none}
+.phone-mood-details summary>.ui-icon-image:last-child{margin-inline-start:auto;transition:transform .18s ease}
+.phone-mood-details[open] summary>.ui-icon-image:last-child{transform:rotate(180deg)}
+.phone-mood-details p{padding-block:var(--space-half)}
+.phone-mood-controls{
+  display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1) var(--space-3);
+  min-inline-size:0;color:var(--text-primary)
+}
+.phone-mood-controls label{display:flex;align-items:center;gap:var(--space-1-half);min-block-size:var(--ui-control-height);font-size:var(--type-caption)}
+.phone-mood-controls p{flex-basis:100%;margin:0}
+.phone-mood-controls [role=alert]{color:var(--danger)}
+.phone-mood-section :is(.phone-mood-notes,.phone-mood-timeline){list-style:none;padding:0}
+.phone-mood-notes{display:grid;gap:var(--space-1-half)}
+.phone-mood-notes li{border-inline-start:var(--border-width) var(--border-style) var(--accent-color);padding-inline-start:var(--space-2)}
+.phone-mood-timeline li{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:var(--space-2);padding-block:var(--space-1)}
+.phone-mood-timeline time{color:var(--text-secondary);font-size:var(--type-caption);font-variant-numeric:tabular-nums}
+.phone-mood-dream{margin-block-start:var(--space-2)}

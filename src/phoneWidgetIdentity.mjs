@@ -1,12 +1,15 @@
 import {arrangePhoneLayout} from './phoneGrid.mjs'
 
-export const PHONE_LAUNCHER_BUILTINS=Object.freeze(['builtin:memory','builtin:dream','builtin:album'])
+const ORIGINAL_BUILTINS=['builtin:memory','builtin:dream','builtin:album']
+const MOOD_ID='builtin:mood'
+export const PHONE_LAUNCHER_BUILTINS=Object.freeze([...ORIGINAL_BUILTINS,MOOD_ID])
 const custom=items=>items.filter(row=>row.type==='custom')
 const TITLE_MAX=40
 const titleKey=value=>typeof value==='string'?value.trim().normalize('NFC'):''
 
 export function phoneLauncherIds(items,order){
-  const ids=[...PHONE_LAUNCHER_BUILTINS,...custom(items).filter(row=>!row.hidden).map(row=>row.id)]
+  // Append the new entry so stored custom-widget slot numbers stay unchanged.
+  const ids=[...ORIGINAL_BUILTINS,...custom(items).filter(row=>!row.hidden).map(row=>row.id),MOOD_ID]
   const available=new Set(ids)
   const ranked=[]
   for(const id of order||[]){

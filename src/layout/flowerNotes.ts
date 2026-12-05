@@ -24,6 +24,7 @@ export function defaultFlower(view:string,section:string|null|undefined,followsD
     case 'phone':return phoneApp?'sleeping-cat':'peony'
     case 'chat':return 'willow'
     case 'phone-call':return 'butterfly'
+    case 'phone-mood':return 'butterfly'
     case 'album':return 'peony'
     case 'memory-space':return memoryTab==='dream'?'sleeping-cat':'willow'
     case 'profile':return 'sleeping-cat'

@@ -7,7 +7,7 @@ import {
   useAgentRuns, useAgentRunDetail, useApprovals, startRun, cancelRun, decideApproval, subscribeAgentEvents,
   RUN_STATUS_LABEL, RUN_SOURCE_LABEL, isRunActive, type AgentRun,
 } from './agentRuns'
-import { IconChevronDown, IconChevronUp } from './icons'
+import { IconActivity, IconChevronDown, IconChevronUp } from './icons'
 // P1-8：权限页面显示中文化；内部 mode / 工具 ID 不变。
 import { POLICY_MODES, policyLabel, toolPurpose } from './toolPolicyLabels.mjs'
 
@@ -265,7 +265,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
     </div>
     {error && <p className="tool-dash-error" role="alert" aria-live="polite">{error}</p>}
     {loading ? <div className="tool-dash-skeletons" aria-label="正在读取调用记录"><div className="tool-dash-skeleton"><i/><i/><i/></div><div className="tool-dash-skeleton"><i/><i/><i/></div><div className="tool-dash-skeleton"><i/><i/><i/></div></div>
-      : logs.length === 0 ? <div className="tool-dash-empty"><span>⚡</span><b>还没有符合条件的调用记录</b><small>工具调用后显示在这里。</small></div>
+      : logs.length === 0 ? <div className="tool-dash-empty"><IconActivity size={24}/><b>还没有符合条件的调用记录</b><small>工具调用后显示在这里。</small></div>
       : <ul className="tool-dash-list">{logs.map(log => {
         const open = expanded.includes(log.id)
         // CSS 只有 running/success/error 三组配色，新状态归并到最近的一组。

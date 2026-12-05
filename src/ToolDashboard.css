@@ -126,20 +126,11 @@
   align-items: center;
   gap: 7px;
   padding:var(--space-3) var(--space-2);
-  border-radius: 16px;
   background: var(--transparent);
-  border: 1px dashed var(--line, #cbc0d3);
+  border: 0;
   text-align: center;
 }
-.tool-dash-empty span {
-  width: 52px;
-  height: 52px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--accent-soft, #ede6f4);
-  font-size: 1.5em;
-}
+.tool-dash-empty .ui-icon-image { color: var(--accent-color); }
 .tool-dash-empty b { font-size: 0.95em; }
 .tool-dash-empty small { color: var(--muted, #7b7183); max-width: 30em; line-height: 1.6; }
 

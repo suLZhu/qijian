@@ -37,7 +37,7 @@ try{
   const chapters=all('.guide-page h2').map(e=>e.textContent)
   check(chapters.length===9&&chapters[0].includes('快速开始')&&chapters.at(-1).includes('常见问题'),'说明不是按上手到排障的顺序')
   const manual=q('.guide-page').textContent
-  for(const step of ['22:30','保存并试运行一次','旧定时任务入口已移除','同时注入地址','不是耗电统计','Token 使用明细']){
+  for(const step of ['22:30','保存并试运行一次','旧定时任务已停用','不会迁移','情绪看板','同时注入地址','不是耗电统计','Token 使用明细']){
     check(manual.includes(step)&&window.AiHomeGuide?.includes(step),'新版说明漏项：'+step)
   }
   check(!q('[aria-label="更新清单地址"]'),'说明和关于仍混在一起')

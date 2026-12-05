@@ -3,7 +3,7 @@
 // 用户正在该助手的对应会话里时不弹系统通知；渠道按 assistantId 动态生成，不写死两位助手。
 
 export const SYSTEM_CHANNEL_ID = 'aihome.system'
-export const SYSTEM_CHANNEL_NAME = '定时任务 / 系统消息'
+export const SYSTEM_CHANNEL_NAME = '工作流 / 系统消息'
 export const NOTIFIED_STORAGE_KEY = 'ai-home.notified.v1'
 export const NOTIFIED_TTL_MS = 7 * 24 * 60 * 60 * 1000
 export const MAX_NOTIFIED = 400
@@ -71,7 +71,7 @@ function hashKey(s) {
 }
 
 /**
- * 稳定 ID：本地任务与原生闹钟共用 task:<runId>；云端任务结果共用 task:<runId>；
+ * 稳定 ID：工作流和自动消息的运行结果按 runId 去重；
  * 收件箱主动消息用 inbox:<message.id>。同一条内容在重启 / 恢复前台 / 重复轮询里恒定。
  */
 export function notificationKey(input = {}) {
