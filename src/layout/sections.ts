@@ -23,7 +23,7 @@ export const settingItems = [
 
 export type SettingsSection = (typeof settingItems)[number][0]
 
-/** 只覆盖一级目录显示名；路由、子页标题与入口元数据保持不变。 */
+/** 只覆盖一级目录显示名；路由与入口元数据保持不变。 */
 export const settingsDirectoryLabels: Partial<Record<SettingsSection,string>> = {
   '外观与主题':'外观',
   '聊天与消息':'聊天展示',

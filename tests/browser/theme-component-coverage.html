@@ -26,18 +26,19 @@ try{
  check(texture.naturalWidth>=786,'参考背景图没有实际加载')
  rootNav('settings').click()
  await until(()=>find('.qj-row span','外观'),'设置未打开')
+ check(cs('.qj-top-title strong').fontFamily.includes('Qijian Paper Song'),'花笺一级标题未使用宋体')
  find('.qj-row span','外观').click()
  await until(()=>q('.theme-pack-import'),'外观未打开')
  const action='.theme-reset', importer='.theme-pack-import', flower='.theme-pack-builtin .theme-pack-main'
  check(q(flower)?.getAttribute('aria-pressed')==='true'&&q(flower).textContent.includes('花笺')&&!q('.theme-pack-builtin .theme-pack-del'),'内置主题未常驻或被错误标记为可删除')
  const themeColor=cs('.qj-preview').backgroundColor
- const headline='.qj-top-title strong'
- check(cs(headline).fontFamily.includes('Qijian Paper Song'),'花笺标题未使用宋体')
+ const stamp='.qj-settings-header-space'
+ check(!q('.qj-top-title')&&cs(stamp,'::after').backgroundImage.includes('soft-impressions'),'设置子页仍有标题或缺少纸纹')
  const headingFonts=await document.fonts.load('400 16px "Qijian Paper Song"','外观与主题')
  check(headingFonts.length===1&&headingFonts[0].status==='loaded','宋体未随应用加载')
  check(!cs('.theme-settings').fontFamily.includes('Qijian Paper Song'),'宋体误应用到正文')
  const glyph=cs('.qj-topbar .ui-icon-image')
- check(glyph.zIndex==='1'&&cs('.qj-topbar','::after').pointerEvents==='none','图标没有置于非交互装饰之上')
+ check(glyph.zIndex==='1'&&cs(stamp,'::after').pointerEvents==='none','图标没有置于非交互装饰之上')
  const baseline=cs(importer).borderRadius
  const rail=q('.qj-range-track'), marks=q('.qj-range-marks')
  check(rail.getBoundingClientRect().width>150&&rail.getBoundingClientRect().height>0&&cs(rail).backgroundColor!=='rgba(0, 0, 0, 0)'&&marks.children.length===17,'默认轨道或刻度不可见')
@@ -59,7 +60,7 @@ try{
  input.dispatchEvent(new Event('change',{bubbles:true}))
  await until(()=>q('.theme-pack-notice')?.textContent.includes('已导入并应用'), '主题导入未生效：'+q('.theme-pack-error')?.textContent)
  await until(()=>cs(importer).borderRadius==='3px','导入后圆角没有覆盖：'+cs(importer).borderRadius)
- check(!cs(headline).fontFamily.includes('Qijian Paper Song'),'其他主题仍被花笺宋体覆盖')
+ check(!q('.qj-top-title')&&cs(stamp,'::after').content==='none','其他主题出现子页标题或被花笺纸纹覆盖')
  check(q(flower)?.getAttribute('aria-pressed')==='false','导入后默认主题状态错误')
  check(cs(importer).clipPath==='none'&&cs(importer,'::before').clipPath.startsWith('polygon(')&&cs(importer,'::before').backgroundColor==='rgb(255, 248, 217)','撕纸形状或底色没接上')
  check(cs(action).borderTopWidth==='0px'&&cs(action).color==='rgb(33, 69, 111)','无边框动作没有独立主题色')
@@ -114,7 +115,7 @@ try{
  await until(()=>cs(importer).borderRadius===baseline&&cs(importer).clipPath==='none'&&cs(importer,'::before').content==='none','取消美化包后残留圆角或裁切')
  check(!document.documentElement.style.getPropertyValue('--qj-range-track-size'),'切回花笺后残留滑条变量')
  await until(()=>document.body.classList.contains('base-ui'),'花笺纸纹没有恢复')
- check(cs('.qj-preview').backgroundColor===themeColor&&q(flower).getAttribute('aria-pressed')==='true'&&cs(headline).fontFamily.includes('Qijian Paper Song'),'花笺配色、标题字体或选中状态未恢复')
+ check(cs('.qj-preview').backgroundColor===themeColor&&q(flower).getAttribute('aria-pressed')==='true'&&cs(stamp,'::after').backgroundImage.includes('soft-impressions'),'花笺配色、纸纹或选中状态未恢复')
  check(q('input[aria-label="字体大小"]').value===sliderValue,'切换主题误重置字号')
  check(!localStorage.getItem('ai-home.themePackActive')&&q('.theme-pack-row:not(.theme-pack-builtin)'),'主题选择没保存或误删除导入主题')
  q('.theme-pack-row:not(.theme-pack-builtin) .theme-pack-main').click()

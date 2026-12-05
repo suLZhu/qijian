@@ -602,7 +602,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const currentSettingsTab=section&&settingTabs[section]
     ? (settingTabs[section].includes(subsection)?subsection:settingTabs[section][0])
     : (subsection||section||'')
-  const settingsHeaderSwitch=view==='settings'&&!!section&&section!=='工作流'&&(currentSettingsTab==='世界书'||assistantSettingTabs.has(currentSettingsTab))
+  const settingsDetail=view==='settings'&&!!section
+  const settingsHeaderSwitch=settingsDetail&&section!=='工作流'&&(currentSettingsTab==='世界书'||assistantSettingTabs.has(currentSettingsTab))
   const workflowPage=view==='settings'&&section==='工作流'
   const workflowAssistant=people.includes(workflowScope)?workflowScope:people.includes(person)?person:people[0]||''
 
@@ -619,14 +620,16 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     '--assistant-wallpaper': props.chatBackgroundUrl ? `url(${assetUrl(props.chatBackgroundUrl)})` : undefined,
   } as CSSProperties
   const assistantIconScope=view==='chat'||view==='phone'||view==='phone-call'||view==='album'||view==='memory-space'||view==='profile'
-  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-paper-screen={paperScreen} data-default-flower={flower} data-settings-surface={view==='settings'?(section?'detail':'index'):undefined} style={props.appearanceStyle}>
+  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-paper-screen={paperScreen} data-default-flower={flower} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} style={props.appearanceStyle}>
     {view!=='circle-chat'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':'')} style={view==='chat'?activeChatStyle:undefined}>
       {view!=='home'&&<button type="button" className="qj-icon" aria-label="返回" onClick={handleBack}><IconBack size={18}/></button>}
       {view==='chat'
         ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{chatAvatar}</button><span className="qj-top-title qj-chat-title-line"><strong>{title}</strong>{props.showAssistantEmotion&&<AssistantEmotionBadge key={person} assistantId={person}/>}</span></div>
         : view==='home'
           ? <div className="qj-home-heading"><h1>栖间</h1><time dateTime={clock.getFullYear()+'-'+String(clock.getMonth()+1).padStart(2,'0')+'-'+String(clock.getDate()).padStart(2,'0')}>{clock.toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'})} · {windowMoment(clock).label}</time></div>
-          : view!=='circle'&&<div className="qj-top-title"><strong>{title}</strong></div>}
+          : settingsDetail
+            ? <span className="qj-settings-header-space" aria-hidden="true"/>
+            : view!=='circle'&&<div className="qj-top-title"><strong>{title}</strong></div>}
       {view==='chat'&&<button type="button" className="qj-icon qj-chat-phone" aria-label="打开小手机" title="小手机"
         onClick={()=>{stopSpeech();setSpeechStatus('');go('phone')}}><IconSmartphone size={18}/></button>}
       {nextChatAssistant&&(view==='chat'||view==='phone'||view==='phone-call'||view==='memory-space'||view==='album')&&
@@ -643,7 +646,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view==='chat'&&errorNotice&&<p className="qj-chat-error" role="alert">{errorNotice}</p>}
     </header>}
     <div className="theme-decoration-top" aria-hidden="true"/>
-    <main aria-label={view==='circle'?'负一屏':undefined} className={'qj-main'+(view==='chat'?' qj-chat-scroll assistant-theme-scope':'')+(rootSwipe?' qj-root-swipe':'')} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} onScroll={event => {
+    <main aria-label={settingsDetail?title:view==='circle'?'负一屏':undefined} className={'qj-main'+(view==='chat'?' qj-chat-scroll assistant-theme-scope':'')+(rootSwipe?' qj-root-swipe':'')} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} onScroll={event => {
       if (view !== 'chat') return
       const main = event.currentTarget
       const previous=lastScroll.current

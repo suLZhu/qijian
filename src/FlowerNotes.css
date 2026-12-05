@@ -30,17 +30,11 @@ body.base-ui .qj-preview[data-default-flower]{
   --qj-print-width:min(84%,22rem);
   --qj-print-opacity:.72;
 }
-body.base-ui .qj-preview[data-default-flower]:not([data-settings-surface=detail],[data-default-flower=lily-of-the-valley])::before,
-body.base-ui .qj-preview[data-default-flower][data-settings-surface=detail]>.qj-topbar::after{
+body.base-ui .qj-preview[data-default-flower]:not([data-settings-surface=detail],[data-default-flower=lily-of-the-valley])::before{
   content:"";position:absolute;z-index:-1;pointer-events:none;
   background-image:var(--qj-print-atlas);
   background-repeat:no-repeat;
   opacity:var(--qj-print-opacity);
-  /* Dissolve the tile boundary into the existing paper rather than showing a
-     separate rectangular sheet. The color inside the relief remains intact. */
-  mask-image:radial-gradient(ellipse at 58% 60%,#000 35%,rgb(0 0 0/.52) 57%,transparent 72%);
-}
-body.base-ui .qj-preview[data-default-flower]:not([data-settings-surface=detail],[data-default-flower=lily-of-the-valley])::before{
   inset-inline-end:0;inset-block-end:calc(var(--app-safe-bottom) + var(--qj-print-clearance,var(--ui-control-height)));
   inline-size:var(--qj-print-width);aspect-ratio:2/3;
   background-size:204% 204%;
@@ -52,17 +46,21 @@ body.base-ui .qj-preview[data-paper-screen=phone]{--qj-print-clearance:calc(var(
 body.base-ui .qj-preview.qj-preview-home[data-default-flower]{--qj-print-width:min(58%,15rem);--qj-print-opacity:.38}
 body.base-ui .qj-preview.qj-preview-chat[data-default-flower]{--qj-print-opacity:.46}
 body.base-ui .qj-preview[data-settings-surface=index]{--qj-print-width:min(58%,15rem);--qj-print-opacity:.48}
-body.base-ui .qj-preview[data-default-flower][data-settings-surface=detail]>.qj-topbar{
-  position:relative;isolation:isolate;
-}
-body.base-ui .qj-preview[data-default-flower][data-settings-surface=detail]>.qj-topbar::after{
-  inset-inline-end:var(--qj-pad-right);inset-block-end:0;
-  inline-size:calc(var(--qj-header-row) * 1.35);block-size:var(--qj-header-row);
-  background-size:300% 600%;background-position:var(--qj-print-detail);
-  opacity:.64;
-}
-body.base-ui .qj-preview[data-settings-surface=detail]>.qj-topbar:has(.qj-settings-switch-assistant,.qj-vendor-top-actions:not(:empty))::after{
-  inset-inline-end:clamp(4rem,26%,8rem);
+/* Keep the stamp within the free space between controls, and fade to fully
+   transparent before any edge of the atlas crop. Older WebViews may only
+   support the prefixed mask; without either, don't show a bare rectangle. */
+@supports ((mask-image:radial-gradient(#000,transparent)) or (-webkit-mask-image:radial-gradient(#000,transparent))){
+  body.base-ui [data-default-flower][data-settings-surface=detail] .qj-settings-header-space::after{
+    content:"";position:absolute;pointer-events:none;
+    inset-inline-end:var(--space-1);inset-block-end:var(--space-1);
+    block-size:calc(var(--qj-header-row) - var(--space-1) * 2);
+    inline-size:min(calc(100% - var(--space-1)),calc((var(--qj-header-row) - var(--space-1) * 2) * 1.5));
+    background:var(--qj-print-atlas) var(--qj-print-detail)/300% 600% no-repeat;
+    opacity:.68;
+    --qj-print-fade:radial-gradient(ellipse closest-side at center,#000 40%,rgb(0 0 0/.62) 67%,transparent 96%);
+    -webkit-mask-image:var(--qj-print-fade);
+    mask-image:var(--qj-print-fade);
+  }
 }
 body.base-ui .qj-preview[data-default-flower]>.qj-main :is(.qj-settings-page,.qj-circle,.phone-theme-scope){
   background-color:var(--transparent) !important;
@@ -93,7 +91,7 @@ body.base-ui .qj-preview[data-default-flower=lily-of-the-valley] .qj-circle{
 }
 @media (forced-colors:active),(prefers-contrast:more){
   body.base-ui .qj-preview[data-default-flower]::before,
-  body.base-ui .qj-preview[data-default-flower]>.qj-topbar::after{visibility:hidden}
+  body.base-ui [data-default-flower] .qj-settings-header-space::after{visibility:hidden}
 }
 
 /* The painted mask is always visible. Modern engines may add ink shading,

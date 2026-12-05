@@ -20,6 +20,7 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 }
 .qj-preview *{box-sizing:border-box}
 :where(.qj-preview) button{font:inherit;color:inherit;cursor:pointer}
+.qj-settings-header-space{position:relative;align-self:stretch;flex:1;min-inline-size:0}
 .qj-top-title{min-inline-size:0;flex:1;display:flex;flex-direction:column}
 .qj-top-title strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-title);line-height:1.3}
 .qj-icon{display:grid;place-items:center;inline-size:var(--qj-action-height,var(--ui-control-height));block-size:var(--qj-action-height,var(--ui-control-height));flex:none;padding:var(--qj-action-padding,0);line-height:1}

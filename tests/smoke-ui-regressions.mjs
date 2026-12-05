@@ -2,11 +2,12 @@ import {strict as assert} from 'node:assert'
 import puppeteer from 'puppeteer-core'
 import {createServer} from 'vite'
 import {checkIconPixelMatrix} from './icon-pixel-matrix.mjs'
+import {checkSettingsHeaderPrints} from './settings-header-prints.mjs'
 
 const fixtures=[
   'theme-icons','flower-icon-relief','chat-composer-token','chat-shell-controls','settings-form','chat-topbar',
   'chat-bubble-details','home-grouped-sidebar','workflow-shell','autonomy-tools-settings','workflow-runtime','workflow-assistant-chat','legacy-workflow-panel',
-  'theme-component-coverage','usage-assistant-totals','model-picker-layout','model-aggregates','provider-themed-narrow','settings-back-hierarchy','worldbook-search-flow','memory-auto-rules','memory-governance-compact','antigravity-gateway','mcp-settings-session','chat-phone-dialogs','shell-compact-theme','edit-and-resend','chat-send-error','chat-speech','chat-follow-latest','chat-reasoning-position','emoji-picker-density','sticker-restore','chat-injection-assistant','subscription-usage-dropdown','subscription-device-dialog','subscription-layout','request-diagnostics','window-home',
+  'theme-component-coverage','settings-all-pages','provider-settings-shell','usage-assistant-totals','model-picker-layout','model-aggregates','provider-themed-narrow','settings-back-hierarchy','worldbook-search-flow','memory-auto-rules','memory-governance-compact','antigravity-gateway','mcp-settings-session','chat-phone-dialogs','shell-compact-theme','edit-and-resend','chat-send-error','chat-speech','chat-follow-latest','chat-reasoning-position','emoji-picker-density','sticker-restore','chat-injection-assistant','subscription-usage-dropdown','subscription-device-dialog','subscription-layout','request-diagnostics','window-home',
 ]
 
 const server=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:0}})
@@ -19,7 +20,10 @@ try{
     executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
     headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu'],
   })
-  await checkIconPixelMatrix(browser,'http://127.0.0.1:'+address.port)
+  const origin='http://127.0.0.1:'+address.port
+  await checkIconPixelMatrix(browser,origin)
+  await checkSettingsHeaderPrints(browser,origin)
+  console.log('PASS settings-header-prints')
   const failures=[]
   for(const name of fixtures){
     const context=await browser.createBrowserContext()

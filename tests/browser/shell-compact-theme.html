@@ -81,7 +81,7 @@ try{
   await until(()=>q('[data-test-setting]'),'二级设置页面未打开')
   const switcher=await until(()=>getButton('切换助手'),'模型功能没有按助手选择')
   const top=R(q('.qj-topbar'))
-  T(R(switcher).right<=top.right&&R(q('.qj-top-title')).width>=60,'二级页助手切换挤掉顶栏标题')
+  T(R(switcher).right<=top.right&&R(q('.qj-settings-header-space')).right<=R(switcher).left&&!q('.qj-topbar .qj-top-title'),'二级页助手切换越界、重叠或仍显示顶栏标题')
   q('.qj-bottom button[data-destination="home"]').click()
   ;(await until(()=>q('.qj-home-chat-entry'),'无法返回主页')).click()
   const composer=await until(()=>q('.qj-compose-box'),'聊天未打开')
