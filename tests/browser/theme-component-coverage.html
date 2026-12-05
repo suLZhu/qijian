@@ -18,7 +18,9 @@ try{
  await until(()=>find('.qj-row span','外观'),'设置未打开')
  find('.qj-row span','外观').click()
  await until(()=>q('.theme-pack-import'),'外观未打开')
- const action='.theme-reset', importer='.theme-pack-import'
+ const action='.theme-reset', importer='.theme-pack-import', flower='.theme-pack-builtin .theme-pack-main'
+ check(q(flower)?.getAttribute('aria-pressed')==='true'&&q(flower).textContent.includes('花笺')&&!q('.theme-pack-builtin .theme-pack-del'),'内置主题未常驻或被错误标记为可删除')
+ const themeColor=cs('.qj-preview').backgroundColor
  const baseline=cs(importer).borderRadius
  const rail=q('.qj-range-track'), marks=q('.qj-range-marks')
  check(rail.getBoundingClientRect().width>150&&rail.getBoundingClientRect().height>0&&cs(rail).backgroundColor!=='rgba(0, 0, 0, 0)'&&marks.children.length===17,'默认轨道或刻度不可见')
@@ -32,7 +34,7 @@ try{
 
  check(cs(action).borderTopWidth==='0px'&&cs(action).backgroundColor==='rgba(0, 0, 0, 0)','默认辅助动作不应有边框或底色')
  const example=await (await fetch('/docs/beautify-pack-torn-note.example.json')).json()
- const pack={...example,tokens:{...example.tokens,'action-fg':'#21456f','range-track-size':'14px','range-thumb-bg':'#236e8a','range-thumb-size':'17px','send-bg':'#184851','send-fg':'#fff','border-color':'#db6334','divider-color':'#682ec0'}}
+ const pack={...example,bubble:{...example.bubble,style:'pixel'},tokens:{...example.tokens,'action-fg':'#21456f','range-track-size':'14px','range-thumb-bg':'#236e8a','range-thumb-size':'17px','send-bg':'#184851','send-fg':'#fff','border-color':'#db6334','divider-color':'#682ec0'}}
  const dt=new DataTransfer()
  dt.items.add(new File([JSON.stringify(pack)],'主题.json',{type:'application/json'}))
  const input=q('.theme-pack-actions input[type=file]')
@@ -40,6 +42,7 @@ try{
  input.dispatchEvent(new Event('change',{bubbles:true}))
  await until(()=>q('.theme-pack-notice')?.textContent.includes('已导入并应用'), '主题导入未生效：'+q('.theme-pack-error')?.textContent)
  await until(()=>cs(importer).borderRadius==='3px','导入后圆角没有覆盖：'+cs(importer).borderRadius)
+ check(q(flower)?.getAttribute('aria-pressed')==='false','导入后默认主题状态错误')
  check(cs(importer).clipPath.startsWith('polygon(')&&cs(importer).backgroundColor==='rgb(255, 248, 217)','撕纸形状或底色没接上')
  check(cs(action).borderTopWidth==='0px'&&cs(action).color==='rgb(33, 69, 111)','无边框动作没有独立主题色')
  const range='input[aria-label="字体大小"]'
@@ -77,6 +80,7 @@ try{
  q('.qj-home-chat-entry').click()
  const switcher='.qj-chat-topbar .qj-switch-assistant'
  await until(()=>q(switcher),'聊天顶栏切换未出现')
+ check(q('.qj-chat')?.dataset.bubble==='pixel','导入包气泡样式未生效')
  check(cs('.qj-send').backgroundColor==='rgb(24, 72, 81)'&&cs('.qj-send').color==='rgb(255, 255, 255)','发送按钮颜色没有吃到主题')
  check(cs('.qj-compose-box').borderTopColor==='rgb(219, 99, 52)','输入外框没有独立使用边框色')
  check(cs(switcher).color==='rgb(33, 69, 111)'&&cs(switcher).borderTopWidth==='0px','聊天切换没有继承辅助动作颜色或无框形态')
@@ -85,10 +89,18 @@ try{
  q('.qj-drawer-settings').click()
  await until(()=>find('.qj-row span','外观'),'返回后未看到外观入口')
  find('.qj-row span','外观').click()
- await until(()=>q('.theme-pack-reset'),'取消美化包入口丢失')
- q('.theme-pack-reset').click()
+ await until(()=>q('.theme-pack-builtin .theme-pack-main'),'取消美化包入口丢失')
+ q('.theme-pack-builtin .theme-pack-main').click()
  await until(()=>cs(importer).borderRadius===baseline&&cs(importer).clipPath==='none','取消美化包后残留圆角或裁切')
- check(!document.documentElement.style.getPropertyValue('--qj-range-track-size'),'取消美化包后残留滑条变量')
+ check(!document.documentElement.style.getPropertyValue('--qj-range-track-size'),'切回花笺后残留滑条变量')
+ await until(()=>document.body.classList.contains('base-ui'),'花笺纸纹没有恢复')
+ check(cs('.qj-preview').backgroundColor===themeColor&&q(flower).getAttribute('aria-pressed')==='true','花笺配色或选中状态未恢复')
+ check(q('input[aria-label="字体大小"]').value===sliderValue,'切换主题误重置字号')
+ check(!localStorage.getItem('ai-home.themePackActive')&&q('.theme-pack-row:not(.theme-pack-builtin)'),'主题选择没保存或误删除导入主题')
+ q('.theme-pack-row:not(.theme-pack-builtin) .theme-pack-main').click()
+ await until(()=>cs(importer).borderRadius==='3px','已保存的美化包无法再次应用')
+ q(flower).click()
+ await until(()=>document.body.classList.contains('base-ui'),'第二次切回花笺失败')
  result.textContent='PASS'
 }catch(error){result.textContent='FAIL '+(error.stack||error)}
 finally{root.unmount()}

@@ -3090,7 +3090,7 @@ export default function App() {
   // 聊天页优先用当前助手的独立外观（角色外观），否则跟随全局
   const effAppearance=personAppearance[person]
   const bgId=(effAppearance?.chatBackground==='follow'?undefined:effAppearance?.chatBackground)||themePrefs.chatBackground||'theme'
-  const bubbleId=(effAppearance?.bubble==='follow'?undefined:effAppearance?.bubble)||themePrefs.bubble||'soft'
+  const bubbleId=(effAppearance?.bubble==='follow'?undefined:effAppearance?.bubble)||assistantPack?.bubble?.style||activePack?.bubble?.style||themePrefs.bubble||'soft'
   const bgClass=bgId==='custom1'||bgId==='custom2'?'image':bgId
   const bubbleClass=bubbleId==='image'?'image':bubbleId
   const bgUrl=bgId==='custom1'?customAssets.bg1:bgId==='custom2'?customAssets.bg2:''
