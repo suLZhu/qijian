@@ -55,7 +55,7 @@ export function PhoneCallPage({assistantId,name,avatar,canCall,busy,version,acti
         </section>)}
     </section>
     <footer className="phone-call-footer">
-      <button type="button" className="phone-call-dial" aria-label="发起通话" title="发起通话" disabled={!canCall||busy} onClick={onDial}><IconPhone size={19}/></button>
+      <button data-icon-action="" type="button" className="phone-call-dial" aria-label="发起通话" title="发起通话" disabled={!canCall||busy} onClick={onDial}><IconPhone size={19}/></button>
     </footer>
   </section>
 }

@@ -121,7 +121,7 @@ export function RequestDiagnostics({person,lastRouteInfo}:{person:string;lastRou
   },[local])
   return <section className="maintenance-panel request-diagnostics">
     <div className="compact-section-head"><h3>模型请求记录</h3>
-      <button type="button" aria-label="刷新请求记录" onClick={()=>setDiagnostics(readDiagnostics())}><IconRefresh size={15}/></button>
+      <button data-icon-action="" type="button" aria-label="刷新请求记录" onClick={()=>setDiagnostics(readDiagnostics())}><IconRefresh size={15}/></button>
     </div>
     {lastRouteInfo&&<p className="request-diagnostic-note" role="status">{lastRouteInfo}</p>}
     {recurring.size>0&&<p className="request-diagnostic-note request-diagnostic-danger" role="status">

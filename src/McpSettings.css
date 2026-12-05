@@ -16,6 +16,5 @@
   padding:0;touch-action:manipulation;cursor:pointer;
 }
 .qj-preview .mcp-card-row :is(.mcp-card-edit,.mcp-card-delete){
-  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
-  background:var(--bg-surface);color:var(--text-primary);
+  color:var(--text-primary);
 }

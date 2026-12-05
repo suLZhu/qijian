@@ -76,12 +76,12 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
    <div className="worldbook-title-row">
      <div><h3>世界书</h3><p className="muted">共 {entries.length} 条</p></div>
      <div className="worldbook-toolbar">
-       <button ref={searchToggle} type="button" title={searchOpen?'收起搜索':'搜索世界书'} aria-label={searchOpen?'收起世界书搜索':'搜索世界书'}
+       <button data-icon-action="" ref={searchToggle} type="button" title={searchOpen?'收起搜索':'搜索世界书'} aria-label={searchOpen?'收起世界书搜索':'搜索世界书'}
          aria-expanded={searchOpen} aria-controls={searchOpen?searchId:undefined}
          onClick={()=>searchOpen?closeSearch():setSearchOpen(true)}><IconSearch size={15}/></button>
-       <button type="button" className="worldbook-add-btn" title="添加世界书" aria-label="添加世界书" onClick={openNew}><IconPlus size={15}/></button>
-       <button type="button" title="导入 JSON" aria-label="导入 JSON" onClick={()=>fileRef.current?.click()}><IconArrowDown size={15}/></button>
-       <button type="button" title="导出世界书" aria-label="导出世界书" onClick={exportFile}><IconArrowUp size={15}/></button>
+       <button data-icon-action="" type="button" className="worldbook-add-btn" title="添加世界书" aria-label="添加世界书" onClick={openNew}><IconPlus size={15}/></button>
+       <button data-icon-action="" type="button" title="导入 JSON" aria-label="导入 JSON" onClick={()=>fileRef.current?.click()}><IconArrowDown size={15}/></button>
+       <button data-icon-action="" type="button" title="导出世界书" aria-label="导出世界书" onClick={exportFile}><IconArrowUp size={15}/></button>
        <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={importFile}/>
      </div>
    </div>
@@ -92,7 +92,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
          setQuery(e.target.value)
        }}
        onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeSearch()}}}/>
-     <button type="button" className="worldbook-search-dismiss" aria-label="清空并收起世界书搜索" title="清空并收起" onClick={closeSearch}><IconClose size={15}/></button>
+     <button data-icon-action="" type="button" className="worldbook-search-dismiss" aria-label="清空并收起世界书搜索" title="清空并收起" onClick={closeSearch}><IconClose size={15}/></button>
    </div>}
    <section className="worldbook-list worldbook-catalog">
      <h4>已添加的条目<small>{searchText?`${visible.length} / ${entries.length}`:entries.length}</small></h4>
@@ -144,7 +144,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  </div>
  <div className="worldbook-form-page" hidden={!showForm}>
    <div className="worldbook-form-head">
-     <button type="button" className="worldbook-back" aria-label="关闭表单" onClick={closeForm}>×</button><b>{editing?'编辑条目':'新增世界书'}</b>
+     <button data-icon-action="" type="button" className="worldbook-back" aria-label="关闭表单" onClick={closeForm}>×</button><b>{editing?'编辑条目':'新增世界书'}</b>
    </div>
    <section className="world-editor">
      <div className="world-editor-grid">
@@ -157,7 +157,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
          {!always&&<>
            <label>关键词<div className="world-keyword-row">
              <input value={keywords} onChange={event=>setKeywords(event.target.value)} placeholder="例如：雾潮、灯塔"/>
-             <button type="button" aria-label="追加关键词分隔符" onClick={()=>setKeywords(v=>v.trim()?(v.trim().endsWith(',')?v:v+', '):'')}><IconPlus size={14}/></button>
+             <button data-icon-action="" type="button" aria-label="追加关键词分隔符" onClick={()=>setKeywords(v=>v.trim()?(v.trim().endsWith(',')?v:v+', '):'')}><IconPlus size={14}/></button>
            </div><small>逗号分隔；留空不会触发。</small></label>
            <details className="world-match-options"><summary>关键词高级选项</summary>
              <div className="world-inline-toggles">

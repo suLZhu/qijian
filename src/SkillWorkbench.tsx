@@ -63,8 +63,8 @@ export function SkillWorkbench({person}:{person:string}){
   return <section className="skill-workbench" aria-label="SKILL 技能库">
     <div className="skill-toolbar">
       <label className="skill-search"><IconSearch size={15}/><input type="search" aria-label="搜索技能" placeholder="搜索技能" value={query} onChange={e=>setQuery(e.target.value)}/></label>
-      <button type="button" aria-label="导入 SKILL.md" title="导入 SKILL.md" onClick={()=>fileRef.current?.click()}><IconFile size={16}/></button>
-      <button type="button" aria-label="新增技能" title="新增技能" aria-expanded={!!draft&&!editing} onClick={()=>{setEditing(null);setDraft(draft&&!editing?null:blank)}}><IconPlus size={16}/></button>
+      <button data-icon-action="" type="button" aria-label="导入 SKILL.md" title="导入 SKILL.md" onClick={()=>fileRef.current?.click()}><IconFile size={16}/></button>
+      <button data-icon-action="" type="button" aria-label="新增技能" title="新增技能" aria-expanded={!!draft&&!editing} onClick={()=>{setEditing(null);setDraft(draft&&!editing?null:blank)}}><IconPlus size={16}/></button>
       <input ref={fileRef} hidden type="file" accept=".md,text/markdown,text/plain" aria-label="选择 SKILL.md 文件" onChange={e=>void importFile(e)}/>
     </div>
     {notice&&<p className="skill-note" role="status">{notice}</p>}

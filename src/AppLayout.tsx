@@ -721,26 +721,26 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         {m.id&&messageAction?.scope===scope&&messageAction.id===m.id&&!selecting&&
           <div className="qj-message-actions qj-message-icon-actions" role="group" aria-label="消息操作">
             {(props.onEditMessage||(m.role==='user'&&props.onEditAndResend))&&
-              <button type="button" aria-label="编辑消息" title="编辑" onClick={()=>{
+              <button data-icon-action="" type="button" aria-label="编辑消息" title="编辑" onClick={()=>{
                 setEmojiOpen(false);setToolsOpen(false);setBindingPanel(null);setTokensOpen(false)
                 setMessageEdit({scope,id:m.id!,text:m.content,canResend:m.role==='user'});setMessageAction(null)
               }}><IconEdit size={16}/></button>}
-            <button type="button" aria-label="多选消息" title="多选" onClick={()=>{
+            <button data-icon-action="" type="button" aria-label="多选消息" title="多选" onClick={()=>{
               setSelection({scope,ids:[m.id!]});setMessageAction(null)
             }}><IconCheck size={16}/></button>
             {m.role==='assistant'&&props.onSpeak&&m.content.trim()&&
-              <button type="button" aria-label="播放语音" title="播放语音" onClick={()=>{
+              <button data-icon-action="" type="button" aria-label="播放语音" title="播放语音" onClick={()=>{
                 setMessageAction(null);void speak(cleanupMessageText(m.content))
               }}><IconVolume size={16}/></button>}
-            {props.onDeleteMessages&&<button type="button" className="is-danger" aria-label="删除消息" title="删除" onClick={()=>{
+            {props.onDeleteMessages&&<button data-icon-action="" type="button" className="is-danger" aria-label="删除消息" title="删除" onClick={()=>{
               setMessageAction(null);void confirmDeleteMessages([m.id!])
             }}><IconTrash size={16}/></button>}
             {m.role==='assistant'&&historyStart+i===actualMessages.length-1&&props.onRegenerateMessage&&
-              <button type="button" aria-label="重新生成" title="重新生成" disabled={props.sending} onClick={()=>{
+              <button data-icon-action="" type="button" aria-label="重新生成" title="重新生成" disabled={props.sending} onClick={()=>{
                 setEmojiOpen(false);setToolsOpen(false);setBindingPanel(null);setTokensOpen(false)
                 setMessageAction(null);void props.onRegenerateMessage?.(m.id!)
               }}><IconRefresh size={16}/></button>}
-            <button type="button" aria-label="关闭操作" title="关闭" onClick={()=>setMessageAction(null)}><IconClose size={16}/></button>
+            <button data-icon-action="" type="button" aria-label="关闭操作" title="关闭" onClick={()=>setMessageAction(null)}><IconClose size={16}/></button>
           </div>}
         </div>{m.role==='user'&&display.userAvatar&&<span className="qj-avatar">{props.userAvatar?<img src={assetUrl(props.userAvatar)} alt=""/>:(props.userName||'我').slice(0,1)}</span>}</div>})}
         {showGeneration && <span className="qj-generation-status" role="status">
@@ -770,7 +770,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
               {workflowPage&&workflowAssistant&&<div className="qj-workflow-actions" role="group" aria-label="工作流助手范围">
                 <div className="workflow-assistant-strip">{people.map(id=><button type="button" key={id} aria-pressed={workflowAssistant===id}
                   title={displayName(id)} onClick={()=>setWorkflowScope(id)}><span>{displayName(id)}</span></button>)}</div>
-                {currentSettingsTab==='工作流'&&props.renderWorkflow&&<button className="qj-workflow-create" aria-label="新建工作流" title="新建工作流" type="button"
+                {currentSettingsTab==='工作流'&&props.renderWorkflow&&<button data-icon-action="" className="qj-workflow-create" aria-label="新建工作流" title="新建工作流" type="button"
                   onClick={()=>setWorkflowNew(count=>count+1)}><IconPlus size={16}/></button>}
               </div>}
               <SettingsContent section={section} selected={subsection} onSelect={setSubsection} render={tab=>tab==='自主生活'
@@ -816,8 +816,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     {view === 'chat' && bindingPanel && <div className="qj-tool-tray qj-binding-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label={bindingPanel==='world'?'世界书':'MCP'}><header><strong>{bindingPanel==='world'?'世界书':'MCP'}</strong><button type="button" className="qj-icon" aria-label="关闭" onClick={()=>setBindingPanel(null)}><IconClose size={18}/></button></header><small>当前助手：{displayName(person)}</small>{props.renderBinding?.(bindingPanel)}</div>}
     {view === 'chat' && props.pending && <div className="qj-attachment-list assistant-theme-scope" style={activeChatStyle} aria-label="待发送消息"><span>{props.pending.status==='needs_review'?'等待确认':'待发送'}：{props.pending.text||'附件'}{props.pending.attachments?.map(a=>' · '+(a.name||'附件')).join('')}<button onClick={()=>setPendingEdit({scope,text:props.pending?.text||''})}>编辑</button><button onClick={()=>{setPendingEdit(null);props.onCancelPending?.()}}>撤回</button>{props.pending.status==='needs_review'&&<button disabled={props.sending} onClick={props.onConfirmPending}>发送</button>}</span></div>}
     {view === 'chat' && props.pending && pendingEdit?.scope===scope && <div className="qj-pending-edit assistant-theme-scope" style={activeChatStyle}><ExpandableTextarea aria-label="编辑待发送消息" value={pendingEdit.text} onChange={e=>setPendingEdit({scope,text:e.target.value})}/><button onClick={()=>{if(props.onEditPending?.(pendingEdit.text))setPendingEdit(null)}} disabled={!pendingEdit.text.trim()&&!props.pending.attachments?.length}>保存</button><button onClick={()=>setPendingEdit(null)}>取消</button></div>}
-    {view === 'chat' && attachments.length>0 && <div className="qj-attachment-list assistant-theme-scope" style={activeChatStyle} aria-label="待发送附件">{attachments.map((a,i)=><span key={i}>{a.name}<button type="button" aria-label={'移除 '+a.name} onClick={()=>setAttachments(old=>old.filter((_,j)=>i!==j))}><IconClose size={16}/></button></span>)}</div>}
-    {view === 'chat' && albumNotice?.scope===scope && <p className="qj-album-notice assistant-theme-scope" style={activeChatStyle} role="status">{albumNotice.text}<button type="button" aria-label="关闭提示" onClick={()=>setAlbumNotice(undefined)}><IconClose size={13}/></button></p>}
+    {view === 'chat' && attachments.length>0 && <div className="qj-attachment-list assistant-theme-scope" style={activeChatStyle} aria-label="待发送附件">{attachments.map((a,i)=><span key={i}>{a.name}<button data-icon-action="" type="button" aria-label={'移除 '+a.name} onClick={()=>setAttachments(old=>old.filter((_,j)=>i!==j))}><IconClose size={16}/></button></span>)}</div>}
+    {view === 'chat' && albumNotice?.scope===scope && <p className="qj-album-notice assistant-theme-scope" style={activeChatStyle} role="status">{albumNotice.text}<button data-icon-action="" type="button" aria-label="关闭提示" onClick={()=>setAlbumNotice(undefined)}><IconClose size={13}/></button></p>}
     <input ref={imagePicker} hidden type="file" accept="image/*" multiple onChange={e=>void addFiles(e.target.files)}/>
     <input ref={filePicker} hidden type="file" multiple onChange={e=>void addFiles(e.target.files)}/>
     <input ref={cameraPicker} hidden type="file" accept="image/*" capture="environment" onChange={e=>void addFiles(e.target.files)}/>
@@ -826,7 +826,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       onSend={file=>props.onSendVoice!(person,activeConversation.id,file,'')}
       onTranscribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}
       onUse={text=>{props.onDraftChange?.([draft,text].filter(Boolean).join('\n'));setVoiceScope(null);requestAnimationFrame(()=>composeRef.current?.focus())}}/>}
-    {view==='chat'&&readingThisHistory&&<div className="qj-latest-row assistant-theme-scope" style={activeChatStyle}><button type="button" className="qj-action" aria-label="回到最新" title="回到最新" onClick={jumpToLatest}><IconArrowBottom size={16}/></button></div>}
+    {view==='chat'&&readingThisHistory&&<div className="qj-latest-row assistant-theme-scope" style={activeChatStyle}><button data-icon-action="" type="button" className="qj-action" aria-label="回到最新" title="回到最新" onClick={jumpToLatest}><IconArrowBottom size={16}/></button></div>}
     {view==='chat'&&emojiOpen&&selection?.scope!==scope&&voiceScope!==scope&&<div ref={emojiTray} className="qj-tool-tray qj-emoji-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="选择表情"><EmojiPicker onClose={()=>setEmojiOpen(false)} onEmoji={emoji=>{const field=composeRef.current,start=field?.selectionStart??draft.length,end=field?.selectionEnd??start;props.onDraftChange?.(draft.slice(0,start)+emoji+draft.slice(end));requestAnimationFrame(()=>{field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>{const type=url.startsWith('data:image/')?(url.slice(5,url.indexOf(';'))||'image/webp'):/\.png(?:\?|$)/i.test(url)?'image/png':/\.jpe?g(?:\?|$)/i.test(url)?'image/jpeg':/\.gif(?:\?|$)/i.test(url)?'image/gif':'image/webp';setAttachments(old=>[...old,{name:'图片表情',type,size:Math.max(1,Math.round(url.length*.75)),dataUrl:url,preview:url}].slice(0,8));setEmojiOpen(false)}}/></div>}
     {view === 'chat' && selection?.scope!==scope && voiceScope!==scope && <div className="qj-composer assistant-theme-scope" style={activeChatStyle}><div className="qj-compose-box">
       <ExpandableTextarea key={scope} textareaRef={composeRef} className="qj-compose-input" value={draft} onChange={e=>props.onDraftChange?.(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void submit()}}} placeholder="输入消息…" rows={1} aria-label="输入消息"/>
@@ -852,7 +852,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       onAccept={()=>phoneCalls.accept(call.id)} onClose={()=>{phoneCalls.dismiss()}}
       onConnected={()=>phoneCalls.change(call.id,'connected')} onStopped={message=>phoneCalls.fail(call.id,message)}
       onTurn={(file,signal)=>props.onVoiceTurn!(call.assistantId,call.conversationId,file,signal)}/>)(phoneCalls.active)}
-    {!phoneCalls.active&&phoneCalls.notice&&<div className="phone-call-notice" role="status">{phoneCalls.notice}<button type="button" aria-label="关闭通话提示" onClick={phoneCalls.clearNotice}><IconClose size={14}/></button></div>}
+    {!phoneCalls.active&&phoneCalls.notice&&<div className="phone-call-notice" role="status">{phoneCalls.notice}<button data-icon-action="" type="button" aria-label="关闭通话提示" onClick={phoneCalls.clearNotice}><IconClose size={14}/></button></div>}
     {view==='chat'&&tokensOpen&&<><button type="button" className="qj-chat-scrim" aria-label="收起 Token 明细" onClick={()=>setTokensOpen(false)}/><section className="qj-tool-tray qj-turn-tokens assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="最近 10 条 Token 用量">
       <header><strong>最近 10 条 Token 用量</strong><button type="button" className="qj-icon" aria-label="关闭 Token 明细" onClick={()=>setTokensOpen(false)}><IconClose size={16}/></button></header>
       <TokenUsageList records={tokenRows.slice(0,RECENT_TOKEN_LIMIT)}/>

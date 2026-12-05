@@ -1,3 +1,23 @@
+/* Icon-only utility actions sit directly on their surrounding surface.
+   Use the marker for local buttons; qj-icon already denotes shared actions.
+   The important layer prevents legacy control rules from repainting a box.
+   Keep layout, theme icon/ink, disabled behavior and keyboard focus separate. */
+@layer qj-icon-action-chrome{
+  button:where(.qj-icon,[data-icon-action]){
+    background:var(--transparent) !important;
+    border:0 !important;
+    box-shadow:var(--shadow-none) !important;
+  }
+  button:where(.qj-icon,[data-icon-action])::before{content:none !important}
+}
+button[data-icon-action]:focus-visible{
+  outline:var(--border-width) var(--border-style) var(--focus-ring);
+  outline-offset:calc(-1 * var(--border-width));
+}
+button[data-icon-action]:is([aria-expanded=true],[aria-pressed=true]):not(:disabled){
+  color:var(--qj-action-active-fg,var(--accent-color));
+}
+
 /* Shared chrome. Resolve fallbacks at the control, not on .shell: a
    global pack must inherit through the shell and an assistant can override it. */
 :is(.qj-action,.qj-icon){

@@ -73,7 +73,7 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
             <span className="theme-pack-text"><b>{pack.name}</b><small>{pack.author || '未署名'}{pack.description ? ' · ' + pack.description : ''}</small></span>
             <span className="theme-pack-state">{pack.id === activeId ? '使用中' : '应用'}</span>
           </button>
-          {<button type="button" className="theme-pack-del" aria-label={'删除 ' + pack.name} onClick={() => void removePack(pack.id)}><IconTrash size={14}/></button>}
+          {<button data-icon-action="" type="button" className="theme-pack-del" aria-label={'删除 ' + pack.name} onClick={() => void removePack(pack.id)}><IconTrash size={14}/></button>}
         </div>)}
       </div>
       <div className="theme-pack-actions">

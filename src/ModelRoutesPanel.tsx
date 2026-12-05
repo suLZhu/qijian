@@ -209,7 +209,7 @@ export function ModelAggregatePanel({groups,vendors,profiles,subscriptions,route
   return <section className="aggregate-panel" aria-label="聚合线路">
     <header className="aggregate-head">
       <b>聚合线路</b>
-      {!editor&&<button type="button" className="aggregate-icon" aria-label="新建聚合线路" title="新建聚合线路"
+      {!editor&&<button data-icon-action="" type="button" className="aggregate-icon" aria-label="新建聚合线路" title="新建聚合线路"
         disabled={groups.length>=MAX_AGGREGATE_GROUPS}
         onClick={()=>setEditor({id:crypto.randomUUID(),name:'',members:[],error:''})}><IconPlus size={17}/></button>}
     </header>
@@ -219,7 +219,7 @@ export function ModelAggregatePanel({groups,vendors,profiles,subscriptions,route
       {legacy?<p className="aggregate-note">原线路的模型映射和优先级保留不变。</p>:<>
         <div className="aggregate-head">
           <b>勾选模型 <small>{editor.members.length} / {MAX_AGGREGATE_NODES}</small></b>
-          <button type="button" className="aggregate-icon" aria-label={searchOpen?'收起搜索':'搜索模型'} aria-expanded={searchOpen}
+          <button data-icon-action="" type="button" className="aggregate-icon" aria-label={searchOpen?'收起搜索':'搜索模型'} aria-expanded={searchOpen}
             onClick={()=>{setSearchOpen(!searchOpen);setQuery('')}}><IconSearch size={15}/></button>
         </div>
         {searchOpen&&<input type="search" autoFocus value={query} onChange={event=>setQuery(event.target.value)}
@@ -259,10 +259,10 @@ export function ModelAggregatePanel({groups,vendors,profiles,subscriptions,route
         return <div className="aggregate-item" key={group.id} data-aggregate-id={group.id}>
           <div className="aggregate-item-head">
             <div><b>{group.name}</b><small>{titles.length?titles.join(' → '):group.logicalIds.join('、')}{cooling?' · 部分节点冷却中':''}</small></div>
-            <button type="button" className="aggregate-icon" aria-label={'编辑聚合 '+group.name} onClick={()=>{
+            <button data-icon-action="" type="button" className="aggregate-icon" aria-label={'编辑聚合 '+group.name} onClick={()=>{
               setEditor({id:group.id,name:group.name,members,error:''})
             }}><IconEdit size={16}/></button>
-            <button type="button" className="aggregate-icon" aria-label={'删除聚合 '+group.name} onClick={()=>{
+            <button data-icon-action="" type="button" className="aggregate-icon" aria-label={'删除聚合 '+group.name} onClick={()=>{
               void confirmDialog({title:'删除聚合',message:'删除「'+group.name+'」？原模型和供应商不受影响。',confirmLabel:'删除',danger:true}).then(ok=>{if(ok)onRemove(group.id)})
             }}><IconTrash size={16}/></button>
           </div>

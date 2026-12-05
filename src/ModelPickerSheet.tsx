@@ -105,9 +105,9 @@ export function ModelPickerSheet({profiles,activeId,onPick,onClose,vendors,route
     <section ref={dialog} className="model-sheet" role="dialog" aria-modal="true" aria-label="选择模型" tabIndex={-1}
       onClick={event=>event.stopPropagation()}>
       <header className="model-sheet-head">
-        <button type="button" className="model-sheet-close" aria-label="关闭模型面板" onClick={onClose}><IconClose size={16}/></button>
+        <button data-icon-action="" type="button" className="model-sheet-close" aria-label="关闭模型面板" onClick={onClose}><IconClose size={16}/></button>
         <b>选择模型</b>
-        <button type="button" ref={searchButton} className="model-sheet-search-toggle" aria-label={searchOpen?'收起搜索':'搜索模型'}
+        <button data-icon-action="" type="button" ref={searchButton} className="model-sheet-search-toggle" aria-label={searchOpen?'收起搜索':'搜索模型'}
           aria-expanded={searchOpen} onClick={()=>searchOpen?dismissSearch():setSearchOpen(true)}><IconSearch size={16}/></button>
       </header>
       {searchOpen&&<div className="model-sheet-search">

@@ -43,7 +43,7 @@ export function ChatPoster({messages,assistantName,userName,onClose,theme}:{mess
   }
   return <div className="qj-poster-overlay assistant-theme-scope" style={theme} onClick={event=>{if(event.target===event.currentTarget)onClose()}}>
     <section className="qj-poster" role="dialog" aria-modal="true" aria-label="聊天海报" ref={panel} tabIndex={-1}>
-      <header><b>聊天海报</b><button type="button" className="qj-poster-close" onClick={onClose} aria-label="关闭海报"><IconClose size={16}/></button></header>
+      <header><b>聊天海报</b><button data-icon-action="" type="button" className="qj-poster-close" onClick={onClose} aria-label="关闭海报"><IconClose size={16}/></button></header>
       <div className="qj-poster-preview"><canvas ref={canvas} aria-label="海报预览"/></div>
       <div className="qj-poster-controls">
         <button type="button" onClick={()=>setBackground('paper')} aria-pressed={background==='paper'}>暖白</button>

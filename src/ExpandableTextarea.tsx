@@ -47,7 +47,7 @@ export function ExpandableTextarea({fieldLabel,fieldClassName,expandLabel,textar
     trigger.current?.focus({preventScroll:true})
     setOpen(true)
   }
-  const button=<button ref={trigger} type="button" className="qj-long-text-expand" aria-label={buttonLabel} aria-haspopup="dialog" aria-expanded={active} title={buttonLabel}
+  const button=<button data-icon-action="" ref={trigger} type="button" className="qj-long-text-expand" aria-label={buttonLabel} aria-haspopup="dialog" aria-expanded={active} title={buttonLabel}
     disabled={disabled||readOnly} onClick={show}><IconExpand size={16}/></button>
   return <div className={['qj-long-text',fieldLabel?'qj-long-text-labeled':null,fieldClassName].filter(Boolean).join(' ')}>
     {fieldLabel&&<label className="qj-long-text-label" htmlFor={fieldId}>{fieldLabel}</label>}

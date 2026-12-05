@@ -124,9 +124,9 @@ function ScopedAlbum({person}:{person:string}){
       <div className="album-toolbar">
         <button type="button" onClick={closePhoto}><IconBack size={15}/>{trash?'返回回收站':'返回相册'}</button>
         <div className="album-pagination" aria-label="照片翻页">
-          <button type="button" aria-label="上一张" disabled={selectedIndex===0} onClick={()=>browse(-1)}><IconBack size={13}/></button>
+          <button data-icon-action="" type="button" aria-label="上一张" disabled={selectedIndex===0} onClick={()=>browse(-1)}><IconBack size={13}/></button>
           <span role="status">{selectedIndex+1} / {browseRows.length}</span>
-          <button type="button" aria-label="下一张" disabled={selectedIndex+1===browseRows.length} onClick={()=>browse(1)}><IconChevronRight size={13}/></button>
+          <button data-icon-action="" type="button" aria-label="下一张" disabled={selectedIndex+1===browseRows.length} onClick={()=>browse(1)}><IconChevronRight size={13}/></button>
         </div>
       </div>
       <PhotoDetails key={selected.id} row={selected} mutate={async(row,patch)=>{

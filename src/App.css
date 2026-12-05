@@ -1836,7 +1836,7 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .shell .mcp-tool-picker .mcp-card-row .mcp-card-main small{font-size:9.5px;color:var(--muted,#8a7d6d);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .shell .mcp-tool-picker .mcp-card-row .mcp-card-status{flex:0 0 auto;font-size:9.5px;white-space:nowrap}
 .shell .mcp-tool-picker .mcp-card-enable{display:flex;align-items:center;gap:4px;flex:0 0 auto;font-size:9.5px;color:var(--muted,#8a7d6d)}
-.shell .mcp-tool-picker .mcp-card-edit{flex:0 0 auto;width:28px;height:28px;padding:0!important;border:1px solid color-mix(in srgb,var(--accent,#8b593b) 35%,transparent)!important;border-radius:50%!important;background:var(--primary-soft,#ede3d5)!important;color:var(--accent,#8b593b)!important;font-size:13px;line-height:1;display:grid;place-items:center}
+.shell .mcp-tool-picker .mcp-card-edit{flex:0 0 auto;width:28px;height:28px;padding:0!important;color:var(--accent-color)!important;font-size:13px;line-height:1;display:grid;place-items:center}
 .shell .mcp-tool-picker .mcp-card-delete{flex:0 0 auto;width:24px;height:24px;padding:0!important;border:0!important;border-radius:50%!important;background:transparent!important;color:var(--muted,#8a7d6d)!important;font-size:15px;line-height:1}
 .shell .mcp-tool-picker .mcp-card-delete:hover{color:var(--danger,#ac5f68)!important}
 
@@ -2751,7 +2751,7 @@ body.has-pack{font-family:var(--pack-font-family,system-ui,"Noto Sans SC",sans-s
 .settings-screen .settings-flat-list .settings-row{min-height:56px!important;padding:8px 12px!important;gap:9px!important}
 .settings-screen .settings-row-icon{width:32px!important;height:32px!important;border-radius:10px!important}
 .settings-detail{gap:8px!important}
-.vendor-kelivo-list-head{margin-bottom:calc(var(--space-1) * 1.5)!important}
+.vendor-kelivo-list-head{margin-block-end:var(--space-1)}
 .vendor-kelivo-provider-row{padding-top:calc(var(--space-2) - var(--space-1) / 4)!important;padding-bottom:calc(var(--space-2) - var(--space-1) / 4)!important}
 .vendor-kelivo-provider-list{display:flex;flex-direction:column;gap:0}
 .vendor-kelivo-provider-info b{font-size:var(--type-caption)}

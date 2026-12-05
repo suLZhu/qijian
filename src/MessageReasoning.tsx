@@ -35,7 +35,7 @@ export function MessageReasoning({source,onTranslate}:Props){
       {busy&&<span className="qj-reasoning-progress" role="status" aria-label="正在翻译">
         <i aria-hidden="true"/><i aria-hidden="true"/><i aria-hidden="true"/>
       </span>}
-      <button type="button" className="qj-reasoning-translate" aria-label="翻译思考过程" title="翻译"
+      <button data-icon-action="" type="button" className="qj-reasoning-translate" aria-label="翻译思考过程" title="翻译"
         disabled={busy} onClick={()=>void translate()}><IconTranslate size={14}/></button>
     </div>}
     <div className="qj-reasoning-body">

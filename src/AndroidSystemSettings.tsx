@@ -79,7 +79,7 @@ export function AndroidSystemSettings({
     </div>
     <div className="syscap-head">
       <b>Android 系统能力</b>
-      <span>{caps.available ? '本机状态' : '仅 Android App 内可用'}</span><button type="button" aria-label="刷新系统能力" onClick={refresh}><IconRefresh size={15}/></button>
+      <span>{caps.available ? '本机状态' : '仅 Android App 内可用'}</span><button data-icon-action="" type="button" aria-label="刷新系统能力" onClick={refresh}><IconRefresh size={15}/></button>
     </div>
     <div className="kelivo-list syscap-list">
       {caps.rows.map((row) => <div className="syscap-item" key={row.id}>

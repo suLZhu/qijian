@@ -67,6 +67,10 @@ try {
  const row=q('article.mcp-card-row')
  const enabled=row.querySelector('.mcp-card-switch')
  const enable=row.querySelector('.mcp-card-enable'),edit=row.querySelector('.mcp-card-edit'),remove=row.querySelector('.mcp-card-delete')
+ for(const button of [q(".mcp-settings-add"),edit,remove]){
+   const style=getComputedStyle(button)
+   check(style.backgroundColor==='rgba(0, 0, 0, 0)'&&style.borderTopWidth==='0px'&&getComputedStyle(button,'::before').content==='none','MCP 图标仍有背景或边框：'+button.className+' '+style.backgroundColor+' '+style.borderTopWidth)
+ }
  const targets=[enable,edit,remove].map(el=>el.getBoundingClientRect())
  check(targets.every(rect=>rect.width>=44&&rect.height>=44),'右侧操作没有独立的 44 像素点击区域')
  check(targets[0].right<targets[1].left&&targets[1].right<targets[2].left,'相邻点击区没有分隔')

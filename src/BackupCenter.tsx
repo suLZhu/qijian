@@ -274,7 +274,7 @@ export function BackupCenter({ people, vendors, setVendors, setModelProfiles }: 
       {files.slice(0, 12).map(file => <div className="backup-file" key={file.name}>
         <span className="backup-file-text"><b>{file.name}</b><small>{formatDate(file.modifiedAt)} · {formatSize(file.size)}</small></span>
         <button type="button" className="backup-file-restore" disabled={!!busy} onClick={() => void restoreListed(file)}>恢复</button>
-        <button type="button" className="backup-file-delete" aria-label={'删除 ' + file.name} onClick={() => void removeListed(file)}><IconTrash size={14}/></button>
+        <button data-icon-action="" type="button" className="backup-file-delete" aria-label={'删除 ' + file.name} onClick={() => void removeListed(file)}><IconTrash size={14}/></button>
       </div>)}
     </div>}
     {!native && <p className="backup-hint">浏览器模式下，备份会下载到设备。</p>}

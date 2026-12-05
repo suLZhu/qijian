@@ -55,13 +55,13 @@ export function ModelSpecPage({ vendorName, modelId, spec, onSave, onClose }: Pr
         onChange={e => patch({ [key]: draft[key].map((x, i) => i === index ? { ...x, key: e.target.value } : x) } as Partial<ModelSpec>)}/>
       <input aria-label={key === 'headers' ? 'Header 值' : '字段值'} value={pair.value} placeholder="值"
         onChange={e => patch({ [key]: draft[key].map((x, i) => i === index ? { ...x, value: e.target.value } : x) } as Partial<ModelSpec>)}/>
-      <button type="button" aria-label="删除这一行" onClick={() => patch({ [key]: draft[key].filter((_, i) => i !== index) } as Partial<ModelSpec>)}><IconTrash size={14}/></button>
+      <button data-icon-action="" type="button" aria-label="删除这一行" onClick={() => patch({ [key]: draft[key].filter((_, i) => i !== index) } as Partial<ModelSpec>)}><IconTrash size={14}/></button>
     </div>
   ))
 
   return <div className="model-edit-page">
     <header className="mep-head">
-      <button type="button" className="mep-close" aria-label="返回" onClick={onClose}><IconBack size={16}/></button>
+      <button data-icon-action="" type="button" className="mep-close" aria-label="返回" onClick={onClose}><IconBack size={16}/></button>
       <b>编辑模型</b>
       <button type="button" className="mep-save" aria-label="保存" onClick={() => onSave(normalizeModelSpec(draft))}><IconCheck size={14}/>保存</button>
     </header>
@@ -120,10 +120,10 @@ export function ModelSpecPage({ vendorName, modelId, spec, onSave, onClose }: Pr
         <p className="mep-desc">为此特定模型配置自定义提供商设置。将从父提供商继承通用属性。</p>
         <button type="button" className="mep-wide" onClick={() => patch({ headers: [...draft.headers, { key: 'x-provider-rewrite', value: '' }] })}><IconPlus className="ui-icon-inline" size={14}/> 添加供应商覆盖</button>
 
-        <div className="mep-plain-row"><span>自定义 Headers</span><button type="button" className="mep-add" aria-label="添加 Header" onClick={() => patch({ headers: [...draft.headers, { key: '', value: '' }] })}><IconPlus size={14}/></button></div>
+        <div className="mep-plain-row"><span>自定义 Headers</span><button data-icon-action="" type="button" className="mep-add" aria-label="添加 Header" onClick={() => patch({ headers: [...draft.headers, { key: '', value: '' }] })}><IconPlus size={14}/></button></div>
         <div className="mep-kv-list">{pairs('headers')}</div>
 
-        <div className="mep-plain-row"><span>自定义 Body</span><button type="button" className="mep-add" aria-label="添加 Body" onClick={() => patch({ body: [...draft.body, { key: '', value: '' }] })}><IconPlus size={14}/></button></div>
+        <div className="mep-plain-row"><span>自定义 Body</span><button data-icon-action="" type="button" className="mep-add" aria-label="添加 Body" onClick={() => patch({ body: [...draft.body, { key: '', value: '' }] })}><IconPlus size={14}/></button></div>
         <div className="mep-kv-list">{pairs('body')}</div>
       </>}
 

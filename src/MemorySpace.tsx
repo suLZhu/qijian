@@ -59,9 +59,9 @@ function ScenePager({index,total,onChange,label}:{index:number;total:number;onCh
       if(event.key==='ArrowLeft'&&index>0){event.preventDefault();previous()}
       if(event.key==='ArrowRight'&&index+1<total){event.preventDefault();next()}
     }}>
-    <button type="button" aria-label="上一页" disabled={index===0} onClick={previous}><IconBack size={16}/></button>
+    <button data-icon-action="" type="button" aria-label="上一页" disabled={index===0} onClick={previous}><IconBack size={16}/></button>
     <span aria-live="polite">{index+1} / {total}</span>
-    <button type="button" aria-label="下一页" disabled={index+1===total} onClick={next}><IconChevronRight size={16}/></button>
+    <button data-icon-action="" type="button" aria-label="下一页" disabled={index+1===total} onClick={next}><IconChevronRight size={16}/></button>
   </nav>:null
 }
 function RecordCard({record,person,conversations,traits,onClose}:{
@@ -79,7 +79,7 @@ function RecordCard({record,person,conversations,traits,onClose}:{
     onClick={event=>{if(event.target===event.currentTarget)onClose()}}>
     <article>
       <header><span>{memoryDate(dateOf(record))}{record.emotion&&<small>{record.emotion.primaryEmotion}</small>}</span>
-        <button type="button" aria-label="关闭记忆卡片" onClick={onClose}><IconClose size={16}/></button></header>
+        <button data-icon-action="" type="button" aria-label="关闭记忆卡片" onClick={onClose}><IconClose size={16}/></button></header>
       <h3>{record.title}</h3>
       <p>{recordText(record)}</p>
       {record.source?.coreQuote&&<blockquote>{record.source.coreQuote}</blockquote>}

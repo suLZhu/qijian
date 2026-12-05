@@ -431,22 +431,22 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   useEffect(()=>isList&&vendorSearchOpen?pushBackHandler(()=>{closeVendorSearch();return true}):undefined,[isList,vendorSearchOpen])
   const actionHost=document.getElementById('vendor-detail-top-actions')
   const detailActions=active?<div className="vendor-detail-top-actions">
-    <button type="button" aria-label={active.hidden?'取消隐藏供应商':'隐藏供应商'} title={active.hidden?'取消隐藏':'隐藏'} aria-pressed={active.hidden===true}
+    <button data-icon-action="" type="button" aria-label={active.hidden?'取消隐藏供应商':'隐藏供应商'} title={active.hidden?'取消隐藏':'隐藏'} aria-pressed={active.hidden===true}
       onClick={()=>patch(active.id,x=>({...x,hidden:!x.hidden}))}>{active.hidden?<IconEyeOff size={16}/>:<IconEye size={16}/>}</button>
-    <button type="button" aria-label="删除供应商" title="删除供应商" onClick={()=>void deleteVendor(active)}><IconTrash size={16}/></button>
+    <button data-icon-action="" type="button" aria-label="删除供应商" title="删除供应商" onClick={()=>void deleteVendor(active)}><IconTrash size={16}/></button>
   </div>:null
   return <div className="vendor-center">
     {isList&&<>
       <div className="vendor-kelivo-list-head">
 
         <div className="vendor-kelivo-head-actions">
-          <button type="button" className="vendor-head-search" aria-label={vendorSearchOpen?'关闭供应商搜索':'搜索供应商'} aria-expanded={vendorSearchOpen}
+          <button data-icon-action="" type="button" className="vendor-head-search" aria-label={vendorSearchOpen?'关闭供应商搜索':'搜索供应商'} aria-expanded={vendorSearchOpen}
             onClick={()=>vendorSearchOpen?closeVendorSearch():setVendorSearchOpen(true)}><IconSearch size={16}/></button>
-          <button type="button" className="vendor-head-add" aria-label="添加供应商" onClick={openAdd}><IconPlus className="ui-icon-inline" size={14}/></button>
-          <button type="button" className={'vendor-head-hide'+(showHidden?' on':'')} aria-pressed={showHidden} aria-label="显示隐藏供应商" onClick={()=>setShowHidden(v=>!v)}>{showHidden?<IconEyeOff size={16}/>:<IconEye size={16}/>}</button>
+          <button data-icon-action="" type="button" className="vendor-head-add" aria-label="添加供应商" onClick={openAdd}><IconPlus className="ui-icon-inline" size={14}/></button>
+          <button data-icon-action="" type="button" className={'vendor-head-hide'+(showHidden?' on':'')} aria-pressed={showHidden} aria-label="显示隐藏供应商" onClick={()=>setShowHidden(v=>!v)}>{showHidden?<IconEyeOff size={16}/>:<IconEye size={16}/>}</button>
         </div>
       </div>
-      {vendorSearchOpen&&<div className="vendor-kelivo-search vendor-list-search"><span aria-hidden="true"><IconSearch size={15}/></span><input autoFocus aria-label="搜索供应商" placeholder="搜索供应商或分组" value={vendorQuery} onChange={e=>setVendorQuery(e.target.value)}/>{!!vendorQuery&&<button type="button" aria-label="清除搜索" onClick={()=>setVendorQuery('')}><IconClose size={15}/></button>}</div>}
+      {vendorSearchOpen&&<div className="vendor-kelivo-search vendor-list-search"><span aria-hidden="true"><IconSearch size={15}/></span><input autoFocus aria-label="搜索供应商" placeholder="搜索供应商或分组" value={vendorQuery} onChange={e=>setVendorQuery(e.target.value)}/>{!!vendorQuery&&<button data-icon-action="" type="button" aria-label="清除搜索" onClick={()=>setVendorQuery('')}><IconClose size={15}/></button>}</div>}
       <div className="vendor-main-links">
         <button type="button" onClick={()=>{subscriptionOrigin.current='vendor';onSection('vendor:subscription')}}><span>订阅账号</span><IconChevronRight size={14}/></button>
         {aggregatePage&&<button type="button" onClick={()=>onSection('vendor:aggregate')}><span>聚合线路</span><IconChevronRight size={14}/></button>}
@@ -474,7 +474,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
             }
             if(sortMode) return <div className={'vendor-kelivo-provider-row sortrow'+(off?' off':'')} key={v.id}>
               <span className="vendor-kelivo-provider-info"><b>{v.name}</b></span>
-              <span className="vendor-sort-btns"><button type="button" aria-label={'上移 '+v.name} onClick={()=>moveVendor(v.id,-1)}><IconArrowUp size={14}/></button><button type="button" aria-label={'下移 '+v.name} onClick={()=>moveVendor(v.id,1)}><IconArrowDown size={14}/></button></span>
+              <span className="vendor-sort-btns"><button data-icon-action="" type="button" aria-label={'上移 '+v.name} onClick={()=>moveVendor(v.id,-1)}><IconArrowUp size={14}/></button><button data-icon-action="" type="button" aria-label={'下移 '+v.name} onClick={()=>moveVendor(v.id,1)}><IconArrowDown size={14}/></button></span>
             </div>
             return <button type="button" className={'vendor-kelivo-provider-row'+(off?' off':'')} key={v.id} onClick={()=>openVendorPage(v.id)}>
               <span className="vendor-kelivo-provider-info"><b>{v.name}</b></span>
@@ -529,7 +529,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     {importOpen&&<div className="vendor-kelivo-sheet-overlay" role="presentation" onClick={()=>setImportOpen(false)}>
       <section className="vendor-kelivo-sheet vendor-import-sheet" ref={sheet} tabIndex={-1} role="dialog" aria-modal="true" aria-label="导入供应商" onClick={e=>e.stopPropagation()}>
         <div className="vendor-kelivo-sheet-grip"/>
-        <header className="vendor-import-head"><b>导入供应商</b><button type="button" aria-label="关闭导入" onClick={()=>setImportOpen(false)}><IconClose size={15}/></button></header>
+        <header className="vendor-import-head"><b>导入供应商</b><button data-icon-action="" type="button" aria-label="关闭导入" onClick={()=>setImportOpen(false)}><IconClose size={15}/></button></header>
         <p className="vendor-import-hint">粘贴 Kelivo 导出的模型配置 JSON：数组，每项含 name / apiEndpoint / apiKey / modelName。只迁移地址、Key 与模型名。</p>
         <ExpandableTextarea className="vendor-import-text" aria-label="Kelivo 配置 JSON" placeholder="粘贴 Kelivo 配置 JSON" value={importText} onChange={e=>setImportText(e.target.value)}/>
         {!!importMsg&&<p className="vendor-import-msg" role="status">{importMsg}</p>}
@@ -551,7 +551,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     {showNew&&<div className="vendor-kelivo-sheet-overlay vendor-add-overlay" role="presentation" onClick={dismissAdd}>
       <section className="vendor-kelivo-sheet vendor-add-sheet" ref={sheet} tabIndex={-1} role="dialog" aria-modal="true" aria-label="添加供应商" onClick={e=>e.stopPropagation()}>
         <div className="vendor-kelivo-sheet-grip"/>
-        <header className="vendor-add-head"><button type="button" aria-label="返回" onClick={dismissAdd}><IconClose size={15}/></button><b>添加供应商</b><span aria-hidden="true"/></header>
+        <header className="vendor-add-head"><button data-icon-action="" type="button" aria-label="返回" onClick={dismissAdd}><IconClose size={15}/></button><b>添加供应商</b><span aria-hidden="true"/></header>
         <div className="vendor-add-tabs" role="tablist" aria-label="供应商类型">
           {([['openai','OpenAI'],['google','Google'],['claude','Claude']] as const).map(([id,label])=>(
             <button type="button" key={id} role="tab" aria-selected={addTab===id} className={addTab===id?'active':''} onClick={()=>{
@@ -569,7 +569,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
           </div>
           {addTab==='openai'&&<label className="vendor-config-info vendor-config-switch"><span>Response API <small>使用 /responses 端点</small></span><input type="checkbox" checked={newResponseApi} onChange={e=>setNewResponseApi(e.target.checked)}/></label>}
           <label className="vendor-field">名称<input aria-label="供应商名称" value={newName} onChange={e=>setNewName(e.target.value)} placeholder="例如 OpenAI"/></label>
-          <label className="vendor-field">API Key <div className="key-input-row"><input aria-label="API Key" type="text" inputMode="text" style={{WebkitTextSecurity:newKeyVisible?'none':'disc'} as any} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={newKey} onChange={e=>setNewKey(e.target.value)} placeholder="输入 API Key"/><button className="paste-key-btn key-eye-btn" type="button" aria-label={newKeyVisible?'隐藏 Key':'显示 Key'} onClick={()=>setNewKeyVisible(v=>!v)}>{newKeyVisible?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button></div></label>
+          <label className="vendor-field">API Key <div className="key-input-row"><input aria-label="API Key" type="text" inputMode="text" style={{WebkitTextSecurity:newKeyVisible?'none':'disc'} as any} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={newKey} onChange={e=>setNewKey(e.target.value)} placeholder="输入 API Key"/><button data-icon-action="" className="paste-key-btn key-eye-btn" type="button" aria-label={newKeyVisible?'隐藏 Key':'显示 Key'} onClick={()=>setNewKeyVisible(v=>!v)}>{newKeyVisible?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button></div></label>
           <label className="vendor-field">API Base URL<input aria-label="API Base URL" value={newEndpoint} onChange={e=>setNewEndpoint(e.target.value)} placeholder="https://…/v1"/></label>
           <p className="vendor-url-hint">请求地址 <b>{requestUrlPreview||'填写 Base URL 后显示'}</b></p>
           {addTab==='openai'&&!newResponseApi&&<label className="vendor-field">API 路径<input aria-label="API 路径" value={newApiPath} onChange={e=>setNewApiPath(e.target.value)} placeholder={DEFAULT_API_PATH}/></label>}
@@ -581,11 +581,11 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
               </div>
               <div className="key-input-row vendor-managed-key-input">
                 <input aria-label={'备用 API Key '+(i+1)} type="text" inputMode="text" style={{WebkitTextSecurity:k.visible?'none':'disc'} as any} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={k.value} onChange={e=>setNewExtraKeys(a=>a.map(x=>x.id===k.id?{...x,value:e.target.value}:x))} placeholder="输入 API Key"/>
-                <button type="button" className="paste-key-btn key-eye-btn" aria-label={k.visible?'隐藏 Key':'显示 Key'} onClick={()=>setNewExtraKeys(a=>a.map(x=>x.id===k.id?{...x,visible:!x.visible}:x))}>{k.visible?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button>
-                <button type="button" className="vendor-managed-key-remove" aria-label="删除备用 Key" onClick={()=>setNewExtraKeys(a=>a.filter(x=>x.id!==k.id))}><IconClose size={15}/></button>
+                <button data-icon-action="" type="button" className="paste-key-btn key-eye-btn" aria-label={k.visible?'隐藏 Key':'显示 Key'} onClick={()=>setNewExtraKeys(a=>a.map(x=>x.id===k.id?{...x,visible:!x.visible}:x))}>{k.visible?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button>
+                <button data-icon-action="" type="button" className="vendor-managed-key-remove" aria-label="删除备用 Key" onClick={()=>setNewExtraKeys(a=>a.filter(x=>x.id!==k.id))}><IconClose size={15}/></button>
               </div>
             </div>)}
-            <button type="button" className="vendor-add-key" aria-label="添加一把 Key" onClick={()=>setNewExtraKeys(a=>[...a,{id:crypto.randomUUID(),label:'',value:'',visible:false}])}><IconPlus size={15}/></button>
+            <button data-icon-action="" type="button" className="vendor-add-key" aria-label="添加一把 Key" onClick={()=>setNewExtraKeys(a=>[...a,{id:crypto.randomUUID(),label:'',value:'',visible:false}])}><IconPlus size={15}/></button>
           </div>}
           <button type="submit" className="vendor-submit"><IconPlus className="ui-icon-inline" size={14}/> 添加</button>
         </form>}
@@ -616,8 +616,8 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
               </div>
               <div className="key-input-row vendor-managed-key-input">
                 <input aria-label={'API Key '+(index+1)} type="text" inputMode="text" style={{WebkitTextSecurity:showKey?'none':'disc'} as any} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={k.value} onChange={e=>patch(active.id,v=>({...v,keys:v.keys.map(x=>x.id===k.id?{...x,value:e.target.value}:x)}))} placeholder="输入 API Key"/>
-                <button type="button" className="paste-key-btn key-eye-btn" aria-label={showKey?'隐藏 Key':'显示 Key'} onClick={()=>setShowKey(v=>!v)}>{showKey?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button>
-                <button type="button" className="vendor-managed-key-remove" aria-label="删除这把 Key" onClick={()=>void confirmDialog({title:'删除 API Key',message:'确定删除这把 Key？',confirmLabel:'删除',danger:true}).then(ok=>{if(ok)removeManagedKey(k.id)})}><IconClose size={15}/></button>
+                <button data-icon-action="" type="button" className="paste-key-btn key-eye-btn" aria-label={showKey?'隐藏 Key':'显示 Key'} onClick={()=>setShowKey(v=>!v)}>{showKey?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button>
+                <button data-icon-action="" type="button" className="vendor-managed-key-remove" aria-label="删除这把 Key" onClick={()=>void confirmDialog({title:'删除 API Key',message:'确定删除这把 Key？',confirmLabel:'删除',danger:true}).then(ok=>{if(ok)removeManagedKey(k.id)})}><IconClose size={15}/></button>
               </div>
             </div>)}
             <form className="vendor-key-add-card inline" onSubmit={e=>{e.preventDefault();addBackupKey()}}>
@@ -628,7 +628,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
               </div>
               <div className="key-input-row vendor-managed-key-input">
                 <input aria-label="新 API Key" type="text" inputMode="text" style={{WebkitTextSecurity:showKey?'none':'disc'} as any} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={keyDraft.value} onChange={e=>setKeyDraft(v=>({...v,value:e.target.value}))} placeholder="输入 API Key"/>
-                <button type="button" className="paste-key-btn key-eye-btn" aria-label={showKey?'隐藏 Key':'显示 Key'} onClick={()=>setShowKey(v=>!v)}>{showKey?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button>
+                <button data-icon-action="" type="button" className="paste-key-btn key-eye-btn" aria-label={showKey?'隐藏 Key':'显示 Key'} onClick={()=>setShowKey(v=>!v)}>{showKey?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button>
               </div>
               <button type="submit" className="vendor-submit" disabled={!keyDraft.value.trim()}><IconPlus className="ui-icon-inline" size={14}/> 添加 Key</button>
             </form>
@@ -647,7 +647,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
           <label className="vendor-field">API Key <div className="vendor-key-input"><input aria-label="API Key" type="text" inputMode="text"
             style={{WebkitTextSecurity:showKey?'none':'disc'} as any} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
             value={detailDraft.key??primary?.value??''} onChange={e=>updateDetail('key',e.target.value)}
-            placeholder={active.providerType==='antigravity'?'输入网关 Token / Key':'输入 API Key'}/><button type="button" className="paste-key-btn key-eye-btn" aria-label={showKey?'隐藏 Key':'显示 Key'} onClick={()=>setShowKey(s=>!s)}>{showKey?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button></div></label>
+            placeholder={active.providerType==='antigravity'?'输入网关 Token / Key':'输入 API Key'}/><button data-icon-action="" type="button" className="paste-key-btn key-eye-btn" aria-label={showKey?'隐藏 Key':'显示 Key'} onClick={()=>setShowKey(s=>!s)}>{showKey?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button></div></label>
           <label className="vendor-field">API Base URL<input aria-label="API Base URL" type="url" autoCapitalize="off" spellCheck={false}
             aria-invalid={detailNotice.field==='endpoint'||undefined} aria-describedby={detailNotice.field==='endpoint'?'vendor-detail-notice':undefined}
             value={detailDraft.endpoint??active.endpoint} onChange={e=>updateDetail('endpoint',e.target.value)}
@@ -677,7 +677,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
               return <div className="vendor-kelivo-added-row hidden-model" key={m.id}>
                 <span className={'vendor-model-brand '+brand.cls} aria-hidden="true"><BrandIcon size={14}/></span>
                 <button type="button" className="vendor-kelivo-model-label" onClick={()=>setSpecTarget(m.id)}><b>{spec.displayName||m.name||m.id}</b><ModelChips spec={spec}/></button>
-                <button type="button" className="vendor-model-hide on" aria-label="取消隐藏" onClick={()=>patch(active.id,v=>({...v,models:v.models.map(x=>x.id===m.id?{...x,hidden:false}:x)}))}><IconEyeOff size={14}/></button>
+                <button data-icon-action="" type="button" className="vendor-model-hide on" aria-label="取消隐藏" onClick={()=>patch(active.id,v=>({...v,models:v.models.map(x=>x.id===m.id?{...x,hidden:false}:x)}))}><IconEyeOff size={14}/></button>
               </div>
             })}
           </div>}
@@ -696,21 +696,21 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
                   {modelSelectMode&&<span className={'vendor-model-check'+(picked?' on':'')} aria-hidden="true">{picked?<IconCheck size={12}/>:null}</span>}
                   <span className={'vendor-model-brand '+brand.cls} aria-hidden="true"><BrandIcon size={14}/></span>
                   <span className="vendor-model-card-main"><b>{spec.displayName||m.name||m.id}</b><ModelChips spec={spec}/></span>
-                  {!modelSelectMode&&<button type="button" className="vendor-model-card-more vendor-model-probe" title="测试此模型" aria-label={'测试 '+m.id} onPointerDown={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();void runCapTest(active,[m.id])}}><IconActivity size={17}/></button>}
-                  {!modelSelectMode&&<button type="button" className="vendor-model-card-more" aria-label={'移除 '+m.id} onPointerDown={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();void confirmDialog({title:'移除模型',message:'从「'+active.name+'」移除 '+m.id+'？之后可以重新添加。',confirmLabel:'移除',danger:true}).then(ok=>{if(ok)unpickModel(active.id,m.id)})}}><IconClose size={16}/></button>}
+                  {!modelSelectMode&&<button data-icon-action="" type="button" className="vendor-model-card-more vendor-model-probe" title="测试此模型" aria-label={'测试 '+m.id} onPointerDown={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();void runCapTest(active,[m.id])}}><IconActivity size={17}/></button>}
+                  {!modelSelectMode&&<button data-icon-action="" type="button" className="vendor-model-card-more" aria-label={'移除 '+m.id} onPointerDown={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();void confirmDialog({title:'移除模型',message:'从「'+active.name+'」移除 '+m.id+'？之后可以重新添加。',confirmLabel:'移除',danger:true}).then(ok=>{if(ok)unpickModel(active.id,m.id)})}}><IconClose size={16}/></button>}
                 </div>
               })}
             </div>}
         </div>
         <div className="vendor-kelivo-bottomdock">
           {modelSelectMode?<div className="vendor-kelivo-floating-actions vendor-model-pick-actions" aria-label="所选模型操作">
-            <button type="button" aria-label={batchAction} title={batchAction} disabled={!manageableModels.length} onClick={()=>setBatchIds(ids=>summarizeModelSelection(manageableModels,id=>ids.includes(id)).all?ids.filter(id=>!manageableModels.includes(id)):Array.from(new Set([...ids,...manageableModels])))}><IconCheckCheck size={17}/></button>
-            <button type="button" aria-label="测试所选模型" title="测试所选模型" disabled={!batchIds.length} onClick={()=>{setModelSelectMode(false);void runCapTest(active,batchIds);setBatchIds([])}}><IconActivity size={17}/></button>
-            <button type="button" aria-label="删除所选模型" title="删除所选模型" disabled={!batchIds.length} onClick={()=>void removeSelected(active)}><IconTrash size={15}/></button>
-            <button type="button" aria-label="退出多选" title="退出多选" onClick={()=>{setModelSelectMode(false);setBatchIds([])}}><IconClose size={15}/></button>
+            <button data-icon-action="" type="button" aria-label={batchAction} title={batchAction} disabled={!manageableModels.length} onClick={()=>setBatchIds(ids=>summarizeModelSelection(manageableModels,id=>ids.includes(id)).all?ids.filter(id=>!manageableModels.includes(id)):Array.from(new Set([...ids,...manageableModels])))}><IconCheckCheck size={17}/></button>
+            <button data-icon-action="" type="button" aria-label="测试所选模型" title="测试所选模型" disabled={!batchIds.length} onClick={()=>{setModelSelectMode(false);void runCapTest(active,batchIds);setBatchIds([])}}><IconActivity size={17}/></button>
+            <button data-icon-action="" type="button" aria-label="删除所选模型" title="删除所选模型" disabled={!batchIds.length} onClick={()=>void removeSelected(active)}><IconTrash size={15}/></button>
+            <button data-icon-action="" type="button" aria-label="退出多选" title="退出多选" onClick={()=>{setModelSelectMode(false);setBatchIds([])}}><IconClose size={15}/></button>
           </div>:<div className="vendor-kelivo-floating-actions">
-            <button type="button" aria-label="获取模型列表" title="获取模型列表" onClick={()=>{setModelEdits(new Map());setModelSheetQuery('');setModelSheetOpen(true);if(!remoteIds.length)void fetchRemote(active)}}><IconGrid size={15}/></button>
-            <button type="button" aria-label="手动添加模型" title="手动添加模型" onClick={()=>{
+            <button data-icon-action="" type="button" aria-label="获取模型列表" title="获取模型列表" onClick={()=>{setModelEdits(new Map());setModelSheetQuery('');setModelSheetOpen(true);if(!remoteIds.length)void fetchRemote(active)}}><IconGrid size={15}/></button>
+            <button data-icon-action="" type="button" aria-label="手动添加模型" title="手动添加模型" onClick={()=>{
               void chooseDialog({title:'手动添加模型',message:'填写供应商返回的模型 ID。',inputLabel:'手动添加模型 ID',inputMode:'text',inputMaxLength:512,confirmLabel:'添加'})
                 .then(id=>{if(typeof id==='string'&&id)pickModel(active.id,id)})
             }}><IconPlus size={15}/></button>
@@ -739,7 +739,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
             <div className="vendor-kelivo-sheet-grip"/>
             <div className="vendor-kelivo-sheet-search">
               <span aria-hidden="true"><IconSearch size={15}/></span><input aria-label="在可用模型中搜索" value={modelSheetQuery} onChange={e=>setModelSheetQuery(e.target.value)} placeholder="搜索模型"/>
-              <button type="button" aria-label="刷新当前供应商模型" disabled={listState.loading} onClick={()=>void fetchRemote(active)}>{listState.loading?<IconMore size={14}/>:<IconRefresh size={14}/>}</button>
+              <button data-icon-action="" type="button" aria-label="刷新当前供应商模型" disabled={listState.loading} onClick={()=>void fetchRemote(active)}>{listState.loading?<IconMore size={14}/>:<IconRefresh size={14}/>}</button>
             </div>
             <div className="vendor-model-selection-toolbar">
               <span role="status" aria-label="当前展开结果已选数量">已选 {visibleSelection.selected} / {visibleSelection.total}</span>

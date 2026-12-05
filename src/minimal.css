@@ -591,7 +591,6 @@ html,body,#root{
   display:block!important;
   gap:0!important;
 }
-.shell .vendor-kelivo-list-head,
 .shell .vendor-inline-toolbar,
 .shell .vendor-page-meta{
   min-height:38px!important;

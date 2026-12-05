@@ -371,9 +371,9 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
                   :state?.status||(a.loggedIn?'已登录':'未授权')}</span>
               </div>
               <div className="sub-actions">
-                {a.loggedIn&&!!catalogRoutes[a.channelId]&&<button type="button" className="sub-icon" aria-label={'刷新 '+accountLabel(a)} disabled={state?.loading||!!authBusy} onClick={()=>void refreshAccount(a.id)}><IconRefresh size={15}/></button>}
+                {a.loggedIn&&!!catalogRoutes[a.channelId]&&<button data-icon-action="" type="button" className="sub-icon" aria-label={'刷新 '+accountLabel(a)} disabled={state?.loading||!!authBusy} onClick={()=>void refreshAccount(a.id)}><IconRefresh size={15}/></button>}
                 {browserLogin(a.channelId)&&<button type="button" disabled={!!authBusy||!!oauth||!!device} onClick={()=>login(a.channelId,a.id)}>{a.loggedIn?'重新登录':'登录'}</button>}
-                <button type="button" className="sub-icon" aria-label={'移除 '+accountLabel(a)} disabled={authBusy===a.id||oauth?.targetAccountId===a.id||device?.target===a.id} onClick={()=>void remove(a)}><IconTrash size={14}/></button>
+                <button data-icon-action="" type="button" className="sub-icon" aria-label={'移除 '+accountLabel(a)} disabled={authBusy===a.id||oauth?.targetAccountId===a.id||device?.target===a.id} onClick={()=>void remove(a)}><IconTrash size={14}/></button>
               </div>
             </header>
             {a.loggedIn&&windows.length>0&&<div className="sub-quotas" aria-label="订阅用量">

@@ -84,8 +84,8 @@ export function ComposerVoiceRecorder({onClose,onSend,onTranscribe,onUse,sending
   }
   return <div className="qj-compose-recorder" role="group" aria-label="录制语音消息">
     <div className="qj-compose-recorder-row">
-      <button type="button" aria-label="取消录音" disabled={busy==='send'} onClick={onClose}><IconClose size={18}/></button>
-      {phase==='recording'?<><div className="qj-compose-wave" aria-hidden="true">{[3,6,12,18,10,15,7,13,17,6,3].map((h,index)=><i key={index} style={{height:h,animationDelay:index*55+'ms'}}/>)}</div><span role="status">录音中</span><button type="button" aria-label="停止录音" onClick={()=>{if(recorder.current?.state==='recording'){setPhase('stopping');recorder.current.stop()}}}><IconStop size={17}/></button></>:null}
+      <button data-icon-action="" type="button" aria-label="取消录音" disabled={busy==='send'} onClick={onClose}><IconClose size={18}/></button>
+      {phase==='recording'?<><div className="qj-compose-wave" aria-hidden="true">{[3,6,12,18,10,15,7,13,17,6,3].map((h,index)=><i key={index} style={{height:h,animationDelay:index*55+'ms'}}/>)}</div><span role="status">录音中</span><button data-icon-action="" type="button" aria-label="停止录音" onClick={()=>{if(recorder.current?.state==='recording'){setPhase('stopping');recorder.current.stop()}}}><IconStop size={17}/></button></>:null}
       {phase==='starting'||phase==='stopping'?<span role="status">{phase==='starting'?'正在打开麦克风…':'正在保存录音…'}</span>:null}
       {phase==='ready'?<><span role="status"><IconMic size={15}/> 录音完成</span><button type="button" disabled={!!busy} onClick={()=>void submit('text')}>{busy==='text'?'转写中…':'转文字'}</button>{onSend&&<button type="button" disabled={!!busy||sending} onClick={()=>void submit('send')}>{busy==='send'?'发送中…':'发送'}</button>}</>:null}
       {phase==='error'?<button type="button" onClick={()=>{setNotice('');setPhase('starting');setAttempt(n=>n+1)}}>重试录音</button>:null}

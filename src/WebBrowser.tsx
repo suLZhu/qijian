@@ -19,7 +19,7 @@ export function WebBrowser({ page, onClose }: { page: WebPage | null; onClose: (
         <span className="web-browser-title"><b>{page.title || host}</b><small>{host}</small></span>
         <button type="button" className="web-browser-inapp" onClick={() => { if (openNativeWebView(page.url, page.title || '')) onClose() }}>内置</button>
         <button type="button" className="web-browser-external" onClick={() => window.open(page.url, '_blank', 'noopener')}>外部</button>
-        <button type="button" className="web-browser-close" onClick={onClose} aria-label="关闭内置浏览器"><IconClose size={15}/></button>
+        <button data-icon-action="" type="button" className="web-browser-close" onClick={onClose} aria-label="关闭内置浏览器"><IconClose size={15}/></button>
       </header>
       <iframe className="web-browser-frame" src={page.url} title={page.title || host}
         sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"

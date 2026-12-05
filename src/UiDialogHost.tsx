@@ -45,8 +45,8 @@ function ActiveDialog({state:{id,options}}:{state:DialogState}){
       </label>:<div className="ui-dialog-input"><ExpandableTextarea fieldLabel={options.inputLabel} rows={2} maxLength={maxLength}
         value={input} placeholder={options.inputPlaceholder} onChange={e=>setInput(e.target.value)}/></div>)}
       <div className="ui-dialog-actions qj-dialog-actions">
-        {!options.hideCancel&&<button type="button" className="ui-dialog-cancel" aria-label={iconActions?cancelLabel:undefined} title={iconActions?cancelLabel:undefined} onClick={close}>{iconActions?<IconClose size={17}/>:cancelLabel}</button>}
-        {!options.hideConfirm&&<button type="button" className={'ui-dialog-ok qj-dialog-primary'+(options.danger?' danger':'')}
+        {!options.hideCancel&&<button data-icon-action={iconActions?'':undefined} type="button" className="ui-dialog-cancel" aria-label={iconActions?cancelLabel:undefined} title={iconActions?cancelLabel:undefined} onClick={close}>{iconActions?<IconClose size={17}/>:cancelLabel}</button>}
+        {!options.hideConfirm&&<button data-icon-action={iconActions?'':undefined} type="button" className={'ui-dialog-ok qj-dialog-primary'+(options.danger?' danger':'')}
           aria-label={iconActions?confirmLabel:undefined} title={iconActions?confirmLabel:undefined}
           disabled={singleLine&&!options.inputAllowEmpty&&!input.trim()} onClick={complete}>{iconActions?<IconTrash size={17}/>:confirmLabel}</button>}
       </div>

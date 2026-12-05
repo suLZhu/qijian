@@ -45,5 +45,5 @@ export function VoiceCall({onTurn,onClose,autoStart=false,onConnected,onStopped}
     }catch(e){if(id===run.current)stopped(e instanceof Error?e.message:'无法使用麦克风')}
   }
   startRef.current=()=>void start()
-  return <section className="voice-call" role={autoStart?undefined:'dialog'} aria-label={autoStart?undefined:'语音通话'}><button type="button" className="tray-close-icon" aria-label="关闭通话" onClick={()=>{cleanup();onClose()}}>×</button><p role="status">{phase}</p><p>轮流说话：听完一句后助手会回复。离开页面或切到后台会挂断。</p>{error&&<p role="alert">{error}</p>}{!autoStart&&(phase==='准备通话'||phase==='通话已停止')?<button type="button" onClick={()=>void start()}>开始通话</button>:null}{(autoStart||phase!=='准备通话'&&phase!=='通话已停止')&&<button type="button" onClick={()=>{cleanup();onClose()}}>挂断</button>}</section>
+  return <section className="voice-call" role={autoStart?undefined:'dialog'} aria-label={autoStart?undefined:'语音通话'}><button data-icon-action="" type="button" className="tray-close-icon" aria-label="关闭通话" onClick={()=>{cleanup();onClose()}}>×</button><p role="status">{phase}</p><p>轮流说话：听完一句后助手会回复。离开页面或切到后台会挂断。</p>{error&&<p role="alert">{error}</p>}{!autoStart&&(phase==='准备通话'||phase==='通话已停止')?<button type="button" onClick={()=>void start()}>开始通话</button>:null}{(autoStart||phase!=='准备通话'&&phase!=='通话已停止')&&<button type="button" onClick={()=>{cleanup();onClose()}}>挂断</button>}</section>
 }

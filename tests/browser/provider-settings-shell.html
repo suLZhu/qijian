@@ -17,6 +17,15 @@ try{
  await hit('设置')
  ;(await until(()=>q('[data-settings-entry="供应商与订阅"]'),'供应商入口未加载')).click()
  await until(()=>button('添加供应商')&&button('搜索供应商'),'供应商新工具栏未加载')
+ const contrast=[...document.querySelectorAll('.vendor-center,.vendor-kelivo-list-head,.vendor-main-links,.vendor-main-links button,.vendor-kelivo-provider-list,.vendor-kelivo-provider-row')].filter(el=>getComputedStyle(el).backgroundColor!=='rgba(0, 0, 0, 0)')
+ if(contrast.length)throw Error('模型渠道仍有额外卡片底色：'+contrast.map(x=>x.className))
+ button('搜索供应商').click()
+ await until(()=>q('.vendor-list-search input'),'搜索没有展开')
+ for(const btn of document.querySelectorAll('.vendor-kelivo-head-actions button')){
+   const style=getComputedStyle(btn)
+   if(style.backgroundColor!=='rgba(0, 0, 0, 0)'||style.borderTopWidth!=='0px'||btn.getBoundingClientRect().width<34)throw Error('模型渠道小图标有框或点击区太小：'+btn.getAttribute('aria-label'))
+ }
+ button('关闭供应商搜索').click()
  await hit('聚合线路')
  await until(()=>q('.qj-main')?.getAttribute('aria-label')==='聚合线路'&&!q('.qj-topbar .qj-top-title')&&q('.vendor-aggregate-page'),'聚合配置未进入供应商子页')
  back()

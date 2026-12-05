@@ -1,3 +1,13 @@
+/* The vendor directory uses the same paper backdrop as a settings tab,
+   with only horizontal dividers, not an independently painted card. */
+.vendor-center .vendor-kelivo-list-head{
+  justify-content:flex-end;min-block-size:var(--ui-control-height);
+  background:var(--transparent);border:0;padding:0;
+}
+.vendor-center .vendor-kelivo-list-head .vendor-kelivo-head-actions button{
+  display:grid;place-items:center;min-inline-size:var(--ui-control-height);
+}
+.vendor-center .vendor-main-links button:first-child{padding-inline-start:var(--space-2)}
 .vendor-center .vendor-main-links{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:var(--space-3);border-bottom:var(--border-width) var(--border-style) var(--divider-color)}
 .vendor-center .vendor-main-links button{display:flex;justify-content:space-between;align-items:center;min-width:0;min-height:var(--ui-row-height,44px);padding:0 var(--space-1);background:var(--transparent);border:0;border-radius:0;font-weight:500;color:var(--text-primary)}
 .vendor-center .vendor-list-search{min-height:var(--ui-control-height,34px);padding-block:0}

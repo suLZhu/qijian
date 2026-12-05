@@ -73,7 +73,7 @@ function MemoryActionMenu({ title, actions, busy }: { title: string; actions: Me
 
   return <div className="memory-record-action" ref={host}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false) }}>
-    <button ref={trigger} className="memory-record-more" type="button" disabled={busy}
+    <button data-icon-action="" ref={trigger} className="memory-record-more" type="button" disabled={busy}
       aria-label={'记忆操作：' + title} aria-haspopup="menu" aria-expanded={open}
       onClick={() => {
         const box = trigger.current?.getBoundingClientRect()
@@ -327,7 +327,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
       <b>记忆记录</b>
       <div className="memory-record-tools">
         {onTidy && records.some(record => !record.deletedAt) && <button type="button" className="memory-record-tidy" disabled={tidying || !!busy} onClick={() => void tidy()}>{tidying ? '整理中…' : 'AI 整理'}</button>}
-        <button type="button" className="memory-record-refresh" aria-label="刷新记忆记录" onClick={() => void refresh()}><IconRefresh size={14}/></button>
+        <button data-icon-action="" type="button" className="memory-record-refresh" aria-label="刷新记忆记录" onClick={() => void refresh()}><IconRefresh size={14}/></button>
       </div>
     </header>
     {error && <p className="tool-dash-error" role="alert">{error}</p>}
