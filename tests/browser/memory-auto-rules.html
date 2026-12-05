@@ -63,7 +63,9 @@ try{
   const approved=after.find(row=>row.title==='睡前喝茶')
   if(approved.lifecycle!=='active'||approved.sourceConversationId!=='fixture-source-a'||!approved.sourceMessageIds.includes('user-evidence-a'))throw Error('自动确认丢失证据会话')
   if((await allRows(owner,rows=>rows.some(row=>row.title==='无证据的偏好'))).find(row=>row.title==='无证据的偏好').lifecycle!=='candidate')throw Error('无证据的记忆误生效')
-  if(after.find(row=>row.id==='fixture-merge').supersededBy!=='fixture-keep')throw Error('默认没有去重')
+  // Candidate creation and the follow-up deduplication are separate
+  // transactions. Wait for the latter instead of reading the earlier snapshot.
+  await allRows(owner,rows=>rows.some(row=>row.id==='fixture-merge'&&row.supersededBy==='fixture-keep'))
   if(after.find(row=>row.id==='fixture-pinned').lifecycle!=='active'||after.find(row=>row.id==='fixture-inactive').lifecycle!=='active')throw Error('默认误归档了记录')
   if(readLocalAuto(sibling).autoConfirm||readLocalAuto(sibling).archiveAfterDays!==90)throw Error('之前明确配置的规则被覆盖')
   ;(await until(()=>q('[aria-label="主要导航"]')?.lastElementChild,'未启动栖间')).click()

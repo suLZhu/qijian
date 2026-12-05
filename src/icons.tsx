@@ -1,5 +1,5 @@
 // Shared silhouettes for every theme. Theme-pack glyphs bypass the default treatment.
-import { createContext, useContext, useEffect, useReducer, useSyncExternalStore, type CSSProperties, type ReactElement } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useReducer, useRef, useSyncExternalStore, type CSSProperties, type ReactElement } from 'react'
 import { getThemeIcons, subscribeThemeIcons } from './themeIconStore.mjs'
 import { SHARED_ICON_ALIASES, isEmbeddedIcon, isReadyThemeIcon, markThemeIconFailed, prepareThemeIcon, supportsIconMasks, themeIconCandidate } from './themeIconAssets.mjs'
 import './IconGlyph.css'
@@ -22,12 +22,28 @@ function IconImage({name,size=20,className}:{name:string}&IconProps){
     return ()=>{mounted=false}
   },[scopeName,scopeAlias,globalName,globalAlias])
   const themed=candidates.find((value):value is string=>!!value&&(!isEmbeddedIcon(value)||isReadyThemeIcon(value)))
+  const bitmapFallback=useRef<HTMLImageElement>(null)
+  useLayoutEffect(()=>{
+    const glyph=bitmapFallback.current
+    if(!glyph)return
+    // Very old WebViews render the stock PNG without a mask. Choose the ink
+    // that contrasts with the actual surface, including a scoped dark theme.
+    for(let node=glyph.parentElement;node;node=node.parentElement){
+      const match=getComputedStyle(node).backgroundColor.match(/^rgba?\(([^)]+)\)/)
+      if(!match)continue
+      const [r,g,b,a=1]=match[1].split(',').map(Number)
+      if(a<.5)continue
+      glyph.style.filter=(.2126*r+.7152*g+.0722*b)<125?'invert(1)':'none'
+      return
+    }
+    glyph.style.removeProperty('filter')
+  })
   const baseClass='ui-icon-image'+(className?' '+className:'')
   const frame={width:size,height:size,minWidth:size,maxWidth:size,flex:'0 0 '+size+'px'}
   if(themed&&!isEmbeddedIcon(themed))return <span className={baseClass+' ui-icon-text'} style={{...frame,fontSize:size}} aria-hidden="true">{themed}</span>
   if(themed)return <img onError={()=>{markThemeIconFailed(themed);refresh()}} className={baseClass+' ui-icon-bitmap'} src={themed} width={size} height={size}
     style={frame} alt="" aria-hidden="true" draggable={false}/>
-  if(!supportsIconMasks())return <img className={baseClass+' ui-icon-native-fallback'} data-icon={name}
+  if(!supportsIconMasks())return <img ref={bitmapFallback} className={baseClass+' ui-icon-native-fallback'} data-icon={name}
     src={import.meta.env.BASE_URL+'ui-icons/'+name+'.png'} width={size} height={size} style={frame} alt="" aria-hidden="true" draggable={false}/>
   const mask = `url("${import.meta.env.BASE_URL}ui-icons/${name}.png")`
   return <span className={baseClass+' ui-icon-default'} data-icon={name} style={{...frame,backgroundColor:'var(--theme-icon-color, currentColor)',maskImage:`var(--qj-flower-icon, ${mask})`,WebkitMaskImage:`var(--qj-flower-icon, ${mask})`,maskMode:'alpha',maskSize:'contain',WebkitMaskSize:'contain',maskRepeat:'no-repeat',WebkitMaskRepeat:'no-repeat',maskPosition:'center',WebkitMaskPosition:'center'} as CSSProperties} aria-hidden="true"/>

@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs'
 
 export async function checkIconPixelMatrix(browser,origin){
   const expected=Object.keys(JSON.parse(readFileSync(new URL('../scripts/ui-icon-map.json',import.meta.url),'utf8')))
-  for(const kind of ['base','paper','custom','native']){
+  for(const kind of ['base','paper','custom','native','native-dark']){
     const context=await browser.createBrowserContext()
     try{
       const page=await context.newPage()
@@ -23,7 +23,7 @@ export async function checkIconPixelMatrix(browser,origin){
       assert.deepEqual([...new Set(list.map(item=>item.name))].sort(),expected.sort(),'Rendered names and the checked-in manifest disagree')
       assert(list.every(e=>e.hostMask==='none'&&e.hostClip==='none'),'A theme clipped an icon host')
       if(kind==='custom')assert(list.every(e=>e.skin==='""'),'Theme shape not applied to the decoration layer')
-      if(kind==='native')assert(list.every(e=>e.tag==='IMG'),'No native bitmap fallback')
+      if(kind.startsWith('native'))assert(list.every(e=>e.tag==='IMG'),'No native bitmap fallback')
       const shown=Buffer.from(await page.screenshot()).toString('base64')
       await page.addStyleTag({content:'.ui-icon-image{visibility:hidden!important}'})
       const hidden=Buffer.from(await page.screenshot()).toString('base64')

@@ -21,7 +21,13 @@ if(kind==='custom'){
   'pill-mask':'url('+transparent.toDataURL()+')','action-clip':'inset(98% 49% 0 49%)',
  },icons:{home:transparent.toDataURL(),book:'data:image/png;base64,broken',photo:'\u200b'}}))
 }
-if(kind==='native'){
+if(kind==='native-dark'){
+ document.documentElement.style.background='#171b27'
+ document.documentElement.style.setProperty('--bg-surface','#222735')
+ document.documentElement.style.setProperty('--page-bg','#171b27')
+ document.documentElement.style.setProperty('--text-primary','#f0eef7')
+}
+if(kind?.startsWith('native')){
  const supports=CSS.supports.bind(CSS)
  CSS.supports=(property,...rest)=>(property==='mask-image'||property==='-webkit-mask-image'?false:supports(property,...rest))
 }
