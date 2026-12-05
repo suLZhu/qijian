@@ -13,7 +13,7 @@ type Props = TextareaHTMLAttributes<HTMLTextAreaElement> & {
 type Selection = { start:number; end:number; direction:'forward'|'backward'|'none' }
 
 /** Edit the same controlled draft in place or in the full-screen viewport. */
-export function ExpandableTextarea({fieldLabel,fieldClassName,expandLabel,textareaRef,id,value,onChange,disabled,readOnly,placeholder,maxLength,inputMode,spellCheck,autoCapitalize,autoComplete,dir,...props}:Props){
+export function ExpandableTextarea({fieldLabel,fieldClassName,expandLabel,textareaRef,id,value,onChange,disabled,readOnly,placeholder,maxLength,inputMode,spellCheck,autoCapitalize,autoComplete,dir,rows=3,className,...props}:Props){
   const autoId=useId()
   const fieldId=id||autoId
   const label=fieldLabel||props['aria-label']||'长文本'
@@ -49,19 +49,21 @@ export function ExpandableTextarea({fieldLabel,fieldClassName,expandLabel,textar
   }
   const button=<button ref={trigger} type="button" className="qj-long-text-expand" aria-label={buttonLabel} aria-haspopup="dialog" aria-expanded={active} title={buttonLabel}
     disabled={disabled||readOnly} onClick={show}><IconExpand size={16}/></button>
-  return <div className={['qj-long-text',fieldLabel?'qj-long-text-labeled':'qj-long-text-unlabeled',fieldClassName].filter(Boolean).join(' ')}>
-    {fieldLabel&&<div className="qj-long-text-head"><label htmlFor={fieldId}>{fieldLabel}</label>{button}</div>}
-    <textarea {...props} id={fieldId} value={value} disabled={disabled} readOnly={readOnly} placeholder={placeholder}
-      maxLength={maxLength} inputMode={inputMode} spellCheck={spellCheck} autoCapitalize={autoCapitalize} autoComplete={autoComplete} dir={dir}
-      onChange={onChange} ref={node=>{
-        inline.current=node
-        if(typeof textareaRef==='function')textareaRef(node)
-        else if(textareaRef)textareaRef.current=node
-      }}/>
-    {!fieldLabel&&button}
-    {active&&createPortal(<div className="qj-long-text-viewport" style={assistantTheme.current}>
+  return <div className={['qj-long-text',fieldLabel?'qj-long-text-labeled':null,fieldClassName].filter(Boolean).join(' ')}>
+    {fieldLabel&&<label className="qj-long-text-label" htmlFor={fieldId}>{fieldLabel}</label>}
+    <div className="qj-long-text-slot">
+      <textarea {...props} className={['qj-long-text-input',className].filter(Boolean).join(' ')} rows={rows} id={fieldId} value={value} disabled={disabled} readOnly={readOnly} placeholder={placeholder}
+        maxLength={maxLength} inputMode={inputMode} spellCheck={spellCheck} autoCapitalize={autoCapitalize} autoComplete={autoComplete} dir={dir}
+        onChange={onChange} ref={node=>{
+          inline.current=node
+          if(typeof textareaRef==='function')textareaRef(node)
+          else if(textareaRef)textareaRef.current=node
+        }}/>
+      {button}
+    </div>
+    {active&&createPortal(<div className="qj-long-text-viewport" style={assistantTheme.current} onClick={event=>{if(event.target===event.currentTarget)close()}}>
       <section className="qj-long-text-screen" ref={dialog} role="dialog" aria-modal="true" aria-label={buttonLabel} tabIndex={-1}>
-        <header><b title={label}>{label}</b><button type="button" className="qj-long-text-done" onClick={close}>完成</button></header>
+        <header><button type="button" className="qj-long-text-done" onClick={close}>完成</button></header>
         <textarea ref={expanded} className="qj-long-text-expanded" aria-label={label} value={value} onChange={onChange}
           placeholder={placeholder} maxLength={maxLength} inputMode={inputMode} spellCheck={spellCheck} autoCapitalize={autoCapitalize} autoComplete={autoComplete} dir={dir}
           onKeyDown={event=>event.stopPropagation()}/>

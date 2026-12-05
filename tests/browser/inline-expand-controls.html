@@ -1,0 +1,63 @@
+<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width, initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {handleBack} from '/src/backStack.mjs'
+const q=(s,parent=document)=>parent.querySelector(s)
+const all=(s,parent=document)=>Array.from(parent.querySelectorAll(s))
+const rect=node=>node.getBoundingClientRect()
+const check=(ok,text)=>{if(!ok)throw Error(text)}
+const wait=(ms=24)=>new Promise(resolve=>setTimeout(resolve,ms))
+async function until(predicate,message){for(let i=0;i<150;i++){const value=predicate();if(value)return value;await wait()}throw Error(message)}
+function assertInline(wrapper){
+ const field=q('textarea',wrapper),button=q('.qj-long-text-expand',wrapper)
+ const a=rect(field),b=rect(button),label=q('.qj-long-text-label',wrapper),style=getComputedStyle(button)
+ check(style.borderTopWidth==='0px'&&style.backgroundColor==='rgba(0, 0, 0, 0)','放大按钮仍有外框或底色')
+ check(b.right<=a.right&&b.left>=a.left&&b.top>=a.top&&b.bottom<=a.bottom+1,'放大按钮不在文本框内：'+JSON.stringify({a:a.toJSON(),b:b.toJSON(),name:button.ariaLabel}))
+ if(label)check(rect(label).bottom<=a.top,'标签与文本框没有区分')
+ check(parseFloat(getComputedStyle(field).paddingInlineEnd)>=a.right-b.left,'文本会挤到放大按钮下')
+}
+try{
+ localStorage.clear()
+ const root=createRoot(q('#app'))
+ root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-avatar'),'主页打不开')).click()
+ const profile=await until(()=>q('.assistant-profile'),'无法进入人物设置')
+ const fields=all('.character-field',profile)
+ check(fields.length===3&&fields.every(w=>q('textarea',w).rows===3),'人物设置的文本框默认高度不统一')
+ fields.forEach(assertInline)
+ const idRow=q('.ap-head',profile)
+ check(idRow.contains(q('.ap-avatar-bar'))&&Math.abs(rect(q('.ap-avatar')).y+rect(q('.ap-avatar')).height/2-(rect(q('.ap-name-input')).y+rect(q('.ap-name-input')).height/2))<2,'头像、名称和操作没对齐')
+ const gaps=fields.slice(1).map((node,i)=>rect(node).top-rect(fields[i]).bottom)
+ check(gaps.every(gap=>Math.abs(gap-gaps[0])<=1)&&gaps[0]<=16,'人物字段的间距没有统一')
+ const trigger=q('[aria-label="放大编辑描述"]')
+ trigger.click()
+ const full=await until(()=>q('.qj-long-text-screen'),'未弹出大编辑区')
+ const viewport=rect(q('.qj-long-text-viewport')),card=rect(full)
+ check(card.top-viewport.top>=12&&viewport.bottom-card.bottom>=8&&card.height/viewport.height>.75&&card.height/viewport.height<.89,'大编辑区没有合理留白或高度不足')
+ check(q('header',full).textContent.trim()==='完成'&&full.getAttribute('aria-label')==='放大编辑描述','大编辑区保留左侧描述或丢了无障碍名称')
+ check(rect(q('.qj-long-text-done')).right>card.left+card.width*.8,'完成按钮未靠右')
+ const big=q('textarea',full)
+ Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(big,'保留这个草稿')
+ big.dispatchEvent(new Event('input',{bubbles:true}))
+ check(handleBack(),'返回键没有收起大编辑区')
+ await until(()=>!q('.qj-long-text-screen')&&q('textarea',fields[0]).value==='保留这个草稿','返回后丢失草稿')
+ check(document.activeElement===trigger,'关闭后没有恢复焦点')
+ q('[role=tab][aria-selected=false]',profile).click()
+ await until(()=>all('.us-field',profile).length===2,'用户设置字段未保留')
+ q('.qj-topbar [aria-label="返回"]').click()
+ ;(await until(()=>q('.qj-home-chat-entry'),'没返回主页')).click()
+ const chat=await until(()=>q('.qj-compose-input'),'单聊没打开')
+ assertInline(chat.closest('.qj-long-text'))
+ check(handleBack(),'没返回主页')
+ ;(await until(()=>q('[data-destination="circle"]'),'没有返回主页导航')).click()
+ ;(await until(()=>q('.qj-circle-group'),'负一屏没打开')).click()
+ const room=await until(()=>q('.qj-circle-chat'),'聊天室没打开')
+ assertInline(q('.qj-long-text',room))
+ check(!q('.qj-circle-launcher')&&!q('.qj-paper-overlay')&&!q('.qj-top-title'),'聊天室样式回退到弹窗')
+ q('#result').textContent='PASS'
+ root.unmount()
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>

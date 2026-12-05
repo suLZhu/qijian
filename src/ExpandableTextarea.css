@@ -1,40 +1,61 @@
-.qj-long-text{display:grid;gap:var(--space-1);min-inline-size:0;max-inline-size:100%}
-.qj-long-text-labeled{grid-template-columns:minmax(0,1fr)}
-.qj-long-text-unlabeled{grid-template-columns:minmax(0,1fr) auto;align-items:start}
-.qj-long-text-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-inline-size:0}
-.qj-long-text > textarea,.qj-long-text-screen > textarea{
+/* Long text has a single frame. Its expand glyph is an in-field icon, not
+   a setting button or a separate grid column. */
+.qj-long-text{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-1);min-inline-size:0;max-inline-size:100%}
+.qj-long-text-label{min-inline-size:0;margin:0}
+.qj-long-text-slot{
+  --qj-long-text-hit:var(--ui-control-height);
+  --qj-long-text-icon-inset:var(--space-half);
+  --qj-long-text-text-end:calc(var(--qj-long-text-hit) + var(--qj-long-text-icon-inset) + var(--space-1));
+  position:relative;min-inline-size:0;inline-size:100%;
+}
+.qj-long-text-slot>textarea,.qj-long-text-screen>textarea{
   box-sizing:border-box;display:block;inline-size:100%;min-inline-size:0;min-block-size:var(--ui-control-height);
   border:var(--border-width) var(--border-style) var(--control-border,var(--border-color));border-radius:var(--radius-control);
   background:var(--control-bg,var(--bg-surface));color:var(--text-primary);
   padding:var(--space-1) var(--space-2);font:inherit;line-height:var(--ui-copy-line);resize:none;
 }
-.qj-long-text .qj-long-text-expand,.qj-long-text-screen .qj-long-text-done{
-  box-sizing:border-box;display:grid;place-items:center;flex:none;min-block-size:var(--ui-control-height);margin:0;
-  border:var(--border-width) var(--border-style) var(--button-secondary-border,var(--border-color));
-  border-radius:var(--radius-control);background:var(--button-secondary-bg,var(--bg-surface));
-  color:var(--button-secondary-fg,var(--text-primary));font:inherit;white-space:nowrap;cursor:pointer;
+/* Keep copy clear of the hit area even in forms that set their own padding. */
+.qj-long-text-slot>.qj-long-text-input{padding-inline-end:var(--qj-long-text-text-end) !important}
+.qj-long-text .qj-long-text-expand{
+  position:absolute;z-index:1;inset-block-start:var(--qj-long-text-icon-inset);inset-inline-end:var(--qj-long-text-icon-inset);
+  box-sizing:border-box;display:grid;place-items:center;inline-size:var(--qj-long-text-hit);
+  block-size:var(--qj-long-text-hit);min-block-size:0;margin:0;padding:0;
+  border:0;border-radius:var(--radius-control);box-shadow:var(--shadow-none);background:var(--transparent);
+  color:var(--accent-color);font:inherit;cursor:pointer;
 }
-.qj-long-text .qj-long-text-expand{inline-size:var(--ui-control-height);padding:0}
 .qj-long-text .qj-long-text-expand:disabled{opacity:.45;cursor:not-allowed}
-.qj-long-text-screen .qj-long-text-done{padding:var(--space-1) var(--space-3)}
+.qj-long-text-screen .qj-long-text-done{
+  box-sizing:border-box;display:grid;place-items:center;min-block-size:var(--ui-control-height);
+  margin:0;padding:0 var(--space-3);border:0;border-radius:var(--radius-control);background:var(--transparent);
+  color:var(--accent-color);font:inherit;white-space:nowrap;cursor:pointer;
+}
 .qj-long-text :is(textarea,button):focus-visible,.qj-long-text-screen :is(textarea,button):focus-visible{
   outline:var(--border-width) var(--border-style) var(--focus-ring);
   outline-offset:calc(-1 * var(--border-width));
 }
 .qj-long-text-viewport{
   position:fixed;inset-inline:0;inset-block-start:var(--dialog-top,0px);block-size:var(--dialog-height,100dvh);
-  z-index:var(--dialog-z,1200);overflow:hidden;overscroll-behavior:contain;
-  background:var(--bg-page);color:var(--text-primary);
+  z-index:var(--dialog-z,1200);display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;
+  box-sizing:border-box;overflow:hidden;overscroll-behavior:contain;
+  padding-block:calc(var(--app-safe-top,0px) + var(--space-3)) calc(var(--app-safe-bottom,0px) + var(--space-2));
+  padding-inline:max(var(--space-3),env(safe-area-inset-left,0px)) max(var(--space-3),env(safe-area-inset-right,0px));
+  background:var(--dialog-scrim,var(--scrim,rgb(0 0 0 / .18)));color:var(--text-primary);
   font:var(--type-body)/var(--ui-copy-line) var(--font-family,system-ui,sans-serif);
 }
 .qj-long-text-screen{
-  box-sizing:border-box;block-size:100%;display:grid;grid-template-rows:auto minmax(0,1fr);gap:var(--space-2);
-  padding:var(--space-2) var(--ui-content-gutter);
-  padding-block-start:max(var(--space-2),var(--app-safe-top,0px));
-  padding-block-end:max(var(--space-2),var(--app-safe-bottom,0px));
-  padding-inline-start:max(var(--ui-content-gutter),env(safe-area-inset-left,0px));
-  padding-inline-end:max(var(--ui-content-gutter),env(safe-area-inset-right,0px));
+  box-sizing:border-box;inline-size:min(100%,42rem);block-size:min(100%,48rem,84dvh);min-block-size:0;
+  display:grid;grid-template-rows:auto minmax(0,1fr);gap:var(--space-1);outline:none;
+  padding:var(--space-2) var(--space-3) var(--space-3);
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
+  background:var(--bg-page);
 }
-.qj-long-text-screen header{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
-.qj-long-text-screen header b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-title)}
-.qj-long-text-screen > textarea{min-block-size:0;overflow:auto;overscroll-behavior:contain;padding:var(--space-2)}
+.qj-long-text-screen header{
+  display:flex;align-items:center;justify-content:flex-end;
+  border-block-end:var(--border-width) var(--border-style) var(--divider-color)
+}
+.qj-long-text-screen>textarea{
+  min-block-size:0;overflow:auto;overscroll-behavior:contain;padding:var(--space-2) var(--space-1);
+  border:0;border-radius:0;background:var(--transparent);
+}
+.qj-long-text-screen>textarea:focus-visible{outline:none}
+@media(forced-colors:active){.qj-long-text-screen>textarea:focus-visible{outline:var(--border-width) solid Highlight}}
