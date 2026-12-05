@@ -6,8 +6,8 @@
   font:var(--type-button)/var(--ui-copy-line) var(--font-family,system-ui,-apple-system,"Noto Sans SC",sans-serif);
 }
 /* The current chat shell must use the same IME measurements as the dialogs. */
-html[data-keyboard="open"] .qj-preview-chat{max-block-size:var(--app-visual-height,100dvh)}
-html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(100dvh - var(--app-keyboard-height,0px)))}
+html[data-keyboard="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){max-block-size:var(--app-visual-height,100dvh)}
+html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){max-block-size:max(0px,calc(100dvh - var(--app-keyboard-height,0px)))}
 .qj-preview,.qj-preview .assistant-theme-scope{
   --qj-ink:var(--text-primary);--qj-muted:var(--text-secondary);--qj-line:var(--border-color);
   --qj-accent:var(--accent-color);--qj-soft:var(--bg-subtle);

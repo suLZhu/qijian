@@ -18,6 +18,7 @@ export function defaultFlower(view:string,section:string|null|undefined,followsD
   if(view==='theme')return 'peony'
   if(view==='home')return 'willow'
   if(view==='circle')return 'butterfly'
+  if(view==='circle-chat')return 'willow'
   if(!followsDefault)return undefined
   switch(view){
     case 'phone':return phoneApp?undefined:'peony'

@@ -2,6 +2,7 @@ import {CompanionCircle,type CircleReply} from './CompanionCircle'
 import {WindowHome, windowMoment} from './WindowHome'
 import recordWindow from './assets/window-record.webp'
 import {useShellSwipe} from './useShellSwipe'
+import {observeComposerSize} from './composerSizing'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {ReservedAppLock, ReservedAutonomy, SettingsTools} from './SettingsControls'
 import {PhotoAlbum} from './PhotoAlbum'
@@ -51,7 +52,7 @@ const settingsIcons:Record<SettingsSection,ComponentType<IconProps>>={
 }
 const MAIN_WINDOW_KEY='ai-home.home.mainWindow.v1'
 const READ_LETTERS_KEY='ai-home.home.readLetters.v1'
-type View = 'circle' | 'home' | 'chat' | 'phone' | 'phone-call' | 'memory-space' | 'album' | 'settings' | 'theme' | 'profile'
+type View = 'circle' | 'circle-chat' | 'home' | 'chat' | 'phone' | 'phone-call' | 'memory-space' | 'album' | 'settings' | 'theme' | 'profile'
 type Person = string
 type AssistantView = { id: string; name: string; avatar?:string }
 type MessageView = TokenMessage&{ content:string; reasoning?:string; contextNote?:string; taskDetails?:string; attachments?:Attachment[] }
@@ -76,7 +77,7 @@ type AppLayoutProps = {
   openChatSignal?:number
   openSettingsSignal?:number
   openSubscriptionSignal?:number
-  onViewChange?:(view:Exclude<View,'circle'>)=>void
+  onViewChange?:(view:Exclude<View,'circle'|'circle-chat'>)=>void
   renderSystem?: () => ReactNode
   renderMemorySpace?: (person:string,tab:MemorySpaceTab)=>ReactNode
   onTranscribeVoice?: (person:string,file:File,signal:AbortSignal)=>Promise<string>
@@ -189,7 +190,7 @@ const drawerConversationKey=(owner:string,id:string)=>JSON.stringify([owner,id])
 
 export default function AppLayout(props:AppLayoutProps = {}) {
   const [view, setView] = useState<View>(()=>{try{return sessionStorage.getItem('ai-home.afterRestoreSection')==='data'?'settings':'home'}catch{return 'home'}})
-  useEffect(() => { props.onViewChange?.(view==='circle'?'home':view) }, [view, props.onViewChange])
+  useEffect(() => { props.onViewChange?.(view==='circle'||view==='circle-chat'?'home':view) }, [view, props.onViewChange])
   const [storedData] = useState(readAssistantState)
   const data = { assistants: props.assistants || storedData.assistants, conversations: props.conversations || storedData.conversations, activeIds: props.activeIds || storedData.activeIds }
   const people = data.assistants.map(a=>a.id)
@@ -450,25 +451,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     try{localStorage.setItem(READ_LETTERS_KEY,JSON.stringify(next))}catch{/* read marker stays for this session */}
   },[readLetterKey,openLetterStamp,readLetters])
   const draft = props.draft ?? ''
-  useLayoutEffect(()=>{
-    const field=composeRef.current, shell=field?.closest<HTMLElement>('.qj-preview'), composer=field?.closest<HTMLElement>('.qj-composer')
-    if(!field||!shell||!composer)return
-    const fit=()=>{
-      const style=getComputedStyle(field), line=parseFloat(style.lineHeight)||20
-      const pad=parseFloat(style.paddingTop)+parseFloat(style.paddingBottom)
-      const keyboard=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--app-keyboard-height'))||0
-      const usable=Math.min(shell.clientHeight,window.visualViewport?.height??window.innerHeight,window.innerHeight-keyboard)
-      const max=usable<380?4:usable<480?5:6, min=usable<320?2:3
-      field.style.height='0px'
-      field.style.height=Math.max(pad+min*line,Math.min(field.scrollHeight,pad+max*line))+'px'
-      shell.style.setProperty('--chat-composer-height',composer.offsetHeight+'px')
-    }
-    fit()
-    const observer=new MutationObserver(fit)
-    observer.observe(document.documentElement,{attributes:true,attributeFilter:['style','data-keyboard','data-keyboard-native']})
-    window.addEventListener('resize',fit);window.visualViewport?.addEventListener('resize',fit)
-    return ()=>{observer.disconnect();window.removeEventListener('resize',fit);window.visualViewport?.removeEventListener('resize',fit);shell.style.removeProperty('--chat-composer-height')}
-  },[draft,scope,view,selection?.scope,voiceScope,props.appearanceStyle,props.assistantAppearanceStyle])
+  useLayoutEffect(()=>observeComposerSize(composeRef.current),[draft,scope,view,selection?.scope,voiceScope,props.appearanceStyle,props.assistantAppearanceStyle])
   const tokenHistoryView=view==='settings'&&section==='诊断与维护'&&subsection==='Token 用量'
   const tokenRows=tokensOpen||tokenHistoryView?collectTokenUsage(
     (tokenHistoryView?people:[person]).flatMap(owner=>{
@@ -681,6 +664,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if(view==='phone-call'){go('phone');return true}
     if(view==='album'){go('phone');return true}
     if(view==='memory-space'){go(memorySpaceReturn.current);return true}
+    if(view==='circle-chat'){go('circle');return true}
     if(view==='theme'){go('settings');return true}
     if(view!=='home'){go('home');return true}
     return false
@@ -709,8 +693,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     '--assistant-wallpaper': props.chatBackgroundUrl ? `url(${assetUrl(props.chatBackgroundUrl)})` : undefined,
   } as CSSProperties
   const assistantIconScope=view==='chat'||view==='phone'||view==='phone-call'||view==='album'||view==='memory-space'||view==='profile'
-  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':'')} data-chat-stationery={chatStationery||undefined} data-paper-screen={paperScreen} data-default-flower={flower} data-settings-surface={view==='settings'?(section?'detail':'index'):undefined} style={props.appearanceStyle}>
-    <header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':'')} style={view==='chat'?activeChatStyle:undefined}>
+  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-paper-screen={paperScreen} data-default-flower={flower} data-settings-surface={view==='settings'?(section?'detail':'index'):undefined} style={props.appearanceStyle}>
+    {view!=='circle-chat'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':'')} style={view==='chat'?activeChatStyle:undefined}>
       {view==='chat' ? <button ref={drawerOpener} className="qj-icon" aria-label="打开侧边栏" aria-expanded={drawer} onClick={() => {setConversationMenu(null);setRename(null);setDrawer(true)}}><IconMenu size={18}/></button> :
         view!=='home'&&<button className="qj-icon" aria-label="返回" onClick={() => { handleBack() }}><IconBack size={18}/></button>}
       {view==='chat'
@@ -732,7 +716,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       }}><IconShare size={15}/>发到对话</button>}
       {view==='settings'&&section==='供应商与订阅'&&<div id="vendor-detail-top-actions" className="qj-vendor-top-actions"/>}
       {view==='chat'&&errorNotice&&<p className="qj-chat-error" role="alert">{errorNotice}</p>}
-    </header>
+    </header>}
     <div className="theme-decoration-top" aria-hidden="true"/>
     <main className={'qj-main'+(view==='chat'?' qj-chat-scroll assistant-theme-scope':'')+(rootSwipe?' qj-root-swipe':'')} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} onScroll={event => {
       if (view !== 'chat') return
@@ -751,7 +735,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         if(!followLatest.current){followLatest.current=true;readingAnchor.current=null;setReadingHistory(null)}
       }else pauseChatFollow()
     }}>
-      {view==='circle'&&<CompanionCircle key={JSON.stringify(data.assistants.slice(0,2).map(a=>a.id).sort())} assistants={data.assistants} userAvatar={props.userAvatar} reply={props.onCircleReply}/>}
+      {(view==='circle'||view==='circle-chat')&&<CompanionCircle key={JSON.stringify(data.assistants.slice(0,2).map(a=>a.id).sort())}
+        assistants={data.assistants} userAvatar={props.userAvatar} reply={props.onCircleReply}
+        chatOpen={view==='circle-chat'} onOpenChat={()=>go('circle-chat')} onBack={handleBack}
+        transcribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}/>}
       {view==='home'&&<WindowHome
         main={mainOwner} date={clock} onPin={pinWindow}
         windows={people.map(owner=>{

@@ -1,6 +1,11 @@
-import {useEffect,useRef,useState} from 'react'
+import {useEffect,useLayoutEffect,useRef,useState,Fragment} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
-import {IconBack,IconCalendar,IconCircleChat,IconExpand,IconMoments,IconChevronRight,IconGamepad,IconLock,IconMore,IconPlus,IconSend,IconTrash} from './icons'
+import {IconArrowBottom,IconBack,IconCheck,IconEmoji,IconMic,IconCalendar,IconCircleChat,IconExpand,IconMoments,IconChevronRight,IconGamepad,IconLock,IconMore,IconPlus,IconSend,IconTrash} from './icons'
+import {EmojiPicker} from './EmojiPicker'
+import {ComposerVoiceRecorder} from './ComposerVoiceRecorder'
+import {observeComposerSize} from './composerSizing'
+import {pushBackHandler} from './backStack.mjs'
+import {circleMentions,circleReplyPrefs,circleReplyTargets} from './circleReplyModes.mjs'
 import {PaperPanel} from './WindowHome'
 import {confirmDialog} from './uiDialog'
 import {assetUrl} from './apiBase.mjs'
@@ -126,13 +131,39 @@ function CircleCalendar({todos,save}:{todos:Todo[];save:(change:(old:Todo[])=>To
   </section>
 }
 
-export function CompanionCircle({assistants,userAvatar,reply}:{assistants:Member[];userAvatar?:string;reply?:CircleReply}){
+const replyModes=[
+  {id:'turn',title:'轮流接话',description:'每条消息一位回复'},
+  {id:'sequence',title:'两位依次',description:'第二位能接着第一位说'},
+  {id:'mention',title:'仅 @点名',description:'没点名就不抢话'},
+] as const
+type Tray='modes'|'emoji'|'mention'|'voice'
+function chatTime(at:string){
+  const timestamp=new Date(at)
+  return (circleDay(timestamp)===circleDay()?'今天 '+timestamp.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):dateTime(at))
+}
+
+export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat,onBack,transcribe}:{
+  assistants:Member[];userAvatar?:string;reply?:CircleReply;chatOpen:boolean;onOpenChat:()=>void;onBack:()=>void
+  transcribe?:(file:File,signal:AbortSignal)=>Promise<string>
+}){
   const [error,setError]=useState('')
   const [groupError,setGroupError]=useState('')
   const [posts,savePosts]=useRows<Post>(POSTS,isPost,setError)
   const [todos,saveTodos]=useRows<Todo>(TODOS,isTodo,setError)
-  const [history,saveHistory]=useRows<CircleMessage>(CHAT+'.'+JSON.stringify(assistants.slice(0,2).map(member=>member.id).sort()),isMessage,setGroupError)
-  const [panel,setPanel]=useState<'calendar'|'moments'|'post'|'games'|'chat'|'photo'|null>(null)
+  const members=assistants.slice(0,2)
+  const groupKey=JSON.stringify(members.map(member=>member.id).sort())
+  const [history,saveHistory]=useRows<CircleMessage>(CHAT+'.'+groupKey,isMessage,setGroupError)
+  const prefsKey='ai-home.companionCircle.reply.v1.'+groupKey
+  const [prefs,setPrefs]=useState(()=>{
+    try{return circleReplyPrefs(JSON.parse(localStorage.getItem(prefsKey)||'null'),members)}
+    catch{return circleReplyPrefs(null,members)}
+  })
+  function savePrefs(next:typeof prefs){
+    setPrefs(next)
+    try{localStorage.setItem(prefsKey,JSON.stringify(next))}
+    catch{setGroupError('回复设置只在本次使用中生效，设备未能保存。')}
+  }
+  const [panel,setPanel]=useState<'calendar'|'moments'|'post'|'games'|'photo'|null>(null)
   const [text,setText]=useState('')
   const [audience,setAudience]=useState('')
   const [photo,setPhoto]=useState('')
@@ -142,18 +173,59 @@ export function CompanionCircle({assistants,userAvatar,reply}:{assistants:Member
   const [commenting,setCommenting]=useState('')
   const [comment,setComment]=useState('')
   const [groupDraft,setGroupDraft]=useState('')
-  const [address,setAddress]=useState('')
+  const [tray,setTray]=useState<Tray|null>(null)
+  const [following,setFollowing]=useState(true)
   const [typing,setTyping]=useState('')
   const [busy,setBusy]=useState(false)
   const request=useRef<AbortController|null>(null)
-  const tail=useRef<HTMLDivElement>(null)
+  const log=useRef<HTMLDivElement>(null)
+  const entries=useRef<HTMLDivElement>(null)
+  const field=useRef<HTMLTextAreaElement>(null)
+  const trayFocus=useRef<HTMLButtonElement>(null)
   const stick=useRef(true)
-  const members=assistants.slice(0,2)
   const activeIds=new Set(members.map(a=>a.id))
   const messages=history.filter(m=>m.authorId===null||activeIds.has(m.authorId))
   const me={id:'',name:'我',avatar:userAvatar}
   useEffect(()=>()=>request.current?.abort(),[])
-  useEffect(()=>{if(panel==='chat'&&stick.current)tail.current?.scrollIntoView({block:'nearest'})},[panel,history,typing])
+  const follow=()=>{if(log.current)log.current.scrollTop=log.current.scrollHeight}
+  useLayoutEffect(()=>{if(chatOpen&&stick.current)follow()},[chatOpen,history,typing,tray])
+  useLayoutEffect(()=>{
+    if(!chatOpen||!log.current||!entries.current||typeof ResizeObserver==='undefined')return
+    const observer=new ResizeObserver(()=>{if(stick.current)follow()})
+    observer.observe(log.current);observer.observe(entries.current)
+    return ()=>observer.disconnect()
+  },[chatOpen])
+  useLayoutEffect(()=>observeComposerSize(field.current),[chatOpen,groupDraft,tray])
+  useEffect(()=>{
+    if(!chatOpen){
+      request.current?.abort();setTray(null);setGroupError('')
+      return
+    }
+    return ()=>request.current?.abort()
+  },[chatOpen])
+  function dismissTray(restoreFocus=false){
+    setTray(null)
+    if(restoreFocus&&tray==='modes')trayFocus.current?.focus({preventScroll:true})
+  }
+  useEffect(()=>{
+    if(!chatOpen||!tray)return
+    const off=pushBackHandler(()=>{dismissTray(true);return true})
+    const dismiss=(e:PointerEvent)=>{
+      if(e.target instanceof Element&&!e.target.closest('[data-circle-tray],[data-circle-tray-button]')&&tray!=='voice')dismissTray()
+    }
+    document.addEventListener('pointerdown',dismiss)
+    if(tray==='modes')document.querySelector<HTMLButtonElement>('.qj-circle-mode[aria-checked=true]')?.focus({preventScroll:true})
+    return ()=>{off();document.removeEventListener('pointerdown',dismiss)}
+  },[chatOpen,tray])
+  function openChat(){
+    stick.current=true;setFollowing(true);setGroupError('');onOpenChat()
+  }
+  function toggleTray(next:Tray){setTray(current=>current===next?null:next)}
+  function insertDraft(value:string){
+    const start=field.current?.selectionStart??groupDraft.length,end=field.current?.selectionEnd??start
+    setGroupDraft((groupDraft.slice(0,start)+value+groupDraft.slice(end)).slice(0,4000));setTray(null)
+    requestAnimationFrame(()=>{field.current?.focus({preventScroll:true});field.current?.setSelectionRange(start+value.length,start+value.length)})
+  }
   function hide(){
     request.current?.abort();setPanel(null);setError('');setMenu('')
   }
@@ -165,15 +237,18 @@ export function CompanionCircle({assistants,userAvatar,reply}:{assistants:Member
     setText('');setAudience('');setPhoto('');setError('');setPanel('moments')
   }
   async function sendGroup(){
-    if(request.current||!reply||!groupDraft.trim())return
-    const targets=address?members.filter(member=>member.id===address):members
-    if(!targets.length)return
+    if(request.current||!groupDraft.trim()||!members.length)return
+    const {targets,lastSpeaker}=circleReplyTargets(members,groupDraft.trim(),prefs)
+    if(targets.length&&!reply){setGroupError('聊天室未配置可用的对话服务。');return}
     const userMessage:CircleMessage={id:id(),at:iso(),authorId:null,authorName:'用户',text:groupDraft.trim()}
     setGroupError('')
     if(!saveHistory(old=>[...old,userMessage]))return
+    setGroupDraft('');setTray(null);stick.current=true;setFollowing(true)
+    if(lastSpeaker)savePrefs({...prefs,lastSpeaker})
+    if(!targets.length||!reply)return
     const recent=[...messages,userMessage].slice(-18)
     const controller=new AbortController()
-    request.current=controller;setBusy(true);setGroupDraft('');stick.current=true
+    request.current=controller;setBusy(true)
     const failed:string[]=[]
     try{
       for(const target of targets){
@@ -189,16 +264,84 @@ export function CompanionCircle({assistants,userAvatar,reply}:{assistants:Member
         }catch{if(!controller.signal.aborted)failed.push(target.name)}
       }
     }finally{
-      request.current=null;setBusy(false);setTyping('')
+      if(request.current===controller){request.current=null;setBusy(false);setTyping('')}
       if(!controller.signal.aborted&&failed.length)setGroupError(failed.join('、')+'未能回复，请检查模型配置或网络。')
     }
   }
+  if(chatOpen)return <section className="qj-circle-chat" aria-label="聊天室">
+    <header className="qj-topbar qj-circle-chat-top">
+      <button type="button" className="qj-icon" data-circle-tray-button aria-label="返回" onClick={onBack}><IconBack size={18}/></button>
+      <div className="qj-circle-roster" aria-label="聊天室成员">{[me,...members].map(member=><span key={member.id}>
+        <Face member={member}/><span className="qj-circle-person-name" title={member.name}>{member.name}</span>
+      </span>)}</div>
+      <button type="button" ref={trayFocus} className="qj-icon" data-circle-tray-button aria-label="回复模式"
+        aria-haspopup="true" aria-expanded={tray==='modes'} onClick={()=>toggleTray('modes')}><IconMore size={20}/></button>
+      {tray==='modes'&&<section className="qj-circle-modes" data-circle-tray role="radiogroup" aria-label="回复模式选项">
+        <strong>回复模式</strong>
+        {replyModes.map(mode=><button key={mode.id} type="button" className="qj-circle-mode" role="radio" aria-checked={prefs.mode===mode.id}
+          onKeyDown={event=>{
+            if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key))return
+            event.preventDefault()
+            const next=(replyModes.findIndex(row=>row.id===mode.id)+(event.key==='ArrowUp'||event.key==='ArrowLeft'?2:1))%replyModes.length
+            savePrefs({...prefs,mode:replyModes[next].id})
+            event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('.qj-circle-mode')[next]?.focus()
+          }}
+          onClick={()=>{savePrefs({...prefs,mode:mode.id});dismissTray(true)}}>
+          <span>{mode.title}<small>{mode.description}</small></span>{prefs.mode===mode.id&&<IconCheck size={16}/>}
+        </button>)}
+      </section>}
+    </header>
+    <div className="qj-circle-messages" ref={log} role="log" aria-label="群聊消息" onScroll={e=>{
+      const el=e.currentTarget
+      const atEnd=el.scrollHeight-el.clientHeight-el.scrollTop<42
+      stick.current=atEnd;setFollowing(atEnd)
+    }}>
+      <div className="qj-circle-entries" ref={entries}>
+        {!messages.length&&<p className="qj-circle-chat-empty">打个招呼吧。</p>}
+        {messages.map((row,i)=>{
+          const member=row.authorId===null?me:members.find(member=>member.id===row.authorId)||{id:'',name:row.authorName}
+          return <Fragment key={row.id}>
+            {(i===0||Date.parse(row.at)-Date.parse(messages[i-1].at)>=5*60000||circleDay(new Date(row.at))!==circleDay(new Date(messages[i-1].at)))&&
+              <time className="qj-circle-message-time" dateTime={row.at}>{chatTime(row.at)}</time>}
+            <article className={'qj-circle-message'+(row.authorId===null?' is-mine':'')}>
+              <Face member={member}/><div><small>{member.name}</small><p>{row.text}</p></div>
+            </article>
+          </Fragment>
+        })}
+        {typing&&<small className="qj-circle-typing" role="status">{typing}正在回复…</small>}
+      </div>
+    </div>
+    {groupError&&<small className="qj-circle-chat-error" role="alert">{groupError}</small>}
+    <div className="qj-circle-compose">
+      {!following&&<button type="button" className="qj-icon qj-circle-latest" aria-label="回到最新" onClick={()=>{stick.current=true;follow();setFollowing(true)}}><IconArrowBottom size={15}/></button>}
+      {tray==='emoji'&&<div className="qj-circle-compose-tray" data-circle-tray><EmojiPicker onClose={()=>dismissTray()} onEmoji={insertDraft}/></div>}
+      {tray==='mention'&&<div className="qj-circle-compose-tray qj-circle-mention" data-circle-tray aria-label="选择要点名的助手">
+        {circleMentions(members).map(member=><button type="button" key={member.id} className="qj-action"
+          onClick={()=>insertDraft((groupDraft&&!/[\s\p{P}]$/u.test(groupDraft.slice(0,field.current?.selectionStart??groupDraft.length))?' ':'')+'@'+member.alias+' ')}>＠{member.alias}</button>)}
+      </div>}
+      {tray==='voice'&&transcribe?<ComposerVoiceRecorder onClose={()=>dismissTray()} onTranscribe={transcribe}
+        onUse={text=>insertDraft((groupDraft?'\n':'')+text)}/>:<form className="qj-composer" onSubmit={event=>{event.preventDefault();void sendGroup()}}>
+        <div className="qj-compose-box">
+          <ExpandableTextarea textareaRef={field} className="qj-compose-input" value={groupDraft} rows={3} maxLength={4000}
+            placeholder="输入消息…" aria-label="群聊消息" onChange={e=>setGroupDraft(e.target.value)}
+            onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void sendGroup()}}}/>
+          <div className="qj-compose-actions">
+            <div className="qj-compose-spacer"/>
+            <button type="button" className="qj-icon" data-circle-tray-button aria-label="表情" aria-expanded={tray==='emoji'} onClick={()=>toggleTray('emoji')}><IconEmoji size={19}/></button>
+            {transcribe&&<button type="button" className="qj-icon" data-circle-tray-button aria-label="语音输入（转文字）" onClick={()=>toggleTray('voice')}><IconMic size={19}/></button>}
+            <button type="button" className="qj-icon" data-circle-tray-button aria-label="点名助手" aria-expanded={tray==='mention'} disabled={!members.length} onClick={()=>toggleTray('mention')}><IconPlus size={18}/></button>
+            <button type="submit" className="qj-send" aria-label="发送群聊消息" disabled={busy||!groupDraft.trim()||!members.length}><IconSend size={17}/></button>
+          </div>
+        </div>
+      </form>}
+    </div>
+  </section>
   return <section className="qj-page qj-circle">
     <div className="qj-circle-launcher" aria-label="圈子应用">
       <MiniCalendar todos={todos} onOpen={()=>setPanel('calendar')}/>
       <div className="qj-circle-apps">
-        <button type="button" className="qj-circle-app qj-circle-group" aria-haspopup="dialog" onClick={()=>{stick.current=true;setGroupError('');setPanel('chat')}}>
-          <span className="qj-circle-app-tile"><IconCircleChat size={25}/></span><span>三人群聊</span>
+        <button type="button" className="qj-circle-app qj-circle-group" onClick={openChat}>
+          <span className="qj-circle-app-tile"><IconCircleChat size={25}/></span><span>聊天室</span>
         </button>
         <button type="button" className="qj-circle-app qj-circle-moments" aria-haspopup="dialog" onClick={()=>setPanel('moments')}>
           <span className="qj-circle-app-tile"><IconMoments size={25}/></span><span>朋友圈</span>
@@ -261,34 +404,6 @@ export function CompanionCircle({assistants,userAvatar,reply}:{assistants:Member
       </form>
     </PaperPanel>}
     {panel==='photo'&&<PaperPanel title="动态照片" onClose={()=>setPanel('moments')}><img className="qj-circle-full-photo" src={openPhoto} alt="动态照片"/></PaperPanel>}
-    {panel==='chat'&&<PaperPanel title="三人群聊" onClose={hide}>
-      <div className="qj-circle-chat">
-        <div className="qj-circle-roster">{[me,...members].map(member=><span key={member.id}><Face member={member}/>{member.name}</span>)}</div>
-        <small>本次回复会参考该助手自己的相关记忆；不发送私聊原文、待办或动态。</small>
-        <div className="qj-circle-messages" role="log" aria-label="群聊消息" onScroll={e=>{
-          const el=e.currentTarget
-          stick.current=el.scrollHeight-el.clientHeight-el.scrollTop<42
-        }}>
-          {!messages.length&&<p className="qj-circle-empty">群里还没有消息，打个招呼吧。</p>}
-          {messages.map(row=><div className={'qj-circle-message'+(row.authorId===null?' is-mine':'')} key={row.id}>
-            <Face member={row.authorId===null?me:members.find(member=>member.id===row.authorId)||{id:'',name:row.authorName}}/>
-            <div><small>{row.authorId===null?'我':members.find(member=>member.id===row.authorId)?.name||row.authorName} · {dateTime(row.at)}</small><p>{row.text}</p></div>
-          </div>)}
-          <div ref={tail}/>
-        </div>
-        {typing&&<small role="status">{typing}正在回复…</small>}
-        {groupError&&<small role="alert">{groupError}</small>}
-        <form className="qj-circle-form" onSubmit={event=>{event.preventDefault();void sendGroup()}}>
-          <label>请谁回复<select value={activeIds.has(address)?address:''} disabled={busy} onChange={event=>setAddress(event.target.value)}>
-            <option value="">两位依次回复</option>{members.map(member=><option key={member.id} value={member.id}>只请 {member.name} 回复</option>)}
-          </select></label>
-          <div className="qj-circle-inline">
-            <input aria-label="群聊消息" value={groupDraft} maxLength={4000} placeholder="说点什么…" onChange={e=>setGroupDraft(e.target.value)}/>
-            <button type="submit" className="qj-icon" aria-label="发送群聊消息" disabled={busy||!groupDraft.trim()||!members.length||!reply}><IconSend size={17}/></button>
-          </div>
-        </form>
-      </div>
-    </PaperPanel>}
     {panel==='games'&&<PaperPanel title="小游戏与自主足迹" onClose={hide}>
       <p>这里先留一个位置。已有小游戏仍可在小手机打开。</p>
     </PaperPanel>}
