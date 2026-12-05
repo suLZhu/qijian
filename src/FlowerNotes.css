@@ -1,3 +1,27 @@
+@font-face{
+  font-family:"Qijian Paper Song";
+  src:url("./assets/flower-notes/paper-song.woff") format("woff");
+  font-style:normal;
+  font-weight:400;
+  font-display:swap;
+}
+body.base-ui :is([data-default-flower],.qj-paper-overlay){
+  --qj-paper-heading-font:"Qijian Paper Song","Noto Serif CJK SC","Songti SC","SimSun",serif;
+}
+body.base-ui [data-default-flower] .qj-home-heading h1,
+body.base-ui [data-default-flower]>.qj-topbar:not(.qj-chat-topbar) .qj-top-title>strong,
+body.base-ui .qj-paper-overlay .qj-paper-dialog>header>strong{
+  font-family:var(--qj-paper-heading-font);
+  font-weight:400;
+}
+/* Marks are behind the UI; glyphs are foreground inside their controls,
+   never above unrelated overlays or dialogs. */
+body.base-ui :is([data-default-flower],.qj-paper-overlay) .ui-icon-image{
+  position:relative;
+  z-index:1;
+  pointer-events:none;
+}
+
 /* 花笺: the approved textured paper prints share one atlas. The page print
    stays on the shell, so chat scroll and scrolling through a calendar never
    move it. Dense settings pages get a single small header impression instead. */
