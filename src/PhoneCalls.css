@@ -4,7 +4,7 @@
   flex-direction:column;
   height:100%;
   min-height:0;
-  background:var(--bg-surface);
+  background:var(--transparent);
   color:var(--text-primary);
 }
 .phone-call-page-header {

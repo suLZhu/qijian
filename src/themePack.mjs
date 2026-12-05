@@ -28,7 +28,7 @@ export const ACTIVE_PACK_KEY = 'ai-home.themePackActive'
 // pushing actions out of a narrow viewport. These are shared across all depths.
 const densityRanges={
   'ui-control-height':[30,60], 'ui-row-height':[34,76], 'ui-section-gap':[0,24], 'ui-content-gutter':[4,28],
-  'space-1':[2,8], 'space-2':[4,16], 'space-3':[6,20],
+  'utility-icon-size':[12,24], 'space-1':[2,8], 'space-2':[4,16], 'space-3':[6,20],
   'space-4':[8,24], 'space-5':[10,28], 'space-6':[12,36],
   'pill-height':[26,64], 'action-height':[30,64], 'range-track-size':[3,24], 'range-thumb-size':[8,32],
 }
@@ -36,15 +36,17 @@ const densityRanges={
    胶囊 / 面板的颜色、圆角、阴影甚至形状（clip / mask，如撕裂便签纸）。 */
 export const COMPONENT_TOKEN_KEYS = ['pill-height','pill-padding','pill-radius','pill-bg','pill-fg','pill-border','pill-shadow','pill-mask','pill-clip','pill-primary-bg','pill-primary-fg','pill-soft-bg','pill-soft-fg','panel-radius','panel-bg','panel-border','panel-shadow','row-divider-inset','action-height','action-padding','action-radius','action-bg','action-fg','action-border','action-active-fg','action-shadow','action-mask','action-clip','range-track-size','range-track-bg','range-tick-color','range-thumb-size','range-thumb-radius','range-thumb-bg','range-thumb-border','send-bg','send-fg','mood-danger','mood-warning','mood-ok','danger-action-fg','check-bg','check-fg']
 const homeColorTokens=['home-page-ground','home-letter-paper','home-window-border','home-ink','home-muted','home-dot-active','home-scene-sky','home-scene-horizon','home-scene-shade','home-silhouette','home-silhouette-rim','home-window-light']
-export const DESIGN_TOKEN_KEYS = ['bg-page','bg-surface','bg-subtle','bg-image-page','border-color','border-width','border-style','divider-color','text-primary','text-secondary','accent-color','accent-text','radius-card','radius-control','radius-sheet','shadow-card','scrim',...homeColorTokens,...Object.keys(densityRanges),...COMPONENT_TOKEN_KEYS]
+export const DESIGN_TOKEN_KEYS = ['bg-page','bg-surface','bg-subtle','bg-image-page','relief-image','relief-opacity','relief-native','utility-icon-size','border-color','border-width','border-style','divider-color','text-primary','text-secondary','accent-color','accent-text','radius-card','radius-control','radius-sheet','shadow-card','scrim',...homeColorTokens,...Object.keys(densityRanges),...COMPONENT_TOKEN_KEYS]
 const designAliases = {'bg-page':'pageBg','bg-surface':'surface','bg-subtle':'field','border-color':'line','text-primary':'ink','text-secondary':'muted','accent-color':'accent','accent-text':'accentContrast'}
 function validDesignToken(key,value){
   if(typeof value!=='string')return false
-  if(key==='bg-image-page'||key==='pill-mask'||key==='action-mask'){
+  if(key==='bg-image-page'||key==='relief-image'||key==='pill-mask'||key==='action-mask'){
     const art=value.trim()
     return art==='none'||/^url\((['"]?)(https?:\/\/[^"'()\s;{}]+|data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]+)\1\)$/i.test(art)
   }
   if(/[;{}]/.test(value))return false
+  if(key==='relief-opacity')return /^(?:0(?:\.[0-9]+)?|1(?:\.0+)?)$/.test(value.trim())
+  if(key==='relief-native')return /^[01]$/.test(value.trim())
   if(Object.hasOwn(densityRanges,key)){
     const match=/^(0|[0-9]+(?:\.[0-9]+)?px)$/.exec(value.trim())
     const [min,max]=densityRanges[key]
@@ -65,7 +67,7 @@ export const PACK_TOKEN_KEYS = [
   'icon','iconMuted','iconAccent','iconOk','iconWarning','iconDanger',
   'buttonPrimary','buttonPrimaryText','buttonSecondary','buttonSecondaryText','buttonSecondaryBorder','buttonDanger','buttonDangerText',
 ]
-export const PACK_ICON_KEYS = ["home", "chat", "user", "settings", "clock", "memory", "grid", "calendar", "coffee", "photo", "music", "ledger", "book", "plus", "sun", "star", "flower", "list", "palette", "plug", "chart", "sparkles", "folder", "shield", "info", "back", "chevron-right", "chevron-down", "chevron-up", "close", "edit", "trash", "pin", "pin-off", "archive", "volume", "eye", "eye-off", "arrow-up", "arrow-down", "arrow-bottom", "switch", "share", "test", "search", "minus", "file", "warning", "mail", "lock", "check", "more", "video", "copy", "refresh", "emoji", "menu", "mic", "stop", "send", "world", "mcp", "skill", "assistant", "models", "appearance", "workspace", "system", "phone", "translate", "gamepad", "database", "smartphone", "moon", "activity", "check-check", "expand", "circle-chat", "moments"]
+export const PACK_ICON_KEYS = ["home", "chat", "user", "settings", "clock", "memory", "grid", "calendar", "coffee", "photo", "music", "ledger", "book", "plus", "sun", "star", "heart", "flower", "list", "palette", "plug", "chart", "sparkles", "folder", "shield", "info", "back", "chevron-right", "chevron-down", "chevron-up", "close", "edit", "trash", "pin", "pin-off", "archive", "volume", "eye", "eye-off", "arrow-up", "arrow-down", "arrow-bottom", "switch", "share", "test", "search", "minus", "file", "warning", "mail", "lock", "check", "more", "video", "copy", "refresh", "emoji", "menu", "mic", "stop", "send", "world", "mcp", "skill", "assistant", "models", "appearance", "workspace", "system", "phone", "translate", "gamepad", "database", "smartphone", "moon", "activity", "check-check", "expand", "circle-chat", "moments"]
 export const PACK_BUBBLE_STYLES = ['soft', 'outlined', 'bare', 'letter', 'frame', 'glass', 'comic', 'note', 'quill', 'pixel']
 
 const isColor = (v) => typeof v === 'string' && /^(#[0-9a-f]{3,8}|rgba?\(|hsla?\(|var\()/i.test(v.trim())
@@ -256,6 +258,7 @@ export function packCssVars(pack) {
       vars[prefix+'skin-host-shadow']=shaped?'var(--shadow-none)':'initial'
     }
   }
+  if(vars['--relief-image']&&vars['--relief-image']!=='none')vars['--relief-image-content']='""'
   if(pack.tokens['--divider-color'])vars['--divider']=pack.tokens['--divider-color']
   if(pack.tokens['--radius-control'])vars['--theme-control-radius']=pack.tokens['--radius-control']
   // CSS aliases resolve on the scope where they are declared. Rebind the
@@ -282,7 +285,7 @@ export const PACK_VAR_NAMES=[
   '--icon','--icon-muted','--icon-accent','--icon-ok','--icon-warning','--icon-danger',
   '--button-primary-bg','--button-primary-fg','--button-secondary-bg','--button-secondary-fg','--button-secondary-border','--button-danger-bg','--button-danger-fg',
   '--theme-control-radius','--interaction-duration','--theme-icon-color',
-  '--wallpaper','--wallpaper-opacity','--theme-font-family','--pack-chat-bg','--pack-bg-opacity','--pack-font-family','--bubble-me-bg','--bubble-ai-bg',
+  '--relief-image-content','--wallpaper','--wallpaper-opacity','--theme-font-family','--pack-chat-bg','--pack-bg-opacity','--pack-font-family','--bubble-me-bg','--bubble-ai-bg',
 ]
 let baseThemeVars={}
 let appliedThemeKeys=new Set()
@@ -335,6 +338,14 @@ export async function packFromZip(buffer) {
     return bytes ? bytesToDataUrl(bytes, mimeOf(ref)) : ref
   }
   if (raw.background && typeof raw.background === 'object') raw.background.image = resolve(raw.background.image)
+  if (raw.tokens && typeof raw.tokens === 'object') for (const key of ['relief-image','--relief-image']) {
+    const value=raw.tokens[key]
+    const match=typeof value==='string'&&/^url\((['"]?)([^"'()]+)\1\)$/i.exec(value.trim())
+    if(match){
+      const resolved=resolve(match[2])
+      if(resolved!==match[2])raw.tokens[key]='url("'+resolved+'")'
+    }
+  }
   if (raw.icons && typeof raw.icons === 'object') for (const key of Object.keys(raw.icons)) raw.icons[key] = resolve(raw.icons[key])
   if (raw.font && typeof raw.font === 'object') raw.font.src = resolve(raw.font.src)
   return normalizeThemePack(raw)

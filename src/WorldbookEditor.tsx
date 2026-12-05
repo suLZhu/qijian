@@ -126,7 +126,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  </div>
  <div className="worldbook-form-page" hidden={!showForm}>
    <div className="worldbook-form-head">
-     <button data-icon-action="" type="button" className="worldbook-back" aria-label="关闭表单" onClick={closeForm}>×</button><b>{editing?'编辑条目':'新增世界书'}</b>
+     <button data-icon-action="" type="button" className="worldbook-back" aria-label="关闭表单" onClick={closeForm}><IconClose size={16}/></button><b>{editing?'编辑条目':'新增世界书'}</b>
    </div>
    <section className="world-editor">
      <div className="world-editor-grid">

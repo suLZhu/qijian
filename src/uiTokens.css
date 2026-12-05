@@ -147,3 +147,34 @@ input[type=checkbox]:checked::after{
 input[type=checkbox]:disabled{opacity:.45;cursor:not-allowed}
 input[type=checkbox]:focus-visible{outline:var(--tab-indicator-width) solid var(--accent-color);outline-offset:var(--space-half)}
 :is(.model-sheet-check,.vendor-model-check,.vendor-pick,.default-model-mark) .ui-icon-default{--theme-icon-color:var(--qj-check-fg,var(--text-primary))}
+
+/* Utility actions at the same level share a glyph and hit rectangle. Keep
+   this opt-in to functional toolbars and action rows, never desktop tiles,
+   send buttons, avatars, preview artwork, or controls inside author widgets. */
+:where(.vendor-kelivo-head-actions,.vendor-detail-top-actions,.vendor-model-pick-actions,
+  .vendor-sort-btns,.mcp-list-head,.mcp-card-row,.worldbook-toolbar,.skill-toolbar,
+  .workflow-record-actions,.tool-dash-runs-actions,.memory-record-menu,
+  .qj-message-icon-actions,.model-sheet-head,.qj-topbar:not(.qj-home-topbar) .qj-vendor-top-actions){
+  --qj-utility-target:max(36px,var(--ui-control-height));
+  --qj-utility-glyph:var(--utility-icon-size,16px);
+}
+:where(.mcp-card-row){--qj-utility-target:max(44px,var(--ui-control-height))}
+@layer qj-utility-metrics{
+  :is(.vendor-kelivo-head-actions,.vendor-detail-top-actions,.vendor-model-pick-actions,
+    .vendor-sort-btns,.mcp-list-head,.mcp-card-row,.worldbook-toolbar,.skill-toolbar,
+    .workflow-record-actions,.tool-dash-runs-actions,.memory-record-menu,
+    .qj-message-icon-actions,.model-sheet-head) button:where([data-icon-action],.qj-icon){
+    display:inline-grid;place-items:center;align-self:center;line-height:1;
+    min-width:var(--qj-utility-target) !important;width:var(--qj-utility-target) !important;
+    min-height:var(--qj-utility-target) !important;height:var(--qj-utility-target) !important;
+    padding:0 !important;flex:none !important;
+  }
+  :is(.vendor-kelivo-head-actions,.vendor-detail-top-actions,.vendor-model-pick-actions,
+    .vendor-sort-btns,.mcp-list-head,.mcp-card-row,.worldbook-toolbar,.skill-toolbar,
+    .workflow-record-actions,.tool-dash-runs-actions,.memory-record-menu,
+    .qj-message-icon-actions,.model-sheet-head) button:where([data-icon-action],.qj-icon) .ui-icon-image{
+    width:var(--qj-utility-glyph) !important;height:var(--qj-utility-glyph) !important;
+    min-width:var(--qj-utility-glyph) !important;max-width:var(--qj-utility-glyph) !important;
+    font-size:var(--qj-utility-glyph) !important;flex-basis:var(--qj-utility-glyph) !important;margin:0 !important;
+  }
+}

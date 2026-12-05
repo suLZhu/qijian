@@ -45,6 +45,14 @@ public class AutonomousLockPlugin extends Plugin {
         plugin.getBridge().triggerWindowJSEvent("qijian:autonomous-lock-observe");
     }
 
+    /** Paint only: accept a complete, opaque palette via the existing main-frame-only bridge. */
+    @PluginMethod public void setTheme(PluginCall call) {
+        execute(() -> {
+            boolean ok = supported() && AppLockPalette.save(getContext(), call.getData());
+            call.resolve(new JSObject().put("ok", ok));
+        });
+    }
+
     @PluginMethod public void status(PluginCall call) {
         execute(() -> {
             if (!supported()) { call.reject("应用锁需要新版 Android System WebView"); return; }

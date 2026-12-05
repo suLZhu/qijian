@@ -1,4 +1,4 @@
-.workflow-panel{min-inline-size:0;padding-block-end:calc(var(--space-2) + var(--app-safe-bottom,0px));background:var(--bg-surface);color:var(--text-primary)}
+.workflow-panel{min-inline-size:0;padding-block-end:calc(var(--space-2) + var(--app-safe-bottom,0px));background:var(--transparent);color:var(--text-primary)}
 .workflow-panel :is(h2,h3,p){margin:0}
 .workflow-panel h2{font-size:var(--type-title)}
 .workflow-panel h3{font-size:var(--type-body);line-height:1.35}
@@ -14,7 +14,7 @@
 }
 .workflow-record{
   min-inline-size:0;margin-block:var(--space-1);padding:var(--space-1) var(--space-2);
-  font-size:var(--type-caption);background:var(--bg-surface);
+  font-size:var(--type-caption);background:var(--transparent);
   border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control);
 }
 .workflow-record header,.workflow-step-header{display:flex;gap:var(--space-1);align-items:center}
@@ -39,7 +39,7 @@
 .workflow-text textarea{inline-size:100%;min-block-size:calc(var(--ui-control-height) + var(--space-3));resize:vertical}
 .workflow-days{display:flex;gap:var(--space-1) var(--space-2);flex-wrap:wrap}
 .workflow-days .workflow-check{min-block-size:var(--ui-control-height);gap:var(--space-1)}
-.workflow-step{min-inline-size:0;margin-block:var(--space-1);padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control);background:var(--bg-surface)}
+.workflow-step{min-inline-size:0;margin-block:var(--space-1);padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control);background:var(--transparent)}
 .workflow-step-header button{inline-size:var(--ui-control-height);padding:0}
 .workflow-add-step,.workflow-editor-actions{margin-block-start:var(--space-2)}
 

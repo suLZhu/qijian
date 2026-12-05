@@ -1,5 +1,5 @@
 import {ExpandableTextarea} from './ExpandableTextarea'
-import {useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react'
+import {useEffect,useRef,useState,type FormEvent} from 'react'
 import {IconArrowDown,IconArrowUp,IconPlus,IconTrash} from './icons'
 import {SoftSelect} from './SoftSelect'
 import {pushBackHandler} from './backStack.mjs'
@@ -19,7 +19,6 @@ export type WorkflowPanelProps={
   onSave:(draft:Workflow)=>Promise<Workflow>
   onRun:(id:string)=>Promise<void>
   onDelete:(id:string)=>Promise<void>
-  renderLegacy?:()=>ReactNode
 }
 const triggerOptions=[
   {value:'daily',label:'每天定时'},{value:'interval',label:'固定间隔'},
@@ -60,7 +59,7 @@ function getTemplate(template:string):Pick<Workflow,'name'|'trigger'|'steps'>{
 }
 
 export function WorkflowPanel(props:WorkflowPanelProps){
-  const {scope,people,defaultAssistant,models,workflows,requestNew,widgets=[],onSave,onRun,onDelete,renderLegacy}=props
+  const {scope,people,defaultAssistant,models,workflows,requestNew,widgets=[],onSave,onRun,onDelete}=props
   const [draft,setDraft]=useState<Workflow|null>(null)
   const [notice,setNotice]=useState('')
   const [editing,setEditing]=useState(false)
@@ -195,7 +194,6 @@ export function WorkflowPanel(props:WorkflowPanelProps){
           onRun={()=>void perform(w.id,()=>onRun(w.id),'运行请求已完成')}
           onEdit={()=>{++revision.current;setNotice('');setEditing(true);setDraft(w)}} onDelete={()=>void remove(w)}/>
       })}
-      {renderLegacy?.()}
     </section>
     {message}
   </section>

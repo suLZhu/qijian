@@ -11,6 +11,10 @@ const attemptsKey='ai-home.autonomousLock.decisions.v1'
 export function autonomousAppLockAvailable(){
   return Capacitor.getPlatform()==='android'&&Capacitor.isPluginAvailable(name)
 }
+export async function setNativeAppLockTheme(palette){
+  if(!autonomousAppLockAvailable())return false
+  try{return (await plugin().setTheme(palette)).ok===true}catch{return false}
+}
 export async function readAutonomousAppLock(includeUsage=true){
   if(!autonomousAppLockAvailable())return null
   try{return (await plugin().status({includeUsage}))||null}catch{return null}

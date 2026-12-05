@@ -29,6 +29,16 @@ try{
  const fields=all('.character-field',profile)
  check(fields.length===3&&fields.every(w=>q('textarea',w).rows===3),'人物设置的文本框默认高度不统一')
  fields.forEach(assertInline)
+ // A theme may request a 60px hit area around a one-row field of the same
+ // height. Its in-field action still needs clearance from both edges.
+ const short=fields[0], shortField=q('textarea',short)
+ short.style.setProperty('--ui-control-height','60px')
+ shortField.style.setProperty('block-size','60px','important')
+ check(Math.abs(rect(shortField).height-60)<=.5,'短字段回归样例没有达到 60px')
+ assertInline(short)
+ short.style.removeProperty('--ui-control-height')
+ shortField.style.removeProperty('block-size')
+
  const idRow=q('.ap-head',profile)
  check(idRow.contains(q('.ap-avatar-bar'))&&Math.abs(rect(q('.ap-avatar')).y+rect(q('.ap-avatar')).height/2-(rect(q('.ap-name-input')).y+rect(q('.ap-name-input')).height/2))<2,'头像、名称和操作没对齐')
  const gaps=fields.slice(1).map((node,i)=>rect(node).top-rect(fields[i]).bottom)

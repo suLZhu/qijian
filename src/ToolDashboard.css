@@ -42,7 +42,7 @@
   gap: var(--space-2);
 }
 .tool-dash-stats > div {
-  background: var(--card, #e9e1f0);
+  background: var(--transparent);
   border: 1px solid var(--line, #cbc0d3);
   border-radius: 14px;
   padding: 10px 12px;
@@ -60,11 +60,11 @@
   text-overflow: ellipsis;
 }
 .tool-dash-stats b { font-size: 1.3em; line-height: 1.1; color: var(--ink, #41384b); }
-.tool-dash-stats .stat-running { background: var(--running-soft, #e8e3f6); border-color: transparent; }
+.tool-dash-stats .stat-running { background: var(--transparent); border-color: transparent; }
 .tool-dash-stats .stat-running b { color: var(--running, #7a71b5); }
-.tool-dash-stats .stat-success { background: var(--ok-soft, #dcecdf); border-color: transparent; }
+.tool-dash-stats .stat-success { background: var(--transparent); border-color: transparent; }
 .tool-dash-stats .stat-success b { color: var(--ok, #4f7d62); }
-.tool-dash-stats .stat-error { background: var(--danger-soft, #f4dee1); border-color: transparent; }
+.tool-dash-stats .stat-error { background: var(--transparent); border-color: transparent; }
 .tool-dash-stats .stat-error b { color: var(--danger, #ac5f68); }
 
 /* ── 筛选 chips ───────────────────────── */
@@ -75,7 +75,7 @@
   padding: var(--space-2) 12px 10px;
   border: 1px solid var(--line, #cbc0d3);
   border-radius: 14px;
-  background: var(--surface, #f5f1f7);
+  background: var(--transparent);
 }
 .tool-dash-chip-row {
   display: flex;
@@ -127,7 +127,7 @@
   gap: 7px;
   padding:var(--space-3) var(--space-2);
   border-radius: 16px;
-  background: var(--card, #e9e1f0);
+  background: var(--transparent);
   border: 1px dashed var(--line, #cbc0d3);
   text-align: center;
 }
@@ -147,7 +147,7 @@
 .tool-dash-skeletons { display: flex; flex-direction: column; gap: var(--ui-section-gap); }
 .tool-dash-skeleton {
   border-radius: 14px;
-  background: var(--card, #e9e1f0);
+  background: var(--transparent);
   border: 1px solid var(--line, #cbc0d3);
   padding: 13px 14px;
   display: flex;
@@ -184,7 +184,7 @@
 }
 .tool-dash-item {
   position: relative;
-  background: var(--card, #e9e1f0);
+  background: var(--transparent);
   border: 1px solid var(--line, #cbc0d3);
   border-radius: 14px;
   padding: var(--space-2) 14px;
@@ -310,7 +310,7 @@
 .tool-dash-run-start:disabled { opacity: .55; cursor: not-allowed; }
 .tool-dash-run-start:active:not(:disabled) { transform: scale(0.98); }
 .tool-dash-run-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--ui-section-gap); }
-.tool-run-card { background: var(--card, #e9e1f0); }
+.tool-run-card { background: var(--transparent); }
 .tool-dash-run-rounds {
   font-size: 0.72em;
   padding: 2px 8px;
@@ -373,12 +373,12 @@
   padding: var(--space-2);
   border: 1px solid var(--line, #cbc0d3);
   border-radius: 14px;
-  background: var(--surface, #f5f1f7);
+  background: var(--transparent);
 }
-.tool-dash-approvals { border-color: var(--running, #7a71b5); background: var(--running-soft, #e8e3f6); }
+.tool-dash-approvals { border-color: var(--running, #7a71b5); background: var(--transparent); }
 .tool-dash-approval-list, .tool-dash-policy-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--ui-section-gap); }
 .tool-dash-approval {
-  background: var(--card, #e9e1f0);
+  background: var(--transparent);
   border: 1px solid var(--line, #cbc0d3);
   border-radius: 12px;
   padding: var(--space-2);

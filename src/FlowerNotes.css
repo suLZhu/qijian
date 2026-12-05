@@ -30,7 +30,7 @@ body.base-ui .qj-preview[data-default-flower]{
   --qj-print-width:min(84%,22rem);
   --qj-print-opacity:.72;
 }
-body.base-ui .qj-preview[data-default-flower]:not([data-settings-surface=detail],[data-default-flower=lily-of-the-valley])::before{
+body.base-ui .qj-preview[data-default-flower]:not([data-settings-surface=detail],[data-phone-widget-page],[data-default-flower=lily-of-the-valley])::before{
   content:"";position:absolute;z-index:-1;pointer-events:none;
   background-image:var(--qj-print-atlas);
   background-repeat:no-repeat;
@@ -132,3 +132,72 @@ body.base-ui [data-default-flower] .ui-icon-default[data-icon=database]{--qj-flo
 body.base-ui [data-default-flower] .ui-icon-default[data-icon=calendar]{--qj-flower-icon:url("/ui-icons/flower-notes/calendar.png")}
 body.base-ui [data-default-flower] .ui-icon-default[data-icon=memory]{--qj-flower-icon:url("/ui-icons/flower-notes/memory.png")}
 body.base-ui [data-default-flower] .ui-icon-default[data-icon=grid]{--qj-flower-icon:url("/ui-icons/flower-notes/grid.png")}
+
+/* Shared relief slots. Theme packs own the optional image and opacity; the
+   approved atlas supplies Flower Notes only. Decorative layers do not change
+   the layout, scroll position, icon stacking, or input hit testing. */
+body.base-ui{
+  --qj-relief-overlay:url("./assets/flower-notes/relief-butterfly.webp");
+}
+body.base-ui [data-default-flower=peony]{--qj-relief-tile:url("./assets/flower-notes/relief-peony.webp")}
+body.base-ui [data-default-flower=willow]{--qj-relief-tile:url("./assets/flower-notes/relief-willow.webp")}
+body.base-ui [data-default-flower=sleeping-cat]{--qj-relief-tile:url("./assets/flower-notes/relief-sleeping-cat.webp")}
+body.base-ui [data-default-flower=butterfly]{--qj-relief-tile:url("./assets/flower-notes/relief-butterfly.webp")}
+
+/* Existing top stamps remain compact between the header actions. Body slots
+   use pre-faded bitmaps so there is no visible rectangle on older WebViews. */
+body.base-ui [data-relief-position]:not([data-relief-position=top]) .qj-settings-header-space::after{content:none}
+.qj-preview[data-relief-position]:not([data-relief-position=top])::after{
+  --qj-relief-size:min(50%,14rem);
+  content:"";position:absolute;pointer-events:none;z-index:-1;
+  inset:0;background-image:var(--relief-image,var(--qj-relief-tile,none));
+  background-repeat:no-repeat;background-size:var(--qj-relief-size) auto;
+  background-position:calc(100% - var(--ui-content-gutter)) var(--qj-relief-y);
+  opacity:var(--relief-opacity,.62);
+}
+[data-relief-position=middle]{--qj-relief-y:55%}
+[data-relief-position=bottom]{--qj-relief-y:90%}
+.qj-preview:not([data-settings-surface=detail])::after{
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;
+  background:var(--relief-image,none) no-repeat right var(--ui-content-gutter) bottom calc(var(--app-safe-bottom) + var(--ui-control-height))/min(58%,18rem) auto;
+  opacity:var(--relief-opacity,.62);
+}
+/* Pack art can also use the top slot without inheriting the Flower Notes atlas. */
+body:not(.base-ui) [data-relief-position=top] .qj-settings-header-space::after{
+  content:var(--relief-image-content,none);position:absolute;inset:var(--space-1);pointer-events:none;
+  background:var(--relief-image,none) right center/contain no-repeat;
+  opacity:var(--relief-opacity,.62);
+}
+.qj-preview[data-phone-widget-page]::after{content:none}
+.phone-open-widget{
+  position:relative;isolation:isolate;
+}
+.phone-open-widget::before{
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:var(--relief-image,var(--qj-relief-tile,none)) right bottom/min(58%,16rem) auto no-repeat;
+  opacity:var(--relief-opacity,.66);
+}
+.phone-open-widget .phone-custom-widget iframe{background:var(--transparent)}
+
+/* Use the surface, not the overlay/scrim; never paint inside authored previews
+   or replace user-drawn widget content.  A layer is above the paper color but
+   below every real control, even in a native HTML dialog's top layer. */
+/* Native <dialog> and chat trays already anchor themselves. */
+:where([role=dialog]:not(dialog,.qj-tool-tray)){position:relative}
+:where([role=dialog],dialog){isolation:isolate}
+:where([role=dialog],dialog)::after{
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;
+  background:var(--relief-image,var(--qj-relief-overlay,none)) no-repeat right var(--space-2) bottom var(--space-2)/min(43%,10rem) auto;
+  opacity:var(--relief-opacity,.65);
+}
+@media (forced-colors:active),(prefers-contrast:more){
+  .qj-preview::after,.qj-settings-header-space::after,.phone-open-widget::before,
+  :where([role=dialog],dialog)::after{visibility:hidden}
+}
+/* Desktop WebViews without CSS mask support use the already-faded asset. */
+@supports not ((mask-image:radial-gradient(#000,transparent)) or (-webkit-mask-image:radial-gradient(#000,transparent))){
+  body.base-ui [data-relief-position=top] .qj-settings-header-space::after{
+    content:"";position:absolute;inset:var(--space-1);pointer-events:none;
+    background:var(--qj-relief-tile,none) right center/contain no-repeat;
+  }
+}

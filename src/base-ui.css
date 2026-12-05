@@ -15,8 +15,7 @@ body.base-ui :is(.qj-preview:not(.qj-preview-home,[data-chat-stationery],[data-s
 }
 body.base-ui :is(.qj-page:not([data-settings-surface=index] .qj-settings-page),
 .settings-screen,.settings-detail,.vendor-kelivo-page,
-.vendor-kelivo-detail,.worldbook-panel,
-.tool-dashboard) {
+.vendor-kelivo-detail,.worldbook-panel) {
   background-color:var(--bg-surface) !important;
 }
 body.base-ui :is(.qj-topbar,.qj-bottom,.memory-sheet-scrim,
@@ -24,6 +23,11 @@ body.base-ui :is(.qj-topbar,.qj-bottom,.memory-sheet-scrim,
   backdrop-filter:none !important; -webkit-backdrop-filter:none !important;
 }
 /* 组件容器只保留底部分隔线，输入控件与用户内容不受此规则影响。 */
+body.base-ui .tool-dashboard,
+body.base-ui .tool-dashboard :is(.tool-dash-stats>div,.tool-dash-filters,.tool-dash-empty,
+.tool-dash-skeleton,.tool-dash-item,.tool-dash-approvals,.tool-dash-approval,.tool-dash-policy) {
+  background:var(--transparent) !important;
+}
 body.base-ui :is(.tool-dash-stats>div,.tool-dash-filters,.tool-dash-empty,
 .tool-dash-skeleton,.tool-dash-item,.tool-dash-approvals,
 .tool-dash-approval,.tool-dash-policy,
@@ -32,12 +36,14 @@ body.base-ui :is(.tool-dash-stats>div,.tool-dash-filters,.tool-dash-empty,
 .vendor-key-manager-row,.vendor-key-add-card,
 .vendor-config-more-head,.vendor-model-cards,.vendor-selected-models,
 .vendor-available-models,.theme-page .beautify-list) {
-  background:var(--bg-surface) !important; border:0 !important;
+  border:0 !important;
   border-bottom:var(--border-width) var(--border-style) var(--ui-divider) !important; border-radius:0 !important;
   box-shadow:none !important;
 }
-body.base-ui :is(.tool-dash-stats .stat-running,.tool-dash-stats .stat-success,
-.tool-dash-stats .stat-error,.tool-dash-error,.tool-dash-badge,
+body.base-ui :is(.backup-warning,.vendor-key-manager-stats>div,.vendor-key-manager-row,
+.vendor-key-add-card,.vendor-config-more-head,.vendor-model-cards,.vendor-selected-models,
+.vendor-available-models,.theme-page .beautify-list,
+.tool-dash-error,.tool-dash-badge,
 .memory-sheet-badge,.memory-sheet-badge.candidate,.memory-sheet-badge.active,
 .memory-sheet-badge.rejected) { background:var(--bg-surface) !important; }
 

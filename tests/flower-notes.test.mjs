@@ -32,7 +32,8 @@ test('花笺覆盖默认页面，设置每个内页挑选稳定的小图案',()=
   for(const id of art)assert.ok(read('src/FlowerNotes.css').includes('[data-default-flower='+id+']'),id)
   assert.notEqual(defaultFlower('settings','外观与主题',true,false,'stars','全局主题'),defaultFlower('settings','外观与主题',true,false,'stars','助手主题'))
 })
-test('助手主题、显式壁纸和小手机自定义组件不继承默认花纹',()=>{
+test('助手主题和显式壁纸优先；默认小手机独立组件有背景压纹',()=>{
   for(const view of ['chat','phone','phone-call','memory-space','album','profile'])assert.equal(defaultFlower(view,null,false,false,'stars'),undefined)
-  assert.equal(defaultFlower('phone',null,true,true,'stars'),undefined)
+  assert.equal(defaultFlower('phone',null,true,true,'stars'),'sleeping-cat')
+  assert.equal(defaultFlower('phone',null,false,true,'stars'),undefined)
 })

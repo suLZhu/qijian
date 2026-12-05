@@ -6,7 +6,7 @@
   --settings-control-height:var(--ui-control-height);
   --media-field-width:60%;
   box-sizing:border-box;
-  background:var(--bg-surface);
+  background:var(--transparent);
   color:var(--text-primary);
 }
 body.base-ui .settings-form.media-settings > :is(label,.settings-form-row) {

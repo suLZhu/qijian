@@ -56,7 +56,7 @@ try {
  check(observers.catalog===0&&observers.probe===0,'世界书标签不应加载 MCP')
  tab('MCP').click()
  const add=await until(()=>q('[aria-label="添加 MCP 服务"]'),'添加 MCP 图标')
- check(add.getBoundingClientRect().height<=34&&add.getBoundingClientRect().width<=34,'MCP 加号仍然偏大')
+ check(add.getBoundingClientRect().height===36&&add.getBoundingClientRect().width===36&&add.querySelector('.ui-icon-image').getBoundingClientRect().width===16,'MCP 加号没用统一热区或图标尺寸')
  await until(()=>observers.probe===2,'第一次进入未发起一次探测')
  tab('世界书').click();await wait(40);tab('MCP').click()
  await until(()=>status().filter(x=>x.includes('1 个工具')).length===2,'恢复标签未保留已连通状态')

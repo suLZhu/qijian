@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body class="base-ui" style="--bg-surface:#f7e6c5;--bg-subtle:#f3dbaa;--bg-page:#faf2e0;--transparent:transparent;--accent:#a0784e;--card:#f7e6c5;--field:#f7e6c5">
+  <section class="phone-call-page"><button class="phone-call-primary" data-control>拨号</button><div class="phone-call-modal" data-control>通话弹窗</div></section>
+  <section class="settings-chat-injection"><input data-control aria-label="地点"></section>
+  <form class="settings-form media-settings"><input data-control aria-label="音色"></form>
+  <section class="skill-workbench"><label class="skill-search"><input data-control aria-label="搜索"></label></section>
+  <section class="workflow-panel">
+    <article class="workflow-record"></article>
+    <fieldset class="workflow-step"><label class="workflow-field"><input data-control aria-label="动作"></label></fieldset>
+  </section>
+  <section class="tool-dashboard">
+    <div class="tool-dash-stats"><div class="stat-running"></div><div class="stat-error"></div></div>
+    <nav class="tool-dash-filters"><button class="tool-dash-chip active" data-control>当前过滤</button></nav>
+    <div class="tool-dash-empty"></div><div class="tool-dash-skeleton"></div><div class="tool-dash-item"></div>
+    <section class="tool-dash-approvals"><article class="tool-dash-approval"></article></section>
+  </section>
+  <pre id="result">RUNNING</pre>
+  <script type="module">
+    import '/src/index.css'
+    import '/src/PhoneCalls.css'
+    import '/src/SettingsInjection.css'
+    import '/src/MediaSpeechSettings.css'
+    import '/src/SkillWorkbench.css'
+    import '/src/WorkflowPanel.css'
+    import '/src/ToolDashboard.css'
+    import '/src/base-ui.css'
+    const paper = '.phone-call-page,.settings-chat-injection,.media-settings,.skill-workbench,.workflow-panel,.workflow-record,.workflow-step,.tool-dashboard,.tool-dash-stats>div,.tool-dash-filters,.tool-dash-empty,.tool-dash-skeleton,.tool-dash-item,.tool-dash-approvals,.tool-dash-approval'
+    const transparent = 'rgba(0, 0, 0, 0)'
+    const result = document.querySelector('#result')
+    try {
+      for (const el of document.querySelectorAll(paper)) {
+        const style = getComputedStyle(el)
+        if (style.backgroundColor !== transparent || style.backgroundImage !== 'none') throw Error(el.className + ' blocks paper art')
+      }
+      for (const el of document.querySelectorAll('[data-control]')) {
+        if (getComputedStyle(el).backgroundColor === transparent) throw Error((el.className || el.ariaLabel) + ' lost its control surface')
+      }
+      result.textContent = 'PASS'
+    } catch (error) {
+      result.textContent = 'FAIL ' + error.message
+    }
+  </script>
+</body>
+</html>

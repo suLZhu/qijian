@@ -19,7 +19,7 @@
 .qj-long-text .qj-long-text-expand{
   position:absolute;z-index:1;inset-block-start:var(--qj-long-text-icon-inset);inset-inline-end:var(--qj-long-text-icon-inset);
   box-sizing:border-box;display:grid;place-items:center;inline-size:var(--qj-long-text-hit);
-  block-size:var(--qj-long-text-hit);min-block-size:0;margin:0;padding:0;
+  block-size:var(--qj-long-text-hit);max-block-size:calc(100% - 2 * var(--qj-long-text-icon-inset));min-block-size:0;margin:0;padding:0;
   border:0;border-radius:var(--radius-control);box-shadow:var(--shadow-none);background:var(--transparent);
   color:var(--accent-color);font:inherit;cursor:pointer;
 }

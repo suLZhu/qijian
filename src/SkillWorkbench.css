@@ -1,4 +1,4 @@
-.skill-workbench{min-width:0;color:var(--text-primary);background:var(--bg-surface)}
+.skill-workbench{min-width:0;color:var(--text-primary);background:var(--transparent)}
 .skill-toolbar{display:flex;align-items:center;gap:var(--space-1);padding:var(--space-1) 0}
 .skill-search{display:flex;align-items:center;gap:var(--space-1);flex:1;min-width:0;color:var(--text-secondary)}
 .skill-search>input{flex:1;min-width:0;width:100%;height:var(--ui-control-height,34px);box-sizing:border-box;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);padding:0 var(--space-2)}

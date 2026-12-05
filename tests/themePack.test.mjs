@@ -175,3 +175,19 @@ test('发送色值走组件层，主题边框色与分隔线单独覆盖',()=>{
   assert.equal(borderOnly['--divider-color'],undefined)
   assert.equal(packCssVars({tokens:{line:'#db6334','--border-color':'#db6334'}})['--divider-color'],undefined)
 })
+
+test('paper relief and utility glyph metrics are validated and themeable',()=>{
+  const tile='url("https://example.test/relief.webp")'
+  const vars=packCssVars(normalizeThemePack({name:'Relief',tokens:{'relief-image':tile,'relief-opacity':'0.4','relief-native':'1','utility-icon-size':'17px'}}))
+  assert.equal(vars['--relief-image'],tile)
+  assert.equal(vars['--relief-image-content'],'""')
+  assert.equal(vars['--relief-opacity'],'0.4')
+  assert.equal(vars['--relief-native'],'1')
+  assert.equal(vars['--utility-icon-size'],'17px')
+  const fallback=packCssVars(normalizeThemePack({name:'No relief',tokens:{'relief-image':'none'}}))
+  assert.equal(fallback['--relief-image'],'none')
+  assert.equal(fallback['--relief-image-content'],undefined)
+  for(const [name,value] of Object.entries({'relief-opacity':'3','relief-native':'yes','utility-icon-size':'600px'})){
+    assert.throws(()=>normalizeThemePack({name:'Invalid',tokens:{accent:'#123',[name]:value}}),new RegExp(name))
+  }
+})

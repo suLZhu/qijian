@@ -1,0 +1,75 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {Capacitor} from '@capacitor/core'
+import App from '/src/App.tsx'
+import {confirmDialog} from '/src/uiDialog'
+import {normalizeThemePack,upsertThemePack,setActivePack} from '/src/themePack.mjs'
+const root=createRoot(document.querySelector('#app'))
+const q=s=>document.querySelector(s),cs=(n,p)=>getComputedStyle(typeof n==='string'?q(n):n,p)
+const check=(value,error)=>{if(!value)throw Error(error)}
+async function until(what,error){for(let i=0;i<180;i++){const x=what();if(x)return x;await new Promise(r=>setTimeout(r,25))}throw Error(error)}
+const click=async(s)=>(await until(()=>q(s),'missing '+s)).click()
+const back=()=>click('.qj-topbar [aria-label=返回]')
+const enter=name=>click('[data-settings-entry="'+name+'"]')
+const tab=async(name)=>(await until(()=>[...document.querySelectorAll('[role=tab]')].find(e=>e.textContent===name),'missing '+name)).click()
+const img='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j+z8AAAAASUVORK5CYII='
+const platform=Capacitor.getPlatform, headers=Capacitor.PluginHeaders, native=Capacitor.nativePromise
+const palettes=[]
+const add='[aria-label=添加供应商]'
+const vendor='.vendor-kelivo-head-actions [data-icon-action]'
+function measure(expected){
+ const buttons=[...document.querySelectorAll(vendor)].filter(e=>e.offsetWidth)
+ check(buttons.length>=3,'missing vendor actions')
+ const data=buttons.map(b=>[b.getBoundingClientRect().width,b.getBoundingClientRect().height,b.querySelector('.ui-icon-image')?.getBoundingClientRect().width])
+ check(data.every(([x,y,g])=>x===y&&x>=36&&g===expected)&&data.every(x=>JSON.stringify(x)===JSON.stringify(data[0])),'utility controls disagree: '+JSON.stringify(data))
+ check(buttons.every(x=>cs(x).backgroundColor==='rgba(0, 0, 0, 0)'&&cs(x).borderTopWidth==='0px'),'icon chrome grew a frame')
+}
+try{
+ Capacitor.getPlatform=()=> 'android'
+ Capacitor.PluginHeaders=[{name:'QijianAutonomousLock',methods:[{name:'setTheme',rtype:'promise'}]}]
+ Capacitor.nativePromise=async(p,m,args)=>{if(p==='QijianAutonomousLock'&&m==='setTheme')palettes.push(args);return {ok:true}}
+ localStorage.clear()
+ const person='assistant-yanweixi',key='ai-home.phoneLayout.'+encodeURIComponent(JSON.stringify(['local','local',person,'1']))
+ localStorage.setItem(key,JSON.stringify({schemaVersion:1,kind:'desktop',items:[{id:'relief-widget',type:'custom',size:'2×2',x:0,y:0,hidden:false,state:{title:'压纹测试组件',config:{html:'<p>用户组件</p>',css:'p{color:purple}',js:''}}}]}))
+ root.render(React.createElement(App))
+ await until(()=>palettes.at(-1)?.motif===true,'无法同步默认原生压纹')
+ await click('[data-destination=phone]')
+ const grid=await until(()=>q('.phone-icon-grid'),'小手机没有打开')
+ const tile=grid.querySelector('[aria-label="压纹测试组件"]')
+ check(tile&&cs(grid).gridTemplateColumns.split(' ').length===4,'四列网格变动或缺少测试组件')
+ const tileIcon=tile.querySelector('.ui-icon-image').getBoundingClientRect().width
+ tile.click()
+ const widget=await until(()=>q('.phone-open-widget iframe'),'缺少独立组件')
+ check(cs('.phone-open-widget','::before').backgroundImage.includes('relief-sleeping-cat')&&cs(widget).backgroundColor==='rgba(0, 0, 0, 0)','组件未透出宿主纹理')
+ await back()
+ await click('[data-destination=settings]')
+ await enter('外观与主题')
+ check(q('.qj-preview').dataset.reliefPosition==='top'&&cs('.qj-settings-header-space','::after').backgroundImage!=='none','缺顶部纹理')
+ await back();await enter('聊天与消息');await tab('信息注入')
+ check(q('.qj-preview').dataset.reliefPosition==='middle'&&cs('.qj-preview','::after').backgroundPosition.includes('55%'),'缺中部纹理')
+ await back();await enter('供应商与订阅');await until(()=>q(add),'缺模型渠道')
+ check(q('.qj-preview').dataset.reliefPosition==='bottom'&&cs('.qj-preview','::after').backgroundPosition.includes('90%'),'缺底部纹理')
+ measure(16)
+ const pending=confirmDialog({title:'压纹弹层',message:'验证装饰不影响交互'})
+ const dialog=await until(()=>q('.ui-dialog'),'没有挂载全局弹层')
+ check(cs(dialog,'::after').backgroundImage.includes('relief-butterfly')&&cs(dialog,'::after').pointerEvents==='none','弹层纸纹缺少或挡住按钮')
+ await click('.ui-dialog-cancel');check(await pending===false,'弹层取消回调失效')
+ const pack=normalizeThemePack({name:'自定义压纹测试',tokens:{'bg-page':'#123456','text-primary':'#ffffff','relief-image':'url("'+img+'")','relief-opacity':'0.35','utility-icon-size':'20px','relief-native':'0'},icons:{plus:'◆'}})
+ upsertThemePack(pack);setActivePack(pack.id);window.dispatchEvent(new Event('aihome:theme-pack'))
+ await until(()=>palettes.at(-1)?.background==='#123456'&&palettes.at(-1).motif===false,'自定义主题没有同步到原生语义色')
+ measure(20)
+ check(q(add).textContent==='◆'&&cs('.qj-preview','::after').backgroundImage.includes(img),'自定义主题未换图或压纹')
+ const pending2=confirmDialog({title:'自定义弹层',message:'验证导入后仍能关闭'})
+ await until(()=>q('.ui-dialog'),'自定义弹层没有挂载')
+ check(cs('.ui-dialog','::after').backgroundImage.includes(img)&&cs('.ui-dialog','::after').opacity==='0.35','弹层未消费主题纹理 token')
+ await click('.ui-dialog-cancel');await pending2
+ await back();await click('[data-destination=phone]')
+ const tileAfter=await until(()=>q('.phone-icon-grid [aria-label="压纹测试组件"]'),'主题切换后缺少桌面图标')
+ check(tileAfter.querySelector('.ui-icon-image').getBoundingClientRect().width===tileIcon,'桌面图标被工具栏尺寸覆盖')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount();Capacitor.getPlatform=platform;Capacitor.PluginHeaders=headers;Capacitor.nativePromise=native}
+</script></body></html>

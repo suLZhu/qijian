@@ -1,6 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState,Fragment} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
-import {IconArrowBottom,IconBack,IconCheck,IconEmoji,IconMic,IconCalendar,IconCircleChat,IconExpand,IconMoments,IconChevronRight,IconGamepad,IconLock,IconMore,IconPlus,IconSend,IconTrash} from './icons'
+import {IconArrowBottom,IconBack,IconCheck,IconEmoji,IconMic,IconCalendar,IconCircleChat,IconExpand,IconMoments,IconChevronRight,IconGamepad,IconHeart,IconLock,IconMore,IconPlus,IconSend,IconTrash} from './icons'
 import {EmojiPicker} from './EmojiPicker'
 import {ComposerVoiceRecorder} from './ComposerVoiceRecorder'
 import {observeComposerSize} from './composerSizing'
@@ -364,7 +364,7 @@ export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat
         <footer>
           <time dateTime={post.at}>{dateTime(post.at)}</time>
           <div className="qj-circle-actions">
-            <button type="button" className="qj-action" aria-pressed={post.liked===true} onClick={()=>editPost(post.id,row=>({...row,liked:!row.liked}))}>{post.liked?'♥ 已赞':'♡ 点赞'}</button>
+            <button type="button" className="qj-action" aria-pressed={post.liked===true} onClick={()=>editPost(post.id,row=>({...row,liked:!row.liked}))}><IconHeart size={16}/>{post.liked?'已赞':'点赞'}</button>
             <button type="button" className="qj-action" onClick={()=>{setCommenting(commenting===post.id?'':post.id);setComment('')}}>评论</button>
             <button type="button" className="qj-icon" aria-label="动态操作" aria-expanded={menu===post.id} onClick={()=>setMenu(menu===post.id?'':post.id)}><IconMore size={16}/></button>
           </div>

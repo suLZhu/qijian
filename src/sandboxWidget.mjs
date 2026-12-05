@@ -44,7 +44,7 @@ export function prepareSandboxMarkup(source,sanitize,doc=document){
 // This bootstrap only assigns stylesheet text and media within the iframe.
 const encode=value=>JSON.stringify(value).replace(/</g,'\\u003c')
 export function sandboxDocument({html,css,js,token,theme,realtime=false,embeddedStyles=[]}){
-  const variables=Object.entries(theme).filter(([key,value])=>/^--(ink|surface|line|field|muted|font-family|radius)$/.test(key)&&typeof value==='string'&&!/[{};<>&]/.test(value))
+  const variables=Object.entries(theme).filter(([key,value])=>/^--(ink|surface|line|field|muted|font-family|radius|widget-page-background)$/.test(key)&&typeof value==='string'&&!/[{};<>&]/.test(value))
     .map(([key,value])=>key+':'+value).join(';')
   const worker=`
   const pending=new Map();let sequence=0;let eventSequence=0;let actionHandler,commandHandler,activeClick;
@@ -72,7 +72,7 @@ export function sandboxDocument({html,css,js,token,theme,realtime=false,embedded
   `+js
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'">
-<style>:root{${variables}}body{margin:0;padding:5px;background:var(--surface);color:var(--ink);font:12px var(--font-family,system-ui)}button{color:inherit;background:var(--field);border:1px solid var(--line);border-radius:var(--radius,0px)}</style>
+<style>:root{${variables}}body{margin:0;padding:5px;background:var(--widget-page-background,var(--surface));color:var(--ink);font:12px var(--font-family,system-ui)}button{color:inherit;background:var(--field);border:1px solid var(--line);border-radius:var(--radius,0px)}</style>
 <script>
 for(const block of ${encode([...embeddedStyles,{css,media:''}])}){
   if(!block.css)continue;

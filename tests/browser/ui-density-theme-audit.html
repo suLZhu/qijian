@@ -40,7 +40,7 @@ try{
  await until(()=>q('[aria-label="主要导航"] button:last-child'),'未进入主页')
  audit('主页')
  q('[aria-label="主要导航"] button:last-child').click()
- await until(()=>find('.qj-row-group .qj-row > span:not([aria-hidden])','模型功能'),'未进入一级设置')
+ await until(()=>find('[aria-label="设置目录"] button[data-settings-entry] > span:not([aria-hidden])','模型功能'),'未进入一级设置')
  audit('设置首页')
  if(mode==='theme'){
   const rootStyle=getComputedStyle(q('.qj-preview'))
@@ -56,11 +56,11 @@ try{
   q('.ui-dialog-cancel').click()
   check(await dialogPromise===false,'弹窗取消异常')
  }
- const entries=[...new Set(list('.qj-row-group .qj-row > span:not([aria-hidden])').map(node=>node.textContent.trim()).filter(Boolean))]
+ const entries=[...new Set(list('[aria-label="设置目录"] button[data-settings-entry] > span:not([aria-hidden])').map(node=>node.textContent.trim()).filter(Boolean))]
  for(const label of entries){
-  const entry=find('.qj-row-group .qj-row > span:not([aria-hidden])',label).closest('button')
+  const entry=find('[aria-label="设置目录"] button[data-settings-entry] > span:not([aria-hidden])',label).closest('button')
   entry.click()
-  await until(()=>q('.qj-top-title strong')?.textContent.includes(entry.dataset.settingsEntry),label+' 未进入')
+  await until(()=>q('.qj-main')?.getAttribute('aria-label')===entry.dataset.settingsEntry&&!q('.qj-topbar .qj-top-title'),label+' 未进入')
   const tabs=list('.qj-settings-tabs button').map(node=>node.textContent.trim())
   if(tabs.length){
    for(const tab of tabs){
@@ -72,7 +72,7 @@ try{
   }else{await wait(120);audit(label)}
   if(mode==='theme'&&label==='外观')check(getComputedStyle(q('.qj-preview')).getPropertyValue('--bg-surface').trim()==='#222735','打开外观页重置了保存的主题')
   q('.qj-topbar [aria-label="返回"]').click()
-  await until(()=>find('.qj-row-group .qj-row > span:not([aria-hidden])',label),label+' 未返回一级设置')
+  await until(()=>find('[aria-label="设置目录"] button[data-settings-entry] > span:not([aria-hidden])',label),label+' 未返回一级设置')
  }
  q('#result').textContent='PASS '+visited.length+' 个页面状态 '+visited.join('、')
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}

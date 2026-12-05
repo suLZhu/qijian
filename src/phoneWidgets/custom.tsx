@@ -46,12 +46,14 @@ function WidgetFrame({person,id,state,onEvent}:WidgetProps) {
   useLayoutEffect(()=>{
     const shell=container.current?.closest('.qj-preview') || document.documentElement
     const root=container.current?.closest('.assistant-theme-scope') || shell
+    const standalone=!!container.current?.closest('.phone-open-widget')
     const themeTokens={ink:'text-primary',surface:'bg-surface',line:'border-color',field:'bg-subtle',muted:'text-secondary',radius:'radius-control'}
     const refresh=()=>{
       const css=getComputedStyle(root)
       const next=Object.fromEntries(Object.entries(themeTokens).map(([key,alias])=>
         ['--'+key,(css.getPropertyValue('--'+alias)||css.getPropertyValue('--'+key)).trim()]))
       next['--font-family']=css.fontFamily
+      if(standalone) next['--widget-page-background']='transparent'
       setTheme(old=>JSON.stringify(old)===JSON.stringify(next)?old:next)
     }
     refresh()

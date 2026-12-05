@@ -63,6 +63,7 @@ export const IconLedger: IconComponent = props => <IconImage name="ledger" {...p
 export const IconBook: IconComponent = props => <IconImage name="book" {...props}/>
 export const IconPlus: IconComponent = props => <IconImage name="plus" {...props}/>
 export const IconSun: IconComponent = props => <IconImage name="sun" {...props}/>
+export const IconHeart: IconComponent = props => <IconImage name="heart" {...props}/>
 export const IconStar: IconComponent = props => <IconImage name="star" {...props}/>
 export const IconFlower: IconComponent = props => <IconImage name="flower" {...props}/>
 export const IconList: IconComponent = props => <IconImage name="list" {...props}/>

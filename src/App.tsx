@@ -13,9 +13,8 @@ import {normalizeWidgetCommand,type WidgetBridge} from './phoneWidgetBridge.mjs'
 import {readGomokuBridgeState} from './phoneWidgets/gomoku.mjs'
 import {createMemoryRecord,fetchAutoOrganize,runAutoOrganize} from './memoryGovernance'
 import {WorkflowPanel} from './WorkflowPanel'
-import {LegacyWorkflowPanel,type LegacyTask} from './LegacyWorkflowPanel'
 import {acknowledgeWorkflowDelivery,enqueueWorkflowDelivery,pendingWorkflowDeliveries,recordWorkflowBackground} from './workflowDelivery'
-import {deleteWorkflow,projectScheduledTask,readWorkflows,runWorkflow,saveWorkflow,tickWorkflows,unifiedScheduledTasks,scheduledTaskDisplay,workflowStepsSummary,WORKFLOW_EVENT,WORKFLOW_STORAGE_KEY,type WorkflowExecute} from './workflows.mjs'
+import {deleteWorkflow,readWorkflows,runWorkflow,saveWorkflow,tickWorkflows,unifiedScheduledTasks,scheduledTaskDisplay,workflowStepsSummary,WORKFLOW_EVENT,WORKFLOW_STORAGE_KEY,type WorkflowExecute} from './workflows.mjs'
 import {assistantWorkflowTools,isAssistantWorkflowTool,runAssistantWorkflowTool} from './workflowAssistantTools.mjs'
 import {isGomokuTitle} from './phoneWidgets/gomoku.mjs'
 import { RichText } from './RichText'
@@ -43,6 +42,7 @@ import './App.css'
 import AppLayout from './AppLayout'
 const ThemeSettings = lazy(() => import('./ThemeSettings').then(module => ({ default: module.ThemeSettings })))
 import './ThemePage.css'
+import {syncNativeAppTheme} from './nativeAppTheme'
 import { DEFAULT_THEME,themeStyle,type ThemePrefs,type CustomAssets,type PersonAppearancePref,EMPTY_ASSETS } from './theme'
 import { LEGACY_ASSISTANTS, DEFAULT_DISPLAY_NAMES, migrateLocalStorage, toAssistantId, type AssistantRecord } from './assistantIdentity'
 import { assistantStateIds, assistantStateMap } from './assistantState.mjs'
@@ -783,6 +783,13 @@ export default function App() {
   }, [activePack, themePrefs.theme])
   useLayoutEffect(()=>{
     applyPackVars(activePack,{...themeStyle(themePrefs),...(nativeTextZoomAvailable()?{'--font-scale':'1'}:{})})
+    const root=document.documentElement
+    const sync=()=>syncNativeAppTheme(root,!activePack&&themePrefs.theme==='lavender')
+    sync()
+    // Derived artwork palettes may arrive after image decoding.
+    const paletteObserver=new MutationObserver(sync)
+    paletteObserver.observe(root,{attributes:true,attributeFilter:['style']})
+    return ()=>paletteObserver.disconnect()
   },[activePack,themePrefs])
   useEffect(()=>{ const on=()=>{const id=getActivePackId();setActivePack(loadThemePacks().find(p=>p.id===id)||null)}; window.addEventListener('aihome:theme-pack',on); return ()=>window.removeEventListener('aihome:theme-pack',on) },[])
   useEffect(()=>{
@@ -2704,7 +2711,6 @@ export default function App() {
   const [workflows,setWorkflows]=useState(()=>readWorkflows())
   const publishedWorkflowOutputs=useRef(new Set<string>())
   const workflowAnchor=useRef(new Map<string,string>())
-  const workflowLegacyTrials=useRef(new Set<string>())
   const workflowEnvironment=(target:string)=>{
     const histories=conversationsRef.current[target]||[]
     let lastUserAt=0
@@ -2840,23 +2846,6 @@ export default function App() {
   }
   const workflowRuntime=useRef({execute:executeWorkflowStep,environment:workflowEnvironment,flush:flushWorkflowOutput})
   workflowRuntime.current={execute:executeWorkflowStep,environment:workflowEnvironment,flush:flushWorkflowOutput}
-  async function trialLegacyTask(task:LegacyTask){
-    if(!assistantsRef.current.some(a=>a.id===task.person))throw Error('该助手已不存在。')
-    const flow=projectScheduledTask(task,workflowEnvironment(task.person).timeZone)
-    if(!flow)throw Error('旧任务格式无效，原记录未改动。')
-    const key=JSON.stringify([task.person,task.id])
-    if(workflowLegacyTrials.current.has(key))throw Error('正在试运行。')
-    workflowLegacyTrials.current.add(key)
-    const runId='legacy-workflow-trial:'+crypto.randomUUID()
-    try{
-      if(flow.legacy.conversationId)workflowAnchor.current.set(runId,flow.legacy.conversationId)
-      // Trial never reschedules or consumes an old occurrence, and never runs
-      // a legacy agent's arbitrary tools. It tests the output in that chat.
-      const step=flow.steps[0]
-      await workflowRuntime.current.execute(flow,step.type==='fixed'?{...step,notify:false}:step.type==='ai'?{...step,notify:false}:step,
-        runId,0,AbortSignal.timeout(45000))
-    }finally{workflowAnchor.current.delete(runId);workflowLegacyTrials.current.delete(key)}
-  }
   useEffect(()=>{
     if(authStatus!=='signedIn'||!cloudReady)return
     let active=true
@@ -3320,8 +3309,6 @@ export default function App() {
           if(result.status==='skipped')throw Error(result.reason==='running'?'工作流正在运行。':'工作流未运行，请刷新列表重试。')
         }finally{if(anchor)workflowAnchor.current.delete(anchor)}
       }}
-      renderLegacy={()=> <LegacyWorkflowPanel scope={scope} people={assistants.map(a=>({id:a.id,name:displayName(a.id)}))}
-        onTrialTask={trialLegacyTask}/>}
     />}
     pending={pendingSends[pendingScopeKey(person,activeConversationIds[person]||'')]}
     onCancelPending={cancelPending}
@@ -3768,7 +3755,7 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
     {tab==='world' && <div className="resource-world"><WorldbookEditor entries={worldEntries} onChange={setWorldEntries} personLabel={displayName} people={people} viewedPerson={worldAssistant}/></div>}
     {tab==='mcp' && <>
       {mcpFormOpen ? <>
-        <div className="worldbook-form-head"><button type="button" className="worldbook-back" onClick={() => { setMcpFormOpen(false); setMcpEdit(''); setMcpDraft({ name: '', url: '', token: '', owner: 'all' }); setMcpTest({ busy: false, message: '' }) }}>×</button><b>{mcpEdit ? '编辑 MCP 服务' : '新增 MCP 服务'}</b></div>
+        <div className="worldbook-form-head"><button type="button" data-icon-action="" className="worldbook-back" aria-label="关闭 MCP 服务表单" onClick={() => { setMcpFormOpen(false); setMcpEdit(''); setMcpDraft({ name: '', url: '', token: '', owner: 'all' }); setMcpTest({ busy: false, message: '' }) }}><IconClose size={16}/></button><b>{mcpEdit ? '编辑 MCP 服务' : '新增 MCP 服务'}</b></div>
         <form className="resource-form" onSubmit={addMcp}>
           <label>服务名称<input value={mcpDraft.name} onChange={e=>setMcpDraft({...mcpDraft,name:e.target.value})} placeholder="例如：记事本服务" required/></label>
           <label>主机地址<input value={mcpDraft.url} onChange={e=>setMcpDraft({...mcpDraft,url:e.target.value})} placeholder="https://example.com/mcp" type="url" required/></label>

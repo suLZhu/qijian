@@ -21,11 +21,19 @@ export function defaultFlower(view:string,section:string|null|undefined,followsD
   if(view==='circle-chat')return 'willow'
   if(!followsDefault)return undefined
   switch(view){
-    case 'phone':return phoneApp?undefined:'peony'
+    case 'phone':return phoneApp?'sleeping-cat':'peony'
     case 'chat':return 'willow'
     case 'phone-call':return 'butterfly'
     case 'album':return 'peony'
     case 'memory-space':return memoryTab==='dream'?'sleeping-cat':'willow'
     case 'profile':return 'sleeping-cat'
   }
+}
+
+/** Dense tabs keep the mark low; lighter controls can share the upper or middle space. */
+export function settingsReliefPlacement(section:string|null|undefined, tab:string, detail?:string):'top'|'middle'|'bottom'{
+  if(detail&&detail!==section)return /订阅|聚合/.test(detail)?'middle':'bottom'
+  if(section==='外观与主题'||tab==='聊天展示'||tab==='听觉')return 'top'
+  if(['信息注入','生图','语音','自主生活','关于栖间'].includes(tab))return 'middle'
+  return 'bottom'
 }

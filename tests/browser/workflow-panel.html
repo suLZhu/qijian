@@ -28,7 +28,7 @@ function Fixture(){
   widgets:[{assistantId:'a',id:'wa',label:'甲微件'},{assistantId:'b',id:'wb',label:'乙微件'}],workflows:rows,requestNew,
   onSave:async draft=>{const row=saveWorkflow(draft);setRows(readWorkflows());return row},
   onRun:async id=>{if(rejectTrial){rejectTrial=false;throw Error('模拟失败')}await runWorkflow({id,manual:true,execute:(_workflow,step)=>{runs.push(step.type)}});setRows(readWorkflows())},
-  onDelete:async id=>{deleteWorkflow(id);setRows(readWorkflows())},renderLegacy:()=>React.createElement('span',null,'旧任务条目')}),
+  onDelete:async id=>{deleteWorkflow(id);setRows(readWorkflows())}}),
  React.createElement(UiDialogHost))
 }
 const root=createRoot(q('#app'))
