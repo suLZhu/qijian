@@ -1,0 +1,49 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+const q=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
+const check=(ok,why)=>{if(!ok)throw Error(why)}
+const until=async(read,why)=>{for(let i=0;i<90;i++){const val=read();if(val)return val;await new Promise(r=>setTimeout(r,40))}throw Error(why)}
+const tab=text=>all('[role=tab]').find(e=>e.textContent===text)
+const root=createRoot(q('#app'))
+try{
+  sessionStorage.setItem('ai-home.afterRestoreSection','data')
+  root.render(React.createElement(App))
+  const backup=await until(()=>q('.backup-center'),'备份恢复后没有回到新入口')
+  const fold=()=>q('[data-settings-disclosure=cloud]')
+  check(tab('备份与恢复').getAttribute('aria-selected')==='true','未默认显示备份与恢复')
+  check(all('[role=tab]').map(e=>e.textContent).join('|')==='备份与恢复|问题诊断|工具看板|使用说明|关于栖间','五项顺序错误')
+  check(!fold().open&&!fold().querySelector('input')&&backup.nextElementSibling===fold(),'云同步不是在备份页底部或默认展开')
+  fold().querySelector('summary').click()
+  const draft=await until(()=>fold().querySelector('input'),'展开后没有云端配置')
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(draft,'https://fixture.invalid/')
+  draft.dispatchEvent(new Event('input',{bubbles:true}))
+  fold().querySelector('summary').click()
+  await until(()=>!fold().open,'云同步无法收起')
+  fold().querySelector('summary').click()
+  check(fold().open&&fold().querySelector('input')===draft&&draft.value.includes('fixture.invalid'),'折叠丢失未保存草稿')
+  tab('问题诊断').click()
+  await until(()=>q('.request-diagnostics'),'问题诊断内容没有加载')
+  check(!q('[data-settings-disclosure=token-history]').open,'暂留的 Token 入口不应默认展开')
+  tab('工具看板').click()
+  await until(()=>q('.tool-dashboard'),'工具看板没有加载')
+  check(q('.qj-topbar [aria-label="切换助手"]'),'工具看板丢失助手切换')
+  tab('使用说明').click()
+  await until(()=>q('.guide-page summary'),'使用说明没有加载')
+  check(!q('[aria-label="更新清单地址"]'),'说明和关于仍混在一起')
+  tab('关于栖间').click()
+  await until(()=>q('[aria-label="更新清单地址"]'),'关于没有更新配置')
+  check(!q('.guide-page'),'关于仍重复显示说明')
+  tab('备份与恢复').click()
+  await until(()=>q('.backup-center'),'不能回到备份')
+  check(!fold().open,'切回备份后不是默认折叠')
+  q('.qj-topbar [aria-label="返回"]').click()
+  await until(()=>q('[data-settings-entry="备份、诊断、说明"]'),'未返回一级设置')
+  check(all('.qj-row').length===11&&!q('[data-settings-entry="数据与连接"],[data-settings-entry="诊断与维护"],[data-settings-entry="关于栖间"]'),'三个旧入口仍在')
+  q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount()}
+</script></body></html>

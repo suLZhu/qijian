@@ -368,3 +368,22 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 .qj-workflow-create{flex:none}
 
 .qj-composer,.qj-compose-actions{flex:none}
+
+
+/* Unified maintenance tabs and paper-tone disclosures. */
+.qj-settings-tabs[data-settings-section="备份、诊断、说明"]{flex-wrap:wrap}
+.qj-preview .qj-settings-tabs[data-settings-section="备份、诊断、说明"] button{
+  padding-inline:var(--space-1-half);font-size:var(--type-caption);
+}
+.qj-settings-disclosure{
+  margin-block-start:var(--ui-section-gap);min-inline-size:0;
+  border-block-start:var(--border-width) var(--border-style) var(--divider-color);
+}
+.qj-settings-disclosure>summary{
+  display:flex;justify-content:space-between;align-items:center;gap:var(--space-2);list-style:none;cursor:pointer;
+  min-block-size:var(--ui-row-height);padding-inline:var(--space-2);font-size:var(--type-item);
+}
+.qj-settings-disclosure>summary::-webkit-details-marker{display:none}
+.qj-settings-disclosure>summary .ui-icon-image{color:var(--text-secondary)}
+.qj-settings-disclosure[open]>summary .ui-icon-image{transform:rotate(90deg)}
+.qj-settings-disclosure-content{min-inline-size:0;padding-block-end:var(--space-2)}

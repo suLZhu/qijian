@@ -29,12 +29,12 @@ import { defaultFlower } from './layout/flowerNotes'
 import './ChatQuickPanels.css'
 import './SettingsForm.css'
 import { AssistantIconsContext, IconBook, IconPlug, IconBack, IconChevronRight, IconArrowBottom, IconClose, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconCheck, IconRefresh, IconVolume, IconShare, IconSwitch } from './icons'
-import { settingItems, settingTabs, assistantSettingTabs, settingsDirectoryLabels, type SettingsSection } from './layout/sections'
+import { settingItems, settingTabs, assistantSettingTabs, settingsDirectoryLabels, maintenanceSettingsSection, type SettingsSection } from './layout/sections'
 import { confirmDialog } from './uiDialog'
 import './WorkflowToolbar.css'
 import { pushBackHandler, handleBack } from './backStack.mjs'
 import { PhoneDesktop, ChatWidget, usePhoneWidgetTitle, type OpenPhoneApp, type PhoneBuiltin } from './PhoneDesktop'
-import { IconSmartphone, IconPalette, IconChat, IconDatabase, IconLedger, IconMemory, IconCalendar, IconLock, IconFolder, IconActivity, IconInfo, type IconProps } from './icons'
+import { IconSmartphone, IconPalette, IconChat, IconDatabase, IconLedger, IconMemory, IconCalendar, IconLock, IconFolder, type IconProps } from './icons'
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
 import type {MemorySpaceTab} from './MemorySpace'
 import { EmojiPicker } from './EmojiPicker'
@@ -48,7 +48,7 @@ const rootPages=[['circle','负一屏'],['home','主页'],['phone','小手机'],
 const settingsIcons:Record<SettingsSection,ComponentType<IconProps>>={
   '外观与主题':IconPalette,'聊天与消息':IconChat,'供应商与订阅':IconDatabase,'模型功能':IconGrid,'AI 用量账本':IconLedger,
   '世界书与 MCP':IconBook,'记忆管理':IconMemory,'工作流':IconCalendar,'应用锁':IconLock,
-  '安卓原生设置':IconSmartphone,'数据与连接':IconFolder,'诊断与维护':IconActivity,'关于栖间':IconInfo,
+  '安卓原生设置':IconSmartphone,[maintenanceSettingsSection]:IconFolder,
 }
 const MAIN_WINDOW_KEY='ai-home.home.mainWindow.v1'
 const READ_LETTERS_KEY='ai-home.home.readLetters.v1'
@@ -231,8 +231,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setConversationPins(updated)
     try{localStorage.setItem(CONVERSATION_PINS_KEY,JSON.stringify(updated))}catch{/* pin order is still available for the current session */}
   }
-  const [section, setSection] = useState<string | null>(()=>{try{if(sessionStorage.getItem('ai-home.afterRestoreSection')==='data'){sessionStorage.removeItem('ai-home.afterRestoreSection');return '数据与连接'}}catch{}return null})
+  const [section, setSection] = useState<string | null>(()=>{try{if(sessionStorage.getItem('ai-home.afterRestoreSection')==='data'){sessionStorage.removeItem('ai-home.afterRestoreSection');return maintenanceSettingsSection}}catch{}return null})
   const [subsection,setSubsection]=useState('')
+  const [cloudReconnect,setCloudReconnect]=useState(0)
   const [workflowScope,setWorkflowScope]=useState('')
   const [workflowNew,setWorkflowNew]=useState(0)
   const [toolsOpen, setToolsOpen] = useState(false)
@@ -266,7 +267,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   useEffect(() => {
     if (!props.openSettingsSignal) return
     setView('settings')
-    setSection('数据与连接')
+    setSection(maintenanceSettingsSection)
+    setSubsection('')
+    setCloudReconnect(props.openSettingsSignal)
     setToolsOpen(false)
     setBindingPanel(null)
   }, [props.openSettingsSignal])
@@ -389,14 +392,11 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   },[readLetterKey,openLetterStamp,readLetters])
   const draft = props.draft ?? ''
   useLayoutEffect(()=>observeComposerSize(composeRef.current),[draft,scope,view,selection?.scope,voiceScope,props.appearanceStyle,props.assistantAppearanceStyle])
-  const tokenHistoryView=view==='settings'&&section==='诊断与维护'&&subsection==='Token 用量'
-  const tokenRows=tokensOpen||tokenHistoryView?collectTokenUsage(
-    (tokenHistoryView?people:[person]).flatMap(owner=>{
-      const conversations=data.conversations[owner]||[]
-      if(tokensOpen&&!activeConversation)return [...conversations.map(c=>({assistantId:owner,conversationId:c.id,messages:c.messages})),{assistantId:owner,conversationId:'',messages:actualMessages}]
-      return conversations.map(c=>({assistantId:owner,conversationId:c.id,messages:tokensOpen&&c.id===activeConversation?.id?actualMessages:c.messages}))
-    })
-  ):[]
+  const currentTokenConversations=data.conversations[person]||[]
+  const tokenRows=tokensOpen?collectTokenUsage([
+    ...currentTokenConversations.map(c=>({assistantId:person,conversationId:c.id,messages:c.id===activeConversation?.id?actualMessages:c.messages})),
+    ...(!activeConversation?[{assistantId:person,conversationId:'',messages:actualMessages}]:[]),
+  ]):[]
   const visibleChatScope=useRef('')
   visibleChatScope.current=view==='chat'?scope:''
   const submit = async () => {
@@ -509,6 +509,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   function openSection(name: string) {
     if (view === 'settings' && !section) settingsScrollRef.current = mainRef.current?.scrollTop || 0
     setSubsection('')
+    setCloudReconnect(0)
     if(name==='工作流'){setWorkflowScope('');setWorkflowNew(0)}
     setSection(name)
   }
@@ -779,15 +780,26 @@ export default function AppLayout(props:AppLayoutProps = {}) {
                 : props.renderWorkflow?.(workflowAssistant,workflowAssistant,workflowNew)}/>
             </> :
             section === '应用锁' ? <ReservedAppLock/> :
-            <SettingsContent key={section} section={section} selected={subsection} onSelect={setSubsection} render={tab=>{
+            <SettingsContent key={section} section={section} selected={subsection} onSelect={tab=>{setSubsection(tab);if(tab!=='备份与恢复')setCloudReconnect(0)}} render={tab=>{
               if(tab==='供应商与订阅') return props.renderSettings?.('中转',person)
               if(tab==='世界书') return props.renderResource?.('world',settingsPerson)
               if(tab==='MCP') return props.renderResource?.('mcp')
-              if(tab==='备份与恢复') return props.renderBackup?.()
+              if(tab==='备份与恢复') return <>
+                {props.renderBackup?.()}
+                <SettingsDisclosure key={cloudReconnect} name="cloud" label="云同步" initiallyOpen={cloudReconnect>0}>
+                  {()=>props.renderSettings?.('可选云同步',person)}
+                </SettingsDisclosure>
+              </>
+              if(tab==='问题诊断') return <>
+                {props.renderSettings?.(tab,person)}
+                <SettingsDisclosure name="token-history" label="Token 用量">
+                  {()=> <TokenUsageHistory records={collectTokenUsage(people.flatMap(owner=>(data.conversations[owner]||[])
+                    .map(c=>({assistantId:owner,conversationId:c.id,messages:c.messages}))))} assistantName={displayName}/>}
+                </SettingsDisclosure>
+              </>
               if(assistantSettingTabs.has(tab)) return <div key={tab+settingsPerson}>{props.renderSettings?.(tab,settingsPerson)}</div>
               if(tab==='聊天展示') return <ChatDisplaySettings compact/>
               if(tab==='工具调用') return <SettingsTools/>
-              if(tab==='Token 用量') return <TokenUsageHistory records={tokenRows} assistantName={displayName}/>
               return props.renderSettings?.(tab,person)
             }}/>}
 
@@ -866,6 +878,15 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       <button type="button" onClick={()=>{setToolsOpen(false);cameraPicker.current?.click()}}><IconVideo size={16}/>拍照</button>
     </div>}</div>}
   </div></AssistantIconsContext.Provider>
+}
+
+function SettingsDisclosure({name,label,initiallyOpen=false,children}:{name:string;label:string;initiallyOpen?:boolean;children:()=>ReactNode}){
+  const [visited,setVisited]=useState(initiallyOpen)
+  return <details className="qj-settings-disclosure" data-settings-disclosure={name} open={initiallyOpen}
+    onToggle={event=>{if(event.currentTarget.open)setVisited(true)}}>
+    <summary>{label}<IconChevronRight size={14}/></summary>
+    {visited&&<div className="qj-settings-disclosure-content">{children()}</div>}
+  </details>
 }
 
 function SettingsContent({section,selected,onSelect,render}:{section:string;selected:string;onSelect:(v:string)=>void;render:(v:string)=>ReactNode}){
