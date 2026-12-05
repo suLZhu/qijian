@@ -406,20 +406,13 @@ body.base-ui [data-paper-screen=circle] .qj-circle-calendar-grid button[aria-pre
   background:var(--qj-paper-shade);
 }
 body.base-ui [data-paper-screen=phone] .phone-app-icon{background-color:var(--transparent);color:var(--text-primary)}
-body.base-ui [data-paper-screen] :is(.qj-circle-calendar,.phone-assistant-note){position:relative}
-body.base-ui [data-paper-screen] :is(.qj-circle-calendar,.phone-assistant-note)::after{
-  content:"";position:absolute;pointer-events:none;
-  inset-block-end:0;inset-inline-end:0;inline-size:var(--space-4);block-size:var(--space-4);
-  background:linear-gradient(135deg,var(--transparent) 45%,var(--qj-paper-edge) 47% 51%,var(--qj-paper-shade) 53%);
-  border-end-end-radius:inherit;
-}
 body.base-ui [data-paper-screen=phone] .phone-assistant-note{
   margin-block-end:var(--space-2);padding-inline:var(--space-2) var(--space-3);
   background:var(--bg-subtle);border-radius:var(--radius-control);
   border-block-end:var(--border-width) var(--border-style) var(--divider-color);
 }
 
-/* Default setting index: a thin paper edge, with no changes to the settings router or forms.
+/* Default settings directory finish; the user’s routing and forms stay unchanged.
    Custom packs and the other built-in themes still use their own surface and icon tokens. */
 body.base-ui .qj-preview[data-settings-surface]{
   --qj-settings-tone:var(--qj-paper-pen);
@@ -434,12 +427,6 @@ body.base-ui [data-settings-surface=index] :is(.qj-topbar,.qj-bottom,.qj-row-gro
   background-color:var(--transparent);
 }
 body.base-ui [data-settings-surface=index] .qj-topbar{position:relative;isolation:isolate;border-block-end-color:var(--transparent)}
-body.base-ui [data-settings-surface=index] .qj-topbar::after{
-  content:"";position:absolute;pointer-events:none;inset-block-start:var(--app-safe-top,0px);inset-inline-end:0;
-  inline-size:calc(var(--space-6) + var(--space-3));block-size:calc(var(--space-6) + var(--space-3));
-  background:linear-gradient(45deg,var(--transparent) 47%,var(--qj-settings-line) 48% 49%,var(--qj-settings-wash) 50%);
-  z-index:-1;
-}
 body.base-ui [data-settings-surface=index] .qj-row{border:0}
 body.base-ui [data-settings-surface=index] .qj-row:focus-visible{
   outline:var(--border-width) var(--border-style) var(--qj-settings-tone);outline-offset:calc(-1 * var(--border-width));

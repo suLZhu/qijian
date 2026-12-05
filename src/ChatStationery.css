@@ -8,12 +8,6 @@ body.base-ui .qj-preview[data-chat-stationery] {
   --chat-paper-accent:var(--qj-paper-pen);
   background-color:var(--chat-paper);
 }
-body.base-ui .qj-preview[data-chat-stationery] .qj-chat {
-  background-image:url("./assets/chat-paper-corner.svg");
-  background-size:calc(var(--space-6) * 3);
-  background-repeat:no-repeat;
-  background-position:right var(--space-2) bottom var(--space-1);
-}
 body.base-ui .qj-preview[data-chat-stationery] .qj-chat-topbar {border-block-end-color:var(--chat-paper-line)}
 body.base-ui .qj-preview[data-chat-stationery] .qj-chat-date {
   display:flex;align-items:center;justify-content:center;gap:var(--space-2);

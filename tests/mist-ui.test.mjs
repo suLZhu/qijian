@@ -38,14 +38,14 @@ test('Typography tokens 按 Android sp 视觉比例分档，且随 App 字体设
   }
 })
 
-test('默认 Mist 与其余主题都提供完整语义变量（未来换主题只替换 tokens）', () => {
+test('默认花笺与其余主题都提供完整语义变量（未来换主题只替换 tokens）', () => {
   const mist = theme.themeStyle(theme.DEFAULT_THEME)
   for (const key of REQUIRED_TOKENS) assert.equal(typeof mist[key], 'string', '缺少 ' + key)
-  assert.equal(mist['--ink'], '#111111')
+  assert.equal(mist['--ink'], '#342b25')
   assert.notEqual(mist['--ink'].toLowerCase(), '#000000', '文字不用纯黑')
-  assert.equal(mist['--primary'], '#111111')
-  assert.equal(mist['--accent-soft'], '#f2f2f2')
-  assert.equal(mist['--page-bg'], '#ffffff')
+  assert.equal(mist['--primary'], '#885b3e')
+  assert.equal(mist['--accent-soft'], '#eee9e4')
+  assert.equal(mist['--page-bg'], '#fbfaf8')
   for (const t of theme.THEMES) {
     const s = theme.themeStyle({ ...theme.DEFAULT_THEME, theme: t.id })
     for (const key of REQUIRED_TOKENS) assert.equal(typeof s[key], 'string', t.id + ' 缺少 ' + key)

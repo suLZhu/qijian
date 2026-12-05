@@ -3,6 +3,7 @@
 body.base-ui {
   --ui-border:var(--border-color); --ui-divider:var(--divider-color); --ui-ink:var(--text-primary); --ui-muted:var(--text-secondary);
   --ui-radius:var(--radius-control); --ui-selection:var(--accent-color);
+  --ui-paper-control:#fff; --qj-check-bg:var(--ui-paper-control); --qj-check-fg:#111;
 }
 body.base-ui .qj-preview {
   --qj-line:var(--border-color);
