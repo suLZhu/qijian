@@ -1,5 +1,5 @@
-// Single shared icon renderer, using independently rasterized Lucide artwork.
-import { useSyncExternalStore, type ReactElement } from 'react'
+// Shared silhouettes for every theme. Theme-pack glyphs bypass the default treatment.
+import { useSyncExternalStore, type CSSProperties, type ReactElement } from 'react'
 import { getThemeIcons, subscribeThemeIcons } from './themeIconStore.mjs'
 export type IconProps = { size?: number; className?: string }
 export type IconComponent = (props: IconProps) => ReactElement
@@ -10,7 +10,7 @@ function IconImage({name,size=20,className}:{name:string}&IconProps){
   if (themed && !themed.startsWith('data:image/')) return <span className={'ui-icon-image'+(className?' '+className:'')} style={{display:'inline-flex',width:size,height:size,minWidth:size,maxWidth:size,flex:'0 0 '+size+'px',alignItems:'center',justifyContent:'center',fontSize:size,lineHeight:1}} aria-hidden="true">{themed}</span>
   if (themed) return <img className={'ui-icon-image'+(className?' '+className:'')} src={themed} width={size} height={size} style={{display:'inline-block',width:size,height:size,minWidth:size,maxWidth:size,flex:'0 0 '+size+'px',objectFit:'contain',verticalAlign:'middle'}} alt="" aria-hidden="true" draggable={false}/>
   const mask = `url("${import.meta.env.BASE_URL}ui-icons/${name}.png")`
-  return <span className={'ui-icon-image ui-icon-default'+(className?' '+className:'')} data-icon={name} style={{display:'inline-block',width:size,height:size,minWidth:size,maxWidth:size,flex:'0 0 '+size+'px',verticalAlign:'middle',backgroundColor:'var(--theme-icon-color, currentColor)',maskImage:`var(--qj-flower-icon, ${mask})`,WebkitMaskImage:`var(--qj-flower-icon, ${mask})`,maskSize:'contain',WebkitMaskSize:'contain',maskRepeat:'no-repeat',WebkitMaskRepeat:'no-repeat',maskPosition:'center',WebkitMaskPosition:'center'}} aria-hidden="true"/>
+  return <span className={'ui-icon-image ui-icon-default'+(className?' '+className:'')} data-icon={name} style={{display:'inline-block',width:size,height:size,minWidth:size,maxWidth:size,flex:'0 0 '+size+'px',verticalAlign:'middle','--qj-icon-silhouette':mask,backgroundColor:'var(--qj-icon-surface, var(--theme-icon-color, currentColor))',maskImage:`var(--qj-icon-outer-mask, ${mask})`,WebkitMaskImage:`var(--qj-icon-outer-mask, ${mask})`,maskSize:'contain',WebkitMaskSize:'contain',maskRepeat:'no-repeat',WebkitMaskRepeat:'no-repeat',maskPosition:'center',WebkitMaskPosition:'center'} as CSSProperties} aria-hidden="true"/>
 }
 export const IconHome: IconComponent = props => <IconImage name="home" {...props}/>
 export const IconChat: IconComponent = props => <IconImage name="chat" {...props}/>

@@ -31,7 +31,7 @@ const FLOWER_PAPER={
   line:'#dfd3c5', ink:'#34251d', muted:'#735b4c', pen:'#7d5940',
 } as const
 export const THEMES:{id:ThemeId;name:string;description:string;swatches:string[]}[]=[
- {id:'lavender',name:'花笺',description:'暖纸 · 花卉压纹 · 细笔图标',swatches:[FLOWER_PAPER.ground,FLOWER_PAPER.fold,FLOWER_PAPER.pen]},
+ {id:'lavender',name:'花笺',description:'暖纸 · 花卉压纹 · 微彩图标',swatches:[FLOWER_PAPER.ground,FLOWER_PAPER.fold,FLOWER_PAPER.pen]},
  {id:'paper',name:'暖米白书页',description:'午后的旧书房',swatches:['#f5f0e6','#eee8dc','#9b7b64']},
  {id:'forest',name:'青绿茶室',description:'安静的山间茶香',swatches:['#eff4ef','#dce9df','#4e7863']},
  {id:'night',name:'深夜星河',description:'柔和的夜色',swatches:['#222735','#333a4e','#a8a3d9']}
@@ -127,6 +127,7 @@ export function themeStyle(p:ThemePrefs):Record<string,string>{
  const themes:Record<ThemeId,Record<string,string>>={
   // 花笺仍使用旧版默认主题 ID，已有偏好与自定义包不需要迁移。
   lavender:{
+    '--qj-icon-blush':'#b77f6d','--qj-icon-straw':'#ad8540','--qj-icon-sage':'#758064',
     '--accent-contrast':'#ffffff','--page-bg':FLOWER_PAPER.ground,'--surface':FLOWER_PAPER.sheet,
     '--surface-elevated':FLOWER_PAPER.sheet,'--card':FLOWER_PAPER.sheet,'--field':FLOWER_PAPER.fold,
     '--line':FLOWER_PAPER.line,'--divider':FLOWER_PAPER.line,'--border-subtle':FLOWER_PAPER.line,

@@ -1,0 +1,43 @@
+<!doctype html>
+<meta charset="utf-8">
+<div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {IconBook,IconBack,IconSend,IconTrash} from '/src/icons.tsx'
+import {applyPackVars,normalizeThemePack} from '/src/themePack.mjs'
+import {DEFAULT_THEME,themeStyle} from '/src/theme.ts'
+import '/src/FlowerNotes.css'
+const root=createRoot(document.getElementById('app'))
+const h=React.createElement
+const check=(ok,msg)=>{if(!ok)throw Error(msg)}
+const flush=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+const draw=(flower=true)=>root.render(h('div',{className:'qj-preview','data-default-flower':flower?'peony':undefined,style:{...themeStyle(DEFAULT_THEME),'--border-color':'#dfd3c5','--bg-surface':'#faf7f1'}},
+  h('button',{className:'phone-app-icon','aria-label':'记忆回廊'},h(IconBook,{size:24})),
+  h('button',{'aria-label':'返回'},h(IconBack,{size:16})),
+  h('button',{'aria-label':'发送'},h(IconSend)),
+  h('button',{'aria-label':'删除',style:{color:'#a33532'}},h(IconTrash))
+))
+const get=name=>document.querySelector('[aria-label="'+name+'"] .ui-icon-image')
+const outer=name=>getComputedStyle(get(name))
+const face=name=>getComputedStyle(get(name),'::after')
+try{
+  document.body.classList.add('base-ui');draw();await flush()
+  check(face('记忆回廊').maskImage.includes('/flower-notes/book.svg'),'花笺记忆图标未换成压纹')
+  check(face('记忆回廊').backgroundImage.includes('radial-gradient'),'花笺书签缺少淡彩')
+  for(const [name,asset] of [['返回','back'],['发送','send'],['删除','trash']]){
+    check(outer(name).maskImage==='none'&&face(name).maskImage.includes('/'+asset+'.png'),name+'未走公共压纹')
+    check(getComputedStyle(get(name),'::before').content!=='none',name+'缺少压印高光')
+  }
+  check(get('返回').getBoundingClientRect().width===16,'图标尺寸改变')
+  draw(false);await flush()
+  check(face('返回').content==='none'&&outer('返回').maskImage.includes('/back.png'),'助手自定义页面被默认压纹覆盖')
+  document.body.classList.remove('base-ui')
+  applyPackVars(normalizeThemePack({name:'回归',tokens:{icon:'#123456'},icons:{world:'📚'}}))
+  draw();await flush()
+  check(get('记忆回廊').textContent==='📚'&&face('记忆回廊').content==='none','导入包图标被压纹覆盖')
+  check(outer('发送').backgroundColor==='rgb(18, 52, 86)'&&outer('发送').maskImage.includes('/send.png'),'导入包的默认图标颜色被覆盖')
+  document.getElementById('result').textContent='PASS'
+}catch(e){document.getElementById('result').textContent='FAIL '+e.stack}
+finally{root.unmount();applyPackVars(null)}
+</script>

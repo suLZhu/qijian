@@ -51,7 +51,11 @@ try{
    if(button.getAttribute('aria-label')!==label||!q('.ui-icon-image',button)?.style.maskImage.includes('/'+mask+'.png'))throw Error('会话菜单图标或标签错误：'+label)
  }
  const closeIcon=q('[aria-label="删除"] .ui-icon-image',menu)
- const [red,green,blue]=getComputedStyle(closeIcon).backgroundColor.match(/\d+/g).map(Number)
+ const painted=getComputedStyle(closeIcon,'::after')
+ const paint=document.createElement('canvas').getContext('2d')
+ paint.fillStyle=painted.content==='none'?getComputedStyle(closeIcon).backgroundColor:painted.backgroundColor
+ paint.fillRect(0,0,1,1)
+ const [red,green,blue]=paint.getImageData(0,0,1,1).data
  if(!(red>green&&red>blue))throw Error('删除叉号不是红色')
  q('[aria-label="删除"]',menu).click()
  const dialog=await until(()=>q('.ui-dialog--conversation-delete'),'删除弹窗没有独立版式')
