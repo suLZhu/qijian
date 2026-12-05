@@ -30,7 +30,7 @@ try{
  await tap('.qj-home-chat-entry')
  await until(()=>gap()<=2&&latest()?.textContent.includes('第64条'),'进入会话没有默认定位最新')
  const shell=q('.qj-preview'),chat=q('.qj-chat')
- assert(shell.hasAttribute('data-chat-stationery')&&shell.dataset.defaultFlower==='orchid'&&getComputedStyle(main(),'::before').backgroundImage!=='none','默认聊天未采用兰花压纹')
+ assert(shell.hasAttribute('data-chat-stationery')&&shell.dataset.defaultFlower==='willow'&&getComputedStyle(shell,'::before').backgroundImage!=='none','默认聊天未采用柳枝浮雕')
  assert(getComputedStyle(shell).backgroundColor==='rgb(247, 243, 236)','默认聊天纸底颜色不正确')
  assert(getComputedStyle(q('.qj-composer')).backgroundColor===getComputedStyle(shell).backgroundColor,'聊天底栏与纸底断色')
  assert(getComputedStyle(q('.qj-message.mine p')).backgroundColor==='rgb(235, 226, 214)','默认用户气泡颜色未同步')
