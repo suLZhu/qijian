@@ -106,6 +106,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(MemoryDirectoryPlugin.class);
         registerPlugin(ChatLocationPlugin.class);
+        registerPlugin(PhoneFilesPlugin.class);
         super.onCreate(savedInstanceState);
         taskHost = new java.lang.ref.WeakReference<>(this);
         setupEdgeToEdge();

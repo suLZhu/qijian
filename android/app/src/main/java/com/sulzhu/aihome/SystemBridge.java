@@ -547,8 +547,8 @@ final class SystemBridge {
             ContentResolver resolver = ctx().getContentResolver();
             String[] projection = { MediaStore.MediaColumns._ID };
             String selection = MediaStore.MediaColumns.DISPLAY_NAME + "=? AND "
-                + MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?";
-            String[] args = { name, Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR_NAME + "%" };
+                + MediaStore.MediaColumns.RELATIVE_PATH + "=?";
+            String[] args = { name, Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR_NAME + "/" };
             try (Cursor cursor = resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, projection, selection, args, null)) {
                 if (cursor != null && cursor.moveToFirst()) {
                     long id = cursor.getLong(0);
@@ -617,8 +617,8 @@ final class SystemBridge {
             if (Build.VERSION.SDK_INT >= 29) {
                 ContentResolver resolver = ctx().getContentResolver();
                 String[] projection = { MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED };
-                String selection = MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?";
-                String[] args = { Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR_NAME + "%" };
+                String selection = MediaStore.MediaColumns.RELATIVE_PATH + "=?";
+                String[] args = { Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR_NAME + "/" };
                 try (Cursor cursor = resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, projection, selection, args,
                     MediaStore.MediaColumns.DATE_MODIFIED + " DESC")) {
                     while (cursor != null && cursor.moveToNext()) {

@@ -1,3 +1,4 @@
+import {isPhoneFileTool,phoneFilesAvailable,phoneFileTools,readPhoneFilesEnabled,runPhoneFileTool} from './phoneFiles.mjs'
 import type {CircleReply} from './CompanionCircle'
 import {circleMemoryContext,circleMemoryQuery} from './circleMemory.mjs'
 import {announceMcpBindingChange,useMcpSettings,type McpLibraryItem} from './useMcpSettings'
@@ -1826,7 +1827,10 @@ export default function App() {
       openAITools.push({type:'function',function:{name:'worldbook_create_entry',description:'在当前助手自己的世界书中新增条目。仅当用户明确要求记录或更新世界设定时使用；不要写入用户未确认的重大设定。',parameters:{type:'object',properties:{title:{type:'string'},keywords:{type:'string'},content:{type:'string'},always:{type:'boolean'},enabled:{type:'boolean'}},required:['title','keywords','content'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'worldbook_search_entries',description:'搜索当前助手有权限访问的世界书条目。',parameters:{type:'object',properties:{query:{type:'string'}},required:['query'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'worldbook_update_entry',description:'更新当前助手已绑定的世界书条目；必须先搜索并使用准确条目 ID。',parameters:{type:'object',properties:{id:{type:'string'},title:{type:'string'},keywords:{type:'string'},content:{type:'string'},always:{type:'boolean'},enabled:{type:'boolean'}},required:['id'],additionalProperties:false}}})
-      if(!options.agent&&!options.onAnswer)openAITools.push(...assistantWorkflowTools)
+      if(!options.agent&&!options.onAnswer){
+        openAITools.push(...assistantWorkflowTools)
+        if(phoneFilesAvailable()&&readPhoneFilesEnabled())openAITools.push(...phoneFileTools)
+      }
       // 定时任务与工作流：助手可查询/创建/管理「自己名下」的定时任务；归属与临时标记由服务端强制。
       openAITools.push({type:'function',function:{name:'scheduled_task_list',description:'查看当前助手名下所有定时任务与工作流（含标题、执行时间、是否重复、状态）。用户问"我有哪些定时任务/提醒/工作流"时使用。',parameters:{type:'object',properties:{},additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'scheduled_task_create',description:'为当前助手创建旧版原生系统提醒。仅当用户明确要求单次、锁屏或系统到点提醒时使用，日常工作流用 workflow_create。若用户没说清时间或到点要做什么，应先询问，不要凭空编造。runAt 用 ISO 时间；recurrence 选 once(仅一次)/daily(每天)/weekly(每周)/every2h(每2小时)。任意分钟重复任务填写 intervalMinutes。temporary=true 表示这条任务之后可被助手自动删除（适合一次性提醒），重复任务应设为 false。',parameters:{type:'object',properties:{title:{type:'string',description:'任务标题'},prompt:{type:'string',description:'到点要执行的内容或要提醒用户的话'},runAt:{type:'string',description:'ISO 8601 时间，如 2026-01-01T09:00'},recurrence:{type:'string',enum:['once','daily','weekly','every2h']},intervalMinutes:{type:'integer',description:'重复间隔分钟数，例如每10分钟填10'},temporary:{type:'boolean',description:'是否为可自动删除的临时任务，默认 true'},executionMode:{type:'string',enum:['reminder','agent'],description:'普通到点提醒选 reminder；需要模型或工具执行选 agent'}},required:['title','prompt','runAt'],additionalProperties:false}}})
@@ -2010,6 +2014,7 @@ export default function App() {
           const imageTool=call.function.name==='chat_send_image'&&allowImageTool
           try{
             const phoneTool=call.function.name==='phone_widget_mount'
+            const phoneFilesTool=isPhoneFileTool(call.function.name)&&!options.agent&&!options.onAnswer
             const proactivePlanTool=call.function.name==='proactive_plan_update' && options.agent?.source==='proactive'
             const callNameTool=call.function.name==='user_choose_call_name'&&!options.agent
             const localWorldbookTool=['worldbook_create_entry','worldbook_search_entries','worldbook_update_entry'].includes(call.function.name)
@@ -2019,7 +2024,7 @@ export default function App() {
             const workspaceTool=call.function.name.startsWith('workspace_')
             const themeTool=call.function.name==='theme_pack_list'||call.function.name==='theme_pack_apply'||call.function.name==='theme_pack_save'
             const webTool=call.function.name==='web_search'||call.function.name==='open_web_page'
-            const logSource:ToolCallSource=(phoneTool||imageTool)?'widget':proactivePlanTool?'workflow':webTool?'web':workspaceTool?'workspace':conversationTool?'memory':localWorldbookTool?'worldbook':(workflowTool||scheduledTaskTool)?'workflow':'mcp'
+            const logSource:ToolCallSource=(phoneTool||imageTool)?'widget':proactivePlanTool?'workflow':webTool?'web':(workspaceTool||phoneFilesTool)?'workspace':conversationTool?'memory':localWorldbookTool?'worldbook':(workflowTool||scheduledTaskTool)?'workflow':'mcp'
             // 真实调用点：模型发起的每一次工具调用都先登记（含随后被拒绝的），供聊天卡片与看板共用。
             let args:any;let argsParsed=true
             try{args=JSON.parse(call.function.arguments||'{}')}catch{argsParsed=false}
@@ -2030,12 +2035,12 @@ export default function App() {
               serverName:route?route.connectionName:'',
               arguments:argsParsed?args:call.function.arguments||'{}',eventId:toolRunId+':'+call.id,
             })
-            if(!phoneTool&&!voiceTool&&!imageTool&&!callNameTool&&!proactivePlanTool&&!webTool&&!themeTool&&!workspaceTool&&!conversationTool&&!localWorldbookTool&&!workflowTool&&!scheduledTaskTool&&(!route||route.person!==target)) throw new Error('工具没有绑定到当前人物，已拒绝调用。')
+            if(!phoneTool&&!phoneFilesTool&&!voiceTool&&!imageTool&&!callNameTool&&!proactivePlanTool&&!webTool&&!themeTool&&!workspaceTool&&!conversationTool&&!localWorldbookTool&&!workflowTool&&!scheduledTaskTool&&(!route||route.person!==target)) throw new Error('工具没有绑定到当前人物，已拒绝调用。')
             if(!argsParsed)throw new Error('模型生成的工具参数不是合法 JSON。')
             if(!args||typeof args!=='object'||Array.isArray(args))throw new Error('工具参数必须是 JSON 对象。')
             await authorizeChatTool({ person:target, tool:route?route.name:call.function.name, signal:abortController.signal, fetchPolicy:apiFetch,
               confirm:tool=>confirmDialog({title:'工具调用确认',message:'允许本次调用「'+tool+'」吗？',confirmLabel:'允许'}) })
-            const toolLabel=route?route.name:(webTool?'联网 / 内置浏览器':workspaceTool?'本机工作区':conversationTool?'回顾更早的对话':(scheduledTaskTool||workflowTool)?'工作流':phoneTool?'挂载互动组件':voiceTool?'发送语音条':imageTool?'生图':'本地工具')
+            const toolLabel=route?route.name:(webTool?'联网 / 内置浏览器':phoneFilesTool?'手机文件':workspaceTool?'本机工作区':conversationTool?'回顾更早的对话':(scheduledTaskTool||workflowTool)?'工作流':phoneTool?'挂载互动组件':voiceTool?'发送语音条':imageTool?'生图':'本地工具')
             if(voiceTool)voicePending=true
             const toolStatus=visibleReply((answer?answer+'\n\n':'')+'正在调用工具：'+toolLabel+'…')
             updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:toolStatus}:m),sendConversationId)
@@ -2142,6 +2147,9 @@ export default function App() {
                 window.dispatchEvent(new Event('aihome:theme-pack'))
                 resultContent=JSON.stringify({ok:true,pack:{id:pack.id,name:pack.name},message:'美化包「'+pack.name+'」已保存并应用。'})
               }
+            }else if(phoneFilesTool){
+              const result=await runPhoneFileTool(call.function.name,target,args,{signal:abortController.signal,confirm:confirmDialog})
+              resultContent=JSON.stringify(result)
             }else if(workspaceTool){
               const name=call.function.name
               const confirmMap:{[key:string]:{title:string;message:string;confirmLabel?:string;danger?:boolean}} = {
@@ -2217,7 +2225,7 @@ export default function App() {
             resultContent=JSON.stringify(toolData.result??null)
             }
             resultContent=typeof resultContent==='string'?resultContent:JSON.stringify(resultContent??null)
-            if(callKey)reportToolCallEnd(callKey,{status:'succeeded',resultSummary:resultContent})
+            if(callKey)reportToolCallEnd(callKey,{status:'succeeded',resultSummary:phoneFilesTool?'手机文件操作已完成':resultContent})
           }catch(error){
             if(voiceTool)voicePending=false
             const message=error instanceof Error?error.message:String(error)
@@ -2225,7 +2233,7 @@ export default function App() {
             if(callKey)reportToolCallEnd(callKey,{status:'failed',errorMessage:message,errorCode:classifyToolError(message)})
           }
           {
-            const perToolCap = call.function.name === 'workspace_read' ? 12000 : 6000
+            const perToolCap = call.function.name === 'phone_file_read' ? 16000 : call.function.name === 'workspace_read' ? 12000 : 6000
             let payload = resultContent
             if (payload.length > perToolCap) {
               payload = payload.slice(0, perToolCap) + '\n[结果已截断：原始 ' + resultContent.length + ' 字符]'

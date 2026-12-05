@@ -1,0 +1,19 @@
+/* This screen is a list on the theme's page, never a Kelivo card. */
+.syscap-panel .syscap-list{
+  border:0;border-radius:var(--radius-none);background:var(--transparent);box-shadow:var(--shadow-none);
+}
+.syscap-panel .syscap-list+.syscap-head,.syscap-files{margin-block-start:var(--ui-section-gap)}
+.syscap-panel .syscap-head{min-block-size:var(--ui-control-height);margin-block-end:0}
+.syscap-panel .syscap-refresh{
+  display:grid;place-items:center;flex:none;inline-size:var(--ui-control-height);
+  block-size:var(--ui-control-height);padding:0;color:var(--text-secondary);
+}
+.syscap-panel .syscap-label small{
+  display:block;color:var(--text-secondary);font-size:var(--type-meta);line-height:var(--ui-copy-line);
+}
+.syscap-panel .syscap-files .syscap-hint{padding-inline:var(--space-half)}
+.syscap-panel .syscap-lock summary{padding-inline:var(--space-half)}
+.syscap-panel .syscap-lock .setting-card{
+  border:0;border-radius:var(--radius-none);background:var(--transparent);box-shadow:var(--shadow-none);
+}
+.syscap-panel .syscap-lock .setting-card>b:first-child{display:none}

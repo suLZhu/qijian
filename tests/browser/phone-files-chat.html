@@ -1,0 +1,97 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {Capacitor} from '@capacitor/core'
+import {createRoot} from 'react-dom/client'
+const q=s=>document.querySelector(s),owner='assistant-yanweixi'
+const endpoint=location.origin+'/phone-files-fixture/v1', name='栖间待办.md'
+const root=createRoot(q('#app')),original=window.fetch,native={headers:Capacitor.PluginHeaders,send:Capacitor.nativePromise,platform:Capacitor.getPlatform}
+async function until(read,description){for(let i=0;i<150;i++){const value=read();if(value)return value;await new Promise(r=>setTimeout(r,40))}throw Error(description)}
+function check(ok,why){if(!ok)throw Error(why)}
+const sse=delta=>new Response('data: '+JSON.stringify({choices:[{delta}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}})
+let nativeCalls=[],results=[],toolMode='',offered,attempts=[],errors=[]
+try{
+ const vendor={id:'phone-files-vendor',name:'测试供应商',endpoint,apiProtocol:'openai',keys:[{id:'unused-fixture',value:'local-test-key'}],models:[{id:'fixture',selected:true}]}
+ for(const [key,value] of Object.entries({'ai-home.vendors':[vendor],
+  'ai-home.modelProfiles':[{id:'phone-files-fixture',name:'模拟',vendorId:vendor.id,endpoint,model:'fixture'}],
+  'ai-home.defaultModel':'phone-files-fixture','ai-home.chatDisplay':{toolsEnabled:true,timeEnabled:false}}))localStorage.setItem(key,JSON.stringify(value))
+ const prefs={
+   phone_file_create:{name,content:'初始正文'},
+   phone_file_read:{name},
+   phone_file_replace:{name,oldText:'初始',newText:'修订'},
+ }
+ let text=''
+ const observer=new MutationObserver(()=>{for(const n of document.querySelectorAll('[role=alert]'))if(!errors.includes(n.textContent))errors.push(n.textContent)});observer.observe(document.body,{childList:true,subtree:true,characterData:true})
+ Capacitor.PluginHeaders=[{name:'QijianPhoneFiles',methods:[{name:'run',rtype:'promise'}]}]
+ Capacitor.nativePromise=async (plugin,method,payload)=>{
+   check(plugin==='QijianPhoneFiles'&&method==='run','调用了错误的原生能力')
+   check(payload.assistant===owner&&payload.name===name,'模型参数越过助手或文件边界')
+   nativeCalls.push(payload)
+   if(payload.operation==='create'){text=payload.content;return {created:true,path:'下载/栖间/助手文件/测试/'+name}}
+   if(payload.operation==='read')return {text}
+   if(payload.operation==='replace'){text=text.replace(payload.oldText,payload.newText);return {updated:true}}
+   throw Error('意外的文件操作')
+ }
+ window.fetch=async(url,init)=>{
+  attempts.push(String(url))
+  if(!String(url).startsWith(endpoint+'/'))return original(url,init)
+  const body=JSON.parse(init.body)
+  if(!body.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+  const last=body.messages.at(-1)
+  if(last.role==='tool'){results.push(JSON.parse(last.content));return sse({content:'处理完毕。'})}
+  offered=body.tools?.some(row=>row.function.name==='phone_file_create')
+  if(!toolMode)return sse({content:'权限未开启。'})
+  return sse({tool_calls:[{index:0,id:toolMode+'-'+results.length,type:'function',function:{name:toolMode,arguments:JSON.stringify({...prefs[toolMode],assistant:'other'})}}]})
+ }
+ const [{default:App},{setPhoneFilesEnabled}]=await Promise.all([import('/src/App.tsx'),import('/src/phoneFiles.mjs')])
+ root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry'),'没有聊天入口')).click()
+ Capacitor.getPlatform=()=> 'android'
+ window.AiHomeSystem={status:()=>({sdk:34}),modelHttp(id,policy,method,url,headers,body){
+   void (async()=>{
+     const event=payload=>globalThis.__aihomeHttpStream(id,JSON.stringify(payload))
+     try{
+       const response=await window.fetch(url,{method,headers:JSON.parse(headers),body})
+       event({type:'start',status:response.status,headers:Object.fromEntries(response.headers)})
+       event({type:'chunk',bytes:btoa(String.fromCharCode(...new Uint8Array(await response.arrayBuffer())))})
+       event({type:'done'})
+     }catch(err){event({type:'error',message:String(err)})}
+   })()
+ }}
+
+ const composer=await until(()=>q('.qj-compose-input'),'没有输入框')
+ async function send(text){
+   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(composer,text)
+   composer.dispatchEvent(new Event('input',{bubbles:true}))
+   ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'不能发送')).click()
+ }
+ async function approve(label,allow){
+   const dialog=await until(()=>[...document.querySelectorAll('.ui-dialog')].find(e=>e.getAttribute('aria-label')===label),'未显示'+label+'确认')
+   check(dialog.textContent.includes(name),'确认未写明文件名')
+   if(label==='读取手机文件')check(dialog.textContent.includes('当前聊天模型'),'读取没提示内容会提供给模型')
+   dialog.querySelector(allow?'.ui-dialog-ok':'.ui-dialog-cancel').click()
+ }
+ await send('查看权限')
+ await until(()=>q('.qj-chat').textContent.includes('权限未开启。')&&!q('[aria-label="停止生成"]'),'未完成首次聊天')
+ check(offered===false,'未开启权限时暴露了手机文件')
+ setPhoneFilesEnabled(true)
+ toolMode='phone_file_create';await send('新建手机待办')
+ await approve('新建手机文件',true)
+ await until(()=>results[0]?.created&&!q('[aria-label="停止生成"]'),'未到达原生新建')
+ check(offered===true&&nativeCalls.length===1,'原生工具未挂接')
+ toolMode='phone_file_read';await send('读取手机待办')
+ await approve('读取手机文件',true)
+ await until(()=>results[1]?.text==='初始正文'&&!q('[aria-label="停止生成"]'),'原生文件结果未返回')
+ toolMode='phone_file_replace';await send('改一下手机待办')
+ await approve('修改手机文件',false)
+ await until(()=>results[2]?.error&&!q('[aria-label="停止生成"]'),'取消未返回')
+ check(nativeCalls.length===2&&text==='初始正文','取消仍写入')
+ await send('我确认再次修改')
+ await approve('修改手机文件',true)
+ await until(()=>results[3]?.updated&&!q('[aria-label="停止生成"]'),'修改没有完成')
+ check(nativeCalls.length===3&&text==='修订正文','文本没有更新')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)+' / '+document.body.innerText.slice(0,450)+' / '+JSON.stringify({attempts:attempts.slice(-8),errors,results,nativeCalls})}
+finally{window.fetch=original;Capacitor.PluginHeaders=native.headers;Capacitor.nativePromise=native.send;Capacitor.getPlatform=native.platform;delete window.AiHomeSystem;root.unmount()}
+</script></body></html>

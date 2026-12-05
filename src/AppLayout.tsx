@@ -4,7 +4,7 @@ import recordWindow from './assets/window-record.webp'
 import {useShellSwipe} from './useShellSwipe'
 import {observeComposerSize} from './composerSizing'
 import {ExpandableTextarea} from './ExpandableTextarea'
-import {ReservedAppLock, ReservedAutonomy, SettingsTools} from './SettingsControls'
+import {ReservedAutonomy, SettingsTools} from './SettingsControls'
 import {PhotoAlbum} from './PhotoAlbum'
 import {addAlbumPhoto,ALBUM_LIMIT} from './albumStore.mjs'
 import { AssistantEmotionBadge } from './AssistantEmotionBadge'
@@ -34,7 +34,7 @@ import { confirmDialog } from './uiDialog'
 import './WorkflowToolbar.css'
 import { pushBackHandler, handleBack } from './backStack.mjs'
 import { PhoneDesktop, ChatWidget, usePhoneWidgetTitle, type OpenPhoneApp, type PhoneBuiltin } from './PhoneDesktop'
-import { IconSmartphone, IconPalette, IconChat, IconDatabase, IconLedger, IconMemory, IconCalendar, IconLock, IconFolder, type IconProps } from './icons'
+import { IconSmartphone, IconPalette, IconChat, IconDatabase, IconLedger, IconMemory, IconCalendar, IconFolder, type IconProps } from './icons'
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
 import type {MemorySpaceTab} from './MemorySpace'
 import { EmojiPicker } from './EmojiPicker'
@@ -47,7 +47,7 @@ import { ChatPoster } from './ChatPoster'
 const rootPages=[['circle','负一屏'],['home','主页'],['phone','小手机'],['settings','设置']] as const
 const settingsIcons:Record<SettingsSection,ComponentType<IconProps>>={
   '外观与主题':IconPalette,'聊天与消息':IconChat,'供应商与订阅':IconDatabase,'模型功能':IconGrid,'AI 用量账本':IconLedger,
-  '世界书与 MCP':IconBook,'记忆管理':IconMemory,'工作流':IconCalendar,'应用锁':IconLock,
+  '世界书与 MCP':IconBook,'记忆管理':IconMemory,'工作流':IconCalendar,
   '安卓原生设置':IconSmartphone,[maintenanceSettingsSection]:IconFolder,
 }
 const MAIN_WINDOW_KEY='ai-home.home.mainWindow.v1'
@@ -779,7 +779,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
                     ? ()=>props.renderSettings?.('自主生活',workflowAssistant):undefined}/>
                 : props.renderWorkflow?.(workflowAssistant,workflowAssistant,workflowNew)}/>
             </> :
-            section === '应用锁' ? <ReservedAppLock/> :
             <SettingsContent key={section} section={section} selected={subsection} onSelect={tab=>{setSubsection(tab);if(tab!=='备份与恢复')setCloudReconnect(0)}} render={tab=>{
               if(tab==='供应商与订阅') return props.renderSettings?.('中转',person)
               if(tab==='世界书') return props.renderResource?.('world',settingsPerson)

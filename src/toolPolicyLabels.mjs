@@ -19,6 +19,10 @@ export const POLICY_HELP = '自动执行：工具直接运行 · 执行前询问
 
 // 工具 ID → 中文用途。ID 原样保留在页面上（便于对照日志），中文用途只是辅助说明。
 const TOOL_PURPOSES = {
+  phone_files_list:'手机文件 · 列出文件',
+  phone_file_read:'手机文件 · 读取',
+  phone_file_create:'手机文件 · 新建',
+  phone_file_replace:'手机文件 · 修改',
   phone_widget_mount:'挂载互动桌面图标',
   chat_send_image:'在聊天发送生成图片',
   chat_send_voice:'发送助手语音条',

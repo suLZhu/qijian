@@ -2,6 +2,7 @@
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
+import {Capacitor} from '@capacitor/core'
 import App from '/src/App.tsx'
 const q=s=>document.querySelector(s),pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 async function until(fn,label){for(let i=0;i<85;i++){const v=fn();if(v)return v;await pause(35)}throw Error(label)}
@@ -11,7 +12,7 @@ try{
  const root=createRoot(q('#app'));root.render(React.createElement(App))
  await hit('.qj-bottom button','设置')
  const home=[...document.querySelectorAll('.qj-row span')].map(e=>e.textContent)
- if(home.filter(x=>x==='工作流').length!==1||home.filter(x=>x==='应用锁').length!==1||['自主与工具','自主生活','工具与扩展','主动任务'].some(x=>home.includes(x)))throw Error('仍有重复入口或应用锁未保留')
+ if(home.filter(x=>x==='工作流').length!==1||home.includes('应用锁')||['自主与工具','自主生活','工具与扩展','主动任务'].some(x=>home.includes(x)))throw Error('应用锁仍单列，或有重复工作流入口')
  await hit('.qj-row span','聊天展示')
  await hit('.qj-settings-tabs [role=tab]','工具调用')
  const flag=await until(()=>q('.qj-autonomy-settings input[aria-label="工具调用"]'),'工具开关缺失')
@@ -31,9 +32,44 @@ try{
  await hit('.qj-settings-tabs [role=tab]','工作流')
  await until(()=>q('.workflow-panel')&&q('[aria-label="新建工作流"]'),'切回工作流没有恢复列表')
  back()
- await hit('.qj-row span','应用锁')
- await until(()=>q('.qj-autonomy-reserved[aria-label="应用锁"]'),'应用锁预留页未保留')
- if(q('.app-lock-pin')||q('input[type=password]'))throw Error('此版本不应默认展开原生应用锁')
+ // Exercise the actual Android bridge from the new location; opening the page
+ // must not silently turn on the service or alter already configured apps.
+ let lockWrites=0
+ const {getPlatform,isPluginAvailable}=Capacitor
+ Capacitor.getPlatform=()=> 'android'
+ Capacitor.isPluginAvailable=name=>name==='QijianPhoneFiles'||isPluginAvailable(name)
+ window.AiHomeSystem={
+   status:()=>({sdk:34}),
+   appLockStatus:()=>JSON.stringify({accessibility:true,hasPin:true}),
+   appLockApps:()=>JSON.stringify([{label:'示例应用',pkg:'test.lock.app',locked:false}]),
+   appLockSetLocked:()=>{lockWrites++;return JSON.stringify({ok:true})},
+ }
+ await hit('.qj-row span','安卓权限')
+ const panel=await until(()=>q('#android-system-panel'),'安卓权限未加载')
+ const fold=q('.syscap-lock')
+ if(fold.open||q('.app-lock-pin')||lockWrites)throw Error('进入安卓权限不应自动加载或写入应用锁')
+ const lists=[...panel.querySelectorAll('.syscap-list')]
+ for(const list of lists){
+  const style=getComputedStyle(list)
+  if(style.borderTopWidth!=='0px'||style.backgroundColor!=='rgba(0, 0, 0, 0)')throw Error('安卓权限仍使用卡片容器')
+ }
+ const refresh=q('[aria-label="刷新系统能力"]')
+ if(getComputedStyle(refresh).borderTopWidth!=='0px'||getComputedStyle(refresh).backgroundColor!=='rgba(0, 0, 0, 0)')throw Error('刷新图标仍有外框或灰底')
+ if(panel.textContent.includes('在本机保存')||panel.textContent.includes('本机状态'))throw Error('冗余标题说明未去除')
+ const allowance=q('[aria-label="允许助手新建和修改文件"]')
+ if(!allowance||allowance.checked||!q('[aria-label="助手文件"]').textContent.includes('下载/栖间/助手文件'))throw Error('缺少默认关闭且限定目录的手机文件开关')
+ allowance.click()
+ await until(()=>allowance.checked&&localStorage.getItem('ai-home.phoneFiles.enabled')==='1','手机文件权限没有保存')
+ allowance.click()
+ await until(()=>!allowance.checked&&localStorage.getItem('ai-home.phoneFiles.enabled')==='0','手机文件权限不能撤销')
+ fold.querySelector('summary').click()
+ const locked=await until(()=>q('[aria-label="锁定示例应用"]'),'展开应用锁后未加载已有原生设置')
+ if(lockWrites)throw Error('仅展开应用锁不应写入锁设置')
+ locked.click()
+ await until(()=>locked.checked&&lockWrites===1,'应用锁不能从新的入口修改应用')
+ Capacitor.getPlatform=getPlatform
+ Capacitor.isPluginAvailable=isPluginAvailable
+ delete window.AiHomeSystem
  back();await until(()=>q('.qj-row-group'),'返回设置首页失败')
  q('#result').textContent='PASS';root.unmount()
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}

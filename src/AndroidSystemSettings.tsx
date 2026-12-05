@@ -7,6 +7,9 @@ import {
 import { notificationPayload } from './notificationDispatch.mjs'
 import { readNotificationPrefs, saveNotificationPrefs } from './notificationPreferences.mjs'
 import { IconChevronRight, IconRefresh } from './icons'
+import { AppLockSettings } from './AppLockSettings'
+import { phoneFilesAvailable, readPhoneFilesEnabled, setPhoneFilesEnabled } from './phoneFiles.mjs'
+import './AndroidSystemSettings.css'
 
 /**
  * 「Android 系统能力」设置页：只有标题 + 真实状态 + 一行点击。
@@ -22,6 +25,10 @@ export function AndroidSystemSettings({
 }) {
   const [caps, setCaps] = useState<Capabilities>(() => normalizeCapabilities(readSystemCapabilities()))
   const [note, setNote] = useState('')
+  const [lockVisited, setLockVisited] = useState(false)
+  const [filesEnabled, setFilesEnabled] = useState(readPhoneFilesEnabled)
+  const [filesError, setFilesError] = useState('')
+  const filesSupported = phoneFilesAvailable()
   const [notificationPrefs, setNotificationPrefs] = useState(() => readNotificationPrefs())
   const updateNotificationPref = (key: string, value: boolean) => setNotificationPrefs(saveNotificationPrefs({ [key]: value }))
 
@@ -64,8 +71,8 @@ export function AndroidSystemSettings({
   }
 
   return <div className="syscap-panel" id="android-system-panel">
-    <div className="syscap-head"><b>消息通知偏好</b><span>在本机保存</span></div>
-    <div className="kelivo-list syscap-list">
+    <div className="syscap-head"><b>消息通知偏好</b></div>
+    <div className="syscap-list">
       {([
         ['enabled','新消息提醒','助手回复与主动消息通知'],
         ['sound','提示声音','新消息提醒音（系统渠道声音由 Android 管理）'],
@@ -73,15 +80,15 @@ export function AndroidSystemSettings({
         ['proactive','主动任务提醒','定时任务与主动消息'],
         ['autoClear','查看后清除','进入对应会话时移除该会话的通知'],
       ] as const).map(([key,label,hint]) => <label className="syscap-row settings-form-switch" key={key}>
-        <span className="syscap-label">{label}<small style={{display:'block',opacity:.65}}>{hint}</small></span>
+        <span className="syscap-label">{label}<small>{hint}</small></span>
         <input type="checkbox" checked={notificationPrefs[key]} onChange={e=>updateNotificationPref(key,e.target.checked)}/>
       </label>)}
     </div>
     <div className="syscap-head">
       <b>Android 系统能力</b>
-      <span>{caps.available ? '本机状态' : '仅 Android App 内可用'}</span><button data-icon-action="" type="button" aria-label="刷新系统能力" onClick={refresh}><IconRefresh size={15}/></button>
+      <button data-icon-action="" className="syscap-refresh" type="button" aria-label="刷新系统能力" onClick={refresh}><IconRefresh size={15}/></button>
     </div>
-    <div className="kelivo-list syscap-list">
+    <div className="syscap-list">
       {caps.rows.map((row) => <div className="syscap-item" key={row.id}>
         <button type="button" className="syscap-row" onClick={() => openRow(row)} aria-label={row.label + '：' + row.status}>
           <span className="syscap-label">{row.label}</span>
@@ -99,5 +106,24 @@ export function AndroidSystemSettings({
       </div>
     </div>
     {note && <p className="syscap-note" role="status">{note}</p>}
+    <section className="syscap-files" aria-label="助手文件">
+      <div className="syscap-head"><b>助手文件</b></div>
+      {filesSupported ? <>
+        <label className="syscap-row settings-form-switch">
+          <span className="syscap-label">新建和修改文件<small>仅限 下载/栖间/助手文件。读取正文和写入前会请求确认。</small></span>
+          <input type="checkbox" aria-label="允许助手新建和修改文件" checked={filesEnabled} onChange={e=>{
+            const requested=e.target.checked
+            const saved=setPhoneFilesEnabled(requested)
+            setFilesEnabled(saved)
+            setFilesError(saved===requested?'':'无法保存文件权限，请重试。')
+          }}/>
+        </label>
+        {filesError&&<p className="syscap-hint" role="alert">{filesError}</p>}
+      </> : <p className="syscap-hint">新建和修改文件需在 Android 10 及以上的栖间 App 内使用，并更新 Android 系统 WebView。</p>}
+    </section>
+    <details className="syscap-lock qj-settings-disclosure" onToggle={event=>{if(event.currentTarget.open)setLockVisited(true)}}>
+      <summary>应用锁<IconChevronRight size={14}/></summary>
+      {lockVisited&&<div className="qj-settings-disclosure-content"><AppLockSettings/></div>}
+    </details>
   </div>
 }
