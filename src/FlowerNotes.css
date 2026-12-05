@@ -71,28 +71,21 @@ body.base-ui .qj-preview[data-default-flower]>.qj-main :is(.qj-settings-page,.qj
 [data-default-flower=willow]{--qj-print-page:99% 1%;--qj-print-detail:99% 28%}
 [data-default-flower=sleeping-cat]{--qj-print-page:1% 99%;--qj-print-detail:22% 97%}
 [data-default-flower=butterfly]{--qj-print-page:99% 99%;--qj-print-detail:98% 97%}
-/* The owner's paper is anchored at both edges. Use its native proportions
-   instead of stretching the bells to the shape of the Android viewport. */
+/* Preserve both floral edges of the owner's 1024×1536 artwork. Only the
+   plain paper between source rows 820 and 1116 stretches with the screen. */
 body.base-ui .qj-preview[data-paper-screen=circle][data-default-flower=lily-of-the-valley]{
   --qj-circle-paper:url("./assets/flower-notes/circle-lily-paper.webp");
+  --qj-circle-paper-top:min(80.078125vw,384.375px,57dvh);
+  --qj-circle-paper-bottom:min(41.015625vw,196.875px,30dvh);
   --qj-chrome-bg:var(--transparent);
 }
-body.base-ui .qj-preview[data-default-flower=lily-of-the-valley]::before,
-body.base-ui .qj-preview[data-default-flower=lily-of-the-valley]::after{
-  content:"";position:absolute;inset-inline:0;z-index:-1;pointer-events:none;
-  background-image:var(--qj-circle-paper);background-size:100% auto;background-repeat:no-repeat;
-}
 body.base-ui .qj-preview[data-default-flower=lily-of-the-valley]::before{
-  inset-block-start:0;aspect-ratio:1 / 1;max-block-size:68%;
-  background-position:top center;
-  -webkit-mask-image:linear-gradient(to bottom,#000 75%,transparent);
-  mask-image:linear-gradient(to bottom,#000 75%,transparent);
-}
-body.base-ui .qj-preview[data-default-flower=lily-of-the-valley]::after{
-  inset-block-end:0;aspect-ratio:1 / .59;max-block-size:42%;
-  background-position:bottom center;
-  -webkit-mask-image:linear-gradient(to top,#000 76%,transparent);
-  mask-image:linear-gradient(to top,#000 76%,transparent);
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;box-sizing:border-box;
+  border-style:solid;border-color:var(--transparent);
+  border-width:var(--qj-circle-paper-top) 0 var(--qj-circle-paper-bottom);
+  border-image-source:var(--qj-circle-paper);
+  border-image-slice:820 0 420 0 fill;
+  border-image-repeat:stretch;
 }
 body.base-ui .qj-preview[data-default-flower=lily-of-the-valley]>.qj-topbar{border-block-end:0}
 body.base-ui .qj-preview[data-default-flower=lily-of-the-valley] .qj-circle{
@@ -100,7 +93,6 @@ body.base-ui .qj-preview[data-default-flower=lily-of-the-valley] .qj-circle{
 }
 @media (forced-colors:active),(prefers-contrast:more){
   body.base-ui .qj-preview[data-default-flower]::before,
-  body.base-ui .qj-preview[data-default-flower=lily-of-the-valley]::after,
   body.base-ui .qj-preview[data-default-flower]>.qj-topbar::after{visibility:hidden}
 }
 
