@@ -21,7 +21,7 @@ const assertTabs=(row,label)=>{
 };
 try {
  const root=createRoot(q('#app'));root.render(React.createElement(App));await wait(500);
- q('.qj-home-avatar').click();await wait(150);
+ q('.qj-home-person.is-main .qj-window-more').click();await wait(100);find('.qj-window-actions button','助手设置').click();await wait(150);
  assertTabs(q('.ap-tabs'),'助手档案');
  const userTab=find('.ap-tabs button','用户设置');userTab.click();await wait(100);
  assertTabs(q('.ap-tabs'),'用户设置');

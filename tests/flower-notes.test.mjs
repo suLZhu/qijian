@@ -11,7 +11,7 @@ const { defaultFlower }=await load('src/layout/flowerNotes.ts')
 const { settingItems, settingTabs }=await load('src/layout/sections.ts')
 
 test('花笺覆盖默认页面，设置每个内页挑选稳定的小图案',()=>{
-  const ids=['home','circle','phone','chat','theme','album','phone-call','profile'].map(view=>defaultFlower(view,null,true,false,'stars'))
+  const ids=['home','phone','chat','theme','album','phone-call','profile'].map(view=>defaultFlower(view,null,true,false,'stars'))
   ids.push(defaultFlower('memory-space',null,true,false,'stars'),defaultFlower('memory-space',null,true,false,'dream'))
   ids.push(defaultFlower('settings',null,true,false,'stars'))
   const settings=[]
@@ -26,6 +26,9 @@ test('花笺覆盖默认页面，设置每个内页挑选稳定的小图案',()=
   assert.deepEqual(new Set(settings),art)
   assert.ok([...ids,...settings].every(id=>art.has(id)))
   assert.ok(existsSync(new URL('../src/assets/flower-notes/soft-impressions.webp',import.meta.url)))
+  assert.equal(defaultFlower('circle',null,true,false,'stars'),'lily-of-the-valley')
+  assert.ok(existsSync(new URL('../src/assets/flower-notes/circle-lily-paper.webp',import.meta.url)))
+  assert.match(read('src/FlowerNotes.css'), /border-image-slice:[^;]+fill/)
   for(const id of art)assert.ok(read('src/FlowerNotes.css').includes('[data-default-flower='+id+']'),id)
   assert.notEqual(defaultFlower('settings','外观与主题',true,false,'stars','全局主题'),defaultFlower('settings','外观与主题',true,false,'stars','助手主题'))
 })

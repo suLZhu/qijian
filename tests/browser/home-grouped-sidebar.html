@@ -48,6 +48,7 @@ try{
  const root=createRoot(q('#app'))
  root.render(React.createElement(App))
  await until(home,'主页未出现')
+ if(q('.qj-home-person.is-main .qj-home-avatar')||!q('.qj-home-person.is-main .qj-window-add')||!q('.qj-home-person:not(.is-main) .qj-home-avatar img'))throw Error('没有单独移除大窗小人或误改了其他入口')
  if(q('.qj-home-heading h1')?.textContent!=='栖间'||!q('.qj-home-heading time')||q('[aria-label="打开侧边栏"]'))throw Error('主页标题、日期或侧栏入口没有按设计精简')
  if(home().textContent.includes('常用入口')||home().textContent.includes('个会话')||home().textContent.includes('不应看到归档摘要'))throw Error('主页仍显示重复入口或错误摘要')
  const recent=byText('.qj-window-letter small','真实最近的一条消息')

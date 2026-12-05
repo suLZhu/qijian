@@ -109,8 +109,7 @@ export function WindowHome({windows,main,date,onPin,onChat,onProfile,onCreate,on
                 <WindowScene flowers={flowers}/>
               </div>}
               <div className="qj-window-info">
-                {primary?<button type="button" className="qj-home-avatar qj-profile-avatar" aria-label={'查看'+item.name+'的资料'} onClick={()=>onProfile(item.id)}><IconUser size={15}/></button>
-                  :<div className="qj-home-avatar" aria-hidden="true"><WindowScene flowers={flowers}/></div>}
+                {!primary&&<div className="qj-home-avatar" aria-hidden="true"><WindowScene flowers={flowers}/></div>}
                 <div className="qj-window-state"><AssistantEmotionBadge assistantId={item.id} fallback={flowers?'窗边养花':moment.state}/></div>
                 <button type="button" className="qj-home-chat-entry" aria-label={'打开'+item.name+'的会话'} onClick={()=>enter(item.id,item.recent?.id)} {...pressHandlers(item.id)}>
                   <span className="qj-home-person-info"><b className="qj-window-sr">{item.name}</b><span>{quote}</span></span>

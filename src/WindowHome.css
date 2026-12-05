@@ -160,7 +160,7 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
   min-inline-size:0;padding:var(--space-2);
 }
 .is-main .qj-window-info {
-  grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:'state portrait quick' 'subject subject subject';
+  grid-template-columns:minmax(0,1fr) auto;grid-template-areas:'state quick' 'subject subject';
   padding:var(--space-2) var(--space-3);
 }
 .qj-home-avatar {
@@ -172,11 +172,6 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
   background:linear-gradient(140deg,var(--view-sky),var(--home-silhouette-rim,var(--view-horizon)));color:var(--window-ink);
   font-size:var(--type-title);font-weight:600;
 }
-.is-main .qj-home-avatar {
-  inline-size:var(--ui-control-height);block-size:var(--ui-control-height);
-  color:var(--window-muted);background:var(--transparent);
-}
-.is-main .qj-home-avatar {aspect-ratio:auto;opacity:.75}
 .qj-window-state {
   grid-area:state;justify-self:start;
   display:inline-flex;align-items:center;gap:var(--space-1);max-inline-size:100%;min-inline-size:0;

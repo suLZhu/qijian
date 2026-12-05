@@ -28,7 +28,8 @@ async function openVoiceTab(){
  await until(()=>q('.speech-settings')&&chooser(),'没有按助手语音配置')
 }
 async function openProfile(index){
- await click(()=>document.querySelectorAll('.qj-home-avatar')[index],'没有助手资料入口')
+ await click(()=>document.querySelectorAll('.qj-window-more')[index],'没有窗口操作入口')
+ await click(()=>button('.qj-window-actions button','助手设置'),'没有助手资料入口')
  await until(chooser,'助手资料没有语音选择')
 }
 try {
