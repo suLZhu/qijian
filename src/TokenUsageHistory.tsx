@@ -42,7 +42,7 @@ export function TokenUsageList({records,assistantName}:{records:readonly TokenUs
 }
 export function TokenUsageHistory({records,assistantName}:{records:readonly TokenUsageRecord[];assistantName:(id:string)=>string}){
   const [limit,setLimit]=useState(30)
-  return <section className="qj-token-history-page" aria-label="历史 Token 用量">
+  return <section className="qj-token-history-page" aria-label="Token 使用明细">
     <TokenUsageList records={records.slice(0,limit)} assistantName={assistantName}/>
     {records.length>limit&&<button type="button" className="qj-token-history-more qj-action" onClick={()=>setLimit(n=>n+30)}>查看更多</button>}
   </section>

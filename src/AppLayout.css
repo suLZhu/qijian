@@ -387,3 +387,17 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 .qj-settings-disclosure>summary .ui-icon-image{color:var(--text-secondary)}
 .qj-settings-disclosure[open]>summary .ui-icon-image{transform:rotate(90deg)}
 .qj-settings-disclosure-content{min-inline-size:0;padding-block-end:var(--space-2)}
+
+
+/* About and the continuous usage manual share the settings paper surface. */
+.qj-about-version{
+  display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);
+  min-block-size:var(--ui-row-height);margin-block-start:var(--ui-section-gap);padding:var(--space-1) var(--space-2);
+  border-block-start:var(--border-width) var(--border-style) var(--divider-color);
+}
+.qj-about-version span{color:var(--text-secondary);overflow-wrap:anywhere}
+.settings-guide-document{padding:var(--space-1) var(--space-2) var(--space-3);overflow-wrap:anywhere}
+.settings-guide-document .rich-text h1{font-size:var(--type-title);margin-block:var(--space-1) var(--space-3)}
+.settings-guide-document .rich-text h2{font-size:var(--type-item);margin-block:var(--space-4) var(--space-1)}
+.settings-guide-document .rich-text :is(p,li){font-size:var(--type-caption);line-height:var(--ui-copy-line)}
+.settings-guide-document .rich-text ul{padding-inline-start:var(--space-4);margin-block:var(--space-1) var(--space-2)}

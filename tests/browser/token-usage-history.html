@@ -4,19 +4,23 @@ import '/src/App.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
+import {UsageStats} from '/src/UsageStats.tsx'
 const q=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
 const T=(ok,why)=>{if(!ok)throw Error(why)}
 async function until(p,why){for(let i=0;i<60;i++){const v=p();if(v)return v;await new Promise(r=>setTimeout(r,40))}throw Error(why)}
 const click=async s=>(await until(()=>q(s),'找不到 '+s)).click()
 const messages=Array.from({length:12},(_,i)=>({id:'a'+i,role:'assistant',content:'回复'+i,
- at:new Date(Date.UTC(2026,11,3,13,i)).toISOString(),usage:{promptTokens:483000+i,completionTokens:1060},
+ at:new Date(Date.UTC(2026,11,3,13,i)).toISOString(),usage:{promptTokens:483000+i,completionTokens:1060,model:'model-one',vendorId:'fixture-site'},
  ...(i===11?{turnTokens:{system:14690,world:70000,tools:2800,component:200000,toolTraffic:197200,user:10,history:0,memory:0,injection:0},
  reportedTurnTokens:{promptTokens:479562,completionTokens:5128}}:{})}))
 const entry=(id,title,messages)=>({id,title,messages})
-const other=Array.from({length:22},(_,i)=>({id:'b'+i,role:'assistant',content:'另一位',at:new Date(Date.UTC(2026,11,4,13,i)).toISOString(),usage:{promptTokens:900000+i,completionTokens:5}}))
+const other=Array.from({length:34},(_,i)=>({id:'b'+i,role:'assistant',content:'另一位',at:new Date(Date.UTC(2026,11,4,13,i)).toISOString(),usage:{promptTokens:900000+i,completionTokens:5,model:'model-two',vendorId:'fixture-site'}}))
+const conversations={one:[entry('c','当前聊天',messages.slice(7)),{...entry('archived','旧聊天',messages.slice(0,7)),archived:true}],two:[entry('other','另一位',other)]}
+const models={one:'model-one',two:'model-two'}
+localStorage.setItem('ai-home.usagePricing',JSON.stringify({one:{'*':{mode:'perCall',price:'2'}},two:{'*':{mode:'perCall',price:'3'}}}))
 createRoot(q('#app')).render(React.createElement(AppLayout,{
  assistants:[{id:'one',name:'一号'},{id:'two',name:'二号'}],person:'one',
- conversations:{one:[entry('c','当前聊天',messages.slice(7)),{...entry('archived','旧聊天',messages.slice(0,7)),archived:true}],two:[entry('other','另一位',other)]},
+ conversations,renderSettings:(tab,person)=>tab==='Token 金额'?React.createElement(UsageStats,{person,conversations,models}):null,
  activeIds:{one:'c'},assistantAppearanceStyle:{'--border-color':'#8a7099','--bg-surface':'#fff2fa'}
 }))
 try{
@@ -38,16 +42,28 @@ try{
  await click('[aria-label="关闭 Token 明细"]')
  await click('.qj-chat-topbar [aria-label="返回"]')
  await click('.qj-bottom [data-destination=settings]')
- ;(await until(()=>all('.qj-row').find(e=>e.textContent.includes('诊断')),'诊断入口未出现')).click()
- ;(await until(()=>all('[role="tab"]').find(e=>e.textContent==='问题诊断'),'缺少问题诊断标签')).click()
- await click('[data-settings-disclosure="token-history"]>summary')
- await until(()=>all('.qj-token-history-page .qj-token-record').length===30,'历史没有独立分页展示')
+ ;(await until(()=>all('.qj-row').find(e=>e.textContent.trim()==='AI 用量'),'AI 用量入口未出现')).click()
+ const tabs=()=>all('[role="tab"]')
+ await until(()=>tabs().map(t=>t.textContent).join('|')==='Token 金额|Token 使用明细','AI 用量没有分为金额与明细')
+ const metrics=()=>all('.qj-usage-metrics b')
+ await until(()=>metrics()[1]?.textContent==='12'&&metrics()[0]?.textContent.includes('24.00'),'金额页未读取第一位助手')
+ await click('.qj-topbar [aria-label="切换助手"]')
+ await until(()=>metrics()[1]?.textContent==='34'&&metrics()[0]?.textContent.includes('102.00'),'切换助手没有同步金额页')
+ tabs()[1].click()
+ const history=()=>all('.qj-token-history-page .qj-token-record')
+ await until(()=>history().length===30,'第二位助手的历史没有独立分页')
+ T(history().every(row=>row.querySelector('.qj-token-record-total').textContent.startsWith('用量：900')),'明细混入第一位助手')
  await click('.qj-token-history-more')
- await until(()=>all('.qj-token-history-page .qj-token-record').length===34,'更早的记录被截断了')
- const oldest=all('.qj-token-history-page .qj-token-record').at(-1)
+ await until(()=>history().length===34,'第二位助手更早的记录被截断了')
+ await click('.qj-topbar [aria-label="切换助手"]')
+ await until(()=>history().length===12,'明细没有切到第一位助手')
+ T(history().every(row=>row.querySelector('.qj-token-record-total').textContent.startsWith('用量：484')),'明细混入第二位助手')
+ const oldest=history().at(-1)
  T(oldest.textContent.includes('用量：484060'),'超过 10 条的旧记录丢失')
  oldest.querySelector('summary').click()
  T(oldest.open&&oldest.textContent.includes('这条旧记录未保存分项'),'缺失的旧分项被猜成数值')
+ tabs()[0].click()
+ await until(()=>metrics()[1]?.textContent==='12'&&metrics()[0]?.textContent.includes('24.00'),'切回金额页没有继承当前所选助手')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>

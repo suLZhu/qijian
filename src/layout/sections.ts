@@ -36,9 +36,10 @@ export const settingsDirectoryLabels: Partial<Record<SettingsSection,string>> = 
 export const settingTabs: Record<string, readonly string[]> = {
   '外观与主题':['全局主题','助手主题'],
   '模型功能':['生图','语音','听觉'],
+  'AI 用量账本':['Token 金额','Token 使用明细'],
   '聊天与消息':['聊天展示','信息注入','工具调用'],
   '工作流':['工作流','自主生活'],
   '世界书与 MCP':['世界书','MCP','SKILL'],
   [maintenanceSettingsSection]:['备份与恢复','问题诊断','工具看板','使用说明','关于栖间'],
 }
-export const assistantSettingTabs = new Set(['信息注入','助手主题','生图','语音','听觉','SKILL','记忆管理','自主生活','工具看板','AI 用量账本'])
+export const assistantSettingTabs = new Set(['信息注入','助手主题','生图','语音','听觉','SKILL','记忆管理','自主生活','工具看板','Token 金额','Token 使用明细'])

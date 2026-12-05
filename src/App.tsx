@@ -15,7 +15,7 @@ import {acknowledgeWorkflowDelivery,enqueueWorkflowDelivery,pendingWorkflowDeliv
 import {deleteWorkflow,projectScheduledTask,readWorkflows,runWorkflow,saveWorkflow,tickWorkflows,unifiedScheduledTasks,scheduledTaskDisplay,workflowStepsSummary,WORKFLOW_EVENT,WORKFLOW_STORAGE_KEY,type WorkflowExecute} from './workflows.mjs'
 import {assistantWorkflowTools,isAssistantWorkflowTool,runAssistantWorkflowTool} from './workflowAssistantTools.mjs'
 import {isGomokuTitle} from './phoneWidgets/gomoku.mjs'
-import { isValidElement } from 'react'
+import { RichText } from './RichText'
 import {albumChatContext,handleWidgetRequest,widgetStorageKey} from './widgetContext.mjs'
 import { maintainFixedDirectory, saveFixedDirectory, scheduleFixedCheckpoint } from './fixedMemoryDirectory.mjs'
 import { RequestDiagnostics } from './RequestDiagnostics'
@@ -141,7 +141,7 @@ const AndroidSystemSettings = lazy(() => import('./AndroidSystemSettings').then(
 import { channelPlan, isAutomatedNotification, notificationPayload, decideNotification, loadNotified, markNotified, routeFromNotificationOpen } from './notificationDispatch.mjs'
 import { buildAlarmPlan } from './taskAlarms.mjs'
 import { readNotificationPrefs } from './notificationPreferences.mjs'
-import { requestWebCacheClear, registerSystemHandlers, clearConversationNotifications, systemBridgeAvailable, syncSystemChannels, syncSystemAlarms, showSystemNotification, consumePendingOpen, readNativeDelivered, setGenerationForeground, nativeTextZoomAvailable, setAppTextZoom, nativeHttpStreamAvailable, openNativeWebView} from './nativeSystem.mjs'
+import { requestWebCacheClear, registerSystemHandlers, clearConversationNotifications, systemBridgeAvailable, syncSystemChannels, syncSystemAlarms, showSystemNotification, consumePendingOpen, readNativeDelivered, setGenerationForeground, nativeTextZoomAvailable, setAppTextZoom, nativeHttpStreamAvailable, openNativeWebView, appVersion} from './nativeSystem.mjs'
 import { friendlyHttpError, routeInfoFromError } from './chatHttpError.mjs'
 import { readActiveGenerations, startGeneration, finishGeneration, needsGenerationRecovery, recoverInterruptedMessages } from './generationRecovery.mjs'
 // 像素黑白选框/图标层必须最后导入，才能覆盖各组件自带的彩色样式。
@@ -3210,9 +3210,12 @@ export default function App() {
         onTidyMemories={records=>tidyMemoryLibrary({person:target,records,autoConfirm:readLocalAuto(target).autoConfirm,requestChat:body=>requestAuxiliaryModel(target,body,readMemoryModels(target).organize,'记忆整理')})}/>
       if(section==='信息注入') return <SettingsInjection key={target} assistantId={target} legacyZone={timeZone} drafts={injectionDrafts.current}/>
       if(section==='可选云同步') return <><ApiBaseSettings onApplied={recheckAfterApiChange}/>{!isLocalMode()&&<button className="settings-logout" onClick={logout}>退出登录</button>}</>
-      if(section==='AI 用量账本') return <UsageStats person={target} conversations={conversations} vendors={vendors} models={Object.fromEntries(assistants.map(a=>[a.id,resolveModelConfig(bindings[a.id]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[a.id]||{endpoint:'',model:''},vendors).model]))}/>
+      if(section==='Token 金额') return <UsageStats person={target} conversations={conversations} vendors={vendors} models={Object.fromEntries(assistants.map(a=>[a.id,resolveModelConfig(bindings[a.id]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[a.id]||{endpoint:'',model:''},vendors).model]))}/>
       if(section==='使用说明') return <SettingsGuidePage/>
-      if(section==='关于栖间') return <AppUpdateCard/>
+      if(section==='关于栖间') return <>
+        <AppUpdateCard/>
+        <section className="qj-about-version" aria-label="当前版本"><b>当前版本</b><span>{appVersion()}</span></section>
+      </>
       if(section==='问题诊断') return <><RequestDiagnostics person={target} lastRouteInfo={lastRouteInfo}/><WebCacheSettings/></>
       return null
     }}
@@ -3430,26 +3433,9 @@ function AppUpdateCard() {
 }
 
 function SettingsGuidePage() {
-  const blocks: React.ReactNode[] = []
-  let code: string[] | null = null
-  const inline = (text: string) => text.split(/\*\*(.+?)\*\*/g).map((part, idx) => idx % 2 ? <b key={idx}>{part}</b> : <span key={idx}>{part}</span>)
-  GUIDE_MARKDOWN.split('\n').forEach((line, i) => {
-    if (line.startsWith('```')) {
-      if (code) { blocks.push(<pre key={i} className="guide-code">{code.join('\n')}</pre>); code = null }
-      else code = []
-      return
-    }
-    if (code) { code.push(line); return }
-    if (line.startsWith('# ')) return
-    if (line.startsWith('## ')) { blocks.push(<h3 key={i} className="guide-h">{inline(line.slice(3))}</h3>); return }
-    if (line.startsWith('### ')) { blocks.push(<h4 key={i} className="guide-h4">{inline(line.slice(4))}</h4>); return }
-    if (!line.trim()) return
-    if (/^[-*] /.test(line)) { blocks.push(<p key={i} className="guide-p guide-li">• {inline(line.slice(2))}</p>); return }
-    blocks.push(<p key={i} className="guide-p">{inline(line)}</p>)
-  })
-  const groups:{title:React.ReactNode;body:React.ReactNode[]}[]=[]
-  for(const block of blocks){if(isValidElement(block)&&block.type==='h3')groups.push({title:block,body:[]});else{if(!groups.length)groups.push({title:'入门',body:[]});groups[groups.length-1].body.push(block)}}
-  return <div className="setting-card settings-inner-card guide-page"><b>栖间使用说明</b><p className="muted">从这里了解栖间的常用功能。</p>{groups.map((group,i)=><details key={i} className="settings-form-details"><summary>{group.title}</summary>{group.body}</details>)}</div>
+  return <article className="guide-page settings-guide-document" aria-label="栖间使用说明">
+    <RichText text={GUIDE_MARKDOWN}/>
+  </article>
 }
 
 const CONTEXT_SETTINGS_KEY='ai-home.contextLimits'

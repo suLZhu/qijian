@@ -790,13 +790,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
                   {()=>props.renderSettings?.('可选云同步',person)}
                 </SettingsDisclosure>
               </>
-              if(tab==='问题诊断') return <>
-                {props.renderSettings?.(tab,person)}
-                <SettingsDisclosure name="token-history" label="Token 用量">
-                  {()=> <TokenUsageHistory records={collectTokenUsage(people.flatMap(owner=>(data.conversations[owner]||[])
-                    .map(c=>({assistantId:owner,conversationId:c.id,messages:c.messages}))))} assistantName={displayName}/>}
-                </SettingsDisclosure>
-              </>
+              if(tab==='Token 使用明细') return <TokenUsageHistory key={settingsPerson}
+                records={collectTokenUsage((data.conversations[settingsPerson]||[]).map(c=>({
+                  assistantId:settingsPerson,conversationId:c.id,messages:c.messages
+                })))} assistantName={displayName}/>
               if(assistantSettingTabs.has(tab)) return <div key={tab+settingsPerson}>{props.renderSettings?.(tab,settingsPerson)}</div>
               if(tab==='聊天展示') return <ChatDisplaySettings compact/>
               if(tab==='工具调用') return <SettingsTools/>

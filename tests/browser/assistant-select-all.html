@@ -5,11 +5,11 @@ import AppLayout from '/src/AppLayout.tsx'
 import {UsageStats} from '/src/UsageStats.tsx'
 const wait=ms=>new Promise(r=>setTimeout(r,ms)),q=s=>document.querySelector(s),find=(s,t)=>[...document.querySelectorAll(s)].find(e=>e.textContent.trim()===t)
 const people=['a','b'],names={a:'晏未晞',b:'言朔'},models={a:'model-yan',b:'model-shuo'}
-function Demo(){return React.createElement(AppLayout,{assistants:people.map(id=>({id,name:names[id]})),person:'a',renderSettings:(tab,person)=>tab==='AI 用量账本'?React.createElement(UsageStats,{person,conversations:{},models}):React.createElement('div',{'data-person':person},tab)})}
+function Demo(){return React.createElement(AppLayout,{assistants:people.map(id=>({id,name:names[id]})),person:'a',renderSettings:(tab,person)=>tab==='Token 金额'?React.createElement(UsageStats,{person,conversations:{},models}):React.createElement('div',{'data-person':person},tab)})}
 try{
  const root=createRoot(q('#app'));root.render(React.createElement(Demo));await wait(200)
  q('[aria-label="主要导航"] button:last-child').click();await wait(80)
- for(const [section,tab] of [['模型功能','听觉'],['世界书与 MCP','SKILL'],['外观','助手主题'],['记忆管理','记忆管理'],['诊断','工具看板'],['AI 用量','AI 用量账本']]){
+ for(const [section,tab] of [['模型功能','听觉'],['世界书与 MCP','SKILL'],['外观','助手主题'],['记忆管理','记忆管理'],['备份、诊断、说明','工具看板'],['AI 用量','Token 金额']]){
   find('.qj-row span',section).click();await wait(120)
   const tabButton=find('.qj-settings-tabs button',tab)
   if(tabButton){tabButton.click();await wait(100)}
@@ -18,8 +18,8 @@ try{
   const target=switchButton.textContent.includes(names.a)?'b':'a'
   switchButton.click();await wait(70)
   if(!switchButton.textContent.includes(names[target]))throw Error(section+'/'+tab+' 顶栏未更新')
-  if(tab==='AI 用量账本'&&!q('.qj-usage-recent b')?.textContent.includes(models[target]))throw Error('账本未显示当前助手模型')
-  if(tab!=='AI 用量账本'&&!q('[data-person="'+target+'"]'))throw Error(section+'/'+tab+' 内容未随助手切换')
+  if(tab==='Token 金额'&&!q('.qj-usage-recent b')?.textContent.includes(models[target]))throw Error('账本未显示当前助手模型')
+  if(tab!=='Token 金额'&&!q('[data-person="'+target+'"]'))throw Error(section+'/'+tab+' 内容未随助手切换')
   q('.qj-topbar [aria-label="返回"]').click();await wait(80)
  }
  find('.qj-row span','工作流').click();await wait(120)
