@@ -126,11 +126,11 @@ body.base-ui .qj-preview[data-default-flower=lily-of-the-valley] .qj-circle{
 
 /* A few entry glyphs are drawn specifically for 花笺; the rest keep their
    recognizable shapes and inherit the same relief above. */
-body.base-ui [data-default-flower] .ui-icon-default[data-icon=book]{--qj-flower-icon:url("/ui-icons/flower-notes/book.svg")}
-body.base-ui [data-default-flower] .ui-icon-default[data-icon=moon]{--qj-flower-icon:url("/ui-icons/flower-notes/moon.svg")}
-body.base-ui [data-default-flower] .ui-icon-default[data-icon=photo]{--qj-flower-icon:url("/ui-icons/flower-notes/photo.svg")}
-body.base-ui [data-default-flower] .ui-icon-default[data-icon=palette]{--qj-flower-icon:url("/ui-icons/flower-notes/palette.svg")}
-body.base-ui [data-default-flower] .ui-icon-default[data-icon=database]{--qj-flower-icon:url("/ui-icons/flower-notes/database.svg")}
-body.base-ui [data-default-flower] .ui-icon-default[data-icon=calendar]{--qj-flower-icon:url("/ui-icons/flower-notes/calendar.svg")}
-body.base-ui [data-default-flower] .ui-icon-default[data-icon=memory]{--qj-flower-icon:url("/ui-icons/flower-notes/memory.svg")}
-body.base-ui [data-default-flower] .ui-icon-default[data-icon=grid]{--qj-flower-icon:url("/ui-icons/flower-notes/grid.svg")}
+body.base-ui [data-default-flower] .ui-icon-default[data-icon=book]{--qj-flower-icon:url("/ui-icons/flower-notes/book.png")}
+body.base-ui [data-default-flower] .ui-icon-default[data-icon=moon]{--qj-flower-icon:url("/ui-icons/flower-notes/moon.png")}
+body.base-ui [data-default-flower] .ui-icon-default[data-icon=photo]{--qj-flower-icon:url("/ui-icons/flower-notes/photo.png")}
+body.base-ui [data-default-flower] .ui-icon-default[data-icon=palette]{--qj-flower-icon:url("/ui-icons/flower-notes/palette.png")}
+body.base-ui [data-default-flower] .ui-icon-default[data-icon=database]{--qj-flower-icon:url("/ui-icons/flower-notes/database.png")}
+body.base-ui [data-default-flower] .ui-icon-default[data-icon=calendar]{--qj-flower-icon:url("/ui-icons/flower-notes/calendar.png")}
+body.base-ui [data-default-flower] .ui-icon-default[data-icon=memory]{--qj-flower-icon:url("/ui-icons/flower-notes/memory.png")}
+body.base-ui [data-default-flower] .ui-icon-default[data-icon=grid]{--qj-flower-icon:url("/ui-icons/flower-notes/grid.png")}

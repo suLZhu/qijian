@@ -23,7 +23,17 @@ const get=name=>document.querySelector('[aria-label="'+name+'"] .ui-icon-image')
 const outer=name=>getComputedStyle(get(name))
 try{
   document.body.classList.add('base-ui');draw();await flush()
-  check(outer('记忆回廊').maskImage.includes('/flower-notes/book.svg'),'花笺记忆图案未生效')
+  check(outer('记忆回廊').maskImage.includes('/flower-notes/book.png'),'花笺记忆图案未生效')
+  for(const key of ['book','moon','photo','palette','database','calendar','memory','grid']){
+    const image=new Image()
+    image.src='/ui-icons/flower-notes/'+key+'.png'
+    await image.decode()
+    const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height
+    const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0)
+    const {data}=ctx.getImageData(0,0,image.width,image.height)
+    const count=data.filter((a,i)=>i%4===3&&a>110).length
+    check(image.width===96&&image.height===96&&count>700&&count<5000,key+' 栅格版图像轮廓不完整')
+  }
   check(outer('记忆回廊').backgroundImage.includes('radial-gradient'),'花笺书签缺少淡彩')
   for(const [name,asset] of [['返回','back.png'],['发送','send.png'],['删除','trash.png'],['三人群聊','circle-chat.png'],['朋友圈','moments.png']]){
     check(outer(name).maskImage.includes('/'+asset),name+'主图层的遮罩丢失')

@@ -72,7 +72,7 @@ try{
   assert(!await page.$('.qj-home-shortcuts'))
   assert(!await page.$(label('打开侧边栏')),'drawer button must not appear on the home page')
   await click('.qj-home-chat-entry')
-  await page.waitForFunction(()=>document.querySelector('.qj-chat-date')?.textContent.includes('最新会话'))
+  await page.waitForFunction(()=>document.querySelector('.qj-chat')?.dataset.conversationId==='latest-a')
   assert(!await page.$(label('打开侧边栏'))&&!await page.$('.qj-drawer-layer'),'chat must not render the old sidebar')
   assert(await page.$('.qj-chat-topbar '+label('返回')),'chat cannot go back to home')
   await click(label('打开小手机'))

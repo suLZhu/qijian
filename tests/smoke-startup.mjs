@@ -129,7 +129,7 @@ try {
   console.log('Shared icon layout checks passed:',icons.length,'PNG assets:',assets.length)
   // A valid asset reference is not enough: the Android regression hid the
   // solid glyph and could leave the replacement layer completely transparent.
-  const assertGlyphPaint=async(selector)=>{
+  const assertGlyphPaint=async(selector,{whole=false}={})=>{
     await page.waitForSelector(selector,{visible:true})
     const clip=await page.$eval(selector,el=>{
       const r=el.getBoundingClientRect()
@@ -140,6 +140,26 @@ try {
     try {
       const withoutIcon=await page.screenshot({clip})
       assert(!Buffer.from(withIcon).equals(Buffer.from(withoutIcon)),'Icon is present in the DOM but paints no pixels: '+selector)
+      if(whole){
+        // A remaining filled detail (e.g. the photo sun) is not a whole icon.
+        const coverage=await page.evaluate(async(a,b)=>{
+          async function pixels(base64){
+            const img=new Image();img.src='data:image/png;base64,'+base64;await img.decode()
+            const canvas=document.createElement('canvas');canvas.width=img.width;canvas.height=img.height
+            const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0)
+            return ctx.getImageData(0,0,img.width,img.height)
+          }
+          const [one,two]=await Promise.all([pixels(a),pixels(b)])
+          let x0=one.width,x1=0,y0=one.height,y1=0,count=0
+          for(let y=0;y<one.height;y++)for(let x=0;x<one.width;x++){
+            const i=4*(y*one.width+x)
+            if(Math.max(...[0,1,2].map(ch=>Math.abs(one.data[i+ch]-two.data[i+ch])))<25)continue
+            count++;x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)
+          }
+          return {area:count/(one.width*one.height),width:(x1-x0+1)/one.width,height:(y1-y0+1)/one.height}
+        },Buffer.from(withIcon).toString('base64'),Buffer.from(withoutIcon).toString('base64'))
+        assert(coverage.area>=.07&&coverage.width>=.45&&coverage.height>=.45,'Icon lost its outline: '+selector+' '+JSON.stringify(coverage))
+      }
     } finally { await hide.evaluate(el=>el.remove()) }
   }
   await assertGlyphPaint('.qj-preview-home .ui-icon-default')
@@ -190,6 +210,7 @@ try {
   await clickText('.qj-token summary','Token 36')
   await page.click('button[aria-label="聊天工具"]')
   await page.waitForSelector('button[aria-label="Token 明细"]',{visible:true})
+  for(const icon of ['photo','file','book','plug'])await assertGlyphPaint('.qj-tools-panel [data-icon="'+icon+'"]',{whole:true})
   await page.click('button[aria-label="Token 明细"]')
   const record='.qj-turn-tokens .qj-token-record'
   await page.waitForSelector(record+' summary',{visible:true})
@@ -223,7 +244,7 @@ try {
   await turn(inChat,'黑棋落子')
   await page.click('.qj-topbar [aria-label="打开小手机"]')
   await page.waitForSelector(gameIcon)
-  await assertGlyphPaint('.phone-icon-grid [aria-label="记忆回廊"] .ui-icon-default')
+  for(const icon of ['记忆回廊','夜梦回响','私人相册',gameTitle])await assertGlyphPaint('.phone-icon-grid [aria-label="'+icon+'"] .ui-icon-default',{whole:true})
   await assertGlyphPaint('.phone-launcher-dock [aria-label="电话"] .ui-icon-default')
   assert.equal(await page.$$('.phone-icon-slot').then(rows=>rows.length),6)
   assert.deepEqual(await page.$$eval('.phone-launcher-dock button',rows=>rows.map(row=>row.getAttribute('aria-label'))),['信息','电话'])
