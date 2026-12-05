@@ -86,7 +86,7 @@ try{
   check(fields.every(el=>el.getBoundingClientRect().height<=48&&el.scrollWidth<=el.clientWidth+1),'连接设置行过高或溢出')
   check(controls.firstElementChild.getBoundingClientRect().top===controls.lastElementChild.getBoundingClientRect().top,'操作折行')
   const style=getComputedStyle(q(field('API Base URL')))
-  check(style.backgroundColor==='rgb(255, 255, 255)'&&style.borderTopWidth==='1px','Base URL 不是白底细线')
+  check(style.backgroundColor==='rgb(250, 247, 241)'&&style.borderTopWidth==='1px','Base URL 未沿用暖纸细线')
   q('.vendor-config-fields [aria-label="显示 Key"]').click()
   await until(()=>q('.vendor-config-fields [aria-label="隐藏 Key"]'),'Key 显隐失效')
   fill(field('供应商名称'),'  ');await wait();save()

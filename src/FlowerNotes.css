@@ -21,7 +21,8 @@ body.base-ui :is([data-default-flower][data-flower-placement=top],[data-default-
   background-position:var(--qj-flower-tile);
   background-repeat:no-repeat;
   mask-image:radial-gradient(ellipse at center,#000 54%,transparent 76%);
-  mix-blend-mode:multiply;
+  background-color:var(--qj-paper-ground);
+  background-blend-mode:multiply;
   opacity:var(--qj-flower-opacity);
 }
 body.base-ui [data-default-flower]:not([data-flower-placement=top],[data-settings-surface=detail])>.qj-main::before{

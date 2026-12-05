@@ -78,7 +78,7 @@ try {
   await setQuery('甲专属')
   check(model('gpt-a')?.checked&&count()==='已选 1 / 1','搜索不匹配设置名称')
   const style=getComputedStyle(bulk()), markStyle=getComputedStyle(model('gpt-a'))
-  check(style.whiteSpace==='nowrap'&&style.borderTopWidth==='1px'&&style.backgroundColor==='rgb(255, 255, 255)','按钮不符合白底细线')
+  check(style.whiteSpace==='nowrap'&&style.borderTopWidth==='1px'&&style.backgroundColor==='rgb(250, 247, 241)','按钮未沿用暖纸细线')
   check(markStyle.backgroundColor==='rgb(255, 255, 255)'&&markStyle.width===markStyle.height,'勾选框不是白底小方框')
   check(bulk().parentElement.scrollWidth<=bulk().parentElement.clientWidth&&q('.vendor-model-select-sheet').scrollWidth<=innerWidth,'窄屏出现横向溢出')
   bulk().click();await wait()

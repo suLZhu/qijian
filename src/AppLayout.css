@@ -40,7 +40,7 @@ html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(1
 .qj-bottom{
   padding:0 var(--qj-pad-right) calc(var(--space-1) + var(--app-safe-bottom)) var(--qj-pad-left);
   display:flex;justify-content:center;flex:none;
-  background:var(--bg-surface);
+  background:var(--qj-chrome-bg,var(--bg-surface));
 }
 .qj-bottom button{
   position:relative;display:grid;place-items:center;
@@ -271,7 +271,7 @@ html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(1
 
 /* 聊天里的世界书和 MCP 绑定列表共用同一种紧凑样式。 */
 
-.qj-composer{padding:var(--chat-composer-block-pad,var(--space-1)) var(--qj-pad-right) calc(var(--chat-composer-block-pad,var(--space-1)) + var(--app-safe-bottom)) var(--qj-pad-left);border:0;background:var(--bg-surface);min-block-size:0}
+.qj-composer{padding:var(--chat-composer-block-pad,var(--space-1)) var(--qj-pad-right) calc(var(--chat-composer-block-pad,var(--space-1)) + var(--app-safe-bottom)) var(--qj-pad-left);border:0;background:var(--qj-chrome-bg,var(--bg-surface));min-block-size:0}
 .qj-compose-box{display:flex;flex-direction:column;inline-size:100%;min-inline-size:0;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);overflow:hidden}
 .qj-compose-box:focus-within{border-color:var(--accent-color)}
 .qj-compose-box>.qj-long-text{padding-inline-end:var(--space-1)}
@@ -317,7 +317,7 @@ html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(1
   display:flex;justify-content:center;align-items:flex-start;padding-block-start:var(--space-2);cursor:pointer;
 }
 .qj-select-bar{
-  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-1);flex:none;background:var(--bg-surface);
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-1);flex:none;background:var(--qj-chrome-bg,var(--bg-surface));
   border-top:var(--border-width) var(--border-style) var(--divider-color);padding:var(--space-1) var(--qj-pad-right) calc(var(--space-1) + var(--app-safe-bottom)) var(--qj-pad-left);z-index:4;
 }
 .qj-select-bar button{
@@ -375,32 +375,18 @@ html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(1
 .phone-theme-scope[data-background=plain]{background-image:none;background-color:var(--bg-surface)}
 .phone-theme-scope[data-bubble=outlined] .phone-widget{border:var(--border-width) var(--border-style) var(--border-color);background:var(--transparent)}
 .phone-theme-scope[data-bubble=bare] .phone-widget{background:var(--transparent);border:0;box-shadow:var(--shadow-none)}
-/* Shared palette for the default stationery finish; theme packs keep their own tokens. */
+/* Default chrome follows the same paper as the homepage. Current-assistant
+   custom appearances do not opt into this chrome. */
 body.base-ui .qj-preview{
-  --qj-paper-ground:var(--chat-paper-surface,#fbfaf8);
-  --qj-paper-wash:var(--chat-paper-incoming-bg,#f8f5f1);
-  --qj-paper-shade:var(--chat-paper-outgoing-bg,#eee9e4);
-  --qj-paper-edge:var(--chat-paper-edge,#e6dfd8);
-  --qj-paper-ink:var(--paper-text-primary,#342b25);
-  --qj-paper-muted:var(--paper-text-secondary,#71645b);
-  --qj-paper-pen:var(--chat-paper-pen,#885b3e);
+  --qj-paper-ground:var(--bg-page);
+  --qj-paper-wash:var(--bubble-assistant);
+  --qj-paper-shade:var(--bubble-user);
+  --qj-paper-edge:var(--border-color);
+  --qj-paper-pen:var(--accent-color);
 }
-body.base-ui .qj-preview[data-paper-screen]{
-  --bg-page:var(--qj-paper-ground);
-  --bg-surface:var(--qj-paper-ground);
-  --bg-subtle:var(--qj-paper-wash);
-  --border-color:var(--qj-paper-edge);
-  --divider-color:var(--qj-paper-edge);
-  --text-primary:var(--qj-paper-ink);
-  --text-secondary:var(--qj-paper-muted);
-  --accent-color:var(--qj-paper-pen);
+body.base-ui .qj-preview[data-default-flower]{
+  --qj-chrome-bg:var(--bg-page);
   --qj-nav-active:var(--accent-color);
-  --muted:var(--text-secondary);
-  --ink:var(--text-primary);
-  --surface:var(--bg-surface);
-  --ui-border:var(--border-color);
-  --ui-divider:var(--divider-color);
-  background-color:var(--bg-page);
 }
 body.base-ui [data-paper-screen=circle] .qj-circle-calendar-grid button[aria-pressed=true]{
   background:var(--qj-paper-shade);

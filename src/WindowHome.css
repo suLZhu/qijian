@@ -13,13 +13,13 @@
   background-color:var(--window-ground);
 }
 body.base-ui .qj-preview-home {
-  --window-ground:var(--home-page-ground,#f7f3ec);
-  --window-ink:var(--home-ink,#34251d);
-  --window-muted:var(--home-muted,#735b4c);
+  --window-ground:var(--home-page-ground,var(--bg-page));
+  --window-ink:var(--home-ink,var(--text-primary));
+  --window-muted:var(--home-muted,var(--text-secondary));
   background-image:radial-gradient(ellipse at 82% 42%,color-mix(in srgb,var(--window-ground) 87%,var(--window-dot)),transparent 76%);
-  --window-paper:var(--home-letter-paper,#f2ece1);
+  --window-paper:var(--home-letter-paper,var(--bg-subtle));
   --window-frame:var(--home-window-border,rgba(150,113,85,.36));
-  --window-dot:var(--home-dot-active,#7d5940);
+  --window-dot:var(--home-dot-active,var(--accent-color));
   --window-shadow:var(--home-window-shadow,0 var(--space-2) var(--space-4) rgba(98,79,55,.12));
 }
 .qj-preview-home .qj-home-topbar,

@@ -5,6 +5,7 @@ import '/src/base-ui.css'
 import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
+import { DEFAULT_THEME, themeStyle } from '/src/theme.ts'
 const q=s=>document.querySelector(s), main=()=>q('.qj-chat-scroll'), latest=()=>[...document.querySelectorAll('.qj-message')].at(-1)
 const rect=e=>e.getBoundingClientRect(), gap=()=>main().scrollHeight-main().clientHeight-main().scrollTop
 const assert=(ok,why)=>{if(!ok)throw Error(why)}
@@ -24,13 +25,15 @@ function Demo(){
 }
 try{
  document.body.classList.add('base-ui')
+ for(const [key,value] of Object.entries(themeStyle(DEFAULT_THEME)))document.documentElement.style.setProperty(key,value)
  root.render(React.createElement(Demo))
  await tap('.qj-home-chat-entry')
  await until(()=>gap()<=2&&latest()?.textContent.includes('第64条'),'进入会话没有默认定位最新')
  const shell=q('.qj-preview'),chat=q('.qj-chat')
  assert(shell.hasAttribute('data-chat-stationery')&&shell.dataset.defaultFlower==='orchid'&&getComputedStyle(main(),'::before').backgroundImage!=='none','默认聊天未采用兰花压纹')
- assert(getComputedStyle(shell).backgroundColor==='rgb(251, 250, 248)','默认聊天纸底颜色不正确')
- assert(getComputedStyle(q('.qj-message.mine p')).backgroundColor==='rgb(238, 233, 228)','默认用户气泡颜色未同步')
+ assert(getComputedStyle(shell).backgroundColor==='rgb(247, 243, 236)','默认聊天纸底颜色不正确')
+ assert(getComputedStyle(q('.qj-composer')).backgroundColor===getComputedStyle(shell).backgroundColor,'聊天底栏与纸底断色')
+ assert(getComputedStyle(q('.qj-message.mine p')).backgroundColor==='rgb(235, 226, 214)','默认用户气泡颜色未同步')
  setAppearance({bubbleStyle:'bare'})
  await until(()=>getComputedStyle(q('.qj-message.mine p')).backgroundColor==='rgba(0, 0, 0, 0)','信纸气泡覆盖了无框选项')
  setAppearance({chatBackground:'plain'})
