@@ -1,5 +1,5 @@
 const motifs=['peony','willow','sleeping-cat','butterfly'] as const
-type Motif=(typeof motifs)[number]
+type Motif=(typeof motifs)[number]|'lily-of-the-valley'
 
 /** Assign a small print from the actual route, never from render time or assistant identity. */
 function detailMotif(section:string,tab?:string,detail?:string):Motif {
@@ -17,7 +17,7 @@ export function defaultFlower(view:string,section:string|null|undefined,followsD
   if(view==='settings')return section?detailMotif(section,settingTab,detail):'willow'
   if(view==='theme')return 'peony'
   if(view==='home')return 'willow'
-  if(view==='circle')return 'butterfly'
+  if(view==='circle')return 'lily-of-the-valley'
   if(view==='circle-chat')return 'willow'
   if(!followsDefault)return undefined
   switch(view){

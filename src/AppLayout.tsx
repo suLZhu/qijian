@@ -44,7 +44,7 @@ import { VoiceMessage } from './VoiceMessage'
 import { ComposerVoiceRecorder } from './ComposerVoiceRecorder'
 import { ChatPoster } from './ChatPoster'
 
-const rootPages=[['circle','三人圈子'],['home','主页'],['phone','小手机'],['settings','设置']] as const
+const rootPages=[['circle','负一屏'],['home','主页'],['phone','小手机'],['settings','设置']] as const
 const settingsIcons:Record<SettingsSection,ComponentType<IconProps>>={
   '外观与主题':IconPalette,'聊天与消息':IconChat,'供应商与订阅':IconDatabase,'模型功能':IconGrid,'AI 用量账本':IconLedger,
   '世界书与 MCP':IconBook,'记忆管理':IconMemory,'工作流':IconCalendar,'应用锁':IconLock,
@@ -596,7 +596,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     return false
   } })
   useEffect(()=>pushBackHandler(()=>backState.current()),[])
-  const title = view === 'circle' ? '三人圈子' : view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? (livePhoneTitle||phoneApp?.title||'小手机') : view==='phone-call' ? '电话' : view==='memory-space' ? (memoryTab==='dream'?'夜梦回响':'记忆回廊') : view==='album' ? '私人相册' :
+  const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? (livePhoneTitle||phoneApp?.title||'小手机') : view==='phone-call' ? '电话' : view==='memory-space' ? (memoryTab==='dream'?'夜梦回响':'记忆回廊') : view==='album' ? '私人相册' :
     view === 'settings' ? (section==='供应商与订阅'&&props.vendorPageTitle?props.vendorPageTitle:section || '设置') :
     view === 'theme' ? '主题中心' : displayName(person) + '的资料'
   const currentSettingsTab=section&&settingTabs[section]
@@ -626,7 +626,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{chatAvatar}</button><span className="qj-top-title qj-chat-title-line"><strong>{title}</strong>{props.showAssistantEmotion&&<AssistantEmotionBadge key={person} assistantId={person}/>}</span></div>
         : view==='home'
           ? <div className="qj-home-heading"><h1>栖间</h1><time dateTime={clock.getFullYear()+'-'+String(clock.getMonth()+1).padStart(2,'0')+'-'+String(clock.getDate()).padStart(2,'0')}>{clock.toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'})} · {windowMoment(clock).label}</time></div>
-          : <div className="qj-top-title"><strong>{title}</strong></div>}
+          : view!=='circle'&&<div className="qj-top-title"><strong>{title}</strong></div>}
       {view==='chat'&&<button type="button" className="qj-icon qj-chat-phone" aria-label="打开小手机" title="小手机"
         onClick={()=>{stopSpeech();setSpeechStatus('');go('phone')}}><IconSmartphone size={18}/></button>}
       {nextChatAssistant&&(view==='chat'||view==='phone'||view==='phone-call'||view==='memory-space'||view==='album')&&
@@ -643,7 +643,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view==='chat'&&errorNotice&&<p className="qj-chat-error" role="alert">{errorNotice}</p>}
     </header>}
     <div className="theme-decoration-top" aria-hidden="true"/>
-    <main className={'qj-main'+(view==='chat'?' qj-chat-scroll assistant-theme-scope':'')+(rootSwipe?' qj-root-swipe':'')} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} onScroll={event => {
+    <main aria-label={view==='circle'?'负一屏':undefined} className={'qj-main'+(view==='chat'?' qj-chat-scroll assistant-theme-scope':'')+(rootSwipe?' qj-root-swipe':'')} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} onScroll={event => {
       if (view !== 'chat') return
       const main = event.currentTarget
       const previous=lastScroll.current
