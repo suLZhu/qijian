@@ -55,6 +55,7 @@ const LOCAL_TOOL_NAMES: Record<string, string> = {
   scheduled_task_create: '定时任务 · 创建',
   scheduled_task_manage: '定时任务 · 管理',
   conversation_search: '记忆 · 回顾更早的对话',
+  autonomous_app_unlock:'自主生活 · 解除临时应用锁',
   phone_files_list:'手机文件 · 列出文件',
   phone_file_read:'手机文件 · 读取',
   phone_file_create:'手机文件 · 新建',

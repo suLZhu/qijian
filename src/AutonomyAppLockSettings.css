@@ -1,0 +1,68 @@
+.autonomy-app-lock {
+  display: grid;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding-block: var(--space-3);
+  border-block-start: var(--border-width) var(--border-style) var(--divider-color);
+  color: var(--text-primary);
+}
+.autonomy-app-lock p {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: var(--ui-copy-line);
+}
+.autonomy-app-lock__requirements,
+.autonomy-app-lock__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.autonomy-app-lock__field {
+  display: grid;
+  gap: var(--space-1);
+}
+.autonomy-app-lock__field input,
+.autonomy-app-lock button {
+  min-block-size: var(--ui-control-height);
+  max-inline-size: 100%;
+  padding-inline: var(--space-2);
+  border: var(--border-width) var(--border-style) var(--border-color);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+}
+.autonomy-app-lock button:disabled {
+  color: var(--text-secondary);
+}
+.autonomy-app-lock__apps {
+  max-block-size: calc(var(--ui-row-height) * 5);
+  overflow: auto;
+}
+.autonomy-app-lock__row,
+.autonomy-app-lock__usage-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--ui-control-height);
+  overflow-wrap: anywhere;
+}
+.autonomy-app-lock__row input {
+  flex: 0 0 auto;
+}
+.autonomy-app-lock__usage-row {
+  justify-content: space-between;
+  border-block-end: var(--border-width) var(--border-style) var(--divider-color);
+}
+.autonomy-app-lock__usage-row > :last-child {
+  flex: 0 0 auto;
+}
+
+.autonomy-app-lock__all-usage > summary {
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+.autonomy-app-lock__all-usage > p {
+  margin-block-end: var(--space-1);
+}

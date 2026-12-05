@@ -1,0 +1,273 @@
+package com.sulzhu.aihome;
+
+import android.app.AppOpsManager;
+import android.app.KeyguardManager;
+import android.app.usage.UsageEvents;
+import android.app.usage.UsageStatsManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.os.PowerManager;
+import android.os.Process;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.telecom.TelecomManager;
+import java.util.Calendar;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/** Local opt-in rules. Foreground observations are ephemeral and contain no window contents. */
+final class AutonomousAppLock {
+    static final long MIN_FOREGROUND = 60_000L;
+    private static final long COOLDOWN = 30 * 60_000L;
+    private static final long DAY = 24 * 60 * 60_000L;
+    private static final String KEYS = "aihome.applock.autonomy";
+    private static String foreground = "", session = "";
+    private static long foregroundElapsed, foregroundWall;
+
+    private AutonomousAppLock() {}
+
+    static SharedPreferences prefs(Context c) { return c.getSharedPreferences(KEYS, Context.MODE_PRIVATE); }
+    static boolean enabled(Context c) { return prefs(c).getBoolean("enabled", false); }
+    static String assistant(Context c) { return prefs(c).getString("assistant", ""); }
+    static Set<String> packages(Context c) { return new HashSet<>(prefs(c).getStringSet("packages", Collections.emptySet())); }
+
+    private static int boot(Context c) {
+        try { return Settings.Global.getInt(c.getContentResolver(), Settings.Global.BOOT_COUNT, -1); }
+        catch (RuntimeException e) { return -1; }
+    }
+
+    static boolean interactive(Context c) {
+        PowerManager power = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
+        KeyguardManager keyguard = (KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
+        return power != null && power.isInteractive() && keyguard != null && !keyguard.isKeyguardLocked();
+    }
+
+    static boolean usageAccess(Context c) {
+        try {
+            AppOpsManager ops = (AppOpsManager) c.getSystemService(Context.APP_OPS_SERVICE);
+            return ops != null && ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), c.getPackageName()) == AppOpsManager.MODE_ALLOWED;
+        } catch (RuntimeException e) { return false; }
+    }
+
+    static boolean allowed(Context c, String pkg) {
+        if (pkg == null || pkg.isEmpty() || c.getPackageName().equals(pkg) || AppLockStore.excluded(c).contains(pkg)) return false;
+        try {
+            PackageManager pm = c.getPackageManager();
+            ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+            if ((ai.flags & (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
+                || pm.getLaunchIntentForPackage(pkg) == null) return false;
+            Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+            for (ResolveInfo item : pm.queryIntentActivities(home, 0)) {
+                if (item.activityInfo != null && pkg.equals(item.activityInfo.packageName)) return false;
+            }
+            return pm.resolveActivity(home.setPackage(pkg), 0) == null && !isDialer(c, pkg);
+        } catch (Exception e) { return false; }
+    }
+
+    private static boolean isDialer(Context c, String pkg) {
+        TelecomManager telecom = (TelecomManager) c.getSystemService(Context.TELECOM_SERVICE);
+        if (telecom == null || pkg.equals(telecom.getDefaultDialerPackage())) return true;
+        return c.getPackageManager().resolveActivity(new Intent(Intent.ACTION_DIAL).setPackage(pkg), 0) != null;
+    }
+
+    static String label(Context c, String pkg) {
+        try {
+            PackageManager pm = c.getPackageManager();
+            return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
+        } catch (Exception e) { return pkg; }
+    }
+
+    static synchronized boolean configure(Context c, String owner, Set<String> selected, boolean on) {
+        if (enabled(c) && !assistant(c).equals(owner)) return false;
+        if (on) {
+            if (owner == null || owner.trim().isEmpty() || owner.length() > 128 || selected.isEmpty() || selected.size() > 64
+                || !AppLockStore.hasPin(c) || !AppLockStore.accessibilityEnabled(c) || !usageAccess(c) || boot(c) < 0) return false;
+            for (String pkg : selected) if (!allowed(c, pkg)) return false;
+        }
+        boolean same = on == enabled(c) && (!on || (assistant(c).equals(owner) && packages(c).equals(selected)));
+        if (same) return true;
+        String active = lockedPackage(c);
+        SharedPreferences.Editor edit = prefs(c).edit().putBoolean("enabled", on)
+            .putString("assistant", on ? owner : "").putStringSet("packages", on ? selected : Collections.emptySet());
+        if (!on || !assistant(c).equals(owner) || !selected.contains(active)) {
+            unbindLock(edit);
+            if (!active.isEmpty()) setCooldown(c, edit, active);
+        }
+        edit.apply();
+        clearObservation();
+        return true;
+    }
+
+    static synchronized void clearObservation() {
+        foreground = "";
+        session = "";
+        foregroundElapsed = 0L;
+        foregroundWall = 0L;
+    }
+
+    static synchronized void observe(Context c, String pkg) {
+        if (!interactive(c) || !enabled(c) || !packages(c).contains(pkg)) {
+            clearObservation();
+            return;
+        }
+        if (pkg.equals(foreground)) return;
+        foreground = pkg;
+        foregroundElapsed = SystemClock.elapsedRealtime();
+        foregroundWall = System.currentTimeMillis();
+        session = UUID.randomUUID().toString();
+    }
+
+    static synchronized String observedPackage() { return foreground; }
+    static synchronized String session() { return session; }
+    static synchronized long foregroundSince() { return foregroundWall; }
+
+    static synchronized long remaining(Context c, String pkg) {
+        if (pkg == null || pkg.isEmpty() || !enabled(c) || !AppLockStore.hasPin(c)
+            || !AppLockStore.accessibilityEnabled(c) || AppLockStore.excluded(c).contains(pkg)) return 0L;
+        SharedPreferences p = prefs(c);
+        int currentBoot = boot(c);
+        if (!pkg.equals(p.getString("lockedPkg", "")) || currentBoot < 0 || p.getInt("lockBoot", -1) != currentBoot) return 0L;
+        long left = p.getLong("lockEnd", 0L) - SystemClock.elapsedRealtime();
+        return left > 0L && left <= 30 * 60_000L ? left : 0L;
+    }
+
+    static synchronized String lockedPackage(Context c) {
+        String pkg = prefs(c).getString("lockedPkg", "");
+        return remaining(c, pkg) > 0L ? pkg : "";
+    }
+
+    static long lockedUntil(Context c, String pkg) {
+        long left = remaining(c, pkg);
+        return left > 0L ? System.currentTimeMillis() + left : 0L;
+    }
+
+    static synchronized boolean eligible(Context c, String pkg) {
+        if (pkg == null || pkg.isEmpty() || !pkg.equals(foreground) || session.isEmpty()
+            || SystemClock.elapsedRealtime() - foregroundElapsed < MIN_FOREGROUND || !enabled(c)
+            || !AppLockStore.hasPin(c) || !AppLockStore.accessibilityEnabled(c) || !usageAccess(c) || !interactive(c)
+            || !packages(c).contains(pkg) || !allowed(c, pkg) || !lockedPackage(c).isEmpty()
+            || AppLockStore.unlockedUntil(c, pkg) > System.currentTimeMillis()) return false;
+        return !cooling(c, pkg);
+    }
+
+    static synchronized boolean apply(Context c, String owner, String pkg, String token, int minutes) {
+        if ((minutes != 10 && minutes != 20 && minutes != 30) || !assistant(c).equals(owner)
+            || !session.equals(token) || !eligible(c, pkg)) return false;
+        int currentBoot = boot(c);
+        if (currentBoot < 0) return false;
+        long end = SystemClock.elapsedRealtime() + minutes * 60_000L;
+        SharedPreferences.Editor edit = prefs(c).edit().putString("lockedPkg", pkg)
+            .putLong("lockEnd", end).putInt("lockBoot", currentBoot);
+        edit.putLong("cooldown." + pkg, end + COOLDOWN).putInt("coolBoot." + pkg, currentBoot).apply();
+        clearObservation();
+        return true;
+    }
+
+    static synchronized boolean release(Context c, String owner, String pkg) {
+        return owner != null && owner.equals(assistant(c)) && releaseAfterPin(c, pkg);
+    }
+
+    /** Called only after native PIN verification or a matched owner release. */
+    static synchronized boolean releaseAfterPin(Context c, String pkg) {
+        if (remaining(c, pkg) <= 0L) return false;
+        SharedPreferences.Editor edit = prefs(c).edit();
+        unbindLock(edit);
+        setCooldown(c, edit, pkg);
+        edit.apply();
+        clearObservation();
+        return true;
+    }
+
+    private static void unbindLock(SharedPreferences.Editor edit) { edit.remove("lockedPkg").remove("lockEnd").remove("lockBoot"); }
+
+    private static void setCooldown(Context c, SharedPreferences.Editor edit, String pkg) {
+        edit.putInt("coolBoot." + pkg, boot(c)).putLong("cooldown." + pkg, SystemClock.elapsedRealtime() + COOLDOWN);
+    }
+
+    private static boolean cooling(Context c, String pkg) {
+        SharedPreferences p = prefs(c);
+        int currentBoot = boot(c);
+        return currentBoot < 0 || (currentBoot == p.getInt("coolBoot." + pkg, -1)
+            && SystemClock.elapsedRealtime() < p.getLong("cooldown." + pkg, 0L));
+    }
+
+    /** Daily launcher-app foreground time. Raw system events never leave this method. */
+    static Map<String, Long> todayUsage(Context c, Set<String> wanted) {
+        Map<String, Long> totals = new HashMap<>();
+        if (wanted.isEmpty() || !usageAccess(c)) return totals;
+        for (String pkg : wanted) totals.put(pkg, 0L);
+        try {
+            UsageStatsManager manager = (UsageStatsManager) c.getSystemService(Context.USAGE_STATS_SERVICE);
+            if (manager == null) return Collections.emptyMap();
+            Calendar date = Calendar.getInstance();
+            date.set(Calendar.HOUR_OF_DAY, 0);
+            date.set(Calendar.MINUTE, 0);
+            date.set(Calendar.SECOND, 0);
+            date.set(Calendar.MILLISECOND, 0);
+            long midnight = date.getTimeInMillis(), now = System.currentTimeMillis();
+            UsageEvents history = manager.queryEvents(midnight - DAY, now);
+            if (history == null) return Collections.emptyMap();
+            // Multiple activities of one package may overlap. Merge their intervals by instance/class, then count once.
+            Map<String, Set<String>> open = new HashMap<>();
+            Map<String, Long> started = new HashMap<>();
+            UsageEvents.Event event = new UsageEvents.Event();
+            boolean screenOn = true, keyguardShown = false;
+            while (history.hasNextEvent()) {
+                history.getNextEvent(event);
+                String pkg = event.getPackageName();
+                int type = event.getEventType();
+                long timestamp = event.getTimeStamp();
+                if (type == UsageEvents.Event.DEVICE_SHUTDOWN || type == UsageEvents.Event.DEVICE_STARTUP) {
+                    if (type == UsageEvents.Event.DEVICE_SHUTDOWN) {
+                        for (Map.Entry<String, Long> e : started.entrySet()) add(totals, e.getKey(), e.getValue(), timestamp, midnight);
+                    }
+                    open.clear();
+                    started.clear();
+                    continue;
+                }
+                if (type == UsageEvents.Event.SCREEN_NON_INTERACTIVE || type == UsageEvents.Event.SCREEN_INTERACTIVE
+                    || type == UsageEvents.Event.KEYGUARD_SHOWN || type == UsageEvents.Event.KEYGUARD_HIDDEN) {
+                    if (type == UsageEvents.Event.SCREEN_NON_INTERACTIVE) screenOn = false;
+                    if (type == UsageEvents.Event.SCREEN_INTERACTIVE) screenOn = true;
+                    if (type == UsageEvents.Event.KEYGUARD_SHOWN) keyguardShown = true;
+                    if (type == UsageEvents.Event.KEYGUARD_HIDDEN) keyguardShown = false;
+                    if (!screenOn || keyguardShown) {
+                        for (Map.Entry<String, Long> e : started.entrySet()) add(totals, e.getKey(), e.getValue(), timestamp, midnight);
+                        started.clear();
+                    } else {
+                        for (Map.Entry<String, Set<String>> e : open.entrySet()) {
+                            if (!e.getValue().isEmpty()) started.putIfAbsent(e.getKey(), timestamp);
+                        }
+                    }
+                    continue;
+                }
+                if (!wanted.contains(pkg)) continue;
+                if (type != UsageEvents.Event.ACTIVITY_RESUMED && type != UsageEvents.Event.ACTIVITY_PAUSED
+                    && type != UsageEvents.Event.ACTIVITY_STOPPED) continue;
+                String activity = event.getClassName() == null ? "" : event.getClassName();
+                Set<String> entries = open.computeIfAbsent(pkg, ignored -> new HashSet<>());
+                if (type == UsageEvents.Event.ACTIVITY_RESUMED) {
+                    if (entries.isEmpty() && screenOn && !keyguardShown) started.put(pkg, timestamp);
+                    entries.add(activity);
+                } else if (entries.remove(activity) && entries.isEmpty()) {
+                    Long begin = started.remove(pkg);
+                    if (begin != null) add(totals, pkg, begin, timestamp, midnight);
+                }
+            }
+            for (Map.Entry<String, Long> e : started.entrySet()) add(totals, e.getKey(), e.getValue(), now, midnight);
+            return totals;
+        } catch (Exception e) { return Collections.emptyMap(); }
+    }
+
+    private static void add(Map<String, Long> totals, String pkg, long start, long end, long midnight) {
+        totals.put(pkg, totals.getOrDefault(pkg, 0L) + Math.max(0L, end - Math.max(start, midnight)));
+    }
+}

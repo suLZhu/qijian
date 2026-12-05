@@ -289,7 +289,7 @@ test('自主生活和合并后的工作流均接入真实组件', () => {
   assert.match(read('src/AndroidSystemSettings.tsx'), /<summary>应用锁<IconChevronRight/)
   assert.match(read('src/AndroidSystemSettings.tsx'), /<AppLockSettings\/>/)
   assert.match(layout, /settingTabs\[section\]/)
-  assert.match(app, /if\(section==='自主生活'\) return <ProactivePanel/)
+  assert.match(app, /if\(section==='自主生活'\) return <div[^]*?<AutonomyAppLockSettings[^]*?<ProactivePanel/)
   assert.match(sections, /\['工作流','定时任务、主动消息与自主生活'\]/)
   assert.match(app, /renderWorkflow=\{\(scope,defaultAssistant,requestNew\)=><WorkflowPanel/)
   assert.match(app, /<LegacyWorkflowPanel/)

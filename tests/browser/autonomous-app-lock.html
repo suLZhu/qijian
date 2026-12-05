@@ -1,0 +1,108 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {Capacitor} from '@capacitor/core'
+import {createRoot} from 'react-dom/client'
+const q=s=>document.querySelector(s),owner='assistant-yanweixi',pkg='com.example.demo'
+const endpoint=location.origin+'/autolock-fixture/v1'
+const root=createRoot(q('#app')),original=window.fetch,native={headers:Capacitor.PluginHeaders,send:Capacitor.nativePromise,platform:Capacitor.getPlatform}
+async function until(read,description){for(let i=0;i<180;i++){const value=read();if(value)return value;await new Promise(resolve=>setTimeout(resolve,40))}throw Error(description)}
+const exact=(s,t)=>[...document.querySelectorAll(s)].find(e=>e.textContent.trim()===t)
+function check(ok,why){if(!ok)throw Error(why)}
+const sse=delta=>new Response('data: '+JSON.stringify({choices:[{delta}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}})
+const state={enabled:false,assistantId:'',pkg,packages:[],label:'待锁定示例',session:'foreground-a',eligible:false,
+  foregroundSince:Date.now()-2*60000,lockedUntil:0,lockedPkg:'',hasPin:true,accessibility:true,usageAccess:true}
+const apps=[{pkg,label:'待锁定示例',locked:false},{pkg:'com.example.ignored',label:'未选示例',locked:false}]
+let seenContext=[],applied=[],released=[],toolResult,errors=[]
+try{
+ const observer=new MutationObserver(()=>{for(const n of document.querySelectorAll('[role=alert]'))if(!errors.includes(n.textContent))errors.push(n.textContent)})
+ observer.observe(document.body,{childList:true,subtree:true,characterData:true})
+ const vendor={id:'autolock-vendor',name:'测试供应商',endpoint,apiProtocol:'openai',keys:[{id:'unused-fixture',value:'local-test-key'}],models:[{id:'fixture',selected:true}]}
+ for(const [key,value] of Object.entries({'ai-home.vendors':[vendor],
+  'ai-home.modelProfiles':[{id:'autolock-fixture',name:'模拟',vendorId:vendor.id,endpoint,model:'fixture'}],
+  'ai-home.defaultModel':'autolock-fixture','ai-home.chatDisplay':{toolsEnabled:true,timeEnabled:false},
+  'ai-home.conversations':{[owner]:[{id:'fixture-chat',title:'验收',messages:[{id:'old-user',role:'user',content:'不要把这段聊天发送给判断模型',at:new Date(Date.now()-125*60000).toISOString()}]}]},
+  'ai-home.activeConversationIds':{[owner]:'fixture-chat'},
+ }))localStorage.setItem(key,JSON.stringify(value))
+ Capacitor.PluginHeaders=[{name:'QijianAutonomousLock',methods:['status','configure','apply','release','openUsageSettings'].map(name=>({name,rtype:'promise'}))}]
+ Capacitor.nativePromise=async(plugin,method,payload)=>{
+   if(plugin!=='QijianAutonomousLock')throw Error('意外的原生插件 '+plugin)
+   if(method==='status')return {...state,...(payload.includeUsage?{allowedPackages:apps.map(a=>a.pkg),usage:apps.map(a=>({pkg:a.pkg,label:a.label,usedMs:120000}))}:{})}
+   if(method==='configure'){
+     Object.assign(state,{enabled:payload.enabled,assistantId:payload.assistantId,packages:payload.packages});return {ok:true}
+   }
+   if(method==='apply'){
+     applied.push(payload)
+     Object.assign(state,{lockedPkg:payload.pkg,lockedUntil:Date.now()+payload.minutes*60000,eligible:false})
+     return {ok:true}
+   }
+   if(method==='release'){
+     released.push(payload)
+     Object.assign(state,{lockedPkg:'',lockedUntil:0,eligible:false})
+     return {ok:true}
+   }
+   return {ok:true}
+ }
+ window.AiHomeSystem={status:()=>({sdk:34}),appLockStatus:()=>JSON.stringify({hasPin:true,accessibility:true}),
+   appLockApps:()=>JSON.stringify(apps), modelHttp(id,policy,method,url,headers,body){
+     void (async()=>{
+       const event=payload=>globalThis.__aihomeHttpStream(id,JSON.stringify(payload))
+       try{
+         const response=await window.fetch(url,{method,headers:JSON.parse(headers),body})
+         event({type:'start',status:response.status,headers:Object.fromEntries(response.headers)})
+         event({type:'chunk',bytes:btoa(String.fromCharCode(...new Uint8Array(await response.arrayBuffer())))})
+         event({type:'done'})
+       }catch(err){event({type:'error',message:String(err)})}
+     })()
+   }}
+ Capacitor.getPlatform=()=> 'android'
+ window.fetch=async(url,init)=>{
+   if(!String(url).startsWith(endpoint+'/'))return original(url,init)
+   const body=JSON.parse(init.body)
+   if(!body.stream){
+     if(body.messages[0].content.includes('只根据提供的状态决定')){
+       seenContext.push(JSON.parse(body.messages.at(-1).content))
+       return Response.json({choices:[{message:{content:'{"action":"lock","minutes":20,"message":"来歇一会儿。"}'}}]})
+     }
+     return Response.json({choices:[{message:{content:'{}'}}]})
+   }
+   const last=body.messages.at(-1)
+   if(last.role==='tool'){toolResult=JSON.parse(last.content);return sse({content:'已解开。'})}
+   check(body.tools?.some(item=>item.function.name==='autonomous_app_unlock'),'真实聊天没有给所选助手提供解锁工具')
+   return sse({tool_calls:[{index:0,id:'autolock-release',type:'function',
+      function:{name:'autonomous_app_unlock',arguments:'{}'}}]})
+ }
+ const {default:App}=await import('/src/App.tsx')
+ root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-bottom [data-destination="settings"]'),'没有设置入口')).click()
+ ;(await until(()=>q('[data-settings-entry="工作流"]'),'没有工作流入口')).click()
+ ;(await until(()=>exact('[role=tab]','自主生活'),'没有自主生活标签')).click()
+ ;(await until(()=>exact('button','查看已有设置'),'没有自主生活设置')).click()
+ const panel=await until(()=>q('.autonomy-app-lock'),'没有自主锁配置')
+ check(!state.enabled,'未确认就开启了规则')
+ const selected=await until(()=>[...panel.querySelectorAll('label')].find(row=>row.textContent.includes('待锁定示例'))?.querySelector('input[type=checkbox]'),'未加载手机可选应用')
+ selected.click()
+ ;(await until(()=>exact('button','同意并开启'),'没有开启按钮')).click()
+ await until(()=>state.enabled,'未保存用户选择')
+ check(state.assistantId===owner&&state.packages.join()===pkg,'授权名单加入了未选择的应用')
+ state.pkg='com.example.ignored';state.eligible=true;window.dispatchEvent(new Event('qijian:autonomous-lock-observe'))
+ await new Promise(r=>setTimeout(r,120))
+ check(seenContext.length===0,'未勾选的应用进入了模型判断')
+ state.pkg=pkg;window.dispatchEvent(new Event('qijian:autonomous-lock-observe'))
+ await until(()=>applied.length===1,'没有从自主生活执行临时锁')
+ check(applied[0].assistantId===owner&&applied[0].pkg===pkg&&applied[0].minutes===20&&applied[0].session===state.session,'临时锁范围或时长不正确')
+ check(seenContext.length===1&&seenContext[0].app==='待锁定示例'&&Object.keys(seenContext[0]).sort().join()==='app,foregroundMinutes,idleMinutes','模型收到了名单或其它私人内容')
+ window.dispatchEvent(new Event('qijian:autonomous-lock-observe'))
+ ;(await until(()=>q('.qj-bottom [data-destination="home"]'),'不能回到首页')).click()
+ ;(await until(()=>q('.qj-home-chat-entry'),'没有聊天窗口')).click()
+ const compose=await until(()=>q('.qj-compose-input'),'没有聊天输入框')
+ Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(compose,'能不能帮我解锁')
+ compose.dispatchEvent(new Event('input',{bubbles:true}))
+ ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'不能发送')).click()
+ await until(()=>toolResult?.ok&&released.length===1,'助手没有解除自己创建的锁')
+ check(released[0].pkg===pkg&&released[0].assistantId===owner&&applied.length===1,'助手解锁越界或者有重复锁定')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)+' / '+JSON.stringify({seenContext,applied,released,errors})}
+finally{window.fetch=original;Capacitor.PluginHeaders=native.headers;Capacitor.nativePromise=native.send;Capacitor.getPlatform=native.platform;delete window.AiHomeSystem;root.unmount()}
+</script></body></html>

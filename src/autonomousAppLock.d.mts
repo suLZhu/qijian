@@ -1,0 +1,27 @@
+export type AutonomousLockMinutes = 10|20|30
+export type AutonomousLockStatus = {
+  enabled:boolean;assistantId:string;pkg:string;packages:string[];eligible:boolean;session:string;
+  foregroundSince:number;lockedUntil:number;lockedPkg?:string;label?:string;hasPin:boolean;accessibility:boolean;
+  usageAccess:boolean;allowedPackages?:string[];usage?:Array<{pkg:string;label:string;usedMs:number}>;installed?:boolean
+}
+export const AUTONOMOUS_LOCK_OPTIONS: readonly AutonomousLockMinutes[]
+export const AUTONOMOUS_LOCK_IDLE_MS:number
+export const AUTONOMOUS_LOCK_MIN_FOREGROUND_MS:number
+export function autonomousAppLockAvailable():boolean
+export function readAutonomousAppLock(includeUsage?:boolean):Promise<AutonomousLockStatus|null>
+export function configureAutonomousAppLock(assistantId:string, packages:readonly string[], enabled:boolean):Promise<boolean>
+export function openAutonomousUsageSettings():Promise<boolean>
+export function applyAutonomousAppLock(args:{assistantId:string;pkg:string;session:string;minutes:AutonomousLockMinutes}):Promise<boolean>
+export function releaseAutonomousAppLock(assistantId:string,expectedPackage:string):Promise<boolean>
+export function requestsAutonomousUnlock(text:string):boolean
+export function autonomousLockContext(state:AutonomousLockStatus|null,lastUserAt:number,now?:number):null|{
+  assistantId:string;pkg:string;session:string;lastUserAt:number;appLabel:string;idleMinutes:number;foregroundMinutes:number
+}
+export type AutonomousDecision = {action:'ignore'}|{action:'remind';message:string}|{action:'lock';minutes:AutonomousLockMinutes;message:string}
+export function parseAutonomousDecision(content:unknown):AutonomousDecision|null
+export function createAutonomousLockRuntime(options:{
+  readState?:()=>Promise<AutonomousLockStatus|null>;lastUserAt:(assistantId:string)=>number;
+  requestDecision:(assistantId:string,context:{app:string;idleMinutes:number;foregroundMinutes:number},signal:AbortSignal)=>Promise<unknown>;
+  apply?:typeof applyAutonomousAppLock;publish?:(assistantId:string,decision:Exclude<AutonomousDecision,{action:'ignore'}>)=>void|Promise<void>;
+  clock?:()=>number;storage?:()=>Storage|undefined;
+}):{tick:()=>Promise<void>;stop:()=>void}
