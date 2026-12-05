@@ -52,48 +52,32 @@ body.base-ui .qj-preview[data-default-flower]>.qj-main :is(.qj-settings-page,.qj
   body.base-ui .qj-preview[data-default-flower]>.qj-topbar::after{visibility:hidden}
 }
 
-/* Default icons look pressed into the sheet, without changing their hit area
-   or silhouette. Imported/assistant themes and forced-contrast modes keep
-   the plain, high-contrast renderer. */
-@media (forced-colors:none) and (prefers-contrast:no-preference){
-  body.base-ui :is([data-default-flower],.qj-paper-overlay) .ui-icon-default{
-    position:relative;
-    --qj-icon-outer-mask:none;
-    --qj-icon-surface:transparent;
-    --qj-relief-mask:var(--qj-flower-icon,var(--qj-icon-silhouette));
-    --qj-relief-edge:color-mix(in srgb,var(--theme-icon-color,currentColor) 78%,var(--text-secondary));
-    --qj-relief-light:color-mix(in srgb,var(--bg-surface) 25%,white);
-    --qj-relief-ink:var(--qj-relief-edge);
-    --qj-relief-shift:.55px;
+/* The painted mask is always visible. Modern engines may add ink shading,
+   but no enhancement ever hides the real glyph or makes its paint transparent. */
+@supports (color:color-mix(in srgb,black,white)){
+  @media (forced-colors:none) and (prefers-contrast:no-preference){
+    body.base-ui :is([data-default-flower],.qj-paper-overlay) .ui-icon-default{
+      --qj-relief-base:var(--theme-icon-color,currentColor);
+      --qj-relief-edge:color-mix(in srgb,var(--qj-relief-base) 72%,var(--text-secondary));
+      background-image:linear-gradient(155deg,var(--qj-relief-edge),var(--qj-relief-base));
+    }
+    body.base-ui [data-default-flower] .phone-app-icon .ui-icon-default{
+      --qj-relief-edge:color-mix(in srgb,var(--text-primary) 48%,var(--border-color));
+      --qj-relief-base:color-mix(in srgb,var(--text-primary) 73%,var(--border-color));
+    }
+    body.base-ui [data-default-flower] .phone-app-icon [data-icon=book]{
+      background-image:radial-gradient(ellipse 10% 14% at 67% 84%,var(--qj-icon-blush) 70%,var(--qj-relief-base) 100%);
+    }
+    body.base-ui [data-default-flower] .phone-app-icon [data-icon=moon]{
+      background-image:radial-gradient(circle closest-side at 70% 28%,var(--qj-icon-straw) 57%,var(--qj-relief-base) 70%);
+    }
+    body.base-ui [data-default-flower] .phone-app-icon [data-icon=photo]{
+      background-image:radial-gradient(ellipse 31% 14% at 43% 67%,var(--qj-icon-sage) 70%,var(--qj-relief-base) 100%);
+    }
   }
-  body.base-ui :is([data-default-flower],.qj-paper-overlay) .ui-icon-default::before,
-  body.base-ui :is([data-default-flower],.qj-paper-overlay) .ui-icon-default::after{
-    content:"";
-    position:absolute;
-    inset:0;
-    pointer-events:none;
-    mask:var(--qj-relief-mask) center/contain no-repeat;
-  }
-  body.base-ui :is([data-default-flower],.qj-paper-overlay) .ui-icon-default::before{
-    background:var(--qj-relief-light);
-    transform:translate(calc(-1 * var(--qj-relief-shift)),var(--qj-relief-shift));
-  }
-  body.base-ui :is([data-default-flower],.qj-paper-overlay) .ui-icon-default::after{
-    background:var(--qj-relief-ink);
-  }
-  body.base-ui [data-default-flower] .phone-app-icon .ui-icon-default{
-    --qj-relief-edge:color-mix(in srgb,var(--text-primary) 46%,var(--border-color));
-    --qj-relief-shift:.8px;
-  }
-  body.base-ui [data-default-flower] .phone-app-icon [data-icon=book]{
-    --qj-relief-ink:radial-gradient(ellipse 10% 14% at 67% 84%,var(--qj-icon-blush) 70%,var(--qj-relief-edge) 100%);
-  }
-  body.base-ui [data-default-flower] .phone-app-icon [data-icon=moon]{
-    --qj-relief-ink:radial-gradient(circle closest-side at 70% 28%,var(--qj-icon-straw) 57%,var(--qj-relief-edge) 70%);
-  }
-  body.base-ui [data-default-flower] .phone-app-icon [data-icon=photo]{
-    --qj-relief-ink:radial-gradient(ellipse 31% 14% at 43% 67%,var(--qj-icon-sage) 70%,var(--qj-relief-edge) 100%);
-  }
+}
+@media (forced-colors:active){
+  .ui-icon-default{forced-color-adjust:none;background-color:CanvasText !important;background-image:none}
 }
 
 /* A few entry glyphs are drawn specifically for 花笺; the rest keep their

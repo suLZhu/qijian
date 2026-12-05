@@ -4,7 +4,7 @@
 <script type="module">
 import React from 'react'
 import {createRoot} from 'react-dom/client'
-import {IconBook,IconBack,IconSend,IconTrash} from '/src/icons.tsx'
+import {AssistantIconsContext,IconBook,IconBack,IconSend,IconTrash,IconCircleChat,IconMoments} from '/src/icons.tsx'
 import {applyPackVars,normalizeThemePack} from '/src/themePack.mjs'
 import {DEFAULT_THEME,themeStyle} from '/src/theme.ts'
 import '/src/FlowerNotes.css'
@@ -12,31 +12,38 @@ const root=createRoot(document.getElementById('app'))
 const h=React.createElement
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 const flush=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
-const draw=(flower=true)=>root.render(h('div',{className:'qj-preview','data-default-flower':flower?'peony':undefined,style:{...themeStyle(DEFAULT_THEME),'--border-color':'#dfd3c5','--bg-surface':'#faf7f1'}},
+const draw=(flower=true,assistant)=>root.render(h(AssistantIconsContext.Provider,{value:assistant},h('div',{className:'qj-preview','data-default-flower':flower?'peony':undefined,style:{...themeStyle(DEFAULT_THEME),'--border-color':'#dfd3c5','--bg-surface':'#faf7f1'}},
   h('button',{className:'phone-app-icon','aria-label':'记忆回廊'},h(IconBook,{size:24})),
   h('button',{'aria-label':'返回'},h(IconBack,{size:16})),
   h('button',{'aria-label':'发送'},h(IconSend)),
-  h('button',{'aria-label':'删除',style:{color:'#a33532'}},h(IconTrash))
-))
+  h('button',{'aria-label':'删除',style:{color:'#a33532'}},h(IconTrash)),
+  h('button',{'aria-label':'三人群聊'},h(IconCircleChat)),h('button',{'aria-label':'朋友圈'},h(IconMoments))
+)))
 const get=name=>document.querySelector('[aria-label="'+name+'"] .ui-icon-image')
 const outer=name=>getComputedStyle(get(name))
-const face=name=>getComputedStyle(get(name),'::after')
 try{
   document.body.classList.add('base-ui');draw();await flush()
-  check(face('记忆回廊').maskImage.includes('/flower-notes/book.svg'),'花笺记忆图标未换成压纹')
-  check(face('记忆回廊').backgroundImage.includes('radial-gradient'),'花笺书签缺少淡彩')
-  for(const [name,asset] of [['返回','back'],['发送','send'],['删除','trash']]){
-    check(outer(name).maskImage==='none'&&face(name).maskImage.includes('/'+asset+'.png'),name+'未走公共压纹')
-    check(getComputedStyle(get(name),'::before').content!=='none',name+'缺少压印高光')
+  check(outer('记忆回廊').maskImage.includes('/flower-notes/book.svg'),'花笺记忆图案未生效')
+  check(outer('记忆回廊').backgroundImage.includes('radial-gradient'),'花笺书签缺少淡彩')
+  for(const [name,asset] of [['返回','back.png'],['发送','send.png'],['删除','trash.png'],['三人群聊','circle-chat.png'],['朋友圈','moments.png']]){
+    check(outer(name).maskImage.includes('/'+asset),name+'主图层的遮罩丢失')
+    check(outer(name).backgroundColor!=='rgba(0, 0, 0, 0)',name+'主图层没有底色，旧 WebView 可能变空白')
   }
   check(get('返回').getBoundingClientRect().width===16,'图标尺寸改变')
   draw(false);await flush()
-  check(face('返回').content==='none'&&outer('返回').maskImage.includes('/back.png'),'助手自定义页面被默认压纹覆盖')
+  check(outer('返回').backgroundImage==='none'&&outer('返回').maskImage.includes('/back.png'),'助手自定义页面被默认图标配色覆盖')
   document.body.classList.remove('base-ui')
-  applyPackVars(normalizeThemePack({name:'回归',tokens:{icon:'#123456'},icons:{world:'📚'}}))
+  applyPackVars(normalizeThemePack({name:'图标测试',tokens:{icon:'#123456'},icons:{world:'📚','circle-chat':'💬',moments:'data:image/png;base64,broken'}}))
   draw();await flush()
-  check(get('记忆回廊').textContent==='📚'&&face('记忆回廊').content==='none','导入包图标被压纹覆盖')
+  check(get('记忆回廊').textContent==='📚'&&get('三人群聊').textContent==='💬','导入包图标被默认图标覆盖')
   check(outer('发送').backgroundColor==='rgb(18, 52, 86)'&&outer('发送').maskImage.includes('/send.png'),'导入包的默认图标颜色被覆盖')
+  const start=performance.now()
+  while(!get('朋友圈').dataset.icon&&performance.now()-start<3000)await flush()
+  check(outer('朋友圈').maskImage.includes('/moments.png'),'损坏的自定义图片未回退')
+  draw(false,{'circle-chat':'🗨️'});await flush()
+  check(get('三人群聊').textContent==='🗨️','助手主题未覆盖全局图标')
+  draw();applyPackVars(null);document.body.classList.add('base-ui');await flush()
+  check(outer('三人群聊').maskImage.includes('/circle-chat.png'),'恢复主题没有切回默认图标')
   document.getElementById('result').textContent='PASS'
 }catch(e){document.getElementById('result').textContent='FAIL '+e.stack}
 finally{root.unmount();applyPackVars(null)}

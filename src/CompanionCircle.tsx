@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
-import {IconBack,IconCalendar,IconChat,IconChevronRight,IconGamepad,IconLock,IconMore,IconPlus,IconSend,IconTrash} from './icons'
+import {IconBack,IconCalendar,IconCircleChat,IconMoments,IconChevronRight,IconGamepad,IconLock,IconMore,IconPlus,IconSend,IconTrash} from './icons'
 import {PaperPanel} from './WindowHome'
 import {confirmDialog} from './uiDialog'
 import {assetUrl} from './apiBase.mjs'
@@ -65,6 +65,20 @@ function Face({member}:{member:Member}){
   return <span className="qj-circle-face" aria-hidden="true">{member.avatar?<img src={assetUrl(member.avatar)} alt=""/>:Array.from(member.name)[0]||'·'}</span>
 }
 
+function MiniCalendar({todos,onOpen}:{todos:Todo[];onOpen:()=>void}){
+  const now=new Date()
+  const today=circleDay(now)
+  const openDays=new Set(todos.filter(row=>!row.done).map(row=>row.day))
+  return <button type="button" className="qj-circle-mini-calendar" aria-label="放大小日历" aria-haspopup="dialog" onClick={onOpen}>
+    <span className="qj-circle-mini-title"><b>{now.getMonth()+1}月</b><IconCalendar size={15}/></span>
+    <span className="qj-circle-mini-grid" aria-hidden="true">
+      {Array.from('一二三四五六日').map(day=><small key={day}>{day}</small>)}
+      {circleMonthDays(circleMonth(now)).map((day,i)=><span key={day||i} data-today={day===today||undefined}
+        data-todo={day&&openDays.has(day)||undefined}>{day?Number(day.slice(-2)):''}</span>)}
+    </span>
+  </button>
+}
+
 function CircleCalendar({todos,save}:{todos:Todo[];save:(change:(old:Todo[])=>Todo[])=>boolean}){
   const today=circleDay()
   const [month,setMonth]=useState(()=>circleMonth(new Date()))
@@ -118,7 +132,7 @@ export function CompanionCircle({assistants,userAvatar,reply}:{assistants:Member
   const [posts,savePosts]=useRows<Post>(POSTS,isPost,setError)
   const [todos,saveTodos]=useRows<Todo>(TODOS,isTodo,setError)
   const [history,saveHistory]=useRows<CircleMessage>(CHAT+'.'+JSON.stringify(assistants.slice(0,2).map(member=>member.id).sort()),isMessage,setGroupError)
-  const [panel,setPanel]=useState<'post'|'games'|'chat'|'photo'|null>(null)
+  const [panel,setPanel]=useState<'calendar'|'moments'|'post'|'games'|'chat'|'photo'|null>(null)
   const [text,setText]=useState('')
   const [audience,setAudience]=useState('')
   const [photo,setPhoto]=useState('')
@@ -148,7 +162,7 @@ export function CompanionCircle({assistants,userAvatar,reply}:{assistants:Member
     const value=text.trim()
     if((!value&&!photo)||(audience&&!assistants.some(assistant=>assistant.id===audience)))return
     if(!savePosts(old=>[{id:id(),at:iso(),text:value,audience:audience||null,...(photo?{photo}:{})},...old]))return
-    setText('');setAudience('');setPhoto('');hide()
+    setText('');setAudience('');setPhoto('');setError('');setPanel('moments')
   }
   async function sendGroup(){
     if(request.current||!reply||!groupDraft.trim())return
@@ -180,13 +194,21 @@ export function CompanionCircle({assistants,userAvatar,reply}:{assistants:Member
     }
   }
   return <section className="qj-page qj-circle">
-    <CircleCalendar todos={todos} save={saveTodos}/>
-    <button type="button" className="qj-circle-group qj-panel" onClick={()=>{stick.current=true;setGroupError('');setPanel('chat')}}>
-      <span className="qj-circle-actions"><IconChat size={18}/><strong>三人群聊</strong></span>
-      <span className="qj-circle-members">{members.map(member=><Face key={member.id} member={member}/>)}<IconChevronRight size={15}/></span>
-    </button>
+    <div className="qj-circle-launcher" aria-label="圈子应用">
+      <MiniCalendar todos={todos} onOpen={()=>setPanel('calendar')}/>
+      <div className="qj-circle-apps">
+        <button type="button" className="qj-circle-app qj-circle-group" aria-haspopup="dialog" onClick={()=>{stick.current=true;setGroupError('');setPanel('chat')}}>
+          <span className="qj-circle-app-tile"><IconCircleChat size={25}/></span><span>三人群聊</span>
+        </button>
+        <button type="button" className="qj-circle-app qj-circle-moments" aria-haspopup="dialog" onClick={()=>setPanel('moments')}>
+          <span className="qj-circle-app-tile"><IconMoments size={25}/></span><span>朋友圈</span>
+        </button>
+      </div>
+    </div>
+    {panel==='calendar'&&<PaperPanel title="小日历" onClose={hide}><CircleCalendar todos={todos} save={saveTodos}/>{error&&<p role="alert">{error}</p>}</PaperPanel>}
+    {panel==='moments'&&<PaperPanel title="朋友圈" onClose={hide}>
     <div className="qj-circle-head">
-      <div><h2>朋友圈</h2><small><IconLock size={12}/>动态仅保存在这台设备</small></div>
+      <div><small><IconLock size={12}/>动态仅保存在这台设备</small></div>
       <button type="button" className="qj-action" onClick={()=>{setError('');setPanel('post')}}><IconPlus size={15}/>发动态</button>
     </div>
     {!posts.length&&<p className="qj-circle-empty">圈子还很安静，写一条动态吧。</p>}
@@ -214,9 +236,10 @@ export function CompanionCircle({assistants,userAvatar,reply}:{assistants:Member
         }}><input aria-label="写评论" value={comment} onChange={e=>setComment(e.target.value)} maxLength={300} placeholder="写评论…"/><button type="submit" className="qj-icon" aria-label="发送评论" disabled={!comment.trim()}><IconSend size={16}/></button></form>}
       </div>
     </article>)}
-    {error&&panel!=='post'&&<p role="alert">{error}</p>}
+    {error&&<p role="alert">{error}</p>}
+    </PaperPanel>}
     <button type="button" className="qj-action qj-circle-game" onClick={()=>setPanel('games')}><IconGamepad size={17}/>小游戏与自主足迹</button>
-    {panel==='post'&&<PaperPanel title="发动态" onClose={hide}>
+    {panel==='post'&&<PaperPanel title="发动态" onClose={()=>{setError('');setPanel('moments')}}>
       <form className="qj-circle-form" onSubmit={event=>{event.preventDefault();publish()}}>
         <ExpandableTextarea fieldLabel="动态内容" rows={4} maxLength={1000} value={text} onChange={event=>setText(event.target.value)} placeholder="写下这一刻…" />
         <label>照片（可选）<input type="file" accept="image/*" disabled={photoBusy} onChange={async e=>{
@@ -237,7 +260,7 @@ export function CompanionCircle({assistants,userAvatar,reply}:{assistants:Member
         <button type="submit" className="qj-pill" disabled={photoBusy||(!text.trim()&&!photo)||!!audience&&!assistants.some(assistant=>assistant.id===audience)}>发布到本机圈子</button>
       </form>
     </PaperPanel>}
-    {panel==='photo'&&<PaperPanel title="动态照片" onClose={hide}><img className="qj-circle-full-photo" src={openPhoto} alt="动态照片"/></PaperPanel>}
+    {panel==='photo'&&<PaperPanel title="动态照片" onClose={()=>setPanel('moments')}><img className="qj-circle-full-photo" src={openPhoto} alt="动态照片"/></PaperPanel>}
     {panel==='chat'&&<PaperPanel title="三人群聊" onClose={hide}>
       <div className="qj-circle-chat">
         <div className="qj-circle-roster">{[me,...members].map(member=><span key={member.id}><Face member={member}/>{member.name}</span>)}</div>

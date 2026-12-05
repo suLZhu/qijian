@@ -3103,6 +3103,7 @@ export default function App() {
   <AppLayout
     vendorPageTitle={vendorPageTitle}
     assistantAppearanceStyle={assistantVars as React.CSSProperties}
+    assistantIcons={assistantPack?.icons}
     chatBackground={bgClass}
     bubbleStyle={bubbleClass}
     chatBackgroundUrl={bgUrl}

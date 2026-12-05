@@ -1,16 +1,19 @@
 // Shared silhouettes for every theme. Theme-pack glyphs bypass the default treatment.
-import { useSyncExternalStore, type CSSProperties, type ReactElement } from 'react'
+import { createContext, useContext, useState, useSyncExternalStore, type CSSProperties, type ReactElement } from 'react'
 import { getThemeIcons, subscribeThemeIcons } from './themeIconStore.mjs'
 export type IconProps = { size?: number; className?: string }
 export type IconComponent = (props: IconProps) => ReactElement
+export const AssistantIconsContext = createContext<Record<string,string>|undefined>(undefined)
 function IconImage({name,size=20,className}:{name:string}&IconProps){
   const icons = useSyncExternalStore(subscribeThemeIcons, getThemeIcons, getThemeIcons)
   const aliases: Record<string,string> = {book:'world',plug:'mcp',user:'assistant',grid:'models',palette:'appearance',folder:'workspace',shield:'system',sparkles:'skill'}
-  const themed = icons[name] || icons[aliases[name]]
+  const scoped = useContext(AssistantIconsContext)
+  const [failed,setFailed]=useState<ReadonlySet<string>>(()=>new Set())
+  const themed = [scoped?.[name],scoped?.[aliases[name]],icons[name],icons[aliases[name]]].find((value):value is string=>!!value&&!failed.has(value))
   if (themed && !themed.startsWith('data:image/')) return <span className={'ui-icon-image'+(className?' '+className:'')} style={{display:'inline-flex',width:size,height:size,minWidth:size,maxWidth:size,flex:'0 0 '+size+'px',alignItems:'center',justifyContent:'center',fontSize:size,lineHeight:1}} aria-hidden="true">{themed}</span>
-  if (themed) return <img className={'ui-icon-image'+(className?' '+className:'')} src={themed} width={size} height={size} style={{display:'inline-block',width:size,height:size,minWidth:size,maxWidth:size,flex:'0 0 '+size+'px',objectFit:'contain',verticalAlign:'middle'}} alt="" aria-hidden="true" draggable={false}/>
+  if (themed) return <img onError={()=>setFailed(previous=>new Set([...previous,themed]))} className={'ui-icon-image'+(className?' '+className:'')} src={themed} width={size} height={size} style={{display:'inline-block',width:size,height:size,minWidth:size,maxWidth:size,flex:'0 0 '+size+'px',objectFit:'contain',verticalAlign:'middle'}} alt="" aria-hidden="true" draggable={false}/>
   const mask = `url("${import.meta.env.BASE_URL}ui-icons/${name}.png")`
-  return <span className={'ui-icon-image ui-icon-default'+(className?' '+className:'')} data-icon={name} style={{display:'inline-block',width:size,height:size,minWidth:size,maxWidth:size,flex:'0 0 '+size+'px',verticalAlign:'middle','--qj-icon-silhouette':mask,backgroundColor:'var(--qj-icon-surface, var(--theme-icon-color, currentColor))',maskImage:`var(--qj-icon-outer-mask, ${mask})`,WebkitMaskImage:`var(--qj-icon-outer-mask, ${mask})`,maskSize:'contain',WebkitMaskSize:'contain',maskRepeat:'no-repeat',WebkitMaskRepeat:'no-repeat',maskPosition:'center',WebkitMaskPosition:'center'} as CSSProperties} aria-hidden="true"/>
+  return <span className={'ui-icon-image ui-icon-default'+(className?' '+className:'')} data-icon={name} style={{display:'inline-block',width:size,height:size,minWidth:size,maxWidth:size,flex:'0 0 '+size+'px',verticalAlign:'middle',backgroundColor:'var(--theme-icon-color, currentColor)',maskImage:`var(--qj-flower-icon, ${mask})`,WebkitMaskImage:`var(--qj-flower-icon, ${mask})`,maskSize:'contain',WebkitMaskSize:'contain',maskRepeat:'no-repeat',WebkitMaskRepeat:'no-repeat',maskPosition:'center',WebkitMaskPosition:'center'} as CSSProperties} aria-hidden="true"/>
 }
 export const IconHome: IconComponent = props => <IconImage name="home" {...props}/>
 export const IconChat: IconComponent = props => <IconImage name="chat" {...props}/>
@@ -83,3 +86,6 @@ export const IconArchive: IconComponent = props => <IconImage name="archive" {..
 export const IconVolume: IconComponent = props => <IconImage name="volume" {...props}/>
 export const IconArrowBottom: IconComponent = props => <IconImage name="arrow-bottom" {...props}/>
 export const IconExpand: IconComponent = props => <IconImage name="expand" {...props}/>
+
+export const IconCircleChat: IconComponent = props => <IconImage name="circle-chat" {...props}/>
+export const IconMoments: IconComponent = props => <IconImage name="moments" {...props}/>
