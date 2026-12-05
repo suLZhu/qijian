@@ -107,7 +107,7 @@ try{
   }
   await click(()=>q('.memory-record-more'),'测试记忆未显示')
  },
- launch:()=>byText('[role=menuitem]','永久销毁'),
+ launch:()=>q('[role=menuitem][aria-label="永久销毁"]'),
  kept:()=>record(testOwner,'memory-target'),
  removed:async()=>!await record(testOwner,'memory-target')&&!!await record(other,'memory-neighbor')})
  await verify({section:'workflow',title:'删除工作流',key:'workflow',

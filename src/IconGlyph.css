@@ -14,7 +14,6 @@ body.pack-dark .ui-icon-native-fallback{filter:invert(1)}
   :root .rich-text summary::before{background:url("/ui-icons/chevron-right.png") center/contain no-repeat}
   :root .rich-text details[open]>summary::before{background-image:url("/ui-icons/chevron-down.png")}
   :root .settings-form details>summary::after,
-  :root .memory-panel :is(.memory-create-fold,.memory-advanced,.memory-auto-rule-disclosure)>summary::after,
   :root .memory-advanced-content .memory-panel-section details>summary::after, :root .memory-auto-custom>summary::after{
     background:url("/ui-icons/chevron-down.png") center/contain no-repeat
   }

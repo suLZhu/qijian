@@ -7,13 +7,15 @@ import type { MemorySourceConversation } from './memorySource.mjs'
 // 把原先埋在「工具调用看板」里的记忆治理搬到助手自己的长期记忆入口，
 // 并接上服务端每 5 分钟一次的自动整理：这里只负责展示和手动触发，
 // 「要不要整理」由服务端规则决定，避免模型自己决定何时记忆。
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import './ToolDashboard.css'
 import './MemoryPanel.css'
 import { isLocalMode } from './apiBase.mjs'
 import { SoftSelect } from './SoftSelect'
 import { MemoryGovernancePanel } from './MemoryGovernancePanel'
-import { MemoryAutoRules } from './MemoryAutoRules'
+import { RichText } from './RichText'
+import { IconChevronRight } from './icons'
+import longTermMemoryGuide from './longTermMemoryGuide.md?raw'
 import { saveAutoOrganize, runAutoOrganize, useAutoOrganize, type AutoOrganizeStatus } from './memoryGovernance'
 import { localTrigger, pendingStats, readLocalAuto, writeLocalAuto, type LocalAuto, type LocalOrganizeResult } from './memoryLocalOrganize.mjs'
 import { readMemoryModels, writeMemoryModels } from './memoryModels.mjs'
@@ -318,6 +320,17 @@ function LocalAutoCard({ person, personMessages, onRun }: {
   </section>
 }
 
+const memoryTabs = [
+  ['records','记忆记录'], ['config','配置与维护'], ['guide','长期记忆陪伴系统'],
+] as const
+
+function MemoryConfigFold({label,children}:{label:string;children:React.ReactNode}){
+  return <details className="memory-config-fold">
+    <summary>{label}<IconChevronRight size={14}/></summary>
+    {children}
+  </details>
+}
+
 export function MemoryPanel({ person, onJumpToSource, personMessages, sourceConversations, modelOptions, onRunOrganize, onTidyMemories, onDream, canRestoreFixed }: {
   person: string
   onJumpToSource?: (conversationId: string, messageId?: string) => void
@@ -329,18 +342,42 @@ export function MemoryPanel({ person, onJumpToSource, personMessages, sourceConv
   onDream?: () => Promise<unknown>
   onTidyMemories?: (records: unknown[]) => Promise<{ created: number; archived: number; scanned: number }>
 }) {
-  return <div key={person} className="memory-panel">
-    <MemoryGovernancePanel person={person} autoRules={<MemoryAutoRules key={person} person={person}/>} onJumpToSource={onJumpToSource} onTidy={onTidyMemories} sourceConversations={sourceConversations} />
-    <details className="memory-advanced"><summary>整理配置与维护</summary>
-    <div className="memory-advanced-content">
-    {isLocalMode() && canRestoreFixed && <FixedMemoryPanel canRestore={canRestoreFixed}/>}
-    {isLocalMode() && <DreamPanel person={person} conversations={sourceConversations} onRun={onDream}/>}
-    {isLocalMode() && !!modelOptions?.length && <MemoryModelCard person={person} options={modelOptions} />}
-    {isLocalMode()
-      ? <LocalAutoCard key={person} person={person} personMessages={personMessages || []} onRun={onRunOrganize} />
-       : <AutoOrganizeCard person={person} />}
+  const [view,setView]=useState<(typeof memoryTabs)[number][0]>('records')
+  const id=useId()
+  const tabsRef=useRef<HTMLElement>(null)
+  const local=isLocalMode()
+  function select(next:typeof view){
+    setView(next)
+    tabsRef.current?.closest('.qj-main')?.scrollTo({top:0})
+  }
+  return <div className="memory-panel">
+    <nav ref={tabsRef} className="qj-settings-tabs memory-tabs" role="tablist" aria-label="记忆管理分类">
+      {memoryTabs.map(([key,label],index)=><button key={key} type="button" id={id+'-'+key}
+        role="tab" aria-selected={view===key} aria-controls={id+'-panel'} tabIndex={view===key?0:-1}
+        className={view===key?'active':''} onClick={()=>select(key)} onKeyDown={event=>{
+          const delta=event.key==='ArrowRight'?1:event.key==='ArrowLeft'?-1:0
+          const next=event.key==='Home'?0:event.key==='End'?memoryTabs.length-1:delta?(index+delta+memoryTabs.length)%memoryTabs.length:-1
+          if(next<0)return
+          event.preventDefault();select(memoryTabs[next][0]);tabsRef.current?.querySelectorAll('button')[next]?.focus()
+        }}>{label}</button>)}
+    </nav>
+    <div id={id+'-panel'} role="tabpanel" aria-labelledby={id+'-'+view} className="memory-tab-panel">
+      <MemoryGovernancePanel key={person} person={person} view={view} onJumpToSource={onJumpToSource}
+        onTidy={onTidyMemories} sourceConversations={sourceConversations} maintenance={<>
+          <section className="memory-config-group" aria-label="整理">
+            <h3>整理</h3>
+            <MemoryConfigFold label="自动整理">
+              {local?<LocalAutoCard key={person} person={person} personMessages={personMessages || []} onRun={onRunOrganize}/>:<AutoOrganizeCard person={person}/>}
+            </MemoryConfigFold>
+            {local&&!!modelOptions?.length&&<MemoryConfigFold label="记忆模型"><MemoryModelCard person={person} options={modelOptions}/></MemoryConfigFold>}
+            {local&&<MemoryConfigFold label="做梦整理"><DreamPanel person={person} conversations={sourceConversations} onRun={onDream}/></MemoryConfigFold>}
+          </section>
+          {local&&canRestoreFixed&&<section className="memory-config-group" aria-label="维护">
+            <h3>维护</h3>
+            <MemoryConfigFold label="固定存储目录"><FixedMemoryPanel canRestore={canRestoreFixed}/></MemoryConfigFold>
+          </section>}
+        </>}/>
+      {view==='guide'&&<article className="memory-guide"><RichText text={longTermMemoryGuide}/></article>}
     </div>
-    </details>
-
   </div>
 }

@@ -86,15 +86,13 @@ try {
 
  q('.qj-topbar [aria-label=返回]').click();await wait(150);
  ;(await eventually(()=>find('.qj-row span','记忆管理'),'找不到记忆管理入口')).click();
- ;(await eventually(()=>find('summary','整理配置与维护'),'找不到整理配置')).click();await wait(100);
+ ;(await eventually(()=>find('.memory-tabs [role=tab]','配置与维护'),'找不到整理配置')).click();
+ ;(await eventually(()=>find('.memory-config-fold>summary','自动整理'),'找不到自动整理')).click();await wait(100);
  const memoryToggle=q('[aria-label="自动整理开关"]');
  assertCheck(memoryToggle,'自动整理');
  const wasEnabled=memoryToggle.checked;memoryToggle.click();await wait(50);
  if(memoryToggle.checked===wasEnabled||memoryToggle.previousElementSibling?.textContent!==(wasEnabled?'已关闭':'已开启'))throw Error('记忆设置状态没有随勾选更新');
- const disclosure=await eventually(()=>q('.memory-auto-rule-disclosure'),'找不到后台 AI 自动整理规则');
- if(disclosure.open)throw Error('规则应当默认折叠');
- disclosure.querySelector('summary').click();
- if(disclosure.querySelector('input[type=checkbox]')||!disclosure.textContent.includes('自动生效'))throw Error('内置规则仍依赖手动勾选');
+ if(q('.memory-auto-rule-disclosure'))throw Error('默认规则不应单列');
  q('.qj-topbar [aria-label=返回]').click();await wait(100);
  q('[aria-label="主要导航"] button[data-destination="home"]').click();await wait(120);
  ;(await eventually(()=>find('[aria-label="主要导航"] button','小手机'),'找不到小手机入口')).click();
