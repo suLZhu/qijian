@@ -127,6 +127,23 @@ try {
   })),Object.keys(JSON.parse(readFileSync('scripts/ui-icon-map.json','utf8'))))
   assert(assets.every(Boolean),'Invalid PNG artwork')
   console.log('Shared icon layout checks passed:',icons.length,'PNG assets:',assets.length)
+  // A valid asset reference is not enough: the Android regression hid the
+  // solid glyph and could leave the replacement layer completely transparent.
+  const assertGlyphPaint=async(selector)=>{
+    await page.waitForSelector(selector,{visible:true})
+    const clip=await page.$eval(selector,el=>{
+      const r=el.getBoundingClientRect()
+      return {x:Math.floor(r.left+scrollX),y:Math.floor(r.top+scrollY),width:Math.ceil(r.width),height:Math.ceil(r.height)}
+    })
+    const withIcon=await page.screenshot({clip})
+    const hide=await page.addStyleTag({content:selector+'{visibility:hidden!important}'})
+    try {
+      const withoutIcon=await page.screenshot({clip})
+      assert(!Buffer.from(withIcon).equals(Buffer.from(withoutIcon)),'Icon is present in the DOM but paints no pixels: '+selector)
+    } finally { await hide.evaluate(el=>el.remove()) }
+  }
+  await assertGlyphPaint('.qj-preview-home .ui-icon-default')
+
   const clickText=async(selector,text)=>{
     await page.waitForFunction((selector,text)=>[...document.querySelectorAll(selector)].some(el=>el.textContent.trim()===text),{},selector,text)
     await page.evaluate((selector,text)=>[...document.querySelectorAll(selector)].find(el=>el.textContent.trim()===text).click(),selector,text)
@@ -206,6 +223,8 @@ try {
   await turn(inChat,'黑棋落子')
   await page.click('.qj-topbar [aria-label="打开小手机"]')
   await page.waitForSelector(gameIcon)
+  await assertGlyphPaint('.phone-icon-grid [aria-label="记忆回廊"] .ui-icon-default')
+  await assertGlyphPaint('.phone-launcher-dock [aria-label="电话"] .ui-icon-default')
   assert.equal(await page.$$('.phone-icon-slot').then(rows=>rows.length),6)
   assert.deepEqual(await page.$$eval('.phone-launcher-dock button',rows=>rows.map(row=>row.getAttribute('aria-label'))),['信息','电话'])
   await page.focus(gameIcon)
