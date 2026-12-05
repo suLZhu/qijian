@@ -111,7 +111,7 @@ try {
   await page.evaluate(async()=>{await Promise.all(Array.from(document.querySelectorAll('img.ui-icon-image')).map(el=>el.decode()))})
   const icons=await page.evaluate(()=>Array.from(document.querySelectorAll('.ui-icon-image')).map(el=>{
     const r=el.getBoundingClientRect(), css=getComputedStyle(el)
-    return {width:r.width,height:r.height,tag:el.tagName,loaded:el.tagName==='IMG'?el.complete&&el.naturalWidth>0:css.maskImage.includes('/ui-icons/')}
+    return {width:r.width,height:r.height,tag:el.tagName,loaded:el.tagName==='IMG'?el.complete&&el.naturalWidth>0:[css.maskImage,getComputedStyle(el,'::after').maskImage].some(mask=>mask.includes('/ui-icons/'))}
   }))
   assert(icons.length>0,'No shared icons rendered on startup')
   for(const icon of icons){
@@ -191,7 +191,7 @@ try {
   assert(await page.$eval(translate,el=>{
     const icon=el.querySelector('.ui-icon-default'), button=el.getBoundingClientRect()
     const header=el.closest('details').querySelector(':scope > summary').getBoundingClientRect()
-    return getComputedStyle(icon).maskImage.includes('/ui-icons/translate.png') &&
+    return [getComputedStyle(icon).maskImage,getComputedStyle(icon,'::after').maskImage].some(mask=>mask.includes('/ui-icons/translate.png')) &&
       icon.getBoundingClientRect().width<=14 &&
       Math.abs(button.top-header.top)<=1 && Math.abs(button.right-header.right)<=1 &&
       button.bottom<=header.bottom+1
