@@ -7,7 +7,7 @@ body.base-ui {
 body.base-ui .qj-preview {
   --qj-line:var(--border-color);
 }
-body.base-ui :is(.qj-preview:not(.qj-preview-home,[data-chat-stationery],[data-settings-surface=index]),
+body.base-ui :is(.qj-preview:not(.qj-preview-home,[data-chat-stationery],[data-settings-surface=index],[data-paper-screen]),
 .qj-topbar:not(.qj-home-topbar,[data-settings-surface=index] .qj-topbar),
 .qj-preview:not(.qj-preview-home,[data-settings-surface=index]) .qj-bottom,
 .qj-page:not([data-settings-surface=index] .qj-settings-page),
@@ -77,7 +77,7 @@ body.base-ui .qj-preview {
   --qj-ink:var(--text-primary); --qj-muted:var(--text-secondary); --qj-accent:var(--accent-color); --qj-soft:var(--bg-subtle);
 
 }
-body.base-ui .qj-bottom button.active { background:transparent !important; box-shadow:none !important; color:var(--text-primary) !important; font-weight:700 !important; }
+body.base-ui .qj-bottom button.active { background:transparent !important; box-shadow:none !important; color:var(--qj-nav-active,var(--text-primary)) !important; font-weight:700 !important; }
 body.base-ui .theme-control-title { display:flex !important; align-items:center !important; justify-content:space-between !important; gap:var(--space-3) !important; margin-top:calc(var(--space-3) + var(--space-half)) !important; }
 body.base-ui .theme-control-hint { display:block !important; margin:var(--space-1-half) 0 !important; line-height:1.5 !important; }
 body.base-ui .theme-radius-preview { display:flex !important; flex-wrap:wrap !important; gap:var(--space-2) !important; margin:var(--space-2-half) 0 !important; }

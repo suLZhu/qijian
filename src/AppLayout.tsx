@@ -696,13 +696,15 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const nextSettingsAssistant=people.length>1?people[(people.indexOf(settingsPerson)+1)%people.length]:undefined
   const nextChatAssistant=people.length>1?people[(people.indexOf(person)+1)%people.length]:undefined
   const activeChatStyle=props.assistantAppearanceStyle??props.appearanceStyle
-  const chatStationery=view==='chat'&&!props.chatBackgroundUrl&&
+  const defaultAssistantSurface=!props.chatBackgroundUrl&&
     (!props.chatBackground||props.chatBackground==='theme')&&!Object.keys(props.assistantAppearanceStyle||{}).length
+  const chatStationery=view==='chat'&&defaultAssistantSurface
+  const paperScreen=view==='circle'?'circle':view==='phone'&&!phoneApp&&defaultAssistantSurface?'phone':undefined
   const phoneThemeStyle = {
     ...props.assistantAppearanceStyle,
     '--assistant-wallpaper': props.chatBackgroundUrl ? `url(${assetUrl(props.chatBackgroundUrl)})` : undefined,
   } as CSSProperties
-  return <div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':'')} data-chat-stationery={chatStationery||undefined} data-settings-surface={view==='settings'?(section?'detail':'index'):undefined} style={props.appearanceStyle}>
+  return <div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':'')} data-chat-stationery={chatStationery||undefined} data-paper-screen={paperScreen} data-settings-surface={view==='settings'?(section?'detail':'index'):undefined} style={props.appearanceStyle}>
     <header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':'')} style={view==='chat'?activeChatStyle:undefined}>
       {view==='chat' ? <button ref={drawerOpener} className="qj-icon" aria-label="打开侧边栏" aria-expanded={drawer} onClick={() => {setConversationMenu(null);setRename(null);setDrawer(true)}}><IconMenu size={18}/></button> :
         view!=='home'&&<button className="qj-icon" aria-label="返回" onClick={() => { handleBack() }}><IconBack size={18}/></button>}

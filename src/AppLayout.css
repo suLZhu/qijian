@@ -375,15 +375,59 @@ html[data-keyboard-native="open"] .qj-preview-chat{max-block-size:max(0px,calc(1
 .phone-theme-scope[data-background=plain]{background-image:none;background-color:var(--bg-surface)}
 .phone-theme-scope[data-bubble=outlined] .phone-widget{border:var(--border-width) var(--border-style) var(--border-color);background:var(--transparent)}
 .phone-theme-scope[data-bubble=bare] .phone-widget{background:var(--transparent);border:0;box-shadow:var(--shadow-none)}
+/* Shared palette for the default stationery finish; theme packs keep their own tokens. */
+body.base-ui .qj-preview{
+  --qj-paper-ground:var(--chat-paper-surface,#fbfaf8);
+  --qj-paper-wash:var(--chat-paper-incoming-bg,#f8f5f1);
+  --qj-paper-shade:var(--chat-paper-outgoing-bg,#eee9e4);
+  --qj-paper-edge:var(--chat-paper-edge,#e6dfd8);
+  --qj-paper-ink:var(--paper-text-primary,#342b25);
+  --qj-paper-muted:var(--paper-text-secondary,#71645b);
+  --qj-paper-pen:var(--chat-paper-pen,#885b3e);
+}
+body.base-ui .qj-preview[data-paper-screen]{
+  --bg-page:var(--qj-paper-ground);
+  --bg-surface:var(--qj-paper-ground);
+  --bg-subtle:var(--qj-paper-wash);
+  --border-color:var(--qj-paper-edge);
+  --divider-color:var(--qj-paper-edge);
+  --text-primary:var(--qj-paper-ink);
+  --text-secondary:var(--qj-paper-muted);
+  --accent-color:var(--qj-paper-pen);
+  --qj-nav-active:var(--accent-color);
+  --muted:var(--text-secondary);
+  --ink:var(--text-primary);
+  --surface:var(--bg-surface);
+  --ui-border:var(--border-color);
+  --ui-divider:var(--divider-color);
+  background-color:var(--bg-page);
+}
+body.base-ui [data-paper-screen=circle] .qj-circle-calendar-grid button[aria-pressed=true]{
+  background:var(--qj-paper-shade);
+}
+body.base-ui [data-paper-screen=phone] .phone-app-icon{background-color:var(--transparent);color:var(--text-primary)}
+body.base-ui [data-paper-screen] :is(.qj-circle-calendar,.phone-assistant-note){position:relative}
+body.base-ui [data-paper-screen] :is(.qj-circle-calendar,.phone-assistant-note)::after{
+  content:"";position:absolute;pointer-events:none;
+  inset-block-end:0;inset-inline-end:0;inline-size:var(--space-4);block-size:var(--space-4);
+  background:linear-gradient(135deg,var(--transparent) 45%,var(--qj-paper-edge) 47% 51%,var(--qj-paper-shade) 53%);
+  border-end-end-radius:inherit;
+}
+body.base-ui [data-paper-screen=phone] .phone-assistant-note{
+  margin-block-end:var(--space-2);padding-inline:var(--space-2) var(--space-3);
+  background:var(--bg-subtle);border-radius:var(--radius-control);
+  border-block-end:var(--border-width) var(--border-style) var(--divider-color);
+}
+
 /* Default setting index: a thin paper edge, with no changes to the settings router or forms.
    Custom packs and the other built-in themes still use their own surface and icon tokens. */
 body.base-ui .qj-preview[data-settings-surface]{
-  --qj-settings-tone:var(--chat-paper-pen,#885b3e);
-  --qj-settings-line:var(--chat-paper-edge,#e6dfd8);
+  --qj-settings-tone:var(--qj-paper-pen);
+  --qj-settings-line:var(--qj-paper-edge);
 }
 body.base-ui .qj-preview[data-settings-surface=index]{
-  --qj-settings-paper:var(--chat-paper-surface,#fbfaf8);
-  --qj-settings-wash:var(--chat-paper-incoming-bg,#f8f5f1);
+  --qj-settings-paper:var(--qj-paper-ground);
+  --qj-settings-wash:var(--qj-paper-wash);
   background-color:var(--qj-settings-paper);
 }
 body.base-ui [data-settings-surface=index] :is(.qj-topbar,.qj-bottom,.qj-row-group,.qj-row){
@@ -407,9 +451,9 @@ body.base-ui [data-settings-surface=detail] .chat-display-font{
 }
 body.base-ui [data-settings-surface=detail] .chat-display-font .qj-range-track{inset-block:25%}
 body.base-ui [data-settings-surface=detail] .chat-display-preview{
-  --bubble-ai-bg:var(--chat-paper-incoming-bg,#f8f5f1);
-  --bubble-me-bg:var(--chat-paper-outgoing-bg,#eee9e4);
-  background:var(--chat-paper-surface,#fbfaf8);
+  --bubble-ai-bg:var(--qj-paper-wash);
+  --bubble-me-bg:var(--qj-paper-shade);
+  background:var(--qj-paper-ground);
   border-radius:var(--radius-control);
 }
 .assistant-theme{padding-block-end:var(--ui-section-gap)}

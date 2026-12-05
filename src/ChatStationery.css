@@ -1,11 +1,11 @@
 /* This finish is only for the default chat surface. Do not replace a chosen
    wallpaper, assistant theme, shape, or the layout/scrolling of the chat. */
 body.base-ui .qj-preview[data-chat-stationery] {
-  --chat-paper:var(--chat-paper-surface,#fbfaf8);
-  --chat-paper-line:var(--chat-paper-edge,#e6dfd8);
-  --chat-paper-incoming:var(--chat-paper-incoming-bg,#f8f5f1);
-  --chat-paper-outgoing:var(--chat-paper-outgoing-bg,#eee9e4);
-  --chat-paper-accent:var(--chat-paper-pen,#885b3e);
+  --chat-paper:var(--qj-paper-ground);
+  --chat-paper-line:var(--qj-paper-edge);
+  --chat-paper-incoming:var(--qj-paper-wash);
+  --chat-paper-outgoing:var(--qj-paper-shade);
+  --chat-paper-accent:var(--qj-paper-pen);
   background-color:var(--chat-paper);
 }
 body.base-ui .qj-preview[data-chat-stationery] .qj-chat {
