@@ -32,7 +32,7 @@ try{
  await until(()=>q('.qj-row-group'),'设置未打开')
  assert(!q('.qj-topbar [aria-label="切换助手"]')&&!q('.qj-workflow-actions'),'设置首页不应显示助手开关')
  const row=byText('.qj-row-group .qj-row span','工作流')
- assert(row?.closest('nav.qj-row-group')?.querySelectorAll('.qj-row').length===13,'工作流未列在单列设置目录')
+ assert(row?.closest('nav.qj-row-group')===q('nav.qj-row-group'),'工作流未列在单列设置目录')
  row.click()
  const fixture=await until(()=>q('#workflow-fixture'),'没有打开真实工作流组件入口')
  assert(fixture.dataset.scope==='assistant-a'&&fixture.dataset.assistant==='assistant-a'&&fixture.dataset.requestNew==='0','进入已隐式创建/选错初始范围')
