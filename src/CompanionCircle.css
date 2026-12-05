@@ -87,24 +87,34 @@
   color:var(--text-primary);font:inherit;cursor:pointer
 }
 .qj-circle-mini-calendar {
-  grid-column:span 2;aspect-ratio:1;display:flex;flex-direction:column;gap:var(--space-1);
-  justify-content:center;text-align:start;padding:var(--space-2);
-  border:var(--border-width) var(--border-style) var(--border-color);
-  border-radius:var(--radius-card);background:var(--bg-surface)
+  grid-column:span 2;aspect-ratio:1;inline-size:100%;
+  display:grid;grid-template-rows:auto minmax(0,1fr);gap:var(--space-1);
+  text-align:start;padding:var(--space-1) var(--space-2);
 }
+/* A calendar printed on the page, not a second card. Keep the grid stretched
+   independently of the button's native content alignment and month length. */
 .qj-circle-mini-title {
   display:flex;align-items:center;justify-content:space-between;
-  font-size:var(--type-caption);line-height:1;color:var(--text-primary)
+  gap:var(--space-1);padding-block-end:var(--space-1);
+  border-block-end:var(--border-width) var(--border-style) var(--divider-color);
+  font-size:var(--type-caption);line-height:1.2;color:var(--text-primary)
 }
+.qj-circle-mini-title>span {color:var(--accent-color);flex:none}
 .qj-circle-mini-grid {
-  display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-auto-rows:1fr;align-items:stretch;
-  flex:1;text-align:center;font-variant-numeric:tabular-nums;font-size:var(--type-meta);
+  display:grid;inline-size:100%;grid-template-columns:repeat(7,minmax(0,1fr));
+  grid-template-rows:repeat(7,minmax(0,1fr));column-gap:var(--space-half);
+  text-align:center;font-variant-numeric:tabular-nums;font-size:var(--type-meta);
   line-height:1
 }
-.qj-circle-mini-grid>* {display:grid;place-items:center;position:relative;min-inline-size:0}
-.qj-circle-mini-grid small {color:var(--text-secondary);font:inherit;font-size:.84em}
+.qj-circle-mini-grid>* {display:grid;place-items:center;position:relative;min-inline-size:0;min-block-size:0}
+.qj-circle-mini-grid small {color:var(--text-secondary);font:inherit;font-size:.86em}
 .qj-circle-mini-grid [data-today] {
-  border-radius:var(--radius-control);background:var(--bg-subtle);color:var(--accent-color);font-weight:var(--weight-semibold,600)
+  color:var(--accent-color);font-weight:var(--weight-semibold,600);isolation:isolate
+}
+.qj-circle-mini-grid [data-today]::before {
+  content:"";position:absolute;z-index:-1;
+  inline-size:min(100%,1.55em);aspect-ratio:1;
+  border-radius:var(--radius-pill);background:var(--bg-subtle)
 }
 .qj-circle-mini-grid [data-todo]::after {
   content:"";position:absolute;inset-block-end:0;inline-size:.22em;block-size:.22em;

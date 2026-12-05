@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
-import {IconBack,IconCalendar,IconCircleChat,IconMoments,IconChevronRight,IconGamepad,IconLock,IconMore,IconPlus,IconSend,IconTrash} from './icons'
+import {IconBack,IconCalendar,IconCircleChat,IconExpand,IconMoments,IconChevronRight,IconGamepad,IconLock,IconMore,IconPlus,IconSend,IconTrash} from './icons'
 import {PaperPanel} from './WindowHome'
 import {confirmDialog} from './uiDialog'
 import {assetUrl} from './apiBase.mjs'
@@ -70,7 +70,7 @@ function MiniCalendar({todos,onOpen}:{todos:Todo[];onOpen:()=>void}){
   const today=circleDay(now)
   const openDays=new Set(todos.filter(row=>!row.done).map(row=>row.day))
   return <button type="button" className="qj-circle-mini-calendar" aria-label="放大小日历" aria-haspopup="dialog" onClick={onOpen}>
-    <span className="qj-circle-mini-title"><b>{now.getMonth()+1}月</b><IconCalendar size={15}/></span>
+    <span className="qj-circle-mini-title"><b>{now.getMonth()+1}月</b><IconExpand size={13}/></span>
     <span className="qj-circle-mini-grid" aria-hidden="true">
       {Array.from('一二三四五六日').map(day=><small key={day}>{day}</small>)}
       {circleMonthDays(circleMonth(now)).map((day,i)=><span key={day||i} data-today={day===today||undefined}
