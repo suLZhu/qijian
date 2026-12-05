@@ -10,3 +10,33 @@ for(const path of ['src/App.css','src/minimal.css']) {
  const source=readFileSync(path,'utf8')
  assert(!/\.ui-icon-image\s*>\s*img|\.shell\s+\.ui-icon-image\s*\{|\.vendor-model-brand\s+\.ui-icon-image\s*\{/.test(source),'Legacy icon sizing override: '+path)
 }
+
+const shared=Object.keys(JSON.parse(readFileSync('scripts/ui-icon-map.json','utf8')))
+const shipped=readdirSync('public/ui-icons',{recursive:true}).filter(path=>/\.(?:png|svg)$/.test(path))
+assert.deepEqual(shipped.filter(path=>!path.includes('/')).sort(),shared.map(name=>name+'.png').sort(),'Canonical assets disagree with their manifest')
+assert(!shipped.some(path=>path.endsWith('.svg')),'Do not ship raw SVG masks')
+for(const path of shipped){
+ const bytes=readFileSync('public/ui-icons/'+path)
+ assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a','Not a PNG: '+path)
+ assert.equal(bytes.readUInt32BE(16),96,path)
+ assert.equal(bytes.readUInt32BE(20),96,path)
+}
+const renderer=readFileSync('src/icons.tsx','utf8')
+const renderNames=[...renderer.matchAll(/<IconImage name="([^"]+)"/g)].map(match=>match[1])
+assert.deepEqual(renderNames.sort(),shared.sort(),'A built-in icon is not backed by the common asset registry')
+const paper=readFileSync('src/FlowerNotes.css','utf8')
+const variants=[...paper.matchAll(/data-icon=([\w-]+)\]\{--qj-flower-icon:url\("\/ui-icons\/flower-notes\/([\w-]+)\.png"\)/g)]
+assert.deepEqual(variants.map(entry=>entry[2]+'.png').sort(),shipped.filter(path=>path.startsWith('flower-notes/')).map(path=>path.split('/').pop()).sort(),'A Flower Notes variant was omitted from the route')
+for(const [,key,asset] of variants)assert.equal(key,asset)
+const {PACK_ICON_KEYS}=await import('../src/themePack.mjs')
+const {SHARED_ICON_ALIASES}=await import('../src/themeIconAssets.mjs')
+assert.deepEqual([...new Set([...shared,...Object.values(SHARED_ICON_ALIASES)])].sort(),[...PACK_ICON_KEYS].sort(),'Theme icon keys are not mapped to a shared glyph')
+for(const path of readdirSync('src',{recursive:true}).filter(p=>/\.(tsx?|css)$/.test(p))){
+ const source=readFileSync('src/'+path,'utf8')
+ for(const [,asset] of source.matchAll(/\/ui-icons\/([\w-]+(?:\/[\w-]+)?\.png)/g)){
+  assert(shipped.includes(asset),'Unpackaged icon in '+path+': '+asset)
+ }
+ const themedClip=/\b(?:-webkit-)?(?:mask(?:-image)?|clip-path)\s*:\s*var\(--qj-(?:pill|action)-(?:mask|clip)/.test(source)
+ if(themedClip)assert.equal(path,'uiTokens.css','Theme shape escapes the shared decoration layer: '+path)
+}
+console.log('Audited',shared.length,'shared PNGs,',variants.length,'Flower Notes variants, and',PACK_ICON_KEYS.length,'theme keys')

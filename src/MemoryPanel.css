@@ -9,6 +9,7 @@
 .memory-panel :is(.memory-create-fold,.memory-advanced,.memory-auto-rule-disclosure)>summary::-webkit-details-marker{display:none}
 .memory-panel :is(.memory-create-fold,.memory-advanced,.memory-auto-rule-disclosure)>summary::after{
   content:"";inline-size:14px;block-size:14px;flex:none;margin-inline-start:auto;background:var(--text-secondary);
+  -webkit-mask:url("/ui-icons/chevron-down.png") center/contain no-repeat;
   mask:url("/ui-icons/chevron-down.png") center/contain no-repeat;
 }
 .memory-panel :is(.memory-create-fold,.memory-advanced,.memory-auto-rule-disclosure)[open]>summary::after{transform:rotate(180deg)}
@@ -183,7 +184,8 @@
 .memory-advanced-content .memory-panel-section details>summary::-webkit-details-marker,.memory-auto-custom>summary::-webkit-details-marker{display:none}
 .memory-advanced-content .memory-panel-section details>summary::after,.memory-auto-custom>summary::after{
   content:"";margin-inline-start:auto;inline-size:var(--space-3);block-size:var(--space-3);flex:none;
-  background:var(--text-secondary);mask:url("/ui-icons/chevron-down.png") center/contain no-repeat;
+  background:var(--text-secondary);-webkit-mask:url("/ui-icons/chevron-down.png") center/contain no-repeat;
+  mask:url("/ui-icons/chevron-down.png") center/contain no-repeat;
 }
 .memory-advanced-content .memory-panel-section details[open]>summary::after,.memory-auto-custom[open]>summary::after{transform:rotate(180deg)}
 .memory-advanced-content .memory-panel-section article{margin-block:var(--space-1);padding-block:var(--space-1);border-block-start:var(--border-width) var(--border-style) var(--divider-color)}

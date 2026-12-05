@@ -34,10 +34,9 @@
 .qj-dialog-actions>button:only-child{justify-self:center;inline-size:min(100%,12em)}
 .qj-dialog-actions>button,.qj-dialog-close{
   box-sizing:border-box;min-inline-size:0;min-block-size:var(--qj-pill-height,var(--ui-row-height));padding:var(--qj-pill-padding,var(--space-1));overflow:hidden;text-overflow:ellipsis;
-  border:var(--qj-pill-border,var(--border-width) var(--border-style) var(--dialog-outline));border-radius:var(--qj-pill-radius,var(--radius-control));
+  border:var(--qj-pill-skin-host-border,var(--qj-pill-border,var(--border-width) var(--border-style) var(--dialog-outline)));border-radius:var(--qj-pill-radius,var(--radius-control));
   font:inherit;font-size:var(--type-caption);font-weight:550;cursor:pointer;white-space:nowrap;
-  background:var(--qj-pill-bg,var(--dialog-surface));color:var(--qj-pill-fg,var(--text-primary));box-shadow:var(--qj-pill-shadow,var(--shadow-none));
-  -webkit-mask-image:var(--qj-pill-mask,none);mask-image:var(--qj-pill-mask,none);clip-path:var(--qj-pill-clip,none);
+  --qj-skin-face-bg:var(--qj-pill-bg,var(--dialog-surface));background:var(--qj-pill-skin-host-bg,var(--qj-skin-face-bg));color:var(--qj-pill-fg,var(--text-primary));box-shadow:var(--qj-pill-skin-host-shadow,var(--qj-pill-shadow,var(--shadow-none)));
 }
 .qj-dialog-actions>.qj-dialog-primary{font-weight:650}
 .qj-dialog-actions>.danger{border-color:var(--text-secondary)}

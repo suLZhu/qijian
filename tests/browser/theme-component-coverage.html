@@ -61,7 +61,7 @@ try{
  await until(()=>cs(importer).borderRadius==='3px','导入后圆角没有覆盖：'+cs(importer).borderRadius)
  check(!cs(headline).fontFamily.includes('Qijian Paper Song'),'其他主题仍被花笺宋体覆盖')
  check(q(flower)?.getAttribute('aria-pressed')==='false','导入后默认主题状态错误')
- check(cs(importer).clipPath.startsWith('polygon(')&&cs(importer).backgroundColor==='rgb(255, 248, 217)','撕纸形状或底色没接上')
+ check(cs(importer).clipPath==='none'&&cs(importer,'::before').clipPath.startsWith('polygon(')&&cs(importer,'::before').backgroundColor==='rgb(255, 248, 217)','撕纸形状或底色没接上')
  check(cs(action).borderTopWidth==='0px'&&cs(action).color==='rgb(33, 69, 111)','无边框动作没有独立主题色')
  const range='input[aria-label="字体大小"]'
  check(cs(range).getPropertyValue('--qj-range-size').trim()==='14px','滑条未响应轨道尺寸')
@@ -111,7 +111,7 @@ try{
  find('.qj-row span','外观').click()
  await until(()=>q('.theme-pack-builtin .theme-pack-main'),'取消美化包入口丢失')
  q('.theme-pack-builtin .theme-pack-main').click()
- await until(()=>cs(importer).borderRadius===baseline&&cs(importer).clipPath==='none','取消美化包后残留圆角或裁切')
+ await until(()=>cs(importer).borderRadius===baseline&&cs(importer).clipPath==='none'&&cs(importer,'::before').content==='none','取消美化包后残留圆角或裁切')
  check(!document.documentElement.style.getPropertyValue('--qj-range-track-size'),'切回花笺后残留滑条变量')
  await until(()=>document.body.classList.contains('base-ui'),'花笺纸纹没有恢复')
  check(cs('.qj-preview').backgroundColor===themeColor&&q(flower).getAttribute('aria-pressed')==='true'&&cs(headline).fontFamily.includes('Qijian Paper Song'),'花笺配色、标题字体或选中状态未恢复')

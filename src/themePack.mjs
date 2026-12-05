@@ -1,5 +1,6 @@
 import { readZip, bytesToDataUrl } from './zip.mjs'
 import { setThemeIcons } from './themeIconStore.mjs'
+import { themeIconCandidate } from './themeIconAssets.mjs'
 // 美化包（Theme Pack）格式 v1（向后兼容，现已升级为全局主题）。
 // 一个包可统一控制整 App 壁纸 / 页面背景 / surface / 控件 / 按钮 / 图标语义色 / 字体 / 聊天气泡。
 // 旧包仍可继续导入；未提供的新 token 会从 accent / surface / field 等基础色自动继承。
@@ -38,15 +39,18 @@ const homeColorTokens=['home-page-ground','home-letter-paper','home-window-borde
 export const DESIGN_TOKEN_KEYS = ['bg-page','bg-surface','bg-subtle','bg-image-page','border-color','border-width','border-style','divider-color','text-primary','text-secondary','accent-color','accent-text','radius-card','radius-control','radius-sheet','shadow-card','scrim',...homeColorTokens,...Object.keys(densityRanges),...COMPONENT_TOKEN_KEYS]
 const designAliases = {'bg-page':'pageBg','bg-surface':'surface','bg-subtle':'field','border-color':'line','text-primary':'ink','text-secondary':'muted','accent-color':'accent','accent-text':'accentContrast'}
 function validDesignToken(key,value){
-  if(typeof value!=='string'||/[;{}]/.test(value))return false
+  if(typeof value!=='string')return false
+  if(key==='bg-image-page'||key==='pill-mask'||key==='action-mask'){
+    const art=value.trim()
+    return art==='none'||/^url\((['"]?)(https?:\/\/[^"'()\s;{}]+|data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]+)\1\)$/i.test(art)
+  }
+  if(/[;{}]/.test(value))return false
   if(Object.hasOwn(densityRanges,key)){
     const match=/^(0|[0-9]+(?:\.[0-9]+)?px)$/.exec(value.trim())
     const [min,max]=densityRanges[key]
     const number=match?Number.parseFloat(match[1]):NaN
     return number>=min&&number<=max
   }
-  if(key==='bg-image-page')return value==='none'||/^url\(["']?(https?:|data:image\/)/.test(value)
-  if(key==='pill-mask'||key==='action-mask')return value==='none'||/^url\(["']?(https?:|data:image\/)/.test(value)
   if(key==='pill-clip'||key==='action-clip')return value==='none'||/^(polygon|path|circle|ellipse|inset)\(/.test(value)
   if(key==='border-style')return /^(none|solid|dashed|dotted|double)$/.test(value)
   if(key==='border-width'||key.startsWith('radius-')||/-radius$|-inset$/.test(key))return /^(0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em|%))$/.test(value)
@@ -112,10 +116,9 @@ export function normalizeThemePack(input) {
   const icons = {}
   if (input.icons && typeof input.icons === 'object') {
     for (const [key, value] of Object.entries(input.icons)) {
-      if (typeof value !== 'string' || !value.trim() || !PACK_ICON_KEYS.includes(String(key))) continue
-      const icon = value.trim()
-      if (/^data:image\//.test(icon)) { if (icon.length < 400000) icons[String(key)] = icon }
-      else icons[String(key)] = icon.slice(0, 4)
+      if (!PACK_ICON_KEYS.includes(String(key))) continue
+      const glyph=themeIconCandidate(value)
+      if(glyph)icons[String(key)]=glyph
     }
   }
   return {
@@ -177,6 +180,15 @@ export function setActivePack(id, storage = globalThis.localStorage) {
   try { if (id) storage?.setItem(ACTIVE_PACK_KEY, id); else storage?.removeItem(ACTIVE_PACK_KEY) } catch { /* ignore */ }
 }
 
+function clearlyTransparentIconPaint(value){
+  const token=value.trim()
+  if(/^#[\da-f]{3}0$|^#[\da-f]{6}0[0-6]$/i.test(token))return true
+  const alpha=token.match(/^(?:rgba?|hsla?)\([^)]*(?:,|\/)\s*(0(?:\.\d+)?%?)\s*\)$/i)?.[1]
+  // Only explicit opacity is inspected; legacy rgb()/hsl() third channels
+  // are not alpha, even if their value happens to be zero.
+  return !!alpha&&(token.includes('/')||token.split(',').length===4)&&parseFloat(alpha)<(alpha.endsWith('%')?3:.03)
+}
+
 export function packCssVars(pack) {
   if (!pack) return {}
   const vars = {}
@@ -201,7 +213,10 @@ export function packCssVars(pack) {
   if (pack.tokens.muted) vars['--text-secondary'] = pack.tokens.muted
   if (legacyLine) vars['--divider'] = legacyLine
   if (pack.background?.image) vars['--bg-image-page'] = `url(${pack.background.image})`
-  if (pack.tokens.icon) vars['--theme-icon-color'] = pack.tokens.icon
+  if (pack.tokens.icon&&!clearlyTransparentIconPaint(pack.tokens.icon)){
+    const value=pack.tokens.icon
+    if(!globalThis.CSS?.supports||globalThis.CSS.supports('color',value))vars['--theme-icon-color']=value
+  }
   if (pack.controls?.radius != null) vars['--theme-control-radius'] = pack.controls.radius + 'px'
   if (pack.controls?.motionMs != null) vars['--interaction-duration'] = pack.controls.motionMs + 'ms'
   if (pack.tokens.accent) vars['--accent-ink'] = pack.tokens.accent
@@ -230,6 +245,17 @@ export function packCssVars(pack) {
     const value=pack.tokens['--'+key]
     if(value)vars[wireName(key)]=value.replace(/var\(\s*--([\w-]+)/g,(reference,target)=>componentNames.has(target)?'var('+wireName(target):reference)
   }
+  for(const family of ['action','pill']){
+    const prefix='--qj-'+family+'-'
+    const mask=vars[prefix+'mask'],clip=vars[prefix+'clip']
+    if(mask||clip){
+      const shaped=(mask&&mask!=='none')||(clip&&clip!=='none')
+      vars[prefix+'skin-content']=shaped?'""':'none'
+      vars[prefix+'skin-host-bg']=shaped?'var(--transparent)':'initial'
+      vars[prefix+'skin-host-border']=shaped?(family==='action'?'0':'var(--border-width) var(--border-style) transparent'):'initial'
+      vars[prefix+'skin-host-shadow']=shaped?'var(--shadow-none)':'initial'
+    }
+  }
   if(pack.tokens['--divider-color'])vars['--divider']=pack.tokens['--divider-color']
   if(pack.tokens['--radius-control'])vars['--theme-control-radius']=pack.tokens['--radius-control']
   // CSS aliases resolve on the scope where they are declared. Rebind the
@@ -249,6 +275,7 @@ export function packCssVars(pack) {
 export const PACK_VAR_NAMES=[
   ...DESIGN_TOKEN_KEYS.map(key=>'--'+key),
   ...COMPONENT_TOKEN_KEYS.map(key=>'--qj-'+key),
+  ...['action','pill'].flatMap(kind=>['content','host-bg','host-border','host-shadow'].map(key=>'--qj-'+kind+'-skin-'+key)),
   '--accent','--accent-soft','--accent-contrast','--accent-ink','--page-bg','--app-bg','--surface','--surface-elevated','--card','--field',
   '--ink','--muted','--text-primary','--text-secondary','--divider','--bg-image-page','--line','--ok','--warning','--danger',
   '--control-bg','--control-bg-hover','--control-bg-active','--control-border','--focus-ring','--font-family',

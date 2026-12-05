@@ -33,11 +33,17 @@
 
 例如 `"pill-radius": "3px"` 会映射到实际 CSS 读取的 `--qj-pill-radius`；已安装的短名包无需重新导入。关闭美化包会清除它提供的覆盖；助手的局部覆盖出现时优先，未覆盖项继承全局。Android 系统界面与小手机组件自身的绘制依然是独立范围。
 
+## 图标与形状的安全回退
+
+- 图标顺序是「可见的助手主题素材 → 可见的全局主题素材 → 内置 PNG」。嵌入图片在解码和像素检查完成前不替换当前图标；损坏、全透明或零宽字符不会占住图标位置。内置花笺 PNG 保留原来的轮廓，矢量原稿只用于生成，不下发给 WebView 当遮罩。
+- `action-clip / action-mask` 和 `pill-clip / pill-mask` 只改变控件底板。标签、图标、焦点以及触控面积不会因为裁切或素材加载失败而消失。
+- 新图标先登记 `scripts/ui-icon-map.json`，再接共享图标组件。`tests/icon-system-guard.mjs` 核对名称、资源和主题别名；浏览器像素矩阵覆盖全部图标在不同尺寸和主题下的实际绘制，并覆盖模拟不支持 CSS 遮罩的回退。Android 真机仍需在安装验收包后复查。
+
 ## 验收入口
 
 - `tests/browser/theme-component-coverage.html`：在真实设置页导入撕纸示例，验证按钮形状、无框辅助动作、弹窗和两个字号滑条，取消后恢复。
 - `tests/browser/ui-density-theme-audit.html`：实际主页面、一级设置、各设置页标签和全局弹窗。追加 `?theme=theme` 会使用夜间基础、部分覆盖包和增大字号，而不是直接在测试节点上改颜色。
-- `tests/browser/shell-compact-theme.html`：主页、侧栏、会话管理、按助手设置及模拟 Android 安全区。
+- `tests/browser/shell-compact-theme.html`：主页、会话管理、按助手设置及模拟 Android 安全区。
 - `tests/browser/provider-themed-narrow.html`：长供应商/模型名称、多 Key、订阅用量、第三层模型编辑和批量操作。
 - `tests/browser/popups-compact-theme.html`：确认弹窗、选择器、聊天快捷面板及键盘抬起后的可见区域。
 

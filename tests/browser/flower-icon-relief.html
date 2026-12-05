@@ -52,6 +52,26 @@ try{
   check(outer('朋友圈').maskImage.includes('/moments.png'),'损坏的自定义图片未回退')
   draw(false,{'circle-chat':'🗨️'});await flush()
   check(get('三人群聊').textContent==='🗨️','助手主题未覆盖全局图标')
+  // A valid-looking PNG may decode to zero visible pixels. Hold the
+  // global glyph while the assistant override loads, and never replace it
+  // with the transparent file. Preserve joined emoji as one grapheme.
+  const transparent=document.createElement('canvas')
+  transparent.width=32;transparent.height=32
+  const clear=transparent.toDataURL()
+  const themed=normalizeThemePack({name:'空图校验',tokens:{icon:'rgba(33,44,55,0)'},icons:{world:'👩‍❤️‍💋‍👨',moments:'\u200b\u2800'}})
+  applyPackVars(themed)
+  draw(true,{world:clear,send:'\u200b',moments:clear})
+  await flush()
+  check(get('记忆回廊').textContent==='👩‍❤️‍💋‍👨'&&get('朋友圈').dataset.icon==='moments','加载时显示空白主题图')
+  await new Promise(r=>setTimeout(r,160))
+  check(get('记忆回廊').textContent==='👩‍❤️‍💋‍👨'&&get('朋友圈').dataset.icon==='moments','透明主题图片没有逐级回退')
+  check(get('发送').dataset.icon==='send'&&outer('发送').backgroundColor!=='rgba(33, 44, 55, 0)','零宽字符或透明 icon 色吞掉默认图标')
+  const ctx=transparent.getContext('2d');ctx.fillStyle='#334455';ctx.fillRect(6,6,20,20)
+  const good=transparent.toDataURL()
+  draw(true,{world:good})
+  await flush()
+  for(let i=0;i<15&&get('记忆回廊').getAttribute('src')!==good;i++)await flush()
+  check(get('记忆回廊').getAttribute('src')===good,'可见的助手图片不能覆盖全局主题')
   draw();applyPackVars(null);document.body.classList.add('base-ui');await flush()
   check(outer('三人群聊').maskImage.includes('/circle-chat.png'),'恢复主题没有切回默认图标')
   document.getElementById('result').textContent='PASS'

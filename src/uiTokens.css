@@ -4,10 +4,10 @@
   display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1);
   min-inline-size:0;min-block-size:var(--qj-action-height,var(--ui-control-height));
   padding:var(--qj-action-padding,0 var(--space-2));white-space:nowrap;
-  border:var(--qj-action-border,0);border-radius:var(--qj-action-radius,var(--radius-control));
-  background:var(--qj-action-bg,var(--transparent));color:var(--qj-action-fg,var(--text-secondary));
-  font:inherit;font-size:var(--type-caption);box-shadow:var(--qj-action-shadow,var(--shadow-none));cursor:pointer;
-  -webkit-mask-image:var(--qj-action-mask,none);mask-image:var(--qj-action-mask,none);clip-path:var(--qj-action-clip,none);
+  --qj-skin-face-bg:var(--qj-action-bg,var(--transparent));
+  border:var(--qj-action-skin-host-border,var(--qj-action-border,0));border-radius:var(--qj-action-radius,var(--radius-control));
+  background:var(--qj-action-skin-host-bg,var(--qj-skin-face-bg));color:var(--qj-action-fg,var(--text-secondary));
+  font:inherit;font-size:var(--type-caption);box-shadow:var(--qj-action-skin-host-shadow,var(--qj-action-shadow,var(--shadow-none)));cursor:pointer;
 }
 :is(.qj-action,.qj-icon):active:not(:disabled){color:var(--qj-action-active-fg,var(--accent-color))}
 :is(.qj-action,.qj-icon):focus-visible,.qj-pill:focus-visible,.qj-range input:focus-visible{
@@ -20,16 +20,50 @@
   display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1);
   min-inline-size:0;min-block-size:var(--qj-pill-height,var(--ui-control-height));
   padding:var(--qj-pill-padding,0 var(--space-3));
-  border:var(--qj-pill-border,var(--border-width) var(--border-style) var(--border-color));
+  --qj-skin-face-bg:var(--qj-pill-bg,var(--bg-surface));
+  border:var(--qj-pill-skin-host-border,var(--qj-pill-border,var(--border-width) var(--border-style) var(--border-color)));
   border-radius:var(--qj-pill-radius,var(--radius-control));
-  background:var(--qj-pill-bg,var(--bg-surface));color:var(--qj-pill-fg,var(--text-primary));
-  font:inherit;font-size:var(--type-caption);cursor:pointer;box-shadow:var(--qj-pill-shadow,var(--shadow-none));
-  -webkit-mask-image:var(--qj-pill-mask,none);mask-image:var(--qj-pill-mask,none);
-  clip-path:var(--qj-pill-clip,none);
+  background:var(--qj-pill-skin-host-bg,var(--qj-skin-face-bg));color:var(--qj-pill-fg,var(--text-primary));
+  font:inherit;font-size:var(--type-caption);cursor:pointer;box-shadow:var(--qj-pill-skin-host-shadow,var(--qj-pill-shadow,var(--shadow-none)));
 }
 .qj-pill--choice{border-radius:var(--qj-pill-radius,var(--radius-pill));white-space:nowrap}
-.qj-pill--primary{background:var(--qj-pill-primary-bg,var(--qj-pill-bg,var(--bg-surface)));color:var(--qj-pill-primary-fg,var(--qj-pill-fg,var(--text-primary)))}
-.qj-pill--soft{background:var(--qj-pill-soft-bg,var(--bg-subtle));color:var(--qj-pill-soft-fg,var(--accent-color))}
+.qj-pill--primary{--qj-skin-face-bg:var(--qj-pill-primary-bg,var(--qj-pill-bg,var(--bg-surface)));color:var(--qj-pill-primary-fg,var(--qj-pill-fg,var(--text-primary)))}
+.qj-pill--soft{--qj-skin-face-bg:var(--qj-pill-soft-bg,var(--bg-subtle));color:var(--qj-pill-soft-fg,var(--accent-color))}
+/* Only paint is shaped. Never clip the actual control, icon, text, focus
+   ring, or hit target (a 404/transparent mask must not hide the action). */
+:where(.qj-action,.qj-icon,.qj-pill,.qj-dialog-actions>button,
+.settings-form>button,.settings-form>form button:not(.qj-long-text-expand),
+.assistant-profile :is(.ap-avatar-bar,.character-actions,.us-avatar-row) button:not(.us-avatar),
+.qj-page .tool-panel:not(.worldbook-panel) button:not(.soft-select-trigger,.soft-select-option,.qj-long-text-expand),
+.qj-page .setting-card button:not(.qj-long-text-expand),.mcp-list-head .worldbook-add-btn,.theme-radius-preview-button){
+  position:relative;isolation:isolate
+}
+:where(.qj-action,.qj-icon,.qj-pill,.qj-dialog-actions>button,
+.settings-form>button,.settings-form>form button:not(.qj-long-text-expand),
+.assistant-profile :is(.ap-avatar-bar,.character-actions,.us-avatar-row) button:not(.us-avatar),
+.qj-page .tool-panel:not(.worldbook-panel) button:not(.soft-select-trigger,.soft-select-option,.qj-long-text-expand),
+.qj-page .setting-card button:not(.qj-long-text-expand),.mcp-list-head .worldbook-add-btn,.theme-radius-preview-button)::before{
+  position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;
+  background:var(--qj-skin-face-bg,var(--bg-surface));box-sizing:border-box;
+}
+:where(.qj-action,.qj-icon)::before{
+  content:var(--qj-action-skin-content,none);
+  border:var(--qj-action-border,0);box-shadow:var(--qj-action-shadow,var(--shadow-none));
+  -webkit-mask:var(--qj-action-mask,none) center/100% 100% no-repeat;
+  mask:var(--qj-action-mask,none) center/100% 100% no-repeat;
+  clip-path:var(--qj-action-clip,none);
+}
+:where(.qj-pill,.qj-dialog-actions>button,.settings-form>button,.settings-form>form button:not(.qj-long-text-expand),
+.assistant-profile :is(.ap-avatar-bar,.character-actions,.us-avatar-row) button:not(.us-avatar),
+.qj-page .tool-panel:not(.worldbook-panel) button:not(.soft-select-trigger,.soft-select-option,.qj-long-text-expand),
+.qj-page .setting-card button:not(.qj-long-text-expand),.mcp-list-head .worldbook-add-btn,.theme-radius-preview-button):not(.qj-icon,.qj-action)::before{
+  content:var(--qj-pill-skin-content,none);
+  border:var(--qj-pill-border,var(--border-width) var(--border-style) var(--border-color));
+  box-shadow:var(--qj-pill-shadow,var(--shadow-none));
+  -webkit-mask:var(--qj-pill-mask,none) center/100% 100% no-repeat;
+  mask:var(--qj-pill-mask,none) center/100% 100% no-repeat;
+  clip-path:var(--qj-pill-clip,none);
+}
 .qj-panel{
   background:var(--qj-panel-bg,var(--bg-surface));
   border:var(--qj-panel-border,var(--border-width) var(--border-style) var(--border-color));

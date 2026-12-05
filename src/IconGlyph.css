@@ -1,0 +1,22 @@
+/* All icon shapes share a size and paint layer. The unspecialized PNG image
+   is the fallback on WebViews without CSS masks. */
+.ui-icon-image{position:relative;z-index:1;vertical-align:middle;pointer-events:none}
+.ui-icon-default,.ui-icon-bitmap,.ui-icon-native-fallback{display:inline-block}
+.ui-icon-bitmap,.ui-icon-native-fallback{object-fit:contain}
+.ui-icon-text{display:inline-flex;align-items:center;justify-content:center;line-height:1;overflow:hidden;white-space:nowrap}
+body.pack-dark .ui-icon-native-fallback{filter:invert(1)}
+@media(prefers-color-scheme:dark){
+  body:not(.base-ui,.has-pack) .ui-icon-native-fallback{filter:invert(.92)}
+}
+
+/* Native-pseudo disclosure markers follow the same PNG-or-fallback rule. */
+@supports not ((mask-image:url("/ui-icons/chevron-down.png")) or (-webkit-mask-image:url("/ui-icons/chevron-down.png"))){
+  :root .rich-text summary::before{background:url("/ui-icons/chevron-right.png") center/contain no-repeat}
+  :root .rich-text details[open]>summary::before{background-image:url("/ui-icons/chevron-down.png")}
+  :root .settings-form details>summary::after,
+  :root .memory-panel :is(.memory-create-fold,.memory-advanced,.memory-auto-rule-disclosure)>summary::after,
+  :root .memory-advanced-content .memory-panel-section details>summary::after, :root .memory-auto-custom>summary::after{
+    background:url("/ui-icons/chevron-down.png") center/contain no-repeat
+  }
+  :root .settings-form details[open]>summary::after{background-image:url("/ui-icons/chevron-up.png")}
+}

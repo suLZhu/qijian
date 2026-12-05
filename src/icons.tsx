@@ -1,19 +1,36 @@
 // Shared silhouettes for every theme. Theme-pack glyphs bypass the default treatment.
-import { createContext, useContext, useState, useSyncExternalStore, type CSSProperties, type ReactElement } from 'react'
+import { createContext, useContext, useEffect, useReducer, useSyncExternalStore, type CSSProperties, type ReactElement } from 'react'
 import { getThemeIcons, subscribeThemeIcons } from './themeIconStore.mjs'
+import { SHARED_ICON_ALIASES, isEmbeddedIcon, isReadyThemeIcon, markThemeIconFailed, prepareThemeIcon, supportsIconMasks, themeIconCandidate } from './themeIconAssets.mjs'
+import './IconGlyph.css'
 export type IconProps = { size?: number; className?: string }
 export type IconComponent = (props: IconProps) => ReactElement
 export const AssistantIconsContext = createContext<Record<string,string>|undefined>(undefined)
 function IconImage({name,size=20,className}:{name:string}&IconProps){
   const icons = useSyncExternalStore(subscribeThemeIcons, getThemeIcons, getThemeIcons)
-  const aliases: Record<string,string> = {book:'world',plug:'mcp',user:'assistant',grid:'models',palette:'appearance',folder:'workspace',shield:'system',sparkles:'skill'}
   const scoped = useContext(AssistantIconsContext)
-  const [failed,setFailed]=useState<ReadonlySet<string>>(()=>new Set())
-  const themed = [scoped?.[name],scoped?.[aliases[name]],icons[name],icons[aliases[name]]].find((value):value is string=>!!value&&!failed.has(value))
-  if (themed && !themed.startsWith('data:image/')) return <span className={'ui-icon-image'+(className?' '+className:'')} style={{display:'inline-flex',width:size,height:size,minWidth:size,maxWidth:size,flex:'0 0 '+size+'px',alignItems:'center',justifyContent:'center',fontSize:size,lineHeight:1}} aria-hidden="true">{themed}</span>
-  if (themed) return <img onError={()=>setFailed(previous=>new Set([...previous,themed]))} className={'ui-icon-image'+(className?' '+className:'')} src={themed} width={size} height={size} style={{display:'inline-block',width:size,height:size,minWidth:size,maxWidth:size,flex:'0 0 '+size+'px',objectFit:'contain',verticalAlign:'middle'}} alt="" aria-hidden="true" draggable={false}/>
+  const alias=SHARED_ICON_ALIASES[name]
+  const [scopeName,scopeAlias,globalName,globalAlias]=[scoped?.[name],scoped?.[alias],icons[name],icons[alias]].map(themeIconCandidate)
+  const candidates=[scopeName,scopeAlias,globalName,globalAlias]
+  const [,refresh]=useReducer(n=>n+1,0)
+  useEffect(()=>{
+    let mounted=true
+    for(const value of new Set([scopeName,scopeAlias,globalName,globalAlias])){
+      if(value&&isEmbeddedIcon(value)&&!isReadyThemeIcon(value))
+        void prepareThemeIcon(value).then(ready=>{if(ready&&mounted)refresh()})
+    }
+    return ()=>{mounted=false}
+  },[scopeName,scopeAlias,globalName,globalAlias])
+  const themed=candidates.find((value):value is string=>!!value&&(!isEmbeddedIcon(value)||isReadyThemeIcon(value)))
+  const baseClass='ui-icon-image'+(className?' '+className:'')
+  const frame={width:size,height:size,minWidth:size,maxWidth:size,flex:'0 0 '+size+'px'}
+  if(themed&&!isEmbeddedIcon(themed))return <span className={baseClass+' ui-icon-text'} style={{...frame,fontSize:size}} aria-hidden="true">{themed}</span>
+  if(themed)return <img onError={()=>{markThemeIconFailed(themed);refresh()}} className={baseClass+' ui-icon-bitmap'} src={themed} width={size} height={size}
+    style={frame} alt="" aria-hidden="true" draggable={false}/>
+  if(!supportsIconMasks())return <img className={baseClass+' ui-icon-native-fallback'} data-icon={name}
+    src={import.meta.env.BASE_URL+'ui-icons/'+name+'.png'} width={size} height={size} style={frame} alt="" aria-hidden="true" draggable={false}/>
   const mask = `url("${import.meta.env.BASE_URL}ui-icons/${name}.png")`
-  return <span className={'ui-icon-image ui-icon-default'+(className?' '+className:'')} data-icon={name} style={{display:'inline-block',width:size,height:size,minWidth:size,maxWidth:size,flex:'0 0 '+size+'px',verticalAlign:'middle',backgroundColor:'var(--theme-icon-color, currentColor)',maskImage:`var(--qj-flower-icon, ${mask})`,WebkitMaskImage:`var(--qj-flower-icon, ${mask})`,maskMode:'alpha',maskSize:'contain',WebkitMaskSize:'contain',maskRepeat:'no-repeat',WebkitMaskRepeat:'no-repeat',maskPosition:'center',WebkitMaskPosition:'center'} as CSSProperties} aria-hidden="true"/>
+  return <span className={baseClass+' ui-icon-default'} data-icon={name} style={{...frame,backgroundColor:'var(--theme-icon-color, currentColor)',maskImage:`var(--qj-flower-icon, ${mask})`,WebkitMaskImage:`var(--qj-flower-icon, ${mask})`,maskMode:'alpha',maskSize:'contain',WebkitMaskSize:'contain',maskRepeat:'no-repeat',WebkitMaskRepeat:'no-repeat',maskPosition:'center',WebkitMaskPosition:'center'} as CSSProperties} aria-hidden="true"/>
 }
 export const IconHome: IconComponent = props => <IconImage name="home" {...props}/>
 export const IconChat: IconComponent = props => <IconImage name="chat" {...props}/>
