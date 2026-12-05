@@ -1,82 +1,83 @@
-/* 花笺: default-only art behind the content. Decoration has no hitbox and
-   consumes no layout space. Theme packs keep control of their page and icons. */
+/* 花笺: softly lit relief on an independent, non-interactive layer.
+   Details always get a small header mark, even when a dense form covers the
+   page art. All decoration drops out for user-selected themes. */
 body.base-ui .qj-preview[data-default-flower]{
   --qj-flower-place:79%;
   --qj-flower-width:clamp(5rem,29%,9rem);
-  --qj-relief-shade:color-mix(in srgb,var(--qj-paper-pen) 28%,transparent);
-  --qj-relief-light:color-mix(in srgb,white 95%,var(--qj-paper-ground));
+  --qj-flower-opacity:.62;
+  --qj-flower-size:400%;
+  --qj-flower-atlas:url("./assets/flower-notes/relief-a.webp");
 }
-body.base-ui [data-default-flower]>.qj-main{
-  position:relative;
-  isolation:isolate;
+body.base-ui .qj-preview[data-default-flower][data-flower-sheet=b]{
+  --qj-flower-size:300%;
+  --qj-flower-atlas:url("./assets/flower-notes/relief-b.webp");
 }
-body.base-ui [data-default-flower]:not([data-flower-placement=top])>.qj-main::before{
+body.base-ui [data-default-flower]>.qj-main{position:relative;isolation:isolate}
+body.base-ui [data-default-flower]:not([data-flower-placement=top],[data-settings-surface=detail])>.qj-main::before,
+body.base-ui :is([data-default-flower][data-flower-placement=top],[data-default-flower][data-settings-surface=detail])>.qj-topbar::after{
   content:"";position:absolute;z-index:-1;pointer-events:none;
-  inset-inline-end:0;inset-block-start:var(--qj-flower-place);
-  inline-size:var(--qj-flower-width);aspect-ratio:190/224;
-  transform:translateY(-63%);
-  background:var(--qj-relief-light);
-  mask:var(--qj-flower-art) center/contain no-repeat;
+  background-image:var(--qj-flower-atlas);
+  background-size:var(--qj-flower-size) var(--qj-flower-size);
+  background-position:var(--qj-flower-tile);
+  background-repeat:no-repeat;
+  mask-image:radial-gradient(ellipse at center,#000 54%,transparent 76%);
+  mix-blend-mode:multiply;
+  opacity:var(--qj-flower-opacity);
 }
-/* The cast edge is separate so the mask doesn't clip it away. */
-body.base-ui [data-default-flower]:not([data-flower-placement=top])>.qj-main::after{
-  content:"";position:absolute;z-index:-2;pointer-events:none;
+body.base-ui [data-default-flower]:not([data-flower-placement=top],[data-settings-surface=detail])>.qj-main::before{
   inset-inline-end:0;inset-block-start:var(--qj-flower-place);
-  inline-size:var(--qj-flower-width);aspect-ratio:190/224;
-  transform:translate(-1px,calc(-63% + 2px));background:var(--qj-relief-shade);
-  mask:var(--qj-flower-art) center/contain no-repeat;
+  inline-size:var(--qj-flower-width);aspect-ratio:1;transform:translateY(-56%);
 }
-body.base-ui [data-default-flower][data-flower-placement=top] .qj-topbar{
+body.base-ui :is([data-default-flower][data-flower-placement=top],[data-default-flower][data-settings-surface=detail])>.qj-topbar{
   position:relative;isolation:isolate;
 }
-body.base-ui [data-default-flower][data-flower-placement=top] .qj-topbar::after{
-  content:"";position:absolute;pointer-events:none;z-index:-1;
-  inset-inline-end:0;inset-block-start:var(--qj-header-safe);
-  inline-size:calc(var(--ui-row-height)*2);block-size:var(--qj-header-row);
-  background:linear-gradient(135deg,var(--qj-relief-light) 25%,var(--qj-relief-shade) 90%);
-  mask:var(--qj-flower-art) right 10% / 85% auto no-repeat;
+body.base-ui :is([data-default-flower][data-flower-placement=top],[data-default-flower][data-settings-surface=detail])>.qj-topbar::after{
+  inset-inline-end:var(--qj-pad-right);inset-block-end:0;
+  inline-size:var(--qj-header-row);block-size:var(--qj-header-row);
+  opacity:calc(var(--qj-flower-opacity) * .72);
+}
+body.base-ui [data-settings-surface=detail]>.qj-topbar:has(.qj-settings-switch-assistant,.qj-vendor-top-actions:not(:empty))::after{
+  inset-inline-end:clamp(4rem,24%,8rem);
 }
 body.base-ui [data-default-flower=jasmine]{--qj-flower-place:52%}
-body.base-ui [data-default-flower=magnolia]{--qj-flower-place:75%;--qj-flower-width:clamp(7rem,37%,11rem)}
+body.base-ui [data-default-flower=magnolia]{--qj-flower-place:72%;--qj-flower-width:clamp(7rem,39%,11rem)}
 body.base-ui [data-default-flower=lily]{--qj-flower-place:91%;--qj-flower-width:clamp(3.8rem,21%,6rem)}
 body.base-ui [data-default-flower=orchid]{--qj-flower-place:67%;--qj-flower-width:clamp(4rem,23%,7rem)}
 body.base-ui [data-default-flower][data-flower-placement=middle]{
   --qj-flower-place:56%;--qj-flower-width:clamp(3rem,20%,6rem);
 }
-body.base-ui [data-default-flower][data-flower-placement=middle]>.qj-main::before,
-body.base-ui [data-default-flower][data-flower-placement=middle]>.qj-main::after{mask-position:calc(50% + var(--space-3)) center}
-body.base-ui .qj-preview[data-default-flower]>.qj-main>.qj-settings-page{
+body.base-ui .qj-preview[data-default-flower]>.qj-main :is(.qj-settings-page,.qj-circle,.phone-desktop-theme-scope){
   background-color:var(--transparent) !important;
 }
 @media (forced-colors:active),(prefers-contrast:more){
   body.base-ui .qj-preview[data-default-flower]>.qj-main::before,
-  body.base-ui .qj-preview[data-default-flower]>.qj-main::after,
   body.base-ui .qj-preview[data-default-flower]>.qj-topbar::after{visibility:hidden}
 }
-[data-default-flower=bamboo]{--qj-flower-art:url("./assets/flower-notes/bamboo.svg")}
-[data-default-flower=camellia]{--qj-flower-art:url("./assets/flower-notes/camellia.svg")}
-[data-default-flower=clover]{--qj-flower-art:url("./assets/flower-notes/clover.svg")}
-[data-default-flower=cotton]{--qj-flower-art:url("./assets/flower-notes/cotton.svg")}
-[data-default-flower=daisy]{--qj-flower-art:url("./assets/flower-notes/daisy.svg")}
-[data-default-flower=fern]{--qj-flower-art:url("./assets/flower-notes/fern.svg")}
-[data-default-flower=forgetmenot]{--qj-flower-art:url("./assets/flower-notes/forgetmenot.svg")}
-[data-default-flower=gardenia]{--qj-flower-art:url("./assets/flower-notes/gardenia.svg")}
-[data-default-flower=ginkgo]{--qj-flower-art:url("./assets/flower-notes/ginkgo.svg")}
-[data-default-flower=hydrangea]{--qj-flower-art:url("./assets/flower-notes/hydrangea.svg")}
-[data-default-flower=iris]{--qj-flower-art:url("./assets/flower-notes/iris.svg")}
-[data-default-flower=jasmine]{--qj-flower-art:url("./assets/flower-notes/jasmine.svg")}
-[data-default-flower=lily]{--qj-flower-art:url("./assets/flower-notes/lily.svg")}
-[data-default-flower=magnolia]{--qj-flower-art:url("./assets/flower-notes/magnolia.svg")}
-[data-default-flower=mimosa]{--qj-flower-art:url("./assets/flower-notes/mimosa.svg")}
-[data-default-flower=nightflower]{--qj-flower-art:url("./assets/flower-notes/nightflower.svg")}
-[data-default-flower=orchid]{--qj-flower-art:url("./assets/flower-notes/orchid.svg")}
-[data-default-flower=osmanthus]{--qj-flower-art:url("./assets/flower-notes/osmanthus.svg")}
-[data-default-flower=plum]{--qj-flower-art:url("./assets/flower-notes/plum.svg")}
-[data-default-flower=rosemary]{--qj-flower-art:url("./assets/flower-notes/rosemary.svg")}
-[data-default-flower=snowdrop]{--qj-flower-art:url("./assets/flower-notes/snowdrop.svg")}
-[data-default-flower=sweetpea]{--qj-flower-art:url("./assets/flower-notes/sweetpea.svg")}
-[data-default-flower=thorn]{--qj-flower-art:url("./assets/flower-notes/thorn.svg")}
-[data-default-flower=wisteria]{--qj-flower-art:url("./assets/flower-notes/wisteria.svg")}
+[data-default-flower=magnolia]{--qj-flower-tile:0% 0%}
+[data-default-flower=lily]{--qj-flower-tile:33.33333% 0%}
+[data-default-flower=osmanthus]{--qj-flower-tile:66.66667% 0%}
+[data-default-flower=camellia]{--qj-flower-tile:100% 0%}
+[data-default-flower=plum]{--qj-flower-tile:0% 33.33333%}
+[data-default-flower=bamboo]{--qj-flower-tile:33.33333% 33.33333%}
+[data-default-flower=sweetpea]{--qj-flower-tile:66.66667% 33.33333%}
+[data-default-flower=iris]{--qj-flower-tile:100% 33.33333%}
+[data-default-flower=wisteria]{--qj-flower-tile:0% 66.66667%}
+[data-default-flower=rosemary]{--qj-flower-tile:33.33333% 66.66667%}
+[data-default-flower=ginkgo]{--qj-flower-tile:66.66667% 66.66667%}
+[data-default-flower=orchid]{--qj-flower-tile:100% 66.66667%}
+[data-default-flower=hydrangea]{--qj-flower-tile:0% 100%}
+[data-default-flower=snowdrop]{--qj-flower-tile:33.33333% 100%}
+[data-default-flower=gardenia]{--qj-flower-tile:66.66667% 100%}
+[data-default-flower=daisy]{--qj-flower-tile:100% 100%}
+[data-default-flower=jasmine]{--qj-flower-tile:0% 0%}
+[data-default-flower=mimosa]{--qj-flower-tile:50% 0%}
+[data-default-flower=thorn]{--qj-flower-tile:100% 0%}
+[data-default-flower=fern]{--qj-flower-tile:0% 50%}
+[data-default-flower=cotton]{--qj-flower-tile:50% 50%}
+[data-default-flower=nightflower]{--qj-flower-tile:100% 50%}
+[data-default-flower=forgetmenot]{--qj-flower-tile:0% 100%}
+[data-default-flower=clover]{--qj-flower-tile:50% 100%}
+[data-default-flower=appleblossom]{--qj-flower-tile:100% 100%}
 
 /* Specific entry glyphs use the same thin pen; shared actions keep familiar silhouettes. */
 body.base-ui [data-default-flower] .ui-icon-default[data-icon=book]{--qj-flower-icon:url("/ui-icons/flower-notes/book.svg")}
@@ -87,6 +88,3 @@ body.base-ui [data-default-flower] .ui-icon-default[data-icon=database]{--qj-flo
 body.base-ui [data-default-flower] .ui-icon-default[data-icon=calendar]{--qj-flower-icon:url("/ui-icons/flower-notes/calendar.svg")}
 body.base-ui [data-default-flower] .ui-icon-default[data-icon=memory]{--qj-flower-icon:url("/ui-icons/flower-notes/memory.svg")}
 body.base-ui [data-default-flower] .ui-icon-default[data-icon=grid]{--qj-flower-icon:url("/ui-icons/flower-notes/grid.svg")}
-body.base-ui .qj-preview[data-default-flower]>.qj-main :is(.qj-circle,.phone-desktop-theme-scope){
-  background-color:var(--transparent) !important;
-}

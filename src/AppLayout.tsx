@@ -24,7 +24,7 @@ import './uiTokens.css'
 import './AppLayout.css'
 import './ChatStationery.css'
 import './FlowerNotes.css'
-import { defaultFlower, flowerPlacement } from './layout/flowerNotes'
+import { defaultFlower, flowerPlacement, flowerSheet } from './layout/flowerNotes'
 import './ChatQuickPanels.css'
 import './SettingsForm.css'
 import { IconBook, IconMore, IconPlug, IconBack, IconChevronRight, IconArrowBottom, IconClose, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconCheck, IconRefresh, IconVolume, IconShare, IconSwitch, IconPin, IconPinOff, IconArchive } from './icons'
@@ -702,12 +702,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     (!props.chatBackground||props.chatBackground==='theme')&&!Object.keys(props.assistantAppearanceStyle||{}).length
   const chatStationery=view==='chat'&&defaultAssistantSurface
   const paperScreen=view==='circle'?'circle':view==='phone'&&!phoneApp&&defaultAssistantSurface?'phone':undefined
-  const flower=defaultFlower(view,section,defaultAssistantSurface,!!phoneApp,memoryTab)
+  const flower=defaultFlower(view,section,defaultAssistantSurface,!!phoneApp,memoryTab,currentSettingsTab)
   const phoneThemeStyle = {
     ...props.assistantAppearanceStyle,
     '--assistant-wallpaper': props.chatBackgroundUrl ? `url(${assetUrl(props.chatBackgroundUrl)})` : undefined,
   } as CSSProperties
-  return <div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':'')} data-chat-stationery={chatStationery||undefined} data-paper-screen={paperScreen} data-default-flower={flower} data-flower-placement={flowerPlacement(flower)} data-settings-surface={view==='settings'?(section?'detail':'index'):undefined} style={props.appearanceStyle}>
+  return <div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':'')} data-chat-stationery={chatStationery||undefined} data-paper-screen={paperScreen} data-default-flower={flower} data-flower-sheet={flowerSheet(flower)} data-flower-placement={flowerPlacement(flower)} data-settings-surface={view==='settings'?(section?'detail':'index'):undefined} style={props.appearanceStyle}>
     <header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':'')} style={view==='chat'?activeChatStyle:undefined}>
       {view==='chat' ? <button ref={drawerOpener} className="qj-icon" aria-label="打开侧边栏" aria-expanded={drawer} onClick={() => {setConversationMenu(null);setRename(null);setDrawer(true)}}><IconMenu size={18}/></button> :
         view!=='home'&&<button className="qj-icon" aria-label="返回" onClick={() => { handleBack() }}><IconBack size={18}/></button>}

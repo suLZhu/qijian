@@ -8,8 +8,11 @@ const sections: Record<SettingsSection, string> = {
 }
 
 /** Presentation only: canonical navigation keys and user appearance prefs stay unchanged. */
-export function defaultFlower(view: string, section: string | null | undefined, followsDefault: boolean, phoneApp: boolean, memoryTab: string) {
-  if(view==='settings') return section ? sections[section as SettingsSection] : 'osmanthus'
+export function defaultFlower(view: string, section: string | null | undefined, followsDefault: boolean, phoneApp: boolean, memoryTab: string, settingTab?: string) {
+  if(view==='settings'){
+    if(section==='外观与主题'&&settingTab==='助手主题')return 'appleblossom'
+    return section ? sections[section as SettingsSection] : 'osmanthus'
+  }
   if(view==='theme') return 'gardenia'
   if(view==='home') return 'jasmine'
   if(view==='circle') return 'lily'
@@ -28,4 +31,9 @@ const topFlowers=new Set(['osmanthus','sweetpea','iris','rosemary','cotton','gar
 const marginFlowers=new Set(['camellia','wisteria','plum','fern','ginkgo','clover'])
 export function flowerPlacement(flower: string|undefined) {
   return flower && (topFlowers.has(flower)?'top':marginFlowers.has(flower)?'middle':'bottom')
+}
+
+const secondSheet=new Set(['jasmine','mimosa','thorn','fern','cotton','nightflower','forgetmenot','clover','appleblossom'])
+export function flowerSheet(flower: string|undefined) {
+  return flower && (secondSheet.has(flower)?'b':'a')
 }
