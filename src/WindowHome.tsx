@@ -1,19 +1,21 @@
 import {useEffect,useRef,useState,type ReactNode,type PointerEvent, type MouseEvent} from 'react'
 import {createPortal} from 'react-dom'
 import {AssistantEmotionBadge} from './AssistantEmotionBadge'
-import {IconArchive,IconClose,IconCopy,IconEdit,IconMore,IconPin,IconUser} from './icons'
+import {IconArchive,IconClose,IconCopy,IconEdit,IconMore,IconPin,IconPinOff,IconPlus,IconChat,IconUser} from './icons'
 import {chooseDialog} from './uiDialog'
 import {useDialogLayer} from './useDialogLayer'
 import {WindowScene} from './WindowScene'
 import './WindowHome.css'
 
-type Session={id:string;title:string;excerpt:string}
+type Session={id:string;title:string;at:string;pinned:boolean;excerpt?:string}
 type WindowInfo={
-  id:string;name:string;recent?:Session;archived:Session[];unread:boolean
+  id:string;name:string;recent?:Session;currentId?:string;sessions:Session[];archived:Session[];unread:boolean
 }
 type HomeProps={
   windows:WindowInfo[]; main:string; date:Date; onPin:(owner:string)=>void
   onChat:(owner:string,session?:string)=>void; onProfile:(owner:string)=>void
+  onCreate?:(owner:string)=>void
+  onPinSession?:(owner:string,session:string)=>void
   onRename?: (session:string,title:string,owner:string)=>void
   onArchive?: (session:string,archive:boolean,owner:string)=>void
   onDelete?: (session:string,owner:string)=>void|Promise<void>
@@ -45,9 +47,19 @@ function letterPreview(text:string|undefined){
   return text?.replace(/\*{2,}|_{2,}|~~|`{1,3}/g,'').trim()||'窗台上还没有新信。'
 }
 
-export function WindowHome({windows,main,date,onPin,onChat,onProfile,onRename,onArchive,onDelete}:HomeProps){
-  const [panel,setPanel]=useState<{owner:string;kind:'options'|'archive'}|null>(null)
+function sessionTime(iso:string,date:Date){
+  const at=new Date(iso)
+  if(!Number.isFinite(at.getTime()))return ''
+  const time=at.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})
+  if(at.toDateString()===date.toDateString())return time
+  const year=at.getFullYear()===date.getFullYear()?'':(String(at.getFullYear()).slice(-2)+'/')
+  return year+(at.getMonth()+1)+'/'+at.getDate()+' '+time
+}
+
+export function WindowHome({windows,main,date,onPin,onChat,onProfile,onCreate,onPinSession,onRename,onArchive,onDelete}:HomeProps){
+  const [panel,setPanel]=useState<{owner:string;kind:'options'|'archive'|'sessions'|'session';id?:string}|null>(null)
   const selected=windows.find(item=>item.id===panel?.owner)
+  const activeSession=selected?.sessions.find(session=>session.id===panel?.id)
   const hold=useRef<{timer:number;x:number;y:number}|null>(null)
   const held=useRef(0)
   function cancelHold(){
@@ -78,9 +90,9 @@ export function WindowHome({windows,main,date,onPin,onChat,onProfile,onRename,on
   const ordered=windows.slice().sort((a,b)=>Number(b.id===main)-Number(a.id===main))
   const close=()=>setPanel(null)
   const enter=(owner:string,session?:string)=>{if(performance.now()<held.current||panel)return;close();onChat(owner,session)}
-  const rename=async (owner:string,recent:Session)=>{
-    const value=await chooseDialog({title:'重命名会话',message:'',inputLabel:'会话名称',inputInitialValue:recent.title,inputMaxLength:80,confirmLabel:'保存'})
-    if(typeof value==='string'&&value.trim()){onRename?.(recent.id,value.trim(),owner);close()}
+  const rename=async (owner:string,recent:Session,after:()=>void=close)=>{
+    const value=await chooseDialog({title:'重命名会话',message:'',inputLabel:'会话名称',inputMode:'text',inputInitialValue:recent.title,inputMaxLength:80,confirmLabel:'保存'})
+    if(typeof value==='string'&&value.trim()){onRename?.(recent.id,value.trim(),owner);after()}
   }
   const openOptions=(id:string)=>setPanel({owner:id,kind:'options'})
   const moment=windowMoment(date)
@@ -97,12 +109,16 @@ export function WindowHome({windows,main,date,onPin,onChat,onProfile,onRename,on
                 <WindowScene flowers={flowers}/>
               </div>}
               <div className="qj-window-info">
-                <button type="button" className="qj-home-avatar qj-profile-avatar" aria-label={'查看'+item.name+'的资料'} onClick={()=>onProfile(item.id)}>{primary?<IconUser size={15}/>:<WindowScene flowers={flowers}/>}</button>
+                {primary?<button type="button" className="qj-home-avatar qj-profile-avatar" aria-label={'查看'+item.name+'的资料'} onClick={()=>onProfile(item.id)}><IconUser size={15}/></button>
+                  :<div className="qj-home-avatar" aria-hidden="true"><WindowScene flowers={flowers}/></div>}
                 <div className="qj-window-state"><AssistantEmotionBadge assistantId={item.id} fallback={flowers?'窗边养花':moment.state}/></div>
                 <button type="button" className="qj-home-chat-entry" aria-label={'打开'+item.name+'的会话'} onClick={()=>enter(item.id,item.recent?.id)} {...pressHandlers(item.id)}>
                   <span className="qj-home-person-info"><b className="qj-window-sr">{item.name}</b><span>{quote}</span></span>
                 </button>
-                <button type="button" className="qj-icon qj-window-more" aria-label={item.name+'的窗口操作'} onClick={()=>openOptions(item.id)}><IconMore size={17}/></button>
+                <div className="qj-window-quick">
+                  {onCreate&&<button type="button" className="qj-icon qj-window-add" aria-label={item.name+'：新建会话'} title="新建会话" onClick={()=>onCreate(item.id)}><IconPlus size={16}/></button>}
+                  <button type="button" className="qj-icon qj-window-more" aria-label={item.name+'的窗口操作'} onClick={()=>openOptions(item.id)}><IconMore size={17}/></button>
+                </div>
               </div>
             </div>
             <div className="qj-window-mail">
@@ -121,11 +137,37 @@ export function WindowHome({windows,main,date,onPin,onChat,onProfile,onRename,on
     </div>
     {selected&&panel?.kind==='options'&&<PaperPanel title={selected.name+' · 窗口操作'} onClose={close} sheet>
       <div className="qj-window-actions">
+        <button type="button" className="qj-action" onClick={()=>setPanel({owner:selected.id,kind:'sessions'})}><IconChat size={16}/>查看会话</button>
+        <button type="button" className="qj-action" onClick={()=>{close();onProfile(selected.id)}}><IconUser size={16}/>助手设置</button>
         <button className="qj-action" disabled={selected.id===main} onClick={()=>{onPin(selected.id);close()}}><IconPin size={16}/>设为主窗</button>
         {selected.recent&&onRename&&<button className="qj-action" onClick={()=>void rename(selected.id,selected.recent!)}><IconEdit size={16}/>重命名会话</button>}
         {selected.recent&&onArchive&&<button className="qj-action" onClick={()=>{onArchive(selected.recent!.id,true,selected.id);close()}}><IconArchive size={16}/>归档到窗后便签</button>}
         {selected.recent&&onDelete&&<button className="qj-action qj-window-danger" onClick={()=>{close();void onDelete(selected.recent!.id,selected.id)}}><IconClose size={16}/>删除会话</button>}
       </div>
+    </PaperPanel>}
+    {selected&&(panel?.kind==='sessions'||panel?.kind==='session')&&<PaperPanel key={panel.kind} title={selected.name+(activeSession?' · 会话操作':' · 会话')}
+      onClose={activeSession?()=>setPanel({owner:selected.id,kind:'sessions'}):close}>
+      {activeSession?<div className="qj-window-actions">
+        <p className="qj-window-session-title">{activeSession.title}</p>
+        <div className="qj-window-session-buttons">
+          {onPinSession&&<button type="button" className="qj-icon" aria-label={activeSession.pinned?'取消置顶':'置顶'} title={activeSession.pinned?'取消置顶':'置顶'} aria-pressed={activeSession.pinned}
+            onClick={()=>{onPinSession(selected.id,activeSession.id);setPanel({owner:selected.id,kind:'sessions'})}}>{activeSession.pinned?<IconPinOff size={16}/>:<IconPin size={16}/>}</button>}
+          {onRename&&<button type="button" className="qj-icon" aria-label="重命名" title="重命名" onClick={()=>void rename(selected.id,activeSession,()=>setPanel({owner:selected.id,kind:'sessions'}))}><IconEdit size={16}/></button>}
+          {onArchive&&<button type="button" className="qj-icon" aria-label="归档" title="归档" onClick={()=>{onArchive(activeSession.id,true,selected.id);setPanel({owner:selected.id,kind:'sessions'})}}><IconArchive size={16}/></button>}
+          {onDelete&&<button type="button" className="qj-icon qj-window-danger" aria-label="删除" title="删除" onClick={()=>{setPanel({owner:selected.id,kind:'sessions'});void onDelete(activeSession.id,selected.id)}}><IconClose size={16}/></button>}
+        </div>
+      </div>:<div className="qj-window-session-list">
+        {selected.sessions.map(session=><article key={session.id}>
+          <button type="button" className="qj-window-session-entry" aria-current={selected.currentId===session.id?'page':undefined}
+            onClick={()=>{close();onChat(selected.id,session.id)}}>
+            <span>{session.title}</span>{session.pinned&&<span className="qj-window-session-pin" aria-label="已置顶" role="img"><IconPin size={12}/></span>}
+            {session.at&&<time dateTime={session.at}>{sessionTime(session.at,date)}</time>}
+          </button>
+          <button type="button" className="qj-icon" aria-label={'会话操作 '+session.title} onClick={()=>setPanel({owner:selected.id,kind:'session',id:session.id})}><IconMore size={16}/></button>
+        </article>)}
+        {!selected.sessions.length&&<p>还没有会话。</p>}
+        {selected.archived.length>0&&<button type="button" className="qj-action" onClick={()=>setPanel({owner:selected.id,kind:'archive'})}><IconArchive size={15}/>窗后便签</button>}
+      </div>}
     </PaperPanel>}
     {selected&&panel?.kind==='archive'&&<PaperPanel title={selected.name+' · 窗后便签'} onClose={close}>
       <div className="qj-window-archives">

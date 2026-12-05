@@ -4,6 +4,7 @@ import '/src/App.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
+import {UiDialogHost} from '/src/UiDialogHost.tsx'
 import {DEFAULT_THEME,themeStyle} from '/src/theme.ts'
 const q=s=>document.querySelector(s)
 const byText=(s,text)=>[...document.querySelectorAll(s)].find(el=>el.textContent.trim()===text)
@@ -26,7 +27,7 @@ try{
     '--radius-control':'11px','--bubble-me-bg':'#36435d','--ui-section-gap':'7px'}
   let edited='',opened=''
   const secondChats=Array.from({length:24},(_,i)=>({id:'other-'+i,title:'助手二号会话 '+i,messages:[]}))
-  root.render(React.createElement(AppLayout,{
+  root.render(React.createElement(React.Fragment,null,React.createElement(AppLayout,{
     appearanceStyle:globalStyle,assistantAppearanceStyle:assistantStyle,person:'one',assistants:people,
     conversations:{one:[{id:'chat',title:'需要编辑的测试会话',messages:[{id:'m1',role:'user',content:huge}]}],two:secondChats},
     activeIds:{one:'chat'},
@@ -36,45 +37,42 @@ try{
     onSendVoice:async()=>true,renderModelPicker:()=>null,
     modelLabel:'很长的模型显示名称 '+huge,
     renderSettings:(tab,assistant)=>React.createElement('div',{'data-test-setting':tab},assistant)
-  }))
+  }),React.createElement(UiDialogHost)))
   const shell=await until(()=>q('.qj-preview'),'没有应用外壳')
   const getButton=label=>q('button[aria-label="'+label+'"]')
   T(css(shell,'backgroundColor')==='rgb(241, 222, 198)','主页纸底未跟随全局主题')
   T(!getButton('打开侧边栏')&&R(q('.qj-home-heading')).top>=30,'主页顶栏未避让实际安全区或残留侧栏按钮')
   T(parseFloat(css(q('.qj-bottom'),'paddingBottom'))>=26,'主页导航进入系统底部')
-  q('.qj-home-chat-entry').click()
-  ;(await until(()=>getButton('打开侧边栏'),'聊天侧栏入口缺失')).click()
-  const drawer=await until(()=>q('.qj-drawer'),'侧边栏没有打开')
-  const screen=R(shell), panel=R(drawer)
-  T(panel.width>=(screen.width*.58-1)&&panel.right<=screen.right-42,'侧栏不再为关闭遮罩保留空间')
-  T(R(q('.qj-drawer-assistant-name')).width>=40,'侧栏助手名显示空间过小')
-  const [first,second]=drawer.querySelectorAll('.qj-drawer-group')
-  const firstList=first.querySelector('.qj-conversation-list'), secondList=second.querySelector('.qj-conversation-list')
-  const footer=q('.qj-drawer-footer')
-  T(Math.abs(R(first).height-R(second).height)<=1,'两位助手可用高度没有等分')
-  T(R(first).bottom===R(second).top&&R(second).bottom<=R(footer).top,'分组边界或底部设置位置错误')
-  T(css(first,'borderTopStyle')==='none'&&css(second,'borderTopStyle')==='solid'&&css(second,'borderTopColor')==='rgb(204, 195, 182)','只在第二组上方显示主题分隔细线')
-  T(getComputedStyle(first.querySelector('.qj-drawer-assistant'),'::before').content==='none','当前助手头像旁仍有竖线')
-  T(getComputedStyle(first.querySelector('.qj-drawer-conv[aria-current=page]'),'::before').content==='none','当前会话不应有左侧竖线')
-  T(!firstList.hidden&&!secondList.hidden&&R(secondList.querySelector('.qj-drawer-conv')).height>0,'非当前助手未直接展开')
-  T(R(firstList).top===R(first.querySelector('.qj-drawer-group-head')).bottom&&R(secondList).top===R(second.querySelector('.qj-drawer-group-head')).bottom,'会话列表未紧接助手名下方')
-  secondList.scrollTop=secondList.scrollHeight
-  T(secondList.scrollTop>0&&firstList.scrollTop===0,'长列表不能独立滚动')
-  const lastMore=getButton('会话操作 助手二号会话 23')
-  lastMore.click()
-  const secondMenu=await until(()=>second.querySelector('.qj-conversation-menu'),'第二组会话操作未打开')
-  await until(()=>R(secondMenu).bottom<=R(secondList).bottom+1,'第二分组末尾菜单被裁切')
-  T(R(footer).top>=R(second).bottom,'列表滚动挤走了设置入口')
+  const screen=R(shell)
+  const windowAction=(owner)=>getButton(people[owner].name+'的窗口操作')
+  const lookUp=(label)=>byText('.qj-window-actions button',label)
+  const selectWindow=async owner=>{
+    windowAction(owner).click()
+    ;(await until(()=>lookUp('查看会话'),'未打开窗口操作')).click()
+    return await until(()=>q('.qj-window-session-list'),'未打开会话列表')
+  }
+  const secondList=await selectWindow(1)
+  const paperBody=secondList.closest('.qj-paper-body')
+  paperBody.scrollTop=paperBody.scrollHeight
+  T(paperBody.scrollTop>0,'长会话列表不能滚动')
+  T(R(secondList).right<=screen.right,'窄屏会话列表溢出')
+  getButton('会话操作 助手二号会话 23').click()
+  await until(()=>q('.qj-window-session-buttons'),'末尾会话操作被裁切')
+  getButton('关闭').click()
+  await until(()=>q('.qj-window-session-list'),'未返回会话列表')
+  getButton('关闭').click()
+  await until(()=>!q('.qj-paper-dialog'),'未回到主页')
+  await selectWindow(0)
   getButton('会话操作 需要编辑的测试会话').click()
-  const fixtureRename=await until(()=>q('.qj-drawer-group:first-child .qj-conversation-menu button[aria-label="重命名"]'),'没有重命名入口')
-  fixtureRename.click()
-  const input=await until(()=>q('.qj-conversation-rename input'),'没有内联会话名称')
-  T(R(input).width>=120,'窄屏会话名称输入被并排按钮挤压')
-  T([...drawer.querySelectorAll('button,input')].filter(e=>R(e).width>0).every(e=>R(e).right<=panel.right+.5),'侧栏操作越界')
-  q('.qj-conversation-rename button[type=submit]').click()
+  ;(await until(()=>getButton('重命名'),'没有重命名入口')).click()
+  const input=await until(()=>q('.ui-dialog-input input'),'没有会话名称输入')
+  T(R(input).width>=120,'窄屏会话名称输入被挤压')
+  q('.ui-dialog-ok').click()
   await until(()=>edited==='需要编辑的测试会话','重命名操作未保留')
-  q('.qj-drawer-settings').click()
-  const settings=await until(()=>q('.qj-settings-page'),'侧栏无法打开设置')
+  getButton('关闭').click()
+  await until(()=>!q('.qj-paper-dialog'),'未关闭会话列表')
+  q('.qj-bottom [data-destination=settings]').click()
+  const settings=await until(()=>q('.qj-settings-page'),'主页无法打开设置')
   T(!q('.qj-topbar [aria-label="切换助手"]'),'设置首页不应有助手操作')
   T(css(settings,'paddingTop')==='9px','设置页节奏未使用全局 token')
   const oddRows=[...settings.querySelectorAll('.qj-row')].filter(row=>R(row).right>screen.right+.5||R(row).height>80)
@@ -101,21 +99,12 @@ try{
   await until(()=>!q('.qj-long-text-viewport'),'放大编辑没有收起')
   const notice=q('.qj-chat-topbar [role=alert]')
   T(notice&&R(notice).top>=R(q('.qj-chat-topbar')).bottom-1&&R(notice).bottom<R(composer).top&&css(notice,'backgroundColor')==='rgba(0, 0, 0, 0)','聊天提示没有放在上方或挡住输入区')
-  getButton('打开侧边栏').click()
-  await until(()=>q('.qj-drawer'),'聊天侧栏未打开')
-  const layer=q('.qj-drawer-layer'), scrim=q('.qj-scrim'), edge=getComputedStyle(layer,'::before')
-  T(Math.abs(R(layer).width-R(shell).width)<1&&edge.maskImage.startsWith('url('),'渐隐背景未覆盖整个外壳')
-  T(edge.backgroundColor==='rgb(240, 229, 210)'&&css(q('.qj-drawer'),'backgroundColor')==='rgba(0, 0, 0, 0)','侧栏表面未继承全局主题色，或出现硬边')
-  T(css(scrim,'backgroundColor')==='rgba(0, 0, 0, 0)'&&document.elementFromPoint(screen.right-8,screen.top+screen.height/2)===scrim,'右侧透明区域没有保留关闭热区')
-  const action=q('.qj-drawer-group:nth-child(2) .qj-drawer-create')||q('.qj-drawer-group:nth-child(2) .qj-conversation-more')
-  const hit=R(action)
-  T(action.contains(document.elementFromPoint(hit.x+hit.width/2,hit.y+hit.height/2)),'渐隐背景挡住了侧栏操作')
-  scrim.click()
-  await until(()=>!q('.qj-drawer')&&document.activeElement===getButton('打开侧边栏'),'点透明区没有收起侧栏或恢复焦点')
-  getButton('打开侧边栏').click()
-  await until(()=>q('.qj-drawer'),'无法重新打开侧栏')
-  byText('.qj-drawer-group:nth-child(2) .qj-drawer-conv-title','助手二号会话 0').click()
-  await until(()=>opened==='two:other-0'&&!q('.qj-drawer'),'未直接进入第二位助手的对应会话')
+  T(!getButton('打开侧边栏')&&!q('.qj-drawer-layer'),'侧边栏重新出现在聊天')
+  getButton('返回').click()
+  await until(()=>windowAction(1),'不能返回主页')
+  await selectWindow(1)
+  byText('.qj-window-session-entry span:first-child','助手二号会话 0').click()
+  await until(()=>opened==='two:other-0'&&!q('.qj-paper-dialog'),'未直接进入第二位助手的对应会话')
   q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{root.unmount()}

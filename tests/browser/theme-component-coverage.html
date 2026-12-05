@@ -8,7 +8,7 @@ import {confirmDialog} from '/src/uiDialog'
 const q=s=>document.querySelector(s), cs=(s,pseudo)=>getComputedStyle(typeof s==='string'?q(s):s,pseudo)
 const find=(s,label)=>[...document.querySelectorAll(s)].find(el=>el.textContent.trim()===label)
 function check(value,message){if(!value)throw Error(message)}
-async function until(fn,message){for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,40))}throw Error(message)}
+async function until(fn,message){for(let i=0;i<100;i++){const value=fn();if(value)return value;await new Promise(r=>setTimeout(r,40))}throw Error(message)}
 const result=q('#result')
 const root=createRoot(q('#app'))
 try{
@@ -92,9 +92,8 @@ try{
  check(cs('.qj-send').backgroundColor==='rgb(24, 72, 81)'&&cs('.qj-send').color==='rgb(255, 255, 255)','发送按钮颜色没有吃到主题')
  check(cs('.qj-compose-box').borderTopColor==='rgb(219, 99, 52)','输入外框没有独立使用边框色')
  check(cs(switcher).color==='rgb(33, 69, 111)'&&cs(switcher).borderTopWidth==='0px','聊天切换没有继承辅助动作颜色或无框形态')
- q('[aria-label="打开侧边栏"]').click()
- await until(()=>q('.qj-drawer-settings'),'侧栏设置入口未出现')
- q('.qj-drawer-settings').click()
+ q('.qj-chat-topbar [aria-label="返回"]').click()
+ ;(await until(()=>q('.qj-bottom [data-destination=settings]'),'主页设置入口未出现')).click()
  await until(()=>find('.qj-row span','外观'),'返回后未看到外观入口')
  find('.qj-row span','外观').click()
  await until(()=>q('.theme-pack-builtin .theme-pack-main'),'取消美化包入口丢失')

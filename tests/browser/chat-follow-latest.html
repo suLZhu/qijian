@@ -9,7 +9,7 @@ import { DEFAULT_THEME, themeStyle } from '/src/theme.ts'
 const q=s=>document.querySelector(s), main=()=>q('.qj-chat-scroll'), latest=()=>[...document.querySelectorAll('.qj-message')].at(-1)
 const rect=e=>e.getBoundingClientRect(), gap=()=>main().scrollHeight-main().clientHeight-main().scrollTop
 const assert=(ok,why)=>{if(!ok)throw Error(why)}
-async function until(probe,why){for(let i=0;i<75;i++){if(probe())return;await new Promise(r=>setTimeout(r,40))}throw Error(typeof why==='function'?why():why)}
+async function until(probe,why){for(let i=0;i<75;i++){const value=probe();if(value)return value;await new Promise(r=>setTimeout(r,40))}throw Error(typeof why==='function'?why():why)}
 const tap=async selector=>{await until(()=>q(selector),'找不到 '+selector);q(selector).click()}
 const item=(i,content='聊天内容，需要确认打开面板后仍能看到最后一条。'.repeat(6))=>({id:'m'+i,role:i%2?'assistant':'user',content:'第'+i+'条：'+content})
 const one=Array.from({length:65},(_,i)=>item(i)),two=Array.from({length:18},(_,i)=>item(100+i))
@@ -101,9 +101,10 @@ try{
  const anchor=main().querySelector('.qj-message'), anchorTop=rect(anchor).top
  await tap('.qj-history-more')
  await until(()=>!q('.qj-history-more')&&Math.abs(rect(anchor).top-anchorTop)<=2,'加载更早消息时没有保留阅读位置')
- await tap('[aria-label="打开侧边栏"]')
- const target=[...document.querySelectorAll('.qj-drawer-conv')].find(e=>e.textContent.includes('另一个会话'))
- assert(target,'在侧栏找不到另一会话')
+ await tap('.qj-chat-topbar [aria-label="返回"]')
+ await tap('.qj-window-more')
+ ;(await until(()=>[...document.querySelectorAll('.qj-window-actions button')].find(e=>e.textContent==='查看会话'),'缺少查看会话')).click()
+ const target=await until(()=>[...document.querySelectorAll('.qj-window-session-entry')].find(e=>e.textContent.includes('另一个会话')),'在会话列表找不到另一会话')
  target.click()
  await until(()=>latest()?.textContent.includes('第117条')&&gap()<=2&&!q('.qj-latest-row'),'切换会话没有从底部打开')
  q('#result').textContent='PASS'

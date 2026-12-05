@@ -25,17 +25,11 @@ try{
   renderWorkflow:(scope,assistant,requestNew)=>React.createElement(Workflow,{scope,assistant,requestNew}),
  }))
  ;(await until(()=>q('.qj-home-chat-entry'),'主页没有会话入口')).click()
- await until(()=>q('[aria-label="打开侧边栏"]'),'聊天没有侧栏开关')
- q('[aria-label="打开侧边栏"]').click()
- const footer=await until(()=>q('.qj-drawer-footer'),'没有侧栏固定设置入口')
- const scroller=q('.qj-drawer-groups.split .qj-conversation-list') || q('.qj-drawer-groups')
- assert(!scroller.contains(footer)&&scroller.scrollHeight>scroller.clientHeight,'设置被放进滚动会话列表，或会话列表不滚动')
- const bottom=footer.getBoundingClientRect().bottom
- scroller.scrollTop=scroller.scrollHeight
- await wait(60)
- assert(footer.getBoundingClientRect().bottom===bottom&&q('.qj-drawer').getBoundingClientRect().bottom-bottom>=22,'固定设置入口会滚动，或没有留出底部安全区')
- q('.qj-drawer-settings').click()
- await until(()=>!q('.qj-drawer')&&q('.qj-row-group'),'固定设置入口未关闭侧栏并打开设置')
+ ;(await until(()=>q('.qj-chat-topbar [aria-label="返回"]'),'聊天没有返回入口')).click()
+ const settingsButton=await until(()=>q('.qj-bottom [data-destination=settings]'),'主页没有设置入口')
+ assert(parseFloat(getComputedStyle(settingsButton.closest('nav')).paddingBottom)>=22,'主页导航没有留出底部安全区')
+ settingsButton.click()
+ await until(()=>q('.qj-row-group'),'设置未打开')
  assert(!q('.qj-topbar [aria-label="切换助手"]')&&!q('.qj-workflow-actions'),'设置首页不应显示助手开关')
  const row=byText('.qj-row-group .qj-row span','工作流')
  assert(row?.closest('nav.qj-row-group')?.querySelectorAll('.qj-row').length===13,'工作流未列在单列设置目录')

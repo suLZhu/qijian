@@ -28,7 +28,7 @@ import './FlowerNotes.css'
 import { defaultFlower } from './layout/flowerNotes'
 import './ChatQuickPanels.css'
 import './SettingsForm.css'
-import { AssistantIconsContext, IconBook, IconMore, IconPlug, IconBack, IconChevronRight, IconArrowBottom, IconClose, IconMenu, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconCheck, IconRefresh, IconVolume, IconShare, IconSwitch, IconPin, IconPinOff, IconArchive } from './icons'
+import { AssistantIconsContext, IconBook, IconPlug, IconBack, IconChevronRight, IconArrowBottom, IconClose, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconCheck, IconRefresh, IconVolume, IconShare, IconSwitch } from './icons'
 import { settingItems, settingTabs, assistantSettingTabs, settingsDirectoryLabels, type SettingsSection } from './layout/sections'
 import { confirmDialog } from './uiDialog'
 import './WorkflowToolbar.css'
@@ -130,9 +130,10 @@ function readAssistantState() {
 }
 
 
-const DRAWER_PINS_KEY='ai-home.drawer.conversationPins'
-function readDrawerPins(){
-  const saved=stored<unknown>(DRAWER_PINS_KEY,{})
+// Keep the same persisted key so pins from the old sidebar follow their sessions.
+const CONVERSATION_PINS_KEY='ai-home.drawer.conversationPins'
+function readConversationPins(){
+  const saved=stored<unknown>(CONVERSATION_PINS_KEY,{})
   const entries=saved&&typeof saved==='object'&&!Array.isArray(saved)?Object.entries(saved):[]
   return Object.fromEntries(entries.filter(([,pins])=>Array.isArray(pins)).map(([owner,pins])=>[owner,pins.filter((id:unknown)=>typeof id==='string') as string[]]))
 }
@@ -177,15 +178,7 @@ function incomingStamp(messages:MessageView[]|undefined){
   }
   return ''
 }
-function drawerTime(iso:string,fallbackDate:Date){
-  if(!iso)return '—'
-  const date=new Date(iso)
-  const time=date.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})
-  if(date.toDateString()===fallbackDate.toDateString())return time
-  const year=date.getFullYear()===fallbackDate.getFullYear()?'':(String(date.getFullYear()).slice(-2)+'/')
-  return year+(date.getMonth()+1)+'/'+date.getDate()+' '+time
-}
-const drawerConversationKey=(owner:string,id:string)=>JSON.stringify([owner,id])
+const windowSessionKey=(owner:string,id:string)=>JSON.stringify([owner,id])
 
 
 export default function AppLayout(props:AppLayoutProps = {}) {
@@ -229,68 +222,14 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   useEffect(()=>{setPhoneApp(null);setPhoneNotice('');setSharedWidget(null)},[person])
   const [memoryTab,setMemoryTab]=useState<MemorySpaceTab>('memory')
   const [modelOpen,setModelOpen]=useState(false)
-  const [conversationMenu,setConversationMenu]=useState<string|null>(null)
-  const [rename,setRename]=useState<{assistantId:string;id:string;title:string}|null>(null)
   const [clock,setClock]=useState(()=>new Date())
   useEffect(()=>{const timer=window.setInterval(()=>setClock(new Date()),15000);return()=>window.clearInterval(timer)},[])
-  const [drawer, setDrawer] = useState(false)
-  const [drawerPins,setDrawerPins]=useState(readDrawerPins)
-  const drawerPanel=useRef<HTMLElement>(null)
-  const drawerOpener=useRef<HTMLButtonElement>(null)
-  function closeDrawer(restoreFocus=false){
-    setDrawer(false);setConversationMenu(null);setRename(null)
-    if(restoreFocus)drawerOpener.current?.focus({preventScroll:true})
-  }
-  useEffect(()=>{
-    if(!drawer)return
-    drawerPanel.current?.focus({preventScroll:true})
-    function onKey(event:KeyboardEvent){
-      const dialog=(document.activeElement as HTMLElement|null)?.closest('[role=dialog]')
-      if(dialog&&dialog!==drawerPanel.current)return
-      if(event.key==='Escape'){
-        if(handleBack()){event.preventDefault();event.stopPropagation()}
-        return
-      }
-      if(event.key!=='Tab')return
-      const elements=Array.from(drawerPanel.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),summary')||[])
-        .filter(element=>element.getClientRects().length>0&&(!element.closest('details:not([open])')||element.tagName==='SUMMARY'))
-      const first=elements[0],last=elements.at(-1)
-      if(!first)return
-      const focus=document.activeElement
-      if(event.shiftKey?(focus===first||focus===drawerPanel.current):(focus===last||!drawerPanel.current?.contains(focus))){
-        event.preventDefault()
-        ;(event.shiftKey?last:first)?.focus()
-      }
-    }
-    document.addEventListener('keydown',onKey)
-    return ()=>document.removeEventListener('keydown',onKey)
-  },[drawer])
-  useEffect(()=>{
-    if(!drawer||!conversationMenu)return
-    function outside(event:PointerEvent){
-      if((event.target as Element|null)?.closest('[data-qj-conversation-menu]')?.getAttribute('data-qj-conversation-menu')!==conversationMenu){
-        setConversationMenu(null)
-      }
-    }
-    document.addEventListener('pointerdown',outside)
-    const scroller=drawerPanel.current?.querySelector('.qj-drawer-groups')
-    const activeMenu=Array.from(scroller?.querySelectorAll('[data-qj-conversation-menu]')||[])
-      .find(group=>group.getAttribute('data-qj-conversation-menu')===conversationMenu)?.querySelector('.qj-conversation-menu')
-    if(activeMenu){
-      const viewport=activeMenu.closest('.qj-drawer-groups.split .qj-conversation-list')||scroller
-      if(viewport){
-        const bounds=viewport.getBoundingClientRect()
-        const menu=activeMenu.getBoundingClientRect()
-        if(menu.bottom>bounds.bottom)viewport.scrollTop+=menu.bottom-bounds.bottom
-      }
-    }
-    return ()=>document.removeEventListener('pointerdown',outside)
-  },[drawer,conversationMenu])
-  function toggleDrawerPin(assistantId:string,conversationId:string){
-    const ids=drawerPins[assistantId]||[]
-    const updated={...drawerPins,[assistantId]:ids.includes(conversationId)?ids.filter(id=>id!==conversationId):[...ids,conversationId]}
-    setDrawerPins(updated)
-    try{localStorage.setItem(DRAWER_PINS_KEY,JSON.stringify(updated))}catch{/* pin order is still available for the current session */}
+  const [conversationPins,setConversationPins]=useState(readConversationPins)
+  function toggleConversationPin(assistantId:string,conversationId:string){
+    const ids=conversationPins[assistantId]||[]
+    const updated={...conversationPins,[assistantId]:ids.includes(conversationId)?ids.filter(id=>id!==conversationId):[...ids,conversationId]}
+    setConversationPins(updated)
+    try{localStorage.setItem(CONVERSATION_PINS_KEY,JSON.stringify(updated))}catch{/* pin order is still available for the current session */}
   }
   const [section, setSection] = useState<string | null>(()=>{try{if(sessionStorage.getItem('ai-home.afterRestoreSection')==='data'){sessionStorage.removeItem('ai-home.afterRestoreSection');return '数据与连接'}}catch{}return null})
   const [subsection,setSubsection]=useState('')
@@ -321,7 +260,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if (!props.openChatSignal) return
     setView('chat')
     setSection(null)
-    setDrawer(false)
     setToolsOpen(false)
     setBindingPanel(null)
   }, [props.openChatSignal])
@@ -329,14 +267,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if (!props.openSettingsSignal) return
     setView('settings')
     setSection('数据与连接')
-    setDrawer(false)
     setToolsOpen(false)
     setBindingPanel(null)
   }, [props.openSettingsSignal])
   useEffect(()=>{
     if(!props.openSubscriptionSignal)return
     setView('settings');setSection('供应商与订阅');setSubsection('')
-    setDrawer(false);setToolsOpen(false);setModelOpen(false);setBindingPanel(null)
+    setToolsOpen(false);setModelOpen(false);setBindingPanel(null)
   },[props.openSubscriptionSignal])
   const [conversation, setConversation] = useState<{assistantId:string;id:string}|null>(null)
   const availableConversations = data.conversations[person] || []
@@ -442,7 +379,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     finally{setReadingFiles(false);if(imagePicker.current)imagePicker.current.value='';if(filePicker.current)filePicker.current.value='';if(cameraPicker.current)cameraPicker.current.value=''}
   }
   const actualMessages = props.messages || activeConversation?.messages || stored<Record<string,MessageView[]>>('ai-home.messages', {})[activeConversation?.id || ''] || []
-  const readLetterKey=activeConversation?.id?drawerConversationKey(person,activeConversation.id):''
+  const readLetterKey=activeConversation?.id?windowSessionKey(person,activeConversation.id):''
   const openLetterStamp=view==='chat'?incomingStamp(actualMessages):''
   useEffect(()=>{
     if(!readLetterKey||!openLetterStamp||readLetters[readLetterKey]===openLetterStamp)return
@@ -585,13 +522,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setModelOpen(false)
     setView(next)
     setSection(null)
-    setDrawer(false)
     setToolsOpen(false)
     setEmojiOpen(false)
     setBindingPanel(null)
   }
   const rootIndex=rootPages.findIndex(([route])=>route===view)
-  const rootSwipe=rootIndex>=0&&!section&&!phoneApp&&!drawer&&!phoneCalls.active
+  const rootSwipe=rootIndex>=0&&!section&&!phoneApp&&!phoneCalls.active
   const entryDirection=useRef<0|-1|1>(0)
   useShellSwipe(mainRef,rootSwipe,delta=>{
     const destination=rootPages[rootIndex+delta]
@@ -624,27 +560,18 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       setConversation(null)
       setPerson(assistantId)
     }
-    closeDrawer()
     go('chat')
   }
   function createAssistantChat(assistantId:string){
     setConversation(null)
     if(props.onCreateConversation)props.onCreateConversation(assistantId)
     else setPerson(assistantId)
-    closeDrawer()
     go('chat')
   }
   const backState = useRef<()=>boolean>(()=>false)
   useLayoutEffect(()=>{ backState.current=()=>{
     if(phoneCalls.dismiss())return true
     if(modelOpen){setModelOpen(false);return true}
-    if(conversationMenu&&drawer){
-      const buttons=drawerPanel.current?.querySelectorAll<HTMLButtonElement>('[data-qj-conversation-menu] > .qj-conversation-more')
-      Array.from(buttons||[]).find(button=>button.parentElement?.getAttribute('data-qj-conversation-menu')===conversationMenu)?.focus({preventScroll:true})
-      setConversationMenu(null)
-      return true
-    }
-    if(rename){setRename(null);return true}
     if(messageEdit){setMessageEdit(null);return true}
     if(messageAction){setMessageAction(null);return true}
     if(selection){setSelection(null);return true}
@@ -654,7 +581,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if(emojiOpen){setEmojiOpen(false);return true}
     if(tokensOpen){setTokensOpen(false);return true}
     if(toolsOpen){if(imageChoices)setImageChoices(false);else setToolsOpen(false);return true}
-    if(drawer){closeDrawer(true);return true}
     if(section){setSection(null);return true}
     if(view==='profile'){go(profileReturn.current);return true}
     if(view==='phone'){
@@ -695,8 +621,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const assistantIconScope=view==='chat'||view==='phone'||view==='phone-call'||view==='album'||view==='memory-space'||view==='profile'
   return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-paper-screen={paperScreen} data-default-flower={flower} data-settings-surface={view==='settings'?(section?'detail':'index'):undefined} style={props.appearanceStyle}>
     {view!=='circle-chat'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':'')} style={view==='chat'?activeChatStyle:undefined}>
-      {view==='chat' ? <button ref={drawerOpener} className="qj-icon" aria-label="打开侧边栏" aria-expanded={drawer} onClick={() => {setConversationMenu(null);setRename(null);setDrawer(true)}}><IconMenu size={18}/></button> :
-        view!=='home'&&<button className="qj-icon" aria-label="返回" onClick={() => { handleBack() }}><IconBack size={18}/></button>}
+      {view!=='home'&&<button type="button" className="qj-icon" aria-label="返回" onClick={handleBack}><IconBack size={18}/></button>}
       {view==='chat'
         ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{chatAvatar}</button><span className="qj-top-title qj-chat-title-line"><strong>{title}</strong>{props.showAssistantEmotion&&<AssistantEmotionBadge key={person} assistantId={person}/>}</span></div>
         : view==='home'
@@ -743,20 +668,24 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         main={mainOwner} date={clock} onPin={pinWindow}
         windows={people.map(owner=>{
           const conversations=data.conversations[owner]||[]
-          const recent=liveConversations(conversations)[0]?.item
-          const stamp=recent?incomingStamp(recent.messages):''
-          const summarize=(item:ConversationView)=>({id:item.id,title:item.title,excerpt:recentInteraction(item)})
+          const recent=liveConversations(conversations)[0]
+          const pins=conversationPins[owner]||[]
+          const stamp=recent?incomingStamp(recent.item.messages):''
+          const summarize=({item,at}:{item:ConversationView;at:string})=>({id:item.id,title:item.title,at,pinned:pins.includes(item.id)})
           return {
-            id:owner,name:displayName(owner),
-            recent:recent&&summarize(recent),
-            archived:conversations.filter(item=>item.archived).map(summarize),
-            unread:Boolean(recent&&stamp&&readLetters[drawerConversationKey(owner,recent.id)]!==stamp),
+            id:owner,name:displayName(owner),currentId:data.activeIds[owner],
+            recent:recent&&{...summarize(recent),excerpt:recentInteraction(recent.item)},
+            sessions:liveConversations(conversations,pins).map(summarize),
+            archived:conversations.filter(item=>item.archived).map(item=>({...summarize({item,at:conversationActivity(item)}),excerpt:recentInteraction(item)})),
+            unread:Boolean(recent&&stamp&&readLetters[windowSessionKey(owner,recent.item.id)]!==stamp),
           }
         })}
         onChat={(owner,id)=>{
           if(!id&&props.onCreateConversation){createAssistantChat(owner);return}
           openAssistantChat(owner,id)
         }}
+        onCreate={props.onCreateConversation?createAssistantChat:undefined}
+        onPinSession={toggleConversationPin}
         onProfile={owner=>{setPerson(owner);go('profile')}}
         onRename={props.onRenameConversation} onArchive={props.onArchiveConversation} onDelete={props.onDeleteConversation}
       />}
@@ -934,70 +863,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       <button type="button" onClick={()=>{setToolsOpen(false);imagePicker.current?.click()}}><IconPhoto size={16}/>相册</button>
       <button type="button" onClick={()=>{setToolsOpen(false);cameraPicker.current?.click()}}><IconVideo size={16}/>拍照</button>
     </div>}</div>}
-    {view==='chat'&&drawer && <div className="qj-drawer-layer">
-      <button type="button" className="qj-scrim" tabIndex={-1} aria-label="关闭菜单" onClick={()=>closeDrawer(true)}/>
-      <aside className="qj-drawer" ref={drawerPanel} role="dialog" aria-modal="true" aria-label="助手会话" tabIndex={-1}>
-        <div className={'qj-drawer-groups'+(people.length===2?' split':'')}>
-          {people.map(p=>{
-            const items=data.conversations[p]||[]
-            const pins=drawerPins[p]||[]
-            const live=liveConversations(items,pins)
-            const archived=items.filter(item=>item.archived)
-            return <section key={p} className={'qj-drawer-group'+(p===person?' selected':'')}>
-              <div className="qj-drawer-group-head">
-                <h2 className="qj-drawer-assistant">
-                  <span className="qj-drawer-avatar">{avatar(p)}</span><span className="qj-drawer-assistant-name">{displayName(p)}</span>
-                  <small className="qj-drawer-count" aria-label={live.length+' 个聊天窗口'}>{live.length} 个</small>
-                </h2>
-                {props.onCreateConversation&&<button type="button" className="qj-drawer-create" aria-label={displayName(p)+'：新建会话'} title="新建会话" onClick={()=>createAssistantChat(p)}><IconPlus size={15}/></button>}
-              </div>
-              <div className="qj-conversation-list">
-                {live.length===0&&<p className="qj-drawer-empty">还没有会话</p>}
-                {live.map(({item,at})=>{
-                  const key=drawerConversationKey(p,item.id)
-                  const current=p===person&&activeConversation?.id===item.id
-                  const pinned=pins.includes(item.id)
-                  const menuOpen=conversationMenu===key
-                  return <div className="qj-conversation-row" key={item.id}>
-                    <button type="button" className={'qj-drawer-conv'+(current?' selected':'')} aria-current={current?'page':undefined} onClick={()=>openAssistantChat(p,item.id)}>
-                      <span className="qj-drawer-conv-title">{item.title}</span>
-                      {pinned&&<span className="qj-drawer-pin" role="img" aria-label="已置顶" title="已置顶"><IconPin size={12}/></span>}
-                      {at?<time dateTime={at} title={formatMessageTime({at})}>{drawerTime(at,clock)}</time>:<small aria-label="无活跃时间">—</small>}
-                    </button>
-                    <div className="qj-conversation-actions" data-qj-conversation-menu={key}>
-                      <button type="button" className="qj-conversation-more" aria-label={'会话操作 '+item.title} aria-expanded={menuOpen}
-                        onClick={()=>setConversationMenu(old=>old===key?null:key)}><IconMore size={15}/></button>
-                      {menuOpen&&<div className="qj-conversation-menu" role="group" aria-label={'会话操作 '+item.title}>
-                        <button type="button" aria-label={pinned?'取消置顶':'置顶'} title={pinned?'取消置顶':'置顶'} aria-pressed={pinned} onClick={()=>{toggleDrawerPin(p,item.id);setConversationMenu(null)}}>{pinned?<IconPinOff size={16}/>:<IconPin size={16}/>}</button>
-                        {props.onRenameConversation&&<button type="button" aria-label="重命名" title="重命名" onClick={()=>{setConversationMenu(null);setRename({assistantId:p,id:item.id,title:item.title})}}><IconEdit size={16}/></button>}
-                        {props.onArchiveConversation&&<button type="button" aria-label="归档" title="归档" onClick={()=>{setConversationMenu(null);props.onArchiveConversation?.(item.id,true,p)}}><IconArchive size={16}/></button>}
-                        {props.onDeleteConversation&&<button type="button" className="is-danger" aria-label="删除" title="删除" onClick={()=>{setConversationMenu(null);void props.onDeleteConversation?.(item.id,p)}}><IconClose size={16}/></button>}
-                      </div>}
-                    </div>
-                    {rename?.assistantId===p&&rename.id===item.id&&<form className="qj-conversation-rename" onSubmit={event=>{
-                      event.preventDefault()
-                      if(!rename.title.trim())return
-                      props.onRenameConversation?.(item.id,rename.title.trim(),p);setRename(null)
-                    }}><input aria-label="会话名称" autoFocus value={rename.title} onChange={e=>setRename({...rename,title:e.target.value})}/><button type="submit" disabled={!rename.title.trim()}>保存</button><button type="button" onClick={()=>setRename(null)}>取消</button></form>}
-                  </div>
-                })}
-                {archived.length>0&&<details className="qj-archived">
-                  <summary>已归档</summary>
-                  {archived.map(item=><div className="qj-conversation-row" key={item.id}>
-                    <span className="qj-drawer-archived-title">{item.title}</span>
-                    {props.onArchiveConversation&&<button type="button" className="qj-conversation-action" aria-label={'恢复 '+item.title} onClick={()=>props.onArchiveConversation?.(item.id,false,p)}>恢复</button>}
-                  </div>)}
-                </details>}
-              </div>
-            </section>
-          })}
-        </div>
-        <footer className="qj-drawer-footer">
-          <button type="button" className="qj-drawer-settings" onClick={()=>{closeDrawer();go('settings')}}><IconSettings size={16}/><span>设置</span></button>
-        </footer>
-      </aside>
-    </div>}
-
   </div></AssistantIconsContext.Provider>
 }
 
