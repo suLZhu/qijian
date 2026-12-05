@@ -1,11 +1,9 @@
 /* 世界书列表与编辑表单共用主题色和分隔线。 */
 .worldbook-panel{box-sizing:border-box;min-width:0;padding:0;background:var(--bg-surface);color:var(--text-primary)}
 .worldbook-list-page[hidden],.worldbook-form-page[hidden]{display:none!important}
-.worldbook-title-row,.worldbook-form-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);margin:0 0 var(--ui-section-gap,var(--space-2))}
-.worldbook-title-row>div:first-child{min-inline-size:0}
-.worldbook-title-row h3{margin:0;font-size:var(--type-item)}.worldbook-title-row p{margin:0;font-size:var(--type-meta);color:var(--text-secondary);overflow-wrap:anywhere}
-.worldbook-form-head{justify-content:flex-start}.worldbook-form-head b{font-size:var(--type-item)}
-.worldbook-toolbar{display:flex;flex:none;gap:var(--space-1)}
+.worldbook-form-head{display:flex;align-items:center;gap:var(--space-2);margin-block-end:var(--ui-section-gap)}
+.worldbook-form-head b{font-size:var(--type-item)}
+.worldbook-toolbar{display:flex;justify-content:flex-end;gap:var(--space-1)}
 .world-actions button{
   display:inline-flex;align-items:center;justify-content:center;min-block-size:var(--ui-control-height);
   padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);
@@ -23,31 +21,25 @@
   border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font-size:var(--type-caption);
 }
 .worldbook-search-input::-webkit-search-cancel-button{display:none}
-.worldbook-list h4{display:flex;align-items:center;gap:var(--space-2);margin:var(--space-2) 0 var(--space-1);font-size:var(--type-caption)}
-.worldbook-list h4 small,.worldbook-empty{color:var(--text-secondary);font-weight:400;font-size:var(--type-meta)}
-.worldbook-empty{margin:0;padding-block:var(--space-2)}
+.worldbook-empty{margin:0;padding-block:var(--space-2);color:var(--text-secondary);font-size:var(--type-meta)}
 /* Card classes are independent of the retired flat .world-entry layout. */
 .worldbook-entry-card{
   min-inline-size:0;display:grid;gap:var(--space-1);margin-block:var(--space-2);
   padding:var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);
   border-radius:var(--radius-card,var(--radius-control));background:var(--bg-surface);
 }
-.worldbook-card-head,.worldbook-card-title,.worldbook-card-preview{display:flex;align-items:center;gap:var(--space-2);min-inline-size:0}
-.worldbook-card-head input[type=checkbox]{flex:none}
-.worldbook-card-title,.worldbook-card-preview{
-  text-align:start;color:var(--text-primary);font:inherit;background:var(--transparent);border:0;
-  padding:var(--space-1);min-block-size:var(--ui-control-height);cursor:pointer;
+.worldbook-card-head{
+  display:flex;align-items:center;gap:var(--space-2);min-inline-size:0;min-block-size:var(--ui-control-height);
 }
-.worldbook-card-title{flex:1}
-.worldbook-card-title b,.worldbook-card-meta>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-inline-size:0}
-.worldbook-card-title small,.worldbook-card-meta{color:var(--text-secondary);font-size:var(--type-meta)}
-.worldbook-card-title small{flex:none}
-.worldbook-card-preview{justify-content:space-between;color:var(--text-secondary)}
-.worldbook-card-meta{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1) var(--space-2);min-inline-size:0}
-.worldbook-card-meta>span:first-child{max-inline-size:100%}
-.worldbook-card-detail{min-inline-size:0;padding:var(--space-1);font-size:var(--type-caption);overflow-wrap:anywhere}
-.worldbook-card-detail p{margin:var(--space-1) 0;white-space:pre-wrap;line-height:var(--ui-copy-line)}
-.worldbook-card-detail small{color:var(--text-secondary);font-size:var(--type-meta)}
+.worldbook-card-head input[type=checkbox]{flex:none}
+.worldbook-card-title{
+  flex:1;min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-item);
+}
+.worldbook-card-meta{
+  display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1) var(--space-2);
+  min-inline-size:0;color:var(--text-secondary);font-size:var(--type-meta);
+}
+.worldbook-card-meta>span{white-space:nowrap}
 .world-actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2)}
 .worldbook-card-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-1)}
 .worldbook-card-actions button{min-inline-size:0;white-space:nowrap;font-size:var(--type-button)}

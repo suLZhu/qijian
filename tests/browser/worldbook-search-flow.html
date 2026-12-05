@@ -41,7 +41,7 @@ try{
    bindings:{[alice]:{modelProfileId,keyId:'key'},[bob]:{modelProfileId,keyId:'key'}},
    worldEntries:[
      entry('wb-a',aName,'甲的正文特征','验收入口,UniqueKey,'+'NoSpaces'.repeat(50),alice),
-     entry('wb-b',bName,bData,'验收入口',bob),
+     {...entry('wb-b',bName,bData,'不应出现在列表的保留关键词',bob),always:true,scanDepth:4,position:'depth',depth:4},
    ],chatDisplay:{toolsEnabled:false,timeEnabled:false},
  }
  for(const [key,value] of Object.entries(seed))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
@@ -60,8 +60,13 @@ try{
  await until(()=>row(aName),'世界书数据没有显示')
  check(!search()&&count()===2,'世界书不应默认显示搜索栏')
  check(!q('.world-entry-current-binding')&&!q('.worldbook-list').textContent.includes('未关联'),'仍显示容易误解的关联标记')
- const folded=row(aName)
- check(!q('.worldbook-card-detail',folded)&&q('.worldbook-card-meta',folded).textContent.includes('优先级')&&q('.worldbook-card-actions',folded).children.length===3,'列表没有直接显示摘要和三个操作')
+ const folded=row(aName),alwaysRow=row(bName)
+ const meta=el=>[...el.querySelectorAll('.worldbook-card-meta > span')].map(span=>span.textContent).join('|')
+ check(!q('.worldbook-list-page h3,.worldbook-list-page h4'),'列表仍有重复标题或数量标题')
+ check(q('.worldbook-card-title',folded).textContent===aName&&q('.worldbook-card-title',alwaysRow).textContent===bName,'标题混入触发方式')
+ check(meta(folded)==='关键词|优先级 0|扫描 0|系统提示词|尾部'&&meta(alwaysRow)==='常驻|优先级 0|扫描 4|系统提示词|深度 4','触发方式未按真实设置单独显示，或摘要顺序错了：'+meta(folded)+' / '+meta(alwaysRow))
+ check(!folded.textContent.includes('UniqueKey')&&!alwaysRow.textContent.includes('保留关键词')&&!folded.textContent.includes('甲的正文特征'),'列表泄露了关键词或正文')
+ check(!q('.worldbook-entry-card [aria-expanded],.worldbook-card-preview,.worldbook-card-detail')&&q('.worldbook-card-actions',folded).children.length===3,'仍有展开入口，或列表操作缺失')
  const enabledBox=q('input[type=checkbox]',folded)
  check(enabledBox.checked&&getComputedStyle(enabledBox).backgroundColor==='rgb(255, 255, 255)'&&
    getComputedStyle(enabledBox,'::after').borderRightColor==='rgb(17, 17, 17)','列表勾选框不是白底黑勾')
@@ -95,12 +100,14 @@ try{
  check(handleBack(),'系统返回未关闭搜索')
  await until(()=>!search()&&count()===2,'系统返回误离开世界书')
  await openSearch();fill(search(),'uniquekey')
- await click(()=>q('.worldbook-card-title',row(aName)),'不能展开长条目')
+ q('.worldbook-card-title',row(aName)).click()
+ check(!editor()&&!row(aName).textContent.includes('甲的正文特征'),'点标题不应展开或进入编辑')
  const entryA=row(aName)
  check(entryA.scrollWidth<=entryA.clientWidth+1,'长标题或无空格关键词使条目横向溢出')
  const beforeB=JSON.stringify(stored().find(e=>e.id==='wb-b'))
  await click(()=>exact('.world-actions button','编辑',entryA),'不能编辑条目')
  await until(editor,'没有进入编辑表单')
+ check(q('.world-content-label textarea',editor()).value==='甲的正文特征','编辑页没有原正文')
  const trigger=q('.world-trigger-choices',editor())
  const [constant,keyword]=trigger.querySelectorAll('input')
  check(!constant.checked&&keyword.checked&&!editor().textContent.includes('什么时候使用'),'触发选项未改为两项勾选')
@@ -144,7 +151,7 @@ try{
  await click(()=>exact('.world-save-actions button:not(:disabled)','保存条目'),'新增不能保存')
  await until(()=>row('临时新增世界书'),'新增没保存')
  check(stored().find(e=>e.title==='临时新增世界书').boundCharacters.join()===bob,'新增未准确保存角色')
- await click(()=>q('.worldbook-card-title',row('临时新增世界书')),'新增未能展开')
+ check(meta(row('临时新增世界书')).startsWith('关键词|')&&!row('临时新增世界书').textContent.includes('临时条目内容'),'关键词未填时显示了占位提示或正文')
  await click(()=>exact('.world-actions button','删除',row('临时新增世界书')),'删除按钮不可用')
  await click(()=>q('.ui-dialog .ui-dialog-ok'),'删除弹窗没有确认')
  await until(()=>!row('临时新增世界书')&&count()===2,'删除没有同步')

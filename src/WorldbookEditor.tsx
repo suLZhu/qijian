@@ -5,7 +5,7 @@ import { pushBackHandler } from './backStack.mjs'
 import { ASSISTANT_IDS, toAssistantId } from './assistantIdentity'
 import { SoftSelect } from './SoftSelect'
 import { confirmDialog, alertDialog } from './uiDialog'
-import { IconArrowDown, IconArrowUp, IconBook, IconChevronDown, IconChevronRight, IconClose, IconPlus, IconSearch } from './icons'
+import { IconArrowDown, IconArrowUp, IconClose, IconPlus, IconSearch } from './icons'
 
 // 数字输入：允许先把内容删空再输入新数字（输入框里保留空字符串，失焦才落回 0）。
 function NumberField({value,onChange,min,max}:{value:number;onChange:(n:number)=>void;min?:number;max?:number}){
@@ -31,7 +31,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  const fallbackPerson=people[0]||DEFAULT_PEOPLE[0]
  const currentPerson=viewedPerson&&people.includes(viewedPerson)?viewedPerson:fallbackPerson
  const label=(id:Person)=>personLabel?personLabel(id):id
- const [editing,setEditing]=useState<string|null>(null), [openId,setOpenId]=useState<string|null>(null), [showForm,setShowForm]=useState(false), [title,setTitle]=useState(''), [keywords,setKeywords]=useState(''), [content,setContent]=useState(''), [always,setAlways]=useState(false), [enabled,setEnabled]=useState(true), [query,setQuery]=useState('')
+ const [editing,setEditing]=useState<string|null>(null), [showForm,setShowForm]=useState(false), [title,setTitle]=useState(''), [keywords,setKeywords]=useState(''), [content,setContent]=useState(''), [always,setAlways]=useState(false), [enabled,setEnabled]=useState(true), [query,setQuery]=useState('')
  const [boundCharacters,setBoundCharacters]=useState<Person[]>([fallbackPerson]),[useRegex,setUseRegex]=useState(false),[caseSensitive,setCaseSensitive]=useState(false),[target,setTarget]=useState<WorldEntry['target']>('system'),[position,setPosition]=useState<WorldEntry['position']>('tail'),[depth,setDepth]=useState(4),[priority,setPriority]=useState(0)
  const fileRef=useRef<HTMLInputElement>(null)
  const entriesRef=useRef(entries)
@@ -73,9 +73,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
 
  return <div className="tool-panel worldbook-panel">
  <div className="worldbook-list-page" hidden={showForm}>
-   <div className="worldbook-title-row">
-     <div><h3>世界书</h3><p className="muted">共 {entries.length} 条</p></div>
-     <div className="worldbook-toolbar">
+   <div className="worldbook-toolbar" role="group" aria-label="世界书操作">
        <button data-icon-action="" ref={searchToggle} type="button" title={searchOpen?'收起搜索':'搜索世界书'} aria-label={searchOpen?'收起世界书搜索':'搜索世界书'}
          aria-expanded={searchOpen} aria-controls={searchOpen?searchId:undefined}
          onClick={()=>searchOpen?closeSearch():setSearchOpen(true)}><IconSearch size={15}/></button>
@@ -83,7 +81,6 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
        <button data-icon-action="" type="button" title="导入 JSON" aria-label="导入 JSON" onClick={()=>fileRef.current?.click()}><IconArrowDown size={15}/></button>
        <button data-icon-action="" type="button" title="导出世界书" aria-label="导出世界书" onClick={exportFile}><IconArrowUp size={15}/></button>
        <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={importFile}/>
-     </div>
    </div>
    {searchOpen&&<div className="worldbook-search-row" id={searchId}>
      <input ref={searchInput} type="search" className="worldbook-search-input" aria-label="搜索世界书条目"
@@ -94,36 +91,21 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
        onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeSearch()}}}/>
      <button data-icon-action="" type="button" className="worldbook-search-dismiss" aria-label="清空并收起世界书搜索" title="清空并收起" onClick={closeSearch}><IconClose size={15}/></button>
    </div>}
-   <section className="worldbook-list worldbook-catalog">
-     <h4>已添加的条目<small>{searchText?`${visible.length} / ${entries.length}`:entries.length}</small></h4>
+   <section className="worldbook-list worldbook-catalog" aria-label="世界书条目">
      {!visible.length&&<p className="worldbook-empty" role="status">{searchText?'没有匹配的条目。':'还没有条目。'}</p>}
      {visible.map(e=>{
-       const expanded=openId===e.id
        const targetLabel=({system:'系统提示词',user:'用户消息',assistant:'助手消息'})[e.target]
        const positionLabel=({top:'顶部',tail:'尾部',depth:'深度 '+e.depth})[e.position]
-       const keywordLabel=e.keywords||'未设置关键词'
        return <article className="worldbook-entry-card" key={e.id}>
          <div className="worldbook-card-head">
-           <button type="button" className="worldbook-card-title" aria-expanded={expanded} title={e.title}
-             onClick={()=>setOpenId(expanded?null:e.id)}>
-             <IconBook size={16}/><b>{e.title}</b>{e.always&&<small>常驻</small>}
-           </button>
+           <b className="worldbook-card-title" title={e.title}>{e.title}</b>
            <input type="checkbox" checked={e.enabled} aria-label={e.enabled?'停用「'+e.title+'」':'启用「'+e.title+'」'}
              onChange={event=>onChange(entriesRef.current.map(x=>x.id===e.id?{...x,enabled:event.target.checked}:x))}/>
          </div>
-         <button type="button" className="worldbook-card-preview" aria-expanded={expanded}
-           aria-label={(expanded?'收起详情：':'展开详情：')+e.title} onClick={()=>setOpenId(expanded?null:e.id)}>
-           <span className="worldbook-card-meta" title={expanded?undefined:keywordLabel}>
-             <span>{keywordLabel}</span><span>优先级 {e.priority}</span><span>扫描 {e.scanDepth}</span>
-             <span>{targetLabel} · {positionLabel}</span>
-           </span>
-           {expanded?<IconChevronDown size={14}/>:<IconChevronRight size={14}/>}
-         </button>
-         {expanded&&<div className="worldbook-card-detail">
-           {e.keywords&&<small>关键词：{e.keywords}</small>}
-           <p>{e.content}</p>
-           {!!e.boundCharacters.length&&<small>绑定角色：{e.boundCharacters.map(label).join('、')}</small>}
-         </div>}
+         <div className="worldbook-card-meta">
+           <span>{e.always?'常驻':'关键词'}</span><span>优先级 {e.priority}</span><span>扫描 {e.scanDepth}</span>
+           <span>{targetLabel}</span><span>{positionLabel}</span>
+         </div>
          <div className="world-actions worldbook-card-actions">
            <button type="button" aria-label={'编辑「'+e.title+'」'} onClick={()=>edit(e)}>编辑</button>
            <button type="button" aria-label={'复制「'+e.title+'」'} title="复制为停用条目" onClick={()=>{

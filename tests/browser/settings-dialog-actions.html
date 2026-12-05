@@ -87,8 +87,8 @@ try{
  await until(()=>q('.worldbook-panel'),'世界书未加载')
  const row=title=>[...document.querySelectorAll('.worldbook-entry-card')].find(el=>q('b',el)?.textContent===title)
  await verify({section:'world',title:'删除世界书条目',key:'world',
- prepare:async()=>{const toggle=await until(()=>q('.worldbook-card-title',row('待删除世界书')),'测试世界书未显示');if(toggle.getAttribute('aria-expanded')!=='true')toggle.click()},
- launch:()=>byText('.world-actions button','删除'),kept:()=>row('待删除世界书'),removed:()=>!row('待删除世界书')&&row('保留世界书')})
+ prepare:()=>until(()=>row('待删除世界书'),'测试世界书未显示'),
+ launch:()=>q('[aria-label="删除「待删除世界书」"]'),kept:()=>row('待删除世界书'),removed:()=>!row('待删除世界书')&&row('保留世界书')})
  const input=q('.worldbook-panel input[type=file]')
  const file=new DataTransfer()
  file.items.add(new File(['not valid json'],'invalid.json',{type:'application/json'}))
