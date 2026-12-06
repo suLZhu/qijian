@@ -1,4 +1,5 @@
 import { cleanupMessageText } from './messageCleanup.mjs'
+import { missingVoiceContext } from './voiceRecognitionFallback.mjs'
 
 const stageTag=/<(action|stage_direction)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi
 const stagePrefix=/^(?:(?:\s*(?:[（(][^）)\r\n]+[）)]|\*(?!\*)[^*\r\n]+\*|【(?:动作|旁白|舞台提示)[^】]*】|\[(?:动作|旁白|舞台提示)[^\]]*\]))\s*)+/u
@@ -30,6 +31,9 @@ export function assistantConversationText(message){
 
 export function conversationTextWithVoice(message){
   const content=String(message?.content||'')
-  if(!['user','assistant'].includes(message?.role)||content.trim()||!Array.isArray(message.attachments))return content
-  return message.attachments.map(readVoiceTranscript).filter(Boolean).join('\n')
+  if(!['user','assistant'].includes(message?.role)||!Array.isArray(message.attachments))return content
+  const fallback = message.role==='user' ? missingVoiceContext(message.attachments) : ''
+  if(content.trim())return fallback?[content,fallback].join('\n'):content
+  const transcripts = message.attachments.map(readVoiceTranscript).filter(Boolean)
+  return [...transcripts,...(fallback?[fallback]:[])].join('\n')
 }

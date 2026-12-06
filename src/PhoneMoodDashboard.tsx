@@ -12,7 +12,7 @@ import './PhoneMoodDashboard.css'
 const HOUR=3_600_000
 const DAY=24*HOUR
 const drives={missing:'想念值',sharing:'分享欲',curiosity:'好奇心',moodSwing:'小情绪'} as const
-const actions={status:'主页状态',moment:'朋友圈',game:'小游戏邀请',message:'主动私聊'} as const
+const actions={status:'主页状态',moment:'朋友圈',game:'小游戏邀请',message:'主动私聊',call:'模拟来电'} as const
 const weather:Record<EmotionTag,string>={
   悸动:'心口有微光',渴慕:'候着一阵暖风',撩拨:'晴风来闹',沉溺:'陷进柔软云层',
   偏爱:'窗边暖晴',妒意:'云边有点酸',委屈:'屋檐下有点小雨',嗔怒:'风有一点急',
@@ -38,7 +38,7 @@ function usePulse(person:string){
 export function MoodPulseControls({person}:{person:string}){
   const pulse=usePulse(person)
   const [error,setError]=useState('')
-  function configure(patch:{enabled?:boolean;allowMessages?:boolean}){
+  function configure(patch:{enabled?:boolean;allowMessages?:boolean;allowCalls?:boolean}){
     try{
       const stored=configurePulse(person,patch)
       setError(Object.entries(patch).every(([key,value])=>stored[key as keyof typeof patch]===value)?'':'未能保存自主生活设置，请重试。')
@@ -47,6 +47,7 @@ export function MoodPulseControls({person}:{person:string}){
   return <div className="phone-mood-controls">
     <label><input type="checkbox" checked={pulse.enabled} onChange={e=>configure({enabled:e.target.checked})}/>自主生活</label>
     <label><input type="checkbox" checked={pulse.allowMessages} onChange={e=>configure({allowMessages:e.target.checked})}/>允许主动发消息</label>
+    <label><input type="checkbox" checked={pulse.allowCalls} onChange={e=>configure({allowCalls:e.target.checked})}/>允许应用内模拟来电</label>
     <p>仅巡检不消耗 Token。达到触发线且有动作额度时，才可能调用模型。</p>
     {error&&<p role="alert">{error}</p>}
   </div>

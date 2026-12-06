@@ -91,7 +91,7 @@ export async function recognizeAudio({ vendor, config, file, signal, onAttempt, 
     }
     controller.signal.throwIfAborted()
     const text = config.mode === 'understand' ? data?.choices?.[0]?.message?.content : data?.text
-    if (typeof text !== 'string' || !text.trim()) throw new Error('接口未返回识别文字')
+    if (typeof text !== 'string' || !text.trim()) throw Object.assign(new Error('接口未返回识别文字'),{code:'HEARING_EMPTY_TRANSCRIPT'})
     return { text, usage:data?.usage || null, status:response.status }
   } catch(error) {
     controller.signal.throwIfAborted()

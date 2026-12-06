@@ -163,6 +163,7 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
   inline-size:var(--ui-control-height);justify-content:center;pointer-events:auto;
 }
 
+.qj-history-vision-notice{display:block;margin-block-start:var(--space-1);color:var(--qj-muted);font-size:var(--type-meta)}
 .qj-message-meta{margin-block-end:calc(var(--space-1) / 2);color:var(--qj-muted);font-size:var(--type-meta)}
 
 .qj-avatar img{inline-size:100%;block-size:100%;object-fit:cover;border-radius:inherit;display:block}

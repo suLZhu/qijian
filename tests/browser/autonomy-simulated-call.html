@@ -1,0 +1,61 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {PULSE_EVENT,PULSE_STORAGE_PREFIX,readPulse} from '/src/autonomyPulse.mjs'
+import {readPhoneCallHistory} from '/src/phoneCallHistory.mjs'
+const owner='assistant-yanweixi',q=s=>document.querySelector(s),url=location.origin+'/pulse-call-fixture/v1'
+const reqs=[], original=window.fetch,root=createRoot(q('#app'))
+const key=PULSE_STORAGE_PREFIX+encodeURIComponent(owner)
+const save=(k,v)=>localStorage.setItem(k,JSON.stringify(v))
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function until(fn,message){for(let i=0;i<200;i++){const got=fn();if(got)return got;await wait(40)}throw Error(message)}
+const check=(v,message)=>{if(!v)throw Error(message)}
+const click=async selector=>(await until(()=>q(selector),'找不到 '+selector)).click()
+const arm=(overrides={})=>{
+ const p=readPulse(owner)
+ save(key,{...p,enabled:true,allowCalls:true,allowMessages:true,quietStart:'00:00',quietEnd:'00:00',
+  nextAt:Date.now()-1,scoredAt:Date.now(),counts:{status:0,moment:0,game:0,message:0,call:0},
+  drives:{missing:99,sharing:0,curiosity:0,moodSwing:0},...overrides})
+ window.dispatchEvent(new CustomEvent(PULSE_EVENT,{detail:{assistantId:owner}}))
+}
+const hasRinger=()=>q('dialog[open][aria-label="模拟来电"]')
+try{
+ const vendor={id:'pulse-call-test',name:'模拟渠道',endpoint:url,apiProtocol:'openai',keys:[{id:'k',value:'test'}],models:[{id:'pulse-call',selected:true}]}
+ const t=Date.now()
+ for(const [k,v] of Object.entries({'ai-home.vendors':[vendor],
+  'ai-home.modelProfiles':[{id:'pulse-call',name:'模拟',vendorId:vendor.id,endpoint:url,model:'pulse-call'}],
+  'ai-home.defaultModel':'pulse-call','ai-home.chatDisplay':{toolsEnabled:false,timeEnabled:false},
+  'ai-home.conversations':{[owner]:[{id:'existing',title:'现有会话',updatedAt:new Date(t).toISOString(),messages:[{id:'u',role:'user',at:new Date(t-9*3600000).toISOString(),content:'昨晚好'}]}]},
+  'ai-home.activeConversationIds':{[owner]:'existing'}}))save(k,v)
+ window.fetch=async (input,init)=>{
+  if(!String(input).startsWith(url+'/'))return original(input,init)
+  const body=JSON.parse(init.body)
+  if(!body.messages?.[0]?.content?.startsWith('你在栖间自主生活。'))return Response.json({choices:[{message:{content:'{}'}}]})
+  reqs.push(JSON.parse(body.messages.at(-1).content).eligible)
+  return Response.json({choices:[{message:{content:JSON.stringify({actions:[{type:'call',phoneNumber:'untrusted'}]})}}]})
+ }
+ arm()
+ root.render(React.createElement(App))
+ await until(hasRinger,'没有拉起真实 App 的内置模拟来电')
+ await until(()=>readPulse(owner).callCooldownUntil>Date.now()&&!readPulse(owner).runId,'没有持久化独立来电冷却')
+ check(readPhoneCallHistory(owner).length===1&&reqs[0].includes('call'),'没有生成该助手的通话历史')
+ await click('dialog[open] .phone-call-decline')
+ await until(()=>!hasRinger(),'拒接后没有关闭')
+ check(readPhoneCallHistory(owner)[0].state==='declined','拒接未持久化')
+ arm() // Keep the persisted cooldown; daily counts alone cannot permit another ring.
+ await until(()=>reqs.length===2&&!readPulse(owner).runId,'没有完成冷却检查')
+ check(!reqs[1].includes('call')&&!hasRinger(),'冷却中仍提供或拉起来电')
+ await click('.qj-home-chat-entry')
+ const composer=await until(()=>q('.qj-compose-input'),'没有进入对应会话')
+ composer.focus()
+ arm({callCooldownUntil:0}) // Simulate the next eligible day while composing.
+ await until(()=>reqs.length===3&&readPulse(owner).counts.message===1&&!readPulse(owner).runId,'输入时没收到安静兜底消息')
+ check(!hasRinger()&&readPhoneCallHistory(owner).length===1,'正在输入时出现来电')
+ await until(()=>q('.qj-chat')?.textContent.includes('你有空再来找我就好'), '兜底消息没有写进该助手会话')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount();window.fetch=original}
+</script></body></html>

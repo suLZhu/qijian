@@ -19,7 +19,7 @@ try{
   browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']})
   const page=await browser.newPage();await page.setViewport({width:360,height:820})
   page.setDefaultTimeout(14000)
-  const draws=[],issues=[],imageTools=[],enabledChatTools=[]
+  const draws=[],issues=[],imageTools=[],enabledChatTools=[],voiceFallbackRequests=[]
   const rich=['| 项目 | 值 |','| --- | --- |','| 咖啡 | 28 |','','<span style="color:teal">这段变色</span>','','```js','const n = 9;','```','','```html','<style>h1{color:teal;background-image:url(/preview-forbidden)}</style><h1>可视化卡片</h1><script>throw Error("sandbox escaped")</script>','```'].join('\n')
   const sse=(...chunks)=>chunks.map(delta=>'data: '+JSON.stringify({choices:[{delta}]})+'\n\n').join('')+'data: [DONE]\n\n'
   page.on('pageerror',error=>issues.push(error.message))
@@ -41,6 +41,7 @@ try{
       enabledChatTools.push(body.tools?.map(t=>t.function.name)||[])
       if(tool){imageTools.push(JSON.parse(tool.content));answer=sse({})}
       else if(text.includes('生成一张图'))answer=sse({tool_calls:[{index:0,id:'paint-tool',type:'function',function:{name:'chat_send_image',arguments:JSON.stringify({prompt:'蓝色小猫'})}}]})
+      else if(text.includes('当前未配置可用的听觉识别能力')){voiceFallbackRequests.push(text);answer=sse({content:'这段语音没听清，可以换成文字再说一次。'})}
       else answer=sse({content:rich})
       await request.respond({status:200,contentType:'text/event-stream',body:answer})
     }catch(error){issues.push(error.message);await request.abort().catch(()=>{})}
@@ -87,8 +88,9 @@ try{
   assert.equal(await page.$eval('.qj-ai-bubble .rich-text table td',el=>el.textContent),'咖啡')
   assert.equal(await page.$eval('.qj-ai-bubble code .qj-syntax-keyword',el=>el.textContent),'const')
   assert.equal(await page.$eval(iframe,el=>el.contentDocument),null)
-  // The parent starts capture even though the assistant voice-reply setting is off
-  // and no recognition vendor or model is configured. Raw send makes no model call.
+  // The recording persists without ASR, but the model gets one explicit
+  // unavailable marker instead of hearing imaginary words or dropping the turn.
+  await page.waitForFunction(()=>!document.querySelector('button[aria-label="停止生成"]'))
   const rounds=enabledChatTools.length
   await page.click('button[aria-label="语音输入"]')
   await page.waitForSelector('.qj-compose-wave')
@@ -97,12 +99,16 @@ try{
   await page.waitForFunction(()=>[...document.querySelectorAll('.qj-compose-recorder button')].some(b=>b.textContent.trim()==='发送'))
   await page.evaluate(()=>[...document.querySelectorAll('.qj-compose-recorder button')].find(b=>b.textContent.trim()==='发送').click())
   await page.waitForSelector('.qj-message.mine .qj-voice-message')
-  assert.equal(enabledChatTools.length,rounds)
+  await page.waitForFunction(()=>document.querySelector('.qj-chat')?.textContent.includes('这段语音没听清')&&
+    !document.querySelector('button[aria-label="停止生成"]'))
+  assert.equal(enabledChatTools.length,rounds+1)
+  assert.equal(voiceFallbackRequests.length,1)
+  assert.match(voiceFallbackRequests[0],/无法获取语音内容.*不要猜测内容/)
   await page.reload({waitUntil:'domcontentloaded'});await chat()
   await page.waitForFunction(sel=>document.querySelector(sel)?.naturalWidth===1,{},image)
   await page.waitForSelector(iframe)
   await page.waitForSelector('.qj-message.mine .qj-voice-message')
   assert.equal(draws.length,1)
   assert.deepEqual(issues,[])
-  console.log('Chat rich media: assistant image tool persisted, HTML sandbox isolated, table/highlight/color and reload passed')
+  console.log('Chat rich media: assistant image, HTML isolation, rich formatting, unrecognized voice fallback and reload passed')
 }finally{await browser?.close();preview.kill()}

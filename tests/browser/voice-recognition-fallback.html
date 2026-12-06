@@ -1,0 +1,116 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body>
+<div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+const q=s=>document.querySelector(s),A='assistant-yanweixi',B='assistant-yanshuo'
+const root=createRoot(q('#app'))
+const oldFetch=window.fetch
+const requests=[]
+let asrResponse='empty',audioCalls=0
+let holdTranscription=null, finishTextReply=null
+const endpoint=location.origin+'/voice-recognition-fixture/v1'
+function assert(ok,why){if(!ok)throw Error(why)}
+async function until(check,why){
+  for(let i=0;i<210;i++){
+    const out=check()
+    if(out)return out
+    await new Promise(resolve=>setTimeout(resolve,25))
+  }
+  throw Error(why)
+}
+const composer=()=>q('.qj-compose-input')
+const reply=(content)=>new Response('data: '+JSON.stringify({choices:[{delta:{content}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+const actualCurrent=(request)=>request.messages.findLast(m=>m.role==='user')?.content||''
+function draft(text){
+  const input=composer()
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,text)
+  input.dispatchEvent(new Event('input',{bubbles:true}))
+}
+function stored(){return JSON.parse(localStorage.getItem('ai-home.conversations')||'{}')[B]?.find(c=>c.id==='voice-b')?.messages||[]}
+try{
+ const now=new Date().toISOString()
+ const vendor={id:'fixture',name:'语音测试台',endpoint,apiProtocol:'openai',keys:[{id:'fixture-key',value:'test-only'}],models:[{id:'fixture-model',selected:true}]}
+ for(const [key,value] of Object.entries({
+   assistants:[{id:A,name:'甲',createdAt:now},{id:B,name:'乙',createdAt:now}],
+   conversations:{[A]:[{id:'voice-a',title:'甲自己的聊天',messages:[],updatedAt:now}],[B]:[{id:'voice-b',title:'乙自己的聊天',messages:[],updatedAt:now}]},
+   activeConversationIds:{[A]:'voice-a',[B]:'voice-b'},
+   vendors:[vendor],modelProfiles:[{id:'p',name:'模拟',vendorId:vendor.id,endpoint,model:'fixture-model'}],defaultModel:'p',
+   chatDisplay:{toolsEnabled:false,timeEnabled:false},
+ }))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ const wav=new Uint8Array(16044),header=new DataView(wav.buffer)
+ for(const [i,text] of [[0,'RIFF'],[8,'WAVE'],[12,'fmt '],[36,'data']])wav.set([...text].map(v=>v.charCodeAt(0)),i)
+ for(const [i,value] of [[4,16036],[16,16],[24,8000],[28,16000],[40,16000]])header.setUint32(i,value,true)
+ for(const [i,value] of [[20,1],[22,1],[32,2],[34,16]])header.setUint16(i,value,true)
+ Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{getUserMedia:async()=>({getTracks:()=>[{stop(){}}]})}})
+ window.MediaRecorder=class {
+   state='inactive'; mimeType='audio/wav'
+   start(){this.state='recording'}
+   stop(){this.state='inactive';this.ondataavailable?.({data:new Blob([wav],{type:this.mimeType})});this.onstop?.()}
+ }
+ window.fetch=async(url,init)=>{
+  if(!String(url).startsWith(endpoint+'/'))return oldFetch(url,init)
+  if(String(url).endsWith('/audio/transcriptions')){
+   ++audioCalls
+   if(asrResponse==='empty')return Response.json({text:'   '})
+   if(asrResponse==='error')return Response.json({error:'mock error'},{status:503})
+   if(asrResponse==='hold')return new Promise(resolve=>{holdTranscription=()=>resolve(Response.json({text:'后来识别成功'}))})
+   return Response.json({text:'模型认出的语音'})
+  }
+  const body=JSON.parse(init.body)
+  if(!body.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+  requests.push(body)
+  if(actualCurrent(body)==='先跑一轮文字')return new Promise(resolve=>{finishTextReply=()=>resolve(reply('上个文字回复'))})
+  return reply(actualCurrent(body).includes('无法获取语音内容')?'这段我没听清。':'我听清了。')
+ }
+ root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry'),'未进入主页')).click()
+ await until(()=>q('.qj-chat')?.dataset.conversationId==='voice-a','未打开甲的聊天')
+ q('.qj-chat-topbar [aria-label="切换助手"]').click()
+ await until(()=>q('.qj-chat')?.dataset.conversationId==='voice-b','未打开乙的聊天')
+ draft('先保留这段文字草稿')
+ async function voiceSend(){
+   q('button[aria-label="语音输入"]').click()
+   ;(await until(()=>q('button[aria-label="停止录音"]'),'录音未打开')).click()
+   ;(await until(()=>[...document.querySelectorAll('.qj-compose-recorder button')].find(b=>b.textContent.trim()==='发送'&&!b.disabled),'找不到录音发送')).click()
+   await until(()=>!q('.qj-compose-recorder'),'录音发送未收口')
+ }
+ async function replyReady(count){return until(()=>requests.length===count&&!q('button[aria-label="停止生成"]')&&stored().filter(m=>m.role==='assistant'&&m.content).length>=count,'未得到预期回复')}
+ await voiceSend()
+ await replyReady(1)
+ assert(audioCalls===0,'未配置时尝试把音频发给识别供应商')
+ assert(/当前未配置可用的听觉识别能力/.test(actualCurrent(requests[0]))&&!/附带文件/.test(actualCurrent(requests[0])),'缺少单一明确的降级码')
+ assert(/未配置听觉/.test(q('.qj-voice-recognition-note')?.textContent),'缺少气泡提示')
+ const first=stored().find(m=>m.role==='user')
+ assert(first.content===''&&first.attachments[0].assetId&&first.attachments[0].voiceRecognitionFailure==='unconfigured','降级标记变成正文或录音未持久化')
+ assert(q('.qj-message.mine audio')?.src&&q('.qj-message.mine .qj-voice-button:not(:disabled)'),'音频不可播放')
+ assert(composer().value==='先保留这段文字草稿','语音覆盖了草稿')
+ localStorage.setItem('ai-home.hearing.'+B,JSON.stringify({vendor:'fixture',model:'mock-hearing',mode:'transcribe',path:'audio/transcriptions'}))
+ await voiceSend();await replyReady(2)
+ assert(/没有返回有效转写/.test(actualCurrent(requests[1])),'空转写未降级')
+ assert(requests[1].messages.filter(x=>x.role==='user'&&/未配置可用的听觉识别能力/.test(x.content)).length===1,'历史无听觉语音未正确保留')
+ asrResponse='error'
+ await voiceSend();await replyReady(3)
+ assert(/听觉识别失败/.test(actualCurrent(requests[2])),'识别错误未降级')
+ asrResponse='hold'
+ await voiceSend()
+ await until(()=>holdTranscription,'识别未开始')
+ draft('先跑一轮文字')
+ ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'文字不能发送')).click()
+ await until(()=>finishTextReply&&requests.length===4,'同窗口文字没开始')
+ holdTranscription()
+ await until(()=>stored().some(m=>m.attachments?.some(a=>a.voiceTranscript==='后来识别成功')),'识别文字未存入原语音')
+ assert(requests.length===4,'并行请求，应等上一轮释放')
+ finishTextReply()
+ await replyReady(5)
+ assert(actualCurrent(requests[4])==='后来识别成功','排队的语音没有发出或转写重复')
+ assert(stored().filter(m=>m.role==='user'&&m.attachments?.length).length===4,'语音未逐条保存或重复插入')
+ q('.qj-voice-settings-link').click()
+ await until(()=>q('.hearing-settings'),'设置快捷入口未直达听觉')
+ assert(q('.qj-settings-switch-assistant')?.textContent.includes('乙'),'跳转时切错了助手')
+ assert(!JSON.parse(localStorage.getItem('ai-home.conversations')||'{}')[A]?.[0]?.messages?.length,'写进了另一助手的窗口')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{window.fetch=oldFetch;root.unmount()}
+</script></body></html>

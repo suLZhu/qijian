@@ -65,6 +65,7 @@ try{
     await page.click('.qj-topbar [aria-label="切换助手"]')
     await page.waitForFunction(expected=>document.querySelector('.hearing-settings input[placeholder=whisper-1]')?.value===expected,{},expected)
   }
+  await page.waitForSelector('[aria-label="主要导航"] button:last-child',{visible:true})
   await page.click('[aria-label="主要导航"] button:last-child')
   await clickText('.qj-row span','模型功能')
   await clickText('.qj-settings-tabs button','听觉')
@@ -76,7 +77,7 @@ try{
   await type(setting+' input[placeholder=whisper-1]','whisper-custom')
   await page.click(setting+' button[aria-label="识别语言"]')
   await clickText('.soft-select-option','中文')
-  await type(setting+' input[placeholder^="人名"]','Qijian')
+  await type(setting+' textarea[placeholder^="人名"]','Qijian')
   await page.click(setting+' button[type=submit]')
   await page.waitForFunction(()=>[...document.querySelectorAll('.hearing-settings [role=status]')].some(e=>e.textContent==='配置已保存'))
   const press=async(touch=false)=>{

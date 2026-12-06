@@ -51,7 +51,7 @@ test('quiet range crosses midnight in configured time zone and never calls model
   assert.equal(p.nextAt,morning+180*MIN)
   assert.deepEqual([p.windowStart,p.windowEnd],[morning+120*MIN,morning+240*MIN])
   assert.equal(p.drives.missing,100)
-  assert.deepEqual(p.counts,{status:0,moment:0,game:0,message:0})
+  assert.deepEqual(p.counts,{status:0,moment:0,game:0,message:0,call:0})
   r.stop()
 })
 

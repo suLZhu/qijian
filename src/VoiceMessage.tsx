@@ -1,16 +1,17 @@
 import {useEffect,useId,useRef,useState} from 'react'
 import {IconWarning} from './icons'
 import './VoiceMessage.css'
+import {voiceRecognitionNotice,type VoiceRecognitionFailure} from './voiceRecognitionFallback.mjs'
 
 let activeVoice:HTMLAudioElement|null=null
 
 /** The attachment remains a real audio element, but its WebView controls are never shown. */
-type VoiceMessageProps = {src:string;transcript?:string;autoPlay?:boolean}
-export function VoiceMessage({src,transcript,autoPlay}:VoiceMessageProps){
-  return <VoicePlayer key={src} src={src} transcript={transcript} autoPlay={autoPlay}/>
+type VoiceMessageProps = {src:string;transcript?:string;autoPlay?:boolean;recognitionFailure?:VoiceRecognitionFailure;onConfigureHearing?:()=>void}
+export function VoiceMessage(props:VoiceMessageProps){
+  return <VoicePlayer key={props.src} {...props}/>
 }
 
-function VoicePlayer({src,transcript,autoPlay}:VoiceMessageProps){
+function VoicePlayer({src,transcript,autoPlay,recognitionFailure,onConfigureHearing}:VoiceMessageProps){
   const audioRef=useRef<HTMLAudioElement>(null)
   const pendingRef=useRef(false)
   const attemptRef=useRef(0)
@@ -79,6 +80,10 @@ function VoicePlayer({src,transcript,autoPlay}:VoiceMessageProps){
       <span className="qj-voice-duration" aria-hidden="true">{unavailable?'无法播放':seconds!==undefined?seconds+'″':'语音'}</span>
     </button>
     {failed&&!unavailable&&<span role="status" className="qj-voice-status">播放失败，点按重试</span>}
+    {!savedText&&recognitionFailure&&voiceRecognitionNotice(recognitionFailure)&&<span className="qj-voice-status qj-voice-recognition-note">
+      <span role="status">{voiceRecognitionNotice(recognitionFailure)}</span>
+      {onConfigureHearing&&<button type="button" className="qj-voice-settings-link" onClick={event=>{event.stopPropagation();onConfigureHearing()}}>去听觉设置</button>}
+    </span>}
     {savedText&&<button type="button" className="qj-voice-text-toggle"
       aria-expanded={showText} aria-controls={showText?transcriptId:undefined}
       onClick={event=>{event.stopPropagation();setShowText(value=>!value)}}>{showText?'收起文字':'转文字'}</button>}

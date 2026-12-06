@@ -42,6 +42,7 @@ import { EmojiPicker } from './EmojiPicker'
 import { PhoneCallOverlay, PhoneCallPage } from './PhoneCalls'
 import { usePhoneCalls } from './usePhoneCalls'
 import { VoiceMessage } from './VoiceMessage'
+import type {VoiceRecognitionFailure} from './voiceRecognitionFallback.mjs'
 import { ComposerVoiceRecorder } from './ComposerVoiceRecorder'
 import { ChatPoster } from './ChatPoster'
 
@@ -56,9 +57,9 @@ const READ_LETTERS_KEY='ai-home.home.readLetters.v1'
 type View = 'circle' | 'circle-chat' | 'home' | 'chat' | 'phone' | 'phone-call' | 'phone-mood' | 'memory-space' | 'album' | 'settings' | 'theme' | 'profile'
 type Person = string
 type AssistantView = { id: string; name: string; avatar?:string }
-type MessageView = TokenMessage&{ content:string; reasoning?:string; contextNote?:string; taskDetails?:string; attachments?:Attachment[] }
+type MessageView = TokenMessage&{ content:string; reasoning?:string; contextNote?:string; taskDetails?:string; historyVisionNotice?:string; attachments?:Attachment[] }
 type ConversationView = { archived?: boolean; id: string; title: string; messages: MessageView[]; updatedAt?:string }
-type Attachment = { name:string; type:string; size:number; preview?:string; dataUrl?:string; textContent?:string; assetId?:string; widgetId?:string; voiceTranscript?:string }
+type Attachment = { name:string; type:string; size:number; preview?:string; dataUrl?:string; textContent?:string; assetId?:string; widgetId?:string; voiceTranscript?:string; voiceRecognitionFailure?:VoiceRecognitionFailure }
 type AppLayoutProps = {
   vendorPageTitle?:string
   modelLabel?:string
@@ -528,6 +529,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setEmojiOpen(false)
     setBindingPanel(null)
   }
+  function openHearingSetup() {
+    go('settings')
+    openSection('模型功能')
+    setSettingsAssistant(person)
+    setSubsection('听觉')
+  }
   const rootIndex=rootPages.findIndex(([route])=>route===view)
   const rootSwipe=rootIndex>=0&&!section&&!phoneApp&&!phoneCalls.active
   const entryDirection=useRef<0|-1|1>(0)
@@ -700,7 +707,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         {actualMessages.slice(historyStart).map((m,i)=>{
           const isPlayableVoice=(a:Attachment)=>a.type?.startsWith('audio/')&&Boolean(a.preview||a.dataUrl||a.assetId)
           const voiceBars=m.attachments?.filter(isPlayableVoice).map((a,j)=>
-            <VoiceMessage key={a.assetId||j} transcript={a.voiceTranscript} src={assetUrl(a.preview||a.dataUrl||'/api/attachments/'+encodeURIComponent(a.assetId||''))}/>
+            <VoiceMessage key={a.assetId||j} transcript={a.voiceTranscript}
+              recognitionFailure={m.role==='user'?a.voiceRecognitionFailure:undefined}
+              onConfigureHearing={m.role==='user'?openHearingSetup:undefined}
+              src={assetUrl(a.preview||a.dataUrl||'/api/attachments/'+encodeURIComponent(a.assetId||''))}/>
           )||[]
           const hasVoice=voiceBars.length>0
           const text=cleanupMessageText(m.content||'')
@@ -720,6 +730,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         </div>:null:hasVoice?<div className={'qj-ai-bubble qj-user-voice-bubble'+(voiceOnly?' qj-voice-only':'')}>
           {m.content&&<p className="qj-user-voice-text">{m.content}</p>}<div className="qj-bubble-voices">{voiceBars}</div>
         </div>:m.content?<p>{m.content}</p>:null}{m.attachments?.filter(a=>!isPlayableVoice(a)).map((a,j)=><div key={j} className="qj-message-attachment">{a.type==='application/x-qijian-widget'?<ChatWidget person={person} id={a.widgetId||a.assetId||''} onEvent={props.onPhoneWidgetEvent} expanded={sharedWidget?.person===person&&sharedWidget.id===(a.widgetId||a.assetId)}/>:a.type?.startsWith('image/')&&(a.preview||a.dataUrl||a.assetId)?<><img src={assetUrl(a.preview||a.dataUrl||'/api/attachments/'+encodeURIComponent(a.assetId||''))} alt={a.name}/><button type="button" aria-label="存入私人相册" onClick={()=>void saveChatPhoto(a,m,j)}><IconPhoto size={15}/> 存入相册</button></>:<span>{a.name}</span>}</div>)}
+        {m.role==='assistant'&&m.historyVisionNotice&&<small className="qj-history-vision-notice" role="status">{m.historyVisionNotice}</small>}
         {display.token&&m.usage&&<TokenUsageDetails usage={m.usage}/>}
         {m.id&&messageAction?.scope===scope&&messageAction.id===m.id&&!selecting&&
           <div className="qj-message-actions qj-message-icon-actions" role="group" aria-label="消息操作">

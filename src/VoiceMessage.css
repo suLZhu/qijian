@@ -84,3 +84,12 @@
   background:var(--bg-subtle);border-radius:var(--radius-control);color:var(--text-primary);
   font-size:var(--type-caption);line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;
 }
+
+.qj-voice-recognition-note{
+  display:flex;align-items:baseline;flex-wrap:wrap;gap:var(--space-1) var(--space-2);
+  max-inline-size:100%;margin-block-start:var(--space-1);line-height:var(--ui-copy-line,1.5)
+}
+.qj-voice-recognition-note>.qj-voice-settings-link{
+  padding:0;border:0;background:transparent;color:var(--accent-color);font:inherit;
+  text-decoration:underline;text-underline-offset:var(--space-1);cursor:pointer
+}

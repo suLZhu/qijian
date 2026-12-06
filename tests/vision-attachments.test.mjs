@@ -54,3 +54,58 @@ test('pure image has no blank text element, JPEG alias normalizes and unsupporte
  const missing=await messageWithVision('user','',[{type:'image/heic',name:'test.heic'}],()=>{throw Error()})
  assert.match(missing.content,/图片格式不受支持.*test\.heic/)
 })
+
+test('history prefers an embedded thumbnail and caches successful stable fetches by chat only', async()=>{
+  const {createHistoryVisionCache,historicalMessageWithVision}=await import('../src/visionAttachments.mjs')
+  const url='data:image/png;base64,AA=='
+  let now=0, reads=0
+  const cache=createHistoryVisionCache({ttlMs:10,now:()=>now})
+  const previous=globalThis.FileReader
+  globalThis.FileReader=class {readAsDataURL(){this.result=url;this.onload()}}
+  const item={role:'user',content:'看看',attachments:[{type:'image/png',assetId:'asset'}]}
+  const opts={scope:'assistant/one',cache,fetchAttachment:async()=>{
+    reads++;return new Response(new Blob(['bytes'],{type:'image/png'}))
+  }}
+  try{
+    assert.equal((await historicalMessageWithVision({...item,attachments:[{...item.attachments[0],thumbnail:url}]},opts)).message.content[1].image_url.url,url)
+    assert.equal(reads,0)
+    for(let i=0;i<2;i++)assert.equal((await historicalMessageWithVision(item,opts)).message.content[1].image_url.url,url)
+    assert.equal(reads,1)
+    await historicalMessageWithVision(item,{...opts,scope:'assistant/two'})
+    assert.equal(reads,2)
+    now=11
+    await historicalMessageWithVision(item,opts)
+    assert.equal(reads,3)
+  }finally{globalThis.FileReader=previous}
+})
+
+test('missing and timed-out history get distinct upstream/UI warnings; successful siblings survive',async()=>{
+  const {historicalMessageWithVision}=await import('../src/visionAttachments.mjs')
+  const url='data:image/png;base64,AA=='
+  let signal
+  const out=await historicalMessageWithVision({role:'user',content:'上次这张',attachments:[
+    {type:'image/png',preview:url},
+    {type:'image/jpeg',assetId:'slow'},
+  ]},{timeoutMs:8,fetchAttachment:async(_path,s)=>{signal=s;return new Promise(()=>{})}})
+  assert.equal(signal.aborted,true)
+  assert.match(out.message.content[0].text,/历史图片读取状态：历史图片读取超时.*请明确告知用户/)
+  assert.equal(out.message.content[1].image_url.url,url)
+  assert.match(out.notice,/读取超时.*已跳过/)
+  const missing=await historicalMessageWithVision({role:'user',content:'上次那张',attachments:[{type:'image/jpeg',assetId:'gone'}]},{
+    fetchAttachment:async()=>new Response(null,{status:404})
+  })
+  assert.match(missing.message.content,/历史图片文件不可用.*不要猜测/)
+  assert.match(missing.notice,/文件不可用，已切换纯文本/)
+})
+
+test('stopping the parent send aborts historical image work without returning a degraded request',async()=>{
+  const {historicalMessageWithVision}=await import('../src/visionAttachments.mjs')
+  const stop=new AbortController()
+  let signal
+  const p=historicalMessageWithVision({role:'user',attachments:[{type:'image/png',assetId:'pending'}]},{
+    signal:stop.signal, fetchAttachment:async(_path,s)=>{signal=s;return new Promise(()=>{})}
+  })
+  stop.abort(new Error('cancelled turn'))
+  assert.equal(signal.aborted,true)
+  await assert.rejects(p,/cancelled turn/)
+})

@@ -10,7 +10,7 @@ import '/src/index.css'
 import '/src/base-ui.css'
 const wait=ms=>new Promise(r=>setTimeout(r,ms)), q=s=>document.querySelector(s)
 async function until(check,why){for(let i=0;i<120;i++){const v=check();if(v)return v;await wait(20)}throw Error(why)}
-const calls=[];let openFailure=false;const state={sdk:34,notifications:false,exactAlarm:false,fullScreen:false,battery:false}
+const calls=[];let openFailure=false;const state={sdk:34,notifications:false,fullScreen:false,battery:false}
 const dialog=()=>q('.setup-sheet')
 const root=createRoot(q('#app'))
 Object.entries(themeStyle(DEFAULT_THEME)).forEach(([k,v])=>document.documentElement.style.setProperty(k,v))
@@ -31,16 +31,17 @@ try{
  openFailure=true;actions[1].click()
  await until(()=>card.querySelector('[role=status]')?.textContent.includes('无法打开系统设置'),'跳转失败没有反馈')
  openFailure=false
- const exact=card.querySelector('[aria-label="精确定时"]');exact.click()
- await until(()=>exact.tabIndex===0,'所选权限没有进入 Tab 顺序')
+ if(card.querySelector('[aria-label="精确定时"]'))throw Error('已退出的精确定时权限仍有入口')
+ const battery=card.querySelector('[aria-label="电池优化"]');battery.click()
+ await until(()=>battery.tabIndex===0,'所选权限没有进入 Tab 顺序')
  actions[1].focus()
  actions[1].dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}))
- if(document.activeElement!==exact)throw Error('Tab 应回到当前所选权限')
+ if(document.activeElement!==battery)throw Error('Tab 应回到当前所选权限')
  actions[1].click()
- if(calls[0]?.action!=='exact_alarm_permission'||card.querySelectorAll('input').length!==4)throw Error('错误系统设置意图，或未核实就标为已授权')
- state.exactAlarm=true
+ if(calls[0]?.action!=='battery_optimization_request'||card.querySelectorAll('input').length!==3)throw Error('错误系统设置意图，或未核实就标为已授权')
+ state.battery=true
  window.dispatchEvent(new Event('focus'))
- await until(()=>!q('.setup-sheet [aria-label="精确定时"]'),'从设置返回未刷新')
+ await until(()=>!q('.setup-sheet [aria-label="电池优化"]'),'从设置返回未刷新')
  if(!q('.setup-sheet [aria-label="通知权限"]').checked)throw Error('刷新后未选择下一个未开启权限')
  actions[1].click()
  if(calls[1]?.action!=='notification_permission')throw Error('通知设置意图未保留')

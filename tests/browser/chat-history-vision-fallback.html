@@ -1,0 +1,91 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+const owner='assistant-yanweixi',id='history-vision-fallback'
+const endpoint=location.origin+'/history-vision-model/v1'
+const source='https://vision.fixture.invalid/'
+const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jv9sAAAAASUVORK5CYII='
+const encoded='data:image/png;base64,'+png
+const blob=new Blob([Uint8Array.from(atob(png),c=>c.charCodeAt(0))],{type:'image/png'})
+const requests=[], captured=[]
+let aborted=false
+const q=s=>document.querySelector(s), wait=ms=>new Promise(r=>setTimeout(r,ms))
+async function until(test,why){for(let i=0;i<360;i++){const v=test();if(v)return v;await wait(25)}throw Error(why)}
+const assert=(value,why)=>{if(!value)throw Error(why)}
+const virtualFetch=window.fetch
+const root=createRoot(q('#app'))
+window.fetch=async (url,init={})=>{
+ if(String(url).startsWith(source)){
+  const key=new URL(url).pathname.slice(1)
+  requests.push(key)
+  if(key==='missing')return new Response(null,{status:404})
+  if(key==='hopeless')return new Promise((_,reject)=>init.signal.addEventListener('abort',()=>{
+     aborted=true;reject(init.signal.reason)
+  },{once:true}))
+  await wait(1450)
+  return new Response(blob)
+ }
+ if(!String(url).startsWith(endpoint+'/'))return virtualFetch(url,init)
+ const body=JSON.parse(init.body)
+ if(!body.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+ captured.push(body.messages)
+ return new Response('data: '+JSON.stringify({choices:[{delta:{content:'历史图片联调 '+captured.length}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+}
+try {
+ const now=new Date().toISOString()
+ const seed={
+  vendors:[{id:'history-vision',name:'测试供应商',endpoint,apiProtocol:'openai',keys:[{id:'k',value:'test-only'}],models:[{id:'mock',selected:true}]}],
+  modelProfiles:[{id:'history-vision-profile',name:'测试模型',vendorId:'history-vision',model:'mock',endpoint}],
+  defaultModel:'history-vision-profile',
+  chatDisplay:{toolsEnabled:false,timeEnabled:false},
+  activeConversationIds:{[owner]:id},
+  conversations:{[owner]:[{id,title:'追问图片',updatedAt:now,messages:[{id:'historical',role:'user',content:'曾发送两张旧图',at:now,attachments:[
+   {type:'image/png',name:'慢图',size:99,preview:source+'slow'},
+   {type:'image/png',name:'找不到',size:99,preview:source+'missing'},
+  ]}]}]},
+ }
+ for(const [key,value] of Object.entries(seed))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry'),'无法打开聊天')).click()
+ await until(()=>q('.qj-chat')?.dataset.conversationId===id,'进入了错误会话')
+ async function send(value){
+   const input=await until(()=>q('.qj-compose-input'),'没有输入栏')
+   const turn=captured.length+1
+   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,value)
+   input.dispatchEvent(new Event('input',{bubbles:true}))
+   ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'发送按钮不可用')).click()
+   await until(()=>q('.qj-chat')?.textContent.includes('历史图片联调 '+turn),'未收到模型回包')
+   await until(()=>!q('button[aria-label="停止生成"]'),'流未结束')
+   return captured[turn-1]
+ }
+ for(const text of ['之前图里有什么？','再看看那张图。']){
+   const body=await send(text)
+   const historical=body.find(row=>Array.isArray(row.content)&&row.content.some(item=>item.type==='image_url'))
+   assert(historical?.content.some(p=>p.image_url?.url===encoded),'慢于原阈值的图片未成功到达模型')
+   assert(historical.content.some(p=>p.text?.includes('历史图片文件不可用')),'缺失图片没有传入明确原因')
+   assert([...document.querySelectorAll('.qj-history-vision-notice')].at(-1)?.textContent.includes('已跳过无法读取的图片'),'缺失提示没有随消息显示')
+ }
+ assert(requests.filter(x=>x==='slow').length===1,'二次追问没有从缓存读取')
+ // Reopen the actual application with a single never-resolving historical
+ // image, proving the timeout branch rather than simulating a missing file.
+ root.unmount()
+ const data=JSON.parse(localStorage.getItem('ai-home.conversations'))
+ data[owner].find(row=>row.id===id).messages[0].attachments=[{type:'image/png',name:'超时图',size:99,preview:source+'hopeless'}]
+ localStorage.setItem('ai-home.conversations',JSON.stringify(data))
+ const second=createRoot(q('#app'))
+ try{
+   second.render(React.createElement(App))
+   ;(await until(()=>q('.qj-home-chat-entry'),'重开后没有窗口')).click()
+   const payload=await send('那张历史图片还看得到吗？')
+   assert(aborted,'超时读图没有被取消')
+   const text=JSON.stringify(payload)
+   assert(text.includes('历史图片读取超时')&&text.includes('当前无法查看该图片'),'纯文本请求没有明确降级')
+   assert(!text.includes('image_url'),'超时图片仍藏在请求中')
+   assert([...document.querySelectorAll('.qj-history-vision-notice')].at(-1)?.textContent.includes('已切换纯文本发送'),'超时用户提示没有显示')
+ } finally {second.unmount()}
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{window.fetch=virtualFetch}
+</script></body></html>

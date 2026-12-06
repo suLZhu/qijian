@@ -3,12 +3,14 @@
 export const PULSE_EVENT = 'qijian:autonomy-pulse-changed'
 export const PULSE_STORAGE_PREFIX = 'qijian.autonomyPulse.v1.'
 export const PULSE_THRESHOLD = 80
-export const PULSE_CAPS = Object.freeze({status:4,moment:2,game:1,message:1})
+export const PULSE_CAPS = Object.freeze({status:4,moment:2,game:1,message:1,call:1})
 export const PULSE_DRIVES = Object.freeze(['missing','sharing','curiosity','moodSwing'])
 const ACTION_TYPES = Object.keys(PULSE_CAPS)
 const TRACE_KINDS = ['quiet','scored','decision','action','silent','failed','relief']
 const MIN = 60_000, HOUR = 60*MIN, DAY = 24*HOUR
 const COOL = 45*MIN, LEASE = 40_000
+export const PULSE_CALL_COOLDOWN_MS = DAY
+const CALL_DUE_GRACE = 3*MIN
 const HIDDEN = Symbol('pulse-page-hidden')
 const zeroDrives = () => Object.fromEntries(PULSE_DRIVES.map(d => [d,0]))
 const zeroCounts = () => Object.fromEntries(ACTION_TYPES.map(d => [d,0]))
@@ -26,7 +28,7 @@ export function pulseOwnerFromStorageKey(key){
 const fallbackStorage = () => { try { return globalThis.localStorage } catch { return undefined } }
 
 function initial(){
-  return {enabled:false,allowMessages:false,quietStart:'23:00',quietEnd:'08:00',
+  return {enabled:false,allowMessages:false,allowCalls:false,callCooldownUntil:0,quietStart:'23:00',quietEnd:'08:00',
     drives:zeroDrives(),nextAt:0,windowStart:0,windowEnd:0,cooldownUntil:0,lastInteractionAt:0,
     day:'',counts:zeroCounts(),trace:[],scoredAt:0,emotionAt:0,dreamAt:0,lockAt:0,hourBand:'',unresolvedCount:0,
     relievedIds:[],sequence:0,runId:'',leaseUntil:0}
@@ -36,11 +38,12 @@ function normalized(raw){
   const p=initial(),a=raw&&typeof raw==='object'?raw:{}
   p.enabled=a.enabled===true
   p.allowMessages=a.allowMessages===true
+  p.allowCalls=a.allowCalls===true
   if(hhmm(a.quietStart))p.quietStart=a.quietStart
   if(hhmm(a.quietEnd))p.quietEnd=a.quietEnd
   for(const d of PULSE_DRIVES) p.drives[d]=clamp(a.drives?.[d],100)
   for(const t of ACTION_TYPES) p.counts[t]=Math.floor(clamp(a.counts?.[t],PULSE_CAPS[t]))
-  for(const field of ['nextAt','windowStart','windowEnd','cooldownUntil','lastInteractionAt','scoredAt','emotionAt','dreamAt','lockAt','leaseUntil','sequence'])p[field]=stamp(a[field])
+  for(const field of ['nextAt','windowStart','windowEnd','cooldownUntil','callCooldownUntil','lastInteractionAt','scoredAt','emotionAt','dreamAt','lockAt','leaseUntil','sequence'])p[field]=stamp(a[field])
   p.unresolvedCount=Math.floor(clamp(a.unresolvedCount,3))
   p.hourBand=['dawn','day','dusk','night'].includes(a.hourBand)?a.hourBand:''
   p.runId=typeof a.runId==='string'?a.runId.slice(0,80):''
@@ -80,9 +83,9 @@ const push=(p,row)=>({...p,trace:[row,...p.trace].slice(0,10)})
 export function configurePulse(assistantId,patch={},storage=fallbackStorage()){
   const old=readPulse(assistantId,storage)
   const next={...old}
-  for(const key of ['enabled','allowMessages'])if(typeof patch[key]==='boolean')next[key]=patch[key]
+  for(const key of ['enabled','allowMessages','allowCalls'])if(typeof patch[key]==='boolean')next[key]=patch[key]
   for(const key of ['quietStart','quietEnd'])if(hhmm(patch[key]))next[key]=patch[key]
-  if(['enabled','allowMessages','quietStart','quietEnd'].every(k=>old[k]===next[k]))return old
+  if(['enabled','allowMessages','allowCalls','quietStart','quietEnd'].every(k=>old[k]===next[k]))return old
   // Invalidation is durable even when toggles are changed from another page.
   next.runId='';next.leaseUntil=0
   if(old.enabled!==next.enabled||old.quietStart!==next.quietStart||old.quietEnd!==next.quietEnd){
@@ -192,17 +195,22 @@ export function parsePulseDecision(raw,eligible=ACTION_TYPES){
       const text=cleaned(a.text,a.type==='game'?45:120)
       if(!text)continue
       output.push({type:a.type,text})
+    }else if(a.type==='call'){
+      // The decision cannot set a destination, timeout, text or other carrier options.
+      output.push({type:'call'})
     }else continue
     seen.add(a.type)
   }
-  return output
+  // Do not both nudge and ring for a single wake.
+  return seen.has('call')?output.filter(action=>action.type!=='message'):output
 }
 
-function eligibleActions(p,dominant){
+function eligibleActions(p,dominant,now,freshCall=true){
   const types=['status']
   if(dominant==='sharing'||dominant==='curiosity')types.push('moment')
   if(dominant==='curiosity'||dominant==='moodSwing'||dominant==='sharing')types.push('game')
   if(p.allowMessages&&dominant==='missing'&&p.drives.missing>=PULSE_THRESHOLD)types.push('message')
+  if(freshCall&&p.allowCalls&&dominant==='missing'&&p.drives.missing>=95&&now>=p.callCooldownUntil)types.push('call')
   return types.filter(x=>p.counts[x]<PULSE_CAPS[x])
 }
 
@@ -241,7 +249,7 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
     }
     const next=scorePulse(p,environment,started)
     const dominant=PULSE_DRIVES.reduce((a,b)=>next.drives[a]>=next.drives[b]?a:b)
-    const eligible=eligibleActions(next,dominant)
+    const eligible=eligibleActions(next,dominant,started,!p.runId&&started-p.nextAt<=CALL_DUE_GRACE)
     const delta=Math.round(next.drives[dominant]-p.drives[dominant])
     const canRun=next.drives[dominant]>=PULSE_THRESHOLD&&started>=next.cooldownUntil&&eligible.length&&typeof decide==='function'&&typeof apply==='function'
     p=schedule({...next,runId:'',leaseUntil:0},started,false,random)
@@ -300,18 +308,30 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
         let latest=current()
         if(!latest)break
         latest=dayState(latest,now(),environment.timeZone)
-        if(!eligibleActions(latest,claim.dominant).includes(action.type)||quietAt(latest,localClock(now(),environment.timeZone)))continue
+        const at=now(), quiet=quietAt(latest,localClock(at,environment.timeZone))
+        if(!eligibleActions(latest,claim.dominant,at).includes(action.type)||(quiet&&action.type!=='call'))continue
         // Reserve quota before applying; on an uncertain cancellation we never
         // risk reissuing something that may already have happened.
-        const reserved={...latest,counts:{...latest.counts,[action.type]:latest.counts[action.type]+1}}
+        const reserved={...latest,counts:{...latest.counts,[action.type]:latest.counts[action.type]+1},
+          ...(action.type==='call'?{callCooldownUntil:at+PULSE_CALL_COOLDOWN_MS}:{})}
         if(!save(id,reserved,storage)||!current())break
-        let result=false
-        try{result=(await untilAbort(()=>apply(action,{assistantId:id,dominant:claim.dominant,signal,turnId:claim.claim})))!==false}
+        let result=false, nudged=false
+        try{
+          const outcome=await untilAbort(()=>apply(action,{assistantId:id,dominant:claim.dominant,signal,turnId:claim.claim,
+            quiet:quietAt(readPulse(id,storage),localClock(now(),environment.timeZone)),
+            canFallback:reserved.allowMessages&&reserved.counts.message<PULSE_CAPS.message}))
+          result=outcome!==false
+          nudged=action.type==='call'&&outcome==='quiet-message'
+        }
         catch{errorWhileApplying=true;if(!current())break}
         const after=current()
         if(!after)break
-        if(result){applied=true;save(id,push(after,{at:now(),kind:'action',dominant:claim.dominant,action:action.type}),storage)}
-        else save(id,{...after,counts:{...after.counts,[action.type]:Math.max(0,after.counts[action.type]-1)}},storage)
+        if(result){
+          applied=true
+          const published=nudged?{...after,counts:{...after.counts,message:Math.min(PULSE_CAPS.message,after.counts.message+1)}}:after
+          save(id,push(published,{at:now(),kind:'action',dominant:claim.dominant,action:nudged?'message':action.type}),storage)
+        }
+        else if(action.type!=='call')save(id,{...after,counts:{...after.counts,[action.type]:Math.max(0,after.counts[action.type]-1)}},storage)
       }
       release(now(),{reset:applied,kind:applied?undefined:signal.reason===HIDDEN?'silent':errorWhileApplying?'failed':'silent'})
       return applied

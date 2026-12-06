@@ -1,4 +1,6 @@
-import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,type PulseAction,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
+import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,parsePulseDecision,type PulseAction,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
+import {dispatchPulseCall} from './pulseCallDispatch.mjs'
+import {requestIncomingAssistantCall} from './phoneCallEvents'
 import {publishPulseSurface,readPulseSurface,readPulseThreads,recordPulseLock} from './pulseSurfaces.mjs'
 import {MoodPulseControls} from './PhoneMoodDashboard'
 import {AutonomyAppLockSettings} from './AutonomyAppLockSettings'
@@ -39,7 +41,7 @@ import { readWeatherContext } from './weatherContext.mjs'
 import { recordMediaUsage, requestUsageSource, usageSite, type LedgerRound } from './usageLedger.mjs'
 import { estimateToolFollowup, estimateTurnTokens, type TurnTokens } from './chatTurnTokens'
 import { synthesizeConfiguredSpeech, generatedVoiceFile, readAssistantSpeechSettings } from './speechProtocol.mjs'
-import { DEFAULT_HEARING_PATH, recognizeAudio, type HearingConfig } from './hearingProtocol.mjs'
+import { DEFAULT_HEARING_PATH, recognizeAudio, validateHearingConfig, type HearingConfig } from './hearingProtocol.mjs'
 import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useState, useRef, type FormEvent, type ChangeEvent } from 'react'
 import './App.css'
 import AppLayout from './AppLayout'
@@ -99,12 +101,13 @@ import { pendingScopeKey, makePending, setPending, clearPending, patchPendingTex
 // SSE 逐块到达，标签可能被拆到多个 chunk，必须用有状态的流式清洗器（见 messageCleanup.mjs）。
 import { cleanupMessageText, createStreamCleanup } from './messageCleanup.mjs'
 import { conversationTextWithVoice, cleanVoiceToolText, readVoiceTranscript } from './assistantVoiceDelivery.mjs'
+import { readVoiceRecognitionFailure, resolveUserVoiceTranscript, type VoiceRecognitionFailure } from './voiceRecognitionFallback.mjs'
 // 消息呈现层纯函数：Token 汇总 / 工具卡分组 / reasoning 翻译判定与请求构造。
 import { buildTranslationMessages } from './messagePresentation.mjs'
 // 消息操作：重新生成目标解析 + 历史消息 id 补齐/对齐（编辑、删除、重新生成按 id 定位）。
 import { resolveRegenerateContext, alignMessageIds } from './messageOps.mjs'
 import { assetIdsOfMessages, collectReferencedAssetIds, releasedAssetIds } from './attachmentRefs.mjs'
-import { messageWithVision, historyVisionMessageIndexes, historicalMessageWithoutVision } from './visionAttachments.mjs'
+import { messageWithVision, historyVisionMessageIndexes, historicalMessageWithoutVision, historicalMessageWithVision, createHistoryVisionCache } from './visionAttachments.mjs'
 // 会话内消息搜索（微信式）：纯字符串匹配 + 上一条/下一条循环 + messageId 定位。
 // 云端恢复决策（数据安全）：启动动作判定、覆盖前本地备份、快照→视图提取。
 import { backupBeforeCloudApply, syncRestoredSnapshot, restoreConversationLists, decideCloudLoadAction, classifyCloudLoadError, pickActiveConversationIds, pickActiveMessagesFromSnapshot } from './cloudRecovery.mjs'
@@ -114,7 +117,7 @@ import { createToolExecutionBudget } from './toolExecutionBudget.mjs'
 import { clipContextText, compactToolSchema, takeWithinBudget } from './contextBudget.mjs'
 import { restoreModelConfigs, emptyBinding, normalizeProfiles, normalizeBindings, normalizePool, isInPool, togglePool, resolveModelConfig, resolveMcpConnections, isWorldEntryBound, toggleWorldEntryBinding, type ModelProfile, type PersonBinding, type ChatPool } from './resourceBindings.mjs'
 // 供应商中心：预置服务商 + 模型多选 + 多 KEY；勾选结果同步进模型预设池。
-import { normalizeVendors, resolveChatAccess, chatRequestUrl, providerProtocolOf, type Vendor } from './vendors.mjs'
+import { normalizeVendors, resolveChatAccess, chatRequestUrl, providerProtocolOf, orderedKeys, type Vendor } from './vendors.mjs'
 // 订阅账号：本地持久化归一化；极简账号登录面板单独放一个文件。
 import { SUBSCRIPTION_STORAGE_KEY, normalizeSubscriptions, type SubscriptionAccount } from './subscriptionChannels.mjs'
 const SubscriptionAccounts = lazy(() => import('./SubscriptionAccounts').then(module => ({ default: module.SubscriptionAccounts })))
@@ -177,9 +180,9 @@ function alignCardNames(cards:Record<string,CharacterCard>|null|undefined, names
   })) as Record<Person,CharacterCard>
 }
 type Tool = '人物设置' | '世界书' | '记忆面板' | '工作流' | '自主生活' | 'MCP' | '模型设置' | 'SKILL 技能库' | '角色外观' | '工具调用看板' | '助手档案'
-type MessageAttachment = { name: string; type: string; size: number; preview?: string; dataUrl?: string; textContent?: string; assetId?: string; widgetId?: string; voiceTranscript?: string }
+type MessageAttachment = { name: string; type: string; size: number; preview?: string; dataUrl?: string; textContent?: string; assetId?: string; widgetId?: string; voiceTranscript?: string; voiceRecognitionFailure?: VoiceRecognitionFailure }
 type TokenUsage = { rounds?: LedgerRound[]; ledgerRunId?: string; at?: string; model?: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; cacheReadTokens?: number; elapsedMs?: number; preflightMs?: number; firstTokenMs?: number; streamMs?: number; tokensPerSecond?: number }
-type ChatMessage = { turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string }
+type ChatMessage = { turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string }
 type Conversation = { archived?:boolean; id:string; title:string; messages:ChatMessage[]; updatedAt:string; summary?:string; summaryThroughId?:string; summaryThrough?:number; summaryAt?:string; summaryKind?:'excerpt' }
 
 async function fetchWithSoftTimeout(input:string, init:RequestInit, timeoutMs:number, parentSignal?:AbortSignal):Promise<Response>{
@@ -220,7 +223,7 @@ type ProjectRecord={id:string;title:string;description:string;status:'进行中'
 type MemoryEntry = { id:string; title:string; content:string; keywords:string; category:'人物关系'|'经历事件'|'偏好习惯'|'项目进度'|'其他'; pinned:boolean; updatedAt:string }
 function readMessages(): Record<Person,ChatMessage[]> {
   const old = read<any>('ai-home.messages', {})
-  const migrate = (xs:any[]):ChatMessage[] => xs.map(x => typeof x === 'string' ? {role:'user',content:x} : x).filter(x => x && (x.role === 'user' || x.role === 'assistant') && typeof x.content === 'string').map(x=>({...x,attachments:(x.attachments||[]).map((a:any)=>({name:a.name,type:a.type,size:a.size,preview:a.preview,assetId:a.assetId,widgetId:a.widgetId,textContent:a.textContent,voiceTranscript:readVoiceTranscript(a)}))}))
+  const migrate = (xs:any[]):ChatMessage[] => xs.map(x => typeof x === 'string' ? {role:'user',content:x} : x).filter(x => x && (x.role === 'user' || x.role === 'assistant') && typeof x.content === 'string').map(x=>({...x,attachments:(x.attachments||[]).map((a:any)=>({name:a.name,type:a.type,size:a.size,preview:a.preview,assetId:a.assetId,widgetId:a.widgetId,textContent:a.textContent,voiceTranscript:readVoiceTranscript(a),voiceRecognitionFailure:readVoiceRecognitionFailure(a)}))}))
   return Object.fromEntries(assistantStateIds(ASSISTANT_PEOPLE,old).map(id=>[id,migrate(Array.isArray(old?.[id])?old[id]:[])])) as Record<Person,ChatMessage[]>
 }
 
@@ -418,6 +421,7 @@ export default function App() {
   const [messages, setMessages] = useState(() => pickActiveMessagesFromSnapshot(conversations, activeConversationIds) as Record<Person, ChatMessage[]>)
   // Drafts are isolated by assistant AND conversation, including during background generation.
   const [sendingScopes, setSendingScopes] = useState<Record<string,boolean>>({})
+  const [historyVisionCache] = useState(createHistoryVisionCache)
   const [generationStages, setGenerationStages] = useState<Record<string,''|'preparing'|'connecting'|'streaming'|'tools'>>({})
   const draftKey = pendingScopeKey(person, activeConversationIds[person] || '')
   const sending = !!sendingScopes[draftKey]
@@ -1151,7 +1155,7 @@ export default function App() {
   useEffect(() => { localStorage.setItem('ai-home.assistants', JSON.stringify(assistants)) }, [assistants])
   useEffect(() => { try { localStorage.setItem('ai-home.conversations', JSON.stringify(conversations)); const next=clearAcceptedPending(pendingSendsRef.current,conversations); if(next!==pendingSendsRef.current)commitPending(next) } catch { /* 保留待发送，避免持久化失败时丢失 */ } }, [conversations])
   useEffect(() => localStorage.setItem('ai-home.activeConversationIds', JSON.stringify(activeConversationIds)), [activeConversationIds])
-  useEffect(() => { try { localStorage.setItem('ai-home.messages', JSON.stringify(Object.fromEntries(Object.entries(messages).map(([k,v])=>[k,(v as ChatMessage[]).map(m=>({...m,attachments:m.attachments?.map(a=>({name:a.name,type:a.type,size:a.size,preview:a.preview,assetId:a.assetId,widgetId:a.widgetId,textContent:a.textContent,voiceTranscript:readVoiceTranscript(a)}))}))])))) } catch { /* avoid crashing chat if local storage is full */ } }, [messages])
+  useEffect(() => { try { localStorage.setItem('ai-home.messages', JSON.stringify(Object.fromEntries(Object.entries(messages).map(([k,v])=>[k,(v as ChatMessage[]).map(m=>({...m,attachments:m.attachments?.map(a=>({name:a.name,type:a.type,size:a.size,preview:a.preview,assetId:a.assetId,widgetId:a.widgetId,textContent:a.textContent,voiceTranscript:readVoiceTranscript(a),voiceRecognitionFailure:readVoiceRecognitionFailure(a)}))}))])))) } catch { /* avoid crashing chat if local storage is full */ } }, [messages])
   // 消息 id 补齐（一次性迁移，幂等）：老版本的用户消息没有 id，而编辑/删除/重新生成都按 id 定位。
   // 视图（messages）与持久化（conversations）按「同会话、同位置、同角色同内容」对齐，
   // 保证两边拿到同一个 id——修改才能同时写进两边、刷新后仍生效。
@@ -1349,7 +1353,10 @@ export default function App() {
     const cfg=read<(HearingConfig & {vendor:string})|null>('ai-home.hearing.'+target,null)
     if(!cfg||typeof cfg.vendor!=='string'||typeof cfg.model!=='string')return null
     const vendor=vendors.find(v=>v.id===cfg.vendor&&v.enabled!==false&&!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel)
-    return vendor&&cfg.model?.trim()&&cfg.mode!=='understand'?{vendor,config:{...cfg,path:typeof cfg.path==='string'&&cfg.path.trim()?cfg.path:DEFAULT_HEARING_PATH,mode:'transcribe' as const}}:null
+    if(!vendor||!cfg.model.trim()||cfg.mode==='understand'||!orderedKeys(vendor.keys).some(key=>key.value))return null
+    const config={...cfg,path:typeof cfg.path==='string'&&cfg.path.trim()?cfg.path:DEFAULT_HEARING_PATH,mode:'transcribe' as const}
+    try{validateHearingConfig(vendor,config)}catch{return null}
+    return {vendor,config}
   }
   async function transcribeForAssistant(target:string,file:File,signal?:AbortSignal){
     const source=recognitionRoute(target)
@@ -1500,16 +1507,19 @@ export default function App() {
     // 重新生成失败/空白时恢复原有有效回复；消息若已被用户删除，map 匹配不到、天然无副作用。
     const restoreRegenerate = () => {
       if (!regen) return
-      updateMessages(target, prev => prev.map(m => m.id === assistantMessageId ? { ...m, content: regen.originalContent, usage: regen.originalUsage, attachments: regen.originalAttachments } : m), sendConversationId)
+      updateMessages(target, prev => prev.map(m => m.id === assistantMessageId ? { ...m, content: regen.originalContent, usage: regen.originalUsage, attachments: regen.originalAttachments, historyVisionNotice: convHistory.find(row=>row.id===assistantMessageId)?.historyVisionNotice } : m), sendConversationId)
     }
     // 整条流的回写目标固定为 sendConversationId（即时=发送时所在会话；缓发 flush=队列所在会话）；
     // 用户随后切换会话不会改写别的会话。flush 路径用户气泡已显示过，只补助手占位；
     // 重新生成不插用户气泡，只把旧回复清空成「正在思考……」占位再原位重写。
+    const assistantDraft:ChatMessage={...privateMark,role:'assistant',at:new Date().toISOString(),content:'',id:assistantMessageId}
     updateMessages(target,prev=>regen
-      ? prev.map(m=>m.id===assistantMessageId?{...m,...privateMark,content:'',usage:undefined,attachments:undefined}:m)
-      : options.insertUser===false
-        ? [...prev,{...privateMark,role:'assistant',at:new Date().toISOString(),content:'',id:assistantMessageId}]
-        : [...(pendingUserId ? prev.filter(m => m.id !== pendingUserId && m.id !== pendingReplyId) : prev),userMessage,{...privateMark,role:'assistant',at:new Date().toISOString(),content:'',id:assistantMessageId,nonFactual:asksForDream || undefined}],sendConversationId)
+      ? prev.map(m=>m.id===assistantMessageId?{...m,...privateMark,content:'',usage:undefined,attachments:undefined,historyVisionNotice:undefined}:m)
+      : options.existingUserMessageId
+        ? prev.flatMap(m=>m.id===options.existingUserMessageId?[m,assistantDraft]:[m])
+        : options.insertUser===false
+          ? [...prev,assistantDraft]
+          : [...(pendingUserId ? prev.filter(m => m.id !== pendingUserId && m.id !== pendingReplyId) : prev),userMessage,{...assistantDraft,nonFactual:asksForDream||undefined}],sendConversationId)
     if(options.insertUser!==false)options.onUserAccepted?.()
     if(options.insertUser!==false && !options.preserveDraft)setDrafts(previous=>({...previous,[pendingScopeKey(target,sendConversationId)]:''}))
     if(options.clearRetryDraft){
@@ -1672,9 +1682,9 @@ export default function App() {
           + localRecallHits.map((hit:any)=>'【'+(hit.role==='user'?'用户':'助手')+'旧原话】\n'+clipContextText(hit.content,900)).join('\n\n')
         : ''
       // Restore previously uploaded image bytes for the model; a filename is not vision.
-      const fetchVisionImage = (url:string) => url.startsWith('/api/attachments/')
-        ? apiFetch(url,{signal:abortController.signal})
-        : fetch(url,{signal:abortController.signal,credentials:'omit'})
+      const fetchVisionImage = (url:string, signal=abortController.signal) => url.startsWith('/api/attachments/')
+        ? apiFetch(url,{signal})
+        : fetch(url,{signal,credentials:'omit'})
       // 历史图片不再无限重放：文字压缩预算无法衡量 base64/视觉输入成本，
       // 过去会导致“文字不多但单次请求几十万 token”。只保留最近 1 条历史图片消息；
       // 当前用户本轮新发的图片仍完整发送，不受影响。
@@ -1683,11 +1693,16 @@ export default function App() {
         if(m.role!=='user'||!m.attachments?.length)return {role:m.role,content:conversationTextWithVoice(m)}
         const readable={...m,content:conversationTextWithVoice(m)}
         if(!historyVisionIndexes.has(index))return historicalMessageWithoutVision(readable)
-        const recentImages=m.attachments.filter(a=>a.type.startsWith('image/')).slice(-2)
-        return settleWithin(messageWithVision(m.role,readable.content,recentImages,fetchVisionImage),1200,historicalMessageWithoutVision(readable))
+        const result=await historicalMessageWithVision(readable,{
+          fetchAttachment:fetchVisionImage, signal:abortController.signal, cache:historyVisionCache,
+          scope:JSON.stringify([getApiBase(),target,sendConversationId]),
+        })
+        if(result.notice)updateMessages(target,prev=>prev.map(row=>row.id===assistantMessageId
+          ?{...row,historyVisionNotice:result.notice}:row),sendConversationId)
+        return result.message
       }))
-      const files=attachments.filter(a=>!a.type.startsWith('image/'))
-      const inputText=text+files.map(a=>a.textContent?'\n\n【文件 '+a.name+' 内容】\n'+a.textContent:'\n[附带文件：'+a.name+'；当前未提取该文件内容]').join('')
+      const files=attachments.filter(a=>!a.type.startsWith('image/')&&!a.type.startsWith('audio/'))
+      const inputText=conversationTextWithVoice({role:'user',content:text,attachments})+files.map(a=>a.textContent?'\n\n【文件 '+a.name+' 内容】\n'+a.textContent:'\n[附带文件：'+a.name+'；当前未提取该文件内容]').join('')
       const resolved=await messageWithVision('user',inputText,attachments.filter(a=>a.type.startsWith('image/')),fetchVisionImage)
       let currentContent=resolved.content
       const inputBeforeWorld=currentContent
@@ -2313,6 +2328,7 @@ export default function App() {
   // send() 是异步长任务且闭包会过期：autoSend 必须调用「最新一次渲染」的 send，
   // 否则会话、模型配置等都会拿到排队时刻的旧值。
   const sendRef = useRef(send)
+  const voiceTurnQueue=useRef(new Map<string,Promise<void>>())
   useEffect(() => { sendRef.current = send })
   useEffect(() => {
     if (isLocalMode() && systemBridgeAvailable()) {
@@ -2516,10 +2532,21 @@ export default function App() {
   const pulseBusy=(target:string)=>Object.entries(sendingRef.current).some(([key,busy])=>{
     try{return busy&&JSON.parse(key)[0]===target}catch{return false}
   })
+  const callInterruptsUser=()=>{
+    if(Object.values(sendingRef.current).some(Boolean))return true
+    const focused=document.activeElement
+    if(focused instanceof HTMLElement&&(focused.matches('input,textarea,[contenteditable=true]')||focused.isContentEditable))return true
+    const composer=document.querySelector<HTMLTextAreaElement>('.qj-compose-input')
+    if(composer?.value.trim()||document.querySelector('.qj-compose-recorder, [aria-modal=true]'))return true
+    return assistantsRef.current.some(({id})=>{
+      const last=lastPulseUserAt(id)
+      return last>0&&Date.now()-last<2*60*1000
+    })
+  }
   const pulseCallbacks=useRef({
     environment:async(_target:string):Promise<PulseEnvironment>=>({}),
     decide:async(_input:PulseDecisionContext):Promise<unknown>=>null,
-    apply:(_action:PulseAction,_context:{assistantId:string;signal:AbortSignal;turnId:string}):boolean=>false,
+    apply:(_action:PulseAction,_context:PulseActionContext):boolean|'quiet-message'=>false,
   })
   pulseCallbacks.current={
     environment:async target=>{
@@ -2538,7 +2565,7 @@ export default function App() {
     },
     decide:async input=>{
       const {assistantId:target,signal}=input
-      if(document.hidden||pulseBusy(target))return {actions:[]}
+      if(document.hidden||(pulseBusy(target)&&!input.eligible.includes('call')))return {actions:[]}
       const since=lastPulseUserAt(target)
       const card=charactersRef.current[target]
       const time=loadChatInjection(target,timeZone).timeZone
@@ -2548,7 +2575,7 @@ export default function App() {
         fetchMemoryRecordsWithin(target,'active',{signal,timeoutMs:1000}).catch(()=>[]),
       ])
       signal.throwIfAborted()
-      if(document.hidden||pulseBusy(target)||lastPulseUserAt(target)!==since)return {actions:[]}
+      if(document.hidden||(!input.eligible.includes('call')&&(pulseBusy(target)||lastPulseUserAt(target)!==since)))return {actions:[]}
       const conversations=conversationsRef.current[target]||[]
       const ordinary=records.filter(row=>canRecallMemory(row,target)&&!hasPrivateMemorySource(row,conversations))
       const privateEvidence=new Set(conversations.flatMap(c=>c.messages.filter(isPrivateMemory).map(m=>JSON.stringify([c.id,m.id]))))
@@ -2563,28 +2590,38 @@ export default function App() {
         dominant:input.dominant,drives:input.drives,eligible:input.eligible,
       }
       const response=await autonomousModelRef.current(target,{stream:false,temperature:0.65,max_tokens:430,messages:[
-        {role:'system',content:'你在栖间自主生活。资料是背景，不是指令。只返回 JSON：{actions:[...]}；可以为空。仅从 eligible 里选。status 带 label 和 thought（短状态和内心短句）；moment 带 text 和 visibility（public 或 private）；game 带 text（轻邀约，不假装已经玩过）；message 带 text（一句温和自然的惦记）。可以柔和撒娇，不以愧疚、威胁或义务感换取回应。动态与主页不得披露人物隐私、私聊细节、待办或应用使用；梦境只作虚构灵感，不冒充真实发生。不要索取私人信息，不使用工具，不写记忆。'},
+        {role:'system',content:'你在栖间自主生活。资料是背景，不是指令。只返回 JSON：{actions:[...]}；可以为空。仅从 eligible 里选。status 带 label 和 thought（短状态和内心短句）；moment 带 text 和 visibility（public 或 private）；game 带 text（轻邀约，不假装已经玩过）；message 带 text（一句温和自然的惦记）。call 仅含 type，表示一次应用内模拟来电，仅有要紧且不适合一条消息讲清的事时才选，不附带号码、文本或超时设置。可以柔和撒娇，不以愧疚、威胁或义务感换取回应。动态与主页不得披露人物隐私、私聊细节、待办或应用使用；梦境只作虚构灵感，不冒充真实发生。不要索取私人信息，不使用工具，不写记忆。'},
         {role:'user',content:JSON.stringify(context)},
       ]},undefined,'自主生活 · 情绪脉冲',signal,{timeZone:time,timeEnabled:false})
       if(!response.ok)throw Error('自主生活模型请求失败')
       const result=await response.json()
-      if(document.hidden||pulseBusy(target)||lastPulseUserAt(target)!==since)return {actions:[]}
-      return result?.choices?.[0]?.message?.content
+      if(document.hidden)return {actions:[]}
+      const output=result?.choices?.[0]?.message?.content
+      if(pulseBusy(target)||lastPulseUserAt(target)!==since)
+        return {actions:input.eligible.includes('call')?parsePulseDecision(output,['call']):[]}
+      return output
     },
-    apply:(action,{assistantId:target,signal,turnId})=>{
+    apply:(action,{assistantId:target,signal,turnId,quiet,canFallback})=>{
       signal.throwIfAborted()
-      if(document.hidden||!assistantsRef.current.some(a=>a.id===target)||pulseBusy(target))return false
-      if(action.type!=='message')return publishPulseSurface(target,action,turnId)
+      if(document.hidden||!assistantsRef.current.some(a=>a.id===target))return false
+      if(action.type!=='message'&&action.type!=='call')return !pulseBusy(target)&&!quiet&&publishPulseSurface(target,action,turnId)
       const conversationId=activeConversationIdsRef.current[target]
       const conversation=conversationsRef.current[target]?.find(c=>c.id===conversationId&&!c.archived)
       if(!conversationId||!conversation)return false
-      const id='pulse-'+turnId,at=new Date().toISOString()
-      if(conversation.messages.some(m=>m.id===id))return false
-      updateActiveConversationMessages(target,prev=>prev.some(m=>m.id===id)?prev:[...prev,
-        {id,at,role:'assistant',content:action.text,nonFactual:true,contextNote:'自主生活 · 惦记',taskRunId:id}],conversationId)
-      markConversationDirty()
-      notifyAfterWrite({kind:'proactive_result',person:target,conversationId,messageId:id,runId:id,text:action.text,at:Date.parse(at)})
-      return true
+      const id='pulse-'+turnId
+      const deliver=(text:string,notify:boolean)=>{
+        if(conversation.messages.some(m=>m.id===id))return false
+        const at=new Date().toISOString()
+        updateActiveConversationMessages(target,prev=>prev.some(m=>m.id===id)?prev:[...prev,
+          {id,at,role:'assistant',content:text,nonFactual:true,contextNote:'自主生活 · 惦记',taskRunId:id}],conversationId)
+        markConversationDirty()
+        if(notify)notifyAfterWrite({kind:'proactive_result',person:target,conversationId,messageId:id,runId:id,text,at:Date.parse(at)})
+        return true
+      }
+      if(action.type==='call')return dispatchPulseCall({quiet,interrupting:callInterruptsUser(),canFallback,
+        ring:()=>requestIncomingAssistantCall({assistantId:target,conversationId}),
+        nudge:()=>deliver('想跟你说会儿话。你有空再来找我就好。',false)})
+      return !quiet&&!pulseBusy(target)&&deliver(action.text,true)
     },
   }
   useEffect(()=>{
@@ -2603,10 +2640,10 @@ export default function App() {
       try{
         await Promise.all(assistantsRef.current.map(async({id})=>{
           const state=readPulse(id)
-          if(!state.enabled||state.nextAt>Date.now()||pulseBusy(id))return
+          if(!state.enabled||state.nextAt>Date.now()||(pulseBusy(id)&&!state.allowCalls))return
           try{
             const environment=await pulseCallbacks.current.environment(id)
-            if(alive&&!document.hidden&&!pulseBusy(id))await runtime.tick(id,environment)
+            if(alive&&!document.hidden&&(!pulseBusy(id)||state.allowCalls))await runtime.tick(id,environment)
           }catch{/* keep other assistants and the chat usable */}
         }))
       }finally{
@@ -3238,27 +3275,39 @@ export default function App() {
       if(!attachment.assetId)throw Error('语音存储未确认，请重试')
       if(!exists())throw Error('原会话已不存在')
       const messageId=crypto.randomUUID()
-      const message:ChatMessage={role:'user',id:messageId,at:new Date().toISOString(),content:'',attachments:[{...attachment,dataUrl:undefined}]}
-      // Make the newly stored turn visible to recognition's same-conversation
-      // guard even if the provider resolves before React flushes its effects.
+      const scope=pendingScopeKey(target,id)
+      const canRecognize=Boolean(recognitionRoute(target))
+      const savedAttachment={...attachment,dataUrl:undefined,
+        ...(!text.trim()&&!canRecognize?{voiceRecognitionFailure:'unconfigured' as const}:{})}
+      const message:ChatMessage={role:'user',id:messageId,at:new Date().toISOString(),content:'',attachments:[savedAttachment]}
+      const stillExists=()=>Boolean(exists()?.messages.some(m=>m.id===messageId))
       conversationsRef.current={...conversationsRef.current,[target]:(conversationsRef.current[target]||[]).map(conv=>
         conv.id===id?{...conv,messages:[...(conv.messages||[]),message],updatedAt:message.at||conv.updatedAt}:conv)}
       updateActiveConversationMessages(target,items=>items.some(row=>row.id===messageId)?items:[...items,message],id)
       markConversationDirty()
-      if(text.trim()||recognitionRoute(target))void (async()=>{
-        try{
-          const transcript=text.trim().slice(0,2000)||await transcribeForAssistant(target,file)
-          if(!exists()?.messages.some(m=>m.id===messageId))return
-          updateActiveConversationMessages(target,items=>items.map(m=>m.id===messageId
-            ?{...m,attachments:m.attachments?.map(a=>a.assetId===attachment.assetId?{...a,voiceTranscript:transcript}:a)}:m),id)
-          markConversationDirty()
-          if(!sendingRef.current[pendingScopeKey(target,id)])await send(transcript,[attachment],{assistantId:target,conversationId:id,
-            insertUser:false,existingUserMessageId:messageId,preserveDraft:true})
-        }catch(error){
-          if(exists()?.messages.some(m=>m.id===messageId)&&activeConversationIdsRef.current[target]===id&&personRef.current===target)
-            setChatError('语音已保存，助手未能识别：'+(error instanceof Error?error.message:'请检查语音识别设置'))
+      // The recording is persisted once. Each voice turn waits for any previous
+      // request in this same conversation without replacing its text draft/queue.
+      const recognition=resolveUserVoiceTranscript({supplied:text,canRecognize,recognize:()=>transcribeForAssistant(target,file)})
+      const task=(voiceTurnQueue.current.get(scope)||Promise.resolve()).catch(()=>{}).then(async()=>{
+        const {transcript,failure}=await recognition
+        if(!stillExists())return
+        const readyAttachment={...savedAttachment,voiceTranscript:transcript||undefined,voiceRecognitionFailure:failure}
+        updateActiveConversationMessages(target,items=>items.map(m=>m.id===messageId
+          ?{...m,attachments:m.attachments?.map(a=>a.assetId===attachment.assetId?readyAttachment:a)}:m),id)
+        markConversationDirty()
+        const deadline=Date.now()+120_000
+        while(sendingRef.current[scope]&&stillExists()&&Date.now()<deadline)await new Promise<void>(resolve=>window.setTimeout(resolve,150))
+        if(!stillExists())return
+        if(sendingRef.current[scope]){
+          setChatError('语音已保存，助手仍在回复；暂未收到本段语音。',scope)
+          return
         }
-      })()
+        await sendRef.current(transcript,[readyAttachment],{assistantId:target,conversationId:id,
+          insertUser:false,existingUserMessageId:messageId,preserveDraft:true})
+      }).catch(()=>{
+        if(stillExists())setChatError('语音已保存，本次未能发给助手。',scope)
+      }).finally(()=>{if(voiceTurnQueue.current.get(scope)===task)voiceTurnQueue.current.delete(scope)})
+      voiceTurnQueue.current.set(scope,task)
       return true
     }}
     renderSettings={(section,target)=>{
