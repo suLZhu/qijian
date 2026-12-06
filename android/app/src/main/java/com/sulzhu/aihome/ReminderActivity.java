@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.TypedValue;
@@ -16,6 +15,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import androidx.core.view.WindowCompat;
 
 import org.json.JSONObject;
 
@@ -38,6 +38,10 @@ public class ReminderActivity extends Activity {
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
             | WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        AppLockPalette palette = AppLockPalette.load(this);
+        boolean lightBars = Color.luminance(palette.behindScrim()) > .179f;
+        WindowCompat.getInsetsController(window, window.getDecorView()).setAppearanceLightStatusBars(lightBars);
+        WindowCompat.getInsetsController(window, window.getDecorView()).setAppearanceLightNavigationBars(lightBars);
         window.setStatusBarColor(Color.TRANSPARENT);
         window.setNavigationBarColor(Color.TRANSPARENT);
 
@@ -49,7 +53,7 @@ public class ReminderActivity extends Activity {
             title = payload.optString("title", title);
             body = payload.optString("body", "");
         } catch (Exception ignored) { }
-        build(title, body, raw);
+        build(title, body, raw, palette);
     }
 
     @Override
@@ -64,30 +68,30 @@ public class ReminderActivity extends Activity {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics());
     }
 
-    private void build(String title, String body, String raw) {
+    private void build(String title, String body, String raw, AppLockPalette palette) {
+        int line = getResources().getDimensionPixelSize(R.dimen.qijian_dialog_line);
+        int radius = getResources().getDimensionPixelSize(R.dimen.qijian_dialog_radius);
+        int text = AppLockPalette.readable(palette.text, palette.panel);
+        int muted = AppLockPalette.readable(palette.muted, palette.panel);
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.parseColor("#99201727"));
+        root.setBackgroundColor(palette.scrim);
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(22), dp(20), dp(22), dp(16));
-        GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setColor(Color.parseColor("#FBF9FD"));
-        cardBg.setCornerRadius(dp(22));
-        cardBg.setStroke(dp(1), Color.parseColor("#E3DDD3"));
-        card.setBackground(cardBg);
+        card.setBackground(palette.panelOutline(radius, line, false));
 
         TextView kicker = new TextView(this);
         kicker.setText("⏰ 到点提醒");
         kicker.setTextSize(12);
-        kicker.setTextColor(Color.parseColor("#81786D"));
+        kicker.setTextColor(muted);
         card.addView(kicker);
 
         TextView titleView = new TextView(this);
         titleView.setText(title);
         titleView.setTextSize(20);
         titleView.setTypeface(Typeface.DEFAULT_BOLD);
-        titleView.setTextColor(Color.parseColor("#403B35"));
+        titleView.setTextColor(text);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         titleParams.topMargin = dp(8);
@@ -96,7 +100,7 @@ public class ReminderActivity extends Activity {
         TextView bodyView = new TextView(this);
         bodyView.setText(body);
         bodyView.setTextSize(14);
-        bodyView.setTextColor(Color.parseColor("#5D564E"));
+        bodyView.setTextColor(muted);
         bodyView.setLineSpacing(dp(4), 1f);
         bodyView.setMaxLines(10);
         LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
@@ -115,12 +119,10 @@ public class ReminderActivity extends Activity {
         dismiss.setText("知道了");
         dismiss.setAllCaps(false);
         dismiss.setTextSize(13);
-        dismiss.setTextColor(Color.parseColor("#403B35"));
-        GradientDrawable dismissBg = new GradientDrawable();
-        dismissBg.setColor(Color.parseColor("#F4F0F6"));
-        dismissBg.setCornerRadius(dp(999));
-        dismissBg.setStroke(dp(1), Color.parseColor("#DDD5C7"));
-        dismiss.setBackground(dismissBg);
+        dismiss.setTextColor(text);
+        dismiss.setBackgroundTintList(null);
+        dismiss.setStateListAnimator(null);
+        dismiss.setBackground(palette.panelAction(radius, line, false));
         dismiss.setPadding(dp(18), dp(8), dp(18), dp(8));
         dismiss.setOnClickListener(v -> finish());
         actions.addView(dismiss);
@@ -129,11 +131,11 @@ public class ReminderActivity extends Activity {
         open.setText("打开栖间");
         open.setAllCaps(false);
         open.setTextSize(13);
-        open.setTextColor(Color.parseColor("#FBF9FD"));
-        GradientDrawable openBg = new GradientDrawable();
-        openBg.setColor(Color.parseColor("#8A79AA"));
-        openBg.setCornerRadius(dp(999));
-        open.setBackground(openBg);
+        open.setTextColor(text);
+        open.setTypeface(Typeface.DEFAULT_BOLD);
+        open.setBackgroundTintList(null);
+        open.setStateListAnimator(null);
+        open.setBackground(palette.panelAction(radius, line, true));
         open.setPadding(dp(18), dp(8), dp(18), dp(8));
         LinearLayout.LayoutParams openParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);

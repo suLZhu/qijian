@@ -225,7 +225,20 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [memoryTab,setMemoryTab]=useState<MemorySpaceTab>('memory')
   const [modelOpen,setModelOpen]=useState(false)
   const [clock,setClock]=useState(()=>new Date())
-  useEffect(()=>{const timer=window.setInterval(()=>setClock(new Date()),15000);return()=>window.clearInterval(timer)},[])
+  useEffect(()=>{
+    const syncClock=()=>setClock(new Date())
+    const timer=window.setInterval(syncClock,15000)
+    // Android can suspend the interval in the background. Refresh phase as soon
+    // as the app resumes, rather than briefly showing yesterday's window light.
+    const onVisible=()=>{if(document.visibilityState==='visible')syncClock()}
+    document.addEventListener('visibilitychange',onVisible)
+    window.addEventListener('focus',syncClock)
+    return ()=>{
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange',onVisible)
+      window.removeEventListener('focus',syncClock)
+    }
+  },[])
   const [conversationPins,setConversationPins]=useState(readConversationPins)
   function toggleConversationPin(assistantId:string,conversationId:string){
     const ids=conversationPins[assistantId]||[]

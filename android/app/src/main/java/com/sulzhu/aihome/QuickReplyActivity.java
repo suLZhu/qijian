@@ -3,7 +3,7 @@ package com.sulzhu.aihome;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
@@ -39,21 +39,21 @@ public final class QuickReplyActivity extends Activity {
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
             | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
+        AppLockPalette palette = AppLockPalette.load(this);
+        int line = getResources().getDimensionPixelSize(R.dimen.qijian_dialog_line);
+        int radius = getResources().getDimensionPixelSize(R.dimen.qijian_dialog_radius);
+        int text = AppLockPalette.readable(palette.text, palette.panel);
         float d = getResources().getDisplayMetrics().density;
         int pad = (int) (18 * d);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(pad, pad, pad, pad);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.rgb(253, 250, 246));
-        bg.setCornerRadius(22 * d);
-        bg.setStroke((int) d, Color.rgb(226, 216, 202));
-        root.setBackground(bg);
+        root.setBackground(palette.panelOutline(radius, line, false));
 
         TextView title = new TextView(this);
         title.setText("回复 " + (assistantName.isEmpty() ? "栖间" : assistantName));
         title.setTextSize(16);
-        title.setTextColor(Color.rgb(54, 48, 42));
+        title.setTextColor(text);
         title.setPadding(0, 0, 0, (int) (10 * d));
         root.addView(title);
 
@@ -64,11 +64,10 @@ public final class QuickReplyActivity extends Activity {
         input.setMaxLines(5);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         input.setPadding((int) (12 * d), (int) (10 * d), (int) (12 * d), (int) (10 * d));
-        GradientDrawable inputBg = new GradientDrawable();
-        inputBg.setColor(Color.WHITE);
-        inputBg.setCornerRadius(12 * d);
-        inputBg.setStroke((int) d, Color.rgb(226, 216, 202));
-        input.setBackground(inputBg);
+        input.setTextColor(text);
+        input.setHintTextColor(AppLockPalette.readable(palette.muted, palette.panel));
+        input.setBackgroundTintList(null);
+        input.setBackground(palette.panelOutline(radius, line, false));
         root.addView(input, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout actions = new LinearLayout(this);
@@ -77,18 +76,20 @@ public final class QuickReplyActivity extends Activity {
         Button cancel = new Button(this);
         cancel.setText("取消");
         cancel.setAllCaps(false);
-        cancel.setTextColor(Color.rgb(120, 110, 100));
-        cancel.setBackgroundColor(Color.TRANSPARENT);
+        cancel.setTextColor(text);
+        cancel.setBackgroundTintList(null);
+        cancel.setStateListAnimator(null);
+        cancel.setBackground(palette.panelAction(radius, line, false));
         cancel.setOnClickListener(v -> finish());
         actions.addView(cancel);
         Button send = new Button(this);
         send.setText("发送");
         send.setAllCaps(false);
-        send.setTextColor(Color.WHITE);
-        GradientDrawable sendBg = new GradientDrawable();
-        sendBg.setColor(Color.rgb(143, 113, 165));
-        sendBg.setCornerRadius(18 * d);
-        send.setBackground(sendBg);
+        send.setTextColor(text);
+        send.setTypeface(Typeface.DEFAULT_BOLD);
+        send.setBackgroundTintList(null);
+        send.setStateListAnimator(null);
+        send.setBackground(palette.panelAction(radius, line, true));
         send.setPadding((int) (20 * d), 0, (int) (20 * d), 0);
         send.setOnClickListener(v -> send());
         actions.addView(send);
@@ -99,6 +100,7 @@ public final class QuickReplyActivity extends Activity {
         lp.width = (int) (340 * d);
         lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
         lp.gravity = Gravity.CENTER;
+        lp.dimAmount = Color.alpha(palette.scrim) / 255f;
         getWindow().setAttributes(lp);
         input.requestFocus();
     }

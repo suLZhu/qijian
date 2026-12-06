@@ -12,7 +12,6 @@ import android.app.Dialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
-import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -724,22 +723,12 @@ final class SystemBridge {
 
     private int dialogSize(int id) { return activity.getResources().getDimensionPixelSize(id); }
 
-    private int dialogColor(int id) { return ContextCompat.getColor(activity, id); }
-
-    private GradientDrawable dialogOutline(int stroke) {
-        GradientDrawable outline = new GradientDrawable();
-        outline.setColor(dialogColor(R.color.qijian_dialog_surface));
-        outline.setStroke(dialogSize(R.dimen.qijian_dialog_line), dialogColor(stroke));
-        outline.setCornerRadius(dialogSize(R.dimen.qijian_dialog_radius));
-        return outline;
-    }
-
-    private Button updateDialogButton(String text, boolean primary) {
+    private Button updateDialogButton(String text, boolean primary, AppLockPalette palette) {
         Button button = new Button(activity);
         button.setText(text);
         button.setAllCaps(false);
         button.setSingleLine(true);
-        button.setTextColor(dialogColor(R.color.qijian_dialog_text));
+        button.setTextColor(AppLockPalette.readable(palette.text, palette.panel));
         button.setTextSize(TypedValue.COMPLEX_UNIT_PX, dialogSize(R.dimen.qijian_dialog_caption_size));
         if (primary) button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         button.setMinWidth(0);
@@ -748,7 +737,9 @@ final class SystemBridge {
         button.setMinimumHeight(dialogSize(R.dimen.qijian_dialog_action_height));
         button.setPadding(0, 0, 0, 0);
         button.setStateListAnimator(null);
-        button.setBackground(dialogOutline(primary ? R.color.qijian_dialog_muted : R.color.qijian_dialog_border));
+        button.setBackgroundTintList(null);
+        button.setBackground(palette.panelAction(dialogSize(R.dimen.qijian_dialog_radius),
+                dialogSize(R.dimen.qijian_dialog_line), primary));
         return button;
     }
 
@@ -762,6 +753,7 @@ final class SystemBridge {
         final int padding = dialogSize(R.dimen.qijian_dialog_padding);
         final int gap = dialogSize(R.dimen.qijian_dialog_gap);
         final int bodySize = dialogSize(R.dimen.qijian_dialog_caption_size);
+        final AppLockPalette palette = AppLockPalette.load(activity);
         final Dialog dialog = new Dialog(activity);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setCancelable(true);
@@ -769,11 +761,12 @@ final class SystemBridge {
         final LinearLayout content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(padding, padding, padding, padding);
-        content.setBackground(dialogOutline(R.color.qijian_dialog_border));
+        content.setBackground(palette.panelOutline(dialogSize(R.dimen.qijian_dialog_radius),
+                dialogSize(R.dimen.qijian_dialog_line), false));
 
         TextView title = new TextView(activity);
         title.setText(titleText);
-        title.setTextColor(dialogColor(R.color.qijian_dialog_text));
+        title.setTextColor(AppLockPalette.readable(palette.text, palette.panel));
         title.setTextSize(TypedValue.COMPLEX_UNIT_PX, dialogSize(R.dimen.qijian_dialog_title_size));
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         title.setSingleLine(true);
@@ -782,7 +775,7 @@ final class SystemBridge {
 
         TextView body = new TextView(activity);
         body.setText(notes);
-        body.setTextColor(dialogColor(R.color.qijian_dialog_muted));
+        body.setTextColor(AppLockPalette.readable(palette.muted, palette.panel));
         body.setTextSize(TypedValue.COMPLEX_UNIT_PX, bodySize);
         body.setHorizontallyScrolling(false);
         ScrollView details = new ScrollView(activity) {
@@ -801,8 +794,8 @@ final class SystemBridge {
 
         LinearLayout actions = new LinearLayout(activity);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        Button cancel = updateDialogButton("稍后", false);
-        Button update = updateDialogButton("更新", true);
+        Button cancel = updateDialogButton("稍后", false, palette);
+        Button update = updateDialogButton("更新", true, palette);
         actions.addView(cancel, new LinearLayout.LayoutParams(0, wrap, 1f));
         LinearLayout.LayoutParams updateLayout = new LinearLayout.LayoutParams(0, wrap, 1f);
         updateLayout.leftMargin = gap;
@@ -832,7 +825,7 @@ final class SystemBridge {
             windowLayout.width = Math.min(dialogSize(R.dimen.qijian_dialog_max_width),
                     Math.round(activity.getResources().getDisplayMetrics().widthPixels * .85f));
             windowLayout.height = wrap;
-            windowLayout.dimAmount = .32f;
+            windowLayout.dimAmount = Color.alpha(palette.scrim) / 255f;
             window.setAttributes(windowLayout);
         }
     }

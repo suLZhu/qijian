@@ -10,8 +10,7 @@
 .shell .chat-header { border-bottom:1px solid var(--divider)!important; }
 
 /* ── Typography：按信息层级收敛，禁止各页散落任意 font-size ──────────── */
-.shell .settings-screen h2,
-.shell .fun-screen h2 { font-size:var(--type-display)!important; }
+.shell .settings-screen h2 { font-size:var(--type-display)!important; }
 .shell .chat-header-title>b,
 .shell .chat-header>b { font-size:var(--type-title)!important; font-weight:600; }
 .shell .bubble,

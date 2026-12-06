@@ -8,6 +8,7 @@ import {ModelPickerSheet} from '/src/ModelPickerSheet'
 import {UiDialogHost} from '/src/UiDialogHost'
 import {ChatPoster} from '/src/ChatPoster'
 import {WebBrowser} from '/src/WebBrowser'
+import {PhoneCallOverlay} from '/src/PhoneCalls'
 import {chooseDialog} from '/src/uiDialog'
 import {normalizeRouteState} from '/src/routeState.mjs'
 import '/src/index.css'
@@ -21,8 +22,8 @@ const click=async(s)=>{const el=await until(()=>q(s),s);el.focus();el.click()}
 const typeKey=(key,extra={})=>document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...extra}))
 const bounds=element=>element.getBoundingClientRect()
 const styles=style=>Object.entries(style).forEach(([k,v])=>document.documentElement.style.setProperty(k,v))
-const palette={'--bg-surface':'rgb(220, 239, 232)','--border-color':'rgb(43, 104, 86)','--radius-control':'15px','--bg-subtle':'rgb(195, 229, 209)','--type-caption':'14px'}
-const global={'--bg-surface':'rgb(237, 235, 252)','--border-color':'rgb(72, 74, 121)','--radius-control':'12px','--ui-control-height':'37px','--ui-row-height':'46px'}
+const palette={'--scrim':'rgba(14, 38, 22, 0.4)','--bg-surface':'rgb(220, 239, 232)','--border-color':'rgb(43, 104, 86)','--radius-control':'15px','--bg-subtle':'rgb(195, 229, 209)','--type-caption':'14px'}
+const global={'--scrim':'rgba(34, 28, 64, 0.5)','--bg-surface':'rgb(237, 235, 252)','--border-color':'rgb(72, 74, 121)','--radius-control':'12px','--ui-control-height':'37px','--ui-row-height':'46px'}
 const options=[
   {value:'start',label:'选项一'},
   {value:'disabled',label:'停用选项',disabled:true},
@@ -78,6 +79,7 @@ try{
   await click('.qj-compose-model')
   const sheet=await until(()=>q('.model-sheet'),'模型面板未打开')
   ok(getComputedStyle(sheet).backgroundColor===palette['--bg-surface']&&getComputedStyle(sheet).borderTopColor===palette['--border-color'],'模型面板未使用助手主题')
+  ok(getComputedStyle(q('.model-sheet-backdrop')).backgroundColor===palette['--scrim'],'模型遮罩未跟随助手主题')
   ok(!q('.model-sheet-handle')&&sheet.scrollWidth<=sheet.clientWidth+1&&bounds(sheet).height<innerHeight*.55,'模型较少时面板仍留有大块空白')
   ok(q('.model-sheet-name small').textContent===profiles[0].model,'自定义型号只藏在工具提示里')
   ok(document.activeElement===q('.model-sheet-close'),'模型面板未接管键盘焦点')
@@ -108,21 +110,32 @@ try{
   q('.qj-chat-topbar').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))
   await until(()=>!q('.qj-emoji-tray'),'外部点击未收起表情栏')
   function Extras(){
-    const [poster,setPoster]=useState(true),[web,setWeb]=useState(false)
+    const [poster,setPoster]=useState(true),[web,setWeb]=useState(false),[call,setCall]=useState(false)
     return React.createElement(React.Fragment,null,
       poster&&React.createElement(ChatPoster,{theme:palette,messages:[{role:'user',content:'可导出海报'}],userName:'我',assistantName:'助手',onClose:()=>{setPoster(false);setWeb(true)}}),
-      React.createElement(WebBrowser,{page:web?{url:'about:blank',title:'缩到窄屏也不会挤占按钮'.repeat(9)}:null,onClose:()=>setWeb(false)})
+      React.createElement(WebBrowser,{page:web?{url:'about:blank',title:'缩到窄屏也不会挤占按钮'.repeat(9)}:null,onClose:()=>{setWeb(false);setCall(true)}}),
+      call&&React.createElement(PhoneCallOverlay,{
+        call:{state:'ringing'},name:'助手',avatar:'助',theme:{...palette,'--qj-panel-bg':'#bbe0cf'},
+        onClose:()=>setCall(false),onAccept:()=>{throw Error('配色测试不应启动通话')}
+      })
     )
   }
   root.render(React.createElement(Extras))
   const poster=await until(()=>q('.qj-poster'),'海报未打开')
   ok(getComputedStyle(poster).backgroundColor===palette['--bg-surface']&&poster.scrollWidth<=poster.clientWidth+1,'海报配色/空间不对齐')
+  ok(getComputedStyle(q('.qj-poster-overlay')).backgroundColor===palette['--scrim'],'海报遮罩未跟随助手主题')
   ok(q('canvas').width>1,'海报仍应真实绘制')
   typeKey('Escape')
   const web=await until(()=>q('.web-browser'),'海报返回或网页入口异常')
   ok(getComputedStyle(web).backgroundColor===global['--bg-surface']&&web.scrollWidth<=web.clientWidth+1,'内置浏览器配色/空间不对齐')
+  ok(getComputedStyle(q('.web-browser-scrim')).backgroundColor===global['--scrim'],'浏览器遮罩未跟随全局主题')
   await click('[aria-label="关闭内置浏览器"]')
   await until(()=>!q('.web-browser'),'浏览器未关闭')
+  const incoming=await until(()=>q('dialog.phone-call-modal[open]'),'模拟来电弹窗未打开')
+  ok(getComputedStyle(incoming).backgroundColor==='rgb(187, 224, 207)','来电弹窗没有使用助手面板色')
+  ok(getComputedStyle(incoming,'::backdrop').backgroundColor===palette['--scrim'],'来电遮罩未跟随助手主题')
+  await click('.phone-call-decline')
+  await until(()=>!q('.phone-call-modal'),'拒绝后没有关闭来电弹窗')
   q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 finally{root.unmount()}

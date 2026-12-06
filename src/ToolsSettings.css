@@ -11,6 +11,3 @@
 .qj-autonomy-reserved p{margin:0 0 var(--space-2);color:var(--text-secondary);font-size:var(--type-caption)}
 .qj-autonomy-reserved-action{background:var(--bg-surface);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control);min-block-size:var(--ui-control-height,34px);padding:0 var(--space-2);color:var(--text-primary)}
 .qj-autonomy-existing{margin-block-start:var(--space-3);border-block-start:var(--border-width) var(--border-style) var(--divider-color)}
-.qj-settings-page .qj-autonomy-tasks .task-manager{padding:0;border:0;background:var(--transparent);box-shadow:var(--shadow-none)}
-.qj-autonomy-tasks .task-manager .compact-section-head{padding-block:var(--space-1)}
-.qj-autonomy-tasks .task-manager .scheduled-task{margin:0;padding-block:var(--space-2);border:0;border-block-end:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-none);box-shadow:var(--shadow-none)}

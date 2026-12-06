@@ -3,7 +3,7 @@
   position:fixed;inset-inline:0;inset-block-start:var(--dialog-top,0px);
   block-size:var(--dialog-height,100dvh);z-index:var(--dialog-z,130);
   display:flex;align-items:flex-end;justify-content:center;
-  background:var(--dialog-scrim,color-mix(in srgb,var(--text-primary) 30%,var(--transparent)))
+  background:var(--scrim)
 }
 .model-sheet{
   box-sizing:border-box;display:flex;flex-direction:column;inline-size:min(100%,30rem);min-block-size:0;

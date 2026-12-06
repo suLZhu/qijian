@@ -100,9 +100,8 @@
 :where(.qj-page .tool-panel,.qj-page .tool-panel label){color:var(--text-primary)}
 :where(.qj-page .tool-panel,.qj-page .setting-card){background:var(--transparent)}
 .qj-page .setting-card{border-color:var(--border-color)}
-.room-bg-select{display:flex;align-items:center;min-block-size:var(--ui-row-height);padding:var(--space-1) 0;border-block-end:var(--border-width) var(--border-style) var(--divider-color);color:var(--text-primary);cursor:pointer}
-.room-bg-select input,.settings-form-file input[type=file]{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;opacity:0}
-.room-bg-select:focus-within,.settings-form-file:focus-within{outline:var(--tab-indicator-width) var(--border-style) var(--accent-color);outline-offset:calc(var(--space-1) / 2)}
+.settings-form-file input[type=file]{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;opacity:0}
+.settings-form-file:focus-within{outline:var(--tab-indicator-width) var(--border-style) var(--accent-color);outline-offset:calc(var(--space-1) / 2)}
 .resource-form{padding:0;border:0;border-radius:0;background:var(--transparent)}
 .mcp-empty{border:0;background:var(--transparent)}
 .settings-form-file{position:relative;cursor:pointer}

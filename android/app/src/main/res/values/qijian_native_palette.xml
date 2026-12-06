@@ -1,0 +1,11 @@
+<resources>
+    <!-- Until the WebView has saved the active pack, mirror its default paper palette. -->
+    <color name="qijian_native_background">#F7F3EC</color>
+    <color name="qijian_native_surface">#FAF7F1</color>
+    <color name="qijian_native_text">#34251D</color>
+    <color name="qijian_native_muted">#735B4C</color>
+    <color name="qijian_native_line">#DFD3C5</color>
+    <color name="qijian_native_accent">#7D5940</color>
+    <color name="qijian_native_danger">#444444</color>
+    <color name="qijian_native_scrim">#4D34251D</color>
+</resources>

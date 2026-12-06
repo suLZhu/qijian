@@ -121,7 +121,7 @@ export function themeStyle(p:ThemePrefs):Record<string,string>{
   '--button-danger-bg':isDefault?'var(--bg-surface)':'var(--danger-soft)',
   '--button-danger-fg':isDefault?'var(--text-primary)':'var(--danger)',
   '--focus-ring':'var(--accent)',
-  '--scrim':'rgba(26,22,31,.28)',
+  ...(p.theme==='night'?{'--scrim':'color-mix(in srgb,var(--bg-page) 56%,var(--transparent))'}:{}),
  }
  // 每套主题都给出完整语义色；新增 Liquid / Soft / Paper / Aurora / OLED 时只需替换这一层。
  const themes:Record<ThemeId,Record<string,string>>={

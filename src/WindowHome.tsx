@@ -110,7 +110,7 @@ export function WindowHome({windows,main,date,onPin,onChat,onProfile,onCreate,on
         const flowers=item.id!==windows[0]?.id
         const pulse=readPulseSurface(item.id).status
         const quote=pulse?.thought||(!flowers?moment.quote:'门外风起，\n花枝还留着晚光。')
-        return <article key={item.id} className={'qj-home-person'+(primary?' is-main':'')}>
+        return <article key={item.id} className={'qj-home-person'+(primary?' is-main':'')} data-window-ambience={pulse?.label?'authored':undefined}>
           <div className="qj-window-card">
             <div className="qj-window-pane">
               {primary&&<div className="qj-window-scene" aria-hidden="true">

@@ -1,0 +1,11 @@
+<resources>
+    <!-- Use system night resources only when there is no saved Web palette. -->
+    <color name="qijian_native_background">#171B27</color>
+    <color name="qijian_native_surface">#222735</color>
+    <color name="qijian_native_text">#F0EEF7</color>
+    <color name="qijian_native_muted">#B6B6C9</color>
+    <color name="qijian_native_line">#414A61</color>
+    <color name="qijian_native_accent">#A8A3D9</color>
+    <color name="qijian_native_danger">#DD9BA1</color>
+    <color name="qijian_native_scrim">#8F171B27</color>
+</resources>

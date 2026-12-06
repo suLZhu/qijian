@@ -1,9 +1,5 @@
 <resources>
     <!-- Native counterpart of the lightweight Web dialog design tokens. -->
-    <color name="qijian_dialog_surface">#FFFFFF</color>
-    <color name="qijian_dialog_border">#E5E7EB</color>
-    <color name="qijian_dialog_text">#111111</color>
-    <color name="qijian_dialog_muted">#555555</color>
     <dimen name="qijian_dialog_max_width">360dp</dimen>
     <dimen name="qijian_dialog_padding">12dp</dimen>
     <dimen name="qijian_dialog_gap">8dp</dimen>

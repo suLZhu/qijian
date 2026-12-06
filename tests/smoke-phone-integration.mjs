@@ -159,16 +159,25 @@ try{
   await page.touchscreen.touchMove(dragFrom.x,edge)
   await page.waitForFunction(()=>document.querySelector('.phone-launcher-scroll').scrollTop>260)
   assert(Math.abs(await page.$eval('.phone-launcher-dock',el=>el.getBoundingClientRect().bottom)-560)<2,'scrolled launcher moved Dock')
+  // Leave the autoscroll zone before measuring a target. One already queued
+  // animation frame can still move the list after the pointer leaves the edge.
+  const middle=await page.$eval('.phone-launcher-scroll',node=>{
+    const rect=node.getBoundingClientRect();return rect.top+rect.height/2
+  })
+  await page.touchscreen.touchMove(dragFrom.x,middle)
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
   const target=await page.evaluate(()=>{
     const scroll=document.querySelector('.phone-launcher-scroll').getBoundingClientRect()
     return [...document.querySelectorAll('[data-phone-icon-slot]')].map((node,index)=>{
       const rect=node.getBoundingClientRect()
-      return {index,x:rect.left+rect.width/2,y:rect.top+rect.height/2}
+      return {index,id:node.dataset.phoneIconSlot,x:rect.left+rect.width/2,y:rect.top+rect.height/2}
     }).find(({index,y})=>index>12&&y>scroll.top+50&&y<scroll.bottom-50)
   })
   assert(target,'No initially offscreen target reached')
   await page.touchscreen.touchMove(target.x,target.y)
+  await page.waitForFunction(id=>document.querySelector('[data-drop-target="true"]')?.dataset.phoneIconSlot===id,{},target.id)
   await page.touchscreen.touchEnd()
+  await page.waitForFunction(index=>Array.from(document.querySelectorAll('[data-phone-icon-slot]')).findIndex(node=>node.dataset.phoneIconSlot==='builtin:memory')===index,{},target.index)
   assert.equal((await iconLabels()).indexOf('记忆回廊'),target.index)
   assert(!await page.$('[data-memory-scene]'),'drag unexpectedly opened app')
   await click(label('返回'))

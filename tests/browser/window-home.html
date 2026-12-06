@@ -6,6 +6,7 @@ import AppLayout from '/src/AppLayout.tsx'
 import {windowMoment} from '/src/WindowHome.tsx'
 import {handleBack} from '/src/backStack.mjs'
 import {normalizeThemePack, packCssVars} from '/src/themePack.mjs'
+import {publishPulseSurface} from '/src/pulseSurfaces.mjs'
 const q=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
 const find=(s,text)=>all(s).find(e=>e.textContent.trim()===text)
 const wait=(ms=24)=>new Promise(r=>setTimeout(r,ms))
@@ -21,7 +22,7 @@ const data={
 }
 let opened=''
 const groupCalls=[]
-const appearanceStyle=packCssVars(normalizeThemePack({name:'窗景主题',tokens:{surface:'#f6eee3','home-letter-paper':'#dfdace','home-silhouette':'#445566'}}))
+const appearanceStyle=packCssVars(normalizeThemePack({name:'窗景主题',tokens:{surface:'#f6eee3','home-letter-paper':'#dfdace','home-silhouette':'#445566','home-window-light':'#98b8ce'}}))
 function Demo(){
  const [conversations,set]=useState(data)
  const [person,setPerson]=useState(personA)
@@ -72,13 +73,44 @@ try{
  test(Math.abs(side.getBoundingClientRect().width/group.width-.9)<.01,'副窗宽度不正确')
  test(q('.qj-window-letter[data-unread]')&&hero.textContent.includes('要打开的来信')&&!hero.textContent.includes('**')&&!hero.textContent.includes('主窗')&&!side.textContent.includes('副窗'),'信笺预览未清除标记或遗留窗标签')
  test(!q('.qj-window-letter .ui-icon-image')&&getComputedStyle(q('.qj-window-letter'),'::after').content!=='none','信笺仍有旧图标或没有折角')
- const phaseRoot=q('.qj-home'), original=phaseRoot.dataset.windowPhase
- const gradient=[6,14,19,23].map(hour=>{
-   phaseRoot.dataset.windowPhase=windowMoment(new Date(2026,11,4,hour)).phase
-   return getComputedStyle(scene).backgroundImage
- })
- phaseRoot.dataset.windowPhase=original
- test(new Set(gradient).size===4,'四个时段的窗景渐变没有变化')
+ const phaseRoot=q('.qj-home')
+ const originalDate=window.Date
+ const artGeometry=el=>{const {width,height}=el.getBoundingClientRect();return [width,height].join(',')}
+ const initialGeometry=[hero,side,scene,flowers].map(artGeometry)
+ const snapshots=[]
+ try{
+   for(const hour of [6,14,19,23]){
+     const now=new originalDate(2026,11,4,hour)
+     const moment=windowMoment(now)
+     window.Date=class extends originalDate{
+       constructor(...args){super(...(args.length?args:[now.getTime()]))}
+       static now(){return now.getTime()}
+     }
+     // Resume the real AppLayout clock; never set phase attributes from the test.
+     document.dispatchEvent(new Event('visibilitychange'))
+     await until(()=>phaseRoot.dataset.windowPhase===moment.phase,'恢复后窗口光线没有马上同步至'+moment.label)
+     test(q('.qj-home-heading time').textContent.endsWith(moment.label),'标题时段与光线不同步')
+     const overlay=getComputedStyle(scene,'::after')
+     const smallOverlay=getComputedStyle(q('.qj-home-avatar'),'::after')
+     test(overlay.content==='""'&&overlay.pointerEvents==='none'&&smallOverlay.pointerEvents==='none','光影层不存在或阻挡交互')
+     snapshots.push([overlay.backgroundImage,smallOverlay.backgroundImage,getComputedStyle(record).filter,getComputedStyle(flowers).filter])
+   }
+   for(let col=0;col<4;col++)test(new Set(snapshots.map(row=>row[col])).size===4,'大小窗的实际光线/插画滤镜没有在四个时段变化')
+   test(getComputedStyle(scene).getPropertyValue('--view-light').trim()==='#98b8ce','窗景光影未继承主题光线色')
+   const sideArt=q('.qj-home-avatar')
+   const initialHeroLight=getComputedStyle(scene,'::after').backgroundImage
+   const initialSideLight=getComputedStyle(sideArt,'::after').backgroundImage
+   test(publishPulseSurface('b',{type:'status',label:'窗边有一点光',thought:'试着添一抹光。'},'home-window-fixture'),'没有发布窗边状态')
+   await until(()=>side.dataset.windowAmbience==='authored'&&side.textContent.includes('窗边有一点光'),'副窗没有同步真实状态事件')
+   test(getComputedStyle(sideArt,'::after').backgroundImage!==initialSideLight&&getComputedStyle(scene,'::after').backgroundImage===initialHeroLight,'状态光影串窗或没有更新')
+   localStorage.clear()
+   window.dispatchEvent(new StorageEvent('storage'))
+   await until(()=>side.dataset.windowAmbience===undefined,'清空后没有恢复本地时段光影')
+ }finally{
+   window.Date=originalDate
+   window.dispatchEvent(new Event('focus'))
+ }
+ test([hero,side,scene,flowers].map(artGeometry).join('|')===initialGeometry.join('|'),'切换时段或状态改变了双窗比例')
  const main=q('.qj-main')
  test(main.scrollWidth<=main.clientWidth+1,'小屏卡片溢出')
  swipe(25,105)

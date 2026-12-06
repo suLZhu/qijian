@@ -54,6 +54,7 @@ body.base-ui .qj-preview-home {
   --view-sky:var(--home-scene-sky,color-mix(in srgb,var(--phase-sky) 34%,var(--accent-color)));
   --view-horizon:var(--home-scene-horizon,color-mix(in srgb,var(--phase-horizon) 36%,var(--bg-surface)));
   --view-shade:var(--home-scene-shade,color-mix(in srgb,var(--phase-shade) 38%,var(--text-secondary)));
+  --view-light:var(--home-window-light,var(--view-horizon));
   min-block-size:100%;
   padding:var(--space-2) calc(var(--qj-pad-right) + var(--space-2)) var(--space-5) calc(var(--qj-pad-left) + var(--space-2));
 }
@@ -127,15 +128,23 @@ body.base-ui .qj-home {
 }
 .qj-home[data-window-phase=dawn] {
   --phase-sky:#d7e4cd;--phase-horizon:#faecd3;--phase-shade:#9eae95;
+  --window-shine-origin:24% 28%;--window-shine-strength:26%;--window-shade-strength:9%;
+  --window-art-brightness:1.04;--window-art-saturation:.87;
 }
 .qj-home[data-window-phase=day] {
   --phase-sky:#ece4ce;--phase-horizon:#fff2cf;--phase-shade:#b5a17c;
+  --window-shine-origin:70% 23%;--window-shine-strength:17%;--window-shade-strength:6%;
+  --window-art-brightness:1.07;--window-art-saturation:.95;
 }
 .qj-home[data-window-phase=dusk] {
   --phase-sky:#d7a397;--phase-horizon:#ffdcaf;--phase-shade:#aa7860;
+  --window-shine-origin:75% 56%;--window-shine-strength:14%;--window-shade-strength:8%;
+  --window-art-brightness:1;--window-art-saturation:1;
 }
 .qj-home[data-window-phase=night] {
   --phase-sky:#435473;--phase-horizon:#8e9bb3;--phase-shade:#31415b;
+  --window-shine-origin:74% 38%;--window-shine-strength:12%;--window-shade-strength:28%;
+  --window-art-brightness:.83;--window-art-saturation:.73;
 }
 .qj-window-scene {
   position:relative;isolation:isolate;overflow:hidden;
@@ -145,15 +154,24 @@ body.base-ui .qj-home {
     radial-gradient(ellipse at 72% 43%,color-mix(in srgb,var(--view-horizon) 78%,var(--bg-surface)),transparent 53%),
     linear-gradient(162deg,var(--view-sky),var(--view-horizon) 67%,var(--home-silhouette,var(--view-shade)));
 }
-/* Preserve the painterly dusk illustration for the default theme, and let
-   the window palette tint its lightness in other phases and custom themes. */
+/* Light is painted above the opaque art, not merely behind it. The source
+   illustrations, crops, hit areas and window geometry stay unchanged. */
 .qj-window-art {
   display:block;position:absolute;inset:0;inline-size:100%;block-size:100%;
   object-fit:cover;object-position:50% 100%;mix-blend-mode:luminosity;pointer-events:none;
+  filter:brightness(var(--window-art-brightness)) saturate(var(--window-art-saturation));
 }
 body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:normal}
-.qj-home[data-window-phase=night] .qj-window-art {filter:brightness(.73)}
-.qj-home[data-window-phase=dawn] .qj-window-art {filter:brightness(1.03)}
+:is(.qj-window-scene,.qj-home-avatar)::after {
+  content:"";position:absolute;z-index:1;inset:0;pointer-events:none;
+  background:
+    radial-gradient(ellipse at var(--window-shine-origin),
+      color-mix(in srgb,var(--view-light) calc(var(--window-shine-strength) + var(--window-pulse-shine,0%)),transparent),
+      transparent 68%),
+    linear-gradient(162deg,transparent 42%,color-mix(in srgb,var(--view-shade) var(--window-shade-strength),transparent));
+}
+/* A published status warms only its own window, on top of local time. */
+.qj-home-person[data-window-ambience=authored] {--window-pulse-shine:8%}
 .qj-window-info {
   display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:'portrait state quick' 'portrait subject quick';
   align-items:center;gap:var(--space-1) var(--space-2);
@@ -229,9 +247,9 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
 .qj-paper-dialog {
   inline-size:min(100%,var(--qj-paper-max,28rem));min-block-size:0;max-block-size:100%;
   display:flex;flex-direction:column;overflow:hidden;outline:0;
-  padding:var(--space-3);background:var(--bg-surface);color:var(--text-primary);
-  border:var(--border-width) var(--border-style) var(--border-color);
-  border-radius:var(--radius-card);
+  padding:var(--space-3);background:var(--qj-panel-bg,var(--bg-surface));color:var(--text-primary);
+  border:var(--qj-panel-border,var(--border-width) var(--border-style) var(--border-color));
+  border-radius:var(--qj-panel-radius,var(--radius-card));box-shadow:var(--qj-panel-shadow,var(--shadow-none));
 }
 .qj-paper-dialog header{display:flex;justify-content:space-between;align-items:center;gap:var(--space-2)}
 .qj-paper-dialog header strong{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

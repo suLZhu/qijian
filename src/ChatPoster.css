@@ -1,13 +1,15 @@
 .qj-poster-overlay{
   position:fixed;inset-inline:0;inset-block-start:var(--dialog-top,0px);block-size:var(--dialog-height,100dvh);
   z-index:var(--dialog-z,50);display:flex;align-items:flex-end;justify-content:center;
-  background:var(--dialog-scrim,color-mix(in srgb,var(--text-primary) 32%,var(--transparent)))
+  background:var(--scrim)
 }
 .qj-poster{
   box-sizing:border-box;display:flex;flex-direction:column;gap:var(--space-2);inline-size:min(100%,30rem);min-block-size:0;
   max-block-size:min(100%,38rem);padding:var(--space-2) var(--ui-content-gutter) max(var(--space-2),var(--app-safe-bottom));
-  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control) var(--radius-control) 0 0;
-  color:var(--text-primary);background:var(--bg-surface);box-shadow:var(--shadow-none)
+  --sheet-corner:var(--qj-panel-radius,var(--radius-control));
+  border:var(--qj-panel-border,var(--border-width) var(--border-style) var(--border-color));
+  border-radius:var(--sheet-corner) var(--sheet-corner) 0 0;
+  color:var(--text-primary);background:var(--qj-panel-bg,var(--bg-surface));box-shadow:var(--qj-panel-shadow,var(--shadow-none))
 }
 .qj-poster header{display:flex;justify-content:space-between;align-items:center;gap:var(--space-2);font-size:var(--type-title)}
 .qj-poster-close,.qj-poster-controls button{

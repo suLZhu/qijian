@@ -28,16 +28,13 @@ html,body,#root{
   background:var(--surface)!important;
 }
 .shell .home-screen,
-.shell .room-screen,
-.shell .fun-screen,
 .shell .settings-screen{
   box-sizing:border-box!important;
   min-height:100dvh!important;
   padding-top:var(--minimal-top)!important;
   background:var(--surface)!important;
 }
-.shell .settings-screen,
-.shell .fun-screen{
+.shell .settings-screen{
   padding-left:0!important;
   padding-right:0!important;
 }
@@ -51,9 +48,7 @@ html,body,#root{
 .shell .settings-detail>.settings-back,
 .shell .vendor-account-back,
 .shell .vendor-center .vendor-kelivo-page-head,
-.shell #subscription-accounts .account-page-head,
-.shell .room-tool-header,
-.shell .fun-heading{
+.shell #subscription-accounts .account-page-head{
   box-sizing:border-box!important;
   min-height:var(--minimal-header)!important;
   height:var(--minimal-header)!important;
@@ -72,26 +67,15 @@ html,body,#root{
   gap:10px!important;
   justify-content:flex-start!important;
 }
-.shell .settings-heading .settings-back-room{
-  margin:0!important;
-  height:32px!important;
-  min-height:32px!important;
-}
-.shell .settings-heading h2,
-.shell .fun-heading h2{
+.shell .settings-heading h2{
   margin:0!important;
   font-size:18px!important;
   line-height:1.2!important;
-}
-.shell .room-tool-header{
-  margin-top:0!important;
 }
 
 /* 页面背景一律实白，禁止透明/毛玻璃/渐变。 */
 .shell .screen,
 .shell .home-screen,
-.shell .room-screen,
-.shell .fun-screen,
 .shell .settings-screen,
 .shell .settings-detail,
 .shell .fullscreen-chat,
@@ -197,11 +181,6 @@ html,body,#root{
 .shell .vendor-kelivo-provider-row,
 .shell .vendor-kelivo-key-card,
 .shell .account-row,
-.shell .fun-module-card,
-.shell .workspace-card,
-.shell .assistant-dock-row,
-.shell .workspace-applet,
-.shell .room-session-switch,
 .shell .home-status,
 .shell .home-today-card,
 .shell .home-today-list,
@@ -224,11 +203,6 @@ html,body,#root{
 .shell .vendor-kelivo-provider-row,
 .shell .vendor-model-card,
 .shell .account-row,
-.shell .fun-module-card,
-.shell button.workspace-card,
-.shell button.assistant-dock-row,
-.shell button.workspace-applet,
-.shell .room-session-switch,
 .shell .home-status,
 .shell .home-today-card{
   margin:0!important;
@@ -241,28 +215,18 @@ html,body,#root{
 .shell .account-row{
   padding:14px 2px!important;
 }
-.shell .fun-module-grid,
 .shell .tool-grid{
   display:block!important;
-}
-.shell .fun-module-card,
-.shell button.workspace-card,
-.shell button.workspace-applet{
-  width:100%!important;
-  min-height:58px!important;
-  padding:12px 2px!important;
 }
 
 /* 头像允许圆形；其余“装饰性圆角卡片”全部去掉。 */
 .shell .avatar,
-.shell .room-name-avatar,
 .shell .ap-avatar-button,
 .shell .chat-avatar{
   border-radius:50%!important;
 }
 .shell .calendar-card,
-.shell .chat-entry,
-.shell .room-illustration{
+.shell .chat-entry{
   border-radius:0!important;
   box-shadow:none!important;
 }
@@ -290,10 +254,8 @@ html,body,#root{
 }
 .shell .settings-back,
 .shell .worldbook-back,
-.shell .fun-back,
 .shell .vendor-kelivo-back,
-.shell .vendor-account-back>.settings-back,
-.shell .sidebar-back-room{
+.shell .vendor-account-back>.settings-back{
   background:var(--surface)!important;
   border:0!important;
   border-radius:0!important;
@@ -320,7 +282,6 @@ html,body,#root{
 }
 
 .shell .settings-row-icon,
-.shell .fun-module-icon,
 .shell .vendor-kelivo-provider-icon,
 .shell .vendor-model-brand,
 .shell .cp-ico{
@@ -488,11 +449,8 @@ html,body,#root{
 /* 列表型工具全部只靠横线分隔。 */
 .shell .memory-auto-option,
 .shell .backup-file,
-.shell .room-widget-card,
 .shell .world-entry,
-.shell .mcp-connection,
-.shell .scheduled-task,
-.shell .task-line{
+.shell .mcp-connection{
   background:var(--surface)!important;
   border:0!important;
   border-bottom:1px solid var(--minimal-line)!important;
@@ -501,10 +459,8 @@ html,body,#root{
 }
 
 /* 不再显示“主题色块式”图标底座。 */
-.shell .fun-module-icon,
 .shell .settings-row-icon,
 .shell .sidebar-link-icon,
-.shell .room-widget-icon,
 .shell .vendor-model-brand,
 .shell .account-mark{
   width:auto!important;

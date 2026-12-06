@@ -6,6 +6,8 @@ import {createRoot} from 'react-dom/client'
 import {UiDialogHost} from '/src/UiDialogHost.tsx'
 import {alertDialog,chooseDialog,confirmDialog} from '/src/uiDialog.ts'
 import {handleBack} from '/src/backStack.mjs'
+import {DEFAULT_THEME,themeStyle} from '/src/theme.ts'
+import {applyPackVars,normalizeThemePack} from '/src/themePack.mjs'
 const q=s=>document.querySelector(s)
 const wait=(ms=35)=>new Promise(r=>setTimeout(r,ms))
 const until=async(fn,why)=>{for(let i=0;i<100;i++){const v=fn();if(v)return v;await wait()}throw Error(why)}
@@ -20,7 +22,13 @@ const fill=(el,value)=>{
  el.dispatchEvent(new Event('input',{bubbles:true}))
 }
 try{
- document.body.classList.add('base-ui')
+ const paper=themeStyle(DEFAULT_THEME)
+ const night=themeStyle({...DEFAULT_THEME,theme:'night'})
+ const pack=normalizeThemePack({name:'弹窗覆盖联调',tokens:{
+  scrim:'rgba(28, 94, 70, 0.41)','bg-surface':'#e2f2ea','border-color':'#6b9182',
+  'text-primary':'#15382b','text-secondary':'#3e6653',
+ }})
+ applyPackVars(pack,paper)
  root.render(React.createElement(React.Fragment,null,
    React.createElement('div',{id:'scroll',style:{height:240,overflowY:'auto'}},
      React.createElement('div',{style:{height:160}}),
@@ -37,10 +45,17 @@ try{
  const initial=await show()
  const box=initial.getBoundingClientRect(),style=getComputedStyle(initial)
  check(Math.abs(box.width-Math.min(innerWidth*.85,360))<2&&Math.abs((box.top+box.bottom)/2-innerHeight/2)<2,'不是 85% 的居中弹窗')
- check(style.backgroundColor==='rgb(255, 255, 255)'&&style.borderTopWidth==='1px'&&parseFloat(style.borderTopLeftRadius)>0&&style.boxShadow==='none','白底细线和小圆角不正确')
+ check(style.backgroundColor==='rgb(226, 242, 234)'&&style.borderTopColor==='rgb(107, 145, 130)'&&style.borderTopWidth==='1px'&&parseFloat(style.borderTopLeftRadius)>0&&style.boxShadow==='none','弹窗底色、细线和小圆角未使用主题')
+ const scrim=()=>getComputedStyle(q('.qj-dialog-overlay')).backgroundColor
+ check(scrim()==='rgba(28, 94, 70, 0.41)'&&style.color==='rgb(21, 56, 43)'&&getComputedStyle(q('.qj-dialog-body')).color==='rgb(62, 102, 83)','遮罩、主次文字未使用主题')
  check(getComputedStyle(q('.qj-dialog-title')).whiteSpace==='nowrap'&&q('.qj-dialog-body').scrollWidth<=q('.qj-dialog-body').clientWidth,'标题或长 ID 撑宽')
  const buttons=[...footer().querySelectorAll('button')],a=buttons[0].getBoundingClientRect(),b=buttons[1].getBoundingClientRect()
  check(a.height>=44&&Math.abs(a.width-b.width)<1&&Math.abs(a.top-b.top)<1&&document.activeElement===buttons[0],'按钮没等宽同排或没有安全焦点：'+[a.width,b.width,a.height,document.activeElement?.className].join('/'))
+ check(getComputedStyle(buttons[0]).backgroundColor===style.backgroundColor&&getComputedStyle(buttons[0]).color===style.color,'弹窗按钮未使用主题')
+ applyPackVars(null,night)
+ check(style.backgroundColor==='rgb(34, 39, 53)'&&style.color==='rgb(240, 238, 247)'&&!scrim().includes('28, 94, 70')&&scrim()!=='rgba(0, 0, 0, 0)','已打开弹窗换夜色后残留旧包颜色或丢失遮罩')
+ applyPackVars(null,paper)
+ check(style.backgroundColor==='rgb(250, 247, 241)'&&style.color==='rgb(52, 37, 29)','切回花笺后弹窗没有恢复默认')
  const stale=buttons[1]
  stale.click();stale.click()
  check(await first===true&&answered===1,'确认重复调用')

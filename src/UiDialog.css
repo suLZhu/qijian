@@ -7,7 +7,7 @@
   box-sizing:border-box;position:fixed;inset-inline:0;inset-block-start:var(--dialog-top,0px);
   block-size:var(--dialog-height,100dvh);z-index:var(--dialog-z,1200);display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;
   padding-block:max(var(--space-2),var(--app-safe-top,0px)) max(var(--space-2),var(--app-safe-bottom,0px));
-  background:var(--dialog-scrim,color-mix(in srgb,var(--text-primary) 32%,var(--transparent)));
+  background:var(--scrim);
   overflow:hidden;overscroll-behavior:contain;animation:qj-dialog-fade .12s ease-out;
 }
 @keyframes qj-dialog-fade{from{opacity:0}to{opacity:1}}

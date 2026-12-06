@@ -121,10 +121,11 @@
 .phone-memory-impression-blank{background:repeating-linear-gradient(var(--transparent) 0 12px,var(--divider-color) 12px 13px)}
 .phone-memory-record{
   width:min(calc(100% - 24px),520px);max-height:78dvh;inset:auto 0 max(var(--space-2),env(safe-area-inset-bottom));margin-inline:auto;
-  margin-block:0;padding:0;background:var(--bg-surface);color:var(--text-primary);
-  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);box-shadow:var(--shadow-card)
+  margin-block:0;padding:0;background:var(--qj-panel-bg,var(--bg-surface));color:var(--text-primary);
+  border:var(--qj-panel-border,var(--border-width) var(--border-style) var(--border-color));
+  border-radius:var(--qj-panel-radius,var(--radius-control));box-shadow:var(--qj-panel-shadow,var(--shadow-none))
 }
-.phone-memory-record::backdrop{background:color-mix(in srgb,var(--text-primary) 23%,var(--transparent))}
+.phone-memory-record::backdrop{background:var(--scrim)}
 .phone-memory-record article{padding:var(--space-4);overflow-wrap:anywhere}
 .phone-memory-record header{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
 .phone-memory-record header>span{display:flex;gap:var(--space-2);align-items:baseline;flex-wrap:wrap}

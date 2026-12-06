@@ -88,12 +88,12 @@
   max-block-size:calc(100dvh - var(--space-6) * 2);
   padding:var(--space-5);
   color:var(--text-primary);
-  background:var(--bg-surface);
-  border:var(--border-width) var(--border-style) var(--border-color);
-  border-radius:var(--radius-control);
-  box-shadow:var(--shadow-card);
+  background:var(--qj-panel-bg,var(--bg-surface));
+  border:var(--qj-panel-border,var(--border-width) var(--border-style) var(--border-color));
+  border-radius:var(--qj-panel-radius,var(--radius-control));
+  box-shadow:var(--qj-panel-shadow,var(--shadow-none));
 }
-.phone-call-modal::backdrop {background:color-mix(in srgb,var(--text-primary) 35%,var(--transparent))}
+.phone-call-modal::backdrop {background:var(--scrim)}
 .phone-call-modal-heading {display:grid;justify-items:center;gap:var(--space-2);text-align:center}
 .phone-call-modal-heading p,.phone-call-consent {margin:0;text-align:center}
 .phone-call-modal .phone-call-avatar {inline-size:calc(var(--space-6) * 3);block-size:calc(var(--space-6) * 3)}
