@@ -41,3 +41,7 @@ export function createPulseRuntime(options:{
   decide:(context:PulseDecisionContext)=>Promise<unknown>|unknown;
   apply:(action:PulseAction,context:PulseActionContext)=>Promise<void|boolean>|void|boolean;
 }):{tick:(assistantId:string,environment?:PulseEnvironment)=>Promise<boolean>;stop:()=>void}
+
+export function pulseOwnerFromStorageKey(key:string):string
+export function pulseStateForRestore(raw:string):PulseState
+export function notifyPulseChanged(assistantId:string):void

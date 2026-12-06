@@ -1,0 +1,81 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body>
+<div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {memoryTransaction} from '/src/memoryDatabase.mjs'
+import {normalizeMemory} from '/src/memorySchema.mjs'
+const q=s=>document.querySelector(s), A='assistant-yanweixi',B='assistant-yanshuo', active='batch1-private-chat'
+const root=createRoot(q('#app')), originalFetch=window.fetch
+const endpoint=location.origin+'/privacy-gate-fixture/v1', captures=[]
+const flag='A-MEMORY-MARKER',otherFlag='B-MEMORY-MARKER',old='OLDER-PRIVATE-RAW',derived='DERIVED-PRIVATE-MARKER',ordinary='ORDINARY-MEMORY-MARKER',reply='TURN-PRIVATE-RESULT'
+const wait=ms=>new Promise(r=>setTimeout(r,ms))
+async function until(test,error){for(let i=0;i<230;i++){const value=test();if(value)return value;await wait(25)}throw Error(error)}
+function check(value,error){if(!value)throw Error(error)}
+const saved=()=>JSON.parse(localStorage.getItem('ai-home.conversations')||'{}')[A]?.find(c=>c.id===active)?.messages||[]
+try {
+ const stamp=new Date().toISOString(),date=new Date(Date.now()-10000).toISOString()
+ const msg=(role,content,id,extra={})=>({role,content,id,at:date,...extra})
+ const item=(person,id,sentinel,extra={})=>normalizeMemory({
+  id,person,scope:'private',title:'栖间回忆 '+sentinel,content:sentinel,lifecycle:'active',category:'偏好习惯',
+  keywords:'栖间 回忆',createdBy:'user',createdAt:stamp,updatedAt:stamp,tier:'pinned',...extra,
+ })
+ const tagged={privacyLevel:'L3_intimate'}
+ const oldTurn=msg('assistant','栖间 回忆 '+old,'private-raw',tagged)
+ for(const [key,value] of Object.entries({
+  vendors:[{id:'privacy',name:'测试',endpoint,apiProtocol:'openai',keys:[{id:'key',value:'test-local-only'}],models:[{id:'mock-chat',selected:true}]}],
+  modelProfiles:[{id:'privacy-model',name:'测试',vendorId:'privacy',endpoint,model:'mock-chat'}],
+  defaultModel:'privacy-model',chatDisplay:{toolsEnabled:false,timeEnabled:false},
+  activeConversationIds:{[A]:active},conversations:{[A]:[
+   {id:active,title:'当前测试',messages:[],updatedAt:stamp},
+   {id:'other-window',title:'过去对话',messages:[oldTurn],updatedAt:date},
+  ]},
+ })) localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ await memoryTransaction(undefined,(_rows,store)=>{
+  store.put(item(A,'private-own',flag,tagged));store.put(item(B,'private-other',otherFlag,tagged))
+  store.put(item(A,'ordinary',ordinary))
+  // A record with an originally public label must not expose known private source items.
+  store.put(item(A,'derived-private',derived,{source:{sessionId:'other-window',startMessageId:'private-raw',endMessageId:'private-raw'}}))
+ })
+ window.fetch=async(url,init)=>{
+  if(!String(url).startsWith(endpoint+'/'))return originalFetch(url,init)
+  const body=JSON.parse(init.body)
+  if(!body.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+  const raw=JSON.stringify(body.messages)
+  captures.push({raw,body})
+  const answer=raw.includes(flag)?'我们可以慢慢聊亲密话题。'+reply:'已收到这次消息。'
+  return new Response('data: '+JSON.stringify({choices:[{delta:{content:answer}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+ }
+ root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry'),'未进入主页')).click()
+ await until(()=>q('.qj-chat')?.dataset.conversationId===active,'没打开同一个对话')
+ async function send(text){
+  const count=captures.length
+  const input=await until(()=>q('.qj-compose-input'),'找不到输入框')
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,text)
+  input.dispatchEvent(new Event('input',{bubbles:true}))
+  ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'未能发送')).click()
+  const captured=await until(()=>captures[count],'聊天请求没发出')
+  await until(()=>!q('[aria-label="停止生成"]')&&saved().at(-1)?.role==='assistant'&&saved().at(-1)?.content,'回复或持久化未完成')
+  return captured
+ }
+ function deny({raw},stage){
+  check(![flag,otherFlag,derived,old,reply].some(x=>raw.includes(x)),stage+' 有越界的私密标记')
+ }
+ const normal=await send('今天只聊普通栖间回忆。')
+ deny(normal,'日常')
+ check(normal.raw.includes(ordinary),'普通记忆也被误拦')
+ deny(await send('💗'),'单个表情')
+ const granted=await send('我想和你聊聊亲密话题，也想回忆栖间。')
+ check(granted.raw.includes(flag),'当前私密语境未召回本助手私密记录')
+ check(![otherFlag,derived,old].some(x=>granted.raw.includes(x)),'授权越过助手或来源边界')
+ check(saved().slice(-2).every(row=>row.privacyLevel==='L3_intimate'),'私密消息标签没有落盘')
+ const follow=await send('我想继续刚才的话题，栖间回忆。')
+ check(follow.raw.includes(flag),'同一语境的自然延续未通过')
+ deny(await send('先说工作，帮我回忆栖间。'),'转回工作')
+ deny(await send('我想继续刚才的话题，栖间回忆。'),'语境已结束')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{window.fetch=originalFetch;root.unmount()}
+</script></body></html>

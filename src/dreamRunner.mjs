@@ -3,6 +3,7 @@ import { claimDreamJob, completeDreamJob, queueDreamJob, readDreamDashboard } fr
 import { memoryTransaction } from './memoryDatabase.mjs'
 import { collectDreamEvidence, parseDreamModel, literaryNote, DREAM_IDLE_MS, DREAM_PERIOD_MS, DREAM_RETRY_MS } from './dreamRules.mjs'
 import { cosine } from './memoryModels.mjs'
+import { isPrivateMemory } from './memoryPrivacy.mjs'
 
 export const DREAM_UPDATED = 'aihome:dream-updated'
 const chars = value => String(value || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')
@@ -82,7 +83,7 @@ export async function runDreamJob({person,conversations,request,preferred,probeE
   }
   try {
     const records=(await memoryTransaction(person,undefined,db,partition))
-      .filter(row=>row.lifecycle === 'active' && !row.deletedAt && !row.nonFactual && !row.supersededBy)
+      .filter(row=>row.lifecycle === 'active' && !row.deletedAt && !row.nonFactual && !row.supersededBy && !isPrivateMemory(row))
       .sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0,32)
     const hasVector=await Promise.resolve().then(()=>probeEmbedding?.()).catch(()=>false)
     const lightweight=!hasVector
@@ -94,7 +95,7 @@ export async function runDreamJob({person,conversations,request,preferred,probeE
     const facts=await requestMemoryModel({request,preferred,body:factsRequest(
       material,
       records.map(row=>({id:row.id,summary:String(row.summary || row.content).slice(0,220),sourceMessageIds:row.sourceMessageIds,emotion:row.emotion && {primaryEmotion:row.emotion.primaryEmotion,secondaryEmotion:row.emotion.secondaryEmotion}})),
-      dashboard.traits.filter(row=>row.status === 'confirmed').slice(0,20).map(({id,subject,kind,statement})=>({id,subject,kind,statement})),
+      dashboard.traits.filter(row=>row.status === 'confirmed' && !isPrivateMemory(row)).slice(0,20).map(({id,subject,kind,statement})=>({id,subject,kind,statement})),
       lightweight),trigger:'做梦整理 · 事实证据',primaryFirst:lightweight,validate:value=>['consolidations','traits','summaries'].every(key=>Array.isArray(value[key]))})
     if (!facts) return defer('整理模型与主模型暂不可用，原文保留，等待重试')
     const dream=await requestMemoryModel({request,preferred,body:literaryRequest(evidence,facts.result),trigger:'做梦整理 · 文学梦记',primaryFirst:lightweight,validate:literaryNote})

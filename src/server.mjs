@@ -1,3 +1,4 @@
+import {isPrivateMemory} from './memoryPrivacy.mjs'
 import { subscriptionFetch, directFetch } from './server/outboundFetch.mjs'
 import { createServer } from 'node:http'
 import { randomBytes, createHash, timingSafeEqual, createCipheriv, createDecipheriv, randomUUID } from 'node:crypto'
@@ -32,10 +33,10 @@ function parseTimeWindow(text) {
 async function embedRecordById(person, id) {
   const config = memoryVectorConfig(person)
   if (!config) return
-  const row = db.prepare('SELECT id,title,content,keywords FROM memory_records WHERE id=? AND person=?').get(id,person)
-  if (!row) return
+  const row = db.prepare('SELECT id,title,content,keywords,category,privacy_level FROM memory_records WHERE id=? AND person=?').get(id,person)
+  if (!row||isPrivateMemory(row)) return
   const [vector] = await embedTexts(config, [row.title + '\n' + row.content + '\n' + row.keywords])
-  db.prepare('UPDATE memory_records SET embedding=?, embed_model=? WHERE id=? AND person=? AND title=? AND content=? AND keywords=?').run(encodeVector(vector), config.model, id,person,row.title,row.content,row.keywords)
+  db.prepare('UPDATE memory_records SET embedding=?, embed_model=? WHERE id=? AND person=? AND title=? AND content=? AND keywords=? AND privacy_level=?').run(encodeVector(vector), config.model, id,person,row.title,row.content,row.keywords,row.privacy_level)
 }
 import { initAgentRuns, createAgentRun, getAgentRun, listAgentRuns } from './server/agent/AgentRunStore.mjs'
 import { AgentEventBus } from './server/agent/AgentEventBus.mjs'
@@ -60,6 +61,7 @@ import { ensureMcpSchema, listMcpServices, boundMcpIds, replaceMcpBindings, boun
 import { exportMcpBackup, restoreMcpBackup } from './server/mcpBackup.mjs'
 import { normalizeMcpHeaders } from './mcpCredentials.mjs'
 import { exportRecordBackup, restoreRecordBackup } from './server/recordBackup.mjs'
+import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
 
 const password = process.env.AI_HOME_PASSWORD
 if (!password || password.length < 16) {
@@ -914,7 +916,7 @@ const apiServer = createServer(async (req, res) => {
       if (!isValidAssistantId(body.person)) return send(res, 400, { error: '无效人物' })
       const config = memoryVectorConfig(body.person)
       if (!config) return send(res, 400, { error: '请先配置向量模型' })
-      const rows = db.prepare("SELECT id,title,content,keywords FROM memory_records WHERE person=? AND lifecycle!='archived' AND (embedding IS NULL OR embed_model!=?) LIMIT 32").all(body.person, config.model)
+      const rows = db.prepare("SELECT id,title,content,keywords,category,privacy_level FROM memory_records WHERE person=? AND lifecycle!='archived' AND privacy_level!='L3_intimate' AND (embedding IS NULL OR embed_model!=?) LIMIT 32").all(body.person, config.model).filter(row=>!isPrivateMemory(row))
       if (!rows.length) return send(res, 200, { updated: 0 })
       const vectors = await embedTexts(config, rows.map(row => row.title + '\n' + row.content + '\n' + row.keywords))
       const update = db.prepare('UPDATE memory_records SET embedding=?, embed_model=? WHERE id=?')
@@ -933,8 +935,8 @@ const apiServer = createServer(async (req, res) => {
     if (!config) return send(res, 400, { error: '请先配置向量模型' })
     try {
       const [queryVector] = await embedTexts(config, [query])
-      const rows = db.prepare("SELECT id,title,content,keywords,lifecycle,occurred_at,embedding FROM memory_records WHERE person=? AND embedding IS NOT NULL AND lifecycle!='archived' LIMIT 500").all(person)
-        .map(row => ({ ...row, embedding: decodeVector(row.embedding) }))
+      const rows = db.prepare("SELECT id,title,content,keywords,category,privacy_level,lifecycle,occurred_at,embedding FROM memory_records WHERE person=? AND embedding IS NOT NULL AND lifecycle='active' AND privacy_level!='L3_intimate' LIMIT 500").all(person)
+        .filter(row=>!isPrivateMemory(row)).map(row => ({ ...row, embedding: decodeVector(row.embedding) }))
       const since = windowDays ? new Date(Date.now() - windowDays * 86400000).toISOString().slice(0, 10) : ''
       const filtered = since ? rows.filter(row => String(row.occurred_at || '') >= since) : rows
       const ranked = rankByVector(filtered, queryVector, { limit: Number(url.searchParams.get('limit')) || 5 })
@@ -956,8 +958,8 @@ const apiServer = createServer(async (req, res) => {
     if (vectorConfig) {
       try {
         const [queryVector] = await embedTexts(vectorConfig, [query])
-        const rows = db.prepare("SELECT id,title,content,lifecycle,occurred_at,embedding FROM memory_records WHERE person=? AND embedding IS NOT NULL AND lifecycle!='archived' LIMIT 500").all(person)
-          .map(row => ({ ...row, embedding: decodeVector(row.embedding) }))
+        const rows = db.prepare("SELECT id,title,content,category,privacy_level,lifecycle,occurred_at,embedding FROM memory_records WHERE person=? AND embedding IS NOT NULL AND lifecycle='active' AND privacy_level!='L3_intimate' LIMIT 500").all(person)
+          .filter(row=>!isPrivateMemory(row)).map(row => ({ ...row, embedding: decodeVector(row.embedding) }))
         vectorResults = rankByVector(rows, queryVector, { limit: 5 }).map(row => ({ id: row.id, title: row.title, content: row.content, lifecycle: row.lifecycle, occurredAt: row.occurred_at || '', similarity: row.similarity }))
       } catch (error) { console.warn('[memory] 向量通道跳过：' + error.message) }
     }
@@ -1021,7 +1023,14 @@ const apiServer = createServer(async (req, res) => {
   if (memoryTransitionMatch && req.method === 'POST') {
     try {
       const body = await readBody(req)
-      return send(res, 200, { record: memoryProvider.transition(memoryTransitionMatch[1], String(body.lifecycle || '')) })
+      const id = memoryTransitionMatch[1], lifecycle = String(body.lifecycle || '')
+      if (lifecycle === 'archived' && body.automatic === true) {
+        if (!isValidAssistantId(body.person)) return send(res, 400, { error: '无效人物' })
+        const current=memoryProvider.get(id)
+        if (current?.person !== body.person) return send(res,404,{error:'记忆不存在'})
+        if (hasUnresolvedMemoryWork(current)) return send(res,200,{record:current,skipped:'unresolved'})
+      }
+      return send(res, 200, { record: memoryProvider.transition(id, lifecycle) })
     } catch (error) { return send(res, error.status || 400, { error: error.message || '状态变更失败' }) }
   }
 

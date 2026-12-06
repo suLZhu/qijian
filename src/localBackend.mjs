@@ -1,3 +1,5 @@
+import { INTIMATE_MEMORY_LEVEL, isPrivateMemory, memoryPrivacyLevel } from './memoryPrivacy.mjs'
+import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
 import { emotionTurnId } from './emotionStore.mjs'
 import { inMemoryPartition, memoryIdempotencyKey, memoryKey, normalizeMemory, reviseMemory } from './memorySchema.mjs'
 import { eligibleForRecall, recordMemoryRecall, softArchiveMemory, tierForMemory } from './memoryActivity.mjs'
@@ -238,10 +240,10 @@ function searchLocalMemory({ person, query, exclude, limit = 5 }) {
     if (toAssistantId(rawKey) !== person) continue
     const list = Array.isArray(convs[rawKey]) ? convs[rawKey] : []
     for (const conversation of list) {
-      if (!conversation || !inMemoryPartition(conversation) || conversation.id === exclude || !Array.isArray(conversation.messages)) continue
-      const title = String(conversation.title || '未命名会话').slice(0, 120)
+      if (!conversation || isPrivateMemory(conversation) || !inMemoryPartition(conversation) || conversation.id === exclude || !Array.isArray(conversation.messages)) continue
+      const title = conversation.messages.some(isPrivateMemory) ? '历史会话' : String(conversation.title || '未命名会话').slice(0, 120)
       conversation.messages.forEach((message, index) => {
-        if (!message || message.nonFactual || (message.role !== 'user' && message.role !== 'assistant')) return
+        if (!message || message.nonFactual || isPrivateMemory(message) || (message.role !== 'user' && message.role !== 'assistant')) return
         const content = typeof message.content === 'string' ? message.content.trim() : ''
         if (content.length < 2) return
         const normalized = content.toLowerCase()
@@ -680,7 +682,17 @@ export async function localHandle(path, init) {
         if (controls.has(sourceControl)) return json(409,{error:'来源会话已删除，记忆未写入'})
         if (controls.has(writeControl)) return json(200,{duplicate:true,destroyed:true})
         const duplicate = all.find(r => idempotencyKey ? r.idempotencyKey === idempotencyKey && r.writeOrdinal === writeOrdinal : r.title === title && r.content === content)
-        if (duplicate) return json(200, { record: duplicate, duplicate: true })
+
+        if (duplicate) {
+          // Duplicate updates may not create an unguarded copy or retain an
+          // earlier, less restrictive marker for the same source.
+          if (isPrivateMemory(b) && !isPrivateMemory(duplicate)) {
+            const promoted=reviseMemory(duplicate,{...duplicate,privacyLevel:INTIMATE_MEMORY_LEVEL},'privacy',nowISO())
+            store.put(promoted)
+            return json(200,{record:promoted,duplicate:true})
+          }
+          return json(200, { record: duplicate, duplicate: true })
+        }
         if (b.embedding !== undefined && (!Array.isArray(b.embedding) || !b.embedding.length || b.embedding.length > 4096 || !b.embedding.every(Number.isFinite))) return json(400, { error: '记忆向量格式无效' })
         const ts = nowISO()
         // 本地自动整理会以 candidate（或直接 active）+ createdBy:'model' 写入，语义与服务端一致。
@@ -697,6 +709,7 @@ export async function localHandle(path, init) {
           sourceMessageIds: Array.isArray(b.sourceMessageIds) ? b.sourceMessageIds.filter(id => typeof id === 'string' && id).slice(0, 60) : [],
           activityTier: b.activityTier === 'pinned' && createdBy === 'user' ? 'pinned' : 'hot',
           schemaVersion: 1,
+          privacyLevel:memoryPrivacyLevel(b),
           occurredAt: typeof b.occurredAt === 'string' && Number.isFinite(Date.parse(b.occurredAt)) ? new Date(b.occurredAt).toISOString() : ts,
           createdBy, recallCount: 0, createdAt: ts, updatedAt: ts,
         }
@@ -732,6 +745,8 @@ export async function localHandle(path, init) {
         const previous = all.find(r => r.id === decodeURIComponent(memRec[1]))
         if (!previous || previous.deletedAt) return json(404, { error: '记忆不存在' })
         const record = {...previous}
+        const privacyLevel = isPrivateMemory(previous) || isPrivateMemory(b) ? INTIMATE_MEMORY_LEVEL : memoryPrivacyLevel(b) || memoryPrivacyLevel(previous)
+        if (privacyLevel) record.privacyLevel=privacyLevel
         if (typeof b.title === 'string' && b.title.trim()) record.title = b.title.trim().slice(0, 160)
         if (typeof b.content === 'string' && b.content.trim()) record.content = b.content.trim().slice(0, 4000)
         if (typeof b.keywords === 'string') record.keywords = b.keywords.slice(0, 500)
@@ -791,6 +806,7 @@ export async function localHandle(path, init) {
       return await memoryTransaction(person, (all, store) => {
         const previous = all.find(r => r.id === decodeURIComponent(memTrans[1]))
         if (!previous || previous.deletedAt) return json(404, { error: '记忆不存在' })
+        if (lifecycle === 'archived' && b.automatic === true && hasUnresolvedMemoryWork(previous)) return json(200,{record:previous,skipped:'unresolved'})
         const record = {...previous,lifecycle}
         record.tier = record.activityTier = lifecycle === 'archived' ? 'archived' : record.activityTier === 'pinned' ? 'pinned' : 'hot'
         record.manualArchive = lifecycle === 'archived'

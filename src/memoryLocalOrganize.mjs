@@ -5,6 +5,8 @@ import { apiFetch } from './apiBase.mjs'
 import { embedText } from './memoryModels.mjs'
 import { memoryTransaction } from './memoryDatabase.mjs'
 import { reviseMemory } from './memorySchema.mjs'
+import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
+import { isPrivateMemory } from './memoryPrivacy.mjs'
 import { BUILTIN_MEMORY_RULES, findMemoryUserEvidence, normalizeMemoryAutoRules, planMemoryMaintenance } from './memoryAutoRules.mjs'
 
 export const LOCAL_AUTO_KEY = 'ai-home.memoryAuto'
@@ -65,7 +67,7 @@ function messageText(m) {
 }
 
 // 只统计「上次整理之后」的新对话：没有 lastRunAt 时从最近 60 条算起。
-const isOrganizeMessage = m => m && !m.nonFactual && !m.taskRunId && (m.role==='user'||m.role==='assistant') &&
+const isOrganizeMessage = m => m && !isPrivateMemory(m) && !m.nonFactual && !m.taskRunId && (m.role==='user'||m.role==='assistant') &&
   !String(m.id||'').startsWith('pending-') && messageText(m)
 export function collectLocalMemoryMaterial(conversations) {
   const result=[]
@@ -204,7 +206,7 @@ export function parseTidyItems(text) {
 }
 
 export async function tidyMemoryLibrary({ person, records, requestChat, autoConfirm = true, rules = '' }) {
-  const list = (Array.isArray(records) ? records : []).filter(r => r && r.lifecycle !== 'rejected').slice(0, 40)
+  const list = (Array.isArray(records) ? records : []).filter(r => r && r.lifecycle !== 'rejected' && !hasUnresolvedMemoryWork(r) && !isPrivateMemory(r)).slice(0, 40)
   if (!list.length) return { created: 0, archived: 0, scanned: 0 }
   if (typeof requestChat !== 'function') throw new Error('尚未配置记忆整理模型')
   const lines = list.map(r => `- id=${r.id}｜${r.title}｜${String(r.content || '').slice(0, 300)}｜关键词：${r.keywords || '无'}`).join('\n')
@@ -260,9 +262,10 @@ export async function tidyMemoryLibrary({ person, records, requestChat, autoConf
       const moved = await apiFetch('/api/memory/records/' + encodeURIComponent(id) + '/transition', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lifecycle: 'archived', person }),
+        body: JSON.stringify({ lifecycle: 'archived', person, automatic: true }),
       })
       if (!moved.ok) throw new Error('整理后的记忆已保存，但原记忆归档失败，请检查记忆库')
+      if ((await moved.json().catch(()=>null))?.skipped === 'unresolved') continue
       archived += 1
     }
   }

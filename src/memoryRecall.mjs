@@ -1,3 +1,4 @@
+import { canRecallMemory } from './memoryPrivacy.mjs'
 import { EXPLICIT_BOUNDARY } from './dreamRules.mjs'
 import { eligibleForRecall, tierForMemory } from './memoryActivity.mjs'
 
@@ -20,7 +21,7 @@ const tensionTerms = {
   思念:/思念|想你|想我|想念/u,
 }
 
-export function selectMemoryRecall(records, query, { now = Date.now(), vector, cosine, model, sessionId, budget = 2000, render, queryEmotion } = {}) {
+export function selectMemoryRecall(records, query, { now = Date.now(), vector, cosine, model, sessionId, budget = 2000, render, queryEmotion, assistantId, privacyContext } = {}) {
   const text = String(query).toLowerCase().slice(0, 500)
   const words = text.match(/[\p{L}\p{N}]+/gu) || []
   const terms = [...new Set(words.flatMap(word => {
@@ -31,7 +32,7 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
   const moods = Object.keys(emotionTerms).filter(key => emotionTerms[key].test(text))
   const cues = Object.keys(tensionTerms).filter(key=>tensionTerms[key].test(text))
   const affinity = tag => !tag || tag === '平淡' ? 0 : cues.includes(tag) ? 1 : tag === queryEmotion?.primaryEmotion ? 0.55 : tag === queryEmotion?.secondaryEmotion ? 0.4 : 0
-  const candidates = records.filter(record => eligibleForRecall(record) && !(EXPLICIT_BOUNDARY.test(text) && (record.category === '相处潜规则' || record.channel === 'relationship'))).map(record => {
+  const candidates = records.filter(record => canRecallMemory(record,assistantId,privacyContext,sessionId) && eligibleForRecall(record) && !(EXPLICIT_BOUNDARY.test(text) && (record.category === '相处潜规则' || record.channel === 'relationship'))).map(record => {
     const value = (record.title + '\n' + (record.summary ?? record.content)).toLowerCase()
     const keyword = String(record.keywords || '').toLowerCase().split(/[,，、\s]+/).filter(word => word.length >= 2 && text.includes(word)).length
     const matches = terms.filter(term => value.includes(term)).length

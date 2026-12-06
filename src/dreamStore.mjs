@@ -2,6 +2,8 @@ import { journalStore, journalStores } from './memoryJournal.mjs'
 import { warmupLocalMemory } from './memoryDatabase.mjs'
 import { MEMORY_SCOPE, memoryScope, normalizeMemory, reviseMemory, memoryIdempotencyKey } from './memorySchema.mjs'
 import { consolidationDecision, traitEvidence, validateEvidence, literaryNote, EXPLICIT_BOUNDARY } from './dreamRules.mjs'
+import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
+import { isPrivateMemory } from './memoryPrivacy.mjs'
 
 const stores = {user:'userProfiles',assistant:'assistantProfiles',relationship:'procedures'}
 export const DREAM_TABLES = ['dreamJobs','memoryRelations','dreamNotes',...Object.values(stores)]
@@ -83,7 +85,7 @@ function itemEvidence(item) {
 
 function applyConsolidation(proposals,items,table,relations,scope,evidence,similarity,now,links) {
   const used=new Set()
-  const byId=new Map(items.filter(item=>!item.deletedAt && item.lifecycle === 'active' && !item.nonFactual && !item.supersededBy).map(item=>[item.id,item]))
+  const byId=new Map(items.filter(item=>!item.deletedAt && item.lifecycle === 'active' && !item.nonFactual && !item.supersededBy && !isPrivateMemory(item)).map(item=>[item.id,item]))
   const counts={merged:0,observed:0,linked:0}
   for (const proposal of proposals.slice(0,20)) {
     const left=byId.get(proposal?.targetId), right=byId.get(proposal?.sourceId)
@@ -93,7 +95,9 @@ function applyConsolidation(proposals,items,table,relations,scope,evidence,simil
     const confidence=proposal.confidence
     if (typeof confidence !== 'number' || !Number.isFinite(confidence) || confidence < 0 || confidence > 1) continue
     const score=similarity(left,right)
-    const decision=consolidationDecision(score,confidence)
+    const proposedDecision=consolidationDecision(score,confidence)
+    // Keep both revisions active while either is linked to unfinished work.
+    const decision=proposedDecision==='merge' && [left,right].some(hasUnresolvedMemoryWork) ? 'observe' : proposedDecision
     const evidenceMessageIds=refs.map(ref=>ref.id)
     const relation={id:JSON.stringify([left.id,right.id].sort()),targetId:left.id,sourceId:right.id,decision,confidence,similarity:score,evidenceMessageIds,evidence:refs.map(({id,sessionId,role})=>({id,sessionId,role})),updatedAt:now}
     links.push(relation)

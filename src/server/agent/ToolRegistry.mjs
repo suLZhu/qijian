@@ -62,8 +62,9 @@ const BUILTINS = [
       title: { type: 'string', description: '记忆标题，2 至 120 字' },
       content: { type: 'string', description: '记忆内容，1 至 4000 字；写清事实本身，不要写你的感想' },
       keywords: { type: 'string', description: '召回关键词，逗号分隔，可选' },
-      category: { type: 'string', description: '分类：人物关系/经历事件/偏好习惯/项目进度/其他' },
+      category: { type: 'string', description: '分类：人物关系/经历事件/偏好习惯/项目进度/亲密边界/其他' },
       scope: { type: 'string', enum: ['world', 'private', 'ops'], description: 'world=世界观事实 private=与用户的私密记忆 ops=运行与协作事务' },
+      privacyLevel: {type:'string', enum:['L1_general','L2_personal','L3_intimate'], description:'涉及亲密偏好或边界须标记 L3_intimate；不保存用户要求不记录的内容。'},
     }, ['title', 'content']),
     run(db, person, args, context) {
       const { record, duplicate } = SQLiteMemoryProvider(db).propose({
@@ -73,6 +74,7 @@ const BUILTINS = [
         keywords: String(args.keywords || ''),
         category: String(args.category || '其他'),
         scope: String(args.scope || 'private'),
+        privacyLevel: args.privacyLevel,
         // Provenance comes from the server-side run, never from the model.
         sourceConversationId: context?.conversationId || '',
         sourceRunId: context?.runId || '',

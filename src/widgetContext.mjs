@@ -1,3 +1,4 @@
+import { canRecallMemory,hasPrivateMemorySource,isPrivateMemory } from './memoryPrivacy.mjs'
 import { memoryScope } from './memorySchema.mjs'
 import { memoryTransaction } from './memoryDatabase.mjs'
 import { readLatestEmotion } from './emotionStore.mjs'
@@ -17,10 +18,15 @@ export async function readWidgetContext(person,partition){
     memoryTransaction(person,undefined,undefined,partition).catch(()=>[]),
     readDreamDashboard(person,undefined,partition).catch(()=>null),
   ])
-  const latestDream=dashboard?.notes.find(row=>row.nonFactual===true)
+  let conversations=[]
+  try{
+    const state=JSON.parse(globalThis.localStorage?.getItem('ai-home.conversations')||'null')
+    conversations=state?.[person]||[]
+  }catch{/* Unavailable history doesn't expose it to the widget. */}
+  const latestDream=dashboard?.notes.find(row=>row.nonFactual===true&&!isPrivateMemory(row)&&!hasPrivateMemorySource(row,conversations))
   return {
     emotion:normalizeEmotionState(emotion),
-    memories:memories.filter(row=>row.lifecycle==='active'&&!row.deletedAt&&!row.nonFactual&&!row.supersededBy&&!row.manualArchive&&
+    memories:memories.filter(row=>canRecallMemory(row,person)&&!hasPrivateMemorySource(row,conversations)&&row.lifecycle==='active'&&!row.deletedAt&&!row.nonFactual&&!row.supersededBy&&!row.manualArchive&&
       row.tier!=='archived'&&row.activityTier!=='archived'&&typeof row.summary==='string'&&row.summary.trim())
       .sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0,5).map(row=>row.summary.trim().slice(0,240)),
     dream:typeof latestDream?.summary==='string'?{summary:latestDream.summary.slice(0,240),nonFactual:true}:null,

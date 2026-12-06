@@ -1,4 +1,5 @@
 import { reviseMemory } from './memorySchema.mjs'
+import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
 const DAY = 86400000
 const HOT_PERIOD = 30 * DAY
 const WAKE_COOLDOWN = DAY
@@ -6,6 +7,7 @@ const WAKE_COOLDOWN = DAY
 export function tierForMemory(record, now = Date.now()) {
   if ((record.tier ?? record.activityTier) === 'pinned') return 'pinned'
   if (record.lifecycle === 'archived' || (record.tier ?? record.activityTier) === 'archived') return 'archived'
+  if (hasUnresolvedMemoryWork(record)) return 'hot'
   const last = Math.max(...[record.lastRecalledAt, record.updatedAt, record.createdAt].map(value => Date.parse(value) || 0))
   return record.lifecycle === 'active' && last > 0 && now - last >= HOT_PERIOD ? 'archived' : 'hot'
 }

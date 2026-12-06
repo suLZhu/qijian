@@ -1,0 +1,71 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {configurePulse,PULSE_STORAGE_PREFIX,readPulse} from '/src/autonomyPulse.mjs'
+import {publishPulseSurface,PULSE_SURFACE_STORAGE_KEY,readPulseSurface} from '/src/pulseSurfaces.mjs'
+const A='assistant-yanweixi',B='assistant-yanshuo',pk=id=>PULSE_STORAGE_PREFIX+encodeURIComponent(id)
+const q=s=>document.querySelector(s),qa=s=>[...document.querySelectorAll(s)]
+const until=async(read,reason)=>{for(let i=0;i<180;i++){const found=read();if(found)return found;await new Promise(r=>setTimeout(r,40))}throw Error(reason)}
+const check=(truth,reason)=>{if(!truth)throw Error(reason)}
+const dataKey='fixture-autonomy-saved',phaseKey='fixture-autonomy-phase'
+const root=createRoot(q('#app'))
+const phase=sessionStorage.getItem(phaseKey)
+window.AiHomeSystem={
+  status:()=>JSON.stringify({sdk:35,notifications:true,battery:true,fullScreen:true}),
+  saveBackup:(name,content)=>{
+    sessionStorage.setItem(dataKey,JSON.stringify({name,content}))
+    return JSON.stringify({ok:true,name})
+  },
+  listBackups:()=>{
+    const row=JSON.parse(sessionStorage.getItem(dataKey)||'null')
+    return JSON.stringify({files:row?[{name:row.name,modifiedAt:Date.now(),size:row.content.length}]:[]})
+  },
+  readBackup:name=>{
+    const row=JSON.parse(sessionStorage.getItem(dataKey)||'null')
+    return JSON.stringify(row?.name===name?{ok:true,content:row.content}:{ok:false})
+  },
+}
+try{
+  if(phase!=='restore'){
+    const now=Date.now()
+    configurePulse(A,{enabled:true,allowMessages:true})
+    configurePulse(B,{enabled:false,allowMessages:true})
+    const pulse=readPulse(A)
+    localStorage.setItem(pk(A),JSON.stringify({...pulse,drives:{missing:87.25,sharing:24,curiosity:27,moodSwing:55},
+      hourBand:'dusk',nextAt:now+90*60000,windowStart:now+35*60000,windowEnd:now+110*60000}))
+    publishPulseSurface(A,{type:'status',label:'窗边等风',thought:'天色慢慢变成了暮蓝。'},'one',now)
+    publishPulseSurface(B,{type:'status',label:'给花剪枝',thought:'新枝已经撑开。'},'two',now)
+    sessionStorage.setItem('ai-home.afterRestoreSection','data')
+  }
+  root.render(React.createElement(App))
+  if(phase==='restore'){
+    await until(()=>q('.backup-center'),'恢复刷新后未回到备份页')
+    const p=readPulse(A),other=readPulse(B)
+    check(p.enabled&&p.allowMessages&&p.drives.missing===87.25&&p.drives.moodSwing===55&&p.hourBand==='dusk','刷新覆盖了助手自主状态')
+    check(!other.enabled&&other.allowMessages,'刷新或恢复串台')
+    check(!p.runId&&!p.leaseUntil,'还原了旧动作租约')
+    check(readPulseSurface(A).status?.thought==='天色慢慢变成了暮蓝。','恢复少了双窗思绪')
+    check(readPulseSurface(B).status?.label==='给花剪枝','恢复少了第二个助手状态')
+    await until(()=>q('.qj-topbar [aria-label="返回"]'),'恢复后不能返回')
+    q('.qj-topbar [aria-label="返回"]').click()
+    const nav=await until(()=>q('.qj-bottom button:nth-child(2)'),'找不到主页导航')
+    nav.click()
+    await until(()=>q('.qj-home')?.textContent.includes('窗边等风')&&q('.qj-home')?.textContent.includes('给花剪枝'),'主页未显示恢复的两扇状态')
+    q('#result').textContent='PASS'
+  }else{
+    ;(await until(()=>q('.backup-kind .backup-save'),'找不到整体备份入口')).click()
+    const read=await until(()=>q('.backup-file-restore'),'未写入备份或未显示文件')
+    const local=JSON.parse(JSON.parse(sessionStorage.getItem(dataKey)).content).data.local
+    check(local[pk(A)]&&local[pk(B)]&&local[PULSE_SURFACE_STORAGE_KEY],'备份文件缺少自主生活数据')
+    localStorage.removeItem(pk(A));localStorage.removeItem(pk(B));localStorage.removeItem(PULSE_SURFACE_STORAGE_KEY)
+    check(!readPulse(A).enabled&&!readPulseSurface(A).status,'未清空待验证的当前状态')
+    sessionStorage.setItem(phaseKey,'restore')
+    read.click()
+    ;(await until(()=>q('.ui-dialog-ok'),'没有恢复确认框')).click()
+    await until(()=>q('.mcp-notice')?.textContent.includes('正在刷新'),'没有进入恢复刷新')
+  }
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+</script></body></html>

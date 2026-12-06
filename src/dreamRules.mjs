@@ -1,3 +1,4 @@
+import { isPrivateMemory } from './memoryPrivacy.mjs'
 import { MEMORY_PARTITION, inMemoryPartition } from './memorySchema.mjs'
 export const DREAM_IDLE_MS = 90000
 export const DREAM_PERIOD_MS = 6 * 3600000
@@ -16,7 +17,7 @@ export function collectDreamEvidence(conversations, limit = 100, partition=MEMOR
   for (const session of conversations || []) {
     if (!inMemoryPartition(session,partition)) continue
     for (const message of session.messages || []) {
-      if (message.nonFactual || !message.id || !['user','assistant'].includes(message.role) || !message.content?.trim()) continue
+      if (message.nonFactual || isPrivateMemory(message) || !message.id || !['user','assistant'].includes(message.role) || !message.content?.trim()) continue
       rows.push({id:message.id,sessionId:session.id,role:message.role,content:message.content.trim().slice(0,300),at:message.at || session.updatedAt || ''})
     }
   }

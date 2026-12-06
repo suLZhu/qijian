@@ -1,3 +1,4 @@
+import { INTIMATE_MEMORY_LEVEL,isPrivateMemory,memoryPrivacyLevel } from './memoryPrivacy.mjs'
 import { MEMORY_PARTITION } from './memorySchema.mjs'
 // 在本机和服务器之间恢复时转换记忆、密钥，保留当前连接模式。
 import { LEGACY_MEMORY_KEY as MEMORY_KEY } from './memoryDatabase.mjs'
@@ -43,7 +44,8 @@ export function prepareBackupStorage(payload, kind, local, targetLocal) {
         if (fields.some(key => old[key] !== undefined && record[key] !== undefined && JSON.stringify(old[key]) !== JSON.stringify(record[key])) || old.person !== owner) throw new Error('备份中记忆编号冲突，未恢复')
         if (old.embedding && record.embedding && (JSON.stringify(old.embedding) !== JSON.stringify(record.embedding) || (old.embedModel && record.embedModel && old.embedModel !== record.embedModel))) throw new Error('备份中记忆向量冲突，未恢复')
       }
-      rows.set(key,{...(old || {}),...record,person:owner,embedding:record.embedding ?? old?.embedding,embedModel:record.embedding ? record.embedModel : old?.embedModel})
+      const privacyLevel=isPrivateMemory(old)||isPrivateMemory(record)?INTIMATE_MEMORY_LEVEL:memoryPrivacyLevel(record)||memoryPrivacyLevel(old)
+      rows.set(key,{...(old || {}),...record,person:owner,...(privacyLevel?{privacyLevel}:{}),embedding:record.embedding ?? old?.embedding,embedModel:record.embedding ? record.embedModel : old?.embedModel})
     }
     for (const record of own) add(record,record?.person)
     for (const [person,list] of Object.entries(remote)) {

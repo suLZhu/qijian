@@ -1,3 +1,4 @@
+import type {MemoryPrivacyLevel} from './memoryPrivacy.mjs'
 import type { EmotionState } from './emotionState.mjs'
 export type { EmotionState, EmotionTag } from './emotionState.mjs'
 // Client for the server-side memory governance store (lifecycle records +
@@ -8,9 +9,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 export type MemoryLifecycle = 'candidate' | 'active' | 'archived' | 'rejected'
 export type MemoryScope = 'world' | 'private' | 'ops'
 
-export type StateRevision = { state:{title?:string;summary?:string;lifecycle?:MemoryLifecycle;tier?:string}; changedAt:string; reason:string }
+export type StateRevision = { state:{title?:string;summary?:string;lifecycle?:MemoryLifecycle;tier?:string;privacyLevel?:MemoryPrivacyLevel}; changedAt:string; reason:string }
 export type MemoryRecord = {
   schemaVersion?: 1
+  privacyLevel?: MemoryPrivacyLevel
   workspaceId?: string
   userId?: string
   assistantId?: string
@@ -99,7 +101,7 @@ export function pinMemoryRecord(record: MemoryRecord, pinned: boolean) {
   })
 }
 
-export function updateMemoryRecord(record: MemoryRecord, input: { title: string; content: string; keywords: string; category: string }) {
+export function updateMemoryRecord(record: MemoryRecord, input: { title: string; content: string; keywords: string; category: string; privacyLevel?:MemoryPrivacyLevel }) {
   return request<{ record: MemoryRecord }>('/api/memory/records/' + encodeURIComponent(record.id), {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -107,7 +109,7 @@ export function updateMemoryRecord(record: MemoryRecord, input: { title: string;
   }).then(d => d.record)
 }
 
-export function createMemoryRecord(person: string, input: { title: string; content: string; keywords?: string; category?: string; scope?: MemoryScope }) {
+export function createMemoryRecord(person: string, input: { title: string; content: string; keywords?: string; category?: string; scope?: MemoryScope; privacyLevel?:MemoryPrivacyLevel }) {
   return request<{ record: MemoryRecord; duplicate: boolean }>('/api/memory/records', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

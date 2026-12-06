@@ -1,3 +1,5 @@
+import { INTIMATE_MEMORY_LEVEL, memoryPrivacyLevel } from './memoryPrivacy.mjs'
+
 export const MEMORY_PARTITION = Object.freeze({workspaceId:'local', userId:'local', personaVersion:'1'})
 export const MEMORY_SCOPE = ['workspaceId','userId','assistantId','personaVersion']
 export const memoryScope = (assistantId, partition = MEMORY_PARTITION) =>
@@ -14,6 +16,7 @@ export function memoryIdempotencyKey(sessionId, assistantMessageId, taskType) {
 
 export function normalizeMemory(record) {
   if (record.schemaVersion !== undefined && record.schemaVersion !== 1) throw new Error('不支持的记忆版本')
+  const privacyLevel = memoryPrivacyLevel(record)
   const ids = Array.isArray(record.sourceMessageIds) ? record.sourceMessageIds : []
   const tier = record.tier ?? record.activityTier ?? (record.lifecycle === 'archived' ? 'archived' : 'hot')
   const currentState = record.currentState ?? {
@@ -27,6 +30,7 @@ export function normalizeMemory(record) {
     ...MEMORY_PARTITION, ...record,
     assistantId: record.assistantId ?? record.person,
     schemaVersion: 1,
+    ...(privacyLevel ? {privacyLevel} : {}),
     tier, activityTier:tier,
     summary: currentState.summary,
     currentState,
@@ -43,10 +47,16 @@ export function normalizeMemory(record) {
 }
 
 export function reviseMemory(previous, next, reason, changedAt) {
+  // Old partial restores or ordinary edits cannot silently declassify a
+  // previously protected record.
+  const oldLevel=memoryPrivacyLevel(previous)
+  const level=oldLevel===INTIMATE_MEMORY_LEVEL?oldLevel:memoryPrivacyLevel(next)||oldLevel
+  if(level)next={...next,privacyLevel:level}
   const currentState = {
     ...previous.currentState, title:next.title, summary:next.content,
     keywords:next.keywords, category:next.category, lifecycle:next.lifecycle,
     deletedAt:next.deletedAt ?? null, tier:next.tier,
+    ...(level ? {privacyLevel:level} : {}),
   }
   if (JSON.stringify(currentState) === JSON.stringify(previous.currentState)) return next
   return {

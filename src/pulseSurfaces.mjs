@@ -1,7 +1,8 @@
 // The assistant's authored life stays separate from companionship memory.
 export const PULSE_SURFACE_EVENT='qijian:pulse-surface'
 export const PULSE_POSTS='ai-home.companionCircle.v1'
-const SURFACES='qijian.pulse.surfaces.v1'
+export const PULSE_SURFACE_STORAGE_KEY='qijian.pulse.surfaces.v1'
+const SURFACES=PULSE_SURFACE_STORAGE_KEY
 const TODOS='ai-home.companionCircle.todos.v1'
 
 function decoded(storage,key,fallback){
@@ -10,6 +11,25 @@ function decoded(storage,key,fallback){
 const clean=(value,max)=>typeof value==='string'?value.replace(/[\r\n\t\u0000-\u001f]+/g,' ').trim().slice(0,max):''
 const empty=()=>({status:null,game:null,lastLockAt:0})
 const compatible=value=>value&&typeof value==='object'&&!Array.isArray(value)
+// Preserve the rendered rows exactly; an invalid imported slot must not replace a real one.
+export function pulseSurfacesForRestore(raw){
+  const rows=JSON.parse(raw)
+  if(!compatible(rows))throw Error('自主生活主页状态备份格式无效')
+  const text=(value,max)=>typeof value==='string'&&!!value.trim()&&value.length<=max
+  const action=row=>compatible(row)&&text(row.id,180)&&text(row.at,40)&&Number.isFinite(Date.parse(row.at))
+  return Object.fromEntries(Object.entries(rows).map(([owner,row])=>{
+    if(!text(owner,180)||!compatible(row))throw Error('自主生活主页状态备份格式无效')
+    const {status=null,game=null,lastLockAt=0}=row
+    if(status!==null&&(!action(status)||!text(status.label,26)||!text(status.thought,70))||
+      game!==null&&(!action(game)||!text(game.text,160))||!Number.isFinite(lastLockAt)||lastLockAt<0)
+      throw Error('自主生活主页状态备份格式无效')
+    return [owner,{status:status&&{id:status.id,at:status.at,label:status.label,thought:status.thought},
+      game:game&&{id:game.id,at:game.at,text:game.text},lastLockAt}]
+  }))
+}
+export function notifyPulseSurfaceChanged(assistantId){
+  try{globalThis.dispatchEvent(new CustomEvent(PULSE_SURFACE_EVENT,{detail:assistantId}))}catch{}
+}
 export function readPulseSurface(assistantId,storage=globalThis.localStorage){
   const row=decoded(storage,SURFACES,{})
   return compatible(row)&&Object.hasOwn(row,assistantId)&&compatible(row[assistantId])?{...empty(),...row[assistantId]}:empty()
@@ -28,7 +48,7 @@ export function readPulseThreads(assistantId,storage=globalThis.localStorage,tag
 function write(storage,key,value,assistantId){
   if(!storage)return false
   try{storage.setItem(key,JSON.stringify(value))}catch{return false}
-  try{globalThis.dispatchEvent(new CustomEvent(PULSE_SURFACE_EVENT,{detail:assistantId}))}catch{}
+  notifyPulseSurfaceChanged(assistantId)
   return true
 }
 export function recordPulseLock(assistantId,now=Date.now(),storage=globalThis.localStorage){

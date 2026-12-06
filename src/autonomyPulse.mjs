@@ -16,6 +16,13 @@ const clamp = (x,max) => Math.max(0,Math.min(max,Number.isFinite(x)?x:0))
 const stamp = x => Number.isFinite(x)&&x>0?Math.trunc(x):0
 const hhmm = x => typeof x==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(x)
 const keyOf = id => typeof id==='string'&&id.trim()&&id.length<=180 ? PULSE_STORAGE_PREFIX+encodeURIComponent(id) : ''
+export function pulseOwnerFromStorageKey(key){
+  if(typeof key!=='string'||!key.startsWith(PULSE_STORAGE_PREFIX))return ''
+  try {
+    const owner=decodeURIComponent(key.slice(PULSE_STORAGE_PREFIX.length))
+    return keyOf(owner)===key?owner:''
+  } catch { return '' }
+}
 const fallbackStorage = () => { try { return globalThis.localStorage } catch { return undefined } }
 
 function initial(){
@@ -51,13 +58,22 @@ function normalized(raw){
 export function readPulse(assistantId,storage=fallbackStorage()){
   try {const key=keyOf(assistantId);return key?normalized(JSON.parse(storage?.getItem(key)||'null')):initial()} catch {return initial()}
 }
-function notify(assistantId){
+// A backup is a record of feelings and preferences, never a runnable job.
+export function pulseStateForRestore(raw){
+  const value=JSON.parse(raw)
+  if(!value||typeof value!=='object'||Array.isArray(value)||
+    typeof value.enabled!=='boolean'||typeof value.allowMessages!=='boolean'||
+    !PULSE_DRIVES.every(d=>Number.isFinite(value.drives?.[d])&&value.drives[d]>=0&&value.drives[d]<=100))
+    throw Error('自主生活脉冲备份格式无效')
+  return {...normalized(value),runId:'',leaseUntil:0,nextAt:0,windowStart:0,windowEnd:0,scoredAt:0}
+}
+export function notifyPulseChanged(assistantId){
   try{globalThis.window?.dispatchEvent(new CustomEvent(PULSE_EVENT,{detail:{assistantId}}))}catch{}
 }
 function save(assistantId,state,storage){
   const key=keyOf(assistantId)
   if(!key||!storage)return false
-  try{storage.setItem(key,JSON.stringify(state));notify(assistantId);return true}catch{return false}
+  try{storage.setItem(key,JSON.stringify(state));notifyPulseChanged(assistantId);return true}catch{return false}
 }
 const push=(p,row)=>({...p,trace:[row,...p.trace].slice(0,10)})
 

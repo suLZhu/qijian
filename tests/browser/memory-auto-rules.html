@@ -5,7 +5,7 @@ import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
 import {memoryTransaction} from '/src/memoryDatabase.mjs'
 import {normalizeMemory} from '/src/memorySchema.mjs'
-import {readLocalAuto,writeLocalAuto} from '/src/memoryLocalOrganize.mjs'
+import {LOCAL_MEMORY_RULES_CHANGED,readLocalAuto,writeLocalAuto} from '/src/memoryLocalOrganize.mjs'
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 const q=selector=>document.querySelector(selector)
 const text=(selector,value)=>[...document.querySelectorAll(selector)].find(el=>el.textContent.trim()===value)
@@ -56,6 +56,8 @@ try{
     store.put(make(owner,'fixture-merge','用户喜欢茉莉花茶。'))
     store.put(make(owner,'fixture-pinned','用户睡觉前关灯',{tier:'pinned'}))
     store.put(make(sibling,'fixture-sibling','用户喜欢清晨跑步'))
+    store.put(make(sibling,'fixture-sibling-open','还在等活动确认',{keywords:'活动，待跟进'}))
+    store.put(make(sibling,'fixture-sibling-closed','旧活动已确认',{keywords:'活动，已解决'}))
   })
   root.render(React.createElement(App))
   const after=await allRows(owner,records=>records.some(record=>record.title==='睡前喝茶'))
@@ -67,6 +69,9 @@ try{
   // transactions. Wait for the latter instead of reading the earlier snapshot.
   await allRows(owner,rows=>rows.some(row=>row.id==='fixture-merge'&&row.supersededBy==='fixture-keep'))
   if(after.find(row=>row.id==='fixture-pinned').lifecycle!=='active'||after.find(row=>row.id==='fixture-inactive').lifecycle!=='active')throw Error('默认误归档了记录')
+  window.dispatchEvent(new CustomEvent(LOCAL_MEMORY_RULES_CHANGED,{detail:sibling}))
+  const siblingAfter=await allRows(sibling,rows=>rows.some(row=>row.id==='fixture-sibling-closed'&&row.lifecycle==='archived'))
+  if(siblingAfter.find(row=>row.id==='fixture-sibling-open')?.lifecycle!=='active')throw Error('自动维护误归档了未完事项')
   if(readLocalAuto(sibling).autoConfirm||readLocalAuto(sibling).archiveAfterDays!==90)throw Error('之前明确配置的规则被覆盖')
   ;(await until(()=>q('[aria-label="主要导航"]')?.lastElementChild,'未启动栖间')).click()
   ;(await until(()=>text('.qj-row span','记忆管理'),'找不到记忆管理')).click()

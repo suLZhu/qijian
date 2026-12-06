@@ -1,3 +1,4 @@
+import {canRecallMemory} from './memoryPrivacy.mjs'
 import {apiFetch} from './apiBase.mjs'
 
 // 两种后端统一分页，失败时保留旧视图并显示错误，不能把前一百条伪装成全部记忆。
@@ -50,7 +51,7 @@ export async function fetchMemoryRecordsWithin(person, lifecycle, {signal, timeo
 }
 
 // 按查询与关键词、标题和正文的关联度排序；向量可用时同样参与排序。
-export function rankMemoryRecords(records, query, queryVector, cosine, queryModel = '') {
+export function rankMemoryRecords(records, query, queryVector, cosine, queryModel = '', {assistantId,privacyContext,conversationId} = {}) {
   const text = String(query || '').trim().toLowerCase().slice(0, 500)
   const words = text.split(/[\s，。！？、,.!?；;：:（）()]+/).filter(x=>x.length >= 2).slice(0, 8)
   const terms = [...new Set(words.flatMap(word => {
@@ -59,7 +60,7 @@ export function rankMemoryRecords(records, query, queryVector, cosine, queryMode
     for (let i=0; i+3<=word.length && parts.length<12; i+=2) parts.push(word.slice(i,i+3))
     return parts
   }))].slice(0,20)
-  return (Array.isArray(records) ? records : []).map(record => {
+  return (Array.isArray(records) ? records : []).filter(record=>canRecallMemory(record,assistantId,privacyContext,conversationId)).map(record => {
     const keywords=String(record.keywords || '').toLowerCase().split(/[,，、\s]+/).filter(Boolean)
     const content=(String(record.title || '')+'\n'+String(record.content || '')+'\n'+String(record.keywords || '')).toLowerCase()
     const keywordScore=keywords.filter(keyword=>text.includes(keyword)).length

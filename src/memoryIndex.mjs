@@ -1,3 +1,5 @@
+import {isPrivateMemory} from './memoryPrivacy.mjs'
+
 // Original conversation recall index. It stores text only, never attachment bytes or keys.
 // Each assistant has a strict person partition. Indexed rows mirror /api/state snapshots.
 export function initMemoryIndex(db) {
@@ -6,12 +8,16 @@ export function initMemoryIndex(db) {
     message_index UNINDEXED, role UNINDEXED, content,
     tokenize='trigram'
   )`)
-  const count = db.prepare('SELECT count(*) AS n FROM conversation_recall').get().n
-  if (!count) {
+  db.exec('CREATE TABLE IF NOT EXISTS conversation_recall_meta (id INTEGER PRIMARY KEY CHECK(id=1), privacy_version INTEGER NOT NULL)')
+  if (!db.prepare('SELECT privacy_version FROM conversation_recall_meta WHERE id=1').get()?.privacy_version) {
     const saved = db.prepare('SELECT payload FROM app_state WHERE id=1').get()
-    if (saved) {
-      try { rebuildMemoryIndex(db, JSON.parse(saved.payload)) }
-      catch (error) { console.warn('[recall] initial indexing skipped:', error.message) }
+    try {
+      rebuildMemoryIndex(db, saved ? JSON.parse(saved.payload) : {})
+      db.prepare('INSERT OR REPLACE INTO conversation_recall_meta VALUES (1,1)').run()
+    } catch (error) {
+      // On an unusable snapshot do not keep an index of potentially private rows.
+      db.exec('DELETE FROM conversation_recall')
+      console.warn('[recall] initial indexing skipped:', error.message)
     }
   }
 }
@@ -27,10 +33,10 @@ export function rebuildMemoryIndex(db, state) {
     const sourceKey = Object.keys(state?.conversations || {}).find(k => toId(k) === person) || person
     const conversations = Array.isArray(state?.conversations?.[sourceKey]) ? state.conversations[sourceKey] : []
     for (const conversation of conversations) {
-      if (typeof conversation?.id !== 'string' || !Array.isArray(conversation.messages)) continue
-      const title = String(conversation.title || '未命名会话').slice(0, 120)
+      if (isPrivateMemory(conversation) || typeof conversation?.id !== 'string' || !Array.isArray(conversation.messages)) continue
+      const title = conversation.messages.some(isPrivateMemory) ? '历史会话' : String(conversation.title || '未命名会话').slice(0, 120)
       for (const [index, message] of conversation.messages.entries()) {
-        if (message?.nonFactual || !['user','assistant'].includes(message?.role)) continue
+        if (message?.nonFactual || isPrivateMemory(message) || !['user','assistant'].includes(message?.role)) continue
         const content = typeof message.content === 'string' ? message.content.trim() : ''
         if (content.length < 2) continue
         insert.run(person, conversation.id.slice(0, 120), title, index, message.role, content)
