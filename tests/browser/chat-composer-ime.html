@@ -1,0 +1,66 @@
+<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import '/src/index.css'
+import '/src/App.css'
+import '/src/base-ui.css'
+import React,{useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {DEFAULT_THEME,themeStyle} from '/src/theme.ts'
+const q=s=>document.querySelector(s),wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+const check=(x,msg)=>{if(!x)throw Error(msg)}
+async function until(read,msg){for(let i=0;i<100;i++){const result=read();if(result)return result;await wait(20)}throw Error(msg)}
+const sends=[]
+let draftChange
+function Demo(){
+ const [value,setDraft]=useState('');draftChange=setDraft
+ return React.createElement(AppLayout,{
+  assistants:[{id:'a',name:'晏未晞'}],person:'a',
+  conversations:{a:[{id:'chat',title:'聊天',messages:[]}]},activeIds:{a:'chat'},draft:value,onDraftChange:setDraft,
+  onSend:async(text,items,accepted)=>{sends.push(text);setDraft('');accepted?.();return 'ok'}
+ })
+}
+const root=createRoot(q('#app'))
+const field=()=>q('.qj-compose-input'),send=()=>q('.qj-send[aria-label="发送"]')
+try{
+ document.body.classList.add('base-ui')
+ const html=document.documentElement
+ for(const [k,v] of Object.entries(themeStyle(DEFAULT_THEME)))html.style.setProperty(k,v)
+ root.render(React.createElement(Demo))
+ ;(await until(()=>q('.qj-home-chat-entry'),'找不到聊天入口')).click()
+ const input=await until(field,'找不到输入框')
+ input.focus()
+ check(input.matches(':focus-visible'),'验收没有触发文本框焦点样式')
+ check(getComputedStyle(input).outlineStyle==='none'&&getComputedStyle(input).borderBottomWidth==='0px','输入框焦点叠出一道线')
+ check(parseFloat(getComputedStyle(q('.qj-compose-box')).borderWidth)>0,'整块输入区没有保留外框')
+ check(getComputedStyle(q('.qj-compose-actions')).borderTopWidth==='0px','工具栏仍有分割线')
+ html.dataset.keyboard='open';html.dataset.keyboardNative='open';html.style.setProperty('--app-keyboard-height','170px')
+ draftChange('不用先点出去')
+ await until(()=>!send().disabled,'有效消息不能直接发送')
+ const pd=new PointerEvent('pointerdown',{pointerType:'touch',bubbles:true,cancelable:true})
+ send().dispatchEvent(pd)
+ check(pd.defaultPrevented&&document.activeElement===input,'按发送前输入焦点丢失')
+ document.body.dataset.tapComposer='text'
+ await until(()=>sends[0]==='不用先点出去'&&input.value==='','一次点击未发送并清空')
+ const write=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set
+ input.focus()
+ input.dispatchEvent(new CompositionEvent('compositionstart',{data:'ni',bubbles:true}))
+ // IMEs can leave the controlled draft empty until a composition commits.
+ write.call(input,'ni')
+ await until(()=>!send().disabled,'候选输入期间无法点发送')
+ input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true,cancelable:true}))
+ check(sends.length===1,'选输入法候选时误触发发送')
+ input.addEventListener('blur',()=>{
+  write.call(input,'你好')
+  input.dispatchEvent(new CompositionEvent('compositionend',{data:'你好',bubbles:true}))
+ },{once:true})
+ document.body.dataset.tapComposer='ime'
+ await until(()=>sends.length===2,'候选未能同一次点击提交')
+ check(sends[1]==='你好','发出的是旧草稿或未确认的拼音')
+ await wait(150)
+ check(sends.length===2,'同一次输入法提交重复发送')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount()}
+</script></body></html>

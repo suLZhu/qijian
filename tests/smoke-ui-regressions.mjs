@@ -9,7 +9,7 @@ const fixtures=[
   'system-setup-dialog','dialog-shell-unified','popups-compact-theme','feedback-visual-layout','voice-call','chat-composer-voice','voice-call-entry','voice-call-permission','phone-call-native','voice-recognition-fallback','chat-history-vision-fallback','autonomy-simulated-call',
   'theme-icons','flower-icon-relief','chat-composer-token','chat-shell-controls','settings-form','chat-topbar',
   'chat-bubble-details','home-grouped-sidebar','workflow-shell','autonomy-tools-settings','autonomous-app-lock','autonomy-pulse-runtime','autonomy-backup-roundtrip','phone-mood-dashboard','workflow-runtime','workflow-panel','workflow-assistant-chat',
-  'theme-component-coverage','batch-a-theme-relief','inline-expand-controls','settings-paper-overlays','settings-grey-controls','skill-workbench','settings-surfaces','phone-files-chat','settings-all-pages','settings-maintenance','token-usage-history','provider-settings-shell','usage-assistant-totals','model-picker-layout','model-aggregates','provider-themed-narrow','settings-back-hierarchy','worldbook-search-flow','memory-auto-rules','memory-privacy-gate','memory-governance-compact','antigravity-gateway','mcp-settings-session','chat-phone-dialogs','shell-compact-theme','edit-and-resend','chat-send-error','chat-speech','chat-follow-latest','chat-reasoning-position','emoji-picker-density','sticker-restore','chat-injection-assistant','subscription-usage-dropdown','subscription-device-dialog','subscription-layout','request-diagnostics','window-home',
+  'theme-component-coverage','batch-a-theme-relief','inline-expand-controls','settings-paper-overlays','settings-grey-controls','skill-workbench','settings-surfaces','phone-files-chat','settings-all-pages','settings-maintenance','token-usage-history','provider-settings-shell','usage-assistant-totals','model-picker-layout','model-aggregates','provider-themed-narrow','settings-back-hierarchy','worldbook-search-flow','memory-auto-rules','memory-privacy-gate','memory-governance-compact','antigravity-gateway','mcp-settings-session','chat-phone-dialogs','shell-compact-theme','edit-and-resend','chat-send-error','chat-speech','chat-follow-latest','chat-composer-ime','chat-reasoning-position','emoji-picker-density','sticker-restore','chat-injection-assistant','subscription-usage-dropdown','subscription-device-dialog','subscription-layout','request-diagnostics','window-home',
 ]
 
 // Startup runs the curated core suite. The explicit expanded pass exercises
@@ -59,6 +59,16 @@ try{
       page.on('pageerror',error=>errors.push(String(error)))
       await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true})
       await page.goto('http://127.0.0.1:'+address.port+'/tests/browser/'+name+'.html'+(protocol?'?protocol='+protocol:''),{waitUntil:'domcontentloaded'})
+      if(name==='chat-composer-ime'){
+        for(const phase of ['text','ime']){
+          await page.waitForFunction(phase=>document.body.dataset.tapComposer===phase||
+            document.querySelector('#result')?.textContent!=='RUNNING',{timeout:10000},phase)
+          if(await page.evaluate(()=>document.body.dataset.tapComposer)!==phase)break
+          // Trusted touch sequence, not HTMLElement.click(); this exercises
+          // the keyboard-open hit target and pointer default behavior.
+          await page.tap('.qj-send[aria-label="发送"]')
+        }
+      }
       await page.waitForFunction(()=>Boolean(document.querySelector('#result'))&&document.querySelector('#result').textContent!=='RUNNING',{timeout:18000,polling:50})
       const result=await page.$eval('#result',el=>el.textContent.trim())
       if(name==='ui-density-theme-audit')assert.match(result,/^PASS [1-9]\d* 个页面状态 /)

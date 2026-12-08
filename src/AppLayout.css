@@ -147,7 +147,7 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 
 
 
-.qj-chat-scroll { overflow-anchor: none; }
+.qj-chat-scroll { overflow-anchor: none; scroll-behavior:auto; }
 .qj-chat .qj-history-more{align-self:center;min-block-size:var(--ui-control-height);padding-inline:var(--space-2);border:0;border-radius:var(--radius-control);background:var(--transparent);color:var(--qj-muted);font-size:var(--type-caption)}
 
 .qj-generation-status{align-self:flex-start;display:inline-flex;align-items:center;gap:var(--space-1);padding:var(--space-1) var(--space-2);border-radius:var(--radius-control);background:var(--qj-soft);color:var(--qj-ink);font-size:var(--type-meta)}
@@ -186,6 +186,8 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 .qj-composer{padding:var(--chat-composer-block-pad,var(--space-1)) var(--qj-pad-right) calc(var(--chat-composer-block-pad,var(--space-1)) + var(--app-safe-bottom)) var(--qj-pad-left);border:0;background:var(--qj-chrome-bg,var(--bg-surface));min-block-size:0}
 .qj-compose-box{display:flex;flex-direction:column;inline-size:100%;min-inline-size:0;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);overflow:hidden}
 .qj-compose-box:focus-within{border-color:var(--accent-color)}
+/* The composer shell is the focus frame; the inner long-text control must not draw a second line. */
+.qj-composer .qj-long-text .qj-compose-input:focus-visible{outline:none;box-shadow:var(--shadow-none)}
 .qj-compose-box .qj-compose-input{display:block;flex:none;inline-size:100%;min-block-size:0;max-block-size:none;padding:var(--space-1) var(--space-2) 0;border:0;border-radius:0;background:var(--transparent);overflow-y:auto;font-size:var(--chat-composer-font,var(--type-button))}
 .qj-compose-actions{display:flex;align-items:center;gap:calc(var(--space-1) / 2);padding:0 var(--space-1) var(--space-1);min-inline-size:0}
 .qj-compose-spacer{flex:1}
