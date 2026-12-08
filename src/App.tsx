@@ -2763,11 +2763,11 @@ export default function App() {
     }
     const transcript=history.slice(-18).map(row=>({
       speaker:row.authorId===null?'用户':row.authorId===target?'你':row.authorName,
-      text:row.text.slice(0,1800),
+      text:[row.text,row.stickerId?'［图片表情］':''].filter(Boolean).join(' ').slice(0,1800),
     }))
     const response=await requestAuxiliaryModel(target,{stream:false,max_tokens:450,messages:[
       {role:'system',content:'你是三人群聊里的'+member.name+'。'+(style?'表达参考：'+style+'。':'')+
-        '结合群聊记录，像群成员一样简短自然地接话，只输出自己的回复。不扮演其他成员，不执行工具。可使用提供的记忆摘要，不编造私聊内容。'},
+        '结合群聊记录，像群成员一样简短自然地接话，只输出自己的回复。不扮演其他成员，不执行工具。图片表情占位不包含可见图像，不要猜测画面内容。可使用提供的记忆摘要，不编造私聊内容。'},
       ...(memoryContext?[{role:'system',content:memoryContext}]:[]),
       {role:'user',content:'这轮的群聊记录：\n'+JSON.stringify(transcript)},
     ]},undefined,'三人群聊',timed,{timeZone,timeEnabled:false})

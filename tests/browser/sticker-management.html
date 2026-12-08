@@ -1,0 +1,82 @@
+<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><body>
+<div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import '/src/index.css'
+import React,{useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {UiDialogHost} from '/src/UiDialogHost.tsx'
+import {localHandle,warmupLocalAttachments} from '/src/localBackend.mjs'
+import {IMAGE_STICKERS_KEY} from '/src/imageStickers.ts'
+const q=s=>document.querySelector(s)
+const check=(x,msg)=>{if(!x)throw Error(msg)}
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function until(read,msg){for(let i=0;i<140;i++){const value=await read();if(value)return value;await wait(25)}throw Error(msg)}
+const button=(scope,text)=>[...document.querySelectorAll(scope)].find(x=>x.textContent.trim()===text)
+const participants=[{id:'a',name:'助手甲'},{id:'b',name:'助手乙'}],calls=[],privateSends=[]
+function Demo(){
+ const [draft,setDraft]=useState('')
+ return React.createElement(React.Fragment,null,
+  React.createElement(AppLayout,{assistants:participants,person:'a',activeIds:{a:'one'},conversations:{a:[{id:'one',title:'聊天',messages:[]}]},
+   draft,onDraftChange:setDraft,onSend:async(text,attachments,accepted)=>{privateSends.push(attachments);accepted();return 'ok'},
+   onCircleReply:async(target,history)=>{calls.push({target,history});return '收到表情了。'}}),
+  React.createElement(UiDialogHost)
+ )
+}
+const root=createRoot(q('#app'))
+async function click(selector,msg){(await until(()=>q(selector),msg||selector)).click()}
+async function settings(){
+ await click('[data-destination="settings"]')
+ ;(await until(()=>button('.qj-row span','聊天展示'),'找不到聊天展示')).click()
+ const tab=button('.qj-settings-tabs button','聊天展示')
+ if(tab)tab.click()
+ return until(()=>q('.chat-sticker-manager'),'表情包管理不在聊天展示')
+}
+async function custom(){
+ await click('button[aria-label="表情"]')
+ ;(await until(()=>button('.emoji-picker-tabs button','自定义'),'自定义表情没有连通')).click()
+ return until(()=>q('.emoji-picker .emoji-stickers button'),'没找到上传的图片表情')
+}
+try{
+ localStorage.setItem('ai-home.customEmojis','["旧文字"]')
+ localStorage.setItem(IMAGE_STICKERS_KEY,'["https://example.invalid/old-sticker.png"]')
+ root.render(React.createElement(Demo))
+ const manager=await settings()
+ const canvas=document.createElement('canvas');canvas.width=200;canvas.height=180
+ const c=canvas.getContext('2d');c.fillStyle='#734422';c.fillRect(0,0,200,180)
+ const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'))
+ const file=new File([blob],'小猫.png',{type:'image/png'})
+ const data=new DataTransfer();data.items.add(file)
+ const input=manager.querySelector('input[type="file"]');input.files=data.files;input.dispatchEvent(new Event('change',{bubbles:true}))
+ const uploaded=await until(()=>manager.querySelector('img')?.src,'上传后没有加入表情包')
+ check(uploaded.startsWith('data:image/')&&JSON.parse(localStorage.getItem(IMAGE_STICKERS_KEY)).length===2,'上传没有保存或误删旧数据')
+ await click('.qj-topbar button[aria-label="返回"]');await click('[data-destination="home"]');await click('.qj-home-chat-entry')
+ ;(await custom()).click()
+ check(q('.qj-compose-input').value==='','私聊把表情编码插入文字')
+ await click('button[aria-label="发送"]:not(:disabled)')
+ await until(()=>privateSends.length===1&&privateSends[0][0].dataUrl===uploaded,'私聊未发出图片表情附件')
+ await click('.qj-topbar button[aria-label="返回"]');await click('[data-destination="circle"]');await click('.qj-circle-group')
+ ;(await custom()).click()
+ check(!q('.qj-circle-chat textarea').value,'群聊把表情编码插入文字')
+ await click('button[aria-label="发送群聊消息"]:not(:disabled)')
+ const sticker=await until(()=>q('.qj-circle-message img.qj-chat-sticker'),'群聊图片没有显示')
+ await until(()=>sticker.naturalWidth>0&&calls.length===1,'群聊图片未解码或回复未触发')
+ check(!JSON.stringify(calls).includes('data:image')&&calls[0].history.at(-1).text==='','群聊原图进了文本消息')
+ const key='ai-home.companionCircle.chat.v1.["a","b"]'
+ const sent=JSON.parse(localStorage.getItem(key)).find(row=>row.stickerId)
+ const stored=await localHandle('/api/attachments/'+sent?.stickerId)
+ check(stored.ok&&!localStorage.getItem(key).includes('data:image'),'未使用持久化的本机附件')
+ await click('.qj-circle-chat-top button[aria-label="返回"]')
+ await settings()
+ await click('button[aria-label="移除图片表情 1"]')
+ ;(await until(()=>button('.ui-dialog button','移除'),'删除表情无确认')).click()
+ await until(()=>!q('.chat-sticker-manager img'),'删除后设置未刷新')
+ check(JSON.parse(localStorage.getItem(IMAGE_STICKERS_KEY)).length===1,'删除时误删旧数据')
+ await click('.qj-topbar button[aria-label="返回"]')
+ await click('[data-destination="circle"]');await click('.qj-circle-group')
+ await warmupLocalAttachments()
+ await until(()=>q('.qj-circle-message img.qj-chat-sticker')?.naturalWidth>0,'从表情库移除后已发群聊图片消失')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+finally{root.unmount()}
+</script></body></html>

@@ -1,6 +1,7 @@
 import {UiRange} from './UiRange'
 import { useEffect, useState } from 'react'
 import { SoftSelect } from './SoftSelect'
+import {StickerManager} from './StickerManager'
 import { CHAT_DISPLAY_EVENT, loadChatDisplay, saveChatDisplay, type ChatDisplayPrefs } from './chatDisplayPrefs.mjs'
 
 export function useChatDisplay() {
@@ -67,6 +68,7 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
       </div>
     </div>
 
+    <StickerManager/>
     <section className="chat-thinking-settings" aria-label="思考模式">
       <h3>思考模式</h3>
 

@@ -19,30 +19,24 @@
   border:0;border-radius:var(--radius-control);background:var(--transparent);font-size:var(--type-title);line-height:1
 }
 .emoji-picker .emoji-picker-grid button:active{background:var(--bg-subtle)}
-/* Common emoji have a denser grid than the image and custom-text tiles. */
+/* The same ten-column picker is used in private and group chat. */
 .emoji-picker .emoji-picker-common{
-  --emoji-common-columns:13;
-  grid-template-columns:repeat(var(--emoji-common-columns),minmax(0,1fr));gap:var(--space-half) 0;
-}
-@media(max-width:22rem){
-  .emoji-picker .emoji-picker-common{--emoji-common-columns:12}
-}
-@media(max-width:19rem){
-  .emoji-picker .emoji-picker-common{--emoji-common-columns:11}
+  grid-template-columns:repeat(10,minmax(0,1fr));gap:var(--space-1) 0;
 }
 .emoji-picker .emoji-picker-common>button{
-  min-block-size:var(--space-6);padding:0;font-size:min(var(--type-title),var(--space-5));
+  min-block-size:calc(var(--space-6) + var(--space-1));
+  padding:0;font-size:min(var(--type-title),var(--space-5));
 }
 .emoji-stickers img{display:block;inline-size:100%;aspect-ratio:1;object-fit:contain}
-.emoji-picker-actions{display:flex;flex-wrap:wrap;gap:var(--space-1);margin-block-start:var(--space-2)}
-.emoji-picker-actions input:not([hidden]){
-  flex:1 1 calc(var(--ui-control-height) * 2);min-inline-size:0;min-block-size:var(--ui-control-height);
-  padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);
-  border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary)
+.chat-sticker-manager{
+  display:grid;gap:var(--space-2);padding-block:var(--space-3);
+  border-block:var(--border-width) var(--border-style) var(--divider-color);
 }
-.emoji-picker-actions button:not([hidden]),.emoji-picker-body>button{
-  flex:none;min-block-size:var(--ui-control-height);min-inline-size:var(--ui-control-height);padding:var(--space-1) var(--space-2);
-  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
-  background:var(--bg-surface);color:var(--text-primary);white-space:nowrap
-}
-.emoji-picker-actions button:disabled{opacity:.55}
+.chat-sticker-manager header{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
+.chat-sticker-manager :is(h3,p){margin:0}
+.chat-sticker-manager :is(p,small){color:var(--text-secondary);font-size:var(--type-caption)}
+.chat-sticker-manager header button{display:inline-flex;align-items:center;gap:var(--space-1);padding-inline:var(--space-2);min-block-size:var(--ui-control-height);white-space:nowrap}
+.chat-sticker-manager-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(var(--space-6) * 3)),1fr));gap:var(--space-2)}
+.chat-sticker-manager-grid > div{display:grid;justify-items:center;align-items:center;gap:var(--space-1)}
+.chat-sticker-manager-grid img{display:block;inline-size:calc(var(--space-6) * 2);aspect-ratio:1;object-fit:contain}
+.chat-sticker-manager-grid button{min-block-size:var(--ui-control-height)}

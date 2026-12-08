@@ -56,7 +56,7 @@
 .qj-tool-tray.qj-emoji-tray{
   position:relative;inset:auto;z-index:auto;flex:none;
   margin-inline:var(--qj-pad-left) var(--qj-pad-right);margin-block-end:var(--space-1);
-  max-block-size:min(40%,calc(var(--ui-row-height) * 6));
+  max-block-size:min(43%,calc(var(--ui-row-height) * 8));
   display:flex;flex-direction:column;overflow:hidden
 }
 .qj-emoji-tray .emoji-picker-head{flex:none}

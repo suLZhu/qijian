@@ -22,17 +22,16 @@ try{
  const firstTop=buttons[0].getBoundingClientRect().top
  const cols=buttons.filter(b=>Math.abs(b.getBoundingClientRect().top-firstTop)<1).length
  const rows=new Set(buttons.map(b=>Math.round(b.getBoundingClientRect().top))).size
- const min=innerWidth>=360?13:12
- check(buttons.length===56&&cols>=min&&cols<=13&&rows>=4&&rows<=5,'常用表情网格过疏、超出13列或表情丢失：'+[innerWidth,cols,rows,buttons.length])
+ check(buttons.length===56&&cols===10&&rows===6,'常用表情未按每排 10 个展示：'+[innerWidth,cols,rows,buttons.length])
  check(grid.scrollWidth<=grid.clientWidth+1&&!q('.emoji-picker-body').textContent.includes('最近使用'),'出现横向溢出或最近使用仍在')
  check(buttons.at(-1).getBoundingClientRect().bottom<=q('.emoji-picker-body').getBoundingClientRect().bottom+1,'末行在常规视口被截断')
  buttons.at(-1).click()
  await until(()=>q('.qj-compose-input').value==='🐱','密集网格末项不能点选')
  check(localStorage.getItem('ai-home.recentEmojis')==='["😲","😎"]','旧最近使用数据被清空或仍在写入')
  ;[...document.querySelectorAll('.emoji-picker-tabs button')].find(b=>b.textContent==='自定义').click()
- const custom=await until(()=>q('button[aria-label="插入(测试文字)"]'),'自定义表情未保留')
- custom.click()
- await until(()=>q('.qj-compose-input').value==='🐱(测试文字)','自定义文字表情不能插入')
+ await until(()=>q('.emoji-picker-body').textContent.includes('表情包管理'),'自定义空态未指向表情包管理')
+ check(!q('button[aria-label="插入(测试文字)"]')&&!q('.emoji-picker input'),'仍显示文字表情或链接输入框')
+ check(localStorage.getItem('ai-home.customEmojis')==='["(测试文字)"]','旧文字表情数据被直接清空')
  q('#result').textContent='PASS';root.unmount()
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 </script></body></html>
