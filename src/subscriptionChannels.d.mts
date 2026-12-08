@@ -32,6 +32,7 @@ export type SubscriptionAccount = {
   accountId?: string
   identity?: string
   lastAuthAttempt?: string
+  mergedInto?: string
   modelSource?: 'account' | 'candidate' | ''
   modelCount: number
   lastVerified: string

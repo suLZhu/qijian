@@ -1,0 +1,48 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React,{useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import {SubscriptionAccounts} from '/src/SubscriptionAccounts.tsx'
+import {UiDialogHost} from '/src/UiDialogHost.tsx'
+import {normalizeSubscriptions} from '/src/subscriptionChannels.mjs'
+import {applyAccountCatalog} from '/src/subscriptionAccountCatalog.mjs'
+import {setApiBase} from '/src/apiBase.mjs'
+import {resolveChatAccess} from '/src/vendors.mjs'
+import '/src/index.css'
+const q=s=>document.querySelector(s)
+const card=id=>q('[data-subscription-id="'+id+'"]')
+const check=(v,m)=>{if(!v)throw Error(m)}
+async function until(fn,m){for(let i=0;i<160;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,40))}throw Error(m)}
+const accounts=normalizeSubscriptions([
+ {id:'old',channelId:'grok',vendorId:'sub-xai',vendorKeyId:'ko',loggedIn:true,availableModels:['grok-old'],pickedModels:['grok-old']},
+ {id:'fresh',channelId:'grok',vendorId:'fresh-xai',vendorKeyId:'kf',loggedIn:true,identity:'person@test.invalid',availableModels:['grok-new']},
+])
+const seed=accounts.reduce((all,a,i)=>applyAccountCatalog(all,a,i?'fresh-token':'old-token'),[])
+const root=createRoot(q('#app'))
+function Fixture({restart=false}){
+ const [vendors,setVendors]=useState(()=>restart?JSON.parse(localStorage.getItem('ai-home.vendors')):seed)
+ const [subscriptions,setSubscriptions]=useState(()=>restart?normalizeSubscriptions(JSON.parse(localStorage.getItem('ai-home.subscriptions'))):accounts)
+ return React.createElement(React.Fragment,null,React.createElement(SubscriptionAccounts,{vendors,setVendors,subscriptions,setSubscriptions,setModelProfiles:()=>{}}),React.createElement(UiDialogHost))
+}
+const fetchBefore=window.fetch
+try{
+ setApiBase('https://fixture.invalid')
+ window.fetch=async (input,init)=>{
+   const {token}=JSON.parse(init.body)
+   if(token==='old-token')return Response.json({error:'代理连接错误'},{status:502})
+   return String(input).endsWith('/quota')?Response.json({windows:[{label:'本期额度',remaining:82}]}):Response.json({models:['grok-new']})
+ }
+ root.render(React.createElement(Fixture))
+ await until(()=>card('fresh')?.querySelector('progress')?.value===82&&card('old')?.textContent.includes('订阅网络不可用'),'未复现两卡片分离')
+ ;[...card('fresh').querySelectorAll('button')].find(b=>b.textContent==='合并重复记录').click()
+ ;(await until(()=>q('.ui-dialog-ok'),'未要求确认')).click()
+ await until(()=>!card('old')&&card('fresh')?.textContent.includes('已选 1'),'未合并卡片和已选模型')
+ check(card('fresh').querySelector('progress')?.value===82,'额度未保留')
+ root.render(React.createElement(Fixture,{key:'reload',restart:true}))
+ await until(()=>!card('old')&&card('fresh')?.querySelector('progress')?.value===82,'重新加载后合并结果未保留')
+ check(card('fresh').querySelector('[aria-label="grok-old"]').checked,'已选模型未保留')
+ const v=JSON.parse(localStorage.getItem('ai-home.vendors')),s=normalizeSubscriptions(JSON.parse(localStorage.getItem('ai-home.subscriptions')))
+ check(resolveChatAccess(v,s,'sub-xai','ko','').apiKeys[0]==='fresh-token','已有聊天绑定无法使用更新后的账号')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+finally{root.unmount();window.fetch=fetchBefore;setApiBase('')}
+</script></html>

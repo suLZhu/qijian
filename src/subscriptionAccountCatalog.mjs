@@ -63,6 +63,67 @@ export function removeAccountCatalog(vendors, account, remaining) {
   })
 }
 
+const identityKey = value => String(value || '').trim().toLowerCase()
+
+// Auth attempts are idempotent. A new Grok login may reuse one exact known identity,
+// but never guesses that an unnamed legacy record belongs to the browser login.
+export function matchGrokLogin(subscriptions, identity, attempt) {
+  const rows = subscriptions.filter(a => a.channelId === 'grok' && !a.mergedInto)
+  const key = identityKey(identity)
+  const compatible = a => !key || !a.identity || identityKey(a.identity) === key
+  const replay = attempt && rows.find(a => a.lastAuthAttempt === attempt && compatible(a))
+  if (replay) return replay
+  const matches = key ? rows.filter(a => identityKey(a.identity) === key) : []
+  return matches.length === 1 ? matches[0] : undefined
+}
+
+export function grokMergeSource(subscriptions, owner) {
+  const rows = subscriptions.filter(a => a.channelId === 'grok' && !a.mergedInto)
+  if (rows.length !== 2 || !owner.identity || !owner.loggedIn || !owner.vendorKeyId || !rows.includes(owner)) return
+  const other = rows.find(a => a.id !== owner.id)
+  if (!other || owner.vendorId === other.vendorId ||
+      (other.identity && identityKey(other.identity) !== identityKey(owner.identity)) ||
+      (other.username && identityKey(other.username) !== identityKey(owner.identity)) ||
+      (other.accountId && owner.accountId && other.accountId !== owner.accountId)) return
+  if (subscriptions.some(a => a.id !== owner.id && a.id !== other.id &&
+      (a.vendorId === owner.vendorId || a.vendorId === other.vendorId))) return
+  return other
+}
+
+// Keep the old vendor and key IDs for chats and routes already bound there. Its
+// models stay on that vendor rather than appearing twice in the chat picker.
+export function applyMergedAccountCatalog(vendors, subscriptions, account, token) {
+  if (account.channelId !== 'grok' || account.mergedInto) return applyAccountCatalog(vendors, account, token)
+  const aliases = subscriptions.filter(a => a.channelId === 'grok' && a.mergedInto === account.id && a.vendorKeyId)
+  const aliasModels = new Set(aliases.flatMap(a => a.pickedModels))
+  const previousLocal = new Set(vendors.find(v => v.id === account.vendorId)?.models.filter(m => m.selected).map(m => m.id) || [])
+  const local = {...account,pickedModels:account.pickedModels.filter(id => !aliasModels.has(id) || previousLocal.has(id))}
+  let next = applyAccountCatalog(vendors, local, token)
+  for (const alias of aliases) {
+    next = applyAccountCatalog(next, {...alias,accountId:account.accountId,
+      availableModels:normalizeModelIds([...alias.pickedModels,...alias.availableModels]),
+      pickedModels:alias.pickedModels.filter(id => account.pickedModels.includes(id))}, token)
+  }
+  return next
+}
+
+export function mergeGrokAccounts(vendors, subscriptions, ownerId, sourceId) {
+  const owner = subscriptions.find(a => a.id === ownerId)
+  if (!owner) return
+  const source = grokMergeSource(subscriptions, owner)
+  if (!source || source.id !== sourceId) return
+  const token = subscriptionToken(owner, vendors)
+  if (!token) return
+  const pickedModels = normalizeModelIds([...source.pickedModels,...owner.pickedModels])
+  const next = {...owner,pickedModels,modelCount:pickedModels.length,
+    availableModels:normalizeModelIds([...pickedModels,...owner.availableModels,...source.pickedModels]),
+    manualModels:normalizeModelIds([...(owner.manualModels || []),...(source.manualModels || [])])}
+  const alias = {...source,mergedInto:owner.id,loggedIn:true,accountId:owner.accountId,
+    apiKey:'',password:'',refreshToken:'',tokenExpiresAt:'',lastAuthAttempt:''}
+  const rows = subscriptions.map(a => a.id === owner.id ? next : a.id === source.id ? alias : a)
+  return {subscriptions:rows,vendors:applyMergedAccountCatalog(vendors, rows, next, token)}
+}
+
 export const PENDING_SUBSCRIPTION_DEVICE_KEY = 'ai-home.subscription.devicePending'
 export function readPendingSubscriptionDevice(storage = globalThis.localStorage) {
   try {

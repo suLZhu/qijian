@@ -12,7 +12,7 @@ import { formatLoginError } from './loginError.mjs'
 import { apiFetch } from './apiBase.mjs'
 import { IconChat, IconChevronRight, IconPlus, IconRefresh, IconSparkles, IconStar, IconTrash, type IconComponent } from './icons'
 import { normalizeModelIds } from './subscriptionModels.mjs'
-import { accountVendorId, applyAccountCatalog, reconcileAccountCatalog, removeAccountCatalog, subscriptionToken, PENDING_SUBSCRIPTION_DEVICE_KEY as DEVICE_KEY, readPendingSubscriptionDevice as readPendingDevice, type SubscriptionDevice as Device } from './subscriptionAccountCatalog.mjs'
+import { accountVendorId, applyMergedAccountCatalog, matchGrokLogin, grokMergeSource, mergeGrokAccounts, reconcileAccountCatalog, removeAccountCatalog, subscriptionToken, PENDING_SUBSCRIPTION_DEVICE_KEY as DEVICE_KEY, readPendingSubscriptionDevice as readPendingDevice, type SubscriptionDevice as Device } from './subscriptionAccountCatalog.mjs'
 
 type Props = {
   vendors: Vendor[]
@@ -113,7 +113,7 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
     const current=latest.current
     const subscriptions=current.subscriptions.some(a=>a.id===next.id)
       ?current.subscriptions.map(a=>a.id===next.id?next:a):[...current.subscriptions,next]
-    commit(applyAccountCatalog(current.vendors,next,token),subscriptions,durable)
+    commit(applyMergedAccountCatalog(current.vendors,subscriptions,next,token),subscriptions,durable)
   }
   function selectModel(id:string,model:string,checked:boolean){
     const a=account(id)
@@ -125,7 +125,7 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
   }
   async function refreshAccount(id:string){
     const a=account(id)
-    if(!a?.loggedIn||requests.current.has(id)||!live.current)return
+    if(!a?.loggedIn||a.mergedInto||requests.current.has(id)||!live.current)return
     if(!catalogRoutes[a.channelId]){setStatus(id,{status:'此渠道未开放订阅同步'});return}
     const controller=new AbortController(),{signal}=controller
     let didRenew=false
@@ -188,11 +188,12 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
     if(!info||!credential.token)throw Error('未收到可用的授权结果')
     const identity=emailFromToken(credential.idToken)||emailFromToken(credential.token)
     const providerId=channel==='gpt'?(chatGptAccountIdFromToken(credential.idToken||'')||chatGptAccountIdFromToken(credential.token)): ''
-    const existing=target?account(target):latest.current.subscriptions.find(a=>a.channelId===channel&&((attempt&&a.lastAuthAttempt===attempt)||(providerId&&a.accountId===providerId&&(!identity||!a.identity||identity.toLowerCase()===a.identity.toLowerCase()))))
-    if(target&&existing?.channelId!==channel)throw Error('原账号已移除，请重新添加')
+    const rows=latest.current.subscriptions
+    const existing=target?account(target):channel==='grok'?matchGrokLogin(rows,identity,attempt):rows.find(a=>a.channelId===channel&&((attempt&&a.lastAuthAttempt===attempt)||(providerId&&a.accountId===providerId&&(!identity||!a.identity||identity.toLowerCase()===a.identity.toLowerCase()))))
+    if(target&&(existing?.channelId!==channel||existing.mergedInto))throw Error('原账号已移除，请重新添加')
     if((existing?.accountId&&providerId&&existing.accountId!==providerId)||(existing?.identity&&identity&&existing.identity.toLowerCase()!==identity.toLowerCase()))throw Error('浏览器当前登录的是另一个账号，请切回原账号，或选择添加账号')
     const a=existing||blankSubscription(info)
-    const index=latest.current.subscriptions.filter(saved=>saved.channelId===channel).length+1
+    const index=rows.filter(saved=>saved.channelId===channel&&!saved.mergedInto).length+1
     const next={...a,label:existing?a.label:info.short+' '+index,identity:identity||a.identity||'',
       vendorId:existing?.vendorKeyId?a.vendorId:accountVendorId(a),vendorKeyId:a.vendorKeyId||crypto.randomUUID(),
       apiKey:'',lastAuthAttempt:attempt,loginMode:'web' as const,loggedIn:true,tokenSource:source,refreshToken:credential.refreshToken||'',
@@ -319,6 +320,22 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
     // The functions read latest refs instead of re-triggering on persisted updates.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[])
+  async function mergeGrok(owner:SubscriptionAccount,source:SubscriptionAccount){
+    if(removing.current.has(owner.id)||removing.current.has(source.id))return
+    removing.current.add(owner.id);removing.current.add(source.id)
+    try{
+      if(!await confirmDialog({title:'合并 Grok 登录记录',message:'仅当两条记录属于同一个 xAI 账号时继续。合并后保留当前登录、已选模型和原聊天绑定。',confirmLabel:'确认合并'}))return
+      if(!live.current||auth.current)return
+      const state=latest.current
+      const next=mergeGrokAccounts(state.vendors,state.subscriptions,owner.id,source.id)
+      if(!next){setNotice('暂不能安全合并，请保留两条记录。');return}
+      requests.current.get(source.id)?.abort();requests.current.delete(source.id)
+      commit(next.vendors,next.subscriptions,true)
+      setSync(prev=>Object.fromEntries(Object.entries(prev).filter(([id])=>id!==source.id)))
+      setNotice('')
+    }catch{setNotice('未能保存合并结果，两条记录均已保留。')}
+    finally{removing.current.delete(owner.id);removing.current.delete(source.id)}
+  }
   async function remove(a:SubscriptionAccount){
     if(removing.current.has(a.id))return
     removing.current.add(a.id)
@@ -326,9 +343,12 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
       if(!await confirmDialog({title:'移除订阅账号',message:'从这台设备移除「'+accountLabel(a)+'」及其登录凭据？不会取消你的订阅。',confirmLabel:'移除',danger:true}))return
       if(!live.current||!account(a.id))return
       requests.current.get(a.id)?.abort();requests.current.delete(a.id)
-      const remaining=latest.current.subscriptions.filter(x=>x.id!==a.id)
-      commit(removeAccountCatalog(latest.current.vendors,a,remaining),remaining,true)
-      setSync(prev=>Object.fromEntries(Object.entries(prev).filter(([id])=>id!==a.id)))
+      const removed=latest.current.subscriptions.filter(x=>x.id===a.id||x.mergedInto===a.id)
+      const ids=new Set(removed.map(x=>x.id))
+      const remaining=latest.current.subscriptions.filter(x=>!ids.has(x.id))
+      const vendors=removed.reduce((rows,entry)=>removeAccountCatalog(rows,entry,remaining),latest.current.vendors)
+      commit(vendors,remaining,true)
+      setSync(prev=>Object.fromEntries(Object.entries(prev).filter(([id])=>!ids.has(id))))
     }catch{setNotice('没能保存移除结果，请重试。')}
     finally{removing.current.delete(a.id)}
   }
@@ -351,7 +371,7 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
       </details>
     </div>}
     {SUBSCRIPTION_CHANNELS.map(channel=>{
-      const accounts=subscriptions.filter(a=>a.channelId===channel.id)
+      const accounts=subscriptions.filter(a=>a.channelId===channel.id&&!a.mergedInto)
       const canLogin=browserLogin(channel.id)
       const Mark=marks[channel.id]
       return <section className="sub-channel" data-sub-channel={channel.id} key={channel.id}>
@@ -361,6 +381,7 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
         </header>
         {accounts.map(a=>{
           const state=sync[a.id],windows=state?.windows||[]
+          const duplicate=channel.id==='grok'&&(windows.length||state?.status==='已自动同步')?grokMergeSource(subscriptions,a):undefined
           const available=normalizeModelIds(a.modelSource==='candidate'?a.pickedModels:[...a.availableModels,...a.pickedModels])
           return <article className="sub-account-card" data-subscription-id={a.id} key={a.id}>
             <header className="sub-account-head">
@@ -376,6 +397,9 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
                 <button data-icon-action="" type="button" className="sub-icon" aria-label={'移除 '+accountLabel(a)} disabled={authBusy===a.id||oauth?.targetAccountId===a.id||device?.target===a.id} onClick={()=>void remove(a)}><IconTrash size={14}/></button>
               </div>
             </header>
+            {duplicate&&<div className="sub-actions">
+              <button type="button" disabled={!!authBusy||!!oauth||!!device} onClick={()=>void mergeGrok(a,duplicate)}>合并重复记录</button>
+            </div>}
             {a.loggedIn&&windows.length>0&&<div className="sub-quotas" aria-label="订阅用量">
               {windows.map((w,i)=>{
                 const remaining=Math.max(0,Math.min(100,w.remaining))

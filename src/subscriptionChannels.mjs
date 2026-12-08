@@ -106,6 +106,7 @@ export function normalizeSubscriptions(raw) {
       accountId: str(x.accountId),
       identity: str(x.identity).slice(0, 120),
       lastAuthAttempt: str(x.lastAuthAttempt).slice(0, 80),
+      ...(x.channelId === 'grok' && str(x.mergedInto) && str(x.mergedInto) !== id ? { mergedInto: str(x.mergedInto) } : {}),
       modelSource: x.modelSource === 'account' || x.modelSource === 'candidate' ? x.modelSource : '',
       modelCount: Number.isFinite(Number(x.modelCount)) ? Math.max(0, Number(x.modelCount)) : 0,
       lastVerified: str(x.lastVerified),
@@ -114,7 +115,11 @@ export function normalizeSubscriptions(raw) {
       manualModels: models(x.manualModels),
     })
   }
-  return out
+  return out.map(account => {
+    if (!account.mergedInto || out.some(owner => owner.id === account.mergedInto && owner.channelId === 'grok' && !owner.mergedInto)) return account
+    const {mergedInto, ...visible} = account
+    return visible
+  })
 }
 
 export function blankSubscription(channel) {

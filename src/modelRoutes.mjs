@@ -195,8 +195,12 @@ export function routeRequestParams(route, vendors = [], fallbackKeys = [], subsc
   for (const k of Array.isArray(fallbackKeys) ? fallbackKeys : []) push(k)
   const owner = vendors.find(v => route.keyId && v.keys?.some(k => k.id === route.keyId))
     || vendors.find(v => v.id === route.vendorId)
-  const linked = subscriptions.find(a => vendors.some(v => v.id === a.vendorId &&
-    v.keys?.some(k => k.id === a.vendorKeyId && keys.includes(k.value))))
+  const matchesRouteKey = a => vendors.some(v => v.id === a.vendorId &&
+    v.keys?.some(k => k.id === a.vendorKeyId && keys.includes(k.value)))
+  // A merged Grok login refreshes more than one historical key slot with the same token.
+  // Prefer the route's own vendor so an old aggregate binding does not look cross-account.
+  const linked = (owner && subscriptions.find(a => a.vendorId === owner.id && matchesRouteKey(a)))
+    || subscriptions.find(matchesRouteKey)
   let source = route.source === 'subscription' ? 'subscription' : 'api'
   let protocol = '', accountId = ''
   let candidates = keys
