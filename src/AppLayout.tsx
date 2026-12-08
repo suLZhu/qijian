@@ -1,5 +1,6 @@
 import {CompanionCircle,type CircleReply} from './CompanionCircle'
 import {WindowHome, windowMoment} from './WindowHome'
+import {lastConversationMessageAt,stampKey as windowSessionKey} from './windowStamps.mjs'
 import recordWindow from './assets/window-record.webp'
 import {useShellSwipe} from './useShellSwipe'
 import {observeComposerSize} from './composerSizing'
@@ -143,15 +144,7 @@ function readConversationPins(){
   return Object.fromEntries(entries.filter(([,pins])=>Array.isArray(pins)).map(([owner,pins])=>[owner,pins.filter((id:unknown)=>typeof id==='string') as string[]]))
 }
 function conversationActivity(conversation:ConversationView){
-  let latest=''
-  let latestMs=-Infinity
-  for(const message of conversation.messages||[]){
-    if((message.role!=='user'&&message.role!=='assistant')||(!message.content?.trim()&&!message.attachments?.length))continue
-    const at=message.at||message.usage?.at||''
-    const ms=Date.parse(at)
-    if(ms>latestMs){latest=at;latestMs=ms}
-  }
-  return latest||(Number.isFinite(Date.parse(conversation.updatedAt||''))?conversation.updatedAt!:'')
+  return lastConversationMessageAt(conversation.messages)||(Number.isFinite(Date.parse(conversation.updatedAt||''))?conversation.updatedAt!:'')
 }
 function liveConversations(conversations:ConversationView[],pins:string[]=[]){
   const pinned=new Set(pins)
@@ -183,7 +176,6 @@ function incomingStamp(messages:MessageView[]|undefined){
   }
   return ''
 }
-const windowSessionKey=(owner:string,id:string)=>JSON.stringify([owner,id])
 
 
 export default function AppLayout(props:AppLayoutProps = {}) {
@@ -645,14 +637,16 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           const conversations=data.conversations[owner]||[]
           const recent=liveConversations(conversations)[0]
           const pins=conversationPins[owner]||[]
-          const stamp=recent?incomingStamp(recent.item.messages):''
-          const summarize=({item,at}:{item:ConversationView;at:string})=>({id:item.id,title:item.title,at,pinned:pins.includes(item.id)})
+          const summarize=({item,at}:{item:ConversationView;at:string})=>{
+            const incoming=incomingStamp(item.messages)
+            return {id:item.id,title:item.title,at,lastChatAt:lastConversationMessageAt(item.messages),pinned:pins.includes(item.id),
+              unread:Boolean(incoming&&readLetters[windowSessionKey(owner,item.id)]!==incoming)}
+          }
           return {
             id:owner,name:displayName(owner),currentId:data.activeIds[owner],
-            recent:recent&&{...summarize(recent),excerpt:recentInteraction(recent.item)},
+            recent:recent&&summarize(recent),
             sessions:liveConversations(conversations,pins).map(summarize),
             archived:conversations.filter(item=>item.archived).map(item=>({...summarize({item,at:conversationActivity(item)}),excerpt:recentInteraction(item)})),
-            unread:Boolean(recent&&stamp&&readLetters[windowSessionKey(owner,recent.item.id)]!==stamp),
           }
         })}
         onChat={(owner,id)=>{

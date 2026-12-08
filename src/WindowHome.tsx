@@ -1,16 +1,25 @@
 import {useEffect,useRef,useState,type ReactNode,type PointerEvent, type MouseEvent} from 'react'
 import {createPortal} from 'react-dom'
 import {AssistantEmotionBadge} from './AssistantEmotionBadge'
-import {IconArchive,IconClose,IconCopy,IconEdit,IconMore,IconPin,IconPinOff,IconPlus,IconChat,IconUser} from './icons'
+import {IconArchive,IconClose,IconCopy,IconEdit,IconMore,IconPin,IconPinOff,IconPlus,IconChat,IconUser,IconFlower,IconMoon,IconCoffee,IconMusic,IconSun,IconBook,IconStar,IconHeart,IconSparkles,type IconComponent} from './icons'
 import {chooseDialog} from './uiDialog'
 import {useDialogLayer} from './useDialogLayer'
 import {WindowScene} from './WindowScene'
 import {PULSE_SURFACE_EVENT,readPulseSurface} from './pulseSurfaces.mjs'
+import {stampAssignments,stampDay,stampKey,WINDOW_STAMP_KEY} from './windowStamps.mjs'
+import sprig from './assets/stamp-sprig.svg'
+import wildflower from './assets/stamp-wildflower.svg'
 import './WindowHome.css'
 
-type Session={id:string;title:string;at:string;pinned:boolean;excerpt?:string}
+type Session={id:string;title:string;at:string;lastChatAt:string;pinned:boolean;unread:boolean;excerpt?:string}
 type WindowInfo={
-  id:string;name:string;recent?:Session;currentId?:string;sessions:Session[];archived:Session[];unread:boolean
+  id:string;name:string;recent?:Session;currentId?:string;sessions:Session[];archived:Session[]
+}
+const stampIcons:Record<string,IconComponent>={flower:IconFlower,moon:IconMoon,coffee:IconCoffee,music:IconMusic,
+  sun:IconSun,book:IconBook,star:IconStar,heart:IconHeart,sparkles:IconSparkles}
+const stampArtwork:Record<string,string>={sprig,wildflower}
+function readStampMotifs(){
+  try{return JSON.parse(localStorage.getItem(WINDOW_STAMP_KEY)||'{}')}catch{return {}}
 }
 type HomeProps={
   windows:WindowInfo[]; main:string; date:Date; onPin:(owner:string)=>void
@@ -58,7 +67,16 @@ function sessionTime(iso:string,date:Date){
 }
 
 export function WindowHome({windows,main,date,onPin,onChat,onProfile,onCreate,onPinSession,onRename,onArchive,onDelete}:HomeProps){
-  const [panel,setPanel]=useState<{owner:string;kind:'options'|'archive'|'sessions'|'session';id?:string}|null>(null)
+  const [savedMotifs,setSavedMotifs]=useState<unknown>(readStampMotifs)
+  const allKeys=windows.flatMap(owner=>[...owner.sessions,...owner.archived].map(row=>stampKey(owner.id,row.id)))
+  const motifs=stampAssignments(savedMotifs,allKeys)
+  const motifSnapshot=JSON.stringify(motifs)
+  useEffect(()=>{
+    if(motifSnapshot===JSON.stringify(savedMotifs))return
+    try{localStorage.setItem(WINDOW_STAMP_KEY,motifSnapshot)}catch{/* Motifs still work without access to persistence. */}
+    setSavedMotifs(motifs)
+  },[motifSnapshot])
+  const [panel,setPanel]=useState<{owner:string;kind:'options'|'archive'|'sessions'|'session';id?:string;direct?:boolean}|null>(null)
   const selected=windows.find(item=>item.id===panel?.owner)
   const activeSession=selected?.sessions.find(session=>session.id===panel?.id)
   const hold=useRef<{timer:number;x:number;y:number}|null>(null)
@@ -67,7 +85,7 @@ export function WindowHome({windows,main,date,onPin,onChat,onProfile,onCreate,on
     if(hold.current){window.clearTimeout(hold.current.timer);hold.current=null}
   }
   useEffect(()=>cancelHold,[])
-  const pressHandlers=(id:string)=>({
+  const pressHandlers=(id:string,session?:string)=>({
     onPointerDown(event:PointerEvent<HTMLButtonElement>){
       if(event.pointerType!=='touch'||!event.isPrimary)return
       cancelHold()
@@ -75,7 +93,7 @@ export function WindowHome({windows,main,date,onPin,onChat,onProfile,onCreate,on
       hold.current={x,y,timer:window.setTimeout(()=>{
         held.current=performance.now()+750
         currentTarget.focus({preventScroll:true})
-        setPanel({owner:id,kind:'options'})
+        setPanel(session?{owner:id,kind:'session',id:session,direct:true}:{owner:id,kind:'options'})
       },460)}
     },
     onPointerMove(event:PointerEvent<HTMLButtonElement>){
@@ -85,7 +103,7 @@ export function WindowHome({windows,main,date,onPin,onChat,onProfile,onCreate,on
     onContextMenu(event:MouseEvent<HTMLButtonElement>){
       event.preventDefault();cancelHold()
       event.currentTarget.focus({preventScroll:true})
-      setPanel({owner:id,kind:'options'})
+      setPanel(session?{owner:id,kind:'session',id:session,direct:true}:{owner:id,kind:'options'})
     },
   })
   const ordered=windows.slice().sort((a,b)=>Number(b.id===main)-Number(a.id===main))
@@ -118,9 +136,12 @@ export function WindowHome({windows,main,date,onPin,onChat,onProfile,onCreate,on
               </div>}
               <div className="qj-window-info">
                 {!primary&&<div className="qj-home-avatar" aria-hidden="true"><WindowScene flowers={flowers}/></div>}
-                <div className="qj-window-state">{pulse?.label?<small className="phone-emotion-empty" role="status">{pulse.label}</small>:<AssistantEmotionBadge assistantId={item.id} fallback={flowers?'窗边养花':moment.state}/>}</div>
+                <div className="qj-window-identity">
+                  <strong className="qj-window-name" title={item.name}>{item.name}</strong>
+                  <div className="qj-window-state">{pulse?.label?<small className="phone-emotion-empty" role="status">{pulse.label}</small>:<AssistantEmotionBadge assistantId={item.id} fallback={flowers?'窗边养花':moment.state}/>}</div>
+                </div>
                 <button type="button" className="qj-home-chat-entry" aria-label={'打开'+item.name+'的会话'} onClick={()=>enter(item.id,item.recent?.id)} {...pressHandlers(item.id)}>
-                  <span className="qj-home-person-info"><b className="qj-window-sr">{item.name}</b><span>{quote}</span></span>
+                  <span className="qj-home-person-info"><span>{quote}</span></span>
                 </button>
                 <div className="qj-window-quick">
                   {onCreate&&<button type="button" className="qj-icon qj-window-add" aria-label={item.name+'：新建会话'} title="新建会话" onClick={()=>onCreate(item.id)}><IconPlus size={16}/></button>}
@@ -129,10 +150,24 @@ export function WindowHome({windows,main,date,onPin,onChat,onProfile,onCreate,on
               </div>
             </div>
             <div className="qj-window-mail">
-              <button type="button" className="qj-window-letter" data-unread={item.unread||undefined} aria-label={'打开'+item.name+'的'+(item.unread?'未读':'')+'信笺'} onClick={()=>enter(item.id,item.recent?.id)}
-                {...pressHandlers(item.id)}>
-                <strong>{item.name}</strong><small>{letterPreview(item.recent?.excerpt)}</small>
-              </button>
+              <div className="qj-window-letter" aria-label={item.name+'的会话邮票'}>
+                <div className="qj-window-stamps" data-no-page-swipe="">
+                  {item.sessions.map(session=>{
+                    const motif=motifs[stampKey(item.id,session.id)]||'flower'
+                    const Motif=stampIcons[motif]||IconFlower
+                    const day=stampDay(session.lastChatAt)
+                    const dateLabel=day?'最后聊天 '+day.dateTime:'暂无聊天日期'
+                    return <button type="button" key={session.id} className="qj-window-stamp" data-stamp-motif={motif} data-unread={session.unread||undefined}
+                      aria-label={'打开会话 '+session.title+'，'+dateLabel+(session.unread?'，未读':'')} title={session.title+' · '+dateLabel}
+                      onClick={()=>enter(item.id,session.id)} {...pressHandlers(item.id,session.id)}>
+                      <span className="qj-window-stamp-art" aria-hidden="true">
+                        {stampArtwork[motif]?<span className="qj-window-stamp-print" style={{maskImage:'url("'+stampArtwork[motif]+'")',WebkitMaskImage:'url("'+stampArtwork[motif]+'")'}}/>:<Motif size={16}/>}
+                      </span>
+                      {day?<time dateTime={day.dateTime}>{day.label}</time>:<span aria-hidden="true">·</span>}
+                    </button>
+                  })}
+                </div>
+              </div>
               {item.archived.length>0&&<button type="button" className="qj-window-tab" aria-label={item.name+'的窗后便签'}
                 title={'查看'+item.archived.length+'条归档会话'} onClick={()=>setPanel({owner:item.id,kind:'archive'})}>
                 <span className="qj-window-tab-label" aria-hidden="true"><IconCopy size={13}/>{item.archived.length}</span>
@@ -153,7 +188,7 @@ export function WindowHome({windows,main,date,onPin,onChat,onProfile,onCreate,on
       </div>
     </PaperPanel>}
     {selected&&(panel?.kind==='sessions'||panel?.kind==='session')&&<PaperPanel key={panel.kind} title={selected.name+(activeSession?' · 会话操作':' · 会话')}
-      onClose={activeSession?()=>setPanel({owner:selected.id,kind:'sessions'}):close}>
+      onClose={activeSession&&!panel.direct?()=>setPanel({owner:selected.id,kind:'sessions'}):close}>
       {activeSession?<div className="qj-window-actions">
         <p className="qj-window-session-title">{activeSession.title}</p>
         <div className="qj-window-session-buttons">

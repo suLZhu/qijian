@@ -190,8 +190,15 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
   background:linear-gradient(140deg,var(--view-sky),var(--home-silhouette-rim,var(--view-horizon)));color:var(--window-ink);
   font-size:var(--type-title);font-weight:600;
 }
+.qj-window-identity {
+  grid-area:state;display:flex;align-items:center;gap:var(--space-1);min-inline-size:0;
+}
+.qj-window-name {
+  flex:0 1 auto;min-inline-size:min(3em,100%);max-inline-size:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:var(--type-caption);line-height:var(--ui-copy-line);color:var(--window-ink);
+}
 .qj-window-state {
-  grid-area:state;justify-self:start;
+  flex:0 1 auto;
   display:inline-flex;align-items:center;gap:var(--space-1);max-inline-size:100%;min-inline-size:0;
   padding:var(--space-half) var(--space-2);border:var(--border-width) var(--border-style) var(--window-frame);
   border-radius:var(--radius-pill);color:var(--window-muted);
@@ -213,7 +220,6 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
 }
 .qj-home-chat-entry::after{content:"";position:absolute;inset:0;border-radius:inherit}
 .qj-home-chat-entry:focus-visible::after {outline:var(--border-width) var(--border-style) var(--focus-ring);outline-offset:calc(-1 * var(--border-width))}
-.qj-window-sr {position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .qj-window-quick{grid-area:quick;position:relative;z-index:1;display:flex;gap:var(--space-half)}
 .qj-window-quick>.qj-icon{
   inline-size:var(--ui-control-height);block-size:var(--ui-control-height);
@@ -221,18 +227,16 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
 }
 .qj-home-avatar[aria-hidden=true]{pointer-events:none}
 .qj-home-person-info>span {white-space:pre-line;overflow-wrap:anywhere}
+/* The folded paper pocket holds session stamps, not message excerpts. */
 .qj-window-letter {
-  position:relative;z-index:1;display:grid;gap:var(--space-half);
-  flex:1;min-inline-size:0;padding:var(--space-1) var(--space-4) var(--space-1) var(--space-2);
+  --stamp-side:var(--home-stamp-size,calc(var(--space-6) + var(--space-5)));
+  position:relative;z-index:1;flex:1;min-inline-size:0;min-block-size:calc(var(--stamp-side) + var(--space-2));
+  padding-inline:var(--space-1) var(--space-3);
   border:var(--border-width) var(--border-style) var(--window-frame);
   border-radius:calc(var(--window-radius) * .5);
-  background:var(--window-paper);
-  color:var(--window-ink);text-align:start;
+  background:var(--window-paper);color:var(--window-ink);
   box-shadow:0 var(--space-1) var(--space-2) color-mix(in srgb,var(--window-frame) 45%,transparent);
 }
-.qj-window-letter :is(strong,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.qj-window-letter strong {font-size:var(--type-caption)}
-.qj-window-letter small {font-size:var(--type-meta);color:var(--window-muted)}
 .qj-window-letter::after {
   content:"";position:absolute;inset-block-start:0;inset-inline-end:0;
   inline-size:var(--space-3);block-size:var(--space-3);
@@ -241,7 +245,36 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
   box-shadow:calc(-1 * var(--border-width)) var(--border-width) var(--space-half) var(--window-frame);
   pointer-events:none;
 }
-.qj-window-letter[data-unread] small {color:var(--window-ink)}
+.qj-window-stamps {
+  display:flex;align-items:center;gap:var(--space-2);min-inline-size:0;
+  padding:var(--space-1) var(--space-half);
+  overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:none;touch-action:pan-x pan-y;
+}
+.qj-window-stamps .qj-window-stamp{
+  position:relative;isolation:isolate;display:grid;place-items:center;gap:var(--space-half);
+  flex:0 0 var(--stamp-side);inline-size:var(--stamp-side);block-size:var(--stamp-side);
+  padding:var(--space-1) var(--space-half);border:0;background:var(--transparent);box-shadow:none;
+  color:var(--home-stamp-ink,var(--window-muted));font-size:var(--type-meta);line-height:1;font-variant-numeric:tabular-nums;
+  -webkit-touch-callout:none;
+}
+.qj-window-stamp::before{
+  content:"";position:absolute;inset:0;z-index:-1;
+  clip-path:polygon(0 0,12% 3%,25% 0,37% 3%,50% 0,62% 3%,75% 0,87% 3%,100% 0,97% 12%,100% 25%,97% 37%,100% 50%,97% 62%,100% 75%,97% 87%,100% 100%,87% 97%,75% 100%,62% 97%,50% 100%,37% 97%,25% 100%,12% 97%,0 100%,3% 87%,0 75%,3% 62%,0 50%,3% 37%,0 25%,3% 12%);
+  background:var(--home-stamp-paper,color-mix(in srgb,var(--bg-surface) 77%,var(--window-paper)));
+}
+.qj-window-stamp::after{
+  content:"";position:absolute;inset:var(--space-half);border:var(--border-width) dotted var(--window-frame);
+  pointer-events:none;
+}
+.qj-window-stamp>*{pointer-events:none}
+.qj-window-stamp-art {display:grid;place-items:center;color:var(--home-stamp-print-ink,color-mix(in srgb,var(--accent-color) 64%,var(--window-paper)))}
+.qj-window-stamp-print {
+  display:block;inline-size:var(--space-5);block-size:var(--space-5);background:currentColor;
+  mask-size:contain;mask-position:center;mask-repeat:no-repeat;
+}
+.qj-window-stamp time {font-family:var(--home-stamp-font,var(--home-heading-font,var(--font-family,inherit)));font-size:calc(var(--type-meta) * .92)}
+.qj-window-stamp[data-unread] time{color:var(--accent-color)}
+.qj-window-stamp:focus-visible{outline:var(--border-width) var(--border-style) var(--focus-ring)}
 .qj-paper-overlay.qj-dialog-overlay {padding-inline:var(--ui-content-gutter)}
 .qj-paper-overlay.is-sheet {align-items:end}
 .qj-paper-dialog {

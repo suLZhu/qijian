@@ -16,9 +16,9 @@ const sample='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3
 const personA='assistant-yanweixi'
 const assistants=[{id:personA,name:'窗边甲',avatar:sample},{id:'b',name:'窗边乙'}]
 const data={
- [personA]:[{id:'a1',title:'甲正在聊',updatedAt:'2026-12-01T04:00Z',messages:[{role:'assistant',id:'a-incoming',content:'**要打开的来信**'}]},
+ [personA]:[{id:'a1',title:'甲正在聊',updatedAt:'2026-12-01T04:00Z',messages:[{role:'assistant',id:'a-incoming',at:new Date(2026,11,8,12).toISOString(),content:'**要打开的来信**'}]},
     {id:'a-old',title:'不丢失的旧窗',archived:true,messages:[{role:'user',content:'旧窗的原消息'}]}],
- b:[{id:'b1',title:'乙的会话',messages:[{role:'user',id:'b-msg',content:'乙的聊天摘要'}]}],
+ b:[{id:'b1',title:'乙的会话',messages:[{role:'user',id:'b-msg',at:new Date(2026,11,2,12).toISOString(),content:'乙的聊天摘要'}]}],
 }
 let opened=''
 const groupCalls=[]
@@ -71,8 +71,17 @@ try{
  const hit=document.elementFromPoint(earBox.x+earBox.width/2,earBox.y+earBox.height/2)
  test(ear.closest('.qj-window-mail')&&earBox.left>=letterBox.right-1&&earBox.width>=44&&ear.contains(hit)&&!side.querySelector('.qj-window-tab'),'归档纸耳位置、触区或空态有误')
  test(Math.abs(side.getBoundingClientRect().width/group.width-.9)<.01,'副窗宽度不正确')
- test(q('.qj-window-letter[data-unread]')&&hero.textContent.includes('要打开的来信')&&!hero.textContent.includes('**')&&!hero.textContent.includes('主窗')&&!side.textContent.includes('副窗'),'信笺预览未清除标记或遗留窗标签')
- test(!q('.qj-window-letter .ui-icon-image')&&getComputedStyle(q('.qj-window-letter'),'::after').content!=='none','信笺仍有旧图标或没有折角')
+ const largeStamp=hero.querySelector('.qj-window-stamp'),smallStamp=side.querySelector('.qj-window-stamp')
+ test(largeStamp.dataset.unread==='true'&&largeStamp.querySelector('time').textContent==='12.08'&&smallStamp.querySelector('time').textContent==='12.02','邮票未采用各自最后聊天日期')
+ test(largeStamp.dataset.stampMotif!==smallStamp.dataset.stampMotif&&!hero.textContent.includes('要打开的来信')&&!side.textContent.includes('乙的聊天摘要'),'窗台仍显示消息预览，或邮票图案没有区分')
+ for(const [window,name] of [[hero,'窗边甲'],[side,'窗边乙']]){
+   const nameNode=window.querySelector('.qj-window-name')
+   test(nameNode.textContent===name&&nameNode.nextElementSibling.matches('.qj-window-state')&&!window.querySelector('.qj-window-letter').textContent.includes(name),'名字未放在状态前，或还重复在信笺上')
+ }
+ test(getComputedStyle(largeStamp.querySelector('.qj-window-stamp-print')).maskImage!=='none'&&getComputedStyle(q('.qj-window-letter'),'::after').content!=='none','邮票缺少主题图案或信笺没有折角')
+ swipe(-135,0,largeStamp)
+ await wait()
+ test(tab()==='home','横滑邮票区误切首页')
  const phaseRoot=q('.qj-home')
  const originalDate=window.Date
  const artGeometry=el=>{const {width,height}=el.getBoundingClientRect();return [width,height].join(',')}
@@ -261,9 +270,9 @@ try{
  ;(await until(()=>find('.qj-window-actions button','设为主窗'),'没有主窗操作')).click()
  await until(()=>q('.qj-home-person.is-main').textContent.includes('窗边乙'),'置顶没互换主副窗')
  test(q('.qj-window-scene img').getAttribute('src')===flowers.getAttribute('src'),'置顶误换了助手插画')
- const letter=q('[aria-label="打开窗边甲的未读信笺"]')
+ const letter=q('.qj-window-stamp[aria-label^="打开会话 甲正在聊"]')
  letter.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',isPrimary:true,clientX:100,clientY:240}))
- await until(()=>q('.qj-window-actions'),'长按没有打开窗口操作')
+ await until(()=>q('.qj-window-session-title')?.textContent==='甲正在聊','长按邮票没有打开本会话的操作')
  letter.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerType:'touch',isPrimary:true}))
  test(handleBack(),'返回键未关闭窗口操作')
  await until(()=>!q('.qj-window-actions'),'窗口操作没有关闭')
@@ -278,7 +287,7 @@ try{
  test(q('.qj-chat-identity .qj-avatar img')?.getAttribute('src')===sample&&!q('.qj-chat-avatar-fallback'),'自定义头像未优先于唱片图')
  test(handleBack(),'聊天返回键失效')
  await until(()=>tab()==='home','回主页失败')
- test(!q('[aria-label="打开窗边甲的未读信笺"]'),'阅读后信笺仍标未读')
+ test(!q('.qj-window-stamp[aria-label^="打开会话 甲正在聊"][data-unread]'),'阅读后邮票仍标未读')
  swipe(-125)
  await until(()=>tab()==='phone'&&q('.phone-launcher'),'左滑没进入真实小手机')
  const swap=q('.qj-topbar [aria-label="切换助手"]')
