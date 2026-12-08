@@ -1,23 +1,19 @@
 import {useEffect,useRef,useState,type ReactNode,type PointerEvent, type MouseEvent} from 'react'
 import {createPortal} from 'react-dom'
 import {AssistantEmotionBadge} from './AssistantEmotionBadge'
-import {IconArchive,IconClose,IconCopy,IconEdit,IconMore,IconPin,IconPinOff,IconPlus,IconChat,IconUser,IconFlower,IconMoon,IconCoffee,IconMusic,IconSun,IconBook,IconStar,IconHeart,IconSparkles,type IconComponent} from './icons'
+import {IconArchive,IconClose,IconCopy,IconEdit,IconMore,IconPin,IconPinOff,IconPlus,IconChat,IconUser} from './icons'
 import {chooseDialog} from './uiDialog'
 import {useDialogLayer} from './useDialogLayer'
 import {WindowScene} from './WindowScene'
 import {PULSE_SURFACE_EVENT,readPulseSurface} from './pulseSurfaces.mjs'
 import {stampAssignments,stampDay,stampKey,WINDOW_STAMP_KEY} from './windowStamps.mjs'
-import sprig from './assets/stamp-sprig.svg'
-import wildflower from './assets/stamp-wildflower.svg'
+import {WindowStampArt,stampDateCorners} from './WindowStampArt'
 import './WindowHome.css'
 
 type Session={id:string;title:string;at:string;lastChatAt:string;pinned:boolean;unread:boolean;excerpt?:string}
 type WindowInfo={
   id:string;name:string;recent?:Session;currentId?:string;sessions:Session[];archived:Session[]
 }
-const stampIcons:Record<string,IconComponent>={flower:IconFlower,moon:IconMoon,coffee:IconCoffee,music:IconMusic,
-  sun:IconSun,book:IconBook,star:IconStar,heart:IconHeart,sparkles:IconSparkles}
-const stampArtwork:Record<string,string>={sprig,wildflower}
 function readStampMotifs(){
   try{return JSON.parse(localStorage.getItem(WINDOW_STAMP_KEY)||'{}')}catch{return {}}
 }
@@ -153,17 +149,16 @@ export function WindowHome({windows,main,date,onPin,onChat,onProfile,onCreate,on
               <div className="qj-window-letter" aria-label={item.name+'的会话邮票'}>
                 <div className="qj-window-stamps" data-no-page-swipe="">
                   {item.sessions.map(session=>{
-                    const motif=motifs[stampKey(item.id,session.id)]||'flower'
-                    const Motif=stampIcons[motif]||IconFlower
+                    const motif=motifs[stampKey(item.id,session.id)]||'sprig'
                     const day=stampDay(session.lastChatAt)
                     const dateLabel=day?'最后聊天 '+day.dateTime:'暂无聊天日期'
-                    return <button type="button" key={session.id} className="qj-window-stamp" data-stamp-motif={motif} data-unread={session.unread||undefined}
+                    return <button type="button" key={session.id} className="qj-window-stamp" data-stamp-motif={motif} data-date-corner={stampDateCorners[motif]} data-unread={session.unread||undefined}
                       aria-label={'打开会话 '+session.title+'，'+dateLabel+(session.unread?'，未读':'')} title={session.title+' · '+dateLabel}
                       onClick={()=>enter(item.id,session.id)} {...pressHandlers(item.id,session.id)}>
                       <span className="qj-window-stamp-art" aria-hidden="true">
-                        {stampArtwork[motif]?<span className="qj-window-stamp-print" style={{maskImage:'url("'+stampArtwork[motif]+'")',WebkitMaskImage:'url("'+stampArtwork[motif]+'")'}}/>:<Motif size={16}/>}
+                        <WindowStampArt motif={motif}/>
                       </span>
-                      {day?<time dateTime={day.dateTime}>{day.label}</time>:<span aria-hidden="true">·</span>}
+                      <span className="qj-window-stamp-date">{day?<time dateTime={day.dateTime}>{day.label}</time>:<span aria-hidden="true">·</span>}</span>
                     </button>
                   })}
                 </div>

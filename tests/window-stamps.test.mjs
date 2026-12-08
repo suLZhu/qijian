@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {lastConversationMessageAt,stampAssignments,stampDay,stampKey} from '../src/windowStamps.mjs'
+import {lastConversationMessageAt,stampAssignments,stampDay,stampKey,windowStampMotifs} from '../src/windowStamps.mjs'
 
 test('stamp motifs remain different across the first sessions and stable through reordering and reload',()=>{
   const a=stampKey('a','same'),b=stampKey('b','same'),c=stampKey('a','new')
@@ -22,4 +22,16 @@ test('stamp date uses the latest real text or attachment, not a pending bubble o
   assert.deepEqual(stampDay(latest),{label:'12.08',dateTime:'2026-12-08'})
   assert.equal(lastConversationMessageAt([]),'')
   assert.equal(stampDay(''),null)
+})
+
+test('illustrated stamp pool deals all six designs before repeating and accepts legacy motifs',()=>{
+  const keys=Array.from({length:12},(_,index)=>stampKey('a','window-'+index))
+  const dealt=stampAssignments({},keys)
+  for(const deck of [keys.slice(0,6),keys.slice(6)]){
+    assert.deepEqual(new Set(deck.map(key=>dealt[key])),new Set(windowStampMotifs))
+  }
+  assert.deepEqual(stampAssignments(dealt,[...keys].reverse()),dealt)
+  assert.equal(stampAssignments({[keys[0]]:'music'},[keys[0]])[keys[0]],'record')
+  const firstMotifs=new Set(keys.map(key=>stampAssignments({},[key])[key]))
+  assert.ok(firstMotifs.size>1,'first stamp must vary across different conversations')
 })

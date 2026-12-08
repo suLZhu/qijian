@@ -7,7 +7,9 @@ for(const path of readdirSync('src',{recursive:true}).filter(p=>/\.(tsx?|css)$/.
  // The mood trend is a data plot, not a glyph. Scope the exception to its one SVG inside the chart figure.
  const iconSource=path==='PhoneMoodDashboard.tsx'
   ? source.replace(/(<figure className="phone-mood-chart">\s*)<svg(?= viewBox="0 0 320 70" aria-hidden="true">)/,'$1<chart-svg')
-  : source
+  : path==='WindowStampArt.tsx'
+    ? source.replace(/<svg(?= className="qj-window-stamp-print" viewBox="0 0 48 46" aria-hidden="true")/,'<illustration-svg')
+    : source
  assert(!/<svg\b/.test(iconSource),'Legacy icon renderer: '+path)
 }
 

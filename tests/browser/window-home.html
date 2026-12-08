@@ -22,7 +22,7 @@ const data={
 }
 let opened=''
 const groupCalls=[]
-const appearanceStyle=packCssVars(normalizeThemePack({name:'窗景主题',tokens:{surface:'#f6eee3','home-letter-paper':'#dfdace','home-silhouette':'#445566','home-window-light':'#98b8ce'}}))
+const appearanceStyle=packCssVars(normalizeThemePack({name:'窗景主题',tokens:{surface:'#f6eee3','home-letter-paper':'#dfdace','home-silhouette':'#445566','home-window-light':'#98b8ce','home-stamp-paper':'#fdf0de','home-stamp-olive':'#687a4c'}}))
 function Demo(){
  const [conversations,set]=useState(data)
  const [person,setPerson]=useState(personA)
@@ -78,7 +78,13 @@ try{
    const nameNode=window.querySelector('.qj-window-name')
    test(nameNode.textContent===name&&nameNode.nextElementSibling.matches('.qj-window-state')&&!window.querySelector('.qj-window-letter').textContent.includes(name),'名字未放在状态前，或还重复在信笺上')
  }
- test(getComputedStyle(largeStamp.querySelector('.qj-window-stamp-print')).maskImage!=='none'&&getComputedStyle(q('.qj-window-letter'),'::after').content!=='none','邮票缺少主题图案或信笺没有折角')
+ test(largeStamp.querySelector('.qj-window-stamp-print path')&&getComputedStyle(largeStamp,'::before').maskImage!=='none'&&getComputedStyle(q('.qj-window-letter'),'::after').content!=='none','邮票缺少主题图案或信笺没有折角')
+ test(getComputedStyle(largeStamp,'::before').backgroundColor==='rgb(253, 240, 222)'&&getComputedStyle(largeStamp).getPropertyValue('--stamp-olive').trim()==='#687a4c','主题未覆盖邮票纸色或插画色')
+ for(const stamp of [largeStamp,smallStamp]){
+   const art=stamp.querySelector('.qj-window-stamp-art').getBoundingClientRect()
+   const date=stamp.querySelector('.qj-window-stamp-date').getBoundingClientRect()
+   test(stamp.dataset.dateCorner.startsWith('top')?date.bottom<=art.top+1:art.bottom<=date.top+1,'日期压到邮票插画')
+ }
  swipe(-135,0,largeStamp)
  await wait()
  test(tab()==='home','横滑邮票区误切首页')

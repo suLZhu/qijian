@@ -1,15 +1,29 @@
 export const WINDOW_STAMP_KEY='ai-home.home.windowStampMotifs'
-export const windowStampMotifs=['sprig','wildflower','flower','moon','coffee','music','sun','book','star','heart','sparkles']
+export const windowStampMotifs=Object.freeze(['sprig','wildflower','record','airplane','cottage','cats'])
+const priorMotifs=new Map(Object.entries({
+  flower:'wildflower',moon:'cottage',coffee:'record',music:'record',sun:'sprig',
+  book:'airplane',star:'cottage',heart:'cats',sparkles:'airplane',
+}))
+function stampSeed(key){
+  // Conversation IDs already carry entropy. Hashing keeps renders pure and the first
+  // choice stable even before persistence, without a runtime random draw per render.
+  let hash=2166136261
+  for(let i=0;i<key.length;i++)hash=Math.imul(hash^key.charCodeAt(i),16777619)
+  return hash>>>0
+}
 export const stampKey=(assistantId,conversationId)=>JSON.stringify([assistantId,conversationId])
 
 export function stampAssignments(previous,keys){
   const entries=previous&&typeof previous==='object'&&!Array.isArray(previous)?Object.entries(previous):[]
-  const result=Object.fromEntries(entries.filter(([key,motif])=>key.startsWith('["')&&windowStampMotifs.includes(motif)))
+  const result=Object.fromEntries(entries.map(([key,motif])=>[key,priorMotifs.get(motif)??motif])
+    .filter(([key,motif])=>key.startsWith('["')&&windowStampMotifs.includes(motif)))
   const hits=new Map(windowStampMotifs.map(motif=>[motif,0]))
   for(const value of Object.values(result))hits.set(value,hits.get(value)+1)
   for(const key of keys){
     if(Object.hasOwn(result,key))continue
-    const motif=windowStampMotifs.reduce((first,next)=>hits.get(next)<hits.get(first)?next:first)
+    const min=Math.min(...hits.values())
+    const choices=windowStampMotifs.filter(motif=>hits.get(motif)===min)
+    const motif=choices[stampSeed(key)%choices.length]
     result[key]=motif;hits.set(motif,hits.get(motif)+1)
   }
   return result
