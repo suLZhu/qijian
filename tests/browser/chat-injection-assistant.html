@@ -112,7 +112,7 @@ try{
  await click(()=>text('.injection-location button','读取当前位置'),'重新识别缺少定位入口')
  await until(()=>locateCalls===3&&form().textContent.includes('定位匹配「甲专用地点」'),'定位没有匹配已保存地点')
  const send=async(name,n)=>{
-   await click(()=>text('.qj-home-chat-entry b',name),'没有助手 '+name)
+   await click(()=>document.querySelector('.qj-home-chat-entry[aria-label='+CSS.escape('打开'+name+ '的会话')+']'),'没有助手 '+name)
    await until(()=>q('.qj-compose-input'),'聊天没有显示')
    fill('.qj-compose-input','测试第 '+n+' 轮')
    await click(()=>q('[aria-label="发送"]:not(:disabled)'),'无法发送')

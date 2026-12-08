@@ -215,7 +215,7 @@ try {
  await click(()=>byText('.qj-row span','聊天展示'),'其他设置导航异常')
  await eventually(()=>byText('.qj-settings-tabs button','聊天展示'),'相邻设置页未正常挂载')
  await click(()=>get('.qj-bottom button[data-destination="home"]'),'无法回主页')
- await click(()=>byText('.qj-home-chat-entry b','管理甲'),'无法回原助手聊天')
+ await click(()=>document.querySelector('.qj-home-chat-entry[aria-label='+CSS.escape('打开'+'管理甲'+ '的会话')+']'),'无法回原助手聊天')
  input(await eventually(()=>get('.qj-compose-input'),'没有对话输入框'),'验收专用短语')
  await click(()=>get('[aria-label="发送"]'),'不能提交聊天')
  await eventually(()=>get('.qj-chat')?.textContent.includes('记忆回归测试完成'),'无模型回复')

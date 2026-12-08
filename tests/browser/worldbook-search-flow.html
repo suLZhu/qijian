@@ -162,7 +162,7 @@ try{
  await until(()=>stored().find(e=>e.id==='wb-a').enabled===true,'启用未保存')
  check(JSON.stringify(stored().find(e=>e.id==='wb-b'))===beforeB,'增删或开关串到乙的世界书')
  const send=async name=>{
-   await click(()=>exact('.qj-home-chat-entry b',name),'不能进助手对话 '+name)
+   await click(()=>document.querySelector('.qj-home-chat-entry[aria-label='+CSS.escape('打开'+name+ '的会话')+']'),'不能进助手对话 '+name)
    fill(await until(()=>q('.qj-compose-input'),'没有输入框'),'验收入口')
    await click(()=>q('[aria-label="发送"]:not(:disabled)'),'无法发出模型请求')
    await until(()=>q('.qj-chat')?.textContent.includes('世界书测试回执'),'聊天未收到回复')

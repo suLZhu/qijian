@@ -125,7 +125,7 @@ try{
   q('.vendor-model-selection-actions button:first-child').click();await wait();back();await wait();back();await wait()
   const home=q('.qj-bottom button[data-destination="home"]');home.click()
   const send=async(name,text,result)=>{
-    ;(await until(()=>button('.qj-home-chat-entry b',name),'没有助手 '+name)).click()
+    ;(await until(()=>document.querySelector('.qj-home-chat-entry[aria-label='+CSS.escape('打开'+name+ '的会话')+']'),'没有助手 '+name)).click()
     await until(()=>q('.qj-compose-input'),'聊天页未打开')
     fill('.qj-compose-input',text);await wait();q('[aria-label="发送"]').click()
     await until(()=>q('.qj-chat')?.textContent.includes(result),'没有聊天回执：'+result+' '+(q('.qj-chat-error')?.textContent||''))

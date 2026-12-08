@@ -115,7 +115,7 @@ try {
   check(stored('modelProfiles').some(p=>p.model==='gpt-b'),'取消误写数据')
   await back();await back()
   q('.qj-bottom button[data-destination="home"]').click()
-  ;(await until(()=>byText('.qj-home-chat-entry b','测试甲'),'未找到目标助手')).click()
+  ;(await until(()=>document.querySelector('.qj-home-chat-entry[aria-label='+CSS.escape('打开'+'测试甲'+ '的会话')+']'),'未找到目标助手')).click()
   const label=await until(()=>(q('.qj-compose-model')?.textContent.trim()==='gpt-a'&&q('.qj-compose-model')),'取消可选后，旧绑定不应掉模型')
   label.click()
   await until(()=>q('.model-sheet-pick[aria-label="甲站 · gpt-b"]'),'聊天模型面板没有立即反映保存')
