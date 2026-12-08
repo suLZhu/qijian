@@ -1,8 +1,9 @@
 import {useEffect,useLayoutEffect,useRef,useState,Fragment} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
-import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconCircleChat,IconExpand,IconMoments,IconChevronRight,IconGamepad,IconHeart,IconLock,IconMore,IconPlus,IconSend,IconTrash} from './icons'
+import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconCircleChat,IconExpand,IconMoments,IconChevronRight,IconGamepad,IconHeart,IconLock,IconMore,IconPhoto,IconPlus,IconSend,IconTrash} from './icons'
 import {EmojiPicker} from './EmojiPicker'
 import {stickerAttachment} from './imageStickers'
+import {persistChatMedia,readChatImage} from './chatAttachment'
 import {localHandle,localAttachmentUrl} from './localBackend.mjs'
 import {ComposerVoiceRecorder} from './ComposerVoiceRecorder'
 import {observeComposerSize} from './composerSizing'
@@ -23,7 +24,7 @@ const CHAT='ai-home.companionCircle.chat.v1'
 type Member={id:string;name:string;avatar?:string}
 type Post={id:string;at:string;text:string;audience:string|null;assistantId?:string;visibility?:'public'|'private';liked?:boolean;comments?:string[];photo?:string}
 type Todo={id:string;day:string;text:string;done:boolean}
-export type CircleMessage={id:string;at:string;authorId:string|null;authorName:string;text:string;stickerId?:string}
+export type CircleMessage={id:string;at:string;authorId:string|null;authorName:string;text:string;stickerId?:string;imageId?:string}
 export type CircleReply=(target:string,history:CircleMessage[],signal:AbortSignal)=>Promise<string>
 const id=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)
 const iso=()=>new Date().toISOString()
@@ -31,8 +32,8 @@ const dateTime=(at:string)=>new Date(at).toLocaleString('zh-CN',{month:'numeric'
 const imageType=/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/
 const isPost=(x:Post)=>typeof x.at==='string'&&typeof x.text==='string'&&(x.audience===null||typeof x.audience==='string')
 const isTodo=(x:Todo)=>typeof x.day==='string'&&typeof x.text==='string'&&typeof x.done==='boolean'
-const validStickerId=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9-]{36}$/i.test(value)
-const stickerPath=(id:string)=>'/api/attachments/'+id
+const validChatMediaId=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9-]{36}$/i.test(value)
+const chatMediaPath=(id:string)=>'/api/attachments/'+id
 const isMessage=(x:CircleMessage)=>typeof x.at==='string'&&typeof x.text==='string'&&typeof x.authorName==='string'&&(x.authorId===null||typeof x.authorId==='string')
 
 function useRows<T extends {id:string}>(key:string,validate:(row:T)=>boolean,onError:(message:string)=>void){
@@ -187,7 +188,8 @@ export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat
   const [commenting,setCommenting]=useState('')
   const [comment,setComment]=useState('')
   const [groupDraft,setGroupDraft]=useState('')
-  const [groupSticker,setGroupSticker]=useState(''),[savingSticker,setSavingSticker]=useState(false)
+  const [groupMedia,setGroupMedia]=useState<(Omit<Awaited<ReturnType<typeof readChatImage>>,'animated'>&{sticker?:boolean})|null>(null)
+  const [savingMedia,setSavingMedia]=useState(false),[readingMedia,setReadingMedia]=useState(false)
   const [tray,setTray]=useState<Tray|null>(null)
   const [following,setFollowing]=useState(true)
   const [typing,setTyping]=useState('')
@@ -196,6 +198,8 @@ export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat
   const log=useRef<HTMLDivElement>(null)
   const entries=useRef<HTMLDivElement>(null)
   const field=useRef<HTMLTextAreaElement>(null)
+  const imagePicker=useRef<HTMLInputElement>(null)
+  const fileRead=useRef<AbortController|null>(null)
   const trayFocus=useRef<HTMLButtonElement>(null)
   const sendGesture=useRef(false)
   const activeChat=useRef(chatOpen);activeChat.current=chatOpen
@@ -208,11 +212,11 @@ export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat
   useLayoutEffect(()=>observeComposerSize(field.current),[chatOpen,groupDraft,tray])
   useEffect(()=>{
     if(!chatOpen){
-      request.current?.abort();setTray(null);setGroupError('')
+      request.current?.abort();fileRead.current?.abort();setTray(null);setGroupError('')
       return
     }
-    return ()=>request.current?.abort()
-  },[chatOpen])
+    return ()=>{request.current?.abort();fileRead.current?.abort()}
+  },[chatOpen,groupKey])
   function dismissTray(restoreFocus=false){
     setTray(null)
     if(restoreFocus&&tray==='modes')trayFocus.current?.focus({preventScroll:true})
@@ -246,11 +250,22 @@ export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat
     if(!savePosts(old=>[{id:id(),at:iso(),text:value,audience:audience||null,...(photo?{photo}:{})},...old]))return
     setText('');setAudience('');setPhoto('');setError('');setPanel('moments')
   }
+  async function pickGroupImage(file:File){
+    fileRead.current?.abort()
+    const controller=new AbortController()
+    fileRead.current=controller
+    setReadingMedia(true);setGroupError('')
+    try{
+      const image=await readChatImage(file,controller.signal)
+      if(activeChat.current&&!controller.signal.aborted)setGroupMedia(image)
+    }catch(error){if(!controller.signal.aborted)setGroupError(error instanceof Error?error.message:'图片读取失败')}
+    finally{if(fileRead.current===controller){fileRead.current=null;setReadingMedia(false)}}
+  }
   async function sendGroup(){
-    if(request.current||sendGesture.current||!members.length)return
-    const source=field.current,selected=groupSticker
+    if(request.current||sendGesture.current||readingMedia||!members.length)return
+    const source=field.current,selected=groupMedia
     sendGesture.current=true
-    let text:string, stickerId:string|undefined
+    let text:string, mediaId:string|undefined
     let delivery:ReturnType<typeof circleReplyTargets>
     try{
       const value=ime.readText(groupDraft)
@@ -259,32 +274,28 @@ export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat
       delivery=circleReplyTargets(members,text,prefs)
       if(delivery.targets.length&&!reply){setGroupError('聊天室未配置可用的对话服务。');return}
       if(selected){
-        setSavingSticker(true)
-        const {name,type,base64}=stickerAttachment(selected)
+        setSavingMedia(true)
         // Group history is local-only, including when chat uses a remote gateway.
-        const response=await localHandle('/api/attachments',{method:'POST',body:JSON.stringify({name,mime:type,data:base64})})
-        if(!response?.ok)throw Error('图片表情未保存，请重试。')
-        const result=await response.json()
-        const savedId:unknown=result.id
-        if(!validStickerId(savedId))throw Error('图片表情未保存，请重试。')
-        stickerId=savedId
+        const {assetId:savedId}=await persistChatMedia(selected,{localOnly:true})
+        if(!validChatMediaId(savedId))throw Error('图片未保存，请重试。')
+        mediaId=savedId
         if(!activeChat.current||field.current!==source){
-          void localHandle(stickerPath(savedId),{method:'DELETE'});return
+          void localHandle(chatMediaPath(savedId),{method:'DELETE'});return
         }
       }
     }catch(error){
-      if(activeChat.current)setGroupError(error instanceof Error?error.message:'图片表情发送失败，请重试。')
+      if(activeChat.current)setGroupError(error instanceof Error?error.message:'图片发送失败，请重试。')
       return
-    }finally{sendGesture.current=false;if(selected)setSavingSticker(false)}
+    }finally{sendGesture.current=false;if(selected)setSavingMedia(false)}
     const {targets,lastSpeaker}=delivery
-    const userMessage:CircleMessage={id:id(),at:iso(),authorId:null,authorName:'用户',text,...(stickerId?{stickerId}:{})}
+    const userMessage:CircleMessage={id:id(),at:iso(),authorId:null,authorName:'用户',text,...(mediaId?(selected?.sticker?{stickerId:mediaId}:{imageId:mediaId}):{})}
     setGroupError('')
     if(!saveHistory(old=>[...old,userMessage])){
-      if(stickerId)void localHandle(stickerPath(stickerId),{method:'DELETE'})
+      if(mediaId)void localHandle(chatMediaPath(mediaId),{method:'DELETE'})
       return
     }
     setGroupDraft(current=>current.trim()===text?'':current)
-    setGroupSticker(current=>current===selected?'':current);setTray(null);scrolling.jump()
+    setGroupMedia(current=>current===selected?null:current);setTray(null);scrolling.jump()
     if(lastSpeaker)savePrefs({...prefs,lastSpeaker})
     if(!targets.length||!reply)return
     const recent=[...messages,userMessage].slice(-18)
@@ -342,7 +353,8 @@ export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat
               <time className="qj-circle-message-time" dateTime={row.at}>{chatTime(row.at)}</time>}
             <article className={'qj-circle-message'+(row.authorId===null?' is-mine':'')}>
               <Face member={member}/><div><small>{member.name}</small>{row.text&&<p>{row.text}</p>}
-                {validStickerId(row.stickerId)&&<img className="qj-chat-sticker" src={localAttachmentUrl(stickerPath(row.stickerId))} alt="图片表情"/>}
+                {validChatMediaId(row.stickerId)&&<img className="qj-chat-sticker" src={localAttachmentUrl(chatMediaPath(row.stickerId))} alt="图片表情"/>}
+                {validChatMediaId(row.imageId)&&<img className="qj-circle-chat-image" src={localAttachmentUrl(chatMediaPath(row.imageId))} alt="聊天图片"/>}
               </div>
             </article>
           </Fragment>
@@ -353,14 +365,18 @@ export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat
     {groupError&&<small className="qj-circle-chat-error" role="alert">{groupError}</small>}
     <div className="qj-circle-compose">
       {!following&&<button type="button" className="qj-icon qj-circle-latest" aria-label="回到最新" onClick={scrolling.jump}><IconArrowBottom size={15}/></button>}
-      {tray==='emoji'&&<div className="qj-circle-compose-tray" data-circle-tray><EmojiPicker onClose={()=>dismissTray()} onEmoji={insertDraft} onSticker={url=>{setGroupSticker(url);setTray(null)}}/></div>}
+      {tray==='emoji'&&<div className="qj-circle-compose-tray" data-circle-tray><EmojiPicker onClose={()=>dismissTray()} onEmoji={insertDraft} onSticker={url=>{setGroupMedia({...stickerAttachment(url),sticker:true});setTray(null)}}/></div>}
       {tray==='mention'&&<div className="qj-circle-compose-tray qj-circle-mention" data-circle-tray aria-label="选择要点名的助手">
         {circleMentions(members).map(member=><button type="button" key={member.id} className="qj-action"
           onClick={()=>insertDraft((groupDraft&&!/[\s\p{P}]$/u.test(groupDraft.slice(0,field.current?.selectionStart??groupDraft.length))?' ':'')+'@'+member.alias+' ')}>＠{member.alias}</button>)}
       </div>}
-      {groupSticker&&<div className="qj-attachment-list" aria-label="待发送表情">
-        <span><img className="qj-sticker-draft" src={groupSticker} alt="图片表情"/>
-          <button data-icon-action="" type="button" aria-label="移除待发送表情" disabled={savingSticker} onClick={()=>setGroupSticker('')}><IconClose size={15}/></button></span>
+      <input ref={imagePicker} hidden type="file" aria-label="选择群聊图片" accept="image/*" onChange={event=>{
+        const input=event.currentTarget,file=input.files?.[0];input.value=''
+        if(file)void pickGroupImage(file)
+      }}/>
+      {groupMedia&&<div className="qj-attachment-list" aria-label={groupMedia.sticker?'待发送表情':'待发送图片'}>
+        <span><img className="qj-sticker-draft" src={groupMedia.dataUrl} alt={groupMedia.sticker?'图片表情':groupMedia.name}/>
+          <button data-icon-action="" type="button" aria-label={groupMedia.sticker?'移除待发送表情':'移除待发送图片'} disabled={savingMedia} onClick={()=>setGroupMedia(null)}><IconClose size={15}/></button></span>
       </div>}
       {tray==='voice'&&transcribe?<ComposerVoiceRecorder onClose={()=>dismissTray()} onTranscribe={transcribe}
         onUse={text=>insertDraft((groupDraft?'\n':'')+text)}/>:<form className="qj-composer" onSubmit={event=>{event.preventDefault();void sendGroup()}}>
@@ -372,8 +388,9 @@ export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat
             <div className="qj-compose-spacer"/>
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="表情" aria-expanded={tray==='emoji'} onClick={()=>toggleTray('emoji')}><IconEmoji size={19}/></button>
             {transcribe&&<button type="button" className="qj-icon" data-circle-tray-button aria-label="语音输入（转文字）" onClick={()=>toggleTray('voice')}><IconMic size={19}/></button>}
+            <button type="button" className="qj-icon" data-circle-tray-button aria-label="添加图片或动图" disabled={savingMedia||readingMedia} onClick={()=>{setTray(null);imagePicker.current?.click()}}><IconPhoto size={18}/></button>
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="点名助手" aria-expanded={tray==='mention'} disabled={!members.length} onClick={()=>toggleTray('mention')}><IconPlus size={18}/></button>
-            <button type="submit" className="qj-send" data-circle-tray-button aria-label="发送群聊消息" disabled={busy||savingSticker||(!groupDraft.trim()&&!ime.active&&!groupSticker)||!members.length} onPointerDown={ime.preserveFocus}><IconSend size={17}/></button>
+            <button type="submit" className="qj-send" data-circle-tray-button aria-label="发送群聊消息" disabled={busy||savingMedia||readingMedia||(!groupDraft.trim()&&!ime.active&&!groupMedia)||!members.length} onPointerDown={ime.preserveFocus}><IconSend size={17}/></button>
           </div>
         </div>
       </form>}

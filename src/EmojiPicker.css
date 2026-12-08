@@ -28,15 +28,26 @@
   padding:0;font-size:min(var(--type-title),var(--space-5));
 }
 .emoji-stickers img{display:block;inline-size:100%;aspect-ratio:1;object-fit:contain}
-.chat-sticker-manager{
-  display:grid;gap:var(--space-2);padding-block:var(--space-3);
-  border-block:var(--border-width) var(--border-style) var(--divider-color);
-}
+.chat-sticker-manager{display:grid;gap:var(--space-2);min-inline-size:0;padding-block:var(--space-2)}
 .chat-sticker-manager header{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
 .chat-sticker-manager :is(h3,p){margin:0}
 .chat-sticker-manager :is(p,small){color:var(--text-secondary);font-size:var(--type-caption)}
 .chat-sticker-manager header button{display:inline-flex;align-items:center;gap:var(--space-1);padding-inline:var(--space-2);min-block-size:var(--ui-control-height);white-space:nowrap}
+.chat-sticker-manager-actions{display:flex;align-items:center;gap:var(--space-1)}
 .chat-sticker-manager-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(var(--space-6) * 3)),1fr));gap:var(--space-2)}
-.chat-sticker-manager-grid > div{display:grid;justify-items:center;align-items:center;gap:var(--space-1)}
-.chat-sticker-manager-grid img{display:block;inline-size:calc(var(--space-6) * 2);aspect-ratio:1;object-fit:contain}
-.chat-sticker-manager-grid button{min-block-size:var(--ui-control-height)}
+.chat-sticker-manager-grid .chat-sticker-manager-item{
+  position:relative;display:grid;place-items:center;min-inline-size:0;min-block-size:var(--ui-control-height);
+  padding:var(--space-1);border:0;background:var(--transparent);box-shadow:var(--shadow-none);
+  touch-action:pan-y;user-select:none;-webkit-touch-callout:none;
+}
+.chat-sticker-manager-grid img{display:block;inline-size:min(100%,calc(var(--space-6) * 2));aspect-ratio:1;object-fit:contain;pointer-events:none}
+.chat-sticker-manager-marker{
+  position:absolute;inset-block-start:var(--space-1);inset-inline-end:var(--space-1);
+  display:grid;place-items:center;inline-size:var(--space-4);block-size:var(--space-4);
+  border:var(--border-width) var(--border-style) var(--border-color);
+  border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);pointer-events:none;
+}
+.chat-sticker-manager-item[aria-pressed=true] .chat-sticker-manager-marker{border-color:var(--text-primary)}
+/* Four short tabs stay on one row; keep horizontal scrolling available for enlarged text. */
+.qj-preview .qj-settings-tabs[data-settings-section="聊天与消息"]{gap:0}
+.qj-preview .qj-settings-tabs[data-settings-section="聊天与消息"] button{flex:1 0 auto;padding-inline:var(--space-1)}

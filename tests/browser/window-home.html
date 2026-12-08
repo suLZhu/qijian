@@ -49,9 +49,26 @@ const swipe=(dx,dy=0,target=q('.qj-main'))=>{
 try{
  localStorage.clear()
  root.render(React.createElement(Demo))
- const hero=await until(()=>q('.qj-home-person.is-main'),'主页没有主窗')
- const side=q('.qj-home-person:not(.is-main)')
+ await until(()=>q('.qj-home-person.is-main'),'主页没有主窗')
  test(tab()==='home'&&all('.qj-nav-dot').length===4,'没有默认四屏主页')
+ const navMeasure=()=>{
+   const nav=q('.qj-bottom'), little=all('.qj-nav-dot')
+   const bounds=nav.getBoundingClientRect(),shell=q('.qj-preview').getBoundingClientRect()
+   const centers=little.map(dot=>{const r=dot.getBoundingClientRect();return [Math.round(r.x+r.width/2-bounds.x),Math.round(shell.bottom-r.y-r.height/2)]})
+   test(getComputedStyle(nav).position==='absolute'&&getComputedStyle(nav).backgroundColor==='rgba(0, 0, 0, 0)','底部四点不是透明悬浮')
+   test(getComputedStyle(little[0]).backdropFilter!=='none','磨砂被默认主题覆盖')
+   test(all('.qj-bottom button').every(b=>b.getBoundingClientRect().width>=32),'悬浮点触区太小')
+   test(parseFloat(getComputedStyle(q('.qj-main')).paddingBottom)>=bounds.height-1,'最后一行没有为悬浮点留出空间')
+   return JSON.stringify(centers)
+ }
+ const navReference=navMeasure()
+ for(const destination of ['circle','phone','settings','home']){
+   q('.qj-bottom [data-destination="'+destination+'"]').click()
+   await until(()=>tab()===destination,'无法切换根页面: '+destination)
+   test(navMeasure()===navReference,'四点间距或底部位置随页面变化: '+destination)
+ }
+ const hero=q('.qj-home-person.is-main'),side=q('.qj-home-person:not(.is-main)')
+
  test(hero.getBoundingClientRect().height>side.getBoundingClientRect().height&&side.getBoundingClientRect().right>hero.getBoundingClientRect().right,'主副窗没有错落')
  test(getComputedStyle(q('.qj-window-letter')).backgroundColor==='rgb(223, 218, 206)','信笺没有继承主题')
  const scene=q('.qj-window-scene')

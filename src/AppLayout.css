@@ -38,22 +38,42 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 .qj-row>span:not([aria-hidden]){grid-column:2;font-weight:600;font-size:var(--type-item);overflow-wrap:anywhere}
 .qj-row i{grid-column:3;display:grid;place-items:center;color:var(--text-secondary);font-style:normal}
 .qj-row:active{background:var(--bg-subtle)}
+/* One floating nav geometry for all four root surfaces. The scroll viewport
+   keeps its final row reachable even though the dots sit above the page. */
+.qj-preview[data-main-nav]{
+  --qj-nav-target:calc(var(--space-6) + var(--space-2));
+  --qj-nav-clearance:calc(var(--qj-nav-target) + var(--space-1) + var(--app-safe-bottom,0px));
+}
+.qj-preview[data-main-nav] > .qj-main{padding-block-end:var(--qj-nav-clearance)}
 .qj-bottom{
-  padding:0 var(--qj-pad-right) calc(var(--space-1) + var(--app-safe-bottom)) var(--qj-pad-left);
-  display:flex;justify-content:center;flex:none;
-  background:var(--qj-chrome-bg,var(--bg-surface));
+  position:absolute;inset:auto 0 0;z-index:4;
+  padding:0 var(--qj-pad-right) calc(var(--space-1) + var(--app-safe-bottom,0px)) var(--qj-pad-left);
+  display:flex;justify-content:center;pointer-events:none;
+  background:var(--transparent);
 }
 .qj-bottom button{
-  position:relative;display:grid;place-items:center;
-  inline-size:var(--ui-row-height);min-block-size:var(--ui-control-height);
+  position:relative;display:grid;place-items:center;pointer-events:auto;
+  inline-size:var(--qj-nav-target);block-size:var(--qj-nav-target);
   padding:0;border:0;background:var(--transparent);color:var(--text-secondary)
 }
 .qj-nav-dot{
   inline-size:var(--space-1);block-size:var(--space-1);
-  border-radius:var(--radius-pill);background:currentColor;
+  border-radius:var(--radius-pill);
+  background:color-mix(in srgb,currentColor 54%,var(--transparent));
+  -webkit-backdrop-filter:blur(var(--space-half));
+  backdrop-filter:blur(var(--space-half));
+  box-shadow:inset 0 var(--border-width) color-mix(in srgb,var(--bg-surface) 40%,var(--transparent));
 }
-.qj-bottom button[aria-current=page]{color:var(--accent-color)}
-.qj-bottom button[aria-current=page] .qj-nav-dot{inline-size:var(--space-3)}
+.qj-bottom button[aria-current=page]{color:var(--home-dot-active,var(--accent-color))}
+.qj-bottom button[aria-current=page] .qj-nav-dot{
+  inline-size:var(--space-3);
+  background:color-mix(in srgb,currentColor 86%,var(--transparent));
+}
+.qj-bottom button:focus-visible{
+  outline:var(--border-width) var(--border-style) var(--focus-ring);
+  outline-offset:calc(-1 * var(--border-width));
+  border-radius:var(--radius-control)
+}
 .qj-nav-label{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .qj-root-swipe {touch-action:pan-y pinch-zoom;overflow-x:hidden}
 .qj-root-swipe.qj-swiping{transform:translateX(var(--qj-swipe-offset,0px))}

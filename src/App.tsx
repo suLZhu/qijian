@@ -1091,7 +1091,7 @@ export default function App() {
     // 普通编辑仍走 700ms 防抖；一旦「未保存状态」滞留超过上限（典型是流式生成中
     // 每个 chunk 都重置计时器），改用 0 延迟强制落盘，保证长回复不会零次保存。
     const delay = now - firstDirtyAtRef.current >= CLOUD_FLUSH_MAX_MS ? 0 : 700
-    const timer = window.setTimeout(async () => {
+    const save = async () => {
       firstDirtyAtRef.current = 0
       const snapshot = getSnapshot()
       if (cloudSaveInFlight.current) {
@@ -1132,7 +1132,9 @@ export default function App() {
       } finally {
         cloudSaveInFlight.current = false
       }
-    }, delay)
+    }
+    if(delay===0){void save();return}
+    const timer=window.setTimeout(save,delay)
     return ()=>window.clearTimeout(timer)
   }, [cloudReady, authStatus, getSnapshot, messages, conversations, activeConversationIds, modelConfig, memory, memoryEntries, prompt, characters, userSettings, worldEntries, worldbook, mcpConnections, assistants, ackTick, timeZone, fallBackToLocal, modelProfiles, bindings, chatPool])
 
@@ -1948,18 +1950,40 @@ export default function App() {
         const contentCleanup=createStreamCleanup();const reasoningCleanup=createStreamCleanup()
         const reader=response.body.getReader();const decoder=new TextDecoder();let buffer='';let roundText='';let thinking='';const calls:Record<number,{id:string;type:string;function:{name:string;arguments:string}}>={}
         let toolPayloadChars=0
-      while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split(/\r?\n/);buffer=lines.pop()||'';for(const line of lines){if(!line.startsWith('data:'))continue;const data=line.slice(5).trim();if(!data||data==='[DONE]')continue;let chunk;try{chunk=JSON.parse(data)}catch{continue}if(chunk?.error)throw new Error(typeof chunk.error==='string'?chunk.error:chunk.error.message||'模型输出中断');try{if(mergeStreamUsageSnapshot(roundUsage,chunk.usage)){
+        try {
+          streamLines: while(true){
+            const {value,done}=await reader.read()
+            buffer+=done?decoder.decode()+'\n':decoder.decode(value,{stream:true})
+            const lines=buffer.split(/\r?\n/)
+            buffer=lines.pop()||''
+            for(const line of lines){
+              if(!line.startsWith('data:'))continue
+              const data=line.slice(5).trim()
+              if(!data)continue
+              // [DONE] ends the response, even when a proxy leaves its socket open.
+              if(data==='[DONE]'){if(!done)void reader.cancel().catch(()=>{});break streamLines}
+              let chunk;try{chunk=JSON.parse(data)}catch{continue}if(chunk?.error)throw new Error(typeof chunk.error==='string'?chunk.error:chunk.error.message||'模型输出中断');try{if(mergeStreamUsageSnapshot(roundUsage,chunk.usage)){
           if(turnTokens)mergeStreamUsageSnapshot(reportedRound,chunk.usage)
           if(!usageRounds.includes(roundUsage))usageRounds.push(roundUsage)
           usageTotals=summarizeUsageRounds(usageRounds)
           if(options.agent)reportLocalAgentUsage(options.agent.id,{...usageTotals,rounds:usageRounds.map(item=>({...item})),ledgerRunId:options.agent.id,model:roundUsage.model,at:new Date().toISOString()})
-        }const delta=chunk.choices?.[0]?.delta;const thinkPiece=(delta as any)?.reasoning_content ?? (delta as any)?.reasoning;if(typeof thinkPiece==='string'&&thinkPiece){if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:'streaming'}))}thinking+=reasoningCleanup.push(thinkPiece);queueStreamPaint(answer,thinking)}const piece=delta?.content;if(typeof piece==='string'&&piece){if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:'streaming'}))}const cleanPiece=contentCleanup.push(piece);roundText+=cleanPiece;answer+=cleanPiece;{const _now=Date.now();if(_now-lastStreamLog>2000){lastStreamLog=_now;genDebug('stream_receiving',{person:target,conversationId:sendConversationId,messageId:assistantMessageId,len:answer.length})}queueStreamPaint(answer,thinking)}}for(const call of (delta?.tool_calls||[])){const idx=call.index??0;calls[idx]??={id:'',type:'function',function:{name:'',arguments:''}};if(call.id)calls[idx].id+=call.id;if(call.type)calls[idx].type=call.type;if(call.function?.name)calls[idx].function.name+=call.function.name;if(call.function?.arguments)calls[idx].function.arguments+=call.function.arguments}}catch{}}}
+        }const delta=chunk.choices?.[0]?.delta;const thinkPiece=(delta as any)?.reasoning_content ?? (delta as any)?.reasoning;if(typeof thinkPiece==='string'&&thinkPiece){if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:'streaming'}))}thinking+=reasoningCleanup.push(thinkPiece);queueStreamPaint(answer,thinking)}const piece=delta?.content;if(typeof piece==='string'&&piece){if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:'streaming'}))}const cleanPiece=contentCleanup.push(piece);roundText+=cleanPiece;answer+=cleanPiece;{const _now=Date.now();if(_now-lastStreamLog>2000){lastStreamLog=_now;genDebug('stream_receiving',{person:target,conversationId:sendConversationId,messageId:assistantMessageId,len:answer.length})}queueStreamPaint(answer,thinking)}}for(const call of (delta?.tool_calls||[])){const idx=call.index??0;calls[idx]??={id:'',type:'function',function:{name:'',arguments:''}};if(call.id)calls[idx].id+=call.id;if(call.type)calls[idx].type=call.type;if(call.function?.name)calls[idx].function.name+=call.function.name;if(call.function?.arguments)calls[idx].function.arguments+=call.function.arguments}}catch{}
+            }
+            if(done)break
+          }
+        }catch(error){void reader.cancel().catch(()=>{});throw error}
         // 本轮流结束：冲刷清洗器缓冲，把暂缓的尾部补回；未闭合的抑制块由 flush 丢弃，
         // 绝不把半截系统注入写进聊天记录或下一轮工具请求。
         const contentTail=contentCleanup.flush()
-        if(contentTail){roundText+=contentTail;answer+=contentTail;updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:visibleReply(answer)}:m),sendConversationId)}
+        if(contentTail){roundText+=contentTail;answer+=contentTail}
         const reasoningTail=reasoningCleanup.flush()
-        if(reasoningTail){thinking+=reasoningTail;updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,reasoning:thinking}:m),sendConversationId)}
+        if(reasoningTail)thinking+=reasoningTail
+        // Suspended renderers can deliver the whole stream before their paint
+        // timeout runs. Finalize from the full buffers, including cleanup tails.
+        if(contentTail||reasoningTail||streamPaintTimer!==undefined){
+          latestStreamContent=answer;latestStreamReasoning=thinking
+          flushStreamPaint()
+        }
         // A completed request can still be counted if the gateway omits Token usage.
         if(!usageRounds.includes(roundUsage))usageRounds.push(roundUsage)
         const toolCalls=Object.keys(calls).map(k=>calls[Number(k)]).filter(c=>c.id&&c.function.name)
@@ -2250,7 +2274,10 @@ export default function App() {
       // Ordinary replies now use the same deduplicated native notification path as
       // proactive/task messages. The decision layer suppresses it only while the
       // exact conversation is visibly open; background/lock-screen/other-chat gets it.
-      if((answer||voiceSent||widgetSent||imageSent) && !options.agent){notifyAfterWrite({
+      if((answer||voiceSent||widgetSent||imageSent) && !options.agent){
+        // Do not defer the completed result behind the stream's save debounce.
+        firstDirtyAtRef.current=Date.now()-CLOUD_FLUSH_MAX_MS
+        notifyAfterWrite({
         kind:'message', person:target, messageId:assistantMessageId,
         conversationId:sendConversationId, text:privateTurn?'收到一条新消息':answer || (voiceSent?'语音消息':imageSent?'生成了一张图片':'发送了一个互动组件'), at:Date.now(),
       });genDebug('conversation_write_completed',{person:target,conversationId:sendConversationId,messageId:assistantMessageId})}
@@ -2763,7 +2790,7 @@ export default function App() {
     }
     const transcript=history.slice(-18).map(row=>({
       speaker:row.authorId===null?'用户':row.authorId===target?'你':row.authorName,
-      text:[row.text,row.stickerId?'［图片表情］':''].filter(Boolean).join(' ').slice(0,1800),
+      text:[row.text,row.stickerId?'［图片表情］':row.imageId?'［聊天图片］':''].filter(Boolean).join(' ').slice(0,1800),
     }))
     const response=await requestAuxiliaryModel(target,{stream:false,max_tokens:450,messages:[
       {role:'system',content:'你是三人群聊里的'+member.name+'。'+(style?'表达参考：'+style+'。':'')+

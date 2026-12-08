@@ -111,6 +111,10 @@
   border:var(--border-width) var(--border-style) var(--border-color);background:var(--bg-surface);
   color:var(--text-primary);white-space:pre-wrap;overflow-wrap:anywhere
 }
+.qj-circle-chat-image{
+  display:block;inline-size:auto;block-size:auto;max-inline-size:min(100%,14rem);
+  max-block-size:14rem;object-fit:contain;border-radius:var(--radius-control);margin-block-start:var(--space-1)
+}
 .qj-circle-message.is-mine p{background:var(--bubble-user,var(--bg-subtle));border-color:var(--transparent)}
 .qj-circle-typing{color:var(--text-secondary);font-size:var(--type-meta)}
 .qj-circle-compose{position:relative;flex:none}

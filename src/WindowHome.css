@@ -22,8 +22,7 @@ body.base-ui .qj-preview-home {
   --window-dot:var(--home-dot-active,var(--accent-color));
   --window-shadow:var(--home-window-shadow,0 var(--space-2) var(--space-4) rgba(98,79,55,.12));
 }
-.qj-preview-home .qj-home-topbar,
-.qj-preview-home .qj-bottom {
+.qj-preview-home .qj-home-topbar {
   background:var(--transparent);
   border:0;
 }
@@ -43,12 +42,6 @@ body.base-ui .qj-preview-home {
   color:var(--window-muted);
   font-size:var(--type-caption);
   line-height:var(--ui-copy-line);
-}
-.qj-preview-home .qj-bottom button {inline-size:calc(var(--space-4) + var(--space-1))}
-.qj-preview-home .qj-nav-dot,
-.qj-preview-home .qj-bottom button[aria-current=page] .qj-nav-dot {inline-size:var(--space-1);background:var(--window-frame)}
-.qj-preview-home .qj-bottom button[aria-current=page] .qj-nav-dot {
-  background:var(--window-dot,var(--home-dot-active,color-mix(in srgb,var(--text-primary) 60%,var(--window-paper))));
 }
 .qj-home {
   --view-sky:var(--home-scene-sky,color-mix(in srgb,var(--phase-sky) 34%,var(--accent-color)));
@@ -259,7 +252,7 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
   --stamp-clay:var(--home-stamp-clay,color-mix(in srgb,var(--stamp-honey) 67%,var(--window-ink)));
   --stamp-sepia:var(--home-stamp-sepia,color-mix(in srgb,var(--window-ink) 79%,var(--stamp-honey)));
   --stamp-petal:var(--home-stamp-petal,color-mix(in srgb,var(--stamp-honey) 21%,var(--bg-surface)));
-  position:relative;isolation:isolate;display:grid;grid-template-rows:minmax(0,1fr) auto;
+  position:relative;isolation:isolate;display:grid;grid-template-rows:minmax(0,1fr) auto;row-gap:var(--space-half);
   flex:0 0 var(--stamp-width);inline-size:var(--stamp-width);block-size:var(--stamp-side);
   padding:var(--space-1) var(--space-1);border:0;background:var(--transparent);box-shadow:none;
   color:var(--home-stamp-ink,var(--window-muted));font-size:var(--type-meta);line-height:1;font-variant-numeric:tabular-nums;
@@ -272,7 +265,7 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
   mask:url('./assets/stamp-paper.svg') center/100% 100% no-repeat;
 }
 .qj-window-stamp>*{pointer-events:none}
-.qj-window-stamp-art {display:grid;min-block-size:0;place-items:center}
+.qj-window-stamp-art {display:grid;min-block-size:0;min-inline-size:0;place-items:center;overflow:hidden}
 .qj-window-stamp-print {display:block;inline-size:100%;block-size:100%;max-inline-size:var(--stamp-width);overflow:visible}
 .qj-window-stamp-date {grid-row:2;justify-self:end;white-space:nowrap}
 .qj-window-stamp:is([data-date-corner="top-start"],[data-date-corner="top-end"]){grid-template-rows:auto minmax(0,1fr)}

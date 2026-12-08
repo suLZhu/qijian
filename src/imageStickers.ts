@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react'
+import {readChatImage} from './chatAttachment'
 
 export const IMAGE_STICKERS_KEY='ai-home.imageStickers'
 export const STICKER_LIMIT=30
@@ -28,8 +29,9 @@ export function useImageStickers(){
   },[])
   return images
 }
-export function removeImageSticker(value:string){
-  writeStored(readStored().filter(row=>row!==value))
+export function removeImageStickers(values:readonly string[]){
+  const targets=new Set(values)
+  if(targets.size)writeStored(readStored().filter(row=>!targets.has(row)))
 }
 export function stickerAttachment(url:string){
   if(!isImageSticker(url))throw Error('图片表情不可用，请重新上传。')
@@ -39,24 +41,15 @@ export function stickerAttachment(url:string){
   return {name:'图片表情',type,size:Math.floor(base64.length*3/4)-(base64.endsWith('==')?2:base64.endsWith('=')?1:0),
     dataUrl:url,preview:url,base64}
 }
-function readFile(file:File):Promise<string>{
-  return new Promise((resolve,reject)=>{
-    const reader=new FileReader()
-    reader.onerror=()=>reject(Error('读取图片失败'))
-    reader.onload=()=>resolve(String(reader.result))
-    reader.readAsDataURL(file)
-  })
-}
 async function prepareSticker(file:File):Promise<string>{
-  if(!/^image\/(?:png|jpeg|webp|gif)$/i.test(file.type)||!file.size||file.size>12*1024*1024)throw Error('请选择 12 MB 以内的 PNG、JPEG、WebP 或 GIF')
-  const source=await readFile(file)
+  const {type,animated,dataUrl:source}=await readChatImage(file)
+  if(!/^image\/(?:png|jpeg|webp|gif)$/i.test(type))throw Error('请选择 PNG、JPEG、WebP 或 GIF')
   const image=new Image()
   image.src=source
   try{await image.decode()}catch{throw Error('图片格式无效')}
-  if(file.type==='image/gif'||file.type==='image/webp'){
-    // Preserve small animated assets instead of flattening them to one frame.
+  if(animated){
     if(isImageSticker(source)&&file.size<=96*1024)return source
-    if(file.type==='image/gif')throw Error('GIF 表情须小于 96 KB，才能保留动画')
+    throw Error('动图表情须不超过 96 KB，才能保留动画；更大的动图可以直接在聊天中发送')
   }
   const scale=Math.min(1,160/Math.max(image.naturalWidth,image.naturalHeight,1))
   const canvas=document.createElement('canvas')

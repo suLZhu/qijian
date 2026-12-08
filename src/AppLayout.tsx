@@ -17,12 +17,13 @@ import { MessageReasoning } from './MessageReasoning'
 import { TokenUsageHistory,TokenUsageList } from './TokenUsageHistory'
 import { collectTokenUsage,RECENT_TOKEN_LIMIT,type TokenMessage } from './tokenUsageHistory'
 import { ChatDisplaySettings, useChatDisplay } from './ChatDisplay'
+import {StickerManager} from './StickerManager'
 import { formatMessageTime, saveChatDisplay } from './chatDisplayPrefs.mjs'
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties, type ComponentType } from 'react'
 import { apiFetch, assetUrl } from './apiBase.mjs'
 import { RichText } from './RichText'
 import { cleanupMessageText } from './messageCleanup.mjs'
-import { readChatAttachment } from './chatAttachment'
+import { persistChatMedia, readChatAttachment } from './chatAttachment'
 import { LEGACY_ASSISTANTS, migrateLocalStorage } from './assistantIdentity'
 import './uiTokens.css'
 import './AppLayout.css'
@@ -42,7 +43,7 @@ import { IconSmartphone, IconPalette, IconChat, IconDatabase, IconLedger, IconMe
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
 import type {MemorySpaceTab} from './MemorySpace'
 import { EmojiPicker } from './EmojiPicker'
-import {isImageSticker,stickerAttachment} from './imageStickers'
+import {stickerAttachment} from './imageStickers'
 import { PhoneCallOverlay, PhoneCallPage } from './PhoneCalls'
 import { usePhoneCalls } from './usePhoneCalls'
 import { VoiceMessage } from './VoiceMessage'
@@ -383,6 +384,16 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const imagePicker=useRef<HTMLInputElement>(null)
   const filePicker=useRef<HTMLInputElement>(null)
   const cameraPicker=useRef<HTMLInputElement>(null)
+  async function addSticker(url:string){
+    if(readingFiles||attachments.length>=8)return
+    setReadingFiles(true);setAttachmentError(null);setEmojiOpen(false)
+    try{
+      const {base64:_,...sticker}=stickerAttachment(url)
+      const saved=await persistChatMedia(sticker)
+      if(visibleChatScope.current===scope)setAttachments(old=>[...old,saved].slice(0,8))
+    }catch(error){setAttachmentError({scope,message:error instanceof Error?error.message:'表情保存失败'})}
+    finally{setReadingFiles(false)}
+  }
   async function addFiles(list:FileList|null){
     if(!list)return
     setReadingFiles(true);setAttachmentError(null)
@@ -506,6 +517,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setSubsection('听觉')
   }
   const rootIndex=rootPages.findIndex(([route])=>route===view)
+  const showMainNav=(rootIndex>=0&&!phoneApp&&!(view==='phone'&&phoneReturn.current==='chat'))||view==='theme'||view==='profile'
   const rootSwipe=rootIndex>=0&&!section&&!phoneApp&&!phoneCalls.active
   const entryDirection=useRef<0|-1|1>(0)
   useShellSwipe(mainRef,rootSwipe,delta=>{
@@ -600,7 +612,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     '--assistant-wallpaper': props.chatBackgroundUrl ? `url(${assetUrl(props.chatBackgroundUrl)})` : undefined,
   } as CSSProperties
   const assistantIconScope=view==='chat'||view==='phone'||view==='phone-call'||view==='phone-mood'||view==='album'||view==='memory-space'||view==='profile'
-  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={flower} data-relief-position={settingsDetail?settingsReliefPlacement(section,currentSettingsTab,section==='供应商与订阅'?props.vendorPageTitle:undefined):undefined} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} style={props.appearanceStyle}>
+  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={flower} data-relief-position={settingsDetail?settingsReliefPlacement(section,currentSettingsTab,section==='供应商与订阅'?props.vendorPageTitle:undefined):undefined} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-main-nav={showMainNav||undefined} style={props.appearanceStyle}>
     {view!=='circle-chat'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':'')} style={view==='chat'?activeChatStyle:undefined}>
       {view!=='home'&&<button type="button" className="qj-icon" aria-label="返回" onClick={handleBack}><IconBack size={18}/></button>}
       {view==='chat'
@@ -705,7 +717,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         </div>:null:hasVoice?<div className={'qj-ai-bubble qj-user-voice-bubble'+(voiceOnly?' qj-voice-only':'')}>
           {m.content&&<p className="qj-user-voice-text">{m.content}</p>}<div className="qj-bubble-voices">{voiceBars}</div>
         </div>:m.content?<p>{m.content}</p>:null}{files.map((a,j)=><div key={j} className="qj-message-attachment">{a.type==='application/x-qijian-widget'?<ChatWidget person={person} id={a.widgetId||a.assetId||''} onEvent={props.onPhoneWidgetEvent} expanded={sharedWidget?.person===person&&sharedWidget.id===(a.widgetId||a.assetId)}/>:photos.includes(j)?<img src={assetUrl(a.preview||a.dataUrl||'/api/attachments/'+encodeURIComponent(a.assetId||''))} alt={a.name}
-          className={a.name==='图片表情'&&isImageSticker(a.dataUrl||a.preview)?'qj-chat-sticker':undefined} data-chat-photo={j} draggable={false} tabIndex={!selecting?0:undefined} onKeyDown={e=>{
+          className={a.name==='图片表情'?'qj-chat-sticker':undefined} data-chat-photo={j} draggable={false} tabIndex={!selecting?0:undefined} onKeyDown={e=>{
             if(!selecting&&(e.key==='ContextMenu'||e.key==='F10'&&e.shiftKey||e.key==='Enter')){e.preventDefault();openMessageAction(e.currentTarget)}
           }}/>:<span>{a.name}</span>}</div>)}
         {m.role==='assistant'&&m.historyVisionNotice&&<small className="qj-history-vision-notice" role="status">{m.historyVisionNotice}</small>}
@@ -792,6 +804,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
                 })))} assistantName={displayName}/>
               if(assistantSettingTabs.has(tab)) return <div key={tab+settingsPerson}>{props.renderSettings?.(tab,settingsPerson)}</div>
               if(tab==='聊天展示') return <ChatDisplaySettings compact/>
+              if(tab==='表情包管理') return <StickerManager/>
               if(tab==='工具调用') return <SettingsTools/>
               return props.renderSettings?.(tab,person)
             }}/>}
@@ -833,7 +846,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       onTranscribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}
       onUse={text=>{props.onDraftChange?.([draft,text].filter(Boolean).join('\n'));setVoiceScope(null);requestAnimationFrame(()=>composeRef.current?.focus())}}/>}
     {view==='chat'&&readingThisHistory&&<div className="qj-latest-row assistant-theme-scope" style={activeChatStyle}><button data-icon-action="" type="button" className="qj-action" aria-label="回到最新" title="回到最新" onClick={jumpToLatest}><IconArrowBottom size={16}/></button></div>}
-    {view==='chat'&&emojiOpen&&selection?.scope!==scope&&voiceScope!==scope&&<div ref={emojiTray} className="qj-tool-tray qj-emoji-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="选择表情"><EmojiPicker onClose={()=>setEmojiOpen(false)} onEmoji={emoji=>{const field=composeRef.current,start=field?.selectionStart??draft.length,end=field?.selectionEnd??start;props.onDraftChange?.(draft.slice(0,start)+emoji+draft.slice(end));requestAnimationFrame(()=>{field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>{const {base64:_,...sticker}=stickerAttachment(url);setAttachments(old=>[...old,sticker].slice(0,8));setEmojiOpen(false)}}/></div>}
+    {view==='chat'&&emojiOpen&&selection?.scope!==scope&&voiceScope!==scope&&<div ref={emojiTray} className="qj-tool-tray qj-emoji-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="选择表情"><EmojiPicker onClose={()=>setEmojiOpen(false)} onEmoji={emoji=>{const field=composeRef.current,start=field?.selectionStart??draft.length,end=field?.selectionEnd??start;props.onDraftChange?.(draft.slice(0,start)+emoji+draft.slice(end));requestAnimationFrame(()=>{field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>void addSticker(url)}/></div>}
     {view === 'chat' && selection?.scope!==scope && voiceScope!==scope && <div className="qj-composer assistant-theme-scope" style={activeChatStyle}><div className="qj-compose-box">
       <ExpandableTextarea key={scope} textareaRef={composeRef} className="qj-compose-input" value={draft} onChange={e=>props.onDraftChange?.(e.target.value)} {...ime.fieldEvents} onKeyDown={e=>{if(ime.enterSends(e)){e.preventDefault();void submit()}}} placeholder="输入消息…" rows={1} aria-label="输入消息"/>
       <div className="qj-compose-actions">
@@ -845,7 +858,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         {props.sending&&!draft.trim()&&!attachments.length&&!ime.active?<button type="button" className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>:<button type="button" className="qj-send" aria-label="发送" disabled={(!draft.trim()&&!attachments.length&&!ime.active)||readingFiles} onPointerDown={ime.preserveFocus} onClick={()=>void submit()}><IconSend size={17}/></button>}
       </div></div></div>}
     {view === 'chat' && speechStatus && <div className="qj-chat-speech-status assistant-theme-scope" style={activeChatStyle} role="status">{speechStatus}{speechPlayer.current&&<button type="button" onClick={()=>{stopSpeech();setSpeechStatus('')}}>停止播放</button>}</div>}
-    {(rootIndex>=0&&!phoneApp&&!(view==='phone'&&phoneReturn.current==='chat')||view==='theme'||view==='profile')&&
+    {showMainNav&&
       <nav className="qj-bottom" aria-label="主要导航">
         {rootPages.map(([destination,label])=><button key={destination} data-destination={destination} type="button" aria-label={label} title={label}
           aria-current={view===destination||view==='theme'&&destination==='settings'?'page':undefined}

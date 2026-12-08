@@ -1,31 +1,63 @@
 import { apiFetch } from './apiBase.mjs'
+import { localHandle } from './localBackend.mjs'
 import { extractDocumentText, MAX_DOCUMENT_BYTES } from './documentText'
+import { dataUrlFromBlob } from './visionAttachments.mjs'
 
-export async function readChatAttachment(file: File, signal?: AbortSignal) {
+type ChatBinary = {name:string;type:string;size:number;dataUrl:string}
+const imageType=/^image\/(?:jpeg|png|webp|gif|avif)$/i
+
+async function sniffChatMedia(file:File,signal?:AbortSignal){
   signal?.throwIfAborted()
-  if (file.size > MAX_DOCUMENT_BYTES) throw new Error('单个文件不能超过 12 MB')
-  const metadata = { name: file.name, type: file.type.split(';')[0] || 'application/octet-stream', size: file.size }
-  if (!file.type.startsWith('image/') && !file.type.startsWith('audio/')) {
-    return { ...metadata, textContent: (await extractDocumentText(file)).text }
+  if(file.size>MAX_DOCUMENT_BYTES)throw Error('单个文件不能超过 12 MB')
+  const bytes=new Uint8Array(await file.slice(0,21).arrayBuffer())
+  signal?.throwIfAborted()
+  const header=String.fromCharCode(...bytes)
+  const gif=/^GIF8[79]a/.test(header)
+  const webp=header.startsWith('RIFF')&&header.slice(8,12)==='WEBP'
+  const browserType=file.type.split(';')[0].toLowerCase()
+  // Android document providers can return a generic/incorrect type. Trust the
+  // bytes for these formats, without letting an extension disguise a non-image.
+  const type=gif?'image/gif':webp?'image/webp':browserType||'application/octet-stream'
+  if(!gif&&(type==='image/gif'||(!browserType||browserType==='application/octet-stream')&&/\.gif$/i.test(file.name)))throw Error('GIF 文件无效')
+  const animated=gif||(webp&&header.slice(12,16)==='VP8X'&&(bytes[20]&2)!==0)
+  return {name:file.name,type,size:file.size,animated}
+}
+
+async function encodedMedia(file:File,metadata:{type:string},signal?:AbortSignal){
+  return dataUrlFromBlob(file.type===metadata.type?file:file.slice(0,file.size,metadata.type),signal)
+}
+
+export async function readChatImage(file:File,signal?:AbortSignal){
+  const {name,type,size,animated}=await sniffChatMedia(file,signal)
+  if(!size||!imageType.test(type))throw Error('请选择 12 MB 以内的 JPEG、PNG、GIF、WebP 或 AVIF')
+  return {name,type,size,animated,dataUrl:await encodedMedia(file,{type},signal)}
+}
+
+export async function persistChatMedia({name,type,size,dataUrl}:ChatBinary,{localOnly=false,signal}:{
+  localOnly?:boolean;signal?:AbortSignal
+}={}){
+  signal?.throwIfAborted()
+  const init={method:'POST',credentials:'include' as const,signal,headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({name,mime:type,data:dataUrl.slice(dataUrl.indexOf(',')+1)})}
+  const response=localOnly?await localHandle('/api/attachments',init):await apiFetch('/api/attachments',init)
+  const saved=response?.ok?await response.json():null
+  if(!saved||typeof saved.id!=='string'||typeof saved.url!=='string')throw Error('附件保存失败，请重试')
+  return {name,type,size,dataUrl,preview:saved.url,assetId:saved.id}
+}
+
+export async function readChatAttachment(file:File,signal?:AbortSignal){
+  const {name,type,size,animated}=await sniffChatMedia(file,signal)
+  const metadata={name,type,size}
+  if(!type.startsWith('image/')&&!type.startsWith('audio/')){
+    return {...metadata,textContent:(await extractDocumentText(file)).text}
   }
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(new Error('附件读取失败'))
-    reader.readAsDataURL(file)
-  })
-  signal?.throwIfAborted()
-  try {
-    const response = await apiFetch('/api/attachments', {
-      method: 'POST', credentials: 'include', signal, headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: file.name, mime: metadata.type, data: dataUrl.slice(dataUrl.indexOf(',') + 1) }),
-    })
-    if (response.ok) {
-      const saved = await response.json()
-      if (saved.id && saved.url) return { ...metadata, dataUrl, preview: String(saved.url), assetId: String(saved.id) }
-    }
-  } catch { /* Images can remain in the current draft. */ }
-  signal?.throwIfAborted()
-  if (file.type.startsWith('audio/')) throw new Error('语音保存失败，请重试')
-  return { ...metadata, dataUrl, preview: URL.createObjectURL(file) }
+  const dataUrl=await encodedMedia(file,metadata,signal)
+  try{return await persistChatMedia({...metadata,dataUrl},{signal})}
+  catch{
+    signal?.throwIfAborted()
+    if(type.startsWith('audio/'))throw Error('语音保存失败，请重试')
+    // A temporary blob URL would play now but lose the animation on reopening.
+    if(animated)throw Error('动图未保存，请重试')
+    return {...metadata,dataUrl,preview:URL.createObjectURL(file)}
+  }
 }

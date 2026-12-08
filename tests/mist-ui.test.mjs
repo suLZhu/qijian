@@ -281,7 +281,7 @@ test('自主生活和合并后的工作流均接入真实组件', () => {
   const layout = read('src/AppLayout.tsx')
   const sections = read('src/layout/sections.ts')
   assert.match(sections, /'工作流':\['工作流','自主生活'\]/)
-  assert.match(sections, /'聊天与消息':\['聊天展示','信息注入','工具调用'\]/)
+  assert.match(sections, /'聊天与消息':\['聊天展示','信息注入','表情包管理','工具调用'\]/)
   assert.doesNotMatch(sections, /\['自主与工具'/)
   assert.doesNotMatch(sections, /\['主动任务'|\['工具与扩展'/)
   assert.match(layout, /tab==='工具调用'\) return <SettingsTools\/>/)

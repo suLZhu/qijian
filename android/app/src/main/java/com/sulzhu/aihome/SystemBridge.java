@@ -64,6 +64,11 @@ final class SystemBridge {
     private String pendingUpdateUrl;
     private Dialog activeUpdateDialog;
     private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicBoolean> pendingModelRequests = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final int MODEL_BUFFER_CHARS = 24 * 1024 * 1024;
+    private static final long MODEL_BUFFER_RETENTION_MS = 10 * 60 * 1000L;
+    private final android.os.Handler modelBufferExpiry = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static final String MODEL_BUFFER_ERROR = "{\"type\":\"error\",\"message\":\"后台模型响应缓存已满，请保持应用在前台重试\"}";
+    private final java.util.concurrent.ConcurrentHashMap<String, ModelStreamBuffer> modelEvents = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.concurrent.ConcurrentHashMap<String, java.net.HttpURLConnection> streams = new java.util.concurrent.ConcurrentHashMap<>();
 
     SystemBridge(MainActivity activity) { this.activity = activity; }
@@ -142,6 +147,8 @@ final class SystemBridge {
         // Publish a cancellation flag before starting the worker, including while resolving the proxy.
         java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
         pendingModelRequests.put(id, cancelled);
+        ModelStreamBuffer mailbox = new ModelStreamBuffer(MODEL_BUFFER_CHARS);
+        modelEvents.put(id, mailbox);
         new Thread(() -> {
             java.net.HttpURLConnection conn = null;
             try {
@@ -180,7 +187,7 @@ final class SystemBridge {
                     if (in != null) {
                         byte[] buf = new byte[8192];
                         int n;
-                        while (!cancelled.get() && (n = in.read(buf)) != -1) {
+                        while (!cancelled.get() && !mailbox.isTerminal() && (n = in.read(buf)) != -1) {
                             String bytes = android.util.Base64.encodeToString(buf, 0, n, android.util.Base64.NO_WRAP);
                             emitHttpStream(id, new JSONObject().put("type", "chunk").put("bytes", bytes));
                         }
@@ -197,6 +204,11 @@ final class SystemBridge {
                 streams.remove(id);
                 pendingModelRequests.remove(id);
                 if (conn != null) conn.disconnect();
+                // A renderer can navigate/reload and abandon a mailbox without
+                // ever calling cancel. Do not retain its response indefinitely.
+                if (modelEvents.get(id) == mailbox) {
+                    modelBufferExpiry.postDelayed(() -> modelEvents.remove(id, mailbox), MODEL_BUFFER_RETENTION_MS);
+                }
             }
         }, "aihome-model-http").start();
     }
@@ -204,6 +216,7 @@ final class SystemBridge {
     @JavascriptInterface
     public void httpStreamCancel(String id) {
         try {
+            modelEvents.remove(id);
             java.util.concurrent.atomic.AtomicBoolean cancelled = pendingModelRequests.get(id);
             if (cancelled != null) cancelled.set(true);
             java.net.HttpURLConnection conn = streams.remove(id);
@@ -211,11 +224,31 @@ final class SystemBridge {
         } catch (Exception ignored) { }
     }
 
+    @JavascriptInterface
+    public String takeModelStreamEvents(String id) {
+        ModelStreamBuffer mailbox = modelEvents.get(id);
+        if (mailbox == null) {
+            return "[{\"type\":\"error\",\"message\":\"模型响应已不可用，请重新生成\"}]";
+        }
+        JSONArray batch = new JSONArray();
+        for (String event : mailbox.drain(192 * 1024)) batch.put(event);
+        if (mailbox.isFinished()) modelEvents.remove(id, mailbox);
+        else if (mailbox.hasPending()) notifyModelEvents(id);
+        return batch.toString();
+    }
+
+    private void notifyModelEvents(String id) {
+        activity.evalJs("window.__aihomeModelStreamReady&&window.__aihomeModelStreamReady("
+            + JSONObject.quote(id) + ")");
+    }
+
     private void emitHttpStream(String id, JSONObject payload) {
-        try {
-            activity.evalJs("window.__aihomeHttpStream&&window.__aihomeHttpStream("
-                + JSONObject.quote(id) + "," + JSONObject.quote(payload.toString()) + ")");
-        } catch (Exception ignored) { }
+        ModelStreamBuffer mailbox = modelEvents.get(id);
+        if (mailbox == null) return;
+        String type = payload.optString("type");
+        if (mailbox.offer(payload.toString(), "done".equals(type) || "error".equals(type), MODEL_BUFFER_ERROR)) {
+            notifyModelEvents(id);
+        }
     }
 
     /** 兜底内置浏览器：只接受 http/https，交给 WebViewActivity。 */

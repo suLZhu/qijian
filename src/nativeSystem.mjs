@@ -68,6 +68,7 @@ async function fetchThroughBridge(policy, url, { method = 'GET', headers, body, 
   const id = 'model-' + Date.now() + '-' + Math.random().toString(36).slice(2)
   return new Promise((resolve, reject) => {
     let controller
+    let headersReceived = false
     const cleanup = () => {
       streamCallbacks.delete(id)
       clearTimeout(timer)
@@ -83,12 +84,18 @@ async function fetchThroughBridge(policy, url, { method = 'GET', headers, body, 
       reject(error)
     }
     const abort = () => fail(signal.reason || new DOMException('请求已取消', 'AbortError'))
-    const timer = setTimeout(() => fail(new Error('等待模型接口响应超时')), Math.max(1000, Math.min(300000, Number(timeoutMs) || 30000)))
+    const timer = setTimeout(() => {
+      // A throttled WebView timer can run before the native resume wakeup.
+      // Check the mailbox first so an already-received response isn't cancelled.
+      drainModelStream(id)
+      if (!headersReceived && streamCallbacks.has(id)) fail(new Error('等待模型接口响应超时'))
+    }, Math.max(1000, Math.min(300000, Number(timeoutMs) || 30000)))
     const stream = new ReadableStream({ start(c) { controller = c }, cancel: stop })
     signal?.addEventListener('abort', abort, { once: true })
     streamCallbacks.set(id, event => {
       try {
         if (event.type === 'start') {
+          headersReceived = true
           const status = Number(event.status)
           const noBody = [204, 205, 304].includes(status)
           resolve(new Response(noBody ? null : stream, { status, headers: event.headers }))
@@ -259,6 +266,27 @@ function emit(type, payload) {
   if (type === 'open' && !handled && payload) unhandledOpen = payload
 }
 
+// Older Android builds push raw events directly; newer ones expose a mailbox.
+// If a wakeup is ignored while the renderer is suspended, pull the same request
+// on resume. Pulling consumes its ordered data exactly once, never resubmits it.
+function drainModelStream(id) {
+  const key = String(id || '')
+  const b = bridge()
+  if (!streamCallbacks.has(key) || typeof b?.takeModelStreamEvents !== 'function') return
+  try {
+    const batch = parse(b.takeModelStreamEvents(key))
+    if (!Array.isArray(batch)) return
+    for (const value of batch) {
+      const event = parse(value)
+      if (event) streamCallbacks.get(key)?.(event)
+    }
+  } catch { /* The stream can complete or be cancelled while resuming. */ }
+}
+
+function resumeModelStreams() {
+  for (const id of streamCallbacks.keys()) drainModelStream(id)
+}
+
 function install() {
   if (installed) return
   installed = true
@@ -269,9 +297,14 @@ function install() {
       const callback = streamCallbacks.get(String(id || ''))
       if (callback) callback(parse(payload) || payload)
     }
+    globalThis.__aihomeModelStreamReady = drainModelStream
+    globalThis.document?.addEventListener('visibilitychange', () => {
+      if (!globalThis.document.hidden) resumeModelStreams()
+    })
     // 部分 ROM 从通知回前台不派发 visibilitychange：onResume 由原生补调一次，
     // 这里主动取走冷启动 / 热启动期间攒下的通知点击，只路由一次。
     globalThis.__aihomeSystemResume = () => {
+      resumeModelStreams()
       const pending = consumePendingOpen()
       if (pending) emit('open', pending)
     }

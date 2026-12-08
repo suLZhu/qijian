@@ -1,0 +1,111 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {importImageStickers} from '/src/imageStickers.ts'
+import {warmupLocalAttachments} from '/src/localBackend.mjs'
+const q=s=>document.querySelector(s),wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+const assert=(value,why)=>{if(!value)throw Error(why)}
+async function until(test,why){for(let i=0;i<180;i++){const v=test();if(v)return v;await wait(22)}throw Error(why)}
+async function click(selector,why){(await until(()=>q(selector),why||selector)).click()}
+const byText=(selector,value)=>[...document.querySelectorAll(selector)].find(n=>n.textContent.trim()===value)
+const owner='assistant-yanweixi',conversation='gif-chat-test'
+const endpoint=location.origin+'/gif-chat-model/v1'
+const svgHost=window.fetch
+const gif='R0lGODlhCAAIAIEAAOUEGwAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQALQAAACwAAAAACAAIAAAIDwABCBxIsKDBgwgTKkwYEAAh+QQBLQABACwAAAAACAAIAIEeXOcAAAAAAAAAAAAIDwABCBxIsKDBgwgTKkwYEAA7'
+const bytes=Uint8Array.from(atob(gif),c=>c.charCodeAt(0))
+const file=new File([bytes],'红蓝动图.gif',{type:'application/octet-stream'})
+const requests=[]
+window.fetch=async (url,init={})=>{
+  if(!String(url).startsWith(endpoint+'/'))return svgHost(url,init)
+  const body=JSON.parse(init.body)
+  if(!body.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+  requests.push(body.messages)
+  return new Response('data: '+JSON.stringify({choices:[{delta:{content:'收到动图 '+requests.length}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+}
+async function select(input){
+  const dt=new DataTransfer();dt.items.add(file)
+  input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}))
+}
+async function sticker(){
+  await click('button[aria-label="表情"]')
+  ;(await until(()=>byText('.emoji-picker-tabs button','自定义'),'没有自定义表情')).click()
+  await click('.emoji-picker .emoji-stickers button')
+}
+async function verifyAnimation(selector,total){
+  const elements=await until(()=>{
+    const matches=[...document.querySelectorAll(selector)]
+    return matches.length===total&&matches.every(i=>i.naturalWidth===8)?matches:null
+  },'动图没有完整显示：'+selector)
+  for(const image of elements){
+    const blob=await (await fetch(image.src)).blob()
+    const buffer=await blob.arrayBuffer()
+    assert(blob.type==='image/gif'&&btoa(String.fromCharCode(...new Uint8Array(buffer)))===gif,'原 GIF 字节、格式或动画帧被改变')
+    if(globalThis.ImageDecoder&&await ImageDecoder.isTypeSupported('image/gif')){
+      const decoder=new ImageDecoder({data:buffer,type:'image/gif'})
+      await decoder.tracks.ready
+      assert(decoder.tracks.selectedTrack?.frameCount===2,'浏览器不能解码两帧动画')
+      const [first,second]=await Promise.all([decoder.decode({frameIndex:0}),decoder.decode({frameIndex:1})])
+      assert(first.complete&&second.complete,'动图帧不完整')
+      first.image.close();second.image.close();decoder.close()
+    }
+  }
+}
+const root=createRoot(q('#app'))
+try{
+  const checkpoint=sessionStorage.getItem('gif-chat-test-phase')
+  if(!checkpoint){
+    const now=new Date().toISOString()
+    const seed={
+      vendors:[{id:'gif-test',name:'测试供应商',endpoint,apiProtocol:'openai',keys:[{id:'k',value:'fixture-only'}],models:[{id:'mock',selected:true}]}],
+      modelProfiles:[{id:'gif-test-profile',name:'测试模型',vendorId:'gif-test',model:'mock',endpoint}],
+      defaultModel:'gif-test-profile',chatDisplay:{toolsEnabled:false,timeEnabled:false},
+      activeConversationIds:{[owner]:conversation},conversations:{[owner]:[{id:conversation,title:'验收动图',updatedAt:now,messages:[]}]},
+    }
+    for(const [key,value] of Object.entries(seed))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+    assert((await importImageStickers([file])).added===1,'通用 MIME 的 GIF 未能加入表情库')
+  }
+  await warmupLocalAttachments()
+  root.render(React.createElement(App))
+  await click('.qj-home-chat-entry')
+  const privateImages='.qj-message-attachment img[data-chat-photo]'
+  if(!checkpoint){
+    await click('button[aria-label="聊天工具"]')
+    ;(await until(()=>byText('.qj-attachment-actions button','图片'),'私聊缺图片入口')).click()
+    ;(await until(()=>byText('button','相册'),'私聊缺相册入口')).click()
+    await select(q('input[type="file"][accept="image/*"]:not([capture])'))
+    await click('button[aria-label="发送"]:not(:disabled)')
+    await until(()=>q('.qj-chat')?.textContent.includes('收到动图 1'),'私聊图未完成发送')
+    assert(requests[0]?.some(row=>Array.isArray(row.content)&&row.content.some(p=>p.image_url?.url.startsWith('data:image/png;base64,'))),'模型没有收到兼容静态预览帧')
+    await sticker()
+    await click('button[aria-label="发送"]:not(:disabled)')
+    await until(()=>q('.qj-chat')?.textContent.includes('收到动图 2'),'私聊动态表情未完成发送')
+  }
+  await verifyAnimation(privateImages,2)
+  assert(q(privateImages+'.qj-chat-sticker'),'私聊动态表情显示尺寸没有保留')
+  await click('.qj-topbar button[aria-label="返回"]');await click('[data-destination="circle"]');await click('.qj-circle-group')
+  if(!checkpoint){
+    await click('button[aria-label="回复模式"]')
+    ;(await until(()=>[...document.querySelectorAll('.qj-circle-mode')].find(n=>n.textContent.includes('仅 @点名')),'没有仅点名的回复模式')).click()
+    await click('button[aria-label="添加图片或动图"]')
+    await select(q('input[aria-label="选择群聊图片"]'))
+    await click('button[aria-label="发送群聊消息"]:not(:disabled)')
+    await verifyAnimation('.qj-circle-message img.qj-circle-chat-image',1)
+    await sticker()
+    await click('button[aria-label="发送群聊消息"]:not(:disabled)')
+  }
+  await verifyAnimation('.qj-circle-message img.qj-chat-sticker',1)
+  await verifyAnimation('.qj-circle-message img.qj-circle-chat-image',1)
+  if(!checkpoint){
+    const local=localStorage.getItem('ai-home.conversations')
+    assert(!local.includes('data:image/gif')&&local.includes('/api/attachments/'),'私聊没有使用可恢复的附件引用')
+    localStorage.removeItem('ai-home.imageStickers')
+    sessionStorage.setItem('gif-chat-test-phase','reload')
+    location.reload()
+  }else{
+    sessionStorage.removeItem('gif-chat-test-phase')
+    q('#result').textContent='PASS'
+  }
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+</script></body></html>
