@@ -3,7 +3,12 @@ import assert from 'node:assert/strict'
 for(const path of ['public/msg-icons','public/icons.svg','public/ui-icons-sprite.svg']) assert(!existsSync(path),'Legacy icon asset: '+path)
 for(const path of readdirSync('src',{recursive:true}).filter(p=>/\.(tsx?|css)$/.test(p))){
  const source=readFileSync('src/'+path,'utf8')
- assert(!/msg-icons\/|ui-icons-sprite\.svg|\/icons\.svg|<svg\b/.test(source),'Legacy icon renderer: '+path)
+ assert(!/msg-icons\/|ui-icons-sprite\.svg|\/icons\.svg/.test(source),'Legacy icon renderer: '+path)
+ // The mood trend is a data plot, not a glyph. Scope the exception to its one SVG inside the chart figure.
+ const iconSource=path==='PhoneMoodDashboard.tsx'
+  ? source.replace(/(<figure className="phone-mood-chart">\s*)<svg(?= viewBox="0 0 320 70" aria-hidden="true">)/,'$1<chart-svg')
+  : source
+ assert(!/<svg\b/.test(iconSource),'Legacy icon renderer: '+path)
 }
 
 for(const path of ['src/App.css','src/minimal.css']) {
