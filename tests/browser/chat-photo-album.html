@@ -1,0 +1,59 @@
+<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import '/src/index.css'
+import '/src/App.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {albumAsset,listAlbum} from '/src/albumStore.mjs'
+const q=selector=>document.querySelector(selector), wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+const check=(cond,msg)=>{if(!cond)throw Error(msg)}
+async function until(read,msg){for(let i=0;i<150;i++){const result=await read();if(result)return result;await wait(25)}throw Error(msg)}
+function image(width,color){
+ const canvas=document.createElement('canvas');canvas.width=width;canvas.height=30
+ const ctx=canvas.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,width,30)
+ return canvas.toDataURL('image/png')
+}
+const root=createRoot(q('#app'))
+try{
+ const red=image(30,'red'),blue=image(64,'blue'),preview=image(12,'gray')
+ const model={id:'a',name:'助手'}
+ const messages=[
+  {id:'photos',role:'assistant',content:'选中的那张',at:'2026-12-08T10:00:00Z',attachments:[
+   {name:'第一张',type:'image/png',dataUrl:red},
+   {name:'第二张',type:'image/png',dataUrl:blue,preview},
+  ]},
+  {id:'bad',role:'assistant',content:'损坏的附件',attachments:[
+   {name:'坏图',type:'image/png',dataUrl:'data:image/png;base64,YmFk'},
+  ]},
+ ]
+ root.render(React.createElement(AppLayout,{assistants:[model],person:'a',conversations:{a:[{id:'chat',title:'照片',messages}]},activeIds:{a:'chat'}}))
+ ;(await until(()=>q('.qj-home-chat-entry'),'缺少聊天入口')).click()
+ const target=await until(()=>q('img[alt="第二张"]'),'图片没有展示')
+ const save=()=>q('[aria-label="存入私人相册"]')
+ check(!save(),'正常状态不应常驻存相册按钮')
+ target.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',button:0,clientX:180,clientY:380}))
+ const button=await until(save,'长按图片未显示存相册')
+ target.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerType:'touch',button:0}))
+ const height=q('.qj-chat-scroll').clientHeight
+ button.click()
+ const toast=await until(()=>q('.qj-chat-album-toast'),'缺少保存提示')
+ check(toast.textContent.includes('已存入私人相册')&&getComputedStyle(toast).position==='absolute','保存提示占用了聊天布局')
+ check(q('.qj-chat-scroll').clientHeight===height&&!save(),'保存后仍占空间或保留菜单')
+ const rows=await listAlbum('a')
+ check(rows.length===1&&(await listAlbum('b')).length===0,'相册未按助手保存')
+ const saved=await albumAsset(rows[0]),expected=await (await fetch(blue)).blob()
+ check((await saved.arrayBuffer()).byteLength===expected.size&&
+  [...new Uint8Array(await saved.arrayBuffer())].join() === [...new Uint8Array(await expected.arrayBuffer())].join(),'存错附件或把缩略图当作原图')
+ await until(()=>!q('.qj-chat-album-toast'),'保存提示没有按时消失')
+ q('img[alt="坏图"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
+ ;(await until(save,'右键未出现相册操作')).click()
+ const err=await until(()=>q('.qj-chat-album-toast[role="alert"]'),'损坏照片未显示明确失败')
+ check(err.textContent.includes('请选择')&&err.querySelector('button'),'失败时不能查看原因或关闭提示')
+ err.querySelector('button').click()
+ await until(()=>!q('.qj-chat-album-toast'),'失败提示无法关闭')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+finally{root.unmount()}
+</script></body></html>

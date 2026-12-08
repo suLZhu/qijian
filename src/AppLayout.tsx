@@ -324,7 +324,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   }
   const [attachmentDrafts,setAttachmentDrafts]=useState<Record<string,Attachment[]>>({})
   const attachments=attachmentDrafts[scope]||[]
-  const [messageAction,setMessageAction]=useState<{scope:string;id:string}|null>(null)
+  const [messageAction,setMessageAction]=useState<{scope:string;id:string;photo?:number}|null>(null)
   const [messageEdit,setMessageEdit]=useState<{scope:string;id:string;text:string;canResend:boolean}|null>(null)
   useEffect(()=>{setMessageEdit(null);setMessageAction(null)},[scope,view])
   const [selection,setSelection]=useState<{scope:string;ids:string[]}|null>(null)
@@ -358,14 +358,19 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     return ()=>window.clearTimeout(timer)
   },[attachmentError])
   const errorNotice=props.chatError||(attachmentError?.scope===scope?attachmentError.message:'')
-  const [albumNotice,setAlbumNotice]=useState<{scope:string;text:string}>()
+  const [albumNotice,setAlbumNotice]=useState<{scope:string;text:string;failed?:boolean}>()
+  useEffect(()=>{
+    if(!albumNotice||albumNotice.failed)return
+    const timer=window.setTimeout(()=>setAlbumNotice(current=>current===albumNotice?undefined:current),2300)
+    return ()=>window.clearTimeout(timer)
+  },[albumNotice])
   const savingAlbum=useRef(new Set<string>())
   async function saveChatPhoto(attachment:Attachment,message:MessageView,index:number){
     const id=JSON.stringify([scope,message.id||index,attachment.assetId||attachment.name,index])
     if(savingAlbum.current.has(id))return
     savingAlbum.current.add(id)
     try{
-      const raw=attachment.assetId?'/api/attachments/'+encodeURIComponent(attachment.assetId):attachment.preview||attachment.dataUrl||''
+      const raw=attachment.assetId?'/api/attachments/'+encodeURIComponent(attachment.assetId):attachment.dataUrl||attachment.preview||''
       if(!raw)throw Error('聊天图片原件不可用')
       const response=raw.startsWith('/api/')?await apiFetch(raw,{credentials:'include'}):await fetch(assetUrl(raw))
       if(!response.ok || Number(response.headers.get('content-length'))>ALBUM_LIMIT)throw Error('无法读取 12 MB 以内的图片原件')
@@ -375,7 +380,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       const date=message.at?.slice(0,10)
       await addAlbumPhoto(person,blob,{note:line,...(/^\d{4}-\d{2}-\d{2}$/.test(date||'')?{date}: {})})
       setAlbumNotice({scope,text:'已存入私人相册'})
-    }catch(error){setAlbumNotice({scope,text:error instanceof Error?error.message:'无法保存照片'})}
+    }catch(error){setAlbumNotice({scope,text:error instanceof Error?error.message:'无法保存照片',failed:true})}
     finally{savingAlbum.current.delete(id)}
   }
 
@@ -779,7 +784,26 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           const text=cleanupMessageText(m.content||'')
           const showReasoning=Boolean(display.showReasoning&&m.reasoning)
           const voiceOnly=hasVoice&&!text&&!showReasoning&&!m.taskRunId
-          return <div key={m.id||historyStart+i} className={'qj-message '+(selecting?'selecting ':'')+(m.role==='user'?'mine':'from')} onPointerDown={e=>{if(!m.id||selection?.scope===scope|| (e.target as HTMLElement).closest('button,input,textarea,summary'))return;cancelPress();pressStart.current={x:e.clientX,y:e.clientY};pressTimer.current=setTimeout(()=>{setMessageAction({scope,id:m.id!});pressTimer.current=null},500)}} onPointerMove={e=>{if(Math.hypot(e.clientX-pressStart.current.x,e.clientY-pressStart.current.y)>10)cancelPress()}} onPointerUp={cancelPress} onPointerCancel={cancelPress} onContextMenu={e=>{if(m.id){e.preventDefault();if(!selecting)setMessageAction({scope,id:m.id})}}}
+          const files=m.attachments?.filter(a=>!isPlayableVoice(a))||[]
+          const photos=files.flatMap((a,index)=>a.type?.startsWith('image/')&&(a.preview||a.dataUrl||a.assetId)?[index]:[])
+          const actionId=m.id||'legacy-photo:'+String(historyStart+i)
+          const openMessageAction=(target:HTMLElement)=>{
+            if(selecting||(!m.id&&!photos.length))return
+            const index=target.closest<HTMLElement>('[data-chat-photo]')?.dataset.chatPhoto
+            const photo=index===undefined?(photos.length===1?photos[0]:undefined):Number(index)
+            if(m.id||photo!==undefined)setMessageAction({scope,id:actionId,photo})
+          }
+          const actionPhoto=messageAction?.photo
+          return <div key={m.id||historyStart+i} className={'qj-message '+(selecting?'selecting ':'')+(m.role==='user'?'mine':'from')}
+            onPointerDown={e=>{
+              const target=e.target as HTMLElement
+              if(e.button!==0||(!m.id&&!photos.length)||selecting||target.closest('button,input,textarea,summary'))return
+              cancelPress();pressStart.current={x:e.clientX,y:e.clientY}
+              pressTimer.current=setTimeout(()=>{openMessageAction(target);pressTimer.current=null},500)
+            }}
+            onPointerMove={e=>{if(Math.hypot(e.clientX-pressStart.current.x,e.clientY-pressStart.current.y)>10)cancelPress()}}
+            onPointerUp={cancelPress} onPointerCancel={cancelPress} onPointerLeave={cancelPress}
+            onContextMenu={e=>{if(m.id||photos.length){e.preventDefault();cancelPress();openMessageAction(e.target as HTMLElement)}}}
             onClickCapture={event=>{
               if(!selecting||!m.id||(event.target as HTMLElement).closest('.qj-select-rail'))return
               event.preventDefault();event.stopPropagation();toggleSelected(m.id)
@@ -792,27 +816,33 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           {hasVoice&&<div className="qj-bubble-voices">{voiceBars}</div>}
         </div>:null:hasVoice?<div className={'qj-ai-bubble qj-user-voice-bubble'+(voiceOnly?' qj-voice-only':'')}>
           {m.content&&<p className="qj-user-voice-text">{m.content}</p>}<div className="qj-bubble-voices">{voiceBars}</div>
-        </div>:m.content?<p>{m.content}</p>:null}{m.attachments?.filter(a=>!isPlayableVoice(a)).map((a,j)=><div key={j} className="qj-message-attachment">{a.type==='application/x-qijian-widget'?<ChatWidget person={person} id={a.widgetId||a.assetId||''} onEvent={props.onPhoneWidgetEvent} expanded={sharedWidget?.person===person&&sharedWidget.id===(a.widgetId||a.assetId)}/>:a.type?.startsWith('image/')&&(a.preview||a.dataUrl||a.assetId)?<><img src={assetUrl(a.preview||a.dataUrl||'/api/attachments/'+encodeURIComponent(a.assetId||''))} alt={a.name}/><button type="button" aria-label="存入私人相册" onClick={()=>void saveChatPhoto(a,m,j)}><IconPhoto size={15}/> 存入相册</button></>:<span>{a.name}</span>}</div>)}
+        </div>:m.content?<p>{m.content}</p>:null}{files.map((a,j)=><div key={j} className="qj-message-attachment">{a.type==='application/x-qijian-widget'?<ChatWidget person={person} id={a.widgetId||a.assetId||''} onEvent={props.onPhoneWidgetEvent} expanded={sharedWidget?.person===person&&sharedWidget.id===(a.widgetId||a.assetId)}/>:photos.includes(j)?<img src={assetUrl(a.preview||a.dataUrl||'/api/attachments/'+encodeURIComponent(a.assetId||''))} alt={a.name}
+          data-chat-photo={j} draggable={false} tabIndex={!selecting?0:undefined} onKeyDown={e=>{
+            if(!selecting&&(e.key==='ContextMenu'||e.key==='F10'&&e.shiftKey||e.key==='Enter')){e.preventDefault();openMessageAction(e.currentTarget)}
+          }}/>:<span>{a.name}</span>}</div>)}
         {m.role==='assistant'&&m.historyVisionNotice&&<small className="qj-history-vision-notice" role="status">{m.historyVisionNotice}</small>}
         {display.token&&m.usage&&<TokenUsageDetails usage={m.usage}/>}
-        {m.id&&messageAction?.scope===scope&&messageAction.id===m.id&&!selecting&&
+        {messageAction?.scope===scope&&messageAction.id===actionId&&!selecting&&
           <div className="qj-message-actions qj-message-icon-actions" role="group" aria-label="消息操作">
-            {(props.onEditMessage||(m.role==='user'&&props.onEditAndResend))&&
+            {actionPhoto!==undefined&&photos.includes(actionPhoto)&&<button data-icon-action="" type="button" className="qj-message-album-action" aria-label="存入私人相册" title="存入相册" onClick={()=>{
+              setMessageAction(null);void saveChatPhoto(files[actionPhoto],m,actionPhoto)
+            }}><IconPhoto size={16}/><span>存入相册</span></button>}
+            {m.id&&(props.onEditMessage||(m.role==='user'&&props.onEditAndResend))&&
               <button data-icon-action="" type="button" aria-label="编辑消息" title="编辑" onClick={()=>{
                 setEmojiOpen(false);setToolsOpen(false);setBindingPanel(null);setTokensOpen(false)
                 setMessageEdit({scope,id:m.id!,text:m.content,canResend:m.role==='user'});setMessageAction(null)
               }}><IconEdit size={16}/></button>}
-            <button data-icon-action="" type="button" aria-label="多选消息" title="多选" onClick={()=>{
+            {m.id&&<button data-icon-action="" type="button" aria-label="多选消息" title="多选" onClick={()=>{
               setSelection({scope,ids:[m.id!]});setMessageAction(null)
-            }}><IconCheck size={16}/></button>
+            }}><IconCheck size={16}/></button>}
             {m.role==='assistant'&&props.onSpeak&&m.content.trim()&&
               <button data-icon-action="" type="button" aria-label="播放语音" title="播放语音" onClick={()=>{
                 setMessageAction(null);void speak(cleanupMessageText(m.content))
               }}><IconVolume size={16}/></button>}
-            {props.onDeleteMessages&&<button data-icon-action="" type="button" className="is-danger" aria-label="删除消息" title="删除" onClick={()=>{
+            {m.id&&props.onDeleteMessages&&<button data-icon-action="" type="button" className="is-danger" aria-label="删除消息" title="删除" onClick={()=>{
               setMessageAction(null);void confirmDeleteMessages([m.id!])
             }}><IconTrash size={16}/></button>}
-            {m.role==='assistant'&&historyStart+i===actualMessages.length-1&&props.onRegenerateMessage&&
+            {m.id&&m.role==='assistant'&&historyStart+i===actualMessages.length-1&&props.onRegenerateMessage&&
               <button data-icon-action="" type="button" aria-label="重新生成" title="重新生成" disabled={props.sending} onClick={()=>{
                 setEmojiOpen(false);setToolsOpen(false);setBindingPanel(null);setTokensOpen(false)
                 setMessageAction(null);void props.onRegenerateMessage?.(m.id!)
@@ -904,7 +934,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     {view === 'chat' && props.pending && <div className="qj-attachment-list assistant-theme-scope" style={activeChatStyle} aria-label="待发送消息"><span>{props.pending.status==='needs_review'?'等待确认':'待发送'}：{props.pending.text||'附件'}{props.pending.attachments?.map(a=>' · '+(a.name||'附件')).join('')}<button onClick={()=>setPendingEdit({scope,text:props.pending?.text||''})}>编辑</button><button onClick={()=>{setPendingEdit(null);props.onCancelPending?.()}}>撤回</button>{props.pending.status==='needs_review'&&<button disabled={props.sending} onClick={props.onConfirmPending}>发送</button>}</span></div>}
     {view === 'chat' && props.pending && pendingEdit?.scope===scope && <div className="qj-pending-edit assistant-theme-scope" style={activeChatStyle}><ExpandableTextarea aria-label="编辑待发送消息" value={pendingEdit.text} onChange={e=>setPendingEdit({scope,text:e.target.value})}/><button onClick={()=>{if(props.onEditPending?.(pendingEdit.text))setPendingEdit(null)}} disabled={!pendingEdit.text.trim()&&!props.pending.attachments?.length}>保存</button><button onClick={()=>setPendingEdit(null)}>取消</button></div>}
     {view === 'chat' && attachments.length>0 && <div className="qj-attachment-list assistant-theme-scope" style={activeChatStyle} aria-label="待发送附件">{attachments.map((a,i)=><span key={i}>{a.name}<button data-icon-action="" type="button" aria-label={'移除 '+a.name} onClick={()=>setAttachments(old=>old.filter((_,j)=>i!==j))}><IconClose size={16}/></button></span>)}</div>}
-    {view === 'chat' && albumNotice?.scope===scope && <p className="qj-album-notice assistant-theme-scope" style={activeChatStyle} role="status">{albumNotice.text}<button data-icon-action="" type="button" aria-label="关闭提示" onClick={()=>setAlbumNotice(undefined)}><IconClose size={13}/></button></p>}
+    {view === 'chat' && albumNotice?.scope===scope && <p className="qj-chat-album-toast assistant-theme-scope" data-failed={albumNotice.failed?'true':undefined} style={activeChatStyle}
+      role={albumNotice.failed?'alert':'status'}>{albumNotice.text}{albumNotice.failed&&<button data-icon-action="" type="button" aria-label="关闭提示" onClick={()=>setAlbumNotice(undefined)}><IconClose size={13}/></button>}</p>}
     <input ref={imagePicker} hidden type="file" accept="image/*" multiple onChange={e=>void addFiles(e.target.files)}/>
     <input ref={filePicker} hidden type="file" multiple onChange={e=>void addFiles(e.target.files)}/>
     <input ref={cameraPicker} hidden type="file" accept="image/*" capture="environment" onChange={e=>void addFiles(e.target.files)}/>

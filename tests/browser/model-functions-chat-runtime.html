@@ -12,7 +12,7 @@ const chatBase=base+'/chat/v1'
 const prompt='画一只小猫'
 const replyText='（动作）已配图 [旁白]'
 const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jv9sAAAAASUVORK5CYII='
-const speech=[],images=[]
+const speech=[],images=[],ordinaryRounds=[]
 const oldFetch=window.fetch, OldAudio=window.Audio
 const q=selector=>document.querySelector(selector)
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
@@ -36,9 +36,19 @@ window.fetch=async(url,init={})=>{
  }
  if(!path.endsWith('/chat/completions'))throw Error('意外请求 '+path)
  if(!body.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+ const ordinary=[...body.messages].reverse().find(message=>message.role==='user')?.content==='么么么么么～'
+ if(ordinary){
+  ordinaryRounds.push(body)
+  check(!body.tools?.some(tool=>tool.function.name==='chat_send_image'),'日常回应仍向模型开放生图')
+  if(body.messages.at(-1)?.role==='tool'){
+   check(JSON.parse(body.messages.at(-1).content).code==='IMAGE_NOT_REQUESTED','越权的生图未按本轮意图拦截')
+   return sse({content:'也么么你，继续聊天吧。'})
+  }
+ }
  if(body.messages.at(-1)?.role==='tool')return sse({content:replyText})
- if(!body.tools?.some(tool=>tool.function.name==='chat_send_image'))throw Error('当前助手缺少生图工具')
- return sse({tool_calls:[{index:0,id:'image-call-'+(++requests),type:'function',function:{name:'chat_send_image',arguments:JSON.stringify({prompt})}}]})
+ if(!ordinary&&!body.tools?.some(tool=>tool.function.name==='chat_send_image'))throw Error('当前助手缺少生图工具')
+ const call=index=>({index,id:'image-call-'+(++requests),type:'function',function:{name:'chat_send_image',arguments:JSON.stringify({prompt})}})
+ return sse({tool_calls:ordinary?[call(0)]:[call(0),call(1)]})
 }
 function config(index,variant=''){
  const person=people[index]
@@ -85,6 +95,19 @@ try{
     voice.body.model==='tts-'+key&&voice.body.speed===(index?1.2:.8)&&voice.body.input===(index?replyText:'已配图'),'聊天朗读未携带当前助手保存的模型、音色、密钥或语速')
   q('[aria-label="停止播放"]')?.click()
  }
+ async function send(text){
+  const field=q('.qj-compose-input')
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,text)
+  field.dispatchEvent(new Event('input',{bubbles:true}))
+  ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'找不到发送按钮')).click()
+ }
+ await send('么么么么么～')
+ await until(()=>q('.qj-chat').textContent.includes('也么么你，继续聊天吧。')&&!q('button[aria-label="停止生成"]'),'拦截生图后未继续正常聊天')
+ check(images.length===2&&ordinaryRounds.length===2,'日常回复触发了第二次原图生成或无限重试')
+ await send('再画一张')
+ await until(()=>images.length===3&&!q('button[aria-label="停止生成"]'),'明确要求重画时没有出图')
+ await send('再来一张')
+ await until(()=>images.length===4&&!q('button[aria-label="停止生成"]'),'紧接生成图明确要求再来一张时没有出图')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{root.unmount();window.fetch=oldFetch;window.Audio=OldAudio}

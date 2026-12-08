@@ -112,10 +112,10 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
   padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);
   border-radius:var(--radius-control);background:var(--bg-surface);overflow-wrap:anywhere;
 }
-.qj-attachment-list button,.qj-album-notice button,.qj-chat-speech-status button{
+.qj-attachment-list button,.qj-chat-speech-status button{
   flex:none;min-block-size:var(--qj-chat-avatar);border:0;padding:var(--space-1);background:var(--transparent);color:var(--text-primary);
 }
-.qj-album-notice,.qj-chat-speech-status{
+.qj-chat-speech-status{
   display:flex;align-items:center;justify-content:space-between;gap:var(--space-1);min-inline-size:0;max-block-size:25dvh;overflow:auto;
   margin:0;padding:var(--space-1) var(--qj-pad-right) var(--space-1) var(--qj-pad-left);
   background:var(--bg-surface);color:var(--text-secondary);font-size:var(--type-caption);overflow-wrap:anywhere;
@@ -404,3 +404,16 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 .settings-guide-document .rich-text h2{font-size:var(--type-item);margin-block:var(--space-4) var(--space-1)}
 .settings-guide-document .rich-text :is(p,li){font-size:var(--type-caption);line-height:var(--ui-copy-line)}
 .settings-guide-document .rich-text ul{padding-inline-start:var(--space-4);margin-block:var(--space-1) var(--space-2)}
+
+
+.qj-message-attachment img[data-chat-photo] {-webkit-touch-callout:none;user-select:none}
+.qj-message-icon-actions .qj-message-album-action {display:inline-flex;align-items:center;gap:var(--space-1);font-size:var(--type-caption)}
+.qj-chat-album-toast{
+  position:absolute;z-index:5;
+  inset-inline:var(--qj-pad-left) var(--qj-pad-right);inset-block-end:calc(var(--chat-composer-height,0px) + var(--ui-control-height) + var(--space-2));
+  display:flex;align-items:center;gap:var(--space-1);inline-size:max-content;max-inline-size:calc(100% - var(--qj-pad-left) - var(--qj-pad-right));margin:0 auto;
+  padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);
+  border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-secondary);font-size:var(--type-caption);
+  box-shadow:var(--shadow-sm);pointer-events:none;overflow-wrap:anywhere;
+}
+.qj-chat-album-toast[data-failed=true]{color:var(--danger);pointer-events:auto}

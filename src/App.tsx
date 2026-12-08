@@ -13,6 +13,7 @@ import './McpSettings.css'
 import {buildOptionalChatContext} from './chatInjectionContext.mjs'
 import {assistantVoiceRepliesEnabled} from './assistantVoiceReplies.mjs'
 import {generateConfiguredImage, hasConfiguredImage, loadImageConfig, saveGeneratedImage} from './chatImage'
+import {requestsChatImage} from './chatImageIntent.mjs'
 import {mountPhoneWidget,readPhoneLayout} from './PhoneDesktop'
 import {normalizeWidgetCommand,type WidgetBridge} from './phoneWidgetBridge.mjs'
 import {readGomokuBridgeState} from './phoneWidgets/gomoku.mjs'
@@ -1487,6 +1488,8 @@ export default function App() {
     let latestStreamReasoning = ''
     let voiceSent=false
     let imageSent=false
+    let imageAttempted=false
+    let rejectedImage=false
     let voicePending=false
     let voiceFallback=''
     const visibleReply=(content:string)=>voiceSent||voicePending?'':content
@@ -1764,7 +1767,10 @@ export default function App() {
       let mcpToolSchemaChars=0
       let mcpToolCount=0
       const allowAssistantVoice=!options.agent&&!options.onAnswer&&!!sendConversationId&&assistantVoiceRepliesEnabled(target)
-      const allowImageTool=!options.agent&&!options.onAnswer&&!!sendConversationId&&hasConfiguredImage({vendors,subscriptions},target)
+      const priorReply=history.findLast(message=>message.role==='assistant')
+      const recentImage=!!priorReply?.attachments?.some(a=>a.assetId&&a.type?.startsWith('image/')&&/^生成图片\.(?:png|jpe?g|webp|gif)$/i.test(a.name))
+      const allowImageTool=chatPrefs.toolsEnabled&&!privateTurn&&!options.agent&&!options.onAnswer&&!!sendConversationId&&
+        requestsChatImage(text,{recentImage})&&hasConfiguredImage({vendors,subscriptions},target)
       // The active assistant may manage only worldbook entries bound to itself.
       if (chatPrefs.toolsEnabled && !privateTurn && options.agent?.allowTools !== false) {
       openAITools.push({type:'function',function:{name:'phone_widget_mount',
@@ -1959,12 +1965,27 @@ export default function App() {
         const toolCalls=Object.keys(calls).map(k=>calls[Number(k)]).filter(c=>c.id&&c.function.name)
         if(!toolCalls.length){finished=true;break}
         const allowedTools = new Set(openAITools.map(tool => tool.function.name))
-        if (!chatPrefs.toolsEnabled || toolCalls.some(call => !allowedTools.has(call.function.name))) {
+        // Some gateways still replay old tool calls when the schema is absent.
+        // Never dispatch them or let them turn a normal text reply into an error.
+        const unexpectedImage=(name:string)=>name==='chat_send_image'&&!allowImageTool
+        if (toolCalls.some(call=>!unexpectedImage(call.function.name)&&(!chatPrefs.toolsEnabled||!allowedTools.has(call.function.name)))) {
           throw new Error('模型请求了本轮未启用的工具')
+        }
+        if(toolCalls.every(call=>unexpectedImage(call.function.name))){
+          if(answer.trim()||rejectedImage){
+            if(!answer.trim()){answer='这轮先聊，不出图。';queueStreamPaint(answer,thinking)}
+            finished=true;break
+          }
+          rejectedImage=true
         }
         setGenerationStages(prev=>({...prev,[sendScope]:'tools'}))
         requestMessages.push({role:'assistant',content:roundText||null,tool_calls:toolCalls})
         for(const call of toolCalls){
+          if(unexpectedImage(call.function.name)){
+            requestMessages.push({role:'tool',tool_call_id:call.id,content:JSON.stringify({ok:false,code:'IMAGE_NOT_REQUESTED',
+              message:'这轮没有启用生图，请正常回复，不要再调用生图或声称已经生成图片。'})})
+            continue
+          }
           agentToolCalls++
           if(!toolBudget.tryStartTool()) throw new Error('本次消息的工具调用已达到安全上限（64 次），请缩小任务后继续。')
           const route=toolRoutes.get(call.function.name)
@@ -2028,7 +2049,10 @@ export default function App() {
               resultContent=JSON.stringify({ok:true,id,title:finalTitle,message:operation==='create'?'已挂载到当前助手的小手机':'已原位更新，原组件及存档保留'})
             }else if(imageTool){
               if(!imageSent){
+                if(imageAttempted)throw Error('本轮已尝试生图，不自动再次扣费。')
                 const description=typeof args.prompt==='string'?args.prompt.trim():''
+                if(!description)throw Error('生图描述不能为空。')
+                imageAttempted=true
                 const result=await generateConfiguredImage(description,{vendors,subscriptions},abortController.signal,loadImageConfig(target))
                 if(!conversationsRef.current[target]?.some(c=>c.id===sendConversationId))throw Error('原会话已不存在')
                 const attachment=await saveGeneratedImage(result,abortController.signal)
