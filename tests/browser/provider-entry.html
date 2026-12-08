@@ -49,7 +49,7 @@ try{
  const actions=all('#vendor-detail-top-actions button')
  check(actions.length===2&&actions[0].ariaLabel==='隐藏供应商'&&actions[1].ariaLabel==='删除供应商','隐藏应在顶栏删除之前')
  check(!q('.vendor-inline-toolbar,[aria-label="测试连接"]'),'站点测试与统计条未移除')
- check(all('.vendor-config-pair label').map(x=>x.textContent).join('/')==='启用/多 Key 模式','开关未在同一行')
+ check(all('.vendor-config-pair label').map(x=>x.textContent).join('/')==='启用/备用 Key','开关未在同一行')
  actions[0].click();await wait()
  check(state[0].hidden,'隐藏未保存');q('[aria-label="取消隐藏供应商"]').click();await wait()
  const modelTab=all('.vendor-tabs button').find(x=>x.textContent==='模型');modelTab.click();await wait()

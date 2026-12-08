@@ -24,6 +24,10 @@ const fill=(selector,value)=>{
   el.dispatchEvent(new Event('input',{bubbles:true}))
 }
 const save=()=>button('.vendor-detail-config-actions button','保存配置').click()
+const modelsTab=async()=>{
+  button('.vendor-tabs button','模型').click()
+  ;(await until(()=>q('[aria-label="获取模型列表"]'),'模型页没有获取入口')).click()
+}
 const back=()=>q('.qj-topbar [aria-label="返回"]').click()
 const ownerA='assistant-yanweixi',ownerB='assistant-yanshuo'
 const mA='model-a',mB='model-b',pa='vendor:fixture-a:'+mA,pb='vendor:fixture-b:'+mB
@@ -84,7 +88,8 @@ try{
   const fields=[...document.querySelectorAll('.vendor-config-fields > .vendor-field')]
   check(fields.length===4&&!q('.vendor-config-fields .vendor-url-hint'),'字段丢失或请求地址预览仍在')
   check(fields.every(el=>el.getBoundingClientRect().height<=48&&el.scrollWidth<=el.clientWidth+1),'连接设置行过高或溢出')
-  check(controls.firstElementChild.getBoundingClientRect().top===controls.lastElementChild.getBoundingClientRect().top,'操作折行')
+  check(controls.children.length===1&&controls.firstElementChild.textContent==='保存配置','配置页应只保留保存')
+  check(q(field('API Key')).value==='fixture-old'&&q('input[aria-label="备用 API Key 1"]').value==='fixture-backup'&&!q('input[aria-label="备用 API Key 2"]'),'备用区重复显示了主号')
   const style=getComputedStyle(q(field('API Base URL')))
   check(style.backgroundColor==='rgb(250, 247, 241)'&&style.borderTopWidth==='1px','Base URL 未沿用暖纸细线')
   q('.vendor-config-fields [aria-label="显示 Key"]').click()
@@ -95,14 +100,12 @@ try{
   await until(()=>q('[role="alert"]')?.textContent.includes('API Base URL'),'未拦截空 Base URL')
   check(JSON.stringify(vendor('fixture-a'))===first,'无效编辑被写入')
   fill(field('API Base URL'),a1);fill(field('API 路径'),'/custom/chat');fill(field('API Key'),'fixture-new');await wait()
-  button('.vendor-detail-config-actions button','拉取模型').click()
-  await until(()=>q('[role="alert"]')?.textContent.includes('先保存'),'未提交的地址不能被拿来拉模型')
   save()
   await until(()=>vendor('fixture-a')?.endpoint===a1&&profile(pa)?.endpoint===a1,'内存或持久化未同步')
   check(vendor('fixture-a').keys[0].id==='ka'&&vendor('fixture-a').keys[0].value==='fixture-new','Key 没有原位更新')
   check(JSON.stringify(vendor('fixture-a').models)===models&&profile(pa).inputPrice==='3','覆盖本供应商模型或价格')
   check(JSON.stringify(vendor('fixture-b'))===other&&snapshot('bindings','usagePricing')===stable&&profile(pb).inputPrice==='5','保存串到另一供应商或账本')
-  button('.vendor-detail-config-actions button','拉取模型').click()
+  await modelsTab()
   await until(()=>q('[aria-label="unselected-remote"]'),'拉取的新模型未出现')
   check(JSON.stringify(vendor('fixture-a').models)===models&&JSON.stringify(vendor('fixture-b'))===other,'拉模型把返回内容当作已选模型')
   check(requests[0]?.url===modelsA&&requests[0].auth==='Bearer fixture-backup','模型请求没有使用已保存 Base URL 或原有备用优先规则')
@@ -110,11 +113,12 @@ try{
   await openVendor('测试甲站已更新')
   check(q(field('API Base URL')).value===a1,'返回后没有读取已保存配置')
   delayA=true
-  button('.vendor-detail-config-actions button','拉取模型').click()
+  await modelsTab()
+  ;(await until(()=>q('[aria-label="刷新当前供应商模型"]'),'模型页没有刷新入口')).click()
   await until(()=>finishA,'甲站请求未进入等待')
   q('.vendor-model-selection-actions button:first-child').click();await wait();back();await wait()
   await openVendor('测试乙站')
-  button('.vendor-detail-config-actions button','拉取模型').click()
+  await modelsTab()
   await until(()=>q('[aria-label="only-on-b"]'),'乙站没拿到自己的模型')
   finishA();await wait();await wait()
   check(!q('.vendor-model-select-sheet [role="alert"]')&&!q('[aria-label="unselected-remote"]'),'甲站的迟到错误或模型串到乙站')
