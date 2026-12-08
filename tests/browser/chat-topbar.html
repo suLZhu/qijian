@@ -17,6 +17,8 @@ const header=()=>q('.qj-chat-topbar')
 const mood=()=>q('.qj-chat-title-line .qj-emotion-status')
 const cycle=()=>q('button[aria-label="切换助手"]',header())
 const name=()=>q('.qj-chat-title-line strong')?.textContent
+const chatUser=()=>q('.qj-message.mine .qj-message-meta')?.textContent?.trim()
+const checkUser=async expected=>await until(()=>chatUser()===expected,'聊天未显示当前助手的用户名称：'+expected+'，实际：'+chatUser())
 const seedEmotion=(tag,turnOrder)=>saveTurnEmotion({
  assistantId:first,sessionId:'chatbar-first',assistantMessageId:'mood-'+turnOrder,turnOrder,
  state:{primaryEmotion:tag,emotionIntensity:3,innerPhrase:'来局解解暑'},
@@ -28,6 +30,9 @@ try{
   id:'chatbar-'+i,title:'旧聊天-'+i,updatedAt:at,messages:[{id:'msg-'+i,role:'user',content:'对话 '+i,at}],
  }]])))
  store('ai-home.activeConversationIds',Object.fromEntries(people.map(([id],i)=>[id,'chatbar-'+i])))
+ store('ai-home.roomName','旧房间昵称')
+ store('ai-home.chatDisplay',{userName:true,time:false})
+ store('ai-home.userSettings',{[first]:{userName:'第一份姓名',callName:'不是我的显示名'},[people[1][0]]:{userName:'第二份姓名'}})
  if(!await seedEmotion('雀跃',1))throw Error('未写入本地测试心情')
  const root=createRoot(q('#app'))
  root.render(React.createElement(App))
@@ -35,6 +40,16 @@ try{
  const homeHeight=q('.qj-topbar').getBoundingClientRect().height
  firstCard.click()
  await until(()=>mood()?.title.includes('雀跃')&&name(),'聊天顶栏未读取原有心情')
+ await checkUser('第一份姓名')
+ q('button[aria-label="查看当前助手资料"]',header()).click()
+ ;(await until(()=>[...document.querySelectorAll('[role="tab"]')].find(e=>e.textContent==='用户设置'),'找不到用户设置')).click()
+ const userInput=await until(()=>q('[aria-label="你的名字"]'),'找不到姓名输入')
+ const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set
+ setter.call(userInput,'更新后的姓名')
+ userInput.dispatchEvent(new Event('input',{bubbles:true}))
+ await until(()=>JSON.parse(localStorage.getItem('ai-home.userSettings')||'{}')[first]?.userName==='更新后的姓名','没有保存用户设置')
+ ;(await until(()=>q('.qj-topbar button[aria-label="返回"]'),'找不到档案返回')).click()
+ await checkUser('更新后的姓名')
  const bar=header()
  if(bar.getBoundingClientRect().height>=homeHeight)throw Error('聊天顶栏没有压缩')
  if(bar.textContent.includes('旧聊天')||q('.qj-chat-title-line small')||q('.qj-chat-switch',bar))throw Error('顶栏仍有会话副标题或平铺助手')
@@ -56,10 +71,13 @@ try{
  if(getComputedStyle(mood()).borderBottomColor!=='rgb(184, 27, 100)')throw Error('心情底线未跟随主题变量')
  cycle().click()
  await until(()=>name()===people[1][1]&&q('.qj-chat')?.dataset.conversationId==='chatbar-1'&&!q('.qj-chat').textContent.includes('旧聊天-')&&!mood(),'未正确切换到下一位，或串显示心情')
+ await checkUser('第二份姓名')
  cycle().click()
  await until(()=>name()===people[2][1]&&q('.qj-chat')?.dataset.conversationId==='chatbar-2'&&!q('.qj-chat').textContent.includes('旧聊天-'),'未正确轮切到第三位助手')
+ await checkUser('旧房间昵称')
  cycle().click()
  await until(()=>name()===people[0][1]&&mood()?.dataset.emotion==='嗔怒'&&q('.qj-chat')?.dataset.conversationId==='chatbar-0'&&!q('.qj-chat').textContent.includes('旧聊天-'),'未循环回到第一位助手及原会话')
+ await checkUser('更新后的姓名')
  const phone=q('[aria-label="打开小手机"]')
  phone.click()
  await until(()=>q('.qj-topbar button[aria-label="切换助手"]')&&!header(),'手机顶栏未统一助手切换胶囊')

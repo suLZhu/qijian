@@ -390,8 +390,7 @@ export default function App() {
     sync()
     return ()=>{tries=999}
   },[themePrefs.theme])
-  // 昵称不再单独编辑：「我的」页已去掉，称呼优先用助手设置里的「助手怎么称呼你 / 你的名字」，
-  // 这里只保留历史值作为提示词里最后一级回退。
+  // 旧房间昵称只作为资料未填写时的回退；聊天显示优先用当前助手的「你的名字」。
   const [roomName]=useState<string>(()=>{const saved=read<string>('ai-home.roomName','我的房间');return saved==='我的房间'?'用户':saved})
   const [customAssets,setCustomAssets]=useState<CustomAssets>(()=>read<CustomAssets>('ai-home.customAssets',EMPTY_ASSETS))
   // 大文件素材（字体/背景/气泡）存 IndexedDB：localStorage 只有 ~5MB，装不下字体。
@@ -3253,7 +3252,7 @@ export default function App() {
     assistants={assistants.map(a=>({id:a.id,name:a.name,avatar:characters[a.id]?.avatar||''}))}
     showAssistantEmotion={isLocalMode()}
     userAvatar={userSettings[person]?.avatar||''}
-    userName={roomName}
+    userName={userSettings[person]?.userName?.trim()||roomName}
     onRenameConversation={(id,title,owner=person)=>setConversations(old=>({...old,[owner]:(old[owner]||[]).map(c=>c.id===id?{...c,title}:c)}))}
     onTranslateReasoning={translateReasoningText}
     conversations={conversations}
