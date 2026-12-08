@@ -3253,12 +3253,18 @@ export default function App() {
     onTranscribeVoice={transcribeForAssistant}
     onVoiceTurn={async(target,conversationId,file,signal)=>{
       if(sendingRef.current[pendingScopeKey(target,conversationId)])throw Error('助手正在回复，请稍后再试')
-      const transcript=await transcribeForAssistant(target,file,signal)
+      const callStage=async<T,>(stage:string,work:()=>Promise<T>)=>{
+        try{return await work()}catch(error){
+          signal.throwIfAborted()
+          throw Error(stage+'：'+(error instanceof Error?error.message:'请重试'))
+        }
+      }
+      const transcript=await callStage('通话听觉',()=>transcribeForAssistant(target,file,signal))
       const attachment=await readChatAttachment(file,signal);signal.throwIfAborted()
       let answer='';const status=await send(transcript,[{...attachment,voiceTranscript:transcript}],{assistantId:target,conversationId,preserveDraft:true,
         userDisplayText:'',externalSignal:signal,onAnswer:text=>{answer=text}})
       signal.throwIfAborted();if(status!=='ok'||!answer)throw Error('助手未能回复，请检查聊天设置')
-      const {audio,model,vendorId,vendor:speechProvider}=await synthesizeForAssistant(target,cleanupMessageText(answer),signal)
+      const {audio,model,vendorId,vendor:speechProvider}=await callStage('助手已回复，但语音合成失败',()=>synthesizeForAssistant(target,cleanupMessageText(answer),signal))
       recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model,vendorId,vendor:speechProvider,subscription:false})
       return audio
     }}

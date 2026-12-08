@@ -51,11 +51,10 @@ try{
   })
   await page.evaluateOnNewDocument(({origin,owner})=>{
     if(window.top!==window)return
-    // Deterministic VAD: the fake microphone makes the audio bytes, while
-    // the analyzer reports a short foreground utterance then silence.
+    // The fake microphone supplies real encoded bytes. Simulate a quiet
+    // input that never crosses the phone's automatic turn threshold.
     if(window.AnalyserNode){
-      let frames=0
-      AnalyserNode.prototype.getFloatTimeDomainData=function(array){array.fill(frames++<24?0.1:0)}
+      AnalyserNode.prototype.getFloatTimeDomainData=function(array){array.fill(0.006)}
     }
     if(localStorage.getItem('qj-shared-hearing'))return
     const vendor={id:'speech',name:'识别测试商',endpoint:origin+'/io/v1',keys:[{id:'stt',value:'speech-fixture-key'}]}
@@ -90,6 +89,10 @@ try{
   await page.click('.qj-topbar button[aria-label="打开小手机"]')
   await page.click('.phone-launcher-dock button[aria-label="电话"]')
   await page.waitForSelector('button[aria-label="发起通话"]');await page.click('button[aria-label="发起通话"]')
+  await page.waitForFunction(()=>[...document.querySelectorAll('.voice-call button')].some(button=>button.textContent.trim()==='说完了'))
+  await delay(500)
+  assert.equal(recognition.length,1,'低音量录音应等待用户手动结束')
+  await page.evaluate(()=>[...document.querySelectorAll('.voice-call button')].find(button=>button.textContent.trim()==='说完了').click())
   await page.waitForFunction(()=>document.querySelector('.voice-call')?.textContent.includes('正在播放回复'))
   assert.equal(recognition.length,2)
   assert.deepEqual(recognition.map(r=>r.headers.authorization),['Bearer speech-fixture-key','Bearer speech-fixture-key'])

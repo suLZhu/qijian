@@ -15,7 +15,7 @@ Object.defineProperty(performance,'now',{configurable:true,value:()=>t})
 window.requestAnimationFrame=fn=>{frames.set(++frameId,fn);return frameId}
 window.cancelAnimationFrame=id=>frames.delete(id)
 window.AudioContext=class {
-  async resume(){}
+  resume(){return new Promise(()=>{})} // WebView may leave the graph suspended.
   async close(){closes++}
   createMediaStreamSource(){return {connect(){}}}
   createAnalyser(){return {fftSize:1024,getFloatTimeDomainData(samples){samples.fill(amplitude)}}}
@@ -58,11 +58,19 @@ try{
  assert(turns===1,'一次说话产生重复回复')
  playing.onended()
  await until(()=>listens===2&&frames.size>0,'播完没有继续监听')
- await sample(0,90)
+ await sample(0,520)
  assert(turns===1&&plays===1,'静默误触发回复')
  await sample(.1,4);await sample(0,6)
  await until(()=>plays===2,'第二轮没有语音回复')
  assert(turns===2,'半双工没有继续接收第二轮')
+ playing.onended()
+ await until(()=>action('说完了')&&listens>=3,'通话没提供手动结束说话入口')
+ await sample(.006,4);await sample(0,6)
+ assert(turns===2,'低音量场景不应假装自动检测成功')
+ const finish=action('说完了')
+ finish.click();finish.click()
+ await until(()=>plays===3,'低音量时手动提交的录音没有获得语音回复')
+ assert(turns===3,'连续点击手动提交重复发送了录音')
  action('挂断').click()
  await until(()=>stops&&closes&&aborted,'挂断未释放资源')
  assert(frames.size===0,'挂断后仍在检测音频')

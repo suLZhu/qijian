@@ -101,5 +101,7 @@
 .phone-call-ringing-actions button {flex:1}
 .phone-call-modal .voice-call {text-align:center;margin-block-start:var(--space-3)}
 .phone-call-modal .voice-call .tray-close-icon {inset-block-start:var(--space-2);inset-inline-end:var(--space-2)}
-.phone-call-modal .voice-call>button:not(.tray-close-icon) {color:var(--danger)}
+.phone-call-modal .voice-call>button:not(.tray-close-icon,.voice-call-finish-turn) {color:var(--danger)}
 .phone-call-notice {display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);background:var(--bg-surface);color:var(--text-secondary);font-size:var(--type-caption);padding:var(--space-2) var(--space-4)}
+
+.phone-call-modal .voice-call-finish-turn {margin-inline-end:var(--space-2)}
