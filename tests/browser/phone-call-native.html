@@ -1,0 +1,88 @@
+<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><body>
+<div id="app"></div><pre id="result">RUNNING</pre>
+<script>
+window.androidBridge={}
+window.callBridge={requests:[],callback:null}
+window.Capacitor={
+ PluginHeaders:[{name:'QijianPhoneCall',methods:[
+  ...['start','stop','command','overlaySettings','overlayStatus','removeListener'].map(name=>({name,rtype:'promise'})),{name:'addListener',rtype:'callback'}
+ ]}],
+ nativeCallback(plugin,method,data,callback){callBridge.callback=callback;return 'fixture-listener'},
+ async nativePromise(plugin,method,data){
+   callBridge.requests.push({method,...data})
+   if(method==='start')return {overlay:false}
+   if(method==='removeListener')callBridge.callback=null
+   return {}
+ }
+}
+</script>
+<script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {requestIncomingAssistantCall} from '/src/phoneCallEvents.ts'
+import {readPhoneCallHistory} from '/src/phoneCallHistory.mjs'
+const q=s=>document.querySelector(s)
+const wait=ms=>new Promise(r=>setTimeout(r,ms))
+const check=(cond,msg)=>{if(!cond)throw Error(msg)}
+async function until(read,msg){for(let i=0;i<150;i++){const value=read();if(value)return value;await wait(20)}throw Error(msg)}
+const button=(label)=>[...document.querySelectorAll('.phone-call-modal[open] button')].find(b=>b.textContent.trim()===label)
+const noWebMic={getUserMedia(){throw Error('原生电话不应启用 Web 麦克风')}}
+Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:noWebMic})
+const root=createRoot(q('#app'))
+const turns=[]
+try{
+ const cv=document.createElement('canvas');cv.width=cv.height=96
+ const c=cv.getContext('2d');c.fillStyle='#832323';c.fillRect(0,0,96,96)
+ const img=cv.toDataURL('image/png')
+ root.render(React.createElement(AppLayout,{
+   assistants:[{id:'a',name:'晏未晞',avatar:img},{id:'b',name:'言朔'}],person:'b',
+   conversations:{a:[{id:'original',title:'聊天',messages:[]}],b:[]},activeIds:{a:'original'},
+   onVoiceTurn:async(id,conversationId,file)=>{
+     turns.push({id,conversationId,type:file.type,text:await file.text()})
+     return new Blob(['audible'],{type:'audio/mpeg'})
+   },
+ }))
+ await until(()=>q('.qj-home'),'主页没打开')
+ check(requestIncomingAssistantCall({assistantId:'a'}),'未创建原生来电')
+ const accept=await until(()=>button('接听'),'无接听')
+ check(!callBridge.requests.some(row=>row.method==='start'),'响铃前打开了录音服务')
+ accept.click()
+ const start=await until(()=>callBridge.requests.find(r=>r.method==='start'),'未启动原生桥')
+ const emit=(type,value='',turn=0,id=start.id)=>callBridge.callback?.({type,value,turn,id})
+ check(start.name==='晏未晞'&&start.id,'通话对象不正确')
+ emit('connected');emit('listening')
+ const dialog=await until(()=>q('dialog.phone-call-full[open]'),'全屏通话未打开')
+ check(dialog.offsetHeight>=innerHeight-1,'接听页不是全屏')
+ await until(()=>callBridge.requests.find(r=>r.op==='avatar'&&r.data),'没把当前通话助手的头像送到小窗')
+ ;(await until(()=>button('扬声器')&&!button('扬声器').disabled&&button('扬声器'),'扬声器未启用')).click()
+ await until(()=>button('扬声器').getAttribute('aria-pressed')==='true','扬声器状态没同步')
+ check(callBridge.requests.some(r=>r.op==='speaker'&&r.enabled),'未切换原生外放')
+ button('麦克风').click()
+ await until(()=>callBridge.requests.some(r=>r.op==='mute'&&r.enabled),'未静音原生话筒')
+ ;(await until(()=>button('已静音'),'未显示已静音')).click()
+ await until(()=>callBridge.requests.some(r=>r.op==='mute'&&!r.enabled),'未恢复麦克风')
+ q('button[aria-label="最小化通话"]').click()
+ const mini=await until(()=>q('.phone-call-mini'),'无应用内小窗')
+ check(!dialog.open&&mini.querySelector('img')?.src===img&&mini.querySelector('time'),'小窗头像、计时或展开状态错误')
+ Object.defineProperty(document,'hidden',{configurable:true,value:true})
+ document.dispatchEvent(new Event('visibilitychange'))
+ emit('utterance',btoa('stale'),1,'another-call')
+ emit('utterance',btoa('quiet speaking'),1)
+ emit('utterance',btoa('duplicate'),1)
+ const play=await until(()=>callBridge.requests.find(row=>row.op==='play'),'后台回复没有交给原生播放器')
+ check(play.turn===1&&atob(play.data)==='audible'&&turns.length===1&&turns[0].type==='audio/wav'&&turns[0].id==='a'&&turns[0].conversationId==='original','后台轮次重放或助手串台')
+ check(!callBridge.requests.some(row=>row.method==='stop'),'切后台被提前挂断')
+ await until(()=>mini.querySelector('time').textContent!=='00:00','小窗计时停止')
+ Object.defineProperty(document,'hidden',{configurable:true,value:false})
+ emit('restore')
+ await until(()=>dialog.open&&!q('.phone-call-mini'),'点桌面小窗没有还原')
+ emit('ended')
+ await until(()=>!q('dialog.phone-call-modal'),'系统挂断后保留了通话')
+ check(readPhoneCallHistory('a')[0]?.state==='completed','系统挂断未记账')
+ check(callBridge.requests.filter(row=>row.method==='start').length===1,'最小化或还原重新打开了麦克风')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+finally{root.unmount()}
+</script></body></html>

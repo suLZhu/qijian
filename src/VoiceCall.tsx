@@ -1,11 +1,13 @@
 import {useEffect,useRef,useState} from 'react'
 import {IconClose} from './icons'
+import {PhoneCallControls} from './PhoneCallControls'
 
 /** Foreground, half-duplex call: record one utterance, process, play, then listen again. */
 export function VoiceCall({onTurn,onClose,autoStart=false,onConnected,onStopped}:{onTurn:(file:File,signal:AbortSignal)=>Promise<Blob>;onClose:()=>void;autoStart?:boolean;onConnected?:()=>void;onStopped?:(message:string)=>void}){
   const [phase,setPhase]=useState('准备通话'),[error,setError]=useState('')
   const alive=useRef(true),run=useRef(0),stream=useRef<MediaStream|null>(null),recorder=useRef<MediaRecorder|null>(null),context=useRef<AudioContext|null>(null),frame=useRef<number|null>(null),controller=useRef<AbortController|null>(null),player=useRef<HTMLAudioElement|null>(null),url=useRef('')
   const cleanup=()=>{run.current++;finishTurn.current=null;controller.current?.abort();controller.current=null;if(frame.current!==null)cancelAnimationFrame(frame.current);frame.current=null;if(recorder.current?.state==='recording')recorder.current.stop();recorder.current=null;stream.current?.getTracks().forEach(t=>t.stop());stream.current=null;if(context.current)void context.current.close().catch(()=>{});context.current=null;player.current?.pause();player.current=null;if(url.current)URL.revokeObjectURL(url.current);url.current=''}
+  const [muted,setMuted]=useState(false)
   const startRef=useRef<()=>void>(()=>{}),finishTurn=useRef<(()=>void)|null>(null)
   const stoppedRef=useRef(onStopped)
   stoppedRef.current=onStopped
@@ -19,7 +21,7 @@ export function VoiceCall({onTurn,onClose,autoStart=false,onConnected,onStopped}
     return()=>{mounted=false;alive.current=false;document.removeEventListener('visibilitychange',hidden);cleanup()}
   },[autoStart])
   async function start(){
-    cleanup();setError('');const id=run.current;const abort=new AbortController();controller.current=abort
+    cleanup();setError('');setMuted(false);const id=run.current;const abort=new AbortController();controller.current=abort
     try{
       if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==='undefined')throw Error('当前设备不支持语音通话')
       setPhase('等待麦克风权限');const input=await navigator.mediaDevices.getUserMedia({audio:true});if(id!==run.current||document.hidden){input.getTracks().forEach(t=>t.stop());return}stream.current=input
@@ -61,5 +63,7 @@ export function VoiceCall({onTurn,onClose,autoStart=false,onConnected,onStopped}
     }catch(e){if(id===run.current)stopped(e instanceof Error?e.message:'无法使用麦克风')}
   }
   startRef.current=()=>void start()
-  return <section className="voice-call" role={autoStart?undefined:'dialog'} aria-label={autoStart?undefined:'语音通话'}><button data-icon-action="" type="button" className="tray-close-icon" aria-label="关闭通话" onClick={()=>{cleanup();onClose()}}><IconClose size={16}/></button><p role="status">{phase}</p><p>说完稍停一下，或点「说完了」。切到后台会挂断。</p>{error&&<p role="alert">{error}</p>}{!autoStart&&(phase==='准备通话'||phase==='通话已停止')?<button type="button" onClick={()=>void start()}>开始通话</button>:null}{phase==='正在听你说话'&&<button type="button" className="voice-call-finish-turn" onClick={()=>finishTurn.current?.()}>说完了</button>}{(autoStart||phase!=='准备通话'&&phase!=='通话已停止')&&<button type="button" onClick={()=>{cleanup();onClose()}}>挂断</button>}</section>
+  function hangup(){cleanup();onClose()}
+  return <section className="voice-call" role={autoStart?undefined:'dialog'} aria-label={autoStart?undefined:'语音通话'}><button data-icon-action="" type="button" className="tray-close-icon" aria-label="关闭通话" onClick={hangup}><IconClose size={16}/></button><p role="status">{phase}</p><p>说完稍停一下，或点「说完了」。切到后台会挂断。</p>{error&&<p role="alert">{error}</p>}{!autoStart&&(phase==='准备通话'||phase==='通话已停止')?<button type="button" onClick={()=>void start()}>开始通话</button>:null}{phase==='正在听你说话'&&<button type="button" className="voice-call-finish-turn" onClick={()=>finishTurn.current?.()}>说完了</button>}{(autoStart||phase!=='准备通话'&&phase!=='通话已停止')&&<div className="phone-live-footer"><PhoneCallControls muted={muted} speaker={false} canRoute={false}
+    onMute={()=>{const next=!muted;stream.current?.getAudioTracks().forEach(track=>{track.enabled=!next});setMuted(next)}} onSpeaker={()=>{}} onHangup={hangup}/></div>}</section>
 }

@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
 import {activePhoneCall,makePhoneCall,savePhoneCall,transitionPhoneCall,type PhoneCallAction,type PhoneCallRecord} from './phoneCallHistory.mjs'
 import {subscribeIncomingAssistantCalls} from './phoneCallEvents'
+import {hasNativePhone} from './nativePhoneCall'
 
 type CallOptions={
   canCall:boolean
@@ -75,7 +76,12 @@ export function usePhoneCalls(options:CallOptions){
       const call=current.current
       if(call)change(call.id,'interrupt')
     }
-    function visibility(){if(document.hidden)interrupt()}
+    function visibility(){
+      if(!document.hidden)return
+      const call=current.current
+      // The Android microphone service owns an explicitly started call, not a ringing invitation.
+      if(call&&(call.state==='ringing'||!hasNativePhone()))interrupt()
+    }
     window.addEventListener('pagehide',interrupt)
     document.addEventListener('visibilitychange',visibility)
     return ()=>{

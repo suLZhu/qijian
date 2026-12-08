@@ -1,7 +1,9 @@
-import {useEffect,useMemo,useRef,type CSSProperties,type ReactNode} from 'react'
-import {IconPhone} from './icons'
+import {useEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode} from 'react'
+import {IconMinus,IconPhone} from './icons'
 import {phoneCallDuration,readPhoneCallHistory,type PhoneCallRecord} from './phoneCallHistory.mjs'
 import {VoiceCall} from './VoiceCall'
+import {NativePhonePanel} from './NativePhonePanel'
+import {hasNativePhone} from './nativePhoneCall'
 import {pushBackHandler} from './backStack.mjs'
 import './PhoneCalls.css'
 
@@ -66,12 +68,15 @@ export function PhoneCallOverlay({call,name,avatar,now,theme,onAccept,onClose,on
   onTurn:(file:File,signal:AbortSignal)=>Promise<Blob>;
 }){
   const ref=useRef<HTMLDialogElement>(null)
+  const avatarRef=useRef<HTMLSpanElement>(null)
   const closeRef=useRef(onClose)
   closeRef.current=onClose
+  const [expanded,setExpanded]=useState(true)
+  const native=hasNativePhone()
   const ringing=call.state==='ringing'
   useEffect(()=>{
     const dialog=ref.current
-    if(!dialog)return
+    if(!dialog||!expanded)return
     const previouslyFocused=document.activeElement instanceof HTMLElement?document.activeElement:null
     if(!dialog.open){if(typeof dialog.showModal==='function')dialog.showModal();else dialog.setAttribute('open','')}
     const unregister=pushBackHandler(()=>{closeRef.current();return true})
@@ -80,17 +85,26 @@ export function PhoneCallOverlay({call,name,avatar,now,theme,onAccept,onClose,on
       if(dialog.open){if(typeof dialog.close==='function')dialog.close();else dialog.removeAttribute('open')}
       if(previouslyFocused?.isConnected)previouslyFocused.focus()
     }
-  },[])
-  return <dialog ref={ref} className="phone-call-modal assistant-theme-scope" style={theme}
+  },[expanded])
+  const duration=callLength(phoneCallDuration(call,now))
+  return <><dialog ref={ref} className={'phone-call-modal assistant-theme-scope'+(ringing?'':' phone-call-full')} style={theme}
       aria-label={ringing?'模拟来电':'语音通话'} onCancel={e=>{e.preventDefault();onClose()}}>
+    {!ringing&&<button type="button" className="phone-call-minimize" data-icon-action="" aria-label="最小化通话" onClick={()=>setExpanded(false)}><IconMinus size={19}/><span>最小化</span></button>}
     <header className="phone-call-modal-heading">
-      <span className="phone-call-avatar" aria-hidden="true">{avatar}</span>
+      {!ringing&&<p className="phone-live-time"><time>{duration}</time></p>}
+      <span ref={avatarRef} className="phone-call-avatar" aria-hidden="true">{avatar}</span>
       <h2>{name}</h2>
-      <p>{ringing?'模拟来电':call.state==='connected'?callLength(phoneCallDuration(call,now)):'正在建立应用内通话'}</p>
+      {ringing&&<p>模拟来电</p>}
     </header>
     {ringing?<><p className="phone-call-consent">接听后才会启用麦克风。</p><div className="phone-call-ringing-actions">
       <button type="button" className="phone-call-decline" onClick={onClose}><IconPhone size={16}/>拒绝</button>
       <button type="button" className="phone-call-primary" onClick={onAccept}><IconPhone size={16}/>接听</button>
-    </div></>:<VoiceCall autoStart onTurn={onTurn} onClose={onClose} onConnected={onConnected} onStopped={onStopped}/>}
+    </div></>:native?<NativePhonePanel id={call.id} name={name} avatar={avatarRef} themeRoot={ref}
+      onTurn={onTurn} onClose={onClose} onConnected={onConnected} onStopped={onStopped} onRestore={()=>setExpanded(true)}/>
+      :<VoiceCall autoStart onTurn={onTurn} onClose={onClose} onConnected={onConnected} onStopped={onStopped}/>}
   </dialog>
+  {!expanded&&<button type="button" className="phone-call-mini assistant-theme-scope" style={theme} aria-label={'返回 '+name+' 的通话'} onClick={()=>setExpanded(true)}>
+    <span className="phone-call-avatar" aria-hidden="true">{avatar}</span><time>{duration}</time>
+  </button>}
+  </>
 }

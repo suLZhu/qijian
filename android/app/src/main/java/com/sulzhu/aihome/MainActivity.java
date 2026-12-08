@@ -96,6 +96,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(MemoryDirectoryPlugin.class);
         registerPlugin(ChatLocationPlugin.class);
         registerPlugin(PhoneFilesPlugin.class);
+        registerPlugin(PhoneCallPlugin.class);
         registerPlugin(AutonomousLockPlugin.class);
         super.onCreate(savedInstanceState);
         setupEdgeToEdge();
@@ -107,16 +108,24 @@ public class MainActivity extends BridgeActivity {
         super.onNewIntent(intent);
         setIntent(intent);
         if (systemBridge != null) systemBridge.handleOpenIntent(intent);
+        PhoneCallService.onReturnIntent(intent);
     }
 
     @Override
     public void onResume() {
         super.onResume();
+        PhoneCallService.setAppVisible(true);
         // 从后台回来 / 切主题后重新灌一次，防止页面重建丢失内联变量。
         injectSafeArea();
         applyFontScaleToWebView();
         if (systemBridge != null) systemBridge.onResume();
         if (oauthBridge != null) oauthBridge.restore();
+    }
+
+    @Override
+    public void onStop() {
+        PhoneCallService.setAppVisible(false);
+        super.onStop();
     }
 
     /** 供 SystemBridge 复用：主 WebView 存在时同步执行一小段 JS。 */
