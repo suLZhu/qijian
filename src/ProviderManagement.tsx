@@ -566,8 +566,8 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
           {newMultiKey&&<div className="vendor-inline-keys">
             {newExtraKeys.map((k,i)=><div className="vendor-key-manager-row" key={k.id}>
               <div className="vendor-key-manager-row-head">
-                <span className="vendor-key-role-pill backup">备用 {i+1}</span>
                 <input aria-label={'备用 Key '+(i+1)+' 备注'} value={k.label} onChange={e=>setNewExtraKeys(a=>a.map(x=>x.id===k.id?{...x,label:e.target.value}:x))} placeholder="备注名"/>
+                <span className="vendor-key-role-label">备用 {i+1}</span>
               </div>
               <div className="key-input-row vendor-managed-key-input">
                 <input aria-label={'备用 API Key '+(i+1)} type="text" inputMode="text" style={{WebkitTextSecurity:k.visible?'none':'disc'} as any} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={k.value} onChange={e=>setNewExtraKeys(a=>a.map(x=>x.id===k.id?{...x,value:e.target.value}:x))} placeholder="输入 API Key"/>
@@ -600,8 +600,8 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
           {showBackupKeys&&<div className="vendor-inline-keys">
             {backupKeys.length===0?<p className="vendor-inline-empty">还没有备用 Key。</p>:backupKeys.map((k,index)=><div className="vendor-key-manager-row" key={k.id}>
               <div className="vendor-key-manager-row-head">
-                <span className="vendor-key-role-pill">备用 {index+1}</span>
                 <input aria-label="Key 备注名" value={k.label} onChange={e=>patch(active.id,v=>({...v,keys:v.keys.map(x=>x.id===k.id?{...x,label:e.target.value}:x)}))} placeholder="备注名"/>
+                <span className="vendor-key-role-label">备用 {index+1}</span>
               </div>
               <div className="key-input-row vendor-managed-key-input">
                 <input aria-label={'备用 API Key '+(index+1)} type="text" inputMode="text" style={{WebkitTextSecurity:showKey?'none':'disc'} as any} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={k.value} onChange={e=>{patch(active.id,v=>({...v,keys:v.keys.map(x=>x.id===k.id?{...x,value:e.target.value}:x)}));invalidateModelList(active.id)}} placeholder="输入 API Key"/>
