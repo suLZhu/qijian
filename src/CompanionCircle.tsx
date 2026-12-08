@@ -4,6 +4,8 @@ import {IconArrowBottom,IconBack,IconCheck,IconEmoji,IconMic,IconCalendar,IconCi
 import {EmojiPicker} from './EmojiPicker'
 import {ComposerVoiceRecorder} from './ComposerVoiceRecorder'
 import {observeComposerSize} from './composerSizing'
+import {useChatComposerIme} from './useChatComposerIme'
+import {useChatBottomFollow} from './useChatBottomFollow'
 import {pushBackHandler} from './backStack.mjs'
 import {circleMentions,circleReplyPrefs,circleReplyTargets} from './circleReplyModes.mjs'
 import {PaperPanel} from './WindowHome'
@@ -190,19 +192,14 @@ export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat
   const entries=useRef<HTMLDivElement>(null)
   const field=useRef<HTMLTextAreaElement>(null)
   const trayFocus=useRef<HTMLButtonElement>(null)
-  const stick=useRef(true)
+  const sendGesture=useRef(false)
+  const activeChat=useRef(chatOpen);activeChat.current=chatOpen
+  const ime=useChatComposerIme(field,setGroupDraft,`${groupKey}:${chatOpen}:${tray==='voice'}`)
+  const scrolling=useChatBottomFollow({viewport:log,content:entries,active:chatOpen,scope:groupKey,rows:'.qj-circle-message',onFollowChange:setFollowing})
   const activeIds=new Set(members.map(a=>a.id))
   const messages=history.filter(m=>m.authorId===null||activeIds.has(m.authorId))
   const me={id:'',name:'我',avatar:userAvatar}
   useEffect(()=>()=>request.current?.abort(),[])
-  const follow=()=>{if(log.current)log.current.scrollTop=log.current.scrollHeight}
-  useLayoutEffect(()=>{if(chatOpen&&stick.current)follow()},[chatOpen,history,typing,tray])
-  useLayoutEffect(()=>{
-    if(!chatOpen||!log.current||!entries.current||typeof ResizeObserver==='undefined')return
-    const observer=new ResizeObserver(()=>{if(stick.current)follow()})
-    observer.observe(log.current);observer.observe(entries.current)
-    return ()=>observer.disconnect()
-  },[chatOpen])
   useLayoutEffect(()=>observeComposerSize(field.current),[chatOpen,groupDraft,tray])
   useEffect(()=>{
     if(!chatOpen){
@@ -226,7 +223,7 @@ export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat
     return ()=>{off();document.removeEventListener('pointerdown',dismiss)}
   },[chatOpen,tray])
   function openChat(){
-    stick.current=true;setFollowing(true);setGroupError('');onOpenChat()
+    setGroupError('');onOpenChat()
   }
   function toggleTray(next:Tray){setTray(current=>current===next?null:next)}
   function insertDraft(value:string){
@@ -245,13 +242,21 @@ export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat
     setText('');setAudience('');setPhoto('');setError('');setPanel('moments')
   }
   async function sendGroup(){
-    if(request.current||!groupDraft.trim()||!members.length)return
-    const {targets,lastSpeaker}=circleReplyTargets(members,groupDraft.trim(),prefs)
+    if(request.current||sendGesture.current||!members.length)return
+    const source=field.current
+    sendGesture.current=true
+    let text:string
+    try{
+      const value=ime.readText(groupDraft)
+      text=(typeof value==='string'?value:await value).trim()
+      if(!activeChat.current||field.current!==source||!text)return
+    }finally{sendGesture.current=false}
+    const {targets,lastSpeaker}=circleReplyTargets(members,text,prefs)
     if(targets.length&&!reply){setGroupError('聊天室未配置可用的对话服务。');return}
-    const userMessage:CircleMessage={id:id(),at:iso(),authorId:null,authorName:'用户',text:groupDraft.trim()}
+    const userMessage:CircleMessage={id:id(),at:iso(),authorId:null,authorName:'用户',text}
     setGroupError('')
     if(!saveHistory(old=>[...old,userMessage]))return
-    setGroupDraft('');setTray(null);stick.current=true;setFollowing(true)
+    setGroupDraft('');setTray(null);scrolling.jump()
     if(lastSpeaker)savePrefs({...prefs,lastSpeaker})
     if(!targets.length||!reply)return
     const recent=[...messages,userMessage].slice(-18)
@@ -299,11 +304,7 @@ export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat
         </button>)}
       </section>}
     </header>
-    <div className="qj-circle-messages" ref={log} role="log" aria-label="群聊消息" onScroll={e=>{
-      const el=e.currentTarget
-      const atEnd=el.scrollHeight-el.clientHeight-el.scrollTop<42
-      stick.current=atEnd;setFollowing(atEnd)
-    }}>
+    <div className="qj-circle-messages" ref={log} role="log" aria-label="群聊消息" {...scrolling.events}>
       <div className="qj-circle-entries" ref={entries}>
         {!messages.length&&<p className="qj-circle-chat-empty">打个招呼吧。</p>}
         {messages.map((row,i)=>{
@@ -321,7 +322,7 @@ export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat
     </div>
     {groupError&&<small className="qj-circle-chat-error" role="alert">{groupError}</small>}
     <div className="qj-circle-compose">
-      {!following&&<button type="button" className="qj-icon qj-circle-latest" aria-label="回到最新" onClick={()=>{stick.current=true;follow();setFollowing(true)}}><IconArrowBottom size={15}/></button>}
+      {!following&&<button type="button" className="qj-icon qj-circle-latest" aria-label="回到最新" onClick={scrolling.jump}><IconArrowBottom size={15}/></button>}
       {tray==='emoji'&&<div className="qj-circle-compose-tray" data-circle-tray><EmojiPicker onClose={()=>dismissTray()} onEmoji={insertDraft}/></div>}
       {tray==='mention'&&<div className="qj-circle-compose-tray qj-circle-mention" data-circle-tray aria-label="选择要点名的助手">
         {circleMentions(members).map(member=><button type="button" key={member.id} className="qj-action"
@@ -332,13 +333,13 @@ export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat
         <div className="qj-compose-box">
           <ExpandableTextarea textareaRef={field} className="qj-compose-input" value={groupDraft} rows={3} maxLength={4000}
             placeholder="输入消息…" aria-label="群聊消息" onChange={e=>setGroupDraft(e.target.value)}
-            onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void sendGroup()}}}/>
+            {...ime.fieldEvents} onKeyDown={e=>{if(ime.enterSends(e)){e.preventDefault();void sendGroup()}}}/>
           <div className="qj-compose-actions">
             <div className="qj-compose-spacer"/>
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="表情" aria-expanded={tray==='emoji'} onClick={()=>toggleTray('emoji')}><IconEmoji size={19}/></button>
             {transcribe&&<button type="button" className="qj-icon" data-circle-tray-button aria-label="语音输入（转文字）" onClick={()=>toggleTray('voice')}><IconMic size={19}/></button>}
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="点名助手" aria-expanded={tray==='mention'} disabled={!members.length} onClick={()=>toggleTray('mention')}><IconPlus size={18}/></button>
-            <button type="submit" className="qj-send" aria-label="发送群聊消息" disabled={busy||!groupDraft.trim()||!members.length}><IconSend size={17}/></button>
+            <button type="submit" className="qj-send" data-circle-tray-button aria-label="发送群聊消息" disabled={busy||(!groupDraft.trim()&&!ime.active)||!members.length} onPointerDown={ime.preserveFocus}><IconSend size={17}/></button>
           </div>
         </div>
       </form>}

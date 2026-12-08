@@ -3,6 +3,8 @@ import {WindowHome, windowMoment} from './WindowHome'
 import recordWindow from './assets/window-record.webp'
 import {useShellSwipe} from './useShellSwipe'
 import {observeComposerSize} from './composerSizing'
+import {useChatComposerIme} from './useChatComposerIme'
+import {useChatBottomFollow} from './useChatBottomFollow'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {ReservedAutonomy, SettingsTools} from './SettingsControls'
 import {PhotoAlbum} from './PhotoAlbum'
@@ -419,11 +421,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   ]):[]
   const visibleChatScope=useRef('')
   visibleChatScope.current=view==='chat'?scope:''
-  const composing=useRef(false)
-  const [imeActive,setImeActive]=useState(false)
+  const ime=useChatComposerIme(composeRef,props.onDraftChange,view+scope)
   const submitLock=useRef<symbol|null>(null)
-  const setComposing=(active:boolean)=>{composing.current=active;setImeActive(active)}
-  useEffect(()=>{setComposing(false)},[scope,view])
   const submit = async () => {
     const field=composeRef.current
     if(submitLock.current||readingFiles||!props.onSend)return
@@ -431,25 +430,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     submitLock.current=lock
     const unlock=()=>{if(submitLock.current===lock)submitLock.current=null}
     try{
-      let committed:string|undefined
-      if(field&&composing.current){
-        // Commit the native input method with this send gesture. Keep using
-        // the captured field so switching assistants can't send from a new draft.
-        committed=await new Promise<string>(resolve=>{
-          let timer:number
-          const done=()=>{
-            window.clearTimeout(timer);field.removeEventListener('compositionend',done)
-            const value=field.value
-            window.setTimeout(()=>resolve(field.value||value),0) // allow the final native input event to land
-          }
-          field.addEventListener('compositionend',done,{once:true})
-          timer=window.setTimeout(done,110)
-          field.blur()
-        })
-        if(visibleChatScope.current!==scope||composeRef.current!==field)return
-        setComposing(false)
-      }
-      const text=(committed??field?.value??draft).trim()
+      const current=ime.readText(draft)
+      const text=(typeof current==='string'?current:await current).trim()
+      if(visibleChatScope.current!==scope||composeRef.current!==field)return
       if(!text&&!attachments.length)return
       let accepted=false
       const onAccepted=()=>{
@@ -465,26 +448,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   }
   const mainRef = useRef<HTMLElement>(null)
   const chatRef = useRef<HTMLDivElement>(null)
-  const followLatest = useRef(true)
-  // Native focus reveal and WebView viewport changes also fire scroll events.
-  // Only an actual history gesture can suspend follow mode.
-  const historyIntentUntil=useRef(0)
-  const touchHistory=useRef<{x:number;y:number}|null>(null)
-  const noteHistoryIntent=()=>{historyIntentUntil.current=performance.now()+1100}
-  const touchScrollStart=(event:React.TouchEvent<HTMLElement>)=>{
-    const touch=event.touches.length===1?event.touches[0]:null
-    touchHistory.current=touch?{x:touch.clientX,y:touch.clientY}:null
-  }
-  const touchScrollMove=(event:React.TouchEvent<HTMLElement>)=>{
-    const origin=touchHistory.current,touch=event.touches.length===1?event.touches[0]:null
-    if(!origin||!touch)return
-    const dy=touch.clientY-origin.y
-    if(dy>5&&dy>Math.abs(touch.clientX-origin.x))noteHistoryIntent()
-  }
-  const lastScroll = useRef({top:0,viewport:0,height:0})
   const [readingHistory,setReadingHistory]=useState<{scope:string;count:number}|null>(null)
   const readingThisHistory=readingHistory?.scope===scope?readingHistory:null
-  const readingAnchor=useRef<{element:HTMLElement;offset:number}|null>(null)
   const [historyWindow, setHistoryWindow] = useState({ scope: '', limit: 40 })
   const baseHistoryLimit = historyWindow.scope === scope ? historyWindow.limit : 40
   // Keep the visible history window stable if a new message arrives while reading older ones.
@@ -496,22 +461,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
 
   const historyStart = Math.max(0, actualMessages.length - historyLimit)
 
-  function rememberReadingPosition(main:HTMLElement){
-    const frame=main.getBoundingClientRect()
-    const element=Array.from(main.querySelectorAll<HTMLElement>('.qj-message')).find(row=>row.getBoundingClientRect().bottom>frame.top)
-    readingAnchor.current=element?{element,offset:element.getBoundingClientRect().top-frame.top}:null
-  }
-
-  function pauseChatFollow(){
-    const main=mainRef.current
-    if(!main)return
-    followLatest.current=false
-    rememberReadingPosition(main)
-    setReadingHistory(current=>current?.scope===scope?current:{scope,count:actualMessages.length})
-  }
-
   function loadOlderMessages(){
-    pauseChatFollow()
+    scrolling.pause()
     setHistoryWindow({scope,limit:baseHistoryLimit+40})
   }
 
@@ -528,50 +479,11 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     }
     previousNav.current = {view, section}
   }, [view, section])
-  function captureScroll(main:HTMLElement){
-    lastScroll.current={top:main.scrollTop,viewport:main.clientHeight,height:main.scrollHeight}
-  }
-
-  function settleChatLayout(main:HTMLElement){
-    if(followLatest.current){
-      main.scrollTop=main.scrollHeight
-    }else{
-      const anchor=readingAnchor.current
-      if(anchor&&main.contains(anchor.element)){
-        const top=main.getBoundingClientRect().top
-        const delta=anchor.element.getBoundingClientRect().top-top-anchor.offset
-        if(Math.abs(delta)>.5)main.scrollTop+=delta
-        // If the new height forced a clamp, keep the actual reachable position.
-        anchor.offset=anchor.element.getBoundingClientRect().top-top
-      }else rememberReadingPosition(main)
-    }
-    captureScroll(main)
-  }
-
-  function jumpToLatest(){
-    followLatest.current=true
-    historyIntentUntil.current=0;touchHistory.current=null
-    readingAnchor.current=null
-    setReadingHistory(null)
-    if(mainRef.current)settleChatLayout(mainRef.current)
-  }
-
-  useLayoutEffect(()=>{
-    const main=mainRef.current,content=chatRef.current
-    if(view!=='chat'||!main||!content)return
-    jumpToLatest()
-    // Layout changes never switch modes: the default is to follow the latest.
-    // Resize changes can come from streamed text, unfolded reasoning, media
-    // decoding, or the composer and native keyboard resizing the viewport.
-    const observer=new ResizeObserver(()=>settleChatLayout(main))
-    observer.observe(content)
-    observer.observe(main)
-    return ()=>observer.disconnect()
-  },[scope,view])
-
-  useLayoutEffect(()=>{
-    if(view==='chat'&&mainRef.current)settleChatLayout(mainRef.current)
-  },[actualMessages,historyLimit,scope,view,stage])
+  const scrolling=useChatBottomFollow({
+    viewport:mainRef,content:chatRef,active:view==='chat',scope,rows:'.qj-message',
+    onFollowChange:following=>setReadingHistory(current=>following?null:current?.scope===scope?current:{scope,count:actualMessages.length}),
+  })
+  const jumpToLatest=scrolling.jump
 
   function openSection(name: string) {
     if (view === 'settings' && !section) settingsScrollRef.current = mainRef.current?.scrollTop || 0
@@ -721,26 +633,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view==='chat'&&errorNotice&&<p className="qj-chat-error" role="alert">{errorNotice}</p>}
     </header>}
     <div className="theme-decoration-top" aria-hidden="true"/>
-    <main aria-label={settingsDetail?title:view==='circle'?'负一屏':undefined} className={'qj-main'+(view==='chat'?' qj-chat-scroll assistant-theme-scope':'')+(rootSwipe?' qj-root-swipe':'')} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} tabIndex={view==='chat'?0:undefined}
-      onWheel={event=>{if(view==='chat'&&event.deltaY<0&&Math.abs(event.deltaY)>Math.abs(event.deltaX))noteHistoryIntent()}}
-      onTouchStart={view==='chat'?touchScrollStart:undefined} onTouchMove={view==='chat'?touchScrollMove:undefined}
-      onTouchEnd={()=>{touchHistory.current=null}} onTouchCancel={()=>{touchHistory.current=null}}
-      onKeyDown={event=>{if(view==='chat'&&event.target===event.currentTarget&&(['ArrowUp','PageUp','Home'].includes(event.key)||event.key===' '&&event.shiftKey))noteHistoryIntent()}}
-      onScroll={event=>{
-        if(view!=='chat')return
-        const main=event.currentTarget
-        const previous=lastScroll.current
-        const {clientHeight:viewport,scrollHeight:height,scrollTop:top}=main
-        if(previous.viewport!==viewport||previous.height!==height){settleChatLayout(main);return}
-        if(top===previous.top)return
-        const nearEnd=height-viewport-top<Math.min(48,viewport/4)
-        if(followLatest.current){
-          const userMovingUp=top<previous.top&&performance.now()<historyIntentUntil.current
-          if(userMovingUp&&!nearEnd){captureScroll(main);pauseChatFollow()}
-          else if(!userMovingUp)settleChatLayout(main)
-        }else if(nearEnd)jumpToLatest()
-        else{captureScroll(main);rememberReadingPosition(main)}
-      }}>
+    <main aria-label={settingsDetail?title:view==='circle'?'负一屏':undefined} className={'qj-main'+(view==='chat'?' qj-chat-scroll assistant-theme-scope':'')+(rootSwipe?' qj-root-swipe':'')} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} {...scrolling.events}>
       {(view==='circle'||view==='circle-chat')&&<CompanionCircle key={JSON.stringify(data.assistants.slice(0,2).map(a=>a.id).sort())}
         assistants={data.assistants} userAvatar={props.userAvatar} reply={props.onCircleReply}
         chatOpen={view==='circle-chat'} onOpenChat={()=>go('circle-chat')} onBack={handleBack}
@@ -947,14 +840,14 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     {view==='chat'&&readingThisHistory&&<div className="qj-latest-row assistant-theme-scope" style={activeChatStyle}><button data-icon-action="" type="button" className="qj-action" aria-label="回到最新" title="回到最新" onClick={jumpToLatest}><IconArrowBottom size={16}/></button></div>}
     {view==='chat'&&emojiOpen&&selection?.scope!==scope&&voiceScope!==scope&&<div ref={emojiTray} className="qj-tool-tray qj-emoji-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="选择表情"><EmojiPicker onClose={()=>setEmojiOpen(false)} onEmoji={emoji=>{const field=composeRef.current,start=field?.selectionStart??draft.length,end=field?.selectionEnd??start;props.onDraftChange?.(draft.slice(0,start)+emoji+draft.slice(end));requestAnimationFrame(()=>{field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>{const type=url.startsWith('data:image/')?(url.slice(5,url.indexOf(';'))||'image/webp'):/\.png(?:\?|$)/i.test(url)?'image/png':/\.jpe?g(?:\?|$)/i.test(url)?'image/jpeg':/\.gif(?:\?|$)/i.test(url)?'image/gif':'image/webp';setAttachments(old=>[...old,{name:'图片表情',type,size:Math.max(1,Math.round(url.length*.75)),dataUrl:url,preview:url}].slice(0,8));setEmojiOpen(false)}}/></div>}
     {view === 'chat' && selection?.scope!==scope && voiceScope!==scope && <div className="qj-composer assistant-theme-scope" style={activeChatStyle}><div className="qj-compose-box">
-      <ExpandableTextarea key={scope} textareaRef={composeRef} className="qj-compose-input" value={draft} onChange={e=>props.onDraftChange?.(e.target.value)} onCompositionStart={()=>setComposing(true)} onCompositionEnd={e=>{props.onDraftChange?.(e.currentTarget.value);setComposing(false)}} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!composing.current&&!e.nativeEvent.isComposing&&e.keyCode!==229){e.preventDefault();void submit()}}} placeholder="输入消息…" rows={1} aria-label="输入消息"/>
+      <ExpandableTextarea key={scope} textareaRef={composeRef} className="qj-compose-input" value={draft} onChange={e=>props.onDraftChange?.(e.target.value)} {...ime.fieldEvents} onKeyDown={e=>{if(ime.enterSends(e)){e.preventDefault();void submit()}}} placeholder="输入消息…" rows={1} aria-label="输入消息"/>
       <div className="qj-compose-actions">
         {props.renderModelPicker&&<button type="button" className="qj-compose-model" aria-label="选择模型" onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false);setModelOpen(true)}}><IconGrid size={15}/><span>{props.modelLabel||'选择模型'}</span></button>}
         <div className="qj-compose-spacer"/>
         <button ref={emojiButton} type="button" className="qj-icon" aria-label="表情" aria-expanded={emojiOpen} onClick={()=>{setToolsOpen(false);setBindingPanel(null);setVoiceScope(null);setTokensOpen(false);setEmojiOpen(v=>!v)}}><IconEmoji size={19}/></button>
         {props.onSendVoice&&activeConversation?.id&&<button type="button" className="qj-icon" aria-label="语音输入" onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceScope(scope)}}><IconMic size={19}/></button>}
         <button type="button" className="qj-icon" aria-label="聊天工具" aria-expanded={toolsOpen} onClick={()=>{setBindingPanel(null);setVoiceScope(null);setEmojiOpen(false);setTokensOpen(false);setToolsOpen(v=>!v)}}><IconPlus size={18}/></button>
-        {props.sending&&!draft.trim()&&!attachments.length&&!imeActive?<button type="button" className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>:<button type="button" className="qj-send" aria-label="发送" disabled={(!draft.trim()&&!attachments.length&&!imeActive)||readingFiles} onPointerDown={event=>{if(document.activeElement===composeRef.current)event.preventDefault()}} onClick={()=>void submit()}><IconSend size={17}/></button>}
+        {props.sending&&!draft.trim()&&!attachments.length&&!ime.active?<button type="button" className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>:<button type="button" className="qj-send" aria-label="发送" disabled={(!draft.trim()&&!attachments.length&&!ime.active)||readingFiles} onPointerDown={ime.preserveFocus} onClick={()=>void submit()}><IconSend size={17}/></button>}
       </div></div></div>}
     {view === 'chat' && speechStatus && <div className="qj-chat-speech-status assistant-theme-scope" style={activeChatStyle} role="status">{speechStatus}{speechPlayer.current&&<button type="button" onClick={()=>{stopSpeech();setSpeechStatus('')}}>停止播放</button>}</div>}
     {(rootIndex>=0&&!phoneApp&&!(view==='phone'&&phoneReturn.current==='chat')||view==='theme'||view==='profile')&&

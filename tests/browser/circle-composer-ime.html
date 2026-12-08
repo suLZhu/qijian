@@ -1,0 +1,89 @@
+<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import '/src/index.css'
+import '/src/App.css'
+import '/src/base-ui.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {DEFAULT_THEME,themeStyle} from '/src/theme.ts'
+const q=s=>document.querySelector(s),wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+const check=(x,msg)=>{if(!x)throw Error(msg)}
+async function until(read,msg){for(let i=0;i<150;i++){const result=read();if(result)return result;await wait(20)}throw Error(msg)}
+const sends=[],complete=[]
+const roster=[{id:'a',name:'晏未晞'},{id:'b',name:'言朔'}]
+const group=()=>q('.qj-circle-chat')
+const field=()=>group()?.querySelector('textarea.qj-compose-input')
+const send=()=>group()?.querySelector('.qj-send')
+const log=()=>q('.qj-circle-messages')
+const gap=()=>log()?log().scrollHeight-log().clientHeight-log().scrollTop:Infinity
+const change=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set
+const root=createRoot(q('#app'))
+const setDraft=(node,value)=>{change.call(node,value);node.dispatchEvent(new Event('input',{bubbles:true}))}
+async function open(){
+  ;(await until(()=>q('button[data-destination="circle"]'),'找不到负一屏')).click()
+  ;(await until(()=>q('.qj-circle-group'),'找不到聊天室')).click()
+  return until(field,'找不到群聊输入框')
+}
+try{
+ const html=document.documentElement
+ document.body.classList.add('base-ui')
+ for(const [k,v] of Object.entries(themeStyle(DEFAULT_THEME)))html.style.setProperty(k,v)
+ localStorage.setItem('ai-home.companionCircle.chat.v1.["a","b"]',JSON.stringify(Array.from({length:30},(_,i)=>({
+  id:'circle-'+i,at:new Date(Date.UTC(2026,11,8,10,i)).toISOString(),authorId:i%2===0?'a':'b',
+  authorName:i%2===0?'晏未晞':'言朔',text:'历史 '+i+'，用来验证群聊不会突然跳走。'.repeat(4),
+ }))))
+ root.render(React.createElement(AppLayout,{
+  assistants:roster,person:'a',conversations:{a:[{id:'chat',title:'私聊',messages:[]}]},
+  activeIds:{a:'chat'},onCircleReply:(target,messages)=>new Promise(resolve=>{sends.push(messages.at(-1).text);complete.push(resolve)})
+ }))
+ const input=await open()
+ await until(()=>log().scrollHeight>log().clientHeight+500&&gap()<=2,'初次进入聊天室没有贴到最新')
+ input.focus()
+ check(getComputedStyle(input).outlineStyle==='none'&&getComputedStyle(input).borderBottomWidth==='0px','群聊输入焦点之间多了一条线')
+ check(parseFloat(getComputedStyle(q('.qj-compose-box')).borderWidth)>0&&getComputedStyle(q('.qj-compose-actions')).borderTopWidth==='0px','不是单一外框')
+ html.dataset.keyboard='open';html.dataset.keyboardNative='open';html.style.setProperty('--app-keyboard-height','185px')
+ await until(()=>gap()<=2&&send().getBoundingClientRect().bottom<innerHeight-184,'键盘遮住发送按钮或最后一条')
+ setDraft(input,'不用先点出去')
+ await until(()=>!send().disabled,'有效消息不能直接发送')
+ document.body.dataset.tapComposer='text'
+ await until(()=>sends[0]==='不用先点出去'&&input.value==='','第一次触摸未发送')
+ await until(()=>q('.qj-circle-typing')&&gap()<=2,'回复状态未跟随')
+ log().scrollTop=220
+ await until(()=>gap()<=2&&!q('.qj-circle-latest'),'系统焦点滚动让群聊误入翻历史')
+ complete.shift()('回复内容增高。'.repeat(180))
+ await until(()=>!q('.qj-circle-typing')&&gap()<=2,'长回复后没有跟到最下面')
+ q('.qj-circle-chat [aria-label="表情"]').click()
+ await until(()=>q('.qj-circle-compose-tray')&&gap()<=2,'展开表情后没有跟随')
+ check(log().getBoundingClientRect().bottom<=q('.qj-circle-compose-tray').getBoundingClientRect().top+.5,'表情盖住最后一条')
+ q('.qj-circle-chat [aria-label="表情"]').click()
+ input.focus()
+ input.dispatchEvent(new CompositionEvent('compositionstart',{data:'ni',bubbles:true}))
+ change.call(input,'ni')
+ await until(()=>!send().disabled,'还在选字时发送按钮不能点')
+ input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true,cancelable:true}))
+ check(sends.length===1,'输入法选字时提前发送')
+ input.addEventListener('blur',()=>{
+  change.call(input,'你好')
+  input.dispatchEvent(new CompositionEvent('compositionend',{data:'你好',bubbles:true}))
+ },{once:true})
+ document.body.dataset.tapComposer='ime'
+ await until(()=>sends.length===2&&input.value==='','IME 一次点击没提交')
+ check(sends[1]==='你好','IME 发送的是旧文本或拼音')
+ log().dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:-180}))
+ log().scrollTop=240
+ await until(()=>q('.qj-circle-latest'),'主动上翻后没有进入翻历史')
+ const before=log().scrollTop
+ complete.shift()('历史位置不能被新消息抢走。'.repeat(60))
+ await until(()=>!q('.qj-circle-typing'),'第二次回复没有结束')
+ check(sends.length===2&&q('.qj-circle-latest')&&Math.abs(log().scrollTop-before)<=2,'回复重复或抢走用户主动翻历史的位置')
+ q('.qj-circle-latest').click()
+ await until(()=>gap()<=2&&!q('.qj-circle-latest'),'点击回到最新没有恢复跟随')
+ q('.qj-circle-chat-top [aria-label="返回"]').click()
+ ;(await until(()=>q('.qj-circle-group'),'不能返回负一屏')).click()
+ await until(()=>gap()<=2&&!q('.qj-circle-latest'),'重新进入群聊未默认贴底')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount()}
+</script></body></html>
