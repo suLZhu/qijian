@@ -17,7 +17,11 @@ localStorage.removeItem('ai-home.hearing.a')
 function Fixture(){
   const [draft,setDraft]=useState('草稿'),[messages,setMessages]=useState([])
   return React.createElement(AppLayout,{assistants:[{id:'a',name:'测试助手'}],person:'a',messages,draft,onDraftChange:setDraft,
-    conversations:{a:[{id:'c',title:'聊天',messages}]},activeIds:{a:'c'},renderBinding:kind=>React.createElement('div',null,kind),
+    conversations:{a:[{id:'c',title:'聊天',messages}]},activeIds:{a:'c'},renderBinding:kind=>React.createElement('div',{className:'world-mcp-matrix binding-list'},
+      React.createElement('section',{className:'wm-col'},Array.from({length:18},(_,index)=>
+        React.createElement('label',{className:'binding-row',key:index},
+          React.createElement('span',{className:'binding-label'},kind+'-很长的资源-'.repeat(5)+index),
+          React.createElement('input',{type:'checkbox',className:'binding-switch',defaultChecked:true}))))),
     onTranscribeVoice:async(person,file)=>{if(person!=='a'||!file.size)throw Error('转文字没有拿到录音');transcribes++;if(transcribes===1)throw Error('未配置语音转文字');return '录音转写'},
     onSendVoice:async(person,conversation,file,text)=>{sent.push({person,conversation,file,text});setMessages([{id:'voice',role:'user',content:text,attachments:[{name:file.name,type:file.type,size:file.size,preview:URL.createObjectURL(file)}]}]);return true}
   })
@@ -61,6 +65,24 @@ try{
   await until(()=>button('.qj-image-choices button','相册')&&button('.qj-image-choices button','拍照'),'没有展开图片来源')
   button('.qj-attachment-actions button','世界书').click()
   await until(()=>q('.qj-binding-tray[aria-label="世界书"]')&&!q('.qj-tools-panel'),'没有互斥切换到世界书')
+  function checkBindingSheet(name){
+    const sheet=q('.qj-binding-tray[aria-label="'+name+'"]')
+    const body=sheet.querySelector('.qj-binding-body'),row=body.querySelector('.binding-row')
+    const header=sheet.querySelector('header'),firstClose=header.getBoundingClientRect().top
+    if(row.getBoundingClientRect().width<body.clientWidth-2||row.getBoundingClientRect().height<48||
+       body.scrollWidth>body.clientWidth+1||body.scrollHeight<=body.clientHeight||sheet.scrollHeight>sheet.clientHeight+1||
+       parseFloat(getComputedStyle(sheet).paddingBottom)<21)throw Error(name+'仍是半幅、行过矮、不可滚动或侵入底部安全区')
+    body.scrollTop=body.scrollHeight
+    if(!body.scrollTop||header.getBoundingClientRect().top!==firstClose)throw Error(name+'滚动后无法固定关闭入口')
+    header.querySelector('button').click()
+  }
+  checkBindingSheet('世界书')
+  q('button[aria-label="聊天工具"]').click()
+  const masterSwitch=await until(()=>q('.qj-tools-panel [aria-label="工具调用总开关"]'),'找不到工具总开关')
+  if(masterSwitch.checked)masterSwitch.click()
+  ;(await until(()=>button('.qj-attachment-actions button','MCP'),'没有 MCP 入口')).click()
+  await until(()=>q('.qj-binding-tray[aria-label="MCP"] [role="status"]')?.textContent.includes('总开关已关闭'),'MCP 未说明绑定与工具总开关的差异')
+  checkBindingSheet('MCP')
   q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{root.unmount();navigator.mediaDevices.getUserMedia=gum;for(const stream of streams)for(const track of stream.getTracks())track.stop()}

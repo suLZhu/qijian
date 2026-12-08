@@ -9,7 +9,7 @@ const fixtures=[
   'system-setup-dialog','dialog-shell-unified','popups-compact-theme','feedback-visual-layout','voice-call','chat-composer-voice','voice-call-entry','voice-call-permission','phone-call-native','voice-recognition-fallback','chat-history-vision-fallback','autonomy-simulated-call',
   'theme-icons','flower-icon-relief','chat-composer-token','chat-shell-controls','settings-form','chat-topbar',
   'chat-bubble-details','chat-background-reply','home-grouped-sidebar','workflow-shell','autonomy-tools-settings','autonomous-app-lock','autonomy-pulse-runtime','autonomy-backup-roundtrip','phone-mood-dashboard','workflow-runtime','workflow-panel','workflow-assistant-chat',
-  'theme-component-coverage','batch-a-theme-relief','inline-expand-controls','settings-paper-overlays','settings-grey-controls','skill-workbench','settings-surfaces','phone-files-chat','settings-all-pages','settings-maintenance','token-usage-history','provider-settings-shell','usage-assistant-totals','model-picker-layout','model-aggregates','provider-themed-narrow','settings-back-hierarchy','worldbook-search-flow','memory-auto-rules','memory-privacy-gate','memory-governance-compact','antigravity-gateway','mcp-settings-session','chat-phone-dialogs','shell-compact-theme','edit-and-resend','chat-send-error','chat-speech','chat-follow-latest','chat-photo-album','chat-animated-images','chat-composer-ime','circle-composer-ime','chat-reasoning-position','emoji-picker-density','sticker-restore','sticker-management','chat-injection-assistant','subscription-usage-dropdown','subscription-device-dialog','subscription-layout','request-diagnostics','window-home',
+  'theme-component-coverage','batch-a-theme-relief','inline-expand-controls','settings-paper-overlays','settings-grey-controls','skill-workbench','settings-surfaces','phone-files-chat','settings-all-pages','settings-maintenance','token-usage-history','provider-settings-shell','usage-assistant-totals','model-picker-layout','model-aggregates','provider-themed-narrow','settings-back-hierarchy','worldbook-search-flow','memory-auto-rules','memory-privacy-gate','memory-governance-compact','antigravity-gateway','mcp-settings-session','chat-mcp-mount','chat-phone-dialogs','shell-compact-theme','edit-and-resend','chat-send-error','chat-speech','chat-follow-latest','chat-photo-album','chat-animated-images','chat-sticker-bounds','chat-composer-ime','circle-composer-ime','chat-reasoning-position','emoji-picker-density','sticker-restore','sticker-management','chat-injection-assistant','subscription-usage-dropdown','subscription-device-dialog','subscription-layout','request-diagnostics','window-home',
 ]
 
 // Startup runs the curated core suite. The explicit expanded pass exercises
@@ -31,7 +31,9 @@ const tests=filter.length?selectedFixtures.filter(name=>filter.includes(name)):s
 assert(tests.length>0,'No fixtures selected')
 const scenarios=tests.flatMap(name=>name==='chat-vision-protocols'
   ? ['openai','responses','anthropic','gemini'].map(protocol=>({name,protocol}))
-  : [{name}])
+  : name==='chat-mcp-mount'
+    ? ['direct','aggregate'].map(protocol=>({name,protocol}))
+    : [{name}])
 
 const server=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:0}})
 let browser

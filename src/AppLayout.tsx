@@ -19,7 +19,7 @@ import { collectTokenUsage,RECENT_TOKEN_LIMIT,type TokenMessage } from './tokenU
 import { ChatDisplaySettings, useChatDisplay } from './ChatDisplay'
 import {StickerManager} from './StickerManager'
 import { formatMessageTime, saveChatDisplay } from './chatDisplayPrefs.mjs'
-import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties, type ComponentType } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties, type ComponentType } from 'react'
 import { apiFetch, assetUrl } from './apiBase.mjs'
 import { RichText } from './RichText'
 import { cleanupMessageText } from './messageCleanup.mjs'
@@ -43,7 +43,7 @@ import { IconSmartphone, IconPalette, IconChat, IconDatabase, IconLedger, IconMe
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
 import type {MemorySpaceTab} from './MemorySpace'
 import { EmojiPicker } from './EmojiPicker'
-import {stickerAttachment} from './imageStickers'
+import {stickerAttachment,useStickerDisplaySources} from './imageStickers'
 import { PhoneCallOverlay, PhoneCallPage } from './PhoneCalls'
 import { usePhoneCalls } from './usePhoneCalls'
 import { VoiceMessage } from './VoiceMessage'
@@ -64,7 +64,7 @@ type Person = string
 type AssistantView = { id: string; name: string; avatar?:string }
 type MessageView = TokenMessage&{ content:string; reasoning?:string; contextNote?:string; taskDetails?:string; historyVisionNotice?:string; attachments?:Attachment[] }
 type ConversationView = { archived?: boolean; id: string; title: string; messages: MessageView[]; updatedAt?:string }
-type Attachment = { name:string; type:string; size:number; preview?:string; dataUrl?:string; textContent?:string; assetId?:string; widgetId?:string; voiceTranscript?:string; voiceRecognitionFailure?:VoiceRecognitionFailure }
+type Attachment = { name:string; type:string; size:number; preview?:string; dataUrl?:string; textContent?:string; assetId?:string; widgetId?:string; sticker?:boolean; voiceTranscript?:string; voiceRecognitionFailure?:VoiceRecognitionFailure }
 type AppLayoutProps = {
   vendorPageTitle?:string
   modelLabel?:string
@@ -106,6 +106,7 @@ type AppLayoutProps = {
   activeIds?: Record<string,string>
   person?: string
   messages?: MessageView[]
+  worldbookStickerSources?: ReadonlyMap<string,ReadonlySet<string>>
   draft?: string
   sending?: boolean
   generationStage?: string
@@ -194,6 +195,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   }
   const [localPerson, setLocalPerson] = useState<Person>(()=>readAssistantState().assistants[0]?.id || LEGACY_ASSISTANTS[0].id)
   const person = props.person || localPerson
+  const libraryStickerSources=useStickerDisplaySources()
+  const stickerSources=useMemo(()=>new Set([...libraryStickerSources,...(props.worldbookStickerSources?.get(person)||[])]),
+    [libraryStickerSources,props.worldbookStickerSources,person])
   const [settingsAssistant,setSettingsAssistant]=useState('')
   const settingsPerson=people.includes(settingsAssistant)?settingsAssistant:people.includes(person)?person:people[0]||person
   const setPerson = (id:string) => { if(props.onPersonChange) props.onPersonChange(id); else setLocalPerson(id) }
@@ -390,7 +394,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     try{
       const {base64:_,...sticker}=stickerAttachment(url)
       const saved=await persistChatMedia(sticker)
-      if(visibleChatScope.current===scope)setAttachments(old=>[...old,saved].slice(0,8))
+      if(visibleChatScope.current===scope)setAttachments(old=>[...old,{...saved,sticker:true}].slice(0,8))
     }catch(error){setAttachmentError({scope,message:error instanceof Error?error.message:'表情保存失败'})}
     finally{setReadingFiles(false)}
   }
@@ -400,7 +404,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     const added:Attachment[]=[]
     try {
       for(const file of Array.from(list).slice(0,8-attachments.length)){
-        try { added.push(await readChatAttachment(file)) }
+        try { added.push({...await readChatAttachment(file),sticker:false}) }
         catch (error) { setAttachmentError({scope,message:file.name+' · '+(error instanceof Error?error.message:'附件读取失败')}) }
       }
       setAttachments(old=>[...old,...added].slice(0,8))
@@ -641,6 +645,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     <main aria-label={settingsDetail?title:view==='circle'?'负一屏':undefined} className={'qj-main'+(view==='chat'?' qj-chat-scroll assistant-theme-scope':'')+(rootSwipe?' qj-root-swipe':'')} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} {...scrolling.events}>
       {(view==='circle'||view==='circle-chat')&&<CompanionCircle key={JSON.stringify(data.assistants.slice(0,2).map(a=>a.id).sort())}
         assistants={data.assistants} userAvatar={props.userAvatar} reply={props.onCircleReply}
+        libraryStickerSources={libraryStickerSources} worldbookStickerSources={props.worldbookStickerSources}
         chatOpen={view==='circle-chat'} onOpenChat={()=>go('circle-chat')} onBack={handleBack}
         transcribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}/>}
       {view==='home'&&<WindowHome
@@ -712,12 +717,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
               aria-label={'选择第 '+(historyStart+i+1)+' 条消息'} onChange={()=>toggleSelected(m.id!)}/></label>}{m.role!=='user'&&display.assistantAvatar&&<span className="qj-avatar">{avatar(person)}</span>}<div className="qj-message-content">{(display.time || (m.role === 'user' ? display.userName : display.assistantName)) && <div className="qj-message-meta">
           {m.role==='user' ? (display.userName && (props.userName||'我')) : (display.assistantName && displayName(person))} {display.time && formatMessageTime(m)}
         </div>}{m.role==='assistant'?(m.content||m.reasoning||hasVoice||!m.attachments?.length)?<div className={'qj-ai-bubble'+(voiceOnly?' qj-voice-only':'')}>{showReasoning&&m.reasoning&&<MessageReasoning key={scope+m.id} source={m.reasoning}
-          onTranslate={m.id?props.onTranslateReasoning:undefined}/>}{m.taskRunId&&<details className="reasoning"><summary>任务详情</summary><div className="reasoning-body">{m.taskDetails||m.contextNote||'定时任务'}</div></details>}{text&&<RichText text={text} previewHtml/>}
+          onTranslate={m.id?props.onTranslateReasoning:undefined}/>}{m.taskRunId&&<details className="reasoning"><summary>任务详情</summary><div className="reasoning-body">{m.taskDetails||m.contextNote||'定时任务'}</div></details>}{text&&<RichText text={text} previewHtml stickerSources={stickerSources}/>}
           {hasVoice&&<div className="qj-bubble-voices">{voiceBars}</div>}
         </div>:null:hasVoice?<div className={'qj-ai-bubble qj-user-voice-bubble'+(voiceOnly?' qj-voice-only':'')}>
           {m.content&&<p className="qj-user-voice-text">{m.content}</p>}<div className="qj-bubble-voices">{voiceBars}</div>
         </div>:m.content?<p>{m.content}</p>:null}{files.map((a,j)=><div key={j} className="qj-message-attachment">{a.type==='application/x-qijian-widget'?<ChatWidget person={person} id={a.widgetId||a.assetId||''} onEvent={props.onPhoneWidgetEvent} expanded={sharedWidget?.person===person&&sharedWidget.id===(a.widgetId||a.assetId)}/>:photos.includes(j)?<img src={assetUrl(a.preview||a.dataUrl||'/api/attachments/'+encodeURIComponent(a.assetId||''))} alt={a.name}
-          className={a.name==='图片表情'?'qj-chat-sticker':undefined} data-chat-photo={j} draggable={false} tabIndex={!selecting?0:undefined} onKeyDown={e=>{
+          className={(a.sticker??a.name==='图片表情')?'qj-chat-sticker':undefined} data-chat-photo={j} draggable={false} tabIndex={!selecting?0:undefined} onKeyDown={e=>{
             if(!selecting&&(e.key==='ContextMenu'||e.key==='F10'&&e.shiftKey||e.key==='Enter')){e.preventDefault();openMessageAction(e.currentTarget)}
           }}/>:<span>{a.name}</span>}</div>)}
         {m.role==='assistant'&&m.historyVisionNotice&&<small className="qj-history-vision-notice" role="status">{m.historyVisionNotice}</small>}
@@ -831,7 +836,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     {view==='chat'&&selecting&&<div className="qj-select-bar assistant-theme-scope" style={activeChatStyle} aria-label="多选操作"><button type="button" disabled={!selected.length} onClick={()=>setPosterOpen(true)}><IconShare size={15}/>合并转发</button><button type="button" disabled={!selected.length} onClick={()=>void confirmDeleteMessages(selected,true)}><IconTrash size={15}/>删除</button><button type="button" onClick={()=>setSelection(null)}><IconClose size={15}/>关闭</button></div>}
     {view==='chat'&&posterOpen&&<ChatPoster theme={activeChatStyle} messages={actualMessages.filter(m=>m.id&&selected.includes(m.id))} assistantName={displayName(person)} userName={props.userName||'我'} onClose={()=>setPosterOpen(false)}/>}
     {view === 'chat' && modelOpen && <Suspense fallback={<div className="qj-tool-tray assistant-theme-scope" style={activeChatStyle} role="status">正在加载模型…</div>}><div className="qj-picker-scope assistant-theme-scope" style={activeChatStyle}>{props.renderModelPicker?.(()=>setModelOpen(false))}</div></Suspense>}
-    {view === 'chat' && bindingPanel && <div className="qj-tool-tray qj-binding-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label={bindingPanel==='world'?'世界书':'MCP'}><header><strong>{bindingPanel==='world'?'世界书':'MCP'}</strong><button type="button" className="qj-icon" aria-label="关闭" onClick={()=>setBindingPanel(null)}><IconClose size={18}/></button></header><small>当前助手：{displayName(person)}</small>{props.renderBinding?.(bindingPanel)}</div>}
+    {view==='chat'&&bindingPanel&&<div className="qj-tool-tray qj-binding-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label={bindingPanel==='world'?'世界书':'MCP'}>
+      <header><strong>{bindingPanel==='world'?'世界书':'MCP'}</strong><button type="button" className="qj-icon" aria-label="关闭" onClick={()=>setBindingPanel(null)}><IconClose size={18}/></button></header>
+      <small>当前助手：{displayName(person)}</small>
+      {bindingPanel==='mcp'&&!display.toolsEnabled&&<p role="status">工具调用总开关已关闭；已勾选的 MCP 暂不会随对话发送。</p>}
+      <div className="qj-binding-body">{props.renderBinding?.(bindingPanel)}</div>
+    </div>}
     {view === 'chat' && props.pending && <div className="qj-attachment-list assistant-theme-scope" style={activeChatStyle} aria-label="待发送消息"><span>{props.pending.status==='needs_review'?'等待确认':'待发送'}：{props.pending.text||'附件'}{props.pending.attachments?.map(a=>' · '+(a.name||'附件')).join('')}<button onClick={()=>setPendingEdit({scope,text:props.pending?.text||''})}>编辑</button><button onClick={()=>{setPendingEdit(null);props.onCancelPending?.()}}>撤回</button>{props.pending.status==='needs_review'&&<button disabled={props.sending} onClick={props.onConfirmPending}>发送</button>}</span></div>}
     {view === 'chat' && props.pending && pendingEdit?.scope===scope && <div className="qj-pending-edit assistant-theme-scope" style={activeChatStyle}><ExpandableTextarea aria-label="编辑待发送消息" value={pendingEdit.text} onChange={e=>setPendingEdit({scope,text:e.target.value})}/><button onClick={()=>{if(props.onEditPending?.(pendingEdit.text))setPendingEdit(null)}} disabled={!pendingEdit.text.trim()&&!props.pending.attachments?.length}>保存</button><button onClick={()=>setPendingEdit(null)}>取消</button></div>}
     {view === 'chat' && attachments.length>0 && <div className="qj-attachment-list assistant-theme-scope" style={activeChatStyle} aria-label="待发送附件">{attachments.map((a,i)=><span key={i}>{a.name}<button data-icon-action="" type="button" aria-label={'移除 '+a.name} onClick={()=>setAttachments(old=>old.filter((_,j)=>i!==j))}><IconClose size={16}/></button></span>)}</div>}

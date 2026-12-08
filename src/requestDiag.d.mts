@@ -33,6 +33,8 @@ export interface DiagSnapshot {
   historyAfter?: number
   raw: unknown
   memoryNote?: string
+  mcpNote?: string
+  submittedToolCount?: number
 }
 export declare const DIAG_STORAGE_KEY: string
 export declare const MAX_DIAG_LOGS: number
@@ -58,6 +60,8 @@ export declare function buildDiagSnapshot(input: {
   historyBefore?: number
   historyAfter?: number
   memoryNote?: string
+  mcpNote?: string
+  submittedToolCount?: number
   requestChars?: number
 }): DiagSnapshot
 export declare function appendDiagLog(list: DiagSnapshot[] | null | undefined, snapshot: DiagSnapshot): DiagSnapshot[]

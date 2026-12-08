@@ -1,0 +1,82 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {localHandle,warmupLocalAttachments} from '/src/localBackend.mjs'
+import {IMAGE_STICKERS_KEY} from '/src/imageStickers.ts'
+const q=s=>document.querySelector(s),qa=s=>[...document.querySelectorAll(s)],wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+const check=(ok,why)=>{if(!ok)throw Error(why)}
+async function until(test,why){for(let n=0;n<170;n++){const result=test();if(result)return result;await wait(22)}throw Error(why)}
+async function click(selector){(await until(()=>q(selector),'缺少 '+selector)).click()}
+const owner='assistant-yanweixi',other='assistant-yanshuo',id='sticker-display'
+const now=new Date().toISOString()
+const portrait=location.origin+'/src/assets/window-record.webp'
+const guideUrl=portrait+'?sticker=cat'
+const legacyUrl=portrait+'?legacy=cat'
+const ordinaryUrl=portrait+'?ordinary=photo'
+function image(w,h){
+ const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h
+ const ctx=canvas.getContext('2d');ctx.fillStyle='#cdb595';ctx.fillRect(0,0,w,h)
+ return canvas.toDataURL('image/png')
+}
+const wide=image(240,120),tall=image(130,260)
+const attachments=(preview,name,sticker)=>[{name,type:'image/png',size:600,preview,sticker}]
+const message=(id,role,content,attachments)=>({id,role,at:now,content,attachments})
+async function reflowImage(image,why){
+ image.scrollIntoView()
+ await until(()=>image.naturalWidth>0,why)
+ return image.getBoundingClientRect()
+}
+async function checkCompact(image,why){
+ const size=await reflowImage(image,why)
+ check(size.width>0&&size.height>0&&Math.max(size.width,size.height)<=96.5,why+'（尺寸 '+size.width+'×'+size.height+'）')
+ check(Math.abs(size.width/size.height-image.naturalWidth/image.naturalHeight)<.045,why+'（原图比例改变）')
+}
+const root=createRoot(q('#app'))
+try{
+ const saved=await localHandle('/api/attachments',{method:'POST',body:JSON.stringify({name:'历史测试图',mime:'image/png',data:tall.split(',')[1]})})
+ const {id:asset}=await saved.json()
+ const groupKey='ai-home.companionCircle.chat.v1.'+JSON.stringify([owner,other].sort())
+ localStorage.setItem(groupKey,JSON.stringify([
+  {id:'u1',at:now,authorId:null,authorName:'用户',text:'',stickerId:asset},
+  {id:'a1',at:now,authorId:owner,authorName:'晏未晞',text:'收下吧 ![]('+guideUrl+')\n\n![随拍]('+ordinaryUrl+')\n\n<iframe src="'+location.origin+'/"></iframe>'},
+  {id:'a2',at:now,authorId:other,authorName:'言朔',text:'另一个助手 ![]('+guideUrl+')'},
+ ]))
+ localStorage.setItem(IMAGE_STICKERS_KEY,JSON.stringify([legacyUrl]))
+ const rows=[
+  message('assistant-marked','assistant','![表情包：抱抱]('+wide+')'),
+  message('assistant-guide','assistant','![]('+guideUrl+')'),
+  message('assistant-legacy','assistant','![]('+legacyUrl+')'),
+  message('assistant-photo','assistant','![窗景原图]('+ordinaryUrl+')'),
+  message('assistant-generated','assistant','',attachments(tall,'生成图片.png')),
+  message('user-sticker','user','',attachments(wide,'图片表情',true)),
+  message('user-legacy','user','',attachments(tall,'图片表情')),
+  message('user-photo','user','',attachments(wide,'图片表情',false)),
+ ]
+ for(const [key,value] of Object.entries({
+   worldEntries:[{id:'guide',title:'表情包使用指南',content:'可用于聊天：![]('+guideUrl+')',enabled:true,always:true,boundCharacters:[owner]}],
+   activeConversationIds:{[owner]:id},conversations:{[owner]:[{id,title:'试贴纸',updatedAt:now,messages:rows}]},
+ }))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ await warmupLocalAttachments()
+ root.render(React.createElement(App))
+ await click('.qj-home-chat-entry')
+ const stickers=await until(()=>qa('.qj-message img.qj-chat-sticker').length===5?qa('.qj-message img.qj-chat-sticker'):false,'私聊贴纸分类错误')
+ check(stickers.filter(el=>el.closest('.mine')).length===2&&stickers.filter(el=>el.closest('.from')).length===3,'发送方之间尺寸规则不一致')
+ for(const sticker of stickers)await checkCompact(sticker,'私聊贴纸未按比例缩到 96')
+ const otherPhotos=qa('.qj-message :is(.rich-text,.qj-message-attachment) img:not(.qj-chat-sticker)')
+ check(otherPhotos.length===3,'普通照片或生图被误识别为贴纸')
+ for(const photo of otherPhotos){
+   const size=await reflowImage(photo,'私聊普通图未显示')
+   check(Math.max(size.width,size.height)>120,'普通照片或生成图被缩成表情')
+ }
+ await click('.qj-topbar button[aria-label="返回"]')
+ await click('[data-destination="circle"]');await click('.qj-circle-group')
+ const groupStickers=await until(()=>qa('.qj-circle-message img.qj-chat-sticker').length===2?qa('.qj-circle-message img.qj-chat-sticker'):false,'群聊贴纸分类错误')
+ for(const sticker of groupStickers)await checkCompact(sticker,'群聊贴纸未按同一比例缩到 96')
+ check(!q('.qj-circle-message img[src="'+ordinaryUrl+'"]')&&!q('.qj-circle-message iframe'),'群聊不应激活普通图片或 HTML')
+ check(qa('.qj-circle-message').at(-1).textContent.includes('![]('),'群聊的贴纸地址跨助手串用')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount()}
+</script></body></html>

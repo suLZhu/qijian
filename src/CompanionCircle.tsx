@@ -1,7 +1,8 @@
-import {useEffect,useLayoutEffect,useRef,useState,Fragment} from 'react'
+import {useEffect,useLayoutEffect,useMemo,useRef,useState,Fragment} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconCircleChat,IconExpand,IconMoments,IconChevronRight,IconGamepad,IconHeart,IconLock,IconMore,IconPhoto,IconPlus,IconSend,IconTrash} from './icons'
 import {EmojiPicker} from './EmojiPicker'
+import {groupStickerParts} from './chatStickerDisplay.mjs'
 import {stickerAttachment} from './imageStickers'
 import {persistChatMedia,readChatImage} from './chatAttachment'
 import {localHandle,localAttachmentUrl} from './localBackend.mjs'
@@ -156,8 +157,9 @@ function chatTime(at:string){
   return (circleDay(timestamp)===circleDay()?'今天 '+timestamp.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):dateTime(at))
 }
 
-export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat,onBack,transcribe}:{
+export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat,onBack,transcribe,libraryStickerSources,worldbookStickerSources}:{
   assistants:Member[];userAvatar?:string;reply?:CircleReply;chatOpen:boolean;onOpenChat:()=>void;onBack:()=>void
+  libraryStickerSources?:ReadonlySet<string>;worldbookStickerSources?:ReadonlyMap<string,ReadonlySet<string>>
   transcribe?:(file:File,signal:AbortSignal)=>Promise<string>
 }){
   const [error,setError]=useState('')
@@ -165,6 +167,13 @@ export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat
   const [posts,savePosts]=useRows<Post>(POSTS,isPost,setError)
   const [todos,saveTodos]=useRows<Todo>(TODOS,isTodo,setError)
   const members=assistants.slice(0,2)
+  const authorStickerSources=useMemo(()=>{
+    const scoped=new Map<string,Set<string>>()
+    for(const author of assistants.slice(0,2)){
+      scoped.set(author.id,new Set([...(libraryStickerSources||[]),...(worldbookStickerSources?.get(author.id)||[])]))
+    }
+    return scoped
+  },[assistants,libraryStickerSources,worldbookStickerSources])
   const invites=members.flatMap(member=>{const game=readPulseSurface(member.id).game;return game?[{member,game}]:[]})
   const groupKey=JSON.stringify(members.map(member=>member.id).sort())
   const [history,saveHistory]=useRows<CircleMessage>(CHAT+'.'+groupKey,isMessage,setGroupError)
@@ -352,7 +361,10 @@ export function CompanionCircle({assistants,userAvatar,reply,chatOpen,onOpenChat
             {(i===0||Date.parse(row.at)-Date.parse(messages[i-1].at)>=5*60000||circleDay(new Date(row.at))!==circleDay(new Date(messages[i-1].at)))&&
               <time className="qj-circle-message-time" dateTime={row.at}>{chatTime(row.at)}</time>}
             <article className={'qj-circle-message'+(row.authorId===null?' is-mine':'')}>
-              <Face member={member}/><div><small>{member.name}</small>{row.text&&<p>{row.text}</p>}
+              <Face member={member}/><div><small>{member.name}</small>{row.text&&<p>
+                {groupStickerParts(row.text,row.authorId===null?libraryStickerSources:authorStickerSources.get(row.authorId)).map((part,index)=>
+                  typeof part==='string'?part:<img key={index} className="qj-chat-sticker" src={part.src} alt={part.alt} loading="lazy" referrerPolicy="no-referrer"/>)}
+              </p>}
                 {validChatMediaId(row.stickerId)&&<img className="qj-chat-sticker" src={localAttachmentUrl(chatMediaPath(row.stickerId))} alt="图片表情"/>}
                 {validChatMediaId(row.imageId)&&<img className="qj-circle-chat-image" src={localAttachmentUrl(chatMediaPath(row.imageId))} alt="聊天图片"/>}
               </div>

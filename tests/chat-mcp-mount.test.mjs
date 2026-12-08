@@ -1,0 +1,51 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {loadChatMcpMount,formatChatMcpMount} from '../src/chatMcpMount.mjs'
+import {buildDiagSnapshot,formatDiagSummary} from '../src/requestDiag.mjs'
+
+test('chat mounts only the current canonical assistant bindings, not the enabled global catalog',async()=>{
+  const requests=[]
+  const result=await loadChatMcpMount(async(path,init)=>{
+    requests.push([path,init.body])
+    if(path==='/api/mcp/bindings?person=alice')return Response.json({connectionIds:['a','c','d','missing','d']})
+    if(path==='/api/mcp')return Response.json({connections:[{id:'a',name:'第一组',enabled:true},{id:'b',name:'另一助手',enabled:true},{id:'c',name:'停用',enabled:false},{id:'d',name:'后一组',enabled:true}]})
+    if(path==='/api/mcp/a/tools')return Response.json({tools:Array.from({length:25},(_,i)=>({name:'a'+i,inputSchema:{type:'object'}}))})
+    if(path==='/api/mcp/d/tools')return Response.json({tools:[{name:'later'}]})
+    throw Error(path)
+  },'alice')
+  assert.deepEqual(requests.map(x=>x[0]),['/api/mcp/bindings?person=alice','/api/mcp','/api/mcp/a/tools','/api/mcp/d/tools'])
+  assert.ok(requests.slice(2).every(row=>JSON.parse(row[1]).person==='alice'))
+  assert.equal(result.tools.length,24)
+  assert.deepEqual(result.routes.get('mcp_d_later'),{id:'d',person:'alice',name:'later',connectionName:'后一组'})
+  assert.deepEqual(result.stats,{status:'loaded',bound:4,unavailable:2,empty:0,limited:2,mounted:24})
+  assert.match(formatChatMcpMount(result.stats),/提交 24 个 MCP 工具/)
+  const diag=formatDiagSummary(buildDiagSnapshot({mcpNote:formatChatMcpMount(result.stats),submittedToolCount:26}))
+  assert.match(diag,/MCP：已绑定 4 个服务/)
+  assert.match(diag,/Tools：26 个（仅记录数量）/)
+  assert.doesNotMatch(diag,/后来组|后一组/)
+})
+
+test('failed or explicitly empty binding lookup never falls back to the global catalog',async()=>{
+  for(const [response,status] of [[Response.json({error:'test-only credential'}, {status:503}),'bindings-unavailable'],[Response.json({connectionIds:[]}),'loaded']]){
+    const seen=[]
+    const result=await loadChatMcpMount(async path=>{seen.push(path);return response},'a')
+    assert.equal(result.stats.status,status)
+    assert.deepEqual(seen,['/api/mcp/bindings?person=a'])
+    assert.deepEqual(result.tools,[])
+    assert.doesNotMatch(formatChatMcpMount(result.stats),/credential/)
+  }
+})
+
+test('unresponsive service body does not block successful bound peers, even if fetch ignores AbortSignal',async()=>{
+  const body=new ReadableStream({start(){}})
+  const result=await loadChatMcpMount(async path=>{
+    if(path.includes('bindings'))return Response.json({connectionIds:['down','ok','empty']})
+    if(path==='/api/mcp')return Response.json({connections:['down','ok','empty'].map(id=>({id,name:id,enabled:true}))})
+    if(path.includes('/down/'))return new Response(body)
+    if(path.includes('/empty/'))return Response.json({tools:[]})
+    return Response.json({tools:[{name:'ping'}]})
+  },'a',undefined,{toolTimeoutMs:50})
+  assert.equal(result.stats.unavailable,1)
+  assert.equal(result.stats.empty,1)
+  assert.equal(result.stats.mounted,1)
+})

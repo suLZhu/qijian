@@ -158,6 +158,8 @@ export function buildDiagSnapshot(input) {
     params,
     requestChars: Number.isFinite(input.requestChars) ? Number(input.requestChars) : 0,
     memoryNote: input.memoryNote ? String(input.memoryNote) : '',
+    mcpNote: input.mcpNote ? String(input.mcpNote) : '',
+    submittedToolCount: Number.isFinite(input.submittedToolCount) ? Math.max(0, Math.floor(input.submittedToolCount)) : undefined,
     historyTrimmed: Boolean(input.historyTrimmed),
     historyBefore: Number.isFinite(input.historyBefore) ? Number(input.historyBefore) : undefined,
     historyAfter: Number.isFinite(input.historyAfter) ? Number(input.historyAfter) : undefined,
@@ -204,10 +206,11 @@ export function formatDiagSummary(s) {
     '历史数量：' + (s.roles && (s.roles.user || 0)) + ' user / ' + (s.roles && (s.roles.assistant || 0)) + ' assistant（不含本轮输入）',
     '记忆/上下文：' + (s.memoryNote || '与 system prompt 合并注入，无法区分独立 memory 块'),
     '服务端注入：时间上下文 system 消息（位于最前）',
-    'Tools：' + (s.tools && s.tools.count ? s.tools.count + ' 个（' + (s.tools.names || []).join(', ') + '）tool_choice=' + String(s.tools.toolChoice !== undefined ? s.tools.toolChoice : '未设置') : '无'),
+    'Tools：' + (Number.isFinite(s.submittedToolCount) ? s.submittedToolCount + ' 个（仅记录数量）' : s.tools && s.tools.count ? s.tools.count + ' 个（' + (s.tools.names || []).join(', ') + '）tool_choice=' + String(s.tools.toolChoice !== undefined ? s.tools.toolChoice : '未设置') : '无'),
     '参数：' + paramText,
     '历史裁剪：' + (s.historyTrimmed ? '是（裁剪前 ' + s.historyBefore + ' → 裁剪后 ' + s.historyAfter + '）' : '否/未知'),
     '请求体大小：约 ' + omittedSize(s.requestChars || 0),
   ]
+  if (s.mcpNote) lines.splice(lines.length-3,0,'MCP：'+s.mcpNote)
   return lines.join('\n')
 }

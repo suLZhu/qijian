@@ -55,10 +55,12 @@ import { assistantStateIds, assistantStateMap } from './assistantState.mjs'
 import { CharacterSettings, blankCard, type CharacterCard } from './CharacterSettings'
 import type { WorldEntry } from './WorldbookEditor'
 import { worldEntryMatches } from './worldbookMatch.mjs'
+import { collectWorldbookStickerSources } from './chatStickerDisplay.mjs'
 const WorldbookEditor = lazy(() => import('./WorldbookEditor').then(module => ({ default: module.WorldbookEditor })))
 import { enabledSkillsBlock, loadSkills } from './skills.mjs'
 import { SkillWorkbench } from './SkillWorkbench'
 import { loadDiagLogs, appendDiagLog, saveDiagLogs, buildDiagSnapshot } from './requestDiag.mjs'
+import {loadChatMcpMount,formatChatMcpMount} from './chatMcpMount.mjs'
 const ToolDashboard = lazy(() => import('./ToolDashboard').then(module => ({ default: module.ToolDashboard })))
 const MemorySpace = lazy(() => import('./MemorySpace').then(module => ({ default: module.MemorySpace })))
 const MemoryPanel = lazy(() => import('./MemoryPanel').then(module => ({ default: module.MemoryPanel })))
@@ -115,8 +117,8 @@ import { backupBeforeCloudApply, syncRestoredSnapshot, restoreConversationLists,
 // 模型请求诊断（黑匣子）：只旁路观察最终 payload，绝不改请求、绝不记录凭证。
 // 资源库绑定层：设置区一次性添加模型/MCP/世界书，聊天窗口按助手选择由哪个使用。
 import { createToolExecutionBudget } from './toolExecutionBudget.mjs'
-import { clipContextText, compactToolSchema, takeWithinBudget } from './contextBudget.mjs'
-import { restoreModelConfigs, emptyBinding, normalizeProfiles, normalizeBindings, normalizePool, isInPool, togglePool, resolveModelConfig, resolveMcpConnections, isWorldEntryBound, toggleWorldEntryBinding, type ModelProfile, type PersonBinding, type ChatPool } from './resourceBindings.mjs'
+import { clipContextText, takeWithinBudget } from './contextBudget.mjs'
+import { restoreModelConfigs, emptyBinding, normalizeProfiles, normalizeBindings, normalizePool, isInPool, togglePool, resolveModelConfig, isWorldEntryBound, toggleWorldEntryBinding, type ModelProfile, type PersonBinding, type ChatPool } from './resourceBindings.mjs'
 // 供应商中心：预置服务商 + 模型多选 + 多 KEY；勾选结果同步进模型预设池。
 import { normalizeVendors, resolveChatAccess, chatRequestUrl, providerProtocolOf, orderedKeys, type Vendor } from './vendors.mjs'
 // 订阅账号：本地持久化归一化；极简账号登录面板单独放一个文件。
@@ -181,7 +183,7 @@ function alignCardNames(cards:Record<string,CharacterCard>|null|undefined, names
   })) as Record<Person,CharacterCard>
 }
 type Tool = '人物设置' | '世界书' | '记忆面板' | '工作流' | '自主生活' | 'MCP' | '模型设置' | 'SKILL 技能库' | '角色外观' | '工具调用看板' | '助手档案'
-type MessageAttachment = { name: string; type: string; size: number; preview?: string; dataUrl?: string; textContent?: string; assetId?: string; widgetId?: string; voiceTranscript?: string; voiceRecognitionFailure?: VoiceRecognitionFailure }
+type MessageAttachment = { name: string; type: string; size: number; preview?: string; dataUrl?: string; textContent?: string; assetId?: string; widgetId?: string; sticker?: boolean; voiceTranscript?: string; voiceRecognitionFailure?: VoiceRecognitionFailure }
 type TokenUsage = { rounds?: LedgerRound[]; ledgerRunId?: string; at?: string; model?: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; cacheReadTokens?: number; elapsedMs?: number; preflightMs?: number; firstTokenMs?: number; streamMs?: number; tokensPerSecond?: number }
 type ChatMessage = { turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string }
 type Conversation = { archived?:boolean; id:string; title:string; messages:ChatMessage[]; updatedAt:string; summary?:string; summaryThroughId?:string; summaryThrough?:number; summaryAt?:string; summaryKind?:'excerpt' }
@@ -224,7 +226,7 @@ type ProjectRecord={id:string;title:string;description:string;status:'进行中'
 type MemoryEntry = { id:string; title:string; content:string; keywords:string; category:'人物关系'|'经历事件'|'偏好习惯'|'项目进度'|'其他'; pinned:boolean; updatedAt:string }
 function readMessages(): Record<Person,ChatMessage[]> {
   const old = read<any>('ai-home.messages', {})
-  const migrate = (xs:any[]):ChatMessage[] => xs.map(x => typeof x === 'string' ? {role:'user',content:x} : x).filter(x => x && (x.role === 'user' || x.role === 'assistant') && typeof x.content === 'string').map(x=>({...x,attachments:(x.attachments||[]).map((a:any)=>({name:a.name,type:a.type,size:a.size,preview:a.preview,assetId:a.assetId,widgetId:a.widgetId,textContent:a.textContent,voiceTranscript:readVoiceTranscript(a),voiceRecognitionFailure:readVoiceRecognitionFailure(a)}))}))
+  const migrate = (xs:any[]):ChatMessage[] => xs.map(x => typeof x === 'string' ? {role:'user',content:x} : x).filter(x => x && (x.role === 'user' || x.role === 'assistant') && typeof x.content === 'string').map(x=>({...x,attachments:(x.attachments||[]).map((a:any)=>({name:a.name,type:a.type,size:a.size,preview:a.preview,assetId:a.assetId,widgetId:a.widgetId,sticker:typeof a.sticker==='boolean'?a.sticker:undefined,textContent:a.textContent,voiceTranscript:readVoiceTranscript(a),voiceRecognitionFailure:readVoiceRecognitionFailure(a)}))}))
   return Object.fromEntries(assistantStateIds(ASSISTANT_PEOPLE,old).map(id=>[id,migrate(Array.isArray(old?.[id])?old[id]:[])])) as Record<Person,ChatMessage[]>
 }
 
@@ -457,6 +459,7 @@ export default function App() {
   const userSettingsRef=useRef(userSettings)
   userSettingsRef.current=userSettings
   const [worldEntries, setWorldEntries] = useState<WorldEntry[]>(() => { const raw:any=read('ai-home.worldEntries', []); if(Array.isArray(raw)) return raw.map((e:any)=>({...e,boundCharacters:(Array.isArray(e.boundCharacters)?e.boundCharacters:(e.boundCharacter?[e.boundCharacter]:[])).map((x:string)=>toAssistantId(String(x)))})); return assistantStateIds(assistants,raw).flatMap((id:any)=>Array.isArray(raw?.[id])?raw[id].map((e:any)=>({...e,boundCharacters:[id]})):[]) })
+  const worldbookStickerSources=useMemo(()=>collectWorldbookStickerSources(worldEntries),[worldEntries])
   const [worldbook, setWorldbook] = useState<Record<Person, string>>(() => { const saved=read<Record<string,string>>('ai-home.worldbook',{}); return assistantStateMap(assistants,saved,()=>'',v=>typeof v==='string') as Record<Person,string> })
   const [mcpConnections, setMcpConnections] = useState<Record<Person, MCPConnection[]>>(() => { const saved=read<Record<string,MCPConnection[]>>('ai-home.mcpConnections',{}); return assistantStateMap<MCPConnection[]>(assistants,saved,()=>[],Array.isArray) })
   // 设置区「资源库」统一维护：模型预设是全局池，bindings 记录每位助手用哪套。
@@ -1158,7 +1161,7 @@ export default function App() {
   useEffect(() => { localStorage.setItem('ai-home.assistants', JSON.stringify(assistants)) }, [assistants])
   useEffect(() => { try { localStorage.setItem('ai-home.conversations', JSON.stringify(conversations)); const next=clearAcceptedPending(pendingSendsRef.current,conversations); if(next!==pendingSendsRef.current)commitPending(next) } catch { /* 保留待发送，避免持久化失败时丢失 */ } }, [conversations])
   useEffect(() => localStorage.setItem('ai-home.activeConversationIds', JSON.stringify(activeConversationIds)), [activeConversationIds])
-  useEffect(() => { try { localStorage.setItem('ai-home.messages', JSON.stringify(Object.fromEntries(Object.entries(messages).map(([k,v])=>[k,(v as ChatMessage[]).map(m=>({...m,attachments:m.attachments?.map(a=>({name:a.name,type:a.type,size:a.size,preview:a.preview,assetId:a.assetId,widgetId:a.widgetId,textContent:a.textContent,voiceTranscript:readVoiceTranscript(a),voiceRecognitionFailure:readVoiceRecognitionFailure(a)}))}))])))) } catch { /* avoid crashing chat if local storage is full */ } }, [messages])
+  useEffect(() => { try { localStorage.setItem('ai-home.messages', JSON.stringify(Object.fromEntries(Object.entries(messages).map(([k,v])=>[k,(v as ChatMessage[]).map(m=>({...m,attachments:m.attachments?.map(a=>({name:a.name,type:a.type,size:a.size,preview:a.preview,assetId:a.assetId,widgetId:a.widgetId,sticker:typeof a.sticker==='boolean'?a.sticker:undefined,textContent:a.textContent,voiceTranscript:readVoiceTranscript(a),voiceRecognitionFailure:readVoiceRecognitionFailure(a)}))}))])))) } catch { /* avoid crashing chat if local storage is full */ } }, [messages])
   // 消息 id 补齐（一次性迁移，幂等）：老版本的用户消息没有 id，而编辑/删除/重新生成都按 id 定位。
   // 视图（messages）与持久化（conversations）按「同会话、同位置、同角色同内容」对齐，
   // 保证两边拿到同一个 id——修改才能同时写进两边、刷新后仍生效。
@@ -1766,8 +1769,7 @@ export default function App() {
         requestsAutonomousUnlock(textInput)?await readAutonomousAppLock(false):null
       const canUnlockOwnTemporary=!!(unlockStatus?.enabled&&unlockStatus.assistantId===target&&unlockStatus.lockedPkg&&unlockStatus.lockedUntil>Date.now())
       const openAITools:any[]=[]
-      let mcpToolSchemaChars=0
-      let mcpToolCount=0
+      let mcpNote=formatChatMcpMount({status:chatPrefs.toolsEnabled?'policy-disabled':'tools-disabled'})
       const allowAssistantVoice=!options.agent&&!options.onAnswer&&!!sendConversationId&&assistantVoiceRepliesEnabled(target)
       const priorReply=history.findLast(message=>message.role==='assistant')
       const recentImage=!!priorReply?.attachments?.some(a=>a.assetId&&a.type?.startsWith('image/')&&/^生成图片\.(?:png|jpe?g|webp|gif)$/i.test(a.name))
@@ -1826,37 +1828,10 @@ export default function App() {
         if(workspace.allowCommand)openAITools.push({type:'function',function:{name:'workspace_exec',description:'在工作区根目录执行 bash 命令（每次需要用户确认；30 秒超时）。用于运行测试、构建或查看文件。'+rootNote,parameters:{type:'object',properties:{command:{type:'string'},timeoutMs:{type:'number',description:'超时毫秒，默认 30000，最大 120000'}},required:['command'],additionalProperties:false}}})
       }
 
-      try {
-        const listResponse=await fetchWithSoftTimeout('/api/mcp?person='+encodeURIComponent(target),{credentials:'include'},800,abortController.signal)
-        if(listResponse.ok){
-          const listData=await listResponse.json()
-          const activeConnections=resolveMcpConnections(listData.connections, bindings[target])
-          // MCP schema 也是增强项：并行读取，每个连接都有软超时，慢服务不再串行拖住聊天。
-          const toolResults=await Promise.all(activeConnections.map(async connection=>{
-            try{
-              const toolResponse=await fetchWithSoftTimeout('/api/mcp/'+connection.id+'/tools',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person:target})},1200,abortController.signal)
-              if(!toolResponse.ok)return null
-              return {connection,toolData:await toolResponse.json()}
-            }catch{return null}
-          }))
-          for(const loaded of toolResults){
-            if(!loaded)continue
-            const {connection,toolData}=loaded
-            for(const tool of (toolData.tools||[])){
-              const safeName=('mcp_'+connection.id.replace(/-/g,'').slice(0,8)+'_'+tool.name).replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,64)
-              if(toolRoutes.has(safeName)) continue
-              const parameters=compactToolSchema(tool.inputSchema&&tool.inputSchema.type==='object'?tool.inputSchema:{type:'object',properties:{},additionalProperties:true},5000)
-              const toolDef={type:'function',function:{name:safeName,description:('MCP 服务：'+connection.name+'；工具：'+tool.name+'。'+(tool.description||'')).slice(0,600),parameters}}
-              const schemaCost=JSON.stringify(toolDef).length
-              if(mcpToolCount>=24 || mcpToolSchemaChars+schemaCost>30000) continue
-              mcpToolCount+=1
-              mcpToolSchemaChars+=schemaCost
-              toolRoutes.set(safeName,{id:connection.id,person:target,name:tool.name,connectionName:connection.name})
-              openAITools.push(toolDef)
-            }
-          }
-        }
-      } catch { /* MCP is optional; continue with normal model chat. */ }
+      const mcp=await loadChatMcpMount(apiFetch,target,abortController.signal)
+      mcpNote=formatChatMcpMount(mcp.stats)
+      for(const [name,route] of mcp.routes)toolRoutes.set(name,route)
+      openAITools.push(...mcp.tools)
       }
       if (options.agent?.source==='proactive' && chatPrefs.toolsEnabled) openAITools.push({type:'function',function:{name:'proactive_plan_update',description:'更新当前助手自己的自主生活计划便签；不能更改用户权限、预算或定时任务。',parameters:{type:'object',properties:{note:{type:'string',description:'简短计划便签，最长 1000 字'}},required:['note'],additionalProperties:false}}})
       let widgetSent=false
@@ -1884,7 +1859,7 @@ export default function App() {
         try {
           const snapshot=buildDiagSnapshot({
             requestBody:{model:requestBody.model,stream:true,messages:requestMessages.map(message=>({role:message.role}))},
-            assistantId:target, conversationId:sendConversationId, round, endpoint:aggregate?'':activeModel.endpoint,provider:aggregate?.name,
+            assistantId:target, conversationId:sendConversationId, round, endpoint:aggregate?'':activeModel.endpoint,provider:aggregate?.name, mcpNote, submittedToolCount:openAITools.length,
           })
           diagnosticId=snapshot.id
           diagnosticIds.add(snapshot.id)
@@ -3299,6 +3274,7 @@ export default function App() {
     onSharePhoneWidget={sharePhoneWidget}
     onPhoneWidgetEvent={respondToPhoneWidget}
     onCircleReply={replyInCircle}
+    worldbookStickerSources={worldbookStickerSources}
     onResolveCallConversation={(owner,preferred)=>resolveConversation(owner,preferred)?.id??null}
     renderSystem={()=> <AndroidSystemSettings people={assistants.map(a=>a.id)} displayName={displayName} avatarOf={id=>characters[id]?.avatar||''}/>}
     onTranscribeVoice={transcribeForAssistant}

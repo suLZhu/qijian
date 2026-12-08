@@ -1,5 +1,6 @@
-import {useEffect,useState} from 'react'
+import {useEffect,useMemo,useState} from 'react'
 import {readChatImage} from './chatAttachment'
+import {chatStickerSource} from './chatStickerDisplay.mjs'
 
 export const IMAGE_STICKERS_KEY='ai-home.imageStickers'
 export const STICKER_LIMIT=30
@@ -19,15 +20,25 @@ function writeStored(rows:string[]){
   window.dispatchEvent(new Event(updated))
 }
 const visible=(rows:string[])=>[...new Set(rows.filter(isImageSticker))].slice(0,STICKER_LIMIT)
-export function useImageStickers(){
-  const [images,setImages]=useState(()=>visible(readStored()))
+function useStickerRows(){
+  const [images,setImages]=useState(readStored)
   useEffect(()=>{
-    const refresh=()=>setImages(visible(readStored()))
+    const refresh=()=>setImages(readStored())
     refresh()
     window.addEventListener(updated,refresh);window.addEventListener('storage',refresh)
     return ()=>{window.removeEventListener(updated,refresh);window.removeEventListener('storage',refresh)}
   },[])
   return images
+}
+export function useImageStickers(){
+  const rows=useStickerRows()
+  return useMemo(()=>visible(rows),[rows])
+}
+export function useStickerDisplaySources(){
+  const rows=useStickerRows()
+  // Legacy external URLs are no longer offered in the picker, but their exact
+  // identity still tells the renderer what old messages meant to be stickers.
+  return useMemo(()=>new Set(rows.map(chatStickerSource).filter(Boolean)),[rows])
 }
 export function removeImageStickers(values:readonly string[]){
   const targets=new Set(values)

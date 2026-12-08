@@ -1,0 +1,101 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body>
+<div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {localHandle} from '/src/localBackend.mjs'
+import {saveChatDisplay} from '/src/chatDisplayPrefs.mjs'
+import {loadDiagLogs} from '/src/requestDiag.mjs'
+const q=s=>document.querySelector(s), A='assistant-yanweixi',B='assistant-yanshuo',active='mcp-chat'
+const root=createRoot(q('#app')),oldFetch=window.fetch
+const mode=new URLSearchParams(location.search).get('protocol')||'direct'
+const providerBase=location.origin+'/mcp-mount-provider-fixture',endpoint=providerBase+'/v1',captures=[],probes=[],attempts=[]
+const wait=ms=>new Promise(r=>setTimeout(r,ms))
+const until=async (fn,why)=>{for(let i=0;i<160;i++){const x=fn();if(x)return x;await wait(30)}throw Error(why)}
+const check=(v,why)=>{if(!v)throw Error(why)}
+const saved=()=>JSON.parse(localStorage.getItem('ai-home.conversations')||'{}')[A]?.find(c=>c.id===active)?.messages||[]
+const bind=(person,connectionIds)=>localHandle('/api/mcp/bindings',{method:'PUT',body:JSON.stringify({person,connectionIds})})
+const services=['one','peer','slow']
+const host='https://mcp-mount-tools.fixture.invalid/'
+try{
+ window.fetch=async (url,init)=>{
+  const address=String(url)
+  if(address.startsWith(host)){
+   const service=new URL(address).pathname.substring(1),payload=JSON.parse(init.body)
+   probes.push({service,method:payload.method})
+   if(payload.method==='notifications/initialized')return new Response(null,{status:204})
+   if(service==='slow')return new Promise(()=>{})
+   if(payload.method==='tools/call')throw Error('测试不执行真实或模拟外部工具')
+   const result=payload.method==='initialize'?{protocolVersion:'2025-03-26'}:
+      {tools:[{name:service+'_read_fixture',description:'合成测试工具',inputSchema:{type:'object'}}]}
+   return Response.json({jsonrpc:'2.0',id:payload.id,result},{headers:{'mcp-session-id':service}})
+  }
+  if(!address.startsWith(providerBase+'/'))return oldFetch(url,init)
+  const body=JSON.parse(init.body)
+  if(!body.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+  attempts.push({address,body})
+  if(address.startsWith(providerBase+'/first/'))return Response.json({error:{message:'余额不足'}},{status:402})
+  captures.push(body)
+  const answer='这是第'+captures.length+'次原样测试回复。'
+  return new Response('data: '+JSON.stringify({choices:[{delta:{content:answer}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+ }
+ const [one,peer,slow]=await Promise.all(services.map(async name=>{
+   const res=await localHandle('/api/mcp',{method:'POST',body:JSON.stringify({name,url:host+name,token:'fake-secret-'+name})})
+   return (await res.json()).connection.id
+ }))
+ check((await bind(A,[one,slow])).ok&&(await bind(B,[peer])).ok,'无法保存测试绑定')
+ const timestamp=new Date().toISOString()
+ const direct={id:'mcp',name:'测试',endpoint,apiProtocol:'openai',keys:[{id:'key',value:'test-local-only'}],models:[{id:'mock-chat',selected:true}]}
+ const nodes=['first','second'].map(id=>({id,name:'测试 '+id,endpoint:providerBase+'/'+id+'/v1',apiProtocol:'openai',keys:[{id:id+'-key',value:'test-'+id}]}))
+ const aggregateSeed=mode==='aggregate'?{routeState:{routes:[],active:{[A]:'logical'},fixed:{},aggregate:{[A]:'group'},aggregates:[
+  {id:'group',name:'测试聚合',logicalIds:['logical'],cooldownMs:180000,nodes:nodes.map(node=>({id:node.id,vendorId:node.id,keyId:node.keys[0].id,models:{logical:'physical-'+node.id}}))}
+ ]}}:{}
+ for(const [key,value] of Object.entries({
+  assistants:[{id:A,name:'甲'},{id:B,name:'乙'}],
+  vendors:[direct,...nodes],...aggregateSeed,
+  modelProfiles:[{id:'mcp-model',name:'测试',vendorId:'mcp',endpoint,model:'mock-chat'}],
+  bindings:{[A]:{mcpIds:[]},[B]:{mcpIds:[one]}},
+  defaultModel:'mcp-model',chatDisplay:{toolsEnabled:true,timeEnabled:false},
+  activeConversationIds:{[A]:active},conversations:{[A]:[{id:active,title:'当前',messages:[],updatedAt:timestamp}]},
+ })) localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry'),'无法进入聊天')).click()
+ const tools=body=>body.tools?.map(tool=>tool.function.name)||[]
+ const mcp=body=>tools(body).filter(name=>name.startsWith('mcp_'))
+ async function send(text){
+  const count=captures.length
+  const field=await until(()=>q('.qj-compose-input'),'输入框未加载')
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,text)
+  field.dispatchEvent(new Event('input',{bubbles:true}))
+  ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'未能发送')).click()
+  const body=await until(()=>captures[count],'未收到代理请求')
+  await until(()=>saved().at(-1)?.content==='这是第'+(count+1)+'次原样测试回复。','该轮未保存完整')
+  const note=loadDiagLogs(localStorage).find(row=>row.assistantId===A&&row.conversationId===active)?.mcpNote
+  return {body,note}
+ }
+ const normal=await send('请告诉我有哪些可用工具。')
+ check(mcp(normal.body).length===1&&mcp(normal.body)[0].endsWith('one_read_fixture'),'被旧空数组误拦、混入其他助手或未隔离迟缓服务')
+ if(mode==='aggregate'){
+  check(attempts.length===2&&attempts[0].body.model==='physical-first'&&normal.body.model==='physical-second','聚合未如预期地从首节点切换到第二节点')
+  check(mcp(attempts[0].body)[0]===mcp(normal.body)[0],'切换聚合节点丢失 MCP 工具')
+ }
+ check(normal.note.includes('提交 1 个 MCP 工具')&&normal.note.includes('超时'),'未记载真实挂载和慢连接')
+ check(!JSON.stringify(normal.body).includes('fake-secret'),'凭据不应进入模型请求')
+ const beforePrivate=probes.length
+ const privateTurn=await send('我想和你聊聊亲密话题，也想回忆栖间。')
+ check(tools(privateTurn.body).length===0&&probes.length===beforePrivate,'私密请求泄漏 MCP 或其他外部工具')
+ check(privateTurn.note.includes('本轮权限'),'私密请求无明确权限诊断')
+ await bind(A,[one])
+ saveChatDisplay({toolsEnabled:false,timeEnabled:false})
+ const disabled=await send('先来谈工作，重新列一下工具。')
+ check(tools(disabled.body).length===0&&disabled.note.includes('总开关已关')&&probes.length===beforePrivate,'工具总开关的边界不明')
+ saveChatDisplay({toolsEnabled:true,timeEnabled:false})
+ await bind(A,[])
+ const none=await send('现在继续讨论工作。')
+ check(mcp(none.body).length===0&&none.note.includes('没有绑定')&&probes.length===beforePrivate,'取消绑定后仍暴露工具')
+ check(probes.every(x=>x.service!=='peer'&&x.method!=='tools/call'),'不应触达另一助手或调用实际工具')
+ q('#result').textContent='PASS '+mode
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{window.fetch=oldFetch;root.unmount()}
+</script></body></html>

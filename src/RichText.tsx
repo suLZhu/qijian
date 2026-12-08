@@ -5,8 +5,9 @@ import DOMPurify from 'dompurify'
 import { markdownToHtml, sanitizeInlineStyle, partitionHtmlPreviews } from './richText.mjs'
 import './RichText.css'
 import {ChatHtmlPreview} from './ChatHtmlPreview'
+import {isChatStickerMarkup} from './chatStickerDisplay.mjs'
 
-// 只放行排版类标签；script/iframe/form/img/svg 等一律不在名单里。
+// 只放行排版、链接与受约束的图片；script/iframe/form/svg 等不在名单里。
 const ALLOWED_TAGS = [
   'p', 'br', 'strong', 'em', 'del', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li',
   'h1', 'h2', 'h3', 'h4', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td',
@@ -48,21 +49,36 @@ function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] || ch))
 }
 
-function MarkdownFragment({ text }: { text: string }) {
+type StickerTextProps={text:string;stickerSources?:ReadonlySet<string>}
+function MarkdownFragment({text,stickerSources}:StickerTextProps) {
   const html = useMemo(() => {
     if (!text) return ''
     try {
       ensureHooks()
-      return DOMPurify.sanitize(markdownToHtml(text), {
+      const fragment=DOMPurify.sanitize(markdownToHtml(text), {
+        RETURN_DOM_FRAGMENT:true,
         ALLOWED_TAGS,
         ALLOWED_ATTR,
         ALLOW_DATA_ATTR: false,
         FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'form', 'input', 'button', 'video', 'audio', 'svg', 'math'],
       })
+      if(!fragment)return escapeHtml(text)
+      if(stickerSources){
+        for(const image of fragment.querySelectorAll('img')){
+          const alt=image.getAttribute('alt')
+          if(isChatStickerMarkup({src:image.getAttribute('src'),alt,title:image.getAttribute('title')},stickerSources)){
+            // Apply this internal class only after untrusted HTML was scrubbed.
+            image.classList.add('qj-chat-sticker')
+          }
+        }
+      }
+      const serialized=document.createElement('template')
+      serialized.content.append(fragment)
+      return serialized.innerHTML
     } catch {
       return escapeHtml(text)
     }
-  }, [text])
+  },[text,stickerSources])
 
   // 链接在 WebView 里不要直接跳走：统一交给系统浏览器（失败就静默）。
   const onClick = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -77,7 +93,7 @@ function MarkdownFragment({ text }: { text: string }) {
   return <div className="rich-markdown" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />
 }
 
-export function RichText({text,previewHtml=false}:{text:string;previewHtml?:boolean}){
-  const parts=useMemo(()=>previewHtml?partitionHtmlPreviews(text):[{kind:'markdown',text}], [text,previewHtml])
-  return <div className="rich-text">{parts.map(({kind,text},index)=>kind==='preview'?<ChatHtmlPreview key={index} source={text}/>:<MarkdownFragment key={index} text={text}/>)}</div>
+export function RichText({text,previewHtml=false,stickerSources}:StickerTextProps&{previewHtml?:boolean}){
+  const parts=useMemo(()=>previewHtml?partitionHtmlPreviews(text):[{kind:'markdown',text}],[text,previewHtml])
+  return <div className="rich-text">{parts.map(({kind,text},index)=>kind==='preview'?<ChatHtmlPreview key={index} source={text}/>:<MarkdownFragment key={index} text={text} stickerSources={stickerSources}/>)}</div>
 }
