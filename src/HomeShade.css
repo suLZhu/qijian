@@ -39,10 +39,11 @@
 }
 .qj-shade-brand{
   grid-row:2;align-self:center;text-align:center;
-  inline-size:min(48%,10.5rem);color:var(--home-ink,var(--text-primary));
+  display:grid;place-items:center;inline-size:min(48%,10.5rem);aspect-ratio:184 / 90;
+  color:var(--home-ink,var(--text-primary));
 }
 .qj-wordmark{display:block;inline-size:100%;block-size:auto;overflow:visible}
-.qj-shade-brand .qj-wordmark{filter:drop-shadow(0 0 var(--space-2) var(--home-window-light,var(--bg-surface)))}
+.qj-shade-brand .qj-wordmark{inline-size:66.667%;filter:drop-shadow(0 0 var(--space-2) var(--home-window-light,var(--bg-surface)))}
 .qj-shade-actions{
   grid-row:3;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));justify-items:center;
   inline-size:min(100%,18rem);gap:var(--space-3);
