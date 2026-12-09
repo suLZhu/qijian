@@ -56,9 +56,12 @@ try{
  const safeInset=parseFloat(headerCss.paddingTop)
  if(bar.getBoundingClientRect().height>rowHeight+safeInset+2)throw Error('聊天顶栏超过紧凑行高')
  if(bar.textContent.includes('旧聊天')||q('.qj-chat-title-line small')||q('.qj-chat-switch',bar))throw Error('顶栏仍有会话副标题或平铺助手')
- if(!q('button[aria-label="返回"]',bar)||q('button[aria-label="打开侧边栏"]',bar)||!q('button[aria-label="查看当前助手资料"]',bar)||!cycle()||cycle().textContent.trim()!=='切换')throw Error('顶栏左侧入口或右侧统一切换胶囊不正确')
+ if(!q('button[aria-label="返回"]',bar)||q('button[aria-label="打开侧边栏"]',bar)||!q('button[aria-label="查看当前助手资料"]',bar)||!cycle()||cycle().textContent.trim())throw Error('顶栏左侧入口或右侧助手切换图标不正确')
  if(getComputedStyle(q('.qj-chat-title-line')).alignItems!=='baseline'||!mood().textContent.includes('打包热水还挺暖手'))throw Error('名称和完整心情短语未对齐')
  if(cycle().getBoundingClientRect().right>window.innerWidth||getComputedStyle(mood()).borderTopWidth!=='0px'||getComputedStyle(mood()).borderBottomWidth==='0px'||getComputedStyle(mood()).backgroundColor!=='rgba(0, 0, 0, 0)')throw Error('窄屏溢出或仍显示心情胶囊')
+ const quick=[...bar.querySelectorAll('.qj-chat-header-actions button')]
+ if(quick.map(b=>b.getAttribute('aria-label')).join(',')!=='打开小手机,情绪看板,切换助手'||
+    new Set(quick.map(b=>b.getBoundingClientRect().width)).size!==1)throw Error('顶栏三个入口顺序或触区不一致')
  const colors=new Map()
  for(const [i,tag] of EMOTION_TAGS.entries()){
    if(!await seedEmotion(tag,i+2))throw Error('未写入 '+tag)

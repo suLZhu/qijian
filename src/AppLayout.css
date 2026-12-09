@@ -111,6 +111,12 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 }
 .qj-topbar.qj-chat-topbar{position:relative;z-index:1;--qj-gutter:var(--space-2);--qj-header-row:var(--ui-row-height);gap:var(--space-1)}
 .qj-chat-identity{display:flex;align-items:center;gap:var(--space-2);flex:1;min-width:0}
+.qj-chat-header-actions{display:flex;align-items:center;gap:var(--space-half);flex:none}
+.qj-chat-header-actions>.qj-icon{
+  --qj-action-height:max(var(--ui-control-height),calc(var(--space-6) + var(--space-2)));
+  background:var(--transparent);border:0;box-shadow:none;
+}
+
 .qj-chat-identity .qj-avatar{inline-size:var(--qj-chat-icon);block-size:var(--qj-chat-icon)}
 /* Crop the built-in window art as a portrait without affecting user images. */
 .qj-chat-avatar-fallback{display:block;inline-size:100%;block-size:100%;overflow:hidden;border-radius:inherit}

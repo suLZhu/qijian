@@ -172,7 +172,7 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
   grid-area:state;display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1);min-inline-size:0;
 }
 .qj-window-name {
-  flex:0 1 auto;min-inline-size:min(3em,100%);max-inline-size:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  flex:0 1 auto;min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere;
   font-size:var(--type-caption);line-height:var(--ui-copy-line);color:var(--window-ink);
 }
 .qj-window-state {

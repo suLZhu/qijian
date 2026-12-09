@@ -8,6 +8,7 @@ import {windowMoment} from '/src/WindowHome.tsx'
 import {handleBack} from '/src/backStack.mjs'
 import {normalizeThemePack, packCssVars} from '/src/themePack.mjs'
 import {publishPulseSurface} from '/src/pulseSurfaces.mjs'
+import {EMOTION_UPDATED,saveTurnEmotion} from '/src/emotionStore.mjs'
 const q=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
 const find=(s,text)=>all(s).find(e=>e.textContent.trim()===text)
 const wait=(ms=24)=>new Promise(r=>setTimeout(r,ms))
@@ -52,6 +53,27 @@ try{
  root.render(React.createElement(Demo))
  await until(()=>q('.qj-home-person.is-main'),'主页没有主窗')
  test(tab()==='home'&&all('.qj-nav-dot').length===3,'没有默认三屏主页')
+ // The narrow secondary window has an avatar and two action buttons competing
+ // for width. Neither the name nor the real stored emotion should be clipped.
+ const fullMoods=[[personA,'雀跃','打包热水还挺暖手'],['b','平淡','记得给窗边那盆新叶子浇水']]
+ for(const [assistantId,primaryEmotion,innerPhrase] of fullMoods){
+   test(await saveTurnEmotion({assistantId,sessionId:data[assistantId].find(row=>!row.archived).id,
+     assistantMessageId:'home-mood-'+assistantId,turnOrder:1,state:{primaryEmotion,emotionIntensity:3,innerPhrase}}),'没有保存窗口情绪')
+   window.dispatchEvent(new CustomEvent(EMOTION_UPDATED,{detail:assistantId}))
+ }
+ const shell=q('.qj-preview')
+ shell.style.inlineSize='320px'
+ try{
+   for(const [index,[,tag,phrase]] of fullMoods.entries()){
+     const windowCard=all('.qj-home-person')[index]
+     const badge=await until(()=>windowCard.querySelector('.qj-emotion-status')?.textContent===tag+' · '+phrase&&windowCard.querySelector('.qj-emotion-status'),'窗口状态未读出本助手的完整短句')
+     const identity=windowCard.querySelector('.qj-window-identity')
+     const name=identity.querySelector('.qj-window-name')
+     test(![badge,name].some(node=>getComputedStyle(node).whiteSpace==='nowrap'||node.scrollWidth>node.clientWidth+1),'窗口名称或心情被裁切')
+     test(identity.getBoundingClientRect().right<=windowCard.querySelector('.qj-window-quick').getBoundingClientRect().left+1,'心情覆盖窗口按钮')
+   }
+ }finally{shell.style.removeProperty('inline-size')}
+
  const navMeasure=()=>{
    const nav=q('.qj-bottom'), little=all('.qj-nav-dot')
    const bounds=nav.getBoundingClientRect(),shell=q('.qj-preview').getBoundingClientRect()

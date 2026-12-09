@@ -41,7 +41,7 @@ import './WorkflowToolbar.css'
 import { pushBackHandler, handleBack } from './backStack.mjs'
 import { PhoneDesktop, ChatWidget, usePhoneWidgetTitle, type OpenPhoneApp, type PhoneBuiltin } from './PhoneDesktop'
 import { PhoneMoodDashboard } from './PhoneMoodDashboard'
-import { IconSmartphone, IconPalette, IconChat, IconDatabase, IconLedger, IconMemory, IconCalendar, IconFolder, type IconProps } from './icons'
+import { IconActivity, IconSmartphone, IconPalette, IconChat, IconDatabase, IconLedger, IconMemory, IconCalendar, IconFolder, type IconProps } from './icons'
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
 import type {MemorySpaceTab} from './MemorySpace'
 import { EmojiPicker } from './EmojiPicker'
@@ -570,7 +570,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       go('chat');return
     }
     if(app==='album'||app==='phone-call'){go(app);return}
-    if(app==='mood'){go('phone-mood');return}
     memorySpaceReturn.current='phone';setMemoryTab(app);go('memory-space')
   }
   function openAssistantChat(assistantId:string,conversationId?:string){
@@ -609,7 +608,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       if(phoneApp){setPhoneApp(null);setPhoneNotice('');return true}
       go(phoneReturn.current);return true
     }
-    if(view==='phone-call'||view==='phone-mood'){go('phone');return true}
+    if(view==='phone-call'){go('phone');return true}
+    if(view==='phone-mood'){go('chat');return true}
     if(view==='album'){go('phone');return true}
     if(view==='memory-space'){go(memorySpaceReturn.current);return true}
     if(view==='circle-chat'){go('circle');return true}
@@ -652,9 +652,15 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           : settingsDetail
             ? <span className="qj-settings-header-space" aria-hidden="true"/>
             : view!=='circle'&&<div className="qj-top-title"><strong>{title}</strong></div>}
-      {view==='chat'&&<button type="button" className="qj-icon qj-chat-phone" aria-label="打开小手机" title="小手机"
-        onClick={()=>{stopSpeech();setSpeechStatus('');go('phone')}}><IconSmartphone size={18}/></button>}
-      {nextChatAssistant&&(view==='chat'||view==='phone'||view==='phone-call'||view==='phone-mood'||view==='memory-space'||view==='album')&&
+      {view==='chat'&&<div className="qj-chat-header-actions" role="group" aria-label="聊天快捷入口">
+        <button type="button" className="qj-icon qj-chat-phone" aria-label="打开小手机" title="小手机"
+          onClick={()=>go('phone')}><IconSmartphone size={17}/></button>
+        <button type="button" className="qj-icon" aria-label="情绪看板" title="情绪看板"
+          onClick={()=>go('phone-mood')}><IconActivity size={17}/></button>
+        {nextChatAssistant&&<button type="button" className="qj-icon qj-switch-assistant" aria-label="切换助手" title={'切换到'+displayName(nextChatAssistant)}
+          onClick={()=>setPerson(nextChatAssistant)}><IconSwitch size={17}/></button>}
+      </div>}
+      {nextChatAssistant&&(view==='phone'||view==='phone-call'||view==='phone-mood'||view==='memory-space'||view==='album')&&
         <button type="button" className="qj-switch-assistant qj-action" aria-label="切换助手" title={'切换到'+displayName(nextChatAssistant)}
           onClick={()=>setPerson(nextChatAssistant)}><IconSwitch size={14}/><span>切换</span></button>}
       {settingsHeaderSwitch&&<button type="button" className="qj-switch-assistant qj-settings-switch-assistant qj-action" aria-label="切换助手"
