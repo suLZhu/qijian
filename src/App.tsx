@@ -435,7 +435,7 @@ export default function App() {
   // Drafts are isolated by assistant AND conversation, including during background generation.
   const [sendingScopes, setSendingScopes] = useState<Record<string,boolean>>({})
   const [historyVisionCache] = useState(createHistoryVisionCache)
-  const [generationStages, setGenerationStages] = useState<Record<string,''|'preparing'|'connecting'|'streaming'|'tools'>>({})
+  const [generationStages, setGenerationStages] = useState<Record<string,''|'preparing'|'connecting'|'streaming'|'buffering'|'tools'>>({})
   const draftKey = pendingScopeKey(person, activeConversationIds[person] || '')
   const sending = !!sendingScopes[draftKey]
   const draft = drafts[draftKey] || ''
@@ -1496,6 +1496,9 @@ export default function App() {
     options.agent?.signal.addEventListener('abort', abortAgent, { once: true })
     if (options.agent?.signal.aborted) abortAgent()
     sendAbortRef.current[sendScope] = { id: assistantMessageId, controller: abortController }
+    // The display toggle never changes the provider protocol or tool parsing.
+    // Snapshot it for the turn so changing the preference mid-reply is safe.
+    const showLiveReply=loadChatDisplay().streamOutput
     // Batch high-frequency stream deltas so React does not rerender the whole app per token.
     let lastStreamPaint = 0
     let streamPaintTimer: ReturnType<typeof setTimeout> | undefined
@@ -1518,7 +1521,7 @@ export default function App() {
     const queueStreamPaint = (content: string, reasoning: string) => {
       latestStreamContent = content
       latestStreamReasoning = reasoning
-      if (streamPaintTimer !== undefined) return
+      if (!showLiveReply || streamPaintTimer !== undefined) return
       const delay = Math.max(0, 90 - (Date.now() - lastStreamPaint))
       streamPaintTimer = setTimeout(flushStreamPaint, delay)
     }
@@ -1952,7 +1955,7 @@ export default function App() {
           if(!usageRounds.includes(roundUsage))usageRounds.push(roundUsage)
           usageTotals=summarizeUsageRounds(usageRounds)
           if(options.agent)reportLocalAgentUsage(options.agent.id,{...usageTotals,rounds:usageRounds.map(item=>({...item})),ledgerRunId:options.agent.id,model:roundUsage.model,at:new Date().toISOString()})
-        }const delta=chunk.choices?.[0]?.delta;const thinkPiece=(delta as any)?.reasoning_content ?? (delta as any)?.reasoning;if(typeof thinkPiece==='string'&&thinkPiece){if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:'streaming'}))}thinking+=reasoningCleanup.push(thinkPiece);queueStreamPaint(answer,thinking)}const piece=delta?.content;if(typeof piece==='string'&&piece){if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:'streaming'}))}const cleanPiece=contentCleanup.push(piece);roundText+=cleanPiece;answer+=cleanPiece;{const _now=Date.now();if(_now-lastStreamLog>2000){lastStreamLog=_now;genDebug('stream_receiving',{person:target,conversationId:sendConversationId,messageId:assistantMessageId,len:answer.length})}queueStreamPaint(answer,thinking)}}for(const call of (delta?.tool_calls||[])){const idx=call.index??0;calls[idx]??={id:'',type:'function',function:{name:'',arguments:''}};if(call.id)calls[idx].id+=call.id;if(call.type)calls[idx].type=call.type;if(call.function?.name)calls[idx].function.name+=call.function.name;if(call.function?.arguments)calls[idx].function.arguments+=call.function.arguments}}catch{}
+        }const delta=chunk.choices?.[0]?.delta;const thinkPiece=(delta as any)?.reasoning_content ?? (delta as any)?.reasoning;if(typeof thinkPiece==='string'&&thinkPiece){if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:showLiveReply?'streaming':'buffering'}))}thinking+=reasoningCleanup.push(thinkPiece);queueStreamPaint(answer,thinking)}const piece=delta?.content;if(typeof piece==='string'&&piece){if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:showLiveReply?'streaming':'buffering'}))}const cleanPiece=contentCleanup.push(piece);roundText+=cleanPiece;answer+=cleanPiece;{const _now=Date.now();if(_now-lastStreamLog>2000){lastStreamLog=_now;genDebug('stream_receiving',{person:target,conversationId:sendConversationId,messageId:assistantMessageId,len:answer.length})}queueStreamPaint(answer,thinking)}}for(const call of (delta?.tool_calls||[])){const idx=call.index??0;calls[idx]??={id:'',type:'function',function:{name:'',arguments:''}};if(call.id)calls[idx].id+=call.id;if(call.type)calls[idx].type=call.type;if(call.function?.name)calls[idx].function.name+=call.function.name;if(call.function?.arguments)calls[idx].function.arguments+=call.function.arguments}}catch{}
             }
             if(done)break
           }
@@ -1965,10 +1968,8 @@ export default function App() {
         if(reasoningTail)thinking+=reasoningTail
         // Suspended renderers can deliver the whole stream before their paint
         // timeout runs. Finalize from the full buffers, including cleanup tails.
-        if(contentTail||reasoningTail||streamPaintTimer!==undefined){
-          latestStreamContent=answer;latestStreamReasoning=thinking
-          flushStreamPaint()
-        }
+        latestStreamContent=answer;latestStreamReasoning=thinking
+        if(showLiveReply&&(contentTail||reasoningTail||streamPaintTimer!==undefined))flushStreamPaint()
         // A completed request can still be counted if the gateway omits Token usage.
         if(!usageRounds.includes(roundUsage))usageRounds.push(roundUsage)
         const toolCalls=Object.keys(calls).map(k=>calls[Number(k)]).filter(c=>c.id&&c.function.name)
@@ -2229,7 +2230,10 @@ export default function App() {
         if(toolBudget.isLastRound(round)) throw new Error('连续工具调用已达到所选上限（'+toolBudget.roundLimit+' 轮），请缩小任务或调整轮数后继续。')
       }
       abortController.signal.throwIfAborted()
-      if (streamPaintTimer !== undefined) flushStreamPaint()
+      if (!showLiveReply) {
+        latestStreamContent=answer
+        flushStreamPaint()
+      } else if (streamPaintTimer !== undefined) flushStreamPaint()
       genDebug('generation_completed',{person:target,conversationId:sendConversationId,messageId:assistantMessageId,elapsedMs:Math.max(1,Math.round(performance.now()-requestStartedAt)),completionTokens:usageTotals.completionTokens||0})
       const elapsedMs=Math.max(1,Math.round(performance.now()-requestStartedAt))
       const completionTokens=usageTotals.completionTokens||0

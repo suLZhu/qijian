@@ -22,23 +22,40 @@
 .qj-tool-tray :is(button,input):focus-visible{
   outline:var(--border-width) var(--border-style) var(--accent-color);outline-offset:calc(-1 * var(--border-width))
 }
-.qj-tools-row,.qj-binding-tray header,.qj-turn-tokens header{
+.qj-binding-tray header,.qj-turn-tokens header{
   display:flex;align-items:center;justify-content:space-between;gap:var(--space-1);min-inline-size:0
 }
+.qj-chat-quick-panels>.qj-tools-panel{
+  align-self:flex-end;inline-size:min(100%,calc(var(--space-6) * 9));
+  overflow:visible;padding:var(--space-1) var(--space-2);
+  margin-block-end:var(--space-1)
+}
+.qj-attachment-actions{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(calc(var(--space-6) + var(--space-4)),auto));
+  gap:var(--space-half);min-inline-size:0;
+}
+.qj-attachment-actions .qj-quick-tool,.qj-image-choices button{
+  min-inline-size:0;padding:var(--space-1);border:0;
+  border-radius:var(--radius-control);background:var(--transparent);color:var(--text-primary);cursor:pointer;
+}
+.qj-attachment-actions .qj-quick-tool{position:relative;display:grid;place-items:center;-webkit-touch-callout:none}
+.qj-attachment-actions .qj-quick-tool:active{background:var(--bg-subtle)}
+.qj-quick-tool[data-tool=mcp]{grid-column:1;grid-row:2}
+.qj-quick-tool[data-tool=token]{grid-column:2;grid-row:2}
+.qj-attachment-actions .qj-quick-tool-hint{
+  position:absolute;z-index:2;inset-inline-start:50%;inset-block-end:100%;transform:translateX(-50%);
+  padding:var(--space-half) var(--space-1);border-radius:var(--radius-control);
+  background:var(--bg-subtle);font-size:var(--type-meta);color:var(--text-primary);
+  line-height:var(--ui-copy-line);white-space:nowrap;visibility:hidden;pointer-events:none;
+}
+.qj-quick-tool-hint[data-touched],.qj-quick-tool:focus-visible>.qj-quick-tool-hint{visibility:visible}
+.qj-tools-row{grid-column:3;grid-row:2;display:grid;justify-content:center;align-content:center}
 .qj-tools-row .tray-switch-row,.qj-image-choices button{
   display:inline-flex;flex:none;align-items:center;gap:var(--space-1);font-size:var(--type-caption);white-space:nowrap
 }
-.qj-tools-row .tray-switch-row{min-block-size:var(--ui-control-height);color:var(--text-secondary);cursor:pointer}
-.qj-tools-token{margin-inline-start:auto}
-.qj-attachment-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-1)}
-.qj-attachment-actions button,.qj-image-choices button{
-  min-inline-size:0;min-block-size:var(--ui-row-height);padding:var(--space-1);border:0;
-  border-radius:var(--radius-control);background:var(--transparent);color:var(--text-primary);cursor:pointer
-}
-.qj-attachment-actions button{display:grid;justify-items:center;align-content:center;gap:var(--space-1)}
-.qj-attachment-actions button:active{background:var(--bg-subtle)}
-.qj-attachment-actions span{
-  max-inline-size:100%;font-size:var(--type-caption);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text-secondary)
+.qj-tools-row .tray-switch-row{
+  justify-content:space-between;min-block-size:var(--space-5);
+  color:var(--text-secondary);cursor:pointer
 }
 .qj-image-choices{display:flex;flex-wrap:wrap;gap:var(--space-2);margin-block-start:var(--space-1)}
 .qj-image-choices button{

@@ -60,7 +60,7 @@ try{
     parseFloat(getComputedStyle(composer).paddingBottom)<21||
     field.getBoundingClientRect().height<line*3||field.getBoundingClientRect().height>line*6.6)throw Error('+面板遮住输入框、底部安全区丢失，或输入框超出 3–6 行预期')
   const names=[...document.querySelectorAll('.qj-tools-panel .qj-attachment-actions button')].map(element=>element.textContent)
-  if(names.join('|')!=='图片|文件|世界书|MCP'||!q('.qj-tools-row [aria-label="工具调用总开关"]'))throw Error('工具项或开关位置不符')
+  if(names.join('|')!=='图片|文件|世界书|MCP|Token'||!q('.qj-tools-row [aria-label="工具调用总开关"]'))throw Error('工具项或开关位置不符')
   button('.qj-attachment-actions button','图片').click()
   await until(()=>button('.qj-image-choices button','相册')&&button('.qj-image-choices button','拍照'),'没有展开图片来源')
   button('.qj-attachment-actions button','世界书').click()

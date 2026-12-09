@@ -1,5 +1,6 @@
 export type ChatDisplayPrefs = {
   toolsEnabled: boolean
+  streamOutput: boolean
   timeEnabled: boolean
   weatherCity: string
   lastChatEnabled: boolean

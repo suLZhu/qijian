@@ -33,6 +33,7 @@ import './ChatStationery.css'
 import './FlowerNotes.css'
 import { defaultFlower, settingsReliefPlacement } from './layout/flowerNotes'
 import './ChatQuickPanels.css'
+import {ChatQuickToolTile} from './ChatQuickToolTile'
 import './SettingsForm.css'
 import { AssistantIconsContext, IconBook, IconPlug, IconBack, IconChevronRight, IconArrowBottom, IconClose, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconCheck, IconRefresh, IconVolume, IconShare, IconSwitch } from './icons'
 import { settingItems, settingTabs, assistantSettingTabs, settingsDirectoryLabels, maintenanceSettingsSection, type SettingsSection } from './layout/sections'
@@ -488,7 +489,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const display = useChatDisplay()
   const stage = props.generationStage
   const showGeneration = props.sending && stage !== 'streaming'
-  const generationLabel = stage === 'tools' ? '调用工具' : stage === 'connecting' ? '连接中' : '准备中'
+  const generationLabel = stage === 'tools' ? '调用工具' : stage === 'connecting' ? '连接中' : stage === 'buffering' ? '生成中' : '准备中'
 
   const historyStart = Math.max(0, actualMessages.length - historyLimit)
 
@@ -884,10 +885,18 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     {view==='chat'&&readingThisHistory&&<div className="qj-latest-row assistant-theme-scope" style={activeChatStyle}><button data-icon-action="" type="button" className="qj-action" aria-label="回到最新" title="回到最新" onClick={jumpToLatest}><IconArrowBottom size={16}/></button></div>}
     {view==='chat'&&emojiOpen&&selection?.scope!==scope&&voiceScope!==scope&&<div ref={emojiTray} className="qj-tool-tray qj-emoji-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="选择表情"><EmojiPicker onClose={()=>setEmojiOpen(false)} onEmoji={emoji=>{const field=composeRef.current,start=field?.selectionStart??draft.length,end=field?.selectionEnd??start;props.onDraftChange?.(draft.slice(0,start)+emoji+draft.slice(end));requestAnimationFrame(()=>{field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>void addSticker(url)}/></div>}
     {view==='chat'&&quickPanelOpen&&<div ref={quickPanelRef} className="qj-chat-quick-panels">
-    {toolsOpen && <div className="qj-tool-tray qj-tools-panel assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="聊天工具"><header className="qj-tools-row"><strong>聊天工具</strong><button type="button" className="qj-icon qj-tools-token" aria-label="Token 明细" onClick={()=>{setToolsOpen(false);setTokensOpen(true)}}><IconSettings size={17}/></button><label className="tray-switch-row"><span>工具调用</span><input className="tray-switch" type="checkbox" aria-label="工具调用总开关" checked={display.toolsEnabled} onChange={e=>saveChatDisplay({...display,toolsEnabled:e.target.checked})}/></label></header><div className="qj-attachment-actions">
-      <button type="button" aria-expanded={imageChoices} onClick={()=>setImageChoices(value=>!value)}><IconPhoto size={19}/><span>图片</span></button>
-      <button type="button" onClick={()=>{setToolsOpen(false);filePicker.current?.click()}}><IconFile size={19}/><span>文件</span></button>
-      {props.renderBinding&&<><button type="button" onClick={()=>{setToolsOpen(false);setBindingPanel('world')}}><IconBook size={19}/><span>世界书</span></button><button type="button" onClick={()=>{setToolsOpen(false);setBindingPanel('mcp')}}><IconPlug size={19}/><span>MCP</span></button></>}
+    {toolsOpen && <div className="qj-tool-tray qj-tools-panel assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="聊天工具"><div className="qj-attachment-actions">
+      <ChatQuickToolTile kind="image" label="图片" expanded={imageChoices} onClick={()=>setImageChoices(value=>!value)}><IconPhoto size={21}/></ChatQuickToolTile>
+      <ChatQuickToolTile kind="file" label="文件" onClick={()=>{setToolsOpen(false);filePicker.current?.click()}}><IconFile size={21}/></ChatQuickToolTile>
+      {props.renderBinding&&<><ChatQuickToolTile kind="world" label="世界书" onClick={()=>{setToolsOpen(false);setBindingPanel('world')}}><IconBook size={21}/></ChatQuickToolTile>
+        <ChatQuickToolTile kind="mcp" label="MCP" onClick={()=>{setToolsOpen(false);setBindingPanel('mcp')}}><IconPlug size={21}/></ChatQuickToolTile></>}
+      <ChatQuickToolTile kind="token" label="Token" accessibleLabel="Token 明细" onClick={()=>{setToolsOpen(false);setTokensOpen(true)}}><IconSettings size={21}/></ChatQuickToolTile>
+      <div className="qj-tools-row" role="group" aria-label="回复设置">
+        <label className="tray-switch-row"><span>工具</span><input className="tray-switch" type="checkbox" aria-label="工具调用总开关"
+          checked={display.toolsEnabled} onChange={e=>saveChatDisplay({...display,toolsEnabled:e.target.checked})}/></label>
+        <label className="tray-switch-row"><span>流式</span><input className="tray-switch" type="checkbox" aria-label="流式显示回复"
+          checked={display.streamOutput} onChange={e=>saveChatDisplay({...display,streamOutput:e.target.checked})}/></label>
+      </div>
     </div>{imageChoices&&<div className="qj-image-choices" role="group" aria-label="图片来源">
       <button type="button" onClick={()=>{setToolsOpen(false);imagePicker.current?.click()}}><IconPhoto size={16}/>相册</button>
       <button type="button" onClick={()=>{setToolsOpen(false);cameraPicker.current?.click()}}><IconVideo size={16}/>拍照</button>

@@ -168,8 +168,8 @@ test('主题美化底部有微信式字体大小拉条，跟随系统字号并�
 
 test('世界书与 MCP 在正式聊天入口独立绑定', () => {
   const layout = read('src/AppLayout.tsx')
-  assert.match(layout, /<span>世界书<\/span>/)
-  assert.match(layout, /<span>MCP<\/span>/)
+  assert.match(layout, /<ChatQuickToolTile kind="world" label="世界书"/)
+  assert.match(layout, /<ChatQuickToolTile kind="mcp" label="MCP"/)
   assert.match(layout, /props\.renderBinding\?\.\(bindingPanel\)/)
   assert.match(layout, /setBindingPanel\('world'\)/)
   assert.match(layout, /setBindingPanel\('mcp'\)/)

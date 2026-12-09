@@ -1,0 +1,99 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {loadChatDisplay} from '/src/chatDisplayPrefs.mjs'
+import '/src/index.css'
+const q=s=>document.querySelector(s), ok=(value,why)=>{if(!value)throw Error(why)}
+const wait=(ms=25)=>new Promise(r=>setTimeout(r,ms))
+async function until(fn,why){for(let i=0;i<160;i++){const v=fn();if(v)return v;await wait()}throw Error(why)}
+const click=async(s,why)=>(await until(()=>q(s),why||s)).click()
+const source='https://grid.fixture.invalid/v1',owner='assistant-yanweixi',stamp='2026-12-08T08:20:00.000Z'
+const requests=[], controls=[];const original=window.fetch
+const root=createRoot(q('#app'))
+const preview=new URL(location.href).searchParams.has('preview')
+try{
+ for(const [k,v] of Object.entries({
+   assistants:[{id:owner,name:'助手1号',createdAt:stamp}],
+   conversations:{[owner]:[{id:'grid-chat',title:'工具测试',updatedAt:stamp,messages:[{id:'start',role:'assistant',at:stamp,content:'今天就慢慢聊。'}]}]},
+   activeConversationIds:{[owner]:'grid-chat'},
+   modelConfig:{[owner]:{endpoint:source,model:'fixture-model'}},apiKey:{[owner]:'fixture-only'},
+   chatDisplay:{toolsEnabled:false,timeEnabled:false}
+ }))localStorage.setItem('ai-home.'+k,JSON.stringify(v))
+ window.fetch=async(url,init)=>{
+   const target=new URL(String(url),location.href)
+   if(target.origin===location.origin)return original(url,init)
+   if(target.href!==source+'/chat/completions')throw Error('意外请求：'+target.pathname)
+   const body=JSON.parse(init.body)
+   if(!body.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+   const n=requests.push(body), encoder=new TextEncoder()
+   const chunk=content=>'data: '+JSON.stringify({choices:[{delta:{content}}]})+'\n\n'
+   const bodyStream=new ReadableStream({start(controller){
+     controller.enqueue(encoder.encode(chunk('片段'+n+'，未结束。')))
+     controls.push(()=>{controller.enqueue(encoder.encode(chunk('收到最后一段。')+'data: [DONE]\n\n'));controller.close()})
+   }})
+   return new Response(bodyStream,{headers:{'content-type':'text/event-stream'}})
+ }
+ root.render(React.createElement(App))
+ await click('.qj-home-chat-entry')
+ const plus=()=>q('button[aria-label="聊天工具"]')
+ const panel=()=>q('.qj-tools-panel')
+ const open=async()=>{plus().click();return until(panel,'工具面板没有展开')}
+ const tray=await open()
+ const btns=[...tray.querySelectorAll('.qj-quick-tool')]
+ ok(!tray.querySelector('header')&&btns.map(x=>x.getAttribute('aria-label')).join('|')==='图片|文件|世界书|MCP|Token 明细','入口不齐或保留标题')
+ const b=el=>el.getBoundingClientRect()
+ const [im,file,world,mcp,token]=btns
+ const switches=tray.querySelector('.qj-tools-row')
+ ok(Math.abs(b(im).left-b(mcp).left)<1&&Math.abs(b(file).left-b(token).left)<1&&Math.abs(b(world).left-b(switches).left)<1
+   &&Math.abs(b(im).top-b(world).top)<1&&Math.abs(b(mcp).top-b(switches).top)<1,'工具不是两排三格')
+ ok(b(tray).width<b(q('.qj-composer')).width*.8&&b(tray).bottom<=b(q('.qj-composer')).top+1,'面板太宽或盖住输入框')
+ ok(btns.every(button=>b(button).height>=36&&b(button.querySelector('.ui-icon-image')).width===21),'图标或触区尺寸不一致')
+ const hint=world.querySelector('.qj-quick-tool-hint')
+ ok(getComputedStyle(hint).visibility==='hidden','说明文字常驻')
+ const down=()=>world.dispatchEvent(new PointerEvent('pointerdown',{isPrimary:true,button:0,pointerType:'touch',bubbles:true}))
+ down()
+ await until(()=>getComputedStyle(hint).visibility==='visible','手指一碰没有显示名称')
+ ok(b(hint).bottom<=b(world).top+1,'提示没有出现在图标上边')
+ if(preview)q('#result').textContent='PREVIEW'
+ else{
+ world.dispatchEvent(new PointerEvent('pointerup',{isPrimary:true,pointerType:'touch',bubbles:true}))
+ await until(()=>getComputedStyle(hint).visibility==='hidden','抬手没有隐藏提示')
+ world.click()
+ await until(()=>q('.qj-binding-tray[aria-label=世界书]')&&!panel(),'点击没有直接打开世界书')
+ await click('.qj-binding-tray [aria-label=关闭]')
+ await open()
+ const toggle=s=>q('[aria-label="'+s+'"]')
+ const tools=toggle('工具调用总开关'), stream=toggle('流式显示回复')
+ ok(!tools.checked&&stream.checked,'开关默认值不正确')
+ tools.click();await until(()=>loadChatDisplay().toolsEnabled,'工具开关没有持久化')
+ tools.click();await until(()=>!loadChatDisplay().toolsEnabled,'关闭工具没有持久化')
+ stream.click();await until(()=>!loadChatDisplay().streamOutput,'关闭流式没有持久化')
+ plus().click()
+ async function send(text,n){
+   const input=q('.qj-compose-input')
+   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,text)
+   input.dispatchEvent(new Event('input',{bubbles:true}))
+   await click('[aria-label=发送]:not(:disabled)')
+   await until(()=>controls.length===n,'模拟请求未开始')
+   ok(requests[n-1].stream===true,'显示开关不能更改上游的流式协议')
+ }
+ await send('关流式',1)
+ await until(()=>q('.qj-generation-dot'),'关闭流式后没有生成提示')
+ await wait(220)
+ ok(!q('.qj-chat').textContent.includes('片段1'),'关闭流式时显示了半截回复')
+ controls[0]()
+ await until(()=>q('.qj-chat').textContent.includes('片段1，未结束。收到最后一段。')&&!q('[aria-label=停止生成]'),'关闭流式未一次显示完整结果')
+ await open()
+ toggle('流式显示回复').click();await until(()=>loadChatDisplay().streamOutput,'开启流式没有持久化')
+ plus().click()
+ await send('开流式',2)
+ await until(()=>q('.qj-chat').textContent.includes('片段2，未结束。'),'开启流式没有立即呈现片段')
+ controls[1]()
+ await until(()=>!q('[aria-label=停止生成]'),'开启流式的回复没有正常结束')
+ q('#result').textContent='PASS'
+ }
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{if(!preview){window.fetch=original;root.unmount()}}
+</script></body></html>

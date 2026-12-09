@@ -106,7 +106,7 @@ try{
   await click('[aria-label="聊天工具"]')
   const tools=await until(()=>q('.qj-tools-panel'),'加号面板未打开')
   const grid=[...tools.querySelectorAll('.qj-attachment-actions button')]
-  ok(grid.length===4&&grid.every(e=>bounds(e).top===bounds(grid[0]).top),'四项工具没有保持同排')
+  ok(grid.length===5&&grid.slice(0,3).every(e=>bounds(e).top===bounds(grid[0]).top)&&bounds(grid[3]).top===bounds(grid[4]).top&&bounds(grid[3]).top>bounds(grid[0]).top,'快捷工具未保持两排三格')
   ok(bounds(tools).bottom<=bounds(q('.qj-composer')).top+1&&getComputedStyle(tools).backgroundColor===palette['--bg-surface'],'加号面板遮住输入区或没有助手配色')
   await click('[aria-label="Token 明细"]')
   const token=await until(()=>q('.qj-turn-tokens'),'Token 明细未打开')
