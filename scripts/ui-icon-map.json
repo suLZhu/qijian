@@ -48,6 +48,7 @@
   "check": "check",
   "more": "ellipsis",
   "video": "video",
+  "camera": "project:camera",
   "copy": "copy",
   "refresh": "refresh-cw",
   "emoji": "smile",

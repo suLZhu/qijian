@@ -1,0 +1,60 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body>
+<div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {loadDiagLogs} from '/src/requestDiag.mjs'
+const q=s=>document.querySelector(s), wait=ms=>new Promise(r=>setTimeout(r,ms))
+const A='assistant-yanweixi',B='assistant-yanshuo'
+const oldFetch=window.fetch,any=AbortSignal.any,timeout=AbortSignal.timeout
+const base=location.origin+'/circle-provider-fixture'
+let requests=[],deny=false
+const root=createRoot(q('#app'))
+const check=(v,msg)=>{if(!v)throw Error(msg)}
+const until=async(fn,msg)=>{for(let i=0;i<140;i++){const v=fn();if(v)return v;await wait(24)}throw Error(msg+(q('.qj-circle-chat-error')?.textContent||''))}
+const vendors=['direct','first','next'].map(id=>({id,name:id,endpoint:base+'/'+id+'/v1',apiProtocol:'openai',keys:[{id:id+'-key',value:'fake-key-'+id}],models:[{id:id+'-chat',selected:true}]}))
+try{
+ AbortSignal.any=undefined
+ AbortSignal.timeout=undefined
+ window.fetch=async(url,init)=>{
+   if(!String(url).startsWith(base+'/'))return oldFetch(url,init)
+   const vendor=new URL(url,location.href).pathname.split('/')[2],request=JSON.parse(init.body)
+   requests.push({vendor,request})
+   if(deny)return Response.json({error:'private-fixture-key-should-not-appear'},{status:401})
+   if(vendor==='first')return Response.json({error:'余额不足'},{status:402})
+   return Response.json({choices:[{message:{content:'来自 '+vendor+' 的答复'}}]})
+ }
+ for(const [key,value] of Object.entries({
+   assistants:[{id:A,name:'助手甲'},{id:B,name:'助手乙'}],
+   vendors,modelProfiles:[{id:'direct-profile',name:'direct',vendorId:'direct',endpoint:vendors[0].endpoint,model:'direct-chat'}],
+   defaultModel:'direct-profile',
+   bindings:{[A]:{modelProfileId:'direct-profile',keyId:'direct-key'},[B]:{modelProfileId:'direct-profile',keyId:'direct-key'}},
+   routeState:{routes:[],active:{[B]:'logical'},fixed:{},aggregate:{[B]:'mixed'},aggregates:[
+     {id:'mixed',name:'乙线路',logicalIds:['logical'],nodes:vendors.slice(1).map(v=>({id:v.id,vendorId:v.id,keyId:v.keys[0].id,models:{logical:v.id+'-chat'}}))}
+   ]},chatDisplay:{toolsEnabled:false,timeEnabled:false},
+ }))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ root.render(React.createElement(App))
+ ;(await until(()=>q('[data-destination="circle"]'),'没有负一屏')).click()
+ ;(await until(()=>q('.qj-circle-group'),'没有聊天室')).click()
+ const field=await until(()=>q('.qj-circle-chat textarea.qj-compose-input'),'没有聊天输入框')
+ const send=async text=>{
+   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,text)
+   field.dispatchEvent(new Event('input',{bubbles:true}))
+   ;(await until(()=>q('.qj-circle-chat .qj-send:not(:disabled)'),'不能发送')).click()
+ }
+ await send('@助手甲 @助手乙 两位说句话')
+ await until(()=>q('.qj-circle-messages')?.textContent.includes('来自 next 的答复')&&!q('.qj-circle-typing'),'未收到乙的答复：')
+ check(q('.qj-circle-messages').textContent.includes('来自 direct 的答复'),'甲没有使用独立模型')
+ check(requests.map(x=>x.vendor).join(',')==='direct,first,next','群聊未走各助手绑定或没切到替补线路')
+ check(requests.map(x=>x.request.model).join(',')==='direct-chat,first-chat,next-chat','线路未携带实际模型 ID')
+ check(requests[2].request.messages.at(-1).content.includes('来自 direct 的答复'),'乙未接到甲在本轮的回复')
+ check(loadDiagLogs(localStorage).filter(log=>log.trigger==='三人群聊').length>=2,'缺少群聊请求诊断')
+ deny=true
+ await send('@助手甲 测试授权失败')
+ const diagnostic=await until(()=>q('.qj-circle-chat-error')?.textContent,'没有安全错误提示')
+ check(diagnostic.includes('助手甲')&&diagnostic.includes('HTTP 401')&&!diagnostic.includes('private-fixture-key'),'授权提示错误或泄漏原始上游文本')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{AbortSignal.any=any;AbortSignal.timeout=timeout;window.fetch=oldFetch;root.unmount()}
+</script></body></html>

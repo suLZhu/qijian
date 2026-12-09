@@ -1,0 +1,88 @@
+<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {PULSE_POSTS,publishPulseSurface} from '/src/pulseSurfaces.mjs'
+const find=(s,t)=>[...document.querySelectorAll(s)].find(e=>e.textContent.trim()===t)
+const q=s=>document.querySelector(s)
+const wait=(n=35)=>new Promise(r=>setTimeout(r,n))
+async function until(f,message){for(let i=0;i<140;i++){const result=f();if(result)return result;await wait()}throw Error(message)}
+function fill(el,value){
+ const ctor=el instanceof HTMLTextAreaElement?HTMLTextAreaElement:el instanceof HTMLSelectElement?HTMLSelectElement:HTMLInputElement
+ Object.getOwnPropertyDescriptor(ctor.prototype,'value').set.call(el,value)
+ el.dispatchEvent(new Event(el instanceof HTMLSelectElement?'change':'input',{bubbles:true}))
+}
+const route='https://moments.fixture.invalid/v1'
+const a='assistant-yanweixi',b='assistant-yanshuo'
+const content='用户朋友圈验收正文'
+const storage=()=>JSON.parse(localStorage.getItem(PULSE_POSTS)||'[]')
+const calls=[]
+const original=window.fetch
+const root=createRoot(q('#app'))
+try{
+ for(const [key,value] of Object.entries({
+   assistants:[{id:a,name:'甲助手'},{id:b,name:'乙助手'}],
+   modelConfig:{[a]:{endpoint:route,model:'fixture-a'},[b]:{endpoint:route,model:'fixture-b'}},
+   apiKey:{[a]:'not-a-real-key-a',[b]:'not-a-real-key-b'},
+   roomName:'园丁',
+ }))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ window.fetch=async(url,init)=>{
+   const target=new URL(String(url),location.href)
+   if(target.origin===location.origin)return original(url,init)
+   if(target.href!==route+'/chat/completions')throw Error('unexpected endpoint')
+   const body=JSON.parse(init.body)
+   calls.push(body)
+   const who=body.model==='fixture-a'?'甲':'乙'
+   return Response.json({choices:[{message:{content:JSON.stringify({like:true,comment:who+'的真实接口回执'})}}]})
+ }
+ root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-bottom button[data-destination="circle"]'),'负一屏入口不可用')).click()
+ ;(await until(()=>q('.qj-circle-moments'),'没有朋友圈入口')).click()
+ async function post(text,only,photo=false){
+   ;(await until(()=>q('button[aria-label="发朋友圈"]')||q('button[aria-label="发动态"]')||find('button','发动态'),'相机入口不可用')).click()
+   ;(await until(()=>find('button',photo?'从相册选择':'仅发文字'),'缺少朋友圈发布方式')).click()
+   fill(await until(()=>q('.qj-circle-form textarea'),'发帖文本框不可用'),text)
+   if(only)fill(await until(()=>q('.qj-circle-form select'),'没有可见范围选择'),only)
+   if(photo){
+     const canvas=document.createElement('canvas');canvas.width=canvas.height=8
+     const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'))
+     const transfer=new DataTransfer()
+     transfer.items.add(new File([blob],'图文.png',{type:'image/png'}))
+     const picker=q('[aria-label="从相册挑选动态照片"]')
+     picker.files=transfer.files;picker.dispatchEvent(new Event('change',{bubbles:true}))
+     await until(()=>q('.qj-circle-thumb'),'无待发布照片')
+   }else if(q('.qj-circle-pick-photo'))throw Error('纯文字模式仍显示加照片')
+   await until(()=>q('.qj-circle-form button[type=submit]:not(:disabled)'),'无法发布')
+   q('.qj-circle-form button[type=submit]').click()
+   await until(()=>storage().find(row=>row.text===text),'动态未保存')
+ }
+ await post(content)
+ await until(()=>storage().find(row=>row.text===content)?.assistantComments?.length===2,'可见的两位助手没有各自回评')
+ if(calls.length!==2||new Set(calls.map(body=>body.model)).size!==2||calls.some(body=>!JSON.stringify(body.messages).includes(content)))throw Error('没有通过各助手自己的配置读到本条动态')
+ const posted=storage().find(row=>row.text===content)
+ if(posted.assistantLikes.length!==2||!q('.qj-circle-post').textContent.includes('甲的真实接口回执'))throw Error('真实回执没有写入并显示')
+ const privateText='仅指定助手可见的内容'
+ await post(privateText,a)
+ await until(()=>storage().find(row=>row.text===privateText)?.assistantComments?.length===1,'指定助手未互动')
+ if(calls.length!==3||calls.at(-1).model!=='fixture-a'||calls.at(-1).messages.some(m=>m.content.includes?.(content)))throw Error('指定可见内容串给了其他助手或混入上一条')
+ const photoText='给乙看的图片'
+ await post(photoText,b,true)
+ await until(()=>storage().find(row=>row.text===photoText)?.assistantComments?.length===1,'图文没有被指定助手读取')
+ const image=calls.at(-1).messages.find(m=>m.role==='user')?.content
+ if(calls.length!==4||calls.at(-1).model!=='fixture-b'||!Array.isArray(image)||!image.some(p=>p.type==='image_url'&&p.image_url.url.startsWith('data:image/jpeg;base64,')))throw Error('图文只发了文字、看错了图片或越过可见范围')
+
+ if(!publishPulseSurface(b,{type:'moment',visibility:'public',text:'助手自主动态回执'},'fixture-moment'))throw Error('助手没有发到同一朋友圈')
+ const newPost=await until(()=>[...document.querySelectorAll('.qj-circle-post')].find(el=>el.textContent.includes('助手自主动态回执')),'未看到助手动态')
+ ;([...newPost.querySelectorAll('button')].find(el=>el.textContent.trim()==='点赞')).click()
+ await until(()=>storage().find(row=>row.text==='助手自主动态回执')?.liked===true,'用户点赞未保存')
+ ;([...newPost.querySelectorAll('button')].find(el=>el.textContent.trim()==='评论')).click()
+ fill(await until(()=>q('input[aria-label="写评论"]'),'未打开评论'),'用户回评')
+ ;(await until(()=>q('[aria-label="发送评论"]:not(:disabled)'),'评论不能发送')).click()
+ await until(()=>storage().find(row=>row.text==='助手自主动态回执')?.comments?.includes('用户回评'),'用户评论未保存')
+ if(calls.length!==4)throw Error('互动触发了不必要的模型循环')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{window.fetch=original;root.unmount()}
+</script></body></html>

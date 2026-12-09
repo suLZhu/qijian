@@ -96,6 +96,7 @@ export const IconMail: IconComponent = props => <IconImage name="mail" {...props
 export const IconLock: IconComponent = props => <IconImage name="lock" {...props}/>
 export const IconCheck: IconComponent = props => <IconImage name="check" {...props}/>
 export const IconMore: IconComponent = props => <IconImage name="more" {...props}/>
+export const IconCamera: IconComponent = props => <IconImage name="camera" {...props}/>
 export const IconVideo: IconComponent = props => <IconImage name="video" {...props}/>
 export const IconCopy: IconComponent = props => <IconImage name="copy" {...props}/>
 export const IconRefresh: IconComponent = props => <IconImage name="refresh" {...props}/>

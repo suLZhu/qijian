@@ -92,6 +92,7 @@ type AppLayoutProps = {
   onSharePhoneWidget?:(person:string,widgetId:string)=>boolean
   onPhoneWidgetEvent?:WidgetBridge
   onCircleReply?:CircleReply
+  onMomentPublished?:(postId:string)=>void
   onSpeak?: (person:string,text:string,signal:AbortSignal)=>Promise<Blob>
   onVoiceTurn?: (person:string,conversationId:string,file:File,signal:AbortSignal)=>Promise<Blob>
   onResolveCallConversation?: (assistantId:string,preferredId?:string)=>string|null
@@ -657,7 +658,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     <div className="theme-decoration-top" aria-hidden="true"/>
     <main aria-label={settingsDetail?title:view==='circle'?'负一屏':undefined} className={'qj-main'+(view==='chat'?' qj-chat-scroll assistant-theme-scope':'')+(rootSwipe?' qj-root-swipe':'')} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} {...scrolling.events}>
       {(view==='circle'||view==='circle-chat')&&<CompanionCircle key={JSON.stringify(data.assistants.slice(0,2).map(a=>a.id).sort())}
-        assistants={data.assistants} userAvatar={props.userAvatar} reply={props.onCircleReply}
+        assistants={data.assistants} userAvatar={props.userAvatar} userName={props.userName} reply={props.onCircleReply} onMomentPublished={props.onMomentPublished}
         libraryStickerSources={libraryStickerSources} worldbookStickerSources={props.worldbookStickerSources}
         chatOpen={view==='circle-chat'} onOpenChat={()=>go('circle-chat')} onBack={handleBack}
         transcribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}/>}

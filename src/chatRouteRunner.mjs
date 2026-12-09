@@ -16,6 +16,7 @@ import {
   createRouteReport, recordRouteAttempt, finishRouteReport, summarizeRouteReport, classifyAggregateFailure,
 } from './routeFallback.mjs'
 import { MAX_ROUTE_ATTEMPTS } from './modelRoutes.mjs'
+import { linkAbortSignals } from './requestAbort.mjs'
 
 const str = (v) => String(v ?? '').trim()
 
@@ -250,10 +251,11 @@ async function runAggregateChat({list,body,timeZone,timeEnabled,signal,fetchImpl
     }
     const payload={...chatBody,model:r.model||body.model}
     const key=r.apiKeys[0],controller=new AbortController()
-    const requestSignal=signal?AbortSignal.any([signal,controller.signal]):controller.signal
+    const linked=signal?linkAbortSignals([signal,controller.signal]):null
+    const requestSignal=linked?.signal||controller.signal
     const timer=setTimeout(()=>controller.abort(new DOMException('等待上游响应超时','TimeoutError')),Math.max(1,Math.min(120000,Number(timeoutMs)||20000)))
     let status=0,failure
-    let stop
+    let stop,keepLinked=false
     try{
       const cancelled=new Promise((_,reject)=>{
         stop=()=>reject(requestSignal.reason)
@@ -270,6 +272,8 @@ async function runAggregateChat({list,body,timeZone,timeEnabled,signal,fetchImpl
       const result=await Promise.race([cancelled,send()])
       if(signal?.aborted)return finish('请求已被取消',499)
       if(result.response?.ok){
+        // Once the body is handed off, keep caller cancellation attached.
+        keepLinked=true
         report=aggregateAttempt(report,r,null,result.response.status,true)
         report=finishRouteReport(report,{usedRouteId:r.routeId,usedRouteLabel:r.label})
         return {ok:true,upstream:result.response,routeId:r.routeId,routeLabel:r.label,report}
@@ -279,7 +283,11 @@ async function runAggregateChat({list,body,timeZone,timeEnabled,signal,fetchImpl
     }catch(error){
       if(signal?.aborted)return finish('请求已被取消',499)
       failure=classifyAggregateFailure({error:controller.signal.aborted?controller.signal.reason:error})
-    }finally{clearTimeout(timer);if(stop)requestSignal.removeEventListener('abort',stop)}
+    }finally{
+      clearTimeout(timer)
+      if(stop)requestSignal.removeEventListener('abort',stop)
+      if(!keepLinked)linked?.dispose()
+    }
     report=aggregateAttempt(report,r,failure,status)
     if(!failure.retryable)return finish('聚合线路请求未完成 · '+summarizeRouteReport(report),status>=400?status:502)
   }

@@ -27,7 +27,7 @@ function Demo(){
  const [conversations,set]=useState(data)
  const [person,setPerson]=useState(personA)
  const [ids,setIds]=useState({[personA]:'a1',b:'b1'})
- return React.createElement(AppLayout,{assistants,conversations,person,activeIds:ids,appearanceStyle,
+ return React.createElement(AppLayout,{assistants,conversations,person,activeIds:ids,appearanceStyle,userName:'图鉴主人',userAvatar:sample,
   onPersonChange:setPerson,
   onCircleReply:async(id,history,signal)=>{
     groupCalls.push({id,history:structuredClone(history)})
@@ -169,7 +169,12 @@ try{
  }),'两位数日期挤出列宽')
  test(q('.qj-circle-group [data-icon="circle-chat"]')&&q('.qj-circle-moments [data-icon="moments"]'),'两个入口缺少独立图标')
  q('.qj-circle-moments').click()
- ;(await until(()=>find('button','发动态'),'朋友圈入口不可用')).click()
+ const moments=await until(()=>q('.qj-moments-page'),'朋友圈入口不可用')
+ test(moments.getBoundingClientRect().height>=innerHeight-1&&q('.qj-moments-identity strong').textContent==='图鉴主人'&&q('.qj-moments-identity img')?.src===sample,'朋友圈不是整页或没有沿用用户身份')
+ q('button[aria-label="发动态"]').click()
+ await until(()=>q('.qj-moments-camera-menu'),'相机菜单未打开')
+ test(all('.qj-moments-camera-menu button').map(node=>node.textContent.trim()).join('|')==='拍摄|从相册选择|仅发文字'&&q('[aria-label="拍摄动态照片"]').getAttribute('capture')==='environment','相机菜单或拍摄入口有误')
+ find('.qj-moments-camera-menu button','从相册选择').click()
  const editor=await until(()=>q('.qj-circle-form textarea'),'没有动态输入框')
  const set=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set
  set.call(editor,'测试动态 <b>显示为普通文字</b>');editor.dispatchEvent(new Event('input',{bubbles:true}))
@@ -181,7 +186,7 @@ try{
  const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'))
  const transfer=new DataTransfer()
  transfer.items.add(new File([png],'窗景.png',{type:'image/png'}))
- const photoInput=q('.qj-circle-form input[type=file]')
+ const photoInput=q('[aria-label="从相册挑选动态照片"]')
  photoInput.files=transfer.files
  photoInput.dispatchEvent(new Event('change',{bubbles:true}))
  await until(()=>q('.qj-circle-thumb')?.src.startsWith('data:image/jpeg'),'动态照片未压缩预览')
@@ -189,12 +194,22 @@ try{
  const post=await until(()=>q('.qj-circle-post'),'未保存动态')
  test(post.textContent.includes('指定：窗边乙')&&post.textContent.includes('<b>显示为普通文字</b>')&&!post.querySelector('b'),'动态不安全或范围错误')
  test(post.querySelector('img[alt="动态照片"]')?.src.startsWith('data:image/jpeg'),'照片未随动态保存')
+ const coverPicker=q('[aria-label="选择朋友圈背景图片"]')
+ let coverClicks=0;coverPicker.addEventListener('click',event=>{coverClicks++;event.preventDefault()})
+ q('[aria-label="更换朋友圈背景"]').click()
+ test(coverClicks===1,'点击封面没有调起图片选择')
+ const coverTransfer=new DataTransfer()
+ coverTransfer.items.add(new File([png],'封面.png',{type:'image/png'}))
+ coverPicker.files=coverTransfer.files;coverPicker.dispatchEvent(new Event('change',{bubbles:true}))
+ await until(()=>q('.qj-moments-cover-hit img')?.src.startsWith('data:image/jpeg'),'封面图片没有保存')
  const setInput=(input,value)=>{
    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value)
    input.dispatchEvent(new Event('input',{bubbles:true}))
  }
  q('.qj-paper-close').click()
  await until(()=>!q('[role=dialog][aria-label=朋友圈]'),'朋友圈关闭失败')
+ test(publishPulseSurface('b',{type:'moment',text:'今天试了新茶。',visibility:'public'},'moments-dot-test'),'助手未能发动态')
+ await until(()=>q('.qj-moments-unread'),'助手发动态后没有提醒红点')
  mini.click()
  const todo=await until(()=>q('[aria-label="添加待办"]'),'小日历未放大')
  setInput(todo,'看看窗外')
@@ -213,7 +228,9 @@ try{
  await until(()=>!q('.qj-circle-calendar'),'点击空白处没有缩回日历')
  test(q('[aria-label="放大小日历"]')===mini,'关闭日历后未回到原小卡片')
  q('.qj-circle-moments').click()
- const like=await until(()=>find('.qj-circle-post button','点赞'),'朋友圈未重新打开')
+ await until(()=>!q('.qj-moments-unread')&&q('.qj-moments-cover-hit img'),'进入朋友圈未清除红点或丢失封面')
+ const assistantPost=await until(()=>all('.qj-circle-post').find(row=>row.textContent.includes('今天试了新茶')),'好友动态没出现在列表')
+ const like=assistantPost.querySelector('button[aria-pressed=false]')
  if(like.getAttribute('aria-pressed')!=='false'||!like.querySelector('.ui-icon-image'))throw Error('点赞未接入主题图标')
  like.click()
  await until(()=>find('.qj-circle-post button','已赞')?.getAttribute('aria-pressed')==='true','动态点赞未保存')
