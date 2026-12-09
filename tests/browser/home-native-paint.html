@@ -4,6 +4,7 @@ import React from 'react'
 import {createRoot} from 'react-dom/client'
 import {Capacitor} from '@capacitor/core'
 import AppLayout from '/src/AppLayout.tsx'
+import {DEFAULT_THEME,themeStyle} from '/src/theme.ts'
 import '/src/index.css'
 const q=s=>document.querySelector(s)
 const check=(ok,why)=>{if(!ok)throw Error(why)}
@@ -14,9 +15,10 @@ try{
  // Insets and pixel zoom comparable to the emulator screenshot.
  document.documentElement.style.setProperty('--native-safe-top','26px')
  const theme=new URL(location.href).searchParams.get('theme')
+ if(location.search.includes('hold=1'))document.documentElement.style.setProperty('--app-safe-top','27px')
  createRoot(q('#app')).render(React.createElement(AppLayout,{
    assistants:[{id:'a',name:'助手1号'},{id:'b',name:'助手二号'}],
-   ...(theme==='dark'?{appearanceStyle:{'--home-page-ground':'#272023'}}:{})
+   ...(theme==='dark'?{appearanceStyle:{...themeStyle({...DEFAULT_THEME,theme:'night'}),'--home-page-ground':'#272023'}}:{appearanceStyle:themeStyle(DEFAULT_THEME)})
  }))
  const home=await until(()=>q('.qj-home[data-stable-paint]'),'未使用 Android 稳定绘制')
  const art=[...home.querySelectorAll('.qj-window-art')]
@@ -30,11 +32,11 @@ try{
  await until(()=>location.search.includes('hold=1')?window.__homeNativePaint==='show-shade':true,'未完成主页实拍')
  q('.qj-shade-trigger').click()
  const shade=await until(()=>q('.qj-home-shade[data-stable-paint]'),'Android 快捷栏未打开')
- const logo=await until(()=>shade.querySelector('img.qj-wordmark'),'字标没有走原生位图路径')
- check(shade.getAnimations().length===0,'下拉后仍保留 Android 变换层')
- await logo.decode()
- check(logo.naturalWidth>=368&&logo.getBoundingClientRect().width>=70&&logo.getBoundingClientRect().height>25,'字标没有可绘制的尺寸')
- check((theme==='dark')===logo.src.includes('qijian-wordmark-light'),'没有为深浅底色选对字标')
+ await wait(250)
+ check(getComputedStyle(shade).transform==='none','下拉后仍有 Android 变换层')
+ const ops=[...shade.querySelectorAll('.qj-shade-actions button')]
+ check(ops.length===3&&ops.every(op=>op.querySelector('[data-icon]')&&op.getBoundingClientRect().width>=32),'Android 快捷入口丢失或热区过小')
+ check(!shade.querySelector('.qj-shade-brand,.qj-wordmark'),'无字版仍然保留字标')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 </script></body></html>

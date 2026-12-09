@@ -18,44 +18,37 @@
 .qj-preview .qj-shade-overlay{
   position:absolute;inset:0;z-index:var(--dialog-z,1201);
   display:flex;align-items:flex-start;
-  background:var(--scrim);
+  background:var(--transparent);
 }
 .qj-home-shade{
   position:relative;isolation:isolate;
-  display:grid;grid-template-rows:minmax(0,1fr) auto auto minmax(0,1fr) auto;justify-items:center;
-  gap:var(--space-3);inline-size:100%;block-size:min(50%,calc(var(--dialog-height,100dvh) / 2));
-  overflow:auto;padding:calc(var(--app-safe-top,env(safe-area-inset-top,0px)) + var(--space-3)) var(--qj-pad-right) var(--space-2) var(--qj-pad-left);
-  border-radius:0 0 var(--radius-card) var(--radius-card);
+  display:grid;grid-template-rows:auto auto;
+  inline-size:100%; padding:var(--app-safe-top,env(safe-area-inset-top,0px)) var(--qj-pad-right) var(--space-1) var(--qj-pad-left);
   color:var(--home-ink,var(--text-primary));
-  background:var(--home-page-ground,var(--bg-page));box-shadow:var(--shadow-card,none);
   animation:qj-shade-in var(--interaction-duration,.16s) ease-out;
 }
 .qj-home-shade::before{
-  content:"";position:absolute;z-index:-1;inset:0 0 auto auto;
-  inline-size:42%;aspect-ratio:1;pointer-events:none;
-  background:var(--relief-image,var(--qj-relief-tile,none)) right top / contain no-repeat;
-  opacity:.5;
-  mask-image:radial-gradient(ellipse at 77% 25%,black 24%,transparent 72%);
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:linear-gradient(to bottom,var(--home-page-ground,var(--bg-page)) 32%,transparent);
+  opacity:.86;
 }
-.qj-shade-brand{
-  grid-row:2;align-self:center;text-align:center;
-  display:grid;place-items:center;inline-size:min(48%,10.5rem);aspect-ratio:184 / 90;
-  color:var(--home-ink,var(--text-primary));
+@supports ((mask-image:linear-gradient(black,transparent)) or (-webkit-mask-image:linear-gradient(black,transparent))){
+  .qj-home-shade::before{
+    background:var(--home-page-ground,var(--bg-page));
+    -webkit-backdrop-filter:blur(var(--space-3));
+    backdrop-filter:blur(var(--space-3));
+    -webkit-mask-image:linear-gradient(to bottom,black 36%,rgba(0,0,0,.7) 65%,transparent);
+    mask-image:linear-gradient(to bottom,black 36%,rgba(0,0,0,.7) 65%,transparent);
+  }
 }
-.qj-wordmark{display:block;inline-size:100%;block-size:auto;aspect-ratio:184 / 90;object-fit:contain}
-.qj-wordmark-mask{
-  background-color:currentColor;
-  -webkit-mask:url('./assets/qijian-wordmark.png') center/contain no-repeat;
-  mask:url('./assets/qijian-wordmark.png') center/contain no-repeat;
+.qj-shade-row{
+  display:flex;align-items:center;justify-content:center;
+  min-block-size:calc(var(--ui-control-height) + var(--space-1));
 }
-.qj-shade-brand .qj-wordmark{inline-size:66.667%}
-.qj-shade-actions{
-  grid-row:3;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));justify-items:center;
-  inline-size:min(100%,18rem);gap:var(--space-3);
-}
+.qj-shade-row:focus{outline:none}
+.qj-shade-actions{display:flex;align-items:center;gap:var(--space-5)}
 .qj-preview .qj-shade-actions button{
-  display:grid;place-items:center;inline-size:calc(var(--space-6) * 2);block-size:calc(var(--space-6) * 2);
-  min-inline-size:var(--ui-control-height);min-block-size:var(--ui-control-height);
+  display:grid;place-items:center;inline-size:max(var(--ui-control-height),calc(var(--space-6) + var(--space-2)));block-size:max(var(--ui-control-height),calc(var(--space-6) + var(--space-2)));
   padding:0;border:0;background:var(--transparent);box-shadow:none;color:var(--icon-color,var(--text-primary));
 }
 .qj-preview .qj-shade-actions button:focus-visible{
@@ -66,8 +59,23 @@
   outline:var(--border-width) var(--border-style) var(--focus-ring);
   outline-offset:var(--space-half);
 }
-.qj-shade-close{grid-row:5}
-@keyframes qj-shade-in{from{transform:translateY(-100%)}to{transform:translateY(0)}}
+.qj-shade-close{justify-self:center}
+
+@supports (color:color-mix(in srgb,black,white)){
+  .qj-shade-handle>span{
+    background-color:color-mix(in srgb,currentColor 55%,var(--home-page-ground,var(--bg-page)));
+    box-shadow:inset 0 var(--border-width) color-mix(in srgb,var(--bg-surface) 58%,transparent),
+      0 0 0 var(--border-width) color-mix(in srgb,currentColor 18%,transparent);
+  }
+}
+
+/* Offset only the panel, never transform the Android WebView content beneath. */
+@keyframes qj-shade-in{from{top:calc(-1 * (var(--app-safe-top,0px) + var(--ui-control-height) + calc(var(--space-6) + var(--space-2))))}to{top:0}}
 @media(prefers-reduced-motion:reduce){.qj-home-shade{animation:none}}
 
-.qj-home-shade[data-stable-paint]{animation:none}
+.qj-wordmark{display:block;inline-size:100%;block-size:auto;aspect-ratio:184 / 90;object-fit:contain}
+.qj-wordmark-mask{
+  background-color:currentColor;
+  -webkit-mask:url('./assets/qijian-wordmark.png') center/contain no-repeat;
+  mask:url('./assets/qijian-wordmark.png') center/contain no-repeat;
+}
