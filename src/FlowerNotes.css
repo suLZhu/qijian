@@ -199,7 +199,7 @@ body:not(.base-ui) [data-relief-position=top] .qj-settings-header-space::after{
     -webkit-mask-image:var(--qj-relief-feather);mask-image:var(--qj-relief-feather);
     background-image:var(--relief-image,var(--qj-relief-tile,var(--qj-relief-overlay,none)));
   }
-  :where([role=dialog],dialog)::after{background-image:var(--relief-image,var(--qj-relief-overlay,none))}
+  :where([role=dialog],dialog)::after{background-image:var(--paper-dialog,var(--relief-image,var(--qj-relief-overlay,none)))}
 }
 @media (forced-colors:active),(prefers-contrast:more){
   .qj-preview::after,.qj-settings-header-space::after,.phone-open-widget::before,

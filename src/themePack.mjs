@@ -37,8 +37,9 @@ const densityRanges={
 export const COMPONENT_TOKEN_KEYS = ['pill-height','pill-padding','pill-radius','pill-bg','pill-fg','pill-border','pill-shadow','pill-mask','pill-clip','pill-primary-bg','pill-primary-fg','pill-soft-bg','pill-soft-fg','panel-radius','panel-bg','panel-border','panel-shadow','row-divider-inset','action-height','action-padding','action-radius','action-bg','action-fg','action-border','action-active-fg','action-shadow','action-mask','action-clip','range-track-size','range-track-bg','range-tick-color','range-thumb-size','range-thumb-radius','range-thumb-bg','range-thumb-border','send-bg','send-fg','mood-danger','mood-warning','mood-ok','danger-action-fg','check-bg','check-fg']
 const homeColorTokens=['home-page-ground','home-letter-paper','home-window-border','home-ink','home-muted','home-dot-active','home-scene-sky','home-scene-horizon','home-scene-shade','home-silhouette','home-silhouette-rim','home-window-light','home-stamp-paper','home-stamp-ink','home-stamp-olive','home-stamp-olive-ink','home-stamp-honey','home-stamp-clay','home-stamp-sepia','home-stamp-petal']
 const stampMotifs=['sprig','wildflower','record','airplane','cottage','cats']
-const artTokens=['bg-image-page','relief-image','home-record-image','home-flowers-image','home-quick-art',...stampMotifs.map(motif=>'home-stamp-art-'+motif)]
-export const DESIGN_TOKEN_KEYS = ['bg-page','bg-surface','bg-subtle','bg-image-page','relief-image','relief-opacity','relief-native','utility-icon-size','border-color','border-width','border-style','divider-color','text-primary','text-secondary','accent-color','accent-text','radius-card','radius-control','radius-sheet','shadow-card','scrim',...homeColorTokens,...artTokens.filter(key=>key!=='bg-image-page'&&key!=='relief-image'),'home-window-stitch','home-window-stitch-color','bubble-stitch','bubble-stitch-me','bubble-stitch-ai',...Object.keys(densityRanges),...COMPONENT_TOKEN_KEYS]
+export const THEME_PAPER_SLOTS=['home','chat','circle','circle-chat','moments','settings','settings-top','settings-middle','settings-bottom','phone','phone-app','phone-call','phone-mood','album','memory','dream','profile','dialog']
+const artTokens=['bg-image-page','relief-image',...THEME_PAPER_SLOTS.map(slot=>'paper-'+slot),'home-record-image','home-flowers-image','home-quick-art',...stampMotifs.map(motif=>'home-stamp-art-'+motif)]
+export const DESIGN_TOKEN_KEYS = ['bg-page','bg-surface','bg-subtle','bg-image-page','relief-image','relief-opacity','relief-native','utility-icon-size','border-color','border-width','border-style','divider-color','text-primary','text-secondary','accent-color','accent-text','radius-card','radius-control','radius-sheet','shadow-card','scrim',...homeColorTokens,...artTokens.filter(key=>key!=='bg-image-page'&&key!=='relief-image'),'home-window-stitch','home-window-stitch-color','bubble-stitch','bubble-stitch-me','bubble-stitch-ai','home-card-bg','home-pocket-bg','home-pocket-shadow','home-info-bg','settings-row-bg','settings-group-bg','home-pocket-seam','home-pane-seam','home-info-seam','home-state-seam','chat-composer-bg','chat-composer-chrome','chat-composer-seam','chat-compose-model-bg',...Object.keys(densityRanges),...COMPONENT_TOKEN_KEYS]
 const designAliases = {'bg-page':'pageBg','bg-surface':'surface','bg-subtle':'field','border-color':'line','text-primary':'ink','text-secondary':'muted','accent-color':'accent','accent-text':'accentContrast'}
 function validDesignToken(key,value){
   if(typeof value!=='string')return false
@@ -56,12 +57,12 @@ function validDesignToken(key,value){
     return number>=min&&number<=max
   }
   if(key==='pill-clip'||key==='action-clip')return value==='none'||/^(polygon|path|circle|ellipse|inset)\(/.test(value)
-  if(key==='home-window-stitch'||key==='bubble-stitch')return /^(none|solid|dashed|dotted)$/.test(value.trim())
+  if(['home-window-stitch','bubble-stitch','home-pocket-seam','home-pane-seam','home-info-seam','home-state-seam','chat-composer-seam'].includes(key))return /^(none|solid|dashed|dotted)$/.test(value.trim())
   if(key==='border-style')return /^(none|solid|dashed|dotted|double)$/.test(value)
   if(key==='border-width'||key.startsWith('radius-')||/-radius$|-inset$/.test(key))return /^(0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em|%))$/.test(value)
   if(key==='pill-padding'||key==='action-padding')return /^(0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em|%))( (0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em|%)))?$/.test(value)
   if(['pill-border','panel-border','action-border','range-thumb-border'].includes(key))return value==='none'||/^var\(--[\w-]+\)$/.test(value)||/^(0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em)) (solid|dashed|dotted|double) /.test(value)
-  if(key==='shadow-card'||key==='pill-shadow'||key==='panel-shadow'||key==='action-shadow')return value==='none'||/^[#(),.% a-z0-9-]+$/i.test(value)&&!/(url|expression)\(/i.test(value)
+  if(key==='home-pocket-shadow'||key==='shadow-card'||key==='pill-shadow'||key==='panel-shadow'||key==='action-shadow')return value==='none'||/^[#(),.% a-z0-9-]+$/i.test(value)&&!/(url|expression)\(/i.test(value)
   return isColor(value)||value==='transparent'
 }
 export const PACK_TOKEN_KEYS = [

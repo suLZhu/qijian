@@ -56,7 +56,7 @@ body.base-ui .qj-home {
 .qj-window-card {
   position:relative;
   display:grid;gap:0;padding:var(--space-1);
-  background:linear-gradient(118deg,var(--window-paper),var(--bg-surface) 50%,var(--window-paper));
+  background:var(--home-card-bg,linear-gradient(118deg,var(--window-paper),var(--bg-surface) 50%,var(--window-paper)));
   border:var(--border-width) var(--border-style) var(--window-frame);
   border-radius:var(--window-radius);
   box-shadow:var(--window-shadow);
@@ -96,7 +96,7 @@ body.base-ui .qj-home {
 .qj-window-pane {
   position:relative;
   min-inline-size:0;overflow:hidden;
-  border:var(--border-width) var(--border-style) var(--window-trim);
+  border:var(--border-width) var(--home-pane-seam,var(--border-style)) var(--window-trim);
   border-radius:calc(var(--window-radius) * .65);
   background:linear-gradient(153deg,var(--bg-surface),color-mix(in srgb,var(--window-paper) 70%,var(--bg-surface)));
 }
@@ -154,6 +154,7 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
   display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:'portrait state quick' 'portrait subject quick';
   align-items:center;gap:var(--space-1) var(--space-2);
   min-inline-size:0;padding:var(--space-2);
+  background:var(--home-info-bg,transparent);border-bottom:var(--border-width) var(--home-info-seam,none) var(--window-frame);
 }
 .is-main .qj-window-info {
   grid-template-columns:minmax(0,1fr) auto;grid-template-areas:'state quick' 'subject subject';
@@ -178,7 +179,7 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
 .qj-window-state {
   flex:0 1 auto;
   display:inline-flex;align-items:center;gap:var(--space-1);max-inline-size:100%;min-inline-size:0;
-  padding:var(--space-half) var(--space-2);border:var(--border-width) var(--border-style) var(--window-frame);
+  padding:var(--space-half) var(--space-2);border:var(--border-width) var(--home-state-seam,var(--border-style)) var(--window-frame);
   border-radius:var(--radius-pill);color:var(--window-muted);
   background:color-mix(in srgb,var(--window-paper) 58%,var(--bg-surface));
   line-height:var(--ui-copy-line);font-size:var(--type-meta);
@@ -210,10 +211,10 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
   --stamp-side:var(--home-stamp-size,calc(var(--space-6) + var(--space-5)));
   position:relative;z-index:1;flex:1;min-inline-size:0;min-block-size:calc(var(--stamp-side) + var(--space-2));
   padding-inline:var(--space-1) var(--space-3);
-  border:var(--border-width) var(--border-style) var(--window-frame);
+  border:var(--border-width) var(--home-pocket-seam,var(--border-style)) var(--window-frame);
   border-radius:calc(var(--window-radius) * .5);
-  background:var(--window-paper);color:var(--window-ink);
-  box-shadow:0 var(--space-1) var(--space-2) color-mix(in srgb,var(--window-frame) 45%,transparent);
+  background:var(--home-pocket-bg,var(--window-paper));color:var(--window-ink);
+  box-shadow:var(--home-pocket-shadow,0 var(--space-1) var(--space-2) color-mix(in srgb,var(--window-frame) 45%,transparent));
 }
 .qj-window-letter::after {
   content:"";position:absolute;inset-block-start:0;inset-inline-end:0;

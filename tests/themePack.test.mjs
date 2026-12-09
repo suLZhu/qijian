@@ -211,3 +211,17 @@ test('插画、邮票和缝线可以按主题导入并在切回时清除派生�
     assert(PACK_VAR_NAMES.includes(key),key+' 切回主题时未清理')
   assert.throws(()=>normalizeThemePack({name:'无效',tokens:{'home-record-image':'url(javascript:alert(1))'}}),/格式不对/)
 })
+
+test('分页面纸底与输入框样式作为可回退的主题变量',()=>{
+  const art='url(data:image/webp;base64,AAAA)'
+  const pack=normalizeThemePack({name:'每页一画',tokens:{
+    'paper-home':art,'paper-chat':'none','paper-settings-middle':art,'paper-dialog':art,
+    'chat-composer-bg':'#f9efdb','chat-composer-seam':'dashed','home-pocket-seam':'none',
+  }})
+  assert.equal(packCssVars(pack)['--paper-home'],art)
+  assert.equal(packCssVars(pack)['--paper-chat'],'none')
+  assert.equal(packCssVars(pack)['--chat-composer-seam'],'dashed')
+  assert.equal(packCssVars(pack)['--chat-composer-bg'],'#f9efdb')
+  assert.equal(packCssVars(pack)['--home-pocket-seam'],'none')
+  assert.throws(()=>normalizeThemePack({name:'非法地址',tokens:{'paper-chat':'url(javascript:alert(1))'}}),/格式不对/)
+})

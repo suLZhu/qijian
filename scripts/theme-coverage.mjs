@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
-import { PACK_ICON_KEYS, packCssVars, packFromZip, parseThemePack } from '../src/themePack.mjs'
+import { PACK_ICON_KEYS, THEME_PAPER_SLOTS, packCssVars, packFromZip, parseThemePack } from '../src/themePack.mjs'
 import { SHARED_ICON_ALIASES, isEmbeddedIcon } from '../src/themeIconAssets.mjs'
 import { isZip, readZip } from '../src/zip.mjs'
 
@@ -9,7 +9,6 @@ const isOnline = src => /^https?:/i.test(src ?? '')
 const assetPath = src => /[\/\\]|\.(?:png|webp|jpe?g|gif|svg)$/i.test(src)
 const color = (css, key) => !!css['--' + key]
 const defaultChecks = [
-  ['page-backgrounds', '页面专用底图', '主页、第二屏、朋友圈、设置一／二级、小手机内页、回廊与弹窗尚无逐页插槽；共用背景与压纹不等于全覆盖。'],
   ['font-roles', '分角色字体', '现有主题包只载入单份字体，标题、夜梦封面和聊天长图仍需各自接管及中文回退。'],
   ['native-art', '原生来电与锁屏', '当前原生桥仅同步颜色、遮罩与压纹开关，不传入主题画、图标或字体。'],
 ]
@@ -81,6 +80,9 @@ export async function inspectThemeCoverage(bytes) {
     const missing=keys.filter(key=>!isArt(key))
     add(id,name,missing.length?'fallback':'covered',missing.length?'沿用原画：'+missing.join('、'):'已提供独立素材，显示效果和日期保留待验。')
   }
+  const missingPaper=THEME_PAPER_SLOTS.filter(slot=>!isArt('paper-'+slot))
+  add('page-backgrounds','页面专用底图',missingPaper.length?'fallback':'covered',
+    missingPaper.length?'沿用共享底图：'+missingPaper.join('、'):'已提供 '+THEME_PAPER_SLOTS.length+' 个页面／场景底图；显示效果需逐页验。')
   const stitch=css['--bubble-stitch']
   add('bubble-stitch','聊天气泡缝线',stitch&&stitch!=='none'?'covered':'fallback',
     stitch&&stitch!=='none'?'已配置；单聊、群聊和语音表现待验。':'未启用独立缝线。')

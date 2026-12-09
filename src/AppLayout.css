@@ -2,7 +2,7 @@
 .qj-preview{
   position:relative;isolation:isolate;display:flex;flex-direction:column;
   inline-size:min(100%,480px);block-size:100dvh;margin:auto;overflow:hidden;
-  background:var(--wallpaper,var(--bg-page)) center/cover no-repeat;color:var(--qj-ink);
+  background:var(--page-paper,var(--wallpaper,var(--bg-page))) center/cover no-repeat;color:var(--qj-ink);
   font:var(--type-button)/var(--ui-copy-line) var(--font-family,system-ui,-apple-system,"Noto Sans SC",sans-serif);
 }
 /* Only the thread is a scrollport. Focus must not scroll the shell itself. */
@@ -29,11 +29,11 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 .qj-icon{display:grid;place-items:center;inline-size:var(--qj-action-height,var(--ui-control-height));block-size:var(--qj-action-height,var(--ui-control-height));flex:none;padding:var(--qj-action-padding,0);line-height:1}
 .qj-main{flex:1;min-inline-size:0;min-block-size:0;overflow-y:auto;overscroll-behavior:contain}
 .qj-page{min-block-size:100%;min-inline-size:0;padding:var(--ui-section-gap) var(--qj-pad-right) var(--ui-section-gap) var(--qj-pad-left)}
-.qj-row-group{background:var(--bg-surface)}
+.qj-row-group{background:var(--settings-group-bg,var(--bg-surface))}
 .qj-row{
   display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-content:center;align-items:center;
   inline-size:100%;min-block-size:var(--ui-row-height);padding:var(--space-1) var(--space-2);gap:0 var(--space-2);
-  border:0;border-block-end:var(--border-width) var(--border-style) var(--divider-color);background:var(--bg-surface);text-align:start;
+  border:0;border-block-end:var(--border-width) var(--border-style) var(--divider-color);background:var(--settings-row-bg,var(--bg-surface));text-align:start;
   transition:background var(--interaction-duration,.16s) ease;
 }
 .qj-row:last-child{border-block-end:0}
@@ -220,7 +220,7 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 
 .qj-avatar img{inline-size:100%;block-size:100%;object-fit:cover;border-radius:inherit;display:block}
 
-.qj-chat{background-image:var(--bg-image-page);background-size:cover;background-position:center;background-repeat:no-repeat}
+.qj-chat{background-image:var(--paper-chat,var(--bg-image-page));background-size:cover;background-position:center;background-repeat:no-repeat}
 .qj-chat[data-bubble='bare'] .qj-message-content>p,.qj-chat[data-bubble='bare'] .qj-message-content>.rich-text{background:none}
 .qj-chat[data-bubble='outlined'] .qj-message-content>p,.qj-chat[data-bubble='outlined'] .qj-message-content>.rich-text{background:none;border:var(--border-width) var(--border-style) var(--border-color)}
 .qj-chat[data-bubble='image'] .qj-message-content>p,.qj-chat[data-bubble='image'] .qj-message-content>.rich-text{background-image:var(--qj-bubble-image);background-size:100% 100%}
@@ -235,8 +235,8 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 
 /* 聊天里的世界书和 MCP 绑定列表共用同一种紧凑样式。 */
 
-.qj-composer{padding:var(--chat-composer-block-pad,var(--space-1)) var(--qj-pad-right) calc(var(--chat-composer-block-pad,var(--space-1)) + var(--app-safe-bottom)) var(--qj-pad-left);border:0;background:var(--qj-chrome-bg,var(--bg-surface));min-block-size:0}
-.qj-compose-box{display:flex;flex-direction:column;inline-size:100%;min-inline-size:0;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);overflow:hidden}
+.qj-composer{padding:var(--chat-composer-block-pad,var(--space-1)) var(--qj-pad-right) calc(var(--chat-composer-block-pad,var(--space-1)) + var(--app-safe-bottom)) var(--qj-pad-left);border:0;background:var(--chat-composer-chrome,var(--qj-chrome-bg,var(--bg-surface)));min-block-size:0}
+.qj-compose-box{display:flex;flex-direction:column;inline-size:100%;min-inline-size:0;border:var(--border-width) var(--chat-composer-seam,var(--border-style)) var(--border-color);border-radius:var(--radius-control);background:var(--chat-composer-bg,var(--bg-surface));overflow:hidden}
 .qj-compose-box:focus-within{border-color:var(--accent-color)}
 /* The composer shell is the focus frame; the inner long-text control must not draw a second line. */
 .qj-composer .qj-long-text .qj-compose-input:focus{outline:none;box-shadow:var(--shadow-none)}
@@ -244,7 +244,7 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 .qj-compose-actions{display:flex;align-items:center;gap:calc(var(--space-1) / 2);padding:0 var(--space-1) var(--space-1);min-inline-size:0}
 .qj-compose-spacer{flex:1}
 .qj-compose-actions :is(.qj-icon,.qj-send){inline-size:var(--qj-chat-icon);block-size:var(--qj-chat-icon);min-inline-size:var(--qj-chat-icon)}
-.qj-compose-model{display:flex;align-items:center;gap:var(--space-1);min-inline-size:0;max-inline-size:42%;min-block-size:var(--qj-chat-avatar);padding:0 var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);font-size:var(--type-meta)}
+.qj-compose-model{display:flex;align-items:center;gap:var(--space-1);min-inline-size:0;max-inline-size:42%;min-block-size:var(--qj-chat-avatar);padding:0 var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--chat-compose-model-bg,var(--bg-surface));font-size:var(--type-meta)}
 .qj-compose-model span{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .qj-compose-model>svg{flex:none}
 .vendor-inline-toolbar .vendor-actions-text button{display:inline-flex;align-items:center;justify-content:center;gap:5px;width:auto!important;min-width:0;height:30px!important;min-height:30px!important;padding:0 9px!important;border:var(--border-width) var(--border-style) var(--border-color)!important;border-radius:var(--theme-control-radius,8px)!important;background:var(--surface)!important;font-size:12px!important}
@@ -337,7 +337,7 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 .setting-card::after{content:"";position:absolute;inset-block-start:0;inset-inline-end:0;pointer-events:none}
 .phone-slot{position:relative}
 .theme-decoration-card{position:absolute;inset-block-start:0;inset-inline-end:0;pointer-events:none}
-.phone-theme-scope{background-color:var(--bg-page);background-image:var(--assistant-wallpaper,var(--bg-image-page));background-size:cover;background-position:center;min-height:100%}
+.phone-theme-scope{background-color:var(--bg-page);background-image:var(--assistant-wallpaper,var(--page-paper,var(--bg-image-page)));background-size:cover;background-position:center;min-height:100%}
 .phone-theme-scope .phone-space{background:var(--transparent)}
 .phone-theme-scope[data-background=plain]{background-image:none;background-color:var(--bg-surface)}
 .phone-theme-scope[data-bubble=outlined] .phone-widget{border:var(--border-width) var(--border-style) var(--border-color);background:var(--transparent)}
@@ -492,3 +492,21 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
   outline:var(--border-width) var(--bubble-stitch,none) var(--bubble-stitch-me,var(--divider-color));
   outline-offset:calc(-1 * var(--space-1));
 }
+
+/* Paper slots opt in with CSS variables and fall back to the shared wallpaper. */
+.qj-preview[data-theme-paper=home]{--page-paper:var(--paper-home)}
+.qj-preview[data-theme-paper=chat]{--page-paper:var(--paper-chat)}
+.qj-preview[data-theme-paper=circle]{--page-paper:var(--paper-circle)}
+.qj-preview[data-theme-paper=circle-chat]{--page-paper:var(--paper-circle-chat)}
+.qj-preview[data-theme-paper=settings]{--page-paper:var(--paper-settings)}
+.qj-preview[data-theme-paper=settings-top]{--page-paper:var(--paper-settings-top,var(--paper-settings))}
+.qj-preview[data-theme-paper=settings-middle]{--page-paper:var(--paper-settings-middle,var(--paper-settings))}
+.qj-preview[data-theme-paper=settings-bottom]{--page-paper:var(--paper-settings-bottom,var(--paper-settings))}
+.qj-preview[data-theme-paper=phone]{--page-paper:var(--paper-phone)}
+.qj-preview[data-theme-paper=phone-app]{--page-paper:var(--paper-phone-app)}
+.qj-preview[data-theme-paper=phone-call]{--page-paper:var(--paper-phone-call)}
+.qj-preview[data-theme-paper=phone-mood]{--page-paper:var(--paper-phone-mood)}
+.qj-preview[data-theme-paper=album]{--page-paper:var(--paper-album)}
+.qj-preview[data-theme-paper=memory]{--page-paper:var(--paper-memory)}
+.qj-preview[data-theme-paper=dream]{--page-paper:var(--paper-dream)}
+.qj-preview[data-theme-paper=profile]{--page-paper:var(--paper-profile)}
