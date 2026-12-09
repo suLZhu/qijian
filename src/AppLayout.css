@@ -5,6 +5,9 @@
   background:var(--wallpaper,var(--bg-page)) center/cover no-repeat;color:var(--qj-ink);
   font:var(--type-button)/var(--ui-copy-line) var(--font-family,system-ui,-apple-system,"Noto Sans SC",sans-serif);
 }
+/* Only the thread is a scrollport. Focus must not scroll the shell itself. */
+.qj-preview:is(.qj-preview-chat,.qj-preview-circle-chat){overflow:clip}
+.qj-preview.qj-preview-circle-chat>.qj-main{overflow:clip}
 /* The current chat shell must use the same IME measurements as the dialogs. */
 html[data-keyboard="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){max-block-size:var(--app-visual-height,100dvh)}
 html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){max-block-size:max(0px,calc(100dvh - var(--app-keyboard-height,0px)))}

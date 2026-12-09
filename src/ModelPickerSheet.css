@@ -7,15 +7,17 @@
 }
 .model-sheet{
   box-sizing:border-box;display:flex;flex-direction:column;inline-size:min(100%,30rem);min-block-size:0;
-  max-block-size:min(100%,36rem);padding-block-end:max(var(--space-2),var(--app-safe-bottom));
-  --sheet-corner:var(--qj-panel-radius,var(--radius-control));
+  max-block-size:min(100%,36rem);padding-block-end:max(var(--space-2),var(--app-safe-bottom,0px));
+  --sheet-corner:var(--qj-panel-radius,var(--radius-sheet,var(--radius-control)));
+  --model-sheet-row-pad:var(--space-2);
   border:var(--qj-panel-border,var(--border-width) var(--border-style) var(--border-color));
   border-radius:var(--sheet-corner) var(--sheet-corner) 0 0;
   background:var(--qj-panel-bg,var(--bg-surface));color:var(--text-primary);box-shadow:var(--qj-panel-shadow,var(--shadow-none));overflow:hidden
 }
 .model-sheet-head{
   display:grid;grid-template-columns:var(--ui-control-height) minmax(0,1fr) var(--ui-control-height);
-  align-items:center;flex:none;padding:var(--space-1) var(--ui-content-gutter);text-align:center
+  align-items:center;flex:none;padding:var(--space-1) var(--ui-content-gutter);text-align:center;
+  border-block-end:var(--border-width) var(--border-style) var(--divider-color)
 }
 .model-sheet-head b{font-size:var(--type-title);line-height:var(--ui-copy-line)}
 .model-sheet-head button{
@@ -25,7 +27,7 @@
 .model-sheet-head button[aria-expanded=true]{color:var(--accent-color)}
 .model-sheet-search{
   display:flex;align-items:center;flex:none;min-block-size:var(--ui-control-height);
-  margin:0 var(--ui-content-gutter) var(--space-1);padding-inline:var(--space-2);
+  margin:var(--space-2) var(--ui-content-gutter) var(--space-1);padding-inline:var(--space-2);
   border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control)
 }
 .model-sheet-search:focus-within{border-color:var(--accent-color)}
@@ -36,21 +38,25 @@
 .model-sheet :is(button,[tabindex]):focus-visible{
   outline:var(--border-width) var(--border-style) var(--accent-color);outline-offset:calc(var(--border-width) * -1)
 }
-.model-sheet-list{min-block-size:0;overflow-y:auto;overscroll-behavior:contain;padding:0 var(--ui-content-gutter)}
-.model-sheet-group{min-inline-size:0}
+.model-sheet-list{min-block-size:0;overflow-y:auto;overscroll-behavior:contain;padding:var(--space-1) var(--ui-content-gutter)}
+.model-sheet-group{min-inline-size:0;padding-block:var(--space-1)}
+.model-sheet-group+.model-sheet-group{margin-block-start:var(--space-half)}
 .model-vendor-heading{
-  margin:var(--space-2) 0 var(--space-1);padding:0;color:var(--text-secondary);font-size:var(--type-caption);
-  font-weight:600;line-height:var(--ui-copy-line);overflow-wrap:anywhere
+  display:flex;align-items:center;gap:var(--space-2);margin:var(--space-1) 0;
+  padding-inline:var(--model-sheet-row-pad);color:var(--text-secondary);font-size:var(--type-meta);
+  font-weight:650;line-height:var(--ui-copy-line);overflow-wrap:anywhere
 }
-.model-sheet-row{min-inline-size:0;border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
-.model-sheet-row:last-child{border-block-end:0}
-.model-sheet-row.selected{background:var(--bg-subtle)}
+.model-vendor-heading::after{content:"";flex:1;min-inline-size:var(--space-2);border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
+.model-sheet-row{min-inline-size:0;border-radius:var(--radius-control)}
+.model-sheet-row.selected,.model-sheet-pick:active{background:var(--bg-subtle)}
 .model-sheet-pick{
   box-sizing:border-box;display:flex;align-items:center;gap:var(--space-2);inline-size:100%;min-block-size:var(--ui-row-height);
-  padding:var(--space-1);border:0;background:var(--transparent);
+  padding:var(--space-1) var(--model-sheet-row-pad);border:0;border-radius:inherit;background:var(--transparent);
   text-align:start;color:var(--text-primary);font:inherit;font-size:var(--type-item);cursor:pointer
 }
 .model-sheet-name{flex:1;min-inline-size:0;line-height:var(--ui-copy-line);overflow-wrap:anywhere}
+.model-sheet-row.selected .model-sheet-name{font-weight:650}
 .model-sheet-name small{display:block;color:var(--text-secondary);font-size:var(--type-meta)}
+.model-sheet-row.selected .model-sheet-name small{font-weight:400}
 .model-sheet-selected{display:inline-grid;place-items:center;flex:none;color:var(--accent-color)}
 .model-sheet-empty{margin:var(--space-3) var(--space-2);text-align:center;font-size:var(--type-caption);line-height:var(--ui-copy-line);color:var(--text-secondary)}

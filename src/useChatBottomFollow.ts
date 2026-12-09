@@ -49,15 +49,31 @@ export function useChatBottomFollow<T extends HTMLElement>({
     const node=viewport.current,items=content.current
     if(!active||!node||!items)return
     jump()
-    if(typeof ResizeObserver==='undefined')return
-    const observer=new ResizeObserver(()=>settle(node))
-    observer.observe(node);observer.observe(items)
-    return ()=>observer.disconnect()
+    const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(()=>settle(node))
+    observer?.observe(node);observer?.observe(items)
+    const endIntent=(event:Event)=>{
+      if(event.target instanceof Node&&!node.contains(event.target))intentUntil.current=0
+    }
+    document.addEventListener('pointerdown',endIntent,true)
+    document.addEventListener('focusin',endIntent,true)
+    return ()=>{
+      observer?.disconnect()
+      document.removeEventListener('pointerdown',endIntent,true)
+      document.removeEventListener('focusin',endIntent,true)
+    }
   },[active,scope])
   useLayoutEffect(()=>{if(active&&viewport.current)settle(viewport.current)})
   const events:HTMLAttributes<T>=active?{
     tabIndex:0,
-    onWheel:event=>{if(event.deltaY<0&&Math.abs(event.deltaY)>Math.abs(event.deltaX))intent()},
+    onWheel:event=>{if(Math.abs(event.deltaY)>Math.abs(event.deltaX))intent()},
+    onPointerDown:event=>{
+      // A native desktop scrollbar drag is reader intent, too.
+      const node=event.currentTarget
+      if(event.pointerType==='mouse'&&node.scrollHeight>node.clientHeight){
+        const x=event.clientX-node.getBoundingClientRect().left-node.clientLeft
+        if(x<0||x>=node.clientWidth)intent()
+      }
+    },
     onTouchStart:event=>{
       const start=event.touches.length===1?event.touches[0]:null
       touch.current=start?{x:start.clientX,y:start.clientY}:null
@@ -66,12 +82,12 @@ export function useChatBottomFollow<T extends HTMLElement>({
       const origin=touch.current,current=event.touches.length===1?event.touches[0]:null
       if(!origin||!current)return
       const dy=current.clientY-origin.y
-      if(dy>5&&dy>Math.abs(current.clientX-origin.x))intent()
+      if(Math.abs(dy)>5&&Math.abs(dy)>Math.abs(current.clientX-origin.x))intent()
     },
     onTouchEnd:()=>{touch.current=null},
     onTouchCancel:()=>{touch.current=null},
     onKeyDown:event=>{
-      if(event.target===event.currentTarget&&(['ArrowUp','PageUp','Home'].includes(event.key)||event.key===' '&&event.shiftKey))intent()
+      if(event.target===event.currentTarget&&['ArrowUp','PageUp','Home','ArrowDown','PageDown','End',' '].includes(event.key))intent()
     },
     onScroll:event=>{
       const node=event.currentTarget,previous=last.current
@@ -79,11 +95,13 @@ export function useChatBottomFollow<T extends HTMLElement>({
       if(previous.viewport!==height||previous.height!==contentHeight){settle(node);return}
       if(top===previous.top)return
       const nearEnd=contentHeight-height-top<Math.min(48,height/4)
+      const userScrolling=performance.now()<intentUntil.current
       if(following.current){
-        const userMovingUp=top<previous.top&&performance.now()<intentUntil.current
+        const userMovingUp=top<previous.top&&userScrolling
         if(userMovingUp&&!nearEnd){capture(node);pause()}
         else if(!userMovingUp)settle(node)
-      }else if(nearEnd)jump()
+      }else if(!userScrolling)settle(node)
+      else if(nearEnd)jump()
       else{capture(node);remember(node)}
     },
   }:{}

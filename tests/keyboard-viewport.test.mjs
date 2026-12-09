@@ -52,3 +52,13 @@ test('原生 ime 优先于已失效的 visualViewport 重叠：两者都给时�
   assert.equal(st.source, 'native')
   assert.equal(st.height, 320)
 })
+
+test('布局视口已缩小后收到原生 IME inset，不再减去一遍键盘高度', () => {
+  const st = computeKeyboardState({ innerHeight: 500, vvHeight: 500, vvOffsetTop: 0, innerWidth: 390, nativeIme: 300, layoutHeightBeforeFocus: 800 })
+  assert.deepEqual(st, { open: true, source: 'native', height: 0, visualHeight: 500 })
+})
+
+test('布局视口只吸收一部分原生 IME inset 时，保留对应的剩余遮挡补偿', () => {
+  const st = computeKeyboardState({ innerHeight: 640, vvHeight: 640, vvOffsetTop: 0, innerWidth: 390, nativeIme: 290, layoutHeightBeforeFocus: 800 })
+  assert.deepEqual(st, { open: true, source: 'native', height: 130, visualHeight: 510 })
+})

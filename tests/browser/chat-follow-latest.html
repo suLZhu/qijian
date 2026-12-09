@@ -88,6 +88,19 @@ try{
  scrollHistory(230)
  await until(()=>q('.qj-latest-row button'),'向上翻时未进入阅读模式')
  const left=main().scrollTop, first=main().querySelector('.qj-message').textContent
+ // Input focus must cancel stale wheel/touch intent. Simulate WebView's
+ // native focus reveal even when it moves the history right to the end.
+ q('.qj-compose-input').focus()
+ main().scrollTop=main().scrollHeight
+ await until(()=>Math.abs(main().scrollTop-left)<=2&&q('.qj-latest-row'),'点击输入框后历史位置被原生滚动跳走')
+ document.documentElement.dataset.keyboard='open'
+ document.documentElement.dataset.keyboardNative='open'
+ document.documentElement.style.setProperty('--app-keyboard-height','160px')
+ await until(()=>rect(q('.qj-composer')).bottom<=innerHeight-160+1&&Math.abs(main().scrollTop-left)<=2,'阅读旧消息时键盘弹起导致气泡跳走')
+ delete document.documentElement.dataset.keyboard
+ delete document.documentElement.dataset.keyboardNative
+ document.documentElement.style.removeProperty('--app-keyboard-height')
+ q('.qj-compose-input').blur()
  update(old=>[...old,item(83,'不能把正在翻历史的用户拉走')])
  await until(()=>latest().textContent.includes('第83条'),'新消息未添加')
  assert(Math.abs(main().scrollTop-left)<=2&&main().querySelector('.qj-message').textContent===first,'跟丢历史位置或删掉最早展示的气泡')
@@ -103,6 +116,11 @@ try{
  await until(()=>q('.qj-latest-row button'),'主动上翻没有重新进入阅读模式')
  await tap('.qj-latest-row button')
  await until(()=>gap()<=2&&!q('.qj-latest-row'),'回到最新没有恢复跟随')
+ scrollHistory(230)
+ await until(()=>q('.qj-latest-row button'),'重新翻历史未暂停跟随')
+ main().dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:160}))
+ main().scrollTop=main().scrollHeight
+ await until(()=>gap()<=2&&!q('.qj-latest-row'),'主动向下滑到底没有恢复跟随')
  scrollHistory(0)
  await until(()=>q('.qj-latest-row button'),'切换前未脱离底部')
  const anchor=main().querySelector('.qj-message'), anchorTop=rect(anchor).top

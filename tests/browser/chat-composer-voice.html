@@ -69,14 +69,18 @@ try{
     const sheet=q('.qj-binding-tray[aria-label="'+name+'"]')
     const body=sheet.querySelector('.qj-binding-body'),row=body.querySelector('.binding-row')
     const header=sheet.querySelector('header'),firstClose=header.getBoundingClientRect().top
-    if(row.getBoundingClientRect().width<body.clientWidth-2||row.getBoundingClientRect().height<48||
+    const rowHeight=row.getBoundingClientRect().height
+    const rect=sheet.getBoundingClientRect(), input=composer.getBoundingClientRect()
+    if(row.getBoundingClientRect().width<body.clientWidth-2||rowHeight<32||rowHeight>63||
        body.scrollWidth>body.clientWidth+1||body.scrollHeight<=body.clientHeight||sheet.scrollHeight>sheet.clientHeight+1||
-       parseFloat(getComputedStyle(sheet).paddingBottom)<21)throw Error(name+'仍是半幅、行过矮、不可滚动或侵入底部安全区')
+       rect.bottom>input.top+1||document.elementFromPoint(input.x+input.width*.4,input.top+10)?.closest('.qj-composer')!==composer)
+      throw Error(name+'未紧凑排列、列表无法滚动，或覆盖了输入框')
     body.scrollTop=body.scrollHeight
     if(!body.scrollTop||header.getBoundingClientRect().top!==firstClose)throw Error(name+'滚动后无法固定关闭入口')
     header.querySelector('button').click()
   }
   checkBindingSheet('世界书')
+  await until(()=>!q('.qj-binding-tray'),'关闭世界书未回到聊天')
   q('button[aria-label="聊天工具"]').click()
   const masterSwitch=await until(()=>q('.qj-tools-panel [aria-label="工具调用总开关"]'),'找不到工具总开关')
   if(masterSwitch.checked)masterSwitch.click()

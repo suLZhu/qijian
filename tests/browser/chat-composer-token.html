@@ -56,6 +56,25 @@ try{
  await until(()=>document.documentElement.dataset.keyboardNative==='open'&&compose.clientHeight<line*5,'原生键盘空间变小时输入框未收紧')
  document.documentElement.style.removeProperty('--native-ime-bottom')
  window.dispatchEvent(new Event('aihome:insets'));compose.blur();await wait()
+ // Android ADJUST_RESIZE may shrink both viewport measurements before the
+ // native inset comes in. The shell should not subtract the inset again.
+ const closedHeight=innerHeight
+ const layoutDescriptor=Object.getOwnPropertyDescriptor(window,'innerHeight')
+ const visual=window.visualViewport
+ const visualDescriptor=Object.getOwnPropertyDescriptor(visual,'height')
+ compose.focus()
+ try{
+   Object.defineProperty(window,'innerHeight',{configurable:true,value:closedHeight-200})
+   Object.defineProperty(visual,'height',{configurable:true,value:closedHeight-200})
+   document.documentElement.style.setProperty('--native-ime-bottom','200px')
+   window.dispatchEvent(new Event('aihome:insets'))
+   await until(()=>document.documentElement.style.getPropertyValue('--app-keyboard-height')==='0px','原生 inset 与已缩小视口叠加导致聊天区二次收缩')
+ }finally{
+   if(layoutDescriptor)Object.defineProperty(window,'innerHeight',layoutDescriptor);else delete window.innerHeight
+   if(visualDescriptor)Object.defineProperty(visual,'height',visualDescriptor);else delete visual.height
+   document.documentElement.style.removeProperty('--native-ime-bottom')
+   window.dispatchEvent(new Event('aihome:insets'));compose.blur()
+ }
  q('[aria-label="表情"]').click()
  await until(()=>q('[aria-label="选择表情"]'),'无表情托盘')
  q('.qj-topbar strong').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch'}))

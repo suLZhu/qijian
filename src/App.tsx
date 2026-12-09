@@ -265,6 +265,11 @@ function useKeyboardViewport(){
   useEffect(()=>{
     const vv=window.visualViewport
     const root=document.documentElement
+    let layoutBeforeFocus={width:window.innerWidth,height:window.innerHeight}
+    const writeHeight=(name:string,value:number)=>{
+      const next=value+'px'
+      if(root.style.getPropertyValue(name)!==next)root.style.setProperty(name,next)
+    }
     const clear=()=>{
       root.style.removeProperty('--app-visual-height')
       root.style.removeProperty('--app-keyboard-height')
@@ -277,27 +282,30 @@ function useKeyboardViewport(){
       return !!active&&(active.tagName==='INPUT'||active.tagName==='TEXTAREA'||active.isContentEditable)
     }
     const apply=()=>{
-      // Android may dispatch an old IME inset after the send button blurs the editor.
-      // Do not re-open keyboard spacing while no editable element has focus.
-      if(!isEditing()){clear();return}
-      const innerHeight=window.innerHeight
+      const {innerHeight,innerWidth}=window
       const vvHeight=vv?vv.height:innerHeight
       const vvOffsetTop=vv?vv.offsetTop:0
       const nativeIme=parseFloat(getComputedStyle(root).getPropertyValue('--native-ime-bottom'))||0
-      const st=computeKeyboardState({innerHeight,vvHeight,vvOffsetTop,innerWidth:window.innerWidth,nativeIme})
+      // Android may dispatch an old IME inset after the send button blurs the editor.
+      // Do not re-open keyboard spacing while no editable element has focus.
+      if(!isEditing()){
+        if(nativeIme<=90&&innerHeight-vvHeight-Math.max(0,vvOffsetTop)<=90)layoutBeforeFocus={width:innerWidth,height:innerHeight}
+        clear();return
+      }
+      const layoutHeightBeforeFocus=layoutBeforeFocus.width===innerWidth?layoutBeforeFocus.height:undefined
+      const st=computeKeyboardState({innerHeight,vvHeight,vvOffsetTop,innerWidth,nativeIme,layoutHeightBeforeFocus})
       if(st.open){
-        root.style.setProperty('--app-keyboard-height',st.height+'px')
+        writeHeight('--app-keyboard-height',st.height)
         if(st.source==='visualViewport'){
           // 窗口已随键盘缩小：直接把聊天锁封顶到可视高度，无需底部留白。
-          root.style.setProperty('--app-visual-height',st.visualHeight+'px')
+          writeHeight('--app-visual-height',st.visualHeight)
           delete root.dataset.keyboardNative
         }else{
-          // 原生 IME：窗口未缩小，不重设整体高度，只在聊天锁底部留出键盘高度，
-          // 把输入区顶到键盘上沿（CSS: html[data-keyboard-native="open"] .shell-chat-lock）。
+          // 原生 IME 仅预留尚未被布局视口吸收的高度。
           root.style.removeProperty('--app-visual-height')
-          root.dataset.keyboardNative='open'
+          if(root.dataset.keyboardNative!=='open')root.dataset.keyboardNative='open'
         }
-        root.dataset.keyboard='open'
+        if(root.dataset.keyboard!=='open')root.dataset.keyboard='open'
       }else clear()
     }
     apply()
@@ -314,8 +322,8 @@ function useKeyboardViewport(){
     const onFocusOut=()=>{
       if(blurTimer)window.clearTimeout(blurTimer)
       // Clear immediately, then recheck after Android's IME close animation.
-      window.requestAnimationFrame(()=>{if(!isEditing())clear()})
-      blurTimer=window.setTimeout(()=>{if(!isEditing())clear();else apply()},300)
+      window.requestAnimationFrame(()=>{if(!isEditing())apply()})
+      blurTimer=window.setTimeout(apply,300)
     }
     const onFocusIn=()=>{if(blurTimer)window.clearTimeout(blurTimer);apply()}
     document.addEventListener('focusout',onFocusOut,true)
@@ -3695,7 +3703,7 @@ export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setCh
     const groups=new Map<string,T[]>()
     for(const item of items){const ids=owners(item);const group=person&&ids.includes(person)?person:ids.length===1?ids[0]:ids.length?'多个助手':'其他';groups.set(group,[...(groups.get(group)||[]),item])}
     const order=[...(person?[person]:[]),...people.filter(id=>id!==person),'多个助手','其他']
-    return order.filter(group=>groups.has(group)).map(group=><div className="binding-group" key={group}><h4>{group==='其他'||group==='多个助手'?group:personLabel?.(group)||group}</h4>{groups.get(group)!.map(render)}</div>)
+    return order.filter(group=>groups.has(group)).map(group=><div className="binding-group" key={group} data-current-assistant={group===person||undefined}><h4>{group==='其他'||group==='多个助手'?group:personLabel?.(group)||group}</h4>{groups.get(group)!.map(render)}</div>)
   }
   return <div className="world-mcp-matrix binding-list">
     {only!=='mcp'&&<section className="wm-col">

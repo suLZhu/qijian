@@ -29,10 +29,16 @@ const click=async s=>(await until(()=>q(s),s)).click()
 const check=(condition,why)=>{if(!condition)throw Error(why)}
 const model=(group,name)=>'.model-sheet button[aria-label="'+group+' · '+name+'"]'
 let last
+const paper={
+  '--bg-subtle':'rgb(225, 236, 230)',
+  '--divider-color':'rgb(166, 185, 175)',
+  '--accent-color':'rgb(38, 104, 77)',
+  '--radius-sheet':'21px',
+}
 function Demo(){
   const [show,setShow]=useState(true),[activeId,setActiveId]=useState('a-model'),[routeState,setRouteState]=useState(inserted)
   last={activeId,routeState}
-  return React.createElement('div',{className:'qj-preview'},
+  return React.createElement('div',{className:'qj-preview',style:paper},
     React.createElement('button',{id:'reopen',onClick:()=>setShow(true)},'再次选择'),
     show&&React.createElement(ModelPickerSheet,{profiles,activeId,onPick:id=>{setActiveId(id);setShow(false)},onClose:()=>setShow(false),vendors,routeState,setRouteState,person}))
 }
@@ -45,7 +51,13 @@ try{
   check(!sheet.querySelector('input,[role=tablist],[aria-label="选择 API Key"],.aggregate-panel,.model-sheet-fav,.model-sheet-specs,.model-sheet-filter,.model-sheet-route-toggle'),'面板默认不是只读平铺')
   check([...sheet.querySelectorAll('.model-vendor-heading')].map(el=>el.textContent).join('|')==='常用组合|站点 A|站点 B|旧线路','模型没有按供应商/聚合名称平铺')
   check(!sheet.textContent.includes('不能当成模型 ID 的显示名')&&q(model('站点 A','思考模型'))?.title==='thinking-v1','显示名被误当成 model ID')
- check(q(model('旧线路','legacy-model'))?.getAttribute('aria-pressed')==='true','已有固定旧线路未显示选中')
+  check(q(model('旧线路','legacy-model'))?.getAttribute('aria-pressed')==='true','已有固定旧线路未显示选中')
+  const selected=q('.model-sheet-row.selected'),selectedMark=selected?.querySelector('.model-sheet-selected')
+  check(getComputedStyle(sheet).borderTopLeftRadius===paper['--radius-sheet']&&
+    getComputedStyle(selected).backgroundColor===paper['--bg-subtle']&&
+    getComputedStyle(selectedMark).color===paper['--accent-color'],'面板圆角、选中底色或对勾脱离主题')
+  check(getComputedStyle(q('.model-vendor-heading'),'::after').borderBottomColor===paper['--divider-color']&&
+    getComputedStyle(q('.model-sheet-row:not(.selected)')).borderBottomWidth==='0px','应使用主题分组细线而不是每行画框')
   await click('[aria-label="搜索模型"]')
   const input=await until(()=>q('#model-sheet-search-input'))
   await until(()=>document.activeElement===input,'搜索没有取得焦点')

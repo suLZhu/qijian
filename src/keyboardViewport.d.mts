@@ -13,4 +13,5 @@ export function computeKeyboardState(args: {
   vvOffsetTop: number
   innerWidth: number
   nativeIme: number
+  layoutHeightBeforeFocus?: number
 }): KeyboardState
