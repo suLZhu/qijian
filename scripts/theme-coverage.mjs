@@ -10,9 +10,6 @@ const assetPath = src => /[\/\\]|\.(?:png|webp|jpe?g|gif|svg)$/i.test(src)
 const color = (css, key) => !!css['--' + key]
 const defaultChecks = [
   ['page-backgrounds', '页面专用底图', '主页、第二屏、朋友圈、设置一／二级、小手机内页、回廊与弹窗尚无逐页插槽；共用背景与压纹不等于全覆盖。'],
-  ['home-art', '双窗原画与窗件', '双窗插画、窗框／窗台材质和快捷小花仍需要可替换入口。'],
-  ['home-stamps', '六款邮票画', '主题可改邮票颜色，但不能换六款画；会话与日期应保持不变。'],
-  ['bubble-stitch', '聊天气泡缝线', '现有样式名和双侧底色不等于主题缝线；单聊、群聊及语音气泡需统一入口。'],
   ['font-roles', '分角色字体', '现有主题包只载入单份字体，标题、夜梦封面和聊天长图仍需各自接管及中文回退。'],
   ['native-art', '原生来电与锁屏', '当前原生桥仅同步颜色、遮罩与压纹开关，不传入主题画、图标或字体。'],
 ]
@@ -76,6 +73,17 @@ export async function inspectThemeCoverage(bytes) {
   add('font','离线字体',pack.font?.src?'covered':'fallback',
     pack.font?.src?'已读取字体文件；字形、授权、显示及重启待验。':
       pack.font?.family?'只有字体名称，没有读取到字体文件；换设备可能回退。':'没有读取到字体文件，使用默认字体。')
+  const isArt=key=>!!css['--'+key]&&css['--'+key]!=='none'
+  for(const [id,name,keys] of [
+    ['home-art','双窗画与快捷入口',['home-record-image','home-flowers-image','home-quick-art']],
+    ['home-stamps','六款邮票画',['sprig','wildflower','record','airplane','cottage','cats'].map(motif=>'home-stamp-art-'+motif)],
+  ]){
+    const missing=keys.filter(key=>!isArt(key))
+    add(id,name,missing.length?'fallback':'covered',missing.length?'沿用原画：'+missing.join('、'):'已提供独立素材，显示效果和日期保留待验。')
+  }
+  const stitch=css['--bubble-stitch']
+  add('bubble-stitch','聊天气泡缝线',stitch&&stitch!=='none'?'covered':'fallback',
+    stitch&&stitch!=='none'?'已配置；单聊、群聊和语音表现待验。':'未启用独立缝线。')
   for (const [id,name,detail] of defaultChecks) add(id,name,'engine',detail)
   // The app stores normalized packs as JSON data URLs. Approximation only:
   // other installed packs and app storage use the same quota.

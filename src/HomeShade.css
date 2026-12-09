@@ -18,7 +18,7 @@
 .qj-shade-flower{
   display:block;inline-size:calc(var(--space-6) + var(--space-2));aspect-ratio:1;
   border-radius:var(--radius-pill);pointer-events:none;
-  background:var(--qj-quick-flower-art,url("./assets/flower-notes/relief-peony.webp")) 79% 70% / 173% auto no-repeat;
+  background:var(--home-quick-art,var(--qj-quick-flower-art,url("./assets/flower-notes/relief-peony.webp"))) 79% 70% / 173% auto no-repeat;
   -webkit-mask-image:radial-gradient(ellipse at 52% 49%,black 46%,transparent 73%);
   mask-image:radial-gradient(ellipse at 52% 49%,black 46%,transparent 73%);
   filter:contrast(1.17);

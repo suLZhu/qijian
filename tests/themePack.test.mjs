@@ -192,3 +192,22 @@ test('paper relief and utility glyph metrics are validated and themeable',()=>{
     assert.throws(()=>normalizeThemePack({name:'Invalid',tokens:{accent:'#123',[name]:value}}),new RegExp(name))
   }
 })
+
+test('插画、邮票和缝线可以按主题导入并在切回时清除派生控制', async () => {
+  const art='url(data:image/webp;base64,AAAA)'
+  const pack=normalizeThemePack({name:'蜡笔',tokens:{
+    'home-record-image':art,'home-flowers-image':art,'home-quick-art':art,
+    'home-stamp-art-cats':art,'home-window-stitch':'dashed','bubble-stitch':'dashed','bubble-stitch-ai':'#345',
+  },font:{src:'data:font/woff;base64,AAAA'}})
+  const vars=packCssVars(pack)
+  assert.equal(vars['--home-record-image'],art)
+  assert.equal(vars['--home-record-art-blend'],'normal')
+  assert.equal(vars['--home-stamp-original-cats'],'0')
+  assert.equal(vars['--bubble-stitch'],'dashed')
+  assert.match(vars['--font-family'],/var\(--theme-font-family\)/)
+  assert.match(vars['--theme-font-family'],/system-ui/)
+  const {PACK_VAR_NAMES}=await import('../src/themePack.mjs')
+  for(const key of ['--home-record-art-blend','--home-stamp-original-cats','--bubble-stitch','--dream-journal-title-font'])
+    assert(PACK_VAR_NAMES.includes(key),key+' 切回主题时未清理')
+  assert.throws(()=>normalizeThemePack({name:'无效',tokens:{'home-record-image':'url(javascript:alert(1))'}}),/格式不对/)
+})

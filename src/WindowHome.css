@@ -341,3 +341,28 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
 }
 .qj-home[data-stable-paint] .qj-window-state{background:var(--window-paper)}
 .qj-home[data-stable-paint] .qj-window-state::before{background:var(--window-muted)}
+
+
+/* Optional illustrated surfaces and edging for independently imported themes. */
+.qj-window-art[data-window-art=record] {
+  content:var(--home-record-image,normal);
+  mix-blend-mode:var(--home-record-art-blend,luminosity);
+
+}
+.qj-window-art[data-window-art=flowers] {
+  content:var(--home-flowers-image,normal);
+  mix-blend-mode:var(--home-flowers-art-blend,luminosity);
+
+}
+.qj-window-card {
+  outline:var(--border-width) var(--home-window-stitch,none) var(--home-window-stitch-color,var(--border-color));
+  outline-offset:calc(-1 * var(--space-1));
+}
+[data-stamp-motif=sprig]{--stamp-pack-image:var(--home-stamp-art-sprig,none);--stamp-pack-original:var(--home-stamp-original-sprig,1)}
+[data-stamp-motif=wildflower]{--stamp-pack-image:var(--home-stamp-art-wildflower,none);--stamp-pack-original:var(--home-stamp-original-wildflower,1)}
+[data-stamp-motif=record]{--stamp-pack-image:var(--home-stamp-art-record,none);--stamp-pack-original:var(--home-stamp-original-record,1)}
+[data-stamp-motif=airplane]{--stamp-pack-image:var(--home-stamp-art-airplane,none);--stamp-pack-original:var(--home-stamp-original-airplane,1)}
+[data-stamp-motif=cottage]{--stamp-pack-image:var(--home-stamp-art-cottage,none);--stamp-pack-original:var(--home-stamp-original-cottage,1)}
+[data-stamp-motif=cats]{--stamp-pack-image:var(--home-stamp-art-cats,none);--stamp-pack-original:var(--home-stamp-original-cats,1)}
+.qj-window-stamp-art{background:var(--stamp-pack-image,none) center/contain no-repeat}
+.qj-window-stamp-print>*{opacity:var(--stamp-pack-original,1)}

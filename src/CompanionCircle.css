@@ -107,14 +107,14 @@
 .qj-circle-message .qj-circle-face{inline-size:calc(var(--ui-control-height) * .84);block-size:calc(var(--ui-control-height) * .84)}
 .qj-circle-message p{
   margin:var(--space-1) 0 0;border-radius:var(--radius-control);padding:var(--space-2) var(--space-3);
-  border:var(--border-width) var(--border-style) var(--border-color);background:var(--bg-surface);
+  border:var(--border-width) var(--border-style) var(--border-color);background:var(--bubble-ai-bg,var(--bg-surface));
   color:var(--text-primary);white-space:pre-wrap;overflow-wrap:anywhere
 }
 .qj-circle-chat-image{
   display:block;inline-size:auto;block-size:auto;max-inline-size:min(100%,14rem);
   max-block-size:14rem;object-fit:contain;border-radius:var(--radius-control);margin-block-start:var(--space-1)
 }
-.qj-circle-message.is-mine p{background:var(--bubble-user,var(--bg-subtle));border-color:var(--transparent)}
+.qj-circle-message.is-mine p{background:var(--bubble-me-bg,var(--bubble-user,var(--bg-subtle)));border-color:var(--transparent)}
 .qj-circle-typing{color:var(--text-secondary);font-size:var(--type-meta)}
 .qj-circle-compose{position:relative;flex:none}
 .qj-circle-compose .qj-composer{background:var(--bg-page)}

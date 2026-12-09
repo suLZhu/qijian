@@ -36,11 +36,13 @@ const densityRanges={
    胶囊 / 面板的颜色、圆角、阴影甚至形状（clip / mask，如撕裂便签纸）。 */
 export const COMPONENT_TOKEN_KEYS = ['pill-height','pill-padding','pill-radius','pill-bg','pill-fg','pill-border','pill-shadow','pill-mask','pill-clip','pill-primary-bg','pill-primary-fg','pill-soft-bg','pill-soft-fg','panel-radius','panel-bg','panel-border','panel-shadow','row-divider-inset','action-height','action-padding','action-radius','action-bg','action-fg','action-border','action-active-fg','action-shadow','action-mask','action-clip','range-track-size','range-track-bg','range-tick-color','range-thumb-size','range-thumb-radius','range-thumb-bg','range-thumb-border','send-bg','send-fg','mood-danger','mood-warning','mood-ok','danger-action-fg','check-bg','check-fg']
 const homeColorTokens=['home-page-ground','home-letter-paper','home-window-border','home-ink','home-muted','home-dot-active','home-scene-sky','home-scene-horizon','home-scene-shade','home-silhouette','home-silhouette-rim','home-window-light','home-stamp-paper','home-stamp-ink','home-stamp-olive','home-stamp-olive-ink','home-stamp-honey','home-stamp-clay','home-stamp-sepia','home-stamp-petal']
-export const DESIGN_TOKEN_KEYS = ['bg-page','bg-surface','bg-subtle','bg-image-page','relief-image','relief-opacity','relief-native','utility-icon-size','border-color','border-width','border-style','divider-color','text-primary','text-secondary','accent-color','accent-text','radius-card','radius-control','radius-sheet','shadow-card','scrim',...homeColorTokens,...Object.keys(densityRanges),...COMPONENT_TOKEN_KEYS]
+const stampMotifs=['sprig','wildflower','record','airplane','cottage','cats']
+const artTokens=['bg-image-page','relief-image','home-record-image','home-flowers-image','home-quick-art',...stampMotifs.map(motif=>'home-stamp-art-'+motif)]
+export const DESIGN_TOKEN_KEYS = ['bg-page','bg-surface','bg-subtle','bg-image-page','relief-image','relief-opacity','relief-native','utility-icon-size','border-color','border-width','border-style','divider-color','text-primary','text-secondary','accent-color','accent-text','radius-card','radius-control','radius-sheet','shadow-card','scrim',...homeColorTokens,...artTokens.filter(key=>key!=='bg-image-page'&&key!=='relief-image'),'home-window-stitch','home-window-stitch-color','bubble-stitch','bubble-stitch-me','bubble-stitch-ai',...Object.keys(densityRanges),...COMPONENT_TOKEN_KEYS]
 const designAliases = {'bg-page':'pageBg','bg-surface':'surface','bg-subtle':'field','border-color':'line','text-primary':'ink','text-secondary':'muted','accent-color':'accent','accent-text':'accentContrast'}
 function validDesignToken(key,value){
   if(typeof value!=='string')return false
-  if(key==='bg-image-page'||key==='relief-image'||key==='pill-mask'||key==='action-mask'){
+  if(artTokens.includes(key)||key==='pill-mask'||key==='action-mask'){
     const art=value.trim()
     return art==='none'||/^url\((['"]?)(https?:\/\/[^"'()\s;{}]+|data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]+)\1\)$/i.test(art)
   }
@@ -54,6 +56,7 @@ function validDesignToken(key,value){
     return number>=min&&number<=max
   }
   if(key==='pill-clip'||key==='action-clip')return value==='none'||/^(polygon|path|circle|ellipse|inset)\(/.test(value)
+  if(key==='home-window-stitch'||key==='bubble-stitch')return /^(none|solid|dashed|dotted)$/.test(value.trim())
   if(key==='border-style')return /^(none|solid|dashed|dotted|double)$/.test(value)
   if(key==='border-width'||key.startsWith('radius-')||/-radius$|-inset$/.test(key))return /^(0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em|%))$/.test(value)
   if(key==='pill-padding'||key==='action-padding')return /^(0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em|%))( (0|[0-9]+(?:\.[0-9]+)?(?:px|rem|em|%)))?$/.test(value)
@@ -235,7 +238,7 @@ export function packCssVars(pack) {
     vars['--pack-bg-opacity'] = String(pack.background.opacity)
   }
   if (pack.font?.family || pack.font?.src) {
-    const family = pack.font.src ? packedFontFamily(pack) : pack.font.family
+    const family = pack.font.src ? packedFontFamily(pack)+', system-ui, "Noto Sans SC", sans-serif' : pack.font.family
     vars['--theme-font-family'] = family
     vars['--pack-font-family'] = family
   }
@@ -258,6 +261,15 @@ export function packCssVars(pack) {
       vars[prefix+'skin-host-shadow']=shaped?'var(--shadow-none)':'initial'
     }
   }
+  for(const slot of ['record','flowers']){
+    const art=vars['--home-'+slot+'-image']
+    if(art&&art!=='none')vars['--home-'+slot+'-art-blend']='normal'
+  }
+  for(const motif of stampMotifs){
+    const art=vars['--home-stamp-art-'+motif]
+    if(art&&art!=='none')vars['--home-stamp-original-'+motif]='0'
+  }
+  if(vars['--theme-font-family'])vars['--dream-journal-title-font']=vars['--theme-font-family']
   if(vars['--relief-image'])vars['--relief-image-content']=vars['--relief-image']==='none'?'none':'""'
   if(pack.tokens['--divider-color'])vars['--divider']=pack.tokens['--divider-color']
   if(pack.tokens['--radius-control'])vars['--theme-control-radius']=pack.tokens['--radius-control']
@@ -285,6 +297,7 @@ export const PACK_VAR_NAMES=[
   '--icon','--icon-muted','--icon-accent','--icon-ok','--icon-warning','--icon-danger',
   '--button-primary-bg','--button-primary-fg','--button-secondary-bg','--button-secondary-fg','--button-secondary-border','--button-danger-bg','--button-danger-fg',
   '--theme-control-radius','--interaction-duration','--theme-icon-color',
+  '--home-record-art-blend','--home-flowers-art-blend',...stampMotifs.map(motif=>'--home-stamp-original-'+motif),'--dream-journal-title-font',
   '--relief-image-content','--wallpaper','--wallpaper-opacity','--theme-font-family','--pack-chat-bg','--pack-bg-opacity','--pack-font-family','--bubble-me-bg','--bubble-ai-bg',
 ]
 let baseThemeVars={}
@@ -338,7 +351,7 @@ export async function packFromZip(buffer) {
     return bytes ? bytesToDataUrl(bytes, mimeOf(ref)) : ref
   }
   if (raw.background && typeof raw.background === 'object') raw.background.image = resolve(raw.background.image)
-  if (raw.tokens && typeof raw.tokens === 'object') for (const key of ['relief-image','--relief-image']) {
+  if (raw.tokens && typeof raw.tokens === 'object') for (const key of artTokens.flatMap(name=>[name,'--'+name])) {
     const value=raw.tokens[key]
     const match=typeof value==='string'&&/^url\((['"]?)([^"'()]+)\1\)$/i.exec(value.trim())
     if(match){

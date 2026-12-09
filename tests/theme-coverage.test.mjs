@@ -12,7 +12,7 @@ test('巡检区分未提供素材、读取成功和当前需要引擎支持的�
   assert.equal(row(report,'wallpaper').status,'covered')
   assert.equal(row(report,'font').status,'fallback')
   assert.match(row(report,'font').detail,/只有字体名称/)
-  assert.equal(row(report,'home-art').status,'engine')
+  assert.equal(row(report,'home-art').status,'fallback')
   assert.equal(row(report,'native-art').status,'engine')
   assert(report.storedBytes>0)
   assert.match(report.acceptance[0],/重启/)

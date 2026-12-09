@@ -479,3 +479,16 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
   object-fit:contain;margin-block-start:var(--space-1)
 }
 .qj-sticker-draft{display:block;inline-size:var(--space-6);block-size:var(--space-6);object-fit:contain}
+
+
+/* Theme packs may paint stitching without changing bubble geometry or hit areas. */
+:is(.qj-chat:not([data-bubble=bare],[data-bubble=image]) .qj-message.from .qj-ai-bubble:not(.qj-voice-only),
+    .qj-circle-message:not(.is-mine) p,.qj-chat .qj-message.from .qj-voice-only .qj-voice-button){
+  outline:var(--border-width) var(--bubble-stitch,none) var(--bubble-stitch-ai,var(--divider-color));
+  outline-offset:calc(-1 * var(--space-1));
+}
+:is(.qj-chat:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine .qj-message-content>p,
+    .qj-chat .qj-user-voice-bubble:not(.qj-voice-only),.qj-chat .qj-message.mine .qj-voice-only .qj-voice-button,.qj-circle-message.is-mine p){
+  outline:var(--border-width) var(--bubble-stitch,none) var(--bubble-stitch-me,var(--divider-color));
+  outline-offset:calc(-1 * var(--space-1));
+}
