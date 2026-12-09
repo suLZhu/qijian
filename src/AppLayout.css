@@ -239,7 +239,7 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 
 .qj-preview .us-avatar-row button{border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--qj-ink)}
 
-.qj-ai-bubble{max-width:100%;padding:var(--qj-bubble-inset);border-radius:var(--radius-bubble,var(--radius-control));background:var(--bubble-ai-bg,var(--bubble-assistant));font-size:inherit;line-height:var(--ui-copy-line);overflow-wrap:anywhere}.qj-ai-bubble>.rich-text{margin:0;padding:0;background:transparent}.qj-ai-bubble>.reasoning:not(.qj-model-reasoning){
+.qj-ai-bubble{--qj-chat-prose-line:1.55;max-width:100%;padding:var(--qj-bubble-inset);border-radius:var(--radius-bubble,var(--radius-control));background:var(--bubble-ai-bg,var(--bubble-assistant));font-size:inherit;line-height:var(--ui-copy-line);overflow-wrap:anywhere}.qj-ai-bubble>.rich-text{margin:0;padding:0;background:transparent;line-height:var(--qj-chat-prose-line)}.qj-ai-bubble>.reasoning:not(.qj-model-reasoning){
   max-inline-size:100%;margin:0 0 var(--space-1);padding:0;border:0;background:var(--transparent)
 }
 .qj-ai-bubble>.reasoning:not(.qj-model-reasoning)>summary{

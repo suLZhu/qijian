@@ -2,7 +2,7 @@
 .rich-text{white-space:normal;overflow-wrap:anywhere;word-break:break-word}
 .rich-text > :first-child,.rich-markdown > :first-child{margin-top:0}
 .rich-text > :last-child,.rich-markdown > :last-child{margin-bottom:0}
-.rich-text p{margin:.35em 0;line-height:1.55}
+.rich-text p{margin:.35em 0;line-height:var(--qj-chat-prose-line,1.55)}
 .rich-text h1,.rich-text h2,.rich-text h3,.rich-text h4{margin:.55em 0 .3em;line-height:1.35;font-weight:700}
 .rich-text h1{font-size:1.32em}
 .rich-text h2{font-size:1.2em}
@@ -12,7 +12,7 @@
 .rich-text em{font-style:italic}
 .rich-text del{opacity:.65}
 .rich-text ul,.rich-text ol{margin:.35em 0;padding-inline-start:1.3em}
-.rich-text li{margin:.12em 0;line-height:1.55}
+.rich-text li{margin:.12em 0;line-height:var(--qj-chat-prose-line,1.55)}
 .rich-text li>p{margin:.15em 0}
 .rich-text code{
   padding:0 var(--space-1);border-radius:var(--radius-control);

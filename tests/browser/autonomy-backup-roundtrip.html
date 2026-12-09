@@ -51,7 +51,7 @@ try{
     check(readPulseSurface(B).status?.label==='给花剪枝','恢复少了第二个助手状态')
     await until(()=>q('.qj-topbar [aria-label="返回"]'),'恢复后不能返回')
     q('.qj-topbar [aria-label="返回"]').click()
-    const nav=await until(()=>q('.qj-bottom button:nth-child(2)'),'找不到主页导航')
+    const nav=await until(()=>q('.qj-bottom [data-destination=home]'),'找不到主页导航')
     nav.click()
     await until(()=>q('.qj-home')?.textContent.includes('窗边等风')&&q('.qj-home')?.textContent.includes('给花剪枝'),'主页未显示恢复的两扇状态')
     q('#result').textContent='PASS'

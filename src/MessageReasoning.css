@@ -1,11 +1,12 @@
 .qj-ai-bubble>.qj-model-reasoning{
-  --reasoning-header-height:var(--space-6);
-  position:relative;max-inline-size:100%;margin:0 0 var(--space-2);padding:0;
+  --reasoning-header-height:calc(1em * var(--qj-chat-prose-line,1.55));
+  position:relative;max-inline-size:100%;margin:0 0 .35em;padding:0;
   border:0;border-radius:0;background:var(--transparent);color:var(--text-secondary);
+  font-size:inherit;line-height:var(--qj-chat-prose-line,1.55);
 }
-.qj-model-reasoning>summary{
+.qj-model-reasoning.reasoning>summary{
   display:flex;align-items:center;gap:var(--space-half);list-style:none;cursor:pointer;
-  min-block-size:var(--reasoning-header-height);font-size:var(--type-caption);color:inherit;opacity:1;
+  min-block-size:var(--reasoning-header-height);font-size:inherit;line-height:inherit;color:inherit;opacity:1;
 }
 .qj-model-reasoning>summary::-webkit-details-marker{display:none}
 .qj-model-reasoning[open]:has(>.qj-reasoning-tools)>summary{padding-inline-end:calc(var(--reasoning-header-height) + var(--space-6))}
@@ -18,7 +19,7 @@
 }
 .qj-model-reasoning:not([open])>.qj-reasoning-tools{display:none}
 .qj-reasoning-tools>.qj-reasoning-translate{
-  display:grid;place-items:center;inline-size:var(--reasoning-header-height);block-size:var(--reasoning-header-height);
+  display:grid;place-items:center;inline-size:var(--space-6);block-size:var(--reasoning-header-height);
   padding:0;border:0;background:var(--transparent);color:var(--text-secondary);
 }
 .qj-reasoning-translate:disabled{cursor:progress}
@@ -33,6 +34,9 @@
 @media(prefers-reduced-motion:reduce){.qj-reasoning-progress i{animation:none}}
 .qj-reasoning-body{
   padding-inline-start:var(--space-2);border-inline-start:var(--border-width) var(--border-style) var(--divider-color);
-  color:var(--text-secondary);font-size:var(--type-caption);line-height:var(--ui-copy-line);white-space:pre-wrap;overflow-wrap:anywhere;
+  color:var(--text-secondary);font-size:inherit;line-height:inherit;white-space:pre-wrap;overflow-wrap:anywhere;
 }
-.qj-reasoning-result{margin-block-start:var(--space-2)}
+.qj-reasoning-body p{margin:.35em 0}
+.qj-reasoning-body p:first-child{margin-block-start:0}
+.qj-reasoning-body p:last-child{margin-block-end:0}
+.qj-reasoning-result{margin-block-start:.35em}

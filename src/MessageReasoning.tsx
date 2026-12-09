@@ -8,6 +8,11 @@ type Props={
   onTranslate?:(text:string)=>Promise<string>
 }
 
+function ReasoningParagraphs({text}:{text:string}){
+  return <>{text.trim().split(/\r?\n(?:[ \t]*\r?\n)+/).filter(Boolean).map((paragraph,index)=>
+    <p key={index}>{paragraph}</p>)}</>
+}
+
 export function MessageReasoning({source,onTranslate}:Props){
   const translating=useRef(false)
   const [busy,setBusy]=useState(false)
@@ -29,18 +34,18 @@ export function MessageReasoning({source,onTranslate}:Props){
   }
   return <details className="reasoning qj-model-reasoning">
     <summary>
-      <IconChevronRight size={12} className="qj-reasoning-chevron"/>思考过程
+      <IconChevronRight size={10} className="qj-reasoning-chevron"/>思考过程
     </summary>
     {onTranslate&&<div className="qj-reasoning-tools">
       {busy&&<span className="qj-reasoning-progress" role="status" aria-label="正在翻译">
         <i aria-hidden="true"/><i aria-hidden="true"/><i aria-hidden="true"/>
       </span>}
       <button data-icon-action="" type="button" className="qj-reasoning-translate" aria-label="翻译思考过程" title="翻译"
-        disabled={busy} onClick={()=>void translate()}><IconTranslate size={14}/></button>
+        disabled={busy} onClick={()=>void translate()}><IconTranslate size={11}/></button>
     </div>}
     <div className="qj-reasoning-body">
-      <div>{cleanupMessageText(source)}</div>
-      {result&&<div className="qj-reasoning-result" role={result.error?'status':undefined}>{result.text}</div>}
+      <div><ReasoningParagraphs text={cleanupMessageText(source)}/></div>
+      {result&&<div className="qj-reasoning-result" role={result.error?'status':undefined}><ReasoningParagraphs text={result.text}/></div>}
     </div>
   </details>
 }
