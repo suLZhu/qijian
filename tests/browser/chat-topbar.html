@@ -90,6 +90,22 @@ try{
  cycle().click()
  await until(()=>name()===people[0][1]&&mood()?.dataset.emotion==='嗔怒'&&q('.qj-chat')?.dataset.conversationId==='chatbar-0'&&!q('.qj-chat').textContent.includes('旧聊天-'),'未循环回到第一位助手及原会话')
  await checkUser('更新后的姓名')
+ const draft=await until(()=>q('.qj-compose-input'),'聊天输入框不可用')
+ const setDraft=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set
+ setDraft.call(draft,'返回后还在的草稿')
+ draft.dispatchEvent(new Event('input',{bubbles:true}))
+ const grip=q('.qj-preview-chat .qj-shade-trigger')
+ if(!grip)throw Error('聊天页没有侧边触发区')
+ grip.setPointerCapture=()=>{}
+ const rect=grip.getBoundingClientRect()
+ const touch={pointerId:2,pointerType:'touch',isPrimary:true,button:0,clientY:rect.top+10,bubbles:true}
+ grip.dispatchEvent(new PointerEvent('pointerdown',{...touch,clientX:rect.right-5}))
+ grip.dispatchEvent(new PointerEvent('pointerup',{...touch,clientX:rect.right-39}))
+ const gear=await until(()=>q('#qj-home-shade [aria-label="设置"]'),'聊天页向内轻拉未展开快捷栏')
+ gear.click()
+ await until(()=>q('[aria-label="设置目录"]')&&!q('#qj-home-shade'),'快捷栏未直达设置')
+ q('.qj-topbar button[aria-label="返回"]').click()
+ await until(()=>header()&&q('.qj-chat')?.dataset.conversationId==='chatbar-0'&&q('.qj-compose-input')?.value==='返回后还在的草稿','没有回到原会话或丢失草稿')
  const phone=q('[aria-label="打开小手机"]')
  phone.click()
  await until(()=>q('.qj-topbar button[aria-label="切换助手"]')&&!header(),'手机顶栏未统一助手切换胶囊')

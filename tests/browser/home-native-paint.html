@@ -31,9 +31,9 @@ try{
  window.__homeNativePaint='home-ready'
  await until(()=>location.search.includes('hold=1')?window.__homeNativePaint==='show-shade':true,'未完成主页实拍')
  q('.qj-shade-trigger').click()
- const shade=await until(()=>q('.qj-home-shade[data-stable-paint]'),'Android 快捷栏未打开')
+ const shade=await until(()=>q('.qj-home-shade'),'Android 快捷栏未打开')
  await wait(250)
- check(getComputedStyle(shade).transform==='none','下拉后仍有 Android 变换层')
+ check(getComputedStyle(shade).transform==='none','侧栏仍有 Android 变换层')
  const ops=[...shade.querySelectorAll('.qj-shade-actions button')]
  check(ops.length===3&&ops.every(op=>op.querySelector('[data-icon]')&&op.getBoundingClientRect().width>=32),'Android 快捷入口丢失或热区过小')
  check(!shade.querySelector('.qj-shade-brand,.qj-wordmark'),'无字版仍然保留字标')

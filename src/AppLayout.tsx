@@ -1,6 +1,6 @@
 import {CompanionCircle,type CircleReply} from './CompanionCircle'
 import {WindowHome} from './WindowHome'
-import {HomeShade, HomeShadeTrigger} from './HomeShade'
+import {HomeShade, HomeShadeTrigger, type ShadeEdge} from './HomeShade'
 import {Capacitor} from '@capacitor/core'
 import {lastConversationMessageAt,stampKey as windowSessionKey} from './windowStamps.mjs'
 import recordWindow from './assets/window-record.webp'
@@ -190,6 +190,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [view, setView] = useState<View>(()=>{try{return sessionStorage.getItem('ai-home.afterRestoreSection')==='data'?'settings':'home'}catch{return 'home'}})
   useEffect(() => { props.onViewChange?.(view==='circle'||view==='circle-chat'?'home':view) }, [view, props.onViewChange])
   const [shadeOpen,setShadeOpen]=useState(false)
+  const settingsReturn=useRef<'home'|'chat'>('home')
+  const [shadeEdge,setShadeEdge]=useState<ShadeEdge>(()=>{try{return localStorage.getItem('qijian.quick-actions.edge')==='left'?'left':'right'}catch{return 'right'}})
+  function moveShade(edge:ShadeEdge){
+    setShadeEdge(edge)
+    try{localStorage.setItem('qijian.quick-actions.edge',edge)}catch{}
+  }
   useEffect(()=>{
     if(view!=='home'||props.openChatSignal||props.openSettingsSignal||props.openSubscriptionSignal){
       setShadeOpen(false)
@@ -299,6 +305,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
 
   useEffect(() => {
     if (!props.openChatSignal) return
+    setShadeOpen(false)
     setView('chat')
     setSection(null)
     setToolsOpen(false)
@@ -306,6 +313,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   }, [props.openChatSignal])
   useEffect(() => {
     if (!props.openSettingsSignal) return
+    setShadeOpen(false)
+    settingsReturn.current='home'
     setView('settings')
     setSection(maintenanceSettingsSection)
     setSubsection('')
@@ -315,6 +324,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   }, [props.openSettingsSignal])
   useEffect(()=>{
     if(!props.openSubscriptionSignal)return
+    setShadeOpen(false)
+    settingsReturn.current='home'
     setView('settings');setSection('供应商与订阅');setSubsection('')
     setToolsOpen(false);setModelOpen(false);setBindingPanel(null)
   },[props.openSubscriptionSignal])
@@ -529,6 +540,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   function go(route: View | 'room') {
     const next:View=route==='room'?'phone':route
     setShadeOpen(false)
+    if(next==='settings'&&view!=='theme')settingsReturn.current='home'
     if(next==='phone'&&view!=='phone-call'&&view!=='phone-mood'&&view!=='album'&&view!=='memory-space')phoneReturn.current=view==='chat'?'chat':'home'
     setPhoneApp(null);setPhoneNotice('')
     if (next === 'profile' && view !== 'profile') profileReturn.current = view
@@ -538,6 +550,17 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setToolsOpen(false)
     setEmojiOpen(false)
     setBindingPanel(null)
+  }
+  function openShadeDestination(next:'phone'|'circle'|'settings'){
+    go(next)
+    if(next==='settings'&&view==='chat'){
+      settingsReturn.current='chat'
+      setSettingsAssistant(person)
+    }
+  }
+  function openChatShade(){
+    setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false)
+    setShadeOpen(true)
   }
   function openHearingSetup() {
     go('settings')
@@ -615,6 +638,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if(view==='memory-space'){go(memorySpaceReturn.current);return true}
     if(view==='circle-chat'){go('circle');return true}
     if(view==='theme'){go('settings');return true}
+    if(view==='settings'){go(settingsReturn.current);return true}
     if(view!=='home'){go('home');return true}
     return false
   } })
@@ -649,7 +673,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view==='chat'
         ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{chatAvatar}</button><span className="qj-top-title qj-chat-title-line"><strong>{title}</strong>{props.showAssistantEmotion&&<AssistantEmotionBadge key={person} assistantId={person}/>}</span></div>
         : view==='home'
-          ? <HomeShadeTrigger open={shadeOpen} onOpen={()=>setShadeOpen(true)}/>
+          ? null
           : settingsDetail
             ? <span className="qj-settings-header-space" aria-hidden="true"/>
             : view!=='circle'&&<div className="qj-top-title"><strong>{title}</strong></div>}
@@ -930,7 +954,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           aria-current={view===destination?'page':undefined}
           onClick={()=>go(destination)}><span className="qj-nav-dot" aria-hidden="true"/><span className="qj-nav-label">{label}</span></button>)}
       </nav>}
-    {view==='home'&&shadeOpen&&!phoneCalls.active&&<HomeShade onClose={()=>setShadeOpen(false)} onNavigate={go}/>}
+    {(view==='home'||(view==='chat'&&voiceScope!==scope&&selection?.scope!==scope))&&!phoneCalls.active&&
+      <HomeShadeTrigger edge={shadeEdge} onEdgeChange={moveShade} open={shadeOpen} onOpen={openChatShade}/>}
+    {(view==='home'||view==='chat')&&shadeOpen&&!phoneCalls.active&&
+      <HomeShade edge={shadeEdge} onClose={()=>setShadeOpen(false)} onNavigate={openShadeDestination}/>}
     {phoneCalls.active&&props.onVoiceTurn&&((call)=><PhoneCallOverlay key={call.id} call={call}
       name={displayName(call.assistantId)} avatar={avatar(call.assistantId)} now={phoneCalls.now}
       theme={call.assistantId===person?props.assistantAppearanceStyle:undefined}

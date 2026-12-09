@@ -3,75 +3,72 @@
   justify-content:center;
   padding:var(--qj-header-safe) var(--qj-pad-right) 0 var(--qj-pad-left);
 }
+.qj-preview{
+  --qj-rail-top:clamp(calc(var(--app-safe-top,0px) + var(--ui-row-height) * 2),28%,calc(100% - var(--ui-row-height) * 3));
+  --qj-rail-action-size:max(calc(var(--space-6) + var(--space-4)),var(--ui-control-height));
+  --qj-rail-tray-size:calc(3 * var(--qj-rail-action-size) + var(--space-6) + 2 * var(--border-width));
+  --qj-rail-grip-size:calc(var(--space-6) + var(--space-3));
+}
 .qj-preview button.qj-shade-handle{
-  display:grid;place-items:center;
-  inline-size:calc(var(--ui-control-height) + var(--space-6));min-block-size:var(--space-6);
-  padding:0;border:0;background:var(--transparent);box-shadow:none;
-  border-radius:var(--radius-control);color:var(--home-muted,var(--text-secondary));
-  touch-action:none;
+  display:grid;place-items:center;inline-size:var(--qj-rail-grip-size);block-size:calc(var(--space-6) * 2);
+  padding:0;border:0;background:var(--transparent);box-shadow:none;touch-action:none;
+  color:var(--home-muted,var(--text-secondary));
 }
-.qj-preview button.qj-shade-trigger{inline-size:100%}
-.qj-shade-handle>span{
-  inline-size:var(--space-6);block-size:var(--space-half);
-  border-radius:var(--radius-pill);background:currentColor;
+/* Use the same peony relief as the paper skin, framed down to one blossom. */
+.qj-shade-flower{
+  display:block;inline-size:calc(var(--space-6) + var(--space-2));aspect-ratio:1;
+  border-radius:var(--radius-pill);pointer-events:none;
+  background:var(--qj-quick-flower-art,url("./assets/flower-notes/relief-peony.webp")) 79% 70% / 173% auto no-repeat;
+  -webkit-mask-image:radial-gradient(ellipse at 52% 49%,black 46%,transparent 73%);
+  mask-image:radial-gradient(ellipse at 52% 49%,black 46%,transparent 73%);
+  filter:contrast(1.17);
 }
+.qj-shade-close>.qj-shade-flower{opacity:.8}
+.qj-preview button.qj-shade-trigger{
+  position:absolute;z-index:5;inset-block-start:var(--qj-rail-top);transform:translateX(var(--qj-rail-drag,0px));
+}
+.qj-shade-trigger[aria-expanded=true]{opacity:0;pointer-events:none}
+.qj-shade-trigger[data-edge=right]{right:var(--qj-safe-right,0px)}
+.qj-shade-trigger[data-edge=left]{left:var(--qj-safe-left,0px)}
 .qj-preview .qj-shade-overlay{
-  position:absolute;inset:0;z-index:var(--dialog-z,1201);
-  display:flex;align-items:flex-start;
-  background:var(--transparent);
+  position:absolute;inset:0;z-index:var(--dialog-z,1201);background:var(--transparent);
 }
 .qj-home-shade{
-  position:relative;isolation:isolate;
-  display:grid;grid-template-rows:auto auto;
-  inline-size:100%; padding:var(--app-safe-top,env(safe-area-inset-top,0px)) var(--qj-pad-right) var(--space-1) var(--qj-pad-left);
+  position:absolute;inset-block-start:calc(var(--qj-rail-top) + var(--space-6) - var(--qj-rail-tray-size) / 2);
+  display:grid;align-items:center;padding-inline:var(--space-1);
   color:var(--home-ink,var(--text-primary));
-  animation:qj-shade-in var(--interaction-duration,.16s) ease-out;
 }
-.qj-home-shade::before{
-  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
-  background:linear-gradient(to bottom,var(--home-page-ground,var(--bg-page)) 32%,transparent);
-  opacity:.86;
+.qj-home-shade::after{display:none}
+.qj-home-shade[data-edge=right]{right:var(--qj-safe-right,0px);grid-template-columns:auto auto}
+.qj-home-shade[data-edge=left]{left:var(--qj-safe-left,0px);grid-template-columns:auto auto}
+.qj-home-shade[data-edge=left]>.qj-shade-actions{grid-area:1/1}
+.qj-home-shade[data-edge=left]>.qj-shade-close{grid-area:1/2}
+.qj-shade-actions{
+  display:grid;gap:var(--space-1);padding:var(--space-2) var(--space-1);
+  border:var(--border-width) var(--border-style) var(--divider-color);
+  border-radius:max(var(--radius-card),var(--space-3));background:var(--home-page-ground,var(--bg-page));
+  box-shadow:var(--shadow-card,none);
 }
-@supports ((mask-image:linear-gradient(black,transparent)) or (-webkit-mask-image:linear-gradient(black,transparent))){
-  .qj-home-shade::before{
-    background:var(--home-page-ground,var(--bg-page));
-    -webkit-backdrop-filter:blur(var(--space-3));
-    backdrop-filter:blur(var(--space-3));
-    -webkit-mask-image:linear-gradient(to bottom,black 36%,rgba(0,0,0,.7) 65%,transparent);
-    mask-image:linear-gradient(to bottom,black 36%,rgba(0,0,0,.7) 65%,transparent);
-  }
-}
-.qj-shade-row{
-  display:flex;align-items:center;justify-content:center;
-  min-block-size:calc(var(--ui-control-height) + var(--space-1));
-}
-.qj-shade-row:focus{outline:none}
-.qj-shade-actions{display:flex;align-items:center;gap:var(--space-5)}
+.qj-shade-actions:focus{outline:none}
 .qj-preview .qj-shade-actions button{
-  display:grid;place-items:center;inline-size:max(var(--ui-control-height),calc(var(--space-6) + var(--space-2)));block-size:max(var(--ui-control-height),calc(var(--space-6) + var(--space-2)));
+  display:grid;place-items:center;
+  inline-size:var(--qj-rail-action-size);block-size:var(--qj-rail-action-size);
   padding:0;border:0;background:var(--transparent);box-shadow:none;color:var(--icon-color,var(--text-primary));
 }
+.qj-preview button.qj-shade-close{justify-items:center}
+.qj-preview button.qj-shade-handle:focus-visible,
 .qj-preview .qj-shade-actions button:focus-visible{
   outline:var(--border-width) var(--border-style) var(--focus-ring);outline-offset:calc(-1 * var(--border-width));
 }
-.qj-preview button.qj-shade-handle:focus-visible{outline:none}
-.qj-shade-handle:focus-visible>span{
-  outline:var(--border-width) var(--border-style) var(--focus-ring);
-  outline-offset:var(--space-half);
-}
-.qj-shade-close{justify-self:center}
 
 @supports (color:color-mix(in srgb,black,white)){
-  .qj-shade-handle>span{
-    background-color:color-mix(in srgb,currentColor 55%,var(--home-page-ground,var(--bg-page)));
-    box-shadow:inset 0 var(--border-width) color-mix(in srgb,var(--bg-surface) 58%,transparent),
-      0 0 0 var(--border-width) color-mix(in srgb,currentColor 18%,transparent);
+  .qj-shade-actions{
+    background:color-mix(in srgb,var(--home-page-ground,var(--bg-page)) 72%,transparent);
+    border-color:color-mix(in srgb,var(--divider-color) 70%,transparent);
+    -webkit-backdrop-filter:blur(var(--space-3));
+    backdrop-filter:blur(var(--space-3));
   }
 }
-
-/* Offset only the panel, never transform the Android WebView content beneath. */
-@keyframes qj-shade-in{from{top:calc(-1 * (var(--app-safe-top,0px) + var(--ui-control-height) + calc(var(--space-6) + var(--space-2))))}to{top:0}}
-@media(prefers-reduced-motion:reduce){.qj-home-shade{animation:none}}
 
 .qj-wordmark{display:block;inline-size:100%;block-size:auto;aspect-ratio:184 / 90;object-fit:contain}
 .qj-wordmark-mask{
