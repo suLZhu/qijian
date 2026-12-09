@@ -242,6 +242,7 @@ export function normalizeVendors(raw) {
       endpoint: gateway?normalizeAntigravityBaseUrl(endpoint):endpoint,
       apiPath: str(v.apiPath), modelsPath: str(v.modelsPath),
       builtin: !!preset, enabled: v.enabled !== false, hidden: v.hidden === true,
+      usage: v.usage === 'function' ? 'function' : 'chat',
       group: str(v.group), avatar: str(v.avatar) || preset?.avatar || '',
       providerType, apiProtocol: gateway?'openai': ['openai','responses','anthropic','gemini'].includes(v.apiProtocol) ? v.apiProtocol : v.responseApi === true ? 'responses' : 'openai', responseApi: !gateway && v.responseApi === true,
       promptCacheKey: v.promptCacheKey === true,
@@ -251,6 +252,11 @@ export function normalizeVendors(raw) {
       modelOverrides: normalizeOverrides(v.modelOverrides),
     }
   })
+}
+
+// Keep the catalog intact: this restriction is for chat discovery, not feature configuration.
+export function vendorAllowsChat(vendor) {
+  return vendor?.enabled !== false && vendor?.usage !== 'function'
 }
 
 export function vendorModelProfileId(vendorId, modelId) {
@@ -368,5 +374,5 @@ export function readKeyCandidates(body) {
 
 // 自定义供应商 / 自定义模型的空白模板。
 export function blankVendor(name = '', endpoint = '') {
-  return { id: 'custom-' + Math.random().toString(36).slice(2, 10), name, endpoint, apiPath: '', modelsPath: '', builtin: false, enabled: true, group: '', avatar: '', providerType: 'openai', apiProtocol: 'openai', responseApi: false, promptCacheKey: false, keys: [], models: [], modelOverrides: {} }
+  return { id: 'custom-' + Math.random().toString(36).slice(2, 10), name, endpoint, apiPath: '', modelsPath: '', builtin: false, enabled: true, usage: 'chat', group: '', avatar: '', providerType: 'openai', apiProtocol: 'openai', responseApi: false, promptCacheKey: false, keys: [], models: [], modelOverrides: {} }
 }

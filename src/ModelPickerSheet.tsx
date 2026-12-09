@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useRef,useState,type Dispatch,type SetStateAction} from 'react'
 import {useDialogLayer} from './useDialogLayer'
 import type {ModelProfile} from './resourceBindings.mjs'
-import type {Vendor} from './vendors.mjs'
+import {vendorAllowsChat,type Vendor} from './vendors.mjs'
 import type {SubscriptionAccount} from './subscriptionChannels.mjs'
 import {buildAggregatePlan,logicalModelId} from './modelRoutes.mjs'
 import {activeLogicalId,fixedRouteId,selectAggregateModel,selectedAggregate,selectDirectModel,selectLogicalModel,setFixedRoute,type RouteState} from './routeState.mjs'
@@ -44,17 +44,19 @@ export function ModelPickerSheet({profiles,activeId,onPick,onClose,vendors,route
   const groups=useMemo(()=>{
     const sources=new Map(vendors.map(vendor=>[vendor.id,vendor]))
     const direct=new Map<string,Group>()
-    const routes=(routeState.routes||[]).filter(route=>route.enabled&&(!route.vendorId||sources.get(route.vendorId)?.enabled!==false))
+    const chatProfiles=profiles.filter(profile=>vendorAllowsChat(profile.vendorId?sources.get(profile.vendorId):undefined))
+    const keyOwners=new Map(vendors.flatMap(vendor=>(vendor.keys||[]).map(key=>[key.id,vendor] as const)))
+    const routes=(routeState.routes||[]).filter(route=>route.enabled&&
+      vendorAllowsChat(sources.get(route.vendorId))&&vendorAllowsChat(keyOwners.get(route.keyId)))
     const matches=(profile:ModelProfile,route:(typeof routes)[number])=>Boolean(route.vendorId)&&route.vendorId===profile.vendorId&&route.model===profile.model
     const add=(id:string,label:string,choice:Choice)=>{
       const group=direct.get(id)||{id,label,kind:'vendor',choices:[]}
       group.choices.push(choice)
       direct.set(id,group)
     }
-    for(const profile of profiles){
+    for(const profile of chatProfiles){
       if(!profile.id||!profile.model?.trim())continue
       const source=profile.vendorId?sources.get(profile.vendorId):undefined
-      if(source?.enabled===false)continue
       const label=source?.name||profile.vendor||'其他供应商'
       const legacyMatch=routes.find(route=>route.id===fixed&&matches(profile,route))
       add(profile.vendorId?'vendor:'+profile.vendorId:'manual:'+label,label,
@@ -67,7 +69,7 @@ export function ModelPickerSheet({profiles,activeId,onPick,onClose,vendors,route
       if(!route.id||!route.model||profiles.some(profile=>matches(profile,route)))continue
       const source=route.vendorId?sources.get(route.vendorId):undefined
       const label=source?.name||route.label||'独立供应商'
-      const backupProfile=profiles.find(profile=>logicalModelId(profile.model)===route.logicalId)
+      const backupProfile=chatProfiles.find(profile=>logicalModelId(profile.model)===route.logicalId)
       add(route.vendorId?'vendor:'+route.vendorId:'route-label:'+label,label,
         {id:'route:'+route.id,name:route.model,model:route.model,profileId:backupProfile?.id||'',logicalId:route.logicalId,routeId:route.id})
     }

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {AGGREGATE_CHAIN_TARGET,normalizeRouteState,normalizeRouteAggregate,saveRouteAggregate,selectAggregateModel,selectLogicalModel,selectedAggregate,removeRouteAggregate} from '../src/routeState.mjs'
+import {normalizeVendors,syncVendorProfiles,vendorAllowsChat} from '../src/vendors.mjs'
 import {buildAggregatePlan} from '../src/modelRoutes.mjs'
 import {runRouteChat} from '../src/chatRouteRunner.mjs'
 import {routeTraceHeader} from '../src/routeFallback.mjs'
@@ -162,4 +163,16 @@ test('非聚合单线路保留备用优先，备用额度耗尽可换主号',asy
   }})
   assert.equal(result.ok,true)
   assert.deepEqual(attempts,['Bearer backup-a','Bearer main-a'])
+})
+
+
+test('供应商用途默认聊天，功能站点不参与聊天聚合但保留完整功能模型目录',()=>{
+  const input=vendors.map((v,i)=>({...v,...(i===0?{usage:'function'}:i===1?{usage:'unknown'}:{}),models:[{id:'audio-test',selected:true}]}))
+  const loaded=normalizeVendors(JSON.parse(JSON.stringify(normalizeVendors(input))))
+  assert.deepEqual(loaded.map(v=>v.usage),['function','chat','chat'])
+  assert.deepEqual(loaded.map(vendorAllowsChat),[false,true,true])
+  assert.deepEqual(syncVendorProfiles(loaded,[]).map(profile=>profile.vendorId),['a','b','c'])
+  assert.deepEqual(buildAggregatePlan(group,'main',loaded).map(route=>route.vendorId),['b','c'])
+  assert.deepEqual(buildAggregatePlan(group,'main',loaded.map(v=>({...v,usage:'function'}))),[])
+  assert.deepEqual(buildAggregatePlan(group,'main',loaded.map(v=>({...v,usage:'chat'}))).map(route=>route.vendorId),['a','b','c'])
 })

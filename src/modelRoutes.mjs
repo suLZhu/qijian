@@ -8,7 +8,7 @@
 //    优先用 keyId 引用 vendors.keys（现成的安全方案），内联 apiKey 仅作兼容。
 // 4) 本阶段只留计费 / 延迟 / 活动价 / 优先级 / 启用状态的字段，不做自动成本算法。
 
-import { allVendorKeys, chatRequestUrl, resolveChatAccess, providerProtocolOf } from './vendors.mjs'
+import { allVendorKeys, chatRequestUrl, resolveChatAccess, providerProtocolOf, vendorAllowsChat } from './vendors.mjs'
 
 const str = (v) => String(v ?? '').trim()
 const num = (v, fallback = 0) => {
@@ -251,7 +251,7 @@ export function buildAggregatePlan(group,logicalId,vendors=[],subscriptions=[],h
   }
   return group.nodes.flatMap(node=>{
     const model=node.models[key]
-    const vendor=vendors.find(row=>row.id===node.vendorId&&row.enabled!==false)
+    const vendor=vendors.find(row=>row.id===node.vendorId&&vendorAllowsChat(row))
     if(!node.enabled||!model||!vendor||(node.keyId&&!vendor.keys?.some(item=>item.id===node.keyId&&item.enabled!==false&&item.value)))return []
     const routeId='aggregate:'+group.id+':'+node.id
     const baseUrl=str(vendor.endpoint)

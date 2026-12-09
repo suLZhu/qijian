@@ -13,12 +13,15 @@ const profiles=[
   {id:'invalid-model',name:'不能当成模型 ID 的显示名',model:'',vendorId:'a'},
   {id:'a-model',name:'思考模型',model:'thinking-v1',vendorId:'a'},
   {id:'b-model',name:'思考模型',model:'thinking-v1',vendorId:'b'},
+  {id:'aux-model',name:'向量模型',model:'embedding-fixture',vendorId:'c'},
   {id:'b-secondary',name:'视觉模型',model:'another-name',vendorId:'b'},
 ]
 const vendors=['a','b'].map(id=>({id,name:'站点 '+id.toUpperCase(),endpoint:'https://'+id+'.example.test/v1',keys:[{id:'saved-'+id,value:'not-a-real-key'}]}))
+vendors.push({id:'c',name:'功能站点',usage:'function',endpoint:'https://aux.example.test/v1',keys:[{id:'aux-key',value:'test-only'}]})
 const legacy={id:'legacy-manual',logicalId:'separate',model:'legacy-model',label:'旧线路',baseUrl:'https://old.example.test/v1',source:'api',apiKey:'test-only',enabled:true}
 const group={id:'g',name:'常用组合',cooldownMs:180000,logicalIds:['mixed-model'],nodes:[{id:'n',vendorId:'a',keyId:'',models:{'mixed-model':'real-a-model'},enabled:true}]}
-const inserted=normalizeRouteState({routes:[legacy],active:{[person]:'separate','chooser-b':'separate'},fixed:{[person]:'legacy-manual','chooser-b':'legacy-manual'},aggregates:[group]})
+const functionOnlyGroup={...group,id:'aux',name:'仅功能组合',nodes:group.nodes.map(node=>({...node,vendorId:'c'}))}
+const inserted=normalizeRouteState({routes:[legacy,{...legacy,id:'aux-direct',vendorId:'c',model:'legacy-aux'},{...legacy,id:'aux-key-only',keyId:'aux-key',label:'旧功能线路',model:'legacy-aux-key'}],active:{[person]:'separate','chooser-b':'separate'},fixed:{[person]:'legacy-manual','chooser-b':'legacy-manual'},aggregates:[group,functionOnlyGroup]})
 const q=s=>document.querySelector(s)
 const until=async(fn,label)=>{
   const deadline=performance.now()+6000

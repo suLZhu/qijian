@@ -12,7 +12,7 @@ import { SoftSelect } from './SoftSelect'
 import { ModelChips } from './ModelChips'
 import { specForModel, withModelSpec, clearModelSpec, inferModelSpec } from './modelSpecs.mjs'
 import { parseKelivoModelConfigs, kelivoConfigsToVendors, kelivoImportSummary } from './kelivoImport.mjs'
-import { syncVendorProfiles, chatRequestUrl, modelListUrl, orderedKeys, DEFAULT_API_PATH, ANTIGRAVITY_GATEWAY_URL_HINT, normalizeAntigravityBaseUrl, normalizeAntigravityToken, type Vendor } from './vendors.mjs'
+import { syncVendorProfiles, chatRequestUrl, modelListUrl, orderedKeys, DEFAULT_API_PATH, ANTIGRAVITY_GATEWAY_URL_HINT, normalizeAntigravityBaseUrl, normalizeAntigravityToken, type Vendor, type VendorUsage } from './vendors.mjs'
 import { applyVendorModelSelection, changeModelSelection, summarizeModelSelection, visibleVendorModelIds } from './vendorModelSelection.mjs'
 import type { ModelProfile } from './resourceBindings.mjs'
 const ModelSpecPage = lazy(() => import('./ModelSpecPage').then(module => ({ default: module.ModelSpecPage })))
@@ -80,6 +80,14 @@ type DetailDraft = {name:string;endpoint:string;key:string;apiPath:string;apiPro
 // 1×1 透明 PNG，用来验证模型是否接受图片输入。
 const CAP_TINY_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 
+function VendorUsageOptions({usage,onChange}:{usage?:VendorUsage;onChange:(usage:VendorUsage)=>void}){
+  const functional=usage==='function'
+  return <div className="vendor-config-pair two" role="group" aria-label="供应商用途（单选）">
+    <label className="vendor-config-info vendor-config-switch"><span>功能</span><input type="checkbox" checked={functional} onChange={()=>onChange('function')}/></label>
+    <label className="vendor-config-info vendor-config-switch"><span>聊天</span><input type="checkbox" checked={!functional} onChange={()=>onChange('chat')}/></label>
+  </div>
+}
+
 export function ProviderManagement({vendors,setVendors,setModelProfiles,section,onSection,subscriptionPage,aggregatePage}:{
   vendors:Vendor[]; setVendors:React.Dispatch<React.SetStateAction<Vendor[]>>
   setModelProfiles:React.Dispatch<React.SetStateAction<ModelProfile[]>>
@@ -131,6 +139,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   const [showBackupKeys,setShowBackupKeys]=useState(false)
   const [addTab,setAddTab]=useState<'openai'|'google'|'claude'>('openai')
   const [newEnabled,setNewEnabled]=useState(true)
+  const [newUsage,setNewUsage]=useState<VendorUsage>('chat')
   const [newResponseApi,setNewResponseApi]=useState(false)
   const [newName,setNewName]=useState('')
   const [newKey,setNewKey]=useState('')
@@ -228,7 +237,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     if(!ok)return
     invalidateModelList(v.id);commit(currentVendors.current.filter(x=>x.id!==v.id));backToList()
   }
-  const resetEditUI=()=>{setDetailDraft({});setDetailNotice({text:''});setSpecTarget('');setAddedGroupOpen({});setSortMode(false);setSelectMode(false);setSelectedVendors([]);setCapTest(null);setPickerOpen(false);setModelSheetQuery('');closeModelSheet();setSheetGroupOpen({});setBatchIds([]);setModelSelectMode(false);setShowKey(false);setShowBackupKeys(false);setKeyDraft({label:'',value:''});setAddTab('openai');setNewKeyVisible(false);setNewEnabled(true);setNewResponseApi(false)}
+  const resetEditUI=()=>{setDetailDraft({});setDetailNotice({text:''});setSpecTarget('');setAddedGroupOpen({});setSortMode(false);setSelectMode(false);setSelectedVendors([]);setCapTest(null);setPickerOpen(false);setModelSheetQuery('');closeModelSheet();setSheetGroupOpen({});setBatchIds([]);setModelSelectMode(false);setShowKey(false);setShowBackupKeys(false);setKeyDraft({label:'',value:''});setAddTab('openai');setNewKeyVisible(false);setNewEnabled(true);setNewUsage('chat');setNewResponseApi(false)}
   // 返回列表：清掉详情页的临时 UI 状态，页面由 section 决定。
   const backToList=()=>{resetEditUI();onSection('vendor')}
   const openAdd=()=>{
@@ -253,7 +262,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     const primaryValue=keyValue(newKey)
     const keys=[...(primaryValue?[{id:crypto.randomUUID(),label:'主号',value:primaryValue,role:'primary' as const}]:[]),
       ...(newMultiKey?newExtraKeys.filter(k=>keyValue(k.value)).map((k,i)=>({id:k.id,label:k.label.trim()||('备用 '+(i+1)),value:keyValue(k.value),role:'backup' as const})):[])]
-    commit([...vendors,{id,name,endpoint,apiPath:newApiPath.trim(),modelsPath:'',builtin:false,enabled:newEnabled,group:'',avatar:'',providerType:addTab,apiProtocol:addTab==='claude'?'anthropic':addTab==='google'?'gemini':newResponseApi?'responses':'openai',responseApi:newResponseApi,promptCacheKey:false,keys,models:[],modelOverrides:{}}] as Vendor[])
+    commit([...vendors,{id,name,endpoint,apiPath:newApiPath.trim(),modelsPath:'',builtin:false,enabled:newEnabled,usage:newUsage,group:'',avatar:'',providerType:addTab,apiProtocol:addTab==='claude'?'anthropic':addTab==='google'?'gemini':newResponseApi?'responses':'openai',responseApi:newResponseApi,promptCacheKey:false,keys,models:[],modelOverrides:{}}] as Vendor[])
     setTab('config');resetEditUI();setShowBackupKeys(newMultiKey)
     setNewName('');setNewKey('');setNewMultiKey(false);setNewExtraKeys([]);setNewEndpoint('');setNewApiPath('');setNewEnabled(true);setNewResponseApi(false)
     onSection('vendor:'+id)
@@ -557,6 +566,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
           <label className="vendor-config-info vendor-config-switch"><span>启用</span><input type="checkbox" checked={newEnabled} onChange={e=>setNewEnabled(e.target.checked)}/></label>
           <label className="vendor-config-info vendor-config-switch"><span>多 Key 模式</span><input type="checkbox" checked={newMultiKey} onChange={e=>{setNewMultiKey(e.target.checked);if(e.target.checked&&newExtraKeys.length===0)setNewExtraKeys([{id:crypto.randomUUID(),label:'',value:'',visible:false}])}}/></label>
           </div>
+          <VendorUsageOptions usage={newUsage} onChange={setNewUsage}/>
           {addTab==='openai'&&<label className="vendor-config-info vendor-config-switch"><span>Response API <small>使用 /responses 端点</small></span><input type="checkbox" checked={newResponseApi} onChange={e=>setNewResponseApi(e.target.checked)}/></label>}
           <label className="vendor-field">名称<input aria-label="供应商名称" value={newName} onChange={e=>setNewName(e.target.value)} placeholder="例如 OpenAI"/></label>
           <label className="vendor-field">主号 API Key <div className="key-input-row"><input aria-label="API Key" type="text" inputMode="text" style={{WebkitTextSecurity:newKeyVisible?'none':'disc'} as any} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={newKey} onChange={e=>setNewKey(e.target.value)} placeholder="输入 API Key"/><button data-icon-action="" className="paste-key-btn key-eye-btn" type="button" aria-label={newKeyVisible?'隐藏 Key':'显示 Key'} onClick={()=>setNewKeyVisible(v=>!v)}>{newKeyVisible?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button></div></label>
@@ -597,6 +607,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
             <label className="vendor-config-info vendor-config-switch"><span>启用</span><input type="checkbox" checked={active.enabled!==false} onChange={e=>patch(active.id,x=>({...x,enabled:e.target.checked}))}/></label>
             <label className="vendor-config-info vendor-config-switch"><span>备用 Key</span><input type="checkbox" checked={showBackupKeys} onChange={e=>setShowBackupKeys(e.target.checked)}/></label>
           </div>
+          <VendorUsageOptions usage={active.usage} onChange={usage=>{if(usage!==(active.usage??'chat'))patch(active.id,x=>({...x,usage}))}}/>
           {showBackupKeys&&<div className="vendor-inline-keys">
             {backupKeys.length===0?<p className="vendor-inline-empty">还没有备用 Key。</p>:backupKeys.map((k,index)=><div className="vendor-key-manager-row" key={k.id}>
               <div className="vendor-key-manager-row-head">

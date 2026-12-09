@@ -2,6 +2,7 @@ import type { ModelSpec } from './modelSpecs.d.mts'
 
 export type VendorKey = { id: string; label: string; value: string; role: 'primary' | 'backup' }
 export type VendorModel = { id: string; name: string; selected: boolean; source?: string; hidden?: boolean; pausedSelection?: boolean }
+export type VendorUsage = 'function' | 'chat'
 export type Vendor = {
   id: string
   name: string
@@ -10,6 +11,7 @@ export type Vendor = {
   modelsPath?: string
   builtin: boolean
   enabled?: boolean
+  usage?: VendorUsage
   hidden?: boolean
   group?: string
   avatar?: string
@@ -41,6 +43,7 @@ export declare function normalizeApiPath(raw?: string): string
 export declare function chatRequestUrl(vendor: Partial<Vendor> | null | undefined): string
 export declare function modelListUrl(vendor: Partial<Vendor> | null | undefined): string
 export declare function groupModels(ids: unknown): { id: string; label: string; models: string[] }[]
+export declare function vendorAllowsChat(vendor: Partial<Vendor> | null | undefined): boolean
 export declare function normalizeVendors(raw: unknown): Vendor[]
 export declare function vendorModelProfileId(vendorId: string, modelId: string): string
 export declare function syncVendorProfiles(vendors: unknown, profiles: unknown): {
