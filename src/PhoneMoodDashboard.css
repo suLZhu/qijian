@@ -67,3 +67,6 @@
 .phone-mood-timeline li{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:var(--space-2);padding-block:var(--space-1)}
 .phone-mood-timeline time{color:var(--text-secondary);font-size:var(--type-caption);font-variant-numeric:tabular-nums}
 .phone-mood-dream{margin-block-start:var(--space-2)}
+
+.phone-mood-phrase-settings{flex-basis:100%;display:grid;gap:var(--space-1-half)}
+.phone-mood-phrase-settings .soft-select{justify-self:start}

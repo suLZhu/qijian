@@ -3,7 +3,9 @@ import {configurePulse,PULSE_CAPS,PULSE_EVENT,PULSE_THRESHOLD,pulseRemaining,rea
 import {EMOTION_UPDATED,readLatestEmotion,readRecentTurnEmotions,type RecentTurnEmotion} from './emotionStore.mjs'
 import {EMOTION_TAGS,type EmotionState,type EmotionTag} from './emotionState.mjs'
 import {readLatestDreamNote,type DreamNote} from './dreamStore.mjs'
-import {readPulseThreads} from './pulseSurfaces.mjs'
+import {configureHomePhraseDeck,PULSE_SURFACE_EVENT,readPulseSurface,readPulseThreads} from './pulseSurfaces.mjs'
+import {HOME_PHRASE_REFRESH_DAYS,normalizeHomePhrases,type HomePhraseDeck} from './homePhrases.mjs'
+import {SoftSelect} from './SoftSelect'
 import {loadChatInjection} from './chatInjectionPrefs.mjs'
 import {fetchMemoryRecordsWithin} from './memoryPages.mjs'
 import {IconActivity,IconChevronDown,IconMoon} from './icons'
@@ -38,6 +40,18 @@ function usePulse(person:string){
 export function MoodPulseControls({person}:{person:string}){
   const pulse=usePulse(person)
   const [error,setError]=useState('')
+  const [phraseDeck,setPhraseDeck]=useState(()=>normalizeHomePhrases(readPulseSurface(person).phrases))
+  useEffect(()=>{
+    const refresh=()=>setPhraseDeck(normalizeHomePhrases(readPulseSurface(person).phrases))
+    const change=(event:Event)=>{if((event as CustomEvent).detail===person)refresh()}
+    refresh()
+    window.addEventListener(PULSE_SURFACE_EVENT,change)
+    window.addEventListener('storage',refresh)
+    return()=>{window.removeEventListener(PULSE_SURFACE_EVENT,change);window.removeEventListener('storage',refresh)}
+  },[person])
+  function setPhraseSettings(settings:Partial<Pick<HomePhraseDeck,'enabled'|'refreshDays'>>){
+    setError(configureHomePhraseDeck(person,settings)?'':'未能保存主页短语设置，请重试。')
+  }
   function configure(patch:{enabled?:boolean;allowMessages?:boolean;allowCalls?:boolean}){
     try{
       const stored=configurePulse(person,patch)
@@ -48,7 +62,14 @@ export function MoodPulseControls({person}:{person:string}){
     <label><input type="checkbox" checked={pulse.enabled} onChange={e=>configure({enabled:e.target.checked})}/>自主生活</label>
     <label><input type="checkbox" checked={pulse.allowMessages} onChange={e=>configure({allowMessages:e.target.checked})}/>允许主动发消息</label>
     <label><input type="checkbox" checked={pulse.allowCalls} onChange={e=>configure({allowCalls:e.target.checked})}/>允许应用内模拟来电</label>
-    <p>仅巡检不消耗 Token。达到触发线且有动作额度时，才可能调用模型。</p>
+    <p>情绪巡检本身不消耗 Token；达到触发线且有动作额度时，才可能调用模型。</p>
+    <label><input type="checkbox" checked={phraseDeck.enabled} onChange={e=>setPhraseSettings({enabled:e.target.checked})}/>自动更新主页短语</label>
+    {phraseDeck.enabled&&<div className="phone-mood-phrase-settings">
+      <SoftSelect ariaLabel="主页短语换批间隔" value={String(phraseDeck.refreshDays)}
+        options={HOME_PHRASE_REFRESH_DAYS.map(days=>({value:String(days),label:'每 '+days+' 天换一批'}))}
+        onChange={days=>setPhraseSettings({refreshDays:Number(days)})}/>
+      <p>每批 6–12 条，每两小时本地换一句，不消耗 Token。生成新一批时使用当前助手模型。</p>
+    </div>}
     {error&&<p role="alert">{error}</p>}
   </div>
 }

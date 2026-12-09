@@ -7,6 +7,7 @@ import {chooseDialog} from './uiDialog'
 import {useDialogLayer} from './useDialogLayer'
 import {WindowScene} from './WindowScene'
 import {PULSE_SURFACE_EVENT,readPulseSurface} from './pulseSurfaces.mjs'
+import {currentHomePhrase} from './homePhrases.mjs'
 import {stampAssignments,stampDay,stampKey,WINDOW_STAMP_KEY} from './windowStamps.mjs'
 import {WindowStampArt,stampDateCorners} from './WindowStampArt'
 import './WindowHome.css'
@@ -123,8 +124,9 @@ export function WindowHome({windows,main,date,onPin,onChat,onProfile,onCreate,on
       {ordered.map((item,index)=>{
         const primary=index===0
         const flowers=item.id!==windows[0]?.id
-        const pulse=readPulseSurface(item.id).status
-        const quote=pulse?.thought||(!flowers?moment.quote:'门外风起，\n花枝还留着晚光。')
+        const surface=readPulseSurface(item.id)
+        const pulse=surface.status
+        const quote=currentHomePhrase(surface.phrases,item.id,date.getTime())||pulse?.thought||(!flowers?moment.quote:'门外风起，\n花枝还留着晚光。')
         return <article key={item.id} className={'qj-home-person'+(primary?' is-main':'')} data-window-ambience={pulse?.label?'authored':undefined}>
           <div className="qj-window-card">
             <div className="qj-window-pane">

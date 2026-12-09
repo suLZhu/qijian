@@ -1,3 +1,5 @@
+import {HOME_PHRASE_RETRY_MS,nextHomePhraseRefresh,normalizeHomePhrases,parseHomePhrases} from './homePhrases.mjs'
+
 // The assistant's authored life stays separate from companionship memory.
 export const PULSE_SURFACE_EVENT='qijian:pulse-surface'
 export const PULSE_POSTS='ai-home.companionCircle.v1'
@@ -19,12 +21,17 @@ export function pulseSurfacesForRestore(raw){
   const action=row=>compatible(row)&&text(row.id,180)&&text(row.at,40)&&Number.isFinite(Date.parse(row.at))
   return Object.fromEntries(Object.entries(rows).map(([owner,row])=>{
     if(!text(owner,180)||!compatible(row))throw Error('自主生活主页状态备份格式无效')
-    const {status=null,game=null,lastLockAt=0}=row
+    const {status=null,game=null,lastLockAt=0,phrases}=row
     if(status!==null&&(!action(status)||!text(status.label,26)||!text(status.thought,70))||
       game!==null&&(!action(game)||!text(game.text,160))||!Number.isFinite(lastLockAt)||lastLockAt<0)
       throw Error('自主生活主页状态备份格式无效')
+    const deck=phrases===undefined?undefined:normalizeHomePhrases(phrases)
+    if(deck&&(!compatible(phrases)||typeof phrases.enabled!=='boolean'||deck.refreshDays!==phrases.refreshDays||
+      !Array.isArray(phrases.phrases)||deck.phrases.length!==phrases.phrases.length||
+      deck.authoredAt!==phrases.authoredAt||deck.retryAt!==phrases.retryAt))
+      throw Error('主页短语备份格式无效')
     return [owner,{status:status&&{id:status.id,at:status.at,label:status.label,thought:status.thought},
-      game:game&&{id:game.id,at:game.at,text:game.text},lastLockAt}]
+      game:game&&{id:game.id,at:game.at,text:game.text},lastLockAt,...(deck?{phrases:deck}:{})}]
   }))
 }
 export function notifyPulseSurfaceChanged(assistantId){
@@ -74,4 +81,29 @@ export function publishPulseSurface(assistantId,action,turnId,now=Date.now(),sto
   if(key==='status'?(!value.label||!value.thought):!value.text)return false
   const rows=decoded(storage,SURFACES,{})
   return write(storage,SURFACES,{...(compatible(rows)?rows:{}),[assistantId]:{...current,[key]:value}},assistantId)
+}
+
+function writeHomePhraseDeck(assistantId,deck,storage){
+  if(typeof assistantId!=='string'||!assistantId)return false
+  const rows=decoded(storage,SURFACES,{})
+  return write(storage,SURFACES,{...(compatible(rows)?rows:{}),
+    [assistantId]:{...readPulseSurface(assistantId,storage),phrases:deck}},assistantId)
+}
+export function configureHomePhraseDeck(assistantId,settings,storage=globalThis.localStorage){
+  const current=normalizeHomePhrases(readPulseSurface(assistantId,storage).phrases)
+  // Switching off invalidates the current attempt without erasing the last good batch.
+  return writeHomePhraseDeck(assistantId,normalizeHomePhrases({...current,...settings,
+    ...(settings.enabled===false?{retryAt:0}:{})}),storage)
+}
+export function claimHomePhraseRefresh(assistantId,now=Date.now(),storage=globalThis.localStorage){
+  const current=normalizeHomePhrases(readPulseSurface(assistantId,storage).phrases)
+  if(nextHomePhraseRefresh(current)>now)return 0
+  const retryAt=now+HOME_PHRASE_RETRY_MS
+  return writeHomePhraseDeck(assistantId,{...current,retryAt},storage)?retryAt:0
+}
+export function finishHomePhraseRefresh(assistantId,claim,result,now=Date.now(),storage=globalThis.localStorage){
+  const current=normalizeHomePhrases(readPulseSurface(assistantId,storage).phrases)
+  if(!claim||!current.enabled||current.retryAt!==claim||now>=claim)return false
+  const phrases=parseHomePhrases(result)
+  return phrases.length>0&&writeHomePhraseDeck(assistantId,{...current,phrases,authoredAt:now,retryAt:0},storage)
 }

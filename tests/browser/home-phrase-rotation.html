@@ -1,0 +1,62 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {openSettings} from './openSettings.js'
+import {notifyPulseSurfaceChanged,publishPulseSurface,PULSE_SURFACE_STORAGE_KEY,readPulseSurface} from '/src/pulseSurfaces.mjs'
+const a='assistant-yanweixi',b='assistant-yanshuo',source=location.origin+'/phrase-fixture/v1'
+const q=s=>document.querySelector(s), root=createRoot(q('#app')), original=window.fetch
+const phrases=['午后光软。','窗台有一点亮。','铃声之后听风。','灯影静静靠墙。','找一张新信纸。','薄云走得轻。']
+const requests=[]
+const check=(ok,label)=>{if(!ok)throw Error(label)}
+const until=async(find,label)=>{for(let i=0;i<180;i++){const value=find();if(value)return value;await new Promise(r=>setTimeout(r,35))}throw Error(label)}
+const hit=async(selector,label)=>(await until(()=>[...document.querySelectorAll(selector)].find(e=>e.textContent.trim()===label),'缺少 '+label)).click()
+try{
+ const vendor={id:'phrase-test',name:'模拟渠道',endpoint:source,keys:[{id:'test',value:'not-real'}],models:[{id:'p',selected:true}]}
+ for(const [k,v] of Object.entries({vendors:[vendor],modelProfiles:[{id:'phrase-test',vendorId:vendor.id,name:'模拟模型',model:'p',endpoint:source}],defaultModel:'phrase-test'}))
+   localStorage.setItem('ai-home.'+k,JSON.stringify(v))
+ publishPulseSurface(a,{type:'status',label:'靠窗听风',thought:'原来在这里。'},'test-status')
+ window.fetch=async(url,init)=>{
+   if(!String(url).startsWith(source+'/'))return original(url,init)
+   const data=JSON.parse(init.body)
+   if(!data.messages[0].content.startsWith('为栖间主页窗边写'))return Response.json({choices:[{message:{content:'{}'}}]})
+   requests.push(data)
+   return Response.json({choices:[{message:{content:JSON.stringify({phrases:requests.length===1?phrases:['不完整，不应覆盖']})}}]})
+ }
+ root.render(React.createElement(App))
+ await until(()=>q('.qj-home')?.textContent.includes('原来在这里。'),'缺少现有状态短语')
+ await openSettings()
+ await hit('.qj-row span','工作流')
+ await hit('.qj-settings-tabs [role=tab]','自主生活')
+ await hit('.qj-autonomy-reserved-action','查看已有设置')
+ const toggle=await until(()=>[...document.querySelectorAll('label')].find(el=>el.textContent.trim()==='自动更新主页短语')?.querySelector('input'),'入口缺少主页短语开关')
+ check(!toggle.checked&&requests.length===0,'未授权已消耗模型')
+ toggle.click()
+ const saved=await until(()=>{const deck=readPulseSurface(a).phrases;return deck?.phrases.length===6&&deck},'首次启用没有生成当前助手短语')
+ check(saved.refreshDays===7&&requests.length===1,'默认换批不是七天，或重复调用')
+ check(readPulseSurface(b).phrases===undefined,'另一位助手错误获得短语')
+ const select=q('[aria-label="主页短语换批间隔"]')
+ select.click();await hit('[role=option] span','每 3 天换一批')
+ await until(()=>readPulseSurface(a).phrases?.refreshDays===3,'换批设置未保存')
+ q('.qj-topbar button[aria-label="返回"]').click()
+ await until(()=>q('.qj-row-group'),'无法从工作流返回设置')
+ q('.qj-topbar button[aria-label="返回"]').click()
+ const home=await until(()=>q('.qj-home'),'无法返回主页')
+ const quotes=()=>[...home.querySelectorAll('.qj-home-person-info')].map(el=>el.textContent.trim())
+ await until(()=>phrases.includes(quotes()[0]),'短语没有落到胶囊下方')
+ check(!phrases.includes(quotes()[1])&&home.querySelector('.qj-window-state').textContent.includes('靠窗听风'),'置换了另一位助手或状态胶囊')
+ const rows=JSON.parse(localStorage.getItem(PULSE_SURFACE_STORAGE_KEY))
+ rows[a].phrases.authoredAt-=3*86_400_000
+ localStorage.setItem(PULSE_SURFACE_STORAGE_KEY,JSON.stringify(rows))
+ notifyPulseSurfaceChanged(a)
+ await until(()=>requests.length===2&&readPulseSurface(a).phrases?.retryAt>0,'到期没有更新一批')
+ check(readPulseSurface(a).phrases.phrases.join('|')===phrases.join('|'),'无效结果覆盖了上一批')
+ for(let i=0;i<3;i++)notifyPulseSurfaceChanged(a)
+ await new Promise(r=>setTimeout(r,350))
+ check(requests.length===2,'无效结果立即重复请求')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount();window.fetch=original}
+</script></body></html>
