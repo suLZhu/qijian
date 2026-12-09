@@ -1,0 +1,109 @@
+import { readFile } from 'node:fs/promises'
+import { pathToFileURL } from 'node:url'
+import { PACK_ICON_KEYS, packCssVars, packFromZip, parseThemePack } from '../src/themePack.mjs'
+import { SHARED_ICON_ALIASES, isEmbeddedIcon } from '../src/themeIconAssets.mjs'
+import { isZip, readZip } from '../src/zip.mjs'
+
+const UI_ICON_KEYS = Object.keys(JSON.parse(await readFile(new URL('./ui-icon-map.json',import.meta.url),'utf8')))
+const isOnline = src => /^https?:/i.test(src ?? '')
+const assetPath = src => /[\/\\]|\.(?:png|webp|jpe?g|gif|svg)$/i.test(src)
+const color = (css, key) => !!css['--' + key]
+const defaultChecks = [
+  ['page-backgrounds', '页面专用底图', '主页、第二屏、朋友圈、设置一／二级、小手机内页、回廊与弹窗尚无逐页插槽；共用背景与压纹不等于全覆盖。'],
+  ['home-art', '双窗原画与窗件', '双窗插画、窗框／窗台材质和快捷小花仍需要可替换入口。'],
+  ['home-stamps', '六款邮票画', '主题可改邮票颜色，但不能换六款画；会话与日期应保持不变。'],
+  ['bubble-stitch', '聊天气泡缝线', '现有样式名和双侧底色不等于主题缝线；单聊、群聊及语音气泡需统一入口。'],
+  ['font-roles', '分角色字体', '现有主题包只载入单份字体，标题、夜梦封面和聊天长图仍需各自接管及中文回退。'],
+  ['native-art', '原生来电与锁屏', '当前原生桥仅同步颜色、遮罩与压纹开关，不传入主题画、图标或字体。'],
+]
+export const ACCEPTANCE = [
+  '花笺 → 新主题 → 花笺 → 重启；核对主题设置和素材持久化。',
+  '双窗及全部邮票、第二屏与朋友圈、设置一级／二级、小手机及内页、记忆回廊与夜梦封面。',
+  '单聊和群聊：长文、图片、语音、输入工具、选模、弹窗；检查窄屏、字号、选中及禁用态。',
+  '中文常用与生僻字、数字和西文离线验证；独立助手外观继续优先，不影响头像、照片或用户自设封面。',
+  'Android 真机核对系统栏可读性、原生锁屏与来电；系统权限框不算可换肤范围。',
+]
+
+export async function inspectThemeCoverage(bytes) {
+  const zip = isZip(bytes)
+  const serialized = zip ? null : new TextDecoder().decode(bytes)
+  const pack = zip ? await packFromZip(bytes) : parseThemePack(serialized)
+  const archive=zip?await readZip(bytes):null
+  const names=[...(archive?.keys()||[])]
+  const jsonName=names.find(name=>/(^|\/)pack\.json$/i.test(name))||names.find(name=>/\.json$/i.test(name))
+  const base=jsonName?.slice(0,jsonName.lastIndexOf('/')+1)||''
+  const raw=JSON.parse(zip?new TextDecoder().decode(archive.get(jsonName)):serialized)
+  const css = packCssVars(pack)
+  const rows = []
+  const add = (id, name, status, detail) => rows.push({ id, name, status, detail })
+  const slot = (id, name, value, whenMissing) => add(id, name,
+    !value ? 'fallback' : isOnline(value) ? 'review' : 'covered',
+    !value ? whenMissing : isOnline(value) ? '使用联网素材；断网和解码待验。' : '已读取包内配置；实际显示仍需验收。')
+  const bg = pack.background?.image || css['--bg-image-page']?.replace(/^url\((['"]?)(.*?)\1\)$/, '$2')
+  slot('wallpaper','共享壁纸',bg==='none'?null:bg,'未提供共用壁纸，使用底色／内置背景。')
+  const texture=css['--relief-image']?.replace(/^url\((['"]?)(.*?)\1\)$/, '$2')
+  slot('relief','压纹与装饰',texture==='none'||css['--relief-opacity']==='0'?null:texture,'未提供可见装饰图，或已主动关闭。')
+  const tokens = [
+    ['palette','基础配色',['bg-page','bg-surface','bg-subtle','text-primary','text-secondary','accent-color','border-color','divider-color']],
+    ['home-palette','主页色板',['home-page-ground','home-letter-paper','home-window-border','home-ink','home-muted','home-dot-active']],
+    ['controls','通用控件',['qj-pill-bg','qj-action-bg','qj-panel-bg','qj-range-track-bg','qj-range-thumb-bg','qj-send-bg','qj-check-bg','qj-check-fg']],
+    ['bubble','两侧气泡颜色',['bubble-me-bg','bubble-ai-bg']],
+  ]
+  for (const [id,name,keys] of tokens) {
+    const missing=keys.filter(key=>!color(css,key))
+    add(id,name,missing.length?'fallback':'covered',missing.length?'沿用默认：'+missing.join('、'):'已配置样式变量。')
+  }
+  const missingIcons=[],textIcons=[],bitmapIcons=[],invalidIcons=[]
+  const supportedIcons=new Set(PACK_ICON_KEYS)
+  const registeredIcon=key=>{
+    if(!supportedIcons.has(key))return undefined
+    const authored=raw?.icons?.[key]
+    if(typeof authored==='string'&&!isEmbeddedIcon(authored)&&assetPath(authored)&&
+      (!zip||!(archive.has(base+authored)||archive.has(authored))||!isEmbeddedIcon(pack.icons?.[key]))){
+      if(!invalidIcons.includes(key))invalidIcons.push(key)
+      return undefined
+    }
+    return pack.icons?.[key]
+  }
+  for (const key of UI_ICON_KEYS) {
+    const icon=registeredIcon(key)||registeredIcon(SHARED_ICON_ALIASES[key])
+    const list=!icon?missingIcons:isEmbeddedIcon(icon)?bitmapIcons:textIcons
+    list.push(key)
+  }
+  add('icons','通用图标',missingIcons.length?'fallback':'covered',
+    `${UI_ICON_KEYS.length} 个入口：图片 ${bitmapIcons.length}，文字图形 ${textIcons.length}，默认兜底 ${missingIcons.length}。`)
+  if(invalidIcons.length)add('icon-assets','图标文件','review','读取不到或格式不受支持：'+invalidIcons.join('、'))
+  add('font','离线字体',pack.font?.src?'covered':'fallback',
+    pack.font?.src?'已读取字体文件；字形、授权、显示及重启待验。':
+      pack.font?.family?'只有字体名称，没有读取到字体文件；换设备可能回退。':'没有读取到字体文件，使用默认字体。')
+  for (const [id,name,detail] of defaultChecks) add(id,name,'engine',detail)
+  // The app stores normalized packs as JSON data URLs. Approximation only:
+  // other installed packs and app storage use the same quota.
+  const storedBytes = Buffer.byteLength(JSON.stringify(pack))
+  return {name:pack.name,format:zip?'zip':'json',fileBytes:bytes.length,storedBytes,rows,missingIcons,invalidIcons,acceptance:ACCEPTANCE}
+}
+
+const labels={covered:'包已提供',fallback:'沿用默认／缺素材',review:'需验证',engine:'需补引擎'}
+function output(report) {
+  return [
+    `${report.name}｜${report.format.toUpperCase()}｜解包保存约 ${Math.ceil(report.storedBytes/1024)} KB`,
+    ...report.rows.map(row=>`[${labels[row.status]}] ${row.name}：${row.detail}`),
+    ...(report.missingIcons.length?['缺主题图标：'+report.missingIcons.join('、')]:[]),
+    '验收（静态扫描不能替代）：', ...report.acceptance.map((item,i)=>`${i+1}. ${item}`)
+  ].join('\n')
+}
+
+if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
+  try {
+    const args=process.argv.slice(2)
+    const files=args.filter(arg=>!arg.startsWith('-'))
+    if(files.length!==1||args.some(arg=>arg.startsWith('-')&&arg!=='--json'&&arg!=='--strict')){
+      console.error('用法：npm run theme:check -- <主题包.zip 或 .json> [--json] [--strict]')
+      process.exitCode=1
+    }else{
+      const report=await inspectThemeCoverage(await readFile(files[0]))
+      console.log(args.includes('--json')?JSON.stringify(report,null,2):output(report))
+      if(args.includes('--strict')&&report.rows.some(row=>row.status!=='covered'))process.exitCode=2
+    }
+  }catch(err){console.error('主题巡检失败：'+err.message);process.exitCode=1}
+}
