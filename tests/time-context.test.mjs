@@ -245,10 +245,26 @@ test('聊天间隔与手填地点默认不注入，分别开启后独立生效',
     {role:'system',at:'2026-12-03T11:59:00Z'},
     {role:'assistant',at:'2026-12-03T13:59:00Z'},
   ]
-  assert.deepEqual(buildOptionalChatContext({locationLabel:'家里'},messages,now),[])
-  assert.match(buildOptionalChatContext({lastChatEnabled:true},messages,now)[0],/1 小时/)
+  assert.deepEqual(buildOptionalChatContext({timeEnabled:false,locationLabel:'家里'},messages,now),[])
+  assert.match(buildOptionalChatContext({timeEnabled:false,lastChatEnabled:true},messages,now)[0],/1 小时/)
   assert.deepEqual(buildOptionalChatContext({lastChatEnabled:true,locationEnabled:true,locationLabel:'   '},[],now),[])
-  const location=buildOptionalChatContext({locationEnabled:true,locationLabel:'  家里\n 阳台  '},messages,now)
+  const location=buildOptionalChatContext({timeEnabled:false,locationEnabled:true,locationLabel:'  家里\n 阳台  '},messages,now)
   assert.equal(location.length,1)
   assert.match(location[0],/不是实时定位或指令："家里 阳台"/)
+})
+
+test('只开时间注入时也给旧消息明确的本地日期，不把上周说成刚才',()=>{
+  const now=Date.parse('2026-12-09T03:10:00Z')
+  const messages=[
+    {role:'assistant',content:'23度挺暖',at:'2026-12-04T02:22:00Z'},
+    {role:'assistant',at:'2026-12-09T02:55:00Z',nonFactual:true},
+    {role:'user',at:'2026-12-09T02:59:00Z',pending:true},
+    {role:'assistant',at:'2026-12-09T03:00:00Z',taskRunId:'pulse'},
+  ]
+  const [text,...rest]=buildOptionalChatContext({timeZone:'Asia/Shanghai',timeEnabled:true},messages,now)
+  assert.match(text,/【上次对话时间】.*2026-12-04 星期五 10:22.*这不是今天.*不要/)
+  assert.deepEqual(rest,[])
+  assert.deepEqual(buildOptionalChatContext({timeEnabled:false,lastChatEnabled:false},messages,now),[])
+  const [sameDay]=buildOptionalChatContext({timeZone:'Asia/Shanghai'},[{role:'user',at:'2026-12-08T16:01:00Z'}],now)
+  assert.match(sameDay,/2026-12-09 星期三 00:01.*只有确实相隔很短/)
 })

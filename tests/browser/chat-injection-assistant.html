@@ -35,7 +35,7 @@ try{
  }}})
  document.documentElement.style.setProperty('--native-safe-bottom','28px')
  if(location.search.includes('large=1'))document.documentElement.style.setProperty('--font-scale','1.25','important')
- const at=new Date(Date.now()-133*60000).toISOString()
+ const at='2026-12-04T01:22:00.000Z'
  const seed={
    assistants:[{id:a,name:'验收甲',createdAt:at},{id:b,name:'验收乙',createdAt:at}],
    conversations:Object.fromEntries([a,b].map(id=>[id,[{id:id+'-chat',title:'原对话',updatedAt:at,messages:[{id:id+'-old',at,role:'user',content:'上一轮消息'}]}]])),
@@ -122,10 +122,10 @@ try{
  }
  await click(()=>q('.qj-bottom button[data-destination="home"]'),'不能回主页')
  await send('验收甲',1)
- check(/【当前时间上下文】.*Asia\/Tokyo/.test(requests[0])&&requests[0].includes('【天气实况')&&requests[0].includes('东京')&&requests[0].includes('甲专用地点')&&requests[0].includes('东京验证地址甲')&&!/35\.614|139\.735/.test(requests[0])&&requests[0].includes('【聊天间隔】')&&!requests[0].includes('乙专用地点'),'甲请求漏注入或内容串台')
+ check(/【当前时间上下文】.*Asia\/Tokyo/.test(requests[0])&&requests[0].includes('【天气实况')&&requests[0].includes('东京')&&requests[0].includes('甲专用地点')&&requests[0].includes('东京验证地址甲')&&!/35\.614|139\.735/.test(requests[0])&&requests[0].includes('【聊天间隔】')&&/【上次对话时间】.*2026-12-04 星期五 10:22/.test(requests[0])&&!requests[0].includes('乙专用地点'),'甲请求漏注入或内容串台')
  check(handleBack(),'无法从聊天返回');await until(()=>q('.qj-home'),'无法返回主页')
  await send('验收乙',2)
- check(!/【当前时间上下文】|【天气实况|【聊天间隔】|甲专用地点/.test(requests[1])&&requests[1].includes('乙专用地点')&&!requests[1].includes('乙未授权地址')&&cities.join()==='东京','乙的关闭项被注入，或调用了甲的天气')
+ check(!/【当前时间上下文】|【天气实况|【聊天间隔】|【上次对话时间】|甲专用地点/.test(requests[1])&&requests[1].includes('乙专用地点')&&!requests[1].includes('乙未授权地址')&&cities.join()==='东京','乙的关闭项被注入，或调用了甲的天气')
  check(handleBack(),'无法从乙聊天返回');await until(()=>q('.qj-home'),'无法返回主页')
  await openSettings();await open()
  if(capsule().textContent.includes('验收乙'))capsule().click()
