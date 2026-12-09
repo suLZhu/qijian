@@ -1,0 +1,60 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import Layout from '/src/AppLayout.tsx'
+import {handleBack} from '/src/backStack.mjs'
+import {setThemeIcons} from '/src/themeIconStore.mjs'
+import '/src/index.css'
+const q=s=>document.querySelector(s)
+const wait=(ms=25)=>new Promise(r=>setTimeout(r,ms))
+async function until(fn){for(let i=0;i<140;i++){const v=fn();if(v)return v;await wait()}throw Error(String(fn))}
+const test=(ok,hint)=>{if(!ok)throw Error(hint)}
+const click=async selector=>(await until(()=>q(selector))).click()
+try{
+ document.documentElement.style.setProperty('--app-safe-top','30px')
+ const root=createRoot(q('#app'))
+ const opts={appearanceStyle:{'--home-page-ground':'#d6e1d8','--home-ink':'#334843'}}
+ root.render(React.createElement(Layout,opts))
+ const trigger=await until(()=>q('.qj-shade-trigger'))
+ const pane=await until(()=>q('.qj-window-scene'))
+ test(trigger.getBoundingClientRect().top>=30,'快捷栏触发区未避开系统状态栏')
+ test(!q('.qj-home-topbar time, .qj-home-topbar h1')&&document.querySelectorAll('.qj-nav-dot').length===3,'主页残留日期标题或设置分页')
+ const swipe=(button,dy)=>{
+   const common={pointerId:2,pointerType:'touch',isPrimary:true,button:0,clientX:90,bubbles:true}
+   button.setPointerCapture=()=>{}
+   button.dispatchEvent(new PointerEvent('pointerdown',{...common,clientY:55}))
+   button.dispatchEvent(new PointerEvent('pointerup',{...common,clientY:55+dy}))
+ }
+ swipe(trigger,36)
+ const sheet=await until(()=>q('.qj-home-shade'))
+ await wait(260)
+ test(sheet.getBoundingClientRect().height<=q('.qj-preview').getBoundingClientRect().height*.505,'状态栏超过半屏')
+ test(getComputedStyle(sheet).backgroundColor===getComputedStyle(q('.qj-preview-home')).backgroundColor,'状态栏和主页纸底不同')
+ test(sheet.querySelector('.qj-wordmark')?.getAttribute('aria-label')==='栖间','手写字标丢失')
+ test([...sheet.querySelectorAll('.qj-shade-actions button')].map(b=>b.getAttribute('aria-label')).join(',')==='小手机,负一屏,设置','快捷图标不全')
+ test(!sheet.textContent.trim()&&q('.qj-window-scene')===pane,'出现图标说明文字或重新挂载主页')
+ test(sheet.querySelector('[data-icon=gear]'),'设置没有默认齿轮')
+ setThemeIcons({settings:'⌘'})
+ await until(()=>sheet.querySelector('[aria-label=设置] .ui-icon-text')?.textContent==='⌘')
+ setThemeIcons({})
+ await until(()=>sheet.querySelector('[data-icon=gear]'))
+ swipe(q('.qj-shade-close'),-36)
+ await until(()=>!q('#qj-home-shade'))
+ test(document.activeElement===trigger,'收起后未归还焦点')
+ await click('.qj-shade-trigger');await click('.qj-shade-overlay')
+ await until(()=>!q('#qj-home-shade'))
+ await click('.qj-shade-trigger');await until(()=>q('#qj-home-shade'))
+ test(handleBack(),'系统返回未被快捷栏接住')
+ await until(()=>!q('#qj-home-shade'))
+ for(const [name,entry] of [['小手机','.phone-launcher'],['负一屏','[data-paper-screen="circle"]'],['设置','[aria-label="设置目录"]']]){
+   await click('.qj-shade-trigger');await click('.qj-shade-actions [aria-label="'+name+'"]')
+   await until(()=>q(entry))
+   test(!q('#qj-home-shade'),'切换后遮罩未收起')
+   test(handleBack(),'快捷页不能返回主页')
+   await until(()=>q('.qj-shade-trigger'))
+ }
+ q('#result').textContent='PASS'
+ root.unmount()
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+</script>

@@ -1,5 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -40,7 +42,7 @@ try{
  if(JSON.parse(localStorage.getItem('ai-home.local.tasks')||'[]').length)throw Error('聊天仍把新工作流写入旧任务库')
  await until(()=>!q('[aria-label="停止生成"]'),'对话未完成')
  if(!handleBack())throw Error('未回主页')
- ;(await until(()=>q('.qj-bottom button:last-child'),'没有设置入口')).click()
+ await openSettings()
  ;(await until(()=>exact('.qj-row span','工作流'),'没有工作流入口')).click()
  await until(()=>q('.workflow-list')?.textContent.includes('每日整理项目备忘'),'在工作流页面看不到助手创建的工作流')
  q('#result').textContent='PASS'

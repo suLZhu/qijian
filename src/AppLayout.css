@@ -41,7 +41,7 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 .qj-row>span:not([aria-hidden]){grid-column:2;font-weight:600;font-size:var(--type-item);overflow-wrap:anywhere}
 .qj-row i{grid-column:3;display:grid;place-items:center;color:var(--text-secondary);font-style:normal}
 .qj-row:active{background:var(--bg-subtle)}
-/* One floating nav geometry for all four root surfaces. The scroll viewport
+/* One floating nav geometry for all three root surfaces. The scroll viewport
    keeps its final row reachable even though the dots sit above the page. */
 .qj-preview[data-main-nav]{
   --qj-nav-target:calc(var(--space-6) + var(--space-2));

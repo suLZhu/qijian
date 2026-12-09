@@ -1,4 +1,6 @@
 <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -33,7 +35,7 @@ try{
   genDebug('memory_procedure',{text:'记忆召回设定有一条潜规则'})
   genDebug('dream_job',{text:'记忆召回设定与夜梦'})
   root.render(React.createElement(App))
-  ;(await until(()=>q('[aria-label="主要导航"]')?.lastElementChild,'未启动栖间')).click()
+  await openSettings()
   ;(await until(()=>match('.qj-row span','备份、诊断、说明'),'找不到诊断与维护设置')).click()
   ;(await until(()=>match('[role=tab]','问题诊断'),'找不到问题诊断标签')).click()
   const panel=await until(()=>q('.request-diagnostics'),'没有显示请求诊断')

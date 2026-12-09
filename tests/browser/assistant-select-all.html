@@ -1,4 +1,6 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
+
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
@@ -8,7 +10,7 @@ const people=['a','b'],names={a:'晏未晞',b:'言朔'},models={a:'model-yan',b:
 function Demo(){return React.createElement(AppLayout,{assistants:people.map(id=>({id,name:names[id]})),person:'a',renderSettings:(tab,person)=>tab==='Token 金额'?React.createElement(UsageStats,{person,conversations:{},models}):React.createElement('div',{'data-person':person},tab)})}
 try{
  const root=createRoot(q('#app'));root.render(React.createElement(Demo));await wait(200)
- q('[aria-label="主要导航"] button:last-child').click();await wait(80)
+ await openSettings();await wait(80)
  for(const [section,tab] of [['模型功能','听觉'],['世界书与 MCP','SKILL'],['外观','助手主题'],['记忆管理','记忆管理'],['备份、诊断、说明','工具看板'],['AI 用量','Token 金额']]){
   find('.qj-row span',section).click();await wait(120)
   const tabButton=find('.qj-settings-tabs button',tab)

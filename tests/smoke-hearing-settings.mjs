@@ -65,8 +65,11 @@ try{
     await page.click('.qj-topbar [aria-label="切换助手"]')
     await page.waitForFunction(expected=>document.querySelector('.hearing-settings input[placeholder=whisper-1]')?.value===expected,{},expected)
   }
-  await page.waitForSelector('[aria-label="主要导航"] button:last-child',{visible:true})
-  await page.click('[aria-label="主要导航"] button:last-child')
+  await page.waitForSelector('.qj-shade-trigger',{visible:true})
+  await page.waitForSelector('.qj-launch-splash',{hidden:true})
+  await page.click('.qj-shade-trigger')
+  await page.waitForFunction(()=>{const shade=document.querySelector('.qj-home-shade');return shade&&shade.getBoundingClientRect().top>=0})
+  await page.click('.qj-shade-actions [aria-label="设置"]')
   await clickText('.qj-row span','模型功能')
   await clickText('.qj-settings-tabs button','听觉')
   await page.waitForSelector(setting)

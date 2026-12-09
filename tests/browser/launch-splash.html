@@ -1,0 +1,42 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import '/src/index.css'
+const q=s=>document.querySelector(s)
+const sleep=(ms=20)=>new Promise(resolve=>setTimeout(resolve,ms))
+const until=async(fn,hint)=>{for(let i=0;i<180;i++){const got=fn();if(got)return got;await sleep()}throw Error(hint)}
+const test=(ok,hint)=>{if(!ok)throw Error(hint)}
+const mode=new URL(location.href).searchParams.get('theme')
+try{
+ const root=createRoot(q('#app'))
+ const match=window.matchMedia
+ if(mode==='reduced')window.matchMedia=query=>query.includes('prefers-reduced-motion')
+   ? {matches:true,addEventListener(){},removeEventListener(){}} : match.call(window,query)
+ if(mode==='decode-error')HTMLMediaElement.prototype.play=function(){return Promise.reject(new Error('codec unavailable'))}
+ root.render(React.createElement(App))
+ await until(()=>q('.qj-home'),'实际主页未启动')
+ if(mode==='reduced'||mode==='decode-error'){
+   await until(()=>!q('.qj-launch-splash'),'无动画偏好或解码失败仍阻挡主页')
+ }else{
+   const splash=await until(()=>q('.qj-launch-splash'),'实际冷启动未挂载片段')
+   const video=splash.querySelector('video')
+   test(video.muted&&video.playsInline,'动画应无声行内播放')
+   if(mode==='skip')splash.click()
+   else{
+     await until(()=>video.currentTime>.12,'浏览器未播放原始片段')
+     test(video.duration>=1&&video.duration<3,'开屏视频时长超出限制')
+     await until(()=>splash.dataset.phase==='paper','播放后未渐变到主题底色')
+   }
+   await until(()=>!q('.qj-launch-splash'),'开屏未结束')
+ }
+ q('[data-destination=phone]').click()
+ await until(()=>q('.phone-launcher'),'动画阻碍页面切换')
+ q('[data-destination=home]').click()
+ await until(()=>q('.qj-home'),'未回主页')
+ test(!q('.qj-launch-splash'),'回到主页重复播放开屏')
+ q('#result').textContent='PASS'
+ root.unmount()
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+</script>

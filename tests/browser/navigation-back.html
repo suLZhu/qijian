@@ -1,10 +1,12 @@
 <!doctype html><html><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
+
 import React from 'react';import {createRoot} from 'react-dom/client';import AppLayout from '/src/AppLayout.tsx';import {handleBack} from '/src/backStack.mjs';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));const pick=(s)=>document.querySelector(s);
 try{
  const root=createRoot(pick('#app'));root.render(React.createElement(AppLayout,{assistants:[{id:'assistant-yanweixi',name:'小晏'}],conversations:{},activeIds:{}}));await delay(300);
  pick('.qj-home-chat-entry').click();await delay(100);if(!pick('.qj-chat-topbar [aria-label="返回"]')||pick('.qj-drawer-layer,[aria-label="打开侧边栏"]'))throw Error('chat drawer survived');
- if(!handleBack())throw Error('chat back not consumed');await delay(100);pick('[aria-label="主要导航"] button:last-child').click();await delay(100);
+ if(!handleBack())throw Error('chat back not consumed');await delay(100);await openSettings();await delay(100);
  const settings=[...document.querySelectorAll('.qj-row')].find(e=>e.textContent.includes('外观'));if(!settings)throw Error('settings not visible');settings.click();await delay(100);
  if(!handleBack())throw Error('settings back not consumed');await delay(100);if(![...document.querySelectorAll('.qj-row')].some(e=>e.textContent.includes('外观')))throw Error('did not return to settings');
  pick('#result').textContent='PASS';root.unmount();

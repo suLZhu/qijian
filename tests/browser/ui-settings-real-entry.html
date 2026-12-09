@@ -1,4 +1,6 @@
 <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="app"></div><pre id="result" style="white-space:pre-wrap;overflow-wrap:anywhere">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css';import React from 'react';import {createRoot} from 'react-dom/client';import App from '/src/App.tsx';
 const wait=ms=>new Promise(r=>setTimeout(r,ms)),q=s=>document.querySelector(s), find=(s,t)=>[...document.querySelectorAll(s)].find(x=>x.textContent.trim()===t);
 const eventually=async (read,label)=>{
@@ -27,7 +29,7 @@ try {
  assertTabs(q('.ap-tabs'),'用户设置');
  if(userTab.getAttribute('aria-selected')!=='true')throw Error('用户设置标签未切换');
  q('.qj-topbar [aria-label=返回]').click();await wait(120);
- q('[aria-label="主要导航"]').lastElementChild.click();await wait(200);
+ await openSettings();await wait(200);
  const paper=q('.qj-preview[data-settings-surface="index"]')
  const rows=[...paper.querySelectorAll('.qj-row')]
  if(rows.length!==10||paper.querySelectorAll('nav.qj-row-group').length!==1||!!paper.querySelector('.qj-row-group :is(h1,h2,h3,h4)')||rows.some(row=>row.parentElement!==paper.querySelector('nav.qj-row-group'))||rows.some(row=>!row.querySelector('.qj-settings-row-icon')||row.querySelector('small')||row.getBoundingClientRect().height<40))throw Error('设置目录入口、隐藏说明、图标或点击热区不正确')

@@ -1,5 +1,7 @@
 <!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre>
 <script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import React, {useState} from 'react'
 import {createRoot} from 'react-dom/client'
@@ -26,9 +28,8 @@ try{
  }))
  ;(await until(()=>q('.qj-home-chat-entry'),'主页没有会话入口')).click()
  ;(await until(()=>q('.qj-chat-topbar [aria-label="返回"]'),'聊天没有返回入口')).click()
- const settingsButton=await until(()=>q('.qj-bottom [data-destination=settings]'),'主页没有设置入口')
- assert(parseFloat(getComputedStyle(settingsButton.closest('nav')).paddingBottom)>=22,'主页导航没有留出底部安全区')
- settingsButton.click()
+ assert(parseFloat(getComputedStyle(await until(()=>q('.qj-bottom'),'首页导航未返回')).paddingBottom)>=22,'主页导航没有留出底部安全区')
+ await openSettings()
  await until(()=>q('.qj-row-group'),'设置未打开')
  assert(!q('.qj-topbar [aria-label="切换助手"]')&&!q('.qj-workflow-actions'),'设置首页不应显示助手开关')
  const row=byText('.qj-row-group .qj-row span','工作流')

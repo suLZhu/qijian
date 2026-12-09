@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -24,7 +26,7 @@ try {
   root.render(React.createElement(App))
   const nav=await until(()=>q('.qj-bottom'))
   const top=q('.qj-topbar')
-  const heading=q('.qj-home-heading')
+  const heading=q('.qj-shade-trigger')
   test(!q('[aria-label="打开侧边栏"]')&&px(top,'paddingTop')>=32 && rect(heading).top>=32,'顶栏进入系统状态区域：'+[px(top,'paddingTop'),rect(heading).top])
   test(px(nav,'paddingBottom')===28 && rect(nav).bottom<=innerHeight+1,'底部栏未避开系统手势区')
   const person=q('.qj-home-person')
@@ -34,7 +36,7 @@ try {
   const chat=await until(()=>q('.qj-chat-topbar'))
   test(px(chat,'paddingTop')===32&&!q('.qj-drawer-layer,[aria-label="打开侧边栏"]'),'聊天侧栏或安全区错误')
   chat.querySelector('[aria-label="返回"]').click()
-  ;(await until(()=>q('.qj-bottom button[data-destination=settings]'))).click()
+  await openSettings()
   const row=await until(()=>q('.qj-settings-page .qj-row'))
   test(rect(row).height>=44&&rect(row).height<=48,'设置列表行未使用紧凑标准')
   test(px(q('.qj-settings-page'),'paddingTop')===8,'重复的二级页留白')

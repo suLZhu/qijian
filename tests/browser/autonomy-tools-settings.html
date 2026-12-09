@@ -1,4 +1,6 @@
 <!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -10,7 +12,7 @@ const hit=async(selector,text)=>(await until(()=>[...document.querySelectorAll(s
 const back=()=>q('.qj-topbar button[aria-label="返回"]').click()
 try{
  const root=createRoot(q('#app'));root.render(React.createElement(App))
- await hit('.qj-bottom button','设置')
+ await openSettings()
  const home=[...document.querySelectorAll('.qj-row span')].map(e=>e.textContent)
  if(home.filter(x=>x==='工作流').length!==1||home.includes('应用锁')||['自主与工具','自主生活','工具与扩展','主动任务'].some(x=>home.includes(x)))throw Error('应用锁仍单列，或有重复工作流入口')
  await hit('.qj-row span','聊天展示')

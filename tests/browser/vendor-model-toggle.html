@@ -1,5 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -53,7 +55,7 @@ try {
   }
   root.render(React.createElement(App))
   const goSettings=async()=>{
-    ;(await until(()=>q('.qj-bottom button:last-child'),'没有设置')).click()
+    await openSettings()
     ;(await until(()=>byText('.qj-row span','模型渠道'),'没有供应商入口')).click()
   }
   const openVendor=async(name)=>{

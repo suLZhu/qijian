@@ -1,5 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -51,7 +53,7 @@ try{
   }
   root.render(React.createElement(App))
   const back=()=>q('.qj-topbar [aria-label="返回"]').click()
-  ;(await until(()=>q('[aria-label="主要导航"] button:last-child'),'未找到设置导航')).click()
+  await openSettings()
   ;(await until(()=>buttons('.qj-row span','模型渠道'),'未找到供应商入口')).click()
   fitted(await until(()=>q('.vendor-main-links'),'没有并列入口'),'供应商工具行')
   fitted(await until(()=>q('.vendor-kelivo-provider-group-head'),'没有供应商分组'),'超长分组标题')

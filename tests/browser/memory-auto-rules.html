@@ -1,4 +1,6 @@
 <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -73,7 +75,7 @@ try{
   const siblingAfter=await allRows(sibling,rows=>rows.some(row=>row.id==='fixture-sibling-closed'&&row.lifecycle==='archived'))
   if(siblingAfter.find(row=>row.id==='fixture-sibling-open')?.lifecycle!=='active')throw Error('自动维护误归档了未完事项')
   if(readLocalAuto(sibling).autoConfirm||readLocalAuto(sibling).archiveAfterDays!==90)throw Error('之前明确配置的规则被覆盖')
-  ;(await until(()=>q('[aria-label="主要导航"]')?.lastElementChild,'未启动栖间')).click()
+  await openSettings()
   ;(await until(()=>text('.qj-row span','记忆管理'),'找不到记忆管理')).click()
   if(q('.memory-auto-rule-disclosure'))throw Error('默认规则仍占用记录页')
   ;(await until(()=>text('.memory-tabs [role=tab]','配置与维护'),'缺少配置与维护')).click()

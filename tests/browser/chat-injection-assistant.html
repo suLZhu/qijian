@@ -1,4 +1,6 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -58,7 +60,7 @@ try{
    return new Response('data: '+JSON.stringify({choices:[{delta:{content:'注入测试回执'}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
  }
  root.render(React.createElement(App))
- await click(()=>q('.qj-bottom button:last-child'),'没进入设置')
+ await openSettings()
  check(!capsule(),'设置首页出现助手切换')
  const open=async()=>{
    await click(()=>text('.qj-row span','聊天展示'),'没有聊天与消息')
@@ -125,7 +127,7 @@ try{
  await send('验收乙',2)
  check(!/【当前时间上下文】|【天气实况|【聊天间隔】|甲专用地点/.test(requests[1])&&requests[1].includes('乙专用地点')&&!requests[1].includes('乙未授权地址')&&cities.join()==='东京','乙的关闭项被注入，或调用了甲的天气')
  check(handleBack(),'无法从乙聊天返回');await until(()=>q('.qj-home'),'无法返回主页')
- await click(()=>q('.qj-bottom button:last-child'),'无法再次进设置');await open()
+ await openSettings();await open()
  if(capsule().textContent.includes('验收乙'))capsule().click()
  await until(()=>place()?.value==='甲专用地点','甲设置未重新加载')
  await click(enabled,'无法关闭甲时间')

@@ -1,4 +1,6 @@
 <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -33,7 +35,7 @@ try{
   return originalFetch(url,init)
  }
  root.render(React.createElement(App))
- ;(await until(()=>q('[aria-label="主要导航"]')?.lastElementChild,'找不到设置入口')).click()
+ await openSettings()
  ;(await until(()=>match('.qj-row span','模型渠道'),'找不到供应商设置')).click()
  ;(await until(()=>q('button[aria-label="添加供应商"]'),'找不到添加入口')).click()
  const addSheet=await until(()=>q('.vendor-add-sheet[role=dialog]'),'加号没有直接进入配置表单')

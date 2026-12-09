@@ -1,4 +1,6 @@
 <!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import '/src/App.css'
 import React from 'react'
@@ -41,7 +43,7 @@ try{
  T(recent.scrollWidth<=recent.clientWidth+1,'窄屏用量浮层横向溢出')
  await click('[aria-label="关闭 Token 明细"]')
  await click('.qj-chat-topbar [aria-label="返回"]')
- await click('.qj-bottom [data-destination=settings]')
+ await openSettings()
  ;(await until(()=>all('.qj-row').find(e=>e.textContent.trim()==='AI 用量'),'AI 用量入口未出现')).click()
  const tabs=()=>all('[role="tab"]')
  await until(()=>tabs().map(t=>t.textContent).join('|')==='Token 金额|Token 使用明细','AI 用量没有分为金额与明细')

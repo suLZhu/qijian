@@ -1,5 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre>
 <script type="module">
+import {openSettings} from "./openSettings.js"
+
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
@@ -22,7 +24,7 @@ try{
  localStorage.setItem('ai-home.skills.b',JSON.stringify([{id:'b-only',name:'独享技能',description:'',instructions:'助手乙可见',enabled:true}]))
  root.render(React.createElement(AppLayout,{assistants:[{id:'a',name:'甲'},{id:'b',name:'乙'}],person:'a',
   renderSettings:(section,target)=>section==='SKILL'?React.createElement(SkillWorkbench,{key:target,person:target}):null}))
- ;(await until(()=>button('.qj-bottom button','设置'),'设置入口缺失')).click()
+ await openSettings()
  ;(await until(()=>button('.qj-row span','世界书与 MCP'),'世界书与 MCP 入口缺失')).click()
  ;(await until(()=>button('.qj-settings-tabs button','SKILL'),'SKILL 入口缺失')).click()
  const toolbar=await until(()=>q('.skill-toolbar'),'没有紧凑工具条')

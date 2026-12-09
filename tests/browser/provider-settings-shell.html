@@ -1,4 +1,5 @@
 <!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -14,7 +15,7 @@ const back=()=>q('.qj-topbar button[aria-label="返回"]').click()
 try{
  localStorage.setItem('ai-home.vendors',JSON.stringify([{id:'site',name:'测试中转',endpoint:'https://fixture.invalid/v1',keys:[{id:'key',value:'test-only'}],models:[{id:'model1',name:'模型一',selected:true}]}]))
  const root=createRoot(q('#app'));root.render(React.createElement(App))
- await hit('设置')
+ await openSettings()
  ;(await until(()=>q('[data-settings-entry="供应商与订阅"]'),'供应商入口未加载')).click()
  await until(()=>button('添加供应商')&&button('搜索供应商'),'供应商新工具栏未加载')
  const contrast=[...document.querySelectorAll('.vendor-center,.vendor-kelivo-list-head,.vendor-main-links,.vendor-main-links button,.vendor-kelivo-provider-list,.vendor-kelivo-provider-row')].filter(el=>getComputedStyle(el).backgroundColor!=='rgba(0, 0, 0, 0)')

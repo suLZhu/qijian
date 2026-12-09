@@ -52,6 +52,7 @@ export const IconHome: IconComponent = props => <IconImage name="home" {...props
 export const IconChat: IconComponent = props => <IconImage name="chat" {...props}/>
 export const IconUser: IconComponent = props => <IconImage name="user" {...props}/>
 export const IconSettings: IconComponent = props => <IconImage name="settings" {...props}/>
+export const IconGear: IconComponent = props => <IconImage name="gear" {...props}/>
 export const IconClock: IconComponent = props => <IconImage name="clock" {...props}/>
 export const IconMemory: IconComponent = props => <IconImage name="memory" {...props}/>
 export const IconGrid: IconComponent = props => <IconImage name="grid" {...props}/>

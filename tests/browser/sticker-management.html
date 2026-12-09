@@ -1,6 +1,8 @@
 <!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><body>
 <div id="app"></div><pre id="result">RUNNING</pre>
 <script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
@@ -26,7 +28,7 @@ function Demo(){
 const root=createRoot(q('#app'))
 async function click(selector,msg){(await until(()=>q(selector),msg||selector)).click()}
 async function settings(){
- await click('[data-destination="settings"]')
+ await openSettings()
  ;(await until(()=>button('.qj-row span','聊天展示'),'找不到聊天展示')).click()
  const tab=await until(()=>button('.qj-settings-tabs button','表情包管理'),'没有独立表情包管理标签')
  const names=[...tab.parentElement.querySelectorAll('button')].map(el=>el.textContent.trim())

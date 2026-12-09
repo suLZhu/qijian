@@ -1,5 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -24,7 +26,7 @@ try{
  texture.src=cover.borderImageSource.match(/url\("(.*)"\)/)?.[1]
  await texture.decode()
  check(texture.naturalWidth>=786,'参考背景图没有实际加载')
- rootNav('settings').click()
+ await openSettings()
  await until(()=>find('.qj-row span','外观'),'设置未打开')
  check(cs('.qj-top-title strong').fontFamily.includes('Qijian Paper Song'),'花笺一级标题未使用宋体')
  find('.qj-row span','外观').click()
@@ -107,7 +109,7 @@ try{
  check(cs('.qj-compose-box').borderTopColor==='rgb(219, 99, 52)','输入外框没有独立使用边框色')
  check(cs(switcher).color==='rgb(33, 69, 111)'&&cs(switcher).borderTopWidth==='0px','聊天切换没有继承辅助动作颜色或无框形态')
  q('.qj-chat-topbar [aria-label="返回"]').click()
- ;(await until(()=>q('.qj-bottom [data-destination=settings]'),'主页设置入口未出现')).click()
+ await openSettings()
  await until(()=>find('.qj-row span','外观'),'返回后未看到外观入口')
  find('.qj-row span','外观').click()
  await until(()=>q('.theme-pack-builtin .theme-pack-main'),'取消美化包入口丢失')

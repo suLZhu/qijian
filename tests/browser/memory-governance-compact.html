@@ -1,6 +1,8 @@
 <!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body>
 <div id="app"></div><pre id="result">RUNNING</pre>
 <script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -92,7 +94,7 @@ try {
  })
  const root=createRoot(get('#app'))
  root.render(React.createElement(App))
- await click(()=>get('[aria-label="主要导航"]')?.lastElementChild,'未加载主页')
+ await openSettings()
  await click(()=>byText('.qj-row span','记忆管理'),'未加载记忆管理')
  const record=await eventually(()=>row(active),'默认未显示折叠记忆列表')
  if(get('.memory-panel-head')||get('.memory-governance [role=tablist]'))throw Error('记忆管理保留了重复页头或视图标签')

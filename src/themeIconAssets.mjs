@@ -4,7 +4,7 @@ const embedded = /^data:image\/[a-z0-9.+-]+(?:;[^,]*)?,/i
 const graphemes=typeof Intl.Segmenter==='function'?new Intl.Segmenter():null
 const blank = /^[\p{White_Space}\p{Cc}\p{Cf}\p{M}\u115f\u1160\u2800\u3164\uffa0]+$/u
 export const isEmbeddedIcon = value => typeof value==='string'&&embedded.test(value)
-export const SHARED_ICON_ALIASES=Object.freeze({book:'world',plug:'mcp',user:'assistant',grid:'models',palette:'appearance',folder:'workspace',shield:'system',sparkles:'skill'})
+export const SHARED_ICON_ALIASES=Object.freeze({book:'world',plug:'mcp',user:'assistant',grid:'models',palette:'appearance',folder:'workspace',shield:'system',sparkles:'skill',gear:'settings'})
 
 export function themeIconCandidate(value){
   if(typeof value!=='string')return undefined

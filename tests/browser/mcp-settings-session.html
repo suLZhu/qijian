@@ -1,4 +1,6 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -49,7 +51,7 @@ const status=()=>[...document.querySelectorAll('.mcp-card-status')].map(x=>x.tex
 try {
  localStorage.setItem('ai-home.assistants',JSON.stringify([{id:alice,name:'阿晏'},{id:bob,name:'小朔'}]))
  const root=createRoot(q('#app'));root.render(React.createElement(App))
- ;(await until(()=>q('.qj-bottom button:last-child'),'设置入口')).click()
+ await openSettings()
  ;(await until(()=>q('.qj-row[data-settings-entry="世界书与 MCP"]'),'世界书与 MCP')).click()
  await until(()=>tab('世界书'),'世界书和 MCP 标签')
  await wait(90)

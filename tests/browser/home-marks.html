@@ -23,7 +23,7 @@ try{
   for(let i=0;i<100&&!document.querySelector('.qj-window-stamp');i++)await new Promise(r=>setTimeout(r,30))
   const prints=[...document.querySelectorAll('.qj-window-stamp-print')]
   const dots=[...document.querySelectorAll('.qj-nav-dot')]
-  if(prints.length!==2||dots.length!==4)throw Error('邮票或四点导航不完整')
+  if(prints.length!==2||dots.length!==3)throw Error('邮票或三点导航不完整')
   if(prints.some(mark=>{
     const box=mark.getBoundingClientRect()
     return box.width<16||box.height<16||![...mark.querySelectorAll('[fill],[stroke]')].some(shape=>{

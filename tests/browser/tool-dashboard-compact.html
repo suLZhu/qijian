@@ -1,6 +1,8 @@
 <!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body>
 <div id="app"></div><pre id="result">RUNNING</pre>
 <script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -16,7 +18,7 @@ let unregister
 try {
  const root=createRoot(get('#app'))
  root.render(React.createElement(App))
- await click(()=>get('[aria-label="主要导航"]')?.lastElementChild,'未加载主页')
+ await openSettings()
  await click(()=>byText('.qj-row span','备份、诊断、说明'),'未加载诊断与维护')
  await click(()=>byText('.qj-settings-tabs button','工具看板'),'未找到工具看板')
  const dashboard=await eventually(()=>get('.tool-dashboard'),'工具看板未出现')

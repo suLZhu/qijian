@@ -1,5 +1,7 @@
 import {CompanionCircle,type CircleReply} from './CompanionCircle'
-import {WindowHome, windowMoment} from './WindowHome'
+import {WindowHome} from './WindowHome'
+import {HomeShade, HomeShadeTrigger} from './HomeShade'
+import LaunchSplash from './LaunchSplash'
 import {lastConversationMessageAt,stampKey as windowSessionKey} from './windowStamps.mjs'
 import recordWindow from './assets/window-record.webp'
 import {useShellSwipe} from './useShellSwipe'
@@ -51,7 +53,7 @@ import type {VoiceRecognitionFailure} from './voiceRecognitionFallback.mjs'
 import { ComposerVoiceRecorder } from './ComposerVoiceRecorder'
 import { ChatPoster } from './ChatPoster'
 
-const rootPages=[['circle','负一屏'],['home','主页'],['phone','小手机'],['settings','设置']] as const
+const rootPages=[['circle','负一屏'],['home','主页'],['phone','小手机']] as const
 const settingsIcons:Record<SettingsSection,ComponentType<IconProps>>={
   '外观与主题':IconPalette,'聊天与消息':IconChat,'供应商与订阅':IconDatabase,'模型功能':IconGrid,'AI 用量账本':IconLedger,
   '世界书与 MCP':IconBook,'记忆管理':IconMemory,'工作流':IconCalendar,
@@ -66,6 +68,7 @@ type MessageView = TokenMessage&{ content:string; reasoning?:string; contextNote
 type ConversationView = { archived?: boolean; id: string; title: string; messages: MessageView[]; updatedAt?:string }
 type Attachment = { name:string; type:string; size:number; preview?:string; dataUrl?:string; textContent?:string; assetId?:string; widgetId?:string; sticker?:boolean; voiceTranscript?:string; voiceRecognitionFailure?:VoiceRecognitionFailure }
 type AppLayoutProps = {
+  launchIntro?:boolean
   vendorPageTitle?:string
   modelLabel?:string
   showAssistantEmotion?:boolean
@@ -184,6 +187,14 @@ function incomingStamp(messages:MessageView[]|undefined){
 export default function AppLayout(props:AppLayoutProps = {}) {
   const [view, setView] = useState<View>(()=>{try{return sessionStorage.getItem('ai-home.afterRestoreSection')==='data'?'settings':'home'}catch{return 'home'}})
   useEffect(() => { props.onViewChange?.(view==='circle'||view==='circle-chat'?'home':view) }, [view, props.onViewChange])
+  const [shadeOpen,setShadeOpen]=useState(false)
+  const [launchEligible,setLaunchEligible]=useState(view==='home')
+  useEffect(()=>{
+    if(view!=='home'||props.openChatSignal||props.openSettingsSignal||props.openSubscriptionSignal){
+      setShadeOpen(false)
+      setLaunchEligible(false)
+    }
+  },[view,props.openChatSignal,props.openSettingsSignal,props.openSubscriptionSignal])
   const [storedData] = useState(readAssistantState)
   const data = { assistants: props.assistants || storedData.assistants, conversations: props.conversations || storedData.conversations, activeIds: props.activeIds || storedData.activeIds }
   const people = data.assistants.map(a=>a.id)
@@ -328,7 +339,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       const available=(data.conversations[id]||[]).filter(item=>!item.archived)
       return available.find(item=>item.id===preferred)?.id||available.find(item=>item.id===data.activeIds[id])?.id||available[0]?.id||null
     },
-    onOpening:()=>{setToolsOpen(false);setVoiceScope(null);setEmojiOpen(false);setModelOpen(false);stopSpeech();setSpeechStatus('')},
+    onOpening:()=>{setShadeOpen(false);setLaunchEligible(false);setToolsOpen(false);setVoiceScope(null);setEmojiOpen(false);setModelOpen(false);stopSpeech();setSpeechStatus('')},
   })
   async function speak(text:string){
     if(!props.onSpeak||!text.trim())return
@@ -518,6 +529,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const profileReturn = useRef<View>('home')
   function go(route: View | 'room') {
     const next:View=route==='room'?'phone':route
+    setShadeOpen(false)
     if(next==='phone'&&view!=='phone-call'&&view!=='phone-mood'&&view!=='album'&&view!=='memory-space')phoneReturn.current=view==='chat'?'chat':'home'
     setPhoneApp(null);setPhoneNotice('')
     if (next === 'profile' && view !== 'profile') profileReturn.current = view
@@ -535,8 +547,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setSubsection('听觉')
   }
   const rootIndex=rootPages.findIndex(([route])=>route===view)
-  const showMainNav=(rootIndex>=0&&!phoneApp&&!(view==='phone'&&phoneReturn.current==='chat'))||view==='theme'||view==='profile'
-  const rootSwipe=rootIndex>=0&&!section&&!phoneApp&&!phoneCalls.active
+  const showMainNav=(rootIndex>=0&&!phoneApp&&!(view==='phone'&&phoneReturn.current==='chat'))||view==='settings'||view==='theme'||view==='profile'
+  const rootSwipe=rootIndex>=0&&!section&&!phoneApp&&!phoneCalls.active&&!shadeOpen
   const entryDirection=useRef<0|-1|1>(0)
   useShellSwipe(mainRef,rootSwipe,delta=>{
     const destination=rootPages[rootIndex+delta]
@@ -636,7 +648,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view==='chat'
         ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{chatAvatar}</button><span className="qj-top-title qj-chat-title-line"><strong>{title}</strong>{props.showAssistantEmotion&&<AssistantEmotionBadge key={person} assistantId={person}/>}</span></div>
         : view==='home'
-          ? <div className="qj-home-heading"><h1>栖间</h1><time dateTime={clock.getFullYear()+'-'+String(clock.getMonth()+1).padStart(2,'0')+'-'+String(clock.getDate()).padStart(2,'0')}>{clock.toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'})} · {windowMoment(clock).label}</time></div>
+          ? <HomeShadeTrigger open={shadeOpen} onOpen={()=>setShadeOpen(true)}/>
           : settingsDetail
             ? <span className="qj-settings-header-space" aria-hidden="true"/>
             : view!=='circle'&&<div className="qj-top-title"><strong>{title}</strong></div>}
@@ -898,9 +910,11 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     {showMainNav&&
       <nav className="qj-bottom" aria-label="主要导航">
         {rootPages.map(([destination,label])=><button key={destination} data-destination={destination} type="button" aria-label={label} title={label}
-          aria-current={view===destination||view==='theme'&&destination==='settings'?'page':undefined}
+          aria-current={view===destination?'page':undefined}
           onClick={()=>go(destination)}><span className="qj-nav-dot" aria-hidden="true"/><span className="qj-nav-label">{label}</span></button>)}
       </nav>}
+    {view==='home'&&shadeOpen&&!phoneCalls.active&&<HomeShade onClose={()=>setShadeOpen(false)} onNavigate={go}/>}
+    {props.launchIntro&&launchEligible&&view==='home'&&!phoneCalls.active&&!props.openChatSignal&&!props.openSettingsSignal&&!props.openSubscriptionSignal&&<LaunchSplash/>}
     {phoneCalls.active&&props.onVoiceTurn&&((call)=><PhoneCallOverlay key={call.id} call={call}
       name={displayName(call.assistantId)} avatar={avatar(call.assistantId)} now={phoneCalls.now}
       theme={call.assistantId===person?props.assistantAppearanceStyle:undefined}

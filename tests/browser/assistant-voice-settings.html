@@ -1,5 +1,7 @@
 <!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
 <body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -22,7 +24,7 @@ async function choose(value){
  await click(()=>button('[role=option]',value),'没有音色选项 '+value)
 }
 async function openVoiceTab(){
- await click(()=>q('[aria-label="主要导航"]')?.lastElementChild,'没有设置入口')
+ await openSettings()
  await click(()=>button('.qj-row span','模型功能'),'没有模型功能')
  await click(()=>button('.qj-settings-tabs button','语音'),'没有语音标签')
  await until(()=>q('.speech-settings')&&chooser(),'没有按助手语音配置')

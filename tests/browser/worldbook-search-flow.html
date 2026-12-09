@@ -1,5 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -55,7 +57,7 @@ try{
    return new Response('data: '+JSON.stringify({choices:[{delta:{content:'世界书测试回执'}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
  }
  root.render(React.createElement(App))
- await click(()=>q('.qj-bottom button:last-child'),'没进入设置')
+ await openSettings()
  await click(()=>exact('.qj-row span','世界书与 MCP'),'没有世界书设置')
  await until(()=>row(aName),'世界书数据没有显示')
  check(!search()&&count()===2,'世界书不应默认显示搜索栏')

@@ -1,4 +1,6 @@
 <!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -39,7 +41,7 @@ try{
  if(q('.phone-memory-diary-page')?.textContent.includes(titleA))throw Error('日记串到甲')
  await click('.qj-topbar button[aria-label="返回"]')
  await click('.qj-topbar button[aria-label="返回"]')
- await clickText('.qj-bottom button','设置')
+ await openSettings()
  await until(()=>q('.qj-row[data-settings-entry="记忆管理"]'),'设置未加载').then(el=>el.click())
  await until(()=>q('.memory-record-list')?.textContent.includes(titleB),'后台记忆列表未读取乙')
  if(q('.memory-view-switch,.phone-memory-gallery-tabs')||q('.memory-record-list')?.textContent.includes(titleA))throw Error('后台仍保留可视化或跨助手记忆')

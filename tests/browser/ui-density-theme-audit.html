@@ -1,4 +1,6 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -37,9 +39,9 @@ try{
   upsertThemePack(pack);setActivePack(pack.id)
  }
  root.render(React.createElement(App))
- await until(()=>q('[aria-label="主要导航"] button:last-child'),'未进入主页')
+ await until(()=>q('.qj-shade-trigger'),'未进入主页')
  audit('主页')
- q('[aria-label="主要导航"] button:last-child').click()
+ await openSettings()
  await until(()=>find('[aria-label="设置目录"] button[data-settings-entry] > span:not([aria-hidden])','模型功能'),'未进入一级设置')
  audit('设置首页')
  if(mode==='theme'){

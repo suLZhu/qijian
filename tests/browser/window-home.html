@@ -1,4 +1,5 @@
 <!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width, initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
 import '/src/index.css'
 import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
@@ -50,22 +51,22 @@ try{
  localStorage.clear()
  root.render(React.createElement(Demo))
  await until(()=>q('.qj-home-person.is-main'),'主页没有主窗')
- test(tab()==='home'&&all('.qj-nav-dot').length===4,'没有默认四屏主页')
+ test(tab()==='home'&&all('.qj-nav-dot').length===3,'没有默认三屏主页')
  const navMeasure=()=>{
    const nav=q('.qj-bottom'), little=all('.qj-nav-dot')
    const bounds=nav.getBoundingClientRect(),shell=q('.qj-preview').getBoundingClientRect()
    const centers=little.map(dot=>{const r=dot.getBoundingClientRect();return [Math.round(r.x+r.width/2-bounds.x),Math.round(shell.bottom-r.y-r.height/2)]})
-   test(getComputedStyle(nav).position==='absolute'&&getComputedStyle(nav).backgroundColor==='rgba(0, 0, 0, 0)','底部四点不是透明悬浮')
+   test(getComputedStyle(nav).position==='absolute'&&getComputedStyle(nav).backgroundColor==='rgba(0, 0, 0, 0)','底部三点不是透明悬浮')
    test(getComputedStyle(little[0]).backdropFilter!=='none','磨砂被默认主题覆盖')
    test(all('.qj-bottom button').every(b=>b.getBoundingClientRect().width>=32),'悬浮点触区太小')
    test(parseFloat(getComputedStyle(q('.qj-main')).paddingBottom)>=bounds.height-1,'最后一行没有为悬浮点留出空间')
    return JSON.stringify(centers)
  }
  const navReference=navMeasure()
- for(const destination of ['circle','phone','settings','home']){
+ for(const destination of ['circle','phone','home']){
    q('.qj-bottom [data-destination="'+destination+'"]').click()
    await until(()=>tab()===destination,'无法切换根页面: '+destination)
-   test(navMeasure()===navReference,'四点间距或底部位置随页面变化: '+destination)
+   test(navMeasure()===navReference,'三点间距或底部位置随页面变化: '+destination)
  }
  const hero=q('.qj-home-person.is-main'),side=q('.qj-home-person:not(.is-main)')
 
@@ -74,7 +75,7 @@ try{
  const scene=q('.qj-window-scene')
  const height=e=>e.getBoundingClientRect().height
  const round=parseFloat(getComputedStyle(scene.parentElement).borderTopLeftRadius.split(" ").at(-1))
- test(q('.qj-home-heading h1')?.textContent==='栖间'&&!q('.qj-home-topbar button')&&q('.qj-home-heading time')?.textContent.includes('·'),'主页顶栏未按设计精简')
+ test(q('.qj-shade-trigger')&&!q('.qj-home-topbar time'),'主页顶栏未按设计精简')
  test(height(scene)/height(hero.querySelector('.qj-window-card'))>=.6&&round>68,'大窗的拱形或窗景占比不正确')
  const record=scene.querySelector('img.qj-window-art'),flowers=side.querySelector('img.qj-window-art')
  test(record&&flowers&&record.getAttribute('src')!==flowers.getAttribute('src')&&all('.qj-window-art').every(img=>img.alt===''&&!img.src.startsWith(sample)),'大小窗应使用独立内置插画而非助手头像')
@@ -121,7 +122,6 @@ try{
      // Resume the real AppLayout clock; never set phase attributes from the test.
      document.dispatchEvent(new Event('visibilitychange'))
      await until(()=>phaseRoot.dataset.windowPhase===moment.phase,'恢复后窗口光线没有马上同步至'+moment.label)
-     test(q('.qj-home-heading time').textContent.endsWith(moment.label),'标题时段与光线不同步')
      const overlay=getComputedStyle(scene,'::after')
      const smallOverlay=getComputedStyle(q('.qj-home-avatar'),'::after')
      test(overlay.content==='""'&&overlay.pointerEvents==='none'&&smallOverlay.pointerEvents==='none','光影层不存在或阻挡交互')
@@ -339,7 +339,10 @@ try{
  await wait()
  test(tab()==='phone','扫过拖拽图标误切页')
  swipe(-125)
- await until(()=>tab()==='settings'&&q('.qj-row-group'),'再次左滑没进入现有设置')
+ await wait()
+ test(tab()==='phone','小手机之后不应再横滑进入设置')
+ q('[data-destination=home]').click()
+ await openSettings()
  q('.qj-row').click()
  await until(()=>!q('.qj-root-swipe'),'子页仍抢横向手势')
  q('[data-destination="circle"]').click()

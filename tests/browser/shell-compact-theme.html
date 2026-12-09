@@ -1,4 +1,6 @@
 <!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import '/src/App.css'
 import React from 'react'
@@ -41,7 +43,7 @@ try{
   const shell=await until(()=>q('.qj-preview'),'没有应用外壳')
   const getButton=label=>q('button[aria-label="'+label+'"]')
   T(css(shell,'backgroundColor')==='rgb(241, 222, 198)','主页纸底未跟随全局主题')
-  T(!getButton('打开侧边栏')&&R(q('.qj-home-heading')).top>=30,'主页顶栏未避让实际安全区或残留侧栏按钮')
+  T(!getButton('打开侧边栏')&&R(q('.qj-shade-trigger')).top>=30,'主页顶栏未避让实际安全区或残留侧栏按钮')
   T(parseFloat(css(q('.qj-bottom'),'paddingBottom'))>=26,'主页导航进入系统底部')
   const screen=R(shell)
   const windowAction=(owner)=>getButton(people[owner].name+'的窗口操作')
@@ -71,7 +73,7 @@ try{
   await until(()=>edited==='需要编辑的测试会话','重命名操作未保留')
   getButton('关闭').click()
   await until(()=>!q('.qj-paper-dialog'),'未关闭会话列表')
-  q('.qj-bottom [data-destination=settings]').click()
+  await openSettings()
   const settings=await until(()=>q('.qj-settings-page'),'主页无法打开设置')
   T(!q('.qj-topbar [aria-label="切换助手"]'),'设置首页不应有助手操作')
   T(css(settings,'paddingTop')==='9px','设置页节奏未使用全局 token')

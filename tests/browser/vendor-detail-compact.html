@@ -1,4 +1,6 @@
 <!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="app"></div><pre id="result" style="white-space:pre-wrap;overflow-wrap:anywhere">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -15,7 +17,7 @@ const rect=el=>el.getBoundingClientRect()
 try {
   localStorage.setItem('ai-home.vendors',JSON.stringify([{id:'fixture',name:'测试供应商',endpoint:'https://example.invalid/v1',keys:[],models:[{id:'deepseek-ai/DeepSeek-R1',selected:true},{id:'grok-fixture',selected:true},{id:'FunAudioLLM/CosyVoice2-0.5B',selected:true}]}]))
   createRoot(q('#app')).render(React.createElement(App))
-  ;(await until(()=>q('[aria-label="主要导航"]')?.lastElementChild,'主导航未打开')).click()
+  await openSettings()
   ;(await until(()=>find('.qj-row span','模型渠道'),'没有供应商设置入口')).click()
   const links=await until(()=>q('.vendor-main-links'),'没有并列连接入口')
   const aggregate=await until(()=>find('.vendor-main-links button','聚合线路'),'没有聚合线路入口')

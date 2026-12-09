@@ -1,5 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -61,7 +63,7 @@ try{
  check(cs('.phone-open-widget','::before').backgroundImage.includes('relief-sleeping-cat')&&cs(widget).backgroundColor==='rgba(0, 0, 0, 0)','组件未透出宿主纹理')
  await back()
  await click('.phone-launcher-dock [aria-label="电话"]');await flat('.phone-call-page')
- await back();await click('[data-destination=settings]')
+ await back();await openSettings()
  await enter('外观与主题')
  check(q('.qj-preview').dataset.reliefPosition==='top'&&cs('.qj-settings-header-space','::after').backgroundImage!=='none','缺顶部纹理')
  await back();await enter('聊天与消息');await tab('信息注入')

@@ -27,27 +27,7 @@ body.base-ui .qj-preview-home {
   --window-dot:var(--home-dot-active,var(--accent-color));
   --window-shadow:var(--home-window-shadow,0 var(--space-2) var(--space-4) rgba(98,79,55,.12));
 }
-.qj-preview-home .qj-home-topbar {
-  background:var(--transparent);
-  border:0;
-}
-.qj-preview-home .qj-home-topbar {
-  padding:calc(var(--qj-header-safe) + var(--space-4)) calc(var(--qj-pad-right) + var(--space-3)) var(--space-2) calc(var(--qj-pad-left) + var(--space-3));
-}
-.qj-home-heading {min-inline-size:0}
-.qj-home-heading h1 {
-  margin:0;
-  color:var(--window-ink);
-  font:650 calc(var(--type-title) * 1.66)/1.16 var(--home-heading-font,var(--font-family,system-ui,"Noto Sans SC",sans-serif));
-  letter-spacing:.025em;
-}
-.qj-home-heading time {
-  display:block;
-  margin-block-start:var(--space-1);
-  color:var(--window-muted);
-  font-size:var(--type-caption);
-  line-height:var(--ui-copy-line);
-}
+.qj-preview-home .qj-home-topbar{background:var(--transparent);border:0}
 .qj-home {
   --view-sky:var(--home-scene-sky,color-mix(in srgb,var(--phase-sky) 34%,var(--accent-color)));
   --view-horizon:var(--home-scene-horizon,color-mix(in srgb,var(--phase-horizon) 36%,var(--bg-surface)));
