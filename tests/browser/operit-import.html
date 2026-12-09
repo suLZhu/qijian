@@ -1,0 +1,89 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {memoryTransaction} from '/src/memoryDatabase.mjs'
+const A='assistant-yanweixi', B='assistant-yanshuo'
+const q=s=>document.querySelector(s)
+const until=async(read,reason)=>{for(let i=0;i<160;i++){const found=await read();if(found)return found;await new Promise(r=>setTimeout(r,40))}throw Error(reason)}
+const check=(ok,reason)=>{if(!ok)throw Error(reason)}
+const phase=sessionStorage.getItem('fixture-operit-import-reload')
+const readChats=()=>JSON.parse(localStorage.getItem('ai-home.conversations')||'{}')
+const imported=(id)=>readChats()[id]?.find(row=>row.id==='operit:chat:fixture-chat')
+const setSection=()=>{sessionStorage.setItem('ai-home.afterRestorePage','settings');sessionStorage.setItem('ai-home.afterRestoreSection','data')}
+setSection()
+createRoot(q('#app')).render(React.createElement(App))
+
+const time=1796677200000
+const chats={archiveType:'operit_chat_archive',formatVersion:2,exportedAt:time,
+  chats:[{id:'fixture-chat',title:'来自 Operit 的旧对话',messages:[
+    {baseMessage:{sender:'user',timestamp:time,content:'<attachment>旧图片位置</attachment>下午好'}},
+    {baseMessage:{sender:'ai',timestamp:time+2000,content:'<think>不公开的文字</think>下午好呀'}}
+  ]}]}
+const memories={version:'1.0',exportDate:time,links:[],memories:[
+  {uuid:'fixture-memory',title:'旧记忆',content:'明天去看书。',contentType:'text/plain',createdAt:time,updatedAt:time,tagNames:['待跟进']}
+]}
+async function choose(payload,name){
+  const input=await until(()=>q('[aria-label="选择 Operit 导出文件"]'),'缺少文件选择入口')
+  const files=new DataTransfer()
+  files.items.add(new File([JSON.stringify(payload)],name,{type:'application/json'}))
+  input.files=files.files
+  input.dispatchEvent(new Event('change',{bubbles:true}))
+  await until(()=>q('.backup-operit-preview')?.textContent.includes(name),'没有文件预览')
+}
+async function confirm(target){
+  const preview=q('.backup-operit-preview')
+  const button=preview.querySelector('.backup-save')
+  check(button.disabled,'未选助手不能导入')
+  const select=preview.querySelector('select')
+  const set=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set
+  set.call(select,target)
+  select.dispatchEvent(new Event('change',{bubbles:true}))
+  await until(()=>!button.disabled,'选定助手后导入按钮未启用')
+  button.click()
+  const ok=await until(()=>q('.ui-dialog-ok'),'缺少明确确认')
+  check(!imported(A),'不应在确认前写入')
+  ok.click()
+  await until(()=>!q('.backup-operit-preview'),'导入未完成')
+}
+try{
+  await until(()=>q('.backup-center'),'没有到达备份与恢复')
+  if(phase==='verify'){
+    const saved=imported(A)
+    check(saved?.messages[0]?.content==='下午好' && saved.messages[1].content==='下午好呀','刷新后聊天内容不对')
+    check(saved.messages[1].at===new Date(time+2000).toISOString(),'刷新后时间丢失')
+    check(!imported(B),'聊天导入串助手')
+    check(saved.privacyLevel==='L3_intimate' && saved.messages.every(row=>row.privacyLevel==='L3_intimate'),'聊天默认私密保护未写入')
+    check((await memoryTransaction(B)).some(row=>row.id==='operit:memory:fixture-memory' && row.lifecycle==='candidate'),'刷新后记忆不在助手候选')
+    check(!(await memoryTransaction(A)).some(row=>row.id==='operit:memory:fixture-memory'),'记忆导入串助手')
+    sessionStorage.removeItem('fixture-operit-import-reload')
+    q('#result').textContent='PASS'
+  }else{
+    const activeBefore=localStorage.getItem('ai-home.activeConversationIds')
+    await choose(chats,'chat_backup_fixture.json')
+    check(q('.backup-operit-preview').textContent.includes('2 条消息'),'聊天计数错误')
+    check(q('.backup-operit-preview input[type=checkbox]').checked,'聊天保护默认未开启')
+    await confirm(A)
+    check(imported(A) && !imported(B),'聊天没有写入预期助手')
+    check(localStorage.getItem('ai-home.activeConversationIds')===activeBefore,'更改了当前会话')
+    await choose(memories,'memory_backup_fixture.json')
+    check(q('.backup-operit-preview').textContent.includes('1 条记忆'),'记忆计数错误')
+    // Advance by confirmation, don't mix read-only parsing with writes.
+    const preview=q('.backup-operit-preview')
+    const select=preview.querySelector('select')
+    select.value=B
+    select.dispatchEvent(new Event('change',{bubbles:true}))
+    const importButton=preview.querySelector('.backup-save')
+    await until(()=>!importButton.disabled,'记忆目标未选中')
+    importButton.click()
+    const ok=await until(()=>q('.ui-dialog-ok'),'没有记忆确认')
+    check((await memoryTransaction(B)).length===0,'未确认就写入记忆')
+    ok.click()
+    await until(()=>!q('.backup-operit-preview'),'记忆导入未完成')
+    sessionStorage.setItem('fixture-operit-import-reload','verify')
+    location.reload()
+  }
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+</script></body></html>

@@ -284,15 +284,15 @@ try {
   })
   await page.waitForFunction(selector=>!document.querySelector(selector),{},gameIcon)
   await page.click('.phone-app-icon[aria-label="记忆回廊"]')
-  await page.waitForSelector('[data-memory-scene="stars"] .phone-memory-scene-empty')
-  for(const scene of ['garden','diary']){
+  await page.waitForSelector('[data-memory-scene="corridor"] .memory-corridor-empty')
+  for(const scene of ['stars','garden','diary']){
     await page.click('button[role=tab][data-scene="'+scene+'"]')
     await page.waitForSelector('[data-memory-scene="'+scene+'"] .phone-memory-scene-empty')
   }
   assert.equal(await page.$$('.memory-space-tabs,.memory-space-status,.memory-emotion-filters').then(rows=>rows.length),0,'Phone should not render management navigation')
   await back()
   await page.click('.phone-app-icon[aria-label="夜梦回响"]')
-  await page.waitForSelector('[data-memory-scene="dream"] .phone-memory-scene-empty')
+  await page.waitForSelector('[data-memory-scene="dream"] [data-dream-cover=true]')
   await back()
   await page.click('.phone-app-icon[aria-label="私人相册"]')
   await page.waitForFunction(()=>document.body.innerText.includes('导入照片'))

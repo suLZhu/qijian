@@ -25,3 +25,9 @@
 .backup-file-delete{flex:0 0 auto;width:var(--ui-control-height);height:var(--ui-control-height);padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted,#81786d);font-size:15px;line-height:1}
 .backup-hint{margin:0;font-size:var(--type-meta);line-height:1.55;color:var(--muted,#81786d)}
 .backup-warning{margin:0;padding:var(--space-1) var(--space-2);border-radius:var(--radius-control);background:color-mix(in srgb,var(--danger,#ac5f68) 8%,transparent);color:var(--danger,#ac5f68);font-size:var(--type-meta);line-height:1.55}
+.backup-operit-preview{display:grid;gap:var(--space-2);padding:var(--space-2) 0;border-bottom:var(--border-width) var(--border-style) var(--divider-color);overflow-wrap:anywhere;font-size:var(--type-caption)}
+.backup-operit-target{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
+.backup-operit-target select{min-height:var(--ui-control-height);min-width:0;max-width:100%;font:inherit;color:var(--text-primary);background:var(--bg-surface);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);padding-inline:var(--space-2)}
+.backup-kind-actions button.backup-restore{border:var(--border-width) var(--border-style) var(--border-color)}
+.backup-operit-preview-privacy{display:grid;gap:var(--space-1)}
+.backup-operit-preview-privacy label{display:flex;align-items:center;gap:var(--space-1-half)}

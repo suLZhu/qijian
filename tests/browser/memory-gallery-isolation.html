@@ -19,6 +19,10 @@ try{
  const root=createRoot(q('#app'));root.render(React.createElement(App))
  await openPhone()
  await click('button[aria-label="记忆回廊"]')
+ await click('.memory-corridor-window[data-current]')
+ await until(()=>q('.memory-corridor-results')?.textContent.includes(titleA),'回廊没有甲记忆')
+ if(q('.memory-corridor-results')?.textContent.includes(titleB))throw Error('回廊串助手')
+ await click('button[data-scene="stars"]')
  const star=title=>'button[aria-label^="记忆星：'+title+'"]'
  const flower=title=>'button[aria-label^="记忆花：'+title+'"]'
  await until(()=>q(star(titleA)),'星空没有加载甲记忆')
@@ -32,7 +36,11 @@ try{
  await click('button[data-scene="diary"]')
  await until(()=>q('.phone-memory-diary-page')?.textContent.includes(titleA),'日记没有甲记忆')
  await click('.qj-topbar button[aria-label="切换助手"]')
- await until(()=>q(star(titleB)),'切助手后回廊没有加载乙记忆')
+ await click('.memory-corridor-window[data-current]')
+ await until(()=>q('.memory-corridor-results')?.textContent.includes(titleB),'切助手后回廊没有加载乙记忆')
+ if(q('.memory-corridor-results')?.textContent.includes(titleA))throw Error('切换后回廊串助手')
+ await click('button[data-scene="stars"]')
+ await until(()=>q(star(titleB)),'切助手后星空没有加载乙记忆')
  if(q(star(titleA)))throw Error('切换期间混入上一位助手数据')
  await click('button[data-scene="garden"]')
  await until(()=>q(flower(titleB))&&!q(flower(titleA)),'切换后的花园错误')

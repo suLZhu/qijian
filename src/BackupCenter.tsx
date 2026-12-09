@@ -20,6 +20,7 @@ import { syncVendorProfiles, type Vendor } from './vendors.mjs'
 import { parseKelivoModelConfigs, kelivoConfigsToVendors, kelivoImportSummary } from './kelivoImport.mjs'
 import type { ModelProfile } from './resourceBindings.mjs'
 import { IconTrash } from './icons'
+import { OPERIT_MAX_FILE_BYTES, importOperitMemories, parseOperitExport, protectOperitChats, type OperitChat, type OperitPreview, type OperitResult } from './operitImport.mjs'
 
 type BackupFile = { name: string; size: number; modifiedAt: number }
 
@@ -36,7 +37,9 @@ function formatDate(timestamp: number): string {
   return date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
-export function BackupCenter({ people, vendors, setVendors, setModelProfiles }: {
+export function BackupCenter({ people, assistants, onImportChats, vendors, setVendors, setModelProfiles }: {
+  assistants: Array<{id:string; name:string}>
+  onImportChats: (person:string, chats:OperitChat[]) => OperitResult
   people: string[]
   vendors: Vendor[]
   setVendors: React.Dispatch<React.SetStateAction<Vendor[]>>
@@ -46,6 +49,11 @@ export function BackupCenter({ people, vendors, setVendors, setModelProfiles }: 
   const [busy, setBusy] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [operit, setOperit] = useState<{name:string; data:OperitPreview} | null>(null)
+  const [operitAssistant, setOperitAssistant] = useState('')
+  const [operitPrivate, setOperitPrivate] = useState(true)
+  const operitBusy = useRef(false)
+  const operitFile = useRef<HTMLInputElement>(null)
   const mounted = useRef(true)
 
   const native = backupFilesAvailable()
@@ -253,6 +261,62 @@ export function BackupCenter({ people, vendors, setVendors, setModelProfiles }: 
     setFiles(old => old.filter(item => item.name !== file.name))
   }
 
+  async function previewOperit(input: HTMLInputElement) {
+    const file = input.files?.[0]
+    input.value = ''
+    if (!file || !isLocalMode() || busy || operitBusy.current) return
+    operitBusy.current = true
+    setBusy('operit')
+    setOperit(null)
+    setOperitAssistant('')
+    setOperitPrivate(true)
+    setError('')
+    setMessage('')
+    try {
+      if (file.size > OPERIT_MAX_FILE_BYTES) throw new Error('文件超过 24 MB，请在 Operit 分批导出。')
+      const data = parseOperitExport(await file.text())
+      if (mounted.current) setOperit({name:file.name, data})
+    } catch (err) {
+      if (mounted.current) setError(err instanceof Error ? err.message : '读取 Operit 导出文件失败')
+    } finally {
+      operitBusy.current = false
+      if (mounted.current) setBusy('')
+    }
+  }
+
+  async function confirmOperit() {
+    if (!operit || !isLocalMode() || busy || operitBusy.current) return
+    const owner = assistants.find(assistant => assistant.id === operitAssistant)
+    if (!owner) return
+    const {data} = operit
+    const kind = data.kind === 'chats' ? '会话' : '条候选记忆'
+    const count = data.kind === 'chats' ? data.chats.length : data.memories.length
+    if (!count) return
+    operitBusy.current = true
+    setBusy('operit')
+    setError('')
+    setMessage('')
+    try {
+      const ok = await confirmDialog({
+        title:'导入 Operit',
+        message:'将这份文件的 ' + count + ' ' + kind + '导入「' + owner.name + '」？请确认导出的内容属于这个助手。已有记录不会被覆盖。',
+        confirmLabel:'导入',
+      })
+      if (!ok || !mounted.current || !isLocalMode()) return
+      const result = data.kind === 'chats' ? onImportChats(owner.id, protectOperitChats(data.chats, operitPrivate)) : await importOperitMemories(owner.id, data.memories)
+      if (!mounted.current) return
+      setOperit(null)
+      setOperitAssistant('')
+      setMessage('新增 ' + result.added + ' ' + kind + '，跳过重复 ' + result.skipped + ' 项。'
+        + (data.kind === 'memories' && result.added ? '可在「记忆管理 → 候选」审核。' : ''))
+    } catch (err) {
+      if (mounted.current) setError(err instanceof Error ? err.message : 'Operit 导入失败')
+    } finally {
+      operitBusy.current = false
+      if (mounted.current) setBusy('')
+    }
+  }
+
   const renderKinds=(kinds:typeof BACKUP_KINDS)=><>{kinds.map(kind => <div className="backup-kind" key={kind.id}>
         <span className="backup-kind-text"><b>{kind.label}</b><small>{kind.desc}</small></span>
         <span className="backup-kind-actions">
@@ -268,6 +332,46 @@ export function BackupCenter({ people, vendors, setVendors, setModelProfiles }: 
     <div className="backup-kind-list">
       {renderKinds(BACKUP_KINDS.filter(kind=>kind.id==='full'))}
       <details className="settings-form-details"><summary>分项备份与恢复</summary>{renderKinds(BACKUP_KINDS.filter(kind=>kind.id!=='full'))}</details>
+    </div>
+    <div className="backup-kind-list">
+      <div className="backup-kind">
+        <span className="backup-kind-text"><b>从 Operit 导入</b><small>分别选择 Operit 导出的聊天 JSON 和记忆库 JSON，不会导入账号或设置。</small></span>
+        <span className="backup-kind-actions">
+          <button type="button" className="backup-restore" disabled={!!busy || !isLocalMode()} onClick={() => operitFile.current?.click()}>选择文件</button>
+          <input ref={operitFile} hidden type="file" accept=".json,application/json" aria-label="选择 Operit 导出文件"
+            disabled={!!busy || !isLocalMode()} onChange={event => void previewOperit(event.currentTarget)} />
+        </span>
+      </div>
+      {!isLocalMode() && <p className="backup-hint">Operit 导入仅在本机模式可用。</p>}
+      {operit && isLocalMode() && <div className="backup-operit-preview">
+        <b>{operit.name}</b>
+        <p className="backup-hint">{operit.data.kind === 'chats'
+          ? '识别到 ' + operit.data.chats.length + ' 个会话、' + operit.data.messages + ' 条消息。仅导入当前选中的回复版本。'
+            + (operit.data.omitted ? ' 跳过 ' + operit.data.omitted + ' 条非聊天或空消息。' : '')
+          : '识别到 ' + operit.data.memories.length + ' 条记忆，导入后进入候选，不会立即用于聊天。'
+            + (operit.data.links ? ' 不导入 Operit 的记忆连线。' : '')}
+          {operit.data.skip ? ' 另有 ' + operit.data.skip + ' 项重复或格式不支持。' : ''}
+          {operit.data.redactions ? ' 已隐藏 ' + operit.data.redactions + ' 处疑似密钥或口令。' : ''}
+        </p>
+        {operit.data.kind === 'chats' && operit.data.chats.length > 0 &&
+          <p className="backup-hint">会话：{operit.data.chats.slice(0, 4).map(chat => chat.title).join('、')}{operit.data.chats.length > 4 ? ' 等' : ''}</p>}
+        <label className="backup-operit-target">目标助手
+          <select value={operitAssistant} disabled={!!busy} onChange={event => setOperitAssistant(event.target.value)}>
+            <option value="">请选择助手</option>
+            {assistants.map(assistant => <option key={assistant.id} value={assistant.id}>{assistant.name}</option>)}
+          </select>
+        </label>
+        {operit.data.kind === 'chats' && <div className="backup-operit-preview-privacy">
+          <label><input type="checkbox" checked={operitPrivate} disabled={!!busy} onChange={event => setOperitPrivate(event.currentTarget.checked)} /> 将导入聊天按私密保护</label>
+          <p className="backup-hint">开启后，历史原文只有在当前私密语境符合要求时才会用于回复，仍可在聊天记录中查看。</p>
+        </div>}
+        <span className="backup-kind-actions">
+          <button type="button" className="backup-restore" disabled={!!busy} onClick={() => {setOperit(null);setOperitAssistant('')}}>取消</button>
+          <button type="button" className="backup-save" disabled={!!busy || !operitAssistant ||
+            !(operit.data.kind === 'chats' ? operit.data.chats.length : operit.data.memories.length)}
+            onClick={() => void confirmOperit()}>导入</button>
+        </span>
+      </div>}
     </div>
     {native && <div className="backup-files">
       <div className="backup-files-head"><b>本机备份</b><span>{files.length ? files.length + ' 个' : '还没有'}</span></div>

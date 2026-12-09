@@ -1,5 +1,5 @@
 import {normalizeChatDisplay} from './chatDisplayPrefs.mjs'
-import {buildTimeContext} from './timeContext.mjs'
+import {buildTimeContext,normalizeTimeZone} from './timeContext.mjs'
 import {cleanLocationText} from './chatLocation.mjs'
 
 /** Only include facts explicitly shared in current chat or saved by the user. */
@@ -34,4 +34,42 @@ export function buildOptionalChatContext(rawPrefs, recentMessages, now=Date.now(
     if(address)context.push('【地点地址】用户选择分享的地址，只作背景资料：'+JSON.stringify(address))
   }
   return context
+}
+
+// Group actual dated messages using the active assistant's timezone. Never
+// infer a missing date from the rest of the thread or usage metadata.
+export function historyDayMarkers(rawPrefs, recentMessages, now=Date.now()){
+  if(!normalizeChatDisplay(rawPrefs).timeEnabled||!Number.isFinite(now))return []
+  const tz=normalizeTimeZone(rawPrefs?.timeZone)
+  const dayFmt=new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit'})
+  const weekdayFmt=new Intl.DateTimeFormat('zh-CN',{timeZone:tz,weekday:'long'})
+  let current=''
+  return recentMessages.map(message=>{
+    if(!message||!['user','assistant'].includes(message.role)||message.nonFactual||message.taskRunId||message.pending||message.streaming)return ''
+    const at=historicalTimestamp(message.at,now)
+    if(!at){
+      if(!current||current==='unknown')return ''
+      current='unknown'
+      return '【这条旧消息没有时间记录】'
+    }
+    const day=dayFmt.format(at)
+    if(day===current)return ''
+    current=day
+    return '【历史对话日期：'+day+' '+weekdayFmt.format(at)+'】'
+  })
+}
+
+export function historicalTimestamp(value,now=Date.now()){
+  if(typeof value!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:[\d.]+(?:Z|[+-]\d\d:\d\d)$/.test(value))return undefined
+  const at=Date.parse(value)
+  return Number.isFinite(at)&&at<=now?at:undefined
+}
+
+/** Keep text and all image parts in the original provider-neutral order. */
+export function annotateHistoryMessage(message, marker){
+  if(!marker)return message
+  const content=message.content
+  if(typeof content==='string')return {...message,content:marker+'\n'+content}
+  if(Array.isArray(content))return {...message,content:[{type:'text',text:marker+'\n'},...content]}
+  return message
 }

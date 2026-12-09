@@ -1,9 +1,11 @@
 import {useEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode} from 'react'
-import {EMOTION_TAGS,type EmotionState,type EmotionTag} from './emotionState.mjs'
+import {EMOTION_TAGS,type EmotionTag} from './emotionState.mjs'
 import {useMemoryRecords,type MemoryRecord} from './memoryGovernance'
 import {MemorySourceDetails} from './MemorySourceDetails'
-import type {DreamNote,ProfileTrait} from './dreamStore.mjs'
+import {MemoryCorridor} from './MemoryCorridor'
+import type {ProfileTrait} from './dreamStore.mjs'
 import {useDreamSpace} from './useDreamSpace'
+import {DreamJournal} from './DreamJournal'
 import type {MemorySourceConversation} from './memorySource.mjs'
 import {pushBackHandler} from './backStack.mjs'
 import {starLayout} from './memoryVisuals.mjs'
@@ -11,7 +13,7 @@ import {IconBack,IconChevronRight,IconClose} from './icons'
 import './PhoneSpace.css'
 import './PhoneMemoryScenes.css'
 
-const galleryTabs=[{id:'stars',label:'星空'},{id:'garden',label:'花园'},{id:'diary',label:'日记'}] as const
+const galleryTabs=[{id:'corridor',label:'回廊'},{id:'stars',label:'星空'},{id:'garden',label:'花园'},{id:'diary',label:'日记'}] as const
 type GalleryTab=typeof galleryTabs[number]['id']
 type Scene=GalleryTab|'dream'
 export type MemorySpaceTab=Scene|'memory'|'river'|'profile'
@@ -142,36 +144,6 @@ function Garden({records,traits,onOpen}:{records:MemoryRecord[];traits:ProfileTr
     <ScenePager index={index} total={pages} label="花园翻页" onChange={setPage}/>
   </>
 }
-function dreamEmotion(note:DreamNote,records:MemoryRecord[]):EmotionTag|undefined{
-  // Prefer explicit saved emotion, then the strongest emotion in a linked
-  // source memory; don't fabricate emotion using present-day assistant state.
-  const metadata=note as DreamNote&{emotion?:EmotionTag|EmotionState}
-  const tag=typeof metadata.emotion==='string'?metadata.emotion:metadata.emotion?.primaryEmotion
-  if(tag&&EMOTION_TAGS.includes(tag))return tag
-  const sources=new Set(note.relations?.flatMap(row=>[row.sourceId,row.targetId]))
-  return records.filter(row=>sources.has(row.id)&&row.emotion)
-    .sort((a,b)=>(b.emotion?.emotionIntensity??0)-(a.emotion?.emotionIntensity??0))[0]?.emotion?.primaryEmotion
-}
-function DreamJournal({notes,records}:{notes:DreamNote[];records:MemoryRecord[]}){
-  const [page,setPage]=useState(0)
-  const [expanded,setExpanded]=useState(false)
-  const index=Math.min(page,Math.max(0,notes.length-1)),note=notes[index]
-  if(!note)return <div className="phone-memory-paper"><EmptyScene scene="dream"/></div>
-  const emotion=dreamEmotion(note,records)
-  return <>
-    <article className="phone-memory-paper phone-memory-dream-page" data-tone={toneOf(emotion)} key={note.id}>
-      <SceneIllustration scene="dream"/>
-      <header><span>{memoryDate(note.createdAt)}</span><small>{emotion?emotion+' · ':''}梦境</small></header>
-      <p>{note.summary||note.monologue}</p>
-      {note.monologue&&note.summary&&note.monologue.trim()!==note.summary.trim()&&<>
-        <button type="button" className="phone-memory-expand" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded?'收起信笺':'展开信笺'}</button>
-        {expanded&&<div className="phone-memory-letter-text">{note.monologue}</div>}
-      </>}
-      <small className="phone-memory-dream-mark">梦中想象，非真实记忆</small>
-    </article>
-    <ScenePager index={index} total={notes.length} label="夜梦日记翻页" onChange={next=>{setPage(next);setExpanded(false)}}/>
-  </>
-}
 function Diary({records,traits,onOpen}:{records:MemoryRecord[];traits:ProfileTrait[];onOpen:(id:string)=>void}){
   const [page,setPage]=useState(0)
   const impressions=useMemo(()=>['user','assistant'].map(subject=>traits.find(row=>row.subject===subject)),[traits])
@@ -204,7 +176,7 @@ export function MemorySpace({person,initialTab,conversations}:{
   person:string;initialTab:MemorySpaceTab;conversations:MemorySourceConversation[]
 }){
   const isDream=initialTab==='dream'
-  const [gallery,setGallery]=useState<GalleryTab>(initialTab==='garden'||initialTab==='diary'?initialTab:'stars')
+  const [gallery,setGallery]=useState<GalleryTab>(initialTab==='stars'||initialTab==='garden'||initialTab==='diary'?initialTab:'corridor')
   const [detail,setDetail]=useState<string|null>(null)
   const space=useRef<HTMLDivElement>(null)
   const scene:Scene=isDream?'dream':gallery
@@ -219,9 +191,10 @@ export function MemorySpace({person,initialTab,conversations}:{
   const traits=useMemo(()=>(data?.traits??[]).filter(row=>!row.deletedAt&&row.status==='confirmed').sort((a,b)=>b.updatedAt-a.updatedAt),[data])
   const selected=visible.find(row=>row.id===detail)
   const panels:Record<Scene,ReactNode>={
+    corridor:<MemoryCorridor key={person} records={visible} onOpen={setDetail}/>,
     stars:<Sky records={visible} onOpen={setDetail}/>,
     garden:<Garden records={visible} traits={traits} onOpen={setDetail}/>,
-    dream:<DreamJournal notes={data?.notes??[]} records={visible}/>,
+    dream:<DreamJournal key={person} notes={data?.notes??[]}/>,
     diary:<Diary records={visible} traits={traits} onOpen={setDetail}/>,
   }
   return <div ref={space} className="phone-space memory-space phone-memory-space">
@@ -240,7 +213,6 @@ export function MemorySpace({person,initialTab,conversations}:{
     </div>}
     <section id={isDream?undefined:'phone-memory-panel'} role={isDream?undefined:'tabpanel'} data-memory-scene={scene}
       aria-label={isDream?'夜梦回响':undefined} aria-labelledby={isDream?undefined:'phone-memory-tab-'+scene}>
-      {isDream&&<header className="phone-memory-scene-head"><h2>夜梦回响</h2></header>}
       {((scene==='dream'&&dreamError)||(scene!=='dream'&&recordsError))&&<p role="alert">暂时读不到{scene==='dream'?'夜梦':'这片记忆'}。</p>}
       {panels[scene]}
     </section>

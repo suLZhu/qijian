@@ -1,0 +1,97 @@
+@font-face {
+  font-family: "Qijian Dream Letter";
+  src: url("./assets/dream/night-letter.woff") format("woff");
+  font-display: swap;
+  font-style: normal;
+  font-weight: 400;
+  unicode-range: U+591C,U+68A6,U+56DE,U+54CD;
+}
+.dream-journal {
+  --dream-paper: color-mix(in srgb, var(--accent-color) 4%, var(--bg-surface));
+  --dream-crease: color-mix(in srgb, var(--text-secondary) 13%, var(--transparent));
+  --dream-line: color-mix(in srgb, var(--divider-color) 65%, var(--transparent));
+  --dream-book-font: var(--qj-paper-heading-font, var(--font-family, serif));
+  width: min(100%, 32rem);
+  margin-inline: auto;
+}
+.dream-journal-paper {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-block-size: clamp(21rem, 55svh, 38rem);
+  padding: var(--space-6) clamp(var(--space-5), 7vw, calc(var(--space-6) * 2));
+  isolation: isolate;
+  background:
+    linear-gradient(90deg, var(--dream-crease), var(--transparent) var(--space-3)),
+    radial-gradient(ellipse at 92% 4%, color-mix(in srgb, var(--accent-color) 7%, var(--transparent)), var(--transparent) 46%),
+    var(--dream-paper);
+  border: var(--border-width) var(--border-style) var(--border-color);
+  border-radius: var(--radius-control) var(--radius-card) var(--radius-card) var(--radius-control);
+  box-shadow: var(--shadow-card);
+}
+.dream-journal-paper[data-dream-cover=true] {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.dream-journal-paper[data-dream-cover=true]::before {
+  position: absolute;
+  z-index: -1;
+  content: "";
+  pointer-events: none;
+  inset: var(--space-3);
+  border: var(--border-width) var(--border-style) var(--dream-line);
+  border-radius: inherit;
+}
+.dream-journal-mark {
+  inline-size: min(43%, 9rem);
+  color: var(--accent-color);
+  stroke: currentColor;
+  stroke-width: 1.05;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 var(--border-width) 0 var(--bg-surface));
+}
+.dream-journal-paper h2 {
+  margin: var(--space-2) 0;
+  font-family: var(--dream-journal-title-font, "Qijian Dream Letter", "Kaiti SC", "STKaiti", KaiTi, var(--dream-book-font));
+  font-weight: 400;
+  font-size: clamp(1.6rem, 7vw, 2.45rem);
+  letter-spacing: .13em;
+  color: var(--text-primary);
+  text-shadow: 0 var(--border-width) var(--bg-surface);
+}
+.dream-journal-paper[data-dream-cover=true] p { margin: 0; color: var(--text-secondary); }
+.dream-journal button.dream-journal-open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--ui-control-height);
+  margin-block-start: var(--space-4);
+  color: var(--text-primary);
+  border: 0;
+  background: var(--transparent);
+}
+.dream-journal-paper header {
+  padding-block-end: var(--space-3);
+  border-block-end: var(--border-width) var(--border-style) var(--dream-line);
+  font-family: var(--dream-book-font);
+  font-size: var(--type-item);
+}
+.dream-journal-content {
+  flex: 1;
+  margin: var(--space-4) 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--dream-book-font);
+  font-size: max(var(--type-item), .95rem);
+  line-height: 1.95;
+}
+.dream-journal-paper footer {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-block-start: auto;
+}
+.dream-journal-page-number { margin-inline-start: auto; color: var(--text-secondary); font-variant-numeric: tabular-nums; }

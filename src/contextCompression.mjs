@@ -174,7 +174,7 @@ export function searchHistory(conversations, person, query, limit = 6) {
         conversationId: conversation.id,
         title,
         role: message.role,
-        at: message.at || conversation.updatedAt || '',
+        at: message.taskRunId || message.nonFactual ? '' : message.at || '',
         content: content.slice(0, 700),
         score,
       })

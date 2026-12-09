@@ -1,0 +1,50 @@
+import {useRef,useState} from 'react'
+import type {DreamNote} from './dreamStore.mjs'
+import {IconBack,IconChevronRight} from './icons'
+import './DreamJournal.css'
+
+const dreamDate=new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'long',day:'numeric'})
+const dreamWeekday=new Intl.DateTimeFormat('zh-CN',{weekday:'long'})
+
+export function DreamJournal({notes}:{notes:DreamNote[]}){
+  const [page,setPage]=useState(0)
+  const paper=useRef<HTMLElement>(null)
+  const index=Math.min(page,notes.length)
+  const note=index?notes[index-1]:undefined
+  const date=note&&new Date(note.createdAt)
+  function turn(next:number){
+    setPage(Math.max(0,Math.min(notes.length,next)))
+    paper.current?.closest('.qj-main')?.scrollTo({top:0})
+  }
+  return <div className="dream-journal" onKeyDown={event=>{
+    if(event.key==='ArrowLeft'&&index>0){event.preventDefault();turn(index-1)}
+    if(event.key==='ArrowRight'&&index<notes.length){event.preventDefault();turn(index+1)}
+  }}>
+    <article ref={paper} key={note?.id??'cover'} className="dream-journal-paper phone-memory-dream-page"
+      data-dream-cover={!note} aria-label={note?'梦境正文':'夜梦回响封面'}>
+      {note?<>
+        <header>
+          {date&&Number.isFinite(date.getTime())?<time dateTime={date.toISOString()}>{dreamDate.format(date)}，{dreamWeekday.format(date)}</time>:<span>未记日期</span>}
+        </header>
+        <p className="dream-journal-content">{note.monologue?.trim()?note.monologue:note.summary}</p>
+        <footer>
+          <small>梦中想象，非真实记忆</small>
+          <span className="dream-journal-page-number" aria-label={'第 '+index+' 页'}>{String(index).padStart(2,'0')}</span>
+        </footer>
+      </>:<>
+        <svg className="dream-journal-mark" viewBox="0 0 150 100" fill="none" aria-hidden="true">
+          <path d="M86 13c-18 6-25 25-15 40 8 12 23 15 36 8-11 16-35 19-49 3C42 47 53 17 76 13c3-.6 7-.7 10 0Z"/>
+          <path d="M96 24v17m-8-8h16m12 11v9m-4.5-4.5h9M22 85c9-19 19-22 40-22m-31 9c-1-7-5-12-11-14 0 7 3 12 11 14Zm9-5c2-7 9-10 14-8-3 5-8 8-14 8Zm-16 17c8-4 15-3 19 1-7 3-13 1-19-1Zm77-7c10 1 19-2 26-10m-10 9c7 4 13 3 17 0-4-3-10-3-17 0Z"/>
+        </svg>
+        <h2>夜梦回响</h2>
+        <p>{notes.length?'一册枕边的梦记。':'今夜的纸页还空着。'}</p>
+        {notes.length>0&&<button type="button" className="dream-journal-open" onClick={()=>turn(1)}>翻开日记 <IconChevronRight size={16}/></button>}
+      </>}
+    </article>
+    {index>0&&<nav className="phone-memory-pager" aria-label="夜梦日记翻页">
+      <button type="button" data-icon-action="" aria-label={index===1?'回到封面':'上一页'} onClick={()=>turn(index-1)}><IconBack size={16}/></button>
+      <span aria-live="polite">{index} / {notes.length}</span>
+      <button type="button" data-icon-action="" aria-label="下一页" disabled={index===notes.length} onClick={()=>turn(index+1)}><IconChevronRight size={16}/></button>
+    </nav>}
+  </div>
+}

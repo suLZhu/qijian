@@ -13,7 +13,7 @@ import {circleMemoryContext,circleMemoryQuery} from './circleMemory.mjs'
 import {applyMomentReaction,momentForAssistant,parseMomentReaction} from './circleMoments.mjs'
 import {announceMcpBindingChange,useMcpSettings,type McpLibraryItem} from './useMcpSettings'
 import './McpSettings.css'
-import {buildOptionalChatContext} from './chatInjectionContext.mjs'
+import {annotateHistoryMessage,buildOptionalChatContext,historicalTimestamp,historyDayMarkers} from './chatInjectionContext.mjs'
 import {assistantVoiceRepliesEnabled} from './assistantVoiceReplies.mjs'
 import {generateConfiguredImage, hasConfiguredImage, loadImageConfig, saveGeneratedImage} from './chatImage'
 import {requestsChatImage} from './chatImageIntent.mjs'
@@ -78,6 +78,7 @@ import { memorySourceWindow, relativeMemoryTime } from './memorySource.mjs'
 import { fetchMemoryRecordsWithin, rankMemoryRecords } from './memoryPages.mjs'
 import { UiDialogHost } from './UiDialogHost'
 import { SystemSetupSheet } from './SystemSetupSheet'
+import { appendOperitChats, type OperitChat } from './operitImport.mjs'
 const BackupCenter = lazy(() => import('./BackupCenter').then(module => ({ default: module.BackupCenter })))
 import { WebBrowser, type WebPage } from './WebBrowser'
 import { GUIDE_BRIEF, GUIDE_MARKDOWN } from './guide.mjs'
@@ -1706,12 +1707,20 @@ export default function App() {
       }
       // 当前聊天窗优先召回：凡是因为已有摘要或本轮窗口裁剪而没有逐条发送的旧消息，
       // 都先做一次本地关键词检索。零网络、零模型调用，不增加首包前置耗时。
+      const chatPrefs = loadChatDisplay()
+      const injection = options.agent ? {...chatPrefs,timeZone} : loadChatInjection(target,timeZone)
+      const injectHistoryDates = !options.agent && injection.timeEnabled
+      const historyClock = Date.now()
       const omittedCount=Math.max(0,priorHistory.length-visibleHistory.length)
       const omittedHistory=omittedCount?priorHistory.slice(0,omittedCount).filter(m=>!isPrivateMemory(m)):[]
       const localRecallHits=text.length>=2?searchMessageList(omittedHistory,text,4):[]
       const localRecallContext=localRecallHits.length
         ? '【当前聊天窗旧原文召回（优先级高于跨会话记忆；仅补充与本轮相关的旧细节）】\n'
-          + localRecallHits.map((hit:any)=>'【'+(hit.role==='user'?'用户':'助手')+'旧原话】\n'+clipContextText(hit.content,900)).join('\n\n')
+          + localRecallHits.map(hit=>{
+            const source=omittedHistory[hit.index]
+            const day=injectHistoryDates&&source?historyDayMarkers(injection,[source],historyClock)[0]:''
+            return [day,'【'+(hit.role==='user'?'用户':'助手')+'旧原话】',clipContextText(hit.content,900)].filter(Boolean).join('\n')
+          }).join('\n\n')
         : ''
       // Restore previously uploaded image bytes for the model; a filename is not vision.
       const fetchVisionImage = (url:string, signal=abortController.signal) => url.startsWith('/api/attachments/')
@@ -1747,14 +1756,13 @@ export default function App() {
         6000,2000
       ).join('\n\n')
       if(Array.isArray(currentContent)){if(userTop)currentContent=[{type:'text',text:'【世界书】\n'+userTop+'\n\n'},...currentContent];if(userTail)currentContent=[...currentContent,{type:'text',text:'\n\n【世界书】\n'+userTail}]}else currentContent=[userTop&&'【世界书】\n'+userTop,currentContent,userTail&&'【世界书】\n'+userTail].filter(Boolean).join('\n\n')
-      const historyWithWorld:any[]=[...previous]
+      const historyDates=injectHistoryDates?historyDayMarkers(injection,visibleHistory,historyClock):[]
+      const historyWithWorld:any[]=previous.map((message,index)=>annotateHistoryMessage(message,historyDates[index]))
       const assistantWorld=takeWithinBudget(
         matched.filter(e=>e.target==='assistant').map(e=>'【世界书：'+clipContextText(e.title,120)+'】\n'+clipContextText(e.content,1800)),
         6000,2000
       )
       for(const content of assistantWorld){historyWithWorld.push({role:'assistant',content})}
-      const chatPrefs = loadChatDisplay()
-      const injection = options.agent ? {...chatPrefs,timeZone} : loadChatInjection(target,timeZone)
       let weather = ''
       if (injection.weatherCity) {
         const signal = AbortSignal.any([abortController.signal, AbortSignal.timeout(1100)])
@@ -2183,7 +2191,9 @@ export default function App() {
               const searchable={[target]:(conversations[target]||[]).filter(c=>!isPrivateMemory(c)).map(c=>({...c,
                 title:c.messages.some(isPrivateMemory)?'历史会话':c.title,
                 messages:(c.id===sendConversationId?priorHistory:c.messages).filter(m=>!isPrivateMemory(m))}))}
-              const hits=searchHistory(searchable,target,query,Number(args.limit)||6)
+              const hits=searchHistory(searchable,target,query,Number(args.limit)||6).map(({at,...hit})=>({
+                ...hit,...(injectHistoryDates&&historicalTimestamp(at,historyClock)!==undefined?{at}:{})
+              }))
               resultContent=JSON.stringify({person:target,query,hits,note:hits.length?'':'没有检索到相关原文。'})
             }else if(localWorldbookTool){
               const owned=worldEntries.filter(e=>e.boundCharacters?.includes(target))
@@ -3433,7 +3443,18 @@ export default function App() {
     }}
     renderMemorySpace={(target,tab)=><MemorySpace key={target+':'+tab} person={target} initialTab={tab} conversations={conversations[target]||[]}/>}
     renderProfile={target=> <AssistantProfile key={target} person={target} displayName={displayName} setAssistants={setAssistants} characters={characters} setCharacters={setCharacters} userSettings={userSettings} setUserSettings={setUserSettings}/>}
-    renderBackup={()=> <BackupCenter people={assistants.map(a=>a.id)} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles}/>}
+    renderBackup={()=> <BackupCenter people={assistants.map(a=>a.id)} assistants={assistants}
+      onImportChats={(target:string, incoming:OperitChat[])=>{
+        if (!isLocalMode() || !assistants.some(assistant=>assistant.id===target)) throw new Error('目标助手或存储模式已变化，请重新选择。')
+        const {conversations:next, added, skipped}=appendOperitChats<Conversation>(conversationsRef.current,target,incoming)
+        if (added) {
+          try { localStorage.setItem('ai-home.conversations',JSON.stringify(next)) }
+          catch { throw new Error('本机聊天存储空间不足；没有导入这份聊天，请在 Operit 分批导出。') }
+          conversationsRef.current=next
+          setConversations(next)
+        }
+        return {added, skipped}
+      }} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles}/>}
     renderResource={(kind,worldAssistant)=> <ResourceLibrary key={kind} only={kind} worldAssistant={worldAssistant} mcp={mcpSettings} people={assistants.map(a=>a.id)} worldEntries={worldEntries} setWorldEntries={setWorldEntries} modelProfiles={modelProfiles} setModelProfiles={setModelProfiles} bindings={bindings} setBindings={setBindings} displayName={displayName}/>}
     renderWorkflow={(scope,defaultAssistant,requestNew)=><WorkflowPanel scope={scope} defaultAssistant={defaultAssistant} requestNew={requestNew}
       people={assistants.map(a=>({id:a.id,name:displayName(a.id)}))}

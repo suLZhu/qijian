@@ -268,3 +268,26 @@ test('只开时间注入时也给旧消息明确的本地日期，不把上周�
   const [sameDay]=buildOptionalChatContext({timeZone:'Asia/Shanghai'},[{role:'user',at:'2026-12-08T16:01:00Z'}],now)
   assert.match(sameDay,/2026-12-09 星期三 00:01.*只有确实相隔很短/)
 })
+
+test('历史日期按助手时区标记，未知不靠用量、后台或未来时间猜测',async()=>{
+  const {historyDayMarkers,annotateHistoryMessage}=await import('../src/chatInjectionContext.mjs')
+  const now=Date.parse('2026-12-09T12:00:00Z'), prefs={timeEnabled:true,timeZone:'Asia/Tokyo'}
+  const rows=[
+    {role:'user',at:'2026-11-27T15:01:00Z'},
+    {role:'assistant',at:'2026-11-28T01:00:00Z'},
+    {role:'user',usage:{at:'2026-11-29T01:00:00Z'}},
+    {role:'assistant',taskRunId:'background',at:'2026-12-01T01:00:00Z'},
+    {role:'user',at:'2026-12-05T01:00:00Z'},
+    {role:'assistant',at:'2026-12-10T01:00:00Z'},
+  ]
+  assert.deepEqual(historyDayMarkers(prefs,rows,now),[
+    '【历史对话日期：2026-11-28 星期六】','','【这条旧消息没有时间记录】','',
+    '【历史对话日期：2026-12-05 星期六】','【这条旧消息没有时间记录】',
+  ])
+  assert.deepEqual(historyDayMarkers({...prefs,timeEnabled:false},rows,now),[])
+  const image={type:'image_url',image_url:{url:'data:image/png;base64,test'}}
+  const message={role:'user',content:[image]}
+  const annotated=annotateHistoryMessage(message,'【旧日记录】')
+  assert.deepEqual(annotated.content,[{type:'text',text:'【旧日记录】\n'},image])
+  assert.deepEqual(message.content,[image])
+})

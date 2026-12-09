@@ -121,3 +121,8 @@ test('语音台词作为助手上下文回退，不改可见正文或重复注�
   assert.match(conversationExcerpt([voiceOnly]),/今晚在港口见/)
   assert.doesNotMatch(conversationExcerpt([voiceOnly]),/不应被当作语音/)
 })
+
+test('聊天原文没有时间时不能拿会话更新时间冒充原文日期',()=>{
+  const hits=searchHistory({a:[{id:'c1',updatedAt:'2026-12-06T10:00:00Z',messages:[{role:'user',content:'走过花园'}]}]},'a','花园')
+  assert.equal(hits[0].at,'')
+})
