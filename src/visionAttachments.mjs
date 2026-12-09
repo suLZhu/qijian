@@ -173,7 +173,7 @@ function compactHistoryImage(url, signal) {
   })
 }
 
-async function getHistoryImage(a, { cache, scope, fetchAttachment, signal }) {
+async function getHistoryImage(a, { cache, scope, fetchAttachment, signal, readThumbnail }) {
   // Embedded preview is the only existing compressed/thumbnail format on a
   // message. Stable asset URLs still hold the original; never fetch an
   // external thumbnail alongside a good local source.
@@ -185,6 +185,12 @@ async function getHistoryImage(a, { cache, scope, fetchAttachment, signal }) {
   const cached=key?cache?.get(key):''
   if(cached)return cached
   let url=inline
+  if (!url&&ref&&readThumbnail) {
+    const thumbnail=await readThumbnail(scope,ref).catch(()=>'')
+    signal.throwIfAborted()
+    // Do not copy this entry into the RAM cache: its absolute disk expiry still applies.
+    if(dataImage(thumbnail)&&thumbnail.length<=HISTORY_IMAGE_LIMIT)return thumbnail
+  }
   if (!url) {
     if (!ref) throw Error('missing')
     const response=await fetchAttachment(ref,signal)
@@ -207,7 +213,7 @@ async function getHistoryImage(a, { cache, scope, fetchAttachment, signal }) {
 const historicalFailureText={timeout:'历史图片读取超时',unavailable:'历史图片文件不可用'}
 
 /** Rebuild only the chosen previous turn, with one deadline for both images. */
-export async function historicalMessageWithVision(message, {fetchAttachment, signal, scope = '', cache, timeoutMs = HISTORY_VISION_TIMEOUT_MS} = {}) {
+export async function historicalMessageWithVision(message, {fetchAttachment, signal, scope = '', cache, readThumbnail, timeoutMs = HISTORY_VISION_TIMEOUT_MS} = {}) {
   signal?.throwIfAborted()
   const attachments=(message.attachments||[]).filter(a=>/^image\//i.test(String(a?.type||''))).slice(-2)
   const io=new AbortController()
@@ -221,7 +227,7 @@ export async function historicalMessageWithVision(message, {fetchAttachment, sig
   const timer=setTimeout(()=>io.abort(new DOMException('历史图片读取超时','TimeoutError')),timeoutMs)
   try {
     const outcomes=await Promise.all(attachments.map(async a=>{
-      const read=getHistoryImage(a,{fetchAttachment,signal:io.signal,scope,cache}).catch(()=>null)
+      const read=getHistoryImage(a,{fetchAttachment,signal:io.signal,scope,cache,readThumbnail}).catch(()=>null)
       const url=await Promise.race([read,interrupted])
       if(url)return {part:{type:'image_url',image_url:{url}}}
       return {failure:io.signal.reason?.name==='TimeoutError'?'timeout':'unavailable'}

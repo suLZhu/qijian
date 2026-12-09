@@ -96,6 +96,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(MemoryDirectoryPlugin.class);
         registerPlugin(ChatLocationPlugin.class);
         registerPlugin(PhoneFilesPlugin.class);
+        registerPlugin(ChatThumbnailPlugin.class);
         registerPlugin(PhoneCallPlugin.class);
         registerPlugin(AutonomousLockPlugin.class);
         super.onCreate(savedInstanceState);

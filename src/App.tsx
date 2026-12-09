@@ -36,6 +36,7 @@ import { readDreamDashboard } from './dreamStore.mjs'
 import { classifyTurnEmotion } from './emotionState.mjs'
 import { EMOTION_UPDATED, isCurrentEmotionReply, readLatestEmotion, readRecentTurnEmotions, saveTurnEmotion } from './emotionStore.mjs'
 import { readChatAttachment } from './chatAttachment'
+import {cacheSentChatThumbnails,readChatThumbnail,maintainChatThumbnails} from './chatThumbnailCache'
 const HearingSettings = lazy(() => import('./HearingSettings').then(module => ({ default: module.HearingSettings })))
 const UsageStats = lazy(() => import('./UsageStats').then(module => ({ default: module.UsageStats })))
 import {SettingsInjection} from './SettingsInjection'
@@ -435,6 +436,12 @@ export default function App() {
   // Drafts are isolated by assistant AND conversation, including during background generation.
   const [sendingScopes, setSendingScopes] = useState<Record<string,boolean>>({})
   const [historyVisionCache] = useState(createHistoryVisionCache)
+  useEffect(()=>{
+    maintainChatThumbnails()
+    const resume=()=>{if(!document.hidden)maintainChatThumbnails()}
+    document.addEventListener('visibilitychange',resume)
+    return ()=>document.removeEventListener('visibilitychange',resume)
+  },[])
   const [generationStages, setGenerationStages] = useState<Record<string,''|'preparing'|'connecting'|'streaming'|'buffering'|'tools'>>({})
   const draftKey = pendingScopeKey(person, activeConversationIds[person] || '')
   const sending = !!sendingScopes[draftKey]
@@ -1542,6 +1549,10 @@ export default function App() {
           ? [...prev,assistantDraft]
           : [...(pendingUserId ? prev.filter(m => m.id !== pendingUserId && m.id !== pendingReplyId) : prev),userMessage,{...assistantDraft,nonFactual:asksForDream||undefined}],sendConversationId)
     if(options.insertUser!==false)options.onUserAccepted?.()
+    const visionScope=JSON.stringify([getApiBase(),target,sendConversationId])
+    if(options.insertUser!==false&&!options.agent&&!privateTurn&&attachments.some(a=>a.type.startsWith('image/'))){
+      void cacheSentChatThumbnails(visionScope,attachments)
+    }
     if(options.insertUser!==false && !options.preserveDraft)setDrafts(previous=>({...previous,[pendingScopeKey(target,sendConversationId)]:''}))
     if(options.clearRetryDraft){
       const key=pendingScopeKey(target,sendConversationId), original=drafts[key]||''
@@ -1716,7 +1727,7 @@ export default function App() {
         if(!historyVisionIndexes.has(index))return historicalMessageWithoutVision(readable)
         const result=await historicalMessageWithVision(readable,{
           fetchAttachment:fetchVisionImage, signal:abortController.signal, cache:historyVisionCache,
-          scope:JSON.stringify([getApiBase(),target,sendConversationId]),
+          scope:visionScope, readThumbnail:privateTurn?undefined:readChatThumbnail,
         })
         if(result.notice)updateMessages(target,prev=>prev.map(row=>row.id===assistantMessageId
           ?{...row,historyVisionNotice:result.notice}:row),sendConversationId)
@@ -3307,6 +3318,7 @@ export default function App() {
     draft={draft}
     sending={sending}
     generationStage={generationStages[draftKey]}
+    generatingMessageId={sendAbortRef.current[draftKey]?.id}
     chatError={chatError?.scope===draftKey?chatError.message:undefined}
     onPersonChange={selectChatAssistant}
     onConversationChange={drawerSwitch}

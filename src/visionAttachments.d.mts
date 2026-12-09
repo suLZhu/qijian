@@ -26,5 +26,6 @@ export function historicalMessageWithVision(message:{role:string;content?:string
   signal?:AbortSignal;
   scope?:string;
   cache?:HistoryVisionCache;
+  readThumbnail?:(scope:string,reference:string)=>Promise<string>;
   timeoutMs?:number;
 }):Promise<{ message:{role:string;content:string | Array<VisionPart | VisionTextPart>}; notice:string }>

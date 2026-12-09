@@ -115,6 +115,7 @@ type AppLayoutProps = {
   draft?: string
   sending?: boolean
   generationStage?: string
+  generatingMessageId?: string
   pending?: {text:string;status:string;attachments?:{name?:string}[]}
   onCancelPending?:()=>void
   onEditPending?:(text:string)=>boolean
@@ -488,7 +489,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const historyLimit = baseHistoryLimit + (readingThisHistory ? Math.max(0,actualMessages.length-readingThisHistory.count) : 0)
   const display = useChatDisplay()
   const stage = props.generationStage
-  const showGeneration = props.sending && stage !== 'streaming'
   const generationLabel = stage === 'tools' ? '调用工具' : stage === 'connecting' ? '连接中' : stage === 'buffering' ? '生成中' : '准备中'
 
   const historyStart = Math.max(0, actualMessages.length - historyLimit)
@@ -721,6 +721,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           const hasVoice=voiceBars.length>0
           const text=cleanupMessageText(m.content||'')
           const showReasoning=Boolean(display.showReasoning&&m.reasoning)
+          // This belongs to the exact reply in this conversation, never an older or off-screen request.
+          const waiting=Boolean(props.sending&&m.id&&m.id===props.generatingMessageId&&
+            m.role==='assistant'&&!text&&!showReasoning&&!m.taskRunId&&!m.attachments?.length)
           const voiceOnly=hasVoice&&!text&&!showReasoning&&!m.taskRunId
           const files=m.attachments?.filter(a=>!isPlayableVoice(a))||[]
           const photos=files.flatMap((a,index)=>a.type?.startsWith('image/')&&(a.preview||a.dataUrl||a.assetId)?[index]:[])
@@ -747,7 +750,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
               event.preventDefault();event.stopPropagation();toggleSelected(m.id)
             }}>
             {selecting&&m.id&&<label className="qj-select-rail"><input type="checkbox" checked={selected.includes(m.id)}
-              aria-label={'选择第 '+(historyStart+i+1)+' 条消息'} onChange={()=>toggleSelected(m.id!)}/></label>}{m.role!=='user'&&display.assistantAvatar&&<span className="qj-avatar">{avatar(person)}</span>}<div className="qj-message-content">{(display.time || (m.role === 'user' ? display.userName : display.assistantName)) && <div className="qj-message-meta">
+              aria-label={'选择第 '+(historyStart+i+1)+' 条消息'} onChange={()=>toggleSelected(m.id!)}/></label>}{m.role!=='user'&&(display.assistantAvatar||waiting)&&<span className={'qj-avatar'+(waiting?' qj-avatar-waiting':'')+(!display.assistantAvatar?' qj-avatar-waiting-only':'')}>
+          {display.assistantAvatar&&avatar(person)}
+          {waiting&&<span className="qj-generation-live" role="status">{generationLabel}</span>}
+        </span>}{!waiting&&<div className="qj-message-content">{(display.time || (m.role === 'user' ? display.userName : display.assistantName)) && <div className="qj-message-meta">
           {m.role==='user' ? (display.userName && (props.userName||'我')) : (display.assistantName && displayName(person))} {display.time && formatMessageTime(m)}
         </div>}{m.role==='assistant'?(m.content||m.reasoning||hasVoice||!m.attachments?.length)?<div className={'qj-ai-bubble'+(voiceOnly?' qj-voice-only':'')}>{showReasoning&&m.reasoning&&<MessageReasoning key={scope+m.id} source={m.reasoning}
           onTranslate={m.id?props.onTranslateReasoning:undefined}/>}{m.taskRunId&&<details className="reasoning"><summary>任务详情</summary><div className="reasoning-body">{m.taskDetails||m.contextNote||'定时任务'}</div></details>}{text&&<RichText text={text} previewHtml stickerSources={stickerSources}/>}
@@ -787,11 +793,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
               }}><IconRefresh size={16}/></button>}
             <button data-icon-action="" type="button" aria-label="关闭操作" title="关闭" onClick={()=>setMessageAction(null)}><IconClose size={16}/></button>
           </div>}
-        </div>{m.role==='user'&&display.userAvatar&&<span className="qj-avatar">{props.userAvatar?<img src={assetUrl(props.userAvatar)} alt=""/>:(props.userName||'我').slice(0,1)}</span>}</div>})}
-        {showGeneration && <span className="qj-generation-status" role="status">
-          <span className="qj-generation-dot" aria-hidden="true"/>{generationLabel}
-        </span>}
-
+        </div>}{m.role==='user'&&display.userAvatar&&<span className="qj-avatar">{props.userAvatar?<img src={assetUrl(props.userAvatar)} alt=""/>:(props.userName||'我').slice(0,1)}</span>}</div>})}
       </div>}
       {view === 'phone' && <div className={'assistant-theme-scope phone-theme-scope'+(phoneApp?'':' phone-desktop-theme-scope')} data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
         {phoneNotice&&<p role="alert" className="qj-phone-notice">{phoneNotice}</p>}

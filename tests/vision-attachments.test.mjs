@@ -109,3 +109,29 @@ test('stopping the parent send aborts historical image work without returning a 
   assert.equal(signal.aborted,true)
   await assert.rejects(p,/cancelled turn/)
 })
+
+test('on-device thumbnails supply old images without the original and respect scope and expiry', async()=>{
+  const {createHistoryVisionCache,historicalMessageWithVision}=await import('../src/visionAttachments.mjs')
+  const message={role:'user',content:'这张图',attachments:[{type:'image/png',assetId:'one'}]}
+  const url='data:image/webp;base64,AAAA'
+  let reads=0,originals=0,fresh=true
+  const opts={scope:'assistant/session-one',cache:createHistoryVisionCache(),
+    async readThumbnail(scope,ref){
+      reads++
+      assert.equal(ref,'/api/attachments/one')
+      if(fresh&&scope==='assistant/session-one')return url
+      return ''
+    },
+    async fetchAttachment(){originals++;return new Response(null,{status:404})},
+  }
+  const cached=await historicalMessageWithVision(message,opts)
+  assert.equal(cached.message.content[1].image_url.url,url)
+  assert.equal(originals,0)
+  const other=await historicalMessageWithVision(message,{...opts,scope:'assistant/session-two'})
+  assert.match(other.notice,/历史图片文件不可用/)
+  fresh=false
+  const expired=await historicalMessageWithVision(message,opts)
+  assert.match(expired.notice,/历史图片文件不可用/)
+  assert.equal(reads,3)
+  assert.equal(originals,2)
+})
