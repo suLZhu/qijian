@@ -284,21 +284,24 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 .qj-chat-title-line .qj-emotion-status{
   flex:0 1 auto;min-width:0;padding:0;border:0;border-radius:0;background:var(--transparent);box-shadow:var(--shadow-none);
   border-block-end:var(--border-width) var(--border-style) var(--qj-emotion-line,var(--accent-color));
-  color:var(--text-secondary);font-size:var(--type-meta);line-height:inherit;
+  color:var(--text-secondary);font-size:var(--type-meta);line-height:var(--ui-copy-line);
+  white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip;
 }
 /* Presentation only: the existing 12 stored tags are not changed. */
-.qj-chat-title-line .qj-emotion-status[data-emotion="悸动"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-danger,var(--danger)) 75%,var(--qj-mood-warning,var(--warning)))}
-.qj-chat-title-line .qj-emotion-status[data-emotion="渴慕"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-danger,var(--danger)) 65%,var(--accent-color))}
-.qj-chat-title-line .qj-emotion-status[data-emotion="撩拨"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-warning,var(--warning)) 70%,var(--qj-mood-danger,var(--danger)))}
-.qj-chat-title-line .qj-emotion-status[data-emotion="沉溺"]{--qj-emotion-line:color-mix(in srgb,var(--running) 70%,var(--qj-mood-danger,var(--danger)))}
-.qj-chat-title-line .qj-emotion-status[data-emotion="偏爱"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-danger,var(--danger)) 45%,var(--divider-color))}
-.qj-chat-title-line .qj-emotion-status[data-emotion="妒意"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-ok,var(--ok)) 70%,var(--accent-color))}
-.qj-chat-title-line .qj-emotion-status[data-emotion="委屈"]{--qj-emotion-line:color-mix(in srgb,var(--running) 35%,var(--divider-color))}
 .qj-chat-title-line .qj-emotion-status[data-emotion="嗔怒"]{--qj-emotion-line:var(--qj-mood-danger,var(--danger))}
-.qj-chat-title-line .qj-emotion-status[data-emotion="戏谑"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-warning,var(--warning)) 60%,var(--qj-mood-ok,var(--ok)))}
 .qj-chat-title-line .qj-emotion-status[data-emotion="雀跃"]{--qj-emotion-line:var(--qj-mood-warning,var(--warning))}
-.qj-chat-title-line .qj-emotion-status[data-emotion="思念"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-ok,var(--ok)) 70%,var(--running))}
 .qj-chat-title-line .qj-emotion-status[data-emotion="平淡"]{--qj-emotion-line:var(--border-color)}
+@supports (color:color-mix(in srgb,black,white)){
+  .qj-chat-title-line .qj-emotion-status[data-emotion="悸动"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-danger,var(--danger)) 75%,var(--qj-mood-warning,var(--warning)))}
+  .qj-chat-title-line .qj-emotion-status[data-emotion="渴慕"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-danger,var(--danger)) 65%,var(--accent-color))}
+  .qj-chat-title-line .qj-emotion-status[data-emotion="撩拨"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-warning,var(--warning)) 70%,var(--qj-mood-danger,var(--danger)))}
+  .qj-chat-title-line .qj-emotion-status[data-emotion="沉溺"]{--qj-emotion-line:color-mix(in srgb,var(--running) 70%,var(--qj-mood-danger,var(--danger)))}
+  .qj-chat-title-line .qj-emotion-status[data-emotion="偏爱"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-danger,var(--danger)) 45%,var(--divider-color))}
+  .qj-chat-title-line .qj-emotion-status[data-emotion="妒意"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-ok,var(--ok)) 70%,var(--accent-color))}
+  .qj-chat-title-line .qj-emotion-status[data-emotion="委屈"]{--qj-emotion-line:color-mix(in srgb,var(--running) 35%,var(--divider-color))}
+  .qj-chat-title-line .qj-emotion-status[data-emotion="戏谑"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-warning,var(--warning)) 60%,var(--qj-mood-ok,var(--ok)))}
+  .qj-chat-title-line .qj-emotion-status[data-emotion="思念"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-ok,var(--ok)) 70%,var(--running))}
+}
 .qj-emotion-status > span {
   animation: qj-emotion-appear 180ms ease-out both;
 }

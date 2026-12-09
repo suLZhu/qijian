@@ -189,7 +189,7 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
   font-size:var(--type-title);font-weight:600;
 }
 .qj-window-identity {
-  grid-area:state;display:flex;align-items:center;gap:var(--space-1);min-inline-size:0;
+  grid-area:state;display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1);min-inline-size:0;
 }
 .qj-window-name {
   flex:0 1 auto;min-inline-size:min(3em,100%);max-inline-size:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
@@ -209,7 +209,7 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
 }
 .qj-window-state :is(.qj-emotion-status,.phone-emotion-empty) {
   min-inline-size:0;max-inline-size:100%;padding:0;border:0;color:inherit;font-size:inherit;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;
 }
 .qj-home-chat-entry {
   grid-area:subject;min-inline-size:0;align-self:start;text-align:start;

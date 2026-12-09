@@ -24,6 +24,9 @@ test('仅接受十二枚举，修复围栏、数组内容、噪声短语和扩�
   assert.deepEqual(parseEmotionResponse({choices:[{message:{content:[{text:'```json\n'+JSON.stringify(state)+'\n```'}]}}]}),state)
   assert.equal(cleanInnerPhrase('𠀀！ 别\n离··这🙂么远F'), '𠀀别离这么远')
   assert.equal(cleanInnerPhrase('🔥x，妒！'), '')
+  assert.equal(cleanInnerPhrase('打包热水还挺暖手'), '打包热水还挺暖手')
+  assert.equal(cleanInnerPhrase('打包热水还挺'), '')
+  assert.equal(cleanInnerPhrase('这是一句太长的测试文案不应该被硬砍成前面几字'), '')
   assert.equal(parseEmotionResponse({primaryEmotion:'未知'}),null)
   assert.deepEqual(parseEmotionResponse({...state,secondaryEmotion:'戏谑',emotionIntensity:9,confidence:-1,innerPhrase:'!*x'}),{
     primaryEmotion:'戏谑',emotionIntensity:3,innerPhrase:'',

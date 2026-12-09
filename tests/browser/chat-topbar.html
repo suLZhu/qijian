@@ -19,9 +19,9 @@ const cycle=()=>q('button[aria-label="切换助手"]',header())
 const name=()=>q('.qj-chat-title-line strong')?.textContent
 const chatUser=()=>q('.qj-message.mine .qj-message-meta')?.textContent?.trim()
 const checkUser=async expected=>await until(()=>chatUser()===expected,'聊天未显示当前助手的用户名称：'+expected+'，实际：'+chatUser())
-const seedEmotion=(tag,turnOrder)=>saveTurnEmotion({
- assistantId:first,sessionId:'chatbar-first',assistantMessageId:'mood-'+turnOrder,turnOrder,
- state:{primaryEmotion:tag,emotionIntensity:3,innerPhrase:'来局解解暑'},
+const seedEmotion=(tag,turnOrder,assistantId=first,innerPhrase='打包热水还挺暖手')=>saveTurnEmotion({
+ assistantId,sessionId:'chatbar-first',assistantMessageId:'mood-'+turnOrder,turnOrder,
+ state:{primaryEmotion:tag,emotionIntensity:3,innerPhrase},
 })
 
 try{
@@ -50,11 +50,12 @@ try{
  await until(()=>JSON.parse(localStorage.getItem('ai-home.userSettings')||'{}')[first]?.userName==='更新后的姓名','没有保存用户设置')
  ;(await until(()=>q('.qj-topbar button[aria-label="返回"]'),'找不到档案返回')).click()
  await checkUser('更新后的姓名')
+ await until(()=>mood()?.textContent.includes('打包热水还挺暖手'),'返回聊天后完整短句没有恢复')
  const bar=header()
  if(bar.getBoundingClientRect().height>=homeHeight)throw Error('聊天顶栏没有压缩')
  if(bar.textContent.includes('旧聊天')||q('.qj-chat-title-line small')||q('.qj-chat-switch',bar))throw Error('顶栏仍有会话副标题或平铺助手')
  if(!q('button[aria-label="返回"]',bar)||q('button[aria-label="打开侧边栏"]',bar)||!q('button[aria-label="查看当前助手资料"]',bar)||!cycle()||cycle().textContent.trim()!=='切换')throw Error('顶栏左侧入口或右侧统一切换胶囊不正确')
- if(getComputedStyle(q('.qj-chat-title-line')).alignItems!=='baseline'||!mood().textContent.includes('来局解解暑'))throw Error('名称和完整心情短语未对齐')
+ if(getComputedStyle(q('.qj-chat-title-line')).alignItems!=='baseline'||!mood().textContent.includes('打包热水还挺暖手'))throw Error('名称和完整心情短语未对齐')
  if(cycle().getBoundingClientRect().right>window.innerWidth||getComputedStyle(mood()).borderTopWidth!=='0px'||getComputedStyle(mood()).borderBottomWidth==='0px'||getComputedStyle(mood()).backgroundColor!=='rgba(0, 0, 0, 0)')throw Error('窄屏溢出或仍显示心情胶囊')
  const colors=new Map()
  for(const [i,tag] of EMOTION_TAGS.entries()){
@@ -72,6 +73,12 @@ try{
  cycle().click()
  await until(()=>name()===people[1][1]&&q('.qj-chat')?.dataset.conversationId==='chatbar-1'&&!q('.qj-chat').textContent.includes('旧聊天-')&&!mood(),'未正确切换到下一位，或串显示心情')
  await checkUser('第二份姓名')
+ const peer=people[1][0]
+ if(!await seedEmotion('思念',1,peer,'想把这句晚安慢慢说完'))throw Error('乙助手状态写入失败')
+ window.dispatchEvent(new CustomEvent(EMOTION_UPDATED,{detail:peer}))
+ const peerMood=await until(()=>mood()?.textContent==='思念 · 想把这句晚安慢慢说完'&&mood(),'乙助手完整短句不见了')
+ if(getComputedStyle(peerMood).whiteSpace==='nowrap'||peerMood.scrollWidth>peerMood.clientWidth+1)throw Error('窄屏裁掉乙助手的完整短句')
+
  cycle().click()
  await until(()=>name()===people[2][1]&&q('.qj-chat')?.dataset.conversationId==='chatbar-2'&&!q('.qj-chat').textContent.includes('旧聊天-'),'未正确轮切到第三位助手')
  await checkUser('旧房间昵称')
