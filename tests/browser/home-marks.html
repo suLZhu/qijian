@@ -1,0 +1,42 @@
+<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width, initial-scale=1"><body class="base-ui"><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import '/src/App.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {normalizeThemePack,packCssVars} from '/src/themePack.mjs'
+
+const date='2026-12-04T12:00:00Z'
+const assistants=[{id:'a',name:'甲'},{id:'b',name:'乙'}]
+const pageTheme=new URLSearchParams(location.search).get('theme')
+const appearanceStyle=pageTheme==='custom'?packCssVars(normalizeThemePack({
+  name:'测试纸',tokens:{pageBg:'#e8eeea',accent:'#546a5e','home-stamp-olive':'#39482d','home-dot-active':'#334c44'},
+})):undefined
+createRoot(document.querySelector('#app')).render(React.createElement(AppLayout,{
+  assistants,person:'a',appearanceStyle,activeIds:{a:'a1',b:'b1'},
+  conversations:Object.fromEntries(assistants.map(({id})=>[id,[{
+    id:id+'1',title:'正在聊',messages:[{id:id+'-msg',role:'user',at:date,content:'旧会话'}],
+  }]])),
+}))
+const result=document.querySelector('#result')
+try{
+  for(let i=0;i<100&&!document.querySelector('.qj-window-stamp');i++)await new Promise(r=>setTimeout(r,30))
+  const prints=[...document.querySelectorAll('.qj-window-stamp-print')]
+  const dots=[...document.querySelectorAll('.qj-nav-dot')]
+  if(prints.length!==2||dots.length!==4)throw Error('邮票或四点导航不完整')
+  if(prints.some(mark=>{
+    const box=mark.getBoundingClientRect()
+    return box.width<16||box.height<16||![...mark.querySelectorAll('[fill],[stroke]')].some(shape=>{
+      const style=getComputedStyle(shape)
+      return [style.fill,style.stroke].some(color=>color!=='none'&&color!=='rgba(0, 0, 0, 0)')
+    })
+  }))throw Error('邮票插画被裁切或没有有效绘制颜色')
+  if(dots.some(dot=>{
+    const bounds=dot.getBoundingClientRect()
+    return bounds.width<5||bounds.height<5||bounds.bottom>innerHeight||getComputedStyle(dot).backgroundColor==='rgba(0, 0, 0, 0)'
+      ||!dot.parentElement.contains(document.elementFromPoint(bounds.x+bounds.width/2,bounds.y+bounds.height/2))
+  }))throw Error('切页点不在可见区、不可点或无绘制颜色')
+  if(pageTheme==='custom'&&getComputedStyle(dots.find(dot=>dot.parentElement.getAttribute('aria-current')==='page')).color!=='rgb(51, 76, 68)')throw Error('导航没有继承主题色')
+  result.textContent='PASS'
+}catch(error){result.textContent='FAIL '+error.message}
+</script></body></html>

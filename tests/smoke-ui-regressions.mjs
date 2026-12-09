@@ -9,7 +9,7 @@ const fixtures=[
   'system-setup-dialog','dialog-shell-unified','popups-compact-theme','feedback-visual-layout','voice-call','chat-composer-voice','voice-call-entry','voice-call-permission','phone-call-native','voice-recognition-fallback','chat-history-vision-fallback','autonomy-simulated-call',
   'theme-icons','flower-icon-relief','chat-composer-token','chat-shell-controls','settings-form','chat-topbar',
   'chat-bubble-details','chat-background-reply','home-grouped-sidebar','workflow-shell','autonomy-tools-settings','autonomous-app-lock','autonomy-pulse-runtime','autonomy-backup-roundtrip','phone-mood-dashboard','workflow-runtime','workflow-panel','workflow-assistant-chat',
-  'theme-component-coverage','batch-a-theme-relief','inline-expand-controls','settings-paper-overlays','settings-grey-controls','skill-workbench','settings-surfaces','phone-files-chat','settings-all-pages','settings-maintenance','token-usage-history','provider-settings-shell','usage-assistant-totals','model-picker-layout','model-aggregates','provider-themed-narrow','settings-back-hierarchy','worldbook-search-flow','memory-auto-rules','memory-privacy-gate','memory-governance-compact','antigravity-gateway','mcp-settings-session','chat-mcp-mount','chat-phone-dialogs','shell-compact-theme','edit-and-resend','chat-send-error','chat-speech','chat-follow-latest','chat-photo-album','chat-animated-images','chat-sticker-bounds','chat-composer-ime','circle-composer-ime','chat-reasoning-position','emoji-picker-density','sticker-restore','sticker-management','chat-injection-assistant','subscription-usage-dropdown','subscription-device-dialog','subscription-layout','request-diagnostics','window-home',
+  'theme-component-coverage','batch-a-theme-relief','inline-expand-controls','settings-paper-overlays','settings-grey-controls','skill-workbench','settings-surfaces','phone-files-chat','settings-all-pages','settings-maintenance','token-usage-history','provider-settings-shell','usage-assistant-totals','model-picker-layout','model-aggregates','provider-themed-narrow','settings-back-hierarchy','worldbook-search-flow','memory-auto-rules','memory-privacy-gate','memory-governance-compact','antigravity-gateway','mcp-settings-session','chat-mcp-mount','chat-phone-dialogs','shell-compact-theme','edit-and-resend','chat-send-error','chat-speech','chat-follow-latest','chat-photo-album','chat-animated-images','chat-sticker-bounds','chat-composer-ime','circle-composer-ime','chat-reasoning-position','emoji-picker-density','sticker-restore','sticker-management','chat-injection-assistant','subscription-usage-dropdown','subscription-device-dialog','subscription-layout','request-diagnostics','window-home','home-marks',
 ]
 
 // Startup runs the curated core suite. The explicit expanded pass exercises
@@ -33,7 +33,9 @@ const scenarios=tests.flatMap(name=>name==='chat-vision-protocols'
   ? ['openai','responses','anthropic','gemini'].map(protocol=>({name,protocol}))
   : name==='chat-mcp-mount'
     ? ['direct','aggregate'].map(protocol=>({name,protocol}))
-    : [{name}])
+    : name==='home-marks'
+      ? [{name},{name,theme:'custom'}]
+      : [{name}])
 
 const server=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:0}})
 let browser
@@ -52,15 +54,15 @@ try{
     console.log('PASS settings-header-prints')
   }
   const failures=[]
-  for(const {name,protocol} of scenarios){
-    const label=protocol?name+':'+protocol:name
+  for(const {name,protocol,theme} of scenarios){
+    const label=protocol||theme?name+':'+(protocol||theme):name
     const context=await browser.createBrowserContext()
     try{
       const page=await context.newPage()
       const errors=[]
       page.on('pageerror',error=>errors.push(String(error)))
       await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true})
-      await page.goto('http://127.0.0.1:'+address.port+'/tests/browser/'+name+'.html'+(protocol?'?protocol='+protocol:''),{waitUntil:'domcontentloaded'})
+      await page.goto('http://127.0.0.1:'+address.port+'/tests/browser/'+name+'.html'+(protocol?'?protocol='+protocol:theme?'?theme='+theme:''),{waitUntil:'domcontentloaded'})
       if(name==='chat-composer-ime'||name==='circle-composer-ime'){
         for(const phase of ['text','ime']){
           await page.waitForFunction(phase=>document.body.dataset.tapComposer===phase||
@@ -75,6 +77,16 @@ try{
       const result=await page.$eval('#result',el=>el.textContent.trim())
       if(name==='ui-density-theme-audit')assert.match(result,/^PASS [1-9]\d* 个页面状态 /)
       else assert.equal(result,protocol?'PASS '+protocol:'PASS')
+      if(name==='home-marks'){
+        // Verify each illustration and each dot contributes actual pixels, not just DOM.
+        for(const mark of await page.$$('.qj-window-stamp-print, .qj-nav-dot')){
+          const painted=await mark.screenshot()
+          await mark.evaluate(el=>{el.style.visibility='hidden'})
+          const blank=await mark.screenshot()
+          await mark.evaluate(el=>{el.style.visibility=''})
+          assert.notDeepEqual(painted,blank,'Homepage mark did not paint visible pixels')
+        }
+      }
       assert.deepEqual(errors,[])
       console.log('PASS',label)
     }catch(error){

@@ -1,7 +1,7 @@
 /* Home-only paper tokens. Other screens keep their own theme surfaces. */
 .qj-preview.qj-preview-home {
   --window-ground:var(--home-page-ground,var(--bg-page));
-  --window-paper:var(--home-letter-paper,color-mix(in srgb,var(--bg-subtle) 65%,var(--bg-surface)));
+  --window-paper:var(--home-letter-paper,var(--bg-subtle));
   --window-frame:var(--home-window-border,var(--border-color));
   --window-shadow:var(--home-window-shadow,var(--shadow-sm));
   --window-arch:var(--home-window-arch,clamp(82px,32vw,145px));
@@ -11,6 +11,11 @@
   --window-muted:var(--home-muted,var(--text-secondary));
   color:var(--window-ink);
   background-color:var(--window-ground);
+}
+@supports (color:color-mix(in srgb,black,white)) {
+  .qj-preview.qj-preview-home {
+    --window-paper:var(--home-letter-paper,color-mix(in srgb,var(--bg-subtle) 65%,var(--bg-surface)));
+  }
 }
 body.base-ui .qj-preview-home {
   --window-ground:var(--home-page-ground,var(--bg-page));
@@ -246,12 +251,12 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
 /* A paper stamp is an illustration surface, not a separate icon theme. */
 .qj-window-stamps .qj-window-stamp{
   --stamp-width:calc(var(--stamp-side) * .9);
-  --stamp-olive:var(--home-stamp-olive,color-mix(in srgb,var(--accent-color) 51%,var(--window-paper)));
-  --stamp-olive-ink:var(--home-stamp-olive-ink,color-mix(in srgb,var(--accent-color) 68%,var(--window-ink)));
-  --stamp-honey:var(--home-stamp-honey,color-mix(in srgb,var(--window-evening-glow,var(--window-frame)) 75%,var(--window-muted)));
-  --stamp-clay:var(--home-stamp-clay,color-mix(in srgb,var(--stamp-honey) 67%,var(--window-ink)));
-  --stamp-sepia:var(--home-stamp-sepia,color-mix(in srgb,var(--window-ink) 79%,var(--stamp-honey)));
-  --stamp-petal:var(--home-stamp-petal,color-mix(in srgb,var(--stamp-honey) 21%,var(--bg-surface)));
+  --stamp-olive:var(--home-stamp-olive,var(--accent-color));
+  --stamp-olive-ink:var(--home-stamp-olive-ink,var(--window-ink));
+  --stamp-honey:var(--home-stamp-honey,var(--window-muted));
+  --stamp-clay:var(--home-stamp-clay,var(--window-ink));
+  --stamp-sepia:var(--home-stamp-sepia,var(--window-ink));
+  --stamp-petal:var(--home-stamp-petal,var(--bg-surface));
   position:relative;isolation:isolate;display:grid;grid-template-rows:minmax(0,1fr) auto;row-gap:var(--space-half);
   flex:0 0 var(--stamp-width);inline-size:var(--stamp-width);block-size:var(--stamp-side);
   padding:var(--space-1) var(--space-1);border:0;background:var(--transparent);box-shadow:none;
@@ -260,13 +265,28 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
 }
 .qj-window-stamp::before{
   content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
-  background:var(--home-stamp-paper,linear-gradient(140deg,var(--bg-surface),color-mix(in srgb,var(--bg-surface) 69%,var(--window-paper))));
+  background:var(--home-stamp-paper,var(--bg-surface));
   -webkit-mask:url('./assets/stamp-paper.svg') center/100% 100% no-repeat;
   mask:url('./assets/stamp-paper.svg') center/100% 100% no-repeat;
 }
+/* Older Android WebViews accept custom properties containing color-mix()
+   but drop the final SVG paint/background. Only store mixed colors when supported. */
+@supports (color:color-mix(in srgb,black,white)) {
+  .qj-window-stamps .qj-window-stamp{
+    --stamp-olive:var(--home-stamp-olive,color-mix(in srgb,var(--accent-color) 51%,var(--window-paper)));
+    --stamp-olive-ink:var(--home-stamp-olive-ink,color-mix(in srgb,var(--accent-color) 68%,var(--window-ink)));
+    --stamp-honey:var(--home-stamp-honey,color-mix(in srgb,var(--window-evening-glow,var(--window-frame)) 75%,var(--window-muted)));
+    --stamp-clay:var(--home-stamp-clay,color-mix(in srgb,var(--stamp-honey) 67%,var(--window-ink)));
+    --stamp-sepia:var(--home-stamp-sepia,color-mix(in srgb,var(--window-ink) 79%,var(--stamp-honey)));
+    --stamp-petal:var(--home-stamp-petal,color-mix(in srgb,var(--stamp-honey) 21%,var(--bg-surface)));
+  }
+  .qj-window-stamp::before{
+    background:var(--home-stamp-paper,linear-gradient(140deg,var(--bg-surface),color-mix(in srgb,var(--bg-surface) 69%,var(--window-paper))));
+  }
+}
 .qj-window-stamp>*{pointer-events:none}
-.qj-window-stamp-art {display:grid;min-block-size:0;min-inline-size:0;place-items:center;overflow:hidden}
-.qj-window-stamp-print {display:block;inline-size:100%;block-size:100%;max-inline-size:var(--stamp-width);overflow:visible}
+.qj-window-stamp-art {position:relative;grid-row:1;align-self:stretch;min-block-size:0;min-inline-size:0;overflow:hidden}
+.qj-window-stamp-print {position:absolute;inset:0;display:block;inline-size:100%;block-size:100%}
 .qj-window-stamp-date {grid-row:2;justify-self:end;white-space:nowrap}
 .qj-window-stamp:is([data-date-corner="top-start"],[data-date-corner="top-end"]){grid-template-rows:auto minmax(0,1fr)}
 .qj-window-stamp:is([data-date-corner="top-start"],[data-date-corner="top-end"]) .qj-window-stamp-date{grid-row:1}
