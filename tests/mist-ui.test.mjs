@@ -212,7 +212,9 @@ test('世界书编辑器：去掉粘滞/冷却/延迟，数字可清空，绑定
   assert.match(wb, /className="world-switch-row"[^]*?<input type="checkbox"/)
   // 筛选条整行去掉；不绑定角色也能保存。
   assert.doesNotMatch(wb, /library-filter-tabs/)
-  assert.match(wb, /if\(!title\.trim\(\)\|\|!content\.trim\(\)\)return;/)
+  assert.match(wb, /useState<'always'\|'keywords'\|null>\(null\)/)
+  assert.match(wb, /if\(!canSave\)return;/)
+  assert.doesNotMatch(wb, /高级注入设置/)
   // 扫描深度仅显示在卡片摘要里；正文只在编辑页显示。
   assert.doesNotMatch(wb, /扫描深度/)
   assert.match(wb, /className="worldbook-card-title"/)

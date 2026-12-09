@@ -49,14 +49,14 @@ body.base-ui :is(.backup-warning,.vendor-key-manager-stats>div,.vendor-key-manag
 body.base-ui :is(.web-browser-head,.web-browser-foot,.backup-files-head,.backup-file,
 .memory-auto-option,
 .memory-diary-day>header,.route-item,
-.account-row,.world-entry,.world-switch-row) {
+.account-row,.world-entry) {
   border-bottom:var(--border-width) var(--border-style) var(--ui-divider);
 }
 body.base-ui :is(.rich-text code,.rich-text pre,.rich-text th,.rich-text mark,
 .rich-text kbd,.rich-text details) { background:var(--bg-surface); border-radius:0; }
 body.base-ui .rich-text :is(pre,blockquote,hr,th,td,details) { border-color:var(--ui-border); }
 
-/* 输入和选中：浅灰控件，状态以阴影区分。保留浏览器键盘焦点可见。 */
+/* 文本框沿用细线边界，不额外套焦点外框。 */
 body.base-ui :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),textarea,select) {
   background-color:var(--bg-surface) !important; border-color:var(--ui-border) !important;
   color:var(--text-primary) !important;
@@ -179,7 +179,7 @@ body.base-ui .theme-setting-tabs button.active {
   border:0 !important; border-bottom:var(--tab-indicator-width) var(--border-style) var(--ui-selection) !important; border-radius:0 !important;
   background:transparent !important; color:var(--ui-ink) !important; font-weight:700 !important; box-shadow:none !important;
 }
-body.base-ui :is(.qj-settings-page,.model-edit-page) :focus-visible:not(input[type=checkbox]):not(.ap-tab):not(.qj-settings-tabs button):not(:is(.vendor-kelivo-sheet-search input,.media-model-entry input,.ui-dialog-input textarea)) {
+body.base-ui :is(.qj-settings-page,.model-edit-page) :focus-visible:not(input,textarea):not(.ap-tab):not(.qj-settings-tabs button):not(:is(.vendor-kelivo-sheet-search input,.media-model-entry input,.ui-dialog-input textarea)) {
   outline:var(--tab-indicator-width) solid var(--focus-ring) !important; outline-offset:2px;
 }
 body.base-ui :is(.qj-settings-page) :is(.route-item,.world-editor,.vendor-card) {
@@ -243,3 +243,21 @@ body.base-ui .settings-primary-action{background:var(--accent-color);color:var(-
   content:"";position:absolute;inset-block-end:0;inset-inline:25%;block-size:var(--tab-indicator-width);background:var(--accent-color);
 }
 :is(.shell,.qj-preview) :is(.ap-tabs,.qj-settings-tabs) button:focus-visible{outline:var(--tab-indicator-width) solid var(--accent-color);outline-offset:-3px}
+
+
+/* Keep text-entry focus inside the field, including standalone popups and
+   expanded editors. Do not change focus treatment for other controls. */
+:is(.qj-preview,.shell,.qj-long-text-viewport,.ui-dialog) :is(
+  input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=button],[type=submit],[type=reset],[type=image],[type=color]),textarea
+):focus {
+  outline:none !important;
+  box-shadow:none !important;
+}
+@media (forced-colors:active){
+  :is(.qj-preview,.shell,.qj-long-text-viewport,.ui-dialog) :is(
+    input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=button],[type=submit],[type=reset],[type=image],[type=color]),textarea
+  ):focus-visible {
+    outline:var(--border-width) solid Highlight !important;
+    outline-offset:calc(-1 * var(--border-width));
+  }
+}

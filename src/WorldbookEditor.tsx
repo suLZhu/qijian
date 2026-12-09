@@ -1,5 +1,5 @@
 import {ExpandableTextarea} from './ExpandableTextarea'
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import './WorldbookEditor.css'
 import { pushBackHandler } from './backStack.mjs'
 import { ASSISTANT_IDS, toAssistantId } from './assistantIdentity'
@@ -14,6 +14,11 @@ function NumberField({value,onChange,min,max}:{value:number;onChange:(n:number)=
  return <input type="number" min={min} max={max} value={text}
   onChange={e=>{const t=e.target.value;setText(t);if(t.trim()===''||t==='-')return;const n=Number(t);if(Number.isFinite(n))onChange(clamp(n))}}
   onBlur={()=>{if(text.trim()===''||text==='-'){const n=min??0;onChange(n);setText(String(n))}}}/>
+}
+// Keep dropdown controls out of implicit HTML labels: a label can forward
+// a click to the trigger after React unmounts the selected option.
+function InjectionField({name,children}:{name:string;children:ReactNode}){
+ return <div className="world-injection-field"><span>{name}</span>{children}</div>
 }
 export type Person = string
 export type WorldEntry = {
@@ -31,7 +36,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  const fallbackPerson=people[0]||DEFAULT_PEOPLE[0]
  const currentPerson=viewedPerson&&people.includes(viewedPerson)?viewedPerson:fallbackPerson
  const label=(id:Person)=>personLabel?personLabel(id):id
- const [editing,setEditing]=useState<string|null>(null), [showForm,setShowForm]=useState(false), [title,setTitle]=useState(''), [keywords,setKeywords]=useState(''), [content,setContent]=useState(''), [always,setAlways]=useState(false), [enabled,setEnabled]=useState(true), [query,setQuery]=useState('')
+ const [editing,setEditing]=useState<string|null>(null), [showForm,setShowForm]=useState(false), [title,setTitle]=useState(''), [keywords,setKeywords]=useState(''), [content,setContent]=useState(''), [triggerMode,setTriggerMode]=useState<'always'|'keywords'|null>(null), [enabled,setEnabled]=useState(true), [query,setQuery]=useState('')
  const [boundCharacters,setBoundCharacters]=useState<Person[]>([fallbackPerson]),[useRegex,setUseRegex]=useState(false),[caseSensitive,setCaseSensitive]=useState(false),[target,setTarget]=useState<WorldEntry['target']>('system'),[position,setPosition]=useState<WorldEntry['position']>('tail'),[depth,setDepth]=useState(4),[priority,setPriority]=useState(0)
  const fileRef=useRef<HTMLInputElement>(null)
  const entriesRef=useRef(entries)
@@ -46,10 +51,12 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  useLayoutEffect(()=>searchOpen&&!showForm?pushBackHandler(()=>{closeSearch();return true}):undefined,[searchOpen,showForm])
  const openNew=()=>{clear();setBoundCharacters([currentPerson]);setShowForm(true)}
  const closeForm=()=>{clear()}
- const clear=()=>{setShowForm(false);setEditing(null);setTitle('');setKeywords('');setContent('');setAlways(false);setEnabled(true);setBoundCharacters([fallbackPerson]);setUseRegex(false);setCaseSensitive(false);setTarget('system');setPosition('tail');setDepth(4);setPriority(0)}
+ const clear=()=>{setShowForm(false);setEditing(null);setTitle('');setKeywords('');setContent('');setTriggerMode(null);setEnabled(true);setBoundCharacters([fallbackPerson]);setUseRegex(false);setCaseSensitive(false);setTarget('system');setPosition('tail');setDepth(4);setPriority(0)}
  useEffect(()=>showForm?pushBackHandler(()=>{clear();return true}):undefined,[showForm])
- const save=()=>{if(!title.trim()||!content.trim())return;const entryId=editing||crypto.randomUUID();const previous=editing?entries.find(e=>e.id===editing):undefined;const entry:WorldEntry={...(previous?normalize(previous,fallbackPerson,people):defaults(entryId)),id:entryId,title:title.trim(),keywords:keywords.trim(),content:content.trim(),always,enabled,boundCharacters,useRegex,caseSensitive,target,position,depth,priority};onChange(editing?entries.map(e=>e.id===editing?entry:e):[entry,...entries]);clear()}
- const edit=(e:WorldEntry)=>{setShowForm(true);const x=normalize(e,fallbackPerson,people);setEditing(e.id);setTitle(x.title);setKeywords(x.keywords);setContent(x.content);setAlways(x.always);setEnabled(x.enabled);setBoundCharacters(x.boundCharacters);setUseRegex(x.useRegex);setCaseSensitive(x.caseSensitive);setTarget(x.target);setPosition(x.position);setDepth(x.depth);setPriority(x.priority)}
+ const hasKeywords=keywords.split(/[,，、\n]/).some(word=>word.trim())
+ const canSave=Boolean(title.trim()&&content.trim()&&(triggerMode==='always'||(triggerMode==='keywords'&&hasKeywords)))
+ const save=()=>{if(!canSave)return;const entryId=editing||crypto.randomUUID();const previous=editing?entries.find(e=>e.id===editing):undefined;const entry:WorldEntry={...(previous?normalize(previous,fallbackPerson,people):defaults(entryId)),id:entryId,title:title.trim(),keywords:keywords.trim(),content:content.trim(),always:triggerMode==='always',enabled,boundCharacters,useRegex,caseSensitive,target,position,depth,priority};onChange(editing?entries.map(e=>e.id===editing?entry:e):[entry,...entries]);clear()}
+ const edit=(e:WorldEntry)=>{setShowForm(true);const x=normalize(e,fallbackPerson,people);setEditing(e.id);setTitle(x.title);setKeywords(x.keywords);setContent(x.content);setTriggerMode(x.always?'always':'keywords');setEnabled(x.enabled);setBoundCharacters(x.boundCharacters);setUseRegex(x.useRegex);setCaseSensitive(x.caseSensitive);setTarget(x.target);setPosition(x.position);setDepth(x.depth);setPriority(x.priority)}
  const importFile=async(event:ChangeEvent<HTMLInputElement>)=>{const file=event.target.files?.[0];if(!file)return;try{const parsed=JSON.parse(await file.text());const list=Array.isArray(parsed)?parsed:Array.isArray(parsed.entries)?parsed.entries:Array.isArray(parsed.data)?parsed.data:parsed?.entries&&typeof parsed.entries==='object'?Object.values(parsed.entries):null;if(!list)throw new Error('找不到条目数组。请使用本应用导出的 JSON 或包含 entries 数组的世界书 JSON。');const imported=list.map((x:any)=>normalize(x,boundCharacters[0]||fallbackPerson,people)).filter((x:WorldEntry)=>x.title&&x.content).map((x:WorldEntry)=>({...x,id:crypto.randomUUID()}));if(!imported.length)throw new Error('文件里没有可导入的有效条目。');onChange([...imported,...entries]);void alertDialog('已导入 '+imported.length+' 条世界书条目。', '导入完成')}catch(e){void alertDialog('导入失败：'+(e instanceof Error?e.message:'文件格式错误'), '导入失败')}finally{event.target.value=''}}
  const exportFile=()=>{const blob=new Blob([JSON.stringify({format:'ai-home-worldbook',version:1,entries},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='worldbook.json';a.click();URL.revokeObjectURL(url)}
  const searchText=query.trim().toLocaleLowerCase()
@@ -132,15 +139,16 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
      <div className="world-editor-grid">
        <div className="world-editor-main">
          <label>条目名称<input value={title} onChange={event=>setTitle(event.target.value)} placeholder="条目名称"/></label>
-         <div className="world-trigger-choices" role="group" aria-label="触发方式">
-           <label>常驻<input type="checkbox" checked={always} onChange={event=>setAlways(event.target.checked)}/></label>
-           <label>关键词<input type="checkbox" checked={!always} onChange={event=>setAlways(!event.target.checked)}/></label>
+         <div className="world-trigger-choices" role="group" aria-label="触发方式（必填）">
+           <label>常驻<input type="checkbox" checked={triggerMode==='always'} onChange={event=>setTriggerMode(event.target.checked?'always':null)}/></label>
+           <label>关键词<input type="checkbox" checked={triggerMode==='keywords'} onChange={event=>setTriggerMode(event.target.checked?'keywords':null)}/></label>
          </div>
-         {!always&&<>
+         {!triggerMode&&<small className="world-trigger-hint">请选择常驻或关键词。</small>}
+         {triggerMode==='keywords'&&<>
            <label>关键词<div className="world-keyword-row">
              <input value={keywords} onChange={event=>setKeywords(event.target.value)} placeholder="例如：雾潮、灯塔"/>
              <button data-icon-action="" type="button" aria-label="追加关键词分隔符" onClick={()=>setKeywords(v=>v.trim()?(v.trim().endsWith(',')?v:v+', '):'')}><IconPlus size={14}/></button>
-           </div><small>逗号分隔；留空不会触发。</small></label>
+           </div><small>至少填写一个关键词，多个词用逗号分隔。</small></label>
            <details className="world-match-options"><summary>关键词高级选项</summary>
              <div className="world-inline-toggles">
                <label><input type="checkbox" checked={useRegex} onChange={event=>setUseRegex(event.target.checked)}/>使用正则</label>
@@ -153,19 +161,18 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
        </div>
        <div className="world-editor-side">
          <label className="world-switch-row"><b>启用条目</b><input type="checkbox" checked={enabled} onChange={event=>setEnabled(event.target.checked)}/></label>
-         <fieldset className="world-injection-fields">
-           <legend>高级注入设置</legend>
-           <label>注入目标<SoftSelect ariaLabel="注入目标" value={target} onChange={v=>setTarget(v as WorldEntry['target'])}
+         <div className="world-injection-fields">
+           <InjectionField name="注入目标"><SoftSelect ariaLabel="注入目标" value={target} onChange={v=>setTarget(v as WorldEntry['target'])}
              options={[{value:'system',label:'系统提示词'},{value:'user',label:'用户消息'},{value:'assistant',label:'助手消息'}]}/>
-           </label>
-           <label>注入位置<SoftSelect ariaLabel="注入位置" value={position} onChange={v=>setPosition(v as WorldEntry['position'])}
+           </InjectionField>
+           <InjectionField name="注入位置"><SoftSelect ariaLabel="注入位置" value={position} onChange={v=>setPosition(v as WorldEntry['position'])}
              options={[{value:'top',label:'顶部'},{value:'tail',label:'尾部'},{value:'depth',label:'按深度插入'}]}/>
              {target==='assistant'&&<small>助手消息固定插在本轮用户消息之前。</small>}
-           </label>
+           </InjectionField>
            {position==='depth'&&<label>插入深度<NumberField min={0} max={100} value={depth} onChange={setDepth}/>
              <small>0 最靠近最新消息，数值越大越靠前。</small></label>}
            <label>优先级<NumberField min={-100} max={100} value={priority} onChange={setPriority}/></label>
-         </fieldset>
+         </div>
        </div>
      </div>
      <div className="world-bound-roles"><b>绑定角色</b><small>通用条目对全部助手生效；不绑定时在聊天中选择。</small>
@@ -174,7 +181,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
          options={[{value:'all',label:'通用（全部助手）'},{value:'none',label:'不绑定（到聊天里再选）'},...(boundCharacters.length>1&&!(people.length>0&&boundCharacters.length===people.length&&people.every(p=>boundCharacters.includes(p)))?[{value:'multi',label:'当前：'+boundCharacters.map(label).join('、')}]:[]),...[...new Set([...people,...boundCharacters])].map(p=>({value:p,label:label(p)}))]}/>
      </div>
      <div className="world-actions world-save-actions">
-       <button type="button" disabled={!title.trim()||!content.trim()} onClick={save}>保存条目</button>
+       <button type="button" disabled={!canSave} onClick={save}>保存条目</button>
        {editing&&<button type="button" onClick={clear}>取消</button>}
      </div>
    </section>

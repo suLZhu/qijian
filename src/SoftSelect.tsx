@@ -111,7 +111,14 @@ export function SoftSelect({ value, options, onChange, ariaLabel, className = ''
       {options.map(option=><button type="button" role="option" aria-selected={option.value===value} key={option.value}
         disabled={option.disabled} tabIndex={-1} className={'soft-select-option'+(option.value===value?' active':'')}
         title={option.label}
-        onClick={event=>{event.stopPropagation();onChange(option.value);hide(true)}}>
+        onClick={event=>{
+          // Cancel label activation before unmounting this button, otherwise
+          // nested select fields may synthesize a second click on the trigger.
+          event.preventDefault()
+          event.stopPropagation()
+          hide(true)
+          onChange(option.value)
+        }}>
         <span>{option.label}</span>{option.value===value&&<b aria-hidden="true"><IconCheck size={13}/></b>}
       </button>)}
     </div>}

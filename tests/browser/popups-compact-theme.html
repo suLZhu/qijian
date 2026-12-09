@@ -32,7 +32,7 @@ const options=[
 ]
 function Standalone(){
   const [value,set]=useState('start')
-  return React.createElement('div',{style:{position:'fixed',bottom:'4px',right:'4px',width:'140px',height:'45px',overflow:'hidden'}},
+  return React.createElement('label',{style:{display:'block',position:'fixed',bottom:'4px',right:'4px',width:'140px',height:'45px',overflow:'hidden'}},
     React.createElement(SoftSelect,{options,value,onChange:set,ariaLabel:'窄屏长下拉'}))
 }
 const profiles=[{id:'m1',name:'简短模型',model:'very-long-model-id-'.repeat(7),vendorId:'v'}]
@@ -67,6 +67,14 @@ try{
   ok(document.activeElement.textContent.includes('更多选项 8'),'End 未滚到最后一项')
   typeKey('Escape')
   await until(()=>!q('.soft-select-menu')&&document.activeElement===trigger,'下拉 Escape 后焦点丢失')
+  for(const index of [2,2,0]){
+    trigger.click()
+    const option=await until(()=>q('.soft-select-menu')?.querySelectorAll('[role=option]')[index],'未打开共用下拉')
+    option.querySelector('span').click()
+    await until(()=>!q('.soft-select-menu')&&trigger.getAttribute('aria-expanded')==='false'&&document.activeElement===trigger,'选中条目后未收起共用下拉')
+    ok(trigger.textContent.trim()===options[index].label,'共用下拉选择未生效')
+  }
+
 
   const prompt=chooseDialog({title:'一个足够长的弹窗标题'.repeat(5),message:'变换字号与颜色。',confirmLabel:'这个按钮长文字'.repeat(3),cancelLabel:'第二个超长的按钮文本'.repeat(2)})
   const card=await until(()=>q('.qj-dialog-card'),'轻弹窗未打开')
