@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
-import {openSettings} from "./openSettings.js"
+import {openSettings,openPhone} from "./openSettings.js"
 
 import '/src/index.css'
 import React from 'react'
@@ -53,7 +53,7 @@ try{
  root.render(React.createElement(App))
  await until(()=>palettes.at(-1)?.motif===true,'无法同步默认原生压纹')
  check(palettes.at(-1).panel===palettes.at(-1).surface&&/^#[\da-f]{8}$/i.test(palettes.at(-1).scrim),'默认原生弹层未收到面板和遮罩色')
- await click('[data-destination=phone]')
+ await openPhone()
  const grid=await until(()=>q('.phone-icon-grid'),'小手机没有打开')
  const tile=grid.querySelector('[aria-label="压纹测试组件"]')
  check(tile&&cs(grid).gridTemplateColumns.split(' ').length===4,'四列网格变动或缺少测试组件')
@@ -63,7 +63,7 @@ try{
  check(cs('.phone-open-widget','::before').backgroundImage.includes('relief-sleeping-cat')&&cs(widget).backgroundColor==='rgba(0, 0, 0, 0)','组件未透出宿主纹理')
  await back()
  await click('.phone-launcher-dock [aria-label="电话"]');await flat('.phone-call-page')
- await back();await openSettings()
+ await back();await back();await openSettings()
  await enter('外观与主题')
  check(q('.qj-preview').dataset.reliefPosition==='top'&&cs('.qj-settings-header-space','::after').backgroundImage!=='none','缺顶部纹理')
  await back();await enter('聊天与消息');await tab('信息注入')
@@ -95,7 +95,7 @@ try{
  await until(()=>q('.ui-dialog'),'自定义弹层没有挂载')
  check(cs('.ui-dialog','::after').backgroundImage.includes(img)&&cs('.ui-dialog','::after').opacity==='0.35'&&cs('.ui-dialog','::after').maskImage.includes('radial-gradient'),'弹层未消费主题纹理 token 或没有羽化')
  await click('.ui-dialog-cancel');await pending2
- await back();await click('[data-destination=phone]')
+ await back();await openPhone()
  const tileAfter=await until(()=>q('.phone-icon-grid [aria-label="压纹测试组件"]'),'主题切换后缺少桌面图标')
  check(tileAfter.querySelector('.ui-icon-image').getBoundingClientRect().width===tileIcon,'桌面图标被工具栏尺寸覆盖')
  q('#result').textContent='PASS'

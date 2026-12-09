@@ -1,5 +1,6 @@
 <!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
 <body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openPhone} from "./openSettings.js"
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -23,7 +24,7 @@ const notes=()=>q('.album-photo-form textarea')
 
 try{
  const root=createRoot(q('#app'));root.render(React.createElement(App))
- await click(()=>button('[aria-label="主要导航"] button','小手机'),'小手机入口未加载')
+ await openPhone()
  await click(()=>q('.phone-app-icon[aria-label="私人相册"]'),'私人相册入口未加载')
  await until(()=>q('.album-empty b')?.textContent==='还没有照片','未显示空状态')
  if(!button('.album-empty button','导入照片'))throw Error('空状态缺少导入引导')

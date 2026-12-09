@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
-import {openSettings} from "./openSettings.js"
+import {openSettings,openPhone} from "./openSettings.js"
 
 import '/src/index.css'
 import React from 'react'
@@ -17,7 +17,7 @@ try{
  await createMemoryRecord(idA,{title:titleA,content:'甲独有：海风与灯塔',scope:'private'})
  await createMemoryRecord(idB,{title:titleB,content:'乙独有：下雪和木屋',scope:'private'})
  const root=createRoot(q('#app'));root.render(React.createElement(App))
- await clickText('.qj-bottom button','小手机')
+ await openPhone()
  await click('button[aria-label="记忆回廊"]')
  const star=title=>'button[aria-label^="记忆星：'+title+'"]'
  const flower=title=>'button[aria-label^="记忆花：'+title+'"]'

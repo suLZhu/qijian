@@ -1,7 +1,7 @@
 import {CompanionCircle,type CircleReply} from './CompanionCircle'
 import {WindowHome} from './WindowHome'
 import {HomeShade, HomeShadeTrigger} from './HomeShade'
-import LaunchSplash from './LaunchSplash'
+import {Capacitor} from '@capacitor/core'
 import {lastConversationMessageAt,stampKey as windowSessionKey} from './windowStamps.mjs'
 import recordWindow from './assets/window-record.webp'
 import {useShellSwipe} from './useShellSwipe'
@@ -53,7 +53,8 @@ import type {VoiceRecognitionFailure} from './voiceRecognitionFallback.mjs'
 import { ComposerVoiceRecorder } from './ComposerVoiceRecorder'
 import { ChatPoster } from './ChatPoster'
 
-const rootPages=[['circle','负一屏'],['home','主页'],['phone','小手机']] as const
+// Home is the first swipe surface; auxiliary screens are opened from shortcuts.
+const rootPages=[['home','主页'],['circle','第二屏']] as const
 const settingsIcons:Record<SettingsSection,ComponentType<IconProps>>={
   '外观与主题':IconPalette,'聊天与消息':IconChat,'供应商与订阅':IconDatabase,'模型功能':IconGrid,'AI 用量账本':IconLedger,
   '世界书与 MCP':IconBook,'记忆管理':IconMemory,'工作流':IconCalendar,
@@ -68,7 +69,6 @@ type MessageView = TokenMessage&{ content:string; reasoning?:string; contextNote
 type ConversationView = { archived?: boolean; id: string; title: string; messages: MessageView[]; updatedAt?:string }
 type Attachment = { name:string; type:string; size:number; preview?:string; dataUrl?:string; textContent?:string; assetId?:string; widgetId?:string; sticker?:boolean; voiceTranscript?:string; voiceRecognitionFailure?:VoiceRecognitionFailure }
 type AppLayoutProps = {
-  launchIntro?:boolean
   vendorPageTitle?:string
   modelLabel?:string
   showAssistantEmotion?:boolean
@@ -188,11 +188,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [view, setView] = useState<View>(()=>{try{return sessionStorage.getItem('ai-home.afterRestoreSection')==='data'?'settings':'home'}catch{return 'home'}})
   useEffect(() => { props.onViewChange?.(view==='circle'||view==='circle-chat'?'home':view) }, [view, props.onViewChange])
   const [shadeOpen,setShadeOpen]=useState(false)
-  const [launchEligible,setLaunchEligible]=useState(view==='home')
   useEffect(()=>{
     if(view!=='home'||props.openChatSignal||props.openSettingsSignal||props.openSubscriptionSignal){
       setShadeOpen(false)
-      setLaunchEligible(false)
     }
   },[view,props.openChatSignal,props.openSettingsSignal,props.openSubscriptionSignal])
   const [storedData] = useState(readAssistantState)
@@ -339,7 +337,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       const available=(data.conversations[id]||[]).filter(item=>!item.archived)
       return available.find(item=>item.id===preferred)?.id||available.find(item=>item.id===data.activeIds[id])?.id||available[0]?.id||null
     },
-    onOpening:()=>{setShadeOpen(false);setLaunchEligible(false);setToolsOpen(false);setVoiceScope(null);setEmojiOpen(false);setModelOpen(false);stopSpeech();setSpeechStatus('')},
+    onOpening:()=>{setShadeOpen(false);setToolsOpen(false);setVoiceScope(null);setEmojiOpen(false);setModelOpen(false);stopSpeech();setSpeechStatus('')},
   })
   async function speak(text:string){
     if(!props.onSpeak||!text.trim())return
@@ -547,23 +545,25 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setSubsection('听觉')
   }
   const rootIndex=rootPages.findIndex(([route])=>route===view)
-  const showMainNav=(rootIndex>=0&&!phoneApp&&!(view==='phone'&&phoneReturn.current==='chat'))||view==='settings'||view==='theme'||view==='profile'
+  const showMainNav=rootIndex>=0||view==='settings'||view==='theme'||view==='profile'
   const rootSwipe=rootIndex>=0&&!section&&!phoneApp&&!phoneCalls.active&&!shadeOpen
+  // Keep touch paging on Android but avoid translating the entire WebView pane.
+  const animateRootSwipe=Capacitor.getPlatform()!=='android'
   const entryDirection=useRef<0|-1|1>(0)
   useShellSwipe(mainRef,rootSwipe,delta=>{
     const destination=rootPages[rootIndex+delta]
     if(!destination||document.querySelector('[aria-modal="true"]'))return
     entryDirection.current=delta
     go(destination[0])
-  })
+  },animateRootSwipe)
   useLayoutEffect(()=>{
     const direction=entryDirection.current
     entryDirection.current=0
     const main=mainRef.current
-    if(!direction||!main||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return
+    if(!animateRootSwipe||!direction||!main||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return
     const animation=main.animate?.([{transform:'translateX('+(22*direction)+'%)',opacity:.55},{transform:'none',opacity:1}],{duration:230,easing:'ease-out'})
     return ()=>animation?.cancel()
-  },[view])
+  },[view,animateRootSwipe])
   function openPhoneApp(app:PhoneBuiltin){
     if(app==='messages'){
       if(!activeConversation) {if(props.onCreateConversation)props.onCreateConversation();else setPerson(person)}
@@ -674,7 +674,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view==='chat'&&errorNotice&&<p className="qj-chat-error" role="alert">{errorNotice}</p>}
     </header>}
     <div className="theme-decoration-top" aria-hidden="true"/>
-    <main aria-label={settingsDetail?title:view==='circle'?'负一屏':undefined} className={'qj-main'+(view==='chat'?' qj-chat-scroll assistant-theme-scope':'')+(rootSwipe?' qj-root-swipe':'')} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} {...scrolling.events}>
+    <main aria-label={settingsDetail?title:view==='circle'?'第二屏':undefined} className={'qj-main'+(view==='chat'?' qj-chat-scroll assistant-theme-scope':'')+(rootSwipe?' qj-root-swipe':'')} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} {...scrolling.events}>
       {(view==='circle'||view==='circle-chat')&&<CompanionCircle key={JSON.stringify(data.assistants.slice(0,2).map(a=>a.id).sort())}
         assistants={data.assistants} userAvatar={props.userAvatar} userName={props.userName} reply={props.onCircleReply} onMomentPublished={props.onMomentPublished}
         libraryStickerSources={libraryStickerSources} worldbookStickerSources={props.worldbookStickerSources}
@@ -920,7 +920,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           onClick={()=>go(destination)}><span className="qj-nav-dot" aria-hidden="true"/><span className="qj-nav-label">{label}</span></button>)}
       </nav>}
     {view==='home'&&shadeOpen&&!phoneCalls.active&&<HomeShade onClose={()=>setShadeOpen(false)} onNavigate={go}/>}
-    {props.launchIntro&&launchEligible&&view==='home'&&!phoneCalls.active&&!props.openChatSignal&&!props.openSettingsSignal&&!props.openSubscriptionSignal&&<LaunchSplash/>}
     {phoneCalls.active&&props.onVoiceTurn&&((call)=><PhoneCallOverlay key={call.id} call={call}
       name={displayName(call.assistantId)} avatar={avatar(call.assistantId)} now={phoneCalls.now}
       theme={call.assistantId===person?props.assistantAppearanceStyle:undefined}

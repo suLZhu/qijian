@@ -1,0 +1,40 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body class="base-ui"><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {Capacitor} from '@capacitor/core'
+import AppLayout from '/src/AppLayout.tsx'
+import '/src/index.css'
+const q=s=>document.querySelector(s)
+const check=(ok,why)=>{if(!ok)throw Error(why)}
+const wait=(ms=25)=>new Promise(resolve=>setTimeout(resolve,ms))
+const until=async(fn,why)=>{for(let n=0;n<120;n++){const item=fn();if(item)return item;await wait()}throw Error(why)}
+try{
+ Capacitor.getPlatform=()=> 'android'
+ // Insets and pixel zoom comparable to the emulator screenshot.
+ document.documentElement.style.setProperty('--native-safe-top','26px')
+ const theme=new URL(location.href).searchParams.get('theme')
+ createRoot(q('#app')).render(React.createElement(AppLayout,{
+   assistants:[{id:'a',name:'助手1号'},{id:'b',name:'助手二号'}],
+   ...(theme==='dark'?{appearanceStyle:{'--home-page-ground':'#272023'}}:{})
+ }))
+ const home=await until(()=>q('.qj-home[data-stable-paint]'),'未使用 Android 稳定绘制')
+ const art=[...home.querySelectorAll('.qj-window-art')]
+ check(art.length===2,'主页双窗原画不完整')
+ await Promise.all(art.map(img=>img.decode()))
+ const panes=[...home.querySelectorAll('.qj-window-pane')]
+ check(panes.length===2&&panes.every(pane=>getComputedStyle(pane).overflow==='visible'&&pane.getBoundingClientRect().height>60),'双窗仍在会裁切的独立合成层')
+ check(art.every(img=>img.naturalWidth>0&&img.clientWidth>0&&img.clientHeight>0&&getComputedStyle(img).filter==='none'&&getComputedStyle(img).mixBlendMode==='normal'),'原画被滤镜或混合层遮蔽')
+ check(home.querySelector('.qj-window-identity').textContent.includes('助手1号')&&home.textContent.includes('助手二号'),'双窗名字被隐藏')
+ window.__homeNativePaint='home-ready'
+ await until(()=>location.search.includes('hold=1')?window.__homeNativePaint==='show-shade':true,'未完成主页实拍')
+ q('.qj-shade-trigger').click()
+ const shade=await until(()=>q('.qj-home-shade[data-stable-paint]'),'Android 快捷栏未打开')
+ const logo=await until(()=>shade.querySelector('img.qj-wordmark'),'字标没有走原生位图路径')
+ check(shade.getAnimations().length===0,'下拉后仍保留 Android 变换层')
+ await logo.decode()
+ check(logo.naturalWidth>=368&&logo.getBoundingClientRect().width>=70&&logo.getBoundingClientRect().height>25,'字标没有可绘制的尺寸')
+ check((theme==='dark')===logo.src.includes('qijian-wordmark-light'),'没有为深浅底色选对字标')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+</script></body></html>

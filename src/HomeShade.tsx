@@ -1,3 +1,4 @@
+import {Capacitor} from '@capacitor/core'
 import {useRef, type PointerEvent} from 'react'
 import {IconGear, IconSmartphone, IconStar} from './icons'
 import {useDialogLayer} from './useDialogLayer'
@@ -42,11 +43,11 @@ export function HomeShade({onClose,onNavigate}:{onClose:()=>void;onNavigate:(pag
   useDialogLayer(dialog,onClose,{initialFocus:'.qj-shade-close',overlaySelector:'.qj-shade-overlay'})
   const swipe=useHandleSwipe(-1,onClose)
   return <div className="qj-shade-overlay" onClick={event=>{if(event.target===event.currentTarget)onClose()}}>
-    <section id="qj-home-shade" ref={dialog} className="qj-home-shade" role="dialog" aria-modal="true" aria-label="快捷栏" tabIndex={-1}>
+    <section id="qj-home-shade" ref={dialog} className="qj-home-shade" data-stable-paint={Capacitor.getPlatform()==='android'||undefined} role="dialog" aria-modal="true" aria-label="快捷栏" tabIndex={-1}>
       <div className="qj-shade-brand"><QijianWordmark/></div>
       <div className="qj-shade-actions">
         <button type="button" data-icon-action="" aria-label="小手机" onClick={()=>onNavigate('phone')}><IconSmartphone size={25}/></button>
-        <button type="button" data-icon-action="" aria-label="负一屏" onClick={()=>onNavigate('circle')}><IconStar size={25}/></button>
+        <button type="button" data-icon-action="" aria-label="第二屏" onClick={()=>onNavigate('circle')}><IconStar size={25}/></button>
         <button type="button" data-icon-action="" aria-label="设置" onClick={()=>onNavigate('settings')}><IconGear size={25}/></button>
       </div>
       <button type="button" className="qj-shade-handle qj-shade-close" aria-label="收起快捷栏" onClick={onClose} {...swipe}><span aria-hidden="true"/></button>

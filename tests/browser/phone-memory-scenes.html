@@ -58,7 +58,8 @@ try{
   ]}]}))
   frame.src='/'
   await wait(()=>find('.qj-home-chat-entry'))
-  await textButton('.qj-bottom button','小手机')
+  await open('.qj-shade-trigger')
+  await open('.qj-shade-actions [aria-label="小手机"]')
   await open('.phone-app-icon[aria-label="记忆回廊"]')
   await wait(()=>find(pane('stars')))
   check(find('.phone-memory-gallery-tabs').querySelectorAll('[role="tab"]').length===3,'记忆回廊应直达星空，只有星空、花园、日记三个标签')

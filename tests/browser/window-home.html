@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width, initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
-import {openSettings} from "./openSettings.js"
+import {openSettings,openPhone} from "./openSettings.js"
 import '/src/index.css'
 import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
@@ -52,7 +52,7 @@ try{
  localStorage.clear()
  root.render(React.createElement(Demo))
  await until(()=>q('.qj-home-person.is-main'),'主页没有主窗')
- test(tab()==='home'&&all('.qj-nav-dot').length===3,'没有默认三屏主页')
+ test(tab()==='home'&&all('.qj-bottom [data-destination]').map(btn=>btn.dataset.destination).join(',')==='home,circle','主页和第二屏没有按顺序排列')
  // The narrow secondary window has an avatar and two action buttons competing
  // for width. Neither the name nor the real stored emotion should be clipped.
  const fullMoods=[[personA,'雀跃','打包热水还挺暖手'],['b','平淡','记得给窗边那盆新叶子浇水']]
@@ -78,17 +78,17 @@ try{
    const nav=q('.qj-bottom'), little=all('.qj-nav-dot')
    const bounds=nav.getBoundingClientRect(),shell=q('.qj-preview').getBoundingClientRect()
    const centers=little.map(dot=>{const r=dot.getBoundingClientRect();return [Math.round(r.x+r.width/2-bounds.x),Math.round(shell.bottom-r.y-r.height/2)]})
-   test(getComputedStyle(nav).position==='absolute'&&getComputedStyle(nav).backgroundColor==='rgba(0, 0, 0, 0)','底部三点不是透明悬浮')
+   test(getComputedStyle(nav).position==='absolute'&&getComputedStyle(nav).backgroundColor==='rgba(0, 0, 0, 0)','底部两点不是透明悬浮')
    test(getComputedStyle(little[0]).backdropFilter!=='none','磨砂被默认主题覆盖')
    test(all('.qj-bottom button').every(b=>b.getBoundingClientRect().width>=32),'悬浮点触区太小')
    test(parseFloat(getComputedStyle(q('.qj-main')).paddingBottom)>=bounds.height-1,'最后一行没有为悬浮点留出空间')
    return JSON.stringify(centers)
  }
  const navReference=navMeasure()
- for(const destination of ['circle','phone','home']){
+ for(const destination of ['circle','home']){
    q('.qj-bottom [data-destination="'+destination+'"]').click()
    await until(()=>tab()===destination,'无法切换根页面: '+destination)
-   test(navMeasure()===navReference,'三点间距或底部位置随页面变化: '+destination)
+   test(navMeasure()===navReference,'两点间距或底部位置随页面变化: '+destination)
  }
  const hero=q('.qj-home-person.is-main'),side=q('.qj-home-person:not(.is-main)')
 
@@ -131,7 +131,9 @@ try{
  const phaseRoot=q('.qj-home')
  const originalDate=window.Date
  const artGeometry=el=>{const {width,height}=el.getBoundingClientRect();return [width,height].join(',')}
- const initialGeometry=[hero,side,scene,flowers].map(artGeometry)
+ // Wrapped status text may change the information area's height, not the windows or their artwork proportions.
+ const geometry=()=>[hero.getBoundingClientRect().width,side.getBoundingClientRect().width,...[scene,flowers].map(artGeometry)].join('|')
+ const initialGeometry=geometry()
  const snapshots=[]
  try{
    for(const hour of [6,14,19,23]){
@@ -164,14 +166,14 @@ try{
    window.Date=originalDate
    window.dispatchEvent(new Event('focus'))
  }
- test([hero,side,scene,flowers].map(artGeometry).join('|')===initialGeometry.join('|'),'切换时段或状态改变了双窗比例')
+ test(geometry()===initialGeometry,'切换时段或状态改变了双窗比例')
  const main=q('.qj-main')
  test(main.scrollWidth<=main.clientWidth+1,'小屏卡片溢出')
  swipe(25,105)
  await wait()
  test(tab()==='home','竖向手势触发翻页')
- swipe(125)
- await until(()=>tab()==='circle','右滑没有进圈子')
+ swipe(-125)
+ await until(()=>tab()==='circle','从主页左滑没有进第二屏')
  const mini=q('[aria-label="放大小日历"]')
  test(mini&&!q('.qj-circle-calendar')&&!q('.qj-circle-post')&&!find('button','发动态'),'负一屏仍铺开大日历或动态')
  test(mini.getBoundingClientRect().width<q('.qj-circle-launcher').getBoundingClientRect().width*.54,'小日历未限制在两列')
@@ -326,8 +328,8 @@ try{
  await until(()=>!q('.qj-circle-modes')&&q('.qj-circle-chat'),'返回按钮应先收起模式菜单')
  q('.qj-circle-chat-top [aria-label="返回"]').click()
  await until(()=>!q('.qj-circle-chat')&&q('.qj-circle-launcher'),'顶栏返回按钮没有回到负一屏')
- swipe(-135)
- await until(()=>tab()==='home','从圈子左滑没有回主页')
+ swipe(135)
+ await until(()=>tab()==='home','从第二屏右滑没有回主页')
  q('[aria-label="窗边乙的窗口操作"]').click()
  ;(await until(()=>find('.qj-window-actions button','设为主窗'),'没有主窗操作')).click()
  await until(()=>q('.qj-home-person.is-main').textContent.includes('窗边乙'),'置顶没互换主副窗')
@@ -350,8 +352,8 @@ try{
  test(handleBack(),'聊天返回键失效')
  await until(()=>tab()==='home','回主页失败')
  test(!q('.qj-window-stamp[aria-label^="打开会话 甲正在聊"][data-unread]'),'阅读后邮票仍标未读')
- swipe(-125)
- await until(()=>tab()==='phone'&&q('.phone-launcher'),'左滑没进入真实小手机')
+ await openPhone()
+ test(!q('.qj-bottom')&&!q('.qj-root-swipe'),'小手机仍占滑屏或底部分页')
  const swap=q('.qj-topbar [aria-label="切换助手"]')
  test(swap&&!q('[aria-label="打开侧边栏"]'),'小手机切换按钮丢失或出现侧边栏')
  const nextName=swap.title
@@ -359,11 +361,11 @@ try{
  await until(()=>q('.qj-topbar [aria-label="切换助手"]')?.title!==nextName,'小手机切换按钮未切换助手')
  swipe(-125,0,q('.phone-app-icon'))
  await wait()
- test(tab()==='phone','扫过拖拽图标误切页')
+ test(q('.phone-launcher'),'扫过拖拽图标误切页')
  swipe(-125)
  await wait()
- test(tab()==='phone','小手机之后不应再横滑进入设置')
- q('[data-destination=home]').click()
+ test(q('.phone-launcher'),'小手机不应再横滑进入其他页')
+ test(handleBack(),'小手机返回未被处理')
  await openSettings()
  q('.qj-row').click()
  await until(()=>!q('.qj-root-swipe'),'子页仍抢横向手势')

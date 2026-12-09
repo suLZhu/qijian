@@ -3,7 +3,7 @@ import {useEffect,useRef,type RefObject} from 'react'
 const skip='input,textarea,select,[contenteditable],[data-phone-icon-slot],[data-no-page-swipe]'
 
 /** Root screens only. Ignore vertical scrolling, Android edge gestures and icon dragging. */
-export function useShellSwipe(main:RefObject<HTMLElement|null>,active:boolean,go:(delta:-1|1)=>void){
+export function useShellSwipe(main:RefObject<HTMLElement|null>,active:boolean,go:(delta:-1|1)=>void,animate=true){
   const navigate=useRef(go)
   navigate.current=go
   useEffect(()=>{
@@ -31,7 +31,7 @@ export function useShellSwipe(main:RefObject<HTMLElement|null>,active:boolean,go
       if(!mode&&Math.max(Math.abs(dx),Math.abs(dy))>10)mode=Math.abs(dx)>Math.abs(dy)*1.2?'x':'y'
       if(mode==='x'){
         if(event.cancelable)event.preventDefault()
-        if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+        if(animate&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
           const limit=node.clientWidth*.18
           node.style.setProperty('--qj-swipe-offset',Math.max(-limit,Math.min(limit,dx*.45))+'px')
           node.classList.add('qj-swiping')
@@ -63,5 +63,5 @@ export function useShellSwipe(main:RefObject<HTMLElement|null>,active:boolean,go
       node.removeEventListener('touchstart',down);node.removeEventListener('touchmove',move)
       node.removeEventListener('touchend',up);node.removeEventListener('touchcancel',reset);node.removeEventListener('click',click,true)
     }
-  },[main,active])
+  },[main,active,animate])
 }

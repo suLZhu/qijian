@@ -1,3 +1,4 @@
+import {Capacitor} from '@capacitor/core'
 import {useEffect,useRef,useState,type ReactNode,type PointerEvent, type MouseEvent} from 'react'
 import {createPortal} from 'react-dom'
 import {AssistantEmotionBadge} from './AssistantEmotionBadge'
@@ -117,7 +118,7 @@ export function WindowHome({windows,main,date,onPin,onChat,onProfile,onCreate,on
     return ()=>{window.removeEventListener(PULSE_SURFACE_EVENT,refresh);window.removeEventListener('storage',refresh)}
   },[])
   const moment=windowMoment(date)
-  return <div className="qj-home" data-window-phase={moment.phase}>
+  return <div className="qj-home" data-window-phase={moment.phase} data-stable-paint={(Capacitor.getPlatform()==='android'||!globalThis.CSS?.supports('color','color-mix(in srgb, black, white)'))||undefined}>
     <div className="qj-home-people">
       {ordered.map((item,index)=>{
         const primary=index===0

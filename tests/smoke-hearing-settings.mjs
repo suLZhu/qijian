@@ -66,7 +66,6 @@ try{
     await page.waitForFunction(expected=>document.querySelector('.hearing-settings input[placeholder=whisper-1]')?.value===expected,{},expected)
   }
   await page.waitForSelector('.qj-shade-trigger',{visible:true})
-  await page.waitForSelector('.qj-launch-splash',{hidden:true})
   await page.click('.qj-shade-trigger')
   await page.waitForFunction(()=>{const shade=document.querySelector('.qj-home-shade');return shade&&shade.getBoundingClientRect().top>=0})
   await page.click('.qj-shade-actions [aria-label="设置"]')

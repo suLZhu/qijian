@@ -109,7 +109,7 @@ try {
   assert(!result.recovery,'Startup recovery overlay shown')
   assert(result.rootChildren>0,'React did not render any child')
   await page.waitForSelector('.qj-home-chat-entry')
-  await page.waitForSelector('.qj-launch-splash',{hidden:true})
+  assert.equal(await page.$('.qj-launch-splash,video'),null,'Paused intro unexpectedly mounted')
   await page.evaluate(async()=>{await Promise.all(Array.from(document.querySelectorAll('img.ui-icon-image')).map(el=>el.decode()))})
   const icons=await page.evaluate(()=>Array.from(document.querySelectorAll('.ui-icon-image')).map(el=>{
     const r=el.getBoundingClientRect(), css=getComputedStyle(el)
@@ -307,7 +307,7 @@ try {
   await page.waitForSelector('.album-grid-tile img')
   await page.reload({waitUntil:'domcontentloaded'})
   await page.waitForSelector('.qj-home-chat-entry')
-  await page.waitForSelector('.qj-launch-splash',{hidden:true})
+  assert.equal(await page.$('.qj-launch-splash,video'),null,'Paused intro unexpectedly mounted')
   await openChat()
   await page.waitForSelector('.chat-widget summary')
   assert.equal(await page.$eval('.qj-token summary',el=>el.textContent),'Token 36')

@@ -3277,7 +3277,6 @@ export default function App() {
     vendors.find(v=>'vendor:'+v.id===modelSettingsSection)?.name
   return <>
   <AppLayout
-    launchIntro
     vendorPageTitle={vendorPageTitle}
     assistantAppearanceStyle={assistantVars as React.CSSProperties}
     assistantIcons={assistantPack?.icons}

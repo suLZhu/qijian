@@ -9,9 +9,7 @@ for(const path of readdirSync('src',{recursive:true}).filter(p=>/\.(tsx?|css)$/.
   ? source.replace(/(<figure className="phone-mood-chart">\s*)<svg(?= viewBox="0 0 320 70" aria-hidden="true">)/,'$1<chart-svg')
   : path==='WindowStampArt.tsx'
     ? source.replace(/<svg(?= className="qj-window-stamp-print" viewBox="0 0 48 46" aria-hidden="true")/,'<illustration-svg')
-    : path==='QijianWordmark.tsx'
-      ? source.replace(/<svg(?= className="qj-wordmark" viewBox="0 0 184 90" role="img" aria-label="栖间")/,'<brand-svg')
-      : source
+    : source
  assert(!/<svg\b/.test(iconSource),'Legacy icon renderer: '+path)
 }
 

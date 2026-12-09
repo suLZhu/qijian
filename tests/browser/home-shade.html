@@ -19,7 +19,7 @@ try{
  const trigger=await until(()=>q('.qj-shade-trigger'))
  const pane=await until(()=>q('.qj-window-scene'))
  test(trigger.getBoundingClientRect().top>=30,'快捷栏触发区未避开系统状态栏')
- test(!q('.qj-home-topbar time, .qj-home-topbar h1')&&document.querySelectorAll('.qj-nav-dot').length===3,'主页残留日期标题或设置分页')
+ test(!q('.qj-home-topbar time, .qj-home-topbar h1')&&document.querySelectorAll('.qj-nav-dot').length===2,'主页残留日期标题或设置分页')
  const swipe=(button,dy)=>{
    const common={pointerId:2,pointerType:'touch',isPrimary:true,button:0,clientX:90,bubbles:true}
    button.setPointerCapture=()=>{}
@@ -32,7 +32,7 @@ try{
  test(sheet.getBoundingClientRect().height<=q('.qj-preview').getBoundingClientRect().height*.505,'状态栏超过半屏')
  test(getComputedStyle(sheet).backgroundColor===getComputedStyle(q('.qj-preview-home')).backgroundColor,'状态栏和主页纸底不同')
  test(sheet.querySelector('.qj-wordmark')?.getAttribute('aria-label')==='栖间','手写字标丢失')
- test([...sheet.querySelectorAll('.qj-shade-actions button')].map(b=>b.getAttribute('aria-label')).join(',')==='小手机,负一屏,设置','快捷图标不全')
+ test([...sheet.querySelectorAll('.qj-shade-actions button')].map(b=>b.getAttribute('aria-label')).join(',')==='小手机,第二屏,设置','快捷图标不全')
  test(!sheet.textContent.trim()&&q('.qj-window-scene')===pane,'出现图标说明文字或重新挂载主页')
  test(sheet.querySelector('[data-icon=gear]'),'设置没有默认齿轮')
  setThemeIcons({settings:'⌘'})
@@ -47,7 +47,7 @@ try{
  await click('.qj-shade-trigger');await until(()=>q('#qj-home-shade'))
  test(handleBack(),'系统返回未被快捷栏接住')
  await until(()=>!q('#qj-home-shade'))
- for(const [name,entry] of [['小手机','.phone-launcher'],['负一屏','[data-paper-screen="circle"]'],['设置','[aria-label="设置目录"]']]){
+ for(const [name,entry] of [['小手机','.phone-launcher'],['第二屏','[data-paper-screen="circle"]'],['设置','[aria-label="设置目录"]']]){
    await click('.qj-shade-trigger');await click('.qj-shade-actions [aria-label="'+name+'"]')
    await until(()=>q(entry))
    test(!q('#qj-home-shade'),'切换后遮罩未收起')

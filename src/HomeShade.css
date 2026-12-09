@@ -28,7 +28,7 @@
   border-radius:0 0 var(--radius-card) var(--radius-card);
   color:var(--home-ink,var(--text-primary));
   background:var(--home-page-ground,var(--bg-page));box-shadow:var(--shadow-card,none);
-  animation:qj-shade-in var(--interaction-duration,.16s) ease-out both;
+  animation:qj-shade-in var(--interaction-duration,.16s) ease-out;
 }
 .qj-home-shade::before{
   content:"";position:absolute;z-index:-1;inset:0 0 auto auto;
@@ -42,8 +42,13 @@
   display:grid;place-items:center;inline-size:min(48%,10.5rem);aspect-ratio:184 / 90;
   color:var(--home-ink,var(--text-primary));
 }
-.qj-wordmark{display:block;inline-size:100%;block-size:auto;overflow:visible}
-.qj-shade-brand .qj-wordmark{inline-size:66.667%;filter:drop-shadow(0 0 var(--space-2) var(--home-window-light,var(--bg-surface)))}
+.qj-wordmark{display:block;inline-size:100%;block-size:auto;aspect-ratio:184 / 90;object-fit:contain}
+.qj-wordmark-mask{
+  background-color:currentColor;
+  -webkit-mask:url('./assets/qijian-wordmark.png') center/contain no-repeat;
+  mask:url('./assets/qijian-wordmark.png') center/contain no-repeat;
+}
+.qj-shade-brand .qj-wordmark{inline-size:66.667%}
 .qj-shade-actions{
   grid-row:3;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));justify-items:center;
   inline-size:min(100%,18rem);gap:var(--space-3);
@@ -64,3 +69,5 @@
 .qj-shade-close{grid-row:5}
 @keyframes qj-shade-in{from{transform:translateY(-100%)}to{transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.qj-home-shade{animation:none}}
+
+.qj-home-shade[data-stable-paint]{animation:none}
