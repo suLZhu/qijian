@@ -1,21 +1,60 @@
-/** Use the same three-to-six-line composer in one-on-one chat and the circle. */
+// Use the already-adjusted chat shell as the only height budget. Measure
+// wrapping offscreen so the focused textarea never collapses to zero.
+const copiedMetrics=[
+  'font-family','font-size','font-style','font-weight','font-stretch','font-variant',
+  'font-kerning','font-feature-settings','font-variation-settings','line-height',
+  'letter-spacing','word-spacing','text-indent','text-transform','text-size-adjust',
+  'white-space','overflow-wrap','word-break','tab-size','direction',
+  'padding-block-start','padding-block-end','padding-inline-start','padding-inline-end',
+] as const
+const px=(s:string)=>parseFloat(s)||0
+
 export function observeComposerSize(field:HTMLTextAreaElement|null) {
-  const shell=field?.closest<HTMLElement>('.qj-preview'), composer=field?.closest<HTMLElement>('.qj-composer')
+  const shell=field?.closest<HTMLElement>('.qj-preview'),composer=field?.closest<HTMLElement>('.qj-composer')
   if(!field||!shell||!composer)return
+  let raf=0
   const fit=()=>{
-    if(!field.isConnected)return
-    const style=getComputedStyle(field),line=parseFloat(style.lineHeight)||20
-    const pad=(parseFloat(style.paddingTop)||0)+(parseFloat(style.paddingBottom)||0)
-    const keyboard=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--app-keyboard-height'))||0
-    const usable=Math.min(shell.clientHeight,window.visualViewport?.height??window.innerHeight,window.innerHeight-keyboard)
+    if(!field.isConnected||!field.clientWidth)return
+    const style=getComputedStyle(field),line=px(style.lineHeight)||20
+    const padding=px(style.paddingTop)+px(style.paddingBottom)
+    const borders=px(style.borderTopWidth)+px(style.borderBottomWidth)
+    const usable=shell.clientHeight
     const max=usable<380?4:usable<480?5:6,min=usable<320?2:3
-    field.style.height='0px'
-    field.style.height=Math.max(pad+min*line,Math.min(field.scrollHeight,pad+max*line))+'px'
-    shell.style.setProperty('--chat-composer-height',composer.offsetHeight+'px')
+    const padToLines=(lines:number)=>padding+lines*line
+    let height=padToLines(min)
+    if(field.value){
+      const probe=document.createElement('textarea')
+      probe.tabIndex=-1
+      probe.setAttribute('aria-hidden','true')
+      probe.wrap=field.wrap
+      for(const key of copiedMetrics)probe.style.setProperty(key,style.getPropertyValue(key))
+      Object.assign(probe.style,{position:'absolute',visibility:'hidden',pointerEvents:'none',overflow:'hidden',
+        boxSizing:'border-box',inset:'0 auto auto 0',width:field.clientWidth+'px',height:'0px',minHeight:'0px',
+        maxHeight:'none',margin:'0',border:'0',resize:'none'})
+      probe.value=field.value
+      document.body.append(probe)
+      try{height=Math.max(height,Math.min(probe.scrollHeight,padToLines(max)))}
+      finally{probe.remove()}
+    }
+    const next=(height+(style.boxSizing==='border-box'?borders:-padding))+'px'
+    if(field.style.height!==next)field.style.height=next
+    const rowHeight=composer.offsetHeight+'px'
+    if(shell.style.getPropertyValue('--chat-composer-height')!==rowHeight)shell.style.setProperty('--chat-composer-height',rowHeight)
   }
+  const schedule=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;fit()})}
   fit()
-  const observer=new MutationObserver(fit)
-  observer.observe(document.documentElement,{attributes:true,attributeFilter:['style','data-keyboard','data-keyboard-native']})
-  window.addEventListener('resize',fit);window.visualViewport?.addEventListener('resize',fit)
-  return ()=>{observer.disconnect();window.removeEventListener('resize',fit);window.visualViewport?.removeEventListener('resize',fit);shell.style.removeProperty('--chat-composer-height')}
+  const resize=typeof ResizeObserver==='undefined'?null:new ResizeObserver(schedule)
+  resize?.observe(shell)
+  const theme=new MutationObserver(schedule)
+  theme.observe(document.documentElement,{attributes:true,attributeFilter:['style','class','data-keyboard','data-keyboard-native']})
+  document.fonts?.addEventListener('loadingdone',schedule)
+  if(!resize)window.addEventListener('resize',schedule)
+  return ()=>{
+    cancelAnimationFrame(raf)
+    resize?.disconnect()
+    theme.disconnect()
+    document.fonts?.removeEventListener('loadingdone',schedule)
+    if(!resize)window.removeEventListener('resize',schedule)
+    shell.style.removeProperty('--chat-composer-height')
+  }
 }

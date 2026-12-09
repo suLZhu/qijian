@@ -36,6 +36,25 @@ try{
  fill(compose,Array(12).fill('滚动文字').join('\n'))
  await wait()
  check(compose.clientHeight>=line*5&&compose.clientHeight<=line*6+8&&compose.scrollHeight>compose.clientHeight,'输入框未增长到六行后内部滚动')
+ // Repeated geometry notifications must not collapse the focused real field
+ // to measure wrapped text, even if the final painted height looks the same.
+ const heights=[]
+ const monitor=new MutationObserver(records=>heights.push(...records.map(record=>record.oldValue||'')))
+ monitor.observe(compose,{attributes:true,attributeFilter:['style'],attributeOldValue:true})
+ compose.focus({preventScroll:true})
+ compose.setSelectionRange(18,18)
+ const initialHeight=compose.clientHeight
+ for(let i=0;i<4;i++){
+   document.documentElement.style.setProperty('--native-safe-top','20px')
+   window.dispatchEvent(new Event('resize'))
+   window.dispatchEvent(new Event('aihome:insets'))
+ }
+ await wait(80)
+ monitor.disconnect()
+ check(!heights.some(style=>/(?:^|;)\s*height:\s*0px\b/.test(style))&&compose.clientHeight===initialHeight&&compose.selectionStart===18,
+   '重复键盘/视口通知使真输入框瞬间归零、改高或移动光标')
+ document.documentElement.style.removeProperty('--native-safe-top')
+
  q('[aria-label="放大编辑输入消息"]').click()
  const fullscreen=await until(()=>q('.qj-long-text-expanded'),'聊天输入框没有全屏编辑')
  check(fullscreen.value===compose.value&&document.activeElement===fullscreen,'打开后草稿或输入焦点丢失')
