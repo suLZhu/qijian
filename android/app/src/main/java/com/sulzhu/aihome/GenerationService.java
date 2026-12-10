@@ -127,17 +127,18 @@ public final class GenerationService extends Service {
         } catch (Exception ignored) { }
         PendingIntent content = PendingIntent.getActivity(this, FOREGROUND_ID, click, contentFlags);
 
-        Notification n = new NotificationCompat.Builder(this, SystemNotifier.GENERATION_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_aihome)
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, SystemNotifier.GENERATION_CHANNEL_ID)
+            .setSmallIcon(ThemeNotificationIcons.small(this))
             .setContentTitle(assistant + " 正在回复")
             .setContentText("切到后台也会继续生成")
             .setContentIntent(content)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build();
-        startForeground(FOREGROUND_ID, n);
+            .setPriority(NotificationCompat.PRIORITY_LOW);
+        android.graphics.Bitmap badge = ThemeNotificationIcons.accentBadge(this);
+        if (badge != null) builder.setLargeIcon(badge);
+        startForeground(FOREGROUND_ID, builder.build());
         acquireWakeLock();
         Log.i("AiHome:gen", "fgs_started assistant=" + assistant + " count=" + owners.size()
             + " wakelock=" + (wakeLock != null && wakeLock.isHeld()));

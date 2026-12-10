@@ -108,3 +108,16 @@ test('Rain Radio is a native adaptive icon and uses a distinct monochrome glyph'
   assert.match(source(resources+'drawable/ic_launcher_radio_art.xml'),/#78DDFF/)
   assert.notEqual(source(resources+'drawable/ic_launcher_radio_art.xml'),source(resources+'drawable/ic_launcher_radio_monochrome.xml'))
 })
+
+test('assistant notification icons use global theme without waiting for launcher switch',()=>{
+  const base='android/app/src/main/java/com/sulzhu/aihome/'
+  const launcher=source(base+'ThemeLauncherPlugin.java')
+  assert.match(launcher,/ThemeNotificationIcons\.remember\(getContext\(\), variant\);\s*pendingVariant = variant;/)
+  const icons=source(base+'ThemeNotificationIcons.java')
+  assert.match(icons,/case "crayon": return R\.drawable\.ic_stat_crayon/)
+  assert.match(icons,/case "radio": return R\.drawable\.ic_stat_radio/)
+  assert.match(source(base+'GenerationService.java'),/setSmallIcon\(ThemeNotificationIcons\.small\(this\)\)/)
+  const notifications=source(base+'SystemNotifier.java')
+  assert.match(notifications,/setSmallIcon\(ThemeNotificationIcons\.small\(c\)\)/)
+  assert.match(notifications,/icon == null && !assistantId\.isEmpty\(\)\) icon = ThemeNotificationIcons\.accentBadge\(c\)/)
+})

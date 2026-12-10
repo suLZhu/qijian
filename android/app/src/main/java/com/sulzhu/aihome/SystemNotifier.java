@@ -201,7 +201,7 @@ final class SystemNotifier {
 
         final boolean reminder = REMINDER_CHANNEL_ID.equals(channelId);
         NotificationCompat.Builder b = new NotificationCompat.Builder(c, channelId)
-            .setSmallIcon(R.drawable.ic_stat_aihome)
+            .setSmallIcon(ThemeNotificationIcons.small(c))
             .setContentTitle(title)
             .setContentText(summary)
             .setStyle(new NotificationCompat.BigTextStyle()
@@ -253,6 +253,7 @@ final class SystemNotifier {
             }
         }
         Bitmap icon = largeIcon(payload.optString("avatar", ""));
+        if (icon == null && !assistantId.isEmpty()) icon = ThemeNotificationIcons.accentBadge(c);
         if (icon != null) b.setLargeIcon(icon);
         // 助手名作为标题时，用 LargeIcon 头像；非助手消息（定时任务）不强行塞头像。
         Notification n = b.build();

@@ -44,6 +44,7 @@ public class ThemeLauncherPlugin extends Plugin {
         // Some launchers remove that task when its alias is disabled even if
         // PackageManager is told not to kill the process. Queue the latest
         // choice; never invalidate the entry while the activity is visible.
+        ThemeNotificationIcons.remember(getContext(), variant);
         pendingVariant = variant;
         boolean applied = applyWhenStopped();
         if (!applied && activityStopped) {
