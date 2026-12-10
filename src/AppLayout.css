@@ -555,7 +555,7 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
   background:var(--page-print,none) right center/contain no-repeat;
 }
 .qj-preview[data-settings-surface=detail] .qj-topbar>.qj-paper-header-print{
-  inset-inline-end:max(22%,var(--space-6));inline-size:min(48%,14rem);opacity:.78;
+  inset-inline:0;inline-size:100%;background-position:center;background-size:100% 100%;opacity:.84;
 }
 .qj-paper-header-print:is([data-page-print="chat"],[data-page-print="circle-chat"],[data-page-print="moments"]){
   inset-inline-end:calc(var(--ui-control-height) * 1.2);inline-size:min(33%,11rem);opacity:.28;

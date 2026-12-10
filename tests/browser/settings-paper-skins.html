@@ -30,7 +30,20 @@ try{
  check(clear(banner)&&(crayon?read(q('[data-page-print=settings]')).backgroundImage:read(banner).backgroundImage)!=='none','设置横幅没有用透明主题画')
  check(read(banner).borderBottomStyle===(crayon?'dashed':'solid'),'分隔线没有跟随主题')
  check(clear('.qj-row-group')&&clear('.qj-row'),'设置一级列表出现叠底')
- await entry('聊天与消息');await tab('信息注入')
+ const assertFullTitlePrint=()=>{
+   if(!crayon)return
+   const bar=q('.qj-topbar'),art=bar.querySelector('.qj-paper-header-print'),main=q('.qj-main')
+   check(!!art&&read(art).backgroundImage.startsWith('url('),'二级页没有在原标题区作画')
+   const bounds=bar.getBoundingClientRect(),printed=art.getBoundingClientRect()
+   check(Math.abs(bounds.width-printed.width)<2&&Math.abs(bounds.bottom-main.getBoundingClientRect().top)<2,
+     '插画未横铺标题区或添加了额外高度')
+   check(!bar.querySelector('.qj-top-title')&&read(art).pointerEvents==='none','插画加回了标题或遮挡控件')
+ }
+ await entry('外观与主题')
+ assertFullTitlePrint()
+ back()
+
+ await entry('聊天与消息');await tab('信息注入');assertFullTitlePrint()
  const switcher=await until(()=>q('.qj-settings-switch-assistant'),'助手切换不见了')
  check(clear(switcher)&&read(switcher).borderBottomWidth==='0px','助手切换仍有底色或外框')
  check(clear('.qj-settings-page')&&clear('.settings-chat-injection'),'信息注入出现不透明底板')

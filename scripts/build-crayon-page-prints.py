@@ -81,13 +81,33 @@ def header(slot, figure):
     return im
 
 
+
+def settings_header(slot, figure):
+    """Three distinct zones in the original short toolbar: back, arc, motif."""
+    height = 108
+    im = Image.new('RGBA', (W, height))
+    def trail(d):
+        path = bezier([(-40,84),(128,17),(347,8),(445,13)])
+        loop = bezier([(13,80),(148,36),(326,20),(281,56)]) + bezier([(281,56),(210,111),(81,83),(208,46)])
+        d.line(path, fill=238, width=4, joint="curve")
+        d.line(loop, fill=195, width=4, joint="curve")
+    wax(im, GREEN if slot in ('settings','appearance','appearance-global') else random.Random(slot).choice([BLUE,GREEN,RED]), trail, 104, .59)
+    wax(im, GOLD, lambda d: (cross(d,201,19,7),cross(d,326,29,5)), 112, .64)
+    wax(im, RED, lambda d: cross(d,121,27,5), 124, .62)
+    if figure:
+        scale = min(245/figure.width, 100/figure.height)
+        figure = figure.resize((round(figure.width*scale),round(figure.height*scale)), Image.Resampling.LANCZOS)
+        im.alpha_composite(figure,(601-figure.width//2,(height-figure.height)//2))
+    return im
+
 sources = {name.removeprefix("assets/wax-").removesuffix(".webp"): name
            for name in entries if name.startswith("assets/wax-") and name.endswith(".webp")}
 for slot, name in sorted(sources.items()):
     data = entries[name]
     art = f"assets/page-print-{slot}.webp"
-    print_image = header(slot, motif(data))
-    if slot != 'circle':
+    is_settings = slot not in {'home','chat','circle','circle-chat','moments','phone','phone-app','phone-call','phone-mood','album','memory','dream','profile','dialog','settings'}
+    print_image = (settings_header if is_settings else header)(slot, motif(data))
+    if not is_settings and slot != 'circle':
         print_image = print_image.resize((640, 195), Image.Resampling.LANCZOS)
     entries[art] = webp(print_image)
     tokens[f"--page-header-art-{slot}"] = f"url({art})"
