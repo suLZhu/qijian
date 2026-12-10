@@ -1,3 +1,4 @@
+import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
 import {ChatWaitingIndicator} from './ChatWaitingIndicator'
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,Fragment} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
@@ -269,6 +270,8 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
   const dismissedMention=useRef<number|null>(null)
   const [mentionIndex,setMentionIndex]=useState(0)
   const mentionListId=useId()
+  const [chatPhoto,setChatPhoto]=useState<ChatPhotoView|null>(null)
+  useEffect(()=>{if(!chatOpen)setChatPhoto(null)},[chatOpen])
   const [groupMedia,setGroupMedia]=useState<(Omit<Awaited<ReturnType<typeof readChatImage>>,'animated'>&{sticker?:boolean})|null>(null)
   const [savingMedia,setSavingMedia]=useState(false),[readingMedia,setReadingMedia]=useState(false)
   const [tray,setTray]=useState<Tray|null>(null)
@@ -474,6 +477,7 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
     }
   }
   if(chatOpen)return <section className="qj-circle-chat" aria-label="聊天室">
+    {chatPhoto&&<ChatPhotoViewer photo={chatPhoto} onClose={()=>setChatPhoto(null)}/>}
     <header className="qj-topbar qj-circle-chat-top">
       <button type="button" className="qj-icon" data-circle-tray-button aria-label="返回" onClick={onBack}><IconBack size={18}/></button>
       <div className="qj-circle-roster" aria-label="聊天室成员">{[me,...members].map(member=><span key={member.id}>
@@ -513,7 +517,10 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
                   typeof part==='string'?part:<img key={index} className="qj-chat-sticker" src={part.src} alt={part.alt} loading="lazy" referrerPolicy="no-referrer"/>)}
               </p>}
                 {validChatMediaId(row.stickerId)&&<img className="qj-chat-sticker" src={localAttachmentUrl(chatMediaPath(row.stickerId))} alt="图片表情"/>}
-                {validChatMediaId(row.imageId)&&<img className="qj-circle-chat-image" src={localAttachmentUrl(chatMediaPath(row.imageId))} alt="聊天图片"/>}
+                {validChatMediaId(row.imageId)&&<img className="qj-circle-chat-image" data-chat-photo-open="" role="button" aria-haspopup="dialog" tabIndex={0}
+                  draggable={false} src={localAttachmentUrl(chatMediaPath(row.imageId))} alt="聊天图片"
+                  onClick={event=>{event.currentTarget.focus({preventScroll:true});setChatPhoto({alt:'聊天图片',sources:[event.currentTarget.src]})}}
+                  onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.currentTarget.click()}}}/>}
               </div>
             </article>
           </Fragment>

@@ -1,4 +1,5 @@
 import {latestRegeneratableMessageId} from './messageOps.mjs'
+import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
 import {ChatWaitingIndicator} from './ChatWaitingIndicator'
 import {SETTINGS_THEME_PAPER_SLOTS,SETTINGS_THEME_TAB_PAPER_SLOTS} from './themePack.mjs'
 import {CompanionCircle,type CircleReply} from './CompanionCircle'
@@ -377,7 +378,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const attachments=attachmentDrafts[scope]||[]
   const [messageAction,setMessageAction]=useState<{scope:string;id:string;photo?:number}|null>(null)
   const [messageEdit,setMessageEdit]=useState<{scope:string;id:string;text:string;canResend:boolean}|null>(null)
-  useEffect(()=>{setMessageEdit(null);setMessageAction(null)},[scope,view])
+  const [chatPhoto,setChatPhoto]=useState<(ChatPhotoView&{scope:string})|null>(null)
+  useEffect(()=>{setMessageEdit(null);setMessageAction(null);setChatPhoto(null)},[scope,view])
   const [selection,setSelection]=useState<{scope:string;ids:string[]}|null>(null)
   const [posterOpen,setPosterOpen]=useState(false)
   const selecting=selection?.scope===scope
@@ -398,6 +400,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   }
   const pressTimer=useRef<ReturnType<typeof setTimeout>|null>(null)
   const pressStart=useRef({x:0,y:0})
+  const suppressPhotoTap=useRef(false)
   const cancelPress=()=>{if(pressTimer.current!==null){clearTimeout(pressTimer.current);pressTimer.current=null}}
   useLayoutEffect(()=>()=>cancelPress(),[scope,view])
   const toggleSelected=(id:string)=>setSelection(old=>({scope,ids:old?.scope===scope&&old.ids.includes(id)?old.ids.filter(x=>x!==id):[...(old?.scope===scope?old.ids:[]),id]}))
@@ -415,6 +418,16 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     const timer=window.setTimeout(()=>setAlbumNotice(current=>current===albumNotice?undefined:current),2300)
     return ()=>window.clearTimeout(timer)
   },[albumNotice])
+  function openChatPhoto(attachment:Attachment,trigger:HTMLElement){
+    const sources=Array.from(new Set([
+      attachment.assetId?'/api/attachments/'+encodeURIComponent(attachment.assetId):'',
+      attachment.dataUrl,attachment.preview,
+    ].filter(Boolean).map(url=>assetUrl(url))))
+    if(!sources.length)return
+    trigger.focus({preventScroll:true})
+    setMessageAction(null)
+    setChatPhoto({scope,alt:attachment.name||'聊天图片',sources})
+  }
   const savingAlbum=useRef(new Set<string>())
   async function saveChatPhoto(attachment:Attachment,message:MessageView,index:number){
     const id=JSON.stringify([scope,message.id||index,attachment.assetId||attachment.name,index])
@@ -807,16 +820,17 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             if(m.id||photo!==undefined)setMessageAction({scope,id:actionId,photo})
           }
           const actionPhoto=messageAction?.photo
+          const canPreviewPhoto=(attachment:Attachment)=>!selecting&&!(attachment.sticker??attachment.name==='图片表情')
           return <div key={m.id||historyStart+i} className={'qj-message '+(selecting?'selecting ':'')+(m.role==='user'?'mine':'from')}
             onPointerDown={e=>{
               const target=e.target as HTMLElement
               if(e.button!==0||(!m.id&&!photos.length)||selecting||target.closest('button,input,textarea,summary'))return
-              cancelPress();pressStart.current={x:e.clientX,y:e.clientY}
-              pressTimer.current=setTimeout(()=>{openMessageAction(target);pressTimer.current=null},500)
+              cancelPress();suppressPhotoTap.current=false;pressStart.current={x:e.clientX,y:e.clientY}
+              pressTimer.current=setTimeout(()=>{suppressPhotoTap.current=true;openMessageAction(target);pressTimer.current=null},500)
             }}
-            onPointerMove={e=>{if(Math.hypot(e.clientX-pressStart.current.x,e.clientY-pressStart.current.y)>10)cancelPress()}}
+            onPointerMove={e=>{if(pressTimer.current!==null&&Math.hypot(e.clientX-pressStart.current.x,e.clientY-pressStart.current.y)>10){suppressPhotoTap.current=true;cancelPress()}}}
             onPointerUp={cancelPress} onPointerCancel={cancelPress} onPointerLeave={cancelPress}
-            onContextMenu={e=>{if(m.id||photos.length){e.preventDefault();cancelPress();openMessageAction(e.target as HTMLElement)}}}
+            onContextMenu={e=>{if(m.id||photos.length){e.preventDefault();cancelPress();suppressPhotoTap.current=true;openMessageAction(e.target as HTMLElement)}}}
             onClickCapture={event=>{
               if(!selecting||!m.id||(event.target as HTMLElement).closest('.qj-select-rail'))return
               event.preventDefault();event.stopPropagation();toggleSelected(m.id)
@@ -831,9 +845,21 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         </div>:null:hasVoice?<div className={'qj-ai-bubble qj-user-voice-bubble'+(voiceOnly?' qj-voice-only':'')}>
           {m.content&&<p className="qj-user-voice-text">{m.content}</p>}<div className="qj-bubble-voices">{voiceBars}</div>
         </div>:m.content?<p>{m.content}</p>:null}{files.map((a,j)=><div key={j} className="qj-message-attachment">{a.type==='application/x-qijian-widget'?<ChatWidget person={person} id={a.widgetId||a.assetId||''} onEvent={props.onPhoneWidgetEvent} expanded={sharedWidget?.person===person&&sharedWidget.id===(a.widgetId||a.assetId)}/>:photos.includes(j)?<img src={assetUrl(a.preview||a.dataUrl||'/api/attachments/'+encodeURIComponent(a.assetId||''))} alt={a.name}
-          className={(a.sticker??a.name==='图片表情')?'qj-chat-sticker':undefined} data-chat-photo={j} draggable={false} tabIndex={!selecting?0:undefined} onKeyDown={e=>{
-            if(!selecting&&(e.key==='ContextMenu'||e.key==='F10'&&e.shiftKey||e.key==='Enter')){e.preventDefault();openMessageAction(e.currentTarget)}
-          }}/>:<span>{a.name}</span>}</div>)}
+          className={(a.sticker??a.name==='图片表情')?'qj-chat-sticker':undefined} data-chat-photo={j} draggable={false} tabIndex={!selecting?0:undefined}
+          role={canPreviewPhoto(a)?'button':undefined} aria-haspopup={canPreviewPhoto(a)?'dialog':undefined}
+          data-chat-photo-open={canPreviewPhoto(a)?'':undefined}
+          onClick={e=>{
+            if(canPreviewPhoto(a)&&!suppressPhotoTap.current)openChatPhoto(a,e.currentTarget)
+          }}
+          onKeyDown={e=>{
+            if(selecting)return
+            if(e.key==='ContextMenu'||e.key==='F10'&&e.shiftKey||e.key==='Enter'&&!canPreviewPhoto(a)){
+              e.preventDefault();openMessageAction(e.currentTarget)
+            }else if(canPreviewPhoto(a)&&(e.key==='Enter'||e.key===' ')){
+              e.preventDefault();openChatPhoto(a,e.currentTarget)
+            }
+          }}
+/>:<span>{a.name}</span>}</div>)}
         {m.role==='assistant'&&m.historyVisionNotice&&<small className="qj-history-vision-notice" role="status">{m.historyVisionNotice}</small>}
         {display.token&&m.usage&&<TokenUsageDetails usage={m.usage}/>}
         {messageAction?.scope===scope&&messageAction.id===actionId&&!selecting&&
@@ -937,6 +963,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         {props.renderProfile?.(person)}
       </div>}
     </main>
+    {view==='chat'&&chatPhoto?.scope===scope&&<ChatPhotoViewer photo={chatPhoto} style={activeChatStyle} onClose={()=>setChatPhoto(null)}/>}
     {view==='chat'&&messageEdit?.scope===scope&&actualMessages.some(message=>message.id===messageEdit.id)&&
       <MessageEditDialog key={messageEdit.id} initialText={messageEdit.text} style={activeChatStyle} busy={props.sending}
         onCancel={()=>setMessageEdit(null)}

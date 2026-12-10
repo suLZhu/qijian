@@ -6,6 +6,7 @@ import '/src/App.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
+import {handleBack} from '/src/backStack.mjs'
 import {albumAsset,listAlbum} from '/src/albumStore.mjs'
 const q=selector=>document.querySelector(selector), wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 const check=(cond,msg)=>{if(!cond)throw Error(msg)}
@@ -20,6 +21,7 @@ try{
  const red=image(30,'red'),blue=image(64,'blue'),preview=image(12,'gray')
  const model={id:'a',name:'助手'}
  const messages=[
+  {id:'sent',role:'user',content:'刚发的',attachments:[{name:'我发的图片',type:'image/png',dataUrl:blue,preview}]},
   {id:'photos',role:'assistant',content:'选中的那张',at:'2026-12-08T10:00:00Z',attachments:[
    {name:'第一张',type:'image/png',dataUrl:red},
    {name:'第二张',type:'image/png',dataUrl:blue,preview},
@@ -30,12 +32,27 @@ try{
  ]
  root.render(React.createElement(AppLayout,{assistants:[model],person:'a',conversations:{a:[{id:'chat',title:'照片',messages}]},activeIds:{a:'chat'}}))
  ;(await until(()=>q('.qj-home-chat-entry'),'缺少聊天入口')).click()
+ const sent=await until(()=>q('img[alt="我发的图片"]'),'自己发的图没有展示')
+ const viewer=()=>q('.qj-chat-photo-view')
+ sent.click()
+ const opened=await until(viewer,'点自己发的图没有打开大图')
+ await until(()=>opened.querySelector('img')?.naturalWidth===64,'没有优先展示原图')
+ check(opened.getBoundingClientRect().height>=innerHeight-70&&opened.querySelector('img').getBoundingClientRect().width>sent.getBoundingClientRect().width,
+   '预览没有放大到屏幕可用范围')
+ check(handleBack(),'Android 返回没有先关图片预览')
+ await until(()=>!viewer(),'预览没有关闭')
+ check(document.activeElement===sent&&q('.qj-chat'),'关闭预览没有返回原聊天或恢复焦点')
+ sent.click()
+ ;(await until(()=>viewer()?.querySelector('img'),'不能重复打开图片')).click()
+ await until(()=>!viewer(),'点大图没有关闭预览')
  const target=await until(()=>q('img[alt="第二张"]'),'图片没有展示')
  const save=()=>q('[aria-label="存入私人相册"]')
  check(!save(),'正常状态不应常驻存相册按钮')
  target.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',button:0,clientX:180,clientY:380}))
  const button=await until(save,'长按图片未显示存相册')
  target.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerType:'touch',button:0}))
+ target.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}))
+ check(!viewer()&&save(),'长按松手误触发大图或关闭了相册菜单')
  const height=q('.qj-chat-scroll').clientHeight
  button.click()
  const toast=await until(()=>q('.qj-chat-album-toast'),'缺少保存提示')
@@ -53,6 +70,11 @@ try{
  check(err.textContent.includes('请选择')&&err.querySelector('button'),'失败时不能查看原因或关闭提示')
  err.querySelector('button').click()
  await until(()=>!q('.qj-chat-album-toast'),'失败提示无法关闭')
+ const broken=q('img[alt="坏图"]')
+ broken.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'Enter'}))
+ await until(()=>viewer()?.textContent.includes('图片已不可用'),'失效附件在大图里没有提示')
+ q('[aria-label="关闭图片预览"]').click()
+ await until(()=>!viewer(),'失效附件无法退出预览')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 finally{root.unmount()}

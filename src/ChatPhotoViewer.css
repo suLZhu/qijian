@@ -1,0 +1,22 @@
+.qj-chat-photo-overlay.qj-dialog-overlay{
+  background:var(--scrim);
+  background:color-mix(in srgb,var(--text-primary) 85%,var(--bg-surface));
+}
+.qj-chat-photo-view{
+  position:relative;display:grid;place-items:center;inline-size:100%;block-size:100%;
+  min-block-size:0;min-inline-size:0;overflow:hidden;outline:none;
+  grid-template:minmax(0,1fr)/minmax(0,1fr);
+  padding:var(--space-2) max(var(--space-2),var(--app-safe-right,0px)) var(--space-2) max(var(--space-2),var(--app-safe-left,0px));
+  box-sizing:border-box;
+  color:var(--bg-surface);
+}
+.qj-chat-photo-view>img{
+  display:block;inline-size:100%;block-size:100%;min-inline-size:0;min-block-size:0;
+  object-fit:contain;cursor:zoom-out;user-select:none;-webkit-touch-callout:none;
+}
+.qj-chat-photo-view>.qj-chat-photo-close{
+  position:absolute;inset-block-start:0;inset-inline-end:max(var(--space-2),var(--app-safe-right,0px));
+  display:grid;place-items:center;inline-size:44px;block-size:44px;
+  color:var(--text-primary);background:var(--bg-surface);border:0;border-radius:var(--radius-pill);
+}
+[data-chat-photo-open]{cursor:zoom-in}

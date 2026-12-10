@@ -97,6 +97,10 @@ try{
   }
   await verifyAnimation('.qj-circle-message img.qj-chat-sticker',1)
   await verifyAnimation('.qj-circle-message img.qj-circle-chat-image',1)
+  await click('.qj-circle-message img.qj-circle-chat-image')
+  await verifyAnimation('.qj-chat-photo-view img',1)
+  await click('[aria-label="关闭图片预览"]')
+  await until(()=>!q('.qj-chat-photo-view')&&q('.qj-circle-chat'),'关闭大图后没有留在同一群聊')
   if(!checkpoint){
     const local=localStorage.getItem('ai-home.conversations')
     assert(!local.includes('data:image/gif')&&local.includes('/api/attachments/'),'私聊没有使用可恢复的附件引用')
