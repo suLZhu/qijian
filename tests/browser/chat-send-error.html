@@ -38,7 +38,7 @@ try{
    if(target.origin===location.origin)return original(url,init)
    if(target.href!==endpoint+'/chat/completions')throw Error('意外请求 '+target.href)
    started++
-   return new Promise(resolve=>{finish=()=>resolve(Response.json({error:{message:'上游连接断开'}},{status:502}))})
+   return new Promise(resolve=>{finish=(status=502,error={message:'上游连接断开'})=>resolve(Response.json({error},{status}))})
  }
  const root=createRoot(q('#app'));root.render(React.createElement(App))
  ;(await until(()=>q('.qj-home-chat-entry'),'无法进入聊天')).click()
@@ -70,8 +70,9 @@ try{
  await until(()=>started===2&&input().value==='','第二条未送进气泡')
  fill('等回复时另打的新草稿')
  await until(()=>input().value==='等回复时另打的新草稿','输入中断')
- finish()
- await until(notice,'第二个错误没有弹出')
+ finish(401,{message:'invalid API Key mock-only'})
+ await until(()=>notice()?.textContent.includes('401')&&notice().textContent.includes('鉴权失败'),'401 没有显示鉴权建议')
+ check(!notice().textContent.includes('mock-only'),'错误提醒露出 API Key')
  check(input().value==='等回复时另打的新草稿','失败覆盖了用户新打的内容')
  switchAssistant()
  await until(()=>q('.qj-chat')?.dataset.conversationId==='b','未切到乙')
@@ -82,6 +83,16 @@ try{
  switchAssistant()
  await until(()=>q('.qj-chat')?.dataset.conversationId==='a','未切回甲')
  check(JSON.parse(localStorage.getItem(drafts))[primaryScope]==='等回复时另打的新草稿','甲的草稿没有照常持久化')
+ for(const [status,error,expected] of [[402,{message:'Payment Required'},'计费'],[429,{code:'insufficient_quota'},'消费上限'],[429,{code:'rate_limit_exceeded'},'稍后再试']]){
+   fill('HTTP 测试 '+status+' '+started)
+   await until(()=>!q('.qj-send')?.disabled,'请求未准备好')
+   const previous=started
+   send()
+   await until(()=>started>previous,'请求没有发出')
+   finish(status,error)
+   await until(()=>notice()?.textContent.includes('HTTP '+status)&&notice().textContent.includes(expected),'HTTP '+status+' 提示不正确')
+   await until(()=>JSON.parse(localStorage.getItem('ai-home.requestDiag.v1')||'[]')[0]?.error?.includes(expected),'问题诊断没记录同样的原因')
+ }
  q('#result').textContent='PASS';root.unmount()
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{window.fetch=original}

@@ -1,3 +1,4 @@
+import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import { INTIMATE_MEMORY_LEVEL, isPrivateMemory, memoryPrivacyLevel } from './memoryPrivacy.mjs'
 import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
 import { emotionTurnId } from './emotionStore.mjs'
@@ -278,7 +279,7 @@ async function handleRouteChat(b, init) {
     signal: (init && init.signal) || null,
     fetchImpl: directModelFetch, subscriptionFetchImpl: subscriptionModelFetch,
   })
-  if (!result.ok) return json(result.status || 502, { error: result.error, routeReport: result.report }, {'X-Route-Trace':routeTraceHeader(result.report)})
+  if (!result.ok) return json(result.status || 502, { ...(result.responseText!==undefined?upstreamErrorBody(result.status,result.responseText):{error:result.error}), routeReport: result.report }, {'X-Route-Trace':routeTraceHeader(result.report)})
   const upstream = result.upstream
   const headers = new Headers(upstream.headers)
   headers.set('X-Route-Trace', routeTraceHeader(result.report))
@@ -329,9 +330,9 @@ async function handleChat(init) {
       return json(502, { error: '无法连接该接口：' + msg })
     }
     if (!upstream.ok) {
-      const text = await upstream.text().catch(() => '')
+      const text = await readHttpErrorDetail(upstream)
       if (isRetryableKeyStatus(upstream.status) && i + 1 < apiKeys.length) continue
-      return json(upstream.status, { error: `上游返回 HTTP ${upstream.status}${text ? ' · ' + text.slice(0, 400) : ''}` })
+      return json(upstream.status, upstreamErrorBody(upstream.status,text,{secrets:apiKeys}))
     }
     // SSE / 流式响应原样透传给前端 reader（不缓冲）。
     return upstream
@@ -357,6 +358,7 @@ async function handleModels(init) {
     const models = await fetchProviderModels({target,apiKey,protocol:b.accountType === 'subscription' ? '' : b.providerProtocol,fetchImpl:fetchModel,signal:AbortSignal.timeout(15000)})
     return json(200, { models })
   } catch (error) {
+    if(error?.problem)return json(error.status,error.problem)
     const msg = error && (error.name === 'TimeoutError' || error.name === 'AbortError') ? '请求上游超时' : (error && error.cause && error.cause.code) || (error && error.message) || '请求失败'
     return json(502, { error: '无法连接该接口：' + msg })
   }

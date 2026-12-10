@@ -1,3 +1,4 @@
+import {upstreamErrorBody,readHttpErrorDetail} from '../chatHttpError.mjs'
 // 订阅账号聊天协议适配：ChatGPT(Codex Responses) / Claude(Messages) / Grok(xAI Responses)。
 // 前端仍按 OpenAI Chat Completions 发请求，这里做「请求转换 + 流式事件转回 Chat Completions」。
 // 请求保留文本、用户图片和客户端工具调用；转换失败时显式报错。
@@ -437,8 +438,8 @@ export async function handleSubscriptionChat({ protocol, token, accountId = '', 
     return { status: 502, error: '无法连接订阅接口：' + msg }
   }
   if (!upstream.ok) {
-    const text = await upstream.text().catch(() => '')
-    return { status: upstream.status, error: '订阅接口返回 HTTP ' + upstream.status + (text ? ' · ' + text.slice(0, 400) : '') }
+    const text = await readHttpErrorDetail(upstream)
+    return { status: upstream.status, json:upstreamErrorBody(upstream.status,text,{label:'订阅接口',secrets:[token]}) }
   }
   if (!upstream.body) return { status: 502, error: '订阅接口没有返回内容' }
   const sink = createSink(res, streaming, String(body?.model || ''))

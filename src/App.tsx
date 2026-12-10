@@ -161,7 +161,7 @@ const AndroidSystemSettings = lazy(() => import('./AndroidSystemSettings').then(
 import { channelPlan, isAutomatedNotification, notificationPayload, decideNotification, loadNotified, markNotified, routeFromNotificationOpen } from './notificationDispatch.mjs'
 import { readNotificationPrefs } from './notificationPreferences.mjs'
 import { requestWebCacheClear, registerSystemHandlers, clearConversationNotifications, systemBridgeAvailable, syncSystemChannels, showSystemNotification, consumePendingOpen, readNativeDelivered, setGenerationForeground, nativeTextZoomAvailable, setAppTextZoom, nativeHttpStreamAvailable, openNativeWebView, appVersion} from './nativeSystem.mjs'
-import { friendlyHttpError, routeInfoFromError } from './chatHttpError.mjs'
+import { friendlyHttpError, routeInfoFromError, upstreamHint, readHttpErrorDetail } from './chatHttpError.mjs'
 import { readActiveGenerations, startGeneration, finishGeneration, needsGenerationRecovery, recoverInterruptedMessages } from './generationRecovery.mjs'
 // 像素黑白选框/图标层必须最后导入，才能覆盖各组件自带的彩色样式。
 // 薄雾 Mist 收尾层：Tokens → Components → Pages 的组件层，最后加载统一视觉。
@@ -1950,18 +1950,29 @@ export default function App() {
         setGenerationStages(prev=>({...prev,[sendScope]:'connecting'}))
         let response=await chatProxy()
         if(!response.ok){
-          const detail=await response.text()
-          // 上游原始报文（JSON / HTML / 堆栈）只进控制台，绝不直接显示在聊天气泡或错误条里。
-          console.warn('[chat] upstream HTTP error',response.status,detail.slice(0,2000))
-          if(routeMode&&!aggregate){
-            let report:any=null
-            try{report=JSON.parse(detail)?.routeReport}catch{report=null}
-            setLastRouteInfo(report?(summarizeRouteReport(report)||routeInfoFromError(response.status,detail)):routeInfoFromError(response.status,detail))
+          const detail=await readHttpErrorDetail(response)
+          console.warn('[chat] upstream HTTP error',response.status,upstreamHint(detail,apiKeyCandidates))
+          let report:any=null
+          try{report=JSON.parse(detail)?.routeReport}catch{/* Error pages may not be JSON. */}
+          const routeSummary=routeMode&&report?summarizeRouteReport(report):''
+          if(routeMode&&!aggregate)setLastRouteInfo(routeSummary||routeInfoFromError(response.status,detail))
+          if(aggregate&&routeSummary){
+            aggregateResult=routeSummary
+            setLastRouteInfo(routeSummary)
+            writeRouteDiagnostic(diagnosticId,routeSummary)
           }
-          if(response.status===400&&/stream_options|include_usage/i.test(detail)){
+          if(response.status===400&&/stream_options|include_usage|"rejectedStreamOption":\s*true/i.test(detail)){
             delete requestBody.stream_options;response=await chatProxy()
-            if(!response.ok){const retryDetail=await response.text();console.warn('[chat] retry upstream HTTP error',response.status,retryDetail.slice(0,2000));throw new Error(aggregate&&aggregateResult?'聚合线路未完成：'+aggregateResult:friendlyHttpError(response.status,retryDetail))}
-          }else throw new Error(aggregate&&aggregateResult?'聚合线路未完成：'+aggregateResult:friendlyHttpError(response.status,detail))
+            if(!response.ok){
+              const retryDetail=await readHttpErrorDetail(response)
+              diagnosticError=routeInfoFromError(response.status,retryDetail)
+              throw new Error(aggregate&&aggregateResult?'聚合线路未完成：'+aggregateResult:friendlyHttpError(response.status,retryDetail))
+            }
+          }else{
+            diagnosticError=routeInfoFromError(response.status,detail)
+            throw new Error(aggregate&&aggregateResult?'聚合线路未完成：'+aggregateResult:
+              response.status===502&&routeSummary?routeSummary:friendlyHttpError(response.status,detail))
+          }
         }
         if(routeMode&&!aggregate){const used=response.headers.get('X-Route-Used')||'';const usedLabel=(()=>{try{return decodeURIComponent(response.headers.get('X-Route-Label')||'')}catch{return ''}})();if(used)setLastRouteInfo('实际使用线路：'+(usedLabel||used))}
         const roundUsage: LedgerRound = requestUsageSource(response.headers, {
@@ -2364,8 +2375,8 @@ export default function App() {
         return 'ok'
       }
       const msg=err instanceof Error?err.message:String(err)
-      const status=msg.match(/\b[45][0-9]{2}\b/)?.[0]
-      diagnosticError=status?'请求错误 '+status:err instanceof TypeError?'网络或响应读取失败':'模型请求或工具执行失败'
+      const status=msg.match(/\bHTTP ([45][0-9]{2})\b/i)?.[1]
+      diagnosticError||=status?routeInfoFromError(Number(status),''):err instanceof TypeError?'网络或响应读取失败，未收到可用的 HTTP 状态。':'模型请求或工具执行失败'
       // 用户删除「正在生成」的回复会触发中止：消息已不在，不写错误文案、也不弹错误提示。
       if(abortController.signal.aborted&&regen)restoreRegenerate()
       if(!abortController.signal.aborted){
@@ -3022,7 +3033,7 @@ export default function App() {
     const response=await requestAuxiliaryModel(target,{stream:false,max_tokens:800,messages},
       step.type==='ai'?step.model:undefined,'工作流 · '+workflow.name,timed,
       {timeZone:requestPrefs.timeZone,timeEnabled:useContext&&requestPrefs.timeEnabled})
-    if(!response.ok)throw Error('工作流模型请求失败（HTTP '+response.status+'）。')
+    if(!response.ok)throw Error(friendlyHttpError(response.status,await readHttpErrorDetail(response),{label:'工作流模型',includeHint:false}))
     const data=await response.json()
     const raw=data?.choices?.[0]?.message?.content??data?.choices?.[0]?.text??data?.content
     const text=(typeof raw==='string'?raw:Array.isArray(raw)?raw.map(x=>typeof x?.text==='string'?x.text:'').join(''):'').trim().slice(0,3600)

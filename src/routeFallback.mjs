@@ -1,3 +1,4 @@
+import {httpProblem,upstreamHint} from './chatHttpError.mjs'
 // 线路级自动 fallback 的判定与记录。纯函数，前端 / server / localBackend 三处共用，
 // 避免三份重试规则各写一遍最后越跑越偏。
 //
@@ -43,7 +44,7 @@ export function isRetryableRouteError(error, aborted = false) {
 // 把一次失败归一成可读原因 + 是否值得换线路。
 export function classifyRouteFailure({ status = 0, error = null, aborted = false, responseText = '' } = {}) {
   const code = asStatus(status)
-  const tail = String(responseText || '').trim().slice(0, 160)
+  const tail = upstreamHint(responseText)
   if (aborted) return { kind: 'aborted', retryable: false, reason: '请求已被取消' }
   if (error) {
     const retryable = isRetryableRouteError(error, aborted)
@@ -51,9 +52,9 @@ export function classifyRouteFailure({ status = 0, error = null, aborted = false
     return { kind: 'network', retryable, reason: `网络/超时：${detail}` }
   }
   if (code) {
-    if (isRetryableRouteStatus(code)) return { kind: 'upstream', retryable: true, reason: `上游 HTTP ${code}${tail ? ' · ' + tail : ''}` }
-    if (isAuthOrConfigStatus(code)) return { kind: 'auth-or-config', retryable: false, reason: `鉴权或配置错误 HTTP ${code}${tail ? ' · ' + tail : ''}` }
-    return { kind: 'upstream', retryable: false, reason: `上游 HTTP ${code}${tail ? ' · ' + tail : ''}` }
+    const reason = `上游 HTTP ${code}：${httpProblem(code,responseText).action}${tail ? ' · '+tail : ''}`
+    const retryable = isRetryableRouteStatus(code)
+    return { kind: !retryable&&isAuthOrConfigStatus(code)?'auth-or-config':'upstream', retryable, reason }
   }
   return { kind: 'unknown', retryable: false, reason: '未知错误' }
 }
@@ -122,10 +123,15 @@ export function classifyAggregateFailure({status=0,error=null,aborted=false,resp
     return {kind:error.name==='TimeoutError'?'timeout':'network',retryable,reason:error.name==='TimeoutError'?'等待上游响应超时':'连接上游失败'}
   }
   const code=asStatus(status)
-  if(code===402||code===403||aggregateQuotaError(responseText))return {kind:'quota',retryable:true,reason:'额度、权限或渠道受限'+(code>=400?'（HTTP '+code+'）':'')}
-  if(code===401||code===404)return {kind:'unavailable',retryable:true,reason:code===401?'线路授权不可用':'线路或模型不存在'}
-  if(code===408||code===425||code===429||code>=500&&code<=599)return {kind:code===429?'rate-limit':'upstream',retryable:true,reason:'上游 HTTP '+code}
-  return {kind:'auth-or-config',retryable:false,reason:code>=400?'上游 HTTP '+code:'上游返回无效响应'}
+  const problem=httpProblem(code,responseText)
+  const readable=code>=400?'HTTP '+code+'：'+problem.action:''
+  if(code===402||code===403||problem.kind==='quota'||aggregateQuotaError(responseText))return {kind:'quota',retryable:true,reason:code!==402&&code!==403&&problem.kind!=='quota'
+    ?'上游提示额度、频率或渠道受限'+(code>=400?'（HTTP '+code+'）':'')
+    :readable}
+
+  if(code===401||code===404)return {kind:'unavailable',retryable:true,reason:readable}
+  if(code===408||code===425||code===429||code>=500&&code<=599)return {kind:code===429?'rate-limit':'upstream',retryable:true,reason:readable}
+  return {kind:'auth-or-config',retryable:false,reason:readable||'上游返回无效响应'}
 }
 
 // A sanitized header also carries the failed nodes when a later node

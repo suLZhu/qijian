@@ -1,3 +1,4 @@
+import {friendlyHttpError,readHttpErrorDetail} from './chatHttpError.mjs'
 import { modelListUrl, orderedKeys, providerProtocolOf } from './vendors.mjs'
 import { directModelFetch } from './nativeSystem.mjs'
 
@@ -76,13 +77,9 @@ export async function recognizeAudio({ vendor, config, file, signal, onAttempt, 
     const response = await fetchImpl(url.href,{...options,signal:controller.signal,timeoutMs})
     controller.signal.throwIfAborted()
     if (!response.ok) {
-      await response.body?.cancel().catch(()=>{})
       const status = response.status
-      const detail = status === 401 || status === 403 ? '鉴权失败，请检查识别供应商的密钥与权限'
-        : status === 404 ? '接口或模型不存在，请检查路径和模型名'
-        : status === 408 || status === 504 ? '识别请求超时，请重试'
-        : status === 429 ? '识别请求限流，请稍后重试' : '识别接口请求失败'
-      throw Object.assign(new Error(detail+'（HTTP '+status+'）'),{ status })
+      const detail = await readHttpErrorDetail(response)
+      throw Object.assign(new Error(friendlyHttpError(status,detail,{label:'识别接口',includeHint:false})),{status})
     }
     let data
     try { data = await response.json() } catch {

@@ -1,3 +1,4 @@
+import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import { performSubscriptionLogin } from './subscriptionLogin.mjs'
 import { exchangeOAuthCode, refreshTokenRequest } from './subscriptionOAuth.mjs'
 import { codexImageOutputOptions } from './imageOutputOptions.mjs'
@@ -277,7 +278,7 @@ async function codexImage(b, subscriptionFetch) {
   if (accountId) headers['chatgpt-account-id'] = accountId
   try {
     const response = await subscriptionFetch('https://chatgpt.com/backend-api/codex/images/generations', {method:'POST',headers,body:JSON.stringify({model,prompt,...imageOptions}),redirect:'error',signal:AbortSignal.timeout(300000),timeoutMs:300000})
-    if (!response.ok) return result(response.status===401||response.status===403?response.status:502,{error:'订阅生图请求失败（HTTP '+response.status+'）'})
+    if (!response.ok) return result(response.status,upstreamErrorBody(response.status,await readHttpErrorDetail(response),{label:'订阅生图接口',secrets:[token]}))
     const data=await response.json()
     const image=data?.data?.[0]?.b64_json
     if(typeof image!=='string'||image.length<4||image.length>16*1024*1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(image))return result(502,{error:'订阅接口没有返回可用图片'})

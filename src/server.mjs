@@ -1,3 +1,4 @@
+import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import {isPrivateMemory} from './memoryPrivacy.mjs'
 import { subscriptionFetch, directFetch } from './server/outboundFetch.mjs'
 import { createServer } from 'node:http'
@@ -468,6 +469,7 @@ const apiServer = createServer(async (req, res) => {
       const models = await fetchProviderModels({target,apiKey,protocol:b.accountType === 'subscription' ? '' : b.providerProtocol,fetchImpl:fetchModels,signal:AbortSignal.timeout(15000)})
       return send(res, 200, { models })
     } catch (error) {
+      if(error?.problem)return send(res,error.status,error.problem)
       const msg = error?.name === 'TimeoutError' || error?.name === 'AbortError' ? '请求上游超时' : (error?.cause?.code || error?.message || '请求失败')
       return send(res, 502, { error: '无法连接该接口：' + msg })
     }
@@ -513,7 +515,7 @@ const apiServer = createServer(async (req, res) => {
         })
         if (!result.ok) {
           finished = true
-          return send(res, result.status || 502, { error: result.error, routeReport: result.report }, {'X-Route-Trace':routeTraceHeader(result.report)})
+          return send(res, result.status || 502, { ...(result.responseText!==undefined?upstreamErrorBody(result.status,result.responseText):{error:result.error}), routeReport: result.report }, {'X-Route-Trace':routeTraceHeader(result.report)})
         }
         const upstream = result.upstream
         res.writeHead(upstream.status, {
@@ -571,10 +573,10 @@ const apiServer = createServer(async (req, res) => {
           return send(res, 502, { error: '无法连接该接口：' + msg })
         }
         if (!upstream.ok) {
-          const text = await upstream.text().catch(() => '')
+          const text = await readHttpErrorDetail(upstream)
           if (isRetryableKeyStatus(upstream.status) && i + 1 < apiKeys.length) continue
           finished = true
-          return send(res, upstream.status, { error: `上游返回 HTTP ${upstream.status}${text ? ' · ' + text.slice(0, 400) : ''}` })
+          return send(res, upstream.status, upstreamErrorBody(upstream.status,text,{secrets:apiKeys}))
         }
         // SSE / 流式响应原样透传给前端，不缓冲。X-Key-Used 便于诊断最终用了第几把。
         res.writeHead(upstream.status, {

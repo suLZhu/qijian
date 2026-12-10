@@ -1,3 +1,4 @@
+import {friendlyHttpError,readHttpErrorDetail} from './chatHttpError.mjs'
 import { modelListUrl, orderedKeys } from './vendors.mjs'
 import { directModelFetch } from './nativeSystem.mjs'
 import { readAssistantVoiceId,writeAssistantVoiceId } from './assistantVoice.mjs'
@@ -210,16 +211,6 @@ function requireSpokenText(value,filter=true) {
   return text
 }
 
-function speechHttpError(status){
-  const suffix='（HTTP '+status+'）'
-  if(status===401||status===403)return '语音接口鉴权失败，请检查 API Key 或权限'+suffix
-  if(status===400||status===422)return '语音参数无效，请检查模型、音色和语速'+suffix
-  if(status===404)return '未找到语音接口、模型或音色，请检查配置'+suffix
-  if(status===408||status===504)return '语音请求超时，请重试'+suffix
-  if(status===429)return '语音请求受限，请稍后重试或检查配额'+suffix
-  return '语音接口请求失败'+suffix
-}
-
 function compatibleVoice(config,vendor){
   const value=config.voice||'alloy'
   // Only the official OpenAI endpoint uses the object syntax for custom voice IDs.
@@ -240,7 +231,7 @@ async function postCompatibleSpeech({vendor,config,text,signal,fetchImpl}) {
     method: 'POST', redirect:'error',headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
     body: JSON.stringify({ model:config.model.trim(), input:text, voice:compatibleVoice(config,vendor),...(speed!==1?{speed}:{}) }), signal,
   })
-  if (!response.ok) throw new Error(speechHttpError(response.status))
+  if (!response.ok) throw new Error(friendlyHttpError(response.status,await readHttpErrorDetail(response),{label:'语音接口',includeHint:false}))
   const audio = await response.blob()
   if (!audio.size) throw new Error('语音接口没有返回音频')
   return audio
@@ -273,7 +264,7 @@ export async function synthesizeConfiguredSpeech({vendors=[],text:rawText,assist
       headers:{'xi-api-key':key,'Content-Type':'application/json',Accept:'audio/mpeg'},
       body:JSON.stringify({text,model_id:model,...(speed!==1?{voice_settings:{speed}}:{})}),
     })
-    if(!response.ok) throw new Error(speechHttpError(response.status))
+    if(!response.ok) throw new Error(friendlyHttpError(response.status,await readHttpErrorDetail(response),{label:'语音接口',includeHint:false}))
     const decoded=await response.blob()
     if(!decoded.size) throw new Error('ElevenLabs 未返回音频')
     const audio=await generatedVoiceFile(decoded)

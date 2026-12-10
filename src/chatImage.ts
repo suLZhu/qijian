@@ -1,3 +1,4 @@
+import {friendlyHttpError,readHttpErrorDetail} from './chatHttpError.mjs'
 import {apiFetch} from './apiBase.mjs'
 import {directModelFetch} from './nativeSystem.mjs'
 import {modelListUrl,orderedKeys,type Vendor} from './vendors.mjs'
@@ -151,10 +152,7 @@ export async function generateConfiguredImage(text:string,sources:Sources,signal
       const options={method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(requestBody),credentials:'omit' as const,redirect:'error' as const,timeoutMs:150000,signal:controller.signal}
       response=await directModelFetch(url!,options)
     }
-    if(!response.ok){
-      if(response.status===401||response.status===403)throw Error(account?'订阅鉴权失败，请重新登录':'生图接口鉴权失败，请检查 API Key')
-      throw Error('生图接口返回 HTTP '+response.status)
-    }
+    if(!response.ok)throw Error(friendlyHttpError(response.status,await readHttpErrorDetail(response),{label:account?'订阅生图接口':'生图接口',includeHint:false}))
     const output=(await response.json().catch(()=>null))?.data?.[0]
     const base64=typeof output?.b64_json==='string'?output.b64_json:await downloadImage(output?.url,controller.signal)
     controller.signal.throwIfAborted()

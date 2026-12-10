@@ -1,3 +1,4 @@
+import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import { subscriptionProtocolConfig } from './server/subscriptionChat.mjs'
 
 const json = (status, body) => Response.json(body, { status })
@@ -80,9 +81,9 @@ export async function mappedChatResponse(b, init, fetchImpl, config) {
       method: 'POST', headers: config.headers, body: JSON.stringify(request), signal: requestController.signal,
     })
     if (!upstream.ok || !upstream.body) {
-      const detail = (await upstream.text()).slice(0, 400)
+      const detail = await readHttpErrorDetail(upstream)
       cleanup()
-      return json(upstream.ok ? 502 : upstream.status, { error: sourceLabel + '接口返回 HTTP ' + upstream.status + (detail ? ' · ' + detail : '') })
+      return json(upstream.ok ? 502 : upstream.status, upstreamErrorBody(upstream.ok?502:upstream.status,detail,{label:sourceLabel+'接口',secrets:[b.apiKey]}))
     }
   } catch (error) {
     cleanup()

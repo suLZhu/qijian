@@ -1,4 +1,6 @@
+import {routeInfoFromError,readHttpErrorDetail} from './chatHttpError.mjs'
 // 为非流式辅助模型请求记录真实回包用量；诊断只保留角色与参数，不保存对话或记忆正文。
+import { summarizeRouteReport } from './routeFallback.mjs'
 import { recordMediaUsage } from './usageLedger.mjs'
 import { appendDiagLog, buildDiagSnapshot, loadDiagLogs, saveDiagLogs } from './requestDiag.mjs'
 
@@ -18,7 +20,19 @@ export async function observeAuxiliaryRequest({ storage, person, trigger, body, 
       log.elapsedMs = Date.now() - started
       log.outcome = response.ok ? '成功' : '失败'
       if(actual.routeTrace)log.routeTrace=actual.routeTrace
-      if (!response.ok) log.error = 'HTTP ' + response.status
+      if (!response.ok){
+        const detail=await readHttpErrorDetail(response.clone())
+        log.error=routeInfoFromError(response.status,detail,{includeHint:false})
+        // Carry over safe labels/statuses, not model output or raw failure bodies.
+        try{
+          const report=JSON.parse(detail)?.routeReport
+          const attempts=Array.isArray(report?.attempts)?report.attempts.filter(row=>row&&Number.isInteger(row.status)&&row.status>=400&&row.status<=599).slice(0,8).map(row=>({
+            label:typeof row.label==='string'?row.label.slice(0,80):'线路',ok:false,
+            reason:routeInfoFromError(row.status,'',{includeHint:false}),
+          })):[]
+          if(attempts.length&&!log.routeTrace)log.routeTrace=summarizeRouteReport({attempts})
+        }catch{/* Non-JSON response */}
+      }
       saveDiagLogs(storage, appendDiagLog(loadDiagLogs(storage), log))
     } catch { /* 诊断不可用不影响请求 */ }
     return response

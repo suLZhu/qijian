@@ -16,6 +16,7 @@ import {
   createRouteReport, recordRouteAttempt, finishRouteReport, summarizeRouteReport, classifyAggregateFailure,
 } from './routeFallback.mjs'
 import { MAX_ROUTE_ATTEMPTS } from './modelRoutes.mjs'
+import { upstreamErrorBody,readHttpErrorDetail } from './chatHttpError.mjs'
 import { linkAbortSignals } from './requestAbort.mjs'
 
 const str = (v) => String(v ?? '').trim()
@@ -119,11 +120,12 @@ export async function runRouteChat({
         return { ok: true, upstream, routeId: r.routeId, routeLabel: r.label, report }
       }
 
-      const text = await upstream.text().catch(() => '')
+      const text = await readHttpErrorDetail(upstream)
       const aborted = !!(signal && signal.aborted)
+      const safeError=upstreamErrorBody(upstream.status,text,{secrets:keys})
       report = recordRouteAttempt(report, {
         routeId: r.routeId, label: r.label, status: upstream.status,
-        aborted, responseText: text,
+        aborted, responseText: JSON.stringify(safeError),
       })
       if (ki + 1 < keys.length && isRetryableKeyStatus(upstream.status)) continue
       // 配置/鉴权错误直接结束，不对整条线路再换线重试。
@@ -134,9 +136,9 @@ export async function runRouteChat({
         // 可重试的故障只是「没有下一条线路 / 次数用尽」→ 交给最后的汇总，
         // 带上全部线路的失败原因；鉴权或配置错误则立即按上游状态返回，不做无谓尝试。
         if (classifyRouteFailure({ status: upstream.status, aborted, responseText: text }).retryable) break
-        const reason = `上游返回 HTTP ${upstream.status}${text ? ' · ' + text.slice(0, 300) : ''}`
+        const reason = safeError.error
         report = finishRouteReport(report, { failureReason: reason })
-        return { ok: false, error: reason, report, routeId: r.routeId, routeLabel: r.label, status: upstream.status, responseText: text }
+        return { ok: false, error: reason, report, routeId: r.routeId, routeLabel: r.label, status: upstream.status, responseText: JSON.stringify(safeError) }
       }
       break
     }

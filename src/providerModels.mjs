@@ -1,3 +1,4 @@
+import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 // 本机与服务器共用模型目录读取；订阅传入单独的代理 fetch，普通供应商传入直连 fetch。
 export async function fetchProviderModels({target,apiKey,protocol='',fetchImpl,signal}) {
   const google=protocol==='gemini'
@@ -7,8 +8,11 @@ export async function fetchProviderModels({target,apiKey,protocol='',fetchImpl,s
     const url=new URL(target)
     if(next)url.searchParams.set(google?'pageToken':'after_id',next)
     const upstream=await fetchImpl(url.href,{headers,redirect:'error',signal})
+    if(!upstream.ok){
+      const problem=upstreamErrorBody(upstream.status,await readHttpErrorDetail(upstream),{label:'模型目录',secrets:[apiKey]})
+      throw Object.assign(new Error(problem.error),{status:upstream.status,problem})
+    }
     const text=await upstream.text()
-    if(!upstream.ok)throw new Error(`上游返回 HTTP ${upstream.status}${text?' · '+text.slice(0,180):''}`)
     let data;try{data=JSON.parse(text)}catch{throw new Error('上游返回的不是合法 JSON')}
     const items=google?(Array.isArray(data?.models)?data.models:[]):(Array.isArray(data?.data)?data.data:[])
     for(const item of items){const value=google?item?.name:item?.id;if(typeof value==='string'&&value.trim())found.add(google?value.trim().replace(/^models\//,''):value.trim())}

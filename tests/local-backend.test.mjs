@@ -135,6 +135,22 @@ test('聊天：参数校验与上游错误映射', async (t) => {
   assert.match(denied.data.error, /上游返回 HTTP 401/)
 })
 
+test('后台聊天与模型目录保留实际 HTTP 状态，不回传密钥',async(t)=>{
+  let status=402
+  const key='opaque-fixture-key'
+  stubFetch(t,async()=>Response.json({error:{message:'provider key='+key,code:status===429?'insufficient_quota':undefined}},{status}))
+  const config={endpoint:'https://api.example.com',apiKey:key,body:{messages:[]}}
+  const pay=await body('/api/chat',{method:'POST',body:JSON.stringify(config)})
+  assert.equal(pay.status,402)
+  assert.match(pay.data.error,/HTTP 402.*计费/)
+  assert.doesNotMatch(JSON.stringify(pay.data),new RegExp(key))
+  status=429
+  const quota=await body('/api/models',{method:'POST',body:JSON.stringify(config)})
+  assert.equal(quota.status,429)
+  assert.equal(quota.data.httpReason,'quota')
+  assert.match(quota.data.error,/消费上限/)
+})
+
 test('聊天：网络失败映射为 502 可读错误；中止则原样抛出', async (t) => {
   stubFetch(t, async () => { const e = new Error('fetch failed'); e.cause = { code: 'ECONNREFUSED' }; throw e })
   const offline = await body('/api/chat', { method: 'POST', body: JSON.stringify({ endpoint: 'https://api.example.com', apiKey: 'k', body: { messages: [] } }) })
