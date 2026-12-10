@@ -1,3 +1,4 @@
+import {ChatWaitingIndicator} from './ChatWaitingIndicator'
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,Fragment} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconCircleChat,IconExpand,IconMoments,IconChevronRight,IconEdit,IconGamepad,IconHeart,IconLock,IconMore,IconPhoto,IconPlus,IconSend,IconTrash,IconCamera} from './icons'
@@ -517,7 +518,7 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
             </article>
           </Fragment>
         })}
-        {typing&&<small className="qj-circle-typing" role="status">{typing}正在回复…</small>}
+        {typing&&<ChatWaitingIndicator className="qj-circle-typing" label={typing+'正在回复'}/>}
       </div>
     </div>
     {groupError&&<small className="qj-circle-chat-error" role="alert">{groupError}</small>}

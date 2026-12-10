@@ -80,30 +80,41 @@ try{
    ok(requests[n-1].stream===true,'显示开关不能更改上游的流式协议')
  }
  await send('关流式',1)
- const glow=await until(()=>q('.qj-avatar-waiting'),'关闭流式后没有头像暖光')
- ok(!glow.closest('.qj-message').querySelector('.qj-ai-bubble')&&!q('.qj-generation-status'),
+ const indicator=await until(()=>q('.qj-wait-indicator'),'关闭流式后没有等待提示')
+ const portrait=indicator.closest('.qj-message').querySelector('.qj-avatar')
+ ok(!indicator.closest('.qj-message').querySelector('.qj-ai-bubble')&&!q('.qj-generation-status'),
     '等待时仍渲染空泡或额外状态条')
- ok(!!glow.querySelector('[role=status]'),'等待状态无法由读屏感知')
+ ok(indicator.matches('[role=status]')&&indicator.textContent.trim()&&indicator.getBoundingClientRect().height>=24,'等待状态不可见或无法由读屏感知')
+ const track=indicator.querySelector('.qj-wait-indicator-track')
+ ok(track?.getBoundingClientRect().height===3,'等待动效线条过细')
+ const motion=getComputedStyle(track,'::before').animationName
+ ok(motion===(matchMedia('(prefers-reduced-motion: reduce)').matches?'none':'qj-wait-sweep'),'等待动画未遵守减少动态效果设置')
+ const styleBefore=getComputedStyle(indicator).backgroundColor
+ const chat=q('.qj-chat')
+ chat.style.setProperty('--accent-color','magenta')
+ chat.style.setProperty('--bg-surface','black')
+ ok(getComputedStyle(indicator).backgroundColor===styleBefore,'等待标记被主题调色覆盖')
+ chat.style.removeProperty('--accent-color');chat.style.removeProperty('--bg-surface')
  await wait(220)
  ok(!q('.qj-chat').textContent.includes('片段1'),'关闭流式时显示了半截回复')
  controls[0]()
  await until(()=>q('.qj-chat').textContent.includes('片段1，未结束。收到最后一段。')&&!q('[aria-label=停止生成]'),'关闭流式未一次显示完整结果')
- ok(!q('.qj-avatar-waiting')&&glow.isConnected,'首段显示后没有熄灭暖光，或头像被替换')
+ ok(!q('.qj-wait-indicator')&&portrait?.isConnected,'首段显示后没有收起等待提示，或头像被替换')
  await open()
  toggle('流式显示回复').click();await until(()=>loadChatDisplay().streamOutput,'开启流式没有持久化')
  plus().click()
  await send('开流式',2)
- await until(()=>q('.qj-chat').textContent.includes('片段2，未结束。')&&!q('.qj-avatar-waiting'),'开启流式后没有立即呈现片段并熄灭暖光')
+ await until(()=>q('.qj-chat').textContent.includes('片段2，未结束。')&&!q('.qj-wait-indicator'),'开启流式后没有立即呈现片段并收起等待提示')
  controls[1]()
  await until(()=>!q('[aria-label=停止生成]'),'开启流式的回复没有正常结束')
  saveChatDisplay({...loadChatDisplay(),assistantAvatar:false,showReasoning:false})
  await send('头像与思考均隐藏',3)
- const minimal=await until(()=>q('.qj-avatar-waiting.qj-avatar-waiting-only'),'头像关闭后没有无头像的等待提示')
+ const minimal=await until(()=>q('.qj-wait-indicator'),'头像关闭后没有无头像的等待提示')
  await wait(230)
- ok(minimal.isConnected&&!minimal.querySelector('img')&&!q('.qj-chat').textContent.includes('隐藏的首段思考'),
-    '隐藏的思考导致暖光提前消失，或泄露了头像/思考')
+ ok(minimal.isConnected&&!minimal.closest('.qj-message').querySelector('.qj-avatar')&&!q('.qj-chat').textContent.includes('隐藏的首段思考'),
+    '隐藏的思考导致等待提示提前消失，或泄露了头像/思考')
  controls[2]()
- await until(()=>!q('.qj-avatar-waiting')&&q('.qj-chat').textContent.includes('收到最后一段。'),'头像关闭时暖光未收起')
+ await until(()=>!q('.qj-wait-indicator')&&q('.qj-chat').textContent.includes('收到最后一段。'),'头像关闭时等待提示未收起')
  q('#result').textContent='PASS'
  }
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}

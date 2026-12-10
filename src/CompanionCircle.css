@@ -130,7 +130,6 @@
   border:0;outline:0;background:transparent;padding:var(--space-half) 0;
 }
 .qj-circle-message.is-mine :is(.qj-circle-chat-image,.qj-chat-sticker){margin-inline-start:auto}
-.qj-circle-typing{color:var(--text-secondary);font-size:var(--type-meta)}
 .qj-circle-compose{position:relative;flex:none}
 .qj-circle-compose .qj-composer{background:var(--chat-composer-chrome,var(--bg-page))}
 .qj-circle-compose .qj-compose-box,.qj-circle-modes,.qj-circle-message p{

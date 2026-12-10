@@ -35,6 +35,8 @@ const scenarios=tests.flatMap(name=>name==='chat-vision-protocols'
     ? ['direct','aggregate'].map(protocol=>({name,protocol}))
     : ['circle-crayon-paper','phone-mood-dashboard','rain-radio'].includes(name)
       ? [{name},{name,theme:'narrow',width:320}]
+    : name==='chat-quick-grid'
+      ? [{name},{name,theme:'reduced-motion',width:320}]
     : name==='scrapbook-theme'
       ? [{name},{name,theme:'crayon'},{name,theme:'crayon-native',width:320}]
     : name==='settings-paper-skins'
@@ -70,6 +72,7 @@ try{
       const errors=[]
       page.on('pageerror',error=>errors.push(String(error)))
       await page.setViewport({width,height:852,isMobile:true,hasTouch:true})
+      if(theme==='reduced-motion')await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}])
       await page.goto('http://127.0.0.1:'+address.port+'/tests/browser/'+name+'.html'+(protocol?'?protocol='+protocol:theme?'?theme='+theme:''),{waitUntil:'domcontentloaded'})
       if(name==='chat-composer-ime'||name==='circle-composer-ime'){
         for(const phase of ['text','ime']){

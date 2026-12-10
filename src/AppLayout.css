@@ -192,25 +192,7 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 .qj-chat-scroll { overflow-anchor: none; scroll-behavior:auto; }
 .qj-chat .qj-history-more{align-self:center;min-block-size:var(--ui-control-height);padding-inline:var(--space-2);border:0;border-radius:var(--radius-control);background:var(--transparent);color:var(--qj-muted);font-size:var(--type-caption)}
 
-.qj-avatar-waiting{position:relative}
-.qj-avatar-waiting::after{
-  content:"";position:absolute;pointer-events:none;inset:calc(-1 * var(--space-half));
-  border:var(--border-width) solid var(--transparent);border-radius:var(--radius-pill);
-  border-top-color:var(--qj-icon-straw,var(--accent-color));
-  opacity:.78;transform:rotate(18deg);
-  animation:qj-avatar-warm-arc 2.6s ease-in-out infinite alternate;
-}
-.qj-avatar-waiting-only{background:var(--transparent)}
-.qj-generation-live{
-  position:absolute;inline-size:1px;block-size:1px;overflow:hidden;
-  clip-path:inset(50%);white-space:nowrap;pointer-events:none;
-}
-@keyframes qj-avatar-warm-arc{
-  from{opacity:.34;transform:rotate(-21deg)}
-  to{opacity:.9;transform:rotate(34deg)}
-}
 @media (prefers-reduced-motion: reduce) {
-  .qj-avatar-waiting::after{animation:none}
   .qj-row,.qj-settings-tabs button,.soft-select-trigger{transition:none}
 }
 
