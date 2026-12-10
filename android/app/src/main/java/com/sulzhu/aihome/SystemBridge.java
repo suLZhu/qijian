@@ -301,6 +301,36 @@ final class SystemBridge {
         } catch (Exception e) { return false; }
     }
 
+    // Custom Tabs use the current browser's own session. Qijian receives
+    // neither the login result nor the browser's cookies.
+    @JavascriptInterface
+    public boolean openWidgetBrowser(String url) {
+        try {
+            if (url == null || url.length() > 2048) return false;
+            URL parsed = new URL(url);
+            if (!"https".equalsIgnoreCase(parsed.getProtocol()) || parsed.getUserInfo() != null ||
+                parsed.getHost().isEmpty() || (parsed.getPort() != -1 && parsed.getPort() != 443)) return false;
+            Intent ordinary = SubscriptionOAuthBridge.systemBrowserIntent(activity,url);
+            String browser = ordinary.getPackage();
+            if (browser == null) return false;
+            Intent service = new Intent("android.support.customtabs.action.CustomTabsService").setPackage(browser);
+            if (activity.getPackageManager().resolveService(service,0) == null) return false;
+            Intent tab = new Intent(ordinary);
+            // Matches the AndroidX CustomTabsIntent contract for a tab without a pre-bound session.
+            android.os.Bundle extras = new android.os.Bundle();
+            extras.putBinder("android.support.customtabs.extra.SESSION",null);
+            extras.putInt("android.support.customtabs.extra.TITLE_VISIBILITY",1);
+            tab.putExtras(extras);
+            activity.runOnUiThread(() -> {
+                try { activity.startActivity(tab); }
+                catch (RuntimeException unsupported) {
+                    try { activity.startActivity(ordinary); } catch (RuntimeException unavailable) { }
+                }
+            });
+            return true;
+        } catch (Exception unavailable) { return false; }
+    }
+
     /** 外部 HTTPS 页面走同一个系统浏览器选择，不在站内 WebView 登录。 */
     @JavascriptInterface
     public void openUrl(String url) {

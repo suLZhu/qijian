@@ -1,5 +1,5 @@
 import {useLayoutEffect,useMemo,useRef,useState} from 'react'
-import {openExternalUrl} from '../nativeSystem.mjs'
+import {openExternalUrl,openWidgetBrowser} from '../nativeSystem.mjs'
 import {confirmDialog,alertDialog} from '../uiDialog'
 import createDOMPurify from 'dompurify'
 import {handleWidgetRequest,widgetMessage,widgetStorageKey} from '../widgetContext.mjs'
@@ -123,7 +123,7 @@ function WidgetFrame({person,id,state,onEvent}:WidgetProps) {
         askingLink=true
         void confirmDialog({title:'打开外部网页',message:url,confirmLabel:'在浏览器打开'},linkPrompt.signal).then(confirmed=>{
           if(!active||!confirmed)return
-          if(openExternalUrl(url))return
+          if(openWidgetBrowser(url)||openExternalUrl(url))return
           const link=document.createElement('a')
           link.href=url
           link.target='_blank'

@@ -6,7 +6,8 @@ import {CustomSandboxWidget} from '/src/phoneWidgets/custom'
 import {UiDialogHost} from '/src/UiDialogHost'
 import '/src/index.css'
 window.openedWidgetLinks=[]
-window.AiHomeSystem={status(){return {}},openUrl(url){window.openedWidgetLinks.push(url)}}
+window.widgetBrowserTabs=[]
+window.AiHomeSystem={status(){return {}},openWidgetBrowser(url){if(url.endsWith('/help'))return false;window.widgetBrowserTabs.push(url);return true},openUrl(url){window.openedWidgetLinks.push(url)}}
 const state={config:{
  html:'<a href="https://example.test/login" target="_blank"><strong>登录测试入口</strong></a><button data-open-url="https://example.test/help">帮助入口</button><a href="javascript:noop()">危险协议</a><button data-widget-link="0">伪造入口</button>',
  css:'',

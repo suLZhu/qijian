@@ -23,6 +23,7 @@ export declare function readBackupFile(name: string): { ok: boolean; name?: stri
 export declare function deleteBackupFile(name: string): boolean
 
 
+export declare function openWidgetBrowser(url: string): boolean
 export declare function openExternalUrl(url: string): boolean
 
 export declare function nativeHttpStreamAvailable(): boolean

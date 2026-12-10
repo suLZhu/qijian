@@ -27,10 +27,11 @@ try{
   await button.click()
   await page.waitForSelector('.ui-dialog-ok')
   await page.click('.ui-dialog-ok')
-  assert.deepEqual(await page.evaluate(()=>window.openedWidgetLinks),['https://example.test/login'])
+  assert.deepEqual(await page.evaluate(()=>window.widgetBrowserTabs),['https://example.test/login'])
+  assert.deepEqual(await page.evaluate(()=>window.openedWidgetLinks),[])
   await frame.click('button[data-widget-link="1"]')
   await page.waitForSelector('.ui-dialog-ok')
   await page.click('.ui-dialog-ok')
-  assert.deepEqual(await page.evaluate(()=>window.openedWidgetLinks),['https://example.test/login','https://example.test/help'])
+  assert.deepEqual(await page.evaluate(()=>window.openedWidgetLinks),['https://example.test/help'])
   console.log('PASS phone-widget-links: real click, approval, cancellation and native routing')
 }finally{await browser?.close();await vite.close()}

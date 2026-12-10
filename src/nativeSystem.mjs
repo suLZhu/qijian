@@ -129,6 +129,13 @@ export function openNativeWebView(url, title = '') {
   try { return b.openWebView(String(url || ''), String(title || '')) === true } catch { return false }
 }
 
+// A browser-owned tab presented over Qijian; does not read or copy cookies.
+export function openWidgetBrowser(url) {
+  const b=bridge()
+  if(!b||typeof b.openWidgetBrowser!=='function')return false
+  try{return b.openWidgetBrowser(String(url||''))===true}catch{return false}
+}
+
 export function openExternalUrl(url) {
   const b = bridge()
   if (!b || typeof b.openUrl !== 'function') return false
