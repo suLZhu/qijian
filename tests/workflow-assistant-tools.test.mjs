@@ -30,3 +30,13 @@ test('拒绝过短间隔、重复任务、外部步骤和改动用户的工作�
   call('workflow_create',build(),'a',s)
   assert.throws(()=>call('workflow_create',build(),'a',s),/已有同名/)
 })
+
+test('assistant fixed text that actually describes a schedule is stored as AI dialogue guidance',()=>{
+  const s=storage()
+  const text='每两个小时要去找用户聊天，语气自然亲昵'
+  call('workflow_create',build({trigger:'silence',steps:[{type:'fixed',text}]}),'a',s)
+  const step=readWorkflows(s)[0].steps[0]
+  assert.equal(step.type,'ai')
+  assert.equal(step.prompt,text)
+  assert.ok(step.recent&&step.context)
+})

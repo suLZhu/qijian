@@ -128,6 +128,7 @@ try{
  enqueueWorkflowDelivery({id:'test-flow:0',assistantId:person,conversationId:conv,text:'工作流尾部消息',at:Date.now(),notify:false,restoreIfMissing:false})
  window.dispatchEvent(new Event('focus'))
  await until(()=>q('.qj-chat').textContent.includes('工作流尾部消息'),'工作流未发布到会话末尾')
+ check(![...document.querySelectorAll('.qj-ai-bubble')].find(row=>row.textContent.includes('工作流尾部消息'))?.querySelector('details'),'工作流的任务设定不应显示在聊天气泡内')
  const assistantRows=()=>[...document.querySelectorAll('.qj-message.from')]
  const openActions=row=>row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
  openActions(assistantRows().at(-1))

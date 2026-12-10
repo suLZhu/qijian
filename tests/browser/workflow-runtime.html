@@ -37,7 +37,8 @@ try{
      queueMicrotask(()=>{
        if(url!==origin+'/chat/completions'){window.__aihomeHttpStream(id,{type:'error',message:'拒绝非测试地址'});return}
        const payload=JSON.parse(body);calls.push(payload);const txt=payload.messages.at(-1).content
-       const response=JSON.stringify({choices:[{message:{content:txt==='主动第二步'?'第二步生成文本':txt==='静默第三步'?'第三步后台文本':'[]'}}]})
+       const rule=payload.messages.find(row=>row.content.startsWith('【后台要求，不得复述】'))?.content||''
+       const response=JSON.stringify({choices:[{message:{content:rule.includes('主动第二步')?'第二步生成文本':rule.includes('每两个小时')?'两个小时啦，你这会儿在忙什么？':txt==='静默第三步'?'第三步后台文本':'[]'}}]})
        window.__aihomeHttpStream(id,{type:'start',status:200,headers:{'content-type':'application/json'}})
        const bytes=btoa(Array.from(new TextEncoder().encode(response),b=>String.fromCharCode(b)).join(''))
        window.__aihomeHttpStream(id,{type:'chunk',bytes});window.__aihomeHttpStream(id,{type:'done'})
@@ -92,11 +93,21 @@ try{
  check(Object.values(background).some(x=>x.assistantId===a&&x.text==='第三步后台文本'),'后台结果没写入当前助手')
  check(calls.length===3&&calls.every(p=>p.model==='mock-a'),'固定文本消耗模型额度或执行用了其他助手模型')
  const ai=calls[0].messages.map(m=>m.content).join('\n')
+ check(calls[0].messages.some(row=>row.role==='system'&&row.content.includes('主动第二步'))&&!calls[0].messages.some(row=>row.role==='user'&&row.content.includes('主动第二步')),'后台指令被当成用户刚发的新消息')
  check(ai.includes('甲自己的旧消息')&&ai.includes('甲的最新标签')&&/【当前时间上下文】.*Asia\/Tokyo/.test(ai)&&!ai.includes('乙不可外泄'),'工作流没有读取最新配置或把另一助手历史送给模型')
  await until(()=>saved()[b][0].messages.some(m=>m.content==='乙的自动固定文本'),'间隔触发没有自动写回')
  for(let i=0;i<4;i++){window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event(WORKFLOW_EVENT));await wait(220)}
  check(saved()[b][0].messages.filter(m=>m.content==='乙的自动固定文本').length===1,'同一间隔被重复触发')
  check(!saved()[b][0].messages.some(m=>m.content==='第一步固定文本'),'消息串到乙')
+ const setupText='每两个小时要去找用户聊天，语气自然、亲昵'
+ saveWorkflow({id:'idle-check',assistantId:a,name:'空闲时来聊天',enabled:true,createdAt:now-140*60000,
+   trigger:{type:'silence',hours:2,quietStart:'',quietEnd:''},
+   steps:[{id:'old-assistant-step',type:'fixed',text:setupText,notify:false}]},localStorage,now,'assistant')
+ await until(()=>texts().includes('两个小时啦，你这会儿在忙什么？'),'旧版助手工作流没有写回自然的闲聊')
+ const idle=await until(()=>calls.find(call=>call.messages.some(row=>row.content.includes(setupText))),'没有请求工作流主动消息')
+ const idleSystem=idle.messages.filter(row=>row.role==='system').map(row=>row.content).join(' ')
+ check(idleSystem.includes('甲自己的旧消息')&&idleSystem.includes('约 2 小时')&&!idleSystem.includes('乙不可外泄'),'定时消息没有取同一会话的历史和真实间隔')
+ check(!texts().includes(setupText)&&!saved()[b][0].messages.some(m=>m.content.includes('两个小时啦')),'配置被发到聊天或消息串到另一助手')
  const notices=notifications.filter(n=>n.replaceAssistantAutomation)
  check(notices.length===2&&notices.every(n=>n.assistantId===a&&n.conversationId==='a-chat')&&notices[0].key!==notices[1].key,'通知桥没有独立去重键与助手覆盖标记')
  check(localStorage.getItem('ai-home.local.tasks')===legacyBytes,'接入新版工作流改写了旧调度行')
