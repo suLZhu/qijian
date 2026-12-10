@@ -50,8 +50,8 @@ export const SETTINGS_THEME_TAB_PAPER_SLOTS={
   '备份与恢复':'backup','问题诊断':'diagnostics','工具看板':'tool-board','使用说明':'manual','关于栖间':'about',
   '订阅账号':'subscriptions','聚合线路':'aggregates',
 }
-const artTokens=['bg-image-page','relief-image',...[...THEME_PAPER_SLOTS,...Object.values(SETTINGS_THEME_PAPER_SLOTS),...Object.values(SETTINGS_THEME_TAB_PAPER_SLOTS)].map(slot=>'paper-'+slot),'home-record-image','home-flowers-image','home-quick-art',...stampMotifs.map(motif=>'home-stamp-art-'+motif)]
-export const DESIGN_TOKEN_KEYS = ['bg-page','bg-surface','bg-subtle','bg-image-page','relief-image','relief-opacity','relief-native','utility-icon-size','border-color','border-width','border-style','divider-color','text-primary','text-secondary','accent-color','accent-text','radius-card','radius-control','radius-sheet','shadow-card','scrim',...homeColorTokens,...artTokens.filter(key=>key!=='bg-image-page'&&key!=='relief-image'),'home-layout','home-binding-ink','home-window-stitch','home-window-stitch-color','bubble-stitch','bubble-stitch-layout','bubble-stitch-me','bubble-stitch-ai','home-card-bg','home-pocket-bg','home-pocket-shadow','home-info-bg','settings-row-bg','settings-group-bg','home-pocket-seam','home-pane-seam','home-info-seam','home-state-seam','chat-paper-ground','chat-topbar-bg','chat-topbar-divider','chat-composer-bg','chat-composer-chrome','chat-composer-seam','chat-compose-model-bg',...Object.keys(densityRanges),...COMPONENT_TOKEN_KEYS]
+const artTokens=['bg-image-page','relief-image',...[...THEME_PAPER_SLOTS,...Object.values(SETTINGS_THEME_PAPER_SLOTS),...Object.values(SETTINGS_THEME_TAB_PAPER_SLOTS)].map(slot=>'paper-'+slot),'home-record-image','home-flowers-image','home-quick-art','chat-paper-trim',...stampMotifs.map(motif=>'home-stamp-art-'+motif)]
+export const DESIGN_TOKEN_KEYS = ['bg-page','bg-surface','bg-subtle','bg-image-page','relief-image','relief-opacity','relief-native','utility-icon-size','border-color','border-width','border-style','divider-color','text-primary','text-secondary','accent-color','accent-text','radius-card','radius-control','radius-sheet','shadow-card','scrim',...homeColorTokens,...artTokens.filter(key=>key!=='bg-image-page'&&key!=='relief-image'),'home-layout','home-binding-ink','home-window-stitch','home-window-stitch-color','bubble-stitch','bubble-stitch-layout','bubble-stitch-me','bubble-stitch-ai','home-card-bg','home-pocket-bg','home-pocket-shadow','home-info-bg','settings-row-bg','settings-group-bg','home-pocket-seam','home-pane-seam','home-info-seam','home-state-seam','chat-paper-ground','chat-topbar-bg','chat-topbar-divider','chat-composer-bg','chat-composer-chrome','chat-composer-seam','chat-compose-model-bg','circle-game-bg',...Object.keys(densityRanges),...COMPONENT_TOKEN_KEYS]
 const designAliases = {'bg-page':'pageBg','bg-surface':'surface','bg-subtle':'field','border-color':'line','text-primary':'ink','text-secondary':'muted','accent-color':'accent','accent-text':'accentContrast'}
 function validDesignToken(key,value){
   if(typeof value!=='string')return false
@@ -207,6 +207,18 @@ function clearlyTransparentIconPaint(value){
   // Only explicit opacity is inspected; legacy rgb()/hsl() third channels
   // are not alpha, even if their value happens to be zero.
   return !!alpha&&(token.includes('/')||token.split(',').length===4)&&parseFloat(alpha)<(alpha.endsWith('%')?3:.03)
+}
+
+export function themeWindowArt(pack) {
+  const result={}
+  for (const slot of ['record','flowers']){
+    const key='home-'+slot+'-image'
+    const value=pack?.tokens?.['--'+key]
+    if(typeof value!=='string'||!validDesignToken(key,value)||value==='none')continue
+    const path=value.trim().slice(4,-1).replace(/^["']|["']$/g,'')
+    if(path)result[slot]=path
+  }
+  return result
 }
 
 export function packCssVars(pack) {

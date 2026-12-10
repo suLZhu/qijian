@@ -8,6 +8,7 @@
 }
 .qj-circle-post p{margin:var(--space-2) 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .qj-circle-game {align-self:start}
+.qj-preview[data-scrapbook] .qj-circle-game{--qj-action-bg:var(--circle-game-bg,transparent);--qj-action-border:0;--qj-action-shadow:none}
 .qj-circle-form {display:grid;gap:var(--space-2);padding-block:var(--space-2);font-size:var(--type-caption)}
 .qj-circle-form>label{display:grid;gap:var(--space-1)}
 .qj-circle-form :is(textarea,select) {
@@ -122,7 +123,7 @@
   border-radius:var(--qj-circle-radius,var(--radius-control))
 }
 .qj-circle-compose .qj-compose-actions>.qj-icon{border:0;background:var(--transparent);color:var(--accent-color)}
-.qj-circle-compose .qj-compose-actions .qj-send{background:var(--bg-subtle);color:var(--accent-color)}
+.qj-circle-compose .qj-compose-actions .qj-send{background:var(--qj-send-bg,var(--bg-subtle));color:var(--accent-color)}
 .qj-circle-latest{
   position:absolute;inset-block-end:100%;z-index:1;inset-inline-end:var(--qj-pad-right)
 }

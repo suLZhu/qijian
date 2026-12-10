@@ -533,3 +533,22 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 }
 
 .qj-preview-circle-chat[data-stitch-layout=corners] .qj-circle-message p{border-color:transparent}
+
+/* Fixed paper trim belongs to the composer, not the height of the chat log. */
+.qj-preview[data-scrapbook] .qj-composer::before{
+  content:"";display:block;pointer-events:none;
+  block-size:calc(var(--space-4) + var(--space-1));
+  background:var(--chat-paper-trim,none) right var(--space-2) center/auto 100% no-repeat;
+}
+.qj-preview[data-scrapbook] .qj-chat-title-line{
+  align-items:baseline;flex-wrap:wrap;column-gap:var(--space-1);row-gap:0;
+}
+.qj-preview[data-scrapbook] .qj-chat-title-line .qj-emotion-status{
+  border:0;color:var(--text-primary);max-inline-size:100%;
+  text-decoration-line:underline;text-decoration-style:wavy;
+  text-decoration-color:var(--qj-emotion-line,var(--accent-color));
+  text-underline-offset:.17em;
+}
+.qj-preview[data-scrapbook] .qj-send:is([aria-label="发送"],[aria-label="发送群聊消息"]){
+  background:var(--qj-send-bg,transparent);box-shadow:none;border:0;
+}

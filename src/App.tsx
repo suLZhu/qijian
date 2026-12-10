@@ -86,7 +86,7 @@ const BackupCenter = lazy(() => import('./BackupCenter').then(module => ({ defau
 import { WebBrowser, type WebPage } from './WebBrowser'
 import { GUIDE_BRIEF, GUIDE_MARKDOWN } from './guide.mjs'
 import { applyWebUpdate, compareVersions, currentBundle, liveUpdateSupported, notifyAppReady, resetToBuiltin } from './liveUpdate.mjs'
-import { packCssVars, applyPackVars, applyAssistantPackFont, getActivePackId, loadThemePacks, normalizeThemePack, setActivePack as setStoredActivePack, upsertThemePack, type ThemePack } from './themePack.mjs'
+import { themeWindowArt,packCssVars, applyPackVars, applyAssistantPackFont, getActivePackId, loadThemePacks, normalizeThemePack, setActivePack as setStoredActivePack, upsertThemePack, type ThemePack } from './themePack.mjs'
 type WorkspaceConfig = {
   person: string
   root: string
@@ -3363,6 +3363,7 @@ export default function App() {
   <AppLayout
     vendorPageTitle={vendorPageTitle}
     homeLayout={activePack?.tokens['--home-layout']}
+    homeWindowArt={themeWindowArt(activePack)}
     stitchLayout={activePack?.tokens['--bubble-stitch-layout']}
     assistantStitchLayout={assistantPack?(assistantPack.tokens['--bubble-stitch-layout']||'outline'):undefined}
     assistantAppearanceStyle={assistantVars as React.CSSProperties}

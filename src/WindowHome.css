@@ -345,12 +345,12 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
 
 
 /* Optional illustrated surfaces and edging for independently imported themes. */
-.qj-window-art[data-window-art=record] {
+.qj-window-art[data-window-art=record]:not([data-window-source]) {
   content:var(--home-record-image,normal);
   mix-blend-mode:var(--home-record-art-blend,luminosity);
 
 }
-.qj-window-art[data-window-art=flowers] {
+.qj-window-art[data-window-art=flowers]:not([data-window-source]) {
   content:var(--home-flowers-image,normal);
   mix-blend-mode:var(--home-flowers-art-blend,luminosity);
 
@@ -421,3 +421,15 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
 }
 
 .qj-home[data-home-layout=scrapbook] .is-main .qj-window-scene{aspect-ratio:2.6}
+
+/* Android emulators occasionally drop clip-path/filter layers entirely.
+   On that path paint the paper and decoded image as regular opaque boxes. */
+.qj-home[data-stable-paint][data-home-layout=scrapbook] .qj-window-card{
+  filter:none;background:var(--home-card-bg,var(--window-paper));
+}
+.qj-home[data-stable-paint][data-home-layout=scrapbook] .qj-window-card::before{content:none}
+.qj-home[data-stable-paint][data-home-layout=scrapbook] .qj-window-pane{overflow:visible}
+.qj-home[data-stable-paint][data-home-layout=scrapbook] .qj-window-scene{background:var(--home-card-bg,var(--window-paper))}
+.qj-home[data-stable-paint][data-home-layout=scrapbook] .qj-window-stamp::before{
+  -webkit-mask:none;mask:none;border:var(--border-width) dotted var(--divider-color);
+}
