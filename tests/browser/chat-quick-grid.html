@@ -84,13 +84,19 @@ try{
  const portrait=indicator.closest('.qj-message').querySelector('.qj-avatar')
  ok(!indicator.closest('.qj-message').querySelector('.qj-ai-bubble')&&!q('.qj-generation-status'),
     '等待时仍渲染空泡或额外状态条')
- ok(indicator.matches('[role=status]')&&indicator.textContent.trim()&&indicator.getBoundingClientRect().height>=24,'等待状态不可见或无法由读屏感知')
+ const statusLabel=indicator.querySelector('.qj-wait-indicator-label')
+ ok(indicator.matches('[role=status]')&&statusLabel?.textContent.trim()&&getComputedStyle(statusLabel).clipPath==='inset(50%)',
+    '等待文字没有隐藏，或读屏状态丢失')
  const trace=indicator.querySelector('svg.qj-wait-indicator-trace')
  const beat=trace?.querySelector('.qj-wait-indicator-beat')
  ok(trace?.getBoundingClientRect().height===18&&trace.getBoundingClientRect().width===62&&beat?.getBBox().height>=12,'等待状态未绘制可见的心电波形')
  const motion=getComputedStyle(beat).animationName
  ok(motion===(matchMedia('(prefers-reduced-motion: reduce)').matches?'none':'qj-wait-heartbeat'),'等待动画未遵守减少动态效果设置')
  const styleBefore=getComputedStyle(indicator).backgroundColor
+ ok(styleBefore==='rgba(0, 0, 0, 0)'&&indicator.getBoundingClientRect().width===62,'等待波形仍有底板或预留文字宽度')
+ const gradient=trace.querySelector('linearGradient')
+ ok(new Set(Array.from(gradient.querySelectorAll('stop'),stop=>getComputedStyle(stop).stopColor)).size>=3
+    &&getComputedStyle(beat).stroke.includes('#'+gradient.id),'等待波形没有使用完整的彩色渐变')
  const strokeBefore=getComputedStyle(beat).stroke
  const chat=q('.qj-chat')
  chat.style.setProperty('--accent-color','magenta')
