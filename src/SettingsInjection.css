@@ -33,8 +33,10 @@
 .settings-chat-injection .injection-note[role=alert]{color:var(--danger)}
 
 
-/* Keep affordances usable when the system font is enlarged. */
-.settings-chat-injection{container-type:inline-size;container-name:injection}
+/* Keep location controls usable when the system font is enlarged.
+   Do not contain the dropdown rows: older WebViews use query containers as
+   the containing block of fixed menus when there is no browser top layer. */
+.injection-location-layout{container-type:inline-size;container-name:injection;min-inline-size:0}
 @container injection (max-width:17em){
   .settings-chat-injection .injection-location .qj-action{padding-inline:var(--space-half)}
   .settings-chat-injection .injection-address:has(>button){grid-template-columns:max-content minmax(0,1fr)}

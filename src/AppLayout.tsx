@@ -1,6 +1,7 @@
 import {SETTINGS_THEME_PAPER_SLOTS,SETTINGS_THEME_TAB_PAPER_SLOTS} from './themePack.mjs'
 import {CompanionCircle,type CircleReply} from './CompanionCircle'
 import {WindowHome} from './WindowHome'
+import {PaperHeaderPrint} from './PaperHeaderPrint'
 import {HomeShade, HomeShadeTrigger, readShadePosition, type ShadePosition} from './HomeShade'
 import {Capacitor} from '@capacitor/core'
 import {lastConversationMessageAt,stampKey as windowSessionKey} from './windowStamps.mjs'
@@ -683,6 +684,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const settingsPaper=settingsArt?(tabArt?`var(--paper-${tabArt},var(--paper-${settingsArt}))`:`var(--paper-${settingsArt})`):undefined
   const pageStyle=settingsDetail&&settingsPaper?{...props.appearanceStyle,'--settings-feature-paper':settingsPaper} as CSSProperties:props.appearanceStyle
   const scrapbook=(props.homeLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--home-layout'])==='scrapbook'
+  // The Crayon pinwheel belongs to the shell, not any one page. Call and
+  // capture overlays keep their existing exclusive controls.
+  const showShade=!phoneCalls.active&&!(view==='chat'&&(voiceScope===scope||selection?.scope===scope))&&
+    (scrapbook||view==='home'||view==='chat')
   const assistantIconScope=view==='chat'||view==='phone'||view==='phone-call'||view==='phone-mood'||view==='album'||view==='memory-space'||view==='profile'
   return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-quick-edge={scrapbook&&view==='chat'&&shadeDocked?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={rootIndex>=0||undefined} style={{...pageStyle,'--qj-rail-x':shadePosition.x+'%',...(shadePosition.y===null?{}:{'--qj-rail-y':shadePosition.y+'%'})} as CSSProperties}>
     {view!=='circle-chat'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':view==='settings'&&!settingsDetail?' qj-settings-banner':'')} style={view==='chat'?activeChatStyle:undefined}>
@@ -703,7 +708,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           onClick={()=>setPerson(nextChatAssistant)}><IconSwitch size={17}/></button>}
       </div>}
       {nextChatAssistant&&(view==='phone'||view==='phone-call'||view==='phone-mood'||view==='memory-space'||view==='album')&&
-        <button type="button" className="qj-switch-assistant qj-action" aria-label="切换助手" title={'切换到'+displayName(nextChatAssistant)}
+        <button type="button" className="qj-switch-assistant qj-action" data-icon-action={view==='phone'&&!phoneApp?'':undefined} aria-label="切换助手" title={'切换到'+displayName(nextChatAssistant)}
           onClick={()=>setPerson(nextChatAssistant)}><IconSwitch size={14}/><span>切换</span></button>}
       {settingsHeaderSwitch&&<button type="button" className="qj-switch-assistant qj-settings-switch-assistant" aria-label="切换助手"
         disabled={!nextSettingsAssistant} title={nextSettingsAssistant?'切换到'+displayName(nextSettingsAssistant):displayName(settingsPerson)}
@@ -713,6 +718,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         else setPhoneNotice('暂时无法发到对话，请重试。')
       }}><IconShare size={15}/>发到对话</button>}
       {view==='settings'&&section==='供应商与订阅'&&<div id="vendor-detail-top-actions" className="qj-vendor-top-actions"/>}
+      {scrapbook&&view!=='home'&&(view!=='settings'||settingsDetail)&&<PaperHeaderPrint slot={paperSlot}/>}
       {view==='chat'&&errorNotice&&<p className="qj-chat-error" role="alert">{errorNotice}</p>}
     </header>}
     <div className="theme-decoration-top" aria-hidden="true"/>
@@ -971,9 +977,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           aria-current={view===destination?'page':undefined}
           onClick={()=>go(destination)}><span className="qj-nav-dot" aria-hidden="true"/><span className="qj-nav-label">{label}</span></button>)}
       </nav>}
-    {(view==='home'||(view==='chat'&&voiceScope!==scope&&selection?.scope!==scope))&&!phoneCalls.active&&
+    {showShade&&
       <HomeShadeTrigger edge={shadeEdge} onPositionChange={moveShade} open={shadeOpen} onOpen={openChatShade}/>}
-    {(view==='home'||view==='chat')&&shadeOpen&&!phoneCalls.active&&
+    {showShade&&shadeOpen&&
       <HomeShade edge={shadeEdge} onClose={()=>setShadeOpen(false)} onNavigate={openShadeDestination}/>}
     {phoneCalls.active&&props.onVoiceTurn&&((call)=><PhoneCallOverlay key={call.id} call={call}
       name={displayName(call.assistantId)} avatar={avatar(call.assistantId)} now={phoneCalls.now}

@@ -17,11 +17,15 @@ import {pushBackHandler} from './backStack.mjs'
 import {circleMentions,circleReplyPrefs,circleReplyTargets} from './circleReplyModes.mjs'
 import {circleReplyHint} from './circleReply.mjs'
 import {PaperPanel} from './WindowHome'
+import {PaperHeaderPrint} from './PaperHeaderPrint'
 import {confirmDialog} from './uiDialog'
 import {assetUrl} from './apiBase.mjs'
 import {circleDay,circleMonth,circleMonthDays} from './circleDates.mjs'
 import {PULSE_POSTS,PULSE_SURFACE_EVENT,readPulseSurface} from './pulseSurfaces.mjs'
 import './CompanionCircle.css'
+
+// Keep standalone pictographs visually attached to the sender, not to an empty stitched bubble.
+const emojiOnly=/^@?\s*(?:(?:[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}|\p{Regional_Indicator})(?:[\uFE0E\uFE0F]|\p{Emoji_Modifier}|[\u{E0020}-\u{E007F}])*[\s\u200D]*)+$/u
 
 const POSTS=PULSE_POSTS
 const TODOS='ai-home.companionCircle.todos.v1'
@@ -435,6 +439,7 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
   }
   if(chatOpen)return <section className="qj-circle-chat" aria-label="聊天室">
     <header className="qj-topbar qj-circle-chat-top">
+      <PaperHeaderPrint slot="circle-chat"/>
       <button type="button" className="qj-icon" data-circle-tray-button aria-label="返回" onClick={onBack}><IconBack size={18}/></button>
       <div className="qj-circle-roster" aria-label="聊天室成员">{[me,...members].map(member=><span key={member.id}>
         <Face member={member}/><span className="qj-circle-person-name" title={member.name}>{member.name}</span>
@@ -461,12 +466,14 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
         {!messages.length&&<p className="qj-circle-chat-empty">打个招呼吧。</p>}
         {messages.map((row,i)=>{
           const member=row.authorId===null?me:members.find(member=>member.id===row.authorId)||{id:'',name:row.authorName}
+          const parts=groupStickerParts(row.text,row.authorId===null?libraryStickerSources:authorStickerSources.get(row.authorId))
+          const bare=parts.every(part=>typeof part!=='string'||!part.trim()||emojiOnly.test(part.trim()))
           return <Fragment key={row.id}>
             {(i===0||Date.parse(row.at)-Date.parse(messages[i-1].at)>=5*60000||circleDay(new Date(row.at))!==circleDay(new Date(messages[i-1].at)))&&
               <time className="qj-circle-message-time" dateTime={row.at}>{chatTime(row.at)}</time>}
             <article className={'qj-circle-message'+(row.authorId===null?' is-mine':'')}>
-              <Face member={member}/><div><small>{member.name}</small>{row.text&&<p>
-                {groupStickerParts(row.text,row.authorId===null?libraryStickerSources:authorStickerSources.get(row.authorId)).map((part,index)=>
+              <Face member={member}/><div><small>{member.name}</small>{row.text&&<p data-circle-bare={bare||undefined}>
+                {parts.map((part,index)=>
                   typeof part==='string'?part:<img key={index} className="qj-chat-sticker" src={part.src} alt={part.alt} loading="lazy" referrerPolicy="no-referrer"/>)}
               </p>}
                 {validChatMediaId(row.stickerId)&&<img className="qj-chat-sticker" src={localAttachmentUrl(chatMediaPath(row.stickerId))} alt="图片表情"/>}

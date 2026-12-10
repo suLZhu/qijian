@@ -95,3 +95,57 @@
   margin-block-start: auto;
 }
 .dream-journal-page-number { margin-inline-start: auto; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+
+/* The scrapbook's doodles are decorative theme art, never generated dream entries.
+   Existing print illustrations already have transparent edges and work offline. */
+.dream-journal[data-dream-illustrated] .dream-journal-paper {
+  --dream-book-font:var(--theme-font-family,var(--font-family));
+  padding:var(--space-4) clamp(var(--space-2),4vw,var(--space-6));
+  background:var(--transparent);
+  border:0;
+  box-shadow:none;
+}
+.dream-journal[data-dream-illustrated] .dream-journal-paper[data-dream-cover=true]::before { content:none; }
+.dream-journal[data-dream-illustrated] .dream-journal-paper h2 {
+  font-family:var(--theme-font-family,var(--font-family));
+  font-size:clamp(1.6rem,7vw,2.2rem);
+  text-shadow:none;
+}
+.dream-journal[data-dream-illustrated] .dream-illustrated-empty {
+  margin-block-start:var(--space-2);
+  font-size:var(--type-caption);
+}
+.dream-illustrations {
+  display:grid;
+  align-items:center;
+  justify-items:center;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  inline-size:min(100%,24rem);
+  margin:var(--space-2) auto 0;
+  gap:var(--space-2) var(--space-1);
+  pointer-events:none;
+}
+.dream-illustrations>span {
+  display:block;
+  inline-size:min(100%,4.8rem);
+  aspect-ratio:1.13;
+  background:var(--dream-drawing,none) center/contain no-repeat;
+  transform:rotate(var(--dream-tilt,-8deg));
+}
+.dream-illustrations>span:nth-child(3n + 2) { --dream-tilt:7deg; }
+.dream-illustrations>span:nth-child(3n) { --dream-tilt:-3deg; }
+.dream-journal-paper[data-dream-cover=true] .dream-illustrations {
+  margin-block-end:var(--space-3);
+}
+.dream-journal-paper[data-dream-cover=true] .dream-illustrations>span {
+  inline-size:min(100%,5.6rem);
+}
+.dream-journal-paper[data-dream-cover=true] .dream-illustrations>span:nth-child(2n) {
+  translate:0 var(--space-half);
+}
+[data-dream-doodle=wildflower] { --dream-drawing:var(--home-stamp-art-wildflower); }
+[data-dream-doodle=airplane] { --dream-drawing:var(--home-stamp-art-airplane); }
+[data-dream-doodle=cottage] { --dream-drawing:var(--home-stamp-art-cottage); }
+[data-dream-doodle=sprig] { --dream-drawing:var(--home-stamp-art-sprig); }
+[data-dream-doodle=cats] { --dream-drawing:var(--home-stamp-art-cats); }
+[data-dream-doodle=record] { --dream-drawing:var(--home-stamp-art-record); }

@@ -1,0 +1,40 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {applyPackVars,packFromZip,themeWindowArt} from '/src/themePack.mjs'
+import '/src/index.css'
+const q=s=>document.querySelector(s)
+const check=(ok,msg)=>{if(!ok)throw Error(msg)}
+const until=async(fn,msg)=>{for(let i=0;i<100;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,24))}throw Error(msg)}
+try{
+ const people=[{id:'a',name:'甲'},{id:'b',name:'乙'}]
+ const pack=await packFromZip(await (await fetch('/src/assets/crayon-scrapbook.zip')).arrayBuffer())
+ applyPackVars(pack)
+ localStorage.setItem('ai-home.companionCircle.chat.v1.["a","b"]',JSON.stringify([
+   {id:'e',at:'2026-12-09T03:00:00Z',authorId:null,authorName:'我',text:'@😁'},
+   {id:'m',at:'2026-12-09T03:01:00Z',authorId:null,authorName:'我',text:'今天天气不错 👋'},
+   {id:'a',at:'2026-12-09T03:02:00Z',authorId:'a',authorName:'甲',text:'正适合出去走走。'},
+ ]))
+ createRoot(q('#app')).render(React.createElement(AppLayout,{assistants:people,homeLayout:'scrapbook',homeWindowArt:themeWindowArt(pack),stitchLayout:pack.tokens['--bubble-stitch-layout']}))
+ const circle=await until(()=>q('[data-destination=circle]'),'缺少第二屏入口')
+ circle.click()
+ const mini=await until(()=>q('.qj-circle-mini-calendar'),'未显示小日历')
+ const tile=mini.getBoundingClientRect(),grid=mini.querySelector('.qj-circle-mini-grid').getBoundingClientRect()
+ check(Math.abs(tile.width-tile.height)<2&&grid.bottom>=tile.bottom-8&&grid.height>tile.height*.7,'日期没有撑开到标注的方形范围')
+ const head=q('.qj-topbar .qj-paper-header-print')
+ check(head&&getComputedStyle(head).display==='flex'&&getComputedStyle(head).pointerEvents==='none','第二屏顶栏没有装饰或装饰截获按钮')
+ q('.qj-circle-group').click()
+ const lone=await until(()=>q('.qj-circle-message p[data-circle-bare]'),'单表情没有识别为无框消息')
+ const plain=[...document.querySelectorAll('.qj-circle-message p:not([data-circle-bare])')]
+ check(plain.length===2,'带文字的表情被当成单表情了')
+ for(const node of [lone,...plain]){
+   check(getComputedStyle(node).backgroundColor==='rgba(0, 0, 0, 0)','蜡笔群聊气泡不透明')
+   check(getComputedStyle(node,'::after').content==='none','气泡残留悬空缝线')
+ }
+ check(getComputedStyle(q('.qj-circle-compose .qj-composer'),'::before').content==='none','群聊输入框上方还有静态飞机色条')
+ check(getComputedStyle(q('.qj-circle-chat-top .qj-paper-header-print')).display==='flex','群聊顶栏未补小图案')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>

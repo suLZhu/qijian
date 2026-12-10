@@ -72,7 +72,8 @@ test('scrapbook walls use the decoded image source and supply visible transparen
   assert.ok(art.record!==art.flowers)
   assert.equal(p.tokens['--send-bg'],'transparent')
   assert.equal(p.tokens['--circle-game-bg'],'transparent')
-  assert.ok(p.tokens['--chat-paper-trim'].includes('data:image/webp'))
+  assert.equal(p.tokens['--chat-paper-trim'],undefined)
+  assert.equal(p.tokens['--bubble-stitch-layout'],undefined)
 })
 
 test('scrapbook browser favicon uses the same lighthouse art and resets to default',async()=>{

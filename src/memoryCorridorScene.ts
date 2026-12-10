@@ -59,9 +59,22 @@ export function mountCorridorScene(node:HTMLElement,neighbors:CorridorNeighbors,
     return window
   })
   const track=new Mesh(floor,shadow);track.position.set(0,-1.53,-.05);scene.add(track)
+  let paused=false
+  let paintReady=false
+  function reportReady(value:boolean){
+    if(value===paintReady)return
+    paintReady=value
+    onReady(value)
+  }
   function draw(){
-    if(!camera.aspect||!node.clientWidth||!node.clientHeight)return
-    renderer.render(scene,camera)
+    if(paused||renderer.getContext().isContextLost()||!camera.aspect||!node.clientWidth||!node.clientHeight){
+      reportReady(false)
+      return
+    }
+    try{
+      renderer.render(scene,camera)
+      reportReady(!renderer.getContext().isContextLost())
+    }catch{reportReady(false)}
   }
   function resize(){
     const w=node.clientWidth,h=node.clientHeight
@@ -115,11 +128,18 @@ export function mountCorridorScene(node:HTMLElement,neighbors:CorridorNeighbors,
   resizeObserver.observe(node)
   const themeObserver=new MutationObserver(applyPalette)
   for(let el:HTMLElement|null=node;el;el=el.parentElement)themeObserver.observe(el,{attributes:true,attributeFilter:['style','class','data-theme','data-theme-pack']})
-  const lost=(event:Event)=>{event.preventDefault();onReady(false)}
-  const restored=()=>{applyPalette();resize();onReady(true)}
+  const lost=(event:Event)=>{event.preventDefault();paused=true;reportReady(false)}
+  const restored=()=>{paused=false;resize();applyPalette()}
   const canvas=renderer.domElement
   canvas.addEventListener('webglcontextlost',lost);canvas.addEventListener('webglcontextrestored',restored)
-  node.append(canvas);setNeighbors(neighbors);applyPalette();resize();onReady(true)
+  // Apply the palette and size before displaying the WebGL layer.
+  windows[0].visible=neighbors.hasPrevious
+  windows[2].visible=neighbors.hasNext
+  paused=true
+  applyPalette()
+  node.append(canvas)
+  paused=false
+  resize()
   return {
     setNeighbors,glide,
     dispose(){

@@ -5,6 +5,7 @@ import {createRoot} from 'react-dom/client'
 import Layout from '/src/AppLayout.tsx'
 import {handleBack} from '/src/backStack.mjs'
 import {setThemeIcons} from '/src/themeIconStore.mjs'
+import {applyPackVars,packFromZip} from '/src/themePack.mjs'
 import '/src/index.css'
 const q=s=>document.querySelector(s)
 const wait=(ms=25)=>new Promise(r=>setTimeout(r,ms))
@@ -90,7 +91,46 @@ try{
  const restored=await until(()=>q('.qj-shade-trigger'))
  const placed=center(restored.getBoundingClientRect())
  test(Math.abs(placed.x-target.x)<1&&Math.abs(placed.y-target.y)<1,'重新挂载没有恢复自由位置')
+ root.unmount()
+ const pack=await packFromZip(await (await fetch('/src/assets/crayon-scrapbook.zip')).arrayBuffer())
+ applyPackVars(pack)
+ root=createRoot(q('#app'))
+ root.render(React.createElement(Layout,{homeLayout:'scrapbook',assistants:[{id:'a',name:'一号'},{id:'b',name:'二号'}]}))
+ const crayonTrigger=await until(()=>q('.qj-shade-trigger'))
+ const art=getComputedStyle(crayonTrigger.querySelector('.qj-shade-flower')).backgroundImage
+ test(art.includes('data:image/webp'),'蜡笔快捷按钮未引用风车资源')
+ const asset=new Image()
+ asset.src=art.slice(5,-2)
+ await asset.decode()
+ test(asset.naturalWidth>1&&asset.naturalHeight>1,'风车资源未能解码')
+ const checkPinned=async()=>{
+   const b=await until(()=>q('.qj-shade-trigger'))
+   const pos=center(b.getBoundingClientRect())
+   test(Math.abs(pos.x-target.x)<1&&Math.abs(pos.y-target.y)<1,'切换页面后风车跳位')
+   test(b.contains(document.elementFromPoint(pos.x,pos.y)),'风车仍被相邻页面盖住')
+   test(!q('#qj-home-shade'),'切换到新页面后快捷菜单仍在')
+ }
+ async function enter(name,marker){
+   await click('.qj-shade-trigger')
+   await click('.qj-shade-actions [aria-label="'+name+'"]')
+   await until(()=>q(marker))
+   await checkPinned()
+ }
+ await click('.qj-home-chat-entry')
+ await until(()=>q('.qj-preview-chat'))
+ await checkPinned()
+ await enter('设置','[aria-label="设置目录"]')
+ await click('[data-settings-entry="聊天与消息"]')
+ await until(()=>q('[data-settings-surface=detail]'))
+ await checkPinned()
+ await enter('第二屏','[data-paper-screen="circle"]')
+ await click('.qj-circle-group')
+ await until(()=>q('.qj-preview-circle-chat'))
+ await checkPinned()
+ await enter('小手机','.phone-launcher')
+ await enter('设置','[aria-label="设置目录"]')
  q('#result').textContent='PASS'
  root.unmount()
+ applyPackVars(null)
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 </script>

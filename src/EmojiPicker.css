@@ -33,6 +33,9 @@
 .chat-sticker-manager :is(h3,p){margin:0}
 .chat-sticker-manager :is(p,small){color:var(--text-secondary);font-size:var(--type-caption)}
 .chat-sticker-manager header button{display:inline-flex;align-items:center;gap:var(--space-1);padding-inline:var(--space-2);min-block-size:var(--ui-control-height);white-space:nowrap}
+.chat-sticker-manager header .chat-sticker-manager-upload{
+  --qj-action-bg:transparent;--qj-action-border:0;--qj-action-shadow:none;--qj-action-skin-content:none;
+}
 .chat-sticker-manager-actions{display:flex;align-items:center;gap:var(--space-1)}
 .chat-sticker-manager-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(var(--space-6) * 3)),1fr));gap:var(--space-2)}
 .chat-sticker-manager-grid .chat-sticker-manager-item{

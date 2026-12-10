@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {restoreDreamData} from '/src/dreamStore.mjs'
+import {setActivePack} from '/src/themePack.mjs'
+
+const q=s=>document.querySelector(s)
+const all=s=>[...document.querySelectorAll(s)]
+async function wait(fn,why){
+  for(let n=0;n<170;n++){const value=fn();if(value)return value;await new Promise(resolve=>setTimeout(resolve,25))}
+  throw Error(why)
+}
+const check=(ok,why)=>{if(!ok)throw Error(why)}
+const click=async s=>(await wait(()=>q(s),'缺少 '+s)).click()
+const clear=el=>getComputedStyle(el).backgroundColor==='rgba(0, 0, 0, 0)'
+function checkDesktop(){
+  const tiles=all('.phone-icon-grid .phone-app-icon,.phone-launcher-dock .phone-app-icon')
+  check(tiles.length>=5&&tiles.every(el=>clear(el)&&el.getBoundingClientRect().height>=40&&el.querySelector('.ui-icon-image')),'桌面图标仍有实底或失去点击区域')
+  const dock=q('.phone-launcher-dock')
+  check(clear(dock)&&getComputedStyle(dock).borderTopWidth!=='0px','固定入口仍有色块或丢失分隔线')
+  const topbar=q('[data-theme-paper=phone] > .qj-topbar')
+  const switcher=topbar?.querySelector('[aria-label="切换助手"]')
+  check(topbar&&switcher&&clear(topbar)&&clear(switcher),'小手机顶栏或切换按钮仍有底色：'+JSON.stringify({paper:q('.qj-preview')?.dataset.themePaper, header:topbar&&getComputedStyle(topbar).backgroundColor, switcher:switcher&&getComputedStyle(switcher).backgroundColor, action:switcher?.getAttribute('data-icon-action')}))
+}
+function checkDrawings(count){
+  const doodles=all('.dream-illustrations [data-dream-doodle]')
+  check(doodles.length===count&&doodles.every(el=>getComputedStyle(el).backgroundImage.startsWith('url("data:image/webp;base64,')&&el.getBoundingClientRect().height>10),'蜡笔涂鸦未使用离线图案')
+  return doodles.map(el=>el.dataset.dreamDoodle).join(',')
+}
+const back=()=>click('.qj-topbar button[aria-label="返回"]')
+try {
+  const createdAt=Date.now()
+  const scope={workspaceId:'local',userId:'local',assistantId:'assistant-yanweixi',personaVersion:'1'}
+  await restoreDreamData({dreamNotes:[
+    {...scope,id:'fixture-dream-album-one',nonFactual:true,createdAt,summary:'第一张',monologue:'我推开窗。纸船漂过窗边。'},
+    {...scope,id:'fixture-dream-album-two',nonFactual:true,createdAt:createdAt-86400000,summary:'第二张',monologue:'我数了数夜色。星星藏进口袋。'},
+  ]})
+  const root=createRoot(q('#app'));root.render(React.createElement(App))
+  await click('.qj-shade-trigger')
+  await click('.qj-shade-actions [aria-label="小手机"]')
+  await wait(()=>q('.phone-launcher-dock'),'小手机桌面未打开')
+  checkDesktop()
+  await click('.phone-app-icon[aria-label="夜梦回响"]')
+  const open='.dream-journal-open'
+  const defaultOpen=await wait(()=>q(open),'没有花笺日记入口')
+  check(defaultOpen.textContent.includes('翻开日记')&&!q('.dream-illustrations'),'花笺日记被改成蜡笔画集')
+
+  setActivePack('qijian-crayon-childbook')
+  window.dispatchEvent(new Event('aihome:theme-pack'))
+  const gallery=await wait(()=>q('.dream-journal[data-dream-illustrated]'),'切换主题未显示蜡笔画集')
+  check(gallery.querySelector(open).textContent.includes('翻开画集'),'封面的画集入口不正确')
+  checkDrawings(6)
+  check(clear(gallery.querySelector('article')),'蜡笔画集封面仍叠着实底')
+  await click(open)
+  await wait(()=>q('.dream-journal-content')?.textContent.includes('纸船漂过窗边。'),'画集第一篇正文改变')
+  check(q('article time[datetime]')&&q('.dream-journal-page-number')?.textContent==='01','画集首篇日期或页码丢失')
+  const first=checkDrawings(3)
+  await click('[aria-label="下一页"]')
+  await wait(()=>q('.dream-journal-content')?.textContent.includes('星星藏进口袋。'),'画集第二篇正文改变')
+  check(checkDrawings(3)!==first&&q('.dream-journal-page-number').textContent==='02','实际翻页后仍使用同一套涂鸦')
+  await click('[aria-label="上一页"]');await click('[aria-label="回到封面"]')
+  checkDrawings(6)
+  await back()
+  await wait(()=>q('.phone-launcher-dock'),'画集无法回到小手机')
+  checkDesktop()
+  await click('.qj-topbar [aria-label="切换助手"]')
+  await click('.phone-app-icon[aria-label="夜梦回响"]')
+  const empty=await wait(()=>q('.dream-illustrated-empty'),'空助手仍读取上一位助手的梦境')
+  check(empty.textContent.includes('还空着')&&!q(open),'空画集生成了虚构梦境分页')
+  checkDrawings(6)
+  q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+</script></body></html>

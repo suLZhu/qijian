@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><body>
 <div id="app"></div><pre id="result">RUNNING</pre>
 <script type="module">
-import {openSettings} from "./openSettings.js"
+import {openSettings,returnToHome} from "./openSettings.js"
 
 import '/src/index.css'
 import React,{useState} from 'react'
@@ -63,7 +63,7 @@ try{
  await until(()=>manager.querySelectorAll('img').length===3,'上传后没有加入全部表情')
  const uploaded=manager.querySelector('img').src
  check(uploaded.startsWith('data:image/')&&JSON.parse(localStorage.getItem(IMAGE_STICKERS_KEY)).length===4,'上传没有保存或误删旧数据')
- await click('.qj-topbar button[aria-label="返回"]');await click('[data-destination="home"]');await click('.qj-home-chat-entry')
+ await returnToHome();await click('.qj-home-chat-entry')
  ;(await custom()).click()
  check(q('.qj-compose-input').value==='','私聊把表情编码插入文字')
  await click('button[aria-label="发送"]:not(:disabled)')
@@ -111,7 +111,7 @@ try{
  await remove()
  await until(()=>!q('.chat-sticker-manager img'),'删除后设置未刷新')
  check(JSON.parse(localStorage.getItem(IMAGE_STICKERS_KEY)).length===1,'删除时误删旧数据')
- await click('.qj-topbar button[aria-label="返回"]')
+ await returnToHome()
  await click('[data-destination="circle"]');await click('.qj-circle-group')
  await warmupLocalAttachments()
  await until(()=>q('.qj-circle-message img.qj-chat-sticker')?.naturalWidth>0,'从表情库移除后已发群聊图片消失')

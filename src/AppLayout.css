@@ -493,12 +493,12 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 
 /* Theme packs may paint stitching without changing bubble geometry or hit areas. */
 :is(.qj-chat:not([data-bubble=bare],[data-bubble=image]) .qj-message.from .qj-ai-bubble:not(.qj-voice-only),
-    .qj-circle-message:not(.is-mine) p,.qj-chat .qj-message.from .qj-voice-only .qj-voice-button){
+    .qj-circle-message:not(.is-mine) p:not([data-circle-bare]),.qj-chat .qj-message.from .qj-voice-only .qj-voice-button){
   outline:var(--border-width) var(--bubble-stitch,none) var(--bubble-stitch-ai,var(--divider-color));
   outline-offset:calc(-1 * var(--space-1));
 }
 :is(.qj-chat:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine .qj-message-content>p,
-    .qj-chat .qj-user-voice-bubble:not(.qj-voice-only),.qj-chat .qj-message.mine .qj-voice-only .qj-voice-button,.qj-circle-message.is-mine p){
+    .qj-chat .qj-user-voice-bubble:not(.qj-voice-only),.qj-chat .qj-message.mine .qj-voice-only .qj-voice-button,.qj-circle-message.is-mine p:not([data-circle-bare])){
   outline:var(--border-width) var(--bubble-stitch,none) var(--bubble-stitch-me,var(--divider-color));
   outline-offset:calc(-1 * var(--space-1));
 }
@@ -522,33 +522,45 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 .qj-preview[data-theme-paper=profile]{--page-paper:var(--paper-profile)}
 
 /* Two ink stitches, opt-in and independent of bubble fill. No marks on attachments. */
-:is(.qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.from .qj-ai-bubble:not(.qj-voice-only):not(:has(img)),
-    .qj-preview-circle-chat[data-stitch-layout=corners] .qj-circle-message:not(.is-mine) p:not(:has(img))) {
+.qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.from .qj-ai-bubble:not(.qj-voice-only):not(:has(img)) {
   --stitch-ink:var(--bubble-stitch-ai,var(--divider-color)); position:relative;
 }
-:is(.qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine :is(.qj-message-content>p,.qj-user-voice-text),
-    .qj-preview-circle-chat[data-stitch-layout=corners] .qj-circle-message.is-mine p:not(:has(img))) {
+:is(.qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine :is(.qj-message-content>p,.qj-user-voice-text)) {
   --stitch-ink:var(--bubble-stitch-me,var(--divider-color)); position:relative;
 }
 :is(.qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.from .qj-ai-bubble:not(.qj-voice-only):not(:has(img)),
-    .qj-preview-circle-chat[data-stitch-layout=corners] .qj-circle-message:not(.is-mine) p:not(:has(img)),
-    .qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine :is(.qj-message-content>p,.qj-user-voice-text),
-    .qj-preview-circle-chat[data-stitch-layout=corners] .qj-circle-message.is-mine p:not(:has(img)))::after {
+    .qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine :is(.qj-message-content>p,.qj-user-voice-text))::after {
   content:"";position:absolute;pointer-events:none;inline-size:var(--space-3);block-size:var(--border-width);
   inset-block-start:0;inset-inline-start:var(--space-1);background:linear-gradient(90deg,var(--stitch-ink) 0 38%,transparent 38% 61%,var(--stitch-ink) 61%);transform:rotate(-12deg);
 }
-:is(.qj-chat[data-stitch-layout=corners] .qj-message.mine :is(.qj-message-content>p,.qj-user-voice-text),
-    .qj-preview-circle-chat[data-stitch-layout=corners] .qj-circle-message.is-mine p)::after {
+:is(.qj-chat[data-stitch-layout=corners] .qj-message.mine :is(.qj-message-content>p,.qj-user-voice-text))::after {
   inset:auto var(--space-1) 0 auto;
 }
 
-.qj-preview-circle-chat[data-stitch-layout=corners] .qj-circle-message p{border-color:transparent}
-
-/* Fixed paper trim belongs to the composer, not the height of the chat log. */
+/* Optional composer artwork uses the replaced-content image directly.
+   The built-in crayon pack does not place a second plane beside the shortcut. */
 .qj-preview[data-scrapbook] .qj-composer::before{
-  content:"";display:block;pointer-events:none;
-  block-size:calc(var(--space-4) + var(--space-1));
-  background:var(--chat-paper-trim,none) right var(--space-2) center/auto 100% no-repeat;
+  content:var(--chat-paper-trim,none);display:block;pointer-events:none;
+  inline-size:min(40%,8rem);block-size:calc(var(--space-4) + var(--space-1));
+  margin-inline-start:auto;object-fit:contain;object-position:right;
+}
+.qj-paper-header-print{display:none}
+.qj-preview[data-scrapbook] .qj-topbar{
+  position:relative;isolation:isolate;
+}
+.qj-preview[data-scrapbook] .qj-paper-header-print{
+  position:absolute;inset-inline-end:var(--space-3);inset-block-end:1px;z-index:-1;
+  display:flex;align-items:center;gap:var(--space-1);color:var(--accent-color);
+  opacity:.23;pointer-events:none;
+}
+.qj-preview[data-scrapbook] .qj-paper-header-print .ui-icon-image:first-child{transform:rotate(-14deg) translateY(4px)}
+.qj-preview[data-scrapbook] .qj-paper-header-print .ui-icon-image:last-child{transform:rotate(13deg) translateY(-5px)}
+.qj-preview[data-scrapbook][data-theme-paper=circle] .qj-paper-header-print{
+  inset-block-end:calc((var(--qj-header-row) - 21px) / 2);
+  inset-inline-end:calc(50% - 30px);gap:var(--space-2);opacity:.71;
+}
+.qj-preview[data-scrapbook][data-settings-surface=detail] .qj-paper-header-print{
+  inset-inline-end:auto;inset-inline-start:max(46%,var(--ui-control-height));opacity:.42;
 }
 .qj-preview[data-scrapbook] .qj-chat-title-line{
   align-items:baseline;flex-wrap:wrap;column-gap:var(--space-1);row-gap:0;

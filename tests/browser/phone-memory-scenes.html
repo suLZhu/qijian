@@ -64,10 +64,25 @@ try{
   await wait(()=>find(pane('corridor')+' .memory-corridor-window[data-current]'))
   const stage=await wait(()=>find('.memory-corridor-stage'))
   const rendererMode=new URLSearchParams(location.search).get('renderer')
-  if(rendererMode==='webgl')await wait(()=>stage.dataset.webgl==='true'&&stage.querySelector('canvas')?.width>0,'WebGL2 支持却没有绘制回廊')
+  const arch=()=>frame.contentWindow.getComputedStyle(find('.memory-corridor-arch'))
+  if(rendererMode==='webgl'){
+    const canvas=await wait(()=>stage.dataset.webgl==='true'&&stage.querySelector('canvas')?.width>0&&stage.querySelector('canvas'),'WebGL2 支持却没有绘制回廊')
+    check(arch().visibility==='hidden','WebGL 正常绘制时不应叠加纸窗')
+    canvas.dispatchEvent(new frame.contentWindow.Event('webglcontextlost',{cancelable:true}))
+    await wait(()=>!stage.dataset.webgl&&arch().visibility==='visible','上下文丢失时没有恢复纸窗')
+    check(frame.contentWindow.getComputedStyle(canvas).visibility==='hidden','故障画布仍然可见')
+    canvas.dispatchEvent(new frame.contentWindow.Event('webglcontextrestored'))
+    await wait(()=>stage.dataset.webgl==='true','WebGL 恢复后没有重新绘制')
+  }
   if(rendererMode==='fallback'){
     await wait(()=>frame.contentWindow.qijianTestWebglAttempts>0,'回廊未尝试初始化 3D')
     check(!stage.dataset.webgl&&!stage.querySelector('canvas')&&frame.contentWindow.getComputedStyle(find('.memory-corridor-arch')).visibility==='visible','无 WebGL2 未回退为可点击平面窗景')
+  }
+  if(rendererMode==='android'){
+    check(frame.contentWindow.Capacitor.getPlatform()==='android','没有真正进入 Android 平面窗渲染分支')
+    check(!find('.memory-corridor-canvas')&&!stage.dataset.webgl&&!frame.contentWindow.qijianTestWebglAttempts,'Android 不应创建 WebGL 图层')
+    stage.style.setProperty('--corridor-light','#e9dec3')
+    check(arch().visibility==='visible'&&arch().backgroundColor==='rgb(233, 222, 195)','纸窗未跟随主题底色')
   }
   check(find('.phone-memory-gallery-tabs').querySelectorAll('[role="tab"]').length===4,'应保留星空、花园与日记，并默认打开回廊')
   await open('.memory-corridor-window[data-current]')

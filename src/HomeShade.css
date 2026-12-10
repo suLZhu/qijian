@@ -94,7 +94,7 @@
 /* The flower used a radial mask to frame a relief crop; a whole illustrated
    icon must not pass through that mask. */
 .qj-preview[data-scrapbook] .qj-shade-flower{
-  inline-size:clamp(15px,var(--space-6),20px);
+  inline-size:clamp(17px,var(--space-6),22px);
   border-radius:0;-webkit-mask-image:none;mask-image:none;filter:none;
   background-position:center;background-size:contain;
 }

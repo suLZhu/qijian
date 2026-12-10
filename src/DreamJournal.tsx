@@ -6,7 +6,21 @@ import './DreamJournal.css'
 const dreamDate=new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'long',day:'numeric'})
 const dreamWeekday=new Intl.DateTimeFormat('zh-CN',{weekday:'long'})
 
-export function DreamJournal({notes}:{notes:DreamNote[]}){
+const coverDrawings=['wildflower','airplane','cottage','sprig','cats','record']
+const pageDrawings=[
+  ['cottage','airplane','sprig'],
+  ['wildflower','record','cats'],
+  ['sprig','wildflower','airplane'],
+  ['cats','cottage','record'],
+]
+function DreamDrawings({cover,index}:{cover?:boolean;index:number}){
+  return <div className="dream-illustrations" aria-hidden="true">
+    {(cover?coverDrawings:pageDrawings[(index-1)%pageDrawings.length]).map(drawing=>
+      <span key={drawing} data-dream-doodle={drawing}/>)}
+  </div>
+}
+
+export function DreamJournal({notes,illustrated=false}:{notes:DreamNote[];illustrated?:boolean}){
   const [page,setPage]=useState(0)
   const paper=useRef<HTMLElement>(null)
   const index=Math.min(page,notes.length)
@@ -16,7 +30,7 @@ export function DreamJournal({notes}:{notes:DreamNote[]}){
     setPage(Math.max(0,Math.min(notes.length,next)))
     paper.current?.closest('.qj-main')?.scrollTo({top:0})
   }
-  return <div className="dream-journal" onKeyDown={event=>{
+  return <div className="dream-journal" data-dream-illustrated={illustrated||undefined} onKeyDown={event=>{
     if(event.key==='ArrowLeft'&&index>0){event.preventDefault();turn(index-1)}
     if(event.key==='ArrowRight'&&index<notes.length){event.preventDefault();turn(index+1)}
   }}>
@@ -26,22 +40,24 @@ export function DreamJournal({notes}:{notes:DreamNote[]}){
         <header>
           {date&&Number.isFinite(date.getTime())?<time dateTime={date.toISOString()}>{dreamDate.format(date)}，{dreamWeekday.format(date)}</time>:<span>未记日期</span>}
         </header>
+        {illustrated&&<DreamDrawings index={index}/>}
         <p className="dream-journal-content">{note.monologue?.trim()?note.monologue:note.summary}</p>
         <footer>
           <small>梦中想象，非真实记忆</small>
           <span className="dream-journal-page-number" aria-label={'第 '+index+' 页'}>{String(index).padStart(2,'0')}</span>
         </footer>
       </>:<>
-        <svg className="dream-journal-mark" viewBox="0 0 150 100" fill="none" aria-hidden="true">
+        {illustrated?<DreamDrawings cover index={0}/>:<svg className="dream-journal-mark" viewBox="0 0 150 100" fill="none" aria-hidden="true">
           <path d="M86 13c-18 6-25 25-15 40 8 12 23 15 36 8-11 16-35 19-49 3C42 47 53 17 76 13c3-.6 7-.7 10 0Z"/>
           <path d="M96 24v17m-8-8h16m12 11v9m-4.5-4.5h9M22 85c9-19 19-22 40-22m-31 9c-1-7-5-12-11-14 0 7 3 12 11 14Zm9-5c2-7 9-10 14-8-3 5-8 8-14 8Zm-16 17c8-4 15-3 19 1-7 3-13 1-19-1Zm77-7c10 1 19-2 26-10m-10 9c7 4 13 3 17 0-4-3-10-3-17 0Z"/>
-        </svg>
+        </svg>}
         <h2>夜梦回响</h2>
-        <p>{notes.length?'一册枕边的梦记。':'今夜的纸页还空着。'}</p>
-        {notes.length>0&&<button type="button" className="dream-journal-open" onClick={()=>turn(1)}>翻开日记 <IconChevronRight size={16}/></button>}
+        <p>{illustrated?'把梦里遇见的小东西画下来。':notes.length?'一册枕边的梦记。':'今夜的纸页还空着。'}</p>
+        {illustrated&&!notes.length&&<p className="dream-illustrated-empty">今夜的纸页还空着。</p>}
+        {notes.length>0&&<button type="button" className="dream-journal-open" onClick={()=>turn(1)}>{illustrated?'翻开画集':'翻开日记'} <IconChevronRight size={16}/></button>}
       </>}
     </article>
-    {index>0&&<nav className="phone-memory-pager" aria-label="夜梦日记翻页">
+    {index>0&&<nav className="phone-memory-pager" aria-label={illustrated?'夜梦画集翻页':'夜梦日记翻页'}>
       <button type="button" data-icon-action="" aria-label={index===1?'回到封面':'上一页'} onClick={()=>turn(index-1)}><IconBack size={16}/></button>
       <span aria-live="polite">{index} / {notes.length}</span>
       <button type="button" data-icon-action="" aria-label="下一页" disabled={index===notes.length} onClick={()=>turn(index+1)}><IconChevronRight size={16}/></button>

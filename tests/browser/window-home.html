@@ -181,6 +181,7 @@ try{
  const grid=mini.querySelector('.qj-circle-mini-grid')
  const gridBox=grid.getBoundingClientRect()
  const miniPadding=parseFloat(miniStyle.paddingLeft)+parseFloat(miniStyle.paddingRight)
+ test(gridBox.height>mini.getBoundingClientRect().height*.7,'日历日期仍堆在方块的上半部')
  const columns=Array.from(grid.children).slice(0,7).map(node=>node.getBoundingClientRect())
  test(miniStyle.borderTopWidth==='0px'&&miniStyle.backgroundColor==='rgba(0, 0, 0, 0)','小日历仍有硬边外框或底块')
  test(gridBox.width>=mini.clientWidth-miniPadding-1&&columns.length===7&&columns.every((col,i)=>i===0||col.left-columns[i-1].right>=1),'日历七列未铺满，或日期列没有间隔')

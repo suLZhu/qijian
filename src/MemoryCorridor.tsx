@@ -1,4 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
+import {Capacitor} from '@capacitor/core'
 import {IconBack,IconCalendar,IconChevronRight,IconClose,IconSearch} from './icons'
 import type {MemoryRecord} from './memoryGovernance'
 import {corridorRecordDate,groupCorridorMemories} from './memoryCorridor.mjs'
@@ -13,6 +14,9 @@ export function MemoryCorridor({records,onOpen}:{records:MemoryRecord[];onOpen:(
   const [openMonth,setOpenMonth]=useState<string|null>(null)
   const [shown,setShown]=useState(MAX_RESULTS)
   const [canvasReady,setCanvasReady]=useState(false)
+  // Native WebView (notably on emulators) can successfully create WebGL2
+  // yet composite its transparent canvas as a solid white rectangle.
+  const preferPaper=Capacitor.getPlatform()==='android'
   const searchInput=useRef<HTMLInputElement>(null)
   const scrollAnchor=useRef<HTMLDivElement>(null)
   const scene=useRef<HTMLDivElement>(null)
@@ -32,15 +36,15 @@ export function MemoryCorridor({records,onOpen}:{records:MemoryRecord[];onOpen:(
 
   useEffect(()=>{
     const node=scene.current
-    if(!node||!withResults)return
-    let disposed=false
     setCanvasReady(false)
+    if(preferPaper||!node||!withResults)return
+    let disposed=false
     import('./memoryCorridorScene').then(({mountCorridorScene})=>{
       if(disposed)return
       sceneApi.current=mountCorridorScene(node,neighbors.current,setCanvasReady)
     }).catch(()=>{if(!disposed)setCanvasReady(false)})
     return()=>{disposed=true;sceneApi.current?.dispose();sceneApi.current=undefined}
-  },[withResults])
+  },[preferPaper,withResults])
   useEffect(()=>{
     neighbors.current={hasPrevious,hasNext}
     sceneApi.current?.setNeighbors(neighbors.current)
@@ -100,7 +104,7 @@ export function MemoryCorridor({records,onOpen}:{records:MemoryRecord[];onOpen:(
         if(Math.abs(dx)>35&&Math.abs(dx)>Math.abs(dy)*1.25){suppressWindow.current=true;step(dx<0?1:-1)}
       }}
     >
-      <div className="memory-corridor-canvas" aria-hidden="true" ref={scene}/>
+      {!preferPaper&&<div className="memory-corridor-canvas" aria-hidden="true" ref={scene}/>}
       {([previous,active,next] as const).map((group,position)=>{
         if(!group)return <span key={position} aria-hidden="true"/>
         const center=position===1

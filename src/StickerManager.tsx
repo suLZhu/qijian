@@ -69,7 +69,7 @@ export function StickerManager(){
           <button className="qj-action" type="button" disabled={busy||!selected.length} onClick={()=>void removeSelected()}><IconTrash size={15}/>删除</button>
         </div>
       </>:<>
-        <h3>表情包管理</h3><button className="qj-action" type="button" disabled={busy||images.length>=STICKER_LIMIT} onClick={()=>input.current?.click()}><IconPlus size={15}/>{busy?'导入中…':'上传图片'}</button>
+        <h3>表情包管理</h3><button className="qj-action chat-sticker-manager-upload" type="button" disabled={busy||images.length>=STICKER_LIMIT} onClick={()=>input.current?.click()}><IconPlus size={15}/>{busy?'导入中…':'上传图片'}</button>
       </>}
     </header>
     <input type="file" hidden multiple ref={input} aria-label="上传表情包图片" accept="image/png,image/jpeg,image/webp,image/gif" onChange={event=>{

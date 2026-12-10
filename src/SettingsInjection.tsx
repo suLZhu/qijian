@@ -103,7 +103,7 @@ export function SettingsInjection({assistantId,legacyZone,drafts}:{
     </label>
     <div className="injection-row injection-field">
       <label htmlFor={zoneId}>时区</label>
-      <div className="settings-preset-field">
+      <div className="settings-preset-field" data-soft-select-anchor="">
         <input id={zoneId} value={form.timeZone} placeholder="如 Asia/Shanghai" aria-label="IANA 时区" aria-invalid={!validZone} onChange={e=>update('timeZone',e.target.value)}/>
         <SoftSelect iconOnly ariaLabel="选择常用时区" value={form.timeZone} options={ZONES.map(z=>({value:z,label:z}))} onChange={value=>update('timeZone',value)}/>
       </div>
@@ -116,10 +116,12 @@ export function SettingsInjection({assistantId,legacyZone,drafts}:{
       <span>天气城市</span><input aria-label="天气城市" value={form.weatherCity} maxLength={80} onChange={e=>update('weatherCity',e.target.value)} placeholder="留空关闭天气"/>
       <small>{weatherStatus}</small>
     </label>
-    <div className="injection-row injection-location">
-      <label className="injection-location-toggle"><input type="checkbox" aria-label="开启地点注入" checked={form.locationEnabled} onChange={e=>update('locationEnabled',e.target.checked)}/><span>地点注入</span></label>
-      <button className="qj-action" type="button" disabled={reading} onClick={()=>void locate()}>读取当前位置</button>
-      <button className="settings-injection-save" type="submit" disabled={!dirty||reading}>保存</button>
+    <div className="injection-location-layout">
+      <div className="injection-row injection-location">
+        <label className="injection-location-toggle"><input type="checkbox" aria-label="开启地点注入" checked={form.locationEnabled} onChange={e=>update('locationEnabled',e.target.checked)}/><span>地点注入</span></label>
+        <button className="qj-action" type="button" disabled={reading} onClick={()=>void locate()}>读取当前位置</button>
+        <button className="settings-injection-save" type="submit" disabled={!dirty||reading}>保存</button>
+      </div>
     </div>
     {form.locationEnabled&&<>
       {form.locationPlaces.length>0&&<div className="injection-row injection-field">
@@ -128,7 +130,7 @@ export function SettingsInjection({assistantId,legacyZone,drafts}:{
       </div>}
       <div className="injection-row injection-field">
         <label htmlFor={labelId}>地点标签</label>
-        <div className="settings-preset-field">
+        <div className="settings-preset-field" data-soft-select-anchor="">
           <input id={labelId} aria-label="地点标签" value={form.locationLabel} maxLength={48}
             onChange={e=>patch({locationLabel:e.target.value,locationIncludeAddress:false})} placeholder="例如：家中、公司"/>
           <SoftSelect iconOnly ariaLabel="选择常用地点标签" value={form.locationLabel}
@@ -136,10 +138,12 @@ export function SettingsInjection({assistantId,legacyZone,drafts}:{
             onChange={value=>patch({locationLabel:value,locationIncludeAddress:false})}/>
         </div>
       </div>
-      <div className="injection-row injection-field injection-address">
-        <label htmlFor={labelId+'-address'}>地址</label><input id={labelId+'-address'} aria-label="地点地址" maxLength={160} value={form.locationAddress}
-          onChange={e=>update('locationAddress',e.target.value)} placeholder="选填，可只填大致区域"/>
-        {fix&&canReadLocationAddress()&&<button type="button" className="qj-action" disabled={reading} onClick={()=>void readAddress()}>读取系统地址</button>}
+      <div className="injection-location-layout">
+        <div className="injection-row injection-field injection-address">
+          <label htmlFor={labelId+'-address'}>地址</label><input id={labelId+'-address'} aria-label="地点地址" maxLength={160} value={form.locationAddress}
+            onChange={e=>update('locationAddress',e.target.value)} placeholder="选填，可只填大致区域"/>
+          {fix&&canReadLocationAddress()&&<button type="button" className="qj-action" disabled={reading} onClick={()=>void readAddress()}>读取系统地址</button>}
+        </div>
       </div>
       <label className="injection-row injection-check">
         <span>同时注入地址</span><input type="checkbox" checked={form.locationIncludeAddress} disabled={!form.locationAddress.trim()}

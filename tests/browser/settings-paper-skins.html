@@ -35,15 +35,41 @@ try{
  check(clear(switcher)&&read(switcher).borderBottomWidth==='0px','助手切换仍有底色或外框')
  check(clear('.qj-settings-page')&&clear('.settings-chat-injection'),'信息注入出现不透明底板')
  check(!q('.settings-chat-injection datalist'),'仍挂载系统白色时区或地点建议弹窗')
- await hit(()=>q('button[aria-label="选择常用时区"]'),'常用时区无入口')
+ const injection=q('.settings-chat-injection')
+ const zone=q('button[aria-label="选择常用时区"]')
+ const zoneField=zone.closest('[data-soft-select-anchor]')
+ const verifyZoneMenu=menu=>{
+   const a=zoneField.getBoundingClientRect(),b=menu.getBoundingClientRect(),shell=q('.qj-preview').getBoundingClientRect()
+   check(b.top>=shell.top&&b.bottom<=shell.bottom&&b.left>=shell.left&&b.right<=shell.right&&b.height>40,'时区菜单被挤出应用窗口')
+   check(Math.abs(b.left-a.left)<1&&Math.abs(b.width-a.width)<2,'时区菜单没和输入框对齐')
+   const gap=menu.classList.contains('drop-up')?a.top-b.bottom:b.top-a.bottom
+   check(gap>=0&&gap<=12,'时区菜单与对应字段脱节')
+   check(document.elementFromPoint(b.left+16,b.top+16)?.closest('.soft-select-menu')===menu,'时区菜单实际被裁切')
+ }
+ check(getComputedStyle(injection).containerType==='normal','旧 WebView 下拉仍嵌套在整表尺寸容器中')
+ // Reproduce the old fixed-containing-block failure even in a recent browser.
+ injection.style.transform='translateZ(0)'
+ await hit(()=>zone,'常用时区无入口')
  const menu=await until(()=>q('.soft-select-menu'),'未打开主题下拉')
+ verifyZoneMenu(menu)
  check(read(menu).backgroundImage!=='none','下拉未读主题纸纹')
  check(menu.querySelectorAll('[role=option]').length>2,'时区选项丢失')
  check(handleBack(),'系统返回未接管下拉')
  await until(()=>!q('.soft-select-menu'),'返回后下拉残留')
- await hit(()=>q('button[aria-label="选择常用时区"]'),'无法再次打开下拉')
- await hit(()=>text('.soft-select-option','Asia/Tokyo'),'东京时区不见了')
- await until(()=>q('[aria-label="IANA 时区"]').value==='Asia/Tokyo'&&!q('.soft-select-menu'),'选择未填入或下拉未关闭')
+ injection.style.transform=''
+ const restorePopover=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'showPopover')
+ Object.defineProperty(HTMLElement.prototype,'showPopover',{value:undefined,configurable:true})
+ try{
+   await hit(()=>zone,'旧 WebView 无法再次打开下拉')
+   const fallback=await until(()=>q('.soft-select-menu:not([popover])'),'旧 WebView 未使用定位回退')
+   verifyZoneMenu(fallback)
+   await hit(()=>text('.soft-select-option','Asia/Tokyo'),'东京时区不见了')
+   await until(()=>q('[aria-label="IANA 时区"]').value==='Asia/Tokyo'&&!q('.soft-select-menu'),'选择未填入或下拉未关闭')
+ }finally{if(restorePopover)Object.defineProperty(HTMLElement.prototype,'showPopover',restorePopover);else delete HTMLElement.prototype.showPopover}
+ await tab('表情包管理')
+ const upload=await until(()=>q('.chat-sticker-manager-upload'),'表情包上传按钮未出现')
+ check(clear(upload)&&read(upload).boxShadow==='none'&&read(upload).borderTopWidth==='0px','表情包上传还有底板、外框或阴影')
+ check(upload.querySelector('.ui-icon-image')&&upload.textContent.includes('上传图片'),'上传按钮图标或标签缺失')
  back();await entry('模型功能')
  const imageInput=await until(()=>q('input[placeholder="输入生图模型名"]'),'独立生图模型字段丢失')
  check(clear(imageInput)&&read(imageInput).borderBottomWidth==='1px'&&parseInt(read(imageInput).borderRadius)>=6,'生图模型仍是系统矩形输入框：'+[read(imageInput).backgroundColor,read(imageInput).borderBottomWidth,read(imageInput).borderRadius,read(imageInput).borderBottomStyle].join(','))
