@@ -140,7 +140,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
          aria-expanded={searchOpen} aria-controls={searchOpen?searchId:undefined}
          onClick={()=>searchOpen?closeSearch():setSearchOpen(true)}><IconSearch size={15}/></button>
        <button data-icon-action="" type="button" className="worldbook-add-btn" title="添加世界书" aria-label="添加世界书" disabled={importing} onClick={openNew}><IconPlus size={15}/></button>
-       <button data-icon-action="" type="button" className="worldbook-import-btn" title="导入文档（TXT、Markdown、Word、PDF、JSON）" aria-label="导入文档" disabled={importing} onClick={()=>fileRef.current?.click()}><IconArrowDown size={15}/><span>导入</span></button>
+       <button data-icon-action="" type="button" title="导入文档（TXT、Markdown、Word、PDF、JSON）" aria-label="导入文档" disabled={importing} onClick={()=>fileRef.current?.click()}><IconArrowDown size={15}/></button>
        <button data-icon-action="" type="button" title="导出世界书" aria-label="导出世界书" onClick={exportFile}><IconArrowUp size={15}/></button>
        <input ref={fileRef} type="file" accept=".txt,.md,.markdown,.docx,.pdf,.json,text/plain,application/json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden onChange={importFile}/>
    </div>
