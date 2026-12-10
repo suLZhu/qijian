@@ -47,8 +47,15 @@ try{
  await until(()=>gap()<=2&&send().getBoundingClientRect().bottom<innerHeight-184,'键盘遮住发送按钮或最后一条')
  setDraft(input,'不用先点出去')
  await until(()=>!send().disabled,'有效消息不能直接发送')
+ check(input.enterKeyHint==='enter','输入法右下角没有请求原生换行键')
+ input.setSelectionRange(input.value.length,input.value.length)
+ document.body.dataset.tapComposer='newline'
+ await until(()=>input.value==='不用先点出去\n','键盘 Enter 没有在草稿内换行')
+ check(sends.length===0,'键盘换行时自动发送了')
+ document.body.dataset.tapComposer='second-line'
+ await until(()=>input.value==='不用先点出去\n第二行','草稿没有保留两行')
  document.body.dataset.tapComposer='text'
- await until(()=>sends[0]==='不用先点出去'&&input.value==='','第一次触摸未发送')
+ await until(()=>sends[0]==='不用先点出去\n第二行'&&input.value==='','第一次触摸未发送')
  await until(()=>q('.qj-circle-typing.qj-wait-indicator[role=status] .qj-wait-indicator-track')&&gap()<=2,'回复状态未跟随')
  log().scrollTop=220
  await until(()=>gap()<=2&&!q('.qj-circle-latest'),'系统焦点滚动让群聊误入翻历史')

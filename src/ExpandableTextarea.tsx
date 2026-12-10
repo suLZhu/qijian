@@ -13,7 +13,7 @@ type Props = TextareaHTMLAttributes<HTMLTextAreaElement> & {
 type Selection = { start:number; end:number; direction:'forward'|'backward'|'none' }
 
 /** Edit the same controlled draft in place or in the full-screen viewport. */
-export function ExpandableTextarea({fieldLabel,fieldClassName,expandLabel,textareaRef,id,value,onChange,disabled,readOnly,placeholder,maxLength,inputMode,spellCheck,autoCapitalize,autoComplete,dir,rows=3,className,...props}:Props){
+export function ExpandableTextarea({fieldLabel,fieldClassName,expandLabel,textareaRef,id,value,onChange,disabled,readOnly,placeholder,maxLength,inputMode,enterKeyHint,spellCheck,autoCapitalize,autoComplete,dir,rows=3,className,...props}:Props){
   const autoId=useId()
   const fieldId=id||autoId
   const label=fieldLabel||props['aria-label']||'长文本'
@@ -53,7 +53,7 @@ export function ExpandableTextarea({fieldLabel,fieldClassName,expandLabel,textar
     {fieldLabel&&<label className="qj-long-text-label" htmlFor={fieldId}>{fieldLabel}</label>}
     <div className="qj-long-text-slot">
       <textarea {...props} className={['qj-long-text-input',className].filter(Boolean).join(' ')} rows={rows} id={fieldId} value={value} disabled={disabled} readOnly={readOnly} placeholder={placeholder}
-        maxLength={maxLength} inputMode={inputMode} spellCheck={spellCheck} autoCapitalize={autoCapitalize} autoComplete={autoComplete} dir={dir}
+        maxLength={maxLength} inputMode={inputMode} enterKeyHint={enterKeyHint} spellCheck={spellCheck} autoCapitalize={autoCapitalize} autoComplete={autoComplete} dir={dir}
         onChange={onChange} ref={node=>{
           inline.current=node
           if(typeof textareaRef==='function')textareaRef(node)
@@ -65,7 +65,7 @@ export function ExpandableTextarea({fieldLabel,fieldClassName,expandLabel,textar
       <section className="qj-long-text-screen" ref={dialog} role="dialog" aria-modal="true" aria-label={buttonLabel} tabIndex={-1}>
         <header><button type="button" className="qj-long-text-done" onClick={close}>完成</button></header>
         <textarea ref={expanded} className="qj-long-text-expanded" aria-label={label} value={value} onChange={onChange}
-          placeholder={placeholder} maxLength={maxLength} inputMode={inputMode} spellCheck={spellCheck} autoCapitalize={autoCapitalize} autoComplete={autoComplete} dir={dir}
+          placeholder={placeholder} maxLength={maxLength} inputMode={inputMode} enterKeyHint={enterKeyHint} spellCheck={spellCheck} autoCapitalize={autoCapitalize} autoComplete={autoComplete} dir={dir}
           onKeyDown={event=>event.stopPropagation()}/>
       </section>
     </div>,document.body)}

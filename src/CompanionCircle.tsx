@@ -534,7 +534,7 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
           <button data-icon-action="" type="button" aria-label={groupMedia.sticker?'移除待发送表情':'移除待发送图片'} disabled={savingMedia} onClick={()=>setGroupMedia(null)}><IconClose size={15}/></button></span>
       </div>}
       {tray==='voice'&&transcribe?<ComposerVoiceRecorder onClose={()=>dismissTray()} onTranscribe={transcribe}
-        onUse={text=>insertDraft((groupDraft?'\n':'')+text)}/>:<form className="qj-composer" onSubmit={event=>{event.preventDefault();void sendGroup()}}>
+        onUse={text=>insertDraft((groupDraft?'\n':'')+text)}/>:<div className="qj-composer">
         <PaperFooterPrint slot="circle-chat"/>
         <div className="qj-compose-box">
           <ExpandableTextarea textareaRef={field} className="qj-compose-input" value={groupDraft} rows={3} maxLength={4000}
@@ -552,11 +552,10 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
                   setMentionIndex((selectedMention+mentionMatches.length+(e.key==='ArrowDown'?1:-1))%mentionMatches.length)
                   return
                 }
-                if((e.key==='Enter'||e.key==='Tab')&&!e.shiftKey){
+                if(e.key==='Tab'&&!e.shiftKey){
                   e.preventDefault();chooseMention(mentionMatches[selectedMention].alias);return
                 }
               }
-              if(ime.enterSends(e)){e.preventDefault();void sendGroup()}
             }}/>
           {mentionOpen&&<div className="qj-circle-mention" id={mentionListId} role="listbox" aria-label="选择要点名的助手">
             {mentionMatches.map((member,index)=><button type="button" role="option" tabIndex={-1} id={mentionListId+'-'+index}
@@ -568,10 +567,10 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="表情" aria-expanded={tray==='emoji'} onClick={()=>toggleTray('emoji')}><IconEmoji size={19}/></button>
             {transcribe&&<button type="button" className="qj-icon" data-circle-tray-button aria-label="语音输入（转文字）" onClick={()=>toggleTray('voice')}><IconMic size={19}/></button>}
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="添加图片或动图" disabled={savingMedia||readingMedia} onClick={()=>{setTray(null);imagePicker.current?.click()}}><IconPhoto size={18}/></button>
-            <button type="submit" className="qj-send" data-circle-tray-button aria-label="发送群聊消息" disabled={busy||savingMedia||readingMedia||(!groupDraft.trim()&&!ime.active&&!groupMedia)||!members.length} onPointerDown={ime.preserveFocus}><IconSend size={17}/></button>
+            <button type="button" className="qj-send" data-circle-tray-button aria-label="发送群聊消息" disabled={busy||savingMedia||readingMedia||(!groupDraft.trim()&&!ime.active&&!groupMedia)||!members.length} onPointerDown={ime.preserveFocus} onClick={()=>void sendGroup()}><IconSend size={17}/></button>
           </div>
         </div>
-      </form>}
+      </div>}
     </div>
   </section>
   return <section className="qj-page qj-circle">

@@ -75,10 +75,12 @@ try{
       if(theme==='reduced-motion')await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}])
       await page.goto('http://127.0.0.1:'+address.port+'/tests/browser/'+name+'.html'+(protocol?'?protocol='+protocol:theme?'?theme='+theme:''),{waitUntil:'domcontentloaded'})
       if(name==='chat-composer-ime'||name==='circle-composer-ime'){
-        for(const phase of ['text','ime']){
+        for(const phase of ['newline','second-line','text','ime']){
           await page.waitForFunction(phase=>document.body.dataset.tapComposer===phase||
             document.querySelector('#result')?.textContent!=='RUNNING',{timeout:10000},phase)
           if(await page.evaluate(()=>document.body.dataset.tapComposer)!==phase)break
+          if(phase==='newline'){await page.keyboard.press('Enter');continue}
+          if(phase==='second-line'){await page.keyboard.sendCharacter('第二行');continue}
           // Trusted touch sequence, not HTMLElement.click(); this exercises
           // the keyboard-open hit target and pointer default behavior.
           await page.tap(name==='circle-composer-ime'?'.qj-send[aria-label="发送群聊消息"]':'.qj-send[aria-label="发送"]')
