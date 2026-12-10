@@ -28,6 +28,7 @@ npm run --silent theme:check -- '主题包.json' --json
 ## 复古手账主题的可选插槽
 
 - `--home-layout: scrapbook` 改用错落手账画纸。未声明则保留默认双窗结构。两张窗画仍通过 `--home-record-image` 与 `--home-flowers-image` 更换；邮票和窗后归档读取原有会话，不另存一份。
+- `--home-torn-main` / `--home-torn-secondary` 分别提供两张带透明撕边的纸片（建议 WebP 或 PNG），自然拉伸到纸片范围。不要依赖遮罩或滤镜裁掉整张卡片；安卓同样绘制原图。
 - `--bubble-stitch-layout: corners` 用 `--bubble-stitch-me` 与 `--bubble-stitch-ai` 画两处短缝线，气泡底色可分别配置透明。旧包的整圈缝线仍由 `--bubble-stitch` 控制。
 - 设置功能区及独立子页支持各自的 `--paper-*`。列表见 `SETTINGS_THEME_PAPER_SLOTS` 与 `SETTINGS_THEME_TAB_PAPER_SLOTS`；子页未配置时继承分区和原有的顶部／中部／底部插槽。
 - 浏览器验收包含 `scrapbook-theme`，检查 320px 三枚会话邮票、空归档和恢复、透明缝线以及切回旧双窗结构。

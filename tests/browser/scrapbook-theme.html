@@ -1,6 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width, initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
 import '/src/index.css'
 import React,{useState} from 'react'
+import {Capacitor} from '@capacitor/core'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
 import {normalizeThemePack,packCssVars,packFromZip,upsertThemePack,loadThemePacks,applyPackVars,themeWindowArt} from '/src/themePack.mjs'
@@ -12,7 +13,11 @@ async function until(f,what){for(let i=0;i<160;i++){const x=f();if(x)return x;aw
 const people=[{id:'a',name:'晏未晞'},{id:'b',name:'言朔'}]
 const row=(id,title,day,archived=false)=>({id,title,archived,messages:[{id:id+'u',role:'user',content:'今天天气不错。',at:new Date(2026,11,day,12).toISOString()},{id:id+'r',role:'assistant',content:'海风吹过窗台。',at:new Date(2026,11,day,13).toISOString()}]})
 const initial={a:[row('a1','会话一',10),row('a2','会话二',9),row('a3','会话三',8)],b:[row('b1','另一个',5,true)]}
-const zipParam=new URLSearchParams(location.search).get('zip')
+const params=new URLSearchParams(location.search)
+const theme=params.get('theme')
+const native=theme==='crayon-native'
+const zipParam=params.get('zip')||(native||theme==='crayon'?'/src/assets/crayon-scrapbook.zip':null)
+if(native)Capacitor.getPlatform=()=> 'android'
 let opened=''
 try{
  const tokenPack=normalizeThemePack({name:'蜡笔测试',tokens:{'home-layout':'scrapbook','bubble-stitch-layout':'corners','bubble-stitch-ai':'#355e87','bubble-stitch-me':'#a34b3e'},bubble:{style:'soft',ai:'rgba(0,0,0,0)',me:'rgba(0,0,0,0)'}})
@@ -47,6 +52,19 @@ try{
  const r=tab.getBoundingClientRect()
  check(tab.contains(document.elementFromPoint(r.x+r.width/2,r.top+6)),'归档纸标签无法点中')
  if(zipParam){
+   check(home.hasAttribute('data-stable-paint')===native,'未覆盖正确的原生/网页绘制分支')
+   const sheets=all('.qj-window-card').map(card=>getComputedStyle(card))
+   check(sheets.every(sheet=>sheet.backgroundImage.includes('data:image/webp')&&sheet.backgroundColor==='rgba(0, 0, 0, 0)'&&sheet.filter==='none'&&sheet.clipPath==='none'),'纸片仍靠矩形回退或合成滤镜显示')
+   check(new Set(sheets.map(sheet=>sheet.backgroundImage)).size===2,'双窗用了同一条撕纸轮廓')
+   for(const sheet of sheets){
+     const art=new Image();art.src=sheet.backgroundImage.match(/url\("([^"]+)"\)/)[1];await art.decode()
+     const canvas=document.createElement('canvas')
+     canvas.width=art.naturalWidth;canvas.height=art.naturalHeight
+     const ctx=canvas.getContext('2d');ctx.drawImage(art,0,0)
+     const alpha=(x,y)=>ctx.getImageData(Math.floor(x*canvas.width),Math.floor(y*canvas.height),1,1).data[3]
+     check(alpha(0,0)===0&&alpha(.99,0)===0&&[[.2,.2],[.8,.2],[.2,.8],[.8,.8]].every(([x,y])=>alpha(x,y)===255),'撕纸不是透明外沿或内部纸面不完整')
+   }
+   check(second.getBoundingClientRect().width<hero.getBoundingClientRect().width&&second.getBoundingClientRect().left>hero.getBoundingClientRect().left,'双窗失去错落摆放')
    const pictures=all('.qj-window-scene img').map(img=>img.getAttribute('src'))
    check(pictures.every(x=>x.includes('data:image/webp'))&&new Set(pictures).size===2,'两幅主题原画未分别覆盖')
    check(getComputedStyle(q('.qj-scrapbook-wordmark')).backgroundImage.includes('data:image/webp'),'蜡笔字标没有渲染')

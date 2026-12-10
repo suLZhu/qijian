@@ -168,7 +168,7 @@ export function WindowHome({scrapbook=false,windowArt,windows,main,date,onPin,on
               </div>
               {(scrapbook||item.archived.length>0)&&<button type="button" className="qj-window-tab" aria-label={item.name+'的窗后便签'}
                 title={item.archived.length?'查看'+item.archived.length+'条归档会话':'查看归档会话'} onClick={()=>setPanel({owner:item.id,kind:'archive'})}>
-                <span className="qj-window-tab-label" aria-hidden="true"><IconCopy size={13}/>{item.archived.length||(scrapbook?'归档':'')}</span>
+                <span className="qj-window-tab-label" aria-hidden="true">{!scrapbook&&<IconCopy size={13}/>}{item.archived.length||''}</span>
               </button>}
             </div>
           </div>

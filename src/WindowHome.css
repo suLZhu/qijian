@@ -368,21 +368,27 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
 .qj-window-stamp-art{background:var(--stamp-pack-image,none) center/contain no-repeat}
 .qj-window-stamp-print>*{opacity:var(--stamp-pack-original,1)}
 
-/* A scrapbook is an opt-in theme presentation of the same windows and actions. */
+/* The ragged silhouette is baked into two lightweight, transparent paper images.
+   No clip path, filter, or mask is needed to paint either sheet in Android. */
+.qj-home[data-home-layout=scrapbook] .qj-home-people {
+  gap:clamp(8px,3.2vw,15px);
+}
 .qj-home[data-home-layout=scrapbook] .qj-home-person {
-  inline-size:94%;padding-block-start:var(--space-3);
+  inline-size:89%;
+  margin-inline-end:var(--space-1);
+  --home-torn-sheet:var(--home-torn-secondary,linear-gradient(var(--window-paper),var(--window-paper)));
 }
 .qj-home[data-home-layout=scrapbook] .qj-home-person.is-main {
-  inline-size:100%;
+  inline-size:100%;margin-inline-end:0;
+  --home-torn-sheet:var(--home-torn-main,linear-gradient(var(--window-paper),var(--window-paper)));
 }
 .qj-home[data-home-layout=scrapbook] .qj-window-card {
-  border:0;border-radius:0;background:transparent;box-shadow:none;
-  filter:drop-shadow(0 var(--space-1) var(--space-2) color-mix(in srgb,var(--window-frame) 48%,transparent));
+  border:0;border-radius:0;outline:none;box-shadow:none;
+  padding:clamp(13px,4.2vw,20px) clamp(14px,4.4vw,21px) clamp(12px,3.6vw,17px);
+  background:var(--home-torn-sheet) center/100% 100% no-repeat;
 }
-.qj-home[data-home-layout=scrapbook] .qj-window-card::before {
-  content:"";position:absolute;inset:0;z-index:-1;
-  background:var(--home-card-bg,var(--window-paper));
-  clip-path:polygon(0 1%,4% 0,8% 1%,15% 0,25% .8%,32% 0,46% 1%,60% .1%,71% .8%,83% 0,91% .8%,100% 0,99% 12%,100% 27%,99% 38%,100% 54%,99% 68%,100% 85%,99% 100%,91% 99%,83% 100%,73% 99%,62% 100%,54% 99%,39% 100%,27% 99%,18% 100%,8% 99%,0 100%,1% 87%,0 74%,1% 57%,0 45%,1% 32%,0 20%,1% 9%);
+.qj-home[data-home-layout=scrapbook] .is-main .qj-window-card{
+  padding-block-start:clamp(20px,6vw,29px);
 }
 .qj-home[data-home-layout=scrapbook] .qj-window-card::after,
 .qj-home[data-home-layout=scrapbook] .qj-window-letter::after,
@@ -390,11 +396,13 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
 .qj-home[data-home-layout=scrapbook] .qj-window-pane {
   border:0;border-radius:0;background:transparent;
 }
-.qj-home[data-home-layout=scrapbook] .is-main .qj-window-pane {
-  border-inline-start:var(--space-1) solid var(--home-binding-ink,var(--accent-color));
-}
 .qj-home[data-home-layout=scrapbook] .qj-window-scene {
-  block-size:auto;aspect-ratio:2.55;border:0;background:transparent;
+  block-size:auto;aspect-ratio:2.9;border:0;background:transparent;
+}
+/* A soft print edge joins the art to the paper without clipping the original. */
+.qj-home[data-home-layout=scrapbook] .qj-window-scene::before{
+  content:"";position:absolute;inset:0;z-index:1;pointer-events:none;
+  box-shadow:inset 0 0 7px 2px var(--window-paper);
 }
 .qj-home[data-home-layout=scrapbook] .qj-window-art {filter:none;object-position:center;}
 .qj-home[data-home-layout=scrapbook] .qj-window-info {
@@ -412,26 +420,30 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
 .qj-home[data-home-layout=scrapbook] .qj-window-stamps .qj-window-stamp {
   --stamp-width:min(clamp(38px,12vw,52px),calc((100% - 2 * var(--space-1)) / 3));
 }
+/* Archive is a little binder clip, not a second rectangular card. */
 .qj-home[data-home-layout=scrapbook] .qj-window-tab {
-  position:absolute;inset-block-start:calc(-1 * var(--space-5));inset-inline-end:var(--space-4);
-  z-index:2;min-block-size:calc(var(--space-6) + var(--space-3));
+  position:absolute;inset-block-start:calc(-1 * var(--space-half));inset-inline-end:10%;
+  z-index:2;min-block-size:44px;color:var(--home-binding-ink,var(--accent-color));
 }
 .qj-home[data-home-layout=scrapbook] .qj-window-tab-label {
-  align-self:start;border:var(--border-width) solid var(--window-frame);
-  border-radius:var(--radius-control) var(--radius-control) 0 0;margin:0;
-  background:var(--window-paper);padding-inline:var(--space-2);
+  position:relative;align-self:start;border:0;margin:0;padding:0;
+  display:grid;place-items:center;inline-size:26px;block-size:14px;min-block-size:0;
+  margin-block-start:12px;border-radius:2px 2px 3px 3px;
+  color:var(--window-paper);background:var(--home-binding-ink,var(--accent-color));
+  box-shadow:inset 0 -2px var(--window-frame);font-size:9px;transform:rotate(7deg);
+}
+.qj-home[data-home-layout=scrapbook] .qj-window-tab-label::before{
+  content:"";position:absolute;top:-9px;inline-size:12px;block-size:10px;
+  border:2px solid var(--home-binding-ink,var(--accent-color));border-bottom:0;
+  border-radius:3px 3px 0 0;transform:perspective(18px) rotateX(-32deg);
 }
 
-.qj-home[data-home-layout=scrapbook] .is-main .qj-window-scene{aspect-ratio:1.62}
+.qj-home[data-home-layout=scrapbook] .is-main .qj-window-scene{aspect-ratio:1.67}
 
-/* Android emulators occasionally drop clip-path/filter layers entirely.
-   On that path paint the paper and decoded image as regular opaque boxes. */
-.qj-home[data-stable-paint][data-home-layout=scrapbook] .qj-window-card{
-  filter:none;background:var(--home-card-bg,var(--window-paper));
+/* Keep the regular image paint path; the paper asset itself carries the tears. */
+.qj-home[data-stable-paint][data-home-layout=scrapbook] :is(.qj-window-pane,.qj-window-scene){
+  overflow:visible;background:transparent;
 }
-.qj-home[data-stable-paint][data-home-layout=scrapbook] .qj-window-card::before{content:none}
-.qj-home[data-stable-paint][data-home-layout=scrapbook] .qj-window-pane{overflow:visible}
-.qj-home[data-stable-paint][data-home-layout=scrapbook] .qj-window-scene{background:var(--home-card-bg,var(--window-paper))}
 .qj-home[data-stable-paint][data-home-layout=scrapbook] .qj-window-stamp::before{
   -webkit-mask:none;mask:none;border:var(--border-width) dotted var(--divider-color);
 }
