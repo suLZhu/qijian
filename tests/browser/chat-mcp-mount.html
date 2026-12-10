@@ -132,6 +132,8 @@ try{
    getComputedStyle(trace.querySelector('.qj-tool-trace-row')).lineHeight===getComputedStyle(replyText).lineHeight,'工具行与正文的字号或行距不一致')
  trace.querySelector('.qj-tool-trace-detail').click()
  const detail=await until(()=>q('[role="alertdialog"],[role="dialog"]'),'点击后未打开工具详情')
+ const reading=detail.querySelector('.ui-dialog-message')
+ check(reading.textContent.includes('无参数')&&parseFloat(getComputedStyle(reading).maxBlockSize)>parseFloat(getComputedStyle(reading).lineHeight)*4,'详情仍被限制在四行')
  check(detail.textContent.includes('调用参数')&&detail.textContent.includes('执行结果')&&detail.textContent.includes('items')&&!detail.textContent.includes('fixture-secret-result'),'工具详情缺少真实结果或显示了凭据')
  ;([...detail.querySelectorAll('button')].find(button=>button.textContent.trim()==='关闭')).click()
  await until(()=>!detail.isConnected,'工具详情无法关闭')

@@ -41,6 +41,7 @@ export function projectTraceResult(raw){
 const ACTION_NAMES=new Map([
   ['review_drift_bottles','查看漂流瓶'],['list_notifications','查看通知'],
   ['list_threads','查看帖子'],['create_reply','发布回复'],['create_post','发布动态'],
+  ['latent_session_start','开启记忆会话'],['latent_search','检索记忆'],['latent_supersede','更新旧记忆'],
 ])
 const actionKey=name=>String(name||'').split(':').at(-1)
 export function toolTraceTitle(call){
@@ -102,9 +103,22 @@ export function traceDetailText({arguments:args,resultSummary,errorMessage,statu
     const safe=scrub(value)
     const text=typeof safe==='string'?safe:JSON.stringify(safe,null,2)
     if(text)sections.push(label+'\n'+(text.length>2500?text.slice(0,2500)+'…（其余省略）':text))
+    else if(label==='执行结果')sections.push(label+'\n这条记录没有可展示的返回内容。')
   }
-  add('调用参数',args)
-  add('执行结果',returnedValue(resultSummary))
+  add('调用参数',isObject(args)&&Object.keys(args).length===0?'无参数':args)
+  const envelope=parse(resultSummary)
+  const value=returnedValue(envelope)
+  const isEmpty=item=>item==null||typeof item==='string'&&!item.trim()||isObject(item)&&Object.keys(item).length===0
+  // MCP can return several text parts, or an attachment without any text.
+  // Do not render protocol wrappers, binary data, or an apparently blank result.
+  let display=value
+  if(envelope===value&&isObject(envelope)&&Array.isArray(envelope.content)){
+    const parts=envelope.content.slice(0,8).flatMap(block=>block?.type==='text'&&typeof block.text==='string'&&block.text.trim()?[parse(block.text)]:[])
+    display=parts.length?(parts.length===1?parts[0]:parts):envelope.content.length?'工具返回了附件，没有可展示的文本。':null
+  }
+  if(isEmpty(display))display=status==='succeeded'?'这条记录没有可展示的返回内容。':
+    status==='running'||status==='queued'||status==='awaiting_confirmation'?'尚未返回结果。':'没有保留返回结果。'
+  add('执行结果',display)
   if(status==='failed'||status==='timed_out')add('失败信息',errorMessage)
   return sections.join('\n\n')
 }

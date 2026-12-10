@@ -13,7 +13,7 @@ export type DialogOptions = {
   inputPlaceholder?: string
   inputMaxLength?: number
   inputAllowEmpty?: boolean
-  layout?: 'conversation-delete'
+  layout?: 'conversation-delete' | 'tool-detail'
 }
 
 type DialogResult = boolean | string

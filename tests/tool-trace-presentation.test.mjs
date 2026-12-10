@@ -26,3 +26,17 @@ test('按需详情使用纯文本，嵌套字段、凭据、思考块和附件�
   assert.match(detail,/调用参数[\s\S]*42[\s\S]*公开内容[\s\S]*执行结果[\s\S]*items/)
   assert.doesNotMatch(detail,/abcd|private-raw|internal-only|abcdefgh|base64/)
 })
+test('无参、空返回和仍在执行的旧记录有明确文字，不再只剩标题',()=>{
+  assert.equal(traceDetailText({arguments:{},status:'succeeded',resultSummary:'{"content":[{"type":"text","text":" "}]}' }), '调用参数\n无参数\n\n执行结果\n这条记录没有可展示的返回内容。')
+  assert.match(traceDetailText({status:'running'}),/尚未返回结果/)
+  assert.match(traceDetailText({status:'failed',errorMessage:'连接超时'}),/失败信息\n连接超时/)
+})
+test('MCP 多段文本显示实际内容，附件与会话凭据不展示',()=>{
+  const detail=traceDetailText({status:'succeeded',resultSummary:{content:[
+    {type:'text',text:'已开启会话'},
+    {type:'text',text:'{"message":"检索到两条记录","session_id":"fixture-credential"}'},
+    {type:'image',data:'fixture-binary'},
+  ]}})
+  assert.match(detail,/已开启会话[\s\S]*检索到两条记录/)
+  assert.doesNotMatch(detail,/fixture-credential|fixture-binary/)
+})

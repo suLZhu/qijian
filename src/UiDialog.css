@@ -28,6 +28,10 @@
   color:var(--text-secondary);white-space:pre-wrap;overflow-wrap:anywhere;
 }
 .ui-dialog-message{max-block-size:calc(var(--ui-copy-line) * 4em);overflow:auto;overscroll-behavior:contain}
+/* Tool output needs room to read; the close button stays outside its scrolling area. */
+.ui-dialog--tool-detail{inline-size:min(92%,480px)}
+.ui-dialog--tool-detail .ui-dialog-message{max-block-size:min(55dvh,26rem);user-select:text}
+.ui-dialog--tool-detail .ui-dialog-title{white-space:normal;overflow-wrap:anywhere}
 .qj-dialog-actions{
   display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:var(--space-1);margin-block-start:var(--space-2);
 }

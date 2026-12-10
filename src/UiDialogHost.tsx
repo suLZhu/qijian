@@ -16,6 +16,7 @@ function ActiveDialog({state:{id,options}}:{state:DialogState}){
   const longMessage=options.message.length>64||options.message.split('\n').length>4
   const singleLine=!!options.inputLabel&&options.inputMode==='text'
   const iconActions=options.layout==='conversation-delete'
+  const toolDetail=options.layout==='tool-detail'
   const cancelLabel=options.cancelLabel||'取消'
   const confirmLabel=options.confirmLabel||'确定'
   const maxLength=options.inputMaxLength??120
@@ -33,7 +34,7 @@ function ActiveDialog({state:{id,options}}:{state:DialogState}){
   return <div className="ui-dialog-scrim qj-dialog-overlay"
     onPointerDown={e=>{beganOutside.current=e.target===e.currentTarget}}
     onClick={e=>{if(e.target===e.currentTarget&&(e.detail===0||beganOutside.current))close();beganOutside.current=false}}>
-    <div ref={ref} tabIndex={-1} className={'ui-dialog qj-dialog-card'+(iconActions?' ui-dialog--conversation-delete':'')}
+    <div ref={ref} tabIndex={-1} className={'ui-dialog qj-dialog-card'+(iconActions?' ui-dialog--conversation-delete':toolDetail?' ui-dialog--tool-detail':'')}
       role="dialog" aria-modal="true" aria-label={title} aria-describedby={options.message?messageId:undefined}>
       <b title={title} className="ui-dialog-title qj-dialog-title">{title}</b>
       {options.message&&<p id={messageId} className="ui-dialog-message qj-dialog-body" tabIndex={longMessage?0:undefined} data-scrollable={longMessage||undefined}>{options.message}</p>}

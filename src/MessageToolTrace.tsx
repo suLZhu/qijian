@@ -27,7 +27,7 @@ export function MessageToolTrace({calls}:{calls:ToolCallRecord[]}){
           {result&&<div className="qj-tool-trace-result">↳ {result}</div>}
           {hasDetails&&<button type="button" className="qj-tool-trace-detail" onClick={()=>{
             const message=traceDetailText(call)
-            void confirmDialog({title,message:message||'没有可展示的详情。',confirmLabel:'关闭',hideCancel:true})
+            void confirmDialog({title,message:message||'没有可展示的详情。',confirmLabel:'关闭',hideCancel:true,layout:'tool-detail'})
           }}>详情</button>}
         </li>
       })}
