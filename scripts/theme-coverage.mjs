@@ -91,6 +91,9 @@ export async function inspectThemeCoverage(bytes) {
   const headerCount=hasHeader?headerSlots.filter(slot=>isArt('page-header-art-'+slot)).length:0
   add('page-header-art','全站页眉插画',headerCount===headerSlots.length?'covered':'fallback',
     hasHeader?`${headerCount}/${headerSlots.length} 个页面或设置子页提供独立页眉。`:'未启用独立页眉插画。')
+  const footerCount=headerSlots.filter(slot=>isArt('page-footer-art-'+slot)).length
+  add('page-footer-art','全站页尾插画',footerCount===headerSlots.length?'covered':'fallback',
+    `${footerCount}/${headerSlots.length} 个页面或设置子页提供独立页尾；未提供的按主题通用页尾回退。`)
   const settingsFinish=(hasHeader&&isArt('page-header-art-settings')?['select-paper-art']:['settings-banner-art','select-paper-art']).filter(key=>!isArt(key))
   add('settings-finish','设置横幅与下拉纸纹',settingsFinish.length?'fallback':'covered',
     settingsFinish.length?'沿用默认横幅或弹层纸纹：'+settingsFinish.join('、'):'专用横幅与下拉纸纹均已提供。')

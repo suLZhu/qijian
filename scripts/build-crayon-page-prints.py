@@ -100,17 +100,73 @@ def settings_header(slot, figure):
         im.alpha_composite(figure,(601-figure.width//2,(height-figure.height)//2))
     return im
 
+
+def footer(slot):
+    """Fresh lower-edge motifs; light enough to sit under a real scrollport."""
+    rng = random.Random('footer:' + slot)
+    w, h = 560, 126
+    im = Image.new('RGBA', (w, h))
+    tone, second = rng.sample([BLUE, RED, GOLD, GREEN], 2)
+    x = rng.randint(105, 173)
+    family = ({
+        'home':'dune', 'chat':'leaf', 'circle-chat':'spark', 'moments':'post',
+        'phone':'wave', 'phone-app':'spark', 'phone-call':'wave', 'phone-mood':'spark',
+        'album':'dune', 'memory':'leaf', 'dream':'moon', 'profile':'leaf',
+        'appearance':'thread', 'appearance-global':'thread', 'appearance-assistant':'leaf',
+    }).get(slot, rng.choice(['wave','leaf','post','moon','thread','spark','dune']))
+    def line(d, pts, weight=3):
+        d.line(pts, fill=230, width=weight, joint="curve")
+    def base(d):
+        line(d,bezier([(-15,109),(146,36),(322,143),(571,52)]))
+        line(d,bezier([(328,112),(391,107),(483,84),(536,72)]),2)
+    def drawing(d):
+        if family=='leaf':
+            line(d,[(x-29,90),(x+26,23)])
+            for dx,y in [(-12,76),(5,57),(18,39)]:
+                d.ellipse((x+dx-21,y-13,x+dx+5,y-1),outline=230,width=3)
+                d.ellipse((x+dx+1,y-9,x+dx+23,y+1),outline=230,width=3)
+        elif family=='moon':
+            line(d,bezier([(x+20,19),(x-37,21),(x-40,95),(x+27,78)]),5)
+            line(d,bezier([(x+27,78),(x-2,76),(x-16,41),(x+20,19)]),3)
+        elif family=='post':
+            line(d,[(x-40,38),(x+39,38),(x+39,82),(x-40,82),(x-40,38),(x,65),(x+39,38)],4)
+            line(d,[(x-40,82),(x-12,58)],2)
+        elif family=='thread':
+            for off in (-27,17):
+                d.ellipse((x+off-9,43,x+off+31,82),outline=230,width=3)
+                d.ellipse((x+off+2,54,x+off+20,70),outline=230,width=3)
+            line(d,bezier([(x+47,67),(x+72,42),(x+83,92),(x+114,64)]))
+        elif family=='spark':
+            for dx,dy,n in [(-25,62,16),(14,31,10),(33,75,7)]:
+                cross(d,x+dx,dy,n)
+        elif family=='dune':
+            line(d,[(x-53,75),(x-14,33),(x+8,57),(x+28,41),(x+64,73)],4)
+            d.ellipse((x+15,13,x+39,34),outline=230,width=3)
+        else:
+            for i,y in enumerate([60,73,85]):
+                line(d,bezier([(x-48+i*6,y),(x-8,y-27),(x+17,y+17),(x+48+i*5,y-5)]),3)
+    wax(im,second,base,81,.47)
+    wax(im,tone,drawing,82,.75)
+    wax(im,GOLD,lambda d:(cross(d,308,rng.randint(30,55),8),cross(d,437,55,5)),83,.62)
+    if rng.choice([True,False]):
+        im=im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    return im
+
 sources = {name.removeprefix("assets/wax-").removesuffix(".webp"): name
            for name in entries if name.startswith("assets/wax-") and name.endswith(".webp")}
 for slot, name in sorted(sources.items()):
     data = entries[name]
     art = f"assets/page-print-{slot}.webp"
     is_settings = slot not in {'home','chat','circle','circle-chat','moments','phone','phone-app','phone-call','phone-mood','album','memory','dream','profile','dialog','settings'}
-    print_image = (settings_header if is_settings else header)(slot, motif(data))
+    print_image = (settings_header if is_settings or slot=='circle' else header)(slot, motif(data))
     if not is_settings and slot != 'circle':
         print_image = print_image.resize((640, 195), Image.Resampling.LANCZOS)
     entries[art] = webp(print_image)
     tokens[f"--page-header-art-{slot}"] = f"url({art})"
+    if slot not in ('circle','dialog'):
+        foot = f"assets/page-print-foot-{slot}.webp"
+        entries[foot] = webp(footer(slot))
+        tokens[f"--page-footer-art-{slot}"] = f"url({foot})"
     # The drawing moved to the top. Preserve each paper's tint, but don't
     # stamp the same thing beneath the form, chat composer or phone dock.
     if slot not in ('home', 'dialog'):
@@ -120,6 +176,7 @@ for slot, name in sorted(sources.items()):
         entries[paper] = webp(Image.new("RGB", (8, 8), ground))
         tokens[f"--paper-{slot}"] = f"url({paper})"
 tokens['--page-header-art'] = tokens['--page-header-art-settings']
+tokens['--page-footer-art'] = tokens['--page-footer-art-settings']
 tokens['--page-header-height'] = '114px'
 tokens['--settings-banner-art'] = 'none'
 

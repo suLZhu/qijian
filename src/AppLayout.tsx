@@ -1,7 +1,7 @@
 import {SETTINGS_THEME_PAPER_SLOTS,SETTINGS_THEME_TAB_PAPER_SLOTS} from './themePack.mjs'
 import {CompanionCircle,type CircleReply} from './CompanionCircle'
 import {WindowHome} from './WindowHome'
-import {PaperHeaderPrint} from './PaperHeaderPrint'
+import {PaperFooterPrint,PaperHeaderPrint} from './PaperHeaderPrint'
 import {HomeShade, HomeShadeTrigger, readShadePosition, type ShadePosition} from './HomeShade'
 import {Capacitor} from '@capacitor/core'
 import {lastConversationMessageAt,stampKey as windowSessionKey} from './windowStamps.mjs'
@@ -723,6 +723,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         appearance={assistantIconScope?(view==='chat'?activeChatStyle:phoneThemeStyle):undefined}/>
       {view==='chat'&&errorNotice&&<p className="qj-chat-error" role="alert">{errorNotice}</p>}
     </header>}
+    {!assistantIconScope&&view!=='circle-chat'&&<PaperFooterPrint slot={headerArtSlot}/>}
+    {view==='profile'&&<PaperFooterPrint slot={headerArtSlot} appearance={phoneThemeStyle}/>}
     <div className="theme-decoration-top" aria-hidden="true"/>
     <main aria-label={settingsDetail?title:view==='circle'?'第二屏':undefined} className={'qj-main'+(view==='chat'?' qj-chat-scroll assistant-theme-scope':'')+(rootSwipe?' qj-root-swipe':'')} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} {...scrolling.events}>
       {(view==='circle'||view==='circle-chat')&&<CompanionCircle key={JSON.stringify(data.assistants.slice(0,2).map(a=>a.id).sort())}
@@ -846,17 +848,21 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       </div>}
       {view === 'phone' && <div className={'assistant-theme-scope phone-theme-scope'+(phoneApp?'':' phone-desktop-theme-scope')} data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
         {phoneNotice&&<p role="alert" className="qj-phone-notice">{phoneNotice}</p>}
+        <PaperFooterPrint slot={paperSlot}/>
         <PhoneDesktop key={person} person={person} name={displayName(person)} avatar={avatar(person)} online={phoneOnline} selected={phoneApp} open={openPhoneApp} onSelect={setPhoneApp} onEvent={props.onPhoneWidgetEvent}/>
       </div>}
       {view === 'phone-mood' && <div className="assistant-theme-scope phone-theme-scope" data-background={props.chatBackground} style={phoneThemeStyle}>
+        <PaperFooterPrint slot={paperSlot}/>
         <PhoneMoodDashboard key={person} person={person}/>
       </div>}
-      {view === 'album' && <div className="assistant-theme-scope phone-theme-scope" data-background={props.chatBackground} style={phoneThemeStyle}><PhotoAlbum key={person} person={person}/></div>}
+      {view === 'album' && <div className="assistant-theme-scope phone-theme-scope" data-background={props.chatBackground} style={phoneThemeStyle}><PaperFooterPrint slot={paperSlot}/><PhotoAlbum key={person} person={person}/></div>}
       {view==='phone-call'&&<div className="assistant-theme-scope phone-theme-scope phone-call-theme-scope" data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
+        <PaperFooterPrint slot={paperSlot}/>
         <PhoneCallPage assistantId={person} name={displayName(person)} avatar={avatar(person)} canCall={!!props.onVoiceTurn}
           busy={!!phoneCalls.active} version={phoneCalls.version} activeId={phoneCalls.active?.id} onDial={()=>{phoneCalls.dial(person)}}/>
       </div>}
       {view === 'memory-space' && <div className="assistant-theme-scope phone-theme-scope memory-scene-theme-scope" data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
+        <PaperFooterPrint slot={paperSlot}/>
         <Suspense fallback={<p role="status">正在加载记忆空间…</p>}>
           {props.renderMemorySpace?.(person,memoryTab)}
         </Suspense>
@@ -962,7 +968,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       <TokenUsageList records={tokenRows.slice(0,RECENT_TOKEN_LIMIT)}/>
     </section>}
     </div>}
-    {view === 'chat' && selection?.scope!==scope && voiceScope!==scope && <div className="qj-composer assistant-theme-scope" style={activeChatStyle}><div className="qj-compose-box">
+    {view === 'chat' && selection?.scope!==scope && voiceScope!==scope && <div className="qj-composer assistant-theme-scope" style={activeChatStyle}><PaperFooterPrint slot="chat"/><div className="qj-compose-box">
       <ExpandableTextarea key={scope} textareaRef={composeRef} className="qj-compose-input" value={draft} onChange={e=>props.onDraftChange?.(e.target.value)} {...ime.fieldEvents} onKeyDown={e=>{if(ime.enterSends(e)){e.preventDefault();void submit()}}} placeholder="输入消息…" rows={1} aria-label="输入消息"/>
       <div className="qj-compose-actions">
         {props.renderModelPicker&&<button type="button" className="qj-compose-model" aria-label="选择模型" onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false);setModelOpen(true)}}><IconGrid size={15}/><span>{props.modelLabel||'选择模型'}</span></button>}

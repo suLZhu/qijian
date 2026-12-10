@@ -86,7 +86,7 @@ const BackupCenter = lazy(() => import('./BackupCenter').then(module => ({ defau
 import { WebBrowser, type WebPage } from './WebBrowser'
 import { GUIDE_BRIEF, GUIDE_MARKDOWN } from './guide.mjs'
 import { applyWebUpdate, compareVersions, currentBundle, liveUpdateSupported, notifyAppReady, resetToBuiltin } from './liveUpdate.mjs'
-import { PAGE_HEADER_ART_KEYS,themeWindowArt,packCssVars, applyPackVars, applyAssistantPackFont, getActivePackId, loadThemePacks, normalizeThemePack, setActivePack as setStoredActivePack, upsertThemePack, type ThemePack } from './themePack.mjs'
+import { PAGE_HEADER_ART_KEYS, PAGE_FOOTER_ART_KEYS,themeWindowArt,packCssVars, applyPackVars, applyAssistantPackFont, getActivePackId, loadThemePacks, normalizeThemePack, setActivePack as setStoredActivePack, upsertThemePack, type ThemePack } from './themePack.mjs'
 type WorkspaceConfig = {
   person: string
   root: string
@@ -3404,7 +3404,7 @@ export default function App() {
   // An explicitly selected assistant pack must not inherit the global pack's illustrations.
   if(assistantPack){
     assistantVars['--page-header-height']??='0px'
-    for(const key of PAGE_HEADER_ART_KEYS)assistantVars['--'+key]??='initial'
+    for(const key of [...PAGE_HEADER_ART_KEYS,...PAGE_FOOTER_ART_KEYS])assistantVars['--'+key]??='initial'
   }
   if(assistantPack&&assistantVars['--bg-image-page']&&!assistantVars['--paper-chat'])assistantVars['--paper-chat']=assistantVars['--bg-image-page']
   const chatAggregate=selectedAggregate(routeState,person)

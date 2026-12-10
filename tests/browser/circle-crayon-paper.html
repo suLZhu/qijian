@@ -26,6 +26,12 @@ try{
    return css.backgroundImage.startsWith('url(')&&area.height>=30&&css.pointerEvents==='none'&&el.parentElement.tagName==='HEADER'
      &&area.top>=parent.top-1&&area.bottom<=parent.bottom+1?el:null
  }
+ const footer=slot=>{
+   const el=q('[data-footer-print="'+slot+'"]')
+   if(!el)return null
+   const css=getComputedStyle(el)
+   return css.backgroundImage.startsWith('url(')&&css.position==='absolute'&&css.pointerEvents==='none'?el:null
+ }
  const open=async name=>{
    q('.qj-shade-trigger').click()
    const button=await until(()=>q('.qj-shade-actions [aria-label="'+name+'"]'),'缺少快捷入口 '+name)
@@ -34,14 +40,17 @@ try{
  const back=async()=>{(await until(()=>q('header [aria-label="返回"]'),'缺少返回按钮')).click()}
  const home=await until(()=>printed('home'),'主页未显示大图')
  const homeArt=getComputedStyle(home).backgroundImage
+ const homeFoot=await until(()=>footer('home'),'主页缺少页尾画')
+ check(getComputedStyle(homeFoot).backgroundImage!==homeArt,'主页首尾用了同一张画')
  await open('小手机')
  const phone=await until(()=>printed('phone'),'小手机未显示大图')
- check(getComputedStyle(phone).backgroundImage!==homeArt,'小手机与主页重复用了同一张画')
+ check(getComputedStyle(phone).backgroundImage!==homeArt&&footer('phone'),'小手机页首或页尾缺画')
  await back()
  await open('设置')
  await until(()=>printed('settings'),'设置目录未显示大图')
  q('[data-settings-entry="聊天与消息"]').click()
- await until(()=>printed('chat-display')||printed('chat-settings'),'设置子页未显示对应大图')
+ const detail=await until(()=>printed('chat-display')||printed('chat-settings'),'设置子页未显示对应大图')
+ check(!!footer(detail.dataset.pagePrint)&&!detail.parentElement.querySelector('.qj-top-title'),'设置二级页缺画或加回了标题')
  await back()
  await back()
  const circle=await until(()=>q('[data-destination=circle]'),'缺少第二屏入口')
@@ -51,10 +60,11 @@ try{
  check(Math.abs(tile.width-tile.height)<2&&grid.bottom>=tile.bottom-8&&grid.height>tile.height*.7,'日期没有撑开到标注的方形范围')
  const head=await until(()=>printed('circle'),'第二屏顶栏没有大图或装饰截获按钮')
  check(head.getBoundingClientRect().bottom<=tile.top,'第二屏大图挡住日历')
- const foot=q('.qj-circle-paper-foot')
- check(getComputedStyle(foot).backgroundImage.startsWith('url(')&&foot.getBoundingClientRect().top>tile.bottom,'第二屏底部缺少风筝或遮住日历')
+ const foot=await until(()=>footer('circle'),'第二屏底部缺少风筝')
+ check(foot.getBoundingClientRect().top>tile.bottom,'第二屏底部遮住日历')
  q('.qj-circle-moments').click()
- await until(()=>printed('moments'),'朋友圈未显示大图')
+ await until(()=>printed('moments')&&footer('moments'),'朋友圈页首或页尾缺少插画')
+ check(q('.qj-moments-top strong').textContent==='朋友圈','原有标题被去掉')
  q('.qj-moments-top button').click()
  q('.qj-circle-group').click()
  const lone=await until(()=>q('.qj-circle-message p[data-circle-bare]'),'单表情没有识别为无框消息')
@@ -66,7 +76,7 @@ try{
  }
  check(plain.every(n=>getComputedStyle(n).outlineStyle==='dashed')&&getComputedStyle(lone).outlineStyle==='none','普通文本未恢复蜡笔缝线或表情误画线')
  check(getComputedStyle(q('.qj-circle-compose .qj-composer'),'::before').content==='none','群聊输入框上方还有静态飞机色条')
- const group=await until(()=>printed('circle-chat'),'群聊顶栏未补大图')
+ const group=await until(()=>printed('circle-chat')&&footer('circle-chat')&&printed('circle-chat'),'群聊页首或页尾缺少插画')
  document.documentElement.dataset.keyboard='open'
  check(getComputedStyle(group).visibility==='hidden','群聊键盘出现后插画未隐藏')
  delete document.documentElement.dataset.keyboard

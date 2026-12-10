@@ -17,7 +17,7 @@ import {pushBackHandler} from './backStack.mjs'
 import {circleMentionAt,circleMentions,circleReplyPrefs,circleReplyTargets} from './circleReplyModes.mjs'
 import {circleReplyHint} from './circleReply.mjs'
 import {PaperPanel} from './WindowHome'
-import {PaperHeaderPrint} from './PaperHeaderPrint'
+import {PaperFooterPrint,PaperHeaderPrint} from './PaperHeaderPrint'
 import {confirmDialog} from './uiDialog'
 import {assetUrl} from './apiBase.mjs'
 import {circleDay,circleMonth,circleMonthDays} from './circleDates.mjs'
@@ -116,6 +116,7 @@ function MomentsPanel({onBack,toolbar,children}:{onBack:()=>void;toolbar:ReactNo
         <strong>朋友圈</strong>{toolbar}
         <PaperHeaderPrint slot="moments"/>
       </header>
+      <PaperFooterPrint slot="moments"/>
       <div className="qj-moments-scroll">{children}</div>
     </section>
   </div>,document.body)
@@ -530,6 +531,7 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
       </div>}
       {tray==='voice'&&transcribe?<ComposerVoiceRecorder onClose={()=>dismissTray()} onTranscribe={transcribe}
         onUse={text=>insertDraft((groupDraft?'\n':'')+text)}/>:<form className="qj-composer" onSubmit={event=>{event.preventDefault();void sendGroup()}}>
+        <PaperFooterPrint slot="circle-chat"/>
         <div className="qj-compose-box">
           <ExpandableTextarea textareaRef={field} className="qj-compose-input" value={groupDraft} rows={3} maxLength={4000}
             placeholder="输入消息…" aria-label="群聊消息" aria-autocomplete="list"
@@ -637,7 +639,6 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
     {error&&<p role="alert">{error}</p>}
     </MomentsPanel>}
     <button type="button" className="qj-action qj-circle-game" onClick={()=>setPanel('games')}><IconGamepad size={17}/>小游戏与自主足迹</button>
-    <div className="qj-circle-paper-foot" aria-hidden="true"/>
     {panel==='post'&&<PaperPanel title="发动态" onClose={exitPost}>
       <form className="qj-circle-form" onSubmit={event=>{event.preventDefault();publish()}}>
         <ExpandableTextarea fieldLabel="动态内容" rows={4} maxLength={1000} value={text} onChange={event=>setText(event.target.value)} placeholder="写下这一刻…" />

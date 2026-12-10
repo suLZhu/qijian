@@ -565,11 +565,25 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 }
 html:is([data-keyboard="open"],[data-keyboard-native="open"])
   .qj-paper-header-print:is([data-page-print="chat"],[data-page-print="circle-chat"]){visibility:hidden}
-.qj-circle-paper-foot{
-  flex:none;align-self:stretch;margin-block-start:auto;
-  aspect-ratio:786/240;max-block-size:min(25vw,var(--page-header-height,0px));
-  pointer-events:none;background:var(--page-footer-art-circle,none) center/contain no-repeat;
+/* Page-tail ink follows its own theme slot. Absolute and non-interactive,
+   including on pages whose existing lower edge is the chat composer. */
+.qj-composer,.phone-theme-scope,.qj-moments-page{position:relative;isolation:isolate}
+.qj-paper-footer-print{
+  position:absolute;z-index:-1;pointer-events:none;inset-inline:0;
+  inset-block-end:calc(var(--app-safe-bottom,0px) + var(--space-1));
+  block-size:clamp(42px,19vw,88px);
+  background:var(--page-foot-print,none) center bottom/contain no-repeat;
+  opacity:.56;
 }
+.qj-preview[data-main-nav]>.qj-paper-footer-print{inset-block-end:var(--qj-nav-clearance)}
+.qj-preview[data-theme-paper=circle]>.qj-paper-footer-print{block-size:min(27vw,130px);opacity:1}
+.phone-theme-scope>.qj-paper-footer-print{inset-block-end:calc(var(--app-safe-bottom,0px) + var(--space-3));opacity:.43}
+.phone-desktop-theme-scope>.qj-paper-footer-print{inset-block-end:calc(var(--app-safe-bottom,0px) + var(--ui-row-height) + var(--space-3))}
+.qj-composer>.qj-paper-footer-print{
+  inline-size:min(36%,12rem);inset-inline:auto var(--qj-pad-right);
+  block-size:var(--ui-control-height);inset-block-end:calc(var(--app-safe-bottom,0px) + var(--space-1));opacity:.22;
+}
+html:is([data-keyboard="open"],[data-keyboard-native="open"]) .qj-composer>.qj-paper-footer-print{visibility:hidden}
 .qj-preview[data-scrapbook] .qj-chat-title-line{
   align-items:baseline;flex-wrap:wrap;column-gap:var(--space-1);row-gap:0;
 }
@@ -583,24 +597,14 @@ html:is([data-keyboard="open"],[data-keyboard-native="open"])
   background:var(--qj-send-bg,transparent);box-shadow:none;border:0;
 }
 
-/* The second screen is the one explicit large illustration: use the
-   same header as its painting, with the back control in the upper corner. */
+/* The second-screen drawing lives in the original toolbar, too. */
 .qj-preview[data-scrapbook][data-theme-paper=circle]>.qj-topbar{
-  --qj-header-row:max(calc(var(--ui-row-height) + var(--space-1)),min(var(--page-header-height,0px),30vw));
   background:transparent;
   border-block-end:var(--border-width) var(--settings-rule-style,var(--border-style)) var(--divider-color);
 }
-.qj-preview[data-scrapbook][data-theme-paper=circle]>.qj-topbar>.qj-icon{
-  align-self:flex-start;margin-block-start:var(--space-1);
-}
 .qj-paper-header-print[data-page-print="circle"]{
-  inset-inline:0;inline-size:100%;background-position:center;background-size:100% auto;
-}
-@media(max-height:500px){
-  .qj-preview[data-scrapbook][data-theme-paper=circle]>.qj-topbar{
-    --qj-header-row:max(var(--ui-row-height),min(var(--page-header-height,0px),20dvh));
-  }
+  inset-inline:0;inline-size:100%;background-position:center;background-size:100% 100%;
 }
 @media (forced-colors:active),(prefers-contrast:more){
-  .qj-paper-header-print,.qj-circle-paper-foot{display:none}
+  .qj-paper-header-print,.qj-paper-footer-print{display:none}
 }
