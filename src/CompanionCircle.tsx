@@ -115,6 +115,7 @@ function MomentsPanel({onBack,toolbar,children}:{onBack:()=>void;toolbar:ReactNo
         <button type="button" className="qj-icon qj-paper-close" aria-label="返回" onClick={onBack}><IconBack size={18}/></button>
         <strong>朋友圈</strong>{toolbar}
       </header>
+      <PaperHeaderPrint slot="moments"/>
       <div className="qj-moments-scroll">{children}</div>
     </section>
   </div>,document.body)
@@ -439,7 +440,6 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
   }
   if(chatOpen)return <section className="qj-circle-chat" aria-label="聊天室">
     <header className="qj-topbar qj-circle-chat-top">
-      <PaperHeaderPrint slot="circle-chat"/>
       <button type="button" className="qj-icon" data-circle-tray-button aria-label="返回" onClick={onBack}><IconBack size={18}/></button>
       <div className="qj-circle-roster" aria-label="聊天室成员">{[me,...members].map(member=><span key={member.id}>
         <Face member={member}/><span className="qj-circle-person-name" title={member.name}>{member.name}</span>
@@ -461,6 +461,7 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
         </button>)}
       </section>}
     </header>
+    <PaperHeaderPrint slot="circle-chat"/>
     <div className="qj-circle-messages" ref={log} role="log" aria-label="群聊消息" {...scrolling.events}>
       <div className="qj-circle-entries" ref={entries}>
         {!messages.length&&<p className="qj-circle-chat-empty">打个招呼吧。</p>}
@@ -588,6 +589,7 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
     {error&&<p role="alert">{error}</p>}
     </MomentsPanel>}
     <button type="button" className="qj-action qj-circle-game" onClick={()=>setPanel('games')}><IconGamepad size={17}/>小游戏与自主足迹</button>
+    <div className="qj-circle-paper-foot" aria-hidden="true"/>
     {panel==='post'&&<PaperPanel title="发动态" onClose={exitPost}>
       <form className="qj-circle-form" onSubmit={event=>{event.preventDefault();publish()}}>
         <ExpandableTextarea fieldLabel="动态内容" rows={4} maxLength={1000} value={text} onChange={event=>setText(event.target.value)} placeholder="写下这一刻…" />

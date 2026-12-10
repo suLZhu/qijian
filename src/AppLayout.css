@@ -544,23 +544,27 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
   inline-size:min(40%,8rem);block-size:calc(var(--space-4) + var(--space-1));
   margin-inline-start:auto;object-fit:contain;object-position:right;
 }
-.qj-paper-header-print{display:none}
-.qj-preview[data-scrapbook] .qj-topbar{
-  position:relative;isolation:isolate;
+/* An optional illustrated margin on the page shell, separate from controls.
+   No mask/filter or positioned layer is painted over interactive content. */
+.qj-paper-header-print{
+  flex:none;inline-size:100%;block-size:min(var(--page-header-height,0px),25vw);
+  pointer-events:none;background:var(--page-print,none) center/100% auto no-repeat;
 }
-.qj-preview[data-scrapbook] .qj-paper-header-print{
-  position:absolute;inset-inline-end:var(--space-3);inset-block-end:1px;z-index:-1;
-  display:flex;align-items:center;gap:var(--space-1);color:var(--accent-color);
-  opacity:.23;pointer-events:none;
+.qj-paper-header-print[data-page-print="circle"]{
+  block-size:min(var(--page-header-height,0px),30vw);
 }
-.qj-preview[data-scrapbook] .qj-paper-header-print .ui-icon-image:first-child{transform:rotate(-14deg) translateY(4px)}
-.qj-preview[data-scrapbook] .qj-paper-header-print .ui-icon-image:last-child{transform:rotate(13deg) translateY(-5px)}
-.qj-preview[data-scrapbook][data-theme-paper=circle] .qj-paper-header-print{
-  inset-block-end:calc((var(--qj-header-row) - 21px) / 2);
-  inset-inline-end:calc(50% - 30px);gap:var(--space-2);opacity:.71;
+.qj-paper-header-print:is([data-page-print="chat"],[data-page-print="circle-chat"],[data-page-print="moments"]){
+  block-size:min(var(--page-header-height,0px),17vw,72px);background-size:auto 100%;
 }
-.qj-preview[data-scrapbook][data-settings-surface=detail] .qj-paper-header-print{
-  inset-inline-end:auto;inset-inline-start:max(46%,var(--ui-control-height));opacity:.42;
+html:is([data-keyboard="open"],[data-keyboard-native="open"])
+  .qj-paper-header-print:is([data-page-print="chat"],[data-page-print="circle-chat"]){display:none}
+@media(max-height:500px){
+  .qj-paper-header-print{max-block-size:10dvh}
+}
+.qj-circle-paper-foot{
+  flex:none;align-self:stretch;margin-block-start:auto;
+  aspect-ratio:786/240;max-block-size:min(25vw,var(--page-header-height,0px));
+  pointer-events:none;background:var(--page-footer-art-circle,none) center/contain no-repeat;
 }
 .qj-preview[data-scrapbook] .qj-chat-title-line{
   align-items:baseline;flex-wrap:wrap;column-gap:var(--space-1);row-gap:0;
@@ -573,4 +577,15 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 }
 .qj-preview[data-scrapbook] .qj-send:is([aria-label="发送"],[aria-label="发送群聊消息"]){
   background:var(--qj-send-bg,transparent);box-shadow:none;border:0;
+}
+
+/* On the second screen the back button and the drawing share one sheet. */
+.qj-preview[data-scrapbook][data-theme-paper=circle]>.qj-topbar{
+  background:transparent;border-block-end:0;
+}
+.qj-preview[data-scrapbook][data-theme-paper=circle]>.qj-paper-header-print{
+  border-block-end:var(--border-width) var(--settings-rule-style,var(--border-style)) var(--divider-color);
+}
+@media (forced-colors:active),(prefers-contrast:more){
+  .qj-paper-header-print,.qj-circle-paper-foot{display:none}
 }

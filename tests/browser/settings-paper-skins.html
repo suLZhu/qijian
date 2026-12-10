@@ -27,7 +27,7 @@ try{
  await openSettings()
  check(!q('.qj-bottom'),'设置首页仍显示分页点')
  const banner=await until(()=>q('.qj-settings-banner'),'设置没有固定横幅')
- check(clear(banner)&&read(banner).backgroundImage!=='none','设置横幅没有用透明主题画')
+ check(clear(banner)&&(crayon?read(q('[data-page-print=settings]')).backgroundImage:read(banner).backgroundImage)!=='none','设置横幅没有用透明主题画')
  check(read(banner).borderBottomStyle===(crayon?'dashed':'solid'),'分隔线没有跟随主题')
  check(clear('.qj-row-group')&&clear('.qj-row'),'设置一级列表出现叠底')
  await entry('聊天与消息');await tab('信息注入')

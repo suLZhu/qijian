@@ -28,7 +28,7 @@ export const ACTIVE_PACK_KEY = 'ai-home.themePackActive'
 // pushing actions out of a narrow viewport. These are shared across all depths.
 const densityRanges={
   'ui-control-height':[30,60], 'ui-row-height':[34,76], 'ui-section-gap':[0,24], 'ui-content-gutter':[4,28],
-  'utility-icon-size':[12,24], 'space-1':[2,8], 'space-2':[4,16], 'space-3':[6,20],
+  'utility-icon-size':[12,24], 'page-header-height':[0,144], 'space-1':[2,8], 'space-2':[4,16], 'space-3':[6,20],
   'space-4':[8,24], 'space-5':[10,28], 'space-6':[12,36],
   'pill-height':[26,64], 'action-height':[30,64], 'range-track-size':[3,24], 'range-thumb-size':[8,32],
 }
@@ -50,7 +50,9 @@ export const SETTINGS_THEME_TAB_PAPER_SLOTS={
   '备份与恢复':'backup','问题诊断':'diagnostics','工具看板':'tool-board','使用说明':'manual','关于栖间':'about',
   '订阅账号':'subscriptions','聚合线路':'aggregates',
 }
-const artTokens=['bg-image-page','relief-image',...[...THEME_PAPER_SLOTS,...Object.values(SETTINGS_THEME_PAPER_SLOTS),...Object.values(SETTINGS_THEME_TAB_PAPER_SLOTS)].map(slot=>'paper-'+slot),'home-record-image','home-flowers-image','home-quick-art','home-wordmark-art','home-corner-head','home-corner-foot','home-torn-main','home-torn-secondary','settings-banner-art','select-paper-art','chat-paper-trim',...stampMotifs.map(motif=>'home-stamp-art-'+motif)]
+const pageArtSlots=[...THEME_PAPER_SLOTS,...Object.values(SETTINGS_THEME_PAPER_SLOTS),...Object.values(SETTINGS_THEME_TAB_PAPER_SLOTS)]
+export const PAGE_HEADER_ART_KEYS=['page-header-art',...pageArtSlots.map(slot=>'page-header-art-'+slot)]
+const artTokens=['bg-image-page','relief-image',...pageArtSlots.map(slot=>'paper-'+slot),...PAGE_HEADER_ART_KEYS,'page-footer-art-circle','home-record-image','home-flowers-image','home-quick-art','home-wordmark-art','home-corner-head','home-corner-foot','home-torn-main','home-torn-secondary','settings-banner-art','select-paper-art','chat-paper-trim',...stampMotifs.map(motif=>'home-stamp-art-'+motif)]
 export const DESIGN_TOKEN_KEYS = ['bg-page','bg-surface','bg-subtle','bg-image-page','relief-image','relief-opacity','relief-native','utility-icon-size','border-color','border-width','border-style','divider-color','text-primary','text-secondary','accent-color','accent-text','radius-card','radius-control','radius-sheet','shadow-card','scrim',...homeColorTokens,...artTokens.filter(key=>key!=='bg-image-page'&&key!=='relief-image'),'home-layout','home-binding-ink','home-window-stitch','home-window-stitch-color','bubble-stitch','bubble-stitch-layout','bubble-stitch-me','bubble-stitch-ai','home-card-bg','home-pocket-bg','home-pocket-shadow','home-info-bg','settings-row-bg','settings-group-bg','settings-content-bg','settings-field-bg','settings-rule-style','settings-rule-color','home-pocket-seam','home-pane-seam','home-info-seam','home-state-seam','chat-paper-ground','chat-topbar-bg','chat-topbar-divider','chat-composer-bg','chat-composer-chrome','chat-composer-seam','chat-compose-model-bg','circle-game-bg',...Object.keys(densityRanges),...COMPONENT_TOKEN_KEYS]
 const designAliases = {'bg-page':'pageBg','bg-surface':'surface','bg-subtle':'field','border-color':'line','text-primary':'ink','text-secondary':'muted','accent-color':'accent','accent-text':'accentContrast'}
 function validDesignToken(key,value){

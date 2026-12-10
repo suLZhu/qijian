@@ -86,7 +86,12 @@ export async function inspectThemeCoverage(bytes) {
   const settingsArt=[...Object.values(SETTINGS_THEME_PAPER_SLOTS),...Object.values(SETTINGS_THEME_TAB_PAPER_SLOTS)]
   const settingsCovered=settingsArt.filter(isSlot=>!!css['--paper-'+isSlot]).length
   add('settings-art','设置分区底图',settingsCovered===settingsArt.length?'covered':'fallback',`${settingsCovered}/${settingsArt.length} 个设置分区／子页独立底图，其余沿用主题位置底图。`)
-  const settingsFinish=['settings-banner-art','select-paper-art'].filter(key=>!isArt(key))
+  const headerSlots=[...THEME_PAPER_SLOTS.filter(slot=>slot!=='dialog'),...settingsArt]
+  const hasHeader=parseFloat(css['--page-header-height']||'0')>0
+  const headerCount=hasHeader?headerSlots.filter(slot=>isArt('page-header-art-'+slot)).length:0
+  add('page-header-art','全站页眉插画',headerCount===headerSlots.length?'covered':'fallback',
+    hasHeader?`${headerCount}/${headerSlots.length} 个页面或设置子页提供独立页眉。`:'未启用独立页眉插画。')
+  const settingsFinish=(hasHeader&&isArt('page-header-art-settings')?['select-paper-art']:['settings-banner-art','select-paper-art']).filter(key=>!isArt(key))
   add('settings-finish','设置横幅与下拉纸纹',settingsFinish.length?'fallback':'covered',
     settingsFinish.length?'沿用默认横幅或弹层纸纹：'+settingsFinish.join('、'):'专用横幅与下拉纸纹均已提供。')
   const stitch=css['--bubble-stitch']

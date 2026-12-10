@@ -683,6 +683,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const tabArt=SETTINGS_THEME_TAB_PAPER_SLOTS[props.vendorPageTitle&&section==='供应商与订阅'?props.vendorPageTitle:currentSettingsTab]
   const settingsPaper=settingsArt?(tabArt?`var(--paper-${tabArt},var(--paper-${settingsArt}))`:`var(--paper-${settingsArt})`):undefined
   const pageStyle=settingsDetail&&settingsPaper?{...props.appearanceStyle,'--settings-feature-paper':settingsPaper} as CSSProperties:props.appearanceStyle
+  const headerArtSlot=view==='theme'?'appearance-global':settingsDetail?(tabArt||settingsArt||paperSlot):paperSlot
   const scrapbook=(props.homeLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--home-layout'])==='scrapbook'
   // The Crayon pinwheel belongs to the shell, not any one page. Call and
   // capture overlays keep their existing exclusive controls.
@@ -718,9 +719,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         else setPhoneNotice('暂时无法发到对话，请重试。')
       }}><IconShare size={15}/>发到对话</button>}
       {view==='settings'&&section==='供应商与订阅'&&<div id="vendor-detail-top-actions" className="qj-vendor-top-actions"/>}
-      {scrapbook&&view!=='home'&&(view!=='settings'||settingsDetail)&&<PaperHeaderPrint slot={paperSlot}/>}
       {view==='chat'&&errorNotice&&<p className="qj-chat-error" role="alert">{errorNotice}</p>}
     </header>}
+    {view!=='circle-chat'&&<PaperHeaderPrint slot={headerArtSlot}
+      appearance={assistantIconScope?(view==='chat'?activeChatStyle:phoneThemeStyle):undefined}/>}
     <div className="theme-decoration-top" aria-hidden="true"/>
     <main aria-label={settingsDetail?title:view==='circle'?'第二屏':undefined} className={'qj-main'+(view==='chat'?' qj-chat-scroll assistant-theme-scope':'')+(rootSwipe?' qj-root-swipe':'')} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} {...scrolling.events}>
       {(view==='circle'||view==='circle-chat')&&<CompanionCircle key={JSON.stringify(data.assistants.slice(0,2).map(a=>a.id).sort())}

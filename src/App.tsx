@@ -86,7 +86,7 @@ const BackupCenter = lazy(() => import('./BackupCenter').then(module => ({ defau
 import { WebBrowser, type WebPage } from './WebBrowser'
 import { GUIDE_BRIEF, GUIDE_MARKDOWN } from './guide.mjs'
 import { applyWebUpdate, compareVersions, currentBundle, liveUpdateSupported, notifyAppReady, resetToBuiltin } from './liveUpdate.mjs'
-import { themeWindowArt,packCssVars, applyPackVars, applyAssistantPackFont, getActivePackId, loadThemePacks, normalizeThemePack, setActivePack as setStoredActivePack, upsertThemePack, type ThemePack } from './themePack.mjs'
+import { PAGE_HEADER_ART_KEYS,themeWindowArt,packCssVars, applyPackVars, applyAssistantPackFont, getActivePackId, loadThemePacks, normalizeThemePack, setActivePack as setStoredActivePack, upsertThemePack, type ThemePack } from './themePack.mjs'
 type WorkspaceConfig = {
   person: string
   root: string
@@ -3355,6 +3355,11 @@ export default function App() {
   const bgUrl=bgId==='custom1'?customAssets.bg1:bgId==='custom2'?customAssets.bg2:''
   const bubbleUrl=bubbleId==='image'?customAssets.bubble:''
   const assistantVars=packCssVars(assistantPack||null)
+  // An explicitly selected assistant pack must not inherit the global pack's illustrations.
+  if(assistantPack){
+    assistantVars['--page-header-height']??='0px'
+    for(const key of PAGE_HEADER_ART_KEYS)assistantVars['--'+key]??='initial'
+  }
   if(assistantPack&&assistantVars['--bg-image-page']&&!assistantVars['--paper-chat'])assistantVars['--paper-chat']=assistantVars['--bg-image-page']
   const chatAggregate=selectedAggregate(routeState,person)
   const vendorPageTitle=modelSettingsSection==='vendor:aggregate'?'聚合线路':modelSettingsSection==='vendor:subscription'?'订阅账号':

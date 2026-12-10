@@ -16,6 +16,7 @@ export const PACK_FORMAT: string
 export const PACK_VERSION: number
 export const PACKS_KEY: string
 export const ACTIVE_PACK_KEY: string
+export const PAGE_HEADER_ART_KEYS: string[]
 export const PACK_TOKEN_KEYS: string[]
 export const PACK_BUBBLE_STYLES: string[]
 

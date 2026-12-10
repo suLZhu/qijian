@@ -91,7 +91,7 @@ try{
  if(zipParam){
    check(after.content==='none','内置蜡笔仍有悬空的气泡缝线')
    check(getComputedStyle(q('.qj-preview-chat .qj-composer'),'::before').content==='none','私聊输入框上方还有静态飞机色条')
-   check(getComputedStyle(q('.qj-chat-topbar .qj-paper-header-print')).display==='flex','私聊顶栏未补图案')
+   check(getComputedStyle(q('[data-page-print=chat]')).backgroundImage.startsWith('url(')&&q('[data-page-print=chat]').getBoundingClientRect().height>32,'私聊顶栏未补大图')
  }
  else check(after.content==='""'&&after.backgroundImage.includes('163, 75, 62'),'自定义缝线未绘制')
  check(getComputedStyle(bubble).backgroundColor==='rgba(0, 0, 0, 0)','透明底未生效')
