@@ -5,6 +5,7 @@ import { pushBackHandler } from './backStack.mjs'
 import { ASSISTANT_IDS, toAssistantId } from './assistantIdentity'
 import { SoftSelect } from './SoftSelect'
 import { confirmDialog, alertDialog } from './uiDialog'
+import { extractDocumentText, MAX_DOCUMENT_BYTES, MAX_DOCUMENT_TEXT_CHARS } from './documentText'
 import { IconArrowDown, IconArrowUp, IconClose, IconPlus, IconSearch } from './icons'
 
 // 数字输入：允许先把内容删空再输入新数字（输入框里保留空字符串，失焦才落回 0）。
@@ -39,6 +40,13 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  const [editing,setEditing]=useState<string|null>(null), [showForm,setShowForm]=useState(false), [title,setTitle]=useState(''), [keywords,setKeywords]=useState(''), [content,setContent]=useState(''), [triggerMode,setTriggerMode]=useState<'always'|'keywords'|null>(null), [enabled,setEnabled]=useState(true), [query,setQuery]=useState('')
  const [boundCharacters,setBoundCharacters]=useState<Person[]>([fallbackPerson]),[useRegex,setUseRegex]=useState(false),[caseSensitive,setCaseSensitive]=useState(false),[target,setTarget]=useState<WorldEntry['target']>('system'),[position,setPosition]=useState<WorldEntry['position']>('tail'),[depth,setDepth]=useState(4),[priority,setPriority]=useState(0)
  const fileRef=useRef<HTMLInputElement>(null)
+ const importRequest=useRef<AbortController|null>(null)
+ const [importing,setImporting]=useState(false)
+ const [documentDraft,setDocumentDraft]=useState(false)
+ useLayoutEffect(()=>()=>{
+   importRequest.current?.abort()
+   importRequest.current=null
+ },[])
  const entriesRef=useRef(entries)
  useLayoutEffect(()=>{entriesRef.current=entries},[entries])
  const [searchOpen,setSearchOpen]=useState(false)
@@ -51,13 +59,60 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  useLayoutEffect(()=>searchOpen&&!showForm?pushBackHandler(()=>{closeSearch();return true}):undefined,[searchOpen,showForm])
  const openNew=()=>{clear();setBoundCharacters([currentPerson]);setShowForm(true)}
  const closeForm=()=>{clear()}
- const clear=()=>{setShowForm(false);setEditing(null);setTitle('');setKeywords('');setContent('');setTriggerMode(null);setEnabled(true);setBoundCharacters([fallbackPerson]);setUseRegex(false);setCaseSensitive(false);setTarget('system');setPosition('tail');setDepth(4);setPriority(0)}
+ const clear=()=>{setDocumentDraft(false);setShowForm(false);setEditing(null);setTitle('');setKeywords('');setContent('');setTriggerMode(null);setEnabled(true);setBoundCharacters([fallbackPerson]);setUseRegex(false);setCaseSensitive(false);setTarget('system');setPosition('tail');setDepth(4);setPriority(0)}
  useEffect(()=>showForm?pushBackHandler(()=>{clear();return true}):undefined,[showForm])
  const hasKeywords=keywords.split(/[,，、\n]/).some(word=>word.trim())
  const canSave=Boolean(title.trim()&&content.trim()&&(triggerMode==='always'||(triggerMode==='keywords'&&hasKeywords)))
  const save=()=>{if(!canSave)return;const entryId=editing||crypto.randomUUID();const previous=editing?entries.find(e=>e.id===editing):undefined;const entry:WorldEntry={...(previous?normalize(previous,fallbackPerson,people):defaults(entryId)),id:entryId,title:title.trim(),keywords:keywords.trim(),content:content.trim(),always:triggerMode==='always',enabled,boundCharacters,useRegex,caseSensitive,target,position,depth,priority};onChange(editing?entries.map(e=>e.id===editing?entry:e):[entry,...entries]);clear()}
  const edit=(e:WorldEntry)=>{setShowForm(true);const x=normalize(e,fallbackPerson,people);setEditing(e.id);setTitle(x.title);setKeywords(x.keywords);setContent(x.content);setTriggerMode(x.always?'always':'keywords');setEnabled(x.enabled);setBoundCharacters(x.boundCharacters);setUseRegex(x.useRegex);setCaseSensitive(x.caseSensitive);setTarget(x.target);setPosition(x.position);setDepth(x.depth);setPriority(x.priority)}
- const importFile=async(event:ChangeEvent<HTMLInputElement>)=>{const file=event.target.files?.[0];if(!file)return;try{const parsed=JSON.parse(await file.text());const list=Array.isArray(parsed)?parsed:Array.isArray(parsed.entries)?parsed.entries:Array.isArray(parsed.data)?parsed.data:parsed?.entries&&typeof parsed.entries==='object'?Object.values(parsed.entries):null;if(!list)throw new Error('找不到条目数组。请使用本应用导出的 JSON 或包含 entries 数组的世界书 JSON。');const imported=list.map((x:any)=>normalize(x,boundCharacters[0]||fallbackPerson,people)).filter((x:WorldEntry)=>x.title&&x.content).map((x:WorldEntry)=>({...x,id:crypto.randomUUID()}));if(!imported.length)throw new Error('文件里没有可导入的有效条目。');onChange([...imported,...entries]);void alertDialog('已导入 '+imported.length+' 条世界书条目。', '导入完成')}catch(e){void alertDialog('导入失败：'+(e instanceof Error?e.message:'文件格式错误'), '导入失败')}finally{event.target.value=''}}
+ const importFile=async(event:ChangeEvent<HTMLInputElement>)=>{
+   const input=event.currentTarget
+   const file=input.files?.[0]
+   input.value=''
+   if(!file||importRequest.current)return
+   const request=new AbortController()
+   importRequest.current=request
+   setImporting(true)
+   try{
+     if(file.size>MAX_DOCUMENT_BYTES)throw new Error('文件不能超过 12 MB。')
+     if(/\.json$/i.test(file.name)){
+       const parsed=JSON.parse((await file.text()).replace(/^\uFEFF/,''))
+       const list=Array.isArray(parsed)?parsed:Array.isArray(parsed?.entries)?parsed.entries:Array.isArray(parsed?.data)?parsed.data:
+         parsed?.entries&&typeof parsed.entries==='object'?Object.values(parsed.entries):null
+       if(!list)throw new Error('找不到世界书条目。普通文档可使用 TXT、Markdown、Word 或 PDF。')
+       const imported=list.filter((x:any)=>x&&typeof x==='object').map((x:any)=>normalize(x,currentPerson,people))
+         .filter((x:WorldEntry)=>x.title.trim()&&x.content.trim()).map((x:WorldEntry)=>({...x,id:crypto.randomUUID()}))
+       if(!imported.length)throw new Error('文件里没有可导入的有效条目。')
+       if(request.signal.aborted)return
+       const names=imported.slice(0,3).map((x:WorldEntry)=>'「'+x.title.replace(/\s+/g,' ').slice(0,35)+'」').join('、')
+       if(!await confirmDialog({title:'导入世界书 JSON',message:'将新增 '+imported.length+' 条：'+names+
+         (imported.length>3?' 等':'')+'。保留文件里的触发方式、启停和绑定，不覆盖现有条目。',confirmLabel:'确认导入'},request.signal)||request.signal.aborted)return
+       const next=[...imported,...entriesRef.current]
+       entriesRef.current=next
+       onChange(next)
+       setQuery('');setSearchOpen(false)
+       return
+     }
+     if(!/\.(txt|md|markdown|docx|pdf)$/i.test(file.name))throw new Error('请选择 TXT、Markdown、Word（.docx）、PDF 或世界书 JSON。')
+     const extracted=await extractDocumentText(file)
+     if(request.signal.aborted)return
+     if(extracted.truncated)throw new Error('正文超过 '+ MAX_DOCUMENT_TEXT_CHARS.toLocaleString()+' 个字符，请拆成多个文件再导入。')
+     clear()
+     setTitle(file.name.replace(/\.[^.]+$/,'').trim()||'导入的文档')
+     setContent(extracted.text)
+     setBoundCharacters([currentPerson])
+     setShowForm(true)
+     setDocumentDraft(true)
+     setQuery('');setSearchOpen(false)
+   }catch(e){
+     if(!request.signal.aborted)void alertDialog('导入失败：'+(e instanceof Error?e.message:'文件格式错误'), '导入失败')
+   }finally{
+     if(importRequest.current===request){
+       importRequest.current=null
+       setImporting(false)
+     }
+   }
+ }
  const exportFile=()=>{const blob=new Blob([JSON.stringify({format:'ai-home-worldbook',version:1,entries},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='worldbook.json';a.click();URL.revokeObjectURL(url)}
  const searchText=query.trim().toLocaleLowerCase()
  const visible=entries.map(raw=>normalize(raw,fallbackPerson,people)).filter(e=>!searchText||
@@ -84,11 +139,12 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
        <button data-icon-action="" ref={searchToggle} type="button" title={searchOpen?'收起搜索':'搜索世界书'} aria-label={searchOpen?'收起世界书搜索':'搜索世界书'}
          aria-expanded={searchOpen} aria-controls={searchOpen?searchId:undefined}
          onClick={()=>searchOpen?closeSearch():setSearchOpen(true)}><IconSearch size={15}/></button>
-       <button data-icon-action="" type="button" className="worldbook-add-btn" title="添加世界书" aria-label="添加世界书" onClick={openNew}><IconPlus size={15}/></button>
-       <button data-icon-action="" type="button" title="导入 JSON" aria-label="导入 JSON" onClick={()=>fileRef.current?.click()}><IconArrowDown size={15}/></button>
+       <button data-icon-action="" type="button" className="worldbook-add-btn" title="添加世界书" aria-label="添加世界书" disabled={importing} onClick={openNew}><IconPlus size={15}/></button>
+       <button data-icon-action="" type="button" className="worldbook-import-btn" title="导入文档（TXT、Markdown、Word、PDF、JSON）" aria-label="导入文档" disabled={importing} onClick={()=>fileRef.current?.click()}><IconArrowDown size={15}/><span>导入</span></button>
        <button data-icon-action="" type="button" title="导出世界书" aria-label="导出世界书" onClick={exportFile}><IconArrowUp size={15}/></button>
-       <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={importFile}/>
+       <input ref={fileRef} type="file" accept=".txt,.md,.markdown,.docx,.pdf,.json,text/plain,application/json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden onChange={importFile}/>
    </div>
+   {importing&&<p className="worldbook-footnote" role="status">正在读取文档…</p>}
    {searchOpen&&<div className="worldbook-search-row" id={searchId}>
      <input ref={searchInput} type="search" className="worldbook-search-input" aria-label="搜索世界书条目"
        placeholder="搜索名称 / 关键词 / 正文…" value={query} onChange={e=>{
@@ -114,7 +170,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
            <span>{targetLabel}</span><span>{positionLabel}</span>
          </div>
          <div className="world-actions worldbook-card-actions">
-           <button type="button" aria-label={'编辑「'+e.title+'」'} onClick={()=>edit(e)}>编辑</button>
+           <button type="button" aria-label={'编辑「'+e.title+'」'} disabled={importing} onClick={()=>edit(e)}>编辑</button>
            <button type="button" aria-label={'复制「'+e.title+'」'} title="复制为停用条目" onClick={()=>{
              const current=entriesRef.current
              const original=current.find(entry=>entry.id===e.id)
@@ -133,11 +189,12 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  </div>
  <div className="worldbook-form-page" hidden={!showForm}>
    <div className="worldbook-form-head">
-     <button data-icon-action="" type="button" className="worldbook-back" aria-label="关闭表单" onClick={closeForm}><IconClose size={16}/></button><b>{editing?'编辑条目':'新增世界书'}</b>
+     <button data-icon-action="" type="button" className="worldbook-back" aria-label="关闭表单" onClick={closeForm}><IconClose size={16}/></button><b>{editing?'编辑条目':documentDraft?'预览导入内容':'新增世界书'}</b>
    </div>
    <section className="world-editor">
      <div className="world-editor-grid">
        <div className="world-editor-main">
+         {documentDraft&&<small role="status">已提取文字，可先编辑；选好触发方式再保存。{content.length>1800?' 长内容单次注入会截取，建议按主题拆成几条。':''}</small>}
          <label>条目名称<input value={title} onChange={event=>setTitle(event.target.value)} placeholder="条目名称"/></label>
          <div className="world-trigger-choices" role="group" aria-label="触发方式（必填）">
            <label>常驻<input type="checkbox" checked={triggerMode==='always'} onChange={event=>setTriggerMode(event.target.checked?'always':null)}/></label>
