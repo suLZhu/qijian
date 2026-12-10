@@ -56,6 +56,11 @@ try{
  q('.qj-long-text-done').click()
  ;(await until(()=>[...q('.qj-notebook').querySelectorAll('button')].find(b=>b.textContent==='保存便签'&&!b.disabled),'不可保存')).click()
  await until(()=>readChatNotes(localStorage)[0]?.text===note,'便签未落盘')
+ const previews=await until(()=>q('.qj-notebook-list li:nth-child(2)')&&[...document.querySelectorAll('.qj-notebook-preview')],'未显示两条便签')
+ const types=getComputedStyle(previews[0]), snippet=previews[0].querySelector('.qj-notebook-snippet span')
+ assert(types.fontSize===getComputedStyle(previews[0].closest('.qj-notebook')).getPropertyValue('--type-caption').trim() || parseFloat(types.fontSize)<=14,'列表字号不够紧凑')
+ assert(getComputedStyle(snippet).webkitLineClamp==='2','预览不再限制为两行')
+
  assert(!calls.length,'保存便签触发了模型')
  const send=()=>click('发送这条便签','.qj-notebook li:first-child')
  await send()
