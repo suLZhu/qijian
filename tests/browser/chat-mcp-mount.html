@@ -31,7 +31,7 @@ try{
    if(payload.method==='tools/call'){
     if(traceMode!=='tools'||service!=='one')throw Error('测试拒绝未预期的工具调用')
     await new Promise(resolve=>{finishMock=resolve})
-    return Response.json({jsonrpc:'2.0',id:payload.id,result:{content:[{type:'text',text:'fixture-secret-result'}]}})
+    return Response.json({jsonrpc:'2.0',id:payload.id,result:{content:[{type:'text',text:JSON.stringify({items:[],api_key:'fixture-secret-result'})}]}})
    }
    const result=payload.method==='initialize'?{protocolVersion:'2025-03-26'}:
       {tools:[{name:service+'_read_fixture',description:'合成测试工具',inputSchema:{type:'object'}}]}
@@ -122,6 +122,16 @@ try{
  const replyNode=await until(()=>[...document.querySelectorAll('.qj-ai-bubble')].find(node=>node.textContent.includes('这是用了工具后的回复。')),'未收到工具轮正文')
  check(replyNode.contains(trace)&&replyNode.querySelector('.qj-model-reasoning:not(.qj-message-tool-trace)'),'思考和工具未与正文同泡')
  check(trace.textContent.includes('已完成')&&!replyNode.textContent.includes('fixture-secret-result')&&!replyNode.textContent.includes('正在调用工具：'),'显示了原始数据或仍有报幕')
+ check(trace.textContent.includes('返回 0 条记录'),'工具跑完后没有显示实际结果')
+ const replyText=replyNode.lastElementChild.querySelector('p')||replyNode.lastElementChild
+ check(getComputedStyle(trace.querySelector('.qj-tool-trace-row')).fontSize===getComputedStyle(replyText).fontSize&&
+   getComputedStyle(trace.querySelector('.qj-tool-trace-row')).lineHeight===getComputedStyle(replyText).lineHeight,'工具行与正文的字号或行距不一致')
+ trace.querySelector('.qj-tool-trace-detail').click()
+ const detail=await until(()=>q('[role="alertdialog"],[role="dialog"]'),'点击后未打开工具详情')
+ check(detail.textContent.includes('调用参数')&&detail.textContent.includes('执行结果')&&detail.textContent.includes('items')&&!detail.textContent.includes('fixture-secret-result'),'工具详情缺少真实结果或显示了凭据')
+ ;([...detail.querySelectorAll('button')].find(button=>button.textContent.trim()==='关闭')).click()
+ await until(()=>!detail.isConnected,'工具详情无法关闭')
+
  const reply=saved().at(-1)
  const unrelated=reportToolCallStart({runId:reply.toolRunId,conversationId:active,messageId:reply.id,person:B,source:'mcp',toolName:'别的助手记录',arguments:null})
  reportToolCallEnd(unrelated,{status:'succeeded'})

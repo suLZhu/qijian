@@ -103,6 +103,7 @@ import { CONTEXT_LIMITS, planCompaction, conversationExcerpt, buildSummarySystem
 import { IconPlus, IconEye, IconEyeOff, IconClose, IconEdit, IconWarning, IconMail, IconCheck, IconBook, IconPlug } from './icons'
 const PersonAppearance = lazy(() => import('./PersonAppearance').then(module => ({ default: module.PersonAppearance })))
 import { reportToolCallStart, reportToolCallEnd, classifyToolError, previousReplyToolRun, type ToolCallSource } from './toolCalls'
+import {projectTraceResult} from './toolTracePresentation.mjs'
 import { authorizeChatTool } from './chatToolPolicy.mjs'
 import {mergeStreamUsageSnapshot, summarizeUsageRounds} from './streamTokenUsage.mjs'
 import { registerLocalAgentExecutor, reportLocalAgentUsage, recoverInterruptedLocalAgentRuns, type LocalAgentResult } from './localAgentRuns.mjs'
@@ -2975,8 +2976,9 @@ export default function App() {
               body:JSON.stringify({person:target,name:route!.name,arguments:args})})
           if(!response.ok)throw Error('工具请求失败')
           const data=await response.json()
-          reportToolCallEnd(callKey,{status:'succeeded'})
-          return name==='web_search'?data:data.result
+          const result=name==='web_search'?data:data.result
+          reportToolCallEnd(callKey,{status:'succeeded',resultSummary:projectTraceResult(result)})
+          return result
         }catch(error){
           reportToolCallEnd(callKey,{status:signal.aborted?'cancelled':timed.aborted?'timed_out':'failed'})
           throw error
