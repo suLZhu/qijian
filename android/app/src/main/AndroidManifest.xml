@@ -44,10 +44,6 @@
             android:windowSoftInputMode="adjustResize"
             android:exported="true">
 
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <!-- Navigation only. OAuth codes never pass through this scheme. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -56,6 +52,32 @@
                 <data android:scheme="qijian" android:host="subscription-return" />
             </intent-filter>
         </activity>
+        <!-- Only these launcher entries change. Deep links and explicit intents continue to target MainActivity. -->
+        <activity-alias
+            android:name=".LauncherDefault"
+            android:targetActivity=".MainActivity"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/title_activity_main">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherCrayon"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_crayon"
+            android:label="@string/title_activity_main">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
 
 
         <!-- 应用锁：只监听前台应用切换，命中锁定名单时拉起解锁页。 -->

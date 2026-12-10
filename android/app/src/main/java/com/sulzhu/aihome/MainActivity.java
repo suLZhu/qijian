@@ -99,6 +99,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ChatThumbnailPlugin.class);
         registerPlugin(PhoneCallPlugin.class);
         registerPlugin(AutonomousLockPlugin.class);
+        registerPlugin(ThemeLauncherPlugin.class);
         super.onCreate(savedInstanceState);
         setupEdgeToEdge();
         if (systemBridge != null) systemBridge.handleOpenIntent(getIntent());

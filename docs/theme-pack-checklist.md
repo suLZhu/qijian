@@ -25,3 +25,5 @@ npm run --silent theme:check -- '主题包.json' --json
 - `--bubble-stitch-layout: corners` 用 `--bubble-stitch-me` 与 `--bubble-stitch-ai` 画两处短缝线，气泡底色可分别配置透明。旧包的整圈缝线仍由 `--bubble-stitch` 控制。
 - 设置功能区及独立子页支持各自的 `--paper-*`。列表见 `SETTINGS_THEME_PAPER_SLOTS` 与 `SETTINGS_THEME_TAB_PAPER_SLOTS`；子页未配置时继承分区和原有的顶部／中部／底部插槽。
 - 浏览器验收包含 `scrapbook-theme`，检查 320px 三枚会话邮票、空归档和恢复、透明缝线以及切回旧双窗结构。
+
+Android 桌面只允许切换 APK 预装图标：「我的蜡笔本」走蜡笔窗图标，其余回原图。第三方 ZIP 内的图片不会改动系统桌面图标。桌面应用列表刷新由系统启动器负责；旧款固定快捷方式或启用了系统单色主题图标时，请在真机上另行验证。

@@ -18,3 +18,9 @@
 .theme-pack-error,.theme-pack-notice{margin:0;font-size:var(--type-caption)}
 .theme-pack-error{color:var(--danger)}
 .theme-pack-notice{color:var(--ok)}
+
+/* These are fixed preview swatches of the bundled pack, not UI colors. */
+.theme-pack-crayon-swatches>i:nth-child(1){background:#e7edf4}
+.theme-pack-crayon-swatches>i:nth-child(2){background:#f5e8d1}
+.theme-pack-crayon-swatches>i:nth-child(3){background:#224b80}
+.theme-pack-crayon-swatches>i:nth-child(4){background:#a84c3d}

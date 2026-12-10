@@ -54,6 +54,8 @@ import AppLayout from './AppLayout'
 const ThemeSettings = lazy(() => import('./ThemeSettings').then(module => ({ default: module.ThemeSettings })))
 import './ThemePage.css'
 import {syncNativeAppTheme} from './nativeAppTheme'
+import {CRAYON_THEME_ID,loadBuiltInCrayon} from './builtinCrayon'
+import {syncThemeLauncherIcon} from './themeLauncher.mjs'
 import { DEFAULT_THEME,themeStyle,type ThemePrefs,type CustomAssets,type PersonAppearancePref,EMPTY_ASSETS } from './theme'
 import { LEGACY_ASSISTANTS, DEFAULT_DISPLAY_NAMES, migrateLocalStorage, toAssistantId, type AssistantRecord } from './assistantIdentity'
 import { assistantStateIds, assistantStateMap } from './assistantState.mjs'
@@ -765,6 +767,7 @@ export default function App() {
     return ()=>window.clearTimeout(timer)
   },[])
   const [activePack,setActivePack]=useState<ThemePack|null>(()=>{const id=getActivePackId();return loadThemePacks().find(p=>p.id===id)||null})
+  useEffect(()=>{ if(activePack||getActivePackId()!==CRAYON_THEME_ID)void syncThemeLauncherIcon(activePack?.id) },[activePack?.id])
   const assistantPackId=personAppearance[person]?.themePackId
   const assistantPack=useMemo(()=>assistantPackId?loadThemePacks().find(p=>p.id===assistantPackId)||null:null,[assistantPackId,activePack])
   useLayoutEffect(()=>{
@@ -785,7 +788,23 @@ export default function App() {
     paletteObserver.observe(root,{attributes:true,attributeFilter:['style']})
     return ()=>paletteObserver.disconnect()
   },[activePack,themePrefs])
-  useEffect(()=>{ const on=()=>{const id=getActivePackId();setActivePack(loadThemePacks().find(p=>p.id===id)||null)}; window.addEventListener('aihome:theme-pack',on); return ()=>window.removeEventListener('aihome:theme-pack',on) },[])
+  useEffect(()=>{
+    let disposed=false
+    let revision=0
+    const on=()=>{
+      const id=getActivePackId(),current=++revision
+      const imported=loadThemePacks().find(p=>p.id===id)||null
+      if(id!==CRAYON_THEME_ID){setActivePack(imported);return}
+      void loadBuiltInCrayon().then(pack=>{
+        if(!disposed&&revision===current)setActivePack(pack)
+      }).catch(()=>{
+        if(!disposed&&revision===current)setActivePack(imported)
+      })
+    }
+    on()
+    window.addEventListener('aihome:theme-pack',on)
+    return ()=>{disposed=true;window.removeEventListener('aihome:theme-pack',on)}
+  },[])
   useEffect(()=>{
     if(!sidebarOpen)return
     const inside=(target:EventTarget|null)=>target instanceof Element&&!!target.closest('.app-sidebar,.sidebar-edge-handle')
