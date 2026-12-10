@@ -32,3 +32,19 @@ test('native launcher aliases toggle only registered branded entries and never M
   assert.match(java,/DONT_KILL_APP/)
   assert.doesNotMatch(java,/MainActivity/)
 })
+
+test('the bundled crayon pack uses stored ZIP entries for older Android WebView',async()=>{
+  const {packFromZip}=await import('../src/themePack.mjs')
+  const zip=readFileSync(new URL('../src/assets/crayon-scrapbook.zip',import.meta.url))
+  const eocd=zip.lastIndexOf(Buffer.from([0x50,0x4b,0x05,0x06]))
+  let offset=zip.readUInt32LE(eocd+16)
+  for(let i=0;i<zip.readUInt16LE(eocd+10);i++){
+    assert.equal(zip.readUInt32LE(offset),0x02014b50)
+    assert.equal(zip.readUInt16LE(offset+10),0,'bundled assets must not require WebView deflate')
+    offset+=46+zip.readUInt16LE(offset+28)+zip.readUInt16LE(offset+30)+zip.readUInt16LE(offset+32)
+  }
+  const pack=await packFromZip(zip)
+  assert.equal(pack.id,'qijian-crayon-childbook')
+  assert.equal(pack.tokens['--home-layout'],'scrapbook')
+  assert.match(pack.tokens['--home-record-image'],/^url\(data:image\/webp/)
+})
