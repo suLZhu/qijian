@@ -1,3 +1,4 @@
+import {latestRegeneratableMessageId} from './messageOps.mjs'
 import {ChatWaitingIndicator} from './ChatWaitingIndicator'
 import {SETTINGS_THEME_PAPER_SLOTS,SETTINGS_THEME_TAB_PAPER_SLOTS} from './themePack.mjs'
 import {CompanionCircle,type CircleReply} from './CompanionCircle'
@@ -461,6 +462,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     finally{setReadingFiles(false);if(imagePicker.current)imagePicker.current.value='';if(filePicker.current)filePicker.current.value='';if(cameraPicker.current)cameraPicker.current.value=''}
   }
   const actualMessages = props.messages || activeConversation?.messages || stored<Record<string,MessageView[]>>('ai-home.messages', {})[activeConversation?.id || ''] || []
+  const regeneratableMessageId=useMemo(()=>latestRegeneratableMessageId(actualMessages),[actualMessages])
   const readLetterKey=activeConversation?.id?windowSessionKey(person,activeConversation.id):''
   const openLetterStamp=view==='chat'?incomingStamp(actualMessages):''
   useEffect(()=>{
@@ -845,7 +847,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             {m.id&&props.onDeleteMessages&&<button data-icon-action="" type="button" className="is-danger" aria-label="删除消息" title="删除" onClick={()=>{
               setMessageAction(null);void confirmDeleteMessages([m.id!])
             }}><IconTrash size={16}/></button>}
-            {m.id&&m.role==='assistant'&&historyStart+i===actualMessages.length-1&&props.onRegenerateMessage&&
+            {m.id&&m.id===regeneratableMessageId&&props.onRegenerateMessage&&
               <button data-icon-action="" type="button" aria-label="重新生成" title="重新生成" disabled={props.sending} onClick={()=>{
                 setEmojiOpen(false);setToolsOpen(false);setBindingPanel(null);setTokensOpen(false)
                 setMessageAction(null);void props.onRegenerateMessage?.(m.id!)

@@ -5,8 +5,12 @@ export type RegenerateContext = {
   original: { role: 'user' | 'assistant'; content: string; id?: string; usage?: Record<string, number | string | undefined>; attachments?: Array<Record<string, unknown>>; taskRunId?: string }
 }
 
+type RegeneratableMessages = ReadonlyArray<{ role: string; content: string; id?: string; taskRunId?: string }> | null | undefined
+
+export function latestRegeneratableMessageId(list: RegeneratableMessages): string | undefined
+
 export function resolveRegenerateContext(
-  list: Array<{ role: 'user' | 'assistant'; content: string; id?: string; taskRunId?: string }> | null | undefined,
+  list: RegeneratableMessages,
   assistantId: string,
 ): RegenerateContext | null
 

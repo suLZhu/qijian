@@ -4,20 +4,26 @@
 //   （编辑 / 删除 / 重新生成都按 id 定位；同一份消息在 messages 视图与
 //    conversations 持久化里必须拿到同一个 id，修改才能同时写进两边）。
 
-// 仅会话里「最新一条」AI 回复可以重新生成：必须是最后一条消息、
-// 且它前面能找到触发它的用户消息；定时任务结果（taskRunId）不参与。
-export function resolveRegenerateContext(list, assistantId) {
+// 工作流/主动消息是独立记录，不应挤掉最近一轮正常对话的重新生成入口。
+function latestRegenerateContext(list) {
   if (!Array.isArray(list)) return null
-  const idx = list.findIndex(m => m && m.id === assistantId)
-  if (idx < 0) return null
+  let idx = list.length - 1
+  while (idx >= 0 && list[idx]?.role === 'assistant' && list[idx].taskRunId) idx--
   const target = list[idx]
-  if (!target || target.role !== 'assistant' || target.taskRunId) return null
-  if (idx !== list.length - 1) return null
+  if (!target?.id || target.role !== 'assistant') return null
   let i = idx - 1
   while (i >= 0 && list[i] && list[i].role !== 'user') i--
-  if (i < 0) return null
-  if (!list[i] || typeof list[i].content !== 'string') return null
+  if (i < 0 || !list[i] || typeof list[i].content !== 'string') return null
   return { userIndex: i, assistantIndex: idx, userMessage: list[i], original: target }
+}
+
+export function latestRegeneratableMessageId(list) {
+  return latestRegenerateContext(list)?.original.id
+}
+
+export function resolveRegenerateContext(list, assistantId) {
+  const ctx = latestRegenerateContext(list)
+  return ctx && ctx.original.id === assistantId ? ctx : null
 }
 
 // 给缺 id 的消息补稳定 id；无缺失时返回原数组引用（effect 依赖它才能收敛、不循环）。

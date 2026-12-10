@@ -3,6 +3,7 @@ import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
+import {enqueueWorkflowDelivery} from '/src/workflowDelivery.ts'
 const q=s=>document.querySelector(s), wait=(ms=40)=>new Promise(r=>setTimeout(r,ms))
 async function until(f,message){for(let i=0;i<120;i++){const result=f();if(result)return result;await wait()}throw Error(message)}
 function fill(el,value){Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}))}
@@ -124,10 +125,20 @@ try{
  await until(()=>q('.qj-message.from .qj-token'),'重发未完成')
  check(/用量：未上报/.test((await showTokens()).querySelector('summary').textContent),'只有输出用量时不能把缺失输入算作 0')
  q('[aria-label="关闭 Token 明细"]').click()
+ enqueueWorkflowDelivery({id:'test-flow:0',assistantId:person,conversationId:conv,text:'工作流尾部消息',at:Date.now(),notify:false,restoreIfMissing:false})
+ window.dispatchEvent(new Event('focus'))
+ await until(()=>q('.qj-chat').textContent.includes('工作流尾部消息'),'工作流未发布到会话末尾')
+ const assistantRows=()=>[...document.querySelectorAll('.qj-message.from')]
+ const openActions=row=>row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
+ openActions(assistantRows().at(-1))
+ await until(()=>assistantRows().at(-1).querySelector('.qj-message-actions'),'工作流消息菜单未打开')
+ check(!assistantRows().at(-1).querySelector('[aria-label="重新生成"]'),'工作流消息被当成聊天重新生成')
  fill(compose,'重生前旧草稿');await wait()
- q('.qj-message.from').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
+ openActions(assistantRows().at(-2))
  ;(await until(()=>q('.qj-message.from [aria-label="重新生成"]'),'缺少重新生成')).click()
  await until(()=>count===3&&compose.value==='','重新生成未清空当前主输入框')
+ await until(()=>assistantRows().at(-2)?.textContent.includes('真实模拟回复 3'),'旧回复没有原位替换')
+ check(assistantRows().at(-1)?.textContent.includes('工作流尾部消息')&&assistantRows().length===2&&q('.qj-message.mine').textContent.includes('修改的文本'),'重新生成误动了工作流或用户消息')
  check(JSON.parse(localStorage.getItem('ai-home.chatDrafts')||'{}')[JSON.stringify([peer,'two'])]==='保留其他聊天','清除了其他会话草稿')
  q('#result').textContent='PASS';root.unmount()
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}

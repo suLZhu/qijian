@@ -3270,7 +3270,7 @@ export default function App() {
       apiFetch('/api/attachments/' + encodeURIComponent(assetId), { method: 'DELETE', credentials: 'include' }).catch(() => {})
     }
   }
-  // 重新生成：仅会话最新一条 AI 回复。复用 send() 重发同一条用户输入（历史截断到该用户消息之前），
+  // 重新生成：仅会话最新一条普通 AI 回复，后续工作流消息不参与。复用 send() 重发同一条用户输入（历史截断到该用户消息之前），
   // 原位替换旧回复；失败/空白恢复原回复；regenLock + sending 双保险防重复请求。
   const regenLockRef = useRef(false)
   async function regenerateMessage(messageId: string): Promise<'ok'|'fail'|'noop'> {

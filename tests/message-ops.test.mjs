@@ -1,7 +1,7 @@
 // 消息操作（修改 / 删除 / 重新生成 / id 迁移）纯函数单测
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { resolveRegenerateContext, alignMessageIds } from '../src/messageOps.mjs'
+import { resolveRegenerateContext, latestRegeneratableMessageId, alignMessageIds } from '../src/messageOps.mjs'
 
 const user = (content, id) => ({ role: 'user', content, ...(id ? { id } : {}) })
 const assistant = (content, id, extra) => ({ role: 'assistant', content, ...(id ? { id } : {}), ...(extra || {}) })
@@ -37,6 +37,23 @@ test('重新生成：找不到 id / 不是 AI 消息 / 缺用户消息均返回 
 
 test('重新生成：定时任务结果（taskRunId）不可重新生成', () => {
   const list = [user('跑个任务', 'u1'), assistant('结果', 'a1', { taskRunId: 'task-9' })]
+  assert.equal(resolveRegenerateContext(list, 'a1'), null)
+})
+
+test('重新生成：工作流尾部消息不挡普通回复，也不会自己被重跑', () => {
+  const list = [user('这句话', 'u1'), assistant('旧答复', 'a1'),
+    assistant('工作流结果', 'w1', {taskRunId:'flow-1'}),
+    assistant('主动消息', 'w2', {taskRunId:'pulse-1'})]
+  assert.equal(latestRegeneratableMessageId(list), 'a1')
+  assert.equal(resolveRegenerateContext(list, 'a1')?.userMessage.id, 'u1')
+  assert.equal(resolveRegenerateContext(list, 'w1'), null)
+  assert.equal(resolveRegenerateContext(list, 'w2'), null)
+})
+
+test('重新生成：有更新的用户消息时，不能越过它去重生成旧轮次', () => {
+  const list = [user('旧问题', 'u1'),assistant('旧回复', 'a1'),user('新问题', 'u2'),
+    assistant('工作流结果', 'w1', {taskRunId:'flow-1'})]
+  assert.equal(latestRegeneratableMessageId(list), undefined)
   assert.equal(resolveRegenerateContext(list, 'a1'), null)
 })
 
