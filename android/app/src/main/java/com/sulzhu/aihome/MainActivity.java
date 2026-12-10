@@ -90,6 +90,7 @@ public class MainActivity extends BridgeActivity {
 
     // Android 系统能力桥：通知 / 渠道 / 权限状态。
     private SystemBridge systemBridge;
+    private WebStartupRecovery webStartupRecovery;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -102,6 +103,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ThemeLauncherPlugin.class);
         super.onCreate(savedInstanceState);
         setupEdgeToEdge();
+        if (getBridge() != null) webStartupRecovery = new WebStartupRecovery(this, getBridge());
         if (systemBridge != null) systemBridge.handleOpenIntent(getIntent());
     }
 
@@ -116,6 +118,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
+        if (webStartupRecovery != null) webStartupRecovery.start();
         PhoneCallService.setAppVisible(true);
         // 从后台回来 / 切主题后重新灌一次，防止页面重建丢失内联变量。
         injectSafeArea();
@@ -126,6 +129,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onStop() {
+        if (webStartupRecovery != null) webStartupRecovery.stop();
         PhoneCallService.setAppVisible(false);
         super.onStop();
     }
