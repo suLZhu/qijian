@@ -1,6 +1,22 @@
 import {compactToolSchema} from './contextBudget.mjs'
 
 const unavailable = {ok:false}
+const MAX_MCP_TOOLS = 64
+const MAX_MCP_TOOL_CHARS = 80000
+
+// Provider-safe aliases must keep distinct names distinct, even when sanitizing
+// Unicode or clipping a namespace at the provider's 64-character limit.
+function aliasFor(connectionId,name,routes){
+  const base=('mcp_'+connectionId.replace(/-/g,'').slice(0,8)+'_'+name).replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,64)
+  if(!routes.has(base))return base
+  let index=2
+  while(index<=MAX_MCP_TOOLS+1){
+    const suffix='_'+index++
+    const alias=base.slice(0,64-suffix.length)+suffix
+    if(!routes.has(alias))return alias
+  }
+  return base
+}
 function getJson(fetcher,path,init,signal,limit){
   if(signal?.aborted)return Promise.resolve(unavailable)
   const controller=new AbortController()
@@ -47,7 +63,7 @@ export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=1
     const list=await getJson(fetcher,'/api/mcp/'+encodeURIComponent(connection.id)+'/tools',
       {method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person})},signal,toolTimeoutMs)
     if(!list.ok||!Array.isArray(list.data?.tools)){stats.unavailable++;return null}
-    const available=list.data.tools.filter(tool=>typeof tool?.name==='string'&&tool.name.trim())
+    const available=[...new Map(list.data.tools.filter(tool=>typeof tool?.name==='string'&&tool.name.trim()).map(tool=>[tool.name,tool])).values()]
     if(!available.length){stats.empty++;return null}
     return {connection,available}
   }))
@@ -60,16 +76,15 @@ export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=1
     for(const {connection,available} of entries){
       const tool=available[n]
       if(!tool)continue
-      const safeName=('mcp_'+connection.id.replace(/-/g,'').slice(0,8)+'_'+tool.name).replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,64)
-      if(routes.has(safeName)){stats.limited++;continue}
-      if(tools.length>=24){stats.limited++;continue}
+      if(tools.length>=MAX_MCP_TOOLS){stats.limited++;continue}
+      const safeName=aliasFor(connection.id,tool.name,routes)
       const connectionName=typeof connection.name==='string'?connection.name:'MCP'
       const description=typeof tool.description==='string'?tool.description:''
       try{
         const parameters=compactToolSchema(tool.inputSchema?.type==='object'?tool.inputSchema:{type:'object',properties:{},additionalProperties:true},5000)
         const toolDef={type:'function',function:{name:safeName,description:('MCP 服务：'+connectionName+'；工具：'+tool.name+'。'+description).slice(0,600),parameters}}
         const size=JSON.stringify(toolDef).length
-        if(cost+size>30000){stats.limited++;continue}
+        if(cost+size>MAX_MCP_TOOL_CHARS){stats.limited++;continue}
         cost+=size
         routes.set(safeName,{id:connection.id,person,name:tool.name,connectionName})
         tools.push(toolDef)
@@ -89,5 +104,5 @@ export function formatChatMcpMount(stats) {
   return '已绑定 '+stats.bound+' 个服务，随请求提交 '+stats.mounted+' 个 MCP 工具'
     +(stats.unavailable?'；'+stats.unavailable+' 个服务停用、未就绪或超时':'')
     +(stats.empty?'；'+stats.empty+' 个服务没有返回工具':'')
-    +(stats.limited?'；'+stats.limited+' 个工具因定义、重名或请求限制省略':'')+'。'
+    +(stats.limited?'；'+stats.limited+' 个工具因定义或请求预算限制未提交':'')+'。'
 }

@@ -1,3 +1,4 @@
+import {listMcpToolCatalog} from './mcpToolCatalog.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import {isPrivateMemory} from './memoryPrivacy.mjs'
 import { subscriptionFetch, directFetch } from './server/outboundFetch.mjs'
@@ -302,8 +303,8 @@ const agentRunner = new AgentRunner({
   // silent success. Tools (30s) and approvals (5min) keep their own limits.
   runTimeoutMs: 5 * 60 * 1000,
   mcpList: row => withMcpClient(row, async client => {
-    const result = await client.listTools()
-    return result.tools.map(t => ({ name: t.name, description: t.description || '', inputSchema: t.inputSchema }))
+    const tools = await listMcpToolCatalog(params=>client.listTools(params))
+    return tools.map(t => ({ name: t.name, description: t.description || '', inputSchema: t.inputSchema }))
   }),
   mcpCall: (row, name, args) => withMcpClient(row, client => client.callTool({ name, arguments: args })),
 })
@@ -630,8 +631,8 @@ const apiServer = createServer(async (req, res) => {
       const token = String(body.token || '').trim()
       if (token.length > 8192) return send(res, 400, { ok: false, error: 'Token 长度超出限制' })
       const row = { url: remote.toString(), token_enc: encryptSecret(JSON.stringify({ token, headers: {} })), enabled: 1 }
-      const result = await withMcpClient(row, client => client.listTools())
-      return send(res, 200, { ok: true, count: result.tools.length })
+      const tools = await withMcpClient(row, client => listMcpToolCatalog(params=>client.listTools(params)))
+      return send(res, 200, { ok: true, count: tools.length })
     } catch (error) { return send(res, error.status || 502, { ok: false, error: error.message || '连接失败' }) }
   }
   if (url.pathname === '/api/mcp' && req.method === 'GET') {
@@ -705,15 +706,15 @@ const apiServer = createServer(async (req, res) => {
       const row = boundMcpService(db, person, mcpMatch[1])
       if (!row) return send(res, 404, { error: '此 MCP 未启用或没有绑定到当前助手' })
       if (mcpMatch[2] === 'tools') {
-        const result = await withMcpClient(row, client => client.listTools())
-        return send(res, 200, { tools: result.tools.map(t => ({ name: t.name, description: t.description || '', inputSchema: t.inputSchema })) })
+        const tools = await withMcpClient(row, client => listMcpToolCatalog(params=>client.listTools(params)))
+        return send(res, 200, { tools: tools.map(t => ({ name: t.name, description: t.description || '', inputSchema: t.inputSchema })) })
       }
       const toolName = String(body.name || '')
       if (!toolName || toolName.length > 200) return send(res, 400, { error: '工具名称无效' })
       const args = body.arguments && typeof body.arguments === 'object' && !Array.isArray(body.arguments) ? body.arguments : {}
       const result = await withMcpClient(row, async client => {
-        const available = await client.listTools()
-        if (!available.tools.some(t => t.name === toolName)) throw Object.assign(new Error('该工具不属于当前人物绑定的 MCP 服务'), { status: 403 })
+        const available = await listMcpToolCatalog(params=>client.listTools(params))
+        if (!available.some(t => t.name === toolName)) throw Object.assign(new Error('该工具不属于当前人物绑定的 MCP 服务'), { status: 403 })
         return await client.callTool({ name: toolName, arguments: args })
       })
       return send(res, 200, { result })

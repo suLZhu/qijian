@@ -1,3 +1,4 @@
+import {listMcpToolCatalog} from './mcpToolCatalog.mjs'
 import {currentLargeChats, durableSnapshot, largeChatEnabled, stripChatSnapshot, warmupLargeChats} from './largeChatStore.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import { INTIMATE_MEMORY_LEVEL, isPrivateMemory, memoryPrivacyLevel } from './memoryPrivacy.mjs'
@@ -440,12 +441,9 @@ const localMcpPool = createMcpConnectionPool({
     }}
   }
 })
-async function mcpTools(url, token, id = 'test:'+url, headers = {}) {
-  return localMcpPool.use(id, JSON.stringify([url,token,headers]), {url,token,headers}, async client => {
-    const result = await client.rpc('tools/list', {})
-    if (!Array.isArray(result?.tools)) throw new Error('MCP 工具列表无效')
-    return result.tools
-  })
+async function mcpTools(url, token, id = 'test:'+url, headers = {}, signal) {
+  return localMcpPool.use(id, JSON.stringify([url,token,headers]), {url,token,headers}, client =>
+    listMcpToolCatalog(params=>client.rpc('tools/list',params),{signal}))
 }
 
 // 本地 SSE 与看板共享同一事件源；关闭流时取消订阅及心跳。
@@ -1075,7 +1073,7 @@ export async function localHandle(path, init) {
         const boundIds = readJSON(K.mcpBindings, {})[person] || []
         const row = boundIds.includes(mcpMatch[1]) ? catalog.find(c => c.id === mcpMatch[1] && c.enabled !== false) : null
         if (!row) return json(404, { error: '此 MCP 没有绑定到当前人物' })
-        const tools = await mcpTools(row.url, row.token, row.id, row.headers)
+        const tools = await mcpTools(row.url, row.token, row.id, row.headers, init?.signal)
         if (mcpMatch[2] === 'tools') return json(200, { tools: tools.map((t) => ({ name: t.name, description: t.description || '', inputSchema: t.inputSchema })) })
         const name = String(b.name || '')
         if (!name) return json(400, { error: '工具名称无效' })

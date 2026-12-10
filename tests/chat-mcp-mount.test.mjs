@@ -15,10 +15,10 @@ test('chat mounts only the current canonical assistant bindings, not the enabled
   },'alice')
   assert.deepEqual(requests.map(x=>x[0]),['/api/mcp/bindings?person=alice','/api/mcp','/api/mcp/a/tools','/api/mcp/d/tools'])
   assert.ok(requests.slice(2).every(row=>JSON.parse(row[1]).person==='alice'))
-  assert.equal(result.tools.length,24)
+  assert.equal(result.tools.length,26)
   assert.deepEqual(result.routes.get('mcp_d_later'),{id:'d',person:'alice',name:'later',connectionName:'后一组'})
-  assert.deepEqual(result.stats,{status:'loaded',bound:4,unavailable:2,empty:0,limited:2,mounted:24})
-  assert.match(formatChatMcpMount(result.stats),/提交 24 个 MCP 工具/)
+  assert.deepEqual(result.stats,{status:'loaded',bound:4,unavailable:2,empty:0,limited:0,mounted:26})
+  assert.match(formatChatMcpMount(result.stats),/提交 26 个 MCP 工具/)
   const diag=formatDiagSummary(buildDiagSnapshot({mcpNote:formatChatMcpMount(result.stats),submittedToolCount:26}))
   assert.match(diag,/MCP：已绑定 4 个服务/)
   assert.match(diag,/Tools：26 个（仅记录数量）/)
@@ -48,4 +48,19 @@ test('unresponsive service body does not block successful bound peers, even if f
   assert.equal(result.stats.unavailable,1)
   assert.equal(result.stats.empty,1)
   assert.equal(result.stats.mounted,1)
+})
+
+
+test('a bound 35-tool catalog keeps named tail tools and distinct normalized aliases',async()=>{
+  const prefix='same-prefix-'.repeat(8)
+  const names=[...Array.from({length:29},(_,i)=>'game_'+i),'nostos_start','nostos_status','nostos_act','get_self',prefix+'读',prefix+'写']
+  const modelRequest=await loadChatMcpMount(async path=>{
+    if(path.includes('bindings'))return Response.json({connectionIds:['garden']})
+    if(path==='/api/mcp')return Response.json({connections:[{id:'garden',name:'花园'}]})
+    return Response.json({tools:names.map(name=>({name,inputSchema:{type:'object'}}))})
+  },'assistant-one')
+  assert.equal(modelRequest.stats.mounted,35)
+  assert.equal(modelRequest.stats.limited,0)
+  assert.deepEqual([...modelRequest.routes.values()].map(route=>route.name),names)
+  assert.ok(modelRequest.tools.every(tool=>tool.function.name.length<=64))
 })

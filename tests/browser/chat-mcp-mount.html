@@ -33,8 +33,11 @@ try{
     await new Promise(resolve=>{finishMock=resolve})
     return Response.json({jsonrpc:'2.0',id:payload.id,result:{content:[{type:'text',text:JSON.stringify({items:[],api_key:'fixture-secret-result'})}]}})
    }
+   const actual={name:service+'_read_fixture',description:'合成测试工具',inputSchema:{type:'object'}}
    const result=payload.method==='initialize'?{protocolVersion:'2025-03-26'}:
-      {tools:[{name:service+'_read_fixture',description:'合成测试工具',inputSchema:{type:'object'}}]}
+     traceMode==='tools'&&service==='one'&&!payload.params?.cursor
+       ?{tools:Array.from({length:29},(_,i)=>({name:'game_'+i,inputSchema:{type:'object'}})),nextCursor:'page-2'}
+       :{tools:[actual]}
    return Response.json({jsonrpc:'2.0',id:payload.id,result},{headers:{'mcp-session-id':service}})
   }
   if(!address.startsWith(providerBase+'/'))return oldFetch(url,init)
@@ -120,6 +123,7 @@ try{
  check(trace.open&&trace.textContent.includes('one_read_fixture')&&trace.textContent.includes('处理中'),'展开后看不到正在使用的工具')
  ;(await until(()=>finishMock,'没有到达模拟工具'))()
  const replyNode=await until(()=>[...document.querySelectorAll('.qj-ai-bubble')].find(node=>node.textContent.includes('这是用了工具后的回复。')),'未收到工具轮正文')
+ check(probes.some(probe=>probe.service==='one'&&probe.method==='tools/call'),'第二页工具未走真实调用路径')
  check(replyNode.contains(trace)&&replyNode.querySelector('.qj-model-reasoning:not(.qj-message-tool-trace)'),'思考和工具未与正文同泡')
  check(trace.textContent.includes('已完成')&&!replyNode.textContent.includes('fixture-secret-result')&&!replyNode.textContent.includes('正在调用工具：'),'显示了原始数据或仍有报幕')
  check(trace.textContent.includes('返回 0 条记录'),'工具跑完后没有显示实际结果')
