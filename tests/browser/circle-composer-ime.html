@@ -56,11 +56,11 @@ try{
  await until(()=>input.value==='不用先点出去\n第二行','草稿没有保留两行')
  document.body.dataset.tapComposer='text'
  await until(()=>sends[0]==='不用先点出去\n第二行'&&input.value==='','第一次触摸未发送')
- await until(()=>q('.qj-circle-typing.qj-wait-indicator[role=status] .qj-wait-indicator-track')&&gap()<=2,'回复状态未跟随')
+ await until(()=>q('.qj-circle-typing.qj-wait-indicator[role=status] .qj-wait-indicator-beat')&&gap()<=2,'回复状态未跟随')
  log().scrollTop=220
  await until(()=>gap()<=2&&!q('.qj-circle-latest'),'系统焦点滚动让群聊误入翻历史')
  complete.shift()('回复内容增高。'.repeat(180))
- await until(()=>!q('.qj-circle-typing.qj-wait-indicator[role=status] .qj-wait-indicator-track')&&gap()<=2,'长回复后没有跟到最下面')
+ await until(()=>!q('.qj-circle-typing.qj-wait-indicator[role=status] .qj-wait-indicator-beat')&&gap()<=2,'长回复后没有跟到最下面')
  q('.qj-circle-chat [aria-label="表情"]').click()
  await until(()=>q('.qj-circle-compose-tray')&&gap()<=2,'展开表情后没有跟随')
  check(log().getBoundingClientRect().bottom<=q('.qj-circle-compose-tray').getBoundingClientRect().top+.5,'表情盖住最后一条')

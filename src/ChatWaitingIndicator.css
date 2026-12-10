@@ -5,19 +5,20 @@
   gap:8px;padding:3px 7px;border-radius:4px;
   background:#f5f5f3;color:#24272a;font:500 12px/1.5 system-ui,sans-serif;
 }
-.qj-wait-indicator-track{
-  position:relative;display:block;flex:none;overflow:hidden;
-  inline-size:26px;block-size:3px;border-radius:2px;background:#b6babd;
+.qj-wait-indicator-trace{
+  display:block;flex:none;inline-size:62px;block-size:18px;fill:none;
+  stroke-linecap:round;stroke-linejoin:round;
 }
-.qj-wait-indicator-track::before{
-  content:"";position:absolute;inset-block:0;inset-inline-start:0;
-  inline-size:10px;border-radius:inherit;background:#24272a;
-  transform:translateX(8px);animation:qj-wait-sweep 1.2s ease-in-out infinite alternate;
+.qj-wait-indicator-baseline{stroke:#a9c2ba;stroke-width:1}
+.qj-wait-indicator-beat{
+  stroke:#206859;stroke-width:1.85;stroke-dasharray:100;stroke-dashoffset:0;
+  animation:qj-wait-heartbeat 2.1s linear infinite;
 }
-@keyframes qj-wait-sweep{
-  from{transform:translateX(0)}
-  to{transform:translateX(16px)}
+@keyframes qj-wait-heartbeat{
+  0%{stroke-dashoffset:100;opacity:1}
+  58%,80%{stroke-dashoffset:0;opacity:1}
+  100%{stroke-dashoffset:0;opacity:0}
 }
 @media(prefers-reduced-motion:reduce){
-  .qj-wait-indicator-track::before{animation:none}
+  .qj-wait-indicator-beat{animation:none}
 }

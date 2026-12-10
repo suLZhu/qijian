@@ -85,15 +85,17 @@ try{
  ok(!indicator.closest('.qj-message').querySelector('.qj-ai-bubble')&&!q('.qj-generation-status'),
     '等待时仍渲染空泡或额外状态条')
  ok(indicator.matches('[role=status]')&&indicator.textContent.trim()&&indicator.getBoundingClientRect().height>=24,'等待状态不可见或无法由读屏感知')
- const track=indicator.querySelector('.qj-wait-indicator-track')
- ok(track?.getBoundingClientRect().height===3,'等待动效线条过细')
- const motion=getComputedStyle(track,'::before').animationName
- ok(motion===(matchMedia('(prefers-reduced-motion: reduce)').matches?'none':'qj-wait-sweep'),'等待动画未遵守减少动态效果设置')
+ const trace=indicator.querySelector('svg.qj-wait-indicator-trace')
+ const beat=trace?.querySelector('.qj-wait-indicator-beat')
+ ok(trace?.getBoundingClientRect().height===18&&trace.getBoundingClientRect().width===62&&beat?.getBBox().height>=12,'等待状态未绘制可见的心电波形')
+ const motion=getComputedStyle(beat).animationName
+ ok(motion===(matchMedia('(prefers-reduced-motion: reduce)').matches?'none':'qj-wait-heartbeat'),'等待动画未遵守减少动态效果设置')
  const styleBefore=getComputedStyle(indicator).backgroundColor
+ const strokeBefore=getComputedStyle(beat).stroke
  const chat=q('.qj-chat')
  chat.style.setProperty('--accent-color','magenta')
  chat.style.setProperty('--bg-surface','black')
- ok(getComputedStyle(indicator).backgroundColor===styleBefore,'等待标记被主题调色覆盖')
+ ok(getComputedStyle(indicator).backgroundColor===styleBefore&&getComputedStyle(beat).stroke===strokeBefore,'等待标记被主题调色覆盖')
  chat.style.removeProperty('--accent-color');chat.style.removeProperty('--bg-surface')
  await wait(220)
  ok(!q('.qj-chat').textContent.includes('片段1'),'关闭流式时显示了半截回复')
