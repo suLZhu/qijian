@@ -1,3 +1,5 @@
+import {MessageToolTrace} from './MessageToolTrace'
+import {callsForReply,useToolCalls} from './toolCalls'
 import {latestRegeneratableMessageId} from './messageOps.mjs'
 import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
 import {ChatWaitingIndicator} from './ChatWaitingIndicator'
@@ -73,7 +75,7 @@ const READ_LETTERS_KEY='ai-home.home.readLetters.v1'
 type View = 'circle' | 'circle-chat' | 'home' | 'chat' | 'phone' | 'phone-call' | 'phone-mood' | 'memory-space' | 'album' | 'settings' | 'theme' | 'profile'
 type Person = string
 type AssistantView = { id: string; name: string; avatar?:string }
-type MessageView = TokenMessage&{ content:string; reasoning?:string; contextNote?:string; taskDetails?:string; historyVisionNotice?:string; attachments?:Attachment[] }
+type MessageView = TokenMessage&{ content:string; toolRunId?:string|null; reasoning?:string; contextNote?:string; taskDetails?:string; historyVisionNotice?:string; attachments?:Attachment[] }
 type ConversationView = { archived?: boolean; id: string; title: string; messages: MessageView[]; updatedAt?:string }
 type Attachment = { name:string; type:string; size:number; preview?:string; dataUrl?:string; textContent?:string; assetId?:string; widgetId?:string; sticker?:boolean; voiceTranscript?:string; voiceRecognitionFailure?:VoiceRecognitionFailure }
 type AppLayoutProps = {
@@ -351,6 +353,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const activeConversationId=(props.onConversationChange&&data.activeIds[person])||chosenId||data.activeIds[person]
   const activeConversation=availableConversations.find(c=>!c.archived&&c.id===activeConversationId)||availableConversations.find(c=>!c.archived)
   const scope=JSON.stringify([person,activeConversation?.id||''])
+  const toolCalls=useToolCalls(view==='chat'?activeConversation?.id||'':'')
   useEffect(()=>{setVoiceScope(null);setEmojiOpen(false);setToolsOpen(false);setBindingPanel(null);setTokensOpen(false)},[scope,view])
   const speechAbort=useRef<AbortController|null>(null)
   const speechPlayer=useRef<HTMLAudioElement|null>(null)
@@ -761,7 +764,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     <div className="theme-decoration-top" aria-hidden="true"/>
     <main aria-label={settingsDetail?title:view==='circle'?'第二屏':undefined} className={'qj-main'+(view==='chat'?' qj-chat-scroll assistant-theme-scope':'')+(rootSwipe?' qj-root-swipe':'')} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} {...scrolling.events}>
       {(view==='circle'||view==='circle-chat')&&<CompanionCircle key={JSON.stringify(data.assistants.slice(0,2).map(a=>a.id).sort())}
-        assistants={data.assistants} userAvatar={props.userAvatar} userName={props.userName} reply={props.onCircleReply} onMomentPublished={props.onMomentPublished}
+        assistants={data.assistants} userAvatar={props.userAvatar} userName={props.userName} reply={props.onCircleReply} showToolCalls={display.showToolCalls} onMomentPublished={props.onMomentPublished}
         libraryStickerSources={libraryStickerSources} worldbookStickerSources={props.worldbookStickerSources}
         chatOpen={view==='circle-chat'} onOpenChat={()=>go('circle-chat')} onBack={handleBack} onOverlayChange={setCircleOverlayOpen}
         momentsQuickAccess={showShade?{scrapbook,style:{...pageStyle,...railStyle},render:renderShade}:undefined}
@@ -806,10 +809,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           const hasVoice=voiceBars.length>0
           const text=cleanupMessageText(m.content||'')
           const showReasoning=Boolean(display.showReasoning&&m.reasoning)
+          const calls=display.showToolCalls&&m.role==='assistant'&&m.id
+            ?callsForReply(toolCalls,activeConversation?.id||'',person,m.id,m.toolRunId):[]
           // This belongs to the exact reply in this conversation, never an older or off-screen request.
           const waiting=Boolean(props.sending&&m.id&&m.id===props.generatingMessageId&&
-            m.role==='assistant'&&!text&&!showReasoning&&!m.taskRunId&&!m.attachments?.length)
-          const voiceOnly=hasVoice&&!text&&!showReasoning&&!m.taskRunId
+            m.role==='assistant'&&!text&&!showReasoning&&!calls.length&&!m.taskRunId&&!m.attachments?.length)
+          const voiceOnly=hasVoice&&!text&&!showReasoning&&!calls.length&&!m.taskRunId
           const files=m.attachments?.filter(a=>!isPlayableVoice(a))||[]
           const photos=files.flatMap((a,index)=>a.type?.startsWith('image/')&&(a.preview||a.dataUrl||a.assetId)?[index]:[])
           const actionId=m.id||'legacy-photo:'+String(historyStart+i)
@@ -839,8 +844,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
               aria-label={'选择第 '+(historyStart+i+1)+' 条消息'} onChange={()=>toggleSelected(m.id!)}/></label>}{m.role!=='user'&&display.assistantAvatar&&<span className="qj-avatar">{avatar(person)}</span>}
         {waiting?<ChatWaitingIndicator label={generationLabel}/>:<div className="qj-message-content">{(display.time || (m.role === 'user' ? display.userName : display.assistantName)) && <div className="qj-message-meta">
           {m.role==='user' ? (display.userName && (props.userName||'我')) : (display.assistantName && displayName(person))} {display.time && formatMessageTime(m)}
-        </div>}{m.role==='assistant'?(m.content||m.reasoning||hasVoice||!m.attachments?.length)?<div className={'qj-ai-bubble'+(voiceOnly?' qj-voice-only':'')}>{showReasoning&&m.reasoning&&<MessageReasoning key={scope+m.id} source={m.reasoning}
-          onTranslate={m.id?props.onTranslateReasoning:undefined}/>}{m.taskRunId&&<details className="reasoning"><summary>任务详情</summary><div className="reasoning-body">{m.taskDetails||m.contextNote||'定时任务'}</div></details>}{text&&<RichText text={text} previewHtml stickerSources={stickerSources}/>}
+        </div>}{m.role==='assistant'?(m.content||m.reasoning||calls.length||hasVoice||!m.attachments?.length)?<div className={'qj-ai-bubble'+(voiceOnly?' qj-voice-only':'')}>{showReasoning&&m.reasoning&&<MessageReasoning key={scope+m.id} source={m.reasoning}
+          onTranslate={m.id?props.onTranslateReasoning:undefined}/>}<MessageToolTrace calls={calls}/>{m.taskRunId&&<details className="reasoning"><summary>任务详情</summary><div className="reasoning-body">{m.taskDetails||m.contextNote||'定时任务'}</div></details>}{text&&<RichText text={text} previewHtml stickerSources={stickerSources}/>}
           {hasVoice&&<div className="qj-bubble-voices">{voiceBars}</div>}
         </div>:null:hasVoice?<div className={'qj-ai-bubble qj-user-voice-bubble'+(voiceOnly?' qj-voice-only':'')}>
           {m.content&&<p className="qj-user-voice-text">{m.content}</p>}<div className="qj-bubble-voices">{voiceBars}</div>

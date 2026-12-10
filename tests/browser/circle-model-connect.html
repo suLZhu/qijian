@@ -81,6 +81,9 @@ try{
  await send('@助手甲 请用工具试试看')
  const approve=await until(()=>[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent.includes('允许本次')),'没有群聊独立确认')
  check(executed.length===0,'确认前已发出工具调用')
+ const liveTrace=await until(()=>q('.qj-circle-message .qj-message-tool-trace'),'群聊工具没有挂到当前助手')
+ check(!liveTrace.open&&liveTrace.textContent.includes('进行中'),'群聊工具没有默认折叠')
+
  approve.click()
  await until(()=>q('.qj-circle-messages')?.textContent.includes('使用了自己的工具')&&!q('.qj-circle-typing'),'群聊未收到工具结果')
  check(executed.length===1&&executed[0][0]==='a','未按助手绑定发送工具调用')
@@ -89,6 +92,10 @@ try{
  reject.click()
  await until(()=>q('.qj-circle-messages')?.textContent.includes('群聊已拒绝调用')&&!q('.qj-circle-typing'),'没有处理工具拒绝')
  check(executed.length===1,'拒绝后仍然执行工具')
+ const traces=[...document.querySelectorAll('.qj-circle-tool-bubble .qj-message-tool-trace')]
+ check(traces.length===2&&traces[0].parentElement.textContent.includes('使用了自己的工具')&&traces[1].parentElement.textContent.includes('群聊已拒绝调用'),'工具与对应回复不在同一气泡')
+ check(traces[0].textContent.includes('已完成')&&traces[1].textContent.includes('失败')&&!traces[0].textContent.includes('公开信息'),'群聊结果状态不正确或展示了原始参数')
+
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{AbortSignal.any=any;AbortSignal.timeout=timeout;window.fetch=oldFetch;root.unmount()}

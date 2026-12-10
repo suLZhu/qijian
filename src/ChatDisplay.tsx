@@ -71,6 +71,7 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
       <h3>思考模式</h3>
 
       <Option checked={prefs.showReasoning} label="显示思考过程（折叠卡片）" onChange={v=>patch('showReasoning',v)}/>
+      <Option checked={prefs.showToolCalls} label="在回复内显示工具调用" onChange={v=>patch('showToolCalls',v)}/>
       {!compact && <>
       <Option checked={prefs.autoTranslateReasoning} label="自动翻译英文思考内容（需额外请求）" onChange={v=>patch('autoTranslateReasoning',v)}/>
       <Option checked={prefs.showReasoningDuration} label="显示思考耗时" onChange={v=>patch('showReasoningDuration',v)}/>

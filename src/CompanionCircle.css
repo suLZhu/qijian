@@ -106,7 +106,7 @@
 .qj-circle-message.is-mine{align-self:end;flex-direction:row-reverse}
 .qj-circle-message.is-mine small{display:block;text-align:end}
 .qj-circle-message .qj-circle-face{inline-size:calc(var(--ui-control-height) * .84);block-size:calc(var(--ui-control-height) * .84)}
-.qj-circle-message p{
+.qj-circle-message :is(p,.qj-circle-tool-bubble){
   margin:var(--space-1) 0 0;border-radius:var(--radius-control);padding:var(--space-2) var(--space-3);
   border:var(--border-width) var(--border-style) var(--border-color);background:var(--bubble-ai-bg,var(--bg-surface));
   color:var(--text-primary);white-space:pre-wrap;overflow-wrap:anywhere
@@ -115,24 +115,24 @@
   display:block;inline-size:auto;block-size:auto;max-inline-size:min(100%,14rem);
   max-block-size:14rem;object-fit:contain;border-radius:var(--radius-control);margin-block-start:var(--space-1)
 }
-.qj-circle-message.is-mine p{background:var(--bubble-me-bg,var(--bubble-user,var(--bg-subtle)));border-color:var(--transparent)}
+.qj-circle-message.is-mine :is(p,.qj-circle-tool-bubble){background:var(--bubble-me-bg,var(--bubble-user,var(--bg-subtle)));border-color:var(--transparent)}
 /* Plain scrapbook chats show text directly on their paper. Custom themes
    can opt into a stitch on the bubble, never a loose mark next to emoji. */
-.qj-preview-circle-chat[data-scrapbook] .qj-circle-message p{border-color:transparent}
-.qj-preview-circle-chat[data-stitch-layout=corners] .qj-circle-message p:not([data-circle-bare]){
+.qj-preview-circle-chat[data-scrapbook] .qj-circle-message :is(p,.qj-circle-tool-bubble){border-color:transparent}
+.qj-preview-circle-chat[data-stitch-layout=corners] .qj-circle-message :is(p,.qj-circle-tool-bubble):not([data-circle-bare]){
   --circle-stitch:var(--bubble-stitch-ai,var(--divider-color));
   border-style:dashed;border-color:var(--circle-stitch);outline:0;
 }
-.qj-preview-circle-chat[data-stitch-layout=corners] .qj-circle-message.is-mine p:not([data-circle-bare]){
+.qj-preview-circle-chat[data-stitch-layout=corners] .qj-circle-message.is-mine :is(p,.qj-circle-tool-bubble):not([data-circle-bare]){
   --circle-stitch:var(--bubble-stitch-me,var(--divider-color));
 }
-.qj-preview-circle-chat .qj-circle-message p[data-circle-bare]{
+.qj-preview-circle-chat .qj-circle-message :is(p,.qj-circle-tool-bubble)[data-circle-bare]{
   border:0;outline:0;background:transparent;padding:var(--space-half) 0;
 }
 .qj-circle-message.is-mine :is(.qj-circle-chat-image,.qj-chat-sticker){margin-inline-start:auto}
 .qj-circle-compose{position:relative;flex:none}
 .qj-circle-compose .qj-composer{background:var(--chat-composer-chrome,var(--bg-page))}
-.qj-circle-compose .qj-compose-box,.qj-circle-modes,.qj-circle-message p{
+.qj-circle-compose .qj-compose-box,.qj-circle-modes,.qj-circle-message :is(p,.qj-circle-tool-bubble){
   border-radius:var(--qj-circle-radius,var(--radius-control))
 }
 .qj-circle-compose .qj-compose-actions>.qj-icon{border:0;background:var(--transparent);color:var(--accent-color)}

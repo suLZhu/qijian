@@ -74,6 +74,12 @@ const LOCAL_TOOL_NAMES: Record<string, string> = {
   theme_pack_list: '美化包 · 列表',
   theme_pack_apply: '美化包 · 应用',
   theme_pack_save: '美化包 · 保存并应用',
+  phone_widget_mount: '小手机 · 挂载互动组件',
+  chat_send_image: '聊天 · 生成图片',
+  chat_send_voice: '聊天 · 发送语音',
+  workflow_create: '工作流 · 新建',
+  workflow_list: '工作流 · 查看',
+  workflow_manage: '工作流 · 管理',
   web_search: '联网 · 搜索',
   open_web_page: '联网 · 打开网页',
 }
@@ -116,7 +122,7 @@ const STALE_RUNNING_MS = 10 * 60 * 1000
 function emit() { for (const listener of listeners) listener() }
 
 function snapshot(conversationId?: string): ToolCallRecord[] {
-  const list = [...records.values()].filter(r => !conversationId || r.conversationId === conversationId)
+  const list = [...records.values()].filter(r => conversationId === undefined || r.conversationId === conversationId)
   list.sort((a, b) => (a.startedAt < b.startedAt ? -1 : a.startedAt > b.startedAt ? 1 : 0))
   return list
 }
@@ -285,7 +291,9 @@ export async function restoreToolCalls(conversationId: string): Promise<void> {
     const rows: any[] = Array.isArray(data.logs) ? data.logs : []
     for (const row of rows) {
       const runId = typeof row.runId === 'string' && row.runId ? row.runId : 'server'
-      const key = runId + ':' + (row.eventId || row.id)
+      // eventId is also the local key; prefixing it again duplicates a live row.
+      const key = row.eventId || row.id
+      if (!key || row.conversationId !== conversationId) continue
       const record: ToolCallRecord = {
         key,
         id: row.id,
@@ -332,13 +340,15 @@ export function useToolCalls(conversationId: string): ToolCallRecord[] {
   return list
 }
 
-// 供消息卡片按 messageId 取自己的调用。
-export function useMessageToolCalls(messageId: string): ToolCallRecord[] {
-  const [list, setList] = useState<ToolCallRecord[]>([])
-  useEffect(() => {
-    const update = () => setList(snapshot().filter(r => r.messageId === messageId))
-    update()
-    return subscribeToolCalls(update)
-  }, [messageId])
-  return list
+// Only attach a real tool record to its exact assistant and reply. A new
+// generation may reuse an old message ID, but it owns a different run.
+export function callsForReply(list:ToolCallRecord[],conversationId:string,person:string,messageId:string,runId?:string|null):ToolCallRecord[]{
+  if(!conversationId||!person||!messageId||runId===null)return []
+  const matching=list.filter(row=>row.conversationId===conversationId&&row.person===person&&row.messageId===messageId)
+  const expected=runId??matching.at(-1)?.runId
+  return matching.filter(row=>row.runId===expected)
+}
+
+export function previousReplyToolRun(conversationId:string,person:string,messageId:string){
+  return callsForReply(snapshot(conversationId),conversationId,person,messageId).at(-1)?.runId??null
 }

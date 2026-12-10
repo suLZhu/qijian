@@ -6,6 +6,7 @@ import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
 import {localHandle} from '/src/localBackend.mjs'
 import {saveChatDisplay} from '/src/chatDisplayPrefs.mjs'
+import {restoreToolCalls,reportToolCallStart,reportToolCallEnd} from '/src/toolCalls.ts'
 import {loadDiagLogs} from '/src/requestDiag.mjs'
 const q=s=>document.querySelector(s), A='assistant-yanweixi',B='assistant-yanshuo',active='mcp-chat'
 const root=createRoot(q('#app')),oldFetch=window.fetch
@@ -18,6 +19,7 @@ const saved=()=>JSON.parse(localStorage.getItem('ai-home.conversations')||'{}')[
 const bind=(person,connectionIds)=>localHandle('/api/mcp/bindings',{method:'PUT',body:JSON.stringify({person,connectionIds})})
 const services=['one','peer','slow']
 const host='https://mcp-mount-tools.fixture.invalid/'
+let traceMode='',finishMock
 try{
  window.fetch=async (url,init)=>{
   const address=String(url)
@@ -26,7 +28,11 @@ try{
    probes.push({service,method:payload.method})
    if(payload.method==='notifications/initialized')return new Response(null,{status:204})
    if(service==='slow')return new Promise(()=>{})
-   if(payload.method==='tools/call')throw Error('测试不执行真实或模拟外部工具')
+   if(payload.method==='tools/call'){
+    if(traceMode!=='tools'||service!=='one')throw Error('测试拒绝未预期的工具调用')
+    await new Promise(resolve=>{finishMock=resolve})
+    return Response.json({jsonrpc:'2.0',id:payload.id,result:{content:[{type:'text',text:'fixture-secret-result'}]}})
+   }
    const result=payload.method==='initialize'?{protocolVersion:'2025-03-26'}:
       {tools:[{name:service+'_read_fixture',description:'合成测试工具',inputSchema:{type:'object'}}]}
    return Response.json({jsonrpc:'2.0',id:payload.id,result},{headers:{'mcp-session-id':service}})
@@ -37,6 +43,13 @@ try{
   attempts.push({address,body})
   if(address.startsWith(providerBase+'/first/'))return Response.json({error:{message:'余额不足'}},{status:402})
   captures.push(body)
+  if(traceMode){
+   const delta=traceMode==='regenerate'?{content:'已重新生成，这次没用工具。'}
+      :body.messages.at(-1).role==='tool'?{reasoning_content:'核对过结果了。',content:'这是用了工具后的回复。'}
+      :{reasoning_content:'先查一查。',tool_calls:[{index:0,id:'fake-call',type:'function',function:{
+        name:body.tools.find(tool=>tool.function.name.endsWith('one_read_fixture')).function.name,arguments:'{}'}}]}
+   return new Response('data: '+JSON.stringify({choices:[{delta}]})+'\n\ndata: [DONE]\n\n')
+  }
   const answer='这是第'+captures.length+'次原样测试回复。'
   return new Response('data: '+JSON.stringify({choices:[{delta:{content:answer}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
  }
@@ -95,6 +108,35 @@ try{
  const none=await send('现在继续讨论工作。')
  check(mcp(none.body).length===0&&none.note.includes('没有绑定')&&probes.length===beforePrivate,'取消绑定后仍暴露工具')
  check(probes.every(x=>x.service!=='peer'&&x.method!=='tools/call'),'不应触达另一助手或调用实际工具')
+ await bind(A,[one])
+ traceMode='tools'
+ const field=q('.qj-compose-input')
+ Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,'用工具获取公开信息')
+ field.dispatchEvent(new Event('input',{bubbles:true}))
+ ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'未能发出工具测试')).click()
+ const trace=await until(()=>q('.qj-ai-bubble .qj-message-tool-trace'),'工具没有在助手气泡里')
+ check(!trace.open&&trace.querySelector('summary').textContent.includes('进行中'),'工具过程没有默认折叠')
+ trace.querySelector('summary').click()
+ check(trace.open&&trace.textContent.includes('one_read_fixture')&&trace.textContent.includes('处理中'),'展开后看不到正在使用的工具')
+ ;(await until(()=>finishMock,'没有到达模拟工具'))()
+ const replyNode=await until(()=>[...document.querySelectorAll('.qj-ai-bubble')].find(node=>node.textContent.includes('这是用了工具后的回复。')),'未收到工具轮正文')
+ check(replyNode.contains(trace)&&replyNode.querySelector('.qj-model-reasoning:not(.qj-message-tool-trace)'),'思考和工具未与正文同泡')
+ check(trace.textContent.includes('已完成')&&!replyNode.textContent.includes('fixture-secret-result')&&!replyNode.textContent.includes('正在调用工具：'),'显示了原始数据或仍有报幕')
+ const reply=saved().at(-1)
+ const unrelated=reportToolCallStart({runId:reply.toolRunId,conversationId:active,messageId:reply.id,person:B,source:'mcp',toolName:'别的助手记录',arguments:null})
+ reportToolCallEnd(unrelated,{status:'succeeded'})
+ await restoreToolCalls(active)
+ check(trace.querySelectorAll('li').length===1&&!trace.textContent.includes('别的助手记录'),'记录重复或串到别的助手')
+ saveChatDisplay({toolsEnabled:true,showToolCalls:false,timeEnabled:false})
+ await until(()=>!replyNode.querySelector('.qj-message-tool-trace'),'关闭展示后仍显示工具')
+ check(replyNode.querySelector('.qj-model-reasoning'),'工具显示开关影响了思考')
+ saveChatDisplay({toolsEnabled:true,showToolCalls:true,timeEnabled:false})
+ await until(()=>replyNode.querySelector('.qj-message-tool-trace'),'重新开启后没有恢复记录')
+ traceMode='regenerate'
+ replyNode.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
+ ;(await until(()=>q('[aria-label="重新生成"]'),'没有重新生成入口')).click()
+ await until(()=>saved().at(-1)?.content==='已重新生成，这次没用工具。'&&!q('[aria-label="停止生成"]'),'重新生成未完成')
+ check(!q('.qj-message-tool-trace')&&saved().at(-1)?.id===reply.id,'重发复用了上次工具记录，或新增了回复')
  q('#result').textContent='PASS '+mode
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{window.fetch=oldFetch;root.unmount()}

@@ -102,7 +102,7 @@ import { confirmDialog } from './uiDialog'
 import { CONTEXT_LIMITS, planCompaction, conversationExcerpt, buildSummarySystemMessage, searchHistory, searchMessageList } from './contextCompression.mjs'
 import { IconPlus, IconEye, IconEyeOff, IconClose, IconEdit, IconWarning, IconMail, IconCheck, IconBook, IconPlug } from './icons'
 const PersonAppearance = lazy(() => import('./PersonAppearance').then(module => ({ default: module.PersonAppearance })))
-import { reportToolCallStart, reportToolCallEnd, classifyToolError, type ToolCallSource } from './toolCalls'
+import { reportToolCallStart, reportToolCallEnd, classifyToolError, previousReplyToolRun, type ToolCallSource } from './toolCalls'
 import { authorizeChatTool } from './chatToolPolicy.mjs'
 import {mergeStreamUsageSnapshot, summarizeUsageRounds} from './streamTokenUsage.mjs'
 import { registerLocalAgentExecutor, reportLocalAgentUsage, recoverInterruptedLocalAgentRuns, type LocalAgentResult } from './localAgentRuns.mjs'
@@ -195,7 +195,7 @@ function alignCardNames(cards:Record<string,CharacterCard>|null|undefined, names
 type Tool = '人物设置' | '世界书' | '记忆面板' | '工作流' | '自主生活' | 'MCP' | '模型设置' | 'SKILL 技能库' | '角色外观' | '工具调用看板' | '助手档案'
 type MessageAttachment = { name: string; type: string; size: number; preview?: string; dataUrl?: string; textContent?: string; assetId?: string; widgetId?: string; sticker?: boolean; voiceTranscript?: string; voiceRecognitionFailure?: VoiceRecognitionFailure }
 type TokenUsage = { rounds?: LedgerRound[]; ledgerRunId?: string; at?: string; model?: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; cacheReadTokens?: number; elapsedMs?: number; preflightMs?: number; firstTokenMs?: number; streamMs?: number; tokensPerSecond?: number }
-type ChatMessage = { turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string }
+type ChatMessage = { toolRunId?:string|null; turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string }
 type Conversation = { archived?:boolean; id:string; title:string; messages:ChatMessage[]; updatedAt:string; summary?:string; summaryThroughId?:string; summaryThrough?:number; summaryAt?:string; summaryKind?:'excerpt' }
 
 async function fetchWithSoftTimeout(input:string, init:RequestInit, timeoutMs:number, parentSignal?:AbortSignal):Promise<Response>{
@@ -1536,7 +1536,7 @@ export default function App() {
     // 实时生成并作为独立 system 消息注入，前端不再附带任何本地上下文。
     const asksForDream = isLocalMode() && !options.agent && isDreamQuery(text)
     const userMessage: ChatMessage = {...privateMark,nonFactual:asksForDream || undefined,id:pendingUserId || crypto.randomUUID(),at:new Date().toISOString(),role:'user',content:options.userDisplayText??text,attachments:attachments.map(a=>({...a,preview:a.preview||a.dataUrl,dataUrl:undefined}))}
-    // 工具调用事件绑定：一次 send() = 一个 runId；助手消息带 id，调用卡片按 messageId 挂到消息下方。
+    // 工具调用事件绑定：一次 send() = 一个 runId；助手消息带 id，调用记录按 messageId 和 runId 显示在回复内。
     // 重新生成复用原回复的 id：流式回写天然落在同一条消息上（= 覆盖旧回复，不新增第二版）。
     const regen = options.regenerate || null
     const assistantMessageId = regen ? regen.replaceId : pendingReplyId || crypto.randomUUID()
@@ -1544,6 +1544,12 @@ export default function App() {
     pendingEmotions.current.delete(emotionKey)
     const toolRunId = options.agent?.id || crypto.randomUUID()
     const toolConversationId = sendConversationId
+    const oldToolRunId=regen
+      ?(()=>{
+        const oldRun=convHistory.find(row=>row.id===assistantMessageId)?.toolRunId
+        return oldRun===undefined?previousReplyToolRun(sendConversationId,target,assistantMessageId):oldRun
+      })()
+      :null
     const abortController = new AbortController()
     const abortExternal=()=>abortController.abort(options.externalSignal?.reason)
     options.externalSignal?.addEventListener('abort',abortExternal,{once:true})
@@ -1584,14 +1590,14 @@ export default function App() {
     // 重新生成失败/空白时恢复原有有效回复；消息若已被用户删除，map 匹配不到、天然无副作用。
     const restoreRegenerate = () => {
       if (!regen) return
-      updateMessages(target, prev => prev.map(m => m.id === assistantMessageId ? { ...m, content: regen.originalContent, usage: regen.originalUsage, attachments: regen.originalAttachments, historyVisionNotice: convHistory.find(row=>row.id===assistantMessageId)?.historyVisionNotice } : m), sendConversationId)
+      updateMessages(target, prev => prev.map(m => m.id === assistantMessageId ? { ...m, content: regen.originalContent, toolRunId:oldToolRunId, usage: regen.originalUsage, attachments: regen.originalAttachments, historyVisionNotice: convHistory.find(row=>row.id===assistantMessageId)?.historyVisionNotice } : m), sendConversationId)
     }
     // 整条流的回写目标固定为 sendConversationId（即时=发送时所在会话；缓发 flush=队列所在会话）；
     // 用户随后切换会话不会改写别的会话。flush 路径用户气泡已显示过，只补助手占位；
     // 重新生成不插用户气泡，只把旧回复清空成「正在思考……」占位再原位重写。
-    const assistantDraft:ChatMessage={...privateMark,role:'assistant',at:new Date().toISOString(),content:'',id:assistantMessageId}
+    const assistantDraft:ChatMessage={...privateMark,role:'assistant',at:new Date().toISOString(),content:'',id:assistantMessageId,toolRunId}
     updateMessages(target,prev=>regen
-      ? prev.map(m=>m.id===assistantMessageId?{...m,...privateMark,content:'',usage:undefined,attachments:undefined,historyVisionNotice:undefined}:m)
+      ? prev.map(m=>m.id===assistantMessageId?{...m,...privateMark,content:'',toolRunId,usage:undefined,attachments:undefined,historyVisionNotice:undefined}:m)
       : options.existingUserMessageId
         ? prev.flatMap(m=>m.id===options.existingUserMessageId?[m,assistantDraft]:[m])
         : options.insertUser===false
@@ -2109,10 +2115,7 @@ export default function App() {
             if(!args||typeof args!=='object'||Array.isArray(args))throw new Error('工具参数必须是 JSON 对象。')
             await authorizeChatTool({ person:target, tool:route?route.name:call.function.name, signal:abortController.signal, fetchPolicy:apiFetch,
               confirm:tool=>confirmDialog({title:'工具调用确认',message:'允许本次调用「'+tool+'」吗？',confirmLabel:'允许'}) })
-            const toolLabel=route?route.name:(webTool?'联网 / 内置浏览器':appUnlockTool?'解除临时应用锁':phoneFilesTool?'手机文件':workspaceTool?'本机工作区':conversationTool?'回顾更早的对话':workflowTool?'工作流':phoneTool?'挂载互动组件':voiceTool?'发送语音条':imageTool?'生图':'本地工具')
             if(voiceTool)voicePending=true
-            const toolStatus=visibleReply((answer?answer+'\n\n':'')+'正在调用工具：'+toolLabel+'…')
-            updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:toolStatus}:m),sendConversationId)
             if(phoneTool){
               const {operation='update',id:widgetId,name,slot,title:rawTitle,game:requestedGame}=args
               if(!['create','update'].includes(operation)||requestedGame!==undefined&&requestedGame!=='gomoku')throw Error('组件操作无效')
@@ -2284,7 +2287,7 @@ export default function App() {
             if(voiceTool)voicePending=false
             const message=error instanceof Error?error.message:String(error)
             resultContent=JSON.stringify({error:message})
-            if(callKey)reportToolCallEnd(callKey,{status:'failed',errorMessage:message,errorCode:classifyToolError(message)})
+            if(callKey)reportToolCallEnd(callKey,{status:abortController.signal.aborted?'cancelled':'failed',errorMessage:message,errorCode:classifyToolError(message)})
           }
           {
             const perToolCap = call.function.name === 'phone_file_read' ? 16000 : call.function.name === 'workspace_read' ? 12000 : 6000
@@ -2905,7 +2908,7 @@ export default function App() {
     }
   },[authStatus,cloudReady])
 
-  const replyInCircle:CircleReply=async(target,history,signal)=>{
+  const replyInCircle:CircleReply=async(target,history,signal,binding)=>{
     const member=assistantsRef.current.find(item=>item.id===target)
     if(!member)throw Error('群聊助手不存在。')
     const card=charactersRef.current[target]
@@ -2952,24 +2955,32 @@ export default function App() {
         if(name==='web_search'&&!query)throw Error('搜索词为空')
         const preview=name==='web_search'?query:JSON.stringify(args)
         if(preview.length>300)throw Error('群聊工具参数太长，请到私聊确认')
-        let approved=false
-        const confirm=async()=>{
-          approved=await confirmDialog({title:'群聊工具确认',message:member.name+' 想调用「'+action+'」。本次参数会发给该服务，结果可能写入群聊。\n'+preview,confirmLabel:'允许本次'},timed)
-          return approved
+        const callKey=reportToolCallStart({...binding,person:target,runId:binding.messageId,
+          source:name==='web_search'?'web':'mcp',toolName:tool,serverName:route?.connectionName,arguments:null})
+        try{
+          let approved=false
+          const confirm=async()=>{
+            approved=await confirmDialog({title:'群聊工具确认',message:member.name+' 想调用「'+action+'」。本次参数会发给该服务，结果可能写入群聊。\n'+preview,confirmLabel:'允许本次'},timed)
+            return approved
+          }
+          await authorizeChatTool({person:target,tool,signal:timed,fetchPolicy:apiFetch,confirm})
+          if(!approved){
+            if(!await confirm())throw Error('用户未允许')
+            await authorizeChatTool({person:target,tool,signal:timed,fetchPolicy:apiFetch,confirm:async()=>true})
+          }
+          timed.throwIfAborted()
+          const response=name==='web_search'
+            ?await apiFetch('/api/web/search?q='+encodeURIComponent(query),{credentials:'include',signal:timed})
+            :await apiFetch('/api/mcp/'+encodeURIComponent(route!.id)+'/call',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:timed,
+              body:JSON.stringify({person:target,name:route!.name,arguments:args})})
+          if(!response.ok)throw Error('工具请求失败')
+          const data=await response.json()
+          reportToolCallEnd(callKey,{status:'succeeded'})
+          return name==='web_search'?data:data.result
+        }catch(error){
+          reportToolCallEnd(callKey,{status:signal.aborted?'cancelled':timed.aborted?'timed_out':'failed'})
+          throw error
         }
-        await authorizeChatTool({person:target,tool,signal:timed,fetchPolicy:apiFetch,confirm})
-        if(!approved){
-          if(!await confirm())throw Error('用户未允许')
-          await authorizeChatTool({person:target,tool,signal:timed,fetchPolicy:apiFetch,confirm:async()=>true})
-        }
-        timed.throwIfAborted()
-        const response=name==='web_search'
-          ?await apiFetch('/api/web/search?q='+encodeURIComponent(query),{credentials:'include',signal:timed})
-          :await apiFetch('/api/mcp/'+encodeURIComponent(route!.id)+'/call',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:timed,
-            body:JSON.stringify({person:target,name:route!.name,arguments:args})})
-        if(!response.ok)throw Error('工具请求失败')
-        const data=await response.json()
-        return name==='web_search'?data:data.result
       }})
       timed.throwIfAborted()
       return reply

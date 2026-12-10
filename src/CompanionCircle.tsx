@@ -1,3 +1,5 @@
+import {MessageToolTrace} from './MessageToolTrace'
+import {callsForReply,useToolCalls} from './toolCalls'
 import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
 import {ChatWaitingIndicator} from './ChatWaitingIndicator'
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,Fragment} from 'react'
@@ -38,7 +40,7 @@ type Member={id:string;name:string;avatar?:string}
 type Post={id:string;at:string;text:string;audience:string|null;assistantId?:string;visibility?:'public'|'private';liked?:boolean;comments?:string[];photo?:string;assistantLikes?:string[];assistantComments?:Array<{assistantId:string;text:string}>}
 type Todo={id:string;day:string;text:string;done:boolean}
 export type CircleMessage={id:string;at:string;authorId:string|null;authorName:string;text:string;stickerId?:string;imageId?:string}
-export type CircleReply=(target:string,history:CircleMessage[],signal:AbortSignal)=>Promise<string>
+export type CircleReply=(target:string,history:CircleMessage[],signal:AbortSignal,binding:{conversationId:string;messageId:string})=>Promise<string>
 const id=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)
 const iso=()=>new Date().toISOString()
 const dateTime=(at:string)=>new Date(at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
@@ -216,8 +218,8 @@ function chatTime(at:string){
   return (circleDay(timestamp)===circleDay()?'今天 '+timestamp.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):dateTime(at))
 }
 
-export function CompanionCircle({assistants,userAvatar,userName,onMomentPublished,reply,chatOpen,onOpenChat,onBack,onOverlayChange,momentsQuickAccess,transcribe,libraryStickerSources,worldbookStickerSources}:{
-  assistants:Member[];userAvatar?:string;userName?:string;onMomentPublished?:(postId:string)=>void;reply?:CircleReply;chatOpen:boolean;onOpenChat:()=>void;onBack:()=>void;onOverlayChange?:(open:boolean)=>void;momentsQuickAccess?:MomentsQuickAccess
+export function CompanionCircle({assistants,userAvatar,userName,onMomentPublished,reply,showToolCalls=true,chatOpen,onOpenChat,onBack,onOverlayChange,momentsQuickAccess,transcribe,libraryStickerSources,worldbookStickerSources}:{
+  assistants:Member[];userAvatar?:string;userName?:string;onMomentPublished?:(postId:string)=>void;reply?:CircleReply;showToolCalls?:boolean;chatOpen:boolean;onOpenChat:()=>void;onBack:()=>void;onOverlayChange?:(open:boolean)=>void;momentsQuickAccess?:MomentsQuickAccess
   libraryStickerSources?:ReadonlySet<string>;worldbookStickerSources?:ReadonlyMap<string,ReadonlySet<string>>
   transcribe?:(file:File,signal:AbortSignal)=>Promise<string>
 }){
@@ -235,6 +237,8 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
   },[assistants,libraryStickerSources,worldbookStickerSources])
   const invites=members.flatMap(member=>{const game=readPulseSurface(member.id).game;return game?[{member,game}]:[]})
   const groupKey=JSON.stringify(members.map(member=>member.id).sort())
+  const toolConversationId='circle:'+groupKey
+  const toolCalls=useToolCalls(chatOpen?toolConversationId:'')
   const [history,saveHistory]=useRows<CircleMessage>(CHAT+'.'+groupKey,isMessage,setGroupError)
   const prefsKey='ai-home.companionCircle.reply.v1.'+groupKey
   const [prefs,setPrefs]=useState(()=>{
@@ -276,7 +280,8 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
   const [savingMedia,setSavingMedia]=useState(false),[readingMedia,setReadingMedia]=useState(false)
   const [tray,setTray]=useState<Tray|null>(null)
   const [following,setFollowing]=useState(true)
-  const [typing,setTyping]=useState('')
+  const [typing,setTyping]=useState<{member:Member;messageId:string}|null>(null)
+  const liveCalls=showToolCalls&&typing?callsForReply(toolCalls,toolConversationId,typing.member.id,typing.messageId,typing.messageId):[]
   const [busy,setBusy]=useState(false)
   const request=useRef<AbortController|null>(null)
   const log=useRef<HTMLDivElement>(null)
@@ -461,18 +466,19 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
     try{
       for(const target of targets){
         if(controller.signal.aborted)break
-        setTyping(target.name)
+        const messageId=id()
+        setTyping({member:target,messageId})
         try{
-          const result=await reply(target.id,recent.slice(-18),controller.signal)
+          const result=await reply(target.id,recent.slice(-18),controller.signal,{conversationId:toolConversationId,messageId})
           if(controller.signal.aborted)break
           if(!result.trim()){failed.push(target.name+'：模型没有返回可显示的文字');continue}
-          const row={id:id(),at:iso(),authorId:target.id,authorName:target.name,text:result}
+          const row={id:messageId,at:iso(),authorId:target.id,authorName:target.name,text:result}
           if(!saveHistory(old=>[...old,row]))break
           recent.push(row)
         }catch(error){if(!controller.signal.aborted)failed.push(target.name+'：'+circleReplyHint(error))}
       }
     }finally{
-      if(request.current===controller){request.current=null;setBusy(false);setTyping('')}
+      if(request.current===controller){request.current=null;setBusy(false);setTyping(null)}
       if(!controller.signal.aborted&&failed.length)setGroupError(failed.join('；'))
     }
   }
@@ -506,16 +512,19 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
         {!messages.length&&<p className="qj-circle-chat-empty">打个招呼吧。</p>}
         {messages.map((row,i)=>{
           const member=row.authorId===null?me:members.find(member=>member.id===row.authorId)||{id:'',name:row.authorName}
+          const tools=showToolCalls&&row.authorId?callsForReply(toolCalls,toolConversationId,row.authorId,row.id,row.id):[]
           const parts=groupStickerParts(row.text,row.authorId===null?libraryStickerSources:authorStickerSources.get(row.authorId))
+          const body=parts.map((part,index)=>
+            typeof part==='string'?part:<img key={index} className="qj-chat-sticker" src={part.src} alt={part.alt} loading="lazy" referrerPolicy="no-referrer"/>)
           const bare=parts.every(part=>typeof part!=='string'||!part.trim()||emojiOnly.test(part.trim()))
           return <Fragment key={row.id}>
             {(i===0||Date.parse(row.at)-Date.parse(messages[i-1].at)>=5*60000||circleDay(new Date(row.at))!==circleDay(new Date(messages[i-1].at)))&&
               <time className="qj-circle-message-time" dateTime={row.at}>{chatTime(row.at)}</time>}
             <article className={'qj-circle-message'+(row.authorId===null?' is-mine':'')}>
-              <Face member={member}/><div><small>{member.name}</small>{row.text&&<p data-circle-bare={bare||undefined}>
-                {parts.map((part,index)=>
-                  typeof part==='string'?part:<img key={index} className="qj-chat-sticker" src={part.src} alt={part.alt} loading="lazy" referrerPolicy="no-referrer"/>)}
-              </p>}
+              <Face member={member}/><div><small>{member.name}</small>
+                {tools.length
+                  ?<div className="qj-circle-tool-bubble"><MessageToolTrace calls={tools}/>{row.text&&<div className="qj-circle-tool-reply">{body}</div>}</div>
+                  :row.text&&<p data-circle-bare={bare||undefined}>{body}</p>}
                 {validChatMediaId(row.stickerId)&&<img className="qj-chat-sticker" src={localAttachmentUrl(chatMediaPath(row.stickerId))} alt="图片表情"/>}
                 {validChatMediaId(row.imageId)&&<img className="qj-circle-chat-image" data-chat-photo-open="" role="button" aria-haspopup="dialog" tabIndex={0}
                   draggable={false} src={localAttachmentUrl(chatMediaPath(row.imageId))} alt="聊天图片"
@@ -525,7 +534,11 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
             </article>
           </Fragment>
         })}
-        {typing&&<ChatWaitingIndicator className="qj-circle-typing" label={typing+'正在回复'}/>}
+        {typing&&!messages.some(row=>row.id===typing.messageId)&&(liveCalls.length
+          ?<article className="qj-circle-message"><Face member={typing.member}/>
+            <div><small>{typing.member.name}</small><div className="qj-circle-tool-bubble"><MessageToolTrace calls={liveCalls}/></div></div>
+          </article>
+          :<ChatWaitingIndicator className="qj-circle-typing" label={typing.member.name+'正在回复'}/>)}
       </div>
     </div>
     {groupError&&<small className="qj-circle-chat-error" role="alert">{groupError}</small>}
