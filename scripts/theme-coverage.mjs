@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
-import { PACK_ICON_KEYS, THEME_PAPER_SLOTS, packCssVars, packFromZip, parseThemePack } from '../src/themePack.mjs'
+import { PACK_ICON_KEYS, THEME_PAPER_SLOTS, SETTINGS_THEME_PAPER_SLOTS, SETTINGS_THEME_TAB_PAPER_SLOTS, packCssVars, packFromZip, parseThemePack } from '../src/themePack.mjs'
 import { SHARED_ICON_ALIASES, isEmbeddedIcon } from '../src/themeIconAssets.mjs'
 import { isZip, readZip } from '../src/zip.mjs'
 
@@ -80,12 +80,17 @@ export async function inspectThemeCoverage(bytes) {
     const missing=keys.filter(key=>!isArt(key))
     add(id,name,missing.length?'fallback':'covered',missing.length?'沿用原画：'+missing.join('、'):'已提供独立素材，显示效果和日期保留待验。')
   }
-  const missingPaper=THEME_PAPER_SLOTS.filter(slot=>!isArt('paper-'+slot))
+  const missingPaper=THEME_PAPER_SLOTS.filter(slot=>!css['--paper-'+slot])
   add('page-backgrounds','页面专用底图',missingPaper.length?'fallback':'covered',
-    missingPaper.length?'沿用共享底图：'+missingPaper.join('、'):'已提供 '+THEME_PAPER_SLOTS.length+' 个页面／场景底图；显示效果需逐页验。')
+    missingPaper.length?'沿用共享底图：'+missingPaper.join('、'):'已提供 '+THEME_PAPER_SLOTS.length+' 个页面／场景底图或明确净色；显示效果需逐页验。')
+  const settingsArt=[...Object.values(SETTINGS_THEME_PAPER_SLOTS),...Object.values(SETTINGS_THEME_TAB_PAPER_SLOTS)]
+  const settingsCovered=settingsArt.filter(isSlot=>!!css['--paper-'+isSlot]).length
+  add('settings-art','设置分区底图',settingsCovered===settingsArt.length?'covered':'fallback',`${settingsCovered}/${settingsArt.length} 个设置分区／子页独立底图，其余沿用主题位置底图。`)
   const stitch=css['--bubble-stitch']
-  add('bubble-stitch','聊天气泡缝线',stitch&&stitch!=='none'?'covered':'fallback',
-    stitch&&stitch!=='none'?'已配置；单聊、群聊和语音表现待验。':'未启用独立缝线。')
+  const cornerStitch=css['--bubble-stitch-layout']==='corners'
+  const stitchOn=cornerStitch||Boolean(stitch&&stitch!=='none')
+  add('bubble-stitch','聊天气泡缝线',stitchOn?'covered':'fallback',
+    cornerStitch?'已配置为双侧对角短缝线。':stitchOn?'已配置整圈缝线。':'未启用独立缝线。')
   for (const [id,name,detail] of defaultChecks) add(id,name,'engine',detail)
   // The app stores normalized packs as JSON data URLs. Approximation only:
   // other installed packs and app storage use the same quota.

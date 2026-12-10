@@ -1,3 +1,4 @@
+import {SETTINGS_THEME_PAPER_SLOTS,SETTINGS_THEME_TAB_PAPER_SLOTS} from './themePack.mjs'
 import {CompanionCircle,type CircleReply} from './CompanionCircle'
 import {WindowHome} from './WindowHome'
 import {HomeShade, HomeShadeTrigger, type ShadeEdge} from './HomeShade'
@@ -74,6 +75,9 @@ type AppLayoutProps = {
   modelLabel?:string
   showAssistantEmotion?:boolean
   renderModelPicker?:(close:()=>void)=>ReactNode
+  homeLayout?:string
+  stitchLayout?:string
+  assistantStitchLayout?:string
   appearanceStyle?:CSSProperties
   assistantAppearanceStyle?:CSSProperties
   assistantIcons?:Record<string,string>
@@ -669,8 +673,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const reliefPosition=settingsDetail?settingsReliefPlacement(section,currentSettingsTab,section==='供应商与订阅'?props.vendorPageTitle:undefined):undefined
   const paperSlot=view==='settings'?(reliefPosition?'settings-'+reliefPosition:'settings'):
     view==='memory-space'?(memoryTab==='dream'?'dream':'memory'):view==='phone'&&phoneApp?'phone-app':view
+  const settingsArt=section?SETTINGS_THEME_PAPER_SLOTS[section]:undefined
+  const tabArt=SETTINGS_THEME_TAB_PAPER_SLOTS[props.vendorPageTitle&&section==='供应商与订阅'?props.vendorPageTitle:currentSettingsTab]
+  const settingsPaper=settingsArt?(tabArt?`var(--paper-${tabArt},var(--paper-${settingsArt}))`:`var(--paper-${settingsArt})`):undefined
+  const pageStyle=settingsDetail&&settingsPaper?{...props.appearanceStyle,'--settings-feature-paper':settingsPaper} as CSSProperties:props.appearanceStyle
+  const scrapbook=(props.homeLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--home-layout'])==='scrapbook'
   const assistantIconScope=view==='chat'||view==='phone'||view==='phone-call'||view==='phone-mood'||view==='album'||view==='memory-space'||view==='profile'
-  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-main-nav={showMainNav||undefined} style={props.appearanceStyle}>
+  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={showMainNav||undefined} style={pageStyle}>
     {view!=='circle-chat'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':'')} style={view==='chat'?activeChatStyle:undefined}>
       {view!=='home'&&<button type="button" className="qj-icon" aria-label="返回" onClick={handleBack}><IconBack size={18}/></button>}
       {view==='chat'
@@ -709,7 +718,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         chatOpen={view==='circle-chat'} onOpenChat={()=>go('circle-chat')} onBack={handleBack}
         transcribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}/>}
       {view==='home'&&<WindowHome
-        main={mainOwner} date={clock} onPin={pinWindow}
+        scrapbook={scrapbook} main={mainOwner} date={clock} onPin={pinWindow}
         windows={people.map(owner=>{
           const conversations=data.conversations[owner]||[]
           const recent=liveConversations(conversations)[0]
@@ -735,7 +744,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         onProfile={owner=>{setPerson(owner);go('profile')}}
         onRename={props.onRenameConversation} onArchive={props.onArchiveConversation} onDelete={props.onDeleteConversation}
       />}
-      {view === 'chat' && <div className="qj-chat assistant-theme-scope" ref={chatRef} data-conversation-id={activeConversation?.id} data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={{ fontSize: display.fontSize, backgroundImage:props.chatBackgroundUrl?`url(${assetUrl(props.chatBackgroundUrl)})`:undefined, ...(props.bubbleImageUrl?{"--qj-bubble-image":`url(${assetUrl(props.bubbleImageUrl)})`}:{}) } as CSSProperties}>
+      {view === 'chat' && <div className="qj-chat assistant-theme-scope" ref={chatRef} data-conversation-id={activeConversation?.id} data-background={props.chatBackground} data-stitch-layout={props.assistantStitchLayout??props.stitchLayout??(activeChatStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']} data-bubble={props.bubbleStyle} style={{ fontSize: display.fontSize, backgroundImage:props.chatBackgroundUrl?`url(${assetUrl(props.chatBackgroundUrl)})`:undefined, ...(props.bubbleImageUrl?{"--qj-bubble-image":`url(${assetUrl(props.bubbleImageUrl)})`}:{}) } as CSSProperties}>
         {historyStart > 0 && <button type="button" className="qj-history-more" onClick={loadOlderMessages}>加载更早消息</button>}
         {actualMessages.slice(historyStart).map((m,i)=>{
           const isPlayableVoice=(a:Attachment)=>a.type?.startsWith('audio/')&&Boolean(a.preview||a.dataUrl||a.assetId)

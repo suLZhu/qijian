@@ -20,7 +20,7 @@ function readStampMotifs(){
   try{return JSON.parse(localStorage.getItem(WINDOW_STAMP_KEY)||'{}')}catch{return {}}
 }
 type HomeProps={
-  windows:WindowInfo[]; main:string; date:Date; onPin:(owner:string)=>void
+  windows:WindowInfo[]; scrapbook?:boolean; main:string; date:Date; onPin:(owner:string)=>void
   onChat:(owner:string,session?:string)=>void; onProfile:(owner:string)=>void
   onCreate?:(owner:string)=>void
   onPinSession?:(owner:string,session:string)=>void
@@ -64,7 +64,7 @@ function sessionTime(iso:string,date:Date){
   return year+(at.getMonth()+1)+'/'+at.getDate()+' '+time
 }
 
-export function WindowHome({windows,main,date,onPin,onChat,onProfile,onCreate,onPinSession,onRename,onArchive,onDelete}:HomeProps){
+export function WindowHome({scrapbook=false,windows,main,date,onPin,onChat,onProfile,onCreate,onPinSession,onRename,onArchive,onDelete}:HomeProps){
   const [savedMotifs,setSavedMotifs]=useState<unknown>(readStampMotifs)
   const allKeys=windows.flatMap(owner=>[...owner.sessions,...owner.archived].map(row=>stampKey(owner.id,row.id)))
   const motifs=stampAssignments(savedMotifs,allKeys)
@@ -119,7 +119,7 @@ export function WindowHome({windows,main,date,onPin,onChat,onProfile,onCreate,on
     return ()=>{window.removeEventListener(PULSE_SURFACE_EVENT,refresh);window.removeEventListener('storage',refresh)}
   },[])
   const moment=windowMoment(date)
-  return <div className="qj-home" data-window-phase={moment.phase} data-stable-paint={(Capacitor.getPlatform()==='android'||!globalThis.CSS?.supports('color','color-mix(in srgb, black, white)'))||undefined}>
+  return <div className="qj-home" data-home-layout={scrapbook?'scrapbook':undefined} data-window-phase={moment.phase} data-stable-paint={(Capacitor.getPlatform()==='android'||!globalThis.CSS?.supports('color','color-mix(in srgb, black, white)'))||undefined}>
     <div className="qj-home-people">
       {ordered.map((item,index)=>{
         const primary=index===0
@@ -130,11 +130,11 @@ export function WindowHome({windows,main,date,onPin,onChat,onProfile,onCreate,on
         return <article key={item.id} className={'qj-home-person'+(primary?' is-main':'')} data-window-ambience={pulse?.label?'authored':undefined}>
           <div className="qj-window-card">
             <div className="qj-window-pane">
-              {primary&&<div className="qj-window-scene" aria-hidden="true">
+              {(primary||scrapbook)&&<div className="qj-window-scene" aria-hidden="true">
                 <WindowScene flowers={flowers}/>
               </div>}
               <div className="qj-window-info">
-                {!primary&&<div className="qj-home-avatar" aria-hidden="true"><WindowScene flowers={flowers}/></div>}
+                {!primary&&!scrapbook&&<div className="qj-home-avatar" aria-hidden="true"><WindowScene flowers={flowers}/></div>}
                 <div className="qj-window-identity">
                   <strong className="qj-window-name" title={item.name}>{item.name}</strong>
                   <div className="qj-window-state">{pulse?.label?<small className="phone-emotion-empty" role="status">{pulse.label}</small>:<AssistantEmotionBadge assistantId={item.id} fallback={flowers?'窗边养花':moment.state}/>}</div>
@@ -166,9 +166,9 @@ export function WindowHome({windows,main,date,onPin,onChat,onProfile,onCreate,on
                   })}
                 </div>
               </div>
-              {item.archived.length>0&&<button type="button" className="qj-window-tab" aria-label={item.name+'的窗后便签'}
-                title={'查看'+item.archived.length+'条归档会话'} onClick={()=>setPanel({owner:item.id,kind:'archive'})}>
-                <span className="qj-window-tab-label" aria-hidden="true"><IconCopy size={13}/>{item.archived.length}</span>
+              {(scrapbook||item.archived.length>0)&&<button type="button" className="qj-window-tab" aria-label={item.name+'的窗后便签'}
+                title={item.archived.length?'查看'+item.archived.length+'条归档会话':'查看归档会话'} onClick={()=>setPanel({owner:item.id,kind:'archive'})}>
+                <span className="qj-window-tab-label" aria-hidden="true"><IconCopy size={13}/>{item.archived.length||(scrapbook?'归档':'')}</span>
               </button>}
             </div>
           </div>
@@ -215,7 +215,7 @@ export function WindowHome({windows,main,date,onPin,onChat,onProfile,onCreate,on
           <strong>{note.title}</strong>{note.excerpt&&<p>{letterPreview(note.excerpt)}</p>}
           {onArchive&&<button type="button" className="qj-action" onClick={()=>onArchive(note.id,false,selected.id)}>恢复会话</button>}
         </article>)}
-        {!selected.archived.length&&<p role="status">没有归档会话了。</p>}
+        {!selected.archived.length&&<p role="status">暂无归档会话。</p>}
       </div>
     </PaperPanel>}
   </div>

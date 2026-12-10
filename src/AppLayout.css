@@ -109,7 +109,7 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
   display:flex;align-items:center;gap:var(--space-2);padding:var(--qj-header-safe) var(--qj-pad-right) 0 var(--qj-pad-left);background:var(--bg-surface);
   border-bottom:var(--border-width) var(--border-style) var(--border-color);
 }
-.qj-topbar.qj-chat-topbar{position:relative;z-index:1;--qj-gutter:var(--space-2);--qj-header-row:var(--ui-row-height);gap:var(--space-1)}
+.qj-topbar.qj-chat-topbar{position:relative;z-index:1;background-color:var(--chat-topbar-bg,var(--bg-surface));border-bottom-color:var(--chat-topbar-divider,var(--border-color));--qj-gutter:var(--space-2);--qj-header-row:var(--ui-row-height);gap:var(--space-1)}
 .qj-chat-identity{display:flex;align-items:center;gap:var(--space-2);flex:1;min-width:0}
 .qj-chat-header-actions{display:flex;align-items:center;gap:var(--space-half);flex:none}
 .qj-chat-header-actions>.qj-icon{
@@ -220,7 +220,7 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 
 .qj-avatar img{inline-size:100%;block-size:100%;object-fit:cover;border-radius:inherit;display:block}
 
-.qj-chat{background-image:var(--paper-chat,var(--bg-image-page));background-size:cover;background-position:center;background-repeat:no-repeat}
+.qj-chat{background-color:var(--chat-paper-ground,transparent);background-image:var(--paper-chat,var(--bg-image-page));background-size:cover;background-position:center;background-repeat:no-repeat}
 .qj-chat[data-bubble='bare'] .qj-message-content>p,.qj-chat[data-bubble='bare'] .qj-message-content>.rich-text{background:none}
 .qj-chat[data-bubble='outlined'] .qj-message-content>p,.qj-chat[data-bubble='outlined'] .qj-message-content>.rich-text{background:none;border:var(--border-width) var(--border-style) var(--border-color)}
 .qj-chat[data-bubble='image'] .qj-message-content>p,.qj-chat[data-bubble='image'] .qj-message-content>.rich-text{background-image:var(--qj-bubble-image);background-size:100% 100%}
@@ -240,7 +240,7 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 .qj-compose-box:focus-within{border-color:var(--accent-color)}
 /* The composer shell is the focus frame; the inner long-text control must not draw a second line. */
 .qj-composer .qj-long-text .qj-compose-input:focus{outline:none;box-shadow:var(--shadow-none)}
-.qj-compose-box .qj-compose-input{display:block;flex:none;inline-size:100%;min-block-size:0;max-block-size:none;padding:var(--space-1) var(--space-2) 0;border:0;border-radius:0;background:var(--transparent);overflow-y:auto;font-size:var(--chat-composer-font,var(--type-button))}
+.qj-compose-box .qj-compose-input{display:block;flex:none;inline-size:100%;min-block-size:0;max-block-size:none;padding:var(--space-1) var(--space-2) 0;border:0;border-radius:0;background:var(--transparent);overflow-y:auto;font-family:inherit;font-size:var(--chat-composer-font,var(--type-button))}
 .qj-compose-actions{display:flex;align-items:center;gap:calc(var(--space-1) / 2);padding:0 var(--space-1) var(--space-1);min-inline-size:0}
 .qj-compose-spacer{flex:1}
 .qj-compose-actions :is(.qj-icon,.qj-send){inline-size:var(--qj-chat-icon);block-size:var(--qj-chat-icon);min-inline-size:var(--qj-chat-icon)}
@@ -495,13 +495,13 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 
 /* Paper slots opt in with CSS variables and fall back to the shared wallpaper. */
 .qj-preview[data-theme-paper=home]{--page-paper:var(--paper-home)}
-.qj-preview[data-theme-paper=chat]{--page-paper:var(--paper-chat)}
+.qj-preview[data-theme-paper=chat]{--page-paper:var(--paper-chat);background-color:var(--chat-paper-ground,var(--bg-page))}
 .qj-preview[data-theme-paper=circle]{--page-paper:var(--paper-circle)}
 .qj-preview[data-theme-paper=circle-chat]{--page-paper:var(--paper-circle-chat)}
-.qj-preview[data-theme-paper=settings]{--page-paper:var(--paper-settings)}
-.qj-preview[data-theme-paper=settings-top]{--page-paper:var(--paper-settings-top,var(--paper-settings))}
-.qj-preview[data-theme-paper=settings-middle]{--page-paper:var(--paper-settings-middle,var(--paper-settings))}
-.qj-preview[data-theme-paper=settings-bottom]{--page-paper:var(--paper-settings-bottom,var(--paper-settings))}
+.qj-preview[data-theme-paper=settings]{--page-paper:var(--settings-feature-paper,var(--paper-settings))}
+.qj-preview[data-theme-paper=settings-top]{--page-paper:var(--settings-feature-paper,var(--paper-settings-top,var(--paper-settings)))}
+.qj-preview[data-theme-paper=settings-middle]{--page-paper:var(--settings-feature-paper,var(--paper-settings-middle,var(--paper-settings)))}
+.qj-preview[data-theme-paper=settings-bottom]{--page-paper:var(--settings-feature-paper,var(--paper-settings-bottom,var(--paper-settings)))}
 .qj-preview[data-theme-paper=phone]{--page-paper:var(--paper-phone)}
 .qj-preview[data-theme-paper=phone-app]{--page-paper:var(--paper-phone-app)}
 .qj-preview[data-theme-paper=phone-call]{--page-paper:var(--paper-phone-call)}
@@ -510,3 +510,26 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 .qj-preview[data-theme-paper=memory]{--page-paper:var(--paper-memory)}
 .qj-preview[data-theme-paper=dream]{--page-paper:var(--paper-dream)}
 .qj-preview[data-theme-paper=profile]{--page-paper:var(--paper-profile)}
+
+/* Two ink stitches, opt-in and independent of bubble fill. No marks on attachments. */
+:is(.qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.from .qj-ai-bubble:not(.qj-voice-only):not(:has(img)),
+    .qj-preview-circle-chat[data-stitch-layout=corners] .qj-circle-message:not(.is-mine) p:not(:has(img))) {
+  --stitch-ink:var(--bubble-stitch-ai,var(--divider-color)); position:relative;
+}
+:is(.qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine :is(.qj-message-content>p,.qj-user-voice-text),
+    .qj-preview-circle-chat[data-stitch-layout=corners] .qj-circle-message.is-mine p:not(:has(img))) {
+  --stitch-ink:var(--bubble-stitch-me,var(--divider-color)); position:relative;
+}
+:is(.qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.from .qj-ai-bubble:not(.qj-voice-only):not(:has(img)),
+    .qj-preview-circle-chat[data-stitch-layout=corners] .qj-circle-message:not(.is-mine) p:not(:has(img)),
+    .qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine :is(.qj-message-content>p,.qj-user-voice-text),
+    .qj-preview-circle-chat[data-stitch-layout=corners] .qj-circle-message.is-mine p:not(:has(img)))::after {
+  content:"";position:absolute;pointer-events:none;inline-size:var(--space-3);block-size:var(--border-width);
+  inset-block-start:0;inset-inline-start:var(--space-1);background:linear-gradient(90deg,var(--stitch-ink) 0 38%,transparent 38% 61%,var(--stitch-ink) 61%);transform:rotate(-12deg);
+}
+:is(.qj-chat[data-stitch-layout=corners] .qj-message.mine :is(.qj-message-content>p,.qj-user-voice-text),
+    .qj-preview-circle-chat[data-stitch-layout=corners] .qj-circle-message.is-mine p)::after {
+  inset:auto var(--space-1) 0 auto;
+}
+
+.qj-preview-circle-chat[data-stitch-layout=corners] .qj-circle-message p{border-color:transparent}

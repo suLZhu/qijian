@@ -63,7 +63,7 @@
 .qj-circle-chat{
   position:relative;display:flex;flex-direction:column;inline-size:100%;min-inline-size:0;min-block-size:0;
 }
-.qj-circle-chat-top{position:relative;z-index:2;background:var(--bg-page);gap:var(--space-1)}
+.qj-circle-chat-top{position:relative;z-index:2;background:var(--chat-topbar-bg,var(--bg-page));gap:var(--space-1)}
 .qj-circle-chat-top>.qj-icon{border:0;background:var(--transparent);color:var(--accent-color)}
 .qj-circle-roster{display:flex;align-items:center;flex:1;min-inline-size:0;gap:var(--space-2)}
 .qj-circle-roster>span{display:flex;align-items:center;gap:var(--space-1);min-inline-size:0}

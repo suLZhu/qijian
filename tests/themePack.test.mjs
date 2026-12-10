@@ -225,3 +225,18 @@ test('分页面纸底与输入框样式作为可回退的主题变量',()=>{
   assert.equal(packCssVars(pack)['--home-pocket-seam'],'none')
   assert.throws(()=>normalizeThemePack({name:'非法地址',tokens:{'paper-chat':'url(javascript:alert(1))'}}),/格式不对/)
 })
+
+test('scrapbook layout, corner stitches and dedicated settings artwork are opt-in theme tokens',async()=>{
+  const {normalizeThemePack,packCssVars,SETTINGS_THEME_PAPER_SLOTS,SETTINGS_THEME_TAB_PAPER_SLOTS}=await import('../src/themePack.mjs')
+  const p=normalizeThemePack({name:'Wax',tokens:{
+    '--home-layout':'scrapbook','--bubble-stitch-layout':'corners',
+    '--paper-models':'url(https://example.com/models.webp)','--paper-skill':'none',
+  }})
+  const vars=packCssVars(p)
+  assert.equal(vars['--home-layout'],'scrapbook')
+  assert.equal(vars['--bubble-stitch-layout'],'corners')
+  assert.equal(vars['--paper-'+SETTINGS_THEME_PAPER_SLOTS['供应商与订阅']],'url(https://example.com/models.webp)')
+  assert.equal(vars['--paper-'+SETTINGS_THEME_TAB_PAPER_SLOTS.SKILL],'none')
+  assert.equal(packCssVars(normalizeThemePack({name:'Old',tokens:{accent:'#223344'}}))['--home-layout'],undefined)
+  assert.throws(()=>normalizeThemePack({name:'Invalid',tokens:{'--home-layout':'unexpected'}}))
+})

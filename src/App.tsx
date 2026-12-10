@@ -3336,12 +3336,16 @@ export default function App() {
   const bgUrl=bgId==='custom1'?customAssets.bg1:bgId==='custom2'?customAssets.bg2:''
   const bubbleUrl=bubbleId==='image'?customAssets.bubble:''
   const assistantVars=packCssVars(assistantPack||null)
+  if(assistantPack&&assistantVars['--bg-image-page']&&!assistantVars['--paper-chat'])assistantVars['--paper-chat']=assistantVars['--bg-image-page']
   const chatAggregate=selectedAggregate(routeState,person)
   const vendorPageTitle=modelSettingsSection==='vendor:aggregate'?'聚合线路':modelSettingsSection==='vendor:subscription'?'订阅账号':
     vendors.find(v=>'vendor:'+v.id===modelSettingsSection)?.name
   return <>
   <AppLayout
     vendorPageTitle={vendorPageTitle}
+    homeLayout={activePack?.tokens['--home-layout']}
+    stitchLayout={activePack?.tokens['--bubble-stitch-layout']}
+    assistantStitchLayout={assistantPack?(assistantPack.tokens['--bubble-stitch-layout']||'outline'):undefined}
     assistantAppearanceStyle={assistantVars as React.CSSProperties}
     assistantIcons={assistantPack?.icons}
     chatBackground={bgClass}

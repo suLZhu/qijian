@@ -18,3 +18,10 @@ npm run --silent theme:check -- '主题包.json' --json
 - [ ] 连续切换「花笺 → 新主题 → 花笺 → 新主题 → 重启」；核验素材与字体落盘、默认还原、用户内容不变。
 
 「包已提供」只是静态检查通过，不代表图片解码、字体字形、系统权限及真机表现通过。修改导入器或新增主题插槽时，更新巡检并补充浏览器和真机用例。
+
+## 复古手账主题的可选插槽
+
+- `--home-layout: scrapbook` 改用错落手账画纸。未声明则保留默认双窗结构。两张窗画仍通过 `--home-record-image` 与 `--home-flowers-image` 更换；邮票和窗后归档读取原有会话，不另存一份。
+- `--bubble-stitch-layout: corners` 用 `--bubble-stitch-me` 与 `--bubble-stitch-ai` 画两处短缝线，气泡底色可分别配置透明。旧包的整圈缝线仍由 `--bubble-stitch` 控制。
+- 设置功能区及独立子页支持各自的 `--paper-*`。列表见 `SETTINGS_THEME_PAPER_SLOTS` 与 `SETTINGS_THEME_TAB_PAPER_SLOTS`；子页未配置时继承分区和原有的顶部／中部／底部插槽。
+- 浏览器验收包含 `scrapbook-theme`，检查 320px 三枚会话邮票、空归档和恢复、透明缝线以及切回旧双窗结构。

@@ -1,0 +1,96 @@
+<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width, initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React,{useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {normalizeThemePack,packCssVars,packFromZip,upsertThemePack,loadThemePacks,applyPackVars} from '/src/themePack.mjs'
+import {openSettings} from './openSettings.js'
+const q=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
+const wait=(ms=25)=>new Promise(r=>setTimeout(r,ms))
+const check=(ok,what)=>{if(!ok)throw Error(what)}
+async function until(f,what){for(let i=0;i<160;i++){const x=f();if(x)return x;await wait()}throw Error(what)}
+const people=[{id:'a',name:'晏未晞'},{id:'b',name:'言朔'}]
+const row=(id,title,day,archived=false)=>({id,title,archived,messages:[{id:id+'u',role:'user',content:'今天天气不错。',at:new Date(2026,11,day,12).toISOString()},{id:id+'r',role:'assistant',content:'海风吹过窗台。',at:new Date(2026,11,day,13).toISOString()}]})
+const initial={a:[row('a1','会话一',10),row('a2','会话二',9),row('a3','会话三',8)],b:[row('b1','另一个',5,true)]}
+const zipParam=new URLSearchParams(location.search).get('zip')
+let opened=''
+try{
+ const tokenPack=normalizeThemePack({name:'蜡笔测试',tokens:{'home-layout':'scrapbook','bubble-stitch-layout':'corners','bubble-stitch-ai':'#355e87','bubble-stitch-me':'#a34b3e'},bubble:{style:'soft',ai:'rgba(0,0,0,0)',me:'rgba(0,0,0,0)'}})
+ const pack=zipParam?await packFromZip(await (await fetch(zipParam)).arrayBuffer()):tokenPack
+ upsertThemePack(pack)
+ check(loadThemePacks().some(x=>x.id===pack.id),'完整主题包未持久化')
+ applyPackVars(pack)
+ let setTheme
+ function Demo(){
+   const [conversations,set]=useState(initial)
+   const [person,setPerson]=useState('a')
+   const [ids,setIds]=useState({a:'a1',b:'b1'})
+   const [packOn,toggle]=useState(true)
+   setTheme=toggle
+   return React.createElement(AppLayout,{assistants:people,conversations,person,activeIds:ids,
+      homeLayout:packOn?pack.tokens['--home-layout']:undefined,stitchLayout:packOn?pack.tokens['--bubble-stitch-layout']:undefined,bubbleStyle:'soft',
+      onPersonChange:setPerson,
+      onConversationChange:(id,p)=>{opened=p+':'+id;setPerson(p);setIds(v=>({...v,[p]:id}))},
+      onArchiveConversation:(id,archived,p)=>set(c=>({...c,[p]:c[p].map(r=>r.id===id?{...r,archived}:r)})),
+   })
+ }
+ createRoot(q('#app')).render(React.createElement(Demo))
+ const home=await until(()=>q('.qj-home[data-home-layout=scrapbook]'),'未切入手账双窗')
+ const page=q('.qj-preview'); page.style.inlineSize='320px'
+ let [hero,second]=all('.qj-home-person')
+ const stamps=hero.querySelector('.qj-window-stamps')
+ const dates=()=>[...stamps.querySelectorAll('time')].map(t=>t.textContent).join(',')
+ check(stamps.clientWidth>=stamps.scrollWidth-1&&dates()==='12.10,12.09,12.08','320px 三枚邮票溢出或日期不对应')
+ check(all('.qj-window-scene').length===2&&!q('.qj-home-avatar'),'副窗仍是缩略头像')
+ check(hero.querySelector('.qj-window-tab')&&second.querySelector('.qj-window-tab'),'归档标签未常驻')
+ const tab=hero.querySelector('.qj-window-tab')
+ const r=tab.getBoundingClientRect()
+ check(tab.contains(document.elementFromPoint(r.x+r.width/2,r.top+6)),'归档纸标签无法点中')
+ if(zipParam){
+   const pictures=all('.qj-window-scene img').map(img=>getComputedStyle(img).content)
+   check(pictures.every(x=>x.includes('data:image/webp'))&&new Set(pictures).size===2,'两幅主题原画未分别覆盖')
+   check(pack.font?.src&&await document.fonts.load('16px '+getComputedStyle(page).fontFamily.split(',')[0],'晏未晞'),'嵌入字体未加载')
+   window.previewReady=true
+   await wait(750)
+ }
+ tab.click(); await until(()=>q('[role=dialog]'),'无法打开空归档')
+ check(q('.qj-window-archives').textContent.includes('暂无归档'),'空状态不清晰')
+ q('.qj-paper-close').click(); await until(()=>!q('[role=dialog]'),'归档页未关闭')
+ second.querySelector('.qj-window-tab').click()
+ await until(()=>q('.qj-window-archives'),'无法打开另一个助手归档')
+ check(q('.qj-window-archives').textContent.includes('另一个'),'没有列出原归档会话')
+ q('.qj-window-archives button').click()
+ await until(()=>q('.qj-window-archives')?.textContent.includes('暂无归档'),'归档恢复后列表没更新')
+ q('.qj-paper-close').click(); await until(()=>!q('[role=dialog]'),'归档页未关闭')
+ check(second.querySelectorAll('.qj-window-stamp').length===1,'恢复后邮票未返回对应助手')
+ stamps.querySelectorAll('button')[2].click()
+ await until(()=>q('.qj-chat[data-conversation-id=a3]'),'第三枚邮票未打开对应会话')
+ check(opened==='a:a3','打开错助手或会话')
+ const bubble=await until(()=>q('.qj-message.mine .qj-message-content>p'),'会话文本没显示')
+ const after=getComputedStyle(bubble,'::after')
+ check(after.content==='""'&&after.backgroundImage.includes('163, 75, 62'),'用户气泡未绘制两针砖红')
+ check(getComputedStyle(bubble).backgroundColor==='rgba(0, 0, 0, 0)','透明底未生效')
+ if(zipParam)check(getComputedStyle(q('.qj-chat')).backgroundImage.includes('data:image/webp'),'聊天小画未覆盖')
+ await openSettings()
+ const paper=()=>getComputedStyle(q('.qj-preview')).backgroundImage
+ if(zipParam){
+   const distinct=new Set([paper()])
+   for(const name of ['供应商与订阅','工作流','记忆管理']){
+     q('[data-settings-entry="'+name+'"]').click()
+     await until(()=>q('[data-settings-surface=detail]'),'设置子页未打开')
+     distinct.add(paper())
+     q('.qj-topbar button[aria-label=返回]').click()
+     await until(()=>q('[data-settings-surface=index]'),'设置未正常返回')
+   }
+   check(distinct.size===4&&[...distinct].every(x=>x.startsWith('url("data:image/webp')),'设置小画仍共享底图')
+ }
+ q('.qj-topbar button[aria-label=返回]').click()
+ await until(()=>q('.qj-home,.qj-chat'),'未离开设置')
+ if(!q('.qj-home'))q('.qj-topbar button[aria-label=返回]').click()
+ await until(()=>q('.qj-home'),'未回到主页')
+ applyPackVars(null);setTheme(false)
+ await until(()=>q('.qj-home:not([data-home-layout])'),'切回花笺后手账样式未清除')
+ check(all('.qj-window-scene').length===1&&!!q('.qj-home-avatar'),'切回花笺后窗景结构不对')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent=String(e.stack||e)}
+</script></body></html>

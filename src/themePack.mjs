@@ -38,8 +38,20 @@ export const COMPONENT_TOKEN_KEYS = ['pill-height','pill-padding','pill-radius',
 const homeColorTokens=['home-page-ground','home-letter-paper','home-window-border','home-ink','home-muted','home-dot-active','home-scene-sky','home-scene-horizon','home-scene-shade','home-silhouette','home-silhouette-rim','home-window-light','home-stamp-paper','home-stamp-ink','home-stamp-olive','home-stamp-olive-ink','home-stamp-honey','home-stamp-clay','home-stamp-sepia','home-stamp-petal']
 const stampMotifs=['sprig','wildflower','record','airplane','cottage','cats']
 export const THEME_PAPER_SLOTS=['home','chat','circle','circle-chat','moments','settings','settings-top','settings-middle','settings-bottom','phone','phone-app','phone-call','phone-mood','album','memory','dream','profile','dialog']
-const artTokens=['bg-image-page','relief-image',...THEME_PAPER_SLOTS.map(slot=>'paper-'+slot),'home-record-image','home-flowers-image','home-quick-art',...stampMotifs.map(motif=>'home-stamp-art-'+motif)]
-export const DESIGN_TOKEN_KEYS = ['bg-page','bg-surface','bg-subtle','bg-image-page','relief-image','relief-opacity','relief-native','utility-icon-size','border-color','border-width','border-style','divider-color','text-primary','text-secondary','accent-color','accent-text','radius-card','radius-control','radius-sheet','shadow-card','scrim',...homeColorTokens,...artTokens.filter(key=>key!=='bg-image-page'&&key!=='relief-image'),'home-window-stitch','home-window-stitch-color','bubble-stitch','bubble-stitch-me','bubble-stitch-ai','home-card-bg','home-pocket-bg','home-pocket-shadow','home-info-bg','settings-row-bg','settings-group-bg','home-pocket-seam','home-pane-seam','home-info-seam','home-state-seam','chat-composer-bg','chat-composer-chrome','chat-composer-seam','chat-compose-model-bg',...Object.keys(densityRanges),...COMPONENT_TOKEN_KEYS]
+export const SETTINGS_THEME_PAPER_SLOTS={
+  '外观与主题':'appearance','聊天与消息':'chat-settings','供应商与订阅':'models','模型功能':'features','AI 用量账本':'usage',
+  '世界书与 MCP':'world','记忆管理':'memory-settings','工作流':'workflow','安卓原生设置':'android','备份、诊断、说明':'maintenance',
+}
+export const SETTINGS_THEME_TAB_PAPER_SLOTS={
+  '全局主题':'appearance-global','助手主题':'appearance-assistant',
+  '聊天展示':'chat-display','信息注入':'context','表情包管理':'stickers','工具调用':'tools',
+  '生图':'image-gen','语音':'tts','听觉':'asr','Token 金额':'usage-cost','Token 使用明细':'usage-detail',
+  '世界书':'worldbook','MCP':'mcp','SKILL':'skill','自主生活':'autonomy',
+  '备份与恢复':'backup','问题诊断':'diagnostics','工具看板':'tool-board','使用说明':'manual','关于栖间':'about',
+  '订阅账号':'subscriptions','聚合线路':'aggregates',
+}
+const artTokens=['bg-image-page','relief-image',...[...THEME_PAPER_SLOTS,...Object.values(SETTINGS_THEME_PAPER_SLOTS),...Object.values(SETTINGS_THEME_TAB_PAPER_SLOTS)].map(slot=>'paper-'+slot),'home-record-image','home-flowers-image','home-quick-art',...stampMotifs.map(motif=>'home-stamp-art-'+motif)]
+export const DESIGN_TOKEN_KEYS = ['bg-page','bg-surface','bg-subtle','bg-image-page','relief-image','relief-opacity','relief-native','utility-icon-size','border-color','border-width','border-style','divider-color','text-primary','text-secondary','accent-color','accent-text','radius-card','radius-control','radius-sheet','shadow-card','scrim',...homeColorTokens,...artTokens.filter(key=>key!=='bg-image-page'&&key!=='relief-image'),'home-layout','home-binding-ink','home-window-stitch','home-window-stitch-color','bubble-stitch','bubble-stitch-layout','bubble-stitch-me','bubble-stitch-ai','home-card-bg','home-pocket-bg','home-pocket-shadow','home-info-bg','settings-row-bg','settings-group-bg','home-pocket-seam','home-pane-seam','home-info-seam','home-state-seam','chat-paper-ground','chat-topbar-bg','chat-topbar-divider','chat-composer-bg','chat-composer-chrome','chat-composer-seam','chat-compose-model-bg',...Object.keys(densityRanges),...COMPONENT_TOKEN_KEYS]
 const designAliases = {'bg-page':'pageBg','bg-surface':'surface','bg-subtle':'field','border-color':'line','text-primary':'ink','text-secondary':'muted','accent-color':'accent','accent-text':'accentContrast'}
 function validDesignToken(key,value){
   if(typeof value!=='string')return false
@@ -49,6 +61,8 @@ function validDesignToken(key,value){
   }
   if(/[;{}]/.test(value))return false
   if(key==='relief-opacity')return /^(?:0(?:\.[0-9]+)?|1(?:\.0+)?)$/.test(value.trim())
+  if(key==='home-layout')return /^(windows|scrapbook)$/.test(value)
+  if(key==='bubble-stitch-layout')return /^(outline|corners)$/.test(value)
   if(key==='relief-native')return /^[01]$/.test(value.trim())
   if(Object.hasOwn(densityRanges,key)){
     const match=/^(0|[0-9]+(?:\.[0-9]+)?px)$/.exec(value.trim())
@@ -239,7 +253,7 @@ export function packCssVars(pack) {
     vars['--pack-bg-opacity'] = String(pack.background.opacity)
   }
   if (pack.font?.family || pack.font?.src) {
-    const family = pack.font.src ? packedFontFamily(pack)+', system-ui, "Noto Sans SC", sans-serif' : pack.font.family
+    const family = pack.font.src ? packedFontFamily(pack)+', "Noto Sans CJK SC", "Noto Sans SC", system-ui, sans-serif' : pack.font.family
     vars['--theme-font-family'] = family
     vars['--pack-font-family'] = family
   }

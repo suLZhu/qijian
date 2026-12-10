@@ -32,5 +32,7 @@ export function applyAssistantPackFont(pack: ThemePack | null): void
 export function applyPackVars(pack: ThemePack | null, fallback?: Record<string,string>): void
 export function packFromZip(buffer: ArrayBuffer | Uint8Array): Promise<ThemePack>
 
+export const SETTINGS_THEME_TAB_PAPER_SLOTS: Readonly<Record<string, string>>
+export const SETTINGS_THEME_PAPER_SLOTS: Readonly<Record<string, string>>
 export const DESIGN_TOKEN_KEYS: string[]
 export const PACK_VAR_NAMES: string[]
