@@ -2987,9 +2987,11 @@ export default function App() {
         timed.throwIfAborted()
         memoryContext=circleMemoryContext(records.filter(row=>!hasPrivateMemorySource(row,conversationsRef.current[target]||[])),target,query,{vector,cosine,model:memoryModel.model})
       }
-      const transcript=history.slice(-18).map(row=>({
+      const recent=history.slice(-18)
+      const latestUser=recent.findLastIndex(row=>row.authorId===null)
+      const transcript=recent.map((row,index)=>({
         speaker:row.authorId===null?'用户':row.authorId===target?'你':row.authorName,
-        text:[row.text,row.stickerId?'［图片表情］':row.imageId?'［聊天图片］':''].filter(Boolean).join(' ').slice(0,1800),
+        text:[row.text,row.stickerId?'［图片表情］':row.imageId?'［聊天图片］':''].filter(Boolean).join(' ').slice(0,index===latestUser?4100:1800),
       }))
       const prefs=loadChatDisplay()
       const mcp=prefs.toolsEnabled&&prefs.toolRoundLimit>1?await loadChatMcpMount(apiFetch,target,timed):null
@@ -3498,11 +3500,12 @@ export default function App() {
     }
     return true
   }
-  function sendChatMessage(text:string,attachments:MessageAttachment[],onUserAccepted?:()=>void){
+  function sendChatMessage(text:string,attachments:MessageAttachment[],onUserAccepted?:()=>void,preserveDraft=false){
     const conversationId=activeConversationIdsRef.current[person]
     if(!conversationId)return Promise.resolve('fail' as const)
     const scope=pendingScopeKey(person,conversationId)
     if(sendingRef.current[scope]) {
+      if(preserveDraft)return Promise.resolve('fail' as const)
       if(pendingSendsRef.current[scope]) {
         setChatError('已有待发送消息，请先编辑或撤回，当前输入已保留。',scope)
         return Promise.resolve('fail' as const)
@@ -3514,7 +3517,7 @@ export default function App() {
     // send() owns the draft after it inserts the user bubble. A failed model
     // response must not restore that already-visible message into the composer.
     // A preflight rejection never inserts a bubble and leaves the draft intact.
-    return send(text,attachments,{conversationId,onUserAccepted})
+    return send(text,attachments,{conversationId,onUserAccepted,preserveDraft})
   }
   // 聊天页优先用当前助手的独立外观（角色外观），否则跟随全局
   const effAppearance=personAppearance[person]

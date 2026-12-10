@@ -3,6 +3,7 @@ import {MessageToolTrace} from './MessageToolTrace'
 import {callsForReply,useToolCalls} from './toolCalls'
 import {latestRegeneratableMessageId} from './messageOps.mjs'
 import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
+import {ChatNotebookButton} from './ChatNotebook'
 import {ChatWaitingIndicator} from './ChatWaitingIndicator'
 import {SETTINGS_THEME_PAPER_SLOTS,SETTINGS_THEME_TAB_PAPER_SLOTS} from './themePack.mjs'
 import {CompanionCircle,type CircleReply} from './CompanionCircle'
@@ -147,7 +148,7 @@ type AppLayoutProps = {
   onArchiveConversation?: (id: string, archived: boolean, assistantId?:string) => void
   onDeleteConversation?: (id:string,assistantId?:string)=>void|Promise<void>
   onDraftChange?: (value:string)=>void
-  onSend?: (text:string,attachments:Attachment[],onUserAccepted?:()=>void)=>void|Promise<unknown>
+  onSend?: (text:string,attachments:Attachment[],onUserAccepted?:()=>void,preserveDraft?:boolean)=>void|Promise<unknown>
 }
 function stored<T>(key:string, fallback:T):T { try { return JSON.parse(localStorage.getItem(key) || '') as T } catch { return fallback } }
 function readAssistantState() {
@@ -510,6 +511,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const visibleChatScope=useRef('')
   visibleChatScope.current=view==='chat'?scope:''
   const ime=useChatComposerIme(composeRef,props.onDraftChange,view+scope)
+  const notebookHost=useRef<HTMLDivElement>(null)
   const submitLock=useRef<symbol|null>(null)
   const submit = async () => {
     const field=composeRef.current
@@ -1039,11 +1041,21 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       <div className="qj-compose-actions">
         {props.renderModelPicker&&<button type="button" className="qj-compose-model" aria-label="选择模型" onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false);setModelOpen(true)}}><IconGrid size={15}/><span>{props.modelLabel||'选择模型'}</span></button>}
         <div className="qj-compose-spacer"/>
+        {props.onSend&&activeConversation?.id&&<ChatNotebookButton key={scope} destination={displayName(person)} panelHost={()=>notebookHost.current}
+          canSend={!props.sending&&!!activeConversation?.id} beforeOpen={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false)}}
+          send={async(text,accepted)=>{
+            if(visibleChatScope.current!==scope||submitLock.current||!props.onSend)return
+            const lock=Symbol()
+            submitLock.current=lock
+            const release=()=>{if(submitLock.current===lock)submitLock.current=null}
+            try{await props.onSend(text,[],()=>{release();accepted();if(visibleChatScope.current===scope)jumpToLatest()},true)}
+            finally{release()}
+          }}/>}
         <button ref={emojiButton} type="button" className="qj-icon" aria-label="表情" aria-expanded={emojiOpen} onClick={()=>{setToolsOpen(false);setBindingPanel(null);setVoiceScope(null);setTokensOpen(false);setEmojiOpen(v=>!v)}}><IconEmoji size={19}/></button>
         {props.onSendVoice&&activeConversation?.id&&<button type="button" className="qj-icon" aria-label="语音输入" onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceScope(scope)}}><IconMic size={19}/></button>}
         <button ref={toolsButton} type="button" className="qj-icon" aria-label="聊天工具" aria-expanded={quickPanelOpen} onClick={()=>{setBindingPanel(null);setVoiceScope(null);setEmojiOpen(false);setTokensOpen(false);setToolsOpen(!quickPanelOpen)}}><IconPlus size={18}/></button>
         {props.sending&&!draft.trim()&&!attachments.length&&!ime.active?<button type="button" className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>:<button type="button" className="qj-send" aria-label="发送" disabled={(!draft.trim()&&!attachments.length&&!ime.active)||readingFiles} onPointerDown={ime.preserveFocus} onClick={()=>void submit()}><IconSend size={17}/></button>}
-      </div></div></div>}
+      </div></div><div ref={notebookHost}/></div>}
     {view === 'chat' && speechStatus && <div className="qj-chat-speech-status assistant-theme-scope" style={activeChatStyle} role="status">{speechStatus}{speechPlayer.current&&<button type="button" onClick={()=>{stopSpeech();setSpeechStatus('')}}>停止播放</button>}</div>}
     {showMainNav&&
       <nav className="qj-bottom" aria-label="主要导航">

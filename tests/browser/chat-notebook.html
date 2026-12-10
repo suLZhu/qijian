@@ -1,0 +1,87 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body>
+<div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {readChatNotes,writeChatNote} from '/src/chatNotebook.mjs'
+import {handleBack} from '/src/backStack.mjs'
+const q=s=>document.querySelector(s), A='assistant-yanweixi',B='assistant-yanshuo'
+const modelUrl=location.origin+'/notebook-fixture/v1',calls=[]
+const note='@小晏 @言朔 一条收藏\n'+'正文。'.repeat(620)+'\nhttps://example.test/article', secret='不发送的便签', root=createRoot(q('#app'))
+const assert=(x,m)=>{if(!x)throw Error(m)}
+async function until(fn,m){for(let i=0;i<170;i++){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,30))}throw Error(m)}
+const click=(label,scope='')=>until(()=>q(scope+' [aria-label="'+label+'"]:not(:disabled)'),label+' 不可用').then(b=>b.click())
+const setText=(field,value)=>{
+ Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,value)
+ field.dispatchEvent(new Event('input',{bubbles:true}))
+}
+const network=window.fetch
+try{
+ window.fetch=async (input,init)=>{
+   if(String(input)!==modelUrl+'/chat/completions')return network(input,init)
+   const payload=JSON.parse(init.body)
+   const user=payload.messages.findLast(m=>m.role==='user')
+   const text=user?.content||'', prefix='这轮的群聊记录：\n'
+   const selected=typeof text==='string'&&(text.startsWith(prefix)?
+      JSON.parse(text.slice(prefix.length)).findLast(row=>row.speaker==='用户')?.text:text)
+   if(typeof selected!=='string'||!selected.includes(note))return Response.json({choices:[{message:{content:'{}'}}]})
+   calls.push(payload)
+   const message={content:'收到便签 '+payload.model}
+   return payload.stream
+     ?new Response('data: '+JSON.stringify({choices:[{delta:message}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+     :Response.json({choices:[{message}]})
+ }
+ const vendor={id:'fixture',name:'模拟',endpoint:modelUrl,apiProtocol:'openai',keys:[{id:'fixture-key',value:'fake-key'}],models:[{id:'model-a',selected:true},{id:'model-b',selected:true}]}
+ const profiles=['a','b'].map(x=>({id:'profile-'+x,name:x,vendorId:vendor.id,endpoint:modelUrl,model:'model-'+x}))
+ for(const [key,value] of Object.entries({assistants:[{id:A,name:'小晏'},{id:B,name:'言朔'}],vendors:[vendor],modelProfiles:profiles,
+  defaultModel:profiles[0].id,bindings:{[A]:{modelProfileId:profiles[0].id},[B]:{modelProfileId:profiles[1].id}},
+  activeConversationIds:{[A]:'chat-a',[B]:'chat-b'},conversations:{[A]:[{id:'chat-a',title:'甲会话',messages:[]}],[B]:[{id:'chat-b',title:'乙会话',messages:[]}]},
+  chatDisplay:{toolsEnabled:false,timeEnabled:false},
+ }))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ writeChatNote(localStorage,{text:secret})
+ root.render(React.createElement(App))
+ await click('打开小晏的会话')
+ const field=await until(()=>q('.qj-compose-input'),'输入框未加载')
+ setText(field,'甲原有草稿')
+ await click('记事本')
+ const panel=await until(()=>q('.qj-notebook'),'未打开记事本')
+ assert(panel.getBoundingClientRect().top>=field.getBoundingClientRect().bottom,'没有嵌在输入框下方')
+ await click('新建便签','.qj-notebook')
+ setText(await until(()=>q('.qj-notebook textarea'),'没有便签编辑区'),note)
+ await click('放大编辑便签内容','.qj-notebook')
+ const full=await until(()=>q('.qj-long-text-expanded'),'没有全屏编辑器')
+ full.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))
+ assert(q('.qj-notebook')&&q('.qj-long-text-expanded'),'点击全屏编辑时误关记事本')
+ q('.qj-long-text-done').click()
+ ;(await until(()=>[...q('.qj-notebook').querySelectorAll('button')].find(b=>b.textContent==='保存便签'&&!b.disabled),'不可保存')).click()
+ await until(()=>readChatNotes(localStorage)[0]?.text===note,'便签未落盘')
+ assert(!calls.length,'保存便签触发了模型')
+ const send=()=>click('发送这条便签','.qj-notebook li:first-child')
+ await send()
+ await until(()=>calls.length===1&&q('.qj-ai-bubble')?.textContent.includes('收到便签 model-a'),'甲没有收到')
+ assert(field.value==='甲原有草稿','发送便签覆盖了私聊草稿')
+ handleBack()
+ await click('打开言朔的会话')
+ await click('记事本')
+ await send()
+ await until(()=>calls.length===2&&q('.qj-ai-bubble')?.textContent.includes('收到便签 model-b'),'乙没有收到')
+ handleBack()
+ ;(await until(()=>q('[data-destination="circle"]'),'没有第二屏入口')).click()
+ ;(await until(()=>q('.qj-circle-group'),'没有聊天室入口')).click()
+ const group=await until(()=>q('.qj-circle-chat textarea.qj-compose-input'),'没有群聊输入框')
+ setText(group,'群聊原有草稿')
+ await click('记事本')
+ assert(q('.qj-notebook-head').textContent.includes('聊天室（群聊）'),'没有标明群聊目的地')
+ await send()
+ await until(()=>calls.length===4&&q('.qj-circle-messages')?.textContent.includes('收到便签 model-b'),'群聊未通过原发送链路回复')
+ assert(group.value==='群聊原有草稿','发送便签覆盖了群聊草稿')
+ assert(!JSON.stringify(calls).includes(secret),'未选择的便签泄漏到聊天请求')
+ await click('记事本')
+ assert(q('.qj-notebook-list li').textContent.includes('一条收藏'),'分享后便签丢失')
+ handleBack()
+ await until(()=>!q('.qj-notebook')&&q('.qj-circle-chat'),'返回键不应退出群聊')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount();window.fetch=network}
+</script></body></html>

@@ -6,6 +6,7 @@ import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,Fragment} from '
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconCircleChat,IconExpand,IconMoments,IconChevronRight,IconEdit,IconGamepad,IconHeart,IconLock,IconMore,IconPhoto,IconPlus,IconSend,IconTrash,IconCamera} from './icons'
 import {createPortal} from 'react-dom'
+import {ChatNotebookButton} from './ChatNotebook'
 import {useDialogLayer} from './useDialogLayer'
 import type {CSSProperties,ReactNode} from 'react'
 import {EmojiPicker} from './EmojiPicker'
@@ -294,6 +295,7 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
   const photoRead=useRef({cover:0,post:0})
   const fileRead=useRef<AbortController|null>(null)
   const trayFocus=useRef<HTMLButtonElement>(null)
+  const notebookHost=useRef<HTMLDivElement>(null)
   const sendGesture=useRef(false)
   const activeChat=useRef(chatOpen);activeChat.current=chatOpen
   const ime=useChatComposerIme(field,setGroupDraft,`${groupKey}:${chatOpen}:${tray==='voice'}`)
@@ -422,14 +424,14 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
     }catch(error){if(!controller.signal.aborted)setGroupError(error instanceof Error?error.message:'图片读取失败')}
     finally{if(fileRead.current===controller){fileRead.current=null;setReadingMedia(false)}}
   }
-  async function sendGroup(){
+  async function sendGroup(note?:{text:string;accepted:()=>void}){
     if(request.current||sendGesture.current||readingMedia||!members.length)return
-    const source=field.current,selected=groupMedia
+    const source=field.current,selected=note?null:groupMedia
     sendGesture.current=true
     let text:string, mediaId:string|undefined
     let delivery:ReturnType<typeof circleReplyTargets>
     try{
-      const value=ime.readText(groupDraft)
+      const value=note?note.text:ime.readText(groupDraft)
       text=(typeof value==='string'?value:await value).trim()
       if(!activeChat.current||field.current!==source||(!text&&!selected))return
       delivery=circleReplyTargets(members,text,prefs)
@@ -455,8 +457,12 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
       if(mediaId)void localHandle(chatMediaPath(mediaId),{method:'DELETE'})
       return
     }
-    setGroupDraft(current=>current.trim()===text?'':current)
-    setGroupMedia(current=>current===selected?null:current);setTray(null);setMentionCaret(null);scrolling.jump()
+    if(note)note.accepted()
+    else{
+      setGroupDraft(current=>current.trim()===text?'':current)
+      setGroupMedia(current=>current===selected?null:current)
+    }
+    setTray(null);setMentionCaret(null);scrolling.jump()
     if(lastSpeaker)savePrefs({...prefs,lastSpeaker})
     if(!targets.length||!reply)return
     const recent=[...messages,userMessage].slice(-18)
@@ -584,12 +590,15 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
           </div>}
           <div className="qj-compose-actions">
             <div className="qj-compose-spacer"/>
+            <ChatNotebookButton destination="聊天室（群聊）" panelHost={()=>notebookHost.current} canSend={!busy&&!savingMedia&&!readingMedia&&!!members.length}
+              beforeOpen={()=>{setTray(null);setMentionCaret(null)}} send={(text,accepted)=>sendGroup({text,accepted})}/>
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="表情" aria-expanded={tray==='emoji'} onClick={()=>toggleTray('emoji')}><IconEmoji size={19}/></button>
             {transcribe&&<button type="button" className="qj-icon" data-circle-tray-button aria-label="语音输入（转文字）" onClick={()=>toggleTray('voice')}><IconMic size={19}/></button>}
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="添加图片或动图" disabled={savingMedia||readingMedia} onClick={()=>{setTray(null);imagePicker.current?.click()}}><IconPhoto size={18}/></button>
             <button type="button" className="qj-send" data-circle-tray-button aria-label="发送群聊消息" disabled={busy||savingMedia||readingMedia||(!groupDraft.trim()&&!ime.active&&!groupMedia)||!members.length} onPointerDown={ime.preserveFocus} onClick={()=>void sendGroup()}><IconSend size={17}/></button>
           </div>
         </div>
+        <div ref={notebookHost}/>
       </div>}
     </div>
   </section>
