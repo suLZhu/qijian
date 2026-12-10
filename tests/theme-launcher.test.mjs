@@ -91,3 +91,20 @@ test('scrapbook browser favicon uses the same lighthouse art and resets to defau
     assert.deepEqual(web,readFileSync(new URL('../android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_crayon.png',import.meta.url)))
   }finally{delete globalThis.document}
 })
+
+test('Rain Radio is a native adaptive icon and uses a distinct monochrome glyph',()=>{
+  const resources='android/app/src/main/res/'
+  const apk=source('android/app/src/main/AndroidManifest.xml')
+  assert.match(apk,/<activity-alias\s+android:name="\.LauncherRadio"[\s\S]*?android:icon="@mipmap\/ic_launcher_radio"/)
+  const v26=source(resources+'mipmap-anydpi-v26/ic_launcher_radio.xml')
+  const v33=source(resources+'mipmap-anydpi-v33/ic_launcher_radio.xml')
+  for(const xml of [v26,v33]){
+    assert.match(xml,/<adaptive-icon/)
+    assert.match(xml,/@color\/ic_launcher_radio_background/)
+    assert.match(xml,/@drawable\/ic_launcher_radio_art/)
+  }
+  assert.doesNotMatch(v26,/<monochrome/)
+  assert.match(v33,/<monochrome android:drawable="@drawable\/ic_launcher_radio_monochrome"/)
+  assert.match(source(resources+'drawable/ic_launcher_radio_art.xml'),/#78DDFF/)
+  assert.notEqual(source(resources+'drawable/ic_launcher_radio_art.xml'),source(resources+'drawable/ic_launcher_radio_monochrome.xml'))
+})

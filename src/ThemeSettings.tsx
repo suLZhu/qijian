@@ -1,3 +1,5 @@
+import {Capacitor} from '@capacitor/core'
+import {launcherVariantForTheme} from './themeLauncher.mjs'
 import {UiRange} from './UiRange'
 import { useRef, useState } from 'react'
 import { DEFAULT_THEME, THEMES, type ThemePrefs } from './theme'
@@ -32,8 +34,10 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
       if(resetPreferences)onChange(DEFAULT_THEME)
       else if(value.theme!==DEFAULT_THEME.theme)update({theme:DEFAULT_THEME.theme})
     }
-    setNotice(pack ? `已应用「${pack.name}」` : resetPreferences?'已恢复默认外观':'已切回「花笺」')
-    window.setTimeout(() => setNotice(''), 1800)
+    const note = pack ? `已应用「${pack.name}」` : resetPreferences?'已恢复默认外观':'已切回「花笺」'
+    const androidRadio = Capacitor.getPlatform()==='android' && launcherVariantForTheme(pack?.id)==='radio'
+    setNotice(androidRadio ? note+'。回到安卓桌面后会尝试刷新图标。' : note)
+    window.setTimeout(() => setNotice(''), androidRadio ? 3200 : 1800)
   }
 
   const importPack = async (file: File | undefined) => {
