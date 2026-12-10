@@ -1,0 +1,54 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {DreamJournal} from '/src/DreamJournal.tsx'
+import {applyPackVars,packFromZip,themeWindowArt} from '/src/themePack.mjs'
+import '/src/index.css'
+const q=s=>document.querySelector(s)
+const test=(ok,hint)=>{if(!ok)throw Error(hint)}
+const until=async(sel)=>{for(let i=0;i<100;i++){const e=q(sel);if(e)return e;await new Promise(r=>setTimeout(r,24))}throw Error(sel)}
+const tap=async sel=>(await until(sel)).click()
+const messages=[{id:'u',role:'user',content:'这边还在下雨。'},{id:'a',role:'assistant',content:'雨停以前，我还在电台。',usage:{promptTokens:124,completionTokens:23}}]
+try{
+ const pack=await packFromZip(await (await fetch('/src/assets/rain-radio.zip')).arrayBuffer())
+ applyPackVars(pack)
+ localStorage.setItem('ai-home.companionCircle.chat.v1.["a","b"]',JSON.stringify([
+  {id:'g1',at:'2026-12-09T03:00:00Z',authorId:null,authorName:'我',text:'我在收听。'},
+  {id:'g2',at:'2026-12-09T03:01:00Z',authorId:'a',authorName:'晏未晞',text:'信号收到了。'},
+  {id:'g3',at:'2026-12-09T03:02:00Z',authorId:null,authorName:'我',text:'@😁'},
+ ]))
+ const root=createRoot(q('#app'))
+ root.render(React.createElement(AppLayout,{assistants:[{id:'a',name:'晏未晞'},{id:'b',name:'言朔'}],person:'a',conversations:{a:[{id:'c',title:'雨夜聊天',messages}]},activeIds:{a:'c'},messages,homeLayout:'radio',homeWindowArt:themeWindowArt(pack),stitchLayout:'signal',bubbleStyle:'pixel',chatBackground:'theme'}))
+ await tap('.qj-home-chat-entry')
+ function frame(el){
+  const st=getComputedStyle(el), after=getComputedStyle(el,'::after')
+  test(st.backgroundColor==='rgba(0, 0, 0, 0)','聊天气泡并不透明')
+  test(after.content==='""'&&after.backgroundImage.includes('linear-gradient'),'缺少信号切角')
+  return after.backgroundImage
+ }
+ const user=frame(await until('.qj-message.mine .qj-message-content>p'))
+ const ai=frame(await until('.qj-ai-bubble'))
+ test(user!==ai,'助手与用户的信号边框未区分')
+ test(!!q('.qj-token'),'用量入口改变')
+ const chatArt=getComputedStyle(q('.qj-preview')).backgroundImage
+ await tap('.qj-shade-trigger')
+ await tap('.qj-shade-actions [aria-label="第二屏"]')
+ await tap('.qj-circle-group')
+ frame(await until('.qj-circle-message:not(.is-mine) p'))
+ frame(await until('.qj-circle-message.is-mine p:not([data-circle-bare])'))
+ const emoji=q('.qj-circle-message p[data-circle-bare]')
+ test(emoji&&getComputedStyle(emoji,'::after').content==='none','普通表情多了一个信号框')
+ test(getComputedStyle(q('.qj-preview')).backgroundImage!==chatArt,'群聊未切到独立雨景')
+ root.render(React.createElement(DreamJournal,{radio:true,notes:[{id:'n',createdAt:'2026-12-05T07:00:00Z',summary:'旧日记正文原样保留。'}]}))
+ await tap('.dream-journal-open')
+ const time=await until('.dream-journal time')
+ test(time.textContent.includes('2026年12月5日，星期六'),'日记日期/星期未保留')
+ test(q('.dream-journal-content').textContent==='旧日记正文原样保留。','日记正文被主题改写')
+ test(q('.dream-journal-page-number').textContent==='01','日记页码丢失')
+ q('#result').textContent='PASS'
+ root.unmount()
+ applyPackVars(null)
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+</script></body></html>

@@ -54,7 +54,8 @@ import AppLayout from './AppLayout'
 const ThemeSettings = lazy(() => import('./ThemeSettings').then(module => ({ default: module.ThemeSettings })))
 import './ThemePage.css'
 import {syncNativeAppTheme} from './nativeAppTheme'
-import {CRAYON_THEME_ID,loadBuiltInCrayon} from './builtinCrayon'
+import {CRAYON_THEME_ID} from './builtinCrayon'
+import {builtInThemePack} from './builtinRadio'
 import {syncThemeLauncherIcon,syncThemeFavicon} from './themeLauncher.mjs'
 import { DEFAULT_THEME,themeStyle,type ThemePrefs,type CustomAssets,type PersonAppearancePref,EMPTY_ASSETS } from './theme'
 import { LEGACY_ASSISTANTS, DEFAULT_DISPLAY_NAMES, migrateLocalStorage, toAssistantId, type AssistantRecord } from './assistantIdentity'
@@ -767,7 +768,7 @@ export default function App() {
     return ()=>window.clearTimeout(timer)
   },[])
   const [activePack,setActivePack]=useState<ThemePack|null>(()=>{const id=getActivePackId();return loadThemePacks().find(p=>p.id===id)||null})
-  useEffect(()=>{ if(activePack||getActivePackId()!==CRAYON_THEME_ID){void syncThemeLauncherIcon(activePack?.id);syncThemeFavicon(activePack?.id,import.meta.env.BASE_URL)} },[activePack?.id])
+  useEffect(()=>{ if(activePack||!builtInThemePack(getActivePackId())){void syncThemeLauncherIcon(activePack?.id);syncThemeFavicon(activePack?.id,import.meta.env.BASE_URL)} },[activePack?.id])
   const assistantPackId=personAppearance[person]?.themePackId
   const assistantPack=useMemo(()=>assistantPackId?loadThemePacks().find(p=>p.id===assistantPackId)||null:null,[assistantPackId,activePack])
   useLayoutEffect(()=>{
@@ -794,8 +795,9 @@ export default function App() {
     const on=()=>{
       const id=getActivePackId(),current=++revision
       const imported=loadThemePacks().find(p=>p.id===id)||null
-      if(id!==CRAYON_THEME_ID){setActivePack(imported);return}
-      void loadBuiltInCrayon().then(pack=>{
+      const builtIn=builtInThemePack(id)
+      if(!builtIn){setActivePack(imported);return}
+      void builtIn.load().then(pack=>{
         if(!disposed&&revision===current)setActivePack(pack)
       }).catch(()=>{
         if(!disposed&&revision===current)setActivePack(imported)
@@ -3416,6 +3418,7 @@ export default function App() {
     homeLayout={activePack?.tokens['--home-layout']}
     homeWindowArt={themeWindowArt(activePack)}
     stitchLayout={activePack?.tokens['--bubble-stitch-layout']}
+    radioAssistant={(assistantPack||activePack)?.tokens['--home-layout']==='radio'}
     assistantStitchLayout={assistantPack?(assistantPack.tokens['--bubble-stitch-layout']||'outline'):undefined}
     assistantAppearanceStyle={assistantVars as React.CSSProperties}
     assistantIcons={assistantPack?.icons}
@@ -3555,7 +3558,7 @@ export default function App() {
       if(section==='问题诊断') return <><RequestDiagnostics person={target} lastRouteInfo={lastRouteInfo}/><WebCacheSettings/></>
       return null
     }}
-    renderMemorySpace={(target,tab)=><MemorySpace key={target+':'+tab} person={target} initialTab={tab} illustratedDream={(assistantPack||activePack)?.id===CRAYON_THEME_ID} conversations={conversations[target]||[]}/>}
+    renderMemorySpace={(target,tab)=><MemorySpace key={target+':'+tab} person={target} initialTab={tab} illustratedDream={(assistantPack||activePack)?.id===CRAYON_THEME_ID} radioDream={(assistantPack||activePack)?.tokens['--home-layout']==='radio'} conversations={conversations[target]||[]}/>}
     renderProfile={target=> <AssistantProfile key={target} person={target} displayName={displayName} setAssistants={setAssistants} characters={characters} setCharacters={setCharacters} userSettings={userSettings} setUserSettings={setUserSettings}/>}
     renderBackup={()=> <BackupCenter people={assistants.map(a=>a.id)} assistants={assistants}
       onImportChats={(target:string, incoming:OperitChat[])=>{

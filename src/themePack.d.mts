@@ -8,6 +8,7 @@ export type ThemePack = {
   tokens: Record<string, string>
   bubble?: { style?: string; radius?: number; me?: string; ai?: string }
   background?: { image?: string; color?: string; opacity?: number }
+  font?: { family?:string;src?:string;scope?:'headings' }
   icons?: Record<string, string>
   controls?: { radius?: number; motionMs?: number }
 }

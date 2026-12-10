@@ -3,7 +3,7 @@ import {ExpandableTextarea} from './ExpandableTextarea'
 import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconCircleChat,IconExpand,IconMoments,IconChevronRight,IconEdit,IconGamepad,IconHeart,IconLock,IconMore,IconPhoto,IconPlus,IconSend,IconTrash,IconCamera} from './icons'
 import {createPortal} from 'react-dom'
 import {useDialogLayer} from './useDialogLayer'
-import type {ReactNode} from 'react'
+import type {CSSProperties,ReactNode} from 'react'
 import {EmojiPicker} from './EmojiPicker'
 import {groupStickerParts} from './chatStickerDisplay.mjs'
 import {stickerAttachment} from './imageStickers'
@@ -104,13 +104,15 @@ function Face({member}:{member:Member}){
   return <span className="qj-circle-face" aria-hidden="true">{member.avatar?<img src={assetUrl(member.avatar)} alt=""/>:Array.from(member.name)[0]||'·'}</span>
 }
 
-function MomentsPanel({onBack,toolbar,children}:{onBack:()=>void;toolbar:ReactNode;children:ReactNode}){
+type MomentsQuickAccess={scrapbook:boolean;style:CSSProperties;render:(beforeNavigate:()=>void)=>ReactNode}
+
+function MomentsPanel({onBack,toolbar,children,quickAccess,onLeave}:{onBack:()=>void;toolbar:ReactNode;children:ReactNode;quickAccess?:MomentsQuickAccess;onLeave:()=>void}){
   const dialog=useRef<HTMLElement>(null)
   useDialogLayer(dialog,onBack,{initialFocus:'.qj-paper-close',overlaySelector:'.qj-moments-overlay'})
   return createPortal(<div className="qj-dialog-overlay qj-moments-overlay" onClick={event=>{
     if(event.currentTarget===event.target)onBack()
   }}>
-    <section ref={dialog} className="qj-moments-page" role="dialog" aria-modal="true" aria-label="朋友圈" tabIndex={-1}>
+    <section ref={dialog} className="qj-moments-page qj-quick-surface" data-scrapbook={quickAccess?.scrapbook||undefined} style={quickAccess?.style} role="dialog" aria-modal="true" aria-label="朋友圈" tabIndex={-1}>
       <header className="qj-moments-top">
         <button type="button" className="qj-icon qj-paper-close" aria-label="返回" onClick={onBack}><IconBack size={18}/></button>
         <strong>朋友圈</strong>{toolbar}
@@ -118,6 +120,7 @@ function MomentsPanel({onBack,toolbar,children}:{onBack:()=>void;toolbar:ReactNo
       </header>
       <PaperFooterPrint slot="moments"/>
       <div className="qj-moments-scroll">{children}</div>
+      {quickAccess?.render(onLeave)}
     </section>
   </div>,document.body)
 }
@@ -211,8 +214,8 @@ function chatTime(at:string){
   return (circleDay(timestamp)===circleDay()?'今天 '+timestamp.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):dateTime(at))
 }
 
-export function CompanionCircle({assistants,userAvatar,userName,onMomentPublished,reply,chatOpen,onOpenChat,onBack,onOverlayChange,transcribe,libraryStickerSources,worldbookStickerSources}:{
-  assistants:Member[];userAvatar?:string;userName?:string;onMomentPublished?:(postId:string)=>void;reply?:CircleReply;chatOpen:boolean;onOpenChat:()=>void;onBack:()=>void;onOverlayChange?:(open:boolean)=>void
+export function CompanionCircle({assistants,userAvatar,userName,onMomentPublished,reply,chatOpen,onOpenChat,onBack,onOverlayChange,momentsQuickAccess,transcribe,libraryStickerSources,worldbookStickerSources}:{
+  assistants:Member[];userAvatar?:string;userName?:string;onMomentPublished?:(postId:string)=>void;reply?:CircleReply;chatOpen:boolean;onOpenChat:()=>void;onBack:()=>void;onOverlayChange?:(open:boolean)=>void;momentsQuickAccess?:MomentsQuickAccess
   libraryStickerSources?:ReadonlySet<string>;worldbookStickerSources?:ReadonlyMap<string,ReadonlySet<string>>
   transcribe?:(file:File,signal:AbortSignal)=>Promise<string>
 }){
@@ -595,7 +598,7 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
       const file=event.currentTarget.files?.[0];event.currentTarget.value=''
       if(file)void readMomentImage(file,'post')
     }}/>
-    {panel==='moments'&&<MomentsPanel onBack={()=>cameraMenu?setCameraMenu(false):hide()} toolbar={
+    {panel==='moments'&&<MomentsPanel quickAccess={momentsQuickAccess} onLeave={hide} onBack={()=>cameraMenu?setCameraMenu(false):hide()} toolbar={
       <div className="qj-moments-camera">
         <button type="button" className="qj-icon" aria-label="发动态" title="发动态" aria-expanded={cameraMenu}
           onClick={()=>setCameraMenu(!cameraMenu)}><IconCamera size={19}/></button>

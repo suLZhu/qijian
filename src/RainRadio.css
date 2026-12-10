@@ -1,0 +1,131 @@
+/* Rain Radio reuses the shell, page art, icon registry and existing actions.
+   No paper seams or separate strips are introduced by this layout. */
+.qj-preview[data-radio] :is(.qj-topbar,.qj-circle-chat-top,.qj-composer,.qj-compose-box,
+  .qj-settings-content,.qj-settings-tabs,.qj-row-group,.qj-row,.phone-launcher-home,.qj-circle-mini-calendar),
+html[data-radio-theme] .qj-moments-page :is(.qj-moments-top,.qj-circle-post,.qj-moments-reactions){
+  background:transparent;box-shadow:none;border-color:transparent;
+}
+.qj-preview[data-radio] :is(.qj-top-title strong,.qj-window-name,.radio-wordmark,
+  .qj-window-stamp-date,.qj-circle-mini-title,.qj-circle-roster),
+html[data-radio-theme] .qj-moments-top>strong{
+  font-family:var(--theme-heading-font,monospace);
+}
+.qj-preview[data-radio] .qj-settings-banner{background-image:none}
+.qj-preview[data-radio][data-theme-paper=chat]{
+  background-color:var(--bg-page);
+}
+.qj-preview[data-radio] :is(.qj-chat[data-background=theme],.qj-chat-scroll,.qj-circle-chat){background:transparent}
+html[data-radio-theme] .qj-paper-dialog{background-image:var(--paper-dialog);background-position:center;background-size:cover}
+html[data-radio-theme] .qj-quick-surface .qj-shade-flower{
+  inline-size:22px;border-radius:0;mask-image:none;-webkit-mask-image:none;filter:none;
+  background-size:contain;background-position:center;
+}
+html[data-radio-theme] .ui-icon-bitmap{image-rendering:pixelated}
+
+.radio-wordmark{
+  margin-inline-end:auto;font-size:clamp(1.25rem,4vw,1.65rem);color:var(--home-ink,var(--text-primary));
+  letter-spacing:.12em;text-shadow:0 0 14px var(--bubble-stitch-ai);
+}
+.qj-home[data-home-layout=radio] .qj-home-people{gap:var(--space-3)}
+.qj-home[data-home-layout=radio] .qj-home-person{inline-size:94%}
+.qj-home[data-home-layout=radio] .qj-home-person.is-main{inline-size:100%}
+.qj-home[data-home-layout=radio] :is(.qj-window-card,.qj-window-pane){
+  border-radius:3px;box-shadow:none;background:transparent;
+}
+.qj-home[data-home-layout=radio] .qj-window-card{padding:0;border:0}
+.qj-home[data-home-layout=radio] .qj-window-card::after,
+.qj-home[data-home-layout=radio] .qj-window-letter::after{content:none}
+.qj-home[data-home-layout=radio] .qj-window-scene{aspect-ratio:2.1;min-height:0;max-height:none;position:relative}
+.qj-home[data-home-layout=radio] .is-main .qj-window-scene{aspect-ratio:1.8}
+.qj-home[data-home-layout=radio] .qj-window-art{
+  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 48%;
+  filter:none;mix-blend-mode:normal;
+}
+.qj-home[data-home-layout=radio] .qj-window-scene::after{
+  background:linear-gradient(0deg,rgba(6,9,18,.87),transparent 61%);opacity:1;
+}
+.qj-home[data-home-layout=radio] .qj-window-info{
+  position:absolute;inset:auto 0 0;z-index:2;max-width:none;margin:0;
+  padding:var(--space-2);background:transparent;border:0;box-shadow:none;
+}
+.qj-home[data-home-layout=radio] .qj-window-mail{
+  margin:0;align-items:center;gap:var(--space-2);
+}
+.qj-home[data-home-layout=radio] .qj-window-letter{background:transparent;border:0;box-shadow:none;flex:1}
+.qj-home[data-home-layout=radio] .qj-window-stamp{--stamp-side:46px;--stamp-width:50px}
+.qj-home[data-home-layout=radio] .qj-window-stamp::before{
+  -webkit-mask:none;mask:none;background:rgba(19,28,48,.92);border:1px solid var(--home-window-border);
+  clip-path:polygon(0 0,86% 0,100% 18%,100% 100%,14% 100%,0 82%);
+}
+.qj-home[data-home-layout=radio] .qj-window-tab-label{background:var(--bg-surface);border:1px solid var(--home-window-border);margin:0;border-radius:3px;padding:var(--space-1)}
+.radio-rain,.radio-ripple,.radio-meter{position:absolute;pointer-events:none;display:block}
+.radio-rain{
+  inset:-36px 0 0;opacity:.27;
+  background:repeating-linear-gradient(106deg,transparent 0 34px,rgba(137,189,231,.43) 35px,transparent 36px 73px);
+  mask-image:linear-gradient(to bottom,#000 3%,transparent 80%);
+  transform:translateY(-22px);animation:radio-drip 2.7s linear infinite;
+}
+[data-radio-channel=studio] .radio-rain{inset-inline-start:56%;animation-duration:4.9s;opacity:.17}
+.radio-ripple{
+  inset:auto auto 10% 55%;width:24%;aspect-ratio:5;border:1px solid var(--bubble-stitch-ai);border-radius:50%;
+  animation:radio-ripple 4.6s ease-out infinite;
+}
+.radio-meter{
+  inset:auto 10% 24% auto;width:11%;height:5px;opacity:.62;
+  background:repeating-linear-gradient(90deg,var(--home-window-light) 0 3px,transparent 3px 6px);
+  transform-origin:left;animation:radio-meter 3.8s steps(4) infinite alternate;
+}
+@keyframes radio-drip{to{transform:translate(-10px,34px)}}
+@keyframes radio-ripple{0%,48%{opacity:0;transform:scale(.35)}55%{opacity:.52}90%,100%{opacity:0;transform:scale(1.3)}}
+@keyframes radio-meter{0%,25%{transform:scaleX(.35)}50%{transform:scaleX(.8)}100%{transform:scaleX(.55)}}
+@media (prefers-reduced-motion:reduce){.radio-rain,.radio-ripple,.radio-meter{animation:none}.radio-ripple{display:none}}
+
+:is(.qj-chat[data-stitch-layout=signal]:not([data-bubble=bare],[data-bubble=image]) .qj-message.from .qj-ai-bubble:not(.qj-voice-only):not(:has(img,video)),
+ .qj-chat[data-stitch-layout=signal]:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine .qj-message-content>p,
+ .qj-preview-circle-chat[data-stitch-layout=signal] .qj-circle-message p:not([data-circle-bare])){
+  --signal:var(--radio-bubble-ink,var(--bubble-stitch-ai));
+  --signal-tip:var(--radio-bubble-tip,var(--accent-color));
+  position:relative;isolation:isolate;background:transparent;outline:0;border-color:transparent;box-shadow:none;
+}
+:is(.qj-chat[data-stitch-layout=signal] .qj-message.mine,
+ .qj-preview-circle-chat[data-stitch-layout=signal] .qj-circle-message.is-mine){
+  --radio-bubble-ink:var(--bubble-stitch-me);
+  --radio-bubble-tip:var(--home-dot-active);
+}
+:is(.qj-chat[data-stitch-layout=signal]:not([data-bubble=bare],[data-bubble=image]) .qj-message.from .qj-ai-bubble:not(.qj-voice-only):not(:has(img,video)),
+ .qj-chat[data-stitch-layout=signal]:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine .qj-message-content>p,
+ .qj-preview-circle-chat[data-stitch-layout=signal] .qj-circle-message p:not([data-circle-bare]))::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:
+    linear-gradient(135deg,transparent 45%,var(--signal-tip) 46% 54%,transparent 55%) 0 0/8px 8px,
+    linear-gradient(135deg,transparent 45%,var(--signal-tip) 46% 54%,transparent 55%) 100% 100%/8px 8px,
+    linear-gradient(90deg,var(--signal-tip) 0 9px,transparent 9px 12px,var(--signal) 12px) 8px 0/calc(100% - 8px) 1px,
+    linear-gradient(90deg,var(--signal) calc(100% - 12px),transparent calc(100% - 12px) calc(100% - 9px),var(--signal-tip) calc(100% - 9px)) 0 100%/calc(100% - 8px) 1px,
+    linear-gradient(var(--signal),var(--signal)) 0 8px/1px calc(100% - 8px),
+    linear-gradient(var(--signal),var(--signal)) 100% 0/1px calc(100% - 8px);
+  background-repeat:no-repeat;
+}
+.dream-journal[data-dream-radio] .dream-journal-paper{
+  --dream-book-font:var(--font-family,system-ui,sans-serif);
+  border-radius:4px;background:linear-gradient(90deg,rgba(0,0,0,.4),transparent 17px),var(--bg-surface);
+}
+.dream-journal[data-dream-radio] .dream-journal-paper[data-dream-cover=true]{
+  background:linear-gradient(90deg,rgba(0,0,0,.5),transparent 17px),var(--dream-cover-art,var(--bg-surface)) center/cover;
+}
+.dream-journal[data-dream-radio] .dream-journal-paper[data-dream-cover=true]::before{
+  border:0;border-inline-start:2px solid var(--bubble-stitch-ai);inset-block:18% 65%;
+}
+.dream-journal[data-dream-radio] :is(h2,time,.dream-journal-page-number){
+  font-family:var(--theme-heading-font,monospace);
+}
+.radio-log-meter{width:72px;height:15px;background:repeating-linear-gradient(90deg,var(--bubble-stitch-ai) 0 4px,transparent 4px 8px);clip-path:polygon(0 55%,24% 55%,24% 20%,45% 20%,45% 0,66% 0,66% 38%,85% 38%,85% 58%,100% 58%,100% 100%,0 100%)}
+.qj-home[data-home-layout=radio] .qj-window-info{
+  grid-template-columns:minmax(0,1fr) auto;grid-template-areas:'state quick' 'subject subject';
+}
+.qj-home[data-home-layout=radio] .qj-window-state{background:transparent;border:0}
+.qj-home[data-home-layout=radio] .qj-window-scene{border:0}
+.qj-preview[data-radio] .qj-home-topbar{padding-inline:var(--qj-pad-left) var(--qj-pad-right)}
+/* Keep the app shell art continuous through top/bottom chrome. The user’s
+   own photo remains on the normal background path outside the theme mode. */
+.qj-preview[data-radio] .phone-theme-scope[data-background=theme]{background:transparent}
+html[data-radio-theme] .qj-moments-page .qj-moments-cover-hit:not(:has(img)){background:transparent}

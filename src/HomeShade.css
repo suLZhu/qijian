@@ -3,7 +3,7 @@
   justify-content:center;
   padding:var(--qj-header-safe) var(--qj-pad-right) 0 var(--qj-pad-left);
 }
-.qj-preview{
+.qj-quick-surface{
   --qj-rail-action-size:max(calc(var(--space-6) + var(--space-4)),var(--ui-control-height));
   --qj-rail-tray-size:calc(3 * var(--qj-rail-action-size) + 2 * (var(--space-1) + var(--space-2) + var(--border-width)));
   --qj-rail-tray-width:calc(var(--qj-rail-action-size) + 2 * (var(--space-1) + var(--border-width)));
@@ -17,7 +17,7 @@
   --qj-rail-center-x:clamp(calc(var(--qj-safe-left,0px) + var(--qj-rail-grip-size) / 2),var(--qj-rail-x,100%),calc(100% - var(--qj-safe-right,0px) - var(--qj-rail-grip-size) / 2));
   --qj-rail-center-y:clamp(calc(var(--qj-rail-top-safe) + var(--qj-rail-grip-height) / 2),var(--qj-rail-y,calc(28% + var(--space-6))),calc(100% - var(--qj-rail-bottom-safe) - var(--qj-rail-grip-height) / 2));
 }
-.qj-preview button.qj-shade-handle{
+.qj-quick-surface button.qj-shade-handle{
   display:grid;place-items:center;inline-size:var(--qj-rail-grip-size);block-size:var(--qj-rail-grip-height);
   padding:0;border:0;background:var(--transparent);box-shadow:none;touch-action:none;
   color:var(--home-muted,var(--text-secondary));
@@ -32,14 +32,14 @@
   filter:contrast(1.17);
 }
 .qj-shade-close>.qj-shade-flower{opacity:.8}
-.qj-preview button:is(.qj-shade-trigger,.qj-shade-close){
+.qj-quick-surface button:is(.qj-shade-trigger,.qj-shade-close){
   position:absolute;left:calc(var(--qj-rail-center-x) - var(--qj-rail-grip-size) / 2);
   top:calc(var(--qj-rail-center-y) - var(--qj-rail-grip-height) / 2);
 }
-.qj-preview button.qj-shade-trigger{z-index:5}
-.qj-preview button.qj-shade-trigger[data-dragging]{cursor:grabbing}
+.qj-quick-surface button.qj-shade-trigger{z-index:5}
+.qj-quick-surface button.qj-shade-trigger[data-dragging]{cursor:grabbing}
 .qj-shade-trigger[aria-expanded=true]{opacity:0;pointer-events:none}
-.qj-preview .qj-shade-overlay{
+.qj-quick-surface .qj-shade-overlay{
   position:absolute;inset:0;z-index:var(--dialog-z,1201);background:var(--transparent);
 }
 .qj-shade-overlay .qj-home-shade{
@@ -64,14 +64,14 @@
   box-shadow:var(--shadow-card,none);
 }
 .qj-shade-actions:focus{outline:none}
-.qj-preview .qj-shade-actions button{
+.qj-quick-surface .qj-shade-actions button{
   display:grid;place-items:center;
   inline-size:var(--qj-rail-action-size);block-size:var(--qj-rail-action-size);
   padding:0;border:0;background:var(--transparent);box-shadow:none;color:var(--icon-color,var(--text-primary));
 }
-.qj-preview button.qj-shade-close{justify-items:center;pointer-events:auto}
-.qj-preview button.qj-shade-handle:focus-visible,
-.qj-preview .qj-shade-actions button:focus-visible{
+.qj-quick-surface button.qj-shade-close{justify-items:center;pointer-events:auto}
+.qj-quick-surface button.qj-shade-handle:focus-visible,
+.qj-quick-surface .qj-shade-actions button:focus-visible{
   outline:var(--border-width) var(--border-style) var(--focus-ring);outline-offset:calc(-1 * var(--border-width));
 }
 
@@ -93,7 +93,7 @@
 
 /* The flower used a radial mask to frame a relief crop; a whole illustrated
    icon must not pass through that mask. */
-.qj-preview[data-scrapbook] .qj-shade-flower{
+.qj-quick-surface[data-scrapbook] .qj-shade-flower{
   inline-size:clamp(17px,var(--space-6),22px);
   border-radius:0;-webkit-mask-image:none;mask-image:none;filter:none;
   background-position:center;background-size:contain;

@@ -1,0 +1,28 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {packFromZip,packCssVars,themeWindowArt,PACK_ICON_KEYS,PAGE_HEADER_ART_KEYS} from '../src/themePack.mjs'
+import {launcherVariantForTheme} from '../src/themeLauncher.mjs'
+const bytes=path=>readFileSync(new URL('../'+path,import.meta.url))
+test('rain radio is a complete, offline skin and its pixel font never replaces body type',async()=>{
+ const pack=await packFromZip(bytes('src/assets/rain-radio.zip'))
+ const css=packCssVars(pack)
+ assert.equal(pack.id,'qijian-rain-radio')
+ assert.equal(css['--home-layout'],'radio')
+ assert.equal(css['--bubble-stitch-layout'],'signal')
+ assert.equal(css['--bubble-ai-bg'],'rgba(0,0,0,0)')
+ assert.equal(css['--settings-row-bg'],'transparent')
+ assert.equal(css['--chat-topbar-bg'],'transparent')
+ assert.equal(css['--page-header-height'],'0px')
+ assert.match(css['--theme-heading-font'],/^qijian-font-/)
+ assert.equal(css['--font-family'],undefined)
+ assert.match(pack.font.src,/^data:font\/woff;base64,/)
+ for(const slot of PAGE_HEADER_ART_KEYS.slice(1))assert.match(css['--paper-'+slot.slice(16)],/^url\("data:image\/webp;base64,/,slot)
+ for(const name of PACK_ICON_KEYS)assert.match(pack.icons[name],/^data:image\/webp;base64,/,name)
+ const {record,flowers}=themeWindowArt(pack)
+ assert.ok(record&&flowers&&record!==flowers)
+ assert.notEqual(css['--paper-chat'],css['--paper-circle-chat'])
+ assert.match(css['--dream-cover-art'],/^url\("data:image\/webp/)
+ assert.equal(launcherVariantForTheme(pack.id),'radio')
+ assert.deepEqual(bytes('public/brand/favicon-radio.png'),bytes('android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_radio.png'))
+})

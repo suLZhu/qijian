@@ -32,7 +32,7 @@ export function HomeShadeTrigger({open,onOpen,edge,onPositionChange}:{
   const [position,setPosition]=useState<{x:number;y:number}|null>(null)
   function down(event:PointerEvent<HTMLButtonElement>){
     if(!event.isPrimary||event.button!==0)return
-    const shell=event.currentTarget.closest('.qj-preview')?.getBoundingClientRect()
+    const shell=event.currentTarget.closest('.qj-quick-surface')?.getBoundingClientRect()
     if(!shell?.width||!shell.height)return
     const box=event.currentTarget.getBoundingClientRect()
     skipClick.current=false

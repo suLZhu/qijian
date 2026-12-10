@@ -6,7 +6,7 @@ const launcher=registerPlugin(pluginName)
 // Native icons are compiled resources. An imported theme ZIP cannot supply
 // arbitrary launcher artwork, and only the active global pack changes it.
 export function launcherVariantForTheme(id){
-  return id==='qijian-crayon-childbook'?'crayon':'default'
+  return id==='qijian-crayon-childbook'?'crayon':id==='qijian-rain-radio'?'radio':'default'
 }
 
 let scheduled=Promise.resolve(false)
@@ -36,5 +36,6 @@ export function syncThemeLauncherIcon(id){
 // Browser tabs are separate from the Android desktop alias; keep both in sync.
 export function syncThemeFavicon(id,base='/'){
   const link=globalThis.document?.querySelector('link[rel="icon"]')
-  if(link)link.setAttribute('href',base+(launcherVariantForTheme(id)==='crayon'?'brand/favicon-crayon.png':'favicon.png'))
+  const variant=launcherVariantForTheme(id)
+  if(link)link.setAttribute('href',base+(variant==='default'?'favicon.png':`brand/favicon-${variant}.png`))
 }

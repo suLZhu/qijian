@@ -20,7 +20,7 @@ function readStampMotifs(){
   try{return JSON.parse(localStorage.getItem(WINDOW_STAMP_KEY)||'{}')}catch{return {}}
 }
 type HomeProps={
-  windows:WindowInfo[]; scrapbook?:boolean; windowArt?:Partial<Record<"record"|"flowers",string>>; main:string; date:Date; onPin:(owner:string)=>void
+  windows:WindowInfo[]; scrapbook?:boolean; radio?:boolean; windowArt?:Partial<Record<"record"|"flowers",string>>; main:string; date:Date; onPin:(owner:string)=>void
   onChat:(owner:string,session?:string)=>void; onProfile:(owner:string)=>void
   onCreate?:(owner:string)=>void
   onPinSession?:(owner:string,session:string)=>void
@@ -64,7 +64,7 @@ function sessionTime(iso:string,date:Date){
   return year+(at.getMonth()+1)+'/'+at.getDate()+' '+time
 }
 
-export function WindowHome({scrapbook=false,windowArt,windows,main,date,onPin,onChat,onProfile,onCreate,onPinSession,onRename,onArchive,onDelete}:HomeProps){
+export function WindowHome({scrapbook=false,radio=false,windowArt,windows,main,date,onPin,onChat,onProfile,onCreate,onPinSession,onRename,onArchive,onDelete}:HomeProps){
   const [savedMotifs,setSavedMotifs]=useState<unknown>(readStampMotifs)
   const allKeys=windows.flatMap(owner=>[...owner.sessions,...owner.archived].map(row=>stampKey(owner.id,row.id)))
   const motifs=stampAssignments(savedMotifs,allKeys)
@@ -119,7 +119,7 @@ export function WindowHome({scrapbook=false,windowArt,windows,main,date,onPin,on
     return ()=>{window.removeEventListener(PULSE_SURFACE_EVENT,refresh);window.removeEventListener('storage',refresh)}
   },[])
   const moment=windowMoment(date)
-  return <div className="qj-home" data-home-layout={scrapbook?'scrapbook':undefined} data-window-phase={moment.phase} data-stable-paint={(Capacitor.getPlatform()==='android'||!globalThis.CSS?.supports('color','color-mix(in srgb, black, white)'))||undefined}>
+  return <div className="qj-home" data-home-layout={radio?'radio':scrapbook?'scrapbook':undefined} data-window-phase={moment.phase} data-stable-paint={(Capacitor.getPlatform()==='android'||!globalThis.CSS?.supports('color','color-mix(in srgb, black, white)'))||undefined}>
     <div className="qj-home-people">
       {ordered.map((item,index)=>{
         const primary=index===0
@@ -127,14 +127,15 @@ export function WindowHome({scrapbook=false,windowArt,windows,main,date,onPin,on
         const surface=readPulseSurface(item.id)
         const pulse=surface.status
         const quote=currentHomePhrase(surface.phrases,item.id,date.getTime())||pulse?.thought||(!flowers?moment.quote:'门外风起，\n花枝还留着晚光。')
-        return <article key={item.id} className={'qj-home-person'+(primary?' is-main':'')} data-window-ambience={pulse?.label?'authored':undefined}>
+        return <article key={item.id} className={'qj-home-person'+(primary?' is-main':'')} data-radio-channel={radio?(flowers?'street':'studio'):undefined} data-window-ambience={pulse?.label?'authored':undefined}>
           <div className="qj-window-card">
             <div className="qj-window-pane">
-              {(primary||scrapbook)&&<div className="qj-window-scene" aria-hidden="true">
+              {(primary||scrapbook||radio)&&<div className="qj-window-scene" aria-hidden="true">
                 <WindowScene flowers={flowers} themeArt={windowArt?.[flowers?'flowers':'record']}/>
+                {radio&&<><i className="radio-rain"/><i className={flowers?"radio-ripple":"radio-meter"}/></>}
               </div>}
               <div className="qj-window-info">
-                {!primary&&!scrapbook&&<div className="qj-home-avatar" aria-hidden="true"><WindowScene flowers={flowers} themeArt={windowArt?.[flowers?'flowers':'record']}/></div>}
+                {!primary&&!scrapbook&&!radio&&<div className="qj-home-avatar" aria-hidden="true"><WindowScene flowers={flowers} themeArt={windowArt?.[flowers?'flowers':'record']}/></div>}
                 <div className="qj-window-identity">
                   <strong className="qj-window-name" title={item.name}>{item.name}</strong>
                   <div className="qj-window-state">{pulse?.label?<small className="phone-emotion-empty" role="status">{pulse.label}</small>:<AssistantEmotionBadge assistantId={item.id} fallback={flowers?'窗边养花':moment.state}/>}</div>
@@ -166,7 +167,7 @@ export function WindowHome({scrapbook=false,windowArt,windows,main,date,onPin,on
                   })}
                 </div>
               </div>
-              {(scrapbook||item.archived.length>0)&&<button type="button" className="qj-window-tab" aria-label={item.name+'的窗后便签'}
+              {(scrapbook||radio||item.archived.length>0)&&<button type="button" className="qj-window-tab" aria-label={item.name+'的窗后便签'}
                 title={item.archived.length?'查看'+item.archived.length+'条归档会话':'查看归档会话'} onClick={()=>setPanel({owner:item.id,kind:'archive'})}>
                 <span className="qj-window-tab-label" aria-hidden="true">{!scrapbook&&<IconCopy size={13}/>}{item.archived.length||''}</span>
               </button>}

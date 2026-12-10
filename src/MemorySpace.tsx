@@ -172,8 +172,8 @@ function Diary({records,traits,onOpen}:{records:MemoryRecord[];traits:ProfileTra
     <ScenePager index={index} total={total} label="记忆日记翻页" onChange={setPage}/>
   </>
 }
-export function MemorySpace({person,initialTab,conversations,illustratedDream=false}:{
-  person:string;initialTab:MemorySpaceTab;conversations:MemorySourceConversation[];illustratedDream?:boolean
+export function MemorySpace({person,initialTab,conversations,illustratedDream=false,radioDream=false}:{
+  person:string;initialTab:MemorySpaceTab;conversations:MemorySourceConversation[];illustratedDream?:boolean;radioDream?:boolean
 }){
   const isDream=initialTab==='dream'
   const [gallery,setGallery]=useState<GalleryTab>(initialTab==='stars'||initialTab==='garden'||initialTab==='diary'?initialTab:'corridor')
@@ -194,7 +194,7 @@ export function MemorySpace({person,initialTab,conversations,illustratedDream=fa
     corridor:<MemoryCorridor key={person} records={visible} onOpen={setDetail}/>,
     stars:<Sky records={visible} onOpen={setDetail}/>,
     garden:<Garden records={visible} traits={traits} onOpen={setDetail}/>,
-    dream:<DreamJournal key={person} notes={data?.notes??[]} illustrated={illustratedDream}/>,
+    dream:<DreamJournal key={person} notes={data?.notes??[]} illustrated={illustratedDream} radio={radioDream}/>,
     diary:<Diary records={visible} traits={traits} onOpen={setDetail}/>,
   }
   return <div ref={space} className="phone-space memory-space phone-memory-space">

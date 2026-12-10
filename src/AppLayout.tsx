@@ -35,6 +35,7 @@ import './ChatStationery.css'
 import './FlowerNotes.css'
 import { defaultFlower, settingsReliefPlacement } from './layout/flowerNotes'
 import './ChatQuickPanels.css'
+import './RainRadio.css'
 import {ChatQuickToolTile} from './ChatQuickToolTile'
 import './SettingsForm.css'
 import './SettingsPaper.css'
@@ -80,6 +81,7 @@ type AppLayoutProps = {
   homeLayout?:string
   homeWindowArt?:Partial<Record<"record"|"flowers",string>>
   stitchLayout?:string
+  radioAssistant?:boolean
   assistantStitchLayout?:string
   appearanceStyle?:CSSProperties
   assistantAppearanceStyle?:CSSProperties
@@ -684,19 +686,26 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const settingsPaper=settingsArt?(tabArt?`var(--paper-${tabArt},var(--paper-${settingsArt}))`:`var(--paper-${settingsArt})`):undefined
   const pageStyle=settingsDetail&&settingsPaper?{...props.appearanceStyle,'--settings-feature-paper':settingsPaper} as CSSProperties:props.appearanceStyle
   const headerArtSlot=view==='theme'?'appearance-global':settingsDetail?(tabArt||settingsArt||paperSlot):paperSlot
-  const scrapbook=(props.homeLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--home-layout'])==='scrapbook'
+  const homeLayout=props.homeLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--home-layout']
+  const scrapbook=homeLayout==='scrapbook'
+  const radio=homeLayout==='radio'
   // The Crayon pinwheel belongs to the shell, not any one page. Call and
   // capture overlays keep their existing exclusive controls.
   const showShade=!phoneCalls.active&&!(view==='chat'&&(voiceScope===scope||selection?.scope===scope))&&
-    (scrapbook||view==='home'||view==='chat')
+    (radio||scrapbook||view==='home'||view==='chat')
+  const railStyle={'--qj-rail-x':shadePosition.x+'%',...(shadePosition.y===null?{}:{'--qj-rail-y':shadePosition.y+'%'})} as CSSProperties
+  const renderShade=(beforeNavigate?:()=>void)=><>
+    <HomeShadeTrigger edge={shadeEdge} onPositionChange={moveShade} open={shadeOpen} onOpen={openChatShade}/>
+    {shadeOpen&&<HomeShade edge={shadeEdge} onClose={()=>setShadeOpen(false)} onNavigate={next=>{beforeNavigate?.();openShadeDestination(next)}}/>}
+  </>
   const assistantIconScope=view==='chat'||view==='phone'||view==='phone-call'||view==='phone-mood'||view==='album'||view==='memory-space'||view==='profile'
-  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-quick-edge={scrapbook&&view==='chat'&&shadeDocked?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={rootIndex>=0||undefined} style={{...pageStyle,'--qj-rail-x':shadePosition.x+'%',...(shadePosition.y===null?{}:{'--qj-rail-y':shadePosition.y+'%'})} as CSSProperties}>
+  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview qj-quick-surface'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-radio={(assistantIconScope?(props.radioAssistant??radio):radio)||undefined} data-quick-edge={(scrapbook||radio)&&view==='chat'&&shadeDocked?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={rootIndex>=0||undefined} style={{...pageStyle,...railStyle}}>
     {view!=='circle-chat'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':view==='settings'&&!settingsDetail?' qj-settings-banner':'')} style={view==='chat'?activeChatStyle:undefined}>
       {view!=='home'&&<button type="button" className="qj-icon" aria-label="返回" onClick={handleBack}><IconBack size={18}/></button>}
       {view==='chat'
         ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{chatAvatar}</button><span className="qj-top-title qj-chat-title-line"><strong>{title}</strong>{props.showAssistantEmotion&&<AssistantEmotionBadge key={person} assistantId={person} fillMissingPhrase={scrapbook}/>}</span></div>
         : view==='home'
-          ? scrapbook&&<span className="qj-scrapbook-wordmark" role="img" aria-label="栖间"/>
+          ? radio?<span className="radio-wordmark">栖间</span>:scrapbook&&<span className="qj-scrapbook-wordmark" role="img" aria-label="栖间"/>
           : settingsDetail
             ? <span className="qj-settings-header-space" aria-hidden="true"/>
             : view!=='circle'&&<div className="qj-top-title"><strong>{title}</strong></div>}
@@ -731,9 +740,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         assistants={data.assistants} userAvatar={props.userAvatar} userName={props.userName} reply={props.onCircleReply} onMomentPublished={props.onMomentPublished}
         libraryStickerSources={libraryStickerSources} worldbookStickerSources={props.worldbookStickerSources}
         chatOpen={view==='circle-chat'} onOpenChat={()=>go('circle-chat')} onBack={handleBack} onOverlayChange={setCircleOverlayOpen}
+        momentsQuickAccess={showShade?{scrapbook,style:{...pageStyle,...railStyle},render:renderShade}:undefined}
         transcribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}/>}
       {view==='home'&&<WindowHome
-        scrapbook={scrapbook} windowArt={props.homeWindowArt} main={mainOwner} date={clock} onPin={pinWindow}
+        scrapbook={scrapbook} radio={radio} windowArt={props.homeWindowArt} main={mainOwner} date={clock} onPin={pinWindow}
         windows={people.map(owner=>{
           const conversations=data.conversations[owner]||[]
           const recent=liveConversations(conversations)[0]
@@ -985,10 +995,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           aria-current={view===destination?'page':undefined}
           onClick={()=>go(destination)}><span className="qj-nav-dot" aria-hidden="true"/><span className="qj-nav-label">{label}</span></button>)}
       </nav>}
-    {showShade&&
-      <HomeShadeTrigger edge={shadeEdge} onPositionChange={moveShade} open={shadeOpen} onOpen={openChatShade}/>}
-    {showShade&&shadeOpen&&
-      <HomeShade edge={shadeEdge} onClose={()=>setShadeOpen(false)} onNavigate={openShadeDestination}/>}
+    {showShade&&!(view==='circle'&&circleOverlayOpen)&&renderShade()}
     {phoneCalls.active&&props.onVoiceTurn&&((call)=><PhoneCallOverlay key={call.id} call={call}
       name={displayName(call.assistantId)} avatar={avatar(call.assistantId)} now={phoneCalls.now}
       theme={call.assistantId===person?props.assistantAppearanceStyle:undefined}

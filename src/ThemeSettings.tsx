@@ -3,7 +3,7 @@ import { useRef, useState } from 'react'
 import { DEFAULT_THEME, THEMES, type ThemePrefs } from './theme'
 import { getActivePackId, loadThemePacks, packFromZip, parseThemePack, removeThemePack, setActivePack, upsertThemePack, applyPackVars, type ThemePack } from './themePack.mjs'
 import './ThemeSettings.css'
-import {CRAYON_THEME_ID,loadBuiltInCrayon} from './builtinCrayon'
+import {BUILTIN_THEME_PACKS,builtInThemePack} from './builtinRadio'
 import { IconTrash } from './icons'
 import { confirmDialog } from './uiDialog'
 
@@ -19,8 +19,8 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
 
   const update = (patch: Partial<ThemePrefs>) => onChange({ ...value, ...patch })
 
-  const customPacks=packs.filter(pack=>pack.id!==CRAYON_THEME_ID)
-  const builtInActive=value.theme===DEFAULT_THEME.theme&&activeId!==CRAYON_THEME_ID&&!customPacks.some(pack=>pack.id===activeId)
+  const customPacks=packs.filter(pack=>!builtInThemePack(pack.id))
+  const builtInActive=value.theme===DEFAULT_THEME.theme&&!builtInThemePack(activeId)&&!customPacks.some(pack=>pack.id===activeId)
 
   const applyPack = (pack: ThemePack | null, resetPreferences=false) => {
     selection.current++
@@ -41,8 +41,9 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
     setError('')
     try {
       const pack = /\.zip$/i.test(file.name) ? await packFromZip(await file.arrayBuffer()) : parseThemePack(await file.text())
-      if(pack.id===CRAYON_THEME_ID){
-        applyPack(await loadBuiltInCrayon())
+      const builtIn=builtInThemePack(pack.id)
+      if(builtIn){
+        applyPack(await builtIn.load())
         return
       }
       const next = upsertThemePack(pack)
@@ -66,7 +67,7 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
 
   return <section className="theme-settings" aria-label="全局外观设置">
     <div className="theme-pack-block">
-      <div className="theme-pack-head"><b>美化包</b><small>{customPacks.length ? `2 个内置 · ${customPacks.length} 个导入` : '2 个内置主题'}</small></div>
+      <div className="theme-pack-head"><b>美化包</b><small>{customPacks.length ? `${BUILTIN_THEME_PACKS.length+1} 个内置 · ${customPacks.length} 个导入` : `${BUILTIN_THEME_PACKS.length+1} 个内置主题`}</small></div>
       <div className="theme-pack-list">
         <div className={'theme-pack-row theme-pack-builtin'+(builtInActive?' active':'')}>
           <button type="button" className="theme-pack-main" aria-pressed={builtInActive} onClick={()=>applyPack(null)}>
@@ -75,20 +76,20 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
             <span className="theme-pack-state">{builtInActive?'使用中':'应用'}</span>
           </button>
         </div>
-        <div className={'theme-pack-row theme-pack-builtin'+(activeId===CRAYON_THEME_ID?' active':'')}>
-          <button type="button" className="theme-pack-main" aria-pressed={activeId===CRAYON_THEME_ID} onClick={async()=>{
+        {BUILTIN_THEME_PACKS.map(preset=><div key={preset.id} className={'theme-pack-row theme-pack-builtin'+(activeId===preset.id?' active':'')}>
+          <button type="button" className="theme-pack-main" aria-pressed={activeId===preset.id} onClick={async()=>{
             setError('')
             const request=++selection.current
             try{
-              const pack=await loadBuiltInCrayon()
+              const pack=await preset.load()
               if(selection.current===request)applyPack(pack)
-            }catch{if(selection.current===request)setError('内置蜡笔主题暂时无法读取。')}
+            }catch{if(selection.current===request)setError('内置主题暂时无法读取：'+preset.name)}
           }}>
-            <span className="theme-pack-swatches theme-pack-crayon-swatches" aria-hidden="true"><i/><i/><i/><i/></span>
-            <span className="theme-pack-text"><b>我的蜡笔本</b><small>内置主题 · 人物手账</small></span>
-            <span className="theme-pack-state">{activeId===CRAYON_THEME_ID?'使用中':'应用'}</span>
+            <span className="theme-pack-swatches" aria-hidden="true">{preset.colors.map(color=><i key={color} style={{background:color}}/>)}</span>
+            <span className="theme-pack-text"><b>{preset.name}</b><small>内置主题 · {preset.hint}</small></span>
+            <span className="theme-pack-state">{activeId===preset.id?'使用中':'应用'}</span>
           </button>
-        </div>
+        </div>)}
         {customPacks.map(pack => <div className={'theme-pack-row' + (pack.id === activeId ? ' active' : '')} key={pack.id}>
           <button type="button" className="theme-pack-main" aria-pressed={pack.id===activeId} onClick={() => applyPack(pack)} title="应用这个美化包">
             <span className="theme-pack-swatches">{Object.values(pack.tokens).slice(0, 4).map((c, i) => <i key={i} style={{ background: c }}/>)}</span>

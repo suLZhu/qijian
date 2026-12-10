@@ -227,6 +227,8 @@ body.base-ui [data-default-flower].qj-preview-circle-chat{--qj-circle-radius:var
   padding:0;place-items:stretch center;
 }
 .qj-moments-page{
+  position:relative;isolation:isolate;
+  --qj-safe-left:env(safe-area-inset-left,0px);--qj-safe-right:env(safe-area-inset-right,0px);
   inline-size:min(100vw,480px);min-block-size:0;display:flex;flex-direction:column;
   outline:none;color:var(--text-primary);background:var(--paper-moments,var(--qj-panel-bg,var(--bg-page))) center/cover no-repeat
 }
