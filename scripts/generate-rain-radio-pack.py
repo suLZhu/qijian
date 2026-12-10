@@ -76,7 +76,7 @@ for idx,key in enumerate(data['icons']):
 for motif, glyph in zip(['sprig','wildflower','record','airplane','cottage','cats'],['activity','star','music','send','home','moon']):
  resources[f'art/stamp-{motif}.webp']=resources[icons[glyph]]
 # Render a limited UI-title repertoire into block-pixel outlines; extended custom names fall back safely.
-title='栖间雨夜电台晏未晞言朔设置夜梦回响班日志聊天室朋友圈第二屏小手机记忆廊模型渠道聊天展示工作流助手号语音听觉相册关于系统主题模型功能星期一二三四五六日年月周今天未归档新消息已连接负用户我你思考过程设定工具记忆管理世界书备份诊断说明请求电量总本地使用明细权限供应商订阅功能外观风格与主题信息注入模型选择历史'+''.join(chr(i) for i in range(32,127))
+title='栖间雨夜电台晏未晞言朔设置夜梦回响班日志聊天室朋友圈第二屏小手机记忆廊模型渠道聊天展示工作流助手号语音听觉相册关于系统主题模型功能晴风奔跑心口微光渴慕撩拨沉溺动窗边暖妒意酸委屈屋檐嗔怒戏谑藏笑雀跃思念平淡日刚好等缕当下心理天气情绪看板内驱力脉冲巡检窗口未完线头起心动念梦境余韵现在前条最新强度小时星期一二三四五六日年月周今天未归档新消息已连接负用户我你思考过程设定工具记忆管理世界书备份诊断说明请求电量总本地使用明细权限供应商订阅功能外观风格与主题信息注入模型选择历史'+''.join(chr(i) for i in range(32,127))
 f=ImageFont.truetype(str(args.noto),16,index=2)
 mapping={ord(c):'uni%04X'%ord(c) for c in sorted(set(title))}
 fb=FontBuilder(1024,isTTF=True);fb.setupGlyphOrder(['.notdef',*mapping.values()]);fb.setupCharacterMap(mapping)

@@ -132,3 +132,85 @@ html[data-radio-theme] .ui-icon-bitmap{image-rendering:pixelated}
    own photo remains on the normal background path outside the theme mode. */
 .qj-preview[data-radio] .phone-theme-scope[data-background=theme]{background:transparent}
 html[data-radio-theme] .qj-moments-page .qj-moments-cover-hit:not(:has(img)){background:transparent}
+
+/* A receiver instrument panel, not a recoloured paper dashboard.
+   Decoration stays on the actual panel; the data and controls are shared. */
+.qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-dashboard{
+  --mood-signal:var(--accent-color);
+  --mood-channel-b:var(--bubble-stitch-me,var(--accent-color));
+  --mood-trip:var(--warning,var(--text-primary));
+  --mood-corner:var(--space-2-half);
+  padding-block-start:var(--space-2);
+}
+.qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-section{
+  border:0;padding:var(--space-3) var(--space-2-half);margin-block-end:var(--space-2);
+  background:
+    linear-gradient(var(--mood-signal),var(--mood-signal)) top left/var(--mood-corner) 1px,
+    linear-gradient(var(--mood-signal),var(--mood-signal)) top left/1px var(--mood-corner),
+    linear-gradient(var(--mood-channel-b),var(--mood-channel-b)) top right/var(--mood-corner) 1px,
+    linear-gradient(var(--mood-channel-b),var(--mood-channel-b)) top right/1px var(--mood-corner),
+    linear-gradient(90deg,var(--divider-color),transparent) bottom left/100% 1px;
+  background-repeat:no-repeat;
+}
+.qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-weather{
+  --mood-corner:var(--space-4);
+}
+.qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-heading{
+  color:var(--mood-signal);gap:var(--space-2);
+}
+.qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-heading::after{
+  content:"";flex:1;height:5px;
+  background:repeating-linear-gradient(90deg,var(--divider-color) 0 3px,transparent 3px 7px) right/ min(100%,64px) 100% no-repeat;
+}
+.qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-dashboard
+  :is(h2,h3,.phone-mood-heading,.phone-mood-range button,.phone-mood-drive output,figcaption,time){
+  font-family:var(--theme-heading-font,monospace);
+}
+.qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-weather h2{
+  color:var(--mood-signal);text-shadow:0 0 var(--space-2) var(--accent-soft);
+}
+.qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-section h3{
+  display:flex;align-items:center;column-gap:var(--space-2);
+}
+.qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-section h3::before{
+  content:"";width:5px;height:5px;flex:none;background:var(--mood-channel-b);
+  box-shadow:3px 3px 0 var(--accent-soft);
+}
+.qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-range{
+  margin-block-end:var(--space-2);
+}
+.qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-range button{
+  border-radius:0;color:var(--text-secondary);
+}
+.qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-range button[aria-pressed=true]{
+  border-color:var(--mood-signal);color:var(--mood-signal);
+}
+.qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-chart svg{
+  margin-block-end:var(--space-1);
+  background:repeating-linear-gradient(90deg,transparent 0 calc(12.5% - 1px),var(--divider-color) calc(12.5% - 1px) 12.5%);
+}
+.qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-chart-guide{stroke-dasharray:2 3}
+.qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-chart-trend{stroke-width:1.8}
+.qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-track{
+  border-radius:0;background:var(--bg-subtle);
+}
+.qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-track::before{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 2px),var(--bg-page) calc(10% - 2px) 10%);
+}
+.qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-pulse{
+  block-size:var(--space-2-half);
+}
+.qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-pulse i{
+  background:linear-gradient(90deg,var(--mood-channel-b),var(--mood-signal));
+  animation:none;
+}
+.qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-pulse::after{
+  background:var(--mood-trip);inline-size:2px;
+}
+.qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-drive output{
+  color:var(--mood-signal);
+}
+.qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-timeline li{
+  border-inline-start:1px dashed var(--mood-channel-b);padding-inline-start:var(--space-2);
+}

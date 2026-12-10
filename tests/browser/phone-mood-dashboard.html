@@ -10,6 +10,7 @@ import {dreamTransaction} from '/src/dreamStore.mjs'
 import {readPulse,PULSE_STORAGE_PREFIX} from '/src/autonomyPulse.mjs'
 import {apiFetch} from '/src/apiBase.mjs'
 import {normalizeThemePack,upsertThemePack,setActivePack} from '/src/themePack.mjs'
+import {RADIO_THEME_ID} from '/src/builtinRadio.ts'
 
 const q=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
 const check=(value,error)=>{if(!value)throw Error(error)}
@@ -96,6 +97,25 @@ try{
  await until(()=>q(board),'返回聊天后无法再次查看情绪看板')
  await click(back)
  await until(()=>q('.qj-chat'),'看板不能直接返回当前聊天')
+ setActivePack(RADIO_THEME_ID);window.dispatchEvent(new Event('aihome:theme-pack'))
+ await until(()=>q('.qj-preview[data-radio]'),'未应用内置雨夜电台')
+ await click('.qj-chat-header-actions '+appName)
+ await until(()=>q(board)?.textContent.includes('宁静独处'),'更换主题影响当前助手数据')
+ check(pulseCheck('想念值',0)&&q(board+' figcaption').textContent.includes('1 条记录'),'雨夜主题未保留第二位助手的实际记录')
+ await click('.qj-topbar [aria-label="切换助手"]')
+ await until(()=>q(board)?.textContent.includes(updated),'雨夜看板切换助手未同步')
+ const gauge=q(board+' [aria-label="想念值"]')
+ const width=gauge.getBoundingClientRect().width
+ check(pulseCheck('想念值',72)&&width>0,'雨夜看板未保留脉冲数值')
+ check(getComputedStyle(gauge,'::before').backgroundImage.includes('repeating-linear-gradient'),'雨夜进度条未显示仪表刻度')
+ check(Math.abs(parseFloat(getComputedStyle(gauge,'::after').left)-width*.8)<1,'阈值几何位置变动')
+ check(Math.abs(gauge.firstElementChild.getBoundingClientRect().width-width*.72)<1,'雨夜进度填充与真实数值不符')
+ check(getComputedStyle(q(board+' h2')).fontFamily.includes('qijian-font-'),'看板标题未加载像素字')
+ check(q(board).scrollWidth<=q(board).clientWidth,'看板横向溢出')
+ await click(board+' button[aria-pressed="false"]')
+ await until(()=>q(board+' figcaption').textContent.includes('3 条记录'),'雨夜主题影响时间范围切换')
+ q(board+' details:not(.phone-mood-dream) summary').click()
+ check(q(board+' .phone-mood-controls').closest('details').open,'雨夜装饰阻断控制区')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{root.unmount()}

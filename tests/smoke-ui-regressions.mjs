@@ -33,7 +33,7 @@ const scenarios=tests.flatMap(name=>name==='chat-vision-protocols'
   ? ['openai','responses','anthropic','gemini'].map(protocol=>({name,protocol}))
   : name==='chat-mcp-mount'
     ? ['direct','aggregate'].map(protocol=>({name,protocol}))
-    : name==='circle-crayon-paper'
+    : ['circle-crayon-paper','phone-mood-dashboard'].includes(name)
       ? [{name},{name,theme:'narrow',width:320}]
     : name==='scrapbook-theme'
       ? [{name},{name,theme:'crayon'},{name,theme:'crayon-native',width:320}]
