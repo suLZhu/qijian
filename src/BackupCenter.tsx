@@ -21,8 +21,10 @@ import { backupFilesAvailable, deleteBackupFile, listBackupFiles, readBackupFile
 import { syncVendorProfiles, type Vendor } from './vendors.mjs'
 import { parseKelivoModelConfigs, kelivoConfigsToVendors, kelivoImportSummary } from './kelivoImport.mjs'
 import type { ModelProfile } from './resourceBindings.mjs'
-import { IconTrash } from './icons'
+import { IconChevronRight, IconTrash } from './icons'
 import { OPERIT_MAX_FILE_BYTES, importOperitMemories, parseOperitExport, protectOperitChats, type OperitChat, type OperitPreview, type OperitResult } from './operitImport.mjs'
+
+type ImportPreview = {name:string; data:OperitPreview; native?:never} | {name:string; data?:never; native:any}
 
 type BackupFile = { name: string; size: number; modifiedAt: number }
 
@@ -41,7 +43,7 @@ function formatDate(timestamp: number): string {
 
 export function BackupCenter({ people, assistants, onImportChats, vendors, setVendors, setModelProfiles }: {
   assistants: Array<{id:string; name:string}>
-  onImportChats: (person:string, chats:OperitChat[]) => OperitResult
+  onImportChats: (person:string, chats:OperitChat[]) => OperitResult|Promise<OperitResult>
   people: string[]
   vendors: Vendor[]
   setVendors: React.Dispatch<React.SetStateAction<Vendor[]>>
@@ -51,7 +53,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   const [busy, setBusy] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
-  const [operit, setOperit] = useState<{name:string; data:OperitPreview} | null>(null)
+  const [operit, setOperit] = useState<ImportPreview | null>(null)
   const [backupAssistantId, setBackupAssistantId] = useState('')
   const backupAssistant = assistants.find(assistant => assistant.id === backupAssistantId)
   const [operitAssistant, setOperitAssistant] = useState('')
@@ -112,14 +114,14 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     }
   }
 
-  async function applyRestore(payload: any, kindId: string, sourceName: string) {
+  async function applyRestore(payload: any, kindId: string, sourceName: string, assistant = backupAssistant) {
     const kind = backupKind(kindId)
     if (!kind) throw new Error('未知的恢复类型')
     const scoped = isAssistantBackupKind(kindId)
-    if (scoped && !backupAssistant) throw new Error('请先在分项备份与恢复中选择助手，再恢复聊天或记忆')
-    if (scoped && backupAssistant) payload = scopeAssistantBackup(payload,kindId,backupAssistant.id,{name:backupAssistant.name})
+    if (scoped && !assistant) throw new Error('请先在分项备份与恢复中选择助手，再恢复聊天或记忆')
+    if (scoped && assistant) payload = scopeAssistantBackup(payload,kindId,assistant.id,{name:assistant.name})
     else if (Object.hasOwn(payload,'assistant')) throw new Error('这是一份按助手备份的文件，请使用对应的分项恢复')
-    const target = scoped ? backupAssistant : undefined
+    const target = scoped ? assistant : undefined
     const restoreLocalMode = isLocalMode()
     const converted = prepareBackupMcp(prepareBackupStorage(payload, kindId, localKeysForRestore(payload, kindId), restoreLocalMode), kindId, restoreLocalMode)
     const local = converted.local
@@ -157,6 +159,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       dreamBackup: restoreLocalMode && kind.serverMemory ? payload.data?.dreaming : undefined,
       emotionBackup: restoreLocalMode && kind.serverMemory ? payload.data?.emotionStates : undefined,
       chatAssistant:kindId === 'chat' ? target?.id : undefined,
+      useIndexedChats:restoreLocalMode && (kindId==='chat'||kindId==='full'),
       applyIndexed: () => applyBackupIndexed(kindId, prepared.indexed, undefined, {preserveExisting:!!target}),
       syncServer: async () => {
         if (restoreLocalMode) return
@@ -292,8 +295,19 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     setMessage('')
     try {
       if (file.size > OPERIT_MAX_FILE_BYTES) throw new Error('文件超过 24 MB，请在 Operit 分批导出。')
-      const data = parseOperitExport(await file.text())
-      if (mounted.current) setOperit({name:file.name, data})
+      const raw = (await file.text()).replace(/^\uFEFF/,'')
+      let envelope
+      try { envelope = JSON.parse(raw) } catch { throw new Error('无法读取 JSON，请检查文件是否完整。') }
+      if (envelope?.app === 'qijian') {
+        const payload = parseBackup(raw)
+        if (payload.kind !== 'memory') throw new Error('这是栖间备份，请从「'+(payload.kind==='full'?'整体数据':'分项备份与恢复')+'」恢复。')
+        const lockedOwner=payload.assistant?.id
+        if (lockedOwner && !assistants.some(item=>item.id===lockedOwner)) throw new Error('本机找不到这份记忆所属的助手，未恢复。')
+        if (mounted.current) {setOperit({name:file.name,native:payload});setOperitAssistant(lockedOwner||'')}
+      } else {
+        const data = parseOperitExport(raw)
+        if (mounted.current) setOperit({name:file.name, data})
+      }
     } catch (err) {
       if (mounted.current) setError(err instanceof Error ? err.message : '读取 Operit 导出文件失败')
     } finally {
@@ -306,7 +320,18 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     if (!operit || !isLocalMode() || busy || operitBusy.current) return
     const owner = assistants.find(assistant => assistant.id === operitAssistant)
     if (!owner) return
+    if (operit.native) {
+      operitBusy.current = true
+      setBusy('operit')
+      setError('')
+      setMessage('')
+      try { await applyRestore(operit.native,'memory',operit.name,owner) }
+      catch(err) { if(mounted.current)setError(err instanceof Error ? err.message : '栖间记忆恢复失败') }
+      finally { operitBusy.current=false;if(mounted.current)setBusy('') }
+      return
+    }
     const {data} = operit
+    if(!data)return
     const kind = data.kind === 'chats' ? '会话' : '条候选记忆'
     const count = data.kind === 'chats' ? data.chats.length : data.memories.length
     if (!count) return
@@ -321,7 +346,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
         confirmLabel:'导入',
       })
       if (!ok || !mounted.current || !isLocalMode()) return
-      const result = data.kind === 'chats' ? onImportChats(owner.id, protectOperitChats(data.chats, operitPrivate)) : await importOperitMemories(owner.id, data.memories)
+      const result = data.kind === 'chats' ? await onImportChats(owner.id, protectOperitChats(data.chats, operitPrivate)) : await importOperitMemories(owner.id, data.memories)
       if (!mounted.current) return
       setOperit(null)
       setOperitAssistant('')
@@ -361,7 +386,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     </div>
     <div className="backup-kind-list">
       <div className="backup-kind">
-        <span className="backup-kind-text"><b>从 Operit 导入</b><small>分别选择 Operit 导出的聊天 JSON 和记忆库 JSON，不会导入账号或设置。</small></span>
+        <span className="backup-kind-text"><b>从 Operit 导入</b><small>支持 Operit 聊天、记忆 JSON，也能识别栖间记忆备份。</small></span>
         <span className="backup-kind-actions">
           <button type="button" className="backup-restore" disabled={!!busy || !isLocalMode()} onClick={() => operitFile.current?.click()}>选择文件</button>
           <input ref={operitFile} hidden type="file" accept=".json,application/json" aria-label="选择 Operit 导出文件"
@@ -371,40 +396,41 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       {!isLocalMode() && <p className="backup-hint">Operit 导入仅在本机模式可用。</p>}
       {operit && isLocalMode() && <div className="backup-operit-preview">
         <b>{operit.name}</b>
-        <p className="backup-hint">{operit.data.kind === 'chats'
+        {operit.native && <p className="backup-hint">识别为栖间记忆备份。{operit.native.assistant?.id ? '已选中原助手。' : '先选要恢复的助手。'} 确认后仅恢复这一位，不覆盖聊天。</p>}
+        {operit.data && <p className="backup-hint">{operit.data.kind === 'chats'
           ? '识别到 ' + operit.data.chats.length + ' 个会话、' + operit.data.messages + ' 条消息。仅导入当前选中的回复版本。'
             + (operit.data.omitted ? ' 跳过 ' + operit.data.omitted + ' 条非聊天或空消息。' : '')
           : '识别到 ' + operit.data.memories.length + ' 条记忆，导入后进入候选，不会立即用于聊天。'
             + (operit.data.links ? ' 不导入 Operit 的记忆连线。' : '')}
           {operit.data.skip ? ' 另有 ' + operit.data.skip + ' 项重复或格式不支持。' : ''}
           {operit.data.redactions ? ' 已隐藏 ' + operit.data.redactions + ' 处疑似密钥或口令。' : ''}
-        </p>
-        {operit.data.kind === 'chats' && operit.data.chats.length > 0 &&
+        </p>}
+        {operit.data?.kind === 'chats' && operit.data.chats.length > 0 &&
           <p className="backup-hint">会话：{operit.data.chats.slice(0, 4).map(chat => chat.title).join('、')}{operit.data.chats.length > 4 ? ' 等' : ''}</p>}
         <div className="backup-operit-target"><span>目标助手</span>
-          <SoftSelect ariaLabel="目标助手" placeholder="请选择助手" value={operitAssistant} disabled={!!busy}
+          <SoftSelect ariaLabel="目标助手" placeholder="请选择助手" value={operitAssistant} disabled={!!busy || !!operit.native?.assistant?.id}
             onChange={setOperitAssistant} options={[{value:'',label:'请选择助手'},...assistants.map(assistant=>({value:assistant.id,label:assistant.name}))]}/>
         </div>
-        {operit.data.kind === 'chats' && <div className="backup-operit-preview-privacy">
+        {operit.data?.kind === 'chats' && <div className="backup-operit-preview-privacy">
           <label><input type="checkbox" checked={operitPrivate} disabled={!!busy} onChange={event => setOperitPrivate(event.currentTarget.checked)} /> 将导入聊天按私密保护</label>
           <p className="backup-hint">开启后，历史原文只有在当前私密语境符合要求时才会用于回复，仍可在聊天记录中查看。</p>
         </div>}
         <span className="backup-kind-actions">
           <button type="button" className="backup-restore" disabled={!!busy} onClick={() => {setOperit(null);setOperitAssistant('')}}>取消</button>
           <button type="button" className="backup-save" disabled={!!busy || !operitAssistant ||
-            !(operit.data.kind === 'chats' ? operit.data.chats.length : operit.data.memories.length)}
-            onClick={() => void confirmOperit()}>导入</button>
+            (!operit.native && !(operit.data?.kind === 'chats' ? operit.data.chats.length : operit.data?.memories.length))}
+            onClick={() => void confirmOperit()}>{operit.native?'恢复记忆':'导入'}</button>
         </span>
       </div>}
     </div>
-    {native && <div className="backup-files">
-      <div className="backup-files-head"><b>本机备份</b><span>{files.length ? files.length + ' 个' : '还没有'}</span></div>
+    {native && <details className="backup-files">
+      <summary className="backup-files-head"><b>本机备份</b><span>{files.length ? files.length + ' 个' : '还没有'}<IconChevronRight size={14} /></span></summary>
       {files.slice(0, 12).map(file => <div className="backup-file" key={file.name}>
         <span className="backup-file-text"><b>{file.name}</b><small>{formatDate(file.modifiedAt)} · {formatSize(file.size)}</small></span>
         <button type="button" className="backup-file-restore" disabled={!!busy} onClick={() => void restoreListed(file)}>恢复</button>
         <button data-icon-action="" type="button" className="backup-file-delete" aria-label={'删除 ' + file.name} onClick={() => void removeListed(file)}><IconTrash size={14}/></button>
       </div>)}
-    </div>}
+    </details>}
     {!native && <p className="backup-hint">浏览器模式下，备份会下载到设备。</p>}
     {error && <p className="mcp-error" role="alert">{error}</p>}
     {message && <p className="mcp-notice" role="status">{message}</p>}

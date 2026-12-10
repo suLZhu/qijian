@@ -5,7 +5,7 @@ import { PULSE_SURFACE_STORAGE_KEY } from './pulseSurfaces.mjs'
 export const BACKUP_APP = 'qijian'
 export const BACKUP_VERSION = 1
 export const BACKUP_DIR_LABEL = '下载/栖间/'
-const EXCLUDED_LOCAL_KEYS = new Set(['ai-home.sessionToken', 'ai-home.restorePending', 'ai-home.speech.elevenlabs-key', 'ai-home.image.local-key'])
+const EXCLUDED_LOCAL_KEYS = new Set(['ai-home.chatStorage.v1','ai-home.sessionToken', 'ai-home.restorePending', 'ai-home.speech.elevenlabs-key', 'ai-home.image.local-key'])
 const excludedLocalKey=key=>EXCLUDED_LOCAL_KEYS.has(key) || key.startsWith('ai-home.speech.local-key.') || key.startsWith('ai-home.image.local-key.') || key.startsWith('ai-home.widgetContext.') && key.endsWith('.grant')
 const wholeBackupKey=key=>!excludedLocalKey(key)&&(key.startsWith('ai-home.')||
   key===PULSE_SURFACE_STORAGE_KEY||!!pulseOwnerFromStorageKey(key))

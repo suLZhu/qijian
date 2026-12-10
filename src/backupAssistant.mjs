@@ -1,3 +1,4 @@
+import {readChatStorage} from './largeChatStore.mjs'
 // Project a backup by stable assistant ID, never by its displayed name.
 import { collectReferencedAssetIds } from './attachmentRefs.mjs'
 import { pickActiveConversationIds, pickActiveMessagesFromSnapshot, restoreConversationLists } from './cloudRecovery.mjs'
@@ -135,7 +136,7 @@ export function mergeAssistantChatRestore(storage, incoming, id) {
   return Object.fromEntries(chatKeys.map(key=>{
     const projected = readChat(incoming,key)
     if (!Object.hasOwn(projected,id) || Object.keys(projected).length !== 1) throw new Error('聊天恢复范围无效')
-    const current = map(read(storage.getItem(key),{}),'当前聊天')
+    const current = map(read(readChatStorage(key,storage),{}),'当前聊天')
     return [key,JSON.stringify({...current,[id]:projected[id]})]
   }))
 }

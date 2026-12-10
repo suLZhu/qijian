@@ -1,3 +1,4 @@
+import {applyLargeChatRestore,isChatQuota,largeChatEnabled} from './largeChatStore.mjs'
 import { mergeAssistantChatRestore } from './backupAssistant.mjs'
 import { restoreDreamData } from './dreamStore.mjs'
 import { restoreTurnEmotions } from './emotionStore.mjs'
@@ -6,7 +7,7 @@ import { pulseOwnerFromStorageKey, pulseStateForRestore, notifyPulseChanged } fr
 import { PULSE_SURFACE_STORAGE_KEY, pulseSurfacesForRestore, notifyPulseSurfaceChanged } from './pulseSurfaces.mjs'
 
 // IndexedDB 和本地设置先写，服务器事务最后提交；任何失败时回滚本地更改。
-export async function executeBackupRestore({storage, local, applyIndexed, syncServer, markPending, memoryBackup, emotionBackup, dreamBackup, chatAssistant}) {
+export async function executeBackupRestore({storage, local, applyIndexed, syncServer, markPending, memoryBackup, emotionBackup, dreamBackup, chatAssistant, useIndexedChats}) {
   // Validate the added fields before touching the existing stores. Missing fields
   // in older backups mean 'leave unchanged', not 'turn everything off'.
   const restored = {...local}
@@ -34,20 +35,33 @@ export async function executeBackupRestore({storage, local, applyIndexed, syncSe
   if (markPending && !keys.includes('ai-home.restorePending')) keys.push('ai-home.restorePending')
   let previous = chatAssistant ? {} : Object.fromEntries(keys.map(key => [key, storage.getItem(key)]))
   const rollbackIndexed = await applyIndexed()
-  let rollbackMemory, rollbackEmotions, rollbackDream
+  let rollbackMemory, rollbackEmotions, rollbackDream, rollbackChats
   try {
     if (memoryBackup !== undefined) rollbackMemory = await restoreLocalMemories(memoryBackup)
     if (emotionBackup !== undefined) rollbackEmotions = await restoreTurnEmotions(emotionBackup)
     if (dreamBackup !== undefined) rollbackDream = await restoreDreamData(dreamBackup)
     const writes = chatAssistant ? mergeAssistantChatRestore(storage,restored,chatAssistant) : restored
     if (chatAssistant) previous = Object.fromEntries(keys.map(key => [key, storage.getItem(key)]))
-    for (const [key,value] of Object.entries(writes)) if (typeof value === 'string') storage.setItem(key,value)
+    const persist=values=>{for (const [key,value] of Object.entries(values)) if (typeof value === 'string') storage.setItem(key,value)}
+    const chat=await applyLargeChatRestore(storage,writes,useIndexedChats)
+    rollbackChats=chat.rollback
+    try{persist(chat.values)}catch(error){
+      if(!useIndexedChats||rollbackChats||!isChatQuota(error))throw error
+      // Undo partial synchronous writes before handing the complete history to IndexedDB.
+      for(const [key,value] of Object.entries(previous)){if(value===null)storage.removeItem(key);else storage.setItem(key,value)}
+      const fallback=await applyLargeChatRestore(storage,writes,true,true)
+      if(!fallback.rollback)throw error
+      rollbackChats=fallback.rollback
+      persist(fallback.values)
+    }
     if (markPending) storage.setItem('ai-home.restorePending','1')
     await syncServer()
   } catch (error) {
     let failed = false
+    try { await rollbackChats?.() } catch { failed = true }
     for (const [key,value] of Object.entries(previous)) {
-      try { if (value === null) storage.removeItem(key); else storage.setItem(key,value) } catch { failed = true }
+      if (rollbackChats && largeChatEnabled(storage) && (key==='ai-home.conversations'||key==='ai-home.messages'||key==='ai-home.activeConversationIds')) continue
+      try { if (value === null) storage.removeItem(key); else if(rollbackChats&&key==='ai-home.local.state'){const v=JSON.parse(value);delete v.conversations;delete v.messages;delete v.activeConversationIds;storage.setItem(key,JSON.stringify(v))} else storage.setItem(key,value) } catch { failed = true }
     }
     try { await rollbackDream?.() } catch { failed = true }
     try { await rollbackEmotions?.() } catch { failed = true }

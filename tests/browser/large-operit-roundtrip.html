@@ -1,0 +1,91 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {memoryTransaction,LEGACY_MEMORY_KEY} from '/src/memoryDatabase.mjs'
+import {currentLargeChats,warmupLargeChats,CHAT_STORE_MARKER,saveLargeChats} from '/src/largeChatStore.mjs'
+import {buildBackupPayload} from '/src/backupService.mjs'
+import {scopeAssistantBackup} from '/src/backupAssistant.mjs'
+import {executeBackupRestore} from '/src/backupRestore.mjs'
+import {localHandle} from '/src/localBackend.mjs'
+
+const a='assistant-yanweixi', b='assistant-yanshuo', q=s=>document.querySelector(s)
+const time=1796677200000, phaseKey='large-operit-phase'
+const start=()=>({id:'kept',title:'旧会话',updatedAt:new Date(time).toISOString(),messages:[{id:'kept-msg',role:'user',content:'保留原来的记录',at:new Date(time).toISOString()}]})
+const fromOperit={archiveType:'operit_chat_archive',formatVersion:2,exportedAt:time,chats:[{id:'big',title:'迁入长聊天',
+  messages:Array.from({length:3030},(_,i)=>({baseMessage:{sender:i%2?'ai':'user',content:'测试文字'.repeat(116)+i,timestamp:time+i*1000}})),
+}]}
+const memory={app:'qijian',kind:'memory',version:1,exportedAt:new Date(time).toISOString(),assistant:{id:b,name:'乙'},data:{storageMode:'local',local:{
+  [LEGACY_MEMORY_KEY]:JSON.stringify([{id:'native-ys-note',person:b,assistantId:b,title:'迁入备忘',content:'候选内容',scope:'private',lifecycle:'candidate'}]),
+},server:{}}}
+const phase=sessionStorage.getItem(phaseKey)
+const until=async(read,reason)=>{for(let i=0;i<125;i++){const found=await read();if(found)return found;await new Promise(r=>setTimeout(r,40))}throw Error(reason+': '+(q('.backup-center [role=alert]')?.textContent||''))}
+const check=(v,reason)=>{if(!v)throw Error(reason)}
+const confirm=async()=>{
+ const button=await until(()=>q('.backup-operit-preview .backup-save:not(:disabled)'),'导入不能确认')
+ button.click()
+ ;(await until(()=>q('.ui-dialog-ok'),'没有确认对话框')).click()
+}
+function file(payload,name){
+ const dt=new DataTransfer();dt.items.add(new File([JSON.stringify(payload)],name,{type:'application/json'}))
+ const input=q('[aria-label="选择 Operit 导出文件"]');input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}))
+}
+const preservedMemory=async()=>await memoryTransaction(b)
+const readImported=()=>currentLargeChats()?.conversations[a]?.find(row=>row.id==='operit:chat:big')
+try{
+ if(!phase){
+  localStorage.setItem('ai-home.assistants',JSON.stringify([{id:a,name:'甲',createdAt:new Date(time).toISOString()},{id:b,name:'乙',createdAt:new Date(time).toISOString()}]))
+  localStorage.setItem('ai-home.conversations',JSON.stringify({[a]:[start()],[b]:[start()]}))
+  const nativeSet=Storage.prototype.setItem
+  Storage.prototype.setItem=function(key,value){
+    if(this===localStorage&&value.length>250000)throw new DOMException('fixture localStorage quota','QuotaExceededError')
+    return nativeSet.call(this,key,value)
+  }
+ }
+ await warmupLargeChats()
+ sessionStorage.setItem('ai-home.afterRestorePage','settings')
+ sessionStorage.setItem('ai-home.afterRestoreSection','data')
+ createRoot(q('#app')).render(React.createElement(App))
+ await until(()=>q('.backup-center'),'未进入备份页')
+ if(!phase){
+  file(fromOperit,'大聊天包.json')
+  const dropdown=await until(()=>q('[aria-label="目标助手"]'),'大文件无法预览')
+  check(q('.backup-operit-preview').textContent.includes('3030 条消息'),'未完整解析')
+  dropdown.click()
+  ;(await until(()=>[...document.querySelectorAll('[role=option]')].find(x=>x.textContent==='甲'),'助手列表没打开')).click()
+  await confirm()
+  await until(()=>readImported()?.messages.length===3030&&!q('.backup-operit-preview'),'超配额聊天未保存')
+  check(localStorage.getItem(CHAT_STORE_MARKER)==='indexed','未启用持久聊天库')
+  check(!localStorage.getItem('ai-home.conversations'),'聊天重复写回小容量存储')
+  check(currentLargeChats().conversations[b][0].messages[0].content==='保留原来的记录','导入串台')
+  sessionStorage.setItem(phaseKey,'after-chat')
+  location.reload()
+ }else if(phase==='after-chat'){
+  const msg=readImported()?.messages.at(-1)
+  check(msg?.content.endsWith('3029')&&msg?.privacyLevel==='L3_intimate','重启后漏消息或漏私密标记')
+  file(memory,'栖间记忆.json')
+  await until(()=>q('.backup-operit-preview')?.textContent.includes('识别为栖间记忆备份'),'没有识别栖间记忆')
+  check(q('.backup-operit-preview [aria-label="目标助手"]').disabled,'未锁定记忆所属助手')
+  sessionStorage.setItem(phaseKey,'after-memory')
+  await confirm()
+ }else{
+  check(readImported()?.messages.length===3030,'恢复记忆导致聊天丢失')
+  check((await preservedMemory()).some(row=>row.id==='native-ys-note'&&row.lifecycle==='candidate'),'栖间记忆未恢复')
+  check(!(await memoryTransaction(a)).some(row=>row.id==='native-ys-note'),'记忆串助手')
+  const exportFile=await buildBackupPayload('chat',[a,b],{assistant:{id:a,name:'甲'}})
+  const exported=JSON.parse(exportFile.data.local['ai-home.conversations'])
+  check(exported[a].find(c=>c.id==='operit:chat:big').messages.length===3030&&!exported[b],'分项备份不完整')
+  const durable=currentLargeChats()
+  await saveLargeChats({...durable.conversations,[a]:[start()]},durable.activeConversationIds)
+  const scoped=scopeAssistantBackup(exportFile,'chat',a)
+  await executeBackupRestore({storage:localStorage,local:scoped.data.local,markPending:true,chatAssistant:a,useIndexedChats:true,applyIndexed:async()=>async()=>{},syncServer:async()=>{}})
+  check(readImported()?.messages.length===3030&&currentLargeChats().conversations[b][0].id==='kept','分项恢复破坏聊天隔离')
+  const response=await localHandle('/api/state')
+  const state=(await response.json()).state
+  check(state.conversations[a].find(c=>c.id==='operit:chat:big').messages.length===3030,'本机快照未返回完整聊天')
+  q('#result').textContent='PASS'
+ }
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+</script></body></html>

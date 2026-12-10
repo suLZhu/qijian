@@ -1,3 +1,4 @@
+import {currentLargeChats, largeChatEnabled, largeChatPending, isChatQuota, saveLargeChats, readChatStorage, reserveChatMarker} from './largeChatStore.mjs'
 import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,parsePulseDecision,type PulseAction,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
 import {dispatchPulseCall} from './pulseCallDispatch.mjs'
 import {requestIncomingAssistantCall} from './phoneCallEvents'
@@ -251,9 +252,11 @@ function applyDefaultDisplayNames(list: AssistantRecord[]): AssistantRecord[] {
 }
 
 function read<T>(key: string, fallback: T): T {
-  try { return JSON.parse(localStorage.getItem(key) || '') as T } catch { return fallback }
+  try { return JSON.parse((key==='ai-home.conversations'||key==='ai-home.activeConversationIds'||key==='ai-home.messages'?readChatStorage(key):localStorage.getItem(key)) || '') as T } catch { return fallback }
 }
 function initialConversations():Record<Person,Conversation[]> {
+  const large=currentLargeChats()
+  if(large)return large.conversations as Record<Person,Conversation[]>
   return restoreConversationLists({
     conversations: read('ai-home.conversations', null),
     messages: readMessages(),
@@ -464,6 +467,7 @@ export default function App() {
   useEffect(() => { activeConversationIdsRef.current = activeConversationIds }, [activeConversationIds])
   // 任务结果消费判定要读「最新的持久化会话状态」；轮询回调里的闭包会过期，用 ref 兜底。
   const conversationsRef = useRef(conversations)
+  const importingLocalChats=useRef(false)
   const deletingConversationsRef = useRef(new Set<string>())
   useEffect(() => { conversationsRef.current = conversations }, [conversations])
   const [modelConfig, setModelConfig] = useState<Record<Person,ModelConfig>>(() => restoreModelConfigs(read('ai-home.modelConfig', null), assistants.map(a => a.id)))
@@ -988,7 +992,7 @@ export default function App() {
     if (decideCloudLoadAction({ cloudState: result.state ?? null }) === 'apply-cloud') {
       // 本地模式的会话镜像先于 700ms 防抖快照落盘。快速重启时以镜像为准，避免覆盖刚发出的附件。
       // 没有镜像（旧数据首次迁移）或使用真实云端时，仍按原逻辑完整应用快照。
-      if (isLocalMode() && localConversationMirrorOwners.length) {
+      if (isLocalMode() && !largeChatEnabled() && localConversationMirrorOwners.length) {
         const ownerLists = localConversationMirrorOwners.flatMap(owner=>conversationsRef.current[owner] ? [[owner,conversationsRef.current[owner]]] : [])
         const ownerActiveIds = localConversationMirrorOwners.flatMap(owner=>activeConversationIdsRef.current[owner] ? [[owner,activeConversationIdsRef.current[owner]]] : [])
         // Convert legacy snapshot-only conversations before overlaying owner-specific mirror entries.
@@ -1198,10 +1202,32 @@ export default function App() {
   }, [authStatus, assistants])
 
 
+  useEffect(()=>{ reserveChatMarker() },[])
   useEffect(() => { localStorage.setItem('ai-home.assistants', JSON.stringify(assistants)) }, [assistants])
-  useEffect(() => { try { localStorage.setItem('ai-home.conversations', JSON.stringify(conversations)); const next=clearAcceptedPending(pendingSendsRef.current,conversations); if(next!==pendingSendsRef.current)commitPending(next) } catch { /* 保留待发送，避免持久化失败时丢失 */ } }, [conversations])
-  useEffect(() => localStorage.setItem('ai-home.activeConversationIds', JSON.stringify(activeConversationIds)), [activeConversationIds])
-  useEffect(() => { try { localStorage.setItem('ai-home.messages', JSON.stringify(Object.fromEntries(Object.entries(messages).map(([k,v])=>[k,(v as ChatMessage[]).map(m=>({...m,attachments:m.attachments?.map(a=>({name:a.name,type:a.type,size:a.size,preview:a.preview,assetId:a.assetId,widgetId:a.widgetId,sticker:typeof a.sticker==='boolean'?a.sticker:undefined,textContent:a.textContent,voiceTranscript:readVoiceTranscript(a),voiceRecognitionFailure:readVoiceRecognitionFailure(a)}))}))])))) } catch { /* avoid crashing chat if local storage is full */ } }, [messages])
+  useEffect(() => {
+    const accept = () => {
+      const next=clearAcceptedPending(pendingSendsRef.current,conversations)
+      if(next!==pendingSendsRef.current)commitPending(next)
+    }
+    if(importingLocalChats.current)return
+    if (largeChatEnabled()) {
+      const saved=currentLargeChats()
+      if (saved?.conversations===conversations&&saved.activeConversationIds===activeConversationIds) { accept(); return }
+      void saveLargeChats(conversations,activeConversationIds).then(accept,()=>setCloudStatus('error'))
+      return
+    }
+    // An import owns the initial IndexedDB transaction. Never save the old
+    // React render over it while awaiting that transaction.
+    if(largeChatPending())return
+    try{localStorage.setItem('ai-home.conversations',JSON.stringify(conversations));accept()}catch(error){
+      if(isLocalMode()&&isChatQuota(error)){
+        void saveLargeChats(conversations,activeConversationIds).then(accept,()=>setCloudStatus('error'))
+        return
+      }
+    }
+    try{localStorage.setItem('ai-home.activeConversationIds',JSON.stringify(activeConversationIds))}catch{/* snapshot fallback */}
+  }, [conversations,activeConversationIds])
+  useEffect(() => { if(largeChatEnabled()||largeChatPending())return; try { localStorage.setItem('ai-home.messages', JSON.stringify(Object.fromEntries(Object.entries(messages).map(([k,v])=>[k,(v as ChatMessage[]).map(m=>({...m,attachments:m.attachments?.map(a=>({name:a.name,type:a.type,size:a.size,preview:a.preview,assetId:a.assetId,widgetId:a.widgetId,sticker:typeof a.sticker==='boolean'?a.sticker:undefined,textContent:a.textContent,voiceTranscript:readVoiceTranscript(a),voiceRecognitionFailure:readVoiceRecognitionFailure(a)}))}))])))) } catch { /* avoid crashing chat if local storage is full */ } }, [messages])
   // 消息 id 补齐（一次性迁移，幂等）：老版本的用户消息没有 id，而编辑/删除/重新生成都按 id 定位。
   // 视图（messages）与持久化（conversations）按「同会话、同位置、同角色同内容」对齐，
   // 保证两边拿到同一个 id——修改才能同时写进两边、刷新后仍生效。
@@ -3561,14 +3587,36 @@ export default function App() {
     renderMemorySpace={(target,tab)=><MemorySpace key={target+':'+tab} person={target} initialTab={tab} illustratedDream={(assistantPack||activePack)?.id===CRAYON_THEME_ID} radioDream={(assistantPack||activePack)?.tokens['--home-layout']==='radio'} conversations={conversations[target]||[]}/>}
     renderProfile={target=> <AssistantProfile key={target} person={target} displayName={displayName} setAssistants={setAssistants} characters={characters} setCharacters={setCharacters} userSettings={userSettings} setUserSettings={setUserSettings}/>}
     renderBackup={()=> <BackupCenter people={assistants.map(a=>a.id)} assistants={assistants}
-      onImportChats={(target:string, incoming:OperitChat[])=>{
-        if (!isLocalMode() || !assistants.some(assistant=>assistant.id===target)) throw new Error('目标助手或存储模式已变化，请重新选择。')
-        const {conversations:next, added, skipped}=appendOperitChats<Conversation>(conversationsRef.current,target,incoming)
+      onImportChats={async(target:string, incoming:OperitChat[])=>{
+        if (!isLocalMode() || !assistantsRef.current.some(assistant => assistant.id===target)) throw new Error('目标助手或存储模式已变化，请重新选择。')
+        if (importingLocalChats.current || Object.keys(sendAbortRef.current).length) throw new Error('聊天仍在写入，请稍后再导入。')
+        const before=conversationsRef.current
+        let {conversations:next, added, skipped}=appendOperitChats<Conversation>(before,target,incoming)
         if (added) {
-          try { localStorage.setItem('ai-home.conversations',JSON.stringify(next)) }
-          catch { throw new Error('本机聊天存储空间不足；没有导入这份聊天，请在 Operit 分批导出。') }
-          conversationsRef.current=next
-          setConversations(next)
+          importingLocalChats.current=true
+          reserveChatMarker()
+          try {
+            const json=JSON.stringify(next)
+            if (largeChatEnabled() || json.length>600_000) await saveLargeChats(next,activeConversationIdsRef.current)
+            else {
+              try { localStorage.setItem('ai-home.conversations',json) }
+              catch (error) {
+                if (!isChatQuota(error)) throw error
+                await saveLargeChats(next,activeConversationIdsRef.current)
+              }
+            }
+            // A local background action may have appended a message while
+            // IndexedDB was committing: rebase against that latest list.
+            if (conversationsRef.current!==before){
+              const merged=appendOperitChats<Conversation>(conversationsRef.current,target,incoming)
+              next=merged.conversations;added=merged.added;skipped=merged.skipped
+              if(largeChatEnabled())await saveLargeChats(next,activeConversationIdsRef.current)
+              else localStorage.setItem('ai-home.conversations',JSON.stringify(next))
+            }
+            conversationsRef.current=next
+            setConversations(next)
+          } catch { throw new Error('本机聊天库写入失败，请不要删除原文件，稍后重试。') }
+          finally { importingLocalChats.current=false }
         }
         return {added, skipped}
       }} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles}/>}

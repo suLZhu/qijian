@@ -1,3 +1,4 @@
+import {applyLargeChatRestore,readChatStorage} from './largeChatStore.mjs'
 import { fetchAlbumOriginal,publishAlbumOriginals } from './albumStore.mjs'
 import { MEMORY_PARTITION } from './memorySchema.mjs'
 import { memoryDirectoryBridge } from './memoryDirectoryBridge.mjs'
@@ -26,7 +27,7 @@ const nameFor=(prefix,time)=>prefix+'-'+time.replace(/[^0-9]/g,'')+'-'+crypto.ra
 const names=(entries,prefix)=>entries.filter(name=>name.startsWith(prefix+'-') && name.endsWith('.json')).sort().reverse()
 
 function readChat(storage) {
-  return Object.fromEntries(Object.entries(CHAT_KEYS).map(([key,name])=>[key,JSON.parse(storage.getItem(name) ?? (key==='assistants' ? '[]' : '{}'))]))
+  return Object.fromEntries(Object.entries(CHAT_KEYS).map(([key,name])=>[key,JSON.parse(readChatStorage(name,storage) ?? (key==='assistants' ? '[]' : '{}'))]))
 }
 
 function storageState(storage) {
@@ -352,7 +353,7 @@ function installFixedRows(db,payload,directory,scopes,assets,preserveAlbums) {
   })
 }
 
-function writeRestoredChat(storage,chat) {
+async function writeRestoredChat(storage,chat) {
   const values=Object.fromEntries(Object.entries(CHAT_KEYS).map(([key,name])=>[name,JSON.stringify(chat[key])]))
   values['ai-home.restorePending']='1'
   values['ai-home.messages']='{}'
@@ -363,17 +364,21 @@ function writeRestoredChat(storage,chat) {
   delete snapshot.activeConversationIds
   values['ai-home.local.state']=JSON.stringify({...snapshot,assistants:chat.assistants})
   const previous=Object.fromEntries(Object.keys(values).map(key=>[key,storage.getItem(key)]))
-  function rollback() {
+  const prepared=await applyLargeChatRestore(storage,values,true)
+  async function rollback() {
+    await prepared.rollback?.()
     for (const [key,value] of Object.entries(previous)) {
+      if(prepared.rollback&&(key===CHAT_KEYS.conversations||key===CHAT_KEYS.activeConversationIds||key==='ai-home.messages'))continue
+      if(prepared.rollback&&key==='ai-home.local.state'&&value){const v=JSON.parse(value);delete v.conversations;delete v.messages;delete v.activeConversationIds;storage.setItem(key,JSON.stringify(v));continue}
       if (value==null) storage.removeItem(key)
       else storage.setItem(key,value)
     }
   }
   try {
-    storage.setItem('ai-home.local.state',values['ai-home.local.state'])
-    for (const [key,value] of Object.entries(values)) if (key!=='ai-home.local.state') storage.setItem(key,value)
+    storage.setItem('ai-home.local.state',prepared.values['ai-home.local.state'])
+    for (const [key,value] of Object.entries(prepared.values)) if (key!=='ai-home.local.state') storage.setItem(key,value)
   }
-  catch { rollback(); throw new Error('私人聊天存储空间不足，原有数据已保留') }
+  catch { await rollback(); throw new Error('私人聊天存储空间不足，原有数据已保留') }
   return rollback
 }
 
@@ -391,7 +396,7 @@ export async function resumeFixedRestore(storage=globalThis.localStorage,db) {
   db ??= await warmupLocalMemory()
   const pending=await pendingChat(db)
   if (pending?.committed) {
-    writeRestoredChat(storage,pending.chat)
+    await writeRestoredChat(storage,pending.chat)
     if (pending.directory) storage.setItem(DIRECTORY_STATE_KEY,JSON.stringify(pending.directory))
   }
   else if (pending?.previous) {
@@ -434,10 +439,10 @@ export function applyFixedRestore(candidate,{bridge=memoryDirectoryBridge(),stor
     let rollback
     const state={binding:latest.binding,epoch:crypto.randomUUID(),needsBaseline:true}
     try {
-      rollback=writeRestoredChat(storage,payload.chat)
+      rollback=await writeRestoredChat(storage,payload.chat)
       await installFixedRows(db,payload,state,scopes,assets,latest.preserveAlbums)
     } catch(error) {
-      rollback?.()
+      await rollback?.()
       await pendingChat(db,'clear')
       storage.removeItem(FIXED_RESTORE_PENDING)
       throw error

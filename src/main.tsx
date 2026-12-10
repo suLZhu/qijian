@@ -1,3 +1,4 @@
+import {largeChatEnabled,warmupLargeChats} from './largeChatStore.mjs'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
@@ -22,7 +23,7 @@ try {
 }
 
 if (isLocalMode()) {
-  gateMemoryDatabase(checkpointBeforeMemoryUpgrade())
+  gateMemoryDatabase(warmupLargeChats().then(()=>checkpointBeforeMemoryUpgrade()))
   void warmupLocalMemory().catch(error => console.warn('[startup] memory migration failed',error))
 }
 
@@ -33,9 +34,11 @@ function renderApp() {
 }
 let recovering=false
 try { recovering=!!localStorage.getItem(FIXED_RESTORE_PENDING) } catch { /* private mode */ }
-if (recovering) void resumeFixedRestore().then(renderApp,error=>{
-  const root=document.getElementById('root')
-  if (root) root.textContent='恢复未完成。请保留固定目录备份并重新打开栖间。'+(error?.message || '')
+if (recovering||largeChatEnabled()) void warmupLargeChats().then(async()=>{
+  if(recovering)await resumeFixedRestore()
+}).then(renderApp,error=>{
+  const root = document.getElementById('root')
+  if (root) root.textContent='本机数据暂时无法打开，未覆盖原记录。请保留备份并重新打开栖间。'+(error?.message || '')
 })
 else renderApp()
 // Rehydrate attachment preview object URLs asynchronously. A delayed/failed

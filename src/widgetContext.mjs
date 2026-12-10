@@ -1,3 +1,4 @@
+import {readChatStorage} from './largeChatStore.mjs'
 import { canRecallMemory,hasPrivateMemorySource,isPrivateMemory } from './memoryPrivacy.mjs'
 import { memoryScope } from './memorySchema.mjs'
 import { memoryTransaction } from './memoryDatabase.mjs'
@@ -20,7 +21,7 @@ export async function readWidgetContext(person,partition){
   ])
   let conversations=[]
   try{
-    const state=JSON.parse(globalThis.localStorage?.getItem('ai-home.conversations')||'null')
+    const state=JSON.parse(readChatStorage('ai-home.conversations')||'null')
     conversations=state?.[person]||[]
   }catch{/* Unavailable history doesn't expose it to the widget. */}
   const latestDream=dashboard?.notes.find(row=>row.nonFactual===true&&!isPrivateMemory(row)&&!hasPrivateMemorySource(row,conversations))

@@ -1,3 +1,4 @@
+import {CHAT_KEYS, largeChatEnabled, readChatStorage, warmupLargeChats} from './largeChatStore.mjs'
 import { exportEmotionMemorySnapshot } from './emotionStore.mjs'
 import { LEGACY_MEMORY_KEY } from './memoryDatabase.mjs'
 import {apiFetch, isLocalMode} from './apiBase.mjs'
@@ -43,7 +44,16 @@ export async function buildBackupPayload(kindId, people, options = {}) {
   const localMode = options.localMode ?? isLocalMode()
   const selected = options.assistant
   if (selected && (!isAssistantBackupKind(kindId) || !(people || []).includes(selected.id))) throw new Error('请先选择有效的助手')
-  const chatLocal = selected && kindId === 'chat' ? collectBackupLocal(storage,kindId) : undefined
+  async function readLocal(){
+    const local=collectBackupLocal(storage,kindId)
+    if(largeChatEnabled(storage)&&(kindId==='chat'||kindId==='full')){
+      await warmupLargeChats()
+      // The conversation list is complete. Do not duplicate the active thread in the backup.
+      for(const key of CHAT_KEYS) local[key]=key==='ai-home.messages'?'{}':readChatStorage(key,storage)
+    }
+    return local
+  }
+  const chatLocal = selected && kindId === 'chat' ? await readLocal() : undefined
   const ids = chatLocal ? scopedChatAssetIds(chatLocal,selected.id) : undefined
   const server = {}
   if (!localMode && kind.serverKeys) {
@@ -87,7 +97,7 @@ export async function buildBackupPayload(kindId, people, options = {}) {
   }
   if (!localMode && (kindId === 'full' || kindId === 'chat')) server.attachments = await collectServerAttachments(fetchApi,ids)
   if (new TextEncoder().encode(JSON.stringify(server)).length > 60 * 1024 * 1024) throw new Error('服务器数据超过单次恢复上限，请先备份服务器数据库')
-  const local = chatLocal ?? collectBackupLocal(storage,kindId)
+  const local = chatLocal ?? await readLocal()
   let emotionStates, dreaming
   if (kind.serverMemory) {
     delete local[LEGACY_MEMORY_KEY]

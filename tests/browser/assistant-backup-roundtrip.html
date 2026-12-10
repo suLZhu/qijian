@@ -41,6 +41,7 @@ async function choose(name){
 async function open(){
  await until(()=>q('.backup-center'),'未进入备份页')
  q('.backup-center details').open=true
+ const list=q('.backup-files');check(list&&!list.open,'本机备份未默认折叠');list.open=true
 }
 function listed(kind){return qa('.backup-file').find(el=>el.querySelector('b').textContent.includes('-'+kind+'-'))?.querySelector('.backup-file-restore')}
 try{

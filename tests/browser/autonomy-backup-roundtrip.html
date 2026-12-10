@@ -58,6 +58,7 @@ try{
     q('#result').textContent='PASS'
   }else{
     ;(await until(()=>q('.backup-kind .backup-save'),'找不到整体备份入口')).click()
+    const list=q('.backup-files');check(list&&!list.open,'本机备份未默认折叠');list.open=true
     const read=await until(()=>q('.backup-file-restore'),'未写入备份或未显示文件')
     const local=JSON.parse(JSON.parse(sessionStorage.getItem(dataKey)).content).data.local
     check(local[pk(A)]&&local[pk(B)]&&local[PULSE_SURFACE_STORAGE_KEY],'备份文件缺少自主生活数据')

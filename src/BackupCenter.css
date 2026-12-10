@@ -31,3 +31,8 @@
 .backup-kind-actions button.backup-restore{border:var(--border-width) var(--border-style) var(--border-color)}
 .backup-operit-preview-privacy{display:grid;gap:var(--space-1)}
 .backup-operit-preview-privacy label{display:flex;align-items:center;gap:var(--space-1-half)}
+.backup-files-head{cursor:pointer;list-style:none;min-block-size:var(--ui-row-height);align-items:center}
+.backup-files-head::-webkit-details-marker{display:none}
+.backup-files-head span{display:inline-flex;align-items:center;gap:var(--space-1)}
+.backup-files-head span svg,.backup-files-head span img{flex:none}
+.backup-files[open] .backup-files-head :is(svg,img){transform:rotate(90deg)}
