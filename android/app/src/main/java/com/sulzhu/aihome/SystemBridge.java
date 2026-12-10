@@ -285,6 +285,22 @@ final class SystemBridge {
         } catch (Exception e) { return ""; }
     }
 
+    /** Copy text explicitly selected in chat; don't show its contents in Android's clipboard overlay. */
+    @JavascriptInterface
+    public boolean writeClipboard(String text) {
+        if (text == null || text.isEmpty() || text.length() > 1000000) return false;
+        try {
+            ClipboardManager manager = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (manager == null) return false;
+            ClipData clip = ClipData.newPlainText("栖间消息", text);
+            android.os.PersistableBundle extras = new android.os.PersistableBundle();
+            extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
+            clip.getDescription().setExtras(extras);
+            manager.setPrimaryClip(clip);
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
     /** 外部 HTTPS 页面走同一个系统浏览器选择，不在站内 WebView 登录。 */
     @JavascriptInterface
     public void openUrl(String url) {

@@ -1,3 +1,4 @@
+import {writeClipboardText} from './nativeSystem.mjs'
 import {MessageToolTrace} from './MessageToolTrace'
 import {callsForReply,useToolCalls} from './toolCalls'
 import {latestRegeneratableMessageId} from './messageOps.mjs'
@@ -44,7 +45,7 @@ import './RainRadio.css'
 import {ChatQuickToolTile} from './ChatQuickToolTile'
 import './SettingsForm.css'
 import './SettingsPaper.css'
-import { AssistantIconsContext, IconBook, IconPlug, IconBack, IconChevronRight, IconArrowBottom, IconClose, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconCheck, IconRefresh, IconVolume, IconShare, IconSwitch } from './icons'
+import { AssistantIconsContext, IconBook, IconPlug, IconBack, IconChevronRight, IconArrowBottom, IconClose, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconCheck, IconRefresh, IconVolume, IconShare, IconSwitch, IconCopy } from './icons'
 import { settingItems, settingTabs, assistantSettingTabs, settingsDirectoryLabels, maintenanceSettingsSection, type SettingsSection } from './layout/sections'
 import { confirmDialog } from './uiDialog'
 import './WorkflowToolbar.css'
@@ -415,6 +416,17 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     return ()=>window.clearTimeout(timer)
   },[attachmentError])
   const errorNotice=props.chatError||(attachmentError?.scope===scope?attachmentError.message:'')
+  const [copyNotice,setCopyNotice]=useState<{scope:string;failed:boolean}>()
+  useEffect(()=>{
+    if(!copyNotice)return
+    const timer=window.setTimeout(()=>setCopyNotice(current=>current===copyNotice?undefined:current),2200)
+    return ()=>window.clearTimeout(timer)
+  },[copyNotice])
+  async function copyMessage(content:string){
+    setMessageAction(null)
+    const ok=await writeClipboardText(content)
+    if(visibleChatScope.current===scope)setCopyNotice({scope,failed:!ok})
+  }
   const [albumNotice,setAlbumNotice]=useState<{scope:string;text:string;failed?:boolean}>()
   useEffect(()=>{
     if(!albumNotice||albumNotice.failed)return
@@ -854,7 +866,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           role={canPreviewPhoto(a)?'button':undefined} aria-haspopup={canPreviewPhoto(a)?'dialog':undefined}
           data-chat-photo-open={canPreviewPhoto(a)?'':undefined}
           onClick={e=>{
-            if(canPreviewPhoto(a)&&!suppressPhotoTap.current)openChatPhoto(a,e.currentTarget)
+            if(canPreviewPhoto(a)&&(!suppressPhotoTap.current||e.detail===0))openChatPhoto(a,e.currentTarget)
           }}
           onKeyDown={e=>{
             if(selecting)return
@@ -877,6 +889,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
                 setEmojiOpen(false);setToolsOpen(false);setBindingPanel(null);setTokensOpen(false)
                 setMessageEdit({scope,id:m.id!,text:m.content,canResend:m.role==='user'});setMessageAction(null)
               }}><IconEdit size={16}/></button>}
+            {text.trim()&&<button data-icon-action="" type="button" aria-label="复制消息" title="复制" onClick={()=>void copyMessage(m.role==='assistant'?text:m.content)}><IconCopy size={16}/></button>}
             {m.id&&<button data-icon-action="" type="button" aria-label="多选消息" title="多选" onClick={()=>{
               setSelection({scope,ids:[m.id!]});setMessageAction(null)
             }}><IconCheck size={16}/></button>}
@@ -980,6 +993,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     {view === 'chat' && props.pending && <div className="qj-attachment-list assistant-theme-scope" style={activeChatStyle} aria-label="待发送消息"><span>{props.pending.status==='needs_review'?'等待确认':'待发送'}：{props.pending.text||'附件'}{props.pending.attachments?.map(a=>' · '+(a.name||'附件')).join('')}<button onClick={()=>setPendingEdit({scope,text:props.pending?.text||''})}>编辑</button><button onClick={()=>{setPendingEdit(null);props.onCancelPending?.()}}>撤回</button>{props.pending.status==='needs_review'&&<button disabled={props.sending} onClick={props.onConfirmPending}>发送</button>}</span></div>}
     {view === 'chat' && props.pending && pendingEdit?.scope===scope && <div className="qj-pending-edit assistant-theme-scope" style={activeChatStyle}><ExpandableTextarea aria-label="编辑待发送消息" value={pendingEdit.text} onChange={e=>setPendingEdit({scope,text:e.target.value})}/><button onClick={()=>{if(props.onEditPending?.(pendingEdit.text))setPendingEdit(null)}} disabled={!pendingEdit.text.trim()&&!props.pending.attachments?.length}>保存</button><button onClick={()=>setPendingEdit(null)}>取消</button></div>}
     {view === 'chat' && attachments.length>0 && <div className="qj-attachment-list assistant-theme-scope" style={activeChatStyle} aria-label="待发送附件">{attachments.map((a,i)=><span key={i}>{a.name}<button data-icon-action="" type="button" aria-label={'移除 '+a.name} onClick={()=>setAttachments(old=>old.filter((_,j)=>i!==j))}><IconClose size={16}/></button></span>)}</div>}
+    {view==='chat'&&copyNotice?.scope===scope&&<p className="qj-chat-copy-toast assistant-theme-scope" style={activeChatStyle}
+      role={copyNotice.failed?'alert':'status'}>{copyNotice.failed?'没能复制，请再试一次':'已复制'}</p>}
     {view === 'chat' && albumNotice?.scope===scope && <p className="qj-chat-album-toast assistant-theme-scope" data-failed={albumNotice.failed?'true':undefined} style={activeChatStyle}
       role={albumNotice.failed?'alert':'status'}>{albumNotice.text}{albumNotice.failed&&<button data-icon-action="" type="button" aria-label="关闭提示" onClick={()=>setAlbumNotice(undefined)}><IconClose size={13}/></button>}</p>}
     <input ref={imagePicker} hidden type="file" accept="image/*" multiple onChange={e=>void addFiles(e.target.files)}/>

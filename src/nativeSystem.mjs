@@ -154,6 +154,35 @@ export async function readClipboardText() {
   return ''
 }
 
+/** Copy only from a user gesture. Older WebViews fall back without moving the chat. */
+export async function writeClipboardText(value) {
+  const text=String(value??'')
+  if(!text)return false
+  const b=bridge()
+  try { if(typeof b?.writeClipboard==='function'&&b.writeClipboard(text)===true)return true }catch { /* Try the web APIs. */ }
+  try {
+    if(typeof navigator!=='undefined'&&navigator.clipboard?.writeText){
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  }catch{ /* Older WebViews may expose, but deny, the async API. */ }
+  if(typeof document==='undefined'||typeof document.execCommand!=='function')return false
+  const before=document.activeElement
+  const field=document.createElement('textarea')
+  field.value=text;field.readOnly=true;field.tabIndex=-1
+  Object.assign(field.style,{position:'fixed',inset:'0 auto auto 0',width:'1px',height:'1px',opacity:'0',pointerEvents:'none'})
+  document.body.append(field)
+  try{
+    field.focus({preventScroll:true})
+    field.select()
+    return document.execCommand('copy')
+  }catch{return false}
+  finally{
+    field.remove()
+    if(before instanceof HTMLElement&&before.isConnected)before.focus({preventScroll:true})
+  }
+}
+
 export function setGenerationForeground(payload) {
   const b = bridge()
   if (!b || typeof b.generation !== 'function') return false

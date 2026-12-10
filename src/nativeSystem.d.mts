@@ -32,6 +32,7 @@ export declare function subscriptionModelFetch(url: string, options?: RequestIni
 export declare function openNativeWebView(url: string, title?: string): boolean
 
 export declare function readClipboardText(): Promise<string>
+export declare function writeClipboardText(value:string):Promise<boolean>
 
 export declare function appVersion(): string
 

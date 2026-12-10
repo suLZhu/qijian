@@ -22,6 +22,7 @@ try{
  const model={id:'a',name:'助手'}
  const messages=[
   {id:'sent',role:'user',content:'刚发的',attachments:[{name:'我发的图片',type:'image/png',dataUrl:blue,preview}]},
+  {id:'copy-me',role:'user',content:'复制我的正文'},
   {id:'photos',role:'assistant',content:'选中的那张',at:'2026-12-08T10:00:00Z',attachments:[
    {name:'第一张',type:'image/png',dataUrl:red},
    {name:'第二张',type:'image/png',dataUrl:blue,preview},
@@ -32,6 +33,20 @@ try{
  ]
  root.render(React.createElement(AppLayout,{assistants:[model],person:'a',conversations:{a:[{id:'chat',title:'照片',messages}]},activeIds:{a:'chat'}}))
  ;(await until(()=>q('.qj-home-chat-entry'),'缺少聊天入口')).click()
+ const writes=[]
+ Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{writes.push(text)}}})
+ for(const [selector,text] of [['.qj-message.mine','复制我的正文'],['.qj-message.from','选中的那张']]){
+   if(selector==='.qj-message.from')window.AiHomeSystem={status:()=>'{ }',writeClipboard:text=>{writes.push(text);return true}}
+   const row=await until(()=>[...document.querySelectorAll(selector)].find(node=>node.textContent.includes(text)),'找不到要复制的消息')
+   row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
+   const copy=await until(()=>row.querySelector('[aria-label="复制消息"]'),'用户或助手缺少复制按钮')
+   const bar=copy.closest('[aria-label="消息操作"]')
+   check(getComputedStyle(bar).columnGap==='0px'&&copy.getBoundingClientRect().width>=32,'图标未靠拢或点击区太小')
+   copy.click()
+   await until(()=>writes.at(-1)===text,'复制内容混入了正文以外的信息')
+   await until(()=>!row.querySelector('[aria-label="复制消息"]'),'复制后操作栏未收起')
+ }
+ delete window.AiHomeSystem
  const sent=await until(()=>q('img[alt="我发的图片"]'),'自己发的图没有展示')
  const viewer=()=>q('.qj-chat-photo-view')
  sent.click()

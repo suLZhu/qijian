@@ -256,7 +256,9 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 .qj-preview .maintenance-panel>button{min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-3);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--button-secondary-bg,var(--bg-surface));color:var(--button-secondary-fg,var(--qj-ink))}
 
 /* 消息操作保持轻巧，点击区域仍适合触屏。 */
-.qj-message-icon-actions{gap:var(--space-1)}.qj-message-icon-actions button{display:grid;place-items:center;min-inline-size:var(--qj-chat-icon);min-block-size:var(--qj-chat-icon);padding:var(--space-1);border:0;background:var(--transparent);color:var(--qj-ink);box-shadow:none}.qj-message-icon-actions button:disabled{opacity:.4}
+.qj-message-icon-actions{--qj-utility-target:max(32px,var(--qj-message-action-size,32px));gap:0;justify-content:flex-start}
+.qj-message.mine .qj-message-icon-actions{justify-content:flex-end}
+.qj-message-icon-actions button{display:grid;place-items:center;min-inline-size:var(--qj-chat-icon);min-block-size:var(--qj-chat-icon);padding:var(--space-1);border:0;background:var(--transparent);color:var(--qj-ink);box-shadow:none}.qj-message-icon-actions button:disabled{opacity:.4}
 .qj-message-icon-actions button.is-danger{color:var(--qj-danger-action-fg,var(--qj-mood-danger,var(--danger)));--theme-icon-color:currentColor}
 
 .qj-settings-tabs{margin:0 0 var(--settings-tabs-gap,var(--ui-section-gap))}
@@ -454,8 +456,8 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 
 
 .qj-message-attachment img[data-chat-photo] {-webkit-touch-callout:none;user-select:none}
-.qj-message-icon-actions .qj-message-album-action {display:inline-flex;align-items:center;gap:var(--space-1);font-size:var(--type-caption)}
-.qj-chat-album-toast{
+.qj-message-icon-actions .qj-message-album-action {--qj-utility-target:auto;display:inline-flex;align-items:center;gap:var(--space-1);font-size:var(--type-caption);min-block-size:32px}
+:is(.qj-chat-album-toast,.qj-chat-copy-toast){
   position:absolute;z-index:5;
   inset-inline:var(--qj-pad-left) var(--qj-pad-right);inset-block-end:calc(var(--chat-composer-height,0px) + var(--ui-control-height) + var(--space-2));
   display:flex;align-items:center;gap:var(--space-1);inline-size:max-content;max-inline-size:calc(100% - var(--qj-pad-left) - var(--qj-pad-right));margin:0 auto;
