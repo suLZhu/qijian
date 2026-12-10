@@ -196,6 +196,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [view, setView] = useState<View>(()=>{try{return sessionStorage.getItem('ai-home.afterRestoreSection')==='data'?'settings':'home'}catch{return 'home'}})
   useEffect(() => { props.onViewChange?.(view==='circle'||view==='circle-chat'?'home':view) }, [view, props.onViewChange])
   const [shadeOpen,setShadeOpen]=useState(false)
+  const [circleOverlayOpen,setCircleOverlayOpen]=useState(false)
   const settingsReturn=useRef<'home'|'chat'>('home')
   const [shadeEdge,setShadeEdge]=useState<ShadeEdge>(()=>{try{return localStorage.getItem('qijian.quick-actions.edge')==='left'?'left':'right'}catch{return 'right'}})
   const [shadeY,setShadeY]=useState(()=>{try{const raw=localStorage.getItem('qijian.quick-actions.y');const value=raw===null?null:Number(raw);return value!==null&&Number.isFinite(value)&&value>=0&&value<=100?value:null}catch{return null}})
@@ -577,8 +578,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setSubsection('听觉')
   }
   const rootIndex=rootPages.findIndex(([route])=>route===view)
-  const showMainNav=rootIndex>=0||view==='settings'||view==='theme'||view==='profile'
-  const rootSwipe=rootIndex>=0&&!section&&!phoneApp&&!phoneCalls.active&&!shadeOpen
+  const showMainNav=rootIndex>=0&&!(view==='circle'&&circleOverlayOpen)
+  const rootSwipe=showMainNav&&!section&&!phoneApp&&!phoneCalls.active&&!shadeOpen
   // Keep touch paging on Android but avoid translating the entire WebView pane.
   const animateRootSwipe=Capacitor.getPlatform()!=='android'
   const entryDirection=useRef<0|-1|1>(0)
@@ -683,7 +684,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const pageStyle=settingsDetail&&settingsPaper?{...props.appearanceStyle,'--settings-feature-paper':settingsPaper} as CSSProperties:props.appearanceStyle
   const scrapbook=(props.homeLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--home-layout'])==='scrapbook'
   const assistantIconScope=view==='chat'||view==='phone'||view==='phone-call'||view==='phone-mood'||view==='album'||view==='memory-space'||view==='profile'
-  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-quick-edge={scrapbook&&view==='chat'?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={showMainNav||undefined} style={shadeY===null?pageStyle:{...pageStyle,'--qj-rail-position':shadeY+'%'} as CSSProperties}>
+  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-quick-edge={scrapbook&&view==='chat'?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={rootIndex>=0||undefined} style={shadeY===null?pageStyle:{...pageStyle,'--qj-rail-position':shadeY+'%'} as CSSProperties}>
     {view!=='circle-chat'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':view==='settings'&&!settingsDetail?' qj-settings-banner':'')} style={view==='chat'?activeChatStyle:undefined}>
       {view!=='home'&&<button type="button" className="qj-icon" aria-label="返回" onClick={handleBack}><IconBack size={18}/></button>}
       {view==='chat'
@@ -719,7 +720,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {(view==='circle'||view==='circle-chat')&&<CompanionCircle key={JSON.stringify(data.assistants.slice(0,2).map(a=>a.id).sort())}
         assistants={data.assistants} userAvatar={props.userAvatar} userName={props.userName} reply={props.onCircleReply} onMomentPublished={props.onMomentPublished}
         libraryStickerSources={libraryStickerSources} worldbookStickerSources={props.worldbookStickerSources}
-        chatOpen={view==='circle-chat'} onOpenChat={()=>go('circle-chat')} onBack={handleBack}
+        chatOpen={view==='circle-chat'} onOpenChat={()=>go('circle-chat')} onBack={handleBack} onOverlayChange={setCircleOverlayOpen}
         transcribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}/>}
       {view==='home'&&<WindowHome
         scrapbook={scrapbook} windowArt={props.homeWindowArt} main={mainOwner} date={clock} onPin={pinWindow}
@@ -852,7 +853,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           {props.renderMemorySpace?.(person,memoryTab)}
         </Suspense>
       </div>}
-      {view === 'settings' && <div className="qj-page qj-settings-page">
+      {view === 'settings' && <div className="qj-page qj-settings-page" data-provider-settings={section==='供应商与订阅'||undefined}>
         <Suspense fallback={<p role="status">正在加载设置…</p>}>{section ? <>
           {
             section === '安卓原生设置' ? props.renderSystem?.() :
@@ -1014,5 +1015,5 @@ function SettingsContent({section,selected,onSelect,render}:{section:string;sele
     else return
     event.preventDefault();onSelect(tabs[next]);tabsRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus()
   }
-  return <>{tabs.length>1&&<nav ref={tabsRef} className="qj-settings-tabs" data-settings-section={section} role="tablist" aria-label={section+'分类'}>{tabs.map((tab,index)=><button key={tab} type="button" role="tab" aria-selected={tab===current} tabIndex={tab===current?0:-1} className={tab===current?'active':''} onKeyDown={event=>move(event,index)} onClick={()=>onSelect(tab)}>{tab}</button>)}</nav>}<div key={current}><Suspense fallback={<p role="status">正在加载设置…</p>}>{render(current)}</Suspense></div></>
+  return <>{tabs.length>1&&<nav ref={tabsRef} className="qj-settings-tabs" data-settings-section={section} role="tablist" aria-label={section+'分类'}>{tabs.map((tab,index)=><button key={tab} type="button" role="tab" aria-selected={tab===current} tabIndex={tab===current?0:-1} className={tab===current?'active':''} onKeyDown={event=>move(event,index)} onClick={()=>onSelect(tab)}>{tab}</button>)}</nav>}<div key={current} className="qj-settings-content"><Suspense fallback={<p role="status">正在加载设置…</p>}>{render(current)}</Suspense></div></>
 }

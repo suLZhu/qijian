@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width, initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
-import {openSettings,openPhone} from "./openSettings.js"
+import {openSettings,openPhone,returnToHome} from "./openSettings.js"
 import '/src/index.css'
 import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
@@ -369,6 +369,8 @@ try{
  await openSettings()
  q('.qj-row').click()
  await until(()=>!q('.qj-root-swipe'),'子页仍抢横向手势')
+ test(!q('.qj-bottom'),'设置子页仍显示分页点')
+ await returnToHome()
  q('[data-destination="circle"]').click()
  await until(()=>q('[aria-label="放大小日历"]')&&tab()==='circle','回到负一屏失败')
  q('[aria-label="放大小日历"]').click()

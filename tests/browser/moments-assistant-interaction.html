@@ -40,6 +40,7 @@ try{
  root.render(React.createElement(App))
  ;(await until(()=>q('.qj-bottom button[data-destination="circle"]'),'负一屏入口不可用')).click()
  ;(await until(()=>q('.qj-circle-moments'),'没有朋友圈入口')).click()
+ await until(()=>!q('.qj-bottom'),'进入朋友圈后负一屏分页点未收起')
  async function post(text,only,photo=false){
    ;(await until(()=>q('button[aria-label="发朋友圈"]')||q('button[aria-label="发动态"]')||find('button','发动态'),'相机入口不可用')).click()
    ;(await until(()=>find('button',photo?'从相册选择':'仅发文字'),'缺少朋友圈发布方式')).click()
@@ -82,6 +83,9 @@ try{
  ;(await until(()=>q('[aria-label="发送评论"]:not(:disabled)'),'评论不能发送')).click()
  await until(()=>storage().find(row=>row.text==='助手自主动态回执')?.comments?.includes('用户回评'),'用户评论未保存')
  if(calls.length!==4)throw Error('互动触发了不必要的模型循环')
+ const {handleBack}=await import('/src/backStack.mjs')
+ if(!handleBack())throw Error('朋友圈不能返回负一屏')
+ await until(()=>q('.qj-bottom [data-destination=circle][aria-current=page]'),'回到负一屏后分页点没有恢复')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{window.fetch=original;root.unmount()}

@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
-import {openSettings} from "./openSettings.js"
+import {openSettings,returnToHome} from "./openSettings.js"
 
 import '/src/index.css'
 import React from 'react'
@@ -125,7 +125,7 @@ try{
   finishA();await wait();await wait()
   check(!q('.vendor-model-select-sheet [role="alert"]')&&!q('[aria-label="unselected-remote"]'),'甲站的迟到错误或模型串到乙站')
   q('.vendor-model-selection-actions button:first-child').click();await wait();back();await wait();back();await wait()
-  const home=q('.qj-bottom button[data-destination="home"]');home.click()
+  await returnToHome()
   const send=async(name,text,result)=>{
     ;(await until(()=>document.querySelector('.qj-home-chat-entry[aria-label='+CSS.escape('打开'+name+ '的会话')+']'),'没有助手 '+name)).click()
     await until(()=>q('.qj-compose-input'),'聊天页未打开')
@@ -144,7 +144,7 @@ try{
   ;(await until(()=>q('.ui-dialog .ui-dialog-ok'),'删除确认未出现')).click()
   await until(()=>!vendor('fixture-a')&&q('.vendor-kelivo-provider-list'),'没有删除目标供应商')
   check(JSON.stringify(vendor('fixture-b'))===other&&snapshot('bindings','usagePricing')===stable&&profile(pb)?.inputPrice==='5','删除误改其他供应商、绑定或账本')
-  back();await wait();q('.qj-bottom button[data-destination="home"]').click()
+  back();await wait();await returnToHome()
   await send('验收乙','乙站真链路回归','乙站仍可用')
   check(requests.some(r=>r.url===chatB&&r.model===mB&&r.auth==='Bearer fixture-other'),'另一助手聊天串台')
   q('#result').textContent='PASS'

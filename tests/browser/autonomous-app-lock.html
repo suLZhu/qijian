@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
-import {openSettings} from "./openSettings.js"
+import {openSettings,returnToHome} from "./openSettings.js"
 
 import '/src/index.css'
 import React from 'react'
@@ -96,7 +96,7 @@ try{
  check(applied[0].assistantId===owner&&applied[0].pkg===pkg&&applied[0].minutes===20&&applied[0].session===state.session,'临时锁范围或时长不正确')
  check(seenContext.length===1&&seenContext[0].app==='待锁定示例'&&Object.keys(seenContext[0]).sort().join()==='app,foregroundMinutes,idleMinutes','模型收到了名单或其它私人内容')
  window.dispatchEvent(new Event('qijian:autonomous-lock-observe'))
- ;(await until(()=>q('.qj-bottom [data-destination="home"]'),'不能回到首页')).click()
+ await returnToHome()
  ;(await until(()=>q('.qj-home-chat-entry'),'没有聊天窗口')).click()
  const compose=await until(()=>q('.qj-compose-input'),'没有聊天输入框')
  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(compose,'能不能帮我解锁')

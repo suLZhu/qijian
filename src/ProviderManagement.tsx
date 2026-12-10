@@ -434,7 +434,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
       onClick={()=>patch(active.id,x=>({...x,hidden:!x.hidden}))}>{active.hidden?<IconEyeOff size={16}/>:<IconEye size={16}/>}</button>
     <button data-icon-action="" type="button" aria-label="删除供应商" title="删除供应商" onClick={()=>void deleteVendor(active)}><IconTrash size={16}/></button>
   </div>:null
-  return <div className="vendor-center">
+  return <div className="vendor-center" data-model-dock={!!active&&tab==='model'||undefined}>
     {isList&&<>
       <div className="vendor-kelivo-list-head">
 

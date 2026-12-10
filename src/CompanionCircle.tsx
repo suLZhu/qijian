@@ -205,8 +205,8 @@ function chatTime(at:string){
   return (circleDay(timestamp)===circleDay()?'今天 '+timestamp.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):dateTime(at))
 }
 
-export function CompanionCircle({assistants,userAvatar,userName,onMomentPublished,reply,chatOpen,onOpenChat,onBack,transcribe,libraryStickerSources,worldbookStickerSources}:{
-  assistants:Member[];userAvatar?:string;userName?:string;onMomentPublished?:(postId:string)=>void;reply?:CircleReply;chatOpen:boolean;onOpenChat:()=>void;onBack:()=>void
+export function CompanionCircle({assistants,userAvatar,userName,onMomentPublished,reply,chatOpen,onOpenChat,onBack,onOverlayChange,transcribe,libraryStickerSources,worldbookStickerSources}:{
+  assistants:Member[];userAvatar?:string;userName?:string;onMomentPublished?:(postId:string)=>void;reply?:CircleReply;chatOpen:boolean;onOpenChat:()=>void;onBack:()=>void;onOverlayChange?:(open:boolean)=>void
   libraryStickerSources?:ReadonlySet<string>;worldbookStickerSources?:ReadonlyMap<string,ReadonlySet<string>>
   transcribe?:(file:File,signal:AbortSignal)=>Promise<string>
 }){
@@ -236,6 +236,11 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
     catch{setGroupError('回复设置只在本次使用中生效，设备未能保存。')}
   }
   const [panel,setPanel]=useState<'calendar'|'moments'|'post'|'games'|'photo'|null>(null)
+  const overlayOpen=!!panel&&!chatOpen
+  useLayoutEffect(()=>{
+    onOverlayChange?.(overlayOpen)
+    return ()=>onOverlayChange?.(false)
+  },[overlayOpen,onOverlayChange])
   const [text,setText]=useState('')
   const [momentMode,setMomentMode]=useState<'camera'|'album'|'text'>('text')
   const [audience,setAudience]=useState('')

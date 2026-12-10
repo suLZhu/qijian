@@ -41,6 +41,13 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 .qj-row>span:not([aria-hidden]){grid-column:2;font-weight:600;font-size:var(--type-item);overflow-wrap:anywhere}
 .qj-row i{grid-column:3;display:grid;place-items:center;color:var(--text-secondary);font-style:normal}
 .qj-row:active{background:var(--bg-subtle)}
+.qj-settings-page{padding-block-end:max(var(--ui-section-gap),var(--app-safe-bottom,0px))}
+.qj-settings-page[data-provider-settings]{
+  display:flex;flex-direction:column;block-size:100%;min-block-size:0;
+}
+.qj-settings-page[data-provider-settings]>.qj-settings-content{
+  display:flex;flex-direction:column;flex:1;min-block-size:0;
+}
 /* One floating nav geometry for both root surfaces. The scroll viewport
    keeps its final row reachable even though the dots sit above the page. */
 .qj-preview[data-main-nav]{

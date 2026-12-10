@@ -1,5 +1,5 @@
 <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="app"></div><pre id="result" style="white-space:pre-wrap;overflow-wrap:anywhere">RUNNING</pre><script type="module">
-import {openSettings,openPhone} from "./openSettings.js"
+import {openSettings,openPhone,returnToHome} from "./openSettings.js"
 
 import '/src/index.css';import React from 'react';import {createRoot} from 'react-dom/client';import App from '/src/App.tsx';
 const wait=ms=>new Promise(r=>setTimeout(r,ms)),q=s=>document.querySelector(s), find=(s,t)=>[...document.querySelectorAll(s)].find(x=>x.textContent.trim()===t);
@@ -96,7 +96,7 @@ try {
  if(memoryToggle.checked===wasEnabled||memoryToggle.previousElementSibling?.textContent!==(wasEnabled?'已关闭':'已开启'))throw Error('记忆设置状态没有随勾选更新');
  if(q('.memory-auto-rule-disclosure'))throw Error('默认规则不应单列');
  q('.qj-topbar [aria-label=返回]').click();await wait(100);
- q('[aria-label="主要导航"] button[data-destination="home"]').click();await wait(120);
+ await returnToHome();await wait(120);
  await openPhone();
  ;(await eventually(()=>q('button[aria-label="记忆回廊"]'),'找不到小手机记忆回廊图标')).click();
  ;(await eventually(()=>q('[role="tab"][data-scene="diary"]'),'找不到记忆回廊日记标签')).click();

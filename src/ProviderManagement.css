@@ -105,6 +105,23 @@
 .vendor-center .model-chip{min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere;border-radius:var(--radius-control)}
 .vendor-center .vendor-kelivo-model-page{min-inline-size:0;display:flex;flex-direction:column;gap:var(--space-1);padding:0}
 .vendor-center .vendor-kelivo-added{padding:0}
+/* Give only the model tab a fixed-height list. The action row sits outside
+   that scroll area, so one model and a hundred models use the same dock. */
+.qj-settings-content>.vendor-center[data-model-dock],
+.qj-preview>.vendor-center[data-model-dock],
+.vendor-center[data-model-dock]>.vendor-page,
+.vendor-center[data-model-dock]>.vendor-page>.vendor-card{
+  display:flex;flex:1;flex-direction:column;min-block-size:0;
+}
+.vendor-center[data-model-dock]>.vendor-page{padding-block-end:0!important}
+.vendor-center[data-model-dock] .vendor-kelivo-model-page{
+  flex:1;min-block-size:0;padding-block-end:0!important;
+}
+.vendor-center[data-model-dock] .vendor-kelivo-added{
+  flex:1;min-block-size:0;overflow-y:auto;overscroll-behavior:contain;
+}
+.vendor-center[data-model-dock] .vendor-kelivo-added>*{flex-shrink:0}
+.vendor-center[data-model-dock] .vendor-kelivo-bottomdock{flex:none}
 .vendor-center .vendor-kelivo-empty{min-block-size:calc(2 * var(--ui-row-height));gap:var(--space-1)}
 .vendor-center .vendor-kelivo-bottomdock{
   min-inline-size:0;

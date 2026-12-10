@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
-import {openSettings} from "./openSettings.js"
+import {openSettings,returnToHome} from "./openSettings.js"
 
 import '/src/index.css'
 import React from 'react'
@@ -89,7 +89,7 @@ try{
  const rect=el=>el.getBoundingClientRect(), w=q('.injection-weather'),l=q('.injection-location'), s=save()
  s.scrollIntoView({block:'nearest'})
  check(rect(w).bottom<=rect(l).top&&rect(place()).top>=rect(l).bottom&&rect(s).height>=40,'天气、地点控制与地点详情没有合理分排')
- check(rect(s).bottom<=rect(q('.qj-bottom')).top+1&&form().scrollWidth<=form().clientWidth+1,'保存被导航栏盖住或表单溢出')
+ check(rect(s).bottom<=rect(q('.qj-main')).bottom+1&&!q('.qj-bottom')&&form().scrollWidth<=form().clientWidth+1,'保存被导航栏盖住或表单溢出')
  const range=document.createRange();range.selectNodeContents(q('.injection-location-toggle span'))
  check(range.getClientRects().length===1,'地点标签折行')
  capsule().click()
@@ -121,7 +121,7 @@ try{
    await click(()=>q('[aria-label="发送"]:not(:disabled)'),'无法发送')
    await until(()=>requests.length===n&&q('.qj-chat')?.textContent.includes('注入测试回执')&&!q('[aria-label="停止生成"]'),'未收到模拟回复')
  }
- await click(()=>q('.qj-bottom button[data-destination="home"]'),'不能回主页')
+ await returnToHome()
  await send('验收甲',1)
  check(historyPayloads[0].some(row=>row.content==='【历史对话日期：2026-11-28 星期六】\n上周六好热')&&
    historyPayloads[0].some(row=>row.content==='当时确实热')&&
@@ -141,7 +141,7 @@ try{
  fill('[aria-label="天气城市"]','')
  await click(save,'关闭项无法保存')
  await until(()=>records()[a]?.timeEnabled===false&&!records()[a].weatherCity&&!records()[a].locationEnabled,'关闭项没有保存')
- await click(()=>q('.qj-bottom button[data-destination="home"]'),'无法回主页')
+ await returnToHome()
  await send('验收甲',3)
  check(!/【当前时间上下文】|【天气实况|【地点标签】|【地点地址】/.test(requests[2])&&cities.length===1,'关闭保存后，已关闭的信息仍发给模型')
  q('#result').textContent='PASS'

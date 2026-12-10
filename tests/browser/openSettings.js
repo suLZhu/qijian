@@ -21,3 +21,13 @@ export async function openPhone() {
   await openShortcut('小手机')
   return find('.phone-launcher')
 }
+
+export async function returnToHome() {
+  for(let i=0;i<14;i++){
+    if(document.querySelector('.qj-preview-home .qj-home'))return
+    const action=document.querySelector('.qj-topbar button[aria-label="返回"], .qj-bottom [data-destination="home"]')
+    if(action)action.click()
+    await new Promise(resolve=>setTimeout(resolve,75))
+  }
+  throw Error('未能通过返回导航到主页')
+}

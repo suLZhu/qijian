@@ -21,10 +21,11 @@ const back=()=>q('.qj-topbar button[aria-label="返回"]').click()
 try{
  const crayon=location.search.includes('crayon')
  if(crayon)localStorage.setItem('ai-home.themePackActive','qijian-crayon-childbook')
- localStorage.setItem('ai-home.vendors',JSON.stringify([{id:'test-vendor',name:'示例中转',endpoint:'https://fixture.invalid/v1',keys:[{id:'key',value:'fixture-only'}],models:[{id:'deepseek-v4-test',selected:true}]}]))
+ localStorage.setItem('ai-home.vendors',JSON.stringify([{id:'test-vendor',name:'示例中转',endpoint:'https://fixture.invalid/v1',keys:[{id:'key',value:'fixture-only'}],models:[{id:'deepseek-v4-test',selected:true}]},{id:'long-vendor',name:'长列表中转',endpoint:'https://fixture.invalid/v1',keys:[{id:'key',value:'fixture-only'}],models:Array.from({length:40},(_,i)=>({id:'long-model-'+i,selected:true}))}]))
  const root=createRoot(q('#app'));root.render(React.createElement(App))
  if(crayon)await until(()=>q('.qj-preview[data-scrapbook]'),'当前内置蜡笔包无法加载')
  await openSettings()
+ check(!q('.qj-bottom'),'设置首页仍显示分页点')
  const banner=await until(()=>q('.qj-settings-banner'),'设置没有固定横幅')
  check(clear(banner)&&read(banner).backgroundImage!=='none','设置横幅没有用透明主题画')
  check(read(banner).borderBottomStyle===(crayon?'dashed':'solid'),'分隔线没有跟随主题')
@@ -61,6 +62,20 @@ try{
    check(node&&clear(node),'第三张图的叠底残留：'+node?.className)
  }
  check(q('button[aria-label="获取模型列表"]')&&q('button[aria-label="手动添加模型"]'),'模型操作不可用')
+ const dockRect=()=>q('.vendor-kelivo-bottomdock').getBoundingClientRect()
+ const mainRect=()=>q('.qj-main').getBoundingClientRect()
+ const dockAtBottom=()=>mainRect().bottom-dockRect().bottom<=32&&mainRect().bottom-dockRect().bottom>=-1
+ const shortY=dockRect().bottom
+ check(dockAtBottom()&&!q('.qj-bottom'),'短列表按钮跑到上方或仍显示分页点')
+ back();await until(()=>q('.vendor-kelivo-provider-list'),'未返回模型渠道列表')
+ await hit(()=>[...document.querySelectorAll('button.vendor-kelivo-provider-row')].find(x=>x.textContent.includes('长列表中转')),'未找到长列表中转')
+ await hit(()=>text('button','模型'),'未打开长模型列表')
+ const list=await until(()=>q('.vendor-kelivo-added'),'缺少模型滚动区')
+ check(list.scrollHeight>list.clientHeight&&dockAtBottom()&&Math.abs(shortY-dockRect().bottom)<=1,'长列表不能独立滚动或底部按钮位置不一致：'+JSON.stringify({height:list.clientHeight,scroll:list.scrollHeight,models:list.querySelectorAll('.vendor-model-card').length,shortY,dock:dockRect().bottom,main:mainRect().bottom}))
+ list.scrollTop=list.scrollHeight
+ await until(()=>list.scrollTop>0,'模型列表未滚动')
+ check(dockAtBottom(),'滚动时按钮位置发生变化')
+
  back();await until(()=>q('.vendor-kelivo-provider-list'),'模型设置未返回渠道列表')
  back();await entry('备份、诊断、说明');await tab('工具看板')
  const policy=await until(()=>q('.tool-dash-policy .tool-dash-chip-row'),'工具权限行未加载')
