@@ -296,5 +296,5 @@ test('自主生活和合并后的工作流均接入真实组件', () => {
   assert.match(app, /renderWorkflow=\{\(scope,defaultAssistant,requestNew\)=><WorkflowPanel/)
   assert.doesNotMatch(app, /LegacyWorkflowPanel|renderLegacy=/)
   assert.doesNotMatch(app, /scheduled_task_(?:list|create|manage)|\/api\/tasks\/run/)
-  assert.match(read('src/guide.mjs'), /保存并试运行一次/)
+  assert.match(read('docs/USER_GUIDE.md'), /保存并试运行一次/)
 })
