@@ -16,6 +16,7 @@ const delta=s=>({type:'chunk',bytes:bytes('data: '+JSON.stringify({choices:[{del
 let hidden=false,requestId='', requests=0
 const mailbox=new Map()
 const fgs=[]
+let drains=0
 Object.defineProperty(document,'hidden',{get:()=>hidden,configurable:true})
 window.AiHomeSystem={
  status:()=>JSON.stringify({sdk:35}),
@@ -27,7 +28,13 @@ window.AiHomeSystem={
    }
    requests++;requestId=id
  },
- takeModelStreamEvents(id){const batch=mailbox.get(id)||[];mailbox.delete(id);return JSON.stringify(batch.map(row=>JSON.stringify(row)))},
+ takeModelStreamEvents(id){
+   drains++
+   const pending=mailbox.get(id)||[]
+   const batch=pending.splice(0,2)
+   if(!pending.length)mailbox.delete(id)
+   return JSON.stringify(batch.map(row=>JSON.stringify(row)))
+ },
  httpStreamCancel(id){mailbox.delete(id)},
 }
 try{
@@ -61,6 +68,20 @@ try{
  check(requests===1&&mailbox.size===0,'恢复重发了请求或未清理缓存')
  check([...document.querySelectorAll('.qj-message')].some(row=>row.textContent.includes(reply)),'回复已存储但聊天没显示')
  check(fgs.filter(item=>item.action==='stop'&&item.messageId===fgs.find(x=>x.action==='start')?.messageId).length===1,'前台服务未按单次生成归还')
+ // The UI can still be runnable while Java-to-WebView wakeups are lost.
+ // A slow native response must keep draining in the background with no resume.
+ Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,'不解锁也要写完这条')
+ field.dispatchEvent(new Event('input',{bubbles:true}))
+ ;(await until(()=>q('.qj-send:not(:disabled)'),'第二次发送按钮不可用')).click()
+ await until(()=>requests===2,'未开始第二次生成')
+ hidden=true;document.dispatchEvent(new Event('visibilitychange'))
+ mailbox.set(requestId,[{type:'start',status:200},delta('不用解锁，'),delta('这一条也收完了。'),{type:'chunk',bytes:bytes('data: [DONE]\n\n')}])
+ await until(()=>stored()[primary]?.[0]?.messages?.some(row=>row.content==='不用解锁，这一条也收完了。'),'漏了唤醒回调后，后台没有继续取响应并落盘')
+ check(document.hidden&&requests===2&&stored()[peer][0].messages.length===0,'后台补取重发或串了会话')
+ await until(()=>fgs.filter(item=>item.action==='stop').length===2,'第二次前台服务未释放')
+ const stoppedDrains=drains;await wait(1100)
+ check(drains===stoppedDrains,'没有活跃请求时仍在轮询')
+ hidden=false;window.__aihomeSystemResume()
  q('#result').textContent='PASS';root.unmount()
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>

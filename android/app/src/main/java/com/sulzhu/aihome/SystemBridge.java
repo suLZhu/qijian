@@ -507,7 +507,11 @@ final class SystemBridge {
                 if (owner.isEmpty()) return false;
                 GenerationService.expect(owner);
                 try { ContextCompat.startForegroundService(ctx(), intent); }
-                catch (Exception e) { GenerationService.forget(owner); throw e; }
+                catch (Exception e) {
+                    GenerationService.forget(owner);
+                    android.util.Log.w("AiHome:gen", "fgs_start_rejected " + e.getClass().getSimpleName());
+                    return false;
+                }
                 return true;
             }
             if ("stop".equals(action)) {

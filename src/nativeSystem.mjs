@@ -71,6 +71,10 @@ async function fetchThroughBridge(policy, url, { method = 'GET', headers, body, 
     let headersReceived = false
     const cleanup = () => {
       streamCallbacks.delete(id)
+      if(!streamCallbacks.size&&modelMailboxPoll!==undefined){
+        clearTimeout(modelMailboxPoll)
+        modelMailboxPoll=undefined
+      }
       clearTimeout(timer)
       signal?.removeEventListener('abort', abort)
     }
@@ -110,6 +114,7 @@ async function fetchThroughBridge(policy, url, { method = 'GET', headers, body, 
         }
       } catch (error) { fail(error) }
     })
+    if(typeof b.takeModelStreamEvents==='function')armModelMailboxPoll()
     try {
       const args = [id, policy, method, String(url), JSON.stringify(Object.fromEntries(new Headers(headers))), payload]
       if (binary) b.modelHttpBinary(...args)
@@ -295,6 +300,18 @@ function emit(type, payload) {
   if (type === 'open' && !handled && payload) unhandledOpen = payload
 }
 
+// Android may drop a WebView wakeup without pausing all JavaScript. Keep a
+// single low-frequency fallback only while a mailbox-backed request is live.
+let modelMailboxPoll
+function armModelMailboxPoll(){
+  if(modelMailboxPoll!==undefined||!streamCallbacks.size)return
+  modelMailboxPoll=setTimeout(()=>{
+    modelMailboxPoll=undefined
+    resumeModelStreams()
+    armModelMailboxPoll()
+  },1000)
+}
+
 // Older Android builds push raw events directly; newer ones expose a mailbox.
 // If a wakeup is ignored while the renderer is suspended, pull the same request
 // on resume. Pulling consumes its ordered data exactly once, never resubmits it.
@@ -303,11 +320,15 @@ function drainModelStream(id) {
   const b = bridge()
   if (!streamCallbacks.has(key) || typeof b?.takeModelStreamEvents !== 'function') return
   try {
-    const batch = parse(b.takeModelStreamEvents(key))
-    if (!Array.isArray(batch)) return
-    for (const value of batch) {
-      const event = parse(value)
-      if (event) streamCallbacks.get(key)?.(event)
+    // One wakeup can represent many Java-side batches after a lock screen.
+    // Don't depend on another callback to consume the second batch.
+    for(let remaining=6;remaining>0&&streamCallbacks.has(key);remaining--){
+      const batch = parse(b.takeModelStreamEvents(key))
+      if (!Array.isArray(batch)||!batch.length) break
+      for (const value of batch) {
+        const event = parse(value)
+        if (event) streamCallbacks.get(key)?.(event)
+      }
     }
   } catch { /* The stream can complete or be cancelled while resuming. */ }
 }

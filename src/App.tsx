@@ -1622,10 +1622,12 @@ export default function App() {
     genDebug('generation_started',{person:target,conversationId:sendConversationId,messageId:assistantMessageId})
     // Android: generation is a user-initiated long-running operation. Keep the app
     // in foreground-service priority while the existing JS stream/tool loop runs.
-    setGenerationForeground({
+    const foregroundAccepted=setGenerationForeground({
       action:'start', assistantId:target, assistantName:displayName(target),
       conversationId:sendConversationId, messageId:assistantMessageId,
     })
+    if(systemBridgeAvailable()&&!foregroundAccepted)
+      genDebug('fgs_request_rejected',{person:target,conversationId:sendConversationId,messageId:assistantMessageId})
     // 用户消息一入列就要求立刻落盘（把防抖哨兵标记为已超期），堵住「发送后 700ms 内刷新丢消息」。
     firstDirtyAtRef.current = Date.now() - CLOUD_FLUSH_MAX_MS
     const preflightStartedAt=performance.now()

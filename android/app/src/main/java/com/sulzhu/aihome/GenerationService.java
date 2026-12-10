@@ -138,10 +138,19 @@ public final class GenerationService extends Service {
             .setPriority(NotificationCompat.PRIORITY_LOW);
         android.graphics.Bitmap badge = ThemeNotificationIcons.accentBadge(this);
         if (badge != null) builder.setLargeIcon(badge);
-        startForeground(FOREGROUND_ID, builder.build());
-        acquireWakeLock();
-        Log.i("AiHome:gen", "fgs_started assistant=" + assistant + " count=" + owners.size()
-            + " wakelock=" + (wakeLock != null && wakeLock.isHeld()));
+        try {
+            startForeground(FOREGROUND_ID, builder.build());
+            acquireWakeLock();
+            Log.i("AiHome:gen", "fgs_started count=" + owners.size()
+                + " wakelock=" + (wakeLock != null && wakeLock.isHeld()));
+        } catch (RuntimeException error) {
+            // OEM/Android policy can deny promotion after a successful start.
+            // Do not crash the app (and its live stream) in that case.
+            Log.w("AiHome:gen", "fgs_promotion_rejected " + error.getClass().getSimpleName());
+            owners.clear();
+            releaseWakeLock();
+            stopSelf();
+        }
     }
 
     @Override public void onDestroy() {
