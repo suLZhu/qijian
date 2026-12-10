@@ -1,9 +1,10 @@
-import {useRef,useState,type CSSProperties,type PointerEvent} from 'react'
-import {IconGear, IconSmartphone, IconStar} from './icons'
+import {useLayoutEffect,useRef,useState,type CSSProperties,type PointerEvent} from 'react'
+import {IconBack, IconChat, IconGear, IconList, IconSmartphone, IconStar} from './icons'
 import {useDialogLayer} from './useDialogLayer'
 import './HomeShade.css'
 
-export type ShadeDestination = 'phone' | 'circle' | 'settings'
+export type ShadeDestination = 'phone' | 'circle' | 'settings' | 'workflow'
+export type ShadeChat = {assistantId:string;id:string;title:string;at:string}
 export type ShadeEdge = 'left' | 'right'
 export type ShadePosition = {x:number;y:number|null}
 const percent=(n:number)=>Math.max(0,Math.min(100,n))
@@ -73,17 +74,28 @@ export function HomeShadeTrigger({open,onOpen,edge,onPositionChange}:{
     }}><ShadeFlower/></button>
 }
 
-export function HomeShade({onClose,onNavigate,edge}:{onClose:()=>void;onNavigate:(page:ShadeDestination)=>void;edge:ShadeEdge}) {
+export function HomeShade({onClose,onNavigate,edge,chats,onOpenChat,showWorkflow}:{onClose:()=>void;onNavigate:(page:ShadeDestination)=>void;edge:ShadeEdge;chats:ShadeChat[];onOpenChat:(chat:ShadeChat)=>void;showWorkflow:boolean}) {
   const dialog=useRef<HTMLElement>(null)
-  useDialogLayer(dialog,onClose,{initialFocus:'.qj-shade-actions',overlaySelector:'.qj-shade-overlay'})
+  const [showChats,setShowChats]=useState(false)
+  useDialogLayer(dialog,()=>{if(showChats)setShowChats(false);else onClose()},{initialFocus:'.qj-shade-actions',overlaySelector:'.qj-shade-overlay'})
+  useLayoutEffect(()=>{
+    dialog.current?.querySelector<HTMLElement>(showChats?'.qj-shade-chat-back':'.qj-shade-actions')?.focus({preventScroll:true})
+  },[showChats])
   return <div className="qj-shade-overlay" onPointerDown={event=>{if(event.target===event.currentTarget)onClose()}}>
-    <section id="qj-home-shade" ref={dialog} className="qj-home-shade" data-edge={edge} role="dialog" aria-modal="true" aria-label="快捷栏" tabIndex={-1}>
+    <section id="qj-home-shade" ref={dialog} className="qj-home-shade" data-edge={edge} data-chat-list={showChats||undefined} data-workflow={showWorkflow||undefined} role="dialog" aria-modal="true" aria-label={showChats?'私聊':'快捷栏'} tabIndex={-1}>
       <button type="button" className="qj-shade-handle qj-shade-close" aria-label="收起快捷栏" onClick={onClose}><ShadeFlower/></button>
-      <div className="qj-shade-actions" tabIndex={-1}>
+      {showChats?<div className="qj-shade-chat-list">
+        <header><button data-icon-action="" className="qj-icon qj-shade-chat-back" type="button" aria-label="返回快捷栏" onClick={()=>setShowChats(false)}><IconBack size={16}/></button><strong>私聊</strong></header>
+        {chats.length?<ul>{chats.map(chat=><li key={JSON.stringify([chat.assistantId,chat.id])}><button type="button" onClick={()=>onOpenChat(chat)}>
+          <span>{chat.title}</span>{chat.at&&<time dateTime={chat.at}>{new Date(chat.at).toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'})}</time>}
+        </button></li>)}</ul>:<p>暂无私聊会话</p>}
+      </div>:<div className="qj-shade-actions" tabIndex={-1}>
+        <button type="button" data-icon-action="" aria-label="私聊" onClick={()=>setShowChats(true)}><IconChat size={19}/></button>
         <button type="button" data-icon-action="" aria-label="小手机" onClick={()=>onNavigate('phone')}><IconSmartphone size={19}/></button>
         <button type="button" data-icon-action="" aria-label="第二屏" onClick={()=>onNavigate('circle')}><IconStar size={19}/></button>
         <button type="button" data-icon-action="" aria-label="设置" onClick={()=>onNavigate('settings')}><IconGear size={19}/></button>
-      </div>
+        {showWorkflow&&<button type="button" data-icon-action="" aria-label="工作流" onClick={()=>onNavigate('workflow')}><IconList size={19}/></button>}
+      </div>}
     </section>
   </div>
 }

@@ -103,6 +103,13 @@ try{
  if(q('.setup-later')){q('.setup-later').click();await until(()=>!q('.setup-sheet'),'权限提示未关闭')}
  check(handleBack(),'工作流返回未响应')
  await until(()=>node('.qj-row span','工作流'),'未回设置')
+ q('.qj-shade-trigger').click()
+ ;(await until(()=>q('.qj-shade-actions [aria-label="工作流"]'),'快捷栏未显示工作流入口')).click()
+ await until(()=>row('多步工作流')&&row('自动工作流'),'不同助手的工作流未出现在同一列表')
+ check(!q('.workflow-assistant-strip,.workflow-owner'),'快捷入口仍显示助手分组')
+ row('多步工作流').querySelector('[aria-label="编辑"]').click()
+ const actor=await until(()=>q('[aria-label="运行助手"]'),'编辑时运行助手选项丢失')
+ check(actor.textContent.includes('工作流甲'),'平铺列表改变了工作流归属')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)+' :: '+JSON.stringify(readWorkflows().map(({id,lastRun})=>({id,lastRun})))+' :: '+(q('.workflow-note[role=status]')?.textContent||'')+' :: '+calls.length}
 finally{window.fetch=original;delete window.AiHomeSystem;root.unmount()}

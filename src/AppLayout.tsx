@@ -4,7 +4,7 @@ import {SETTINGS_THEME_PAPER_SLOTS,SETTINGS_THEME_TAB_PAPER_SLOTS} from './theme
 import {CompanionCircle,type CircleReply} from './CompanionCircle'
 import {WindowHome} from './WindowHome'
 import {PaperFooterPrint,PaperHeaderPrint} from './PaperHeaderPrint'
-import {HomeShade, HomeShadeTrigger, readShadePosition, type ShadePosition} from './HomeShade'
+import {HomeShade, HomeShadeTrigger, readShadePosition, type ShadePosition, type ShadeDestination} from './HomeShade'
 import {Capacitor} from '@capacitor/core'
 import {lastConversationMessageAt,stampKey as windowSessionKey} from './windowStamps.mjs'
 import recordWindow from './assets/window-record.webp'
@@ -282,6 +282,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [subsection,setSubsection]=useState('')
   const [cloudReconnect,setCloudReconnect]=useState(0)
   const [workflowScope,setWorkflowScope]=useState('')
+  const [quickWorkflow,setQuickWorkflow]=useState(false)
   const [workflowNew,setWorkflowNew]=useState(0)
   const [toolsOpen, setToolsOpen] = useState(false)
   const [voiceScope,setVoiceScope]=useState<string|null>(null)
@@ -547,7 +548,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if (view === 'settings' && !section) settingsScrollRef.current = mainRef.current?.scrollTop || 0
     setSubsection('')
     setCloudReconnect(0)
-    if(name==='工作流'){setWorkflowScope('');setWorkflowNew(0)}
+    if(name==='工作流'){setWorkflowScope('');setWorkflowNew(0);setQuickWorkflow(false)}
     setSection(name)
   }
 
@@ -566,9 +567,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setEmojiOpen(false)
     setBindingPanel(null)
   }
-  function openShadeDestination(next:'phone'|'circle'|'settings'){
-    go(next)
-    if(next==='settings'&&view==='chat'){
+  function openShadeDestination(next:ShadeDestination){
+    go(next==='workflow'?'settings':next)
+    if(next==='workflow'){
+      openSection('工作流')
+      setQuickWorkflow(true)
+    }
+    if((next==='settings'||next==='workflow')&&view==='chat'){
       settingsReturn.current='chat'
       setSettingsAssistant(person)
     }
@@ -696,9 +701,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   // paints it; call, capture and selection still own their exclusive controls.
   const showShade=!phoneCalls.active&&!(view==='chat'&&(voiceScope===scope||selection?.scope===scope))
   const railStyle={'--qj-rail-x':shadePosition.x+'%',...(shadePosition.y===null?{}:{'--qj-rail-y':shadePosition.y+'%'})} as CSSProperties
+  const shadeChats=shadeOpen?people.flatMap(assistantId=>(data.conversations[assistantId]||[]).filter(chat=>!chat.archived)
+    .map(chat=>({assistantId,id:chat.id,title:chat.title?.trim()||'未命名对话',at:conversationActivity(chat)})))
+    .sort((a,b)=>(Date.parse(b.at)||0)-(Date.parse(a.at)||0)):[]
   const renderShade=(beforeNavigate?:()=>void)=><>
     <HomeShadeTrigger edge={shadeEdge} onPositionChange={moveShade} open={shadeOpen} onOpen={openChatShade}/>
-    {shadeOpen&&<HomeShade edge={shadeEdge} onClose={()=>setShadeOpen(false)} onNavigate={next=>{beforeNavigate?.();openShadeDestination(next)}}/>}
+    {shadeOpen&&<HomeShade edge={shadeEdge} onClose={()=>setShadeOpen(false)} showWorkflow={Boolean(props.renderWorkflow)} chats={shadeChats}
+      onNavigate={next=>{beforeNavigate?.();openShadeDestination(next)}} onOpenChat={chat=>{beforeNavigate?.();openAssistantChat(chat.assistantId,chat.id)}}/>}
   </>
   const assistantIconScope=view==='chat'||view==='phone'||view==='phone-call'||view==='phone-mood'||view==='album'||view==='memory-space'||view==='profile'
   return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview qj-quick-surface'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-radio={(assistantIconScope?(props.radioAssistant??radio):radio)||undefined} data-quick-edge={showShade&&view==='chat'&&shadeDocked?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={rootIndex>=0||undefined} style={{...pageStyle,...railStyle}}>
@@ -882,16 +891,16 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           {
             section === '安卓原生设置' ? props.renderSystem?.() :
             section === '工作流' ? <>
-              {workflowPage&&workflowAssistant&&<div className="qj-workflow-actions" role="group" aria-label="工作流助手范围">
-                <div className="workflow-assistant-strip">{people.map(id=><button type="button" key={id} aria-pressed={workflowAssistant===id}
-                  title={displayName(id)} onClick={()=>setWorkflowScope(id)}><span>{displayName(id)}</span></button>)}</div>
+              {workflowPage&&workflowAssistant&&<div className="qj-workflow-actions" role="group" aria-label={quickWorkflow&&currentSettingsTab==='工作流'?'工作流操作':'工作流助手范围'}>
+                {(!quickWorkflow||currentSettingsTab!=='工作流')&&<div className="workflow-assistant-strip">{people.map(id=><button type="button" key={id} aria-pressed={workflowAssistant===id}
+                  title={displayName(id)} onClick={()=>setWorkflowScope(id)}><span>{displayName(id)}</span></button>)}</div>}
                 {currentSettingsTab==='工作流'&&props.renderWorkflow&&<button data-icon-action="" className="qj-workflow-create" aria-label="新建工作流" title="新建工作流" type="button"
                   onClick={()=>setWorkflowNew(count=>count+1)}><IconPlus size={16}/></button>}
               </div>}
               <SettingsContent section={section} selected={subsection} onSelect={setSubsection} render={tab=>tab==='自主生活'
                 ? <ReservedAutonomy key={workflowAssistant} renderExisting={workflowAssistant&&props.renderSettings
                     ? ()=>props.renderSettings?.('自主生活',workflowAssistant):undefined}/>
-                : props.renderWorkflow?.(workflowAssistant,workflowAssistant,workflowNew)}/>
+                : props.renderWorkflow?.(quickWorkflow?'all':workflowAssistant,workflowAssistant,workflowNew)}/>
             </> :
             <SettingsContent key={section} section={section} selected={subsection} onSelect={tab=>{setSubsection(tab);if(tab!=='备份与恢复')setCloudReconnect(0)}} render={tab=>{
               if(tab==='供应商与订阅') return props.renderSettings?.('中转',person)

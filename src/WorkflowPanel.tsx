@@ -187,7 +187,7 @@ export function WorkflowPanel(props:WorkflowPanelProps){
       {filtered.map(w=>{
         const run=w.lastRun
         const running=run?.status==='running'
-        return <WorkflowRecord key={w.id} name={w.name} owner={label(w.assistantId)} trigger={workflowTriggerSummary(w.trigger)}
+        return <WorkflowRecord key={w.id} name={w.name} owner={all?undefined:label(w.assistantId)} trigger={workflowTriggerSummary(w.trigger)}
           state={<>{workflowStepsSummary(w.steps)} · {run?<>最近运行：<time dateTime={new Date(run.at).toISOString()}>{new Date(run.at).toLocaleString('zh-CN')}</time> · <b>{run.status==='success'?'成功':run.status==='failed'?'失败':'运行中'}</b>{run.detail&&<> · {run.detail}</>}</>:'尚未运行'}</>}
           detail={run?.detail} enabled={w.enabled} locked={!!busy[w.id]} noRun={running} noEdit={running}
           onToggle={enabled=>void perform(w.id,()=>onSave({...w,enabled,updatedAt:Date.now()}),enabled?'已启用':'已停用')}

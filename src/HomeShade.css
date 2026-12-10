@@ -5,7 +5,7 @@
 }
 .qj-quick-surface{
   --qj-rail-action-size:max(calc(var(--space-6) + var(--space-4)),var(--ui-control-height));
-  --qj-rail-tray-size:calc(3 * var(--qj-rail-action-size) + 2 * (var(--space-1) + var(--space-2) + var(--border-width)));
+  --qj-rail-tray-size:calc(4 * var(--qj-rail-action-size) + 3 * var(--space-1) + 2 * (var(--space-2) + var(--border-width)));
   --qj-rail-tray-width:calc(var(--qj-rail-action-size) + 2 * (var(--space-1) + var(--border-width)));
   /* Keep the drag target and its edge clamps steady when theme spacing changes. */
   --qj-rail-grip-size:36px;
@@ -50,13 +50,20 @@
   --qj-rail-room:min(var(--qj-rail-tray-size),calc(100% - var(--qj-rail-top-safe) - var(--qj-rail-bottom-safe)));
   --qj-rail-menu-x:calc(var(--qj-rail-center-x) + var(--qj-rail-grip-size) / 2 + var(--space-1));
 }
+.qj-home-shade[data-workflow]{
+  --qj-rail-tray-size:calc(5 * var(--qj-rail-action-size) + 4 * var(--space-1) + 2 * (var(--space-2) + var(--border-width)));
+}
+.qj-home-shade[data-chat-list]{
+  --qj-rail-tray-width:min(68%,17rem);
+  --qj-rail-tray-size:min(62%,22rem);
+}
 .qj-home-shade::after{display:none}
 .qj-home-shade[data-edge=right]{
   --qj-rail-menu-x:calc(var(--qj-rail-center-x) - var(--qj-rail-grip-size) / 2 - var(--qj-rail-tray-width) - var(--space-1));
 }
 .qj-shade-actions{grid-area:1/1}
 .qj-home-shade[data-edge=left]>.qj-shade-close{grid-area:1/2}
-.qj-shade-actions{
+.qj-shade-actions,.qj-shade-chat-list{
   position:absolute;pointer-events:auto;overflow-y:auto;max-block-size:var(--qj-rail-room);
   left:clamp(var(--qj-safe-left,0px),var(--qj-rail-menu-x),calc(100% - var(--qj-safe-right,0px) - var(--qj-rail-tray-width)));
   top:clamp(var(--qj-rail-top-safe),calc(var(--qj-rail-center-y) - var(--qj-rail-room) / 2),calc(100% - var(--qj-rail-bottom-safe) - var(--qj-rail-room)));
@@ -66,6 +73,22 @@
   box-shadow:var(--shadow-card,none);
 }
 .qj-shade-actions:focus{outline:none}
+.qj-shade-chat-list{
+  box-sizing:border-box;inline-size:var(--qj-rail-tray-width);
+  overscroll-behavior:contain;
+}
+.qj-shade-chat-list header{display:flex;align-items:center;gap:var(--space-1)}
+.qj-shade-chat-list strong,.qj-shade-chat-list p{padding-inline:var(--space-2)}
+.qj-shade-chat-list ul{list-style:none;padding:0;margin:0}
+.qj-shade-chat-list li + li{border-block-start:var(--border-width) var(--border-style) var(--divider-color)}
+.qj-shade-chat-list li button{
+  display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);
+  inline-size:100%;min-block-size:var(--qj-rail-action-size);padding:var(--space-1) var(--space-2);
+  color:inherit;background:var(--transparent);border:0;box-shadow:none;text-align:start;font:inherit;
+}
+.qj-shade-chat-list li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qj-shade-chat-list time{flex:none;color:var(--text-secondary);font-size:var(--type-meta)}
+
 .qj-quick-surface .qj-shade-actions button{
   display:grid;place-items:center;
   inline-size:var(--qj-rail-action-size);block-size:var(--qj-rail-action-size);
@@ -78,7 +101,7 @@
 }
 
 @supports (color:color-mix(in srgb,black,white)){
-  .qj-shade-actions{
+  .qj-shade-actions,.qj-shade-chat-list{
     background:color-mix(in srgb,var(--home-page-ground,var(--bg-page)) 72%,transparent);
     border-color:color-mix(in srgb,var(--divider-color) 70%,transparent);
     -webkit-backdrop-filter:blur(var(--space-3));
