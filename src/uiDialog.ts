@@ -24,23 +24,33 @@ let current: DialogState | null = null
 let sequence=0
 const pending: DialogState[] = []
 
-export function confirmDialog(input: DialogOptions | string): Promise<boolean> {
+export function confirmDialog(input: DialogOptions | string, signal?:AbortSignal): Promise<boolean> {
   const options: DialogOptions = typeof input === 'string' ? { message: input } : input
-  return showDialog(options).then(result=>result === true)
+  return showDialog(options,signal).then(result=>result === true)
 }
 
 export function chooseDialog(options: DialogOptions): Promise<DialogResult> {
   return showDialog(options)
 }
 
-function showDialog(options: DialogOptions): Promise<DialogResult> {
+function showDialog(options: DialogOptions, signal?:AbortSignal): Promise<DialogResult> {
   // If the page has been left, cancel rather than authorize an irreversible
   // action using a different, unthemed native browser prompt.
-  if (!listener) return Promise.resolve(false)
+  if (!listener||signal?.aborted) return Promise.resolve(false)
   return new Promise(resolve => {
-    const next = { id:++sequence, options, resolve }
+    const next:DialogState = { id:++sequence, options, resolve:value=>{
+      signal?.removeEventListener('abort',abort)
+      resolve(value)
+    } }
+    function abort(){
+      if(current?.id===next.id){resolveDialog(next.id,false);return}
+      const i=pending.findIndex(entry=>entry.id===next.id)
+      if(i>=0)pending.splice(i,1)[0].resolve(false)
+    }
     if (current) pending.push(next)
     else { current = next; listener?.(current) }
+    signal?.addEventListener('abort',abort,{once:true})
+    if(signal?.aborted)abort()
   })
 }
 

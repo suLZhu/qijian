@@ -16,7 +16,7 @@ export async function observeAuxiliaryRequest({ storage, person, trigger, body, 
       recordMediaUsage(storage, person, { at:new Date().toISOString(), model:actual.model || '', vendorId:actual.vendorId || '', vendor:actual.vendor || '', site:actual.site || '', subscription:!!actual.subscription, promptTokens:usage.prompt_tokens ?? usage.input_tokens, completionTokens:usage.completion_tokens ?? usage.output_tokens, cachedTokens:usage.prompt_tokens_details?.cached_tokens ?? usage.cached_tokens, cacheReadTokens:usage.cache_read_input_tokens })
     }
     try {
-      const log = buildDiagSnapshot({assistantId:person,trigger,provider:actual.vendor,requestBody:{model:actual.model || '',stream:false,messages:body.messages.map(m=>({role:m.role}))}})
+      const log = buildDiagSnapshot({assistantId:person,trigger,provider:actual.vendor,submittedToolCount:Array.isArray(body.tools)?body.tools.length:undefined,requestBody:{model:actual.model || '',stream:false,messages:body.messages.map(m=>({role:m.role}))}})
       log.elapsedMs = Date.now() - started
       log.outcome = response.ok ? '成功' : '失败'
       if(actual.routeTrace)log.routeTrace=actual.routeTrace

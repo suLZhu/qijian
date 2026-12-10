@@ -38,7 +38,7 @@ npm run --silent theme:check -- '主题包.json' --json
 - `--home-layout: scrapbook` 改用错落手账画纸。未声明则保留默认双窗结构。两张窗画仍通过 `--home-record-image` 与 `--home-flowers-image` 更换；邮票和窗后归档读取原有会话，不另存一份。
 - `--home-torn-main` / `--home-torn-secondary` 分别提供两张带透明撕边的纸片（建议 WebP 或 PNG），自然拉伸到纸片范围。不要依赖遮罩或滤镜裁掉整张卡片；安卓同样绘制原图。
 - `--bubble-stitch-layout: corners` 用 `--bubble-stitch-me` 与 `--bubble-stitch-ai` 画两处短缝线，气泡底色可分别配置透明。旧包的整圈缝线仍由 `--bubble-stitch` 控制。
-- 大幅页眉插画与纸底分开：`--page-header-height`（0–144px，0 关闭）配合 `--page-header-art` 回退图或 `--page-header-art-<插槽名>`。设置子页按当前功能或标签选图；聊天保留短版，键盘出现时让出对话空间。第二屏可独立提供 `--page-footer-art-circle`。用透明位图，并检查切回不含插画的主题时不会空出一条。
+- 大幅页眉插画叠在原有标题区，不新增横条：`--page-header-height`（0–144px，0 关闭）配合 `--page-header-art` 回退图或 `--page-header-art-<插槽名>`。设置子页按当前功能或标签选图；普通标题区不增加高度，键盘出现时隐藏聊天装饰。第二屏可独立提供 `--page-footer-art-circle`。用透明位图，并检查切回不含插画的主题时不会空出一条。
 - 设置功能区及独立子页支持各自的 `--paper-*`。列表见 `SETTINGS_THEME_PAPER_SLOTS` 与 `SETTINGS_THEME_TAB_PAPER_SLOTS`；子页未配置时继承分区和原有的顶部／中部／底部插槽。
 - 浏览器验收包含 `scrapbook-theme`，检查 320px 三枚会话邮票、空归档和恢复、透明缝线以及切回旧双窗结构。
 

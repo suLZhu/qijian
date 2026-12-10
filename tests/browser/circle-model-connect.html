@@ -4,12 +4,15 @@ import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
+import {localHandle} from '/src/localBackend.mjs'
+import {saveChatDisplay} from '/src/chatDisplayPrefs.mjs'
 import {loadDiagLogs} from '/src/requestDiag.mjs'
 const q=s=>document.querySelector(s), wait=ms=>new Promise(r=>setTimeout(r,ms))
 const A='assistant-yanweixi',B='assistant-yanshuo'
 const oldFetch=window.fetch,any=AbortSignal.any,timeout=AbortSignal.timeout
 const base=location.origin+'/circle-provider-fixture'
-let requests=[],deny=false
+let requests=[],deny=false,checkTools=false,executed=[]
+const mcpHost='https://circle-mcp-fixture.invalid/'
 const root=createRoot(q('#app'))
 const check=(v,msg)=>{if(!v)throw Error(msg)}
 const until=async(fn,msg)=>{for(let i=0;i<140;i++){const v=fn();if(v)return v;await wait(24)}throw Error(msg+(q('.qj-circle-chat-error')?.textContent||''))}
@@ -18,9 +21,24 @@ try{
  AbortSignal.any=undefined
  AbortSignal.timeout=undefined
  window.fetch=async(url,init)=>{
+   if(String(url).startsWith(mcpHost)){
+     const rpc=JSON.parse(init.body),owner=String(url).slice(mcpHost.length)
+     if(rpc.method==='notifications/initialized')return new Response(null,{status:204})
+     let result={protocolVersion:'2025-03-26'}
+     if(rpc.method==='tools/list')result={tools:[{name:owner+'_tool',description:'测试工具',inputSchema:{type:'object'}}]}
+     if(rpc.method==='tools/call'){executed.push([owner,rpc.params]);result={content:[{type:'text',text:'模拟工具结果'}]}}
+     return Response.json({jsonrpc:'2.0',id:rpc.id,result})
+   }
    if(!String(url).startsWith(base+'/'))return oldFetch(url,init)
    const vendor=new URL(url,location.href).pathname.split('/')[2],request=JSON.parse(init.body)
    requests.push({vendor,request})
+   if(checkTools){
+     const tail=request.messages.at(-1)
+     if(tail.role==='tool')return Response.json({choices:[{message:{content:tail.content.includes('模拟工具结果')?'使用了自己的工具':'群聊已拒绝调用'}}]})
+     const name=request.tools?.find(t=>t.function.name.endsWith('_a_tool'))?.function.name
+     check(name&&!request.tools.some(t=>t.function.name.endsWith('_b_tool')),'工具绑定跨助手或当前助手工具未挂载')
+     return Response.json({choices:[{message:{tool_calls:[{id:'call-a',type:'function',function:{name,arguments:'{"query":"公开信息"}'}}]}}]})
+   }
    if(deny)return Response.json({error:'private-fixture-key-should-not-appear'},{status:401})
    if(vendor==='first')return Response.json({error:'余额不足'},{status:402})
    return Response.json({choices:[{message:{content:'来自 '+vendor+' 的答复'}}]})
@@ -54,6 +72,23 @@ try{
  await send('@助手甲 测试授权失败')
  const diagnostic=await until(()=>q('.qj-circle-chat-error')?.textContent,'没有安全错误提示')
  check(diagnostic.includes('助手甲')&&diagnostic.includes('HTTP 401')&&!diagnostic.includes('private-fixture-key'),'授权提示错误或泄漏原始上游文本')
+ for(const [person,owner] of [[A,'a'],[B,'b']]){
+   const added=await localHandle('/api/mcp',{method:'POST',body:JSON.stringify({name:owner,url:mcpHost+owner})})
+   const {connection}=await added.json()
+   check((await localHandle('/api/mcp/bindings',{method:'PUT',body:JSON.stringify({person,connectionIds:[connection.id]})})).ok,'无法绑定夹具服务')
+ }
+ deny=false;checkTools=true;saveChatDisplay({toolsEnabled:true,timeEnabled:false})
+ await send('@助手甲 请用工具试试看')
+ const approve=await until(()=>[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent.includes('允许本次')),'没有群聊独立确认')
+ check(executed.length===0,'确认前已发出工具调用')
+ approve.click()
+ await until(()=>q('.qj-circle-messages')?.textContent.includes('使用了自己的工具')&&!q('.qj-circle-typing'),'群聊未收到工具结果')
+ check(executed.length===1&&executed[0][0]==='a','未按助手绑定发送工具调用')
+ await send('@助手甲 不授权的工具回归')
+ const reject=await until(()=>[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent.trim()==='取消'),'没有取消按钮')
+ reject.click()
+ await until(()=>q('.qj-circle-messages')?.textContent.includes('群聊已拒绝调用')&&!q('.qj-circle-typing'),'没有处理工具拒绝')
+ check(executed.length===1,'拒绝后仍然执行工具')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{AbortSignal.any=any;AbortSignal.timeout=timeout;window.fetch=oldFetch;root.unmount()}

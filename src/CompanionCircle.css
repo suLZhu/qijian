@@ -144,7 +144,14 @@
 .qj-circle-compose-tray{
   margin:0 var(--qj-pad-right) var(--space-1) var(--qj-pad-left);max-block-size:min(40dvh,16rem);overflow:auto;overscroll-behavior:contain;
 }
-.qj-circle-mention{inline-size:max-content;margin-inline-start:auto;max-inline-size:calc(100% - var(--qj-pad-left) - var(--qj-pad-right));display:grid;padding:var(--space-1)}
+/* Suggestions are part of the input, not a floating card with button fills. */
+.qj-circle-mention{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--space-2);padding-inline:var(--space-2)}
+.qj-circle-mention>button{
+  min-block-size:max(32px,var(--ui-control-height));max-inline-size:100%;overflow-wrap:anywhere;
+  border:0;background:transparent;box-shadow:none;padding-inline:var(--space-1);color:var(--text-secondary);
+}
+.qj-circle-mention>button[aria-selected=true],.qj-circle-mention>button:hover{color:var(--accent-color);text-decoration:underline;text-underline-offset:.18em}
+
 .qj-circle-latest{margin-block-end:var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);
   border-radius:var(--radius-pill);background:var(--bg-surface);color:var(--accent-color)}
 .qj-circle-chat :is(.qj-icon,.qj-circle-mode):focus-visible{outline-offset:calc(0px - var(--border-width))}

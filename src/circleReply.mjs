@@ -20,7 +20,10 @@ export function circleReplyHttpHint(status, detail) {
 
 export async function readCircleReply(response) {
   if(!response.ok)throw new CircleReplyError(circleReplyHttpHint(response.status,await readHttpErrorDetail(response)))
-  const data=await response.json().catch(()=>null)
+  return circleReplyText(await response.json().catch(()=>null))
+}
+
+export function circleReplyText(data){
   const raw=data?.choices?.[0]?.message?.content??data?.choices?.[0]?.text??data?.content
   const reply=(typeof raw==='string'?raw:Array.isArray(raw)?raw.map(item=>typeof item?.text==='string'?item.text:'').join(''):'').trim().slice(0,1800)
   if(!reply)throw new CircleReplyError('模型没有返回可显示的文字，请查看诊断与维护')

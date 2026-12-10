@@ -22,7 +22,9 @@ try{
    const el=q('[data-page-print="'+slot+'"]')
    if(!el)return null
    const css=getComputedStyle(el)
-   return css.backgroundImage.startsWith('url(')&&el.getBoundingClientRect().height>=40&&css.pointerEvents==='none'?el:null
+   const area=el.getBoundingClientRect(),parent=el.parentElement.getBoundingClientRect()
+   return css.backgroundImage.startsWith('url(')&&area.height>=30&&css.pointerEvents==='none'&&el.parentElement.tagName==='HEADER'
+     &&area.top>=parent.top-1&&area.bottom<=parent.bottom+1?el:null
  }
  const open=async name=>{
    q('.qj-shade-trigger').click()
@@ -62,10 +64,11 @@ try{
    check(getComputedStyle(node).backgroundColor==='rgba(0, 0, 0, 0)','蜡笔群聊气泡不透明')
    check(getComputedStyle(node,'::after').content==='none','气泡残留悬空缝线')
  }
+ check(plain.every(n=>getComputedStyle(n).outlineStyle==='dashed')&&getComputedStyle(lone).outlineStyle==='none','普通文本未恢复蜡笔缝线或表情误画线')
  check(getComputedStyle(q('.qj-circle-compose .qj-composer'),'::before').content==='none','群聊输入框上方还有静态飞机色条')
  const group=await until(()=>printed('circle-chat'),'群聊顶栏未补大图')
  document.documentElement.dataset.keyboard='open'
- check(group.getBoundingClientRect().height===0,'群聊键盘出现后插画占用聊天空间')
+ check(getComputedStyle(group).visibility==='hidden','群聊键盘出现后插画未隐藏')
  delete document.documentElement.dataset.keyboard
  applyPackVars(null)
  check(group.getBoundingClientRect().height===0&&getComputedStyle(group).backgroundImage==='none','切回未配置插画的主题后仍显示蜡笔')

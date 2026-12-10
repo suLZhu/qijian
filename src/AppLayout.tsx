@@ -719,10 +719,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         else setPhoneNotice('暂时无法发到对话，请重试。')
       }}><IconShare size={15}/>发到对话</button>}
       {view==='settings'&&section==='供应商与订阅'&&<div id="vendor-detail-top-actions" className="qj-vendor-top-actions"/>}
+      <PaperHeaderPrint slot={headerArtSlot}
+        appearance={assistantIconScope?(view==='chat'?activeChatStyle:phoneThemeStyle):undefined}/>
       {view==='chat'&&errorNotice&&<p className="qj-chat-error" role="alert">{errorNotice}</p>}
     </header>}
-    {view!=='circle-chat'&&<PaperHeaderPrint slot={headerArtSlot}
-      appearance={assistantIconScope?(view==='chat'?activeChatStyle:phoneThemeStyle):undefined}/>}
     <div className="theme-decoration-top" aria-hidden="true"/>
     <main aria-label={settingsDetail?title:view==='circle'?'第二屏':undefined} className={'qj-main'+(view==='chat'?' qj-chat-scroll assistant-theme-scope':'')+(rootSwipe?' qj-root-swipe':'')} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} {...scrolling.events}>
       {(view==='circle'||view==='circle-chat')&&<CompanionCircle key={JSON.stringify(data.assistants.slice(0,2).map(a=>a.id).sort())}

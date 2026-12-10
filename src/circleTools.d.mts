@@ -1,0 +1,19 @@
+type Fn = {name:string;arguments:string}
+export type CircleRequestPart = {
+  messages: {
+    role:string
+    content:string|null|Array<{type:'text';text:string}|{type:'image_url';image_url:{url:string}}>
+    tool_calls?:{id:string;type:string;function:Fn}[]
+    tool_call_id?:string
+  }[]
+  tools?:{type:string;function:{name:string;description:string;parameters:unknown}}[]
+  tool_choice?:'auto'
+}
+export function runCircleToolTurn(spec:{
+  messages:CircleRequestPart['messages']
+  tools:NonNullable<CircleRequestPart['tools']>
+  request:(body:CircleRequestPart)=>Promise<Response>
+  execute:(name:string,args:Record<string,unknown>)=>Promise<unknown>
+  signal?:AbortSignal
+  roundLimit?:number
+}):Promise<string>

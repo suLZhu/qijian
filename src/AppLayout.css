@@ -544,23 +544,27 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
   inline-size:min(40%,8rem);block-size:calc(var(--space-4) + var(--space-1));
   margin-inline-start:auto;object-fit:contain;object-position:right;
 }
-/* An optional illustrated margin on the page shell, separate from controls.
-   No mask/filter or positioned layer is painted over interactive content. */
+/* The illustration is ink in the existing title bar, never another row.
+   Separate stacking keeps it behind text and actions on old WebViews. */
+.qj-topbar,.qj-moments-top{position:relative;isolation:isolate}
 .qj-paper-header-print{
-  flex:none;inline-size:100%;block-size:min(var(--page-header-height,0px),25vw);
-  pointer-events:none;background:var(--page-print,none) center/100% auto no-repeat;
+  position:absolute;z-index:-1;pointer-events:none;
+  inset-inline-end:var(--space-2);inset-block-end:0;
+  inline-size:min(46%,15rem);
+  block-size:min(var(--page-header-height,0px),calc(100% - var(--app-safe-top,0px)));
+  background:var(--page-print,none) right center/contain no-repeat;
 }
-.qj-paper-header-print[data-page-print="circle"]{
-  block-size:min(var(--page-header-height,0px),30vw);
+.qj-preview[data-settings-surface=detail] .qj-topbar>.qj-paper-header-print{
+  inset-inline-end:max(22%,var(--space-6));inline-size:min(48%,14rem);opacity:.78;
 }
 .qj-paper-header-print:is([data-page-print="chat"],[data-page-print="circle-chat"],[data-page-print="moments"]){
-  block-size:min(var(--page-header-height,0px),17vw,72px);background-size:auto 100%;
+  inset-inline-end:calc(var(--ui-control-height) * 1.2);inline-size:min(33%,11rem);opacity:.28;
+}
+.qj-paper-header-print[data-page-print="chat"]{
+  inset-inline-end:calc(var(--ui-control-height) * 3.1);
 }
 html:is([data-keyboard="open"],[data-keyboard-native="open"])
-  .qj-paper-header-print:is([data-page-print="chat"],[data-page-print="circle-chat"]){display:none}
-@media(max-height:500px){
-  .qj-paper-header-print{max-block-size:10dvh}
-}
+  .qj-paper-header-print:is([data-page-print="chat"],[data-page-print="circle-chat"]){visibility:hidden}
 .qj-circle-paper-foot{
   flex:none;align-self:stretch;margin-block-start:auto;
   aspect-ratio:786/240;max-block-size:min(25vw,var(--page-header-height,0px));
@@ -579,12 +583,23 @@ html:is([data-keyboard="open"],[data-keyboard-native="open"])
   background:var(--qj-send-bg,transparent);box-shadow:none;border:0;
 }
 
-/* On the second screen the back button and the drawing share one sheet. */
+/* The second screen is the one explicit large illustration: use the
+   same header as its painting, with the back control in the upper corner. */
 .qj-preview[data-scrapbook][data-theme-paper=circle]>.qj-topbar{
-  background:transparent;border-block-end:0;
-}
-.qj-preview[data-scrapbook][data-theme-paper=circle]>.qj-paper-header-print{
+  --qj-header-row:max(calc(var(--ui-row-height) + var(--space-1)),min(var(--page-header-height,0px),30vw));
+  background:transparent;
   border-block-end:var(--border-width) var(--settings-rule-style,var(--border-style)) var(--divider-color);
+}
+.qj-preview[data-scrapbook][data-theme-paper=circle]>.qj-topbar>.qj-icon{
+  align-self:flex-start;margin-block-start:var(--space-1);
+}
+.qj-paper-header-print[data-page-print="circle"]{
+  inset-inline:0;inline-size:100%;background-position:center;background-size:100% auto;
+}
+@media(max-height:500px){
+  .qj-preview[data-scrapbook][data-theme-paper=circle]>.qj-topbar{
+    --qj-header-row:max(var(--ui-row-height),min(var(--page-header-height,0px),20dvh));
+  }
 }
 @media (forced-colors:active),(prefers-contrast:more){
   .qj-paper-header-print,.qj-circle-paper-foot{display:none}

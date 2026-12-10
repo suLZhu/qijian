@@ -1,4 +1,4 @@
-import {useEffect,useLayoutEffect,useMemo,useRef,useState,Fragment} from 'react'
+import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,Fragment} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconCircleChat,IconExpand,IconMoments,IconChevronRight,IconEdit,IconGamepad,IconHeart,IconLock,IconMore,IconPhoto,IconPlus,IconSend,IconTrash,IconCamera} from './icons'
 import {createPortal} from 'react-dom'
@@ -14,7 +14,7 @@ import {observeComposerSize} from './composerSizing'
 import {useChatComposerIme} from './useChatComposerIme'
 import {useChatBottomFollow} from './useChatBottomFollow'
 import {pushBackHandler} from './backStack.mjs'
-import {circleMentions,circleReplyPrefs,circleReplyTargets} from './circleReplyModes.mjs'
+import {circleMentionAt,circleMentions,circleReplyPrefs,circleReplyTargets} from './circleReplyModes.mjs'
 import {circleReplyHint} from './circleReply.mjs'
 import {PaperPanel} from './WindowHome'
 import {PaperHeaderPrint} from './PaperHeaderPrint'
@@ -114,8 +114,8 @@ function MomentsPanel({onBack,toolbar,children}:{onBack:()=>void;toolbar:ReactNo
       <header className="qj-moments-top">
         <button type="button" className="qj-icon qj-paper-close" aria-label="返回" onClick={onBack}><IconBack size={18}/></button>
         <strong>朋友圈</strong>{toolbar}
+        <PaperHeaderPrint slot="moments"/>
       </header>
-      <PaperHeaderPrint slot="moments"/>
       <div className="qj-moments-scroll">{children}</div>
     </section>
   </div>,document.body)
@@ -204,7 +204,7 @@ const replyModes=[
   {id:'sequence',title:'两位依次',description:'第二位能接着第一位说'},
   {id:'mention',title:'仅 @点名',description:'没点名就不抢话'},
 ] as const
-type Tray='modes'|'emoji'|'mention'|'voice'
+type Tray='modes'|'emoji'|'voice'
 function chatTime(at:string){
   const timestamp=new Date(at)
   return (circleDay(timestamp)===circleDay()?'今天 '+timestamp.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):dateTime(at))
@@ -260,6 +260,10 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
   const [commenting,setCommenting]=useState('')
   const [comment,setComment]=useState('')
   const [groupDraft,setGroupDraft]=useState('')
+  const [mentionCaret,setMentionCaret]=useState<number|null>(null)
+  const dismissedMention=useRef<number|null>(null)
+  const [mentionIndex,setMentionIndex]=useState(0)
+  const mentionListId=useId()
   const [groupMedia,setGroupMedia]=useState<(Omit<Awaited<ReturnType<typeof readChatImage>>,'animated'>&{sticker?:boolean})|null>(null)
   const [savingMedia,setSavingMedia]=useState(false),[readingMedia,setReadingMedia]=useState(false)
   const [tray,setTray]=useState<Tray|null>(null)
@@ -280,6 +284,32 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
   const sendGesture=useRef(false)
   const activeChat=useRef(chatOpen);activeChat.current=chatOpen
   const ime=useChatComposerIme(field,setGroupDraft,`${groupKey}:${chatOpen}:${tray==='voice'}`)
+  const mention=chatOpen&&!tray&&!ime.active&&mentionCaret!==null?circleMentionAt(groupDraft,mentionCaret):null
+  const mentionMatches=mention?circleMentions(members).filter(row=>row.alias.toLowerCase().startsWith(mention.query.toLowerCase())):[]
+  const mentionOpen=mentionMatches.length>0
+  const selectedMention=Math.min(mentionIndex,mentionMatches.length-1)
+  function syncMention(input:HTMLTextAreaElement){
+    if(input!==field.current||input.selectionStart!==input.selectionEnd){setMentionCaret(null);return}
+    if(dismissedMention.current!==input.selectionStart)setMentionCaret(input.selectionStart)
+  }
+  function chooseMention(alias:string){
+    if(!mention||mentionCaret===null)return
+    const input=field.current
+    const selected='@'+alias+' '
+    const existing=groupDraft.slice(mention.start+1,mention.end)
+    const after=groupDraft.slice(alias.startsWith(existing)?mention.end:mentionCaret).replace(/^ /,'')
+    const next=groupDraft.slice(0,mention.start)+selected+after
+    if(next.length>4000)return
+    setGroupDraft(next);setMentionCaret(null)
+    requestAnimationFrame(()=>{
+      if(!input||field.current!==input)return
+      input.focus({preventScroll:true});input.setSelectionRange(mention.start+selected.length,mention.start+selected.length)
+    })
+  }
+  useEffect(()=>{
+    if(!mentionOpen)return
+    return pushBackHandler(()=>{dismissedMention.current=field.current?.selectionStart??null;setMentionCaret(null);return true})
+  },[mentionOpen])
   const scrolling=useChatBottomFollow({viewport:log,content:entries,active:chatOpen,scope:groupKey,rows:'.qj-circle-message',onFollowChange:setFollowing})
   const activeIds=new Set(members.map(a=>a.id))
   const messages=history.filter(m=>m.authorId===null||activeIds.has(m.authorId))
@@ -304,7 +334,7 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
     return ()=>document.removeEventListener('pointerdown',away,true)
   },[cameraMenu])
   useEffect(()=>()=>request.current?.abort(),[])
-  useLayoutEffect(()=>observeComposerSize(field.current),[chatOpen,groupDraft,tray])
+  useLayoutEffect(()=>observeComposerSize(field.current),[chatOpen,groupDraft,tray,mentionOpen])
   useEffect(()=>{
     if(!chatOpen){
       request.current?.abort();fileRead.current?.abort();setTray(null);setGroupError('')
@@ -413,7 +443,7 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
       return
     }
     setGroupDraft(current=>current.trim()===text?'':current)
-    setGroupMedia(current=>current===selected?null:current);setTray(null);scrolling.jump()
+    setGroupMedia(current=>current===selected?null:current);setTray(null);setMentionCaret(null);scrolling.jump()
     if(lastSpeaker)savePrefs({...prefs,lastSpeaker})
     if(!targets.length||!reply)return
     const recent=[...messages,userMessage].slice(-18)
@@ -460,8 +490,8 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
           <span>{mode.title}<small>{mode.description}</small></span>{prefs.mode===mode.id&&<IconCheck size={16}/>}
         </button>)}
       </section>}
+      <PaperHeaderPrint slot="circle-chat"/>
     </header>
-    <PaperHeaderPrint slot="circle-chat"/>
     <div className="qj-circle-messages" ref={log} role="log" aria-label="群聊消息" {...scrolling.events}>
       <div className="qj-circle-entries" ref={entries}>
         {!messages.length&&<p className="qj-circle-chat-empty">打个招呼吧。</p>}
@@ -490,10 +520,6 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
     <div className="qj-circle-compose">
       {!following&&<button type="button" className="qj-icon qj-circle-latest" aria-label="回到最新" onClick={scrolling.jump}><IconArrowBottom size={15}/></button>}
       {tray==='emoji'&&<div className="qj-circle-compose-tray" data-circle-tray><EmojiPicker onClose={()=>dismissTray()} onEmoji={insertDraft} onSticker={url=>{setGroupMedia({...stickerAttachment(url),sticker:true});setTray(null)}}/></div>}
-      {tray==='mention'&&<div className="qj-circle-compose-tray qj-circle-mention" data-circle-tray aria-label="选择要点名的助手">
-        {circleMentions(members).map(member=><button type="button" key={member.id} className="qj-action"
-          onClick={()=>insertDraft((groupDraft&&!/[\s\p{P}]$/u.test(groupDraft.slice(0,field.current?.selectionStart??groupDraft.length))?' ':'')+'@'+member.alias+' ')}>＠{member.alias}</button>)}
-      </div>}
       <input ref={imagePicker} hidden type="file" aria-label="选择群聊图片" accept="image/*" onChange={event=>{
         const input=event.currentTarget,file=input.files?.[0];input.value=''
         if(file)void pickGroupImage(file)
@@ -506,14 +532,36 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
         onUse={text=>insertDraft((groupDraft?'\n':'')+text)}/>:<form className="qj-composer" onSubmit={event=>{event.preventDefault();void sendGroup()}}>
         <div className="qj-compose-box">
           <ExpandableTextarea textareaRef={field} className="qj-compose-input" value={groupDraft} rows={3} maxLength={4000}
-            placeholder="输入消息…" aria-label="群聊消息" onChange={e=>setGroupDraft(e.target.value)}
-            {...ime.fieldEvents} onKeyDown={e=>{if(ime.enterSends(e)){e.preventDefault();void sendGroup()}}}/>
+            placeholder="输入消息…" aria-label="群聊消息" aria-autocomplete="list"
+            aria-controls={mentionOpen?mentionListId:undefined} aria-activedescendant={mentionOpen?mentionListId+'-'+selectedMention:undefined}
+            onChange={e=>{dismissedMention.current=null;setGroupDraft(e.target.value);setMentionIndex(0);syncMention(e.currentTarget)}}
+            onClick={e=>{dismissedMention.current=null;syncMention(e.currentTarget)}} onSelect={e=>{if(e.currentTarget.selectionStart!==mentionCaret)syncMention(e.currentTarget)}}
+            onBlur={e=>{if(!(e.relatedTarget instanceof Element&&e.relatedTarget.closest('.qj-circle-mention')))setMentionCaret(null)}}
+            {...ime.fieldEvents} onCompositionEnd={e=>{ime.fieldEvents.onCompositionEnd(e);syncMention(e.currentTarget)}}
+            onKeyDown={e=>{
+              if(mentionOpen&&!ime.active&&!e.nativeEvent.isComposing&&e.keyCode!==229){
+                if(e.key==='Escape'){e.preventDefault();dismissedMention.current=e.currentTarget.selectionStart;setMentionCaret(null);return}
+                if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+                  e.preventDefault()
+                  setMentionIndex((selectedMention+mentionMatches.length+(e.key==='ArrowDown'?1:-1))%mentionMatches.length)
+                  return
+                }
+                if((e.key==='Enter'||e.key==='Tab')&&!e.shiftKey){
+                  e.preventDefault();chooseMention(mentionMatches[selectedMention].alias);return
+                }
+              }
+              if(ime.enterSends(e)){e.preventDefault();void sendGroup()}
+            }}/>
+          {mentionOpen&&<div className="qj-circle-mention" id={mentionListId} role="listbox" aria-label="选择要点名的助手">
+            {mentionMatches.map((member,index)=><button type="button" role="option" tabIndex={-1} id={mentionListId+'-'+index}
+              data-icon-action="" key={member.id} aria-selected={index===selectedMention}
+              onPointerDown={ime.preserveFocus} onClick={()=>chooseMention(member.alias)}>＠{member.alias}</button>)}
+          </div>}
           <div className="qj-compose-actions">
             <div className="qj-compose-spacer"/>
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="表情" aria-expanded={tray==='emoji'} onClick={()=>toggleTray('emoji')}><IconEmoji size={19}/></button>
             {transcribe&&<button type="button" className="qj-icon" data-circle-tray-button aria-label="语音输入（转文字）" onClick={()=>toggleTray('voice')}><IconMic size={19}/></button>}
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="添加图片或动图" disabled={savingMedia||readingMedia} onClick={()=>{setTray(null);imagePicker.current?.click()}}><IconPhoto size={18}/></button>
-            <button type="button" className="qj-icon" data-circle-tray-button aria-label="点名助手" aria-expanded={tray==='mention'} disabled={!members.length} onClick={()=>toggleTray('mention')}><IconPlus size={18}/></button>
             <button type="submit" className="qj-send" data-circle-tray-button aria-label="发送群聊消息" disabled={busy||savingMedia||readingMedia||(!groupDraft.trim()&&!ime.active&&!groupMedia)||!members.length} onPointerDown={ime.preserveFocus}><IconSend size={17}/></button>
           </div>
         </div>

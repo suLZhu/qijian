@@ -19,7 +19,7 @@ export function circleMentions(members) {
 
 export function circleReplyTargets(members, text, prefs) {
   const names = circleMentions(members)
-  const mentions = [...text.matchAll(/(?:^|[\s\p{P}])[@＠]/gu)]
+  const mentions = [...text.matchAll(/(?:^|[\s\p{P}\p{Script=Han}])[@＠]/gu)]
     .flatMap(token => {
       const rest=text.slice(token.index+token[0].length)
       const match = [...names].sort((a,b) => b.alias.length-a.alias.length).find(({alias}) =>
@@ -32,4 +32,17 @@ export function circleReplyTargets(members, text, prefs) {
   if (!members.length) return {targets:[]}
   const next=members[(members.findIndex(member=>member.id===prefs.lastSpeaker)+1)%members.length]
   return {targets:[next],lastSpeaker:next.id}
+}
+
+// A live mention is the token around the caret, not every @ in the draft.
+export function circleMentionAt(text,caret){
+  const value=String(text??'')
+  const end=Math.max(0,Math.min(value.length,caret))
+  const prefix=value.slice(0,end)
+  const start=Math.max(prefix.lastIndexOf('@'),prefix.lastIndexOf('＠'))
+  if(start<0||(start>0&&!/[\s\p{P}\p{Script=Han}]/u.test(prefix[start-1])))return null
+  const query=prefix.slice(start+1)
+  if(query.length>64||/\s$/u.test(query)||/[\r\n]/u.test(query))return null
+  const right=value.slice(end).match(/^[^\s\p{P}@＠]*/u)?.[0].length??0
+  return {start,end:end+right,query}
 }
