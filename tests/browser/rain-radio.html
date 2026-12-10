@@ -29,12 +29,30 @@ try{
   return after.backgroundImage
  }
  const user=frame(await until('.qj-message.mine .qj-message-content>p'))
- const ai=frame(await until('.qj-ai-bubble'))
+ const aiBubble=await until('.qj-ai-bubble')
+ const ai=frame(aiBubble)
+ // Inline rich-text media must not erase the whole reply's frame. Standalone
+ // attachments are separate from the text bubble and are not targeted.
+ const inlinePhoto=document.createElement('img')
+ aiBubble.querySelector('.rich-text').append(inlinePhoto)
+ test(frame(aiBubble)===ai,'内联图片让助手气泡的信号线消失')
+ inlinePhoto.remove()
+ await document.fonts.ready
+ test(getComputedStyle(q('.qj-token>summary')).fontFamily.includes('qijian-font-'),'Token 标签未使用像素字体')
+ test(!getComputedStyle(aiBubble.querySelector('.rich-text')).fontFamily.includes('qijian-font-'),'长对话正文不应被换成像素字体')
  test(user!==ai,'助手与用户的信号边框未区分')
  test(!!q('.qj-token'),'用量入口改变')
  const chatArt=getComputedStyle(q('.qj-preview')).backgroundImage
  await tap('.qj-shade-trigger')
  await tap('.qj-shade-actions [aria-label="第二屏"]')
+ const groupEntry=await until('.qj-circle-group')
+ const momentsEntry=await until('.qj-circle-moments')
+ for(const [entry,selector] of [[groupEntry,'.qj-circle-group'],[momentsEntry,'.qj-circle-moments']]){
+  test(getComputedStyle(entry).fontFamily.includes('qijian-font-'),'第二屏入口仍沿用系统字体')
+  const icon=await until(selector+' img.ui-icon-bitmap')
+  await icon.decode()
+  test(icon.naturalWidth===24,'入口图标未用重绘版')
+ }
  await tap('.qj-circle-group')
  frame(await until('.qj-circle-message:not(.is-mine) p'))
  frame(await until('.qj-circle-message.is-mine p:not([data-circle-bare])'))
