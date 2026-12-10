@@ -38,6 +38,22 @@ try{
  test(trigger.dataset.edge==='left'&&Math.abs(center(trigger.getBoundingClientRect()).y-(bound.top+bound.height*.3))<1,'旧版侧边坐标未兼容')
  const target={x:bound.left+bound.width*.34,y:bound.top+bound.height*.45}
  const atTarget=()=>{const p=center(trigger.getBoundingClientRect());return Math.abs(p.x-target.x)<1&&Math.abs(p.y-target.y)<1}
+ const checkPinned=async(label='普通页')=>{
+   const b=await until(()=>q('.qj-shade-trigger'))
+   await wait(240) // the Moments dialog also animates its entire surface
+   const pos=center(b.getBoundingClientRect())
+   const rect=b.closest('.qj-quick-surface').getBoundingClientRect()
+   const expected={x:rect.left+rect.width*.34,y:rect.top+rect.height*.45}
+   test(Math.abs(pos.x-expected.x)<1&&Math.abs(pos.y-expected.y)<1,label+'快捷入口跳位 '+JSON.stringify({pos,expected}))
+   test(b.contains(document.elementFromPoint(pos.x,pos.y)),label+'的快捷入口被盖住')
+   test(!q('#qj-home-shade'),'切换到新页面后快捷菜单仍在')
+ }
+ async function enter(name,marker){
+   await click('.qj-shade-trigger')
+   await click('.qj-shade-actions [aria-label="'+name+'"]')
+   await until(()=>q(marker))
+   await checkPinned()
+ }
  drag(trigger,target.x,target.y)
  await until(atTarget)
  const saved=JSON.parse(localStorage.getItem('qijian.quick-actions.position'))
@@ -77,6 +93,25 @@ try{
    test(handleBack(),'快捷页不能返回主页')
    await until(()=>q('.qj-shade-trigger'))
  }
+ // Flower Notes must keep the same control after leaving the home/chat routes.
+ await enter('设置','[aria-label="设置目录"]')
+ await click('[data-settings-entry="聊天与消息"]')
+ await until(()=>q('[data-settings-surface=detail]'))
+ await checkPinned('花笺设置二级页')
+ await enter('第二屏','[data-paper-screen="circle"]')
+ await click('.qj-circle-moments')
+ await until(()=>q('.qj-moments-page .qj-shade-trigger'))
+ test(document.querySelectorAll('.qj-shade-trigger').length===1,'花笺朋友圈出现重复入口')
+ await checkPinned('花笺朋友圈')
+ await enter('第二屏','[data-paper-screen="circle"]')
+ await until(()=>!q('.qj-moments-page'))
+ await click('.qj-circle-group')
+ await until(()=>q('.qj-preview-circle-chat'))
+ await checkPinned('花笺群聊')
+ await enter('小手机','.phone-launcher')
+ await checkPinned('花笺小手机')
+ handleBack()
+ await until(()=>q('.qj-home'))
  const current=q('.qj-shade-trigger')
  drag(current,bound.right-2,bound.bottom-2)
  await click('.qj-shade-trigger')
@@ -103,19 +138,6 @@ try{
  asset.src=art.slice(5,-2)
  await asset.decode()
  test(asset.naturalWidth>1&&asset.naturalHeight>1,'风车资源未能解码')
- const checkPinned=async(label='普通页')=>{
-   const b=await until(()=>q('.qj-shade-trigger'))
-   const pos=center(b.getBoundingClientRect())
-   test(Math.abs(pos.x-target.x)<1&&Math.abs(pos.y-target.y)<1,label+'风车跳位 '+JSON.stringify({pos,target,view:q('.qj-preview')?.dataset.themePaper}))
-   test(b.contains(document.elementFromPoint(pos.x,pos.y)),'风车仍被相邻页面盖住')
-   test(!q('#qj-home-shade'),'切换到新页面后快捷菜单仍在')
- }
- async function enter(name,marker){
-   await click('.qj-shade-trigger')
-   await click('.qj-shade-actions [aria-label="'+name+'"]')
-   await until(()=>q(marker))
-   await checkPinned()
- }
  await click('.qj-home-chat-entry')
  await until(()=>q('.qj-preview-chat'))
  await checkPinned()

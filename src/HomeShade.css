@@ -7,15 +7,17 @@
   --qj-rail-action-size:max(calc(var(--space-6) + var(--space-4)),var(--ui-control-height));
   --qj-rail-tray-size:calc(3 * var(--qj-rail-action-size) + 2 * (var(--space-1) + var(--space-2) + var(--border-width)));
   --qj-rail-tray-width:calc(var(--qj-rail-action-size) + 2 * (var(--space-1) + var(--border-width)));
-  --qj-rail-grip-size:max(36px,calc(var(--space-6) + var(--space-3)));
-  --qj-rail-grip-height:calc(var(--space-6) * 2);
+  /* Keep the drag target and its edge clamps steady when theme spacing changes. */
+  --qj-rail-grip-size:36px;
+  --qj-rail-grip-height:48px;
+  --qj-rail-default-y:calc(28% + 24px);
   --qj-rail-top-safe:var(--app-safe-top,0px);
   --qj-rail-bottom-safe:var(--app-safe-bottom,0px);
 }
 /* Resolve the anchor here, not on the parent, so drag can override either axis. */
 .qj-shade-trigger,.qj-home-shade{
   --qj-rail-center-x:clamp(calc(var(--qj-safe-left,0px) + var(--qj-rail-grip-size) / 2),var(--qj-rail-x,100%),calc(100% - var(--qj-safe-right,0px) - var(--qj-rail-grip-size) / 2));
-  --qj-rail-center-y:clamp(calc(var(--qj-rail-top-safe) + var(--qj-rail-grip-height) / 2),var(--qj-rail-y,calc(28% + var(--space-6))),calc(100% - var(--qj-rail-bottom-safe) - var(--qj-rail-grip-height) / 2));
+  --qj-rail-center-y:clamp(calc(var(--qj-rail-top-safe) + var(--qj-rail-grip-height) / 2),var(--qj-rail-y,var(--qj-rail-default-y)),calc(100% - var(--qj-rail-bottom-safe) - var(--qj-rail-grip-height) / 2));
 }
 .qj-quick-surface button.qj-shade-handle{
   display:grid;place-items:center;inline-size:var(--qj-rail-grip-size);block-size:var(--qj-rail-grip-height);
@@ -98,5 +100,5 @@
   border-radius:0;-webkit-mask-image:none;mask-image:none;filter:none;
   background-position:center;background-size:contain;
 }
-.qj-preview[data-quick-edge=right] .qj-chat{padding-inline-end:max(var(--qj-pad-right),36px,var(--qj-rail-grip-size))}
-.qj-preview[data-quick-edge=left] .qj-chat{padding-inline-start:max(var(--qj-pad-left),36px,var(--qj-rail-grip-size))}
+.qj-preview[data-quick-edge=right] .qj-chat{padding-inline-end:max(var(--qj-pad-right),var(--qj-rail-grip-size))}
+.qj-preview[data-quick-edge=left] .qj-chat{padding-inline-start:max(var(--qj-pad-left),var(--qj-rail-grip-size))}
