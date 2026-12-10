@@ -54,7 +54,7 @@ try{
  field.dispatchEvent(new Event('input',{bubbles:true}))
  ;(await until(()=>q('.qj-send:not(:disabled)'),'发送按钮不可用')).click()
  await until(()=>requestId,'未请求虚拟模型')
- check(fgs.some(item=>item.action==='start'&&item.conversationId==='a'),'生成未为当前会话申请前台服务')
+ check(fgs.some(item=>item.action==='start'&&item.conversationId==='a'&&item.liveUpdate===true),'用户发起的生成未为当前会话申请实时进度')
  hidden=true;document.dispatchEvent(new Event('visibilitychange'))
  // Simulate an OEM freezing WebView callbacks: native socket finishes the original
  // response, but neither a JavaScript wakeup nor a socket EOF is received.
@@ -66,6 +66,11 @@ try{
  window.__aihomeSystemResume();document.dispatchEvent(new Event('visibilitychange'))
  check(stored()[primary][0].messages.length===2&&stored()[peer][0].messages.length===0,'重复写入或助手串台')
  check(requests===1&&mailbox.size===0,'恢复重发了请求或未清理缓存')
+ const owner=fgs.find(item=>item.action==='start').messageId
+ const phases=fgs.filter(item=>item.action==='progress'&&item.messageId===owner)
+ check(phases.map(item=>item.phase).join(',')==='connecting,output','通知没有按生成阶段更新或重复推送了输出状态')
+ check(phases.every(item=>Object.keys(item).length===3),'通知进度不应传出聊天正文')
+
  check([...document.querySelectorAll('.qj-message')].some(row=>row.textContent.includes(reply)),'回复已存储但聊天没显示')
  check(fgs.filter(item=>item.action==='stop'&&item.messageId===fgs.find(x=>x.action==='start')?.messageId).length===1,'前台服务未按单次生成归还')
  // The UI can still be runnable while Java-to-WebView wakeups are lost.

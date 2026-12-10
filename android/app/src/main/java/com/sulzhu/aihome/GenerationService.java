@@ -4,12 +4,16 @@ import android.app.Notification;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.IntentFilter;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.util.Log;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
 
 import org.json.JSONObject;
 
@@ -25,6 +29,17 @@ public final class GenerationService extends Service {
     private static final int FOREGROUND_ID = 73001;
     private PowerManager.WakeLock wakeLock;
     private static GenerationService active;
+    private static boolean appVisible;
+    private static final java.util.concurrent.ConcurrentHashMap<String, String> pendingStages = new java.util.concurrent.ConcurrentHashMap<>();
+    private GenerationDesktopBubble desktopBubble;
+    private boolean screenReceiverRegistered;
+    private final BroadcastReceiver screenEvents = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (desktopBubble == null || intent == null) return;
+            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) desktopBubble.hide();
+            else redrawOwner();
+        }
+    };
     // A short request can finish before the queued service start reaches onStartCommand.
     // Keep that stop until its matching owner has been registered and promoted.
     private static final java.util.Set<String> pendingStarts = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -34,27 +49,61 @@ public final class GenerationService extends Service {
     static void forget(String owner) {
         pendingStarts.remove(owner);
         cancelledStarts.remove(owner);
+        pendingStages.remove(owner);
     }
     // Insertion order lets the notification return to the previous live
     // conversation when the latest generation finishes.
     private final java.util.LinkedHashMap<String, Intent> owners = new java.util.LinkedHashMap<>();
 
+    // Called on the Android main thread, independently of the WebView lifecycle.
+    static void setAppVisible(boolean visible) {
+        if (appVisible == visible) return;
+        appVisible = visible;
+        if (active != null) active.redrawOwner();
+    }
+
+    static void updateProgress(String owner, String phase) {
+        if (owner == null || owner.isEmpty()) return;
+        String stage = GenerationProgress.normalize(phase);
+        GenerationService service = active;
+        Intent row = service == null ? null : service.owners.get(owner);
+        if (row == null) {
+            if (pendingStarts.contains(owner) && !cancelledStarts.contains(owner)) pendingStages.put(owner, stage);
+            return;
+        }
+        if (stage.equals(row.getStringExtra("phase"))) return;
+        row.putExtra("phase", stage);
+        if (row == service.latestOwner()) service.showOwner(row);
+    }
+
+    private Intent latestOwner() {
+        Intent latest = null;
+        for (Intent current : owners.values()) latest = current;
+        return latest;
+    }
+
+    private void redrawOwner() {
+        Intent latest = latestOwner();
+        if (latest != null) showOwner(latest);
+        else if (desktopBubble != null) desktopBubble.hide();
+    }
+
     static void release(String owner) {
         GenerationService service = active;
         if (owner == null || owner.isEmpty()) return;
         if (service == null || service.owners.remove(owner) == null) {
+            pendingStages.remove(owner);
             if (pendingStarts.contains(owner)) cancelledStarts.add(owner);
             return;
         }
         if (service.owners.isEmpty()) {
+            if (service.desktopBubble != null) service.desktopBubble.hide();
             service.releaseWakeLock();
             service.stopForeground(true);
             service.stopSelf();
             Log.i("AiHome:gen", "fgs_stopped");
         } else {
-            Intent previous = null;
-            for (Intent running : service.owners.values()) previous = running;
-            if (previous != null) service.showOwner(previous);
+            service.redrawOwner();
         }
     }
 
@@ -75,6 +124,13 @@ public final class GenerationService extends Service {
         super.onCreate();
         active = this;
         SystemNotifier.ensureGenerationChannel(this);
+        desktopBubble = new GenerationDesktopBubble(this);
+        IntentFilter screenFilter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        screenFilter.addAction(Intent.ACTION_USER_PRESENT);
+        try {
+            ContextCompat.registerReceiver(this, screenEvents, screenFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
+            screenReceiverRegistered = true;
+        } catch (RuntimeException ignored) { /* Stage changes also recheck the lock state. */ }
         // 锁屏后 CPU 可能休眠：partial wake lock 只阻止深度休眠，不点亮屏幕、不改后台网络架构。
         try {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
@@ -97,10 +153,15 @@ public final class GenerationService extends Service {
             return START_NOT_STICKY;
         }
         pendingStarts.remove(owner);
+        String phase = pendingStages.remove(owner);
+        Intent row = new Intent(intent);
+        row.putExtra("phase", GenerationProgress.normalize(phase));
+        boolean cancelled = cancelledStarts.remove(owner);
+        if (cancelled) row.putExtra("liveUpdate", false);
         owners.remove(owner);
-        owners.put(owner, new Intent(intent));
-        showOwner(intent);
-        if (cancelledStarts.remove(owner)) release(owner);
+        owners.put(owner, row);
+        showOwner(row);
+        if (cancelled) release(owner);
         // The WebView owns the actual request. Recreating only this service
         // would show a stale “generating” notification without resuming it.
         return START_NOT_STICKY;
@@ -112,6 +173,7 @@ public final class GenerationService extends Service {
         String assistantId = intent == null ? "" : intent.getStringExtra("assistantId");
         String conversationId = intent == null ? "" : intent.getStringExtra("conversationId");
 
+        String stage = GenerationProgress.label(intent.getStringExtra("phase"));
         int contentFlags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) contentFlags |= PendingIntent.FLAG_IMMUTABLE;
         // 点击整条通知：回到 App 并切到正在生成的会话。
@@ -127,11 +189,21 @@ public final class GenerationService extends Service {
         } catch (Exception ignored) { }
         PendingIntent content = PendingIntent.getActivity(this, FOREGROUND_ID, click, contentFlags);
 
+        Notification publicView = new NotificationCompat.Builder(this, SystemNotifier.GENERATION_CHANNEL_ID)
+            .setSmallIcon(ThemeNotificationIcons.small(this))
+            .setContentTitle("栖间正在回复")
+            .setContentText(stage)
+            .setOngoing(true)
+            .build();
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, SystemNotifier.GENERATION_CHANNEL_ID)
             .setSmallIcon(ThemeNotificationIcons.small(this))
             .setContentTitle(assistant + " 正在回复")
-            .setContentText("切到后台也会继续生成")
+            .setContentText(stage)
             .setContentIntent(content)
+            .setShowWhen(false)
+            .setProgress(0, 0, true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicView)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
@@ -141,6 +213,10 @@ public final class GenerationService extends Service {
         try {
             startForeground(FOREGROUND_ID, builder.build());
             acquireWakeLock();
+            if (desktopBubble != null) {
+                if (!appVisible && intent.getBooleanExtra("liveUpdate", false)) desktopBubble.show(stage, click);
+                else desktopBubble.hide();
+            }
             Log.i("AiHome:gen", "fgs_started count=" + owners.size()
                 + " wakelock=" + (wakeLock != null && wakeLock.isHeld()));
         } catch (RuntimeException error) {
@@ -148,6 +224,7 @@ public final class GenerationService extends Service {
             // Do not crash the app (and its live stream) in that case.
             Log.w("AiHome:gen", "fgs_promotion_rejected " + error.getClass().getSimpleName());
             owners.clear();
+            if (desktopBubble != null) desktopBubble.hide();
             releaseWakeLock();
             stopSelf();
         }
@@ -156,6 +233,8 @@ public final class GenerationService extends Service {
     @Override public void onDestroy() {
         if (active == this) active = null;
         owners.clear();
+        if (desktopBubble != null) desktopBubble.hide();
+        if (screenReceiverRegistered) { try { unregisterReceiver(screenEvents); } catch (RuntimeException ignored) { } }
         releaseWakeLock();
         stopForeground(true);
         super.onDestroy();

@@ -120,6 +120,7 @@ public class MainActivity extends BridgeActivity {
         super.onResume();
         if (webStartupRecovery != null) webStartupRecovery.start();
         PhoneCallService.setAppVisible(true);
+        GenerationService.setAppVisible(true);
         // 从后台回来 / 切主题后重新灌一次，防止页面重建丢失内联变量。
         injectSafeArea();
         applyFontScaleToWebView();
@@ -131,6 +132,7 @@ public class MainActivity extends BridgeActivity {
     public void onStop() {
         if (webStartupRecovery != null) webStartupRecovery.stop();
         PhoneCallService.setAppVisible(false);
+        GenerationService.setAppVisible(false);
         super.onStop();
     }
 

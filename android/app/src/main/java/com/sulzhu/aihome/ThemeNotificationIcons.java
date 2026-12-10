@@ -31,6 +31,14 @@ final class ThemeNotificationIcons {
         }
     }
 
+    static int desktopBubble(Context context) {
+        switch (variant(context)) {
+            case "crayon": return R.mipmap.ic_launcher_crayon;
+            case "radio": return R.mipmap.ic_launcher_radio;
+            default: return R.mipmap.ic_launcher;
+        }
+    }
+
     static Bitmap accentBadge(Context context) {
         int resource;
         switch (variant(context)) {

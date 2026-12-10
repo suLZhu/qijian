@@ -503,6 +503,7 @@ final class SystemBridge {
                 intent.putExtra("assistantId", body.optString("assistantId", ""));
                 intent.putExtra("conversationId", body.optString("conversationId", ""));
                 intent.putExtra("messageId", body.optString("messageId", ""));
+                intent.putExtra("liveUpdate", body.optBoolean("liveUpdate", false));
                 String owner = body.optString("messageId", "");
                 if (owner.isEmpty()) return false;
                 GenerationService.expect(owner);
@@ -512,6 +513,12 @@ final class SystemBridge {
                     android.util.Log.w("AiHome:gen", "fgs_start_rejected " + e.getClass().getSimpleName());
                     return false;
                 }
+                return true;
+            }
+            if ("progress".equals(action)) {
+                String owner = body.optString("messageId", "");
+                String phase = body.optString("phase", "");
+                activity.runOnUiThread(() -> GenerationService.updateProgress(owner, phase));
                 return true;
             }
             if ("stop".equals(action)) {

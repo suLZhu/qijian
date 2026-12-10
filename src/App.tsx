@@ -1625,7 +1625,14 @@ export default function App() {
     const foregroundAccepted=setGenerationForeground({
       action:'start', assistantId:target, assistantName:displayName(target),
       conversationId:sendConversationId, messageId:assistantMessageId,
+      liveUpdate:!document.hidden&&!options.agent&&!options.onAnswer,
     })
+    let nativeGenerationPhase='preparing'
+    const reportNativeGeneration=(phase:'connecting'|'thinking'|'tools'|'output')=>{
+      if(!foregroundAccepted||nativeGenerationPhase===phase)return
+      nativeGenerationPhase=phase
+      setGenerationForeground({action:'progress',messageId:assistantMessageId,phase})
+    }
     if(systemBridgeAvailable()&&!foregroundAccepted)
       genDebug('fgs_request_rejected',{person:target,conversationId:sendConversationId,messageId:assistantMessageId})
     // 用户消息一入列就要求立刻落盘（把防抖哨兵标记为已超期），堵住「发送后 700ms 内刷新丢消息」。
@@ -1986,6 +1993,7 @@ export default function App() {
           upstreamStartedAt=preflightFinishedAt
         }
         setGenerationStages(prev=>({...prev,[sendScope]:'connecting'}))
+        reportNativeGeneration('connecting')
         let response=await chatProxy()
         if(!response.ok){
           const detail=await readHttpErrorDetail(response)
@@ -2043,7 +2051,7 @@ export default function App() {
           if(!usageRounds.includes(roundUsage))usageRounds.push(roundUsage)
           usageTotals=summarizeUsageRounds(usageRounds)
           if(options.agent)reportLocalAgentUsage(options.agent.id,{...usageTotals,rounds:usageRounds.map(item=>({...item})),ledgerRunId:options.agent.id,model:roundUsage.model,at:new Date().toISOString()})
-        }const delta=chunk.choices?.[0]?.delta;const thinkPiece=(delta as any)?.reasoning_content ?? (delta as any)?.reasoning;if(typeof thinkPiece==='string'&&thinkPiece){if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:showLiveReply?'streaming':'buffering'}))}thinking+=reasoningCleanup.push(thinkPiece);queueStreamPaint(answer,thinking)}const piece=delta?.content;if(typeof piece==='string'&&piece){if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:showLiveReply?'streaming':'buffering'}))}const cleanPiece=contentCleanup.push(piece);roundText+=cleanPiece;answer+=cleanPiece;{const _now=Date.now();if(_now-lastStreamLog>2000){lastStreamLog=_now;genDebug('stream_receiving',{person:target,conversationId:sendConversationId,messageId:assistantMessageId,len:answer.length})}queueStreamPaint(answer,thinking)}}for(const call of (delta?.tool_calls||[])){const idx=call.index??0;calls[idx]??={id:'',type:'function',function:{name:'',arguments:''}};if(call.id)calls[idx].id+=call.id;if(call.type)calls[idx].type=call.type;if(call.function?.name)calls[idx].function.name+=call.function.name;if(call.function?.arguments)calls[idx].function.arguments+=call.function.arguments}}catch{}
+        }const delta=chunk.choices?.[0]?.delta;const thinkPiece=(delta as any)?.reasoning_content ?? (delta as any)?.reasoning;if(typeof thinkPiece==='string'&&thinkPiece){if(!delta?.content)reportNativeGeneration('thinking');if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:showLiveReply?'streaming':'buffering'}))}thinking+=reasoningCleanup.push(thinkPiece);queueStreamPaint(answer,thinking)}const piece=delta?.content;if(typeof piece==='string'&&piece){reportNativeGeneration('output');if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:showLiveReply?'streaming':'buffering'}))}const cleanPiece=contentCleanup.push(piece);roundText+=cleanPiece;answer+=cleanPiece;{const _now=Date.now();if(_now-lastStreamLog>2000){lastStreamLog=_now;genDebug('stream_receiving',{person:target,conversationId:sendConversationId,messageId:assistantMessageId,len:answer.length})}queueStreamPaint(answer,thinking)}}for(const call of (delta?.tool_calls||[])){const idx=call.index??0;calls[idx]??={id:'',type:'function',function:{name:'',arguments:''}};if(call.id)calls[idx].id+=call.id;if(call.type)calls[idx].type=call.type;if(call.function?.name)calls[idx].function.name+=call.function.name;if(call.function?.arguments)calls[idx].function.arguments+=call.function.arguments}}catch{}
             }
             if(done)break
           }
@@ -2077,6 +2085,7 @@ export default function App() {
           rejectedImage=true
         }
         setGenerationStages(prev=>({...prev,[sendScope]:'tools'}))
+        reportNativeGeneration('tools')
         requestMessages.push({role:'assistant',content:roundText||null,tool_calls:toolCalls})
         for(const call of toolCalls){
           if(unexpectedImage(call.function.name)){
