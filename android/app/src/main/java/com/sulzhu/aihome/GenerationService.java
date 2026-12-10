@@ -32,12 +32,31 @@ public final class GenerationService extends Service {
     private static boolean appVisible;
     private static final java.util.concurrent.ConcurrentHashMap<String, String> pendingStages = new java.util.concurrent.ConcurrentHashMap<>();
     private GenerationDesktopBubble desktopBubble;
+    private String bubbleOwner;
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean showingCompletion;
+    private final Runnable endCompletion = this::dismissCompletion;
+
+    private void hideBubble() {
+        bubbleOwner = null;
+        if (desktopBubble != null) desktopBubble.hide();
+    }
+
+    private void dismissCompletion() {
+        if (!showingCompletion) return;
+        showingCompletion = false;
+        main.removeCallbacks(endCompletion);
+        hideBubble();
+        if (owners.isEmpty()) stopSelf();
+    }
     private boolean screenReceiverRegistered;
     private final BroadcastReceiver screenEvents = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (desktopBubble == null || intent == null) return;
-            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) desktopBubble.hide();
-            else redrawOwner();
+            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+                hideBubble();
+                dismissCompletion();
+            } else redrawOwner();
         }
     };
     // A short request can finish before the queued service start reaches onStartCommand.
@@ -85,10 +104,10 @@ public final class GenerationService extends Service {
     private void redrawOwner() {
         Intent latest = latestOwner();
         if (latest != null) showOwner(latest);
-        else if (desktopBubble != null) desktopBubble.hide();
+        else if (appVisible) { hideBubble(); dismissCompletion(); }
     }
 
-    static void release(String owner) {
+    static void release(String owner, boolean completed) {
         GenerationService service = active;
         if (owner == null || owner.isEmpty()) return;
         if (service == null || service.owners.remove(owner) == null) {
@@ -97,10 +116,17 @@ public final class GenerationService extends Service {
             return;
         }
         if (service.owners.isEmpty()) {
-            if (service.desktopBubble != null) service.desktopBubble.hide();
+            boolean keepBubble = GenerationProgress.showCompletion(completed, appVisible, owner, service.bubbleOwner)
+                && service.desktopBubble != null && service.desktopBubble.complete();
             service.releaseWakeLock();
             service.stopForeground(true);
-            service.stopSelf();
+            if (keepBubble) {
+                service.showingCompletion = true;
+                service.main.postDelayed(service.endCompletion, GenerationProgress.COMPLETION_MS);
+            } else {
+                service.hideBubble();
+                service.stopSelf();
+            }
             Log.i("AiHome:gen", "fgs_stopped");
         } else {
             service.redrawOwner();
@@ -144,7 +170,7 @@ public final class GenerationService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? "" : intent.getAction();
         if (ACTION_STOP.equals(action)) {
-            release(intent == null ? "" : intent.getStringExtra("messageId"));
+            release(intent == null ? "" : intent.getStringExtra("messageId"), false);
             return START_NOT_STICKY;
         }
         String owner = intent == null ? "" : intent.getStringExtra("messageId");
@@ -152,6 +178,9 @@ public final class GenerationService extends Service {
             stopSelf(startId);
             return START_NOT_STICKY;
         }
+        // A new live reply takes precedence over an old completion marker.
+        showingCompletion = false;
+        main.removeCallbacks(endCompletion);
         pendingStarts.remove(owner);
         String phase = pendingStages.remove(owner);
         Intent row = new Intent(intent);
@@ -161,7 +190,7 @@ public final class GenerationService extends Service {
         owners.remove(owner);
         owners.put(owner, row);
         showOwner(row);
-        if (cancelled) release(owner);
+        if (cancelled) release(owner, false);
         // The WebView owns the actual request. Recreating only this service
         // would show a stale “generating” notification without resuming it.
         return START_NOT_STICKY;
@@ -214,8 +243,9 @@ public final class GenerationService extends Service {
             startForeground(FOREGROUND_ID, builder.build());
             acquireWakeLock();
             if (desktopBubble != null) {
-                if (!appVisible && intent.getBooleanExtra("liveUpdate", false)) desktopBubble.show(stage, click);
-                else desktopBubble.hide();
+                if (!appVisible && intent.getBooleanExtra("liveUpdate", false) && desktopBubble.show(stage, click)) {
+                    bubbleOwner = intent.getStringExtra("messageId");
+                } else hideBubble();
             }
             Log.i("AiHome:gen", "fgs_started count=" + owners.size()
                 + " wakelock=" + (wakeLock != null && wakeLock.isHeld()));
@@ -224,7 +254,7 @@ public final class GenerationService extends Service {
             // Do not crash the app (and its live stream) in that case.
             Log.w("AiHome:gen", "fgs_promotion_rejected " + error.getClass().getSimpleName());
             owners.clear();
-            if (desktopBubble != null) desktopBubble.hide();
+            hideBubble();
             releaseWakeLock();
             stopSelf();
         }
@@ -233,7 +263,8 @@ public final class GenerationService extends Service {
     @Override public void onDestroy() {
         if (active == this) active = null;
         owners.clear();
-        if (desktopBubble != null) desktopBubble.hide();
+        main.removeCallbacks(endCompletion);
+        hideBubble();
         if (screenReceiverRegistered) { try { unregisterReceiver(screenEvents); } catch (RuntimeException ignored) { } }
         releaseWakeLock();
         stopForeground(true);

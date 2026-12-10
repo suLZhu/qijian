@@ -13,6 +13,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -24,6 +25,7 @@ final class GenerationDesktopBubble {
     private LinearLayout bubble;
     private TextView label;
     private ImageView icon;
+    private View completedBadge;
     private Intent target;
     private int x = -1, y = -1;
 
@@ -40,16 +42,29 @@ final class GenerationDesktopBubble {
         return (lock == null || !lock.isKeyguardLocked()) && (power == null || power.isInteractive());
     }
 
-    void show(String stage, Intent openConversation) {
+    boolean show(String stage, Intent openConversation) {
         try {
-            if (!canShow()) { hide(); return; }
+            if (!canShow()) { hide(); return false; }
             target = openConversation;
             if (bubble == null) attach();
-            if (bubble == null) return;
+            if (bubble == null) return false;
+            completedBadge.setVisibility(View.INVISIBLE);
+            label.setVisibility(View.VISIBLE);
             label.setText(stage);
             icon.setImageResource(ThemeNotificationIcons.desktopBubble(context));
             bubble.setContentDescription("栖间" + stage + "，点击回到聊天");
-        } catch (RuntimeException permissionRevokedOrWindowUnavailable) { hide(); }
+            return true;
+        } catch (RuntimeException permissionRevokedOrWindowUnavailable) { hide(); return false; }
+    }
+
+    boolean complete() {
+        try {
+            if (bubble == null || !canShow()) { hide(); return false; }
+            label.setVisibility(View.INVISIBLE);
+            completedBadge.setVisibility(View.VISIBLE);
+            bubble.setContentDescription("栖间回复完成，点击回到聊天");
+            return true;
+        } catch (RuntimeException permissionRevokedOrWindowUnavailable) { hide(); return false; }
     }
 
     private void attach() {
@@ -59,7 +74,27 @@ final class GenerationDesktopBubble {
         card.setPadding(dp(4),dp(4),dp(4),dp(4));
         ImageView mark = new ImageView(context);
         mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        card.addView(mark,new LinearLayout.LayoutParams(dp(40),dp(40)));
+        FrameLayout art = new FrameLayout(context);
+        card.addView(art, new LinearLayout.LayoutParams(-1, dp(40)));
+        art.addView(mark, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER));
+        View check = new View(context) {
+            final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(android.graphics.Canvas canvas) {
+                float center = getWidth() / 2f;
+                paint.setStyle(android.graphics.Paint.Style.FILL);
+                paint.setColor(0xffffffff);
+                canvas.drawCircle(center, center, center, paint);
+                paint.setColor(0xff397663);
+                canvas.drawCircle(center, center, center - dp(1.5f), paint);
+                paint.setColor(0xffffffff);
+                paint.setStrokeWidth(dp(1.5f));
+                paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                canvas.drawLine(center - dp(4), center, center - dp(1), center + dp(3), paint);
+                canvas.drawLine(center - dp(1), center + dp(3), center + dp(4), center - dp(3), paint);
+            }
+        };
+        check.setVisibility(View.INVISIBLE);
+        art.addView(check, new FrameLayout.LayoutParams(dp(19), dp(19), Gravity.TOP | Gravity.END));
         TextView status = new TextView(context);
         status.setGravity(Gravity.CENTER);
         status.setTextSize(10);
@@ -117,13 +152,14 @@ final class GenerationDesktopBubble {
         bubble=card;
         label=status;
         icon=mark;
+        completedBadge=check;
     }
 
     private static int bounded(int value, int min, int max) { return Math.max(min, Math.min(Math.max(min,max),value)); }
 
     void hide() {
         LinearLayout card=bubble;
-        bubble=null;label=null;icon=null;target=null;
+        bubble=null;label=null;icon=null;completedBadge=null;target=null;
         if (windows!=null&&card!=null) { try { windows.removeViewImmediate(card); } catch (RuntimeException ignored) { } }
     }
 }

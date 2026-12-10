@@ -84,9 +84,26 @@ try{
  await until(()=>stored()[primary]?.[0]?.messages?.some(row=>row.content==='不用解锁，这一条也收完了。'),'漏了唤醒回调后，后台没有继续取响应并落盘')
  check(document.hidden&&requests===2&&stored()[peer][0].messages.length===0,'后台补取重发或串了会话')
  await until(()=>fgs.filter(item=>item.action==='stop').length===2,'第二次前台服务未释放')
+ const secondOwner=fgs.filter(item=>item.action==='start').at(-1).messageId
+ check(fgs.some(item=>item.action==='stop'&&item.messageId===secondOwner&&item.completed===true),'实际回复没有发出完成标记')
  const stoppedDrains=drains;await wait(1100)
  check(drains===stoppedDrains,'没有活跃请求时仍在轮询')
  hidden=false;window.__aihomeSystemResume()
+ async function verifyNoCompletion(prompt,events) {
+   const before=requests
+   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,prompt)
+   field.dispatchEvent(new Event('input',{bubbles:true}))
+   ;(await until(()=>q('.qj-send:not(:disabled)'),'无法发送测试消息')).click()
+   await until(()=>requests===before+1,'未开始降级测试')
+   const id=fgs.filter(item=>item.action==='start').at(-1).messageId
+   hidden=true;document.dispatchEvent(new Event('visibilitychange'))
+   mailbox.set(requestId,events)
+   const stop=await until(()=>fgs.find(item=>item.action==='stop'&&item.messageId===id),'未释放失败或空回复的前台服务')
+   check(stop.completed===false,'失败或空回复错误地标记完成')
+   hidden=false;window.__aihomeSystemResume()
+ }
+ await verifyNoCompletion('空回复不亮勾',[{type:'start',status:200},{type:'chunk',bytes:bytes('data: [DONE]\n\n')}])
+ await verifyNoCompletion('断线不亮勾',[{type:'error',message:'测试断线'}])
  q('#result').textContent='PASS';root.unmount()
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>

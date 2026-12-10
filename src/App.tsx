@@ -1628,6 +1628,7 @@ export default function App() {
       liveUpdate:!document.hidden&&!options.agent&&!options.onAnswer,
     })
     let nativeGenerationPhase='preparing'
+    let replyDelivered=false
     const reportNativeGeneration=(phase:'connecting'|'thinking'|'tools'|'output')=>{
       if(!foregroundAccepted||nativeGenerationPhase===phase)return
       nativeGenerationPhase=phase
@@ -2403,6 +2404,7 @@ export default function App() {
         try{localStorage.setItem(albumCursor,String(Math.max(recentAlbum.through,Number(localStorage.getItem(albumCursor))||0)))}catch{/* The reply already succeeded. */}
       }
       if(answer)options.onAnswer?.(answer)
+      replyDelivered=Boolean(answer.trim()||voiceSent||widgetSent||imageSent)
       genOutcome='ok'
       return 'ok'
     } catch(err) {
@@ -2415,6 +2417,7 @@ export default function App() {
       if(voiceSent||imageSent){
         updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:''}:m),sendConversationId)
         if(!options.agent)notifyAfterWrite({kind:'message',person:target,messageId:assistantMessageId,conversationId:sendConversationId,text:voiceSent?'语音消息':'生成了一张图片',at:Date.now()})
+        replyDelivered=true
         genOutcome='ok'
         return 'ok'
       }
@@ -2453,7 +2456,7 @@ export default function App() {
       options.externalSignal?.removeEventListener('abort',abortExternal)
       options.agent?.signal.removeEventListener('abort', abortAgent)
       if (!options.agent) finishGeneration(localStorage, assistantMessageId)
-      setGenerationForeground({action:'stop', messageId:assistantMessageId})
+      if(foregroundAccepted)setGenerationForeground({action:'stop', messageId:assistantMessageId, completed:replyDelivered&&!abortController.signal.aborted})
       // 生成成功 → 自动补发同会话的 pending，开启下一轮；报错/中断不自动发（保留给用户）。
       if (genOutcome === 'ok') window.setTimeout(()=>void autoSendPending(target, sendConversationId),0)
       else if(pendingSendsRef.current[sendScope]) commitPending(markNeedsReview(pendingSendsRef.current,target,sendConversationId))
