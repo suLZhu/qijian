@@ -58,3 +58,17 @@
   border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
 }
 .world-injection-fields{margin:0;padding:0;min-inline-size:0;border:0;display:grid;gap:var(--space-2)}
+
+.worldbook-group{min-inline-size:0;border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
+.worldbook-group-head{display:flex;align-items:center;gap:var(--space-2);min-block-size:var(--ui-control-height)}
+.worldbook-group-head>button{
+  display:flex;align-items:center;gap:var(--space-2);flex:1;min-inline-size:0;min-block-size:var(--ui-control-height);
+  padding:0;background:var(--transparent);border:0;color:var(--text-primary);font:inherit;text-align:start;
+}
+.worldbook-group-head>button>b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.worldbook-group-head>button>small{margin-inline-start:auto;white-space:nowrap;color:var(--text-secondary);font-size:var(--type-meta)}
+.worldbook-group-head>button[aria-expanded=true] svg,.worldbook-group-head>button[aria-expanded=true] .qj-icon{transform:rotate(90deg)}
+.worldbook-group>article{margin-inline-start:var(--space-3)}
+.worldbook-group>article:last-child{border-block-end:0}
+.world-group-field>label,.world-import-sections{display:grid;gap:var(--space-1)}
+.world-import-sections>label{display:flex;align-items:center;gap:var(--space-1)}

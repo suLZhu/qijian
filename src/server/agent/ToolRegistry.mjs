@@ -1,3 +1,4 @@
+import {isWorldGroupMuted} from '../../worldbookGroups.mjs'
 // Tool registry: built-in tools (memory / worldbook / ledger) plus every
 // enabled MCP connection bound to the calling assistant.
 //
@@ -98,7 +99,7 @@ const BUILTINS = [
       let entries = []
       try { entries = JSON.parse(row?.payload || '{}').worldEntries || [] } catch { entries = [] }
       const hits = entries
-        .filter(e => e && e.enabled !== false && Array.isArray(e.boundCharacters) && e.boundCharacters.includes(person))
+        .filter(e => e && e.enabled !== false && !isWorldGroupMuted(e) && Array.isArray(e.boundCharacters) && e.boundCharacters.includes(person))
         .filter(e => [e.title, e.content, e.keywords].some(v => String(v || '').toLowerCase().includes(query)))
         .slice(0, 5)
         .map(e => ({ id: e.id, title: e.title, content: String(e.content || '').slice(0, 800) }))

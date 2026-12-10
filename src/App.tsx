@@ -64,6 +64,7 @@ import { LEGACY_ASSISTANTS, DEFAULT_DISPLAY_NAMES, migrateLocalStorage, toAssist
 import { assistantStateIds, assistantStateMap } from './assistantState.mjs'
 import { CharacterSettings, blankCard, type CharacterCard } from './CharacterSettings'
 import type { WorldEntry } from './WorldbookEditor'
+import { isWorldGroupMuted } from './worldbookGroups.mjs'
 import { worldEntryMatches } from './worldbookMatch.mjs'
 import { collectWorldbookStickerSources } from './chatStickerDisplay.mjs'
 const WorldbookEditor = lazy(() => import('./WorldbookEditor').then(module => ({ default: module.WorldbookEditor })))
@@ -2295,7 +2296,7 @@ export default function App() {
               const owned=worldEntries.filter(e=>e.boundCharacters?.includes(target))
               if(call.function.name==='worldbook_search_entries'){
                 const q=String(args.query||'').trim().toLowerCase()
-                const found=owned.filter(e=>(e.title+' '+e.keywords+' '+e.content).toLowerCase().includes(q)).slice(0,20).map(e=>({id:e.id,title:e.title,keywords:e.keywords,content:e.content.slice(0,1200),enabled:e.enabled,always:e.always}))
+                const found=owned.filter(e=>!isWorldGroupMuted(e)&&(e.title+' '+e.keywords+' '+e.content).toLowerCase().includes(q)).slice(0,20).map(e=>({id:e.id,title:e.title,keywords:e.keywords,content:e.content.slice(0,1200),enabled:e.enabled,always:e.always}))
                 resultContent=JSON.stringify({person:target,entries:found})
               }else if(call.function.name==='worldbook_create_entry'){
                 if(!String(args.title||'').trim()||!String(args.content||'').trim())throw new Error('新增世界书条目需要标题和内容。')
@@ -4017,7 +4018,7 @@ export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setCh
   return <div className="world-mcp-matrix binding-list">
     {only!=='mcp'&&<section className="wm-col">
       {worldEntries.length===0&&<p className="muted tray-empty">还没有世界书条目。</p>}
-      {grouped(worldEntries,e=>people.filter(id=>isWorldEntryBound(e,id)),e=>row(e.id,e.title||'未命名条目',e.enabled?'':'已停用',mode==='bind'&&person?isWorldEntryBound(e,person):isInPool(pool,'worldIds',e.id,worldAll),v=>{if(mode==='bind'&&person)setWorldEntries(old=>toggleWorldEntryBinding(old,person,e.id,v));else setChatPool?.(old=>togglePool(old,'worldIds',e.id,v,worldAll))},'world'))}
+      {grouped(worldEntries,e=>people.filter(id=>isWorldEntryBound(e,id)),e=>row(e.id,e.title||'未命名条目',isWorldGroupMuted(e)?'分组已停用':e.enabled?'':'已停用',mode==='bind'&&person?isWorldEntryBound(e,person):isInPool(pool,'worldIds',e.id,worldAll),v=>{if(mode==='bind'&&person)setWorldEntries(old=>toggleWorldEntryBinding(old,person,e.id,v));else setChatPool?.(old=>togglePool(old,'worldIds',e.id,v,worldAll))},'world'))}
     </section>}
     {only!=='world'&&<section className="wm-col">
       {(mcp.error||mcpBindingError)&&<p className="mcp-error">{mcp.error||mcpBindingError}</p>}

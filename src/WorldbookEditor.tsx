@@ -6,7 +6,8 @@ import { ASSISTANT_IDS, toAssistantId } from './assistantIdentity'
 import { SoftSelect } from './SoftSelect'
 import { confirmDialog, alertDialog } from './uiDialog'
 import { extractDocumentText, MAX_DOCUMENT_BYTES, MAX_DOCUMENT_TEXT_CHARS } from './documentText'
-import { IconArrowDown, IconArrowUp, IconClose, IconPlus, IconSearch } from './icons'
+import { documentWorldbookSections, isWorldGroupMuted, setWorldGroupEnabled, worldGroupFields, worldGroupName } from './worldbookGroups.mjs'
+import { IconArrowDown, IconArrowUp, IconChevronRight, IconClose, IconPlus, IconSearch } from './icons'
 
 // 数字输入：允许先把内容删空再输入新数字（输入框里保留空字符串，失焦才落回 0）。
 function NumberField({value,onChange,min,max}:{value:number;onChange:(n:number)=>void;min?:number;max?:number}){
@@ -23,6 +24,7 @@ function InjectionField({name,children}:{name:string;children:ReactNode}){
 }
 export type Person = string
 export type WorldEntry = {
+  groupName?: string; groupMuted?: boolean
   id: string; title: string; keywords: string; content: string; enabled: boolean; always: boolean
   boundCharacters: Person[]; useRegex: boolean; caseSensitive: boolean; scanDepth: number
   sticky: number; cooldown: number; delay: number; target: 'system'|'user'|'assistant'; position: 'top'|'tail'|'depth'; depth: number; priority: number
@@ -43,6 +45,13 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  const importRequest=useRef<AbortController|null>(null)
  const [importing,setImporting]=useState(false)
  const [documentDraft,setDocumentDraft]=useState(false)
+ const [documentSections,setDocumentSections]=useState<Array<{title:string;content:string;skipped?:boolean}>>([])
+ const [sectionIndex,setSectionIndex]=useState(0)
+ const [group,setGroup]=useState('')
+ const [newGroup,setNewGroup]=useState('')
+ const [openGroups,setOpenGroups]=useState<Set<string>>(()=>new Set())
+ const groupNames=[...new Set(entries.map(e=>worldGroupName(e.groupName)).filter(Boolean))]
+ const groupOptions=[{value:'',label:'不分组'},...groupNames.map(name=>({value:'group:'+name,label:name})),{value:'new',label:'新建分组…'}]
  useLayoutEffect(()=>()=>{
    importRequest.current?.abort()
    importRequest.current=null
@@ -59,12 +68,46 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  useLayoutEffect(()=>searchOpen&&!showForm?pushBackHandler(()=>{closeSearch();return true}):undefined,[searchOpen,showForm])
  const openNew=()=>{clear();setBoundCharacters([currentPerson]);setShowForm(true)}
  const closeForm=()=>{clear()}
- const clear=()=>{setDocumentDraft(false);setShowForm(false);setEditing(null);setTitle('');setKeywords('');setContent('');setTriggerMode(null);setEnabled(true);setBoundCharacters([fallbackPerson]);setUseRegex(false);setCaseSensitive(false);setTarget('system');setPosition('tail');setDepth(4);setPriority(0)}
+ const clear=()=>{setDocumentDraft(false);setDocumentSections([]);setSectionIndex(0);setGroup('');setNewGroup('');setShowForm(false);setEditing(null);setTitle('');setKeywords('');setContent('');setTriggerMode(null);setEnabled(true);setBoundCharacters([fallbackPerson]);setUseRegex(false);setCaseSensitive(false);setTarget('system');setPosition('tail');setDepth(4);setPriority(0)}
  useEffect(()=>showForm?pushBackHandler(()=>{clear();return true}):undefined,[showForm])
  const hasKeywords=keywords.split(/[,，、\n]/).some(word=>word.trim())
- const canSave=Boolean(title.trim()&&content.trim()&&(triggerMode==='always'||(triggerMode==='keywords'&&hasKeywords)))
- const save=()=>{if(!canSave)return;const entryId=editing||crypto.randomUUID();const previous=editing?entries.find(e=>e.id===editing):undefined;const entry:WorldEntry={...(previous?normalize(previous,fallbackPerson,people):defaults(entryId)),id:entryId,title:title.trim(),keywords:keywords.trim(),content:content.trim(),always:triggerMode==='always',enabled,boundCharacters,useRegex,caseSensitive,target,position,depth,priority};onChange(editing?entries.map(e=>e.id===editing?entry:e):[entry,...entries]);clear()}
- const edit=(e:WorldEntry)=>{setShowForm(true);const x=normalize(e,fallbackPerson,people);setEditing(e.id);setTitle(x.title);setKeywords(x.keywords);setContent(x.content);setTriggerMode(x.always?'always':'keywords');setEnabled(x.enabled);setBoundCharacters(x.boundCharacters);setUseRegex(x.useRegex);setCaseSensitive(x.caseSensitive);setTarget(x.target);setPosition(x.position);setDepth(x.depth);setPriority(x.priority)}
+ const savedGroup=group==='new'?worldGroupName(newGroup):group.slice(6)
+ const draftSections=documentSections.map((draft,i)=>i===sectionIndex?{...draft,title,content}:draft)
+ const selectedSections=draftSections.filter(draft=>!draft.skipped)
+ const canSave=Boolean((documentSections.length
+   ?selectedSections.length&&selectedSections.every(section=>section.title.trim()&&section.content.trim())
+   :title.trim()&&content.trim())&&
+   (group!=='new'||savedGroup)&&(triggerMode==='always'||(triggerMode==='keywords'&&hasKeywords)))
+ const save=()=>{
+   if(!canSave)return
+   const current=entriesRef.current
+   const previous=editing?current.find(e=>e.id===editing):undefined
+   if(editing&&!previous)return
+   const makeEntry=(source:{title:string;content:string}):WorldEntry=>{
+     const id=previous?.id||crypto.randomUUID()
+     return {...(previous?normalize(previous,fallbackPerson,people):defaults(id)),...worldGroupFields(current,savedGroup),id,
+       title:source.title.trim(),keywords:keywords.trim(),content:source.content.trim(),always:triggerMode==='always',
+       enabled,boundCharacters,useRegex,caseSensitive,target,position,depth,priority}
+   }
+   const saved=(documentSections.length?selectedSections:[{title,content}]).map(makeEntry)
+   const next=editing?current.map(e=>e.id===editing?saved[0]:e):[...saved,...current]
+   entriesRef.current=next
+   onChange(next)
+   if(savedGroup)setOpenGroups(old=>new Set([...old,savedGroup]))
+   clear()
+ }
+ const edit=(e:WorldEntry)=>{
+   setShowForm(true);const x=normalize(e,fallbackPerson,people);setEditing(e.id)
+   setGroup(worldGroupName(x.groupName)?'group:'+worldGroupName(x.groupName):'')
+   setTitle(x.title);setKeywords(x.keywords);setContent(x.content);setTriggerMode(x.always?'always':'keywords')
+   setEnabled(x.enabled);setBoundCharacters(x.boundCharacters);setUseRegex(x.useRegex);setCaseSensitive(x.caseSensitive)
+   setTarget(x.target);setPosition(x.position);setDepth(x.depth);setPriority(x.priority)
+ }
+ const selectSection=(i:number)=>{
+   const next=draftSections[i]
+   if(!next)return
+   setDocumentSections(draftSections);setSectionIndex(i);setTitle(next.title);setContent(next.content)
+ }
  const importFile=async(event:ChangeEvent<HTMLInputElement>)=>{
    const input=event.currentTarget
    const file=input.files?.[0]
@@ -87,7 +130,14 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
        const names=imported.slice(0,3).map((x:WorldEntry)=>'「'+x.title.replace(/\s+/g,' ').slice(0,35)+'」').join('、')
        if(!await confirmDialog({title:'导入世界书 JSON',message:'将新增 '+imported.length+' 条：'+names+
          (imported.length>3?' 等':'')+'。保留文件里的触发方式、启停和绑定，不覆盖现有条目。',confirmLabel:'确认导入'},request.signal)||request.signal.aborted)return
-       const next=[...imported,...entriesRef.current]
+       const current=entriesRef.current
+       const groups=new Map<string,boolean>()
+       const additions=imported.map((entry:WorldEntry)=>{
+         const name=worldGroupName(entry.groupName)
+         if(name&&!groups.has(name))groups.set(name,Boolean(worldGroupFields(current,name,isWorldGroupMuted(entry)).groupMuted))
+         return {...entry,groupName:name||undefined,groupMuted:groups.get(name)||undefined}
+       })
+       const next=[...additions,...current]
        entriesRef.current=next
        onChange(next)
        setQuery('');setSearchOpen(false)
@@ -98,8 +148,15 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
      if(request.signal.aborted)return
      if(extracted.truncated)throw new Error('正文超过 '+ MAX_DOCUMENT_TEXT_CHARS.toLocaleString()+' 个字符，请拆成多个文件再导入。')
      clear()
-     setTitle(file.name.replace(/\.[^.]+$/,'').trim()||'导入的文档')
-     setContent(extracted.text)
+     const sections=documentWorldbookSections(extracted.text,file.name,/\.(md|markdown|txt)$/i.test(file.name))
+     const [first]=sections
+     setTitle(first.title)
+     setContent(first.content)
+     if(sections.length>1){
+       setDocumentSections(sections)
+       setGroup('new')
+       setNewGroup(worldGroupName(file.name.replace(/\.[^.]+$/,'')))
+     }
      setBoundCharacters([currentPerson])
      setShowForm(true)
      setDocumentDraft(true)
@@ -116,7 +173,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  const exportFile=()=>{const blob=new Blob([JSON.stringify({format:'ai-home-worldbook',version:1,entries},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='worldbook.json';a.click();URL.revokeObjectURL(url)}
  const searchText=query.trim().toLocaleLowerCase()
  const visible=entries.map(raw=>normalize(raw,fallbackPerson,people)).filter(e=>!searchText||
-   (e.title+' '+e.keywords+' '+e.content).toLocaleLowerCase().includes(searchText))
+   (e.title+' '+e.keywords+' '+e.content+' '+worldGroupName(e.groupName)).toLocaleLowerCase().includes(searchText))
  const deleting=useRef(new Set<string>())
  const remove=async(id:string)=>{
    if(deleting.current.has(id))return
@@ -133,30 +190,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
    }finally{deleting.current.delete(id)}
  }
 
- return <div className="tool-panel worldbook-panel">
- <div className="worldbook-list-page" hidden={showForm}>
-   <div className="worldbook-toolbar" role="group" aria-label="世界书操作">
-       <button data-icon-action="" ref={searchToggle} type="button" title={searchOpen?'收起搜索':'搜索世界书'} aria-label={searchOpen?'收起世界书搜索':'搜索世界书'}
-         aria-expanded={searchOpen} aria-controls={searchOpen?searchId:undefined}
-         onClick={()=>searchOpen?closeSearch():setSearchOpen(true)}><IconSearch size={15}/></button>
-       <button data-icon-action="" type="button" className="worldbook-add-btn" title="添加世界书" aria-label="添加世界书" disabled={importing} onClick={openNew}><IconPlus size={15}/></button>
-       <button data-icon-action="" type="button" title="导入文档（TXT、Markdown、Word、PDF、JSON）" aria-label="导入文档" disabled={importing} onClick={()=>fileRef.current?.click()}><IconArrowDown size={15}/></button>
-       <button data-icon-action="" type="button" title="导出世界书" aria-label="导出世界书" onClick={exportFile}><IconArrowUp size={15}/></button>
-       <input ref={fileRef} type="file" accept=".txt,.md,.markdown,.docx,.pdf,.json,text/plain,application/json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden onChange={importFile}/>
-   </div>
-   {importing&&<p className="worldbook-footnote" role="status">正在读取文档…</p>}
-   {searchOpen&&<div className="worldbook-search-row" id={searchId}>
-     <input ref={searchInput} type="search" className="worldbook-search-input" aria-label="搜索世界书条目"
-       placeholder="搜索名称 / 关键词 / 正文…" value={query} onChange={e=>{
-         if(!e.target.value){closeSearch();return}
-         setQuery(e.target.value)
-       }}
-       onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeSearch()}}}/>
-     <button data-icon-action="" type="button" className="worldbook-search-dismiss" aria-label="清空并收起世界书搜索" title="清空并收起" onClick={closeSearch}><IconClose size={15}/></button>
-   </div>}
-   <section className="worldbook-list worldbook-catalog" aria-label="世界书条目">
-     {!visible.length&&<p className="worldbook-empty" role="status">{searchText?'没有匹配的条目。':'还没有条目。'}</p>}
-     {visible.map(e=>{
+ const renderEntry=(e:WorldEntry)=>{
        const targetLabel=({system:'系统提示词',user:'用户消息',assistant:'助手消息'})[e.target]
        const positionLabel=({top:'顶部',tail:'尾部',depth:'深度 '+e.depth})[e.position]
        return <article className="worldbook-entry-card" key={e.id}>
@@ -184,7 +218,48 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
            <button type="button" aria-label={'删除「'+e.title+'」'} onClick={()=>void remove(e.id)}>删除</button>
          </div>
        </article>
+ }
+ return <div className="tool-panel worldbook-panel">
+ <div className="worldbook-list-page" hidden={showForm}>
+   <div className="worldbook-toolbar" role="group" aria-label="世界书操作">
+       <button data-icon-action="" ref={searchToggle} type="button" title={searchOpen?'收起搜索':'搜索世界书'} aria-label={searchOpen?'收起世界书搜索':'搜索世界书'}
+         aria-expanded={searchOpen} aria-controls={searchOpen?searchId:undefined}
+         onClick={()=>searchOpen?closeSearch():setSearchOpen(true)}><IconSearch size={15}/></button>
+       <button data-icon-action="" type="button" className="worldbook-add-btn" title="添加世界书" aria-label="添加世界书" disabled={importing} onClick={openNew}><IconPlus size={15}/></button>
+       <button data-icon-action="" type="button" title="导入文档（TXT、Markdown、Word、PDF、JSON）" aria-label="导入文档" disabled={importing} onClick={()=>fileRef.current?.click()}><IconArrowDown size={15}/></button>
+       <button data-icon-action="" type="button" title="导出世界书" aria-label="导出世界书" onClick={exportFile}><IconArrowUp size={15}/></button>
+       <input ref={fileRef} type="file" accept=".txt,.md,.markdown,.docx,.pdf,.json,text/plain,application/json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden onChange={importFile}/>
+   </div>
+   {importing&&<p className="worldbook-footnote" role="status">正在读取文档…</p>}
+   {searchOpen&&<div className="worldbook-search-row" id={searchId}>
+     <input ref={searchInput} type="search" className="worldbook-search-input" aria-label="搜索世界书条目"
+       placeholder="搜索名称 / 关键词 / 正文…" value={query} onChange={e=>{
+         if(!e.target.value){closeSearch();return}
+         setQuery(e.target.value)
+       }}
+       onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeSearch()}}}/>
+     <button data-icon-action="" type="button" className="worldbook-search-dismiss" aria-label="清空并收起世界书搜索" title="清空并收起" onClick={closeSearch}><IconClose size={15}/></button>
+   </div>}
+   <section className="worldbook-list worldbook-catalog" aria-label="世界书条目">
+     {!visible.length&&<p className="worldbook-empty" role="status">{searchText?'没有匹配的条目。':'还没有条目。'}</p>}
+     {groupNames.filter(name=>visible.some(e=>worldGroupName(e.groupName)===name)).map(name=>{
+       const matches=visible.filter(e=>worldGroupName(e.groupName)===name)
+       const all=entries.filter(e=>worldGroupName(e.groupName)===name)
+       const opened=Boolean(searchText)||openGroups.has(name)
+       const groupOn=!isWorldGroupMuted(all[0])
+       return <section key={name} className="worldbook-group" aria-label={'分组：'+name}>
+         <div className="worldbook-group-head">
+           <button type="button" aria-expanded={opened} onClick={()=>{
+             if(searchText)return
+             setOpenGroups(old=>{const next=new Set(old);if(opened)next.delete(name);else next.add(name);return next})
+           }}><IconChevronRight size={13}/><b>{name}</b><small>{matches.length} 条</small></button>
+           <input type="checkbox" checked={groupOn} aria-label={(groupOn?'停用分组：':'启用分组：')+name}
+             onChange={event=>{const next=setWorldGroupEnabled(entriesRef.current,name,event.target.checked);entriesRef.current=next;onChange(next)}}/>
+         </div>
+         {opened&&matches.map(renderEntry)}
+       </section>
      })}
+     {visible.filter(e=>!worldGroupName(e.groupName)).map(renderEntry)}
    </section>
  </div>
  <div className="worldbook-form-page" hidden={!showForm}>
@@ -195,12 +270,22 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
      <div className="world-editor-grid">
        <div className="world-editor-main">
          {documentDraft&&<small role="status">已提取文字，可先编辑；选好触发方式再保存。{content.length>1800?' 长内容单次注入会截取，建议按主题拆成几条。':''}</small>}
+         {documentSections.length>1&&<div className="world-import-sections">
+           <InjectionField name={'预览小节 · 已选 '+selectedSections.length+' / '+documentSections.length}>
+             <SoftSelect ariaLabel="预览导入小节" value={String(sectionIndex)} onChange={value=>selectSection(Number(value))}
+               options={draftSections.map((item,index)=>({value:String(index),label:(index+1)+' · '+(item.title||'未命名')+(item.skipped?'（跳过）':'')}))}/>
+           </InjectionField>
+           <label><input type="checkbox" checked={!documentSections[sectionIndex].skipped} onChange={event=>{
+             setDocumentSections(draftSections.map((item,index)=>index===sectionIndex?{...item,skipped:!event.target.checked}:item))
+           }}/>导入本小节</label>
+           <small>所选小节将使用同一个分组、助手绑定和触发设置，保存后可单独调整。</small>
+         </div>}
          <label>条目名称<input value={title} onChange={event=>setTitle(event.target.value)} placeholder="条目名称"/></label>
          <div className="world-trigger-choices" role="group" aria-label="触发方式（必填）">
            <label>常驻<input type="checkbox" checked={triggerMode==='always'} onChange={event=>setTriggerMode(event.target.checked?'always':null)}/></label>
            <label>关键词<input type="checkbox" checked={triggerMode==='keywords'} onChange={event=>setTriggerMode(event.target.checked?'keywords':null)}/></label>
          </div>
-         {!triggerMode&&<small className="world-trigger-hint">请选择常驻或关键词。</small>}
+         {!triggerMode&&<small className="world-trigger-hint">常驻：每轮都用。关键词：聊到对应词才用。</small>}
          {triggerMode==='keywords'&&<>
            <label>关键词<div className="world-keyword-row">
              <input value={keywords} onChange={event=>setKeywords(event.target.value)} placeholder="例如：雾潮、灯塔"/>
@@ -215,6 +300,15 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
          </>}
          <ExpandableTextarea fieldLabel="内容" fieldClassName="world-content-label" expandLabel="全屏编辑内容"
            value={content} onChange={event=>setContent(event.target.value)} placeholder="写下世界设定……" rows={6}/>
+         <div className="world-bound-roles world-group-field">
+           <InjectionField name="放哪组"><SoftSelect ariaLabel="条目分组" value={group} onChange={setGroup} options={groupOptions}/></InjectionField>
+           {group==='new'&&<label>新分组名称<input aria-label="新分组名称" maxLength={48} value={newGroup} onChange={event=>setNewGroup(event.target.value)}/></label>}
+         </div>
+         <div className="world-bound-roles"><b>给谁用</b><small>通用条目对全部助手生效；不绑定时在聊天中选择。</small>
+           <SoftSelect ariaLabel="绑定角色" value={people.length>0&&boundCharacters.length===people.length&&people.every(p=>boundCharacters.includes(p))?'all':boundCharacters.length===0?'none':boundCharacters.length===1?boundCharacters[0]:'multi'}
+             onChange={v=>{if(v==='all')setBoundCharacters([...people]);else if(v==='none')setBoundCharacters([]);else if(v!=='multi')setBoundCharacters([v])}}
+             options={[{value:'all',label:'通用（全部助手）'},{value:'none',label:'不绑定（到聊天里再选）'},...(boundCharacters.length>1&&!(people.length>0&&boundCharacters.length===people.length&&people.every(p=>boundCharacters.includes(p)))?[{value:'multi',label:'当前：'+boundCharacters.map(label).join('、')}]:[]),...[...new Set([...people,...boundCharacters])].map(p=>({value:p,label:label(p)}))]}/>
+         </div>
        </div>
        <div className="world-editor-side">
          <label className="world-switch-row"><b>启用条目</b><input type="checkbox" checked={enabled} onChange={event=>setEnabled(event.target.checked)}/></label>
@@ -232,13 +326,8 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
          </div>
        </div>
      </div>
-     <div className="world-bound-roles"><b>绑定角色</b><small>通用条目对全部助手生效；不绑定时在聊天中选择。</small>
-       <SoftSelect ariaLabel="绑定角色" value={people.length>0&&boundCharacters.length===people.length&&people.every(p=>boundCharacters.includes(p))?'all':boundCharacters.length===0?'none':boundCharacters.length===1?boundCharacters[0]:'multi'}
-         onChange={v=>{if(v==='all')setBoundCharacters([...people]);else if(v==='none')setBoundCharacters([]);else if(v!=='multi')setBoundCharacters([v])}}
-         options={[{value:'all',label:'通用（全部助手）'},{value:'none',label:'不绑定（到聊天里再选）'},...(boundCharacters.length>1&&!(people.length>0&&boundCharacters.length===people.length&&people.every(p=>boundCharacters.includes(p)))?[{value:'multi',label:'当前：'+boundCharacters.map(label).join('、')}]:[]),...[...new Set([...people,...boundCharacters])].map(p=>({value:p,label:label(p)}))]}/>
-     </div>
      <div className="world-actions world-save-actions">
-       <button type="button" disabled={!canSave} onClick={save}>保存条目</button>
+       <button type="button" disabled={!canSave} onClick={save}>{documentSections.length>1?'保存 '+selectedSections.length+' 条':'保存条目'}</button>
        {editing&&<button type="button" onClick={clear}>取消</button>}
      </div>
    </section>
