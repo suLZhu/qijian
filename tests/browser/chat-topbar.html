@@ -101,7 +101,10 @@ try{
  const touch={pointerId:2,pointerType:'touch',isPrimary:true,button:0,clientY:rect.top+10,bubbles:true}
  grip.dispatchEvent(new PointerEvent('pointerdown',{...touch,clientX:rect.right-5}))
  grip.dispatchEvent(new PointerEvent('pointerup',{...touch,clientX:rect.right-39}))
- const gear=await until(()=>q('#qj-home-shade [aria-label="设置"]'),'聊天页向内轻拉未展开快捷栏')
+ if(q('#qj-home-shade'))throw Error('聊天拖动纸飞机时意外打开快捷栏')
+ await until(()=>grip.getBoundingClientRect().left<rect.left-10,'聊天纸飞机不能横向独立移动')
+ grip.click()
+ const gear=await until(()=>q('#qj-home-shade [aria-label="设置"]'),'点纸飞机未展开快捷栏')
  gear.click()
  await until(()=>q('[aria-label="设置目录"]')&&!q('#qj-home-shade'),'快捷栏未直达设置')
  q('.qj-topbar button[aria-label="返回"]').click()

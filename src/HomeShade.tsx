@@ -5,6 +5,19 @@ import './HomeShade.css'
 
 export type ShadeDestination = 'phone' | 'circle' | 'settings'
 export type ShadeEdge = 'left' | 'right'
+export type ShadePosition = {x:number;y:number|null}
+const percent=(n:number)=>Math.max(0,Math.min(100,n))
+export function readShadePosition():ShadePosition{
+  try{
+    const saved=JSON.parse(localStorage.getItem('qijian.quick-actions.position')||'null')
+    const valid=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=100
+    if(valid(saved?.x)&&valid(saved?.y))return {x:saved.x,y:saved.y}
+    const edge=localStorage.getItem('qijian.quick-actions.edge')
+    const oldY=localStorage.getItem('qijian.quick-actions.y')
+    return {x:edge==='left'?0:100,y:oldY!==null&&valid(Number(oldY))?Number(oldY):null}
+  }catch{return {x:100,y:null}}
+}
+
 
 /** The flower is decorative. Its parent still provides the accessible action. */
 function ShadeFlower(){
@@ -12,51 +25,46 @@ function ShadeFlower(){
 }
 
 export function HomeShadeTrigger({open,onOpen,edge,onPositionChange}:{
-  open:boolean;onOpen:()=>void;edge:ShadeEdge;onPositionChange:(edge:ShadeEdge,y:number)=>void
+  open:boolean;onOpen:()=>void;edge:ShadeEdge;onPositionChange:(position:ShadePosition)=>void
 }) {
-  const drag=useRef<{id:number;x:number;y:number;left:number;right:number;top:number;height:number;center:number;moved:boolean}|null>(null)
+  const drag=useRef<{id:number;x:number;y:number;centerX:number;centerY:number;width:number;height:number;left:number;top:number;moved:boolean}|null>(null)
   const skipClick=useRef(false)
-  const [offset,setOffset]=useState({x:0,y:0})
+  const [position,setPosition]=useState<{x:number;y:number}|null>(null)
   function down(event:PointerEvent<HTMLButtonElement>){
     if(!event.isPrimary||event.button!==0)return
     const shell=event.currentTarget.closest('.qj-preview')?.getBoundingClientRect()
-    if(!shell)return
+    if(!shell?.width||!shell.height)return
+    const box=event.currentTarget.getBoundingClientRect()
     skipClick.current=false
-    drag.current={id:event.pointerId,x:event.clientX,y:event.clientY,left:shell.left,right:shell.right,top:shell.top,height:shell.height,center:event.currentTarget.getBoundingClientRect().top+event.currentTarget.offsetHeight/2,moved:false}
+    drag.current={id:event.pointerId,x:event.clientX,y:event.clientY,centerX:box.x+box.width/2,centerY:box.y+box.height/2,
+      width:shell.width,height:shell.height,left:shell.left,top:shell.top,moved:false}
     event.currentTarget.setPointerCapture?.(event.pointerId)
+  }
+  function point(from:NonNullable<typeof drag.current>,dx:number,dy:number){
+    return {x:percent(100*(from.centerX+dx-from.left)/from.width),y:percent(100*(from.centerY+dy-from.top)/from.height)}
   }
   function move(event:PointerEvent<HTMLButtonElement>){
     const from=drag.current
     if(!from||from.id!==event.pointerId)return
-    const dx=event.clientX-from.x
-    const dy=event.clientY-from.y
-    if(!from.moved&&Math.max(Math.abs(dx),Math.abs(dy))<7)return
+    const dx=event.clientX-from.x,dy=event.clientY-from.y
+    if(!from.moved&&Math.hypot(dx,dy)<7)return
     from.moved=true
-    const span=Math.max(0,from.right-from.left-event.currentTarget.offsetWidth)
-    setOffset({x:edge==='right'?Math.max(-span,Math.min(0,dx)):Math.min(span,Math.max(0,dx)),y:dy})
+    setPosition(point(from,dx,dy))
   }
-  function cancel(){drag.current=null;setOffset({x:0,y:0})}
+  function cancel(){drag.current=null;setPosition(null)}
   function up(event:PointerEvent<HTMLButtonElement>){
     const from=drag.current
     if(!from||event.pointerId!==from.id)return
     cancel()
     const dx=event.clientX-from.x,dy=event.clientY-from.y
-    // Let tap activate on click, so the same tap cannot hit a newly opened menu item.
-    if(!from.moved&&Math.max(Math.abs(dx),Math.abs(dy))<7)return
+    // A tap opens the menu, a drag only saves the drop point.
+    if(!from.moved&&Math.hypot(dx,dy)<7)return
     skipClick.current=true
-    const horizontal=Math.abs(dx)>Math.abs(dy)&&Math.abs(dx)>=22
-    const nextEdge=horizontal?(event.clientX<(from.right+from.left)/2?'left':'right'):edge
-    if(nextEdge!==edge||Math.abs(dy)>=7){
-      onPositionChange(nextEdge,Math.max(0,Math.min(100,100*(from.center+dy-from.top)/Math.max(1,from.height))))
-      return
-    }
-    if(horizontal&&((edge==='right'&&dx<0)||(edge==='left'&&dx>0))){
-      event.currentTarget.focus({preventScroll:true})
-      onOpen()
-    }
+    onPositionChange(point(from,dx,dy))
   }
   return <button type="button" className="qj-shade-handle qj-shade-trigger" data-edge={edge} aria-label="打开快捷栏"
-    style={{'--qj-rail-drag':offset.x+'px','--qj-rail-drag-y':offset.y+'px'} as CSSProperties}
+    data-dragging={!!position||undefined}
+    style={position?{'--qj-rail-x':position.x+'%','--qj-rail-y':position.y+'%'} as CSSProperties:undefined}
     aria-haspopup="dialog" aria-expanded={open} aria-controls={open?'qj-home-shade':undefined}
     onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onLostPointerCapture={cancel}
     onClick={event=>{

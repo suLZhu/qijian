@@ -46,6 +46,8 @@ test('the bundled crayon pack uses stored ZIP entries for older Android WebView'
   const pack=await packFromZip(zip)
   assert.equal(pack.id,'qijian-crayon-childbook')
   assert.equal(pack.tokens['--home-layout'],'scrapbook')
+  assert.equal(pack.font.family,'Qijian Crayon')
+  assert.match(pack.font.src,/^data:font\/woff;base64,/)
   assert.ok(pack.tokens['--home-record-image'].startsWith('url("data:image/webp;base64,'))
 })
 

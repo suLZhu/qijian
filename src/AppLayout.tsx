@@ -1,7 +1,7 @@
 import {SETTINGS_THEME_PAPER_SLOTS,SETTINGS_THEME_TAB_PAPER_SLOTS} from './themePack.mjs'
 import {CompanionCircle,type CircleReply} from './CompanionCircle'
 import {WindowHome} from './WindowHome'
-import {HomeShade, HomeShadeTrigger, type ShadeEdge} from './HomeShade'
+import {HomeShade, HomeShadeTrigger, readShadePosition, type ShadePosition} from './HomeShade'
 import {Capacitor} from '@capacitor/core'
 import {lastConversationMessageAt,stampKey as windowSessionKey} from './windowStamps.mjs'
 import recordWindow from './assets/window-record.webp'
@@ -198,12 +198,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [shadeOpen,setShadeOpen]=useState(false)
   const [circleOverlayOpen,setCircleOverlayOpen]=useState(false)
   const settingsReturn=useRef<'home'|'chat'>('home')
-  const [shadeEdge,setShadeEdge]=useState<ShadeEdge>(()=>{try{return localStorage.getItem('qijian.quick-actions.edge')==='left'?'left':'right'}catch{return 'right'}})
-  const [shadeY,setShadeY]=useState(()=>{try{const raw=localStorage.getItem('qijian.quick-actions.y');const value=raw===null?null:Number(raw);return value!==null&&Number.isFinite(value)&&value>=0&&value<=100?value:null}catch{return null}})
-  function moveShade(edge:ShadeEdge,y:number){
-    setShadeEdge(edge)
-    setShadeY(y)
-    try{localStorage.setItem('qijian.quick-actions.edge',edge);localStorage.setItem('qijian.quick-actions.y',String(y))}catch{}
+  const [shadePosition,setShadePosition]=useState(readShadePosition)
+  const shadeEdge=shadePosition.x<50?'left':'right'
+  const shadeDocked=shadePosition.x<=5||shadePosition.x>=95
+  function moveShade(position:ShadePosition){
+    setShadePosition(position)
+    try{localStorage.setItem('qijian.quick-actions.position',JSON.stringify(position))}catch{}
   }
   useEffect(()=>{
     if(view!=='home'||props.openChatSignal||props.openSettingsSignal||props.openSubscriptionSignal){
@@ -684,7 +684,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const pageStyle=settingsDetail&&settingsPaper?{...props.appearanceStyle,'--settings-feature-paper':settingsPaper} as CSSProperties:props.appearanceStyle
   const scrapbook=(props.homeLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--home-layout'])==='scrapbook'
   const assistantIconScope=view==='chat'||view==='phone'||view==='phone-call'||view==='phone-mood'||view==='album'||view==='memory-space'||view==='profile'
-  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-quick-edge={scrapbook&&view==='chat'?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={rootIndex>=0||undefined} style={shadeY===null?pageStyle:{...pageStyle,'--qj-rail-position':shadeY+'%'} as CSSProperties}>
+  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-quick-edge={scrapbook&&view==='chat'&&shadeDocked?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={rootIndex>=0||undefined} style={{...pageStyle,'--qj-rail-x':shadePosition.x+'%',...(shadePosition.y===null?{}:{'--qj-rail-y':shadePosition.y+'%'})} as CSSProperties}>
     {view!=='circle-chat'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':view==='settings'&&!settingsDetail?' qj-settings-banner':'')} style={view==='chat'?activeChatStyle:undefined}>
       {view!=='home'&&<button type="button" className="qj-icon" aria-label="返回" onClick={handleBack}><IconBack size={18}/></button>}
       {view==='chat'

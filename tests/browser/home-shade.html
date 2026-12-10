@@ -13,7 +13,9 @@ const test=(ok,hint)=>{if(!ok)throw Error(hint)}
 const click=async selector=>(await until(()=>q(selector))).click()
 try{
  document.documentElement.style.setProperty('--app-safe-top','30px')
- const root=createRoot(q('#app'))
+ let root=createRoot(q('#app'))
+ localStorage.setItem('qijian.quick-actions.edge','left')
+ localStorage.setItem('qijian.quick-actions.y','30')
  const opts={appearanceStyle:{'--home-page-ground':'#d6e1d8','--home-ink':'#334843'}}
  root.render(React.createElement(Layout,opts))
  const trigger=await until(()=>q('.qj-shade-trigger'))
@@ -21,22 +23,25 @@ try{
  const pane=await until(()=>q('.qj-window-scene'))
  test(trigger.getBoundingClientRect().top>=30,'快捷栏触发区未避开系统状态栏')
  test(!q('.qj-home-topbar time, .qj-home-topbar h1')&&document.querySelectorAll('.qj-nav-dot').length===2,'主页残留日期标题或设置分页')
- const drag=(button,x,dx,dy=0)=>{
-   const common={pointerId:2,pointerType:'touch',isPrimary:true,button:0,clientY:130,bubbles:true}
+ const center=box=>({x:box.left+box.width/2,y:box.top+box.height/2})
+ const drag=(button,x,y)=>{
+   const at=center(button.getBoundingClientRect())
+   const common={pointerId:2,pointerType:'touch',isPrimary:true,button:0,bubbles:true}
    button.setPointerCapture=()=>{}
-   button.dispatchEvent(new PointerEvent('pointerdown',{...common,clientX:x}))
-   button.dispatchEvent(new PointerEvent('pointermove',{...common,clientX:x+dx,clientY:130+dy}))
-   button.dispatchEvent(new PointerEvent('pointerup',{...common,clientX:x+dx,clientY:130+dy}))
+   button.dispatchEvent(new PointerEvent('pointerdown',{...common,clientX:at.x,clientY:at.y}))
+   button.dispatchEvent(new PointerEvent('pointermove',{...common,clientX:x,clientY:y}))
+   button.dispatchEvent(new PointerEvent('pointerup',{...common,clientX:x,clientY:y}))
+   button.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}))
  }
  const bound=q('.qj-preview').getBoundingClientRect()
- drag(trigger,bound.right-5,10-bound.width)
- await until(()=>trigger.dataset.edge==='left')
- test(localStorage.getItem('qijian.quick-actions.edge')==='left'&&!q('#qj-home-shade'),'长拖未换边但打开了菜单')
- const yBefore=trigger.getBoundingClientRect().top
- drag(trigger,bound.left+5,1,80)
- await until(()=>trigger.getBoundingClientRect().top>yBefore+60)
- test(Number(localStorage.getItem('qijian.quick-actions.y'))>0&&!q('#qj-home-shade'),'上下拖动未保存位置或误打开了快捷栏')
- drag(trigger,bound.left+5,27)
+ test(trigger.dataset.edge==='left'&&Math.abs(center(trigger.getBoundingClientRect()).y-(bound.top+bound.height*.3))<1,'旧版侧边坐标未兼容')
+ const target={x:bound.left+bound.width*.34,y:bound.top+bound.height*.45}
+ const atTarget=()=>{const p=center(trigger.getBoundingClientRect());return Math.abs(p.x-target.x)<1&&Math.abs(p.y-target.y)<1}
+ drag(trigger,target.x,target.y)
+ await until(atTarget)
+ const saved=JSON.parse(localStorage.getItem('qijian.quick-actions.position'))
+ test(Math.abs(saved.x-34)<1&&Math.abs(saved.y-45)<1&&!q('#qj-home-shade'),'斜向放置没有保存，或松手误打开菜单')
+ await click('.qj-shade-trigger')
  const sheet=await until(()=>q('.qj-home-shade'))
  await wait(260)
  const actions=sheet.querySelector('.qj-shade-actions')
@@ -47,7 +52,7 @@ try{
  const closer=sheet.querySelector('.qj-shade-close').getBoundingClientRect()
  test(Math.abs(centerY(closer)-middle)<1&&Math.abs(centerY(trigger.getBoundingClientRect())-middle)<1,'浮雕花没有对齐星星，或展开时上下跳动')
  test(ar.width<72&&ar.height>ar.width&&controls.every((r,i)=>r.height>=40&&(!i||r.top>=controls[i-1].bottom)),'快捷入口不是一列或热区过小')
- test(getComputedStyle(actions).backdropFilter.includes('blur')&&sheet.dataset.edge==='left','磨砂未生效或面板没有跟随把手')
+ test(getComputedStyle(actions).backdropFilter.includes('blur')&&sheet.dataset.edge==='left'&&ar.left>=closer.right,'磨砂未生效或面板没有跟随自由坐标')
  test(!sheet.querySelector('.qj-shade-brand,.qj-wordmark'),'无字版仍然保留字标')
  test([...sheet.querySelectorAll('.qj-shade-actions button')].map(b=>b.getAttribute('aria-label')).join(',')==='小手机,第二屏,设置','快捷图标不全')
  test(!sheet.textContent.trim()&&q('.qj-window-scene')===pane,'出现图标说明文字或重新挂载主页')
@@ -71,6 +76,20 @@ try{
    test(handleBack(),'快捷页不能返回主页')
    await until(()=>q('.qj-shade-trigger'))
  }
+ const current=q('.qj-shade-trigger')
+ drag(current,bound.right-2,bound.bottom-2)
+ await click('.qj-shade-trigger')
+ const nearEdge=await until(()=>q('.qj-shade-actions'))
+ const edgeRect=nearEdge.getBoundingClientRect()
+ test(edgeRect.right<=bound.right+1&&edgeRect.bottom<=bound.bottom+1,'靠近底边时菜单越界')
+ test(handleBack(),'菜单不能返回')
+ await until(()=>!q('.qj-home-shade'))
+ drag(current,target.x,target.y)
+ await until(()=>Math.abs(center(current.getBoundingClientRect()).x-target.x)<1)
+ root.unmount();root=createRoot(q('#app'));root.render(React.createElement(Layout,opts))
+ const restored=await until(()=>q('.qj-shade-trigger'))
+ const placed=center(restored.getBoundingClientRect())
+ test(Math.abs(placed.x-target.x)<1&&Math.abs(placed.y-target.y)<1,'重新挂载没有恢复自由位置')
  q('#result').textContent='PASS'
  root.unmount()
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
