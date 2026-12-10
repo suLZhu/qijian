@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {autonomousLockContext,createAutonomousLockRuntime,parseAutonomousDecision,parseChatAppLockRequest,requestsAutonomousUnlock} from '../src/autonomousAppLock.mjs'
+import {autonomousLockContext,createAutonomousLockRuntime,parseAutonomousDecision,canMountChatAppLock,normalizeChatAppLockArgs,requestsAutonomousUnlock} from '../src/autonomousAppLock.mjs'
 
 const now=1765152000000
 const before=now-121*60000
@@ -73,10 +73,15 @@ test('repolls state and user activity after inference, never locks a different s
   }
 })
 
-test('chat trial lock only accepts a direct app and one exact permitted duration',()=>{
-  assert.deepEqual(parseChatAppLockRequest('帮我锁抖音 10 分钟'),{app:'抖音',minutes:10})
-  assert.deepEqual(parseChatAppLockRequest('请锁定「示例应用」二十分钟吧。'),{app:'示例应用',minutes:20})
-  for(const text of ['别锁抖音10分钟','上次锁抖音20分钟','锁抖音10分钟？','锁抖音110分钟','锁抖音60分钟','帮我锁抖音','锁手机10分钟','先锁全部10分钟','锁抖音10分钟，然后续锁一次']){
-    assert.equal(parseChatAppLockRequest(text),null,text)
+test('chat app lock is mounted by device consent and assistant ownership, not text',()=>{
+  const state={...good,usageAccess:true}
+  assert.equal(canMountChatAppLock(state,'a'),true)
+  assert.equal(canMountChatAppLock(state,'another'),false)
+  for(const patch of [{enabled:false},{packages:[]},{hasPin:false},{accessibility:false},{usageAccess:false}]){
+    assert.equal(canMountChatAppLock({...state,...patch},'a'),false)
+  }
+  assert.deepEqual(normalizeChatAppLockArgs({app:' 抖音 ',minutes:10}),{app:'抖音',minutes:10})
+  for(const args of [{app:'',minutes:10},{app:'抖音',minutes:60},{app:'抖音',minutes:'10'},{app:'抖音',minutes:10,assistantId:'other'}]){
+    assert.equal(normalizeChatAppLockArgs(args),null)
   }
 })

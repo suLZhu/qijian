@@ -119,7 +119,7 @@ export function AutonomyAppLockSettings({ assistantId }: { assistantId: string }
     {!available ? <p>仅在 Android 版栖间可用。</p> : <>
       <p>默认关闭。你超过 2 小时没给当前助手发消息，且正在使用所选应用时，它可锁定当前应用 10、20 或 30 分钟，最多 30 分钟。到点自动解锁，也可在手机上输入 PIN，或请触发锁定的助手提前解锁。</p>
       <p>仅向当前助手所用的模型发送所选前台应用名称、使用时长与未聊天时长，不发送屏幕内容或 PIN。不选的应用不参与判断。使用时长不等于电量消耗。</p>
-      <p>试锁时可在私聊说「帮我锁抖音 10 分钟」，把抖音换成你已勾选的应用。到点自动解锁，也可请同一个助手提前解锁。</p>
+      <p>开启后，授权助手在私聊中也能自主暂停你勾选的应用，无需固定指令。到点自动解锁，也可请同一个助手提前解除。</p>
       {!status ? <p role="status">暂未读取到 Android 应用锁状态。切回此页后会重试。</p> : taken ? <p role="status">另一位助手已开启此规则。请切回对方停用后，再为当前助手开启。</p> : <>
         <div className="autonomy-app-lock__requirements">
           <span>{status.hasPin ? '已设置 PIN' : '请先在「设置 → 安卓权限 → 应用锁」设置 PIN'}</span>

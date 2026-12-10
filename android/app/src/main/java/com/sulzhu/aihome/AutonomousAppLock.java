@@ -164,7 +164,7 @@ final class AutonomousAppLock {
         return storeLock(c, pkg, minutes);
     }
 
-    /** An explicit chat command schedules one temporary lock for the next launch.
+    /** An authorized chat tool schedules one temporary lock for the next launch.
      * The background path still requires the active foreground observation. */
     static synchronized boolean applyFromChat(Context c, String owner, String app, int minutes) {
         if ((minutes != 10 && minutes != 20 && minutes != 30) || owner.isEmpty() || !assistant(c).equals(owner)

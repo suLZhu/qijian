@@ -78,15 +78,15 @@ try{
    const last=body.messages.at(-1)
    if(last.role==='tool'){toolResult=JSON.parse(last.content);return sse({content:'已解开。'})}
    const lock=body.tools?.find(item=>item.function.name==='autonomous_app_lock')
-   if(last.content==='帮我锁待锁定示例 10 分钟'){
-     check(lock&&Object.keys(lock.function.parameters.properties).length===0,'试锁工具未挂载或接受模型指定目标')
-     return sse({tool_calls:[{index:0,id:'autolock-trial',type:'function',function:{name:'autonomous_app_lock',arguments:'{}'}}]})
+   if(last.content==='今天想专心点，就先少刷会儿吧。'){
+     check(lock&&lock.function.parameters.properties.minutes.enum.join() === '10,20,30','自然聊天未挂载限时锁定工具')
+     return sse({tool_calls:[{index:0,id:'autolock-trial',type:'function',function:{name:'autonomous_app_lock',arguments:JSON.stringify({app:'待锁定示例',minutes:10})}}]})
    }
    if(last.content==='别锁待锁定示例 10 分钟'){
-     check(!lock,'否定语句挂载了锁定工具')
+     check(lock,'已授权时工具挂载仍依赖话术')
      return sse({content:'不会锁。'})
    }
-   check(!lock,'解锁请求不应提供试锁工具')
+   check(lock,'授权助手的工具未稳定挂载')
    check(body.tools?.some(item=>item.function.name==='autonomous_app_unlock'),'真实聊天没有给所选助手提供解锁工具')
    return sse({tool_calls:[{index:0,id:'autolock-release',type:'function',
       function:{name:'autonomous_app_unlock',arguments:'{}'}}]})
@@ -130,8 +130,8 @@ try{
  await until(()=>q('.qj-ai-bubble:last-of-type')?.textContent.includes('不会锁。')||[...document.querySelectorAll('.qj-ai-bubble')].some(el=>el.textContent.includes('不会锁。')),'否定请求没有正常回复')
  check(trial.length===0,'否定请求触发了锁定')
  toolResult=null
- await send('帮我锁待锁定示例 10 分钟')
- await until(()=>trial.length===1&&toolResult?.ok,'明确请求未执行试锁')
+ await send('今天想专心点，就先少刷会儿吧。')
+ await until(()=>trial.length===1&&toolResult?.ok,'自然对话没有执行工具调用')
  check(state.lockedPkg===pkg&&state.hasPin&&state.lockedUntil>Date.now(),'试锁未生效或改动了 PIN')
  toolResult=null
  await send('能不能帮我解锁')
