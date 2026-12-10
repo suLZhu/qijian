@@ -126,23 +126,35 @@ export function WindowHome({scrapbook=false,radio=false,windowArt,windows,main,d
         const flowers=item.id!==windows[0]?.id
         const surface=readPulseSurface(item.id)
         const pulse=surface.status
-        const quote=currentHomePhrase(surface.phrases,item.id,date.getTime())||pulse?.thought||(!flowers?moment.quote:'门外风起，\n花枝还留着晚光。')
+        const radioIndex=String(windows.indexOf(item)+1).padStart(2,'0')
+        const radioStatus=flowers?'沿雨街往前走':'留在电台值夜'
+        const radioQuote=flowers?'霓虹碎在水里，我绕开了那摊光。':'雨打在玻璃上，今晚的频率很轻。'
+        const quote=currentHomePhrase(surface.phrases,item.id,date.getTime())||pulse?.thought||
+          (radio?radioQuote:(!flowers?moment.quote:'门外风起，\n花枝还留着晚光。'))
         return <article key={item.id} className={'qj-home-person'+(primary?' is-main':'')} data-radio-channel={radio?(flowers?'street':'studio'):undefined} data-window-ambience={pulse?.label?'authored':undefined}>
           <div className="qj-window-card">
+            {radio&&<div className="radio-profile-band" aria-hidden="true">
+              <span>RX-{radioIndex} <span className="radio-profile-band-divider">/</span> 助手档案</span>
+              <span className="radio-profile-channel">{flowers?'街区':'电台'}</span>
+            </div>}
             <div className="qj-window-pane">
-              {(primary||scrapbook||radio)&&<div className="qj-window-scene" aria-hidden="true">
+              {(primary||scrapbook||radio)&&<div className="qj-window-scene" aria-hidden={!radio||undefined}>
                 <WindowScene flowers={flowers} themeArt={windowArt?.[flowers?'flowers':'record']}/>
-                {radio&&<><i className="radio-rain"/><i className={flowers?"radio-ripple":"radio-meter"}/></>}
+                {radio&&<>
+                  <i className="radio-rain" aria-hidden="true"/><i className={flowers?'radio-ripple':'radio-meter'} aria-hidden="true"/>
+                  <strong className="qj-window-name radio-profile-name" title={item.name}>{item.name}</strong>
+                </>}
               </div>}
               <div className="qj-window-info">
                 {!primary&&!scrapbook&&!radio&&<div className="qj-home-avatar" aria-hidden="true"><WindowScene flowers={flowers} themeArt={windowArt?.[flowers?'flowers':'record']}/></div>}
                 <div className="qj-window-identity">
-                  <strong className="qj-window-name" title={item.name}>{item.name}</strong>
-                  <div className="qj-window-state">{pulse?.label?<small className="phone-emotion-empty" role="status">{pulse.label}</small>:<AssistantEmotionBadge assistantId={item.id} fallback={flowers?'窗边养花':moment.state}/>}</div>
+                  {!radio&&<strong className="qj-window-name" title={item.name}>{item.name}</strong>}
+                  <div className="qj-window-state">{pulse?.label?<small className="phone-emotion-empty" role="status">{pulse.label}</small>:<AssistantEmotionBadge assistantId={item.id} fallback={radio?radioStatus:flowers?'窗边养花':moment.state}/>}</div>
                 </div>
                 <button type="button" className="qj-home-chat-entry" aria-label={'打开'+item.name+'的会话'} onClick={()=>enter(item.id,item.recent?.id)} {...pressHandlers(item.id)}>
                   <span className="qj-home-person-info"><span>{quote}</span></span>
                 </button>
+                {radio&&<div className="radio-profile-signal" aria-hidden="true">CH {radioIndex}<i/></div>}
                 <div className="qj-window-quick">
                   {onCreate&&<button type="button" className="qj-icon qj-window-add" aria-label={item.name+'：新建会话'} title="新建会话" onClick={()=>onCreate(item.id)}><IconPlus size={16}/></button>}
                   <button type="button" className="qj-icon qj-window-more" aria-label={item.name+'的窗口操作'} onClick={()=>openOptions(item.id)}><IconMore size={17}/></button>

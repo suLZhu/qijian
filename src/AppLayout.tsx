@@ -704,7 +704,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view==='chat'
         ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{chatAvatar}</button><span className="qj-top-title qj-chat-title-line"><strong>{title}</strong>{props.showAssistantEmotion&&<AssistantEmotionBadge key={person} assistantId={person} fillMissingPhrase={scrapbook}/>}</span></div>
         : view==='home'
-          ? radio?<span className="radio-wordmark">栖间</span>:scrapbook&&<span className="qj-scrapbook-wordmark" role="img" aria-label="栖间"/>
+          ? radio?<><span className="radio-wordmark">栖间</span><span className="radio-home-masthead" aria-hidden="true">雨夜电台 / RX</span></>:scrapbook&&<span className="qj-scrapbook-wordmark" role="img" aria-label="栖间"/>
           : settingsDetail
             ? <span className="qj-settings-header-space" aria-hidden="true"/>
             : view!=='circle'&&<div className="qj-top-title"><strong>{title}</strong></div>}

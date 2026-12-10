@@ -10,7 +10,9 @@ const q=s=>document.querySelector(s)
 const test=(ok,hint)=>{if(!ok)throw Error(hint)}
 const until=async(sel)=>{for(let i=0;i<100;i++){const e=q(sel);if(e)return e;await new Promise(r=>setTimeout(r,24))}throw Error(sel)}
 const tap=async sel=>(await until(sel)).click()
-const messages=[{id:'u',role:'user',content:'这边还在下雨。'},{id:'a',role:'assistant',content:'雨停以前，我还在电台。',usage:{promptTokens:124,completionTokens:23}}]
+const messages=[{id:'u',role:'user',content:'这边还在下雨。',at:'2026-12-09T03:00:00Z'},{id:'a',role:'assistant',content:'雨停以前，我还在电台。',at:'2026-12-09T03:01:00Z',usage:{promptTokens:124,completionTokens:23}}]
+const localConversations={a:[{id:'c',title:'雨夜聊天',messages},{id:'c2',title:'窗口 2',messages:messages.slice(0,1)},{id:'c3',title:'窗口 3',messages:[]}]}
+const all=s=>[...document.querySelectorAll(s)]
 try{
  const pack=await packFromZip(await (await fetch('/src/assets/rain-radio.zip')).arrayBuffer())
  applyPackVars(pack)
@@ -20,7 +22,28 @@ try{
   {id:'g3',at:'2026-12-09T03:02:00Z',authorId:null,authorName:'我',text:'@😁'},
  ]))
  const root=createRoot(q('#app'))
- root.render(React.createElement(AppLayout,{assistants:[{id:'a',name:'晏未晞'},{id:'b',name:'言朔'}],person:'a',conversations:{a:[{id:'c',title:'雨夜聊天',messages}]},activeIds:{a:'c'},messages,homeLayout:'radio',homeWindowArt:themeWindowArt(pack),stitchLayout:'signal',bubbleStyle:'pixel',chatBackground:'theme'}))
+ root.render(React.createElement(AppLayout,{assistants:[{id:'a',name:'晏未晞'},{id:'b',name:'言朔'}],person:'a',conversations:localConversations,activeIds:{a:'c'},messages,homeLayout:'radio',homeWindowArt:themeWindowArt(pack),stitchLayout:'signal',bubbleStyle:'pixel',chatBackground:'theme'}))
+ await until('.radio-profile-band')
+ if(location.search.includes('narrow'))q('.qj-home').setAttribute('data-stable-paint','true')
+ const cards=all('.qj-home [data-radio-channel]')
+ test(cards.length===2,'没有保留两张助手身份卡')
+ for(const [card,channel,name] of [[cards[0],'studio','晏未晞'],[cards[1],'street','言朔']]){
+  test(card.dataset.radioChannel===channel&&card.querySelector('.radio-profile-name').textContent===name,'主题原画与姓名映射串位')
+  const frame=card.querySelector('.qj-window-card')
+  test(getComputedStyle(frame,'::before').clipPath.includes('polygon')&&getComputedStyle(frame).clipPath==='none','切角错误地裁切了互动内容')
+  const art=card.querySelector('.qj-window-art')
+  await art.decode()
+  test(art.naturalWidth>0&&art.getBoundingClientRect().width>0,'雨夜原画没有显示')
+  test(card.querySelector('.qj-window-tab')?.getBoundingClientRect().width>=42,'归档入口丢失')
+ }
+ const stamps=all('[data-radio-channel=studio] .qj-window-stamp')
+ test(stamps.length===3&&stamps.filter(x=>x.querySelector('time')).length===2,'三枚会话邮票或缺日期行为改变')
+ test(stamps[2].getBoundingClientRect().right<=cards[0].getBoundingClientRect().right,'窄屏第三枚邮票超出范围')
+ const artRect=cards[0].querySelector('.qj-window-art').getBoundingClientRect()
+ test(document.elementFromPoint(artRect.left+artRect.width/2,artRect.top+artRect.height/2)?.closest('.qj-home-chat-entry'),'点击原画不能打开聊天')
+ const menu=cards[0].querySelector('.qj-window-more')
+ const r=menu.getBoundingClientRect()
+ test(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.closest('.qj-window-more'),'身份框挡住了窗口操作')
  await tap('.qj-home-chat-entry')
  function frame(el){
   const st=getComputedStyle(el), after=getComputedStyle(el,'::after')
