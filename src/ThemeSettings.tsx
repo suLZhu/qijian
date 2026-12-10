@@ -15,6 +15,7 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
+  const selection = useRef(0)
 
   const update = (patch: Partial<ThemePrefs>) => onChange({ ...value, ...patch })
 
@@ -22,6 +23,7 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
   const builtInActive=value.theme===DEFAULT_THEME.theme&&activeId!==CRAYON_THEME_ID&&!customPacks.some(pack=>pack.id===activeId)
 
   const applyPack = (pack: ThemePack | null, resetPreferences=false) => {
+    selection.current++
     applyPackVars(pack)
     setActivePack(pack ? pack.id : '')
     window.dispatchEvent(new Event('aihome:theme-pack'))
@@ -76,7 +78,11 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
         <div className={'theme-pack-row theme-pack-builtin'+(activeId===CRAYON_THEME_ID?' active':'')}>
           <button type="button" className="theme-pack-main" aria-pressed={activeId===CRAYON_THEME_ID} onClick={async()=>{
             setError('')
-            try{applyPack(await loadBuiltInCrayon())}catch{setError('内置蜡笔主题暂时无法读取。')}
+            const request=++selection.current
+            try{
+              const pack=await loadBuiltInCrayon()
+              if(selection.current===request)applyPack(pack)
+            }catch{if(selection.current===request)setError('内置蜡笔主题暂时无法读取。')}
           }}>
             <span className="theme-pack-swatches theme-pack-crayon-swatches" aria-hidden="true"><i/><i/><i/><i/></span>
             <span className="theme-pack-text"><b>我的蜡笔本</b><small>内置主题 · 人物手账</small></span>

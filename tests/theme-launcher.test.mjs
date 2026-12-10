@@ -48,3 +48,12 @@ test('the bundled crayon pack uses stored ZIP entries for older Android WebView'
   assert.equal(pack.tokens['--home-layout'],'scrapbook')
   assert.ok(pack.tokens['--home-record-image'].startsWith('url("data:image/webp;base64,'))
 })
+
+test('launcher refresh never disables an alias while the app is foregrounded',()=>{
+  const java=source('android/app/src/main/java/com/sulzhu/aihome/ThemeLauncherPlugin.java')
+  assert.match(java,/handleOnStart\(\)\s*\{\s*activityStopped = false;/)
+  assert.match(java,/handleOnStop\(\)\s*\{\s*activityStopped = true;\s*applyWhenStopped\(\)/)
+  assert.match(java,/pendingVariant = variant;\s*boolean applied = applyWhenStopped\(\)/)
+  assert.match(java,/private boolean applyWhenStopped\(\)\s*\{\s*if \(!activityStopped \|\| pendingVariant == null\) return false;\s*try\s*\{\s*applyVariant\(pendingVariant\);\s*pendingVariant = null;/)
+  assert.equal(java.match(/applyVariant\(/g)?.length,2,'only the stopped gate may call the native writer')
+})
