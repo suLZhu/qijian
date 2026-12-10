@@ -149,14 +149,14 @@ body.base-ui .qj-settings-page :is(.world-editor-grid,.world-editor-main,.world-
 /* 默认态统一控件，用户启用美化包后继续由主题变量接管。 */
 body.base-ui :is(.qj-settings-page,.model-edit-page,.emoji-picker) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),select):not(:is(.vendor-kelivo-sheet-search input,.media-model-entry input,.media-model-entry .soft-select-trigger)) {
   box-sizing:border-box !important; min-height:var(--ui-control-height) !important; height:auto !important; border:var(--border-width) var(--border-style) var(--ui-border) !important;
-  border-radius:var(--ui-radius) !important; background:var(--bg-surface) !important; color:var(--ui-ink) !important; box-shadow:none !important;
+  border-radius:var(--ui-radius) !important; background:var(--qj-form-field-fill,var(--bg-surface)) !important; color:var(--ui-ink) !important; box-shadow:none !important;
 }
 body.base-ui .qj-settings-page :is(.vendor-kelivo-search input,.vendor-kelivo-sheet-search input) {
   min-height:0 !important; height:auto !important; border:0 !important; background:transparent !important;
 }
 body.base-ui :is(.qj-settings-page,.model-edit-page) textarea:not(.ui-dialog-input textarea) {
   border:var(--border-width) var(--border-style) var(--ui-border) !important; border-radius:var(--ui-radius) !important;
-  background:var(--bg-surface) !important; color:var(--ui-ink) !important; box-shadow:none !important;
+  background:var(--qj-form-field-fill,var(--bg-surface)) !important; color:var(--ui-ink) !important; box-shadow:none !important;
 }
 body.base-ui :is(.backup-save,.backup-file-restore,.backup-restore,.settings-form>button,.world-save-actions button:first-child,
 .memory-auto-run,.tool-dash-run-start,.tool-dash-approve,.memory-sheet-ok,.vendor-submit,.web-browser-inapp,.account-login-btn,

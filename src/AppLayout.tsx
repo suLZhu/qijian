@@ -36,6 +36,7 @@ import { defaultFlower, settingsReliefPlacement } from './layout/flowerNotes'
 import './ChatQuickPanels.css'
 import {ChatQuickToolTile} from './ChatQuickToolTile'
 import './SettingsForm.css'
+import './SettingsPaper.css'
 import { AssistantIconsContext, IconBook, IconPlug, IconBack, IconChevronRight, IconArrowBottom, IconClose, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconEdit, IconCheck, IconRefresh, IconVolume, IconShare, IconSwitch } from './icons'
 import { settingItems, settingTabs, assistantSettingTabs, settingsDirectoryLabels, maintenanceSettingsSection, type SettingsSection } from './layout/sections'
 import { confirmDialog } from './uiDialog'
@@ -683,7 +684,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const scrapbook=(props.homeLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--home-layout'])==='scrapbook'
   const assistantIconScope=view==='chat'||view==='phone'||view==='phone-call'||view==='phone-mood'||view==='album'||view==='memory-space'||view==='profile'
   return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-quick-edge={scrapbook&&view==='chat'?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={showMainNav||undefined} style={shadeY===null?pageStyle:{...pageStyle,'--qj-rail-position':shadeY+'%'} as CSSProperties}>
-    {view!=='circle-chat'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':'')} style={view==='chat'?activeChatStyle:undefined}>
+    {view!=='circle-chat'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':view==='settings'&&!settingsDetail?' qj-settings-banner':'')} style={view==='chat'?activeChatStyle:undefined}>
       {view!=='home'&&<button type="button" className="qj-icon" aria-label="返回" onClick={handleBack}><IconBack size={18}/></button>}
       {view==='chat'
         ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{chatAvatar}</button><span className="qj-top-title qj-chat-title-line"><strong>{title}</strong>{props.showAssistantEmotion&&<AssistantEmotionBadge key={person} assistantId={person} fillMissingPhrase={scrapbook}/>}</span></div>
@@ -703,7 +704,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {nextChatAssistant&&(view==='phone'||view==='phone-call'||view==='phone-mood'||view==='memory-space'||view==='album')&&
         <button type="button" className="qj-switch-assistant qj-action" aria-label="切换助手" title={'切换到'+displayName(nextChatAssistant)}
           onClick={()=>setPerson(nextChatAssistant)}><IconSwitch size={14}/><span>切换</span></button>}
-      {settingsHeaderSwitch&&<button type="button" className="qj-switch-assistant qj-settings-switch-assistant qj-action" aria-label="切换助手"
+      {settingsHeaderSwitch&&<button type="button" className="qj-switch-assistant qj-settings-switch-assistant" aria-label="切换助手"
         disabled={!nextSettingsAssistant} title={nextSettingsAssistant?'切换到'+displayName(nextSettingsAssistant):displayName(settingsPerson)}
         onClick={()=>{if(nextSettingsAssistant)setSettingsAssistant(nextSettingsAssistant)}}><IconSwitch size={14}/><span>{displayName(settingsPerson)}</span></button>}
       {view==='phone'&&phoneApp&&props.onSharePhoneWidget&&<button type="button" className="qj-phone-top-action qj-action" onClick={()=>{

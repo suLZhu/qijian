@@ -1,0 +1,86 @@
+/* Paper is painted once on the shell. These are rows, not separate sheets. */
+.qj-preview[data-settings-surface]{
+  --qj-settings-rule:var(--settings-rule-style,solid);
+  --qj-settings-rule-color:var(--settings-rule-color,var(--divider-color));
+}
+.qj-preview[data-settings-surface=index] .qj-settings-banner{
+  position:relative;
+  --qj-header-row:calc(var(--ui-row-height) + var(--space-2));
+  background-color:var(--transparent);
+  background-image:var(--settings-banner-art,var(--qj-flower-settings-art,none));
+  background-repeat:no-repeat;
+  background-size:min(36%,9rem) auto;
+  background-position:right var(--qj-pad-right) bottom var(--space-1);
+  border-block-end:var(--border-width) var(--qj-settings-rule) var(--qj-settings-rule-color);
+}
+body.base-ui .qj-preview[data-settings-surface]{
+  --qj-flower-settings-art:url("./assets/flower-notes/settings-sprig.svg");
+  --qj-settings-rule-color:var(--settings-rule-color,var(--qj-settings-line,var(--divider-color)));
+}
+.qj-preview[data-settings-surface=index] :is(.qj-row-group,.qj-row){
+  background-color:var(--transparent);
+}
+.qj-preview[data-settings-surface=index] .qj-row:not(:last-child){
+  border-block-end:var(--border-width) var(--qj-settings-rule) var(--qj-settings-rule-color);
+}
+.qj-preview[data-settings-surface=detail] :is(.qj-topbar,.qj-settings-tabs,.worldbook-entry-card,
+  .settings-chat-injection .injection-row,.qj-usage-model,
+  .memory-item,.vendor-config-info,.vendor-config-fields .vendor-field){
+  border-block-end-style:var(--qj-settings-rule);
+  border-block-end-color:var(--qj-settings-rule-color);
+}
+.qj-preview[data-settings-surface=detail] .settings-form>:is(label,form,details,.settings-form-row)::after{
+  border-block-start-style:var(--qj-settings-rule);
+  border-block-start-color:var(--qj-settings-rule-color);
+}
+
+.qj-preview[data-settings-surface] button.qj-settings-switch-assistant{
+  --qj-skin-face-bg:var(--transparent);
+  background:var(--transparent);border:0;box-shadow:none;
+  min-block-size:var(--ui-control-height);padding-inline:var(--space-1);
+  color:var(--text-primary);
+}
+.qj-preview[data-settings-surface] button.qj-settings-switch-assistant::before{content:none}
+.qj-preview[data-settings-surface] button.qj-settings-switch-assistant:focus-visible{
+  outline:var(--border-width) solid var(--focus-ring);outline-offset:0;
+}
+
+/* Compound editable fields keep one outline, not two painted controls. */
+.qj-preview[data-settings-surface]{
+  --qj-form-field-fill:var(--settings-field-bg,var(--transparent));
+}
+.qj-preview[data-settings-surface] :is(.soft-select-trigger,.vendor-config-fields .vendor-config-input,
+  .image-settings .settings-form-row > input,
+  .settings-chat-injection input:not([type=checkbox]),.media-settings .media-model-entry){
+  background-color:var(--qj-form-field-fill);
+}
+.qj-preview[data-settings-surface] .settings-preset-field{
+  display:flex;min-inline-size:0;align-items:stretch;min-block-size:var(--ui-control-height);
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
+  background-color:var(--qj-form-field-fill);
+}
+.qj-preview[data-settings-surface] .settings-preset-field:focus-within{border-color:var(--accent-color)}
+.qj-preview[data-settings-surface] .settings-preset-field > input{
+  flex:1;inline-size:0;border:0!important;box-shadow:none!important;background:transparent!important;outline:0;
+}
+
+/* Supplier details: plain metadata and two icon buttons directly on the sheet. */
+.qj-preview[data-settings-surface] .vendor-kelivo-model-page{--vendor-brand-fill:transparent;}
+.qj-preview[data-settings-surface] .vendor-kelivo-model-page :is(.vendor-model-brand,.model-chip){
+  background:var(--transparent);border:0;box-shadow:none;
+}
+.qj-preview[data-settings-surface] .vendor-kelivo-model-page .model-chip{padding-inline:0}
+.qj-preview[data-settings-surface] .vendor-kelivo-model-page .model-chip + .model-chip{
+  border-inline-start:var(--border-width) solid var(--qj-settings-rule-color);padding-inline-start:var(--space-1);border-radius:0;
+}
+.qj-preview[data-settings-surface] .vendor-kelivo-model-page .vendor-model-brand{
+  flex-basis:var(--space-6);inline-size:var(--space-6);block-size:var(--space-6);
+}
+.qj-preview[data-settings-surface] .vendor-kelivo-model-page .vendor-model-card{
+  border-block-end:var(--border-width) var(--qj-settings-rule) var(--qj-settings-rule-color)!important;
+}
+.qj-preview[data-settings-surface] .vendor-kelivo-model-page .vendor-model-card:last-child{border-block-end:0!important}
+.qj-preview[data-settings-surface] .vendor-kelivo-model-page .vendor-kelivo-bottomdock button{
+  background:var(--transparent);border:0;box-shadow:none;
+}
+.qj-preview[data-settings-surface] .vendor-kelivo-model-page .vendor-kelivo-bottomdock button::before{content:none}

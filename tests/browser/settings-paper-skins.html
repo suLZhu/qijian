@@ -1,0 +1,59 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {openSettings} from './openSettings.js'
+import {handleBack} from '/src/backStack.mjs'
+const q=s=>document.querySelector(s)
+const text=(s,t)=>[...document.querySelectorAll(s)].find(n=>n.textContent.trim()===t)
+const read=s=>getComputedStyle(typeof s==='string'?q(s):s)
+const clear=s=>read(s).backgroundColor==='rgba(0, 0, 0, 0)'
+const check=(ok,message)=>{if(!ok)throw Error(message)}
+async function until(fn,msg){
+ for(let i=0;i<140;i++){const n=fn();if(n)return n;await new Promise(r=>setTimeout(r,25))}
+ throw Error(msg)
+}
+const hit=async(fn,msg)=>(await until(fn,msg)).click()
+const tab=t=>hit(()=>text('[role=tab],.vendor-tab',t),'标签缺失：'+t)
+const entry=t=>hit(()=>q('[data-settings-entry="'+t+'"]'),'未找到设置：'+t)
+const back=()=>q('.qj-topbar button[aria-label="返回"]').click()
+try{
+ const crayon=location.search.includes('crayon')
+ if(crayon)localStorage.setItem('ai-home.themePackActive','qijian-crayon-childbook')
+ localStorage.setItem('ai-home.vendors',JSON.stringify([{id:'test-vendor',name:'示例中转',endpoint:'https://fixture.invalid/v1',keys:[{id:'key',value:'fixture-only'}],models:[{id:'deepseek-v4-test',selected:true}]}]))
+ const root=createRoot(q('#app'));root.render(React.createElement(App))
+ if(crayon)await until(()=>q('.qj-preview[data-scrapbook]'),'当前内置蜡笔包无法加载')
+ await openSettings()
+ const banner=await until(()=>q('.qj-settings-banner'),'设置没有固定横幅')
+ check(clear(banner)&&read(banner).backgroundImage!=='none','设置横幅没有用透明主题画')
+ check(read(banner).borderBottomStyle===(crayon?'dashed':'solid'),'分隔线没有跟随主题')
+ check(clear('.qj-row-group')&&clear('.qj-row'),'设置一级列表出现叠底')
+ await entry('聊天与消息');await tab('信息注入')
+ const switcher=await until(()=>q('.qj-settings-switch-assistant'),'助手切换不见了')
+ check(clear(switcher)&&read(switcher).borderBottomWidth==='0px','助手切换仍有底色或外框')
+ check(clear('.qj-settings-page')&&clear('.settings-chat-injection'),'信息注入出现不透明底板')
+ check(!q('.settings-chat-injection datalist'),'仍挂载系统白色时区或地点建议弹窗')
+ await hit(()=>q('button[aria-label="选择常用时区"]'),'常用时区无入口')
+ const menu=await until(()=>q('.soft-select-menu'),'未打开主题下拉')
+ check(read(menu).backgroundImage!=='none','下拉未读主题纸纹')
+ check(menu.querySelectorAll('[role=option]').length>2,'时区选项丢失')
+ check(handleBack(),'系统返回未接管下拉')
+ await until(()=>!q('.soft-select-menu'),'返回后下拉残留')
+ await hit(()=>q('button[aria-label="选择常用时区"]'),'无法再次打开下拉')
+ await hit(()=>text('.soft-select-option','Asia/Tokyo'),'东京时区不见了')
+ await until(()=>q('[aria-label="IANA 时区"]').value==='Asia/Tokyo'&&!q('.soft-select-menu'),'选择未填入或下拉未关闭')
+ back();await entry('模型功能')
+ const imageInput=await until(()=>q('input[placeholder="输入生图模型名"]'),'独立生图模型字段丢失')
+ check(clear(imageInput)&&read(imageInput).borderBottomWidth==='1px'&&parseInt(read(imageInput).borderRadius)>=6,'生图模型仍是系统矩形输入框：'+[read(imageInput).backgroundColor,read(imageInput).borderBottomWidth,read(imageInput).borderRadius,read(imageInput).borderBottomStyle].join(','))
+ back();await entry('供应商与订阅')
+ await hit(()=>[...document.querySelectorAll('.vendor-kelivo-provider-row button, button.vendor-kelivo-provider-row')].find(x=>x.textContent.includes('示例中转')),'找不到示例供应商')
+ await hit(()=>q('.vendor-detail-tabs button:last-child')||text('button','模型'),'未找到供应商模型页')
+ const model=await until(()=>q('.vendor-model-card'),'已选模型未展示')
+ for(const node of [model,q('.vendor-model-brand'),q('.model-chip'),q('.vendor-kelivo-bottomdock'),q('.vendor-kelivo-bottomdock button')]){
+   check(node&&clear(node),'第三张图的叠底残留：'+node?.className)
+ }
+ check(q('button[aria-label="获取模型列表"]')&&q('button[aria-label="手动添加模型"]'),'模型操作不可用')
+ q('#result').textContent='PASS';root.unmount()
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+</script>

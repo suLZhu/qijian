@@ -379,8 +379,7 @@ body.base-ui .qj-preview[data-settings-surface=index]{
 body.base-ui [data-settings-surface=index] :is(.qj-topbar,.qj-bottom,.qj-row-group,.qj-row){
   background-color:var(--transparent);
 }
-body.base-ui [data-settings-surface=index] .qj-topbar{position:relative;isolation:isolate;border-block-end-color:var(--transparent)}
-body.base-ui [data-settings-surface=index] .qj-row{border:0}
+body.base-ui [data-settings-surface=index] .qj-topbar{position:relative;isolation:isolate}
 body.base-ui [data-settings-surface=index] .qj-row:focus-visible{
   outline:var(--border-width) var(--border-style) var(--qj-settings-tone);outline-offset:calc(-1 * var(--border-width));
 }
@@ -410,7 +409,7 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 .qj-vendor-top-actions:not(:empty){display:flex;flex:none;align-items:center;gap:var(--space-1)}
 .qj-vendor-top-actions:empty{display:none}
 
-.qj-settings-switch-assistant{max-inline-size:42%;min-inline-size:0}
+.qj-settings-switch-assistant{display:inline-flex;align-items:center;gap:var(--space-1);max-inline-size:42%;min-inline-size:0}
 .qj-settings-switch-assistant>span:not(.ui-icon-image){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .qj-settings-switch-assistant:disabled{cursor:default}
 .qj-preview .qj-settings-tabs[data-settings-section="模型功能"]{margin-block-end:var(--space-1);gap:var(--space-1)}

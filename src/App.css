@@ -2932,20 +2932,10 @@ body.has-pack .settings-screen{
   color:var(--button-danger-fg,#fff)!important;
 }
 
-/* 设置/供应商/模型：状态色只从主题语义色取，不固定品牌色。 */
+/* Only model chooser badges may have a separate branded surface. In
+   the inline settings list the icon is printed on the page like its label. */
 .shell .vendor-model-brand{
-  background:var(--accent-soft,var(--bg-subtle))!important;
-  color:var(--icon-accent,var(--accent-color))!important;
-}
-.shell .vendor-model-brand.brand-gpt,
-.shell .vendor-model-brand.brand-claude,
-.shell .vendor-model-brand.brand-gemini,
-.shell .vendor-model-brand.brand-glm,
-.shell .vendor-model-brand.brand-ds,
-.shell .vendor-model-brand.brand-qwen,
-.shell .vendor-model-brand.brand-kimi,
-.shell .vendor-model-brand.brand-grok{
-  background:var(--accent-soft,var(--bg-subtle))!important;
+  background:var(--vendor-brand-fill,var(--accent-soft,var(--bg-subtle)))!important;
   color:var(--icon-accent,var(--accent-color))!important;
 }
 .shell .vendor-kelivo-provider-status.on,

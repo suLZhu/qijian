@@ -33,14 +33,18 @@ async function choose(payload,name){
   input.dispatchEvent(new Event('change',{bubbles:true}))
   await until(()=>q('.backup-operit-preview')?.textContent.includes(name),'没有文件预览')
 }
+async function selectTarget(target){
+  const trigger=await until(()=>q('.backup-operit-target button[aria-label="目标助手"]'),'缺少主题助手下拉')
+  trigger.click()
+  const option=await until(()=>[...document.querySelectorAll('.backup-operit-target [role=option]')][target===A?1:2],'没有目标助手选项')
+  option.click()
+  await until(()=>!q('.backup-operit-target [role=listbox]'),'选择助手后没有收起')
+}
 async function confirm(target){
   const preview=q('.backup-operit-preview')
   const button=preview.querySelector('.backup-save')
   check(button.disabled,'未选助手不能导入')
-  const select=preview.querySelector('select')
-  const set=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set
-  set.call(select,target)
-  select.dispatchEvent(new Event('change',{bubbles:true}))
+  await selectTarget(target)
   await until(()=>!button.disabled,'选定助手后导入按钮未启用')
   button.click()
   const ok=await until(()=>q('.ui-dialog-ok'),'缺少明确确认')
@@ -72,9 +76,7 @@ try{
     check(q('.backup-operit-preview').textContent.includes('1 条记忆'),'记忆计数错误')
     // Advance by confirmation, don't mix read-only parsing with writes.
     const preview=q('.backup-operit-preview')
-    const select=preview.querySelector('select')
-    select.value=B
-    select.dispatchEvent(new Event('change',{bubbles:true}))
+    await selectTarget(B)
     const importButton=preview.querySelector('.backup-save')
     await until(()=>!importButton.disabled,'记忆目标未选中')
     importButton.click()

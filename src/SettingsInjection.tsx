@@ -101,10 +101,13 @@ export function SettingsInjection({assistantId,legacyZone,drafts}:{
     <label className="injection-row injection-check">
       <span>注入当前时间</span><input type="checkbox" checked={form.timeEnabled} onChange={e=>update('timeEnabled',e.target.checked)}/>
     </label>
-    <label className="injection-row injection-field">
-      <span>时区</span><input list={zoneId} value={form.timeZone} placeholder="如 Asia/Shanghai" aria-label="IANA 时区" aria-invalid={!validZone} onChange={e=>update('timeZone',e.target.value)}/>
-      <datalist id={zoneId}>{ZONES.map(z=><option key={z} value={z}/>)}</datalist>
-    </label>
+    <div className="injection-row injection-field">
+      <label htmlFor={zoneId}>时区</label>
+      <div className="settings-preset-field">
+        <input id={zoneId} value={form.timeZone} placeholder="如 Asia/Shanghai" aria-label="IANA 时区" aria-invalid={!validZone} onChange={e=>update('timeZone',e.target.value)}/>
+        <SoftSelect iconOnly ariaLabel="选择常用时区" value={form.timeZone} options={ZONES.map(z=>({value:z,label:z}))} onChange={value=>update('timeZone',value)}/>
+      </div>
+    </div>
     <small className="injection-note">{validZone?preview.date+' · '+preview.time+'（'+preview.utcOffset+'）':'请输入有效的 IANA 时区'}</small>
     <label className="injection-row injection-check">
       <span>注入距上次聊天的时长</span><input type="checkbox" checked={form.lastChatEnabled} onChange={e=>update('lastChatEnabled',e.target.checked)}/>
@@ -123,11 +126,16 @@ export function SettingsInjection({assistantId,legacyZone,drafts}:{
         <span>已保存地点</span><SoftSelect ariaLabel="已保存地点" value={form.locationLabel} options={form.locationPlaces.map(place=>({value:place.label,label:place.label}))}
           onChange={label=>{const place=form.locationPlaces.find(item=>item.label===label);if(place)selectPlace(place)}}/>
       </div>}
-      <label className="injection-row injection-field">
-        <span>地点标签</span><input aria-label="地点标签" list={labelId} value={form.locationLabel} maxLength={48}
-          onChange={e=>patch({locationLabel:e.target.value,locationIncludeAddress:false})} placeholder="例如：家中、公司"/>
-        <datalist id={labelId}>{['家中','公司'].map(label=><option key={label} value={label}/>)}</datalist>
-      </label>
+      <div className="injection-row injection-field">
+        <label htmlFor={labelId}>地点标签</label>
+        <div className="settings-preset-field">
+          <input id={labelId} aria-label="地点标签" value={form.locationLabel} maxLength={48}
+            onChange={e=>patch({locationLabel:e.target.value,locationIncludeAddress:false})} placeholder="例如：家中、公司"/>
+          <SoftSelect iconOnly ariaLabel="选择常用地点标签" value={form.locationLabel}
+            options={['家中','公司'].map(label=>({value:label,label}))}
+            onChange={value=>patch({locationLabel:value,locationIncludeAddress:false})}/>
+        </div>
+      </div>
       <div className="injection-row injection-field injection-address">
         <label htmlFor={labelId+'-address'}>地址</label><input id={labelId+'-address'} aria-label="地点地址" maxLength={160} value={form.locationAddress}
           onChange={e=>update('locationAddress',e.target.value)} placeholder="选填，可只填大致区域"/>

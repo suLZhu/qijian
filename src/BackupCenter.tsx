@@ -3,6 +3,7 @@ import { LEGACY_MEMORY_KEY } from './memoryDatabase.mjs'
 // 固定保存到手机「下载/栖间/」：有原生桥用 MediaStore，浏览器环境退回普通下载。
 import { useEffect, useRef, useState } from 'react'
 import './BackupCenter.css'
+import {SoftSelect} from './SoftSelect'
 import { apiFetch, isLocalMode } from './apiBase.mjs'
 import { applyBackupIndexed } from './backupIndexed.mjs'
 import { buildBackupPayload } from './backupService.mjs'
@@ -355,12 +356,10 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
         </p>
         {operit.data.kind === 'chats' && operit.data.chats.length > 0 &&
           <p className="backup-hint">会话：{operit.data.chats.slice(0, 4).map(chat => chat.title).join('、')}{operit.data.chats.length > 4 ? ' 等' : ''}</p>}
-        <label className="backup-operit-target">目标助手
-          <select value={operitAssistant} disabled={!!busy} onChange={event => setOperitAssistant(event.target.value)}>
-            <option value="">请选择助手</option>
-            {assistants.map(assistant => <option key={assistant.id} value={assistant.id}>{assistant.name}</option>)}
-          </select>
-        </label>
+        <div className="backup-operit-target"><span>目标助手</span>
+          <SoftSelect ariaLabel="目标助手" placeholder="请选择助手" value={operitAssistant} disabled={!!busy}
+            onChange={setOperitAssistant} options={[{value:'',label:'请选择助手'},...assistants.map(assistant=>({value:assistant.id,label:assistant.name}))]}/>
+        </div>
         {operit.data.kind === 'chats' && <div className="backup-operit-preview-privacy">
           <label><input type="checkbox" checked={operitPrivate} disabled={!!busy} onChange={event => setOperitPrivate(event.currentTarget.checked)} /> 将导入聊天按私密保护</label>
           <p className="backup-hint">开启后，历史原文只有在当前私密语境符合要求时才会用于回复，仍可在聊天记录中查看。</p>

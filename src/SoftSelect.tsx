@@ -6,7 +6,7 @@ import './SoftSelect.css'
 export type SoftOption = { value: string; label: string; disabled?: boolean }
 
 // Render under the trigger to retain its theme and modal focus ownership.
-export function SoftSelect({ value, options, onChange, ariaLabel, className = '', placeholder = '请选择', disabled = false }: {
+export function SoftSelect({ value, options, onChange, ariaLabel, className = '', placeholder = '请选择', disabled = false, iconOnly = false }: {
   value: string
   options: SoftOption[]
   onChange: (value: string) => void
@@ -14,6 +14,7 @@ export function SoftSelect({ value, options, onChange, ariaLabel, className = ''
   className?: string
   placeholder?: string
   disabled?: boolean
+  iconOnly?: boolean
 }) {
   const [open,setOpen]=useState(false)
   const [placement,place]=useState<{left:number;anchor:number;width:number;space:number;above:boolean}|null>(null)
@@ -98,11 +99,11 @@ export function SoftSelect({ value, options, onChange, ariaLabel, className = ''
   },[disabled,open])
   useLayoutEffect(()=>{if(disabled&&open)setOpen(false)},[disabled,open])
   const current=options.find(option=>option.value===value)
-  return <div ref={ref} className={'soft-select'+(className?' '+className:'')} onKeyDown={move}>
+  return <div ref={ref} className={'soft-select'+(className?' '+className:'')+(iconOnly?' soft-select-icon-only':'')} onKeyDown={move}>
     <button ref={triggerRef} type="button" className="soft-select-trigger" aria-label={ariaLabel}
       aria-haspopup="listbox" aria-expanded={open&&!disabled} aria-controls={open&&!disabled?menuId:undefined} disabled={disabled}
       onClick={()=>open?hide():setOpen(true)}>
-      <span>{current?.label||placeholder}</span><i aria-hidden="true"><IconChevronDown size={13}/></i>
+      {!iconOnly&&<span>{current?.label||placeholder}</span>}<i aria-hidden="true"><IconChevronDown size={13}/></i>
     </button>
     {open&&!disabled&&<div ref={menuRef} id={menuId} className={'soft-select-menu'+(placement?.above?' drop-up':'')} role="listbox" aria-label={ariaLabel}
       style={placement?{left:placement.left,top:'calc('+placement.anchor+'px '+(placement.above?'-':'+')+' var(--space-1))',width:placement.width,
