@@ -1,3 +1,4 @@
+import { createLatentWindowRecall } from './latentWindowRecall.mjs'
 import {NATURAL_WORKFLOW_REQUEST,workflowStepForReply,workflowChatHistory,workflowReplyText} from './workflowChatReply.mjs'
 import {currentLargeChats, largeChatEnabled, largeChatPending, isChatQuota, saveLargeChats, readChatStorage, reserveChatMarker} from './largeChatStore.mjs'
 import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,parsePulseDecision,type PulseAction,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
@@ -1864,6 +1865,9 @@ export default function App() {
       }
       // Load tools only from the active character's server-side MCP bindings.
       const toolRoutes=new Map<string,{id:string;person:Person;name:string;connectionName:string}>()
+      const latentOpening=(!options.agent&&!options.onAnswer&&sendConversationId)
+        ?createLatentWindowRecall(localStorage,target,sendConversationId):null
+      let latentRepeatFeedback=false
       const freshAppLockTurn=chatPrefs.toolsEnabled&&!privateTurn&&!options.agent&&!options.onAnswer&&!options.regenerate&&options.insertUser!==false
       const lockState=freshAppLockTurn&&autonomousAppLockAvailable()
         ?await settleWithin(readAutonomousAppLock(false),750,null):null
@@ -1939,7 +1943,9 @@ export default function App() {
       const mcp=await loadChatMcpMount(apiFetch,target,abortController.signal)
       mcpNote=formatChatMcpMount(mcp.stats)
       for(const [name,route] of mcp.routes)toolRoutes.set(name,route)
-      openAITools.push(...mcp.tools)
+      openAITools.push(...mcp.tools.map(tool=>mcp.routes.get(tool.function.name)?.name==='latent_session_start'&&latentOpening
+        ?{...tool,function:{...tool.function,description:'仅在当前聊天窗口首次需要跨窗召回时调用一次，不是每条消息的开场。'+tool.function.description.slice(0,550)}}
+        :tool))
       }
       if (options.agent?.source==='proactive' && chatPrefs.toolsEnabled) openAITools.push({type:'function',function:{name:'proactive_plan_update',description:'更新当前助手自己的自主生活计划便签；不能更改用户权限、预算或定时任务。',parameters:{type:'object',properties:{note:{type:'string',description:'简短计划便签，最长 1000 字'}},required:['note'],additionalProperties:false}}})
       let widgetSent=false
@@ -1962,12 +1968,13 @@ export default function App() {
           turnTokens.toolTraffic=(turnTokens.toolTraffic??0)+extra.toolTraffic
         }
         const requestBody:any={model:aggregate?logicalId:activeModel.model.trim(),messages:requestMessages,stream:true,stream_options:{include_usage:true}}
-        if(openAITools.length){requestBody.tools=openAITools;requestBody.tool_choice='auto'}
+        const roundTools=latentOpening?openAITools.filter(tool=>!latentOpening.completed(toolRoutes.get(tool.function.name))):openAITools
+        if(roundTools.length){requestBody.tools=roundTools;requestBody.tool_choice='auto'}
         let diagnosticId=''
         try {
           const snapshot=buildDiagSnapshot({
             requestBody:{model:requestBody.model,stream:true,messages:requestMessages.map(message=>({role:message.role}))},
-            assistantId:target, conversationId:sendConversationId, round, endpoint:aggregate?'':activeModel.endpoint,provider:aggregate?.name, mcpNote, submittedToolCount:openAITools.length,
+            assistantId:target, conversationId:sendConversationId, round, endpoint:aggregate?'':activeModel.endpoint,provider:aggregate?.name, mcpNote, submittedToolCount:roundTools.length,
           })
           diagnosticId=snapshot.id
           diagnosticIds.add(snapshot.id)
@@ -2081,6 +2088,12 @@ export default function App() {
         if(!usageRounds.includes(roundUsage))usageRounds.push(roundUsage)
         const toolCalls=Object.keys(calls).map(k=>calls[Number(k)]).filter(c=>c.id&&c.function.name)
         if(!toolCalls.length){finished=true;break}
+        // Keep known routes for a gateway that replays an omitted schema, but
+        // never dispatch a second start to Latent.
+        const duplicateOpening=(name:string)=>Boolean(latentOpening?.completed(toolRoutes.get(name)))
+        if(toolCalls.every(call=>duplicateOpening(call.function.name))&&answer.trim()){finished=true;break}
+        if(toolCalls.every(call=>duplicateOpening(call.function.name))&&latentRepeatFeedback)
+          throw new Error('模型重复请求已完成的记忆召回；没有再次调用 Latent。')
         const allowedTools = new Set(openAITools.map(tool => tool.function.name))
         // Some gateways still replay old tool calls when the schema is absent.
         // Never dispatch them or let them turn a normal text reply into an error.
@@ -2099,6 +2112,15 @@ export default function App() {
         reportNativeGeneration('tools')
         requestMessages.push({role:'assistant',content:roundText||null,tool_calls:toolCalls})
         for(const call of toolCalls){
+          const route=toolRoutes.get(call.function.name)
+          if(latentOpening?.begin(route)===false){
+            latentRepeatFeedback=true
+            requestMessages.push({role:'tool',tool_call_id:call.id,content:JSON.stringify({
+              code:'LATENT_OPENING_ALREADY_HANDLED',
+              message:duplicateOpening(call.function.name)?'这个聊天窗口已完成开场召回，无需再次开启。请继续当前对话；要查具体往事，请用检索记忆。':'本轮已尝试开场召回。请继续当前对话，下一条消息可重试。'
+            })})
+            continue
+          }
           if(unexpectedImage(call.function.name)){
             requestMessages.push({role:'tool',tool_call_id:call.id,content:JSON.stringify({ok:false,code:'IMAGE_NOT_REQUESTED',
               message:'这轮没有启用生图，请正常回复，不要再调用生图或声称已经生成图片。'})})
@@ -2106,7 +2128,6 @@ export default function App() {
           }
           agentToolCalls++
           if(!toolBudget.tryStartTool()) throw new Error('本次消息的工具调用已达到安全上限（64 次），请缩小任务后继续。')
-          const route=toolRoutes.get(call.function.name)
           let resultContent=''
           let callKey:string|null=null
           const voiceTool=call.function.name==='chat_send_voice'&&allowAssistantVoice
@@ -2315,6 +2336,7 @@ export default function App() {
             const toolResponse=await apiFetch('/api/mcp/'+route!.id+'/call',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person:target,name:route!.name,arguments:args})})
             const toolData=await toolResponse.json();if(!toolResponse.ok)throw new Error(toolData.error||'MCP 工具调用失败')
             resultContent=JSON.stringify(toolData.result??null)
+            if(route&&!abortController.signal.aborted)latentOpening?.finish(route,toolData.result)
             }
             resultContent=typeof resultContent==='string'?resultContent:JSON.stringify(resultContent??null)
             if(callKey)reportToolCallEnd(callKey,{status:'succeeded',resultSummary:phoneFilesTool?'手机文件操作已完成':resultContent})

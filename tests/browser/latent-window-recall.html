@@ -1,0 +1,83 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body>
+<div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {localHandle} from '/src/localBackend.mjs'
+import {LATENT_OPENINGS_KEY} from '/src/latentWindowRecall.mjs'
+const root=createRoot(document.getElementById('app')),owner='assistant-yanweixi',q=s=>document.querySelector(s)
+const modelUrl=location.origin+'/latent-model-fixture/v1',mcpUrl='https://latent-tools.fixture.invalid/mcp'
+const network=window.fetch
+const tools=['latent_session_start','latent_search','latent_append']
+const calls=[],requests=[]
+let startAlias=''
+const assert=(x,m)=>{if(!x)throw Error(m)}
+async function until(fn,m){for(let i=0;i<150;i++){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,35))}throw Error(m)}
+const sse=delta=>new Response('data: '+JSON.stringify({choices:[{delta}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+const invoke=(name,id,args={})=>({id,type:'function',function:{name,arguments:JSON.stringify(args)}})
+try{
+ window.fetch=async (input,init)=>{
+   const url=String(input)
+   if(url===mcpUrl){
+     const payload=JSON.parse(init.body)
+     if(payload.method==='notifications/initialized')return new Response(null,{status:204})
+     let result
+     if(payload.method==='initialize')result={protocolVersion:'2025-03-26'}
+     else if(payload.method==='tools/list')result={tools:tools.map(name=>({name,description:'合成记忆工具',inputSchema:{type:'object'}}))}
+     else if(payload.method==='tools/call'){
+       calls.push(payload.params.name)
+       result={content:[{type:'text',text:payload.params.name==='latent_session_start'?'合成开场回忆，仅传实际调用':'合成检索结果'}]}
+     }else throw Error('意外的测试 MCP 请求')
+     return Response.json({jsonrpc:'2.0',id:payload.id,result},{headers:{'mcp-session-id':'fixture'}})
+   }
+   if(url!==modelUrl+'/chat/completions')return network(input,init)
+   const payload=JSON.parse(init.body)
+   if(!payload.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+   const names=(payload.tools||[]).map(t=>t.function.name)
+   const has=key=>names.find(n=>n.endsWith(key))
+   const last=payload.messages.at(-1)
+   requests.push({role:last.role,names})
+   if(last.role==='tool'){
+     assert(!has('latent_session_start'),'成功后同一轮下一次请求仍发送开场工具定义')
+     assert(has('latent_search')&&has('latent_append'),'开场去重误伤了正常查写工具')
+     const prior=payload.messages.findLast(m=>m.role==='user').content
+     return sse({content:prior.includes('上次')?'老事找到了。':'第一轮正常回复。'})
+   }
+   if(last.content.includes('刚进来')){
+     startAlias=has('latent_session_start')
+     assert(startAlias,'首次开场召回工具缺失')
+     assert(payload.tools.find(t=>t.function.name===startAlias).function.description.includes('不是每条消息'),'工具说明没限定开场')
+     return sse({tool_calls:[{index:0,...invoke(startAlias,'start-1')},{index:1,...invoke(startAlias,'start-duplicate')}]})
+   }
+   assert(!has('latent_session_start'),'同一聊天的后续轮次仍挂开场工具')
+   assert(has('latent_search')&&has('latent_append'),'后续闲聊误卸载了正常记忆工具')
+   if(last.content.includes('上次'))return sse({tool_calls:[{index:0,...invoke(has('latent_search'),'search-1',{query:'灯塔'})}]})
+   return sse({content:'正常接着聊。'})
+ }
+ const conn=(await (await localHandle('/api/mcp',{method:'POST',body:JSON.stringify({name:'Latent 模拟',url:mcpUrl})})).json()).connection
+ assert((await localHandle('/api/mcp/bindings',{method:'PUT',body:JSON.stringify({person:owner,connectionIds:[conn.id]})})).ok,'无法绑定模拟服务')
+ const vendor={id:'fixture',name:'模拟',endpoint:modelUrl,apiProtocol:'openai',keys:[{id:'fixture-key',value:'fake-key'}],models:[{id:'fixture-model',selected:true}]}
+ for(const [key,value] of Object.entries({assistants:[{id:owner,name:'甲'}],vendors:[vendor],
+  modelProfiles:[{id:'fixture-profile',name:'模拟',vendorId:vendor.id,endpoint:modelUrl,model:'fixture-model'}],
+  defaultModel:'fixture-profile',activeConversationIds:{[owner]:'chat-a'},conversations:{[owner]:[{id:'chat-a',title:'当前',messages:[]}]},
+  chatDisplay:{toolsEnabled:true,timeEnabled:false},
+ }))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry'),'未打开主页')).click()
+ async function send(text,reply){
+   const field=await until(()=>q('.qj-compose-input')&&!q('[aria-label="停止生成"]')&&q('.qj-compose-input'),'输入区域未就绪')
+   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,text)
+   field.dispatchEvent(new Event('input',{bubbles:true}))
+   ;(await until(()=>q('[aria-label="发送"]:not(:disabled)'),'不能发送')).click()
+   await until(()=>[...document.querySelectorAll('.qj-ai-bubble')].some(node=>node.textContent.includes(reply)),'未收到 '+reply)
+ }
+ await send('我刚进来。','第一轮正常回复。')
+ await send('今天随便聊聊。','正常接着聊。')
+ await send('还记得上次说的灯塔吗？','老事找到了。')
+ assert(calls.join(',')==='latent_session_start,latent_search','开场执行重复或检索没有发出：'+calls.join(','))
+ assert(!localStorage.getItem(LATENT_OPENINGS_KEY).includes('合成开场回忆'),'去重标记不应存外接记忆正文')
+ document.getElementById('result').textContent='PASS'
+}catch(error){document.getElementById('result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount();window.fetch=network}
+</script></body></html>
