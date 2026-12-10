@@ -35,6 +35,8 @@ const scenarios=tests.flatMap(name=>name==='chat-vision-protocols'
     ? ['direct','aggregate'].map(protocol=>({name,protocol}))
     : name==='settings-paper-skins'
       ? [{name},{name,theme:'crayon'}]
+  : name==='ui-density-theme-audit'
+      ? [{name},{name,theme:'crayon',width:320},{name,theme:'theme',width:320}]
   : name==='home-marks'
       ? [{name},{name,theme:'custom'}]
       : [{name}])
@@ -56,14 +58,14 @@ try{
     console.log('PASS settings-header-prints')
   }
   const failures=[]
-  for(const {name,protocol,theme} of scenarios){
+  for(const {name,protocol,theme,width=393} of scenarios){
     const label=protocol||theme?name+':'+(protocol||theme):name
     const context=await browser.createBrowserContext()
     try{
       const page=await context.newPage()
       const errors=[]
       page.on('pageerror',error=>errors.push(String(error)))
-      await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true})
+      await page.setViewport({width,height:852,isMobile:true,hasTouch:true})
       await page.goto('http://127.0.0.1:'+address.port+'/tests/browser/'+name+'.html'+(protocol?'?protocol='+protocol:theme?'?theme='+theme:''),{waitUntil:'domcontentloaded'})
       if(name==='chat-composer-ime'||name==='circle-composer-ime'){
         for(const phase of ['text','ime']){

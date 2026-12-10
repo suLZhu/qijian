@@ -397,7 +397,7 @@
 .tool-dash-policy-name{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;min-width:0}
 .tool-dash-policy code{font:500 var(--type-caption)/1.4 ui-monospace,monospace;color:var(--text-primary);overflow-wrap:anywhere;background:var(--transparent);border:0;padding:0}
 .tool-dash-policy-name small{font-size:var(--type-caption);color:var(--text-secondary);line-height:1.4}
-.tool-dash-policy .tool-dash-chip-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;background:var(--bg-subtle);border-radius:var(--radius-pill);padding:2px}
+.tool-dash-policy .tool-dash-chip-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;background:var(--transparent);border-radius:0;padding:2px}
 .tool-dash-policy .tool-dash-chip{min-height:28px;padding:2px 4px;border:0;border-radius:var(--radius-pill);background:var(--transparent);color:var(--text-secondary);font-size:var(--type-caption);white-space:nowrap}
 .tool-dash-policy .tool-dash-chip.active{background:var(--accent-color);color:var(--accent-text)}
 

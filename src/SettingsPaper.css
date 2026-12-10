@@ -49,6 +49,11 @@ body.base-ui .qj-preview[data-settings-surface]{
 .qj-preview[data-settings-surface]{
   --qj-form-field-fill:var(--settings-field-bg,var(--transparent));
 }
+/* An outer paper layer is different from a field surface. Supplier edits
+   retain the themes' readable outlined input, including the Base URL. */
+.qj-preview[data-settings-surface] .vendor-config-fields{
+  --qj-form-field-fill:var(--settings-field-bg,var(--bg-surface));
+}
 .qj-preview[data-settings-surface] :is(.soft-select-trigger,.vendor-config-fields .vendor-config-input,
   .image-settings .settings-form-row > input,
   .settings-chat-injection input:not([type=checkbox]),.media-settings .media-model-entry){

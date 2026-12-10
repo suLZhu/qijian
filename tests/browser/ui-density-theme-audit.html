@@ -22,6 +22,13 @@ function audit(label){
   check(node.scrollWidth<=node.clientWidth+2,label+' 横向溢出 '+node.scrollWidth+'/'+node.clientWidth)
  }
  const top=q('.qj-topbar')
+ const settingsSurface=view.dataset.settingsSurface
+ if(settingsSurface){
+   for(const node of [top,panel,q('.qj-row-group'),q('.qj-settings-switch-assistant')].filter(Boolean)){
+     check(getComputedStyle(node).backgroundColor==='rgba(0, 0, 0, 0)',label+' 叠底 '+node.className)
+   }
+ }
+
  const bounds=top.getBoundingClientRect()
  for(const node of top.querySelectorAll('button')){
   if(node.offsetWidth&&getComputedStyle(node).visibility!=='hidden'){
@@ -38,7 +45,9 @@ try{
   const pack=normalizeThemePack({name:'局部覆盖验收',tokens:{'accent-color':'#ffad2e','border-color':'#347988','border-width':'2px','radius-control':'13px','ui-control-height':'38px','ui-row-height':'48px','ui-content-gutter':'10px','space-2':'9px'}})
   upsertThemePack(pack);setActivePack(pack.id)
  }
+ if(mode==='crayon')setActivePack('qijian-crayon-childbook')
  root.render(React.createElement(App))
+ if(mode==='crayon')await until(()=>q('.qj-preview[data-scrapbook]'),'内置蜡笔主题未载入')
  await until(()=>q('.qj-shade-trigger'),'未进入主页')
  audit('主页')
  await openSettings()

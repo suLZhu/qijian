@@ -48,12 +48,23 @@ try{
  check(clear(imageInput)&&read(imageInput).borderBottomWidth==='1px'&&parseInt(read(imageInput).borderRadius)>=6,'生图模型仍是系统矩形输入框：'+[read(imageInput).backgroundColor,read(imageInput).borderBottomWidth,read(imageInput).borderRadius,read(imageInput).borderBottomStyle].join(','))
  back();await entry('供应商与订阅')
  await hit(()=>[...document.querySelectorAll('.vendor-kelivo-provider-row button, button.vendor-kelivo-provider-row')].find(x=>x.textContent.includes('示例中转')),'找不到示例供应商')
+ const more=await until(()=>q('.vendor-config-more-head'),'供应商其他设置未出现')
+ check(clear(more)&&clear('.vendor-config-fields'),'供应商配置仍有整块底色')
+ const backup=[...document.querySelectorAll('.vendor-config-info label,.vendor-config-info')].find(x=>x.textContent.trim()==='备用 Key')
+ check(backup?.querySelector('input'),'备用 Key 入口未显示')
+ backup.querySelector('input').click()
+ await until(()=>q('.vendor-key-add-card'),'备用 Key 无法展开')
+ check(clear('.vendor-key-add-card'),'备用 Key 表单仍有整块底色')
  await hit(()=>q('.vendor-detail-tabs button:last-child')||text('button','模型'),'未找到供应商模型页')
  const model=await until(()=>q('.vendor-model-card'),'已选模型未展示')
- for(const node of [model,q('.vendor-model-brand'),q('.model-chip'),q('.vendor-kelivo-bottomdock'),q('.vendor-kelivo-bottomdock button')]){
+ for(const node of [model,q('.vendor-model-cards'),q('.vendor-model-brand'),q('.model-chip'),q('.vendor-kelivo-bottomdock'),q('.vendor-kelivo-bottomdock button')]){
    check(node&&clear(node),'第三张图的叠底残留：'+node?.className)
  }
  check(q('button[aria-label="获取模型列表"]')&&q('button[aria-label="手动添加模型"]'),'模型操作不可用')
+ back();await until(()=>q('.vendor-kelivo-provider-list'),'模型设置未返回渠道列表')
+ back();await entry('备份、诊断、说明');await tab('工具看板')
+ const policy=await until(()=>q('.tool-dash-policy .tool-dash-chip-row'),'工具权限行未加载')
+ check(clear(policy),'工具权限筛选仍有整块底色')
  q('#result').textContent='PASS';root.unmount()
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 </script>

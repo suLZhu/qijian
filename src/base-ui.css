@@ -37,10 +37,13 @@ body.base-ui :is(.tool-dash-stats>div,.tool-dash-filters,.tool-dash-empty,
   border-bottom:var(--border-width) var(--border-style) var(--ui-divider) !important; border-radius:0 !important;
   box-shadow:none !important;
 }
-body.base-ui :is(.backup-warning,.vendor-key-manager-stats>div,.vendor-key-manager-row,
+/* Do not repaint the supplier rows when Flower Notes is selected. */
+body.base-ui :is(.vendor-key-manager-stats>div,.vendor-key-manager-row,
 .vendor-key-add-card,.vendor-config-more-head,.vendor-model-cards,.vendor-selected-models,
-.vendor-available-models,.theme-page .beautify-list,
-.tool-dash-error,.tool-dash-badge,
+.vendor-available-models,.theme-page .beautify-list) {
+  background:var(--settings-content-bg,var(--transparent)) !important;
+}
+body.base-ui :is(.backup-warning,.tool-dash-error,.tool-dash-badge,
 .memory-sheet-badge,.memory-sheet-badge.candidate,.memory-sheet-badge.active,
 .memory-sheet-badge.rejected) { background:var(--bg-surface) !important; }
 
