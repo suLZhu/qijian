@@ -1885,7 +1885,7 @@ export default function App() {
       // The active assistant may manage only worldbook entries bound to itself.
       if (chatPrefs.toolsEnabled && !privateTurn && options.agent?.allowTools !== false) {
       openAITools.push({type:'function',function:{name:'phone_widget_mount',
-        description:'管理当前助手的小手机组件。修改、重新生成或调整样式必须用 operation=update，按 id、准确旧名称 name 或桌面槽位 slot 找原组件，保留同一 ID 和本地存档。只传要替换的 HTML/CSS/JS 字段。仅当用户明确要求新建时用 operation=create，并等用户确认。五子棋用 game=gomoku 内置模板。自定义组件可调用 qijian.onAction、render、get/set、context；context 只读本助手的有限摘要，禁止外部网络。realtime 另需用户授权。',
+        description:'管理当前助手的小手机组件。修改、重新生成或调整样式必须用 operation=update，按 id、准确旧名称 name 或桌面槽位 slot 找原组件，保留同一 ID 和本地存档。只传要替换的 HTML/CSS/JS 字段。仅当用户明确要求新建时用 operation=create，并等用户确认。五子棋用 game=gomoku 内置模板。自定义组件可调用 qijian.onAction、render、get/set、context；context 只读本助手的有限摘要，禁止外部网络。登录链接用 HTML 的绝对 HTTPS href，用户点击并确认后才由系统浏览器打开；不要用脚本打开窗口。realtime 另需用户授权。',
         parameters:{type:'object',properties:{
           operation:{type:'string',enum:['update','create']},
           id:{type:'string',description:'更新时优先用原组件 ID'},

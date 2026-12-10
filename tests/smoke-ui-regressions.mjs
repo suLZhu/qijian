@@ -16,7 +16,7 @@ const fixtures=[
 // every other fixture through the same real Vite/browser harness.
 // These pages need dedicated drivers: the core icon matrix pixel test or
 // standalone widget scripts for sandbox state, trusted clicks, and reload.
-const specialisedFixtures=new Set(['icon-system-matrix','phone-widget-persistence','phone-widget-realtime','phone-widget-styles'])
+const specialisedFixtures=new Set(['icon-system-matrix','phone-widget-persistence','phone-widget-realtime','phone-widget-styles','phone-widget-links'])
 const expanded=process.argv.includes('--expanded')
 const selectedFixtures=expanded
   ? readdirSync(new URL('./browser/',import.meta.url))

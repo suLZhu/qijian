@@ -20,6 +20,23 @@ const HTML_TAGS=['div','span','p','strong','em','small','section','ul','li','but
 const HTML_ATTRS=['class','id','style','type','placeholder','aria-label','value','data-action','data-input','data-output','disabled','checked',
   'title','lang','dir','role','for','open','min','max','step','selected','colspan','rowspan']
 
+export function widgetHttpsUrl(raw){
+  if(typeof raw!=='string'||raw.length>2048||/[\u0000-\u0020\u007f\\]/.test(raw)||!/^https:\/\//i.test(raw))return null
+  try{
+    const url=new URL(raw)
+    return url.protocol==='https:'&&url.hostname&&!url.username&&!url.password&&!url.port?url.href:null
+  }catch{return null}
+}
+
+// Link messages carry only an index. A widget never supplies a URL to the
+// host at runtime and cannot navigate without a separate host confirmation.
+export function widgetLinkMessage(event,source,token,links){
+  const value=event.data
+  if(event.source!==source||event.origin!=='null'||value?.channel!=='qijian-widget-link-v1'||value.token!==token||
+    !Number.isInteger(value.index)||value.index<0||value.index>=links.length)return null
+  return links[value.index]
+}
+
 // Templates are inert: user markup is not attached to the host DOM. Treat
 // embedded styles as text and use the HTML allowlist on the remaining fragment.
 export function prepareSandboxMarkup(source,sanitize,doc=document){
@@ -32,11 +49,27 @@ export function prepareSandboxMarkup(source,sanitize,doc=document){
     if(!type||type==='text/css')embeddedStyles.push({css:node.textContent||'',media:node.getAttribute('media')||''})
     node.remove()
   }
+  const links=[]
+  // Author hrefs never reach the iframe. Keep their label/classes, but
+  // replace external navigation with a button handled by the parent.
+  for(const node of fragment.content.querySelectorAll('[data-widget-link]'))node.removeAttribute('data-widget-link')
+  for(const node of fragment.content.querySelectorAll('a[href],button[data-open-url]')){
+    if(node.namespaceURI!=='http://www.w3.org/1999/xhtml')continue
+    const url=widgetHttpsUrl(node.getAttribute(node.localName==='a'?'href':'data-open-url'))
+    if(!url||links.length>=24)continue
+    const button=doc.createElement('button')
+    for(const attr of ['id','class','style','aria-label','title','disabled'])if(node.hasAttribute(attr))button.setAttribute(attr,node.getAttribute(attr))
+    button.type='button'
+    button.setAttribute('data-widget-link',String(links.length))
+    links.push(url)
+    button.append(...node.childNodes)
+    node.replaceWith(button)
+  }
   const html=sanitize(fragment.innerHTML,{
-    ALLOWED_TAGS:HTML_TAGS,ALLOWED_ATTR:HTML_ATTRS,ALLOW_DATA_ATTR:false,ALLOW_ARIA_ATTR:false,
+    ALLOWED_TAGS:HTML_TAGS,ALLOWED_ATTR:[...HTML_ATTRS,'data-widget-link'],ALLOW_DATA_ATTR:false,ALLOW_ARIA_ATTR:false,
     FORBID_TAGS:['script','style','iframe','object','embed','form','link','base','meta','svg','math','img'],
   })
-  return {html,embeddedStyles}
+  return {html,embeddedStyles,links}
 }
 // The parent must use sandbox="allow-scripts" without allow-same-origin.
 // The iframe CSP separately suppresses remote styles, fonts and other loads,
@@ -120,6 +153,11 @@ window.addEventListener('message',event=>{
   }
 });
 document.addEventListener('click',event=>{
+ const link=event.target.closest('button[data-widget-link]');
+ if(link){
+   if(event.isTrusted&&!link.disabled)parent.postMessage({channel:'qijian-widget-link-v1',token,index:Number(link.dataset.widgetLink)},'*');
+   return;
+ }
  const target=event.target.closest('[data-action]');
  if(!target)return;
  const fields=Object.create(null);

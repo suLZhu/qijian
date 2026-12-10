@@ -1,0 +1,17 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {CustomSandboxWidget} from '/src/phoneWidgets/custom'
+import {UiDialogHost} from '/src/UiDialogHost'
+import '/src/index.css'
+window.openedWidgetLinks=[]
+window.AiHomeSystem={status(){return {}},openUrl(url){window.openedWidgetLinks.push(url)}}
+const state={config:{
+ html:'<a href="https://example.test/login" target="_blank"><strong>登录测试入口</strong></a><button data-open-url="https://example.test/help">帮助入口</button><a href="javascript:noop()">危险协议</a><button data-widget-link="0">伪造入口</button>',
+ css:'',
+ js:'self.window?.open?.("https://nope.test")'
+}}
+createRoot(document.querySelector('#app')).render(React.createElement(React.Fragment,null,React.createElement(UiDialogHost),
+  React.createElement(CustomSandboxWidget,{person:'widget-link-owner',id:'entry',state})))
+</script></body></html>

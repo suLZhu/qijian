@@ -1,7 +1,9 @@
 import {useLayoutEffect,useMemo,useRef,useState} from 'react'
+import {openExternalUrl} from '../nativeSystem.mjs'
+import {confirmDialog,alertDialog} from '../uiDialog'
 import createDOMPurify from 'dompurify'
 import {handleWidgetRequest,widgetMessage,widgetStorageKey} from '../widgetContext.mjs'
-import {normalizeSandboxConfig,prepareSandboxMarkup,sandboxDocument} from '../sandboxWidget.mjs'
+import {normalizeSandboxConfig,prepareSandboxMarkup,sandboxDocument,widgetLinkMessage} from '../sandboxWidget.mjs'
 import {normalizeWidgetCommand,parseWidgetRealtimeMessage,runWidgetJob,type WidgetBridge,type WidgetEventKind,type WidgetJson,type WidgetUpdateCommand} from '../phoneWidgetBridge.mjs'
 
 // RichText has its own stricter policy and global hooks. Do not share their purifier.
@@ -63,9 +65,8 @@ function WidgetFrame({person,id,state,onEvent}:WidgetProps) {
     }
     return ()=>observer.disconnect()
   },[])
-  const srcDoc=useMemo(()=>theme?sandboxDocument({...config,token,theme,
-    ...prepareSandboxMarkup(config.html,(markup,options)=>widgetPurifier.sanitize(markup,options)),
-  }):null,[config,token,theme])
+  const markup=useMemo(()=>prepareSandboxMarkup(config.html,(markup,options)=>widgetPurifier.sanitize(markup,options)),[config.html])
+  const srcDoc=useMemo(()=>theme?sandboxDocument({...config,token,theme,...markup}):null,[config,token,theme,markup])
 
   const restoreCommand=()=>{
     if(!interactive||readGrant(interactiveGrantKey)!==configKey)return
@@ -76,6 +77,8 @@ function WidgetFrame({person,id,state,onEvent}:WidgetProps) {
     if(!srcDoc)return
     let active=true, inFlight=0,lastUserAction=0,received=0
     const seen=new Set<string>()
+    const linkPrompt=new AbortController()
+    let askingLink=false
     function relay(kind:WidgetEventKind,action:string|undefined,value:WidgetJson,sequence:string){
       const bridge=callback.current
       if(!bridge||!interactive||readGrant(interactiveGrantKey)!==configKey)return
@@ -114,6 +117,21 @@ function WidgetFrame({person,id,state,onEvent}:WidgetProps) {
     const listen=(event:MessageEvent)=>{
       const target=frame.current?.contentWindow
       if(!target)return
+      const url=widgetLinkMessage(event,target,token,markup.links)
+      if(url){
+        if(askingLink)return
+        askingLink=true
+        void confirmDialog({title:'打开外部网页',message:url,confirmLabel:'在浏览器打开'},linkPrompt.signal).then(confirmed=>{
+          if(!active||!confirmed)return
+          if(openExternalUrl(url))return
+          const link=document.createElement('a')
+          link.href=url
+          link.target='_blank'
+          link.rel='noopener noreferrer'
+          link.click()
+        }).catch(()=>{if(active)void alertDialog('无法打开外部网页，请在浏览器手动打开。')}).finally(()=>{askingLink=false})
+        return
+      }
       const request=widgetMessage(event,target,token)
       if(request){
         if(inFlight>=8){
@@ -148,8 +166,8 @@ function WidgetFrame({person,id,state,onEvent}:WidgetProps) {
       if(!readInteraction(runtimeKey,configKey))relay('app_opened',undefined,null,'open')
       else publishSaved()
     }
-    return()=>{active=false;window.removeEventListener('message',listen);window.removeEventListener(commandChanged,receiveCommand)}
-  },[person,id,token,interactive,configKey,sessionId,interactiveGrantKey,runtimeKey,srcDoc])
+    return()=>{active=false;linkPrompt.abort();window.removeEventListener('message',listen);window.removeEventListener(commandChanged,receiveCommand)}
+  },[person,id,token,interactive,configKey,sessionId,interactiveGrantKey,runtimeKey,srcDoc,markup])
   return <div ref={container} className="phone-custom-widget">
     {srcDoc&&<iframe title="自定义微件" sandbox="allow-scripts" referrerPolicy="no-referrer" ref={frame} srcDoc={srcDoc} onLoad={restoreCommand}/>}
     {canInteract&&<label><input type="checkbox" checked={interactive} onChange={event=>{
