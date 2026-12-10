@@ -137,6 +137,17 @@ public class AutonomousLockPlugin extends Plugin {
         });
     }
 
+    @PluginMethod public void applyFromChat(PluginCall call) {
+        main.post(() -> {
+            Object value = call.getData().opt("minutes");
+            int minutes = value instanceof Number ? ((Number) value).intValue() : 0;
+            boolean ok = supported() && value instanceof Number && ((Number) value).doubleValue() == minutes
+                && AutonomousAppLock.applyFromChat(getContext(), call.getString("assistantId", ""),
+                    call.getString("app", ""), minutes);
+            finish(call, ok, 0L);
+        });
+    }
+
     @PluginMethod public void release(PluginCall call) {
         execute(() -> finish(call, supported() &&
             AutonomousAppLock.release(getContext(), call.getString("assistantId", ""), call.getString("pkg", "")), 0L));

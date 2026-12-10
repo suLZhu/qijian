@@ -37,6 +37,22 @@ export async function releaseAutonomousAppLock(assistantId,expectedPackage){
   try{return (await plugin().release({assistantId,pkg:status.lockedPkg})).ok===true}catch{return false}
 }
 
+// Only a fresh, explicit instruction can select the app and duration. The
+// model receives no writable parameters and cannot choose another target.
+export function parseChatAppLockRequest(text){
+  if(typeof text!=='string'||text.length>100)return null
+  const match=text.trim().match(/^(?:请(?:你)?|麻烦(?:你)?|帮我|给我|试试|试一下|就)?\s*(?:先\s*)?(?:临时)?(?:锁定|锁住|锁一下|锁)\s*[「“"]?([^「」“”"\n。！!?？；;，,]{1,40}?)[」”"]?\s*(10|20|30|十|二十|三十)\s*分钟(?:\s*(?:吧|试试|试一下|看看))?[。！!]?$/u)
+  if(!match)return null
+  const app=match[1].trim()
+  if(!app||/[0-9十]$/.test(app)||/^(?:手机|所有|全部|任意|这个|那个|应用|App)$/i.test(app)||/[\x00-\x1f\x7f]/.test(app))return null
+  return {app,minutes:({'十':10,'二十':20,'三十':30})[match[2]]||Number(match[2])}
+}
+
+export async function applyChatAppLock(assistantId,{app,minutes}){
+  if(!autonomousAppLockAvailable()||!AUTONOMOUS_LOCK_OPTIONS.includes(minutes))return false
+  try{return (await plugin().applyFromChat({assistantId,app,minutes})).ok===true}catch{return false}
+}
+
 export function requestsAutonomousUnlock(text){
   if(typeof text!=='string')return false
   const input=text.trim().slice(0,250)

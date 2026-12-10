@@ -19,6 +19,7 @@ export const POLICY_HELP = '自动执行：工具直接运行 · 执行前询问
 
 // 工具 ID → 中文用途。ID 原样保留在页面上（便于对照日志），中文用途只是辅助说明。
 const TOOL_PURPOSES = {
+  autonomous_app_lock:'自主生活 · 试锁已选应用',
   autonomous_app_unlock:'自主生活 · 解除临时应用锁',
   phone_files_list:'手机文件 · 列出文件',
   phone_file_read:'手机文件 · 读取',

@@ -7,7 +7,7 @@ import {claimHomePhraseRefresh,finishHomePhraseRefresh,PULSE_SURFACE_EVENT,publi
 import {nextHomePhraseRefresh} from './homePhrases.mjs'
 import {MoodPulseControls} from './PhoneMoodDashboard'
 import {AutonomyAppLockSettings} from './AutonomyAppLockSettings'
-import {autonomousAppLockAvailable,createAutonomousLockRuntime,readAutonomousAppLock,releaseAutonomousAppLock,requestsAutonomousUnlock} from './autonomousAppLock.mjs'
+import {applyChatAppLock,parseChatAppLockRequest,autonomousAppLockAvailable,createAutonomousLockRuntime,readAutonomousAppLock,releaseAutonomousAppLock,requestsAutonomousUnlock} from './autonomousAppLock.mjs'
 import {isPhoneFileTool,phoneFilesAvailable,phoneFileTools,readPhoneFilesEnabled,runPhoneFileTool} from './phoneFiles.mjs'
 import type {CircleReply} from './CompanionCircle'
 import {linkAbortSignals,requestDeadline} from './requestAbort.mjs'
@@ -1863,8 +1863,10 @@ export default function App() {
       }
       // Load tools only from the active character's server-side MCP bindings.
       const toolRoutes=new Map<string,{id:string;person:Person;name:string;connectionName:string}>()
-      const unlockStatus=chatPrefs.toolsEnabled&&!options.agent&&!options.onAnswer&&!options.regenerate&&options.insertUser!==false&&
-        requestsAutonomousUnlock(textInput)?await readAutonomousAppLock(false):null
+      const freshAppLockTurn=chatPrefs.toolsEnabled&&!privateTurn&&!options.agent&&!options.onAnswer&&!options.regenerate&&options.insertUser!==false
+      const chatLockRequest=freshAppLockTurn&&!options.pendingId&&!options.existingUserMessageId&&autonomousAppLockAvailable()?parseChatAppLockRequest(textInput):null
+      let triedChatLock=false
+      const unlockStatus=freshAppLockTurn&&requestsAutonomousUnlock(textInput)?await readAutonomousAppLock(false):null
       const canUnlockOwnTemporary=!!(unlockStatus?.enabled&&unlockStatus.assistantId===target&&unlockStatus.lockedPkg&&unlockStatus.lockedUntil>Date.now())
       const openAITools:any[]=[]
       let mcpNote=formatChatMcpMount({status:chatPrefs.toolsEnabled?'policy-disabled':'tools-disabled'})
@@ -1895,6 +1897,10 @@ export default function App() {
       openAITools.push({type:'function',function:{name:'worldbook_update_entry',description:'更新当前助手已绑定的世界书条目；必须先搜索并使用准确条目 ID。',parameters:{type:'object',properties:{id:{type:'string'},title:{type:'string'},keywords:{type:'string'},content:{type:'string'},always:{type:'boolean'},enabled:{type:'boolean'}},required:['id'],additionalProperties:false}}})
       if(!options.agent&&!options.onAnswer){
         openAITools.push(...assistantWorkflowTools)
+        if(chatLockRequest)openAITools.push({type:'function',function:{
+          name:'autonomous_app_lock',description:'执行用户本轮已明确点名和指定时长的临时试锁。没有参数，不能锁别的应用或延长时间。仅在工具明确成功时说已锁定。',
+          parameters:{type:'object',properties:{},additionalProperties:false},
+        }})
         if(canUnlockOwnTemporary)openAITools.push({type:'function',function:{
           name:'autonomous_app_unlock',description:'用户本轮明确要求提前解锁、且指的就是你当前锁定的应用时调用。不会解除用户的 PIN 隐私锁，不接收密码，不要假装成功。当前受限应用：'+(unlockStatus?.label||'未命名应用').slice(0,40),
           parameters:{type:'object',properties:{},additionalProperties:false},
@@ -2105,6 +2111,7 @@ export default function App() {
             const phoneTool=call.function.name==='phone_widget_mount'
             const phoneFilesTool=isPhoneFileTool(call.function.name)&&!options.agent&&!options.onAnswer
             const appUnlockTool=call.function.name==='autonomous_app_unlock'&&canUnlockOwnTemporary
+            const appLockTool=call.function.name==='autonomous_app_lock'&&chatLockRequest!==null
             const proactivePlanTool=call.function.name==='proactive_plan_update' && options.agent?.source==='proactive'
             const callNameTool=call.function.name==='user_choose_call_name'&&!options.agent
             const localWorldbookTool=['worldbook_create_entry','worldbook_search_entries','worldbook_update_entry'].includes(call.function.name)
@@ -2113,7 +2120,7 @@ export default function App() {
             const workspaceTool=call.function.name.startsWith('workspace_')
             const themeTool=call.function.name==='theme_pack_list'||call.function.name==='theme_pack_apply'||call.function.name==='theme_pack_save'
             const webTool=call.function.name==='web_search'||call.function.name==='open_web_page'
-            const logSource:ToolCallSource=(phoneTool||imageTool)?'widget':(proactivePlanTool||appUnlockTool)?'workflow':webTool?'web':(workspaceTool||phoneFilesTool)?'workspace':conversationTool?'memory':localWorldbookTool?'worldbook':workflowTool?'workflow':'mcp'
+            const logSource:ToolCallSource=(phoneTool||imageTool)?'widget':(proactivePlanTool||appUnlockTool||appLockTool)?'workflow':webTool?'web':(workspaceTool||phoneFilesTool)?'workspace':conversationTool?'memory':localWorldbookTool?'worldbook':workflowTool?'workflow':'mcp'
             // 真实调用点：模型发起的每一次工具调用都先登记（含随后被拒绝的），供聊天卡片与看板共用。
             let args:any;let argsParsed=true
             try{args=JSON.parse(call.function.arguments||'{}')}catch{argsParsed=false}
@@ -2124,7 +2131,7 @@ export default function App() {
               serverName:route?route.connectionName:'',
               arguments:argsParsed?args:call.function.arguments||'{}',eventId:toolRunId+':'+call.id,
             })
-            if(!phoneTool&&!phoneFilesTool&&!appUnlockTool&&!voiceTool&&!imageTool&&!callNameTool&&!proactivePlanTool&&!webTool&&!themeTool&&!workspaceTool&&!conversationTool&&!localWorldbookTool&&!workflowTool&&(!route||route.person!==target)) throw new Error('工具没有绑定到当前人物，已拒绝调用。')
+            if(!phoneTool&&!phoneFilesTool&&!appUnlockTool&&!appLockTool&&!voiceTool&&!imageTool&&!callNameTool&&!proactivePlanTool&&!webTool&&!themeTool&&!workspaceTool&&!conversationTool&&!localWorldbookTool&&!workflowTool&&(!route||route.person!==target)) throw new Error('工具没有绑定到当前人物，已拒绝调用。')
             if(!argsParsed)throw new Error('模型生成的工具参数不是合法 JSON。')
             if(!args||typeof args!=='object'||Array.isArray(args))throw new Error('工具参数必须是 JSON 对象。')
             await authorizeChatTool({ person:target, tool:route?route.name:call.function.name, signal:abortController.signal, fetchPolicy:apiFetch,
@@ -2236,6 +2243,14 @@ export default function App() {
                 window.dispatchEvent(new Event('aihome:theme-pack'))
                 resultContent=JSON.stringify({ok:true,pack:{id:pack.id,name:pack.name},message:'美化包「'+pack.name+'」已保存并应用。'})
               }
+            }else if(appLockTool&&chatLockRequest){
+              abortController.signal.throwIfAborted()
+              if(triedChatLock||Object.keys(args).length)throw new Error('本轮试锁只允许执行一次，不接受模型指定应用或时间。')
+              triedChatLock=true
+              const locked=await applyChatAppLock(target,chatLockRequest)
+              resultContent=JSON.stringify({ok:locked,message:locked
+                ?'已从现在起临时锁定 '+chatLockRequest.app+' '+chatLockRequest.minutes+' 分钟。打开该应用时生效；到点自动解锁，也可请同一个助手提前解除。'
+                :'没有设置临时锁。请检查是否由当前助手开启自主锁、应用是否在授权名单内、权限是否仍开启，或是否已有临时锁/正处于冷却。'})
             }else if(appUnlockTool){
               abortController.signal.throwIfAborted()
               const released=await releaseAutonomousAppLock(target,unlockStatus?.lockedPkg||'')

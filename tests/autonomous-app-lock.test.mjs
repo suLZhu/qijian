@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {autonomousLockContext,createAutonomousLockRuntime,parseAutonomousDecision,requestsAutonomousUnlock} from '../src/autonomousAppLock.mjs'
+import {autonomousLockContext,createAutonomousLockRuntime,parseAutonomousDecision,parseChatAppLockRequest,requestsAutonomousUnlock} from '../src/autonomousAppLock.mjs'
 
 const now=1765152000000
 const before=now-121*60000
@@ -70,5 +70,13 @@ test('repolls state and user activity after inference, never locks a different s
     })
     await runtime.tick()
     assert.equal(writes,0,change)
+  }
+})
+
+test('chat trial lock only accepts a direct app and one exact permitted duration',()=>{
+  assert.deepEqual(parseChatAppLockRequest('帮我锁抖音 10 分钟'),{app:'抖音',minutes:10})
+  assert.deepEqual(parseChatAppLockRequest('请锁定「示例应用」二十分钟吧。'),{app:'示例应用',minutes:20})
+  for(const text of ['别锁抖音10分钟','上次锁抖音20分钟','锁抖音10分钟？','锁抖音110分钟','锁抖音60分钟','帮我锁抖音','锁手机10分钟','先锁全部10分钟','锁抖音10分钟，然后续锁一次']){
+    assert.equal(parseChatAppLockRequest(text),null,text)
   }
 })

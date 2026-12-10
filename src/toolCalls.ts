@@ -52,6 +52,7 @@ const LOCAL_TOOL_NAMES: Record<string, string> = {
   worldbook_search_entries: '世界书 · 搜索条目',
   worldbook_update_entry: '世界书 · 更新条目',
   conversation_search: '记忆 · 回顾更早的对话',
+  autonomous_app_lock:'自主生活 · 试锁已选应用',
   autonomous_app_unlock:'自主生活 · 解除临时应用锁',
   phone_files_list:'手机文件 · 列出文件',
   phone_file_read:'手机文件 · 读取',

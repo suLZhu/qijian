@@ -16,7 +16,7 @@ const sse=delta=>new Response('data: '+JSON.stringify({choices:[{delta}]})+'\n\n
 const state={enabled:false,assistantId:'',pkg,packages:[],label:'待锁定示例',session:'foreground-a',eligible:false,
   foregroundSince:Date.now()-2*60000,lockedUntil:0,lockedPkg:'',hasPin:true,accessibility:true,usageAccess:true}
 const apps=[{pkg,label:'待锁定示例',locked:false},{pkg:'com.example.ignored',label:'未选示例',locked:false}]
-let seenContext=[],applied=[],released=[],toolResult,errors=[]
+let seenContext=[],applied=[],released=[],trial=[],toolResult,errors=[]
 try{
  const observer=new MutationObserver(()=>{for(const n of document.querySelectorAll('[role=alert]'))if(!errors.includes(n.textContent))errors.push(n.textContent)})
  observer.observe(document.body,{childList:true,subtree:true,characterData:true})
@@ -27,7 +27,7 @@ try{
   'ai-home.conversations':{[owner]:[{id:'fixture-chat',title:'验收',messages:[{id:'old-user',role:'user',content:'不要把这段聊天发送给判断模型',at:new Date(Date.now()-125*60000).toISOString()}]}]},
   'ai-home.activeConversationIds':{[owner]:'fixture-chat'},
  }))localStorage.setItem(key,JSON.stringify(value))
- Capacitor.PluginHeaders=[{name:'QijianAutonomousLock',methods:['status','configure','apply','release','openUsageSettings'].map(name=>({name,rtype:'promise'}))}]
+ Capacitor.PluginHeaders=[{name:'QijianAutonomousLock',methods:['status','configure','apply','applyFromChat','release','openUsageSettings'].map(name=>({name,rtype:'promise'}))}]
  Capacitor.nativePromise=async(plugin,method,payload)=>{
    if(plugin!=='QijianAutonomousLock')throw Error('意外的原生插件 '+plugin)
    if(method==='status')return {...state,...(payload.includeUsage?{allowedPackages:apps.map(a=>a.pkg),usage:apps.map(a=>({pkg:a.pkg,label:a.label,usedMs:120000}))}:{})}
@@ -37,6 +37,12 @@ try{
    if(method==='apply'){
      applied.push(payload)
      Object.assign(state,{lockedPkg:payload.pkg,lockedUntil:Date.now()+payload.minutes*60000,eligible:false})
+     return {ok:true}
+   }
+   if(method==='applyFromChat'){
+     trial.push(payload)
+     check(payload.app==='待锁定示例'&&payload.minutes===10&&payload.assistantId===owner,'试锁目标不是来自当前用户指令')
+     Object.assign(state,{lockedPkg:pkg,lockedUntil:Date.now()+600000,eligible:false})
      return {ok:true}
    }
    if(method==='release'){
@@ -71,6 +77,16 @@ try{
    }
    const last=body.messages.at(-1)
    if(last.role==='tool'){toolResult=JSON.parse(last.content);return sse({content:'已解开。'})}
+   const lock=body.tools?.find(item=>item.function.name==='autonomous_app_lock')
+   if(last.content==='帮我锁待锁定示例 10 分钟'){
+     check(lock&&Object.keys(lock.function.parameters.properties).length===0,'试锁工具未挂载或接受模型指定目标')
+     return sse({tool_calls:[{index:0,id:'autolock-trial',type:'function',function:{name:'autonomous_app_lock',arguments:'{}'}}]})
+   }
+   if(last.content==='别锁待锁定示例 10 分钟'){
+     check(!lock,'否定语句挂载了锁定工具')
+     return sse({content:'不会锁。'})
+   }
+   check(!lock,'解锁请求不应提供试锁工具')
    check(body.tools?.some(item=>item.function.name==='autonomous_app_unlock'),'真实聊天没有给所选助手提供解锁工具')
    return sse({tool_calls:[{index:0,id:'autolock-release',type:'function',
       function:{name:'autonomous_app_unlock',arguments:'{}'}}]})
@@ -104,6 +120,23 @@ try{
  ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'不能发送')).click()
  await until(()=>toolResult?.ok&&released.length===1,'助手没有解除自己创建的锁')
  check(released[0].pkg===pkg&&released[0].assistantId===owner&&applied.length===1,'助手解锁越界或者有重复锁定')
+ async function send(text){
+   const button=await until(()=>q('button[aria-label="发送"]')&&!q('[aria-label="停止生成"]')&&q('button[aria-label="发送"]'),'上一轮尚未完成')
+   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(compose,text)
+   compose.dispatchEvent(new Event('input',{bubbles:true}))
+   ;(await until(()=>!button.disabled&&button,'不能发送试锁请求')).click()
+ }
+ await send('别锁待锁定示例 10 分钟')
+ await until(()=>q('.qj-ai-bubble:last-of-type')?.textContent.includes('不会锁。')||[...document.querySelectorAll('.qj-ai-bubble')].some(el=>el.textContent.includes('不会锁。')),'否定请求没有正常回复')
+ check(trial.length===0,'否定请求触发了锁定')
+ toolResult=null
+ await send('帮我锁待锁定示例 10 分钟')
+ await until(()=>trial.length===1&&toolResult?.ok,'明确请求未执行试锁')
+ check(state.lockedPkg===pkg&&state.hasPin&&state.lockedUntil>Date.now(),'试锁未生效或改动了 PIN')
+ toolResult=null
+ await send('能不能帮我解锁')
+ await until(()=>released.length===2&&toolResult?.ok,'无法提前解除试锁')
+ check(trial.length===1&&!state.lockedPkg&&state.hasPin,'试锁被重复执行、未解除或影响 PIN')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)+' / '+JSON.stringify({seenContext,applied,released,errors})}
 finally{window.fetch=original;Capacitor.PluginHeaders=native.headers;Capacitor.nativePromise=native.send;Capacitor.getPlatform=native.platform;delete window.AiHomeSystem;root.unmount()}

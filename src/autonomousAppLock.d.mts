@@ -14,6 +14,8 @@ export function configureAutonomousAppLock(assistantId:string, packages:readonly
 export function openAutonomousUsageSettings():Promise<boolean>
 export function applyAutonomousAppLock(args:{assistantId:string;pkg:string;session:string;minutes:AutonomousLockMinutes}):Promise<boolean>
 export function releaseAutonomousAppLock(assistantId:string,expectedPackage:string):Promise<boolean>
+export function parseChatAppLockRequest(text:string):{app:string;minutes:AutonomousLockMinutes}|null
+export function applyChatAppLock(assistantId:string,request:{app:string;minutes:AutonomousLockMinutes}):Promise<boolean>
 export function requestsAutonomousUnlock(text:string):boolean
 export function autonomousLockContext(state:AutonomousLockStatus|null,lastUserAt:number,now?:number):null|{
   assistantId:string;pkg:string;session:string;lastUserAt:number;appLabel:string;idleMinutes:number;foregroundMinutes:number

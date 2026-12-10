@@ -161,6 +161,28 @@ final class AutonomousAppLock {
     static synchronized boolean apply(Context c, String owner, String pkg, String token, int minutes) {
         if ((minutes != 10 && minutes != 20 && minutes != 30) || !assistant(c).equals(owner)
             || !session.equals(token) || !eligible(c, pkg)) return false;
+        return storeLock(c, pkg, minutes);
+    }
+
+    /** An explicit chat command schedules one temporary lock for the next launch.
+     * The background path still requires the active foreground observation. */
+    static synchronized boolean applyFromChat(Context c, String owner, String app, int minutes) {
+        if ((minutes != 10 && minutes != 20 && minutes != 30) || owner.isEmpty() || !assistant(c).equals(owner)
+            || app.trim().isEmpty() || app.length() > 40 || !enabled(c) || !AppLockService.connected()
+            || !AppLockStore.hasPin(c) || !AppLockStore.accessibilityEnabled(c) || !usageAccess(c) || !interactive(c)
+            || !lockedPackage(c).isEmpty()) return false;
+        String target = "";
+        for (String pkg : packages(c)) {
+            if (!app.equalsIgnoreCase(pkg) && !app.equalsIgnoreCase(label(c, pkg).trim())) continue;
+            if (!target.isEmpty()) return false; // Never guess between identical app labels.
+            target = pkg;
+        }
+        if (!allowed(c, target) || AppLockStore.isLocked(c, target)
+            || AppLockStore.unlockedUntil(c, target) > System.currentTimeMillis() || cooling(c, target)) return false;
+        return storeLock(c, target, minutes);
+    }
+
+    private static boolean storeLock(Context c, String pkg, int minutes) {
         int currentBoot = boot(c);
         if (currentBoot < 0) return false;
         long end = SystemClock.elapsedRealtime() + minutes * 60_000L;
