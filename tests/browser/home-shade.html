@@ -21,17 +21,21 @@ try{
  const pane=await until(()=>q('.qj-window-scene'))
  test(trigger.getBoundingClientRect().top>=30,'快捷栏触发区未避开系统状态栏')
  test(!q('.qj-home-topbar time, .qj-home-topbar h1')&&document.querySelectorAll('.qj-nav-dot').length===2,'主页残留日期标题或设置分页')
- const drag=(button,x,dx)=>{
+ const drag=(button,x,dx,dy=0)=>{
    const common={pointerId:2,pointerType:'touch',isPrimary:true,button:0,clientY:130,bubbles:true}
    button.setPointerCapture=()=>{}
    button.dispatchEvent(new PointerEvent('pointerdown',{...common,clientX:x}))
-   button.dispatchEvent(new PointerEvent('pointermove',{...common,clientX:x+dx}))
-   button.dispatchEvent(new PointerEvent('pointerup',{...common,clientX:x+dx}))
+   button.dispatchEvent(new PointerEvent('pointermove',{...common,clientX:x+dx,clientY:130+dy}))
+   button.dispatchEvent(new PointerEvent('pointerup',{...common,clientX:x+dx,clientY:130+dy}))
  }
  const bound=q('.qj-preview').getBoundingClientRect()
  drag(trigger,bound.right-5,10-bound.width)
  await until(()=>trigger.dataset.edge==='left')
  test(localStorage.getItem('qijian.quick-actions.edge')==='left'&&!q('#qj-home-shade'),'长拖未换边但打开了菜单')
+ const yBefore=trigger.getBoundingClientRect().top
+ drag(trigger,bound.left+5,1,80)
+ await until(()=>trigger.getBoundingClientRect().top>yBefore+60)
+ test(Number(localStorage.getItem('qijian.quick-actions.y'))>0&&!q('#qj-home-shade'),'上下拖动未保存位置或误打开了快捷栏')
  drag(trigger,bound.left+5,27)
  const sheet=await until(()=>q('.qj-home-shade'))
  await wait(260)

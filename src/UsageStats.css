@@ -1,4 +1,4 @@
-.qj-usage-ledger{color:var(--text-primary);background:var(--bg-surface);min-width:0;line-height:var(--ui-copy-line)}
+.qj-usage-ledger{color:var(--text-primary);background:var(--settings-content-bg,var(--transparent));min-width:0;line-height:var(--ui-copy-line)}
 .qj-usage-ledger :is(.qj-usage-metrics>div,.qj-usage-recent){display:flex;box-sizing:border-box;justify-content:space-between;align-items:center;gap:var(--space-2);min-height:var(--ui-control-height,34px);padding:var(--space-1) 0;border-bottom:var(--border-width) var(--border-style) var(--divider-color)}
 .qj-usage-ledger :is(small,.qj-usage-note,.qj-usage-field){color:var(--text-secondary);font-size:var(--type-caption)}
 .qj-usage-metrics b,.qj-usage-model-head span{font-variant-numeric:tabular-nums}

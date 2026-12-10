@@ -197,9 +197,11 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [shadeOpen,setShadeOpen]=useState(false)
   const settingsReturn=useRef<'home'|'chat'>('home')
   const [shadeEdge,setShadeEdge]=useState<ShadeEdge>(()=>{try{return localStorage.getItem('qijian.quick-actions.edge')==='left'?'left':'right'}catch{return 'right'}})
-  function moveShade(edge:ShadeEdge){
+  const [shadeY,setShadeY]=useState(()=>{try{const raw=localStorage.getItem('qijian.quick-actions.y');const value=raw===null?null:Number(raw);return value!==null&&Number.isFinite(value)&&value>=0&&value<=100?value:null}catch{return null}})
+  function moveShade(edge:ShadeEdge,y:number){
     setShadeEdge(edge)
-    try{localStorage.setItem('qijian.quick-actions.edge',edge)}catch{}
+    setShadeY(y)
+    try{localStorage.setItem('qijian.quick-actions.edge',edge);localStorage.setItem('qijian.quick-actions.y',String(y))}catch{}
   }
   useEffect(()=>{
     if(view!=='home'||props.openChatSignal||props.openSettingsSignal||props.openSubscriptionSignal){
@@ -680,13 +682,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const pageStyle=settingsDetail&&settingsPaper?{...props.appearanceStyle,'--settings-feature-paper':settingsPaper} as CSSProperties:props.appearanceStyle
   const scrapbook=(props.homeLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--home-layout'])==='scrapbook'
   const assistantIconScope=view==='chat'||view==='phone'||view==='phone-call'||view==='phone-mood'||view==='album'||view==='memory-space'||view==='profile'
-  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-quick-edge={scrapbook&&view==='chat'?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={showMainNav||undefined} style={pageStyle}>
+  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-quick-edge={scrapbook&&view==='chat'?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={showMainNav||undefined} style={shadeY===null?pageStyle:{...pageStyle,'--qj-rail-position':shadeY+'%'} as CSSProperties}>
     {view!=='circle-chat'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':'')} style={view==='chat'?activeChatStyle:undefined}>
       {view!=='home'&&<button type="button" className="qj-icon" aria-label="返回" onClick={handleBack}><IconBack size={18}/></button>}
       {view==='chat'
         ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{chatAvatar}</button><span className="qj-top-title qj-chat-title-line"><strong>{title}</strong>{props.showAssistantEmotion&&<AssistantEmotionBadge key={person} assistantId={person} fillMissingPhrase={scrapbook}/>}</span></div>
         : view==='home'
-          ? null
+          ? scrapbook&&<span className="qj-scrapbook-wordmark" role="img" aria-label="栖间"/>
           : settingsDetail
             ? <span className="qj-settings-header-space" aria-hidden="true"/>
             : view!=='circle'&&<div className="qj-top-title"><strong>{title}</strong></div>}
@@ -968,7 +970,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           onClick={()=>go(destination)}><span className="qj-nav-dot" aria-hidden="true"/><span className="qj-nav-label">{label}</span></button>)}
       </nav>}
     {(view==='home'||(view==='chat'&&voiceScope!==scope&&selection?.scope!==scope))&&!phoneCalls.active&&
-      <HomeShadeTrigger edge={shadeEdge} onEdgeChange={moveShade} open={shadeOpen} onOpen={openChatShade}/>}
+      <HomeShadeTrigger edge={shadeEdge} onPositionChange={moveShade} open={shadeOpen} onOpen={openChatShade}/>}
     {(view==='home'||view==='chat')&&shadeOpen&&!phoneCalls.active&&
       <HomeShade edge={shadeEdge} onClose={()=>setShadeOpen(false)} onNavigate={openShadeDestination}/>}
     {phoneCalls.active&&props.onVoiceTurn&&((call)=><PhoneCallOverlay key={call.id} call={call}

@@ -32,3 +32,9 @@ export function syncThemeLauncherIcon(id){
   })
   return scheduled
 }
+
+// Browser tabs are separate from the Android desktop alias; keep both in sync.
+export function syncThemeFavicon(id,base='/'){
+  const link=globalThis.document?.querySelector('link[rel="icon"]')
+  if(link)link.setAttribute('href',base+(launcherVariantForTheme(id)==='crayon'?'brand/favicon-crayon.png':'favicon.png'))
+}

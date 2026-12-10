@@ -3,7 +3,7 @@ import '/src/index.css'
 import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
-import {normalizeThemePack,packCssVars,packFromZip,upsertThemePack,loadThemePacks,applyPackVars} from '/src/themePack.mjs'
+import {normalizeThemePack,packCssVars,packFromZip,upsertThemePack,loadThemePacks,applyPackVars,themeWindowArt} from '/src/themePack.mjs'
 import {openSettings} from './openSettings.js'
 const q=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
 const wait=(ms=25)=>new Promise(r=>setTimeout(r,ms))
@@ -28,7 +28,7 @@ try{
    const [packOn,toggle]=useState(true)
    setTheme=toggle
    return React.createElement(AppLayout,{assistants:people,conversations,person,activeIds:ids,
-      homeLayout:packOn?pack.tokens['--home-layout']:undefined,stitchLayout:packOn?pack.tokens['--bubble-stitch-layout']:undefined,bubbleStyle:'soft',
+      homeLayout:packOn?pack.tokens['--home-layout']:undefined,homeWindowArt:packOn?themeWindowArt(pack):undefined,stitchLayout:packOn?pack.tokens['--bubble-stitch-layout']:undefined,bubbleStyle:'soft',
       onPersonChange:setPerson,
       onConversationChange:(id,p)=>{opened=p+':'+id;setPerson(p);setIds(v=>({...v,[p]:id}))},
       onArchiveConversation:(id,archived,p)=>set(c=>({...c,[p]:c[p].map(r=>r.id===id?{...r,archived}:r)})),
@@ -47,8 +47,10 @@ try{
  const r=tab.getBoundingClientRect()
  check(tab.contains(document.elementFromPoint(r.x+r.width/2,r.top+6)),'归档纸标签无法点中')
  if(zipParam){
-   const pictures=all('.qj-window-scene img').map(img=>getComputedStyle(img).content)
+   const pictures=all('.qj-window-scene img').map(img=>img.getAttribute('src'))
    check(pictures.every(x=>x.includes('data:image/webp'))&&new Set(pictures).size===2,'两幅主题原画未分别覆盖')
+   check(getComputedStyle(q('.qj-scrapbook-wordmark')).backgroundImage.includes('data:image/webp'),'蜡笔字标没有渲染')
+   check(getComputedStyle(q('.qj-preview')).backgroundImage.split('url(').length>=4,'蜡笔纸角未应用')
    check(pack.font?.src&&await document.fonts.load('16px '+getComputedStyle(page).fontFamily.split(',')[0],'晏未晞'),'嵌入字体未加载')
    window.previewReady=true
    await wait(750)

@@ -63,6 +63,7 @@ try{
  check(!search()&&count()===2,'世界书不应默认显示搜索栏')
  check(!q('.world-entry-current-binding')&&!q('.worldbook-list').textContent.includes('未关联'),'仍显示容易误解的关联标记')
  const folded=row(aName),alwaysRow=row(bName)
+ for(const container of [q('.qj-settings-page'),q('.worldbook-panel'),folded])check(getComputedStyle(container).backgroundColor==='rgba(0, 0, 0, 0)','世界书仍有额外底板：'+container.className)
  const meta=el=>[...el.querySelectorAll('.worldbook-card-meta > span')].map(span=>span.textContent).join('|')
  check(!q('.worldbook-list-page h3,.worldbook-list-page h4'),'列表仍有重复标题或数量标题')
  check(q('.worldbook-card-title',folded).textContent===aName&&q('.worldbook-card-title',alwaysRow).textContent===bName,'标题混入触发方式')

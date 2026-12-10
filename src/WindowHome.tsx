@@ -149,7 +149,7 @@ export function WindowHome({scrapbook=false,windowArt,windows,main,date,onPin,on
               </div>
             </div>
             <div className="qj-window-mail">
-              <div className="qj-window-letter" aria-label={item.name+'的会话邮票'}>
+              <div className="qj-window-letter" data-empty={item.sessions.length===0||undefined} aria-label={item.name+'的会话邮票'}>
                 <div className="qj-window-stamps" data-no-page-swipe="">
                   {item.sessions.map(session=>{
                     const motif=motifs[stampKey(item.id,session.id)]||'sprig'

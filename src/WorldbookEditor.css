@@ -1,5 +1,5 @@
 /* 世界书列表与编辑表单共用主题色和分隔线。 */
-.worldbook-panel{box-sizing:border-box;min-width:0;padding:0;background:var(--bg-surface);color:var(--text-primary)}
+.worldbook-panel{box-sizing:border-box;min-width:0;padding:0;background:var(--settings-content-bg,var(--transparent));color:var(--text-primary)}
 .worldbook-list-page[hidden],.worldbook-form-page[hidden]{display:none!important}
 .worldbook-form-head{display:flex;align-items:center;gap:var(--space-2);margin-block-end:var(--ui-section-gap)}
 .worldbook-form-head b{font-size:var(--type-item)}
@@ -22,11 +22,11 @@
 }
 .worldbook-search-input::-webkit-search-cancel-button{display:none}
 .worldbook-empty{margin:0;padding-block:var(--space-2);color:var(--text-secondary);font-size:var(--type-meta)}
-/* Card classes are independent of the retired flat .world-entry layout. */
+/* Ordinary entries use dividers, without a second layer of paper. */
 .worldbook-entry-card{
-  min-inline-size:0;display:grid;gap:var(--space-1);margin-block:var(--space-2);
-  padding:var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);
-  border-radius:var(--radius-card,var(--radius-control));background:var(--bg-surface);
+  min-inline-size:0;display:grid;gap:var(--space-1);margin:0;
+  padding:var(--space-2) 0;border-block-end:var(--border-width) var(--border-style) var(--divider-color);
+  background:var(--settings-content-bg,var(--transparent));
 }
 .worldbook-card-head{
   display:flex;align-items:center;gap:var(--space-2);min-inline-size:0;min-block-size:var(--ui-control-height);

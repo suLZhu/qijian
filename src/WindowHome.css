@@ -136,7 +136,7 @@ body.base-ui .qj-home {
    illustrations, crops, hit areas and window geometry stay unchanged. */
 .qj-window-art {
   display:block;position:absolute;inset:0;inline-size:100%;block-size:100%;
-  object-fit:cover;object-position:50% 100%;mix-blend-mode:luminosity;pointer-events:none;
+  object-fit:cover;object-position:50% 100%;mix-blend-mode:var(--window-art-blend,luminosity);pointer-events:none;
   filter:brightness(var(--window-art-brightness)) saturate(var(--window-art-saturation));
 }
 body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:normal}
@@ -347,12 +347,12 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
 /* Optional illustrated surfaces and edging for independently imported themes. */
 .qj-window-art[data-window-art=record]:not([data-window-source]) {
   content:var(--home-record-image,normal);
-  mix-blend-mode:var(--home-record-art-blend,luminosity);
+  --window-art-blend:var(--home-record-art-blend,luminosity);
 
 }
 .qj-window-art[data-window-art=flowers]:not([data-window-source]) {
   content:var(--home-flowers-image,normal);
-  mix-blend-mode:var(--home-flowers-art-blend,luminosity);
+  --window-art-blend:var(--home-flowers-art-blend,luminosity);
 
 }
 .qj-window-card {
@@ -394,7 +394,7 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
   border-inline-start:var(--space-1) solid var(--home-binding-ink,var(--accent-color));
 }
 .qj-home[data-home-layout=scrapbook] .qj-window-scene {
-  block-size:auto;aspect-ratio:3;border:0;background:transparent;
+  block-size:auto;aspect-ratio:2.55;border:0;background:transparent;
 }
 .qj-home[data-home-layout=scrapbook] .qj-window-art {filter:none;object-position:center;}
 .qj-home[data-home-layout=scrapbook] .qj-window-info {
@@ -407,6 +407,8 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
 .qj-home[data-home-layout=scrapbook] .qj-window-stamps {
   gap:var(--space-1);justify-content:safe flex-end;
 }
+.qj-home[data-home-layout=scrapbook] .qj-window-letter[data-empty]{min-block-size:0;}
+.qj-home[data-home-layout=scrapbook] .qj-window-letter[data-empty] .qj-window-stamps{display:none;}
 .qj-home[data-home-layout=scrapbook] .qj-window-stamps .qj-window-stamp {
   --stamp-width:min(clamp(38px,12vw,52px),calc((100% - 2 * var(--space-1)) / 3));
 }
@@ -420,7 +422,7 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
   background:var(--window-paper);padding-inline:var(--space-2);
 }
 
-.qj-home[data-home-layout=scrapbook] .is-main .qj-window-scene{aspect-ratio:2.6}
+.qj-home[data-home-layout=scrapbook] .is-main .qj-window-scene{aspect-ratio:1.62}
 
 /* Android emulators occasionally drop clip-path/filter layers entirely.
    On that path paint the paper and decoded image as regular opaque boxes. */
@@ -433,3 +435,23 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
 .qj-home[data-stable-paint][data-home-layout=scrapbook] .qj-window-stamp::before{
   -webkit-mask:none;mask:none;border:var(--border-width) dotted var(--divider-color);
 }
+
+/* The theme art stays outside the conversation/session markup. */
+body.base-ui .qj-preview-home[data-scrapbook],.qj-preview-home[data-scrapbook]{
+  background-image:var(--home-corner-head,none),var(--home-corner-foot,none),var(--page-paper,none);
+  background-position:center top,center bottom,center;
+  background-size:100% auto,100% auto,cover;
+  background-repeat:no-repeat;
+}
+.qj-preview-home[data-scrapbook] .qj-home-topbar{
+  --qj-header-row:clamp(42px,14vw,66px);
+}
+.qj-scrapbook-wordmark{
+  display:block;inline-size:min(31%,132px);block-size:var(--qj-header-row);
+  background:var(--home-wordmark-art,none) center/contain no-repeat;pointer-events:none;
+}
+.qj-home[data-home-layout=scrapbook] .qj-window-art[data-window-source]{
+  object-position:center;mix-blend-mode:normal;
+}
+
+.qj-home[data-home-layout=scrapbook] .qj-home-person:not(.is-main) .qj-window-art[data-window-source]{object-fit:contain;}

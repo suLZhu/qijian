@@ -384,6 +384,10 @@ body.base-ui [data-settings-surface=index] .qj-row{border:0}
 body.base-ui [data-settings-surface=index] .qj-row:focus-visible{
   outline:var(--border-width) var(--border-style) var(--qj-settings-tone);outline-offset:calc(-1 * var(--border-width));
 }
+/* Settings content sits directly on the theme paper. Keep actual controls and popovers independent. */
+.qj-preview[data-settings-surface=detail] :is(.qj-settings-page,.qj-topbar,.qj-main,.qj-settings-tabs,.qj-row-group,.setting-card,.settings-inner-card,.tool-panel){
+  background-color:var(--settings-content-bg,var(--transparent));
+}
 body.base-ui [data-settings-surface=detail] .qj-settings-tabs{--divider-color:var(--qj-settings-line)}
 body.base-ui [data-settings-surface=detail] .chat-display-font{
   --qj-range-track-bg:var(--qj-settings-line);--qj-range-thumb-bg:var(--qj-settings-tone);

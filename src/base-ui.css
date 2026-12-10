@@ -9,12 +9,10 @@ body.base-ui .qj-preview {
   --qj-line:var(--border-color);
 }
 body.base-ui :is(.qj-preview:not(.qj-preview-home,[data-chat-stationery],[data-settings-surface=index],[data-paper-screen]),
-.qj-topbar:not(.qj-home-topbar,[data-settings-surface=index] .qj-topbar)){
+.qj-topbar:not(.qj-home-topbar,[data-settings-surface] .qj-topbar)){
   background-color:var(--qj-chrome-bg,var(--bg-surface)) !important;
 }
-body.base-ui :is(.qj-page:not([data-settings-surface=index] .qj-settings-page),
-.settings-screen,.settings-detail,.vendor-kelivo-page,
-.vendor-kelivo-detail,.worldbook-panel) {
+body.base-ui :is(.qj-page:not(.qj-settings-page),.settings-screen,.settings-detail) {
   background-color:var(--bg-surface) !important;
 }
 body.base-ui :is(.qj-topbar,.memory-sheet-scrim,
@@ -112,7 +110,7 @@ body.base-ui :is(.settings-form>label,.settings-form>.settings-form-row,.vendor-
   padding:var(--space-1-half) var(--space-2) !important; box-shadow:none !important;
 }
 body.base-ui :is(.vendor-model-card,.app-lock-row) {
-  background:var(--bg-surface) !important; border:0 !important; border-bottom:var(--border-width) var(--border-style) var(--ui-divider) !important; border-radius:0 !important;
+  background:var(--settings-content-bg,var(--transparent)) !important; border:0 !important; border-bottom:var(--border-width) var(--border-style) var(--ui-divider) !important; border-radius:0 !important;
 }
 body.base-ui :is(.settings-detail .setting-card,.settings-detail .settings-inner-card,.settings-detail .theme-page,.settings-detail .app-lock) {
   border:0 !important; border-radius:0 !important; background:var(--bg-surface) !important; box-shadow:none !important;
@@ -137,7 +135,7 @@ body.base-ui .qj-settings-page .vendor-kelivo-search button { min-height:28px; m
 body.base-ui .qj-settings-page .vendor-kelivo-head-actions { gap:var(--space-2); }
 body.base-ui .qj-settings-page .vendor-kelivo-head-actions :is(.vendor-head-add,.vendor-head-hide) { width:auto; color:var(--text-primary) !important; font-weight:400; }
 body.base-ui .qj-settings-page .vendor-kelivo-head-actions .vendor-head-hide.on { font-weight:700; }
-body.base-ui .qj-settings-page :is(.vendor-card,.vendor-config-menu,.vendor-config-fields,.vendor-config-keys) { border:0 !important; border-radius:0 !important; background:var(--bg-surface) !important; box-shadow:none !important; }
+body.base-ui .qj-settings-page :is(.vendor-card,.vendor-config-menu,.vendor-config-fields,.vendor-config-keys) { border:0 !important; border-radius:0 !important; background:var(--settings-content-bg,var(--transparent)) !important; box-shadow:none !important; }
 body.base-ui .qj-settings-page .vendor-config-info { border-block-end-color:var(--ui-divider); }
 body.base-ui .qj-settings-page .settings-form-heading { border-block-end-color:var(--ui-divider); }
 body.base-ui .qj-settings-page :is(.vendor-add-form .vendor-field input,.vendor-config-fields input:not([type=checkbox])) { min-height:var(--ui-control-height); }

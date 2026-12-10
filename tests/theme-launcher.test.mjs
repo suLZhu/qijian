@@ -69,3 +69,19 @@ test('scrapbook walls use the decoded image source and supply visible transparen
   assert.equal(p.tokens['--circle-game-bg'],'transparent')
   assert.ok(p.tokens['--chat-paper-trim'].includes('data:image/webp'))
 })
+
+test('scrapbook browser favicon uses the same lighthouse art and resets to default',async()=>{
+  const {syncThemeFavicon}=await import('../src/themeLauncher.mjs')
+  const calls=[]
+  globalThis.document={querySelector(selector){
+    assert.equal(selector,'link[rel="icon"]')
+    return {setAttribute:(...args)=>calls.push(args)}
+  }}
+  try{
+    syncThemeFavicon('qijian-crayon-childbook','/test/')
+    syncThemeFavicon(undefined,'/test/')
+    assert.deepEqual(calls,[['href','/test/brand/favicon-crayon.png'],['href','/test/favicon.png']])
+    const web=readFileSync(new URL('../public/brand/favicon-crayon.png',import.meta.url))
+    assert.deepEqual(web,readFileSync(new URL('../android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_crayon.png',import.meta.url)))
+  }finally{delete globalThis.document}
+})

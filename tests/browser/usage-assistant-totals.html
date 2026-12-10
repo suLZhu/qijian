@@ -22,6 +22,7 @@ try {
  const render=async person=>{root.render(React.createElement(UsageStats,{person,conversations,models:{c:'备用模型'}}));await wait(100)}
  await render('a')
  check(totals()==='≈ ¥2.00|3|151','初始助手合计不正确：'+totals())
+ check(getComputedStyle(q('.qj-usage-ledger')).backgroundColor==='rgba(0, 0, 0, 0)','用量账本覆盖了主题纸底')
  check(!q('.qj-usage-ledger [aria-label="选择助手"]'),'账本不应有内部助手选择器')
  check(all('.qj-usage-metrics>div').every(x=>x.getBoundingClientRect().height<=40),'概览行未收紧')
  check(all('.qj-usage-model-head').every(x=>x.getBoundingClientRect().height<=48),'模型行未收紧')

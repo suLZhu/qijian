@@ -55,7 +55,7 @@ const ThemeSettings = lazy(() => import('./ThemeSettings').then(module => ({ def
 import './ThemePage.css'
 import {syncNativeAppTheme} from './nativeAppTheme'
 import {CRAYON_THEME_ID,loadBuiltInCrayon} from './builtinCrayon'
-import {syncThemeLauncherIcon} from './themeLauncher.mjs'
+import {syncThemeLauncherIcon,syncThemeFavicon} from './themeLauncher.mjs'
 import { DEFAULT_THEME,themeStyle,type ThemePrefs,type CustomAssets,type PersonAppearancePref,EMPTY_ASSETS } from './theme'
 import { LEGACY_ASSISTANTS, DEFAULT_DISPLAY_NAMES, migrateLocalStorage, toAssistantId, type AssistantRecord } from './assistantIdentity'
 import { assistantStateIds, assistantStateMap } from './assistantState.mjs'
@@ -767,7 +767,7 @@ export default function App() {
     return ()=>window.clearTimeout(timer)
   },[])
   const [activePack,setActivePack]=useState<ThemePack|null>(()=>{const id=getActivePackId();return loadThemePacks().find(p=>p.id===id)||null})
-  useEffect(()=>{ if(activePack||getActivePackId()!==CRAYON_THEME_ID)void syncThemeLauncherIcon(activePack?.id) },[activePack?.id])
+  useEffect(()=>{ if(activePack||getActivePackId()!==CRAYON_THEME_ID){void syncThemeLauncherIcon(activePack?.id);syncThemeFavicon(activePack?.id,import.meta.env.BASE_URL)} },[activePack?.id])
   const assistantPackId=personAppearance[person]?.themePackId
   const assistantPack=useMemo(()=>assistantPackId?loadThemePacks().find(p=>p.id===assistantPackId)||null:null,[assistantPackId,activePack])
   useLayoutEffect(()=>{
