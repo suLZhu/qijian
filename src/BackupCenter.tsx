@@ -6,6 +6,7 @@ import './BackupCenter.css'
 import {SoftSelect} from './SoftSelect'
 import { apiFetch, isLocalMode } from './apiBase.mjs'
 import { applyBackupIndexed } from './backupIndexed.mjs'
+import { isAssistantBackupKind, scopeAssistantBackup } from './backupAssistant.mjs'
 import { buildBackupPayload } from './backupService.mjs'
 import { executeBackupRestore, needsRestoredSnapshotSync } from './backupRestore.mjs'
 import { prepareBackupAttachments } from './backupAttachments.mjs'
@@ -51,6 +52,8 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [operit, setOperit] = useState<{name:string; data:OperitPreview} | null>(null)
+  const [backupAssistantId, setBackupAssistantId] = useState('')
+  const backupAssistant = assistants.find(assistant => assistant.id === backupAssistantId)
   const [operitAssistant, setOperitAssistant] = useState('')
   const [operitPrivate, setOperitPrivate] = useState(true)
   const operitBusy = useRef(false)
@@ -81,9 +84,12 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     setError('')
     setMessage('')
     try {
-      const payload = await buildBackupPayload(kindId, people)
+      const scoped = isAssistantBackupKind(kindId)
+      if (scoped && !backupAssistant) throw new Error('请先在分项备份与恢复中选择助手')
+      const payload = await buildBackupPayload(kindId, people, {assistant:scoped ? backupAssistant : undefined})
       const content = JSON.stringify(payload, null, 2)
-      const name = backupFileName(kindId)
+      const ownerLabel = backupAssistant?.name.replace(/[^\p{L}\p{N}_]/gu,'_').slice(0,28) || backupAssistant?.id
+      const name = scoped ? backupFileName(kindId).replace(/\.json$/, () => '-' + ownerLabel + '.json') : backupFileName(kindId)
       if (native) {
         const saved = saveBackupFile(name, content)
         if (!saved?.ok) throw new Error(saved?.error || '写入下载目录失败')
@@ -109,6 +115,11 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   async function applyRestore(payload: any, kindId: string, sourceName: string) {
     const kind = backupKind(kindId)
     if (!kind) throw new Error('未知的恢复类型')
+    const scoped = isAssistantBackupKind(kindId)
+    if (scoped && !backupAssistant) throw new Error('请先在分项备份与恢复中选择助手，再恢复聊天或记忆')
+    if (scoped && backupAssistant) payload = scopeAssistantBackup(payload,kindId,backupAssistant.id,{name:backupAssistant.name})
+    else if (Object.hasOwn(payload,'assistant')) throw new Error('这是一份按助手备份的文件，请使用对应的分项恢复')
+    const target = scoped ? backupAssistant : undefined
     const restoreLocalMode = isLocalMode()
     const converted = prepareBackupMcp(prepareBackupStorage(payload, kindId, localKeysForRestore(payload, kindId), restoreLocalMode), kindId, restoreLocalMode)
     const local = converted.local
@@ -127,11 +138,16 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     ].filter(Boolean).join(' · ') || '空内容'
     const ok = await confirmDialog({
       title: '恢复' + kind.label,
-      message: '用「' + sourceName + '」覆盖当前' + kind.label + '？\n包含：' + details + (memoryBackup !== undefined ? '\n本机记忆按助手和编号合并。' : '') + (restoreLocalMode ? '' : '\n服务器上的对应数据也会被写回。') + (converted.crossMode ? '\n跨模式恢复会保留当前连接模式，并迁移记忆、图片和 MCP 配置。' : ''),
+      message: (target
+        ? '从「' + sourceName + '」恢复「' + target.name + '」的' + kind.label + '？\n'
+          + (kindId === 'chat' ? '会替换这位助手当前的聊天记录。' : '只合并这位助手的记忆和独立配置。')
+          + '其他助手不受影响。'
+        : '用「' + sourceName + '」覆盖当前' + kind.label + '？') + '\n包含：' + details + (memoryBackup !== undefined ? '\n本机记忆按助手和编号合并。' : '') + (restoreLocalMode ? '' : '\n服务器上的对应数据也会被写回。') + (converted.crossMode ? '\n跨模式恢复会保留当前连接模式，并迁移记忆、图片和 MCP 配置。' : ''),
       confirmLabel: '恢复',
       danger: true,
     })
     if (!ok) return
+    if (isLocalMode() !== restoreLocalMode) throw new Error('连接模式已变化，请重新选择备份')
     const prepared = await prepareBackupAttachments(kindId, payload.data?.indexed, converted.server, restoreLocalMode)
     await executeBackupRestore({
       storage: localStorage,
@@ -140,7 +156,8 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       memoryBackup,
       dreamBackup: restoreLocalMode && kind.serverMemory ? payload.data?.dreaming : undefined,
       emotionBackup: restoreLocalMode && kind.serverMemory ? payload.data?.emotionStates : undefined,
-      applyIndexed: () => applyBackupIndexed(kindId, prepared.indexed),
+      chatAssistant:kindId === 'chat' ? target?.id : undefined,
+      applyIndexed: () => applyBackupIndexed(kindId, prepared.indexed, undefined, {preserveExisting:!!target}),
       syncServer: async () => {
         if (restoreLocalMode) return
         const server = converted.server
@@ -248,7 +265,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     try {
       const read = readBackupFile(file.name)
       if (!read?.ok) throw new Error(read?.error || '读取备份失败')
-      await handleRestoreText(String(read.content || ''), kindFromFileName(file.name), file.name)
+      await handleRestoreText(String(read.content || ''), '', file.name)
     } catch (err) {
       setError(err instanceof Error ? err.message : '恢复失败')
     } finally {
@@ -318,21 +335,29 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     }
   }
 
-  const renderKinds=(kinds:typeof BACKUP_KINDS)=><>{kinds.map(kind => <div className="backup-kind" key={kind.id}>
+  const renderKinds=(kinds:typeof BACKUP_KINDS)=><>{kinds.map(kind => {
+    const locked = !!busy || (isAssistantBackupKind(kind.id) && !backupAssistant)
+    return <div className="backup-kind" key={kind.id}>
         <span className="backup-kind-text"><b>{kind.label}</b><small>{kind.desc}</small></span>
         <span className="backup-kind-actions">
-          <button type="button" className="backup-save" disabled={!!busy} onClick={() => void createBackup(kind.id)}>{busy === kind.id ? '备份中…' : '备份'}</button>
-          <label className={'backup-restore' + (busy ? ' disabled' : '')}>恢复
-            <input type="file" accept="application/json,.json" aria-label={'从文件恢复' + kind.label} disabled={!!busy}
+          <button type="button" className="backup-save" disabled={locked} onClick={() => void createBackup(kind.id)}>{busy === kind.id ? '备份中…' : '备份'}</button>
+          <label className={'backup-restore' + (locked ? ' disabled' : '')}>恢复
+            <input type="file" accept="application/json,.json" aria-label={'从文件恢复' + kind.label} disabled={locked}
               onChange={event => void restoreFromFile(event.currentTarget, kind.id)}/>
           </label>
         </span>
-      </div>)}</>
+      </div>})}</>
   return <section className="backup-center">
     <p className="backup-path">备份固定保存到 <b>{BACKUP_DIR_LABEL}</b>。</p>
     <div className="backup-kind-list">
       {renderKinds(BACKUP_KINDS.filter(kind=>kind.id==='full'))}
-      <details className="settings-form-details"><summary>分项备份与恢复</summary>{renderKinds(BACKUP_KINDS.filter(kind=>kind.id!=='full'))}</details>
+      <details className="settings-form-details"><summary>分项备份与恢复</summary>
+        <div className="backup-operit-target"><span>聊天与记忆助手</span>
+          <SoftSelect ariaLabel="聊天与记忆助手" placeholder="请选择助手" value={backupAssistantId} disabled={!!busy}
+            onChange={setBackupAssistantId} options={[{value:'',label:'请选择助手'},...assistants.map(assistant=>({value:assistant.id,label:assistant.name}))]}/>
+        </div>
+        {renderKinds(BACKUP_KINDS.filter(kind=>kind.id!=='full'))}
+      </details>
     </div>
     <div className="backup-kind-list">
       <div className="backup-kind">

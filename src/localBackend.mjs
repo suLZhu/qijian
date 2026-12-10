@@ -140,19 +140,28 @@ export async function exportLocalAttachments() {
 }
 
 // 原子合并：只改备份提供的 id，返回这些 id 的旧值供后续操作失败时回滚。
-export async function applyLocalAttachments(records) {
+export async function applyLocalAttachments(records, {preserveExisting = false} = {}) {
   if (!Array.isArray(records) || records.some(r => !r || !/^[0-9a-f-]{36}$/i.test(r.id) || typeof r.data !== 'string' || r.data.length > 32 * 1024 * 1024 || typeof r.mime !== 'string')) throw new Error('附件备份数据无效')
   if (new Set(records.map(r => r.id)).size !== records.length) throw new Error('附件备份包含重复编号')
   const db = await openAttDb()
   return new Promise((resolve, reject) => {
     const tx = db.transaction(ATT_STORE, 'readwrite'), store = tx.objectStore(ATT_STORE), previous = []
+    let failure
     for (const record of records) {
       const get = store.get(record.id)
-      get.onsuccess = () => { previous.push({id:record.id, value:get.result ?? null}); putAttachment(store, record) }
+      get.onsuccess = () => {
+        const existing = get.result
+        if (preserveExisting && existing) {
+          if (existing.data !== record.data || existing.mime !== record.mime) { failure = new Error('备份附件与现有附件冲突，未恢复'); tx.abort() }
+          return
+        }
+        previous.push({id:record.id, value:existing ?? null})
+        putAttachment(store, record)
+      }
     }
     tx.oncomplete = () => resolve(previous)
     tx.onerror = () => reject(tx.error || new Error('附件恢复失败'))
-    tx.onabort = () => reject(tx.error || new Error('附件恢复失败'))
+    tx.onabort = () => reject(failure || tx.error || new Error('附件恢复失败'))
   })
 }
 

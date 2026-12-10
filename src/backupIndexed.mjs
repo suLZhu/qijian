@@ -4,16 +4,16 @@ import { readStoredCustomAssets, writeStoredCustomAssets } from './assetStore.mj
 import { prepareBackupAttachments } from './backupAttachments.mjs'
 
 const defaults = {exportLocalAttachments, applyLocalAttachments, rollbackLocalAttachments, readStoredCustomAssets, writeStoredCustomAssets}
-export async function collectBackupIndexed(kind, ops = defaults) {
+export async function collectBackupIndexed(kind, ops = defaults, ids) {
   const data = {}
   if (kind === 'full' || kind === 'chat') {
-    const attachments = await ops.exportLocalAttachments()
+    const attachments = ids?.size === 0 ? [] : (await ops.exportLocalAttachments()).filter(row=>!ids || ids.has(row.id))
     data.attachments = ops.normalizeAttachments ? await ops.normalizeAttachments(attachments) : (await prepareBackupAttachments('chat', {attachments}, null, true)).indexed.attachments
   }
   if (kind === 'full') data.customAssets = await ops.readStoredCustomAssets()
   return data
 }
-export async function applyBackupIndexed(kind, data, ops = defaults) {
+export async function applyBackupIndexed(kind, data, ops = defaults, {preserveExisting = false} = {}) {
   if (data == null) return async () => {}
   if (typeof data !== 'object' || Array.isArray(data)) throw new Error('附件与主题素材备份格式无效')
   const restoreAttachments = (kind === 'chat' || kind === 'full') && Object.hasOwn(data, 'attachments')
@@ -29,7 +29,7 @@ export async function applyBackupIndexed(kind, data, ops = defaults) {
   }
   try {
     if (restoreAssets) { previousAssets = await ops.readStoredCustomAssets(); await ops.writeStoredCustomAssets(data.customAssets); assetsChanged = true }
-    if (restoreAttachments) previousAttachments = await ops.applyLocalAttachments(data.attachments)
+    if (restoreAttachments) previousAttachments = await ops.applyLocalAttachments(data.attachments,{preserveExisting})
     return rollback
   } catch (error) {
     await rollback()

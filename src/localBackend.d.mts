@@ -15,5 +15,5 @@ export declare function localAttachmentUrl(preview: unknown): string
 
 export type BackupAttachment = {id:string; data:string; mime:string; [key:string]:unknown}
 export function exportLocalAttachments(): Promise<BackupAttachment[]>
-export function applyLocalAttachments(records: BackupAttachment[]): Promise<Array<{id:string;value:BackupAttachment|null}>>
+export function applyLocalAttachments(records: BackupAttachment[], options?: {preserveExisting?: boolean}): Promise<Array<{id:string;value:BackupAttachment|null}>>
 export function rollbackLocalAttachments(previous: Array<{id:string;value:BackupAttachment|null}>): Promise<void>

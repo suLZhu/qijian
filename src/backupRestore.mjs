@@ -1,3 +1,4 @@
+import { mergeAssistantChatRestore } from './backupAssistant.mjs'
 import { restoreDreamData } from './dreamStore.mjs'
 import { restoreTurnEmotions } from './emotionStore.mjs'
 import { restoreLocalMemories } from './memoryDatabase.mjs'
@@ -5,7 +6,7 @@ import { pulseOwnerFromStorageKey, pulseStateForRestore, notifyPulseChanged } fr
 import { PULSE_SURFACE_STORAGE_KEY, pulseSurfacesForRestore, notifyPulseSurfaceChanged } from './pulseSurfaces.mjs'
 
 // IndexedDB 和本地设置先写，服务器事务最后提交；任何失败时回滚本地更改。
-export async function executeBackupRestore({storage, local, applyIndexed, syncServer, markPending, memoryBackup, emotionBackup, dreamBackup}) {
+export async function executeBackupRestore({storage, local, applyIndexed, syncServer, markPending, memoryBackup, emotionBackup, dreamBackup, chatAssistant}) {
   // Validate the added fields before touching the existing stores. Missing fields
   // in older backups mean 'leave unchanged', not 'turn everything off'.
   const restored = {...local}
@@ -31,14 +32,16 @@ export async function executeBackupRestore({storage, local, applyIndexed, syncSe
   }
   const keys = Object.keys(restored)
   if (markPending && !keys.includes('ai-home.restorePending')) keys.push('ai-home.restorePending')
-  const previous = Object.fromEntries(keys.map(key => [key, storage.getItem(key)]))
+  let previous = chatAssistant ? {} : Object.fromEntries(keys.map(key => [key, storage.getItem(key)]))
   const rollbackIndexed = await applyIndexed()
   let rollbackMemory, rollbackEmotions, rollbackDream
   try {
     if (memoryBackup !== undefined) rollbackMemory = await restoreLocalMemories(memoryBackup)
     if (emotionBackup !== undefined) rollbackEmotions = await restoreTurnEmotions(emotionBackup)
     if (dreamBackup !== undefined) rollbackDream = await restoreDreamData(dreamBackup)
-    for (const [key,value] of Object.entries(restored)) if (typeof value === 'string') storage.setItem(key,value)
+    const writes = chatAssistant ? mergeAssistantChatRestore(storage,restored,chatAssistant) : restored
+    if (chatAssistant) previous = Object.fromEntries(keys.map(key => [key, storage.getItem(key)]))
+    for (const [key,value] of Object.entries(writes)) if (typeof value === 'string') storage.setItem(key,value)
     if (markPending) storage.setItem('ai-home.restorePending','1')
     await syncServer()
   } catch (error) {

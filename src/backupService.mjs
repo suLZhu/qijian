@@ -2,11 +2,13 @@ import { exportEmotionMemorySnapshot } from './emotionStore.mjs'
 import { LEGACY_MEMORY_KEY } from './memoryDatabase.mjs'
 import {apiFetch, isLocalMode} from './apiBase.mjs'
 import {backupKind, collectBackupLocal, makeBackupEnvelope, backupFileName} from './backups.mjs'
+import {isAssistantBackupKind, scopeAssistantBackup, scopedChatAssetIds} from './backupAssistant.mjs'
 import {collectBackupIndexed} from './backupIndexed.mjs'
 import {backupFilesAvailable, saveBackupFile, readBackupFile} from './nativeSystem.mjs'
 
 const MAX_SERVER_ATTACHMENT_BYTES = 36 * 1024 * 1024
-async function collectServerAttachments(fetchApi) {
+async function collectServerAttachments(fetchApi, ids) {
+  if (ids?.size === 0) return []
   const response = await fetchApi('/api/backups/attachments', {credentials:'include'})
   if (!response.ok) throw new Error('服务器不支持附件备份，请更新服务器后重试')
   const list = await response.json()
@@ -14,6 +16,7 @@ async function collectServerAttachments(fetchApi) {
   let total = 0
   const records = []
   for (const item of list.attachments) {
+    if (ids && !ids.has(item?.id)) continue
     if (!item || !/^[0-9a-f-]{36}$/i.test(item.id) || !Number.isSafeInteger(item.size) || item.size <= 0 || !/^[0-9a-f]{64}$/.test(item.sha256 || '')) throw new Error('服务器附件信息无效')
     total += item.size
     if (total > MAX_SERVER_ATTACHMENT_BYTES) throw new Error('服务器附件超过单次备份上限，请先备份服务器数据库')
@@ -38,6 +41,10 @@ export async function buildBackupPayload(kindId, people, options = {}) {
   const storage = options.storage || localStorage
   const fetchApi = options.fetchApi || apiFetch
   const localMode = options.localMode ?? isLocalMode()
+  const selected = options.assistant
+  if (selected && (!isAssistantBackupKind(kindId) || !(people || []).includes(selected.id))) throw new Error('请先选择有效的助手')
+  const chatLocal = selected && kindId === 'chat' ? collectBackupLocal(storage,kindId) : undefined
+  const ids = chatLocal ? scopedChatAssetIds(chatLocal,selected.id) : undefined
   const server = {}
   if (!localMode && kind.serverKeys) {
     const response = await fetchApi('/api/keys', {credentials:'include'})
@@ -62,7 +69,7 @@ export async function buildBackupPayload(kindId, people, options = {}) {
   }
   if (!localMode && kind.serverMemory) {
     const memory = {}
-    await Promise.all((people || []).map(async person => {
+    await Promise.all((selected ? [selected.id] : people || []).map(async person => {
       const records = []
       for (let offset = 0; ; offset += 500) {
         if (offset > 1000000) throw new Error('记忆数量超出备份上限')
@@ -78,9 +85,9 @@ export async function buildBackupPayload(kindId, people, options = {}) {
     }))
     server.memory = memory
   }
-  if (!localMode && (kindId === 'full' || kindId === 'chat')) server.attachments = await collectServerAttachments(fetchApi)
+  if (!localMode && (kindId === 'full' || kindId === 'chat')) server.attachments = await collectServerAttachments(fetchApi,ids)
   if (new TextEncoder().encode(JSON.stringify(server)).length > 60 * 1024 * 1024) throw new Error('服务器数据超过单次恢复上限，请先备份服务器数据库')
-  const local = collectBackupLocal(storage, kindId)
+  const local = chatLocal ?? collectBackupLocal(storage,kindId)
   let emotionStates, dreaming
   if (kind.serverMemory) {
     delete local[LEGACY_MEMORY_KEY]
@@ -93,10 +100,10 @@ export async function buildBackupPayload(kindId, people, options = {}) {
   }
   const payload = makeBackupEnvelope(kindId, local, server)
   payload.data.storageMode = localMode ? 'local' : 'server'
-  if (kindId === 'full' || kindId === 'chat') payload.data.indexed = await (options.collectIndexed || collectBackupIndexed)(kindId)
+  if (kindId === 'full' || kindId === 'chat') payload.data.indexed = await (options.collectIndexed || collectBackupIndexed)(kindId,undefined,ids)
   if (dreaming !== undefined) payload.data.dreaming = dreaming
   if (emotionStates !== undefined) payload.data.emotionStates = emotionStates
-  return payload
+  return selected ? scopeAssistantBackup(payload,kindId,selected.id,{exporting:true,name:selected.name}) : payload
 }
 
 export async function savePreUpdateBackup(people, options = {}) {
