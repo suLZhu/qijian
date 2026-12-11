@@ -64,7 +64,7 @@ const WorldbookEditor = lazy(() => import('./WorldbookEditor').then(module => ({
 import { enabledSkillsBlock, loadSkills } from './skills.mjs'
 import { SkillWorkbench } from './SkillWorkbench'
 import { loadDiagLogs, appendDiagLog, saveDiagLogs, buildDiagSnapshot } from './requestDiag.mjs'
-import {loadChatMcpMount,formatChatMcpMount} from './chatMcpMount.mjs'
+import {loadChatMcpMount,formatChatMcpMount,recordMcpToolUse} from './chatMcpMount.mjs'
 const ToolDashboard = lazy(() => import('./ToolDashboard').then(module => ({ default: module.ToolDashboard })))
 const MemorySpace = lazy(() => import('./MemorySpace').then(module => ({ default: module.MemorySpace })))
 const MemoryPanel = lazy(() => import('./MemoryPanel').then(module => ({ default: module.MemoryPanel })))
@@ -1789,6 +1789,8 @@ export default function App() {
       }
       // Load tools only from the active character's server-side MCP bindings.
       const toolRoutes=new Map<string,{id:string;person:Person;name:string;connectionName:string}>()
+      const mcpIndexParts:string[]=[]
+      const mcpDefinitions=new Map<string,{tool:string;description:string;parameters:unknown;route:{id:string;person:Person;name:string;connectionName:string}}>()
       const unlockStatus=chatPrefs.toolsEnabled&&!options.agent&&!options.onAnswer&&!options.regenerate&&options.insertUser!==false&&
         requestsAutonomousUnlock(textInput)?await readAutonomousAppLock(false):null
       const canUnlockOwnTemporary=!!(unlockStatus?.enabled&&unlockStatus.assistantId===target&&unlockStatus.lockedPkg&&unlockStatus.lockedUntil>Date.now())
@@ -1855,7 +1857,13 @@ export default function App() {
       const mcp=await loadChatMcpMount(apiFetch,target,abortController.signal)
       mcpNote=formatChatMcpMount(mcp.stats)
       for(const [name,route] of mcp.routes)toolRoutes.set(name,route)
+      for(const [name,definition] of mcp.definitions)mcpDefinitions.set(name,definition)
       openAITools.push(...mcp.tools)
+      if(mcp.indexText){
+        // 冷工具只进索引：一条 system 说明插在 user 消息之前，完整 schema 由 mcp_tool_show 按需展开。
+        mcpIndexParts.push(mcp.indexText)
+        requestMessages.splice(Math.max(0,requestMessages.length-1),0,{role:'system',content:mcp.indexText})
+      }
       }
       if (options.agent?.source==='proactive' && chatPrefs.toolsEnabled) openAITools.push({type:'function',function:{name:'proactive_plan_update',description:'更新当前助手自己的自主生活计划便签；不能更改用户权限、预算或定时任务。',parameters:{type:'object',properties:{note:{type:'string',description:'简短计划便签，最长 1000 字'}},required:['note'],additionalProperties:false}}})
       let widgetSent=false
@@ -1864,7 +1872,7 @@ export default function App() {
         system:systemWorld.reduce<string>((text,part)=>part?text.replace(part,''):text,system).trim(),
         world:[...systemWorld,userTop,userTail,...assistantWorld,...depthWorld].filter(Boolean),
         memory:[recalledContext,dreamContext,albumPart].filter(Boolean),
-        injection:injectionParts,history:[...previous,summaryPart,localRecallContext],
+        injection:[...injectionParts,...mcpIndexParts],history:[...previous,summaryPart,localRecallContext],
         tools:openAITools,user:inputBeforeWorld,
       })
       const initialMessageCount=requestMessages.length
@@ -2009,7 +2017,7 @@ export default function App() {
           }
           agentToolCalls++
           if(!toolBudget.tryStartTool()) throw new Error('本次消息的工具调用已达到安全上限（64 次），请缩小任务后继续。')
-          const route=toolRoutes.get(call.function.name)
+          let route=toolRoutes.get(call.function.name)
           let resultContent=''
           let callKey:string|null=null
           const voiceTool=call.function.name==='chat_send_voice'&&allowAssistantVoice
@@ -2030,6 +2038,10 @@ export default function App() {
             // 真实调用点：模型发起的每一次工具调用都先登记（含随后被拒绝的），供聊天卡片与看板共用。
             let args:any;let argsParsed=true
             try{args=JSON.parse(call.function.arguments||'{}')}catch{argsParsed=false}
+            // 索引展开：mcp_tool_show 返回完整 schema，mcp_tool_call 转发执行真正的 MCP 工具。
+            const deferredKind=call.function.name==='mcp_tool_show'?'show':call.function.name==='mcp_tool_call'?'call':''
+            const deferredTool=deferredKind&&argsParsed&&args&&typeof args==='object'&&typeof args.tool==='string'?args.tool:''
+            if(deferredKind)route=toolRoutes.get(deferredTool)||null
             callKey=reportToolCallStart({
               runId:toolRunId,conversationId:toolConversationId,messageId:assistantMessageId,
               person:target,source:logSource,
@@ -2037,6 +2049,7 @@ export default function App() {
               serverName:route?route.connectionName:'',
               arguments:argsParsed?args:call.function.arguments||'{}',eventId:toolRunId+':'+call.id,
             })
+            if(deferredKind&&!route)throw new Error('索引中没有这个 MCP 工具：'+(deferredTool||'（未指定工具名）'))
             if(!phoneTool&&!phoneFilesTool&&!appUnlockTool&&!voiceTool&&!imageTool&&!callNameTool&&!proactivePlanTool&&!webTool&&!themeTool&&!workspaceTool&&!conversationTool&&!localWorldbookTool&&!workflowTool&&(!route||route.person!==target)) throw new Error('工具没有绑定到当前人物，已拒绝调用。')
             if(!argsParsed)throw new Error('模型生成的工具参数不是合法 JSON。')
             if(!args||typeof args!=='object'||Array.isArray(args))throw new Error('工具参数必须是 JSON 对象。')
@@ -2046,7 +2059,17 @@ export default function App() {
             if(voiceTool)voicePending=true
             const toolStatus=visibleReply((answer?answer+'\n\n':'')+'正在调用工具：'+toolLabel+'…')
             updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId?{...m,content:toolStatus}:m),sendConversationId)
-            if(phoneTool){
+            if(deferredKind==='show'){
+              const definition=mcpDefinitions.get(deferredTool)
+              if(!definition)throw new Error('索引中没有这个 MCP 工具：'+deferredTool)
+              resultContent=JSON.stringify({ok:true,tool:definition.tool,description:definition.description,parameters:definition.parameters,message:'以上是该工具的完整参数说明；确认参数后用 mcp_tool_call 执行。'})
+            }else if(deferredKind==='call'){
+              abortController.signal.throwIfAborted()
+              const toolResponse=await apiFetch('/api/mcp/'+route!.id+'/call',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person:target,name:route!.name,arguments:args.arguments??{}})})
+              const toolData=await toolResponse.json();if(!toolResponse.ok)throw new Error(toolData.error||'MCP 工具调用失败')
+              resultContent=JSON.stringify(toolData.result??null)
+              recordMcpToolUse(deferredTool)
+            }else if(phoneTool){
               const {operation='update',id:widgetId,name,slot,title:rawTitle,game:requestedGame}=args
               if(!['create','update'].includes(operation)||requestedGame!==undefined&&requestedGame!=='gomoku')throw Error('组件操作无效')
               const title=typeof rawTitle==='string'?rawTitle.trim():undefined
@@ -2208,6 +2231,7 @@ export default function App() {
             const toolResponse=await apiFetch('/api/mcp/'+route!.id+'/call',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person:target,name:route!.name,arguments:args})})
             const toolData=await toolResponse.json();if(!toolResponse.ok)throw new Error(toolData.error||'MCP 工具调用失败')
             resultContent=JSON.stringify(toolData.result??null)
+            recordMcpToolUse(call.function.name)
             }
             resultContent=typeof resultContent==='string'?resultContent:JSON.stringify(resultContent??null)
             if(callKey)reportToolCallEnd(callKey,{status:'succeeded',resultSummary:phoneFilesTool?'手机文件操作已完成':resultContent})
