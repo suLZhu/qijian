@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
-import { stripInlineAttachmentPreviews, saveLargeChats, currentLargeChats, CHAT_STORE_MARKER } from '../src/largeChatStore.mjs'
+import { stripInlineAttachmentPreviews, saveLargeChats, currentLargeChats, noteActiveConversationIds, readChatStorage, CHAT_STORE_MARKER, CHAT_ACTIVE } from '../src/largeChatStore.mjs'
 import { shouldBackupBeforeApply } from '../src/cloudRecovery.mjs'
 import { collectLocalMemoryMaterial } from '../src/memoryLocalOrganize.mjs'
 
@@ -54,4 +54,21 @@ test('saveLargeChats 并发保存合并为最新一份', async () => {
   assert.equal(results.length, 3)
   assert.equal(currentLargeChats().conversations.a[0].id, 'c3')
   assert.equal(entries.get(CHAT_STORE_MARKER), 'indexed')
+})
+
+test('noteActiveConversationIds 只写小键并同步 cache，不整包落盘', async () => {
+  const entries = new Map([[CHAT_STORE_MARKER, 'indexed']])
+  globalThis.localStorage = {
+    getItem: k => entries.get(k) ?? null,
+    setItem: (k, v) => entries.set(k, v),
+    removeItem: k => entries.delete(k),
+  }
+  const convs = { a: [{ id: 'c9', title: 't', messages: [{ id: 'm9', role: 'user', content: 'hi' }] }] }
+  await saveLargeChats(convs, { a: 'c9' })
+  assert.equal(entries.get(CHAT_ACTIVE), JSON.stringify({ a: 'c9' })) // 真实保存同步小键
+  noteActiveConversationIds({ a: 'c-other' })
+  assert.equal(entries.get(CHAT_ACTIVE), JSON.stringify({ a: 'c-other' }))
+  assert.equal(currentLargeChats().activeConversationIds.a, 'c-other')
+  assert.equal(JSON.parse(readChatStorage(CHAT_ACTIVE)).a, 'c-other')
+  assert.equal(currentLargeChats().conversations, convs) // 会话对象未被复制/重写
 })

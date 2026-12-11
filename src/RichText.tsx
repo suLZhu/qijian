@@ -1,6 +1,6 @@
 // 聊天里的富文本渲染：Markdown + 安全 HTML（折叠 / 表格 / 颜色 / 字号）。
 // 先由 marked 转 HTML，再交给 DOMPurify 白名单消毒；最终用 React 注入。
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import DOMPurify from 'dompurify'
 import { markdownToHtml, sanitizeInlineStyle, partitionHtmlPreviews } from './richText.mjs'
 import './RichText.css'
@@ -93,7 +93,6 @@ function MarkdownFragment({text,stickerSources}:StickerTextProps) {
   return <div className="rich-markdown" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />
 }
 
-export function RichText({text,previewHtml=false,stickerSources}:StickerTextProps&{previewHtml?:boolean}){
+export const RichText=memo(function RichText({text,previewHtml=false,stickerSources}:StickerTextProps&{previewHtml?:boolean}){
   const parts=useMemo(()=>previewHtml?partitionHtmlPreviews(text):[{kind:'markdown',text}],[text,previewHtml])
-  return <div className="rich-text">{parts.map(({kind,text},index)=>kind==='preview'?<ChatHtmlPreview key={index} source={text}/>:<MarkdownFragment key={index} text={text} stickerSources={stickerSources}/>)}</div>
-}
+  return <div className="rich-text">{parts.map(({kind,text},index)=>kind==='preview'?<ChatHtmlPreview key={index} source={text}/>:<MarkdownFragment key={index} text={text} stickerSources={stickerSources}/>)}</div>})

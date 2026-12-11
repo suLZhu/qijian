@@ -7,6 +7,7 @@ export function largeChatEnabled(storage?: Storage): boolean
 export function largeChatPending():boolean
 export function isChatQuota(error:unknown):boolean
 export function warmupLargeChats():Promise<void>
+export function noteActiveConversationIds(activeConversationIds:Record<string,string>):void
 export function currentLargeChats():{conversations:Record<string,any[]>;activeConversationIds: Record<string,string>}|undefined
 export function readChatStorage(key:string,storage?:Storage):string|null
 export function stripChatSnapshot(state:any):any

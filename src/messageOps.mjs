@@ -29,6 +29,10 @@ export function resolveRegenerateContext(list, assistantId) {
 // 给缺 id 的消息补稳定 id；无缺失时返回原数组引用（effect 依赖它才能收敛、不循环）。
 function patchIds(list) {
   const arr = Array.isArray(list) ? list : []
+  // 先只读扫描：没有缺 id 时直接返回原数组，不为全部历史分配新数组。
+  let missing = false
+  for (const m of arr) if (m && !m.id) { missing = true; break }
+  if (!missing) return { list: arr, changed: false }
   let changed = false
   const out = arr.map(m => {
     if (m && !m.id) {
@@ -54,7 +58,9 @@ export function alignMessageIds(viewList, convList) {
   let view = Array.isArray(viewList) ? viewList : null
   let viewChanged = false
   if (view) {
-    if (sameContent(view, conv.list)) {
+    if (view === conv.list) {
+      // 视图与持久化是同一份数组（点进会话时就是这样），无需逐条比对。
+    } else if (sameContent(view, conv.list)) {
       let diff = false
       for (let i = 0; i < view.length; i++) {
         if (!view[i] || view[i].id !== conv.list[i].id) { diff = true; break }

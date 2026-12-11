@@ -1,4 +1,5 @@
 import {writeClipboardText} from './nativeSystem.mjs'
+import {bootLog} from './bootLog.mjs'
 import {MessageToolTrace} from './MessageToolTrace'
 import {callsForReply,useToolCalls} from './toolCalls'
 import {latestRegeneratableMessageId} from './messageOps.mjs'
@@ -520,6 +521,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   ]):[]
   const visibleChatScope=useRef('')
   visibleChatScope.current=view==='chat'?scope:''
+  const chatRenderScope=useRef('')
+  if(view==='chat'&&chatRenderScope.current!==scope){chatRenderScope.current=scope;bootLog('chat-render-start',`messages=${actualMessages.length}`)}
+  useEffect(()=>{if(view==='chat')bootLog('chat-first-render')},[view,scope])
   const ime=useChatComposerIme(composeRef,props.onDraftChange,view+scope)
   const notebookHost=useRef<HTMLDivElement>(null)
   const submitLock=useRef<symbol|null>(null)
@@ -657,6 +661,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     memorySpaceReturn.current='phone';setMemoryTab(app);go('memory-space')
   }
   function openAssistantChat(assistantId:string,conversationId?:string){
+    bootLog('open-chat-tap')
     if(conversationId){
       setConversation({assistantId,id:conversationId})
       if(props.onConversationChange)props.onConversationChange(conversationId,assistantId)

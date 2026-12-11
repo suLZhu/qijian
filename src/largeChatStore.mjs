@@ -74,20 +74,36 @@ export async function warmupLargeChats() {
     if (!object(data?.conversations)||!object(data?.activeConversationIds)) throw new Error('本机聊天库读取失败，未覆盖现有聊天')
     const stripped=stripInlineAttachmentPreviews(data.conversations)
     bootLog('idb-strip-previews',`stripped=${stripped}`)
+    // 剥掉的预览只在内存里生效，下一次真实保存时顺带落盘。不再定时整包
+    // 重写快照瘦身：整包 put 的结构化克隆会长时间占主线程，正好撞上用户
+    // 点进聊天的时刻就是一次假死。旧快照原样保留，不覆盖、不清数据。
+    // activeIds 的小键比快照新（切换会话只写小键，见 noteActiveConversationIds），
+    // 启动时以它为准合并。
+    try{
+      const localActive=JSON.parse(globalThis.localStorage?.getItem(CHAT_ACTIVE)||'null')
+      if(object(localActive))for(const [owner,id] of Object.entries(localActive))
+        if(typeof id==='string'&&id)data.activeConversationIds[owner]=id
+    }catch{/* 小键损坏就用快照里的 */}
     cache ??= data
-    // 剥掉内嵌预览后把瘦身版快照延后落盘，下次启动读库本身也变轻；
-    // 旧快照在新写入提交前一直保留，不覆盖、不清数据。
-    if(stripped>0&&typeof setTimeout!=='undefined')setTimeout(()=>{void saveLargeChats(cache.conversations,cache.activeConversationIds).then(()=>bootLog('idb-slim-saved'),()=>bootLog('idb-slim-save-failed'))},8000)
   }).finally(()=>{warming=undefined})
   await warming
   bootLog('idb-warmup-done')
 }
 export function currentLargeChats(){return largeChatEnabled()?cache:undefined}
+// 只切换了当前会话时不要整包重写快照：put() 要把全部历史结构化克隆一遍，
+// 历史越大主线程卡得越久、内存涨得越高（点卡片进聊天就假死的元凶）。
+// activeIds 只是几个 id，写 localStorage 小键即可；内存 cache 同步更新，
+// 下一次真实保存会把最新 activeIds 一并写进快照，启动时小键优先合并。
+export function noteActiveConversationIds(activeConversationIds){
+  if(!object(activeConversationIds))return
+  if(cache)cache.activeConversationIds=activeConversationIds
+  try{globalThis.localStorage?.setItem(CHAT_ACTIVE,JSON.stringify(activeConversationIds))}catch{/* 快照里仍有旧值，下次保存修正 */}
+}
 export function readChatStorage(key,storage=globalThis.localStorage){
   const row=currentLargeChats()
   if (storage===globalThis.localStorage&&row){
     if(key===CHAT_CONVERSATIONS)return JSON.stringify(row.conversations)
-    if(key===CHAT_ACTIVE)return JSON.stringify(row.activeConversationIds)
+    if(key===CHAT_ACTIVE)return storage.getItem(key)??JSON.stringify(row.activeConversationIds)
     if(key===CHAT_MESSAGES)return JSON.stringify(pickActiveMessagesFromSnapshot(row.conversations,row.activeConversationIds))
   }
   return storage?.getItem(key)??null
@@ -114,10 +130,15 @@ async function writeLargeChats(row) {
   const storage=globalThis.localStorage
   if(!storage)throw new Error('本机聊天存储无法打开')
   const enabled=largeChatEnabled(storage)
+  bootLog('idb-save-start')
   await access(true,row)
+  bootLog('idb-save-done')
   if(!enabled){
     storage.setItem(CHAT_STORE_MARKER,'indexed')
     removeLegacyCopies(storage)
+  }else{
+    // 小键与快照保持一致，避免恢复/回滚后小键残留旧值盖过快照。
+    try{storage.setItem(CHAT_ACTIVE,JSON.stringify(row.activeConversationIds))}catch{/* 快照仍是权威 */}
   }
   cache=row
   return row

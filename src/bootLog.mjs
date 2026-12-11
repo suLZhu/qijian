@@ -52,6 +52,8 @@ export function bootLog(stage, extra = '') {
     if (g.__qjBoot.length > 80) g.__qjBoot.shift()
   } catch { /* 忽略 */ }
   showStage(line)
-  // 界面已挂载且快照已应用：再留 20 秒观察期，之后撤掉诊断层。
-  if (stage === 'apply-snapshot') hideStage(20000)
+  // 诊断层留到进聊天之后再撤：卡点可能在点卡片时，太早消失就拍不到。
+  // apply-snapshot 后先给一个 5 分钟兜底，进聊天渲染完 30 秒后撤掉。
+  if (stage === 'apply-snapshot' && !overlay?.dataset.chatSeen) hideStage(300000)
+  if (stage === 'chat-first-render') { if (overlay) overlay.dataset.chatSeen = '1'; hideStage(30000) }
 }

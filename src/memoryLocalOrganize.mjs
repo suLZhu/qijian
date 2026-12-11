@@ -67,8 +67,12 @@ function messageText(m) {
 }
 
 // 只统计「上次整理之后」的新对话：没有 lastRunAt 时从最近 60 条算起。
+// 只做廉价的非空判断，不 join/trim 复制正文：全历史逐条复制字符串
+// 是启动后空闲整理也能把主线程占满的原因之一。
+const hasText = m => typeof m?.content==='string' ? /\S/.test(m.content)
+  : Array.isArray(m?.content) && m.content.some(part=>typeof part?.text==='string'&&/\S/.test(part.text))
 const isOrganizeMessage = m => m && !isPrivateMemory(m) && !m.nonFactual && !m.taskRunId && (m.role==='user'||m.role==='assistant') &&
-  !String(m.id||'').startsWith('pending-') && messageText(m)
+  !String(m.id||'').startsWith('pending-') && hasText(m)
 export function collectLocalMemoryMaterial(conversations, since=null) {
   // since=上次整理时间：自动整理只需要增量素材。以前每次启动都把全部
   // 历史逐条复制一遍再过滤，历史越大启动越重；现在先按时间过滤再复制。
@@ -76,11 +80,11 @@ export function collectLocalMemoryMaterial(conversations, since=null) {
   const result=[]
   for(const conversation of (conversations||[]).filter(row=>row?.id&&!row.archived).slice(0,40)){
     for(const message of (conversation.messages||[])){
-      if(!isOrganizeMessage(message))continue
       if(sinceAt){
         const at=Date.parse(message.at||message.createdAt)||0
         if(!at||at<=sinceAt)continue
       }
+      if(!isOrganizeMessage(message))continue
       result.push({...message,organizeSession:conversation.id})
     }
   }

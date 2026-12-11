@@ -1,6 +1,6 @@
 import { createLatentWindowRecall } from './latentWindowRecall.mjs'
 import {NATURAL_WORKFLOW_REQUEST,workflowStepForReply,workflowChatHistory,workflowReplyText} from './workflowChatReply.mjs'
-import {currentLargeChats, largeChatEnabled, largeChatPending, isChatQuota, saveLargeChats, readChatStorage, reserveChatMarker, stripChatSnapshot} from './largeChatStore.mjs'
+import {currentLargeChats, largeChatEnabled, largeChatPending, isChatQuota, saveLargeChats, noteActiveConversationIds, readChatStorage, reserveChatMarker, stripChatSnapshot} from './largeChatStore.mjs'
 import {bootLog} from './bootLog.mjs'
 import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,parsePulseDecision,type PulseAction,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
 import {dispatchPulseCall} from './pulseCallDispatch.mjs'
@@ -1226,6 +1226,9 @@ export default function App() {
     if (largeChatEnabled()) {
       const saved=currentLargeChats()
       if (saved?.conversations===conversations&&saved.activeConversationIds===activeConversationIds) { accept(); return }
+      // 只是切换了当前会话（点卡片进聊天）：只写 activeIds 小键，
+      // 不要为了几个 id 把整包历史重写进 IndexedDB。
+      if (saved?.conversations===conversations) { noteActiveConversationIds(activeConversationIds); accept(); return }
       void saveLargeChats(conversations,activeConversationIds).then(accept,()=>setCloudStatus('error'))
       return
     }
@@ -1245,7 +1248,13 @@ export default function App() {
   // 视图（messages）与持久化（conversations）按「同会话、同位置、同角色同内容」对齐，
   // 保证两边拿到同一个 id——修改才能同时写进两边、刷新后仍生效。
   // alignMessageIds 无缺失时返回原引用 → changed=false → 不再 setState，effect 自然收敛不循环。
+  const alignedRefs=useRef<{conversations:unknown;messages:unknown}|null>(null)
   useEffect(() => {
+    // 只是切换当前会话时 conversations/messages 引用没变，id 对齐结果
+    // 不会变，不要再把全部历史逐条扫一遍。
+    if(alignedRefs.current?.conversations===conversations&&alignedRefs.current?.messages===messages)return
+    alignedRefs.current={conversations,messages}
+    bootLog('align-ids-start')
     let convDirty = false
     let viewDirty = false
     const nextConversations: Record<Person, Conversation[]> = { ...conversations }
@@ -1272,6 +1281,7 @@ export default function App() {
     }
     if (convDirty) setConversations(nextConversations)
     if (viewDirty) setMessages(nextMessages)
+    bootLog('align-ids-done')
   }, [messages, conversations, activeConversationIds, assistants])
   useEffect(() => localStorage.setItem('ai-home.modelConfig', JSON.stringify(modelConfig)), [modelConfig])
   useEffect(() => { try { localStorage.setItem('ai-home.apiKey', JSON.stringify(apiKey)) } catch { /* private mode */ } }, [apiKey])
@@ -3441,6 +3451,7 @@ export default function App() {
   function drawerSwitch(id:string,owner=person){
     const target=conversationsRef.current[owner]?.find(c=>c.id===id&&!c.archived)
     if(target)activateConversation(owner,target)
+    bootLog('activate-done',`found=${target?'yes':'no'} messages=${target?.messages?.length??0}`)
   }
   function drawerCreate(owner=person){
     const target=resolveConversation(owner,undefined,true)
