@@ -24,8 +24,8 @@ try {
 }
 
 if (isLocalMode()) {
-  gateMemoryDatabase(warmupLargeChats().then(()=>checkpointBeforeMemoryUpgrade()))
-  void warmupLocalMemory().catch(error => console.warn('[startup] memory migration failed',error))
+  gateMemoryDatabase(warmupLargeChats().then(()=>checkpointBeforeMemoryUpgrade()).then(()=>bootLog('memory-checkpoint-done')))
+  void warmupLocalMemory().then(()=>bootLog('memory-warmup-done')).catch(error => console.warn('[startup] memory migration failed',error))
 }
 
 function renderApp() {

@@ -1,7 +1,46 @@
 // 启动分段埋点：定位卡死发生在「读 IndexedDB」还是「读完后的界面初始化」。
 // 只打阶段名和耗时，不打任何聊天内容；logcat / DevTools 里搜 [QJBoot]，
 // 最后一条就是卡住的位置。
+// 大聊天模式下还把最后阶段直接画在屏幕左下角（主线程卡死时画面停在
+// 最后完成的阶段），没有电脑抓日志时截图即可定位；启动完成后自动消失。
 const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
+let overlay = null
+let tickTimer = null
+function showStage(line) {
+  try {
+    if (typeof document === 'undefined' || !document.body) return
+    if (localStorage.getItem('ai-home.chatStorage.v1') !== 'indexed') return
+    if (!overlay) {
+      overlay = document.createElement('div')
+      overlay.id = 'qj-boot-stage'
+      overlay.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:2147483647;pointer-events:none;'
+        + 'font:11px/1.5 monospace;color:#fff;background:rgba(0,0,0,.55);border-radius:6px;padding:4px 8px;max-width:90vw'
+      document.body.appendChild(overlay)
+      let ticks = 0
+      tickTimer = setInterval(() => {
+        ticks++
+        if (overlay) overlay.dataset.tick = String(ticks)
+        render()
+      }, 1000)
+    }
+    overlay.dataset.line = line
+    render()
+  } catch { /* 诊断层失败不能影响启动 */ }
+}
+function render() {
+  if (!overlay) return
+  overlay.textContent = (overlay.dataset.line || '') + ' · 心跳 ' + (overlay.dataset.tick || '0') + 's'
+}
+function hideStage(delayMs) {
+  try {
+    setTimeout(() => {
+      if (tickTimer) clearInterval(tickTimer)
+      tickTimer = null
+      overlay?.remove()
+      overlay = null
+    }, delayMs)
+  } catch { /* 忽略 */ }
+}
 export function bootLog(stage, extra = '') {
   const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
   const line = `[QJBoot] ${stage} +${Math.round(now - startedAt)}ms${extra ? ' ' + extra : ''}`
@@ -12,4 +51,7 @@ export function bootLog(stage, extra = '') {
     g.__qjBoot.push(line)
     if (g.__qjBoot.length > 80) g.__qjBoot.shift()
   } catch { /* 忽略 */ }
+  showStage(line)
+  // 界面已挂载且快照已应用：再留 20 秒观察期，之后撤掉诊断层。
+  if (stage === 'apply-snapshot') hideStage(20000)
 }
