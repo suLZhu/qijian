@@ -9,7 +9,8 @@ let tickTimer = null
 function showStage(line) {
   try {
     if (typeof document === 'undefined' || !document.body) return
-    if (localStorage.getItem('ai-home.chatStorage.v1') !== 'indexed') return
+    // 诊断层默认关闭（5.45 已确认修复）；需要时在 localStorage 置 ai-home.bootDiag=1 再打开。
+    if (localStorage.getItem('ai-home.bootDiag') !== '1') return
     if (!overlay) {
       overlay = document.createElement('div')
       overlay.id = 'qj-boot-stage'
