@@ -12,6 +12,7 @@ import android.view.Window;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 
 import androidx.core.graphics.Insets;
@@ -35,6 +36,9 @@ public class MainActivity extends BridgeActivity {
     //   - Web 层用 min-height、允许换行、百分比气泡宽度承接放大，不靠禁止缩放换稳定。
     private static final String FONT_PREFS = "aihome.font";
     private Float appFontFactor = null;
+    // 渲染进程崩溃兜底的节流标记：5 秒内二次触发说明新 WebView 的渲染内容本身会崩，
+    // 此时不再自动重建（否则死循环刷屏），页面停留白屏，用户重开 App 即可恢复。
+    private long lastRenderGoneAt = 0L;
 
     private float appFontFactor() {
         if (appFontFactor == null) {
@@ -204,6 +208,19 @@ public class MainActivity extends BridgeActivity {
             @Override
             public void onPageLoaded(WebView view) {
                 view.post(() -> { injectSafeArea(); applyFontScaleToWebView(); });
+            }
+
+            // 渲染进程崩溃兜底：Chromium 渲染器崩溃若无人认领，会连带杀死整个 App
+            //（真机崩溃链：Render process's crash wasn't handled ... triggering application crash）。
+            // 返回 true 表示宿主已接管，主进程存活；随后重建 Activity 换新 WebView，
+            // 用户视角只是页面刷新一次，聊天与本地存储不受影响。
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                long now = android.os.SystemClock.elapsedRealtime();
+                boolean recent = now - lastRenderGoneAt < 5000;
+                lastRenderGoneAt = now;
+                view.post(() -> { if (!recent) recreate(); });
+                return true;
             }
         });
     }
