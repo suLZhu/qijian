@@ -13,3 +13,5 @@ export function loadBuiltInGingerbread() {
     return pack
   })().catch(error=>{load=undefined;throw error})
 }
+
+// 姜饼屋·圣诞：逐页场景主题包，见 src/assets/gingerbread-christmas.zip
