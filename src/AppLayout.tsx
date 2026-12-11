@@ -194,14 +194,21 @@ function recentInteraction(conversation:ConversationView|undefined){
   }
   return ''
 }
+const incomingStampCache=new WeakMap<object,string>()
 function incomingStamp(messages:MessageView[]|undefined){
   if(!messages?.length)return ''
+  const cached=incomingStampCache.get(messages)
+  if(cached!==undefined)return cached
+  let stamp=''
   for(let i=messages.length-1;i>=0;i--){
     const message=messages[i]
-    if(message.role==='assistant'&&(message.content?.trim()||message.attachments?.length))
-      return message.id||message.at||message.usage?.at||''
+    if(message.role==='assistant'&&(message.content?.trim()||message.attachments?.length)){
+      stamp=message.id||message.at||message.usage?.at||''
+      break
+    }
   }
-  return ''
+  incomingStampCache.set(messages,stamp)
+  return stamp
 }
 
 

@@ -29,7 +29,11 @@ export function stampAssignments(previous,keys){
   return result
 }
 
+// 主页每次渲染都会为每个会话算最后聊天时间；全量扫描+逐条 Date.parse
+// 在长历史上是周期性长任务。消息数组引用不变结果就不变，按引用缓存。
+const lastAtCache=new WeakMap()
 export function lastConversationMessageAt(messages){
+  if(Array.isArray(messages)&&lastAtCache.has(messages))return lastAtCache.get(messages)
   let latest='',best=-Infinity
   for(const message of messages||[]){
     if((message.role!=='assistant'&&message.role!=='user')||(!message.content?.trim()&&!message.attachments?.length))continue
@@ -37,6 +41,7 @@ export function lastConversationMessageAt(messages){
     const ms=Date.parse(at)
     if(ms>best){latest=at;best=ms}
   }
+  if(Array.isArray(messages))lastAtCache.set(messages,latest)
   return latest
 }
 

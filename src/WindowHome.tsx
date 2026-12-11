@@ -11,6 +11,7 @@ import {currentHomePhrase} from './homePhrases.mjs'
 import {stampAssignments,stampDay,stampKey,WINDOW_STAMP_KEY} from './windowStamps.mjs'
 import {WindowStampArt,stampDateCorners} from './WindowStampArt'
 import './WindowHome.css'
+import {bootLog} from './bootLog.mjs'
 
 type Session={id:string;title:string;at:string;lastChatAt:string;pinned:boolean;unread:boolean;excerpt?:string}
 type WindowInfo={
@@ -106,7 +107,11 @@ export function WindowHome({scrapbook=false,radio=false,windowArt,windows,main,d
   })
   const ordered=windows.slice().sort((a,b)=>Number(b.id===main)-Number(a.id===main))
   const close=()=>setPanel(null)
-  const enter=(owner:string,session?:string)=>{if(performance.now()<held.current||panel)return;close();onChat(owner,session)}
+  const enter=(owner:string,session?:string)=>{
+    if(performance.now()<held.current||panel){bootLog('enter-blocked',panel?'panel-open':'long-press');return}
+    bootLog('enter-chat')
+    close();onChat(owner,session)
+  }
   const rename=async (owner:string,recent:Session,after:()=>void=close)=>{
     const value=await chooseDialog({title:'重命名会话',message:'',inputLabel:'会话名称',inputMode:'text',inputInitialValue:recent.title,inputMaxLength:80,confirmLabel:'保存'})
     if(typeof value==='string'&&value.trim()){onRename?.(recent.id,value.trim(),owner);after()}
@@ -131,7 +136,8 @@ export function WindowHome({scrapbook=false,radio=false,windowArt,windows,main,d
         const radioQuote=flowers?'霓虹碎在水里，我绕开了那摊光。':'雨打在玻璃上，今晚的频率很轻。'
         const quote=currentHomePhrase(surface.phrases,item.id,date.getTime())||pulse?.thought||
           (radio?radioQuote:(!flowers?moment.quote:'门外风起，\n花枝还留着晚光。'))
-        return <article key={item.id} className={'qj-home-person'+(primary?' is-main':'')} data-radio-channel={radio?(flowers?'street':'studio'):undefined} data-window-ambience={pulse?.label?'authored':undefined}>
+        return <article key={item.id} className={'qj-home-person'+(primary?' is-main':'')} data-radio-channel={radio?(flowers?'street':'studio'):undefined} data-window-ambience={pulse?.label?'authored':undefined}
+          onClickCapture={()=>bootLog('home-card-tap')}>
           <div className="qj-window-card">
             {radio&&<div className="radio-profile-band" aria-hidden="true">
               <span>RX-{radioIndex} <span className="radio-profile-band-divider">/</span> 助手档案</span>

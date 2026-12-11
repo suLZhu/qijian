@@ -866,7 +866,8 @@ export default function App() {
         }
         items.forEach(m=>seenInbox.current.add(m.id))
         inboxInitialized.current=true
-        setInbox(items)
+        // 12 秒轮询无新消息时不要换引用触发整树重渲染（主页卡片重算）。
+        setInbox(prev=>prev.length===items.length&&prev.every((m,i)=>m.id===items[i].id&&m.read_at===items[i].read_at)?prev:items)
       }catch{/* offline polling retries */}
     }
     void poll()
@@ -1249,6 +1250,8 @@ export default function App() {
   // 保证两边拿到同一个 id——修改才能同时写进两边、刷新后仍生效。
   // alignMessageIds 无缺失时返回原引用 → changed=false → 不再 setState，effect 自然收敛不循环。
   const alignedRefs=useRef<{conversations:unknown;messages:unknown}|null>(null)
+  // 已确认全员有 id 的消息数组：引用不变就不用再逐条扫描确认。
+  const alignedArrays=useRef(new WeakSet<object>())
   useEffect(() => {
     // 只是切换当前会话时 conversations/messages 引用没变，id 对齐结果
     // 不会变，不要再把全部历史逐条扫一遍。
@@ -1266,7 +1269,9 @@ export default function App() {
       const mapped = convs.map(c => {
         const isActive = activeConversationIds[id] === c.id
         const view = isActive ? (messages[id] || []) : null
+        if (c.messages && alignedArrays.current.has(c.messages) && (!isActive || view === c.messages)) return c
         const r = alignMessageIds(view, c.messages || [])
+        if (r.conv) alignedArrays.current.add(r.conv)
         if (r.conv !== (c.messages || [])) personConvDirty = true
         if (isActive && r.view && r.view !== messages[id]) alignedView = r.view
         return r.conv === (c.messages || []) ? c : { ...c, messages: r.conv }
@@ -1314,8 +1319,26 @@ export default function App() {
   // 切回该会话时会从 conversations 重新装载，内容完整可见。
   function updateActiveConversationMessages(target:Person, update:(items:ChatMessage[])=>ChatMessage[], conversationId?:string) {
     const convId = conversationId ?? activeConversationIdsRef.current[target]
-    if (activeConversationIdsRef.current[target] === convId) setMessages(prev=>({...prev,[target]:update(prev[target]||[])}))
-    if (convId) setConversations(prev=>({...prev,[target]:(prev[target]||[]).map(c=>c.id===convId?{...c,messages:update(c.messages||[]),updatedAt:new Date().toISOString()}:c)}))
+    // update 返回原数组（去重命中、无实际变化）时绝不换引用：否则
+    // conversations 引用变化会连锁触发 align 全量扫描 + 整包保存 +
+    // 工作流 flush effect 自激循环，主线程被周期性长任务占满、点击排队。
+    if (activeConversationIdsRef.current[target] === convId) setMessages(prev=>{
+      const before=prev[target]||[]
+      const after=update(before)
+      return after===before?prev:{...prev,[target]:after}
+    })
+    if (convId) setConversations(prev=>{
+      let changed=false
+      const list=(prev[target]||[]).map(c=>{
+        if(c.id!==convId)return c
+        const before=c.messages||[]
+        const after=update(before)
+        if(after===before)return c
+        changed=true
+        return {...c,messages:after,updatedAt:new Date().toISOString()}
+      })
+      return changed?{...prev,[target]:list}:prev
+    })
   }
   function ackInbox(id: string) {
     apiFetch('/api/inbox/read', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }).catch(() => {})
@@ -3092,6 +3115,11 @@ export default function App() {
   function flushWorkflowOutput(){
     let durable:Record<string,Conversation[]>={}
     try{durable=JSON.parse(localStorage.getItem('ai-home.conversations')||'{}')}catch{}
+    // 大聊天模式下 localStorage 里没有会话副本（已迁 IndexedDB），只查
+    // localStorage 会永远不 ack、每轮 flush 都重放投递。已落盘的 cache
+    // 同样是持久化证据，一并查。
+    const cached=currentLargeChats()?.conversations
+    if(cached)durable={...durable,...cached}
     for(const out of pendingWorkflowDeliveries()){
       if(!assistantsRef.current.some(a=>a.id===out.assistantId))continue
       const conv=durable[out.assistantId]?.find(c=>c.id===out.conversationId)
