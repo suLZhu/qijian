@@ -9,7 +9,7 @@ test('gingerbread christmas is a complete built-in skin at crayon coverage',asyn
  assert.equal(pack.id,'qijian-gingerbread-christmas')
  assert.equal(pack.name,'姜饼屋·圣诞')
  assert.equal(css['--home-layout'],'gingerbread')
- assert.equal(css['--home-page-ground'],'#2a1a10')
+ assert.equal(css['--home-page-ground'],'#4a2c17')
  assert.equal(pack.font.family,'LXGW WenKai')
  assert.match(pack.font.src,/^data:font\/woff2;base64,/)
  assert.match(css['--gingerbread-door'],/^url\("data:image\/webp;base64,/)
