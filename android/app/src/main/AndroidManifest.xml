@@ -95,6 +95,19 @@
 
 
 
+        <activity-alias
+            android:name=".LauncherGingerbread"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_gingerbread"
+            android:label="@string/title_activity_main">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- 应用锁：只监听前台应用切换，命中锁定名单时拉起解锁页。 -->
         <service
             android:name=".AppLockService"

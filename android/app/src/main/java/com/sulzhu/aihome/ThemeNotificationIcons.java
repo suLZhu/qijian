@@ -27,6 +27,7 @@ final class ThemeNotificationIcons {
         switch (variant(context)) {
             case "crayon": return R.drawable.ic_stat_crayon;
             case "radio": return R.drawable.ic_stat_radio;
+            case "gingerbread": return R.drawable.ic_stat_gingerbread;
             default: return R.drawable.ic_stat_aihome;
         }
     }
@@ -35,6 +36,7 @@ final class ThemeNotificationIcons {
         switch (variant(context)) {
             case "crayon": return R.mipmap.ic_launcher_crayon;
             case "radio": return R.mipmap.ic_launcher_radio;
+            case "gingerbread": return R.mipmap.ic_launcher_gingerbread;
             default: return R.mipmap.ic_launcher;
         }
     }
@@ -44,6 +46,7 @@ final class ThemeNotificationIcons {
         switch (variant(context)) {
             case "crayon": resource = R.mipmap.ic_launcher_crayon; break;
             case "radio": resource = R.mipmap.ic_launcher_radio; break;
+            case "gingerbread": resource = R.mipmap.ic_launcher_gingerbread; break;
             default: return null;
         }
         try {

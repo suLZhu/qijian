@@ -6,7 +6,7 @@ const launcher=registerPlugin(pluginName)
 // Native icons are compiled resources. An imported theme ZIP cannot supply
 // arbitrary launcher artwork, and only the active global pack changes it.
 export function launcherVariantForTheme(id){
-  return id==='qijian-crayon-childbook'?'crayon':id==='qijian-rain-radio'?'radio':'default'
+  return id==='qijian-crayon-childbook'?'crayon':id==='qijian-rain-radio'?'radio':id==='qijian-gingerbread-christmas'?'gingerbread':'default'
 }
 
 let scheduled=Promise.resolve(false)
