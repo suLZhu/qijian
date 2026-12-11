@@ -5,7 +5,7 @@ import type { MemorySourceConversation } from './memorySource.mjs'
 import { isLocalMode } from './apiBase.mjs'
 // 记忆治理面板：助手提议的记忆先进候选区，用户确认后才生效；拒绝会留墓碑，
 // 同样的内容不会再被提议。设置里的记忆管理是唯一治理入口。
-import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { SoftSelect } from './SoftSelect'
 import {
   useMemoryRecords, transitionMemoryRecord, createMemoryRecord, pinMemoryRecord, changeMemoryTrash, updateMemoryRecord,
@@ -13,10 +13,12 @@ import {
 } from './memoryGovernance'
 import { IconArchive, IconCheck, IconChevronRight, IconClose, IconEdit, IconMore, IconPin, IconPinOff, IconRefresh, IconShare, IconTrash } from './icons'
 import { EMOTION_TAGS, type EmotionTag } from './emotionState.mjs'
+import { memoryRecallTier } from './memoryActivity.mjs'
+import {groupMemoryRecordsByMonth,memoryDisplayDate} from './memoryCalendarView.mjs'
 import { pushBackHandler } from './backStack.mjs'
 import './MemoryPanel.css'
 
-const CATEGORIES = ['人物关系', '经历事件', '偏好习惯', '项目进度', '相处潜规则', '其他']
+const CATEGORIES = ['人物关系', '经历事件', '偏好习惯', '项目进度', '相处潜规则', '情绪记录', '日常琐事', '其他']
 
 function formatWhen(iso: string): string {
   const date = new Date(iso)
@@ -25,10 +27,6 @@ function formatWhen(iso: string): string {
 }
 
 const foldSearch = (text: string) => text.normalize('NFKC').toLocaleLowerCase()
-function shortDate(iso: string): string {
-  const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'})
-}
 
 const emotionOptions = [
   { value: '', label: '全部' },
@@ -124,12 +122,13 @@ function MemoryRecordRow({ record, busy, actions, renderDetails, editor }: {
   const [expanded, setExpanded] = useState(false)
   const title = record.title || '未命名记忆'
   const status = record.deletedAt ? '回收站' : shortLifecycle[record.lifecycle]
-  const date = shortDate(record.updatedAt)
+  const date = memoryDisplayDate(record)
+  const fading = memoryRecallTier(record)==='fading'
   return <li className="memory-record-row">
     <details className="memory-record-details" onToggle={event => setExpanded(event.currentTarget.open)}>
       <summary className="memory-record-summary">
-        <span className="memory-record-date">{date && <time dateTime={record.updatedAt} title={'更新于 ' + formatWhen(record.updatedAt)}>{date}</time>}</span>
-        <b className="memory-record-summary-text" title={title}>{title}</b>
+        <span className="memory-record-date">{date && <time dateTime={date.day} title={(date.kind==='occurred'?'发生于 ':'记录于 ')+date.day}>{Number(date.day.slice(5,7))}月{Number(date.day.slice(8))}日</time>}</span>
+        <span className="memory-record-summary-heading"><b className="memory-record-summary-text" title={title}>{title}</b>{fading&&<small className="memory-record-fade" title="只在明确聊到相关旧事时浮现，原文保留">开始淡忘</small>}</span>
         <IconChevronRight size={14} className="memory-record-caret"/>
       </summary>
       {expanded && <div className="memory-record-expanded">
@@ -145,17 +144,47 @@ function MemoryRecordRow({ record, busy, actions, renderDetails, editor }: {
   </li>
 }
 
+function MemoryRecordTimeline({records,searching,children}:{
+  records:MemoryRecord[];searching:boolean;children:(record:MemoryRecord)=>ReactNode
+}) {
+  const id=useId()
+  const buckets=useMemo(()=>groupMemoryRecordsByMonth(records),[records])
+  const [overrides,setOverrides]=useState<Record<string,boolean>>({})
+  const showYears=buckets.years.length>1||(!!buckets.years.length&&Number(buckets.years[0].year)!==new Date().getFullYear())
+  const showSearchMatches=searching&&records.length<=100
+  function fold(key:string,label:string,count:number,initial:boolean,kind:'year'|'month',render:()=>ReactNode){
+    const open=overrides[key]??initial
+    return <section key={key} className={'memory-time-group memory-time-'+kind}>
+      <button type="button" className="memory-time-toggle" aria-expanded={open} aria-controls={id+'-'+key}
+        onClick={()=>setOverrides(old=>({...old,[key]:!open}))}>
+        <span>{label}</span><small>{count} 条</small><IconChevronRight size={14}/>
+      </button>
+      <div id={id+'-'+key} hidden={!open}>{open&&render()}</div>
+    </section>
+  }
+  function list(rows:MemoryRecord[]){return <ul className="memory-record-list">{rows.map(children)}</ul>}
+  return <div className="memory-time-list" aria-label="按年月浏览记忆">
+    {buckets.years.map(({year,months,count},i)=>{
+      const render=()=>months.map(({month,records:rows},j)=>
+        fold(month,Number(month.slice(5))+'月',rows.length,showSearchMatches||(i===0&&j===0),'month',()=>list(rows)))
+      return showYears?fold(year,year+'年',count,showSearchMatches||i===0,'year',render):<div key={year}>{render()}</div>
+    })}
+    {!!buckets.undated.length&&fold('undated','时间未标注',buckets.undated.length,
+      showSearchMatches||!buckets.years.length,'month',()=>list(buckets.undated))}
+  </div>
+}
+
 export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceConversations, view = 'records', maintenance }: {
   person: string
   onJumpToSource?: (conversationId: string, messageId?: string) => void
-  view?: 'records' | 'config' | 'guide'
+  view?: 'records' | 'config'
   maintenance?: ReactNode
   sourceConversations?: MemorySourceConversation[]
   onTidy?: (records: MemoryRecord[]) => Promise<{ created: number; archived: number; scanned: number }>
 }) {
   const { records, error, loading, refresh } = useMemoryRecords(person)
   const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<'全部' | 'trash' | MemoryLifecycle>('全部')
+  const [filter, setFilter] = useState<'全部' | 'trash' | 'fading' | MemoryLifecycle>('全部')
   const [emotion, setEmotion] = useState<EmotionTag | ''>('')
   const [busy, setBusy] = useState('')
   const destroying = useRef(false)
@@ -225,7 +254,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
 
   function sourceDetails(record: MemoryRecord) {
     return <>
-      {record.activityTier && <small className="tool-dash-note">{record.activityTier === 'pinned' ? '常驻' : record.activityTier === 'hot' ? '活跃' : '归档'} · 唤醒 {record.wakeCount || 0} 次</small>}
+      {record.activityTier && <small className="tool-dash-note">{record.activityTier === 'pinned' ? '常驻' : record.activityTier === 'hot' ? memoryRecallTier(record)==='fading'?'开始淡忘 · 按话题找':'活跃' : '归档'} · 唤醒 {record.wakeCount || 0} 次</small>}
       {sourceConversations && <MemorySourceDetails key={record.id} record={record} person={person} conversations={sourceConversations}/>}
       {!!record.history?.length && <details><summary>历史轨迹（{record.history.length}）</summary>
         <ol>{record.history.map((revision,index)=><li key={index}><time>{formatWhen(revision.changedAt)}</time> {revision.state.title} · {revision.state.summary}</li>)}</ol>
@@ -287,27 +316,26 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
     finally { setCreating(false) }
   }
 
-  const statusOptions: { key: '全部' | 'trash' | MemoryLifecycle; text: string }[] = [
+  const statusOptions: { key: '全部' | 'trash' | 'fading' | MemoryLifecycle; text: string }[] = [
     { key: '全部', text: '全部' }, { key: 'candidate', text: '候选' }, { key: 'active', text: '已生效' },
-    { key: 'archived', text: '已归档' }, { key: 'rejected', text: '已拒绝' },
+    { key: 'fading', text: '开始淡忘' }, { key: 'archived', text: '已归档' }, { key: 'rejected', text: '已拒绝' },
   ]
   if (isLocalMode()) statusOptions.push({key:'trash',text:'回收站'})
   const candidateCount = records.filter(record => !record.deletedAt && record.lifecycle === 'candidate').length
   const emotionEnabled = filter !== 'trash'
-  const terms = foldSearch(query.trim()).split(/\s+/).filter(Boolean)
+  const terms = useMemo(()=>foldSearch(query.trim()).split(/\s+/).filter(Boolean),[query])
   const filtering = filter !== '全部' || !!emotion || terms.length > 0
-  const visible = records.filter(record => {
-    if (filter === 'trash' ? !record.deletedAt : record.deletedAt || (filter !== '全部' && record.lifecycle !== filter)) return false
+  const visible = useMemo(()=>records.filter(record => {
+    if (filter === 'trash' ? !record.deletedAt : record.deletedAt || (filter === 'fading' ? memoryRecallTier(record)!=='fading' : filter !== '全部' && record.lifecycle !== filter)) return false
     if (emotionEnabled && emotion && record.emotion?.primaryEmotion !== emotion && record.emotion?.secondaryEmotion !== emotion) return false
     if (!terms.length) return true
     const text = foldSearch([record.title,record.summary,record.content,record.keywords,record.category].join(' '))
     return terms.every(term => text.includes(term))
-  })
+  }),[records,filter,emotion,emotionEnabled,terms])
   const resetFilters = () => {
     closeEditor(); setQuery(''); setFilter('全部'); setEmotion('')
   }
 
-  if(view==='guide')return null
   if(view==='config')return <section className="memory-advanced-content" aria-label="配置与维护">
     <section className="memory-config-group" aria-label="记忆录入">
       <h3>记忆录入</h3>
@@ -361,7 +389,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
       ? <p className="tool-dash-note">还没有记忆记录。</p>
       : visible.length === 0
       ? <p className="tool-dash-note memory-view-empty" role="status">{terms.length ? '没有符合条件的记忆。' : '这个筛选下还没有记忆。'}</p>
-      : <ul className="memory-record-list">{visible.map(record =>
+      : <MemoryRecordTimeline key={JSON.stringify([person,filter,emotion,!!terms.length])} records={visible} searching={!!terms.length}>{record =>
         <MemoryRecordRow key={person + ':' + record.id} record={record} busy={!!busy} actions={recordActions(record)}
           editor={editing?.record.id === record.id && <MemoryRecordForm draft={editing.draft}
             onChange={draft => setEditing({ ...editing, draft })} onSubmit={saveEdit} onCancel={closeEditor} busy={!!busy} error={editError}/>}
@@ -369,6 +397,6 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
           {sourceDetails(record)}
           {!record.deletedAt && record.sourceConversationId && onJumpToSource && <button type="button" className="memory-governance-source-link"
             onClick={() => onJumpToSource(record.sourceConversationId, record.sourceMessageIds?.[0])}>跳回来源会话 <IconShare className="ui-icon-inline" size={13}/></button>}
-        </>}/>)}</ul>}
+        </>}/>}</MemoryRecordTimeline>}
   </section>
 }

@@ -3,7 +3,7 @@
 .memory-governance{display:flex;flex-direction:column;gap:var(--space-2);min-inline-size:0}
 .memory-tab-panel{min-inline-size:0}
 .memory-tabs{margin-block-end:0}
-.memory-config-group{display:grid;min-inline-size:0}
+.memory-config-group{display:grid;grid-template-columns:minmax(0,1fr);min-inline-size:0}
 .memory-config-group h3{
   margin:0 0 var(--space-1);color:var(--text-secondary);font-size:var(--type-meta);font-weight:500;
 }
@@ -23,10 +23,12 @@
 .memory-record-tools button{display:inline-flex;align-items:center;justify-content:center;min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-2);border:0;background:var(--transparent);color:var(--text-primary);font-size:var(--type-caption)}
 .memory-record-tools button:disabled{opacity:.55;cursor:not-allowed}
 .memory-advanced-content{display:grid;gap:var(--space-4);min-inline-size:0;padding-block:var(--space-1) var(--space-2);overflow-wrap:anywhere}
-.memory-guide{padding-block:var(--space-2);overflow-wrap:anywhere;color:var(--text-primary)}
+.memory-guide{min-inline-size:0;max-inline-size:100%;padding-block:var(--space-2);overflow-x:hidden;overflow-x:clip;overflow-wrap:anywhere;color:var(--text-primary)}
 .memory-guide h1{font-size:var(--type-title)}
 .memory-guide h2{margin-block-start:var(--space-4);font-size:var(--type-item)}
 .memory-guide h3{font-size:var(--type-caption)}
+.memory-guide .rich-text :is(ul,ol){padding-inline-start:1.25em;margin-inline:0}
+.memory-guide .rich-text code{white-space:normal;overflow-wrap:anywhere}
 .memory-record-form{padding-inline:var(--space-1)}
 .memory-record-form{display:grid;min-inline-size:0;gap:var(--space-2);padding-block:var(--space-1) var(--space-3)}
 .memory-record-form > :is(input,textarea){box-sizing:border-box;width:100%;min-width:0;min-height:var(--ui-control-height,34px);padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font:inherit;font-size:var(--type-caption)}
@@ -149,6 +151,8 @@
   gap:var(--space-1);align-items:center;cursor:pointer;list-style:none;color:var(--text-primary);line-height:1.25;
 }
 .memory-record-summary::-webkit-details-marker{display:none}
+.memory-record-summary-heading{display:flex;min-inline-size:0;align-items:center;gap:var(--space-1)}
+.memory-record-fade{flex:none;color:var(--text-secondary);white-space:nowrap;font-size:var(--type-meta);font-weight:normal}
 .memory-record-summary-text{font-size:var(--type-item);min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .memory-record-date{color:var(--text-secondary);font-size:var(--type-meta);font-variant-numeric:tabular-nums;white-space:nowrap}
 .memory-record-caret{justify-self:center;color:var(--text-secondary)}
@@ -205,3 +209,24 @@
 .memory-advanced-content .memory-panel-section details[open]>summary::after,.memory-auto-custom[open]>summary::after{transform:rotate(180deg)}
 .memory-advanced-content .memory-panel-section article{margin-block:var(--space-1);padding-block:var(--space-1);border-block-start:var(--border-width) var(--border-style) var(--divider-color)}
 .memory-auto-custom>.memory-auto-rules,.memory-auto-custom>.memory-auto-actions{margin-block-start:var(--space-2)}
+
+.memory-time-group{min-inline-size:0}
+.memory-time-toggle{
+  display:grid;grid-template-columns:minmax(0,1fr) auto 14px;align-items:center;
+  gap:var(--space-2);inline-size:100%;min-block-size:var(--ui-row-height);
+  padding:var(--space-1) var(--space-2);text-align:start;font:inherit;color:var(--text-primary);
+  background:transparent;border:0;border-block-end:var(--border-width) var(--border-style) var(--divider-color);
+  cursor:pointer;
+}
+.memory-time-year>.memory-time-toggle{font-weight:600}
+.memory-time-toggle small,.memory-time-toggle .ui-icon-image{color:var(--text-secondary)}
+.memory-time-toggle small{font-size:var(--type-meta);font-weight:400;white-space:nowrap}
+.memory-time-toggle[aria-expanded=true] .ui-icon-image{transform:rotate(90deg)}
+.memory-time-toggle:focus-visible{outline:var(--border-width) var(--border-style) var(--focus-ring);outline-offset:-1px}
+.memory-time-group>div[hidden]{display:none}
+
+.memory-dream-schedule{
+  display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);margin-block:var(--space-2);
+}
+.memory-dream-schedule label{display:inline-flex;align-items:center;gap:var(--space-1)}
+.memory-dream-schedule small{flex-basis:100%;color:var(--text-secondary)}

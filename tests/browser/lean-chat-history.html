@@ -1,0 +1,68 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {saveChatDisplay} from '/src/chatDisplayPrefs.mjs'
+const Q=s=>document.querySelector(s), person='assistant-yanweixi'
+const active='long-lean-fixture', endpoint=location.origin+'/lean-fixture/v1', requests=[]
+const root=createRoot(Q('#app')), network=window.fetch
+const check=(v,why)=>{if(!v)throw Error(why)}
+async function until(check,why){for(let i=0;i<210;i++){const r=check();if(r)return r;await new Promise(r=>setTimeout(r,24))}throw Error(why)}
+const label='蓝猫便利店旧约定', other='不能进入当前助手的话题', recent='刚才说的便当'
+const oldAt='2026-11-21T07:30:00.000Z', newAt='2026-12-09T07:30:00.000Z'
+const messages=Array.from({length:420},(_,i)=>({id:'h'+i,role:i%2?'assistant':'user',at:i<410?oldAt:newAt,
+  content:i===0?label+'：周末见。':i===419?recent+'：要带两份。':('旧记录'+i+'。'+'很长的一段日常聊天，'.repeat(75))}))
+const saved=()=>JSON.parse(localStorage.getItem('ai-home.conversations')||'{}')[person]?.find(c=>c.id===active)
+const historyBytes=body=>new TextEncoder().encode(JSON.stringify(body.messages.slice(0,-1)
+ .filter(row=>row.role!=='system'||/^【(?:前情参考|当前聊天窗旧原文召回|从该角色历史会话检索)/.test(row.content)))).length
+try{
+ const vendor={id:'lean-fixture',name:'测试',endpoint,apiProtocol:'openai',keys:[{id:'key',value:'fake'}],models:[{id:'model-a',selected:true}]}
+ for(const [key,value] of Object.entries({
+  assistants:[{id:person,name:'小晏'},{id:'assistant-yanshuo',name:'言朔'}],
+  vendors:[vendor],modelProfiles:[{id:'profile-a',name:'测试模型',vendorId:vendor.id,endpoint,model:'model-a'}],
+  defaultModel:'profile-a',bindings:{[person]:{modelProfileId:'profile-a'}},timeZone:'Asia/Shanghai',
+  chatDisplay:{toolsEnabled:false,timeEnabled:true,historyMode:'lean'},
+  activeConversationIds:{[person]:active},conversations:{[person]:[{id:active,title:'一段很长的对话',updatedAt:newAt,messages}],
+   'assistant-yanshuo':[{id:'other-story',title:'同名线索',messages:[{role:'user',at:oldAt,content:label+other}]}]},
+ }))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ window.fetch=async (input,init)=>{
+   if(String(input)!==endpoint+'/chat/completions')return network(input,init)
+   const body=JSON.parse(init.body)
+   if(!body.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+   requests.push(body)
+   const answer='第 '+requests.length+' 轮回执'
+   return new Response('data: '+JSON.stringify({choices:[{delta:{content:answer}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+ }
+ root.render(React.createElement(App))
+ ;(await until(()=>Q('.qj-home-chat-entry'),'主页没打开')).click()
+ const field=await until(()=>Q('.qj-compose-input'),'输入框未就绪')
+ async function send(text){
+  const index=requests.length
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,text)
+  field.dispatchEvent(new Event('input',{bubbles:true}))
+  ;(await until(()=>Q('[aria-label="发送"]:not(:disabled)'),'不能发送')).click()
+  await until(()=>saved()?.messages.at(-1)?.content==='第 '+(index+1)+' 轮回执','该轮未完成')
+  return requests[index]
+ }
+ check(document.querySelectorAll('.qj-message').length<messages.length,'打开聊天时渲染了全部历史')
+ const lean=await send('晚安，今天就到这儿。')
+ const sys=lean.messages.filter(row=>row.role==='system').map(row=>row.content).join('\n')
+ check(lean.messages.some(row=>row.content===recent+'：要带两份。'||String(row.content).includes(recent)),'轻量丢了最近聊天')
+ check(!sys.includes('前情参考')&&!sys.includes(label)&&!sys.includes('旧原文召回'),'闲聊仍然重发了早期聊天')
+ check(!saved().summary&&saved().messages[0].content===messages[0].content,'轻量模式重写或删了原始消息')
+ const lookBack=await send('还记得蓝猫便利店旧约定那次吗？')
+ const recall=lookBack.messages.filter(row=>row.role==='system').map(row=>row.content).join('\n')
+ check(recall.includes(label)&&recall.includes('历史对话日期：2026-11-21')&&!recall.includes(other),'回顾没有找回本助手的带日期原文')
+ saveChatDisplay({toolsEnabled:false,timeEnabled:true,historyMode:'standard'})
+ const standard=await send('晚安，今天就到这儿。')
+ check(standard.messages.some(row=>row.role==='system'&&row.content.includes('前情参考')),'切回标准模式没有恢复前情摘要')
+ Q('#result').dataset.historyBytes=JSON.stringify({lean:historyBytes(lean),standard:historyBytes(standard)})
+ check(historyBytes(lean)<historyBytes(standard)*0.8,'轻量模式没有明显减少历史体积')
+ check(saved().messages.length===426&&saved().messages[0].id==='h0','搜索或切换改变了旧记录')
+ Q('#result').dataset.historyBytes=JSON.stringify({lean:historyBytes(lean),standard:historyBytes(standard)})
+ Q('#result').textContent='PASS'
+}catch(e){Q('#result').textContent='FAIL '+(e.stack||e)}
+finally{root.unmount();window.fetch=network}
+</script></body></html>

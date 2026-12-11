@@ -1,5 +1,7 @@
 export type LocalAuto = {
   enabled: boolean
+  dreamEnabled: boolean
+  dreamTime: string
   minMessages: number
   minChars: number
   minDays: number

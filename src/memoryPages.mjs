@@ -1,5 +1,7 @@
 import {canRecallMemory} from './memoryPrivacy.mjs'
 import {apiFetch} from './apiBase.mjs'
+import {memoryRecallTier} from './memoryActivity.mjs'
+import {hasDirectMemoryTopic} from './memoryFade.mjs'
 
 // 两种后端统一分页，失败时保留旧视图并显示错误，不能把前一百条伪装成全部记忆。
 export async function fetchAllMemoryRecords(person, lifecycle, fetchApi = apiFetch, options = {}) {
@@ -66,7 +68,11 @@ export function rankMemoryRecords(records, query, queryVector, cosine, queryMode
     const keywordScore=keywords.filter(keyword=>text.includes(keyword)).length
     const textScore=terms.filter(term=>content.includes(term)).length * 0.5
     const vectorScore=queryVector && Array.isArray(record.embedding) && (!record.embedModel || record.embedModel === queryModel) && typeof cosine === 'function' ? cosine(queryVector,record.embedding) : 0
-    const weight = record.activityTier === 'archived' ? 0.65 : record.activityTier === 'pinned' ? 1.15 : 1
-    return {record,score:(vectorScore*2+keywordScore+textScore)*weight}
+    const tier=memoryRecallTier(record)
+    const slow=tier==='archived'||tier==='fading'||record.manualArchive
+    if(slow&&!hasDirectMemoryTopic(record,text,vectorScore))return {record,score:0}
+    const weight=tier==='archived'?0.35:tier==='fading'?0.4:tier==='pinned'?1.15:1
+    const base=vectorScore*2+keywordScore+textScore
+    return {record,score:(slow?Math.max(1,base):base)*weight}
   }).filter(item=>item.score>0.15).sort((a,b)=>b.score-a.score).slice(0,4)
 }

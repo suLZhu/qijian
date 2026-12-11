@@ -1,6 +1,7 @@
 // Only reversible housekeeping. Never infer that two different facts are the
 // same from an embedding score. The original source row is always retained.
 import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
+import { memoryFadeProtected } from './memoryFade.mjs'
 import { isPrivateMemory } from './memoryPrivacy.mjs'
 
 export const DEFAULT_ARCHIVE_DAYS = 90
@@ -67,6 +68,7 @@ export function planMemoryMaintenance(rows, person, config, now = Date.now()) {
     }
   }
   if (archiveAfterDays) for (const row of eligible) {
+    if(memoryFadeProtected(row))continue
     const last = lastUsed(row)
     if ((!row.recallCount || row.lastRecalledAt || row.lastWokenAt) && last > 0 && last <= now - archiveAfterDays * DAY_MS && !duplicates.has(row.id) && !changed.has(row.id)) archive.push(row.id)
   }

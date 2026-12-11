@@ -160,7 +160,7 @@ html[data-radio-theme] .ui-icon-bitmap{image-rendering:pixelated}
 
 /* Keep the assistant frame independent of :has() support and inline media in rich text. */
 :is(.qj-chat[data-stitch-layout=signal]:not([data-bubble=bare],[data-bubble=image]) .qj-message.from .qj-ai-bubble:not(.qj-voice-only),
- .qj-chat[data-stitch-layout=signal]:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine .qj-message-content>p,
+ .qj-chat[data-stitch-layout=signal]:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine .qj-message-content>:is(p,.qj-user-sticker-bubble),
  .qj-preview-circle-chat[data-stitch-layout=signal] .qj-circle-message :is(p,.qj-circle-tool-bubble):not([data-circle-bare])){
   --signal:var(--radio-bubble-ink,var(--bubble-stitch-ai));
   --signal-tip:var(--radio-bubble-tip,var(--accent-color));
@@ -172,7 +172,7 @@ html[data-radio-theme] .ui-icon-bitmap{image-rendering:pixelated}
   --radio-bubble-tip:var(--home-dot-active);
 }
 :is(.qj-chat[data-stitch-layout=signal]:not([data-bubble=bare],[data-bubble=image]) .qj-message.from .qj-ai-bubble:not(.qj-voice-only),
- .qj-chat[data-stitch-layout=signal]:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine .qj-message-content>p,
+ .qj-chat[data-stitch-layout=signal]:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine .qj-message-content>:is(p,.qj-user-sticker-bubble),
  .qj-preview-circle-chat[data-stitch-layout=signal] .qj-circle-message :is(p,.qj-circle-tool-bubble):not([data-circle-bare]))::after{
   content:"";position:absolute;inset:0;pointer-events:none;
   background:

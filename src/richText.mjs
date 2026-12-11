@@ -4,6 +4,7 @@
 // 只保留「排版」需要的内联样式，任何可能影响页面结构的 CSS（position / url / display…）
 // 一律丢弃——模型输出不可信，绝不允许改到气泡以外的界面。
 import { marked } from 'marked'
+import { resolveChatStickerUrl } from './chatStickerMap.mjs'
 
 marked.setOptions({ gfm: true, breaks: true })
 
@@ -60,6 +61,11 @@ export function markdownToHtml(text) {
   if (!source.trim()) return ''
   const renderer=new marked.Renderer()
   renderer.code=({text,lang})=>'<pre><code>'+highlightedCode(text,lang)+'\n</code></pre>\n'
+  const renderImage=renderer.image
+  renderer.image=function(token){
+    const href=resolveChatStickerUrl(token.href,token.text)
+    return renderImage.call(this,href?{...token,href}:token)
+  }
   const html = marked.parse(source, { async: false, gfm: true, breaks: true, renderer })
   return typeof html === 'string' ? html : ''
 }

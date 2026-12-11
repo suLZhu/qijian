@@ -16,6 +16,48 @@ export const CONTEXT_LIMITS = {
   maxChars: 16000,   // 最近消息的字数预算；超了就从最旧的开始多压几条
 }
 
+export const LEAN_HISTORY_LIMITS={messages:12,chars:6000,perMessage:2000}
+const OMITTED_TEXT='\n【较早消息过长，中段未随本次请求发送；原文仍保留】\n'
+
+// Bound both retained messages and long text before the model request. The
+// source array, newer message, stored archives and image parts are untouched.
+export function leanHistoryStart(history) {
+  const list=Array.isArray(history)?history:[]
+  let start=list.length,total=0
+  while(start>0&&list.length-start<LEAN_HISTORY_LIMITS.messages){
+    const length=Math.min(LEAN_HISTORY_LIMITS.perMessage,conversationTextWithVoice(list[start-1]).length)
+    if(total+length>LEAN_HISTORY_LIMITS.chars)break
+    total+=length
+    start--
+  }
+  return start
+}
+
+function clipHistoryText(text,budget){
+  if(text.length<=budget)return text
+  if(budget<=OMITTED_TEXT.length)return text.slice(0,budget)
+  const bodySize=budget-OMITTED_TEXT.length
+  const head=Math.ceil(bodySize*0.65)
+  const tail=bodySize-head
+  return text.slice(0,head)+OMITTED_TEXT+(tail>0?text.slice(-tail):'')
+}
+export function clipLeanHistoryContent(content) {
+  let left=LEAN_HISTORY_LIMITS.perMessage
+  if(typeof content==='string')return clipHistoryText(content,left)
+  if(!Array.isArray(content))return content
+  return content.flatMap(part=>{
+    if(part?.type!=='text'||typeof part.text!=='string')return [part]
+    if(left<=0)return []
+    const text=clipHistoryText(part.text,left)
+    left-=text.length
+    return [{...part,text}]
+  })
+}
+
+export function asksForOlderChat(text) {
+  return /还记得|记不记得|你记得|记得不|回忆|翻.{0,5}(?:记录|以前|原话|聊天)|查.{0,6}(?:记录|以前|原话|聊天|前情)|前情|说过什么|原话|之前.{0,10}(?:约定|说过|提过)|那次.{0,8}(?:说|聊|约|发生)|\b(?:remember|recall|search chat|last time)\b/iu.test(String(text||'').slice(0,500))
+}
+
 function textLen(message) {
   return conversationTextWithVoice(message).length
 }
@@ -124,22 +166,21 @@ function recallTerms(query) {
  * 用于在长对话中自动把与本轮话题最相关的旧细节补回上下文。
  */
 export function searchMessageList(messages, query, limit = 4) {
-  const terms = recallTerms(query)
+  const terms = recallTerms(query).map(term=>({lower:term.toLocaleLowerCase(),weight:term.length>=5?4:term.length>=3?2:1}))
   if (!terms.length) return []
   const list = Array.isArray(messages) ? messages : []
   const hits = []
-  for (let index = 0; index < list.length; index++) {
+  const cap=Math.min(8,Math.max(1,Math.floor(Number(limit)||4)))
+  // Walk newest first and keep only the best few snippets in memory.
+  for (let index = list.length-1; index >= 0; index--) {
     const message = list[index]
     if (!message || (message.role !== 'user' && message.role !== 'assistant')) continue
     const content = String(message.content || '').trim()
     if (!content) continue
     const normalizedContent = content.toLocaleLowerCase()
     let score = 0
-    for (const term of terms) {
-      if (!normalizedContent.includes(term.toLocaleLowerCase())) continue
-      score += term.length >= 5 ? 4 : term.length >= 3 ? 2 : 1
-    }
-    if (!score) continue
+    for (const term of terms) if(normalizedContent.includes(term.lower))score+=term.weight
+    if(!score||(hits.length===cap&&score<=hits[cap-1].score))continue
     hits.push({
       index,
       role: message.role,
@@ -147,9 +188,10 @@ export function searchMessageList(messages, query, limit = 4) {
       content: content.slice(0, 900),
       score,
     })
+    hits.sort((a,b)=>b.score-a.score||b.index-a.index)
+    if(hits.length>cap)hits.pop()
   }
-  hits.sort((a, b) => b.score - a.score || b.index - a.index)
-  return hits.slice(0, Math.min(8, Math.max(1, Number(limit) || 4)))
+  return hits
 }
 
 /**

@@ -1,0 +1,58 @@
+<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><body>
+<div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {memoryTransaction} from '/src/memoryDatabase.mjs'
+import {normalizeMemory} from '/src/memorySchema.mjs'
+import {openSettings} from './openSettings.js'
+const q=s=>document.querySelector(s),qa=s=>[...document.querySelectorAll(s)]
+const until=async(fn,name)=>{for(let i=0;i<115;i++){const value=fn();if(value)return value;await new Promise(r=>setTimeout(r,26))}throw Error(name)}
+const assert=(ok,name)=>{if(!ok)throw Error(name)}
+const click=async(fn,name)=>(await until(fn,name)).click()
+const fold=(label,type)=>qa('.memory-time-'+type+'>button').find(n=>n.firstElementChild.textContent===label)
+const row=label=>qa('.memory-record-summary-text').find(n=>n.textContent===label)
+const root=createRoot(q('#app'))
+const a='assistant-yanweixi',b='assistant-yanshuo'
+const pastDec='2026-12-10T12:00:00Z',pastNov='2026-11-10T12:00:00Z',newJan='2027-01-12T12:00:00Z',newFeb='2027-02-12T12:00:00Z'
+async function seed(person,rows){
+ const base={person,scope:'ops',category:'项目进度',lifecycle:'active',content:'演示原文',keywords:'',createdAt:newFeb,updatedAt:newFeb,createdBy:'user',sourceMessageIds:[],recallCount:0}
+ await memoryTransaction(person,(_records,store)=>{
+  for(const [id,title,occurredAt] of rows)store.put(normalizeMemory({...base,id,title,occurredAt,source:{occurredAt}}))
+ })
+}
+try{
+ localStorage.setItem('ai-home.memoryAuto.'+a,JSON.stringify({enabled:false}))
+ localStorage.setItem('ai-home.memoryAuto.'+b,JSON.stringify({enabled:false}))
+ await seed(a,[['dec','旧年的原话',pastDec],['nov','旧年十一月',pastNov],['jan','年初的记录',newJan],['feb','最新的记录',newFeb]])
+ await seed(b,[['other','属于另一位',newJan]])
+ const before=JSON.stringify(await memoryTransaction(a))
+ root.render(React.createElement(App))
+ await openSettings()
+ await click(()=>qa('.qj-row span').find(n=>n.textContent==='记忆管理'),'找不到记忆管理')
+ await until(()=>row('最新的记录'),'新月份未默认展开')
+ assert(fold('2027年','year')?.getAttribute('aria-expanded')==='true'&&fold('2026年','year')?.getAttribute('aria-expanded')==='false','年份默认折叠不正确')
+ assert(!row('旧年的原话')&&!row('年初的记录'),'未展开月份的明细不该挂载')
+ await click(()=>fold('2026年','year'),'旧年入口不见')
+ await click(()=>fold('12月','month'),'旧年十二月找不到')
+ await until(()=>row('旧年的原话'),'旧年十二月无明细')
+ const summary=row('旧年的原话').closest('summary')
+ assert(summary.querySelector('time').dateTime.startsWith('2026-12-'),'记录被最近更新时间移到了别的月份')
+ summary.click()
+ await until(()=>summary.parentElement.querySelector('.memory-record-expanded'),'月份展开后不能打开原文')
+ fold('2026年','year').click()
+ await until(()=>!row('旧年的原话'),'收起旧年后仍挂载明细')
+ const search=q('[aria-label="搜索记忆"]')
+ Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search,'旧年')
+ search.dispatchEvent(new Event('input',{bubbles:true}))
+ await until(()=>row('旧年的原话')&&row('旧年十一月')&&!row('最新的记录'),'搜索未触达折叠年份')
+ assert(!row('属于另一位'),'搜索跨助手串读')
+ await click(()=>q('[aria-label="清空记忆筛选"]'),'缺少清空搜索')
+ await click(()=>q('.qj-settings-switch-assistant'),'缺少助手切换')
+ await until(()=>row('属于另一位')&&!row('最新的记录'),'跨助手分组未刷新')
+ assert(before===JSON.stringify(await memoryTransaction(a)),'展开或搜索改写了记忆记录')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount()}
+</script></body></html>

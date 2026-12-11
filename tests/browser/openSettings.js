@@ -1,4 +1,4 @@
-// Settings and Mini Phone are shortcuts, not pages in the home carousel.
+// Settings and social features are shell shortcuts; Mini Phone is the other root page.
 const find = async selector => {
   for (let i=0;i<180;i++) {
     const item=document.querySelector(selector)
@@ -13,12 +13,23 @@ async function openShortcut(label){
   ;(await find('.qj-shade-trigger')).click()
   ;(await find('.qj-shade-actions [aria-label="'+label+'"]')).click()
 }
+export async function openGroup() {
+  await openShortcut('群聊')
+  return find('.qj-circle-chat')
+}
+export async function openMoments() {
+  await openShortcut('朋友圈')
+  return find('.qj-moments-page')
+}
 export async function openSettings() {
   await openShortcut('设置')
   return find('.qj-settings-page')
 }
 export async function openPhone() {
-  await openShortcut('小手机')
+  if(document.querySelector('.phone-launcher-home'))return find('.phone-launcher-home')
+  const chatShortcut=document.querySelector('.qj-chat-phone')
+  if(chatShortcut)chatShortcut.click()
+  else{await returnToHome();(await find('.qj-bottom [data-destination=phone]')).click()}
   return find('.phone-launcher')
 }
 

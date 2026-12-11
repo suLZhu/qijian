@@ -86,6 +86,15 @@ try{
   const runtime=q('[aria-label="自动整理开关"]')
   if(!direct||!runtime.checked||getComputedStyle(direct).borderRadius!==getComputedStyle(dream).borderRadius||
       getComputedStyle(direct).minHeight!==getComputedStyle(dream).minHeight)throw Error('维护按钮没有共用细线控件规格')
+  const schedule=q('.memory-dream-schedule')
+  const clock=schedule.querySelector('input[type=time]')
+  if(clock.value!=='03:00'||!schedule.querySelector('input[type=checkbox]').checked)throw Error('默认定时配置错误')
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(clock,'02:25')
+  clock.dispatchEvent(new Event('input',{bubbles:true}))
+  schedule.querySelector('input[type=checkbox]').click()
+  schedule.querySelector('button[type=submit]').click()
+  await until(()=>readLocalAuto(owner).dreamTime==='02:25'&&!readLocalAuto(owner).dreamEnabled,'当前助手的做梦时间未保存')
+  if(readLocalAuto(sibling).dreamTime!=='03:00'||!readLocalAuto(sibling).dreamEnabled||!readLocalAuto(owner).enabled)throw Error('做梦配置串到另一位助手或普通整理')
   if(q('.memory-advanced-content').scrollWidth>q('.memory-advanced-content').clientWidth+1)throw Error('窄屏维护区横向溢出')
   q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}

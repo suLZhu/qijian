@@ -1,0 +1,59 @@
+<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><body>
+<div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {readDreamDashboard} from '/src/dreamStore.mjs'
+import {writeLocalAuto} from '/src/memoryLocalOrganize.mjs'
+const owner='assistant-yanweixi', sibling='assistant-yanshuo'
+const q=s=>document.querySelector(s), nativeNow=Date.now, nativeFetch=window.fetch
+const endpoint='https://dream.fixture.invalid/v1', calls=[]
+let clock=+new Date(2026,11,11,2,59)
+const wait=ms=>new Promise(r=>setTimeout(r,ms))
+async function until(fn,label){for(let i=0;i<115;i++){const val=await fn();if(val)return val;await wait(30)}throw Error(label)}
+let root=createRoot(q('#app'))
+try{
+ Date.now=()=>clock
+ writeLocalAuto({enabled:false,dreamEnabled:true,dreamTime:'03:00'},owner)
+ writeLocalAuto({enabled:false,dreamEnabled:true,dreamTime:'05:00'},sibling)
+ const at=new Date(clock-10*60000).toISOString()
+ const profile='vendor:dreamfix:clock-model'
+ const conv=(id,text)=>[{id,title:id,updatedAt:at,messages:[{id:id+'-1',role:'user',content:text,at}]}]
+ for(const [key,value] of Object.entries({
+   vendors:[{id:'dreamfix',name:'定时演示',endpoint,keys:[{id:'fixture',value:'fixture-only',role:'primary'}],models:[{id:'clock-model',selected:true}]}],
+   modelProfiles:[{id:profile,vendorId:'dreamfix',model:'clock-model',endpoint,name:'整理模型'}],
+   bindings:{[owner]:{keyId:'fixture',modelProfileId:profile},[sibling]:{keyId:'fixture',modelProfileId:profile}},
+   conversations:{[owner]:conv('owner-s','这是甲的测试对话。'),[sibling]:conv('sibling-s','这是乙的测试对话。')},
+ }))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ window.fetch=async(url,init)=>{
+   const dest=new URL(String(url),location.href)
+   if(dest.origin===location.origin)return nativeFetch(url,init)
+   if(dest.href!==endpoint+'/chat/completions')throw Error('意外网络请求')
+   const body=JSON.parse(init.body)
+   const type=body.messages[0].content.includes('文学梦境')?'literary':'facts'
+   calls.push([type,body.messages.find(msg=>msg.role==='user')?.content||''])
+   return Response.json({choices:[{message:{content:JSON.stringify(type==='literary'
+     ?{monologue:'我在梦里翻过一页。窗边落了雪。',summary:'完成整理'}
+     :{consolidations:[],traits:[],summaries:[]})}}]})
+ }
+ root.render(React.createElement(App))
+ await until(()=>q('.qj-home'),'启动失败')
+ const tick=()=>document.dispatchEvent(new Event('visibilitychange'))
+ tick()
+ await wait(320)
+ if(calls.length)throw Error('未到时间就调用模型')
+ clock=+new Date(2026,11,11,3,5);tick()
+ await until(async()=>(await readDreamDashboard(owner)).notes.length===1,'恢复前台后没有触发当天的定时整理')
+ if(calls.length!==2||calls.some(([,material])=>!material.includes('这是甲')||material.includes('这是乙')))throw Error('定时整理发错助手材料或重复')
+ root.unmount();root=createRoot(q('#app'));root.render(React.createElement(App))
+ await until(()=>q('.qj-home'),'重开失败')
+ tick();await wait(250)
+ if(calls.length!==2)throw Error('重开后同一天重复整理')
+ clock=+new Date(2026,11,11,5,5);tick()
+ await until(async()=>(await readDreamDashboard(sibling)).notes.length===1,'第二位没遵守自己的设定时刻')
+ if(calls.length!==4||calls.slice(2).some(([,material])=>!material.includes('这是乙')||material.includes('这是甲')))throw Error('第二位定时整理串台')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount();Date.now=nativeNow;window.fetch=nativeFetch}
+</script></body></html>

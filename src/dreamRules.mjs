@@ -12,6 +12,25 @@ export function consolidationDecision(similarity, confidence) {
   return score > 0.9 ? 'merge' : score >= 0.7 ? 'observe' : 'link'
 }
 
+export const DREAM_MAX_DAILY_ATTEMPTS=3
+
+export function normalizeDreamSchedule(raw) {
+  return {
+    dreamEnabled:raw?.dreamEnabled!==false,
+    dreamTime:typeof raw?.dreamTime==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(raw.dreamTime)?raw.dreamTime:'03:00',
+  }
+}
+
+/** The user's device clock sets the threshold; do not backfill missed days. */
+export function dreamScheduledDay(config, now=Date.now()) {
+  const {dreamEnabled,dreamTime}=normalizeDreamSchedule(config)
+  if(!dreamEnabled||!Number.isFinite(now))return null
+  const d=new Date(now), [hour,minute]=dreamTime.split(':').map(Number)
+  if(d.getHours()*60+d.getMinutes()<hour*60+minute)return null
+  const pad=n=>String(n).padStart(2,'0')
+  return [d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join('-')
+}
+
 export function collectDreamEvidence(conversations, limit = 100, partition=MEMORY_PARTITION) {
   const rows = []
   for (const session of conversations || []) {

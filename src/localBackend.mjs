@@ -278,7 +278,7 @@ function searchLocalMemory({ person, query, exclude, limit = 5 }) {
         const normalized = content.toLowerCase()
         const position = terms.map(term=>normalized.indexOf(term.toLowerCase())).filter(index=>index>=0).sort((a,b)=>a-b)[0]
         if (position === undefined) return
-        rows.push({ conversationId: conversation.id, title, messageIndex: index, role: message.role, content, position })
+        rows.push({ conversationId: conversation.id, title, messageIndex: index, role: message.role, content, position, ...(typeof message.at==='string'&&!message.pending&&!message.streaming&&!message.taskRunId?{at:message.at}:{}) })
       })
     }
   }

@@ -1,10 +1,13 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openGroup} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
 import {localHandle,warmupLocalAttachments} from '/src/localBackend.mjs'
 import {IMAGE_STICKERS_KEY} from '/src/imageStickers.ts'
+import {CHAT_STICKER_URLS} from '/src/chatStickerMap.mjs'
 const q=s=>document.querySelector(s),qa=s=>[...document.querySelectorAll(s)],wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 const check=(ok,why)=>{if(!ok)throw Error(why)}
 async function until(test,why){for(let n=0;n<170;n++){const result=test();if(result)return result;await wait(22)}throw Error(why)}
@@ -37,33 +40,64 @@ const root=createRoot(q('#app'))
 try{
  const saved=await localHandle('/api/attachments',{method:'POST',body:JSON.stringify({name:'历史测试图',mime:'image/png',data:tall.split(',')[1]})})
  const {id:asset}=await saved.json()
+ const short='这一条先改好，等会验收'
+ const long='这段文字用来检查窄屏聊天。'.repeat(7)
+ const manual='第一行\n第二行'
  const groupKey='ai-home.companionCircle.chat.v1.'+JSON.stringify([owner,other].sort())
  localStorage.setItem(groupKey,JSON.stringify([
-  {id:'u1',at:now,authorId:null,authorName:'用户',text:'',stickerId:asset},
+  {id:'u1',at:now,authorId:null,authorName:'用户',text:short,stickerId:asset},
   {id:'a1',at:now,authorId:owner,authorName:'晏未晞',text:'收下吧 ![]('+guideUrl+')\n\n![随拍]('+ordinaryUrl+')\n\n<iframe src="'+location.origin+'/"></iframe>'},
   {id:'a2',at:now,authorId:other,authorName:'言朔',text:'另一个助手 ![]('+guideUrl+')'},
+  {id:'a3',at:now,authorId:other,authorName:'言朔',text:'内置映射 ![思考](思考)'},
  ]))
  localStorage.setItem(IMAGE_STICKERS_KEY,JSON.stringify([legacyUrl]))
  const rows=[
+  message('assistant-mapped','assistant','![思考](思考)'),
   message('assistant-marked','assistant','![表情包：抱抱]('+wide+')'),
   message('assistant-guide','assistant','![]('+guideUrl+')'),
   message('assistant-legacy','assistant','![]('+legacyUrl+')'),
   message('assistant-photo','assistant','![窗景原图]('+ordinaryUrl+')'),
   message('assistant-generated','assistant','',attachments(tall,'生成图片.png')),
-  message('user-sticker','user','',attachments(wide,'图片表情',true)),
+  message('user-sticker','user',short,attachments(wide,'图片表情',true)),
+  message('layout-short-a','assistant',short),message('layout-short-u','user',short),
+  message('layout-long-u','user',long),message('layout-multiline-u','user',manual),
   message('user-legacy','user','',attachments(tall,'图片表情')),
   message('user-photo','user','',attachments(wide,'图片表情',false)),
  ]
  for(const [key,value] of Object.entries({
    worldEntries:[{id:'guide',title:'表情包使用指南',content:'可用于聊天：![]('+guideUrl+')',enabled:true,always:true,boundCharacters:[owner]}],
-   activeConversationIds:{[owner]:id},conversations:{[owner]:[{id,title:'试贴纸',updatedAt:now,messages:rows}]},
+   chatDisplay:{fontSize:14},activeConversationIds:{[owner]:id},conversations:{[owner]:[{id,title:'试贴纸',updatedAt:now,messages:rows}]},
  }))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
  await warmupLocalAttachments()
  root.render(React.createElement(App))
  await click('.qj-home-chat-entry')
- const stickers=await until(()=>qa('.qj-message img.qj-chat-sticker').length===5?qa('.qj-message img.qj-chat-sticker'):false,'私聊贴纸分类错误')
+ const mappedSelector='img.qj-chat-sticker[alt="思考"]'
+ const mapped=await until(()=>q('.qj-message '+mappedSelector),'私聊无法从内置名称映射表情')
+ check(mapped.src===CHAT_STICKER_URLS['思考'],'私聊短名没有指向原图')
+ const stickers=await until(()=>qa('.qj-message img.qj-chat-sticker:not([alt="思考"])').length===5?qa('.qj-message img.qj-chat-sticker:not([alt="思考"])'):false,'私聊贴纸分类错误')
  check(stickers.filter(el=>el.closest('.mine')).length===2&&stickers.filter(el=>el.closest('.from')).length===3,'发送方之间尺寸规则不一致')
  for(const sticker of stickers)await checkCompact(sticker,'私聊贴纸未按比例缩到 96')
+ const mixed=q('.qj-message.mine .qj-user-sticker-bubble:has(p)')
+ const mixedSticker=mixed?.querySelector('.qj-chat-sticker')
+ check(mixed?.querySelector('p')?.textContent===short&&mixedSticker,'图文没有共用用户气泡')
+ const ib=mixedSticker.getBoundingClientRect(), bb=mixed.getBoundingClientRect(), tb=mixed.querySelector('p').getBoundingClientRect()
+ check(ib.left>=bb.left&&ib.right<bb.right&&bb.right-ib.right<18&&ib.top-tb.bottom<14,'贴纸不在文字气泡内的用户一侧')
+ check(qa('.qj-message.mine img.qj-chat-sticker').every(img=>img.closest('.qj-user-sticker-bubble')),'独立或旧用户表情仍在气泡外')
+ check(!mixedSticker.hasAttribute('data-chat-photo-open'),'贴纸被误当普通照片')
+ mixedSticker.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
+ await until(()=>q('.qj-message.mine [aria-label="存入私人相册"]'),'贴纸移动后丢失长按动作')
+ q('.qj-message.mine [aria-label="关闭操作"]').click()
+ function exact(selector,value){return qa(selector).find(node=>node.textContent===value)}
+ function lines(node){
+   const range=document.createRange();range.selectNodeContents(node)
+   return new Set([...range.getClientRects()].filter(r=>r.width>0&&r.height>0).map(r=>Math.round(r.top))).size
+ }
+ const user=exact('.qj-message.mine .qj-message-content>p',short)
+ const ai=exact('.qj-message.from .rich-markdown>p',short)
+ check(user&&ai&&lines(user)===1&&lines(ai)===1,'相同短句未在两边统一成一行')
+ check(lines(exact('.qj-message.mine .qj-message-content>p',long))>1,'长文字未按可用宽度自动折行')
+ check(lines(exact('.qj-message.mine .qj-message-content>p',manual))===2,'主动输入的换行不该被合并')
+ check(q('.qj-chat').scrollWidth<=q('.qj-chat').clientWidth+1,'聊天横向溢出')
  const otherPhotos=qa('.qj-message :is(.rich-text,.qj-message-attachment) img:not(.qj-chat-sticker)')
  check(otherPhotos.length===3,'普通照片或生图被误识别为贴纸')
  for(const photo of otherPhotos){
@@ -71,11 +105,15 @@ try{
    check(Math.max(size.width,size.height)>120,'普通照片或生成图被缩成表情')
  }
  await click('.qj-topbar button[aria-label="返回"]')
- await click('[data-destination="circle"]');await click('.qj-circle-group')
- const groupStickers=await until(()=>qa('.qj-circle-message img.qj-chat-sticker').length===2?qa('.qj-circle-message img.qj-chat-sticker'):false,'群聊贴纸分类错误')
+ await openGroup()
+ const groupMapped=await until(()=>q('.qj-circle-message '+mappedSelector),'群聊无法从内置名称映射表情')
+ check(groupMapped.src===CHAT_STICKER_URLS['思考'],'群聊短名没有指向原图')
+ const groupStickers=await until(()=>qa('.qj-circle-message img.qj-chat-sticker:not([alt="思考"])').length===2?qa('.qj-circle-message img.qj-chat-sticker:not([alt="思考"])'):false,'群聊贴纸分类错误')
  for(const sticker of groupStickers)await checkCompact(sticker,'群聊贴纸未按同一比例缩到 96')
+ const groupUser=q('.qj-circle-message.is-mine p')
+ check(groupUser?.querySelector('.qj-chat-sticker')&&groupUser.textContent===short,'群聊用户贴纸没有沿用同一个文本气泡')
  check(!q('.qj-circle-message img[src="'+ordinaryUrl+'"]')&&!q('.qj-circle-message iframe'),'群聊不应激活普通图片或 HTML')
- check(qa('.qj-circle-message').at(-1).textContent.includes('![]('),'群聊的贴纸地址跨助手串用')
+ check(qa('.qj-circle-message').at(-2).textContent.includes('![]('),'群聊的贴纸地址跨助手串用')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{root.unmount()}

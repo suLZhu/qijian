@@ -1,6 +1,7 @@
 import { canRecallMemory } from './memoryPrivacy.mjs'
 import { EXPLICIT_BOUNDARY } from './dreamRules.mjs'
-import { eligibleForRecall, tierForMemory } from './memoryActivity.mjs'
+import { eligibleForRecall, memoryRecallTier } from './memoryActivity.mjs'
+import { hasDirectMemoryTopic } from './memoryFade.mjs'
 
 const DAY = 86400000
 const encoder = new TextEncoder()
@@ -37,21 +38,24 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     const keyword = String(record.keywords || '').toLowerCase().split(/[,，、\s]+/).filter(word => word.length >= 2 && text.includes(word)).length
     const matches = terms.filter(term => value.includes(term)).length
     const similarity = vector && record.embedding && (!record.embedModel || record.embedModel === model) ? cosine?.(vector,record.embedding) || 0 : 0
+    const tier = memoryRecallTier(record,now)
+    const slow = tier==='archived'||tier==='fading'||record.manualArchive
+    const direct = slow && hasDirectMemoryTopic(record,text,similarity)
     const penalty = Date.parse(record.cooldownUntil) > now ? 0.25 : 1
-    const tier = tierForMemory(record,now)
+    const weight = tier==='fading'?0.4:tier==='archived'?0.35:1
     const time = Date.parse(record.source?.occurredAt || record.occurredAt || record.updatedAt || record.createdAt) || 0
     const emotional = moods.some(key => emotionTerms[key].test(value) || record.emotion?.primaryEmotion === key)
     const primary = affinity(record.emotion?.primaryEmotion)
     const secondary = affinity(record.emotion?.secondaryEmotion)
     const intensity = Number(record.emotion?.emotionIntensity) || 3
     const emotionScore = (primary * 2 + secondary * 1.25) * (0.8 + intensity * 0.08) + (emotional ? 0.6 : 0)
-    return {record, tier, penalty, keyword, matches, similarity, time, emotionScore, primary, secondary}
+    return {record, tier, slow, direct, penalty, weight, keyword, matches, similarity, time, emotionScore, primary, secondary}
   })
   const hits = [], seen = new Set()
   let remaining = budget
   const perItem = Math.max(24,Math.floor(budget / 13))
   const pick = (channel, quota, rank, reason) => {
-    const ranked = candidates.filter(item=>channel === 'facts' || !item.record.manualArchive).map(item => ({item,score:rank(item)*item.penalty}))
+    const ranked = candidates.filter(item=>!item.slow||(channel==='facts'&&item.direct)).map(item => ({item,score:rank(item)*item.penalty*item.weight}))
       .filter(({score}) => score > 0).sort((a,b)=>b.score-a.score || b.item.time-a.item.time || a.item.record.id.localeCompare(b.item.record.id))
     let used = 0
     for (const {item} of ranked) {
@@ -76,7 +80,7 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
   }
   const factual = item => item.keyword * 2 + item.matches + (item.similarity >= 0.35 ? item.similarity : 0)
   pick('pinned',4,item=>item.tier === 'pinned' ? 1 + factual(item) : 0,()=>({pinned:true}))
-  pick('facts',3,factual,item=>({keywords:item.keyword, lexical:item.matches, similarity:item.similarity}))
+  pick('facts',3,item=>item.direct?Math.max(1,factual(item)):factual(item),item=>({keywords:item.keyword, lexical:item.matches, similarity:item.similarity}))
   pick('recent',2,item=>{
     if (!item.time || item.time > now || now - item.time > 7*DAY) return 0
     return (item.record.source?.sessionId === sessionId ? 2 : 1) + (1-(now-item.time)/(7*DAY))

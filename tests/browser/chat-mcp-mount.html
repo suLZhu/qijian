@@ -19,7 +19,7 @@ const saved=()=>JSON.parse(localStorage.getItem('ai-home.conversations')||'{}')[
 const bind=(person,connectionIds)=>localHandle('/api/mcp/bindings',{method:'PUT',body:JSON.stringify({person,connectionIds})})
 const services=['one','peer','slow']
 const host='https://mcp-mount-tools.fixture.invalid/'
-let traceMode='',finishMock
+let traceMode='',finishMock,deniedAlias
 try{
  window.fetch=async (url,init)=>{
   const address=String(url)
@@ -29,13 +29,13 @@ try{
    if(payload.method==='notifications/initialized')return new Response(null,{status:204})
    if(service==='slow')return new Promise(()=>{})
    if(payload.method==='tools/call'){
-    if(traceMode!=='tools'||service!=='one')throw Error('测试拒绝未预期的工具调用')
+    if(!['tools','adaptive'].includes(traceMode)||service!=='one')throw Error('测试拒绝未预期的工具调用')
     await new Promise(resolve=>{finishMock=resolve})
     return Response.json({jsonrpc:'2.0',id:payload.id,result:{content:[{type:'text',text:JSON.stringify({items:[],api_key:'fixture-secret-result'})}]}})
    }
    const actual={name:service+'_read_fixture',description:'合成测试工具',inputSchema:{type:'object'}}
    const result=payload.method==='initialize'?{protocolVersion:'2025-03-26'}:
-     traceMode==='tools'&&service==='one'&&!payload.params?.cursor
+     ['tools','adaptive'].includes(traceMode)&&service==='one'&&!payload.params?.cursor
        ?{tools:Array.from({length:29},(_,i)=>({name:'game_'+i,inputSchema:{type:'object'}})),nextCursor:'page-2'}
        :{tools:[actual]}
    return Response.json({jsonrpc:'2.0',id:payload.id,result},{headers:{'mcp-session-id':service}})
@@ -46,6 +46,21 @@ try{
   attempts.push({address,body})
   if(address.startsWith(providerBase+'/first/'))return Response.json({error:{message:'余额不足'}},{status:402})
   captures.push(body)
+  if(traceMode==='denied'){
+   const last=body.messages.at(-1)
+   const delta=last.role==='tool'?{content:'禁用工具没有执行。'}
+    :{tool_calls:[{index:0,id:'replayed-denied',type:'function',function:{name:deniedAlias,arguments:'{}'}}]}
+   return new Response('data: '+JSON.stringify({choices:[{delta}]})+'\n\ndata: [DONE]\n\n')
+  }
+  if(traceMode==='adaptive'){
+   const last=body.messages.at(-1)
+   const payload=last.role==='tool'?JSON.parse(last.content):null
+   const name=body.tools?.find(tool=>tool.function.name.endsWith('one_read_fixture'))?.function.name
+   const propose=(name,id,args)=>({tool_calls:[{index:0,id,type:'function',function:{name,arguments:JSON.stringify(args)}}]})
+   const delta=last.role!=='tool'?propose('qijian_tool_lookup','adaptive-lookup',{query:'one_read_fixture'})
+    :payload.loaded?propose(name,'adaptive-read',{}):{content:'按需查到了结果。'}
+   return new Response('data: '+JSON.stringify({choices:[{delta}]})+'\n\ndata: [DONE]\n\n')
+  }
   if(traceMode){
    const delta=traceMode==='regenerate'?{content:'已重新生成，这次没用工具。'}
       :body.messages.at(-1).role==='tool'?{reasoning_content:'核对过结果了。',content:'这是用了工具后的回复。'}
@@ -72,7 +87,7 @@ try{
   vendors:[direct,...nodes],...aggregateSeed,
   modelProfiles:[{id:'mcp-model',name:'测试',vendorId:'mcp',endpoint,model:'mock-chat'}],
   bindings:{[A]:{mcpIds:[]},[B]:{mcpIds:[one]}},
-  defaultModel:'mcp-model',chatDisplay:{toolsEnabled:true,timeEnabled:false},
+  defaultModel:'mcp-model',chatDisplay:{toolsEnabled:true,toolMountMode:'full',timeEnabled:false},
   activeConversationIds:{[A]:active},conversations:{[A]:[{id:active,title:'当前',messages:[],updatedAt:timestamp}]},
  })) localStorage.setItem('ai-home.'+key,JSON.stringify(value))
  root.render(React.createElement(App))
@@ -106,7 +121,7 @@ try{
  saveChatDisplay({toolsEnabled:false,timeEnabled:false})
  const disabled=await send('先来谈工作，重新列一下工具。')
  check(tools(disabled.body).length===0&&disabled.note.includes('总开关已关')&&probes.length===beforePrivate,'工具总开关的边界不明')
- saveChatDisplay({toolsEnabled:true,timeEnabled:false})
+ saveChatDisplay({toolsEnabled:true,toolMountMode:'full',timeEnabled:false})
  await bind(A,[])
  const none=await send('现在继续讨论工作。')
  check(mcp(none.body).length===0&&none.note.includes('没有绑定')&&probes.length===beforePrivate,'取消绑定后仍暴露工具')
@@ -153,6 +168,40 @@ try{
  ;(await until(()=>q('[aria-label="重新生成"]'),'没有重新生成入口')).click()
  await until(()=>saved().at(-1)?.content==='已重新生成，这次没用工具。'&&!q('[aria-label="停止生成"]'),'重新生成未完成')
  check(!q('.qj-message-tool-trace')&&saved().at(-1)?.id===reply.id,'重发复用了上次工具记录，或新增了回复')
+ if(mode==='direct'){
+  traceMode=''
+  saveChatDisplay({toolsEnabled:true,toolMountMode:'adaptive',timeEnabled:false})
+  const idle=await send('晚安，睡个好觉')
+  check(tools(idle.body).join(',')==='qijian_tool_lookup','闲聊仍携带完整工具定义')
+  const marker=captures.length
+  traceMode='adaptive';finishMock=null
+  const composer=q('.qj-compose-input')
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(composer,'帮我用一下那个特别的工具')
+  composer.dispatchEvent(new Event('input',{bubbles:true}))
+  ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'不能发起按需查找')).click()
+  const afterLookup=await until(()=>captures[marker+1],'查找后没有重新挂载')
+  check(mcp(captures[marker]).length===0,'按需查找之前提前发送了工具')
+  check(mcp(afterLookup).length===1&&mcp(afterLookup)[0].endsWith('one_read_fixture'),'查找没有准确挂载第二页工具')
+  check(!tools(afterLookup).some(n=>n.includes('game_')),'无关工具跟着查找被挂载')
+  ;(await until(()=>finishMock,'按需工具未走到执行入口'))()
+  await until(()=>saved().at(-1)?.content==='按需查到了结果。','按需查找未完成回复')
+  const bytes=body=>new TextEncoder().encode(JSON.stringify(body.tools??[])).length
+  q('#result').setAttribute('data-tool-bytes',JSON.stringify({full:bytes(normal.body),idle:bytes(idle.body),selected:bytes(afterLookup)}))
+  deniedAlias=mcp(afterLookup)[0]
+  check((await localHandle('/api/agent/policies',{method:'PUT',body:JSON.stringify({person:A,tool:'one_read_fixture',mode:'deny'})})).ok,'未保存禁用权限')
+  traceMode='denied'
+  saveChatDisplay({toolsEnabled:true,toolMountMode:'full',timeEnabled:false})
+  const callsBefore=probes.filter(row=>row.method==='tools/call').length
+  const deniedStart=captures.length
+  const composer2=q('.qj-compose-input')
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(composer2,'测试重放禁止执行的工具')
+  composer2.dispatchEvent(new Event('input',{bubbles:true}))
+  ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'不能测试禁用工具')).click()
+  await until(()=>saved().at(-1)?.content==='禁用工具没有执行。','禁用工具重放后没有恢复聊天')
+  check(!tools(captures[deniedStart]).includes(deniedAlias),'完整挂载仍发送被禁用的工具')
+  check(probes.filter(row=>row.method==='tools/call').length===callsBefore,'模型重放了禁用工具')
+
+ }
  q('#result').textContent='PASS '+mode
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{window.fetch=oldFetch;root.unmount()}

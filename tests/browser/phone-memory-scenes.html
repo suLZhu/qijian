@@ -58,8 +58,7 @@ try{
   ]}]}))
   frame.src='/'
   await wait(()=>find('.qj-home-chat-entry'))
-  await open('.qj-shade-trigger')
-  await open('.qj-shade-actions [aria-label="小手机"]')
+  await open('.qj-bottom [data-destination=phone]')
   await open('.phone-app-icon[aria-label="记忆回廊"]')
   await wait(()=>find(pane('corridor')+' .memory-corridor-window[data-current]'))
   const stage=await wait(()=>find('.memory-corridor-stage'))

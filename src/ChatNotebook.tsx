@@ -94,15 +94,15 @@ function ChatNotebook({destination,canSend,send,close}:Props&{close:()=>void}){
               <button type="button" className="qj-dialog-primary" disabled={!edit.text.trim()} onClick={()=>change(()=>writeChatNote(localStorage,edit),()=>setEdit(null))}>保存便签</button></div></>
           :!notes.length&&!error?<p className="qj-dialog-body">看到有意思的句子或链接，就先存一条。</p>
           :<ul className="qj-notebook-list">{notes.map(note=>{
+            const open=expanded===note.id
             return <li key={note.id}>
-              <button type="button" className="qj-notebook-preview" disabled={sharing} aria-expanded={expanded===note.id} onClick={()=>setExpanded(expanded===note.id?'':note.id)}>
-                <span className="qj-notebook-snippet">{note.pinned&&<IconPin size={13}/>}<span>{note.text}</span></span><IconChevronRight size={14}/>
+              <button type="button" className="qj-notebook-preview" disabled={sharing} aria-expanded={open} onClick={()=>setExpanded(open?'':note.id)}>
+                <span className="qj-notebook-snippet">{note.pinned&&<IconPin size={13}/>}<span className="qj-notebook-text">{note.text}</span></span><IconChevronRight size={14}/>
               </button>
-              <button type="button" className="qj-icon" aria-label="发送这条便签" disabled={sharing||!canSend} onClick={()=>void share(note)}><IconSend size={17}/></button>
-              {expanded===note.id&&<div className="qj-notebook-expanded">
-                <p className="qj-dialog-body">{note.text}</p>
-                <button type="button" className="qj-icon" aria-label="编辑这条便签" disabled={sharing} onClick={()=>{setError('');setEdit(note)}}><IconEdit size={17}/></button>
-              </div>}
+              <div className="qj-notebook-row-actions">
+                <button type="button" className="qj-icon" aria-label="发送这条便签" disabled={sharing||!canSend} onClick={()=>void share(note)}><IconSend size={17}/></button>
+                {open&&<button type="button" className="qj-icon" aria-label="编辑这条便签" disabled={sharing} onClick={()=>{setError('');setEdit(note)}}><IconEdit size={17}/></button>}
+              </div>
             </li>
           })}</ul>}
         {!canSend&&notes.length>0&&!edit&&!deleting&&<p className="qj-dialog-body">当前聊天暂不能发送，便签仍可编辑。</p>}

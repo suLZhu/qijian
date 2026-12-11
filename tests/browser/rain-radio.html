@@ -67,16 +67,12 @@ try{
  test(!!q('.qj-token'),'用量入口改变')
  const chatArt=getComputedStyle(q('.qj-preview')).backgroundImage
  await tap('.qj-shade-trigger')
- await tap('.qj-shade-actions [aria-label="第二屏"]')
- const groupEntry=await until('.qj-circle-group')
- const momentsEntry=await until('.qj-circle-moments')
- for(const [entry,selector] of [[groupEntry,'.qj-circle-group'],[momentsEntry,'.qj-circle-moments']]){
-  test(getComputedStyle(entry).fontFamily.includes('qijian-font-'),'第二屏入口仍沿用系统字体')
-  const icon=await until(selector+' img.ui-icon-bitmap')
+ for(const label of ['群聊','朋友圈']){
+  const icon=await until('.qj-shade-actions [aria-label="'+label+'"] img.ui-icon-bitmap')
   await icon.decode()
   test(icon.naturalWidth===24,'入口图标未用重绘版')
  }
- await tap('.qj-circle-group')
+ await tap('.qj-shade-actions [aria-label="群聊"]')
  frame(await until('.qj-circle-message:not(.is-mine) p'))
  frame(await until('.qj-circle-message.is-mine p:not([data-circle-bare])'))
  const emoji=q('.qj-circle-message p[data-circle-bare]')

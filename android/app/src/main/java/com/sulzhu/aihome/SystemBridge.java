@@ -555,7 +555,8 @@ final class SystemBridge {
                 // Release only this generation; another assistant or timed task may still run.
                 String owner = body.optString("messageId", "");
                 boolean completed = body.optBoolean("completed", false);
-                activity.runOnUiThread(() -> GenerationService.release(owner, completed));
+                String preview = body.optString("preview", "");
+                activity.runOnUiThread(() -> GenerationService.release(owner, completed, preview));
                 return true;
             }
         } catch (Exception ignored) { }

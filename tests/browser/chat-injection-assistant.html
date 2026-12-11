@@ -41,9 +41,11 @@ try{
    conversations:Object.fromEntries([a,b].map(id=>[id,[{id:id+'-chat',title:'原对话',updatedAt:at,messages:[{id:id+'-older',at:'2026-11-28T08:10:00.000Z',role:'user',content:'上周六好热'},{id:id+'-older-reply',at:'2026-11-28T08:11:00.000Z',role:'assistant',content:'当时确实热'},{id:id+'-unknown',role:'user',content:'这句旧消息没有时间'},{id:id+'-old',at,role:'user',content:'上一轮消息'}]}]])),
    modelConfig:{[a]:{endpoint:source,model:'test'},[b]:{endpoint:source,model:'test'}},
    apiKey:{[a]:'mock-local-only',[b]:'mock-local-only'},
-   chatDisplay:{toolsEnabled:false,fontSize:14,timeEnabled:false,lastChatEnabled:false,locationEnabled:false,weatherCity:''},
+   chatDisplay:{toolsEnabled:false,historyMode:'standard',fontSize:14,timeEnabled:false,lastChatEnabled:false,locationEnabled:false,weatherCity:''},
    timeZone:'Asia/Shanghai',
  }
+ seed.conversations[a].push({id:'old-recall-only',title:'旧测试会话',updatedAt:at,
+   messages:[{role:'assistant',id:'old-checked',at:'2026-11-10T12:10:00.000Z',content:'测试第：这里是助手以前说过的话'}]})
  for(const [k,v] of Object.entries(seed))localStorage.setItem('ai-home.'+k,JSON.stringify(v))
  window.fetch=async(url,init)=>{
    const target=new URL(String(url),location.href)
@@ -123,6 +125,8 @@ try{
  }
  await returnToHome()
  await send('验收甲',1)
+ check(requests[0].includes('【历史对话日期：2026-11-10 星期二】【助手旧原话，非已确认事实】')&&
+   requests[0].includes('只有本轮相应工具成功返回的值才可称为本轮实测'), '跨会话旧原文日期或实测证据约束未发送')
  check(historyPayloads[0].some(row=>row.content==='【历史对话日期：2026-11-28 星期六】\n上周六好热')&&
    historyPayloads[0].some(row=>row.content==='当时确实热')&&
    historyPayloads[0].some(row=>row.content==='【这条旧消息没有时间记录】\n这句旧消息没有时间')&&
@@ -143,6 +147,7 @@ try{
  await until(()=>records()[a]?.timeEnabled===false&&!records()[a].weatherCity&&!records()[a].locationEnabled,'关闭项没有保存')
  await returnToHome()
  await send('验收甲',3)
+ check(requests[2].includes('助手旧原话，非已确认事实')&&!requests[2].includes('2026-11-10'),'关闭时间注入后不应给旧原文加日期')
  check(!/【当前时间上下文】|【天气实况|【地点标签】|【地点地址】/.test(requests[2])&&cities.length===1,'关闭保存后，已关闭的信息仍发给模型')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}

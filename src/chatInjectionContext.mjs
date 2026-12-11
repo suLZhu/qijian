@@ -1,6 +1,7 @@
 import {normalizeChatDisplay} from './chatDisplayPrefs.mjs'
 import {buildTimeContext,normalizeTimeZone} from './timeContext.mjs'
 import {cleanLocationText} from './chatLocation.mjs'
+import {isPrivateMemory} from './memoryPrivacy.mjs'
 
 /** Only include facts explicitly shared in current chat or saved by the user. */
 export function buildOptionalChatContext(rawPrefs, recentMessages, now=Date.now()){
@@ -72,4 +73,30 @@ export function annotateHistoryMessage(message, marker){
   if(typeof content==='string')return {...message,content:marker+'\n'+content}
   if(Array.isArray(content))return {...message,content:[{type:'text',text:marker+'\n'},...content]}
   return message
+}
+
+
+// Prior replies prove only what was said; old notes and fiction aren't live observations.
+export const CHAT_FACT_GROUNDING='【事实与时效】当前用户的明确说法优先。旧原文、摘要、世界书和记忆都不是实时状态；过去的病情、用药、行程等不默认延续到今天。日期不明就不要猜。助手过去说过的话、设定和梦境不等于事实；没有证据就别补出用户做过的事。只有本轮相应工具成功返回的值才可称为本轮实测（如手机用量、打开次数、锁定状态），不要把估算、玩笑或旧数据说成查到的结果。'
+
+export function recalledHistoryMarker(prefs,at,role,now=Date.now()){
+  const speaker=role==='user'?'用户旧原话':'助手旧原话，非已确认事实'
+  const sourceTime=historicalTimestamp(at,now)
+  const marker=sourceTime===undefined?'':historyDayMarkers(prefs,[{role,at}],now)[0]||''
+  if(marker)return marker+'【'+speaker+'】'
+  return '【'+speaker+(normalizeChatDisplay(prefs).timeEnabled&&sourceTime===undefined?'，日期未知':'')+'】'
+}
+
+// Older servers don't supply timestamps. Only resolve one from the exact
+// verified source row, never the conversation date or a neighboring message.
+export function resolveRecalledHistoryAt(hit,conversations,now=Date.now()){
+  if(historicalTimestamp(hit?.at,now)!==undefined)return hit.at
+  if(typeof hit?.conversationId!=='string'||!Number.isInteger(hit.messageIndex)||hit.messageIndex<0||
+      typeof hit.content!=='string'||!hit.content.trim())return undefined
+  const conversation=(conversations||[]).find(row=>row?.id===hit.conversationId)
+  const source=conversation?.messages?.[hit.messageIndex]
+  if(!source||isPrivateMemory(conversation)||isPrivateMemory(source)||source.role!==hit.role||source.nonFactual||source.pending||source.streaming||source.taskRunId||
+      typeof source.content!=='string'||!source.content.includes(hit.content)||
+      historicalTimestamp(source.at,now)===undefined)return undefined
+  return source.at
 }

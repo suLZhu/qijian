@@ -3,6 +3,7 @@ import { editDreamTrait, readDreamDashboard, type DreamDashboard, type ProfileTr
 import { DREAM_UPDATED } from './dreamRunner.mjs'
 import type { MemorySourceConversation } from './memorySource.mjs'
 import { chooseDialog, confirmDialog } from './uiDialog'
+import {readLocalAuto,writeLocalAuto} from './memoryLocalOrganize.mjs'
 
 const modeLabel = {full:'完整模式',basic:'基础模式',offline:'离线保底模式'}
 const subjects = {user:'用户动态画像',assistant:'助手关系成长',relationship:'相处潜规则'}
@@ -15,9 +16,12 @@ export function DreamPanel({person,conversations=[],onRun,diagnostic=false}:{
   const [data,setData]=useState<DreamDashboard|null>(null)
   const [error,setError]=useState('')
   const [busy,setBusy]=useState(false)
+  const [schedule,setSchedule]=useState(()=>readLocalAuto(person))
+  const [scheduleSaved,setScheduleSaved]=useState(false)
   const pendingTrait=useRef(new Set<string>())
   useEffect(()=>{
     let alive=true
+    setSchedule(readLocalAuto(person));setScheduleSaved(false)
     const refresh=()=>void readDreamDashboard(person).then(value=>{if(alive)setData(value)}).catch(()=>{
       if(alive)setError('读取记忆整理状态失败')
     })
@@ -65,6 +69,21 @@ export function DreamPanel({person,conversations=[],onRun,diagnostic=false}:{
     <p role="status">{latestMode ? modeLabel[latestMode] : '等待检测运行模式'}{latest && ' · '+jobs[latest.status]}</p>
     {latest?.reason && <p>{latest.reason}</p>}
     {error && <p role="alert">{error}</p>}
+    {!diagnostic&&onRun&&<form className="memory-dream-schedule" aria-label="做梦整理时间" onSubmit={event=>{
+      event.preventDefault()
+      const saved=writeLocalAuto({dreamEnabled:schedule.dreamEnabled,dreamTime:schedule.dreamTime},person)
+      const persisted=readLocalAuto(person)
+      if(persisted.dreamEnabled!==saved.dreamEnabled||persisted.dreamTime!==saved.dreamTime){setError('未能保存当前助手的定时设置。');return}
+      setSchedule(persisted);setScheduleSaved(true);setError('')
+    }}>
+      <label><input type="checkbox" checked={schedule.dreamEnabled}
+        onChange={event=>{setSchedule({...schedule,dreamEnabled:event.target.checked});setScheduleSaved(false)}}/>定时做梦整理</label>
+      <label>每天 <input type="time" aria-label="做梦整理时间" value={schedule.dreamTime} required
+        onChange={event=>{setSchedule({...schedule,dreamTime:event.target.value});setScheduleSaved(false)}}/></label>
+      <button type="submit">保存做梦时间</button>
+      <small>按设备时间，每天最多完成一次。有新对话才整理，到点未打开时当天回到栖间再补跑。</small>
+      {scheduleSaved&&<small role="status">做梦时间已保存。</small>}
+    </form>}
     {onRun && <button type="button" disabled={busy} onClick={()=>void run()}>{busy ? '整理中…' : '立即做梦整理'}</button>}
     {latest?.counts && <p>合并 {latest.counts.merged} · 待观察 {latest.counts.observed} · 关联 {latest.counts.linked} · 摘要 {latest.summaryCount || 0}</p>}
     {!!data?.relations.length && <details><summary>事实关联</summary><ul>{data.relations.map(row=><li key={row.id}>

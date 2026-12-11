@@ -1,9 +1,11 @@
-import {useLayoutEffect,useRef,useState,type CSSProperties,type PointerEvent} from 'react'
-import {IconBack, IconChat, IconGear, IconList, IconSmartphone, IconStar} from './icons'
+import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties,type PointerEvent} from 'react'
+import {IconBack, IconChat, IconCircleChat, IconGear, IconMoments, IconWorkflow} from './icons'
 import {useDialogLayer} from './useDialogLayer'
+import {readUnreadMoments} from './CompanionCircle'
+import {PULSE_SURFACE_EVENT} from './pulseSurfaces.mjs'
 import './HomeShade.css'
 
-export type ShadeDestination = 'phone' | 'circle' | 'settings' | 'workflow'
+export type ShadeDestination = 'circle-chat' | 'moments' | 'settings' | 'workflow'
 export type ShadeChat = {assistantId:string;id:string;title:string;at:string}
 export type ShadeEdge = 'left' | 'right'
 export type ShadePosition = {x:number;y:number|null}
@@ -74,9 +76,17 @@ export function HomeShadeTrigger({open,onOpen,edge,onPositionChange}:{
     }}><ShadeFlower/></button>
 }
 
-export function HomeShade({onClose,onNavigate,edge,chats,onOpenChat,showWorkflow}:{onClose:()=>void;onNavigate:(page:ShadeDestination)=>void;edge:ShadeEdge;chats:ShadeChat[];onOpenChat:(chat:ShadeChat)=>void;showWorkflow:boolean}) {
+export function HomeShade({onClose,onNavigate,edge,chats,onOpenChat,showWorkflow,assistantIds}:{onClose:()=>void;onNavigate:(page:ShadeDestination)=>void;edge:ShadeEdge;chats:ShadeChat[];onOpenChat:(chat:ShadeChat)=>void;showWorkflow:boolean;assistantIds:readonly string[]}) {
   const dialog=useRef<HTMLElement>(null)
   const [showChats,setShowChats]=useState(false)
+  const [unread,setUnread]=useState(()=>readUnreadMoments(assistantIds))
+  useEffect(()=>{
+    const refresh=()=>setUnread(readUnreadMoments(assistantIds))
+    refresh()
+    window.addEventListener(PULSE_SURFACE_EVENT,refresh)
+    window.addEventListener('storage',refresh)
+    return ()=>{window.removeEventListener(PULSE_SURFACE_EVENT,refresh);window.removeEventListener('storage',refresh)}
+  },[assistantIds])
   useDialogLayer(dialog,()=>{if(showChats)setShowChats(false);else onClose()},{initialFocus:'.qj-shade-actions',overlaySelector:'.qj-shade-overlay'})
   useLayoutEffect(()=>{
     dialog.current?.querySelector<HTMLElement>(showChats?'.qj-shade-chat-back':'.qj-shade-actions')?.focus({preventScroll:true})
@@ -91,10 +101,10 @@ export function HomeShade({onClose,onNavigate,edge,chats,onOpenChat,showWorkflow
         </button></li>)}</ul>:<p>暂无私聊会话</p>}
       </div>:<div className="qj-shade-actions" tabIndex={-1}>
         <button type="button" data-icon-action="" aria-label="私聊" onClick={()=>setShowChats(true)}><IconChat size={19}/></button>
-        <button type="button" data-icon-action="" aria-label="小手机" onClick={()=>onNavigate('phone')}><IconSmartphone size={19}/></button>
-        <button type="button" data-icon-action="" aria-label="第二屏" onClick={()=>onNavigate('circle')}><IconStar size={19}/></button>
-        <button type="button" data-icon-action="" aria-label="设置" onClick={()=>onNavigate('settings')}><IconGear size={19}/></button>
-        {showWorkflow&&<button type="button" data-icon-action="" aria-label="工作流" onClick={()=>onNavigate('workflow')}><IconList size={19}/></button>}
+        <button type="button" data-icon-action="" aria-label="群聊" title="群聊" onClick={()=>onNavigate('circle-chat')}><IconCircleChat size={19}/></button>
+        <button type="button" className="qj-shade-moments" data-icon-action="" aria-label="朋友圈" title="朋友圈" onClick={()=>onNavigate('moments')}><IconMoments size={19}/>{unread&&<i className="qj-moments-unread" role="img" aria-label="有新动态"/>}</button>
+        {showWorkflow&&<button type="button" data-icon-action="" aria-label="工作流" title="工作流" onClick={()=>onNavigate('workflow')}><IconWorkflow size={19}/></button>}
+        <button type="button" data-icon-action="" aria-label="设置" title="设置" onClick={()=>onNavigate('settings')}><IconGear size={19}/></button>
       </div>}
     </section>
   </div>

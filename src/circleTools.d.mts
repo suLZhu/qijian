@@ -1,3 +1,4 @@
+import type {ChatToolMountPlan} from './chatToolMountPlan.mjs'
 type Fn = {name:string;arguments:string}
 export type CircleRequestPart = {
   messages: {
@@ -16,4 +17,5 @@ export function runCircleToolTurn(spec:{
   execute:(name:string,args:Record<string,unknown>)=>Promise<unknown>
   signal?:AbortSignal
   roundLimit?:number
+  plan?:ChatToolMountPlan
 }):Promise<string>

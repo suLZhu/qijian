@@ -1,5 +1,7 @@
 export type ChatDisplayPrefs = {
   toolsEnabled: boolean
+  toolMountMode: 'adaptive' | 'full'
+  historyMode: 'lean' | 'standard'
   streamOutput: boolean
   timeEnabled: boolean
   weatherCity: string

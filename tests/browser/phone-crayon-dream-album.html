@@ -39,8 +39,7 @@ try {
     {...scope,id:'fixture-dream-album-two',nonFactual:true,createdAt:createdAt-86400000,summary:'第二张',monologue:'我数了数夜色。星星藏进口袋。'},
   ]})
   const root=createRoot(q('#app'));root.render(React.createElement(App))
-  await click('.qj-shade-trigger')
-  await click('.qj-shade-actions [aria-label="小手机"]')
+  await click('.qj-bottom [data-destination=phone]')
   await wait(()=>q('.phone-launcher-dock'),'小手机桌面未打开')
   checkDesktop()
   await click('.phone-app-icon[aria-label="夜梦回响"]')

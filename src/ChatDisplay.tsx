@@ -67,6 +67,12 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
       </div>
     </div>
 
+    <div className="chat-tool-limit"><span>发送给模型的聊天历史</span>
+      <SoftSelect ariaLabel="发送给模型的聊天历史" value={prefs.historyMode}
+        options={[{value:'lean',label:'轻量'},{value:'standard',label:'标准'}]} onChange={value=>patch('historyMode',value)}/>
+    </div>
+    <p className="muted">轻量模式只发近期聊天和相关记忆，旧聊天原文保留。</p>
+
     <section className="chat-thinking-settings" aria-label="思考模式">
       <h3>思考模式</h3>
 

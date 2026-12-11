@@ -2,6 +2,7 @@
 //
 // 全局默认按任一阈值自动整理；可核对的用户原句才能自动生效。
 import { apiFetch } from './apiBase.mjs'
+import {normalizeDreamSchedule} from './dreamRules.mjs'
 import { embedText } from './memoryModels.mjs'
 import { memoryTransaction } from './memoryDatabase.mjs'
 import { reviseMemory } from './memorySchema.mjs'
@@ -21,6 +22,7 @@ export const DEFAULT_LOCAL_AUTO = {
   autoMerge: true,
   archiveAfterDays: 0,
   rules: '',
+  ...normalizeDreamSchedule(null),
   lastRunAt: null,
 }
 
@@ -32,6 +34,7 @@ export function normalizeLocalAuto(raw) {
   }
   return {
     enabled: v.enabled !== false,
+    ...normalizeDreamSchedule(v),
     minMessages: num(v.minMessages, 2, 500, DEFAULT_LOCAL_AUTO.minMessages),
     minChars: num(v.minChars, 100, 200000, DEFAULT_LOCAL_AUTO.minChars),
     minDays: num(v.minDays, 1, 365, DEFAULT_LOCAL_AUTO.minDays),

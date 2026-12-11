@@ -1,6 +1,8 @@
 <!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1">
 <body><div id="app"></div><pre id="result">RUNNING</pre>
 <script type="module">
+import {openGroup} from "./openSettings.js"
+
 import '/src/index.css'
 import '/src/App.css'
 import '/src/base-ui.css'
@@ -22,8 +24,7 @@ const change=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'valu
 const root=createRoot(q('#app'))
 const setDraft=(node,value)=>{change.call(node,value);node.dispatchEvent(new Event('input',{bubbles:true}))}
 async function open(){
-  ;(await until(()=>q('button[data-destination="circle"]'),'找不到负一屏')).click()
-  ;(await until(()=>q('.qj-circle-group'),'找不到聊天室')).click()
+  await openGroup()
   return until(field,'找不到群聊输入框')
 }
 try{
@@ -88,7 +89,7 @@ try{
  q('.qj-circle-latest').click()
  await until(()=>gap()<=2&&!q('.qj-circle-latest'),'点击回到最新没有恢复跟随')
  q('.qj-circle-chat-top [aria-label="返回"]').click()
- ;(await until(()=>q('.qj-circle-group'),'不能返回负一屏')).click()
+ await openGroup()
  await until(()=>gap()<=2&&!q('.qj-circle-latest'),'重新进入群聊未默认贴底')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}

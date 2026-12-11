@@ -1,5 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body>
 <div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openGroup} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -60,6 +62,22 @@ try{
  const types=getComputedStyle(previews[0]), snippet=previews[0].querySelector('.qj-notebook-snippet span')
  assert(types.fontSize===getComputedStyle(previews[0].closest('.qj-notebook')).getPropertyValue('--type-caption').trim() || parseFloat(types.fontSize)<=14,'列表字号不够紧凑')
  assert(getComputedStyle(snippet).webkitLineClamp==='2','预览不再限制为两行')
+ const folded=snippet.getBoundingClientRect()
+ const firstRow=previews[0].closest('li'),sendIcon=firstRow.querySelector('[aria-label="发送这条便签"]')
+ const sendTop=sendIcon.getBoundingClientRect().top
+ previews[0].click()
+ await until(()=>previews[0].getAttribute('aria-expanded')==='true','便签没有展开')
+ const opened=snippet.getBoundingClientRect()
+ assert(firstRow.querySelectorAll('.qj-notebook-text').length===1&&firstRow.querySelector('.qj-notebook-text')===snippet&&snippet.textContent===note,'展开应原位显示同一份正文，不能复制全文')
+ assert(opened.height>folded.height&&Math.abs(opened.top-folded.top)<1&&Math.abs(opened.width-folded.width)<1,'展开应从原位向下露出剩余文字')
+ assert(Math.abs(sendIcon.getBoundingClientRect().top-sendTop)<1&&firstRow.querySelector('[aria-label="编辑这条便签"]'),'展开移走了发送或编辑入口')
+ await click('编辑这条便签','.qj-notebook li:first-child')
+ const editing=await until(()=>q('.qj-notebook textarea'),'无法编辑已展开便签')
+ assert(editing.value===note,'编辑打开的不是原便签')
+ ;[...q('.qj-notebook').querySelectorAll('button')].find(button=>button.textContent==='取消').click()
+ const reopened=await until(()=>q('.qj-notebook-preview[aria-expanded="true"]'),'取消编辑后没有回到原便签')
+ reopened.click()
+ await until(()=>q('.qj-notebook-preview[aria-expanded="false"]'),'便签没有收起')
 
  assert(!calls.length,'保存便签触发了模型')
  const send=()=>click('发送这条便签','.qj-notebook li:first-child')
@@ -72,8 +90,7 @@ try{
  await send()
  await until(()=>calls.length===2&&q('.qj-ai-bubble')?.textContent.includes('收到便签 model-b'),'乙没有收到')
  handleBack()
- ;(await until(()=>q('[data-destination="circle"]'),'没有第二屏入口')).click()
- ;(await until(()=>q('.qj-circle-group'),'没有聊天室入口')).click()
+ await openGroup()
  const group=await until(()=>q('.qj-circle-chat textarea.qj-compose-input'),'没有群聊输入框')
  setText(group,'群聊原有草稿')
  await click('记事本')

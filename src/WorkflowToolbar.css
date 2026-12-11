@@ -12,5 +12,3 @@
 .workflow-assistant-strip button span{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .workflow-assistant-strip button[aria-pressed=true]{color:var(--text-primary);border-block-end-color:var(--accent-color);font-weight:600}
 .qj-settings-page .qj-workflow-create{color:var(--text-primary);inline-size:var(--ui-control-height);flex:none;padding:0}
-
-.qj-workflow-actions[aria-label='工作流操作']{justify-content:flex-end}

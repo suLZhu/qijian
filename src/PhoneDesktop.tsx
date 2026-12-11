@@ -63,8 +63,8 @@ const orderKey=(person:string)=>phoneLayoutKey(person)+'.launcherOrder'
 function readOrder(person:string):string[]{
   try{const value:unknown=JSON.parse(localStorage.getItem(orderKey(person))||'[]');return Array.isArray(value)?[...new Set(value.filter((id):id is string=>typeof id==='string').map(id=>/^builtin:(stars|garden|diary)$/.test(id)?'builtin:memory':id))]:[]}catch{return []}
 }
-export function PhoneDesktop({person,name,avatar,online,selected,open,onSelect,onEvent}:{
-  person:string;name:string;avatar:ReactNode;online:boolean;selected:OpenPhoneApp|null;open:(app:PhoneBuiltin)=>void;onSelect:(app:OpenPhoneApp)=>void;onEvent?:WidgetBridge
+export function PhoneDesktop({person,name,avatar,online,selected,open,onSelect,onEvent,desktopTop}:{
+  person:string;name:string;avatar:ReactNode;online:boolean;selected:OpenPhoneApp|null;open:(app:PhoneBuiltin)=>void;onSelect:(app:OpenPhoneApp)=>void;onEvent?:WidgetBridge;desktopTop?:ReactNode
 }){
   const items=usePhoneLayout(person)
   const [order,setOrder]=useState(()=>readOrder(person)),[error,setError]=useState('')
@@ -167,6 +167,7 @@ export function PhoneDesktop({person,name,avatar,online,selected,open,onSelect,o
     {error&&<p role="alert">{error}</p>}
     {selected ? item?<div className="phone-open-widget" key={item.id}>{widget(person,item,onEvent)}</div>:<p role="status">这个互动组件已不可用。</p> : <>
       <div ref={launcherScroll} className="phone-launcher-scroll">
+      {desktopTop}
       <section className="phone-assistant-note" aria-label="助手状态">
         <span className="qj-avatar">{avatar}</span><div><strong>{name}</strong><AssistantEmotionBadge assistantId={person} fallback="今天还没留下心情"/></div>
         <small className="phone-state">{online?'在线':'离线'}</small>

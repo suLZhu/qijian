@@ -6,6 +6,8 @@ export const CHAT_DISPLAY_EVENT = 'aihome:chatdisplay'
 export const DEFAULT_CHAT_DISPLAY = {
   fontSize: 12,
   toolsEnabled: true,
+  toolMountMode: 'adaptive',
+  historyMode: 'lean',
   streamOutput: true,
   timeEnabled: true,
   weatherCity: '',
@@ -32,6 +34,8 @@ export function normalizeChatDisplay(raw) {
   for (const k of ['toolsEnabled', 'streamOutput', 'timeEnabled', 'lastChatEnabled', 'locationEnabled', 'assistantAvatar', 'userAvatar', 'assistantName', 'userName', 'time', 'token', 'showReasoning', 'autoTranslateReasoning', 'showReasoningDuration', 'showToolCalls']) {
     if (typeof raw[k] === 'boolean') d[k] = raw[k]
   }
+  if (raw.toolMountMode === 'full') d.toolMountMode = 'full'
+  if (raw.historyMode === 'standard') d.historyMode = 'standard'
   if ([5,10,15,20].includes(Number(raw.toolRoundLimit))) d.toolRoundLimit = Number(raw.toolRoundLimit)
   if ([12, 13, 14, 15, 16].includes(Number(raw.fontSize))) d.fontSize = Number(raw.fontSize)
   if (typeof raw.weatherCity === 'string') d.weatherCity = raw.weatherCity.trim().slice(0, 80)

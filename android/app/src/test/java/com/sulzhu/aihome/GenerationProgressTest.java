@@ -22,4 +22,10 @@ public final class GenerationProgressTest {
         assertEquals("准备回复", GenerationProgress.label(null));
         assertEquals("准备回复", GenerationProgress.label("secret tool arguments"));
     }
+    @Test public void desktopPreviewIsBoundedAndDoesNotSplitAnEmoji() {
+        assertEquals("", GenerationProgress.preview(null));
+        assertEquals("已完成", GenerationProgress.preview("  已完成  "));
+        String shortText = "字".repeat(GenerationProgress.PREVIEW_LIMIT - 1);
+        assertEquals(shortText + "…", GenerationProgress.preview(shortText + "🙂后文"));
+    }
 }

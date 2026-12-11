@@ -1,4 +1,6 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openGroup} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -84,7 +86,7 @@ try{
   }
   await verifyAnimation(privateImages,2)
   assert(q(privateImages+'.qj-chat-sticker'),'私聊动态表情显示尺寸没有保留')
-  await click('.qj-topbar button[aria-label="返回"]');await click('[data-destination="circle"]');await click('.qj-circle-group')
+  await click('.qj-topbar button[aria-label="返回"]');await openGroup()
   if(!checkpoint){
     await click('button[aria-label="回复模式"]')
     ;(await until(()=>[...document.querySelectorAll('.qj-circle-mode')].find(n=>n.textContent.includes('仅 @点名')),'没有仅点名的回复模式')).click()

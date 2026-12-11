@@ -1,5 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width, initial-scale=1">
 <body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openGroup} from "./openSettings.js"
+
 import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -64,8 +66,7 @@ try{
  const chat=await until(()=>q('.qj-compose-input'),'单聊没打开')
  assertInline(chat.closest('.qj-long-text'))
  check(handleBack(),'没返回主页')
- ;(await until(()=>q('[data-destination="circle"]'),'没有返回主页导航')).click()
- ;(await until(()=>q('.qj-circle-group'),'负一屏没打开')).click()
+ await openGroup()
  const room=await until(()=>q('.qj-circle-chat'),'聊天室没打开')
  assertInline(q('.qj-long-text',room))
  check(!q('.qj-circle-launcher')&&!q('.qj-paper-overlay')&&!q('.qj-top-title'),'聊天室样式回退到弹窗')

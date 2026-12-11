@@ -1,7 +1,7 @@
 import { journalStore, journalStores } from './memoryJournal.mjs'
 import { warmupLocalMemory } from './memoryDatabase.mjs'
 import { MEMORY_SCOPE, memoryScope, normalizeMemory, reviseMemory, memoryIdempotencyKey } from './memorySchema.mjs'
-import { consolidationDecision, traitEvidence, validateEvidence, literaryNote, EXPLICIT_BOUNDARY } from './dreamRules.mjs'
+import { consolidationDecision, traitEvidence, validateEvidence, literaryNote, EXPLICIT_BOUNDARY, DREAM_MAX_DAILY_ATTEMPTS } from './dreamRules.mjs'
 import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
 import { isPrivateMemory } from './memoryPrivacy.mjs'
 
@@ -54,15 +54,22 @@ export async function readLatestDreamNote(person,db,partition) {
     (!latest||note.createdAt>latest.createdAt)?note:latest,null)
 }
 
-export async function claimDreamJob(person, {id,owner,now,manual=false}, db, partition) {
+export async function readDreamJobs(person,db,partition) {
+  const {dreamJobs}=await dreamTransaction(person,['dreamJobs'],undefined,db,partition)
+  return dreamJobs
+}
+
+export async function claimDreamJob(person, {id,owner,now,scheduleDay,sourceCursor}, db, partition) {
   return dreamTransaction(person,['dreamJobs'],(rows,tables,scope)=>{
     if (rows.dreamJobs.some(row=>row.status === 'running' && row.leaseUntil > now)) return null
-    const pending=rows.dreamJobs.filter(row=>row.status !== 'success').sort((a,b)=>a.createdAt-b.createdAt)[0]
-    if (pending?.status === 'queued' && pending.retryAt > now && !manual) return null
-    const existing=pending || rows.dreamJobs.find(row=>row.id === id)
-    if (existing?.status === 'success') return null
+    const pending=scheduleDay?null:rows.dreamJobs.filter(row=>!row.scheduleDay&&row.status!=='success').sort((a,b)=>a.createdAt-b.createdAt)[0]
+    const existing=pending || rows.dreamJobs.find(row=>row.id===id)
+    if (existing?.status==='success') return null
+    if(scheduleDay&&((existing?.attempts||0)>=DREAM_MAX_DAILY_ATTEMPTS||
+      (existing?.status==='queued'&&existing.retryAt>now)||
+      (sourceCursor&&rows.dreamJobs.some(row=>row.status==='success'&&row.sourceCursor===sourceCursor))))return null
     const job={...scope,id:existing?.id ?? id,owner,createdAt:existing?.createdAt ?? now,updatedAt:now,status:'running',
-      attempts:(existing?.attempts || 0)+1,leaseUntil:now+120000}
+      attempts:(existing?.attempts || 0)+1,leaseUntil:now+120000,...(scheduleDay?{scheduleDay}:{}),...(sourceCursor?{sourceCursor}:{})}
     tables.dreamJobs.put(job)
     return job
   },db,partition)

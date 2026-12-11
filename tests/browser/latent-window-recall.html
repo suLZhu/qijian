@@ -40,8 +40,8 @@ try{
    requests.push({role:last.role,names})
    if(last.role==='tool'){
      assert(!has('latent_session_start'),'成功后同一轮下一次请求仍发送开场工具定义')
-     assert(has('latent_search')&&has('latent_append'),'开场去重误伤了正常查写工具')
      const prior=payload.messages.findLast(m=>m.role==='user').content
+     assert(prior.includes('上次') ? has('latent_search') : !has('latent_search')&&!has('latent_append'),'记忆工具没有按需挂载')
      return sse({content:prior.includes('上次')?'老事找到了。':'第一轮正常回复。'})
    }
    if(last.content.includes('刚进来')){
@@ -51,7 +51,7 @@ try{
      return sse({tool_calls:[{index:0,...invoke(startAlias,'start-1')},{index:1,...invoke(startAlias,'start-duplicate')}]})
    }
    assert(!has('latent_session_start'),'同一聊天的后续轮次仍挂开场工具')
-   assert(has('latent_search')&&has('latent_append'),'后续闲聊误卸载了正常记忆工具')
+   if(!last.content.includes('上次'))assert(!has('latent_search')&&!has('latent_append'),'后续闲聊仍带着记忆工具')
    if(last.content.includes('上次'))return sse({tool_calls:[{index:0,...invoke(has('latent_search'),'search-1',{query:'灯塔'})}]})
    return sse({content:'正常接着聊。'})
  }

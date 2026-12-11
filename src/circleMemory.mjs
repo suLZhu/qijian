@@ -2,8 +2,12 @@ import {canRecallMemory} from './memoryPrivacy.mjs'
 import {selectMemoryRecall} from './memoryRecall.mjs'
 
 export function circleMemoryQuery(history){
-  return history.filter(row=>row.authorId===null).slice(-3).reverse()
-    .map(row=>String(row.text||'').trim().slice(0,320)).filter(Boolean).join('\n').slice(0,500)
+  const recent=[]
+  for(let i=history.length-1;i>=0&&recent.length<3;i--){
+    const row=history[i]
+    if(row?.authorId===null)recent.push(String(row.text||'').trim().slice(0,320))
+  }
+  return recent.filter(Boolean).join('\n').slice(0,500)
 }
 
 export function circleMemoryContext(records,target,query,options={}){

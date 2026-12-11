@@ -33,7 +33,7 @@ try{
  root.render(React.createElement(App))
  ;(await until(()=>q('.qj-home-chat-entry'),'找不到聊天入口')).click()
  const composer=await until(()=>q('.qj-compose-input'),'没有输入框')
- Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(composer,'你自己挑个时间安排每天整理项目备忘')
+ Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(composer,'创建一个每天整理项目备忘的工作流，你自己选时间')
  composer.dispatchEvent(new Event('input',{bubbles:true}))
  ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'不能发送')).click()
  await until(()=>result,'助手没有返回工作流执行结果')

@@ -192,7 +192,7 @@ test('模型列表：URL 拼接与错误映射', async (t) => {
 test('记忆检索：镜像会话键按关键词打分返回，支持中文键映射与 exclude', async () => {
   localStorage.setItem('ai-home.conversations', JSON.stringify({
     晏未晞: [
-      { id: 'c1', title: '江边散步', messages: [{ role: 'user', content: '我们去江边散步吧' }, { role: 'assistant', content: '好的，江边今天风很舒服' }] },
+      { id: 'c1', title: '江边散步', messages: [{ role: 'user', content: '我们去江边散步吧', at:'2026-11-10T12:00:00Z' }, { role: 'assistant', content: '好的，江边今天风很舒服' }] },
       { id: 'c2', title: '午饭', messages: [{ role: 'user', content: '今天吃什么' }] },
     ],
     言朔: [{ id: 'c3', title: 'x', messages: [{ role: 'user', content: '江边也有我的事' }] }],
@@ -203,6 +203,10 @@ test('记忆检索：镜像会话键按关键词打分返回，支持中文键�
   assert.ok(hit.data.results.length >= 1)
   assert.ok(hit.data.results.every(r => r.content.includes('江边') || r.content.includes('散步')))
   assert.ok(hit.data.results.every(r => r.conversationId !== 'c3'), '不能跨人物命中')
+  assert.equal(hit.data.results.find(row=>row.role==='user').at,'2026-11-10T12:00:00Z')
+  const undated=await getJSON('/api/memory/search?person=assistant-yanweixi&q='+encodeURIComponent('风很舒服'))
+  assert.equal(undated.data.results[0].role,'assistant')
+  assert.equal(undated.data.results[0].at,undefined)
 
   const excluded = await getJSON('/api/memory/search?person=assistant-yanweixi&q=' + encodeURIComponent('江边散步') + '&exclude=c1')
   assert.equal(excluded.data.results.length, 0, 'exclude 排除来源会话')

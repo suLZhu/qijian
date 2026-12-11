@@ -1,16 +1,18 @@
 import {CircleReplyError,circleReplyHttpHint,circleReplyText} from './circleReply.mjs'
 import {readHttpErrorDetail} from './chatHttpError.mjs'
 import {createToolExecutionBudget} from './toolExecutionBudget.mjs'
+import {TOOL_LOOKUP} from './chatToolMountPlan.mjs'
 
-export async function runCircleToolTurn({messages,tools,request,execute,signal,roundLimit=3}){
+export async function runCircleToolTurn({messages,tools,request,execute,signal,roundLimit=3,plan}){
   const budget=createToolExecutionBudget({roundLimit:Math.min(20,Math.max(1,Math.floor(Number(roundLimit)||1))),maxCalls:4})
   const rows=[...messages]
-  const exposed=new Set(tools.map(row=>row.function.name))
   const executed=new Set()
   for(let round=0;round<budget.roundLimit;round++){
     signal?.throwIfAborted()
-    const allowed=!budget.isLastRound(round)&&budget.executedCalls<budget.maxCalls&&tools.length>0
-    const response=await request({messages:rows,...(allowed?{tools,tool_choice:'auto'}:{})})
+    const roundTools=plan?.schemas(round+2<budget.roundLimit)??tools
+    const allowed=!budget.isLastRound(round)&&budget.executedCalls<budget.maxCalls&&roundTools.length>0
+    const exposed=new Set(roundTools.map(row=>row.function.name))
+    const response=await request({messages:rows,...(allowed?{tools:roundTools,tool_choice:'auto'}:{})})
     if(!response.ok)throw new CircleReplyError(circleReplyHttpHint(response.status,await readHttpErrorDetail(response)))
     const data=await response.json().catch(()=>null)
     const message=data?.choices?.[0]?.message
@@ -35,7 +37,7 @@ export async function runCircleToolTurn({messages,tools,request,execute,signal,r
         const key=name+'\0'+JSON.stringify(args)
         if(executed.has(key)||!budget.tryStartTool())throw Error('本轮工具已调用或达到上限')
         executed.add(key)
-        content=JSON.stringify(await execute(name,args)??null)
+        content=JSON.stringify((name===TOOL_LOOKUP&&plan?plan.lookup(args.query):await execute(name,args))??null)
       }catch{
         signal?.throwIfAborted()
         content=JSON.stringify({error:'本次工具未获允许或执行失败。不要绕过限制或重复调用；可继续用已有信息回答。'})

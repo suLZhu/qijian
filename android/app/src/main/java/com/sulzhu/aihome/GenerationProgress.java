@@ -3,6 +3,16 @@ package com.sulzhu.aihome;
 /** Fixed display vocabulary. Never put prompts, generated text, tools or args on the lock screen. */
 final class GenerationProgress {
     static final long COMPLETION_MS = 5000L;
+    static final long EXPANDED_COMPLETION_MS = 60000L;
+    static final int PREVIEW_LIMIT = 1200;
+
+    static String preview(String value) {
+        if (value == null) return "";
+        int limit = Math.min(value.length(), PREVIEW_LIMIT);
+        if (limit < value.length() && Character.isHighSurrogate(value.charAt(limit - 1))) limit--;
+        String text = value.substring(0, limit).trim();
+        return text.isEmpty() || limit == value.length() ? text : text + "…";
+    }
     private GenerationProgress() {}
 
     static boolean showCompletion(boolean completed, boolean appVisible, String owner, String visibleOwner) {

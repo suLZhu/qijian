@@ -97,9 +97,9 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 
 .qj-chat{display:flex;flex-direction:column;min-block-size:100%;min-inline-size:0}
 .qj-message{display:flex;align-items:flex-start}
-.qj-message-content>p,.qj-message-content>.rich-text{max-inline-size:100%;margin:0;background:var(--bubble-ai-bg,var(--bubble-assistant));white-space:pre-wrap}
+.qj-message-content>:is(p,.rich-text,.qj-user-sticker-bubble){max-inline-size:100%;margin:0;background:var(--bubble-ai-bg,var(--bubble-assistant));white-space:pre-wrap}
 .qj-message.mine{align-self:flex-end;justify-content:flex-end}
-.qj-message.mine .qj-message-content>p{background:var(--bubble-me-bg,var(--bubble-user))}
+.qj-message.mine .qj-message-content>:is(p,.qj-user-sticker-bubble){background:var(--bubble-me-bg,var(--bubble-user))}
 .qj-avatar{display:grid;place-items:center;flex-shrink:0;border-radius:var(--radius-pill);inline-size:var(--qj-chat-avatar);block-size:var(--qj-chat-avatar);background:var(--bg-subtle);color:var(--qj-accent);font-weight:600}
 .qj-compose-input{min-inline-size:0;resize:none;color:var(--qj-ink);font:inherit;line-height:var(--ui-copy-line);outline:none}
 .qj-send{display:grid;place-items:center;flex-shrink:0;border:0;border-radius:var(--radius-control);padding:0;background:var(--qj-send-bg,var(--qj-send-default-bg,var(--button-primary-bg,var(--qj-accent))));color:var(--qj-send-fg,var(--qj-send-default-fg,var(--button-primary-fg,var(--accent-text))))}
@@ -138,7 +138,7 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 .qj-chat{padding:var(--ui-section-gap) var(--qj-pad-right) var(--ui-section-gap) var(--qj-pad-left);gap:var(--ui-section-gap)}
 .qj-message{max-inline-size:100%;min-inline-size:0;gap:var(--space-2)}
 .qj-message .qj-avatar{font-size:var(--type-caption)}
-.qj-message-content>p,.qj-message-content>.rich-text{font-size:inherit;line-height:var(--ui-copy-line);padding:var(--qj-bubble-inset);border-radius:var(--radius-bubble,var(--radius-control));overflow-wrap:anywhere}
+.qj-message-content>:is(p,.rich-text,.qj-user-sticker-bubble){font-size:inherit;line-height:var(--ui-copy-line);padding:var(--qj-bubble-inset);border-radius:var(--radius-bubble,var(--radius-control));overflow-wrap:anywhere}
 
 
 /* Theme-defined selection feedback for chat controls. */
@@ -171,6 +171,20 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
   overflow-wrap:anywhere;pointer-events:none;
 }
 .qj-message-content{min-width:0;max-width:100%;flex:0 1 auto;overflow-wrap:anywhere}.qj-message.mine .qj-message-meta{text-align:right}
+/* The bubble sizes to its content, not the wider name/time row. Preserve
+   authored newlines; wrap only at the available width after avatar and rail. */
+.qj-message-content>:is(p,.qj-ai-bubble,.qj-user-sticker-bubble){inline-size:fit-content;max-inline-size:100%;box-sizing:border-box}
+.qj-message-content:has(.qj-html-preview)>.qj-ai-bubble{inline-size:100%}
+.qj-message.mine .qj-message-content>:is(p,.qj-ai-bubble,.qj-user-sticker-bubble){margin-inline-start:auto}
+.qj-user-sticker-bubble>p{margin:0}
+.qj-bubble-stickers{display:grid;justify-items:start;justify-content:start;grid-template-columns:minmax(0,auto);gap:var(--space-1)}
+.qj-message.mine .qj-bubble-stickers{justify-items:end;justify-content:end}
+.qj-message.mine .qj-message-attachment>img{margin-inline-start:auto}
+.qj-bubble-stickers .qj-message-attachment{min-inline-size:0;max-inline-size:100%}
+.qj-bubble-stickers:first-child img.qj-chat-sticker{margin-block-start:0}
+@media(max-width:25rem){
+  .qj-chat{--qj-bubble-inset:var(--space-2) var(--space-2)}
+}
 /* Voice occupies the same bubble as its message rather than an attachment row. */
 .qj-chat .qj-user-voice-bubble{background:var(--bubble-me-bg,var(--bubble-user))}
 .qj-user-voice-text{margin:0;white-space:pre-wrap}
@@ -210,9 +224,9 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 .qj-avatar img{inline-size:100%;block-size:100%;object-fit:cover;border-radius:inherit;display:block}
 
 .qj-chat{background-color:var(--chat-paper-ground,transparent);background-image:var(--paper-chat,var(--bg-image-page));background-size:cover;background-position:center;background-repeat:no-repeat}
-.qj-chat[data-bubble='bare'] .qj-message-content>p,.qj-chat[data-bubble='bare'] .qj-message-content>.rich-text{background:none}
-.qj-chat[data-bubble='outlined'] .qj-message-content>p,.qj-chat[data-bubble='outlined'] .qj-message-content>.rich-text{background:none;border:var(--border-width) var(--border-style) var(--border-color)}
-.qj-chat[data-bubble='image'] .qj-message-content>p,.qj-chat[data-bubble='image'] .qj-message-content>.rich-text{background-image:var(--qj-bubble-image);background-size:100% 100%}
+.qj-chat[data-bubble='bare'] .qj-message-content>:is(p,.rich-text,.qj-user-sticker-bubble){background:none}
+.qj-chat[data-bubble='outlined'] .qj-message-content>:is(p,.rich-text,.qj-user-sticker-bubble){background:none;border:var(--border-width) var(--border-style) var(--border-color)}
+.qj-chat[data-bubble='image'] .qj-message-content>:is(p,.rich-text,.qj-user-sticker-bubble){background-image:var(--qj-bubble-image);background-size:100% 100%}
 
 
 /* 设置分组的二级页面横向切换，助手选择只出现在按助手配置的内容中。 */
@@ -481,7 +495,7 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
   outline:var(--border-width) var(--bubble-stitch,none) var(--bubble-stitch-ai,var(--divider-color));
   outline-offset:calc(-1 * var(--space-1));
 }
-:is(.qj-chat:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine .qj-message-content>p,
+:is(.qj-chat:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine .qj-message-content>:is(p,.qj-user-sticker-bubble),
     .qj-chat .qj-user-voice-bubble:not(.qj-voice-only),.qj-chat .qj-message.mine .qj-voice-only .qj-voice-button,.qj-circle-message.is-mine :is(p,.qj-circle-tool-bubble):not([data-circle-bare])){
   outline:var(--border-width) var(--bubble-stitch,none) var(--bubble-stitch-me,var(--divider-color));
   outline-offset:calc(-1 * var(--space-1));
@@ -509,15 +523,15 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 .qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.from .qj-ai-bubble:not(.qj-voice-only):not(:has(img)) {
   --stitch-ink:var(--bubble-stitch-ai,var(--divider-color)); position:relative;
 }
-:is(.qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine :is(.qj-message-content>p,.qj-user-voice-text)) {
+:is(.qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine :is(.qj-message-content>:is(p,.qj-user-sticker-bubble),.qj-user-voice-text)) {
   --stitch-ink:var(--bubble-stitch-me,var(--divider-color)); position:relative;
 }
 :is(.qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.from .qj-ai-bubble:not(.qj-voice-only):not(:has(img)),
-    .qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine :is(.qj-message-content>p,.qj-user-voice-text))::after {
+    .qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine :is(.qj-message-content>:is(p,.qj-user-sticker-bubble),.qj-user-voice-text))::after {
   content:"";position:absolute;pointer-events:none;inline-size:var(--space-3);block-size:var(--border-width);
   inset-block-start:0;inset-inline-start:var(--space-1);background:linear-gradient(90deg,var(--stitch-ink) 0 38%,transparent 38% 61%,var(--stitch-ink) 61%);transform:rotate(-12deg);
 }
-:is(.qj-chat[data-stitch-layout=corners] .qj-message.mine :is(.qj-message-content>p,.qj-user-voice-text))::after {
+:is(.qj-chat[data-stitch-layout=corners] .qj-message.mine :is(.qj-message-content>:is(p,.qj-user-sticker-bubble),.qj-user-voice-text))::after {
   inset:auto var(--space-1) 0 auto;
 }
 

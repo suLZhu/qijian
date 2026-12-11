@@ -1,7 +1,7 @@
 import { emotionTurnId, readScopedTurnEmotions } from './emotionStore.mjs'
-import { claimDreamJob, completeDreamJob, queueDreamJob, readDreamDashboard } from './dreamStore.mjs'
+import { claimDreamJob, completeDreamJob, queueDreamJob, readDreamDashboard, readDreamJobs } from './dreamStore.mjs'
 import { memoryTransaction } from './memoryDatabase.mjs'
-import { collectDreamEvidence, parseDreamModel, literaryNote, DREAM_IDLE_MS, DREAM_PERIOD_MS, DREAM_RETRY_MS } from './dreamRules.mjs'
+import { collectDreamEvidence, parseDreamModel, literaryNote, DREAM_IDLE_MS, DREAM_PERIOD_MS, DREAM_RETRY_MS, DREAM_MAX_DAILY_ATTEMPTS, dreamScheduledDay } from './dreamRules.mjs'
 import { cosine } from './memoryModels.mjs'
 import { isPrivateMemory } from './memoryPrivacy.mjs'
 
@@ -21,14 +21,15 @@ export function memorySimilarity(left,right) {
   return Math.max(lexical, lexical >= 0.7 ? Math.min(vector,lexical+0.08) : 0)
 }
 
-export function shouldStartDream(jobs, evidence, lastActivity, now) {
-  if (!evidence.length || now-lastActivity < DREAM_IDLE_MS) return false
-  const latest = jobs[0]
-  if (latest?.status === 'queued') return latest.retryAt <= now
-  if (latest?.status === 'running') return latest.leaseUntil <= now
-  return !latest || now-latest.updatedAt >= DREAM_PERIOD_MS
+function dreamDue(day,jobs,now) {
+  if (!day||jobs.some(job=>job.status==='running'&&job.leaseUntil>now))return false
+  const current=jobs.find(job=>job.scheduleDay===day)
+  return !current||(current.status!=='success'&&current.attempts<DREAM_MAX_DAILY_ATTEMPTS&&
+    (current.status!=='queued'||current.retryAt<=now))
 }
-
+export function shouldStartDream(jobs,evidence,lastActivity,now,schedule) {
+  return evidence.length>0&&now-lastActivity>=DREAM_IDLE_MS&&dreamDue(dreamScheduledDay(schedule,now),jobs,now)
+}
 export async function requestMemoryModel({request,preferred,body,trigger,validate,primaryFirst=false}) {
   let preferredFailed=false
   const slots=preferred?.model ? (primaryFirst ? [undefined,preferred] : [preferred,undefined]) : [undefined]
@@ -67,14 +68,19 @@ function literaryRequest(evidence, facts) {
   ]}
 }
 
-export async function runDreamJob({person,conversations,request,preferred,probeEmbedding,manual=false,lastActivity=0,db,partition,now=Date.now,readCurrentEvidence}) {
-  const evidence=collectDreamEvidence(conversations,100,partition)
+export async function runDreamJob({person,conversations,request,preferred,probeEmbedding,manual=false,lastActivity=0,schedule,db,partition,now=Date.now,readCurrentEvidence}) {
   const started=now()
-  const dashboard=await readDreamDashboard(person,db,partition)
-  if (!evidence.length || (!manual && !shouldStartDream(dashboard.jobs,evidence,lastActivity,started))) return null
+  const scheduleDay=manual?null:dreamScheduledDay(schedule,started)
+  if(!manual){
+    if(!scheduleDay||started-lastActivity<DREAM_IDLE_MS)return null
+    if(!dreamDue(scheduleDay,await readDreamJobs(person,db,partition),started))return null
+  }
+  const evidence=collectDreamEvidence(conversations,100,partition)
   const last=evidence.at(-1)
-  const id=JSON.stringify(['dream',last.sessionId,last.id,Math.floor(started/DREAM_PERIOD_MS)])
-  const job=await claimDreamJob(person,{id,owner:crypto.randomUUID(),now:started,manual},db,partition)
+  if(!last||(!manual&&started-(Date.parse(last.at)||0)<DREAM_IDLE_MS))return null
+  const sourceCursor=JSON.stringify([last.sessionId,last.id,last.at])
+  const id=scheduleDay?JSON.stringify(['dream-daily',scheduleDay]):JSON.stringify(['dream',last.sessionId,last.id,Math.floor(started/DREAM_PERIOD_MS)])
+  const job=await claimDreamJob(person,{id,owner:crypto.randomUUID(),now:started,scheduleDay,sourceCursor},db,partition)
   if (!job) return null
   const defer = async reason=>{
     const at=now()
@@ -82,6 +88,7 @@ export async function runDreamJob({person,conversations,request,preferred,probeE
     return {mode:'offline',status:'queued',reason}
   }
   try {
+    const dashboard=await readDreamDashboard(person,db,partition)
     const records=(await memoryTransaction(person,undefined,db,partition))
       .filter(row=>row.lifecycle === 'active' && !row.deletedAt && !row.nonFactual && !row.supersededBy && !isPrivateMemory(row))
       .sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0,32)

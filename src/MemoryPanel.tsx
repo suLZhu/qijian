@@ -321,7 +321,7 @@ function LocalAutoCard({ person, personMessages, onRun }: {
 }
 
 const memoryTabs = [
-  ['records','记忆记录'], ['config','配置与维护'], ['guide','长期记忆陪伴系统'],
+  ['records','记忆记录'], ['config','配置与维护'],
 ] as const
 
 function MemoryConfigFold({label,children}:{label:string;children:React.ReactNode}){
@@ -370,14 +370,14 @@ export function MemoryPanel({ person, onJumpToSource, personMessages, sourceConv
               {local?<LocalAutoCard key={person} person={person} personMessages={personMessages || []} onRun={onRunOrganize}/>:<AutoOrganizeCard person={person}/>}
             </MemoryConfigFold>
             {local&&!!modelOptions?.length&&<MemoryConfigFold label="记忆模型"><MemoryModelCard person={person} options={modelOptions}/></MemoryConfigFold>}
-            {local&&<MemoryConfigFold label="做梦整理"><DreamPanel person={person} conversations={sourceConversations} onRun={onDream}/></MemoryConfigFold>}
+            {local&&<MemoryConfigFold label="做梦整理"><DreamPanel key={person} person={person} conversations={sourceConversations} onRun={onDream}/></MemoryConfigFold>}
+            <MemoryConfigFold label="记忆规则"><article className="memory-guide"><RichText text={longTermMemoryGuide}/></article></MemoryConfigFold>
           </section>
           {local&&canRestoreFixed&&<section className="memory-config-group" aria-label="维护">
             <h3>维护</h3>
             <MemoryConfigFold label="固定存储目录"><FixedMemoryPanel canRestore={canRestoreFixed}/></MemoryConfigFold>
           </section>}
         </>}/>
-      {view==='guide'&&<article className="memory-guide"><RichText text={longTermMemoryGuide}/></article>}
     </div>
   </div>
 }

@@ -125,3 +125,5 @@
 }
 .qj-preview[data-quick-edge=right] .qj-chat{padding-inline-end:max(var(--qj-pad-right),var(--qj-rail-grip-size))}
 .qj-preview[data-quick-edge=left] .qj-chat{padding-inline-start:max(var(--qj-pad-left),var(--qj-rail-grip-size))}
+
+.qj-shade-actions .qj-shade-moments{position:relative}

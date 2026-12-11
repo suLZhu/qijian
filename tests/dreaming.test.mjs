@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
 import { claimDreamJob, completeDreamJob, editDreamTrait, readDreamDashboard, restoreDreamData } from '../src/dreamStore.mjs'
-import { collectDreamEvidence, consolidationDecision, isDreamQuery, proceduralContext, traitEvidence } from '../src/dreamRules.mjs'
+import { collectDreamEvidence, consolidationDecision, isDreamQuery, proceduralContext, traitEvidence, dreamScheduledDay } from '../src/dreamRules.mjs'
 import { memorySimilarity, runDreamJob, shouldStartDream } from '../src/dreamRunner.mjs'
 import { memoryTransaction, restoreLocalMemories } from '../src/memoryDatabase.mjs'
 import { buildBackupPayload } from '../src/backupService.mjs'
@@ -107,7 +107,7 @@ test('离线任务持久等候，恢复后同一任务补跑，可降级主模�
   let time=now
   const calls=[]
   const options={
-    person,conversations,manual:true,now:()=>time,probeEmbedding:async()=>false,
+    person,conversations,schedule:{dreamEnabled:true,dreamTime:'00:00'},now:()=>time,probeEmbedding:async()=>false,
     preferred:{vendorId:'aux',model:'organizer'},
     request:async(body,slot,trigger)=>{
       calls.push({body,slot,trigger})
@@ -129,7 +129,7 @@ test('离线任务持久等候，恢复后同一任务补跑，可降级主模�
   assert.equal(view.notes.length,1)
   assert.equal((await memoryTransaction(person))[0].lifecycle,'candidate')
   assert.equal(await runDreamJob(options),null)
-  assert.equal((await runDreamJob({...options,person:'full',probeEmbedding:async()=>true,request:async(body,slot,trigger)=> {
+  assert.equal((await runDreamJob({...options,person:'full',manual:true,probeEmbedding:async()=>true,request:async(body,slot,trigger)=> {
     assert.equal(slot.model,'organizer')
     return model(trigger.includes('文学') ? dream : facts)
   }})).mode,'full')
@@ -199,4 +199,59 @@ test('服务端自动记忆排除已标记的文学回顾',async()=>{
   const {collectNewMaterialFromState}=await import('../src/server/agent/MemoryAutoOrganize.mjs')
   const person='assistant-factual'
   assert.ok(collectNewMaterialFromState({conversations:{[person]:conversations}},person).messages.every(row=>!row.content.includes('大海')))
+})
+
+
+test('每天按助手的本地时间启动、重开不重跑、无新增不调用模型',async()=>{
+  const day=new Date(2026,11,10,0,0,0)
+  let time=+new Date(2026,11,10,2,59)
+  const schedule={dreamEnabled:true,dreamTime:'03:00'}
+  const person='daily-scheduled',calls=[]
+  const input={person,conversations,schedule,now:()=>time,request:async(body,slot,trigger)=>{
+    calls.push(trigger)
+    return model(trigger.includes('文学')?dream:facts)
+  }}
+  assert.equal(dreamScheduledDay(schedule,time),null)
+  assert.equal(await runDreamJob(input),null)
+  time=+new Date(2026,11,10,4,20)
+  assert.equal(dreamScheduledDay(schedule,time),'2026-12-10')
+  assert.equal(await runDreamJob({...input,schedule:{...schedule,dreamEnabled:false}}),null)
+  assert.equal(await runDreamJob({...input,lastActivity:time-1000}),null)
+  assert.equal(calls.length,0)
+  const [one,two]=await Promise.all([runDreamJob(input),runDreamJob(input)])
+  assert.equal([one,two].filter(Boolean).length,1)
+  assert.equal(calls.length,2)
+  assert.equal(await runDreamJob(input),null)
+  time=+new Date(2026,11,11,4,20)
+  assert.equal(await runDreamJob(input),null,'无新材料不应重跑')
+  const added={id:'next-day',at:day.toISOString(),role:'user',content:'今天有新的事'}
+  const next=[{id:'next',messages:[added]}]
+  assert.equal((await runDreamJob({...input,conversations:next})).status,'success')
+  assert.equal(calls.length,4)
+  const job=(await readDreamDashboard(person)).jobs[0]
+  assert.equal(job.scheduleDay,'2026-12-11')
+  assert.equal((await runDreamJob({...input,person:'another-clock',schedule:{...schedule,dreamTime:'06:00'}})),null)
+  // Manual runs don't depend on the automatic switch or daily time.
+  assert.equal((await runDreamJob({...input,person:'manual-clock',manual:true,schedule:{...schedule,dreamEnabled:false}})).status,'success')
+})
+
+test('定时任务重试有上限、不补昨天的任务，失败不会写入梦记',async()=>{
+  const person='daily-capped',schedule={dreamEnabled:true,dreamTime:'01:00'}
+  let time=+new Date(2026,11,15,2),calls=0
+  const input={person,conversations,schedule,now:()=>time,request:async()=>{
+    calls++
+    return new Response('',{status:503})
+  }}
+  for(let i=0;i<3;i++){
+    assert.equal((await runDreamJob(input)).status,'queued')
+    assert.equal(await runDreamJob(input),null)
+    time+=61000
+  }
+  assert.equal(await runDreamJob(input),null)
+  assert.equal(calls,3)
+  time=+new Date(2026,11,16,2)
+  assert.equal((await runDreamJob(input)).status,'queued')
+  const state=await readDreamDashboard(person)
+  assert.equal(state.notes.length,0)
+  assert.deepEqual(state.jobs.map(j=>[j.scheduleDay,j.attempts]),[['2026-12-16',1],['2026-12-15',3]])
 })

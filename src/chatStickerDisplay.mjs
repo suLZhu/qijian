@@ -1,4 +1,5 @@
 import {marked} from 'marked'
+import {CHAT_STICKER_URLS,resolveChatStickerUrl} from './chatStickerMap.mjs'
 
 // Only explicit semantics and exact, locally known image sources designate a
 // sticker. Never classify by extension, aspect ratio, or a whole image host.
@@ -17,11 +18,13 @@ export function chatStickerSource(value){
   }catch{return ''}
 }
 
+const builtInStickerSources=new Set(Object.values(CHAT_STICKER_URLS).map(chatStickerSource).filter(Boolean))
+
 export function isChatStickerMarkup({src,alt,title}, known){
   if(!src)return false
   if([alt,title].some(label=>typeof label==='string'&&explicitLabel.test(label.trim().replace(/^[［【\[]|[］】\]]$/gu,''))))return true
-  if(!known?.size)return false
-  return known.has(chatStickerSource(src))
+  const source=chatStickerSource(src)
+  return builtInStickerSources.has(source)||Boolean(known?.has(source))
 }
 
 export function collectWorldbookStickerSources(entries){
@@ -64,7 +67,7 @@ export function groupStickerParts(value,known){
       if(index<0||index+item.raw.length>cursor)continue
       next=index+item.raw.length
       if(item.type!=='image')continue
-      const src=chatStickerSource(item.href)
+      const src=chatStickerSource(resolveChatStickerUrl(item.href,item.text)||item.href)
       if(!src||!isChatStickerMarkup({src,alt:item.text,title:item.title},known))continue
       if(index>written)result.push(text.slice(written,index))
       result.push({src,alt:item.text||'图片表情'})

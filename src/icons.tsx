@@ -125,3 +125,5 @@ export const IconExpand: IconComponent = props => <IconImage name="expand" {...p
 
 export const IconCircleChat: IconComponent = props => <IconImage name="circle-chat" {...props}/>
 export const IconMoments: IconComponent = props => <IconImage name="moments" {...props}/>
+
+export const IconWorkflow: IconComponent = props => <IconImage name="workflow" {...props}/>

@@ -72,5 +72,6 @@
   "arrow-bottom": "arrow-down-to-line",
   "expand": "maximize-2",
   "circle-chat": "project:circle-chat",
-  "moments": "project:moments"
+  "moments": "project:moments",
+  "workflow": "project:workflow"
 }

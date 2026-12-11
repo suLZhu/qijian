@@ -23,6 +23,7 @@ const row=title=>[...document.querySelectorAll('.memory-record-row')].find(el=>g
 const active='项目记忆：越窄越容易检查截断行为'.repeat(4)
 const noEmotion='未标注情绪'
 const candidate='副情绪候选'
+const fading='蓝猫便利店的小事'
 const action=(text)=>get('[role=menuitem][aria-label="'+text+'"]')
 const tab=(text)=>byText('.memory-tabs [role=tab]',text)
 const chooseFilter=async (label,text)=>{
@@ -88,6 +89,9 @@ try {
   store.put(normalizeMemory({...base,id:'compact-primary',title:active,summary:'摘要保持在一行，不能挤掉菜单。'.repeat(12),sourceConversationId:'source-conversation',source:{sessionId:'source-conversation',coreQuote:'测试来源引文'},emotion:{primaryEmotion:'思念',emotionIntensity:2,innerPhrase:'想你'}}))
   store.put(normalizeMemory({...base,id:'compact-secondary',title:candidate,lifecycle:'candidate',content:'此条独有 FiXtUrE 字样',emotion:{primaryEmotion:'平淡',secondaryEmotion:'思念',emotionIntensity:1,innerPhrase:'如常'}}))
   store.put(normalizeMemory({...base,id:'compact-none',title:noEmotion}))
+  const older=new Date(Date.now()-8*86400000).toISOString()
+  store.put(normalizeMemory({...base,id:'compact-fades',title:fading,category:'日常琐事',keywords:'蓝猫便利店',
+    createdAt:older,updatedAt:older,occurredAt:older}))
  })
  await memoryTransaction(second,(_records,store)=>{
    store.put(normalizeMemory({...base,person:second,id:'compact-other',title:otherTitle,content:'只允许助手乙看见',keywords:'验收专用短语'}))
@@ -98,14 +102,19 @@ try {
  await click(()=>byText('.qj-row span','记忆管理'),'未加载记忆管理')
  const record=await eventually(()=>row(active),'默认未显示折叠记忆列表')
  if(get('.memory-panel-head')||get('.memory-governance [role=tablist]'))throw Error('记忆管理保留了重复页头或视图标签')
- if([...document.querySelectorAll('.memory-tabs [role=tab]')].map(e=>e.textContent).join('|')!=='记忆记录|配置与维护|长期记忆陪伴系统'||get('.memory-create-fold,.memory-auto-rule-disclosure'))throw Error('标签顺序不正确，或记录页仍有配置')
+ if([...document.querySelectorAll('.memory-tabs [role=tab]')].map(e=>e.textContent).join('|')!=='记忆记录|配置与维护'||get('.memory-create-fold,.memory-auto-rule-disclosure'))throw Error('标签顺序不正确，或记录页仍有配置')
  if(get('.memory-record-expanded',record)||get('details',record).open||get('.memory-record-menu',record))throw Error('默认不应铺开详情或操作')
  const header=get('summary',record)
  check(header.getBoundingClientRect().height<112,'折叠摘要过高')
  check(get('time[datetime]',header)&&header.firstElementChild.contains(get('time',header))&&get('.memory-record-summary-text',header).textContent===active&&!header.textContent.includes('摘要保持'),'折叠行应左日期、仅标题')
  fitFilters()
+ check(row(fading)?.querySelector('.memory-record-fade')?.textContent==='开始淡忘','未在旧小事标题显示淡忘标签')
+ await chooseStatus('开始淡忘')
+ await eventually(()=>row(fading)&&!row(active),'淡忘筛选未接到记录列表')
+ check((await onDisk('compact-fades')).lifecycle==='active','显示淡忘不应修改记录状态')
+ await chooseStatus('全部')
  await click(()=>tab('配置与维护'),'缺少配置页')
- for(const label of ['手动新增记忆','自动整理','做梦整理','固定存储目录']){
+ for(const label of ['手动新增记忆','自动整理','做梦整理','记忆规则','固定存储目录']){
    const control=await eventually(()=>[...document.querySelectorAll('.memory-config-fold>summary')].find(e=>e.textContent.startsWith(label)),'缺少配置入口 '+label)
    const section=control.parentElement
    check(!section.open,'配置项应默认折叠')
@@ -113,8 +122,11 @@ try {
    check(section.open&&control.getBoundingClientRect().height>=44&&section.scrollWidth<=section.clientWidth+1,'配置区太挤或溢出 '+label)
    control.click()
  }
- await click(()=>tab('长期记忆陪伴系统'),'缺少说明页')
- check(get('.memory-guide')?.textContent.includes('长期陪伴记忆系统')&&get('.memory-guide')?.textContent.includes('定期整理'),'说明页未加载原规范')
+ const guideFold=byText('.memory-config-fold>summary','记忆规则')
+ await click(()=>guideFold,'缺少记忆规则折叠')
+ check(guideFold.parentElement.open&&get('.memory-guide',guideFold.parentElement)?.textContent.includes('长期陪伴记忆系统')
+   &&get('.memory-guide',guideFold.parentElement)?.textContent.includes('定期整理'),'展开未加载原规范')
+ guideFold.click()
  await click(()=>tab('记忆记录'),'不能切回记忆记录')
  const restored=await eventually(()=>row(active),'切换标签后遗失记忆记录')
  const summary=get('.memory-record-summary',restored)

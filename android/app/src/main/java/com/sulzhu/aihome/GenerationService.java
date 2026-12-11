@@ -42,6 +42,13 @@ public final class GenerationService extends Service {
         if (desktopBubble != null) desktopBubble.hide();
     }
 
+    private void scheduleCompletionDismiss() {
+        if (!showingCompletion) return;
+        main.removeCallbacks(endCompletion);
+        main.postDelayed(endCompletion, desktopBubble != null && desktopBubble.isExpanded()
+            ? GenerationProgress.EXPANDED_COMPLETION_MS : GenerationProgress.COMPLETION_MS);
+    }
+
     private void dismissCompletion() {
         if (!showingCompletion) return;
         showingCompletion = false;
@@ -107,7 +114,7 @@ public final class GenerationService extends Service {
         else if (appVisible) { hideBubble(); dismissCompletion(); }
     }
 
-    static void release(String owner, boolean completed) {
+    static void release(String owner, boolean completed, String preview) {
         GenerationService service = active;
         if (owner == null || owner.isEmpty()) return;
         if (service == null || service.owners.remove(owner) == null) {
@@ -117,12 +124,12 @@ public final class GenerationService extends Service {
         }
         if (service.owners.isEmpty()) {
             boolean keepBubble = GenerationProgress.showCompletion(completed, appVisible, owner, service.bubbleOwner)
-                && service.desktopBubble != null && service.desktopBubble.complete();
+                && service.desktopBubble != null && service.desktopBubble.complete(preview);
             service.releaseWakeLock();
             service.stopForeground(true);
             if (keepBubble) {
                 service.showingCompletion = true;
-                service.main.postDelayed(service.endCompletion, GenerationProgress.COMPLETION_MS);
+                service.scheduleCompletionDismiss();
             } else {
                 service.hideBubble();
                 service.stopSelf();
@@ -150,7 +157,7 @@ public final class GenerationService extends Service {
         super.onCreate();
         active = this;
         SystemNotifier.ensureGenerationChannel(this);
-        desktopBubble = new GenerationDesktopBubble(this);
+        desktopBubble = new GenerationDesktopBubble(this, this::scheduleCompletionDismiss);
         IntentFilter screenFilter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         screenFilter.addAction(Intent.ACTION_USER_PRESENT);
         try {
@@ -170,7 +177,7 @@ public final class GenerationService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? "" : intent.getAction();
         if (ACTION_STOP.equals(action)) {
-            release(intent == null ? "" : intent.getStringExtra("messageId"), false);
+            release(intent == null ? "" : intent.getStringExtra("messageId"), false, "");
             return START_NOT_STICKY;
         }
         String owner = intent == null ? "" : intent.getStringExtra("messageId");
@@ -190,7 +197,7 @@ public final class GenerationService extends Service {
         owners.remove(owner);
         owners.put(owner, row);
         showOwner(row);
-        if (cancelled) release(owner, false);
+        if (cancelled) release(owner, false, "");
         // The WebView owns the actual request. Recreating only this service
         // would show a stale “generating” notification without resuming it.
         return START_NOT_STICKY;
@@ -243,7 +250,7 @@ public final class GenerationService extends Service {
             startForeground(FOREGROUND_ID, builder.build());
             acquireWakeLock();
             if (desktopBubble != null) {
-                if (!appVisible && intent.getBooleanExtra("liveUpdate", false) && desktopBubble.show(stage, click)) {
+                if (!appVisible && intent.getBooleanExtra("liveUpdate", false) && desktopBubble.show(intent.getStringExtra("messageId"), assistant, stage, click)) {
                     bubbleOwner = intent.getStringExtra("messageId");
                 } else hideBubble();
             }
