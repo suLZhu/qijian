@@ -4,6 +4,7 @@
 // 只保留「排版」需要的内联样式，任何可能影响页面结构的 CSS（position / url / display…）
 // 一律丢弃——模型输出不可信，绝不允许改到气泡以外的界面。
 import { marked } from 'marked'
+import { resolveChatStickerUrl } from './chatStickerMap.mjs'
 
 marked.setOptions({ gfm: true, breaks: true })
 
