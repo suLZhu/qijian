@@ -31,6 +31,10 @@ export function initProactive(db) {
  for(const person of PEOPLE) db.prepare('INSERT OR IGNORE INTO proactive_settings(person,updated_at) VALUES (?,?)').run(person,new Date().toISOString())
 }
 export function settings(db,person) {return db.prepare('SELECT * FROM proactive_settings WHERE person=?').get(person)}
+// 心跳用：只唤醒用户显式开启自主生活的助手（enabled 默认 0，未配置不会跑）。
+export function enabledPersons(db) {
+  return db.prepare('SELECT person FROM proactive_settings WHERE enabled=1 ORDER BY person').all().map(row => row.person)
+}
 export function events(db,person) {return db.prepare('SELECT * FROM proactive_events WHERE person=? ORDER BY created_at DESC LIMIT 30').all(person)}
 export function configure(db,person,input) {
  if(!PEOPLE.includes(person))throw new Error('无效人物')

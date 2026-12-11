@@ -14,7 +14,7 @@ import { initAttachments, saveAttachment, getAttachment, deleteAttachment, listB
 import { initInbox, addInboxMessage, listInbox, markInboxRead } from './inbox.mjs'
 import { createRollingBackup } from './server/backup.mjs'
 import { initToolLogs, createToolLog, finishToolLog, listToolLogs } from './toolLog.mjs'
-import { initProactive, settings as proactiveSettings, events as proactiveEvents, configure as configureProactive, proactiveTokenUsage, wake as wakeProactive, dismiss as dismissProactive } from './proactive.mjs'
+import { initProactive, settings as proactiveSettings, events as proactiveEvents, configure as configureProactive, proactiveTokenUsage, wake as wakeProactive, dismiss as dismissProactive, enabledPersons } from './proactive.mjs'
 import { migrateDatabase, migrateSnapshot, isValidAssistantId } from './server/identity.mjs'
 import { embedTexts, encodeVector, decodeVector, rankByVector } from './server/agent/memoryVectors.mjs'
 function memoryVectorConfig(person) {
@@ -1218,3 +1218,23 @@ function runMemoryAutoTick() {
 setInterval(runMemoryAutoTick, 5 * 60_000).unref()
 // 启动 20 秒后补扫一次：服务重启不该让已经攒够的对话再等五分钟。
 setTimeout(runMemoryAutoTick, 20_000).unref()
+
+// 自主生活心跳：服务端定时决策一次是否唤醒助手。静音时段、每日次数与
+// token 限额、冷却、忙碌检查全部复用 decideProactiveWake 的确定性规则；
+// 排队后走与手动唤醒完全相同的 Runner 投递链路——手机离线时结果仍落
+// inbox（kind='proactive'），回场可见。间隔可用 AI_HOME_PROACTIVE_HEARTBEAT_MINUTES
+// 覆盖（分钟，最小 5）；未开启自主生活的助手不参与（enabled 默认 0）。
+const PROACTIVE_HEARTBEAT_MS = Math.max(5, Number(process.env.AI_HOME_PROACTIVE_HEARTBEAT_MINUTES) || 10) * 60_000
+function runProactiveHeartbeat() {
+  try {
+    for (const person of enabledPersons(db)) {
+      const woken = wakeProactive(db, person)
+      if (!woken.queued) continue
+      dispatchProactiveRun({ db, runner: agentRunner, bus: agentEvents, deliver: deliverProactive, person, eventId: woken.id, reason: woken.reason })
+      console.log(`[proactive-heartbeat] wake ${person} (${woken.reason})`)
+    }
+  } catch (error) { console.error('[proactive-heartbeat]', error.message) }
+}
+setInterval(runProactiveHeartbeat, PROACTIVE_HEARTBEAT_MS).unref()
+// 启动 45 秒后先跳一次：部署即生效，不用等第一个整周期。
+setTimeout(runProactiveHeartbeat, 45_000).unref()
