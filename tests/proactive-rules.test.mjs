@@ -96,3 +96,38 @@ test('晚安问候：入睡前一小时且最近 12 小时没主动过', () => {
   const again = decideProactiveWake({ config: { ...config, interval_hours: 72 }, now: at22, timeZone: 'Asia/Shanghai', events: [{ created_at: recent, status: 'done' }] })
   assert.equal(again.reason, 'cooldown')
 })
+
+// ---------- 两端共用的互动信号与唤醒理由 ----------
+test('interactionSignal：云端与本地字段名（created_at/createdAt）都能算出同一结果', async () => {
+  const { interactionSignal } = await import('../src/proactiveRules.mjs')
+  const events = [{ created_at: '2026-12-11T04:00:00Z' }, { created_at: '2026-12-11T03:00:00Z' }]
+  // 用户 2 点互动过，之后两条主动消息都未回应 → unanswered=2
+  const serverRuns = [{ created_at: '2026-12-11T02:00:00Z', source: 'chat' }]
+  const localRuns = [{ createdAt: '2026-12-11T02:00:00Z', source: 'chat' }]
+  const a = interactionSignal(serverRuns, events)
+  const b = interactionSignal(localRuns, events)
+  assert.deepEqual(a, b)
+  assert.equal(a.lastInteractionAt, '2026-12-11T02:00:00.000Z')
+  assert.equal(a.unanswered, 2)
+  // 她自己的 proactive/memory 后台运行不算互动
+  const background = interactionSignal([
+    { created_at: '2026-12-11T05:00:00Z', source: 'proactive' },
+    { created_at: '2026-12-11T05:30:00Z', source: 'memory' },
+  ], events)
+  assert.equal(background.lastInteractionAt, null)
+  assert.equal(background.unanswered, 2)
+  // 用户回话之后，未回复计数清零
+  const replied = interactionSignal([{ created_at: '2026-12-11T04:30:00Z', source: 'chat' }], events)
+  assert.equal(replied.unanswered, 0)
+  // 从未互动 → 所有主动事件都算"未回应"（对着空气说话最该触发上限）
+  assert.deepEqual(interactionSignal([], events).unanswered, 2)
+})
+
+test('proactiveWakeReason：理由文案只有一处出处，问候/未回复/手动各有措辞', async () => {
+  const { proactiveWakeReason } = await import('../src/proactiveRules.mjs')
+  assert.equal(proactiveWakeReason({ manual: true }), '用户手动测试唤醒')
+  assert.match(proactiveWakeReason({ greeting: 'morning' }), /早安/)
+  assert.match(proactiveWakeReason({ greeting: 'night' }), /晚安/)
+  assert.match(proactiveWakeReason({ unanswered: 3 }), /连续 3 次/)
+  assert.match(proactiveWakeReason({}), /定时心跳/)
+})

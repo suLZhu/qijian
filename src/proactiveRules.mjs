@@ -21,6 +21,39 @@ export function adaptiveCooldownHours(baseHours, idleHours = null) {
   return Math.min(base * scale, HEARTBEAT_MAX_INTERVAL_HOURS)
 }
 
+// 从「运行记录 + 主动事件」推算互动信号：最近一次用户真实互动的时间，
+// 以及其后连续未获回应的主动消息条数。服务端（agent_runs/proactive_events 表）
+// 与本地模式（localStorage 的 agentRuns/proactiveEvents）共用同一份计算，
+// 保证自适应节流与未回复上限在两条运行线上行为一致。
+// runs: [{createdAt|created_at, source}]，events: [{created_at}]，均可乱序。
+export function interactionSignal(runs = [], events = []) {
+  const toMs = value => { const t = new Date(value ?? '').getTime(); return Number.isFinite(t) ? t : 0 }
+  let lastInteraction = 0
+  for (const run of Array.isArray(runs) ? runs : []) {
+    if (run?.source === 'proactive' || run?.source === 'memory') continue
+    lastInteraction = Math.max(lastInteraction, toMs(run.createdAt ?? run.created_at))
+  }
+  const eventTimes = (Array.isArray(events) ? events : [])
+    .map(event => toMs(event?.created_at)).filter(Boolean).sort((a, b) => b - a)
+  let unanswered = 0
+  for (const time of eventTimes) {
+    // 从未互动时 lastInteraction=0，所有事件都算"未回应"——对着空气说话最该停下。
+    if (time > lastInteraction) unanswered++
+    else break
+  }
+  return { lastInteractionAt: lastInteraction ? new Date(lastInteraction).toISOString() : null, unanswered }
+}
+
+// 唤醒事件 reason 的唯一出处：服务端与本地共用，避免文案分叉。
+export function proactiveWakeReason({ manual = false, greeting = null, unanswered = 0 } = {}) {
+  const base = '定时心跳：检查是否有真实进展、值得分享的发现或待办事项'
+  if (manual) return '用户手动测试唤醒'
+  if (greeting === 'morning') return '早安问候：新的一天刚开始，可以自然地打个招呼或关心一句'
+  if (greeting === 'night') return '晚安问候：一天将尽，可以道个晚安或聊聊今天'
+  if (unanswered > 0) return base + '（注意：已连续 ' + unanswered + ' 次主动消息未获回应，这次语气放轻、更简短，若没有真正值得说的内容可以简短自然些）'
+  return base
+}
+
 export function decideProactiveWake({ config, now = new Date(), timeZone, manual = false, events = [], usage = { tokens: 0, unknown: 0 }, isBusy = () => false, lastInteractionAt = null, unanswered = 0 }) {
   if (!config.enabled) return { queued: false, reason: 'disabled' }
   if (!config.allow_chat) return { queued: false, reason: 'chat_not_allowed' }

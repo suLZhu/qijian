@@ -25,7 +25,7 @@ import { createMcpConnectionPool } from './server/mcpConnectionPool.mjs'
 // 纯 ESM、无框架依赖；apiBase.mjs 在 local 模式下把 apiFetch 路由到这里。
 import { mcpMigrationKey } from './mcpMigration.mjs'
 import { injectTimeContext, buildTimeContext } from './timeContext.mjs'
-import { decideProactiveWake, isQuietHour } from './proactiveRules.mjs'
+import { decideProactiveWake, isQuietHour, interactionSignal, proactiveWakeReason } from './proactiveRules.mjs'
 import { proactivePrompt, isProactiveSilence } from './proactivePrompt.mjs'
 import { readKeyCandidates, isRetryableKeyStatus } from './vendors.mjs'
 import { taskResultEnvelope } from './taskResult.mjs'
@@ -539,16 +539,20 @@ function startLocalProactive(person, conversationId, manual = false) {
   const state = readJSON(K.state, {}) || {}
   const timeZone = state.timeZone
   const now = new Date()
-  const events = readJSON(K.proactiveEvents, []).filter(item => item?.person === person)
+  const allEvents = readJSON(K.proactiveEvents, []).filter(item => item?.person === person)
   const usage = localProactiveUsage(person, now, timeZone)
   if (isLocalAgentBusy(person)) return { queued:false, reason:'assistant_busy' }
-  const decision = decideProactiveWake({ config, now, timeZone, manual, events, usage, isBusy:() => isLocalAgentBusy(person) })
+  // 互动信号与云端 wake() 共用 interactionSignal：自适应节流 + 未回复上限在
+  // 本地/云端两条运行线上行为一致（本地 runs 存在 ai-home.local.agentRuns）。
+  const runs = (readJSON('ai-home.local.agentRuns', []) || []).filter(run => run?.assistantId === person)
+  const { lastInteractionAt, unanswered } = interactionSignal(runs, allEvents)
+  const decision = decideProactiveWake({ config, now, timeZone, manual, events: allEvents, usage, isBusy:() => isLocalAgentBusy(person), lastInteractionAt, unanswered })
   if (!decision.queued) return decision
   const selected = String(conversationId || readJSON('ai-home.activeConversationIds', {})[person] || '')
   if (!selected || !state.conversations?.[person]?.some(item => item?.id === selected)) return { queued:false, reason:'没有可用聊天会话' }
   const run = startLocalAgentRun({ person, conversationId:selected, source:'proactive', internal:true, prompt:proactivePrompt(person, config.plan_note) + '\n本次只可使用自主计划便签工具，不可调用其他工具；不确定时可以选择沉默。' })
   const all = readJSON(K.proactiveEvents, [])
-  const row = { id:uuid(), person, reason:manual?'用户手动测试唤醒':'自主心跳', mood:'curious', status:'pending', run_id:run.id, conversation_id:selected, created_at:nowISO(), updated_at:nowISO() }
+  const row = { id:uuid(), person, reason:proactiveWakeReason({ manual, greeting:decision.greeting || null, unanswered }), mood:'curious', status:'pending', run_id:run.id, conversation_id:selected, created_at:nowISO(), updated_at:nowISO() }
   try { writeJSON(K.proactiveEvents, [row, ...all]) } catch (error) { cancelLocalAgentRun(run.id); throw error }
   return { queued:true, id:row.id, runId:run.id }
 }

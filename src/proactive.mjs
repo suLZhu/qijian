@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { buildTimeContext } from "./timeContext.mjs"
-import { decideProactiveWake } from "./proactiveRules.mjs"
+import { decideProactiveWake, interactionSignal, proactiveWakeReason } from "./proactiveRules.mjs"
 export { isQuietHour } from "./proactiveRules.mjs"
 // Server-side wake decisions are deterministic; the model never silently invents a message.
 // Background model execution and delivery are wired by the server.
@@ -83,27 +83,14 @@ export function wake(db,person,{manual=false,now=new Date(),busy:busyCallback=()
  const timeZone=proactiveTimeZone(db)
  // Include old pending events and the latest event even when the interval exceeds 48 hours.
  const recent=db.prepare("SELECT created_at,status FROM proactive_events WHERE person=? AND (created_at>=? OR status='pending' OR id=(SELECT id FROM proactive_events WHERE person=? ORDER BY created_at DESC LIMIT 1))").all(person,new Date(now.getTime()-48*3600000).toISOString(),person)
- // 最近一次用户真实互动（聊天类 agent run；排除她自己的 proactive/memory 后台运行），
- // 以及在其之后连续未获回应的主动消息条数——供自适应节流与未回复上限使用。
- const lastInteractionAt=db.prepare("SELECT MAX(created_at) AS at FROM agent_runs WHERE assistant_id=? AND source NOT IN ('proactive','memory')").get(person)?.at||null
- let unanswered=0
- if(lastInteractionAt) {
-  const lastUserDate=new Date(lastInteractionAt).getTime()||0
-  const trail=db.prepare("SELECT created_at FROM proactive_events WHERE person=? ORDER BY created_at DESC LIMIT 20").all(person)
-  for(const row of trail) {
-   if((new Date(row.created_at).getTime()||0)>lastUserDate)unanswered++
-   else break
-  }
- }
+ // 互动信号与本地模式共用 interactionSignal（proactiveRules.mjs）：最近一次用户
+ // 真实互动（排除她自己的 proactive/memory 后台运行）+ 其后连续未回应条数。
+ const runs=db.prepare("SELECT created_at,source FROM agent_runs WHERE assistant_id=? AND created_at>=? ORDER BY created_at DESC LIMIT 500").all(person,new Date(now.getTime()-30*24*3600000).toISOString())
+ const {lastInteractionAt,unanswered}=interactionSignal(runs,recent)
  const decision=decideProactiveWake({config,now,timeZone,manual,events:recent,usage:proactiveTokenUsage(db,person,now),isBusy:()=>Boolean(db.prepare("SELECT 1 FROM agent_runs WHERE assistant_id=? AND status='running' LIMIT 1").get(person))||busyCallback(person),lastInteractionAt,unanswered})
  if(!decision.queued)return decision
  const mood='curious'
- const baseReason='定时心跳：检查是否有真实进展、值得分享的发现或待办事项'
- const reason=manual?'用户手动测试唤醒'
-  :decision.greeting==='morning'?'早安问候：新的一天刚开始，可以自然地打个招呼或关心一句'
-  :decision.greeting==='night'?'晚安问候：一天将尽，可以道个晚安或聊聊今天'
-  :unanswered>0?baseReason+'（注意：已连续 '+unanswered+' 次主动消息未获回应，这次语气放轻、更简短，若没有真正值得说的内容可以简短自然些）'
-  :baseReason
+ const reason=proactiveWakeReason({manual,greeting:decision.greeting||null,unanswered})
  const id=randomUUID()
  db.prepare('INSERT INTO proactive_events(id,person,reason,mood,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)').run(id,person,reason,mood,'pending',now.toISOString(),now.toISOString())
  return {queued:true,id,reason,mood,greeting:decision.greeting||null}

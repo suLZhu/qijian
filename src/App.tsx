@@ -1753,19 +1753,23 @@ export default function App() {
         6000,2000
       ).join('\n\n')
       if(Array.isArray(currentContent)){if(userTop)currentContent=[{type:'text',text:'【世界书】\n'+userTop+'\n\n'},...currentContent];if(userTail)currentContent=[...currentContent,{type:'text',text:'\n\n【世界书】\n'+userTail}]}else currentContent=[userTop&&'【世界书】\n'+userTop,currentContent,userTail&&'【世界书】\n'+userTail].filter(Boolean).join('\n\n')
+      // 时间感注入一条线：按天日期锚与「上次对话时间/聊天间隔」共用 timeEnabled
+      // 开关——用户关闭时间上下文时，历史同样不插锚，尊重同一个选择。
+      const chatPrefs = loadChatDisplay()
+      const injection = options.agent ? {...chatPrefs,timeZone} : loadChatInjection(target,timeZone)
       // 历史消息只发 {role, content}，模型不知道每条旧话是哪天说的，
       // 会把三天前的话当成"刚才"。按天在日期变化处插入轻量 system 锚
       // （每锚 ~20 token；全部历史都在今天则零锚），让「过去」也有时间基准。
       const historyWithWorld:any[]=[
-        ...insertHistoryDayAnchors(visibleHistory.map((m:any,i:number)=>({at:m.at,message:previous[i]})),timeZone),
+        ...(injection.timeEnabled === false
+          ? [...previous]
+          : insertHistoryDayAnchors(visibleHistory.map((m:any,i:number)=>({at:m.at,message:previous[i]})),timeZone)),
       ]
       const assistantWorld=takeWithinBudget(
         matched.filter(e=>e.target==='assistant').map(e=>'【世界书：'+clipContextText(e.title,120)+'】\n'+clipContextText(e.content,1800)),
         6000,2000
       )
       for(const content of assistantWorld){historyWithWorld.push({role:'assistant',content})}
-      const chatPrefs = loadChatDisplay()
-      const injection = options.agent ? {...chatPrefs,timeZone} : loadChatInjection(target,timeZone)
       let weather = ''
       if (injection.weatherCity) {
         const signal = AbortSignal.any([abortController.signal, AbortSignal.timeout(1100)])
