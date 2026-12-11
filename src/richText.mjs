@@ -61,6 +61,12 @@ export function markdownToHtml(text) {
   if (!source.trim()) return ''
   const renderer=new marked.Renderer()
   renderer.code=({text,lang})=>'<pre><code>'+highlightedCode(text,lang)+'\n</code></pre>\n'
+  renderer.image=({href,title,text:alt})=>{
+    const sourceUrl=String(href??'')
+    const resolved=resolveChatStickerUrl(sourceUrl,alt)||sourceUrl
+    const attr=value=>String(value??'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    return '<img src="'+attr(resolved)+'" alt="'+attr(alt)+'"'+(title?' title="'+attr(title)+'"':'')+'>'
+  }
   const html = marked.parse(source, { async: false, gfm: true, breaks: true, renderer })
   return typeof html === 'string' ? html : ''
 }
