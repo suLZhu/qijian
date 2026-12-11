@@ -986,7 +986,7 @@ export default function App() {
       }
       return
     }
-    const response = await apiFetch('/api/state', { credentials: 'include' })
+    const response = await apiFetch(isLocalMode() && largeChatEnabled() ? '/api/state?settingsOnly=1' : '/api/state', { credentials: 'include' })
     if (gen !== cloudLoadGen.current) return
     if (!response.ok) {
       // status 挂在错误上：调用方用 classifyCloudLoadError 区分「凭证失效」
@@ -1410,11 +1410,14 @@ export default function App() {
       running=true
       try {await localOrganizeTick.current()} finally {running=false}
     }
-    const first=window.setTimeout(run,20000)
+    // 首轮整理等主线程空闲再跑（最迟 20 秒），不与启动加载抢主线程。
+    const idle=typeof window.requestIdleCallback==='function'
+      ? window.requestIdleCallback(()=>void run(),{timeout:20000})
+      : window.setTimeout(run,3000)
     const timer=window.setInterval(run,30000)
     window.addEventListener('online',run)
     document.addEventListener('visibilitychange',run)
-    return ()=>{active=false;window.clearTimeout(first);window.clearInterval(timer);window.removeEventListener('online',run);document.removeEventListener('visibilitychange',run)}
+    return ()=>{active=false;if(typeof window.cancelIdleCallback==='function')window.cancelIdleCallback(idle);window.clearTimeout(idle);window.clearInterval(timer);window.removeEventListener('online',run);document.removeEventListener('visibilitychange',run)}
   },[])
   useEffect(()=>{
     localOrganizeTick.current=async()=>{

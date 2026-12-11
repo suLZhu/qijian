@@ -625,11 +625,12 @@ export async function localHandle(path, init) {
     // ── 状态快照 ──
     if (p === '/api/state' && method === 'GET') {
       await warmupLargeChats()
-      // 大聊天模式下会话已由 largeChatStore 直接装进 App 内存，这里再把
-      // 整包历史塞进响应只会多一次全量 stringify+parse 往返（启动卡死
-      // 的主因之一）。只回设置部分；applySnapshot 无 conversations 时
-      // 保留现有会话，不覆盖。缓存缺失（读取失败）时仍走完整快照兜底。
-      if (largeChatEnabled() && currentLargeChats()) {
+      // 大聊天模式下会话已由 largeChatStore 直接装进 App 内存，启动路径
+      // 带 settingsOnly=1 时只回设置部分，避免整包历史再走一次全量
+      // stringify+parse 往返（启动卡死的主因之一）；applySnapshot 无
+      // conversations 时保留现有会话。不带参数时保持与云端同构的完整
+      // 快照契约（备份/恢复等调用方依赖它）。缓存缺失时走完整快照兜底。
+      if (q.get('settingsOnly')==='1' && largeChatEnabled() && currentLargeChats()) {
         const settings = stripChatSnapshot(readJSON(K.state, null))
         return json(200, { state: settings && typeof settings === 'object' ? settings : {}, chatStorage: 'indexed', updatedAt: (store() && store().getItem(K.stateUpdatedAt)) || null })
       }
