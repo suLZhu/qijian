@@ -2056,7 +2056,7 @@ export default function App() {
             // 索引展开：mcp_tool_show 返回完整 schema，mcp_tool_call 转发执行真正的 MCP 工具。
             const deferredKind=call.function.name==='mcp_tool_show'?'show':call.function.name==='mcp_tool_call'?'call':''
             const deferredTool=deferredKind&&argsParsed&&args&&typeof args==='object'&&typeof args.tool==='string'?args.tool:''
-            if(deferredKind)route=toolRoutes.get(deferredTool)||null
+            if(deferredKind)route=toolRoutes.get(deferredTool)
             callKey=reportToolCallStart({
               runId:toolRunId,conversationId:toolConversationId,messageId:assistantMessageId,
               person:target,source:logSource,

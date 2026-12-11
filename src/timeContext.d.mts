@@ -25,3 +25,9 @@ export function injectTimeContext(
   now?: Date | string | number,
   timeZone?: unknown,
 ): Array<{ role: string; content: string }>
+
+export function insertHistoryDayAnchors(
+  entries: Array<{ at?: string | Date | number; message: unknown }>,
+  timeZone?: unknown,
+  now?: Date,
+): Array<{ role: string; content: string } | unknown>
