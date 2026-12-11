@@ -197,25 +197,40 @@ function makeAttUrl(rec) {
   } catch { return '' }
 }
 
-// 启动预热：把 IDB 里的附件字节全部换成本会话有效的 objectURL，
-// 这样消息里的 /api/attachments/<id> 引用在首帧渲染即可显示。
-export async function warmupLocalAttachments() {
-  try {
-    const all = await attTx('readonly', store_ => store_.getAll())
-    for (const rec of Array.isArray(all) ? all : []) {
-      if (rec && rec.id && !attUrls.has(rec.id)) {
-        const url = makeAttUrl(rec)
-        if (url) attUrls.set(rec.id, url)
+// 附件懒加载：以前启动时 getAll() 把全部附件字节读进内存再逐个建
+// objectURL，附件越多启动越重、内存越涨。现在只在某个附件真的被渲染时
+// 按 id 单条读取，注册后广播事件让界面换上 blob: URL。
+const attLoading = new Map()
+export function ensureLocalAttachment(id) {
+  if (!id || attUrls.has(id)) return Promise.resolve(attUrls.get(id) || '')
+  if (typeof indexedDB === 'undefined') return Promise.resolve('')
+  let task = attLoading.get(id)
+  if (!task) {
+    task = attTx('readonly', store_ => store_.get(id)).then(rec => {
+      const url = rec ? makeAttUrl(rec) : ''
+      if (url) {
+        attUrls.set(id, url)
+        try { globalThis.dispatchEvent?.(new Event('aihome:attachments-warm')) } catch { /* 非浏览器环境忽略 */ }
       }
-    }
-  } catch { /* 无 IDB / 数据损坏：图片按既有逻辑显示失效占位 */ }
+      return url
+    }).catch(() => '').finally(() => attLoading.delete(id))
+    attLoading.set(id, task)
+  }
+  return task
 }
+// 兼容旧调用点：不再预热全部附件，首帧不被附件库拖住。
+export async function warmupLocalAttachments() { return undefined }
 
-// assetUrl() 在本地模式下用它把稳定引用换成 blob: URL；未命中原样返回。
+// assetUrl() 在本地模式下用它把稳定引用换成 blob: URL；未命中先触发
+// 单条懒加载并原样返回，加载完成后界面靠 aihome:attachments-warm 重渲染。
 export function localAttachmentUrl(preview) {
   const m = /^\/api\/attachments\/([^/?#]+)$/.exec(String(preview == null ? '' : preview))
   if (!m) return preview
-  return attUrls.get(decodeURIComponent(m[1])) || preview
+  const id = decodeURIComponent(m[1])
+  const hit = attUrls.get(id)
+  if (hit) return hit
+  void ensureLocalAttachment(id)
+  return preview
 }
 
 // ── 本地记忆检索（镜像 server 端 searchMemoryIndex 的分词与打分语义）──────
@@ -610,6 +625,14 @@ export async function localHandle(path, init) {
     // ── 状态快照 ──
     if (p === '/api/state' && method === 'GET') {
       await warmupLargeChats()
+      // 大聊天模式下会话已由 largeChatStore 直接装进 App 内存，这里再把
+      // 整包历史塞进响应只会多一次全量 stringify+parse 往返（启动卡死
+      // 的主因之一）。只回设置部分；applySnapshot 无 conversations 时
+      // 保留现有会话，不覆盖。缓存缺失（读取失败）时仍走完整快照兜底。
+      if (largeChatEnabled() && currentLargeChats()) {
+        const settings = stripChatSnapshot(readJSON(K.state, null))
+        return json(200, { state: settings && typeof settings === 'object' ? settings : {}, chatStorage: 'indexed', updatedAt: (store() && store().getItem(K.stateUpdatedAt)) || null })
+      }
       return json(200, { state: durableSnapshot(readJSON(K.state, null)), updatedAt: (store() && store().getItem(K.stateUpdatedAt)) || null })
     }
     if (p === '/api/state' && method === 'PUT') {

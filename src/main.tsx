@@ -1,4 +1,5 @@
 import {largeChatEnabled,warmupLargeChats} from './largeChatStore.mjs'
+import {bootLog} from './bootLog.mjs'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
@@ -28,6 +29,7 @@ if (isLocalMode()) {
 }
 
 function renderApp() {
+  bootLog('render-app')
   createRoot(document.getElementById('root')!).render(
     <StrictMode><StartupErrorBoundary><App /></StartupErrorBoundary></StrictMode>,
   )
@@ -41,6 +43,7 @@ if (recovering||largeChatEnabled()) void warmupLargeChats().then(async()=>{
   if (root) root.textContent='本机数据暂时无法打开，未覆盖原记录。请保留备份并重新打开栖间。'+(error?.message || '')
 })
 else renderApp()
+bootLog('main-eval-done',`large=${largeChatEnabled()} recovering=${recovering}`)
 // Rehydrate attachment preview object URLs asynchronously. A delayed/failed
 // attachment database must never block navigation or the Android back button.
 void warmupLocalAttachments().then(() => {

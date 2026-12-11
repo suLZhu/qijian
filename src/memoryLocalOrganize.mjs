@@ -69,10 +69,18 @@ function messageText(m) {
 // 只统计「上次整理之后」的新对话：没有 lastRunAt 时从最近 60 条算起。
 const isOrganizeMessage = m => m && !isPrivateMemory(m) && !m.nonFactual && !m.taskRunId && (m.role==='user'||m.role==='assistant') &&
   !String(m.id||'').startsWith('pending-') && messageText(m)
-export function collectLocalMemoryMaterial(conversations) {
+export function collectLocalMemoryMaterial(conversations, since=null) {
+  // since=上次整理时间：自动整理只需要增量素材。以前每次启动都把全部
+  // 历史逐条复制一遍再过滤，历史越大启动越重；现在先按时间过滤再复制。
+  const sinceAt = since ? Date.parse(since) || 0 : 0
   const result=[]
   for(const conversation of (conversations||[]).filter(row=>row?.id&&!row.archived).slice(0,40)){
-    for(const message of (conversation.messages||[]).filter(isOrganizeMessage)){
+    for(const message of (conversation.messages||[])){
+      if(!isOrganizeMessage(message))continue
+      if(sinceAt){
+        const at=Date.parse(message.at||message.createdAt)||0
+        if(!at||at<=sinceAt)continue
+      }
       result.push({...message,organizeSession:conversation.id})
     }
   }

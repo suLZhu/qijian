@@ -15,3 +15,4 @@ export function saveLargeChats(conversations:Record<string,any[]>,activeConversa
 
 export function reserveChatMarker():void
 export function applyLargeChatRestore(storage:Storage,values:Record<string,string>,allowMigration?:boolean):Promise<{values:Record<string,string>;rollback?:()=>Promise<void>}>
+export function stripInlineAttachmentPreviews(conversations:any):number

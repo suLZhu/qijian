@@ -1,6 +1,7 @@
 import { createLatentWindowRecall } from './latentWindowRecall.mjs'
 import {NATURAL_WORKFLOW_REQUEST,workflowStepForReply,workflowChatHistory,workflowReplyText} from './workflowChatReply.mjs'
-import {currentLargeChats, largeChatEnabled, largeChatPending, isChatQuota, saveLargeChats, readChatStorage, reserveChatMarker} from './largeChatStore.mjs'
+import {currentLargeChats, largeChatEnabled, largeChatPending, isChatQuota, saveLargeChats, readChatStorage, reserveChatMarker, stripChatSnapshot} from './largeChatStore.mjs'
+import {bootLog} from './bootLog.mjs'
 import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,parsePulseDecision,type PulseAction,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
 import {dispatchPulseCall} from './pulseCallDispatch.mjs'
 import {requestIncomingAssistantCall} from './phoneCallEvents'
@@ -259,6 +260,7 @@ function read<T>(key: string, fallback: T): T {
   try { return JSON.parse((key==='ai-home.conversations'||key==='ai-home.activeConversationIds'||key==='ai-home.messages'?readChatStorage(key):localStorage.getItem(key)) || '') as T } catch { return fallback }
 }
 function initialConversations():Record<Person,Conversation[]> {
+  bootLog('initial-conversations')
   const large=currentLargeChats()
   if(large)return large.conversations as Record<Person,Conversation[]>
   return restoreConversationLists({
@@ -358,6 +360,7 @@ function useKeyboardViewport(){
 
 export default function App() {
   useKeyboardViewport()
+  useEffect(()=>{bootLog('app-mounted')},[])
   const [modelSettingsSection,setModelSettingsSection]=useState("vendor")
   const [openSubscriptionSignal,setOpenSubscriptionSignal]=useState(0)
   useEffect(()=>{
@@ -441,7 +444,9 @@ export default function App() {
   const [openSettingsSignal, setOpenSettingsSignal] = useState(0)
   const [drafts, setDrafts] = useState<Record<string,string>>(() => read<Record<string,string>>('ai-home.chatDrafts', {}))
   const [conversations,setConversations] = useState<Record<Person,Conversation[]>>(initialConversations)
-  const [localConversationMirrorOwners] = useState(()=>Object.entries(read<Record<string,unknown>|null>('ai-home.conversations',null)||{})
+  // 大聊天模式下镜像逻辑根本不走（见 loadCloudState 的门控），不要为了
+  // 拿 owner 列表把整包会话 stringify+parse 一遍——那是启动峰值之一。
+  const [localConversationMirrorOwners] = useState(()=>largeChatEnabled()?[]:Object.entries(read<Record<string,unknown>|null>('ai-home.conversations',null)||{})
     .filter(([,list])=>Array.isArray(list)).map(([owner])=>owner))
   const [activeConversationIds,setActiveConversationIds] = useState(() => pickActiveConversationIds(conversations, read('ai-home.activeConversationIds', {})))
   const [messages, setMessages] = useState(() => pickActiveMessagesFromSnapshot(conversations, activeConversationIds) as Record<Person, ChatMessage[]>)
@@ -923,6 +928,7 @@ export default function App() {
   const latestSnapshot = useRef<any>(null)
   useEffect(() => { latestSnapshot.current = getSnapshot() }, [getSnapshot])
   const applySnapshot = useCallback((data: any) => {
+    bootLog('apply-snapshot',`conversations=${data?.conversations?'yes':'no'}`)
     const convs = (data.conversations || data.messages) ? restoreConversationLists(data, conversationsRef.current) as Record<Person,Conversation[]> : null
     if (convs) backupBeforeCloudApply(localStorage, conversationsRef.current, activeConversationIdsRef.current, convs)
     if (data.themePrefs && typeof data.themePrefs==='object' && ['lavender','paper','forest','night'].includes(data.themePrefs.theme)) setThemePrefs({...DEFAULT_THEME,...data.themePrefs})
@@ -957,6 +963,7 @@ export default function App() {
     if (data.chatPool && typeof data.chatPool === 'object') setChatPool(normalizePool(data.chatPool))
   }, [])
   const loadCloudState = useCallback(async () => {
+    bootLog('load-state-start')
     setApiKeysReady(false)
     if (!latestSnapshot.current) throw new Error('本机状态尚未准备好，请稍后重试')
     // 切换数据模式时旧请求的迟到响应必须丢弃：本次加载拿到一个代次，await 后
@@ -1144,7 +1151,9 @@ export default function App() {
     const delay = now - firstDirtyAtRef.current >= CLOUD_FLUSH_MAX_MS ? 0 : 700
     const save = async () => {
       firstDirtyAtRef.current = 0
-      const snapshot = getSnapshot()
+      // 本地大聊天模式：会话由 largeChatStore 单独落盘，周期快照只发设置，
+      // 避免每次保存把整包历史 JSON.stringify 一遍。云端模式保持完整快照。
+      const snapshot = isLocalMode() && largeChatEnabled() ? stripChatSnapshot(getSnapshot()) : getSnapshot()
       if (cloudSaveInFlight.current) {
         queuedCloudSnapshot.current = snapshot
         return
@@ -1168,7 +1177,7 @@ export default function App() {
         // 丢消息却显示已消费；确认后即使崩溃，重开也能从云端快照恢复。
         if (pendingTaskAcks.current.size && lastSaved) {
           for (const [inboxId, info] of [...pendingTaskAcks.current]) {
-            const convs = lastSaved.conversations?.[info.person]
+            const convs = lastSaved.conversations?.[info.person] ?? conversationsRef.current[info.person]
             const persisted = Array.isArray(convs) && convs.some((c: any) => c && c.id === info.conversationId && Array.isArray(c.messages) && c.messages.some((x: any) => x && x.taskRunId === info.runId))
             if (!persisted) continue
             pendingTaskAcks.current.delete(inboxId)
@@ -1379,8 +1388,9 @@ export default function App() {
     document.addEventListener('visibilitychange',run)
     const onRulesChanged=(event:Event)=>void maintainLocalMemoryIfDue((event as CustomEvent<string>).detail,true)
     window.addEventListener(LOCAL_MEMORY_RULES_CHANGED,onRulesChanged)
-    run()
-    return ()=>{window.clearInterval(timer);window.removeEventListener('online',run);document.removeEventListener('visibilitychange',run);window.removeEventListener(LOCAL_MEMORY_RULES_CHANGED,onRulesChanged)}
+    // 首轮维护/做梦延后到主页稳定之后，不与启动加载抢主线程。
+    const first=window.setTimeout(run,15000)
+    return ()=>{window.clearTimeout(first);window.clearInterval(timer);window.removeEventListener('online',run);document.removeEventListener('visibilitychange',run);window.removeEventListener(LOCAL_MEMORY_RULES_CHANGED,onRulesChanged)}
   },[maintainLocalMemoryIfDue])
   useEffect(()=>{
     dreamTick.current=async()=>{
@@ -1400,7 +1410,7 @@ export default function App() {
       running=true
       try {await localOrganizeTick.current()} finally {running=false}
     }
-    const first=window.setTimeout(run,1000)
+    const first=window.setTimeout(run,20000)
     const timer=window.setInterval(run,30000)
     window.addEventListener('online',run)
     document.addEventListener('visibilitychange',run)
@@ -1415,7 +1425,7 @@ export default function App() {
         if(now-(localOrganizeAt.current.get(id)||0)<300000)continue
         const cfg=readLocalAuto(id)
         if(!cfg.enabled)continue
-        const material=collectLocalMemoryMaterial(conversationsRef.current[id]||[])
+        const material=collectLocalMemoryMaterial(conversationsRef.current[id]||[],cfg.lastRunAt)
         const trigger=localTrigger(cfg,pendingStats(material,cfg.lastRunAt))
         if(trigger!=='messages'&&trigger!=='chars'&&trigger!=='days')continue
         localOrganizeAt.current.set(id,now)

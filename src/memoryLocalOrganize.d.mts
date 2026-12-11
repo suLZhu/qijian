@@ -22,7 +22,7 @@ export const DEFAULT_LOCAL_AUTO: LocalAuto
 export function normalizeLocalAuto(raw: unknown): LocalAuto
 export function readLocalAuto(person?: string): LocalAuto
 export function writeLocalAuto(patch: Partial<LocalAuto>, person?: string): LocalAuto
-export function collectLocalMemoryMaterial(conversations:unknown[]):unknown[]
+export function collectLocalMemoryMaterial(conversations:unknown[],since?:string|null):unknown[]
 export function pendingStats(messages: unknown[], lastRunAt: string | null): LocalAutoStats
 export function localTrigger(cfg: LocalAuto, stats: LocalAutoStats): LocalTrigger
 export function parseProposals(text: string): LocalProposal[]

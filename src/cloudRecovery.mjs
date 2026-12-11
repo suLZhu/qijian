@@ -68,7 +68,17 @@ export function shouldBackupBeforeApply(localConvs, cloudConvs) {
       for (const message of conversation.messages) {
         if (!message?.id) return true
         const remote = cloudById.get(message.id)
-        if (!remote || JSON.stringify(message) !== JSON.stringify(remote)) return true
+        if (!remote) return true
+        // 廉价字段比较代替逐条 JSON.stringify：启动时对全部历史逐条
+        // 序列化两遍是主线程卡死/内存峰值的主因之一。内容或附件引用
+        // 任一不同仍判定为「本地持有云端没有的」，宁可多备份。
+        if (message.role !== remote.role || message.content !== remote.content) return true
+        const localAtt = Array.isArray(message.attachments) ? message.attachments : []
+        const remoteAtt = Array.isArray(remote.attachments) ? remote.attachments : []
+        if (localAtt.length !== remoteAtt.length) return true
+        for (let i = 0; i < localAtt.length; i++) {
+          if ((localAtt[i]?.assetId || '') !== (remoteAtt[i]?.assetId || '')) return true
+        }
       }
     }
   }

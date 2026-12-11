@@ -151,10 +151,12 @@ type AppLayoutProps = {
   onSend?: (text:string,attachments:Attachment[],onUserAccepted?:()=>void,preserveDraft?:boolean)=>void|Promise<unknown>
 }
 function stored<T>(key:string, fallback:T):T { try { return JSON.parse(localStorage.getItem(key) || '') as T } catch { return fallback } }
-function readAssistantState() {
+function readAssistantState(includeConversations=true) {
   migrateLocalStorage()
   const assistants = stored<AssistantView[]>('ai-home.assistants', LEGACY_ASSISTANTS.map(a => ({...a})))
-  const conversations = stored<Record<string,ConversationView[]>>('ai-home.conversations', {})
+  // App 已通过 props 传入会话时不要再把整包历史从 localStorage 解析一份
+  // 常驻内存（启动峰值之一）；只有独立预览（无 props）才读本地副本。
+  const conversations = includeConversations ? stored<Record<string,ConversationView[]>>('ai-home.conversations', {}) : {}
   const activeIds = stored<Record<string,string>>('ai-home.activeConversationIds', {})
   return { assistants: assistants.length ? assistants : LEGACY_ASSISTANTS.map(a=>({...a})), conversations, activeIds }
 }
@@ -220,8 +222,16 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       setShadeOpen(false)
     }
   },[view,props.openChatSignal,props.openSettingsSignal,props.openSubscriptionSignal])
-  const [storedData] = useState(readAssistantState)
+  const [storedData] = useState(()=>readAssistantState(!props.conversations))
   const data = { assistants: props.assistants || storedData.assistants, conversations: props.conversations || storedData.conversations, activeIds: props.activeIds || storedData.activeIds }
+  // 附件懒加载完成时重渲染，把 /api/attachments/<id> 换成 blob: URL。
+  const [,setAttachmentTick]=useState(0)
+  useEffect(()=>{
+    let queued=false
+    const onWarm=()=>{if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;setAttachmentTick(t=>t+1)})}
+    window.addEventListener('aihome:attachments-warm',onWarm)
+    return ()=>window.removeEventListener('aihome:attachments-warm',onWarm)
+  },[])
   const people = data.assistants.map(a=>a.id)
   const [mainWindow,setMainWindow]=useState(()=>stored<string>(MAIN_WINDOW_KEY,''))
   const mainOwner=people.includes(mainWindow)?mainWindow:people[0]||''
@@ -230,7 +240,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setMainWindow(owner)
     try{localStorage.setItem(MAIN_WINDOW_KEY,JSON.stringify(owner))}catch{/* current session stays pinned */}
   }
-  const [localPerson, setLocalPerson] = useState<Person>(()=>readAssistantState().assistants[0]?.id || LEGACY_ASSISTANTS[0].id)
+  const [localPerson, setLocalPerson] = useState<Person>(()=>(props.assistants||storedData.assistants)[0]?.id || LEGACY_ASSISTANTS[0].id)
   const person = props.person || localPerson
   const libraryStickerSources=useStickerDisplaySources()
   const stickerSources=useMemo(()=>new Set([...libraryStickerSources,...(props.worldbookStickerSources?.get(person)||[])]),
@@ -491,7 +501,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     }catch(error){setAttachmentError({scope,message:error instanceof Error?error.message:'附件读取失败'})}
     finally{setReadingFiles(false);if(imagePicker.current)imagePicker.current.value='';if(filePicker.current)filePicker.current.value='';if(cameraPicker.current)cameraPicker.current.value=''}
   }
-  const actualMessages = props.messages || activeConversation?.messages || stored<Record<string,MessageView[]>>('ai-home.messages', {})[activeConversation?.id || ''] || []
+  const actualMessages = props.messages || activeConversation?.messages || []
   const regeneratableMessageId=useMemo(()=>latestRegeneratableMessageId(actualMessages),[actualMessages])
   const readLetterKey=activeConversation?.id?windowSessionKey(person,activeConversation.id):''
   const openLetterStamp=view==='chat'?incomingStamp(actualMessages):''
@@ -863,7 +873,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           {hasVoice&&<div className="qj-bubble-voices">{voiceBars}</div>}
         </div>:null:hasVoice?<div className={'qj-ai-bubble qj-user-voice-bubble'+(voiceOnly?' qj-voice-only':'')}>
           {m.content&&<p className="qj-user-voice-text">{m.content}</p>}<div className="qj-bubble-voices">{voiceBars}</div>
-        </div>:m.content?<p>{m.content}</p>:null}{files.map((a,j)=><div key={j} className="qj-message-attachment">{a.type==='application/x-qijian-widget'?<ChatWidget person={person} id={a.widgetId||a.assetId||''} onEvent={props.onPhoneWidgetEvent} expanded={sharedWidget?.person===person&&sharedWidget.id===(a.widgetId||a.assetId)}/>:photos.includes(j)?<img src={assetUrl(a.preview||a.dataUrl||'/api/attachments/'+encodeURIComponent(a.assetId||''))} alt={a.name}
+        </div>:m.content?<p>{m.content}</p>:null}{files.map((a,j)=><div key={j} className="qj-message-attachment">{a.type==='application/x-qijian-widget'?<ChatWidget person={person} id={a.widgetId||a.assetId||''} onEvent={props.onPhoneWidgetEvent} expanded={sharedWidget?.person===person&&sharedWidget.id===(a.widgetId||a.assetId)}/>:photos.includes(j)?<img loading="lazy" decoding="async" src={assetUrl(a.preview||a.dataUrl||'/api/attachments/'+encodeURIComponent(a.assetId||''))} alt={a.name}
           className={(a.sticker??a.name==='图片表情')?'qj-chat-sticker':undefined} data-chat-photo={j} draggable={false} tabIndex={!selecting?0:undefined}
           role={canPreviewPhoto(a)?'button':undefined} aria-haspopup={canPreviewPhoto(a)?'dialog':undefined}
           data-chat-photo-open={canPreviewPhoto(a)?'':undefined}
