@@ -4,12 +4,16 @@ for(const path of ['public/msg-icons','public/icons.svg','public/ui-icons-sprite
 for(const path of readdirSync('src',{recursive:true}).filter(p=>/\.(tsx?|css)$/.test(p))){
  const source=readFileSync('src/'+path,'utf8')
  assert(!/msg-icons\/|ui-icons-sprite\.svg|\/icons\.svg/.test(source),'Legacy icon renderer: '+path)
- // The mood trend is a data plot, not a glyph. Scope the exception to its one SVG inside the chart figure.
+ // The mood trend is a data plot, the waiting trace is an animation, and the stamp/dream marks are illustrations, not glyphs. Scope each exception to its one SVG.
  const iconSource=path==='PhoneMoodDashboard.tsx'
   ? source.replace(/(<figure className="phone-mood-chart">\s*)<svg(?= viewBox="0 0 320 70" aria-hidden="true">)/,'$1<chart-svg')
   : path==='WindowStampArt.tsx'
     ? source.replace(/<svg(?= className="qj-window-stamp-print" viewBox="0 0 48 46" aria-hidden="true")/,'<illustration-svg')
-    : source
+    : path==='ChatWaitingIndicator.tsx'
+      ? source.replace(/<svg(?= className="qj-wait-indicator-trace" viewBox="0 0 62 18" aria-hidden="true")/,'<trace-svg')
+      : path==='DreamJournal.tsx'
+        ? source.replace(/<svg(?= className="dream-journal-mark" viewBox="0 0 150 100" fill="none" aria-hidden="true")/,'<illustration-svg')
+        : source
  assert(!/<svg\b/.test(iconSource),'Legacy icon renderer: '+path)
 }
 
