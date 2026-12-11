@@ -10,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite'
 import {
   DEFAULT_TIME_ZONE, normalizeTimeZone, partOfDayOf,
   buildTimeContext, timeContextText, injectTimeContext,
+  humanDayLabel, insertHistoryDayAnchors,
 } from '../src/timeContext.mjs'
 import { initAgentRuns, createAgentRun } from '../src/server/agent/AgentRunStore.mjs'
 import { AgentEventBus } from '../src/server/agent/AgentEventBus.mjs'
@@ -267,4 +268,48 @@ test('只开时间注入时也给旧消息明确的本地日期，不把上周�
   assert.deepEqual(buildOptionalChatContext({timeEnabled:false,lastChatEnabled:false},messages,now),[])
   const [sameDay]=buildOptionalChatContext({timeZone:'Asia/Shanghai'},[{role:'user',at:'2026-12-08T16:01:00Z'}],now)
   assert.match(sameDay,/2026-12-09 星期三 00:01.*只有确实相隔很短/)
+})
+
+// ---------- 历史消息时间锚点 ----------
+test('humanDayLabel 给出绝对日期+相对天数双格式，跨年带年份', () => {
+  assert.equal(humanDayLabel('2026-12-08', '2026-12-11'), '12月8日（3 天前）')
+  assert.equal(humanDayLabel('2026-12-10', '2026-12-11'), '12月10日（昨天）')
+  assert.equal(humanDayLabel('2026-12-09', '2026-12-11'), '12月9日（前天）')
+  assert.equal(humanDayLabel('2026-12-11', '2026-12-11'), '12月11日')
+  assert.equal(humanDayLabel('2025-12-08', '2026-12-11'), '2025年12月8日（368 天前）')
+  assert.equal(humanDayLabel('bad', '2026-12-11'), '')
+})
+
+test('insertHistoryDayAnchors 在日期变化处插锚，今天不做锚，全部同日零锚', () => {
+  const now = new Date('2026-12-11T08:00:00Z')
+  const tz = 'Asia/Shanghai'
+  // 跨三天：8日→10日→今天(11日)。今天的第一条不做锚。
+  const entries = [
+    { at: '2026-12-08T02:00:00Z', message: { role: 'user', content: 'a' } },
+    { at: '2026-12-08T09:00:00Z', message: { role: 'assistant', content: 'b' } },
+    { at: '2026-12-10T03:00:00Z', message: { role: 'user', content: 'c' } },
+    { at: '2026-12-10T23:59:00Z', message: { role: 'assistant', content: 'd' } },
+    { at: '2026-12-11T01:00:00Z', message: { role: 'user', content: 'e' } },
+  ]
+  const out = insertHistoryDayAnchors(entries, tz, now)
+  // 5 条消息 + 2 个锚（8日、10日；今天不锚）
+  assert.equal(out.length, 7)
+  assert.match(out[0].content, /12月8日.*3 天前/)
+  assert.equal(out[0].role, 'system')
+  assert.deepEqual(out[1], { role: 'user', content: 'a' })
+  assert.deepEqual(out[2], { role: 'assistant', content: 'b' })
+  assert.match(out[3].content, /12月10日.*昨天/)
+  assert.deepEqual(out[4], { role: 'user', content: 'c' })
+  assert.deepEqual(out[5], { role: 'assistant', content: 'd' })
+  // 今天的第一条直接是消息，无锚
+  assert.deepEqual(out[6], { role: 'user', content: 'e' })
+  // 全部在今天：零锚，原样返回
+  const sameDay = entries.map(e => ({ at: '2026-12-11T02:00:00Z', message: e.message }))
+  const plain = insertHistoryDayAnchors(sameDay, tz, now)
+  assert.equal(plain.length, 5)
+  assert.ok(plain.every(item => item.role !== 'system'))
+  // 无 at 的条目不触发锚也不崩溃
+  assert.deepEqual(insertHistoryDayAnchors([{ message: { role: 'user', content: 'x' } }], tz, now), [{ role: 'user', content: 'x' }])
+  // 不修改入参
+  assert.equal(entries.length, 5)
 })

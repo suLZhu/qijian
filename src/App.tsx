@@ -74,7 +74,7 @@ import { observeAuxiliaryRequest } from './auxiliaryModel.mjs'
 import { savePreUpdateBackup } from './backupService.mjs'
 import { selectMemoryRecall } from './memoryRecall.mjs'
 import { createMemoryRecallContext, allowsPrivateRecall, canRecallMemory, isPrivateMemory, hasPrivateMemorySource } from './memoryPrivacy.mjs'
-import { memorySourceWindow, relativeMemoryTime } from './memorySource.mjs'
+import { memorySourceWindow, relativeMemoryTime, absoluteMemoryDate } from './memorySource.mjs'
 import { fetchMemoryRecordsWithin, rankMemoryRecords } from './memoryPages.mjs'
 import { UiDialogHost } from './UiDialogHost'
 import { SystemSetupSheet } from './SystemSetupSheet'
@@ -101,7 +101,7 @@ import { authorizeChatTool } from './chatToolPolicy.mjs'
 import {mergeStreamUsageSnapshot, summarizeUsageRounds} from './streamTokenUsage.mjs'
 import { registerLocalAgentExecutor, reportLocalAgentUsage, recoverInterruptedLocalAgentRuns, type LocalAgentResult } from './localAgentRuns.mjs'
 import { decideTaskConsumption, parseTaskEnvelope } from './taskResult.mjs'
-import { normalizeTimeZone } from './timeContext.mjs'
+import { normalizeTimeZone, insertHistoryDayAnchors } from './timeContext.mjs'
 // 生成态待发送队列：纯函数状态机 + 本机持久化（当前生成成功后按 scope 自动补发，非定时缓发）。
 import { pendingScopeKey, makePending, setPending, clearPending, patchPendingText, markNeedsReview, clearAcceptedPending, loadPendingSends, savePendingSends, type PendingItem } from './pendingSend.mjs'
 // 模型输出清洗：隐藏 <system_warning> 系统注入、移除 DSML/function_calls 协议标签。
@@ -1629,10 +1629,16 @@ export default function App() {
               // Even an ordinary record's adjacent source window may contain
               // private chat. Private records use their bounded summary only.
               const source = isPrivateMemory(record)?null:memorySourceWindow(record, target, ownConversations, 1, 1, 4)
-              const age = relativeMemoryTime(source?.at || record.source?.occurredAt || record.occurredAt || record.createdAt)
+              // 事件时间（来源消息/发生时刻）与记录时间（createdAt，仅代表建档）分开标注：
+              // 今天编辑上个月的记忆不能把事件挪到"一小时前"。
+              const eventAt = source?.at || record.source?.occurredAt || record.occurredAt
+              const abs = absoluteMemoryDate(eventAt)
+              const age = relativeMemoryTime(eventAt)
+              const timeNote = abs ? (age ? abs + '，' + age : abs)
+                : record.createdAt ? '记录于' + absoluteMemoryDate(record.createdAt) : ''
               const excerpt = source?.messages.filter(message=>!isPrivateMemory(message)).slice(0,compact ? 1 : 4)
                 .map(message => (message.role === 'user' ? '用户' : '助手') + '：' + clipContextText(message.content, compact ? 24 : 140)).join('\n')
-              return '· ' + clipContextText(record.title,compact ? 24 : 100) + (age ? '（' + age + '）' : '') + '\n' + clipContextText(record.summary || record.content,compact ? 52 : 440) + (excerpt ? '\n来源：' + excerpt : '')
+              return '· ' + clipContextText(record.title,compact ? 24 : 100) + (timeNote ? '（' + timeNote + '）' : '') + '\n' + clipContextText(record.summary || record.content,compact ? 52 : 440) + (excerpt ? '\n来源：' + excerpt : '')
             }
             const selected = localRecall ? selectMemoryRecall(list,text,{
               vector:queryVector, cosine,model:memoryModelConfig.embed.model,sessionId:sendConversationId,
@@ -1747,7 +1753,12 @@ export default function App() {
         6000,2000
       ).join('\n\n')
       if(Array.isArray(currentContent)){if(userTop)currentContent=[{type:'text',text:'【世界书】\n'+userTop+'\n\n'},...currentContent];if(userTail)currentContent=[...currentContent,{type:'text',text:'\n\n【世界书】\n'+userTail}]}else currentContent=[userTop&&'【世界书】\n'+userTop,currentContent,userTail&&'【世界书】\n'+userTail].filter(Boolean).join('\n\n')
-      const historyWithWorld:any[]=[...previous]
+      // 历史消息只发 {role, content}，模型不知道每条旧话是哪天说的，
+      // 会把三天前的话当成"刚才"。按天在日期变化处插入轻量 system 锚
+      // （每锚 ~20 token；全部历史都在今天则零锚），让「过去」也有时间基准。
+      const historyWithWorld:any[]=[
+        ...insertHistoryDayAnchors(visibleHistory.map((m:any,i:number)=>({at:m.at,message:previous[i]})),timeZone),
+      ]
       const assistantWorld=takeWithinBudget(
         matched.filter(e=>e.target==='assistant').map(e=>'【世界书：'+clipContextText(e.title,120)+'】\n'+clipContextText(e.content,1800)),
         6000,2000

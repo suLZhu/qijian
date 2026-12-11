@@ -107,3 +107,50 @@ export function injectTimeContext(messages, now, timeZone) {
   while (prefixEnd < list.length && (list[prefixEnd]?.role === 'system' || list[prefixEnd]?.role === 'developer')) prefixEnd += 1
   return [...list.slice(0, prefixEnd), dynamic, ...list.slice(prefixEnd)]
 }
+
+// ---------- 历史消息的时间锚点 ----------
+// 「现在」由 injectTimeContext 提供；「过去」靠这里：历史消息只发 {role, content}，
+// 模型不知道每条旧话是哪天说的，会把三天前的话当成"刚才"。按天在日期变化处
+// 插入轻量 system 锚（每锚 ~20 token），全部历史都在今天则零锚、零开销。
+
+function epochDay(dateStr) {
+  const [y, m, d] = String(dateStr).split('-').map(Number)
+  if (!y || !m || !d) return NaN
+  return Math.round(Date.UTC(y, m - 1, d) / 86400000)
+}
+
+// 「12月8日（3 天前）」双格式，模型不用自己倒推；跨年自动带年份。
+export function humanDayLabel(dateStr, todayStr) {
+  const day = epochDay(dateStr)
+  const today = epochDay(todayStr)
+  if (!Number.isFinite(day) || !Number.isFinite(today)) return ''
+  const [y, m, d] = String(dateStr).split('-').map(Number)
+  const md = m + '月' + d + '日'
+  const label = String(todayStr).slice(0, 4) === String(dateStr).slice(0, 4) ? md : y + '年' + md
+  const diff = Math.round(today - day)
+  if (diff <= 0) return label
+  if (diff === 1) return label + '（昨天）'
+  if (diff === 2) return label + '（前天）'
+  return label + '（' + diff + ' 天前）'
+}
+
+// 按天在日期变化处插入锚。entries: [{ at?: string|Date|number, message }]，
+// 返回新数组（不修改入参）；message 原样保留，锚为 {role:'system', content}。
+// 无有效 at 的条目跳过（不触发锚）；今天不做锚（当前时间上下文已覆盖"现在"）。
+export function insertHistoryDayAnchors(entries, timeZone, now = new Date()) {
+  const list = Array.isArray(entries) ? entries : []
+  if (!list.length) return []
+  const today = buildTimeContext(now, timeZone).date
+  const out = []
+  let lastDay = ''
+  for (const entry of list) {
+    const day = entry?.at ? buildTimeContext(entry.at, timeZone).date : ''
+    if (day && day !== lastDay) {
+      lastDay = day
+      const label = humanDayLabel(day, today)
+      if (label && day !== today) out.push({ role: 'system', content: '〔以下是 ' + label + ' 的对话〕' })
+    }
+    out.push(entry.message)
+  }
+  return out
+}

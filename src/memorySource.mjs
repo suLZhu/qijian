@@ -36,6 +36,18 @@ export function relativeMemoryTime(at, now = Date.now()) {
   return hours > 0 ? hours + ' 小时前' : '一小时内'
 }
 
+// 「12月8日」绝对日期，与 relativeMemoryTime 搭配成「12月8日（3 天前）」双格式：
+// 模型不必拿当前日期倒推相对年龄，避免算术错误。跨年自动带年份。
+export function absoluteMemoryDate(at, now = Date.now()) {
+  const instant = new Date(Date.parse(at))
+  if (Number.isNaN(instant.getTime())) return ''
+  const reference = new Date(now)
+  const md = (instant.getMonth() + 1) + '月' + instant.getDate() + '日'
+  return instant.getFullYear() === reference.getFullYear()
+    ? md
+    : instant.getFullYear() + '年' + md
+}
+
 export function memoryEvidenceMessage(conversations, ref) {
   return conversations.find(session => session.id === ref.sessionId && inMemoryPartition(session))
     ?.messages.find(message => message.id === ref.id && !message.nonFactual) ?? null
