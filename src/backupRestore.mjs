@@ -7,7 +7,7 @@ import { pulseOwnerFromStorageKey, pulseStateForRestore, notifyPulseChanged } fr
 import { PULSE_SURFACE_STORAGE_KEY, pulseSurfacesForRestore, notifyPulseSurfaceChanged } from './pulseSurfaces.mjs'
 
 // IndexedDB 和本地设置先写，服务器事务最后提交；任何失败时回滚本地更改。
-export async function executeBackupRestore({storage, local, applyIndexed, syncServer, markPending, memoryBackup, emotionBackup, dreamBackup, chatAssistant, useIndexedChats}) {
+export async function executeBackupRestore({storage, local, applyIndexed, syncServer, markPending, memoryBackup, memoryTombstones, emotionBackup, dreamBackup, chatAssistant, useIndexedChats}) {
   // Validate the added fields before touching the existing stores. Missing fields
   // in older backups mean 'leave unchanged', not 'turn everything off'.
   const restored = {...local}
@@ -37,7 +37,7 @@ export async function executeBackupRestore({storage, local, applyIndexed, syncSe
   const rollbackIndexed = await applyIndexed()
   let rollbackMemory, rollbackEmotions, rollbackDream, rollbackChats
   try {
-    if (memoryBackup !== undefined) rollbackMemory = await restoreLocalMemories(memoryBackup)
+    if (memoryBackup !== undefined || memoryTombstones !== undefined) rollbackMemory = await restoreLocalMemories(memoryBackup ?? '[]', undefined, memoryTombstones || [])
     if (emotionBackup !== undefined) rollbackEmotions = await restoreTurnEmotions(emotionBackup)
     if (dreamBackup !== undefined) rollbackDream = await restoreDreamData(dreamBackup)
     const writes = chatAssistant ? mergeAssistantChatRestore(storage,restored,chatAssistant) : restored

@@ -191,28 +191,24 @@ test('快照后的新原文、改名和会话删除可回放，恢复不覆盖�
   assert.equal((await memoryTransaction(person,undefined,db,{workspaceId:'another-workspace',userId:'another-user',personaVersion:'2'}))[0].id,item.record.id)
 })
 
-test('做梦完成的画像、候选记忆、任务、梦记落日志，快照失败后能补跑校验',async()=>{
+test('本机做梦的任务、梦记落日志，快照失败后能补跑校验',async()=>{
   const bridge=mockDirectory()
   storage.removeItem(DIRECTORY_STATE_KEY)
   await saveFixedDirectory({bridge,storage,manual:true})
-  const {runDreamJob}=await import('../src/dreamRunner.mjs')
+  const {runLocalDream}=await import('../src/localDream.mjs')
   const {maintainFixedDirectory,scheduleFixedCheckpoint}=await import('../src/fixedMemoryDirectory.mjs')
-  const conversations=JSON.parse(storage.getItem('ai-home.conversations'))[person]
-  const result=await runDreamJob({person,conversations,manual:true,request:async(body,slot,trigger)=>Response.json(
-    trigger.includes('文学') ? {monologue:'我走过长廊。屋里还有灯。',summary:'整理'} : {consolidations:[],
-      traits:[{subject:'user',kind:'preference',statement:'保留原文',evidenceMessageIds:['new-msg']}],
-      summaries:[{title:'梦后摘要',summary:'来自真实原文',evidenceMessageIds:['new-msg']}]}
-  )})
+  const conversations=[{id:'new-chat',messages:[{id:'new-msg',role:'user',content:'快照后原话',at:new Date().toISOString()}]}]
+  const result=await runLocalDream({person,conversations,manual:true,
+    schedule:{dreamEnabled:true,autoMerge:true,archiveAfterDays:0}})
   assert.equal(result.status,'success')
   bridge.fail('snapshots/')
   await assert.rejects(scheduleFixedCheckpoint({bridge,storage}),/权限/)
   bridge.fail('')
   assert.ok(await maintainFixedDirectory({bridge,storage}))
   const all=[...bridge.files.entries()].filter(([path])=>path.endsWith('.jsonl')).flatMap(([,content])=>content.trim().split('\n').slice(1).map(line=>JSON.parse(line).table))
-  for (const table of ['items','userProfiles','dreamJobs','dreamNotes']) assert.ok(all.includes(table),table)
+  for (const table of ['dreamJobs','dreamNotes']) assert.ok(all.includes(table),table)
   const capture=await findFixedRestore({bridge})
   assert.ok(capture.payload.tables.dreamNotes.some(note=>note.nonFactual))
-  assert.ok(capture.payload.tables.userProfiles.some(trait=>trait.evidenceMessageIds.includes('new-msg')))
 })
 
 test('固定目录从独立原件恢复相册，损坏原件拒绝改写私有库',async()=>{

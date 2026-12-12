@@ -1,11 +1,37 @@
 import { OUTBOX, JOURNAL_META, journalStore, journalStores } from './memoryJournal.mjs'
-import { MEMORY_SCOPE, memoryKey, memoryScope, normalizeMemory, reviseMemory, keepNewerRetiredFact } from './memorySchema.mjs'
+import { MEMORY_PARTITION, MEMORY_SCOPE, memoryKey, memoryScope, normalizeMemory, reviseMemory, keepNewerRetiredFact } from './memorySchema.mjs'
+import { eligibleForRecall, tierForMemory } from './memoryActivity.mjs'
 // Independent local memory database. Legacy localStorage remains untouched.
 export const MEMORY_DATABASE = 'qijian-memory-v1'
 export const MEMORY_DB_VERSION = 6
 let startupGate
 export function gateMemoryDatabase(promise) { startupGate=promise }
 export const LEGACY_MEMORY_KEY = 'ai-home.local.memoryRecords'
+// Destroyed memories leave only this content-free marker in memoryControls.
+// Backups carry it and restores honour it, so an older backup that still
+// contains the record cannot resurrect what the user destroyed.
+export const DESTROYED_CONTROL_PREFIX = 'destroyed:'
+export const destroyedControlId = id => DESTROYED_CONTROL_PREFIX + id
+export function memoryTombstoneOf(control) {
+  if (!control || typeof control.id !== 'string' || !control.id.startsWith(DESTROYED_CONTROL_PREFIX)) return null
+  const id = control.memoryId || control.id.slice(DESTROYED_CONTROL_PREFIX.length)
+  if (!id || typeof control.assistantId !== 'string' || !control.assistantId) return null
+  return {
+    id, assistantId: control.assistantId,
+    workspaceId: control.workspaceId, userId: control.userId, personaVersion: control.personaVersion,
+    destroyedAt: control.destroyedAt || null,
+  }
+}
+const tombstoneKey = t => JSON.stringify([t.workspaceId, t.userId, t.assistantId, t.personaVersion, t.id])
+function normalizeTombstone(value) {
+  if (!value || typeof value.id !== 'string' || !value.id || typeof value.assistantId !== 'string' || !value.assistantId) throw new Error('记忆销毁标记格式无效')
+  const out = {id:value.id, assistantId:value.assistantId, destroyedAt:typeof value.destroyedAt==='string'?value.destroyedAt:null}
+  for (const key of Object.keys(MEMORY_PARTITION)) {
+    if (value[key] !== undefined && (typeof value[key] !== 'string' || !value[key])) throw new Error('记忆销毁标记格式无效')
+    out[key] = value[key] ?? MEMORY_PARTITION[key]
+  }
+  return out
+}
 const MARKER = 'legacy-migration-v1'
 
 export function openMemoryDatabase(indexed = globalThis.indexedDB) {
@@ -239,28 +265,183 @@ export async function memoryTransaction(person, mutate, db, partition, controlId
   })
 }
 
-export async function restoreLocalMemories(raw, db) {
+export async function restoreLocalMemories(raw, db, tombstones = []) {
   const incoming = legacyRecords({getItem: () => raw})
-  const touched = await memoryTransaction(undefined, (rows, store) => {
+  if (!Array.isArray(tombstones)) throw new Error('记忆销毁标记格式无效')
+  const incomingTombstones = tombstones.map(normalizeTombstone)
+  db ??= await warmupLocalMemory()
+  const run = apply => new Promise((resolve,reject)=>{
+    const tx = db.transaction(journalStores(['items','memoryControls']),'readwrite')
+    const items = journalStore(tx,'items'), controls = journalStore(tx,'memoryControls')
+    const readItems = tx.objectStore('items').getAll()
+    const readControls = tx.objectStore('memoryControls').getAll()
+    let result, failure, pending = 2
+    const start = () => {
+      if (--pending) return
+      try { result = apply(readItems.result, readControls.result, items, controls) }
+      catch (error) { failure = error; tx.abort() }
+    }
+    readItems.onsuccess = start
+    readControls.onsuccess = start
+    tx.oncomplete = () => resolve(result)
+    tx.onabort = () => reject(failure || tx.error || new Error('记忆恢复失败'))
+  })
+  const touched = await run((rows, controlRows, store, controls) => {
     const prior = new Map(rows.map(row => [JSON.stringify(memoryKey(row)), row]))
-    return incoming.map(row => {
+    const priorControls = new Map(controlRows.map(row => [JSON.stringify(memoryKey(row)), row]))
+    // Destroyed markers already on this device win over any older backup,
+    // even when that backup predates tombstones and carries no marker.
+    const destroyed = new Map()
+    for (const row of controlRows) {
+      const marker = memoryTombstoneOf(row)
+      if (marker) destroyed.set(tombstoneKey(normalizeTombstone(marker)), normalizeTombstone(marker))
+    }
+    for (const marker of incomingTombstones) {
+      const key = tombstoneKey(marker)
+      const known = destroyed.get(key)
+      if (!known || String(marker.destroyedAt||'') > String(known.destroyedAt||'')) destroyed.set(key, marker)
+    }
+    const changes = []
+    const noteItem = (key, before, after) => changes.push({table:'items', key, before, after})
+    const noteControl = (key, before, after) => changes.push({table:'memoryControls', key, before, after})
+    // Apply incoming markers first: delete any live copy, keep only the marker.
+    for (const marker of incomingTombstones) {
+      const key = tombstoneKey(marker)
+      const before = prior.get(key)
+      if (before) { store.delete(memoryKey(before)); noteItem(key, before, undefined); prior.delete(key) }
+      const control = {...Object.fromEntries(MEMORY_SCOPE.map(name=>[name,marker[name]])),
+        id:destroyedControlId(marker.id), memoryId:marker.id, destroyedAt:marker.destroyedAt}
+      const controlKey = JSON.stringify(memoryKey(control))
+      const beforeControl = priorControls.get(controlKey)
+      if (!beforeControl || String(marker.destroyedAt||'') > String(beforeControl.destroyedAt||'')) {
+        controls.put(control); noteControl(controlKey, beforeControl, control); priorControls.set(controlKey, control)
+      }
+    }
+    for (const row of incoming) {
       const normalized = normalizeMemory(row)
-      const before = prior.get(JSON.stringify(memoryKey(normalized)))
+      const key = JSON.stringify(memoryKey(normalized))
+      if (destroyed.has(key)) {
+        // Never resurrect: also drop a live copy if one somehow exists.
+        const before = prior.get(key)
+        if (before) { store.delete(memoryKey(before)); noteItem(key, before, undefined); prior.delete(key) }
+        continue
+      }
+      const before = prior.get(key)
+      // An older backup must not un-trash or un-reject a newer local state.
+      if (before && String(before.updatedAt||'') >= String(normalized.updatedAt||'') &&
+          ((before.deletedAt && !normalized.deletedAt) ||
+           (before.lifecycle === 'rejected' && normalized.lifecycle !== 'rejected'))) continue
       const after = keepNewerRetiredFact(before,before ? reviseMemory(before, {
         ...normalized,
         history:[...new Map([...before.history,...normalized.history].map(revision=>[JSON.stringify(revision),revision])).values()],
       }, 'restore', new Date().toISOString()) : normalized)
-      store.put(after)
-      return {before, after}
-    })
-  }, db)
-  return () => memoryTransaction(undefined, (rows, store) => {
-    const current = new Map(rows.map(row => [JSON.stringify(memoryKey(row)), row]))
-    for (const {before, after} of touched) {
-      const key = memoryKey(after)
-      if (JSON.stringify(current.get(JSON.stringify(key))) !== JSON.stringify(after)) throw new Error('恢复期间记忆已发生变化')
-      if (before) store.put(before)
-      else store.delete(key)
+      if (JSON.stringify(after) !== JSON.stringify(before)) { store.put(after); noteItem(key, before, after) }
     }
-  }, db)
+    return changes
+  })
+  return () => run((rows, controlRows, store, controls) => {
+    const current = {
+      items:new Map(rows.map(row => [JSON.stringify(memoryKey(row)), row])),
+      memoryControls:new Map(controlRows.map(row => [JSON.stringify(memoryKey(row)), row])),
+    }
+    for (const {table, key, before, after} of touched) {
+      if (JSON.stringify(current[table].get(key)) !== JSON.stringify(after)) throw new Error('恢复期间记忆已发生变化')
+    }
+    for (const {table, key, before} of touched) {
+      const target = table === 'items' ? store : controls
+      if (before) target.put(before)
+      else target.delete(JSON.parse(key))
+    }
+  })
+}
+
+// ── 大库召回候选预筛 ──────────────────────────────────────────────
+// One backend pass over this assistant's scope, keeping only bounded
+// candidate buckets (lexical hits / pinned / recent / relationship /
+// emotion-tagged) as light projections. The whole library is never
+// materialised, transferred, or re-read per page; history and (unless
+// requested) embeddings stay in the database.
+const CANDIDATE_FIELDS = ['id','person','assistantId','workspaceId','userId','personaVersion','title','content','summary',
+  'keywords','category','lifecycle','scope','tier','activityTier','deletedAt','nonFactual','factState','supersededBy',
+  'manualArchive','privacyLevel','source','sourceConversationId','sourceMessageIds','occurredAt','createdAt','updatedAt',
+  'emotion','channel','cooldownUntil','lastWokenAt','lastRecalledAt','wakeCount','embedModel','createdBy']
+export function memoryCandidateTerms(query) {
+  const text = String(query || '').toLowerCase().slice(0, 500)
+  const words = text.match(/[\p{L}\p{N}]+/gu) || []
+  return [...new Set(words.flatMap(word => {
+    if (word.length < 2) return []
+    if (!/[\u3400-\u9fff]/u.test(word) || word.length <= 3) return [word]
+    return Array.from({length:Math.min(32, word.length - 1)}, (_, index) => word.slice(index,index+2))
+  }))].slice(0,40)
+}
+function projectCandidate(record, includeEmbedding) {
+  const out = {}
+  for (const field of CANDIDATE_FIELDS) if (record[field] !== undefined) out[field] = record[field]
+  const tier = tierForMemory(record)
+  out.tier = tier; out.activityTier = tier
+  if (includeEmbedding && Array.isArray(record.embedding)) out.embedding = record.embedding
+  return out
+}
+export function selectMemoryCandidates(rows, {query = '', lifecycle, trash = false, since = '', forRecall = false,
+  includeEmbedding = false, limit = 128} = {}) {
+  const cap = Math.max(8, Math.min(256, Math.trunc(limit) || 128))
+  const text = String(query || '').toLowerCase().slice(0, 500)
+  const terms = memoryCandidateTerms(text)
+  const buckets = {lexical:[], pinned:[], recent:[], relationship:[], emotion:[]}
+  const caps = {lexical:64, pinned:16, recent:24, relationship:12, emotion:12}
+  const keep = (name, score, record) => {
+    const bucket = buckets[name]
+    if (bucket.length >= caps[name]) {
+      let weakest = 0
+      for (let i=1;i<bucket.length;i++) if (bucket[i].score < bucket[weakest].score) weakest = i
+      if (score <= bucket[weakest].score) return
+      bucket[weakest] = {score, record}
+      return
+    }
+    bucket.push({score, record})
+  }
+  for (const record of rows) {
+    const eligible = (!record.deletedAt || trash) &&
+      (!lifecycle || record.lifecycle === lifecycle) &&
+      (!forRecall || eligibleForRecall(record)) &&
+      (!since || String(record.occurredAt || record.createdAt || '') >= since)
+    if (!eligible) continue
+    const time = Date.parse(record.source?.occurredAt || record.occurredAt || record.updatedAt || record.createdAt) || 0
+    if (terms.length) {
+      const haystack = (String(record.title||'')+'\n'+String(record.summary ?? record.content ?? '')+'\n'+String(record.keywords||'')).toLowerCase()
+      const keywordHits = String(record.keywords||'').toLowerCase().split(/[,，、\s]+/)
+        .filter(word => word.length >= 2 && text.includes(word)).length
+      const termHits = terms.filter(term => haystack.includes(term)).length
+      const score = keywordHits * 2 + termHits
+      if (score > 0) keep('lexical', score * 1e13 + time, record)
+    }
+    if ((record.tier ?? record.activityTier) === 'pinned') keep('pinned', time, record)
+    keep('recent', time, record)
+    if (record.category === '相处潜规则' || record.channel === 'relationship') keep('relationship', time, record)
+    if (record.emotion?.primaryEmotion || record.emotion?.secondaryEmotion) keep('emotion', time, record)
+  }
+  const seen = new Set(), records = []
+  for (const name of ['lexical','pinned','recent','relationship','emotion']) {
+    const bucket = buckets[name].sort((a,b)=>b.score-a.score).slice(0,caps[name])
+    for (const {record} of bucket) {
+      if (seen.has(record.id) || records.length >= cap) continue
+      seen.add(record.id); records.push(projectCandidate(record, includeEmbedding))
+    }
+  }
+  return records
+}
+
+export async function scanMemoryCandidates(person, options = {}, db) {
+  if (!person) throw new Error('无效助手')
+  db ??= await warmupLocalMemory()
+  // Single scope read in the backend, then bounded candidate selection.
+  // The old path re-read the whole library for every 500-row page and
+  // transferred every record (history + embeddings) to the chat turn.
+  const rows = await new Promise((resolve,reject)=>{
+    const tx = db.transaction('items','readonly')
+    const request = tx.objectStore('items').index('scope').getAll(memoryScope(person))
+    request.onsuccess = () => resolve(request.result)
+    tx.onabort = () => reject(tx.error || new Error('记忆候选扫描失败'))
+  })
+  return {records:selectMemoryCandidates(rows, options), scanned:rows.length, complete:true}
 }

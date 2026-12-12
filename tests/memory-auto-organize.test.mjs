@@ -1,6 +1,7 @@
 import { ensureMcpSchema } from '../src/server/mcpStore.mjs'
-// 记忆自动整理验收：策略默认值/上下限、新材料统计、确定性触发规则、
-// 调度器派发 → 模型调用 memory_add → 候选区（createdBy='model'）→ 用户确认生效。
+// 记忆整理验收：策略默认值/上下限、新材料统计、确定性触发规则、
+// 手动派发 → 模型调用 memory_add → 候选区（createdBy='model'）→ 用户确认生效；
+// 定时调度只做无模型维护。
 //
 // 与 agent-acceptance / task-delivery 共用套路：内存 SQLite + 脚本化 fetch，
 // 不碰正式数据。
@@ -15,7 +16,7 @@ import { initToolPolicies, setPolicy } from '../src/server/agent/ToolPolicy.mjs'
 import { initMemoryStore, SQLiteMemoryProvider } from '../src/server/agent/MemoryStore.mjs'
 import {
   initMemoryAutoOrganize, readAutoConfig, saveAutoConfig, autoConfigStatus,
-  collectNewMaterialFromState, decideAutoOrganize, tickMemoryMaintenance, tickMemoryAutoOrganize, triggerAutoOrganize,
+  collectNewMaterialFromState, decideAutoOrganize, tickMemoryMaintenance, triggerAutoOrganize,
   buildAutoOrganizePrompt,
 } from '../src/server/agent/MemoryAutoOrganize.mjs'
 
@@ -212,9 +213,9 @@ test('5 只统计水位线之后的消息，旧消息不重复计入', () => {
 })
 
 // ============================================================================
-// 6) 端到端：tick → 运行 → 候选记忆（createdBy='model'）→ 用户确认生效
+// 6) 端到端：手动派发 → 运行 → 候选记忆（createdBy='model'）→ 用户确认生效
 // ============================================================================
-test('6 调度器触发整理，结果只进候选区，确认后才生效', async () => {
+test('6 阈值满足时手动派发整理，结果只进候选区，确认后才生效', async () => {
   const db = makeDb()
   seedState(db, { [PERSON]: [conversation('conv-1', recentMessages(25))] })
   const requests = installModel([
@@ -228,12 +229,11 @@ test('6 调度器触发整理，结果只进候选区，确认后才生效', asy
   const runner = new AgentRunner(makeCtx(db))
   saveAutoConfig(db, PERSON, { autoConfirm: false }) // 这条用例专门验证「候选 → 用户确认」
 
-  const summary = tickMemoryAutoOrganize({ db, runner, bus, providerFor: () => READY_PROVIDER, displayNameFor: () => '测试助手' })
-  assert.equal(summary.checked, 1)
-  assert.equal(summary.dispatched.length, 1, '25 条新消息 ≥ 20，应触发')
-  assert.equal(summary.dispatched[0].reason, 'messages')
+  const dispatched = triggerAutoOrganize({ db, runner, bus, person: PERSON, provider: READY_PROVIDER, displayName: '测试助手' })
+  assert.equal(dispatched.ok, true, '25 条新消息 ≥ 20，应触发')
+  assert.equal(dispatched.reason, 'messages')
 
-  const runId = summary.dispatched[0].runId
+  const runId = dispatched.runId
   assert.equal(getAgentRun(db, runId).status, 'running')
   assert.ok(await waitFor(() => getAgentRun(db, runId).status === 'succeeded'), '整理运行应完成')
 
@@ -250,9 +250,9 @@ test('6 调度器触发整理，结果只进候选区，确认后才生效', asy
 
   // 水位线前移：同一批对话不会再整理一次。
   assert.ok(readAutoConfig(db, PERSON).lastRunAt, '派发后 last_run_at 已写入')
-  const again = tickMemoryAutoOrganize({ db, runner, bus, providerFor: () => READY_PROVIDER })
-  assert.equal(again.dispatched.length, 0)
-  assert.equal(again.skipped[0].reason, 'no_new_messages')
+  const again = triggerAutoOrganize({ db, runner, bus, person: PERSON, provider: READY_PROVIDER })
+  assert.equal(again.ok, false)
+  assert.equal(again.reason, 'no_new_messages')
 
   // 用户确认 —— 候选才变成可注入的正式记忆。
   const active = provider.transition(candidates[0].id, 'active')
@@ -268,9 +268,9 @@ test('7 没有配置模型时不整理，也不前移水位线', () => {
   const db = makeDb()
   seedState(db, { [PERSON]: [conversation('conv-1', recentMessages(25))] })
   const runner = new AgentRunner(makeCtx(db))
-  const summary = tickMemoryAutoOrganize({ db, runner, providerFor: () => ({ endpoint: '', apiKey: '', model: '' }) })
-  assert.equal(summary.dispatched.length, 0)
-  assert.equal(summary.skipped[0].reason, 'no_provider')
+  const summary = triggerAutoOrganize({ db, runner, person: PERSON, provider: { endpoint: '', apiKey: '', model: '' } })
+  assert.equal(summary.ok, false)
+  assert.equal(summary.reason, 'no_provider')
   assert.equal(readAutoConfig(db, PERSON).lastRunAt, null, '没整理就不算整理过')
 })
 
@@ -280,18 +280,18 @@ test('8 开关关闭 / 正在运行 / memory_add 被禁止时跳过', () => {
   const runner = new AgentRunner(makeCtx(db))
 
   saveAutoConfig(db, PERSON, { enabled: false })
-  let summary = tickMemoryAutoOrganize({ db, runner, providerFor: () => READY_PROVIDER })
-  assert.equal(summary.skipped.find(s => s.person === PERSON).reason, 'disabled')
+  let summary = triggerAutoOrganize({ db, runner, person: PERSON, provider: READY_PROVIDER })
+  assert.equal(summary.reason, 'disabled')
 
   saveAutoConfig(db, PERSON, { enabled: true })
   createAgentRun(db, { assistantId: PERSON, source: 'memory', prompt: '上一次整理还在跑' })
-  summary = tickMemoryAutoOrganize({ db, runner, providerFor: () => READY_PROVIDER })
-  assert.equal(summary.skipped.find(s => s.person === PERSON).reason, 'running')
+  summary = triggerAutoOrganize({ db, runner, person: PERSON, provider: READY_PROVIDER })
+  assert.equal(summary.reason, 'running')
 
   db.prepare("UPDATE agent_runs SET status='succeeded' WHERE assistant_id=? AND source='memory' AND status='running'").run(PERSON)
   setPolicy(db, PERSON, 'memory_add', 'deny')
-  summary = tickMemoryAutoOrganize({ db, runner, providerFor: () => READY_PROVIDER })
-  assert.equal(summary.skipped.find(s => s.person === PERSON).reason, 'policy_denied')
+  summary = triggerAutoOrganize({ db, runner, person: PERSON, provider: READY_PROVIDER })
+  assert.equal(summary.reason, 'policy_denied')
 })
 
 // ============================================================================
@@ -357,8 +357,9 @@ test('11 自动生效只作用于本轮整理，聊天候选仍需确认', async
   ])
   const runner = new AgentRunner(makeCtx(db))
   saveAutoConfig(db, PERSON, { autoConfirm: true })
-  const summary = tickMemoryAutoOrganize({ db, runner, providerFor: () => READY_PROVIDER })
-  const runId = summary.dispatched[0].runId
+  const summary = triggerAutoOrganize({ db, runner, person: PERSON, provider: READY_PROVIDER, force: true })
+  assert.equal(summary.ok, true)
+  const runId = summary.runId
   assert.ok(await waitFor(() => getAgentRun(db, runId).status === 'succeeded'))
 
   const auto = provider.list({ person: PERSON, lifecycle: 'active' }).filter(record => record.sourceRunId === runId)
@@ -398,12 +399,10 @@ test('空闲调度按助手规则维护旧记录，不需要发模型请求',()=
   db.prepare('UPDATE memory_records SET updated_at=? WHERE id=?').run(now.toISOString(),distinct)
   store.recordRecall({person:PERSON,conversationId:'current',memoryId:recentlyRead})
   assert.equal(saveAutoConfig(db,PERSON,{autoMerge:true,archiveAfterDays:90,enabled:false}).archiveAfterDays,90)
-  const run=()=>tickMemoryAutoOrganize({db,now,runner:{start(){throw Error('no model needed')}}})
-  run()
+  tickMemoryMaintenance(db,now)
   assert.equal(store.get(dormant).lifecycle,'active','主开关关掉时不归档')
   saveAutoConfig(db,PERSON,{enabled:true})
-  const result=run()
-  assert.deepEqual(result.skipped.find(row=>row.person===PERSON).maintenance,{merged:1,archived:1})
+  tickMemoryMaintenance(db,now)
   const resultPair=[store.get(alias),store.get(canonical)]
   assert.deepEqual(resultPair.map(row=>row.lifecycle).sort(),['active','archived'])
   assert.deepEqual(resultPair.map(row=>row.sourceConversationId).sort(),['first-evidence','second-evidence'])

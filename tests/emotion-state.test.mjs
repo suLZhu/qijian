@@ -4,7 +4,6 @@ import 'fake-indexeddb/auto'
 import { EMOTION_TAGS, buildEmotionRequest, classifyTurnEmotion, cleanInnerPhrase, parseEmotionResponse } from '../src/emotionState.mjs'
 import { saveTurnEmotion, readLatestEmotion, readRecentTurnEmotions } from '../src/emotionStore.mjs'
 import { localHandle } from '../src/localBackend.mjs'
-import { runLocalOrganize, readLocalAuto } from '../src/memoryLocalOrganize.mjs'
 import { selectMemoryRecall } from '../src/memoryRecall.mjs'
 
 const storage = new Map()
@@ -91,16 +90,13 @@ test('先存记忆后标注和先标注后存记忆均绑定正确回合，删�
   assert.equal(await saveTurnEmotion({...make('uncommitted'),turnOrder:400}),false)
 })
 
-test('整理多轮时依据模型选择绑定情绪，未给依据时保留无绑定的记录', async()=>{
+test('直接写记忆时按回合绑定情绪，未给依据时保留无绑定的记录', async()=>{
   const assistantId = 'organize-person', sessionId = 'organize-session'
   await saveTurnEmotion({assistantId,sessionId,assistantMessageId:'a1',turnOrder:500,state})
   const other = {...state,primaryEmotion:'偏爱'}
   await saveTurnEmotion({assistantId,sessionId,assistantMessageId:'a2',turnOrder:600,state:other})
-  const messages = [{role:'user',content:'第一轮'}, {id:'a1',role:'assistant',content:'别走太远'},
-    {role:'user',content:'第二轮'}, {id:'a2',role:'assistant',content:'只对你好'}]
-  const proposal = {title:'第一条',content:'第一条内容',sourceTurn:2}
-  await runLocalOrganize({person:assistantId,conversationId:sessionId,messages,cfg:readLocalAuto(assistantId),
-    requestChat:async()=>chatResult([proposal,{...proposal,title:'第二条',sourceTurn:undefined}])})
+  await call('/api/memory/records',{person:assistantId,title:'第一条',content:'第一条内容',sourceConversationId:sessionId,emotionAssistantMessageId:'a1'})
+  await call('/api/memory/records',{person:assistantId,title:'第二条',content:'第二条内容',sourceConversationId:sessionId})
   const result = await call('/api/memory/records?person='+assistantId)
   assert.deepEqual(result.records.find(row=>row.title==='第一条').emotion,state)
   assert.equal(result.records.find(row=>row.title==='第二条').emotion,undefined)

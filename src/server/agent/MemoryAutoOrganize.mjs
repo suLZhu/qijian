@@ -1,9 +1,9 @@
 // 记忆自动整理：让助手「自己记住」的那一半闭环。
 //
-// 每 5 分钟一次 tick，对每个助手只问一个问题：距上次整理之后，新对话是不是
-// 已经攒够了？规则是三个用户可调阈值（轮数 / 字数 / 天数）取「或」——任一满
-// 足就整理。触发后交给共享的 AgentRunner，让助手自己的模型把新材料提炼成
-// `memory_add` 候选条目。
+// 手动整理时先问一个问题：距上次整理之后，新对话是不是已经攒够了？规则是
+// 三个用户可调阈值（轮数 / 字数 / 天数）取「或」——任一满足就整理（手动
+// force 可忽略阈值）。触发后交给共享的 AgentRunner，让助手自己的模型把新
+// 材料提炼成 `memory_add` 候选条目；定时调度只做无模型的维护。
 //
 // 分工是刻意的：**是否运行**由确定性规则决定（模型不参与），**记什么**才交给
 // 模型。抽出来的内容一律落在 candidate（createdBy='model'），用户在记忆面板
@@ -322,24 +322,6 @@ export function tickMemoryMaintenance(db, now=new Date()) {
   const people=listAutoPeople(db,readSnapshot(db))
   for(const person of people)maintainMemoryWithoutModel(db,person,{now})
   return people.length
-}
-
-// 一次 tick：读一次快照，逐个助手判断（快照只解析一遍）。
-export function tickMemoryAutoOrganize({ db, runner, bus, providerFor, displayNameFor, now = new Date() }) {
-  const state = readSnapshot(db)
-  const people = listAutoPeople(db, state)
-  const summary = { checked: people.length, dispatched: [], skipped: [] }
-  for (const person of people) {
-    const result = triggerAutoOrganize({
-      db, runner, bus, person,
-      provider: typeof providerFor === 'function' ? providerFor(person) : null,
-      displayName: typeof displayNameFor === 'function' ? displayNameFor(person) : '',
-      state, now,
-    })
-    if (result.ok && result.runId) summary.dispatched.push({ person, runId: result.runId, reason: result.reason, messages: result.totalMessages })
-    else summary.skipped.push({ person, reason: result.reason, days: result.days, ...(result.maintenance ? {maintenance:result.maintenance} : {}) })
-  }
-  return summary
 }
 
 // 面板要的「现在是什么状态」：配置 + 攒了多少 + 距离下次触发还差什么。

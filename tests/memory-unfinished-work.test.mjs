@@ -6,11 +6,10 @@ import {hasUnresolvedMemoryWork} from '../src/memoryWorkState.mjs'
 import {tierForMemory,softArchiveMemory} from '../src/memoryActivity.mjs'
 import {memoryTransaction,restoreLocalMemories} from '../src/memoryDatabase.mjs'
 import {normalizeMemory} from '../src/memorySchema.mjs'
-import {collectLocalMemoryMaterial,runLocalMemoryMaintenance,tidyMemoryLibrary} from '../src/memoryLocalOrganize.mjs'
+import {collectLocalMemoryMaterial,runLocalMemoryMaintenance} from '../src/memoryLocalOrganize.mjs'
 import {claimDreamJob,completeDreamJob,readDreamDashboard} from '../src/dreamStore.mjs'
 import {SQLiteMemoryProvider,importMemoryRecords,initMemoryStore} from '../src/server/agent/MemoryStore.mjs'
 import {collectNewMaterialFromState} from '../src/server/agent/MemoryAutoOrganize.mjs'
-import {localHandle} from '../src/localBackend.mjs'
 
 const data=new Map()
 globalThis.localStorage={getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,String(value)),removeItem:key=>data.delete(key)}
@@ -97,26 +96,6 @@ test('梦境整理：保护合并双方；解析或词义相似度不能越过�
   assert.deepEqual(view.relations.map(rel=>rel.decision),['observe','observe'])
   assert.equal((await memoryTransaction(person)).filter(r=>r.lifecycle==='active'&&!r.supersededBy).length,4)
   assert.equal((await memoryTransaction(other))[0].lifecycle,'active')
-})
-
-test('整理发模型前排除未完事项；模型响应期间添加的标记在真实写事务中再校验',async()=>{
-  const person='assistant-archive-tidy'
-  const create=async(title,keywords='')=>(await (await localHandle('/api/memory/records',{method:'POST',body:JSON.stringify({
-    person,title,content:title+'正文',keywords,lifecycle:'active',
-  })})).json()).record
-  const before=await create('已有事项','未解决'), race=await create('并发事项')
-  const result=await tidyMemoryLibrary({
-    person,records:[before,race],requestChat:async input=>{
-      assert.doesNotMatch(JSON.stringify(input),/已有事项/)
-      const patch=await localHandle('/api/memory/records/'+race.id,{method:'PATCH',body:JSON.stringify({person,keywords:'待跟进'})})
-      assert.equal(patch.status,200)
-      return Response.json({choices:[{message:{content:JSON.stringify([{title:'整理写入',content:'并发事项正文改写',sources:[race.id]}])}}]})
-    },
-  })
-  assert.equal(result.archived,0)
-  assert.equal((await memoryTransaction(person)).find(r=>r.id===race.id).lifecycle,'active')
-  const moved=await localHandle('/api/memory/records/'+race.id+'/transition',{method:'POST',body:JSON.stringify({person,lifecycle:'archived'})})
-  assert.equal((await moved.json()).record.lifecycle,'archived')
 })
 
 test('本机和服务器后台抽取排除高敏感回合，不把正文送往整理模型',()=>{

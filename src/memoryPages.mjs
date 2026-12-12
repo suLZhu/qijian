@@ -76,3 +76,62 @@ export function rankMemoryRecords(records, query, queryVector, cosine, queryMode
     return {record,score:(slow?Math.max(1,base):base)*weight}
   }).filter(item=>item.score>0.15).sort((a,b)=>b.score-a.score).slice(0,4)
 }
+
+// Chat recall candidates: ask the backend to pre-filter by clue and return
+// only a bounded candidate set. Timeout/failure is reported as an explicit
+// incomplete state — callers must not present "not searched" as "not found".
+export async function fetchMemoryCandidatesWithin(person, lifecycle, {query = '', signal, timeoutMs = 900,
+  fetchApi = apiFetch, includeEmbedding = false, recall = false, limit = 128} = {}) {
+  if (signal?.aborted) return {records:[], complete:false, reason:'cancelled'}
+  const params = new URLSearchParams({person, candidates:'1', q:String(query || '').slice(0,500),
+    limit:String(limit)})
+  if (recall) params.set('recall','1')
+  if (lifecycle) params.set('lifecycle',lifecycle)
+  if (includeEmbedding) params.set('includeEmbedding','1')
+  const controller = new AbortController()
+  let timer, onAbort, timedOut = false
+  const stop = new Promise((_, reject) => {
+    onAbort = () => { controller.abort(); reject(new Error('记忆检索已取消')) }
+    signal?.addEventListener('abort', onAbort, {once:true})
+    timer = setTimeout(() => { timedOut = true; controller.abort(); reject(new Error('记忆检索超时')) },
+      Math.max(1, timeoutMs))
+  })
+  try {
+    const data = await Promise.race([
+      (async () => {
+        const response = await fetchApi('/api/memory/records?' + params,
+          {credentials:'include', signal:controller.signal})
+        const body = await response.json().catch(()=>({}))
+        if (!response.ok) throw new Error(body.error || '读取记忆失败（HTTP ' + response.status + '）')
+        return body
+      })(),
+      stop,
+    ])
+    if (data.candidate === true && Array.isArray(data.records)) {
+      for (const record of data.records) {
+        if (!record || typeof record.id !== 'string' || record.person !== person) {
+          return {records:[], complete:false, reason:'invalid'}
+        }
+      }
+      return {records:data.records, complete:data.complete === true, scanned:data.scanned}
+    }
+    // Older/server backend without candidate support: fall back to paging,
+    // still bounded by the same soft deadline via the abort signal.
+    const records = await Promise.race([
+      fetchAllMemoryRecords(person, lifecycle,
+        (url,init) => fetchApi(url,{...init,signal:controller.signal}), {includeEmbedding, recall}),
+      stop,
+    ])
+    return {records, complete:true, fallback:true}
+  } catch (error) {
+    if (signal?.aborted) return {records:[], complete:false, reason:'cancelled'}
+    return {records:[], complete:false, reason:timedOut ? 'timeout' : 'error',
+      error:error instanceof Error ? error.message : String(error)}
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', onAbort)
+  }
+}
+
+export const MEMORY_SEARCH_INCOMPLETE_NOTICE =
+  '【记忆检索状态】本轮记忆检索未完成（超时或失败），没有查完。不得据此断言某事没有发生、不存在或不记得；若与当前话题相关，应说明这次没查完。'

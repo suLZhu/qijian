@@ -156,6 +156,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       local,
       markPending: needsRestoredSnapshotSync(local, kindId, restoreLocalMode, converted.crossMode),
       memoryBackup,
+      memoryTombstones: restoreLocalMode && kind.serverMemory ? payload.data?.memoryTombstones : undefined,
       dreamBackup: restoreLocalMode && kind.serverMemory ? payload.data?.dreaming : undefined,
       emotionBackup: restoreLocalMode && kind.serverMemory ? payload.data?.emotionStates : undefined,
       chatAssistant:kindId === 'chat' ? target?.id : undefined,
