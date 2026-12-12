@@ -309,3 +309,57 @@
 .qj-preview[data-gingerbread] section[data-memory-scene=dream]{height:100%}
 .qj-preview[data-gingerbread]:has(.dream-journal) .qj-topbar :is(span,button,strong){color:#fdf3dc;text-shadow:0 1px 6px rgba(10,20,30,.85)}
 .qj-preview[data-gingerbread] .dream-journal-open{color:#fdf3dc;text-shadow:0 1px 8px rgba(10,20,30,.9)}
+
+/* ── 圣诞主题简洁素纸风（主页姜饼屋不变，其余页面奶油信纸）──
+   一页一张整屏底图（纸面+角落小冬青/蜡笔小物），字与框架直接贴纸面，
+   细红绿线分隔，无卡片底色。主题名仍为姜饼屋·圣诞。 */
+/* 设置一级：去吊牌，细线列表 */
+.qj-preview[data-gingerbread][data-settings-surface=index]{background-color:#faf3e4}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner{--qj-header-row:clamp(76px,20vw,104px)}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner .qj-top-title{
+  display:block;font-size:1.9rem;font-weight:700;color:#5a3a20;letter-spacing:.14em;
+}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner .qj-icon{color:#5a3a20}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner .ui-icon-image{transform:none;filter:none}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row-group{gap:0;padding:6px 8% 110px}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row{
+  min-block-size:68px;padding:12px 6px;background:transparent;border:0;border-radius:0;
+  box-shadow:none;transform:none;border-block-end:1px solid rgba(176,74,58,.4);
+}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row:nth-child(even){
+  transform:none;border-block-end-color:rgba(46,90,66,.4);
+}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row::before,
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row::after{content:none}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row>span:not([aria-hidden]){color:#4a3018}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row>span:not([aria-hidden])::after{color:#a07c4e}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row i{color:#8a5a30}
+/* 全局素纸：深棕字、细线、无文字影 */
+.qj-preview[data-gingerbread]:not(.qj-preview-home){background-color:#faf3e4;color:#4a3018}
+.qj-preview[data-gingerbread]:not(.qj-preview-home) .qj-main{color:#4a3018}
+.qj-preview[data-gingerbread][data-settings-surface=detail] :is(.qj-row,.qj-settings-row){
+  border-block-end:1px solid rgba(176,74,58,.35);
+}
+.qj-preview[data-gingerbread][data-settings-surface=detail] :is(.qj-row,.qj-settings-row) :is(span,small,p){text-shadow:none}
+.qj-preview[data-gingerbread][data-settings-surface=detail] .qj-topbar :is(span,button){color:#4a3018;text-shadow:none}
+/* 小手机/情绪：纸面深字（不再深绿奶油字） */
+.qj-preview[data-gingerbread][data-theme-paper=phone] :is(.qj-topbar,.phone-launcher,.phone-launcher-home){color:#4a3018}
+.qj-preview[data-gingerbread][data-theme-paper=phone] :is(p,span,small,button,time){color:#4a3018;text-shadow:none}
+.qj-preview[data-gingerbread][data-theme-paper=phone] .phone-app-icon{color:#4a3018}
+.qj-preview[data-gingerbread] .phone-mood-dashboard :is(h2,h3,p,small,span){text-shadow:none}
+.qj-preview[data-gingerbread] .phone-mood-dashboard :is(section,.phone-mood-section){border-block-end:1px solid rgba(176,74,58,.35)}
+/* 夜梦回响：满屏信纸，深棕字，页码贴纸面 */
+.qj-preview[data-gingerbread] .dream-journal-paper[data-dream-cover=true]{
+  background:var(--dream-cover-art) center/cover no-repeat;border-color:transparent;
+}
+.qj-preview[data-gingerbread] .dream-journal-paper[data-dream-cover=true] :is(h2,p){color:#4a3018;text-shadow:none}
+.qj-preview[data-gingerbread] .dream-journal-paper[data-dream-cover=true] .dream-journal-mark{color:#b04a3a}
+.qj-preview[data-gingerbread]:has(.dream-journal) .qj-topbar :is(span,button,strong){color:#4a3018;text-shadow:none}
+.qj-preview[data-gingerbread] .dream-journal-open{color:#b04a3a;text-shadow:none}
+/* 聊天：气泡红绿虚线保留，输入框红虚线，顶栏字深棕 */
+.qj-preview[data-gingerbread].qj-preview-chat{color:#4a3018}
+.qj-preview[data-gingerbread] .qj-compose-box{border:1.8px dashed rgba(168,60,48,.75)}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner .qj-top-title{font-size:2.15rem!important}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row{border-block-end-style:solid}
+.qj-preview[data-gingerbread][data-settings-surface=detail] :is(.qj-row,.qj-settings-row){border-block-end-style:solid}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-top-title strong{font-size:2.05rem;font-weight:700;color:#5a3a20;letter-spacing:.16em}
