@@ -94,6 +94,13 @@ try{
  ;(await until(()=>row('多步工作流')?.querySelector('[aria-label="立即运行"]'),'工作流表单没有保存')).click()
  await until(()=>readWorkflows().find(x=>x.id==='run-a')?.lastRun?.status==='success',
    '多步工作流未成功：'+(readWorkflows().find(x=>x.id==='run-a')?.lastRun?.detail||''))
+ const disclosure=(await until(()=>row('多步工作流')?.querySelector('details.workflow-receipt'),'新的运行详情入口没有出现'))
+ check(!disclosure.open,'默认不应展开后台提示词')
+ disclosure.querySelector('summary').click()
+ await until(()=>disclosure.open&&disclosure.innerText.includes('第二步生成文本')&&disclosure.innerText.includes('第三步后台文本'),'运行详情没有实际输出')
+ check(disclosure.innerText.includes('甲聊天')&&disclosure.innerText.includes('后台已保存，不发到聊天')&&disclosure.innerText.includes('本机记忆整理完成'),'没说明每一步的去向')
+ check(!disclosure.innerText.includes('乙不可外泄的旧消息'),'详情串到另一助手')
+ disclosure.querySelector('summary').click()
  const saved=()=>JSON.parse(localStorage.getItem('ai-home.conversations'))
  const texts=()=>saved()[a][0].messages.map(m=>m.content)
  await until(()=>texts().includes('第二步生成文本'),'生成消息没写回')
@@ -131,6 +138,12 @@ try{
  row('多步工作流').querySelector('[aria-label="编辑"]').click()
  const actor=await until(()=>q('[aria-label="运行助手"]'),'编辑时运行助手选项丢失')
  check(actor.textContent.includes('工作流甲'),'平铺列表改变了工作流归属')
+ check(handleBack(),'编辑窗口未关闭')
+ await until(()=>row('多步工作流')?.querySelector('.workflow-receipt summary'),'编辑返回后无运行详情')
+ row('多步工作流').querySelector('.workflow-receipt summary').click()
+ ;(await until(()=>node('.workflow-receipt-target button','打开对话'),'缺少直达结果会话入口')).click()
+ await until(()=>q('.qj-chat[data-conversation-id="a-chat"]'),'打开对话没有进入这次实际投递的会话')
+ check(q('.qj-chat').innerText.includes('第二步生成文本')&&!q('.qj-chat').innerText.includes('主动第二步'),'聊天只该显示正文，不该展示后台指令')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)+' :: '+JSON.stringify(readWorkflows().map(({id,lastRun})=>({id,lastRun})))+' :: '+(q('.workflow-note[role=status]')?.textContent||'')+' :: '+calls.length}
 finally{window.fetch=original;delete window.AiHomeSystem;root.unmount()}

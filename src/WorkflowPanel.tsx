@@ -4,7 +4,7 @@ import {IconArrowDown,IconArrowUp,IconPlus,IconTrash} from './icons'
 import {SoftSelect} from './SoftSelect'
 import {pushBackHandler} from './backStack.mjs'
 import {confirmDialog} from './uiDialog'
-import {workflowTriggerSummary,workflowStepsSummary,type Workflow,type WorkflowStep,type WorkflowTrigger} from './workflows.mjs'
+import {workflowTriggerSummary,workflowStepsSummary,type Workflow,type WorkflowReceipt,type WorkflowStep,type WorkflowTrigger} from './workflows.mjs'
 import './WorkflowPanel.css'
 import {WorkflowRecord} from './WorkflowRecord'
 
@@ -19,6 +19,8 @@ export type WorkflowPanelProps={
   onSave:(draft:Workflow)=>Promise<Workflow>
   onRun:(id:string)=>Promise<void>
   onDelete:(id:string)=>Promise<void>
+  chatReceipt?:(assistantId:string,conversationId:string,deliveryId:string)=>{state:'written'|'pending'|'unknown'|'missing';title?:string;archived?:boolean}
+  onOpenReceiptChat?:(assistantId:string,conversationId:string)=>void
 }
 const triggerOptions=[
   {value:'daily',label:'每天定时'},{value:'interval',label:'固定间隔'},
@@ -188,15 +190,54 @@ export function WorkflowPanel(props:WorkflowPanelProps){
         const run=w.lastRun
         const running=run?.status==='running'
         return <WorkflowRecord key={w.id} name={w.name} owner={all?undefined:label(w.assistantId)} trigger={workflowTriggerSummary(w.trigger)}
-          state={<>{workflowStepsSummary(w.steps)} · {run?<>最近运行：<time dateTime={new Date(run.at).toISOString()}>{new Date(run.at).toLocaleString('zh-CN')}</time> · <b>{run.status==='success'?'成功':run.status==='failed'?'失败':'运行中'}</b>{run.detail&&<> · {run.detail}</>}</>:'尚未运行'}</>}
+          state={<>{workflowStepsSummary(w.steps)} · {run?<>最近运行：<time dateTime={new Date(run.at).toISOString()}>{new Date(run.at).toLocaleString('zh-CN')}</time> · <b>{run.status==='success'?'成功':run.status==='failed'?'失败':'运行中'}</b></>:'尚未运行'}</>}
           detail={run?.detail} enabled={w.enabled} locked={!!busy[w.id]} noRun={running} noEdit={running}
           onToggle={enabled=>void perform(w.id,()=>onSave({...w,enabled,updatedAt:Date.now()}),enabled?'已启用':'已停用')}
           onRun={()=>void perform(w.id,()=>onRun(w.id),'运行请求已完成')}
-          onEdit={()=>{++revision.current;setNotice('');setEditing(true);setDraft(w)}} onDelete={()=>void remove(w)}/>
+          onEdit={()=>{++revision.current;setNotice('');setEditing(true);setDraft(w)}} onDelete={()=>void remove(w)}>
+          <WorkflowReceiptLine flow={w} chatReceipt={props.chatReceipt} onOpenReceiptChat={props.onOpenReceiptChat}/>
+        </WorkflowRecord>
       })}
     </section>
     {message}
   </section>
+}
+
+const receiptKind={background:'仅后台，不发到聊天',memory:'记忆整理，不发到聊天',chat:'聊天',none:''}
+const receiptState={written:'已写入',pending:'等待写入',unknown:'当前聊天未找到这条消息',missing:'目标会话已不在列表'}
+function WorkflowReceiptLine({flow,chatReceipt,onOpenReceiptChat}:{flow:Workflow;chatReceipt:WorkflowPanelProps['chatReceipt'];onOpenReceiptChat:WorkflowPanelProps['onOpenReceiptChat']}){
+  const run=flow.lastRun
+  const entries=Array.isArray(run?.stepResults)?run.stepResults.filter((row):row is WorkflowReceipt=>
+    !!row&&Number.isInteger(row.index)&&row.index>=0&&row.index<16&&typeof row.id==='string').slice(0,16):[]
+  return <details className="workflow-receipt">
+    <summary><span>{run?'查看运行详情':'查看工作流指令'}</span><span aria-hidden="true" className="workflow-receipt-arrow"/></summary>
+    <div className="workflow-receipt-content">
+      {!entries.length&&<>
+        {run?.detail&&<p className="workflow-receipt-legacy">{run.detail}</p>}
+        <p className="workflow-note">{run?'这次运行没留下逐步详情。下面是当前配置，再运行一次会记录实际输出和去向。':'还没运行，下面是当前配置。'}</p>
+        <ol>{flow.steps.map((step,index)=><li key={step.id}>
+          <b>{index+1}. {stepOptions.find(x=>x.value===step.type)?.label}</b>
+          {'text' in step||'prompt' in step?<p className="workflow-receipt-text">{'text' in step?step.text:step.prompt}</p>:null}
+          {step.type==='prompt'&&<small>结果去向：{step.output==='chat'?'发到聊天':'仅后台'}</small>}
+        </li>)}</ol>
+      </>}
+      {!!entries.length&&<ol>{entries.map(row=>{
+        const target=row.kind==='chat'&&row.conversationId&&row.deliveryId?chatReceipt?.(flow.assistantId,row.conversationId,row.deliveryId):undefined
+        const name=target?.title||row.conversationTitle||'原会话'
+        return <li key={row.id+':'+row.index}>
+          <b>{row.index+1}. {stepOptions.find(x=>x.value===row.type)?.label||'步骤'}
+            <small>{row.status==='failed'?'失败':row.status==='skipped'?'未执行':'完成'}</small>
+          </b>
+          {typeof row.instruction==='string'&&row.instruction&&<><small>运行时的{row.type==='fixed'?'文本':'指令'}</small><p className="workflow-receipt-text">{row.instruction}{row.instructionClipped?'…':''}</p></>}
+          {typeof row.output==='string'&&row.output&&row.output!==row.instruction&&<><small>实际输出</small><p className="workflow-receipt-text">{row.output}{row.outputClipped?'…':''}</p></>}
+          {row.kind==='chat'&&row.conversationId?<div className="workflow-receipt-target">
+            <small>发往「{name}」 · {target?receiptState[target.state]:'当前未核实是否写入'}{target?.archived?' · 已归档':''}</small>
+            {!!target&&target.state!=='missing'&&!target.archived&&onOpenReceiptChat&&<button type="button" onClick={()=>onOpenReceiptChat(flow.assistantId,row.conversationId!)}>打开对话</button>}
+          </div>:typeof row.detail==='string'&&row.detail?<small>{row.detail}</small>:receiptKind[row.kind]&&<small>{receiptKind[row.kind]}</small>}
+        </li>
+      })}</ol>}
+    </div>
+  </details>
 }
 
 function Check({label,ariaLabel,checked,onChange,disabled}:{label:string;ariaLabel?:string;checked:boolean;onChange:(value:boolean)=>void;disabled?:boolean}){

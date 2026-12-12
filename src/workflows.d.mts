@@ -8,7 +8,8 @@ export type WorkflowStep=
   | {id:string;type:'fixed';text:string;notify:boolean}
   | {id:string;type:'memory'}
   | {id:string;type:'prompt';prompt:string;output:'background'|'chat';widgetId?:string}
-export type Workflow={id:string;assistantId:string;name:string;enabled:boolean;trigger:WorkflowTrigger;steps:WorkflowStep[];createdAt:number;updatedAt:number;createdBy?:'assistant';lastRun?:{at:number;status:'running'|'success'|'failed';detail?:string}}
+export type WorkflowReceipt={index:number;id:string;type:WorkflowStep['type'];status:'success'|'failed'|'skipped';kind:'chat'|'background'|'memory'|'none';instruction?:string;instructionClipped?:boolean;detail?:string;output?:string;outputClipped?:boolean;conversationId?:string;conversationTitle?:string;deliveryId?:string}
+export type Workflow={id:string;assistantId:string;name:string;enabled:boolean;trigger:WorkflowTrigger;steps:WorkflowStep[];createdAt:number;updatedAt:number;createdBy?:'assistant';lastRun?:{at:number;status:'running'|'success'|'failed';detail?:string;stepResults?:WorkflowReceipt[]}}
 export type WorkflowDraft=Pick<Workflow,'assistantId'|'name'|'enabled'|'trigger'|'steps'>&Partial<Workflow>
 export type WorkflowResult={status:'skipped';reason:string}|{status:'success'|'failed';runId?:string;detail?:string}
 export type WorkflowExecute=(workflow:Workflow,step:WorkflowStep,runId:string,index:number,signal:AbortSignal)=>unknown|Promise<unknown>

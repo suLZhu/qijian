@@ -205,20 +205,30 @@ async function runClaim({id,execute,manual=false,now=Date.now(),timeZone,lastUse
         listeners.push(()=>window.removeEventListener(event,observe))
       }
     }
-    let status='success',detail
+    let status='success',detail,index=0
+    const stepResults=[]
     try{
-      for(let i=0;i<workflow.steps.length;i++){
+      for(;index<workflow.steps.length;index++){
         check()
-        const result=await execute(workflow,workflow.steps[i],runId,i,controller.signal)
-        if(typeof result==='string'&&result.trim())detail=text(result,500)
+        const step=workflow.steps[index]
+        const result=await execute(workflow,step,runId,index,controller.signal)
+        const receipt=stepReceipt(step,index,'success',result)
+        stepResults.push(receipt)
+        if(receipt.detail)detail=receipt.detail
       }
       check()
-    }catch(error){status='failed';detail=controller.signal.aborted?'工作流已停用或删除':detailOf(error)}
+    }catch(error){
+      status='failed';detail=controller.signal.aborted?'工作流已停用或删除':detailOf(error)
+      if(workflow.steps[index])stepResults.push(stepReceipt(workflow.steps[index],index,'failed',detail))
+      for(let i=index+1;i<workflow.steps.length;i++)stepResults.push(stepReceipt(workflow.steps[i],i,'skipped'))
+    }
     const latest=readRaw(storage)
     if(latest.some(item=>item?.id===id&&item._claim===runId)){
-      write(storage,latest.map(item=>item?.id===id&&item._claim===runId?{
-        ...item,lastRun:{at:now,status,...(detail?{detail}:{})},
-      }:item),id)
+      const finish=(rows,logs)=>rows.map(item=>item?.id===id&&item._claim===runId?{
+        ...item,lastRun:{at:now,status,...(detail?{detail}:{}),...(logs&&stepResults.length?{stepResults}:{})},
+      }:item)
+      try{write(storage,boundedRunDetails(finish(latest,true),id),id)}
+      catch{write(storage,finish(latest,false),id)}
     }
     return {status,runId,...(detail?{detail}:{})}
   }catch(error){return {status:'failed',...(runId?{runId}:{}),detail:detailOf(error)}}
@@ -231,6 +241,38 @@ async function runClaim({id,execute,manual=false,now=Date.now(),timeZone,lastUse
     }
   }
 }
+// Keep only the latest detailed receipt per workflow and bound aggregate
+// log bytes. The chat outbox and successful occurrence claim stay separate.
+function boundedRunDetails(rows, newestId) {
+  let remaining=350_000
+  const sorted=[...rows].sort((a,b)=>Number(b?.id===newestId)-Number(a?.id===newestId)||(b?.lastRun?.at||0)-(a?.lastRun?.at||0))
+  const keep=new Set()
+  for(const row of sorted){
+    if(!Array.isArray(row?.lastRun?.stepResults))continue
+    const size=JSON.stringify(row.lastRun.stepResults).length
+    if(size<=remaining){keep.add(row.id);remaining-=size}
+  }
+  return rows.map(row=>{
+    if(!row?.lastRun?.stepResults||keep.has(row.id))return row
+    const {stepResults,...lastRun}=row.lastRun
+    return {...row,lastRun}
+  })
+}
+function stepReceipt(step,index,state,result){
+  const raw=step.type==='fixed'?step.text:'prompt' in step?step.prompt:''
+  const instruction=text(raw,12_000)
+  const kind=['chat','background','memory'].includes(result?.kind)?result.kind:'none'
+  const detail=text(typeof result==='string'?result:result?.detail,500)
+  const output=text(result?.output,3600)
+  const conversationId=text(result?.conversationId,300),deliveryId=text(result?.deliveryId,400)
+  const conversationTitle=text(result?.conversationTitle,160)
+  return {index,id:step.id,type:step.type,status:state,kind,
+    ...(instruction?{instruction,instructionClipped:raw.trim().length>instruction.length}:{}),
+    ...(detail?{detail}:{}),...(output?{output,outputClipped:result.output.trim().length>output.length}:{}),
+    ...(kind==='chat'&&conversationId&&deliveryId?{conversationId,deliveryId,conversationTitle}:{}),
+  }
+}
+
 export async function runWorkflow(options){
   const storage=options.storage??globalThis.localStorage
   const run=()=>runClaim({...options,storage})

@@ -60,3 +60,21 @@
 
 .workflow-panel .workflow-templates button{min-block-size:calc(var(--ui-control-height) - var(--space-2));padding:var(--space-half) var(--space-1);font-size:var(--type-meta);white-space:normal;text-align:center}
 .workflow-list:has(.legacy-workflow-card) > .workflow-empty{display:none}
+
+/* The last run is readable without turning each item into a log dashboard. */
+.workflow-receipt{border-block-start:1px solid var(--divider-color);margin-block-start:var(--space-1);min-inline-size:0}
+.workflow-receipt>summary{
+  cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;
+  min-block-size:36px;padding-inline:var(--space-half);color:var(--text-secondary);font-size:var(--type-caption)
+}
+.workflow-receipt>summary::-webkit-details-marker{display:none}
+.workflow-receipt-arrow{border:solid currentColor;border-width:0 1px 1px 0;width:6px;height:6px;transform:rotate(45deg);margin-inline-end:6px}
+.workflow-receipt[open] .workflow-receipt-arrow{transform:rotate(225deg)}
+.workflow-receipt-content>ol{list-style:none;padding:0;margin:0;display:grid;gap:0}
+.workflow-receipt-content li{display:grid;gap:4px;padding:8px 3px;border-block-end:1px solid var(--divider-color);min-inline-size:0}
+.workflow-receipt-content li:last-child{border-block-end:0}
+.workflow-receipt-content li>b{display:flex;align-items:baseline;justify-content:space-between;font-size:var(--type-caption)}
+.workflow-receipt-content small{color:var(--text-secondary);font-size:var(--type-meta);overflow-wrap:anywhere}
+.workflow-receipt-content .workflow-receipt-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text-primary)}
+.workflow-receipt-target{display:flex;flex-wrap:wrap;align-items:center;gap:3px 12px}
+.workflow-receipt-target button{padding:3px 5px;background:transparent;color:var(--accent-color);border:0;font:inherit;font-size:var(--type-caption);min-block-size:34px}

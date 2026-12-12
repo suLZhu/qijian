@@ -3303,17 +3303,19 @@ export default function App() {
       const conversation=resolveConversation(target,current?.id)
       if(!conversation)throw Error('未找到目标助手的会话。')
       workflowAnchor.current.set(runId,conversation.id)
-      enqueueWorkflowDelivery({id:runId+':'+index,assistantId:target,conversationId:conversation.id,text,at:Date.now(),notify,restoreIfMissing:!current})
+      const deliveryId=runId+':'+index
+      enqueueWorkflowDelivery({id:deliveryId,assistantId:target,conversationId:conversation.id,text,at:Date.now(),notify,restoreIfMissing:!current})
       flushWorkflowOutput()
+      return {kind:'chat' as const,conversationId:conversation.id,conversationTitle:conversation.title,deliveryId,output:text,detail:'消息已提交到会话'}
     }
-    if(step.type==='fixed'){publish(step.text,step.notify);return '固定文本已发到对话'}
+    if(step.type==='fixed')return publish(step.text,step.notify)
     if(step.type==='memory'){
       if(isLocalMode()){
         const result=await organizeAssistantLocally(target,undefined,signal)
-        return '本机记忆整理完成 · 新增 '+result.created+' 条'
+        return {kind:'memory',detail:'本机记忆整理完成 · 新增 '+result.created+' 条'}
       }
       const {maintenance}=await runServerMemoryMaintenance(target)
-      return '服务器记忆维护完成 · 合并 '+maintenance.merged+' 条，归档 '+maintenance.archived+' 条'
+      return {kind:'memory',detail:'服务器记忆维护完成 · 合并 '+maintenance.merged+' 条，归档 '+maintenance.archived+' 条'}
     }
     const card=charactersRef.current[target]
     const style=[card?.description,card?.language,card?.definition].filter(Boolean).join('；').slice(0,3500)
@@ -3369,16 +3371,16 @@ export default function App() {
       if(!text)throw Error(step.type==='ai'?'模型没有返回可直接发出的对话正文，未发送消息。':'模型未返回可用结果。')
       timed.throwIfAborted()
     }finally{deadline.dispose()}
-    if(step.type==='ai'){publish(text,step.notify);return '主动消息已发到对话'}
+    if(step.type==='ai')return publish(text,step.notify)
     if(step.widgetId){
       if(!readPhoneLayout(target).some(widget=>widget.id===step.widgetId&&widget.type==='custom'&&widget.state.game!=='gomoku')){
         throw Error('指定微件不存在或不支持写入，未更改手机数据。')
       }
       await handleWidgetRequest({op:'set',id:1,key:'workflow_result',value:text.slice(0,500)},{person:target,id:step.widgetId,approved:false})
     }
-    if(step.output==='chat'){publish(text,false);return '处理结果已发到对话'}
+    if(step.output==='chat')return publish(text,false)
     recordWorkflowBackground({workflowId:workflow.id,assistantId:target,stepId:step.id,runId,text,at:Date.now()})
-    return '后台已保存：'+text.slice(0,120)
+    return {kind:'background',detail:'后台已保存，不发到聊天',output:text}
   }
   const workflowRuntime=useRef({execute:executeWorkflowStep,environment:workflowEnvironment,flush:flushWorkflowOutput})
   workflowRuntime.current={execute:executeWorkflowStep,environment:workflowEnvironment,flush:flushWorkflowOutput}
@@ -3898,6 +3900,18 @@ export default function App() {
       models={vendors.filter(v=>v.enabled!==false).flatMap(v=>v.models.filter(m=>m.selected&&!m.hidden).map(m=>({vendorId:v.id,model:m.id,label:v.name+' · '+(m.name||m.id)})))}
       widgets={assistants.flatMap(a=>readPhoneLayout(a.id).filter(w=>w.type==='custom'&&w.state.game!=='gomoku').map(w=>({assistantId:a.id,id:w.id,label:String(w.state.title||w.id)})))}
       workflows={workflows}
+      chatReceipt={(assistantId,conversationId,deliveryId)=>{
+        const row=(conversations[assistantId]||[]).find(c=>c.id===conversationId)
+        if(!row)return {state:'missing'}
+        const state=row.messages.some(m=>m.taskRunId===deliveryId)?'written':
+          pendingWorkflowDeliveries().some(m=>m.id===deliveryId&&m.assistantId===assistantId&&m.conversationId===conversationId)?'pending':'unknown'
+        return {state,title:row.title,archived:!!row.archived}
+      }}
+      onOpenReceiptChat={(assistantId,conversationId)=>{
+        const row=(conversationsRef.current[assistantId]||[]).find(c=>c.id===conversationId&&!c.archived)
+        if(!row)return
+        activateConversation(assistantId,row);setOpenChatSignal(value=>value+1)
+      }}
       onSave={async draft=>{
         if(!assistantsRef.current.some(a=>a.id===draft.assistantId))throw Error('请选择有效的助手。')
         return saveWorkflow(draft)

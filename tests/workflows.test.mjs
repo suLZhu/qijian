@@ -107,3 +107,33 @@ test('disabled workflow can be tried once intentionally and re-enable starts a f
   assert.equal((await runWorkflow({id:'w',storage,now:initial+120001,execute})).reason,'not-due')
   assert.equal((await runWorkflow({id:'w',storage,now:initial+180000,execute})).status,'success')
 })
+
+
+test('运行详情按步骤保存输出、去向与失败边界，编辑不会重写旧指令',async()=>{
+ const storage=store()
+ const steps=[
+  {id:'p',type:'prompt',prompt:'一条后台指令',output:'background'},
+  {id:'a',type:'ai',prompt:'一条主动问候'},
+  {id:'last',type:'memory'},
+ ]
+ const saved=workflow(storage,{type:'manual'},{steps})
+ const run=await runWorkflow({id:saved.id,storage,manual:true,now:initial+1000,
+  execute:async(_flow,step)=>{
+   if(step.id==='p') return {kind:'background',detail:'后台已保存',output:'后台内容'}
+   if(step.id==='a') throw Error('模拟失败')
+  }})
+ assert.equal(run.status,'failed')
+ const {lastRun}=readWorkflows(storage)[0]
+ assert.equal(lastRun.stepResults[0].output,'后台内容')
+ assert.equal(lastRun.stepResults[1].detail,'模拟失败')
+ assert.equal(lastRun.stepResults[2].status,'skipped')
+ saveWorkflow({...saved,steps:[{...steps[0],prompt:'后来改了'},...steps.slice(1)]},storage,initial+2000)
+ assert.equal(readWorkflows(storage)[0].lastRun.stepResults[0].instruction,'一条后台指令')
+ const sent=await runWorkflow({id:saved.id,storage,manual:true,now:initial+3000,
+  execute:async(_,step)=>step.id==='a'?{kind:'chat',output:'实际发出的正文',conversationId:'conv',conversationTitle:'指定会话',deliveryId:'outbox-id'}:'完成'})
+ assert.equal(sent.status,'success')
+ const result=readWorkflows(storage)[0].lastRun.stepResults[1]
+ assert.equal(result.conversationId,'conv')
+ assert.equal(result.deliveryId,'outbox-id')
+ assert.equal(result.output,'实际发出的正文')
+})
