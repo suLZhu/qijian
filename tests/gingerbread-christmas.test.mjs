@@ -26,3 +26,5 @@ test('gingerbread christmas is a complete built-in skin at crayon coverage',asyn
  const {record,flowers}=themeWindowArt(pack)
  assert.ok(record&&flowers&&record!==flowers)
 })
+
+// 5.53 CI rerun
