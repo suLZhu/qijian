@@ -255,3 +255,57 @@
 .qj-home[data-home-layout=gingerbread] .qj-window-stamp time{font-size:.95rem;font-weight:800;color:#fff8e6;text-shadow:0 1px 2px rgba(20,10,2,1),0 0 6px rgba(20,10,2,.9)}
 .qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner{background-position:center 32%}
 .qj-preview[data-gingerbread][data-settings-surface=detail] .qj-topbar :is(span,button){color:#3b2a1a;text-shadow:0 1px 0 rgba(253,246,227,.9),0 0 8px rgba(253,246,227,.8)}
+
+/* ── v7 总原则：一页一张整屏底图，字与框架直接贴上去 ──
+   底图只画在 .qj-preview 壳层一次（状态栏到屏幕底 full-bleed），
+   顶栏/内容/输入框等子容器一律透明，不再各自贴图造成分段接缝。 */
+.qj-preview[data-gingerbread]{
+  background-image:var(--page-paper,none);
+  background-size:cover;background-position:center;background-repeat:no-repeat;
+}
+/* 主页/设置一级的底图是合成好的整屋/整墙单图，拉满整屏不裁切 */
+.qj-preview-home[data-gingerbread],
+.qj-preview[data-gingerbread][data-settings-surface=index]{
+  background-image:var(--page-paper,none);
+  background-size:100% 100%;background-position:center;background-repeat:no-repeat;
+}
+/* 子容器全部透明：禁止顶栏一张、内容一张、输入框一张 */
+.qj-preview[data-gingerbread] :is(
+  .qj-main,.qj-page,.qj-topbar,.qj-chat-topbar,.qj-home-topbar,.qj-settings-banner,
+  .qj-chat,.qj-composer,.qj-compose-box,.qj-circle-composer,.phone-theme-scope,
+  .phone-space,.qj-row-group,.qj-settings-page,.qj-settings-tabs,.qj-bottom
+){background:transparent;background-image:none;box-shadow:none}
+.qj-preview[data-gingerbread] :is(.qj-paper-header-print,.qj-paper-footer-print){display:none!important}
+/* 设置一级：木牌与花环已在整墙底图里，横幅只留高度给返回按钮贴上去 */
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner{
+  --qj-header-row:clamp(104px,30vw,148px);border-block-end:0;
+}
+/* 聊天/圈子：室内/糖果单图贯通顶栏到输入框 */
+.qj-preview[data-gingerbread].qj-preview-chat{background-image:var(--paper-chat)}
+.qj-preview[data-gingerbread].qj-preview-circle-chat{background-image:var(--paper-circle-chat)}
+.qj-preview[data-gingerbread] .qj-chat{background:transparent;background-image:none}
+/* 夜梦回响：日记本装满整个屏幕，不要底部留白 */
+.qj-preview[data-gingerbread] .phone-memory-space:has(.dream-journal),
+.qj-preview[data-gingerbread] .qj-main:has(.dream-journal){overflow:hidden}
+.qj-preview[data-gingerbread] .dream-journal{
+  position:relative;width:100%;height:100%;display:flex;flex-direction:column;margin:0;
+}
+.qj-preview[data-gingerbread] .dream-journal-paper{
+  flex:1;min-block-size:0;width:100%;border:0;border-radius:0;box-shadow:none;
+  padding:var(--space-5) clamp(var(--space-5),8vw,3rem) var(--space-4);
+}
+.qj-preview[data-gingerbread] .dream-journal-paper[data-dream-cover=true]{
+  background:linear-gradient(180deg,rgba(16,32,44,.10),rgba(16,32,44,.30)),var(--dream-cover-art) center/cover no-repeat;
+}
+.qj-preview[data-gingerbread] .dream-journal-paper[data-dream-cover=true]::before{inset:14px}
+.qj-preview[data-gingerbread] .dream-journal-pager{
+  position:absolute;inset-inline:0;bottom:calc(6px + var(--app-safe-bottom,0px));z-index:3;
+  margin:0;padding:0;background:transparent;color:#5f4426;
+}
+.qj-preview[data-gingerbread] .dream-journal-pager :is(span,button){color:#5f4426}
+.qj-preview[data-gingerbread] .qj-main:has(.dream-journal){display:flex;flex-direction:column}
+.qj-preview[data-gingerbread] .phone-theme-scope:has(.dream-journal){flex:1;min-block-size:0;display:flex;flex-direction:column}
+.qj-preview[data-gingerbread] .phone-memory-space:has(.dream-journal){flex:1;min-block-size:0;padding:0}
+.qj-preview[data-gingerbread] section[data-memory-scene=dream]{height:100%}
+.qj-preview[data-gingerbread]:has(.dream-journal) .qj-topbar :is(span,button,strong){color:#fdf3dc;text-shadow:0 1px 6px rgba(10,20,30,.85)}
+.qj-preview[data-gingerbread] .dream-journal-open{color:#fdf3dc;text-shadow:0 1px 8px rgba(10,20,30,.9)}
