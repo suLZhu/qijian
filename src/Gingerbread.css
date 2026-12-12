@@ -378,3 +378,29 @@
   border-image:none!important;border-block-end-style:solid!important;
 }
 .qj-preview[data-gingerbread][data-settings-surface=index] .qj-row{border-block-end-width:1px}
+
+/* ── 素纸版顶部/底部衔接修复 ──
+   底图已统一重排：顶部冬青角饰、底部三元素等高同基线坐虚线地面。
+   此处修 UI 层：设置二级大标题填顶部、灯笼默认右下避开列表。 */
+.qj-preview[data-gingerbread]{--qj-rail-y:92.5%}
+.qj-preview-home[data-gingerbread]{--qj-rail-y:87%}
+.qj-preview[data-gingerbread].qj-preview-chat,
+.qj-preview[data-gingerbread].qj-preview-circle-chat{--qj-rail-y:66%}
+.qj-preview[data-gingerbread][data-theme-paper=phone]{--qj-rail-y:79%}
+.qj-preview[data-gingerbread][data-settings-surface=detail] .qj-topbar{
+  --qj-header-row:clamp(64px,17vw,84px);align-items:flex-end;padding-bottom:6px;
+}
+.qj-preview[data-gingerbread] .qj-settings-detail-title{
+  flex:1;min-inline-size:0;text-align:left;
+}
+.qj-preview[data-gingerbread] .qj-settings-detail-title strong{
+  font-size:1.65rem;font-weight:700;color:#5a3a20;letter-spacing:.1em;line-height:1.15;
+}
+.qj-preview[data-gingerbread][data-settings-surface=detail] .qj-topbar .qj-icon{color:#5a3a20;margin-bottom:2px}
+/* 设置一级标题与顶部冬青角饰错开，避免压字 */
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner{align-items:flex-end;padding-bottom:4px}
+.qj-preview[data-gingerbread] :is(.qj-topbar,.qj-settings-banner){background-image:none!important}
+.qj-preview[data-gingerbread][data-theme-paper=phone]{--qj-rail-y:70%}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row-group{padding-bottom:150px}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row{min-block-size:58px;padding-block:8px}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner{--qj-header-row:clamp(64px,17vw,84px)}
