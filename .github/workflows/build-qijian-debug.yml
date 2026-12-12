@@ -62,7 +62,8 @@ jobs:
         run: |
           chmod +x android/gradlew
           cd android
-          ./gradlew --no-daemon assembleDebug
+          set -o pipefail
+          ./gradlew --no-daemon assembleDebug 2>&1 | tee /tmp/gradle.log || { tail -c 3500 /tmp/gradle.log | while IFS= read -r line; do echo "::error::$line"; done; exit 1; }
       - name: Upload Qijian debug APK
         uses: actions/upload-artifact@v4
         with:
