@@ -14,7 +14,7 @@ export const assistantWorkflowTools=[
     quietStart:{type:'string',description:'静默触发的免打扰开始 HH:mm，默认 23:00'},
     quietEnd:{type:'string',description:'静默触发的免打扰结束 HH:mm，默认 08:00'},
     steps:{type:'array',minItems:1,maxItems:4,items:{type:'object',properties:{
-      type:strings(['fixed','ai','memory','prompt'],'固定文字、生成主动消息、整理记忆、静默处理'),
+      type:strings(['fixed','ai','memory','prompt'],'固定文字、生成主动消息、整理记忆、执行提示词（结果折叠在常聊窗口，无通知）'),
       text:{type:'string',maxLength:2000,description:'fixed 的消息正文，或 ai/prompt 的指令；memory 不需要'},
     },required:['type'],additionalProperties:false}},
   },['name','trigger','steps']),
@@ -46,7 +46,7 @@ function toSteps(values){
     if(!text||text.length>2000)throw Error('步骤内容须为 1 至 2000 字')
     if(step.type==='fixed'&&!looksLikeWorkflowInstructions(text))return {type:'fixed',text,notify:false}
     if(step.type==='ai'||step.type==='fixed')return {type:'ai',prompt:text,recent:true,context:true,notify:false}
-    if(step.type==='prompt')return {type:'prompt',prompt:text,output:'background'}
+    if(step.type==='prompt')return {type:'prompt',prompt:text,output:'folded'}
     throw Error('不支持的工作流动作')
   })
 }

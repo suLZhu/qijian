@@ -1,6 +1,6 @@
 // Persist generated outputs before changing chat. A later tick replays only the
 // delivery, never the model request or another automatic workflow occurrence.
-export type WorkflowDelivery={id:string;assistantId:string;conversationId:string;text:string;at:number;notify:boolean;restoreIfMissing?:boolean}
+export type WorkflowDelivery={id:string;assistantId:string;conversationId:string;text:string;at:number;notify:boolean;presentation?:'folded';instruction?:string;restoreIfMissing?:boolean}
 const OUTBOX='ai-home.workflowOutbox.v1'
 const RESULTS='ai-home.workflowBackground.v1'
 function read<T>(key:string):Record<string,T>{

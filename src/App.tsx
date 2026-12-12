@@ -1,5 +1,5 @@
 import { createLatentWindowRecall } from './latentWindowRecall.mjs'
-import {NATURAL_WORKFLOW_REQUEST,workflowStepForReply,workflowChatHistory,workflowReplyText} from './workflowChatReply.mjs'
+import {NATURAL_WORKFLOW_REQUEST,workflowStepForReply,workflowConversation,workflowChatHistory,workflowReplyText} from './workflowChatReply.mjs'
 import {currentLargeChats, largeChatEnabled, largeChatPending, isChatQuota, saveLargeChats, noteActiveConversationIds, readChatStorage, reserveChatMarker, stripChatSnapshot} from './largeChatStore.mjs'
 import {bootLog} from './bootLog.mjs'
 import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,parsePulseDecision,type PulseAction,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
@@ -208,7 +208,7 @@ function alignCardNames(cards:Record<string,CharacterCard>|null|undefined, names
 type Tool = '人物设置' | '世界书' | '记忆面板' | '工作流' | '自主生活' | 'MCP' | '模型设置' | 'SKILL 技能库' | '工具调用看板' | '助手档案'
 type MessageAttachment = { name: string; type: string; size: number; preview?: string; dataUrl?: string; textContent?: string; assetId?: string; widgetId?: string; sticker?: boolean; voiceTranscript?: string; voiceRecognitionFailure?: VoiceRecognitionFailure }
 type TokenUsage = { rounds?: LedgerRound[]; ledgerRunId?: string; at?: string; model?: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; cacheReadTokens?: number; elapsedMs?: number; preflightMs?: number; firstTokenMs?: number; streamMs?: number; tokensPerSecond?: number }
-type ChatMessage = { toolRunId?:string|null; turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string }
+type ChatMessage = { toolRunId?:string|null; turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; workflowFolded?:boolean; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string }
 type Conversation = { archived?:boolean; id:string; title:string; messages:ChatMessage[]; updatedAt:string; summary?:string; summaryThroughId?:string; summaryThrough?:number; summaryAt?:string; summaryKind?:'excerpt' }
 
 async function settleWithin<T>(promise:Promise<T>, timeoutMs:number, fallback:T):Promise<T>{
@@ -1839,7 +1839,7 @@ export default function App() {
       // 缓发 flush：把已显示的待发消息从历史里排除，随后合并成一条最终 user 消息——
       // 同一条消息绝不在请求里出现两次（气泡也不重复插入）。
       const queuedFilter=options.queuedIds?new Set(options.queuedIds):null
-      const availableForHistory=(m:ChatMessage)=>(asksForDream || !m.nonFactual) && !(m.id && queuedFilter?.has(m.id))
+      const availableForHistory=(m:ChatMessage)=>!m.workflowFolded && (asksForDream || !m.nonFactual) && !(m.id && queuedFilter?.has(m.id))
         &&memoryHistoryReady&&memoryHistoryAllowed(m,sendConversationId,ledger,{historyQuery:wantsFactHistory})
       const priorHistory=(leanHistory&&!lookBack?recallSafeHistory.slice(-64):recallSafeHistory).filter(availableForHistory)
       // ── 上下文压缩 ──────────────────────────────────────────────
@@ -3232,9 +3232,9 @@ export default function App() {
   const publishedWorkflowOutputs=useRef(new Set<string>())
   const workflowAnchor=useRef(new Map<string,string>())
   const workflowEnvironment=(target:string)=>{
-    const histories=conversationsRef.current[target]||[]
+    const current=workflowConversation(conversationsRef.current[target]||[],activeConversationIdsRef.current[target])
     let lastUserAt=0
-    for(const c of histories) for(const m of c.messages||[]) if(m.role==='user'&&m.at){
+    for(const m of current?.messages||[]) if(m.role==='user'&&m.at&&!m.taskRunId&&!m.nonFactual&&!m.id?.startsWith('pending-')){
       const at=Date.parse(m.at)
       if(Number.isFinite(at)&&at<=Date.now())lastUserAt=Math.max(lastUserAt,at)
     }
@@ -3278,7 +3278,8 @@ export default function App() {
         setConversations(old=>old[out.assistantId]?.some(c=>c.id===created.id)?old:{...old,[out.assistantId]:[...(old[out.assistantId]||[]),created]})
       }
       updateActiveConversationMessages(out.assistantId,items=>items.some(m=>m.taskRunId===out.id)?items:
-        [...items,{id:'workflow-output:'+out.id,taskRunId:out.id,role:'assistant',at:new Date(out.at).toISOString(),content:out.text,contextNote:'工作流'}],conversation.id)
+        [...items,{id:'workflow-output:'+out.id,taskRunId:out.id,role:'assistant',at:new Date(out.at).toISOString(),content:out.text,contextNote:'工作流',taskDetails:typeof out.instruction==='string'?out.instruction:undefined,
+          ...(out.presentation==='folded'?{workflowFolded:true,nonFactual:true}:{})}],conversation.id)
       firstDirtyAtRef.current=Date.now()-CLOUD_FLUSH_MAX_MS
     }
   }
@@ -3291,10 +3292,10 @@ export default function App() {
     const available=conversationsRef.current[target]||[]
     const existingAnchor=workflowAnchor.current.get(runId)
     const current=(existingAnchor?available.find(c=>c.id===existingAnchor&&!c.archived):null)??
-      available.find(c=>c.id===activeConversationIdsRef.current[target]&&!c.archived)??available.find(c=>!c.archived)
+      workflowConversation(available,activeConversationIdsRef.current[target])
     if(current&&!existingAnchor)workflowAnchor.current.set(runId,current.id)
     const history=current?.messages||[]
-    const publish=(text:string,notify:boolean)=>{
+    const publish=(text:string,notify:boolean,folded=false)=>{
       signal.throwIfAborted()
       if(!assistantsRef.current.some(a=>a.id===target))throw Error('工作流所属助手已不存在。')
       if(current&&!conversationsRef.current[target]?.some(row=>row.id===current.id&&!row.archived)){
@@ -3304,7 +3305,8 @@ export default function App() {
       if(!conversation)throw Error('未找到目标助手的会话。')
       workflowAnchor.current.set(runId,conversation.id)
       const deliveryId=runId+':'+index
-      enqueueWorkflowDelivery({id:deliveryId,assistantId:target,conversationId:conversation.id,text,at:Date.now(),notify,restoreIfMissing:!current})
+      enqueueWorkflowDelivery({id:deliveryId,assistantId:target,conversationId:conversation.id,text,at:Date.now(),notify,restoreIfMissing:!current,
+        ...(folded?{presentation:'folded' as const}:{}),...((step.type==='prompt'||step.type==='ai')?{instruction:step.prompt}:{})})
       flushWorkflowOutput()
       return {kind:'chat' as const,conversationId:conversation.id,conversationTitle:conversation.title,deliveryId,output:text,detail:'消息已提交到会话'}
     }
@@ -3379,6 +3381,7 @@ export default function App() {
       await handleWidgetRequest({op:'set',id:1,key:'workflow_result',value:text.slice(0,500)},{person:target,id:step.widgetId,approved:false})
     }
     if(step.output==='chat')return publish(text,false)
+    if(step.output!=='background'||!step.widgetId)return publish(text,false,true)
     recordWorkflowBackground({workflowId:workflow.id,assistantId:target,stepId:step.id,runId,text,at:Date.now()})
     return {kind:'background',detail:'后台已保存，不发到聊天',output:text}
   }

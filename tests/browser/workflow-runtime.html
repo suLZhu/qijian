@@ -22,12 +22,14 @@ const a='assistant-yanweixi',b='assistant-yanshuo',origin='https://workflow.fixt
 const calls=[],notifications=[]
 try{
  const at=new Date(Date.now()-131*60000).toISOString(), now=Date.now()
- const conv={ [a]:[{id:'a-chat',title:'甲聊天',updatedAt:at,messages:[{id:'user-a',role:'user',at,content:'甲自己的旧消息'}]}],
+ const conv={ [a]:[{id:'a-chat',title:'甲聊天',updatedAt:at,messages:[{id:'user-a',role:'user',at,content:'甲自己的旧消息'}]},
+     {id:'a-unused',title:'刚点开的窗口',updatedAt:new Date(now).toISOString(),messages:[]},
+     {id:'a-archived',title:'归档窗口',archived:true,updatedAt:new Date(now).toISOString(),messages:[{id:'archived-user',role:'user',content:'归档不可投递',at:new Date(now).toISOString()}]}],
    [b]:[{id:'b-chat',title:'乙聊天',updatedAt:at,messages:[{id:'user-b',role:'user',at,content:'乙不可外泄的旧消息'}]}] }
  const skip={id:'legacy-fixture-1',person:a,title:'以前的夜间任务',run_at:new Date(now+86400000).toISOString(),prompt:'旧提醒内容',recurrence:'weekly',status:'paused',execution_mode:'reminder',conversation_id:'a-chat'}
  const seed={
    'ai-home.assistants':[{id:a,name:'工作流甲',createdAt:at},{id:b,name:'工作流乙',createdAt:at}],
-   'ai-home.conversations':conv,'ai-home.activeConversationIds':{[a]:'a-chat',[b]:'b-chat'},
+   'ai-home.conversations':conv,'ai-home.activeConversationIds':{[a]:'a-unused',[b]:'b-chat'},
    'ai-home.modelConfig':{[a]:{endpoint:origin,model:'mock-a'},[b]:{endpoint:origin,model:'mock-b'}},
    'ai-home.apiKey':{[a]:'only-test-a',[b]:'only-test-b'},'ai-home.chatDisplay':{toolsEnabled:false,timeEnabled:false},
    'ai-home.local.tasks':[skip],
@@ -98,15 +100,16 @@ try{
  check(!disclosure.open,'默认不应展开后台提示词')
  disclosure.querySelector('summary').click()
  await until(()=>disclosure.open&&disclosure.innerText.includes('第二步生成文本')&&disclosure.innerText.includes('第三步后台文本'),'运行详情没有实际输出')
- check(disclosure.innerText.includes('甲聊天')&&disclosure.innerText.includes('后台已保存，不发到聊天')&&disclosure.innerText.includes('本机记忆整理完成'),'没说明每一步的去向')
+ check(disclosure.innerText.includes('甲聊天')&&disclosure.innerText.includes('发往「甲聊天」')&&disclosure.innerText.includes('本机记忆整理完成'),'没说明每一步的去向')
  check(!disclosure.innerText.includes('乙不可外泄的旧消息'),'详情串到另一助手')
  disclosure.querySelector('summary').click()
  const saved=()=>JSON.parse(localStorage.getItem('ai-home.conversations'))
  const texts=()=>saved()[a][0].messages.map(m=>m.content)
  await until(()=>texts().includes('第二步生成文本'),'生成消息没写回')
- check(texts().indexOf('第一步固定文本')<texts().indexOf('第二步生成文本')&&!texts().includes('第三步后台文本'),'顺序失效或后台结果泄露在聊天')
- const background=JSON.parse(localStorage.getItem('ai-home.workflowBackground.v1'))
- check(Object.values(background).some(x=>x.assistantId===a&&x.text==='第三步后台文本'),'后台结果没写入当前助手')
+ check(texts().indexOf('第一步固定文本')<texts().indexOf('第二步生成文本')&&texts().includes('第三步后台文本'),'结果未按顺序写入常聊窗口')
+ const folded=saved()[a][0].messages.find(m=>m.content==='第三步后台文本')
+ check(folded?.workflowFolded&&folded.taskDetails==='静默第三步'&&folded.nonFactual,'旧仅后台未变成折叠记录')
+ check(saved()[a].filter(c=>c.id!=='a-chat').every(c=>!c.messages.some(m=>m.taskRunId)),'发到了刚点开的空窗或归档窗口')
  check(calls.length===2&&calls.every(p=>p.model==='mock-a'),'固定文本或记忆整理消耗了模型额度，或串到其他助手')
  const ai=calls[0].messages.map(m=>m.content).join('\n')
  check(!ai.includes(retiredText),'已撤回的原话仍进入工作流')
@@ -144,6 +147,12 @@ try{
  ;(await until(()=>node('.workflow-receipt-target button','打开对话'),'缺少直达结果会话入口')).click()
  await until(()=>q('.qj-chat[data-conversation-id="a-chat"]'),'打开对话没有进入这次实际投递的会话')
  check(q('.qj-chat').innerText.includes('第二步生成文本')&&!q('.qj-chat').innerText.includes('主动第二步'),'聊天只该显示正文，不该展示后台指令')
+ const line=q('.qj-chat .qj-workflow-folded details')
+ check(line&&!line.open&&line.querySelector('summary').innerText.includes('工作流记录')&&!q('.qj-chat').innerText.includes('第三步后台文本'),'默认未藏起指令和结果')
+ line.querySelector('summary').click()
+ await until(()=>line.open&&line.innerText.includes('静默第三步')&&line.innerText.includes('第三步后台文本'),'点击细线没展开结果')
+ const aiLine=[...document.querySelectorAll('.qj-chat .qj-chat-workflow')].find(el=>el.querySelector('summary').textContent==='工作流指令')
+ check(aiLine&&!aiLine.open,'AI 正常回复没有折叠指令')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)+' :: '+JSON.stringify(readWorkflows().map(({id,lastRun})=>({id,lastRun})))+' :: '+(q('.workflow-note[role=status]')?.textContent||'')+' :: '+calls.length}
 finally{window.fetch=original;delete window.AiHomeSystem;root.unmount()}

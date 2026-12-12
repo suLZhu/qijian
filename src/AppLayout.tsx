@@ -82,7 +82,7 @@ const READ_LETTERS_KEY='ai-home.home.readLetters.v1'
 type View = 'moments' | 'circle-chat' | 'home' | 'chat' | 'phone' | 'phone-call' | 'phone-mood' | 'memory-space' | 'album' | 'settings' | 'theme' | 'profile'
 type Person = string
 type AssistantView = { id: string; name: string; avatar?:string }
-type MessageView = TokenMessage&{ content:string; toolRunId?:string|null; reasoning?:string; contextNote?:string; taskDetails?:string; historyVisionNotice?:string; attachments?:Attachment[] }
+type MessageView = TokenMessage&{ content:string; toolRunId?:string|null; reasoning?:string; contextNote?:string; taskDetails?:string; workflowFolded?:boolean; historyVisionNotice?:string; attachments?:Attachment[] }
 type ConversationView = { archived?: boolean; id: string; title: string; messages: MessageView[]; updatedAt?:string }
 type Attachment = { name:string; type:string; size:number; preview?:string; dataUrl?:string; textContent?:string; assetId?:string; widgetId?:string; sticker?:boolean; voiceTranscript?:string; voiceRecognitionFailure?:VoiceRecognitionFailure }
 type AppLayoutProps = {
@@ -871,6 +871,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
               src={assetUrl(a.preview||a.dataUrl||'/api/attachments/'+encodeURIComponent(a.assetId||''))}/>
           )||[]
           const hasVoice=voiceBars.length>0
+          const workflowFolded=m.workflowFolded===true&&m.id?.startsWith('workflow-output:')
+          const workflowTrace=m.id?.startsWith('workflow-output:')&&(workflowFolded||typeof m.taskDetails==='string'&&m.taskDetails.trim())
           const text=cleanupMessageText(m.content||'')
           const showReasoning=Boolean(display.showReasoning&&m.reasoning)
           const calls=display.showToolCalls&&m.role==='assistant'&&m.id
@@ -914,7 +916,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             {[...stickerIndexes].map(index=>renderAttachment(files[index],index))}
           </div>
           const externalAttachments=files.map((a,j)=>stickerIndexes.has(j)?null:renderAttachment(a,j))
-          return <div key={m.id||historyStart+i} className={'qj-message '+(selecting?'selecting ':'')+(m.role==='user'?'mine':'from')}
+          return <div key={m.id||historyStart+i} className={'qj-message '+(selecting?'selecting ':'')+(m.role==='user'?'mine':'from')+(workflowFolded?' qj-workflow-folded':'')}
             onPointerDown={e=>{
               const target=e.target as HTMLElement
               if(e.button!==0||(!m.id&&!photos.length)||selecting||target.closest('button,input,textarea,summary'))return
@@ -929,15 +931,22 @@ export default function AppLayout(props:AppLayoutProps = {}) {
               event.preventDefault();event.stopPropagation();toggleSelected(m.id)
             }}>
             {selecting&&m.id&&<label className="qj-select-rail"><input type="checkbox" checked={selected.includes(m.id)}
-              aria-label={'选择第 '+(historyStart+i+1)+' 条消息'} onChange={()=>toggleSelected(m.id!)}/></label>}{m.role!=='user'&&display.assistantAvatar&&<span className="qj-avatar">{avatar(person)}</span>}
-        {waiting?<ChatWaitingIndicator label={generationLabel}/>:<div className="qj-message-content">{(display.time || (m.role === 'user' ? display.userName : display.assistantName)) && <div className="qj-message-meta">
+              aria-label={'选择第 '+(historyStart+i+1)+' 条消息'} onChange={()=>toggleSelected(m.id!)}/></label>}{m.role!=='user'&&!workflowFolded&&display.assistantAvatar&&<span className="qj-avatar">{avatar(person)}</span>}
+        {waiting?<ChatWaitingIndicator label={generationLabel}/>:<div className="qj-message-content">{!workflowFolded&&(display.time || (m.role === 'user' ? display.userName : display.assistantName)) && <div className="qj-message-meta">
           {m.role==='user' ? (display.userName && (props.userName||'我')) : (display.assistantName && displayName(person))} {display.time && formatMessageTime(m)}
-        </div>}{m.role==='assistant'?(m.content||m.reasoning||calls.length||hasVoice||stickerIndexes.size||!m.attachments?.length)?<div className={'qj-ai-bubble'+(voiceOnly?' qj-voice-only':'')}>{showReasoning&&m.reasoning&&<MessageReasoning key={scope+m.id} source={m.reasoning}
+        </div>}{m.role==='assistant'?(!workflowFolded&&(m.content||m.reasoning||calls.length||hasVoice||stickerIndexes.size||!m.attachments?.length)?<div className={'qj-ai-bubble'+(voiceOnly?' qj-voice-only':'')}>{showReasoning&&m.reasoning&&<MessageReasoning key={scope+m.id} source={m.reasoning}
           onTranslate={m.id?props.onTranslateReasoning:undefined}/>}<MessageToolTrace calls={calls}/>{m.taskRunId&&!m.id?.startsWith('workflow-output:')&&<details className="reasoning"><summary>任务详情</summary><div className="reasoning-body">{m.taskDetails||m.contextNote||'定时任务'}</div></details>}{text&&<RichText text={text} previewHtml stickerSources={stickerSources} softWrap/>}
           {hasVoice&&<div className="qj-bubble-voices">{voiceBars}</div>}{inBubbleStickers}
-        </div>:null:hasVoice?<div className={'qj-ai-bubble qj-user-voice-bubble'+(voiceOnly?' qj-voice-only':'')}>
+        </div>:null):hasVoice?<div className={'qj-ai-bubble qj-user-voice-bubble'+(voiceOnly?' qj-voice-only':'')}>
           {m.content&&<p className="qj-user-voice-text">{m.content}</p>}<div className="qj-bubble-voices">{voiceBars}</div>{inBubbleStickers}
         </div>:inBubbleStickers?<div className="qj-user-sticker-bubble">{m.content&&<p>{m.content}</p>}{inBubbleStickers}</div>:m.content?<p>{m.content}</p>:null}{externalAttachments}
+        {workflowTrace&&<details className="qj-chat-workflow">
+          <summary><span>{workflowFolded?'工作流记录':'工作流指令'}</span>{workflowFolded&&display.time&&<time>{formatMessageTime(m)}</time>}</summary>
+          <div className="qj-chat-workflow-text">
+            {!!m.taskDetails&&<><small>运行指令</small><p>{m.taskDetails}</p></>}
+            {workflowFolded&&<><small>结果</small><p>{m.content}</p></>}
+          </div>
+        </details>}
         {m.role==='assistant'&&m.historyVisionNotice&&<small className="qj-history-vision-notice" role="status">{m.historyVisionNotice}</small>}
         {display.token&&m.usage&&<TokenUsageDetails usage={m.usage}/>}
         {messageAction?.scope===scope&&messageAction.id===actionId&&!selecting&&

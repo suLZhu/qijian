@@ -72,7 +72,7 @@ function normalizeSteps(raw){
     }
     const prompt=text(step?.prompt,12_000)
     if(!prompt)invalid('第 '+(index+1)+' 步缺少指令')
-    if(step.type==='prompt'&&['background','chat'].includes(step.output)){
+    if(step.type==='prompt'&&['background','chat','folded'].includes(step.output)){
       const widgetId=step.widgetId
       if(widgetId!==undefined&&(typeof widgetId!=='string'||!/^[\w-]{1,80}$/.test(widgetId)))invalid('第 '+(index+1)+' 步的微件无效')
       return {id,type:'prompt',prompt,output:step.output,...(widgetId?{widgetId}:{})}

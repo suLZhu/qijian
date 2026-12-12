@@ -42,7 +42,7 @@ function createStep(type:string):WorkflowStep{
   const id=uid()
   if(type==='fixed')return {id,type,text:'',notify:false}
   if(type==='memory')return {id,type}
-  if(type==='prompt')return {id,type,prompt:'',output:'background'}
+  if(type==='prompt')return {id,type,prompt:'',output:'folded'}
   return {id,type:'ai',prompt:'',recent:true,context:true,notify:true}
 }
 
@@ -218,7 +218,7 @@ function WorkflowReceiptLine({flow,chatReceipt,onOpenReceiptChat}:{flow:Workflow
         <ol>{flow.steps.map((step,index)=><li key={step.id}>
           <b>{index+1}. {stepOptions.find(x=>x.value===step.type)?.label}</b>
           {'text' in step||'prompt' in step?<p className="workflow-receipt-text">{'text' in step?step.text:step.prompt}</p>:null}
-          {step.type==='prompt'&&<small>结果去向：{step.output==='chat'?'发到聊天':'仅后台'}</small>}
+          {step.type==='prompt'&&<small>结果去向：{step.output==='chat'?'普通消息':step.output==='background'&&step.widgetId?'只更新小组件':'常聊窗口 · 折叠细线'}</small>}
         </li>)}</ol>
       </>}
       {!!entries.length&&<ol>{entries.map(row=>{
@@ -281,7 +281,10 @@ function StepEditor({step,models,widgets,onChange}:{step:WorkflowStep;models:Wor
     if(step.widgetId&&!options.some(o=>o.value===step.widgetId))options.push({value:step.widgetId,label:'原小组件已不可用'})
     return <>
     <ExpandableTextarea fieldLabel="提示词" fieldClassName="workflow-text" required rows={2} value={step.prompt} onChange={e=>onChange({...step,prompt:e.target.value})}/>
-    <Select label="结果去向" value={step.output} options={[{value:'background',label:'仅后台'},{value:'chat',label:'发到聊天'}]} onChange={value=>onChange({...step,output:value==='chat'?'chat':'background'})}/>
+    <Select label="结果展示" value={step.output==='background'&&!step.widgetId?'folded':step.output} options={[
+      {value:'folded',label:'常聊窗口 · 折叠细线'},{value:'chat',label:'常聊窗口 · 普通消息'},
+      ...(step.widgetId?[{value:'background',label:'只更新小组件'}]:[]),
+    ]} onChange={value=>onChange({...step,output:value==='chat'?'chat':value==='background'&&step.widgetId?'background':'folded'})}/>
     {options.length>1&&<Select label="写入小组件" value={step.widgetId||''} options={options} onChange={value=>onChange({...step,widgetId:value||undefined})}/>}
   </>}
   const selected=step.model?modelKey(step.model):''

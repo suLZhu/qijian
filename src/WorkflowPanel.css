@@ -78,3 +78,13 @@
 .workflow-receipt-content .workflow-receipt-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text-primary)}
 .workflow-receipt-target{display:flex;flex-wrap:wrap;align-items:center;gap:3px 12px}
 .workflow-receipt-target button{padding:3px 5px;background:transparent;color:var(--accent-color);border:0;font:inherit;font-size:var(--type-caption);min-block-size:34px}
+
+/* Chat receipts are a quiet timeline divider, not a second message bubble. */
+.qj-chat .qj-workflow-folded .qj-message-content { width:100%; max-width:100%; }
+.qj-chat-workflow { color:var(--text-secondary,inherit); margin-block:3px; font-size:.92em; min-width:0; }
+.qj-chat-workflow > summary { list-style:none; cursor:pointer; display:flex; align-items:center; gap:.6em; min-height:32px; }
+.qj-chat-workflow > summary::-webkit-details-marker { display:none; }
+.qj-chat-workflow > summary::after { content:""; flex:1; min-width:1.5em; border-top:1px solid currentColor; opacity:.36; }
+.qj-chat-workflow > summary > time { font-size:.88em; }
+.qj-chat-workflow-text { padding:2px 0 8px .7em; border-inline-start:1px solid var(--border-color,currentColor); overflow-wrap:anywhere; }
+.qj-chat-workflow-text p { white-space:pre-wrap; margin:2px 0 8px; color:var(--text-primary,inherit); }
