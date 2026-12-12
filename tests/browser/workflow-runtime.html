@@ -147,11 +147,11 @@ try{
  ;(await until(()=>node('.workflow-receipt-target button','打开对话'),'缺少直达结果会话入口')).click()
  await until(()=>q('.qj-chat[data-conversation-id="a-chat"]'),'打开对话没有进入这次实际投递的会话')
  check(q('.qj-chat').innerText.includes('第二步生成文本')&&!q('.qj-chat').innerText.includes('主动第二步'),'聊天只该显示正文，不该展示后台指令')
- const line=q('.qj-chat .qj-workflow-folded details')
- check(line&&!line.open&&line.querySelector('summary').innerText.includes('工作流记录')&&!q('.qj-chat').innerText.includes('第三步后台文本'),'默认未藏起指令和结果')
+ const line=q('.qj-chat .qj-ai-bubble .qj-chat-workflow:has(summary[aria-label="工作流记录"])')
+ check(line&&!line.open&&line.querySelector('summary svg path')&&!q('.qj-chat').innerText.includes('第三步后台文本'),'默认未藏起指令和结果')
  line.querySelector('summary').click()
  await until(()=>line.open&&line.innerText.includes('静默第三步')&&line.innerText.includes('第三步后台文本'),'点击细线没展开结果')
- const aiLine=[...document.querySelectorAll('.qj-chat .qj-chat-workflow')].find(el=>el.querySelector('summary').textContent==='工作流指令')
+ const aiLine=[...document.querySelectorAll('.qj-chat .qj-chat-workflow')].find(el=>el.querySelector('summary').getAttribute('aria-label')==='工作流指令')
  check(aiLine&&!aiLine.open,'AI 正常回复没有折叠指令')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)+' :: '+JSON.stringify(readWorkflows().map(({id,lastRun})=>({id,lastRun})))+' :: '+(q('.workflow-note[role=status]')?.textContent||'')+' :: '+calls.length}

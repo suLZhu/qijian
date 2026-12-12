@@ -181,6 +181,9 @@ function decisionArray(raw){
   }
   return raw&&Array.isArray(raw.actions)?raw.actions:null
 }
+export function pulseMessageMood(value){
+  return ['惦记','关心','想逗你','想分享'].includes(value)?value:undefined
+}
 export function parsePulseDecision(raw,eligible=ACTION_TYPES){
   const output=[],seen=new Set()
   for(const a of (decisionArray(raw)||[]).slice(0,ACTION_TYPES.length)){
@@ -196,7 +199,8 @@ export function parsePulseDecision(raw,eligible=ACTION_TYPES){
     }else if(a.type==='game'||a.type==='message'){
       const text=cleaned(a.text,a.type==='game'?45:120)
       if(!text)continue
-      output.push({type:a.type,text})
+      const mood=a.type==='message'?pulseMessageMood(a.mood):undefined
+      output.push({type:a.type,text,...(mood?{mood}:{})})
     }else if(a.type==='call'){
       // The decision cannot set a destination, timeout, text or other carrier options.
       output.push({type:'call'})

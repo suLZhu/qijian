@@ -11,7 +11,7 @@
 }
 .qj-wait-indicator-trace{
   display:block;flex:none;inline-size:62px;block-size:18px;fill:none;
-  stroke-linecap:round;stroke-linejoin:round;stroke-width:1.85;
+  stroke-linecap:round;stroke-linejoin:round;stroke-width:1.25;
 }
 .qj-wait-indicator-track{opacity:.32}
 .qj-wait-indicator-beat{

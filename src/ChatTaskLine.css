@@ -1,0 +1,7 @@
+.qj-chat-workflow { color:var(--text-secondary,inherit); min-width:0; }
+.qj-chat-workflow > summary { list-style:none; cursor:pointer; display:flex; align-items:center; width:max-content; max-width:100%; min-height:26px; }
+.qj-chat-workflow > summary::-webkit-details-marker { display:none; }
+.qj-chat-workflow > summary > svg { width:76px; max-width:100%; height:12px; display:block; fill:none; stroke:currentColor; stroke-width:1; stroke-linejoin:round; stroke-linecap:round; opacity:.78; pointer-events:none; }
+.qj-chat-workflow-text { padding:2px 0 6px .65em; border-inline-start:1px solid var(--border-color,currentColor); overflow-wrap:anywhere; font-size:.92em; }
+.qj-chat .qj-chat-workflow-text p { white-space:pre-wrap; margin:2px 0 6px; color:var(--text-primary,inherit); }
+.qj-ai-bubble .qj-pulse-mood { display:block; margin-block-start:3px; text-align:end; font-size:.80em; color:var(--text-secondary,inherit); }

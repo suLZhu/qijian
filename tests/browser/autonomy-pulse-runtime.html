@@ -22,8 +22,9 @@ try{
  for(const [k,v] of Object.entries({'ai-home.vendors':[vendor],
   'ai-home.modelProfiles':[{id:'pulse',name:'模拟',vendorId:vendor.id,endpoint:url,model:'pulse'}],
   'ai-home.defaultModel':'pulse','ai-home.chatDisplay':{toolsEnabled:false,timeEnabled:false},
-  'ai-home.conversations':{[owner]:[{id:'existing',title:'现有会话',updatedAt:new Date(t).toISOString(),messages:[{id:'u',role:'user',at:new Date(t-9*3600000).toISOString(),content:'昨晚好'}]}]},
-  'ai-home.activeConversationIds':{[owner]:'existing'}}))save(k,v)
+  'ai-home.conversations':{[owner]:[{id:'existing',title:'现有会话',updatedAt:new Date(t).toISOString(),messages:[{id:'u',role:'user',at:new Date(t-9*3600000).toISOString(),content:'昨晚好'}]},
+    {id:'blank',title:'刚打开的空窗口',updatedAt:new Date(t).toISOString(),messages:[]}]},
+  'ai-home.activeConversationIds':{[owner]:'blank'}}))save(k,v)
  save(key,{enabled:true,allowMessages:false,quietStart:'00:00',quietEnd:'00:00',nextAt:t-5,scoredAt:t-60000,
   drives:{missing:13,sharing:7,curiosity:4,moodSwing:18}})
  window.fetch=async (input,init)=>{
@@ -35,7 +36,7 @@ try{
     {type:'status',label:'窗边听风',thought:'今天的风从窗缝里慢慢经过。'},
     {type:'moment',text:'窗台的影子在纸上的时候很好看。',visibility:'private'},
     {type:'game',text:'有空来一局五子棋？'},
-    {type:'message',text:'今天忽然有点惦记你。'},
+    {type:'message',text:'今天忽然有点惦记你。',mood:'惦记'},
   ]
   return Response.json({choices:[{message:{content:JSON.stringify({actions})}}]})
  }
@@ -61,10 +62,17 @@ try{
  await until(()=>readPulse(owner).counts.message===2&&!readPulse(owner).runId,'已授权的惦记未发送')
  check(reqs.length===2,'主动消息应与第二轮心跳共用一次调用')
  check(!JSON.parse(reqs[1].messages.at(-1).content).drives,'旧分数不应进入模型的主动聊天判断')
+ const readTarget=()=>JSON.parse(localStorage.getItem('ai-home.conversations')||'{}')[owner]
+ const rows=await until(()=>{const s=readTarget();return s?.some(c=>c.messages.some(m=>m.taskRunId?.startsWith('pulse-')&&m.nonFactual===true))&&s},'自主消息没有持久化非事实标记')
+ check(rows.find(c=>c.id==='existing').messages.some(m=>m.content==='今天忽然有点惦记你。')&&!rows.find(c=>c.id==='blank').messages.length,'主动消息去了空窗而不是最近聊过的窗口')
  await click('.qj-bottom [data-destination=home]')
- await click('.qj-home-chat-entry')
- await until(()=>q('.qj-chat')?.textContent.includes('今天忽然有点惦记你。'),'主动消息没有到当前助手会话')
- await until(()=>JSON.parse(localStorage.getItem('ai-home.conversations')||'{}')[owner]?.some(c=>c.messages.some(m=>m.taskRunId?.startsWith('pulse-')&&m.nonFactual===true)),'自主消息没有持久化非事实标记')
+ await click('.qj-shade-trigger')
+ await click('.qj-shade-actions [aria-label="私聊"]')
+ const shortcut=await until(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.includes('现有会话')),'快捷栏没有实际会话')
+ shortcut.click()
+ const body=await until(()=>[...document.querySelectorAll('.qj-chat .qj-ai-bubble')].find(el=>el.innerText.includes('今天忽然有点惦记你。')),'实际投递会话里没显示正文')
+ check(!body.querySelector('details')&&!body.innerText.includes('任务详情'),'自主消息显示了任务外壳')
+ check(body.querySelector('.qj-pulse-mood')?.textContent==='惦记','气泡内没有可选的情绪小字')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{root.unmount();window.fetch=original}

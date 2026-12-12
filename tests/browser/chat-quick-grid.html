@@ -90,6 +90,7 @@ try{
  const trace=indicator.querySelector('svg.qj-wait-indicator-trace')
  const beat=trace?.querySelector('.qj-wait-indicator-beat')
  ok(trace?.getBoundingClientRect().height===18&&trace.getBoundingClientRect().width===62&&beat?.getBBox().height>=12,'等待状态未绘制可见的心电波形')
+ ok(getComputedStyle(beat).strokeWidth==='1.25px','等待心电线宽未减细')
  const motion=getComputedStyle(beat).animationName
  ok(motion===(matchMedia('(prefers-reduced-motion: reduce)').matches?'none':'qj-wait-heartbeat'),'等待动画未遵守减少动态效果设置')
  const styleBefore=getComputedStyle(indicator).backgroundColor

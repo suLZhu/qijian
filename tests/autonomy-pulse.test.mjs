@@ -220,3 +220,11 @@ test('a visibility change cancels in-flight decisions even if the page returns b
     else globalThis.document=before
   }
 })
+
+test('only optional approved moods are retained on proactive messages',()=>{
+  const parse=(type,mood)=>parsePulseDecision({actions:[{type,text:'想到件小事',mood}]})
+  assert.deepEqual(parse('message','关心'),[{type:'message',text:'想到件小事',mood:'关心'}])
+  assert.deepEqual(parse('message','任务执行完毕'),[{type:'message',text:'想到件小事'}])
+  assert.deepEqual(parse('message',undefined),[{type:'message',text:'想到件小事'}])
+  assert.deepEqual(parse('game','关心'),[{type:'game',text:'想到件小事'}])
+})
