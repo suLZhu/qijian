@@ -17,7 +17,7 @@ test('gingerbread christmas is a complete built-in skin at crayon coverage',asyn
  assert.equal(css['--bubble-stitch-me'],'#b04a3a')
  assert.equal(css['--bubble-stitch-ai'],'#2e5a42')
  assert.ok(Object.keys(pack.tokens).length>=240)
- assert.equal(Object.keys(pack.icons).length,74)
+ assert.equal(Object.keys(pack.icons).length,83)
  for(const slot of PAGE_HEADER_ART_KEYS.slice(1)){
   assert.match(css['--paper-'+slot.slice(16)],/^url\("data:image\/webp;base64,/,slot)
   assert.match(css['--'+slot],/^url\("data:image\/webp;base64,/,slot)

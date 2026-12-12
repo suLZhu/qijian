@@ -75,7 +75,7 @@
 }
 .qj-home[data-home-layout=gingerbread] .qj-window-stamp time{font-size:.8rem;color:#fdf3da}
 .qj-home[data-home-layout=gingerbread] .qj-window-stamp[data-unread]{
-  filter:drop-shadow(0 0 7px rgba(255,196,96,.9));
+  filter:none;
 }
 .qj-home[data-home-layout=gingerbread] .qj-window-tab{
   min-inline-size:0;align-self:flex-end;margin-bottom:12px;color:#4a3420;
@@ -101,7 +101,7 @@
 }
 .qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner .qj-top-title{display:none}
 .qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner .qj-icon{
-  color:#fdf3da;background:rgba(60,36,16,.35);border-radius:50%;
+  color:#fdf3da;background:transparent;border-radius:50%;
 }
 .qj-preview[data-gingerbread][data-settings-surface=index] .qj-row-group{
   background:transparent;display:grid;gap:14px;padding:18px 7% 90px;
@@ -151,10 +151,10 @@
 }
 .qj-preview[data-gingerbread] .qj-message.mine .qj-message-content>p,
 .qj-preview[data-gingerbread] .qj-message.mine .qj-ai-bubble{
-  border:1.8px dashed #b04a3a;border-radius:16px;background:rgba(253,246,227,.92);
+  border:1.8px dashed #b04a3a;border-radius:16px;background:transparent;
 }
 .qj-preview[data-gingerbread] .qj-message.from .qj-ai-bubble{
-  border:1.8px dashed #2e5a42;border-radius:16px;background:rgba(253,248,234,.94);
+  border:1.8px dashed #2e5a42;border-radius:16px;background:transparent;
 }
 
 /* ── 侧边栏灯笼按钮 ─────────────────────────────── */
@@ -172,3 +172,49 @@
 }
 .qj-preview[data-gingerbread] .dream-journal-paper[data-dream-cover=true] :is(h2,p){color:#fdf3dc;text-shadow:0 1px 8px rgba(10,20,30,.8)}
 .qj-preview[data-gingerbread] .dream-journal-paper[data-dream-cover=true] .dream-journal-mark{color:#f3d9a4}
+
+/* ── 5.53 真机反馈修复 ─────────────────────────────── */
+/* 主页一屏：禁止纵向滚动，双卡按剩余高度自适应 */
+.qj-preview-home[data-gingerbread]>.qj-main{overflow:hidden}
+.qj-home[data-home-layout=gingerbread]{block-size:100%;padding-bottom:6px}
+.qj-home[data-home-layout=gingerbread] .qj-home-people{
+  block-size:100%;display:flex;flex-direction:column;
+}
+.qj-home[data-home-layout=gingerbread] .qj-home-person{
+  flex:1 1 0;min-block-size:0;display:flex;flex-direction:column;
+}
+.qj-home[data-home-layout=gingerbread] .qj-home-person+.qj-home-person::before{flex:none;height:30px}
+.qj-home[data-home-layout=gingerbread] .qj-window-card{
+  flex:1;min-block-size:0;display:flex;flex-direction:column;
+}
+.qj-home[data-home-layout=gingerbread] .qj-window-pane{
+  flex:1;min-block-size:0;display:flex;flex-direction:column;
+}
+.qj-home[data-home-layout=gingerbread] .qj-window-scene{
+  flex:1 1 auto;min-block-size:0;aspect-ratio:auto;
+}
+.qj-home[data-home-layout=gingerbread] .qj-window-info{flex:none;padding:16px 26px 56px}
+.qj-home[data-home-layout=gingerbread] .qj-home-chat-entry{
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+/* 日期小门：每牌只留一个、收在牌内、日期居中门面 */
+.qj-home[data-home-layout=gingerbread] .qj-window-stamp:not(:first-child){display:none}
+.qj-home[data-home-layout=gingerbread] .qj-window-mail{right:12%;bottom:8px}
+.qj-home[data-home-layout=gingerbread] .qj-window-stamp-date{margin:0 0 0 7px}
+/* 聊天：气泡与输入框透明，直接透背景 */
+.qj-preview[data-gingerbread] .qj-composer,
+.qj-preview[data-gingerbread] .qj-compose-box{background:transparent}
+.qj-preview[data-gingerbread] .qj-compose-box{
+  border:1.8px dashed #a83c30;border-radius:16px;
+}
+/* 侧边灯笼：无底盘，点亮光晕 */
+.qj-preview[data-gingerbread] .qj-shade-flower{
+  background:var(--home-quick-art,none) center/contain no-repeat;
+  filter:drop-shadow(0 0 10px rgba(255,190,90,.95)) drop-shadow(0 0 22px rgba(255,170,70,.55));
+  border-radius:0;
+}
+
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner .ui-icon-image{
+  transform:scale(1.8);
+  filter:drop-shadow(0 1px 4px rgba(20,10,4,.7));
+}
