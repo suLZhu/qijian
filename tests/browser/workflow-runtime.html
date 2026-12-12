@@ -117,7 +117,7 @@ try{
  q('.qj-shade-trigger').click()
  ;(await until(()=>q('.qj-shade-actions [aria-label="工作流"]'),'快捷栏未显示工作流入口')).click()
  await until(()=>row('多步工作流')&&row('自动工作流'),'不同助手的工作流未出现在同一列表')
- check(!q('.workflow-assistant-strip,.workflow-owner'),'快捷入口仍显示助手分组')
+ check(q('.workflow-assistant-strip')&&[...q('.workflow-assistant-strip').querySelectorAll('button')].some(b=>b.textContent.trim()==='全部'&&b.getAttribute('aria-pressed')==='true')&&!q('.workflow-owner'),'快捷入口未显示全部/助手切换')
  row('多步工作流').querySelector('[aria-label="编辑"]').click()
  const actor=await until(()=>q('[aria-label="运行助手"]'),'编辑时运行助手选项丢失')
  check(actor.textContent.includes('工作流甲'),'平铺列表改变了工作流归属')

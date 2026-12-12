@@ -6,7 +6,7 @@ import {normalizeChatDisplay} from '../src/chatDisplayPrefs.mjs'
 
 const def=(name,length=0)=>({type:'function',function:{name,description:'x'.repeat(length),parameters:{type:'object'}}})
 const names=tools=>tools.map(x=>x.function.name)
-const local=['web_search','open_web_page','theme_pack_apply','phone_file_write','worldbook_search_entries','workflow_create','autonomous_app_lock','conversation_search'].map(name=>def(name))
+const local=['web_search','open_web_page','theme_pack_apply','phone_file_write','worldbook_search_entries','workflow_create','autonomous_app_lock','conversation_search','phone_widget_mount'].map(name=>def(name))
 const routes=new Map([
  ['mcp_a_forum_search',{name:'forum_search',connectionName:'论坛'}],
  ['mcp_a_post_reply',{name:'post_reply',connectionName:'论坛'}],
@@ -18,10 +18,12 @@ const all=[...local,...[...routes.keys()].map(name=>def(name,1500))]
 
 test('a plain chat sends one small lookup schema, not other built-in or MCP tool definitions',()=>{
  const plan=createChatToolMountPlan(all,{text:'晚安，做个好梦',routes})
- assert.deepEqual(names(plan.schemas()),[TOOL_LOOKUP])
+ assert.deepEqual(names(plan.schemas()),['phone_file_write','autonomous_app_lock',TOOL_LOOKUP])
  assert.ok(JSON.stringify(plan.schemas()).length<JSON.stringify(all).length/10)
- assert.deepEqual(plan.schemas(false),[])
- assert.deepEqual(names(createChatToolMountPlan(all,{text:'今天下雨了，论坛也挺热闹。',routes}).schemas()),[TOOL_LOOKUP])
+ assert.deepEqual(names(plan.schemas(false)),['phone_file_write','autonomous_app_lock'])
+ assert.deepEqual(names(createChatToolMountPlan(all,{text:'今天下雨了，论坛也挺热闹。',routes}).schemas()),['phone_file_write','autonomous_app_lock',TOOL_LOOKUP])
+ assert(names(createChatToolMountPlan(all,{text:'在桌面挂载一个五子棋，并放进这条聊天',routes}).schemas()).includes('phone_widget_mount'))
+ assert(names(createChatToolMountPlan(all,{text:'别锁待锁定示例 10 分钟',routes}).schemas()).includes('autonomous_app_lock'))
  assert.equal(normalizeChatDisplay({}).toolMountMode,'adaptive')
  assert.equal(normalizeChatDisplay({toolMountMode:'full'}).toolMountMode,'full')
 })
@@ -29,7 +31,6 @@ test('a plain chat sends one small lookup schema, not other built-in or MCP tool
 test('routing keeps capabilities separate and expands only permitted, matching tools',()=>{
  const plan=createChatToolMountPlan(all,{text:'去论坛搜一下帖子',routes})
  assert(names(plan.schemas()).includes('mcp_a_forum_search'))
- assert(!names(plan.schemas()).includes('phone_file_write'))
  assert(!names(plan.schemas()).includes('mcp_a_latent_search'))
  assert.deepEqual(plan.lookup('不在绑定中的 ghost').loaded,[])
  assert.deepEqual(plan.lookup('weather_fetch').loaded,[{name:'mcp_a_weather_fetch',category:'weather'}])
@@ -40,9 +41,9 @@ test('routing keeps capabilities separate and expands only permitted, matching t
 test('one-time Latent recall stays available on opening and drops after success without blocking recall later',()=>{
  let complete=false
  const plan=createChatToolMountPlan(all,{text:'早',routes,allowOpening:true,isCompleted:n=>complete&&n.endsWith('latent_session_start')})
- assert.deepEqual(names(plan.schemas()),['mcp_a_latent_session_start',TOOL_LOOKUP])
+ assert.deepEqual(names(plan.schemas()),['phone_file_write','autonomous_app_lock','mcp_a_latent_session_start',TOOL_LOOKUP])
  complete=true
- assert.deepEqual(names(plan.schemas()),[TOOL_LOOKUP])
+ assert.deepEqual(names(plan.schemas()),['phone_file_write','autonomous_app_lock',TOOL_LOOKUP])
  assert(plan.lookup('记忆').loaded.some(row=>row.name==='mcp_a_latent_search'))
  assert(!names(plan.schemas()).includes('mcp_a_latent_session_start'))
 })
@@ -73,7 +74,7 @@ test('adaptive group lookup adds only matching schemas, never executes an unadve
  })
  assert.equal(answer,'完成')
  assert.deepEqual(executed,[['mcp_a_weather_fetch',{city:'测试'}]])
- assert.deepEqual(seen[0],[TOOL_LOOKUP])
+ assert.deepEqual(seen[0],['phone_file_write','autonomous_app_lock',TOOL_LOOKUP])
  assert(seen[1].includes('mcp_a_weather_fetch'))
  assert(!seen[1].includes('mcp_a_post_reply'))
 })

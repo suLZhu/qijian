@@ -5,14 +5,14 @@
   background: var(--surface);
   font-family: var(--theme-font-family, inherit);
 }
-.phone-space:where(:not(.phone-memory-space)) button:not(.memory-star,.phone-app-icon),.phone-space input:not([type=checkbox]),.phone-space select {
+.phone-space:where(:not(.phone-memory-space)) button:not(.memory-star,.phone-app-icon,.qj-circle-mini-calendar),.phone-space input:not([type=checkbox]),.phone-space select {
   color: inherit;
   background: var(--surface);
   font: inherit;
   border: 0;
   border-radius: var(--radius-control);
 }
-.phone-space:where(:not(.phone-memory-space)) button:not(.memory-star,.phone-app-icon) { padding: 4px 6px; }
+.phone-space:where(:not(.phone-memory-space)) button:not(.memory-star,.phone-app-icon,.qj-circle-mini-calendar) { padding: 4px 6px; }
 .phone-space button:focus-visible,.phone-space select:focus-visible,.phone-space input:focus-visible {
   outline: var(--border-width) var(--border-style) var(--accent-color);
   outline-offset: 2px;

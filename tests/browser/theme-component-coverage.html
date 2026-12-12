@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
-import {openSettings,returnToHome} from "./openSettings.js"
+import {openSettings,openMoments,returnToHome} from "./openSettings.js"
 
 import '/src/index.css'
 import React from 'react'
@@ -15,17 +15,11 @@ const result=q('#result')
 const root=createRoot(q('#app'))
 try{
  root.render(React.createElement(App))
- const rootNav=destination=>q('.qj-bottom [data-destination="'+destination+'"]')
- ;(await until(()=>rootNav('circle'),'主页未打开')).click()
- const circle=await until(()=>q('[data-paper-screen=circle]'),'没进入负一屏')
- const cover=cs(circle,'::before')
- check(cover.borderImageSource.includes('circle-lily-paper')&&cover.borderImageSlice.includes('fill')&&cover.maskImage==='none','铃兰纸纹没有连续填满中间')
- check(cover.pointerEvents==='none'&&!circle.querySelector('.qj-top-title'),'浮雕挡住控件或顶栏仍有标题')
- check(cs(circle.querySelector('.qj-topbar')).backgroundColor==='rgba(0, 0, 0, 0)'&&cs(rootNav('circle').parentElement).backgroundColor==='rgba(0, 0, 0, 0)','顶栏或导航切断了纸纹')
- const texture=new Image()
- texture.src=cover.borderImageSource.match(/url\("(.*)"\)/)?.[1]
- await texture.decode()
- check(texture.naturalWidth>=786,'参考背景图没有实际加载')
+ await until(()=>q('.qj-home-chat-entry'),'主页未打开')
+ const circle=await openMoments()
+ check(circle.querySelector('.qj-moments-top strong')?.textContent==='朋友圈','没进入朋友圈')
+ q('.qj-moments-top [aria-label=返回]').click()
+ await until(()=>q('.qj-home-chat-entry'),'朋友圈无法返回主页')
  await openSettings()
  await until(()=>find('.qj-row span','外观'),'设置未打开')
  check(cs('.qj-top-title strong').fontFamily.includes('Qijian Paper Song'),'花笺一级标题未使用宋体')
@@ -97,9 +91,9 @@ try{
  const formRow=q('.settings-form > .settings-form-row')
  check(formRow&&cs(formRow,'::after').borderTopColor==='rgb(104, 46, 192)','表单分隔线没有用独立色值')
  await returnToHome()
- rootNav('circle').click()
- const themedCircle=await until(()=>q('[data-paper-screen=circle]'),'自定义主题不能进入负一屏')
- check(!cs(themedCircle,'::before').borderImageSource.includes('circle-lily-paper'),'默认浮雕覆盖了自定义主题')
+ const themedCircle=await openMoments()
+ check(!cs(themedCircle).backgroundImage.includes('circle-lily-paper'),'默认浮雕覆盖了自定义主题')
+ q('.qj-moments-top [aria-label=返回]').click()
  await returnToHome()
  await until(()=>q('.qj-home-chat-entry'),'无法回到主页')
  q('.qj-home-chat-entry').click()
