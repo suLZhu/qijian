@@ -1,0 +1,37 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {ChatPoster} from '/src/ChatPoster.tsx'
+const q=s=>document.querySelector(s)
+const check=(ok,reason)=>{if(!ok)throw Error(reason)}
+const until=async(fn,reason)=>{for(let i=0;i<100;i++){const found=fn();if(found)return found;await new Promise(r=>setTimeout(r,30))}throw Error(reason)}
+function art(color){const c=document.createElement('canvas');c.width=c.height=36;const x=c.getContext('2d');x.fillStyle=color;x.fillRect(0,0,36,36);return c.toDataURL()}
+try{
+ let image
+ window.AiHomeSystem={saveImageToGallery(name,data){image={name,data};return '{"ok":true}'}}
+ const sticker=art('#5a46d2')
+ createRoot(q('#app')).render(React.createElement(ChatPoster,{
+  messages:[
+   {role:'assistant',content:'今天去看海吗？'},
+   {role:'user',content:'好呀，带上纸风车。',attachments:[{name:'风车',src:sticker,sticker:true}]},
+  ],assistantName:'甲',userName:'乙',assistantAvatar:art('#d72346'),userAvatar:art('#156a45'),onClose(){},
+ }))
+ const save=await until(()=>q('.qj-poster-save:not(:disabled)'),'等待图片加载超时')
+ const c=q('canvas'),ctx=c.getContext('2d')
+ const rgb=(x,y)=>[...ctx.getImageData(x,y,1,1).data].slice(0,3).join(',')
+ check(rgb(68,182)==='215,35,70','助手头像没有出现在左侧')
+ check(rgb(828,346)==='21,106,69','用户头像没有出现在右侧')
+ check(rgb(720,431)==='90,70,210','附件表情没有渲染到画布')
+ const choices=[...document.querySelectorAll('[aria-label="海报背景"] button')]
+ check(choices.length===5,'背景不是固定的五套')
+ const colors=new Set()
+ for(const button of choices){button.click();await until(()=>button.getAttribute('aria-pressed')==='true','背景没有选中');colors.add(rgb(450,15))}
+ check(colors.size===5,'背景没有实际更新到预览画布')
+ save.click()
+ check(image?.name.endsWith('.png')&&image.data.startsWith('iVBOR'),'没有保存可读的 PNG')
+ check(q('[role=status]')||await until(()=>q('[role=status]'),'未显示保存结果'),'保存回执不见了')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL: '+e.message;throw e}
+</script>

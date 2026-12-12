@@ -1,5 +1,5 @@
 import {useEffect,useId,useState,type CSSProperties} from 'react'
-import {configurePulse,PULSE_CAPS,PULSE_EVENT,PULSE_THRESHOLD,pulseRemaining,readPulse,type PulseState,type PulseTrace} from './autonomyPulse.mjs'
+import {configurePulse,PULSE_EVENT,pulseActivityCounts,readPulse,type PulseState,type PulseTrace} from './autonomyPulse.mjs'
 import {EMOTION_UPDATED,readLatestEmotion,readRecentTurnEmotions,type RecentTurnEmotion} from './emotionStore.mjs'
 import {EMOTION_TAGS,type EmotionState,type EmotionTag} from './emotionState.mjs'
 import {readLatestDreamNote,type DreamNote} from './dreamStore.mjs'
@@ -62,7 +62,7 @@ export function MoodPulseControls({person}:{person:string}){
     <label><input type="checkbox" checked={pulse.enabled} onChange={e=>configure({enabled:e.target.checked})}/>自主生活</label>
     <label><input type="checkbox" checked={pulse.allowMessages} onChange={e=>configure({allowMessages:e.target.checked})}/>允许主动发消息</label>
     <label><input type="checkbox" checked={pulse.allowCalls} onChange={e=>configure({allowCalls:e.target.checked})}/>允许应用内模拟来电</label>
-    <p>情绪巡检本身不消耗 Token；达到触发线且有动作额度时，才可能调用模型。</p>
+    <p>情绪分数仅供参考。巡检时可能调用当前助手模型，即使最后没有发消息也可能消耗 Token。</p>
     <label><input type="checkbox" checked={phraseDeck.enabled} onChange={e=>setPhraseSettings({enabled:e.target.checked})}/>自动更新主页短语</label>
     {phraseDeck.enabled&&<div className="phone-mood-phrase-settings">
       <SoftSelect ariaLabel="主页短语换批间隔" value={String(phraseDeck.refreshDays)}
@@ -123,9 +123,9 @@ function timelineText(entry:PulseTrace){
   switch(entry.kind){
     case 'quiet': return '静默巡检，未调用模型'
     case 'scored': return label?label+delta+'，已记录本地波动':'记录本地波动'
-    case 'decision': return label?label+'达到触发线，进入决策':'达到触发线，进入决策'
+    case 'decision': return '醒来看看有没有想做的事'
     case 'action': return entry.action?'完成'+actions[entry.action]:'完成一次自主动作'
-    case 'silent': return '这次没有打扰'
+    case 'silent': return '这次没有发出新动静'
     case 'failed': return '本次动作未完成'
     case 'relief': return '聊过以后，想念和分享欲慢慢回落'
   }
@@ -151,7 +151,7 @@ export function PhoneMoodDashboard({person}:{person:string}){
     const key=row.state.primaryEmotion;memo[key]=(memo[key]||0)+1;return memo
   },{})
   const latest=evidence?.latest
-  const remaining=pulseRemaining(pulse,pulseZone(person),now)
+  const countsToday=pulseActivityCounts(pulse,pulseZone(person),now)
   return <article className="phone-mood-dashboard phone-open-widget" aria-label="内心晴雨表">
     <section className="phone-mood-section phone-mood-weather" aria-labelledby={baseId+'weather'}>
       <div className="phone-mood-heading"><IconActivity size={16}/><small>当下心理天气</small></div>
@@ -173,15 +173,14 @@ export function PhoneMoodDashboard({person}:{person:string}){
 
     <section className="phone-mood-section" aria-labelledby={baseId+'pulse'}>
       <h3 id={baseId+'pulse'}>内驱力脉冲</h3>
-      <p className="phone-mood-muted">细线标记触发阈值 {PULSE_THRESHOLD}。</p>
+      <p className="phone-mood-muted">这些数值只记录心情，不决定能不能主动聊天。</p>
       <div className="phone-mood-drives">
         {(Object.keys(drives) as (keyof typeof drives)[]).map(key=>{
           const value=Math.round(pulse.drives[key])
           return <div className="phone-mood-drive" key={key}>
             <span>{drives[key]}</span>
             <span className="phone-mood-track phone-mood-pulse" data-active={pulse.enabled||undefined} role="progressbar"
-              aria-label={drives[key]} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} aria-valuetext={value+'，阈值 '+PULSE_THRESHOLD}
-              style={{'--mood-threshold':PULSE_THRESHOLD+'%'} as CSSProperties}><i style={percent(value)}/></span>
+              aria-label={drives[key]} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value}><i style={percent(value)}/></span>
             <output>{value}</output>
           </div>
         })}
@@ -189,7 +188,7 @@ export function PhoneMoodDashboard({person}:{person:string}){
       <details className="phone-mood-details">
         <summary>巡检窗口与设置<IconChevronDown size={15}/></summary>
         <p>{pulseWindow(pulse)}</p>
-        <p>今日剩余：{(Object.keys(PULSE_CAPS) as (keyof typeof PULSE_CAPS)[]).map(key=>actions[key]+' '+remaining[key]).join(' · ')}</p>
+        <p>今日动作：{(Object.keys(actions) as (keyof typeof actions)[]).map(key=>actions[key]+' '+countsToday[key]).join(' · ')}</p>
         <MoodPulseControls person={person}/>
       </details>
     </section>

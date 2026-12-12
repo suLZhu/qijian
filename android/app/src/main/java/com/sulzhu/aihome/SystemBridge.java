@@ -71,7 +71,7 @@ final class SystemBridge {
     private final java.util.concurrent.ConcurrentHashMap<String, ModelStreamBuffer> modelEvents = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.concurrent.ConcurrentHashMap<String, java.net.HttpURLConnection> streams = new java.util.concurrent.ConcurrentHashMap<>();
 
-    SystemBridge(MainActivity activity) { this.activity = activity; }
+    SystemBridge(MainActivity activity) { this.activity = activity; GenerationDesktopBubble.bindChatActivity(activity); }
 
     private Context ctx() { return activity.getApplicationContext(); }
 
@@ -555,8 +555,7 @@ final class SystemBridge {
                 // Release only this generation; another assistant or timed task may still run.
                 String owner = body.optString("messageId", "");
                 boolean completed = body.optBoolean("completed", false);
-                String preview = body.optString("preview", "");
-                activity.runOnUiThread(() -> GenerationService.release(owner, completed, preview));
+                activity.runOnUiThread(() -> GenerationService.release(owner, completed));
                 return true;
             }
         } catch (Exception ignored) { }

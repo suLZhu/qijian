@@ -1,9 +1,9 @@
 import {applyLargeChatRestore,readChatStorage} from './largeChatStore.mjs'
 import { fetchAlbumOriginal,publishAlbumOriginals } from './albumStore.mjs'
-import { MEMORY_PARTITION, keepNewerRetiredFact, memoryKey } from './memorySchema.mjs'
+import { MEMORY_PARTITION, memoryKey, mergeFixedMemoryRows } from './memorySchema.mjs'
 import { memoryDirectoryBridge } from './memoryDirectoryBridge.mjs'
 import { appVersion } from './nativeSystem.mjs'
-import { MEMORY_DATABASE, MEMORY_DB_VERSION, warmupLocalMemory } from './memoryDatabase.mjs'
+import { MEMORY_DATABASE, MEMORY_DB_VERSION, memoryTombstoneOf, warmupLocalMemory } from './memoryDatabase.mjs'
 import { DIRECTORY_STATE_KEY, JOURNALED_TABLES, OUTBOX, JOURNAL_META, directoryState, enqueueJournalEvent } from './memoryJournal.mjs'
 import { createFixedSnapshot, parseFixedSnapshot, createLogSegment, parseLogSegment, replayFixedLogs, sha256, textEncoder, validateFixedPayload, fixedPayloadScopes, chatJournalRows } from './fixedMemoryFormat.mjs'
 
@@ -319,23 +319,37 @@ function installFixedRows(db,payload,directory,scopes,assets,preserveAlbums) {
   return new Promise((resolve,reject)=>{
     const tx=db.transaction([...JOURNALED_TABLES,'albumAssets',OUTBOX,JOURNAL_META],'readwrite')
     let failure
-    for (const name of JOURNALED_TABLES) {
-      const store=tx.objectStore(name)
-      if(name==='albums'&&preserveAlbums){for(const row of payload.tables.albums)store.put(row);continue}
-      const retired=new Map()
-      const cursor=name==='items'?store.openCursor():store.openKeyCursor()
-      cursor.onsuccess=()=>{
-        const current=cursor.result
-        if (current) {
-          if (scopes.has(JSON.stringify(current.primaryKey.slice(0,4)))){
-            if(name==='items'&&['superseded','retracted'].includes(current.value?.factState))retired.set(JSON.stringify(current.primaryKey),current.value)
-            store.delete(current.primaryKey)
+    const existingControls=tx.objectStore('memoryControls').getAll()
+    existingControls.onsuccess=()=>{
+      // Fixed snapshots replace table rows. Carry forward content-free
+      // destruction markers before replacing either items or controls.
+      const mergedControls=new Map(payload.tables.memoryControls.map(row=>[JSON.stringify(memoryKey(row)),row]))
+      for(const row of existingControls.result){
+        if(!scopes.has(JSON.stringify(memoryKey(row).slice(0,4)))||!memoryTombstoneOf(row))continue
+        const key=JSON.stringify(memoryKey(row)), old=mergedControls.get(key)
+        if(!old||String(row.destroyedAt||'')>=String(old.destroyedAt||''))mergedControls.set(key,row)
+      }
+      const controls=[...mergedControls.values()]
+      const destroyed=new Set(controls.map(memoryTombstoneOf).filter(Boolean).map(marker=>JSON.stringify(memoryKey(marker))))
+      for (const name of JOURNALED_TABLES) {
+        const store=tx.objectStore(name)
+        if(name==='albums'&&preserveAlbums){for(const row of payload.tables.albums)store.put(row);continue}
+        const previousItems=[]
+        const cursor=name==='items'?store.openCursor():store.openKeyCursor()
+        cursor.onsuccess=()=>{
+          const current=cursor.result
+          if(current){
+            if(scopes.has(JSON.stringify(current.primaryKey.slice(0,4)))){
+              if(name==='items')previousItems.push(current.value)
+              store.delete(current.primaryKey)
+            }
+            current.continue();return
           }
-          current.continue()
-          return
+          const restored=name==='items'
+            ? mergeFixedMemoryRows(previousItems,payload.tables.items).filter(row=>!destroyed.has(JSON.stringify(memoryKey(row))))
+            : name==='memoryControls'?controls:payload.tables[name]
+          for(const row of restored)store.add(name==='dreamJobs'&&row.status==='running'?{...row,status:'queued',leaseUntil:0,retryAt:0}:row)
         }
-        for (const row of payload.tables[name]) store.add(name==='items'?keepNewerRetiredFact(retired.get(JSON.stringify(memoryKey(row))),row):
-          name==='dreamJobs'&&row.status==='running'?{...row,status:'queued',leaseUntil:0,retryAt:0}:row)
       }
     }
     for(const asset of assets)tx.objectStore('albumAssets').put(asset)

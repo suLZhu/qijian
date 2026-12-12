@@ -14,6 +14,10 @@ export function isPrivateMemory(record) {
 
 export function hasPrivateMemorySource(record,conversations) {
   if (!record || !Array.isArray(conversations)) return false
+  if(Array.isArray(record.life?.points)&&record.life.points.some(point=>{
+    const from=conversations.find(row=>row?.id===point?.sessionId)
+    return from&&(isPrivateMemory(from)||from.messages?.some(m=>m?.id===point?.messageId&&isPrivateMemory(m)))
+  }))return true
   const source = record.source
   const sessionId = source?.sessionId || record.sourceConversationId
   if (!sessionId) return false

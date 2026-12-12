@@ -54,8 +54,11 @@ export function clipLeanHistoryContent(content) {
   })
 }
 
+// Detail questions are common without an explicit verb like “search”.
+export const asksForCurrentDetail=text=>/(?:哪(?:几|[一二三四五六七八九十]|[1-9])个字|(?:上次|刚才|之前|前面|以前|那次).{0,20}(?:写的|叫什么|用什么颜色)|原话是什么|写的是什么来着)/u.test(String(text||'').slice(0,180))
+
 export function asksForOlderChat(text) {
-  return /还记得|记不记得|你记得|记得不|回忆|翻.{0,5}(?:记录|以前|原话|聊天)|查.{0,6}(?:记录|以前|原话|聊天|前情)|前情|说过什么|原话|之前.{0,10}(?:约定|说过|提过)|那次.{0,8}(?:说|聊|约|发生)|\b(?:remember|recall|search chat|last time)\b/iu.test(String(text||'').slice(0,500))
+  return asksForCurrentDetail(text)||/还记得|记不记得|你记得|记得不|回忆|翻.{0,5}(?:记录|以前|原话|聊天)|查.{0,6}(?:记录|以前|原话|聊天|前情)|前情|说过什么|原话|(?:之前|以前|上次|上回|前阵子).{0,12}(?:约定|说过|提过|聊过|聊的|讲过|提的)|那次.{0,8}(?:说|聊|约|发生)|\b(?:remember|recall|search chat|last time)\b/iu.test(String(text||'').slice(0,500))
 }
 
 function textLen(message) {
@@ -195,7 +198,7 @@ export function searchMessageList(messages, query, limit = 4) {
 }
 
 /**
- * conversation_search 工具的实现：检索当前助手所有会话的原始消息（包括已被压缩的）。
+ * 通用原文检索。助手调用必须经由 searchCurrentConversation 限定到当前窗口。
  * 按关键词命中数排序，同分时较新的在前。
  */
 export function searchHistory(conversations, person, query, limit = 6) {
@@ -224,6 +227,18 @@ export function searchHistory(conversations, person, query, limit = 6) {
   }
   hits.sort((a, b) => b.score - a.score || String(b.at).localeCompare(String(a.at)))
   return hits.slice(0, Math.min(12, Math.max(1, Number(limit) || 6)))
+}
+
+// The model tool cannot choose another window, even if given its ID in a query.
+export function searchCurrentConversation({person,sessionId,history,query,limit}={}){
+  if(!person||!sessionId||!Array.isArray(history))return []
+  const current=history.filter(row=>row&&!row.nonFactual&&!row.taskRunId)
+  // Always keep this search scoped to the supplied window. Use overlapping
+  // Chinese terms for questions whose entire sentence is not in the source.
+  const topic=String(query||'').replace(/(?:写的|说的)?(?:是)?哪(?:几|[一二三四五六七八九十]|[1-9])个字[？?]?$/u,'').trim()
+  return searchMessageList(current,topic,limit??6).map(({role,at,content,score})=>({
+    conversationId:sessionId,title:'当前窗口',role,at,content,score,
+  }))
 }
 
 // 对被裁剪的原文保留开头的背景和最近的进展；摘录可以在本机随编辑重新生成。

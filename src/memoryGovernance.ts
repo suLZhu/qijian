@@ -1,4 +1,5 @@
 import type {MemoryPrivacyLevel} from './memoryPrivacy.mjs'
+import type {LifeThread} from './lifeMemory.mjs'
 import type { EmotionState } from './emotionState.mjs'
 export type { EmotionState, EmotionTag } from './emotionState.mjs'
 // Client for the server-side memory governance store (lifecycle records +
@@ -41,6 +42,8 @@ export type MemoryRecord = {
   nextFactId?: string
   factChangedAt?: string
   ledgerWorkState?: 'open' | 'closed'
+  ledgerWorkChangedAt?:string
+  life?:LifeThread
   sourceConversationId: string
   sourceMessageIds: string[]
   createdBy: 'model' | 'user' | 'system'

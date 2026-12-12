@@ -156,6 +156,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       local,
       markPending: needsRestoredSnapshotSync(local, kindId, restoreLocalMode, converted.crossMode),
       memoryBackup,
+      memoryTombstones: restoreLocalMode && kind.serverMemory ? payload.data?.memoryTombstones : undefined,
       dreamBackup: restoreLocalMode && kind.serverMemory ? payload.data?.dreaming : undefined,
       emotionBackup: restoreLocalMode && kind.serverMemory ? payload.data?.emotionStates : undefined,
       chatAssistant:kindId === 'chat' ? target?.id : undefined,
@@ -350,8 +351,10 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       if (!mounted.current) return
       setOperit(null)
       setOperitAssistant('')
-      setMessage('新增 ' + result.added + ' ' + kind + '，跳过重复 ' + result.skipped + ' 项。'
-        + (data.kind === 'memories' && result.added ? '可在「记忆管理 → 记忆记录」查看；原私密标记保留。' : ''))
+      setMessage('新增 ' + result.added + ' ' + kind
+        + (result.activated ? '，另有 ' + result.activated + ' 条旧导入记忆已直接生效' : '')
+        + '，跳过 ' + result.skipped + ' 项。'
+        + (data.kind === 'memories' && (result.added || result.activated) ? '可在「记忆管理 → 记忆记录」查看；原私密标记保留。' : ''))
     } catch (err) {
       if (mounted.current) setError(err instanceof Error ? err.message : 'Operit 导入失败')
     } finally {
@@ -413,6 +416,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
         </div>
         {operit.data?.kind === 'chats' && <div className="backup-operit-preview-privacy">
           <label><input type="checkbox" checked={operitPrivate} disabled={!!busy} onChange={event => setOperitPrivate(event.currentTarget.checked)} /> 将导入聊天按私密保护</label>
+          <small>{operitPrivate?'受保护的原话只留在原窗口，不参与跨窗检索。':'普通对话可在同一助手的其他私聊中按需检索，原文件标记为私密的内容仍受保护。'}</small>
           <p className="backup-hint">开启后，历史原文只有在当前私密语境符合要求时才会用于回复，仍可在聊天记录中查看。</p>
         </div>}
         <span className="backup-kind-actions">

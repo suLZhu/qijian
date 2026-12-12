@@ -1,3 +1,4 @@
+import LaunchSplash from './LaunchSplash'
 import {writeClipboardText} from './nativeSystem.mjs'
 import {bootLog} from './bootLog.mjs'
 import {MessageToolTrace} from './MessageToolTrace'
@@ -55,7 +56,7 @@ import './WorkflowToolbar.css'
 import { pushBackHandler, handleBack } from './backStack.mjs'
 import { PhoneDesktop, ChatWidget, usePhoneWidgetTitle, type OpenPhoneApp, type PhoneBuiltin } from './PhoneDesktop'
 import { PhoneMoodDashboard } from './PhoneMoodDashboard'
-import { IconActivity, IconSmartphone, IconPalette, IconChat, IconDatabase, IconLedger, IconMemory, IconFolder, type IconProps } from './icons'
+import { IconActivity, IconSmartphone, IconPalette, IconDatabase, IconLedger, IconMemory, IconFolder, type IconProps } from './icons'
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
 import type {MemorySpaceTab} from './MemorySpace'
 import { EmojiPicker } from './EmojiPicker'
@@ -66,12 +67,13 @@ import { VoiceMessage } from './VoiceMessage'
 import type {VoiceRecognitionFailure} from './voiceRecognitionFallback.mjs'
 import { ComposerVoiceRecorder } from './ComposerVoiceRecorder'
 import { ChatPoster } from './ChatPoster'
+import { ChatDraftAttachment } from './ChatDraftAttachment'
 import {MessageActionBar} from './MessageActionBar'
 
 // The two swipe surfaces are Home and the assistant's phone desktop.
 const rootPages=[['home','主页'],['phone','小手机']] as const
 const settingsIcons:Record<SettingsSection,ComponentType<IconProps>>={
-  '外观与主题':IconPalette,'聊天与消息':IconChat,'供应商与订阅':IconDatabase,'模型功能':IconGrid,'AI 用量账本':IconLedger,
+  '外观与主题':IconPalette,'供应商与订阅':IconDatabase,'模型功能':IconGrid,'AI 用量账本':IconLedger,
   '世界书与 MCP':IconBook,'记忆管理':IconMemory,'工作流':IconWorkflow,
   '安卓原生设置':IconSmartphone,[maintenanceSettingsSection]:IconFolder,
 }
@@ -104,6 +106,7 @@ type AppLayoutProps = {
   userName?:string
   onRenameConversation?:(id:string,title:string,assistantId?:string)=>void
   onTranslateReasoning?:(text:string)=>Promise<string>
+  launchIntro?:boolean
   openChatSignal?:number
   openSettingsSignal?:number
   openSubscriptionSignal?:number
@@ -728,7 +731,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   } })
   useEffect(()=>pushBackHandler(()=>backState.current()),[])
   const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? (livePhoneTitle||phoneApp?.title||'小手机') : view==='phone-call' ? '电话' : view==='phone-mood' ? '情绪看板' : view==='memory-space' ? (memoryTab==='dream'?'夜梦回响':'记忆回廊') : view==='album' ? '私人相册' :
-    view === 'settings' ? (section==='供应商与订阅'&&props.vendorPageTitle?props.vendorPageTitle:section || '设置') :
+    view === 'settings' ? (section==='供应商与订阅'&&props.vendorPageTitle?props.vendorPageTitle:section==='外观与主题'?'外观与聊天':section || '设置') :
     view === 'theme' ? '主题中心' : displayName(person) + '的资料'
   const currentSettingsTab=section&&settingTabs[section]
     ? (settingTabs[section].includes(subsection)?subsection:settingTabs[section][0])
@@ -783,9 +786,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view==='chat'
         ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{chatAvatar}</button><span className="qj-top-title qj-chat-title-line"><strong>{title}</strong>{props.showAssistantEmotion&&<AssistantEmotionBadge key={person} assistantId={person} fillMissingPhrase={scrapbook}/>}</span></div>
         : view==='home'
-          ? radio?<><span className="radio-wordmark">栖间</span><span className="radio-home-masthead" aria-hidden="true">雨夜电台 / RX</span></>:(scrapbook||gingerbread)&&<span className="qj-scrapbook-wordmark" role="img" aria-label="栖间"/>
+          ? radio?<><span className="radio-wordmark">栖间</span><span className="radio-home-masthead" aria-hidden="true">晴空电台 / FM</span></>:(scrapbook||gingerbread)&&<span className="qj-scrapbook-wordmark" role="img" aria-label="栖间"/>
           : settingsDetail
-            ? <span className="qj-settings-header-space" aria-hidden="true"/>
+            ? gingerbread ? <div className="qj-top-title qj-settings-detail-title"><strong>{title}</strong></div> : <span className="qj-settings-header-space" aria-hidden="true"/>
             : <div className="qj-top-title"><strong>{title}</strong></div>}
       {view==='chat'&&<div className="qj-chat-header-actions" role="group" aria-label="聊天快捷入口">
         <button type="button" className="qj-icon qj-chat-phone" aria-label="打开小手机" title="小手机"
@@ -1035,11 +1038,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         onSave={props.onEditMessage?text=>props.onEditMessage!(messageEdit.id,text):undefined}
         onResend={messageEdit.canResend&&props.onEditAndResend?text=>{void props.onEditAndResend!(messageEdit.id,text)}:undefined}/>}
     {view==='chat'&&selecting&&<div className="qj-select-bar assistant-theme-scope" style={activeChatStyle} aria-label="多选操作"><button type="button" disabled={!selected.length} onClick={()=>setPosterOpen(true)}><IconShare size={15}/>合并转发</button><button type="button" disabled={!selected.length} onClick={()=>void confirmDeleteMessages(selected,true)}><IconTrash size={15}/>删除</button><button type="button" onClick={()=>setSelection(null)}><IconClose size={15}/>关闭</button></div>}
-    {view==='chat'&&posterOpen&&<ChatPoster theme={activeChatStyle} messages={actualMessages.filter(m=>m.id&&selected.includes(m.id))} assistantName={displayName(person)} userName={props.userName||'我'} onClose={()=>setPosterOpen(false)}/>}
+    {view==='chat'&&posterOpen&&<ChatPoster theme={activeChatStyle} messages={actualMessages.filter(m=>m.id&&selected.includes(m.id)).map(m=>({
+      ...m,attachments:m.attachments?.map(a=>({name:a.name,sticker:a.sticker,src:a.type?.startsWith('image/')?assetUrl(a.preview||a.dataUrl||(a.assetId?'/api/attachments/'+encodeURIComponent(a.assetId):'')):undefined}))
+    }))} assistantName={displayName(person)} userName={props.userName||'我'} assistantAvatar={assetUrl(avatarSource(person)||'')} userAvatar={assetUrl(props.userAvatar||'')} stickerSources={stickerSources} onClose={()=>setPosterOpen(false)}/>}
     {view === 'chat' && modelOpen && <Suspense fallback={<div className="qj-tool-tray assistant-theme-scope" style={activeChatStyle} role="status">正在加载模型…</div>}><div className="qj-picker-scope assistant-theme-scope" style={activeChatStyle}>{props.renderModelPicker?.(()=>setModelOpen(false))}</div></Suspense>}
     {view === 'chat' && props.pending && <div className="qj-attachment-list assistant-theme-scope" style={activeChatStyle} aria-label="待发送消息"><span>{props.pending.status==='needs_review'?'等待确认':'待发送'}：{props.pending.text||'附件'}{props.pending.attachments?.map(a=>' · '+(a.name||'附件')).join('')}<button onClick={()=>setPendingEdit({scope,text:props.pending?.text||''})}>编辑</button><button onClick={()=>{setPendingEdit(null);props.onCancelPending?.()}}>撤回</button>{props.pending.status==='needs_review'&&<button disabled={props.sending} onClick={props.onConfirmPending}>发送</button>}</span></div>}
     {view === 'chat' && props.pending && pendingEdit?.scope===scope && <div className="qj-pending-edit assistant-theme-scope" style={activeChatStyle}><ExpandableTextarea aria-label="编辑待发送消息" value={pendingEdit.text} onChange={e=>setPendingEdit({scope,text:e.target.value})}/><button onClick={()=>{if(props.onEditPending?.(pendingEdit.text))setPendingEdit(null)}} disabled={!pendingEdit.text.trim()&&!props.pending.attachments?.length}>保存</button><button onClick={()=>setPendingEdit(null)}>取消</button></div>}
-    {view === 'chat' && attachments.length>0 && <div className="qj-attachment-list assistant-theme-scope" style={activeChatStyle} aria-label="待发送附件">{attachments.map((a,i)=><span key={i}>{a.name}<button data-icon-action="" type="button" aria-label={'移除 '+a.name} onClick={()=>setAttachments(old=>old.filter((_,j)=>i!==j))}><IconClose size={16}/></button></span>)}</div>}
+    {view === 'chat' && attachments.length>0 && <div className="qj-attachment-list assistant-theme-scope" style={activeChatStyle} aria-label="待发送附件">{attachments.map((a,i)=><ChatDraftAttachment key={a.assetId||i} name={a.name} src={a.type?.startsWith('image/')?assetUrl(a.dataUrl||a.preview||(a.assetId?'/api/attachments/'+encodeURIComponent(a.assetId):'')):undefined} onRemove={()=>setAttachments(old=>old.filter((_,j)=>i!==j))}/>)}</div>}
     {view==='chat'&&copyNotice?.scope===scope&&<p className="qj-chat-copy-toast assistant-theme-scope" style={activeChatStyle}
       role={copyNotice.failed?'alert':'status'}>{copyNotice.failed?'没能复制，请再试一次':'已复制'}</p>}
     {view === 'chat' && albumNotice?.scope===scope && <p className="qj-chat-album-toast assistant-theme-scope" data-failed={albumNotice.failed?'true':undefined} style={activeChatStyle}
@@ -1109,6 +1114,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           onClick={()=>go(destination)}><span className="qj-nav-dot" aria-hidden="true"/><span className="qj-nav-label">{label}</span></button>)}
       </nav>}
     {showShade&&view!=='moments'&&renderShade()}
+    {props.launchIntro&&<LaunchSplash eligible={view==='home'&&!props.openChatSignal&&!props.openSettingsSignal&&!props.openSubscriptionSignal&&!phoneCalls.active}/>}
     {phoneCalls.active&&props.onVoiceTurn&&((call)=><PhoneCallOverlay key={call.id} call={call}
       name={displayName(call.assistantId)} avatar={avatar(call.assistantId)} now={phoneCalls.now}
       theme={call.assistantId===person?props.assistantAppearanceStyle:undefined}

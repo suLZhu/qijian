@@ -22,7 +22,6 @@ export const BUBBLE_STYLES = [
   { id: 'image', name: '自定义图', desc: '上传底图' },
 ] as const
 
-export type PersonAppearancePref={chatBackground:string;bubble:string;themePackId?:string}
 export const DEFAULT_THEME:ThemePrefs={theme:'lavender',font:'sans',scale:100,radius:16,chatBackground:'theme',chatBgOpacity:100,bubble:'soft'}
 // Match the established home window paper. Page, raised paper and folded
 // paper share the same undertone; user packs still replace the semantic tokens.

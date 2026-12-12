@@ -158,7 +158,7 @@
 }
 
 /* ── 侧边栏灯笼按钮 ─────────────────────────────── */
-.qj-preview[data-gingerbread] .qj-shade-flower{
+html[data-gingerbread-theme] .qj-quick-surface .qj-shade-flower{
   background:var(--home-quick-art,none) center/contain no-repeat;
   -webkit-mask-image:none;mask-image:none;filter:none;
   inline-size:40px;block-size:48px;
@@ -197,8 +197,7 @@
 .qj-home[data-home-layout=gingerbread] .qj-home-chat-entry{
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
 }
-/* 日期小门：每牌只留一个、收在牌内、日期居中门面 */
-.qj-home[data-home-layout=gingerbread] .qj-window-stamp:not(:first-child){display:none}
+/* 日期小门收在牌内，日期居中在门面。 */
 .qj-home[data-home-layout=gingerbread] .qj-window-mail{right:12%;bottom:8px}
 .qj-home[data-home-layout=gingerbread] .qj-window-stamp-date{margin:0 0 0 7px}
 /* 聊天：气泡与输入框透明，直接透背景 */
@@ -208,7 +207,7 @@
   border:1.8px dashed #a83c30;border-radius:16px;
 }
 /* 侧边灯笼：无底盘，点亮光晕 */
-.qj-preview[data-gingerbread] .qj-shade-flower{
+html[data-gingerbread-theme] .qj-quick-surface .qj-shade-flower{
   background:var(--home-quick-art,none) center/contain no-repeat;
   filter:drop-shadow(0 0 10px rgba(255,190,90,.95)) drop-shadow(0 0 22px rgba(255,170,70,.55));
   border-radius:0;
@@ -218,3 +217,231 @@
   transform:scale(1.8);
   filter:drop-shadow(0 1px 4px rgba(20,10,4,.7));
 }
+
+/* ── 5.54 真机反馈大修 ─────────────────────────────── */
+/* 总原则：一张背景，元素去底色直接铺在背景上 */
+.qj-preview[data-gingerbread] .qj-topbar{background:transparent;border-block-end:0;box-shadow:none}
+.qj-preview[data-gingerbread] :is(.qj-row,.qj-card,.qj-panel,.qj-sheet,.qj-settings-group,.qj-settings-card){background:transparent;box-shadow:none}
+.qj-preview[data-gingerbread] :is(input,textarea,select){background:transparent}
+.qj-preview[data-gingerbread][data-settings-surface=detail] :is(.qj-row,.qj-settings-row){background:transparent;border-block-end:1px dashed rgba(122,84,48,.45)}
+.qj-preview[data-gingerbread][data-settings-surface=detail] .qj-main{color:#3b2a1a}
+.qj-preview[data-gingerbread][data-settings-surface=detail] :is(.qj-row,.qj-settings-row) :is(span,small,p){color:#3b2a1a;text-shadow:0 1px 0 rgba(253,246,227,.65)}
+/* 设置一级：横幅压矮 */
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner{--qj-header-row:clamp(104px,30vw,148px)}
+/* 聊天/圈子：一张背景贯通，顶栏输入区透明 */
+.qj-preview[data-gingerbread].qj-preview-chat{background-image:var(--paper-chat);background-size:cover;background-position:center}
+.qj-preview[data-gingerbread].qj-preview-circle-chat{background-image:var(--paper-circle-chat);background-size:cover;background-position:center;color:#3b2a1a}
+.qj-preview[data-gingerbread] :is(.qj-composer,.qj-compose-box,.qj-circle-composer){background:transparent;box-shadow:none}
+.qj-preview[data-gingerbread].qj-preview-circle-chat :is(p,span,small){color:#3b2a1a}
+.qj-preview[data-gingerbread] .qj-circle-message :is(p,.qj-circle-tool-bubble){background:transparent}
+/* 情绪看板：深字+淡影，避开背景字迹干扰 */
+.qj-preview[data-gingerbread][data-theme-paper=phone-mood] .qj-main{color:#3b2a1a}
+.qj-preview[data-gingerbread] .phone-mood-dashboard :is(h2,h3,p,small,span){color:#3b2a1a;text-shadow:0 1px 0 rgba(253,246,227,.7)}
+.qj-preview[data-gingerbread] .phone-mood-dashboard :is(section,.phone-mood-section){background:transparent;box-shadow:none;border-block-end:1px dashed rgba(122,84,48,.4)}
+/* 小手机：深绿背景上奶油字，日历数字可读 */
+.qj-preview[data-gingerbread][data-theme-paper=phone] :is(.qj-topbar,.phone-launcher,.phone-launcher-home){color:#fdf3da}
+.qj-preview[data-gingerbread][data-theme-paper=phone] :is(p,span,small,button,time){color:#fdf3da;text-shadow:0 1px 4px rgba(8,24,16,.85)}
+.qj-preview[data-gingerbread][data-theme-paper=phone] .phone-app-icon{color:#fdf3da;background:transparent}
+/* 主页：牌面收小不遮人物、双窗连成整体、日期醒目 */
+.qj-home[data-home-layout=gingerbread] .qj-window-card{padding:0 4.5%}
+.qj-home[data-home-layout=gingerbread] .qj-home-person+.qj-home-person::before{height:22px}
+.qj-home[data-home-layout=gingerbread] .qj-window-info{inline-size:calc(100% + 10px);margin:-10px 0 0 -5px;padding:12px 22px 36px}
+.qj-home[data-home-layout=gingerbread] .qj-window-name{font-size:1.1rem}
+.qj-home[data-home-layout=gingerbread] .qj-home-chat-entry{font-size:.94rem;line-height:1.4}
+.qj-home[data-home-layout=gingerbread] .qj-window-mail{right:11%;bottom:4px}
+.qj-home[data-home-layout=gingerbread] .qj-window-stamps .qj-window-stamp{--stamp-width:62px;inline-size:62px;block-size:74px}
+.qj-home[data-home-layout=gingerbread] .qj-window-stamp-date{margin:2px 0 0 6px}
+.qj-home[data-home-layout=gingerbread] .qj-window-stamp time{font-size:.95rem;font-weight:800;color:#fff8e6;text-shadow:0 1px 2px rgba(20,10,2,1),0 0 6px rgba(20,10,2,.9)}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner{background-position:center 32%}
+.qj-preview[data-gingerbread][data-settings-surface=detail] .qj-topbar :is(span,button){color:#3b2a1a;text-shadow:0 1px 0 rgba(253,246,227,.9),0 0 8px rgba(253,246,227,.8)}
+
+/* ── v7 总原则：一页一张整屏底图，字与框架直接贴上去 ──
+   底图只画在 .qj-preview 壳层一次（状态栏到屏幕底 full-bleed），
+   顶栏/内容/输入框等子容器一律透明，不再各自贴图造成分段接缝。 */
+.qj-preview[data-gingerbread]{
+  background-image:var(--page-paper,none);
+  background-size:cover;background-position:center;background-repeat:no-repeat;
+}
+/* 主页/设置一级的底图是合成好的整屋/整墙单图，拉满整屏不裁切 */
+.qj-preview-home[data-gingerbread],
+.qj-preview[data-gingerbread][data-settings-surface=index]{
+  background-image:var(--page-paper,none);
+  background-size:100% 100%;background-position:center;background-repeat:no-repeat;
+}
+/* 子容器全部透明：禁止顶栏一张、内容一张、输入框一张 */
+.qj-preview[data-gingerbread] :is(
+  .qj-main,.qj-page,.qj-topbar,.qj-chat-topbar,.qj-home-topbar,.qj-settings-banner,
+  .qj-chat,.qj-composer,.qj-compose-box,.qj-circle-composer,.phone-theme-scope,
+  .phone-space,.qj-row-group,.qj-settings-page,.qj-settings-tabs,.qj-bottom
+){background:transparent;background-image:none;box-shadow:none}
+.qj-preview[data-gingerbread] :is(.qj-paper-header-print,.qj-paper-footer-print){display:none!important}
+/* 设置一级：木牌与花环已在整墙底图里，横幅只留高度给返回按钮贴上去 */
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner{
+  --qj-header-row:clamp(104px,30vw,148px);border-block-end:0;
+}
+/* 聊天/圈子：室内/糖果单图贯通顶栏到输入框 */
+.qj-preview[data-gingerbread].qj-preview-chat{background-image:var(--paper-chat)}
+.qj-preview[data-gingerbread].qj-preview-circle-chat{background-image:var(--paper-circle-chat)}
+.qj-preview[data-gingerbread] .qj-chat{background:transparent;background-image:none}
+/* 夜梦回响：日记本装满整个屏幕，不要底部留白 */
+.qj-preview[data-gingerbread] .dream-journal{
+  position:relative;width:100%;display:flex;flex:1 0 auto;flex-direction:column;margin:0;
+}
+.qj-preview[data-gingerbread] .dream-journal-paper{
+  flex:1 0 auto;min-block-size:0;width:100%;border:0;border-radius:0;box-shadow:none;
+  padding:var(--space-5) clamp(var(--space-5),8vw,3rem) var(--space-4);
+}
+.qj-preview[data-gingerbread] .dream-journal-paper[data-dream-cover=true]{
+  background:linear-gradient(180deg,rgba(16,32,44,.10),rgba(16,32,44,.30)),var(--dream-cover-art) center/cover no-repeat;
+}
+.qj-preview[data-gingerbread] .dream-journal-paper[data-dream-cover=true]::before{inset:14px}
+.qj-preview[data-gingerbread] .dream-journal-pager{
+  position:absolute;inset-inline:0;bottom:calc(6px + var(--app-safe-bottom,0px));z-index:3;
+  margin:0;padding:0;background:transparent;color:#5f4426;
+}
+.qj-preview[data-gingerbread] .dream-journal-pager :is(span,button){color:#5f4426}
+.qj-preview[data-gingerbread] .qj-main:has(.dream-journal){display:flex;flex-direction:column}
+.qj-preview[data-gingerbread] .phone-theme-scope:has(.dream-journal){flex:1;min-block-size:0;display:flex;flex-direction:column}
+.qj-preview[data-gingerbread] .phone-memory-space:has(.dream-journal){flex:1;min-block-size:0;padding:0}
+.qj-preview[data-gingerbread]:has(.dream-journal) .qj-topbar :is(span,button,strong){color:#fdf3dc;text-shadow:0 1px 6px rgba(10,20,30,.85)}
+.qj-preview[data-gingerbread] .dream-journal-open{color:#fdf3dc;text-shadow:0 1px 8px rgba(10,20,30,.9)}
+
+/* ── 圣诞主题简洁素纸风（主页姜饼屋不变，其余页面奶油信纸）──
+   一页一张整屏底图（纸面+角落小冬青/蜡笔小物），字与框架直接贴纸面，
+   细红绿线分隔，无卡片底色。主题名仍为姜饼屋·圣诞。 */
+/* 设置一级：去吊牌，细线列表 */
+.qj-preview[data-gingerbread][data-settings-surface=index]{background-color:#faf3e4}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner{--qj-header-row:clamp(76px,20vw,104px)}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner .qj-top-title{
+  display:block;font-size:1.9rem;font-weight:700;color:#5a3a20;letter-spacing:.14em;
+}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner .qj-icon{color:#5a3a20}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner .ui-icon-image{transform:none;filter:none}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row-group{gap:0;padding:6px 8% 110px}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row{
+  min-block-size:68px;padding:12px 6px;background:transparent;border:0;border-radius:0;
+  box-shadow:none;transform:none;border-block-end:1px solid rgba(176,74,58,.4);
+}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row:nth-child(even){
+  transform:none;border-block-end-color:rgba(46,90,66,.4);
+}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row::before,
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row::after{content:none}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row>span:not([aria-hidden]){color:#4a3018}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row>span:not([aria-hidden])::after{color:#a07c4e}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row i{color:#8a5a30}
+/* 全局素纸：深棕字、细线、无文字影 */
+.qj-preview[data-gingerbread]:not(.qj-preview-home){background-color:#faf3e4;color:#4a3018}
+.qj-preview[data-gingerbread]:not(.qj-preview-home) .qj-main{color:#4a3018}
+.qj-preview[data-gingerbread][data-settings-surface=detail] :is(.qj-row,.qj-settings-row){
+  border-block-end:1px solid rgba(176,74,58,.35);
+}
+.qj-preview[data-gingerbread][data-settings-surface=detail] :is(.qj-row,.qj-settings-row) :is(span,small,p){text-shadow:none}
+.qj-preview[data-gingerbread][data-settings-surface=detail] .qj-topbar :is(span,button){color:#4a3018;text-shadow:none}
+/* 小手机/情绪：纸面深字（不再深绿奶油字） */
+.qj-preview[data-gingerbread][data-theme-paper=phone] :is(.qj-topbar,.phone-launcher,.phone-launcher-home){color:#4a3018}
+.qj-preview[data-gingerbread][data-theme-paper=phone] :is(p,span,small,button,time){color:#4a3018;text-shadow:none}
+.qj-preview[data-gingerbread][data-theme-paper=phone] .phone-app-icon{color:#4a3018}
+.qj-preview[data-gingerbread] .phone-mood-dashboard :is(h2,h3,p,small,span){text-shadow:none}
+.qj-preview[data-gingerbread] .phone-mood-dashboard :is(section,.phone-mood-section){border-block-end:1px solid rgba(176,74,58,.35)}
+/* 夜梦回响：满屏信纸，深棕字，页码贴纸面 */
+.qj-preview[data-gingerbread] .dream-journal-paper[data-dream-cover=true]{
+  background:var(--dream-cover-art) center/cover no-repeat;border-color:transparent;
+}
+.qj-preview[data-gingerbread] .dream-journal-paper[data-dream-cover=true] :is(h2,p){color:#4a3018;text-shadow:none}
+.qj-preview[data-gingerbread] .dream-journal-paper[data-dream-cover=true] .dream-journal-mark{color:#b04a3a}
+.qj-preview[data-gingerbread]:has(.dream-journal) .qj-topbar :is(span,button,strong){color:#4a3018;text-shadow:none}
+.qj-preview[data-gingerbread] .dream-journal-open{color:#b04a3a;text-shadow:none}
+/* 聊天：气泡红绿虚线保留，输入框红虚线，顶栏字深棕 */
+.qj-preview[data-gingerbread].qj-preview-chat{color:#4a3018}
+.qj-preview[data-gingerbread] .qj-compose-box{border:1.8px dashed rgba(168,60,48,.75)}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner .qj-top-title{font-size:2.15rem!important}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row{border-block-end-style:solid}
+.qj-preview[data-gingerbread][data-settings-surface=detail] :is(.qj-row,.qj-settings-row){border-block-end-style:solid}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-top-title strong{font-size:2.05rem;font-weight:700;color:#5a3a20;letter-spacing:.16em}
+
+/* ── 素纸版底部点缀 + 三处差距修复 ──
+   底图底部已合成蜡笔小雪人/麋鹿等轮换组合（每页不同），此处只修 UI 层：
+   设置图标放大一号、分隔线实线细线（去掉 border-image 虚线来源）。 */
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-row-icon.ui-icon-image{
+  inline-size:34px!important;block-size:34px!important;width:34px!important;height:34px!important;min-width:34px!important;max-width:34px!important;flex:0 0 34px!important;
+}
+.qj-preview[data-gingerbread][data-settings-surface=detail] .qj-settings-row-icon.ui-icon-image{
+  inline-size:30px!important;block-size:30px!important;width:30px!important;height:30px!important;min-width:30px!important;max-width:30px!important;flex:0 0 30px!important;
+}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row,
+.qj-preview[data-gingerbread][data-settings-surface=detail] :is(.qj-row,.qj-settings-row){
+  border-image:none!important;border-block-end-style:solid!important;
+}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row{border-block-end-width:1px}
+
+/* ── 素纸版顶部/底部衔接修复 ──
+   底图已统一重排：顶部冬青角饰、底部三元素等高同基线坐虚线地面。
+   此处修 UI 层：设置二级大标题填顶部、灯笼默认右下避开列表。 */
+.qj-preview[data-gingerbread]{--qj-rail-y:92.5%}
+.qj-preview-home[data-gingerbread]{--qj-rail-y:87%}
+.qj-preview[data-gingerbread].qj-preview-chat,
+.qj-preview[data-gingerbread].qj-preview-circle-chat{--qj-rail-y:66%}
+.qj-preview[data-gingerbread][data-theme-paper=phone]{--qj-rail-y:79%}
+.qj-preview[data-gingerbread][data-settings-surface=detail] .qj-topbar{
+  --qj-header-row:clamp(64px,17vw,84px);align-items:flex-end;padding-bottom:6px;
+}
+.qj-preview[data-gingerbread] .qj-settings-detail-title{
+  flex:1;min-inline-size:0;text-align:left;
+}
+.qj-preview[data-gingerbread] .qj-settings-detail-title strong{
+  font-size:1.65rem;font-weight:700;color:#5a3a20;letter-spacing:.1em;line-height:1.15;
+}
+.qj-preview[data-gingerbread][data-settings-surface=detail] .qj-topbar .qj-icon{color:#5a3a20;margin-bottom:2px}
+/* 设置一级标题与顶部冬青角饰错开，避免压字 */
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner{align-items:flex-end;padding-bottom:4px}
+.qj-preview[data-gingerbread] :is(.qj-topbar,.qj-settings-banner){background-image:none!important}
+.qj-preview[data-gingerbread][data-theme-paper=phone]{--qj-rail-y:70%}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row-group{padding-bottom:150px}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row{min-block-size:58px;padding-block:8px}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner{--qj-header-row:clamp(64px,17vw,84px)}
+
+/* Keep the silk apart from the page artwork so it's positioned around live
+   controls, not across a title baked into a phone-sized background. */
+.qj-preview[data-gingerbread]:not(.qj-preview-home) :is(.qj-topbar,.qj-moments-top)::after{
+  content:"";position:absolute;pointer-events:none;z-index:-1;
+  inset-inline-end:calc(var(--qj-pad-right,12px) + 3px);inset-block-start:4px;
+  inline-size:clamp(108px,37vw,165px);block-size:calc(100% - 8px);
+  background:url("./assets/gingerbread/silk-ribbon.svg") right top/100% auto no-repeat;
+  transform:rotate(-7deg);transform-origin:90% 25%;
+}
+.qj-preview[data-gingerbread]:is(.qj-preview-chat,.qj-preview-circle-chat) :is(.qj-chat-topbar,.qj-circle-chat-top)::after{
+  inset:auto 38% 1px auto;inline-size:43px;block-size:10px;transform:none;
+  background:url("./assets/gingerbread/silk-curl.svg") center/contain no-repeat;
+}
+.qj-preview[data-gingerbread][data-settings-surface=index]>.qj-main {
+  /* The foot illustration lives outside the scrolling list's paint area. */
+  margin-block-end:calc(clamp(103px,29vw,136px) + var(--app-safe-bottom,0px));
+}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row-group{padding-block-end:var(--space-2)}
+.qj-preview[data-gingerbread][data-settings-surface] {--qj-rail-y:72%}
+.qj-preview[data-gingerbread][data-settings-surface=detail] .qj-topbar::after{
+  inset-inline-end:var(--qj-pad-right,12px);inset-block-start:0;
+  inline-size:clamp(96px,33vw,132px);block-size:34px;
+}
+/* A separate lower row for the doors. Keep every existing postage slot usable,
+   including when the current room's quote wraps to a second line. */
+.qj-home[data-home-layout=gingerbread] .qj-window-info{
+  padding-block-end:62px;
+}
+.qj-home[data-home-layout=gingerbread] .qj-window-mail{
+  inset-inline-end:10%;inset-block-end:1px;gap:4px;
+}
+.qj-home[data-home-layout=gingerbread] .qj-window-stamps .qj-window-stamp{
+  display:flex;--stamp-width:38px;inline-size:38px;block-size:53px;
+}
+.qj-home[data-home-layout=gingerbread] .qj-window-stamps .qj-window-stamp time{
+  font-size:.68rem;line-height:1;
+}
+.qj-home[data-home-layout=gingerbread] .qj-window-stamp-date{
+  margin:0 0 0 3px;
+}
+
+/* Moments is portaled to body. It inherits the same artwork and stored
+   drag coordinates rather than depending on the .qj-preview ancestor. */
+html[data-gingerbread-theme] .qj-moments-page{--qj-rail-y:70%}

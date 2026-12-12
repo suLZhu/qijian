@@ -24,7 +24,10 @@ const tensionTerms = {
 
 export function selectMemoryRecall(records, query, { now = Date.now(), vector, cosine, model, sessionId, budget = 2000, render, queryEmotion, assistantId, privacyContext } = {}) {
   const text = String(query).toLowerCase().slice(0, 500)
-  const words = text.match(/[\p{L}\p{N}]+/gu) || []
+  // Remove retrospective filler for lexical matching without erasing the
+  // current user's full question, mood or privacy cues.
+  const subject=text.replace(/(?:就是|我|你)?(?:以前|之前|上次|上回|前阵子|前些天)(?:我|你|跟|和|还|又){0,7}(?:说过|讲过|提过|聊过|聊的|提的|说的)?(?:的那个|那个|的)?|你(?:还)?记得(?:我)?|是什么来着|是什么|什么来着|那个/gu,' ')
+  const words = subject.match(/[\p{L}\p{N}]+/gu) || []
   const terms = [...new Set(words.flatMap(word => {
     if (word.length < 2) return []
     if (!/[\u3400-\u9fff]/u.test(word) || word.length <= 3) return [word]

@@ -155,10 +155,18 @@ try{
   await mentions(pane('dream')+' time[datetime]',firstDate+'，'+firstWeekday)
   await mentions('.dream-journal-content','月亮照在纸船的折痕上。')
   await mentions('.dream-journal-page-number','01')
-  await flip('下一')
+  const tapDreamSide=async side=>{
+    const page=await wait(()=>find(pane('dream')+' .dream-journal-paper'),'梦页')
+    const box=page.getBoundingClientRect(),win=page.ownerDocument.defaultView
+    const from=side==='next'?.75:.25
+    const point={bubbles:true,clientX:box.left+box.width*from,clientY:box.top+box.height*.4,button:0}
+    page.dispatchEvent(new win.PointerEvent('pointerdown',{...point,pointerType:'touch',isPrimary:true}))
+    page.dispatchEvent(new win.MouseEvent('click',point))
+  }
+  await tapDreamSide('next')
   await mentions('.dream-journal-content','随着潮水回来。')
   await mentions('.dream-journal-page-number','02')
-  await flip('上一')
+  await tapDreamSide('previous')
   await mentions('.dream-journal-content','月亮照在纸船的折痕上。')
   await open(pane('dream')+' button[aria-label="回到封面"]')
   await mentions(cover,'夜梦回响')

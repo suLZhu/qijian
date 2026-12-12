@@ -41,7 +41,7 @@ export function planMemoryMaintenance(rows, person, config, now = Date.now()) {
   if (autoMerge) {
     const known = new Map(), corroborated = new Map()
     // Prefer a user-authored canonical entry; otherwise keep the oldest stable id.
-    const ordered = eligible.filter(row=>!isPrivateMemory(row)).sort((a,b)=>Number(b.createdBy==='user')-Number(a.createdBy==='user')
+    const ordered = eligible.filter(row=>!row.life&&!isPrivateMemory(row)).sort((a,b)=>Number(b.createdBy==='user')-Number(a.createdBy==='user')
       || timeOf(a.createdAt)-timeOf(b.createdAt) || a.id.localeCompare(b.id))
     for (const row of ordered) {
       const text = factText(row.content)

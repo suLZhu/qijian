@@ -5,6 +5,7 @@ import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
 import {memoryTransaction} from '/src/memoryDatabase.mjs'
+import {chooseChatLookupQuery,findOldChatHook} from '/src/oldChatHooks.mjs'
 const A='assistant-yanweixi', B='assistant-yanshuo'
 const q=s=>document.querySelector(s)
 const until=async(read,reason)=>{for(let i=0;i<160;i++){const found=await read();if(found)return found;await new Promise(r=>setTimeout(r,40))}throw Error(reason)}
@@ -20,12 +21,15 @@ const time=1796677200000
 const chats={archiveType:'operit_chat_archive',formatVersion:2,exportedAt:time,
   chats:[{id:'fixture-chat',title:'来自 Operit 的旧对话',messages:[
     {baseMessage:{sender:'user',timestamp:time,content:'<attachment>旧图片位置</attachment>下午好'}},
-    {baseMessage:{sender:'ai',timestamp:time+2000,content:'<think>不公开的文字</think>下午好呀'}}
+    {baseMessage:{sender:'ai',timestamp:time+2000,content:'<think>不公开的文字</think>下午好呀'}},
+    {baseMessage:{sender:'user',timestamp:time+2100,content:'铜铃便签写着纸匣晨露。'}}
   ]}]}
 const memories={version:'1.0',exportDate:time,links:[],memories:[
   {uuid:'fixture-memory',title:'旧记忆',content:'明天去看书。',contentType:'text/plain',createdAt:time,updatedAt:time,tagNames:['待跟进']}
 ]}
+let currentChoice=''
 async function choose(payload,name){
+  currentChoice=payload.chats?.[0]?.id||''
   const input=await until(()=>q('[aria-label="选择 Operit 导出文件"]'),'缺少文件选择入口')
   const files=new DataTransfer()
   files.items.add(new File([JSON.stringify(payload)],name,{type:'application/json'}))
@@ -48,7 +52,7 @@ async function confirm(target){
   await until(()=>!button.disabled,'选定助手后导入按钮未启用')
   button.click()
   const ok=await until(()=>q('.ui-dialog-ok'),'缺少明确确认')
-  check(!imported(A),'不应在确认前写入')
+  check(!readChats()[target]?.some(row=>row.id==='operit:chat:'+currentChoice),'不应在确认前写入')
   ok.click()
   await until(()=>!q('.backup-operit-preview'),'导入未完成')
 }
@@ -60,6 +64,10 @@ try{
     check(saved.messages[1].at===new Date(time+2000).toISOString(),'刷新后时间丢失')
     check(!imported(B),'聊天导入串助手')
     check(saved.privacyLevel==='L3_intimate' && saved.messages.every(row=>row.privacyLevel==='L3_intimate'),'聊天默认私密保护未写入')
+    const list=readChats()[A]||[]
+    const source=await findOldChatHook(list,chooseChatLookupQuery('我之前说过铜铃小书签上写的是哪四个字？'),[])
+    check(source.includes('月落听潮'),'通过实际导入页保存的普通旧窗无法检索')
+    check(!(await findOldChatHook(list,chooseChatLookupQuery('铜铃便签上写的是哪四个字？'),[])).includes('纸匣晨露'),'保护中的旧窗可被跨窗读取')
     check((await memoryTransaction(B)).some(row=>row.id==='operit:memory:fixture-memory' && row.lifecycle==='active'),'刷新后记忆未在所选助手生效')
     check(!(await memoryTransaction(A)).some(row=>row.id==='operit:memory:fixture-memory'),'记忆导入串助手')
     sessionStorage.removeItem('fixture-operit-import-reload')
@@ -67,11 +75,16 @@ try{
   }else{
     const activeBefore=localStorage.getItem('ai-home.activeConversationIds')
     await choose(chats,'chat_backup_fixture.json')
-    check(q('.backup-operit-preview').textContent.includes('2 条消息'),'聊天计数错误')
+    check(q('.backup-operit-preview').textContent.includes('3 条消息'),'聊天计数错误')
     check(q('.backup-operit-preview input[type=checkbox]').checked,'聊天保护默认未开启')
     await confirm(A)
     check(imported(A) && !imported(B),'聊天没有写入预期助手')
     check(localStorage.getItem('ai-home.activeConversationIds')===activeBefore,'更改了当前会话')
+    const ordinary={...chats,chats:[{id:'fixture-ordinary',title:'普通对话',messages:[{baseMessage:{sender:'user',timestamp:time,content:'铜铃小书签写着月落听潮。'}}]}]}
+    await choose(ordinary,'ordinary-chat.json')
+    q('.backup-operit-preview input[type=checkbox]').click()
+    check(q('.backup-operit-preview').textContent.includes('按需检索'),'普通导入缺少说明')
+    await confirm(A)
     await choose(memories,'memory_backup_fixture.json')
     check(q('.backup-operit-preview').textContent.includes('1 条记忆'),'记忆计数错误')
     // Advance by confirmation, don't mix read-only parsing with writes.

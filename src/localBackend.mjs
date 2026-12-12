@@ -6,7 +6,7 @@ import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
 import { emotionTurnId } from './emotionStore.mjs'
 import { inMemoryPartition, memoryIdempotencyKey, memoryKey, normalizeMemory, reviseMemory } from './memorySchema.mjs'
 import { eligibleForRecall, recordMemoryRecall, softArchiveMemory, tierForMemory } from './memoryActivity.mjs'
-import { memoryMigrationAudit, memoryTransaction } from './memoryDatabase.mjs'
+import { memoryMigrationAudit, memoryTransaction, scanMemoryCandidates } from './memoryDatabase.mjs'
 import { normalizeMcpHeaders } from './mcpCredentials.mjs'
 import { startLocalAgentRun, listLocalAgentRuns, getLocalAgentRun, cancelLocalAgentRun, subscribeLocalAgentEvents, isLocalAgentBusy } from './localAgentRuns.mjs'
 import { createMcpConnectionPool } from './server/mcpConnectionPool.mjs'
@@ -677,6 +677,16 @@ export async function localHandle(path, init) {
       const limit = Math.min(1000, Math.max(1, Math.trunc(Number(q.get('limit')) || 100)))
       const offset = Math.min(1000000, Math.max(0, Math.trunc(Number(q.get('offset')) || 0)))
       const forRecall = q.get('recall') === '1'
+      if (q.get('candidates') === '1') {
+        // Chat recall: one cursor pass, bounded candidate projections only.
+        // Never materialise or page through the whole library per turn.
+        const result = await scanMemoryCandidates(person, {
+          query: q.get('q') || '', signal:init?.signal, lifecycle: lifecycle || undefined, trash: q.get('trash') === '1',
+          since, forRecall, includeEmbedding: q.get('includeEmbedding') === '1',
+          limit: Math.min(256, Math.max(8, Math.trunc(Number(q.get('limit')) || 128))),
+        })
+        return json(200, {records: result.records, scanned: result.scanned, complete: true, candidate: true, days})
+      }
       const all = (await memoryTransaction(person)).map(record=>{
         const tier = tierForMemory(record)
         return {...record,tier,activityTier:tier}
@@ -814,6 +824,9 @@ export async function localHandle(path, init) {
         if (action === 'destroy') {
           if (!record.deletedAt || confirmId !== id) return json(409,{error:'请先移入回收站再确认销毁'})
           if (record.idempotencyKey) saveControl('write:'+record.idempotencyKey+':'+record.writeOrdinal,{destroyedAt:nowISO()})
+          // Content-free marker: backups carry it, restores honour it, and
+          // an older backup holding this record cannot bring it back.
+          saveControl('destroyed:'+id,{memoryId:id,destroyedAt:nowISO()})
           store.delete(memoryKey(record))
         } else if (Boolean(record.deletedAt) !== (action === 'trash')) {
           const at = nowISO()

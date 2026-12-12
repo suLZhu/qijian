@@ -24,10 +24,14 @@
 }
 .qj-poster-preview{min-block-size:0;overflow:auto;overscroll-behavior:contain}
 .qj-poster canvas{display:block;inline-size:100%;block-size:auto}
-.qj-poster-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-1)}
+.qj-poster-controls{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--space-1)}
 .qj-poster-controls button{
   border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
   font-size:var(--type-caption);white-space:nowrap
 }
 .qj-poster-controls button[aria-pressed=true]{font-weight:650;background:var(--bg-subtle)}
 .qj-poster p{margin:0;font-size:var(--type-caption);color:var(--text-secondary)}
+.qj-poster-controls button{display:grid;justify-items:center;align-content:center;gap:.25rem;background:transparent}
+.qj-poster-controls button>span{inline-size:1.1rem;block-size:1.1rem;border:1px solid;border-radius:50%}
+.qj-poster-save{min-block-size:var(--ui-control-height);border:1px solid var(--border-color);border-radius:var(--radius-control);background:transparent;color:var(--text-primary)}
+.qj-poster-save:disabled{opacity:.48}

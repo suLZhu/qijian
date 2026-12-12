@@ -121,8 +121,9 @@ function MemoryRecordForm({ draft, onChange, onSubmit, onCancel, busy, error, mo
   </form>
 }
 
-function MemoryRecordRow({ record, busy, actions, renderDetails, editor }: {
+function MemoryRecordRow({ record, busy, actions, renderDetails, editor, jumpToLifeSource }: {
   record: MemoryRecord; busy: boolean; actions: MemoryAction[]; renderDetails: () => ReactNode; editor?: ReactNode
+  jumpToLifeSource?: (sessionId:string,messageId:string)=>void
 }) {
   const [expanded, setExpanded] = useState(false)
   const title = record.title || '未命名记忆'
@@ -137,8 +138,16 @@ function MemoryRecordRow({ record, busy, actions, renderDetails, editor }: {
         <IconChevronRight size={14} className="memory-record-caret"/>
       </summary>
       {expanded && <div className="memory-record-expanded">
-        <div className="tool-dash-item-meta">{status} · {SCOPE_LABEL[record.scope]} · {record.category} · {record.createdBy === 'model' ? '助手提议' : '手动记录'}</div>
-        <p className="memory-record-content">{record.content}</p>
+        <div className="tool-dash-item-meta">{status} · {SCOPE_LABEL[record.scope]} · {record.category} · {record.life ? '本机生活线' : record.createdBy === 'model' ? '助手提议' : '手动记录'}</div>
+        {record.life ? <div aria-label="生活线出处">
+          {record.life.when&&<small>计划时间：{record.life.when}</small>}
+          {record.life.endedAt&&<p>确认收尾 · {formatWhen(record.life.endedAt)}</p>}
+          <ol>{record.life.points.map(point=><li key={point.sessionId+':'+point.messageId}>
+            <small>{formatWhen(point.at)} · {point.kind}</small>
+            <p className="memory-record-content">{point.text}</p>
+            {jumpToLifeSource&&!record.deletedAt&&<button type="button" className="memory-governance-source-link" onClick={()=>jumpToLifeSource(point.sessionId,point.messageId)}>看这句原话 <IconShare className="ui-icon-inline" size={13}/></button>}
+          </li>)}</ol>
+        </div>:<p className="memory-record-content">{record.content}</p>}
         {record.keywords && <small>关键词：{record.keywords}</small>}
         <small>被召回 {record.recallCount} 次 · 更新于 {formatWhen(record.updatedAt)}</small>
         {renderDetails()}
@@ -426,13 +435,13 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
       : visible.length === 0
       ? <p className="tool-dash-note memory-view-empty" role="status">{terms.length ? '没有符合条件的记忆。' : '这个筛选下还没有记忆。'}</p>
       : <MemoryRecordTimeline key={JSON.stringify([person,filter,emotion,!!terms.length])} records={visible} searching={!!terms.length}>{record =>
-        <MemoryRecordRow key={person + ':' + record.id} record={record} busy={!!busy} actions={recordActions(record)}
+        <MemoryRecordRow key={person + ':' + record.id} record={record} busy={!!busy} actions={recordActions(record)} jumpToLifeSource={onJumpToSource}
           editor={editing?.record.id === record.id && <MemoryRecordForm draft={editing.draft} mode={editing.mode}
             onChange={draft => setEditing({ ...editing, draft })} onSubmit={saveEdit} onCancel={closeEditor} busy={!!busy} error={editError}/>}
           renderDetails={() => <>
-          {sourceDetails(record)}
+          {!record.life&&sourceDetails(record)}
           {(record.nextFactId||record.previousFactId)&&<small className="tool-dash-note">{record.nextFactId?'后续记录：'+(records.find(row=>row.id===record.nextFactId)?.title||'未在当前库找到'):'之前的记录：'+(records.find(row=>row.id===record.previousFactId)?.title||'未在当前库找到')}</small>}
-          {!record.deletedAt && record.sourceConversationId && onJumpToSource && <button type="button" className="memory-governance-source-link"
+          {!record.life && !record.deletedAt && record.sourceConversationId && onJumpToSource && <button type="button" className="memory-governance-source-link"
             onClick={() => onJumpToSource(record.sourceConversationId, record.sourceMessageIds?.[0])}>跳回来源会话 <IconShare className="ui-icon-inline" size={13}/></button>}
         </>}/>}</MemoryRecordTimeline>}
   </section>

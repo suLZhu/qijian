@@ -1,72 +1,37 @@
-import {useEffect, useRef, useState} from 'react'
-import clipMp4 from './assets/launch/code-heart.mp4'
-import clipWebm from './assets/launch/code-heart.webm'
-import {QijianWordmark} from './QijianWordmark'
-import {pushBackHandler} from './backStack.mjs'
+import {useEffect, useState} from 'react'
+import magnolia from './assets/launch-magnolia.svg?no-inline'
 import './LaunchSplash.css'
 
-const motionPreference = '(prefers-reduced-motion: reduce)'
-let attemptedThisLaunch = false
+const motionQuery='(prefers-reduced-motion: reduce)'
+let alreadyShown=false
 
-/** Bundled, silent intro. Navigation owns when an intro is eligible to mount. */
-export default function LaunchSplash() {
-  const [phase, setPhase] = useState<'clip' | 'paper' | 'done'>(() =>
-    attemptedThisLaunch || window.matchMedia(motionPreference).matches ? 'done' : 'clip',
-  )
-
-  const video = useRef<HTMLVideoElement>(null)
-  const [clipUrl]=useState(()=>{
-    const probe=document.createElement('video')
-    return probe.canPlayType('video/mp4; codecs="avc1.4D401F"')?clipMp4:clipWebm
-  })
-
-  useEffect(() => {
-    attemptedThisLaunch = true
-    const motion = window.matchMedia(motionPreference)
-    const respectMotion = () => { if (motion.matches) setPhase('done') }
-    motion.addEventListener('change', respectMotion)
-    const timeout = window.setTimeout(() => setPhase('done'), 2800)
-    return () => {
-      motion.removeEventListener('change', respectMotion)
-      window.clearTimeout(timeout)
-    }
-  }, [])
-
-  useEffect(() => {
-    if (phase === 'paper') {
-      const timeout = window.setTimeout(() => setPhase('done'), 390)
-      return () => window.clearTimeout(timeout)
-    }
-    if (phase !== 'clip') return
-    let active = true
-    video.current?.play()?.catch(() => { if (active) setPhase('done') })
-    // Leave immediately if an app link or the system sends the app to background.
-    const visibility = () => { if (document.hidden) setPhase('done') }
-    document.addEventListener('visibilitychange', visibility)
-    return () => {
-      active = false
-      document.removeEventListener('visibilitychange', visibility)
-    }
-  }, [phase])
-
+export default function LaunchSplash({eligible}:{eligible:boolean}){
+  const [visible,setVisible]=useState(()=>eligible&&!alreadyShown&&!document.hidden&&!window.matchMedia(motionQuery).matches)
+  const [ready,setReady]=useState(false)
   useEffect(()=>{
-    if(phase==='done')return
-    return pushBackHandler(()=>{setPhase('done');return true})
-  },[phase])
-
-  if (phase === 'done') return null
-  return <button type="button" className="qj-launch-splash" data-phase={phase}
-    aria-label="跳过开屏动画" autoFocus onClick={() => setPhase('done')}
-    onKeyDown={event => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        event.stopPropagation()
-        setPhase('done')
-      }
-    }}>
-    <video ref={video} aria-hidden="true" src={clipUrl} muted playsInline autoPlay preload="auto" disablePictureInPicture
-      onEnded={() => setPhase(current => current === 'clip' ? 'paper' : current)}
-      onError={() => setPhase('done')}/>
-    <span className="qj-launch-paper" aria-hidden="true"><QijianWordmark/></span>
-  </button>
+    alreadyShown=true
+    if(!visible)return
+    const motion=window.matchMedia(motionQuery)
+    const finish=()=>setVisible(false)
+    const onVisibility=()=>{if(document.hidden)finish()}
+    const onMotion=()=>{if(motion.matches)finish()}
+    // Leave the home screen available even if loading or animationend fails.
+    const timeout=window.setTimeout(finish,2200)
+    window.addEventListener('pointerdown',finish,{capture:true,once:true})
+    window.addEventListener('keydown',finish,{capture:true,once:true})
+    document.addEventListener('visibilitychange',onVisibility)
+    motion.addEventListener('change',onMotion)
+    return ()=>{
+      window.clearTimeout(timeout)
+      window.removeEventListener('pointerdown',finish,true)
+      window.removeEventListener('keydown',finish,true)
+      document.removeEventListener('visibilitychange',onVisibility)
+      motion.removeEventListener('change',onMotion)
+    }
+  },[visible])
+  useEffect(()=>{if(!eligible)setVisible(false)},[eligible])
+  if(!visible||!eligible)return null
+  return <div className={'qj-launch-splash'+(ready?' is-ready':'')} aria-hidden="true" onAnimationEnd={event=>{if(event.target===event.currentTarget)setVisible(false)}}>
+    <img src={magnolia} alt="" className="qj-magnolia-opening" draggable={false} onLoad={()=>setReady(true)} onError={()=>setVisible(false)}/>
+  </div>
 }

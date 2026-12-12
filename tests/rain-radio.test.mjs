@@ -4,10 +4,12 @@ import {readFileSync} from 'node:fs'
 import {packFromZip,packCssVars,themeWindowArt,PACK_ICON_KEYS,PAGE_HEADER_ART_KEYS} from '../src/themePack.mjs'
 import {launcherVariantForTheme} from '../src/themeLauncher.mjs'
 const bytes=path=>readFileSync(new URL('../'+path,import.meta.url))
-test('rain radio is a complete, offline skin and its pixel font never replaces body type',async()=>{
+test('sunny radio is a complete, offline skin and its pixel font never replaces body type',async()=>{
  const pack=await packFromZip(bytes('src/assets/rain-radio.zip'))
  const css=packCssVars(pack)
  assert.equal(pack.id,'qijian-rain-radio')
+ assert.equal(pack.name,'晴空电台')
+ assert.equal(css['--bg-page'],'#F5FAFF')
  assert.equal(css['--home-layout'],'radio')
  assert.equal(css['--bubble-stitch-layout'],'signal')
  assert.equal(css['--bubble-ai-bg'],'rgba(0,0,0,0)')

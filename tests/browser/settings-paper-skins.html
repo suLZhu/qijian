@@ -43,7 +43,7 @@ try{
  assertFullTitlePrint()
  back()
 
- await entry('聊天与消息');await tab('信息注入');assertFullTitlePrint()
+ await entry('外观与主题');await tab('信息注入');assertFullTitlePrint()
  const switcher=await until(()=>q('.qj-settings-switch-assistant'),'助手切换不见了')
  check(clear(switcher)&&read(switcher).borderBottomWidth==='0px','助手切换仍有底色或外框')
  check(clear('.qj-settings-page')&&clear('.settings-chat-injection'),'信息注入出现不透明底板')

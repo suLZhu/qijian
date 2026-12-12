@@ -1,0 +1,78 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import App from '/src/App.tsx'
+import {createRoot} from 'react-dom/client'
+import {memoryTransaction} from '/src/memoryDatabase.mjs'
+import {normalizeMemory} from '/src/memorySchema.mjs'
+const q=s=>document.querySelector(s)
+const wait=(ms=45)=>new Promise(r=>setTimeout(r,ms))
+const until=async(fn,msg)=>{for(let i=0;i<160;i++){const val=await fn();if(val)return val;await wait()}throw Error(msg)}
+const check=(v,msg)=>{if(!v)throw Error(msg)}
+const original=window.fetch
+const calls=[]
+const root=createRoot(q('#app'))
+const a='assistant-yanweixi',b='assistant-yanshuo',origin='https://life.fixture.invalid/v1'
+const old=new Date(Date.now()-86400000).toISOString()
+try{
+ const state={
+  assistants:[{id:a,name:'甲助手',createdAt:old},{id:b,name:'乙助手',createdAt:old}],
+  conversations:{[a]:[{id:'original',title:'原窗',updatedAt:old,messages:[]},{id:'dated-source',title:'几个月前',updatedAt:'2026-07-11T00:00:00Z',messages:[{role:'user',id:'dated-origin',at:'2026-07-11T00:00:00Z',content:'哈哈，我也想做小手机挣钱'}]}]},
+  activeConversationIds:{[a]:'original'},
+  modelConfig:{[a]:{endpoint:origin,model:'mock'},[b]:{endpoint:origin,model:'mock'}},
+  apiKey:{[a]:'only-fixture',[b]:'fixture-b'},
+  chatDisplay:{toolsEnabled:false,historyMode:'lean',timeEnabled:false},
+ }
+ for(const [key,value] of Object.entries(state))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ window.fetch=async(url,init)=>{
+   if(new URL(String(url),location.href).origin===location.origin)return original(url,init)
+   check(String(url)===origin+'/chat/completions','unexpected provider request')
+   const request=JSON.parse(init.body);calls.push(request)
+   return new Response('data: '+JSON.stringify({choices:[{delta:{content:'夹具回执'}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+ }
+ async function send(text,n){
+  const input=await until(()=>q('.qj-compose-input'),'没有聊天输入框')
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,text)
+  input.dispatchEvent(new Event('input',{bubbles:true}))
+  ;(await until(()=>q('[aria-label="发送"]:not(:disabled)'),'不能发送')).click()
+  return until(()=>calls.length===n&&!q('[aria-label="停止生成"]')&&calls[n-1],'没有完成聊天 '+text)
+ }
+ const life=request=>request.messages.filter(row=>row.role==='system'&&row.content.includes('【生活线')).map(row=>row.content).join('\n')
+ root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry[aria-label="打开甲助手的会话"]'),'缺少甲入口')).click()
+ await send('我这周末要出去玩',1)
+ await send('我买了装备',2)
+ await send('我买了食材',3)
+ ;(await until(()=>q('.qj-chat-topbar [aria-label="返回"]'),'不能返回主页')).click()
+ ;(await until(()=>q('[aria-label="甲助手：新建会话"]'),'不能另开新窗')).click()
+ await until(()=>q('.qj-chat')?.dataset.conversationId!=='original','没有真正换窗')
+ check(life(await send('今天偷懒，不想干活',4)).includes('食材已买'),'换窗没有带出未完的出游')
+ check(life(await send('周末玩完了，超级开心，下次还要玩',5))==='','非回忆问题把已结束事件当待办')
+ const closed=(await memoryTransaction(a)).filter(row=>row.life)
+ check(closed.length===1&&closed[0].ledgerWorkState==='closed'&&closed[0].life.points.length===4,'没有合并收尾')
+ check(new Set(closed[0].life.points.map(p=>p.sessionId)).size===2,'来源没保留两窗')
+ check(life(await send('上次出去玩怎么样',6)).includes('超级开心'),'旧经历没带回结尾')
+ await send('下周六我打算再去玩',7)
+ const all=(await memoryTransaction(a)).filter(row=>row.life)
+ check(all.length===2&&all.some(row=>row.ledgerWorkState==='open'&&row.life.when==='下周六'),'第二次出游没独立建档')
+ check((await memoryTransaction(b)).length===0,'内容串到另一位助手')
+ const without=await send('我又看到别人搞小手机了',8)
+ check(without.messages.some(m=>m.role==='system'&&m.content.includes('【同一助手的旧聊天')&&m.content.includes('我也想做小手机挣钱')),'没有从同一助手旧窗找到七月原话')
+ await memoryTransaction(a,(_rows,store)=>store.put(normalizeMemory({
+  id:'fixture-mint',person:a,scope:'private',lifecycle:'active',createdBy:'user',category:'模拟器测试',
+  title:'小手机外壳',content:'想做的小手机外壳用薄荷绿，还没有开始做。',keywords:'小手机，外壳',
+  sourceConversationId:'dated-source',sourceMessageIds:['dated-origin'],createdAt:'2026-07-11T00:00:00Z',updatedAt:'2026-07-11T00:00:00Z',
+ })))
+ for(const [idx,question] of ['就是我以前和你说过的小手机，网络上玩AIRP的','前些天聊的那个小手机，想用什么颜色？','我又看到别人搞小手机了'].entries()){
+  const request=await send(question,idx+9)
+  const supplied=request.messages.filter(m=>m.role==='system').map(m=>m.content).join('\n')
+  check(supplied.includes('薄荷绿'),'已存小手机记忆没找到：'+question)
+  check(!supplied.includes('我也想做小手机挣钱'),'已有准确记忆时，旧窗念头原话不应来抢答案')
+ }
+ check((await memoryTransaction(a)).filter(row=>row.life).length===2,'旧念头意外在主库立档')
+ check(calls.length===11,'整理时有额外模型请求')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{window.fetch=original;root.unmount()}
+</script></body></html>

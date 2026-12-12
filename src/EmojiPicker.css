@@ -52,5 +52,5 @@
 }
 .chat-sticker-manager-item[aria-pressed=true] .chat-sticker-manager-marker{border-color:var(--text-primary)}
 /* Four short tabs stay on one row; keep horizontal scrolling available for enlarged text. */
-.qj-preview .qj-settings-tabs[data-settings-section="聊天与消息"]{gap:0}
-.qj-preview .qj-settings-tabs[data-settings-section="聊天与消息"] button{flex:1 0 auto;padding-inline:var(--space-1)}
+.qj-preview .qj-settings-tabs[data-settings-section="外观与主题"]{gap:0}
+.qj-preview .qj-settings-tabs[data-settings-section="外观与主题"] button{flex:1 0 auto;padding-inline:var(--space-1)}

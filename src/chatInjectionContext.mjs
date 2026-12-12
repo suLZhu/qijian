@@ -77,7 +77,7 @@ export function annotateHistoryMessage(message, marker){
 
 
 // Prior replies prove only what was said; old notes and fiction aren't live observations.
-export const CHAT_FACT_GROUNDING='【事实与时效】当前用户的明确说法优先。旧原文、摘要、世界书和记忆都不是实时状态；过去的病情、用药、行程等不默认延续到今天。日期不明就不要猜。助手过去说过的话、设定和梦境不等于事实；没有证据就别补出用户做过的事。只有本轮相应工具成功返回的值才可称为本轮实测（如手机用量、打开次数、锁定状态），不要把估算、玩笑或旧数据说成查到的结果。'
+export const CHAT_FACT_GROUNDING='【事实与时效】当前用户的明确说法优先。旧原文、摘要、世界书和记忆都不是实时状态；过去的病情、用药、行程等不默认延续到今天。日期不明就不要猜。回忆只补事实，不改变此刻的语气；过去的感受不代表现在。旧摘要没有原话时，只说是印象并可请用户确认，不冒称用户说过。找不到依据可以顺口问，不编答案。助手过去说过的话、设定和梦境不等于事实；没有证据就别补出用户做过的事。只有本轮相应工具成功返回的值才可称为本轮实测（如手机用量、打开次数、锁定状态），不要把估算、玩笑或旧数据说成查到的结果。'
 
 export function recalledHistoryMarker(prefs,at,role,now=Date.now()){
   const speaker=role==='user'?'用户旧原话':'助手旧原话，非已确认事实'

@@ -113,6 +113,10 @@ export function scopeAssistantBackup(payload, kind, id, {exporting = false, name
       const key = prefix + encodeURIComponent(id)
       if (typeof source[key] === 'string') { data.local[key] = source[key]; found = true }
     }
+    if (payload.data.memoryTombstones !== undefined) {
+      data.memoryTombstones = recordsFor(payload.data.memoryTombstones,id,'记忆销毁标记','assistantId')
+      found ||= data.memoryTombstones.length > 0
+    }
     if (payload.data.emotionStates !== undefined) {
       data.emotionStates = recordsFor(payload.data.emotionStates,id,'情绪备份','assistantId')
       found ||= data.emotionStates.length > 0

@@ -15,7 +15,7 @@ try{
  await openSettings()
  const home=[...document.querySelectorAll('.qj-row span')].map(e=>e.textContent)
  if(home.filter(x=>x==='工作流').length!==1||home.includes('应用锁')||['自主与工具','自主生活','工具与扩展','主动任务'].some(x=>home.includes(x)))throw Error('应用锁仍单列，或有重复工作流入口')
- await hit('.qj-row span','聊天展示')
+ await hit('.qj-row span','外观与聊天')
  await hit('.qj-settings-tabs [role=tab]','工具调用')
  const flag=await until(()=>q('.qj-autonomy-settings input[aria-label="工具调用"]'),'工具开关缺失')
  const before=flag.checked;flag.click()

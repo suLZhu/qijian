@@ -39,10 +39,6 @@
 }
 .phone-mood-track i{display:block;inline-size:var(--mood-value,0%);block-size:100%;border-radius:inherit;background:var(--accent-color)}
 .phone-mood-pulse{block-size:var(--space-1-half)}
-.phone-mood-pulse::after{
-  content:"";position:absolute;inset-inline-start:var(--mood-threshold);
-  inset-block:calc(-1 * var(--space-half));inline-size:var(--border-width);background:var(--text-primary)
-}
 .phone-mood-pulse[data-active=true] i{animation:phone-mood-breath 4s ease-in-out infinite alternate}
 @keyframes phone-mood-breath{from{opacity:.6}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){.phone-mood-pulse[data-active=true] i{animation:none}}

@@ -1,0 +1,64 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import App from '/src/App.tsx'
+import {createRoot} from 'react-dom/client'
+import {memoryTransaction} from '/src/memoryDatabase.mjs'
+import {normalizeMemory} from '/src/memorySchema.mjs'
+const q=s=>document.querySelector(s),w=(ms=35)=>new Promise(r=>setTimeout(r,ms))
+const until=async(fn,msg)=>{for(let i=0;i<170;i++){const val=await fn();if(val)return val;await w()}throw Error(msg)}
+const check=(v,msg)=>{if(!v)throw Error(msg)}
+const root=createRoot(q('#app')), original=window.fetch,calls=[]
+const a='assistant-yanweixi',b='assistant-yanshuo',origin='https://current-window.fixture.invalid/v1',at='2026-07-11T12:30:00Z'
+const needle='鹤踏流云',distractor='朱雀衔梅'
+const ask='纸风车展签写的哪四个字？'
+try{
+ const state={
+  assistants:[{id:a,name:'甲助手',createdAt:at},{id:b,name:'乙助手',createdAt:at}],
+  conversations:{[a]:[{id:'source',title:'导入的旧窗',updatedAt:at,messages:[
+    {role:'user',content:'纸风车展签写的是鹤踏流云。这个只有我们这个窗口聊过，不写进记忆。',id:'raw',at}
+  ]}],[b]:[{id:'other',title:'另一助手旧窗',updatedAt:at,messages:[{role:'user',id:'distractor',content:'纸风车展签写的是朱雀衔梅。',at}]}]},
+  activeConversationIds:{[a]:'source'}, modelConfig:{[a]:{endpoint:origin,model:'mock'}},
+  apiKey:{[a]:'fixture-key'},chatDisplay:{toolsEnabled:false,historyMode:'lean',timeEnabled:false},
+ }
+ for(const [key,value] of Object.entries(state))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ window.fetch=async(url,init)=>{
+   if(new URL(String(url),location.href).origin===location.origin)return original(url,init)
+   check(String(url)===origin+'/chat/completions','unexpected provider request')
+   const request=JSON.parse(init.body);calls.push(request)
+   const has=request.messages.some(m=>m.role==='system'&&(m.content.includes('【当前窗口原话')||m.content.includes('【同一助手的旧聊天'))&&m.content.includes(needle))
+   return new Response('data: '+JSON.stringify({choices:[{delta:{content:has?needle:'我不知道。'}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+ }
+ async function send(n,text=ask){
+  const input=await until(()=>q('.qj-compose-input'),'没有聊天输入框')
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,text)
+  input.dispatchEvent(new Event('input',{bubbles:true}))
+  ;(await until(()=>q('[aria-label="发送"]:not(:disabled)'),'不能发送')).click()
+  return until(()=>calls.length===n&&!q('[aria-label="停止生成"]')&&calls[n-1],'没有完成聊天')
+ }
+ root.render(React.createElement(App))
+ ;(await until(()=>q('.qj-home-chat-entry[aria-label="打开甲助手的会话"]'),'缺少甲入口')).click()
+ const same=await send(1)
+ check(same.messages.some(m=>m.role==='system'&&m.content.includes('【当前窗口原话')&&m.content.includes(needle)),'没把本窗的直接证据给模型')
+ check(!JSON.stringify(same.messages).includes(distractor),'塞进了别窗的相似原话')
+ await until(()=>q('.qj-chat')?.textContent.includes(needle),'同窗回执未写出')
+ ;(await until(()=>q('.qj-chat-topbar [aria-label="返回"]'),'不能返回主页')).click()
+ ;(await until(()=>q('[aria-label="甲助手：新建会话"]'),'不能另开新窗')).click()
+ await until(()=>q('.qj-chat')?.dataset.conversationId!=='source','没有真正换窗')
+ const next=await send(2)
+ check(next.messages.some(m=>m.role==='system'&&m.content.includes('【同一助手的旧聊天')&&m.content.includes(needle))&&!JSON.stringify(next.messages).includes(distractor),'同一助手没接回七月原话，或串到别的助手')
+ const follow=await send(3,'你再搜一搜')
+ check(follow.messages.some(m=>m.role==='system'&&m.content.includes('【同一助手的旧聊天')&&m.content.includes(needle)),'短追问没继承当前话题')
+ const updated='星河入梦'
+ await memoryTransaction(a,(_rows,store)=>store.add(normalizeMemory({
+   id:'saved-label',person:a,title:'纸风车展签最终用字',content:'纸风车展签后来定稿写星河入梦。',keywords:'纸风车展签',
+   createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),scope:'private',lifecycle:'active',createdBy:'user',category:'定稿',
+ })))
+ const saved=await send(4,'你再搜一搜')
+ const savedSystem=saved.messages.filter(m=>m.role==='system').map(m=>m.content).join('\n')
+ check(savedSystem.includes(updated)&&!savedSystem.includes('【同一助手的旧聊天')&&!savedSystem.includes('【当前窗口原话'),'短追问没有先用已确认的新记忆，或又搜了旧话')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{window.fetch=original;root.unmount()}
+</script></body></html>

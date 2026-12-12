@@ -165,26 +165,49 @@ export function appendOperitChats(current, person, imported) {
   return {conversations:add.length ? {...current, [person]:[...old,...add]} : current, added:add.length, skipped:imported.length-add.length}
 }
 
+const operitMemoryId = /^operit:memory:[A-Za-z0-9_.:-]{1,100}$/
+const unavailableImport = row => row.deletedAt || row.supersededBy || row.nonFactual || row.manualArchive ||
+  row.tier==='archived' || ['rejected','archived'].includes(row.lifecycle) || ['retracted','superseded'].includes(row.factState)
+const knownOperitCandidate = row => row.lifecycle==='candidate' && !unavailableImport(row) && row.scope!=='ops' &&
+  (row.importSource==='operit'||operitMemoryId.test(row.id)) && row.title?.trim() && row.content?.trim()
+const sameImport = row => JSON.stringify([String(row.title).trim(),String(row.content).trim(),isPrivateMemory(row)])
+const activateImport = (row,now) => reviseMemory(row,{...row,lifecycle:'active',importSource:'operit'},'activate-reviewed-import',now)
+
 export function importOperitMemories(person, imported, db) {
   if (!person) throw new Error('请选择要导入的助手。')
   return memoryTransaction(person, (rows, store) => {
-    const ids = new Set(rows.map(row => row.id))
+    const ids = new Map(rows.map(row => [row.id,row]))
     const duplicates = new Set(rows.map(row => JSON.stringify([row.title,row.content])))
-    let added = 0
+    const live = new Set(rows.filter(row=>row.lifecycle==='active'&&!unavailableImport(row)).map(sameImport))
+    const blocked = new Set(rows.filter(unavailableImport).map(sameImport))
+    let added = 0, activated = 0
+    const now = new Date().toISOString()
     for (const row of imported) {
       const fingerprint = JSON.stringify([row.title,row.content])
-      if (ids.has(row.id) || duplicates.has(fingerprint)) continue
+      const key = sameImport(row)
+      const existing = ids.get(row.id)
+      if(existing){
+        // A previously imported copy can still be pending, e.g. after restoring
+        // an older backup. Re-import only activates an exact attributable match.
+        if(knownOperitCandidate(existing)&&sameImport(existing)===key&&!live.has(key)&&!blocked.has(key)){
+          const active = activateImport(existing,now)
+          store.put(active);ids.set(row.id,active);live.add(key);activated++
+        }
+        continue
+      }
+      if (duplicates.has(fingerprint)||blocked.has(key)) continue
       // Picked assistant and explicit import confirmation authorize recall.
       // Do not invent source chat references, nor remove existing privacy labels.
       store.put(normalizeMemory({
         ...row, person, scope:'private', lifecycle:'active', activityTier:'hot', importSource:'operit',
         createdBy:'user', recallCount:0, sourceConversationId:'', sourceMessageIds:[],
       }))
-      ids.add(row.id)
+      ids.set(row.id,row)
+      live.add(key)
       duplicates.add(fingerprint)
       added++
     }
-    return {added,skipped:imported.length-added}
+    return {added,skipped:imported.length-added-activated,...(activated?{activated}:{})}
   }, db)
 }
 
@@ -196,18 +219,15 @@ export function activatePreviouslyImportedMemories(person,db,stillCurrent=()=>tr
   return memoryTransaction(person,(rows,store,controls,saveControl)=>{
     if(!stillCurrent())return {activated:0,complete:false}
     if(controls.has(migration))return {activated:0,complete:true}
-    const identity=row=>JSON.stringify([String(row.title).trim(),String(row.content).trim(),isPrivateMemory(row)])
-    const live=new Set(rows.filter(row=>row.lifecycle==='active'&&!row.deletedAt&&!row.supersededBy&&!row.nonFactual).map(identity))
-    const blocked=new Set(rows.filter(row=>['rejected','archived'].includes(row.lifecycle)||row.deletedAt).map(identity))
+    const live=new Set(rows.filter(row=>row.lifecycle==='active'&&!unavailableImport(row)).map(sameImport))
+    const blocked=new Set(rows.filter(unavailableImport).map(sameImport))
     let activated=0
     const now=new Date().toISOString()
     for(const row of rows){
-      if(row.lifecycle!=='candidate'||row.deletedAt||row.supersededBy||row.nonFactual||row.manualArchive||row.tier==='archived'||
-         row.scope==='ops'||(row.importSource!=='operit'&&!/^operit:memory:[A-Za-z0-9_.:-]{1,100}$/.test(row.id))||
-         !row.title?.trim()||!row.content?.trim())continue
-      const key=identity(row)
+      if(!knownOperitCandidate(row))continue
+      const key=sameImport(row)
       if(live.has(key)||blocked.has(key))continue
-      store.put(reviseMemory(row,{...row,lifecycle:'active',importSource:'operit'},'activate-reviewed-import',now))
+      store.put(activateImport(row,now))
       live.add(key);activated++
     }
     saveControl(migration,{completedAt:now,activated})

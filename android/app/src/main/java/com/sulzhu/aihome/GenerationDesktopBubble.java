@@ -7,6 +7,17 @@ import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.PowerManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+import android.widget.Button;
+import android.webkit.ValueCallback;
+import java.lang.ref.WeakReference;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -19,7 +30,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** One small, non-modal window while a user-initiated reply is in flight. */
+/** A lightweight desktop view into the same main-WebView conversation. */
 final class GenerationDesktopBubble {
     private final Context context;
     private final WindowManager windows;
@@ -28,11 +39,20 @@ final class GenerationDesktopBubble {
     private ImageView icon;
     private View completedBadge;
     private Intent target;
-    private String owner = "", title = "", stageText = "", result = "";
+    private static WeakReference<MainActivity> chatActivity = new WeakReference<>(null);
+    static void bindChatActivity(MainActivity activity) { chatActivity = new WeakReference<>(activity); }
+    private String owner = "", title = "", stageText = "", assistantId = "", conversationId = "", dismissedOwner = "";
     private boolean complete;
-    private LinearLayout panel;
+    private LinearLayout panel, messages;
+    private ScrollView history;
     private TextView panelStage;
-    private TextView panelResult;
+    private EditText composer;
+    private Button sendButton;
+    private AppLockPalette palette;
+    private String lastRows = "", draft = "", sendNotice = "";
+    private boolean submitting;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Runnable refresh = this::readConversation;
     private final Runnable onExpanded;
     private int x = -1, y = -1;
 
@@ -50,14 +70,17 @@ final class GenerationDesktopBubble {
         return (lock == null || !lock.isKeyguardLocked()) && (power == null || power.isInteractive());
     }
 
-    boolean show(String owner, String title, String stage, Intent openConversation) {
+    boolean show(String owner, String title, String stage, Intent openConversation, String assistantId, String conversationId) {
         try {
             if (!canShow()) { hide(); return false; }
-            if (!this.owner.equals(owner) || complete) closePanel();
+            if (assistantId == null || assistantId.isEmpty() || conversationId == null || conversationId.isEmpty()
+                    || owner.equals(dismissedOwner)) return false;
+            if (!this.assistantId.equals(assistantId) || !this.conversationId.equals(conversationId)) {closePanel();draft="";}
+            this.assistantId = assistantId;
+            this.conversationId = conversationId;
             this.owner = owner;
             this.title = title;
             stageText = stage;
-            result = "";
             complete = false;
             target = openConversation;
             if (bubble == null) attach();
@@ -66,21 +89,20 @@ final class GenerationDesktopBubble {
             label.setVisibility(View.VISIBLE);
             label.setText(stage);
             icon.setImageResource(ThemeNotificationIcons.desktopBubble(context));
-            bubble.setContentDescription("栖间" + stage + "，点击打开回复小窗");
+            bubble.setContentDescription("栖间" + stage + "，点击打开聊天小窗");
             renderPanel();
             return true;
         } catch (RuntimeException permissionRevokedOrWindowUnavailable) { hide(); return false; }
     }
 
-    boolean complete(String preview) {
+    boolean complete() {
         try {
             if (bubble == null || !canShow()) { hide(); return false; }
             complete = true;
             stageText = "回复完成";
-            result = GenerationProgress.preview(preview);
             label.setVisibility(View.INVISIBLE);
             completedBadge.setVisibility(View.VISIBLE);
-            bubble.setContentDescription("栖间回复完成，点击打开回复小窗");
+            bubble.setContentDescription("栖间回复完成，点击打开聊天小窗");
             renderPanel();
             return true;
         } catch (RuntimeException permissionRevokedOrWindowUnavailable) { hide(); return false; }
@@ -181,90 +203,223 @@ final class GenerationDesktopBubble {
         return view;
     }
 
+    private Button button(String label, String description, Runnable action) {
+        Button button = new Button(context, null, android.R.attr.borderlessButtonStyle);
+        button.setText(label);
+        button.setContentDescription(description);
+        button.setTextSize(13);
+        button.setAllCaps(false);
+        button.setMinWidth(dp(44));
+        button.setMinimumWidth(dp(44));
+        button.setMinHeight(dp(44));
+        button.setTextColor(AppLockPalette.readable(palette.text, palette.panel));
+        button.setOnClickListener(v -> action.run());
+        return button;
+    }
+
     private void openPanel() {
         if (!canShow() || target == null || bubble == null || panel != null) return;
-        final int ink = 0xff302823;
-        LinearLayout card = new LinearLayout(context);
+        palette = AppLockPalette.load(context);
+        final LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(16), dp(14), dp(16), dp(12));
-        card.setElevation(dp(6));
-        GradientDrawable paper = new GradientDrawable();
-        paper.setColor(0xfffaf6ef);
-        paper.setCornerRadius(dp(18));
-        paper.setStroke(dp(1), 0xffd8ccc1);
-        card.setBackground(paper);
+        card.setFocusableInTouchMode(true); // Do not raise the keyboard just by opening the chat.
+        card.setPadding(dp(12),dp(4),dp(12),dp(8));
+        card.setBackground(palette.panelOutline(dp(22),dp(1),false));
         card.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
         card.setClipToOutline(true);
-        TextView heading = text(title, 17, ink);
-        heading.setMaxLines(1);
+
+        LinearLayout header = new LinearLayout(context);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView heading = text(title,16,AppLockPalette.readable(palette.text,palette.panel));
+        heading.setSingleLine();
         heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
-        card.addView(heading);
-        TextView status = text("", 13, 0xff675b54);
-        status.setPadding(0, dp(4), 0, dp(8));
-        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        card.addView(status);
-        ScrollView scroll = new ScrollView(context);
-        TextView paragraph = text("", 15, ink);
-        paragraph.setPadding(0, 0, 0, dp(8));
-        paragraph.setLineSpacing(dp(3), 1f);
-        paragraph.setMaxLines(32);
-        paragraph.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        scroll.addView(paragraph);
-        int viewportHeight = context.getResources().getDisplayMetrics().heightPixels;
-        int bodyHeight = Math.max(dp(56), Math.min(dp(188), viewportHeight - dp(220)));
-        card.addView(scroll, new LinearLayout.LayoutParams(-1, bodyHeight));
-        LinearLayout actions = new LinearLayout(context);
-        actions.setGravity(Gravity.END);
-        card.addView(actions);
-        android.widget.Button collapse = new android.widget.Button(context, null, android.R.attr.borderlessButtonStyle);
-        collapse.setText("收起");
-        collapse.setTextColor(ink);
-        collapse.setOnClickListener(view -> closePanel());
-        actions.addView(collapse);
-        android.widget.Button expand = new android.widget.Button(context, null, android.R.attr.borderlessButtonStyle);
-        expand.setText("打开原聊天");
-        expand.setTextColor(ink);
-        expand.setOnClickListener(view -> {
+        header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        header.addView(button("全屏","打开完整聊天",()->{
             if (!canShow() || target == null || panel != card) return;
             Intent click = new Intent(target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             closePanel();
             try { context.startActivity(click); } catch (RuntimeException ignored) { }
+        }));
+        header.addView(button("﹣","最小化聊天窗",()->{if(!submitting){closePanel();onExpanded.run();}}));
+        header.addView(button("×","关闭聊天窗",()->{
+            dismissedOwner = owner;
+            hide();
+        }));
+        card.addView(header);
+        TextView status = text("正在读取会话",11,AppLockPalette.readable(palette.muted,palette.panel));
+        status.setPadding(dp(1),0,0,dp(6));
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        card.addView(status);
+        ScrollView scroll = new ScrollView(context);
+        scroll.setFillViewport(false);
+        LinearLayout transcript = new LinearLayout(context);
+        transcript.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(transcript);
+        card.addView(scroll, new LinearLayout.LayoutParams(-1,0,1));
+
+        LinearLayout controls = new LinearLayout(context);
+        controls.setGravity(Gravity.BOTTOM);
+        EditText input = new EditText(context);
+        input.setTextSize(14);
+        input.setHint("输入消息");
+        input.setMinLines(1);
+        input.setMaxLines(3);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4000)});
+        input.setText(draft);
+        input.setTextColor(AppLockPalette.readable(palette.text,palette.panel));
+        input.setHintTextColor(AppLockPalette.readable(palette.muted,palette.panel));
+        input.setBackground(palette.panelOutline(dp(12),dp(1),false));
+        input.setPadding(dp(10),dp(9),dp(10),dp(9));
+        input.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            @Override public void onTextChanged(CharSequence s,int start,int before,int count){sendNotice="";onExpanded.run();}
+            @Override public void afterTextChanged(android.text.Editable s){}
         });
-        actions.addView(expand);
-        int viewportWidth = context.getResources().getDisplayMetrics().widthPixels;
-        int width = Math.min(dp(344), Math.max(dp(1), viewportWidth - dp(32)));
-        WindowManager.LayoutParams params = new WindowManager.LayoutParams(width, -2,
+        controls.addView(input,new LinearLayout.LayoutParams(0,-2,1));
+        Button send = button("发送","发送聊天消息",this::submit);
+        send.setEnabled(false);
+        controls.addView(send);
+        card.addView(controls);
+
+        int vw = context.getResources().getDisplayMetrics().widthPixels;
+        int vh = context.getResources().getDisplayMetrics().heightPixels;
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+            Math.min(dp(362),Math.max(dp(1),vw-dp(28))),Math.min(dp(548),Math.max(dp(1),vh-dp(90))),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                | WindowManager.LayoutParams.FLAG_SECURE, PixelFormat.TRANSLUCENT);
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_SECURE,
+            PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.CENTER;
+        params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
         try {
             windows.addView(card, params);
-            panel = card;
-            panelStage = status;
-            panelResult = paragraph;
+            panel=card;panelStage=status;history=scroll;messages=transcript;composer=input;sendButton=send;
             bubble.setVisibility(View.INVISIBLE);
-            renderPanel();
+            card.requestFocus();
+            readConversation();
             onExpanded.run();
-        } catch (RuntimeException unavailable) { closePanel(); }
+        } catch (RuntimeException unavailable) {
+            closePanel();
+        }
+    }
+
+    private void request(String action, String input, ValueCallback<String> callback) {
+        MainActivity activity = chatActivity.get();
+        if (activity == null || !canShow()) callback.onReceiveValue(null);
+        else activity.desktopMiniChat(action,assistantId,conversationId,input,callback);
+    }
+
+    private void readConversation() {
+        final LinearLayout card = panel;
+        if(card == null) return;
+        if(!canShow()) {hide();return;}
+        main.removeCallbacks(refresh);
+        try {
+            request("read","",value -> {
+                if(panel!=card||!canShow())return;
+                JSONObject snapshot=parse(value);
+                if(!snapshot.optBoolean("ok")){
+                    messages.removeAllViews();
+                    lastRows="";
+                    sendButton.setEnabled(false);
+                    panelStage.setText("暂时无法在小窗查看，请打开原聊天");
+                } else {
+                    boolean busy=snapshot.optBoolean("busy");
+                    sendButton.setEnabled(!busy&&!submitting);
+                    panelStage.setText(sendNotice.isEmpty()?(busy?stageText:""):sendNotice);
+                    renderHistory(snapshot.optJSONArray("rows"));
+                }
+                main.postDelayed(refresh, 900);
+            });
+        } catch (RuntimeException unavailable) {
+            if(panel==card) panelStage.setText("暂时无法读取会话");
+        }
+    }
+
+    private static JSONObject parse(String value) {
+        try { return new JSONObject(value == null ? "" : value); }
+        catch (Exception invalid) { return new JSONObject(); }
+    }
+
+    private void renderHistory(JSONArray rows) {
+        String serialized=rows==null?"":rows.toString();
+        if(serialized.equals(lastRows))return;
+        boolean follow=lastRows.isEmpty()||messages.getBottom()-history.getScrollY()-history.getHeight()<dp(36);
+        int scrollY=history.getScrollY();
+        lastRows=serialized;
+        messages.removeAllViews();
+        for(int i=0;rows!=null&&i<Math.min(rows.length(),16);i++){
+            JSONObject row=rows.optJSONObject(i);
+            if(row==null)continue;
+            boolean user="user".equals(row.optString("role"));
+            int max=Math.max(dp(76),(int)(panel.getWidth()*.76f));
+            int fill=user?androidx.core.graphics.ColorUtils.blendARGB(palette.surface,palette.accent,.14f):palette.surface;
+            TextView bubbleText=text(row.optString("text"),14,AppLockPalette.readable(palette.text,fill));
+            bubbleText.setMaxWidth(max);
+            bubbleText.setPadding(dp(10),dp(7),dp(10),dp(7));
+            GradientDrawable background=new GradientDrawable();
+            background.setColor(fill);
+            background.setCornerRadius(dp(12));
+            background.setStroke(dp(1),palette.line);
+            bubbleText.setBackground(background);
+            LinearLayout.LayoutParams attrs=new LinearLayout.LayoutParams(-2,-2);
+            attrs.gravity=user?Gravity.END:Gravity.START;
+            attrs.bottomMargin=dp(6);
+            messages.addView(bubbleText,attrs);
+        }
+        ScrollView scroller=history;
+        scroller.post(()->{if(history==scroller){if(follow)scroller.scrollTo(0,Math.max(0,scroller.getChildAt(0).getHeight()-scroller.getHeight()));else scroller.scrollTo(0,scrollY);}});
+    }
+
+    private void submit() {
+        final LinearLayout card=panel;
+        if(card==null||submitting||!canShow())return;
+        String input=composer.getText().toString().trim();
+        if(input.isEmpty())return;
+        submitting=true;
+        sendNotice="";
+        sendButton.setEnabled(false);
+        onExpanded.run();
+        try {
+            request("send",input,value->{
+                if(panel!=card)return;
+                submitting=false;
+                JSONObject response=parse(value);
+                if(response.optBoolean("ok")){
+                    if(composer.getText().toString().trim().equals(input))composer.setText("");
+                    panelStage.setText("正在发送");
+                }else{
+                    sendNotice=response.optBoolean("busy")?"对方正在回复，文字已保留":"未发送，文字已保留";
+                    panelStage.setText(sendNotice);
+                    sendButton.setEnabled(!response.optBoolean("busy"));
+                }
+            });
+        }catch(RuntimeException unavailable){
+            submitting=false;
+            sendNotice="未发送，文字已保留";
+            panelStage.setText(sendNotice);
+            sendButton.setEnabled(true);
+        }
     }
 
     private void renderPanel() {
-        if (panel == null) return;
-        panelStage.setText(stageText);
-        panelResult.setText(complete
-            ? (result.isEmpty() ? "回复已保存，打开原聊天查看。" : result)
-            : "你可以继续用手机，回复好了会在这里显示。");
+        if (panelStage != null) panelStage.setText(stageText);
     }
 
     private void closePanel() {
-        LinearLayout card = panel;
-        panel = null;
-        panelStage = null;
-        panelResult = null;
+        main.removeCallbacks(refresh);
+        LinearLayout card=panel;
+        EditText input=composer;
+        panel=null;panelStage=null;history=null;messages=null;composer=null;sendButton=null;
+        if(input!=null)draft=input.getText().toString();
+        lastRows="";sendNotice="";submitting=false;
         if (windows != null && card != null) {
-            try { windows.removeViewImmediate(card); } catch (RuntimeException ignored) { }
+            try {
+                InputMethodManager ime=context.getSystemService(InputMethodManager.class);
+                if(ime!=null&&input!=null)ime.hideSoftInputFromWindow(input.getWindowToken(),0);
+                windows.removeViewImmediate(card);
+            } catch (RuntimeException ignored) { }
         }
         if (bubble != null) bubble.setVisibility(View.VISIBLE);
     }
@@ -273,7 +428,7 @@ final class GenerationDesktopBubble {
 
     void hide() {
         closePanel();
-        owner = ""; title = ""; stageText = ""; result = ""; complete = false;
+        owner="";title="";stageText="";assistantId="";conversationId="";draft="";complete=false;
         LinearLayout card=bubble;
         bubble=null;label=null;icon=null;completedBadge=null;target=null;
         if (windows!=null&&card!=null) { try { windows.removeViewImmediate(card); } catch (RuntimeException ignored) { } }

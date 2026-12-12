@@ -9,7 +9,14 @@ try{
  const tabs=[...document.querySelectorAll('.qj-settings-tabs button')];if(tabs.map(x=>x.textContent).join(',')!=='世界书,MCP,SKILL')throw Error('incorrect tabs');if(!q('[data-resource="world"]'))throw Error('wrong default');
  tabs[0].focus();tabs[0].dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));await wait(100);if(document.activeElement!==tabs[1]||tabs[1].getAttribute('aria-selected')!=='true')throw Error('keyboard tab navigation failed');if(!q('[data-resource="mcp"]'))throw Error('MCP not rendered');if(q('.qj-settings-assistant'))throw Error('unneeded assistant selector');
  tabs[2].click();await wait(100);if(q('.qj-settings-assistant'))throw Error('SKILL 不应显示页内下拉');if(!q('[data-content="SKILL"]'))throw Error('skill not rendered');const trigger=q('.qj-topbar button[aria-label="切换助手"]');if(!trigger)throw Error('SKILL 顶栏切换缺失');trigger.click();await wait(80);if(q('[data-content="SKILL"]').textContent!=='assistant-yanshuo')throw Error('SKILL 未切换当前助手');
- q('[aria-label="返回"]').click();await wait(100);clickText('.qj-row span','外观');await wait(100);if(q('.qj-settings-assistant'))throw Error('global settings has assistant selector');clickText('.qj-settings-tabs button','助手主题');await wait(100);if(q('.qj-settings-assistant')||!q('.qj-topbar [aria-label="切换助手"]'))throw Error('assistant theme capsule missing');
+ q('[aria-label="返回"]').click();await wait(100);clickText('.qj-row span','外观与聊天');await wait(100);
+ const appearanceTabs=[...document.querySelectorAll('.qj-settings-tabs button')];
+ if(appearanceTabs.map(x=>x.textContent.trim()).join(',')!=='全局主题,聊天展示,信息注入,表情包管理,工具调用')throw Error('外观与聊天的标签不合要求');
+ if(q('.qj-topbar [aria-label="切换助手"]'))throw Error('全局主题不应选择助手');
+ clickText('.qj-settings-tabs button','聊天展示');await wait(130);
+ if(!q('input[aria-label="聊天字号"]')||q('.qj-topbar [aria-label="切换助手"]'))throw Error('聊天展示没有迁入全局外观');
+ clickText('.qj-settings-tabs button','信息注入');await wait(100);
+ if(!q('.qj-topbar [aria-label="切换助手"]')||!q('[data-content="信息注入"]'))throw Error('迁移后信息注入丢掉了助手选择');
  q('#result').textContent='PASS';root.unmount();
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>

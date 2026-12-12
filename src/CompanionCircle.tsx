@@ -2,6 +2,7 @@ import {CIRCLE_CHAT_KEY} from './circleMemory.mjs'
 import {MessageActionBar} from './MessageActionBar'
 import {MessageEditDialog} from './MessageEditDialog'
 import {ChatPoster} from './ChatPoster'
+import {ChatDraftAttachment} from './ChatDraftAttachment'
 import {writeClipboardText} from './nativeSystem.mjs'
 import {addAlbumPhoto,ALBUM_LIMIT} from './albumStore.mjs'
 import {cleanupMessageText} from './messageCleanup.mjs'
@@ -602,7 +603,9 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
       onSave={text=>saveHistory(old=>old.map(row=>row.id===messageEdit.id?{...row,text}:row))}/>}
     {posterOpen&&selected&&<ChatPoster messages={messages.filter(row=>selected.includes(row.id)).map(row=>({
       role:row.authorId===null?'user':'assistant',authorName:row.authorId===null?userName||'我':row.authorName,content:row.text,
-      attachments:row.imageId?[{name:'图片'}]:row.stickerId?[{name:'表情'}]:undefined,
+      stickerSources:row.authorId===null?libraryStickerSources:authorStickerSources.get(row.authorId),
+      avatar:assetUrl((row.authorId===null?userAvatar:members.find(member=>member.id===row.authorId)?.avatar)||''),
+      attachments:validChatMediaId(row.imageId)?[{name:'图片',src:localAttachmentUrl(chatMediaPath(row.imageId))}]:validChatMediaId(row.stickerId)?[{name:'表情',src:localAttachmentUrl(chatMediaPath(row.stickerId)),sticker:true}]:undefined,
     }))} assistantName="聊天室" userName={userName||'我'} onClose={()=>setPosterOpen(false)}/>}
     {chatPhoto&&<ChatPhotoViewer photo={chatPhoto} onClose={()=>setChatPhoto(null)}/>}
     <header className="qj-topbar qj-circle-chat-top">
@@ -706,8 +709,8 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
         if(file)void pickGroupImage(file)
       }}/>
       {groupMedia&&<div className="qj-attachment-list" aria-label={groupMedia.sticker?'待发送表情':'待发送图片'}>
-        <span><img className="qj-sticker-draft" src={groupMedia.dataUrl} alt={groupMedia.sticker?'图片表情':groupMedia.name}/>
-          <button data-icon-action="" type="button" aria-label={groupMedia.sticker?'移除待发送表情':'移除待发送图片'} disabled={savingMedia} onClick={()=>setGroupMedia(null)}><IconClose size={15}/></button></span>
+        <ChatDraftAttachment name={groupMedia.sticker?'图片表情':groupMedia.name} src={groupMedia.dataUrl}
+          removeLabel={groupMedia.sticker?'移除待发送表情':'移除待发送图片'} disabled={savingMedia} onRemove={()=>setGroupMedia(null)}/>
       </div>}
       {tray==='voice'&&transcribe?<ComposerVoiceRecorder onClose={()=>dismissTray()} onTranscribe={transcribe}
         onUse={text=>insertDraft((groupDraft?'\n':'')+text)}/>:<div className="qj-composer">

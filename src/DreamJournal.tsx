@@ -19,6 +19,8 @@ function DreamDrawings({cover,index}:{cover?:boolean;index:number}){
   </div>
 }
 
+function RadioMoon(){return <svg className="radio-log-meter" viewBox="0 0 40 31" fill="none" aria-hidden="true"><path d="M20 3h7v4h4v8h-4v5h-7v-4h5V8h-5z" fill="#f9db7f" stroke="#736ab8" strokeWidth="1"/><path d="M4 24v-5h4v-4h7v-3h7v4h4v3h7v4h3v4H7v-3z" fill="#f8f5ff" stroke="#7565bd" strokeWidth="1.3"/><path d="M34 5v6m-3-3h6M8 7v6m-3-3h6" stroke="#a569bd"/></svg>}
+
 export function DreamJournal({notes,illustrated=false,radio=false}:{notes:DreamNote[];illustrated?:boolean;radio?:boolean}){
   const [page,setPage]=useState(0)
   const paper=useRef<HTMLElement>(null)
@@ -54,6 +56,7 @@ export function DreamJournal({notes,illustrated=false,radio=false}:{notes:DreamN
       {note?<>
         <header>
           {date&&Number.isFinite(date.getTime())?<time dateTime={date.toISOString()}>{dreamDate.format(date)}，{dreamWeekday.format(date)}</time>:<span>未记日期</span>}
+          {radio&&<RadioMoon/>}
         </header>
         {illustrated&&<DreamDrawings index={index}/>}
         <p className="dream-journal-content">{note.monologue?.trim()?note.monologue:note.summary}</p>
@@ -62,12 +65,12 @@ export function DreamJournal({notes,illustrated=false,radio=false}:{notes:DreamN
           <span className="dream-journal-page-number" aria-label={'第 '+index+' 页'}>{String(index).padStart(2,'0')}</span>
         </footer>
       </>:<>
-        {radio?<div className="radio-log-meter" aria-hidden="true"/>:illustrated?<DreamDrawings cover index={0}/>:<svg className="dream-journal-mark" viewBox="0 0 150 100" fill="none" aria-hidden="true">
+        {radio?<RadioMoon/>:illustrated?<DreamDrawings cover index={0}/>:<svg className="dream-journal-mark" viewBox="0 0 150 100" fill="none" aria-hidden="true">
           <path d="M86 13c-18 6-25 25-15 40 8 12 23 15 36 8-11 16-35 19-49 3C42 47 53 17 76 13c3-.6 7-.7 10 0Z"/>
           <path d="M96 24v17m-8-8h16m12 11v9m-4.5-4.5h9M22 85c9-19 19-22 40-22m-31 9c-1-7-5-12-11-14 0 7 3 12 11 14Zm9-5c2-7 9-10 14-8-3 5-8 8-14 8Zm-16 17c8-4 15-3 19 1-7 3-13 1-19-1Zm77-7c10 1 19-2 26-10m-10 9c7 4 13 3 17 0-4-3-10-3-17 0Z"/>
         </svg>}
-        <h2>{radio?'电台夜班日志':'夜梦回响'}</h2>
-        <p>{radio?'夜梦回响 · 夜间记录':illustrated?'把梦里遇见的小东西画下来。':notes.length?'一册枕边的梦记。':'今夜的纸页还空着。'}</p>
+        <h2>{radio?'夜梦回响':'夜梦回响'}</h2>
+        <p>{radio?'晴空电台 · 夜间记录':illustrated?'把梦里遇见的小东西画下来。':notes.length?'一册枕边的梦记。':'今夜的纸页还空着。'}</p>
         {illustrated&&!notes.length&&<p className="dream-illustrated-empty">今夜的纸页还空着。</p>}
       </>}
       {notes.length>0&&!note&&<button type="button" className="dream-journal-open dream-journal-key" onClick={()=>turn(1)}>{illustrated?'翻开画集':'翻开日记'}</button>}

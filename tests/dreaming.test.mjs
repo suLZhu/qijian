@@ -2,8 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
 import { claimDreamJob, completeDreamJob, editDreamTrait, readDreamDashboard, restoreDreamData } from '../src/dreamStore.mjs'
-import { collectDreamEvidence, consolidationDecision, isDreamQuery, proceduralContext, traitEvidence, dreamScheduledDay } from '../src/dreamRules.mjs'
-import { memorySimilarity, runDreamJob, shouldStartDream } from '../src/dreamRunner.mjs'
+import { collectDreamEvidence, consolidationDecision, isDreamQuery, proceduralContext, traitEvidence } from '../src/dreamRules.mjs'
 import { memoryTransaction, restoreLocalMemories } from '../src/memoryDatabase.mjs'
 import { buildBackupPayload } from '../src/backupService.mjs'
 import { selectMemoryRecall } from '../src/memoryRecall.mjs'
@@ -22,7 +21,6 @@ const conversations=[{id:'s',messages:[
 const evidence=collectDreamEvidence(conversations)
 const facts={consolidations:[],traits:[],summaries:[]}
 const dream={monologue:'我踩过月光。纸船在窗边停了一夜。',summary:'本次整理记录'}
-const model=value=>Response.json({choices:[{message:{content:JSON.stringify(value)}}]})
 const addMemory=(person,id,sourceId,content)=>({id,person,title:id,content,lifecycle:'active',sourceConversationId:'s',sourceMessageIds:[sourceId],updatedAt:date})
 
 test('置信度阈值严格，否定冲突与文学材料不能伪装成事实',()=>{
@@ -30,7 +28,6 @@ test('置信度阈值严格，否定冲突与文学材料不能伪装成事实',
   assert.equal(consolidationDecision(0.9,1),'observe')
   assert.equal(consolidationDecision(1,0.7),'observe')
   assert.equal(consolidationDecision(1,0.69),'link')
-  assert.equal(memorySimilarity({content:'我喜欢茉莉花茶'},{content:'我不喜欢茉莉花茶'}),0)
   assert.equal(evidence.some(row=>row.id==='fiction'),false)
   assert.equal(isDreamQuery('你梦到什么了'),true)
   assert.equal(isDreamQuery('我们真的去过那片海吗'),false)
@@ -102,40 +99,6 @@ test('画像证据状态机可确认、修订、删除，拒绝与隐私优先',
   assert.equal((await readDreamDashboard(person)).traits.find(row=>row.id===corrected.id).status,'confirmed')
 })
 
-test('离线任务持久等候，恢复后同一任务补跑，可降级主模型或进入完整模式',async()=>{
-  const person='retry'
-  let time=now
-  const calls=[]
-  const options={
-    person,conversations,schedule:{dreamEnabled:true,dreamTime:'00:00'},now:()=>time,probeEmbedding:async()=>false,
-    preferred:{vendorId:'aux',model:'organizer'},
-    request:async(body,slot,trigger)=>{
-      calls.push({body,slot,trigger})
-      return new Response('',{status:503})
-    },
-  }
-  assert.equal((await runDreamJob(options)).mode,'offline')
-  assert.equal(calls.length,2)
-  assert.equal(await runDreamJob({...options,manual:false}),null)
-  time+=61000
-  const result=await runDreamJob({...options,manual:false,request:async(body,slot,trigger)=>{
-    assert.equal(body.messages[1].content.includes('fiction'),false)
-    return slot ? new Response('',{status:503}) : model(trigger.includes('文学') ? dream : {...facts,summaries:[{title:'茶',summary:'喜欢茉莉花茶',evidenceMessageIds:['u1']}]})
-  }})
-  assert.equal(result.mode,'basic')
-  const view=await readDreamDashboard(person)
-  assert.equal(view.jobs.length,1)
-  assert.equal(view.jobs[0].attempts,2)
-  assert.equal(view.notes.length,1)
-  assert.equal((await memoryTransaction(person))[0].lifecycle,'candidate')
-  assert.equal(await runDreamJob(options),null)
-  assert.equal((await runDreamJob({...options,person:'full',manual:true,probeEmbedding:async()=>true,request:async(body,slot,trigger)=> {
-    assert.equal(slot.model,'organizer')
-    return model(trigger.includes('文学') ? dream : facts)
-  }})).mode,'full')
-  assert.equal(shouldStartDream([],evidence,time-1000,time),false)
-})
-
 test('备份保留独立梦境，并拒绝导入未标记虚构的记录',async()=>{
   const payload=await buildBackupPayload('memory',['merge'],{localMode:true})
   const stored=payload.data.dreaming.dreamNotes.find(row=>row.assistantId==='merge')
@@ -163,95 +126,8 @@ test('明确更新偏好时旧画像保留修订链，模糊变化不能覆盖',
   assert.equal(rows.find(row=>row.id===prior.id).supersededBy,replacement.id)
 })
 
-test('模型运行期间删除或编辑原话时拒绝写入这条证据及文学派生',async()=>{
-  const person='removed-evidence'
-  await runDreamJob({
-    person,conversations,manual:true,now:()=>now,
-    readCurrentEvidence:()=>evidence.filter(ref=>ref.id !== 'u1'),
-    request:async(body,slot,trigger)=>model(trigger.includes('文学') ? dream :
-      {...facts,summaries:[{title:'茶',summary:'喜欢茉莉花茶',evidenceMessageIds:['u1']}]}),
-  })
-  assert.deepEqual(await memoryTransaction(person),[])
-  assert.deepEqual((await readDreamDashboard(person)).notes,[])
-})
-
-test('事实画像提炼使用精确分区和来源回合的主次情绪，梦境上下文不会作为证据',async()=>{
-  const {saveTurnEmotion}=await import('../src/emotionStore.mjs')
-  const person='emotion-evidence'
-  const partition={workspaceId:'work-two',userId:'user-two',personaVersion:'2'}
-  const state={primaryEmotion:'戏谑',secondaryEmotion:'妒意',emotionIntensity:4,innerPhrase:'想靠近你'}
-  await saveTurnEmotion({assistantId:person,sessionId:'second',assistantMessageId:'a1',turnOrder:1,state,partition})
-  await saveTurnEmotion({assistantId:person,sessionId:'second',assistantMessageId:'a1',turnOrder:2,state:{...state,primaryEmotion:'思念'}})
-  const ref={id:'a1',role:'assistant',content:'这是当前文案',at:date}
-  let sent
-  await runDreamJob({person,partition,conversations:[...conversations,{...partition,id:'second',messages:[ref,{...ref,id:'fiction-two',nonFactual:true}]}],
-    request:async(body,slot,trigger)=>{
-      if(trigger.includes('文学'))return model(dream)
-      sent=JSON.parse(body.messages[1].content)
-      return model(facts)
-    },manual:true,now:()=>now})
-  assert.deepEqual(sent.evidence,[{id:'a1',sessionId:'second',role:'assistant',content:ref.content,at:date,emotion:{primaryEmotion:'戏谑',secondaryEmotion:'妒意',intensity:4}}])
-  assert.equal((await readDreamDashboard(person)).jobs.length,0)
-  assert.equal((await readDreamDashboard(person,undefined,partition)).notes.length,1)
-})
-
 test('服务端自动记忆排除已标记的文学回顾',async()=>{
   const {collectNewMaterialFromState}=await import('../src/server/agent/MemoryAutoOrganize.mjs')
   const person='assistant-factual'
   assert.ok(collectNewMaterialFromState({conversations:{[person]:conversations}},person).messages.every(row=>!row.content.includes('大海')))
-})
-
-
-test('每天按助手的本地时间启动、重开不重跑、无新增不调用模型',async()=>{
-  const day=new Date(2026,11,10,0,0,0)
-  let time=+new Date(2026,11,10,2,59)
-  const schedule={dreamEnabled:true,dreamTime:'03:00'}
-  const person='daily-scheduled',calls=[]
-  const input={person,conversations,schedule,now:()=>time,request:async(body,slot,trigger)=>{
-    calls.push(trigger)
-    return model(trigger.includes('文学')?dream:facts)
-  }}
-  assert.equal(dreamScheduledDay(schedule,time),null)
-  assert.equal(await runDreamJob(input),null)
-  time=+new Date(2026,11,10,4,20)
-  assert.equal(dreamScheduledDay(schedule,time),'2026-12-10')
-  assert.equal(await runDreamJob({...input,schedule:{...schedule,dreamEnabled:false}}),null)
-  assert.equal(await runDreamJob({...input,lastActivity:time-1000}),null)
-  assert.equal(calls.length,0)
-  const [one,two]=await Promise.all([runDreamJob(input),runDreamJob(input)])
-  assert.equal([one,two].filter(Boolean).length,1)
-  assert.equal(calls.length,2)
-  assert.equal(await runDreamJob(input),null)
-  time=+new Date(2026,11,11,4,20)
-  assert.equal(await runDreamJob(input),null,'无新材料不应重跑')
-  const added={id:'next-day',at:day.toISOString(),role:'user',content:'今天有新的事'}
-  const next=[{id:'next',messages:[added]}]
-  assert.equal((await runDreamJob({...input,conversations:next})).status,'success')
-  assert.equal(calls.length,4)
-  const job=(await readDreamDashboard(person)).jobs[0]
-  assert.equal(job.scheduleDay,'2026-12-11')
-  assert.equal((await runDreamJob({...input,person:'another-clock',schedule:{...schedule,dreamTime:'06:00'}})),null)
-  // Manual runs don't depend on the automatic switch or daily time.
-  assert.equal((await runDreamJob({...input,person:'manual-clock',manual:true,schedule:{...schedule,dreamEnabled:false}})).status,'success')
-})
-
-test('定时任务重试有上限、不补昨天的任务，失败不会写入梦记',async()=>{
-  const person='daily-capped',schedule={dreamEnabled:true,dreamTime:'01:00'}
-  let time=+new Date(2026,11,15,2),calls=0
-  const input={person,conversations,schedule,now:()=>time,request:async()=>{
-    calls++
-    return new Response('',{status:503})
-  }}
-  for(let i=0;i<3;i++){
-    assert.equal((await runDreamJob(input)).status,'queued')
-    assert.equal(await runDreamJob(input),null)
-    time+=61000
-  }
-  assert.equal(await runDreamJob(input),null)
-  assert.equal(calls,3)
-  time=+new Date(2026,11,16,2)
-  assert.equal((await runDreamJob(input)).status,'queued')
-  const state=await readDreamDashboard(person)
-  assert.equal(state.notes.length,0)
-  assert.deepEqual(state.jobs.map(j=>[j.scheduleDay,j.attempts]),[['2026-12-16',1],['2026-12-15',3]])
 })

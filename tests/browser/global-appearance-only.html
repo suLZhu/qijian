@@ -1,0 +1,41 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import App from '/src/App.tsx'
+import {createRoot} from 'react-dom/client'
+import {openSettings,returnToHome} from './openSettings.js'
+const q=s=>document.querySelector(s)
+const check=(x,m)=>{if(!x)throw Error(m)}
+const until=async(fn,msg)=>{for(let i=0;i<130;i++){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,30))}throw Error(msg)}
+const a='assistant-yanweixi',b='assistant-yanshuo',at='2026-12-01T01:00:00Z'
+try{
+ const old=JSON.stringify({[a]:{chatBackground:'plain',bubble:'bare'},[b]:{chatBackground:'custom1',bubble:'frame'}})
+ localStorage.setItem('ai-home.personAppearance',old)
+ const state={assistants:[{id:a,name:'甲',createdAt:at},{id:b,name:'乙',createdAt:at}],
+  conversations:{[a]:[{id:'a-test',title:'甲的窗',updatedAt:at,messages:[]}],[b]:[{id:'b-test',title:'乙的窗',updatedAt:at,messages:[]}]},
+  activeConversationIds:{[a]:'a-test',[b]:'b-test'}}
+ for(const [key,value] of Object.entries(state))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ createRoot(q('#app')).render(React.createElement(App))
+ await until(()=>q('.qj-home-chat-entry'),'主页未打开')
+ await openSettings()
+ const entry=await until(()=>q('[data-settings-entry="外观与主题"]'),'没有外观与聊天入口')
+ check(entry.textContent.trim()==='外观与聊天'&&!q('[data-settings-entry="聊天与消息"]'),'旧入口未合并')
+ entry.click()
+ const tabs=await until(()=>q('.qj-settings-tabs'),'没有设置标签')
+ check([...tabs.querySelectorAll('button')].map(button=>button.textContent).join('/')==='全局主题/聊天展示/信息注入/表情包管理/工具调用','标签不正确')
+ tabs.querySelectorAll('button')[1].click()
+ await until(()=>q('input[aria-label="聊天字号"]'),'聊天展示没有迁移')
+ await returnToHome()
+ const look={}
+ for(const [name,id] of [['甲','a-test'],['乙','b-test']]){
+  ;(await until(()=>q('.qj-home-chat-entry[aria-label="打开'+name+'的会话"]'),'没有助手入口：'+name)).click()
+  const chat=await until(()=>q('.qj-chat[data-conversation-id="'+id+'"]'),'没有进入对应聊天')
+  look[name]=[chat.dataset.bubble,chat.dataset.background].join('/')
+  q('.qj-topbar [aria-label=返回]').click()
+ }
+ check(look.甲===look.乙&&!look.甲.startsWith('bare')&&!look.乙.startsWith('frame'),'旧助手配置仍覆盖全局主题')
+ check(localStorage.getItem('ai-home.personAppearance')===old,'旧设置被改写或删除')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script>

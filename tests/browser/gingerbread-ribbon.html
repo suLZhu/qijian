@@ -1,0 +1,59 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><div id="result" hidden>RUNNING</div><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {openSettings,openMoments,openGroup,openPhone,returnToHome} from './openSettings.js'
+import '/src/index.css'
+const q=s=>document.querySelector(s)
+const wait=ms=>new Promise(r=>setTimeout(r,ms))
+async function until(f){for(let i=0;i<200;i++){let z=f();if(z)return z;await wait(25)}throw Error('missing app state')}
+try{
+ localStorage.setItem('ai-home.themePackActive','qijian-gingerbread-christmas')
+ const root=createRoot(q('#app'));root.render(React.createElement(App))
+ await until(()=>q('.qj-home[data-home-layout=gingerbread]'));await document.fonts.ready
+ for(const card of document.querySelectorAll('.qj-home-person')){
+  const quote=card.querySelector('.qj-home-person-info'), door=card.querySelector('.qj-window-stamp')
+  if(quote&&door&&door.getBoundingClientRect().top<quote.getBoundingClientRect().bottom-1)throw Error('邮票木门盖住了首页短句')
+ }
+ const lantern=label=>{
+  const triggers=[...document.querySelectorAll('.qj-shade-trigger')].filter(e=>e.offsetWidth)
+  if(triggers.length!==1)throw Error(label+' 应只有一个侧边灯')
+  const e=triggers[0].querySelector('.qj-shade-flower'),cs=getComputedStyle(e)
+  if(cs.maskImage!=='none'||cs.backgroundSize!=='contain'||cs.backgroundImage==='none')throw Error(label+' 未继承无裁切灯笼')
+  return cs.backgroundImage
+ }
+ const homeLantern=lantern('主页')
+ const checkLantern=label=>{if(lantern(label)!==homeLantern)throw Error(label+' 的灯笼素材不同')}
+ await window.xsnap?.('home')
+ q('.qj-home-chat-entry').click()
+ await until(()=>q('.qj-chat-topbar'))
+ const header=q('.qj-chat-topbar'),silk=getComputedStyle(header,'::after')
+ if(silk.backgroundImage==='none'||silk.pointerEvents!=='none'||parseFloat(silk.width)>48)throw Error('窄聊天栏应只露出小带尾，不要挡助手名字')
+ checkLantern('私聊')
+ await window.xsnap?.('chat')
+ q('.qj-chat-topbar [aria-label=返回]').click()
+ await until(()=>q('.qj-home'))
+ await openSettings()
+ await until(()=>q('.qj-settings-banner'))
+ await until(()=>q('nav.qj-row-group'))
+ const main=q('.qj-main'), final=[...document.querySelectorAll('nav.qj-row-group button')].at(-1)
+ main.scrollTop=main.scrollHeight
+ await wait(60)
+ const bounds=final.getBoundingClientRect()
+ if(bounds.bottom > main.getBoundingClientRect().bottom+1 || bounds.bottom > innerHeight-102)throw Error('设置末项仍进入页脚装饰区域')
+ if(!document.elementFromPoint(bounds.left+Math.min(60,bounds.width/2),(bounds.top+bounds.bottom)/2)?.closest('.qj-row'))throw Error('设置最后一行不可点')
+ checkLantern('设置目录')
+ await window.xsnap?.('settings');main.scrollTop=0;
+ q('[data-settings-entry="模型功能"]').click()
+ await until(()=>q('[data-settings-surface=detail]'))
+ checkLantern('设置二级页')
+ await window.xsnap?.('detail')
+ await openMoments();checkLantern('朋友圈')
+ await openGroup();await until(()=>!q('.qj-moments-page'));checkLantern('群聊')
+ await returnToHome()
+ await openPhone();checkLantern('小手机')
+ q('.phone-app-icon[aria-label="夜梦回响"]').click()
+ await until(()=>q('.dream-journal'));checkLantern('夜梦回响')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+e.stack}
+</script></html>

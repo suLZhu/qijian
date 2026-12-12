@@ -11,7 +11,7 @@ function Demo(){return React.createElement(AppLayout,{assistants:people.map(id=>
 try{
  const root=createRoot(q('#app'));root.render(React.createElement(Demo));await wait(200)
  await openSettings();await wait(80)
- for(const [section,tab] of [['模型功能','听觉'],['世界书与 MCP','SKILL'],['外观','助手主题'],['记忆管理','记忆管理'],['备份、诊断、说明','工具看板'],['AI 用量','Token 金额']]){
+ for(const [section,tab] of [['模型功能','听觉'],['世界书与 MCP','SKILL'],['外观与聊天','信息注入'],['记忆管理','记忆管理'],['备份、诊断、说明','工具看板'],['AI 用量','Token 金额']]){
   find('.qj-row span',section).click();await wait(120)
   const tabButton=find('.qj-settings-tabs button',tab)
   if(tabButton){tabButton.click();await wait(100)}

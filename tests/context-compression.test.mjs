@@ -126,3 +126,26 @@ test('聊天原文没有时间时不能拿会话更新时间冒充原文日期',
   const hits=searchHistory({a:[{id:'c1',updatedAt:'2026-12-06T10:00:00Z',messages:[{role:'user',content:'走过花园'}]}]},'a','花园')
   assert.equal(hits[0].at,'')
 })
+
+
+test('换一种说法时可以查当前窗口，但聊天工具无法查其他窗口',async()=>{
+ const {searchCurrentConversation,asksForOlderChat}=await import('../src/contextCompression.mjs')
+ assert.equal(asksForOlderChat('就是我以前和你说过的小手机，网络上玩AIRP的'),true)
+ const history=[{role:'user',content:'当前窗口的小手机尺寸',at:'2026-12-11'}]
+ const hits=searchCurrentConversation({person:'assistant-one',sessionId:'current',history,query:'小手机'})
+ assert.deepEqual(hits.map(h=>[h.conversationId,h.content]),[['current','当前窗口的小手机尺寸']])
+ assert.deepEqual(searchCurrentConversation({person:'assistant-one',sessionId:'',history,query:'小手机'}),[])
+})
+
+
+test('本窗检索能理解整句细节问法，不要求逐字匹配问题',async()=>{
+ const {searchCurrentConversation,asksForCurrentDetail}=await import('../src/contextCompression.mjs')
+ const query='纸风车展签写的哪四个字？'
+ const original='纸风车展签写的是鹤踏流云。这个只有我们这个窗口聊过，不写进记忆。'
+ assert.equal(asksForCurrentDetail(query),true)
+ const hits=searchCurrentConversation({person:'assistant-one',sessionId:'fixture',history:[
+  {role:'user',content:original},{role:'assistant',content:'纸风车展签写的是错误结果',nonFactual:true},
+ ],query})
+ assert.equal(hits[0].content,original)
+ assert.deepEqual(searchCurrentConversation({person:'assistant-one',sessionId:'another',history:[],query}),[])
+})

@@ -191,28 +191,24 @@ test('快照后的新原文、改名和会话删除可回放，恢复不覆盖�
   assert.equal((await memoryTransaction(person,undefined,db,{workspaceId:'another-workspace',userId:'another-user',personaVersion:'2'}))[0].id,item.record.id)
 })
 
-test('做梦完成的画像、候选记忆、任务、梦记落日志，快照失败后能补跑校验',async()=>{
+test('本机做梦的任务、梦记落日志，快照失败后能补跑校验',async()=>{
   const bridge=mockDirectory()
   storage.removeItem(DIRECTORY_STATE_KEY)
   await saveFixedDirectory({bridge,storage,manual:true})
-  const {runDreamJob}=await import('../src/dreamRunner.mjs')
+  const {runLocalDream}=await import('../src/localDream.mjs')
   const {maintainFixedDirectory,scheduleFixedCheckpoint}=await import('../src/fixedMemoryDirectory.mjs')
-  const conversations=JSON.parse(storage.getItem('ai-home.conversations'))[person]
-  const result=await runDreamJob({person,conversations,manual:true,request:async(body,slot,trigger)=>Response.json(
-    trigger.includes('文学') ? {monologue:'我走过长廊。屋里还有灯。',summary:'整理'} : {consolidations:[],
-      traits:[{subject:'user',kind:'preference',statement:'保留原文',evidenceMessageIds:['new-msg']}],
-      summaries:[{title:'梦后摘要',summary:'来自真实原文',evidenceMessageIds:['new-msg']}]}
-  )})
+  const conversations=[{id:'new-chat',messages:[{id:'new-msg',role:'user',content:'快照后原话',at:new Date().toISOString()}]}]
+  const result=await runLocalDream({person,conversations,manual:true,
+    schedule:{dreamEnabled:true,autoMerge:true,archiveAfterDays:0}})
   assert.equal(result.status,'success')
   bridge.fail('snapshots/')
   await assert.rejects(scheduleFixedCheckpoint({bridge,storage}),/权限/)
   bridge.fail('')
   assert.ok(await maintainFixedDirectory({bridge,storage}))
   const all=[...bridge.files.entries()].filter(([path])=>path.endsWith('.jsonl')).flatMap(([,content])=>content.trim().split('\n').slice(1).map(line=>JSON.parse(line).table))
-  for (const table of ['items','userProfiles','dreamJobs','dreamNotes']) assert.ok(all.includes(table),table)
+  for (const table of ['dreamJobs','dreamNotes']) assert.ok(all.includes(table),table)
   const capture=await findFixedRestore({bridge})
   assert.ok(capture.payload.tables.dreamNotes.some(note=>note.nonFactual))
-  assert.ok(capture.payload.tables.userProfiles.some(trait=>trait.evidenceMessageIds.includes('new-msg')))
 })
 
 test('固定目录从独立原件恢复相册，损坏原件拒绝改写私有库',async()=>{
@@ -241,4 +237,72 @@ test('固定目录从独立原件恢复相册，损坏原件拒绝改写私有�
     assert.equal((await listAlbum(person,db))[0].id,row.id)
     assert.deepEqual(await (await albumAsset(row,db)).arrayBuffer(),await originalImage.arrayBuffer())
   }finally{db.close()}
+})
+
+test('固定目录旧快照不丢失替代链或已完成的生活线，备份下一代保留结果',async()=>{
+ const {openMemoryDatabase}=await import('../src/memoryDatabase.mjs')
+ const {normalizeMemory}=await import('../src/memorySchema.mjs')
+ const {changeLocalMemoryFact}=await import('../src/memoryContinuity.mjs')
+ const {updateLifeMemory}=await import('../src/lifeMemory.mjs')
+ const db=await openMemoryDatabase(new IDBFactory()), bridge=mockDirectory(), backupStorage=newStorage()
+ const priorStorage=globalThis.localStorage
+ globalThis.localStorage=backupStorage
+ const old='2026-12-07T06:00:00Z', end='2026-12-13T06:00:00Z'
+ const event=(id,content,at)=>({id,content,at,sessionId:'chat',role:'user'})
+ try{
+  await bindFixedDirectory({bridge})
+  const fact=normalizeMemory({id:'old-fact',person,title:'旧状态',content:'旧状态',scope:'private',category:'其他',
+   lifecycle:'active',createdBy:'user',createdAt:old,updatedAt:old,sourceConversationId:'chat',sourceMessageIds:['original-msg']})
+  await memoryTransaction(person,(_rows,store)=>store.add(fact),db)
+  const start=await updateLifeMemory(person,event('trip-start','我这周末要出去玩',old),{db,now:Date.parse(old)})
+  await saveFixedDirectory({bridge,storage:backupStorage,db,manual:true})
+  const candidate=await findFixedRestore({bridge})
+  const changed=await changeLocalMemoryFact(person,{id:fact.id,kind:'supersede',newContent:'新状态'},{db,now:Date.parse(end)})
+  const done=await updateLifeMemory(person,event('trip-end','周末玩完了，超级开心',end),{db,now:Date.parse(end)})
+  await applyFixedRestore(candidate,{bridge,storage:backupStorage,db,verify:()=>true})
+  const recovered=await memoryTransaction(person,undefined,db)
+  assert.equal(recovered.find(x=>x.id===fact.id)?.nextFactId,changed.record.id)
+  assert.equal(recovered.find(x=>x.id===changed.record.id)?.content,'新状态')
+  assert.deepEqual(recovered.find(x=>x.id===start.id)?.life,done.life)
+  await saveFixedDirectory({bridge,storage:backupStorage,db,manual:true})
+  const restored=(await findFixedRestore({bridge})).payload.tables.items
+  assert.equal(restored.find(x=>x.id===start.id)?.ledgerWorkState,'closed')
+  assert.equal(restored.find(x=>x.id===changed.record.id)?.content,'新状态')
+ }finally{globalThis.localStorage=priorStorage;db.close()}
+})
+test('恢复销毁前的固定目录快照保留销毁标记且不复活条目',async()=>{
+ const {openMemoryDatabase,destroyedControlId}=await import('../src/memoryDatabase.mjs')
+ const {normalizeMemory,memoryKey}=await import('../src/memorySchema.mjs')
+ const db=await openMemoryDatabase(new IDBFactory())
+ const bridge=mockDirectory(),st=newStorage(),assistant='audit-tomb-directory'
+ const record=normalizeMemory({person:assistant,id:crypto.randomUUID(),title:'合成条目',content:'销毁后不应回来',
+  lifecycle:'active',scope:'private',category:'其他',createdAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:00:00Z'})
+ const peer=normalizeMemory({...record,person:'peer-keep',assistantId:'peer-keep',content:'另一助手同编号仍保留'})
+ st.setItem('ai-home.assistants',JSON.stringify([{id:assistant,name:'合成助手',createdAt:'2026-01-01'}]))
+ st.setItem('ai-home.conversations',JSON.stringify({[assistant]:[]})); st.setItem('ai-home.activeConversationIds','{}')
+ const savedStorage=globalThis.localStorage
+ globalThis.localStorage=st
+ try {
+  await saveFixedDirectory({bridge,storage:st,db,manual:true})
+  await memoryTransaction(assistant,(_rows,store)=>store.put(record),db)
+  await saveFixedDirectory({bridge,storage:st,db,manual:true})
+  const old=await findFixedRestore({bridge})
+  assert.ok(old.payload.tables.items.some(x=>x.id===record.id))
+  await memoryTransaction(assistant,(_rows,store,_controls,saveControl)=>{
+   store.delete(memoryKey(record));saveControl(destroyedControlId(record.id),{memoryId:record.id,destroyedAt:'2026-01-02T00:00:00Z'})
+  },db)
+  assert.equal((await memoryTransaction(assistant,undefined,db)).length,0)
+  for(let i=0;i<2;i++) {
+   await applyFixedRestore(old,{bridge,storage:st,db,verify:()=>true})
+   assert.equal((await memoryTransaction(assistant,undefined,db)).length,0,'恢复固定目录旧快照后条目复活')
+  }
+  await memoryTransaction('peer-keep',(_rows,store)=>store.put(peer),db)
+  const matches=await memoryTransaction('peer-keep',undefined,db)
+  assert.equal(matches[0].content,peer.content)
+  await flushFixedDirectory({bridge,storage:st,db}).catch(()=>{})
+  await saveFixedDirectory({bridge,storage:st,db,manual:true})
+  const current=await findFixedRestore({bridge})
+  const marker=current.payload.tables.memoryControls.find(o=>o.memoryId===record.id)
+  assert.ok(marker);assert.equal('content' in marker,false)
+ }finally{globalThis.localStorage=savedStorage;db.close()}
 })

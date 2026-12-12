@@ -1,41 +1,19 @@
+/* Decorative only: the home screen is mounted and usable underneath. */
 .qj-launch-splash {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  isolation: isolate;
-  display: block;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: black; /* edge fill for the source clip's black matte */
-  cursor: pointer;
-  overflow: hidden;
-  touch-action: manipulation;
+  position:fixed;
+  inset:0;
+  z-index:80;
+  display:grid;
+  place-items:center;
+  pointer-events:none;
+  user-select:none;
+  overflow:hidden;
+  background:#eee0cd;
 }
-.qj-launch-splash > video {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  pointer-events: none;
+.qj-launch-splash.is-ready {animation:qj-magnolia-exit 1800ms ease-out both}
+.qj-magnolia-opening {width:min(100%,480px);height:100%;min-height:0;object-fit:cover}
+@keyframes qj-magnolia-exit {
+  0%,89% {opacity:1}
+  100% {opacity:0}
 }
-.qj-launch-paper {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: var(--home-page-ground, var(--bg-page));
-  color: var(--home-ink, var(--text-primary));
-  opacity: 0;
-  pointer-events: none;
-}
-.qj-launch-paper > .qj-wordmark{width:min(43%,9rem);height:auto}
-.qj-launch-splash[data-phase="paper"] .qj-launch-paper {
-  transition: opacity 360ms ease;
-  opacity: 1;
-}
-@media (prefers-reduced-motion: reduce) {
-  .qj-launch-splash { display: none; }
-}
+@media(prefers-reduced-motion:reduce){.qj-launch-splash{display:none}}

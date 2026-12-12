@@ -125,3 +125,35 @@ test('Operit 早期 text 字段视为普通文本',()=>{
   assert.equal(result.memories[0].content,'正文')
   assert.equal(result.skip,0)
 })
+
+test('reimport enables the exact legacy Operit candidate without reviving rejected or retired records',async()=>{
+  const parsed=parseOperitExport(memory([
+    item('legacy-pending','旧候选','这是应该直接生效的旧条目',{tagNames:['L3_intimate']}),
+    item('retired','退役','这条已经被纠错'),
+    item('rejected','拒绝','这条确认不要'),
+    item('mismatch','不重写','导出的值不同'),
+  ]))
+  const [legacy,retired,rejected,mismatch]=parsed.memories
+  const db=await openMemoryDatabase(new IDBFactory())
+  try{
+    await importOperitMemories('a',parsed.memories,db)
+    await memoryTransaction('a',(rows,store)=>{
+      for(const row of rows)store.put({...row,lifecycle:row.id===rejected.id?'rejected':'candidate',
+        ...(row.id===retired.id?{factState:'retracted'}:{}),
+        ...(row.id===mismatch.id?{content:'后来本机改过的版本'}:{})})
+    },db)
+    assert.deepEqual(await importOperitMemories('a',parsed.memories,db),{added:0,activated:1,skipped:3})
+    const rows=await memoryTransaction('a',undefined,db)
+    const get=id=>rows.find(row=>row.id===id)
+    assert.equal(get(legacy.id).lifecycle,'active')
+    assert.equal(get(legacy.id).occurredAt,legacy.occurredAt)
+    assert.ok(isPrivateMemory(get(legacy.id)))
+    assert.equal(get(retired.id).factState,'retracted')
+    assert.equal(get(retired.id).lifecycle,'candidate')
+    assert.equal(get(rejected.id).lifecycle,'rejected')
+    assert.equal(get(mismatch.id).content,'后来本机改过的版本')
+    assert.equal(get(mismatch.id).lifecycle,'candidate')
+    assert.deepEqual(await memoryTransaction('b',undefined,db),[])
+    assert.deepEqual(await importOperitMemories('a',parsed.memories,db),{added:0,skipped:4})
+  }finally{db.close()}
+})

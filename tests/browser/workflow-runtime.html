@@ -5,6 +5,8 @@ import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
+import {memoryTransaction} from '/src/memoryDatabase.mjs'
+import {normalizeMemory} from '/src/memorySchema.mjs'
 import {saveWorkflow,readWorkflows,WORKFLOW_EVENT} from '/src/workflows.mjs'
 import {saveChatInjection} from '/src/chatInjectionPrefs.mjs'
 import {handleBack} from '/src/backStack.mjs'
@@ -58,6 +60,13 @@ try{
    if(new URL(String(url),location.href).origin!==location.origin)throw Error('禁止未模拟的外部请求')
    return original(url,init)
  }
+ const retiredText='已撤回的越窗线索：鲸鱼在大厅飞'
+ const seeded=JSON.parse(localStorage.getItem('ai-home.conversations'))
+ seeded[a][0].messages.unshift({id:'wf-retracted',role:'user',content:retiredText,at:new Date(now-145*60000).toISOString()})
+ localStorage.setItem('ai-home.conversations',JSON.stringify(seeded))
+ await memoryTransaction(a,(_rows,store)=>store.add(normalizeMemory({id:'wf-retired',person:a,title:retiredText,content:retiredText,
+   scope:'private',category:'经历事件',lifecycle:'rejected',factState:'retracted',createdBy:'user',createdAt:new Date(now-145*60000).toISOString(),
+   sourceConversationId:seeded[a][0].id,sourceMessageIds:['wf-retracted']})))
  root.render(React.createElement(App))
  await until(()=>q('.qj-bottom'),'应用未启动')
  await openSettings()
@@ -93,6 +102,7 @@ try{
  check(Object.values(background).some(x=>x.assistantId===a&&x.text==='第三步后台文本'),'后台结果没写入当前助手')
  check(calls.length===2&&calls.every(p=>p.model==='mock-a'),'固定文本或记忆整理消耗了模型额度，或串到其他助手')
  const ai=calls[0].messages.map(m=>m.content).join('\n')
+ check(!ai.includes(retiredText),'已撤回的原话仍进入工作流')
  check(calls[0].messages.some(row=>row.role==='system'&&row.content.includes('主动第二步'))&&!calls[0].messages.some(row=>row.role==='user'&&row.content.includes('主动第二步')),'后台指令被当成用户刚发的新消息')
  check(ai.includes('甲自己的旧消息')&&ai.includes('甲的最新标签')&&/【当前时间上下文】.*Asia\/Tokyo/.test(ai)&&!ai.includes('乙不可外泄'),'工作流没有读取最新配置或把另一助手历史送给模型')
  await until(()=>saved()[b][0].messages.some(m=>m.content==='乙的自动固定文本'),'间隔触发没有自动写回')

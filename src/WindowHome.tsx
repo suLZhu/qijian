@@ -132,8 +132,8 @@ export function WindowHome({scrapbook=false,radio=false,gingerbread=false,window
         const surface=readPulseSurface(item.id)
         const pulse=surface.status
         const radioIndex=String(windows.indexOf(item)+1).padStart(2,'0')
-        const radioStatus=flowers?'沿雨街往前走':'留在电台值夜'
-        const radioQuote=flowers?'霓虹碎在水里，我绕开了那摊光。':'雨打在玻璃上，今晚的频率很轻。'
+        const radioStatus=flowers?'沿晴空街道散步':'在紫藤站等车'
+        const radioQuote=flowers?'雨刚停，地上还有一小块天空。':'下一班车还没来，长椅倒是晒暖了。'
         const quote=currentHomePhrase(surface.phrases,item.id,date.getTime())||pulse?.thought||
           (radio?radioQuote:(!flowers?moment.quote:'门外风起，\n花枝还留着晚光。'))
         return <article key={item.id} className={'qj-home-person'+(primary?' is-main':'')} data-radio-channel={radio?(flowers?'street':'studio'):undefined} data-window-ambience={pulse?.label?'authored':undefined}
@@ -141,20 +141,19 @@ export function WindowHome({scrapbook=false,radio=false,gingerbread=false,window
           <div className="qj-window-card">
             {radio&&<div className="radio-profile-band" aria-hidden="true">
               <span>RX-{radioIndex} <span className="radio-profile-band-divider">/</span> 助手档案</span>
-              <span className="radio-profile-channel">{flowers?'街区':'电台'}</span>
+              <span className="radio-profile-channel">{flowers?'晴空街区':'紫藤车站'}</span>
             </div>}
             <div className="qj-window-pane">
               {(primary||scrapbook||radio||gingerbread)&&<div className="qj-window-scene" aria-hidden={!radio||undefined}>
                 <WindowScene flowers={flowers} themeArt={windowArt?.[flowers?'flowers':'record']}/>
                 {radio&&<>
                   <i className="radio-rain" aria-hidden="true"/><i className={flowers?'radio-ripple':'radio-meter'} aria-hidden="true"/>
-                  <strong className="qj-window-name radio-profile-name" title={item.name}>{item.name}</strong>
                 </>}
               </div>}
               <div className="qj-window-info">
                 {!primary&&!scrapbook&&!radio&&!gingerbread&&<div className="qj-home-avatar" aria-hidden="true"><WindowScene flowers={flowers} themeArt={windowArt?.[flowers?'flowers':'record']}/></div>}
                 <div className="qj-window-identity">
-                  {!radio&&<strong className="qj-window-name" title={item.name}>{item.name}</strong>}
+                  <strong className={'qj-window-name'+(radio?' radio-profile-name':'')} title={item.name}>{item.name}</strong>
                   <div className="qj-window-state">{pulse?.label?<small className="phone-emotion-empty" role="status">{pulse.label}</small>:<AssistantEmotionBadge assistantId={item.id} fallback={radio?radioStatus:flowers?'窗边养花':moment.state}/>}</div>
                 </div>
                 <button type="button" className="qj-home-chat-entry" aria-label={'打开'+item.name+'的会话'} onClick={()=>enter(item.id,item.recent?.id)} {...pressHandlers(item.id)}>
@@ -170,8 +169,9 @@ export function WindowHome({scrapbook=false,radio=false,gingerbread=false,window
             <div className="qj-window-mail">
               <div className="qj-window-letter" data-empty={item.sessions.length===0||undefined} aria-label={item.name+'的会话邮票'}>
                 <div className="qj-window-stamps" data-no-page-swipe="">
-                  {item.sessions.map(session=>{
-                    const motif=motifs[stampKey(item.id,session.id)]||'sprig'
+                  {item.sessions.map((session,stampIndex)=>{
+                    const defaults=['sprig','record','wildflower','airplane','cottage','cats'] as const
+                    const motif=motifs[stampKey(item.id,session.id)]||(radio?defaults[stampIndex%defaults.length]:'sprig')
                     const day=stampDay(session.lastChatAt)
                     const dateLabel=day?'最后聊天 '+day.dateTime:'暂无聊天日期'
                     return <button type="button" key={session.id} className="qj-window-stamp" data-stamp-motif={motif} data-date-corner={stampDateCorners[motif]} data-unread={session.unread||undefined}

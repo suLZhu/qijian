@@ -1,0 +1,57 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import App from '/src/App.tsx'
+import {createRoot} from 'react-dom/client'
+const q=s=>document.querySelector(s), w=()=>new Promise(r=>setTimeout(r,30))
+const until=async(fn,msg)=>{for(let i=0;i<170;i++){const v=fn();if(v)return v;await w()}throw Error(msg)}
+const check=(v,msg)=>{if(!v)throw Error(msg)}
+const root=createRoot(q('#app')), calls=[], lifecycle=[]
+const a='assistant-yanweixi',b='assistant-yanshuo',at=new Date().toISOString(), origin='https://mini-chat.fixture.invalid/v1'
+const row=(id,content)=>({id,at,role:'user',content})
+try{
+ const state={
+  assistants:[{id:a,name:'甲',createdAt:at},{id:b,name:'乙',createdAt:at}],
+  conversations:{[a]:[{id:'main',title:'当前窗',updatedAt:at,messages:[row('visible','当前窗内容')]},
+    {id:'bubble',title:'小窗',updatedAt:at,messages:[row('target','小窗原文'),{...row('private','受保护原文'),privacyLevel:'L3_intimate'}]},
+    {id:'protected',title:'受保护会话',updatedAt:at,privacyLevel:'L3_intimate',messages:[row('only','私密内容')]}],
+    [b]:[{id:'other',title:'另一位助手',updatedAt:at,messages:[row('other-row','其他助手内容')]}]},
+  activeConversationIds:{[a]:'main',[b]:'other'},modelConfig:{[a]:{endpoint:origin,model:'mock'}},
+  apiKey:{[a]:'fixture-key'},chatDisplay:{toolsEnabled:false},
+ }
+ for(const [k,v] of Object.entries(state))localStorage.setItem('ai-home.'+k,JSON.stringify(v))
+ window.AiHomeSystem={
+  status:()=>null,generation:(value)=>{lifecycle.push(JSON.parse(value));return true},
+  modelHttp(id,_policy,_method,url,_headers,body){
+   const event=payload=>window.__aihomeHttpStream(id,payload)
+   check(url===origin+'/chat/completions','意外的供应商地址')
+   const request=JSON.parse(body)
+   queueMicrotask(()=>{
+    if(!request.stream){event({type:'error',message:'此回归不请求后台标注'});return}
+    calls.push(request)
+    const sse='data: '+JSON.stringify({choices:[{delta:{content:'小窗已收到'}}]})+'\n\ndata: [DONE]\n\n'
+    event({type:'start',status:200,headers:{'content-type':'text/event-stream'}})
+    event({type:'chunk',bytes:btoa(String.fromCharCode(...new TextEncoder().encode(sse)))})
+    event({type:'done'})
+   })
+  },
+  httpStreamCancel(){},
+ }
+ Object.defineProperty(document,'hidden',{configurable:true,value:true})
+ root.render(React.createElement(App))
+ const rpc=await until(()=>window.__aihomeMiniChat,'小窗接入未启用')
+ const before=rpc('read',a,'bubble','')
+ check(before.ok&&before.rows.length===1&&before.rows[0].text==='小窗原文','小窗未找到选定会话，或包含受保护原话')
+ check(!rpc('read',b,'bubble','').ok&&!rpc('read',a,'protected','').ok,'跨助手或受保护会话未拒绝')
+ check(!rpc('send',b,'bubble','不能发送').ok&&!rpc('send',a,'protected','不能发送').ok,'小窗允许向越界会话发送了')
+ check(rpc('send',a,'bubble','小窗新消息').ok,'后台未接受发送')
+ check(!rpc('send',a,'bubble','忙时重复发送').ok,'生成中重复发送')
+ const after=await until(()=>{const s=rpc('read',a,'bubble','');return s.rows?.some(x=>x.text==='小窗已收到')&&s},'小窗没有同步回复')
+ check(after.rows.filter(x=>x.text==='小窗新消息').length===1,'消息没有写入原会话或重复写入')
+ check(rpc('read',a,'main','').rows.length===1&&calls.length===1,'小窗发送污染其他会话或产生重复请求')
+ check(lifecycle.some(x=>x.action==='start'&&x.conversationId==='bubble'&&x.liveUpdate),'后台小窗回复没有接回原生生成状态')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{root.unmount()}
+</script></body></html>

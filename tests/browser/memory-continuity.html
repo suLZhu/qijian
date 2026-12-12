@@ -60,7 +60,7 @@ try{
  }
  const first=await send('记忆纠错：'+bad,1)
  const system=first.messages.filter(row=>row.role==='system').map(row=>row.content).join('\n')
- check(system.includes('已撤回')&&system.includes('换窗接力')&&system.includes(task)&&system.includes('上次提过蓝色门票'),'纠错回执或交接未发出')
+ check(system.includes('已撤回')&&system.includes('换窗接力')&&system.includes(task)&&!system.includes('上次提过蓝色门票'),'纠错回执或交接未发出')
  check(!system.includes('乙的未完事项')&&!system.includes('甲私密语境'),'换窗串台')
  check(!first.messages.some(row=>row.role==='assistant'&&String(row.content).includes(bad)),'撤回原话仍出现在历史')
  const second=await send('你以前看到过什么？',2)

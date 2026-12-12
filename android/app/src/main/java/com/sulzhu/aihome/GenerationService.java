@@ -114,7 +114,7 @@ public final class GenerationService extends Service {
         else if (appVisible) { hideBubble(); dismissCompletion(); }
     }
 
-    static void release(String owner, boolean completed, String preview) {
+    static void release(String owner, boolean completed) {
         GenerationService service = active;
         if (owner == null || owner.isEmpty()) return;
         if (service == null || service.owners.remove(owner) == null) {
@@ -124,7 +124,7 @@ public final class GenerationService extends Service {
         }
         if (service.owners.isEmpty()) {
             boolean keepBubble = GenerationProgress.showCompletion(completed, appVisible, owner, service.bubbleOwner)
-                && service.desktopBubble != null && service.desktopBubble.complete(preview);
+                && service.desktopBubble != null && service.desktopBubble.complete();
             service.releaseWakeLock();
             service.stopForeground(true);
             if (keepBubble) {
@@ -177,7 +177,7 @@ public final class GenerationService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? "" : intent.getAction();
         if (ACTION_STOP.equals(action)) {
-            release(intent == null ? "" : intent.getStringExtra("messageId"), false, "");
+            release(intent == null ? "" : intent.getStringExtra("messageId"), false);
             return START_NOT_STICKY;
         }
         String owner = intent == null ? "" : intent.getStringExtra("messageId");
@@ -197,7 +197,7 @@ public final class GenerationService extends Service {
         owners.remove(owner);
         owners.put(owner, row);
         showOwner(row);
-        if (cancelled) release(owner, false, "");
+        if (cancelled) release(owner, false);
         // The WebView owns the actual request. Recreating only this service
         // would show a stale “generating” notification without resuming it.
         return START_NOT_STICKY;
@@ -250,7 +250,7 @@ public final class GenerationService extends Service {
             startForeground(FOREGROUND_ID, builder.build());
             acquireWakeLock();
             if (desktopBubble != null) {
-                if (!appVisible && intent.getBooleanExtra("liveUpdate", false) && desktopBubble.show(intent.getStringExtra("messageId"), assistant, stage, click)) {
+                if (!appVisible && intent.getBooleanExtra("liveUpdate", false) && desktopBubble.show(intent.getStringExtra("messageId"), assistant, stage, click, assistantId, conversationId)) {
                     bubbleOwner = intent.getStringExtra("messageId");
                 } else hideBubble();
             }

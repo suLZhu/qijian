@@ -147,6 +147,19 @@ public class MainActivity extends BridgeActivity {
         webView.post(() -> webView.evaluateJavascript(js, null));
     }
 
+    void desktopMiniChat(String mode, String owner, String conversation, String input, android.webkit.ValueCallback<String> callback) {
+        WebView web = getBridge() == null ? null : getBridge().getWebView();
+        android.net.Uri page = web == null || web.getUrl() == null ? null : android.net.Uri.parse(web.getUrl());
+        if (isDestroyed() || isFinishing() || page == null || !"https".equals(page.getScheme()) || !"localhost".equals(page.getHost())) {
+            callback.onReceiveValue(null);
+            return;
+        }
+        String js = "window.__aihomeMiniChat?.(" + org.json.JSONObject.quote(mode) + ","
+            + org.json.JSONObject.quote(owner) + "," + org.json.JSONObject.quote(conversation) + ","
+            + org.json.JSONObject.quote(input) + ")";
+        web.evaluateJavascript(js, callback);
+    }
+
     @SuppressLint("AddJavascriptInterface")
     private void setupEdgeToEdge() {
         Window window = getWindow();

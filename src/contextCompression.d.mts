@@ -6,6 +6,9 @@ export function searchMessageList(messages: unknown[], query: string, limit?: nu
 export function searchHistory(conversations: Record<string, any[]>, person: string, query: string, limit?: number): { conversationId: string; title: string; role: string; at: string; content: string; score: number }[]
 export function conversationExcerpt(messages: unknown[]): string
 
+export function asksForCurrentDetail(text:unknown):boolean
 export function asksForOlderChat(text:unknown):boolean
 export function leanHistoryStart(history:unknown[]):number
 export function clipLeanHistoryContent<T>(content:T):T
+
+export function searchCurrentConversation(input:{person:string;sessionId:string;history:unknown[];query:string;limit?:number}):ReturnType<typeof searchHistory>

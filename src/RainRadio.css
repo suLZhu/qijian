@@ -1,4 +1,4 @@
-/* Rain Radio reuses the shell, page art, icon registry and existing actions.
+/* Sunny Sky Radio reuses the shell, page art, icon registry and existing actions.
    No paper seams or separate strips are introduced by this layout. */
 .qj-preview[data-radio] :is(.qj-topbar,.qj-circle-chat-top,.qj-composer,.qj-compose-box,
   .qj-settings-content,.qj-settings-tabs,.qj-row-group,.qj-row,.phone-launcher-home,.qj-circle-mini-calendar),
@@ -26,7 +26,7 @@ html[data-radio-theme] .ui-icon-bitmap{image-rendering:pixelated}
 
 .radio-wordmark{
   margin-inline-end:auto;font-size:clamp(1.25rem,4vw,1.65rem);color:var(--home-ink,var(--text-primary));
-  letter-spacing:.12em;text-shadow:0 0 14px var(--bubble-stitch-ai);
+  letter-spacing:.12em;text-shadow:2px 2px 0 #e3f1ff;
 }
 /* Two receiver IDs, painted behind the live controls. Only decorative
    layers are clipped: older WebViews have dropped clipped art/text together. */
@@ -67,12 +67,12 @@ html[data-radio-theme] .ui-icon-bitmap{image-rendering:pixelated}
 .radio-profile-band-divider{margin-inline:var(--space-half);opacity:.6}
 .radio-profile-band::before{
   content:"";position:absolute;inset:calc(-1 * var(--border-width,1px)) auto auto 0;inline-size:44px;block-size:2px;
-  background:var(--radio-id-accent);box-shadow:0 0 9px var(--radio-id-accent);pointer-events:none;
+  background:var(--radio-id-accent);box-shadow:none;pointer-events:none;
 }
 .radio-profile-channel{white-space:nowrap}
 .radio-profile-channel::before{
   content:"";display:inline-block;margin-inline-end:var(--space-1);inline-size:.45em;block-size:.45em;
-  vertical-align:.12em;background:currentColor;box-shadow:0 0 .55em currentColor;
+  vertical-align:.12em;background:currentColor;box-shadow:none;
 }
 .qj-home[data-home-layout=radio] .qj-window-pane{border:0;border-radius:0;box-shadow:none;background:transparent}
 .qj-home[data-home-layout=radio] .qj-window-scene{aspect-ratio:2.18;min-height:0;max-height:none;position:relative;border:0;overflow:hidden}
@@ -82,20 +82,20 @@ html[data-radio-theme] .ui-icon-bitmap{image-rendering:pixelated}
   filter:none;mix-blend-mode:normal;border-radius:0;
 }
 .qj-home[data-home-layout=radio] .qj-window-scene::after{
-  background:linear-gradient(0deg,#070d1beb,transparent 43%),repeating-linear-gradient(0deg,transparent 0 3px,#88b7f60b 3px 4px);
+  background:linear-gradient(0deg,#e6f3ff54,transparent 26%);
   opacity:1;
 }
 .qj-home[data-home-layout=radio] .radio-profile-name{
-  position:absolute;inset:auto var(--space-3) var(--space-2);z-index:2;pointer-events:none;
+  position:static;pointer-events:none;
   font-family:var(--theme-heading-font,monospace);font-size:clamp(18px,5vw,26px);font-weight:600;
   line-height:1.2;letter-spacing:.04em;color:var(--home-ink,var(--text-primary));
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-shadow:0 2px 8px #060915;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-shadow:none;
 }
 .qj-home[data-home-layout=radio] .qj-window-info{
   position:static;max-width:none;margin:0;padding:var(--space-1) var(--space-3) 0;
   grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:'state signal quick' 'subject subject quick';
   align-items:center;gap:var(--space-half) var(--space-1);
-  background:transparent;border:0;border-block-start:1px solid var(--radio-id-edge);box-shadow:none;
+  background:linear-gradient(105deg,#edf8ff,#f8f6ff);border:0;border-block-start:1px solid var(--radio-id-edge);box-shadow:none;
 }
 .qj-home[data-home-layout=radio] .qj-window-state{background:transparent;border:0;padding:0;color:var(--radio-id-accent)}
 .qj-home[data-home-layout=radio] .qj-window-state::before{content:none}
@@ -138,7 +138,7 @@ html[data-radio-theme] .ui-icon-bitmap{image-rendering:pixelated}
 }
 .radio-rain,.radio-ripple,.radio-meter{position:absolute;pointer-events:none;display:block}
 .radio-rain{
-  inset:-36px 0 0;opacity:.27;
+  inset:-36px 0 0;opacity:.15;
   background:repeating-linear-gradient(106deg,transparent 0 34px,rgba(137,189,231,.43) 35px,transparent 36px 73px);
   mask-image:linear-gradient(to bottom,#000 3%,transparent 80%);
   transform:translateY(-22px);animation:radio-drip 2.7s linear infinite;
@@ -186,10 +186,10 @@ html[data-radio-theme] .ui-icon-bitmap{image-rendering:pixelated}
 }
 .dream-journal[data-dream-radio] .dream-journal-paper{
   --dream-book-font:var(--font-family,system-ui,sans-serif);
-  border-radius:4px;background:linear-gradient(90deg,rgba(0,0,0,.4),transparent 17px),var(--bg-surface);
+  border:1px solid #9d93d6;border-radius:8px;background:linear-gradient(135deg,#e8e1ff,transparent 35%),linear-gradient(#ffffff,#f9f7ff);box-shadow:inset 0 0 0 4px #f1ecff,inset 0 0 0 5px #c5b9ee;
 }
 .dream-journal[data-dream-radio] .dream-journal-paper[data-dream-cover=true]{
-  background:linear-gradient(90deg,rgba(0,0,0,.5),transparent 17px),var(--dream-cover-art,var(--bg-surface)) center/cover;
+  background:var(--dream-cover-art,var(--bg-surface)) center/cover;
 }
 .dream-journal[data-dream-radio] .dream-journal-paper[data-dream-cover=true]::before{
   border:0;border-inline-start:2px solid var(--bubble-stitch-ai);inset-block:18% 65%;
@@ -197,7 +197,7 @@ html[data-radio-theme] .ui-icon-bitmap{image-rendering:pixelated}
 .dream-journal[data-dream-radio] :is(h2,time,.dream-journal-page-number){
   font-family:var(--theme-heading-font,monospace);
 }
-.radio-log-meter{width:72px;height:15px;background:repeating-linear-gradient(90deg,var(--bubble-stitch-ai) 0 4px,transparent 4px 8px);clip-path:polygon(0 55%,24% 55%,24% 20%,45% 20%,45% 0,66% 0,66% 38%,85% 38%,85% 58%,100% 58%,100% 100%,0 100%)}
+.radio-log-meter{display:block;width:56px;height:44px;margin-inline:auto;image-rendering:pixelated}
 .qj-preview[data-radio] .qj-home-topbar{padding-inline:var(--qj-pad-left) var(--qj-pad-right)}
 /* Keep the app shell art continuous through top/bottom chrome. The user’s
    own photo remains on the normal background path outside the theme mode. */
@@ -284,4 +284,90 @@ html[data-radio-theme] .qj-moments-page .qj-moments-cover-hit:not(:has(img)){bac
 }
 .qj-preview[data-radio][data-theme-paper=phone-mood] .phone-mood-timeline li{
   border-inline-start:1px dashed var(--mood-channel-b);padding-inline-start:var(--space-2);
+}
+
+/* The cover art remains a separate layer, so resizing or tapping never clips a control. */
+.qj-home[data-home-layout=radio] .qj-window-stamp {
+  --stamp-width:clamp(41px,13.5vw,66px);
+  block-size:48px;
+  grid-template-columns:1fr;
+  grid-template-rows:minmax(0,1fr) auto;
+  gap:2px;
+  padding:3px;
+  background:repeating-linear-gradient(90deg,#a9c9ec 0 2px,transparent 2px 5px) top/100% 1px no-repeat,
+    repeating-linear-gradient(90deg,#a9c9ec 0 2px,transparent 2px 5px) bottom/100% 1px no-repeat,#f5f9ff;
+  border-block-color:transparent;
+}
+.qj-home[data-home-layout=radio] .qj-window-stamp-art{grid-area:1/1;block-size:100%;inline-size:100%;background-size:contain}
+.qj-home[data-home-layout=radio] .qj-window-stamp-date{grid-area:2/1;justify-self:center;font-size:clamp(8px,2.4vw,11px)}
+.qj-home[data-home-layout=radio] .qj-window-stamp[data-unread]{border-inline-color:#a85c9d}
+.qj-home[data-home-layout=radio] .qj-window-identity {align-items:start;min-inline-size:0}
+.qj-preview[data-radio] .qj-topbar,
+.qj-preview[data-radio] .qj-circle-chat-top{
+  --sunny-circuit:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 390 12' preserveAspectRatio='none'%3E%3Cpath d='M3 8h86l6-5h38l6 5h92l5-4h95l5 4h49' fill='none' stroke='%237aa9db'/%3E%3Cpath d='M4 5v5m381-5v5' stroke='%237aa9db'/%3E%3C/svg%3E");
+  --sunny-top-motif:url("./assets/sunny-sky/weather.svg");
+  background-image:var(--sunny-circuit),var(--sunny-top-motif);
+  background-size:100% 10px,35px 16px;
+  background-position:bottom center,57% calc(100% - 8px);
+  background-repeat:no-repeat;
+}
+.qj-preview[data-radio] .qj-compose-box{
+  box-shadow:inset 0 0 0 1px #9dbce8;
+  border-radius:5px;
+}
+.dream-journal[data-dream-radio] .dream-journal-paper[data-dream-cover=false] time{
+  align-self:flex-start;
+  color:#333c72;
+  border-bottom:3px solid #ead38d;
+}
+.qj-preview[data-radio] :is(.qj-message .qj-avatar,.qj-circle-message .qj-avatar) {
+  border-radius:0;
+  clip-path:polygon(6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px),0 6px);
+  box-shadow:inset 0 0 0 1px #acc8ed;
+}
+.qj-preview[data-radio] .qj-message.mine .qj-avatar {box-shadow:inset 0 0 0 1px #c7a9e6}
+
+.dream-journal[data-dream-radio] .dream-journal-paper header {
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+}
+.dream-journal[data-dream-radio] .dream-journal-paper header .radio-log-meter {
+  width:41px;height:31px;margin:0;flex:none;
+}
+
+/* Rain-or-shine station stickers: decorative ink only, with no hit area. */
+.qj-preview[data-radio] :is(.qj-chat-topbar,.qj-circle-chat-top){
+  --sunny-top-motif:url("./assets/sunny-sky/heart-signal.svg");
+  background-size:100% 10px,25px 13px;
+  background-position:bottom center,64% calc(100% - 6px);
+}
+.qj-preview[data-radio] .qj-settings-banner{
+  --sunny-top-motif:url("./assets/sunny-sky/bloom.svg");
+  background-size:100% 10px,20px 20px;
+  background-position:bottom center,72% calc(100% - 7px);
+}
+.qj-home[data-home-layout=radio] .qj-window-scene::before {
+  content:"";display:block;position:absolute;z-index:1;pointer-events:none;
+  inset-block-start:10px;inset-inline-end:10px;
+  inline-size:28px;block-size:24px;
+  background:url("./assets/sunny-sky/bloom.svg") center/contain no-repeat;
+  opacity:.96;
+}
+.qj-home[data-home-layout=radio] [data-radio-channel=street] .qj-window-scene::before {
+  background-image:url("./assets/sunny-sky/bus.svg");
+}
+.qj-preview[data-radio] .qj-bottom {
+  background-image:url("./assets/sunny-sky/weather.svg");
+  background-position:calc(100% - 8px) top;
+  background-size:29px auto;background-repeat:no-repeat;
+}
+.dream-journal[data-dream-radio] .dream-journal-paper:not([data-dream-cover=true]) footer::before {
+  content:"";flex:none;width:28px;height:18px;
+  background:url("./assets/sunny-sky/cassette.svg") center/contain no-repeat;
+}
+@media(max-width:340px){
+  .qj-preview[data-radio] :is(.qj-chat-topbar,.qj-circle-chat-top){
+    background-size:100% 10px,19px 9px;
+    background-position:bottom center,61% calc(100% - 4px);
+  }
+  .qj-home[data-home-layout=radio] .qj-window-scene::before {inline-size:22px;block-size:19px}
 }

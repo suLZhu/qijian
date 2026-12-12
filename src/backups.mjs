@@ -85,6 +85,7 @@ export function parseBackup(text) {
   try { payload = JSON.parse(String(text || '')) } catch { throw new Error('备份文件不是有效的 JSON') }
   if (!payload || typeof payload !== 'object' || payload.app !== BACKUP_APP) throw new Error('不是栖间的备份文件')
   if (!backupKind(payload.kind)) throw new Error('备份类型无法识别')
+  if (payload.version !== BACKUP_VERSION) throw new Error('不支持此版本的备份文件')
   if (!payload.data || typeof payload.data !== 'object') throw new Error('备份内容为空')
   return payload
 }

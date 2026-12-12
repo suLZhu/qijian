@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+<body><div id="app"></div><pre id="result" style="position:fixed;left:-100vw">RUNNING</pre><script type="module">
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
@@ -11,7 +11,7 @@ const test=(ok,hint)=>{if(!ok)throw Error(hint)}
 const until=async(sel)=>{for(let i=0;i<100;i++){const e=q(sel);if(e)return e;await new Promise(r=>setTimeout(r,24))}throw Error(sel)}
 const tap=async sel=>(await until(sel)).click()
 const messages=[{id:'u',role:'user',content:'这边还在下雨。',at:'2026-12-09T03:00:00Z'},{id:'a',role:'assistant',content:'雨停以前，我还在电台。',at:'2026-12-09T03:01:00Z',usage:{promptTokens:124,completionTokens:23}}]
-const localConversations={a:[{id:'c',title:'雨夜聊天',messages},{id:'c2',title:'窗口 2',messages:messages.slice(0,1)},{id:'c3',title:'窗口 3',messages:[]}]}
+const localConversations={a:[{id:'c',title:'晴空聊天',messages},{id:'c2',title:'窗口 2',messages:messages.slice(0,1)},{id:'c3',title:'窗口 3',messages:[]}]}
 const all=s=>[...document.querySelectorAll(s)]
 try{
  const pack=await packFromZip(await (await fetch('/src/assets/rain-radio.zip')).arrayBuffer())
@@ -25,18 +25,23 @@ try{
  root.render(React.createElement(AppLayout,{assistants:[{id:'a',name:'晏未晞'},{id:'b',name:'言朔'}],person:'a',conversations:localConversations,activeIds:{a:'c'},messages,homeLayout:'radio',homeWindowArt:themeWindowArt(pack),stitchLayout:'signal',bubbleStyle:'pixel',chatBackground:'theme'}))
  await until('.radio-profile-band')
  if(location.search.includes('narrow'))q('.qj-home').setAttribute('data-stable-paint','true')
+ const snap=async(stage)=>{if(window.qjTestCapture)await window.qjTestCapture(stage)}
+ test(pack.name==='晴空电台'&&getComputedStyle(document.documentElement).getPropertyValue('--bg-page').trim()==='#F5FAFF','主题未换成亮色')
  const cards=all('.qj-home [data-radio-channel]')
  test(cards.length===2,'没有保留两张助手身份卡')
+ const decals=cards.map(c=>getComputedStyle(c.querySelector('.qj-window-scene'),'::before'))
+ test(decals.every(x=>x.pointerEvents==='none'&&x.backgroundImage.includes('url(')) && decals[0].backgroundImage!==decals[1].backgroundImage,'两张身份卡应有各自的小像素贴纸，且不能拦截点击')
  for(const [card,channel,name] of [[cards[0],'studio','晏未晞'],[cards[1],'street','言朔']]){
   test(card.dataset.radioChannel===channel&&card.querySelector('.radio-profile-name').textContent===name,'主题原画与姓名映射串位')
   const frame=card.querySelector('.qj-window-card')
   test(getComputedStyle(frame,'::before').clipPath.includes('polygon')&&getComputedStyle(frame).clipPath==='none','切角错误地裁切了互动内容')
   const art=card.querySelector('.qj-window-art')
   await art.decode()
-  test(art.naturalWidth>0&&art.getBoundingClientRect().width>0,'雨夜原画没有显示')
+  test(art.naturalWidth>0&&art.getBoundingClientRect().width>0,'晴空原画没有显示')
   test(card.querySelector('.qj-window-tab')?.getBoundingClientRect().width>=42,'归档入口丢失')
  }
  const stamps=all('[data-radio-channel=studio] .qj-window-stamp')
+ test(new Set(stamps.map(x=>x.dataset.stampMotif)).size===3,'三枚默认邮票不应复用同一图案')
  test(stamps.length===3&&stamps.filter(x=>x.querySelector('time')).length===2,'三枚会话邮票或缺日期行为改变')
  test(stamps[2].getBoundingClientRect().right<=cards[0].getBoundingClientRect().right,'窄屏第三枚邮票超出范围')
  const artRect=cards[0].querySelector('.qj-window-art').getBoundingClientRect()
@@ -44,6 +49,7 @@ try{
  const menu=cards[0].querySelector('.qj-window-more')
  const r=menu.getBoundingClientRect()
  test(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.closest('.qj-window-more'),'身份框挡住了窗口操作')
+ await snap('首页')
  await tap('.qj-home-chat-entry')
  function frame(el){
   const st=getComputedStyle(el), after=getComputedStyle(el,'::after')
@@ -51,6 +57,7 @@ try{
   test(after.content==='""'&&after.backgroundImage.includes('linear-gradient'),'缺少信号切角')
   return after.backgroundImage
  }
+ test(getComputedStyle(q('.qj-chat-topbar')).backgroundImage.split('url(').length===3,'私聊页眉缺少像素心电贴纸')
  const user=frame(await until('.qj-message.mine .qj-message-content>p'))
  const aiBubble=await until('.qj-ai-bubble')
  const ai=frame(aiBubble)
@@ -65,6 +72,7 @@ try{
  test(!getComputedStyle(aiBubble.querySelector('.rich-text')).fontFamily.includes('qijian-font-'),'长对话正文不应被换成像素字体')
  test(user!==ai,'助手与用户的信号边框未区分')
  test(!!q('.qj-token'),'用量入口改变')
+ await snap('私聊')
  const chatArt=getComputedStyle(q('.qj-preview')).backgroundImage
  await tap('.qj-shade-trigger')
  for(const label of ['群聊','朋友圈']){
@@ -78,12 +86,18 @@ try{
  const emoji=q('.qj-circle-message p[data-circle-bare]')
  test(emoji&&getComputedStyle(emoji,'::after').content==='none','普通表情多了一个信号框')
  test(getComputedStyle(q('.qj-preview')).backgroundImage!==chatArt,'群聊未切到独立雨景')
- root.render(React.createElement(DreamJournal,{radio:true,notes:[{id:'n',createdAt:'2026-12-05T07:00:00Z',summary:'旧日记正文原样保留。'}]}))
+ root.render(React.createElement('section',{className:'qj-preview', 'data-radio':true, style:{height:'100dvh',display:'flex',flexDirection:'column'}},
+   React.createElement('header',{className:'qj-topbar'},React.createElement('div',{className:'qj-top-title'},React.createElement('strong',null,'夜梦回响'))),
+   React.createElement('main',{className:'qj-main','data-dream-reader':true,style:{flex:1,display:'flex',padding:'10px 12px 14px'}},
+   React.createElement(DreamJournal,{radio:true,notes:[{id:'n',createdAt:'2026-12-05T07:00:00Z',summary:'旧日记正文原样保留。'}]}))))
  await tap('.dream-journal-open')
  const time=await until('.dream-journal time')
  test(time.textContent.includes('2026年12月5日，星期六'),'日记日期/星期未保留')
  test(q('.dream-journal-content').textContent==='旧日记正文原样保留。','日记正文被主题改写')
  test(q('.dream-journal-page-number').textContent==='01','日记页码丢失')
+ test(q('.dream-journal-paper').getBoundingClientRect().height>=innerHeight*.7&&q('.dream-journal-paper header .radio-log-meter'),'梦页没有撑满或缺少月亮像素图标')
+ await snap('夜梦回想')
+ test(getComputedStyle(q('.dream-journal footer'),'::before').backgroundImage.includes('url('),'梦页底部缺少像素磁带')
  q('#result').textContent='PASS'
  root.unmount()
  applyPackVars(null)

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  createPulseRuntime,readPulse,configurePulse,relievePulse,scorePulse,parsePulseDecision,pulseRemaining,
-  PULSE_STORAGE_PREFIX,PULSE_CAPS,PULSE_THRESHOLD,
+  createPulseRuntime,readPulse,configurePulse,relievePulse,scorePulse,parsePulseDecision,pulseActivityCounts,
+  PULSE_STORAGE_PREFIX,
 } from '../src/autonomyPulse.mjs'
 
 const MIN=60_000,HOUR=60*MIN
@@ -36,13 +36,14 @@ test('disabled assistants are isolated; opt-in schedules a random daytime heartb
   await r.tick('B',env)
   assert.equal(readPulse('B',storage).nextAt,noon+110*MIN)
   assert.equal(readPulse('A',storage).nextAt,noon+35*MIN)
-  assert.equal(PULSE_THRESHOLD,80)
   r.stop()
 })
 
 test('quiet range crosses midnight in configured time zone and never calls model',async()=>{
   const storage=store(), morning=Date.parse('2026-12-05T18:00:00Z') // 02:00 Shanghai
   ready(storage,morning)
+  configurePulse('A',{quietStart:'23:00',quietEnd:'08:00'},storage)
+  seed(storage,'A',{nextAt:morning,scoredAt:morning})
   surge(storage,{missing:100,sharing:100})
   const r=createPulseRuntime({storage,now:()=>morning,random:()=>0.5,decide:()=>assert.fail('quiet LLM'),apply:()=>assert.fail('effect')})
   assert.equal(await r.tick('A',{timeZone:'Asia/Shanghai'}),false)
@@ -74,42 +75,46 @@ test('scoring grows from local inputs, deduplicates activations and clamps late 
   assert(long.drives.sharing<10)
 })
 
-test('sub-threshold tick saves scores and trace without token calls; threshold is inclusive',async()=>{
+test('a zero-drive wake can send, even with old cooldown and after an earlier message today',async()=>{
   const storage=store();let now=noon,called=0,applied=0
-  ready(storage);surge(storage,{sharing:79})
+  ready(storage);configurePulse('A',{allowMessages:true},storage)
+  seed(storage,'A',{cooldownUntil:noon+3*HOUR,day:'2026-12-05',counts:{status:4,moment:2,game:1,message:1,call:0}})
   const r=createPulseRuntime({storage,now:()=>now,random:()=>0,decide:ctx=>{
-    ++called;assert.equal(ctx.dominant,'sharing')
+    ++called
+    assert(ctx.drives[ctx.dominant]<80)
+    assert.deepEqual(ctx.eligible,['status','moment','game','message'])
     now+=5_000
-    assert.deepEqual(ctx.eligible,['status','moment','game'])
-    return {actions:[{type:'status',label:'片刻',thought:'刚好想起那束光'}]}
-  },apply:()=>{++applied}})
-  assert.equal(await r.tick('A',env),false)
-  assert.equal(called,0)
-  assert.equal(readPulse('A',storage).trace[0].kind,'scored')
-  now+=35*MIN
-  seed(storage,'A',{scoredAt:now});surge(storage,{sharing:80})
+    return {actions:[{type:'message',text:'突然想起上次那个梗'}]}
+  },apply:()=>{++applied;return true}})
   assert.equal(await r.tick('A',env),true)
   assert.equal(called,1);assert.equal(applied,1)
   const p=readPulse('A',storage)
-  assert.equal(p.drives.sharing,15)
   assert.equal(p.trace[0].kind,'action')
-  assert.equal(p.counts.status,1)
+  assert.equal(p.counts.message,2)
   assert.equal(p.nextAt,now+35*MIN)
-  assert(!JSON.stringify(p.trace).includes('刚好想起'))
+  assert(!JSON.stringify(p.trace).includes('上次那个梗'))
   r.stop()
 })
 
-test('completed chat applies one bounded pressure drop and cooldown, independently of repeated callback',async()=>{
+test('completed chat lowers drives and cancels the old decision without starting a cooldown',async()=>{
   const storage=store(),t=noon+MIN;ready(storage,t)
   surge(storage,{missing:98,sharing:86,curiosity:81})
   const p=relievePulse('A',{id:'msg1',now:noon},storage)
   assert.deepEqual(p.drives,{missing:48,sharing:41,curiosity:81,moodSwing:0})
-  assert.equal(p.cooldownUntil,noon+45*MIN)
+  assert.equal(p.cooldownUntil,0)
   assert.deepEqual(relievePulse('A',{id:'msg1',now:t},storage),p)
-  const r=createPulseRuntime({storage,now:()=>t,random:()=>0,decide:()=>assert.fail('cooldown should block all model calls'),apply:()=>assert.fail('effect')})
+  const r=createPulseRuntime({storage,now:()=>t,random:()=>0,decide:()=>({actions:[]}),apply:()=>assert.fail('effect')})
   assert.equal(await r.tick('A',env),false)
-  assert.equal(readPulse('A',storage).trace[0].kind,'scored')
+  assert.equal(readPulse('A',storage).trace[0].kind,'silent')
   r.stop()
+})
+
+test('legacy built-in quiet window is not a user preference; an explicitly saved window still applies',()=>{
+  const storage=store()
+  seed(storage,'A',{quietStart:'23:00',quietEnd:'08:00'})
+  assert.equal(readPulse('A',storage).quietEnd,'00:00')
+  configurePulse('A',{quietStart:'23:00',quietEnd:'08:00'},storage)
+  assert.equal(readPulse('A',storage).quietEnd,'08:00')
 })
 
 test('decision parser permits only eligible structured actions and strips injected fields and controls',()=>{
@@ -120,23 +125,22 @@ test('decision parser permits only eligible structured actions and strips inject
   assert.deepEqual(parsePulseDecision('x'.repeat(5000)),[])
 })
 
-test('daily caps are per type and reset by assistant local date, with separate message permission',async()=>{
-  const storage=store();ready(storage);surge(storage,{missing:PULSE_THRESHOLD})
-  seed(storage,'A',{day:'2026-12-05',counts:{status:4,moment:2,game:1,message:0}})
+test('message permission is still enforced; activity counts have no ordinary daily cap',async()=>{
+  const storage=store();ready(storage)
+  seed(storage,'A',{day:'2026-12-05',counts:{status:4,moment:2,game:1,message:3,call:0}})
   let current=noon,decisions=0
   const r=createPulseRuntime({storage,now:()=>current,random:()=>0,decide:({eligible})=>{
-    ++decisions;assert.deepEqual(eligible,['message'])
-    return {actions:[{type:'message',text:'在忙吗？想跟你说件小事。'}]}
+    ++decisions
+    assert.equal(eligible.includes('message'),decisions>1)
+    return {actions:[{type:'message',text:'想跟你说件小事。'}]}
   },apply:()=>true})
   assert.equal(await r.tick('A',env),false)
-  assert.equal(decisions,0)
   configurePulse('A',{allowMessages:true},storage)
   current+=35*MIN
   assert.equal(await r.tick('A',env),true)
-  assert.equal(decisions,1)
-  assert.equal(readPulse('A',storage).counts.message,1)
-  assert.equal(pulseRemaining(readPulse('A',storage),'UTC',current).message,0)
-  assert.deepEqual(pulseRemaining(readPulse('A',storage),'UTC',current+24*HOUR),PULSE_CAPS)
+  assert.equal(decisions,2)
+  assert.equal(pulseActivityCounts(readPulse('A',storage),'UTC',current).message,4)
+  assert.deepEqual(pulseActivityCounts(readPulse('A',storage),'UTC',current+24*HOUR),{status:0,moment:0,game:0,message:0,call:0})
   r.stop()
 })
 

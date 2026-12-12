@@ -130,7 +130,7 @@ try{
  test(q('.workflow-assistant-strip'),'普通设置工作流被入口改动')
  // Flower Notes must keep the same control after leaving the home/chat routes.
  await enter('设置','[aria-label="设置目录"]')
- await click('[data-settings-entry="聊天与消息"]')
+ await click('[data-settings-entry="外观与主题"]')
  await until(()=>q('[data-settings-surface=detail]'))
  await checkPinned('花笺设置二级页')
  await enter('朋友圈','.qj-moments-page')
@@ -175,7 +175,7 @@ try{
  await until(()=>q('.qj-preview-chat'))
  await checkPinned()
  await enter('设置','[aria-label="设置目录"]')
- await click('[data-settings-entry="聊天与消息"]')
+ await click('[data-settings-entry="外观与主题"]')
  await until(()=>q('[data-settings-surface=detail]'))
  await checkPinned()
  const moment='.qj-moments-page'

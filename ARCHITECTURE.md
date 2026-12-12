@@ -17,8 +17,9 @@
 
 本地模式下额外接了两块：
 
-- `memoryLocalOrganize.mjs`：按「轮数 / 字数 / 天数」判断是否整理，用当前模型把新对话提炼成记忆；`tidyMemoryLibrary()` 负责合并去重、改写已有记忆（源条目归档）。
-- `memoryModels.mjs`：整理模型 / 向量模型两个独立槽位；`embedText()` 调 `/v1/embeddings`，`cosine()` 供聊天召回排序，失败退关键词。
+- `memoryLocalOrganize.mjs`：本地规则整理，不调用模型。按「轮数 / 字数 / 天数」判断是否整理，只认「请记住」与明确偏好句式等可核对原句；另有静默维护（去重合并、空闲归档）。AI 提炼整理已下线，不接回。
+- 本机夜记（`localDream.mjs`）：模板生成文学夜记，不联网、不做事实整固；画像/关联为存量数据，只读展示与召回。
+- `memoryModels.mjs`：向量模型槽位在用；`embedText()` 调 `/v1/embeddings`，`cosine()` 供聊天召回排序，失败退关键词。
 
 ## 原则
 - 这是独立的新项目，不修改 Kelivo，也不复用 Kelivo 的用户数据。
@@ -44,8 +45,9 @@ ProactiveHeat   Jiwen 积温：elapsed×rate×mode 累积，满温 → wake → 
                 → 答案经 deliver 回调投递收件箱；沉默/失败绝不假造消息
 MemoryStore     记忆治理：candidate/active/archived/rejected 状态机 + 墓碑去重
                 + Recall Ledger + FTS5(trigram) 只索引 active
-MemoryAutoOrganize  记忆自动整理：每 5 分钟 tick，按 last_run_at + 新增轮数/字数/天数
-                （任一满足）决定是否经统一 Runner 提炼新材料；结果只进候选区
+MemoryAutoOrganize  服务器记忆整理：后台 tick 只做数据库维护，不启动模型任务；
+                模型提炼仅用户在记忆面板手动触发（确认费用后经 Runner 提炼，
+                结果只进候选区）。本地模式无此链路，只有规则整理。
 OpenAICompatibleProvider  非流式 chat 适配器；上游失败统一包装为 502
 fakeMcp.mjs     进程内 Fake MCP（echo/delayed_success/always_fail/write_once/
                 requires_approval/large_result），仅供测试注入
@@ -67,7 +69,7 @@ fakeMcp.mjs     进程内 Fake MCP（echo/delayed_success/always_fail/write_once
 | 房间/聊天 | 独立房间、多会话、流式请求、真实工具调用状态卡 | — |
 | 人物设置 | 角色名称、描述、定义、开场白 | 角色卡导入导出 |
 | 世界书 | 人物隔离、关键词/常驻条目召回 | 优先级、预算、导入导出 |
-| 长期记忆 | 分类条目 + 治理状态机（候选/生效/归档/拒绝）、Recall Ledger、跳回来源会话、**本地自动整理 + AI 整理记忆库 + 可选向量召回** | 外接 MemoryProvider |
+| 长期记忆 | 分类条目 + 治理状态机（候选/生效/归档/拒绝）、Recall Ledger、跳回来源会话、**本地规则整理 + 静默维护 + 本机夜记 + 可选向量召回**（服务器模式另有手动云模型整理） | 外接 MemoryProvider |
 | 定时任务 | 持久化队列、到期扫描、原子认领、经 Runner 执行、绑定会话 | 重试策略细化 |
 | MCP | 远程 Streamable HTTP、加密 Token、按人物隔离、审批策略、真实执行落账 | 超时分级、更多传输方式 |
 | 主动生活 | Jiwen 积温、免打扰、收件箱投递、调试轨迹 | PWA/ntfy 推送、日记写入 |
@@ -84,7 +86,7 @@ fakeMcp.mjs     进程内 Fake MCP（echo/delayed_success/always_fail/write_once
 - `GET /api/tool-logs`、`POST /api/tool-logs`、`PUT /api/tool-logs/:id`
 - `GET /api/proactive`（含 heat）、`POST /api/proactive`（configure/wake/cool/dismiss）
 - 记忆治理：`GET/POST /api/memory/records`、`GET /api/memory/records/:id`、`POST /api/memory/records/:id/transition`
-- 记忆自动整理：`GET/PUT /api/memory/auto-config`（策略 + 待整理状态）、`POST /api/memory/auto-config/run`（立即整理，忽略阈值）
+- 记忆整理（服务器模式）：`GET/PUT /api/memory/auto-config`（策略 + 待整理状态）、`POST /api/memory/auto-config/run`（手动立即整理，忽略阈值，调用云模型；后台不自动跑）
 - 本机工作区：`GET/PUT /api/workspace`（根目录 + 启用/写入/命令开关）、`POST /api/workspace/run`（list/read/search/write/replace/delete/git/git_commit/exec，路径强制限制在根目录内）
 - 定时任务 `POST /api/tasks`、`POST /api/workflows/manage` 支持 `conversationId`
 
