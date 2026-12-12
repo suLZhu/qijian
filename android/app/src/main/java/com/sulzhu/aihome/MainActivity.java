@@ -211,6 +211,8 @@ public class MainActivity extends BridgeActivity {
         if (getBridge() == null) return;
         WebView webView = getBridge().getWebView();
         if (webView == null) return;
+        // Match the system and HTML startup frames before WebView paints HTML.
+        webView.setBackgroundColor(getColor(R.color.qijian_launch_background));
         // 前端可随时按主题切换系统栏图标明暗（夜间主题要亮色图标）。
         webView.addJavascriptInterface(new BarBridge(), "AiHomeBars");
         // 账号授权桥只对主 WebView 注入。授权页由系统浏览器承载。

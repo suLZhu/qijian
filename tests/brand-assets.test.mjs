@@ -68,19 +68,23 @@ test('adaptive icon 用米白纯色背景 + safe zone foreground，无默认机�
   assert.ok(!has('android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml'), 'Capacitor 默认机器人矢量残留')
 })
 
-test('启动页：米白 + 完整主 Logo 固定 260dp，不拉伸、无 spinner / 文案 / 版本号', () => {
-  const splash = read('android/app/src/main/res/drawable/splash_brand.xml')
-  assert.match(splash, /<layer-list /)
-  assert.match(splash, /android:width="260dp" android:height="260dp"/)
-  assert.match(splash, /@drawable\/qijian_logo_primary/)
-  // 只检查真正的 XML 元素：注释里的「无 spinner」说明与 <?xml version> 声明不算 UI 文案。
-  const elements = splash.replace(/<!--[\s\S]*?-->/g, '').replace(/<\?xml[^>]*\?>/g, '')
-  assert.doesNotMatch(elements, /loading|spinner|正在加载|Powered|version|textView|ProgressBar/i)
-  assert.ok(has('android/app/src/main/res/drawable/qijian_logo_primary.png'))
-  for (const style of ['values/styles.xml', 'values-v31/styles.xml']) {
-    assert.match(read('android/app/src/main/res/' + style), /@drawable\/splash_brand/)
+test('系统、WebView 与网页启动占位同底色，不先显示旧 Logo', () => {
+  for (const file of ['values/styles.xml', 'values-v31/styles.xml']) {
+    const launch = read('android/app/src/main/res/' + file).match(/<style name="AppTheme.NoActionBarLaunch"[\s\S]+?<\/style>/)?.[0]
+    assert.ok(launch, file)
+    assert.match(launch, /<item name="android:windowBackground">@color\/qijian_launch_background<\/item>/)
+    assert.doesNotMatch(launch, /@drawable\/splash_brand/)
   }
-  assert.match(read('android/app/src/main/res/values-v31/styles.xml'), /windowSplashScreenAnimatedIcon/)
+  const v31=read('android/app/src/main/res/values-v31/styles.xml')
+  assert.match(v31, /<item name="android:windowSplashScreenAnimatedIcon">@drawable\/splash_icon_empty<\/item>/)
+  const empty=read('android/app/src/main/res/drawable/splash_icon_empty.xml')
+  assert.match(empty, /android:color="@android:color\/transparent"/)
+  const nativeColor=read('android/app/src/main/res/values/ic_launcher_background.xml').match(/<color name="qijian_launch_background">(#[\dA-F]{6})<\/color>/i)?.[1]
+  assert.ok(nativeColor)
+  const background=source=>source.match(/background:(#[\dA-F]{6})/i)?.[1]?.toLowerCase()
+  assert.equal(background(read('index.html').match(/<style>#root:empty[^<]+/)?.[0]||''),nativeColor.toLowerCase())
+  assert.equal(background(read('src/LaunchSplash.css')),nativeColor.toLowerCase())
+  assert.match(read('android/app/src/main/java/com/sulzhu/aihome/MainActivity.java'),/webView\.setBackgroundColor\(getColor\(R\.color\.qijian_launch_background\)\)/)
   const port = { mdpi: [320, 480], hdpi: [480, 720], xhdpi: [640, 960], xxhdpi: [960, 1440], xxxhdpi: [1280, 1920] }
   for (const [dpi, size] of Object.entries(port)) {
     assert.deepEqual(pngSize('android/app/src/main/res/drawable-port-' + dpi + '/splash.png'), size)

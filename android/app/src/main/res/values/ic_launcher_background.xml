@@ -2,4 +2,6 @@
 <resources>
     <color name="ic_launcher_background">#FDF8F2</color>
     <color name="qijian_brand_background">#FDF8F2</color>
+    <!-- Match index.html and the Web launch frame, not the launcher icon. -->
+    <color name="qijian_launch_background">#EEE0CD</color>
 </resources>

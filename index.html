@@ -8,6 +8,8 @@
     <meta name="apple-mobile-web-app-title" content="栖间" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>栖间</title>
+    <!-- Paint the same warm launch background before the first WebView frame. -->
+    <style>#root:empty{position:fixed;inset:0;background:#eee0cd}</style>
     <script>
       // Boot failure diagnostics must run before any module import or React.
       // Never erase data automatically; a blank WebView is otherwise impossible to diagnose.

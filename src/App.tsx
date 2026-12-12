@@ -3599,10 +3599,10 @@ export default function App() {
 
 
   const onLayoutViewChange=useCallback((view:string)=>{setChatOpen(view==='chat');setPage(view==='home'?'home':view==='settings'||view==='theme'?'settings':'phone')},[])
-  // 启动探测期（checking）用中性加载页：不再渲染 LoginScreen，避免真机上
-  // 网络慢时闪现/停留「云端登录」页（用户反馈「一直会有登录云端」的一半来源）。
+  // Match the launch artwork's backdrop while resolving the session. A
+  // separate loading card flashes before the intro, especially with cloud data.
   const mcpSettings=useMcpSettings(authStatus+':'+getApiBase(),assistants.map(a=>a.id))
-  if (authStatus === 'checking') return <main className="login-shell"><div className="login-card boot-card"><div className="login-mark">居</div><p className="login-eyebrow">A SMALL PRIVATE SPACE</p><h1>正在进入小家</h1><div className="boot-spinner" aria-hidden="true"/><p className="login-copy">正在准备房间……</p></div></main>
+  if (authStatus === 'checking') return <main className="qj-launch-wait" aria-busy="true" aria-label="正在打开栖间"/>
   if (authStatus !== 'signedIn') return <LoginScreen status={authStatus} password={loginPassword} setPassword={setLoginPassword} error={authError} onSubmit={login} onUseLocal={() => { try { localStorage.setItem(API_BASE_STORAGE_KEY, LOCAL_CHOICE) } catch { /* 忽略 */ } setApiBase(''); void recheckAfterApiChange() }}/>
 
   // Every in-flight turn writes to the canonical conversation as well as the active view.

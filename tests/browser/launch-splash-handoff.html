@@ -1,0 +1,41 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {setApiBase} from '/src/apiBase.mjs'
+import '/src/index.css'
+const q=s=>document.querySelector(s)
+const wait=(ms=20)=>new Promise(resolve=>setTimeout(resolve,ms))
+const until=async(fn,label)=>{for(let i=0;i<200;i++){const result=fn();if(result)return result;await wait()}throw Error(label)}
+const assert=(ok,label)=>{if(!ok)throw Error(label)}
+let release
+const gate=new Promise(resolve=>{release=resolve})
+const origin='https://splash.fixture.invalid'
+const original=window.fetch
+const json=value=>new Response(JSON.stringify(value),{headers:{'Content-Type':'application/json'}})
+setApiBase(origin)
+window.fetch=async(input,...options)=>{
+ const url=new URL(input instanceof Request?input.url:input,location.href)
+ if(url.origin!==origin)return original(input,...options)
+ if(url.pathname==='/api/session'){await gate;return json({authenticated:true})}
+ return json(url.pathname==='/api/state'?{state:{version:2}}:{})
+}
+try {
+ const root=createRoot(q('#app'))
+ root.render(React.createElement(React.StrictMode,null,React.createElement(App)))
+ const hold=await until(()=>q('.qj-launch-wait'),'等待登录时没有使用暖底')
+ assert(hold.getAttribute('aria-busy')==='true','等待状态未保留无障碍标签')
+ const start=getComputedStyle(hold).backgroundColor
+ await wait(160)
+ assert(!q('.login-shell,.boot-card,.boot-spinner,.qj-home,.qj-launch-splash'),'探测尚未完成时出现异样的启动页')
+ release()
+ const intro=await until(()=>q('.qj-launch-splash'),'主页没有播放玉兰动画')
+ assert(!q('.qj-launch-wait,.login-shell')&&q('.qj-home'),'启动完成后等待层没有退场')
+ assert(getComputedStyle(intro).backgroundColor===start,'等待帧和动画之间换了底色')
+ await until(()=>intro.classList.contains('is-ready'),'玉兰 SVG 没有载入')
+ q('#result').textContent='PASS'
+ root.unmount()
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{release();setApiBase('');window.fetch=original}
+</script></body></html>

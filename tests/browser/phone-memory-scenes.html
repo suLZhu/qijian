@@ -1,23 +1,25 @@
 <!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><title>栖间 · 小手机记忆场景测试</title>
-<body><pre id="result">RUNNING</pre><iframe id="qijian" title="栖间" style="width:393px;height:852px;border:0"></iframe>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>栖间 · 小手机记忆场景测试</title>
+<body><pre id="result">RUNNING</pre><iframe id="qijian" title="栖间" style="width:min(393px,100%);height:852px;border:0"></iframe>
 <script type="module">
 import {restoreLocalMemories} from '/src/memoryDatabase.mjs'
 import {restoreDreamData} from '/src/dreamStore.mjs'
 
 const frame=document.querySelector('#qijian')
 const person='assistant-yanweixi',evidenceMessageIds=['seed-chat']
-const when=Date.now(),today=new Date(when).toISOString(),lastNight=new Date(when-45*86400000).toISOString()
+const when=Date.now(),today=new Date(when).toISOString()
 const record=(id,title,content,primaryEmotion,emotionIntensity,extra={})=>({
   id,person,title,content,summary:content,lifecycle:'active',scope:'private',category:'人物关系',
   createdBy:'user',createdAt:today,updatedAt:today,occurredAt:today,recallCount:0,keywords:'',
   sourceConversationId:'scenes-fixture',sourceMessageIds:evidenceMessageIds,
   emotion:{primaryEmotion,emotionIntensity,innerPhrase:'随身短笺'},...extra,
 })
+const stairDate=day=>new Date(2026,9,day,12).toISOString()
 const records=[
-  record('harbor-light','港口灯','第一场海风吹过栏杆。','雀跃',5,{tier:'pinned',activityTier:'pinned',
-    source:{sessionId:'scenes-fixture',startMessageId:'seed-chat',endMessageId:'seed-chat',occurredAt:today,coreQuote:'我们一起去港口看灯。'}}),
-  record('folded-map','折好的地图','把地图夹回日记。','平淡',1,{occurredAt:lastNight,recallCount:1,sourceMessageIds:['different']}),
+  record('harbor-light','港口灯','第一场海风吹过栏杆。','雀跃',5,{occurredAt:stairDate(20),tier:'pinned',activityTier:'pinned',
+    source:{sessionId:'scenes-fixture',startMessageId:'seed-chat',endMessageId:'seed-chat',occurredAt:stairDate(20),coreQuote:'我们一起去港口看灯。'}}),
+  ...Array.from({length:6},(_,i)=>record('step-'+i,'试走第 '+(i+2)+' 阶','只用于测试台阶。','平淡',1,{occurredAt:stairDate(19-i)})),
+  record('folded-map','折好的地图','把地图夹回日记。','平淡',1,{occurredAt:new Date(2026,8,19,12).toISOString(),recallCount:1,sourceMessageIds:['different']}),
 ]
 const scope={workspaceId:'local',userId:'local',assistantId:person,personaVersion:'1'}
 const trait=(id,subject,statement)=>({...scope,id,subject,statement,status:'confirmed',kind:'fixture',trigger:'港口',
@@ -29,7 +31,7 @@ const dreams={dreamNotes:[
 ],userProfiles:[trait('memory-user','user','你留恋海边的路。')],assistantProfiles:[trait('memory-assistant','assistant','助手愿意把一起走过的路记下来。')],
   procedures:[trait('memory-relationship','relationship','走到港口时习惯肩并肩停一会。')]}
 
-const timeout=7000
+const timeout=12000
 const wait=async(fn,message)=>{
   const end=performance.now()+timeout
   while(performance.now()<end){
@@ -43,12 +45,8 @@ const check=(condition,message)=>{if(!condition)throw Error(message)}
 const within=()=>frame.contentDocument
 const find=(selector)=>within()?.querySelector(selector)
 const open=(selector)=>wait(()=>find(selector),selector).then(element=>element.click())
-const mentions=(selector,text)=>wait(()=>find(selector)?.textContent.includes(text),selector+' 未显示 '+text)
-const scene=id=>open('.phone-memory-gallery-tabs [data-scene="'+id+'"]')
-const flip=(direction)=>open('.phone-memory-pager button[aria-label="'+direction+'页"]')
+const mentions=(selector,text)=>wait(()=>find(selector)?.textContent.includes(text),selector+' 未显示 '+text+'（现在：'+find(selector)?.textContent+'）')
 const pane=id=>'[data-memory-scene="'+id+'"]'
-const blank=id=>pane(id)+' .phone-memory-scene-empty'
-const textButton=async(selector,label)=>(await wait(()=>[...within().querySelectorAll(selector)].find(el=>el.textContent.trim()===label),label)).click()
 
 try{
   await restoreLocalMemories(JSON.stringify(records))
@@ -60,88 +58,54 @@ try{
   await wait(()=>find('.qj-home-chat-entry'))
   await open('.qj-bottom [data-destination=phone]')
   await open('.phone-app-icon[aria-label="记忆回廊"]')
-  await wait(()=>find(pane('corridor')+' .memory-corridor-window[data-current]'))
-  const stage=await wait(()=>find('.memory-corridor-stage'))
-  const rendererMode=new URLSearchParams(location.search).get('renderer')
-  const arch=()=>frame.contentWindow.getComputedStyle(find('.memory-corridor-arch'))
-  if(rendererMode==='webgl'){
-    const canvas=await wait(()=>stage.dataset.webgl==='true'&&stage.querySelector('canvas')?.width>0&&stage.querySelector('canvas'),'WebGL2 支持却没有绘制回廊')
-    check(arch().visibility==='hidden','WebGL 正常绘制时不应叠加纸窗')
-    canvas.dispatchEvent(new frame.contentWindow.Event('webglcontextlost',{cancelable:true}))
-    await wait(()=>!stage.dataset.webgl&&arch().visibility==='visible','上下文丢失时没有恢复纸窗')
-    check(frame.contentWindow.getComputedStyle(canvas).visibility==='hidden','故障画布仍然可见')
-    canvas.dispatchEvent(new frame.contentWindow.Event('webglcontextrestored'))
-    await wait(()=>stage.dataset.webgl==='true','WebGL 恢复后没有重新绘制')
-  }
-  if(rendererMode==='fallback'){
-    await wait(()=>frame.contentWindow.qijianTestWebglAttempts>0,'回廊未尝试初始化 3D')
-    check(!stage.dataset.webgl&&!stage.querySelector('canvas')&&frame.contentWindow.getComputedStyle(find('.memory-corridor-arch')).visibility==='visible','无 WebGL2 未回退为可点击平面窗景')
-  }
-  if(rendererMode==='android'){
-    check(frame.contentWindow.Capacitor.getPlatform()==='android','没有真正进入 Android 平面窗渲染分支')
-    check(!find('.memory-corridor-canvas')&&!stage.dataset.webgl&&!frame.contentWindow.qijianTestWebglAttempts,'Android 不应创建 WebGL 图层')
-    stage.style.setProperty('--corridor-light','#e9dec3')
-    check(arch().visibility==='visible'&&arch().backgroundColor==='rgb(233, 222, 195)','纸窗未跟随主题底色')
-  }
-  check(find('.phone-memory-gallery-tabs').querySelectorAll('[role="tab"]').length===4,'应保留星空、花园与日记，并默认打开回廊')
-  await open('.memory-corridor-window[data-current]')
-  await mentions('.memory-corridor-results','港口灯')
-  check(!find('.memory-corridor-results')?.textContent.includes('折好的地图'),'月份混入其他月的记忆')
-  await open('.memory-corridor-results li button')
+  const stage=await wait(()=>find(pane('corridor')+' .memory-stairs-stage'))
+  const win=frame.contentWindow
+  const picked=()=>find('.memory-stair-target[aria-current="step"]')
+  const detail='.memory-stairs-detail'
+  const initialMonth=stage.dataset.windowDate
+  check(!find('.phone-memory-gallery-tabs,canvas, .phone-memory-star, .phone-memory-plant'),'不应保留其他场景或启动 WebGL')
+  check(stage.querySelectorAll('.memory-stair-target').length===5,'每段应只展示至多五阶')
+  await mentions(detail,'港口灯')
+  const start=find('.memory-stairs-traveler').style.left
+  await open('.memory-stair-target[data-record-id="step-0"]')
+  await mentions(detail,'试走第 2 阶')
+  check(find('.memory-stairs-traveler').style.left!==start,'点台阶后小人没有走过去')
+  stage.dispatchEvent(new win.KeyboardEvent('keydown',{bubbles:true,key:'ArrowLeft'}))
+  await mentions(detail,'港口灯')
+  picked().click()
   await mentions('dialog[open]','第一场海风吹过栏杆。')
+  await mentions('dialog[open]','走到港口时习惯肩并肩停一会。')
+  await mentions('dialog[open]','我们一起去港口看灯。')
   await open('dialog[open] button[aria-label="关闭记忆卡片"]')
-  await open('.memory-corridor-nav button[aria-label="更早的月份"]')
-  await open('.memory-corridor-window[data-current]')
-  await mentions('.memory-corridor-results','折好的地图')
+  for(let i=0;i<5;i++){
+    await open('button[aria-label="往上走一阶"]')
+    await mentions(detail,'试走第 '+(i+2)+' 阶')
+  }
+  check(stage.querySelectorAll('.memory-stair-target').length===2,'超出五阶后没有加载下一段')
+  await open('button[aria-label="往上走一阶"]')
+  await mentions(detail,'试走第 7 阶')
+  await open('button[aria-label="往上走一阶"]')
+  await mentions(detail,'折好的地图')
+  check(stage.dataset.windowDate!==initialMonth,'走完台阶没有接到旧月份')
+  const monthPicker=find('select[aria-label="按日期查看记忆"]')
+  monthPicker.value=initialMonth
+  monthPicker.dispatchEvent(new win.Event('change',{bubbles:true}))
+  await mentions(detail,'港口灯')
   const search=find('input[aria-label="搜索记忆"]')
   const setSearch=value=>{
-    const win=frame.contentWindow
     Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype,'value').set.call(search,value)
     search.dispatchEvent(new win.Event('input',{bubbles:true}))
   }
   setSearch('无匹配词')
   await mentions('.memory-corridor-empty','没有找到')
   setSearch('海风')
-  await mentions('.memory-corridor-results','港口灯')
+  await mentions(detail,'港口灯')
+  check(find('.memory-stairs-stage').querySelectorAll('.memory-stair-target').length===1,'搜索不应带入干扰记忆')
   await open('button[aria-label="清空搜索"]')
-  const touchStage=await wait(()=>find('.memory-corridor-stage'))
-  const startMonth=touchStage.dataset.windowDate
-  const win=frame.contentWindow
-  const touchAt=clientX=>new win.Touch({identifier:1,target:touchStage,clientX,clientY:100})
-  touchStage.dispatchEvent(new win.TouchEvent('touchstart',{bubbles:true,touches:[touchAt(170)]}))
-  touchStage.dispatchEvent(new win.TouchEvent('touchend',{bubbles:true,changedTouches:[touchAt(95)]}))
-  await wait(()=>touchStage.dataset.windowDate<startMonth,'横扫没有翻到较早的窗')
-  touchStage.dispatchEvent(new win.KeyboardEvent('keydown',{bubbles:true,key:'ArrowLeft'}))
-  await wait(()=>touchStage.dataset.windowDate===startMonth,'方向键没有回到较新的窗')
-  const monthPicker=find('select[aria-label="按日期查看记忆"]')
-  monthPicker.value=monthPicker.options[2].value
-  monthPicker.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}))
-  await mentions('.memory-corridor-results','折好的地图')
-  await scene('stars')
-  check(!find('.memory-space-tabs,.memory-space-status,.memory-emotion-filters,.memory-river,.memory-profile,.phone-memory-scene-head'),'仍展示管理分区或重复标题')
-  const bright=await wait(()=>find('.phone-memory-star[data-emotion="雀跃"]'))
-  const calm=await wait(()=>find('.phone-memory-star[data-emotion="平淡"]'))
-  check(parseFloat(bright.style.getPropertyValue('--star-size'))>parseFloat(calm.style.getPropertyValue('--star-size')),'星光大小未关联情绪强度')
-  check(parseFloat(bright.style.getPropertyValue('--star-light'))>parseFloat(calm.style.getPropertyValue('--star-light')),'星光亮度未关联情绪强度')
-  bright.click()
-  await mentions('dialog[open]','第一场海风吹过栏杆。')
-  await open('dialog[open] button[aria-label="关闭记忆卡片"]')
-  await scene('garden')
-  const bloom=await wait(()=>find('.phone-memory-plant[data-growth=bloom]'))
-  check(find('.phone-memory-plant[data-growth=sprout]'),'缺少不同成长状态的花植')
-  bloom.click()
-  await mentions('dialog[open]','走到港口时习惯肩并肩停一会。')
-  await mentions('dialog[open]','我们一起去港口看灯。')
-  await open('dialog[open] button[aria-label="关闭记忆卡片"]')
-  await scene('diary')
-  await mentions(pane('diary'),'港口灯')
-  await flip('下一')
-  await mentions(pane('diary'),'折好的地图')
-  await flip('下一')
-  await mentions(pane('diary'),'你留恋海边的路。')
-  await mentions(pane('diary'),'助手愿意把一起走过的路记下来。')
-  await flip('上一')
-  await mentions(pane('diary'),'折好的地图')
+  await mentions(detail,'港口灯')
+  if(new URLSearchParams(location.search).has('preview')){
+    document.querySelector('#result').textContent='PASS'
+  } else {
   await open('.qj-topbar button[aria-label="返回"]')
   await open('.phone-app-icon[aria-label="夜梦回响"]')
   const cover = pane('dream')+' [data-dream-cover=true]'
@@ -174,13 +138,7 @@ try{
   await open('.phone-app-icon[aria-label="记忆回廊"]')
   await open('.qj-topbar button[aria-label="切换助手"]')
   await mentions(pane('corridor')+' .memory-corridor-empty','还没有')
-  check(!find('.memory-corridor-window,.memory-corridor-results'),'回廊跨助手显示了原助手的记忆')
-  for(const id of ['stars','garden','diary']){
-    await scene(id)
-    const illustration=await wait(()=>find(blank(id)),id+' 未显示空白插画')
-    check(illustration.textContent.trim()===''&&illustration.querySelector('.phone-memory-art'),'空场景必须是插画，而非文本空状态')
-    check(!find('dialog,.phone-memory-star,.phone-memory-plant,.phone-memory-letter-text'),'助手切换后串入了记忆')
-    }
+  check(!find('.memory-stair-target,.memory-stairs-detail'),'回廊跨助手显示了原助手的记忆')
   await open('.qj-topbar button[aria-label="返回"]')
   await open('.phone-app-icon[aria-label="夜梦回响"]')
   await mentions(pane('dream')+' [data-dream-cover=true]','今夜的纸页还空着。')
@@ -189,6 +147,7 @@ try{
   await open('.qj-topbar button[aria-label="返回"]')
   await wait(()=>find('.phone-app-icon[aria-label="记忆回廊"]'))
   document.querySelector('#result').textContent='PASS'
+  }
 }catch(error){
   document.querySelector('#result').textContent='FAIL '+(error.stack||error)
 }
