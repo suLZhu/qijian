@@ -72,7 +72,7 @@ import { CharacterSettings, blankCard, type CharacterCard } from './CharacterSet
 import type { WorldEntry } from './WorldbookEditor'
 import { isWorldGroupMuted } from './worldbookGroups.mjs'
 import { worldEntryMatches } from './worldbookMatch.mjs'
-import { collectWorldbookStickerSources } from './chatStickerDisplay.mjs'
+import { chatStickerSource, collectWorldbookStickerSources } from './chatStickerDisplay.mjs'
 const WorldbookEditor = lazy(() => import('./WorldbookEditor').then(module => ({ default: module.WorldbookEditor })))
 import { enabledSkillsBlock, loadSkills } from './skills.mjs'
 import { SkillWorkbench } from './SkillWorkbench'
@@ -177,6 +177,7 @@ import { readNotificationPrefs } from './notificationPreferences.mjs'
 import { requestWebCacheClear, registerSystemHandlers, clearConversationNotifications, systemBridgeAvailable, syncSystemChannels, showSystemNotification, consumePendingOpen, readNativeDelivered, setGenerationForeground, nativeTextZoomAvailable, setAppTextZoom, nativeHttpStreamAvailable, openNativeWebView, appVersion} from './nativeSystem.mjs'
 import { friendlyHttpError, routeInfoFromError, upstreamHint, readHttpErrorDetail } from './chatHttpError.mjs'
 import { miniChatSnapshot } from './miniChat.mjs'
+import { dataUrlFromBlob } from './visionAttachments.mjs'
 import { readActiveGenerations, startGeneration, finishGeneration, needsGenerationRecovery, recoverInterruptedMessages } from './generationRecovery.mjs'
 // 像素黑白选框/图标层必须最后导入，才能覆盖各组件自带的彩色样式。
 // 薄雾 Mist 收尾层：Tokens → Components → Pages 的组件层，最后加载统一视觉。
@@ -486,6 +487,8 @@ export default function App() {
   userSettingsRef.current=userSettings
   const [worldEntries, setWorldEntries] = useState<WorldEntry[]>(() => { const raw:any=read('ai-home.worldEntries', []); if(Array.isArray(raw)) return raw.map((e:any)=>({...e,boundCharacters:(Array.isArray(e.boundCharacters)?e.boundCharacters:(e.boundCharacter?[e.boundCharacter]:[])).map((x:string)=>toAssistantId(String(x)))})); return assistantStateIds(assistants,raw).flatMap((id:any)=>Array.isArray(raw?.[id])?raw[id].map((e:any)=>({...e,boundCharacters:[id]})):[]) })
   const worldbookStickerSources=useMemo(()=>collectWorldbookStickerSources(worldEntries),[worldEntries])
+  const miniStickerSourcesRef=useRef(worldbookStickerSources)
+  miniStickerSourcesRef.current=worldbookStickerSources
   const [worldbook, setWorldbook] = useState<Record<Person, string>>(() => { const saved=read<Record<string,string>>('ai-home.worldbook',{}); return assistantStateMap(assistants,saved,()=>'',v=>typeof v==='string') as Record<Person,string> })
   const [mcpConnections, setMcpConnections] = useState<Record<Person, MCPConnection[]>>(() => { const saved=read<Record<string,MCPConnection[]>>('ai-home.mcpConnections',{}); return assistantStateMap<MCPConnection[]>(assistants,saved,()=>[],Array.isArray) })
   // 设置区「资源库」统一维护：模型预设是全局池，bindings 记录每位助手用哪套。
@@ -2656,13 +2659,36 @@ export default function App() {
   useEffect(() => {
     if(!systemBridgeAvailable())return
     const host=window as Window & {__aihomeMiniChat?:(mode:string,owner:string,id:string,text:string)=>unknown}
+    const stickers=new Map<string,{value:string,retryAfter:number}>()
+    const loading=new Set<string>()
+    let closed=false
+    const readSticker=(id:string)=>{
+      const known=stickers.get(id)
+      if(known&&(known.value||known.retryAfter>Date.now()))return known.value
+      if(loading.has(id)||loading.size>=2)return
+      loading.add(id)
+      const controller=new AbortController()
+      const timer=window.setTimeout(()=>controller.abort(),8000)
+      void apiFetch('/api/attachments/'+id,{signal:controller.signal}).then(async response=>{
+        const blob=response.ok?await response.blob():null
+        return blob&&blob.size<=134_000&&/^image\/(png|jpeg|webp|gif)$/i.test(blob.type)
+          ?chatStickerSource(await dataUrlFromBlob(blob)):''
+      }).catch(()=> '').then(value=>{
+        window.clearTimeout(timer)
+        if(closed)return
+        loading.delete(id)
+        stickers.delete(id)
+        while(stickers.size>=12)stickers.delete(stickers.keys().next().value!)
+        stickers.set(id,{value,retryAfter:Date.now()+30_000})
+      })
+    }
     const handler=(mode:string,owner:string,id:string,text:string)=>{
       if(!owner||!id||!assistantsRef.current.some(a=>a.id===owner))return {ok:false}
       const conversation=conversationsRef.current[owner]?.find(c=>c.id===id)
       // A desktop popup cannot authorize protected memory or a protected chat.
       if(!conversation||conversation.archived||isPrivateMemory(conversation))return {ok:false}
       const busy=!!sendingRef.current[pendingScopeKey(owner,id)]
-      if(mode==='read')return {ok:true,busy,rows:miniChatSnapshot(conversation)}
+      if(mode==='read')return {ok:true,busy,rows:miniChatSnapshot(conversation,miniStickerSourcesRef.current.get(owner),readSticker)}
       if(mode!=='send'||!text.trim()||text.length>4000)return {ok:false}
       if(busy)return {ok:false,busy:true}
       let accepted=false
@@ -2672,7 +2698,7 @@ export default function App() {
       return {ok:accepted}
     }
     host.__aihomeMiniChat=handler
-    return ()=>{if(host.__aihomeMiniChat===handler)delete host.__aihomeMiniChat}
+    return ()=>{closed=true;stickers.clear();if(host.__aihomeMiniChat===handler)delete host.__aihomeMiniChat}
   },[])
 
   useEffect(() => {

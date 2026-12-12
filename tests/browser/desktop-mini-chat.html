@@ -3,6 +3,7 @@
 import '/src/index.css'
 import React from 'react'
 import App from '/src/App.tsx'
+import {localHandle} from '/src/localBackend.mjs'
 import {createRoot} from 'react-dom/client'
 const q=s=>document.querySelector(s), w=()=>new Promise(r=>setTimeout(r,30))
 const until=async(fn,msg)=>{for(let i=0;i<170;i++){const v=fn();if(v)return v;await w()}throw Error(msg)}
@@ -11,10 +12,15 @@ const root=createRoot(q('#app')), calls=[], lifecycle=[]
 const a='assistant-yanweixi',b='assistant-yanshuo',at=new Date().toISOString(), origin='https://mini-chat.fixture.invalid/v1'
 const row=(id,content)=>({id,at,role:'user',content})
 try{
+ const gif='R0lGODlhAQABAAAAACwAAAAAAQABAAA='
+ const saved=await (await localHandle('/api/attachments',{method:'POST',body:JSON.stringify({name:'图片表情',mime:'image/gif',data:gif})})).json()
+ check(saved.id,'未能写入本机测试表情')
  const state={
   assistants:[{id:a,name:'甲',createdAt:at},{id:b,name:'乙',createdAt:at}],
   conversations:{[a]:[{id:'main',title:'当前窗',updatedAt:at,messages:[row('visible','当前窗内容')]},
-    {id:'bubble',title:'小窗',updatedAt:at,messages:[row('target','小窗原文'),{...row('private','受保护原文'),privacyLevel:'L3_intimate'}]},
+    {id:'bubble',title:'小窗',updatedAt:at,messages:[row('target','小窗原文 ![思考](思考)'),{...row('sticker',''),attachments:[
+      {name:'图片表情',sticker:true,type:'image/gif',size:gif.length,assetId:saved.id,preview:saved.url}
+    ]},{...row('private','受保护原文'),privacyLevel:'L3_intimate'}]},
     {id:'protected',title:'受保护会话',updatedAt:at,privacyLevel:'L3_intimate',messages:[row('only','私密内容')]}],
     [b]:[{id:'other',title:'另一位助手',updatedAt:at,messages:[row('other-row','其他助手内容')]}]},
   activeConversationIds:{[a]:'main',[b]:'other'},modelConfig:{[a]:{endpoint:origin,model:'mock'}},
@@ -41,8 +47,8 @@ try{
  Object.defineProperty(document,'hidden',{configurable:true,value:true})
  root.render(React.createElement(App))
  const rpc=await until(()=>window.__aihomeMiniChat,'小窗接入未启用')
- const before=rpc('read',a,'bubble','')
- check(before.ok&&before.rows.length===1&&before.rows[0].text==='小窗原文','小窗未找到选定会话，或包含受保护原话')
+ const before=await until(()=>{const s=rpc('read',a,'bubble','');return s.rows?.[1]?.stickers?.length&&s},'浮窗没有读取本机表情包')
+ check(before.ok&&before.rows.length===2&&before.rows[0].text==='小窗原文'&&before.rows[0].stickers?.[0]?.alt==='思考'&&before.rows[1].stickers[0].src==='data:image/gif;base64,'+gif,'小窗未找到选定会话，或包含受保护原话')
  check(!rpc('read',b,'bubble','').ok&&!rpc('read',a,'protected','').ok,'跨助手或受保护会话未拒绝')
  check(!rpc('send',b,'bubble','不能发送').ok&&!rpc('send',a,'protected','不能发送').ok,'小窗允许向越界会话发送了')
  check(rpc('send',a,'bubble','小窗新消息').ok,'后台未接受发送')

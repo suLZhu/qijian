@@ -115,7 +115,11 @@ public class MainActivity extends BridgeActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (systemBridge != null) systemBridge.handleOpenIntent(intent);
+        if (systemBridge != null) {
+            systemBridge.handleOpenIntent(intent);
+            // singleTask can receive a fresh target without another visibility event.
+            if (getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) systemBridge.onResume();
+        }
         PhoneCallService.onReturnIntent(intent);
     }
 

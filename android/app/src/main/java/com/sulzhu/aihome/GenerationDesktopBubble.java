@@ -50,7 +50,8 @@ final class GenerationDesktopBubble {
     private Button sendButton;
     private AppLockPalette palette;
     private String lastRows = "", draft = "", sendNotice = "";
-    private boolean submitting;
+    private boolean submitting, openingFullChat;
+    private final MiniChatStickers stickers = new MiniChatStickers();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable refresh = this::readConversation;
     private final Runnable onExpanded;
@@ -235,10 +236,22 @@ final class GenerationDesktopBubble {
         heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
         header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
         header.addView(button("全屏","打开完整聊天",()->{
-            if (!canShow() || target == null || panel != card) return;
+            if (!canShow() || target == null || panel != card || openingFullChat) return;
             Intent click = new Intent(target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            closePanel();
-            try { context.startActivity(click); } catch (RuntimeException ignored) { }
+            openingFullChat = true;
+            sendNotice = "正在打开原聊天";
+            panelStage.setText(sendNotice);
+            onExpanded.run();
+            // Keep the overlay visible through the launch request. Android/ROMs
+            // can reject a background activity start without throwing.
+            try {
+                context.startActivity(click);
+                main.postDelayed(() -> {
+                    if (panel == card && openingFullChat) fullChatLaunchFailed();
+                }, 2500);
+            } catch (RuntimeException unavailable) {
+                fullChatLaunchFailed();
+            }
         }));
         header.addView(button("﹣","最小化聊天窗",()->{if(!submitting){closePanel();onExpanded.run();}}));
         header.addView(button("×","关闭聊天窗",()->{
@@ -304,6 +317,12 @@ final class GenerationDesktopBubble {
         }
     }
 
+    private void fullChatLaunchFailed() {
+        openingFullChat = false;
+        sendNotice = "没能打开全屏，仍可在这里聊天";
+        if (panelStage != null) panelStage.setText(sendNotice);
+    }
+
     private void request(String action, String input, ValueCallback<String> callback) {
         MainActivity activity = chatActivity.get();
         if (activity == null || !canShow()) callback.onReceiveValue(null);
@@ -355,18 +374,43 @@ final class GenerationDesktopBubble {
             boolean user="user".equals(row.optString("role"));
             int max=Math.max(dp(76),(int)(panel.getWidth()*.76f));
             int fill=user?androidx.core.graphics.ColorUtils.blendARGB(palette.surface,palette.accent,.14f):palette.surface;
-            TextView bubbleText=text(row.optString("text"),14,AppLockPalette.readable(palette.text,fill));
-            bubbleText.setMaxWidth(max);
-            bubbleText.setPadding(dp(10),dp(7),dp(10),dp(7));
+            LinearLayout message = new LinearLayout(context);
+            message.setOrientation(LinearLayout.VERTICAL);
+            int ink = AppLockPalette.readable(palette.text,fill);
+            String body = row.optString("text");
+            message.setPadding(dp(10),dp(7),dp(10),dp(7));
+            if (!body.isEmpty()) {
+                TextView bubbleText = text(body,14,ink);
+                bubbleText.setMaxWidth(max-dp(20));
+                message.addView(bubbleText,new LinearLayout.LayoutParams(-2,-2));
+            }
             GradientDrawable background=new GradientDrawable();
             background.setColor(fill);
             background.setCornerRadius(dp(12));
             background.setStroke(dp(1),palette.line);
-            bubbleText.setBackground(background);
+            message.setBackground(background);
             LinearLayout.LayoutParams attrs=new LinearLayout.LayoutParams(-2,-2);
             attrs.gravity=user?Gravity.END:Gravity.START;
             attrs.bottomMargin=dp(6);
-            messages.addView(bubbleText,attrs);
+            messages.addView(message,attrs);
+            JSONArray images = row.optJSONArray("stickers");
+            for (int j=0;images!=null&&j<Math.min(images.length(),6);j++) {
+                JSONObject image = images.optJSONObject(j);
+                if (image == null) continue;
+                String alt = image.optString("alt","表情");
+                FrameLayout preview = new FrameLayout(context);
+                TextView fallback = text(alt,11,ink);
+                fallback.setGravity(Gravity.CENTER);
+                preview.addView(fallback,new FrameLayout.LayoutParams(-1,-1));
+                ImageView graphic = new ImageView(context);
+                graphic.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                graphic.setContentDescription(alt);
+                preview.addView(graphic,new FrameLayout.LayoutParams(-1,-1));
+                LinearLayout.LayoutParams shape = new LinearLayout.LayoutParams(dp(76),dp(76));
+                if (!body.isEmpty()||j>0) shape.topMargin=dp(4);
+                message.addView(preview,shape);
+                stickers.load(image.optString("src"), dp(128), graphic, fallback);
+            }
         }
         ScrollView scroller=history;
         scroller.post(()->{if(history==scroller){if(follow)scroller.scrollTo(0,Math.max(0,scroller.getChildAt(0).getHeight()-scroller.getHeight()));else scroller.scrollTo(0,scrollY);}});
@@ -413,7 +457,7 @@ final class GenerationDesktopBubble {
         EditText input=composer;
         panel=null;panelStage=null;history=null;messages=null;composer=null;sendButton=null;
         if(input!=null)draft=input.getText().toString();
-        lastRows="";sendNotice="";submitting=false;
+        lastRows="";sendNotice="";submitting=false;openingFullChat=false;
         if (windows != null && card != null) {
             try {
                 InputMethodManager ime=context.getSystemService(InputMethodManager.class);

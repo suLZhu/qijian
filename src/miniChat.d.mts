@@ -1,1 +1,1 @@
-export function miniChatSnapshot(conversation:unknown):Array<{role:'assistant'|'user';text:string}>|null
+export function miniChatSnapshot(conversation:unknown,known?:ReadonlySet<string>,readSticker?:(id:string)=>string|undefined):Array<{role:'assistant'|'user';text:string;stickers?:Array<{src:string;alt:string}>}>|null
