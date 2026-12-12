@@ -1,89 +1,88 @@
 /* 姜饼屋·圣诞：以用户确认的预览图为基准的主页整屋与设置吊牌结构。
    只在 home-layout=gingerbread 时生效，其他主题不受影响。 */
 
-/* ── 主页：整座姜饼屋 ─────────────────────────────── */
+/* ── 主页：整座姜饼屋（素材直接裁自用户确认的预览图） ── */
 .qj-preview-home[data-gingerbread]{
-  background-color:#2a1a10;
-  background-image:var(--home-corner-head,none),var(--home-corner-foot,none),var(--page-paper,none);
-  background-position:center top,center bottom,center;
-  background-size:100% auto,100% auto,cover;
-  background-repeat:no-repeat;
+  background-color:#4a2c17;
+  background-image:var(--home-corner-head,none),var(--home-corner-foot,none),
+    var(--gingerbread-side-left,none),var(--gingerbread-side-right,none),var(--page-paper,none);
+  background-position:center top,center bottom,left top,right top,center;
+  background-size:100% auto,100% auto,22px auto,22px auto,340px auto;
+  background-repeat:no-repeat,no-repeat,repeat-y,repeat-y,repeat;
 }
 .qj-preview-home[data-gingerbread] .qj-home-topbar{--qj-header-row:clamp(84px,24vw,118px)}
 .qj-preview-home[data-gingerbread] .qj-scrapbook-wordmark{display:none}
-.qj-home[data-home-layout=gingerbread]{padding-top:0}
+.qj-preview-home[data-gingerbread]{--qj-rail-y:87%}
+.qj-home[data-home-layout=gingerbread]{padding-top:0;padding-inline:0}
 .qj-home[data-home-layout=gingerbread] .qj-home-people{gap:0}
 .qj-home[data-home-layout=gingerbread] .qj-home-person{inline-size:100%;justify-self:center}
-.qj-home[data-home-layout=gingerbread] .qj-home-person+.qj-home-person{margin-top:6px}
+.qj-home[data-home-layout=gingerbread] .qj-home-person+.qj-home-person{margin-top:2px}
 .qj-home[data-home-layout=gingerbread] .qj-home-person+.qj-home-person::before{
-  content:"";display:block;height:34px;margin:0 2%;
+  content:"";display:block;height:40px;margin:0;
   background:var(--gingerbread-garland,none) center/100% 100% no-repeat;
 }
 .qj-home[data-home-layout=gingerbread] .qj-window-card{
   border:0;border-radius:0;outline:none;box-shadow:none;background:transparent;
-  padding:0 4.5%;
+  padding:0 7.5%;
 }
 .qj-home[data-home-layout=gingerbread] .qj-window-card::after{content:none}
 .qj-home[data-home-layout=gingerbread] .qj-window-pane{
-  border:0;border-radius:26px;background:transparent;overflow:visible;
+  border:0;border-radius:0;background:transparent;overflow:visible;
 }
-/* 窗：拱形糖霜窗框 */
+/* 窗：预览图原窗（含糖霜窗框与冬青），不再叠 CSS 边框 */
 .qj-home[data-home-layout=gingerbread] .qj-window-scene{
-  aspect-ratio:1.72;border:0;border-radius:110px 110px 18px 18px/64px 64px 18px 18px;
-  box-shadow:0 0 0 5px #f3e3c2,0 0 0 9px #7a4a26,0 10px 24px rgba(20,10,4,.45);
-  background:#3a2413;
+  aspect-ratio:726/408;border:0;border-radius:0;box-shadow:none;background:transparent;
 }
-.qj-home[data-home-layout=gingerbread] .qj-home-person:not(.is-main) .qj-window-scene{aspect-ratio:2.05}
 .qj-home[data-home-layout=gingerbread] .qj-window-scene::after{content:none}
 .qj-home[data-home-layout=gingerbread] .qj-window-art{filter:none;mix-blend-mode:normal;object-position:center}
-/* 窗下奶油糖霜牌 */
+/* 窗下糖霜牌：与窗连体，牌面为预览图糖霜花边牌 */
 .qj-home[data-home-layout=gingerbread] .qj-window-info{
   grid-template-columns:minmax(0,1fr) auto;grid-template-areas:'state quick' 'subject subject';
-  margin-top:12px;padding:14px 18px 84px;
-  background:linear-gradient(180deg,#fdf6e3,#f7ead0);
-  border:3px solid #fff8ea;border-radius:22px;
-  box-shadow:0 0 0 2px #c9a06a,0 8px 18px rgba(20,10,4,.35);
+  position:relative;z-index:2;
+  inline-size:calc(100% + 26px);margin:-16px 0 0 -13px;
+  padding:20px 26px 50px;
+  background:var(--gingerbread-plaque,none) center/100% 100% no-repeat;
+  border:0;border-radius:0;box-shadow:none;
 }
-.qj-home[data-home-layout=gingerbread] .qj-window-name{font-size:1.28rem;font-weight:700;color:#3b2a1a}
+.qj-home[data-home-layout=gingerbread] .qj-window-name{font-size:1.22rem;font-weight:700;color:#33220f}
 .qj-home[data-home-layout=gingerbread] .qj-window-state{
-  background:transparent;border:0;padding:0;color:#7a5a38;font-size:.92rem;
+  background:transparent;border:0;padding:0;color:#5f4426;font-size:.9rem;
 }
-.qj-home[data-home-layout=gingerbread] .qj-window-state::before{content:"·";background:none;width:auto;height:auto;color:#7a5a38}
-.qj-home[data-home-layout=gingerbread] .qj-home-chat-entry{color:#4a3420;font-size:1.02rem;line-height:1.55;padding-bottom:4px}
-.qj-home[data-home-layout=gingerbread] .qj-window-quick>.qj-icon{color:#8a5a30}
-/* 糖霜牌下半：倒数日历小门 + 归档数 */
+.qj-home[data-home-layout=gingerbread] .qj-window-state::before{content:"·";background:none;width:auto;height:auto;color:#5f4426}
+.qj-home[data-home-layout=gingerbread] .qj-home-chat-entry{color:#3d2a14;font-size:.99rem;line-height:1.5;padding-bottom:2px}
+.qj-home[data-home-layout=gingerbread] .qj-window-quick>.qj-icon{color:#5f4426}
+/* 牌下半：倒数日历小门（预览图木门素材）+ 归档数，门底探出牌面 */
 .qj-home[data-home-layout=gingerbread] .qj-window-mail{
-  position:absolute;right:7%;bottom:14px;z-index:2;
-  margin:0;align-items:flex-end;gap:10px;padding:0;background:transparent;border:0;box-shadow:none;
+  position:absolute;right:13%;bottom:-8px;z-index:3;
+  margin:0;align-items:flex-end;gap:8px;padding:0;background:transparent;border:0;box-shadow:none;
 }
 .qj-home[data-home-layout=gingerbread] .qj-window-letter{
   border:0;background:transparent;box-shadow:none;min-block-size:0;padding:0;flex:none;
 }
 .qj-home[data-home-layout=gingerbread] .qj-window-letter::after{content:none}
-.qj-home[data-home-layout=gingerbread] .qj-window-stamps{padding:0;gap:8px;justify-content:flex-end}
+.qj-home[data-home-layout=gingerbread] .qj-window-stamps{padding:0;gap:6px;justify-content:flex-end}
 .qj-home[data-home-layout=gingerbread] .qj-window-stamps .qj-window-stamp{
-  --stamp-width:52px;block-size:64px;padding:0;
-  background:radial-gradient(circle at 78% 58%,#e8b34b 0 3px,transparent 4px),linear-gradient(180deg,#96603a,#6e4020);border:2px solid #f3e3c2;
-  border-radius:26px 26px 6px 6px/34px 34px 6px 6px;
-  box-shadow:0 0 0 2px #f3e3c2,0 4px 10px rgba(20,10,4,.4);
+  --stamp-width:56px;inline-size:56px;block-size:66px;padding:0;
+  background:var(--gingerbread-door,none) center/contain no-repeat;
+  border:0;border-radius:0;box-shadow:none;
   display:flex;align-items:center;justify-content:center;
 }
 .qj-home[data-home-layout=gingerbread] .qj-window-stamp::before{content:none}
 .qj-home[data-home-layout=gingerbread] .qj-window-stamp-art{display:none}
 .qj-home[data-home-layout=gingerbread] .qj-window-stamp-date{
-  position:relative;z-index:1;color:#fdf3da;font-weight:700;
-  text-shadow:0 1px 3px rgba(30,16,6,.8);
+  position:relative;z-index:1;margin:-8px 0 0 4px;color:#fdf3da;font-weight:700;
+  text-shadow:0 1px 3px rgba(30,16,6,.9);
 }
-.qj-home[data-home-layout=gingerbread] .qj-window-stamp time{font-size:.82rem}
+.qj-home[data-home-layout=gingerbread] .qj-window-stamp time{font-size:.8rem;color:#fdf3da}
 .qj-home[data-home-layout=gingerbread] .qj-window-stamp[data-unread]{
-  box-shadow:0 0 0 2px #f3e3c2,0 0 14px 3px rgba(255,196,96,.75);
+  filter:drop-shadow(0 0 7px rgba(255,196,96,.9));
 }
 .qj-home[data-home-layout=gingerbread] .qj-window-tab{
-  min-inline-size:0;align-self:flex-end;color:#6e4a28;
+  min-inline-size:0;align-self:flex-end;margin-bottom:12px;color:#4a3420;
 }
 .qj-home[data-home-layout=gingerbread] .qj-window-tab-label{
-  margin:0;padding:4px 8px;border:1.5px solid #c9a06a;border-radius:8px;
-  background:#fdf6e3;font-size:.85rem;min-block-size:0;
+  margin:0;padding:3px 7px;border:0;border-radius:6px;
+  background:transparent;font-size:.88rem;font-weight:700;min-block-size:0;color:#4a3420;
 }
 
 /* ── 设置页：姜饼外墙 + 礼物吊牌 ───────────────────── */
