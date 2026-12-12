@@ -149,3 +149,11 @@
 [data-dream-doodle=sprig] { --dream-drawing:var(--home-stamp-art-sprig); }
 [data-dream-doodle=cats] { --dream-drawing:var(--home-stamp-art-cats); }
 [data-dream-doodle=record] { --dream-drawing:var(--home-stamp-art-record); }
+
+/* 点击翻页：左右半页点击区，无翻页图标，底部只留页码 */
+.dream-journal-paper{position:relative}
+.dream-journal-turn{position:absolute;top:0;bottom:0;width:38%;background:transparent;border:0;padding:0;cursor:pointer;z-index:2}
+.dream-journal-turn-prev{left:0}
+.dream-journal-turn-next{right:0}
+.dream-journal-turn:focus-visible{outline:2px dashed currentColor;outline-offset:-6px}
+.dream-journal-pager{display:flex;justify-content:center}

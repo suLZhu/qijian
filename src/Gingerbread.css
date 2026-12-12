@@ -218,3 +218,40 @@
   transform:scale(1.8);
   filter:drop-shadow(0 1px 4px rgba(20,10,4,.7));
 }
+
+/* ── 5.54 真机反馈大修 ─────────────────────────────── */
+/* 总原则：一张背景，元素去底色直接铺在背景上 */
+.qj-preview[data-gingerbread] .qj-topbar{background:transparent;border-block-end:0;box-shadow:none}
+.qj-preview[data-gingerbread] :is(.qj-row,.qj-card,.qj-panel,.qj-sheet,.qj-settings-group,.qj-settings-card){background:transparent;box-shadow:none}
+.qj-preview[data-gingerbread] :is(input,textarea,select){background:transparent}
+.qj-preview[data-gingerbread][data-settings-surface=detail] :is(.qj-row,.qj-settings-row){background:transparent;border-block-end:1px dashed rgba(122,84,48,.45)}
+.qj-preview[data-gingerbread][data-settings-surface=detail] .qj-main{color:#3b2a1a}
+.qj-preview[data-gingerbread][data-settings-surface=detail] :is(.qj-row,.qj-settings-row) :is(span,small,p){color:#3b2a1a;text-shadow:0 1px 0 rgba(253,246,227,.65)}
+/* 设置一级：横幅压矮 */
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner{--qj-header-row:clamp(104px,30vw,148px)}
+/* 聊天/圈子：一张背景贯通，顶栏输入区透明 */
+.qj-preview[data-gingerbread].qj-preview-chat{background-image:var(--paper-chat);background-size:cover;background-position:center}
+.qj-preview[data-gingerbread].qj-preview-circle-chat{background-image:var(--paper-circle-chat);background-size:cover;background-position:center;color:#3b2a1a}
+.qj-preview[data-gingerbread] :is(.qj-composer,.qj-compose-box,.qj-circle-composer){background:transparent;box-shadow:none}
+.qj-preview[data-gingerbread].qj-preview-circle-chat :is(p,span,small){color:#3b2a1a}
+.qj-preview[data-gingerbread] .qj-circle-message :is(p,.qj-circle-tool-bubble){background:transparent}
+/* 情绪看板：深字+淡影，避开背景字迹干扰 */
+.qj-preview[data-gingerbread][data-theme-paper=phone-mood] .qj-main{color:#3b2a1a}
+.qj-preview[data-gingerbread] .phone-mood-dashboard :is(h2,h3,p,small,span){color:#3b2a1a;text-shadow:0 1px 0 rgba(253,246,227,.7)}
+.qj-preview[data-gingerbread] .phone-mood-dashboard :is(section,.phone-mood-section){background:transparent;box-shadow:none;border-block-end:1px dashed rgba(122,84,48,.4)}
+/* 小手机：深绿背景上奶油字，日历数字可读 */
+.qj-preview[data-gingerbread][data-theme-paper=phone] :is(.qj-topbar,.phone-launcher,.phone-launcher-home){color:#fdf3da}
+.qj-preview[data-gingerbread][data-theme-paper=phone] :is(p,span,small,button,time){color:#fdf3da;text-shadow:0 1px 4px rgba(8,24,16,.85)}
+.qj-preview[data-gingerbread][data-theme-paper=phone] .phone-app-icon{color:#fdf3da;background:transparent}
+/* 主页：牌面收小不遮人物、双窗连成整体、日期醒目 */
+.qj-home[data-home-layout=gingerbread] .qj-window-card{padding:0 4.5%}
+.qj-home[data-home-layout=gingerbread] .qj-home-person+.qj-home-person::before{height:22px}
+.qj-home[data-home-layout=gingerbread] .qj-window-info{inline-size:calc(100% + 10px);margin:-10px 0 0 -5px;padding:12px 22px 36px}
+.qj-home[data-home-layout=gingerbread] .qj-window-name{font-size:1.1rem}
+.qj-home[data-home-layout=gingerbread] .qj-home-chat-entry{font-size:.94rem;line-height:1.4}
+.qj-home[data-home-layout=gingerbread] .qj-window-mail{right:11%;bottom:4px}
+.qj-home[data-home-layout=gingerbread] .qj-window-stamps .qj-window-stamp{--stamp-width:62px;inline-size:62px;block-size:74px}
+.qj-home[data-home-layout=gingerbread] .qj-window-stamp-date{margin:2px 0 0 6px}
+.qj-home[data-home-layout=gingerbread] .qj-window-stamp time{font-size:.95rem;font-weight:800;color:#fff8e6;text-shadow:0 1px 2px rgba(20,10,2,1),0 0 6px rgba(20,10,2,.9)}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-banner{background-position:center 32%}
+.qj-preview[data-gingerbread][data-settings-surface=detail] .qj-topbar :is(span,button){color:#3b2a1a;text-shadow:0 1px 0 rgba(253,246,227,.9),0 0 8px rgba(253,246,227,.8)}

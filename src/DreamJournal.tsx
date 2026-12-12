@@ -1,6 +1,5 @@
 import {useRef,useState} from 'react'
 import type {DreamNote} from './dreamStore.mjs'
-import {IconBack,IconChevronRight} from './icons'
 import './DreamJournal.css'
 
 const dreamDate=new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'long',day:'numeric'})
@@ -54,13 +53,13 @@ export function DreamJournal({notes,illustrated=false,radio=false}:{notes:DreamN
         <h2>{radio?'电台夜班日志':'夜梦回响'}</h2>
         <p>{radio?'夜梦回响 · 夜间记录':illustrated?'把梦里遇见的小东西画下来。':notes.length?'一册枕边的梦记。':'今夜的纸页还空着。'}</p>
         {illustrated&&!notes.length&&<p className="dream-illustrated-empty">今夜的纸页还空着。</p>}
-        {notes.length>0&&<button type="button" className="dream-journal-open" onClick={()=>turn(1)}>{illustrated?'翻开画集':'翻开日记'} <IconChevronRight size={16}/></button>}
+        {notes.length>0&&<button type="button" className="dream-journal-open" onClick={()=>turn(1)}>{illustrated?'翻开画集':'翻开日记'}</button>}
       </>}
+      {index>0&&<button type="button" className="dream-journal-turn dream-journal-turn-prev" aria-label={index===1?'回到封面':'上一页'} onClick={()=>turn(index-1)}/>}
+      {index<notes.length&&<button type="button" className="dream-journal-turn dream-journal-turn-next" aria-label={index===0?'翻开日记':'下一页'} onClick={()=>turn(index+1)}/>}
     </article>
-    {index>0&&<nav className="phone-memory-pager" aria-label={illustrated?'夜梦画集翻页':'夜梦日记翻页'}>
-      <button type="button" data-icon-action="" aria-label={index===1?'回到封面':'上一页'} onClick={()=>turn(index-1)}><IconBack size={16}/></button>
+    {index>0&&<div className="phone-memory-pager dream-journal-pager" aria-label={illustrated?'夜梦画集页码':'夜梦日记页码'}>
       <span aria-live="polite">{index} / {notes.length}</span>
-      <button type="button" data-icon-action="" aria-label="下一页" disabled={index===notes.length} onClick={()=>turn(index+1)}><IconChevronRight size={16}/></button>
-    </nav>}
+    </div>}
   </div>
 }

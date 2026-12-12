@@ -45,7 +45,7 @@ const find=(selector)=>within()?.querySelector(selector)
 const open=(selector)=>wait(()=>find(selector),selector).then(element=>element.click())
 const mentions=(selector,text)=>wait(()=>find(selector)?.textContent.includes(text),selector+' 未显示 '+text)
 const scene=id=>open('.phone-memory-gallery-tabs [data-scene="'+id+'"]')
-const flip=(direction)=>open('.phone-memory-pager button[aria-label="'+direction+'页"]')
+const flip=(direction)=>open('.dream-journal-turn[aria-label="'+direction+'页"]')
 const pane=id=>'[data-memory-scene="'+id+'"]'
 const blank=id=>pane(id)+' .phone-memory-scene-empty'
 const textButton=async(selector,label)=>(await wait(()=>[...within().querySelectorAll(selector)].find(el=>el.textContent.trim()===label),label)).click()
