@@ -5,8 +5,9 @@ import { apiFetch } from './apiBase.mjs'
 import {normalizeDreamSchedule} from './dreamRules.mjs'
 import { embedText } from './memoryModels.mjs'
 import { memoryTransaction } from './memoryDatabase.mjs'
-import { reviseMemory } from './memorySchema.mjs'
+import { normalizeMemory, reviseMemory } from './memorySchema.mjs'
 import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
+import { memoryHistoryAllowed } from './memoryContinuity.mjs'
 import { isPrivateMemory } from './memoryPrivacy.mjs'
 import { BUILTIN_MEMORY_RULES, findMemoryUserEvidence, normalizeMemoryAutoRules, planMemoryMaintenance } from './memoryAutoRules.mjs'
 
@@ -42,6 +43,8 @@ export function normalizeLocalAuto(raw) {
     ...normalizeMemoryAutoRules({autoMerge:DEFAULT_LOCAL_AUTO.autoMerge,...v}),
     rules: typeof v.rules === 'string' ? v.rules.slice(0, 500) : '',
     lastRunAt: typeof v.lastRunAt === 'string' && v.lastRunAt ? v.lastRunAt : null,
+    lastRuleRunAt: typeof v.lastRuleRunAt === 'string' && Number.isFinite(Date.parse(v.lastRuleRunAt)) ? v.lastRuleRunAt : null,
+    lastRuleRun: v.lastRuleRun && typeof v.lastRuleRun === 'object' ? v.lastRuleRun : null,
     lastRun: v.lastRun && typeof v.lastRun === 'object' ? v.lastRun : null,
   }
 }
@@ -52,7 +55,7 @@ export function readLocalAuto(person = '') {
   try {
     const own = localStorage.getItem(localAutoKey(person))
     const legacy = JSON.parse(own ?? localStorage.getItem(LOCAL_AUTO_KEY) ?? 'null')
-    return normalizeLocalAuto(person && own === null && legacy ? { ...legacy, autoMerge:false, archiveAfterDays:0, lastRunAt: null, lastRun: null } : legacy)
+    return normalizeLocalAuto(person && own === null && legacy ? { ...legacy, autoMerge:false, archiveAfterDays:0, lastRunAt: null, lastRun: null, lastRuleRunAt: null, lastRuleRun: null } : legacy)
   } catch { return normalizeLocalAuto(null) }
 }
 
@@ -81,7 +84,7 @@ export function collectLocalMemoryMaterial(conversations, since=null) {
   // 历史逐条复制一遍再过滤，历史越大启动越重；现在先按时间过滤再复制。
   const sinceAt = since ? Date.parse(since) || 0 : 0
   const result=[]
-  for(const conversation of (conversations||[]).filter(row=>row?.id&&!row.archived).slice(0,40)){
+  for(const conversation of (conversations||[]).filter(row=>row?.id&&!row.archived&&!isPrivateMemory(row)).slice(0,40)){
     for(const message of (conversation.messages||[])){
       if(sinceAt){
         const at=Date.parse(message.at||message.createdAt)||0
@@ -293,7 +296,7 @@ function evidenceRefs(row) {
   return [...(row.evidenceRefs || []),...(sessionId ? ids.filter(Boolean).map(id=>({sessionId,id})) : [])]
 }
 
-export async function runLocalMemoryMaintenance(person, config, now = Date.now()) {
+export async function runLocalMemoryMaintenance(person, config, now = Date.now(), db) {
   const rules=normalizeMemoryAutoRules(config)
   if (!person || (!rules.autoMerge && !rules.archiveAfterDays)) return {merged:0,archived:0}
   return memoryTransaction(person,(rows,store)=>{
@@ -317,7 +320,83 @@ export async function runLocalMemoryMaintenance(person, config, now = Date.now()
         manualArchive:false,updatedAt:at},'auto-idle-archive',at))
     }
     return {merged:plan.merge.length,archived:plan.archive.length}
-  })
+  },db)
+}
+
+// Distinct progress: a local scan never consumes pending material for manual AI.
+export const localRuleSince = cfg => cfg.lastRuleRunAt || cfg.lastRunAt
+const marked = /^(?:请记住|帮我记住|帮我记一下|记忆一下)[：:]\s*(.+)$/u
+const preference = /^我(?:一直|平时|每天|通常)?(?:更喜欢|不喜欢|喜欢|偏爱|习惯)[^，,！!？?；;。]{2,100}[。！!]?$/u
+const excluded = /(?:别记|不要记|不用记|忘掉|删掉|假如|如果|假设|比如|例子|开玩笑|角色扮演|歌词|台词|密码|口令|验证码|身份证|手机号|密钥|api[ _-]?key|token|https?:|私密|亲密|病历|用药)/iu
+
+export function draftLocalRuleMemory(message, now = Date.now()) {
+  if (!isOrganizeMessage(message) || message.role !== 'user' ||
+      typeof message.content !== 'string' || !message.id || !message.organizeSession ||
+      message.attachments?.length || message.imported || message.origin === 'operit' || String(message.id).startsWith('operit:') || String(message.organizeSession).startsWith('operit:')) return null
+  const content = message.content.trim()
+  if (content.length > 145 || /[\n\r“”「」『』"？?]/u.test(content) || excluded.test(content)) return null
+  const explicit = marked.exec(content)
+  if (!explicit && !preference.test(content)) return null
+  const quote = (explicit?.[1] || content).trim()
+  const at = Date.parse(message.at || message.createdAt || '')
+  if (quote.length < 4 || !Number.isFinite(at) || at > now) return null
+  return { content: quote, original: content, occurredAt: new Date(at).toISOString(),
+    sessionId:String(message.organizeSession), id:String(message.id), category:explicit?'其他':'偏好习惯' }
+}
+
+const rulesInFlight = new Map()
+export function runRuleOrganize({person,messages,cfg,stillCurrent,stillEvidence,db,now=Date.now()}) {
+  if (!person) return Promise.reject(new Error('无效的助手'))
+  if (rulesInFlight.has(person)) return rulesInFlight.get(person)
+  const run = (async()=>{
+    const since = Date.parse(localRuleSince(cfg) || '') || 0
+    const pending = messages.filter(message=>{
+      const at=Date.parse(message.at || message.createdAt || '')||0
+      return at>since&&at<=now&&isOrganizeMessage(message)
+    })
+    const time = message=>Date.parse(message.at || message.createdAt)
+    const boundary = since&&pending.length>240 ? time(pending[239]) : now
+    // Collectors supply chronological material. First launch samples the newest
+    // messages; later batches never jump a pending cursor when still draining.
+    const eligible = since ? pending.filter(message=>time(message)<=boundary) : pending.slice(-240)
+    const parsed = eligible.map(message=>draftLocalRuleMemory(message,now)).filter(Boolean)
+    // Bounded writes; advance only through the batch we actually handled.
+    parsed.sort((a,b)=>a.occurredAt.localeCompare(b.occurredAt))
+    const cutoff = parsed.length > 24 && since ? Date.parse(parsed[23].occurredAt) : boundary
+    const candidates = since ? parsed.filter(item=>Date.parse(item.occurredAt)<=cutoff) : parsed.slice(-24)
+    let created=0, duplicate=0
+    if(stillCurrent&&!stillCurrent()) return {created,duplicate,scanned:0,merged:0,archived:0}
+    const set = !candidates.length ? {created:0,duplicate:0} : await memoryTransaction(person,(rows,store)=>{
+      if(stillCurrent&&!stillCurrent()) return null
+      const texts=new Set(rows.map(row=>String(row.content||'').trim()))
+      const sources=new Set(rows.filter(row=>row.createdBy==='system'&&row.source?.startMessageId)
+        .map(row=>JSON.stringify([row.source.sessionId,row.source.startMessageId])))
+      let created=0,duplicate=0
+      const stamp=new Date(now).toISOString()
+      for(const item of candidates){
+        if(stillEvidence&&!stillEvidence(item)||!memoryHistoryAllowed({id:item.id,content:item.original},item.sessionId,rows))continue
+        const key=JSON.stringify([item.sessionId,item.id])
+        if(texts.has(item.content)||sources.has(key)){duplicate++;continue}
+        texts.add(item.content);sources.add(key)
+        store.add(normalizeMemory({id:crypto.randomUUID(),person,scope:'private',lifecycle:cfg.autoConfirm&&readLocalAuto(person).autoConfirm?'active':'candidate',
+          createdBy:'system',category:item.category,title:item.content.slice(0,48),content:item.content,keywords:'',
+          sourceConversationId:item.sessionId,sourceMessageIds:[item.id],occurredAt:item.occurredAt,
+          source:{sessionId:item.sessionId,startMessageId:item.id,endMessageId:item.id,occurredAt:item.occurredAt,coreQuote:item.original},
+          createdAt:stamp,updatedAt:stamp,recallCount:0}))
+        created++
+      }
+      return {created,duplicate}
+    },db)
+    if(!set||stillCurrent&&!stillCurrent())return {created:0,duplicate:0,scanned:0,merged:0,archived:0}
+    ;({created,duplicate}=set)
+    const stats={created,duplicate,scanned:eligible.filter(m=>Date.parse(m.at||m.createdAt)<=cutoff).length}
+    const maintained=await runLocalMemoryMaintenance(person,cfg,now,db)
+    if(!stillCurrent||stillCurrent())writeLocalAuto({lastRuleRunAt:new Date(cutoff).toISOString(),
+      lastRuleRun:{status:'succeeded',finishedAt:new Date().toISOString(),created,scanned:stats.scanned}},person)
+    return {...stats,...maintained}
+  })().finally(()=>rulesInFlight.delete(person))
+  rulesInFlight.set(person,run)
+  return run
 }
 
 // embedTarget 有值时顺带算 embedding，聊天召回就能走语义相似度。

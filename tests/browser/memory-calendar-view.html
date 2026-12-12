@@ -39,6 +39,11 @@ try{
  await until(()=>row('旧年的原话'),'旧年十二月无明细')
  const summary=row('旧年的原话').closest('summary')
  assert(summary.querySelector('time').dateTime.startsWith('2026-12-'),'记录被最近更新时间移到了别的月份')
+ const date=summary.querySelector('time')
+ date.style.letterSpacing='.17em';date.style.fontSize='17px'
+ const timeBox=date.getBoundingClientRect(), titleBox=row('旧年的原话').getBoundingClientRect()
+ assert(timeBox.right+4<titleBox.left,'宽字距下日期挤到标题')
+
  summary.click()
  await until(()=>summary.parentElement.querySelector('.memory-record-expanded'),'月份展开后不能打开原文')
  fold('2026年','year').click()

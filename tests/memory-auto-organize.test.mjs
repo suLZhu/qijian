@@ -15,7 +15,7 @@ import { initToolPolicies, setPolicy } from '../src/server/agent/ToolPolicy.mjs'
 import { initMemoryStore, SQLiteMemoryProvider } from '../src/server/agent/MemoryStore.mjs'
 import {
   initMemoryAutoOrganize, readAutoConfig, saveAutoConfig, autoConfigStatus,
-  collectNewMaterialFromState, decideAutoOrganize, tickMemoryAutoOrganize, triggerAutoOrganize,
+  collectNewMaterialFromState, decideAutoOrganize, tickMemoryMaintenance, tickMemoryAutoOrganize, triggerAutoOrganize,
   buildAutoOrganizePrompt,
 } from '../src/server/agent/MemoryAutoOrganize.mjs'
 
@@ -412,4 +412,15 @@ test('空闲调度按助手规则维护旧记录，不需要发模型请求',()=
   for(const id of [recentlyRead,sibling,distinct])assert.equal(store.get(id).lifecycle,'active')
   assert.equal(readAutoConfig(db,OTHER).archiveAfterDays,0)
   assert.equal(readAutoConfig(db,PERSON).lastRunAt,null,'无新对话不前移整理水位线')
+})
+
+test('服务器生产调度即使积攒大量对话也不生成模型任务',()=>{
+  const db=makeDb()
+  saveAutoConfig(db,PERSON,{enabled:true,minMessages:2,minChars:200,minDays:1})
+  seedState(db, {[PERSON]:[{id:'local-zero',messages:[
+    {role:'user',content:'一'.repeat(250),at:'2026-12-10T10:00:00Z'},
+    {role:'user',content:'二'.repeat(250),at:'2026-12-10T10:01:00Z'},
+  ]}]})
+  assert.ok(tickMemoryMaintenance(db,new Date('2026-12-12T01:00:00Z'))>=1)
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM agent_runs WHERE source='memory'").get().count,0)
 })

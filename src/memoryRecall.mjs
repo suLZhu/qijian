@@ -37,7 +37,7 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     const value = (record.title + '\n' + (record.summary ?? record.content)).toLowerCase()
     const keyword = String(record.keywords || '').toLowerCase().split(/[,，、\s]+/).filter(word => word.length >= 2 && text.includes(word)).length
     const matches = terms.filter(term => value.includes(term)).length
-    const similarity = vector && record.embedding && (!record.embedModel || record.embedModel === model) ? cosine?.(vector,record.embedding) || 0 : 0
+    const similarity = vector && record.embedding && (record.embedModel === model || (!record.embedModel&&!String(model||'').startsWith('qj-vector:'))) ? cosine?.(vector,record.embedding) || 0 : 0
     const tier = memoryRecallTier(record,now)
     const slow = tier==='archived'||tier==='fading'||record.manualArchive
     const direct = slow && hasDirectMemoryTopic(record,text,similarity)

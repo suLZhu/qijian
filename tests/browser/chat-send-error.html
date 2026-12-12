@@ -13,7 +13,7 @@ async function until(fn,why,timeout=5500){
 const check=(value,why)=>{if(!value)throw Error(why)}
 const primary='assistant-yanweixi',peer='assistant-yanshuo',endpoint='https://send-error.fixture.invalid/v1'
 const drafts='ai-home.chatDrafts', primaryScope=JSON.stringify([primary,'a']), peerScope=JSON.stringify([peer,'b'])
-const input=()=>q('.qj-compose-input'), notice=()=>q('.qj-chat-topbar .qj-chat-error[role=alert]')
+const input=()=>q('.qj-compose-input'), notice=()=>q('.qj-preview-chat > .qj-chat-error[role=alert]')
 const scopeNotices=()=>document.querySelectorAll('.qj-chat-error').length
 const switchAssistant=()=>q('.qj-chat-topbar [aria-label="切换助手"]').click()
 const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set
@@ -54,15 +54,15 @@ try{
  await until(()=>started===1&&finish,'未请求虚拟模型')
  finish()
  const alert=await until(()=>notice()?.textContent.includes('502')&&notice(),'502 没从顶部弹出')
- const appeared=performance.now(), style=getComputedStyle(alert)
+ const style=getComputedStyle(alert)
  const rect=alert.getBoundingClientRect(), top=q('.qj-chat-topbar').getBoundingClientRect()
- const [red,green,blue]=style.color.match(/\d+/g).map(Number)
- check(scopeNotices()===1&&style.backgroundColor==='rgba(0, 0, 0, 0)'&&red>green&&red>blue&&rect.top>=top.bottom-1&&rect.bottom<input().getBoundingClientRect().top,'错误不在上方、非透明底或未用红色')
+ const scroller=q('.qj-chat-scroll').getBoundingClientRect()
+ check(scopeNotices()===1&&style.backgroundColor!=='rgba(0, 0, 0, 0)'&&rect.top>=top.bottom-1&&rect.bottom<=scroller.top+1,'错误没有独立醒目提示区，或盖住了聊天')
  check(input().value===''&&bubble('已进入气泡的失败消息').length===1&&!q('[aria-label="待发送附件"]'),'模型失败把已留在气泡里的文字或附件塞回输入框')
- await wait(4550)
- check(notice(),'错误不足五秒就消失')
- await until(()=>!notice(),'错误五秒后仍未收起',850)
- check(performance.now()-appeared<5850,'错误未按时自动收起')
+ await wait(5100)
+ check(notice(),'提示还没看就自动消失')
+ notice().querySelector('[aria-label="关闭聊天提示"]').click()
+ await until(()=>!notice(),'手动关闭无效')
 
  fill('第二条失败消息')
  await until(()=>!q('.qj-send')?.disabled,'第二条没有准备就绪')
@@ -83,7 +83,7 @@ try{
  switchAssistant()
  await until(()=>q('.qj-chat')?.dataset.conversationId==='a','未切回甲')
  check(JSON.parse(localStorage.getItem(drafts))[primaryScope]==='等回复时另打的新草稿','甲的草稿没有照常持久化')
- for(const [status,error,expected] of [[402,{message:'Payment Required'},'计费'],[429,{code:'insufficient_quota'},'消费上限'],[429,{code:'rate_limit_exceeded'},'稍后再试']]){
+ for(const [status,error,expected] of [[402,{message:'Payment Required'},'计费'],[403,{message:'Not enough quota to pre-consume for this request'},'余额'],[429,{code:'insufficient_quota'},'消费上限'],[429,{code:'rate_limit_exceeded'},'稍后再试']]){
    fill('HTTP 测试 '+status+' '+started)
    await until(()=>!q('.qj-send')?.disabled,'请求未准备好')
    const previous=started

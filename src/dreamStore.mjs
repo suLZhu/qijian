@@ -59,10 +59,11 @@ export async function readDreamJobs(person,db,partition) {
   return dreamJobs
 }
 
-export async function claimDreamJob(person, {id,owner,now,scheduleDay,sourceCursor}, db, partition) {
+export async function claimDreamJob(person, {id,owner,now,scheduleDay,sourceCursor,skipRepeatedSource=false,isolatePending=false}, db, partition) {
   return dreamTransaction(person,['dreamJobs'],(rows,tables,scope)=>{
     if (rows.dreamJobs.some(row=>row.status === 'running' && row.leaseUntil > now)) return null
-    const pending=scheduleDay?null:rows.dreamJobs.filter(row=>!row.scheduleDay&&row.status!=='success').sort((a,b)=>a.createdAt-b.createdAt)[0]
+    const pending=scheduleDay||isolatePending?null:rows.dreamJobs.filter(row=>!row.scheduleDay&&row.status!=='success').sort((a,b)=>a.createdAt-b.createdAt)[0]
+    if(skipRepeatedSource&&sourceCursor&&rows.dreamJobs.some(row=>row.status==='success'&&row.sourceCursor===sourceCursor))return null
     const existing=pending || rows.dreamJobs.find(row=>row.id===id)
     if (existing?.status==='success') return null
     if(scheduleDay&&((existing?.attempts||0)>=DREAM_MAX_DAILY_ATTEMPTS||
@@ -211,6 +212,21 @@ export async function completeDreamJob(person,job,{facts,dream,mode,reason,evide
       summary:'合并 '+counts.merged+' 条，待观察 '+counts.observed+' 组，关联 '+counts.linked+' 组，摘要 '+summaryCount+' 条，画像与规则 '+traitCount+' 项。',
     })
     tables.dreamJobs.put({...stored,status:'success',mode,reason,updatedAt:now,counts,traitCount,summaryCount,dreamSaved:!!note})
+    return true
+  },db,partition)
+}
+
+export async function completeLocalDreamNote(person,job,{dream,evidence,maintenance,now},db,partition){
+  return dreamTransaction(person,['dreamJobs','dreamNotes','memoryControls'],(rows,tables,scope)=>{
+    const stored=rows.dreamJobs.find(row=>row.id===job.id)
+    if(stored?.owner!==job.owner||stored.status!=='running')return false
+    const deleted=new Set(rows.memoryControls.map(row=>row.id.slice(7)))
+    if(!evidence.length||evidence.some(ref=>deleted.has(ref.sessionId)))return false
+    const note=literaryNote(dream)
+    if(!note)return false
+    tables.dreamNotes.put({...scope,id:job.id,...note,kind:'local-sketch',createdAt:now,relations:[]})
+    tables.dreamJobs.put({...stored,status:'success',mode:'local',reason:'本机夜记；不联网、不补写现实事实。',
+      updatedAt:now,counts:{...maintenance,observed:0,linked:0},summaryCount:0,traitCount:0,dreamSaved:true})
     return true
   },db,partition)
 }

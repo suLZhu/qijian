@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { editDreamTrait, readDreamDashboard, type DreamDashboard, type ProfileTrait } from './dreamStore.mjs'
 import { DREAM_UPDATED } from './dreamRunner.mjs'
 import type { MemorySourceConversation } from './memorySource.mjs'
-import { chooseDialog, confirmDialog } from './uiDialog'
 import {readLocalAuto,writeLocalAuto} from './memoryLocalOrganize.mjs'
+import { chooseDialog, confirmDialog } from './uiDialog'
 
-const modeLabel = {full:'完整模式',basic:'基础模式',offline:'离线保底模式'}
+const modeLabel = {full:'完整模式',basic:'基础模式',offline:'未完成',local:'本机夜记'}
 const subjects = {user:'用户动态画像',assistant:'助手关系成长',relationship:'相处潜规则'}
 const status = {candidate:'待确认',confirmed:'已确认',superseded:'已修订'}
-const jobs = {queued:'待补跑',running:'运行中',success:'已完成'}
+const jobs = {queued:'未完成',running:'运行中',success:'已完成'}
 
 export function DreamPanel({person,conversations=[],onRun,diagnostic=false}:{
   person:string;conversations?:MemorySourceConversation[];onRun?:()=>Promise<unknown>;diagnostic?:boolean
@@ -38,7 +38,7 @@ export function DreamPanel({person,conversations=[],onRun,diagnostic=false}:{
       const result=await onRun()
       setData(await readDreamDashboard(person))
       if (!result) setError('本周期已处理、任务正在运行，或暂无可整理会话。')
-    } catch {setError('无法启动整理，请稍后重试。')}
+    } catch (cause) {setError(cause instanceof Error ? cause.message : '无法启动整理，请稍后重试。')}
     finally {setBusy(false)}
   }
   async function update(trait:ProfileTrait,action:'confirm'|'correct'|'delete') {
@@ -71,9 +71,9 @@ export function DreamPanel({person,conversations=[],onRun,diagnostic=false}:{
     {error && <p role="alert">{error}</p>}
     {!diagnostic&&onRun&&<form className="memory-dream-schedule" aria-label="做梦整理时间" onSubmit={event=>{
       event.preventDefault()
-      const saved=writeLocalAuto({dreamEnabled:schedule.dreamEnabled,dreamTime:schedule.dreamTime},person)
+      writeLocalAuto({dreamEnabled:schedule.dreamEnabled,dreamTime:schedule.dreamTime},person)
       const persisted=readLocalAuto(person)
-      if(persisted.dreamEnabled!==saved.dreamEnabled||persisted.dreamTime!==saved.dreamTime){setError('未能保存当前助手的定时设置。');return}
+      if(persisted.dreamEnabled!==schedule.dreamEnabled||persisted.dreamTime!==schedule.dreamTime){setError('未能保存该助手的做梦时间。');return}
       setSchedule(persisted);setScheduleSaved(true);setError('')
     }}>
       <label><input type="checkbox" checked={schedule.dreamEnabled}
@@ -81,17 +81,17 @@ export function DreamPanel({person,conversations=[],onRun,diagnostic=false}:{
       <label>每天 <input type="time" aria-label="做梦整理时间" value={schedule.dreamTime} required
         onChange={event=>{setSchedule({...schedule,dreamTime:event.target.value});setScheduleSaved(false)}}/></label>
       <button type="submit">保存做梦时间</button>
-      <small>按设备时间，每天最多完成一次。有新对话才整理，到点未打开时当天回到栖间再补跑。</small>
+      <small>有新对话才生成本机夜记，不联网，不把梦境当成真实记忆。当天到点且栖间在运行时执行。</small>
       {scheduleSaved&&<small role="status">做梦时间已保存。</small>}
     </form>}
     {onRun && <button type="button" disabled={busy} onClick={()=>void run()}>{busy ? '整理中…' : '立即做梦整理'}</button>}
-    {latest?.counts && <p>合并 {latest.counts.merged} · 待观察 {latest.counts.observed} · 关联 {latest.counts.linked} · 摘要 {latest.summaryCount || 0}</p>}
+    {latest?.counts && <p>合并 {latest.counts.merged} · 归档 {latest.counts.archived||0} · 关联 {latest.counts.linked} · 摘要 {latest.summaryCount||0}</p>}
     {!!data?.relations.length && <details><summary>事实关联</summary><ul>{data.relations.map(row=><li key={row.id}>
       {({merge:'已合并',observe:'疑似同一事件',link:'已关联'})[row.decision as 'merge'|'observe'|'link']} · 证据 {row.evidenceMessageIds.join('、')}
     </li>)}</ul></details>}
     {!diagnostic && data && <>
       <details><summary>私密梦境回顾（{data.notes.length}）</summary>
-        {data.notes.map(note=><article key={note.id}><small>{new Date(note.createdAt).toLocaleString('zh-CN')} · 文学梦境</small><p>{note.monologue}</p><p>{note.summary}</p></article>)}
+        {data.notes.map(note=><article key={note.id}><small>{new Date(note.createdAt).toLocaleString('zh-CN')} · {note.kind==='local-sketch'?'本机夜记':'文学梦境'}</small><p>{note.monologue}</p><p>{note.summary}</p></article>)}
       </details>
       {Object.entries(subjects).map(([subject,title])=><details key={subject}><summary>{title}</summary>
         {data.traits.filter(trait=>trait.subject===subject).map(trait=><article key={trait.id}>

@@ -15,7 +15,7 @@ try{
   const backup=await until(()=>q('.backup-center'),'备份恢复后没有回到新入口')
   const fold=()=>q('[data-settings-disclosure=cloud]')
   check(tab('备份与恢复').getAttribute('aria-selected')==='true','未默认显示备份与恢复')
-  check(all('[role=tab]').map(e=>e.textContent).join('|')==='备份与恢复|问题诊断|工具看板|使用说明|关于栖间','五项顺序错误')
+  check(all('[role=tab]').map(e=>e.textContent).join('|')==='备份与恢复|问题诊断|工具看板|使用说明','设置标签错误')
   check(!fold().open&&!fold().querySelector('input')&&backup.nextElementSibling===fold(),'云同步不是在备份页底部或默认展开')
   fold().querySelector('summary').click()
   const draft=await until(()=>fold().querySelector('input'),'展开后没有云端配置')
@@ -34,22 +34,23 @@ try{
   tab('使用说明').click()
   const guide=await until(()=>q('.guide-page h1'),'使用说明没有加载')
   check(guide.textContent==='栖间使用说明'&&q('.guide-page').querySelectorAll('h2').length>=7&&!q('.guide-page details'),'说明书仍被折叠或有章节缺失')
-  const chapters=all('.guide-page h2').map(e=>e.textContent)
-  check(chapters.length===10&&chapters[1].includes('快速开始')&&chapters.at(-1).includes('常见问题'),'说明不是按上手到排障的顺序')
+  const chapters=all('.guide-page h2').map(e=>e.textContent).filter(text=>!text.includes('验收速查'))
+  check(chapters.length===9&&chapters[0].includes('快速开始')&&chapters.at(-1).includes('常见问题'),'说明不是按上手到排障的顺序：'+JSON.stringify(chapters))
   const manual=q('.guide-page').textContent
   for(const step of ['22:30','保存并试运行一次','旧定时任务已停用','不会迁移','情绪看板','同时注入地址','不是耗电统计','Token 使用明细']){
     check(manual.includes(step)&&window.AiHomeGuide?.includes(step),'新版说明漏项：'+step)
   }
-  check(!q('[aria-label="更新清单地址"]'),'说明和关于仍混在一起')
-  tab('关于栖间').click()
-  await until(()=>q('[aria-label="更新清单地址"]'),'关于没有更新配置')
-  check(!q('.guide-page')&&q('.qj-about-version')?.textContent.includes('网页版'),'关于仍重复显示说明，或当前版本缺失')
-  tab('使用说明').click()
-  await until(()=>q('.guide-page h1'),'无法切回说明书')
+  const version=q('.qj-about-version')
+  check(version?.textContent.includes('网页版')&&version.nextElementSibling?.querySelector('summary')?.textContent==='应用更新','说明顶部缺少版本或更新入口')
+  const updates=version.nextElementSibling
+  check(!updates.open,'应用更新应默认折叠')
+  updates.querySelector('summary').click()
+  check(updates.open&&updates.querySelector('[aria-label="更新清单地址"]'),'展开后没有应用更新设置')
   window.AiHomeSystem={status:()=>({}),appVersion:()=>'5.fixture-test'}
-  tab('关于栖间').click()
-  await until(()=>q('.qj-about-version')?.textContent.includes('5.fixture-test'),'关于未读取已安装应用版本')
-  check(q('.qj-about-version').previousElementSibling?.textContent.includes('应用更新'),'当前版本没放在更新区下面')
+  tab('备份与恢复').click()
+  await until(()=>q('.backup-center'),'不能切换回备份')
+  tab('使用说明').click()
+  await until(()=>q('.qj-about-version')?.textContent.includes('5.fixture-test'),'说明未读取已安装应用版本')
   delete window.AiHomeSystem
   tab('备份与恢复').click()
   await until(()=>q('.backup-center'),'不能回到备份')

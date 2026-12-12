@@ -1,0 +1,73 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import App from '/src/App.tsx'
+import {createRoot} from 'react-dom/client'
+import {memoryTransaction} from '/src/memoryDatabase.mjs'
+import {normalizeMemory} from '/src/memorySchema.mjs'
+const q=s=>document.querySelector(s)
+const all=s=>[...document.querySelectorAll(s)]
+const wait=(ms=45)=>new Promise(r=>setTimeout(r,ms))
+const until=async(fn,msg)=>{for(let i=0;i<140;i++){const val=await fn();if(val)return val;await wait()}throw Error(msg)}
+const check=(v,msg)=>{if(!v)throw Error(msg)}
+const original=window.fetch
+const calls=[]
+const root=createRoot(q('#app'))
+const a='assistant-yanweixi',b='assistant-yanshuo',origin='https://continuity.fixture.invalid/v1'
+const old=new Date(Date.now()-86400000).toISOString()
+const bad='亲眼见过鲸鱼飞过走廊'
+const task='下次核对沉船展览时段'
+const seedMemory=(person,id,content,extra={})=>normalizeMemory({id,person,title:content,content,scope:'private',category:'经历事件',
+ lifecycle:'active',createdBy:'user',createdAt:old,updatedAt:old,occurredAt:old,keywords:'',...extra})
+try{
+ const before={id:'old',title:'旧窗',updatedAt:old,messages:[
+   {id:'a-old',role:'user',content:'上次提过蓝色门票',at:old},
+   {id:'bad',role:'assistant',content:bad,at:old},
+ ]}
+ const now=new Date().toISOString()
+ const state={
+  assistants:[{id:a,name:'甲助手',createdAt:old},{id:b,name:'乙助手',createdAt:old}],
+  conversations:{[a]:[before,{id:'new',title:'新窗',updatedAt:now,messages:[{id:'bad-live',role:'assistant',content:bad,at:old}]}],
+    [b]:[{id:'b1',title:'乙窗',updatedAt:now,messages:[]}]},
+  activeConversationIds:{[a]:'new',[b]:'b1'},
+  modelConfig:{[a]:{endpoint:origin,model:'mock'},[b]:{endpoint:origin,model:'mock'}},
+  apiKey:{[a]:'only-fixture',[b]:'fixture-b'},
+  chatDisplay:{toolsEnabled:false,historyMode:'lean',timeEnabled:false},
+ }
+ for(const [key,value] of Object.entries(state))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
+ localStorage.setItem('ai-home.memoryHandoff.'+a,JSON.stringify({sessionId:'old',id:'a-old',at:old}))
+ await memoryTransaction(undefined,(_rows,store)=>{
+   for(const row of [seedMemory(a,'bad-memory',bad,{sourceConversationId:'new',sourceMessageIds:['bad-live']}),
+     seedMemory(a,'todo',task,{keywords:'待跟进'}),seedMemory(a,'secret-note','只有甲私密语境可见',{privacyLevel:'L3_intimate',keywords:'待跟进'}),
+     seedMemory(b,'b-only','乙的未完事项',{keywords:'待跟进'})])store.add(row)
+ })
+ window.fetch=async(url,init)=>{
+   if(new URL(String(url),location.href).origin===location.origin)return original(url,init)
+   check(String(url)===origin+'/chat/completions','unexpected provider request')
+   const request=JSON.parse(init.body);calls.push(request)
+   return new Response('data: '+JSON.stringify({choices:[{delta:{content:'夹具回执'}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+ }
+ root.render(React.createElement(App))
+ const home=await until(()=>all('.qj-home-chat-entry').find(n=>n.getAttribute('aria-label')==='打开甲助手的会话'),'缺少甲入口')
+ home.click()
+ async function send(text,n){
+  const input=await until(()=>q('.qj-compose-input'),'没有聊天输入框')
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,text)
+  input.dispatchEvent(new Event('input',{bubbles:true}))
+  ;(await until(()=>q('[aria-label="发送"]:not(:disabled)'),'不能发送')).click()
+  return until(()=>calls.length===n&&!q('[aria-label="停止生成"]')&&calls[n-1],'没有完成聊天')
+ }
+ const first=await send('记忆纠错：'+bad,1)
+ const system=first.messages.filter(row=>row.role==='system').map(row=>row.content).join('\n')
+ check(system.includes('已撤回')&&system.includes('换窗接力')&&system.includes(task)&&system.includes('上次提过蓝色门票'),'纠错回执或交接未发出')
+ check(!system.includes('乙的未完事项')&&!system.includes('甲私密语境'),'换窗串台')
+ check(!first.messages.some(row=>row.role==='assistant'&&String(row.content).includes(bad)),'撤回原话仍出现在历史')
+ const second=await send('你以前看到过什么？',2)
+ check(!JSON.stringify(second.messages).includes(bad),'明确回看时错误内容仍出现')
+ check(!second.messages.some(row=>typeof row.content==='string'&&row.content.includes('换窗接力')),'同一个窗口每轮重复接力')
+ check((await memoryTransaction(a)).find(row=>row.id==='bad-memory')?.factState==='retracted','纠错没有持久化')
+ q('#result').textContent='PASS'
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+finally{window.fetch=original;root.unmount()}
+</script></body></html>

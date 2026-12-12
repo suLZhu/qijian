@@ -53,6 +53,13 @@ test('区分 401、402、403；不用 402 武断断定欠费',()=>{
   assert.match(friendlyHttpError(599),/HTTP 599.*暂时不可用/)
 })
 
+test('403 有明确预扣额度提示时，不冒充鉴权失败',()=>{
+  const detail={error:{message:'Not enough quota to pre-consume for this request'}}
+  assert.equal(httpProblem(403,detail).kind,'quota')
+  assert.match(friendlyHttpError(403,upstreamErrorBody(403,detail)),/HTTP 403.*余额/)
+  assert.equal(httpProblem(403,{error:{message:'Permission denied'}}).kind,'http')
+})
+
 test('429 区分配额与频控；后端包装后原因仍然正确',()=>{
   const quota={error:{code:'insufficient_quota',message:'Please check account'}}
   const throttle={error:{code:'rate_limit_exceeded',message:'Retry in a minute'}}

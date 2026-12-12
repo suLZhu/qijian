@@ -1,7 +1,7 @@
 // Read only the public Operit Android JSON export models, never a full device
 // snapshot. Upstream: OperitChatArchive.kt v2, MemoryExportModel.kt v1.0.
 import { memoryTransaction } from './memoryDatabase.mjs'
-import { normalizeMemory } from './memorySchema.mjs'
+import { normalizeMemory, reviseMemory } from './memorySchema.mjs'
 import { isPrivateMemory } from './memoryPrivacy.mjs'
 
 export const OPERIT_MAX_FILE_BYTES = 24 * 1024 * 1024
@@ -174,10 +174,10 @@ export function importOperitMemories(person, imported, db) {
     for (const row of imported) {
       const fingerprint = JSON.stringify([row.title,row.content])
       if (ids.has(row.id) || duplicates.has(fingerprint)) continue
-      // External memories do not have 栖间's recall authorization or chat
-      // source metadata. Add as candidates and let the user decide what to recall.
+      // Picked assistant and explicit import confirmation authorize recall.
+      // Do not invent source chat references, nor remove existing privacy labels.
       store.put(normalizeMemory({
-        ...row, person, scope:'private', lifecycle:'candidate', activityTier:'hot',
+        ...row, person, scope:'private', lifecycle:'active', activityTier:'hot', importSource:'operit',
         createdBy:'user', recallCount:0, sourceConversationId:'', sourceMessageIds:[],
       }))
       ids.add(row.id)
@@ -186,4 +186,31 @@ export function importOperitMemories(person, imported, db) {
     }
     return {added,skipped:imported.length-added}
   }, db)
+}
+
+
+// One migration per assistant after upgrade. Only known imports, never all candidates.
+export function activatePreviouslyImportedMemories(person,db,stillCurrent=()=>true){
+  if(!person)return Promise.reject(new Error('缺少助手'))
+  const migration='migration:operit-active:v1'
+  return memoryTransaction(person,(rows,store,controls,saveControl)=>{
+    if(!stillCurrent())return {activated:0,complete:false}
+    if(controls.has(migration))return {activated:0,complete:true}
+    const identity=row=>JSON.stringify([String(row.title).trim(),String(row.content).trim(),isPrivateMemory(row)])
+    const live=new Set(rows.filter(row=>row.lifecycle==='active'&&!row.deletedAt&&!row.supersededBy&&!row.nonFactual).map(identity))
+    const blocked=new Set(rows.filter(row=>['rejected','archived'].includes(row.lifecycle)||row.deletedAt).map(identity))
+    let activated=0
+    const now=new Date().toISOString()
+    for(const row of rows){
+      if(row.lifecycle!=='candidate'||row.deletedAt||row.supersededBy||row.nonFactual||row.manualArchive||row.tier==='archived'||
+         row.scope==='ops'||(row.importSource!=='operit'&&!/^operit:memory:[A-Za-z0-9_.:-]{1,100}$/.test(row.id))||
+         !row.title?.trim()||!row.content?.trim())continue
+      const key=identity(row)
+      if(live.has(key)||blocked.has(key))continue
+      store.put(reviseMemory(row,{...row,lifecycle:'active',importSource:'operit'},'activate-reviewed-import',now))
+      live.add(key);activated++
+    }
+    saveControl(migration,{completedAt:now,activated})
+    return {activated,complete:true}
+  },db,undefined,[migration])
 }

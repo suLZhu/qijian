@@ -24,3 +24,10 @@ body.base-ui .qj-preview[data-chat-stationery] .qj-send[aria-label="发送"] {
   --qj-send-default-fg:var(--chat-paper-accent);
   --qj-send-default-border:var(--border-width) var(--border-style) var(--transparent);
 }
+
+/* Chat controls sit directly over the page art in both conversation surfaces. */
+body.base-ui :is(.qj-preview-chat,.qj-preview-circle-chat) :is(.qj-composer,.qj-compose-box){background-color:var(--transparent)}
+body.base-ui .qj-preview-circle-chat .qj-compose-actions .qj-send{
+  --qj-send-default-border:0;
+  background:var(--transparent);box-shadow:none;color:var(--accent-color)
+}

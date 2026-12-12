@@ -311,6 +311,19 @@ export function triggerAutoOrganize({ db, runner, bus, person, provider, display
   }
 }
 
+// Server mode has no Android local-chat store. Scheduled work only maintains
+// existing SQLite records; a separate request is required to invoke the model.
+export function maintainMemoryWithoutModel(db, person, {force=false, now=new Date()}={}) {
+  const cfg=readAutoConfig(db,person)
+  return force||cfg.enabled ? SQLiteMemoryProvider(db).maintain(person,cfg,now.getTime()) : {merged:0,archived:0}
+}
+
+export function tickMemoryMaintenance(db, now=new Date()) {
+  const people=listAutoPeople(db,readSnapshot(db))
+  for(const person of people)maintainMemoryWithoutModel(db,person,{now})
+  return people.length
+}
+
 // 一次 tick：读一次快照，逐个助手判断（快照只解析一遍）。
 export function tickMemoryAutoOrganize({ db, runner, bus, providerFor, displayNameFor, now = new Date() }) {
   const state = readSnapshot(db)

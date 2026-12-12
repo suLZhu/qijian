@@ -63,8 +63,8 @@ const orderKey=(person:string)=>phoneLayoutKey(person)+'.launcherOrder'
 function readOrder(person:string):string[]{
   try{const value:unknown=JSON.parse(localStorage.getItem(orderKey(person))||'[]');return Array.isArray(value)?[...new Set(value.filter((id):id is string=>typeof id==='string').map(id=>/^builtin:(stars|garden|diary)$/.test(id)?'builtin:memory':id))]:[]}catch{return []}
 }
-export function PhoneDesktop({person,name,avatar,online,selected,open,onSelect,onEvent,desktopTop}:{
-  person:string;name:string;avatar:ReactNode;online:boolean;selected:OpenPhoneApp|null;open:(app:PhoneBuiltin)=>void;onSelect:(app:OpenPhoneApp)=>void;onEvent?:WidgetBridge;desktopTop?:ReactNode
+export function PhoneDesktop({person,name,avatar,online,selected,open,onSelect,onEvent,desktopBottom}:{
+  person:string;name:string;avatar:ReactNode;online:boolean;selected:OpenPhoneApp|null;open:(app:PhoneBuiltin)=>void;onSelect:(app:OpenPhoneApp)=>void;onEvent?:WidgetBridge;desktopBottom?:ReactNode
 }){
   const items=usePhoneLayout(person)
   const [order,setOrder]=useState(()=>readOrder(person)),[error,setError]=useState('')
@@ -167,7 +167,6 @@ export function PhoneDesktop({person,name,avatar,online,selected,open,onSelect,o
     {error&&<p role="alert">{error}</p>}
     {selected ? item?<div className="phone-open-widget" key={item.id}>{widget(person,item,onEvent)}</div>:<p role="status">这个互动组件已不可用。</p> : <>
       <div ref={launcherScroll} className="phone-launcher-scroll">
-      {desktopTop}
       <section className="phone-assistant-note" aria-label="助手状态">
         <span className="qj-avatar">{avatar}</span><div><strong>{name}</strong><AssistantEmotionBadge assistantId={person} fallback="今天还没留下心情"/></div>
         <small className="phone-state">{online?'在线':'离线'}</small>
@@ -187,6 +186,7 @@ export function PhoneDesktop({person,name,avatar,online,selected,open,onSelect,o
           }}
           onClick={event=>{if(quietClick.current&&event.detail>0){quietClick.current=false;return}app.open()}}><app.Icon size={24}/><small>{app.label}</small></button>
       </div>)}</div>
+      {desktopBottom}
       </div>
       <nav className="phone-launcher-dock" aria-label="小手机固定应用">
         {dockApps.map(([id,label,Icon])=><button type="button" key={id} className="phone-app-icon" aria-label={label} onClick={()=>open(id)}><Icon size={24}/><small>{label}</small></button>)}

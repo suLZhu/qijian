@@ -43,6 +43,7 @@ try{
  const short='这一条先改好，等会验收'
  const long='这段文字用来检查窄屏聊天。'.repeat(7)
  const manual='第一行\n第二行'
+ const assistantProse='晚安\n小溪\n\n明天见\n![表情包：抱抱]('+wide+')\n睡个好觉'
  const groupKey='ai-home.companionCircle.chat.v1.'+JSON.stringify([owner,other].sort())
  localStorage.setItem(groupKey,JSON.stringify([
   {id:'u1',at:now,authorId:null,authorName:'用户',text:short,stickerId:asset},
@@ -53,7 +54,7 @@ try{
  localStorage.setItem(IMAGE_STICKERS_KEY,JSON.stringify([legacyUrl]))
  const rows=[
   message('assistant-mapped','assistant','![思考](思考)'),
-  message('assistant-marked','assistant','![表情包：抱抱]('+wide+')'),
+  message('assistant-marked','assistant',assistantProse),
   message('assistant-guide','assistant','![]('+guideUrl+')'),
   message('assistant-legacy','assistant','![]('+legacyUrl+')'),
   message('assistant-photo','assistant','![窗景原图]('+ordinaryUrl+')'),
@@ -97,6 +98,11 @@ try{
  check(user&&ai&&lines(user)===1&&lines(ai)===1,'相同短句未在两边统一成一行')
  check(lines(exact('.qj-message.mine .qj-message-content>p',long))>1,'长文字未按可用宽度自动折行')
  check(lines(exact('.qj-message.mine .qj-message-content>p',manual))===2,'主动输入的换行不该被合并')
+ const soft=exact('.qj-message.from .rich-markdown>p','晚安\n小溪')
+ check(soft&&lines(soft)===1&&!soft.querySelector('br'),'助手短句被单换行撑成多行')
+ check(soft.parentNode.children.length===2,'助手正文空行丢失')
+ const inlineSticker=soft.nextElementSibling.querySelector('img.qj-chat-sticker')
+ check(inlineSticker&&getComputedStyle(inlineSticker).display==='block','正文收行后表情没有单独占行')
  check(q('.qj-chat').scrollWidth<=q('.qj-chat').clientWidth+1,'聊天横向溢出')
  const otherPhotos=qa('.qj-message :is(.rich-text,.qj-message-attachment) img:not(.qj-chat-sticker)')
  check(otherPhotos.length===3,'普通照片或生图被误识别为贴纸')

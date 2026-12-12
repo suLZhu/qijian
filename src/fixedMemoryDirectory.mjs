@@ -1,6 +1,6 @@
 import {applyLargeChatRestore,readChatStorage} from './largeChatStore.mjs'
 import { fetchAlbumOriginal,publishAlbumOriginals } from './albumStore.mjs'
-import { MEMORY_PARTITION } from './memorySchema.mjs'
+import { MEMORY_PARTITION, keepNewerRetiredFact, memoryKey } from './memorySchema.mjs'
 import { memoryDirectoryBridge } from './memoryDirectoryBridge.mjs'
 import { appVersion } from './nativeSystem.mjs'
 import { MEMORY_DATABASE, MEMORY_DB_VERSION, warmupLocalMemory } from './memoryDatabase.mjs'
@@ -322,15 +322,20 @@ function installFixedRows(db,payload,directory,scopes,assets,preserveAlbums) {
     for (const name of JOURNALED_TABLES) {
       const store=tx.objectStore(name)
       if(name==='albums'&&preserveAlbums){for(const row of payload.tables.albums)store.put(row);continue}
-      const cursor=store.openKeyCursor()
+      const retired=new Map()
+      const cursor=name==='items'?store.openCursor():store.openKeyCursor()
       cursor.onsuccess=()=>{
         const current=cursor.result
         if (current) {
-          if (scopes.has(JSON.stringify(current.primaryKey.slice(0,4)))) store.delete(current.primaryKey)
+          if (scopes.has(JSON.stringify(current.primaryKey.slice(0,4)))){
+            if(name==='items'&&['superseded','retracted'].includes(current.value?.factState))retired.set(JSON.stringify(current.primaryKey),current.value)
+            store.delete(current.primaryKey)
+          }
           current.continue()
           return
         }
-        for (const row of payload.tables[name]) store.add(name === 'dreamJobs' && row.status === 'running' ? {...row,status:'queued',leaseUntil:0,retryAt:0} : row)
+        for (const row of payload.tables[name]) store.add(name==='items'?keepNewerRetiredFact(retired.get(JSON.stringify(memoryKey(row))),row):
+          name==='dreamJobs'&&row.status==='running'?{...row,status:'queued',leaseUntil:0,retryAt:0}:row)
       }
     }
     for(const asset of assets)tx.objectStore('albumAssets').put(asset)

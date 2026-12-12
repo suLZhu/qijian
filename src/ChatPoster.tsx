@@ -3,7 +3,7 @@ import './ChatPoster.css'
 import {IconClose} from './icons'
 import {useDialogLayer} from './useDialogLayer'
 
-type PosterMessage = { role:string; content:string; attachments?:{name:string}[] }
+type PosterMessage = { role:string; authorName?:string; content:string; attachments?:{name:string}[] }
 export function ChatPoster({messages,assistantName,userName,onClose,theme}:{messages:PosterMessage[];assistantName:string;userName:string;onClose:()=>void;theme?:CSSProperties}) {
   const canvas=useRef<HTMLCanvasElement>(null),panel=useRef<HTMLElement>(null)
   useDialogLayer(panel,onClose,{initialFocus:'.qj-poster-close',overlaySelector:'.qj-poster-overlay'})
@@ -14,7 +14,7 @@ export function ChatPoster({messages,assistantName,userName,onClose,theme}:{mess
     const width=900,pad=76,lineHeight=42,lines:{text:string;header:boolean}[]=[]
     ctx.font='28px sans-serif'
     for(const message of messages){
-      lines.push({text:message.role==='user'?userName:assistantName,header:true})
+      lines.push({text:message.authorName||(message.role==='user'?userName:assistantName),header:true})
       const content=message.content||message.attachments?.map(a=>'['+a.name+']').join(' ')||'[消息]'
       for(const para of content.split('\n')){
         let line=''

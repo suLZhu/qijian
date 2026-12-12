@@ -17,7 +17,7 @@ export const settingItems = [
   ['记忆管理','记忆查看、检索、整理'],
   ['工作流','定时触发、主动消息与自主生活'],
   ['安卓原生设置','通知、助手文件、应用锁、设备权限与后台运行'],
-  [maintenanceSettingsSection,'备份与恢复、问题诊断、工具看板、使用说明、关于栖间'],
+  [maintenanceSettingsSection,'备份与恢复、问题诊断、工具看板、使用说明'],
 ] as const
 
 export type SettingsSection = (typeof settingItems)[number][0]
@@ -39,6 +39,6 @@ export const settingTabs: Record<string, readonly string[]> = {
   '聊天与消息':['聊天展示','信息注入','表情包管理','工具调用'],
   '工作流':['工作流','自主生活'],
   '世界书与 MCP':['世界书','MCP','SKILL'],
-  [maintenanceSettingsSection]:['备份与恢复','问题诊断','工具看板','使用说明','关于栖间'],
+  [maintenanceSettingsSection]:['备份与恢复','问题诊断','工具看板','使用说明'],
 }
 export const assistantSettingTabs = new Set(['信息注入','助手主题','生图','语音','听觉','SKILL','记忆管理','自主生活','工具看板','Token 金额','Token 使用明细'])

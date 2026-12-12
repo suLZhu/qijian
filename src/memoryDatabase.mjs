@@ -1,5 +1,5 @@
 import { OUTBOX, JOURNAL_META, journalStore, journalStores } from './memoryJournal.mjs'
-import { MEMORY_SCOPE, memoryKey, memoryScope, normalizeMemory, reviseMemory } from './memorySchema.mjs'
+import { MEMORY_SCOPE, memoryKey, memoryScope, normalizeMemory, reviseMemory, keepNewerRetiredFact } from './memorySchema.mjs'
 // Independent local memory database. Legacy localStorage remains untouched.
 export const MEMORY_DATABASE = 'qijian-memory-v1'
 export const MEMORY_DB_VERSION = 6
@@ -246,10 +246,10 @@ export async function restoreLocalMemories(raw, db) {
     return incoming.map(row => {
       const normalized = normalizeMemory(row)
       const before = prior.get(JSON.stringify(memoryKey(normalized)))
-      const after = before ? reviseMemory(before, {
+      const after = keepNewerRetiredFact(before,before ? reviseMemory(before, {
         ...normalized,
         history:[...new Map([...before.history,...normalized.history].map(revision=>[JSON.stringify(revision),revision])).values()],
-      }, 'restore', new Date().toISOString()) : normalized
+      }, 'restore', new Date().toISOString()) : normalized)
       store.put(after)
       return {before, after}
     })

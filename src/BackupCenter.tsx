@@ -332,7 +332,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     }
     const {data} = operit
     if(!data)return
-    const kind = data.kind === 'chats' ? '会话' : '条候选记忆'
+    const kind = data.kind === 'chats' ? '会话' : '条记忆（直接生效）'
     const count = data.kind === 'chats' ? data.chats.length : data.memories.length
     if (!count) return
     operitBusy.current = true
@@ -351,7 +351,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       setOperit(null)
       setOperitAssistant('')
       setMessage('新增 ' + result.added + ' ' + kind + '，跳过重复 ' + result.skipped + ' 项。'
-        + (data.kind === 'memories' && result.added ? '可在「记忆管理 → 候选」审核。' : ''))
+        + (data.kind === 'memories' && result.added ? '可在「记忆管理 → 记忆记录」查看；原私密标记保留。' : ''))
     } catch (err) {
       if (mounted.current) setError(err instanceof Error ? err.message : 'Operit 导入失败')
     } finally {
@@ -400,7 +400,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
         {operit.data && <p className="backup-hint">{operit.data.kind === 'chats'
           ? '识别到 ' + operit.data.chats.length + ' 个会话、' + operit.data.messages + ' 条消息。仅导入当前选中的回复版本。'
             + (operit.data.omitted ? ' 跳过 ' + operit.data.omitted + ' 条非聊天或空消息。' : '')
-          : '识别到 ' + operit.data.memories.length + ' 条记忆，导入后进入候选，不会立即用于聊天。'
+          : '识别到 ' + operit.data.memories.length + ' 条记忆，导入后归到所选助手并直接生效，原私密标记保留。'
             + (operit.data.links ? ' 不导入 Operit 的记忆连线。' : '')}
           {operit.data.skip ? ' 另有 ' + operit.data.skip + ' 项重复或格式不支持。' : ''}
           {operit.data.redactions ? ' 已隐藏 ' + operit.data.redactions + ' 处疑似密钥或口令。' : ''}

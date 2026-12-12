@@ -1,4 +1,5 @@
 import {upstreamErrorBody,readHttpErrorDetail} from '../chatHttpError.mjs'
+import {CODEX_CLIENT_USER_AGENT} from '../codexClientVersion.mjs'
 // 订阅账号聊天协议适配：ChatGPT(Codex Responses) / Claude(Messages) / Grok(xAI Responses)。
 // 前端仍按 OpenAI Chat Completions 发请求，这里做「请求转换 + 流式事件转回 Chat Completions」。
 // 请求保留文本、用户图片和客户端工具调用；转换失败时显式报错。
@@ -404,7 +405,7 @@ export function subscriptionProtocolConfig(protocol, token, accountId) {
     // The backend has tightened validation over time; stale qijian/0.159 metadata can
     // authenticate and list models yet still fail on /codex/responses.
     originator: 'codex_cli_rs',
-    'User-Agent': 'codex_cli_rs/0.167.1 (Qijian Android)',
+    'User-Agent': CODEX_CLIENT_USER_AGENT,
     'Content-Type': 'application/json',
     Accept: 'text/event-stream',
   }

@@ -26,6 +26,13 @@ export function writeMemoryModels(next, person = '') {
   return normalized
 }
 
+// 供应商目录含内置与拉取到但未勾选的型号；它不是可选列表。
+export function memoryModelOptions(vendors) {
+  return vendors.filter(v => v.enabled !== false).flatMap(v =>
+    v.models.filter(m => m.selected && !m.hidden)
+      .map(m => ({ vendorId: v.id, model: m.id, label: v.name + ' · ' + m.name })))
+}
+
 function pickKey(vendor) {
   return (vendor && Array.isArray(vendor.keys) ? vendor.keys.find(k => k && k.value)?.value : '') || ''
 }
@@ -39,7 +46,7 @@ function embeddingsUrl(endpoint) {
 
 export function embeddingTarget(vendors, slotValue) {
   const vendor = (vendors || []).find(v => v && v.id === slotValue?.vendorId)
-  if (!vendor || !slotValue?.model || vendor.subscription || vendor.subscriptionAccountId || vendor.subscriptionChannel) return null
+  if (!vendor || vendor.enabled===false || !slotValue?.model || vendor.subscription || vendor.subscriptionAccountId || vendor.subscriptionChannel) return null
   return { endpoint: embeddingsUrl(vendor.endpoint), apiKey: pickKey(vendor), model: slotValue.model }
 }
 
@@ -58,7 +65,32 @@ export async function embedText(target, input, fetchImpl) {
   }
   const data = await response.json().catch(() => null)
   const vector = data?.data?.[0]?.embedding
-  return Array.isArray(vector) && vector.length ? vector : null
+  return validMemoryVector(vector) ? vector : null
+}
+
+export function validMemoryVector(value) {
+  return Array.isArray(value)&&value.length>0&&value.length<=4096&&value.every(Number.isFinite)
+}
+
+export async function embedMemoryBatch(target, input, fetchImpl = directModelFetch) {
+  if(!target?.endpoint||!target.model||!input.length||input.length>16)throw Error('向量模型或批次数量无效。')
+  const response=await fetchImpl(target.endpoint,{
+    method:'POST',signal:AbortSignal.timeout(12000),
+    headers:{'Content-Type':'application/json',...(target.apiKey?{Authorization:'Bearer '+target.apiKey}:{})},
+    body:JSON.stringify({model:target.model,input}),
+  })
+  if(!response.ok)throw Error('向量索引失败（HTTP '+response.status+'），原记忆未改动。')
+  const data=await response.json()
+  const rows=data?.data
+  if(!Array.isArray(rows)||rows.length!==input.length)throw Error('向量接口未返回完整批次。')
+  const vectors=Array(input.length)
+  for(const item of rows){
+    const i=item?.index
+    if(!Number.isInteger(i)||i<0||i>=vectors.length||vectors[i]||!validMemoryVector(item.embedding))throw Error('向量回包不完整或次序无效。')
+    vectors[i]=item.embedding
+  }
+  if(vectors.some(vector=>vector.length!==vectors[0].length))throw Error('向量维度不一致。')
+  return vectors
 }
 
 export function cosine(a, b) {

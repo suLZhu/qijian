@@ -13,3 +13,5 @@ export function normalizeEmotionState(value:unknown):EmotionState|null
 export function parseEmotionResponse(value:unknown):EmotionState|null
 export function buildEmotionRequest(userText:string,assistantText:string):EmotionRequest
 export function classifyTurnEmotion(input:{userText:string;assistantText:string;request:(body:EmotionRequest,signal?:AbortSignal)=>Promise<Response>;signal?:AbortSignal}):Promise<EmotionState|null>
+
+export function classifyLocalTurnEmotion(assistantText: unknown): ReturnType<typeof normalizeEmotionState>

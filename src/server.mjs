@@ -48,7 +48,7 @@ import { decideApproval, isPending } from './server/agent/ApprovalGate.mjs'
 import { createChatActivity } from './server/chatActivity.mjs'
 import { initProactiveHeat, coolHeat, readHeat, dispatchProactiveRun, recoverInterruptedWakes } from './server/agent/ProactiveHeat.mjs'
 import { initMemoryStore, SQLiteMemoryProvider, MEMORY_LIFECYCLES, importMemoryRecords } from './server/agent/MemoryStore.mjs'
-import { initMemoryAutoOrganize, autoConfigStatus, saveAutoConfig, tickMemoryAutoOrganize, triggerAutoOrganize } from './server/agent/MemoryAutoOrganize.mjs'
+import { initMemoryAutoOrganize, autoConfigStatus, saveAutoConfig, maintainMemoryWithoutModel, tickMemoryMaintenance, triggerAutoOrganize } from './server/agent/MemoryAutoOrganize.mjs'
 import { initWorkspace, readWorkspaceConfig, saveWorkspaceConfig, runWorkspaceAction } from './server/workspace.mjs'
 import { handleSubscriptionChat } from './server/subscriptionChat.mjs'
 import { initWidgets, listWidgets, createWidget, updateWidget, deleteWidget } from './server/widgets.mjs'
@@ -792,6 +792,13 @@ const apiServer = createServer(async (req, res) => {
       return send(res, 200, { enabled: saved.enabled, minMessages: saved.minMessages, minChars: saved.minChars, minDays: saved.minDays, autoConfirm: saved.autoConfirm, rules: saved.rules, autoMerge: saved.autoMerge, archiveAfterDays: saved.archiveAfterDays, lastRunAt: saved.lastRunAt })
     } catch (error) { return send(res, error.status || 400, { error: error.message || '保存失败' }) }
   }
+  if (url.pathname === '/api/memory/maintenance' && req.method === 'POST') {
+    try {
+      const body = await readBody(req)
+      if (!isValidAssistantId(body.person)) return send(res, 400, { error: '无效人物' })
+      return send(res, 200, {ok:true,maintenance:maintainMemoryWithoutModel(db,body.person,{force:true})})
+    } catch (error) { return send(res, error.status || 400, { error: error.message || '维护失败' }) }
+  }
   if (url.pathname === '/api/memory/auto-config/run' && req.method === 'POST') {
     try {
       const body = await readBody(req)
@@ -1210,12 +1217,10 @@ const API_PORT = Number(process.env.AI_HOME_PORT) || 4180
 const API_BIND = process.env.AI_HOME_BIND || '127.0.0.1'
 apiServer.listen(API_PORT, API_BIND, () => console.log(`AI Home private data API listening on ${API_BIND}:${API_PORT}`))
 
-// 记忆自动整理：每 5 分钟扫一次。是否整理只看确定性规则（last_run_at + 新增
-// 条数/字数/天数，任一满足）；只有与用户原句核对通过的条目默认生效。
+// 后台只执行数据库维护，不启动模型任务。
 function runMemoryAutoTick() {
   try {
-    const result = tickMemoryAutoOrganize({ db, runner: agentRunner, bus: agentEvents, providerFor, displayNameFor })
-    if (result.dispatched.length) console.log(`[memory-auto] dispatched ${result.dispatched.map(item => item.person).join(', ')}`)
+    tickMemoryMaintenance(db)
   } catch (error) { console.error('[memory-auto]', error.message) }
 }
 setInterval(runMemoryAutoTick, 5 * 60_000).unref()

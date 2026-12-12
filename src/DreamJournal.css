@@ -11,23 +11,33 @@
   --dream-crease: color-mix(in srgb, var(--text-secondary) 13%, var(--transparent));
   --dream-line: color-mix(in srgb, var(--divider-color) 65%, var(--transparent));
   --dream-book-font: var(--qj-paper-heading-font, var(--font-family, serif));
-  width: min(100%, 32rem);
-  margin-inline: auto;
+  width: 100%;
+  display:flex;flex:1 0 auto;flex-direction:column;
+}
+.qj-main[data-dream-reader], .qj-main[data-dream-reader] .memory-scene-theme-scope,
+.phone-memory-space[data-dream-reader], .phone-memory-space[data-dream-reader]>[data-memory-scene=dream]{
+  display:flex;flex-direction:column;
+}
+.qj-main[data-dream-reader] .memory-scene-theme-scope,
+.phone-memory-space[data-dream-reader], .phone-memory-space[data-dream-reader]>[data-memory-scene=dream]{flex:1 0 auto}
+.phone-memory-space[data-dream-reader]{padding:0;min-block-size:0;
 }
 .dream-journal-paper {
   position: relative;
   display: flex;
   flex-direction: column;
-  min-block-size: clamp(21rem, 55svh, 38rem);
+  flex:1 0 auto;
+  min-block-size: 0;
+  touch-action:pan-y;
   padding: var(--space-6) clamp(var(--space-5), 7vw, calc(var(--space-6) * 2));
+  padding-block-end:calc(var(--space-6) + var(--app-safe-bottom,0px));
   isolation: isolate;
   background:
     linear-gradient(90deg, var(--dream-crease), var(--transparent) var(--space-3)),
     radial-gradient(ellipse at 92% 4%, color-mix(in srgb, var(--accent-color) 7%, var(--transparent)), var(--transparent) 46%),
     var(--dream-paper);
-  border: var(--border-width) var(--border-style) var(--border-color);
-  border-radius: var(--radius-control) var(--radius-card) var(--radius-card) var(--radius-control);
-  box-shadow: var(--shadow-card);
+  border:none;
+  border-radius:0;
 }
 .dream-journal-paper[data-dream-cover=true] {
   align-items: center;
@@ -62,15 +72,13 @@
   text-shadow: 0 var(--border-width) var(--bg-surface);
 }
 .dream-journal-paper[data-dream-cover=true] p { margin: 0; color: var(--text-secondary); }
-.dream-journal button.dream-journal-open {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: var(--ui-control-height);
-  margin-block-start: var(--space-4);
-  color: var(--text-primary);
-  border: 0;
-  background: var(--transparent);
+.dream-journal .dream-journal-key:not(:focus-visible){
+  position:absolute;inline-size:1px;block-size:1px;padding:0;margin:0;overflow:hidden;clip-path:inset(50%);
+  border:0;white-space:nowrap;
+}
+.dream-journal .dream-journal-key:focus-visible{
+  position:absolute;inset-inline-start:var(--space-3);inset-block-end:var(--space-2);
+  z-index:2;background:var(--bg-surface);color:var(--text-primary);padding:var(--space-2);
 }
 .dream-journal-paper header {
   padding-block-end: var(--space-3);

@@ -5,11 +5,11 @@ export type ProfileTrait = {
   updatedAt:number; deletedAt?:number|null; supersededAt?:number; supersededBy?:string
 }
 export type DreamJob = {
-  id:string;updatedAt:number;status:'running'|'queued'|'success';mode?:'full'|'basic'|'offline';
-  reason?:string;attempts:number;counts?:{merged:number;observed:number;linked:number};traitCount?:number;summaryCount?:number;dreamSaved?:boolean
+  id:string;updatedAt:number;status:'running'|'queued'|'success';mode?:'full'|'basic'|'offline'|'local';
+  reason?:string;attempts:number;counts?:{merged:number;archived?:number;observed:number;linked:number};traitCount?:number;summaryCount?:number;dreamSaved?:boolean
 }
 export type DreamRelation={id:string;decision:string;targetId:string;sourceId:string;evidenceMessageIds:string[];evidence?:Evidence[];updatedAt?:number}
-export type DreamNote = {id:string;createdAt:number;monologue:string;summary:string;nonFactual:true;relations?:DreamRelation[]}
+export type DreamNote = {id:string;createdAt:number;monologue:string;summary:string;nonFactual:true;kind?:'local-sketch';relations?:DreamRelation[]}
 export type DreamDashboard = {jobs:DreamJob[];notes:DreamNote[];traits:ProfileTrait[];relations:DreamRelation[]}
 export function readDreamDashboard(person:string,db?:IDBDatabase,partition?:{workspaceId:string;userId:string;personaVersion:string},full?:boolean):Promise<DreamDashboard>
 export function readLatestDreamNote(person:string,db?:IDBDatabase,partition?:{workspaceId:string;userId:string;personaVersion:string}):Promise<DreamNote|null>

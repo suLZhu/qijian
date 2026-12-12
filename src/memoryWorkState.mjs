@@ -27,6 +27,7 @@ function markedText(value) {
 
 export function hasUnresolvedMemoryWork(record) {
   if (!record || typeof record !== 'object') return false
+  if(record.ledgerWorkState==='open'||record.ledgerWorkState==='closed')return record.ledgerWorkState==='open'
   const current = record.currentState || {}
   // Canonical state transitions supersede stale categories or titles. A
   // conflicting pair of explicit status fields remains protected (fail closed).

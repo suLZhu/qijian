@@ -56,7 +56,7 @@ export function normalizeRichText(text) {
 }
 
 /** Markdown → HTML（不消毒；消毒在浏览器端交给 DOMPurify）。 */
-export function markdownToHtml(text) {
+export function markdownToHtml(text, { softWrap = false } = {}) {
   const source = normalizeRichText(text)
   if (!source.trim()) return ''
   const renderer=new marked.Renderer()
@@ -66,7 +66,7 @@ export function markdownToHtml(text) {
     const href=resolveChatStickerUrl(token.href,token.text)
     return renderImage.call(this,href?{...token,href}:token)
   }
-  const html = marked.parse(source, { async: false, gfm: true, breaks: true, renderer })
+  const html = marked.parse(source, { async: false, gfm: true, breaks: !softWrap, renderer })
   return typeof html === 'string' ? html : ''
 }
 

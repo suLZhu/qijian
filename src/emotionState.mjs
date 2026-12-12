@@ -62,3 +62,17 @@ export async function classifyTurnEmotion({userText,assistantText,request,signal
   if (signal?.aborted || raw.length > 128000) return null
   try { return parseEmotionResponse(JSON.parse(raw)) } catch { return parseEmotionResponse(raw) }
 }
+
+// An offline hint, not an inference about the user or a generated inner voice.
+// Only explicit, unquoted assistant wording supplies a signal.
+export function classifyLocalTurnEmotion(assistantText) {
+  const text=typeof assistantText==='string'?assistantText.trim().slice(-1600):''
+  if(!text||/["“”「」『』？?]/u.test(text))return null
+  const cues=[
+    ['思念',/(?:^|[，。！；\s])我(?:有点|很|好)?想你(?:了|[，。！；\s]|$)/u],
+    ['雀跃',/(?:^|[，。！；\s])我(?:有点|很|真|好|挺|太)?(?:开心|高兴)(?:了|[，。！；\s]|$)/u],
+    ['委屈',/(?:^|[，。！；\s])我(?:有点|很|好|挺)?(?:委屈|难过)(?:了|[，。！；\s]|$)/u],
+    ['嗔怒',/(?:^|[，。！；\s])我(?:有点|很|真|好|挺)?生气(?:了|[，。！；\s]|$)/u],
+  ].filter(([,pattern])=>pattern.test(text))
+  return cues.length===1?normalizeEmotionState({primaryEmotion:cues[0][0],emotionIntensity:2,confidence:0.55}):null
+}

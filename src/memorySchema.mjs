@@ -64,3 +64,11 @@ export function reviseMemory(previous, next, reason, changedAt) {
     history:[...next.history,{state:previous.currentState, changedAt, reason}],
   }
 }
+
+// An older backup with the same ID must not make a known-outdated or false fact
+// current again. Explicitly deleting the tombstone remains the user's choice.
+export function keepNewerRetiredFact(current,incoming) {
+  if(!current||!['superseded','retracted'].includes(current.factState))return incoming
+  if(!['superseded','retracted'].includes(incoming.factState))return current
+  return String(current.factChangedAt||'')>=String(incoming.factChangedAt||'')?current:incoming
+}

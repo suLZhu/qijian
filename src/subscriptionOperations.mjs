@@ -2,6 +2,7 @@ import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import { performSubscriptionLogin } from './subscriptionLogin.mjs'
 import { exchangeOAuthCode, refreshTokenRequest } from './subscriptionOAuth.mjs'
 import { codexImageOutputOptions } from './imageOutputOptions.mjs'
+import { CODEX_CLIENT_VERSION, CODEX_CLIENT_USER_AGENT } from './codexClientVersion.mjs'
 
 const result = (status, data) => ({ status, data })
 
@@ -50,11 +51,11 @@ async function codexModels(b, subscriptionFetch) {
     const headers = {
       Authorization: 'Bearer ' + token,
       originator: 'codex_cli_rs',
-      'User-Agent': 'codex_cli_rs/0.167.1 (Qijian Android)',
+      'User-Agent': CODEX_CLIENT_USER_AGENT,
       Accept: 'application/json',
     }
     if (accountId) headers['chatgpt-account-id'] = accountId
-    const upstream = await subscriptionFetch('https://chatgpt.com/backend-api/codex/models?client_version=0.167.1', {
+    const upstream = await subscriptionFetch('https://chatgpt.com/backend-api/codex/models?client_version=' + CODEX_CLIENT_VERSION, {
       headers, redirect: 'error', signal: AbortSignal.timeout(15000),
     })
     const text = await upstream.text()

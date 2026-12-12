@@ -134,12 +134,10 @@
 }
 .qj-circle-message.is-mine :is(.qj-circle-chat-image,.qj-chat-sticker){margin-inline-start:auto}
 .qj-circle-compose{position:relative;flex:none}
-.qj-circle-compose .qj-composer{background:var(--chat-composer-chrome,var(--bg-page))}
 .qj-circle-compose .qj-compose-box,.qj-circle-modes,.qj-circle-message :is(p,.qj-circle-tool-bubble){
   border-radius:var(--qj-circle-radius,var(--radius-control))
 }
 .qj-circle-compose .qj-compose-actions>.qj-icon{border:0;background:var(--transparent);color:var(--accent-color)}
-.qj-circle-compose .qj-compose-actions .qj-send{background:var(--qj-send-bg,var(--bg-subtle));color:var(--accent-color)}
 .qj-circle-latest{
   position:absolute;inset-block-end:100%;z-index:1;inset-inline-end:var(--qj-pad-right)
 }
@@ -282,17 +280,28 @@ body.base-ui [data-default-flower].qj-preview-circle-chat{--qj-circle-radius:var
 .qj-moments-likes+.qj-circle-comments{border-block-start:var(--border-width) var(--border-style) var(--divider-color)}
 
 .qj-phone-calendar{
-  display:grid;inline-size:100%;max-inline-size:24rem;margin-inline:auto;
-  margin-block-end:var(--space-2);gap:var(--space-1);
+  display:grid;inline-size:100%;margin-block-start:auto;padding-block-start:var(--space-3);
+  grid-template-columns:repeat(4,minmax(0,1fr));column-gap:var(--space-1);align-items:end;
+}
+.phone-space .qj-phone-calendar button:is(.qj-circle-mini-calendar,.qj-circle-game){
+  background:transparent;box-shadow:none;
 }
 .qj-phone-calendar .qj-circle-mini-calendar{
-  grid-column:auto;aspect-ratio:auto;block-size:clamp(152px,44vw,184px);
-  --mini-calendar-inset:var(--space-3);
+  grid-column:span 2;inline-size:100%;aspect-ratio:1;block-size:auto;
+  --mini-calendar-title:24px;--mini-calendar-inset:var(--space-1);
 }
-.qj-phone-calendar .qj-circle-mini-grid{inset-block-end:var(--space-6)}
+.qj-phone-calendar .qj-circle-mini-grid{
+  inset-block-end:max(22px,var(--space-5));column-gap:1px;font-size:clamp(9px,3vw,12px)
+}
 .qj-circle-mini-today{
   position:absolute;inset: auto var(--mini-calendar-inset) var(--space-1);
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start;
   color:var(--text-secondary);font-size:var(--type-meta);
 }
-.qj-phone-calendar .qj-circle-game{justify-self:end;font-size:var(--type-meta)}
+.qj-phone-calendar .qj-circle-game{grid-column:span 2;min-inline-size:0;justify-self:end;font-size:var(--type-meta)}
+
+.qj-circle-message.selecting{position:relative;inline-size:100%;align-self:stretch;padding-inline-start:var(--space-6);cursor:pointer}
+.qj-circle-select{position:absolute;inset-inline-start:0;inset-block-start:var(--space-2);accent-color:var(--accent-color)}
+.qj-circle-message.is-mine .qj-message-icon-actions{justify-content:flex-end}
+.qj-circle-message .qj-message-icon-actions{display:flex;flex-wrap:wrap;margin-block-start:var(--space-half)}
+.qj-circle-compose[hidden]{display:none}

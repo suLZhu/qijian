@@ -31,6 +31,21 @@ function checkDrawings(count){
   return doodles.map(el=>el.dataset.dreamDoodle).join(',')
 }
 const back=()=>click('.qj-topbar button[aria-label="返回"]')
+function tapPage(side,move=0){
+  const paper=q('.dream-journal-paper'),box=paper.getBoundingClientRect()
+  const x=box.left+box.width*(side==='left'?.24:.76),y=box.top+55
+  const init={bubbles:true,button:0,clientX:x,clientY:y,pointerId:7,isPrimary:true,pointerType:'touch'}
+  paper.dispatchEvent(new PointerEvent('pointerdown',init))
+  if(move)paper.dispatchEvent(new PointerEvent('pointermove',{...init,clientY:y+move}))
+  paper.dispatchEvent(new PointerEvent('pointerup',init))
+  paper.dispatchEvent(new MouseEvent('click',init))
+}
+function checkFullPage(){
+  const main=q('.qj-main').getBoundingClientRect(),paper=q('.dream-journal-paper').getBoundingClientRect()
+  check(Math.abs(main.top-paper.top)<=2&&paper.bottom>=main.bottom-2&&Math.abs(main.width-paper.width)<=2,'夜梦没有铺满阅读区')
+  check(!q('.dream-journal .phone-memory-pager,.dream-journal .dream-journal-key svg'),'夜梦还有可见翻页图标')
+}
+
 try {
   const createdAt=Date.now()
   const scope={workspaceId:'local',userId:'local',assistantId:'assistant-yanweixi',personaVersion:'1'}
@@ -46,6 +61,7 @@ try {
   const open='.dream-journal-open'
   const defaultOpen=await wait(()=>q(open),'没有花笺日记入口')
   check(defaultOpen.textContent.includes('翻开日记')&&!q('.dream-illustrations'),'花笺日记被改成蜡笔画集')
+  checkFullPage()
 
   setActivePack('qijian-crayon-childbook')
   window.dispatchEvent(new Event('aihome:theme-pack'))
@@ -53,14 +69,17 @@ try {
   check(gallery.querySelector(open).textContent.includes('翻开画集'),'封面的画集入口不正确')
   checkDrawings(6)
   check(clear(gallery.querySelector('article')),'蜡笔画集封面仍叠着实底')
-  await click(open)
+  tapPage('right')
   await wait(()=>q('.dream-journal-content')?.textContent.includes('纸船漂过窗边。'),'画集第一篇正文改变')
+  checkFullPage()
+  tapPage('right',30)
+  check(q('.dream-journal-page-number')?.textContent==='01','竖向滚动手势触发翻页')
   check(q('article time[datetime]')&&q('.dream-journal-page-number')?.textContent==='01','画集首篇日期或页码丢失')
   const first=checkDrawings(3)
-  await click('[aria-label="下一页"]')
+  tapPage('right')
   await wait(()=>q('.dream-journal-content')?.textContent.includes('星星藏进口袋。'),'画集第二篇正文改变')
   check(checkDrawings(3)!==first&&q('.dream-journal-page-number').textContent==='02','实际翻页后仍使用同一套涂鸦')
-  await click('[aria-label="上一页"]');await click('[aria-label="回到封面"]')
+  tapPage('left');await wait(()=>q('.dream-journal-page-number')?.textContent==='01','左侧没有上一页');tapPage('left');await wait(()=>q('.dream-journal-open'),'左侧没有回封面')
   checkDrawings(6)
   await back()
   await wait(()=>q('.phone-launcher-dock'),'画集无法回到小手机')

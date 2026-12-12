@@ -82,3 +82,20 @@ test('仅完整 HTML 围栏进入网页预览，保留前后 Markdown 且不执�
   assert.deepEqual(partitionHtmlPreviews(source).map(x=>[x.kind,x.text.trim()]),[['markdown','前置说明'],['preview','<h1>可见</h1>'],['markdown','后置说明']])
   assert.deepEqual(partitionHtmlPreviews('```html\n<div>等待'),[{kind:'markdown',text:'```html\n<div>等待'}])
 })
+
+test('助手正文的普通换行不强制断行，保留明确段落和图文位置', () => {
+  const text = '晚安\n小溪\n\n明天见\n![思考](思考)\n睡个好觉'
+  const html = markdownToHtml(text, { softWrap: true })
+  assert.doesNotMatch(html, /<br>/)
+  assert.match(html, /<p>晚安\n小溪<\/p>\n<p>明天见\n<img [^>]+alt="思考">\n睡个好觉<\/p>/)
+  assert.match(markdownToHtml(text), /晚安<br>小溪/)
+})
+
+test('助手段落收行不破坏显式换行、列表、表格与代码', () => {
+  const text = '第一行  \n第二行\n\n- 甲\n- 乙\n\n| 名称 |\n| --- |\n| 数据 |\n\n```\n行1\n行2\n```'
+  const html = markdownToHtml(text, { softWrap: true })
+  assert.match(html, /第一行<br>第二行/)
+  assert.match(html, /<li>甲<\/li>\n<li>乙<\/li>/)
+  assert.match(html, /<td>数据<\/td>/)
+  assert.match(html, /<pre><code>行1\n行2\n<\/code><\/pre>/)
+})

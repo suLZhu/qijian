@@ -1,7 +1,7 @@
 // Shared by the Node server and the Android/Web local backend.
 // HTTP semantics: RFC 9110 §§15.5–15.6. Provider codes refine, never change retry policy.
 const MAX_HINT = 90
-const QUOTA = /\b(?:insufficient[_ -](?:quota|credits?|balance)|(?:quota|credits?|balance)[_ -](?:exceeded|exhausted|depleted)|billing[_ -]hard[_ -]limit[_ -]reached|organization[_ -]usage[_ -]limit[_ -]exceeded|out of (?:credits?|quota)|(?:run out of|not enough) credits?|exceeded your current quota|credit balance is too low)\b|余额(?:不足|耗尽)|(?:配额|额度)(?:不足|耗尽|已用完)/i
+const QUOTA = /\b(?:insufficient[_ -](?:quota|credits?|balance)|(?:quota|credits?|balance)[_ -](?:exceeded|exhausted|depleted)|billing[_ -]hard[_ -]limit[_ -]reached|organization[_ -]usage[_ -]limit[_ -]exceeded|out of (?:credits?|quota)|(?:run out of|not enough) (?:credits?|quota|balance)|exceeded your current quota|credit balance is too low)\b|余额(?:不足|耗尽)|(?:配额|额度)(?:不足|耗尽|已用完)/i
 
 const messages = {
   400: '请求参数或格式不被接受，请核对模型 ID、接口协议和请求设置。',
@@ -67,7 +67,7 @@ export function httpProblem(status, detail) {
   const n = Number(status)
   const code = Number.isInteger(n) && n >= 400 && n <= 599 ? n : 0
   const value = parse(detail)
-  const quota = [400,402,429].includes(code) && (value?.httpReason === 'quota' ||
+  const quota = [400,402,403,429].includes(code) && (value?.httpReason === 'quota' ||
     QUOTA.test([value?.error?.code,value?.error?.type,value?.code,value?.type,errorText(value)].filter(v=>typeof v==='string').join(' ')))
   return {
     status:code,

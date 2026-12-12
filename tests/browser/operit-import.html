@@ -60,7 +60,7 @@ try{
     check(saved.messages[1].at===new Date(time+2000).toISOString(),'刷新后时间丢失')
     check(!imported(B),'聊天导入串助手')
     check(saved.privacyLevel==='L3_intimate' && saved.messages.every(row=>row.privacyLevel==='L3_intimate'),'聊天默认私密保护未写入')
-    check((await memoryTransaction(B)).some(row=>row.id==='operit:memory:fixture-memory' && row.lifecycle==='candidate'),'刷新后记忆不在助手候选')
+    check((await memoryTransaction(B)).some(row=>row.id==='operit:memory:fixture-memory' && row.lifecycle==='active'),'刷新后记忆未在所选助手生效')
     check(!(await memoryTransaction(A)).some(row=>row.id==='operit:memory:fixture-memory'),'记忆导入串助手')
     sessionStorage.removeItem('fixture-operit-import-reload')
     q('#result').textContent='PASS'

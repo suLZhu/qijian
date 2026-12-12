@@ -11,3 +11,5 @@ export function parseOperitExport(raw:string): OperitPreview
 export function protectOperitChats(chats:OperitChat[], enabled:boolean):OperitChat[]
 export function appendOperitChats<T extends {id:string}>(current:Record<string,T[]>, person:string, imported:T[]): OperitResult & {conversations:Record<string,T[]>}
 export function importOperitMemories(person:string, imported:OperitMemory[], db?:IDBDatabase): Promise<OperitResult>
+
+export function activatePreviouslyImportedMemories(person:string,db?:IDBDatabase,stillCurrent?:()=>boolean):Promise<{activated:number;complete:boolean}>

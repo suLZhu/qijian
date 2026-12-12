@@ -1,6 +1,5 @@
 import {useRef,useState} from 'react'
 import type {DreamNote} from './dreamStore.mjs'
-import {IconBack,IconChevronRight} from './icons'
 import './DreamJournal.css'
 
 const dreamDate=new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'long',day:'numeric'})
@@ -23,19 +22,35 @@ function DreamDrawings({cover,index}:{cover?:boolean;index:number}){
 export function DreamJournal({notes,illustrated=false,radio=false}:{notes:DreamNote[];illustrated?:boolean;radio?:boolean}){
   const [page,setPage]=useState(0)
   const paper=useRef<HTMLElement>(null)
+  const tap=useRef<{x:number;y:number;moved:boolean}|null>(null)
   const index=Math.min(page,notes.length)
   const note=index?notes[index-1]:undefined
   const date=note&&new Date(note.createdAt)
   function turn(next:number){
-    setPage(Math.max(0,Math.min(notes.length,next)))
+    const target=Math.max(0,Math.min(notes.length,next))
+    if(target===index)return
+    setPage(target)
     paper.current?.closest('.qj-main')?.scrollTo({top:0})
   }
   return <div className="dream-journal" data-dream-illustrated={illustrated||undefined} data-dream-radio={radio||undefined} onKeyDown={event=>{
     if(event.key==='ArrowLeft'&&index>0){event.preventDefault();turn(index-1)}
     if(event.key==='ArrowRight'&&index<notes.length){event.preventDefault();turn(index+1)}
   }}>
-    <article ref={paper} key={note?.id??'cover'} className="dream-journal-paper phone-memory-dream-page"
-      data-dream-cover={!note} aria-label={note?'梦境正文':'夜梦回响封面'}>
+    <article ref={paper} className="dream-journal-paper phone-memory-dream-page"
+      data-dream-cover={!note} onPointerDown={event=>{
+        tap.current=event.isPrimary&&event.button===0?{x:event.clientX,y:event.clientY,moved:false}:null
+      }} onPointerMove={event=>{
+        const start=tap.current
+        if(start&&Math.hypot(event.clientX-start.x,event.clientY-start.y)>8)start.moved=true
+      }} onPointerCancel={()=>{tap.current=null}}
+      onClick={event=>{
+        const start=tap.current
+        tap.current=null
+        if(!start||start.moved||window.getSelection()?.toString()||
+          (event.target instanceof Element&&event.target.closest('button')))return
+        const bounds=event.currentTarget.getBoundingClientRect()
+        turn(note?index+(event.clientX>=bounds.left+bounds.width/2?1:-1):1)
+      }} aria-label={note?'梦境正文':'夜梦回响封面'}>
       {note?<>
         <header>
           {date&&Number.isFinite(date.getTime())?<time dateTime={date.toISOString()}>{dreamDate.format(date)}，{dreamWeekday.format(date)}</time>:<span>未记日期</span>}
@@ -43,7 +58,7 @@ export function DreamJournal({notes,illustrated=false,radio=false}:{notes:DreamN
         {illustrated&&<DreamDrawings index={index}/>}
         <p className="dream-journal-content">{note.monologue?.trim()?note.monologue:note.summary}</p>
         <footer>
-          <small>梦中想象，非真实记忆</small>
+          <small>{note.kind==='local-sketch'?'本机夜记 · 非真实记忆':'梦中想象，非真实记忆'}</small>
           <span className="dream-journal-page-number" aria-label={'第 '+index+' 页'}>{String(index).padStart(2,'0')}</span>
         </footer>
       </>:<>
@@ -54,13 +69,10 @@ export function DreamJournal({notes,illustrated=false,radio=false}:{notes:DreamN
         <h2>{radio?'电台夜班日志':'夜梦回响'}</h2>
         <p>{radio?'夜梦回响 · 夜间记录':illustrated?'把梦里遇见的小东西画下来。':notes.length?'一册枕边的梦记。':'今夜的纸页还空着。'}</p>
         {illustrated&&!notes.length&&<p className="dream-illustrated-empty">今夜的纸页还空着。</p>}
-        {notes.length>0&&<button type="button" className="dream-journal-open" onClick={()=>turn(1)}>{illustrated?'翻开画集':'翻开日记'} <IconChevronRight size={16}/></button>}
       </>}
+      {notes.length>0&&!note&&<button type="button" className="dream-journal-open dream-journal-key" onClick={()=>turn(1)}>{illustrated?'翻开画集':'翻开日记'}</button>}
+      {index>0&&<button type="button" className="dream-journal-key" aria-label={index===1?'回到封面':'上一页'} onClick={()=>turn(index-1)}>{index===1?'回到封面':'上一页'}</button>}
+      {index>0&&index<notes.length&&<button type="button" className="dream-journal-key" aria-label="下一页" onClick={()=>turn(index+1)}>下一页</button>}
     </article>
-    {index>0&&<nav className="phone-memory-pager" aria-label={illustrated?'夜梦画集翻页':'夜梦日记翻页'}>
-      <button type="button" data-icon-action="" aria-label={index===1?'回到封面':'上一页'} onClick={()=>turn(index-1)}><IconBack size={16}/></button>
-      <span aria-live="polite">{index} / {notes.length}</span>
-      <button type="button" data-icon-action="" aria-label="下一页" disabled={index===notes.length} onClick={()=>turn(index+1)}><IconChevronRight size={16}/></button>
-    </nav>}
   </div>
 }

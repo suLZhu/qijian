@@ -9,6 +9,8 @@ export type LocalAuto = {
   autoMerge: boolean
   archiveAfterDays: number
   rules: string
+  lastRuleRunAt: string | null
+  lastRuleRun: { status?: string; finishedAt?: string; error?: string; scanned?: number; created?: number } | null
   lastRunAt: string | null
   lastRun: { status?: string; finishedAt?: string; error?: string; scanned?: number; created?: number } | null
 }
@@ -37,6 +39,8 @@ export function tidyMemoryLibrary(input: {
   rules?: string
 }): Promise<{ created: number; archived: number; scanned: number }>
 export function runLocalMemoryMaintenance(person:string, config:Partial<LocalAuto>, now?:number): Promise<{merged:number;archived:number}>
+export function localRuleSince(cfg: LocalAuto): string | null
+export function runRuleOrganize(input: {person: string; messages: unknown[]; cfg: LocalAuto; stillCurrent?: () => boolean; stillEvidence?: (item:{sessionId:string;id:string;original:string;occurredAt:string})=>boolean}): Promise<LocalOrganizeResult>
 export function runLocalOrganize(input: {
   person: string
   conversationId?: string

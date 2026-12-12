@@ -1,3 +1,6 @@
+import {changeLocalMemoryFact} from './memoryContinuity.mjs'
+import {hasUnresolvedMemoryWork} from './memoryWorkState.mjs'
+import {hasPrivateMemorySource} from './memoryPrivacy.mjs'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import { confirmDialog } from './uiDialog'
 import { MemorySourceDetails } from './MemorySourceDetails'
@@ -11,7 +14,7 @@ import {
   useMemoryRecords, transitionMemoryRecord, createMemoryRecord, pinMemoryRecord, changeMemoryTrash, updateMemoryRecord,
   SCOPE_LABEL, type MemoryLifecycle, type MemoryRecord,
 } from './memoryGovernance'
-import { IconArchive, IconCheck, IconChevronRight, IconClose, IconEdit, IconMore, IconPin, IconPinOff, IconRefresh, IconShare, IconTrash } from './icons'
+import { IconArchive, IconCheck, IconChevronRight, IconClose, IconEdit, IconMore, IconPin, IconPinOff, IconRefresh, IconShare, IconTrash, IconClock, IconWarning } from './icons'
 import { EMOTION_TAGS, type EmotionTag } from './emotionState.mjs'
 import { memoryRecallTier } from './memoryActivity.mjs'
 import {groupMemoryRecordsByMonth,memoryDisplayDate} from './memoryCalendarView.mjs'
@@ -95,7 +98,8 @@ function MemoryActionMenu({ title, actions, busy }: { title: string; actions: Me
 
 type MemoryDraft = Pick<MemoryRecord, 'title' | 'content' | 'keywords' | 'category'>
 
-function MemoryRecordForm({ draft, onChange, onSubmit, onCancel, busy, error }: {
+function MemoryRecordForm({ draft, onChange, onSubmit, onCancel, busy, error, mode }: {
+  mode?: 'edit'|'supersede'
   draft: MemoryDraft; onChange: (draft: MemoryDraft) => void;
   onSubmit: (event: React.FormEvent) => void; onCancel?: () => void; busy: boolean; error?: string
 }) {
@@ -103,15 +107,16 @@ function MemoryRecordForm({ draft, onChange, onSubmit, onCancel, busy, error }: 
   const editing = !!onCancel
   useEffect(() => { if (editing) titleInput.current?.focus() }, [editing])
   const categories = CATEGORIES.includes(draft.category) ? CATEGORIES : [...CATEGORIES, draft.category]
-  return <form className="memory-record-form" aria-label={editing ? '编辑记忆' : '新增记忆'} onSubmit={onSubmit}>
-    <input ref={titleInput} required maxLength={160} value={draft.title} disabled={busy} onChange={e => onChange({ ...draft, title: e.target.value })} placeholder="记忆标题" aria-label="记忆标题" />
+  return <form className="memory-record-form" aria-label={mode==='supersede'?'保存新状态':editing ? '编辑记忆' : '新增记忆'} onSubmit={onSubmit}>
+    {mode==='supersede'&&<p className="tool-dash-note">写下现在的情况；原记忆保留在历史里，日常不再引用。</p>}
+    {mode!=='supersede'&&<input ref={titleInput} required maxLength={160} value={draft.title} disabled={busy} onChange={e => onChange({ ...draft, title: e.target.value })} placeholder="记忆标题" aria-label="记忆标题" />}
     <ExpandableTextarea required rows={2} maxLength={4000} value={draft.content} disabled={busy} onChange={e => onChange({ ...draft, content: e.target.value })} placeholder="记忆内容" aria-label="记忆内容" />
-    <input maxLength={500} value={draft.keywords} disabled={busy} onChange={e => onChange({ ...draft, keywords: e.target.value })} placeholder="召回关键词，逗号分隔" aria-label="召回关键词" />
+    {mode!=='supersede'&&<input maxLength={500} value={draft.keywords} disabled={busy} onChange={e => onChange({ ...draft, keywords: e.target.value })} placeholder="召回关键词，逗号分隔" aria-label="召回关键词" />}
     {error && <p className="tool-dash-error" role="alert">{error}</p>}
     <div className="memory-record-form-actions">
-      <SoftSelect ariaLabel="分类" value={draft.category} disabled={busy} onChange={value => onChange({ ...draft, category: value })} options={categories.map(category => ({ value: category, label: category }))}/>
+      {mode!=='supersede'&&<SoftSelect ariaLabel="分类" value={draft.category} disabled={busy} onChange={value => onChange({ ...draft, category: value })} options={categories.map(category => ({ value: category, label: category }))}/>}
       {onCancel && <button type="button" disabled={busy} onClick={onCancel}>取消</button>}
-      <button type="submit" disabled={busy || !draft.title.trim() || !draft.content.trim()}>{busy ? '保存中…' : '保存记忆'}</button>
+      <button type="submit" disabled={busy || !draft.title.trim() || !draft.content.trim()}>{busy ? '保存中…' : mode==='supersede'?'保存新状态':'保存记忆'}</button>
     </div>
   </form>
 }
@@ -121,14 +126,14 @@ function MemoryRecordRow({ record, busy, actions, renderDetails, editor }: {
 }) {
   const [expanded, setExpanded] = useState(false)
   const title = record.title || '未命名记忆'
-  const status = record.deletedAt ? '回收站' : shortLifecycle[record.lifecycle]
+  const status = record.deletedAt ? '回收站' : record.factState==='retracted'?'已撤回 · 不参与召回':record.factState==='superseded'?'历史事实 · 已替代':shortLifecycle[record.lifecycle]
   const date = memoryDisplayDate(record)
   const fading = memoryRecallTier(record)==='fading'
   return <li className="memory-record-row">
     <details className="memory-record-details" onToggle={event => setExpanded(event.currentTarget.open)}>
       <summary className="memory-record-summary">
         <span className="memory-record-date">{date && <time dateTime={date.day} title={(date.kind==='occurred'?'发生于 ':'记录于 ')+date.day}>{Number(date.day.slice(5,7))}月{Number(date.day.slice(8))}日</time>}</span>
-        <span className="memory-record-summary-heading"><b className="memory-record-summary-text" title={title}>{title}</b>{fading&&<small className="memory-record-fade" title="只在明确聊到相关旧事时浮现，原文保留">开始淡忘</small>}</span>
+        <span className="memory-record-summary-heading"><b className="memory-record-summary-text" title={title}>{title}</b>{record.lifecycle==='active'&&hasUnresolvedMemoryWork(record)&&<small className="memory-record-fade">待跟进</small>}{fading&&<small className="memory-record-fade" title="只在明确聊到相关旧事时浮现，原文保留">开始淡忘</small>}</span>
         <IconChevronRight size={14} className="memory-record-caret"/>
       </summary>
       {expanded && <div className="memory-record-expanded">
@@ -180,11 +185,11 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
   view?: 'records' | 'config'
   maintenance?: ReactNode
   sourceConversations?: MemorySourceConversation[]
-  onTidy?: (records: MemoryRecord[]) => Promise<{ created: number; archived: number; scanned: number }>
+  onTidy?: (records: MemoryRecord[]) => Promise<{ merged: number; archived: number; scanned: number }>
 }) {
   const { records, error, loading, refresh } = useMemoryRecords(person)
   const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<'全部' | 'trash' | 'fading' | MemoryLifecycle>('全部')
+  const [filter, setFilter] = useState<'全部' | 'trash' | 'fading' | 'open' | MemoryLifecycle>('全部')
   const [emotion, setEmotion] = useState<EmotionTag | ''>('')
   const [busy, setBusy] = useState('')
   const destroying = useRef(false)
@@ -193,7 +198,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
   const [notice, setNotice] = useState('')
   const [draft, setDraft] = useState({ title: '', content: '', keywords: '', category: '其他' })
   const [creating, setCreating] = useState(false)
-  const [editing, setEditing] = useState<{ record: MemoryRecord; draft: MemoryDraft } | null>(null)
+  const [editing, setEditing] = useState<{ record: MemoryRecord; draft: MemoryDraft; mode?: 'supersede' } | null>(null)
   const [editError, setEditError] = useState('')
   const closeEditor = () => { setEditing(null); setEditError('') }
   useEffect(() => {
@@ -207,10 +212,15 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
     setEditError('')
     setNotice('')
     try {
-      await updateMemoryRecord(editing.record, editing.draft)
+      if(editing.mode==='supersede'){
+        const result=await changeLocalMemoryFact(person,{id:editing.record.id,kind:'supersede',expectedUpdatedAt:editing.record.updatedAt,newContent:editing.draft.content},{
+          privateSource:row=>hasPrivateMemorySource(row,sourceConversations||[]),
+        })
+        if(result.status!=='saved')throw Error(result.status==='unchanged'?'新状态与原记录一样。':'这条记忆已经变化，请刷新后重试。')
+      }else await updateMemoryRecord(editing.record, editing.draft)
       await refresh()
       closeEditor()
-      setNotice('记忆已更新。')
+      setNotice(editing.mode==='supersede'?'新状态已生效，原记录留在历史。':'记忆已更新。')
     } catch (error) { setEditError(error instanceof Error ? error.message : '更新记忆失败') }
     finally { setBusy('') }
   }
@@ -262,12 +272,28 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
     </>
   }
 
+  async function reviseFact(record:MemoryRecord,kind:'retract'|'work',workState?:'open'|'closed'){
+    if(busy)return
+    setBusy(record.id);setNotice('');setActionError('')
+    try{
+      if(kind==='retract'&&!await confirmDialog({title:'撤回这条不实记忆？',message:'如果只是情况变了，请选「情况变了」。撤回后原件仍可检查，但不会再作为事实被召回。',confirmLabel:'确认撤回',danger:true}))return
+      const result=await changeLocalMemoryFact(person,{id:record.id,kind,expectedUpdatedAt:record.updatedAt,workState})
+      if(result.status!=='saved'&&result.status!=='unchanged')throw Error('这条记忆已经变化，请刷新后重试。')
+      await refresh()
+      setNotice(kind==='retract'?'已撤回，不再作为事实召回。':workState==='open'?'已放入待跟进。':'已完成，不再进入换窗接力。')
+    }catch(cause){setActionError(cause instanceof Error?cause.message:'保存失败')}
+    finally{setBusy('')}
+  }
+
   function recordActions(record: MemoryRecord): MemoryAction[] {
     if (record.deletedAt) return [
       { label: '保留并恢复', icon:IconRefresh, run: () => void trash(record, 'restore') },
       { label: '永久销毁', icon:IconTrash, danger: true, run: () => void trash(record, 'destroy') },
     ]
     const actions: MemoryAction[] = []
+    if(record.factState==='retracted'||record.factState==='superseded'){
+      return isLocalMode()?[{label:'移到回收站',icon:IconTrash,danger:true,run:()=>void trash(record,'trash')}]:[]
+    }
     if (record.lifecycle === 'candidate') {
       actions.push({ label: '确认生效', icon:IconCheck, run: () => void transition(record, 'active') })
     } else if (record.lifecycle === 'active') {
@@ -284,6 +310,16 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
       setEditing({record,draft:{title,content,keywords,category:category || '其他'}})
       setEditError('')
     } })
+    if(isLocalMode()&&['active','archived'].includes(record.lifecycle)){
+      actions.push({label:'情况变了',icon:IconRefresh,run:()=>{
+        setEditing({record,draft:{title:record.title,content:'',keywords:'',category:record.category},mode:'supersede'})
+        setEditError('')
+      }},{label:'这条记错了',icon:IconWarning,danger:true,run:()=>void reviseFact(record,'retract')})
+      if(record.lifecycle==='active'){
+        const open=hasUnresolvedMemoryWork(record)
+        actions.push({label:open?'标为已完成':'标为待跟进',icon:open?IconCheck:IconClock,run:()=>void reviseFact(record,'work',open?'closed':'open')})
+      }
+    }
     if (isLocalMode()) actions.push({ label: '移到回收站', icon:IconTrash, danger: true, run: () => void trash(record, 'trash') })
     return actions
   }
@@ -295,9 +331,9 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
       const result = await onTidy(records.filter(record=>!record.deletedAt))
       setNotice(result.scanned === 0
         ? '还没有可整理的记忆。'
-        : `AI 整理完成：看了 ${result.scanned} 条，合并/改写后新增 ${result.created} 条，归档 ${result.archived} 条。`)
+        : `本机整理完成：检查 ${result.scanned} 条，合并 ${result.merged} 条，归档 ${result.archived} 条。`)
       await refresh()
-    } catch (e) { setActionError(e instanceof Error ? e.message : 'AI 整理失败') }
+    } catch (e) { setActionError(e instanceof Error ? e.message : '本机整理失败') }
     finally { setTidying(false) }
   }
 
@@ -316,9 +352,9 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
     finally { setCreating(false) }
   }
 
-  const statusOptions: { key: '全部' | 'trash' | 'fading' | MemoryLifecycle; text: string }[] = [
+  const statusOptions: { key: '全部' | 'trash' | 'fading' | 'open' | MemoryLifecycle; text: string }[] = [
     { key: '全部', text: '全部' }, { key: 'candidate', text: '候选' }, { key: 'active', text: '已生效' },
-    { key: 'fading', text: '开始淡忘' }, { key: 'archived', text: '已归档' }, { key: 'rejected', text: '已拒绝' },
+    { key: 'open', text: '待跟进' }, { key: 'fading', text: '开始淡忘' }, { key: 'archived', text: '已归档' }, { key: 'rejected', text: '已拒绝' },
   ]
   if (isLocalMode()) statusOptions.push({key:'trash',text:'回收站'})
   const candidateCount = records.filter(record => !record.deletedAt && record.lifecycle === 'candidate').length
@@ -326,7 +362,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
   const terms = useMemo(()=>foldSearch(query.trim()).split(/\s+/).filter(Boolean),[query])
   const filtering = filter !== '全部' || !!emotion || terms.length > 0
   const visible = useMemo(()=>records.filter(record => {
-    if (filter === 'trash' ? !record.deletedAt : record.deletedAt || (filter === 'fading' ? memoryRecallTier(record)!=='fading' : filter !== '全部' && record.lifecycle !== filter)) return false
+    if (filter === 'trash' ? !record.deletedAt : record.deletedAt || (filter === 'open' ? record.lifecycle!=='active'||!hasUnresolvedMemoryWork(record) : filter === 'fading' ? memoryRecallTier(record)!=='fading' : filter !== '全部' && record.lifecycle !== filter)) return false
     if (emotionEnabled && emotion && record.emotion?.primaryEmotion !== emotion && record.emotion?.secondaryEmotion !== emotion) return false
     if (!terms.length) return true
     const text = foldSearch([record.title,record.summary,record.content,record.keywords,record.category].join(' '))
@@ -352,7 +388,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
   return <section className="memory-governance" aria-label="记忆治理">
     <header className="memory-record-toolbar">
       <div className="memory-record-tools">
-        {onTidy && records.some(record => !record.deletedAt) && <button type="button" className="memory-record-tidy" disabled={tidying || !!busy} onClick={() => void tidy()}>{tidying ? '整理中…' : 'AI 整理'}</button>}
+        {onTidy && records.some(record => !record.deletedAt) && <button type="button" className="memory-record-tidy" disabled={tidying || !!busy} onClick={() => void tidy()}>{tidying ? '整理中…' : '整理现有记忆'}</button>}
         <button data-icon-action="" type="button" className="memory-record-refresh" aria-label="刷新记忆记录" onClick={() => void refresh()}><IconRefresh size={14}/></button>
       </div>
     </header>
@@ -391,10 +427,11 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
       ? <p className="tool-dash-note memory-view-empty" role="status">{terms.length ? '没有符合条件的记忆。' : '这个筛选下还没有记忆。'}</p>
       : <MemoryRecordTimeline key={JSON.stringify([person,filter,emotion,!!terms.length])} records={visible} searching={!!terms.length}>{record =>
         <MemoryRecordRow key={person + ':' + record.id} record={record} busy={!!busy} actions={recordActions(record)}
-          editor={editing?.record.id === record.id && <MemoryRecordForm draft={editing.draft}
+          editor={editing?.record.id === record.id && <MemoryRecordForm draft={editing.draft} mode={editing.mode}
             onChange={draft => setEditing({ ...editing, draft })} onSubmit={saveEdit} onCancel={closeEditor} busy={!!busy} error={editError}/>}
           renderDetails={() => <>
           {sourceDetails(record)}
+          {(record.nextFactId||record.previousFactId)&&<small className="tool-dash-note">{record.nextFactId?'后续记录：'+(records.find(row=>row.id===record.nextFactId)?.title||'未在当前库找到'):'之前的记录：'+(records.find(row=>row.id===record.previousFactId)?.title||'未在当前库找到')}</small>}
           {!record.deletedAt && record.sourceConversationId && onJumpToSource && <button type="button" className="memory-governance-source-link"
             onClick={() => onJumpToSource(record.sourceConversationId, record.sourceMessageIds?.[0])}>跳回来源会话 <IconShare className="ui-icon-inline" size={13}/></button>}
         </>}/>}</MemoryRecordTimeline>}

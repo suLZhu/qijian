@@ -52,7 +52,7 @@ test('chat imports append only, dedupe by per-assistant source ID and never over
   assert.equal(appendOperitChats(result.conversations,'b',input).added,2)
 })
 
-test('memory import preserves dates and tags, is assistant-scoped, candidate-only and never overwrites',async () => {
+test('memory import preserves dates and tags, is assistant-scoped, active after confirmation and never overwrites',async () => {
   const parsed = parseOperitExport(memory([
     item('one','标题','旧内容',{tagNames:['待跟进','L3_intimate'],folderPath:'/手稿',embedding:[0,1],source:'ai_created'}),
     item('two','链接','file',{contentType:'application/blob'}),
@@ -71,7 +71,7 @@ test('memory import preserves dates and tags, is assistant-scoped, candidate-onl
   assert.equal(stored.content,'旧内容')
   assert.equal(stored.assistantId,'a')
   assert.equal(stored.category,'/手稿')
-  assert.equal(stored.lifecycle,'candidate')
+  assert.equal(stored.lifecycle,'active')
   assert.equal(stored.createdAt,new Date(time).toISOString())
   assert.equal(stored.updatedAt,new Date(time+4000).toISOString())
   assert.equal(stored.embedding,undefined)

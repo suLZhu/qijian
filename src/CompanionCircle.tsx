@@ -1,10 +1,17 @@
+import {CIRCLE_CHAT_KEY} from './circleMemory.mjs'
+import {MessageActionBar} from './MessageActionBar'
+import {MessageEditDialog} from './MessageEditDialog'
+import {ChatPoster} from './ChatPoster'
+import {writeClipboardText} from './nativeSystem.mjs'
+import {addAlbumPhoto,ALBUM_LIMIT} from './albumStore.mjs'
+import {cleanupMessageText} from './messageCleanup.mjs'
 import {MessageToolTrace} from './MessageToolTrace'
 import {callsForReply,useToolCalls} from './toolCalls'
 import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
 import {ChatWaitingIndicator} from './ChatWaitingIndicator'
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,Fragment} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
-import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconExpand,IconChevronRight,IconEdit,IconGamepad,IconHeart,IconLock,IconMore,IconPhoto,IconPlus,IconSend,IconTrash,IconCamera} from './icons'
+import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconExpand,IconChevronRight,IconEdit,IconGamepad,IconHeart,IconLock,IconMore,IconPhoto,IconPlus,IconSend,IconShare,IconTrash,IconCamera} from './icons'
 import {createPortal} from 'react-dom'
 import {ChatNotebookButton} from './ChatNotebook'
 import {useDialogLayer} from './useDialogLayer'
@@ -34,7 +41,7 @@ const emojiOnly=/^@?\s*(?:(?:[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}|\p{R
 
 const POSTS=PULSE_POSTS
 const TODOS='ai-home.companionCircle.todos.v1'
-const CHAT='ai-home.companionCircle.chat.v1'
+
 const COVER='ai-home.companionCircle.cover.v1'
 const SEEN='ai-home.companionCircle.seen.v1'
 type Member={id:string;name:string;avatar?:string}
@@ -248,9 +255,10 @@ function chatTime(at:string){
   return (circleDay(timestamp)===circleDay()?'今天 '+timestamp.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):dateTime(at))
 }
 
-export function CompanionCircle({assistants,userAvatar,userName,onMomentPublished,reply,showToolCalls=true,chatOpen,onBack,momentsQuickAccess,transcribe,libraryStickerSources,worldbookStickerSources,initialDraft,onDraftChange}:{
+export function CompanionCircle({assistants,userAvatar,userName,onMomentPublished,reply,showToolCalls=true,chatOpen,onBack,momentsQuickAccess,transcribe,libraryStickerSources,worldbookStickerSources,initialDraft,onDraftChange,speak}:{
   assistants:Member[];userAvatar?:string;userName?:string;onMomentPublished?:(postId:string)=>void;reply?:CircleReply;showToolCalls?:boolean;chatOpen:boolean;onBack:()=>void;momentsQuickAccess?:MomentsQuickAccess
   libraryStickerSources?:ReadonlySet<string>;worldbookStickerSources?:ReadonlyMap<string,ReadonlySet<string>>
+  speak?:(assistantId:string,text:string,signal:AbortSignal)=>Promise<Blob>
   transcribe?:(file:File,signal:AbortSignal)=>Promise<string>;initialDraft?:string;onDraftChange?:(text:string)=>void
 }){
   const [error,setError]=useState('')
@@ -267,7 +275,7 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
   const groupKey=JSON.stringify(members.map(member=>member.id).sort())
   const toolConversationId='circle:'+groupKey
   const toolCalls=useToolCalls(chatOpen?toolConversationId:'')
-  const [history,saveHistory]=useRows<CircleMessage>(CHAT+'.'+groupKey,isMessage,setGroupError,chatOpen)
+  const [history,saveHistory]=useRows<CircleMessage>(CIRCLE_CHAT_KEY+'.'+groupKey,isMessage,setGroupError,chatOpen)
   const prefsKey='ai-home.companionCircle.reply.v1.'+groupKey
   const [prefs,setPrefs]=useState(()=>{
     try{return circleReplyPrefs(JSON.parse(localStorage.getItem(prefsKey)||'null'),members)}
@@ -320,7 +328,8 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
   const trayFocus=useRef<HTMLButtonElement>(null)
   const notebookHost=useRef<HTMLDivElement>(null)
   const sendGesture=useRef(false)
-  const activeChat=useRef(chatOpen);activeChat.current=chatOpen
+  const activeChat=useRef(chatOpen)
+  useLayoutEffect(()=>{activeChat.current=chatOpen;return ()=>{activeChat.current=false}},[chatOpen,groupKey])
   const ime=useChatComposerIme(field,setGroupDraft,`${groupKey}:${chatOpen}:${tray==='voice'}`)
   const mention=chatOpen&&!tray&&!ime.active&&mentionCaret!==null?circleMentionAt(groupDraft,mentionCaret):null
   const mentionMatches=mention?circleMentions(members).filter(row=>row.alias.toLowerCase().startsWith(mention.query.toLowerCase())):[]
@@ -351,6 +360,89 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
   const scrolling=useChatBottomFollow({viewport:log,content:entries,active:chatOpen,scope:groupKey,rows:'.qj-circle-message',onFollowChange:setFollowing})
   const activeIds=new Set(members.map(a=>a.id))
   const messages=history.filter(m=>m.authorId===null||activeIds.has(m.authorId))
+  const [messageAction,setMessageAction]=useState('')
+  const [messageEdit,setMessageEdit]=useState<CircleMessage|null>(null)
+  const [selected,setSelected]=useState<string[]|null>(null)
+  const [posterOpen,setPosterOpen]=useState(false)
+  const [albumImage,setAlbumImage]=useState<{src:string;row:CircleMessage}|null>(null)
+  const [notice,setNotice]=useState('')
+  const deleteBusy=useRef(false)
+  const hold=useRef<{timer:ReturnType<typeof setTimeout>;x:number;y:number}|null>(null)
+  const suppressPhoto=useRef(false)
+  const player=useRef<{controller:AbortController;audio?:HTMLAudioElement;url?:string}|null>(null)
+  const stopHold=()=>{if(hold.current)clearTimeout(hold.current.timer);hold.current=null}
+  function stopSpeech(){
+    const current=player.current
+    player.current=null
+    current?.controller.abort();current?.audio?.pause()
+    if(current?.url)URL.revokeObjectURL(current.url)
+  }
+  useEffect(()=>()=>{stopHold();stopSpeech()},[chatOpen,groupKey])
+  useEffect(()=>{
+    if(!chatOpen||(!selected&&!messageAction&&!albumImage))return
+    return pushBackHandler(()=>{
+      if(posterOpen||messageEdit)return false
+      if(albumImage)setAlbumImage(null)
+      else if(selected)setSelected(null)
+      else setMessageAction('')
+      return true
+    })
+  },[chatOpen,selected,messageAction,albumImage,posterOpen,messageEdit])
+  useEffect(()=>{
+    if(!notice)return
+    const timer=setTimeout(()=>setNotice(''),2300)
+    return ()=>clearTimeout(timer)
+  },[notice])
+  function toggleSelected(id:string){
+    setSelected(old=>old?.includes(id)?old.filter(value=>value!==id):[...(old||[]),id])
+  }
+  async function removeMessages(ids:string[]){
+    if(!ids.length||deleteBusy.current)return
+    deleteBusy.current=true
+    try{
+      if(!await confirmDialog({title:'删除消息',message:ids.length===1?'删除这条群聊消息？':'删除选中的 '+ids.length+' 条群聊消息？',danger:true,confirmLabel:'删除'}))return
+      if(activeChat.current&&saveHistory(old=>old.filter(row=>!ids.includes(row.id))))setSelected(null)
+    }finally{deleteBusy.current=false}
+  }
+  async function saveGroupAlbum(owner:string,entry:NonNullable<typeof albumImage>){
+    setAlbumImage(null)
+    try{
+      const response=entry.src.startsWith('/api/attachments/')?await localHandle(entry.src,{method:'GET'}):await fetch(entry.src)
+      if(!response.ok||Number(response.headers.get('content-length'))>ALBUM_LIMIT)throw Error('图片不可用或超过相册大小限制')
+      const blob=await response.blob()
+      await addAlbumPhoto(owner,blob,{note:'来自群聊',date:entry.row.at.slice(0,10)})
+      if(activeChat.current)setNotice('已存入私人相册')
+    }catch(error){if(activeChat.current)setGroupError(error instanceof Error?error.message:'无法存入相册')}
+  }
+  async function speakGroup(row:CircleMessage){
+    if(!speak||!row.authorId)return
+    stopSpeech();const current:NonNullable<typeof player.current>={controller:new AbortController()}
+    player.current=current
+    try{
+      const blob=await speak(row.authorId,cleanupMessageText(row.text),current.controller.signal)
+      if(player.current!==current)return
+      current.url=URL.createObjectURL(blob);current.audio=new Audio(current.url)
+      current.audio.onended=()=>{if(player.current===current)stopSpeech()}
+      await current.audio.play()
+    }catch(error){
+      if(player.current===current){stopSpeech();setGroupError(error instanceof Error?error.message:'语音播放失败')}
+    }
+  }
+  async function regenerateGroup(row:CircleMessage){
+    if(!reply||!row.authorId||request.current||sendGesture.current||messages.at(-1)?.id!==row.id)return
+    const member=members.find(author=>author.id===row.authorId)
+    const recent=messages.slice(0,-1).slice(-18)
+    if(!member||!recent.some(entry=>entry.authorId===null))return
+    const messageId=id(),controller=new AbortController()
+    request.current=controller;setBusy(true);setGroupError('');setTyping({member,messageId})
+    try{
+      const updated=await reply(member.id,recent,controller.signal,{conversationId:toolConversationId,messageId})
+      if(controller.signal.aborted||!activeChat.current)return
+      if(!updated.trim())throw Error('模型没有返回可显示的文字')
+      saveHistory(old=>old.map(item=>item.id===row.id?{...item,id:messageId,text:updated,at:iso()}:item))
+    }catch(error){if(!controller.signal.aborted)setGroupError(member.name+'：'+circleReplyHint(error))}
+    finally{if(request.current===controller){request.current=null;setBusy(false);setTyping(null)}}
+  }
   const me={id:'',name:'我',avatar:userAvatar}
   const momentsMe={...me,name:userName?.trim()||me.name}
   const identities=new Map(assistants.map(assistant=>[assistant.id,assistant]))
@@ -506,6 +598,12 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
     }
   }
   if(chatOpen)return <section className="qj-circle-chat" aria-label="聊天室">
+    {messageEdit&&<MessageEditDialog key={messageEdit.id} initialText={messageEdit.text} onCancel={()=>setMessageEdit(null)}
+      onSave={text=>saveHistory(old=>old.map(row=>row.id===messageEdit.id?{...row,text}:row))}/>}
+    {posterOpen&&selected&&<ChatPoster messages={messages.filter(row=>selected.includes(row.id)).map(row=>({
+      role:row.authorId===null?'user':'assistant',authorName:row.authorId===null?userName||'我':row.authorName,content:row.text,
+      attachments:row.imageId?[{name:'图片'}]:row.stickerId?[{name:'表情'}]:undefined,
+    }))} assistantName="聊天室" userName={userName||'我'} onClose={()=>setPosterOpen(false)}/>}
     {chatPhoto&&<ChatPhotoViewer photo={chatPhoto} onClose={()=>setChatPhoto(null)}/>}
     <header className="qj-topbar qj-circle-chat-top">
       <button type="button" className="qj-icon" data-circle-tray-button aria-label="返回" onClick={onBack}><IconBack size={18}/></button>
@@ -545,15 +643,40 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
           return <Fragment key={row.id}>
             {(i===0||Date.parse(row.at)-Date.parse(messages[i-1].at)>=5*60000||circleDay(new Date(row.at))!==circleDay(new Date(messages[i-1].at)))&&
               <time className="qj-circle-message-time" dateTime={row.at}>{chatTime(row.at)}</time>}
-            <article className={'qj-circle-message'+(row.authorId===null?' is-mine':'')}>
+            <article className={'qj-circle-message'+(row.authorId===null?' is-mine':'')+(selected?' selecting':'')}
+              onPointerDown={event=>{
+                if(event.button!==0||selected||(event.target as Element).closest('button,input,textarea,summary'))return
+                stopHold();suppressPhoto.current=false
+                hold.current={x:event.clientX,y:event.clientY,timer:setTimeout(()=>{hold.current=null;suppressPhoto.current=true;setMessageAction(row.id)},500)}
+              }}
+              onPointerMove={event=>{const start=hold.current;if(start&&Math.hypot(event.clientX-start.x,event.clientY-start.y)>10){suppressPhoto.current=true;stopHold()}}}
+              onPointerUp={stopHold} onPointerCancel={stopHold} onPointerLeave={stopHold}
+              onContextMenu={event=>{if(!selected){event.preventDefault();stopHold();suppressPhoto.current=true;setMessageAction(row.id)}}}
+              onClickCapture={event=>{if(selected&&!(event.target as Element).closest('.qj-circle-select')){event.preventDefault();event.stopPropagation();toggleSelected(row.id)}}}>
+              {selected&&<input className="qj-circle-select" type="checkbox" checked={selected.includes(row.id)} aria-label={'选择消息：'+(row.text.slice(0,25)||'图片')}
+                onClick={event=>{event.stopPropagation();toggleSelected(row.id)}} readOnly/>}
               <Face member={member}/><div><small>{member.name}</small>
                 {tools.length
                   ?<div className="qj-circle-tool-bubble"><MessageToolTrace calls={tools}/>{(row.text||attachedSticker)&&<div className="qj-circle-tool-reply">{body}{attachedSticker}</div>}</div>
                   :(row.text||attachedSticker)&&<p data-circle-bare={bare||undefined}>{body}{attachedSticker}</p>}
                 {validChatMediaId(row.imageId)&&<img className="qj-circle-chat-image" data-chat-photo-open="" role="button" aria-haspopup="dialog" tabIndex={0}
                   draggable={false} src={localAttachmentUrl(chatMediaPath(row.imageId))} alt="聊天图片"
-                  onClick={event=>{event.currentTarget.focus({preventScroll:true});setChatPhoto({alt:'聊天图片',sources:[event.currentTarget.src]})}}
+                  onClick={event=>{if(suppressPhoto.current&&event.detail!==0){suppressPhoto.current=false;return}event.currentTarget.focus({preventScroll:true});setChatPhoto({alt:'聊天图片',sources:[event.currentTarget.src]})}}
                   onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.currentTarget.click()}}}/>}
+                {messageAction===row.id&&!selected&&<MessageActionBar close={()=>setMessageAction('')}
+                  album={validChatMediaId(row.imageId)||validChatMediaId(row.stickerId)||parts.some(part=>typeof part!=='string')?()=>{
+                    const image=parts.find(part=>typeof part!=='string')
+                    const attached=row.imageId||row.stickerId
+                    const src=validChatMediaId(attached)?chatMediaPath(attached):typeof image==='object'?image.src:''
+                    if(src){setMessageAction('');setAlbumImage({src,row})}
+                  }:undefined}
+                  edit={row.text.trim()?()=>{setMessageAction('');setMessageEdit(row)}:undefined}
+                  copy={row.text.trim()?()=>{setMessageAction('');void writeClipboardText(row.text).then(ok=>setNotice(ok?'已复制':'没能复制，请重试'))}:undefined}
+                  select={()=>{setMessageAction('');setSelected([row.id])}}
+                  speak={speak&&row.authorId&&row.text.trim()?()=>{setMessageAction('');void speakGroup(row)}:undefined}
+                  remove={()=>{setMessageAction('');void removeMessages([row.id])}}
+                  regenerate={reply&&row.authorId&&messages.at(-1)?.id===row.id&&messages.some(item=>item.authorId===null)?()=>{setMessageAction('');void regenerateGroup(row)}:undefined}
+                  busy={busy}/>}
               </div>
             </article>
           </Fragment>
@@ -566,7 +689,16 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
       </div>
     </div>
     {groupError&&<small className="qj-circle-chat-error" role="alert">{groupError}</small>}
-    <div className="qj-circle-compose">
+    {notice&&<small className="qj-circle-chat-error" role="status">{notice}</small>}
+    {albumImage&&<div className="qj-select-bar" aria-label="选择存入哪位助手的相册">
+      {members.map(member=><button key={member.id} type="button" onClick={()=>void saveGroupAlbum(member.id,albumImage)}>{member.name}的相册</button>)}
+      <button type="button" onClick={()=>setAlbumImage(null)}><IconClose size={15}/>取消</button>
+    </div>}
+    {selected?<div className="qj-select-bar" aria-label="多选操作">
+      <button type="button" disabled={!selected.length} onClick={()=>setPosterOpen(true)}><IconShare size={15}/>合并转发</button>
+      <button type="button" disabled={!selected.length} onClick={()=>void removeMessages(selected)}><IconTrash size={15}/>删除</button>
+      <button type="button" onClick={()=>setSelected(null)}><IconClose size={15}/>关闭</button>
+    </div>:null}<div className="qj-circle-compose" hidden={!!selected}>
       {!following&&<button type="button" className="qj-icon qj-circle-latest" aria-label="回到最新" onClick={scrolling.jump}><IconArrowBottom size={15}/></button>}
       {tray==='emoji'&&<div className="qj-circle-compose-tray" data-circle-tray><EmojiPicker onClose={()=>dismissTray()} onEmoji={insertDraft} onSticker={url=>{setGroupMedia({...stickerAttachment(url),sticker:true});setTray(null)}}/></div>}
       <input ref={imagePicker} hidden type="file" aria-label="选择群聊图片" accept="image/*" onChange={event=>{

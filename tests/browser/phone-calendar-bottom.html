@@ -1,0 +1,29 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body>
+<div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {applyPackVars,packFromZip} from '/src/themePack.mjs'
+import '/src/index.css'
+const q=s=>document.querySelector(s), transparent='rgba(0, 0, 0, 0)'
+const until=async(fn,msg)=>{for(let i=0;i<150;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20))}throw Error(msg)}
+try{
+ const pack=await packFromZip(await (await fetch('/src/assets/crayon-scrapbook.zip')).arrayBuffer())
+ applyPackVars(pack)
+ const root=createRoot(q('#app'))
+ root.render(React.createElement(AppLayout,{assistants:[{id:'a',name:'甲'},{id:'b',name:'乙'}],homeLayout:'scrapbook'}))
+ ;(await until(()=>q('[data-destination=phone]'),'小手机入口未加载')).click()
+ const calendar=await until(()=>q('.qj-circle-mini-calendar'),'小日历未加载')
+ const layout=q('.phone-icon-grid').getBoundingClientRect(),tile=calendar.getBoundingClientRect(),dock=q('.phone-launcher-dock').getBoundingClientRect()
+ if(tile.top<layout.bottom||tile.bottom>=dock.top||tile.width>layout.width/2+1||Math.abs(tile.width-tile.height)>2)throw Error('日历超出 2×2 或不在应用区与底栏之间')
+ if([calendar,q('.qj-circle-game')].some(n=>getComputedStyle(n).backgroundColor!==transparent))throw Error('蜡笔日历或小游戏入口还有底色')
+ if(getComputedStyle(q('.qj-shade-trigger .qj-shade-flower')).filter!=='none')throw Error('蜡笔风车误用花笺滤镜')
+ calendar.click()
+ await until(()=>q('.qj-circle-calendar'),'日历没有打开')
+ q('.qj-paper-overlay').click()
+ await until(()=>!q('.qj-circle-calendar'),'日历没有在点击空白后关闭')
+ q('#result').textContent='PASS'
+ root.unmount()
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+</script></body></html>

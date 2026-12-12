@@ -189,3 +189,37 @@ test('默认自动整理：只转正确切原句，跨会话按证据定位，�
   assert.deepEqual(active[0].sourceMessageIds,['a-u'])
   assert.equal(records.filter(row=>row.lifecycle==='candidate').length,2)
 })
+
+test('本机整理离线保存可核对记忆，不写云进度，不跨助手，不复活旧候选', async () => {
+  const {runRuleOrganize}=await import('../src/memoryLocalOrganize.mjs')
+  const {memoryTransaction}=await import('../src/memoryDatabase.mjs')
+  const scope='local-only-a'
+  const now=Date.parse('2026-12-12T01:00Z')
+  const item=(id,content,extra={})=>({id,content,role:'user',at:'2026-12-12T00:58:00Z',organizeSession:'chat-a',...extra})
+  writeLocalAuto({lastRunAt:'2026-12-12T00:00:00Z'},scope)
+  const messages=[
+    item('m1','我喜欢睡前喝茉莉花茶。'),
+    item('m2','请记住：联系时间改到下周一。'),
+    item('m3','请记住：这是我的密码。'),
+    item('m4','我喜欢蒸饺。',{role:'assistant'}),
+    item('m5','请记住：私密内容。',{privacyLevel:'L3_intimate'}),
+    item('operit:chat:x:1','我喜欢三文鱼。'),
+    item('m6','我喜欢喝牛奶吗？'),
+  ]
+  const old=globalThis.fetch
+  globalThis.fetch=()=>assert.fail('本机整理不能访问网络')
+  try {
+    const result=await runRuleOrganize({person:scope,messages,cfg:readLocalAuto(scope),now})
+    assert.equal(result.created,2)
+    const rows=await memoryTransaction(scope)
+    assert.ok(rows.every(row=>row.lifecycle==='active'&&row.createdBy==='system'))
+    assert.ok(rows.every(row=>row.source.sessionId==='chat-a'&&row.source.coreQuote))
+    assert.deepEqual(rows.flatMap(row=>row.sourceMessageIds).sort(),['m1','m2'])
+    assert.equal(readLocalAuto(scope).lastRunAt,'2026-12-12T00:00:00Z')
+    assert.equal(readLocalAuto(scope).lastRuleRunAt,new Date(now).toISOString())
+    assert.deepEqual(await memoryTransaction('local-only-b'),[])
+    const retry=await runRuleOrganize({person:scope,messages,cfg:{...readLocalAuto(scope),lastRuleRunAt:null},now:now+1000})
+    assert.equal(retry.created,0)
+    assert.equal(retry.duplicate,2)
+  } finally {globalThis.fetch=old}
+})

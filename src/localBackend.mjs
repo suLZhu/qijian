@@ -685,7 +685,8 @@ export async function localHandle(path, init) {
       const records = all.filter(r => (!r.deletedAt || trash) && (!lifecycle || r.lifecycle === lifecycle) && (!forRecall || eligibleForRecall(r)) && (!since || String(r.occurredAt || r.createdAt || '') >= since))
         .sort((a,b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')) || String(b.id || '').localeCompare(String(a.id || '')))
         .slice(offset, offset + limit)
-      return json(200, { records, days })
+      const includeEmbedding=!forRecall||q.get('includeEmbedding')==='1'
+      return json(200, { records:includeEmbedding?records:records.map(({embedding,...record})=>record), days })
     }
     if (p === '/api/memory/recall' && method === 'POST') {
       const {person, ids, sessionId, assistantMessageId} = await readBody(init)
@@ -782,6 +783,7 @@ export async function localHandle(path, init) {
       return await memoryTransaction(person, (all, store) => {
         const previous = all.find(r => r.id === decodeURIComponent(memRec[1]))
         if (!previous || previous.deletedAt) return json(404, { error: '记忆不存在' })
+        if(previous.factState==='superseded'||previous.factState==='retracted')return json(409,{error:'请编辑当前记录；历史原件不覆盖'})
         const record = {...previous}
         const privacyLevel = isPrivateMemory(previous) || isPrivateMemory(b) ? INTIMATE_MEMORY_LEVEL : memoryPrivacyLevel(b) || memoryPrivacyLevel(previous)
         if (privacyLevel) record.privacyLevel=privacyLevel
@@ -844,6 +846,7 @@ export async function localHandle(path, init) {
       return await memoryTransaction(person, (all, store) => {
         const previous = all.find(r => r.id === decodeURIComponent(memTrans[1]))
         if (!previous || previous.deletedAt) return json(404, { error: '记忆不存在' })
+        if(previous.factState==='superseded'||previous.factState==='retracted')return json(409,{error:'已替代或撤回的事实不能重新生效'})
         if (lifecycle === 'archived' && b.automatic === true && hasUnresolvedMemoryWork(previous)) return json(200,{record:previous,skipped:'unresolved'})
         const record = {...previous,lifecycle}
         record.tier = record.activityTier = lifecycle === 'archived' ? 'archived' : record.activityTier === 'pinned' ? 'pinned' : 'hot'

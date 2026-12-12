@@ -36,6 +36,11 @@ export type MemoryRecord = {
   content: string
   keywords: string
   category: string
+  factState?: 'current' | 'superseded' | 'retracted'
+  previousFactId?: string
+  nextFactId?: string
+  factChangedAt?: string
+  ledgerWorkState?: 'open' | 'closed'
   sourceConversationId: string
   sourceMessageIds: string[]
   createdBy: 'model' | 'user' | 'system'
@@ -193,6 +198,12 @@ export function saveAutoOrganize(person: string, patch: { enabled?: boolean; min
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ person, ...patch }),
+  })
+}
+
+export function runServerMemoryMaintenance(person: string) {
+  return request<{ok: boolean; maintenance:{merged:number;archived:number}}>('/api/memory/maintenance', {
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({person}),
   })
 }
 

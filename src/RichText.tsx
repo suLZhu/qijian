@@ -49,13 +49,13 @@ function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] || ch))
 }
 
-type StickerTextProps={text:string;stickerSources?:ReadonlySet<string>}
-function MarkdownFragment({text,stickerSources}:StickerTextProps) {
+type StickerTextProps={text:string;stickerSources?:ReadonlySet<string>;softWrap?:boolean}
+function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
   const html = useMemo(() => {
     if (!text) return ''
     try {
       ensureHooks()
-      const fragment=DOMPurify.sanitize(markdownToHtml(text), {
+      const fragment=DOMPurify.sanitize(markdownToHtml(text,{softWrap}), {
         RETURN_DOM_FRAGMENT:true,
         ALLOWED_TAGS,
         ALLOWED_ATTR,
@@ -78,7 +78,7 @@ function MarkdownFragment({text,stickerSources}:StickerTextProps) {
     } catch {
       return escapeHtml(text)
     }
-  },[text,stickerSources])
+  },[text,stickerSources,softWrap])
 
   // 链接在 WebView 里不要直接跳走：统一交给系统浏览器（失败就静默）。
   const onClick = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -93,6 +93,6 @@ function MarkdownFragment({text,stickerSources}:StickerTextProps) {
   return <div className="rich-markdown" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />
 }
 
-export const RichText=memo(function RichText({text,previewHtml=false,stickerSources}:StickerTextProps&{previewHtml?:boolean}){
+export const RichText=memo(function RichText({text,previewHtml=false,stickerSources,softWrap}:StickerTextProps&{previewHtml?:boolean}){
   const parts=useMemo(()=>previewHtml?partitionHtmlPreviews(text):[{kind:'markdown',text}],[text,previewHtml])
-  return <div className="rich-text">{parts.map(({kind,text},index)=>kind==='preview'?<ChatHtmlPreview key={index} source={text}/>:<MarkdownFragment key={index} text={text} stickerSources={stickerSources}/>)}</div>})
+  return <div className="rich-text">{parts.map(({kind,text},index)=>kind==='preview'?<ChatHtmlPreview key={index} source={text}/>:<MarkdownFragment key={index} text={text} stickerSources={stickerSources} softWrap={softWrap}/>)}</div>})

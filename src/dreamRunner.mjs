@@ -30,9 +30,9 @@ function dreamDue(day,jobs,now) {
 export function shouldStartDream(jobs,evidence,lastActivity,now,schedule) {
   return evidence.length>0&&now-lastActivity>=DREAM_IDLE_MS&&dreamDue(dreamScheduledDay(schedule,now),jobs,now)
 }
-export async function requestMemoryModel({request,preferred,body,trigger,validate,primaryFirst=false}) {
+export async function requestMemoryModel({request,preferred,body,trigger,validate,primaryFirst=false,allowFallback=true}) {
   let preferredFailed=false
-  const slots=preferred?.model ? (primaryFirst ? [undefined,preferred] : [preferred,undefined]) : [undefined]
+  const slots=preferred?.model ? (!allowFallback ? [preferred] : primaryFirst ? [undefined,preferred] : [preferred,undefined]) : [undefined]
   for (const slot of slots) {
     const controller=new AbortController()
     let timer
@@ -68,7 +68,7 @@ function literaryRequest(evidence, facts) {
   ]}
 }
 
-export async function runDreamJob({person,conversations,request,preferred,probeEmbedding,manual=false,lastActivity=0,schedule,db,partition,now=Date.now,readCurrentEvidence}) {
+export async function runDreamJob({person,conversations,request,preferred,probeEmbedding,manual=false,lastActivity=0,schedule,db,partition,now=Date.now,readCurrentEvidence,allowFallback=true}) {
   const started=now()
   const scheduleDay=manual?null:dreamScheduledDay(schedule,started)
   if(!manual){
@@ -103,9 +103,9 @@ export async function runDreamJob({person,conversations,request,preferred,probeE
       material,
       records.map(row=>({id:row.id,summary:String(row.summary || row.content).slice(0,220),sourceMessageIds:row.sourceMessageIds,emotion:row.emotion && {primaryEmotion:row.emotion.primaryEmotion,secondaryEmotion:row.emotion.secondaryEmotion}})),
       dashboard.traits.filter(row=>row.status === 'confirmed' && !isPrivateMemory(row)).slice(0,20).map(({id,subject,kind,statement})=>({id,subject,kind,statement})),
-      lightweight),trigger:'做梦整理 · 事实证据',primaryFirst:lightweight,validate:value=>['consolidations','traits','summaries'].every(key=>Array.isArray(value[key]))})
-    if (!facts) return defer('整理模型与主模型暂不可用，原文保留，等待重试')
-    const dream=await requestMemoryModel({request,preferred,body:literaryRequest(evidence,facts.result),trigger:'做梦整理 · 文学梦记',primaryFirst:lightweight,validate:literaryNote})
+      lightweight),trigger:'做梦整理 · 事实证据',primaryFirst:lightweight,allowFallback,validate:value=>['consolidations','traits','summaries'].every(key=>Array.isArray(value[key]))})
+    if (!facts) return defer(allowFallback ? '整理模型与主模型暂不可用，原文保留，等待重试' : '指定整理模型未完成，未改用其他模型，原文保留')
+    const dream=await requestMemoryModel({request,preferred,body:literaryRequest(evidence,facts.result),trigger:'做梦整理 · 文学梦记',primaryFirst:lightweight,allowFallback,validate:literaryNote})
     const mode=hasVector && !!preferred?.model && !facts.fallback && !dream?.fallback && dream ? 'full' : 'basic'
     const reason=!hasVector ? '向量接口不可用或未配置，使用本地关键词检索' :
       facts.fallback || dream?.fallback ? '辅助模型不可用，使用主模型整理' : !dream ? '梦境回包不可用，已保留事实整理' : !preferred?.model ? '未单独配置辅助模型，使用主模型整理' : ''
@@ -116,6 +116,6 @@ export async function runDreamJob({person,conversations,request,preferred,probeE
       mode,reason,evidence:verified.filter(ref=>material.some(item=>item.id===ref.id && item.sessionId===ref.sessionId)),similarity:memorySimilarity,snapshot:records,now:now()},db,partition)
     return done ? {mode,status:'success',reason} : null
   } catch {
-    return defer('整理暂未完成，原文保留，等待重试')
+    return defer(allowFallback ? '整理暂未完成，原文保留，等待重试' : '整理暂未完成，原文保留，未自动重试')
   }
 }

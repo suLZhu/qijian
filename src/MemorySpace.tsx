@@ -197,7 +197,7 @@ export function MemorySpace({person,initialTab,conversations,illustratedDream=fa
     dream:<DreamJournal key={person} notes={data?.notes??[]} illustrated={illustratedDream} radio={radioDream}/>,
     diary:<Diary records={visible} traits={traits} onOpen={setDetail}/>,
   }
-  return <div ref={space} className="phone-space memory-space phone-memory-space">
+  return <div ref={space} className="phone-space memory-space phone-memory-space" data-dream-reader={isDream||undefined}>
     {!isDream&&<div className="phone-memory-gallery-tabs" role="tablist" aria-label="记忆回廊场景">
       {galleryTabs.map(({id,label},index)=><button type="button" key={id} id={'phone-memory-tab-'+id} data-scene={id} role="tab"
         tabIndex={gallery===id?0:-1} aria-selected={gallery===id} aria-controls="phone-memory-panel" onClick={()=>switchGallery(id)}

@@ -91,7 +91,7 @@ try{
  check(texts().indexOf('第一步固定文本')<texts().indexOf('第二步生成文本')&&!texts().includes('第三步后台文本'),'顺序失效或后台结果泄露在聊天')
  const background=JSON.parse(localStorage.getItem('ai-home.workflowBackground.v1'))
  check(Object.values(background).some(x=>x.assistantId===a&&x.text==='第三步后台文本'),'后台结果没写入当前助手')
- check(calls.length===3&&calls.every(p=>p.model==='mock-a'),'固定文本消耗模型额度或执行用了其他助手模型')
+ check(calls.length===2&&calls.every(p=>p.model==='mock-a'),'固定文本或记忆整理消耗了模型额度，或串到其他助手')
  const ai=calls[0].messages.map(m=>m.content).join('\n')
  check(calls[0].messages.some(row=>row.role==='system'&&row.content.includes('主动第二步'))&&!calls[0].messages.some(row=>row.role==='user'&&row.content.includes('主动第二步')),'后台指令被当成用户刚发的新消息')
  check(ai.includes('甲自己的旧消息')&&ai.includes('甲的最新标签')&&/【当前时间上下文】.*Asia\/Tokyo/.test(ai)&&!ai.includes('乙不可外泄'),'工作流没有读取最新配置或把另一助手历史送给模型')

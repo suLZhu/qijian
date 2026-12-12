@@ -20,6 +20,7 @@ const fill=(s,v)=>{
 const a='assistant-yanweixi',b='assistant-yanshuo',source='https://injection.fixture.invalid/v1'
 const original=window.fetch
 const requests=[], historyPayloads=[], cities=[]
+let hiddenModelRequests=0
 let locateCalls=0
 const records=()=>JSON.parse(localStorage.getItem(CHAT_INJECTION_KEY)||'{}')
 const form=()=>q('.settings-chat-injection')
@@ -36,6 +37,11 @@ try{
  document.documentElement.style.setProperty('--native-safe-bottom','28px')
  if(location.search.includes('large=1'))document.documentElement.style.setProperty('--font-scale','1.25','important')
  const at='2026-12-04T01:22:00.000Z'
+ localStorage.setItem('ai-home.companionCircle.chat.v1.'+JSON.stringify([a,b].sort()),JSON.stringify([
+   {id:'shared-user',authorId:null,authorName:'用户',at,text:'测试第 群里约好周末画灯塔'},
+   {id:'shared-generated',authorId:b,authorName:'验收乙',at,text:'测试第 群聊助手无根据的猜测'},
+   {id:'shared-private',authorId:null,authorName:'用户',at,text:'测试第 不该召回的私密测试记录',privacyLevel:'L3_intimate'},
+ ]))
  const seed={
    assistants:[{id:a,name:'验收甲',createdAt:at},{id:b,name:'验收乙',createdAt:at}],
    conversations:Object.fromEntries([a,b].map(id=>[id,[{id:id+'-chat',title:'原对话',updatedAt:at,messages:[{id:id+'-older',at:'2026-11-28T08:10:00.000Z',role:'user',content:'上周六好热'},{id:id+'-older-reply',at:'2026-11-28T08:11:00.000Z',role:'assistant',content:'当时确实热'},{id:id+'-unknown',role:'user',content:'这句旧消息没有时间'},{id:id+'-old',at,role:'user',content:'上一轮消息'}]}]])),
@@ -57,7 +63,7 @@ try{
    if(target.hostname==='api.open-meteo.com')return Response.json({current:{temperature_2m:19,precipitation:0}})
    if(target.href!==source+'/chat/completions')throw Error('意外请求非测试外部地址')
    const payload=JSON.parse(init.body)
-   if(!payload.stream)return Response.json({choices:[{message:{content:'{}'}}]})
+   if(!payload.stream){hiddenModelRequests++;return Response.json({choices:[{message:{content:'{}'}}]})}
    historyPayloads.push(payload.messages.filter(row=>row.role!=='system'))
    requests.push(payload.messages.filter(row=>row.role==='system').map(row=>row.content).join('\n'))
    return new Response('data: '+JSON.stringify({choices:[{delta:{content:'注入测试回执'}}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
@@ -119,12 +125,14 @@ try{
  const send=async(name,n)=>{
    await click(()=>document.querySelector('.qj-home-chat-entry[aria-label='+CSS.escape('打开'+name+ '的会话')+']'),'没有助手 '+name)
    await until(()=>q('.qj-compose-input'),'聊天没有显示')
+   check(getComputedStyle(q('.qj-compose-box')).backgroundColor==='rgba(0, 0, 0, 0)','私聊输入框底色未清除')
    fill('.qj-compose-input','测试第 '+n+' 轮')
    await click(()=>q('[aria-label="发送"]:not(:disabled)'),'无法发送')
    await until(()=>requests.length===n&&q('.qj-chat')?.textContent.includes('注入测试回执')&&!q('[aria-label="停止生成"]'),'未收到模拟回复')
  }
  await returnToHome()
  await send('验收甲',1)
+ check(requests[0].includes('群里约好周末画灯塔')&&!requests[0].includes('无根据的猜测')&&!requests[0].includes('私密测试记录'),'私聊没接到相关群聊原话，或召回了不该带入的内容')
  check(requests[0].includes('【历史对话日期：2026-11-10 星期二】【助手旧原话，非已确认事实】')&&
    requests[0].includes('只有本轮相应工具成功返回的值才可称为本轮实测'), '跨会话旧原文日期或实测证据约束未发送')
  check(historyPayloads[0].some(row=>row.content==='【历史对话日期：2026-11-28 星期六】\n上周六好热')&&
@@ -134,6 +142,7 @@ try{
  check(/【当前时间上下文】.*Asia\/Tokyo/.test(requests[0])&&requests[0].includes('【天气实况')&&requests[0].includes('东京')&&requests[0].includes('甲专用地点')&&requests[0].includes('东京验证地址甲')&&!/35\.614|139\.735/.test(requests[0])&&requests[0].includes('【聊天间隔】')&&/【上次对话时间】.*2026-12-04 星期五 10:22/.test(requests[0])&&!requests[0].includes('乙专用地点'),'甲请求漏注入或内容串台')
  check(handleBack(),'无法从聊天返回');await until(()=>q('.qj-home'),'无法返回主页')
  await send('验收乙',2)
+ check(requests[1].includes('群里约好周末画灯塔'),'另一位群成员的私聊没有接通群聊背景')
  check(!JSON.stringify(historyPayloads[1]).includes('历史对话日期')&&!JSON.stringify(historyPayloads[1]).includes('这条旧消息没有时间记录'),'关闭时间注入的助手不应收到历史日期标记')
  check(!/【当前时间上下文】|【天气实况|【聊天间隔】|【上次对话时间】|甲专用地点/.test(requests[1])&&requests[1].includes('乙专用地点')&&!requests[1].includes('乙未授权地址')&&cities.join()==='东京','乙的关闭项被注入，或调用了甲的天气')
  check(handleBack(),'无法从乙聊天返回');await until(()=>q('.qj-home'),'无法返回主页')
@@ -149,6 +158,8 @@ try{
  await send('验收甲',3)
  check(requests[2].includes('助手旧原话，非已确认事实')&&!requests[2].includes('2026-11-10'),'关闭时间注入后不应给旧原文加日期')
  check(!/【当前时间上下文】|【天气实况|【地点标签】|【地点地址】/.test(requests[2])&&cities.length===1,'关闭保存后，已关闭的信息仍发给模型')
+ await new Promise(resolve=>setTimeout(resolve,400))
+ check(hiddenModelRequests===0,'发送完成后仍有后台情绪/记忆模型请求')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 finally{window.fetch=original;root.unmount()}

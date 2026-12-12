@@ -53,7 +53,7 @@
 .phone-app-icon small{max-width:100%;overflow-wrap:anywhere;font-size:var(--type-caption)}
 .phone-desktop-theme-scope{height:100%;min-height:0}
 .phone-launcher-home{height:100%;min-height:0;display:flex;flex-direction:column;padding-block-end:0}
-.phone-launcher-scroll{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;padding-block-end:var(--space-3)}
+.phone-launcher-scroll{min-height:0;flex:1;display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;padding-block-end:var(--space-3)}
 .phone-icon-grid .phone-app-icon{touch-action:none;user-select:none;-webkit-touch-callout:none}
 .phone-icon-slot[data-dragging]{opacity:.55}
 .phone-icon-slot[data-drop-target]{background:var(--bg-subtle);border-radius:var(--radius-control)}
@@ -91,3 +91,5 @@ body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-ass
 .qj-chat .qj-message:has(.chat-widget[open]){width:100%}
 .qj-chat .qj-message-content:has(.chat-widget[open]){flex:1 1 0}
 .qj-gomoku-comment{margin:0 0 var(--space-2);color:var(--text-secondary);font-size:var(--type-caption);line-height:1.4;overflow-wrap:anywhere}
+
+.phone-launcher-scroll>:is(.phone-assistant-note,.phone-icon-grid,.qj-phone-calendar){flex:none}

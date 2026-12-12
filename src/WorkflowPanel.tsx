@@ -230,7 +230,7 @@ function TriggerEditor({trigger,onChange}:{trigger:WorkflowTrigger;onChange:(tri
   </>
 }
 function StepEditor({step,models,widgets,onChange}:{step:WorkflowStep;models:WorkflowPanelProps['models'];widgets:NonNullable<WorkflowPanelProps['widgets']>;onChange:(step:WorkflowStep)=>void}){
-  if(step.type==='memory')return <p className="workflow-note">使用当前助手的记忆整理配置。</p>
+  if(step.type==='memory')return <p className="workflow-note">只执行不联网的记忆整理，不调用模型。</p>
   if(step.type==='fixed')return <>
     <ExpandableTextarea fieldLabel="消息正文" fieldClassName="workflow-text" required rows={2} value={step.text} onChange={e=>onChange({...step,text:e.target.value})}/>
     <Check label="发送通知" checked={step.notify} onChange={notify=>onChange({...step,notify})}/>

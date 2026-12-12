@@ -164,12 +164,16 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 }
 .qj-chat-speech-status:last-of-type{padding-block-end:max(var(--space-1),var(--app-safe-bottom))}
 .qj-chat-error{
-  position:absolute;inset-block-start:100%;inset-inline:var(--qj-pad-left) var(--qj-pad-right);
-  margin:0;padding:var(--space-1) 0;max-block-size:25dvh;overflow:hidden;
-  color:var(--qj-danger-action-fg,var(--qj-mood-danger,var(--danger)));background:var(--transparent);
-  font-size:var(--type-caption);font-weight:600;line-height:var(--ui-copy-line);text-align:center;
-  overflow-wrap:anywhere;pointer-events:none;
+  position:relative;flex:none;display:flex;align-items:flex-start;gap:var(--space-2);
+  margin:var(--space-1) var(--qj-pad-right) var(--space-1) var(--qj-pad-left);
+  padding:var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border-inline-start:3px solid var(--danger);border-radius:var(--radius-control);
+  color:var(--text-primary);background:color-mix(in srgb,var(--danger) 16%,var(--bg-surface));
+  font-size:max(13px,var(--type-caption));line-height:1.42;text-align:start;overflow-wrap:anywhere;
 }
+.qj-chat-error-copy{flex:1;min-inline-size:0;max-block-size:min(23dvh,10rem);overflow:auto;overscroll-behavior:contain}
+.qj-chat-error-copy strong{display:block;color:color-mix(in srgb,var(--danger) 58%,var(--text-primary));font-size:max(14px,var(--type-item));margin-block-end:var(--space-half)}
+.qj-chat-error>.qj-icon{flex:none;min-inline-size:32px;min-block-size:32px;color:inherit}
 .qj-message-content{min-width:0;max-width:100%;flex:0 1 auto;overflow-wrap:anywhere}.qj-message.mine .qj-message-meta{text-align:right}
 /* The bubble sizes to its content, not the wider name/time row. Preserve
    authored newlines; wrap only at the available width after avatar and rail. */
@@ -437,7 +441,6 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 
 
 /* Unified maintenance tabs and paper-tone disclosures. */
-.qj-settings-tabs[data-settings-section="备份、诊断、说明"]{flex-wrap:wrap}
 .qj-preview .qj-settings-tabs[data-settings-section="备份、诊断、说明"] button{
   padding-inline:var(--space-1-half);font-size:var(--type-caption);
 }
@@ -455,11 +458,10 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 .qj-settings-disclosure-content{min-inline-size:0;padding-block-end:var(--space-2)}
 
 
-/* About and the continuous usage manual share the settings paper surface. */
+/* Installed version and the continuous usage manual. */
 .qj-about-version{
   display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);
-  min-block-size:var(--ui-row-height);margin-block-start:var(--ui-section-gap);padding:var(--space-1) var(--space-2);
-  border-block-start:var(--border-width) var(--border-style) var(--divider-color);
+  min-block-size:var(--ui-row-height);padding:var(--space-1) var(--space-2);
 }
 .qj-about-version span{color:var(--text-secondary);overflow-wrap:anywhere}
 .settings-guide-document{padding:var(--space-1) var(--space-2) var(--space-3);overflow-wrap:anywhere}
