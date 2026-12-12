@@ -363,3 +363,18 @@
 .qj-preview[data-gingerbread][data-settings-surface=index] .qj-row{border-block-end-style:solid}
 .qj-preview[data-gingerbread][data-settings-surface=detail] :is(.qj-row,.qj-settings-row){border-block-end-style:solid}
 .qj-preview[data-gingerbread][data-settings-surface=index] .qj-top-title strong{font-size:2.05rem;font-weight:700;color:#5a3a20;letter-spacing:.16em}
+
+/* ── 素纸版底部点缀 + 三处差距修复 ──
+   底图底部已合成蜡笔小雪人/麋鹿等轮换组合（每页不同），此处只修 UI 层：
+   设置图标放大一号、分隔线实线细线（去掉 border-image 虚线来源）。 */
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-row-icon.ui-icon-image{
+  inline-size:34px!important;block-size:34px!important;width:34px!important;height:34px!important;min-width:34px!important;max-width:34px!important;flex:0 0 34px!important;
+}
+.qj-preview[data-gingerbread][data-settings-surface=detail] .qj-settings-row-icon.ui-icon-image{
+  inline-size:30px!important;block-size:30px!important;width:30px!important;height:30px!important;min-width:30px!important;max-width:30px!important;flex:0 0 30px!important;
+}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row,
+.qj-preview[data-gingerbread][data-settings-surface=detail] :is(.qj-row,.qj-settings-row){
+  border-image:none!important;border-block-end-style:solid!important;
+}
+.qj-preview[data-gingerbread][data-settings-surface=index] .qj-row{border-block-end-width:1px}
