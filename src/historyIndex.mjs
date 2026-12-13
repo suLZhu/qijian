@@ -70,7 +70,8 @@ const seen=new Set();let added=0,removed=0
 for(const conv of Array.isArray(conversations)?conversations:[]){
 if(!conv?.id||!Array.isArray(conv.messages))continue
 conv.messages.forEach((msg,index)=>{
-if(!msg?.id||!['user','assistant'].includes(msg.role)||msg.nonFactual||msg.taskRunId)return
+if(!msg?.id||!['user','assistant'].includes(msg.role)||msg.nonFactual||msg.workflowFolded)return
+// 工作流正常对话消息（ai/fixed/handoff）可搜；折叠工具记录 nonFactual/workflowFolded 已排除
 const content=typeof msg.content==='string'?msg.content.trim():''
 if(!content||!allow(conv,msg))return
 const key=keyOf(conv.id,msg.id);seen.add(key)
@@ -90,11 +91,11 @@ return{size:docs.size,added,removed}
 }
 function search(query,{limit=6,role,from,to,excludeSessionId,excludeIds}={}){
 const terms=expandQuery(query);if(!terms.size)return[]
-const scores=new Map()
+const scores=new Map();const matched=new Map()
 for(const[term,weight]of terms){
 const set=postings.get(term);if(!set)continue
 const idf=Math.log(1+docs.size/(1+set.size))
-for(const key of set)scores.set(key,(scores.get(key)||0)+weight*idf)
+for(const key of set){scores.set(key,(scores.get(key)||0)+weight*idf);matched.set(key,(matched.get(key)||0)+1)}
 }
 const q=norm(query).trim()
 const hits=[]
@@ -110,7 +111,7 @@ if(q.length>=4&&norm(doc.content).includes(q))s+=6
 hits.push({sessionId:doc.sessionId,conversationId:doc.sessionId,title:doc.title,id:doc.id,
 role:doc.role,at:doc.at,content:doc.content.slice(0,1200),score:Math.round(s*100)/100,
 evidence:{sessionId:doc.sessionId,messageId:doc.id,at:doc.at,role:doc.role},
-visibility:s>=2?'inject':'searchable'})
+matchedTerms:matched.get(key)||0,visibility:s>=2&&((matched.get(key)||0)>=2||(q.length>=4&&norm(doc.content).includes(q)))?'inject':'searchable'})
 }
 hits.sort((a,b)=>b.score-a.score||String(b.at).localeCompare(String(a.at)))
 return hits.slice(0,Math.min(20,Math.max(1,limit)))
@@ -136,7 +137,10 @@ export function historyPreflight(index,text,recent=[],{now=Date.now(),budget=240
 const recentText=(Array.isArray(recent)?recent:[]).slice(-6).map(m=>typeof m==='string'?m:m?.content||'').join(' ')
 const range=parseNaturalTimeRange(text,now)
 const hits=index.search(text,{limit:10,excludeIds,...(range?{from:range.from,to:range.to}:{})})
-const extra=hits.length<2&&recentText?index.search(recentText+' '+text,{limit:6,excludeIds}):[]
+// 兜底只服务短指代续问（「后来呢」）；有实质内容的问句无命中就是无命中，
+ // 不能拿最近几轮的词把无关旧话注入进来（实验发现无匹配注入5条闲聊）。
+const referential=text.trim().length<=8||/后来|那个|那件|这件|刚才|之前说|上次说/.test(text)
+const extra=hits.length===0&&referential&&recentText?index.search(recentText+' '+text,{limit:6,excludeIds}):[]
 const merged=[...hits]
 for(const h of extra)if(!merged.some(x=>x.id===h.id&&x.sessionId===h.sessionId))merged.push(h)
 const chosen=merged.filter(h=>h.visibility==='inject').slice(0,5)

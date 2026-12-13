@@ -137,3 +137,13 @@ test('运行详情按步骤保存输出、去向与失败边界，编辑不会�
  assert.equal(result.deliveryId,'outbox-id')
  assert.equal(result.output,'实际发出的正文')
 })
+
+test('恢复旧备份清洗认领且不重开已执行时隙',async()=>{
+  const {workflowsForRestore}=await import('../src/workflows.mjs')
+  const backup=JSON.stringify([{id:'w1',assistantId:'a',name:'晨报',enabled:true,trigger:{type:'daily',time:'08:00',days:[]},steps:[{id:'s',type:'fixed',text:'早'}],_claim:'workflow:w1:daily:2026-12-12',_automaticSlots:{daily:'daily:2026-12-12'},lastRun:{at:1,status:'running'}}])
+  const current=JSON.stringify([{id:'w1',_automaticSlots:{daily:'daily:2026-12-13'}}])
+  const [row]=workflowsForRestore(backup,current)
+  assert.equal(row._claim,undefined)
+  assert.equal(row._automaticSlots.daily,'daily:2026-12-13')
+  assert.equal(row.lastRun.status,'failed')
+})

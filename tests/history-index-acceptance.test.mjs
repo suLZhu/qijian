@@ -95,3 +95,21 @@ test('放松：私密仍不入索引（allow 过滤保留）',()=>{
     {allow:()=>false})
   assert.deepEqual(idx.search('哈尔滨冰灯秘密'),[])
 })
+
+test('工作流正常消息可搜、折叠工具记录不可搜',()=>{
+  const idx=createHistoryIndex()
+  idx.sync([{id:'w',title:'私聊',messages:[
+    {id:'workflow-output:1',role:'assistant',at:T(12,8),taskRunId:'workflow:x:daily:2026-12-12',content:'今早提醒你带伞，江边风大'},
+    {id:'workflow-output:2',role:'assistant',at:T(12,8),taskRunId:'workflow:x:daily:2026-12-12',workflowFolded:true,nonFactual:true,content:'工具回执带伞原始输出'},
+  ]}])
+  const hits=idx.search('带伞江边')
+  assert.deepEqual(hits.map(h=>h.id),['workflow-output:1'])
+})
+
+test('实验回归：无匹配问句不拿最近几轮词注入无关旧话',()=>{
+  const idx=createHistoryIndex();idx.sync(fixture())
+  const recent=[{role:'user',content:'整理桌面时发现新芽冒头了'},{role:'assistant',content:'午饭吃什么'}]
+  const pre=historyPreflight(idx,'火星样本同位素比值是多少',recent)
+  assert.equal(pre.context,'')
+  assert.equal(pre.diagnostic.injected,0)
+})

@@ -5,6 +5,7 @@ import { restoreTurnEmotions } from './emotionStore.mjs'
 import { restoreLocalMemories } from './memoryDatabase.mjs'
 import { pulseOwnerFromStorageKey, pulseStateForRestore, notifyPulseChanged } from './autonomyPulse.mjs'
 import { PULSE_SURFACE_STORAGE_KEY, pulseSurfacesForRestore, notifyPulseSurfaceChanged } from './pulseSurfaces.mjs'
+import { WORKFLOW_STORAGE_KEY, workflowsForRestore } from './workflows.mjs'
 
 // IndexedDB 和本地设置先写，服务器事务最后提交；任何失败时回滚本地更改。
 export async function executeBackupRestore({storage, local, applyIndexed, syncServer, markPending, memoryBackup, memoryTombstones, emotionBackup, dreamBackup, chatAssistant, useIndexedChats}) {
@@ -19,6 +20,9 @@ export async function executeBackupRestore({storage, local, applyIndexed, syncSe
       if (owner) {
         restored[key] = JSON.stringify(pulseStateForRestore(value))
         pulseOwners.add(owner)
+      }
+      if (key===WORKFLOW_STORAGE_KEY) {
+        restored[key] = JSON.stringify(workflowsForRestore(value, storage.getItem(key)))
       }
       if (key===PULSE_SURFACE_STORAGE_KEY) {
         const map=pulseSurfacesForRestore(value)

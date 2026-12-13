@@ -341,3 +341,24 @@ export function workflowStepsSummary(steps){
   const labels={task:'任务说明',tools:'调用工具',report:'生活化回话',mcp:'调用 MCP 工具',ai:'AI 互动',fixed:'发送固定消息',memory:'整理记忆',prompt:'执行提示词'}
   return steps.map(step=>labels[step.type]).filter(Boolean).join(' → ')
 }
+
+// 恢复旧备份时清洗运行认领：不重跑已执行时隙、不卡 running。
+// _automaticSlots 与本机现值逐触发取较新（alreadyClaimed 语义），_claim 一律去掉，
+// running 的 lastRun 标为中断失败。
+export function workflowsForRestore(raw,currentRaw){
+  let rows;try{rows=JSON.parse(raw)}catch{throw Error('工作流备份格式无效')}
+  if(!Array.isArray(rows))throw Error('工作流备份格式无效')
+  let current=[];try{current=JSON.parse(currentRaw||'[]')}catch{}
+  const cur=new Map((Array.isArray(current)?current:[]).filter(r=>r?.id).map(r=>[r.id,r]))
+  return rows.map(row=>{
+    if(!row||typeof row!=='object')return row
+    const {_claim,...rest}=row
+    const slots={...(rest._automaticSlots||{})}
+    for(const [type,slot] of Object.entries(cur.get(row.id)?._automaticSlots||{})){
+      if(typeof slot==='string'&&(!slots[type]||alreadyClaimed(slot,slots[type])))slots[type]=slot
+    }
+    const lastRun=rest.lastRun?.status==='running'
+      ?{at:rest.lastRun.at,status:'failed',detail:'恢复备份时上次运行中断，未自动重试'}:rest.lastRun
+    return {...rest,...(Object.keys(slots).length?{_automaticSlots:slots}:{}),...(lastRun?{lastRun}:{})}
+  })
+}
