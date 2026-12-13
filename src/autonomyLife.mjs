@@ -222,12 +222,13 @@ export const OWN_TIME_PERMISSION = [
   '两位助手可以在群聊里交流几句互相沟通。边界只有：免打扰时段、每日上限、紧急应用不锁、他说别查就立即停。闸内你自由，甚至可以管他。',
 ].join('')
 
-// ── 新想法主动消息：一天没找他，醒来把想法落对话框，打开可见 ──────────
+// ── 新想法主动消息：1 小时没找他就到期，醒来把想法落对话框，打开可见 ──
+// 防刷屏：仍过 proactiveGate（连发 5 条未回暂停 2 小时），没新想法安静（IDEA_PERMISSION）。
 export function ideaDue(id, lastUserAt, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage)
   const awayMs = lastUserAt > 0 ? now - lastUserAt : 0
   return {
-    due: awayMs >= 20 * HOUR && proactiveGate(id, now, storage).allowed,
+    due: awayMs >= HOUR && proactiveGate(id, now, storage).allowed,
     awayHours: Math.floor(awayMs / HOUR),
     traces: life.traces.slice(-3),
     checkpoint: life.checkpoint,

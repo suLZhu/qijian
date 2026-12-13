@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { setCheckpoint, peekCheckpoint, ackCheckpoint, failCheckpoint, sentinelEvent, readLife, ideaDue } from '../src/autonomyLife.mjs'
+import { setCheckpoint, peekCheckpoint, ackCheckpoint, failCheckpoint, sentinelEvent, readLife, ideaDue, recordProactiveSent } from '../src/autonomyLife.mjs'
 import { circleMentionFollowUps } from '../src/circleReplyModes.mjs'
 import { subscriptionNeedsRefresh, refreshSubscriptionToken } from '../src/subscriptionRefresh.mjs'
 import { saveThemePacks } from '../src/themePack.mjs'
@@ -29,10 +29,15 @@ test('别查只管当晚，隔天晚安复位；息屏确认睡了；早安', ()
   assert.equal(sentinelEvent('a', { type: 'morning' }, t0 + 22 * 3600_000, s).action, 'morning')
 })
 
-test('新想法：一天没找才到期', () => {
+test('新想法：1 小时没找就到期，防刷屏暂停时不到期', () => {
   const s = mem(), now = 100 * 3600_000
-  assert.equal(ideaDue('a', now - 2 * 3600_000, now, s).due, false)
-  assert.equal(ideaDue('a', now - 24 * 3600_000, now, s).due, true)
+  assert.equal(ideaDue('a', now - 59 * 60_000, now, s).due, false)
+  assert.equal(ideaDue('a', now - 3600_000, now, s).due, true)
+  assert.equal(ideaDue('a', now - 2 * 3600_000, now, s).due, true)
+  // 连发未回暂停期间不刷屏
+  const paused = mem()
+  for (let i = 0; i < 5; i++) recordProactiveSent('a', now, paused)
+  assert.equal(ideaDue('a', now - 2 * 3600_000, now, paused).due, false)
 })
 
 test('群聊 @对方触发接话且防循环', () => {
