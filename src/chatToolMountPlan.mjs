@@ -108,7 +108,7 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),isComple
     const start=entries.find(row=>row.name==='latent_session_start'&&!isCompleted(row.id))
     if(start)add(start)
   }
-  for(const row of entries)if(['search_history','read_context','search_by_time','memory_store_candidate'].includes(row.id))add(row) // 自主回忆工具常驻挂载，不靠话术触发
+  for(const row of entries)if(['search_history','read_context','search_by_time','memory_store_candidate','get_weather'].includes(row.id))add(row) // 自主回忆工具常驻挂载，不靠话术触发；get_weather 为工作流内置
   for(const row of entries)if(row.id==='chat_send_image'||row.id==='autonomous_app_lock'||row.id==='autonomous_app_unlock'||row.id.startsWith('phone_file_')||row.id==='phone_files_list')add(row) // Already gated by authorization/state before entering the plan.
   select(text,6)
   let lookups=0

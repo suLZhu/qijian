@@ -80,6 +80,12 @@ export function workflowToolReceipt(){
       if(rows.some(row=>row.ok===false||row.success===false||row.isError===true))throw Error('服务返回执行失败')
       const label=route.connectionName+' · '+route.name
       counts.set(label,(counts.get(label)||0)+1)
+      // 内置只读工具（天气/搜索/翻旧话）的事实摘要进回执，
+      // 第三步生活化回话才有内容可说，不只是工具计数。
+      if(route.builtin&&typeof result?.summary==='string'&&result.summary.trim()){
+        reads.push(result.summary.trim().slice(0,600))
+        return
+      }
       if(!isGardenConnection(route.connectionName))return
       const name=gardenToolName(route.name)
       if(name==='list_threads'){
