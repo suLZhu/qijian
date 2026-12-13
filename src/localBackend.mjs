@@ -1,4 +1,4 @@
-import { createNotionMcpClient, disconnectNotion, isNotionReadTool, notionLinked, NOTION_MCP_URL } from './notionMcp.mjs'
+import { createNotionMcpClient, disconnectNotion, isNotionAllowedTool, notionLinked, NOTION_MCP_URL } from './notionMcp.mjs'
 import {listMcpToolCatalog} from './mcpToolCatalog.mjs'
 import {currentLargeChats, durableSnapshot, largeChatEnabled, stripChatSnapshot, warmupLargeChats} from './largeChatStore.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
@@ -462,7 +462,7 @@ const localMcpPool = createMcpConnectionPool({
 async function mcpTools(url, token, id = 'test:'+url, headers = {}, signal, provider) {
   const tools = await localMcpPool.use(id, JSON.stringify([url,token,headers,provider]), {url,token,headers,provider}, client =>
     listMcpToolCatalog(params=>client.rpc('tools/list',params),{signal}))
-  return provider === 'notion' ? tools.filter(tool => isNotionReadTool(tool.name)) : tools
+  return provider === 'notion' ? tools.filter(tool => isNotionAllowedTool(tool.name)) : tools
 }
 
 // 本地 SSE 与看板共享同一事件源；关闭流时取消订阅及心跳。

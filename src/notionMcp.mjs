@@ -1,7 +1,14 @@
 // Notion's service credentials and HTTPS transport belong to Android, not the MCP catalog.
 export const NOTION_MCP_URL = 'https://mcp.notion.com/mcp'
 const readTools = new Set(['notion-search', 'notion-fetch'])
+// Write tools are allowlisted explicitly; destructive delete/restore and
+// connector/session tools stay blocked even though OAuth is full-scope.
+const writeTools = new Set(['notion-create-pages', 'notion-update-page', 'notion-create-comment',
+  'notion-move-pages', 'notion-duplicate-page', 'notion-create-database',
+  'notion-update-database', 'notion-update-data-source'])
 export const isNotionReadTool = name => readTools.has(name)
+export const isNotionWriteTool = name => writeTools.has(name)
+export const isNotionAllowedTool = name => readTools.has(name) || writeTools.has(name)
 
 const bridge = () => globalThis.AiHomeNotion
 const parse = (value) => { try { return JSON.parse(value) || {} } catch { return {} } }
@@ -19,7 +26,7 @@ export const disconnectNotion = () => bridge()?.disconnect?.()
 export function createNotionMcpClient() {
   let id = 0
   return { client: { async rpc(method, params) {
-    if (method !== 'tools/list' && !(method === 'tools/call' && isNotionReadTool(params?.name))) throw new Error('Notion 当前只开放搜索与读页')
+    if (method !== 'tools/list' && !(method === 'tools/call' && isNotionAllowedTool(params?.name))) throw new Error('Notion 该工具未开放（删除类工具不开放）')
     if (!notionAvailable()) throw new Error('请在 Android 栖间连接 Notion')
     const requestId = ++id
     const native = bridge()

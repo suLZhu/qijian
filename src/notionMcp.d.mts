@@ -1,5 +1,7 @@
 export const NOTION_MCP_URL: string
 export const isNotionReadTool: (name: string) => boolean
+export const isNotionWriteTool: (name: string) => boolean
+export const isNotionAllowedTool: (name: string) => boolean
 export const notionAvailable: () => boolean
 export const notionLinked: () => boolean
 export const notionStatus: () => {phase?: 'opening'|'waiting'|'exchanging'|'success'|'error'; message?:string}

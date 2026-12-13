@@ -29,7 +29,7 @@ try{
  q('.mcp-list-head .mcp-notion-link').click()
  linked=true;phase='success'
  const row=await until(()=>q('article[data-notion]'),'授权成功后未保存')
- await until(()=>row.textContent.includes('仅搜索与读页')&&row.textContent.includes('未绑定'),'Notion 权限或绑定状态不对')
+ await until(()=>row.textContent.includes('可搜索、读页与写入')&&row.textContent.includes('未绑定'),'Notion 权限或绑定状态不对')
  check(row.scrollWidth<=row.clientWidth,'Notion 卡片窄屏溢出')
  check(begin===2&&ack===2&&started===0,'未绑定时不能主动调用工具')
  check(!q('.mcp-list-head .mcp-notion-link'),'重复展示连接入口')

@@ -29,6 +29,10 @@ public final class NotionMcpBridge {
     private static final String REDIRECT = "http://localhost:" + PORT + "/auth/callback";
     private static final String VERSION = "2026-07-28";
     private static final List<String> READ_TOOLS = Arrays.asList("notion-search", "notion-fetch");
+    // Explicit write allowlist; delete/restore/connector tools stay blocked.
+    private static final List<String> ALLOWED_TOOLS = Arrays.asList("notion-search", "notion-fetch",
+        "notion-create-pages", "notion-update-page", "notion-create-comment", "notion-move-pages",
+        "notion-duplicate-page", "notion-create-database", "notion-update-database", "notion-update-data-source");
     private static final ScheduledExecutorService NETWORK = Executors.newSingleThreadScheduledExecutor();
     private static final ScheduledExecutorService TIMERS = Executors.newSingleThreadScheduledExecutor();
     private static final ThreadPoolExecutor RPC = new ThreadPoolExecutor(2,2,0,TimeUnit.SECONDS,new ArrayBlockingQueue<>(8));
@@ -221,8 +225,8 @@ public final class NotionMcpBridge {
             String method=packet.getString("method");
             JSONObject params=packet.optJSONObject("params");
             String name=params==null?"":params.optString("name");
-            if (!"tools/list".equals(method) && !("tools/call".equals(method)&&READ_TOOLS.contains(name)))
-                throw new NotionError("此版本 Notion 只允许搜索和读取");
+            if (!"tools/list".equals(method) && !("tools/call".equals(method)&&ALLOWED_TOOLS.contains(name)))
+                throw new NotionError("Notion 该工具未开放（删除类工具不开放）");
             String access=access(null);
             try { return rpc(access,packet,method,name).toString(); }
             catch (NotionError error) {
