@@ -1,21 +1,33 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import './ChatPoster.css'
 import {IconClose} from './icons'
 import {useDialogLayer} from './useDialogLayer'
-import {groupStickerParts} from './chatStickerDisplay.mjs'
+import DOMPurify from 'dompurify'
+import {chatStickerSource,isChatStickerMarkup} from './chatStickerDisplay.mjs'
+import {CHAT_STICKER_URLS} from './chatStickerMap.mjs'
+import {markdownToHtml} from './richText.mjs'
 import {ensureLocalAttachment} from './localBackend.mjs'
 import {isLocalMode} from './apiBase.mjs'
+import {readCheckedImage,usesCheckedPostimage} from './checkedChatImage'
 
-type PosterMessage = {role:string;authorName?:string;avatar?:string;stickerSources?:ReadonlySet<string>;content:string;attachments?:{name:string;src?:string;sticker?:boolean}[]}
-const papers=[
-  {name:'彩糖',base:'#fff0ed',detail:'#b86280',other:'#fffafa',self:'#f4dce6',sample:'radial-gradient(circle at 25% 25%, #df9bad 14%, transparent 16%), radial-gradient(circle at 75% 70%, #94aebd 14%, transparent 16%)'},
-  {name:'复古',base:'#efdfc3',detail:'#926741',other:'#fff5e3',self:'#edd3b1',sample:'repeating-linear-gradient(135deg, #9b745640 0 1px, transparent 1px 4px)'},
-  {name:'波点',base:'#e7eff1',detail:'#4c8194',other:'#fbfeff',self:'#d7e8ef',sample:'radial-gradient(circle, #6d9eae 17%, transparent 20%) 0 0 / 6px 6px'},
-  {name:'信纸',base:'#fbf4de',detail:'#a58864',other:'#fffdf3',self:'#f2e6c8',sample:'repeating-linear-gradient(transparent 0 3px, #b9a582 3px 4px)'},
-  {name:'星夜',base:'#eae5f2',detail:'#8f73b1',other:'#fbf8ff',self:'#e2d9f1',sample:'radial-gradient(ellipse, #ac91c6 10%, transparent 15%) 0 0 / 7px 8px'},
-] as const
-type Part={text:string}|{src:string;label:string;sticker:boolean}
+type PosterMessage = {role:string;authorName?:string;avatar?:string;stickerSources?:ReadonlySet<string>;content:string;attachments?:{name:string;src?:string;fallbackSrc?:string;sticker?:boolean}[]}
+type Paper={name:string;file:string;base:string;detail:string;ink:string;nameInk:string;top:number;bottom:number;margin:number;minHeight?:number; protectedPaper?: {head:number;foot:number;gap:number}}
+const papers:readonly Paper[]=[
+  {name:'蓝格蜡笔',file:'crayon.webp',base:'#f1f3eb',detail:'#58758b',ink:'#352f2c',nameInk:'#515f68',top:152,bottom:90,margin:120},
+  {name:'铃兰细线',file:'ink-simple.svg',base:'#f8f6ef',detail:'#54524d',ink:'#352f2c',nameInk:'#54524d',top:108,bottom:126,margin:122,protectedPaper:{head:.06,foot:.147,gap:22}},
+  {name:'云边小橘',file:'tangerine-simple.svg',base:'#eef4f1',detail:'#537477',ink:'#352f2c',nameInk:'#48686a',top:108,bottom:126,margin:122,protectedPaper:{head:.06,foot:.147,gap:22}},
+  {name:'雨后花窗',file:'flower-window.webp',base:'#f4f0e4',detail:'#5b6754',ink:'#352f2c',nameInk:'#515d4a',top:188,bottom:190,margin:190,minHeight:1220},
+  {name:'星光小鲸',file:'starlight-simple.svg',base:'#141e32',detail:'#303e5d',ink:'#eef2ff',nameInk:'#cbd6ef',top:140,bottom:92,margin:122,protectedPaper:{head:.156,foot:.06,gap:22}},
+]
+const paperUrl=(paper:Paper)=>`${import.meta.env.BASE_URL}poster-papers/${paper.file}`
+type Part={text:string}|{src:string;fallbackSrc?:string;label:string;sticker:boolean}
 const safeImage=/^(?:https?:\/\/|blob:|\/[^/]|data:image\/(?:png|jpe?g|gif|webp);base64,)/i
+const nativeStickerUrls=new Set(Object.values(CHAT_STICKER_URLS).map(chatStickerSource).filter(Boolean))
+async function readPosterImage(src:string,signal:AbortSignal){
+  const postimage=usesCheckedPostimage(src)
+  const raw=postimage||nativeStickerUrls.has(src)?await readCheckedImage(src,signal):''
+  return await imageFor(raw||(postimage?'':src),signal)
+}
 function imageFor(src:string,signal:AbortSignal):Promise<HTMLImageElement|null>{
   return new Promise(resolve=>{
     if(!safeImage.test(src)||signal.aborted){resolve(null);return}
@@ -30,7 +42,7 @@ function imageFor(src:string,signal:AbortSignal):Promise<HTMLImageElement|null>{
       resolve(result)
     }
     const abort=()=>done(null)
-    const timer=window.setTimeout(abort,1800)
+    const timer=window.setTimeout(abort,/^https?:\/\//i.test(src)?5000:2400)
     signal.addEventListener('abort',abort,{once:true})
     img.onload=()=>done(img.naturalWidth&&img.naturalHeight?img:null)
     img.onerror=abort
@@ -50,7 +62,19 @@ function wrap(ctx:CanvasRenderingContext2D,text:string,width:number){
   for(const para of text.trim().split('\n')){
     let line=''
     for(const char of Array.from(para)){
-      if(line&&ctx.measureText(line+char).width>width){lines.push(line);line=''}
+      if(line&&ctx.measureText(line+char).width>width){
+        // Move the preceding character with closing punctuation rather than
+        // stretching the line or leaving a comma stranded at its start.
+        if(/^[，。！？、；：…）】》」』,.!?;:]$/u.test(char)){
+          const characters=Array.from(line)
+          let cut=characters.length-1
+          while(cut>0&&/^[，。！？、；：…）】》」』,.!?;:]$/u.test(characters[cut]))cut--
+          const tail=characters.slice(cut).join('')
+          if(cut>0&&ctx.measureText(tail+char).width<=width){
+            lines.push(characters.slice(0,cut).join(''));line=tail
+          }else{lines.push(line);line=''}
+        }else{lines.push(line);line=''}
+      }
       line+=char
     }
     if(line)lines.push(line)
@@ -58,63 +82,74 @@ function wrap(ctx:CanvasRenderingContext2D,text:string,width:number){
   }
   return lines
 }
+const blocks=new Set(['P','DIV','LI','UL','OL','BLOCKQUOTE','PRE','TR','DETAILS','SUMMARY','H1','H2','H3','H4','H5','H6'])
 function posterParts(message:PosterMessage,known?:ReadonlySet<string>):Part[]{
-  return [
-    ...groupStickerParts(message.content,known).flatMap<Part>(part=>typeof part==='string'
-      ?part.trim()?[{text:part.trim().replace(/!\[([^\]]*)\]\([^\n]*?\)/g,(_,label)=>'〔'+(label||'图片')+'〕')}]:[]
-      :[{src:part.src,label:part.alt,sticker:true}]),
-    ...(message.attachments||[]).map(a=>a.src?{src:a.src,label:a.name,sticker:!!a.sticker}:{text:'〔'+a.name+'〕'}),
-  ]
-}
-function sparkle(ctx:CanvasRenderingContext2D,x:number,y:number,size:number){
-  ctx.beginPath()
-  for(let i=0;i<8;i++){
-    const angle=(i/4-.5)*Math.PI,r=i%2===0?size:size*.3
-    const px=x+Math.cos(angle)*r,py=y+Math.sin(angle)*r
-    if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py)
+  const parts:Part[]=[]
+  // Match the chat's Markdown and sticker-name resolver; walk an inert, sanitized
+  // fragment rather than printing raw image syntax or inserting HTML into the UI.
+  const fragment=DOMPurify.sanitize(markdownToHtml(message.content,{softWrap:message.role==='assistant'}),{
+    RETURN_DOM_FRAGMENT:true,
+    ALLOWED_TAGS:['img','br','span','code','strong','em','del','a','td','th','table','thead','tbody',...Array.from(blocks,tag=>tag.toLowerCase())],
+    ALLOWED_ATTR:['src','alt','title'],
+    ALLOW_DATA_ATTR:false,
+  })
+  let text=''
+  const flush=()=>{if(text.trim())parts.push({text:text.trim()});text=''}
+  const walk=(node:Node)=>{
+    if(node.nodeType===Node.TEXT_NODE){text+=node.textContent??'';return}
+    if(node instanceof Element){
+      if(node.tagName==='IMG'){
+        const src=node.getAttribute('src')??'',label=node.getAttribute('alt')||'图片'
+        if(safeImage.test(src)){
+          flush();parts.push({src,label,sticker:isChatStickerMarkup({src,alt:label,title:node.getAttribute('title')},known)})
+        }else text+='〔'+label+'〕'
+        return
+      }
+      if(node.tagName==='BR'){text+='\n';return}
+    }
+    node.childNodes.forEach(walk)
+    if(node instanceof Element&&blocks.has(node.tagName))text=text.trimEnd()+'\n\n'
   }
-  ctx.closePath();ctx.fill()
+  walk(fragment);flush()
+  for(const {src,fallbackSrc,name,sticker} of message.attachments??[]){
+    parts.push(src?{src,fallbackSrc,label:name,sticker:!!sticker}:{text:'〔'+name+'〕'})
+  }
+  return parts
 }
-function paintPaper(ctx:CanvasRenderingContext2D,w:number,h:number,paper:typeof papers[number],index:number){
+// Decorative caps are measured from the paper itself, never squeezed to fit
+// the number of messages. The same measured bands drive both paint and layout.
+function figureBands(paper:Paper,image:HTMLImageElement,width:number){
+  const settings=paper.protectedPaper
+  if(!settings)return null
+  const scale=width/image.naturalWidth,sh=image.naturalHeight
+  const head=Math.floor(sh*settings.head),foot=Math.floor(sh*settings.foot)
+  return {head,foot,paintedHead:Math.ceil(head*scale),paintedFoot:Math.ceil(foot*scale),gap:settings.gap}
+}
+function paintPaper(ctx:CanvasRenderingContext2D,w:number,h:number,paper:Paper,image:HTMLImageElement){
+  const sw=image.naturalWidth,sh=image.naturalHeight,naturalHeight=sh*w/sw
   ctx.fillStyle=paper.base;ctx.fillRect(0,0,w,h)
-  ctx.save();ctx.strokeStyle=paper.detail;ctx.fillStyle=paper.detail;ctx.lineWidth=2
-  if(index===1){
-    // Old stationery: a double printed frame, paper fibres, and corner ornaments.
-    ctx.globalAlpha=.27;ctx.strokeRect(17,17,w-34,h-34);ctx.strokeRect(25,25,w-50,h-50)
-    ctx.globalAlpha=.12
-    for(let y=45;y<h-30;y+=17){
-      const x=42+(y*29)%(w-105)
-      ctx.fillRect(x,y,17+y%25,1)
-    }
-    ctx.globalAlpha=.54
-    for(const x of [30,w-30])for(const y of [30,h-30])sparkle(ctx,x,y,9)
-  }else if(index===2){
-    ctx.globalAlpha=.18
-    for(let y=37;y<h;y+=42)for(let x=26+(Math.floor(y/42)%2)*21;x<w;x+=42){
-      ctx.beginPath();ctx.arc(x,y,3.1,0,Math.PI*2);ctx.fill()
-    }
-  }else if(index===3){
-    ctx.globalAlpha=.2
-    for(let y=120;y<h;y+=36){ctx.beginPath();ctx.moveTo(37,y);ctx.lineTo(w-37,y);ctx.stroke()}
-    ctx.strokeStyle='#b76a66';ctx.globalAlpha=.3;ctx.beginPath();ctx.moveTo(34,41);ctx.lineTo(34,h-35);ctx.stroke()
-  }else if(index===0){
-    // Small confectionery marks framing clear space for the text.
-    ctx.globalAlpha=.32
-    for(let y=44,i=0;y<h-20;y+=112,i++)for(const x of [22+(i%2)*30,w-22-(i%2)*30]){
-      ctx.fillStyle=['#c97594','#85a7b0','#d6aa60'][i%3];sparkle(ctx,x,y,7)
-      ctx.beginPath();ctx.arc(x+(x>w/2?-13:13),y+11,2.5,0,Math.PI*2);ctx.fill()
-    }
-  }else{
-    ctx.globalAlpha=.3
-    for(let y=38,i=0;y<h-20;y+=89,i++)for(const x of [24+(i%2)*20,w-24-(i%2)*20])sparkle(ctx,x,y,i%3===0?9:4)
-    ctx.beginPath();ctx.arc(w-66,52,13,-Math.PI*.3,Math.PI*1.35);ctx.stroke()
+  const bands=figureBands(paper,image,w)
+  if(bands){
+    const {head,foot,paintedHead,paintedFoot}=bands
+    ctx.drawImage(image,0,0,sw,head,0,0,w,paintedHead)
+    ctx.drawImage(image,0,head,sw,sh-head-foot,0,paintedHead,w,h-paintedHead-paintedFoot)
+    ctx.drawImage(image,0,sh-foot,sw,foot,0,h-paintedFoot,w,paintedFoot)
+    return
   }
-  ctx.restore()
+  if(h<=naturalHeight*1.06){ctx.drawImage(image,0,0,w,h);return}
+  // Keep edge illustrations the same size on long exports; only extend the middle of the paper.
+  const top=Math.floor(sh*.41),bottom=Math.floor(sh*.25),scale=w/sw
+  const dt=Math.round(top*scale),db=Math.round(bottom*scale)
+  ctx.drawImage(image,0,0,sw,top,0,0,w,dt)
+  ctx.drawImage(image,0,top,sw,sh-top-bottom,0,dt,w,h-dt-db)
+  ctx.drawImage(image,0,sh-bottom,sw,bottom,0,h-db,w,db)
 }
 export function ChatPoster({messages,assistantName,userName,assistantAvatar,userAvatar,onClose,theme,stickerSources}:{messages:PosterMessage[];assistantName:string;userName:string;assistantAvatar?:string;userAvatar?:string;onClose:()=>void;theme?:CSSProperties;stickerSources?:ReadonlySet<string>}) {
   const canvas=useRef<HTMLCanvasElement>(null),panel=useRef<HTMLElement>(null)
   useDialogLayer(panel,onClose,{initialFocus:'.qj-poster-close',overlaySelector:'.qj-poster-overlay'})
   const [background,setBackground]=useState(0)
+  const paper=papers[background]
+  const [paperBitmap,setPaperBitmap]=useState<{index:number;image:HTMLImageElement|null}>()
   const [notice,setNotice]=useState('')
   const [ready,setReady]=useState(false)
   const [loading,setLoading]=useState(false)
@@ -128,13 +163,16 @@ export function ChatPoster({messages,assistantName,userName,assistantAvatar,user
     setBitmaps(new Map())
     const avatars=[...new Set(rows.flatMap(row=>row.avatar?[row.avatar]:[]))].slice(0,20)
     const media=[...new Set(rows.flatMap(row=>row.parts.flatMap(part=>'src' in part?[part.src]:[])))].slice(0,36)
-    const sources=[...new Set([...avatars,...media])]
+    const fallbacks=new Map(rows.flatMap(row=>row.parts.flatMap(part=>'src' in part&&part.fallbackSrc?[[part.src,part.fallbackSrc] as const]:[])))
+    const sources=[...new Set([...media,...avatars])]
     setLoading(sources.length>0)
     void (async()=>{
       const loaded=new Map<string,HTMLImageElement>()
-      for(let i=0;i<sources.length&&!controller.signal.aborted;i+=6){
-        const batch=sources.slice(i,i+6)
-        const images=await Promise.all(batch.map(src=>imageFor(src,controller.signal)))
+      for(let i=0;i<sources.length&&!controller.signal.aborted;i+=4){
+        const batch=sources.slice(i,i+4)
+        const images=await Promise.all(batch.map(async src=>
+          await readPosterImage(src,controller.signal)||(fallbacks.get(src)?await imageFor(fallbacks.get(src)!,controller.signal):null)
+        ))
         images.forEach((img,index)=>{if(img)loaded.set(batch[index],img)})
       }
       if(!controller.signal.aborted){setBitmaps(loaded);setLoading(false)}
@@ -142,62 +180,89 @@ export function ChatPoster({messages,assistantName,userName,assistantAvatar,user
     return ()=>controller.abort()
   },[rows])
   useEffect(()=>{
+    const controller=new AbortController()
+    setNotice('')
+    void imageFor(paperUrl(paper),controller.signal).then(image=>{
+      if(!controller.signal.aborted)setPaperBitmap({index:background,image})
+    })
+    return ()=>controller.abort()
+  },[paper,background])
+  useLayoutEffect(()=>{
     const el=canvas.current,ctx=el?.getContext('2d');if(!el||!ctx)return
     if(rows.reduce((n,row)=>n+row.parts.reduce((m,p)=>m+('text' in p?p.text.length:0),0),0)>24000){setReady(false);setNotice('选中的内容太长，请减少消息后重试。');el.width=1;el.height=1;return}
-    const width=900,maxWidth=650,lineHeight=43,padding=23,paper=papers[background]
-    ctx.font='30px sans-serif'
+    if(paperBitmap?.index!==background||!paperBitmap.image){setReady(false);el.width=1;el.height=1;return}
+    const width=900,lineHeight=41,paragraphGap=12,partGap=8,rowGap=32,nameHeight=42,avatarSize=47,margin=paper.margin
+    const edgeInset=margin+63,maxWidth=width-2*edgeInset
+    ctx.font='29px sans-serif'
     const layout=rows.map(row=>{
       const parts=row.parts.length?row.parts:[{text:'〔消息〕'}]
       const items=parts.map(part=>{
         if('src' in part){
           const image=bitmaps.get(part.src)
           if(image){
-            const scale=Math.min((part.sticker?150:500)/image.naturalWidth,(part.sticker?150:400)/image.naturalHeight,part.sticker?2:1)
+            const scale=Math.min(Math.min(maxWidth,part.sticker?150:500)/image.naturalWidth,(part.sticker?150:400)/image.naturalHeight,part.sticker?2:1)
             const w=Math.max(1,image.naturalWidth*scale),h=Math.max(1,image.naturalHeight*scale)
             return {image,w,h}
           }
         }
-        const lines=wrap(ctx,'text' in part?part.text:'〔'+part.label+'〕',maxWidth-padding*2)
-        const w=Math.min(maxWidth,Math.max(70,...lines.map(line=>ctx.measureText(line).width))+padding*2)
-        return {lines,w,h:lines.length*lineHeight+padding*2}
+        const lines:{text:string;y:number}[]=[]
+        let h=0
+        for(const line of wrap(ctx,'text' in part?part.text:'〔'+part.label+'〕',maxWidth)){
+          if(line){lines.push({text:line,y:h});h+=lineHeight}
+          else h+=paragraphGap
+        }
+        const w=Math.min(maxWidth,Math.max(1,...lines.map(line=>ctx.measureText(line.text).width)))
+        return {lines,w,h}
       })
-      return {...row,items,h:34+items.reduce((n,item)=>n+item.h+10,0)+31}
+      // Count parts' gaps only between parts, not again after the last item.
+      const contentHeight=items.reduce((sum,item,index)=>sum+item.h+(index?partGap:0),0)
+      return {...row,items,h:nameHeight+Math.max(avatarSize,contentHeight)+rowGap}
     })
-    const height=Math.max(300,158+layout.reduce((n,row)=>n+row.h,0))
+    const bands=figureBands(paper,paperBitmap.image,width)
+    const topInset=Math.max(paper.top,bands?bands.paintedHead+bands.gap:0)
+    const bottomInset=Math.max(paper.bottom,bands?bands.paintedFoot+bands.gap:0)
+    const height=Math.ceil(Math.max(paper.minHeight??915,topInset+bottomInset+layout.reduce((n,row)=>n+row.h,0)-(layout.length?rowGap:0)))
     if(height>10000){setReady(false);setNotice('选中的内容太长，请减少消息后重试。');el.width=1;el.height=1;return}
     el.width=width;el.height=height
-    paintPaper(ctx,width,height,paper,background)
-    ctx.fillStyle='#3b393d';ctx.textAlign='center';ctx.font='600 33px sans-serif';ctx.fillText('栖间 · 聊天片段',width/2,76)
-    let y=122
-    for(const row of layout){
-      const ax=row.mine?width-103:37,by=y+29
+    paintPaper(ctx,width,height,paper,paperBitmap.image)
+    let y=topInset
+    for(const [index,row] of layout.entries()){
+      const ax=row.mine?width-margin-avatarSize:margin,by=y+nameHeight
       const image=row.avatar?bitmaps.get(row.avatar):null
-      round(ctx,ax,by,62,62,22,paper.detail)
+      round(ctx,ax,by,avatarSize,avatarSize,24,paper.detail)
       if(image){
         const side=Math.min(image.naturalWidth,image.naturalHeight)
-        ctx.save();ctx.clip();ctx.drawImage(image,(image.naturalWidth-side)/2,(image.naturalHeight-side)/2,side,side,ax,by,62,62);ctx.restore()
+        ctx.save();ctx.clip();ctx.drawImage(image,(image.naturalWidth-side)/2,(image.naturalHeight-side)/2,side,side,ax,by,avatarSize,avatarSize);ctx.restore()
       }else{
-        ctx.fillStyle='#fff';ctx.font='600 26px sans-serif';ctx.textAlign='center';ctx.fillText(Array.from(row.name)[0]||'·',ax+31,by+40)
+        ctx.fillStyle='#fff';ctx.font='600 26px sans-serif';ctx.textAlign='center';ctx.fillText(Array.from(row.name)[0]||'·',ax+23.5,by+32)
       }
-      const edge=row.mine?width-120:114
-      ctx.textAlign=row.mine?'right':'left';ctx.font='600 22px sans-serif';ctx.fillStyle='#625862'
-      ctx.fillText(row.name,edge,y+21,600)
+      const edge=row.mine?width-edgeInset:edgeInset
+      ctx.textAlign=row.mine?'right':'left';ctx.font='600 22px sans-serif';ctx.fillStyle=paper.nameInk
+      ctx.fillText(row.name,edge,y+21,maxWidth)
       let top=by
       for(const item of row.items){
-        const x=row.mine?edge-item.w:edge
-        if(item.image){ctx.save();round(ctx,x,top,item.w,item.h,15,'transparent');ctx.clip();ctx.drawImage(item.image,x,top,item.w,item.h);ctx.restore()}
+        const x=edgeInset
+        if(item.image)ctx.drawImage(item.image,x,top,item.w,item.h)
         else{
-          round(ctx,x,top,item.w,item.h,24,row.mine?paper.self:paper.other)
-          ctx.fillStyle='#29262a';ctx.font='30px sans-serif';ctx.textAlign='left';ctx.textBaseline='top'
-          item.lines?.forEach((line,index)=>ctx.fillText(line,x+padding,top+padding+index*lineHeight,maxWidth-padding*2))
+          ctx.fillStyle=paper.ink;ctx.font='29px sans-serif';ctx.textAlign='left';ctx.textBaseline='top'
+          item.lines?.forEach(line=>ctx.fillText(line.text,edgeInset,top+line.y,maxWidth))
           ctx.textBaseline='alphabetic'
         }
-        top+=item.h+10
+        top+=item.h+partGap
+      }
+      if(index<layout.length-1){
+        const dividerY=Math.floor(y+row.h-rowGap/2)+.5
+        ctx.save()
+        ctx.strokeStyle=paper.nameInk;ctx.globalAlpha=.30;ctx.lineWidth=1
+        ctx.beginPath();ctx.moveTo(edgeInset,dividerY);ctx.lineTo(width-edgeInset,dividerY);ctx.stroke()
+        ctx.restore()
       }
       y+=row.h
     }
-    setReady(true);setNotice('')
-  },[rows,background,bitmaps])
+    setReady(true)
+    const missed=rows.reduce((sum,row)=>sum+row.parts.filter(part=>'src' in part&&!bitmaps.has(part.src)).length,0)
+    setNotice(!loading&&missed?missed+' 张图片或表情没加载到，暂用名称代替。':'')
+  },[rows,background,bitmaps,paper,paperBitmap,loading])
   async function save(){
     const el=canvas.current;if(!ready||!el||el.width<2)return
     try{
@@ -212,12 +277,12 @@ export function ChatPoster({messages,assistantName,userName,assistantAvatar,user
       <header><b>聊天海报</b><button data-icon-action="" type="button" className="qj-poster-close" onClick={onClose} aria-label="关闭海报"><IconClose size={16}/></button></header>
       <div className="qj-poster-preview"><canvas ref={canvas} aria-label="双方对话海报预览"/></div>
       <div className="qj-poster-controls" role="group" aria-label="海报背景">
-        {papers.map((paper,index)=><button key={paper.name} type="button" onClick={()=>setBackground(index)} aria-pressed={background===index}>
-          <span aria-hidden="true" style={{background:paper.sample,backgroundColor:paper.base,borderColor:paper.detail}}/>{paper.name}
+        {papers.map((paper,index)=><button key={paper.name} type="button" onClick={()=>{if(index!==background){setReady(false);setBackground(index)}}} aria-pressed={background===index}>
+          <span aria-hidden="true" style={{backgroundImage:`url(${paperUrl(paper)})`,backgroundColor:paper.base,borderColor:paper.detail}}/>{paper.name}
         </button>)}
       </div>
-      <button className="qj-poster-save" type="button" disabled={!ready||loading} onClick={()=>void save()}>{loading?'正在排版…':'保存图片'}</button>
-      {notice&&<p role="status">{notice}</p>}
+      <button className="qj-poster-save" type="button" disabled={!ready||loading} onClick={()=>void save()}>{loading||paperBitmap?.index!==background?'正在排版…':'保存图片'}</button>
+      {(notice||(paperBitmap?.index===background&&!paperBitmap.image?'底纸读取失败，请切换底纸后重试。':''))&&<p role="status">{notice||'底纸读取失败，请切换底纸后重试。'}</p>}
     </section>
   </div>
 }

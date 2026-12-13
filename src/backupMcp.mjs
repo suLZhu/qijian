@@ -28,11 +28,13 @@ export function prepareBackupMcp(converted, kind, targetLocal) {
     if (!validPerson(person) || !validId(id)) throw new Error('MCP 助手绑定备份无效')
     bindings.set(person+'\0'+id,{person,connectionId:id})
   }
-  for (const item of own) add(item,'local')
+  // Device authorization does not travel across storage modes. Keep other bindings intact.
+  const deviceOnly = new Set(own.filter(item=>item?.provider==='notion').map(item=>item.id))
+  for (const item of own) if(!deviceOnly.has(item?.id)) add(item,'local')
   for (const item of remote.services) add(item,'server')
   for (const [person, ids] of Object.entries(ownBindings)) {
     if (!Array.isArray(ids)) throw new Error('MCP 助手绑定备份无效')
-    for (const id of ids) bind(person,id)
+    for (const id of ids) if(!deviceOnly.has(id)) bind(person,id)
   }
   for (const item of remote.bindings) bind(item?.person,item?.connectionId)
   for (const item of bindings.values()) if (!services.has(item.connectionId)) throw new Error('MCP 绑定的服务不存在，未恢复')

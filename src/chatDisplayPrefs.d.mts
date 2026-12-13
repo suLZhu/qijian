@@ -9,6 +9,8 @@ export type ChatDisplayPrefs = {
   locationEnabled: boolean
   locationLabel: string
   fontSize: number
+  avatarSize: number
+  avatarShape: 'circle' | 'square'
   assistantAvatar: boolean
   userAvatar: boolean
   assistantName: boolean
@@ -30,3 +32,7 @@ export function normalizeChatDisplay(raw: unknown): ChatDisplayPrefs
 export function loadChatDisplay(): ChatDisplayPrefs
 export function saveChatDisplay(next: Partial<ChatDisplayPrefs>): ChatDisplayPrefs
 export function formatMessageTime(msg: { at?: string; usage?: { at?: string } }): string
+
+export function messageDate(msg?: { at?: string; usage?: { at?: string } }): Date | null
+export function messageDetailTime(date: Date | null, now?: Date): string
+export function chatTimeDivider(date: Date | null, previous: Date | null, now?: Date): string

@@ -1,11 +1,12 @@
 // 聊天里的富文本渲染：Markdown + 安全 HTML（折叠 / 表格 / 颜色 / 字号）。
 // 先由 marked 转 HTML，再交给 DOMPurify 白名单消毒；最终用 React 注入。
-import { memo, useMemo } from 'react'
+import { memo, useEffect, useMemo, useRef } from 'react'
 import DOMPurify from 'dompurify'
 import { markdownToHtml, sanitizeInlineStyle, partitionHtmlPreviews } from './richText.mjs'
 import './RichText.css'
 import {ChatHtmlPreview} from './ChatHtmlPreview'
 import {isChatStickerMarkup} from './chatStickerDisplay.mjs'
+import {bindCheckedPostimages,usesCheckedPostimage} from './checkedChatImage'
 
 // 只放行排版、链接与受约束的图片；script/iframe/form/svg 等不在名单里。
 const ALLOWED_TAGS = [
@@ -51,6 +52,7 @@ function escapeHtml(text: string): string {
 
 type StickerTextProps={text:string;stickerSources?:ReadonlySet<string>;softWrap?:boolean}
 function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
+  const ref=useRef<HTMLDivElement>(null)
   const html = useMemo(() => {
     if (!text) return ''
     try {
@@ -63,13 +65,15 @@ function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
         FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'form', 'input', 'button', 'video', 'audio', 'svg', 'math'],
       })
       if(!fragment)return escapeHtml(text)
-      if(stickerSources){
-        for(const image of fragment.querySelectorAll('img')){
-          const alt=image.getAttribute('alt')
-          if(isChatStickerMarkup({src:image.getAttribute('src'),alt,title:image.getAttribute('title')},stickerSources)){
-            // Apply this internal class only after untrusted HTML was scrubbed.
-            image.classList.add('qj-chat-sticker')
-          }
+      for(const image of fragment.querySelectorAll('img')){
+        const src=image.getAttribute('src')||''
+        if(stickerSources&&isChatStickerMarkup({src,alt:image.getAttribute('alt'),title:image.getAttribute('title')},stickerSources)){
+          image.classList.add('qj-chat-sticker')
+        }
+        if(usesCheckedPostimage(src)){
+          image.removeAttribute('src')
+          image.dataset.checkedPostimage=src
+          image.hidden=true
         }
       }
       const serialized=document.createElement('template')
@@ -79,6 +83,9 @@ function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
       return escapeHtml(text)
     }
   },[text,stickerSources,softWrap])
+
+  const markup=useMemo(()=>({__html:html}),[html])
+  useEffect(()=>ref.current?bindCheckedPostimages(ref.current):undefined,[html])
 
   // 链接在 WebView 里不要直接跳走：统一交给系统浏览器（失败就静默）。
   const onClick = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -90,7 +97,7 @@ function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
     try { window.open(href, '_blank', 'noopener,noreferrer') } catch { /* 打不开就保持原文 */ }
   }
 
-  return <div className="rich-markdown" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />
+  return <div ref={ref} className="rich-markdown" onClick={onClick} dangerouslySetInnerHTML={markup} />
 }
 
 export const RichText=memo(function RichText({text,previewHtml=false,stickerSources,softWrap}:StickerTextProps&{previewHtml?:boolean}){

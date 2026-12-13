@@ -1,6 +1,6 @@
 ﻿import test from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULT_CHAT_DISPLAY, normalizeChatDisplay, formatMessageTime, saveChatDisplay } from '../src/chatDisplayPrefs.mjs'
+import { DEFAULT_CHAT_DISPLAY, normalizeChatDisplay, formatMessageTime, saveChatDisplay, messageDate, messageDetailTime, chatTimeDivider } from '../src/chatDisplayPrefs.mjs'
 
 test('聊天展示偏好：缺字段补默认，未知值被忽略', () => {
   assert.deepEqual(normalizeChatDisplay(null), DEFAULT_CHAT_DISPLAY)
@@ -33,4 +33,27 @@ test('保存后广播事件，storage 不可用也不抛错', () => {
   assert.equal(v.userName, true)
   globalThis.removeEventListener?.('aihome:chatdisplay', listener)
   assert.ok(fired >= 0)
+})
+
+test('间隔时间：十分钟、跨日与旧年份；不生成无来源的时间', () => {
+  const today=new Date(2026,11,12,19,57)
+  const local=(hour, minute)=>new Date(2026,11,12,hour,minute)
+  assert.equal(chatTimeDivider(local(19,57),local(19,48),today),'')
+  assert.equal(chatTimeDivider(local(19,57),local(19,47),today),'19:57')
+  assert.equal(chatTimeDivider(local(0,0),new Date(2026,11,11,23,59),today),'00:00')
+  assert.equal(chatTimeDivider(new Date(2025,11,12,8,0),null,today),'2025年12月12日 08:00')
+  assert.equal(messageDate({at:'bad',usage:{at:today.toISOString()}})?.getTime(),today.getTime())
+  assert.equal(messageDetailTime(today,today),'12月12日 19:57')
+  assert.equal(messageDetailTime(messageDate({}),today),'')
+})
+
+
+test('聊天头像可保存大小和形状，越界时回落默认', () => {
+  const value = normalizeChatDisplay({ avatarSize: '36', avatarShape: 'square' })
+  assert.equal(value.avatarSize, 36)
+  assert.equal(value.avatarShape, 'square')
+  const old = normalizeChatDisplay({ avatarSize: 99, avatarShape: 'broken' })
+  assert.equal(old.avatarSize, 32)
+  assert.equal(old.avatarShape, 'circle')
+  assert.equal(saveChatDisplay({ avatarSize: 24, avatarShape: 'square' }).avatarSize, 24)
 })

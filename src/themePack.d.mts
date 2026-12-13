@@ -29,6 +29,7 @@ export function saveThemePacks(list: ThemePack[], storage?: Storage): ThemePack[
 export function upsertThemePack(pack: ThemePack, storage?: Storage): ThemePack[]
 export function removeThemePack(id: string, storage?: Storage): ThemePack[]
 export function getActivePackId(storage?: Storage): string
+export function retireBuiltInGingerbreadSelection(storage?: Storage): boolean
 export function setActivePack(id: string, storage?: Storage): void
 export function themeWindowArt(pack:ThemePack|null): Partial<Record<"record"|"flowers",string>>
 export function packCssVars(pack: ThemePack | null): Record<string, string>

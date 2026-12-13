@@ -1,0 +1,29 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {openSettings} from './openSettings.js'
+const q=s=>document.querySelector(s),check=(pass,msg)=>{if(!pass)throw Error(msg)}
+async function until(f,msg){for(let i=0;i<160;i++){const v=f();if(v)return v;await new Promise(r=>setTimeout(r,25))}throw Error(msg)}
+const id='qijian-gingerbread-christmas'
+const source=JSON.stringify([{format:'qijian-theme-pack',version:1,id:'personal-paper',name:'我的纸',tokens:{accent:'#778888'}}])
+try{
+ localStorage.setItem('ai-home.themePacks',source)
+ localStorage.setItem('ai-home.themePackActive',id)
+ localStorage.setItem('ai-home.themePrefs',JSON.stringify({theme:'night',scale:1.1}))
+ const root=createRoot(q('#app'));root.render(React.createElement(App))
+ await until(()=>document.body.classList.contains('base-ui')&&q('.qj-preview'),'更新后没有回到花笺')
+ check(!localStorage.getItem('ai-home.themePackActive'),'已退役主题仍处于启用状态')
+ check(JSON.parse(localStorage.getItem('ai-home.themePrefs')).theme==='lavender','旧内置包没有切回花笺')
+ check(JSON.parse(localStorage.getItem('ai-home.themePrefs')).scale===1.1,'覆盖安装重置了其他外观设置')
+ check(localStorage.getItem('ai-home.themePacks')===source,'自定义主题被覆盖')
+ check(!q('html[data-gingerbread-theme]')&&!q('.qj-preview[data-gingerbread="true"]'),'姜饼屋外观仍生效')
+ await openSettings()
+ ;(await until(()=>q('[data-settings-entry="外观与主题"]'),'没有外观与聊天入口')).click()
+ await until(()=>q('.qj-settings-page')?.textContent.includes('晴空电台'),'没有显示其他内置主题')
+ const panel=q('.qj-settings-page').textContent
+ check(panel.includes('我的蜡笔本')&&panel.includes('我的纸')&&!panel.includes('姜饼屋'),'主题列表不符合退役规则')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></html>

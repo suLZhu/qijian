@@ -1,0 +1,45 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import '/src/App.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {openGroup,openSettings,returnToHome} from './openSettings.js'
+import {loadChatDisplay,CHAT_DISPLAY_KEY} from '/src/chatDisplayPrefs.mjs'
+const q=s=>document.querySelector(s),check=(v,why)=>{if(!v)throw Error(why)}
+async function until(f,why){for(let i=0;i<140;i++){const v=f();if(v)return v;await new Promise(r=>setTimeout(r,25))}throw Error(why)}
+const avatars=[{id:'a',name:'小晏'},{id:'b',name:'言朔'}]
+const at=new Date(2026,11,12,18,32).toISOString()
+const text='一段比较长的测试消息，看看调头像时左右还能正常换行。'.repeat(4)
+const messages=[{id:'u',role:'user',content:text,at},{id:'a',role:'assistant',content:text,at}]
+const root=createRoot(q('#app'))
+const shape=(s)=>[...document.querySelectorAll('[aria-label="头像形状"] button')].find(b=>b.textContent===s)
+const select=(input,size)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,String(size));input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}))}
+try{
+ localStorage.removeItem(CHAT_DISPLAY_KEY)
+ localStorage.setItem('ai-home.companionCircle.chat.v1.["a","b"]',JSON.stringify([{id:'a-g',authorId:'a',authorName:'小晏',text,at},{id:'u-g',authorId:null,authorName:'我',text,at}]))
+ root.render(React.createElement(AppLayout,{assistants:avatars,person:'a',messages,conversations:{a:[{id:'chat',title:'测试',messages}]},activeIds:{a:'chat'},userName:'我'}))
+ await openSettings()
+ ;(await until(()=>q('[data-settings-entry="外观与主题"]'),'没有外观与聊天入口')).click()
+ ;(await until(()=>[...document.querySelectorAll('.qj-settings-tabs button')].find(b=>b.textContent.trim()==='聊天展示'),'没有聊天展示入口')).click()
+ const input=await until(()=>q('input[aria-label="头像大小"]'),'没有头像大小滑杆')
+ const preview=()=>q('.chat-display-preview .cdp-avatar')
+ check(input.value==='32'&&shape('圆形').getAttribute('aria-pressed')==='true'&&preview().getBoundingClientRect().width===32,'旧设置没有默认到 32 和圆形')
+ shape('方形').click()
+ await until(()=>shape('方形').getAttribute('aria-pressed')==='true','方形未选中')
+ select(input,38)
+ await until(()=>preview().getBoundingClientRect().width===38&&getComputedStyle(preview()).borderRadius==='4px','实时预览没应用头像大小或方形')
+ check(loadChatDisplay().avatarSize===38&&loadChatDisplay().avatarShape==='square','设置未写入本机存储')
+ await returnToHome()
+ ;(await until(()=>q('.qj-home-chat-entry'),'找不到普通聊天入口')).click()
+ const using=(items)=>items.length>=2&&items.every(node=>node.getBoundingClientRect().width===38&&getComputedStyle(node).borderRadius==='4px')
+ await until(()=>using([...document.querySelectorAll('.qj-message > .qj-avatar')]),'私聊未应用形状或大小')
+ check(q('.qj-chat-identity .qj-avatar').getBoundingClientRect().width!==38,'聊天顶栏被误改')
+ check(q('.qj-chat').scrollWidth<=q('.qj-chat').clientWidth+1,'头像调到最大后私聊横向溢出')
+ await returnToHome();await openGroup()
+ await until(()=>using([...document.querySelectorAll('.qj-circle-message > .qj-circle-face')]),'群聊未应用形状或大小')
+ check(q('.qj-circle-messages').scrollWidth<=q('.qj-circle-messages').clientWidth+1,'头像调到最大后群聊横向溢出')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+finally{root.unmount()}
+</script></body></html>

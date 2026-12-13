@@ -107,7 +107,13 @@
 .qj-circle-message.is-mine small{display:block;text-align:end}
 .qj-circle-message>div>:is(p,.qj-circle-tool-bubble){inline-size:fit-content;max-inline-size:100%;box-sizing:border-box}
 .qj-circle-message.is-mine>div>:is(p,.qj-circle-tool-bubble){margin-inline-start:auto}
-.qj-circle-message .qj-circle-face{inline-size:calc(var(--ui-control-height) * .84);block-size:calc(var(--ui-control-height) * .84)}
+.qj-circle-message>.qj-circle-face{
+  inline-size:var(--qj-message-avatar);block-size:var(--qj-message-avatar);border-radius:var(--qj-message-avatar-radius,var(--radius-pill));
+  margin-inline-end:clamp(calc(-1 * var(--space-1)),calc(var(--ui-control-height) * .84 - var(--qj-message-avatar)),0px)
+}
+.qj-circle-message.is-mine>.qj-circle-face{
+  margin-inline-end:0;margin-inline-start:clamp(calc(-1 * var(--space-1)),calc(var(--ui-control-height) * .84 - var(--qj-message-avatar)),0px)
+}
 .qj-circle-message :is(p,.qj-circle-tool-bubble){
   margin:var(--space-1) 0 0;border-radius:var(--radius-control);padding:var(--space-2) var(--space-3);
   border:var(--border-width) var(--border-style) var(--border-color);background:var(--bubble-ai-bg,var(--bg-surface));

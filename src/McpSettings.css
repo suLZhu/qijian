@@ -18,3 +18,16 @@
 .qj-preview .mcp-card-row :is(.mcp-card-edit,.mcp-card-delete){
   color:var(--text-primary);
 }
+
+.qj-preview .resource-library .mcp-list-head:has(.mcp-notion-link) {
+  display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);
+}
+.qj-preview .resource-library .mcp-notion-link,
+.qj-preview .resource-library .mcp-notion-status button {
+  min-block-size:var(--ui-control-height,34px);margin:0;padding:0 var(--space-2);
+  border:0;background:var(--transparent);color:var(--accent-color);white-space:nowrap;
+}
+.qj-preview .resource-library .mcp-tool-picker .mcp-card-row[data-notion] {
+  grid-template-columns:var(--space-6) minmax(0,1fr) var(--mcp-action-size) max-content var(--mcp-action-size);
+}
+.qj-preview .resource-library .mcp-notion-status { margin:var(--space-1) 0; }

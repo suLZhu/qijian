@@ -37,7 +37,7 @@ public class ThemeLauncherPlugin extends Plugin {
     @PluginMethod
     public synchronized void setVariant(PluginCall call) {
         String variant = call.getString("variant", "");
-        if (!"default".equals(variant) && !"crayon".equals(variant) && !"radio".equals(variant) && !"gingerbread".equals(variant)) {
+        if (!"default".equals(variant) && !"crayon".equals(variant) && !"radio".equals(variant)) {
             call.reject("Unsupported launcher icon");
             return;
         }
@@ -71,7 +71,7 @@ public class ThemeLauncherPlugin extends Plugin {
         Context context = getContext();
         PackageManager pm = context.getPackageManager();
         String pkg = context.getPackageName();
-        String wanted = "crayon".equals(variant) ? CRAYON_ALIAS : "radio".equals(variant) ? RADIO_ALIAS : "gingerbread".equals(variant) ? GINGERBREAD_ALIAS : DEFAULT_ALIAS;
+        String wanted = "crayon".equals(variant) ? CRAYON_ALIAS : "radio".equals(variant) ? RADIO_ALIAS : DEFAULT_ALIAS;
         String[] aliases = { wanted, DEFAULT_ALIAS, CRAYON_ALIAS, RADIO_ALIAS, GINGERBREAD_ALIAS };
         // Process the desired entry first on old launchers. Android 13+
         // applies all changed entries together, avoiding a gap or duplicates.

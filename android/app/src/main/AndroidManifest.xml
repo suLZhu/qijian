@@ -95,12 +95,13 @@
 
 
 
+        <!-- Keep the old alias launchable until an upgrade switches back to the normal launcher. -->
         <activity-alias
             android:name=".LauncherGingerbread"
             android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_gingerbread"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/title_activity_main">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

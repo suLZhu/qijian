@@ -1,3 +1,4 @@
+import {groupWorkflowTraces} from './workflowHandoff.mjs'
 import LaunchSplash from './LaunchSplash'
 import {writeClipboardText} from './nativeSystem.mjs'
 import {bootLog} from './bootLog.mjs'
@@ -8,6 +9,7 @@ import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
 import {ChatNotebookButton} from './ChatNotebook'
 import {ChatWaitingIndicator} from './ChatWaitingIndicator'
 import {ChatTaskLine} from './ChatTaskLine'
+import {splitGardenInstructionEcho} from './workflowGarden.mjs'
 import {pulseMessageMood,type PulseMessageMood} from './autonomyPulse.mjs'
 import {SETTINGS_THEME_PAPER_SLOTS,SETTINGS_THEME_TAB_PAPER_SLOTS} from './themePack.mjs'
 import {CompanionCircle,PhoneCalendar,type CircleReply} from './CompanionCircle'
@@ -31,10 +33,10 @@ import { MessageEditDialog } from './MessageEditDialog'
 import { MessageReasoning } from './MessageReasoning'
 import { TokenUsageHistory,TokenUsageList } from './TokenUsageHistory'
 import { collectTokenUsage,RECENT_TOKEN_LIMIT,type TokenMessage } from './tokenUsageHistory'
-import { ChatDisplaySettings, useChatDisplay } from './ChatDisplay'
+import { ChatDisplaySettings, messageAvatarStyle, useChatDisplay } from './ChatDisplay'
 import {StickerManager} from './StickerManager'
-import { formatMessageTime, saveChatDisplay } from './chatDisplayPrefs.mjs'
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties, type ComponentType } from 'react'
+import { chatTimeDivider, messageDate, messageDetailTime, saveChatDisplay } from './chatDisplayPrefs.mjs'
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties, type ComponentType, Fragment } from 'react'
 import { apiFetch, assetUrl } from './apiBase.mjs'
 import { RichText } from './RichText'
 import { cleanupMessageText } from './messageCleanup.mjs'
@@ -412,7 +414,20 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [messageAction,setMessageAction]=useState<{scope:string;id:string;photo?:number}|null>(null)
   const [messageEdit,setMessageEdit]=useState<{scope:string;id:string;text:string;canResend:boolean}|null>(null)
   const [chatPhoto,setChatPhoto]=useState<(ChatPhotoView&{scope:string})|null>(null)
-  useEffect(()=>{setMessageEdit(null);setMessageAction(null);setChatPhoto(null)},[scope,view])
+  const [shownMessageInfo,setShownMessageInfo]=useState<{scope:string;id:string}|null>(null)
+  useEffect(()=>{setMessageEdit(null);setMessageAction(null);setChatPhoto(null);setShownMessageInfo(null)},[scope,view])
+  useEffect(()=>{
+    if(!shownMessageInfo)return
+    const outside=(event:PointerEvent)=>{
+      if(event.target instanceof Element&&!event.target.closest('[data-chat-info-control], .qj-message-info')){
+        setShownMessageInfo(null)
+      }
+    }
+    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape')setShownMessageInfo(null)}
+    document.addEventListener('pointerdown',outside,true)
+    document.addEventListener('keydown',escape)
+    return ()=>{document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',escape)}
+  },[shownMessageInfo])
   const [selection,setSelection]=useState<{scope:string;ids:string[]}|null>(null)
   const [posterOpen,setPosterOpen]=useState(false)
   const selecting=selection?.scope===scope
@@ -580,6 +595,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const generationLabel = stage === 'tools' ? '调用工具' : stage === 'connecting' ? '连接中' : stage === 'buffering' ? '生成中' : '准备中'
 
   const historyStart = Math.max(0, actualMessages.length - historyLimit)
+  const workflowTraces = groupWorkflowTraces(actualMessages.slice(historyStart))
 
   function loadOlderMessages(){
     scrolling.pause()
@@ -782,7 +798,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   </>
   const circleKey=JSON.stringify(data.assistants.slice(0,2).map(a=>a.id).sort())
   const assistantIconScope=view==='chat'||view==='phone'||view==='phone-call'||view==='phone-mood'||view==='album'||view==='memory-space'||view==='profile'
-  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview qj-quick-surface'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-radio={(assistantIconScope?(props.radioAssistant??radio):radio)||undefined} data-gingerbread={gingerbread||undefined} data-quick-edge={showShade&&view==='chat'&&shadeDocked?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={rootIndex>=0||undefined} style={{...pageStyle,...railStyle}}>
+  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview qj-quick-surface'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-radio={(assistantIconScope?(props.radioAssistant??radio):radio)||undefined} data-gingerbread={gingerbread||undefined} data-quick-edge={showShade&&view==='chat'&&shadeDocked?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={rootIndex>=0||undefined} style={{...pageStyle,...railStyle,...messageAvatarStyle(display)}}>
     {view!=='circle-chat'&&view!=='moments'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':view==='settings'&&!settingsDetail?' qj-settings-banner':'')} style={view==='chat'?activeChatStyle:undefined}>
       {view!=='home'&&<button type="button" className="qj-icon" aria-label="返回" onClick={handleBack}><IconBack size={18}/></button>}
       {view==='chat'
@@ -876,8 +892,21 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           const workflowFolded=m.workflowFolded===true&&m.id?.startsWith('workflow-output:')
           const autonomousNote=m.taskRunId?.startsWith('pulse-')||m.contextNote==='自主生活'
           const mood=autonomousNote?pulseMessageMood(m.pulseMood):undefined
-          const workflowTrace=m.id?.startsWith('workflow-output:')&&(workflowFolded||typeof m.taskDetails==='string'&&m.taskDetails.trim())
-          const text=cleanupMessageText(m.content||'')
+          const cleaned=cleanupMessageText(m.content||'')
+          const echo=m.role==='assistant'&&cleaned.includes('现在是你的花园时间')?splitGardenInstructionEcho(cleaned):null
+          const text=echo?.content??cleaned
+          const workflowTrace=workflowTraces.byHead.get(m)
+          const instruction=m.taskDetails||echo?.instruction
+          if(workflowFolded&&workflowTraces.hidden.has(m))return null
+          const taskLine=workflowTrace
+            ?<ChatTaskLine label={workflowTrace.some(step=>step.workflowFolded)?'工作流记录':'工作流指令'}>
+              {workflowTrace.map(step=><Fragment key={step.id}>
+                {!!step.taskDetails&&<><small>{step.taskRunId?.endsWith(':handoff')?'助手回执':'运行指令'}</small><p>{step.taskDetails}</p></>}
+                {step.workflowFolded&&<><small>结果</small><p>{step.content}</p></>}
+              </Fragment>)}
+            </ChatTaskLine>
+            :echo?.instruction?<ChatTaskLine label="工作流指令"><small>运行指令</small><p>{instruction}</p></ChatTaskLine>
+            :m.taskRunId&&!autonomousNote&&!m.id?.startsWith('workflow-output:')?<ChatTaskLine label="任务详情"><p>{instruction||m.contextNote||'定时任务'}</p></ChatTaskLine>:null
           const showReasoning=Boolean(display.showReasoning&&m.reasoning)
           const calls=display.showToolCalls&&m.role==='assistant'&&m.id
             ?callsForReply(toolCalls,activeConversation?.id||'',person,m.id,m.toolRunId):[]
@@ -920,7 +949,18 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             {[...stickerIndexes].map(index=>renderAttachment(files[index],index))}
           </div>
           const externalAttachments=files.map((a,j)=>stickerIndexes.has(j)?null:renderAttachment(a,j))
-          return <div key={m.id||historyStart+i} className={'qj-message '+(selecting?'selecting ':'')+(m.role==='user'?'mine':'from')}
+          const date=messageDate(m)
+          const previousDate=i===0?null:messageDate(actualMessages[historyStart+i-1])
+          const divider=display.time&&!waiting?chatTimeDivider(date,previousDate):''
+          const sender=m.role==='user'?(display.userName&&(props.userName||'我')):(display.assistantName&&displayName(person))
+          const detailTime=messageDetailTime(date)
+          const bubbleUsage=m.role==='assistant'&&display.token?m.usage:undefined
+          const canShowInfo=!!(sender&&(detailTime||bubbleUsage))&&!selecting
+          const showInfo=canShowInfo&&shownMessageInfo?.scope===scope&&shownMessageInfo.id===actionId
+          return <Fragment key={m.id||historyStart+i}>
+            {divider&&<time className="qj-chat-time-divider" dateTime={date?.toISOString()}>{divider}</time>}
+            {taskLine}
+            {(!workflowFolded&&(!echo?.instruction||text||hasVoice||files.length>0))&&<div className={'qj-message '+(selecting?'selecting ':'')+(m.role==='user'?'mine':'from')}
             onPointerDown={e=>{
               const target=e.target as HTMLElement
               if(e.button!==0||(!m.id&&!photos.length)||selecting||target.closest('button,input,textarea,summary'))return
@@ -929,28 +969,27 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             }}
             onPointerMove={e=>{if(pressTimer.current!==null&&Math.hypot(e.clientX-pressStart.current.x,e.clientY-pressStart.current.y)>10){suppressPhotoTap.current=true;cancelPress()}}}
             onPointerUp={cancelPress} onPointerCancel={cancelPress} onPointerLeave={cancelPress}
-            onContextMenu={e=>{if(m.id||photos.length){e.preventDefault();cancelPress();suppressPhotoTap.current=true;openMessageAction(e.target as HTMLElement)}}}
+            onContextMenu={e=>{if((e.target as HTMLElement).closest('[data-chat-info-control], .qj-message-info'))return;if(m.id||photos.length){e.preventDefault();cancelPress();suppressPhotoTap.current=true;openMessageAction(e.target as HTMLElement)}}}
             onClickCapture={event=>{
               if(!selecting||!m.id||(event.target as HTMLElement).closest('.qj-select-rail'))return
               event.preventDefault();event.stopPropagation();toggleSelected(m.id)
             }}>
             {selecting&&m.id&&<label className="qj-select-rail"><input type="checkbox" checked={selected.includes(m.id)}
               aria-label={'选择第 '+(historyStart+i+1)+' 条消息'} onChange={()=>toggleSelected(m.id!)}/></label>}{m.role!=='user'&&display.assistantAvatar&&<span className="qj-avatar">{avatar(person)}</span>}
-        {waiting?<ChatWaitingIndicator label={generationLabel}/>:<div className="qj-message-content">{(display.time || (m.role === 'user' ? display.userName : display.assistantName)) && <div className="qj-message-meta">
-          {m.role==='user' ? (display.userName && (props.userName||'我')) : (display.assistantName && displayName(person))} {display.time && formatMessageTime(m)}
-        </div>}{m.role==='assistant'?((workflowTrace||m.content||m.reasoning||calls.length||hasVoice||stickerIndexes.size||!m.attachments?.length)?<div className={'qj-ai-bubble'+(voiceOnly?' qj-voice-only':'')}>{showReasoning&&m.reasoning&&<MessageReasoning key={scope+m.id} source={m.reasoning}
-          onTranslate={m.id?props.onTranslateReasoning:undefined}/>}<MessageToolTrace calls={calls}/>{workflowTrace?<ChatTaskLine label={workflowFolded?'工作流记录':'工作流指令'}>
-            {!!m.taskDetails&&<><small>运行指令</small><p>{m.taskDetails}</p></>}
-            {workflowFolded&&<><small>结果</small><p>{m.content}</p></>}
-          </ChatTaskLine>:m.taskRunId&&!autonomousNote&&!m.id?.startsWith('workflow-output:')&&<ChatTaskLine label="任务详情">
-            <p>{m.taskDetails||m.contextNote||'定时任务'}</p>
-          </ChatTaskLine>}{!workflowFolded&&text&&<RichText text={text} previewHtml stickerSources={stickerSources} softWrap/>}
+        {waiting?<ChatWaitingIndicator label={generationLabel}/>:<div className="qj-message-content">{sender&&<div className="qj-message-meta">
+          {canShowInfo?<button type="button" className="qj-message-name" data-chat-info-control="" aria-expanded={showInfo}
+            title="查看这条消息的详情" onClick={()=>setShownMessageInfo(showInfo?null:{scope,id:actionId})}>{sender}</button>:sender}
+        </div>}{m.role==='assistant'?((text||m.reasoning||calls.length||hasVoice||stickerIndexes.size||!m.attachments?.length)?<div className={'qj-ai-bubble'+(voiceOnly?' qj-voice-only':'')}>{showReasoning&&m.reasoning&&<MessageReasoning key={scope+m.id} source={m.reasoning}
+          onTranslate={m.id?props.onTranslateReasoning:undefined}/>}<MessageToolTrace calls={calls}/>{text&&<RichText text={text} previewHtml stickerSources={stickerSources} softWrap/>}
           {hasVoice&&<div className="qj-bubble-voices">{voiceBars}</div>}{inBubbleStickers}{mood&&<small className="qj-pulse-mood">{mood}</small>}
         </div>:null):hasVoice?<div className={'qj-ai-bubble qj-user-voice-bubble'+(voiceOnly?' qj-voice-only':'')}>
           {m.content&&<p className="qj-user-voice-text">{m.content}</p>}<div className="qj-bubble-voices">{voiceBars}</div>{inBubbleStickers}
         </div>:inBubbleStickers?<div className="qj-user-sticker-bubble">{m.content&&<p>{m.content}</p>}{inBubbleStickers}</div>:m.content?<p>{m.content}</p>:null}{externalAttachments}
         {m.role==='assistant'&&m.historyVisionNotice&&<small className="qj-history-vision-notice" role="status">{m.historyVisionNotice}</small>}
-        {display.token&&m.usage&&<TokenUsageDetails usage={m.usage}/>}
+        {showInfo&&<div className="qj-message-info">
+          {detailTime&&<time dateTime={date?.toISOString()}>{detailTime}</time>}
+          {bubbleUsage&&<TokenUsageDetails usage={bubbleUsage}/>}
+        </div>}
         {messageAction?.scope===scope&&messageAction.id===actionId&&!selecting&&
           <MessageActionBar close={()=>setMessageAction(null)}
             album={actionPhoto!==undefined&&photos.includes(actionPhoto)?()=>{setMessageAction(null);void saveChatPhoto(files[actionPhoto],m,actionPhoto)}:undefined}
@@ -966,7 +1005,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
               setEmojiOpen(false);setToolsOpen(false);setBindingPanel(null);setTokensOpen(false)
               setMessageAction(null);void props.onRegenerateMessage?.(m.id!)
             }:undefined} busy={props.sending}/>}
-        </div>}{m.role==='user'&&display.userAvatar&&<span className="qj-avatar">{props.userAvatar?<img src={assetUrl(props.userAvatar)} alt=""/>:(props.userName||'我').slice(0,1)}</span>}</div>})}
+        </div>}{m.role==='user'&&display.userAvatar&&<span className="qj-avatar">{props.userAvatar?<img src={assetUrl(props.userAvatar)} alt=""/>:(props.userName||'我').slice(0,1)}</span>}</div>}</Fragment>})}
       </div>}
       {view === 'phone' && <div className={'assistant-theme-scope phone-theme-scope'+(phoneApp?'':' phone-desktop-theme-scope')} data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
         {phoneNotice&&<p role="alert" className="qj-phone-notice">{phoneNotice}</p>}
@@ -1050,7 +1089,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         onResend={messageEdit.canResend&&props.onEditAndResend?text=>{void props.onEditAndResend!(messageEdit.id,text)}:undefined}/>}
     {view==='chat'&&selecting&&<div className="qj-select-bar assistant-theme-scope" style={activeChatStyle} aria-label="多选操作"><button type="button" disabled={!selected.length} onClick={()=>setPosterOpen(true)}><IconShare size={15}/>合并转发</button><button type="button" disabled={!selected.length} onClick={()=>void confirmDeleteMessages(selected,true)}><IconTrash size={15}/>删除</button><button type="button" onClick={()=>setSelection(null)}><IconClose size={15}/>关闭</button></div>}
     {view==='chat'&&posterOpen&&<ChatPoster theme={activeChatStyle} messages={actualMessages.filter(m=>m.id&&selected.includes(m.id)).map(m=>({
-      ...m,attachments:m.attachments?.map(a=>({name:a.name,sticker:a.sticker,src:a.type?.startsWith('image/')?assetUrl(a.preview||a.dataUrl||(a.assetId?'/api/attachments/'+encodeURIComponent(a.assetId):'')):undefined}))
+      ...m,attachments:m.attachments?.map(a=>{
+        const sticker=a.sticker||a.name==='图片表情',image=sticker||a.type?.startsWith('image/')
+        const preview=assetUrl(a.dataUrl||a.preview||'')
+        const stable=a.assetId?assetUrl('/api/attachments/'+encodeURIComponent(a.assetId)):''
+        return {name:a.name,sticker,src:image?(stable||preview):undefined,fallbackSrc:stable&&preview!==stable?preview:undefined}
+      })
     }))} assistantName={displayName(person)} userName={props.userName||'我'} assistantAvatar={assetUrl(avatarSource(person)||'')} userAvatar={assetUrl(props.userAvatar||'')} stickerSources={stickerSources} onClose={()=>setPosterOpen(false)}/>}
     {view === 'chat' && modelOpen && <Suspense fallback={<div className="qj-tool-tray assistant-theme-scope" style={activeChatStyle} role="status">正在加载模型…</div>}><div className="qj-picker-scope assistant-theme-scope" style={activeChatStyle}>{props.renderModelPicker?.(()=>setModelOpen(false))}</div></Suspense>}
     {view === 'chat' && props.pending && <div className="qj-attachment-list assistant-theme-scope" style={activeChatStyle} aria-label="待发送消息"><span>{props.pending.status==='needs_review'?'等待确认':'待发送'}：{props.pending.text||'附件'}{props.pending.attachments?.map(a=>' · '+(a.name||'附件')).join('')}<button onClick={()=>setPendingEdit({scope,text:props.pending?.text||''})}>编辑</button><button onClick={()=>{setPendingEdit(null);props.onCancelPending?.()}}>撤回</button>{props.pending.status==='needs_review'&&<button disabled={props.sending} onClick={props.onConfirmPending}>发送</button>}</span></div>}

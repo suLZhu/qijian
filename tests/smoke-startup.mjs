@@ -206,6 +206,11 @@ try {
   assert.equal(toolResults.length,1)
   assert.equal(toolResults[0].ok,true)
   assert.equal(toolResults[0].title,gameTitle)
+  await page.$$eval('.qj-message.from', (rows,title)=>{
+    const name=rows.find(row=>row.querySelector('.chat-widget summary')?.textContent?.includes(title))?.querySelector('.qj-message-name')
+    if(!name)throw new Error('Missing sender details for '+title)
+    name.click()
+  },gameTitle)
   await clickText('.qj-token summary','Token 36')
   assert.deepEqual(await page.$$eval('.qj-token[open] .qj-token-stat',rows=>rows.map(row=>row.lastElementChild.textContent).slice(0,3)),['28','8','6'])
   assert.equal(await page.$$eval('.qj-token[open] .qj-token-stat',rows=>rows.some(row=>/速度|token\/s/i.test(row.textContent))),false)
@@ -310,6 +315,11 @@ try {
   assert.equal(await page.$('.qj-launch-splash,video'),null,'Paused intro unexpectedly mounted')
   await openChat()
   await page.waitForSelector('.chat-widget summary')
+  await page.$$eval('.qj-message.from', (rows,title)=>{
+    const name=rows.find(row=>row.querySelector('.chat-widget summary')?.textContent?.includes(title))?.querySelector('.qj-message-name')
+    if(!name)throw new Error('Missing sender details for '+title)
+    name.click()
+  },gameTitle)
   assert.equal(await page.$eval('.qj-token summary',el=>el.textContent),'Token 36')
   await clickText('.chat-widget summary',gameTitle)
   await verifyBoard(inChat)

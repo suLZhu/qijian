@@ -1,5 +1,5 @@
 import {UiRange} from './UiRange'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { SoftSelect } from './SoftSelect'
 import { CHAT_DISPLAY_EVENT, loadChatDisplay, saveChatDisplay, type ChatDisplayPrefs } from './chatDisplayPrefs.mjs'
 
@@ -20,6 +20,13 @@ export function useChatDisplay() {
   return prefs
 }
 
+export function messageAvatarStyle(prefs: Pick<ChatDisplayPrefs,'avatarSize'|'avatarShape'>): CSSProperties {
+  return {
+    '--qj-message-avatar': `${prefs.avatarSize}px`,
+    '--qj-message-avatar-radius': prefs.avatarShape==='square'?'var(--space-1)':'var(--radius-pill)',
+  } as CSSProperties
+}
+
 function Option({ checked, label, onChange }: { checked: boolean; label: string; onChange: (v: boolean) => void }) {
   return <label className="chat-display-option">
     <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)}/>
@@ -29,10 +36,12 @@ function Option({ checked, label, onChange }: { checked: boolean; label: string;
 
 export function ChatDisplaySettings({ compact = false }: { compact?: boolean } = {}) {
   const [prefs, setPrefs] = useState<ChatDisplayPrefs>(() => loadChatDisplay())
+  const latestPrefs=useRef(prefs)
+  const [previewDetails,setPreviewDetails] = useState<'assistant'|'user'|null>(null)
   const patch = (key: keyof ChatDisplayPrefs, value: boolean | string | number) => {
-    const next = { ...prefs, [key]: value } as ChatDisplayPrefs
+    const next = saveChatDisplay({ ...latestPrefs.current, [key]: value })
+    latestPrefs.current=next
     setPrefs(next)
-    saveChatDisplay(next)
   }
   return <div className="setting-card settings-inner-card chat-display-settings">
     <b>{compact?'文字显示':'聊天展示设置'}</b>
@@ -41,28 +50,40 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
       {<Option checked={prefs.userAvatar} label="用户头像" onChange={(v) => patch('userAvatar', v)}/>}
       <Option checked={prefs.assistantName} label="助手名称" onChange={(v) => patch('assistantName', v)}/>
       {<Option checked={prefs.userName} label="用户名称" onChange={(v) => patch('userName', v)}/>}
-      <Option checked={prefs.time} label="发送消息时间" onChange={(v) => patch('time', v)}/>
-      <Option checked={prefs.token} label="Token 用量" onChange={(v) => patch('token', v)}/>
+      <Option checked={prefs.time} label="聊天间隔时间" onChange={(v) => patch('time', v)}/>
+      <Option checked={prefs.token} label="详情里显示 Token" onChange={(v) => patch('token', v)}/>
     </div>
+    <p className="muted">点消息上的名字，在气泡下查看该条时间；助手用量只在详情里显示。</p>
     <UiRange className="chat-display-font" label="聊天字号" min={12} max={16} step={1}
       value={prefs.fontSize} onChange={size=>patch('fontSize',size)} unit=" 号"/>
-    <div className="chat-display-preview" aria-label="聊天展示实时预览" style={{fontSize:prefs.fontSize}}>
+    <UiRange className="chat-display-font" label="头像大小" min={24} max={38} step={2}
+      value={prefs.avatarSize} onChange={size=>patch('avatarSize',size)} unit=" px"/>
+    <div className="chat-avatar-shape">
+      <span>头像形状</span>
+      <div className="chat-avatar-shape-options" role="group" aria-label="头像形状">
+        {(['circle','square'] as const).map(shape=><button key={shape} type="button" aria-pressed={prefs.avatarShape===shape}
+          onClick={()=>patch('avatarShape',shape)}><span data-avatar-shape={shape} aria-hidden="true"/>{shape==='circle'?'圆形':'方形'}</button>)}
+      </div>
+    </div>
+    <div className="chat-display-preview" aria-label="聊天展示实时预览" style={{...messageAvatarStyle(prefs),fontSize:prefs.fontSize}}>
       <span className="chat-display-preview-label">实时预览</span>
+      {prefs.time && <span className="qj-chat-time-divider">14:35</span>}
       <div className="cdp-row assistant">
         {prefs.assistantAvatar && <span className="cdp-avatar" aria-hidden="true">A</span>}
         <div className="cdp-stack start">
-          {prefs.time && <span className="cdp-time">26/11/14 14:35</span>}
-          {prefs.assistantName && <span className="cdp-name">助手</span>}
+          {prefs.assistantName && <button type="button" className="cdp-name qj-message-name"
+            aria-expanded={previewDetails==='assistant'} onClick={()=>setPreviewDetails(previewDetails==='assistant'?null:'assistant')}>助手</button>}
           <span className="cdp-bubble">今天风很轻。</span>
-          {prefs.token && <span className="cdp-token">Token 128</span>}
+          {prefs.assistantName&&previewDetails==='assistant'&&<span className="cdp-time">11月14日 14:35{prefs.token?' · Token 128':''}</span>}
         </div>
       </div>
       <div className="cdp-row user">
         {prefs.userAvatar && <span className="cdp-avatar me" aria-hidden="true">我</span>}
         <div className="cdp-stack end">
-          {prefs.time && <span className="cdp-time">26/11/14 14:36</span>}
-          {prefs.userName && <span className="cdp-name">我</span>}
+          {prefs.userName && <button type="button" className="cdp-name qj-message-name"
+            aria-expanded={previewDetails==='user'} onClick={()=>setPreviewDetails(previewDetails==='user'?null:'user')}>我</button>}
           <span className="cdp-bubble me">那就慢慢走。</span>
+          {prefs.userName&&previewDetails==='user'&&<span className="cdp-time">11月14日 14:36</span>}
         </div>
       </div>
     </div>

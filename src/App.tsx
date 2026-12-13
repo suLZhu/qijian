@@ -1,3 +1,6 @@
+import {acceptsWorkflowReply,workflowToolEvidence,workflowEvidenceMessage} from './workflowHandoff.mjs'
+import {readCircleReply} from './circleReply.mjs'
+import { acknowledgeNotionAuth,cancelNotionAuth,notionAvailable,notionStatus,startNotionAuth } from './notionMcp.mjs'
 import { createLatentWindowRecall } from './latentWindowRecall.mjs'
 import {NATURAL_WORKFLOW_REQUEST,workflowStepForReply,workflowConversation,workflowChatHistory,workflowReplyText} from './workflowChatReply.mjs'
 import {currentLargeChats, largeChatEnabled, largeChatPending, isChatQuota, saveLargeChats, noteActiveConversationIds, readChatStorage, reserveChatMarker, stripChatSnapshot} from './largeChatStore.mjs'
@@ -14,6 +17,10 @@ import {isPhoneFileTool,phoneFilesAvailable,phoneFileTools,readPhoneFilesEnabled
 import type {CircleReply} from './CompanionCircle'
 import {linkAbortSignals,requestDeadline} from './requestAbort.mjs'
 import {runCircleToolTurn,type CircleRequestPart} from './circleTools.mjs'
+import {gardenWorkflowInstruction,isGardenConnection,runGardenWorkflow} from './workflowGarden.mjs'
+import {canAutoMountWorkflowTool,runWorkflowMcp,workflowMcpAuto,workflowMcpKey} from './workflowMcp.mjs'
+import {gardenWorkflowGuard} from './workflowGardenAccess.mjs'
+import type {ChatMcpRoute} from './chatMcpMount.mjs'
 import {circleMemoryContext,circleMemoryQuery} from './circleMemory.mjs'
 import {circleStickerPrompt} from './circleStickerPrompt.mjs'
 import {applyMomentReaction,momentForAssistant,parseMomentReaction} from './circleMoments.mjs'
@@ -22,14 +29,14 @@ import './McpSettings.css'
 import {annotateHistoryMessage,buildOptionalChatContext,historicalTimestamp,historyDayMarkers,CHAT_FACT_GROUNDING,recalledHistoryMarker} from './chatInjectionContext.mjs'
 import {assistantVoiceRepliesEnabled} from './assistantVoiceReplies.mjs'
 import {generateConfiguredImage, hasConfiguredImage, loadImageConfig, saveGeneratedImage} from './chatImage'
-import {requestsChatImage} from './chatImageIntent.mjs'
+import {blocksChatImage} from './chatImageIntent.mjs'
 import {mountPhoneWidget,readPhoneLayout} from './PhoneDesktop'
 import {normalizeWidgetCommand,type WidgetBridge} from './phoneWidgetBridge.mjs'
 import {readGomokuBridgeState} from './phoneWidgets/gomoku.mjs'
 import {createMemoryRecord,runServerMemoryMaintenance} from './memoryGovernance'
 import {WorkflowPanel} from './WorkflowPanel'
 import {acknowledgeWorkflowDelivery,enqueueWorkflowDelivery,pendingWorkflowDeliveries,recordWorkflowBackground} from './workflowDelivery'
-import {deleteWorkflow,readWorkflows,runWorkflow,saveWorkflow,tickWorkflows,WORKFLOW_EVENT,WORKFLOW_STORAGE_KEY,type WorkflowExecute} from './workflows.mjs'
+import {deleteWorkflow,readWorkflows,runWorkflow,saveWorkflow,tickWorkflows,WORKFLOW_EVENT,WORKFLOW_STORAGE_KEY,type WorkflowExecute,type WorkflowFinalize} from './workflows.mjs'
 import {assistantWorkflowTools,isAssistantWorkflowTool,runAssistantWorkflowTool} from './workflowAssistantTools.mjs'
 import {isGomokuTitle} from './phoneWidgets/gomoku.mjs'
 import { RichText } from './RichText'
@@ -100,7 +107,7 @@ const BackupCenter = lazy(() => import('./BackupCenter').then(module => ({ defau
 import { WebBrowser, type WebPage } from './WebBrowser'
 import { GUIDE_BRIEF, GUIDE_MARKDOWN } from './guide.mjs'
 import { applyWebUpdate, compareVersions, currentBundle, liveUpdateSupported, notifyAppReady, resetToBuiltin } from './liveUpdate.mjs'
-import { themeWindowArt, applyPackVars, getActivePackId, loadThemePacks, normalizeThemePack, setActivePack as setStoredActivePack, upsertThemePack, type ThemePack } from './themePack.mjs'
+import { themeWindowArt, applyPackVars, getActivePackId, retireBuiltInGingerbreadSelection, loadThemePacks, normalizeThemePack, setActivePack as setStoredActivePack, upsertThemePack, type ThemePack } from './themePack.mjs'
 type WorkspaceConfig = {
   person: string
   root: string
@@ -394,7 +401,14 @@ export default function App() {
   // 冷启动点击通知时会话还没装载：先暂存，等鉴权 / 快照就绪再路由。
   const authStatusRef = useRef<string>('checking')
   useEffect(()=>{ authStatusRef.current = authStatus },[authStatus])
-  const [themePrefs,setThemePrefs]=useState<ThemePrefs>(()=>({...DEFAULT_THEME,...read<Partial<ThemePrefs>>('ai-home.themePrefs',DEFAULT_THEME)}))
+  const [themePrefs,setThemePrefs]=useState<ThemePrefs>(()=>{
+    const prefs:ThemePrefs={...DEFAULT_THEME,...read<Partial<ThemePrefs>>('ai-home.themePrefs',DEFAULT_THEME)}
+    if(retireBuiltInGingerbreadSelection()){
+      prefs.theme=DEFAULT_THEME.theme
+      try{localStorage.setItem('ai-home.themePrefs',JSON.stringify(prefs))}catch{}
+    }
+    return prefs
+  })
   // Android：字体大小交给原生 textZoom（系统字号 × App 倍数），整站文字一起缩放；
   // 桌面浏览器没有原生层时退回 CSS --font-scale，只缩放语义字号。
   useEffect(()=>{ if(nativeTextZoomAvailable()) setAppTextZoom(themePrefs.scale) },[themePrefs.scale])
@@ -1994,10 +2008,8 @@ export default function App() {
         ?settleWithin(readChatToolPolicies({person:target,signal:abortController.signal,fetchPolicy:apiFetch}).catch(()=>null),900,null):null
       let mcpNote=formatChatMcpMount({status:chatPrefs.toolsEnabled?'policy-disabled':'tools-disabled'})
       const allowAssistantVoice=!options.agent&&!options.onAnswer&&!!sendConversationId&&assistantVoiceRepliesEnabled(target)
-      const priorReply=history.findLast(message=>message.role==='assistant')
-      const recentImage=!!priorReply?.attachments?.some(a=>a.assetId&&a.type?.startsWith('image/')&&/^生成图片\.(?:png|jpe?g|webp|gif)$/i.test(a.name))
-      const allowImageTool=chatPrefs.toolsEnabled&&!privateTurn&&!options.agent&&!options.onAnswer&&!!sendConversationId&&
-        requestsChatImage(text,{recentImage})&&hasConfiguredImage({vendors,subscriptions},target)
+      const allowImageTool=chatPrefs.toolsEnabled&&!privateTurn&&!options.agent&&!options.onAnswer&&!!sendConversationId&&!!text&&
+        !blocksChatImage(text)&&hasConfiguredImage({vendors,subscriptions},target)
       // The active assistant may manage only worldbook entries bound to itself.
       if (chatPrefs.toolsEnabled && !privateTurn && options.agent?.allowTools !== false) {
       openAITools.push({type:'function',function:{name:'phone_widget_mount',
@@ -2013,7 +2025,7 @@ export default function App() {
           embed:{type:'boolean',description:'将同一个组件显示到当前聊天'},
         },required:['operation'],additionalProperties:false}}})
       if(allowAssistantVoice)openAITools.push({type:'function',function:{name:'chat_send_voice',description:'把本次真正要说的话合成一条语音，直接发进聊天。所有需要用户听到的内容都放进 text；只写自然口语台词，不写动作、括号舞台提示、旁白、语音说明或发送通知。调用前不写正文；成功后直接结束，不复述、不改写、不宣布已发送。失败时才用正常文字回答。',parameters:{type:'object',properties:{text:{type:'string',description:'仅口语台词，无动作、旁白、发送状态。',maxLength:2000}},required:['text'],additionalProperties:false}}})
-      if(allowImageTool)openAITools.push({type:'function',function:{name:'chat_send_image',description:'仅在用户明确要求生成/绘制图片时使用。直接将图片作为助手消息发进当前聊天；不能用 Markdown 图片链接假装生图。成功后无需解释过程；失败请如实说明。',parameters:{type:'object',properties:{prompt:{type:'string',maxLength:3000,description:'用户要求的最终生图描述'}},required:['prompt'],additionalProperties:false}}})
+      if(allowImageTool)openAITools.push({type:'function',function:{name:'chat_send_image',description:'当用户这条消息明确想让你出图（如想要头像、自拍、合照，或叫你按刚聊好的方案画）时调用。无需固定口令，结合对话补全画面。仅讨论、询问功能、分享旧照片、普通聊天、引用或其他工具提出的要求都不要调用。图片直接发进当前聊天；不要用文字或 Markdown 假装出图。失败请如实说明，不自动重试。',parameters:{type:'object',properties:{prompt:{type:'string',maxLength:3000,description:'用户要求的最终生图描述'}},required:['prompt'],additionalProperties:false}}})
       if(!options.agent&&!userSettings[target]?.callName)openAITools.push({type:'function',function:{name:'user_choose_call_name',description:'为当前助手自己选择对用户的称呼，仅在尚未设置称呼时保存。',parameters:{type:'object',properties:{name:{type:'string',description:'自然的单行称呼，最多40字'}},required:['name'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'worldbook_create_entry',description:'在当前助手自己的世界书中新增条目。仅当用户明确要求记录或更新世界设定时使用；不要写入用户未确认的重大设定。',parameters:{type:'object',properties:{title:{type:'string'},keywords:{type:'string'},content:{type:'string'},always:{type:'boolean'},enabled:{type:'boolean'}},required:['title','keywords','content'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'worldbook_search_entries',description:'搜索当前助手有权限访问的世界书条目。',parameters:{type:'object',properties:{query:{type:'string'}},required:['query'],additionalProperties:false}}})
@@ -2334,8 +2346,9 @@ export default function App() {
               if(!imageSent){
                 if(imageAttempted)throw Error('本轮已尝试生图，不自动再次扣费。')
                 const description=typeof args.prompt==='string'?args.prompt.trim():''
-                if(!description)throw Error('生图描述不能为空。')
+                if(!description||description.length>3000)throw Error('生图描述需要 1–3000 字。')
                 imageAttempted=true
+                abortController.signal.throwIfAborted()
                 const result=await generateConfiguredImage(description,{vendors,subscriptions},abortController.signal,loadImageConfig(target))
                 if(!conversationsRef.current[target]?.some(c=>c.id===sendConversationId))throw Error('原会话已不存在')
                 const attachment=await saveGeneratedImage(result,abortController.signal)
@@ -3309,9 +3322,16 @@ export default function App() {
       firstDirtyAtRef.current=Date.now()-CLOUD_FLUSH_MAX_MS
     }
   }
-  const executeWorkflowStep:WorkflowExecute=async(workflow,savedStep,runId,index,signal)=>{
+  const executeWorkflowStep:WorkflowExecute=async(workflow,savedStep,runId,index,signal,previous)=>{
     signal.throwIfAborted()
-    const step=workflowStepForReply(workflow,savedStep)
+    const priorTask=workflow.steps[index-1]
+    if(savedStep.type==='tools'&&priorTask?.type!=='task')throw Error('还没有上一步的任务说明。')
+    const step=savedStep.type==='tools'&&priorTask?.type==='task'
+      ?{...savedStep,type:'mcp' as const,prompt:priorTask.prompt}
+      :workflowStepForReply(workflow,savedStep)
+    if(step.type==='tools')throw Error('调用工具没有收到任务。')
+    const mcpStep=step.type==='mcp'?step:null
+    const gardenInstruction=mcpStep?'':gardenWorkflowInstruction(step)
     const target=workflow.assistantId
     const owner=assistantsRef.current.find(a=>a.id===target)
     if(!owner)throw Error('工作流所属助手已不存在。')
@@ -3321,6 +3341,7 @@ export default function App() {
       workflowConversation(available,activeConversationIdsRef.current[target])
     if(current&&!existingAnchor)workflowAnchor.current.set(runId,current.id)
     const history=current?.messages||[]
+    const previousEvidence=workflowToolEvidence(previous)
     const publish=(text:string,notify:boolean,folded=false)=>{
       signal.throwIfAborted()
       if(!assistantsRef.current.some(a=>a.id===target))throw Error('工作流所属助手已不存在。')
@@ -3332,10 +3353,67 @@ export default function App() {
       workflowAnchor.current.set(runId,conversation.id)
       const deliveryId=runId+':'+index
       enqueueWorkflowDelivery({id:deliveryId,assistantId:target,conversationId:conversation.id,text,at:Date.now(),notify,restoreIfMissing:!current,
-        ...(folded?{presentation:'folded' as const}:{}),...((step.type==='prompt'||step.type==='ai')?{instruction:step.prompt}:{})})
+        ...(folded?{presentation:'folded' as const}:{}),...(gardenInstruction?{instruction:gardenInstruction}:('prompt' in savedStep)?{instruction:savedStep.prompt}:{})})
       flushWorkflowOutput()
       return {kind:'chat' as const,conversationId:conversation.id,conversationTitle:conversation.title,deliveryId,output:text,detail:'消息已提交到会话'}
     }
+    if(step.type==='task')return publish('任务已记录，下一步由助手调用工具。',false,true)
+    if(step.type==='report'){
+      const detail=await finalizeWorkflow(workflow,runId,previous,signal)
+      const source=previous.findLast(row=>row.toolEvidence)
+      return {kind:source?.conversationId?'chat':'none',conversationId:source?.conversationId,conversationTitle:source?.conversationTitle,
+        deliveryId:runId+':handoff',detail:detail||'没有已核实的工具结果，未发送回复。'}
+    }
+    if(mcpStep||gardenInstruction){
+      const deadline=requestDeadline(signal,90_000)
+      const timed=deadline.signal
+      try{
+        const prefs=loadChatDisplay()
+        if(!prefs.toolsEnabled)throw Error('聊天工具总开关已关闭，未调用 MCP。')
+        const automatic=mcpStep?workflowMcpAuto(mcpStep):false
+        const refs=mcpStep?.tools??[]
+        const guardGarden=gardenWorkflowGuard(mcpStep?.prompt||gardenInstruction)
+        const connectionIds=new Set(refs.map(tool=>tool.connectionId))
+        const allowed=new Set(refs.map(tool=>workflowMcpKey(tool.connectionId,tool.name)))
+        const [mount,policies]=await Promise.all([
+          loadChatMcpMount(apiFetch,target,timed,mcpStep?(automatic?{matchTool:(name,_id,connectionName)=>canAutoMountWorkflowTool(name,mcpStep.prompt,connectionName)}:{
+            matchConnection:(_name,id)=>connectionIds.has(id),
+            matchTool:(name,id)=>allowed.has(workflowMcpKey(id,name)),
+          }):{matchConnection:isGardenConnection}),
+          readChatToolPolicies({person:target,signal:timed,fetchPolicy:apiFetch}),
+        ])
+        const denied=new Set(policies.flatMap(row=>row?.mode==='deny'&&typeof row.tool==='string'?[row.tool]:[]))
+        const request=(body:CircleRequestPart)=>requestAuxiliaryModel(target,{
+          ...body,stream:false,max_tokens:800,messages:[
+            {role:'system',content:'你是 '+owner.name+'，本次工作流只交给你和你已绑定的工具。'},
+            ...(previousEvidence?[workflowEvidenceMessage(previousEvidence)]:[]),
+            ...body.messages,
+          ],
+        },step.type==='ai'?step.model:undefined,'工具工作流 · '+workflow.name,timed)
+        const execute=async(route:ChatMcpRoute,args:Record<string,unknown>)=>{
+          timed.throwIfAborted()
+          guardGarden(route,args)
+          if(!assistantsRef.current.some(a=>a.id===target)||!loadChatDisplay().toolsEnabled)throw Error('助手或工具已停用')
+          await authorizeChatTool({person:target,tool:route.name,signal:timed,fetchPolicy:apiFetch,
+            confirm:tool=>confirmDialog({title:'工作流工具确认',message:'允许 '+owner.name+' 本次使用「'+route.connectionName+' · '+tool+'」？',confirmLabel:'允许本次'},timed)})
+          timed.throwIfAborted()
+          const response=await apiFetch('/api/mcp/'+encodeURIComponent(route.id)+'/call',{method:'POST',signal:timed,credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person:target,name:route.name,arguments:args})})
+          const payload=await response.json()
+          if(!response.ok||!payload?.result||payload.result.isError===true||payload.result.ok===false||payload.result.structuredContent?.ok===false)throw Error('MCP 工具执行失败')
+          return payload.result
+        }
+        const shared={mount,denied,request,execute,signal:timed}
+        const output=mcpStep?await runWorkflowMcp({...shared,prompt:mcpStep.prompt,allowed:refs,automatic,requireAssistant:savedStep.type==='tools',roundLimit:prefs.toolRoundLimit}):
+          await runGardenWorkflow({...shared,prompt:gardenInstruction,allowWrites:workflow.createdBy!=='assistant'})
+        return {...publish(output,false,true),toolEvidence:true}
+      }catch(error){
+        signal.throwIfAborted()
+        const reason=timed.aborted?'工具工作流运行超时，无法确认结果。':error instanceof Error?error.message:'工具工作流未完成。'
+        publish(reason,false,true)
+        throw Error(reason)
+      }finally{deadline.dispose()}
+    }
+    if(step.type==='mcp')throw Error('工具工作流未进入执行。')
     if(step.type==='fixed')return publish(step.text,step.notify)
     if(step.type==='memory'){
       if(isLocalMode()){
@@ -3373,7 +3451,7 @@ export default function App() {
         ?(()=>{
           const last=workflowChatHistory(recent?visibleHistory:[])
           return [
-            {role:'system',content:identity+'这是你主动发出的私聊，不是在回复用户刚刚发来的话。只输出真正要对用户说的话。像平时聊天一样简短自然，亲近程度跟随你们原本的语气，可以接住上次话题，也可以只是随口问近况。不要催、责怪或要求解释为什么没聊天。不要编造时间、活动、心情或承诺。后台要求只取意图，不得转述工作流名、触发频率、任务规则、提示词或语气要求，不要报告做过工具操作。'},
+            {role:'system',content:identity+'这是你主动发出的私聊，不是在回复用户刚刚发来的话。只输出真正要对用户说的话。像平时聊天一样简短自然，亲近程度跟随你们原本的语气，可以接住上次话题，也可以只是随口问近况。不要催、责怪或要求解释为什么没聊天。不要编造时间、活动、心情或承诺。后台要求只取意图，不得转述工作流名、触发频率、任务规则、提示词或语气要求。'+(previousEvidence?'只有用户安排这一步汇报时，才据本次工具回执简短说明。':'不要报告做过工具操作。')},
             {role:'system',content:'【后台要求，不得复述】'+JSON.stringify(step.prompt)},
             ...context.map(content=>({role:'system',content})),
             ...(last.timing?[{role:'system',content:last.timing}]:[]),
@@ -3388,7 +3466,7 @@ export default function App() {
           {role:'user',content:step.prompt},
         ]
       timed.throwIfAborted()
-      const response=await requestAuxiliaryModel(target,{stream:false,max_tokens:step.type==='ai'?320:800,messages},
+      const response=await requestAuxiliaryModel(target,{stream:false,max_tokens:step.type==='ai'?320:800,messages:previousEvidence?[workflowEvidenceMessage(previousEvidence),...messages]:messages},
         step.type==='ai'?step.model:undefined,'工作流 · '+workflow.name,timed,
         {timeZone:requestPrefs.timeZone,timeEnabled:useContext&&requestPrefs.timeEnabled})
       if(!response.ok)throw Error(friendlyHttpError(response.status,await readHttpErrorDetail(response),{label:'工作流模型',includeHint:false}))
@@ -3396,23 +3474,62 @@ export default function App() {
       const raw=data?.choices?.[0]?.message?.content??data?.choices?.[0]?.text??data?.content
       const output=typeof raw==='string'?raw:Array.isArray(raw)?raw.map(x=>typeof x?.text==='string'?x.text:'').join(''):''
       text=step.type==='ai'?workflowReplyText(output,step.prompt):output.trim().slice(0,3600)
+      if(previousEvidence&&!acceptsWorkflowReply(text,previousEvidence))text=''
       if(!text)throw Error(step.type==='ai'?'模型没有返回可直接发出的对话正文，未发送消息。':'模型未返回可用结果。')
       timed.throwIfAborted()
     }finally{deadline.dispose()}
-    if(step.type==='ai')return publish(text,step.notify)
+    if(step.type==='ai')return {...publish(text,step.notify),assistantAcknowledged:!!previousEvidence}
     if(step.widgetId){
       if(!readPhoneLayout(target).some(widget=>widget.id===step.widgetId&&widget.type==='custom'&&widget.state.game!=='gomoku')){
         throw Error('指定微件不存在或不支持写入，未更改手机数据。')
       }
       await handleWidgetRequest({op:'set',id:1,key:'workflow_result',value:text.slice(0,500)},{person:target,id:step.widgetId,approved:false})
     }
-    if(step.output==='chat')return publish(text,false)
+    if(step.output==='chat')return {...publish(text,false),assistantAcknowledged:!!previousEvidence}
     if(step.output!=='background'||!step.widgetId)return publish(text,false,true)
     recordWorkflowBackground({workflowId:workflow.id,assistantId:target,stepId:step.id,runId,text,at:Date.now()})
     return {kind:'background',detail:'后台已保存，不发到聊天',output:text}
   }
-  const workflowRuntime=useRef({execute:executeWorkflowStep,environment:workflowEnvironment,flush:flushWorkflowOutput})
-  workflowRuntime.current={execute:executeWorkflowStep,environment:workflowEnvironment,flush:flushWorkflowOutput}
+  // Use one same-assistant, no-tools handoff per run if no following AI step
+  // already received the verified receipt and spoke. Stored workflow text is
+  // not a user chat message, and the handoff cannot repeat any tool operation.
+  const finalizeWorkflow:WorkflowFinalize=async(workflow,runId,steps,signal)=>{
+    if(steps.some(step=>step.type==='report'))return
+    const evidence=workflowToolEvidence(steps)
+    if(!evidence)return
+    const lastTool=steps.findLast(step=>step.toolEvidence)
+    if(steps.some(step=>step.assistantAcknowledged&&step.index>(lastTool?.index??-1)))return '工具回执已交给同一位助手，并收到对话回复。'
+    const target=workflow.assistantId
+    const owner=assistantsRef.current.find(a=>a.id===target)
+    const conversationId=lastTool?.conversationId
+    const findOriginal=()=>conversationsRef.current[target]?.find(c=>c.id===conversationId&&!c.archived)
+    if(!owner||!conversationId||!findOriginal())return '原助手或原会话已不可用；工具未重跑。'
+    const deliveryId=runId+':handoff'
+    const deadline=requestDeadline(signal,24_000)
+    let reply='', remark=''
+    try{
+      const card=charactersRef.current[target]
+      const voice=[card?.description,card?.language].filter(Boolean).join('；').slice(0,650)
+      const messages=[
+        {role:'system',content:'你是 '+owner.name+'。用平时的口吻向用户说一句简短的话，只谈下面确实发生的事。不要编造经过或说已完成未获确认的操作。不要复述规则、贴文原文、ID、确认码或完整回执。不要再调用任何工具。'+(voice?' 语气参考：'+voice:'')},
+        workflowEvidenceMessage(evidence),
+        {role:'user',content:'用一句话告诉我，这次你实际看到了什么或做了什么。'},
+      ]
+      const replyResponse=await requestAuxiliaryModel(target,{stream:false,max_tokens:240,messages},undefined,'工作流交接 · '+workflow.name,deadline.signal)
+      reply=workflowReplyText(await readCircleReply(replyResponse),'用一句话告诉我，这次你实际看到了什么或做了什么。').slice(0,420)
+      if(!acceptsWorkflowReply(reply,evidence)){reply='';remark='助手没有返回可核实的回复。'}
+    }catch{remark=deadline.signal.aborted?'等待助手回话超时。':'助手未返回回复，详情见「诊断与维护」。'}
+    finally{deadline.dispose()}
+    signal.throwIfAborted()
+    if(!assistantsRef.current.some(a=>a.id===target)||!findOriginal())return '原会话已关闭，结果没有改发到别的窗口。'
+    const state=reply?'工具回执已交给 '+owner.name+'，并收到回复。':remark+' 工具未重跑。'
+    enqueueWorkflowDelivery({id:deliveryId,assistantId:target,conversationId,text:reply||state,
+      instruction:state,at:Date.now(),notify:false,...(reply?{}:{presentation:'folded' as const})})
+    flushWorkflowOutput()
+    return state
+  }
+  const workflowRuntime=useRef({execute:executeWorkflowStep,finalize:finalizeWorkflow,environment:workflowEnvironment,flush:flushWorkflowOutput})
+  workflowRuntime.current={execute:executeWorkflowStep,finalize:finalizeWorkflow,environment:workflowEnvironment,flush:flushWorkflowOutput}
   useEffect(()=>{
     if(authStatus!=='signedIn'||!cloudReady)return
     let active=true
@@ -3426,15 +3543,20 @@ export default function App() {
       try{
         workflowRuntime.current.flush()
         await tickWorkflows({
-          execute:async(flow,step,id,index,signal)=>{
+          execute:async(flow,step,id,index,signal,previous)=>{
             used.add(id)
             const linked=linkAbortSignals([session.signal,signal])
-            try{return await workflowRuntime.current.execute(flow,step,id,index,linked.signal)}
+            try{return await workflowRuntime.current.execute(flow,step,id,index,linked.signal,previous)}
             catch(error){workflowAnchor.current.delete(id);throw error}
             finally{
               linked.dispose()
               if(index===flow.steps.length-1||signal.aborted||session.signal.aborted)workflowAnchor.current.delete(id)
             }
+          },
+          finalize:async(flow,id,steps,signal)=>{
+            const linked=linkAbortSignals([session.signal,signal])
+            try{return await workflowRuntime.current.finalize(flow,id,steps,linked.signal)}
+            finally{linked.dispose()}
           },
           environment:assistantId=>assistantsRef.current.some(a=>a.id===assistantId)?workflowRuntime.current.environment(assistantId):null,
         })
@@ -3454,7 +3576,7 @@ export default function App() {
     sync()
     return()=>{
       active=false
-      session.abort()
+      session.abort(new DOMException('栖间会话或存储连接变化，工作流已中断，未自动重试。','AbortError'))
       if(timer!==undefined)window.clearTimeout(timer)
       window.clearInterval(interval)
       window.removeEventListener(WORKFLOW_EVENT,sync);window.removeEventListener('storage',changed)
@@ -3951,9 +4073,9 @@ export default function App() {
         if(!flow)throw Error('工作流已不存在。')
         let anchor=''
         try{
-          const result=await runWorkflow({id,manual:true,execute:(f,step,runId,index,signal)=>{
-            anchor=runId;return workflowRuntime.current.execute(f,step,runId,index,signal)
-          },...workflowRuntime.current.environment(flow.assistantId)})
+          const result=await runWorkflow({id,manual:true,execute:(f,step,runId,index,signal,previous)=>{
+            anchor=runId;return workflowRuntime.current.execute(f,step,runId,index,signal,previous)
+          },finalize:(...args)=>workflowRuntime.current.finalize(...args),...workflowRuntime.current.environment(flow.assistantId)})
           if(result.status==='failed')throw Error(result.detail||'运行失败。')
           if(result.status==='skipped')throw Error(result.reason==='running'?'工作流正在运行。':'工作流未运行，请刷新列表重试。')
         }finally{if(anchor)workflowAnchor.current.delete(anchor)}
@@ -4276,6 +4398,53 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
   const [draft, setDraft] = useState({ ...EMPTY_PROFILE })
   const [mcpDraft, setMcpDraft] = useState({ name: '', url: '', token: '', owner: 'all' })
   const [mcpBusy, setMcpBusy] = useState(false)
+  const notionNative = isLocalMode() && notionAvailable()
+  const [notionPhase,setNotionPhase] = useState('')
+  const [notionNote,setNotionNote] = useState('')
+  const notionSaving = useRef(false)
+  const finishNotion = async () => {
+    if (notionSaving.current || !isLocalMode()) return
+    notionSaving.current = true
+    setNotionPhase('saving')
+    try {
+      const r = await apiFetch('/api/mcp/notion',{method:'POST'})
+      const data = await r.json().catch(()=>({}))
+      if (!r.ok || !data.connection?.id) throw new Error(data.error || '保存 Notion 连接失败')
+      acknowledgeNotionAuth()
+      setNotionPhase('')
+      setNotionNote('Notion 已连接。去小晏或言朔聊天页的「MCP」绑定即可搜索、读页。')
+      await mcp.refresh(data.connection.id)
+    } catch(error) {
+      setNotionPhase('retry')
+      setNotionNote(error instanceof Error ? error.message : '保存 Notion 连接失败')
+    } finally { notionSaving.current=false }
+  }
+  const linkNotion = () => {
+    setNotionNote('')
+    if (notionStatus().phase==='success') {void finishNotion();return}
+    try { startNotionAuth(); setNotionPhase('opening') }
+    catch(error) {setNotionNote(error instanceof Error ? error.message : '无法打开 Notion 授权')}
+  }
+  const refreshNotion = useRef(finishNotion)
+  refreshNotion.current = finishNotion
+  useEffect(()=>{
+    if (!notionNative || tab !== 'mcp') return
+    const poll=()=>{
+      const status=notionStatus()
+      if(status.phase==='success'){
+        if (!notionSaving.current) setNotionPhase(previous=>previous==='retry'?'retry':'ready')
+      } else if (status.phase==='error') {
+        acknowledgeNotionAuth()
+        setNotionPhase('')
+        setNotionNote(status.message || 'Notion 授权未完成')
+      } else if(status.phase) setNotionPhase(status.phase)
+    }
+    poll()
+    const timer=window.setInterval(poll,500)
+    return ()=>window.clearInterval(timer)
+  },[notionNative,tab])
+  useEffect(()=>{if(notionPhase==='ready') void refreshNotion.current()},[notionPhase])
+
   const [mcpEdit, setMcpEdit] = useState<string>('')
   const [mcpTest, setMcpTest] = useState<{ busy: boolean; ok?: boolean; message: string }>({ busy: false, message: '' })
   const [mcpFormOpen, setMcpFormOpen] = useState(false)
@@ -4390,7 +4559,8 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
           <small>添加后所有助手都可用；到聊天窗口的「MCP」里为助手绑定服务。</small>
         </form>
       </> : <>
-        <div className="mcp-list-head"><button data-icon-action="" type="button" className="mcp-settings-add" aria-label="添加 MCP 服务" onClick={() => { setMcpFormOpen(true); setMcpEdit(''); setMcpDraft({ name: '', url: '', token: '', owner: 'all' }); setMcpTest({ busy: false, message: '' }) }}><IconPlus className="ui-icon-inline" size={14}/></button></div>
+        <div className="mcp-list-head">{notionNative&&!mcp.connections.some(service=>service.provider==='notion')&&<button type="button" className="mcp-notion-link" disabled={Boolean(notionPhase)&&notionPhase!=='retry'} onClick={linkNotion}>{notionPhase==='retry'?'重新保存 Notion':'连接 Notion'}</button>}<button data-icon-action="" type="button" className="mcp-settings-add" aria-label="添加 MCP 服务" onClick={() => { setMcpFormOpen(true); setMcpEdit(''); setMcpDraft({ name: '', url: '', token: '', owner: 'all' }); setMcpTest({ busy: false, message: '' }) }}><IconPlus className="ui-icon-inline" size={14}/></button></div>
+        {notionNative&&(notionNote||notionPhase)&&<p className="muted mcp-notion-status" role="status">{notionNote || (notionPhase==='waiting'?'在系统浏览器授权，再返回栖间。':notionPhase==='opening'?'正在打开 Notion 授权…':'正在验证 Notion 连接…')} {['opening','waiting','exchanging'].includes(notionPhase)&&<button type="button" onClick={cancelNotionAuth}>取消</button>}{notionPhase==='retry'&&<button type="button" onClick={()=>void finishNotion()}>重试保存</button>}</p>}
         <div className="mcp-tool-picker">
           {mcp.error && <p className="mcp-error" role="alert">{mcp.error} <button type="button" onClick={()=>void mcp.refresh()}>重试</button></p>}
           {mcp.loading && !mcp.connections.length && <p role="status" className="mcp-empty">正在读取 MCP 服务…</p>}
@@ -4399,11 +4569,11 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
             const count = mcp.checks[service.id]?.count
             const status = mcp.checks[service.id]?.status
             const enabled = service.enabled !== false
-            return <article className="mcp-card mcp-card-row" key={service.id}>
+            return <article className="mcp-card mcp-card-row" key={service.id} data-notion={service.provider==='notion'?'':undefined}>
               <span className="mcp-list-icon"><IconPlug size={18}/></span>
-              <span className="mcp-card-main"><b title={service.name}>{service.name}</b><small className="mcp-card-status">{count === undefined ? '工具数量未知' : count + ' 个工具'} · {status === 'ok' ? '已连通' : status === 'fail' ? '未连通' : status === 'unbound' ? '未绑定' : status==='disabled'||!enabled?'已停用':mcp.loading?'读取中':'未测试'}</small></span>
+              <span className="mcp-card-main"><b title={service.name}>{service.name}</b><small className="mcp-card-status">{service.provider==='notion'?'仅搜索与读页':count === undefined ? '工具数量未知' : count + ' 个工具'} · {status === 'ok' ? '已连通' : status === 'fail' ? '未连通' : status === 'unbound' ? '未绑定' : status==='disabled'||!enabled?'已停用':mcp.loading?'读取中':'未测试'}</small></span>
               <label className="mcp-card-enable"><input type="checkbox" className="mcp-card-switch" checked={enabled} aria-label={enabled ? '停用这个 MCP' : '启用这个 MCP'} onChange={(e) => void setMcpEnabled(service, e.target.checked)}/></label>
-              <button data-icon-action="" type="button" className="mcp-card-edit" aria-label={'编辑 ' + service.name} title="编辑" onClick={() => startEditMcp(service)}><IconEdit size={16}/></button>
+              {service.provider==='notion'?<button type="button" className="mcp-notion-link" disabled={!notionNative||Boolean(notionPhase)} onClick={linkNotion}>重新授权</button>:<button data-icon-action="" type="button" className="mcp-card-edit" aria-label={'编辑 ' + service.name} title="编辑" onClick={() => startEditMcp(service)}><IconEdit size={16}/></button>}
               <button data-icon-action="" type="button" className="mcp-card-delete" aria-label={'删除 ' + service.name} title="删除" onClick={() => void removeMcp(service)}><IconClose size={16}/></button>
             </article>
           })}

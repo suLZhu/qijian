@@ -1,19 +1,28 @@
 import {readdirSync,readFileSync,existsSync} from 'node:fs'
 import assert from 'node:assert/strict'
 for(const path of ['public/msg-icons','public/icons.svg','public/ui-icons-sprite.svg']) assert(!existsSync(path),'Legacy icon asset: '+path)
+// Data plots, traces and illustrations are not UI glyphs. Match each
+// approved opening tag (or its specific parent) without excluding a file.
+const nonIconArt={
+  'PhoneMoodDashboard.tsx': [/(<figure className="phone-mood-chart">\s*)<svg(?= viewBox="0 0 320 70" aria-hidden="true">)/],
+  'WindowStampArt.tsx': [/<svg(?= className="qj-window-stamp-print" viewBox="0 0 48 46" aria-hidden="true")/],
+  'ChatWaitingIndicator.tsx': [/<svg(?= className="qj-wait-indicator-trace" viewBox="0 0 62 18" aria-hidden="true")/],
+  'ChatTaskLine.tsx': [/(<summary aria-label=\{label\} title=\{label\}>\s*)<svg(?= viewBox="0 0 76 12" aria-hidden="true" focusable="false">)/],
+  'DreamJournal.tsx': [
+    /<svg(?= className="dream-journal-mark" viewBox="0 0 150 100" fill="none" aria-hidden="true">)/,
+    /<svg(?= className="radio-log-meter" viewBox="0 0 40 31" fill="none" aria-hidden="true">)/,
+  ],
+  'MemoryCorridor.tsx': [
+    /<svg(?= className="memory-stairs-art" viewBox="0 0 324 305" aria-hidden="true">)/,
+    /(<div className="memory-stairs-traveler" style=\{pointStyle\(index-flight,steps\.length\)\} aria-hidden="true">\s*)<svg(?= viewBox="0 0 40 58">)/,
+  ],
+}
 for(const path of readdirSync('src',{recursive:true}).filter(p=>/\.(tsx?|css)$/.test(p))){
  const source=readFileSync('src/'+path,'utf8')
  assert(!/msg-icons\/|ui-icons-sprite\.svg|\/icons\.svg/.test(source),'Legacy icon renderer: '+path)
- // The mood trend is a data plot, the waiting trace is an animation, and the stamp/dream marks are illustrations, not glyphs. Scope each exception to its one SVG.
- const iconSource=path==='PhoneMoodDashboard.tsx'
-  ? source.replace(/(<figure className="phone-mood-chart">\s*)<svg(?= viewBox="0 0 320 70" aria-hidden="true">)/,'$1<chart-svg')
-  : path==='WindowStampArt.tsx'
-    ? source.replace(/<svg(?= className="qj-window-stamp-print" viewBox="0 0 48 46" aria-hidden="true")/,'<illustration-svg')
-    : path==='ChatWaitingIndicator.tsx'
-      ? source.replace(/<svg(?= className="qj-wait-indicator-trace" viewBox="0 0 62 18" aria-hidden="true")/,'<trace-svg')
-      : path==='DreamJournal.tsx'
-        ? source.replace(/<svg(?= className="dream-journal-mark" viewBox="0 0 150 100" fill="none" aria-hidden="true")/,'<illustration-svg')
-        : source
+ const iconSource=(nonIconArt[path]??[]).reduce((text,pattern)=>text.replace(
+   pattern,(opening)=>opening.replace(/<svg\b/,'<approved-art')
+ ),source)
  assert(!/<svg\b/.test(iconSource),'Legacy icon renderer: '+path)
 }
 

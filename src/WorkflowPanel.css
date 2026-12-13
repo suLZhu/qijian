@@ -78,3 +78,11 @@
 .workflow-receipt-content .workflow-receipt-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text-primary)}
 .workflow-receipt-target{display:flex;flex-wrap:wrap;align-items:center;gap:3px 12px}
 .workflow-receipt-target button{padding:3px 5px;background:transparent;color:var(--accent-color);border:0;font:inherit;font-size:var(--type-caption);min-block-size:34px}
+
+.workflow-mcp-picker { margin-block:var(--space-1); min-inline-size:0; }
+.workflow-mcp-picker > summary { cursor:pointer; padding-block:var(--space-1); }
+.workflow-mcp-search { display:flex; gap:var(--space-1); align-items:center; }
+.workflow-mcp-search input { min-inline-size:0; flex:1; }
+.workflow-mcp-choices { max-block-size:13rem; overflow:auto; }
+.workflow-mcp-choices label { display:flex; gap:var(--space-1); align-items:flex-start; padding-block:var(--space-1); overflow-wrap:anywhere; }
+.workflow-mcp-choices label input { flex:none; }

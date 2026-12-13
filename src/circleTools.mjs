@@ -3,8 +3,8 @@ import {readHttpErrorDetail} from './chatHttpError.mjs'
 import {createToolExecutionBudget} from './toolExecutionBudget.mjs'
 import {TOOL_LOOKUP} from './chatToolMountPlan.mjs'
 
-export async function runCircleToolTurn({messages,tools,request,execute,signal,roundLimit=3,plan}){
-  const budget=createToolExecutionBudget({roundLimit:Math.min(20,Math.max(1,Math.floor(Number(roundLimit)||1))),maxCalls:4})
+export async function runCircleToolTurn({messages,tools,request,execute,signal,roundLimit=3,maxCalls=4,plan,formatToolResult,continueAfterText}){
+  const budget=createToolExecutionBudget({roundLimit:Math.min(20,Math.max(1,Math.floor(Number(roundLimit)||1))),maxCalls:Math.min(12,Math.max(1,Math.floor(Number(maxCalls)||4)))})
   const rows=[...messages]
   const executed=new Set()
   for(let round=0;round<budget.roundLimit;round++){
@@ -17,7 +17,13 @@ export async function runCircleToolTurn({messages,tools,request,execute,signal,r
     const data=await response.json().catch(()=>null)
     const message=data?.choices?.[0]?.message
     const calls=Array.isArray(message?.tool_calls)?message.tool_calls:[]
-    if(!allowed||!calls.length)return circleReplyText(data)
+    if(!allowed||!calls.length){
+      if(allowed&&continueAfterText?.()){
+        rows.push({role:'user',content:'上一轮工具只返回了待确认结果，尚未执行成功。请先按服务要求和用户原任务检查是否应继续；合适就用刚收到的确认码完成第二步，不合适就停止。不要开启新的外部操作。'})
+        continue
+      }
+      return circleReplyText(data)
+    }
     const seen=new Set()
     const supported=calls.slice(0,8).filter(row=>{
       if(typeof row?.id!=='string'||!/^[\w-]{1,150}$/.test(row.id)||seen.has(row.id)||
@@ -37,7 +43,8 @@ export async function runCircleToolTurn({messages,tools,request,execute,signal,r
         const key=name+'\0'+JSON.stringify(args)
         if(executed.has(key)||!budget.tryStartTool())throw Error('本轮工具已调用或达到上限')
         executed.add(key)
-        content=JSON.stringify((name===TOOL_LOOKUP&&plan?plan.lookup(args.query):await execute(name,args))??null)
+        const result=name===TOOL_LOOKUP&&plan?plan.lookup(args.query):await execute(name,args)
+        content=formatToolResult?formatToolResult(result):JSON.stringify(result??null)
       }catch{
         signal?.throwIfAborted()
         content=JSON.stringify({error:'本次工具未获允许或执行失败。不要绕过限制或重复调用；可继续用已有信息回答。'})

@@ -10,6 +10,9 @@ const people=['assistant-yanweixi','assistant-yanshuo']
 const base=location.origin+'/fixture-media'
 const chatBase=base+'/chat/v1'
 const prompt='画一只小猫'
+const naturalRequests=['来张合照','哥，我想让你画一对头像']
+const refused='别真的出图，先聊聊天'
+const ambiguous='嗯，就按你刚才说的'
 const replyText='（动作）已配图 [旁白]'
 const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jv9sAAAAASUVORK5CYII='
 const speech=[],images=[],ordinaryRounds=[]
@@ -36,19 +39,25 @@ window.fetch=async(url,init={})=>{
  }
  if(!path.endsWith('/chat/completions'))throw Error('意外请求 '+path)
  if(!body.stream)return Response.json({choices:[{message:{content:'{}'}}]})
- const ordinary=[...body.messages].reverse().find(message=>message.role==='user')?.content==='么么么么么～'
- if(ordinary){
+ const input=[...body.messages].reverse().find(message=>message.role==='user')?.content
+ const imageAvailable=body.tools?.some(tool=>tool.function.name==='chat_send_image')
+ const toolResult=body.messages.at(-1)?.role==='tool'&&JSON.parse(body.messages.at(-1).content)
+ if(input===refused){
   ordinaryRounds.push(body)
-  check(!body.tools?.some(tool=>tool.function.name==='chat_send_image'),'日常回应仍向模型开放生图')
-  if(body.messages.at(-1)?.role==='tool'){
-   check(JSON.parse(body.messages.at(-1).content).code==='IMAGE_NOT_REQUESTED','越权的生图未按本轮意图拦截')
-   return sse({content:'也么么你，继续聊天吧。'})
+  check(!imageAvailable,'明确拒绝出图时仍开放生图')
+  if(toolResult){
+   check(toolResult.code==='IMAGE_NOT_REQUESTED','越权的生图未按本轮意图拦截')
+   return sse({content:'好，先聊聊天。'})
   }
  }
- if(body.messages.at(-1)?.role==='tool')return sse({content:replyText})
- if(!ordinary&&!body.tools?.some(tool=>tool.function.name==='chat_send_image'))throw Error('当前助手缺少生图工具')
+ if(input==='么么么么么～'){
+  check(imageAvailable,'已配置助手应能了解生图能力')
+  return sse({content:'也么么你，继续聊天吧。'})
+ }
+ if(toolResult)return sse({content:replyText})
+ if(input!==refused&&!imageAvailable)throw Error('当前助手缺少生图工具')
  const call=index=>({index,id:'image-call-'+(++requests),type:'function',function:{name:'chat_send_image',arguments:JSON.stringify({prompt})}})
- return sse({tool_calls:ordinary?[call(0)]:[call(0),call(1)]})
+ return sse({tool_calls:input===refused||input===ambiguous?[call(0)]:[call(0),call(1)]})
 }
 function config(index,variant=''){
  const person=people[index]
@@ -77,7 +86,7 @@ try{
   }
   const key=index?'B-new':'A'
   const compose=await until(()=>q('.qj-compose-input'),'无聊天输入框')
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(compose,prompt)
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(compose,naturalRequests[index])
   compose.dispatchEvent(new Event('input',{bubbles:true}))
   ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'无发送按钮')).click()
   await until(()=>q('.qj-message-attachment img[alt="生成图片.png"]'),'生图没有通过工具渲染到当前助手：'+(q('.qj-chat')?.textContent||''))
@@ -103,11 +112,16 @@ try{
  }
  await send('么么么么么～')
  await until(()=>q('.qj-chat').textContent.includes('也么么你，继续聊天吧。')&&!q('button[aria-label="停止生成"]'),'拦截生图后未继续正常聊天')
- check(images.length===2&&ordinaryRounds.length===2,'日常回复触发了第二次原图生成或无限重试')
+ await send(refused)
+ await until(()=>q('.qj-chat').textContent.includes('好，先聊聊天。')&&!q('button[aria-label="停止生成"]'),'拦截生图后没有正常聊天')
+ check(images.length===2&&ordinaryRounds.length===2,'日常回复或明确拒绝仍发起生图')
+ await send(ambiguous)
+ await until(()=>images.length===3&&!q('button[aria-label="停止生成"]'),'按上下文出图没有直接执行')
+ check(![...document.querySelectorAll('button')].some(button=>button.textContent==='先不生成'),'仍弹出生图确认')
  await send('再画一张')
- await until(()=>images.length===3&&!q('button[aria-label="停止生成"]'),'明确要求重画时没有出图')
+ await until(()=>images.length===4&&!q('button[aria-label="停止生成"]'),'明确要求重画时没有出图')
  await send('再来一张')
- await until(()=>images.length===4&&!q('button[aria-label="停止生成"]'),'紧接生成图明确要求再来一张时没有出图')
+ await until(()=>images.length===5&&!q('button[aria-label="停止生成"]'),'紧接生成图明确要求再来一张时没有出图')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{root.unmount();window.fetch=oldFetch;window.Audio=OldAudio}

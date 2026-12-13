@@ -1,1 +1,1 @@
-export function requestsChatImage(text:string, options?:{recentImage?:boolean}):boolean
+export function blocksChatImage(text:string):boolean

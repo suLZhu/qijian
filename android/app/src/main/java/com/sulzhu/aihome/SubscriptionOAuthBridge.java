@@ -372,12 +372,14 @@ public final class SubscriptionOAuthBridge {
         } catch (Exception failure) { file.failWrite(output); throw failure; }
     }
 
-    private static SecretKey key() throws Exception {
+    private static SecretKey key() throws Exception { return key(KEY_ALIAS); }
+
+    static synchronized SecretKey key(String alias) throws Exception {
         KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
         keyStore.load(null);
-        if (keyStore.containsAlias(KEY_ALIAS)) return (SecretKey) keyStore.getKey(KEY_ALIAS,null);
+        if (keyStore.containsAlias(alias)) return (SecretKey) keyStore.getKey(alias,null);
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");
-        generator.init(new KeyGenParameterSpec.Builder(KEY_ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
+        generator.init(new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256).build());
         return generator.generateKey();

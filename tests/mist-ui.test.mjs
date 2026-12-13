@@ -66,7 +66,8 @@ test('App 内字体大小写进 --font-scale，形状/间距 tokens 与颜色解
 test('聊天技术信息与正式输入栏保留功能', () => {
   const app = read('src/App.tsx')
   const layout = read('src/AppLayout.tsx')
-  assert.match(layout, /<TokenUsageDetails usage=\{m\.usage\}/)
+  assert.match(layout, /showInfo&&<div className="qj-message-info"/)
+  assert.match(layout, /<TokenUsageDetails usage=\{bubbleUsage\}/)
   assert.match(layout, /className="qj-compose-input"/)
   assert.match(layout, /rows=\{1\}/)
   assert.match(layout, /props\.onDraftChange/)

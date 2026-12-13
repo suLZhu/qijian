@@ -17,5 +17,8 @@ export function runCircleToolTurn(spec:{
   execute:(name:string,args:Record<string,unknown>)=>Promise<unknown>
   signal?:AbortSignal
   roundLimit?:number
+  maxCalls?:number
   plan?:ChatToolMountPlan
+  formatToolResult?:(result:unknown)=>string
+  continueAfterText?:()=>boolean
 }):Promise<string>

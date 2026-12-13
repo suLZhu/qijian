@@ -36,7 +36,12 @@ try{
  localStorage.removeItem(WORKFLOW_STORAGE_KEY)
  root.render(React.createElement(Fixture))
  await until(()=>q('.workflow-templates'),'缺少工作流列表')
- if(q('.workflow-editor')||[...document.querySelectorAll('.workflow-templates button')].map(e=>e.textContent).join('/')!=='每日定时问候/睡前自动整理记忆/久未对话主动关心')throw Error('初始挂载错误打开编辑器或缺少模板')
+ if(q('.workflow-editor')||[...document.querySelectorAll('.workflow-templates button')].map(e=>e.textContent).join('/')!=='做事后回我/每日定时问候/睡前自动整理记忆/久未对话主动关心')throw Error('初始挂载错误打开编辑器或缺少模板')
+ await click(()=>text('.workflow-templates button','做事后回我'),'缺少只写一次的模板')
+ await until(()=>q('.workflow-editor'),'三步表单没打开')
+ const staged=[...document.querySelectorAll('.workflow-step')]
+ if(staged.length!==3||staged[0].querySelectorAll('textarea').length!==1||staged.slice(1).some(step=>step.querySelector('textarea')))throw Error('只有第一步应该有提示词')
+ await click(()=>text('.workflow-editor button','取消'),'不能退出表单')
  await click(()=>text('.workflow-templates button','睡前自动整理记忆'),'睡前模板缺失')
  if(q('input[type=time]').value!=='22:30'||!q('.workflow-editor').textContent.includes('整理记忆')||!q('.workflow-editor input[type=checkbox]').checked||readWorkflows().length)throw Error('模板未正确预填或自动保存')
  if(!handleBack())throw Error('编辑器没有返回处理')

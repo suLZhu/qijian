@@ -67,3 +67,11 @@
 .rich-text .qj-html-preview summary{padding:var(--space-2) 0;color:var(--text-secondary);font-size:var(--type-caption)}
 .qj-chat .qj-message:has(.qj-html-preview){inline-size:100%}
 .qj-chat .qj-message-content:has(.qj-html-preview){flex:1 1 0}
+
+.rich-text img[data-checked-postimage][hidden],.qj-retry-chat-image[hidden]{display:none}
+.qj-retry-chat-image{
+  display:block;margin:var(--space-1) 0;padding:var(--space-1) 0;
+  border:0;background:transparent;color:var(--text-secondary);
+  font:inherit;text-decoration:underline;text-underline-offset:.18em;
+}
+.qj-retry-chat-image:disabled{text-decoration:none}

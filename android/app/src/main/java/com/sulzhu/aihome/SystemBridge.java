@@ -75,6 +75,11 @@ final class SystemBridge {
 
     private Context ctx() { return activity.getApplicationContext(); }
 
+    @JavascriptInterface
+    public boolean loadPosterSticker(String id, String url) {
+        return PosterStickerLoader.load(activity, id, url);
+    }
+
     /** 保存用户确认的聊天海报；失败时返回原因，不伪报成功。 */
     @JavascriptInterface
     public String saveImageToGallery(String filename, String base64) {

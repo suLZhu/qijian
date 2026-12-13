@@ -1,3 +1,4 @@
+import { createNotionMcpClient, disconnectNotion, isNotionReadTool, notionLinked, NOTION_MCP_URL } from './notionMcp.mjs'
 import {listMcpToolCatalog} from './mcpToolCatalog.mjs'
 import {currentLargeChats, durableSnapshot, largeChatEnabled, stripChatSnapshot, warmupLargeChats} from './largeChatStore.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
@@ -442,7 +443,8 @@ async function mcpOpen(url, token, customHeaders) {
 }
 
 const localMcpPool = createMcpConnectionPool({
-  createClient: async ({url, token, headers}) => {
+  createClient: async ({url, token, headers, provider}) => {
+    if (provider === 'notion') return createNotionMcpClient()
     const sid = await mcpOpen(url, token, headers)
     let nextId = 2
     return {client: {
@@ -456,9 +458,10 @@ const localMcpPool = createMcpConnectionPool({
     }}
   }
 })
-async function mcpTools(url, token, id = 'test:'+url, headers = {}, signal) {
-  return localMcpPool.use(id, JSON.stringify([url,token,headers]), {url,token,headers}, client =>
+async function mcpTools(url, token, id = 'test:'+url, headers = {}, signal, provider) {
+  const tools = await localMcpPool.use(id, JSON.stringify([url,token,headers,provider]), {url,token,headers,provider}, client =>
     listMcpToolCatalog(params=>client.rpc('tools/list',params),{signal}))
+  return provider === 'notion' ? tools.filter(tool => isNotionReadTool(tool.name)) : tools
 }
 
 // 本地 SSE 与看板共享同一事件源；关闭流时取消订阅及心跳。
@@ -1058,6 +1061,19 @@ export async function localHandle(path, init) {
       try { writeJSON(K.mcpBindings, bindings) } catch { return json(500, { error: '本地绑定保存失败' }) }
       return json(200, { connectionIds })
     }
+    if (p === '/api/mcp/notion' && method === 'POST') {
+      if (!notionLinked()) return json(409, {error:'Notion 尚未完成授权'})
+      const all = readMcpCatalog()
+      const previous = all.find(row => row.provider === 'notion')
+      if (!previous && all.length >= 200) return json(507, {error:'本机 MCP 服务已达容量上限'})
+      const connection = {id:previous?.id || uuid(), name:'Notion', url:NOTION_MCP_URL, transport:'httpStream',
+        provider:'notion', enabled:previous?.enabled !== false, updated_at:nowISO()}
+      try {
+        writeJSON(K.mcp, [connection,...all.filter(row => row.provider !== 'notion')])
+        if (previous) await localMcpPool.drop(previous.id)
+        return json(200, {connection})
+      } catch { return json(500, {error:'Notion 已授权，但服务目录保存失败，请回到 MCP 重试'}) }
+    }
     if (p === '/api/mcp' && method === 'POST') {
       const b = await readBody(init)
       const name = String(b.name || '').trim().slice(0, 120)
@@ -1085,6 +1101,7 @@ export async function localHandle(path, init) {
       const bindings = readJSON(K.mcpBindings, {})
       for (const person of Object.keys(bindings)) bindings[person] = bindings[person].filter(id => id !== mcpMatch[1])
       try { writeJSON(K.mcp, next); writeJSON(K.mcpBindings, bindings) } catch { return json(500, { error: '本地删除失败' }) }
+      if (all.some(row => row.id === mcpMatch[1] && row.provider === 'notion')) disconnectNotion()
       return json(200, { ok: true })
     }
     if (mcpMatch && method === 'PUT' && !mcpMatch[2]) {
@@ -1092,6 +1109,8 @@ export async function localHandle(path, init) {
       const all = readMcpCatalog()
       const i = all.findIndex(c => c.id === mcpMatch[1])
       if (i < 0) return json(404, { error: '未找到 MCP 服务' })
+      if (all[i].provider === 'notion' && ['url','token','headers','name'].some(key => Object.hasOwn(b,key)))
+        return json(400, {error:'Notion 官方地址和授权不能手动修改，请重新授权'})
       const name = String(b.name ?? all[i].name).trim().slice(0, 120)
       const url = String(b.url ?? all[i].url).trim()
       if (!name || !/^https?:\/\//i.test(url)) return json(400, { error: '服务名称或地址无效' })
@@ -1113,12 +1132,12 @@ export async function localHandle(path, init) {
         const boundIds = readJSON(K.mcpBindings, {})[person] || []
         const row = boundIds.includes(mcpMatch[1]) ? catalog.find(c => c.id === mcpMatch[1] && c.enabled !== false) : null
         if (!row) return json(404, { error: '此 MCP 没有绑定到当前人物' })
-        const tools = await mcpTools(row.url, row.token, row.id, row.headers, init?.signal)
+        const tools = await mcpTools(row.url, row.token, row.id, row.headers, init?.signal, row.provider)
         if (mcpMatch[2] === 'tools') return json(200, { tools: tools.map((t) => ({ name: t.name, description: t.description || '', inputSchema: t.inputSchema })) })
         const name = String(b.name || '')
         if (!name) return json(400, { error: '工具名称无效' })
         if (!tools.some((t) => t.name === name)) return json(403, { error: '该工具不属于当前人物绑定的 MCP 服务' })
-        const result = await localMcpPool.use(row.id, JSON.stringify([row.url,row.token,row.headers || {}]), {url:row.url,token:row.token,headers:row.headers || {}}, client => client.rpc('tools/call', {name, arguments: b.arguments && typeof b.arguments === 'object' ? b.arguments : {}}))
+        const result = await localMcpPool.use(row.id, JSON.stringify([row.url,row.token,row.headers || {},row.provider]), {url:row.url,token:row.token,headers:row.headers || {},provider:row.provider}, client => client.rpc('tools/call', {name, arguments: b.arguments && typeof b.arguments === 'object' ? b.arguments : {}}))
         return json(200, { result })
       } catch (e) { return json(502, { error: e.message || 'MCP 调用失败' }) }
     }

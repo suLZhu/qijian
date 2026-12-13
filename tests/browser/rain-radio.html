@@ -67,6 +67,8 @@ try{
  aiBubble.querySelector('.rich-text').append(inlinePhoto)
  test(frame(aiBubble)===ai,'内联图片让助手气泡的信号线消失')
  inlinePhoto.remove()
+ await tap('.qj-message.from .qj-message-name')
+ await until('.qj-token>summary')
  await document.fonts.ready
  test(getComputedStyle(q('.qj-token>summary')).fontFamily.includes('qijian-font-'),'Token 标签未使用像素字体')
  test(!getComputedStyle(aiBubble.querySelector('.rich-text')).fontFamily.includes('qijian-font-'),'长对话正文不应被换成像素字体')

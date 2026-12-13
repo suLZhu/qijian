@@ -1,0 +1,41 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import {openSettings} from './openSettings.js'
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import App from '/src/App.tsx'
+import {setApiBase,apiFetch} from '/src/apiBase.mjs'
+const q=s=>document.querySelector(s), check=(ok,msg)=>{if(!ok)throw Error(msg)}
+const wait=()=>new Promise(r=>setTimeout(r,40))
+async function until(fn,msg){for(let i=0;i<130;i++){const result=fn();if(result)return result;await wait()}throw Error(msg)}
+let phase='', linked=false, begin=0, started=0, ack=0
+globalThis.AiHomeNotion={
+  begin(){begin++;phase='waiting';return ''},connected(){return linked},status(){return JSON.stringify({phase,message:phase==='error'?'取消了':''})},
+  cancel(){phase='error'},acknowledge(){phase='';ack++},request(body){started++;return body},take(raw){return JSON.stringify({id:JSON.parse(raw).id,result:{tools:[]}})},
+}
+try{
+ setApiBase('')
+ localStorage.setItem('ai-home.assistants',JSON.stringify([{id:'assistant-yanweixi',name:'小晏'},{id:'assistant-yanshuo',name:'言朔'}]))
+ const root=createRoot(q('#app'));root.render(React.createElement(App))
+ await openSettings()
+ ;(await until(()=>q('.qj-row[data-settings-entry="世界书与 MCP"]'),'打开资源设置')).click()
+ ;(await until(()=>[...document.querySelectorAll('.qj-settings-tabs [role=tab]')].find(x=>x.textContent.trim()==='MCP'),'找到 MCP 标签')).click()
+ ;(await until(()=>q('.mcp-list-head .mcp-notion-link'),'找到 Notion 按钮')).click()
+ const cancel=await until(()=>q('.mcp-notion-status button'),'授权状态没有取消')
+ await until(()=>q('.mcp-notion-status')?.textContent.includes('系统浏览器'),'缺少浏览器授权提示')
+ cancel.click()
+ await until(()=>q('.mcp-notion-status')?.textContent.includes('取消了'),'取消未反馈')
+ check((await (await apiFetch('/api/mcp')).json()).connections.length===0,'取消不应新增')
+ q('.mcp-list-head .mcp-notion-link').click()
+ linked=true;phase='success'
+ const row=await until(()=>q('article[data-notion]'),'授权成功后未保存')
+ await until(()=>row.textContent.includes('仅搜索与读页')&&row.textContent.includes('未绑定'),'Notion 权限或绑定状态不对')
+ check(row.scrollWidth<=row.clientWidth,'Notion 卡片窄屏溢出')
+ check(begin===2&&ack===2&&started===0,'未绑定时不能主动调用工具')
+ check(!q('.mcp-list-head .mcp-notion-link'),'重复展示连接入口')
+ row.querySelector('.mcp-notion-link').click()
+ await until(()=>q('.mcp-notion-status')?.textContent.includes('系统浏览器'),'没有打开重新授权')
+ check(begin===3,'未发起重新授权')
+ q('#result').textContent='PASS';root.unmount()
+}catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
+</script></body></html>

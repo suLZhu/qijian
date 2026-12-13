@@ -4,9 +4,12 @@ import {IconArrowDown,IconArrowUp,IconPlus,IconTrash} from './icons'
 import {SoftSelect} from './SoftSelect'
 import {pushBackHandler} from './backStack.mjs'
 import {confirmDialog} from './uiDialog'
-import {workflowTriggerSummary,workflowStepsSummary,type Workflow,type WorkflowReceipt,type WorkflowStep,type WorkflowTrigger} from './workflows.mjs'
+import {workflowTriggerSummary,workflowStepsSummary,type Workflow,type WorkflowMcpTool,type WorkflowReceipt,type WorkflowStep,type WorkflowTrigger} from './workflows.mjs'
 import './WorkflowPanel.css'
 import {WorkflowRecord} from './WorkflowRecord'
+import {apiFetch} from './apiBase.mjs'
+import {loadChatMcpMount} from './chatMcpMount.mjs'
+import {workflowMcpAuto,workflowMcpKey} from './workflowMcp.mjs'
 
 export type WorkflowPanelProps={
   scope:string
@@ -27,8 +30,9 @@ const triggerOptions=[
   {value:'silence',label:'一段时间没有聊天'},{value:'manual',label:'仅手动运行'},
 ]
 const stepOptions=[
+  {value:'task',label:'任务说明'},{value:'tools',label:'按上一步调用工具'},{value:'report',label:'生活化回话'},
   {value:'ai',label:'AI 主动消息'},{value:'fixed',label:'固定消息'},
-  {value:'memory',label:'整理记忆'},{value:'prompt',label:'执行提示词'},
+  {value:'memory',label:'整理记忆'},{value:'prompt',label:'执行提示词'},{value:'mcp',label:'调用 MCP 工具'},
 ]
 const modelKey=(v:{vendorId:string;model:string})=>JSON.stringify([v.vendorId,v.model])
 const uid=()=>crypto.randomUUID()
@@ -41,17 +45,25 @@ function createTrigger(type:string):WorkflowTrigger{
 function createStep(type:string):WorkflowStep{
   const id=uid()
   if(type==='fixed')return {id,type,text:'',notify:false}
-  if(type==='memory')return {id,type}
+  if(type==='memory'||type==='report')return {id,type}
+  if(type==='task')return {id,type,prompt:''}
+  if(type==='tools')return {id,type,tools:[],toolMode:'auto'}
+  if(type==='mcp')return {id,type,prompt:'',tools:[],toolMode:'auto'}
   if(type==='prompt')return {id,type,prompt:'',output:'folded'}
   return {id,type:'ai',prompt:'',recent:true,context:true,notify:true}
 }
 
+function taskSteps(prompt:string,tools:WorkflowMcpTool[]=[],toolMode:'auto'|'manual'='auto'):WorkflowStep[]{
+  return [{id:uid(),type:'task',prompt},{id:uid(),type:'tools',tools,toolMode},{id:uid(),type:'report'}]
+}
 const templates=[
+  {id:'tool-task',name:'做事后回我',description:'只写第一步，助手自己调用工具，再在聊天里说结果'},
   {id:'daily',name:'每日定时问候',description:'按指定时间发一条问候'},
   {id:'memory',name:'睡前自动整理记忆',description:'在指定睡前时间整理助手记忆'},
   {id:'silence',name:'久未对话主动关心',description:'超过设定时间没有聊天时问候'},
 ]
 function getTemplate(template:string):Pick<Workflow,'name'|'trigger'|'steps'>{
+  if(template==='tool-task')return {name:'',trigger:{type:'manual'},steps:taskSteps('去花园论坛逛逛')}
   if(template==='memory')return {name:'睡前自动整理记忆',trigger:{type:'daily',time:'22:30',days:[]},steps:[createStep('memory')]}
   const silence=template==='silence'
   return {name:silence?'久未对话主动关心':'每日定时问候',trigger:createTrigger(template),steps:[{
@@ -121,7 +133,8 @@ export function WorkflowPanel(props:WorkflowPanelProps){
     event.preventDefault()
     if(!draft||editorBusy.current)return
     if(!people.some(p=>p.id===draft.assistantId)||!draft.steps.length){setNotice('请选择助手并添加至少一个步骤');return}
-    if(draft.steps.some(s=>((s.type==='ai'||s.type==='prompt')&&!s.prompt.trim())||(s.type==='fixed'&&!s.text.trim()))){setNotice('请填写每个步骤的消息或提示词');return}
+    if(draft.steps.some(s=>('prompt' in s&&!s.prompt.trim())||(s.type==='fixed'&&!s.text.trim()))){setNotice('请填写每个步骤的消息或提示词');return}
+    if(draft.steps.some(step=>(step.type==='mcp'||step.type==='tools')&&!workflowMcpAuto(step)&&!step.tools.length)){setNotice('请勾选此工作流允许调用的工具');return}
     if(draft.trigger.type==='silence'&&!!draft.trigger.quietStart!==!!draft.trigger.quietEnd){setNotice('请同时填写勿扰时段的开始和结束，或全部留空');return}
     if(draft.steps.some(step=>step.type==='prompt'&&step.widgetId&&!widgets.some(w=>w.assistantId===draft.assistantId&&w.id===step.widgetId))){setNotice('请选择当前助手可用的小组件，或清空小组件目标');return}
     editorBusy.current=true
@@ -155,7 +168,7 @@ export function WorkflowPanel(props:WorkflowPanelProps){
       <fieldset disabled={!!busy[draft.id]}>
         <label className="workflow-field">名称<input maxLength={80} value={draft.name} placeholder="留空自动命名" onChange={e=>patch({name:e.target.value})}/></label>
         <div className="workflow-field"><span>运行助手</span><SoftSelect ariaLabel="运行助手" disabled={editing||!!busy[draft.id]} value={draft.assistantId}
-          options={people.map(p=>({value:p.id,label:p.name}))} onChange={assistantId=>patch({assistantId,steps:draft.steps.map(step=>step.type==='prompt'?{...step,widgetId:undefined}:step)})}/></div>
+          options={people.map(p=>({value:p.id,label:p.name}))} onChange={assistantId=>patch({assistantId,steps:draft.steps.map(step=>step.type==='prompt'?{...step,widgetId:undefined}:(step.type==='mcp'||step.type==='tools')?{...step,tools:[],toolMode:'auto'}:step)})}/></div>
         <Check label="启用工作流" checked={draft.enabled} onChange={enabled=>patch({enabled})}/>
         <section className="workflow-block" aria-label="触发条件"><h3>触发条件</h3>
           <Select label="触发方式" value={draft.trigger.type} options={triggerOptions} onChange={value=>patch({trigger:createTrigger(value)})}/>
@@ -169,9 +182,15 @@ export function WorkflowPanel(props:WorkflowPanelProps){
               <button data-icon-action="" type="button" disabled={index===draft.steps.length-1} aria-label={'下移步骤 '+(index+1)} onClick={()=>move(index,1)}><IconArrowDown size={15}/></button>
               <button data-icon-action="" type="button" aria-label={'删除步骤 '+(index+1)} onClick={()=>patch({steps:draft.steps.filter(row=>row.id!==step.id)})}><IconTrash size={15}/></button>
             </div>
-            <Select label={'步骤 '+(index+1)+' 类型'} value={step.type} options={stepOptions} onChange={type=>stepPatch(index,{...createStep(type),id:step.id})}/>
-            <StepEditor step={step} models={models} widgets={widgets.filter(w=>w.assistantId===draft.assistantId)} onChange={value=>stepPatch(index,value)}/>
+            <Select label={'步骤 '+(index+1)+' 类型'} value={step.type} options={stepOptions} onChange={type=>{
+              const next=createStep(type)
+              stepPatch(index,{...next,id:step.id,...('prompt' in next&&'prompt' in step?{prompt:step.prompt}:{})})
+            }}/>
+            <StepEditor step={step} assistantId={draft.assistantId} models={models} widgets={widgets.filter(w=>w.assistantId===draft.assistantId)} onChange={value=>stepPatch(index,value)}/>
           </div>)}
+          {draft.steps.length===1&&draft.steps[0].type==='mcp'&&<button type="button" className="workflow-add-step" onClick={()=>{
+            const step=draft.steps[0];if(step.type==='mcp')patch({steps:taskSteps(step.prompt,step.tools,workflowMcpAuto(step)?'auto':'manual')})
+          }}>拆成三步，只写一次任务</button>}
           <button type="button" className="workflow-add-step" onClick={()=>patch({steps:[...draft.steps,createStep('ai')]})}><IconPlus size={15}/> 添加步骤</button>
         </section>
       </fieldset>
@@ -218,6 +237,7 @@ function WorkflowReceiptLine({flow,chatReceipt,onOpenReceiptChat}:{flow:Workflow
         <ol>{flow.steps.map((step,index)=><li key={step.id}>
           <b>{index+1}. {stepOptions.find(x=>x.value===step.type)?.label}</b>
           {'text' in step||'prompt' in step?<p className="workflow-receipt-text">{'text' in step?step.text:step.prompt}</p>:null}
+          {(step.type==='mcp'||step.type==='tools')&&<small>{workflowMcpAuto(step)?'助手按任务选工具':'仅用已勾选的 '+step.tools.length+' 个工具'} · 结果折叠在线内</small>}
           {step.type==='prompt'&&<small>结果去向：{step.output==='chat'?'普通消息':step.output==='background'&&step.widgetId?'只更新小组件':'常聊窗口 · 折叠细线'}</small>}
         </li>)}</ol>
       </>}
@@ -270,7 +290,17 @@ function TriggerEditor({trigger,onChange}:{trigger:WorkflowTrigger;onChange:(tri
     <p className="workflow-note">每段静默只触发一次，用户再发消息后重新计时。</p>
   </>
 }
-function StepEditor({step,models,widgets,onChange}:{step:WorkflowStep;models:WorkflowPanelProps['models'];widgets:NonNullable<WorkflowPanelProps['widgets']>;onChange:(step:WorkflowStep)=>void}){
+function StepEditor({step,assistantId,models,widgets,onChange}:{step:WorkflowStep;assistantId:string;models:WorkflowPanelProps['models'];widgets:NonNullable<WorkflowPanelProps['widgets']>;onChange:(step:WorkflowStep)=>void}){
+  if(step.type==='task')return <ExpandableTextarea fieldLabel="要执行的任务" fieldClassName="workflow-text" required rows={2} value={step.prompt} onChange={e=>onChange({...step,prompt:e.target.value})}/>
+  if(step.type==='report')return <p className="workflow-note">用平时聊天的语气，在原助手的聊天窗说实际做了什么。这里不用填提示词。</p>
+  if(step.type==='mcp'||step.type==='tools')return <>
+    {step.type==='mcp'?<ExpandableTextarea fieldLabel="要执行的任务" fieldClassName="workflow-text" required rows={2} value={step.prompt} onChange={e=>onChange({...step,prompt:e.target.value})}/>:<p className="workflow-note">按第一步的任务调用工具，不用再填提示词。</p>}
+    <Select label="工具选择" value={workflowMcpAuto(step)?'auto':'manual'} options={[
+      {value:'auto',label:'助手按任务挑（推荐）'},{value:'manual',label:'只用我勾选的工具'},
+    ]} onChange={mode=>onChange({...step,toolMode:mode==='manual'?'manual':'auto'})}/>
+    {workflowMcpAuto(step)?<p className="workflow-note">只从已绑定、允许的 MCP 里选。花园删帖要在任务里写清目标或范围；付款等不进自动范围。</p>:
+      <WorkflowMcpPicker assistantId={assistantId} tools={step.tools} onChange={tools=>onChange({...step,tools})}/>}
+  </>
   if(step.type==='memory')return <p className="workflow-note">只执行不联网的记忆整理，不调用模型。</p>
   if(step.type==='fixed')return <>
     <ExpandableTextarea fieldLabel="消息正文" fieldClassName="workflow-text" required rows={2} value={step.text} onChange={e=>onChange({...step,text:e.target.value})}/>
@@ -297,4 +327,42 @@ function StepEditor({step,models,widgets,onChange}:{step:WorkflowStep;models:Wor
     <Check label="参考记忆和已开启的信息注入" checked={step.context} onChange={context=>onChange({...step,context})}/>
     <Check label="发送通知" checked={step.notify} onChange={notify=>onChange({...step,notify})}/>
   </>
+}
+
+
+function WorkflowMcpPicker({assistantId,tools,onChange}:{assistantId:string;tools:WorkflowMcpTool[];onChange:(tools:WorkflowMcpTool[])=>void}){
+  const [open,setOpen]=useState(false),[refresh,setRefresh]=useState(0),[filter,setFilter]=useState('')
+  const [catalog,setCatalog]=useState<{owner:string;refresh:number;rows:(WorkflowMcpTool&{service:string})[];error:string}|null>(null)
+  useEffect(()=>{
+    if(!open||!assistantId)return
+    const controller=new AbortController()
+    void loadChatMcpMount(apiFetch,assistantId,controller.signal).then(mount=>{
+      if(controller.signal.aborted)return
+      const rows=[...mount.routes.values()].map(route=>({connectionId:route.id,name:route.name,service:route.connectionName}))
+      setCatalog({owner:assistantId,refresh,rows,error:mount.stats.status!=='loaded'?'读取工具目录失败，点刷新再试。':rows.length?'':'这个助手还没有可用的 MCP 工具。'})
+    }).catch(()=>{if(!controller.signal.aborted)setCatalog({owner:assistantId,refresh,rows:[],error:'读取工具目录失败，点刷新再试。'})})
+    return ()=>controller.abort()
+  },[open,assistantId,refresh])
+  const current=catalog?.owner===assistantId&&catalog.refresh===refresh?catalog:null
+  const selected=new Set(tools.map(t=>workflowMcpKey(t.connectionId,t.name)))
+  const available=new Set(current?.rows.map(t=>workflowMcpKey(t.connectionId,t.name)))
+  const remove=(tool:WorkflowMcpTool)=>onChange(tools.filter(t=>workflowMcpKey(t.connectionId,t.name)!==workflowMcpKey(tool.connectionId,tool.name)))
+  return <details className="workflow-mcp-picker" onToggle={e=>setOpen(e.currentTarget.open)}>
+    <summary>允许调用的工具 · 已选 {tools.length}</summary>
+    {open&&<>
+      <p className="workflow-note">助手只从你勾选的工具里按任务选择。会改动外部服务的工具，只在你愿意让它定时执行时勾选。</p>
+      <div className="workflow-mcp-search"><input aria-label="搜索 MCP 工具" placeholder="搜索服务或工具" value={filter} onChange={e=>setFilter(e.target.value)}/><button type="button" onClick={()=>setRefresh(x=>x+1)}>刷新</button></div>
+      {!current?<p className="workflow-note" role="status">正在读取当前助手的 MCP 工具…</p>:current.error&&<p className="workflow-note" role="status">{current.error}</p>}
+      <div className="workflow-mcp-choices">
+        {current?.rows.filter(t=>!filter.trim()||[t.service,t.name].some(value=>value.toLowerCase().includes(filter.trim().toLowerCase()))).map(tool=>{
+          const key=workflowMcpKey(tool.connectionId,tool.name),checked=selected.has(key)
+          return <label key={key}><input type="checkbox" checked={checked} disabled={!checked&&tools.length>=12}
+            onChange={e=>e.target.checked?onChange([...tools,{connectionId:tool.connectionId,name:tool.name}]):remove(tool)}/><span>{tool.service} · {tool.name}</span></label>
+        })}
+        {current&&tools.filter(tool=>!available.has(workflowMcpKey(tool.connectionId,tool.name))).map(tool=><label key={workflowMcpKey(tool.connectionId,tool.name)}>
+          <input type="checkbox" checked onChange={()=>remove(tool)}/><span>{tool.name}（暂不可用，取消勾选可移除）</span>
+        </label>)}
+      </div>
+    </>}
+  </details>
 }

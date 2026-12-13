@@ -18,7 +18,9 @@ const stairDate=day=>new Date(2026,9,day,12).toISOString()
 const records=[
   record('harbor-light','港口灯','第一场海风吹过栏杆。','雀跃',5,{occurredAt:stairDate(20),tier:'pinned',activityTier:'pinned',
     source:{sessionId:'scenes-fixture',startMessageId:'seed-chat',endMessageId:'seed-chat',occurredAt:stairDate(20),coreQuote:'我们一起去港口看灯。'}}),
-  ...Array.from({length:6},(_,i)=>record('step-'+i,'试走第 '+(i+2)+' 阶','只用于测试台阶。','平淡',1,{occurredAt:stairDate(19-i)})),
+  ...Array.from({length:9},(_,i)=>record('step-'+i,'试走第 '+(i+2)+' 阶','只用于测试台阶。','平淡',1,{occurredAt:stairDate(19-i)})),
+  record('nov-wind','十一月的风','用来验证进入下一座房子。','平淡',1,{occurredAt:new Date(2026,10,15,12).toISOString()}),
+  record('dec-snow','十二月的雪','用来验证只到本月屋顶。','平淡',1,{occurredAt:new Date(2026,11,15,12).toISOString()}),
   record('folded-map','折好的地图','把地图夹回日记。','平淡',1,{occurredAt:new Date(2026,8,19,12).toISOString(),recallCount:1,sourceMessageIds:['different']}),
 ]
 const scope={workspaceId:'local',userId:'local',assistantId:person,personaVersion:'1'}
@@ -62,9 +64,23 @@ try{
   const win=frame.contentWindow
   const picked=()=>find('.memory-stair-target[aria-current="step"]')
   const detail='.memory-stairs-detail'
+  const monthPicker='button[aria-label="按日期查看记忆"]'
+  async function selectMonth(label){
+    await open(monthPicker)
+    const menu=await wait(()=>find('[role=listbox][aria-label="按日期查看记忆"]'),'月份下拉没出现')
+    const item=await wait(()=>[...menu.querySelectorAll('[role=option]')].find(row=>row.textContent.trim()===label),'月份选项缺失')
+    const box=menu.getBoundingClientRect(),tr=find(monthPicker).getBoundingClientRect()
+    check(box.width>50&&box.left>=0&&box.right<=win.innerWidth+1&&box.top>=tr.bottom-1,'月份菜单裁切或没跟随入口')
+    check(within().elementFromPoint(box.left+10,box.top+10)?.closest('.soft-select-menu'),'菜单被遮挡')
+    item.click()
+    await wait(()=>!find('[role=listbox][aria-label="按日期查看记忆"]'),'选中后未收起')
+  }
+  check(!find('select[aria-label="按日期查看记忆"]'),'不应再使用安卓系统下拉')
+  await selectMonth('2026 年 10 月')
   const initialMonth=stage.dataset.windowDate
   check(!find('.phone-memory-gallery-tabs,canvas, .phone-memory-star, .phone-memory-plant'),'不应保留其他场景或启动 WebGL')
-  check(stage.querySelectorAll('.memory-stair-target').length===5,'每段应只展示至多五阶')
+  check(stage.querySelectorAll('.memory-stair-target').length===10,'十条记忆应有十阶')
+  check(!find('.memory-roof-gate'),'还在第一阶，不能先去下个月')
   await mentions(detail,'港口灯')
   const start=find('.memory-stairs-traveler').style.left
   await open('.memory-stair-target[data-record-id="step-0"]')
@@ -77,19 +93,20 @@ try{
   await mentions('dialog[open]','走到港口时习惯肩并肩停一会。')
   await mentions('dialog[open]','我们一起去港口看灯。')
   await open('dialog[open] button[aria-label="关闭记忆卡片"]')
-  for(let i=0;i<5;i++){
+  for(let i=0;i<9;i++){
     await open('button[aria-label="往上走一阶"]')
     await mentions(detail,'试走第 '+(i+2)+' 阶')
   }
-  check(stage.querySelectorAll('.memory-stair-target').length===2,'超出五阶后没有加载下一段')
-  await open('button[aria-label="往上走一阶"]')
-  await mentions(detail,'试走第 7 阶')
-  await open('button[aria-label="往上走一阶"]')
-  await mentions(detail,'折好的地图')
-  check(stage.dataset.windowDate!==initialMonth,'走完台阶没有接到旧月份')
-  const monthPicker=find('select[aria-label="按日期查看记忆"]')
-  monthPicker.value=initialMonth
-  monthPicker.dispatchEvent(new win.Event('change',{bubbles:true}))
+  check(stage.dataset.windowDate===initialMonth&&find('button[aria-label="往上走一阶"]').disabled,'到了第十阶没有在十月停住')
+  await mentions(detail,'10/10 阶 · 屋顶')
+  await mentions('.memory-roof-gate','进入 2026 年 11 月')
+  await open('.memory-roof-gate')
+  await mentions(detail,'十一月的风')
+  await mentions('.memory-roof-gate','进入 2026 年 12 月')
+  await open('.memory-roof-gate')
+  await mentions(detail,'十二月的雪')
+  check(!find('.memory-roof-gate')&&find('.memory-roof-entry').textContent.includes('已到屋顶'),'最新月份不应冒出新的入口')
+  await selectMonth('2026 年 10 月')
   await mentions(detail,'港口灯')
   const search=find('input[aria-label="搜索记忆"]')
   const setSearch=value=>{
@@ -102,8 +119,11 @@ try{
   await mentions(detail,'港口灯')
   check(find('.memory-stairs-stage').querySelectorAll('.memory-stair-target').length===1,'搜索不应带入干扰记忆')
   await open('button[aria-label="清空搜索"]')
-  await mentions(detail,'港口灯')
+  await mentions(detail,'十二月的雪')
   if(new URLSearchParams(location.search).has('preview')){
+    await selectMonth('2026 年 10 月')
+    await open('.memory-stair-target[data-record-id="step-8"]')
+    await mentions('.memory-roof-gate','进入 2026 年 11 月')
     document.querySelector('#result').textContent='PASS'
   } else {
   await open('.qj-topbar button[aria-label="返回"]')

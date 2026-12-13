@@ -204,6 +204,15 @@ export function setActivePack(id, storage = globalThis.localStorage) {
   try { if (id) storage?.setItem(ACTIVE_PACK_KEY, id); else storage?.removeItem(ACTIVE_PACK_KEY) } catch { /* ignore */ }
 }
 
+// Old built-in selections stored only their ID. Clear that reference, but
+// never remove or overwrite a real user-imported pack, even with a matching ID.
+export function retireBuiltInGingerbreadSelection(storage = globalThis.localStorage) {
+  const retiredId = 'qijian-gingerbread-christmas'
+  if (getActivePackId(storage) !== retiredId || loadThemePacks(storage).some(pack => pack.id === retiredId)) return false
+  setActivePack('', storage)
+  return true
+}
+
 function clearlyTransparentIconPaint(value){
   const token=value.trim()
   if(/^#[\da-f]{3}0$|^#[\da-f]{6}0[0-6]$/i.test(token))return true

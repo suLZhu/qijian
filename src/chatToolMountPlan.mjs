@@ -10,7 +10,7 @@ const groups=[
   ['memory',/记忆|回忆|往事|那次|还记得|聊天记录|前情|原话|recall|memor(?:y|ies)|latent|ombre/i],
   ['weather',/天气|气温|下雨|降水|\b(?:weather|forecast)\b/i],
   ['web',/联网|搜索网页|网页|查(?:一?下|一查)?(?:天气|新闻|资料|网址|公开信息|价格)|(?:打开|访问)(?:这个)?链接|https?:\/\/|\b(?:web|browse|url)\b/i],
-  ['forum',/论坛|发帖|回帖|帖子|楼主|花园|漂流瓶|\b(?:forum|thread|post|reply)\b/i],
+  ['forum',/论坛|发帖|回帖|帖子|楼主|花园|漂流瓶|\b(?:forum|threads?|posts?|repl(?:y|ies)|drift bottles?|huayuan(?:luntan)?)\b/i],
   ['workflow',/工作流|定时任务|提醒我|日程|每天.{0,16}提醒|定时|\b(?:workflow|cron|schedule|reminder)\b/i],
   ['worldbook',/世界书|世界设定|\b(?:worldbook|lorebook)\b/i],
   ['theme',/主题包|换主题|美化包|配色|\btheme\b/i],
@@ -54,6 +54,9 @@ function rank(query,entry,fromIndex){
   if(!exact&&!serviceHit&&!relevant)return 0
   let score=exact?100:serviceHit?35:12
   if(relevant)score+=10
+  // Within a matching forum service, bring specific requested tools forward.
+  if(category==='forum'&&/漂流瓶|捞瓶|拾瓶|drift bottles?/.test(query)&&/drift bottles?/.test(tokens))score+=37
+  if(category==='forum'&&/删.{0,14}(?:帖|回复)|delete thread|delete reply/.test(query)&&/delete (?:thread|reply)/.test(tokens))score+=37
   const words=query.split(/[^a-z0-9]+/).filter(s=>s.length>=3&&!['the','and','with','tool'].includes(s))
   if(words.some(word=>tokens.split(' ').includes(word)))score+=7
   if(/发帖|回帖|发.{0,5}语音|创建|修改|新增|删除|保存|发布|写入|发消息|发.{0,4}图/.test(query)){

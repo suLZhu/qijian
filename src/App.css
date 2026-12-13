@@ -1197,11 +1197,17 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .chat-display-settings .chat-display-option span{font-size:var(--type-caption);color:var(--text-primary);min-width:0;overflow-wrap:anywhere}
 .chat-display-preview span,.chat-display-option span{margin:0}
 .chat-display-font{margin-block:var(--space-1)}
+.chat-avatar-shape{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--space-1) var(--space-2);font-size:var(--type-button)}
+.chat-avatar-shape-options{display:flex;gap:var(--space-2)}
+.chat-avatar-shape-options button{display:flex;align-items:center;gap:var(--space-1);min-block-size:var(--ui-control-height);padding:0 var(--space-2);background:transparent;border:var(--border-width) solid var(--border-color);border-radius:var(--radius-control);color:var(--text-primary)}
+.chat-avatar-shape-options button[aria-pressed=true]{border-color:var(--accent-color);color:var(--accent-color);font-weight:600}
+.chat-avatar-shape-options [data-avatar-shape]{inline-size:.7em;block-size:.7em;border:1px solid currentColor;border-radius:2px}
+.chat-avatar-shape-options [data-avatar-shape=circle]{border-radius:50%}
 .chat-display-preview{padding:8px 10px;background:var(--bg-subtle);display:grid;gap:5px}
 .chat-display-settings .chat-display-preview-label,.chat-display-settings .cdp-name,.chat-display-settings .cdp-time,.chat-display-settings .cdp-token{font-size:10px;color:var(--text-secondary)}
 .cdp-row{display:flex;gap:6px;align-items:flex-start;min-width:0}
 .cdp-row.user{flex-direction:row-reverse}
-.chat-display-settings .cdp-avatar{display:grid;place-items:center;width:22px;height:22px;border-radius:var(--radius-pill);background:var(--bg-surface);color:var(--text-primary);font-size:10px;flex:none}
+.chat-display-settings .cdp-avatar{display:grid;place-items:center;inline-size:var(--qj-message-avatar);block-size:var(--qj-message-avatar);border-radius:var(--qj-message-avatar-radius,var(--radius-pill));background:var(--bg-surface);color:var(--text-primary);font-size:10px;flex:none}
 .cdp-stack{display:grid;gap:1px;min-width:0;justify-items:start}
 .cdp-stack.end{justify-items:end;text-align:end}
 .chat-display-settings .cdp-bubble{background:var(--bubble-ai-bg,var(--bg-surface));border-radius:var(--radius-control);padding:4px 7px;font-size:inherit;max-width:100%;white-space:normal;overflow-wrap:anywhere;color:var(--text-primary)}

@@ -4,33 +4,85 @@ import '/src/index.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import {ChatPoster} from '/src/ChatPoster.tsx'
+import {CHAT_STICKER_URLS} from '/src/chatStickerMap.mjs'
 const q=s=>document.querySelector(s)
 const check=(ok,reason)=>{if(!ok)throw Error(reason)}
 const until=async(fn,reason)=>{for(let i=0;i<100;i++){const found=fn();if(found)return found;await new Promise(r=>setTimeout(r,30))}throw Error(reason)}
 function art(color){const c=document.createElement('canvas');c.width=c.height=36;const x=c.getContext('2d');x.fillStyle=color;x.fillRect(0,0,36,36);return c.toDataURL()}
 try{
- let image
- window.AiHomeSystem={saveImageToGallery(name,data){image={name,data};return '{"ok":true}'}}
+ let image,nativeReads=0,bubbleShapes=[],textBounds=[],draws=[],separators=[]
+ const originalFill=CanvasRenderingContext2D.prototype.fillText
+ CanvasRenderingContext2D.prototype.fillText=function(...args){
+  if(args[3])textBounds.push({text:args[0],x:args[1],y:args[2],width:args[3],right:this.textAlign==='right'})
+  return originalFill.apply(this,args)
+ }
+ const originalDraw=CanvasRenderingContext2D.prototype.drawImage
+ CanvasRenderingContext2D.prototype.drawImage=function(...args){
+  if(args.length===5&&args[0].naturalWidth===36)draws.push({x:args[1],y:args[2],w:args[3],h:args[4]})
+  return originalDraw.apply(this,args)
+ }
+ const originalStroke=CanvasRenderingContext2D.prototype.stroke
+ CanvasRenderingContext2D.prototype.stroke=function(...a){
+  if(this.canvas.getAttribute('aria-label')==='双方对话海报预览')separators.push(this.lineWidth)
+  return originalStroke.apply(this,a)
+ }
+ const originalRound=CanvasRenderingContext2D.prototype.roundRect
+ CanvasRenderingContext2D.prototype.roundRect=function(...args){bubbleShapes.push(args);return originalRound.apply(this,args)}
+ window.AiHomeSystem={
+  saveImageToGallery(name,data){image={name,data};return '{"ok":true}'},
+  loadPosterSticker(id,src){
+   check(src===CHAT_STICKER_URLS['得意的小狗'],'非内置 URL 不应进入原生读取')
+   nativeReads++
+   const data=art('#db6e23')
+   setTimeout(()=>window.dispatchEvent(new CustomEvent('qijian:poster-sticker',{detail:{id,data}})),30)
+   return true
+  },
+ }
  const sticker=art('#5a46d2')
  createRoot(q('#app')).render(React.createElement(ChatPoster,{
   messages:[
-   {role:'assistant',content:'今天去看海吗？'},
+   {role:'assistant',content:'今天去看海吗？\n\n风很轻。\n\n> ![得意的小狗](得意的小狗)'},
    {role:'user',content:'好呀，带上纸风车。',attachments:[{name:'风车',src:sticker,sticker:true}]},
   ],assistantName:'甲',userName:'乙',assistantAvatar:art('#d72346'),userAvatar:art('#156a45'),onClose(){},
  }))
  const save=await until(()=>q('.qj-poster-save:not(:disabled)'),'等待图片加载超时')
  const c=q('canvas'),ctx=c.getContext('2d')
- const rgb=(x,y)=>[...ctx.getImageData(x,y,1,1).data].slice(0,3).join(',')
- check(rgb(68,182)==='215,35,70','助手头像没有出现在左侧')
- check(rgb(828,346)==='21,106,69','用户头像没有出现在右侧')
- check(rgb(720,431)==='90,70,210','附件表情没有渲染到画布')
+ const findColor=(r,g,b,left,right)=>{
+  const {data}=ctx.getImageData(left,0,right-left,c.height);
+  for(let i=0;i<data.length;i+=4)if(data[i]===r&&data[i+1]===g&&data[i+2]===b)return true;
+  return false;
+ }
+ check(findColor(215,35,70,0,140),'助手头像没有出现在左侧')
+ check(findColor(21,106,69,760,900),'用户头像没有出现在右侧')
+ check(findColor(90,70,210,183,260),'本地附件表情没有渲染到画布')
+ check(nativeReads===1&&findColor(219,110,35,0,450),'助手的短名图床表情未出现在长图')
+ const latestText=text=>textBounds.findLast(p=>p.text===text)?.y
+ const firstY=latestText('今天去看海吗？'),secondY=latestText('风很轻。'),nextNameY=latestText('乙')
+ const assistantSticker=draws.findLast(i=>i.x===183&&i.y<nextNameY)
+ check(secondY-firstY===53,'同一条回复的段落仍多空一整行，或丢掉了换段')
+ check(assistantSticker&&assistantSticker.y-secondY===49,'段落后表情没有贴住正文')
+ check(nextNameY-(assistantSticker.y+assistantSticker.h)===53,'消息之间留白过大或没有保留换人间距')
+ check(separators.length>0&&separators.every(w=>w===1),'消息间缺少细线')
+ check(firstY-latestText('甲')===21&&latestText('好呀，带上纸风车。')-nextNameY===21,'姓名和正文的留白不足')
+ const myLine=textBounds.findLast(x=>x.text==='好呀，带上纸风车。')
+ check(myLine?.x===183&&!myLine.right,'用户正文没有和助手统一左对齐')
+ check(bubbleShapes.length>0&&bubbleShapes.every(([, ,w,h])=>w===47&&h===47),'文字或表情仍被套了气泡')
  const choices=[...document.querySelectorAll('[aria-label="海报背景"] button')]
- check(choices.length===5,'背景不是固定的五套')
- const colors=new Set()
- for(const button of choices){button.click();await until(()=>button.getAttribute('aria-pressed')==='true','背景没有选中');colors.add(rgb(450,15))}
- check(colors.size===5,'背景没有实际更新到预览画布')
- save.click()
- check(image?.name.endsWith('.png')&&image.data.startsWith('iVBOR'),'没有保存可读的 PNG')
+ check(choices.map(b=>b.textContent.trim()).join('|')==='蓝格蜡笔|铃兰细线|云边小橘|雨后花窗|星光小鲸','不是确认的五张底纸')
+ const previews=new Set()
+ for(const [index,button] of choices.entries()){
+  button.click()
+  await until(()=>button.getAttribute('aria-pressed')==='true'&&!save.disabled&&c.width>1,'底纸没有完成渲染')
+  check(c.height>c.width,'包括雨后花窗在内，五张都应输出竖版')
+  const safeInset=index===3?253:183
+  const last=textBounds.slice(-4)
+  check(last.length&&last.every(({x,width,right})=>right?x-width>=safeInset-1&&x<=c.width-safeInset+1:x>=safeInset-1&&x+width<=c.width-safeInset+1),'姓名或正文超出底纸中间留白')
+  const preview=c.toDataURL()
+  previews.add(preview)
+  save.click()
+  check(image?.name.endsWith('.png')&&image.data===preview.split(',')[1],'导出的 PNG 与所选底纸预览不一致')
+ }
+ check(previews.size===5,'五张底纸没有实际更新到预览画布')
  check(q('[role=status]')||await until(()=>q('[role=status]'),'未显示保存结果'),'保存回执不见了')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL: '+e.message;throw e}

@@ -218,6 +218,7 @@ public class MainActivity extends BridgeActivity {
         // 账号授权桥只对主 WebView 注入。授权页由系统浏览器承载。
         oauthBridge = new SubscriptionOAuthBridge(this);
         webView.addJavascriptInterface(oauthBridge, "AiHomeOAuth");
+        webView.addJavascriptInterface(new NotionMcpBridge(this), "AiHomeNotion");
         oauthBridge.restore();
         // 系统能力：状态检测、通知、渠道、精确定时、开机恢复共用同一个桥。
         systemBridge = new SystemBridge(this);

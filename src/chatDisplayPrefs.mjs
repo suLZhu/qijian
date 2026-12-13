@@ -5,6 +5,8 @@ export const CHAT_DISPLAY_EVENT = 'aihome:chatdisplay'
 
 export const DEFAULT_CHAT_DISPLAY = {
   fontSize: 12,
+  avatarSize: 32,
+  avatarShape: 'circle',
   toolsEnabled: true,
   toolMountMode: 'adaptive',
   historyMode: 'lean',
@@ -16,9 +18,9 @@ export const DEFAULT_CHAT_DISPLAY = {
   locationLabel: '',
   assistantAvatar: true,
   userAvatar: true,
-  assistantName: false,
-  userName: false,
-  time: false,
+  assistantName: true,
+  userName: true,
+  time: true,
   timePos: 'above',
   token: true,
   showReasoning: true,
@@ -38,6 +40,8 @@ export function normalizeChatDisplay(raw) {
   if (raw.historyMode === 'standard') d.historyMode = 'standard'
   if ([5,10,15,20].includes(Number(raw.toolRoundLimit))) d.toolRoundLimit = Number(raw.toolRoundLimit)
   if ([12, 13, 14, 15, 16].includes(Number(raw.fontSize))) d.fontSize = Number(raw.fontSize)
+  if ([24, 26, 28, 30, 32, 34, 36, 38].includes(Number(raw.avatarSize))) d.avatarSize = Number(raw.avatarSize)
+  if (raw.avatarShape === 'square') d.avatarShape = 'square'
   if (typeof raw.weatherCity === 'string') d.weatherCity = raw.weatherCity.trim().slice(0, 80)
   if (typeof raw.locationLabel === 'string') d.locationLabel = raw.locationLabel.replace(/[\s\p{Cc}\p{Cf}]+/gu,' ').trim().slice(0, 48)
   if (raw.timePos === 'above' || raw.timePos === 'below') d.timePos = raw.timePos
@@ -68,4 +72,24 @@ export function formatMessageTime(msg) {
   if (Number.isNaN(t.getTime())) return ''
   const p2 = (n) => String(n).padStart(2, '0')
   return String(t.getFullYear()).slice(-2) + '/' + p2(t.getMonth() + 1) + '/' + p2(t.getDate()) + ' ' + p2(t.getHours()) + ':' + p2(t.getMinutes())
+}
+
+const minuteClock = (date) => [date.getHours(), date.getMinutes()].map(n => String(n).padStart(2, '0')).join(':')
+const shortDate = (date) => (date.getMonth() + 1) + '月' + date.getDate() + '日'
+const dateLabel = (date, now) => (date.getFullYear() !== now.getFullYear() ? date.getFullYear() + '年' : '') + shortDate(date)
+const validDate = (value) => {
+  if (typeof value !== 'string' || !value.trim()) return null
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+export const messageDate = (message) => validDate(message?.at) ?? validDate(message?.usage?.at)
+export function messageDetailTime(date, now = new Date()) {
+  return date ? dateLabel(date, now) + ' ' + minuteClock(date) : ''
+}
+export function chatTimeDivider(date, previous, now = new Date()) {
+  if (!date) return ''
+  const firstOfDate = !previous || date.getFullYear() !== previous.getFullYear()
+    || date.getMonth() !== previous.getMonth() || date.getDate() !== previous.getDate()
+  if (!firstOfDate && date - previous < 10 * 60 * 1000) return ''
+  return (date.toDateString() === now.toDateString() ? '' : dateLabel(date, now) + ' ') + minuteClock(date)
 }

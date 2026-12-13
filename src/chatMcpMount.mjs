@@ -36,7 +36,7 @@ function getJson(fetcher,path,init,signal,limit){
   return Promise.race([read,stop]).finally(()=>{clearTimeout(timer);signal?.removeEventListener('abort',cancel)})
 }
 
-export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=1500,toolTimeoutMs=3500}={}){
+export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=1500,toolTimeoutMs=3500,matchConnection=()=>true,matchTool=()=>true}={}){
   const tools=[],routes=new Map()
   const stats={status:'loaded',bound:0,unavailable:0,empty:0,limited:0,mounted:0}
   // Read the same authoritative binding store as the assistant's checkboxes.
@@ -56,14 +56,14 @@ export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=1
   // Binding lookup fails closed; never enumerate or call an unbound service.
   const active=new Map()
   for(const connection of catalog.data.connections){
-    if(connection&&boundIds.has(connection.id)&&connection.enabled!==false&&connection.enabled!==0)active.set(connection.id,connection)
+    if(connection&&boundIds.has(connection.id)&&connection.enabled!==false&&connection.enabled!==0&&matchConnection(connection.name,connection.id))active.set(connection.id,connection)
   }
   stats.unavailable=stats.bound-active.size
   const loaded=await Promise.all([...active.values()].map(async connection=>{
     const list=await getJson(fetcher,'/api/mcp/'+encodeURIComponent(connection.id)+'/tools',
       {method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person})},signal,toolTimeoutMs)
     if(!list.ok||!Array.isArray(list.data?.tools)){stats.unavailable++;return null}
-    const available=[...new Map(list.data.tools.filter(tool=>typeof tool?.name==='string'&&tool.name.trim()).map(tool=>[tool.name,tool])).values()]
+    const available=[...new Map(list.data.tools.filter(tool=>typeof tool?.name==='string'&&tool.name.trim()&&matchTool(tool.name,connection.id,connection.name)).map(tool=>[tool.name,tool])).values()]
     if(!available.length){stats.empty++;return null}
     return {connection,available}
   }))

@@ -8,15 +8,27 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 const q=s=>document.querySelector(s)
 const check=(value,why)=>{if(!value)throw Error(why)}
 async function until(fn,why){for(let i=0;i<90;i++){const value=fn();if(value)return value;await wait(30)}throw Error(why)}
-const messages=[{id:'u',role:'user',content:'你好'},{id:'a1',role:'assistant',content:'你好呀',reasoning:'正在思考',usage:{promptTokens:479562,completionTokens:5128,cachedTokens:304128,tokensPerSecond:457.8,elapsedMs:13300}}]
+const at=(h,m)=>new Date(2026,11,12,h,m).toISOString()
+const messages=[{id:'u',role:'user',content:'你好',at:at(19,56)},{id:'a1',role:'assistant',content:'你好呀',at:at(19,57),reasoning:'正在思考',usage:{promptTokens:479562,completionTokens:5128,cachedTokens:304128,tokensPerSecond:457.8,elapsedMs:13300}}]
 try{
  const root=createRoot(q('#app'))
  root.render(React.createElement(AppLayout,{assistants:[{id:'a',name:'助手'}],person:'a',messages,conversations:{a:[{id:'c',title:'聊天',messages}]},activeIds:{a:'c'},
    onDeleteMessages:()=>{},onEditMessage:()=>true,onSpeak:async()=>new Blob()}))
  ;(await until(()=>q('.qj-home-chat-entry'),'主页没有进入聊天入口')).click()
  const bubble=await until(()=>q('.qj-ai-bubble'),'无助手气泡')
+ for(const row of document.querySelectorAll('.qj-message')){
+  const face=row.querySelector(':scope > .qj-avatar').getBoundingClientRect(),content=row.querySelector('.qj-message-content').getBoundingClientRect()
+  const gutter=row.classList.contains('mine')?face.left-content.right:content.left-face.right
+  check(face.width===32&&face.height===32&&Math.abs(face.width+gutter-36)<.6,'头像未放大，或挤窄了私聊正文')
+ }
  check(bubble.querySelector('.reasoning')&&bubble.textContent.includes('你好呀'),'思考和回复不在同一气泡')
- const token=q('.qj-token'), summary=token.querySelector('summary')
+ check(!q('.qj-message-info,.qj-token'),'点名字前不显示时间或用量')
+ check(document.querySelectorAll('.qj-chat-time-divider').length===1,'连续消息重复显示间隔时间')
+ q('.qj-message.from .qj-message-name').click()
+ const info=await until(()=>q('.qj-message.from .qj-message-info'),'点助手姓名没有详情')
+ check(info.querySelector('time').textContent.endsWith('12月12日 19:57')&&
+   info.compareDocumentPosition(bubble)&Node.DOCUMENT_POSITION_PRECEDING,'助手时间不正确或不在气泡下')
+ const token=info.querySelector('.qj-token'), summary=token.querySelector('summary')
  check(summary.textContent.trim()==='Token 484690'&&!summary.querySelector('.ui-icon-image'),'Token 汇总缺失或还有图标')
  check(getComputedStyle(summary).listStyleType==='none'&&getComputedStyle(summary).display!=='list-item','仍渲染原生三角')
  check(!q('.qj-message [aria-label="删除消息"]'),'未长按就出现垃圾桶')
@@ -30,6 +42,12 @@ try{
  }
  summary.click()
  check(!token.open,'再次点 Token 没有收起')
+ q('.qj-message.mine .qj-message-name').click()
+ const mine=await until(()=>q('.qj-message.mine .qj-message-info'),'点用户姓名没显示时间')
+ check(!q('.qj-message.from .qj-message-info')&&!mine.querySelector('.qj-token')&&
+   mine.querySelector('time').textContent.endsWith('19:56'),'用户详情显示了用量或串台')
+ q('.qj-chat-time-divider').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))
+ await until(()=>!q('.qj-message-info'),'点空白没有关闭详情')
  bubble.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',clientX:20,clientY:20}))
  const menu=await until(()=>q('.qj-message.from .qj-message-actions'),'触屏长按没有打开消息操作')
  bubble.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerType:'touch'}))
@@ -38,6 +56,13 @@ try{
  }
  q('.qj-message.from [aria-label="关闭操作"]').click()
  await until(()=>!q('.qj-message [aria-label="删除消息"]'),'关闭操作后垃圾桶仍显示')
+ bubble.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',clientX:20,clientY:20}))
+ ;(await until(()=>q('.qj-message.from [aria-label="多选消息"]'),'多选入口没出现')).click()
+ bubble.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerType:'touch'}))
+ const merge=await until(()=>[...document.querySelectorAll('.qj-select-bar button')].find(b=>b.textContent==='合并转发'&&!b.disabled),'多选后未出现合并转发')
+ merge.click()
+ await until(()=>q('.qj-poster-save:not(:disabled)'),'从聊天进入海报后不能保存')
+ check(document.querySelectorAll('.qj-poster-controls button').length===5,'实际聊天没有五张底纸')
  q('#result').textContent='PASS';root.unmount()
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 </script></body></html>

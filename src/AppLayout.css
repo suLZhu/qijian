@@ -128,8 +128,10 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 /* Crop the built-in window art as a portrait without affecting user images. */
 .qj-chat-avatar-fallback{display:block;inline-size:100%;block-size:100%;overflow:hidden;border-radius:inherit}
 .qj-chat-avatar-fallback img{transform:scale(1.7);transform-origin:51% 86%}
-.qj-chat-identity .qj-chat-title-line{display:flex;flex-direction:row;align-items:baseline;gap:var(--space-1);min-width:0}
-.qj-chat-title-line>strong{flex:0 1 auto;min-inline-size:min(3em,75%);font-size:var(--type-title)}
+/* Give the assistant's name the full text column. The secondary mood
+   line may truncate; it should never take space from the name. */
+.qj-chat-identity .qj-chat-title-line{display:flex;flex-direction:column;align-items:stretch;min-width:0}
+.qj-chat-title-line>strong{font-size:var(--type-title)}
 .qj-topbar .qj-switch-assistant{flex:none;font-size:var(--type-meta)}
 @media(max-width:22rem){.qj-topbar{gap:var(--space-1);padding-left:max(var(--space-2),var(--qj-safe-left));padding-right:max(var(--space-2),var(--qj-safe-right))}.qj-chat-identity{gap:var(--space-1)}}
 
@@ -137,7 +139,13 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 /* 聊天页面密度调整：让一行能容纳更多文字，短消息不再占据厚重的大气泡。 */
 .qj-chat{padding:var(--ui-section-gap) var(--qj-pad-right) var(--ui-section-gap) var(--qj-pad-left);gap:var(--ui-section-gap)}
 .qj-message{max-inline-size:100%;min-inline-size:0;gap:var(--space-2)}
-.qj-message .qj-avatar{font-size:var(--type-caption)}
+/* Enlarge only the thread portraits. Spend the old gap, not the message width. */
+.qj-message>.qj-avatar{
+  inline-size:var(--qj-message-avatar);block-size:var(--qj-message-avatar);font-size:var(--type-caption);
+  border-radius:var(--qj-message-avatar-radius,var(--radius-pill));
+  margin-inline-end:clamp(calc(-1 * var(--space-1)),calc(var(--qj-chat-avatar) - var(--qj-message-avatar)),0px)
+}
+.qj-message.mine>.qj-avatar{margin-inline-end:0;margin-inline-start:clamp(calc(-1 * var(--space-1)),calc(var(--qj-chat-avatar) - var(--qj-message-avatar)),0px)}
 .qj-message-content>:is(p,.rich-text,.qj-user-sticker-bubble){font-size:inherit;line-height:var(--ui-copy-line);padding:var(--qj-bubble-inset);border-radius:var(--radius-bubble,var(--radius-control));overflow-wrap:anywhere}
 
 
@@ -317,7 +325,7 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
   flex:0 1 auto;min-width:0;padding:0;border:0;border-radius:0;background:var(--transparent);box-shadow:var(--shadow-none);
   border-block-end:var(--border-width) var(--border-style) var(--qj-emotion-line,var(--accent-color));
   color:var(--text-secondary);font-size:var(--type-meta);line-height:var(--ui-copy-line);
-  white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 /* Presentation only: the existing 12 stored tags are not changed. */
 .qj-chat-title-line .qj-emotion-status[data-emotion="嗔怒"]{--qj-emotion-line:var(--qj-mood-danger,var(--danger))}
@@ -584,9 +592,6 @@ html:is([data-keyboard="open"],[data-keyboard-native="open"])
   block-size:var(--ui-control-height);inset-block-end:calc(var(--app-safe-bottom,0px) + var(--space-1));opacity:.22;
 }
 html:is([data-keyboard="open"],[data-keyboard-native="open"]) .qj-composer>.qj-paper-footer-print{visibility:hidden}
-.qj-preview[data-scrapbook] .qj-chat-title-line{
-  align-items:baseline;flex-wrap:wrap;column-gap:var(--space-1);row-gap:0;
-}
 .qj-preview[data-scrapbook] .qj-chat-title-line .qj-emotion-status{
   border:0;color:var(--text-primary);max-inline-size:100%;
   text-decoration-line:underline;text-decoration-style:wavy;
@@ -608,3 +613,19 @@ html:is([data-keyboard="open"],[data-keyboard-native="open"]) .qj-composer>.qj-p
 @media (forced-colors:active),(prefers-contrast:more){
   .qj-paper-header-print,.qj-paper-footer-print{display:none}
 }
+
+.qj-chat-time-divider{
+  display:block;align-self:center;text-align:center;color:var(--qj-muted);
+  font-size:var(--type-meta);padding-block:4px;line-height:1.4;font-variant-numeric:tabular-nums;
+}
+.qj-message-name{
+  appearance:none;border:0;background:none;color:inherit;font:inherit;
+  padding:0;cursor:pointer;text-align:inherit;
+}
+.qj-message-name:focus-visible{outline:1px solid var(--accent-color);outline-offset:2px}
+.qj-message-info{
+  display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin-block-start:3px;
+  color:var(--text-secondary);font-size:var(--type-caption);font-variant-numeric:tabular-nums;line-height:1.4;
+}
+.qj-message-info .qj-token>summary{padding-block:0}
+.qj-message.mine .qj-message-info{justify-content:flex-end}

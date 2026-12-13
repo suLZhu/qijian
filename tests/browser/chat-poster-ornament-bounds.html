@@ -1,0 +1,66 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {ChatPoster} from '/src/ChatPoster.tsx'
+const assert=(a,m)=>{if(!a)throw Error(m)}
+const q=s=>document.querySelector(s)
+const until=async(fn,m)=>{for(let i=0;i<150;i++){if(fn())return;await new Promise(r=>setTimeout(r,30))}throw Error(m)}
+let frames=[],current,saved
+const originalDraw=CanvasRenderingContext2D.prototype.drawImage
+CanvasRenderingContext2D.prototype.drawImage=function(...a){
+ const [source,sx,sy,sw,sh,dx,dy,dw,dh]=a
+ if(a.length===9&&source.src?.includes('/poster-papers/')){
+  if(sy===0){current={file:source.src.split('/').at(-1),natural:[source.naturalWidth,source.naturalHeight],height:this.canvas.height,slices:[],text:[],media:[],strokes:0};frames.push(current)}
+  current?.slices.push({sy,sw,sh,dy,dw,dh})
+ }else if(a.length===5&&this.canvas.getAttribute('aria-label')==='双方对话海报预览'){current?.media.push([sy,sh]);}
+ return originalDraw.apply(this,a)
+}
+const originalStroke=CanvasRenderingContext2D.prototype.stroke
+CanvasRenderingContext2D.prototype.stroke=function(...a){
+ if(this.canvas.getAttribute('aria-label')==='双方对话海报预览'&&current)current.strokes++
+ return originalStroke.apply(this,a)
+}
+const originalText=CanvasRenderingContext2D.prototype.fillText
+CanvasRenderingContext2D.prototype.fillText=function(...a){
+ if(this.canvas.getAttribute('aria-label')==='双方对话海报预览')current?.text.push([a[0],a[2]])
+ return originalText.apply(this,a)
+}
+const art=document.createElement('canvas');art.width=96;art.height=66
+art.getContext('2d').fillRect(0,0,96,66)
+const sticker=art.toDataURL()
+const root=createRoot(q('#app'))
+window.AiHomeSystem={saveImageToGallery(name,data){saved=data;return '{"ok":true}'}}
+try{
+ const tests=[['铃兰细线','ink-simple.svg',390,590,.06,.147,22],['云边小橘','tangerine-simple.svg',390,590,.06,.147,22],['星光小鲸','starlight-simple.svg',390,590,.156,.06,22]]
+ const sizeChecks={}, good=[]
+ for(const length of [1,17]){
+  const messages=Array.from({length},(_,i)=>({role:i%2?'user':'assistant',content:'下午慢慢走，沿着海边路过一扇没有关上的小窗。'.repeat(length===1?1:5),attachments:i===length-1?[{name:'小表情',src:sticker,sticker:true}]:[]}))
+  root.render(React.createElement(ChatPoster,{key:length,messages,assistantName:'小栖',userName:'小顾',onClose(){}}))
+  await until(()=>q('.qj-poster-save:not(:disabled)')&&q('[aria-pressed=true]')?.textContent.trim()==='蓝格蜡笔','初始底纸未完成')
+  for(const [label,filename,nw,nh,head,foot,gap] of tests){
+   const button=[...document.querySelectorAll('.qj-poster-controls button')].find(b=>b.textContent.trim()===label)
+   const from=frames.length
+   button.click()
+   await until(()=>frames.length>from&&current?.file===filename&&q('.qj-poster-save:not(:disabled)'),'底纸未完成：'+label)
+   const frame=current, [top,body,bottom]=frame.slices, w=900
+   const a=Math.ceil(Math.floor(nh*head)*w/nw), b=Math.ceil(Math.floor(nh*foot)*w/nw)
+   assert(frame.natural.join(',')===[nw,nh].join(','),'素材读入的实际比例错误')
+   assert(top.dy===0&&top.dh===a&&bottom.dh===b&&bottom.dy===frame.height-b,'装饰比例变化或位置错误：'+label+JSON.stringify({top,bottom,a,b,height:frame.height}))
+   assert(body.dy===a&&body.dh===frame.height-a-b&&body.dh>0,'正文纸面没有独立伸缩')
+   assert(frame.text.length&&frame.text.every(([,y])=>y>=a+gap&&y+30<=frame.height-b-gap),'文字或姓名侵入装饰'+label)
+   assert(frame.media.length&&frame.media.every(([y,h])=>y>=a+gap&&y+h<=frame.height-b-gap),'表情侵入装饰'+label)
+   assert(frame.strokes===length-1,'应只在相邻两条消息之间画一根分隔线')
+   const canvas=q('canvas')
+   q('.qj-poster-save').click()
+   assert(canvas.toDataURL().split(',')[1]===saved,'保存文件与预览不一致')
+   ;(sizeChecks[label]??=[]).push(frame.height)
+   if(length===17)good.push({label,png:saved})
+  }
+ }
+ assert(Object.values(sizeChecks).every(([short,long])=>long>short*2.5),'没有覆盖明显不同的长图比例')
+ window.posterSamples=good
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL: '+e.message;throw e}
+</script>

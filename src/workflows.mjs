@@ -65,13 +65,35 @@ function normalizeSteps(raw){
     if(ids.has(id))invalid('步骤编号重复')
     ids.add(id)
     if(step?.type==='memory')return {id,type:'memory'}
+    if(step?.type==='report'){
+      if(raw[index-1]?.type!=='tools')invalid('生活化回话必须接在调用工具之后')
+      return {id,type:'report'}
+    }
+    if(step?.type==='task'&&(raw[index+1]?.type!=='tools'||raw[index+2]?.type!=='report'))invalid('三步任务依次是：任务说明、调用工具、生活化回话')
+    if(step?.type==='tools'&&(raw[index-1]?.type!=='task'||raw[index+1]?.type!=='report'))invalid('调用工具必须接在任务说明后，并接上生活化回话')
+
     if(step?.type==='fixed'){
       const content=text(step.text,12_000)
       if(!content)invalid('第 '+(index+1)+' 步缺少消息')
       return {id,type:'fixed',text:content,notify:step.notify===true}
     }
     const prompt=text(step?.prompt,12_000)
-    if(!prompt)invalid('第 '+(index+1)+' 步缺少指令')
+    if(step.type==='task'){if(!prompt)invalid('请填写第一步的任务说明');return {id,type:'task',prompt}}
+    if(!prompt&&step.type!=='tools')invalid('第 '+(index+1)+' 步缺少指令')
+    if(step.type==='mcp'||step.type==='tools'){
+      const toolRows=step.tools??[]
+      if(!Array.isArray(toolRows)||toolRows.length>12)invalid('手动范围最多可选 12 个 MCP 工具')
+      const toolMode=step.toolMode==='auto'||(step.toolMode!=='manual'&&!toolRows.length)?'auto':'manual'
+      if(toolMode==='manual'&&!toolRows.length)invalid('手动范围需要至少一个 MCP 工具')
+      const refs=new Map()
+      for(const tool of toolRows){
+        const connectionId=typeof tool?.connectionId==='string'?tool.connectionId:''
+        const name=typeof tool?.name==='string'?tool.name:''
+        if(!connectionId||connectionId!==connectionId.trim()||connectionId.length>120||!name||name!==name.trim()||name.length>256||/[\u0000-\u001f]/.test(connectionId+name))invalid('MCP 工具选项无效')
+        refs.set(JSON.stringify([connectionId,name]),{connectionId,name})
+      }
+      return {id,type:step.type,...(step.type==='mcp'?{prompt}:{}),toolMode,tools:[...refs.values()]}
+    }
     if(step.type==='prompt'&&['background','chat','folded'].includes(step.output)){
       const widgetId=step.widgetId
       if(widgetId!==undefined&&(typeof widgetId!=='string'||!/^[\w-]{1,80}$/.test(widgetId)))invalid('第 '+(index+1)+' 步的微件无效')
@@ -95,6 +117,7 @@ export function saveWorkflow(draft,storage=globalThis.localStorage,now=Date.now(
   const trigger=normalizeTrigger(draft.trigger),steps=normalizeSteps(draft.steps)
   const row={...previous,id,assistantId,name,enabled:draft.enabled!==false,trigger,steps,createdAt:millis(previous?.createdAt,millis(draft.createdAt,now)),updatedAt:now}
   if(!previous&&createdBy==='assistant')row.createdBy='assistant'
+  if(createdBy==='assistant'&&steps.some(step=>step.type==='mcp'||step.type==='tools'))invalid('助手不能为自己授予定时工具权限')
   // Never accept lastRun/claim from the editor. A trigger change starts a new
   // interval cadence; it does not reopen a slot already consumed that day.
   if(previous&&(JSON.stringify(previous.trigger)!==JSON.stringify(trigger)||!previous.enabled&&row.enabled))row._triggerSince=now
@@ -162,7 +185,7 @@ function alreadyClaimed(previous,slot){
 const skip=reason=>({status:'skipped',reason})
 function detailOf(error){return text(error instanceof Error?error.message:String(error||'运行失败'),500)||'运行失败'}
 
-async function runClaim({id,execute,manual=false,now=Date.now(),timeZone,lastUserAt,storage}){
+async function runClaim({id,execute,finalize,manual=false,now=Date.now(),timeZone,lastUserAt,storage}){
   let controller,runId
   const listeners=[]
   try{
@@ -179,6 +202,7 @@ async function runClaim({id,execute,manual=false,now=Date.now(),timeZone,lastUse
     }
     // Fail closed on malformed stored metadata, without deleting it.
     workflow.steps=normalizeSteps(workflow.steps)
+    if(workflow.createdBy==='assistant'&&workflow.steps.some(step=>step.type==='tools'))invalid('助手不能为自己授予定时工具权限')
     workflow.trigger=normalizeTrigger(workflow.trigger)
     const slot=manual?'manual:'+makeId():slotOf({...row,trigger:workflow.trigger},now,timeZone,lastUserAt)
     if(!slot)return skip('not-due')
@@ -211,7 +235,7 @@ async function runClaim({id,execute,manual=false,now=Date.now(),timeZone,lastUse
       for(;index<workflow.steps.length;index++){
         check()
         const step=workflow.steps[index]
-        const result=await execute(workflow,step,runId,index,controller.signal)
+        const result=await execute(workflow,step,runId,index,controller.signal,[...stepResults])
         const receipt=stepReceipt(step,index,'success',result)
         stepResults.push(receipt)
         if(receipt.detail)detail=receipt.detail
@@ -221,6 +245,16 @@ async function runClaim({id,execute,manual=false,now=Date.now(),timeZone,lastUse
       status='failed';detail=controller.signal.aborted?'工作流已停用或删除':detailOf(error)
       if(workflow.steps[index])stepResults.push(stepReceipt(workflow.steps[index],index,'failed',detail))
       for(let i=index+1;i<workflow.steps.length;i++)stepResults.push(stepReceipt(workflow.steps[i],i,'skipped'))
+    }
+    // The response handoff is not a tool step. A failed reply must never reopen
+    // the occurrence or retry something that may already have been published.
+    if(status==='success'&&finalize&&!controller.signal.aborted){
+      try{
+        const note=await finalize(workflow,runId,stepResults,controller.signal)
+        if(typeof note==='string'&&note)detail=text(note,500)
+      }catch{
+        if(!controller.signal.aborted)detail='工具步骤已记录；助手没有回话，未重跑工具。'
+      }
     }
     const latest=readRaw(storage)
     if(latest.some(item=>item?.id===id&&item._claim===runId)){
@@ -267,6 +301,7 @@ function stepReceipt(step,index,state,result){
   const conversationId=text(result?.conversationId,300),deliveryId=text(result?.deliveryId,400)
   const conversationTitle=text(result?.conversationTitle,160)
   return {index,id:step.id,type:step.type,status:state,kind,
+    ...(result?.toolEvidence===true?{toolEvidence:true}:{}),...(result?.assistantAcknowledged===true?{assistantAcknowledged:true}:{}),
     ...(instruction?{instruction,instructionClipped:raw.trim().length>instruction.length}:{}),
     ...(detail?{detail}:{}),...(output?{output,outputClipped:result.output.trim().length>output.length}:{}),
     ...(kind==='chat'&&conversationId&&deliveryId?{conversationId,deliveryId,conversationTitle}:{}),
@@ -283,7 +318,7 @@ export async function runWorkflow(options){
   }
   return run()
 }
-export async function tickWorkflows({execute,environment,storage=globalThis.localStorage,now=Date.now()}){
+export async function tickWorkflows({execute,finalize,environment,storage=globalThis.localStorage,now=Date.now()}){
   const results=[]
   // Serial execution avoids starting another workflow against the same chat
   // while the previous workflow is still writing. All due checks share now.
@@ -291,7 +326,7 @@ export async function tickWorkflows({execute,environment,storage=globalThis.loca
     try{
       const env=environment(row.assistantId)
       if(!env)continue
-      results.push({id:row.id,...await runWorkflow({id:row.id,execute,storage,now,timeZone:env.timeZone,lastUserAt:env.lastUserAt})})
+      results.push({id:row.id,...await runWorkflow({id:row.id,execute,finalize,storage,now,timeZone:env.timeZone,lastUserAt:env.lastUserAt})})
     }catch(error){results.push({id:row.id,status:'failed',detail:detailOf(error)})}
   }
   return results
@@ -303,6 +338,6 @@ export function workflowTriggerSummary(trigger){
   return '仅手动'
 }
 export function workflowStepsSummary(steps){
-  const labels={ai:'AI 互动',fixed:'发送固定消息',memory:'整理记忆',prompt:'执行提示词'}
+  const labels={task:'任务说明',tools:'调用工具',report:'生活化回话',mcp:'调用 MCP 工具',ai:'AI 互动',fixed:'发送固定消息',memory:'整理记忆',prompt:'执行提示词'}
   return steps.map(step=>labels[step.type]).filter(Boolean).join(' → ')
 }

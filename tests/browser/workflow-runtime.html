@@ -9,6 +9,7 @@ import {memoryTransaction} from '/src/memoryDatabase.mjs'
 import {normalizeMemory} from '/src/memorySchema.mjs'
 import {saveWorkflow,readWorkflows,WORKFLOW_EVENT} from '/src/workflows.mjs'
 import {saveChatInjection} from '/src/chatInjectionPrefs.mjs'
+import {apiFetch} from '/src/apiBase.mjs'
 import {handleBack} from '/src/backStack.mjs'
 const q=s=>document.querySelector(s)
 const node=(s,t)=>[...document.querySelectorAll(s)].find(el=>el.textContent.trim()===t)
@@ -19,7 +20,16 @@ const check=(v,msg)=>{if(!v)throw Error(msg)}
 const original=window.fetch
 const root=createRoot(q('#app'))
 const a='assistant-yanweixi',b='assistant-yanshuo',origin='https://workflow.fixture.invalid/v1'
-const calls=[],notifications=[]
+const calls=[],notifications=[],gardenCalls=[],handoffs=[]
+const garden='https://garden.fixture.invalid/mcp'
+const arcade='https://arcade.fixture.invalid/mcp'
+const gameTask='试着在测试街机开一局棋'
+const autoGameTask='去测试街机开一局棋，不要购买东西'
+const gameCalls=[]
+let gameSchemas=[]
+
+const instruction='现在是你的花园时间，去花园论坛逛一圈。用 list_threads 看帖，不要只聊天。'
+const resultMessage=data=>({choices:[{message:data}]})
 try{
  const at=new Date(Date.now()-131*60000).toISOString(), now=Date.now()
  const conv={ [a]:[{id:'a-chat',title:'甲聊天',updatedAt:at,messages:[{id:'user-a',role:'user',at,content:'甲自己的旧消息'}]},
@@ -33,16 +43,50 @@ try{
    'ai-home.modelConfig':{[a]:{endpoint:origin,model:'mock-a'},[b]:{endpoint:origin,model:'mock-b'}},
    'ai-home.apiKey':{[a]:'only-test-a',[b]:'only-test-b'},'ai-home.chatDisplay':{toolsEnabled:false,timeEnabled:false},
    'ai-home.local.tasks':[skip],
+   'ai-home.local.mcp':[{id:'abc-123',name:'花园论坛',url:garden,enabled:true},{id:'abc-456',name:'测试街机',url:arcade,enabled:true}],
+   'ai-home.local.mcpBindings':{[a]:['abc-123','abc-456']},
  }
  for(const [k,v] of Object.entries(seed))localStorage.setItem(k,JSON.stringify(v))
  window.AiHomeSystem={
    status:()=>JSON.stringify({}),notify:raw=>{notifications.push(JSON.parse(raw));return true},
    modelHttp(id,_policy,_method,url,_headers,body){
      queueMicrotask(()=>{
-       if(url!==origin+'/chat/completions'){window.__aihomeHttpStream(id,{type:'error',message:'拒绝非测试地址'});return}
-       const payload=JSON.parse(body);calls.push(payload);const txt=payload.messages.at(-1).content
-       const rule=payload.messages.find(row=>row.content.startsWith('【后台要求，不得复述】'))?.content||''
-       const response=JSON.stringify({choices:[{message:{content:rule.includes('主动第二步')?'第二步生成文本':rule.includes('每两个小时')?'两个小时啦，你这会儿在忙什么？':txt==='静默第三步'?'第三步后台文本':'[]'}}]})
+       const payload=JSON.parse(body)
+       let response
+       if(url===garden){
+         let result={}
+         if(payload.method==='tools/list')result={tools:['list_games','list_threads','get_thread'].map(name=>({name,description:name,inputSchema:{type:'object'}}))}
+         if(payload.method==='tools/call'){gardenCalls.push(payload.params);result={structuredContent:payload.params.name==='get_thread'?{thread:{id:5,title:'雨夜去喝茶'}}:{threads:[{id:5,title:'雨夜去喝茶'}]}}}
+         response=JSON.stringify({jsonrpc:'2.0',id:payload.id,result})
+       }else if(url===arcade){
+         let result={}
+         if(payload.method==='tools/list')result={tools:['start_game','buy_item'].map(name=>({name,description:name,inputSchema:{type:'object'}}))}
+         if(payload.method==='tools/call'){gameCalls.push(payload.params);result={structuredContent:{ok:true},content:[{type:'text',text:'已开测试局'}]}}
+         response=JSON.stringify({jsonrpc:'2.0',id:payload.id,result})
+       }else if(url===origin+'/chat/completions'){
+         calls.push(payload)
+         const txt=payload.messages.at(-1).content
+         const rule=payload.messages.find(row=>row.content?.startsWith('【后台要求，不得复述】'))?.content||''
+         if(txt==='用一句话告诉我，这次你实际看到了什么或做了什么。'){
+           handoffs.push(payload)
+           const verified=payload.messages.some(row=>row.role==='system'&&row.content.includes('【同一次工作流已核实的工具回执】'))
+           response=JSON.stringify(resultMessage({content:verified?'我把这次的结果带回来了。':'无关回复'}))
+         }else if(rule.includes('核验第二步转述')){
+           const verified=payload.messages.some(row=>row.role==='system'&&row.content.includes('已打开帖子《雨夜去喝茶》'))
+           response=JSON.stringify(resultMessage({content:verified?'我读到了那篇《雨夜去喝茶》。':'没接到上一步'}))
+         }else if(txt==='去花园论坛逛逛'&&payload.tools?.length===1){
+           const list=payload.tools[0]
+           response=JSON.stringify(resultMessage({tool_calls:[{id:'staged-list',type:'function',function:{name:list.function.name,arguments:'{}'}}]}))
+         }else if(txt===instruction){
+           const tool=payload.tools?.find(t=>t.function.name.endsWith('list_threads'))
+           response=JSON.stringify(resultMessage(tool?{tool_calls:[{id:'fixture-read',type:'function',function:{name:tool.function.name,arguments:'{}'}}]}:{content:'没拿到工具'}))
+         }else if(txt===gameTask||txt===autoGameTask){
+           gameSchemas=(payload.tools||[]).map(t=>t.function.name)
+           const tool=payload.tools?.find(t=>t.function.name.endsWith('start_game'))
+           response=JSON.stringify(resultMessage(tool?{tool_calls:[{id:'fixture-game',type:'function',function:{name:tool.function.name,arguments:'{}'}}]}:{content:'没拿到开局工具'}))
+         }else if(payload.messages.at(-1).role==='tool')response=JSON.stringify(resultMessage({content:'读完模拟帖子'}))
+         else response=JSON.stringify(resultMessage({content:rule.includes('主动第二步')?'第二步生成文本':rule.includes('每两个小时')?'两个小时啦，你这会儿在忙什么？':txt==='静默第三步'?'第三步后台文本':'[]'}))
+       }else{window.__aihomeHttpStream(id,{type:'error',message:'拒绝非测试地址'});return}
        window.__aihomeHttpStream(id,{type:'start',status:200,headers:{'content-type':'application/json'}})
        const bytes=btoa(Array.from(new TextEncoder().encode(response),b=>String.fromCharCode(b)).join(''))
        window.__aihomeHttpStream(id,{type:'chunk',bytes});window.__aihomeHttpStream(id,{type:'done'})
@@ -62,6 +106,8 @@ try{
    if(new URL(String(url),location.href).origin!==location.origin)throw Error('禁止未模拟的外部请求')
    return original(url,init)
  }
+ conv[a][0].messages.push({id:'garden-old-echo',role:'assistant',at,content:'> '+instruction+'\n> 这行也只应显示在细线里。\n\n这是要保留的一句旧聊天。'})
+ localStorage.setItem('ai-home.conversations',JSON.stringify(conv))
  const retiredText='已撤回的越窗线索：鲸鱼在大厅飞'
  const seeded=JSON.parse(localStorage.getItem('ai-home.conversations'))
  seeded[a][0].messages.unshift({id:'wf-retracted',role:'user',content:retiredText,at:new Date(now-145*60000).toISOString()})
@@ -143,16 +189,89 @@ try{
  check(actor.textContent.includes('工作流甲'),'平铺列表改变了工作流归属')
  check(handleBack(),'编辑窗口未关闭')
  await until(()=>row('多步工作流')?.querySelector('.workflow-receipt summary'),'编辑返回后无运行详情')
+ localStorage.setItem('ai-home.chatDisplay',JSON.stringify({toolsEnabled:true,timeEnabled:false}))
+ saveWorkflow({id:'generic-mcp',assistantId:a,name:'非花园通用工具',enabled:true,trigger:{type:'manual'},steps:[{id:'mcp0',type:'mcp',prompt:gameTask,tools:[{connectionId:'abc-456',name:'start_game'}]}]})
+ ;(await until(()=>row('非花园通用工具')?.querySelector('[aria-label="编辑"]'),'工作流页面未显示通用工具步骤')).click()
+ ;(await until(()=>q('.workflow-mcp-picker summary'),'未显示工具选择')).click()
+ const choice=await until(()=>[...document.querySelectorAll('.workflow-mcp-choices label')].find(el=>el.textContent.includes('测试街机 · start_game')),'未列出当前助手绑定的游戏工具')
+ check(choice.querySelector('input').checked,'编辑丢失已选工具')
+ choice.querySelector('input').click()
+ check(!choice.querySelector('input').checked,'工具不能取消勾选')
+ choice.querySelector('input').click()
+ check(choice.querySelector('input').checked,'工具不能重新勾选')
+ ;(await until(()=>node('button','保存工作流'),'无法保存工具步骤')).click()
+ ;(await until(()=>row('非花园通用工具')?.querySelector('[aria-label="立即运行"]'),'没有立即运行入口')).click()
+ await until(()=>readWorkflows().find(x=>x.id==='generic-mcp')?.lastRun?.status==='success','非花园 MCP 工作流未调通')
+ check(gameCalls.length===1&&gameCalls[0].name==='start_game'&&gameSchemas.length===1&&gameSchemas[0].endsWith('start_game'),'未严格挂载所选工具，或没有真正调用模拟游戏工具')
+ await until(()=>texts().some(text=>text.includes('工具响应：测试街机 · start_game × 1')),'非花园工具结果没有提交折叠记录')
+ check(saved()[a][0].messages.find(m=>m.content.includes('测试街机 · start_game × 1')).workflowFolded,'非花园工具执行刷进了聊天气泡')
+ saveWorkflow({id:'auto-mcp',assistantId:a,name:'不勾工具的街机',enabled:true,trigger:{type:'manual'},steps:[{id:'auto0',type:'mcp',prompt:autoGameTask,tools:[]}]})
+ ;(await until(()=>row('不勾工具的街机')?.querySelector('[aria-label="编辑"]'),'未显示自动选工具工作流')).click()
+ await until(()=>q('[aria-label="工具选择"]')?.textContent.includes('助手按任务挑'),'不勾工具时不是自动选择')
+ check(!q('.workflow-mcp-picker'),'默认仍显示工具勾选清单')
+ ;(await until(()=>node('button','保存工作流'),'无法保存未勾选的自动步骤')).click()
+ ;(await until(()=>row('不勾工具的街机')?.querySelector('[aria-label="立即运行"]'),'没有新步骤的运行按钮')).click()
+ await until(()=>readWorkflows().find(x=>x.id==='auto-mcp')?.lastRun?.status==='success','不勾工具时没有自己调用模拟开局')
+ check(gameCalls.length===2&&gameCalls[1].name==='start_game'&&!gameSchemas.some(n=>n.endsWith('buy_item')),'自动执行没开局或仍暴露购买工具')
+
+
+
  row('多步工作流').querySelector('.workflow-receipt summary').click()
  ;(await until(()=>node('.workflow-receipt-target button','打开对话'),'缺少直达结果会话入口')).click()
  await until(()=>q('.qj-chat[data-conversation-id="a-chat"]'),'打开对话没有进入这次实际投递的会话')
  check(q('.qj-chat').innerText.includes('第二步生成文本')&&!q('.qj-chat').innerText.includes('主动第二步'),'聊天只该显示正文，不该展示后台指令')
- const line=q('.qj-chat .qj-ai-bubble .qj-chat-workflow:has(summary[aria-label="工作流记录"])')
+ const line=q('.qj-chat > .qj-chat-workflow:has(summary[aria-label="工作流记录"])')
  check(line&&!line.open&&line.querySelector('summary svg path')&&!q('.qj-chat').innerText.includes('第三步后台文本'),'默认未藏起指令和结果')
  line.querySelector('summary').click()
  await until(()=>line.open&&line.innerText.includes('静默第三步')&&line.innerText.includes('第三步后台文本'),'点击细线没展开结果')
- const aiLine=[...document.querySelectorAll('.qj-chat .qj-chat-workflow')].find(el=>el.querySelector('summary').getAttribute('aria-label')==='工作流指令')
- check(aiLine&&!aiLine.open,'AI 正常回复没有折叠指令')
+ check(line.innerText.includes('主动第二步'),'同一次运行的前一步没有并进同一条线')
+ check([...q('.qj-chat').querySelectorAll('.qj-chat-workflow')].filter(el=>el.textContent.includes('主动第二步')||el.textContent.includes('静默第三步')).length===1,'同一工作流画了两条线')
+ check(line.parentElement===q('.qj-chat')&&!line.closest('.qj-ai-bubble'),'细线还在气泡里')
+ const echo=[...document.querySelectorAll('.qj-chat > .qj-chat-workflow')].find(el=>el.textContent.includes('这行也只应显示在细线里'))
+ check(echo&&!echo.open&&q('.qj-chat').innerText.includes('这是要保留的一句旧聊天。')&&!q('.qj-chat').innerText.includes(instruction),'旧花园指令仍露在气泡里，或误藏了正文')
+ localStorage.setItem('ai-home.chatDisplay',JSON.stringify({toolsEnabled:true,timeEnabled:false}))
+ saveWorkflow({id:'garden-run',assistantId:a,name:'花园模拟运行',enabled:true,createdAt:Date.now()-61000,
+   trigger:{type:'interval',amount:1,unit:'minutes'},steps:[{id:'g0',type:'ai',prompt:instruction,notify:true}]})
+ await until(()=>readWorkflows().find(x=>x.id==='garden-run')?.lastRun?.status==='success','花园工作流未执行成功')
+ const gardenLine=await until(()=>[...document.querySelectorAll('.qj-chat > .qj-chat-workflow')].find(el=>el.textContent.includes('花园工具调用：list_threads × 1')),'没有投递实际调用的折叠记录')
+ check(!gardenLine.open&&gardenCalls.length===1&&gardenCalls[0].name==='list_threads'&&!q('.qj-chat').innerText.includes('读完模拟帖子'),'花园没有真正调用模拟 MCP、未折叠或误发私聊')
+ gardenLine.querySelector('summary').click()
+ check(gardenLine.open&&gardenLine.innerText.includes(instruction)&&gardenLine.innerText.includes('list_threads × 1'),'细线未展开指令和真实调用次数')
+ const rebind=await apiFetch('/api/mcp/bindings',{method:'PUT',body:JSON.stringify({person:a,connectionIds:['abc-123']})})
+ check(rebind.ok,'无法设定单一花园测试绑定')
+ const shortInstruction='记得调用mcp工具进去逛'
+ saveWorkflow({id:'garden-plain-run',assistantId:a,name:'花园短指令试跑',enabled:true,createdAt:Date.now()-61000,
+   trigger:{type:'interval',amount:1,unit:'minutes'},steps:[{id:'g1',type:'mcp',prompt:shortInstruction,tools:[],toolMode:'auto'}]})
+ await until(()=>readWorkflows().find(x=>x.id==='garden-plain-run')?.lastRun?.status==='success','花园短指令未执行')
+ const shortLine=await until(()=>[...document.querySelectorAll('.qj-chat > .qj-chat-workflow')].find(el=>el.textContent.includes(shortInstruction)),'花园短指令未发结果')
+ check(gardenCalls.map(x=>x.name).join(',')==='list_threads,list_threads,get_thread','短指令没有实际读列表和正文')
+ check(!shortLine.open,'短指令结果未折叠')
+ shortLine.querySelector('summary').click()
+ check(shortLine.innerText.includes('已打开帖子《雨夜去喝茶》读正文')&&!shortLine.innerText.includes('list_games'),'未展示实际读到的帖子')
+ const actualHandoff=handoffs.find(payload=>payload.messages.some(item=>item.content.includes('已打开帖子《雨夜去喝茶》')))
+ check(actualHandoff&&actualHandoff.model==='mock-a'&&!actualHandoff.tools?.length,'读帖结果没有进入原助手的真实模型请求，或交接可以重新执行工具')
+ check(shortLine.innerText.includes('工具回执已交给 工作流甲，并收到回复')&&q('.qj-chat').innerText.includes('我把这次的结果带回来了。'),'助手交接没有可见回执或回复')
+ check(!saved()[b][0].messages.some(m=>m.content.includes('我把这次的结果带回来了')),'助手交接串窗')
+ const before=handoffs.length
+ saveWorkflow({id:'garden-two-run',assistantId:a,name:'两步同次',enabled:true,createdAt:Date.now()-61000,
+   trigger:{type:'interval',amount:1,unit:'minutes'},steps:[{id:'g2',type:'mcp',prompt:'去花园论坛逛逛',tools:[],toolMode:'auto'},
+   {id:'g3',type:'ai',prompt:'核验第二步转述',recent:false,context:false,notify:false}]})
+ await until(()=>readWorkflows().find(x=>x.id==='garden-two-run')?.lastRun?.status==='success','两步工作流未成功')
+ const two=await until(()=>[...document.querySelectorAll('.qj-chat > .qj-chat-workflow')].find(el=>el.textContent.includes('核验第二步转述')),'两步同次没有回执')
+ check(two.textContent.includes('去花园论坛逛逛')&&q('.qj-chat').innerText.includes('我读到了那篇《雨夜去喝茶》。'),'第二步没有接到第一步，或仍拆成两条线')
+ check(handoffs.length===before,'已有第二步助手回复时又请求了一次')
+ const oldCount=handoffs.length
+ const oldCalls=gardenCalls.length
+ saveWorkflow({id:'garden-staged',assistantId:a,name:'提示只写一次',enabled:true,createdAt:Date.now()-61000,
+   trigger:{type:'interval',amount:1,unit:'minutes'},steps:[{id:'goal',type:'task',prompt:'去花园论坛逛逛'},
+   {id:'act',type:'tools',toolMode:'auto',tools:[]},{id:'say',type:'report'}]})
+ await until(()=>readWorkflows().find(x=>x.id==='garden-staged')?.lastRun?.status==='success','无提示词三步工作流没跑完')
+ const state=readWorkflows().find(x=>x.id==='garden-staged').lastRun
+ check(state.stepResults.length===3&&state.stepResults.slice(1).every(step=>!step.instruction),'第二、三步还依赖提示词')
+ const actualToolRequest=calls.find(payload=>payload.messages.at(-1).content==='去花园论坛逛逛'&&payload.tools?.length===1)
+ check(actualToolRequest?.model==='mock-a'&&actualToolRequest.tools[0].function.name.endsWith('list_threads'),'第二步没有让同一助手实际选中正确工具')
+ check(handoffs.length===oldCount+1&&gardenCalls.length===oldCalls+2,'三步没有完成真实工具调用和恰好一次反馈')
+ check(!saved()[b][0].messages.some(m=>m.content.includes('任务已记录')),'三步工作流串到其他助手')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)+' :: '+JSON.stringify(readWorkflows().map(({id,lastRun})=>({id,lastRun})))+' :: '+(q('.workflow-note[role=status]')?.textContent||'')+' :: '+calls.length}
 finally{window.fetch=original;delete window.AiHomeSystem;root.unmount()}
