@@ -64,15 +64,47 @@ export async function classifyTurnEmotion({userText,assistantText,request,signal
 }
 
 // An offline hint, not an inference about the user or a generated inner voice.
-// Only explicit, unquoted assistant wording supplies a signal.
+// Only explicit, unquoted assistant wording supplies a signal; the phrase shown
+// beside the name is the assistant's own cue clause, never invented text.
+// Quoted spans and question sentences are ignored per segment instead of
+// vetoing the whole reply, which previously froze the badge on an old phrase
+// for most ordinary turns.
+const LOCAL_EMOTION_CUES=[
+  ['思念',/(?:我(?:有点|很|好|真|在)?想你|想你了)/u],
+  ['雀跃',/我(?:有点|很|真|好|挺|太)?(?:开心|高兴|兴奋)(?:了|呀|啊)?/u],
+  ['委屈',/我(?:有点|很|好|挺)?(?:委屈|难过|伤心|想哭)(?:了)?/u],
+  ['嗔怒',/(?:我(?:有点|很|真|好|挺)?生气(?:了)?|(?:哼|不理你了|不跟你好了))/u],
+  ['妒意',/我(?:有点|很|真|好)?(?:吃醋|嫉妒)(?:了)?/u],
+  ['悸动',/(?:我(?:有点|很|真)?心动(?:了)?|心跳(?:都)?(?:快了|加速了|漏了一拍))/u],
+  ['渴慕',/(?:想(?:抱抱|亲亲|靠近)你|抱抱我|让我抱抱)/u],
+  ['沉溺',/(?:别走|再陪我一会儿|多陪我一会儿|不想让你走|还想多待一会儿)/u],
+  ['偏爱',/(?:我(?:会)?一直(?:在这儿?)?陪着你|我在这儿陪着你|最喜欢你|我偏心你)/u],
+  ['戏谑',/(?:逗你的|跟你闹着玩|哈哈哈[^。！？!?]{0,12}(?:太逗了|笑死我了))/u],
+  ['撩拨',/(?:逗你一下|就想逗逗你|你脸红了)/u],
+]
 export function classifyLocalTurnEmotion(assistantText) {
-  const text=typeof assistantText==='string'?assistantText.trim().slice(-1600):''
-  if(!text||/["“”「」『』？?]/u.test(text))return null
-  const cues=[
-    ['思念',/(?:^|[，。！；\s])我(?:有点|很|好)?想你(?:了|[，。！；\s]|$)/u],
-    ['雀跃',/(?:^|[，。！；\s])我(?:有点|很|真|好|挺|太)?(?:开心|高兴)(?:了|[，。！；\s]|$)/u],
-    ['委屈',/(?:^|[，。！；\s])我(?:有点|很|好|挺)?(?:委屈|难过)(?:了|[，。！；\s]|$)/u],
-    ['嗔怒',/(?:^|[，。！；\s])我(?:有点|很|真|好|挺)?生气(?:了|[，。！；\s]|$)/u],
-  ].filter(([,pattern])=>pattern.test(text))
-  return cues.length===1?normalizeEmotionState({primaryEmotion:cues[0][0],emotionIntensity:2,confidence:0.55}):null
+  const raw=typeof assistantText==='string'?assistantText.trim().slice(-1600):''
+  if(!raw)return null
+  const unquoted=raw.replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"/gu,'')
+  const sentences=unquoted.split(/(?<=[，。！？!?…；;\n])/u)
+  const hits=[]
+  for(const sentence of sentences){
+    if(/[？?]\s*$/u.test(sentence.trim()))continue
+    for(const [tag,pattern] of LOCAL_EMOTION_CUES){
+      const match=pattern.exec(sentence)
+      if(!match)continue
+      const before=sentence.slice(Math.max(0,match.index-4),match.index)
+      if(/(?:不|没|没有|不是|别)$/u.test(before)&&tag!=='沉溺')continue
+      hits.push({tag,clause:sentence,at:hits.length})
+    }
+  }
+  if(!hits.length)return null
+  // The last explicit cue is the turn's landing emotion; an earlier distinct
+  // cue becomes the secondary instead of discarding the whole turn.
+  const primary=hits[hits.length-1]
+  const secondary=[...hits].reverse().find(hit=>hit.tag!==primary.tag)
+  const clause=primary.clause.split(/[，,；;]/u).find(part=>LOCAL_EMOTION_CUES.some(([tag,pattern])=>tag===primary.tag&&pattern.test(part)))||primary.clause
+  return normalizeEmotionState({primaryEmotion:primary.tag,
+    ...(secondary?{secondaryEmotion:secondary.tag}:{}),
+    emotionIntensity:2,confidence:0.55,innerPhrase:cleanInnerPhrase(clause)})
 }
