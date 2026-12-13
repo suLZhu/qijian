@@ -1,5 +1,5 @@
 import {hasUnresolvedMemoryWork} from './memoryWorkState.mjs'
-import {HOME_PHRASE_RETRY_MS,nextHomePhraseRefresh,normalizeHomePhrases,parseHomePhrases} from './homePhrases.mjs'
+import {HOME_PHRASE_FAILURE_RETRY_MS,HOME_PHRASE_RETRY_MS,nextHomePhraseRefresh,normalizeHomePhrases,parseHomePhrases} from './homePhrases.mjs'
 
 // The assistant's authored life stays separate from companionship memory.
 export const PULSE_SURFACE_EVENT='qijian:pulse-surface'
@@ -102,9 +102,19 @@ export function claimHomePhraseRefresh(assistantId,now=Date.now(),storage=global
   const retryAt=now+HOME_PHRASE_RETRY_MS
   return writeHomePhraseDeck(assistantId,{...current,retryAt},storage)?retryAt:0
 }
+export function releaseHomePhraseRefresh(assistantId,claim,now=Date.now(),storage=globalThis.localStorage){
+  const current=normalizeHomePhrases(readPulseSurface(assistantId,storage).phrases)
+  if(!claim||!current.enabled||current.retryAt!==claim)return false
+  return writeHomePhraseDeck(assistantId,{...current,retryAt:now+HOME_PHRASE_FAILURE_RETRY_MS},storage)
+}
 export function finishHomePhraseRefresh(assistantId,claim,result,now=Date.now(),storage=globalThis.localStorage){
   const current=normalizeHomePhrases(readPulseSurface(assistantId,storage).phrases)
   if(!claim||!current.enabled||current.retryAt!==claim||now>=claim)return false
   const phrases=parseHomePhrases(result)
-  return phrases.length>0&&writeHomePhraseDeck(assistantId,{...current,phrases,authoredAt:now,retryAt:0},storage)
+  if(!phrases.length){
+    // An unusable batch must not keep the claim lease: retry soon, keep old batch.
+    writeHomePhraseDeck(assistantId,{...current,retryAt:now+HOME_PHRASE_FAILURE_RETRY_MS},storage)
+    return false
+  }
+  return writeHomePhraseDeck(assistantId,{...current,phrases,authoredAt:now,retryAt:0},storage)
 }

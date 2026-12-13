@@ -13,4 +13,5 @@ export function notifyPulseSurfaceChanged(assistantId:string):void
 
 export function configureHomePhraseDeck(assistantId:string,settings:Partial<Pick<HomePhraseDeck,'enabled'|'refreshDays'>>,storage?:Storage):boolean
 export function claimHomePhraseRefresh(assistantId:string,now?:number,storage?:Storage):number
+export function releaseHomePhraseRefresh(assistantId:string,claim:number,now?:number,storage?:Storage):boolean
 export function finishHomePhraseRefresh(assistantId:string,claim:number,result:unknown,now?:number,storage?:Storage):boolean

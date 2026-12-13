@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {HOME_PHRASE_ROTATION_MS,currentHomePhrase,nextHomePhraseRefresh,parseHomePhrases} from '../src/homePhrases.mjs'
-import {claimHomePhraseRefresh,configureHomePhraseDeck,finishHomePhraseRefresh,PULSE_SURFACE_STORAGE_KEY,publishPulseSurface,readPulseSurface} from '../src/pulseSurfaces.mjs'
+import {HOME_PHRASE_FAILURE_RETRY_MS,HOME_PHRASE_ROTATION_MS,currentHomePhrase,nextHomePhraseRefresh,parseHomePhrases} from '../src/homePhrases.mjs'
+import {claimHomePhraseRefresh,configureHomePhraseDeck,finishHomePhraseRefresh,releaseHomePhraseRefresh,PULSE_SURFACE_STORAGE_KEY,publishPulseSurface,readPulseSurface} from '../src/pulseSurfaces.mjs'
 import {collectBackupLocal} from '../src/backups.mjs'
 import {executeBackupRestore} from '../src/backupRestore.mjs'
 
@@ -15,7 +15,7 @@ const day=86_400_000, start=Date.UTC(2026,11,9)
 test('accept only a complete unique batch of 6–12 brief lines',()=>{
  assert.deepEqual(parseHomePhrases('```json\n'+JSON.stringify({phrases:examples})+'\n```'),examples)
  assert.deepEqual(parseHomePhrases(examples.slice(0,5)),[])
- assert.deepEqual(parseHomePhrases(Array.from({length:13},(_,i)=>String(i))),[])
+ assert.equal(parseHomePhrases(Array.from({length:13},(_,i)=>String(i))).length,12)
  assert.deepEqual(parseHomePhrases([...examples.slice(1),examples.at(-1)]),[])
  assert.deepEqual(parseHomePhrases([...examples.slice(1),'太'.repeat(43)]),[])
  assert.deepEqual(parseHomePhrases([...examples.slice(1),null]),[])
@@ -73,4 +73,31 @@ test('existing whole backup preserves phrases and other surface fields without s
  await executeBackupRestore({storage:local,local:full,applyIndexed:async()=>()=>{},syncServer:async()=>{}})
  assert.deepEqual(readPulseSurface('a',local),expected)
  assert.equal(readPulseSurface('b',local).phrases,undefined)
+})
+
+test('salvage common model output shapes instead of rejecting the whole batch',()=>{
+ assert.deepEqual(parseHomePhrases([{type:'text',text:JSON.stringify({phrases:examples})}]),examples)
+ assert.deepEqual(parseHomePhrases(examples.map((p,i)=>(i+1)+'. '+p).join('\n')),examples)
+ assert.deepEqual(parseHomePhrases('<think>想想</think>'+JSON.stringify({phrases:examples})+'\n希望你喜欢'),examples)
+ assert.deepEqual(parseHomePhrases(examples.map(text=>({text}))),examples)
+ assert.deepEqual(parseHomePhrases([...examples,'太'.repeat(43),examples[0],null]),examples)
+})
+
+test('failed refresh retries after short backoff, not hours-long claim lockout',()=>{
+ const local=storage()
+ assert(configureHomePhraseDeck('a',{enabled:true},local))
+ const claim=claimHomePhraseRefresh('a',start,local)
+ assert(claim>start&&claim-start<=2*60_000)
+ // Request threw / timed out: release into short backoff.
+ assert(releaseHomePhraseRefresh('a',claim,start+1000,local))
+ assert.equal(claimHomePhraseRefresh('a',start+2000,local),0)
+ const second=claimHomePhraseRefresh('a',start+1000+HOME_PHRASE_FAILURE_RETRY_MS,local)
+ assert(second>start)
+ // Unusable batch: same short backoff, old phrases kept, stale claim cannot release.
+ assert(!finishHomePhraseRefresh('a',second,'不是短语',start+2000+HOME_PHRASE_FAILURE_RETRY_MS,local))
+ assert.equal(nextHomePhraseRefresh(readPulseSurface('a',local).phrases),
+   start+2000+HOME_PHRASE_FAILURE_RETRY_MS+HOME_PHRASE_FAILURE_RETRY_MS)
+ assert(!releaseHomePhraseRefresh('a',second,start+3000+HOME_PHRASE_FAILURE_RETRY_MS,local))
+ const third=claimHomePhraseRefresh('a',start+2000+2*HOME_PHRASE_FAILURE_RETRY_MS,local)
+ assert(finishHomePhraseRefresh('a',third,examples,start+3000+2*HOME_PHRASE_FAILURE_RETRY_MS,local))
 })
