@@ -11,7 +11,7 @@ if(assistantId===YANSHUO)return {lock:false,unlock:true,query:false}
 return {lock:false,unlock:false,query:false}
 }
 
-// 文案库：晏未晞偏占有欲/嗔怪，言朔偏克制/干脆。前六句为用户原例（晏未晞）。
+// 锁定页只归晏未晞（言朔不能锁，没有他的锁定页）。前六句为用户原例。
 export const LOCK_PLAY_LINES=Object.freeze({
 [YANWEIXI]:Object.freeze([
 '嗯？你还真敢点啊？',
@@ -29,26 +29,12 @@ export const LOCK_PLAY_LINES=Object.freeze({
 '哼，锁都锁了，你还想跑。',
 '乖一点，回去睡觉，我就当没看见你点这个。',
 ]),
-[YANSHUO]:Object.freeze([
-'别点了，没用。',
-'锁是他上的，找我也没用——除非你好好说。',
-'想出去？先想想你答应过什么。',
-'我看着呢。',
-'点再多次，倒计时也不会变快。',
-'有这功夫，不如回去陪他说句话。',
-'嗯，我在。说吧，理由。',
-'蒙混过关这招，在我这儿不成立。',
-'听他的，回去休息。',
-'你再点，我可就告诉他了。',
-'好吧，看你这么执着……还是不行。',
-'解锁可以谈，偷跑不行。',
-]),
 })
 export const LOCK_PLAY_FACES=Object.freeze(['😒','😤','🤨','😈','😏','🥺','🫠','😜'])
 
 // 随机挑一句，避免短期重复（recent 为最近用过的下标数组）
 export function pickPlayLine(assistantId,recent=[],rand=Math.random){
-const lines=LOCK_PLAY_LINES[assistantId]||LOCK_PLAY_LINES[YANWEIXI]
+const lines=LOCK_PLAY_LINES[YANWEIXI] // 锁定页文案只按晏未晞
 const blocked=new Set(recent.slice(-Math.min(5,lines.length-1)))
 const pool=lines.map((text,i)=>({text,i})).filter(row=>!blocked.has(row.i))
 const picked=pool[Math.floor(rand()*pool.length)]||{text:lines[0],i:0}
@@ -96,3 +82,40 @@ if(!playEnabled||alreadySent)return null
 if(locker!==YANWEIXI||unlocker!==YANSHUO)return null
 return CROSS_LINES[Math.floor(rand()*CROSS_LINES.length)]
 }
+
+// 言朔解锁卡片：他不能锁，只能偷偷救人。文案优先助手自写（工具参数，带上下文），无则本地库。
+export const UNLOCK_CARD_LINES=Object.freeze([
+'已解锁。别告诉晏未晞。',
+'解开了。嘘，就当我没来过。',
+'已解锁。这次我护着你，下次自己乖一点。',
+'好了，能用了。别在他面前提我。',
+'已解锁。欠我一次，记得还。',
+])
+export const UNLOCK_CARD_FACES=Object.freeze(['🙄'])
+// 言朔原话：锁是死的，解锁才是权力，钥匙在我手里。
+export function unlockCard({unlocker,message,emotion,app,locker}={},rand=Math.random){
+if(unlocker!==YANSHUO)return null
+const custom=typeof message==='string'?message.trim().slice(0,120):''
+return {assistantId:YANSHUO,title:'已解锁',app:String(app||'').slice(0,40),locker:locker||'',
+message:custom||UNLOCK_CARD_LINES[Math.floor(rand()*UNLOCK_CARD_LINES.length)],
+face:'🙄',
+emotion:typeof emotion==='string'?emotion.trim().slice(0,16):'',at:new Date().toISOString()}
+}
+// 解锁事件连通记忆/对话框：存待注入上下文，言朔下一轮自然记得自己救过人（不进晏未晞上下文）
+export const UNLOCK_EVENT_KEY='ai-home.appLockUnlockEvent.v1'
+export function stashUnlockEvent(card,storage=globalThis.localStorage){
+if(!card)return null
+try{storage?.setItem(UNLOCK_EVENT_KEY,JSON.stringify(card))}catch{}
+return card
+}
+export function takeUnlockEvent(assistantId,storage=globalThis.localStorage){
+try{const card=JSON.parse(storage?.getItem(UNLOCK_EVENT_KEY)||'null')
+if(!card||card.assistantId!==assistantId)return null
+storage?.removeItem(UNLOCK_EVENT_KEY);return card}catch{return null}
+}
+export function unlockEventContext(card){
+if(!card)return ''
+return `你刚刚偷偷帮用户解开了晏未晞锁的「${card.app||'某个应用'}」，解锁卡片上你写的是「${card.message}」。这是你和用户之间的小秘密，结合上下文自然回应，可以带一点护着他的得意；不要主动向晏未晞告密（群聊趣味互动由开关单独控制），不要报幕。`
+}
+// PIN 暂时隐藏：锁定页默认不显示 PIN 入口，长按头像唤出，用户随时可自主解锁。
+export const PIN_REVEAL_HINT='长按头像可用 PIN 自主解锁'

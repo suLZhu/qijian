@@ -2980,3 +2980,15 @@ body.has-pack .settings-screen{
 .resource-library .mcp-card-row,.worldbook-panel .world-entry{border-bottom:var(--border-width) var(--border-style) var(--divider-color)!important}
 .vendor-url-hint,.vendor-url-hint b,.usage-model-head,.account-quota{font-variant-numeric:tabular-nums;letter-spacing:normal;overflow-wrap:anywhere;line-height:1.45}
 .vendor-url-hint{padding-bottom:8px!important;flex-shrink:0}
+.unlock-card{position:fixed;z-index:1200;top:50%;left:50%;transform:translate(-50%,-50%);width:min(88vw,360px);background:var(--qj-panel-bg,var(--bg-surface));color:var(--text-primary);border:var(--border-width) var(--border-style) var(--border-color);border-radius:20px;box-shadow:var(--shadow-lift,var(--shadow-md));padding:22px;text-align:center}
+.unlock-card-head{display:flex;align-items:center;justify-content:center;gap:8px}
+.unlock-card-head img{width:44px;height:44px;border-radius:50%;object-fit:cover}
+.unlock-card-initial{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--accent,#5a6e8c);color:#fff}
+.unlock-card-face{font-size:26px}
+.unlock-card-title{font-size:20px;font-weight:700;margin-top:10px}
+.unlock-card p{font-size:15px;line-height:1.6}
+.unlock-card small{color:var(--text-secondary)}
+.unlock-card button{width:100%;height:46px;margin-top:14px;border-radius:14px;border:1px solid var(--border-color);background:transparent;color:inherit;cursor:pointer}
+
+.unlock-card-face{display:inline-block;animation:unlock-eye-roll 1.6s ease-in-out infinite;transform-origin:50% 60%}
+@keyframes unlock-eye-roll{0%,100%{transform:translateY(0) rotate(0deg)}25%{transform:translateY(-6px) rotate(-14deg) scale(1.15)}50%{transform:translateY(0) rotate(10deg)}75%{transform:translateY(-4px) rotate(-8deg) scale(1.08)}}

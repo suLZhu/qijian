@@ -16,7 +16,9 @@ export function applyAutonomousAppLock(args:{assistantId:string;pkg:string;sessi
 export function cleanLockText(value:unknown,max?:number):string
 export function syncLockPlayProfile(profile:any):Promise<boolean>
 export function consumeLockEvent():Promise<any>
-export function releaseAutonomousAppLock(assistantId:string,expectedPackage:string):Promise<boolean>
+export function normalizeChatUnlockArgs(args:unknown):{message:string;emotion:string}|null
+export function releaseAutonomousAppLockWithCard(assistantId:string,expectedPackage:string,args?:{message?:string;emotion?:string}):Promise<{ok:boolean;card:any}>
+export function releaseAutonomousAppLock(assistantId:string,expectedPackage:string,args?:{message?:string;emotion?:string}):Promise<boolean>
 export function canMountChatAppLock(state:AutonomousLockStatus|null,assistantId:string):boolean
 export function normalizeChatAppLockArgs(args:unknown):{app:string;minutes:AutonomousLockMinutes;message:string;emotion:string;reason:string}|null
 export function applyChatAppLock(assistantId:string,request:{app:string;minutes:AutonomousLockMinutes;message?:string;emotion?:string;reason?:string}):Promise<boolean>

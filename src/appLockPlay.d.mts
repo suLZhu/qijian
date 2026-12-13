@@ -12,3 +12,11 @@ export function recordLockAudit(entry:{action:string;assistantId?:string;app?:st
 export function readLockAudit(storage?:Storage):any[]
 export function lockEventContext(event:any):string
 export function crossUnlockGroupLine(input:{locker:string;unlocker:string;playEnabled:boolean;alreadySent?:boolean},rand?:()=>number):string|null
+export const UNLOCK_CARD_LINES:readonly string[]
+export const UNLOCK_CARD_FACES:readonly string[]
+export function unlockCard(input?:{unlocker?:string;message?:string;emotion?:string;app?:string;locker?:string},rand?:()=>number):any
+export const UNLOCK_EVENT_KEY:string
+export function stashUnlockEvent(card:any,storage?:Storage):any
+export function takeUnlockEvent(assistantId:string,storage?:Storage):any
+export function unlockEventContext(card:any):string
+export const PIN_REVEAL_HINT:string

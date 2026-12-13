@@ -1,5 +1,5 @@
 import {Capacitor,registerPlugin} from '@capacitor/core'
-import {lockPermissions,recordLockAudit} from './appLockPlay.mjs'
+import {lockPermissions,recordLockAudit,unlockCard,stashUnlockEvent} from './appLockPlay.mjs'
 
 const name='QijianAutonomousLock'
 let native
@@ -41,10 +41,22 @@ export async function consumeLockEvent(){
   if(!autonomousAppLockAvailable())return null
   try{return (await plugin().consumeLockEvent())?.event||null}catch{return null}
 }
-export async function releaseAutonomousAppLock(assistantId,expectedPackage){
+export function normalizeChatUnlockArgs(args){
+  if(!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).some(key=>!['message','emotion'].includes(key)))return null
+  return {message:cleanLockText(args.message),emotion:cleanLockText(args.emotion,16)}
+}
+// 解锁并生成卡片：言朔解锁弹「已解锁，别告诉晏未晞」卡，文案优先助手自写；事件存入待注入上下文连通记忆/对话框。
+export async function releaseAutonomousAppLockWithCard(assistantId,expectedPackage,args={}){
   const status=await readAutonomousAppLock(false)
-  if(!status?.enabled||!lockPermissions(assistantId).unlock||!(status.lockedUntil>Date.now())||!status.lockedPkg||status.lockedPkg!==expectedPackage||!status.packages?.includes(status.lockedPkg))return false
-  try{const ok=(await plugin().release({assistantId,pkg:status.lockedPkg})).ok===true;recordLockAudit({action:'unlock',assistantId,app:status.label||status.lockedPkg,ok,by:status.lockOwner&&status.lockOwner!==assistantId?'cross':'self'});return ok}catch{return false}
+  if(!status?.enabled||!lockPermissions(assistantId).unlock||!(status.lockedUntil>Date.now())||!status.lockedPkg||status.lockedPkg!==expectedPackage||!status.packages?.includes(status.lockedPkg))return {ok:false,card:null}
+  try{const ok=(await plugin().release({assistantId,pkg:status.lockedPkg})).ok===true
+    recordLockAudit({action:'unlock',assistantId,app:status.label||status.lockedPkg,ok,by:status.lockOwner&&status.lockOwner!==assistantId?'cross':'self'})
+    const card=ok?unlockCard({unlocker:assistantId,message:args.message,emotion:args.emotion,app:status.label||status.lockedPkg,locker:status.lockOwner||''}):null
+    if(card)stashUnlockEvent(card)
+    return {ok,card}}catch{return {ok:false,card:null}}
+}
+export async function releaseAutonomousAppLock(assistantId,expectedPackage,args={}){
+  return (await releaseAutonomousAppLockWithCard(assistantId,expectedPackage,args)).ok
 }
 
 export function canMountChatAppLock(state,assistantId){

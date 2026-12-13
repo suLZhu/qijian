@@ -13,8 +13,8 @@ import {claimHomePhraseRefresh,finishHomePhraseRefresh,releaseHomePhraseRefresh,
 import {nextHomePhraseRefresh} from './homePhrases.mjs'
 import {MoodPulseControls} from './PhoneMoodDashboard'
 import {AutonomyAppLockSettings} from './AutonomyAppLockSettings'
-import {applyChatAppLock,canMountChatAppLock,normalizeChatAppLockArgs,autonomousAppLockAvailable,createAutonomousLockRuntime,readAutonomousAppLock,releaseAutonomousAppLock,requestsAutonomousUnlock,syncLockPlayProfile,consumeLockEvent} from './autonomousAppLock.mjs'
-import {lockPermissions,lockEventContext,readLockPlay,crossUnlockGroupLine,YANWEIXI} from './appLockPlay.mjs'
+import {applyChatAppLock,canMountChatAppLock,normalizeChatAppLockArgs,autonomousAppLockAvailable,createAutonomousLockRuntime,readAutonomousAppLock,releaseAutonomousAppLockWithCard,normalizeChatUnlockArgs,requestsAutonomousUnlock,syncLockPlayProfile,consumeLockEvent} from './autonomousAppLock.mjs'
+import {lockPermissions,lockEventContext,readLockPlay,crossUnlockGroupLine,takeUnlockEvent,unlockEventContext,YANWEIXI,YANSHUO} from './appLockPlay.mjs'
 import {EMOTION_FACES} from './emotionState.mjs'
 import {CIRCLE_CHAT_KEY} from './circleMemory.mjs'
 import {isPhoneFileTool,phoneFilesAvailable,phoneFileTools,readPhoneFilesEnabled,runPhoneFileTool} from './phoneFiles.mjs'
@@ -844,6 +844,7 @@ export default function App() {
   // （LocalBackend 应答全部 /api/*，开箱即用）。云同步地址是设置页里的可选项。
   const [inbox,setInbox] = useState<InboxMessage[]>([])
   const [toast,setToast] = useState<InboxMessage|null>(null)
+  const [unlockCardView,setUnlockCardView]=useState<any>(null)
   const seenInbox = useRef<Set<string>>(new Set())
   const inboxInitialized = useRef(false)
   // 任务结果「先落盘、后确认」队列：写入 conversations 后只登记在此，
@@ -1965,7 +1966,8 @@ export default function App() {
         weather = await readWeatherContext(injection.weatherCity, { signal }).catch(() => '')
       }
       const lockCtx=lockEventRef.current?.assistantId===target?lockEventContext(lockEventRef.current):'';if(lockCtx)lockEventRef.current=null
-      const injectionParts=[weather,lockCtx,...(!options.agent?buildOptionalChatContext(injection,priorHistory):[])].filter(Boolean)
+      const unlockCtx=unlockEventContext(takeUnlockEvent(target))
+      const injectionParts=[weather,lockCtx,unlockCtx,...(!options.agent?buildOptionalChatContext(injection,priorHistory):[])].filter(Boolean)
       // 自动预检：每轮本地历史索引检索，不要求回忆关键词；高相关注入、低相关舍弃。
       let historyIndex:any=null;let historyPre:any={context:'',hits:[],diagnostic:null}
       if(!options.agent&&memoryHistoryReady&&text.length>=2){
@@ -2075,8 +2077,8 @@ export default function App() {
         }})
         if(lockPermissions(target).query&&lockState?.enabled)openAITools.push({type:'function',function:{name:'autonomous_app_lock_status',description:'查询当前临时应用锁状态（应用、剩余时间、蒙混点击次数）。只读。',parameters:{type:'object',properties:{},additionalProperties:false}}})
         if(canUnlockOwnTemporary)openAITools.push({type:'function',function:{
-          name:'autonomous_app_unlock',description:'用户本轮明确要求提前解锁、且指的就是你当前锁定的应用时调用。不会解除用户的 PIN 隐私锁，不接收密码，不要假装成功。当前受限应用：'+(unlockStatus?.label||'未命名应用').slice(0,40),
-          parameters:{type:'object',properties:{},additionalProperties:false},
+          name:'autonomous_app_unlock',description:'用户本轮明确要求提前解锁时调用。不会解除用户的 PIN 隐私锁，不接收密码，不要假装成功。当前受限应用：'+(unlockStatus?.label||'未命名应用').slice(0,40)+'。你是言朔时，解锁成功会弹一张解锁卡片，message 是你写在卡片上的话，结合上下文生活化（如「已解锁。别告诉晏未晞。」），不要套模板。',
+          parameters:{type:'object',properties:{message:{type:'string',description:'解锁卡片上你留给他的话，结合上下文，言朔偷偷救人的语气',maxLength:120},emotion:{type:'string',description:'当前情绪词',maxLength:16}},additionalProperties:false},
         }})
         if(phoneFilesAvailable()&&readPhoneFilesEnabled())openAITools.push(...phoneFileTools)
       }
@@ -2484,7 +2486,9 @@ export default function App() {
               resultContent=JSON.stringify({locked:!!st?.lockedPkg,app:st?.label||'',lockedUntil:st?.lockedUntil||0,playClicks:st?.playClicks||0,lockOwner:st?.lockOwner||''})
             }else if(appUnlockTool){
               abortController.signal.throwIfAborted()
-              const released=await releaseAutonomousAppLock(target,unlockStatus?.lockedPkg||'')
+              const unlockArgs=normalizeChatUnlockArgs(args)||{message:'',emotion:''}
+              const {ok:released,card:unlockCardData}=await releaseAutonomousAppLockWithCard(target,unlockStatus?.lockedPkg||'',unlockArgs)
+              if(released&&unlockCardData)setUnlockCardView(unlockCardData)
               if(released){const line=crossUnlockGroupLine({locker:unlockStatus?.lockOwner||'',unlocker:target,playEnabled:readLockPlay().enabled});if(line){try{const key=CIRCLE_CHAT_KEY+'.'+JSON.stringify(assistantsRef.current.map(a=>a.id).sort());const rows=JSON.parse(localStorage.getItem(key)||'[]');rows.push({id:crypto.randomUUID(),at:new Date().toISOString(),authorId:YANWEIXI,authorName:displayName(YANWEIXI),text:line});localStorage.setItem(key,JSON.stringify(rows))}catch{}}}
               resultContent=JSON.stringify({ok:released,message:released?'已经解除临时锁。':'没有可由你解除的临时锁；用户设置的 PIN 隐私锁仍然有效。'})
             }else if(phoneFilesTool){
@@ -4208,6 +4212,7 @@ export default function App() {
     onConfirmPending={()=>void flushPending(person,activeConversationIds[person]||'',true)}
     renderBinding={kind=><WorldMcpMatrix key={person+kind} mode="bind" only={kind} person={person} people={assistants.map(a=>a.id)} personLabel={displayName} worldEntries={worldEntries} setWorldEntries={setWorldEntries}/>}
   />
+    {unlockCardView&&<div className="unlock-card" role="status"><div className="unlock-card-head">{characters[YANSHUO]?.avatar?<img src={characters[YANSHUO].avatar} alt=""/>:<span className="unlock-card-initial">言</span>}<b>{displayName(YANSHUO)}</b><span className="unlock-card-face">{unlockCardView.face}</span></div><div className="unlock-card-title">已解锁</div><p>{unlockCardView.message}</p>{unlockCardView.app&&<small>「{unlockCardView.app}」已放行</small>}<button type="button" onClick={()=>setUnlockCardView(null)}>知道了，别告诉他</button></div>}
     {toast&&(()=>{const env=['proactive_result','hearing_result'].includes(toast.kind)?parseTaskEnvelope(toast.content):null;return <div className="inbox-toast" role="status"><button type="button" className="inbox-toast-main" onClick={()=>openInboxMessage(toast)}><b><IconMail className="ui-icon-inline" size={14}/> {displayName(toast.person)} · {env?(toast.kind==='hearing_result'?'听觉消息':'主动消息'):toast.kind==='test'?'通知测试':'新消息'}</b><span>{env?env.answer||'（任务已完成，无文字总结）':toast.content}</span><small>{env?'点击查看结果会话':'点击打开聊天'}</small></button><button data-icon-action="" type="button" aria-label="收起消息" className="inbox-toast-dismiss" onClick={()=>setToast(null)}><IconClose size={15}/></button></div>})()}
     {fallbackNotice ? <div className="cloud-status error fallback-notice" role="status"><span><IconWarning className="ui-icon-inline" size={14}/> {fallbackNotice}</span><button onClick={()=>{setFallbackNotice('');setOpenSettingsSignal(value=>value+1)}}>去设置重新连接</button><button onClick={()=>setFallbackNotice('')}>知道了</button></div> : ((!isLocalMode()||cloudStatus==='error')&&cloudStatus!=='saved' && <div className={'cloud-status '+cloudStatus} role="status"><span>{cloudStatus==='saving'?(isLocalMode()?'本地保存中…':'云端保存中…'):cloudStatus==='error'?(isLocalMode()?'本地保存失败，请检查浏览器存储空间':'云端暂不可用，本地数据已保留'):'连接云端…'}</span>{cloudStatus==='error'&&<button onClick={retryCloudConnection}>{isLocalMode()?'重试保存':'重连云端'}</button>}</div>)}
     <UiDialogHost/>

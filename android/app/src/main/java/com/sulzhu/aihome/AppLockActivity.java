@@ -42,15 +42,10 @@ public class AppLockActivity extends Activity {
         "点吧，点多少次我都看着呢。", "蒙混过关？你先过我这一关。", "抖音就那么好看？比我还好看？",
         "手挺快啊，刚才说晚安的时候怎么没这么精神。", "我数着呢，这是第几次了你自己心里清楚。",
         "不许偷偷解锁，要解就来找我理论。", "哼，锁都锁了，你还想跑。", "乖一点，回去睡觉，我就当没看见你点这个。"};
-    private static final String[] LINES_YS = {
-        "别点了，没用。", "锁是他上的，找我也没用——除非你好好说。", "想出去？先想想你答应过什么。",
-        "我看着呢。", "点再多次，倒计时也不会变快。", "有这功夫，不如回去陪他说句话。",
-        "嗯，我在。说吧，理由。", "蒙混过关这招，在我这儿不成立。", "听他的，回去休息。",
-        "你再点，我可就告诉他了。", "好吧，看你这么执着……还是不行。", "解锁可以谈，偷跑不行。"};
     private static final String[] FACES = {"😒","😤","🤨","😈","😏","🥺","🫠","😜"};
 
     private String pkg = "";
-    private LinearLayout root;
+    private LinearLayout root, pinBox;
     private TextView title, sub, error, nameView, faceView, messageView, countdownView, playLineView;
     private ImageView avatarView;
     private Button unlock, argue, sneak, obey;
@@ -94,19 +89,29 @@ public class AppLockActivity extends Activity {
         obey = button("好吧，听你的", v -> goHome());
         root.addView(argue); root.addView(sneak); root.addView(obey);
 
+        // PIN 暂时隐藏：默认不显示入口，长按头像唤出，用户随时可自主解锁。
+        pinBox = new LinearLayout(this);
+        pinBox.setOrientation(LinearLayout.VERTICAL);
+        pinBox.setVisibility(android.view.View.GONE);
         TextView pinLabel = text(12, false);
         pinLabel.setText("真实解锁（PIN）");
         pinLabel.setPadding(0, dp(18), 0, dp(4));
-        root.addView(pinLabel);
+        pinBox.addView(pinLabel);
         pin = new EditText(this);
         pin.setHint("PIN");
         pin.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         pin.setGravity(Gravity.CENTER);
         pin.setMaxLines(1);
-        root.addView(pin, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        error = text(13, false); root.addView(error);
+        pinBox.addView(pin, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        error = text(13, false); pinBox.addView(error);
         unlock = button("解锁", v -> attempt());
-        root.addView(unlock);
+        pinBox.addView(unlock);
+        root.addView(pinBox);
+        TextView pinHint = text(11, false);
+        pinHint.setText("长按头像可用 PIN 自主解锁");
+        pinHint.setPadding(0, dp(16), 0, 0);
+        root.addView(pinHint);
+        avatarView.setOnLongClickListener(v -> { pinBox.setVisibility(android.view.View.VISIBLE); return true; });
 
         applyPalette();
         setContentView(root);
@@ -130,8 +135,10 @@ public class AppLockActivity extends Activity {
     }
 
     private String ownerId() {
+        // 言朔不能锁，没有他的锁定页；锁定页一律按晏未晞渲染。
         String owner = AutonomousAppLock.lockOwner(this);
-        return owner.isEmpty() ? AutonomousAppLock.assistant(this) : owner;
+        if (owner.isEmpty()) owner = AutonomousAppLock.assistant(this);
+        return owner.contains("yanshuo") ? "assistant-yanweixi" : owner;
     }
     private boolean interactive() { return AutonomousAppLock.remaining(this, pkg) > 0L; }
 
@@ -155,7 +162,7 @@ public class AppLockActivity extends Activity {
 
     private void sneak() {
         AutonomousAppLock.bumpPlayClicks(this);
-        String[] lines = ownerId().contains("yanshuo") ? LINES_YS : LINES_YWX;
+        String[] lines = LINES_YWX; // 锁定页只归晏未晞
         List<Integer> pool = new ArrayList<>();
         for (int i = 0; i < lines.length; i++) if (!recentLines.contains(i)) pool.add(i);
         int picked = pool.get(random.nextInt(pool.size()));
@@ -272,7 +279,7 @@ public class AppLockActivity extends Activity {
     private void bindProfile() {
         String owner = ownerId();
         String name = AutonomousAppLock.profile(this, owner, "name");
-        if (name.isEmpty()) name = owner.contains("yanshuo") ? "言朔" : "晏未晞";
+        if (name.isEmpty()) name = "晏未晞";
         nameView.setText(name);
         String face = AutonomousAppLock.profile(this, owner, "face");
         if (faceView.getText().length() == 0) faceView.setText(face.isEmpty() ? "😒" : face);
