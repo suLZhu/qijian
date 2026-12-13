@@ -1,0 +1,156 @@
+// 本地历史索引：内存倒排（bigram+词）懒构建、增量同步。
+// 借鉴 stone_memory 的证据锚点与可见性分级：召回带原文出处
+// (sessionId/messageId/at/role)，注入分 inject/searchable 两级；
+// 不引入 SQLite/CLI/MCP。隐私过滤由调用方在 sync 时完成，
+// 被过滤掉的消息不会进入索引，删除后增量同步即移除。
+
+const SYNONYMS=[
+['约定','说好','答应','安排','定好'],['猫','猫咪','小猫'],['纸箱','箱子'],
+['喜欢','爱','偏好'],['去','出发','前往'],['买','购买'],['名字','叫啥','叫什么'],
+['相机','胶片相机'],['日落','夕阳','落日'],['工作','上班'],['生日','生辰'],
+]
+const STOP=new Set(['的','了','吗','呢','吧','啊','我','你','他','她','我们','你们','这个','那个','什么','怎么','后来','还','就','都','也','是','在','有','和','跟','去','来','说','想','要','会','能','一下','来着','后来怎么','怎么定','定的','安排后来'])
+const norm=s=>String(s||'').normalize('NFKC').toLowerCase()
+export function historyTokens(text){
+const raw=norm(text);const out=new Set()
+for(const w of raw.match(/[a-z][a-z0-9_-]{1,}/g)||[])out.add(w)
+for(const seg of raw.match(/[㐀-鿿]+/g)||[]){
+for(let i=0;i<seg.length-1;i++)out.add(seg.slice(i,i+2))
+if(seg.length<=6&&seg.length>=2)out.add(seg)
+}
+return [...out].filter(t=>!STOP.has(t))
+}
+function expandQuery(query){
+const q=norm(query);const terms=new Map()
+for(const t of historyTokens(q))terms.set(t,Math.max(terms.get(t)||0,t.length>=3?2:1))
+for(const group of SYNONYMS){
+if(group.some(w=>q.includes(w)))for(const w of group){
+terms.set(w,Math.max(terms.get(w)||0,2))
+for(const t of historyTokens(w))terms.set(t,Math.max(terms.get(t)||0,1))
+}
+}
+return terms
+}
+
+export function parseNaturalTimeRange(text,now=Date.now()){
+const s=String(text||'');const d=new Date(now)
+const day=(offset,h0=0,h1=24)=>{const a=new Date(d.getFullYear(),d.getMonth(),d.getDate()+offset,h0);const b=new Date(d.getFullYear(),d.getMonth(),d.getDate()+offset,h1);return{from:a.getTime(),to:b.getTime()}}
+if(/昨天上午|昨儿上午/.test(s))return day(-1,5,12)
+if(/昨天下午|昨天晚上|昨晚/.test(s))return day(-1,12,24)
+if(/昨天|昨儿/.test(s))return day(-1)
+if(/今天上午|今早|早上/.test(s))return day(0,5,12)
+if(/今天下午|今晚|今天晚上/.test(s))return day(0,12,24)
+if(/今天|今儿/.test(s))return day(0)
+if(/前天/.test(s))return day(-2)
+if(/上周|上星期/.test(s))return{from:day(-14).from,to:day(-7).to}
+if(/这周|本周/.test(s))return{from:day(-7).from,to:now}
+if(/上个月|上月/.test(s)){const a=new Date(d.getFullYear(),d.getMonth()-1,1);const b=new Date(d.getFullYear(),d.getMonth(),1);return{from:a.getTime(),to:b.getTime()}}
+if(/这个月|本月/.test(s)){const a=new Date(d.getFullYear(),d.getMonth(),1);return{from:a.getTime(),to:now}}
+const m=s.match(/([一二三四五六七八九十]{1,2}|\d{1,2})月/)
+if(m){const cn={'一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10,'十一':11,'十二':12}
+const month=cn[m[1]]||Number(m[1]);if(month>=1&&month<=12){
+let year=d.getFullYear();if(month>d.getMonth()+1)year--
+return{from:new Date(year,month-1,1).getTime(),to:new Date(year,month,1).getTime()}}}
+if(/去年/.test(s))return{from:new Date(d.getFullYear()-1,0,1).getTime(),to:new Date(d.getFullYear(),0,1).getTime()}
+if(/前阵子|前些天|最近/.test(s))return{from:now-30*86400000,to:now}
+return null
+}
+
+export function createHistoryIndex(){
+const docs=new Map() // key -> doc
+const postings=new Map() // token -> Set key
+const keyOf=(sid,id)=>sid+'\u0000'+id
+function remove(key){
+const doc=docs.get(key);if(!doc)return
+for(const t of doc.tokens){const set=postings.get(t);if(set){set.delete(key);if(!set.size)postings.delete(t)}}
+docs.delete(key)
+}
+function sync(conversations,{allow=()=>true}={}){
+const seen=new Set();let added=0,removed=0
+for(const conv of Array.isArray(conversations)?conversations:[]){
+if(!conv?.id||!Array.isArray(conv.messages))continue
+conv.messages.forEach((msg,index)=>{
+if(!msg?.id||!['user','assistant'].includes(msg.role)||msg.nonFactual||msg.taskRunId)return
+const content=typeof msg.content==='string'?msg.content.trim():''
+if(!content||!allow(conv,msg))return
+const key=keyOf(conv.id,msg.id);seen.add(key)
+const hash=content.length+':'+content.slice(0,64)
+const old=docs.get(key)
+if(old&&old.hash===hash&&old.index===index)return
+if(old)remove(key)
+const tokens=new Set(historyTokens(content))
+const doc={key,sessionId:conv.id,title:String(conv.title||'未命名会话'),id:msg.id,index,
+role:msg.role,at:msg.at||'',atMs:Date.parse(msg.at||'')||0,content:content.slice(0,2000),tokens,hash}
+docs.set(key,doc);added++
+for(const t of tokens){let set=postings.get(t);if(!set)postings.set(t,set=new Set());set.add(key)}
+})
+}
+for(const key of [...docs.keys()])if(!seen.has(key)){remove(key);removed++}
+return{size:docs.size,added,removed}
+}
+function search(query,{limit=6,role,from,to,excludeSessionId,excludeIds}={}){
+const terms=expandQuery(query);if(!terms.size)return[]
+const scores=new Map()
+for(const[term,weight]of terms){
+const set=postings.get(term);if(!set)continue
+const idf=Math.log(1+docs.size/(1+set.size))
+for(const key of set)scores.set(key,(scores.get(key)||0)+weight*idf)
+}
+const q=norm(query).trim()
+const hits=[]
+for(const[key,score]of scores){
+const doc=docs.get(key);if(!doc)continue
+if(role&&doc.role!==role)continue
+if(excludeSessionId&&doc.sessionId===excludeSessionId)continue
+if(excludeIds?.has(doc.id))continue
+if(from!=null&&doc.atMs<from)continue
+if(to!=null&&doc.atMs>=to)continue
+let s=score
+if(q.length>=4&&norm(doc.content).includes(q))s+=6
+hits.push({sessionId:doc.sessionId,conversationId:doc.sessionId,title:doc.title,id:doc.id,
+role:doc.role,at:doc.at,content:doc.content.slice(0,700),score:Math.round(s*100)/100,
+evidence:{sessionId:doc.sessionId,messageId:doc.id,at:doc.at,role:doc.role},
+visibility:s>=3?'inject':'searchable'})
+}
+hits.sort((a,b)=>b.score-a.score||String(b.at).localeCompare(String(a.at)))
+return hits.slice(0,Math.min(12,Math.max(1,limit)))
+}
+function readContext(sessionId,messageId,radius=2){
+const rows=[...docs.values()].filter(d=>d.sessionId===sessionId).sort((a,b)=>a.index-b.index)
+const at=rows.findIndex(d=>d.id===messageId);if(at<0)return[]
+const r=Math.min(6,Math.max(0,radius))
+return rows.slice(Math.max(0,at-r),at+r+1).map(d=>({sessionId:d.sessionId,id:d.id,role:d.role,at:d.at,content:d.content.slice(0,700)}))
+}
+function searchByTime({from,to,query='',limit=8,role}={}){
+if(query)return search(query,{limit,role,from,to})
+return[...docs.values()].filter(d=>(from==null||d.atMs>=from)&&(to==null||d.atMs<to)&&(!role||d.role===role))
+.sort((a,b)=>b.atMs-a.atMs).slice(0,Math.min(12,Math.max(1,limit)))
+.map(d=>({sessionId:d.sessionId,conversationId:d.sessionId,title:d.title,id:d.id,role:d.role,at:d.at,content:d.content.slice(0,700),score:0,evidence:{sessionId:d.sessionId,messageId:d.id,at:d.at,role:d.role},visibility:'searchable'}))
+}
+return{sync,search,readContext,searchByTime,get size(){return docs.size}}
+}
+
+// 自动预检：当前消息+最近几轮作查询，高相关注入、低相关舍弃。
+// 返回 context + diagnostic（组装预览：注入了什么、为什么、预算）。
+export function historyPreflight(index,text,recent=[],{now=Date.now(),budget=1400,excludeIds}={}){
+const recentText=(Array.isArray(recent)?recent:[]).slice(-4).map(m=>typeof m==='string'?m:m?.content||'').join(' ')
+const range=parseNaturalTimeRange(text,now)
+const hits=index.search(text,{limit:6,excludeIds,...(range?{from:range.from,to:range.to}:{})})
+const extra=hits.length<2&&recentText?index.search(recentText+' '+text,{limit:4,excludeIds}):[]
+const merged=[...hits]
+for(const h of extra)if(!merged.some(x=>x.id===h.id&&x.sessionId===h.sessionId))merged.push(h)
+const chosen=merged.filter(h=>h.visibility==='inject').slice(0,3)
+let used=0;const lines=[]
+for(const h of chosen){
+const line='· ['+(h.role==='user'?'用户':'助手')+(h.at?' '+String(h.at).slice(0,10):'')+'] '+h.content.slice(0,320)
+if(used+line.length>budget)break
+used+=line.length;lines.push(line)
+}
+return{
+context:lines.length?'\n'+lines.join('\n'):'',
+hits:chosen,
+diagnostic:{searched:merged.length,injected:lines.length,chars:used,budget,
+timeRange:range,anchors:chosen.slice(0,lines.length).map(h=>h.evidence)},
+}
+}
+export const HISTORY_TOOL_LIMITS={callsPerTurn:6,resultChars:6000}

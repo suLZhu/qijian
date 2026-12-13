@@ -57,3 +57,19 @@ export function takeWithinBudget(items, maxChars = 8000, perItemChars = 2000) {
   }
   return out
 }
+
+// 总预算守卫：请求组装后按字符封顶，优先截断 system 召回块，
+// 不动最近对话与当前用户消息。返回 {messages,total,trimmed} 诊断。
+export function guardRequestBudget(messages,maxChars=90000){
+  const list=(Array.isArray(messages)?messages:[]).map(m=>({...m}))
+  const size=m=>typeof m.content==='string'?m.content.length:JSON.stringify(m.content||'').length
+  let total=list.reduce((n,m)=>n+size(m),0);let trimmed=0
+  for(let i=0;i<list.length&&total>maxChars;i++){
+    const m=list[i]
+    if(m.role!=='system'||typeof m.content!=='string'||m.content.length<200)continue
+    const cut=Math.min(m.content.length-200,total-maxChars)
+    m.content=m.content.slice(0,m.content.length-cut)+'\n…（总预算守卫截断）'
+    total-=cut;trimmed+=cut
+  }
+  return{messages:list,total,trimmed}
+}

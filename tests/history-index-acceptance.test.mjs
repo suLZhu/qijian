@@ -1,0 +1,77 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createHistoryIndex,parseNaturalTimeRange,historyPreflight} from '../src/historyIndex.mjs'
+
+const T=(d,h=10)=>new Date(2026,11,d,h).toISOString()
+function fixture(){
+  const morning=[
+    {id:'m1',role:'user',at:T(12,9),content:'我们说好了，周六去江边看日落，带上那台胶片相机'},
+    {id:'m2',role:'assistant',at:T(12,9),content:'好，我记着带备用胶卷，你负责买热可可'},
+  ]
+  const noise=Array.from({length:100},(_,i)=>({id:'n'+i,role:i%2?'assistant':'user',at:T(12,11),content:'无关闲聊第'+i+'条，今天天气不错聊聊午饭吃什么'}))
+  const other=[{id:'o1',role:'user',at:T(10,20),content:'我家猫咪叫团团，最喜欢躲在纸箱里睡觉'}]
+  return [
+    {id:'win-a',title:'上午',messages:[...morning,...noise]},
+    {id:'win-b',title:'旧窗',messages:other},
+  ]
+}
+
+test('100条无关+隐式续问（无还记得）能召回上午约定',()=>{
+  const idx=createHistoryIndex();idx.sync(fixture())
+  const hits=idx.search('周六江边那个安排后来怎么定的',{limit:3})
+  assert.ok(hits.length&&hits[0].id==='m1',JSON.stringify(hits))
+})
+
+test('同义词/模糊半句跨窗召回',()=>{
+  const idx=createHistoryIndex();idx.sync(fixture())
+  const hits=idx.search('那只爱钻箱子的小猫叫啥来着',{limit:3})
+  assert.ok(hits.some(h=>h.id==='o1'),JSON.stringify(hits))
+})
+
+test('区分用户与助手说过的话',()=>{
+  const idx=createHistoryIndex();idx.sync(fixture())
+  const user=idx.search('胶片相机',{role:'user'})
+  const asst=idx.search('备用胶卷',{role:'assistant'})
+  assert.ok(user.every(h=>h.role==='user')&&user.some(h=>h.id==='m1'))
+  assert.ok(asst.every(h=>h.role==='assistant')&&asst.some(h=>h.id==='m2'))
+})
+
+test('无匹配返回空且预检不注入（不编造）',()=>{
+  const idx=createHistoryIndex();idx.sync(fixture())
+  assert.deepEqual(idx.search('量子纠缠实验数据'),[])
+  const pre=historyPreflight(idx,'量子纠缠实验数据怎么样了',[])
+  assert.equal(pre.context,'')
+})
+
+test('预检高相关注入且进请求快照、低相关舍弃',()=>{
+  const idx=createHistoryIndex();idx.sync(fixture())
+  const pre=historyPreflight(idx,'周六江边看日落还去吗',[{role:'user',content:'相机我充好电了'}])
+  assert.match(pre.context,/胶片相机/)
+  const request=[{role:'system',content:pre.context},{role:'user',content:'周六江边看日落还去吗'}]
+  assert.ok(JSON.stringify(request).includes('胶片相机'))
+  assert.ok(pre.context.length<=1600)
+})
+
+test('自然时间表达作范围过滤',()=>{
+  const now=new Date(2026,11,13,15).getTime()
+  const range=parseNaturalTimeRange('昨天上午说的事',now)
+  assert.ok(range&&range.from<range.to)
+  const idx=createHistoryIndex();idx.sync(fixture())
+  const hits=idx.search('胶片相机',{from:range.from,to:range.to})
+  assert.ok(hits.some(h=>h.id==='m1'))
+  const none=idx.search('胶片相机',{from:range.to,to:range.to+86400000})
+  assert.deepEqual(none,[])
+})
+
+test('read_context 取命中前后轮次',()=>{
+  const idx=createHistoryIndex();idx.sync(fixture())
+  const ctx=idx.readContext('win-a','m1',1)
+  assert.deepEqual(ctx.map(m=>m.id),['m1','m2'])
+})
+
+test('增量同步：删除消息后不再召回',()=>{
+  const idx=createHistoryIndex();const data=fixture();idx.sync(data)
+  data[1].messages=[]
+  idx.sync(data)
+  assert.deepEqual(idx.search('团团纸箱'),[])
+})
