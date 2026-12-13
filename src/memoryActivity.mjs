@@ -1,7 +1,7 @@
 import { reviseMemory } from './memorySchema.mjs'
 import { isFadingMemory, memoryFadeProtected } from './memoryFade.mjs'
 const DAY = 86400000
-const HOT_PERIOD = 30 * DAY
+const HOT_PERIOD = 180 * DAY // 放松：半年无召回才降为归档层（仍可搜）
 const WAKE_COOLDOWN = DAY
 
 export function tierForMemory(record, now = Date.now()) {

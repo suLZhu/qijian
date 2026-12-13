@@ -33,10 +33,10 @@ export const AUTO_RULES_MAX = 500
 
 // 单次整理最多提议几条。候选区是给用户看的，一次倒 20 条只会让人不想看。
 export const AUTO_MAX_PROPOSALS = 5
-const MATERIAL_MAX_MESSAGES = 80
-const MATERIAL_MAX_PER_CONVERSATION = 40
-const MATERIAL_MAX_CHARS = 8000
-const MATERIAL_MAX_CONVERSATIONS = 200
+const MATERIAL_MAX_MESSAGES = 240 // 放松采样
+const MATERIAL_MAX_PER_CONVERSATION = 120
+const MATERIAL_MAX_CHARS = 24000
+const MATERIAL_MAX_CONVERSATIONS = 1000
 const PROMPT_MESSAGE_CHARS = 600
 
 export function initMemoryAutoOrganize(db) {
@@ -143,7 +143,7 @@ export function listAutoPeople(db, state = readSnapshot(db)) {
 }
 
 // 从一份快照里取某人自 since 之后的新消息。
-// 只取每段会话最近 40 条、全局最近 80 条做材料，但 totalMessages/totalChars
+// 只取每段会话最近 120 条、全局最近 240 条做材料（归档窗同样参与），但 totalMessages/totalChars
 // 统计的是全部新消息——阈值判断不该被材料上限影响。
 export function collectNewMaterialFromState(state, person, { since = '' } = {}) {
   const sinceMs = since ? Date.parse(since) || 0 : 0

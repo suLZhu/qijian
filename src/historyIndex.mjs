@@ -80,7 +80,7 @@ if(old&&old.hash===hash&&old.index===index)return
 if(old)remove(key)
 const tokens=new Set(historyTokens(content))
 const doc={key,sessionId:conv.id,title:String(conv.title||'未命名会话'),id:msg.id,index,
-role:msg.role,at:msg.at||'',atMs:Date.parse(msg.at||'')||0,content:content.slice(0,2000),tokens,hash}
+role:msg.role,at:msg.at||'',atMs:Date.parse(msg.at||'')||0,content:content.slice(0,8000),tokens,hash}
 docs.set(key,doc);added++
 for(const t of tokens){let set=postings.get(t);if(!set)postings.set(t,set=new Set());set.add(key)}
 })
@@ -108,41 +108,41 @@ if(to!=null&&doc.atMs>=to)continue
 let s=score
 if(q.length>=4&&norm(doc.content).includes(q))s+=6
 hits.push({sessionId:doc.sessionId,conversationId:doc.sessionId,title:doc.title,id:doc.id,
-role:doc.role,at:doc.at,content:doc.content.slice(0,700),score:Math.round(s*100)/100,
+role:doc.role,at:doc.at,content:doc.content.slice(0,1200),score:Math.round(s*100)/100,
 evidence:{sessionId:doc.sessionId,messageId:doc.id,at:doc.at,role:doc.role},
-visibility:s>=3?'inject':'searchable'})
+visibility:s>=2?'inject':'searchable'})
 }
 hits.sort((a,b)=>b.score-a.score||String(b.at).localeCompare(String(a.at)))
-return hits.slice(0,Math.min(12,Math.max(1,limit)))
+return hits.slice(0,Math.min(20,Math.max(1,limit)))
 }
 function readContext(sessionId,messageId,radius=2){
 const rows=[...docs.values()].filter(d=>d.sessionId===sessionId).sort((a,b)=>a.index-b.index)
 const at=rows.findIndex(d=>d.id===messageId);if(at<0)return[]
-const r=Math.min(6,Math.max(0,radius))
-return rows.slice(Math.max(0,at-r),at+r+1).map(d=>({sessionId:d.sessionId,id:d.id,role:d.role,at:d.at,content:d.content.slice(0,700)}))
+const r=Math.min(10,Math.max(0,radius))
+return rows.slice(Math.max(0,at-r),at+r+1).map(d=>({sessionId:d.sessionId,id:d.id,role:d.role,at:d.at,content:d.content.slice(0,1200)}))
 }
 function searchByTime({from,to,query='',limit=8,role}={}){
 if(query)return search(query,{limit,role,from,to})
 return[...docs.values()].filter(d=>(from==null||d.atMs>=from)&&(to==null||d.atMs<to)&&(!role||d.role===role))
-.sort((a,b)=>b.atMs-a.atMs).slice(0,Math.min(12,Math.max(1,limit)))
-.map(d=>({sessionId:d.sessionId,conversationId:d.sessionId,title:d.title,id:d.id,role:d.role,at:d.at,content:d.content.slice(0,700),score:0,evidence:{sessionId:d.sessionId,messageId:d.id,at:d.at,role:d.role},visibility:'searchable'}))
+.sort((a,b)=>b.atMs-a.atMs).slice(0,Math.min(20,Math.max(1,limit)))
+.map(d=>({sessionId:d.sessionId,conversationId:d.sessionId,title:d.title,id:d.id,role:d.role,at:d.at,content:d.content.slice(0,1200),score:0,evidence:{sessionId:d.sessionId,messageId:d.id,at:d.at,role:d.role},visibility:'searchable'}))
 }
 return{sync,search,readContext,searchByTime,get size(){return docs.size}}
 }
 
 // 自动预检：当前消息+最近几轮作查询，高相关注入、低相关舍弃。
 // 返回 context + diagnostic（组装预览：注入了什么、为什么、预算）。
-export function historyPreflight(index,text,recent=[],{now=Date.now(),budget=1400,excludeIds}={}){
-const recentText=(Array.isArray(recent)?recent:[]).slice(-4).map(m=>typeof m==='string'?m:m?.content||'').join(' ')
+export function historyPreflight(index,text,recent=[],{now=Date.now(),budget=2400,excludeIds}={}){
+const recentText=(Array.isArray(recent)?recent:[]).slice(-6).map(m=>typeof m==='string'?m:m?.content||'').join(' ')
 const range=parseNaturalTimeRange(text,now)
-const hits=index.search(text,{limit:6,excludeIds,...(range?{from:range.from,to:range.to}:{})})
-const extra=hits.length<2&&recentText?index.search(recentText+' '+text,{limit:4,excludeIds}):[]
+const hits=index.search(text,{limit:10,excludeIds,...(range?{from:range.from,to:range.to}:{})})
+const extra=hits.length<2&&recentText?index.search(recentText+' '+text,{limit:6,excludeIds}):[]
 const merged=[...hits]
 for(const h of extra)if(!merged.some(x=>x.id===h.id&&x.sessionId===h.sessionId))merged.push(h)
-const chosen=merged.filter(h=>h.visibility==='inject').slice(0,3)
+const chosen=merged.filter(h=>h.visibility==='inject').slice(0,5)
 let used=0;const lines=[]
 for(const h of chosen){
-const line='· ['+(h.role==='user'?'用户':'助手')+(h.at?' '+String(h.at).slice(0,10):'')+'] '+h.content.slice(0,320)
+const line='· ['+(h.role==='user'?'用户':'助手')+(h.at?' '+String(h.at).slice(0,10):'')+'] '+h.content.slice(0,500)
 if(used+line.length>budget)break
 used+=line.length;lines.push(line)
 }
@@ -153,4 +153,4 @@ diagnostic:{searched:merged.length,injected:lines.length,chars:used,budget,
 timeRange:range,anchors:chosen.slice(0,lines.length).map(h=>h.evidence)},
 }
 }
-export const HISTORY_TOOL_LIMITS={callsPerTurn:6,resultChars:6000}
+export const HISTORY_TOOL_LIMITS={callsPerTurn:12,resultChars:12000}

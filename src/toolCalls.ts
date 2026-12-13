@@ -55,6 +55,7 @@ const LOCAL_TOOL_NAMES: Record<string, string> = {
   search_history: '记忆 · 搜索历史',
   read_context: '记忆 · 查看上下文',
   search_by_time: '记忆 · 按时间查询',
+  memory_store_candidate: '记忆 · 判断候选',
   autonomous_app_lock:'自主生活 · 试锁已选应用',
   autonomous_app_unlock:'自主生活 · 解除临时应用锁',
   phone_files_list:'手机文件 · 列出文件',

@@ -173,7 +173,7 @@ export function searchMessageList(messages, query, limit = 4) {
   if (!terms.length) return []
   const list = Array.isArray(messages) ? messages : []
   const hits = []
-  const cap=Math.min(8,Math.max(1,Math.floor(Number(limit)||4)))
+  const cap=Math.min(12,Math.max(1,Math.floor(Number(limit)||4)))
   // Walk newest first and keep only the best few snippets in memory.
   for (let index = list.length-1; index >= 0; index--) {
     const message = list[index]
@@ -188,7 +188,7 @@ export function searchMessageList(messages, query, limit = 4) {
       index,
       role: message.role,
       at: message.at || '',
-      content: content.slice(0, 900),
+      content: content.slice(0, 1200),
       score,
     })
     hits.sort((a,b)=>b.score-a.score||b.index-a.index)
@@ -208,7 +208,7 @@ export function searchHistory(conversations, person, query, limit = 6) {
   if (!terms.length) return []
   const list = Array.isArray(conversations?.[person]) ? conversations[person] : []
   const hits = []
-  for (const conversation of list.slice(0, 300)) {
+  for (const conversation of list) { // 全部窗口含归档，不设上限
     const title = String(conversation?.title || '未命名会话')
     for (const message of conversation?.messages || []) {
       const content = String(message?.content || '')
@@ -220,13 +220,13 @@ export function searchHistory(conversations, person, query, limit = 6) {
         title,
         role: message.role,
         at: message.taskRunId || message.nonFactual ? '' : message.at || '',
-        content: content.slice(0, 700),
+        content: content.slice(0, 1200),
         score,
       })
     }
   }
   hits.sort((a, b) => b.score - a.score || String(b.at).localeCompare(String(a.at)))
-  return hits.slice(0, Math.min(12, Math.max(1, Number(limit) || 6)))
+  return hits.slice(0, Math.min(20, Math.max(1, Number(limit) || 6)))
 }
 
 // The model tool cannot choose another window, even if given its ID in a query.

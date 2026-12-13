@@ -11,20 +11,20 @@ const ago=n=>new Date(now-n*day).toISOString()
 const p='assistant-yanweixi'
 const small={id:'tiny',person:p,lifecycle:'active',tier:'hot',category:'日常琐事',scope:'private',
   title:'蓝猫便利店',content:'在蓝猫便利店买不到芋泥面包，我今天真的好委屈。',keywords:'蓝猫便利店,委屈',
-  createdAt:ago(8),updatedAt:ago(8),occurredAt:ago(8),emotion:{primaryEmotion:'委屈',emotionIntensity:2},embedding:[1]}
+  createdAt:ago(40),updatedAt:ago(40),occurredAt:ago(40),emotion:{primaryEmotion:'委屈',emotionIntensity:2},embedding:[1]}
 const mild={...small,category:'情绪记录'}
 
-test('temporary mild affect and explicitly low-priority memories fade after 7 days without rewriting lifecycle',()=>{
-  assert.equal(memoryRecallTier(small,now-day-1),'hot')
-  assert.equal(memoryRecallTier(small,now-day),'fading')
-  assert.equal(memoryRecallTier(mild,now),'fading')
+test('temporary mild affect and explicitly low-priority memories fade after 30 days without rewriting lifecycle',()=>{
+  assert.equal(memoryRecallTier({...small,createdAt:ago(30),updatedAt:ago(30),occurredAt:ago(30)},now-day-1),'hot')
+  assert.equal(memoryRecallTier({...small,createdAt:ago(31),updatedAt:ago(31),occurredAt:ago(31)},now),'fading')
+  assert.equal(memoryRecallTier({...mild,createdAt:ago(31),updatedAt:ago(31),occurredAt:ago(31)},now),'fading')
   assert.equal(memoryRecallTier({...mild,emotion:{primaryEmotion:'委屈',emotionIntensity:4}},now),'hot')
   assert.equal(memoryRecallTier({...small,source:{occurredAt:ago(2)}},now),'hot')
   assert.equal(memoryRecallTier({...small,lifecycle:'candidate'},now),'hot')
   const recalled=recordMemoryRecall(small,now)
   assert.equal(recalled.lifecycle,'active')
   assert.equal(recalled.lastRecalledAt,ago(0))
-  assert.equal(memoryRecallTier(recalled,now),'fading','a model lookup is not a fresh occurrence')
+  assert.equal(memoryRecallTier({...recalled,createdAt:ago(31),occurredAt:ago(31)},now),'fading','a model lookup is not a fresh occurrence')
   assert.equal(small.tier,'hot')
 })
 

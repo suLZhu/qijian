@@ -5,8 +5,8 @@ import {isPrivateMemory} from './memoryPrivacy.mjs'
 import {asksForOlderChat} from './contextCompression.mjs'
 import {memoryHistoryAllowed} from './memoryContinuity.mjs'
 
-const MIN_AGE=7*86400000
-const MAX_SCAN=8000
+const MIN_AGE=86400000 // 放松：一天前的跨窗原话即可钩回
+const MAX_SCAN=30000
 const contextCue=/(?:又.{0,12}(?:看到|看见|刷到|听说|想起|提到|吃|买|去)|(?:看|看到|刷到|看见|听说|发现).{0,6}(?:有人|别人|人家)|(?:又是|又说到|说起|聊到|提到))/u
 const sensitive=/(?:密码|验证码|密钥|银行卡|身份证|住址|年收入|病情|生理期|私密|露骨|手机号|https?:\/\/|\bBearer\s|\b(?:api[_ -]?key|password)\b|1\d{10}|\p{N}{12,})/iu
 const followUp=/^(?:(?:那|你|再|帮我|可以|请|先)\s*){0,5}(?:搜(?:一搜|一下|搜)?|查(?:一查|一下|查)?|找(?:一找|一下|找)?|想(?:一想|一下|想)?|知道了)(?:吧|呢|嘛|吗)?[！!？?。\s]*$/u
@@ -53,7 +53,7 @@ export function recurringTopicHooks(query){
   return [...result]
 }
 
-export async function findOldChatHook(conversations,query,ledger,{sessionId='',now=Date.now(),timeZone,signal,deadlineMs=420}={}){
+export async function findOldChatHook(conversations,query,ledger,{sessionId='',now=Date.now(),timeZone,signal,deadlineMs=800}={}){
   const hooks=recurringTopicHooks(query)
   if(!hooks.length||!Array.isArray(ledger)||signal?.aborted)return ''
   const requireOld=!asksForOlderChat(query)&&!retrospective.test(query)
@@ -62,7 +62,7 @@ export async function findOldChatHook(conversations,query,ledger,{sessionId='',n
   const sourceIds=new Set(known.flatMap(row=>(row.life?.points||[]).map(p=>JSON.stringify([p.sessionId,p.messageId]))))
   // Use the same scoped history protection as private chat; check only scored
   // candidates against the ledger, not every message in the conversation.
-  const filtered=conversations.filter(c=>c?.id&&c.id!==sessionId&&!isPrivateMemory(c)&&Array.isArray(c.messages)).slice(0,300)
+  const filtered=conversations.filter(c=>c?.id&&c.id!==sessionId&&!isPrivateMemory(c)&&Array.isArray(c.messages)) // 含归档窗、不设窗数上限
   let best,scanned=0
   scan:for(const window of filtered){
     for(let i=window.messages.length-1;i>=0;i--){

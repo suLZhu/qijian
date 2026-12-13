@@ -2,7 +2,7 @@
 import {hasUnresolvedMemoryWork} from './memoryWorkState.mjs'
 
 const DAY=86_400_000
-const FADING_DAYS=7
+const FADING_DAYS=30 // 放松：轻微情绪记忆一个月后才淡忘
 const fold=value=>String(value??'').normalize('NFKC').trim().toLowerCase()
 const tags=record=>[...String(record.keywords??'').split(/[,，、;；|｜\n]+/u),...(Array.isArray(record.tags)?record.tags:[])]
   .map(value=>fold(value).replace(/^#+/u,''))

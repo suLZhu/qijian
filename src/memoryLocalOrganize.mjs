@@ -80,7 +80,8 @@ export function collectLocalMemoryMaterial(conversations, since=null) {
   // 历史逐条复制一遍再过滤，历史越大启动越重；现在先按时间过滤再复制。
   const sinceAt = since ? Date.parse(since) || 0 : 0
   const result=[]
-  for(const conversation of (conversations||[]).filter(row=>row?.id&&!row.archived&&!isPrivateMemory(row)).slice(0,40)){
+  // 放松：归档窗也是全部聊天记录的一部分，整理素材包含归档窗且不设会话数上限（私密仍排除）。
+  for(const conversation of (conversations||[]).filter(row=>row?.id&&!isPrivateMemory(row))){
     for(const message of (conversation.messages||[])){
       if(sinceAt){
         const at=Date.parse(message.at||message.createdAt)||0
@@ -189,15 +190,14 @@ export function runRuleOrganize({person,messages,cfg,stillCurrent,stillEvidence,
       return at>since&&at<=now&&isOrganizeMessage(message)
     })
     const time = message=>Date.parse(message.at || message.createdAt)
-    const boundary = since&&pending.length>240 ? time(pending[239]) : now
-    // Collectors supply chronological material. First launch samples the newest
-    // messages; later batches never jump a pending cursor when still draining.
-    const eligible = since ? pending.filter(message=>time(message)<=boundary) : pending.slice(-240)
+    const boundary = pending.length>600 ? time(pending[599]) : now
+    // 放松：首次整理也从最旧一批开始排空积压，不再只采样最新消息让旧记录被水位跳过。
+    const eligible = pending.filter(message=>time(message)<=boundary)
     const parsed = eligible.map(message=>draftLocalRuleMemory(message,now)).filter(Boolean)
     // Bounded writes; advance only through the batch we actually handled.
     parsed.sort((a,b)=>a.occurredAt.localeCompare(b.occurredAt))
-    const cutoff = parsed.length > 24 && since ? Date.parse(parsed[23].occurredAt) : boundary
-    const candidates = since ? parsed.filter(item=>Date.parse(item.occurredAt)<=cutoff) : parsed.slice(-24)
+    const cutoff = parsed.length > 60 ? Date.parse(parsed[59].occurredAt) : boundary
+    const candidates = parsed.filter(item=>Date.parse(item.occurredAt)<=cutoff)
     let created=0, duplicate=0
     if(stillCurrent&&!stillCurrent()) return {created,duplicate,scanned:0,merged:0,archived:0}
     const set = !candidates.length ? {created:0,duplicate:0} : await memoryTransaction(person,(rows,store)=>{

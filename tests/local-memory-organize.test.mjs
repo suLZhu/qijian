@@ -71,7 +71,7 @@ test('本机静默维护保留来源和历史，不合并冲突事实，不归�
 })
 
 
-test('素材收集排除归档会话，新会话不因时间默认值立刻触发',()=>{
+test('素材收集包含归档会话，新会话不因时间默认值立刻触发',()=>{
   const person='default-evidence',stamp=new Date(Date.now()-1000).toISOString()
   const cfg=readLocalAuto(person)
   const material=collectLocalMemoryMaterial([
@@ -80,7 +80,7 @@ test('素材收集排除归档会话，新会话不因时间默认值立刻触�
     {id:'archived',archived:true,messages:[{id:'x',role:'user',content:'此会话已归档。',at:stamp}]},
   ])
   assert.equal(localTrigger(cfg,pendingStats(material,null)),'below_threshold','新会话不应因时间默认值而立刻整理')
-  assert.equal(material.length,3)
+  assert.equal(material.length,4)
 })
 
 test('本机整理离线保存可核对记忆，不写云进度，不跨助手，不复活旧候选', async () => {

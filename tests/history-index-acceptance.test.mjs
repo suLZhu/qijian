@@ -75,3 +75,23 @@ test('增量同步：删除消息后不再召回',()=>{
   idx.sync(data)
   assert.deepEqual(idx.search('团团纸箱'),[])
 })
+
+test('放松：很久以前归档窗跨窗可搜、条数与上下文半径放宽',()=>{
+  const old={id:'ancient',title:'去年归档窗',archived:true,messages:[
+    {id:'a0',role:'user',at:'2025-01-05T10:00:00Z',content:'去年冬天我们约好去哈尔滨看冰灯，住中央大街附近'},
+    ...Array.from({length:14},(_,i)=>({id:'a'+(i+1),role:i%2?'assistant':'user',at:'2025-01-05T11:00:00Z',content:'冰灯话题后续第'+i+'条'})),
+  ]}
+  const many=Array.from({length:30},(_,i)=>({id:'w'+i,title:'窗'+i,messages:[{id:'x'+i,role:'user',at:T(1),content:'哈尔滨冰灯计划第'+i+'版'}]}))
+  const idx=createHistoryIndex();idx.sync([old,...many])
+  const hits=idx.search('哈尔滨冰灯中央大街',{limit:20})
+  assert.ok(hits.length>12&&hits.some(h=>h.id==='a0'),JSON.stringify(hits.map(h=>h.id)))
+  assert.equal(idx.readContext('ancient','a7',10).length,15)
+  assert.ok(idx.searchByTime({from:Date.parse('2025-01-01'),to:Date.parse('2025-02-01'),limit:20}).length>=15)
+})
+
+test('放松：私密仍不入索引（allow 过滤保留）',()=>{
+  const idx=createHistoryIndex()
+  idx.sync([{id:'p',title:'私密',messages:[{id:'s1',role:'user',at:T(1),content:'私密的哈尔滨冰灯秘密'}]}],
+    {allow:()=>false})
+  assert.deepEqual(idx.search('哈尔滨冰灯秘密'),[])
+})
