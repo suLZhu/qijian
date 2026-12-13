@@ -28,7 +28,7 @@ const fallbackStorage = () => { try { return globalThis.localStorage } catch { r
 function initial(){
   return {enabled:false,allowMessages:false,allowCalls:false,callCooldownUntil:0,quietStart:'00:00',quietEnd:'00:00',quietConfigured:false,
     drives:zeroDrives(),nextAt:0,windowStart:0,windowEnd:0,cooldownUntil:0,lastInteractionAt:0,
-    day:'',counts:zeroCounts(),trace:[],scoredAt:0,emotionAt:0,dreamAt:0,lockAt:0,hourBand:'',unresolvedCount:0,
+    day:'',counts:zeroCounts(),dailyMessageCap:30,trace:[],scoredAt:0,emotionAt:0,dreamAt:0,lockAt:0,hourBand:'',unresolvedCount:0,
     relievedIds:[],sequence:0,runId:'',leaseUntil:0}
 }
 
@@ -48,6 +48,7 @@ function normalized(raw){
   for(const t of ACTION_TYPES) p.counts[t]=Math.floor(clamp(a.counts?.[t],Number.MAX_SAFE_INTEGER))
   for(const field of ['nextAt','windowStart','windowEnd','cooldownUntil','callCooldownUntil','lastInteractionAt','scoredAt','emotionAt','dreamAt','lockAt','leaseUntil','sequence'])p[field]=stamp(a[field])
   p.unresolvedCount=Math.floor(clamp(a.unresolvedCount,3))
+  p.dailyMessageCap=Number.isFinite(a.dailyMessageCap)?Math.floor(clamp(a.dailyMessageCap,200)):30
   p.hourBand=['dawn','day','dusk','night'].includes(a.hourBand)?a.hourBand:''
   p.runId=typeof a.runId==='string'?a.runId.slice(0,80):''
   p.day=typeof a.day==='string'&&/^\d{4}-\d\d-\d\d$/.test(a.day)?a.day:''
@@ -87,8 +88,9 @@ export function configurePulse(assistantId,patch={},storage=fallbackStorage()){
   const old=readPulse(assistantId,storage)
   const next={...old}
   for(const key of ['enabled','allowMessages','allowCalls'])if(typeof patch[key]==='boolean')next[key]=patch[key]
+  if(Number.isFinite(patch.dailyMessageCap))next.dailyMessageCap=Math.floor(clamp(patch.dailyMessageCap,200))
   for(const key of ['quietStart','quietEnd'])if(hhmm(patch[key])){next[key]=patch[key];next.quietConfigured=true}
-  if(['enabled','allowMessages','allowCalls','quietStart','quietEnd','quietConfigured'].every(k=>old[k]===next[k]))return old
+  if(['enabled','allowMessages','allowCalls','quietStart','quietEnd','quietConfigured','dailyMessageCap'].every(k=>old[k]===next[k]))return old
   // Invalidation is durable even when toggles are changed from another page.
   next.runId='';next.leaseUntil=0
   if(old.enabled!==next.enabled||old.quietStart!==next.quietStart||old.quietEnd!==next.quietEnd){
@@ -214,7 +216,7 @@ export function parsePulseDecision(raw,eligible=ACTION_TYPES){
 function eligibleActions(p,dominant,now,freshCall=true){
   // Numbers are descriptive, not requirements for ordinary life/chat.
   const types=['status','moment','game']
-  if(p.allowMessages)types.push('message')
+  if(p.allowMessages&&p.counts.message<(p.dailyMessageCap||30))types.push('message')
   // Ringing remains separately authorized and interruptive; do not broaden it
   // as a side effect of making ordinary messages easier to send.
   if(freshCall&&p.allowCalls&&dominant==='missing'&&p.drives.missing>=95&&

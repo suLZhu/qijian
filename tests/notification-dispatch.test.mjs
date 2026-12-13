@@ -140,7 +140,7 @@ test('本机去重集合：TTL、上限、损坏数据容错、重复标记返�
 
 test('用户正在该助手的对应会话里时不弹；其它会话 / 别的助手 / 后台都要弹', () => {
   const payload = notificationPayload({ kind: 'message', person: YWX, text: '记得去洗衣服哦', conversationId: 'conv-1', messageId: 'm1' })
-  const currentChat = { activePerson: YWX, activeConversationId: 'conv-1', page: 'room', chatOpen: true, visible: true }
+  const currentChat = { activePerson: YWX, activeConversationId: 'conv-1', page: 'phone', chatOpen: true, visible: true }
   assert.deepEqual(shouldNotify({ payload, ...currentChat, notified: new Set() }), { notify: false, reason: 'current_chat' })
   assert.equal(shouldNotify({ payload, ...currentChat, visible: false, notified: new Set() }).notify, true, '锁屏/后台必须弹')
   assert.equal(shouldNotify({ payload, ...currentChat, page: 'settings', notified: new Set() }).notify, true)
@@ -199,7 +199,7 @@ test('链路 2：锁屏期间原生闹钟已投递 → App 回前台补写聊天
 test('链路 3：当前会话前台不弹、退到后台同一条消息仍不重复', () => {
   const chain = makeChain()
   const input = { kind: 'message', person: YWX, text: '想你了', conversationId: 'conv-1', messageId: 'inbox-7' }
-  const current = { activePerson: YWX, activeConversationId: 'conv-1', page: 'room', chatOpen: true, visible: true }
+  const current = { activePerson: YWX, activeConversationId: 'conv-1', page: 'phone', chatOpen: true, visible: true }
   const skipped = chain.afterWrite(input, current)
   assert.equal(skipped.decision.reason, 'current_chat')
   assert.equal(chain.sent.length, 0)

@@ -133,6 +133,7 @@ public class AutonomousLockPlugin extends Plugin {
             }
             boolean ok = AppLockService.applyTemporary(getContext(), call.getString("assistantId", ""), pkg,
                 call.getString("session", ""), minutes);
+            if (ok) AutonomousAppLock.storeLockMessage(getContext(), call.getString("message", ""));
             finish(call, ok, ok ? AutonomousAppLock.lockedUntil(getContext(), pkg) : 0L);
         });
     }

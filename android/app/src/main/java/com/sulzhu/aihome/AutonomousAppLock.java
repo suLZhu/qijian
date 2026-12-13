@@ -37,6 +37,9 @@ final class AutonomousAppLock {
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences(KEYS, Context.MODE_PRIVATE); }
     static boolean enabled(Context c) { return prefs(c).getBoolean("enabled", false); }
     static String assistant(Context c) { return prefs(c).getString("assistant", ""); }
+    static java.util.Set<String> owners(Context c) { java.util.Set<String> s=new HashSet<>(prefs(c).getStringSet("owners", Collections.emptySet())); String a=assistant(c); if(!a.isEmpty())s.add(a); return s; }
+    static boolean isOwner(Context c,String owner){ return owner!=null && owners(c).contains(owner); }
+    static String lockMessage(Context c){ return prefs(c).getString("lockMessage",""); }
     static Set<String> packages(Context c) { return new HashSet<>(prefs(c).getStringSet("packages", Collections.emptySet())); }
 
     private static int boot(Context c) {
@@ -86,21 +89,23 @@ final class AutonomousAppLock {
     }
 
     static synchronized boolean configure(Context c, String owner, Set<String> selected, boolean on) {
-        if (enabled(c) && !assistant(c).equals(owner)) return false;
+        // 双助手可共同授权，共享名单，JS 层协调防双锁
         if (on) {
             if (owner == null || owner.trim().isEmpty() || owner.length() > 128 || selected.isEmpty() || selected.size() > 64
                 || !AppLockStore.hasPin(c) || !AppLockStore.accessibilityEnabled(c) || !usageAccess(c) || boot(c) < 0) return false;
             for (String pkg : selected) if (!allowed(c, pkg)) return false;
         }
-        boolean same = on == enabled(c) && (!on || (assistant(c).equals(owner) && packages(c).equals(selected)));
+        boolean same = on ? (isOwner(c,owner) && packages(c).equals(selected)) : !isOwner(c,owner);
         if (same) return true;
         String active = lockedPackage(c);
         SharedPreferences.Editor edit = prefs(c).edit().putBoolean("enabled", on)
-            .putString("assistant", on ? owner : "").putStringSet("packages", on ? selected : Collections.emptySet());
-        if (!on || !assistant(c).equals(owner) || !selected.contains(active)) {
+            .putString("assistant", on ? owner : (owners(c).stream().filter(o->!o.equals(owner)).findFirst().orElse(""))).putStringSet("packages", on ? selected : (owners(c).size()>1 ? packages(c) : Collections.emptySet()));
+        if (!on || !isOwner(c,owner) || !selected.contains(active)) {
             unbindLock(edit);
             if (!active.isEmpty()) setCooldown(c, edit, active);
         }
+        java.util.Set<String> nextOwners=new HashSet<>(owners(c)); if(on)nextOwners.add(owner); else nextOwners.remove(owner);
+        edit.putStringSet("owners",nextOwners).putBoolean("enabled",!nextOwners.isEmpty());
         edit.apply();
         clearObservation();
         return true;
@@ -159,7 +164,7 @@ final class AutonomousAppLock {
     }
 
     static synchronized boolean apply(Context c, String owner, String pkg, String token, int minutes) {
-        if ((minutes != 10 && minutes != 20 && minutes != 30) || !assistant(c).equals(owner)
+        if ((minutes != 10 && minutes != 20 && minutes != 30) || !isOwner(c,owner)
             || !session.equals(token) || !eligible(c, pkg)) return false;
         return storeLock(c, pkg, minutes);
     }
@@ -167,7 +172,7 @@ final class AutonomousAppLock {
     /** An authorized chat tool schedules one temporary lock for the next launch.
      * The background path still requires the active foreground observation. */
     static synchronized boolean applyFromChat(Context c, String owner, String app, int minutes) {
-        if ((minutes != 10 && minutes != 20 && minutes != 30) || owner.isEmpty() || !assistant(c).equals(owner)
+        if ((minutes != 10 && minutes != 20 && minutes != 30) || owner.isEmpty() || !isOwner(c,owner)
             || app.trim().isEmpty() || app.length() > 40 || !enabled(c) || !AppLockService.connected()
             || !AppLockStore.hasPin(c) || !AppLockStore.accessibilityEnabled(c) || !usageAccess(c) || !interactive(c)
             || !lockedPackage(c).isEmpty()) return false;
@@ -182,6 +187,11 @@ final class AutonomousAppLock {
         return storeLock(c, target, minutes);
     }
 
+    static synchronized boolean storeLockMessage(Context c,String message){
+        String clean=message==null?"":message.replaceAll("[\\u0000-\\u001f\\u007f]"," ").trim();
+        if(clean.length()>120)clean=clean.substring(0,120);
+        prefs(c).edit().putString("lockMessage",clean).apply(); return true;
+    }
     private static boolean storeLock(Context c, String pkg, int minutes) {
         int currentBoot = boot(c);
         if (currentBoot < 0) return false;
@@ -194,7 +204,7 @@ final class AutonomousAppLock {
     }
 
     static synchronized boolean release(Context c, String owner, String pkg) {
-        return owner != null && owner.equals(assistant(c)) && releaseAfterPin(c, pkg);
+        return isOwner(c,owner) && releaseAfterPin(c, pkg);
     }
 
     /** Called only after native PIN verification or a matched owner release. */
@@ -208,7 +218,7 @@ final class AutonomousAppLock {
         return true;
     }
 
-    private static void unbindLock(SharedPreferences.Editor edit) { edit.remove("lockedPkg").remove("lockEnd").remove("lockBoot"); }
+    private static void unbindLock(SharedPreferences.Editor edit) { edit.remove("lockedPkg").remove("lockEnd").remove("lockBoot").remove("lockMessage"); }
 
     private static void setCooldown(Context c, SharedPreferences.Editor edit, String pkg) {
         edit.putInt("coolBoot." + pkg, boot(c)).putLong("cooldown." + pkg, SystemClock.elapsedRealtime() + COOLDOWN);

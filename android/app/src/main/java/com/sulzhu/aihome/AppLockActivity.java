@@ -220,7 +220,7 @@ public class AppLockActivity extends Activity {
             long seconds = (left + 999L) / 1000L;
             prompt = String.format(java.util.Locale.ROOT, "临时锁定剩余 %02d:%02d · 输入 PIN 解锁", seconds / 60, seconds % 60);
         }
-        sub.setText(label + "\n" + prompt);
+        String said=AutonomousAppLock.lockMessage(this); sub.setText((said.isEmpty()?"":said+"\n")+label + "\n" + prompt);
         return true;
     }
 

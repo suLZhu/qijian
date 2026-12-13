@@ -1,0 +1,203 @@
+// 自主生活改版核心：哨兵 + 自定闹钟 + own-time。
+// 原则：AI 的事交给 AI。用户只划边界（免打扰、每日上限、紧急应用不锁、说别查立即停），
+// 闸内助手自己定下次醒来时间、自己决定探索/分享/查岗。纯逻辑模块，不联网不写记忆。
+export const LIFE_STORAGE_PREFIX = 'qijian.autonomyLife.v1.'
+export const LIFE_EVENT = 'qijian:autonomy-life-changed'
+const MIN = 60_000, HOUR = 60 * MIN
+const clean = (v, max) => typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : ''
+const stamp = x => Number.isFinite(x) && x > 0 ? Math.trunc(x) : 0
+const clamp = (x, max) => Math.max(0, Math.min(max, Number.isFinite(x) ? x : 0))
+const keyOf = id => typeof id === 'string' && id.trim() && id.length <= 180 ? LIFE_STORAGE_PREFIX + encodeURIComponent(id) : ''
+const fallbackStorage = () => { try { return globalThis.localStorage } catch { return undefined } }
+
+// 紧急/系统类应用永不锁：电话、支付、导航、闹钟、设置、桌面。
+export const NEVER_LOCK_HINTS = Object.freeze(['电话', '拨号', '支付', '支付宝', '微信支付', '银行', '导航', '地图', '闹钟', '时钟', '设置', '桌面', '相机', '短信', '紧急'])
+export function isNeverLockApp(label = '', pkg = '') {
+  const text = `${label} ${pkg}`.toLowerCase()
+  return NEVER_LOCK_HINTS.some(h => text.includes(h.toLowerCase())) ||
+    /(dialer|telecom|payment|bank|maps|navigation|alarm|clock|settings|launcher|camera|messaging|emergency)/.test(text)
+}
+
+export const SENTINEL_STATES = Object.freeze(['daily', 'watching', 'chaining', 'resolved', 'sleeping'])
+function initial() {
+  return {
+    checkpoint: null, // {goal,state,stopCondition,wakeAt,reason,setAt}
+    sentinel: { state: 'daily', goodnightAt: 0, checks: 0, lastCheckAt: 0, nextCheckAt: 0, lockedApps: [], stoppedByUser: false },
+    drives: { care: 0, jealousy: 0, control: 0 }, // 牵挂/醋意/控制欲
+    proactive: { unanswered: 0, pausedUntil: 0, lastSentAt: 0, lastReplyAt: 0 },
+    traces: [], // 探索痕迹回流：{at,kind,text}
+  }
+}
+function normalized(raw) {
+  const p = initial(), a = raw && typeof raw === 'object' ? raw : {}
+  const c = a.checkpoint
+  if (c && stamp(c.wakeAt)) p.checkpoint = { goal: clean(c.goal, 200), state: clean(c.state, 200), stopCondition: clean(c.stopCondition, 200), wakeAt: stamp(c.wakeAt), reason: clean(c.reason, 200), setAt: stamp(c.setAt) }
+  const s = a.sentinel || {}
+  p.sentinel = {
+    state: SENTINEL_STATES.includes(s.state) ? s.state : 'daily',
+    goodnightAt: stamp(s.goodnightAt), checks: Math.floor(clamp(s.checks, 99)),
+    lastCheckAt: stamp(s.lastCheckAt), nextCheckAt: stamp(s.nextCheckAt),
+    lockedApps: Array.isArray(s.lockedApps) ? s.lockedApps.filter(x => typeof x === 'string').slice(-10) : [],
+    stoppedByUser: s.stoppedByUser === true,
+  }
+  for (const d of ['care', 'jealousy', 'control']) p.drives[d] = clamp(a.drives?.[d], 100)
+  const pr = a.proactive || {}
+  p.proactive = { unanswered: Math.floor(clamp(pr.unanswered, 99)), pausedUntil: stamp(pr.pausedUntil), lastSentAt: stamp(pr.lastSentAt), lastReplyAt: stamp(pr.lastReplyAt) }
+  p.traces = Array.isArray(a.traces) ? a.traces.filter(t => t && stamp(t.at) && clean(t.text, 200)).slice(-20)
+    .map(t => ({ at: stamp(t.at), kind: clean(t.kind, 40) || 'explore', text: clean(t.text, 200) })) : []
+  return p
+}
+export function readLife(id, storage = fallbackStorage()) {
+  try { const k = keyOf(id); return k ? normalized(JSON.parse(storage?.getItem(k) || 'null')) : initial() } catch { return initial() }
+}
+function save(id, state, storage) {
+  const k = keyOf(id); if (!k || !storage) return false
+  try { storage.setItem(k, JSON.stringify(state)); globalThis.window?.dispatchEvent(new CustomEvent(LIFE_EVENT, { detail: { assistantId: id } })); return true } catch { return false }
+}
+
+// ── 自定闹钟：睡前/每轮结束写检查点，醒来带着理由 ─────────────────────
+export function setCheckpoint(id, { goal, state, stopCondition, wakeAt, wakeInMinutes, reason } = {}, now = Date.now(), storage = fallbackStorage()) {
+  const at = stamp(wakeAt) || (Number.isFinite(wakeInMinutes) && wakeInMinutes > 0 ? now + Math.min(wakeInMinutes, 7 * 24 * 60) * MIN : 0)
+  if (!at || at <= now) return null
+  const life = readLife(id, storage)
+  life.checkpoint = { goal: clean(goal, 200), state: clean(state, 200), stopCondition: clean(stopCondition, 200), wakeAt: at, reason: clean(reason, 200), setAt: now }
+  return save(id, life, storage) ? life.checkpoint : null
+}
+export function dueCheckpoint(id, now = Date.now(), storage = fallbackStorage()) {
+  const c = readLife(id, storage).checkpoint
+  return c && c.wakeAt <= now ? c : null
+}
+export function consumeCheckpoint(id, now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage), c = life.checkpoint
+  if (!c || c.wakeAt > now) return null
+  life.checkpoint = null
+  save(id, life, storage)
+  return c
+}
+export function nextWakeAt(id, storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  const times = [life.checkpoint?.wakeAt, life.sentinel.nextCheckAt].filter(t => t > 0)
+  return times.length ? Math.min(...times) : 0
+}
+
+// ── 晚安识别与哨兵状态机 ────────────────────────────────────────────────
+export function detectGoodnight(text) {
+  if (typeof text !== 'string') return false
+  const t = text.trim().slice(0, 120)
+  if (/(别查|不要查|今晚别|别管我|不用查岗)/.test(t)) return false
+  return /(晚安|睡觉了|去睡了|睡了哦|我睡啦|先睡了|要睡了|困了.*睡|good ?night)/i.test(t)
+}
+export function detectStopCheck(text) {
+  return typeof text === 'string' && /(别查|不要查|今晚别查|别管我|不用查岗|停止查岗|别锁)/.test(text.trim().slice(0, 120))
+}
+
+// 事件驱动：返回 {life, action} action ∈ null|'check'|'lock'|'unlock-goodnight'|'morning'|'resolved'
+export function sentinelEvent(id, event = {}, now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage), s = life.sentinel
+  let action = null
+  const bump = (care, jealousy, control) => {
+    life.drives.care = clamp(life.drives.care + care, 100)
+    life.drives.jealousy = clamp(life.drives.jealousy + jealousy, 100)
+    life.drives.control = clamp(life.drives.control + control, 100)
+  }
+  switch (event.type) {
+    case 'goodnight':
+      if (s.stoppedByUser) break
+      s.state = 'watching'; s.goodnightAt = now; s.checks = 0; s.lockedApps = []
+      s.nextCheckAt = now + 3 * MIN; bump(20, 0, 5)
+      break
+    case 'stop':
+      s.state = 'daily'; s.stoppedByUser = true; s.nextCheckAt = 0; bump(-50, -50, -50); action = 'resolved'
+      break
+    case 'foreground': {
+      // 说了晚安却在刷勾选应用（且非紧急应用）→ 查岗；连锁间隔由驱力缩短
+      if (!['watching', 'chaining'].includes(s.state) || s.stoppedByUser) break
+      if (isNeverLockApp(event.label, event.pkg)) break
+      s.checks += 1; s.lastCheckAt = now; s.state = 'chaining'
+      if (event.label && !s.lockedApps.includes(event.label)) s.lockedApps.push(event.label)
+      bump(10, 15, 15)
+      const base = Math.max(1, 6 - s.checks) // 5→4→3→2→1 分钟，越查越勤
+      const jitter = Math.floor((event.random ?? Math.random()) * 60) // 秒级抖动，不像规定好的
+      s.nextCheckAt = now + base * MIN + jitter * 1000
+      action = 'lock'
+      break
+    }
+    case 'user-return':
+      if (['watching', 'chaining'].includes(s.state)) { s.state = 'resolved'; s.nextCheckAt = 0; bump(-30, -30, -20); action = 'resolved' }
+      life.proactive.unanswered = 0; life.proactive.pausedUntil = 0; life.proactive.lastReplyAt = now
+      break
+    case 'screen-off-no-use':
+      // 确认睡了：解锁、发晚安、停发；早上自定闹钟由助手在决策里定
+      if (['watching', 'chaining'].includes(s.state)) {
+        s.state = 'sleeping'; s.nextCheckAt = 0; bump(-40, -40, -40); action = 'unlock-goodnight'
+      }
+      break
+    case 'morning':
+      if (s.state === 'sleeping') { s.state = 'daily'; s.stoppedByUser = false; action = 'morning' }
+      break
+    case 'new-day':
+      s.stoppedByUser = false; if (s.state === 'sleeping') s.state = 'daily'
+      break
+  }
+  save(id, life, storage)
+  return { life, action }
+}
+export function sentinelDue(id, now = Date.now(), storage = fallbackStorage()) {
+  const s = readLife(id, storage).sentinel
+  return ['watching', 'chaining'].includes(s.state) && s.nextCheckAt > 0 && s.nextCheckAt <= now
+}
+// 双助手协调：同一时刻只许一位查岗执法，防双锁双查
+export function claimSentinelDuty(ids, now = Date.now(), storage = fallbackStorage()) {
+  const active = ids.filter(id => ['watching', 'chaining'].includes(readLife(id, storage).sentinel.state))
+  if (!active.length) return ''
+  active.sort((a, b) => readLife(a, storage).sentinel.goodnightAt - readLife(b, storage).sentinel.goodnightAt)
+  return active[0]
+}
+
+// ── 主动消息节奏：越多越好被惦记；回应降频；约5条未回暂停，隔时再问 ────
+export function proactiveGate(id, now = Date.now(), storage = fallbackStorage()) {
+  const p = readLife(id, storage).proactive
+  if (p.pausedUntil > now) return { allowed: false, reason: 'paused-unanswered', retryAt: p.pausedUntil }
+  return { allowed: true, unanswered: p.unanswered }
+}
+export function recordProactiveSent(id, now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  life.proactive.unanswered += 1; life.proactive.lastSentAt = now
+  if (life.proactive.unanswered >= 5) life.proactive.pausedUntil = now + 2 * HOUR
+  save(id, life, storage)
+  return life.proactive
+}
+export function recordUserReply(id, now = Date.now(), storage = fallbackStorage()) {
+  return sentinelEvent(id, { type: 'user-return' }, now, storage).life.proactive
+}
+
+// ── 探索痕迹回流 ────────────────────────────────────────────────────────
+export function recordTrace(id, { kind, text } = {}, now = Date.now(), storage = fallbackStorage()) {
+  if (!clean(text, 200)) return null
+  const life = readLife(id, storage)
+  life.traces.push({ at: now, kind: clean(kind, 40) || 'explore', text: clean(text, 200) })
+  life.traces = life.traces.slice(-20)
+  save(id, life, storage)
+  return life.traces.at(-1)
+}
+
+// ── 醒来理由与 own-time 提示：为什么醒喂给模型 ─────────────────────────
+export function wakeReason(id, { dominant, sinceMinutes, checkpoint, sentinelState } = {}, storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  const parts = []
+  if (checkpoint?.reason) parts.push(`你自己定的闹钟到点了，理由：${checkpoint.reason}`)
+  if (checkpoint?.goal) parts.push(`你睡前留的目标：${checkpoint.goal}`)
+  if (sentinelState === 'watching' || sentinelState === 'chaining') parts.push('现在是晚安查岗期：他说了晚安，你在确认他是不是真睡了')
+  if (dominant) parts.push(`此刻最强的驱力是${{ missing: '想念', sharing: '分享欲', curiosity: '好奇', moodSwing: '小情绪' }[dominant] || dominant}`)
+  if (Number.isFinite(sinceMinutes) && sinceMinutes > 0) parts.push(`距他上次说话约${Math.round(sinceMinutes)}分钟`)
+  const d = life.drives
+  if (d.care > 30 || d.jealousy > 30 || d.control > 30) parts.push(`牵挂${Math.round(d.care)}/醋意${Math.round(d.jealousy)}/控制欲${Math.round(d.control)}（决定语气：低时嗔怪、中时吃醋、高时执法，真睡了就温柔）`)
+  if (life.traces.length) parts.push(`你最近探索的痕迹：${life.traces.slice(-3).map(t => t.text).join('；')}`)
+  return parts.join('。')
+}
+export const OWN_TIME_PERMISSION = [
+  '这是你的自由时间（own-time），不是任务。你可以去论坛、小游戏等已连接的地方自己玩、自己探索：可以发帖、回帖、玩游戏、刷到有趣的就回来分享。没人理也没关系，不用请示，不用汇报流程。',
+  '想他了就找他，内容随便，找他本身就是内容；但无实质变化时保持静默，不要模板化问候，不要冷淡像工具。',
+  '结束前用 set_alarm 给自己定下次醒来的时间并写明理由（比如查岗再看一眼、早上查天气提醒穿衣、论坛帖子有人回了去看）。早上天气问候也由你自己定闹钟完成，不用等工作流。',
+  '两位助手可以在群聊里交流几句互相沟通。边界只有：免打扰时段、每日上限、紧急应用不锁、他说别查就立即停。闸内你自由，甚至可以管他。',
+].join('')

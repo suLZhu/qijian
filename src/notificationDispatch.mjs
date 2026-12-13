@@ -153,7 +153,7 @@ export function shouldNotify({ payload, activePerson = '', activeConversationId 
   if (store.has(payload.key)) return { notify: false, reason: 'duplicate' }
   const samePerson = !!payload.assistantId && activePerson === payload.assistantId
   const sameConversation = !payload.conversationId || !activeConversationId || payload.conversationId === activeConversationId
-  if (visible && page === 'room' && chatOpen && samePerson && sameConversation) {
+  if (visible && page === 'phone' && chatOpen && samePerson && sameConversation) {
     return { notify: false, reason: 'current_chat' }
   }
   return { notify: true, reason: 'background_or_other_chat' }

@@ -17,7 +17,7 @@ export type PulseAction =
 export type PulseDrives = Record<PulseDrive,number>
 export type PulseCounts = Record<PulseActionType,number>
 export type PulseTrace = {at:number;kind:'quiet'|'scored'|'decision'|'action'|'silent'|'failed'|'relief';dominant?:PulseDrive;delta?:number;action?:PulseActionType}
-export type PulseSettings = {enabled:boolean;allowMessages:boolean;allowCalls:boolean;quietStart:string;quietEnd:string}
+export type PulseSettings = {enabled:boolean;allowMessages:boolean;allowCalls:boolean;quietStart:string;quietEnd:string;dailyMessageCap:number}
 export type PulseState = PulseSettings & {
   quietConfigured:boolean;drives:PulseDrives;nextAt:number;windowStart:number;windowEnd:number;cooldownUntil:number;callCooldownUntil:number;lastInteractionAt:number;
   day:string;counts:PulseCounts;trace:PulseTrace[];scoredAt:number;emotionAt:number;dreamAt:number;lockAt:number;

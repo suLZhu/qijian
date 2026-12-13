@@ -53,7 +53,7 @@ export function MoodPulseControls({person}:{person:string}){
   function setPhraseSettings(settings:Partial<Pick<HomePhraseDeck,'enabled'|'refreshDays'>>){
     setError(configureHomePhraseDeck(person,settings)?'':'未能保存主页短语设置，请重试。')
   }
-  function configure(patch:{enabled?:boolean;allowMessages?:boolean;allowCalls?:boolean}){
+  function configure(patch:{enabled?:boolean;allowMessages?:boolean;allowCalls?:boolean;quietStart?:string;quietEnd?:string;dailyMessageCap?:number}){
     try{
       const stored=configurePulse(person,patch)
       setError(Object.entries(patch).every(([key,value])=>stored[key as keyof typeof patch]===value)?'':'未能保存自主生活设置，请重试。')
@@ -64,6 +64,10 @@ export function MoodPulseControls({person}:{person:string}){
     <label><input type="checkbox" checked={pulse.allowMessages} onChange={e=>configure({allowMessages:e.target.checked})}/>允许主动发消息</label>
     <label><input type="checkbox" checked={pulse.allowCalls} onChange={e=>configure({allowCalls:e.target.checked})}/>允许应用内模拟来电</label>
     <p>情绪分数仅供参考。巡检时可能调用当前助手模型，即使最后没有发消息也可能消耗 Token。</p>
+    <label>免打扰开始<input type="time" value={pulse.quietStart} onChange={e=>configure({quietStart:e.target.value})}/></label>
+    <label>免打扰结束<input type="time" value={pulse.quietEnd} onChange={e=>configure({quietEnd:e.target.value})}/></label>
+    <label>每日主动消息上限<input type="number" min={0} max={200} value={pulse.dailyMessageCap??30} onChange={e=>configure({dailyMessageCap:Number(e.target.value)})}/></label>
+    <p>边界由你划，闸内他自己定闹钟、自己探索、自己查岗。免打扰起止相同表示不免打扰。</p>
     <label><input type="checkbox" checked={phraseDeck.enabled} onChange={e=>setPhraseSettings({enabled:e.target.checked})}/>自动更新主页短语</label>
     {phraseDeck.enabled&&<div className="phone-mood-phrase-settings">
       <SoftSelect ariaLabel="主页短语换批间隔" value={String(phraseDeck.refreshDays)}

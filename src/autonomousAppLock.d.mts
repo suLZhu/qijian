@@ -12,13 +12,13 @@ export function setNativeAppLockTheme(palette:Record<'background'|'surface'|'tex
 export function readAutonomousAppLock(includeUsage?:boolean):Promise<AutonomousLockStatus|null>
 export function configureAutonomousAppLock(assistantId:string, packages:readonly string[], enabled:boolean):Promise<boolean>
 export function openAutonomousUsageSettings():Promise<boolean>
-export function applyAutonomousAppLock(args:{assistantId:string;pkg:string;session:string;minutes:AutonomousLockMinutes}):Promise<boolean>
+export function applyAutonomousAppLock(args:{assistantId:string;pkg:string;session:string;minutes:AutonomousLockMinutes;message?:string}):Promise<boolean>
 export function releaseAutonomousAppLock(assistantId:string,expectedPackage:string):Promise<boolean>
 export function canMountChatAppLock(state:AutonomousLockStatus|null,assistantId:string):boolean
 export function normalizeChatAppLockArgs(args:unknown):{app:string;minutes:AutonomousLockMinutes}|null
 export function applyChatAppLock(assistantId:string,request:{app:string;minutes:AutonomousLockMinutes}):Promise<boolean>
 export function requestsAutonomousUnlock(text:string):boolean
-export function autonomousLockContext(state:AutonomousLockStatus|null,lastUserAt:number,now?:number):null|{
+export function autonomousLockContext(state:AutonomousLockStatus|null,lastUserAt:number,now?:number,sentinelWatching?:boolean):null|{
   assistantId:string;pkg:string;session:string;lastUserAt:number;appLabel:string;idleMinutes:number;foregroundMinutes:number
 }
 export type AutonomousDecision = {action:'ignore'}|{action:'remind';message:string}|{action:'lock';minutes:AutonomousLockMinutes;message:string}
@@ -27,5 +27,5 @@ export function createAutonomousLockRuntime(options:{
   readState?:()=>Promise<AutonomousLockStatus|null>;lastUserAt:(assistantId:string)=>number;
   requestDecision:(assistantId:string,context:{app:string;idleMinutes:number;foregroundMinutes:number},signal:AbortSignal)=>Promise<unknown>;
   apply?:typeof applyAutonomousAppLock;publish?:(assistantId:string,decision:Exclude<AutonomousDecision,{action:'ignore'}>)=>void|Promise<void>;
-  clock?:()=>number;storage?:()=>Storage|undefined;
+  clock?:()=>number;storage?:()=>Storage|undefined;sentinelWatching?:(assistantId:string)=>boolean;onForeground?:(assistantId:string,app:{label:string;pkg:string})=>void;
 }):{tick:()=>Promise<void>;stop:()=>void}

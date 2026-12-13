@@ -27,9 +27,9 @@ export async function openAutonomousUsageSettings(){
   if(!autonomousAppLockAvailable())return false
   try{return (await plugin().openUsageSettings()).ok===true}catch{return false}
 }
-export async function applyAutonomousAppLock({assistantId,pkg,session,minutes}){
+export async function applyAutonomousAppLock({assistantId,pkg,session,minutes,message}){
   if(!autonomousAppLockAvailable()||!AUTONOMOUS_LOCK_OPTIONS.includes(minutes))return false
-  try{return (await plugin().apply({assistantId,pkg,session,minutes})).ok===true}catch{return false}
+  try{return (await plugin().apply({assistantId,pkg,session,minutes,message:typeof message==='string'?message.slice(0,120):''})).ok===true}catch{return false}
 }
 export async function releaseAutonomousAppLock(assistantId,expectedPackage){
   const status=await readAutonomousAppLock(false)
@@ -65,10 +65,10 @@ export function requestsAutonomousUnlock(text){
   return /(?:请|麻烦|帮|给|替|能不能|可以|赶紧).{0,16}(?:解锁|解开|放行|解除.{0,4}锁)|(?:解锁|解开|放行|解除.{0,4}锁)(?:一下|抖音|手机|应用|这个|吧|$)|\b(?:please\s+unlock|unlock (?:my|the|this) app)\b/i.test(input)
 }
 
-export function autonomousLockContext(state,lastUserAt,now=Date.now()){
+export function autonomousLockContext(state,lastUserAt,now=Date.now(),sentinelWatching=false){
   if(!state?.enabled||!state.hasPin||!state.accessibility||!state.eligible||
     !state.assistantId||!state.session||!state.pkg||!state.packages?.includes(state.pkg)||state.lockedUntil>now||
-    !Number.isFinite(lastUserAt)||lastUserAt<=0||now-lastUserAt<AUTONOMOUS_LOCK_IDLE_MS||
+    !sentinelWatching&&(!Number.isFinite(lastUserAt)||lastUserAt<=0||now-lastUserAt<AUTONOMOUS_LOCK_IDLE_MS)||
     !Number.isFinite(state.foregroundSince)||state.foregroundSince<=0||now-state.foregroundSince<AUTONOMOUS_LOCK_MIN_FOREGROUND_MS)return null
   return {
     assistantId:state.assistantId,pkg:state.pkg,session:state.session,lastUserAt,
@@ -91,7 +91,7 @@ export function parseAutonomousDecision(content){
 }
 
 export function createAutonomousLockRuntime({
-  readState=()=>readAutonomousAppLock(false), lastUserAt, requestDecision, apply=applyAutonomousAppLock,
+  readState=()=>readAutonomousAppLock(false), lastUserAt, requestDecision, apply=applyAutonomousAppLock, sentinelWatching=()=>false, onForeground=null,
   publish, clock=Date.now, storage=()=>globalThis.localStorage,
 }){
   let busy=false,closed=false,controller=null
@@ -114,8 +114,9 @@ export function createAutonomousLockRuntime({
       try{
         const state=await readState()
         if(closed||!state?.assistantId||clock()-lastTriedAt<5*60000)return
-        const context=autonomousLockContext(state,lastUserAt(state.assistantId),clock())
-        if(!context||didDecide(context.assistantId,context.lastUserAt))return
+        const watching=sentinelWatching(state.assistantId); const context=autonomousLockContext(state,lastUserAt(state.assistantId),clock(),watching)
+        if(!context||(!watching&&didDecide(context.assistantId,context.lastUserAt)))return
+        if(watching)onForeground?.(context.assistantId,{label:context.appLabel,pkg:context.pkg})
         lastTriedAt=clock()
         const deadline=lastTriedAt+20000
         controller=new AbortController()
@@ -129,10 +130,10 @@ export function createAutonomousLockRuntime({
         remember(context.assistantId, context.lastUserAt)
         if(decision.action==='ignore')return
         const current=await readState()
-        const next=autonomousLockContext(current,lastUserAt(context.assistantId),clock())
+        const next=autonomousLockContext(current,lastUserAt(context.assistantId),clock(),watching)
         if(closed||signal.aborted||clock()>deadline||!next||next.assistantId!==context.assistantId||next.pkg!==context.pkg||
           next.session!==context.session||next.lastUserAt!==context.lastUserAt)return
-        if(decision.action==='lock'&&!await apply({...context,minutes:decision.minutes}))return
+        if(decision.action==='lock'&&!await apply({...context,minutes:decision.minutes,message:decision.message}))return
         if(!closed)await publish?.(context.assistantId,decision)
       }catch{ /* no response / no usable model -> no new lock */ }
       finally{busy=false;controller=null}
