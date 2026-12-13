@@ -310,43 +310,35 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 
 .qj-emotion-status {
   color: var(--qj-ink);
-  border: var(--border-width) var(--border-style) var(--border-color);
-  border-radius: var(--radius-pill);
-  padding: calc(var(--space-1) / 4) var(--space-1);
+  padding: calc(var(--space-1) / 4);
   font-size: var(--type-meta);
   line-height: var(--ui-copy-line);
   flex: 0 1 auto;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
 }
 .qj-chat-title-line .qj-emotion-status{
-  flex:0 1 auto;min-width:0;padding:0;border:0;border-radius:0;background:var(--transparent);box-shadow:var(--shadow-none);
-  border-block-end:var(--border-width) var(--border-style) var(--qj-emotion-line,var(--accent-color));
+  flex:0 0 auto;padding:0;border:0;border-radius:0;background:var(--transparent);box-shadow:var(--shadow-none);
   color:var(--text-secondary);font-size:var(--type-meta);line-height:var(--ui-copy-line);
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;overflow:visible;
 }
-/* Presentation only: the existing 12 stored tags are not changed. */
-.qj-chat-title-line .qj-emotion-status[data-emotion="嗔怒"]{--qj-emotion-line:var(--qj-mood-danger,var(--danger))}
-.qj-chat-title-line .qj-emotion-status[data-emotion="雀跃"]{--qj-emotion-line:var(--qj-mood-warning,var(--warning))}
-.qj-chat-title-line .qj-emotion-status[data-emotion="平淡"]{--qj-emotion-line:var(--border-color)}
-@supports (color:color-mix(in srgb,black,white)){
-  .qj-chat-title-line .qj-emotion-status[data-emotion="悸动"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-danger,var(--danger)) 75%,var(--qj-mood-warning,var(--warning)))}
-  .qj-chat-title-line .qj-emotion-status[data-emotion="渴慕"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-danger,var(--danger)) 65%,var(--accent-color))}
-  .qj-chat-title-line .qj-emotion-status[data-emotion="撩拨"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-warning,var(--warning)) 70%,var(--qj-mood-danger,var(--danger)))}
-  .qj-chat-title-line .qj-emotion-status[data-emotion="沉溺"]{--qj-emotion-line:color-mix(in srgb,var(--running) 70%,var(--qj-mood-danger,var(--danger)))}
-  .qj-chat-title-line .qj-emotion-status[data-emotion="偏爱"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-danger,var(--danger)) 45%,var(--divider-color))}
-  .qj-chat-title-line .qj-emotion-status[data-emotion="妒意"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-ok,var(--ok)) 70%,var(--accent-color))}
-  .qj-chat-title-line .qj-emotion-status[data-emotion="委屈"]{--qj-emotion-line:color-mix(in srgb,var(--running) 35%,var(--divider-color))}
-  .qj-chat-title-line .qj-emotion-status[data-emotion="戏谑"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-warning,var(--warning)) 60%,var(--qj-mood-ok,var(--ok)))}
-  .qj-chat-title-line .qj-emotion-status[data-emotion="思念"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-ok,var(--ok)) 70%,var(--running))}
-}
-.qj-emotion-status > span {
+.qj-emotion-face {
   display:inline-block;font-size:1.55em;line-height:1;vertical-align:-0.12em;
   animation: qj-emotion-appear 180ms ease-out both;
 }
 @keyframes qj-emotion-appear { from { opacity: .35; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .qj-emotion-status > span { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .qj-emotion-face { animation: none; } }
+/* Light tap on touch devices: the emotion word shows beside the face, then fades. */
+.qj-emotion-label {
+  margin-inline-start: calc(var(--space-1) / 2);
+  color: var(--text-secondary);
+  font-size: var(--type-meta);
+  vertical-align: 0.08em;
+  animation: qj-emotion-appear 180ms ease-out both;
+}
 
 /* 页面作用域与装饰挂载点 */
 .theme-decoration-top,.theme-decoration-card,.setting-card::after{display:none}
@@ -594,9 +586,6 @@ html:is([data-keyboard="open"],[data-keyboard-native="open"])
 html:is([data-keyboard="open"],[data-keyboard-native="open"]) .qj-composer>.qj-paper-footer-print{visibility:hidden}
 .qj-preview[data-scrapbook] .qj-chat-title-line .qj-emotion-status{
   border:0;color:var(--text-primary);max-inline-size:100%;
-  text-decoration-line:underline;text-decoration-style:wavy;
-  text-decoration-color:var(--qj-emotion-line,var(--accent-color));
-  text-underline-offset:.17em;
 }
 .qj-preview[data-scrapbook] .qj-send:is([aria-label="发送"],[aria-label="发送群聊消息"]){
   background:var(--qj-send-bg,transparent);box-shadow:none;border:0;

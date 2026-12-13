@@ -1,4 +1,4 @@
-export type EmotionTag = '悸动' | '渴慕' | '撩拨' | '沉溺' | '偏爱' | '妒意' | '委屈' | '嗔怒' | '戏谑' | '雀跃' | '思念' | '平淡'
+export type EmotionTag = '悸动' | '渴慕' | '撩拨' | '沉溺' | '偏爱' | '妒意' | '委屈' | '嗔怒' | '戏谑' | '雀跃' | '思念' | '平淡' | '害羞' | '无奈' | '疑惑' | '坏笑' | '困倦'
 export interface EmotionState {
   primaryEmotion: EmotionTag
   secondaryEmotion?: EmotionTag

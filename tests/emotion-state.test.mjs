@@ -18,11 +18,13 @@ const call = async(path,data)=>{
   return {status:response.status,...await response.json()}
 }
 
-test('仅接受十二枚举，修复围栏、数组内容、噪声短语和扩展区汉字',()=>{
-  assert.equal(new Set(EMOTION_TAGS).size,12)
+test('仅接受十七枚举，修复围栏、数组内容、噪声短语和扩展区汉字',()=>{
+  assert.equal(new Set(EMOTION_TAGS).size,17)
   assert.deepEqual(Object.keys(EMOTION_FACES).sort(),[...EMOTION_TAGS].sort())
-  assert.equal(new Set(Object.values(EMOTION_FACES)).size,12)
+  assert.equal(new Set(Object.values(EMOTION_FACES)).size,17)
   assert.equal(EMOTION_FACES.雀跃,'😁');assert.equal(EMOTION_FACES.委屈,'😔');assert.equal(EMOTION_FACES.偏爱,'😘')
+  assert.equal(EMOTION_FACES.害羞,'😳');assert.equal(EMOTION_FACES.无奈,'🫠');assert.equal(EMOTION_FACES.疑惑,'🤨');assert.equal(EMOTION_FACES.坏笑,'😈');assert.equal(EMOTION_FACES.困倦,'😴')
+  assert.notEqual(EMOTION_FACES.悸动,EMOTION_FACES.害羞)
   assert.deepEqual(parseEmotionResponse({choices:[{message:{content:[{text:'```json\n'+JSON.stringify(state)+'\n```'}]}}]}),state)
   assert.equal(cleanInnerPhrase('𠀀！ 别\n离··这🙂么远F'), '𠀀别离这么远')
   assert.equal(cleanInnerPhrase('🔥x，妒！'), '')

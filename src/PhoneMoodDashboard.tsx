@@ -19,6 +19,7 @@ const weather:Record<EmotionTag,string>={
   悸动:'心口有微光',渴慕:'候着一阵暖风',撩拨:'晴风来闹',沉溺:'陷进柔软云层',
   偏爱:'窗边暖晴',妒意:'云边有点酸',委屈:'屋檐下有点小雨',嗔怒:'风有一点急',
   戏谑:'风里藏着笑',雀跃:'晴得想奔跑',思念:'有一点点想你',平淡:'日光刚刚好',
+  害羞:'晚霞爬上脸颊',无奈:'云朵摊了摊手',疑惑:'雾里有个问号',坏笑:'风里藏着小把戏',困倦:'月亮催着打哈欠',
 }
 const clock=(at:number)=>new Date(at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})
 const stamp=(at:number)=>new Date(at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})
@@ -163,7 +164,7 @@ export function PhoneMoodDashboard({person}:{person:string}){
         <button type="button" aria-pressed={range===7} onClick={()=>setRange(7)}>7 天</button>
       </div>
       <MoodChart samples={samples} span={span} now={now}/>
-      {samples.length>0&&<dl className="phone-mood-distribution" aria-label="12 维主情绪占比">
+      {samples.length>0&&<dl className="phone-mood-distribution" aria-label="17 维主情绪占比">
         {EMOTION_TAGS.map(tag=>{
           const ratio=Math.round((counts[tag]||0)/samples.length*100)
           return <div key={tag}><dt>{tag}</dt><dd><span className="phone-mood-track" aria-hidden="true"><i style={percent(ratio)}/></span><small>{ratio}%</small></dd></div>
