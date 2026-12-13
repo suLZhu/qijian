@@ -76,7 +76,10 @@ public class AutonomousLockPlugin extends Plugin {
                     .put("lockedUntil", AutonomousAppLock.lockedUntil(c, locked))
                     .put("label", pkg.isEmpty() ? "" : AutonomousAppLock.label(c, pkg))
                     .put("hasPin", AppLockStore.hasPin(c)).put("accessibility", AppLockStore.accessibilityEnabled(c))
-                    .put("usageAccess", AutonomousAppLock.usageAccess(c));
+                    .put("usageAccess", AutonomousAppLock.usageAccess(c))
+                    .put("lockOwner", AutonomousAppLock.lockOwner(c)).put("lockMessage", AutonomousAppLock.lockMessage(c))
+                    .put("lockEmotion", AutonomousAppLock.lockEmotion(c)).put("playClicks", AutonomousAppLock.playClicks(c))
+                    .put("playEnabled", AutonomousAppLock.playEnabled(c)).put("audit", AutonomousAppLock.auditJson(c));
             }
             if (Boolean.TRUE.equals(call.getBoolean("includeUsage", false))) {
                 JSArray allowed = new JSArray();
@@ -133,7 +136,7 @@ public class AutonomousLockPlugin extends Plugin {
             }
             boolean ok = AppLockService.applyTemporary(getContext(), call.getString("assistantId", ""), pkg,
                 call.getString("session", ""), minutes);
-            if (ok) AutonomousAppLock.storeLockMessage(getContext(), call.getString("message", ""));
+            if (ok) AutonomousAppLock.storeLockMessage(getContext(), call.getString("message", ""), call.getString("emotion",""), call.getString("reason",""));
             finish(call, ok, ok ? AutonomousAppLock.lockedUntil(getContext(), pkg) : 0L);
         });
     }
@@ -145,6 +148,7 @@ public class AutonomousLockPlugin extends Plugin {
             boolean ok = supported() && value instanceof Number && ((Number) value).doubleValue() == minutes
                 && AutonomousAppLock.applyFromChat(getContext(), call.getString("assistantId", ""),
                     call.getString("app", ""), minutes);
+            if (ok) AutonomousAppLock.storeLockMessage(getContext(), call.getString("message",""), call.getString("emotion",""), call.getString("reason",""));
             finish(call, ok, 0L);
         });
     }
@@ -161,6 +165,24 @@ public class AutonomousLockPlugin extends Plugin {
                 getContext().startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 finish(call, true, 0L);
             } catch (Exception e) { finish(call, false, 0L); }
+        });
+    }
+
+    @PluginMethod public void setPlayProfile(PluginCall call) {
+        execute(() -> {
+            AutonomousAppLock.setPlayProfile(getContext(), call.getString("assistantId",""), call.getString("name",""),
+                call.getString("avatar",""), call.getString("face",""), call.getString("emotion",""));
+            if (call.getData().has("playEnabled")) AutonomousAppLock.setPlayEnabled(getContext(), Boolean.TRUE.equals(call.getBoolean("playEnabled", false)));
+            finish(call, supported(), 0L);
+        });
+    }
+
+    @PluginMethod public void consumeLockEvent(PluginCall call) {
+        execute(() -> {
+            String raw = AutonomousAppLock.consumeLockEvent(getContext());
+            JSObject result = new JSObject().put("ok", true);
+            if (!raw.isEmpty()) { try { result.put("event", new JSObject(raw)); } catch (Exception ignored) {} }
+            call.resolve(result);
         });
     }
 

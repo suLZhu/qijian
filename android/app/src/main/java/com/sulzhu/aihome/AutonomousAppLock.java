@@ -40,6 +40,32 @@ final class AutonomousAppLock {
     static java.util.Set<String> owners(Context c) { java.util.Set<String> s=new HashSet<>(prefs(c).getStringSet("owners", Collections.emptySet())); String a=assistant(c); if(!a.isEmpty())s.add(a); return s; }
     static boolean isOwner(Context c,String owner){ return owner!=null && owners(c).contains(owner); }
     static String lockMessage(Context c){ return prefs(c).getString("lockMessage",""); }
+    static String lockOwner(Context c){ return prefs(c).getString("lockOwner",""); }
+    static String lockEmotion(Context c){ return prefs(c).getString("lockEmotion",""); }
+    static String lockReason(Context c){ return prefs(c).getString("lockReason",""); }
+    static int playClicks(Context c){ return prefs(c).getInt("playClicks",0); }
+    static boolean playEnabled(Context c){ return prefs(c).getBoolean("playEnabled",false); }
+    // 分助手权限：晏未晞可锁定，言朔仅解锁（原生层硬闸，不靠 JS 自觉）
+    static boolean canLock(String owner){ return owner!=null && owner.contains("yanweixi"); }
+    static boolean canUnlock(String owner){ return owner!=null && (owner.contains("yanweixi")||owner.contains("yanshuo")); }
+    static synchronized void setPlayProfile(Context c,String id,String name,String avatar,String face,String emotion){
+        prefs(c).edit().putString("profile."+id+".name",clean(name,24)).putString("profile."+id+".avatar",avatar==null?"":avatar)
+            .putString("profile."+id+".face",clean(face,8)).putString("profile."+id+".emotion",clean(emotion,16)).apply();
+    }
+    static String profile(Context c,String id,String field){ return prefs(c).getString("profile."+id+"."+field,""); }
+    static synchronized void setPlayEnabled(Context c,boolean on){ prefs(c).edit().putBoolean("playEnabled",on).apply(); }
+    static synchronized int bumpPlayClicks(Context c){ int n=playClicks(c)+1; prefs(c).edit().putInt("playClicks",n).apply(); return n; }
+    static String clean(String v,int max){ if(v==null)return ""; String t=v.replaceAll("[\\u0000-\\u001f\\u007f]"," ").trim(); return t.length()>max?t.substring(0,max):t; }
+    static synchronized void audit(Context c,String action,String owner,String pkg,boolean ok){
+        try{ org.json.JSONArray rows=new org.json.JSONArray(prefs(c).getString("audit","[]"));
+            rows.put(new org.json.JSONObject().put("at",System.currentTimeMillis()).put("action",action).put("assistantId",owner==null?"":owner).put("app",label(c,pkg)).put("ok",ok));
+            while(rows.length()>100)rows.remove(0);
+            prefs(c).edit().putString("audit",rows.toString()).apply();
+        }catch(Exception ignored){}
+    }
+    static String auditJson(Context c){ return prefs(c).getString("audit","[]"); }
+    static synchronized void stashLockEvent(Context c,String json){ prefs(c).edit().putString("pendingLockEvent",json).apply(); }
+    static synchronized String consumeLockEvent(Context c){ String v=prefs(c).getString("pendingLockEvent",""); if(!v.isEmpty())prefs(c).edit().remove("pendingLockEvent").apply(); return v; }
     static Set<String> packages(Context c) { return new HashSet<>(prefs(c).getStringSet("packages", Collections.emptySet())); }
 
     private static int boot(Context c) {
@@ -164,15 +190,15 @@ final class AutonomousAppLock {
     }
 
     static synchronized boolean apply(Context c, String owner, String pkg, String token, int minutes) {
-        if ((minutes != 10 && minutes != 20 && minutes != 30) || !isOwner(c,owner)
+        if ((minutes != 10 && minutes != 20 && minutes != 30) || !canLock(owner) || !isOwner(c,owner)
             || !session.equals(token) || !eligible(c, pkg)) return false;
-        return storeLock(c, pkg, minutes);
+        boolean ok=storeLock(c, pkg, minutes); if(ok){prefs(c).edit().putString("lockOwner",owner).putInt("playClicks",0).apply(); audit(c,"lock",owner,pkg,true);} return ok;
     }
 
     /** An authorized chat tool schedules one temporary lock for the next launch.
      * The background path still requires the active foreground observation. */
     static synchronized boolean applyFromChat(Context c, String owner, String app, int minutes) {
-        if ((minutes != 10 && minutes != 20 && minutes != 30) || owner.isEmpty() || !isOwner(c,owner)
+        if ((minutes != 10 && minutes != 20 && minutes != 30) || owner.isEmpty() || !canLock(owner) || !isOwner(c,owner)
             || app.trim().isEmpty() || app.length() > 40 || !enabled(c) || !AppLockService.connected()
             || !AppLockStore.hasPin(c) || !AppLockStore.accessibilityEnabled(c) || !usageAccess(c) || !interactive(c)
             || !lockedPackage(c).isEmpty()) return false;
@@ -184,13 +210,12 @@ final class AutonomousAppLock {
         }
         if (!allowed(c, target) || AppLockStore.isLocked(c, target)
             || AppLockStore.unlockedUntil(c, target) > System.currentTimeMillis() || cooling(c, target)) return false;
-        return storeLock(c, target, minutes);
+        boolean ok=storeLock(c, target, minutes); if(ok){prefs(c).edit().putString("lockOwner",owner).putInt("playClicks",0).apply(); audit(c,"lock",owner,target,true);} return ok;
     }
 
-    static synchronized boolean storeLockMessage(Context c,String message){
-        String clean=message==null?"":message.replaceAll("[\\u0000-\\u001f\\u007f]"," ").trim();
-        if(clean.length()>120)clean=clean.substring(0,120);
-        prefs(c).edit().putString("lockMessage",clean).apply(); return true;
+    static synchronized boolean storeLockMessage(Context c,String message){ return storeLockMessage(c,message,"",""); }
+    static synchronized boolean storeLockMessage(Context c,String message,String emotion,String reason){
+        prefs(c).edit().putString("lockMessage",clean(message,120)).putString("lockEmotion",clean(emotion,16)).putString("lockReason",clean(reason,60)).apply(); return true;
     }
     private static boolean storeLock(Context c, String pkg, int minutes) {
         int currentBoot = boot(c);
@@ -204,7 +229,9 @@ final class AutonomousAppLock {
     }
 
     static synchronized boolean release(Context c, String owner, String pkg) {
-        return isOwner(c,owner) && releaseAfterPin(c, pkg);
+        boolean ok=canUnlock(owner) && releaseAfterPin(c, pkg);
+        audit(c,"unlock",owner,pkg,ok);
+        return ok;
     }
 
     /** Called only after native PIN verification or a matched owner release. */
@@ -218,7 +245,7 @@ final class AutonomousAppLock {
         return true;
     }
 
-    private static void unbindLock(SharedPreferences.Editor edit) { edit.remove("lockedPkg").remove("lockEnd").remove("lockBoot").remove("lockMessage"); }
+    private static void unbindLock(SharedPreferences.Editor edit) { edit.remove("lockedPkg").remove("lockEnd").remove("lockBoot").remove("lockMessage").remove("lockOwner").remove("lockEmotion").remove("lockReason").remove("playClicks"); }
 
     private static void setCooldown(Context c, SharedPreferences.Editor edit, String pkg) {
         edit.putInt("coolBoot." + pkg, boot(c)).putLong("cooldown." + pkg, SystemClock.elapsedRealtime() + COOLDOWN);

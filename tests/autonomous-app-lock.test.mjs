@@ -75,12 +75,12 @@ test('repolls state and user activity after inference, never locks a different s
 
 test('chat app lock is mounted by device consent and assistant ownership, not text',()=>{
   const state={...good,usageAccess:true}
-  assert.equal(canMountChatAppLock(state,'a'),true)
-  assert.equal(canMountChatAppLock(state,'another'),false)
+  assert.equal(canMountChatAppLock(state,'assistant-yanweixi'),true)
+  assert.equal(canMountChatAppLock(state,'assistant-yanshuo'),false) // 言朔仅解锁，不能锁定
   for(const patch of [{enabled:false},{packages:[]},{hasPin:false},{accessibility:false},{usageAccess:false}]){
-    assert.equal(canMountChatAppLock({...state,...patch},'a'),false)
+    assert.equal(canMountChatAppLock({...state,...patch},'assistant-yanweixi'),false)
   }
-  assert.deepEqual(normalizeChatAppLockArgs({app:' 抖音 ',minutes:10}),{app:'抖音',minutes:10})
+  assert.deepEqual(normalizeChatAppLockArgs({app:' 抖音 ',minutes:10,message:'说了睡觉还刷？',emotion:'妒意'}),{app:'抖音',minutes:10,message:'说了睡觉还刷？',emotion:'妒意',reason:''})
   for(const args of [{app:'',minutes:10},{app:'抖音',minutes:60},{app:'抖音',minutes:'10'},{app:'抖音',minutes:10,assistantId:'other'}]){
     assert.equal(normalizeChatAppLockArgs(args),null)
   }

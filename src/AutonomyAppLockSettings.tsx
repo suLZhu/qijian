@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { appLockApps, appLockOpenSettings, type AppLockApp } from './appLock.mjs'
-import { autonomousAppLockAvailable, configureAutonomousAppLock, openAutonomousUsageSettings, readAutonomousAppLock } from './autonomousAppLock.mjs'
+import { autonomousAppLockAvailable, configureAutonomousAppLock, openAutonomousUsageSettings, readAutonomousAppLock, syncLockPlayProfile } from './autonomousAppLock.mjs'
+import { readLockPlay, writeLockPlay, readLockAudit, lockPermissions } from './appLockPlay.mjs'
 import './AutonomyAppLockSettings.css'
 
 type Status = NonNullable<Awaited<ReturnType<typeof readAutonomousAppLock>>> & { allowedPackages?: string[] }
@@ -22,6 +23,7 @@ export function AutonomyAppLockSettings({ assistantId }: { assistantId: string }
   const [query, setQuery] = useState('')
   const [message, setMessage] = useState('')
   const [pending, setPending] = useState(false)
+  const [play, setPlay] = useState(() => readLockPlay().enabled)
   const [now, setNow] = useState(Date.now)
   const saveInFlight = useRef(false)
 
@@ -162,6 +164,12 @@ export function AutonomyAppLockSettings({ assistantId }: { assistantId: string }
           {!allUsage.length && <p>今天暂无可显示的前台使用记录。</p>}
         </div>
       </details>}
+      <label className="autonomy-app-lock__row">
+        <input type="checkbox" checked={play} onChange={(e) => { const on = e.target.checked; setPlay(on); writeLockPlay({ enabled: on }); void syncLockPlayProfile({ assistantId, playEnabled: on }) }} />
+        <span>互动式锁定玩法（找他理论 / 蒙混过关；晏未晞可锁定，言朔仅解锁。随时可关，不影响 PIN 解锁）</span>
+      </label>
+      <p>分助手权限：{lockPermissions(assistantId).lock ? '当前助手可锁定、解锁、查询。' : lockPermissions(assistantId).unlock ? '当前助手仅可解锁，不能新增或延长锁定。' : '当前助手无应用锁权限。'}</p>
+      {!!readLockAudit().length && <details><summary>锁定 / 解锁记录</summary>{readLockAudit().slice(-10).reverse().map((row: any, i: number) => <p key={i}>{row.at?.slice(0, 16).replace('T', ' ')} · {row.action === 'lock' ? '锁定' : '解锁'} · {row.app} · {row.ok ? '成功' : '未成功'}</p>)}</details>}
       {message && <p role="status">{message}</p>}
     </>}
   </section>

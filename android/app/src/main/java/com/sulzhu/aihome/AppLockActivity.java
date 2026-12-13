@@ -3,13 +3,15 @@ package com.sulzhu.aihome;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.res.ColorStateList;
-import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
-import android.graphics.drawable.Drawable;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
@@ -17,92 +19,163 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
+import android.util.Base64;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.animation.OvershootInterpolator;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import org.json.JSONObject;
 
-/** 命中锁定应用时盖在最上面的解锁页：只接受本机 PIN。 */
+/** 互动式锁定页：助手头像/姓名/小黄脸 + 留言 + 倒计时 + 三个趣味按钮；真实 PIN 解锁独立保留。 */
 public class AppLockActivity extends Activity {
+    private static final String[] LINES_YWX = {
+        "嗯？你还真敢点啊？", "顾小懒，你的小算盘我隔着屏幕都听见了。", "有空研究怎么解锁，没空来哄我？",
+        "再按十次试试，说不定我会心软。", "想解锁？来，给你一次申诉的机会。", "刚才是谁信誓旦旦说自己要睡觉的？",
+        "点吧，点多少次我都看着呢。", "蒙混过关？你先过我这一关。", "抖音就那么好看？比我还好看？",
+        "手挺快啊，刚才说晚安的时候怎么没这么精神。", "我数着呢，这是第几次了你自己心里清楚。",
+        "不许偷偷解锁，要解就来找我理论。", "哼，锁都锁了，你还想跑。", "乖一点，回去睡觉，我就当没看见你点这个。"};
+    private static final String[] LINES_YS = {
+        "别点了，没用。", "锁是他上的，找我也没用——除非你好好说。", "想出去？先想想你答应过什么。",
+        "我看着呢。", "点再多次，倒计时也不会变快。", "有这功夫，不如回去陪他说句话。",
+        "嗯，我在。说吧，理由。", "蒙混过关这招，在我这儿不成立。", "听他的，回去休息。",
+        "你再点，我可就告诉他了。", "好吧，看你这么执着……还是不行。", "解锁可以谈，偷跑不行。"};
+    private static final String[] FACES = {"😒","😤","🤨","😈","😏","🥺","🫠","😜"};
+
     private String pkg = "";
     private LinearLayout root;
-    private TextView title;
-    private Button unlock;
-    private Button back;
+    private TextView title, sub, error, nameView, faceView, messageView, countdownView, playLineView;
+    private ImageView avatarView;
+    private Button unlock, argue, sneak, obey;
     private AppLockPalette currentPalette;
     private EditText pin;
-    private TextView error;
-    private TextView sub;
     private String label;
+    private final Random random = new Random();
+    private final List<Integer> recentLines = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refresh = new Runnable() {
-        @Override public void run() {
-            if (refreshBlockState()) handler.postDelayed(this, 500L);
-        }
+        @Override public void run() { if (refreshBlockState()) handler.postDelayed(this, 500L); }
     };
 
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
+    @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         readTarget(getIntent());
-
-        int pad = (int) (24 * getResources().getDisplayMetrics().density);
+        int pad = dp(24);
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER);
         root.setPadding(pad, pad, pad, pad);
 
-        title = new TextView(this);
-        title.setText("应用已锁定");
-        title.setTextSize(24);
-        title.setGravity(Gravity.CENTER);
-        root.addView(title);
+        avatarView = new ImageView(this);
+        int avatarSize = dp(76);
+        LinearLayout.LayoutParams avatarLp = new LinearLayout.LayoutParams(avatarSize, avatarSize);
+        avatarLp.gravity = Gravity.CENTER_HORIZONTAL;
+        root.addView(avatarView, avatarLp);
 
-        sub = new TextView(this);
-        sub.setTextSize(14);
-        sub.setGravity(Gravity.CENTER);
-        sub.setPadding(0, pad / 3, 0, pad / 2);
-        root.addView(sub);
+        nameView = text(20, true); root.addView(nameView);
+        faceView = text(30, false); root.addView(faceView);
+        messageView = text(16, false); messageView.setPadding(dp(8), dp(6), dp(8), dp(2)); root.addView(messageView);
+        countdownView = text(14, false); root.addView(countdownView);
+        playLineView = text(15, false); playLineView.setPadding(dp(8), dp(10), dp(8), 0); root.addView(playLineView);
 
+        title = text(13, false); title.setPadding(0, dp(14), 0, 0); root.addView(title);
+        sub = text(13, false); root.addView(sub);
+
+        argue = button("找他理论", v -> argue());
+        sneak = button("试图蒙混过关", v -> sneak());
+        obey = button("好吧，听你的", v -> goHome());
+        root.addView(argue); root.addView(sneak); root.addView(obey);
+
+        TextView pinLabel = text(12, false);
+        pinLabel.setText("真实解锁（PIN）");
+        pinLabel.setPadding(0, dp(18), 0, dp(4));
+        root.addView(pinLabel);
         pin = new EditText(this);
         pin.setHint("PIN");
-        // Keep older local PINs usable: previous settings accepted any 4–32 characters.
         pin.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         pin.setGravity(Gravity.CENTER);
         pin.setMaxLines(1);
-        LinearLayout.LayoutParams pinLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        root.addView(pin, pinLp);
-
-        error = new TextView(this);
-        error.setGravity(Gravity.CENTER);
-        error.setPadding(0, pad / 4, 0, 0);
-        root.addView(error);
-
-        unlock = new Button(this);
-        unlock.setText("解锁");
-        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        btnLp.topMargin = pad / 2;
-        root.addView(unlock, btnLp);
-        unlock.setOnClickListener(v -> attempt());
-
-        back = new Button(this);
-        back.setText("退出到桌面");
-        back.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                finish();
-            } catch (Exception e) { moveTaskToBack(true); }
-        });
-        root.addView(back);
+        root.addView(pin, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        error = text(13, false); root.addView(error);
+        unlock = button("解锁", v -> attempt());
+        root.addView(unlock);
 
         applyPalette();
         setContentView(root);
-        pin.requestFocus();
+    }
+
+    private TextView text(int size, boolean bold) {
+        TextView view = new TextView(this);
+        view.setTextSize(size);
+        view.setGravity(Gravity.CENTER);
+        if (bold) view.setTypeface(view.getTypeface(), android.graphics.Typeface.BOLD);
+        return view;
+    }
+    private Button button(String labelText, android.view.View.OnClickListener listener) {
+        Button b = new Button(this);
+        b.setText(labelText);
+        b.setOnClickListener(listener);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(10);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private String ownerId() {
+        String owner = AutonomousAppLock.lockOwner(this);
+        return owner.isEmpty() ? AutonomousAppLock.assistant(this) : owner;
+    }
+    private boolean interactive() { return AutonomousAppLock.remaining(this, pkg) > 0L; }
+
+    private void argue() {
+        try {
+            JSONObject event = new JSONObject()
+                .put("assistantId", ownerId()).put("app", label)
+                .put("reason", AutonomousAppLock.lockReason(this))
+                .put("remainingMs", AutonomousAppLock.remaining(this, pkg))
+                .put("playClicks", AutonomousAppLock.playClicks(this))
+                .put("at", System.currentTimeMillis());
+            AutonomousAppLock.stashLockEvent(this, event.toString());
+        } catch (Exception ignored) {}
+        try {
+            startActivity(new Intent(this, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra("lockArgue", ownerId()));
+            finish();
+        } catch (Exception e) { moveTaskToBack(true); }
+    }
+
+    private void sneak() {
+        AutonomousAppLock.bumpPlayClicks(this);
+        String[] lines = ownerId().contains("yanshuo") ? LINES_YS : LINES_YWX;
+        List<Integer> pool = new ArrayList<>();
+        for (int i = 0; i < lines.length; i++) if (!recentLines.contains(i)) pool.add(i);
+        int picked = pool.get(random.nextInt(pool.size()));
+        recentLines.add(picked);
+        if (recentLines.size() > 5) recentLines.remove(0);
+        playLineView.setText(lines[picked]);
+        faceView.setText(FACES[random.nextInt(FACES.length)]);
+        // 轻微弹跳
+        faceView.setScaleX(0.7f); faceView.setScaleY(0.7f);
+        faceView.animate().scaleX(1f).scaleY(1f).setDuration(320).setInterpolator(new OvershootInterpolator(2.2f)).start();
+        avatarView.animate().translationY(-dp(6)).setDuration(140).withEndAction(() ->
+            avatarView.animate().translationY(0).setDuration(180).setInterpolator(new OvershootInterpolator(1.8f)).start()).start();
+    }
+
+    private void goHome() {
+        try {
+            startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            finish();
+        } catch (Exception e) { moveTaskToBack(true); }
     }
 
     private void applyPalette() {
@@ -112,45 +185,43 @@ public class AppLockActivity extends Activity {
         if (paint.motif) root.setBackground(new PaperMotif(paint.background, paint.line, paint.motifOpacity));
         else root.setBackgroundColor(paint.background);
         getWindow().setBackgroundDrawable(new ColorDrawable(paint.background));
-        title.setTextColor(AppLockPalette.readable(paint.text, paint.background));
-        sub.setTextColor(AppLockPalette.readable(paint.muted, paint.background));
+        int ink = AppLockPalette.readable(paint.text, paint.background);
+        int muted = AppLockPalette.readable(paint.muted, paint.background);
+        nameView.setTextColor(ink); messageView.setTextColor(ink); playLineView.setTextColor(ink);
+        title.setTextColor(muted); sub.setTextColor(muted); countdownView.setTextColor(muted);
         error.setTextColor(AppLockPalette.readable(paint.danger, paint.background));
-
         pin.setTextColor(AppLockPalette.readable(paint.text, paint.surface));
         pin.setHintTextColor(AppLockPalette.readable(paint.muted, paint.surface));
         pin.setBackgroundTintList(null);
         StateListDrawable pinPaper = new StateListDrawable();
-        pinPaper.addState(new int[] {android.R.attr.state_focused, android.R.attr.state_enabled}, fill(paint.surface, paint.accent));
+        pinPaper.addState(new int[]{android.R.attr.state_focused, android.R.attr.state_enabled}, fill(paint.surface, paint.accent));
         pinPaper.addState(new int[0], fill(paint.surface, paint.line));
         pin.setBackground(pinPaper);
         pin.setPadding(dp(12), dp(10), dp(12), dp(10));
-
-        paintButton(unlock, paint.accent, paint);
-        paintButton(back, paint.surface, paint);
+        paintButton(argue, paint.accent, paint);
+        paintButton(sneak, paint.surface, paint);
+        paintButton(obey, paint.surface, paint);
+        paintButton(unlock, paint.surface, paint);
     }
 
     private GradientDrawable fill(int color, int line) {
         GradientDrawable surface = new GradientDrawable();
         surface.setColor(color);
         surface.setStroke(dp(1), line);
-        surface.setCornerRadius(dp(8));
+        surface.setCornerRadius(dp(14));
         return surface;
     }
-
-    private void paintButton(Button button, int fill, AppLockPalette paint) {
-        int ink = AppLockPalette.readable(paint.text, fill);
+    private void paintButton(Button button, int fillColor, AppLockPalette paint) {
+        int ink = AppLockPalette.readable(paint.text, fillColor);
         int ripple = Color.argb(32, Color.red(ink), Color.green(ink), Color.blue(ink));
         button.setTextColor(ink);
         button.setBackgroundTintList(null);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), fill(fill, paint.line), null));
-        button.setMinHeight(dp(48));
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), fill(fillColor, paint.line), null));
+        button.setMinHeight(dp(50));
     }
 
-    // Small, local paper emboss marks; never executes or fetches theme-pack assets.
     private static final class PaperMotif extends Drawable {
-        private final int background;
-        private final int line;
-        private final int opacity;
+        private final int background, line, opacity;
         private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
         PaperMotif(int background, int line, float opacity) {
             this.background = background; this.line = line; this.opacity = Math.round(opacity * 142f);
@@ -160,20 +231,17 @@ public class AppLockActivity extends Activity {
             float unit = Math.min(getBounds().width(), getBounds().height()) / 360f;
             if (unit <= 0f) return;
             float x = getBounds().right - 42 * unit, y = getBounds().bottom - 58 * unit;
-            pen.setColor(line);
-            pen.setAlpha(opacity);
-            pen.setStyle(Paint.Style.STROKE);
+            pen.setColor(line); pen.setAlpha(opacity); pen.setStyle(Paint.Style.STROKE);
             pen.setStrokeWidth(Math.max(1f, unit));
             for (int i = 0; i < 5; i++) {
-                canvas.save();
-                canvas.rotate(72f * i, x, y);
+                canvas.save(); canvas.rotate(72f * i, x, y);
                 canvas.drawOval(x - 5 * unit, y - 25 * unit, x + 5 * unit, y - 4 * unit, pen);
                 canvas.restore();
             }
             canvas.drawCircle(x, y, 3 * unit, pen);
         }
-        @Override public void setAlpha(int alpha) { }
-        @Override public void setColorFilter(ColorFilter filter) { }
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(ColorFilter filter) {}
         @Override public int getOpacity() { return PixelFormat.OPAQUE; }
     }
 
@@ -189,38 +257,76 @@ public class AppLockActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         readTarget(intent);
-        pin.setText("");
-        error.setText("");
+        pin.setText(""); error.setText(""); playLineView.setText("");
         refreshBlockState();
     }
-
     @Override protected void onResume() {
         super.onResume();
         applyPalette();
+        bindProfile();
         handler.removeCallbacks(refresh);
         refresh.run();
     }
+    @Override protected void onPause() { handler.removeCallbacks(refresh); super.onPause(); }
 
-    @Override protected void onPause() {
-        handler.removeCallbacks(refresh);
-        super.onPause();
+    private void bindProfile() {
+        String owner = ownerId();
+        String name = AutonomousAppLock.profile(this, owner, "name");
+        if (name.isEmpty()) name = owner.contains("yanshuo") ? "言朔" : "晏未晞";
+        nameView.setText(name);
+        String face = AutonomousAppLock.profile(this, owner, "face");
+        if (faceView.getText().length() == 0) faceView.setText(face.isEmpty() ? "😒" : face);
+        String avatar = AutonomousAppLock.profile(this, owner, "avatar");
+        Bitmap bitmap = decodeAvatar(avatar);
+        if (bitmap != null) {
+            avatarView.setImageBitmap(bitmap);
+            avatarView.setVisibility(android.view.View.VISIBLE);
+        } else {
+            avatarView.setVisibility(android.view.View.GONE);
+        }
+        boolean play = interactive();
+        argue.setVisibility(play ? android.view.View.VISIBLE : android.view.View.GONE);
+        sneak.setVisibility(play ? android.view.View.VISIBLE : android.view.View.GONE);
+        obey.setVisibility(play ? android.view.View.VISIBLE : android.view.View.GONE);
+    }
+
+    private Bitmap decodeAvatar(String dataUrl) {
+        try {
+            if (dataUrl == null || !dataUrl.startsWith("data:image")) return null;
+            String base64 = dataUrl.substring(dataUrl.indexOf(',') + 1);
+            if (base64.length() > 700_000) return null;
+            byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+            Bitmap raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            if (raw == null) return null;
+            int size = Math.min(raw.getWidth(), raw.getHeight());
+            Bitmap square = Bitmap.createBitmap(raw, (raw.getWidth() - size) / 2, (raw.getHeight() - size) / 2, size, size);
+            Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(out);
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            android.graphics.Path clip = new android.graphics.Path();
+            clip.addCircle(size / 2f, size / 2f, size / 2f, android.graphics.Path.Direction.CW);
+            canvas.clipPath(clip);
+            canvas.drawBitmap(square, 0, 0, paint);
+            return out;
+        } catch (Exception e) { return null; }
     }
 
     private boolean refreshBlockState() {
         boolean manualBlocked = AppLockService.manualBlocked(this, pkg);
         long left = AutonomousAppLock.remaining(this, pkg);
-        if (!manualBlocked && left <= 0L) {
-            finish();
-            return false;
-        }
+        if (!manualBlocked && left <= 0L) { finish(); return false; }
         boolean configured = AppLockStore.hasPin(this);
         pin.setEnabled(configured);
-        String prompt = configured ? "输入 PIN 继续" : "还没有设置 PIN，请先回栖间设置";
-        if (configured && left > 0L) {
+        String said = AutonomousAppLock.lockMessage(this);
+        messageView.setText(said.isEmpty() ? "先别玩了，陪我一会儿。" : said);
+        if (left > 0L) {
             long seconds = (left + 999L) / 1000L;
-            prompt = String.format(java.util.Locale.ROOT, "临时锁定剩余 %02d:%02d · 输入 PIN 解锁", seconds / 60, seconds % 60);
+            countdownView.setText(String.format(java.util.Locale.ROOT, "「%s」剩余 %02d:%02d", label, seconds / 60, seconds % 60));
+        } else {
+            countdownView.setText(label);
         }
-        String said=AutonomousAppLock.lockMessage(this); sub.setText((said.isEmpty()?"":said+"\n")+label + "\n" + prompt);
+        title.setText(configured ? "" : "还没有设置 PIN，请先回栖间设置");
+        sub.setText("");
         return true;
     }
 
@@ -228,6 +334,7 @@ public class AppLockActivity extends Activity {
         String value = pin.getText() == null ? "" : pin.getText().toString();
         if (AppLockStore.verifyPin(this, value)) {
             AutonomousAppLock.releaseAfterPin(this, pkg);
+            AutonomousAppLock.audit(this, "unlock", "user-pin", pkg, true);
             if (AppLockStore.isLocked(this, pkg)) AppLockStore.unlockFor(this, pkg, 5 * 60 * 1000L);
             finish();
             return;
@@ -236,8 +343,7 @@ public class AppLockActivity extends Activity {
         pin.setText("");
     }
 
-    @Override
-    public void onBackPressed() {
-        // 不允许用返回键绕过锁；只能解锁或回桌面。
+    @Override public void onBackPressed() {
+        // 不允许用返回键绕过锁；只能解锁、理论或回桌面。
     }
 }

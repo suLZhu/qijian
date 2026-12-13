@@ -2,7 +2,7 @@ export type AutonomousLockMinutes = 10|20|30
 export type AutonomousLockStatus = {
   enabled:boolean;assistantId:string;pkg:string;packages:string[];eligible:boolean;session:string;
   foregroundSince:number;lockedUntil:number;lockedPkg?:string;label?:string;hasPin:boolean;accessibility:boolean;
-  usageAccess:boolean;allowedPackages?:string[];usage?:Array<{pkg:string;label:string;usedMs:number}>;installed?:boolean
+  usageAccess:boolean;lockOwner?:string;lockMessage?:string;lockEmotion?:string;playClicks?:number;allowedPackages?:string[];usage?:Array<{pkg:string;label:string;usedMs:number}>;installed?:boolean
 }
 export const AUTONOMOUS_LOCK_OPTIONS: readonly AutonomousLockMinutes[]
 export const AUTONOMOUS_LOCK_IDLE_MS:number
@@ -12,11 +12,14 @@ export function setNativeAppLockTheme(palette:Record<'background'|'surface'|'tex
 export function readAutonomousAppLock(includeUsage?:boolean):Promise<AutonomousLockStatus|null>
 export function configureAutonomousAppLock(assistantId:string, packages:readonly string[], enabled:boolean):Promise<boolean>
 export function openAutonomousUsageSettings():Promise<boolean>
-export function applyAutonomousAppLock(args:{assistantId:string;pkg:string;session:string;minutes:AutonomousLockMinutes;message?:string}):Promise<boolean>
+export function applyAutonomousAppLock(args:{assistantId:string;pkg:string;session:string;minutes:AutonomousLockMinutes;message?:string;emotion?:string;reason?:string}):Promise<boolean>
+export function cleanLockText(value:unknown,max?:number):string
+export function syncLockPlayProfile(profile:any):Promise<boolean>
+export function consumeLockEvent():Promise<any>
 export function releaseAutonomousAppLock(assistantId:string,expectedPackage:string):Promise<boolean>
 export function canMountChatAppLock(state:AutonomousLockStatus|null,assistantId:string):boolean
-export function normalizeChatAppLockArgs(args:unknown):{app:string;minutes:AutonomousLockMinutes}|null
-export function applyChatAppLock(assistantId:string,request:{app:string;minutes:AutonomousLockMinutes}):Promise<boolean>
+export function normalizeChatAppLockArgs(args:unknown):{app:string;minutes:AutonomousLockMinutes;message:string;emotion:string;reason:string}|null
+export function applyChatAppLock(assistantId:string,request:{app:string;minutes:AutonomousLockMinutes;message?:string;emotion?:string;reason?:string}):Promise<boolean>
 export function requestsAutonomousUnlock(text:string):boolean
 export function autonomousLockContext(state:AutonomousLockStatus|null,lastUserAt:number,now?:number,sentinelWatching?:boolean):null|{
   assistantId:string;pkg:string;session:string;lastUserAt:number;appLabel:string;idleMinutes:number;foregroundMinutes:number

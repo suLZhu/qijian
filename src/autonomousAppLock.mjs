@@ -1,4 +1,5 @@
 import {Capacitor,registerPlugin} from '@capacitor/core'
+import {lockPermissions,recordLockAudit} from './appLockPlay.mjs'
 
 const name='QijianAutonomousLock'
 let native
@@ -27,33 +28,42 @@ export async function openAutonomousUsageSettings(){
   if(!autonomousAppLockAvailable())return false
   try{return (await plugin().openUsageSettings()).ok===true}catch{return false}
 }
-export async function applyAutonomousAppLock({assistantId,pkg,session,minutes,message}){
-  if(!autonomousAppLockAvailable()||!AUTONOMOUS_LOCK_OPTIONS.includes(minutes))return false
-  try{return (await plugin().apply({assistantId,pkg,session,minutes,message:typeof message==='string'?message.slice(0,120):''})).ok===true}catch{return false}
+export async function applyAutonomousAppLock({assistantId,pkg,session,minutes,message,emotion,reason}){
+  if(!autonomousAppLockAvailable()||!AUTONOMOUS_LOCK_OPTIONS.includes(minutes)||!lockPermissions(assistantId).lock)return false
+  try{const ok=(await plugin().apply({assistantId,pkg,session,minutes,message:cleanLockText(message),emotion:cleanLockText(emotion,16),reason:cleanLockText(reason,60)})).ok===true;recordLockAudit({action:'lock',assistantId,app:pkg,ok,by:'sentinel'});return ok}catch{return false}
+}
+export function cleanLockText(value,max=120){return typeof value==='string'?value.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,max):''}
+export async function syncLockPlayProfile(profile){
+  if(!autonomousAppLockAvailable())return false
+  try{return (await plugin().setPlayProfile(profile)).ok===true}catch{return false}
+}
+export async function consumeLockEvent(){
+  if(!autonomousAppLockAvailable())return null
+  try{return (await plugin().consumeLockEvent())?.event||null}catch{return null}
 }
 export async function releaseAutonomousAppLock(assistantId,expectedPackage){
   const status=await readAutonomousAppLock(false)
-  if(!status?.enabled||status.assistantId!==assistantId||!(status.lockedUntil>Date.now())||!status.lockedPkg||status.lockedPkg!==expectedPackage||!status.packages?.includes(status.lockedPkg))return false
-  try{return (await plugin().release({assistantId,pkg:status.lockedPkg})).ok===true}catch{return false}
+  if(!status?.enabled||!lockPermissions(assistantId).unlock||!(status.lockedUntil>Date.now())||!status.lockedPkg||status.lockedPkg!==expectedPackage||!status.packages?.includes(status.lockedPkg))return false
+  try{const ok=(await plugin().release({assistantId,pkg:status.lockedPkg})).ok===true;recordLockAudit({action:'unlock',assistantId,app:status.label||status.lockedPkg,ok,by:status.lockOwner&&status.lockOwner!==assistantId?'cross':'self'});return ok}catch{return false}
 }
 
 export function canMountChatAppLock(state,assistantId){
-  return Boolean(assistantId&&state?.enabled&&state.assistantId===assistantId&&state.hasPin&&
+  return Boolean(assistantId&&lockPermissions(assistantId).lock&&state?.enabled&&state.hasPin&&
     state.accessibility&&state.usageAccess&&state.packages?.length)
 }
 
 export function normalizeChatAppLockArgs(args){
-  if(!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).some(key=>key!=='app'&&key!=='minutes')||
+  if(!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).some(key=>!['app','minutes','message','emotion','reason'].includes(key))||
     typeof args.app!=='string'||!AUTONOMOUS_LOCK_OPTIONS.includes(args.minutes))return null
   const app=args.app.trim()
   if(!app||app.length>40||/[\x00-\x1f\x7f]/.test(app))return null
-  return {app,minutes:args.minutes}
+  return {app,minutes:args.minutes,message:cleanLockText(args.message),emotion:cleanLockText(args.emotion,16),reason:cleanLockText(args.reason,60)}
 }
 
 export async function applyChatAppLock(assistantId,request){
   const safe=normalizeChatAppLockArgs(request)
-  if(!safe||!autonomousAppLockAvailable())return false
-  try{return (await plugin().applyFromChat({assistantId,...safe})).ok===true}catch{return false}
+  if(!safe||!autonomousAppLockAvailable()||!lockPermissions(assistantId).lock)return false
+  try{const ok=(await plugin().applyFromChat({assistantId,...safe})).ok===true;recordLockAudit({action:'lock',assistantId,app:safe.app,ok,by:'chat'});return ok}catch{return false}
 }
 
 export function requestsAutonomousUnlock(text){
