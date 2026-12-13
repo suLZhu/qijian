@@ -6,7 +6,7 @@ export const PULSE_DRIVES = Object.freeze(['missing','sharing','curiosity','mood
 const ACTION_TYPES = ['status','moment','game','message','call']
 const TRACE_KINDS = ['quiet','scored','decision','action','silent','failed','relief']
 const MIN = 60_000, HOUR = 60*MIN, DAY = 24*HOUR
-const LEASE = 40_000
+const LEASE = 180_000 // own-time 带工具探索（论坛发帖等）需要更长回合；40s 会系统性超时
 export const PULSE_CALL_COOLDOWN_MS = DAY
 const CALL_DUE_GRACE = 3*MIN
 const HIDDEN = Symbol('pulse-page-hidden')

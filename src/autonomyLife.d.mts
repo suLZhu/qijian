@@ -4,7 +4,7 @@ export function readLife(id:string,storage?:any):any
 export function setCheckpoint(id:string,cp:any,now?:number,storage?:any):any
 export function dueCheckpoint(id:string,now?:number,storage?:any):any
 export function consumeCheckpoint(id:string,now?:number,storage?:any):any
-export function nextWakeAt(id:string,storage?:any):number
+export function nextWakeAt(id:string,now?:any,storage?:any):number
 export function detectGoodnight(text:unknown):boolean
 export function detectStopCheck(text:unknown):boolean
 export function sentinelEvent(id:string,event:any,now?:number,storage?:any):{life:any;action:string|null}
@@ -21,3 +21,8 @@ export function peekCheckpoint(id:string,now?:number,storage?:any):any
 export function ackCheckpoint(id:string,cp:any,storage?:any):boolean
 export function failCheckpoint(id:string,cp:any,now?:number,storage?:any):any
 export function ideaDue(id:string,lastUserAt:number,now?:number,storage?:any):any
+export function routineNextAt(routine:any,now?:number):number
+export function dueRoutines(id:string,now?:number,storage?:any):any[]
+export function addRoutine(id:string,routine:any,storage?:any):any
+export function markRoutinesFired(id:string,ids:string[],now?:number,storage?:any):boolean
+export function failRoutines(id:string,ids:string[],now?:number,storage?:any):boolean

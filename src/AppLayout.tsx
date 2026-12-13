@@ -1038,8 +1038,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
                   {quickWorkflow&&currentSettingsTab==='工作流'&&<button type="button" aria-pressed={workflowScope==='all'} onClick={()=>setWorkflowScope('all')}><span>全部</span></button>}
                   {people.map(id=><button type="button" key={id} aria-pressed={workflowAssistant===id&&!(quickWorkflow&&currentSettingsTab==='工作流'&&workflowScope==='all')}
                   title={displayName(id)} onClick={()=>setWorkflowScope(id)}><span>{displayName(id)}</span></button>)}</div>
-                {currentSettingsTab==='工作流'&&props.renderWorkflow&&<button data-icon-action="" className="qj-workflow-create" aria-label="新建工作流" title="新建工作流" type="button"
-                  onClick={()=>setWorkflowNew(count=>count+1)}><IconPlus size={16}/></button>}
+                {/* 工作流已退役：新建入口隐藏，定时改自定闹钟+哨兵，旧数据在面板里一键迁移 */}
               </div>}
               <SettingsContent section={section} selected={subsection} onSelect={setSubsection} render={tab=>tab==='自主生活'
                 ? <ReservedAutonomy key={workflowAssistant} renderExisting={workflowAssistant&&props.renderSettings

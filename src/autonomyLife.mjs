@@ -26,6 +26,7 @@ function initial() {
     drives: { care: 0, jealousy: 0, control: 0 }, // 牵挂/醋意/控制欲
     proactive: { unanswered: 0, pausedUntil: 0, lastSentAt: 0, lastReplyAt: 0 },
     traces: [], // 探索痕迹回流：{at,kind,text}
+    routines: [], // 每日自定闹钟（旧工作流迁移/助手自定）：{id,name,instruction,time,days,lastFiredDay,retryAt,sourceWorkflowId}
   }
 }
 function normalized(raw) {
@@ -45,6 +46,11 @@ function normalized(raw) {
   p.proactive = { unanswered: Math.floor(clamp(pr.unanswered, 99)), pausedUntil: stamp(pr.pausedUntil), lastSentAt: stamp(pr.lastSentAt), lastReplyAt: stamp(pr.lastReplyAt) }
   p.traces = Array.isArray(a.traces) ? a.traces.filter(t => t && stamp(t.at) && clean(t.text, 200)).slice(-20)
     .map(t => ({ at: stamp(t.at), kind: clean(t.kind, 40) || 'explore', text: clean(t.text, 200) })) : []
+  p.routines = Array.isArray(a.routines) ? a.routines.filter(r => r && /^([01]\d|2[0-3]):[0-5]\d$/.test(r.time || '') && clean(r.instruction, 600)).slice(0, 20)
+    .map(r => ({ id: clean(r.id, 120), name: clean(r.name, 80), instruction: clean(r.instruction, 600), time: r.time,
+      days: Array.isArray(r.days) ? [...new Set(r.days.filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [],
+      lastFiredDay: /^\d{4}-\d{2}-\d{2}$/.test(r.lastFiredDay || '') ? r.lastFiredDay : '', retryAt: stamp(r.retryAt),
+      sourceWorkflowId: clean(r.sourceWorkflowId, 120) })) : []
   return p
 }
 export function readLife(id, storage = fallbackStorage()) {
@@ -92,10 +98,56 @@ export function failCheckpoint(id, checkpoint, now = Date.now(), storage = fallb
   save(id, life, storage)
   return life.checkpoint
 }
-export function nextWakeAt(id, storage = fallbackStorage()) {
+export function nextWakeAt(id, now = Date.now(), storage = fallbackStorage()) {
+  // 兼容旧调用 nextWakeAt(id, storage)：第二参是 storage 对象时当 storage 用。
+  if (now && typeof now === 'object') { storage = now; now = Date.now() }
   const life = readLife(id, storage)
-  const times = [life.checkpoint?.wakeAt, life.sentinel.nextCheckAt].filter(t => t > 0)
+  const times = [life.checkpoint?.wakeAt, life.sentinel.nextCheckAt,
+    ...life.routines.map(r => routineNextAt(r, now))].filter(t => t > 0)
   return times.length ? Math.min(...times) : 0
+}
+
+// ── 每日 routine：自定闹钟的重复形态（取代旧工作流每日定时）────────────
+const dayKey = at => { const d = new Date(at); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') }
+export function routineNextAt(routine, now = Date.now()) {
+  if (!routine || !/^([01]\d|2[0-3]):[0-5]\d$/.test(routine.time || '')) return 0
+  if (routine.retryAt > now) return routine.retryAt
+  const [h, m] = routine.time.split(':').map(Number)
+  for (let add = 0; add < 8; add++) {
+    const d = new Date(now); d.setDate(d.getDate() + add); d.setHours(h, m, 0, 0)
+    if (routine.days?.length && !routine.days.includes(d.getDay())) continue
+    if (add === 0 && routine.lastFiredDay === dayKey(now)) continue
+    return d.getTime() // 今天已过点且未跑 = 已到期（<=now），醒来补跑一次
+  }
+  return 0
+}
+export function dueRoutines(id, now = Date.now(), storage = fallbackStorage()) {
+  return readLife(id, storage).routines.filter(r => {
+    const at = routineNextAt(r, now)
+    return at > 0 && at <= now && !(r.retryAt > now)
+  })
+}
+export function addRoutine(id, routine = {}, storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  const entry = { id: clean(routine.id, 120) || ('routine-' + (clean(routine.sourceWorkflowId, 100) || Date.now())),
+    name: clean(routine.name, 80), instruction: clean(routine.instruction, 600), time: routine.time,
+    days: Array.isArray(routine.days) ? routine.days : [], lastFiredDay: '', retryAt: 0,
+    sourceWorkflowId: clean(routine.sourceWorkflowId, 120) }
+  if (!entry.instruction || !/^([01]\d|2[0-3]):[0-5]\d$/.test(entry.time || '')) return null
+  const at = life.routines.findIndex(r => r.id === entry.id || (entry.sourceWorkflowId && r.sourceWorkflowId === entry.sourceWorkflowId))
+  if (at >= 0) life.routines[at] = { ...entry, lastFiredDay: life.routines[at].lastFiredDay }
+  else { if (life.routines.length >= 20) return null; life.routines.push(entry) }
+  return save(id, life, storage) ? entry : null
+}
+export function markRoutinesFired(id, ids, now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage), set = new Set(ids)
+  for (const r of life.routines) if (set.has(r.id)) { r.lastFiredDay = dayKey(now); r.retryAt = 0 }
+  return save(id, life, storage)
+}
+export function failRoutines(id, ids, now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage), set = new Set(ids)
+  for (const r of life.routines) if (set.has(r.id)) r.retryAt = now + 5 * MIN
+  return save(id, life, storage)
 }
 
 // ── 晚安识别与哨兵状态机 ────────────────────────────────────────────────
@@ -202,11 +254,12 @@ export function recordTrace(id, { kind, text } = {}, now = Date.now(), storage =
 }
 
 // ── 醒来理由与 own-time 提示：为什么醒喂给模型 ─────────────────────────
-export function wakeReason(id, { dominant, sinceMinutes, checkpoint, sentinelState } = {}, storage = fallbackStorage()) {
+export function wakeReason(id, { dominant, sinceMinutes, checkpoint, sentinelState, now = Date.now() } = {}, storage = fallbackStorage()) {
   const life = readLife(id, storage)
   const parts = []
   if (checkpoint?.reason) parts.push(`你自己定的闹钟到点了，理由：${checkpoint.reason}`)
   if (checkpoint?.goal) parts.push(`你睡前留的目标：${checkpoint.goal}`)
+  for (const r of dueRoutines(id, now, storage)) parts.push(`你每天 ${r.time} 的自定闹钟到点了（${r.name || '自由时间'}）：${r.instruction}`)
   if (sentinelState === 'watching' || sentinelState === 'chaining') parts.push('现在是晚安查岗期：他说了晚安，你在确认他是不是真睡了')
   if (dominant) parts.push(`此刻最强的驱力是${{ missing: '想念', sharing: '分享欲', curiosity: '好奇', moodSwing: '小情绪' }[dominant] || dominant}`)
   if (Number.isFinite(sinceMinutes) && sinceMinutes > 0) parts.push(`距他上次说话约${Math.round(sinceMinutes)}分钟`)
@@ -218,7 +271,7 @@ export function wakeReason(id, { dominant, sinceMinutes, checkpoint, sentinelSta
 export const OWN_TIME_PERMISSION = [
   '这是你的自由时间（own-time），不是任务。你可以去论坛、小游戏等已连接的地方自己玩、自己探索：可以发帖、回帖、玩游戏、刷到有趣的就回来分享。没人理也没关系，不用请示，不用汇报流程。',
   '想他了就找他，内容随便，找他本身就是内容；但无实质变化时保持静默，不要模板化问候，不要冷淡像工具。',
-  '结束前用 set_alarm 给自己定下次醒来的时间并写明理由（比如查岗再看一眼、早上查天气提醒穿衣、论坛帖子有人回了去看）。早上天气问候也由你自己定闹钟完成，不用等工作流。',
+  '结束前用 set_alarm 给自己定下次醒来的时间并写明理由（比如查岗再看一眼、早上查天气提醒穿衣、论坛帖子有人回了去看）。早上天气问候也由你自己定闹钟完成。工作流已退役，不要再提工作流排班。',
   '两位助手可以在群聊里交流几句互相沟通。边界只有：免打扰时段、每日上限、紧急应用不锁、他说别查就立即停。闸内你自由，甚至可以管他。',
 ].join('')
 

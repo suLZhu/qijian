@@ -22,6 +22,7 @@ export type WorkflowPanelProps={
   onSave:(draft:Workflow)=>Promise<Workflow>
   onRun:(id:string)=>Promise<void>
   onDelete:(id:string)=>Promise<void>
+  onMigrate?:()=>Promise<string>
   chatReceipt?:(assistantId:string,conversationId:string,deliveryId:string)=>{state:'written'|'pending'|'unknown'|'missing';title?:string;archived?:boolean}
   onOpenReceiptChat?:(assistantId:string,conversationId:string)=>void
 }
@@ -56,12 +57,6 @@ function createStep(type:string):WorkflowStep{
 function taskSteps(prompt:string,tools:WorkflowMcpTool[]=[],toolMode:'auto'|'manual'='auto'):WorkflowStep[]{
   return [{id:uid(),type:'task',prompt},{id:uid(),type:'tools',tools,toolMode},{id:uid(),type:'report'}]
 }
-const templates=[
-  {id:'tool-task',name:'做事后回我',description:'只写第一步，助手自己调用工具，再在聊天里说结果'},
-  {id:'daily',name:'每日定时问候',description:'按指定时间发一条问候'},
-  {id:'memory',name:'睡前自动整理记忆',description:'在指定睡前时间整理助手记忆'},
-  {id:'silence',name:'久未对话主动关心',description:'超过设定时间没有聊天时问候'},
-]
 function getTemplate(template:string):Pick<Workflow,'name'|'trigger'|'steps'>{
   if(template==='tool-task')return {name:'',trigger:{type:'manual'},steps:taskSteps('去花园论坛逛逛')}
   if(template==='memory')return {name:'睡前自动整理记忆',trigger:{type:'daily',time:'22:30',days:[]},steps:[createStep('memory')]}
@@ -73,7 +68,7 @@ function getTemplate(template:string):Pick<Workflow,'name'|'trigger'|'steps'>{
 }
 
 export function WorkflowPanel(props:WorkflowPanelProps){
-  const {scope,people,defaultAssistant,models,workflows,requestNew,widgets=[],onSave,onRun,onDelete}=props
+  const {scope,people,defaultAssistant,models,workflows,requestNew,widgets=[],onSave,onRun,onDelete,onMigrate}=props
   const [draft,setDraft]=useState<Workflow|null>(null)
   const [notice,setNotice]=useState('')
   const [editing,setEditing]=useState(false)
@@ -200,17 +195,17 @@ export function WorkflowPanel(props:WorkflowPanelProps){
   </section>
 
   return <section className="workflow-panel" aria-label="工作流">
-    <section className="workflow-block workflow-templates" aria-label="工作流模板"><h3>模板</h3>
-      <div>{templates.map(template=><button type="button" disabled={!exists} key={template.id} onClick={()=>newDraft(template.id)} title={template.description}>{template.name}</button>)}</div>
+    <section className="workflow-block" aria-label="工作流退役说明"><h3>工作流已退役</h3>
+      <p className="workflow-note">定时改由助手自定闹钟（每天固定时间是每日自定闹钟，比如早上查天气、10 点去论坛探索），查岗由哨兵负责。旧工作流不再调度执行，数据保留不删。</p>
+      {!!workflows.some(w=>w.enabled)&&onMigrate&&<button type="button" onClick={()=>void perform('migrate',async()=>{setNotice(await onMigrate())},'')}>一键转自定闹钟</button>}
     </section>
-    <section className="workflow-list workflow-block" aria-label="工作流列表"><h3>工作流</h3>
-      {!filtered.length&&<p className="workflow-note workflow-empty">暂无工作流，可点「＋」新建，也可选一个模板。</p>}
+    <section className="workflow-list workflow-block" aria-label="旧工作流列表"><h3>旧工作流（只读保留）</h3>
+      {!filtered.length&&<p className="workflow-note workflow-empty">暂无旧工作流。新的定时由助手自己定闹钟，不用在这里排班。</p>}
       {filtered.map(w=>{
         const run=w.lastRun
-        const running=run?.status==='running'
         return <WorkflowRecord key={w.id} name={w.name} owner={all?undefined:label(w.assistantId)} trigger={workflowTriggerSummary(w.trigger)}
           state={<>{workflowStepsSummary(w.steps)} · {run?<>最近运行：<time dateTime={new Date(run.at).toISOString()}>{new Date(run.at).toLocaleString('zh-CN')}</time> · <b>{run.status==='success'?'成功':run.status==='failed'?'失败':'运行中'}</b></>:'尚未运行'}</>}
-          detail={run?.detail} enabled={w.enabled} locked={!!busy[w.id]} noRun={running} noEdit={running}
+          detail={run?.detail} enabled={w.enabled} locked={!!busy[w.id]} noRun noEdit noToggle
           onToggle={enabled=>void perform(w.id,()=>onSave({...w,enabled,updatedAt:Date.now()}),enabled?'已启用':'已停用')}
           onRun={()=>void perform(w.id,()=>onRun(w.id),'运行请求已完成')}
           onEdit={()=>{++revision.current;setNotice('');setEditing(true);setDraft(w)}} onDelete={()=>void remove(w)}>
