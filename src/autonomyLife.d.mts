@@ -16,3 +16,8 @@ export function recordUserReply(id:string,now?:number,storage?:any):any
 export function recordTrace(id:string,trace:any,now?:number,storage?:any):any
 export function wakeReason(id:string,ctx?:any,storage?:any):string
 export function isNeverLockApp(label?:string,pkg?:string):boolean
+export const IDEA_PERMISSION:string
+export function peekCheckpoint(id:string,now?:number,storage?:any):any
+export function ackCheckpoint(id:string,cp:any,storage?:any):boolean
+export function failCheckpoint(id:string,cp:any,now?:number,storage?:any):any
+export function ideaDue(id:string,lastUserAt:number,now?:number,storage?:any):any

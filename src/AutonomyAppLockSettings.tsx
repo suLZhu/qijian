@@ -4,7 +4,7 @@ import { autonomousAppLockAvailable, configureAutonomousAppLock, openAutonomousU
 import { readLockPlay, writeLockPlay, readLockAudit, lockPermissions } from './appLockPlay.mjs'
 import './AutonomyAppLockSettings.css'
 
-type Status = NonNullable<Awaited<ReturnType<typeof readAutonomousAppLock>>> & { allowedPackages?: string[] }
+type Status = NonNullable<Awaited<ReturnType<typeof readAutonomousAppLock>>> & { allowedPackages?: string[]; owners?: string[] }
 
 function time(ms: number, withSeconds = false) {
   const seconds = Math.max(0, Math.ceil(ms / 1000))
@@ -68,9 +68,9 @@ export function AutonomyAppLockSettings({ assistantId }: { assistantId: string }
     }
   }, [available])
 
-  const ownsRule = status?.assistantId === assistantId
+  const ownsRule = status?.assistantId === assistantId || (status?.owners ?? []).includes(assistantId)
   const enabled = ownsRule && !!status?.enabled
-  const taken = !!status?.enabled && !ownsRule
+  const taken = false // 双助手共同授权：晏未晞能锁能解，言朔只能解，不再互斥
   const stored = ownsRule ? status?.packages ?? [] : []
   const selected = selection ?? stored
   const allowedPackages = status?.allowedPackages

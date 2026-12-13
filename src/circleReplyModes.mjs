@@ -46,3 +46,9 @@ export function circleMentionAt(text,caret){
   const right=value.slice(end).match(/^[^\s\p{P}@＠]*/u)?.[0].length??0
   return {start,end:end+right,query}
 }
+
+// 助手回复里 @对方 → 对方接话一次（防循环：每轮每人最多被 @ 触发一次）。
+export function circleMentionFollowUps(members, authorId, text, alreadyReplied) {
+  const { targets } = circleReplyTargets(members, String(text || ''), { mode: 'mention' })
+  return targets.filter(m => m.id !== authorId && !alreadyReplied.has(m.id))
+}

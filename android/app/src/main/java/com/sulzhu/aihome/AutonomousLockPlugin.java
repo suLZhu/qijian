@@ -69,7 +69,7 @@ public class AutonomousLockPlugin extends Plugin {
                 List<String> sorted = new ArrayList<>(selected);
                 Collections.sort(sorted);
                 result = new JSObject().put("enabled", AutonomousAppLock.enabled(c))
-                    .put("assistantId", AutonomousAppLock.assistant(c)).put("packages", new JSArray(sorted))
+                    .put("assistantId", AutonomousAppLock.assistant(c)).put("owners", new JSArray(new java.util.ArrayList<>(AutonomousAppLock.owners(c)))).put("packages", new JSArray(sorted))
                     .put("pkg", pkg).put("eligible", eligible).put("lockedPkg", locked)
                     .put("session", live ? AutonomousAppLock.session() : "")
                     .put("foregroundSince", live ? AutonomousAppLock.foregroundSince() : 0L)

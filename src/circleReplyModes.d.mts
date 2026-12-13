@@ -7,3 +7,4 @@ export function circleMentions<T extends Member>(members:readonly T[]):Array<T&{
 export function circleReplyTargets<T extends Member>(members:readonly T[],text:string,prefs:CircleReplyPrefs):{targets:readonly T[];lastSpeaker?:string}
 
 export function circleMentionAt(text:string,caret:number):{start:number;end:number;query:string}|null
+export function circleMentionFollowUps<T extends Member>(members:readonly T[],authorId:string,text:string,alreadyReplied:Set<string>):T[]

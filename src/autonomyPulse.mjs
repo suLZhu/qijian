@@ -242,18 +242,19 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
   globalThis.document?.addEventListener('visibilitychange',visibility)
   globalThis.window?.addEventListener(PULSE_EVENT,listen)
   globalThis.window?.addEventListener('storage',listen)
-  function prepare(id,environment){
+  function prepare(id,environment,force=false){
     const started=now()
     let p=dayState(readPulse(id,storage),started,environment.timeZone)
-    if(globalThis.document?.hidden||!p.enabled||!storage||!keyOf(id))return null
+    if(globalThis.document?.hidden||(!p.enabled&&!force)||!storage||!keyOf(id))return null
     if(p.runId&&p.leaseUntil>started)return null
     const quiet=quietAt(p,localClock(started,environment.timeZone))
-    if(!p.nextAt||p.nextAt>started+4*HOUR){
+    if(force){ /* 自定闹钟到点强制唤醒，不受脉冲排程/开关限制 */ }
+    else if(!p.nextAt||p.nextAt>started+4*HOUR){
       save(id,schedule({...p,scoredAt:started,runId:'',leaseUntil:0},started,quiet,random),storage)
       return null
     }
-    if(p.nextAt>started)return null
-    if(quiet){
+    if(!force&&p.nextAt>started)return null
+    if(quiet&&!force){
       save(id,push(schedule({...p,scoredAt:started,runId:'',leaseUntil:0},started,true,random),{at:started,kind:'quiet'}),storage)
       return null
     }
@@ -272,17 +273,17 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
     if(!save(id,push(leased,{at:started,kind:'decision',dominant,delta}),storage))return null
     return {claim,started,drives:next.drives,dominant,eligible}
   }
-  async function tick(id,environment={}){
+  async function tick(id,environment={},options={}){
     if(stopped||globalThis.document?.hidden||active.has(id)||!keyOf(id))return false
     // Web Locks synchronize the short claim across tabs; do not hold one during network calls.
     const locks=globalThis.navigator?.locks
-    const claim=locks?await locks.request('qijian-pulse:'+id,()=>!stopped&&!active.has(id)?prepare(id,environment):null):prepare(id,environment)
+    const claim=locks?await locks.request('qijian-pulse:'+id,()=>!stopped&&!active.has(id)?prepare(id,environment,options.force):null):prepare(id,environment,options.force)
     if(!claim||stopped)return false
     const controller=new AbortController(),signal=controller.signal
     active.set(id,{claim:claim.claim,controller})
     const current=()=>{
       const latest=readPulse(id,storage)
-      return !stopped&&!globalThis.document?.hidden&&!signal.aborted&&latest.enabled&&latest.runId===claim.claim&&latest.leaseUntil>now()?latest:null
+      return !stopped&&!globalThis.document?.hidden&&!signal.aborted&&(latest.enabled||options.force)&&latest.runId===claim.claim&&latest.leaseUntil>now()?latest:null
     }
     const timeout=setTimeout(()=>controller.abort(),LEASE)
     const untilAbort=(operation)=>new Promise((resolve,reject)=>{

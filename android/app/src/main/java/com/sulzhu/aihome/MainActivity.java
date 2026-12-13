@@ -104,6 +104,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ChatThumbnailPlugin.class);
         registerPlugin(PhoneCallPlugin.class);
         registerPlugin(AutonomousLockPlugin.class);
+        registerPlugin(AutonomyWakePlugin.class);
         registerPlugin(ThemeLauncherPlugin.class);
         super.onCreate(savedInstanceState);
         setupEdgeToEdge();

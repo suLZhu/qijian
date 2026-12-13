@@ -1,0 +1,62 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { setCheckpoint, peekCheckpoint, ackCheckpoint, failCheckpoint, sentinelEvent, readLife, ideaDue } from '../src/autonomyLife.mjs'
+import { circleMentionFollowUps } from '../src/circleReplyModes.mjs'
+import { subscriptionNeedsRefresh, refreshSubscriptionToken } from '../src/subscriptionRefresh.mjs'
+import { saveThemePacks } from '../src/themePack.mjs'
+import { readFileSync } from 'node:fs'
+
+const mem = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) } }
+
+test('闹钟检查点失败不丢失，成功才确认', () => {
+  const s = mem(), now = 1_000_000
+  setCheckpoint('a', { wakeInMinutes: 1, reason: '查岗' }, now, s)
+  const due = peekCheckpoint('a', now + 61_000, s)
+  assert.ok(due)
+  const retried = failCheckpoint('a', due, now + 61_000, s)
+  assert.ok(retried.wakeAt > now + 61_000)
+  assert.equal(ackCheckpoint('a', retried, s), true)
+  assert.equal(peekCheckpoint('a', now + 999_000, s), null)
+})
+
+test('别查只管当晚，隔天晚安复位；息屏确认睡了；早安', () => {
+  const s = mem(), t0 = 1_000_000
+  sentinelEvent('a', { type: 'stop' }, t0, s)
+  assert.equal(sentinelEvent('a', { type: 'goodnight' }, t0 + 3600_000, s).life.sentinel.state, 'daily')
+  const next = sentinelEvent('a', { type: 'goodnight' }, t0 + 13 * 3600_000, s)
+  assert.equal(next.life.sentinel.state, 'watching')
+  assert.equal(sentinelEvent('a', { type: 'screen-off-no-use' }, t0 + 14 * 3600_000, s).action, 'unlock-goodnight')
+  assert.equal(sentinelEvent('a', { type: 'morning' }, t0 + 22 * 3600_000, s).action, 'morning')
+})
+
+test('新想法：一天没找才到期', () => {
+  const s = mem(), now = 100 * 3600_000
+  assert.equal(ideaDue('a', now - 2 * 3600_000, now, s).due, false)
+  assert.equal(ideaDue('a', now - 24 * 3600_000, now, s).due, true)
+})
+
+test('群聊 @对方触发接话且防循环', () => {
+  const members = [{ id: 'yanweixi', name: '晏未晞' }, { id: 'yanshuo', name: '言朔' }]
+  assert.deepEqual(circleMentionFollowUps(members, 'yanweixi', '@言朔 你说呢', new Set(['yanweixi'])).map(m => m.id), ['yanshuo'])
+  assert.deepEqual(circleMentionFollowUps(members, 'yanshuo', '@晏未晞 嗯', new Set(['yanweixi', 'yanshuo'])), [])
+})
+
+test('订阅令牌续期判断与刷新', async () => {
+  const account = { id: '1', channelId: 'gpt', loggedIn: true, refreshToken: 'r', tokenExpiresAt: new Date(0).toISOString() }
+  assert.equal(subscriptionNeedsRefresh(account), true)
+  const out = await refreshSubscriptionToken(account, async () => ({ access_token: 't2', refresh_token: 'r2', expires_in: 3600 }))
+  assert.equal(out.token, 't2'); assert.equal(out.refreshToken, 'r2')
+})
+
+test('主题包存不下抛错不假成功', () => {
+  const bad = { getItem: () => null, setItem: () => { throw Error('quota') }, removeItem: () => {} }
+  assert.throws(() => saveThemePacks([{ id: 'x', name: 'x', tokens: { accent: '#fff' } }], bad), /存不下|校验/)
+})
+
+test('后台底座原生件齐全', () => {
+  const manifest = readFileSync(new URL('../android/app/src/main/AndroidManifest.xml', import.meta.url), 'utf8')
+  for (const k of ['SCHEDULE_EXACT_ALARM', 'RECEIVE_BOOT_COMPLETED', 'AutonomyWakeService', 'AutonomyWakeReceiver'])
+    assert.ok(manifest.includes(k), k)
+  const store = readFileSync(new URL('../android/app/src/main/java/com/sulzhu/aihome/AutonomyWakeStore.java', import.meta.url), 'utf8')
+  assert.ok(store.includes('setExactAndAllowWhileIdle'))
+})

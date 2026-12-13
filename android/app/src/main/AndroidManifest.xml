@@ -140,6 +140,21 @@
             android:exported="false"
             android:foregroundServiceType="microphone|mediaPlayback" />
 
+        <!-- 自主生活：闹钟到点短时前台服务唤醒决策链，干完即停。 -->
+        <service
+            android:name=".AutonomyWakeService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <receiver
+            android:name=".AutonomyWakeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.sulzhu.aihome.autonomy.WAKE" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
+
         <!-- 通知「浮窗回复」：系统快捷回复提交后把文字带回 App。 -->
         <receiver
             android:name=".QuickReplyReceiver"
@@ -201,4 +216,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- 自主生活后台底座：自定闹钟精确唤醒 + 开机重排。 -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 </manifest>

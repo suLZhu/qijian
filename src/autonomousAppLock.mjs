@@ -135,8 +135,11 @@ export function createAutonomousLockRuntime({
       busy=true
       try{
         const state=await readState()
-        if(closed||!state?.assistantId||clock()-lastTriedAt<5*60000)return
-        const watching=sentinelWatching(state.assistantId); const context=autonomousLockContext(state,lastUserAt(state.assistantId),clock(),watching)
+        if(closed||!state?.assistantId)return
+        const watching=sentinelWatching(state.assistantId);
+        // 查岗期节流跟连锁间隔走（越查越勤），不再被固定 5 分钟压住；日常仍 5 分钟。
+        if(clock()-lastTriedAt<(watching?45000:5*60000))return
+        const context=autonomousLockContext(state,lastUserAt(state.assistantId),clock(),watching)
         if(!context||(!watching&&didDecide(context.assistantId,context.lastUserAt)))return
         if(watching)onForeground?.(context.assistantId,{label:context.appLabel,pkg:context.pkg})
         lastTriedAt=clock()

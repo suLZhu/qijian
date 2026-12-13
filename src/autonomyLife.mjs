@@ -22,7 +22,7 @@ export const SENTINEL_STATES = Object.freeze(['daily', 'watching', 'chaining', '
 function initial() {
   return {
     checkpoint: null, // {goal,state,stopCondition,wakeAt,reason,setAt}
-    sentinel: { state: 'daily', goodnightAt: 0, checks: 0, lastCheckAt: 0, nextCheckAt: 0, lockedApps: [], stoppedByUser: false },
+    sentinel: { state: 'daily', goodnightAt: 0, checks: 0, lastCheckAt: 0, nextCheckAt: 0, lockedApps: [], stoppedByUser: false, stoppedAt: 0 },
     drives: { care: 0, jealousy: 0, control: 0 }, // 牵挂/醋意/控制欲
     proactive: { unanswered: 0, pausedUntil: 0, lastSentAt: 0, lastReplyAt: 0 },
     traces: [], // 探索痕迹回流：{at,kind,text}
@@ -38,7 +38,7 @@ function normalized(raw) {
     goodnightAt: stamp(s.goodnightAt), checks: Math.floor(clamp(s.checks, 99)),
     lastCheckAt: stamp(s.lastCheckAt), nextCheckAt: stamp(s.nextCheckAt),
     lockedApps: Array.isArray(s.lockedApps) ? s.lockedApps.filter(x => typeof x === 'string').slice(-10) : [],
-    stoppedByUser: s.stoppedByUser === true,
+    stoppedByUser: s.stoppedByUser === true, stoppedAt: stamp(s.stoppedAt),
   }
   for (const d of ['care', 'jealousy', 'control']) p.drives[d] = clamp(a.drives?.[d], 100)
   const pr = a.proactive || {}
@@ -74,6 +74,24 @@ export function consumeCheckpoint(id, now = Date.now(), storage = fallbackStorag
   save(id, life, storage)
   return c
 }
+export function peekCheckpoint(id, now = Date.now(), storage = fallbackStorage()) {
+  const c = readLife(id, storage).checkpoint
+  return c && c.wakeAt <= now ? c : null
+}
+// 决策成功才确认消费；失败保留检查点并短退避，闹钟不丢失。
+export function ackCheckpoint(id, checkpoint, storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  if (!life.checkpoint || life.checkpoint.wakeAt !== checkpoint?.wakeAt) return false
+  life.checkpoint = null
+  return save(id, life, storage)
+}
+export function failCheckpoint(id, checkpoint, now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  if (!life.checkpoint || life.checkpoint.wakeAt !== checkpoint?.wakeAt) return null
+  life.checkpoint = { ...life.checkpoint, wakeAt: now + 5 * MIN }
+  save(id, life, storage)
+  return life.checkpoint
+}
 export function nextWakeAt(id, storage = fallbackStorage()) {
   const life = readLife(id, storage)
   const times = [life.checkpoint?.wakeAt, life.sentinel.nextCheckAt].filter(t => t > 0)
@@ -102,12 +120,14 @@ export function sentinelEvent(id, event = {}, now = Date.now(), storage = fallba
   }
   switch (event.type) {
     case 'goodnight':
+      // 「别查」只管当晚：隔天（或 12 小时后）再说晚安，查岗自动复位。
+      if (s.stoppedByUser && now - (s.stoppedAt || 0) > 12 * HOUR) { s.stoppedByUser = false; s.stoppedAt = 0 }
       if (s.stoppedByUser) break
       s.state = 'watching'; s.goodnightAt = now; s.checks = 0; s.lockedApps = []
       s.nextCheckAt = now + 3 * MIN; bump(20, 0, 5)
       break
     case 'stop':
-      s.state = 'daily'; s.stoppedByUser = true; s.nextCheckAt = 0; bump(-50, -50, -50); action = 'resolved'
+      s.state = 'daily'; s.stoppedByUser = true; s.stoppedAt = now; s.nextCheckAt = 0; bump(-50, -50, -50); action = 'resolved'
       break
     case 'foreground': {
       // 说了晚安却在刷勾选应用（且非紧急应用）→ 查岗；连锁间隔由驱力缩短
@@ -133,10 +153,10 @@ export function sentinelEvent(id, event = {}, now = Date.now(), storage = fallba
       }
       break
     case 'morning':
-      if (s.state === 'sleeping') { s.state = 'daily'; s.stoppedByUser = false; action = 'morning' }
+      if (s.state === 'sleeping') { s.state = 'daily'; s.stoppedByUser = false; s.stoppedAt = 0; action = 'morning' }
       break
     case 'new-day':
-      s.stoppedByUser = false; if (s.state === 'sleeping') s.state = 'daily'
+      s.stoppedByUser = false; s.stoppedAt = 0; if (s.state === 'sleeping') s.state = 'daily'
       break
   }
   save(id, life, storage)
@@ -201,3 +221,16 @@ export const OWN_TIME_PERMISSION = [
   '结束前用 set_alarm 给自己定下次醒来的时间并写明理由（比如查岗再看一眼、早上查天气提醒穿衣、论坛帖子有人回了去看）。早上天气问候也由你自己定闹钟完成，不用等工作流。',
   '两位助手可以在群聊里交流几句互相沟通。边界只有：免打扰时段、每日上限、紧急应用不锁、他说别查就立即停。闸内你自由，甚至可以管他。',
 ].join('')
+
+// ── 新想法主动消息：一天没找他，醒来把想法落对话框，打开可见 ──────────
+export function ideaDue(id, lastUserAt, now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  const awayMs = lastUserAt > 0 ? now - lastUserAt : 0
+  return {
+    due: awayMs >= 20 * HOUR && proactiveGate(id, now, storage).allowed,
+    awayHours: Math.floor(awayMs / HOUR),
+    traces: life.traces.slice(-3),
+    checkpoint: life.checkpoint,
+  }
+}
+export const IDEA_PERMISSION = '如果你这段时间探索或思考后有了新想法（结合你们聊过的事、他的近况、你看到的东西），就主动发一条消息告诉他，像朋友想起一件事顺手分享，不要模板问候、不要汇报流程、不要编造没发生的事。没有新想法就安静。'

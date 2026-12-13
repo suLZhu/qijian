@@ -181,7 +181,9 @@ export function loadThemePacks(storage = globalThis.localStorage) {
 
 export function saveThemePacks(list, storage = globalThis.localStorage) {
   const clean = (Array.isArray(list) ? list : []).map((p) => normalizeThemePack(p)).slice(0, 24)
-  try { storage?.setItem(PACKS_KEY, JSON.stringify(clean)) } catch { /* 存不下就不持久化 */ }
+  try { storage?.setItem(PACKS_KEY, JSON.stringify(clean)) } catch { throw new Error('主题包太大，存不下，未导入。先删几个旧包再试。') }
+  // 回读校验，防假成功（写了但重启即丢）。
+  if (storage && loadThemePacks(storage).length !== clean.length) throw new Error('主题包保存校验失败，未导入。')
   return clean
 }
 
@@ -201,7 +203,7 @@ export function getActivePackId(storage = globalThis.localStorage) {
 }
 
 export function setActivePack(id, storage = globalThis.localStorage) {
-  try { if (id) storage?.setItem(ACTIVE_PACK_KEY, id); else storage?.removeItem(ACTIVE_PACK_KEY) } catch { /* ignore */ }
+  try { if (id) storage?.setItem(ACTIVE_PACK_KEY, id); else storage?.removeItem(ACTIVE_PACK_KEY) } catch { throw new Error('主题选择保存失败。') }
 }
 
 // Old built-in selections stored only their ID. Clear that reference, but

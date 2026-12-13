@@ -27,7 +27,7 @@ import {observeComposerSize} from './composerSizing'
 import {useChatComposerIme} from './useChatComposerIme'
 import {useChatBottomFollow} from './useChatBottomFollow'
 import {pushBackHandler} from './backStack.mjs'
-import {circleMentionAt,circleMentions,circleReplyPrefs,circleReplyTargets} from './circleReplyModes.mjs'
+import {circleMentionAt,circleMentions,circleReplyPrefs,circleReplyTargets,circleMentionFollowUps} from './circleReplyModes.mjs'
 import {circleReplyHint} from './circleReply.mjs'
 import {PaperPanel} from './WindowHome'
 import {PaperFooterPrint,PaperHeaderPrint} from './PaperHeaderPrint'
@@ -580,7 +580,8 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
     request.current=controller;setBusy(true)
     const failed:string[]=[]
     try{
-      for(const target of targets){
+      const queue=[...targets];const replied=new Set<string>()
+      for(let qi=0;qi<queue.length;qi++){const target=queue[qi];replied.add(target.id)
         if(controller.signal.aborted)break
         const messageId=id()
         setTyping({member:target,messageId})
@@ -591,6 +592,8 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
           const row={id:messageId,at:iso(),authorId:target.id,authorName:target.name,text:result}
           if(!saveHistory(old=>[...old,row]))break
           recent.push(row)
+          // 助手回复里 @对方 → 对方接话一次，防循环。
+          for(const next of circleMentionFollowUps(members,target.id,result,replied))queue.push(next)
         }catch(error){if(!controller.signal.aborted)failed.push(target.name+'：'+circleReplyHint(error))}
       }
     }finally{
