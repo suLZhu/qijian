@@ -8,6 +8,7 @@ export interface EmotionState {
 }
 export type EmotionRequest = {stream:false;temperature:number;messages:{role:string;content:string}[]}
 export const EMOTION_TAGS: readonly EmotionTag[]
+export const EMOTION_FACES: Readonly<Record<EmotionTag,string>>
 export function cleanInnerPhrase(value:unknown):string
 export function normalizeEmotionState(value:unknown):EmotionState|null
 export function parseEmotionResponse(value:unknown):EmotionState|null

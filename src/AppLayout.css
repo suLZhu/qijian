@@ -316,7 +316,6 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
   font-size: var(--type-meta);
   line-height: var(--ui-copy-line);
   flex: 0 1 auto;
-  min-width: 2.5em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -343,6 +342,7 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
   .qj-chat-title-line .qj-emotion-status[data-emotion="思念"]{--qj-emotion-line:color-mix(in srgb,var(--qj-mood-ok,var(--ok)) 70%,var(--running))}
 }
 .qj-emotion-status > span {
+  display:inline-block;font-size:1.55em;line-height:1;vertical-align:-0.12em;
   animation: qj-emotion-appear 180ms ease-out both;
 }
 @keyframes qj-emotion-appear { from { opacity: .35; } to { opacity: 1; } }

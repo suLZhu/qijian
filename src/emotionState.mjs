@@ -1,4 +1,10 @@
 export const EMOTION_TAGS = Object.freeze(['悸动','渴慕','撩拨','沉溺','偏爱','妒意','委屈','嗔怒','戏谑','雀跃','思念','平淡'])
+// Beside the name the emotion shows as a yellow face, not a word; the tag
+// itself stays in title/aria-label and in the mood dashboard.
+export const EMOTION_FACES = Object.freeze({
+  悸动:'😳',渴慕:'😍',撩拨:'😏',沉溺:'😌',偏爱:'😘',妒意:'😒',
+  委屈:'😔',嗔怒:'😤',戏谑:'😜',雀跃:'😁',思念:'🥺',平淡:'🙂',
+})
 const tags = new Set(EMOTION_TAGS)
 const han = /^(?=\p{Unified_Ideograph}|[〇])\p{Script=Han}$/u
 

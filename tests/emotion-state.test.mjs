@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
-import { EMOTION_TAGS, buildEmotionRequest, classifyTurnEmotion, cleanInnerPhrase, parseEmotionResponse } from '../src/emotionState.mjs'
+import { EMOTION_FACES, EMOTION_TAGS, buildEmotionRequest, classifyTurnEmotion, cleanInnerPhrase, parseEmotionResponse } from '../src/emotionState.mjs'
 import { saveTurnEmotion, readLatestEmotion, readRecentTurnEmotions } from '../src/emotionStore.mjs'
 import { localHandle } from '../src/localBackend.mjs'
 import { selectMemoryRecall } from '../src/memoryRecall.mjs'
@@ -20,6 +20,9 @@ const call = async(path,data)=>{
 
 test('仅接受十二枚举，修复围栏、数组内容、噪声短语和扩展区汉字',()=>{
   assert.equal(new Set(EMOTION_TAGS).size,12)
+  assert.deepEqual(Object.keys(EMOTION_FACES).sort(),[...EMOTION_TAGS].sort())
+  assert.equal(new Set(Object.values(EMOTION_FACES)).size,12)
+  assert.equal(EMOTION_FACES.雀跃,'😁');assert.equal(EMOTION_FACES.委屈,'😔');assert.equal(EMOTION_FACES.偏爱,'😘')
   assert.deepEqual(parseEmotionResponse({choices:[{message:{content:[{text:'```json\n'+JSON.stringify(state)+'\n```'}]}}]}),state)
   assert.equal(cleanInnerPhrase('𠀀！ 别\n离··这🙂么远F'), '𠀀别离这么远')
   assert.equal(cleanInnerPhrase('🔥x，妒！'), '')
