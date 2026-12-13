@@ -38,6 +38,18 @@ test('routing keeps capabilities separate and expands only permitted, matching t
  assert(!names(plan.schemas()).includes(TOOL_LOOKUP))
 })
 
+test('note intent mounts bound Notion read tools without naming the service',()=>{
+ const notionRoutes=new Map([
+  ['mcp_n_notion_search',{name:'notion-search',connectionName:'Notion'}],
+  ['mcp_n_notion_fetch',{name:'notion-fetch',connectionName:'Notion'}],
+ ])
+ const tools=[...local,...[...notionRoutes.keys()].map(name=>def(name,800))]
+ const plan=createChatToolMountPlan(tools,{text:'帮我查一下我的笔记里写了什么',routes:notionRoutes})
+ assert(names(plan.schemas()).includes('mcp_n_notion_search'))
+ const idle=createChatToolMountPlan(tools,{text:'晚安，做个好梦',routes:notionRoutes})
+ assert(!names(idle.schemas()).some(name=>name.includes('notion')))
+})
+
 test('one-time Latent recall stays available on opening and drops after success without blocking recall later',()=>{
  let complete=false
  const plan=createChatToolMountPlan(all,{text:'早',routes,allowOpening:true,isCompleted:n=>complete&&n.endsWith('latent_session_start')})
