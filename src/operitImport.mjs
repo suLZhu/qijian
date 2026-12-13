@@ -175,7 +175,7 @@ const activateImport = (row,now) => reviseMemory(row,{...row,lifecycle:'active',
 
 export function importOperitMemories(person, imported, db) {
   if (!person) throw new Error('请选择要导入的助手。')
-  return memoryTransaction(person, (rows, store) => {
+  return memoryTransaction(person, (rows, store, controls) => {
     const ids = new Map(rows.map(row => [row.id,row]))
     const duplicates = new Set(rows.map(row => JSON.stringify([row.title,row.content])))
     const live = new Set(rows.filter(row=>row.lifecycle==='active'&&!unavailableImport(row)).map(sameImport))
@@ -185,6 +185,7 @@ export function importOperitMemories(person, imported, db) {
     for (const row of imported) {
       const fingerprint = JSON.stringify([row.title,row.content])
       const key = sameImport(row)
+      if (controls?.has('destroyed:'+row.id)) continue // 已销毁的导入记忆不因重导入复活
       const existing = ids.get(row.id)
       if(existing){
         // A previously imported copy can still be pending, e.g. after restoring
@@ -208,7 +209,7 @@ export function importOperitMemories(person, imported, db) {
       added++
     }
     return {added,skipped:imported.length-added-activated,...(activated?{activated}:{})}
-  }, db)
+  }, db, undefined, imported.map(row=>'destroyed:'+row.id))
 }
 
 

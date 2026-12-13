@@ -240,7 +240,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
     setNotice('')
     try {
       await transitionMemoryRecord(record.id, lifecycle, record.person)
-      setNotice(`「${record.title}」${lifecycle === 'active' ? '已生效' : lifecycle === 'rejected' ? '已拒绝（保留墓碑，不会再次提议）' : '已归档'}。`)
+      setNotice(`「${record.title}」${lifecycle === 'active' ? '已生效' : lifecycle === 'rejected' ? '已拒绝（相同内容不会再次提议）' : '已归档'}。`)
       await refresh()
       return true
     } catch (e) { setActionError(e instanceof Error ? e.message : '记忆状态变更失败'); return false }

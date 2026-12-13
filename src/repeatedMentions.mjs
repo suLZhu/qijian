@@ -10,6 +10,8 @@ import { isPrivateMemory} from './memoryPrivacy.mjs'
 const SENSITIVE=/(?:密码|验证码|身份证|银行卡|密钥|手机号|住址|病历|用药|api[ _-]?key|token|https?:\/\/)/iu
 const GENERIC=new Set(['今天','昨天','明天','刚才','最近','现在','时候','事情','东西','真的','感觉','知道','觉得','可以','没有','就是','还是','已经','因为','所以','但是','如果','然后','什么','怎么','这样','那样','一个','我们','你们','他们','自己','不要','想要','喜欢','不喜欢','开心','难过','上班','工作','回家','吃饭','睡觉','哈哈','哈哈哈','嗯嗯','好的','好吧','是的','不是','有点','一下','一起','出去','回来','看到','听说','想起','提到','聊到','说起'])
 const norm=s=>String(s||'').normalize('NFKC').toLowerCase()
+// 销毁后同主题不再提议：只存短语哈希的拦截标记，不含正文。
+export const repeatedBlockedControl=phrase=>{let h=5381;const t=norm(phrase);for(let i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i))>>>0;return 'repeated-blocked:'+h}
 
 // 从用户消息里抽 4~8 字中文短语，统计跨消息/跨窗/跨天出现频次。
 export function detectRepeatedMentions(conversations,{allow=()=>true,minMentions=3,limit=5}={}){
@@ -71,14 +73,14 @@ if(!person)return{created:0,topics:[]}
 const topics=detectRepeatedMentions(conversations,{allow,minMentions,limit:limit*3})
 if(!topics.length)return{created:0,topics:[]}
 const stamp=new Date(now).toISOString()
-return memoryTransaction(person,(rows,store)=>{
+return memoryTransaction(person,(rows,store,controls)=>{
 let created=0;const made=[]
 for(const topic of topics){
 if(created>=limit)break
 const blocked=rows.some(row=>!row.deletedAt&&(
 phraseOf(row).includes(topic.phrase)||
 norm(row.title).includes(topic.phrase)&&row.createdBy==='system'&&String(row.keywords||'').includes('反复提及')))
-if(blocked)continue
+if(blocked||controls?.has(repeatedBlockedControl(topic.phrase)))continue
 const first=topic.anchors[0]
 const record=normalizeMemory({id:crypto.randomUUID(),person,scope:'private',lifecycle:'candidate',
 createdBy:'system',category:'其他',title:('反复提及：'+topic.phrase).slice(0,90),
@@ -92,7 +94,7 @@ occurredAt:topic.lastAt||stamp,createdAt:stamp,updatedAt:stamp,recallCount:0})
 store.add(record);rows.push(record);created++;made.push(topic.phrase)
 }
 return{created,topics:made}
-},db)
+},db,undefined,topics.map(t=>repeatedBlockedControl(t.phrase)))
 }
 
 export async function listRepeatedMentionCandidates(person,db){

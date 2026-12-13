@@ -74,7 +74,7 @@ if(!msg?.id||!['user','assistant'].includes(msg.role)||msg.nonFactual||msg.taskR
 const content=typeof msg.content==='string'?msg.content.trim():''
 if(!content||!allow(conv,msg))return
 const key=keyOf(conv.id,msg.id);seen.add(key)
-const hash=content.length+':'+content.slice(0,64)
+let h=5381;for(let i=0;i<content.length;i++)h=((h<<5)+h+content.charCodeAt(i))>>>0;const hash=content.length+':'+h
 const old=docs.get(key)
 if(old&&old.hash===hash&&old.index===index)return
 if(old)remove(key)

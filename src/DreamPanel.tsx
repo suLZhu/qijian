@@ -65,26 +65,26 @@ export function DreamPanel({person,conversations=[],onRun,diagnostic=false}:{
   const latest=data?.jobs[0]
   const latestMode=data?.jobs.find(job=>job.mode)?.mode
   return <section className="memory-panel-section">
-    <h4>{diagnostic ? '做梦任务' : '做梦整理'}</h4>
+    <h4>{diagnostic ? '做梦任务' : '本机夜记'}</h4>
     <p role="status">{latestMode ? modeLabel[latestMode] : '等待检测运行模式'}{latest && ' · '+jobs[latest.status]}</p>
     {latest?.reason && <p>{latest.reason}</p>}
     {error && <p role="alert">{error}</p>}
-    {!diagnostic&&onRun&&<form className="memory-dream-schedule" aria-label="做梦整理时间" onSubmit={event=>{
+    {!diagnostic&&onRun&&<form className="memory-dream-schedule" aria-label="本机夜记时间" onSubmit={event=>{
       event.preventDefault()
       writeLocalAuto({dreamEnabled:schedule.dreamEnabled,dreamTime:schedule.dreamTime},person)
       const persisted=readLocalAuto(person)
-      if(persisted.dreamEnabled!==schedule.dreamEnabled||persisted.dreamTime!==schedule.dreamTime){setError('未能保存该助手的做梦时间。');return}
+      if(persisted.dreamEnabled!==schedule.dreamEnabled||persisted.dreamTime!==schedule.dreamTime){setError('未能保存该助手的夜记时间。');return}
       setSchedule(persisted);setScheduleSaved(true);setError('')
     }}>
       <label><input type="checkbox" checked={schedule.dreamEnabled}
-        onChange={event=>{setSchedule({...schedule,dreamEnabled:event.target.checked});setScheduleSaved(false)}}/>定时做梦整理</label>
-      <label>每天 <input type="time" aria-label="做梦整理时间" value={schedule.dreamTime} required
+        onChange={event=>{setSchedule({...schedule,dreamEnabled:event.target.checked});setScheduleSaved(false)}}/>定时生成本机夜记</label>
+      <label>每天 <input type="time" aria-label="本机夜记时间" value={schedule.dreamTime} required
         onChange={event=>{setSchedule({...schedule,dreamTime:event.target.value});setScheduleSaved(false)}}/></label>
-      <button type="submit">保存做梦时间</button>
+      <button type="submit">保存夜记时间</button>
       <small>有新对话才生成本机夜记，不联网，不把梦境当成真实记忆。当天到点且栖间在运行时执行。</small>
-      {scheduleSaved&&<small role="status">做梦时间已保存。</small>}
+      {scheduleSaved&&<small role="status">夜记时间已保存。</small>}
     </form>}
-    {onRun && <button type="button" disabled={busy} onClick={()=>void run()}>{busy ? '整理中…' : '立即做梦整理'}</button>}
+    {onRun && <button type="button" disabled={busy} onClick={()=>void run()}>{busy ? '生成中…' : '立即生成本机夜记'}</button>}
     {latest?.counts && <p>合并 {latest.counts.merged} · 归档 {latest.counts.archived||0} · 关联 {latest.counts.linked} · 摘要 {latest.summaryCount||0}</p>}
     {!!data?.relations.length && <details><summary>事实关联</summary><ul>{data.relations.map(row=><li key={row.id}>
       {({merge:'已合并',observe:'疑似同一事件',link:'已关联'})[row.decision as 'merge'|'observe'|'link']} · 证据 {row.evidenceMessageIds.join('、')}

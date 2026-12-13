@@ -4,6 +4,7 @@ import {currentLargeChats, durableSnapshot, largeChatEnabled, stripChatSnapshot,
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import { INTIMATE_MEMORY_LEVEL, isPrivateMemory, memoryPrivacyLevel } from './memoryPrivacy.mjs'
 import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
+import { repeatedBlockedControl } from './repeatedMentions.mjs'
 import { emotionTurnId } from './emotionStore.mjs'
 import { inMemoryPartition, memoryIdempotencyKey, memoryKey, normalizeMemory, reviseMemory } from './memorySchema.mjs'
 import { eligibleForRecall, recordMemoryRecall, softArchiveMemory, tierForMemory } from './memoryActivity.mjs'
@@ -830,6 +831,7 @@ export async function localHandle(path, init) {
           // Content-free marker: backups carry it, restores honour it, and
           // an older backup holding this record cannot bring it back.
           saveControl('destroyed:'+id,{memoryId:id,destroyedAt:nowISO()})
+          if(String(record.keywords||'').includes('反复提及')){const phrase=String(record.keywords).split(/[,，、\s]+/u).filter(Boolean)[0];if(phrase)saveControl(repeatedBlockedControl(phrase),{destroyedAt:nowISO()})}
           store.delete(memoryKey(record))
         } else if (Boolean(record.deletedAt) !== (action === 'trash')) {
           const at = nowISO()

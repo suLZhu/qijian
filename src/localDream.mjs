@@ -9,7 +9,7 @@ const sensitive=/密码|验证码|身份证|银行卡|密钥|api[ _-]?key|token|
 export function localDreamEvidence(conversations, now, partition){
   const evidence=[]
   for(const session of conversations||[]){
-    if(!session.id||session.archived||isPrivateMemory(session)||!inMemoryPartition(session,partition))continue
+    if(!session.id||isPrivateMemory(session)||!inMemoryPartition(session,partition))continue
     for(const row of (session.messages||[]).slice(-64)){
       if(!row.id||row.role!=='user'||row.taskRunId||row.nonFactual||isPrivateMemory(row)||row.attachments?.length||typeof row.content!=='string')continue
       const at=Date.parse(row.at||row.createdAt||'')

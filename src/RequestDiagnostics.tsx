@@ -56,11 +56,11 @@ function readDiagnostics(){
     repeats.set(key,run)
   }
   for(const [index,entry] of getGenDebugLog().slice().reverse().entries()){
-    const group=entry.stage==='dream_job'?'dream':entry.stage==='memory_procedure'?'memory':entry.stage==='memory_recall'?'recall':null
+    const group=entry.stage==='dream_job'?'dream':entry.stage==='memory_procedure'?'memory':['memory_recall','history_preflight','memory_recall_incomplete','context_budget_guard'].includes(entry.stage)?'recall':null
     if(!group)continue
     rows[group].push({
       id:entry.iso+'-'+index,at:entry.iso,stage:entry.stage,
-      label:group==='dream'?'任务结果':group==='memory'?'记忆潜规则':'记忆召回',
+      label:group==='dream'?'任务结果':group==='memory'?'记忆潜规则':entry.stage==='history_preflight'?'历史预检':entry.stage==='memory_recall_incomplete'?'召回未完成':entry.stage==='context_budget_guard'?'预算守卫':'记忆召回',
       detail:()=>JSON.stringify(entry.detail,null,2),
     })
   }
