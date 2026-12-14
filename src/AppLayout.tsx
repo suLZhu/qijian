@@ -1013,7 +1013,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       </div>}
       {view === 'phone-mood' && <div className="assistant-theme-scope phone-theme-scope" data-background={props.chatBackground} style={phoneThemeStyle}>
         <PaperFooterPrint slot={paperSlot}/>
-        <PhoneMoodDashboard key={person} person={person}/>
+        <PhoneMoodDashboard key={person} person={person} name={displayName(person)}/>
       </div>}
       {view === 'album' && <div className="assistant-theme-scope phone-theme-scope" data-background={props.chatBackground} style={phoneThemeStyle}><PaperFooterPrint slot={paperSlot}/><PhotoAlbum key={person} person={person}/></div>}
       {view==='phone-call'&&<div className="assistant-theme-scope phone-theme-scope phone-call-theme-scope" data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>

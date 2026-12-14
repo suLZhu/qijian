@@ -66,3 +66,22 @@
 
 .phone-mood-phrase-settings{flex-basis:100%;display:grid;gap:var(--space-1-half)}
 .phone-mood-phrase-settings .soft-select{justify-self:start}
+.phone-mood-card{background:color-mix(in srgb,var(--bg-surface,var(--bg-subtle)) 72%,transparent);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-card,18px);padding:var(--space-3);margin-block-start:var(--space-3)}
+.phone-mood-dashboard>.phone-mood-card:first-child{margin-block-start:0}
+.phone-mood-section+.phone-mood-section{border-block-start:none}
+.phone-mood-face{display:flex;gap:var(--space-3);align-items:center}
+.phone-mood-emoji{font-size:52px;line-height:1}
+.phone-mood-name{font-size:var(--type-title)}
+.phone-mood-weather h2{font-size:var(--type-item);color:var(--accent-color);margin:0}
+.phone-mood-quote{font-size:var(--type-title);line-height:1.75;margin-block:var(--space-3) var(--space-2)}
+.phone-mood-drive{grid-template-columns:minmax(0,1fr) max-content;padding-block:var(--space-2);border-block-end:1px dashed var(--divider-color)}
+.phone-mood-drive:last-child{border-block-end:none}
+.phone-mood-drive>span:first-child{display:grid;gap:2px}
+.phone-mood-drive-label{font-size:var(--type-item)}
+.phone-mood-dots{letter-spacing:4px;font-size:15px;white-space:nowrap;color:var(--divider-color)}
+.phone-mood-dots i{font-style:normal}
+.phone-mood-dots i[data-on]{color:var(--accent-color)}
+.phone-mood-timeline li,.phone-mood-notes li{padding-block:var(--space-2);border-block-end:1px dashed var(--divider-color)}
+.phone-mood-timeline li:last-child,.phone-mood-notes li:last-child{border-block-end:none}
+.phone-mood-notes li{border-inline-start:none;padding-inline-start:0}
+.phone-mood-foot{text-align:center;color:var(--text-secondary);font-size:var(--type-caption);letter-spacing:.18em;margin-block-start:var(--space-4)}
