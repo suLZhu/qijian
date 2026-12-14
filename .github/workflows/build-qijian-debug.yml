@@ -53,7 +53,8 @@ jobs:
       - name: Chromium startup smoke test
         run: |
           npm install --no-save --no-audit --no-fund --prefer-offline --fetch-retries=3 puppeteer-core
-          CHROME_BIN="$(command -v google-chrome || command -v chromium)" node tests/smoke-startup.mjs
+          set -o pipefail
+          CHROME_BIN="$(command -v google-chrome || command -v chromium)" node tests/smoke-startup.mjs 2>&1 | tee /tmp/smoke.log || { grep -E "^(FAIL|Browser errors|Current UI|AssertionError|Error:)" -A3 /tmp/smoke.log | tail -c 3500 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; }
       - name: Sync Capacitor
         run: npx cap sync android
       - name: Use runner native AAPT2
