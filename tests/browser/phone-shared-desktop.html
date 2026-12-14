@@ -1,0 +1,77 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body class="base-ui"><div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {UiDialogHost} from '/src/UiDialogHost.tsx'
+import {phoneLayoutKey} from '/src/phoneGrid.mjs'
+import {desktopPlayers} from '/src/phoneDesktopSharing.mjs'
+import {resolveDesktopSlot} from '/src/PhoneDesktop.tsx'
+import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
+import {handleBack} from '/src/backStack.mjs'
+import '/src/index.css'
+const root=createRoot(document.querySelector('#app')),q=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)]
+const people=[{id:'a',name:'晏未晞'},{id:'b',name:'言朔'}]
+const seed=(owner,title)=>localStorage.setItem(phoneLayoutKey(owner),JSON.stringify({schemaVersion:1,kind:"desktop",items:[{id:'shared-id',type:'custom',size:'2×2',x:0,y:0,hidden:false,state:{title,game:'gomoku'}}]}))
+const wait=async(fn,msg)=>{for(let i=0;i<200;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20))}throw Error(msg)}
+const check=(bool,msg)=>{if(!bool)throw Error(msg)}
+const click=async(s)=>(await wait(()=>q(s),'没有 '+s)).click()
+const btn=label=>'button[aria-label="'+label+'"]'
+const textBtn=text=>wait(()=>all('button').find(x=>x.textContent.trim()===text),'没有 '+text)
+const events=[]
+try{
+ seed('a','小晏五子棋');seed('b','言朔五子棋')
+ root.render(React.createElement(React.Fragment,null,React.createElement(AppLayout,{
+   assistants:people,appearanceStyle:themeStyle(DEFAULT_THEME),renderWorkflow:()=>null,renderSettings:(tab,id)=>React.createElement('div',{'data-autonomy-owner':id},'自主生活'),
+   onPhoneWidgetEvent:async(event)=>{events.push(event);return event.kind==='user_action'?{type:'gomoku_move',row:2,column:(event.state.moves.length+1)/2}:null},
+   renderMemorySpace:(id,tab)=>React.createElement('div',{'data-memory-owner':id,'data-memory-tab':tab}),
+ }),React.createElement(UiDialogHost)))
+ await click('.qj-home-chat-entry')
+ const group=await wait(()=>q('.qj-chat-header-actions'),'没有聊天顶栏')
+ const icons=[...group.children],boxes=icons.map(b=>b.getBoundingClientRect())
+ check(icons.map(b=>b.getAttribute('aria-label')).join()===['打开小手机','情绪看板','自主生活','切换助手'].join(),'四个顶栏图标顺序错误')
+ const dx=boxes[1].left-boxes[0].left
+ check(boxes.every((b,i)=>b.width>=43&&(i===0||Math.abs(b.left-boxes[i-1].left-dx)<1)),'顶栏未等距或点按范围太小')
+ const name=q('.qj-chat-identity strong')
+ check(name.clientWidth+1>=name.scrollWidth&&name.getBoundingClientRect().right<=boxes[0].left,'助手名字被顶栏挤掉：'+JSON.stringify({client:name.clientWidth,scroll:name.scrollWidth,name:name.getBoundingClientRect().toJSON(),first:boxes[0].toJSON()}))
+ await click('.qj-chat-header-actions '+btn('自主生活'))
+ await wait(()=>q('[data-autonomy-owner=a]'),'顶栏未打开当前助手的自主生活')
+ handleBack()
+ await click('.qj-chat-header-actions '+btn('打开小手机'))
+ const dock=await wait(()=>q('.phone-launcher-dock'),'未到小手机')
+ check(!q('.qj-topbar '+btn('切换助手')),'统一桌面仍在全页切换')
+ check([...dock.children].map(b=>b.getAttribute('aria-label')).join()==='聊天,通话,记忆回廊,夜梦回响,私人相册'&&!dock.textContent.trim(),'底栏不是五个纯图标')
+ check(q('.qj-phone-calendar').getBoundingClientRect().bottom<=q('.phone-icon-grid').getBoundingClientRect().top,'日历和足迹不在上方')
+ check(all('.phone-icon-grid [data-phone-icon-slot]').length===2,'两个助手没有同屏')
+ check(resolveDesktopSlot(people,'a',1)==='shared-id','桌面位置没有指向主人')
+ let denied=false;try{resolveDesktopSlot(people,'a',2)}catch{denied=true}
+ check(denied,'槽位可误改另一个助手的应用')
+ await click(btn('言朔五子棋'))
+ check(!q('[aria-label="选择一起玩的助手"]'),'默认暴露了另一位助手')
+ await click('.qj-gomoku-cell')
+ await wait(()=>events.find(e=>e.kind==='user_action'&&e.person==='b'&&e.actor==='b'),'私有棋局没有按所属助手处理')
+ await wait(()=>all('.qj-gomoku-cell[data-stone]').length===2,'棋局没有更新')
+ handleBack()
+ await click(btn('小晏五子棋'))
+ check(!q('.qj-gomoku-cell[data-stone]'),'相同组件 ID 串了棋盘')
+ ;(await textBtn('允许一起玩')).click()
+ const permission=await wait(()=>q('[role=dialog][aria-label="让两位助手一起玩？"]'),'未要求授权共享')
+ ;[...permission.querySelectorAll('button')].find(b=>b.textContent.trim()==='允许一起玩').click()
+ const choices=await wait(()=>q('[aria-label="选择一起玩的助手"]'),'没有开启两位助手')
+ choices.querySelectorAll('button')[1].click()
+ await click('.qj-gomoku-cell')
+ await wait(()=>events.find(e=>e.kind==='user_action'&&e.person==='a'&&e.actor==='b'),'共享时另一个助手没有接到同一局')
+ await wait(()=>all('.qj-gomoku-cell[data-stone]').length===2,'共享棋局没更新')
+ ;(await textBtn('取消共享')).click()
+ await wait(()=>!q('[aria-label="选择一起玩的助手"]'),'取消共享后仍可用另一助手')
+ check(desktopPlayers(localStorage,'a','shared-id',['a','b']).join()==='a','本机权限未撤销')
+ handleBack()
+ await click('.phone-launcher-dock '+btn('记忆回廊'))
+ await wait(()=>q('[data-memory-owner=a]'),'进记忆时范围不对')
+ await click('.qj-topbar '+btn('切换助手'))
+ await wait(()=>q('[data-memory-owner=b]'),'记忆页内切换助手失败')
+ handleBack()
+ await wait(()=>all('.phone-icon-grid [data-phone-icon-slot]').length===2,'切回后桌面分离')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>

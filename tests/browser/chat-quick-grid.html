@@ -3,6 +3,7 @@
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
+import {openSettings,returnToHome} from './openSettings.js'
 import {loadChatDisplay,saveChatDisplay} from '/src/chatDisplayPrefs.mjs'
 import '/src/index.css'
 const q=s=>document.querySelector(s), ok=(value,why)=>{if(!value)throw Error(why)}
@@ -42,35 +43,53 @@ try{
  const open=async()=>{plus().click();return until(panel,'工具面板没有展开')}
  const tray=await open()
  const btns=[...tray.querySelectorAll('.qj-quick-tool')]
- ok(!tray.querySelector('header')&&btns.map(x=>x.getAttribute('aria-label')).join('|')==='图片|文件|世界书|MCP|Token 明细','入口不齐或保留标题')
- const b=el=>el.getBoundingClientRect()
- const [im,file,world,mcp,token]=btns
- const switches=tray.querySelector('.qj-tools-row')
- ok(Math.abs(b(im).left-b(mcp).left)<1&&Math.abs(b(file).left-b(token).left)<1&&Math.abs(b(world).left-b(switches).left)<1
-   &&Math.abs(b(im).top-b(world).top)<1&&Math.abs(b(mcp).top-b(switches).top)<1,'工具不是两排三格')
- ok(b(tray).width<b(q('.qj-composer')).width*.8&&b(tray).bottom<=b(q('.qj-composer')).top+1,'面板太宽或盖住输入框')
- ok(btns.every(button=>b(button).height>=36&&b(button.querySelector('.ui-icon-image')).width===21),'图标或触区尺寸不一致')
- const hint=world.querySelector('.qj-quick-tool-hint')
- ok(getComputedStyle(hint).visibility==='hidden','说明文字常驻')
- const down=()=>world.dispatchEvent(new PointerEvent('pointerdown',{isPrimary:true,button:0,pointerType:'touch',bubbles:true}))
- down()
- await until(()=>getComputedStyle(hint).visibility==='visible','手指一碰没有显示名称')
- ok(b(hint).bottom<=b(world).top+1,'提示没有出现在图标上边')
- if(preview)q('#result').textContent='PREVIEW'
+ ok(!tray.querySelector('header')&&btns.map(x=>x.textContent.trim()).join('|')==='拍照|相册|文件|世界书|MCP|用量','六个入口不全或图标标签缺失')
+ const r=el=>el.getBoundingClientRect(), row=q('.qj-compose-box'), input=q('.qj-compose-input')
+ ok(btns.every(button=>Math.abs(r(button).top-r(btns[0]).top)<1&&r(button).width>=38&&r(button).height>=44),'六个入口没有同一行或点击区过小')
+ ok(r(tray).top>=r(row).bottom-1&&r(tray).right<=innerWidth&&r(plus()).right<=r(input).left+1,'工具面板盖住输入框或加号没有在左边')
+ ok(!tray.querySelector('input[type="checkbox"]'),'总开关不应挤在聊天菜单里')
+ const replaceInput=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set
+ replaceInput.call(input,'工具打开仍是原草稿');input.dispatchEvent(new Event('input',{bubbles:true}))
+ // Capture each actual input click instead of launching Chrome's native picker.
+ const targetClicks=[]
+ for(const file of document.querySelectorAll('input[type=file][hidden]'))file.addEventListener('click',e=>{e.preventDefault();targetClicks.push({
+  capture:file.getAttribute('capture'),accept:file.getAttribute('accept'),multiple:file.multiple
+ })})
+ for(const kind of ['camera','album','file']){
+  const menu=panel()||await open()
+  menu.querySelector('[data-tool='+kind+']').click()
+  await until(()=>!panel(),'选择器未收起')
+  ok(input.value==='工具打开仍是原草稿','打开或取消选取后草稿不见了')
+ }
+ ok(JSON.stringify(targetClicks)===JSON.stringify([
+  {capture:'environment',accept:'image/*',multiple:false},{capture:null,accept:'image/*',multiple:true},{capture:null,accept:null,multiple:true}
+ ]),'拍照、相册、文件没有各用自己的选择器')
+ if(preview){await open();q('#result').textContent='PREVIEW'}
  else{
- world.dispatchEvent(new PointerEvent('pointerup',{isPrimary:true,pointerType:'touch',bubbles:true}))
- await until(()=>getComputedStyle(hint).visibility==='hidden','抬手没有隐藏提示')
- world.click()
+ const sheet=await open()
+ sheet.querySelector('[data-tool=world]').click()
  await until(()=>q('.qj-binding-tray[aria-label=世界书]')&&!panel(),'点击没有直接打开世界书')
  await click('.qj-binding-tray [aria-label=关闭]')
- await open()
  const toggle=s=>q('[aria-label="'+s+'"]')
- const tools=toggle('工具调用总开关'), stream=toggle('流式显示回复')
- ok(!tools.checked&&stream.checked,'开关默认值不正确')
- tools.click();await until(()=>loadChatDisplay().toolsEnabled,'工具开关没有持久化')
- tools.click();await until(()=>!loadChatDisplay().toolsEnabled,'关闭工具没有持久化')
- stream.click();await until(()=>!loadChatDisplay().streamOutput,'关闭流式没有持久化')
- plus().click()
+ const tab=label=>[...document.querySelectorAll('.qj-settings-tabs button')].find(b=>b.textContent.trim()===label)
+ async function setStream(enabled,checkTools=false){
+  await openSettings()
+  await click('[data-settings-entry="外观与主题"]')
+  if(checkTools){
+   ;(await until(()=>tab('工具调用'),'没找到工具调用设置')).click()
+   const tools=await until(()=>toggle('工具调用'),'总开关不在设置')
+   ok(!tools.checked,'工具开关默认值有变')
+   tools.click();await until(()=>loadChatDisplay().toolsEnabled,'工具开关没有持久化')
+   tools.click();await until(()=>!loadChatDisplay().toolsEnabled,'关闭工具没有持久化')
+  }
+  ;(await until(()=>tab('聊天展示'),'没找到聊天展示设置')).click()
+  const stream=await until(()=>[...document.querySelectorAll('.chat-display-option')].find(label=>label.textContent.trim()==='流式显示回复')?.querySelector('input'),'流式开关不在设置')
+  if(stream.checked!==enabled)stream.click()
+  await until(()=>loadChatDisplay().streamOutput===enabled,'流式开关没有持久化')
+  await returnToHome()
+  await click('.qj-home-chat-entry')
+ }
+ await setStream(false,true)
  async function send(text,n){
    const input=q('.qj-compose-input')
    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,text)
@@ -109,9 +128,7 @@ try{
  controls[0]()
  await until(()=>q('.qj-chat').textContent.includes('片段1，未结束。收到最后一段。')&&!q('[aria-label=停止生成]'),'关闭流式未一次显示完整结果')
  ok(!q('.qj-wait-indicator')&&portrait?.isConnected,'首段显示后没有收起等待提示，或头像被替换')
- await open()
- toggle('流式显示回复').click();await until(()=>loadChatDisplay().streamOutput,'开启流式没有持久化')
- plus().click()
+ await setStream(true)
  await send('开流式',2)
  await until(()=>q('.qj-chat').textContent.includes('片段2，未结束。')&&!q('.qj-wait-indicator'),'开启流式后没有立即呈现片段并收起等待提示')
  controls[1]()
@@ -124,6 +141,31 @@ try{
     '隐藏的思考导致等待提示提前消失，或泄露了头像/思考')
  controls[2]()
  await until(()=>!q('.qj-wait-indicator')&&q('.qj-chat').textContent.includes('收到最后一段。'),'头像关闭时等待提示未收起')
+
+ // Keep drafting during a reply, cancel a picker, then queue once.
+ await send('先回这一条',4)
+ await until(()=>q('[aria-label="停止生成"]'),'空草稿没有保留停止按钮')
+ const busyInput=q('.qj-compose-input')
+ replaceInput.call(busyInput,'排队原文');busyInput.dispatchEvent(new Event('input',{bubbles:true}))
+ const busyTray=await open()
+ busyTray.querySelector('[data-tool=album]').click()
+ await until(()=>!panel(),'忙碌时打开相册未正常收起')
+ ok(busyInput.value==='排队原文','回复生成中调用选择器丢失草稿')
+ await click('[aria-label=发送]:not(:disabled)')
+ const pending=()=>q('[aria-label="待发送消息"]')
+ await until(()=>pending()?.textContent.includes('排队原文')&&busyInput.value==='','生成中没有正确进入待发送队列')
+ ok(requests.length===4,'生成中的草稿被立即发送')
+ pending().querySelector('button').click()
+ const edit=await until(()=>q('[aria-label="编辑待发送消息"]'),'队列编辑入口失效')
+ replaceInput.call(edit,'排队修改后');edit.dispatchEvent(new Event('input',{bubbles:true}))
+ ;[...document.querySelectorAll('.qj-pending-edit button')].find(b=>b.textContent==='保存').click()
+ await until(()=>pending()?.textContent.includes('排队修改后'),'待发送修改未保存')
+ controls[3]()
+ await until(()=>controls.length===5,'生成成功后没有自动补发')
+ ok(requests[4].messages.filter(m=>m.role==='user').at(-1)?.content==='排队修改后','自动补发没用编辑后的文字')
+ controls[4]()
+ await until(()=>!pending()&&!q('[aria-label="停止生成"]'),'自动补发完成后清理失败')
+ ok(requests.length===5,'队列出现重复发送')
  q('#result').textContent='PASS'
  }
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}

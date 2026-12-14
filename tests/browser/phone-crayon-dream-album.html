@@ -23,7 +23,7 @@ function checkDesktop(){
   check(clear(dock)&&getComputedStyle(dock).borderTopWidth!=='0px','固定入口仍有色块或丢失分隔线')
   const topbar=q('[data-theme-paper=phone] > .qj-topbar')
   const switcher=topbar?.querySelector('[aria-label="切换助手"]')
-  check(topbar&&switcher&&clear(topbar)&&clear(switcher),'小手机顶栏或切换按钮仍有底色：'+JSON.stringify({paper:q('.qj-preview')?.dataset.themePaper, header:topbar&&getComputedStyle(topbar).backgroundColor, switcher:switcher&&getComputedStyle(switcher).backgroundColor, action:switcher?.getAttribute('data-icon-action')}))
+  check(topbar&&!switcher&&clear(topbar),'小手机顶栏或切换按钮仍有底色：'+JSON.stringify({paper:q('.qj-preview')?.dataset.themePaper, header:topbar&&getComputedStyle(topbar).backgroundColor, switcher:switcher&&getComputedStyle(switcher).backgroundColor, action:switcher?.getAttribute('data-icon-action')}))
 }
 function checkDrawings(count){
   const doodles=all('.dream-illustrations [data-dream-doodle]')
@@ -84,8 +84,8 @@ try {
   await back()
   await wait(()=>q('.phone-launcher-dock'),'画集无法回到小手机')
   checkDesktop()
-  await click('.qj-topbar [aria-label="切换助手"]')
   await click('.phone-app-icon[aria-label="夜梦回响"]')
+  await click('.qj-topbar [aria-label="切换助手"]')
   const empty=await wait(()=>q('.dream-illustrated-empty'),'空助手仍读取上一位助手的梦境')
   check(empty.textContent.includes('还空着')&&!q(open),'空画集生成了虚构梦境分页')
   checkDrawings(6)

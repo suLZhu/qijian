@@ -1,0 +1,79 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {ChatPoster} from '/src/ChatPoster.tsx'
+const q=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
+const check=(ok,msg)=>{if(!ok)throw Error(msg)}
+const until=async(fn,msg)=>{for(let i=0;i<180;i++){const hit=fn();if(hit)return hit;await new Promise(r=>setTimeout(r,25))}throw Error(msg)}
+const page=()=>q('.qj-poster-pages span')?.textContent?.trim()
+const ready=()=>q('.qj-poster-save:not(:disabled)')
+const visible=ctx=>ctx.canvas.getAttribute('aria-label')==='双方对话海报预览'
+let frame=[],images=[]
+const draw=CanvasRenderingContext2D.prototype.drawImage
+CanvasRenderingContext2D.prototype.drawImage=function(...a){
+  if(visible(this)){
+    if(a[0]?.src?.includes('/poster-papers/')){frame=[];images=[]}
+    if(a[0]?.naturalWidth===57&&a[0]?.naturalHeight===63)images.push({y:a[2],w:a[3],h:a[4]})
+  }
+  return draw.apply(this,a)
+}
+const fill=CanvasRenderingContext2D.prototype.fillText
+CanvasRenderingContext2D.prototype.fillText=function(text,x,y,...args){
+  if(visible(this))frame.push({text,x,y,font:this.font})
+  return fill.call(this,text,x,y,...args)
+}
+const c=document.createElement('canvas');c.width=57;c.height=63
+const pen=c.getContext('2d');pen.fillStyle='#35b57d';pen.fillRect(0,0,57,63)
+const sticker={src:c.toDataURL(),name:'表情',sticker:true}
+const lines=Array.from({length:8},(_,idx)=>{
+  const i=idx+1,long=i===6||i===8
+  return {role:idx%2?'user':'assistant',authorName:'发送者'+i,content:'编号'+i+'：'+
+    (long?'沿着小路走进旧宅，看看窗台上的纸风车。'.repeat(i===6?11:14)+'【结'+i+'】':'一条短消息。'),
+    attachments:long?[sticker]:[]}
+})
+const ids=()=>frame.filter(v=>/^编号\d/.test(v.text)).map(v=>v.text[2]).join(',')
+const root=createRoot(q('#app'))
+try{
+ root.render(React.createElement(ChatPoster,{messages:lines,assistantName:'小晏',userName:'顾惟',onClose(){}}))
+ await until(()=>ready()&&frame.length,'默认信纸没加载')
+ const labels=all('.qj-poster-controls button').map(b=>b.textContent)
+ check(labels.join('|')==='星光小鲸|双角邮笺|疏雨|紫藤落笺|科技几何','应仅保留选定的五款信纸')
+ const toolbar=q('.qj-poster-controls')
+ const buttons=all('.qj-poster-controls button')
+ const row=toolbar.getBoundingClientRect()
+ check(toolbar.scrollWidth<=toolbar.clientWidth+1&&buttons.every(b=>{
+  const box=b.getBoundingClientRect()
+  return Math.abs(box.top-row.top)<1&&box.right<=row.right+1
+ }), '窄屏应一眼看到五张，不用横滑')
+ let sawExtension=0
+ for(const label of labels){
+  const button=all('.qj-poster-controls button').find(b=>b.textContent===label)
+  if(button.getAttribute('aria-pressed')!=='true')button.click()
+  await until(()=>button.getAttribute('aria-pressed')==='true'&&ready()&&ids()==='1,2,3,4',label+' 第一页没加载')
+  check(page()==='1 / 2',label+' 八条不应排出第三页：'+page())
+  const h=q('canvas').height
+  all('.qj-poster-pages button').at(-1).click()
+  await until(()=>page()==='2 / 2'&&ids()==='5,6,7,8',label+' 第二页少于四条')
+  const nextH=q('canvas').height
+  if(nextH>h)sawExtension++
+  check(frame.map(v=>v.text).join('').includes('【结6】')&&frame.map(v=>v.text).join('').includes('【结8】'),label+' 长文被截断')
+  check(images.length===2&&images.every(a=>Math.abs(a.w/a.h-57/63)<.001&&a.y+a.h<nextH-70),label+' 表情缺失或越界')
+  check(frame.filter(x=>x.text.startsWith('编号')).every(x=>/^(29|30)px/.test(x.font)),label+' 正文字号缩小了')
+ }
+ check(sawExtension>=1,'没有覆盖实际撑长的模板')
+ // The reported 4+3+1: only the 8th message is long, with a sticker.
+ const lastLong=lines.map((row,i)=>i===7?{...row,content:'编号8：'+'沿着小路走进旧宅，看看窗台上的纸风车。'.repeat(12)+'【结8】'}:
+   {...row,content:'编号'+(i+1)+'：一条短消息。',attachments:[]})
+ root.render(React.createElement(ChatPoster,{key:'only-eighth',messages:lastLong,assistantName:'小晏',userName:'顾惟',onClose(){}}))
+ await until(()=>ready()&&q('.qj-poster-controls button[aria-pressed=true]')?.textContent==='星光小鲸','还未换到新一组')
+ all('.qj-poster-controls button').find(b=>b.textContent==='双角邮笺').click()
+ await until(()=>ready()&&q('.qj-poster-controls button[aria-pressed=true]')?.textContent==='双角邮笺','双角邮笺未加载')
+ check(page()==='1 / 2','第八条偏长时不应排成 4+3+1：'+page())
+ all('.qj-poster-pages button').at(-1).click()
+ await until(()=>page()==='2 / 2'&&ids()==='5,6,7,8','第二页没有固定读取第 5 到 8 条')
+ check(images.length===1,'第八条的表情缺失')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e);throw e}
+</script></body></html>

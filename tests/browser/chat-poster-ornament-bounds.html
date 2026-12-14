@@ -36,10 +36,6 @@ const sticker=art.toDataURL()
 const root=createRoot(q('#app'))
 window.AiHomeSystem={saveImageToGallery(name,data){saves.push({name,data});return '{"ok":true}'}}
 const tests=[
- ['蓝格蜡笔','crayon.webp',152,90],
- ['铃兰细线','ink-simple.svg',108,223],
- ['云边小橘','tangerine-simple.svg',108,223],
- ['雨后花窗','flower-window.webp',188,190],
  ['星光小鲸','starlight-simple.svg',235,105],
 ]
 const pages=()=>q('.qj-poster-pages span')?.textContent
@@ -56,7 +52,7 @@ function check(frame,label){
 try{
  const messages=Array.from({length:9},(_,i)=>({role:i%2?'user':'assistant',content:'编号'+(i+1)+'。'+(i<8?'边走边看看旧戏台和石板小路。'.repeat(i===2||i===5?7:3):'最后一条。'),attachments:i===2||i===5?[{name:'小表情',src:sticker,sticker:true}]:[]}))
  root.render(React.createElement(ChatPoster,{messages,assistantName:'小栖',userName:'小顾',onClose(){}}))
- await until(()=>save()&&draw()?.file==='crayon.webp','蓝格蜡笔没加载')
+ await until(()=>save()&&draw()?.file==='starlight-simple.svg','星光小鲸没加载')
  const summary={}
  for(const [label,filename] of tests){
   ;[...document.querySelectorAll('.qj-poster-controls button')].find(b=>b.textContent.trim()===label).click()
@@ -79,7 +75,7 @@ try{
  }
  const long='慢慢走到空无一人的台阶前。'.repeat(320)
  root.render(React.createElement(ChatPoster,{key:'continued',messages:[{role:'assistant',content:long},{role:'user',content:'接在长消息后。'}],assistantName:'小栖',userName:'小顾',onClose(){}}))
- await until(()=>save()&&draw()?.file==='crayon.webp'&&draw().text.some(([t])=>t.startsWith('慢慢走到'))&&pages()?.startsWith('1 / ')&&Number(pages().split('/')[1])>=2,'旧版长消息需要续页')
+ await until(()=>save()&&draw()?.file==='starlight-simple.svg'&&draw().text.some(([t])=>t.startsWith('慢慢走到'))&&pages()?.startsWith('1 / ')&&Number(pages().split('/')[1])>=2,'旧版长消息需要续页')
  let visible='',count=+pages().split('/')[1]
  for(let i=1;i<=count;i++){
   const f=draw();check(f,'长文');visible+=f.text.map(([t])=>t).filter(t=>t!=='小'&&!/^小(栖|顾)(（续）)?$/.test(t)).join('')

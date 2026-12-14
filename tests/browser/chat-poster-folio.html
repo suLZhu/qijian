@@ -40,7 +40,7 @@ const page=()=>q('.qj-poster-pages span')?.textContent
 const next=()=>[...document.querySelectorAll('.qj-poster-pages button')].at(-1)
 async function open(messages,key){
  root.render(React.createElement(ChatPoster,{messages,key,assistantName:'小栖',userName:'小顾',onClose(){}}))
- await until(()=>ready()&&q('.qj-poster-controls button[aria-pressed=true]')?.textContent==='蓝格蜡笔','默认预览未载入')
+ await until(()=>ready()&&q('.qj-poster-controls button[aria-pressed=true]')?.textContent==='星光小鲸','默认预览未载入')
  const b=[...document.querySelectorAll('.qj-poster-controls button')].find(b=>b.textContent==='双角邮笺')
  frame=[];b.click();await until(()=>b.getAttribute('aria-pressed')==='true'&&page()&&ready()&&frame.length>0,'定页未载入')
 }

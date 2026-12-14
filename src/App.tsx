@@ -40,7 +40,8 @@ import {annotateHistoryMessage,buildOptionalChatContext,historicalTimestamp,hist
 import {assistantVoiceRepliesEnabled} from './assistantVoiceReplies.mjs'
 import {generateConfiguredImage, hasConfiguredImage, loadImageConfig, saveGeneratedImage} from './chatImage'
 import {blocksChatImage} from './chatImageIntent.mjs'
-import {mountPhoneWidget,readPhoneLayout} from './PhoneDesktop'
+import {mountPhoneWidget,readPhoneLayout,resolveDesktopSlot} from './PhoneDesktop'
+import {desktopPlayers} from './phoneDesktopSharing.mjs'
 import {normalizeWidgetCommand,type WidgetBridge} from './phoneWidgetBridge.mjs'
 import {readGomokuBridgeState} from './phoneWidgets/gomoku.mjs'
 import {createMemoryRecord,runServerMemoryMaintenance} from './memoryGovernance'
@@ -2077,7 +2078,7 @@ export default function App() {
           operation:{type:'string',enum:['update','create']},
           id:{type:'string',description:'更新时优先用原组件 ID'},
           name:{type:'string',description:'更新时用准确旧名称查找，不是新名称'},
-          slot:{type:'integer',minimum:1,description:'更新时可选桌面图标槽位，从 1 起，不含底部 Dock'},
+          slot:{type:'integer',minimum:1,description:'更新时可选统一桌面可见应用从 1 起，不含日历或底部 Dock，且必须归当前助手'},
           title:{type:'string',maxLength:40,description:'创建时必填；更新时可填新名称'},
           game:{type:'string',enum:['gomoku'],description:'仅用于内置五子棋'},
           html:{type:'string'},css:{type:'string'},js:{type:'string'},realtime:{type:'boolean',description:'仅设置互动开关，实际外发由用户另行授权'},
@@ -2400,7 +2401,10 @@ export default function App() {
                 if(!confirmed)throw Error('用户取消了新建；不要重试或改为新建其他组件')
                 abortController.signal.throwIfAborted()
               }
-              const id=mountPhoneWidget(target,{operation,id:widgetId,name,slot,title},Object.keys(patch).length&&!game?patch:undefined,game)
+              if(operation==='create'&&slot!==undefined)throw Error('新建时不可指定已有图标')
+              const slotId=slot===undefined?undefined:resolveDesktopSlot(assistants,target,slot)
+              if(widgetId!==undefined&&slotId!==undefined&&widgetId!==slotId)throw Error('组件编号和桌面位置指向不同图标')
+              const id=mountPhoneWidget(target,{operation,id:widgetId??slotId,name,title},Object.keys(patch).length&&!game?patch:undefined,game)
               const finalTitle=String(readPhoneLayout(target).find(row=>row.id===id)?.state.title||title||name||'互动组件')
               lastDesktopWidgetTitle=finalTitle
               if(args.embed===true&&!options.agent){
@@ -3771,9 +3775,10 @@ export default function App() {
   },[conversations,authStatus,cloudReady])
 
   const respondToPhoneWidget:WidgetBridge=async(event,signal)=>{
-    const target=event.person
-    const widget=readPhoneLayout(target).find(row=>row.id===event.widgetId&&row.type==='custom')
-    if(!assistants.some(row=>row.id===target)||!widget||(widget.state.game==='gomoku')!==(event.game==='gomoku'))return null
+    const owner=event.person
+    const target=event.actor??owner
+    const widget=readPhoneLayout(owner).find(row=>row.id===event.widgetId&&row.type==='custom'&&(!row.hidden||target===owner))
+    if(!widget||!desktopPlayers(localStorage,owner,event.widgetId,assistants.map(row=>row.id)).includes(target)||(widget.state.game==='gomoku')!==(event.game==='gomoku'))return null
     const isGomoku=event.game==='gomoku'
     const board=isGomoku?readGomokuBridgeState(event.state):null
     if(isGomoku&&!board)return null

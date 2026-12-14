@@ -93,7 +93,7 @@ try{
  await click(back)
  await until(()=>q('.qj-chat-header-actions '+appName)?.textContent.includes('◈'),'返回聊天后图标未随主题替换')
  await click('[aria-label="打开小手机"]')
- await until(()=>q('.phone-launcher-dock [aria-label="电话"]'),'小手机 Dock 未保留')
+ await until(()=>q('.phone-launcher-dock [aria-label="通话"]'),'小手机 Dock 未保留')
  check(!q('.phone-icon-grid '+appName),'主题切换后重复出现小手机入口')
  await click(back)
  await click('.qj-chat-header-actions '+appName)

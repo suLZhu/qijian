@@ -4,7 +4,8 @@ import {importPhoneLayout,serializePhoneLayoutForStorage,phoneLayoutKey,type Wid
 import {changePhoneWidget,phoneLauncherIds,type PhoneWidgetRequest} from './phoneWidgetIdentity.mjs'
 import {defaultPhoneLayout,phoneWidgets} from './phoneWidgets/registry'
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
-import {AssistantEmotionBadge} from './AssistantEmotionBadge'
+import {confirmDialog} from './uiDialog'
+import {desktopItemKey,desktopOrderKey,desktopPlayers,orderDesktopItems,saveDesktopPlayers} from './phoneDesktopSharing.mjs'
 import './PhoneSpace.css'
 
 export const PHONE_LAYOUT_UPDATED='qijian:phone-layout-updated'
@@ -46,14 +47,14 @@ export function ChatWidget({person,id,expanded=false,onEvent}:{person:string;id:
   useEffect(()=>{if(expanded&&details.current){details.current.open=true;setOpen(true);details.current.scrollIntoView({block:'nearest'})}},[expanded])
   return item?<details ref={details} className="chat-widget" open={open} onToggle={event=>setOpen(event.currentTarget.open)}><summary>{titleOf(item)}</summary>{open&&<div className="chat-widget-body">{widget(person,item,onEvent)}</div>}</details>:<span>互动组件不可用</span>
 }
-const builtinApps=[
-  ['memory','记忆回廊',IconBook],
-  ['dream','夜梦回响',IconMoon],['album','私人相册',IconPhoto],
+const dockApps=[
+  ['messages','聊天',IconChat],['phone-call','通话',IconPhone],
+  ['memory','记忆回廊',IconBook],['dream','夜梦回响',IconMoon],['album','私人相册',IconPhoto],
 ] as const
-const dockApps=[['messages','信息',IconChat],['phone-call','电话',IconPhone],
-] as const
-export type PhoneBuiltin=(typeof builtinApps|typeof dockApps)[number][0]
-export type OpenPhoneApp={id:string;title:string}
+export type PhoneBuiltin=(typeof dockApps)[number][0]
+export type OpenPhoneApp={owner:string;id:string;title:string}
+type DesktopAssistant={id:string;name:string}
+type DesktopApp=OpenPhoneApp&{key:string;ownerName:string;item:WidgetItem}
 type LauncherGesture={id:number;app:string;x:number;y:number;lastX:number;lastY:number;scrollTop:number;over:string;held:boolean;timer:number;frame?:number}
 function stopLauncherGesture(current:LauncherGesture){
   window.clearTimeout(current.timer)
@@ -63,18 +64,59 @@ const orderKey=(person:string)=>phoneLayoutKey(person)+'.launcherOrder'
 function readOrder(person:string):string[]{
   try{const value:unknown=JSON.parse(localStorage.getItem(orderKey(person))||'[]');return Array.isArray(value)?[...new Set(value.filter((id):id is string=>typeof id==='string').map(id=>/^builtin:(stars|garden|diary)$/.test(id)?'builtin:memory':id))]:[]}catch{return []}
 }
-export function PhoneDesktop({person,name,avatar,online,selected,open,onSelect,onEvent,desktopBottom}:{
-  person:string;name:string;avatar:ReactNode;online:boolean;selected:OpenPhoneApp|null;open:(app:PhoneBuiltin)=>void;onSelect:(app:OpenPhoneApp)=>void;onEvent?:WidgetBridge;desktopBottom?:ReactNode
-}){
-  const items=usePhoneLayout(person)
-  const [order,setOrder]=useState(()=>readOrder(person)),[error,setError]=useState('')
-  const apps=[...builtinApps.map(([id,label,Icon])=>({id:'builtin:'+id,label,Icon,open:()=>open(id)})),
-    ...items.filter(row=>!row.hidden&&row.type==='custom').map(row=>({id:row.id,label:titleOf(row),Icon:IconGamepad,open:()=>onSelect({id:row.id,title:titleOf(row)})}))]
-  const appsById=new Map(apps.map(app=>[app.id,app]))
-  const ordered=phoneLauncherIds(items,order).flatMap(id=>{
-    const app=appsById.get(id)
-    return app?[app]:[]
+function readDesktopOrder():string[]{
+  try{const value:unknown=JSON.parse(localStorage.getItem(desktopOrderKey)||'[]');return Array.isArray(value)?value.filter((key):key is string=>typeof key==='string'):[]}catch{return []}
+}
+function listDesktopApps(assistants:DesktopAssistant[]){
+  return assistants.flatMap(({id:owner,name:ownerName})=>{
+    try{
+      const items=readPhoneLayout(owner)
+      const rows=new Map(items.filter(row=>!row.hidden&&row.type==='custom').map(row=>[row.id,row]))
+      return phoneLauncherIds(items,readOrder(owner)).flatMap(id=>{
+        const item=rows.get(id)
+        return item?[{key:desktopItemKey(owner,id),owner,id,ownerName,item,title:titleOf(item)}]:[]
+      })
+    }catch{return []}
   })
+}
+export function resolveDesktopSlot(assistants:DesktopAssistant[],owner:string,slot:unknown){
+  if(typeof slot!=='number'||!Number.isSafeInteger(slot)||slot<1)throw Error('桌面位置需为从 1 开始的编号')
+  const app=orderDesktopItems(listDesktopApps(assistants),readDesktopOrder())[slot-1]
+  if(!app||app.owner!==owner)throw Error('这个桌面位置不是当前助手的应用，不可修改')
+  return app.id
+}
+export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopTop}:{
+  assistants:DesktopAssistant[];selected:OpenPhoneApp|null;open:(app:PhoneBuiltin)=>void;onSelect:(app:OpenPhoneApp)=>void;onEvent?:WidgetBridge;desktopTop?:ReactNode
+}){
+  const [,refresh]=useState(0)
+  const [order,setOrder]=useState(readDesktopOrder),[error,setError]=useState('')
+  const [choice,setChoice]=useState<{key:string;actor:string}|null>(null)
+  useEffect(()=>{
+    const update=()=>refresh(n=>n+1)
+    window.addEventListener(PHONE_LAYOUT_UPDATED,update)
+    window.addEventListener('storage',update)
+    return()=>{window.removeEventListener(PHONE_LAYOUT_UPDATED,update);window.removeEventListener('storage',update)}
+  },[])
+  const ordered=orderDesktopItems(listDesktopApps(assistants),order)
+  const available=assistants.map(row=>row.id)
+  const names=new Map(assistants.map(row=>[row.id,row.name]))
+  const active=selected&&ordered.find(row=>row.owner===selected.owner&&row.id===selected.id)
+  const players=active?desktopPlayers(localStorage,active.owner,active.id,available):[]
+  const actor=active&&(choice?.key===active.key&&players.includes(choice.actor)?choice.actor:active.owner)
+  async function toggleAudience(app:DesktopApp,shared:boolean){
+    if(shared&&!await confirmDialog({title:'让两位助手一起玩？',message:'只会共享这个应用的进度与互动，不会合并聊天、记忆或私人相册。',confirmLabel:'允许一起玩'}))return
+    try{
+      saveDesktopPlayers(localStorage,app.owner,app.id,available,shared)
+      refresh(n=>n+1);setError('')
+    }catch{setError('没有保存应用的共享设置')}
+  }
+  const bridge:WidgetBridge|undefined=onEvent&&active&&actor?(async(event,signal)=>{
+    if(event.person!==active.owner||event.widgetId!==active.id)return null
+    const allowed=()=>desktopPlayers(localStorage,active.owner,active.id,available).includes(actor)
+    if(!allowed())return null
+    const result=await onEvent({...event,actor},signal)
+    return allowed()?result:null
+  }):undefined
   const [drag,setDrag]=useState<{from:string;over:string}|null>(null)
   const [announcement,setAnnouncement]=useState('')
   const launcherScroll=useRef<HTMLDivElement>(null)
@@ -96,13 +138,13 @@ export function PhoneDesktop({person,name,avatar,online,selected,open,onSelect,o
     }
   },[])
   function move(from:string,to:string){
-    const ids=ordered.map(row=>row.id)
+    const ids=ordered.map(row=>row.key)
     const index=ids.indexOf(from),next=ids.indexOf(to)
     if(index<0||next<0||index===next)return
     ids.splice(index,1);ids.splice(next,0,from)
     try{
-      localStorage.setItem(orderKey(person),JSON.stringify(ids))
-      setOrder(ids);setError('');setAnnouncement(ordered[index].label+'已移至第 '+(next+1)+' 位')
+      localStorage.setItem(desktopOrderKey,JSON.stringify(ids))
+      setOrder(ids);setError('');setAnnouncement(ordered[index].title+'已移至第 '+(next+1)+' 位')
     }catch{setError('桌面排序保存失败')}
   }
   function start(event:PointerEvent<HTMLButtonElement>,app:string){
@@ -162,34 +204,42 @@ export function PhoneDesktop({person,name,avatar,online,selected,open,onSelect,o
     if(drop&&current.held){track(event);move(current.app,current.over)}
     stopLauncherGesture(current);gesture.current=null;setDrag(null)
   }
-  const item=selected&&items.find(row=>row.id===selected.id&&row.type==='custom')
   return <div className={'phone-space phone-launcher'+(selected?'':' phone-launcher-home')}>
     {error&&<p role="alert">{error}</p>}
-    {selected ? item?<div className="phone-open-widget" key={item.id}>{widget(person,item,onEvent)}</div>:<p role="status">这个互动组件已不可用。</p> : <>
+    {selected ? active?<div className="phone-open-widget" key={active.key}>
+      <div className="phone-widget-audience">
+        {players.length>1?<div role="group" aria-label="选择一起玩的助手">
+          {players.map(id=><button type="button" className="qj-action" key={id} aria-pressed={actor===id}
+            onClick={()=>setChoice({key:active.key,actor:id})}>{names.get(id)}</button>)}
+        </div>:<small>{active.ownerName}的应用</small>}
+        {(players.length>1||available.length===2)&&<button type="button" className="qj-action" onClick={()=>void toggleAudience(active,players.length===1)}>
+          {players.length>1?'取消共享':'允许一起玩'}
+        </button>}
+      </div>
+      {widget(active.owner,active.item,bridge)}
+    </div>:<p role="status">这个互动组件已不可用。</p> : <>
       <div ref={launcherScroll} className="phone-launcher-scroll">
-      <section className="phone-assistant-note" aria-label="助手状态">
-        <span className="qj-avatar">{avatar}</span><div className="phone-assistant-identity"><strong>{name}</strong><AssistantEmotionBadge assistantId={person} variant="compact"/></div>
-        <small className="phone-state">{online?'在线':'离线'}</small>
-      </section>
+      {desktopTop}
       <span id="phone-launcher-keys" className="phone-launcher-sr">长按拖动排序，或使用 Alt 加方向键移动图标。</span>
       <span className="phone-launcher-sr" role="status">{announcement}</span>
-      <div className="phone-icon-grid" aria-label="小手机应用">{ordered.map((app,index)=><div className="phone-icon-slot" key={app.id} data-phone-icon-slot={app.id}
-        data-dragging={drag?.from===app.id||undefined} data-drop-target={drag?.over===app.id&&drag.from!==app.id||undefined}>
-        <button type="button" className="phone-app-icon" aria-label={app.label} aria-describedby="phone-launcher-keys"
-          onPointerDown={event=>start(event,app.id)} onPointerMove={track} onPointerUp={event=>finish(event,true)}
+      <div className="phone-icon-grid" aria-label="小手机应用">{ordered.map((app,index)=><div className="phone-icon-slot" key={app.key} data-phone-icon-slot={app.key}
+        data-dragging={drag?.from===app.key||undefined} data-drop-target={drag?.over===app.key&&drag.from!==app.key||undefined}>
+        <button type="button" className="phone-app-icon" aria-label={app.title} title={app.ownerName+' · '+app.title} aria-describedby="phone-launcher-keys"
+          onPointerDown={event=>start(event,app.key)} onPointerMove={track} onPointerUp={event=>finish(event,true)}
           onPointerCancel={event=>finish(event,false)} onLostPointerCapture={event=>finish(event,false)} onContextMenu={event=>event.preventDefault()}
           onKeyDown={event=>{
             const delta=({ArrowLeft:-1,ArrowRight:1,ArrowUp:-4,ArrowDown:4} as Record<string,number>)[event.key]
             if(!event.altKey||!delta)return
             event.preventDefault()
-            const target=ordered[index+delta];if(target)move(app.id,target.id)
+            const target=ordered[index+delta];if(target)move(app.key,target.key)
           }}
-          onClick={event=>{if(quietClick.current&&event.detail>0){quietClick.current=false;return}app.open()}}><app.Icon size={24}/><small>{app.label}</small></button>
+          onClick={event=>{if(quietClick.current&&event.detail>0){quietClick.current=false;return}setChoice(null);onSelect({owner:app.owner,id:app.id,title:app.title})}}><IconGamepad size={24}/><small>{app.title}</small>
+          <small className="phone-app-owner">{desktopPlayers(localStorage,app.owner,app.id,available).length>1?'一起玩':app.ownerName}</small>
+        </button>
       </div>)}</div>
-      {desktopBottom}
       </div>
       <nav className="phone-launcher-dock" aria-label="小手机固定应用">
-        {dockApps.map(([id,label,Icon])=><button type="button" key={id} className="phone-app-icon" aria-label={label} onClick={()=>open(id)}><Icon size={24}/><small>{label}</small></button>)}
+        {dockApps.map(([id,label,Icon])=><button type="button" key={id} className="phone-app-icon" aria-label={label} title={label} onClick={()=>open(id)}><Icon size={24}/></button>)}
       </nav>
     </>}
   </div>

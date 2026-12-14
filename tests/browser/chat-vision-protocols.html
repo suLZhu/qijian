@@ -55,7 +55,7 @@ try{
  ;(await until(()=>q('.qj-home-chat-entry'),'无法进入聊天')).click()
  for(const [index,text] of ['', '这张图是什么？'].entries()){
   ;(await until(()=>q('button[aria-label="聊天工具"]'),'无聊天工具')).click()
-  ;(await until(()=>textButton('.qj-attachment-actions','图片'),'无图片操作')).click()
+  ;(await until(()=>q('.qj-attachment-actions button[aria-label="相册"]'),'无相册操作')).click()
   const input=await until(()=>q('input[type=file][accept="image/*"]:not([capture])'),'无照片上载控件')
   const list=new DataTransfer();list.items.add(new File([Uint8Array.from(atob(png),c=>c.charCodeAt(0))],'验收图片.png',{type:'image/png'}))
   input.files=list.files;input.dispatchEvent(new Event('change',{bubbles:true}))

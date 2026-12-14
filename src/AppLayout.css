@@ -120,8 +120,15 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 .qj-chat-identity{display:flex;align-items:center;gap:var(--space-2);flex:1;min-width:0}
 .qj-chat-header-actions{display:flex;align-items:center;gap:var(--space-half);flex:none}
 .qj-chat-header-actions>.qj-icon{
-  --qj-action-height:max(var(--ui-control-height),calc(var(--space-6) + var(--space-2)));
-  background:var(--transparent);border:0;box-shadow:none;
+  --qj-action-height:max(44px,var(--ui-control-height));
+  width:var(--qj-action-height);min-inline-size:var(--qj-action-height);
+  padding:0;margin:0;background:var(--transparent);border:0;box-shadow:none;
+}
+@media(max-width:22rem){
+  .qj-preview-chat .qj-chat-topbar{gap:var(--space-half);padding-inline:max(var(--space-1),var(--qj-safe-left)) max(var(--space-1),var(--qj-safe-right));--qj-chat-icon:28px}
+  .qj-preview-chat .qj-chat-topbar>.qj-icon:first-child{inline-size:30px}
+  .qj-preview-chat .qj-chat-identity{gap:var(--space-half)}
+  .qj-chat-header-actions{gap:0}
 }
 
 .qj-chat-identity .qj-avatar{inline-size:var(--qj-chat-icon);block-size:var(--qj-chat-icon)}
@@ -261,6 +268,20 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 .qj-compose-model{position:relative;display:grid;place-items:center;inline-size:var(--qj-chat-icon);block-size:var(--qj-chat-icon);min-inline-size:var(--qj-chat-icon);padding:0;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--chat-compose-model-bg,var(--bg-surface));color:var(--qj-ink)}
 .qj-model-dot{position:absolute;inset-block-start:3px;inset-inline-end:3px;inline-size:6px;block-size:6px;border-radius:50%;background:var(--qj-model-dot,#3a9e6e)}
 .qj-compose-actions .qj-send{border-radius:50%}
+.qj-compact-compose-box{
+  --qj-compose-hit:clamp(30px,9.2vw,38px);
+  flex-direction:row;align-items:flex-end;min-block-size:calc(var(--qj-compose-hit) + 4px);
+}
+.qj-compact-compose-box>.qj-long-text{flex:1;min-inline-size:0;align-self:center}
+.qj-compact-compose-box .qj-long-text-slot{--qj-long-text-hit:24px;--qj-long-text-icon-inset:1px;--qj-long-text-text-end:26px}
+.qj-compact-compose-box .qj-compose-input{padding:4px 2px;min-block-size:var(--qj-compose-hit)}
+.qj-compact-compose-box .qj-compose-actions{flex:none;gap:0;padding:2px 2px 2px 0}
+.qj-compact-compose-box :is(.qj-compose-plus,.qj-compose-actions .qj-icon,.qj-compose-actions .qj-send,.qj-compose-model){
+  inline-size:var(--qj-compose-hit);block-size:var(--qj-compose-hit);min-inline-size:var(--qj-compose-hit)
+}
+.qj-compact-compose-box .qj-compose-plus{flex:none;margin:2px 0 2px 2px;padding:0}
+.qj-compact-compose-box .qj-compose-model{border:0;background:transparent}
+.qj-compact-compose-box>.qj-hold-talk{min-inline-size:0;flex:1}
 /* 微信式话筒：点话筒输入区变按住说话长条，点键盘切回打字 */
 .qj-hold-talk{display:block;inline-size:calc(100% - var(--space-2));margin:var(--space-1);padding:calc(var(--space-1) + 2px) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--chat-compose-model-bg,var(--bg-surface));color:var(--qj-ink);font:inherit;font-size:var(--chat-composer-font,var(--type-button));text-align:center;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .qj-hold-talk[aria-pressed="true"]{background:var(--bg-subtle,var(--bg-surface));color:var(--text-secondary,var(--qj-ink))}

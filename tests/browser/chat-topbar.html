@@ -76,8 +76,8 @@ try{
  await until(()=>!q('.qj-chat-mood-hint',mood()),'心情提示未自动关闭')
  if(cycle().getBoundingClientRect().right>window.innerWidth||getComputedStyle(mood()).borderTopWidth!=='0px'||getComputedStyle(mood()).borderBottomWidth!=='0px'||getComputedStyle(mood()).backgroundColor!=='rgba(0, 0, 0, 0)')throw Error('窄屏溢出或仍显示心情胶囊')
  const quick=[...bar.querySelectorAll('.qj-chat-header-actions button')]
- if(quick.map(b=>b.getAttribute('aria-label')).join(',')!=='打开小手机,情绪看板,切换助手'||
-    new Set(quick.map(b=>b.getBoundingClientRect().width)).size!==1)throw Error('顶栏三个入口顺序或触区不一致')
+ if(quick.map(b=>b.getAttribute('aria-label')).join(',')!=='打开小手机,情绪看板,自主生活,切换助手'||
+    new Set(quick.map(b=>b.getBoundingClientRect().width)).size!==1)throw Error('顶栏四个入口顺序或触区不一致')
  if(EMOTION_TAGS.length!==17)throw Error('情绪应为 17 类')
  const poses=new Set()
  for(const [i,tag] of EMOTION_TAGS.entries()){
@@ -128,15 +128,8 @@ try{
  await until(()=>header()&&q('.qj-chat')?.dataset.conversationId==='chatbar-0'&&q('.qj-compose-input')?.value==='返回后还在的草稿','没有回到原会话或丢失草稿')
  const phone=q('[aria-label="打开小手机"]')
  phone.click()
- await until(()=>q('.qj-topbar button[aria-label="切换助手"]')&&!header(),'手机顶栏未统一助手切换胶囊')
- }
- if(statusOnly){
-  q('[aria-label="打开小手机"]').click()
-  const note=await until(()=>q('.phone-assistant-note'),'没有打开小手机首页')
-  const glyph=await until(()=>q('.phone-assistant-identity .qj-chat-mood-glyph[data-icon^=mood-]',note),'小手机没有显示同款 PNG 小人')
-  const titleBox=q('strong',note).getBoundingClientRect(),iconBox=glyph.getBoundingClientRect()
-  if(iconBox.width!==18||iconBox.left<titleBox.right||Math.abs((iconBox.top+iconBox.bottom-titleBox.top-titleBox.bottom)/2)>2||q('.qj-emotion-face',note))throw Error('小手机没有把 18px 小人放在名字同行')
-  if(q('.phone-state',note)?.textContent!=='在线')throw Error('小手机在线状态被覆盖')
+ await until(()=>q('.phone-launcher-dock')&&!header(),'未打开统一小手机')
+ if(q('.qj-topbar button[aria-label="切换助手"]'))throw Error('统一桌面不需要单独切换助手')
  }
  q('#result').textContent='PASS'
  if(!statusOnly)root.unmount()

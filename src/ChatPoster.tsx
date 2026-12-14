@@ -14,15 +14,10 @@ type PosterMessage = {role:string;authorName?:string;avatar?:string;stickerSourc
 type FolioStyle={left:number;right:number;bubbles?:readonly [string,string];alternating?:boolean;footer?:'pair'|'number';avatar?:boolean}
 type Paper={name:string;file:string;base:string;detail:string;ink:string;nameInk:string;top:number;bottom:number;margin:number;folio?:FolioStyle; protectedPaper?: {head:number;foot:number;gap:number}}
 const papers:readonly Paper[]=[
-  {name:'蓝格蜡笔',file:'crayon.webp',base:'#f1f3eb',detail:'#58758b',ink:'#352f2c',nameInk:'#515f68',top:152,bottom:90,margin:120},
-  {name:'铃兰细线',file:'ink-simple.svg',base:'#f8f6ef',detail:'#54524d',ink:'#352f2c',nameInk:'#54524d',top:108,bottom:126,margin:122,protectedPaper:{head:.06,foot:.147,gap:22}},
-  {name:'云边小橘',file:'tangerine-simple.svg',base:'#eef4f1',detail:'#537477',ink:'#352f2c',nameInk:'#48686a',top:108,bottom:126,margin:122,protectedPaper:{head:.06,foot:.147,gap:22}},
-  {name:'雨后花窗',file:'flower-window.webp',base:'#f4f0e4',detail:'#5b6754',ink:'#352f2c',nameInk:'#515d4a',top:188,bottom:190,margin:190},
   {name:'星光小鲸',file:'starlight-simple.svg',base:'#141e32',detail:'#303e5d',ink:'#eef2ff',nameInk:'#cbd6ef',top:140,bottom:92,margin:122,protectedPaper:{head:.156,foot:.06,gap:22}},
   {name:'双角邮笺',file:'folio-ginkgo.webp',base:'#faf8f0',detail:'#84937a',ink:'#343b32',nameInk:'#506552',top:238,bottom:218,margin:148,folio:{left:205,right:711,avatar:true,footer:'pair'}},
   {name:'疏雨',file:'folio-rain.webp',base:'#f5f1e8',detail:'#778071',ink:'#32382e',nameInk:'#515849',top:240,bottom:275,margin:120,folio:{left:153,right:747,bubbles:['#dce1d4','#e7e4dd'],alternating:true,footer:'number'}},
   {name:'紫藤落笺',file:'folio-wisteria.webp',base:'#fcf8f0',detail:'#ab91af',ink:'#4a3b50',nameInk:'#5c4964',top:252,bottom:212,margin:196,folio:{left:239,right:675,bubbles:['#f3e9ec','#f5edf4']}},
-  {name:'半张拓片',file:'folio-rubbing.webp',base:'#f4eee2',detail:'#54738a',ink:'#354b5c',nameInk:'#425063',top:230,bottom:245,margin:112,folio:{left:129,right:465,bubbles:['#e7e7e3','#e5e8e9']}},
   {name:'科技几何',file:'folio-geometry.webp',base:'#fcf6f0',detail:'#3079b7',ink:'#252d35',nameInk:'#343b42',top:240,bottom:208,margin:128,folio:{left:168,right:732,bubbles:['#fce8dc','#e5edf7'],alternating:true,footer:'number'}},
 ]
 const paperUrl=(paper:Paper)=>`${import.meta.env.BASE_URL}poster-papers/${paper.file}`
@@ -153,7 +148,11 @@ function paintClassicPaper(ctx:CanvasRenderingContext2D,w:number,h:number,paper:
     ctx.drawImage(image,0,sh-foot,sw,foot,0,h-foot*scale,w,foot*scale)
     return
   }
-  if(h>=natural){ctx.drawImage(image,0,0,w,natural);return}
+  if(h>=natural){
+    paintExtendedPaper(ctx,w,h,Math.ceil(natural),Math.floor(natural*.5),
+      dy=>ctx.drawImage(image,0,dy,w,natural))
+    return
+  }
   // Both halves retain the exact source aspect. Remove a quiet band from
   // the middle and feather only the join; never scale the artwork vertically.
   const cutAt=Math.floor(h*(paper.file==='crayon.webp'?.33:.43))
@@ -167,11 +166,32 @@ function paintClassicPaper(ctx:CanvasRenderingContext2D,w:number,h:number,paper:
   ctx.globalAlpha=1
   ctx.drawImage(image,0,(cutAt-moved)/scale,sw,(h-cutAt)/scale,0,cutAt,w,h-cutAt)
 }
+// Keep the original artwork at 1:1 output scale above and below the
+// insertion. Only a new middle strip is added; no illustration is resized.
+function paintExtendedPaper(ctx:CanvasRenderingContext2D,width:number,height:number,baseHeight:number,
+  cut:number,paint:(offset:number)=>void){
+  const extra=height-baseHeight
+  if(extra<=0){paint(0);return}
+  const clip=(y:number,h:number,offset:number)=>{
+    ctx.save();ctx.beginPath();ctx.rect(0,y,width,h);ctx.clip();paint(offset);ctx.restore()
+  }
+  clip(0,cut,0)
+  const seam=document.createElement('canvas');seam.width=width;seam.height=1
+  const sample=seam.getContext('2d')
+  if(sample){
+    sample.drawImage(ctx.canvas,0,cut-1,width,1,0,0,width,1)
+    const pattern=ctx.createPattern(seam,'repeat-y')
+    if(pattern){ctx.fillStyle=pattern;ctx.fillRect(0,cut,width,extra)}
+  }
+  clip(cut+extra,baseHeight-cut,extra)
+}
 type PosterRow={mine:boolean;name:string;avatar?:string;parts:Part[]}
 type FolioItem={text:string;at:number}|{image:HTMLImageElement;at:number;w:number;h:number}
 type FolioRow={person:PosterRow;continued:boolean;items:FolioItem[];h:number}
 const FOLIO={width:900,height:1340,heading:57,line:39,gap:29,padding:15}
 const FOLIO_PAGE_ROWS=4
+// Bound each PNG even when the selected conversation contains several long essays.
+const MAX_FOUR_ROW_HEIGHT=3500
 const FOLIO_SPACING=[
   {heading:FOLIO.heading,line:FOLIO.line,gap:FOLIO.gap,part:9,paragraph:12,media:1},
   {heading:53,line:37,gap:23,part:7,paragraph:10,media:.87},
@@ -183,7 +203,7 @@ const CLASSIC_SPACING=[
   {heading:42,line:35,gap:20,part:6,paragraph:8,media:.68},
 ] as const
 type FolioSpacing={heading:number;line:number;gap:number;part:number;paragraph:number;media:number}
-type FolioPage={rows:FolioRow[];spacing:FolioSpacing}
+type FolioPage={rows:FolioRow[];spacing:FolioSpacing;height?:number}
 type FolioAtom={text:string;h:number;space:number;breakBefore?:boolean}|{image:HTMLImageElement;w:number;h:number;space:number;breakBefore:true}
 function folioTextWidth(style:FolioStyle){
   return style.right-style.left-(style.bubbles?2*FOLIO.padding:0)
@@ -236,17 +256,31 @@ function layoutFolio(ctx:CanvasRenderingContext2D,rows:PosterRow[],bitmaps:Map<s
   for(let offset=0;offset<rows.length;offset+=FOLIO_PAGE_ROWS){
     const group=rows.slice(offset,offset+FOLIO_PAGE_ROWS)
     let packed=false
+    let compact: {spacing:FolioSpacing; layouts:FolioAtom[][]; needed:number}|undefined
     // Measure the whole four-message sheet before giving up on a fourth
     // message. Keep the font and the decorative paper exactly the same.
     for(const spacing of spacingOptions){
       const layouts=group.map(person=>makeAtoms(person,spacing))
-      if(layouts.reduce((n,a)=>n+rowHeight(a,spacing),spacing.gap*(group.length-1))<=available){
+      const needed=layouts.reduce((n,a)=>n+rowHeight(a,spacing),spacing.gap*(group.length-1))
+      if(needed<=available){
         pages.push({rows:group.map((person,i)=>segment(person,layouts[i],0,layouts[i].length,spacing)),spacing})
         packed=true
         break
       }
+      compact={spacing,layouts,needed}
     }
     if(packed)continue
+    // Four selected messages are a page as a unit. If they don't fit in
+    // the original template, lengthen the middle instead of moving row 4.
+    if(group.length===FOLIO_PAGE_ROWS&&compact){
+      const {spacing,layouts,needed}=compact
+      const caps=bounds?bounds.top+bounds.bottom+18:paper.top+paper.bottom+7
+      const height=Math.ceil(caps+needed)
+      if(height<=MAX_FOUR_ROW_HEIGHT){
+        pages.push({rows:group.map((person,i)=>segment(person,layouts[i],0,layouts[i].length,spacing)),spacing,height})
+        continue
+      }
+    }
     // An exceptionally long group gets a continuation sheet rather than
     // tiny type, clipped content, or a fourth message silently moving groups.
     const spacing=spacingOptions[0]
@@ -284,16 +318,17 @@ function layoutFolio(ctx:CanvasRenderingContext2D,rows:PosterRow[],bitmaps:Map<s
   return pages.length?pages:[{rows:[],spacing:spacingOptions[0]}]
 }
 function drawFolio(canvas:HTMLCanvasElement,art:HTMLImageElement,page:FolioPage,index:number,count:number,bitmaps:Map<string,HTMLImageElement>,paper:Paper,style:FolioStyle){
-  const {width,height,padding}=FOLIO
+  const {width,padding}=FOLIO, height=page.height??FOLIO.height
   const {rows,spacing:{gap,line}}=page
   const {left,right}=style, maxWidth=folioTextWidth(style)
   canvas.width=width;canvas.height=height
   const ctx=canvas.getContext('2d');if(!ctx)return
   ctx.fillStyle=paper.base;ctx.fillRect(0,0,width,height)
   // A fixed aspect crop preserves the artwork proportions on every page.
-  const scale=Math.max(width/art.naturalWidth,height/art.naturalHeight)
+  const scale=Math.max(width/art.naturalWidth,FOLIO.height/art.naturalHeight)
   const artWidth=art.naturalWidth*scale,artHeight=art.naturalHeight*scale
-  ctx.drawImage(art,(width-artWidth)/2,(height-artHeight)/2,artWidth,artHeight)
+  paintExtendedPaper(ctx,width,height,FOLIO.height,Math.floor(FOLIO.height*.53),
+    dy=>ctx.drawImage(art,(width-artWidth)/2,(FOLIO.height-artHeight)/2+dy,artWidth,artHeight))
   let y=paper.top
   // Let a full page of short notes breathe like the approved previews without
   // changing font size, page capacity or the spacing on continuation pages.
@@ -351,7 +386,7 @@ function drawFolio(canvas:HTMLCanvasElement,art:HTMLImageElement,page:FolioPage,
     const pair=style.footer==='pair',number=String(index+1).padStart(2,'0')
     ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='20px sans-serif'
     ctx.fillStyle=pair?'#68735d':paper.file==='folio-geometry.webp'?'#d43d28':paper.nameInk
-    ctx.fillText(pair?number+'  /  '+String(count).padStart(2,'0'):number,width/2,pair?1262:1300)
+    ctx.fillText(pair?number+'  /  '+String(count).padStart(2,'0'):number,width/2,(pair?1262:1300)+height-FOLIO.height)
   }
 }
 function drawClassicFolio(canvas:HTMLCanvasElement,art:HTMLImageElement,page:FolioPage,bitmaps:Map<string,HTMLImageElement>,paper:Paper){
@@ -361,7 +396,7 @@ function drawClassicFolio(canvas:HTMLCanvasElement,art:HTMLImageElement,page:Fol
   const bounds=classicPageBounds(paper,art,width)
   const content=rows.reduce((n,row)=>n+row.h,0)+Math.max(0,rows.length-1)*gap
   const min=bounds.min+Math.max(0,rows.length-1)*64
-  const height=Math.min(bounds.max,Math.ceil(Math.max(min,bounds.top+bounds.bottom+content+18)))
+  const height=page.height??Math.min(bounds.max,Math.ceil(Math.max(min,bounds.top+bounds.bottom+content+18)))
   canvas.width=width;canvas.height=height
   const ctx=canvas.getContext('2d');if(!ctx)return
   paintClassicPaper(ctx,width,height,paper,art,bounds)

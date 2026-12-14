@@ -87,7 +87,7 @@ try{
   assert.equal(await page.$$eval('.qj-message.mine',rows=>rows.length),1,'画面也不得重复发一条')
   assert(await page.$('.qj-message.mine .qj-voice-message button[aria-expanded=false]'))
   await page.click('.qj-topbar button[aria-label="打开小手机"]')
-  await page.click('.phone-launcher-dock button[aria-label="电话"]')
+  await page.click('.phone-launcher-dock button[aria-label="通话"]')
   await page.waitForSelector('button[aria-label="发起通话"]');await page.click('button[aria-label="发起通话"]')
   await page.waitForFunction(()=>[...document.querySelectorAll('.voice-call button')].some(button=>button.textContent.trim()==='说完了'))
   await delay(500)

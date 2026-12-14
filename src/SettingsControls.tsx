@@ -17,8 +17,8 @@ export function SettingsTools(){
  </div>
 }
 
-export function ReservedAutonomy({renderExisting}:{renderExisting?:()=>ReactNode}){
- const [managing,setManaging]=useState(false)
+export function ReservedAutonomy({renderExisting,defaultOpen=false}:{renderExisting?:()=>ReactNode;defaultOpen?:boolean}){
+ const [managing,setManaging]=useState(defaultOpen)
  return <section className="qj-autonomy-reserved" aria-label="自主生活">
    <p>此处预留自主生活入口。进入这里不会开启自动感知或更改已有设置。</p>
    {renderExisting&&<><button type="button" className="qj-autonomy-reserved-action" aria-expanded={managing} onClick={()=>setManaging(v=>!v)}>{managing?'收起已有设置':'查看已有设置'}</button>

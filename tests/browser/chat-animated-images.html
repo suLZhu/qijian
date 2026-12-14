@@ -66,7 +66,9 @@ try{
       activeConversationIds:{[owner]:conversation},conversations:{[owner]:[{id:conversation,title:'验收动图',updatedAt:now,messages:[]}]},
     }
     for(const [key,value] of Object.entries(seed))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
-    assert((await importImageStickers([file])).added===1,'通用 MIME 的 GIF 未能加入表情库')
+    const imported=await importImageStickers([file])
+    const stored=JSON.parse(localStorage.getItem('ai-home.imageStickers')||'[]')
+    assert(imported.added===1||(imported.errors.length===1&&imported.errors[0].endsWith('已经存在')&&stored.includes('data:image/gif;base64,'+gif)),'通用 MIME 的 GIF 未能加入表情库')
   }
   await warmupLocalAttachments()
   root.render(React.createElement(App))
@@ -74,8 +76,7 @@ try{
   const privateImages='.qj-message-attachment img[data-chat-photo]'
   if(!checkpoint){
     await click('button[aria-label="聊天工具"]')
-    ;(await until(()=>byText('.qj-attachment-actions button','图片'),'私聊缺图片入口')).click()
-    ;(await until(()=>byText('button','相册'),'私聊缺相册入口')).click()
+    await click('.qj-attachment-actions button[aria-label="相册"]')
     await select(q('input[type="file"][accept="image/*"]:not([capture])'))
     await click('button[aria-label="发送"]:not(:disabled)')
     await until(()=>q('.qj-chat')?.textContent.includes('收到动图 1'),'私聊图未完成发送')

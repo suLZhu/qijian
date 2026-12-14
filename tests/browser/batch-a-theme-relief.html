@@ -62,7 +62,7 @@ try{
  const widget=await until(()=>q('.phone-open-widget iframe'),'缺少独立组件')
  check(cs('.phone-open-widget','::before').backgroundImage.includes('relief-sleeping-cat')&&cs(widget).backgroundColor==='rgba(0, 0, 0, 0)','组件未透出宿主纹理')
  await back()
- await click('.phone-launcher-dock [aria-label="电话"]');await flat('.phone-call-page')
+ await click('.phone-launcher-dock [aria-label="通话"]');await flat('.phone-call-page')
  await back();await back();await openSettings()
  await enter('外观与主题')
  check(q('.qj-preview').dataset.reliefPosition==='top'&&cs('.qj-settings-header-space','::after').backgroundImage!=='none','缺顶部纹理')

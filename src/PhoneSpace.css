@@ -56,7 +56,7 @@
 .phone-icon-grid .phone-app-icon{touch-action:none;user-select:none;-webkit-touch-callout:none}
 .phone-icon-slot[data-dragging]{opacity:.55}
 .phone-icon-slot[data-drop-target]{background:var(--bg-subtle);border-radius:var(--radius-control)}
-.phone-launcher-dock{z-index:1;flex:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-3);padding-block:var(--space-2) calc(var(--space-2) + env(safe-area-inset-bottom,0px));background:var(--transparent);border-top:var(--border-width) var(--border-style) var(--divider-color)}
+.phone-launcher-dock{z-index:1;flex:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--space-1);padding-block:var(--space-1) calc(var(--space-2) + env(safe-area-inset-bottom,0px));background:var(--transparent);border-top:var(--border-width) var(--border-style) var(--divider-color)}
 .qj-preview[data-theme-paper=phone]>.qj-topbar{--qj-chrome-bg:var(--transparent);background:var(--transparent);border-bottom-color:var(--divider-color)}
 body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-assistant-note{background:var(--transparent)}
 .phone-launcher-sr{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -92,3 +92,9 @@ body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-ass
 .qj-gomoku-comment{margin:0 0 var(--space-2);color:var(--text-secondary);font-size:var(--type-caption);line-height:1.4;overflow-wrap:anywhere}
 
 .phone-launcher-scroll>:is(.phone-assistant-note,.phone-icon-grid,.qj-phone-calendar){flex:none}
+
+.phone-launcher .phone-launcher-dock .phone-app-icon{justify-content:center;min-height:44px}
+.phone-icon-grid .phone-app-owner{color:var(--text-secondary);font-size:var(--type-meta)}
+.phone-widget-audience{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--space-2);margin-block-end:var(--space-3)}
+.phone-widget-audience [role=group]{display:flex;flex-wrap:wrap;gap:var(--space-1)}
+.phone-widget-audience [aria-pressed=true]{background:var(--accent-soft);color:var(--text-primary)}

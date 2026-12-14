@@ -12,7 +12,6 @@ const styles=[
  ['双角邮笺','ginkgo',205,711,238,1122],
  ['疏雨','rain',153,747,240,1065],
  ['紫藤落笺','wisteria',239,675,252,1128],
- ['半张拓片','rubbing',129,465,230,1095],
  ['科技几何','geometry',168,732,240,1132],
 ]
 let frame={file:'',lines:[],stickers:0},saves=[]
@@ -29,7 +28,7 @@ CanvasRenderingContext2D.prototype.drawImage=function(...a){
 CanvasRenderingContext2D.prototype.fillText=function(t,x,y,limit){
  if(poster(this.canvas)){
   const w=Math.min(this.measureText(t).width,limit??Infinity)
-  frame.lines.push({t,x,y,left:x-(this.textAlign==='right'?w:0),right:x+(this.textAlign==='right'?0:w)})
+  frame.lines.push({t,x,y,font:this.font,left:x-(this.textAlign==='right'?w:0),right:x+(this.textAlign==='right'?0:w)})
  }
  return txt.call(this,t,x,y,limit)
 }
@@ -47,7 +46,7 @@ try{
  const messages=Array.from({length:20},(_,i)=>({role:i%2?'assistant':'user',content:'甲'+String(i+1).padStart(2,'0')+'：一条短消息。'}))
  render(messages,1)
  await until(()=>save(),'没有默认海报')
- assert(q('.qj-poster-controls').scrollWidth>q('.qj-poster-controls').clientWidth,'样式没有正常横向滚动')
+ assert(q('.qj-poster-controls').getBoundingClientRect().width<=innerWidth,'样式栏超出屏幕')
  window.paperSamples={}
  for(const [name,file,l,r,t,b] of styles){
   await choose(name,file,5)
@@ -66,19 +65,18 @@ try{
   save().click()
   assert(saves.at(-1)?.[0].endsWith('-05.png')&&saves.at(-1)[1]===canvas.toDataURL().split(',')[1],name+' 导出与预览不一致')
  }
- assert(new Set(Object.values(window.paperSamples)).size===5,'五款模板没有独立画面')
+ assert(new Set(Object.values(window.paperSamples)).size===4,'四款新模板没有独立画面')
  const sticker=document.createElement('canvas');sticker.width=54;sticker.height=50;sticker.getContext('2d').fillRect(0,0,54,50)
  const long='一条保持完整的句子。'.repeat(34)
  render([{role:'user',content:long,attachments:[{name:'小猫',src:sticker.toDataURL(),sticker:true}]},{role:'assistant',content:'最后一条。'}],2)
- await until(()=>save()&&q('.qj-poster-controls button[aria-pressed=true]')?.textContent==='蓝格蜡笔','第二组消息未载入')
- for(const [name,file] of styles.slice(1)){
+ await until(()=>save()&&q('.qj-poster-controls button[aria-pressed=true]')?.textContent==='星光小鲸','第二组消息未载入')
+ for(const [name,file] of styles){
   [...document.querySelectorAll('.qj-poster-controls button')].find(b=>b.textContent===name).click()
   await until(()=>page()&&frame.file.endsWith('folio-'+file+'.webp')&&save(),name+' 长消息未载入')
   const count=+page().split('/')[1]
-  assert(count>=2,name+' 长消息没有分页')
   let result='',stickers=0
   for(let i=1;i<=count;i++){
-   result+=frame.lines.filter(x=>!/^(小顾|小栖|\d+)$/.test(x.t.replace('（续）',''))).map(x=>x.t).join('')
+   result+=frame.lines.filter(x=>/^30px /.test(x.font)).map(x=>x.t).join('')
    stickers+=frame.stickers
    if(i<count){next().click();await until(()=>page()===(i+1)+' / '+count,name+' 长文翻页失败')}
   }

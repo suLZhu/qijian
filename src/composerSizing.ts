@@ -19,7 +19,7 @@ export function observeComposerSize(field:HTMLTextAreaElement|null) {
     const padding=px(style.paddingTop)+px(style.paddingBottom)
     const borders=px(style.borderTopWidth)+px(style.borderBottomWidth)
     const usable=shell.clientHeight
-    const max=usable<380?4:usable<480?5:6,min=usable<320?2:3
+    const max=usable<380?4:usable<480?5:6,min=field.closest('.qj-compact-compose-box')?1:usable<320?2:3
     const padToLines=(lines:number)=>padding+lines*line
     let height=padToLines(min)
     if(field.value){

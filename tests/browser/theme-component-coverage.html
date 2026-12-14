@@ -106,6 +106,10 @@ try{
  const switcher='.qj-chat-topbar .qj-switch-assistant'
  await until(()=>q(switcher),'聊天顶栏切换未出现')
  check(q('.qj-chat')?.dataset.bubble==='pixel','导入包气泡样式未生效')
+ const field=q('.qj-compose-input')
+ Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,'验收主题发送样式')
+ field.dispatchEvent(new Event('input',{bubbles:true}))
+ await until(()=>q('.qj-send'),'有草稿时没有发送按钮')
  check(cs('.qj-send').backgroundColor==='rgb(24, 72, 81)'&&cs('.qj-send').color==='rgb(255, 255, 255)','发送按钮颜色没有吃到主题')
  check(cs('.qj-compose-box').borderTopColor==='rgb(219, 99, 52)','输入外框没有独立使用边框色')
  check(cs(switcher).color==='rgb(33, 69, 111)'&&cs(switcher).borderTopWidth==='0px','聊天切换没有继承辅助动作颜色或无框形态')

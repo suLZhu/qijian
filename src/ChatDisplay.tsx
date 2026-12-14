@@ -51,6 +51,7 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
       <Option checked={prefs.assistantName} label="助手名称" onChange={(v) => patch('assistantName', v)}/>
       {<Option checked={prefs.userName} label="用户名称" onChange={(v) => patch('userName', v)}/>}
       <Option checked={prefs.time} label="聊天间隔时间" onChange={(v) => patch('time', v)}/>
+      <Option checked={prefs.streamOutput} label="流式显示回复" onChange={(v) => patch('streamOutput', v)}/>
       <Option checked={prefs.token} label="详情里显示 Token" onChange={(v) => patch('token', v)}/>
     </div>
     <p className="muted">点消息上的名字，在气泡下查看该条时间；助手用量只在详情里显示。</p>

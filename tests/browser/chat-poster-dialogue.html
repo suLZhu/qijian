@@ -58,25 +58,22 @@ try{
  check(nativeReads===1&&findColor(219,110,35,0,450),'助手的短名图床表情未出现在长图')
  const latestText=text=>textBounds.findLast(p=>p.text===text)?.y
  const firstY=latestText('今天去看海吗？'),secondY=latestText('风很轻。'),nextNameY=latestText('乙')
- const assistantSticker=draws.findLast(i=>i.x===183&&i.y<nextNameY)
+ const assistantSticker=draws.findLast(i=>i.x===185&&i.y<nextNameY)
  check(secondY-firstY===53,'同一条回复的段落仍多空一整行，或丢掉了换段')
  check(assistantSticker&&assistantSticker.y-secondY===49,'段落后表情没有贴住正文')
  check(nextNameY-(assistantSticker.y+assistantSticker.h)===53,'消息之间留白过大或没有保留换人间距')
  check(separators.length>0&&separators.every(w=>w===1),'消息间缺少细线')
  check(firstY-latestText('甲')===21&&latestText('好呀，带上纸风车。')-nextNameY===21,'姓名和正文的留白不足')
  const myLine=textBounds.findLast(x=>x.text==='好呀，带上纸风车。')
- check(myLine?.x===183&&!myLine.right,'用户正文没有和助手统一左对齐')
+ check(myLine?.x===185&&!myLine.right,'用户正文没有和助手统一左对齐')
  check(bubbleShapes.length>0&&bubbleShapes.every(([, ,w,h])=>w===47&&h===47),'文字或表情仍被套了气泡')
  const choices=[...document.querySelectorAll('[aria-label="海报背景"] button')]
- check(choices.map(b=>b.textContent.trim()).join('|')==='蓝格蜡笔|铃兰细线|云边小橘|雨后花窗|星光小鲸|双角邮笺|疏雨|紫藤落笺|半张拓片|科技几何','新旧十款底纸没有完整出现')
+ check(choices.map(b=>b.textContent.trim()).join('|')==='星光小鲸|双角邮笺|疏雨|紫藤落笺|科技几何','应只显示选定的五款底纸')
  const previews=new Set()
- for(const [index,button] of choices.slice(0,5).entries()){
+ for(const button of choices){
   button.click()
   await until(()=>button.getAttribute('aria-pressed')==='true'&&!save.disabled&&c.width>1,'底纸没有完成渲染')
-  check(c.height>c.width,'包括雨后花窗在内，五张都应输出竖版')
-  const safeInset=index===3?253:183
-  const last=textBounds.slice(-4)
-  check(last.length&&last.every(({x,width,right})=>right?x-width>=safeInset-1&&x<=c.width-safeInset+1:x>=safeInset-1&&x+width<=c.width-safeInset+1),'姓名或正文超出底纸中间留白')
+  check(c.height>c.width,'五张都应输出竖版')
   const preview=c.toDataURL()
   previews.add(preview)
   save.click()

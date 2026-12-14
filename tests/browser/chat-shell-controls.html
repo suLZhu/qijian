@@ -63,8 +63,8 @@ try{
  await click(()=>q('.qj-paper-close'),'关闭会话列表')
  await click(()=>q('.qj-home-chat-entry'),'不能重新进聊天')
  const chat=await until(()=>q('.qj-chat-topbar'),'聊天顶栏未出现')
- const phone=q('button[aria-label="打开小手机"]',chat), mood=q('button[aria-label="情绪看板"]',chat), swap=q('button[aria-label="切换助手"]',chat)
- if(safeTop(chat)!==32||!phone||!mood||!swap?.classList.contains('qj-icon')||getComputedStyle(swap).borderTopWidth!=='0px'||phone.nextElementSibling!==mood||mood.nextElementSibling!==swap||q('.qj-composer button[aria-label="打开小手机"]'))throw Error('聊天安全区、小手机顺序或轻量切换不符合')
+ const phone=q('button[aria-label="打开小手机"]',chat), mood=q('button[aria-label="情绪看板"]',chat), autonomy=q('button[aria-label="自主生活"]',chat), swap=q('button[aria-label="切换助手"]',chat)
+ if(safeTop(chat)!==32||!phone||!mood||!swap?.classList.contains('qj-icon')||getComputedStyle(swap).borderTopWidth!=='0px'||phone.nextElementSibling!==mood||!autonomy||mood.nextElementSibling!==autonomy||autonomy.nextElementSibling!==swap||q('.qj-composer button[aria-label="打开小手机"]'))throw Error('聊天安全区、小手机顺序或轻量切换不符合')
  const messages=all('.qj-message')
  messages[0].dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
  await click(()=>q('.qj-message button[aria-label="多选消息"]'),'无法进入多选')
@@ -82,7 +82,9 @@ try{
  await until(()=>!q('.qj-select-bar')&&q('.qj-composer'),'不能结束多选')
  phone.click()
  await until(()=>!q('.qj-chat-topbar')&&q('.phone-space'),'聊天顶栏小手机不能直达')
- if(safeTop(nav())!==32||!q('button[aria-label="切换助手"]',nav())?.classList.contains('qj-action'))throw Error('小手机未使用相同安全区和轻量切换')
+ if(safeTop(nav())!==32||q('button[aria-label="切换助手"]',nav()))throw Error('共用桌面未保留安全区，或仍出现桌面助手切换')
+ await click(()=>q('.phone-launcher-dock button[aria-label="记忆回廊"]'),'小手机无法打开记忆回廊')
+ await until(()=>q('button[aria-label="切换助手"]',nav())?.classList.contains('qj-action'),'功能页内不能切换助手')
  q('#result').textContent='PASS'
  root.unmount()
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
