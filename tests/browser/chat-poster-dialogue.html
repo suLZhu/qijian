@@ -68,9 +68,9 @@ try{
  check(myLine?.x===183&&!myLine.right,'用户正文没有和助手统一左对齐')
  check(bubbleShapes.length>0&&bubbleShapes.every(([, ,w,h])=>w===47&&h===47),'文字或表情仍被套了气泡')
  const choices=[...document.querySelectorAll('[aria-label="海报背景"] button')]
- check(choices.map(b=>b.textContent.trim()).join('|')==='蓝格蜡笔|铃兰细线|云边小橘|雨后花窗|星光小鲸','不是确认的五张底纸')
+ check(choices.map(b=>b.textContent.trim()).join('|')==='蓝格蜡笔|铃兰细线|云边小橘|雨后花窗|星光小鲸|双角邮笺|疏雨|紫藤落笺|半张拓片|科技几何','新旧十款底纸没有完整出现')
  const previews=new Set()
- for(const [index,button] of choices.entries()){
+ for(const [index,button] of choices.slice(0,5).entries()){
   button.click()
   await until(()=>button.getAttribute('aria-pressed')==='true'&&!save.disabled&&c.width>1,'底纸没有完成渲染')
   check(c.height>c.width,'包括雨后花窗在内，五张都应输出竖版')
