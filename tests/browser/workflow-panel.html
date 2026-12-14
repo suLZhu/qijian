@@ -41,7 +41,8 @@ try{
  root.render(React.createElement(Fixture))
  await until(()=>q('.workflow-list'),'缺少旧工作流只读列表')
  if(!q('.workflow-panel').textContent.includes('工作流已退役')||!q('.workflow-panel').textContent.includes('自定闹钟')||!q('.workflow-panel').textContent.includes('哨兵'))throw Error('缺少退役说明（自定闹钟+哨兵）')
- if(!q('.workflow-empty')?.textContent.includes('暂无旧工作流'))throw Error('空列表没有说明新的定时由助手自定闹钟')
+ if(![...document.querySelectorAll('.workflow-empty')].some(e=>e.textContent.includes('暂无旧工作流')))throw Error('空列表没有说明新的定时由助手自定闹钟')
+ if(!q('[aria-label="定时任务与闹钟"]')?.textContent.includes('现在没有任何闹钟'))throw Error('闹钟列表空状态没显示')
  if(q('.workflow-templates')||q('.workflow-editor')||q('[aria-label="新建工作流"]')||text('button','一键转自定闹钟'))throw Error('退役后仍有模板/编辑/新建，或无启用工作流时仍显示迁移')
  root.unmount()
 
@@ -94,6 +95,7 @@ try{
  if(!checkpoint||checkpoint.wakeAt<=Date.now()||!checkpoint.goal.includes('生成日程摘要')||!checkpoint.reason.includes('每两天摘要'))throw Error('间隔工作流没有转成自定闹钟检查点')
  await until(()=>record('每日问候')&&!record('每日问候').querySelector('input[type=checkbox]').checked,'迁移后列表没有刷新为停用')
  // Second migration is a no-op for convertible rows (manual remains, no duplicate routine).
+ await until(()=>q('[aria-label="定时任务与闹钟"]')?.textContent.includes('每日定时')&&q('[aria-label="定时任务与闹钟"]')?.textContent.includes('下次唤醒'),'迁移后闹钟列表没显示定时任务')
  await click(()=>text('button','一键转自定闹钟'),'迁移后按钮不见了（手动仍启用）')
  await until(()=>q('[role=status]')?.textContent.includes('没有可转的启用中工作流'),'重复迁移没有如实汇报')
  if(readLife('a').routines.filter(r=>r.sourceWorkflowId==='daily-a').length!==1)throw Error('重复迁移建了重复闹钟')
