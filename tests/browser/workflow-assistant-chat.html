@@ -65,7 +65,7 @@ try{
  ;(await until(()=>exact('.qj-row span','自主生活'),'没有自主生活入口')).click()
  await until(()=>q('.workflow-panel')?.textContent.includes('定时任务、闹钟与哨兵')&&q('.workflow-list'),'自主生活页面没有定时列表')
  if(q('.workflow-list').textContent.includes('每日整理项目备忘'))throw Error('出现了聊天建的旧工作流')
- if(!q('.workflow-empty')?.textContent.includes('现在没有任何定时任务'))throw Error('空状态不对')
+ if(!q('.workflow-panel').textContent.includes('一次性闹钟')||!q('.workflow-panel').textContent.includes('整理项目备忘'))throw Error('助手定的闹钟没在列表里')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{window.fetch=original;root.unmount()}
