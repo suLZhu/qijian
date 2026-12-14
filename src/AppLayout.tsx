@@ -1111,7 +1111,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       onClose={()=>setVoiceScope(null)} sending={props.sending}
       onSend={file=>props.onSendVoice!(person,activeConversation.id,file,'')}
       onTranscribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}
-      onUse={text=>{props.onDraftChange?.([draft,text].filter(Boolean).join('\n'));setVoiceScope(null);requestAnimationFrame(()=>composeRef.current?.focus({preventScroll:true}))}}/>}
+      onUse={text=>{props.onDraftChange?.([draft,text].filter(Boolean).join('\n'));setVoiceScope(null);setVoiceMode(false);requestAnimationFrame(()=>composeRef.current?.focus({preventScroll:true}))}}/>}
     {view==='chat'&&readingThisHistory&&<div className="qj-latest-row assistant-theme-scope" style={activeChatStyle}><button data-icon-action="" type="button" className="qj-action" aria-label="回到最新" title="回到最新" onClick={jumpToLatest}><IconArrowBottom size={16}/></button></div>}
     {view==='chat'&&emojiOpen&&selection?.scope!==scope&&voiceScope!==scope&&<div ref={emojiTray} className="qj-tool-tray qj-emoji-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="选择表情"><EmojiPicker onClose={()=>setEmojiOpen(false)} onEmoji={emoji=>{const field=composeRef.current,start=field?.selectionStart??draft.length,end=field?.selectionEnd??start;props.onDraftChange?.(draft.slice(0,start)+emoji+draft.slice(end));requestAnimationFrame(()=>{field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>void addSticker(url)}/></div>}
     {view==='chat'&&quickPanelOpen&&<div ref={quickPanelRef} className="qj-chat-quick-panels">

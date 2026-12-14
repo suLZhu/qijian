@@ -96,7 +96,7 @@ try{
  asrResponse='hold'
  await voiceSend()
  await until(()=>holdTranscription,'识别未开始')
- draft('先跑一轮文字')
+ q('button[aria-label="切换键盘"]').click();await until(()=>composer(),'未切回键盘');draft('先跑一轮文字')
  ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'文字不能发送')).click()
  await until(()=>finishTextReply&&requests.length===4,'同窗口文字没开始')
  holdTranscription()
