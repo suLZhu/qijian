@@ -10,7 +10,7 @@ const CN=['','一','二','三','四','五','六','七','八','九','十','十一
 const cnDay=(d:number)=>d<=10?CN[d]:d<20?'十'+CN[d-10]:d===20?'二十':d<30?'二十'+CN[d-20]:d===30?'三十':'三十一'
 const shortDate=new Intl.DateTimeFormat('zh-CN',{month:'numeric',day:'numeric'})
 const titleOf=(record:MemoryRecord)=>record.title||'未命名记忆'
-const textOf=(record:MemoryRecord)=>(record.summary||record.content||record.title||'').replace(/\s+/gu,'').slice(0,44)
+const textOf=(record:MemoryRecord)=>(record.summary||record.content||record.title||'').replace(/^\s*\d{4}年\d{1,2}月\d{1,2}日[，,、：:]?\s*/u,'').replace(/\s+/gu,'').slice(0,44)
 // Stair path over the scene art, bottom step to the pavilion door (percent).
 const PATH=[[44,86],[52,78],[60,69],[66,60],[61,51],[55,43],[51,36],[57,29],[64,24],[70,19]] as const
 function pointAt(t:number){
@@ -87,12 +87,6 @@ export function MemoryCorridor({records,onOpen}:{records:MemoryRecord[];onOpen:(
     </div>
     <div className="memory-scroll" aria-live="polite">
       <div className="memory-scroll-paper">
-        <div className="memory-scroll-date" aria-hidden="true">
-          <span>{date?CN[date.getMonth()+1]+'月'+cnDay(date.getDate())+'日':'日期未知'}</span>
-          <i>栖</i>
-        </div>
-        <button type="button" className="memory-scroll-text" aria-label={'打开记忆：'+titleOf(current)}
-          onClick={()=>onOpen(current.id)}>{textOf(current)}</button>
         <div className="memory-scroll-title">
           <strong>{monthTitle}</strong>
           <span className="memory-scroll-month" data-soft-select-anchor>
@@ -100,6 +94,12 @@ export function MemoryCorridor({records,onOpen}:{records:MemoryRecord[];onOpen:(
               options={groups.map(group=>({value:group.key,label:group.label}))}
               onChange={month=>setPosition({month,index:0})}/>
           </span>
+        </div>
+        <button type="button" className="memory-scroll-text" aria-label={'打开记忆：'+titleOf(current)}
+          onClick={()=>onOpen(current.id)}><span>{textOf(current)}</span></button>
+        <div className="memory-scroll-date" aria-hidden="true">
+          <span>{date?CN[date.getMonth()+1]+'月'+cnDay(date.getDate())+'日':'日期未知'}</span>
+          <i>栖</i>
         </div>
       </div>
     </div>

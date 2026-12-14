@@ -10,6 +10,7 @@ import {WorkflowRecord} from './WorkflowRecord'
 import {apiFetch} from './apiBase.mjs'
 import {loadChatMcpMount} from './chatMcpMount.mjs'
 import {workflowMcpAuto,workflowMcpKey} from './workflowMcp.mjs'
+import {listAlarms,cancelAlarm,LIFE_EVENT} from './autonomyLife.mjs'
 
 export type WorkflowPanelProps={
   scope:string
@@ -199,6 +200,7 @@ export function WorkflowPanel(props:WorkflowPanelProps){
       <p className="workflow-note">定时改由助手自定闹钟（每天固定时间是每日自定闹钟，比如早上查天气、10 点去论坛探索），查岗由哨兵负责。旧工作流不再调度执行，数据保留不删。</p>
       {!!workflows.some(w=>w.enabled)&&onMigrate&&<button type="button" onClick={()=>void perform('migrate',async()=>{setNotice(await onMigrate())},'')}>一键转自定闹钟</button>}
     </section>
+    <AlarmList people={people} scope={scope}/>
     <section className="workflow-list workflow-block" aria-label="旧工作流列表"><h3>旧工作流（只读保留）</h3>
       {!filtered.length&&<p className="workflow-note workflow-empty">暂无旧工作流。新的定时由助手自己定闹钟，不用在这里排班。</p>}
       {filtered.map(w=>{
@@ -214,6 +216,39 @@ export function WorkflowPanel(props:WorkflowPanelProps){
       })}
     </section>
     {message}
+  </section>
+}
+
+const alarmKind={checkpoint:'自定闹钟',routine:'每日定时',sentinel:'哨兵查岗'} as const
+function AlarmList({people,scope}:{people:{id:string;name:string}[];scope:string}){
+  const [,setTick]=useState(0)
+  useEffect(()=>{
+    const refresh=()=>setTick(t=>t+1)
+    window.addEventListener(LIFE_EVENT,refresh)
+    const timer=setInterval(refresh,30000)
+    return ()=>{window.removeEventListener(LIFE_EVENT,refresh);clearInterval(timer)}
+  },[])
+  const targets=people.filter(person=>!scope||scope==='all'||person.id===scope)
+  const rows=targets.flatMap(person=>listAlarms(person.id).map((alarm:any)=>({...alarm,assistantId:person.id,assistantName:person.name})))
+    .sort((a:any,b:any)=>(a.wakeAt||Infinity)-(b.wakeAt||Infinity))
+  async function cancel(row:any){
+    if(!await confirmDialog({title:'取消闹钟',message:'取消'+row.assistantName+'的'+alarmKind[row.kind as keyof typeof alarmKind]+'？'+(row.reason?'\n'+row.reason:''),confirmLabel:'取消闹钟',danger:true}))return
+    cancelAlarm(row.assistantId,row.kind,row.id);setTick(t=>t+1)
+  }
+  return <section className="workflow-list workflow-block" aria-label="定时任务与闹钟">
+    <h3>定时任务与闹钟</h3>
+    <p className="workflow-note">助手定的闹钟都在这里，定了就能查到。没有就是没定上。</p>
+    {!rows.length&&<p className="workflow-note workflow-empty">现在没有任何闹钟或定时任务。</p>}
+    {rows.map((row:any)=><article className="workflow-alarm" key={row.assistantId+row.kind+row.id}>
+      <header><b>{row.assistantName} · {alarmKind[row.kind as keyof typeof alarmKind]}{row.name?' · '+row.name:''}</b>
+        <button type="button" onClick={()=>void cancel(row)}>取消</button></header>
+      <p>下次唤醒：{row.wakeAt?<time dateTime={new Date(row.wakeAt).toISOString()}>{new Date(row.wakeAt).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',weekday:'short'})}</time>:'—'}
+        {row.kind==='routine'&&<> · 每天 {row.time}{row.days?.length?' · 周'+row.days.map((d:number)=>'日一二三四五六'[d]).join('、'):''}</>} · {row.status}</p>
+      {row.reason&&<p className="workflow-note">理由：{row.reason}</p>}
+      {row.goal&&row.goal!==row.reason&&<p className="workflow-note">目标：{row.goal}</p>}
+      {row.setAt>0&&<p className="workflow-note">定于 {new Date(row.setAt).toLocaleString('zh-CN')}</p>}
+      {row.lastFiredDay&&<p className="workflow-note">上次执行：{row.lastFiredDay}</p>}
+    </article>)}
   </section>
 }
 

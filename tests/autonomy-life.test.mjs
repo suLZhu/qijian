@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {setCheckpoint,dueCheckpoint,consumeCheckpoint,detectGoodnight,detectStopCheck,sentinelEvent,claimSentinelDuty,proactiveGate,recordProactiveSent,recordUserReply,recordTrace,wakeReason,isNeverLockApp,readLife} from '../src/autonomyLife.mjs'
+import {setCheckpoint,dueCheckpoint,consumeCheckpoint,detectGoodnight,detectStopCheck,sentinelEvent,claimSentinelDuty,proactiveGate,recordProactiveSent,recordUserReply,recordTrace,wakeReason,isNeverLockApp,readLife,listAlarms,cancelAlarm,addRoutine} from '../src/autonomyLife.mjs'
 
 const store=()=>{const m=new Map();return{getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v)}}
 const T=Date.parse('2026-12-13T22:00:00+08:00')
@@ -61,4 +61,18 @@ test('探索痕迹回流与醒来理由',()=>{
   recordTrace('a',{kind:'forum',text:'在论坛发了帖，有人回了'},T,s)
   const reason=wakeReason('a',{dominant:'curiosity',sinceMinutes:90,checkpoint:{reason:'去看帖子回复',goal:'探索论坛'}},s)
   assert.match(reason,/自己定的闹钟/); assert.match(reason,/论坛发了帖/); assert.match(reason,/好奇/)
+})
+
+test('闹钟可见可查可取消：检查点+每日定时都在列表里',()=>{
+  const s=store()
+  setCheckpoint('a',{goal:'早上查天气',wakeInMinutes:480,reason:'提醒穿衣'},T,s)
+  addRoutine('a',{id:'r1',name:'论坛探索',instruction:'去论坛逛逛',time:'10:00',days:[]},s)
+  const rows=listAlarms('a',T,s)
+  assert.equal(rows.length,2)
+  assert.ok(rows.some(r=>r.kind==='checkpoint'&&r.reason==='提醒穿衣'&&r.wakeAt===T+480*60000))
+  assert.ok(rows.some(r=>r.kind==='routine'&&r.time==='10:00'&&r.wakeAt>0))
+  assert.equal(cancelAlarm('a','checkpoint','checkpoint',s),true)
+  assert.equal(cancelAlarm('a','routine','r1',s),true)
+  assert.equal(listAlarms('a',T,s).length,0)
+  assert.equal(cancelAlarm('a','routine','r1',s),false)
 })

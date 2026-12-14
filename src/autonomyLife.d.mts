@@ -26,3 +26,5 @@ export function dueRoutines(id:string,now?:number,storage?:any):any[]
 export function addRoutine(id:string,routine:any,storage?:any):any
 export function markRoutinesFired(id:string,ids:string[],now?:number,storage?:any):boolean
 export function failRoutines(id:string,ids:string[],now?:number,storage?:any):boolean
+export function listAlarms(id:string,now?:number,storage?:any):any[]
+export function cancelAlarm(id:string,kind:string,alarmId:string,storage?:any):boolean

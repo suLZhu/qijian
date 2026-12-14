@@ -35,23 +35,21 @@
    faint landscape along the bottom, peach sprig, wooden roller ends),
    replacing the old CSS-gradient paper. */
 .memory-scroll{margin:10px 2px 0;filter:drop-shadow(0 6px 14px rgba(120,96,64,.18))}
-.memory-scroll-paper{display:flex;flex-direction:row;justify-content:flex-start;gap:20px;
-  min-height:calc(236px * var(--font-scale,1));padding:18px 34px 14px;overflow:hidden;position:relative;color:#40382c;
-  background:#f6eeda url('./assets/memory-scroll-paper.webp') center/cover no-repeat}
-.memory-scroll-paper{font-family:"Qijian Scroll Kai","Kaiti SC",KaiTi,serif}
-.memory-scroll-title{display:flex;flex-direction:column;align-items:center;gap:12px}
-.memory-scroll-title strong{writing-mode:vertical-rl;font-size:calc(28px * var(--font-scale,1));font-weight:600;letter-spacing:.18em;color:#37423c}
-.memory-scroll-month{position:absolute;right:26px;bottom:8px;border-top:1px solid #b7a37e;padding-top:4px}
-.memory-scroll-month .soft-select-trigger{padding:2px 0;background:transparent;border:0;box-shadow:none;font-size:calc(10.5px * var(--font-scale,1));letter-spacing:.08em;color:#8a795c;white-space:nowrap}
-.memory-scroll-text{writing-mode:vertical-rl;align-self:flex-start;max-height:calc(176px * var(--font-scale,1));padding:0;margin:0;background:transparent;border:0;box-shadow:none;
-  font-size:calc(16.5px * var(--font-scale,1));line-height:1.9;letter-spacing:.14em;color:#453c2f;text-align:start;overflow:hidden}
-.memory-scroll-date{margin-right:auto;display:flex;flex-direction:column;align-items:center;gap:10px;padding-top:26px}
-.memory-scroll-date span{writing-mode:vertical-rl;font-size:calc(13px * var(--font-scale,1));letter-spacing:.3em;color:#5a5040}
+.memory-scroll-paper{display:flex;flex-direction:row-reverse;justify-content:flex-start;gap:18px;
+  height:calc(236px * var(--font-scale,1));padding:18px 40px 16px;overflow:hidden;position:relative;color:#40382c;
+  background:#f6eeda url('./assets/memory-scroll-paper.webp') center/cover no-repeat;
+  font-family:"Qijian Scroll Kai","Kaiti SC",KaiTi,serif}
+.memory-scroll-title{flex:none;display:flex;flex-direction:column;align-items:center;gap:10px}
+.memory-scroll-title strong{writing-mode:vertical-rl;text-orientation:upright;font-size:calc(28px * var(--font-scale,1));font-weight:600;letter-spacing:.18em;color:#37423c;white-space:nowrap}
+.memory-scroll-month{border-top:1px solid #b7a37e;padding-top:4px;max-width:calc(76px * var(--font-scale,1))}
+.memory-scroll-month .soft-select-trigger{padding:2px 0;background:transparent;border:0;box-shadow:none;font-size:calc(10.5px * var(--font-scale,1));letter-spacing:.04em;color:#8a795c;text-align:center;line-height:1.5}
+.memory-scroll-text{flex:1 1 auto;min-width:0;align-self:stretch;display:flex;justify-content:flex-end;padding:2px 0;margin:0;background:transparent;border:0;box-shadow:none;color:#453c2f;overflow:hidden}
+.memory-scroll-text span{display:block;height:100%;writing-mode:vertical-rl;text-orientation:upright;
+  font-size:calc(16.5px * var(--font-scale,1));line-height:1.9;letter-spacing:.14em;text-align:start;overflow:hidden;white-space:normal;word-break:break-all}
+.memory-scroll-date{flex:none;margin-right:auto;display:flex;flex-direction:column;align-items:center;gap:10px;padding-top:26px}
+.memory-scroll-date span{writing-mode:vertical-rl;text-orientation:upright;font-size:calc(13px * var(--font-scale,1));letter-spacing:.3em;color:#5a5040;white-space:nowrap}
 .memory-scroll-date i{font-style:normal;font-size:calc(11px * var(--font-scale,1));line-height:1;color:#fdf6e8;background:#b44938;border-radius:3px;padding:4px 3px}
 .memory-corridor-empty{text-align:center;padding-block:var(--space-6);color:var(--text-secondary)}
-.memory-scroll-paper>*{min-height:0;max-height:100%}
-.memory-scroll-text{height:calc(150px * var(--font-scale,1));flex:none}
-.memory-scroll-title,.memory-scroll-date{flex:none}
 
 .memory-snow-toggle{position:absolute;z-index:5;inset-block-start:2px;inset-inline-end:2px;min-width:44px;min-height:44px;background:transparent;border:0;box-shadow:none;color:#7d8b8f;font-family:"Qijian Scroll Kai",KaiTi,serif;font-size:17px;opacity:.55}
 .memory-snow-toggle[aria-pressed=true]{opacity:1;color:#5d7d8a}

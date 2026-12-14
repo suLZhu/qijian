@@ -139,6 +139,29 @@ export function addRoutine(id, routine = {}, storage = fallbackStorage()) {
   else { if (life.routines.length >= 20) return null; life.routines.push(entry) }
   return save(id, life, storage) ? entry : null
 }
+// ── 闹钟可见可查可取消（工作流模块列表的数据源）──────────────────────
+export function listAlarms(id, now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage), rows = []
+  if (life.checkpoint) rows.push({ kind: 'checkpoint', id: 'checkpoint', wakeAt: life.checkpoint.wakeAt,
+    reason: life.checkpoint.reason || life.checkpoint.goal || '', goal: life.checkpoint.goal, state: life.checkpoint.state,
+    stopCondition: life.checkpoint.stopCondition, setAt: life.checkpoint.setAt,
+    status: life.checkpoint.wakeAt <= now ? '已到期，等待唤醒' : '等待中' })
+  for (const r of life.routines) { const at = routineNextAt(r, now)
+    rows.push({ kind: 'routine', id: r.id, wakeAt: at, time: r.time, days: r.days, name: r.name,
+      reason: r.instruction, lastFiredDay: r.lastFiredDay,
+      status: r.retryAt > now ? '失败退避，稍后重试' : at && at <= now ? '已到期，等待唤醒' : '等待中' }) }
+  if (life.sentinel.nextCheckAt) rows.push({ kind: 'sentinel', id: 'sentinel', wakeAt: life.sentinel.nextCheckAt,
+    reason: '哨兵查岗下一次检查', status: life.sentinel.state === 'sleeping' ? '已确认睡着' : '查岗中' })
+  return rows.sort((a, b) => (a.wakeAt || Infinity) - (b.wakeAt || Infinity))
+}
+export function cancelAlarm(id, kind, alarmId, storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  if (kind === 'checkpoint') { if (!life.checkpoint) return false; life.checkpoint = null }
+  else if (kind === 'routine') { const n = life.routines.length; life.routines = life.routines.filter(r => r.id !== alarmId); if (life.routines.length === n) return false }
+  else if (kind === 'sentinel') { if (!life.sentinel.nextCheckAt) return false; life.sentinel.nextCheckAt = 0 }
+  else return false
+  return save(id, life, storage)
+}
 export function markRoutinesFired(id, ids, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage), set = new Set(ids)
   for (const r of life.routines) if (set.has(r.id)) { r.lastFiredDay = dayKey(now); r.retryAt = 0 }
