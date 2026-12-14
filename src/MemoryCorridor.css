@@ -28,24 +28,27 @@
 @media(prefers-reduced-motion:reduce){.memory-corridor-traveler{transition:none}}
 .memory-corridor-stage:focus-visible,.memory-corridor button:focus-visible{outline:2px solid var(--accent-color,#b07448);outline-offset:2px}
 
-/* Handscroll below the scene: generated silk-paper asset (woven grain,
+/* Scroll type follows the app font-size setting (--font-scale; on Android
+   native textZoom scales px and --font-scale stays 1, so no double zoom).
+   No separate scroll font-size setting. Title sits one step larger.
+   Handscroll below the scene: generated silk-paper asset (woven grain,
    faint landscape along the bottom, peach sprig, wooden roller ends),
    replacing the old CSS-gradient paper. */
 .memory-scroll{margin:10px 2px 0;filter:drop-shadow(0 6px 14px rgba(120,96,64,.18))}
 .memory-scroll-paper{display:flex;flex-direction:row;justify-content:flex-start;gap:20px;
-  height:214px;padding:18px 34px 14px;overflow:hidden;position:relative;color:#40382c;
+  min-height:calc(236px * var(--font-scale,1));padding:18px 34px 14px;overflow:hidden;position:relative;color:#40382c;
   background:#f6eeda url('./assets/memory-scroll-paper.webp') center/cover no-repeat}
 .memory-scroll-paper{font-family:"Qijian Scroll Kai","Kaiti SC",KaiTi,serif}
 .memory-scroll-title{display:flex;flex-direction:column;align-items:center;gap:12px}
-.memory-scroll-title strong{writing-mode:vertical-rl;font-size:24px;font-weight:600;letter-spacing:.24em;color:#37423c}
+.memory-scroll-title strong{writing-mode:vertical-rl;font-size:calc(28px * var(--font-scale,1));font-weight:600;letter-spacing:.18em;color:#37423c}
 .memory-scroll-month{position:absolute;right:26px;bottom:8px;border-top:1px solid #b7a37e;padding-top:4px}
-.memory-scroll-month .soft-select-trigger{padding:2px 0;background:transparent;border:0;box-shadow:none;font-size:10.5px;letter-spacing:.08em;color:#8a795c;white-space:nowrap}
-.memory-scroll-text{writing-mode:vertical-rl;align-self:flex-start;max-height:176px;padding:0;margin:0;background:transparent;border:0;box-shadow:none;
-  font-size:16.5px;line-height:1.9;letter-spacing:.14em;color:#453c2f;text-align:start;overflow:hidden}
+.memory-scroll-month .soft-select-trigger{padding:2px 0;background:transparent;border:0;box-shadow:none;font-size:calc(10.5px * var(--font-scale,1));letter-spacing:.08em;color:#8a795c;white-space:nowrap}
+.memory-scroll-text{writing-mode:vertical-rl;align-self:flex-start;max-height:calc(176px * var(--font-scale,1));padding:0;margin:0;background:transparent;border:0;box-shadow:none;
+  font-size:calc(16.5px * var(--font-scale,1));line-height:1.9;letter-spacing:.14em;color:#453c2f;text-align:start;overflow:hidden}
 .memory-scroll-date{margin-right:auto;display:flex;flex-direction:column;align-items:center;gap:10px;padding-top:26px}
-.memory-scroll-date span{writing-mode:vertical-rl;font-size:13px;letter-spacing:.3em;color:#5a5040}
-.memory-scroll-date i{font-style:normal;font-size:11px;line-height:1;color:#fdf6e8;background:#b44938;border-radius:3px;padding:4px 3px}
+.memory-scroll-date span{writing-mode:vertical-rl;font-size:calc(13px * var(--font-scale,1));letter-spacing:.3em;color:#5a5040}
+.memory-scroll-date i{font-style:normal;font-size:calc(11px * var(--font-scale,1));line-height:1;color:#fdf6e8;background:#b44938;border-radius:3px;padding:4px 3px}
 .memory-corridor-empty{text-align:center;padding-block:var(--space-6);color:var(--text-secondary)}
 .memory-scroll-paper>*{min-height:0;max-height:100%}
-.memory-scroll-text{height:150px;flex:none}
+.memory-scroll-text{height:calc(150px * var(--font-scale,1));flex:none}
 .memory-scroll-title,.memory-scroll-date{flex:none}
