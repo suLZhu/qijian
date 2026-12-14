@@ -32,5 +32,5 @@ export function createAutonomousLockRuntime(options:{
   readState?:()=>Promise<AutonomousLockStatus|null>;lastUserAt:(assistantId:string)=>number;
   requestDecision:(assistantId:string,context:{app:string;idleMinutes:number;foregroundMinutes:number},signal:AbortSignal)=>Promise<unknown>;
   apply?:typeof applyAutonomousAppLock;publish?:(assistantId:string,decision:Exclude<AutonomousDecision,{action:'ignore'}>)=>void|Promise<void>;
-  clock?:()=>number;storage?:()=>Storage|undefined;sentinelWatching?:(assistantId:string)=>boolean;onForeground?:(assistantId:string,app:{label:string;pkg:string})=>void;
+  clock?:()=>number;storage?:()=>Storage|undefined;sentinelWatching?:(assistantId:string)=>boolean|string;onTickState?:(state:any)=>void;onForeground?:(assistantId:string,app:{label:string;pkg:string})=>void;
 }):{tick:()=>Promise<void>;stop:()=>void}

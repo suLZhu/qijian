@@ -25,6 +25,7 @@ public class AppLockService extends AccessibilityService {
     private final BroadcastReceiver screenOff = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             AutonomousAppLock.clearObservation();
+            context.getSharedPreferences("autonomy", Context.MODE_PRIVATE).edit().putLong("screenOffAt", System.currentTimeMillis()).apply();
             main.removeCallbacks(observePulse);
         }
     };

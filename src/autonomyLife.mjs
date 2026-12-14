@@ -158,7 +158,7 @@ export function cancelAlarm(id, kind, alarmId, storage = fallbackStorage()) {
   const life = readLife(id, storage)
   if (kind === 'checkpoint') { if (!life.checkpoint) return false; life.checkpoint = null }
   else if (kind === 'routine') { const n = life.routines.length; life.routines = life.routines.filter(r => r.id !== alarmId); if (life.routines.length === n) return false }
-  else if (kind === 'sentinel') { if (!life.sentinel.nextCheckAt) return false; life.sentinel.nextCheckAt = 0 }
+  else if (kind === 'sentinel') { if (!life.sentinel.nextCheckAt && !['watching','chaining'].includes(life.sentinel.state)) return false; life.sentinel.nextCheckAt = 0; life.sentinel.state = 'daily'; life.sentinel.stoppedByUser = true; life.sentinel.stoppedAt = Date.now() }
   else return false
   return save(id, life, storage)
 }
@@ -217,6 +217,10 @@ export function sentinelEvent(id, event = {}, now = Date.now(), storage = fallba
       action = 'lock'
       break
     }
+    case 'check-due':
+      // 到点检查但没发现刷应用：推进下一次，避免 nextCheckAt 停在过去反复唤醒模型。
+      if (['watching', 'chaining'].includes(s.state)) s.nextCheckAt = now + 5 * MIN
+      break
     case 'user-return':
       if (['watching', 'chaining'].includes(s.state)) { s.state = 'resolved'; s.nextCheckAt = 0; bump(-30, -30, -20); action = 'resolved' }
       life.proactive.unanswered = 0; life.proactive.pausedUntil = 0; life.proactive.lastReplyAt = now

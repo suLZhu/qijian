@@ -10,6 +10,7 @@ import {apiFetch} from './apiBase.mjs'
 import {loadChatMcpMount} from './chatMcpMount.mjs'
 import {workflowMcpAuto,workflowMcpKey} from './workflowMcp.mjs'
 import {listAlarms,cancelAlarm,addRoutine,updateRoutine,setCheckpoint,setSentinelCheck,LIFE_EVENT} from './autonomyLife.mjs'
+import {autonomyWakeStatus,openExactAlarmSettings} from './autonomyWake.mjs'
 
 export type WorkflowPanelProps={
   scope:string
@@ -194,6 +195,8 @@ export function WorkflowPanel(props:WorkflowPanelProps){
 const alarmKind={checkpoint:'自定闹钟',routine:'每日定时',sentinel:'哨兵查岗'} as const
 function AlarmList({people,scope,defaultAssistant}:{people:{id:string;name:string}[];scope:string;defaultAssistant:string}){
   const [,setTick]=useState(0)
+  const [wake,setWake]=useState<any>(null)
+  useEffect(()=>{void autonomyWakeStatus().then(setWake)},[])
   const [form,setForm]=useState<any>(null)
   useEffect(()=>{
     const refresh=()=>setTick(t=>t+1)
@@ -224,6 +227,8 @@ function AlarmList({people,scope,defaultAssistant}:{people:{id:string;name:strin
   return <section className="workflow-list workflow-block" aria-label="定时任务、闹钟与哨兵">
     <h3>定时任务、闹钟与哨兵</h3>
     <p className="workflow-note">他定的和你定的都在这里，能新建、编辑、取消。没有就是没定上。</p>
+    {wake?.available&&!wake.exact&&<p className="workflow-note">精确闹钟还没授权，后台唤醒可能不准时。<button type="button" onClick={()=>void openExactAlarmSettings()}>去授权</button></p>}
+    {wake?.available&&wake.exact&&<p className="workflow-note">后台精确闹钟已授权。</p>}
     <button type="button" className="workflow-add-step" onClick={openNew}><IconPlus size={15}/> 新建定时 / 闹钟 / 哨兵</button>
     {form&&<form className="workflow-editor" onSubmit={saveForm}>
       <Select label="类型" value={form.kind} options={[{value:'routine',label:'每日定时'},{value:'checkpoint',label:'一次性闹钟'},{value:'sentinel',label:'哨兵查岗'}]} onChange={kind=>setForm({...form,kind,id:undefined})}/>

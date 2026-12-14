@@ -3109,6 +3109,7 @@ export default function App() {
       // 每日自定闹钟（旧10点论坛工作流迁移而来）到点：own-time 带工具回合，
       // 助手自己去论坛/小游戏探索，回来在对话框生活化分享；不再走工作流三步。
       const routines=dueRoutines(target)
+      if(routines.length&&readLife(target).sentinel.nextCheckAt&&readLife(target).sentinel.nextCheckAt<=Date.now())sentinelEvent(target,{type:'check-due'})
       if(routines.length&&!pulseBusy(target)){
         const conversation=workflowConversation(conversationsRef.current[target]||[],activeConversationIdsRef.current[target])
         if(conversation){
@@ -3128,6 +3129,7 @@ export default function App() {
           if(text)recordTrace(target,{kind:'explore',text:text.slice(0,200)})
           return {actions:text?(input.eligible.includes('message')?[{type:'message',text}]:[{type:'status',label:'刚逛回来',thought:text.slice(0,120)}]):[]}
         }
+        failRoutines(target,routines.map(r=>r.id));return {actions:[]}
       }
       const since=lastPulseUserAt(target)
       const card=charactersRef.current[target]
@@ -3160,8 +3162,9 @@ export default function App() {
         {role:'user',content:JSON.stringify(context)},
       ]},undefined,'自主生活 · 情绪脉冲',signal,{timeZone:time,timeEnabled:false})
       if(!response.ok){failCheckpoint(target,peekCheckpoint(target));throw Error('自主生活模型请求失败')}
-      ackCheckpoint(target,peekCheckpoint(target))
       const result=await response.json()
+      ackCheckpoint(target,peekCheckpoint(target))
+      if(readLife(target).sentinel.nextCheckAt&&readLife(target).sentinel.nextCheckAt<=Date.now())sentinelEvent(target,{type:'check-due'})
       if(document.hidden)return {actions:[]}
       const output=result?.choices?.[0]?.message?.content
       if(pulseBusy(target)||lastPulseUserAt(target)!==since)
@@ -3257,12 +3260,11 @@ export default function App() {
     sync();window.addEventListener(LIFE_EVENT,sync);window.addEventListener(PULSE_EVENT,sync)
     const onVisibility=()=>{
       for(const a of assistantsRef.current){
-        const life=readLife(a.id)
-        if(document.hidden&&['watching','chaining'].includes(life.sentinel.state))
-          sentinelEvent(a.id,{type:'screen-off-no-use'})
+        // 切到别的 App 只是 hidden，不等于息屏睡着，不能误判停查岗。
         if(!document.hidden){
           sentinelEvent(a.id,{type:'new-day'})
-          if(readLife(a.id).sentinel.state==='sleeping')sentinelEvent(a.id,{type:'morning'})
+          if(readLife(a.id).sentinel.state==='sleeping'&&sentinelEvent(a.id,{type:'morning'}).action==='morning')
+            setCheckpoint(a.id,{goal:'早上查天气提醒穿衣',reason:'他醒了，查今天天气，天气不好提醒多穿',wakeInMinutes:1})
         }
       }
       sync()
@@ -3295,7 +3297,7 @@ export default function App() {
   useEffect(()=>{
     if(authStatus!=='signedIn'||!cloudReady||!autonomousAppLockAvailable())return
     const runtime=createAutonomousLockRuntime({
-      sentinelWatching:(target:string)=>['watching','chaining'].includes(readLife(target).sentinel.state),
+      sentinelWatching:(_target:string)=>assistantsRef.current.find(a=>['watching','chaining'].includes(readLife(a.id).sentinel.state))?.id||false,
       onForeground:(target:string,app:{label:string,pkg:string})=>{sentinelEvent(target,{type:'foreground',label:app.label,pkg:app.pkg})},
       lastUserAt:target=>{
         const now=Date.now()
@@ -3314,6 +3316,15 @@ export default function App() {
         ]},undefined,'自主生活 · 临时应用锁',signal,{timeZone:'',timeEnabled:false})
         if(!answer.ok)return null
         return (await answer.json())?.choices?.[0]?.message?.content
+      },
+      onTickState:(state:any)=>{
+        for(const a of assistantsRef.current){
+          const life=readLife(a.id)
+          if(['watching','chaining'].includes(life.sentinel.state)&&state.screenOffAt>life.sentinel.goodnightAt&&Date.now()-state.screenOffAt>=10*60000&&!state.interactive){
+            if(sentinelEvent(a.id,{type:'screen-off-no-use'}).action==='unlock-goodnight')
+              autonomousPublishRef.current(a.id,'你终于睡了。锁都给你解开了，好好休息，晚安，梦里有我。')
+          }
+        }
       },
       publish:(target,decision)=>{
         if(decision.action==='lock')recordPulseLock(target)

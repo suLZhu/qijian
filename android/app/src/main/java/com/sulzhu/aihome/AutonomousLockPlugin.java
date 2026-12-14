@@ -79,7 +79,9 @@ public class AutonomousLockPlugin extends Plugin {
                     .put("usageAccess", AutonomousAppLock.usageAccess(c))
                     .put("lockOwner", AutonomousAppLock.lockOwner(c)).put("lockMessage", AutonomousAppLock.lockMessage(c))
                     .put("lockEmotion", AutonomousAppLock.lockEmotion(c)).put("playClicks", AutonomousAppLock.playClicks(c))
-                    .put("playEnabled", AutonomousAppLock.playEnabled(c)).put("audit", AutonomousAppLock.auditJson(c));
+                    .put("playEnabled", AutonomousAppLock.playEnabled(c)).put("audit", AutonomousAppLock.auditJson(c))
+                    .put("screenOffAt", c.getSharedPreferences("autonomy", Context.MODE_PRIVATE).getLong("screenOffAt", 0L))
+                    .put("interactive", AutonomousAppLock.interactive(c));
             }
             if (Boolean.TRUE.equals(call.getBoolean("includeUsage", false))) {
                 JSArray allowed = new JSArray();

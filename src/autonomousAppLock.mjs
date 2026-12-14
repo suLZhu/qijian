@@ -114,7 +114,7 @@ export function parseAutonomousDecision(content){
 
 export function createAutonomousLockRuntime({
   readState=()=>readAutonomousAppLock(false), lastUserAt, requestDecision, apply=applyAutonomousAppLock, sentinelWatching=()=>false, onForeground=null,
-  publish, clock=Date.now, storage=()=>globalThis.localStorage,
+  publish, clock=Date.now, storage=()=>globalThis.localStorage, onTickState=null,
 }){
   let busy=false,closed=false,controller=null
   let lastTriedAt=-Infinity
@@ -136,18 +136,19 @@ export function createAutonomousLockRuntime({
       try{
         const state=await readState()
         if(closed||!state?.assistantId)return
-        const watching=sentinelWatching(state.assistantId);
+        try{onTickState?.(state)}catch{}
+        const watchingRaw=sentinelWatching(state.assistantId);const watching=!!watchingRaw;const dutyId=typeof watchingRaw==='string'&&watchingRaw?watchingRaw:state.assistantId;
         // 查岗期节流跟连锁间隔走（越查越勤），不再被固定 5 分钟压住；日常仍 5 分钟。
         if(clock()-lastTriedAt<(watching?45000:5*60000))return
         const context=autonomousLockContext(state,lastUserAt(state.assistantId),clock(),watching)
         if(!context||(!watching&&didDecide(context.assistantId,context.lastUserAt)))return
-        if(watching)onForeground?.(context.assistantId,{label:context.appLabel,pkg:context.pkg})
+        if(watching)onForeground?.(dutyId,{label:context.appLabel,pkg:context.pkg})
         lastTriedAt=clock()
         const deadline=lastTriedAt+20000
         controller=new AbortController()
         const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(20000)])
         // The model never gets the entire app inventory, histories, package ID, or any screen contents.
-        const decision=parseAutonomousDecision(await requestDecision(context.assistantId,{
+        const decision=parseAutonomousDecision(await requestDecision(dutyId,{
           app:context.appLabel, idleMinutes:context.idleMinutes, foregroundMinutes:context.foregroundMinutes,
         },signal))
         if(closed||signal.aborted||clock()>deadline||!decision)return
@@ -158,8 +159,8 @@ export function createAutonomousLockRuntime({
         const next=autonomousLockContext(current,lastUserAt(context.assistantId),clock(),watching)
         if(closed||signal.aborted||clock()>deadline||!next||next.assistantId!==context.assistantId||next.pkg!==context.pkg||
           next.session!==context.session||next.lastUserAt!==context.lastUserAt)return
-        if(decision.action==='lock'&&!await apply({...context,minutes:decision.minutes,message:decision.message}))return
-        if(!closed)await publish?.(context.assistantId,decision)
+        if(decision.action==='lock'&&!await apply({...context,assistantId:dutyId,minutes:decision.minutes,message:decision.message}))return
+        if(!closed)await publish?.(dutyId,decision)
       }catch{ /* no response / no usable model -> no new lock */ }
       finally{busy=false;controller=null}
     },

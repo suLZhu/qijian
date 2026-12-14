@@ -65,3 +65,17 @@ test('后台底座原生件齐全', () => {
   const store = readFileSync(new URL('../android/app/src/main/java/com/sulzhu/aihome/AutonomyWakeStore.java', import.meta.url), 'utf8')
   assert.ok(store.includes('setExactAndAllowWhileIdle'))
 })
+
+test('哨兵到期推进不反复唤醒；面板取消哨兵真停', async () => {
+  const { cancelAlarm, listAlarms, setSentinelCheck } = await import('../src/autonomyLife.mjs')
+  const s = mem(), t0 = 2_000_000
+  sentinelEvent('a', { type: 'goodnight' }, t0, s)
+  const dueAt = readLife('a', s).sentinel.nextCheckAt
+  sentinelEvent('a', { type: 'check-due' }, dueAt + 1000, s)
+  assert.ok(readLife('a', s).sentinel.nextCheckAt > dueAt + 1000)
+  assert.equal(cancelAlarm('a', 'sentinel', 'sentinel', s), true)
+  assert.equal(readLife('a', s).sentinel.state, 'daily')
+  assert.equal(listAlarms('a', t0, s).some(r => r.kind === 'sentinel'), false)
+  setSentinelCheck('a', 5, t0, s)
+  assert.equal(readLife('a', s).sentinel.state, 'watching')
+})
