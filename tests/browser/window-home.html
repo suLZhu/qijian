@@ -59,7 +59,7 @@ try{
  const fullMoods=[[personA,'雀跃','打包热水还挺暖手'],['b','平淡','记得给窗边那盆新叶子浇水']]
  for(const [assistantId,primaryEmotion,innerPhrase] of fullMoods){
    test(await saveTurnEmotion({assistantId,sessionId:data[assistantId].find(row=>!row.archived).id,
-     assistantMessageId:'home-mood-'+assistantId,turnOrder:1,state:{primaryEmotion,emotionIntensity:3,innerPhrase}}),'没有保存窗口情绪')
+     assistantMessageId:'home-mood-'+assistantId,turnOrder:Date.now(),state:{primaryEmotion,emotionIntensity:3,innerPhrase}}),'没有保存窗口情绪')
    window.dispatchEvent(new CustomEvent(EMOTION_UPDATED,{detail:assistantId}))
  }
  const shell=q('.qj-preview')
