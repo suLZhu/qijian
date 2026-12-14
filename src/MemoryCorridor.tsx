@@ -80,7 +80,6 @@ export function MemoryCorridor({records,onOpen}:{records:MemoryRecord[];onOpen:(
         onClick={()=>setPosition({month:nextMonth.key,index:0})}/>}
     </div>
     <div className="memory-scroll" aria-live="polite">
-      <span className="memory-scroll-roller" aria-hidden="true"/>
       <div className="memory-scroll-paper">
         <div className="memory-scroll-date" aria-hidden="true">
           <span>{date?CN[date.getMonth()+1]+'月'+cnDay(date.getDate())+'日':'日期未知'}</span>
@@ -97,7 +96,6 @@ export function MemoryCorridor({records,onOpen}:{records:MemoryRecord[];onOpen:(
           </span>
         </div>
       </div>
-      <span className="memory-scroll-roller" aria-hidden="true"/>
     </div>
     </>:<p className="memory-corridor-empty">{searched?'没有找到相符的记忆。':'还没有留下记忆。'}</p>}
   </div>

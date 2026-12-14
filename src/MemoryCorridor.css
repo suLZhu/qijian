@@ -1,3 +1,6 @@
+/* LXGW WenKai (霞鹜文楷, SIL OFL 1.1, license in assets/memory-scroll-kai-OFL.txt)
+   common-character subset for the handscroll. */
+@font-face{font-family:"Qijian Scroll Kai";src:url('./assets/memory-scroll-kai.woff2') format('woff2');font-display:swap;font-weight:400}
 .memory-corridor{position:relative;margin-inline:auto;max-inline-size:29rem;padding-block-end:var(--space-3)}
 .memory-corridor-search{position:absolute;z-index:5;inset-block-start:2px;inset-inline-start:2px;display:flex;align-items:center;gap:2px}
 .memory-corridor .memory-corridor-search button{min-width:44px;min-height:44px;display:grid;place-items:center;background:transparent;border:0;box-shadow:none;color:#5d6a63}
@@ -25,27 +28,24 @@
 @media(prefers-reduced-motion:reduce){.memory-corridor-traveler{transition:none}}
 .memory-corridor-stage:focus-visible,.memory-corridor button:focus-visible{outline:2px solid var(--accent-color,#b07448);outline-offset:2px}
 
-/* Handscroll below the scene; paper matches the scene background. */
-.memory-scroll{display:flex;align-items:stretch;margin:10px 2px 0;filter:drop-shadow(0 6px 14px rgba(120,96,64,.18))}
-.memory-scroll-roller{flex:none;width:15px;border-radius:8px;background:linear-gradient(to right,#c9b18a,#e9dcc2 30%,#f7efdb 52%,#d9c6a4 82%,#b89a6e)}
-.memory-scroll-paper{flex:1;min-width:0;display:flex;flex-direction:row;justify-content:space-between;gap:10px;
-  height:214px;padding:18px 22px 14px;overflow:hidden;position:relative;color:#40382c;
-  background:
-    radial-gradient(120px 46px at 18% 92%,rgba(126,150,142,.20),transparent 70%),
-    radial-gradient(90px 34px at 30% 96%,rgba(126,150,142,.14),transparent 70%),
-    radial-gradient(70px 30px at 88% 8%,rgba(232,183,178,.28),transparent 70%),
-    linear-gradient(to bottom,#f8efdb,#f4e8d0 55%,#efe0c4);
-  border-block:1px solid #e0d0ae}
+/* Handscroll below the scene: generated silk-paper asset (woven grain,
+   faint landscape along the bottom, peach sprig, wooden roller ends),
+   replacing the old CSS-gradient paper. */
+.memory-scroll{margin:10px 2px 0;filter:drop-shadow(0 6px 14px rgba(120,96,64,.18))}
+.memory-scroll-paper{display:flex;flex-direction:row;justify-content:flex-start;gap:20px;
+  height:214px;padding:18px 34px 14px;overflow:hidden;position:relative;color:#40382c;
+  background:#f6eeda url('./assets/memory-scroll-paper.webp') center/cover no-repeat}
+.memory-scroll-paper{font-family:"Qijian Scroll Kai","Kaiti SC",KaiTi,serif}
 .memory-scroll-title{display:flex;flex-direction:column;align-items:center;gap:12px}
 .memory-scroll-title strong{writing-mode:vertical-rl;font-size:24px;font-weight:600;letter-spacing:.24em;color:#37423c}
 .memory-scroll-month{position:absolute;right:26px;bottom:8px;border-top:1px solid #b7a37e;padding-top:4px}
 .memory-scroll-month .soft-select-trigger{padding:2px 0;background:transparent;border:0;box-shadow:none;font-size:10.5px;letter-spacing:.08em;color:#8a795c;white-space:nowrap}
-.memory-scroll-text{writing-mode:vertical-rl;align-self:center;max-height:176px;padding:0;margin:0;background:transparent;border:0;box-shadow:none;
+.memory-scroll-text{writing-mode:vertical-rl;align-self:flex-start;max-height:176px;padding:0;margin:0;background:transparent;border:0;box-shadow:none;
   font-size:16.5px;line-height:1.9;letter-spacing:.14em;color:#453c2f;text-align:start;overflow:hidden}
-.memory-scroll-date{display:flex;flex-direction:column;align-items:center;gap:10px;padding-top:26px}
+.memory-scroll-date{margin-right:auto;display:flex;flex-direction:column;align-items:center;gap:10px;padding-top:26px}
 .memory-scroll-date span{writing-mode:vertical-rl;font-size:13px;letter-spacing:.3em;color:#5a5040}
 .memory-scroll-date i{font-style:normal;font-size:11px;line-height:1;color:#fdf6e8;background:#b44938;border-radius:3px;padding:4px 3px}
 .memory-corridor-empty{text-align:center;padding-block:var(--space-6);color:var(--text-secondary)}
 .memory-scroll-paper>*{min-height:0;max-height:100%}
-.memory-scroll-text{height:178px;flex:none}
+.memory-scroll-text{height:150px;flex:none}
 .memory-scroll-title,.memory-scroll-date{flex:none}
