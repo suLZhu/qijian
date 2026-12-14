@@ -257,8 +257,13 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 .qj-compose-actions{display:flex;align-items:center;gap:calc(var(--space-1) / 2);padding:0 var(--space-1) var(--space-1);min-inline-size:0}
 .qj-compose-spacer{flex:1}
 .qj-compose-actions :is(.qj-icon,.qj-send){inline-size:var(--qj-chat-icon);block-size:var(--qj-chat-icon);min-inline-size:var(--qj-chat-icon)}
-.qj-compose-model{display:flex;align-items:center;gap:var(--space-1);min-inline-size:0;max-inline-size:42%;min-block-size:var(--qj-chat-avatar);padding:0 var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--chat-compose-model-bg,var(--bg-surface));font-size:var(--type-meta)}
-.qj-compose-model span{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* A 双层收紧：模型只留图标（名称在点开的选择层里），绿点示当前可用 */
+.qj-compose-model{position:relative;display:grid;place-items:center;inline-size:var(--qj-chat-icon);block-size:var(--qj-chat-icon);min-inline-size:var(--qj-chat-icon);padding:0;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--chat-compose-model-bg,var(--bg-surface));color:var(--qj-ink)}
+.qj-model-dot{position:absolute;inset-block-start:3px;inset-inline-end:3px;inline-size:6px;block-size:6px;border-radius:50%;background:var(--qj-model-dot,#3a9e6e)}
+.qj-compose-actions .qj-send{border-radius:50%}
+/* 微信式话筒：点话筒输入区变按住说话长条，点键盘切回打字 */
+.qj-hold-talk{display:block;inline-size:calc(100% - var(--space-2));margin:var(--space-1);padding:calc(var(--space-1) + 2px) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--chat-compose-model-bg,var(--bg-surface));color:var(--qj-ink);font:inherit;font-size:var(--chat-composer-font,var(--type-button));text-align:center;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.qj-hold-talk[aria-pressed="true"]{background:var(--bg-subtle,var(--bg-surface));color:var(--text-secondary,var(--qj-ink))}
 .qj-compose-model>svg{flex:none}
 .vendor-inline-toolbar .vendor-actions-text button{display:inline-flex;align-items:center;justify-content:center;gap:5px;width:auto!important;min-width:0;height:30px!important;min-height:30px!important;padding:0 9px!important;border:var(--border-width) var(--border-style) var(--border-color)!important;border-radius:var(--theme-control-radius,8px)!important;background:var(--surface)!important;font-size:12px!important}
 .vendor-inline-toolbar .vendor-actions-text button.danger{color:var(--danger,#a64b3f)!important}

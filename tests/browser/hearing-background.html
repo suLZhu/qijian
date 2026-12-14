@@ -17,7 +17,7 @@ try{
  root.render(React.createElement(AppLayout,{assistants:[{id:'a',name:'助手'}],person:'a',activeIds:{a:'c'},
   conversations:{a:[{id:'c',title:'聊天',messages:[]}]},onSendVoice:async()=>{sent++;return true}}))
  ;(await until(()=>q('.qj-home-chat-entry'),'找不到聊天入口')).click()
- ;(await until(()=>q('[aria-label="语音输入"]'),'找不到录音入口')).click()
+ ;(await until(()=>q('[aria-label="语音输入"]'),'找不到录音入口')).click();await until(()=>q('[aria-label="按住说话"]'),'未切换按住说话');document.querySelector('[aria-label="按住说话"]')?.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))
  await until(()=>q('[aria-label="停止录音"]'),'录音没有开始')
  hidden=true;document.dispatchEvent(new Event('visibilitychange'))
  await until(()=>q('.qj-compose-recorder-notice')?.textContent.includes('录音已取消'),'退到后台没有取消提示')

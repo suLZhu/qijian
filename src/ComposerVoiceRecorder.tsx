@@ -8,10 +8,11 @@ type Props={
   onTranscribe?:(file:File,signal:AbortSignal)=>Promise<string>
   onUse:(text:string)=>void
   sending?:boolean
+  stopSignal?:number
 }
 type Phase='starting'|'recording'|'stopping'|'ready'|'error'
 
-export function ComposerVoiceRecorder({onClose,onSend,onTranscribe,onUse,sending}:Props){
+export function ComposerVoiceRecorder({onClose,onSend,onTranscribe,onUse,sending,stopSignal=0}:Props){
   const [phase,setPhase]=useState<Phase>('starting')
   const [file,setFile]=useState<File|null>(null)
   const [notice,setNotice]=useState('')
@@ -20,6 +21,7 @@ export function ComposerVoiceRecorder({onClose,onSend,onTranscribe,onUse,sending
   const recorder=useRef<MediaRecorder|null>(null)
   const live=useRef(false)
   const operation=useRef<AbortController|null>(null)
+  const handledStop=useRef(stopSignal)
   useEffect(()=>{
     live.current=true
     return ()=>{live.current=false;operation.current?.abort()}
@@ -68,6 +70,11 @@ export function ComposerVoiceRecorder({onClose,onSend,onTranscribe,onUse,sending
       abandon();if(recorder.current===capture)recorder.current=null
     }
   },[attempt])
+  useEffect(()=>{
+    if(stopSignal===handledStop.current)return
+    if(phase==='recording'&&recorder.current?.state==='recording'){handledStop.current=stopSignal;setPhase('stopping');recorder.current.stop()}
+    else if(phase==='ready'||phase==='error')handledStop.current=stopSignal
+  },[stopSignal,phase])
   async function submit(kind:'send'|'text'){
     if(!file||operation.current||kind==='send'&&sending)return
     if(kind==='text'&&!onTranscribe){setNotice('当前未配置语音转文字');return}

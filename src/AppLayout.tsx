@@ -53,7 +53,7 @@ import './Gingerbread.css'
 import {ChatQuickToolTile} from './ChatQuickToolTile'
 import './SettingsForm.css'
 import './SettingsPaper.css'
-import { AssistantIconsContext, IconBook, IconPlug, IconBack, IconChevronRight, IconArrowBottom, IconClose, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconTrash, IconShare, IconSwitch, IconWorkflow } from './icons'
+import { AssistantIconsContext, IconBook, IconPlug, IconBack, IconChevronRight, IconArrowBottom, IconClose, IconPlus, IconSend, IconStop, IconSettings, IconPhoto, IconFile, IconVideo, IconMic, IconGrid, IconEmoji, IconEdit, IconTrash, IconShare, IconSwitch, IconWorkflow } from './icons'
 import { settingItems, settingTabs, assistantSettingTabs, settingsDirectoryLabels, maintenanceSettingsSection, type SettingsSection } from './layout/sections'
 import { confirmDialog } from './uiDialog'
 import './WorkflowToolbar.css'
@@ -321,6 +321,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [workflowNew,setWorkflowNew]=useState(0)
   const [toolsOpen, setToolsOpen] = useState(false)
   const [voiceScope,setVoiceScope]=useState<string|null>(null)
+  const [voiceMode,setVoiceMode]=useState(false)
+  const [voiceStopSignal,setVoiceStopSignal]=useState(0)
   const [imageChoices,setImageChoices]=useState(false)
   useEffect(()=>{if(!toolsOpen)setImageChoices(false)},[toolsOpen])
   const [emojiOpen,setEmojiOpen]=useState(false)
@@ -1105,7 +1107,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     <input ref={imagePicker} hidden type="file" accept="image/*" multiple onChange={e=>void addFiles(e.target.files)}/>
     <input ref={filePicker} hidden type="file" multiple onChange={e=>void addFiles(e.target.files)}/>
     <input ref={cameraPicker} hidden type="file" accept="image/*" capture="environment" onChange={e=>void addFiles(e.target.files)}/>
-    {view==='chat'&&selection?.scope!==scope&&voiceScope===scope&&activeConversation?.id&&props.onSendVoice&&<ComposerVoiceRecorder key={scope}
+    {view==='chat'&&selection?.scope!==scope&&voiceScope===scope&&activeConversation?.id&&props.onSendVoice&&<ComposerVoiceRecorder key={scope} stopSignal={voiceStopSignal}
       onClose={()=>setVoiceScope(null)} sending={props.sending}
       onSend={file=>props.onSendVoice!(person,activeConversation.id,file,'')}
       onTranscribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}
@@ -1139,10 +1141,16 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       <TokenUsageList records={tokenRows.slice(0,RECENT_TOKEN_LIMIT)}/>
     </section>}
     </div>}
-    {view === 'chat' && selection?.scope!==scope && voiceScope!==scope && <div className="qj-composer assistant-theme-scope" style={activeChatStyle}><PaperFooterPrint slot="chat"/><div className="qj-compose-box">
-      <ExpandableTextarea key={scope} textareaRef={composeRef} className="qj-compose-input" value={draft} onChange={e=>props.onDraftChange?.(e.target.value)} {...ime.fieldEvents} placeholder="输入消息…" rows={1} aria-label="输入消息"/>
+    {view === 'chat' && selection?.scope!==scope && (voiceScope!==scope||voiceMode) && <div className="qj-composer assistant-theme-scope" style={activeChatStyle}><PaperFooterPrint slot="chat"/><div className="qj-compose-box">
+      {voiceMode&&props.onSendVoice&&activeConversation?.id
+        ?<button type="button" className="qj-hold-talk" aria-label="按住说话" aria-pressed={voiceScope===scope}
+          onPointerDown={e=>{e.preventDefault();setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceScope(scope)}}
+          onPointerUp={()=>setVoiceStopSignal(n=>n+1)} onPointerLeave={()=>{if(voiceScope===scope)setVoiceStopSignal(n=>n+1)}}
+          onPointerCancel={()=>setVoiceStopSignal(n=>n+1)}
+          onContextMenu={e=>e.preventDefault()}>{voiceScope===scope?'松开 结束':'按住 说话'}</button>
+        :<ExpandableTextarea key={scope} textareaRef={composeRef} className="qj-compose-input" value={draft} onChange={e=>props.onDraftChange?.(e.target.value)} {...ime.fieldEvents} placeholder="输入消息…" rows={1} aria-label="输入消息"/>}
       <div className="qj-compose-actions">
-        {props.renderModelPicker&&<button type="button" className="qj-compose-model" aria-label="选择模型" onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false);setModelOpen(true)}}><IconGrid size={15}/><span>{props.modelLabel||'选择模型'}</span></button>}
+        {props.renderModelPicker&&<button type="button" className="qj-compose-model" aria-label={'选择模型'+(props.modelLabel?'：'+props.modelLabel:'')} title={props.modelLabel||'选择模型'} onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false);setModelOpen(true)}}><IconGrid size={17}/><i className="qj-model-dot" aria-hidden="true"/></button>}
         <div className="qj-compose-spacer"/>
         {props.onSend&&activeConversation?.id&&<ChatNotebookButton key={scope} destination={displayName(person)} panelHost={()=>notebookHost.current}
           canSend={!props.sending&&!!activeConversation?.id} beforeOpen={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false)}}
@@ -1155,7 +1163,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             finally{release()}
           }}/>}
         <button ref={emojiButton} type="button" className="qj-icon" aria-label="表情" aria-expanded={emojiOpen} onClick={()=>{setToolsOpen(false);setBindingPanel(null);setVoiceScope(null);setTokensOpen(false);setEmojiOpen(v=>!v)}}><IconEmoji size={19}/></button>
-        {props.onSendVoice&&activeConversation?.id&&<button type="button" className="qj-icon" aria-label="语音输入" onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceScope(scope)}}><IconMic size={19}/></button>}
+        {props.onSendVoice&&activeConversation?.id&&<button type="button" className="qj-icon" aria-label={voiceMode?'切换键盘':'语音输入'} aria-pressed={voiceMode} onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceMode(v=>!v);if(voiceMode)requestAnimationFrame(()=>composeRef.current?.focus({preventScroll:true}))}}>{voiceMode?<IconEdit size={19}/>:<IconMic size={19}/>}</button>}
         <button ref={toolsButton} type="button" className="qj-icon" aria-label="聊天工具" aria-expanded={quickPanelOpen} onClick={()=>{setBindingPanel(null);setVoiceScope(null);setEmojiOpen(false);setTokensOpen(false);setToolsOpen(!quickPanelOpen)}}><IconPlus size={18}/></button>
         {props.sending&&!draft.trim()&&!attachments.length&&!ime.active?<button type="button" className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>:<button type="button" className="qj-send" aria-label="发送" disabled={(!draft.trim()&&!attachments.length&&!ime.active)||readingFiles} onPointerDown={ime.preserveFocus} onClick={()=>void submit()}><IconSend size={17}/></button>}
       </div></div><div ref={notebookHost}/></div>}

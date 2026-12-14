@@ -118,7 +118,7 @@ try {
   await back();await back()
   await returnToHome()
   ;(await until(()=>document.querySelector('.qj-home-chat-entry[aria-label='+CSS.escape('打开'+'测试甲'+ '的会话')+']'),'未找到目标助手')).click()
-  const label=await until(()=>(q('.qj-compose-model')?.textContent.trim()==='gpt-a'&&q('.qj-compose-model')),'取消可选后，旧绑定不应掉模型')
+  const label=await until(()=>(q('.qj-compose-model')?.getAttribute('aria-label')==='选择模型：gpt-a'&&q('.qj-compose-model')),'取消可选后，旧绑定不应掉模型')
   label.click()
   await until(()=>q('.model-sheet-pick[aria-label="甲站 · gpt-b"]'),'聊天模型面板没有立即反映保存')
   check(!q('.model-sheet-pick[aria-label="甲站 · 甲专属"]')&&q('.model-sheet-pick[aria-label="乙站 · gpt-stable"]'),'聊天可选项漏删或误删')

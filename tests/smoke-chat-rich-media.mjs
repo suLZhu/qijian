@@ -92,7 +92,7 @@ try{
   // unavailable marker instead of hearing imaginary words or dropping the turn.
   await page.waitForFunction(()=>!document.querySelector('button[aria-label="停止生成"]'))
   const rounds=enabledChatTools.length
-  await page.click('button[aria-label="语音输入"]')
+  await page.click('button[aria-label="语音输入"]');await page.waitForSelector('button[aria-label="按住说话"]');await page.evaluate(()=>document.querySelector('button[aria-label="按住说话"]').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})))
   await page.waitForSelector('.qj-compose-wave')
   await delay(400)
   await page.click('button[aria-label="停止录音"]')

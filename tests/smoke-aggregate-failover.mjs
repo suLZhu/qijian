@@ -55,7 +55,7 @@ try{
   await page.waitForSelector('.qj-home-chat-entry')
   await page.click('.qj-home-chat-entry')
   await page.waitForSelector('.qj-compose-input')
-  await page.waitForFunction(()=>document.querySelector('.qj-compose-model')?.textContent.includes('logical'))
+  await page.waitForFunction(()=>document.querySelector('.qj-compose-model')?.getAttribute('aria-label')?.includes('logical'))
   async function turn(text,result){
     await page.type('.qj-compose-input',text)
     await page.click('button[aria-label="发送"]')
