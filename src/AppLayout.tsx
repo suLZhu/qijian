@@ -802,7 +802,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     {view!=='circle-chat'&&view!=='moments'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':view==='settings'&&!settingsDetail?' qj-settings-banner':'')} style={view==='chat'?activeChatStyle:undefined}>
       {view!=='home'&&<button type="button" className="qj-icon" aria-label="返回" onClick={handleBack}><IconBack size={18}/></button>}
       {view==='chat'
-        ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{chatAvatar}</button><span className="qj-top-title qj-chat-title-line"><strong>{title}</strong>{props.showAssistantEmotion&&<AssistantEmotionBadge key={person} assistantId={person}/>}</span></div>
+        ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{chatAvatar}</button><span className="qj-top-title qj-chat-title-line"><strong>{title}</strong>{props.showAssistantEmotion&&<AssistantEmotionBadge key={person} assistantId={person} variant="chat"/>}</span></div>
         : view==='home'
           ? radio?<><span className="radio-wordmark">栖间</span><span className="radio-home-masthead" aria-hidden="true">晴空电台 / FM</span></>:(scrapbook||gingerbread)&&<span className="qj-scrapbook-wordmark" role="img" aria-label="栖间"/>
           : settingsDetail

@@ -128,10 +128,8 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 /* Crop the built-in window art as a portrait without affecting user images. */
 .qj-chat-avatar-fallback{display:block;inline-size:100%;block-size:100%;overflow:hidden;border-radius:inherit}
 .qj-chat-avatar-fallback img{transform:scale(1.7);transform-origin:51% 86%}
-/* Give the assistant's name the full text column. The secondary mood
-   line may truncate; it should never take space from the name. */
-.qj-chat-identity .qj-chat-title-line{display:flex;flex-direction:column;align-items:stretch;min-width:0}
-.qj-chat-title-line>strong{font-size:var(--type-title)}
+.qj-chat-identity .qj-chat-title-line{display:flex;flex-flow:row nowrap;align-items:center;gap:3px;min-inline-size:0}
+.qj-chat-title-line>strong{font-size:var(--type-title);flex:0 1 auto;min-inline-size:0}
 .qj-topbar .qj-switch-assistant{flex:none;font-size:var(--type-meta)}
 @media(max-width:22rem){.qj-topbar{gap:var(--space-1);padding-left:max(var(--space-2),var(--qj-safe-left));padding-right:max(var(--space-2),var(--qj-safe-right))}.qj-chat-identity{gap:var(--space-1)}}
 
@@ -320,17 +318,25 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
   -webkit-tap-highlight-color: transparent;
   user-select: none;
 }
-.qj-chat-title-line .qj-emotion-status{
-  flex:0 0 auto;padding:0;border:0;border-radius:0;background:var(--transparent);box-shadow:var(--shadow-none);
-  color:var(--text-secondary);font-size:var(--type-meta);line-height:var(--ui-copy-line);
-  white-space:nowrap;overflow:visible;
+.qj-chat-title-line .qj-chat-mood{
+  position:relative;display:inline-grid;place-items:center;flex:0 0 28px;
+  inline-size:28px;block-size:32px;min-inline-size:0;padding:0;border:0;border-radius:0;
+  background:transparent;box-shadow:none;color:var(--text-secondary);overflow:visible;
+}
+.qj-chat-title-line .qj-chat-mood:focus-visible{outline:1px solid var(--accent-color);outline-offset:-3px;border-radius:6px}
+.qj-chat-mood-glyph{display:block;inline-size:15px;block-size:15px;transform:translateX(-2px);animation:qj-emotion-appear 180ms ease-out both}
+.qj-chat-mood-hint{
+  position:absolute;z-index:2;inset-block-start:calc(100% - 1px);inset-inline-start:50%;transform:translateX(-50%);
+  border:1px solid var(--divider-color);border-radius:5px;background:var(--bg-surface);
+  color:var(--text-primary);font-size:var(--type-meta);font-weight:400;line-height:1.25;
+  padding:.2em .45em;white-space:nowrap;pointer-events:none;
 }
 .qj-emotion-face {
   display:inline-block;font-size:1.55em;line-height:1;vertical-align:-0.12em;
   animation: qj-emotion-appear 180ms ease-out both;
 }
 @keyframes qj-emotion-appear { from { opacity: .35; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .qj-emotion-face { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .qj-emotion-face,.qj-chat-mood-glyph { animation: none; } }
 /* Light tap on touch devices: the emotion word shows beside the face, then fades. */
 .qj-emotion-label {
   margin-inline-start: calc(var(--space-1) / 2);

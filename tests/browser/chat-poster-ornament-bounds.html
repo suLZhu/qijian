@@ -7,60 +7,87 @@ import {ChatPoster} from '/src/ChatPoster.tsx'
 const assert=(a,m)=>{if(!a)throw Error(m)}
 const q=s=>document.querySelector(s)
 const until=async(fn,m)=>{for(let i=0;i<150;i++){if(fn())return;await new Promise(r=>setTimeout(r,30))}throw Error(m)}
-let frames=[],current,saved
+const frames=new WeakMap(),saves=[]
 const originalDraw=CanvasRenderingContext2D.prototype.drawImage
 CanvasRenderingContext2D.prototype.drawImage=function(...a){
- const [source,sx,sy,sw,sh,dx,dy,dw,dh]=a
- if(a.length===9&&source.src?.includes('/poster-papers/')){
-  if(sy===0){current={file:source.src.split('/').at(-1),natural:[source.naturalWidth,source.naturalHeight],height:this.canvas.height,slices:[],text:[],media:[],strokes:0};frames.push(current)}
-  current?.slices.push({sy,sw,sh,dy,dw,dh})
- }else if(a.length===5&&this.canvas.getAttribute('aria-label')==='双方对话海报预览'){current?.media.push([sy,sh]);}
+ const [source]=a
+ if(source.src?.includes('/poster-papers/')){
+  const file=source.src.split('/').at(-1)
+  if(a.length===5||(a.length===9&&a[2]===0&&a[6]===0))frames.set(this.canvas,{file,slices:[],text:[],media:[],strokes:0,height:this.canvas.height})
+  const frame=frames.get(this.canvas)
+  if(a.length===9&&frame)frame.slices.push({sw:a[3],sh:a[4],dw:a[7],dh:a[8]})
+  if(a.length===5&&frame)frame.slices.push({sw:source.naturalWidth,sh:source.naturalHeight,dw:a[3],dh:a[4]})
+ }else if(a.length===5&&source.naturalWidth===96)frames.get(this.canvas)?.media.push([a[2],a[4]])
  return originalDraw.apply(this,a)
 }
 const originalStroke=CanvasRenderingContext2D.prototype.stroke
 CanvasRenderingContext2D.prototype.stroke=function(...a){
- if(this.canvas.getAttribute('aria-label')==='双方对话海报预览'&&current)current.strokes++
+ const frame=frames.get(this.canvas);if(frame)frame.strokes++
  return originalStroke.apply(this,a)
 }
 const originalText=CanvasRenderingContext2D.prototype.fillText
 CanvasRenderingContext2D.prototype.fillText=function(...a){
- if(this.canvas.getAttribute('aria-label')==='双方对话海报预览')current?.text.push([a[0],a[2]])
+ frames.get(this.canvas)?.text.push([a[0],a[2]])
  return originalText.apply(this,a)
 }
 const art=document.createElement('canvas');art.width=96;art.height=66
 art.getContext('2d').fillRect(0,0,96,66)
 const sticker=art.toDataURL()
 const root=createRoot(q('#app'))
-window.AiHomeSystem={saveImageToGallery(name,data){saved=data;return '{"ok":true}'}}
+window.AiHomeSystem={saveImageToGallery(name,data){saves.push({name,data});return '{"ok":true}'}}
+const tests=[
+ ['蓝格蜡笔','crayon.webp',152,90],
+ ['铃兰细线','ink-simple.svg',108,223],
+ ['云边小橘','tangerine-simple.svg',108,223],
+ ['雨后花窗','flower-window.webp',188,190],
+ ['星光小鲸','starlight-simple.svg',235,105],
+]
+const pages=()=>q('.qj-poster-pages span')?.textContent
+const next=()=>q('.qj-poster-pages button:last-child')
+const save=()=>q('.qj-poster-save:not(:disabled)')
+const ids=f=>f.text.map(([t])=>t.match(/^编号([0-9]+)/)?.[1]).filter(Boolean).join(',')
+const draw=()=>frames.get(q('canvas'))
+function check(frame,label){
+ assert(frame.height>900,'旧纸张不再是竖版：'+label)
+ assert(frame.slices.length&&frame.slices.every(({sw,sh,dw,dh})=>Math.abs(dw/sw-dh/sh)<.001),'绘画被非等比拉伸：'+label)
+ assert(frame.text.every(([,y])=>y>=90&&y+29<frame.height-75),'文字侵入纸边：'+label)
+ assert(frame.media.every(([y,h])=>y>=90&&y+h<frame.height-75),'图片侵入纸边：'+label)
+}
 try{
- const tests=[['铃兰细线','ink-simple.svg',390,590,.06,.147,22],['云边小橘','tangerine-simple.svg',390,590,.06,.147,22],['星光小鲸','starlight-simple.svg',390,590,.156,.06,22]]
- const sizeChecks={}, good=[]
- for(const length of [1,17]){
-  const messages=Array.from({length},(_,i)=>({role:i%2?'user':'assistant',content:'下午慢慢走，沿着海边路过一扇没有关上的小窗。'.repeat(length===1?1:5),attachments:i===length-1?[{name:'小表情',src:sticker,sticker:true}]:[]}))
-  root.render(React.createElement(ChatPoster,{key:length,messages,assistantName:'小栖',userName:'小顾',onClose(){}}))
-  await until(()=>q('.qj-poster-save:not(:disabled)')&&q('[aria-pressed=true]')?.textContent.trim()==='蓝格蜡笔','初始底纸未完成')
-  for(const [label,filename,nw,nh,head,foot,gap] of tests){
-   const button=[...document.querySelectorAll('.qj-poster-controls button')].find(b=>b.textContent.trim()===label)
-   const from=frames.length
-   button.click()
-   await until(()=>frames.length>from&&current?.file===filename&&q('.qj-poster-save:not(:disabled)'),'底纸未完成：'+label)
-   const frame=current, [top,body,bottom]=frame.slices, w=900
-   const a=Math.ceil(Math.floor(nh*head)*w/nw), b=Math.ceil(Math.floor(nh*foot)*w/nw)
-   assert(frame.natural.join(',')===[nw,nh].join(','),'素材读入的实际比例错误')
-   assert(top.dy===0&&top.dh===a&&bottom.dh===b&&bottom.dy===frame.height-b,'装饰比例变化或位置错误：'+label+JSON.stringify({top,bottom,a,b,height:frame.height}))
-   assert(body.dy===a&&body.dh===frame.height-a-b&&body.dh>0,'正文纸面没有独立伸缩')
-   assert(frame.text.length&&frame.text.every(([,y])=>y>=a+gap&&y+30<=frame.height-b-gap),'文字或姓名侵入装饰'+label)
-   assert(frame.media.length&&frame.media.every(([y,h])=>y>=a+gap&&y+h<=frame.height-b-gap),'表情侵入装饰'+label)
-   assert(frame.strokes===length-1,'应只在相邻两条消息之间画一根分隔线')
-   const canvas=q('canvas')
-   q('.qj-poster-save').click()
-   assert(canvas.toDataURL().split(',')[1]===saved,'保存文件与预览不一致')
-   ;(sizeChecks[label]??=[]).push(frame.height)
-   if(length===17)good.push({label,png:saved})
-  }
+ const messages=Array.from({length:9},(_,i)=>({role:i%2?'user':'assistant',content:'编号'+(i+1)+'。'+(i<8?'边走边看看旧戏台和石板小路。'.repeat(i===2||i===5?7:3):'最后一条。'),attachments:i===2||i===5?[{name:'小表情',src:sticker,sticker:true}]:[]}))
+ root.render(React.createElement(ChatPoster,{messages,assistantName:'小栖',userName:'小顾',onClose(){}}))
+ await until(()=>save()&&draw()?.file==='crayon.webp','蓝格蜡笔没加载')
+ const summary={}
+ for(const [label,filename] of tests){
+  ;[...document.querySelectorAll('.qj-poster-controls button')].find(b=>b.textContent.trim()===label).click()
+  await until(()=>draw()?.file===filename&&pages()==='1 / 3'&&save(),'底纸未完成：'+label)
+  const first=draw();check(first,label)
+  assert(ids(first)==='1,2,3,4'&&first.strokes===3&&first.media.length===1,'第一页丢条、重复或表情丢失：'+label)
+  next().click();await until(()=>pages()==='2 / 3','不能翻到第二页')
+  const second=draw();check(second,label)
+  assert(ids(second)==='5,6,7,8'&&second.strokes===3&&second.media.length===1,'第二页丢条或重复：'+label)
+  next().click();await until(()=>pages()==='3 / 3','不能翻到第三页')
+  const last=draw();check(last,label)
+  assert(ids(last)==='9'&&last.strokes===0&&last.height<first.height&&last.height<second.height,'短页应更短且不补空消息：'+label)
+  save().click()
+  assert(saves.at(-1).data===q('canvas').toDataURL().split(',')[1],'保存本页与预览不一致：'+label)
+  const prior=saves.length
+  ;[...document.querySelectorAll('.qj-poster-save')].at(-1).click()
+  await until(()=>saves.length===prior+3&&save(),'保存全部失败：'+label)
+  assert(saves.slice(prior).every((x,i)=>x.name.endsWith('-0'+(i+1)+'.png')),'批量保存顺序不对：'+label)
+  summary[label]=[first.height,second.height,last.height]
  }
- assert(Object.values(sizeChecks).every(([short,long])=>long>short*2.5),'没有覆盖明显不同的长图比例')
- window.posterSamples=good
+ const long='慢慢走到空无一人的台阶前。'.repeat(320)
+ root.render(React.createElement(ChatPoster,{key:'continued',messages:[{role:'assistant',content:long},{role:'user',content:'接在长消息后。'}],assistantName:'小栖',userName:'小顾',onClose(){}}))
+ await until(()=>save()&&draw()?.file==='crayon.webp'&&draw().text.some(([t])=>t.startsWith('慢慢走到'))&&pages()?.startsWith('1 / ')&&Number(pages().split('/')[1])>=2,'旧版长消息需要续页')
+ let visible='',count=+pages().split('/')[1]
+ for(let i=1;i<=count;i++){
+  const f=draw();check(f,'长文');visible+=f.text.map(([t])=>t).filter(t=>t!=='小'&&!/^小(栖|顾)(（续）)?$/.test(t)).join('')
+  if(i<count){next().click();await until(()=>pages()===i+1+' / '+count,'长文翻页失败')}
+ }
+ const expected=long+'接在长消息后。',errorAt=[...expected].findIndex((c,i)=>c!==visible[i])
+ assert(visible===expected,'旧版超长内容被截断、重复或顺序错：'+JSON.stringify({length:visible.length,expected:expected.length,errorAt,around:visible.slice(Math.max(0,errorAt-8),errorAt+24),tail:visible.slice(-45)}))
+ window.posterHeightSummary=summary
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL: '+e.message;throw e}
 </script>
