@@ -103,7 +103,7 @@ export function HomeShade({onClose,onNavigate,edge,chats,onOpenChat,showWorkflow
         <button type="button" data-icon-action="" aria-label="私聊" onClick={()=>setShowChats(true)}><IconChat size={19}/></button>
         <button type="button" data-icon-action="" aria-label="群聊" title="群聊" onClick={()=>onNavigate('circle-chat')}><IconCircleChat size={19}/></button>
         <button type="button" className="qj-shade-moments" data-icon-action="" aria-label="朋友圈" title="朋友圈" onClick={()=>onNavigate('moments')}><IconMoments size={19}/>{unread&&<i className="qj-moments-unread" role="img" aria-label="有新动态"/>}</button>
-        {showWorkflow&&<button type="button" data-icon-action="" aria-label="工作流" title="工作流" onClick={()=>onNavigate('workflow')}><IconWorkflow size={19}/></button>}
+        {showWorkflow&&<button type="button" data-icon-action="" aria-label="自主生活" title="自主生活" onClick={()=>onNavigate('workflow')}><IconWorkflow size={19}/></button>}
         <button type="button" data-icon-action="" aria-label="设置" title="设置" onClick={()=>onNavigate('settings')}><IconGear size={19}/></button>
       </div>}
     </section>
