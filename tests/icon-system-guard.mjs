@@ -4,6 +4,7 @@ for(const path of ['public/msg-icons','public/icons.svg','public/ui-icons-sprite
 // Data plots, traces and illustrations are not UI glyphs. Match each
 // approved opening tag (or its specific parent) without excluding a file.
 const nonIconArt={
+  'AssistantEmotionBadge.tsx': [/<svg(?= className="qj-chat-mood-glyph" viewBox="0 0 18 18" aria-hidden="true" focusable="false">)/],
   'PhoneMoodDashboard.tsx': [/(<figure className="phone-mood-chart">\s*)<svg(?= viewBox="0 0 320 70" aria-hidden="true">)/],
   'WindowStampArt.tsx': [/<svg(?= className="qj-window-stamp-print" viewBox="0 0 48 46" aria-hidden="true")/],
   'ChatWaitingIndicator.tsx': [/<svg(?= className="qj-wait-indicator-trace" viewBox="0 0 62 18" aria-hidden="true")/],
