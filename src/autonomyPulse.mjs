@@ -3,7 +3,7 @@
 export const PULSE_EVENT = 'qijian:autonomy-pulse-changed'
 export const PULSE_STORAGE_PREFIX = 'qijian.autonomyPulse.v1.'
 export const PULSE_DRIVES = Object.freeze(['missing','sharing','curiosity','moodSwing'])
-const ACTION_TYPES = ['status','moment','game','message','call']
+const ACTION_TYPES = ['status','game','message','call']
 const TRACE_KINDS = ['quiet','scored','decision','action','silent','failed','relief']
 const MIN = 60_000, HOUR = 60*MIN, DAY = 24*HOUR
 const LEASE = 180_000 // own-time 带工具探索（论坛发帖等）需要更长回合；40s 会系统性超时
@@ -215,7 +215,7 @@ export function parsePulseDecision(raw,eligible=ACTION_TYPES){
 
 function eligibleActions(p,dominant,now,freshCall=true){
   // Numbers are descriptive, not requirements for ordinary life/chat.
-  const types=['status','moment','game']
+  const types=['status','game']
   if(p.allowMessages&&p.counts.message<(p.dailyMessageCap||30))types.push('message')
   // Ringing remains separately authorized and interruptive; do not broaden it
   // as a side effect of making ordinary messages easier to send.

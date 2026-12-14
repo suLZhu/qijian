@@ -67,11 +67,6 @@ try{
   assert.equal(await page.$eval('.radio-rain',e=>getComputedStyle(e).animationName),'none')
   await page.emulateMediaFeatures([]);await shot('home')
   await go('第二屏')
-  await tap('.qj-circle-moments')
-  await q('.qj-moments-page .qj-shade-trigger')
-  assert.equal((await page.$$('.qj-shade-trigger')).length,1)
-  await shot('moments')
-  await tap('.qj-moments-page .qj-paper-close')
   await tap('.qj-circle-group')
   await q('.qj-preview-circle-chat[data-stitch-layout=signal]')
   await shot('group')
@@ -90,7 +85,7 @@ try{
   await samePosition(settingsGrip)
   await home();assert.equal(await page.$eval('.qj-home',e=>e.dataset.homeLayout),undefined)
   assert.deepEqual(errors,[])
-  console.log('PASS actual app radio theme, art, reduced motion, moments, dream, switches at '+width+'px')
+  console.log('PASS actual app radio theme, art, reduced motion, dream, switches at '+width+'px')
   await context.close()
  }
 }finally{await browser.close();await server.close()}

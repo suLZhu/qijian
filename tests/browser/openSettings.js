@@ -17,10 +17,6 @@ export async function openGroup() {
   await openShortcut('群聊')
   return find('.qj-circle-chat')
 }
-export async function openMoments() {
-  await openShortcut('朋友圈')
-  return find('.qj-moments-page')
-}
 export async function openSettings() {
   await openShortcut('设置')
   return find('.qj-settings-page')

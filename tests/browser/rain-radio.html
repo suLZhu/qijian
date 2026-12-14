@@ -77,7 +77,7 @@ try{
  await snap('私聊')
  const chatArt=getComputedStyle(q('.qj-preview')).backgroundImage
  await tap('.qj-shade-trigger')
- for(const label of ['群聊','朋友圈']){
+ for(const label of ['群聊']){
   const icon=await until('.qj-shade-actions [aria-label="'+label+'"] img.ui-icon-bitmap')
   await icon.decode()
   test(icon.naturalWidth===24,'入口图标未用重绘版')

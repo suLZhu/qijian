@@ -4,6 +4,7 @@ import { DREAM_UPDATED } from './dreamRunner.mjs'
 import type { MemorySourceConversation } from './memorySource.mjs'
 import {readLocalAuto,writeLocalAuto} from './memoryLocalOrganize.mjs'
 import { chooseDialog, confirmDialog } from './uiDialog'
+import {TimeSelect} from './TimeSelect'
 
 const modeLabel = {full:'完整模式',basic:'基础模式',offline:'未完成',local:'本机夜记'}
 const subjects = {user:'用户动态画像',assistant:'助手关系成长',relationship:'相处潜规则'}
@@ -78,8 +79,8 @@ export function DreamPanel({person,conversations=[],onRun,diagnostic=false}:{
     }}>
       <label><input type="checkbox" checked={schedule.dreamEnabled}
         onChange={event=>{setSchedule({...schedule,dreamEnabled:event.target.checked});setScheduleSaved(false)}}/>定时生成本机夜记</label>
-      <label>每天 <input type="time" aria-label="本机夜记时间" value={schedule.dreamTime} required
-        onChange={event=>{setSchedule({...schedule,dreamTime:event.target.value});setScheduleSaved(false)}}/></label>
+      <span>每天 <TimeSelect label="本机夜记时间" value={schedule.dreamTime}
+        onChange={dreamTime=>{setSchedule({...schedule,dreamTime});setScheduleSaved(false)}}/></span>
       <button type="submit">保存夜记时间</button>
       <small>有新对话才生成本机夜记，不联网，不把梦境当成真实记忆。当天到点且栖间在运行时执行。</small>
       {scheduleSaved&&<small role="status">夜记时间已保存。</small>}

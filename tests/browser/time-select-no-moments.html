@@ -1,0 +1,33 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {WorkflowPanel} from '/src/WorkflowPanel.tsx'
+import {HomeShade} from '/src/HomeShade.tsx'
+import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
+import '/src/index.css'
+import '/src/base-ui.css'
+const q=s=>document.querySelector(s),wait=ms=>new Promise(r=>setTimeout(r,ms))
+async function until(fn,why){for(let i=0;i<100;i++){const v=fn();if(v)return v;await wait(20)}throw Error(why)}
+const check=(v,m)=>{if(!v)throw Error(m)}
+try{
+ const people=[{id:'a',name:'晏未晞'},{id:'b',name:'言朔'}]
+ createRoot(q('#app')).render(React.createElement('main',{className:'qj-settings-page',style:{...themeStyle(DEFAULT_THEME),padding:'16px 16px 16px 92px'}},
+  React.createElement('h2',null,'自主生活'),
+  React.createElement(WorkflowPanel,{scope:'',people,defaultAssistant:'a',models:[],widgets:[],workflows:[],requestNew:0,
+   onSave:async x=>x,onRun:async()=>{},onDelete:async()=>{}}),
+  React.createElement(HomeShade,{edge:'right',onClose:()=>{},showWorkflow:true,chats:[],onNavigate:()=>{},onOpenChat:()=>{}})))
+ const add=await until(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.includes('新建定时')),'缺少新建入口')
+ add.click()
+ await until(()=>q('.qj-time-select'),'没有几点几分选择')
+ check(!q('input[type="time"]'),'仍有系统时钟圆盘时间输入')
+ check(q('[aria-label="每天时间几点"]')&&q('[aria-label="每天时间几分"]'),'几点几分下拉不全')
+ check(!q('[aria-label="朋友圈"]'),'朋友圈入口还在')
+ const labels=[...document.querySelectorAll('.qj-shade-actions button')].map(b=>b.getAttribute('aria-label')).join(',')
+ check(labels==='私聊,群聊,自主生活,设置','快捷栏不对：'+labels)
+ // open hour dropdown for screenshot state
+ q('[aria-label="每天时间几点"]').click()
+ await until(()=>document.querySelectorAll('.soft-select-menu button').length>=24,'几点下拉没展开')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>

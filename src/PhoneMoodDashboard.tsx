@@ -6,6 +6,7 @@ import {readLatestDreamNote,type DreamNote} from './dreamStore.mjs'
 import {configureHomePhraseDeck,PULSE_SURFACE_EVENT,readPulseSurface,readPulseThreads} from './pulseSurfaces.mjs'
 import {HOME_PHRASE_REFRESH_DAYS,normalizeHomePhrases,type HomePhraseDeck} from './homePhrases.mjs'
 import {SoftSelect} from './SoftSelect'
+import {TimeSelect} from './TimeSelect'
 import {loadChatInjection} from './chatInjectionPrefs.mjs'
 import {fetchMemoryRecordsWithin} from './memoryPages.mjs'
 import {IconActivity,IconChevronDown,IconMoon} from './icons'
@@ -14,7 +15,7 @@ import './PhoneMoodDashboard.css'
 const HOUR=3_600_000
 const DAY=24*HOUR
 const drives={missing:'想念值',sharing:'分享欲',curiosity:'好奇心',moodSwing:'小情绪'} as const
-const actions={status:'主页状态',moment:'朋友圈',game:'小游戏邀请',message:'主动私聊',call:'模拟来电'} as const
+const actions={status:'主页状态',moment:'旧动态',game:'小游戏邀请',message:'主动私聊',call:'模拟来电'} as const
 const weather:Record<EmotionTag,string>={
   悸动:'心口有微光',渴慕:'候着一阵暖风',撩拨:'晴风来闹',沉溺:'陷进柔软云层',
   偏爱:'窗边暖晴',妒意:'云边有点酸',委屈:'屋檐下有点小雨',嗔怒:'风有一点急',
@@ -64,8 +65,8 @@ export function MoodPulseControls({person}:{person:string}){
     <label><input type="checkbox" checked={pulse.allowMessages} onChange={e=>configure({allowMessages:e.target.checked})}/>允许主动发消息</label>
     <label><input type="checkbox" checked={pulse.allowCalls} onChange={e=>configure({allowCalls:e.target.checked})}/>允许应用内模拟来电</label>
     <p>情绪分数仅供参考。巡检时可能调用当前助手模型，即使最后没有发消息也可能消耗 Token。</p>
-    <label>免打扰开始<input type="time" value={pulse.quietStart} onChange={e=>configure({quietStart:e.target.value})}/></label>
-    <label>免打扰结束<input type="time" value={pulse.quietEnd} onChange={e=>configure({quietEnd:e.target.value})}/></label>
+    <span>免打扰开始<TimeSelect label="免打扰开始" value={pulse.quietStart} onChange={quietStart=>configure({quietStart})}/></span>
+    <span>免打扰结束<TimeSelect label="免打扰结束" value={pulse.quietEnd} onChange={quietEnd=>configure({quietEnd})}/></span>
     <label>每日主动消息上限<input type="number" min={0} max={200} value={pulse.dailyMessageCap??30} onChange={e=>configure({dailyMessageCap:Number(e.target.value)})}/></label>
     <p>边界由你划，闸内他自己定闹钟、自己探索、自己查岗。免打扰起止相同表示不免打扰。</p>
     <label><input type="checkbox" checked={phraseDeck.enabled} onChange={e=>setPhraseSettings({enabled:e.target.checked})}/>自动更新主页短语</label>

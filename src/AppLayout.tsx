@@ -83,7 +83,7 @@ const settingsIcons:Record<SettingsSection,ComponentType<IconProps>>={
 }
 const MAIN_WINDOW_KEY='ai-home.home.mainWindow.v1'
 const READ_LETTERS_KEY='ai-home.home.readLetters.v1'
-type View = 'moments' | 'circle-chat' | 'home' | 'chat' | 'phone' | 'phone-call' | 'phone-mood' | 'memory-space' | 'album' | 'settings' | 'theme' | 'profile'
+type View = 'circle-chat' | 'home' | 'chat' | 'phone' | 'phone-call' | 'phone-mood' | 'memory-space' | 'album' | 'settings' | 'theme' | 'profile'
 type Person = string
 type AssistantView = { id: string; name: string; avatar?:string }
 type MessageView = TokenMessage&{ content:string; toolRunId?:string|null; reasoning?:string; contextNote?:string; taskDetails?:string; workflowFolded?:boolean; pulseMood?:PulseMessageMood; historyVisionNotice?:string; attachments?:Attachment[] }
@@ -114,7 +114,7 @@ type AppLayoutProps = {
   openChatSignal?:number
   openSettingsSignal?:number
   openSubscriptionSignal?:number
-  onViewChange?:(view:Exclude<View,'moments'|'circle-chat'>)=>void
+  onViewChange?:(view:Exclude<View,'circle-chat'>)=>void
   renderSystem?: () => ReactNode
   renderMemorySpace?: (person:string,tab:MemorySpaceTab)=>ReactNode
   onTranscribeVoice?: (person:string,file:File,signal:AbortSignal)=>Promise<string>
@@ -224,7 +224,7 @@ function incomingStamp(messages:MessageView[]|undefined){
 
 export default function AppLayout(props:AppLayoutProps = {}) {
   const [view, setView] = useState<View>(()=>{try{return sessionStorage.getItem('ai-home.afterRestoreSection')==='data'?'settings':'home'}catch{return 'home'}})
-  useEffect(() => { props.onViewChange?.(view==='moments'||view==='circle-chat'?'home':view) }, [view, props.onViewChange])
+  useEffect(() => { props.onViewChange?.(view==='circle-chat'?'home':view) }, [view, props.onViewChange])
   const [shadeOpen,setShadeOpen]=useState(false)
   const settingsReturn=useRef<View>('home')
   const socialReturn=useRef<View>('home')
@@ -646,7 +646,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   }
   function openShadeDestination(next:ShadeDestination){
     if(next===view&&next!=='settings'){setShadeOpen(false);return}
-    if((next==='circle-chat'||next==='moments')&&view!=='moments'&&view!=='circle-chat')socialReturn.current=view
+    if(next==='circle-chat'&&view!=='circle-chat')socialReturn.current=view
     go(next==='workflow'?'settings':next)
     if(next==='workflow'){
       quickWorkflowReturn.current=view
@@ -741,7 +741,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if(view==='phone-mood'){go('chat');return true}
     if(view==='album'){go('phone');return true}
     if(view==='memory-space'){go(memorySpaceReturn.current);return true}
-    if(view==='circle-chat'||view==='moments'){go(socialReturn.current);return true}
+    if(view==='circle-chat'){go(socialReturn.current);return true}
     if(view==='theme'){go('settings');return true}
     if(view==='settings'){go(settingsReturn.current);return true}
     if(view!=='home'){go('home');return true}
@@ -793,13 +793,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     .sort((a,b)=>(Date.parse(b.at)||0)-(Date.parse(a.at)||0)):[]
   const renderShade=()=><>
     <HomeShadeTrigger edge={shadeEdge} onPositionChange={moveShade} open={shadeOpen} onOpen={openChatShade}/>
-    {shadeOpen&&<HomeShade edge={shadeEdge} onClose={()=>setShadeOpen(false)} showWorkflow={Boolean(props.renderWorkflow)} chats={shadeChats} assistantIds={people}
+    {shadeOpen&&<HomeShade edge={shadeEdge} onClose={()=>setShadeOpen(false)} showWorkflow={Boolean(props.renderWorkflow)} chats={shadeChats}
       onNavigate={openShadeDestination} onOpenChat={chat=>openAssistantChat(chat.assistantId,chat.id)}/>}
   </>
   const circleKey=JSON.stringify(data.assistants.slice(0,2).map(a=>a.id).sort())
   const assistantIconScope=view==='chat'||view==='phone'||view==='phone-call'||view==='phone-mood'||view==='album'||view==='memory-space'||view==='profile'
   return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview qj-quick-surface'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-radio={(assistantIconScope?(props.radioAssistant??radio):radio)||undefined} data-gingerbread={gingerbread||undefined} data-quick-edge={showShade&&view==='chat'&&shadeDocked?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={rootIndex>=0||undefined} style={{...pageStyle,...railStyle,...messageAvatarStyle(display)}}>
-    {view!=='circle-chat'&&view!=='moments'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':view==='settings'&&!settingsDetail?' qj-settings-banner':'')} style={view==='chat'?activeChatStyle:undefined}>
+    {view!=='circle-chat'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':view==='settings'&&!settingsDetail?' qj-settings-banner':'')} style={view==='chat'?activeChatStyle:undefined}>
       {view!=='home'&&<button type="button" className="qj-icon" aria-label="返回" onClick={handleBack}><IconBack size={18}/></button>}
       {view==='chat'
         ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{chatAvatar}</button><span className="qj-top-title qj-chat-title-line"><strong>{title}</strong>{props.showAssistantEmotion&&<AssistantEmotionBadge key={person} assistantId={person} variant="compact"/>}</span></div>
@@ -840,16 +840,15 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         else setAttachmentError(null)
       }}><IconClose size={16}/></button>
     </div>}
-    {!assistantIconScope&&view!=='circle-chat'&&view!=='moments'&&<PaperFooterPrint slot={headerArtSlot}/>}
+    {!assistantIconScope&&view!=='circle-chat'&&<PaperFooterPrint slot={headerArtSlot}/>}
     {view==='profile'&&<PaperFooterPrint slot={headerArtSlot} appearance={phoneThemeStyle}/>}
     <div className="theme-decoration-top" aria-hidden="true"/>
     <main data-dream-reader={view==='memory-space'&&memoryTab==='dream'||undefined} aria-label={settingsDetail?title:undefined} className={'qj-main'+(view==='chat'?' qj-chat-scroll assistant-theme-scope':'')+(rootSwipe?' qj-root-swipe':'')} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} {...scrolling.events}>
-      {(view==='moments'||view==='circle-chat')&&<CompanionCircle key={view+circleKey}
+      {view==='circle-chat'&&<CompanionCircle key={view+circleKey}
         assistants={data.assistants} userAvatar={props.userAvatar} userName={props.userName} reply={props.onCircleReply} showToolCalls={display.showToolCalls} onMomentPublished={props.onMomentPublished}
         libraryStickerSources={libraryStickerSources} worldbookStickerSources={props.worldbookStickerSources} speak={props.onSpeak}
         initialDraft={circleDrafts.current.get(circleKey)} onDraftChange={text=>circleDrafts.current.set(circleKey,text)}
-        chatOpen={view==='circle-chat'} onBack={view==='moments'?()=>go(socialReturn.current):handleBack}
-        momentsQuickAccess={showShade?{scrapbook,style:{...pageStyle,...railStyle},render:renderShade}:undefined}
+        chatOpen onBack={handleBack}
         transcribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}/>}
       {view==='home'&&<WindowHome
         scrapbook={scrapbook} radio={radio} gingerbread={gingerbread} windowArt={props.homeWindowArt} main={mainOwner} date={clock} onPin={pinWindow}
@@ -1167,7 +1166,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           aria-current={view===destination?'page':undefined}
           onClick={()=>go(destination)}><span className="qj-nav-dot" aria-hidden="true"/><span className="qj-nav-label">{label}</span></button>)}
       </nav>}
-    {showShade&&view!=='moments'&&renderShade()}
+    {showShade&&renderShade()}
     {props.launchIntro&&<LaunchSplash eligible={view==='home'&&!props.openChatSignal&&!props.openSettingsSignal&&!props.openSubscriptionSignal&&!phoneCalls.active}/>}
     {phoneCalls.active&&props.onVoiceTurn&&((call)=><PhoneCallOverlay key={call.id} call={call}
       name={displayName(call.assistantId)} avatar={avatar(call.assistantId)} now={phoneCalls.now}

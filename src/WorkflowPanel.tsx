@@ -2,6 +2,7 @@ import {ExpandableTextarea} from './ExpandableTextarea'
 import {useEffect,useRef,useState,type FormEvent} from 'react'
 import {IconArrowDown,IconArrowUp,IconPlus,IconTrash} from './icons'
 import {SoftSelect} from './SoftSelect'
+import {TimeSelect} from './TimeSelect'
 import {pushBackHandler} from './backStack.mjs'
 import {confirmDialog} from './uiDialog'
 import {workflowTriggerSummary,workflowStepsSummary,type Workflow,type WorkflowMcpTool,type WorkflowStep,type WorkflowTrigger} from './workflows.mjs'
@@ -235,7 +236,7 @@ function AlarmList({people,scope,defaultAssistant}:{people:{id:string;name:strin
       <div className="workflow-field"><span>助手</span><SoftSelect ariaLabel="助手" value={form.assistantId} options={people.map(p=>({value:p.id,label:p.name}))} onChange={assistantId=>setForm({...form,assistantId})}/></div>
       {form.kind==='routine'&&<>
         <label className="workflow-field">名称<input maxLength={80} value={form.name} placeholder="比如 论坛探索" onChange={e=>setForm({...form,name:e.target.value})}/></label>
-        <label className="workflow-field">每天时间<input type="time" required value={form.time} onChange={e=>setForm({...form,time:e.target.value})}/></label>
+        <div className="workflow-field"><span>每天时间</span><TimeSelect label="每天时间" value={form.time} onChange={time=>setForm({...form,time})}/></div>
         <div className="workflow-days" aria-label="星期">{[1,2,3,4,5,6,0].map((day,i)=><Check key={day} label={'周'+'一二三四五六日'[i]} checked={(form.days||[]).includes(day)} onChange={c=>setForm({...form,days:c?[...(form.days||[]),day]:(form.days||[]).filter((x:number)=>x!==day)})}/>)}</div>
         <p className="workflow-note">不勾星期就是每天。</p>
       </>}
@@ -264,7 +265,7 @@ function Select({label,value,options,onChange}:{label:string;value:string;option
 function TriggerEditor({trigger,onChange}:{trigger:WorkflowTrigger;onChange:(trigger:WorkflowTrigger)=>void}){
   if(trigger.type==='manual')return <p className="workflow-note">只在你点击「立即运行」后执行。</p>
   if(trigger.type==='daily')return <>
-    <label className="workflow-field">执行时间<input aria-label="执行时间" type="time" required value={trigger.time} onChange={e=>onChange({...trigger,time:e.target.value})}/></label>
+    <div className="workflow-field"><span>执行时间</span><TimeSelect label="执行时间" value={trigger.time} onChange={time=>onChange({...trigger,time})}/></div>
     <div className="workflow-days workflow-days-presets" role="group" aria-label="重复周期">
       {([{label:'每天',days:[]},{label:'工作日',days:[1,2,3,4,5]},{label:'周末',days:[0,6]}]).map(preset=><button
         type="button" key={preset.label} aria-pressed={trigger.days.length===preset.days.length&&preset.days.every(day=>trigger.days.includes(day))}
@@ -280,8 +281,8 @@ function TriggerEditor({trigger,onChange}:{trigger:WorkflowTrigger;onChange:(tri
   </>
   return <>
     <label className="workflow-field">未聊天小时数<input type="number" required step={1} min={1} max={8760} value={trigger.hours||''} onChange={e=>onChange({...trigger,hours:Number(e.target.value)})}/></label>
-    <label className="workflow-field">勿扰时段开始<input type="time" value={trigger.quietStart} onChange={e=>onChange({...trigger,quietStart:e.target.value})}/></label>
-    <label className="workflow-field">勿扰时段结束<input type="time" value={trigger.quietEnd} onChange={e=>onChange({...trigger,quietEnd:e.target.value})}/></label>
+    <div className="workflow-field"><span>勿扰时段开始</span><TimeSelect label="勿扰时段开始" value={trigger.quietStart} onChange={quietStart=>onChange({...trigger,quietStart})}/></div>
+    <div className="workflow-field"><span>勿扰时段结束</span><TimeSelect label="勿扰时段结束" value={trigger.quietEnd} onChange={quietEnd=>onChange({...trigger,quietEnd})}/></div>
     <p className="workflow-note">每段静默只触发一次，用户再发消息后重新计时。</p>
   </>
 }

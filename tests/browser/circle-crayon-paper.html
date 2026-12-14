@@ -65,11 +65,6 @@ try{
  const footRect=foot.getBoundingClientRect()
  const overlapY=Math.min(tile.bottom,footRect.bottom)-4
  check(getComputedStyle(foot).zIndex==='-1'&&footRect.bottom>tile.bottom&&document.elementFromPoint(tile.left+tile.width/2,overlapY)?.closest('.qj-circle-mini-calendar')===mini,'小手机底部遮住日历：'+JSON.stringify({footTop:footRect.top,footBottom:footRect.bottom,tileTop:tile.top,tileBottom:tile.bottom,zIndex:getComputedStyle(foot).zIndex,hit:document.elementFromPoint(tile.left+tile.width/2,overlapY)?.className}))
- await open('朋友圈')
- await until(()=>printed('moments')&&footer('moments'),'朋友圈页首或页尾缺少插画')
- check(q('.qj-moments-top strong').textContent==='朋友圈','原有标题被去掉')
- q('.qj-moments-top button').click()
- await until(()=>!q('.qj-moments-page'),'朋友圈未关闭')
  await open('群聊')
  const lone=await until(()=>q('.qj-circle-message p[data-circle-bare]'),'单表情没有识别为无框消息')
  const plain=[...document.querySelectorAll('.qj-circle-message p:not([data-circle-bare])')]

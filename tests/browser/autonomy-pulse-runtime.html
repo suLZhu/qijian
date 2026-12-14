@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
-import {openMoments,openPhone} from "./openSettings.js"
+import {openPhone} from "./openSettings.js"
 
 import '/src/index.css'
 import React from 'react'
@@ -34,22 +34,18 @@ try{
   reqs.push(body)
   const actions=[
     {type:'status',label:'窗边听风',thought:'今天的风从窗缝里慢慢经过。'},
-    {type:'moment',text:'窗台的影子在纸上的时候很好看。',visibility:'private'},
     {type:'game',text:'有空来一局五子棋？'},
     {type:'message',text:'今天忽然有点惦记你。',mood:'惦记'},
   ]
   return Response.json({choices:[{message:{content:JSON.stringify({actions})}}]})
  }
  root.render(React.createElement(App))
- await until(()=>readPulse(owner).trace.filter(x=>x.kind==='action').length===3&&!readPulse(owner).runId,'低分时也应该完成三个非私聊动作')
+ await until(()=>readPulse(owner).trace.filter(x=>x.kind==='action').length===2&&!readPulse(owner).runId,'低分时也应该完成两个非私聊动作')
  check(reqs.length===1,'一次巡检只发一次模型请求')
  check(!JSON.stringify(localStorage.getItem('ai-home.conversations')).includes('今天忽然有点惦记你。'),'未授权时仍发了主动私聊')
  check(readPulseSurface('other-assistant').status===null,'状态串到其他助手')
  await until(()=>q('.qj-home')?.textContent.includes('窗边听风')&&q('.qj-home')?.textContent.includes('今天的风从窗缝里慢慢经过。'),'主页没有更新两处状态')
- await openMoments()
- await until(()=>q('.qj-circle-post')?.textContent.includes('只给你的悄悄话'),'朋友圈没有显示正确范围')
- check(JSON.parse(localStorage.getItem(PULSE_POSTS))[0].nonFactual===true,'动态没有标注为非事实')
- await click('.qj-paper-close')
+ check(!localStorage.getItem(PULSE_POSTS),'朋友圈去掉后自主生活仍发动态')
  await openPhone()
  await click('.qj-circle-game')
  await until(()=>q('.qj-paper-overlay')?.textContent.includes('有空来一局五子棋？'),'游戏邀约没有显示')

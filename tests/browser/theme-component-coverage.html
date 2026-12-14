@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
-import {openSettings,openMoments,returnToHome} from "./openSettings.js"
+import {openSettings,openGroup,returnToHome} from "./openSettings.js"
 
 import '/src/index.css'
 import React from 'react'
@@ -16,10 +16,10 @@ const root=createRoot(q('#app'))
 try{
  root.render(React.createElement(App))
  await until(()=>q('.qj-home-chat-entry'),'主页未打开')
- const circle=await openMoments()
- check(circle.querySelector('.qj-moments-top strong')?.textContent==='朋友圈','没进入朋友圈')
- q('.qj-moments-top [aria-label=返回]').click()
- await until(()=>q('.qj-home-chat-entry'),'朋友圈无法返回主页')
+ const circle=await openGroup()
+ check(circle.getAttribute('aria-label')==='聊天室'&&!document.querySelector('[aria-label="朋友圈"]'),'没进入群聊或朋友圈入口还在')
+ q('.qj-circle-chat-top [aria-label=返回]').click()
+ await until(()=>q('.qj-home-chat-entry'),'群聊无法返回主页')
  await openSettings()
  await until(()=>find('.qj-row span','外观与聊天'),'设置未打开')
  check(cs('.qj-top-title strong').fontFamily.includes('Qijian Paper Song'),'花笺一级标题未使用宋体')
@@ -97,9 +97,9 @@ try{
  const formRow=q('.settings-form > .settings-form-row')
  check(formRow&&cs(formRow,'::after').borderTopColor==='rgb(104, 46, 192)','表单分隔线没有用独立色值')
  await returnToHome()
- const themedCircle=await openMoments()
+ const themedCircle=await openGroup()
  check(!cs(themedCircle).backgroundImage.includes('circle-lily-paper'),'默认浮雕覆盖了自定义主题')
- q('.qj-moments-top [aria-label=返回]').click()
+ q('.qj-circle-chat-top [aria-label=返回]').click()
  await returnToHome()
  await until(()=>q('.qj-home-chat-entry'),'无法回到主页')
  q('.qj-home-chat-entry').click()

@@ -52,7 +52,7 @@ test('quiet range crosses midnight in configured time zone and never calls model
   assert.equal(p.nextAt,morning+180*MIN)
   assert.deepEqual([p.windowStart,p.windowEnd],[morning+120*MIN,morning+240*MIN])
   assert.equal(p.drives.missing,100)
-  assert.deepEqual(p.counts,{status:0,moment:0,game:0,message:0,call:0})
+  assert.deepEqual(p.counts,{status:0,game:0,message:0,call:0})
   r.stop()
 })
 
@@ -82,7 +82,7 @@ test('a zero-drive wake can send, even with old cooldown and after an earlier me
   const r=createPulseRuntime({storage,now:()=>now,random:()=>0,decide:ctx=>{
     ++called
     assert(ctx.drives[ctx.dominant]<80)
-    assert.deepEqual(ctx.eligible,['status','moment','game','message'])
+    assert.deepEqual(ctx.eligible,['status','game','message'])
     now+=5_000
     return {actions:[{type:'message',text:'突然想起上次那个梗'}]}
   },apply:()=>{++applied;return true}})
@@ -140,7 +140,7 @@ test('message permission is still enforced; activity counts have no ordinary dai
   assert.equal(await r.tick('A',env),true)
   assert.equal(decisions,2)
   assert.equal(pulseActivityCounts(readPulse('A',storage),'UTC',current).message,4)
-  assert.deepEqual(pulseActivityCounts(readPulse('A',storage),'UTC',current+24*HOUR),{status:0,moment:0,game:0,message:0,call:0})
+  assert.deepEqual(pulseActivityCounts(readPulse('A',storage),'UTC',current+24*HOUR),{status:0,game:0,message:0,call:0})
   r.stop()
 })
 

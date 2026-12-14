@@ -1,0 +1,4 @@
+.qj-time-select{display:inline-flex;align-items:center;gap:var(--space-1,4px);min-inline-size:0}
+.qj-time-select .soft-select{min-inline-size:4.2em}
+.qj-time-select>span{color:var(--text-secondary,#666);font-size:var(--type-caption,13px)}
+.workflow-field>.qj-time-select{inline-size:min(64%,260px)}
