@@ -7,6 +7,7 @@ import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
 import {readWorkflows} from '/src/workflows.mjs'
+import {readLife} from '/src/autonomyLife.mjs'
 import {handleBack} from '/src/backStack.mjs'
 const q=s=>document.querySelector(s),owner='assistant-yanweixi'
 const endpoint=location.origin+'/workflow-chat-fixture/v1'
@@ -14,7 +15,7 @@ const root=createRoot(q('#app')),original=window.fetch
 async function until(read,description){for(let i=0;i<150;i++){const value=read();if(value)return value;await new Promise(resolve=>setTimeout(resolve,40))}throw Error(description)}
 const exact=(s,t)=>[...document.querySelectorAll(s)].find(e=>e.textContent.trim()===t)
 const sse=delta=>new Response('data: '+JSON.stringify({choices:[{delta}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}})
-let result,offered=false
+let offered=[],systemText='',rejected,alarmResult
 try{
  const vendor={id:'workflow-vendor',name:'测试供应商',endpoint,apiProtocol:'openai',keys:[{id:'unused-fixture',value:'local-test-key'}],models:[{id:'fixture',selected:true}]}
  for(const [key,value] of Object.entries({'ai-home.vendors':[vendor],
@@ -25,26 +26,46 @@ try{
   const body=JSON.parse(init.body)
   if(!body.stream)return Response.json({choices:[{message:{content:'{}'}}]})
   const last=body.messages.at(-1)
-  if(last.role==='tool'){result=JSON.parse(last.content);return sse({content:'已经安排。'})}
-  offered=body.tools?.some(row=>row.function.name==='workflow_create')
+  if(last.role==='tool'){
+   const result=JSON.parse(last.content)
+   if(!rejected){
+    rejected=result
+    const args={goal:'整理项目备忘',state:'用户让我每天留意项目备忘',stopCondition:'整理完或确认没必要后安静收工',wakeInMinutes:600,reason:'到点整理项目备忘'}
+    return sse({tool_calls:[{index:0,id:'set-alarm',type:'function',function:{name:'set_alarm',arguments:JSON.stringify(args)}}]})
+   }
+   alarmResult=result
+   return sse({content:'好，我给自己定了闹钟，到点整理。'})
+  }
+  offered=(body.tools||[]).map(row=>row.function.name)
+  systemText=body.messages.filter(m=>m.role==='system').map(m=>m.content).join('\n')
+  // A retired workflow tool call must be refused, not executed.
   const args={name:'每日整理项目备忘',trigger:'daily',time:'22:30',steps:[{type:'memory'}]}
   return sse({tool_calls:[{index:0,id:'create-workflow',type:'function',function:{name:'workflow_create',arguments:JSON.stringify(args)}}]})
  }
  root.render(React.createElement(App))
  ;(await until(()=>q('.qj-home-chat-entry'),'找不到聊天入口')).click()
  const composer=await until(()=>q('.qj-compose-input'),'没有输入框')
- Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(composer,'创建一个每天整理项目备忘的工作流，你自己选时间')
+ Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(composer,'每天整理项目备忘，你自己定闹钟选时间')
  composer.dispatchEvent(new Event('input',{bubbles:true}))
  ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'不能发送')).click()
- await until(()=>result,'助手没有返回工作流执行结果')
- const row=readWorkflows().find(row=>row.name==='每日整理项目备忘')
- if(!offered||!row||row.assistantId!==owner||row.createdBy!=='assistant'||result.workflow?.id!==row.id||!row.enabled)throw Error('聊天没有写入现役工作流：'+JSON.stringify(result))
- if(JSON.parse(localStorage.getItem('ai-home.local.tasks')||'[]').length)throw Error('聊天仍把新工作流写入旧任务库')
+ await until(()=>alarmResult,'助手没有改用自定闹钟完成安排')
+ if(offered.some(name=>name.startsWith('workflow_')))throw Error('聊天仍挂载已退役的 workflow_* 工具：'+offered.join(','))
+ if(!offered.includes('set_alarm'))throw Error('聊天没有挂载 set_alarm 自定闹钟工具')
+ if(!systemText.includes('工作流已退役')||!systemText.includes('set_alarm'))throw Error('系统提示没有说明工作流退役改自定闹钟')
+ if(rejected?.code!=='TOOL_NOT_ADVERTISED')throw Error('误调用 workflow_create 没有被拒绝：'+JSON.stringify(rejected))
+ if(readWorkflows().length)throw Error('聊天仍写入已退役工作流')
+ if(JSON.parse(localStorage.getItem('ai-home.local.tasks')||'[]').length)throw Error('聊天仍把安排写入旧任务库')
+ if(alarmResult.ok!==true||!alarmResult.wakeAt)throw Error('set_alarm 没有成功：'+JSON.stringify(alarmResult))
+ const checkpoint=readLife(owner).checkpoint
+ if(!checkpoint||checkpoint.wakeAt<=Date.now()||!checkpoint.goal.includes('整理项目备忘')||!checkpoint.reason.includes('整理项目备忘'))throw Error('自定闹钟检查点没有持久化到当前助手')
+ if(readLife('assistant-yanshuo').checkpoint)throw Error('自定闹钟串到其他助手')
  await until(()=>!q('[aria-label="停止生成"]'),'对话未完成')
  if(!handleBack())throw Error('未回主页')
  await openSettings()
  ;(await until(()=>exact('.qj-row span','工作流'),'没有工作流入口')).click()
- await until(()=>q('.workflow-list')?.textContent.includes('每日整理项目备忘'),'在工作流页面看不到助手创建的工作流')
+ await until(()=>q('.workflow-panel')?.textContent.includes('工作流已退役')&&q('.workflow-list'),'工作流页面没有退役说明/只读列表')
+ if(q('[aria-label="新建工作流"]')||q('.workflow-list').textContent.includes('每日整理项目备忘'))throw Error('工作流页面仍可新建或出现了聊天建的工作流')
+ if(!q('.workflow-empty')?.textContent.includes('暂无旧工作流'))throw Error('只读列表空状态不对')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{window.fetch=original;root.unmount()}

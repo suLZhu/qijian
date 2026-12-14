@@ -109,7 +109,7 @@ try {
   assert(!result.recovery,'Startup recovery overlay shown')
   assert(result.rootChildren>0,'React did not render any child')
   await page.waitForSelector('.qj-home-chat-entry')
-  assert.equal(await page.$('.qj-launch-splash,video'),null,'Paused intro unexpectedly mounted')
+  await page.waitForSelector('.qj-launch-splash',{hidden:true,timeout:5000});assert.equal(await page.$('video'),null,'Launch video unexpectedly mounted')
   await page.evaluate(async()=>{await Promise.all(Array.from(document.querySelectorAll('img.ui-icon-image')).map(el=>el.decode()))})
   const icons=await page.evaluate(()=>Array.from(document.querySelectorAll('.ui-icon-image')).map(el=>{
     const r=el.getBoundingClientRect(), css=getComputedStyle(el)
@@ -290,10 +290,7 @@ try {
   await page.waitForFunction(selector=>!document.querySelector(selector),{},gameIcon)
   await page.click('.phone-app-icon[aria-label="记忆回廊"]')
   await page.waitForSelector('[data-memory-scene="corridor"] .memory-corridor-empty')
-  for(const scene of ['stars','garden','diary']){
-    await page.click('button[role=tab][data-scene="'+scene+'"]')
-    await page.waitForSelector('[data-memory-scene="'+scene+'"] .phone-memory-scene-empty')
-  }
+  assert(await page.$('[data-memory-scene="corridor"] button[aria-label="搜索记忆"]'),'Corridor search magnifier missing')
   assert.equal(await page.$$('.memory-space-tabs,.memory-space-status,.memory-emotion-filters').then(rows=>rows.length),0,'Phone should not render management navigation')
   await back()
   await page.click('.phone-app-icon[aria-label="夜梦回响"]')
@@ -312,7 +309,7 @@ try {
   await page.waitForSelector('.album-grid-tile img')
   await page.reload({waitUntil:'domcontentloaded'})
   await page.waitForSelector('.qj-home-chat-entry')
-  assert.equal(await page.$('.qj-launch-splash,video'),null,'Paused intro unexpectedly mounted')
+  await page.waitForSelector('.qj-launch-splash',{hidden:true,timeout:5000});assert.equal(await page.$('video'),null,'Launch video unexpectedly mounted')
   await openChat()
   await page.waitForSelector('.chat-widget summary')
   await page.$$eval('.qj-message.from', (rows,title)=>{

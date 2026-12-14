@@ -61,7 +61,10 @@ try{
  window.dispatchEvent(new CustomEvent(PULSE_EVENT,{detail:{assistantId:owner}}))
  await until(()=>readPulse(owner).counts.message===2&&!readPulse(owner).runId,'已授权的惦记未发送')
  check(reqs.length===2,'主动消息应与第二轮心跳共用一次调用')
- check(!JSON.parse(reqs[1].messages.at(-1).content).drives,'旧分数不应进入模型的主动聊天判断')
+ const pulseContext=JSON.parse(reqs[1].messages.at(-1).content)
+ check(pulseContext.drives&&['missing','sharing','curiosity','moodSwing'].every(k=>Number.isFinite(pulseContext.drives[k])&&pulseContext.drives[k]>=0&&pulseContext.drives[k]<=100),'新驱力分数没有进入模型的主动聊天判断')
+ check('wakeReason' in pulseContext&&'idea' in pulseContext&&pulseContext.eligible?.includes('message'),'醒来理由/新想法/可用动作没有进入自主生活上下文')
+ check(reqs[1].messages[0].content.includes('不要求事情重要、分数够高'),'低驱力仍被分数门槛挡住主动聊天')
  const readTarget=()=>JSON.parse(localStorage.getItem('ai-home.conversations')||'{}')[owner]
  const rows=await until(()=>{const s=readTarget();return s?.some(c=>c.messages.some(m=>m.taskRunId?.startsWith('pulse-')&&m.nonFactual===true))&&s},'自主消息没有持久化非事实标记')
  check(rows.find(c=>c.id==='existing').messages.some(m=>m.content==='今天忽然有点惦记你。')&&!rows.find(c=>c.id==='blank').messages.length,'主动消息去了空窗而不是最近聊过的窗口')

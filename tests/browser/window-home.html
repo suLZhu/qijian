@@ -9,6 +9,7 @@ import {handleBack} from '/src/backStack.mjs'
 import {normalizeThemePack, packCssVars} from '/src/themePack.mjs'
 import {publishPulseSurface} from '/src/pulseSurfaces.mjs'
 import {EMOTION_UPDATED,saveTurnEmotion} from '/src/emotionStore.mjs'
+import {EMOTION_FACES} from '/src/emotionState.mjs'
 const q=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
 const find=(s,text)=>all(s).find(e=>e.textContent.trim()===text)
 const wait=(ms=24)=>new Promise(r=>setTimeout(r,ms))
@@ -66,7 +67,8 @@ try{
  try{
    for(const [index,[,tag,phrase]] of fullMoods.entries()){
      const windowCard=all('.qj-home-person')[index]
-     const badge=await until(()=>windowCard.querySelector('.qj-emotion-status')?.textContent===tag+' · '+phrase&&windowCard.querySelector('.qj-emotion-status'),'窗口状态未读出本助手的完整短句')
+     const badge=await until(()=>windowCard.querySelector('.qj-emotion-status')?.textContent===EMOTION_FACES[tag]&&windowCard.querySelector('.qj-emotion-status'),'窗口状态未读出本助手的小黄脸')
+     test(badge.dataset.emotion===tag&&badge.title===tag&&badge.getAttribute('aria-label')===tag&&!badge.textContent.includes(phrase),'窗口小黄脸的情绪词不在 title/aria-label，或仍显示短句')
      const identity=windowCard.querySelector('.qj-window-identity')
      const name=identity.querySelector('.qj-window-name')
      test(![badge,name].some(node=>getComputedStyle(node).whiteSpace==='nowrap'||node.scrollWidth>node.clientWidth+1),'窗口名称或心情被裁切')

@@ -25,14 +25,15 @@ try{
  await until(()=>JSON.parse(localStorage.getItem('ai-home.chatDisplay')).toolRoundLimit===5,'最大轮数未写入现有设置')
  back()
  await hit('.qj-row span','工作流')
- await until(()=>q('.workflow-panel')&&q('[aria-label="新建工作流"]'),'工作流列表或新建按钮不见了')
+ await until(()=>q('.workflow-panel')?.textContent.includes('工作流已退役')&&q('.workflow-list'),'工作流退役说明或只读列表不见了')
+ if(q('[aria-label="新建工作流"]')||q('.workflow-templates')||q('.workflow-editor'))throw Error('工作流已退役仍有新建/模板/编辑入口')
  await hit('.qj-settings-tabs [role=tab]','自主生活')
  await until(()=>q('.qj-autonomy-reserved[aria-label="自主生活"]'),'自主生活未并入工作流')
- if(q('.qj-autonomy-existing')||q('input[aria-label="自主唤醒"]')||q('[aria-label="新建工作流"]')||q('[aria-label="工具调用"]'))throw Error('自主生活加载了不相关的功能')
+ if(q('.qj-autonomy-existing')||q('input[aria-label="自主唤醒"]')||q('[aria-label="新建工作流"]')||q('[aria-label="工具调用"]')||q('.workflow-panel'))throw Error('自主生活加载了不相关的功能')
  await hit('.qj-autonomy-reserved-action','查看已有设置')
  await until(()=>q('.qj-autonomy-existing')?.children.length,'原有自主生活设置未保留')
  await hit('.qj-settings-tabs [role=tab]','工作流')
- await until(()=>q('.workflow-panel')&&q('[aria-label="新建工作流"]'),'切回工作流没有恢复列表')
+ await until(()=>q('.workflow-panel')?.textContent.includes('旧工作流（只读保留）')&&!q('[aria-label="新建工作流"]'),'切回工作流没有恢复只读列表')
  back()
  // Exercise the actual Android bridge from the new location; opening the page
  // must not silently turn on the service or alter already configured apps.

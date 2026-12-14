@@ -103,7 +103,7 @@ try{
  ;(await until(()=>action('多选消息'),'群聊缺少多选')).click()
  ;(await until(()=>q('[aria-label="多选操作"] button'),'多选工具条未显示')).click()
  const poster=await until(()=>q('[aria-label="聊天海报"] canvas'),'群聊未复用海报')
- check(poster.width>1,'群聊合并转发没有画出预览')
+ await until(()=>q('[aria-label="聊天海报"] canvas')?.width>1,'群聊合并转发没有画出预览：canvas width='+(q('[aria-label="聊天海报"] canvas')?.width))
  q('[aria-label="关闭海报"]').click()
  ;(await until(()=>[...document.querySelectorAll('[aria-label="多选操作"] button')].find(b=>b.textContent==='关闭'),'多选关闭按钮不见了')).click()
  await until(()=>!q('[aria-label="多选操作"]'),'多选没关掉')

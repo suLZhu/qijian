@@ -5,7 +5,7 @@ import React from 'react'
 import {createRoot} from 'react-dom/client'
 import App from '/src/App.tsx'
 import {EMOTION_UPDATED,saveTurnEmotion} from '/src/emotionStore.mjs'
-import {EMOTION_TAGS} from '/src/emotionState.mjs'
+import {EMOTION_FACES,EMOTION_TAGS} from '/src/emotionState.mjs'
 
 const q=(selector,scope=document)=>scope?.querySelector(selector)
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
@@ -50,7 +50,10 @@ try{
  await until(()=>JSON.parse(localStorage.getItem('ai-home.userSettings')||'{}')[first]?.userName==='更新后的姓名','没有保存用户设置')
  ;(await until(()=>q('.qj-topbar button[aria-label="返回"]'),'找不到档案返回')).click()
  await checkUser('更新后的姓名')
- await until(()=>mood()?.textContent.includes('打包热水还挺暖手'),'返回聊天后完整短句没有恢复')
+ await until(()=>mood()?.textContent===EMOTION_FACES['雀跃']&&mood().title==='雀跃'&&mood().getAttribute('aria-label')==='雀跃','返回聊天后小黄脸没有恢复')
+ if(mood().textContent.includes('打包热水还挺暖手'))throw Error('名字后仍显示情绪短句')
+ mood().click()
+ await until(()=>mood()?.querySelector('.qj-emotion-label')?.textContent==='雀跃','轻触小黄脸未显示情绪词')
  const bar=header()
  if(location.search.includes('radio')&&!bar.closest('[data-radio]'))throw Error('预期使用晴空电台主题')
  const headerCss=getComputedStyle(bar)
@@ -61,32 +64,35 @@ try{
  if(!q('button[aria-label="返回"]',bar)||q('button[aria-label="打开侧边栏"]',bar)||!q('button[aria-label="查看当前助手资料"]',bar)||!cycle()||cycle().textContent.trim())throw Error('顶栏左侧入口或右侧助手切换图标不正确')
  const titleNode=q('.qj-chat-title-line strong')
  if(titleNode.textContent!=='晏未晞'||titleNode.scrollWidth>titleNode.clientWidth+1)throw Error('窄屏被心情挤掉助手名')
- if(titleNode.getBoundingClientRect().bottom>mood().getBoundingClientRect().top+1||!mood().title.includes('打包热水还挺暖手'))throw Error('心情应独占名称下方一行，保留完整短句')
- if(cycle().getBoundingClientRect().right>window.innerWidth||getComputedStyle(mood()).borderTopWidth!=='0px'||getComputedStyle(mood()).borderBottomWidth==='0px'||getComputedStyle(mood()).backgroundColor!=='rgba(0, 0, 0, 0)')throw Error('窄屏溢出或仍显示心情胶囊')
+ if(titleNode.getBoundingClientRect().bottom>mood().getBoundingClientRect().top+1)throw Error('小黄脸应位于名称下方一行')
+ if(cycle().getBoundingClientRect().right>window.innerWidth||getComputedStyle(mood()).borderTopWidth!=='0px'||getComputedStyle(mood()).borderBottomWidth!=='0px'||getComputedStyle(mood()).backgroundColor!=='rgba(0, 0, 0, 0)')throw Error('窄屏溢出、小黄脸仍有横线或心情胶囊')
  const quick=[...bar.querySelectorAll('.qj-chat-header-actions button')]
  if(quick.map(b=>b.getAttribute('aria-label')).join(',')!=='打开小手机,情绪看板,切换助手'||
     new Set(quick.map(b=>b.getBoundingClientRect().width)).size!==1)throw Error('顶栏三个入口顺序或触区不一致')
- const colors=new Map()
+ if(EMOTION_TAGS.length!==17)throw Error('情绪应为 17 类')
+ const faces=new Map()
  for(const [i,tag] of EMOTION_TAGS.entries()){
    if(!await seedEmotion(tag,i+2))throw Error('未写入 '+tag)
    window.dispatchEvent(new CustomEvent(EMOTION_UPDATED,{detail:first}))
-   const badge=await until(()=>mood()?.dataset.emotion===tag&&mood(),'未刷新 '+tag)
-   colors.set(tag,getComputedStyle(badge).borderBottomColor)
+   const badge=await until(()=>mood()?.dataset.emotion===tag&&mood()?.textContent===EMOTION_FACES[tag]&&mood(),'未刷新小黄脸 '+tag)
+   if(badge.title!==tag||badge.getAttribute('aria-label')!==tag)throw Error('小黄脸的情绪词不在 title/aria-label：'+tag)
+   faces.set(tag,badge.textContent)
  }
- if(new Set(colors.values()).size!==EMOTION_TAGS.length)throw Error('12 维情绪未使用 12 种底线颜色 '+JSON.stringify([...colors]))
- bar.style.setProperty('--qj-mood-danger','rgb(184, 27, 100)')
+ if(new Set(faces.values()).size!==EMOTION_TAGS.length)throw Error('17 类情绪未使用 17 张不同的小黄脸 '+JSON.stringify([...faces]))
  await seedEmotion('嗔怒',20)
  window.dispatchEvent(new CustomEvent(EMOTION_UPDATED,{detail:first}))
- await until(()=>mood()?.dataset.emotion==='嗔怒','主题覆盖验证未刷新')
- if(getComputedStyle(mood()).borderBottomColor!=='rgb(184, 27, 100)')throw Error('心情底线未跟随主题变量')
+ await until(()=>mood()?.dataset.emotion==='嗔怒'&&mood().textContent===EMOTION_FACES['嗔怒'],'嗔怒小黄脸未刷新')
+ if(getComputedStyle(mood()).borderBottomWidth!=='0px')throw Error('小黄脸不应有横线')
  cycle().click()
  await until(()=>name()===people[1][1]&&q('.qj-chat')?.dataset.conversationId==='chatbar-1'&&!q('.qj-chat').textContent.includes('旧聊天-')&&!mood(),'未正确切换到下一位，或串显示心情')
  await checkUser('第二份姓名')
  const peer=people[1][0]
  if(!await seedEmotion('思念',1,peer,'想把这句晚安慢慢说完'))throw Error('乙助手状态写入失败')
  window.dispatchEvent(new CustomEvent(EMOTION_UPDATED,{detail:peer}))
- const peerMood=await until(()=>mood()?.textContent==='思念 · 想把这句晚安慢慢说完'&&mood(),'乙助手完整短句不见了')
- if(peerMood.title!=='思念 · 想把这句晚安慢慢说完'||q('.qj-chat-title-line strong').scrollWidth>q('.qj-chat-title-line strong').clientWidth+1)throw Error('切换后姓名或心情丢失')
+ const peerMood=await until(()=>mood()?.textContent===EMOTION_FACES['思念']&&mood(),'乙助手小黄脸不见了')
+ if(peerMood.title!=='思念'||peerMood.textContent.includes('想把这句晚安慢慢说完')||q('.qj-chat-title-line strong').scrollWidth>q('.qj-chat-title-line strong').clientWidth+1)throw Error('切换后姓名或心情丢失')
+ peerMood.click()
+ await until(()=>mood()?.querySelector('.qj-emotion-label')?.textContent==='思念','轻触乙助手小黄脸未显示情绪词')
 
  cycle().click()
  await until(()=>name()===people[2][1]&&q('.qj-chat')?.dataset.conversationId==='chatbar-2'&&!q('.qj-chat').textContent.includes('旧聊天-'),'未正确轮切到第三位助手')

@@ -89,7 +89,7 @@ try {
   store.put(normalizeMemory({...base,id:'compact-primary',title:active,summary:'摘要保持在一行，不能挤掉菜单。'.repeat(12),sourceConversationId:'source-conversation',source:{sessionId:'source-conversation',coreQuote:'测试来源引文'},emotion:{primaryEmotion:'思念',emotionIntensity:2,innerPhrase:'想你'}}))
   store.put(normalizeMemory({...base,id:'compact-secondary',title:candidate,lifecycle:'candidate',content:'此条独有 FiXtUrE 字样',emotion:{primaryEmotion:'平淡',secondaryEmotion:'思念',emotionIntensity:1,innerPhrase:'如常'}}))
   store.put(normalizeMemory({...base,id:'compact-none',title:noEmotion}))
-  const older=new Date(Date.now()-8*86400000).toISOString()
+  const older=new Date(Date.now()-40*86400000).toISOString() // 淡忘阈值已放宽到 30 天
   store.put(normalizeMemory({...base,id:'compact-fades',title:fading,category:'日常琐事',keywords:'蓝猫便利店',
     createdAt:older,updatedAt:older,occurredAt:older}))
  })
@@ -108,13 +108,15 @@ try {
  check(header.getBoundingClientRect().height<112,'折叠摘要过高')
  check(get('time[datetime]',header)&&header.firstElementChild.contains(get('time',header))&&get('.memory-record-summary-text',header).textContent===active&&!header.textContent.includes('摘要保持'),'折叠行应左日期、仅标题')
  fitFilters()
+ // 淡忘记录在上个月的时间折叠里，默认只展开最近一月，先逐层展开年月折叠。
+ await eventually(()=>{if(row(fading))return true;const fold=get('.memory-time-toggle[aria-expanded="false"]');if(fold)fold.click();return row(fading)},'展开年月折叠后仍找不到旧小事')
  check(row(fading)?.querySelector('.memory-record-fade')?.textContent==='开始淡忘','未在旧小事标题显示淡忘标签')
  await chooseStatus('开始淡忘')
  await eventually(()=>row(fading)&&!row(active),'淡忘筛选未接到记录列表')
  check((await onDisk('compact-fades')).lifecycle==='active','显示淡忘不应修改记录状态')
  await chooseStatus('全部')
  await click(()=>tab('配置与维护'),'缺少配置页')
- for(const label of ['手动新增记忆','自动整理','做梦整理','记忆规则','固定存储目录']){
+ for(const label of ['手动新增记忆','自动整理','本机夜记','记忆规则','固定存储目录']){
    const control=await eventually(()=>[...document.querySelectorAll('.memory-config-fold>summary')].find(e=>e.textContent.startsWith(label)),'缺少配置入口 '+label)
    const section=control.parentElement
    check(!section.open,'配置项应默认折叠')

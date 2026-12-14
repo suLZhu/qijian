@@ -114,7 +114,7 @@ try{
  await until(()=>q('.qj-chat[data-conversation-id="two"]'))
  test(q('.qj-chat-title-line strong').textContent==='二号'&&!q('.qj-shade-overlay'),'选中私聊没有打开所属助手的原会话')
  await enter('工作流','[data-workflow-scope="b"]')
- test(q('.workflow-assistant-strip')&&q('[aria-label="新建工作流"]'),'聊天进入工作流不能切助手或新建')
+ test(q('.workflow-assistant-strip')&&!q('[aria-label="新建工作流"]'),'聊天进入工作流不能切助手，或退役后仍有新建入口')
  const select=text=>[...document.querySelectorAll('.workflow-assistant-strip button')].find(button=>button.textContent===text)
  select('一号').click()
  await until(()=>q('[data-workflow-scope="a"]'))
@@ -127,7 +127,7 @@ try{
  await enter('设置','[aria-label="设置目录"]')
  await click('[data-settings-entry="工作流"]')
  await until(()=>q('[data-workflow-scope="b"]'))
- test(q('.workflow-assistant-strip'),'普通设置工作流被入口改动')
+ test(q('.workflow-assistant-strip')&&!q('[aria-label="新建工作流"]'),'普通设置工作流被入口改动，或仍有新建入口')
  // Flower Notes must keep the same control after leaving the home/chat routes.
  await enter('设置','[aria-label="设置目录"]')
  await click('[data-settings-entry="外观与主题"]')

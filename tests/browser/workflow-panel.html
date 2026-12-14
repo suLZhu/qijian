@@ -4,79 +4,104 @@ import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {WorkflowPanel} from '/src/WorkflowPanel.tsx'
 import {UiDialogHost} from '/src/UiDialogHost.tsx'
-import {saveWorkflow,readWorkflows,runWorkflow,deleteWorkflow,WORKFLOW_STORAGE_KEY} from '/src/workflows.mjs'
-import {handleBack} from '/src/backStack.mjs'
+import {saveWorkflow,readWorkflows,deleteWorkflow,WORKFLOW_STORAGE_KEY} from '/src/workflows.mjs'
+import {migrateWorkflowsToAlarms} from '/src/workflowRetirement.mjs'
+import {readLife,LIFE_STORAGE_PREFIX} from '/src/autonomyLife.mjs'
 import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
 import '/src/index.css'
 import '/src/base-ui.css'
 const q=s=>document.querySelector(s),wait=ms=>new Promise(r=>setTimeout(r,ms))
 const text=(s,t)=>[...document.querySelectorAll(s)].find(el=>el.textContent.trim()===t)
+const record=name=>[...document.querySelectorAll('.workflow-record')].find(el=>el.querySelector('b')?.textContent===name)
 async function until(check,why){for(let i=0;i<100;i++){const v=check();if(v)return v;await wait(20)}throw Error(why)}
 async function click(check,why){(await until(check,why)).click();await wait(30)}
-async function select(label,option){
- await click(()=>[...document.querySelectorAll('button')].find(el=>el.getAttribute('aria-label')===label),'缺失选择器 '+label)
- await click(()=>text('[role=option]',option),'缺失选项 '+option)
-}
-function fill(el,value){const p=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(p,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}))}
-const people=[{id:'a',name:'甲'},{id:'b',name:'乙'}], runs=[];let rejectTrial=true
+const people=[{id:'a',name:'甲'},{id:'b',name:'乙'}]
 function Fixture(){
- const [scope,setScope]=useState(''),[requestNew,setRequestNew]=useState(7),[rows,setRows]=useState(()=>readWorkflows())
+ const [scope,setScope]=useState(''),[rows,setRows]=useState(()=>readWorkflows())
  return React.createElement('main',{className:'qj-settings-page',style:themeStyle(DEFAULT_THEME)},
- React.createElement('button',{id:'top-new',onClick:()=>setRequestNew(x=>x+1)},'新建'),
  React.createElement('button',{id:'to-b',onClick:()=>setScope('b')},'过滤为乙'),
+ React.createElement('button',{id:'to-all',onClick:()=>setScope('')},'全部'),
  React.createElement(WorkflowPanel,{scope,people,defaultAssistant:'a',models:[{vendorId:'v',model:'m',label:'模型 M'}],
-  widgets:[{assistantId:'a',id:'wa',label:'甲微件'},{assistantId:'b',id:'wb',label:'乙微件'}],workflows:rows,requestNew,
+  widgets:[],workflows:rows,requestNew:0,
   onSave:async draft=>{const row=saveWorkflow(draft);setRows(readWorkflows());return row},
-  onRun:async id=>{if(rejectTrial){rejectTrial=false;throw Error('模拟失败')}await runWorkflow({id,manual:true,execute:(_workflow,step)=>{runs.push(step.type)}});setRows(readWorkflows())},
-  onDelete:async id=>{deleteWorkflow(id);setRows(readWorkflows())}}),
+  onRun:async()=>{throw Error('退役后不应运行旧工作流')},
+  onDelete:async id=>{deleteWorkflow(id);setRows(readWorkflows())},
+  onMigrate:async()=>{
+   const {migrated,skipped}=migrateWorkflowsToAlarms(readWorkflows())
+   setRows(readWorkflows())
+   return migrated.length?'已转 '+migrated.length+' 个为自定闹钟，旧工作流已停用、数据保留。'+(skipped.length?'另有 '+skipped.length+' 个手动/已停用的未转。':''):'没有可转的启用中工作流。'
+  }}),
  React.createElement(UiDialogHost))
 }
 const root=createRoot(q('#app'))
 try{
  localStorage.removeItem(WORKFLOW_STORAGE_KEY)
+ localStorage.removeItem(LIFE_STORAGE_PREFIX+'a');localStorage.removeItem(LIFE_STORAGE_PREFIX+'b')
+ // Empty state first: retired note + read-only list, no templates/editor/create.
  root.render(React.createElement(Fixture))
- await until(()=>q('.workflow-templates'),'缺少工作流列表')
- if(q('.workflow-editor')||[...document.querySelectorAll('.workflow-templates button')].map(e=>e.textContent).join('/')!=='做事后回我/每日定时问候/睡前自动整理记忆/久未对话主动关心')throw Error('初始挂载错误打开编辑器或缺少模板')
- await click(()=>text('.workflow-templates button','做事后回我'),'缺少只写一次的模板')
- await until(()=>q('.workflow-editor'),'三步表单没打开')
- const staged=[...document.querySelectorAll('.workflow-step')]
- if(staged.length!==3||staged[0].querySelectorAll('textarea').length!==1||staged.slice(1).some(step=>step.querySelector('textarea')))throw Error('只有第一步应该有提示词')
- await click(()=>text('.workflow-editor button','取消'),'不能退出表单')
- await click(()=>text('.workflow-templates button','睡前自动整理记忆'),'睡前模板缺失')
- if(q('input[type=time]').value!=='22:30'||!q('.workflow-editor').textContent.includes('整理记忆')||!q('.workflow-editor input[type=checkbox]').checked||readWorkflows().length)throw Error('模板未正确预填或自动保存')
- if(!handleBack())throw Error('编辑器没有返回处理')
- await click(()=>!q('.workflow-editor')&&q('#top-new'),'无法返回并从顶栏新增')
- if(!q('.workflow-editor'))throw Error('顶栏增量没有打开编辑器')
- const defaults=[...document.querySelectorAll('.workflow-editor input[type=checkbox]')];
- if(!defaults[0]?.checked||!defaults.at(-1)?.checked)throw Error('新建默认未启用或未开启 AI 通知')
+ await until(()=>q('.workflow-list'),'缺少旧工作流只读列表')
+ if(!q('.workflow-panel').textContent.includes('工作流已退役')||!q('.workflow-panel').textContent.includes('自定闹钟')||!q('.workflow-panel').textContent.includes('哨兵'))throw Error('缺少退役说明（自定闹钟+哨兵）')
+ if(!q('.workflow-empty')?.textContent.includes('暂无旧工作流'))throw Error('空列表没有说明新的定时由助手自定闹钟')
+ if(q('.workflow-templates')||q('.workflow-editor')||q('[aria-label="新建工作流"]')||text('button','一键转自定闹钟'))throw Error('退役后仍有模板/编辑/新建，或无启用工作流时仍显示迁移')
+ root.unmount()
+
+ // Seed legacy rows: daily (a, enabled), interval (b, enabled), manual (a, enabled), disabled (b).
+ const future=new Date(Date.now()+2*3600000)
+ const dailyTime=String(future.getHours()).padStart(2,'0')+':'+String(future.getMinutes()).padStart(2,'0')
+ saveWorkflow({id:'daily-a',assistantId:'a',name:'每日问候',enabled:true,trigger:{type:'daily',time:dailyTime,days:[]},
+  steps:[{id:'s1',type:'ai',prompt:'自然地问候近况',recent:true,context:true,notify:true}]})
+ saveWorkflow({id:'interval-b',assistantId:'b',name:'每两天摘要',enabled:true,trigger:{type:'interval',amount:2,unit:'days'},
+  steps:[{id:'s2',type:'prompt',prompt:'生成日程摘要',output:'folded'}]})
+ saveWorkflow({id:'manual-a',assistantId:'a',name:'手动整理',enabled:true,trigger:{type:'manual'},steps:[{id:'s3',type:'memory'}]})
+ saveWorkflow({id:'off-b',assistantId:'b',name:'已停用旧任务',enabled:false,trigger:{type:'daily',time:'09:00',days:[]},
+  steps:[{id:'s4',type:'fixed',text:'旧固定文本',notify:false}]})
+ const root2=createRoot(q('#app'));root2.render(React.createElement(Fixture))
+ await until(()=>record('每日问候')&&record('每两天摘要'),'旧工作流没有平铺在只读列表')
+ if(document.querySelectorAll('.workflow-record').length!==4)throw Error('只读列表条数不对')
+ if(q('.workflow-editor')||q('.workflow-templates')||q('[aria-label="新建工作流"]'))throw Error('有旧数据时仍打开编辑器/模板/新建')
+ // Read-only: toggle/run/edit disabled, delete still available, receipt expandable.
+ for(const name of ['每日问候','每两天摘要','手动整理','已停用旧任务']){
+  const row=record(name)
+  if(!row.querySelector('input[type=checkbox]').disabled)throw Error(name+' 仍可启停')
+  if(!row.querySelector('[aria-label="立即运行"]').disabled)throw Error(name+' 仍可立即运行')
+  if(!row.querySelector('[aria-label="编辑"]').disabled)throw Error(name+' 仍可编辑')
+  if(row.querySelector('[aria-label="删除"]').disabled)throw Error(name+' 不能删除旧数据')
+  if(row.scrollWidth>row.clientWidth+1)throw Error(name+' 窄屏布局溢出')
+ }
+ if(record('每日问候').querySelector('input[type=checkbox]').checked!==true||record('已停用旧任务').querySelector('input[type=checkbox]').checked!==false)throw Error('启用状态展示不对')
+ const receipt=record('每日问候').querySelector('details.workflow-receipt')
+ if(!receipt||receipt.open)throw Error('运行详情应默认折叠')
+ receipt.querySelector('summary').click()
+ await until(()=>receipt.open&&receipt.innerText.includes('自然地问候近况'),'展开回执看不到旧指令')
+ receipt.querySelector('summary').click()
+ // Scope filter isolates assistants and shows owner in single-assistant scope.
  await click(()=>q('#to-b'),'无法切换筛选')
- if(!q('.workflow-editor input[placeholder="留空自动命名"]'))throw Error('更换筛选丢失草稿')
- await select('运行助手','乙')
- await select('触发方式','固定间隔')
- await select('间隔单位','天')
- await select('步骤 1 类型','执行提示词')
- fill(q('.workflow-step textarea'),'生成日程摘要')
- await click(()=>q('button[aria-label="写入小组件"]'),'没有小组件目标')
- if(text('[role=option]','甲微件'))throw Error('暴露另一助手小组件')
- await click(()=>text('[role=option]','乙微件'),'没有乙微件')
- await click(()=>text('.workflow-add-step','添加步骤'),'无法添加第二行动')
- await select('步骤 2 类型','固定消息')
- fill(q('.workflow-step:nth-of-type(2) textarea')||[...document.querySelectorAll('.workflow-step textarea')][1],'这是固定通知')
- await click(()=>q('[aria-label="上移步骤 2"]'),'没有重新排序')
- await click(()=>text('.workflow-editor-actions button','保存并试运行一次'),'找不到保存')
- const record=await until(()=>q('.workflow-record'),'保存后没有列表记录')
- let saved=readWorkflows()[0]
- if(!q('[role=status]')?.textContent.includes('已保存，试运行失败')||record.scrollWidth>record.clientWidth+1||record.querySelector('.workflow-owner')?.textContent!=='乙'||saved.assistantId!=='b'||!saved.enabled||!saved.name.includes('每 2 天')||saved.trigger.unit!=='days'||saved.steps.map(row=>row.type).join('/')!=='fixed/prompt'||saved.steps[1].widgetId!=='wb')throw Error('保存结果、隔离或窄屏布局错误')
- await click(()=>q('.workflow-record input[type=checkbox]'),'找不到启停')
- await until(()=>!readWorkflows()[0]?.enabled,'关闭未保存')
- await click(()=>q('.workflow-record input[type=checkbox]'),'找不到启用')
- await click(()=>q('.workflow-record-actions button[aria-label="立即运行"]:not(:disabled)'),'无法执行已经启用的工作流')
- await until(()=>q('.workflow-state b')?.textContent==='成功','缺少最近运行结果')
- if(runs.join('/')!=='fixed/prompt')throw Error('执行顺序错误')
- await click(()=>q('.workflow-record-actions button[aria-label="删除"]'),'没有删除操作')
+ await until(()=>record('每两天摘要')&&!record('每日问候'),'按助手筛选没有隔离旧工作流')
+ if(record('每两天摘要').querySelector('.workflow-owner')?.textContent!=='乙')throw Error('单助手范围没有显示归属')
+ await click(()=>q('#to-all'),'无法切回全部')
+ await until(()=>record('每日问候')&&record('每两天摘要'),'切回全部没有恢复列表')
+ // One-click migration: daily->routine, interval->checkpoint, manual/disabled skipped, data kept.
+ await click(()=>text('button','一键转自定闹钟'),'缺少一键转自定闹钟')
+ await until(()=>q('[role=status]')?.textContent.includes('已转 2 个为自定闹钟'),'迁移结果没有汇报')
+ const raw=JSON.parse(localStorage.getItem(WORKFLOW_STORAGE_KEY))
+ const byId=id=>raw.find(r=>r.id===id)
+ if(byId('daily-a').enabled||byId('interval-b').enabled||!byId('daily-a').migratedAt||byId('daily-a').migratedTo!=='autonomy-alarm')throw Error('迁移后旧工作流未停用打标记')
+ if(!byId('manual-a').enabled||byId('off-b').enabled)throw Error('手动/已停用工作流被误迁移')
+ if(raw.length!==4)throw Error('迁移删除了旧数据')
+ const routine=readLife('a').routines.find(r=>r.sourceWorkflowId==='daily-a')
+ if(!routine||routine.time!==dailyTime||routine.name!=='每日问候'||!routine.instruction.includes('自然地问候'))throw Error('每日工作流没有转成每日自定闹钟')
+ const checkpoint=readLife('b').checkpoint
+ if(!checkpoint||checkpoint.wakeAt<=Date.now()||!checkpoint.goal.includes('生成日程摘要')||!checkpoint.reason.includes('每两天摘要'))throw Error('间隔工作流没有转成自定闹钟检查点')
+ await until(()=>record('每日问候')&&!record('每日问候').querySelector('input[type=checkbox]').checked,'迁移后列表没有刷新为停用')
+ // Second migration is a no-op for convertible rows (manual remains, no duplicate routine).
+ await click(()=>text('button','一键转自定闹钟'),'迁移后按钮不见了（手动仍启用）')
+ await until(()=>q('[role=status]')?.textContent.includes('没有可转的启用中工作流'),'重复迁移没有如实汇报')
+ if(readLife('a').routines.filter(r=>r.sourceWorkflowId==='daily-a').length!==1)throw Error('重复迁移建了重复闹钟')
+ // Delete still works through the shared confirm dialog.
+ await click(()=>record('已停用旧任务').querySelector('[aria-label="删除"]'),'没有删除操作')
  await click(()=>q('.ui-dialog-ok'),'没有共享确认框')
- await until(()=>!q('.workflow-record')&&!readWorkflows().length,'确认后没有删除')
+ await until(()=>!record('已停用旧任务')&&readWorkflows().length===3,'确认后没有删除')
  q('#result').textContent='PASS'
+ root2.unmount()
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
-finally{root.unmount()}
 </script></body></html>

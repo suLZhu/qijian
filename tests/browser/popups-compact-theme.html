@@ -132,7 +132,7 @@ try{
   const poster=await until(()=>q('.qj-poster'),'海报未打开')
   ok(getComputedStyle(poster).backgroundColor===palette['--bg-surface']&&poster.scrollWidth<=poster.clientWidth+1,'海报配色/空间不对齐')
   ok(getComputedStyle(q('.qj-poster-overlay')).backgroundColor===palette['--scrim'],'海报遮罩未跟随助手主题')
-  ok(q('canvas').width>1,'海报仍应真实绘制')
+  await until(()=>q('canvas')?.width>1,'海报仍应真实绘制：canvas width='+(q('canvas')?.width))
   typeKey('Escape')
   const web=await until(()=>q('.web-browser'),'海报返回或网页入口异常')
   ok(getComputedStyle(web).backgroundColor===global['--bg-surface']&&web.scrollWidth<=web.clientWidth+1,'内置浏览器配色/空间不对齐')

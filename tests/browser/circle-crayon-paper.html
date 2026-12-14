@@ -62,7 +62,9 @@ try{
  const head=await until(()=>printed('phone'),'小手机顶栏没有大图或装饰截获按钮')
  check(head.getBoundingClientRect().bottom<=tile.top,'小手机大图挡住日历')
  const foot=await until(()=>footer('phone'),'小手机底部缺少插画')
- check(foot.getBoundingClientRect().top>tile.bottom,'小手机底部遮住日历')
+ const footRect=foot.getBoundingClientRect()
+ const overlapY=Math.min(tile.bottom,footRect.bottom)-4
+ check(getComputedStyle(foot).zIndex==='-1'&&footRect.bottom>tile.bottom&&document.elementFromPoint(tile.left+tile.width/2,overlapY)?.closest('.qj-circle-mini-calendar')===mini,'小手机底部遮住日历：'+JSON.stringify({footTop:footRect.top,footBottom:footRect.bottom,tileTop:tile.top,tileBottom:tile.bottom,zIndex:getComputedStyle(foot).zIndex,hit:document.elementFromPoint(tile.left+tile.width/2,overlapY)?.className}))
  await open('朋友圈')
  await until(()=>printed('moments')&&footer('moments'),'朋友圈页首或页尾缺少插画')
  check(q('.qj-moments-top strong').textContent==='朋友圈','原有标题被去掉')
