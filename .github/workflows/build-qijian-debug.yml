@@ -64,7 +64,12 @@ jobs:
           chmod +x android/gradlew
           cd android
           set -o pipefail
-          ./gradlew --no-daemon assembleDebug 2>&1 | tee /tmp/gradle.log || { tail -c 3500 /tmp/gradle.log | while IFS= read -r line; do echo "::error::$line"; done; exit 1; }
+          for attempt in 1 2 3; do
+            ./gradlew --no-daemon assembleDebug 2>&1 | tee /tmp/gradle.log && break
+            if [ "$attempt" = 3 ]; then tail -c 3500 /tmp/gradle.log | while IFS= read -r line; do echo "::error::$line"; done; exit 1; fi
+            echo "assemble attempt $attempt failed, retrying after backoff"
+            sleep $((attempt * 45))
+          done
       - name: Upload Qijian debug APK
         uses: actions/upload-artifact@v4
         with:
