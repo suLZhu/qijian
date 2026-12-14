@@ -25,3 +25,12 @@ test('不同用户消息的工具预算相互隔离', () => {
   assert.equal(first.tryStartTool(),false)
   assert.equal(second.tryStartTool(),true)
 })
+
+import { ownTimeRoundLimit } from '../src/toolExecutionBudget.mjs'
+test('own-time 定时任务至少 30 轮，用户设置更高跟随设置', () => {
+  assert.equal(ownTimeRoundLimit(5), 30)
+  assert.equal(ownTimeRoundLimit(10), 30)
+  assert.equal(ownTimeRoundLimit(30), 30)
+  assert.equal(ownTimeRoundLimit(undefined), 30)
+  assert.equal(createToolExecutionBudget({roundLimit:30}).roundLimit, 30)
+})

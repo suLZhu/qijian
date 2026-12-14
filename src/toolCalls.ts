@@ -32,6 +32,7 @@ export type ToolCallRecord = {
   errorMessage?: string
   errorCode?: string
   startedAt: string
+  round?: number
   finishedAt?: string
   durationMs?: number
 }
@@ -174,6 +175,7 @@ export type ToolCallStartInput = {
   serverName?: string
   arguments: unknown
   eventId?: string
+  round?: number
 }
 
 // 在真实调用点同步登记一次工具调用（status: running）。返回本地 key，
@@ -198,6 +200,7 @@ export function reportToolCallStart(input: ToolCallStartInput): string {
     status: 'running',
     arguments: input.arguments,
     resultSummary: null,
+    round: input.round,
     startedAt: now,
   }
   records.set(key, record)

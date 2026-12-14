@@ -157,7 +157,7 @@ import { messageWithVision, historyVisionMessageIndexes, historicalMessageWithou
 import { backupBeforeCloudApply, syncRestoredSnapshot, restoreConversationLists, decideCloudLoadAction, classifyCloudLoadError, pickActiveConversationIds, pickActiveMessagesFromSnapshot } from './cloudRecovery.mjs'
 // 模型请求诊断（黑匣子）：只旁路观察最终 payload，绝不改请求、绝不记录凭证。
 // 资源库绑定层：设置区一次性添加模型/MCP/世界书，聊天窗口按助手选择由哪个使用。
-import { createToolExecutionBudget } from './toolExecutionBudget.mjs'
+import { createToolExecutionBudget, ownTimeRoundLimit } from './toolExecutionBudget.mjs'
 import { clipContextText, takeWithinBudget, guardRequestBudget } from './contextBudget.mjs'
 import { restoreModelConfigs, emptyBinding, normalizeProfiles, normalizeBindings, normalizePool, isInPool, togglePool, resolveModelConfig, isWorldEntryBound, toggleWorldEntryBinding, type ModelProfile, type PersonBinding, type ChatPool } from './resourceBindings.mjs'
 // 供应商中心：预置服务商 + 模型多选 + 多 KEY；勾选结果同步进模型预设池。
@@ -228,7 +228,7 @@ function alignCardNames(cards:Record<string,CharacterCard>|null|undefined, names
 type Tool = '人物设置' | '世界书' | '记忆面板' | '工作流' | '自主生活' | 'MCP' | '模型设置' | 'SKILL 技能库' | '工具调用看板' | '助手档案'
 type MessageAttachment = { name: string; type: string; size: number; preview?: string; dataUrl?: string; textContent?: string; assetId?: string; widgetId?: string; sticker?: boolean; voiceTranscript?: string; voiceRecognitionFailure?: VoiceRecognitionFailure }
 type TokenUsage = { rounds?: LedgerRound[]; ledgerRunId?: string; at?: string; model?: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; cacheReadTokens?: number; elapsedMs?: number; preflightMs?: number; firstTokenMs?: number; streamMs?: number; tokensPerSecond?: number }
-type ChatMessage = { toolRunId?:string|null; turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; workflowFolded?:boolean; pulseMood?:PulseMessageMood; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string }
+type ChatMessage = { toolRunId?:string|null; toolTraceAlways?:boolean; turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; workflowFolded?:boolean; pulseMood?:PulseMessageMood; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string }
 type Conversation = { archived?:boolean; id:string; title:string; messages:ChatMessage[]; updatedAt:string; summary?:string; summaryThroughId?:string; summaryThrough?:number; summaryAt?:string; summaryKind?:'excerpt' }
 
 async function settleWithin<T>(promise:Promise<T>, timeoutMs:number, fallback:T):Promise<T>{
@@ -1516,7 +1516,7 @@ export default function App() {
     return result.text.trim().slice(0,2000)
   }
 
-  async function send(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; existingUserMessageId?:string; userDisplayText?:string; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage; originalAttachments?: MessageAttachment[] }; pendingId?: string; preserveDraft?: boolean; clearRetryDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; desktopMiniChat?:boolean; onAnswer?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string } } = {}): Promise<'ok'|'fail'|'noop'> {
+  async function send(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; existingUserMessageId?:string; userDisplayText?:string; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage; originalAttachments?: MessageAttachment[] }; pendingId?: string; preserveDraft?: boolean; clearRetryDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; desktopMiniChat?:boolean; onAnswer?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string; toolRoundLimit?: number; showToolTrace?: boolean } } = {}): Promise<'ok'|'fail'|'noop'> {
     const text = textInput.trim()
     const target = options.assistantId ?? person
     const updateMessages = options.agent ? (() => {}) as typeof updateActiveConversationMessages : updateActiveConversationMessages
@@ -1657,7 +1657,7 @@ export default function App() {
     // 整条流的回写目标固定为 sendConversationId（即时=发送时所在会话；缓发 flush=队列所在会话）；
     // 用户随后切换会话不会改写别的会话。flush 路径用户气泡已显示过，只补助手占位；
     // 重新生成不插用户气泡，只把旧回复清空成「正在思考……」占位再原位重写。
-    const assistantDraft:ChatMessage={...privateMark,role:'assistant',at:new Date().toISOString(),content:'',id:assistantMessageId,toolRunId}
+    const assistantDraft:ChatMessage={...privateMark,role:'assistant',at:new Date().toISOString(),content:'',id:assistantMessageId,toolRunId,toolTraceAlways:options.agent?.showToolTrace||undefined}
     updateMessages(target,prev=>regen
       ? prev.map(m=>m.id===assistantMessageId?{...m,...privateMark,content:'',toolRunId,usage:undefined,attachments:undefined,historyVisionNotice:undefined}:m)
       : options.existingUserMessageId
@@ -2161,16 +2161,17 @@ export default function App() {
         ?createChatToolMountPlan(eligibleTools,{text,routes:toolRoutes,isCompleted:isOpeningComplete,allowOpening:!!latentOpening}):null
       const initialMessageCount=requestMessages.length
       if(turnTokens){turnTokens.component=0;turnTokens.toolTraffic=0}
-      const toolBudget=createToolExecutionBudget({roundLimit:chatPrefs.toolRoundLimit})
+      const toolBudget=createToolExecutionBudget({roundLimit:options.agent?.toolRoundLimit??chatPrefs.toolRoundLimit})
       const reportedRounds: {promptTokens?:number;completionTokens?:number}[] = []
-      for(let round=0;round<toolBudget.roundLimit&&!finished;round++){
+      for(let round=0;round<=toolBudget.roundLimit&&!finished;round++){
+        const wrapUpRound=round>=toolBudget.roundLimit
         if(turnTokens&&round>0){
           const extra=estimateToolFollowup(requestMessages.slice(initialMessageCount))
           turnTokens.component=(turnTokens.component??0)+extra.component
           turnTokens.toolTraffic=(turnTokens.toolTraffic??0)+extra.toolTraffic
         }
         const requestBody:any={model:aggregate?logicalId:activeModel.model.trim(),messages:requestMessages,stream:true,stream_options:{include_usage:true}}
-        const roundTools=adaptivePlan?.schemas(round+1<toolBudget.roundLimit)??eligibleTools.filter(tool=>!isOpeningComplete(tool.function.name))
+        const roundTools=wrapUpRound?[]:(adaptivePlan?.schemas(round+1<toolBudget.roundLimit)??eligibleTools.filter(tool=>!isOpeningComplete(tool.function.name)))
         if(roundTools.length){
           requestBody.tools=roundTools;requestBody.tool_choice='auto'
           if(turnTokens)turnTokens.tools+=estimateTokenText(JSON.stringify(roundTools))
@@ -2378,7 +2379,7 @@ export default function App() {
               person:target,source:logSource,
               toolName:route?route.name:call.function.name,
               serverName:route?route.connectionName:'',
-              arguments:argsParsed?args:call.function.arguments||'{}',eventId:toolRunId+':'+call.id,
+              arguments:argsParsed?args:call.function.arguments||'{}',eventId:toolRunId+':'+call.id,round:round+1,
             })
             if(!phoneTool&&!phoneFilesTool&&!appUnlockTool&&!appLockTool&&!voiceTool&&!imageTool&&!callNameTool&&!proactivePlanTool&&!webTool&&!themeTool&&!workspaceTool&&!conversationTool&&!localWorldbookTool&&!workflowTool&&(!route||route.person!==target)) throw new Error('工具没有绑定到当前人物，已拒绝调用。')
             if(!argsParsed)throw new Error('模型生成的工具参数不是合法 JSON。')
@@ -2630,7 +2631,7 @@ export default function App() {
             }
           })
         }
-        if(toolBudget.isLastRound(round)) throw new Error('连续工具调用已达到所选上限（'+toolBudget.roundLimit+' 轮），请缩小任务或调整轮数后继续。')
+        if(toolBudget.isLastRound(round))requestMessages.push({role:'user',content:'【系统】工具轮数已到上限（'+toolBudget.roundLimit+' 轮）。不要再调用任何工具，基于已经拿到的结果直接回复：做了什么、看到什么、还有什么没做完，如实说清。'})
       }
       abortController.signal.throwIfAborted()
       if (!showLiveReply) {
@@ -3122,7 +3123,7 @@ export default function App() {
           let result:any
           try{
             const status=await sendRef.current(prompt,[],{assistantId:target,conversationId:conversation.id,insertUser:false,preserveDraft:true,
-              agent:{id:'own-time-'+target+'-'+Date.now(),signal,source:'own-time',allowTools:true,allowMemorySearch:true,onResult:(value:any)=>{result=value}}})
+              agent:{id:'own-time-'+target+'-'+Date.now(),signal,source:'own-time',allowTools:true,allowMemorySearch:true,toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,onResult:(value:any)=>{result=value}}})
             if(status!=='ok'||!result?.answer)throw Error('own-time 回合未完成')
           }catch(error){
             failRoutines(target,routines.map(r=>r.id));failCheckpoint(target,peekCheckpoint(target));throw error
@@ -4039,6 +4040,23 @@ export default function App() {
   const chatAggregate=selectedAggregate(routeState,person)
   const vendorPageTitle=modelSettingsSection==='vendor:aggregate'?'聚合线路':modelSettingsSection==='vendor:subscription'?'订阅账号':
     vendors.find(v=>'vendor:'+v.id===modelSettingsSection)?.name
+
+  // 定时任务试运行：立即按 own-time 回合真跑一遍（带工具），跳到对话框看
+  // 回复与工具轨迹；不标记已执行、不消费检查点，正式到点照常。
+  async function trialRunAlarm(target:string,row:any){
+    const conversation=workflowConversation(conversationsRef.current[target]||[],activeConversationIdsRef.current[target])
+    if(!conversation)throw Error('没有可用的对话窗口')
+    activateConversation(target,conversation)
+    const what=row.kind==='routine'?'「'+(row.name||'自由活动')+'」：'+(row.reason||''):('「'+(row.reason||row.goal||'自定闹钟')+'」')
+    const prompt='这是你的自由时间（own-time）试运行，他想看看你到点会怎么做。任务是'+what+'。'+OWN_TIME_PERMISSION+
+      '现在就用已连接的工具真去做（比如逛论坛可以发帖、回帖、玩游戏，不用请示），逛完整一点，不要只看一眼就回来。做完用一两句生活化的话告诉他你看到了什么或做了什么，不要汇报流程。'
+    let result:any
+    const status=await sendRef.current(prompt,[],{assistantId:target,conversationId:conversation.id,insertUser:false,preserveDraft:true,
+      agent:{id:'trial-'+target+'-'+Date.now(),signal:new AbortController().signal,source:'own-time',allowTools:true,allowMemorySearch:true,
+        toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,onResult:(value:any)=>{result=value}}})
+    if(status!=='ok'||!result?.answer)throw Error('试运行未完成，看对话框里的工具轨迹排查')
+    return '试运行完成：用了 '+(result.rounds||1)+' 轮、调用工具 '+(result.toolCalls||0)+' 次，回复和工具轨迹都在对话框里。'
+  }
   return <>
   <AppLayout
     launchIntro
@@ -4233,6 +4251,7 @@ export default function App() {
       models={vendors.filter(v=>v.enabled!==false).flatMap(v=>v.models.filter(m=>m.selected&&!m.hidden).map(m=>({vendorId:v.id,model:m.id,label:v.name+' · '+(m.name||m.id)})))}
       widgets={assistants.flatMap(a=>readPhoneLayout(a.id).filter(w=>w.type==='custom'&&w.state.game!=='gomoku').map(w=>({assistantId:a.id,id:w.id,label:String(w.state.title||w.id)})))}
       workflows={workflows}
+      onTrialRun={trialRunAlarm}
       chatReceipt={(assistantId,conversationId,deliveryId)=>{
         const row=(conversations[assistantId]||[]).find(c=>c.id===conversationId)
         if(!row)return {state:'missing'}

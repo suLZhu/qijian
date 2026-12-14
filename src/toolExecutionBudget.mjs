@@ -6,7 +6,7 @@
 export function createToolExecutionBudget({ roundLimit = 10, maxCalls = 64 } = {}) {
   const rounds = Number(roundLimit)
   const calls = Number(maxCalls)
-  if (!Number.isInteger(rounds) || rounds < 1 || rounds > 20) throw new RangeError('工具轮数必须为 1～20')
+  if (!Number.isInteger(rounds) || rounds < 1 || rounds > 40) throw new RangeError('工具轮数必须为 1～40')
   if (!Number.isInteger(calls) || calls < 1 || calls > 64) throw new RangeError('工具调用次数必须为 1～64')
   let executedCalls = 0
   return {
@@ -20,4 +20,11 @@ export function createToolExecutionBudget({ roundLimit = 10, maxCalls = 64 } = {
     },
     isLastRound(roundIndex) { return roundIndex + 1 >= rounds },
   }
+}
+
+// own-time 探索（逛论坛发帖回帖）一轮要读帖、判断、再操作，普通聊天的
+// 轮数不够逛完；定时任务回合至少 30 轮，用户设置更高则跟随设置。
+export function ownTimeRoundLimit(pref) {
+  const n = Number(pref)
+  return Math.min(40, Math.max(30, Number.isInteger(n) ? n : 0))
 }

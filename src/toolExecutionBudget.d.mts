@@ -6,3 +6,4 @@ export interface ToolExecutionBudget {
   isLastRound(roundIndex: number): boolean
 }
 export function createToolExecutionBudget(options?: { roundLimit?: number; maxCalls?: number }): ToolExecutionBudget
+export function ownTimeRoundLimit(pref?: number): number

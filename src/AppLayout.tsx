@@ -86,7 +86,7 @@ const READ_LETTERS_KEY='ai-home.home.readLetters.v1'
 type View = 'circle-chat' | 'home' | 'chat' | 'phone' | 'phone-call' | 'phone-mood' | 'memory-space' | 'album' | 'settings' | 'theme' | 'profile'
 type Person = string
 type AssistantView = { id: string; name: string; avatar?:string }
-type MessageView = TokenMessage&{ content:string; toolRunId?:string|null; reasoning?:string; contextNote?:string; taskDetails?:string; workflowFolded?:boolean; pulseMood?:PulseMessageMood; historyVisionNotice?:string; attachments?:Attachment[] }
+type MessageView = TokenMessage&{ content:string; toolRunId?:string|null; toolTraceAlways?:boolean; reasoning?:string; contextNote?:string; taskDetails?:string; workflowFolded?:boolean; pulseMood?:PulseMessageMood; historyVisionNotice?:string; attachments?:Attachment[] }
 type ConversationView = { archived?: boolean; id: string; title: string; messages: MessageView[]; updatedAt?:string }
 type Attachment = { name:string; type:string; size:number; preview?:string; dataUrl?:string; textContent?:string; assetId?:string; widgetId?:string; sticker?:boolean; voiceTranscript?:string; voiceRecognitionFailure?:VoiceRecognitionFailure }
 type AppLayoutProps = {
@@ -907,7 +907,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             :echo?.instruction?<ChatTaskLine label="工作流指令"><small>运行指令</small><p>{instruction}</p></ChatTaskLine>
             :m.taskRunId&&!autonomousNote&&!m.id?.startsWith('workflow-output:')?<ChatTaskLine label="任务详情"><p>{instruction||m.contextNote||'定时任务'}</p></ChatTaskLine>:null
           const showReasoning=Boolean(display.showReasoning&&m.reasoning)
-          const calls=display.showToolCalls&&m.role==='assistant'&&m.id
+          const calls=(display.showToolCalls||m.toolTraceAlways)&&m.role==='assistant'&&m.id
             ?callsForReply(toolCalls,activeConversation?.id||'',person,m.id,m.toolRunId):[]
           // This belongs to the exact reply in this conversation, never an older or off-screen request.
           const waiting=Boolean(props.sending&&m.id&&m.id===props.generatingMessageId&&

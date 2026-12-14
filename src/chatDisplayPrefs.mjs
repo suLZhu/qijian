@@ -38,7 +38,7 @@ export function normalizeChatDisplay(raw) {
   }
   if (raw.toolMountMode === 'full') d.toolMountMode = 'full'
   if (raw.historyMode === 'standard') d.historyMode = 'standard'
-  if ([5,10,15,20].includes(Number(raw.toolRoundLimit))) d.toolRoundLimit = Number(raw.toolRoundLimit)
+  if ([5,10,15,20,30].includes(Number(raw.toolRoundLimit))) d.toolRoundLimit = Number(raw.toolRoundLimit)
   if ([12, 13, 14, 15, 16].includes(Number(raw.fontSize))) d.fontSize = Number(raw.fontSize)
   if ([24, 26, 28, 30, 32, 34, 36, 38].includes(Number(raw.avatarSize))) d.avatarSize = Number(raw.avatarSize)
   if (raw.avatarShape === 'square') d.avatarShape = 'square'

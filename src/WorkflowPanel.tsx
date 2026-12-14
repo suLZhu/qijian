@@ -25,6 +25,7 @@ export type WorkflowPanelProps={
   onRun:(id:string)=>Promise<void>
   onDelete:(id:string)=>Promise<void>
   onMigrate?:()=>Promise<string>
+  onTrialRun?:(assistantId:string,row:any)=>Promise<string>
   chatReceipt?:(assistantId:string,conversationId:string,deliveryId:string)=>{state:'written'|'pending'|'unknown'|'missing';title?:string;archived?:boolean}
   onOpenReceiptChat?:(assistantId:string,conversationId:string)=>void
 }
@@ -187,18 +188,19 @@ export function WorkflowPanel(props:WorkflowPanelProps){
   </section>
 
   return <section className="workflow-panel" aria-label="自主生活">
-    <AlarmList people={people} scope={scope} defaultAssistant={target}/>
+    <AlarmList people={people} scope={scope} defaultAssistant={target} onTrialRun={props.onTrialRun}/>
     {!!workflows.some(w=>w.enabled)&&onMigrate&&<section className="workflow-block"><p className="workflow-note">还有旧定时没转过来。</p><button type="button" onClick={()=>void perform('migrate',async()=>{setNotice(await onMigrate())},'')}>转成定时任务</button></section>}
     {message}
   </section>
 }
 
 const alarmKind={checkpoint:'自定闹钟',routine:'每日定时',sentinel:'哨兵查岗'} as const
-function AlarmList({people,scope,defaultAssistant}:{people:{id:string;name:string}[];scope:string;defaultAssistant:string}){
+function AlarmList({people,scope,defaultAssistant,onTrialRun}:{people:{id:string;name:string}[];scope:string;defaultAssistant:string;onTrialRun?:WorkflowPanelProps['onTrialRun']}){
   const [,setTick]=useState(0)
   const [wake,setWake]=useState<any>(null)
   useEffect(()=>{void autonomyWakeStatus().then(setWake)},[])
   const [form,setForm]=useState<any>(null)
+  const [trial,setTrial]=useState<Record<string,string>>({})
   useEffect(()=>{
     const refresh=()=>setTick(t=>t+1)
     window.addEventListener(LIFE_EVENT,refresh)
@@ -247,11 +249,12 @@ function AlarmList({people,scope,defaultAssistant}:{people:{id:string;name:strin
     {!rows.length&&!form&&<p className="workflow-note workflow-empty">现在没有任何定时任务、闹钟或哨兵。</p>}
     {rows.map((row:any)=><article className="workflow-alarm" key={row.assistantId+row.kind+row.id}>
       <header><b>{row.assistantName} · {alarmKind[row.kind as keyof typeof alarmKind]}{row.name?' · '+row.name:''}</b>
-        <span><button type="button" onClick={()=>openEdit(row)}>编辑</button> <button type="button" onClick={()=>void cancel(row)}>取消</button></span></header>
+        <span>{row.kind!=='sentinel'&&onTrialRun&&<button type="button" disabled={trial[row.assistantId+row.kind+row.id]==='running'} onClick={()=>{const key=row.assistantId+row.kind+row.id;setTrial(t=>({...t,[key]:'running'}));void onTrialRun(row.assistantId,row).then(msg=>setTrial(t=>({...t,[key]:msg}))).catch((e:any)=>setTrial(t=>({...t,[key]:'试运行失败：'+(e instanceof Error?e.message:'请重试')})))}}>{trial[row.assistantId+row.kind+row.id]==='running'?'试运行中…':'试运行'}</button>} <button type="button" onClick={()=>openEdit(row)}>编辑</button> <button type="button" onClick={()=>void cancel(row)}>取消</button></span></header>
       <p>下次唤醒：{row.wakeAt?<time dateTime={new Date(row.wakeAt).toISOString()}>{new Date(row.wakeAt).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',weekday:'short'})}</time>:'—'}
         {row.kind==='routine'&&<> · 每天 {row.time}{row.days?.length?' · 周'+row.days.map((d:number)=>'日一二三四五六'[d]).join('、'):''}</>} · {row.status}</p>
       {row.reason&&<p className="workflow-note">{row.kind==='routine'?'做什么':'理由'}：{row.reason}</p>}
       {row.lastFiredDay&&<p className="workflow-note">上次执行：{row.lastFiredDay}</p>}
+      {trial[row.assistantId+row.kind+row.id]&&trial[row.assistantId+row.kind+row.id]!=='running'&&<p className="workflow-note" role="status">{trial[row.assistantId+row.kind+row.id]}</p>}
     </article>)}
   </section>
 }

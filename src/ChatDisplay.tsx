@@ -104,7 +104,7 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
       <Option checked={prefs.showReasoningDuration} label="显示思考耗时" onChange={v=>patch('showReasoningDuration',v)}/>
       </>}
       {!compact&&<><div className="chat-tool-limit"><span>连续工具调用最大轮数</span>
-        <SoftSelect ariaLabel="连续工具调用最大轮数" value={String(prefs.toolRoundLimit)} options={[5, 10, 15, 20].map(n => ({ value: String(n), label: `${n} 轮` }))} onChange={value => patch('toolRoundLimit', Number(value))}/>
+        <SoftSelect ariaLabel="连续工具调用最大轮数" value={String(prefs.toolRoundLimit)} options={[5, 10, 15, 20, 30].map(n => ({ value: String(n), label: `${n} 轮` }))} onChange={value => patch('toolRoundLimit', Number(value))}/>
       </div>
       <p className="muted">轮数是连续请求上限；单轮可能调用多个工具。提高上限可能增加用量。</p></>}
     </section>

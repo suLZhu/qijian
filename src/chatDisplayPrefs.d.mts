@@ -22,7 +22,7 @@ export type ChatDisplayPrefs = {
   autoTranslateReasoning: boolean
   showReasoningDuration: boolean
   showToolCalls: boolean
-  toolRoundLimit: 5 | 10 | 15 | 20
+  toolRoundLimit: 5 | 10 | 15 | 20 | 30
 }
 
 export const CHAT_DISPLAY_KEY: string
