@@ -1,0 +1,44 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>记忆回廊 · 摘要小笺</title>
+<body style="background:#eef5f4;margin:12px"><div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {MemoryCorridor} from '/src/MemoryCorridor.tsx'
+const q=s=>document.querySelector(s)
+const until=async(fn)=>{for(let i=0;i<110;i++){if(fn())return;await new Promise(r=>setTimeout(r,24))}throw Error('状态未更新')}
+const assert=(ok,why)=>{if(!ok)throw Error(why)}
+const december=Array.from({length:16},(_,i)=>({
+ id:'dec-'+i,title:i===0?'落雪之前的那盏灯':'在回廊停了一会儿',
+ summary:i===0?'2026-12-01 17:30-17:35，临走前留了一盏灯，说等下雪了再一起过桥。':'今天路过石阶，听见檐上剩下几滴雨。',
+ occurredAt:'2026-12-'+String(i+1).padStart(2,'0'),
+}))
+const picked=[]
+createRoot(q('#app')).render(React.createElement(MemoryCorridor,{records:[...december,
+ {id:'nov',title:'十一月的芦苇',summary:'风吹过河岸，芦苇低了一下头。',occurredAt:'2026-11-25'}],onOpen:id=>picked.push(id)}))
+try{
+ await until(()=>q('.memory-scroll-excerpt'))
+ assert(q('.memory-scroll-excerpt').textContent.startsWith('临走前')&&!q('.memory-scroll-excerpt').textContent.includes('17:30'),'预览没有清理开头的重复时间')
+ assert(getComputedStyle(q('.memory-scroll-excerpt')).writingMode==='horizontal-tb','正文仍竖排')
+ assert(q('.memory-scroll-date').textContent.includes('十二月一日'),'日期没有单独显示')
+ const dots=[...document.querySelectorAll('.memory-stair-target')]
+ assert(dots.length===16,'台阶不再一条记忆一个')
+ assert(getComputedStyle(dots[1],'::after').height==='2px'&&dots[1].getBoundingClientRect().width>=44,'没有淡短刻痕或触区变小')
+ assert(getComputedStyle(dots[0],'::after').width==='8px','当前台阶没有小印')
+ dots[1].click()
+ await until(()=>dots[1].getAttribute('aria-current')==='step')
+ q('.memory-scroll-text').click();assert(picked.at(-1)==='dec-1','点击小笺未打开所选记忆')
+ q('.memory-corridor-stage').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))
+ await until(()=>dots[2].getAttribute('aria-current')==='step')
+ q('.memory-scroll-month button').click()
+ await until(()=>[...document.querySelectorAll('[role="option"]')].some(e=>e.textContent==='2026年11月'))
+ ;[...document.querySelectorAll('[role="option"]')].find(e=>e.textContent==='2026年11月').click()
+ await until(()=>q('.memory-scroll-title strong').textContent==='十一月纪事')
+ const gate=q('.memory-pavilion-gate');assert(gate&&!gate.disabled,'顶楼通往下一月的门失效')
+ gate.click()
+ await until(()=>q('.memory-scroll-title strong').textContent==='十二月纪事')
+ const bounds=q('.memory-scroll').getBoundingClientRect()
+ assert(bounds.right<=innerWidth&&bounds.left>=0,'记忆笺溢出窄屏')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL: '+e.message;throw e}
+</script>

@@ -10,7 +10,12 @@ const CN=['','一','二','三','四','五','六','七','八','九','十','十一
 const cnDay=(d:number)=>d<=10?CN[d]:d<20?'十'+CN[d-10]:d===20?'二十':d<30?'二十'+CN[d-20]:d===30?'三十':'三十一'
 const shortDate=new Intl.DateTimeFormat('zh-CN',{month:'numeric',day:'numeric'})
 const titleOf=(record:MemoryRecord)=>record.title||'未命名记忆'
-const textOf=(record:MemoryRecord)=>(record.summary||record.content||record.title||'').replace(/^\s*\d{4}年\d{1,2}月\d{1,2}日[，,、：:]?\s*/u,'').replace(/\s+/gu,'').slice(0,44)
+function captionOf(value:string){
+  // Imported notes often begin with a timestamp already shown on the card.
+  // Strip it in the preview only; the source and full record stay intact.
+  return value.trim().replace(/^\s*[【\[]?\d{4}(?:年\d{1,2}月\d{1,2}日|[-/.]\d{1,2}[-/.]\d{1,2})(?:[T\s]+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[-–—至]\s*\d{1,2}:\d{2}(?::\d{2})?)?(?:Z|[+-]\d{2}:?\d{2})?)?[】\]]?[\s，,、：:｜|，;；]*/u,'')
+    .replace(/\s+/gu,' ').trim()
+}
 // Stair path over the scene art, bottom step to the pavilion door (percent).
 const PATH=[[44,86],[52,78],[60,69],[66,60],[61,51],[55,43],[51,36],[57,29],[64,24],[70,19]] as const
 function pointAt(t:number){
@@ -32,6 +37,8 @@ export function MemoryCorridor({records,onOpen}:{records:MemoryRecord[];onOpen:(
   const active=groups[groupIndex]
   const index=active?.key===position.month?Math.min(position.index,active.records.length-1):0
   const current=active?.records[index],date=current?corridorRecordDate(current):null
+  const caption=current?captionOf(current.summary||current.content||''):''
+  const captionTitle=current?captionOf(titleOf(current)):''
   const atRoof=Boolean(active&&index===active.records.length-1)
   const nextMonth=active?.key!=='undated'&&groupIndex>0?groups[groupIndex-1]:undefined
   const searched=search.trim().length>0
@@ -85,24 +92,27 @@ export function MemoryCorridor({records,onOpen}:{records:MemoryRecord[];onOpen:(
         aria-label={atRoof?'进入'+nextMonth.label:'走到亭子进入'+nextMonth.label}
         onClick={()=>setPosition({month:nextMonth.key,index:0})}/>}
     </div>
-    <div className="memory-scroll" aria-live="polite">
-      <div className="memory-scroll-paper">
-        <div className="memory-scroll-title">
-          <strong>{monthTitle}</strong>
-          <span className="memory-scroll-month" data-soft-select-anchor>
-            <SoftSelect ariaLabel="选择月份与日期" placeholder="选择月份与日期" value={active.key}
-              options={groups.map(group=>({value:group.key,label:group.label}))}
-              onChange={month=>setPosition({month,index:0})}/>
-          </span>
-        </div>
-        <button type="button" className="memory-scroll-text" aria-label={'打开记忆：'+titleOf(current)}
-          onClick={()=>onOpen(current.id)}><span>{textOf(current)}</span></button>
-        <div className="memory-scroll-date" aria-hidden="true">
-          <span>{date?CN[date.getMonth()+1]+'月'+cnDay(date.getDate())+'日':'日期未知'}</span>
-          <i>栖</i>
-        </div>
+    <section className="memory-scroll" aria-label="当前记忆小笺">
+      <header className="memory-scroll-head">
+        <div className="memory-scroll-title"><i aria-hidden="true">栖</i><strong>{monthTitle}</strong></div>
+        <span className="memory-scroll-month" data-soft-select-anchor>
+          <SoftSelect ariaLabel="选择月份与日期" placeholder="切换月份" value={active.key}
+            options={groups.map(group=>({value:group.key,label:group.label.replace(/ /g,'')}))}
+            onChange={month=>setPosition({month,index:0})}/>
+        </span>
+      </header>
+      <button type="button" className="memory-scroll-text" aria-label={'打开记忆：'+titleOf(current)}
+        onClick={()=>onOpen(current.id)}>
+        <span className="memory-scroll-copy" aria-live="polite">
+          <strong>{captionTitle||'一段记忆'}</strong>
+          {caption&&caption!==captionTitle&&<span className="memory-scroll-excerpt">{caption}</span>}
+        </span>
+      </button>
+      <div className="memory-scroll-date">
+        {date?<time dateTime={date.toISOString()}>{CN[date.getMonth()+1]+'月'+cnDay(date.getDate())+'日'}</time>:<span>日期未知</span>}
+        <span>第 {index+1} / {active.records.length} 阶</span>
       </div>
-    </div>
+    </section>
     </>:<p className="memory-corridor-empty">{searched?'没有找到相符的记忆。':'还没有留下记忆。'}</p>}
   </div>
 }

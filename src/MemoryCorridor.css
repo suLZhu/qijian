@@ -20,35 +20,57 @@
 .memory-pavilion-gate{position:absolute;z-index:3;left:62%;top:6%;width:19%;height:17%;padding:0;margin:0;background:transparent;border:0;box-shadow:none}
 .memory-pavilion-gate:disabled{cursor:default}
 .memory-corridor .memory-stair-target{position:absolute;z-index:2;width:44px;height:44px;padding:0;margin:0;transform:translate(-50%,-50%);background:transparent;border:0;box-shadow:none;border-radius:50%}
-.memory-corridor .memory-stair-target::after{content:"";position:absolute;left:50%;top:50%;width:7px;height:7px;transform:translate(-50%,-50%);border-radius:50%;background:rgba(255,250,238,.85);box-shadow:0 0 0 1.5px rgba(122,106,84,.45)}
-.memory-corridor .memory-stair-target[data-active]::after{width:10px;height:10px;background:#f3d9a4;box-shadow:0 0 0 2px rgba(176,116,72,.65),0 0 14px 4px rgba(243,217,164,.75)}
+.memory-corridor .memory-stair-target::after{
+  content:"";position:absolute;left:50%;top:50%;width:9px;height:2px;border-radius:2px;
+  transform:translate(-50%,-50%) rotate(-17deg);background:#615b4cbd;box-shadow:0 .5px 1px #fbf3dfb3;opacity:.75;
+}
+.memory-corridor .memory-stair-target[data-active]::after{
+  width:8px;height:8px;border-radius:1px;transform:translate(-50%,-50%) rotate(45deg);
+  background:#ae7650;box-shadow:0 0 0 1px #f7e9cd;opacity:1;
+}
 .memory-corridor-traveler{position:absolute;z-index:2;width:13px;height:26px;transform:translate(-50%,-92%);pointer-events:none;transition:left .45s ease,top .45s ease;
   background:radial-gradient(circle at 50% 16%,#f6efe2 0 4px,transparent 5px),linear-gradient(to bottom,transparent 22%,rgba(250,246,238,.96) 30%,rgba(238,230,216,.92));
   clip-path:polygon(50% 0,78% 34%,96% 100%,4% 100%,22% 34%);filter:drop-shadow(0 2px 3px rgba(90,76,58,.35))}
 @media(prefers-reduced-motion:reduce){.memory-corridor-traveler{transition:none}}
 .memory-corridor-stage:focus-visible,.memory-corridor button:focus-visible{outline:2px solid var(--accent-color,#b07448);outline-offset:2px}
 
-/* Scroll type follows the app font-size setting (--font-scale; on Android
-   native textZoom scales px and --font-scale stays 1, so no double zoom).
-   No separate scroll font-size setting. Title sits one step larger.
-   Handscroll below the scene: generated silk-paper asset (woven grain,
-   faint landscape along the bottom, peach sprig, wooden roller ends),
-   replacing the old CSS-gradient paper. */
-.memory-scroll{margin:10px 2px 0;filter:drop-shadow(0 6px 14px rgba(120,96,64,.18))}
-.memory-scroll-paper{display:flex;flex-direction:row-reverse;justify-content:flex-start;gap:14px;
-  height:calc(198px * var(--font-scale,1));padding:14px 36px 12px;overflow:hidden;position:relative;color:#40382c;
-  background:#f6eeda url('./assets/memory-scroll-paper.webp') center/cover no-repeat;
-  font-family:"Qijian Scroll Kai","Kaiti SC",KaiTi,serif}
-.memory-scroll-title{flex:none;display:flex;flex-direction:column;align-items:center;gap:10px}
-.memory-scroll-title strong{writing-mode:vertical-rl;text-orientation:upright;font-size:calc(20px * var(--font-scale,1));font-weight:600;letter-spacing:.22em;color:#37423c;white-space:nowrap}
-.memory-scroll-month{border-top:1px solid #b7a37e;padding-top:4px;max-width:calc(88px * var(--font-scale,1))}
-.memory-scroll-month .soft-select-trigger{padding:2px 0;background:transparent;border:0;box-shadow:none;font-size:calc(10px * var(--font-scale,1));letter-spacing:.04em;color:#8a795c;text-align:center;line-height:1.5}
-.memory-scroll-text{flex:1 1 auto;min-width:0;align-self:stretch;display:flex;justify-content:flex-end;padding:2px 0;margin:0;background:transparent;border:0;box-shadow:none;color:#453c2f;overflow:hidden}
-.memory-scroll-text span{display:block;height:100%;writing-mode:vertical-rl;text-orientation:upright;
-  font-size:calc(13.5px * var(--font-scale,1));line-height:1.85;letter-spacing:.12em;text-align:start;overflow:hidden;white-space:normal;word-break:break-all}
-.memory-scroll-date{flex:none;margin-right:auto;display:flex;flex-direction:column;align-items:center;gap:10px;padding-top:18px}
-.memory-scroll-date span{writing-mode:vertical-rl;text-orientation:upright;font-size:calc(11px * var(--font-scale,1));letter-spacing:.28em;color:#5a5040;white-space:nowrap}
-.memory-scroll-date i{font-style:normal;font-size:calc(10px * var(--font-scale,1));line-height:1;color:#fdf6e8;background:#b44938;border-radius:3px;padding:4px 3px}
+/* A short horizontal note lets the illustrated staircase stay the focus. */
+.memory-scroll{
+  margin:10px 1px 0;padding:10px 14px 11px;border:1px solid #d6c6aa;border-radius:9px;
+  color:#3f443a;background:
+    linear-gradient(96deg,#f8f1e5 24%,#f8f1e5eb 76%,#f8f1e5c9),
+    #f8f1e5 url('./assets/memory-scroll-paper.webp') center 59%/cover no-repeat;
+  font-family:"Qijian Scroll Kai","Kaiti SC",KaiTi,serif;
+}
+.memory-scroll-head{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid #d5c5a7}
+.memory-scroll-title{display:flex;align-items:center;gap:7px;min-width:0}
+.memory-scroll-title strong{color:#3c554c;font-size:calc(14px * var(--font-scale,1));font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.memory-scroll-title i{
+  display:grid;place-items:center;inline-size:20px;block-size:20px;flex:none;
+  border-radius:3px;background:#9b5647;color:#fff5e5;font-size:12px;line-height:1;font-style:normal;
+}
+.memory-scroll-month{flex:none;max-inline-size:54%}
+.memory-scroll .memory-scroll-month .soft-select>button.soft-select-trigger{
+  display:flex;align-items:center;justify-content:flex-end;gap:5px;min-height:36px;padding:2px 0;
+  background:transparent;border:0;box-shadow:none;color:#596351;font-family:inherit;
+  font-size:calc(12px * var(--font-scale,1));font-weight:500;line-height:1.35;
+}
+.memory-scroll .memory-scroll-month .soft-select>button.soft-select-trigger>i{color:inherit}
+.memory-corridor .memory-scroll-text{
+  display:block;inline-size:100%;padding:8px 0 6px;margin:0;text-align:start;
+  background:transparent;border:0;box-shadow:none;border-radius:2px;color:#3f443a;font:inherit;
+}
+.memory-scroll-copy{display:grid;gap:3px;min-width:0}
+.memory-scroll-copy strong{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:calc(15px * var(--font-scale,1));line-height:1.4}
+.memory-scroll-copy .memory-scroll-excerpt{
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+  overflow-wrap:anywhere;color:#5b584b;font-size:calc(13px * var(--font-scale,1));line-height:1.55;text-align:start;
+}
+.memory-scroll-date{
+  display:flex;justify-content:space-between;align-items:center;gap:6px;padding-top:5px;
+  border-top:1px solid #d5c5a782;color:#68614d;
+  font-size:calc(11px * var(--font-scale,1));line-height:1.4;
+}
 .memory-corridor-empty{text-align:center;padding-block:var(--space-6);color:var(--text-secondary)}
 
 .memory-snow-toggle{position:absolute;z-index:5;inset-block-start:2px;inset-inline-end:2px;min-width:44px;min-height:44px;background:transparent;border:0;box-shadow:none;color:#7d8b8f;font-family:"Qijian Scroll Kai",KaiTi,serif;font-size:17px;opacity:.55}
