@@ -95,7 +95,7 @@ try{
   if(!direct||!runtime.checked||getComputedStyle(direct).borderRadius!==getComputedStyle(dream).borderRadius||
       getComputedStyle(direct).minHeight!==getComputedStyle(dream).minHeight)throw Error('维护按钮没有共用细线控件规格')
   const schedule=q('.memory-dream-schedule')
-  if(!schedule||!schedule.querySelector('input[type=checkbox]').checked||schedule.querySelector('input[type=time]').value!=='00:00')throw Error('本机定时设置没有恢复原值')
+  if(!schedule||!schedule.querySelector('input[type=checkbox]').checked||schedule.querySelector('[aria-label="本机夜记时间几点"]').textContent.trim()!=='0'||schedule.querySelector('[aria-label="本机夜记时间几分"]').textContent.trim()!=='00')throw Error('本机定时设置没有恢复原值')
   schedule.querySelector('input[type=checkbox]').click()
   schedule.querySelector('button[type=submit]').click()
   await until(()=>!readLocalAuto(owner).dreamEnabled,'定时开关未保存')

@@ -35,7 +35,7 @@ try{
  await wait(250)
  check(getComputedStyle(shade).transform==='none','侧栏仍有 Android 变换层')
  const ops=[...shade.querySelectorAll('.qj-shade-actions button')]
- check(ops.length===5&&ops.every(op=>op.querySelector('[data-icon]')&&op.getBoundingClientRect().width>=32),'Android 快捷入口丢失或热区过小')
+ check(ops.length===4&&ops.every(op=>op.querySelector('[data-icon]')&&op.getBoundingClientRect().width>=32),'Android 快捷入口丢失或热区过小')
  check(!shade.querySelector('.qj-shade-brand,.qj-wordmark'),'无字版仍然保留字标')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
