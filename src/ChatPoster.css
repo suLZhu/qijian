@@ -24,7 +24,7 @@
 }
 .qj-poster-preview{min-block-size:0;overflow:auto;overscroll-behavior:contain}
 .qj-poster canvas{display:block;inline-size:100%;block-size:auto}
-.qj-poster-controls{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(3.55rem,1fr);gap:var(--space-1);overflow-x:auto;flex-shrink:0}
+.qj-poster-controls{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(4.4rem,1fr);gap:var(--space-1);overflow-x:auto;flex-shrink:0}
 .qj-poster-controls button{
   border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
   font-size:var(--type-caption);white-space:nowrap
@@ -35,3 +35,10 @@
 .qj-poster-controls button>span{inline-size:1.1rem;block-size:1.1rem;border:1px solid;border-radius:50%;background-size:cover;background-position:center}
 .qj-poster-save{min-block-size:var(--ui-control-height);border:1px solid var(--border-color);border-radius:var(--radius-control);background:transparent;color:var(--text-primary)}
 .qj-poster-save:disabled{opacity:.48}
+.qj-poster-preview.is-folio{touch-action:pan-y;display:grid;justify-items:center}
+.qj-poster-preview.is-folio canvas{inline-size:min(100%,15rem)}
+.qj-poster-pages,.qj-poster-save-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);flex-shrink:0}
+.qj-poster-save-row>button{flex:1}
+.qj-poster-pages{font-variant-numeric:tabular-nums;font-size:var(--type-caption)}
+.qj-poster-pages>button{min-block-size:2rem;border:0;background:transparent;color:inherit;padding-inline:1rem}
+.qj-poster-pages>button:disabled{opacity:.42}

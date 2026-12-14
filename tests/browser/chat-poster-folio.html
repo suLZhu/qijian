@@ -1,0 +1,74 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {ChatPoster} from '/src/ChatPoster.tsx'
+const q=s=>document.querySelector(s)
+const assert=(a,m)=>{if(!a)throw Error(m)}
+const until=async(fn,m)=>{for(let i=0;i<140;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,25))}throw Error(m)}
+const native=[]
+window.AiHomeSystem={saveImageToGallery(name,data){native.push([name,data]);return '{"ok":true}'}}
+let frame=[],stickerCount=0
+const draw=CanvasRenderingContext2D.prototype.drawImage
+CanvasRenderingContext2D.prototype.drawImage=function(...a){
+ if(this.canvas.getAttribute('aria-label')==='双方对话海报预览'){
+  if(a[0]?.src?.includes('folio-ginkgo.webp')){frame=[];stickerCount=0}
+  if(a[0]?.naturalWidth===54)stickerCount++
+ }
+ return draw.apply(this,a)
+}
+const txt=CanvasRenderingContext2D.prototype.fillText
+CanvasRenderingContext2D.prototype.fillText=function(t,x,y,...a){
+ if(this.canvas.getAttribute('aria-label')==='双方对话海报预览')frame.push({t,x,y})
+ return txt.call(this,t,x,y,...a)
+}
+const root=createRoot(q('#app'))
+const content=()=>frame.filter(x=>x.x===205&&x.y>=295&&x.y<1122).map(x=>x.t)
+const ready=()=>q('.qj-poster-save:not(:disabled)')
+const page=()=>q('.qj-poster-pages span')?.textContent
+const next=()=>[...document.querySelectorAll('.qj-poster-pages button')].at(-1)
+async function open(messages,key){
+ root.render(React.createElement(ChatPoster,{messages,key,assistantName:'小栖',userName:'小顾',onClose(){}}))
+ await until(()=>ready()&&q('.qj-poster-controls button[aria-pressed=true]')?.textContent==='蓝格蜡笔','默认预览未载入')
+ const b=[...document.querySelectorAll('.qj-poster-controls button')].find(b=>b.textContent==='双角邮笺')
+ b.click();await until(()=>page()&&ready(),'定页未载入')
+}
+try{
+ await open(Array.from({length:20},(_,i)=>({role:i%2?'user':'assistant',content:'编号 '+String(i+1).padStart(2,'0')+'，这条消息应该准确出现在这一页。'})),1)
+ assert(page()==='1 / 5','20 条短消息没排成 5 页')
+ const canvas=q('canvas'), cap=()=>Array.from(canvas.getContext('2d').getImageData(40,77,175,95).data).join(',')
+ const preview=canvas.toDataURL(), corner=cap()
+ const swipe=(a,b)=>{const el=q('.qj-poster-preview');el.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,touches:[new Touch({identifier:1,target:el,clientX:a,clientY:150})]}));el.dispatchEvent(new TouchEvent('touchend',{bubbles:true,changedTouches:[new Touch({identifier:1,target:el,clientX:b,clientY:154})]}))}
+ swipe(150,61);await until(()=>page()==='2 / 5','左划没有翻到下一页')
+ swipe(61,150);await until(()=>page()==='1 / 5','右划没有翻回上一页')
+ assert(canvas.width===900&&canvas.height===1340,'定页尺寸不正确')
+ assert(q('.qj-poster').getBoundingClientRect().width<=innerWidth+1,'窄屏面板超宽')
+ for(let i=0;i<5;i++){
+  assert(page()===(i+1)+' / 5'&&next().disabled===(i===4),'翻页计数或终点不对')
+  assert(content().filter(t=>t.startsWith('编号')).map(t=>Number(t.slice(3,5))).join(',')===Array.from({length:4},(_,j)=>i*4+j+1).join(','),'存在缺条或重复消息')
+  assert(canvas.height===1340&&cap()===corner,'翻页时装饰移位或变形')
+  if(i<4){next().click();await until(()=>page()===(i+2)+' / 5','页未更新')}
+ }
+ q('.qj-poster-save').click()
+ assert(native.length===1&&native[0][0].endsWith('-05.png')&&native[0][1]===canvas.toDataURL().split(',')[1],'本页保存内容或序号不正确')
+ const all=[...document.querySelectorAll('.qj-poster-save')].at(-1)
+ all.click();await until(()=>native.length===6&&!all.disabled,'全部保存未完成')
+ assert(native.slice(1).map(([n])=>n.slice(-7)).join(',')==='-01.png,-02.png,-03.png,-04.png,-05.png','批量文件顺序不正确')
+ assert(native[1][1]===preview.split(',')[1]&&new Set(native.slice(1).map(x=>x[1])).size===5,'批量保存并非五张不同的原图')
+ const art=document.createElement('canvas');art.width=54;art.height=50;art.getContext('2d').fillRect(0,0,54,50)
+ const paragraphs=Array.from({length:9},(_,i)=>'段'+(i+1)+'：'+'春天的小路一直走到栖间的屋子。'.repeat(6)+'【完'+(i+1)+'】')
+ await open([{role:'assistant',content:paragraphs.join('\n\n'),attachments:[{name:'小猫',src:art.toDataURL(),sticker:true}]},{role:'user',content:'最后一条。'}],2)
+ const n=+page().split('/')[1];assert(n>=2,'超长消息没有分页')
+ let allLines='',stickers=0
+ for(let i=1;i<=n;i++){
+  allLines+=content().join('')
+  stickers+=stickerCount
+  assert(frame.filter(x=>x.t.includes('（续）')).length<=1,'续页标记重复')
+  if(i<n){next().click();await until(()=>page()===(i+1)+' / '+n,'长图翻页未更新')}
+ }
+ assert(paragraphs.every(p=>allLines.includes(p))&&allLines.endsWith('最后一条。'),'超长文本丢字或顺序错误')
+ assert(stickers===1,'表情损坏或分割')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL: '+e.message;throw e}
+</script>
