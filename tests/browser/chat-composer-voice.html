@@ -29,7 +29,7 @@ function Fixture(){
 const root=createRoot(q('#app'))
 const mic=()=>q('[aria-label="语音输入"]')
 const recorder=()=>q('[aria-label="录制语音消息"]')
-const clickVoice=async()=>{await until(mic,'找不到语音输入');mic().click();await until(()=>q('[aria-label="按住说话"]'),'未切换按住说话');document.querySelector('[aria-label="按住说话"]')?.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));await until(()=>recorder()?.querySelector('[aria-label="停止录音"]'),'未直接打开麦克风录音')}
+const clickVoice=async()=>{if(!q('[aria-label="按住说话"]')){await until(mic,'找不到语音输入');mic().click();}await until(()=>q('[aria-label="按住说话"]'),'未切换按住说话');document.querySelector('[aria-label="按住说话"]')?.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));await until(()=>recorder()?.querySelector('[aria-label="停止录音"]'),'未直接打开麦克风录音')}
 const stopVoice=async()=>{await wait(350);recorder().querySelector('[aria-label="停止录音"]').click();await until(()=>button('.qj-compose-recorder button','发送'),'停录后没有发送选择')}
 try{
   document.documentElement.style.setProperty('--native-safe-bottom','21px')
