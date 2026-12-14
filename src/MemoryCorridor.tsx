@@ -23,6 +23,7 @@ function pointAt(t:number){
 export function MemoryCorridor({records,onOpen}:{records:MemoryRecord[];onOpen:(id:string)=>void}){
   const [search,setSearch]=useState('')
   const [searchOpen,setSearchOpen]=useState(false)
+  const [snow,setSnow]=useState(()=>localStorage.getItem('ai-home.corridorSnow')!=='off')
   const [position,setPosition]=useState({month:'',index:0})
   const searchInput=useRef<HTMLInputElement>(null)
   const groups=useMemo(()=>groupCorridorMemories(records,search.trim())
@@ -34,6 +35,8 @@ export function MemoryCorridor({records,onOpen}:{records:MemoryRecord[];onOpen:(
   const atRoof=Boolean(active&&index===active.records.length-1)
   const nextMonth=active?.key!=='undated'&&groupIndex>0?groups[groupIndex-1]:undefined
   const searched=search.trim().length>0
+  const december=active?.key.endsWith('-12')||new Date().getMonth()===11
+  const snowing=snow&&december
   const monthTitle=active&&active.key!=='undated'?CN[Number(active.key.slice(5))]+'月纪事':'未标日期'
   function walk(delta:number){
     if(!active)return
@@ -55,12 +58,15 @@ export function MemoryCorridor({records,onOpen}:{records:MemoryRecord[];onOpen:(
           onClick={()=>{updateSearch('');searchInput.current?.focus()}}><IconClose size={16}/></button>}
       </>}
     </div>
+    {december&&<button type="button" className="memory-snow-toggle" aria-pressed={snow} aria-label={snow?'关闭下雪':'开启下雪'}
+      onClick={()=>{const next=!snow;setSnow(next);localStorage.setItem('ai-home.corridorSnow',next?'on':'off')}}>雪</button>}
     {active&&current?<>
     <div className="memory-corridor-stage" tabIndex={0} role="group" aria-label="记忆台阶，使用方向键行走"
       onKeyDown={e=>{
         if(!['ArrowLeft','ArrowRight','ArrowDown','ArrowUp'].includes(e.key))return
         e.preventDefault();walk(e.key==='ArrowLeft'||e.key==='ArrowDown'?-1:1)
       }}>
+      {snowing&&<span className="memory-snow" aria-hidden="true">{Array.from({length:36},(_,i)=><i key={i} style={{left:(i*37%100)+'%',animationDelay:(-(i*1.37%12))+'s',animationDuration:(9+i%5*1.6)+'s',width:2+i%3,height:2+i%3,opacity:.35+(i%4)*.14} as CSSProperties}/>)}</span>}
       <img className="memory-corridor-scene" src={scene} alt="" aria-hidden="true" draggable={false}/>
       {nextMonth&&<span className="memory-pavilion-beam" data-ready={atRoof||undefined} aria-hidden="true"/>}
       {active.records.map((record,i)=>{

@@ -52,3 +52,10 @@
 .memory-scroll-paper>*{min-height:0;max-height:100%}
 .memory-scroll-text{height:calc(150px * var(--font-scale,1));flex:none}
 .memory-scroll-title,.memory-scroll-date{flex:none}
+
+.memory-snow-toggle{position:absolute;z-index:5;inset-block-start:2px;inset-inline-end:2px;min-width:44px;min-height:44px;background:transparent;border:0;box-shadow:none;color:#7d8b8f;font-family:"Qijian Scroll Kai",KaiTi,serif;font-size:17px;opacity:.55}
+.memory-snow-toggle[aria-pressed=true]{opacity:1;color:#5d7d8a}
+.memory-snow{position:absolute;z-index:2;inset:0;overflow:hidden;pointer-events:none}
+.memory-snow i{position:absolute;top:-4px;border-radius:50%;background:#fff;box-shadow:0 0 4px rgba(255,255,255,.8);animation:memory-snow-fall linear infinite}
+@keyframes memory-snow-fall{to{transform:translate(-18px,110vh)}}
+@media(prefers-reduced-motion:reduce){.memory-snow{display:none}}
