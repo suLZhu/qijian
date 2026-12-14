@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { classifyLocalTurnEmotion } from '../src/emotionState.mjs'
+import { classifyLocalTurnEmotion, decayedEmotion, nextEmotionForReply, EMOTION_DECAY_MS } from '../src/emotionState.mjs'
 
 test('local emotion is optional and only derives explicit assistant wording',()=>{
   assert.equal(classifyLocalTurnEmotion('我很想你。').primaryEmotion,'思念')
   // The badge phrase is the assistant's own cue clause, never invented text.
   assert.equal(classifyLocalTurnEmotion('我很开心！').innerPhrase,'我很开心')
-  for(const ambiguous of ['“我很开心”只是示例。','你很开心。','我不开心。','我先去看看。','我生气了？','我没有想你。','今天天气不错，我们去散步吧。'])
+  for(const ambiguous of ['“我很开心”只是示例。','你很开心。','我先去看看。','我生气了？','我没有想你。','今天天气不错，我们去散步吧。'])
     assert.equal(classifyLocalTurnEmotion(ambiguous),null)
 })
 
@@ -35,4 +35,18 @@ test('new faces: shy, helpless, puzzled, smirk and sleepy cues are recognised',(
   assert.equal(classifyLocalTurnEmotion('我好困，想睡了。').primaryEmotion,'困倦')
   assert.equal(classifyLocalTurnEmotion('我不困。'),null)
   assert.equal(classifyLocalTurnEmotion('我有点心动了。').primaryEmotion,'悸动')
+})
+
+test('everyday affectionate replies update instead of freezing',()=>{
+  for(const [text,tag] of [['哈哈哈哈你也太可爱了','雀跃'],['爱你，晚安','偏爱'],['抱抱，不难过了','渴慕'],['笨蛋，又熬夜','戏谑'],['我喜欢和你聊天','偏爱'],['😘','偏爱'],['🥺你都不理我','思念'],['好累啊今天','困倦'],['想亲你','渴慕'],['好呀，那我们明天去','平淡']])
+    assert.equal(classifyLocalTurnEmotion(text)?.primaryEmotion,tag,text)
+})
+test('no-cue replies settle to calm after three, stale emotion decays',()=>{
+  let streak=0,state=null
+  for(let i=0;i<3;i++){({state,streak}=nextEmotionForReply('嗯，我先去看看。',streak))}
+  assert.equal(state.primaryEmotion,'平淡')
+  assert.equal(nextEmotionForReply('我很想你。',2).streak,0)
+  const old={primaryEmotion:'思念',emotionIntensity:3,innerPhrase:'想你'}
+  assert.equal(decayedEmotion(old,1000,1000+EMOTION_DECAY_MS+1).primaryEmotion,'平淡')
+  assert.equal(decayedEmotion(old,1000,2000).primaryEmotion,'思念')
 })

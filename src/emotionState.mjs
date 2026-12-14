@@ -92,8 +92,15 @@ const LOCAL_EMOTION_CUES=[
   ['无奈',/(?:我(?:有点|很|真|好)?无奈(?:了)?|(?:真)?拿你没办法|我(?:也)?没办法了)/u],
   ['疑惑',/(?:我(?:有点|很|真)?(?:疑惑|不解|搞不懂|没看懂)(?:了)?)/u],
   ['坏笑',/(?:坏笑|嘿嘿嘿|逗你玩(?:呢|的)?)/u],
-  ['困倦',/(?:我(?:有点|很|真|好|太)?(?:困|困倦)(?:了|死我了)?|我(?:有点)?想睡(?:了|觉了)|困死我了|打(?:了个)?哈欠)/u],
+  ['困倦',/(?:我(?:有点|很|真|好|太)?(?:困|困倦)(?:了|死我了)?|我(?:有点)?想睡(?:了|觉了)|困死我了|打(?:了个)?哈欠|好累|累死我了)/u],
+  ['偏爱',/(?:爱你|我喜欢你|喜欢和你|最爱你|心疼你|担心你|没事的|乖[，,。]|梦里见)/u],
+  ['渴慕',/(?:想亲你|亲亲|抱抱|想抱你)/u],
+  ['雀跃',/(?:哈哈哈+|太好了|好耶|好开心|真开心|谢谢你陪我|你真好看|你也太可爱了)/u],
+  ['戏谑',/(?:笨蛋|小笨蛋|傻瓜)/u],
+  ['委屈',/(?:你都不理我|有点烦|好烦|不开心|不高兴)/u],
+  ['平淡',/(?:好呀|嗯嗯|听你的|好的[，。]|没问题)/u],
 ]
+const EMOJI_CUES=[['偏爱','😘'],['思念','🥺'],['雀跃','😁'],['委屈','😔'],['嗔怒','😤'],['妒意','😒'],['害羞','😳'],['无奈','🫠'],['疑惑','🤨'],['坏笑','😈'],['困倦','😴'],['渴慕','😍'],['撩拨','😏'],['沉溺','😌'],['戏谑','😜'],['悸动','🥰'],['平淡','🙂']]
 export function classifyLocalTurnEmotion(assistantText) {
   const raw=typeof assistantText==='string'?assistantText.trim().slice(-1600):''
   if(!raw)return null
@@ -110,6 +117,7 @@ export function classifyLocalTurnEmotion(assistantText) {
       hits.push({tag,clause:sentence,at:hits.length})
     }
   }
+  for(const [tag,emoji] of EMOJI_CUES) if(raw.includes(emoji)) hits.push({tag,clause:raw,at:hits.length})
   if(!hits.length)return null
   // The last explicit cue is the turn's landing emotion; an earlier distinct
   // cue becomes the secondary instead of discarding the whole turn.
@@ -119,4 +127,21 @@ export function classifyLocalTurnEmotion(assistantText) {
   return normalizeEmotionState({primaryEmotion:primary.tag,
     ...(secondary?{secondaryEmotion:secondary.tag}:{}),
     emotionIntensity:2,confidence:0.55,innerPhrase:cleanInnerPhrase(clause)})
+}
+
+export const EMOTION_DECAY_MS=4*60*60*1000
+export function decayedEmotion(state,turnOrder,now=Date.now()){
+  if(!state)return null
+  if(Number.isFinite(turnOrder)&&now-turnOrder>EMOTION_DECAY_MS)
+    return {...state,primaryEmotion:'平淡',secondaryEmotion:undefined,innerPhrase:''}
+  return state
+}
+// No-cue replies keep the face briefly, then settle to calm instead of
+// freezing on an old emotion forever. Returns {state, streak}.
+export function nextEmotionForReply(assistantText,streak=0){
+  const hit=classifyLocalTurnEmotion(assistantText)
+  if(hit)return {state:hit,streak:0}
+  const next=(Number.isInteger(streak)?streak:0)+1
+  if(next>=3)return {state:normalizeEmotionState({primaryEmotion:'平淡',emotionIntensity:1,confidence:0.4,innerPhrase:''}),streak:0}
+  return {state:null,streak:next}
 }

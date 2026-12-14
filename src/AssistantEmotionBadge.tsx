@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { EMOTION_UPDATED, readLatestEmotion } from './emotionStore.mjs'
-import {EMOTION_FACES,type EmotionState} from './emotionState.mjs'
+import { EMOTION_UPDATED, readLatestEmotionEntry } from './emotionStore.mjs'
+import {EMOTION_FACES,decayedEmotion,type EmotionState} from './emotionState.mjs'
 
 // Original miniature poses; only the chat header uses them.
 const POSES:Record<string,{head:[number,number];stroke:string;mark?:string}>={
@@ -36,8 +36,8 @@ export function AssistantEmotionBadge({assistantId,fallback,variant}: {assistant
     let sequence = 0
     function refresh() {
       const request = ++sequence
-      void readLatestEmotion(assistantId).then(value=>{
-        if (active && sequence === request) setEntry({owner:assistantId,state:value})
+      void readLatestEmotionEntry(assistantId).then(value=>{
+        if (active && sequence === request) setEntry({owner:assistantId,state:value?decayedEmotion(value.state,value.turnOrder):null})
       }).catch(()=>{})
     }
     function changed(event: Event) {
@@ -45,9 +45,11 @@ export function AssistantEmotionBadge({assistantId,fallback,variant}: {assistant
     }
     window.addEventListener(EMOTION_UPDATED,changed)
     refresh()
+    const decayTimer=setInterval(refresh,5*60*1000)
     return ()=>{
       active = false
       window.removeEventListener(EMOTION_UPDATED,changed)
+      clearInterval(decayTimer)
       if (labelTimer.current) clearTimeout(labelTimer.current)
     }
   },[assistantId])

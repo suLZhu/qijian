@@ -16,3 +16,6 @@ export function buildEmotionRequest(userText:string,assistantText:string):Emotio
 export function classifyTurnEmotion(input:{userText:string;assistantText:string;request:(body:EmotionRequest,signal?:AbortSignal)=>Promise<Response>;signal?:AbortSignal}):Promise<EmotionState|null>
 
 export function classifyLocalTurnEmotion(assistantText: unknown): ReturnType<typeof normalizeEmotionState>
+export const EMOTION_DECAY_MS:number
+export function decayedEmotion(state:EmotionState|null,turnOrder:number,now?:number):EmotionState|null
+export function nextEmotionForReply(assistantText:unknown,streak?:number):{state:EmotionState|null;streak:number}

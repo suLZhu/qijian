@@ -58,7 +58,7 @@ import {activatePreviouslyImportedMemories} from './operitImport.mjs'
 import {runLocalDream} from './localDream.mjs'
 import { collectDreamEvidence, isDreamQuery, proceduralContext } from './dreamRules.mjs'
 import { readDreamDashboard } from './dreamStore.mjs'
-import { classifyLocalTurnEmotion } from './emotionState.mjs'
+import { nextEmotionForReply } from './emotionState.mjs'
 import { EMOTION_UPDATED, isCurrentEmotionReply, readLatestEmotion, readRecentTurnEmotions, saveTurnEmotion } from './emotionStore.mjs'
 import { readChatAttachment } from './chatAttachment'
 import {cacheSentChatThumbnails,readChatThumbnail,maintainChatThumbnails} from './chatThumbnailCache'
@@ -2678,7 +2678,10 @@ export default function App() {
         relievePulse(target,{id:options.existingUserMessageId||userMessage.id||assistantMessageId})
         sentinelEvent(target,{type:detectStopCheck(text)?'stop':detectGoodnight(text)?'goodnight':'user-return'})
       if (answer.trim() && sendConversationId && isLocalMode() && !asksForDream && !privateTurn && !options.agent) {
-        const state=classifyLocalTurnEmotion(answer)
+        const streakKey='ai-home.emotion-streak.'+target
+        const decided=nextEmotionForReply(answer,Number(localStorage.getItem(streakKey))||0)
+        try{localStorage.setItem(streakKey,String(decided.streak))}catch{}
+        const state=decided.state
         if(state){
           const turnOrder = Math.max(Date.now(),emotionTurnOrder.current+1)
           emotionTurnOrder.current = turnOrder
