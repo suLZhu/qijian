@@ -1033,12 +1033,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           {
             section === '安卓原生设置' ? props.renderSystem?.() :
             section === '工作流' ? <>
-              {workflowPage&&workflowAssistant&&<div className="qj-workflow-actions" role="group" aria-label="工作流助手范围">
+              {workflowPage&&workflowAssistant&&<div className="qj-workflow-actions" role="group" aria-label="自主生活助手范围">
                 <div className="workflow-assistant-strip">
-                  {quickWorkflow&&currentSettingsTab==='工作流'&&<button type="button" aria-pressed={workflowScope==='all'} onClick={()=>setWorkflowScope('all')}><span>全部</span></button>}
-                  {people.map(id=><button type="button" key={id} aria-pressed={workflowAssistant===id&&!(quickWorkflow&&currentSettingsTab==='工作流'&&workflowScope==='all')}
+                  {quickWorkflow&&currentSettingsTab==='定时与闹钟'&&<button type="button" aria-pressed={workflowScope==='all'} onClick={()=>setWorkflowScope('all')}><span>全部</span></button>}
+                  {people.map(id=><button type="button" key={id} aria-pressed={workflowAssistant===id&&!(quickWorkflow&&currentSettingsTab==='定时与闹钟'&&workflowScope==='all')}
                   title={displayName(id)} onClick={()=>setWorkflowScope(id)}><span>{displayName(id)}</span></button>)}</div>
-                {/* 工作流已退役：新建入口隐藏，定时改自定闹钟+哨兵，旧数据在面板里一键迁移 */}
+                {/* 自主生活：定时/闹钟/哨兵在面板里新建编辑取消 */}
               </div>}
               <SettingsContent section={section} selected={subsection} onSelect={setSubsection} render={tab=>tab==='自主生活'
                 ? <ReservedAutonomy key={workflowAssistant} renderExisting={workflowAssistant&&props.renderSettings

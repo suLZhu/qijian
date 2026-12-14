@@ -14,7 +14,7 @@ export const settingItems = [
   ['AI 用量账本','助手、站点、模型消费记录'],
   ['世界书与 MCP','世界书、MCP、SKILL'],
   ['记忆管理','记忆查看、检索、整理'],
-  ['工作流','自定闹钟、哨兵与自主生活（工作流已退役）'],
+  ['工作流','定时任务、闹钟、哨兵与自主生活'],
   ['安卓原生设置','通知、助手文件、应用锁、设备权限与后台运行'],
   [maintenanceSettingsSection,'备份与恢复、问题诊断、工具看板、使用说明'],
 ] as const
@@ -27,6 +27,7 @@ export const settingsDirectoryLabels: Partial<Record<SettingsSection,string>> = 
   '供应商与订阅':'模型渠道',
   'AI 用量账本':'AI 用量',
   '安卓原生设置':'安卓权限',
+  '工作流':'自主生活',
 }
 
 /** 二级页面和需要独立选择助手的功能统一登记。 */
@@ -34,7 +35,7 @@ export const settingTabs: Record<string, readonly string[]> = {
   '外观与主题':['全局主题','聊天展示','信息注入','表情包管理','工具调用'],
   '模型功能':['生图','语音','听觉'],
   'AI 用量账本':['Token 金额','Token 使用明细'],
-  '工作流':['工作流','自主生活'],
+  '工作流':['定时与闹钟','自主生活'],
   '世界书与 MCP':['世界书','MCP','SKILL'],
   [maintenanceSettingsSection]:['备份与恢复','问题诊断','工具看板','使用说明'],
 }

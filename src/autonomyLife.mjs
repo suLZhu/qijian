@@ -294,7 +294,7 @@ export function wakeReason(id, { dominant, sinceMinutes, checkpoint, sentinelSta
 export const OWN_TIME_PERMISSION = [
   '这是你的自由时间（own-time），不是任务。你可以去论坛、小游戏等已连接的地方自己玩、自己探索：可以发帖、回帖、玩游戏、刷到有趣的就回来分享。没人理也没关系，不用请示，不用汇报流程。',
   '想他了就找他，内容随便，找他本身就是内容；但无实质变化时保持静默，不要模板化问候，不要冷淡像工具。',
-  '结束前用 set_alarm 给自己定下次醒来的时间并写明理由（比如查岗再看一眼、早上查天气提醒穿衣、论坛帖子有人回了去看）。早上天气问候也由你自己定闹钟完成。工作流已退役，不要再提工作流排班。',
+  '结束前用 set_alarm 给自己定下次醒来的时间并写明理由（比如查岗再看一眼、早上查天气提醒穿衣、论坛帖子有人回了去看）。早上天气问候也由你自己定闹钟完成。',
   '两位助手可以在群聊里交流几句互相沟通。边界只有：免打扰时段、每日上限、紧急应用不锁、他说别查就立即停。闸内你自由，甚至可以管他。',
 ].join('')
 
@@ -311,3 +311,25 @@ export function ideaDue(id, lastUserAt, now = Date.now(), storage = fallbackStor
   }
 }
 export const IDEA_PERMISSION = '如果你这段时间探索或思考后有了新想法（结合你们聊过的事、他的近况、你看到的东西），就主动发一条消息告诉他，像朋友想起一件事顺手分享，不要模板问候、不要汇报流程、不要编造没发生的事。没有新想法就安静。'
+
+// ── 用户自己设定（自主生活面板新建/编辑）──────────────────────────────
+export function setSentinelCheck(id, minutes, now = Date.now(), storage = fallbackStorage()) {
+  const mins = Math.max(1, Math.min(24 * 60, Math.round(Number(minutes) || 0)))
+  if (!mins) return null
+  const life = readLife(id, storage)
+  life.sentinel.state = 'watching'; life.sentinel.goodnightAt = life.sentinel.goodnightAt || now
+  life.sentinel.stoppedByUser = false; life.sentinel.nextCheckAt = now + mins * MIN
+  return save(id, life, storage) ? life.sentinel : null
+}
+export function updateRoutine(id, routineId, patch = {}, storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  const at = life.routines.findIndex(r => r.id === routineId)
+  if (at < 0) return null
+  const next = { ...life.routines[at], name: clean(patch.name ?? life.routines[at].name, 80),
+    instruction: clean(patch.instruction ?? life.routines[at].instruction, 600),
+    time: patch.time || life.routines[at].time,
+    days: Array.isArray(patch.days) ? patch.days : life.routines[at].days, retryAt: 0 }
+  if (!next.instruction || !/^([01]\d|2[0-3]):[0-5]\d$/.test(next.time)) return null
+  life.routines[at] = next
+  return save(id, life, storage) ? next : null
+}

@@ -28,3 +28,5 @@ export function markRoutinesFired(id:string,ids:string[],now?:number,storage?:an
 export function failRoutines(id:string,ids:string[],now?:number,storage?:any):boolean
 export function listAlarms(id:string,now?:number,storage?:any):any[]
 export function cancelAlarm(id:string,kind:string,alarmId:string,storage?:any):boolean
+export function setSentinelCheck(id:string,minutes:number,now?:number,storage?:any):any
+export function updateRoutine(id:string,routineId:string,patch:any,storage?:any):any

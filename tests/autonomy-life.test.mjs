@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {setCheckpoint,dueCheckpoint,consumeCheckpoint,detectGoodnight,detectStopCheck,sentinelEvent,claimSentinelDuty,proactiveGate,recordProactiveSent,recordUserReply,recordTrace,wakeReason,isNeverLockApp,readLife,listAlarms,cancelAlarm,addRoutine} from '../src/autonomyLife.mjs'
+import {setCheckpoint,dueCheckpoint,consumeCheckpoint,detectGoodnight,detectStopCheck,sentinelEvent,claimSentinelDuty,proactiveGate,recordProactiveSent,recordUserReply,recordTrace,wakeReason,isNeverLockApp,readLife,listAlarms,cancelAlarm,addRoutine,setSentinelCheck,updateRoutine} from '../src/autonomyLife.mjs'
 
 const store=()=>{const m=new Map();return{getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v)}}
 const T=Date.parse('2026-12-13T22:00:00+08:00')
@@ -75,4 +75,16 @@ test('闹钟可见可查可取消：检查点+每日定时都在列表里',()=>{
   assert.equal(cancelAlarm('a','routine','r1',s),true)
   assert.equal(listAlarms('a',T,s).length,0)
   assert.equal(cancelAlarm('a','routine','r1',s),false)
+})
+
+test('用户自己设定：哨兵可新建、每日定时可编辑、取消清理',()=>{
+  const s=store()
+  setSentinelCheck('a',30,T,s)
+  addRoutine('a',{id:'r2',name:'天气',instruction:'查天气',time:'08:00',days:[1,2]},s)
+  updateRoutine('a','r2',{name:'早上天气',instruction:'查天气提醒穿衣',time:'07:30',days:[]},s)
+  const rows=listAlarms('a',T,s)
+  assert.ok(rows.some(r=>r.kind==='sentinel'&&r.wakeAt===T+30*60000))
+  assert.ok(rows.some(r=>r.kind==='routine'&&r.time==='07:30'&&r.name==='早上天气'))
+  cancelAlarm('a','sentinel','sentinel',s);cancelAlarm('a','routine','r2',s)
+  assert.equal(listAlarms('a',T,s).length,0)
 })

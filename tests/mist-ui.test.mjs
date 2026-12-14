@@ -279,11 +279,11 @@ test('本地模式真连远程 MCP：原生 HTTP 桥 + JSON-RPC 客户端', () =
   assert.match(local, /Accept: 'application\/json, text\/event-stream'/)
 })
 
-test('自主生活接入真实组件，工作流退役保留迁移入口', () => {
+test('自主生活接入真实组件，定时闹钟哨兵可自设', () => {
   const app = read('src/App.tsx')
   const layout = read('src/AppLayout.tsx')
   const sections = read('src/layout/sections.ts')
-  assert.match(sections, /'工作流':\['工作流','自主生活'\]/)
+  assert.match(sections, /'工作流':\['定时与闹钟','自主生活'\]/)
   assert.match(sections, /'外观与主题':\['全局主题','聊天展示','信息注入','表情包管理','工具调用'\]/)
   assert.doesNotMatch(sections, /\['自主与工具'/)
   assert.doesNotMatch(sections, /\['主动任务'|\['工具与扩展'/)
@@ -293,10 +293,10 @@ test('自主生活接入真实组件，工作流退役保留迁移入口', () =>
   assert.match(read('src/AndroidSystemSettings.tsx'), /<AppLockSettings\/>/)
   assert.match(layout, /settingTabs\[section\]/)
   assert.match(app, /if\(section==='自主生活'\) return <div[^]*?<AutonomyAppLockSettings[^]*?<MoodPulseControls/)
-  assert.match(sections, /\['工作流','自定闹钟、哨兵与自主生活（工作流已退役）'\]/)
+  assert.match(sections, /'工作流':'自主生活'/)
   assert.match(app, /renderWorkflow=\{\(scope,defaultAssistant,requestNew\)=><WorkflowPanel/)
   assert.doesNotMatch(app, /LegacyWorkflowPanel|renderLegacy=/)
   assert.doesNotMatch(app, /scheduled_task_(?:list|create|manage)|\/api\/tasks\/run/)
-  assert.match(read('docs/USER_GUIDE.md'), /工作流已退役/)
-  assert.match(read('docs/USER_GUIDE.md'), /一键转自定闹钟/)
+  assert.match(read('docs/USER_GUIDE.md'), /自主生活：定时任务、闹钟与哨兵/)
+  assert.match(read('docs/USER_GUIDE.md'), /新建每日定时、一次性闹钟、哨兵查岗/)
 })

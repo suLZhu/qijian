@@ -4,13 +4,12 @@ import {IconArrowDown,IconArrowUp,IconPlus,IconTrash} from './icons'
 import {SoftSelect} from './SoftSelect'
 import {pushBackHandler} from './backStack.mjs'
 import {confirmDialog} from './uiDialog'
-import {workflowTriggerSummary,workflowStepsSummary,type Workflow,type WorkflowMcpTool,type WorkflowReceipt,type WorkflowStep,type WorkflowTrigger} from './workflows.mjs'
+import {workflowTriggerSummary,workflowStepsSummary,type Workflow,type WorkflowMcpTool,type WorkflowStep,type WorkflowTrigger} from './workflows.mjs'
 import './WorkflowPanel.css'
-import {WorkflowRecord} from './WorkflowRecord'
 import {apiFetch} from './apiBase.mjs'
 import {loadChatMcpMount} from './chatMcpMount.mjs'
 import {workflowMcpAuto,workflowMcpKey} from './workflowMcp.mjs'
-import {listAlarms,cancelAlarm,LIFE_EVENT} from './autonomyLife.mjs'
+import {listAlarms,cancelAlarm,addRoutine,updateRoutine,setCheckpoint,setSentinelCheck,LIFE_EVENT} from './autonomyLife.mjs'
 
 export type WorkflowPanelProps={
   scope:string
@@ -69,7 +68,7 @@ function getTemplate(template:string):Pick<Workflow,'name'|'trigger'|'steps'>{
 }
 
 export function WorkflowPanel(props:WorkflowPanelProps){
-  const {scope,people,defaultAssistant,models,workflows,requestNew,widgets=[],onSave,onRun,onDelete,onMigrate}=props
+  const {scope,people,defaultAssistant,models,workflows,requestNew,widgets=[],onSave,onRun,onMigrate}=props
   const [draft,setDraft]=useState<Workflow|null>(null)
   const [notice,setNotice]=useState('')
   const [editing,setEditing]=useState(false)
@@ -83,8 +82,6 @@ export function WorkflowPanel(props:WorkflowPanelProps){
   const all=!scope||scope==='all'
   const target=all?(people.some(p=>p.id===defaultAssistant)?defaultAssistant:people[0]?.id||''):scope
   const exists=people.some(p=>p.id===target)
-  const filtered=workflows.filter(w=>all||w.assistantId===scope)
-  const label=(id:string)=>people.find(p=>p.id===id)?.name||'已移除的助手'
 
   useEffect(()=>{active.current=true;return()=>{active.current=false;revision.current++}},[])
   function close(){
@@ -149,14 +146,6 @@ export function WorkflowPanel(props:WorkflowPanelProps){
       },'')
     }finally{editorBusy.current=false}
   }
-  async function remove(workflow:Workflow){
-    const currentRevision=revision.current
-    if(busyRef.current.has(workflow.id))return
-    await perform(workflow.id,async()=>{
-      if(!await confirmDialog({title:'删除工作流',message:'删除「'+workflow.name+'」？',confirmLabel:'删除',danger:true}))return
-      if(active.current&&currentRevision===revision.current){await onDelete(workflow.id);if(active.current&&currentRevision===revision.current)setNotice('工作流已删除')}
-    },'')
-  }
   const message=notice&&<p role="status" className="workflow-note">{notice}</p>
   if(draft)return <section className="workflow-panel" aria-label="工作流编辑">
     <form onSubmit={save} className="workflow-editor">
@@ -195,33 +184,17 @@ export function WorkflowPanel(props:WorkflowPanelProps){
     </form>
   </section>
 
-  return <section className="workflow-panel" aria-label="工作流">
-    <section className="workflow-block" aria-label="工作流退役说明"><h3>工作流已退役</h3>
-      <p className="workflow-note">定时改由助手自定闹钟（每天固定时间是每日自定闹钟，比如早上查天气、10 点去论坛探索），查岗由哨兵负责。旧工作流不再调度执行，数据保留不删。</p>
-      {!!workflows.some(w=>w.enabled)&&onMigrate&&<button type="button" onClick={()=>void perform('migrate',async()=>{setNotice(await onMigrate())},'')}>一键转自定闹钟</button>}
-    </section>
-    <AlarmList people={people} scope={scope}/>
-    <section className="workflow-list workflow-block" aria-label="旧工作流列表"><h3>旧工作流（只读保留）</h3>
-      {!filtered.length&&<p className="workflow-note workflow-empty">暂无旧工作流。新的定时由助手自己定闹钟，不用在这里排班。</p>}
-      {filtered.map(w=>{
-        const run=w.lastRun
-        return <WorkflowRecord key={w.id} name={w.name} owner={all?undefined:label(w.assistantId)} trigger={workflowTriggerSummary(w.trigger)}
-          state={<>{workflowStepsSummary(w.steps)} · {run?<>最近运行：<time dateTime={new Date(run.at).toISOString()}>{new Date(run.at).toLocaleString('zh-CN')}</time> · <b>{run.status==='success'?'成功':run.status==='failed'?'失败':'运行中'}</b></>:'尚未运行'}</>}
-          detail={run?.detail} enabled={w.enabled} locked={!!busy[w.id]} noRun noEdit noToggle
-          onToggle={enabled=>void perform(w.id,()=>onSave({...w,enabled,updatedAt:Date.now()}),enabled?'已启用':'已停用')}
-          onRun={()=>void perform(w.id,()=>onRun(w.id),'运行请求已完成')}
-          onEdit={()=>{++revision.current;setNotice('');setEditing(true);setDraft(w)}} onDelete={()=>void remove(w)}>
-          <WorkflowReceiptLine flow={w} chatReceipt={props.chatReceipt} onOpenReceiptChat={props.onOpenReceiptChat}/>
-        </WorkflowRecord>
-      })}
-    </section>
+  return <section className="workflow-panel" aria-label="自主生活">
+    <AlarmList people={people} scope={scope} defaultAssistant={target}/>
+    {!!workflows.some(w=>w.enabled)&&onMigrate&&<section className="workflow-block"><p className="workflow-note">还有旧定时没转过来。</p><button type="button" onClick={()=>void perform('migrate',async()=>{setNotice(await onMigrate())},'')}>转成定时任务</button></section>}
     {message}
   </section>
 }
 
 const alarmKind={checkpoint:'自定闹钟',routine:'每日定时',sentinel:'哨兵查岗'} as const
-function AlarmList({people,scope}:{people:{id:string;name:string}[];scope:string}){
+function AlarmList({people,scope,defaultAssistant}:{people:{id:string;name:string}[];scope:string;defaultAssistant:string}){
   const [,setTick]=useState(0)
+  const [form,setForm]=useState<any>(null)
   useEffect(()=>{
     const refresh=()=>setTick(t=>t+1)
     window.addEventListener(LIFE_EVENT,refresh)
@@ -232,62 +205,49 @@ function AlarmList({people,scope}:{people:{id:string;name:string}[];scope:string
   const rows=targets.flatMap(person=>listAlarms(person.id).map((alarm:any)=>({...alarm,assistantId:person.id,assistantName:person.name})))
     .sort((a:any,b:any)=>(a.wakeAt||Infinity)-(b.wakeAt||Infinity))
   async function cancel(row:any){
-    if(!await confirmDialog({title:'取消闹钟',message:'取消'+row.assistantName+'的'+alarmKind[row.kind as keyof typeof alarmKind]+'？'+(row.reason?'\n'+row.reason:''),confirmLabel:'取消闹钟',danger:true}))return
+    if(!await confirmDialog({title:'取消',message:'取消'+row.assistantName+'的'+alarmKind[row.kind as keyof typeof alarmKind]+'？取消后直接清理。',confirmLabel:'取消并清理',danger:true}))return
     cancelAlarm(row.assistantId,row.kind,row.id);setTick(t=>t+1)
   }
-  return <section className="workflow-list workflow-block" aria-label="定时任务与闹钟">
-    <h3>定时任务与闹钟</h3>
-    <p className="workflow-note">助手定的闹钟都在这里，定了就能查到。没有就是没定上。</p>
-    {!rows.length&&<p className="workflow-note workflow-empty">现在没有任何闹钟或定时任务。</p>}
+  function openNew(){setForm({kind:'routine',assistantId:defaultAssistant||people[0]?.id||'',name:'',instruction:'',time:'10:00',days:[],minutes:60,at:''})}
+  function openEdit(row:any){
+    if(row.kind==='routine')setForm({kind:'routine',id:row.id,assistantId:row.assistantId,name:row.name||'',instruction:row.reason||'',time:row.time,days:row.days||[]})
+    else if(row.kind==='checkpoint')setForm({kind:'checkpoint',assistantId:row.assistantId,name:'',instruction:row.reason||'',minutes:Math.max(1,Math.round((row.wakeAt-Date.now())/60000))})
+    else setForm({kind:'sentinel',assistantId:row.assistantId,name:'',instruction:'',minutes:Math.max(1,Math.round((row.wakeAt-Date.now())/60000))})
+  }
+  function saveForm(e:FormEvent){e.preventDefault();if(!form)return
+    let ok:any=null
+    if(form.kind==='routine')ok=form.id?updateRoutine(form.assistantId,form.id,form):addRoutine(form.assistantId,{...form,id:'routine-user-'+Date.now()})
+    else if(form.kind==='checkpoint')ok=setCheckpoint(form.assistantId,{goal:form.instruction,reason:form.instruction,wakeInMinutes:Number(form.minutes)})
+    else ok=setSentinelCheck(form.assistantId,Number(form.minutes))
+    if(ok){setForm(null);setTick(t=>t+1)}
+  }
+  return <section className="workflow-list workflow-block" aria-label="定时任务、闹钟与哨兵">
+    <h3>定时任务、闹钟与哨兵</h3>
+    <p className="workflow-note">他定的和你定的都在这里，能新建、编辑、取消。没有就是没定上。</p>
+    <button type="button" className="workflow-add-step" onClick={openNew}><IconPlus size={15}/> 新建定时 / 闹钟 / 哨兵</button>
+    {form&&<form className="workflow-editor" onSubmit={saveForm}>
+      <Select label="类型" value={form.kind} options={[{value:'routine',label:'每日定时'},{value:'checkpoint',label:'一次性闹钟'},{value:'sentinel',label:'哨兵查岗'}]} onChange={kind=>setForm({...form,kind,id:undefined})}/>
+      <div className="workflow-field"><span>助手</span><SoftSelect ariaLabel="助手" value={form.assistantId} options={people.map(p=>({value:p.id,label:p.name}))} onChange={assistantId=>setForm({...form,assistantId})}/></div>
+      {form.kind==='routine'&&<>
+        <label className="workflow-field">名称<input maxLength={80} value={form.name} placeholder="比如 论坛探索" onChange={e=>setForm({...form,name:e.target.value})}/></label>
+        <label className="workflow-field">每天时间<input type="time" required value={form.time} onChange={e=>setForm({...form,time:e.target.value})}/></label>
+        <div className="workflow-days" aria-label="星期">{[1,2,3,4,5,6,0].map((day,i)=><Check key={day} label={'周'+'一二三四五六日'[i]} checked={(form.days||[]).includes(day)} onChange={c=>setForm({...form,days:c?[...(form.days||[]),day]:(form.days||[]).filter((x:number)=>x!==day)})}/>)}</div>
+        <p className="workflow-note">不勾星期就是每天。</p>
+      </>}
+      {form.kind!=='routine'&&<label className="workflow-field">{form.kind==='sentinel'?'多少分钟后查岗':'多少分钟后唤醒'}<input type="number" min={1} max={10080} required value={form.minutes} onChange={e=>setForm({...form,minutes:e.target.value})}/></label>}
+      {form.kind!=='sentinel'&&<ExpandableTextarea fieldLabel={form.kind==='routine'?'到点做什么':'唤醒理由 / 要做什么'} fieldClassName="workflow-text" required rows={2} value={form.instruction} onChange={e=>setForm({...form,instruction:e.target.value})}/>}
+      <footer className="workflow-editor-actions"><button type="submit">{form.id?'保存修改':'设定'}</button><button type="button" onClick={()=>setForm(null)}>取消</button></footer>
+    </form>}
+    {!rows.length&&!form&&<p className="workflow-note workflow-empty">现在没有任何定时任务、闹钟或哨兵。</p>}
     {rows.map((row:any)=><article className="workflow-alarm" key={row.assistantId+row.kind+row.id}>
       <header><b>{row.assistantName} · {alarmKind[row.kind as keyof typeof alarmKind]}{row.name?' · '+row.name:''}</b>
-        <button type="button" onClick={()=>void cancel(row)}>取消</button></header>
+        <span><button type="button" onClick={()=>openEdit(row)}>编辑</button> <button type="button" onClick={()=>void cancel(row)}>取消</button></span></header>
       <p>下次唤醒：{row.wakeAt?<time dateTime={new Date(row.wakeAt).toISOString()}>{new Date(row.wakeAt).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',weekday:'short'})}</time>:'—'}
         {row.kind==='routine'&&<> · 每天 {row.time}{row.days?.length?' · 周'+row.days.map((d:number)=>'日一二三四五六'[d]).join('、'):''}</>} · {row.status}</p>
-      {row.reason&&<p className="workflow-note">理由：{row.reason}</p>}
-      {row.goal&&row.goal!==row.reason&&<p className="workflow-note">目标：{row.goal}</p>}
-      {row.setAt>0&&<p className="workflow-note">定于 {new Date(row.setAt).toLocaleString('zh-CN')}</p>}
+      {row.reason&&<p className="workflow-note">{row.kind==='routine'?'做什么':'理由'}：{row.reason}</p>}
       {row.lastFiredDay&&<p className="workflow-note">上次执行：{row.lastFiredDay}</p>}
     </article>)}
   </section>
-}
-
-const receiptKind={background:'仅后台，不发到聊天',memory:'记忆整理，不发到聊天',chat:'聊天',none:''}
-const receiptState={written:'已写入',pending:'等待写入',unknown:'当前聊天未找到这条消息',missing:'目标会话已不在列表'}
-function WorkflowReceiptLine({flow,chatReceipt,onOpenReceiptChat}:{flow:Workflow;chatReceipt:WorkflowPanelProps['chatReceipt'];onOpenReceiptChat:WorkflowPanelProps['onOpenReceiptChat']}){
-  const run=flow.lastRun
-  const entries=Array.isArray(run?.stepResults)?run.stepResults.filter((row):row is WorkflowReceipt=>
-    !!row&&Number.isInteger(row.index)&&row.index>=0&&row.index<16&&typeof row.id==='string').slice(0,16):[]
-  return <details className="workflow-receipt">
-    <summary><span>{run?'查看运行详情':'查看工作流指令'}</span><span aria-hidden="true" className="workflow-receipt-arrow"/></summary>
-    <div className="workflow-receipt-content">
-      {!entries.length&&<>
-        {run?.detail&&<p className="workflow-receipt-legacy">{run.detail}</p>}
-        <p className="workflow-note">{run?'这次运行没留下逐步详情。下面是当前配置，再运行一次会记录实际输出和去向。':'还没运行，下面是当前配置。'}</p>
-        <ol>{flow.steps.map((step,index)=><li key={step.id}>
-          <b>{index+1}. {stepOptions.find(x=>x.value===step.type)?.label}</b>
-          {'text' in step||'prompt' in step?<p className="workflow-receipt-text">{'text' in step?step.text:step.prompt}</p>:null}
-          {(step.type==='mcp'||step.type==='tools')&&<small>{workflowMcpAuto(step)?'助手按任务选工具':'仅用已勾选的 '+step.tools.length+' 个工具'} · 结果折叠在线内</small>}
-          {step.type==='prompt'&&<small>结果去向：{step.output==='chat'?'普通消息':step.output==='background'&&step.widgetId?'只更新小组件':'常聊窗口 · 折叠细线'}</small>}
-        </li>)}</ol>
-      </>}
-      {!!entries.length&&<ol>{entries.map(row=>{
-        const target=row.kind==='chat'&&row.conversationId&&row.deliveryId?chatReceipt?.(flow.assistantId,row.conversationId,row.deliveryId):undefined
-        const name=target?.title||row.conversationTitle||'原会话'
-        return <li key={row.id+':'+row.index}>
-          <b>{row.index+1}. {stepOptions.find(x=>x.value===row.type)?.label||'步骤'}
-            <small>{row.status==='failed'?'失败':row.status==='skipped'?'未执行':'完成'}</small>
-          </b>
-          {typeof row.instruction==='string'&&row.instruction&&<><small>运行时的{row.type==='fixed'?'文本':'指令'}</small><p className="workflow-receipt-text">{row.instruction}{row.instructionClipped?'…':''}</p></>}
-          {typeof row.output==='string'&&row.output&&row.output!==row.instruction&&<><small>实际输出</small><p className="workflow-receipt-text">{row.output}{row.outputClipped?'…':''}</p></>}
-          {row.kind==='chat'&&row.conversationId?<div className="workflow-receipt-target">
-            <small>发往「{name}」 · {target?receiptState[target.state]:'当前未核实是否写入'}{target?.archived?' · 已归档':''}</small>
-            {!!target&&target.state!=='missing'&&!target.archived&&onOpenReceiptChat&&<button type="button" onClick={()=>onOpenReceiptChat(flow.assistantId,row.conversationId!)}>打开对话</button>}
-          </div>:typeof row.detail==='string'&&row.detail?<small>{row.detail}</small>:receiptKind[row.kind]&&<small>{receiptKind[row.kind]}</small>}
-        </li>
-      })}</ol>}
-    </div>
-  </details>
 }
 
 function Check({label,ariaLabel,checked,onChange,disabled}:{label:string;ariaLabel?:string;checked:boolean;onChange:(value:boolean)=>void;disabled?:boolean}){
