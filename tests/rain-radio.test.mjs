@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {packFromZip,packCssVars,themeWindowArt,PACK_ICON_KEYS,PAGE_HEADER_ART_KEYS} from '../src/themePack.mjs'
+import {packFromZip,packCssVars,themeWindowArt,PACK_ICON_KEYS,MOOD_POSE_ICON_KEYS,PAGE_HEADER_ART_KEYS} from '../src/themePack.mjs'
 import {launcherVariantForTheme} from '../src/themeLauncher.mjs'
 const bytes=path=>readFileSync(new URL('../'+path,import.meta.url))
 test('sunny radio is a complete, offline skin and its pixel font never replaces body type',async()=>{
@@ -20,7 +20,12 @@ test('sunny radio is a complete, offline skin and its pixel font never replaces 
  assert.equal(css['--font-family'],undefined)
  assert.match(pack.font.src,/^data:font\/woff;base64,/)
  for(const slot of PAGE_HEADER_ART_KEYS.slice(1))assert.match(css['--paper-'+slot.slice(16)],/^url\("data:image\/webp;base64,/,slot)
- for(const name of PACK_ICON_KEYS)assert.match(pack.icons[name],/^data:image\/webp;base64,/,name)
+ for(const name of PACK_ICON_KEYS){
+  if(MOOD_POSE_ICON_KEYS.includes(name)&&!pack.icons[name]){
+   // Older installed packs can fall back to the newly registered PNGs.
+   assert.equal(bytes('public/ui-icons/'+name+'.png').subarray(0,8).toString('hex'),'89504e470d0a1a0a',name)
+  }else assert.match(pack.icons[name],/^data:image\/webp;base64,/,name)
+ }
  const {record,flowers}=themeWindowArt(pack)
  assert.ok(record&&flowers&&record!==flowers)
  assert.notEqual(css['--paper-chat'],css['--paper-circle-chat'])

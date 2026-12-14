@@ -318,13 +318,13 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
   -webkit-tap-highlight-color: transparent;
   user-select: none;
 }
-.qj-chat-title-line .qj-chat-mood{
+.qj-chat-mood{
   position:relative;display:inline-grid;place-items:center;flex:0 0 28px;
   inline-size:28px;block-size:32px;min-inline-size:0;padding:0;border:0;border-radius:0;
   background:transparent;box-shadow:none;color:var(--text-secondary);overflow:visible;
 }
-.qj-chat-title-line .qj-chat-mood:focus-visible{outline:1px solid var(--accent-color);outline-offset:-3px;border-radius:6px}
-.qj-chat-mood-glyph{display:block;inline-size:15px;block-size:15px;transform:translateX(-2px);animation:qj-emotion-appear 180ms ease-out both}
+.qj-chat-mood:focus-visible{outline:1px solid var(--accent-color);outline-offset:-3px;border-radius:6px}
+.qj-chat-mood-glyph{display:block;transform:translateX(-2px);animation:qj-emotion-appear 180ms ease-out both}
 .qj-chat-mood-hint{
   position:absolute;z-index:2;inset-block-start:calc(100% - 1px);inset-inline-start:50%;transform:translateX(-50%);
   border:1px solid var(--divider-color);border-radius:5px;background:var(--bg-surface);

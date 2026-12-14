@@ -127,3 +127,12 @@ export const IconCircleChat: IconComponent = props => <IconImage name="circle-ch
 export const IconMoments: IconComponent = props => <IconImage name="moments" {...props}/>
 
 export const IconWorkflow: IconComponent = props => <IconImage name="workflow" {...props}/>
+
+export const IconMoodQuiet: IconComponent = props => <IconImage name="mood-quiet" {...props}/>
+export const IconMoodBright: IconComponent = props => <IconImage name="mood-bright" {...props}/>
+export const IconMoodWarm: IconComponent = props => <IconImage name="mood-warm" {...props}/>
+export const IconMoodSly: IconComponent = props => <IconImage name="mood-sly" {...props}/>
+export const IconMoodTucked: IconComponent = props => <IconImage name="mood-tucked" {...props}/>
+export const IconMoodTired: IconComponent = props => <IconImage name="mood-tired" {...props}/>
+export const IconMoodSharp: IconComponent = props => <IconImage name="mood-sharp" {...props}/>
+export const IconMoodThinking: IconComponent = props => <IconImage name="mood-thinking" {...props}/>

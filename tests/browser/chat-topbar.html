@@ -55,7 +55,7 @@ try{
  ;(await until(()=>q('.qj-topbar button[aria-label="返回"]'),'找不到档案返回')).click()
  await checkUser('更新后的姓名')
  }
- await until(()=>mood()?.title==='雀跃'&&mood()?.querySelector('svg'),'返回聊天后小状态没有恢复')
+ await until(()=>mood()?.title==='雀跃'&&mood()?.querySelector('.qj-chat-mood-glyph'),'返回聊天后小状态没有恢复')
  const bar=header()
  if(location.search.includes('radio')&&!bar.closest('[data-radio]'))throw Error('预期使用晴空电台主题')
  const headerCss=getComputedStyle(bar)
@@ -66,8 +66,8 @@ try{
  if(!q('button[aria-label="返回"]',bar)||q('button[aria-label="打开侧边栏"]',bar)||!q('button[aria-label="查看当前助手资料"]',bar)||!cycle()||cycle().textContent.trim())throw Error('顶栏左侧入口或右侧助手切换图标不正确')
  const titleNode=q('.qj-chat-title-line strong')
  if(titleNode.textContent!=='晏未晞'||titleNode.scrollWidth>titleNode.clientWidth+1)throw Error('窄屏被心情挤掉助手名')
- const glyph=q('svg',mood()).getBoundingClientRect(),titleBox=titleNode.getBoundingClientRect()
- if(glyph.left<titleBox.right||Math.abs((glyph.top+glyph.bottom-titleBox.top-titleBox.bottom)/2)>2||glyph.width>16||mood().textContent.trim())throw Error('小人没和名字同行，或仍然太大、显示了短语')
+ const glyph=q('.qj-chat-mood-glyph',mood()).getBoundingClientRect(),titleBox=titleNode.getBoundingClientRect()
+ if(glyph.left<titleBox.right||Math.abs((glyph.top+glyph.bottom-titleBox.top-titleBox.bottom)/2)>2||glyph.width!==18||mood().textContent.trim())throw Error('小人没和名字同行，或仍然太大、显示了短语')
  const beforeTap=titleNode.getBoundingClientRect()
  mood().click()
  await until(()=>q('.qj-chat-mood-hint',mood())?.textContent==='雀跃','点击小人没有显示心情名')
@@ -84,8 +84,8 @@ try{
    if(!await seedEmotion(tag,i+2))throw Error('未写入 '+tag)
    window.dispatchEvent(new CustomEvent(EMOTION_UPDATED,{detail:first}))
    const badge=await until(()=>mood()?.dataset.emotion===tag&&mood(),'未刷新 '+tag)
-   if(badge.title!==tag||badge.getAttribute('aria-label')!=='当前心情：'+tag||!q('svg',badge))throw Error('状态图标或文字错误 '+tag)
-   poses.add(q('svg path',badge).getAttribute('d'))
+   if(badge.title!==tag||badge.getAttribute('aria-label')!=='当前心情：'+tag||!q('.qj-chat-mood-glyph[data-icon^=mood-]',badge))throw Error('状态图标或文字错误 '+tag)
+   poses.add(q('.qj-chat-mood-glyph',badge).dataset.icon)
  }
  if(poses.size<7)throw Error('小人姿势没有随心情区分')
  await seedEmotion('嗔怒',20)
@@ -99,7 +99,7 @@ try{
  if(!await seedEmotion('思念',1,peer,'想把这句晚安慢慢说完'))throw Error('乙助手状态写入失败')
  window.dispatchEvent(new CustomEvent(EMOTION_UPDATED,{detail:peer}))
  const peerMood=await until(()=>mood()?.title==='思念'&&mood(),'乙助手状态图标不见了')
- if(peerMood.textContent.trim()||!q('svg',peerMood)||q('.qj-chat-title-line strong').scrollWidth>q('.qj-chat-title-line strong').clientWidth+1)throw Error('切换后姓名或心情丢失')
+ if(peerMood.textContent.trim()||!q('.qj-chat-mood-glyph',peerMood)||q('.qj-chat-title-line strong').scrollWidth>q('.qj-chat-title-line strong').clientWidth+1)throw Error('切换后姓名或心情丢失')
 
  cycle().click()
  await until(()=>name()===people[2][1]&&q('.qj-chat')?.dataset.conversationId==='chatbar-2'&&!q('.qj-chat').textContent.includes('旧聊天-'),'未正确轮切到第三位助手')
@@ -129,6 +129,14 @@ try{
  const phone=q('[aria-label="打开小手机"]')
  phone.click()
  await until(()=>q('.qj-topbar button[aria-label="切换助手"]')&&!header(),'手机顶栏未统一助手切换胶囊')
+ }
+ if(statusOnly){
+  q('[aria-label="打开小手机"]').click()
+  const note=await until(()=>q('.phone-assistant-note'),'没有打开小手机首页')
+  const glyph=await until(()=>q('.phone-assistant-identity .qj-chat-mood-glyph[data-icon^=mood-]',note),'小手机没有显示同款 PNG 小人')
+  const titleBox=q('strong',note).getBoundingClientRect(),iconBox=glyph.getBoundingClientRect()
+  if(iconBox.width!==18||iconBox.left<titleBox.right||Math.abs((iconBox.top+iconBox.bottom-titleBox.top-titleBox.bottom)/2)>2||q('.qj-emotion-face',note))throw Error('小手机没有把 18px 小人放在名字同行')
+  if(q('.phone-state',note)?.textContent!=='在线')throw Error('小手机在线状态被覆盖')
  }
  q('#result').textContent='PASS'
  if(!statusOnly)root.unmount()

@@ -168,7 +168,7 @@ export function PhoneDesktop({person,name,avatar,online,selected,open,onSelect,o
     {selected ? item?<div className="phone-open-widget" key={item.id}>{widget(person,item,onEvent)}</div>:<p role="status">这个互动组件已不可用。</p> : <>
       <div ref={launcherScroll} className="phone-launcher-scroll">
       <section className="phone-assistant-note" aria-label="助手状态">
-        <span className="qj-avatar">{avatar}</span><div><strong>{name}</strong><AssistantEmotionBadge assistantId={person} fallback="今天还没留下心情"/></div>
+        <span className="qj-avatar">{avatar}</span><div className="phone-assistant-identity"><strong>{name}</strong><AssistantEmotionBadge assistantId={person} variant="compact"/></div>
         <small className="phone-state">{online?'在线':'离线'}</small>
       </section>
       <span id="phone-launcher-keys" className="phone-launcher-sr">长按拖动排序，或使用 Alt 加方向键移动图标。</span>

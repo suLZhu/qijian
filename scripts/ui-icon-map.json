@@ -73,5 +73,13 @@
   "expand": "maximize-2",
   "circle-chat": "project:circle-chat",
   "moments": "project:moments",
-  "workflow": "project:workflow"
+  "workflow": "project:workflow",
+  "mood-quiet": "project:mood-quiet",
+  "mood-bright": "project:mood-bright",
+  "mood-warm": "project:mood-warm",
+  "mood-sly": "project:mood-sly",
+  "mood-tucked": "project:mood-tucked",
+  "mood-tired": "project:mood-tired",
+  "mood-sharp": "project:mood-sharp",
+  "mood-thinking": "project:mood-thinking"
 }
