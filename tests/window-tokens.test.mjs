@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {
   DEFAULT_WINDOW_TOKEN_THRESHOLD,estimateWindowTokens,formatWindowTokens,
-  normalizeWindowTokenThreshold,windowTokenState,
+  normalizeWindowTokenThreshold,readWindowTokenThreshold,windowTokenState,
 } from '../src/windowTokens.mjs'
 
 test('本窗 token 估算：中英文、附件文本与图片',()=>{
@@ -24,6 +24,8 @@ test('阈值状态：未到、到阈值提醒、稍后后涨够再提醒、关�
   assert.equal(windowTokenState(999999,0).remind,false)
   assert.equal(normalizeWindowTokenThreshold('12345'),DEFAULT_WINDOW_TOKEN_THRESHOLD)
   assert.equal(normalizeWindowTokenThreshold('0'),0)
+  assert.equal(readWindowTokenThreshold({getItem:()=>null}),DEFAULT_WINDOW_TOKEN_THRESHOLD)
+  assert.equal(readWindowTokenThreshold({getItem:()=>"0"}),0)
   assert.equal(formatWindowTokens(999),'999')
   assert.equal(formatWindowTokens(12345),'12.3k')
   assert.equal(formatWindowTokens(200000),'200k')

@@ -39,6 +39,7 @@ export function formatWindowTokens(value){
   return (k>=100?String(Math.round(k)):k.toFixed(1).replace(/\.0$/,''))+'k'
 }
 export function normalizeWindowTokenThreshold(value){
+  if(value==null||(typeof value==='string'&&!value.trim()))return DEFAULT_WINDOW_TOKEN_THRESHOLD
   const n=Number(value)
   return WINDOW_TOKEN_THRESHOLDS.includes(n)?n:DEFAULT_WINDOW_TOKEN_THRESHOLD
 }

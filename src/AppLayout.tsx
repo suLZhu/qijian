@@ -832,9 +832,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view==='settings'&&section==='供应商与订阅'&&<div id="vendor-detail-top-actions" className="qj-vendor-top-actions"/>}
       <PaperHeaderPrint slot={headerArtSlot}
         appearance={assistantIconScope?(view==='chat'?activeChatStyle:phoneThemeStyle):undefined}/>
-    </header>}
-    {view==='chat'&&activeConversation?.id&&<WindowTokenBar key={person+':'+activeConversation.id} conversationId={activeConversation.id} messages={actualMessages} style={activeChatStyle}
+      {view==='chat'&&activeConversation?.id&&<WindowTokenBar key={person+':'+activeConversation.id} conversationId={activeConversation.id} messages={actualMessages} radio={Boolean(props.radioAssistant??radio)}
       onArchiveAndStartNew={props.onArchiveAndStartNew?()=>props.onArchiveAndStartNew!(activeConversation.id,person):undefined}/>}
+    </header>}
+
     {view==='chat'&&errorNotice&&<div className="qj-chat-error assistant-theme-scope" style={activeChatStyle} role="alert">
       <div className="qj-chat-error-copy">
         <strong>{errorNotice.startsWith('重新生成')?'重新生成失败':'聊天提示'}</strong>

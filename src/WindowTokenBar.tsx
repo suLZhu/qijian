@@ -1,4 +1,4 @@
-import {useMemo,useState,type CSSProperties} from 'react'
+import {useMemo,useState} from 'react'
 import {confirmDialog} from './uiDialog'
 import {
   WINDOW_TOKEN_DISMISSED_KEY,WINDOW_TOKEN_THRESHOLD_KEY,WINDOW_TOKEN_THRESHOLDS,
@@ -13,10 +13,10 @@ function readDismissed(conversationId:string){
   }catch{return 0}
 }
 
-export function WindowTokenBar({conversationId,messages,style,onArchiveAndStartNew}:{
+export function WindowTokenBar({conversationId,messages,radio,onArchiveAndStartNew}:{
   conversationId:string
   messages:readonly unknown[]
-  style?:CSSProperties
+  radio?:boolean
   onArchiveAndStartNew?:()=>void
 }){
   const [threshold,setThreshold]=useState(()=>readWindowTokenThreshold(localStorage))
@@ -24,7 +24,7 @@ export function WindowTokenBar({conversationId,messages,style,onArchiveAndStartN
   const [open,setOpen]=useState(false)
   const tokens=useMemo(()=>estimateWindowTokens(messages),[messages])
   const state=windowTokenState(tokens,threshold,dismissedAt)
-  if(!conversationId||!messages.length)return null
+  if(!conversationId)return null
 
   const chooseThreshold=(value:number)=>{
     setThreshold(value)
@@ -47,19 +47,24 @@ export function WindowTokenBar({conversationId,messages,style,onArchiveAndStartN
     if(accepted)onArchiveAndStartNew?.()
   }
 
-  return <div className={'qj-window-tokens assistant-theme-scope'+(state.remind?' is-over':'')} style={style}>
+  const progress=state.ratio*100
+  const label='本窗约 '+formatWindowTokens(tokens)+' tokens'+(threshold?'，换窗提醒阈值 '+formatWindowTokens(threshold):'，换窗提醒已关闭')
+  return <div className={'qj-window-tokens'+(state.over?' is-over':'')} data-radio-rail={radio||undefined}>
     <button type="button" className="qj-window-tokens-main" aria-expanded={open}
-      aria-label={'本窗约 '+formatWindowTokens(tokens)+' tokens'+(threshold?'，换窗提醒阈值 '+formatWindowTokens(threshold):'，换窗提醒已关闭')}
-      onClick={()=>setOpen(v=>!v)}>
-      <span>本窗约 {formatWindowTokens(tokens)}{threshold?' / '+formatWindowTokens(threshold):''} tokens</span>
-      {threshold>0&&<span className="qj-window-tokens-track" aria-hidden="true"><i style={{inlineSize:Math.round(state.ratio*100)+'%'}}/></span>}
+      aria-label={label} title={label} onClick={()=>setOpen(v=>!v)}>
+      {radio
+        ? <svg className="qj-window-tokens-circuit" viewBox="0 0 390 12" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M3 8h86l6-5h38l6 5h92l5-4h95l5 4h49" pathLength="100" strokeDasharray={progress+' 110'}/>
+          </svg>
+        : <span className="qj-window-tokens-track" aria-hidden="true"><i style={{inlineSize:progress+'%'}}/></span>}
     </button>
-    {state.remind&&onArchiveAndStartNew&&<>
-      <span className="qj-window-tokens-hint">可以换窗了</span>
-      <button type="button" className="qj-window-tokens-archive" onClick={()=>void archive()}>归档并开新窗</button>
+    {state.remind&&onArchiveAndStartNew&&!open&&<div className="qj-window-tokens-notice" role="status">
+      <span className="qj-window-tokens-hint">这扇窗快聊满了</span>
       <button type="button" className="qj-window-tokens-later" onClick={dismiss}>稍后</button>
-    </>}
+      <button type="button" className="qj-window-tokens-archive" onClick={()=>void archive()}>归档并开新窗</button>
+    </div>}
     {open&&<div className="qj-window-tokens-panel" role="group" aria-label="换窗提醒阈值">
+      <strong>本窗约 {formatWindowTokens(tokens)} tokens</strong>
       <small>整个窗口累计内容的本地估算；每轮实际发送仍是最近消息加记忆注入。到了阈值提醒你归档换新窗，归档原文仍可搜。</small>
       <div className="qj-window-tokens-options">
         {WINDOW_TOKEN_THRESHOLDS.map(value=><button key={value} type="button" aria-pressed={threshold===value}
