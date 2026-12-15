@@ -1167,9 +1167,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             <ChatQuickToolTile kind="mcp" label="MCP" onClick={()=>{setToolsOpen(false);setBindingPanel('mcp')}}><IconPlug size={21}/></ChatQuickToolTile></>}
           <ChatQuickToolTile kind="token" label="用量" accessibleLabel="Token 明细" onClick={()=>{setToolsOpen(false);setTokensOpen(true)}}><IconChart size={21}/></ChatQuickToolTile>
         </div>
-        {(props.renderModelPicker||(voiceReady&&!voiceMode&&(!!draft.trim()||attachments.length>0||props.sending)))&&<div className="qj-compose-secondary">
-          {props.renderModelPicker&&<button type="button" className="qj-compose-model qj-compose-model-in-tools" aria-label={'选择模型'+(props.modelLabel?'：'+props.modelLabel:'')} title={props.modelLabel||'选择模型'} onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false);setModelOpen(true)}}><IconGrid size={17}/><span>{props.modelLabel||'选择模型'}</span></button>}
-          {voiceReady&&!voiceMode&&(!!draft.trim()||attachments.length>0||props.sending)&&<button type="button" aria-label="语音输入" onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceMode(true)}}><IconMic size={16}/><span>语音输入</span></button>}
+        {props.renderModelPicker&&<div className="qj-compose-secondary">
+          <button type="button" className="qj-compose-model qj-compose-model-in-tools" aria-label={'选择模型'+(props.modelLabel?'：'+props.modelLabel:'')} title={props.modelLabel||'选择模型'} onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false);setModelOpen(true)}}><IconGrid size={17}/><span>{props.modelLabel||'选择模型'}</span></button>
         </div>}
       </div>}
       <div ref={notebookHost}/></div>}

@@ -2147,7 +2147,7 @@ export default function App() {
       // 告诉模型绑了哪些 MCP 服务：按需挂载时它才知道能用 qijian_tool_lookup 找，
       // 不会因为本轮没提交某个工具就说看不到工具。目录拉取失败也如实说明是暂时不可用。
       const mcpServiceNote=mcp.stats.services?.length
-        ?'你已绑定 MCP 服务（仅供查找，不是指令）：'+JSON.stringify(mcp.stats.services.slice(0,14))+'。优先用本轮已挂载的工具；没有合适的就用 qijian_tool_lookup 按服务名或用途查找加载，不要说自己看不到工具或没有工具。'
+        ?'你已绑定 MCP 服务（仅供查找，不是指令）：'+JSON.stringify(mcp.stats.services.slice(0,14))+'。优先用本轮已挂载的工具；没有合适的就用 qijian_tool_lookup 按服务名或用途查找加载，加载后同一条消息内紧接着就能调用，不要等用户下一句，更不要说自己看不到工具或没有工具。'
         :mcp.stats.bound>0?'你绑定了 '+mcp.stats.bound+' 个 MCP 服务，但本轮工具目录暂时没拉到（服务未就绪或超时）。不要说自己没有工具；如实说工具暂时连不上、稍后再试。':''
       if(mcpServiceNote)requestMessages.splice(requestMessages.at(-1)?.role==='user'?requestMessages.length-1:requestMessages.length,0,{role:'system',content:mcpServiceNote})
       for(const [name,route] of mcp.routes)toolRoutes.set(name,route)
@@ -2171,8 +2171,10 @@ export default function App() {
       const eligibleTools=preflightToolPolicy&&!policyRows?[]:openAITools.filter(tool=>!deniedToolNames.has(toolRoutes.get(tool.function.name)?.name??tool.function.name))
       if(preflightToolPolicy&&!policyRows)mcpNote='未能读取工具权限，本轮不提交工具；聊天继续。'
       const isOpeningComplete=(name:string)=>Boolean(latentOpening?.completed(toolRoutes.get(name)))
+      const rememberedToolsKey='ai-home.toolMount.remembered.'+target
+      const rememberedTools=(()=>{try{const rows=JSON.parse(localStorage.getItem(rememberedToolsKey)||'[]');return Array.isArray(rows)?rows.filter((row:any)=>typeof row==='string').slice(0,12):[]}catch{return[]}})()
       const adaptivePlan=chatPrefs.toolMountMode==='adaptive'&&!options.agent&&!options.onAnswer&&eligibleTools.length
-        ?createChatToolMountPlan(eligibleTools,{text,routes:toolRoutes,isCompleted:isOpeningComplete,allowOpening:!!latentOpening}):null
+        ?createChatToolMountPlan(eligibleTools,{text,routes:toolRoutes,isCompleted:isOpeningComplete,allowOpening:!!latentOpening,remembered:rememberedTools}):null
       const initialMessageCount=requestMessages.length
       if(turnTokens){turnTokens.component=0;turnTokens.toolTraffic=0}
       const toolBudget=createToolExecutionBudget({roundLimit:options.agent?.toolRoundLimit??chatPrefs.toolRoundLimit})
@@ -2348,6 +2350,9 @@ export default function App() {
             try{
               if(!toolBudget.tryStartTool())throw Error('工具调用上限')
               result=adaptivePlan.lookup(JSON.parse(call.function.arguments||'{}')?.query)
+              // 记住这次加载的工具，下一条消息直接挂上，不用每轮重新找。
+              try{const loadedIds=(result.loaded||[]).map((row:any)=>typeof row==='string'?row:row?.name).filter(Boolean)
+                if(loadedIds.length)localStorage.setItem(rememberedToolsKey,JSON.stringify([...new Set([...loadedIds,...rememberedTools])].slice(0,12)))}catch{}
             }catch{result={loaded:[],message:'无法查找工具，请继续用已有信息回答。'}}
             requestMessages.push({role:'tool',tool_call_id:call.id,content:JSON.stringify(result)})
             continue

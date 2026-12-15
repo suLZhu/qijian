@@ -35,6 +35,7 @@ test('routing keeps capabilities separate and expands only permitted, matching t
  assert.deepEqual(plan.lookup('不在绑定中的 ghost').loaded,[])
  assert.deepEqual(plan.lookup('weather_fetch').loaded,[{name:'mcp_a_weather_fetch',category:'weather'}])
  assert(names(plan.schemas()).includes('mcp_a_weather_fetch'))
+ plan.lookup('forum_search')
  assert(!names(plan.schemas()).includes(TOOL_LOOKUP))
 })
 
@@ -95,4 +96,16 @@ test('用户问工具/MCP 时直接挂上 MCP 工具，不让助手说看不到'
  const plan=createChatToolMountPlan(all,{text:'你看得到工具吗？MCP 还在吗',routes})
  const mounted=names(plan.schemas())
  assert.ok(mounted.some(name=>name.startsWith('mcp_a_')),mounted.join(','))
+})
+
+test('lookup 加载的工具下一条消息直接挂上，文案不让模型等用户下一句',()=>{
+ const first=createChatToolMountPlan(all,{text:'为什么会这样',routes})
+ const found=first.lookup('weather_fetch')
+ assert.match(found.message,/同一条消息内/)
+ assert.match(found.message,/不需要等用户再发消息/)
+ const loadedIds=found.loaded.map(row=>row.name)
+ const next=createChatToolMountPlan(all,{text:'为什么会这样',routes,remembered:loadedIds})
+ assert(names(next.schemas()).includes('mcp_a_weather_fetch'))
+ const stale=createChatToolMountPlan(all,{text:'晚安',routes,remembered:['mcp_ghost_tool']})
+ assert(!names(stale.schemas()).some(name=>name.includes('ghost')))
 })

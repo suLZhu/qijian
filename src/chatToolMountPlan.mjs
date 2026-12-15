@@ -69,7 +69,7 @@ function rank(query,entry,fromIndex){
   return score
 }
 
-export function createChatToolMountPlan(tools,{text='',routes=new Map(),isCompleted=()=>false,allowOpening=false}={}){
+export function createChatToolMountPlan(tools,{text='',routes=new Map(),isCompleted=()=>false,allowOpening=false,remembered=[]}={}){
   const entries=[]
   for(const tool of tools){
     const id=tool?.function?.name
@@ -111,6 +111,10 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),isComple
   }
   for(const row of entries)if(['search_history','read_context','search_by_time','memory_store_candidate','set_alarm','get_weather'].includes(row.id))add(row) // 自主回忆工具常驻挂载，不靠话术触发；get_weather 为工作流内置
   for(const row of entries)if(row.id==='chat_send_image'||row.id==='autonomous_app_lock'||row.id==='autonomous_app_unlock'||row.id.startsWith('phone_file_')||row.id==='phone_files_list')add(row) // Already gated by authorization/state before entering the plan.
+  // 上一条消息里 lookup 加载过的工具直接带上：计划每条消息重建，
+  // 不记住的话助手每轮都要重新找、还会误以为要等用户下一句才挂载。
+  let rememberedCount=0
+  for(const id of remembered){if(rememberedCount>=8)break;const row=entries.find(e=>e.id===id);if(row&&!isCompleted(row.id)&&row.name!=='latent_session_start'&&add(row,18_000))rememberedCount++}
   select(text,6)
   if(/看得到|看不到|有哪些工具|什么工具|工具还在|mcp\s*还在/i.test(text)){
     let added=0
@@ -120,14 +124,14 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),isComple
   return {
     schemas(includeLookup=true){
       const result=entries.filter(row=>selected.has(row.id)&&!isCompleted(row.id)).map(row=>row.tool)
-      if(includeLookup&&lookups<2&&selected.size<14&&entries.some(row=>!selected.has(row.id)&&!isCompleted(row.id)&&row.name!=='latent_session_start'))result.push(LOOKUP)
+      if(includeLookup&&lookups<3&&selected.size<14&&entries.some(row=>!selected.has(row.id)&&!isCompleted(row.id)&&row.name!=='latent_session_start'))result.push(LOOKUP)
       return result
     },
     lookup(query){
-      if(typeof query!=='string'||!query.trim()||query.length>120||lookups>=2)return {loaded:[],message:'查找已达上限或查询无效。请用已有信息回复。'}
+      if(typeof query!=='string'||!query.trim()||query.length>120||lookups>=3)return {loaded:[],message:'查找已达上限或查询无效。请用已有信息回复。'}
       lookups++
-      const loaded=select(query,4,true)
-      return {loaded,message:loaded.length?'匹配工具的参数会在下一轮挂载；尚未执行任何工具。':'没有匹配到新工具。请用已有信息回复，不要猜测工具名。'}
+      const loaded=select(query,6,true)
+      return {loaded,message:loaded.length?'工具已加载：紧接着的下一次请求（同一条消息内）就能直接调用，不需要等用户再发消息，也不要回复说下一轮才能用。现在就调用需要的工具。尚未执行任何工具。':'没有匹配到新工具。请用已有信息回复，不要猜测工具名。'}
     },
   }
 }
