@@ -384,7 +384,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
         people, storage: localStorage,
         available: backupFilesAvailable, list: listBackupFiles,
         save: saveBackupFile, read: readBackupFile, remove: deleteBackupFile,
-        build: buildBackupPayload,
+        build: buildBackupPayload, force: true,
       })
       if (result.errors?.length) throw new Error('快照失败：' + result.errors.map(item => item.error).join('；'))
       setMessage('自动快照已存 ' + result.saved.length + ' 份' + (result.pruned.length ? '，清理旧快照 ' + result.pruned.length + ' 份' : ''))

@@ -37,10 +37,32 @@ export function writeAutoSnapshotState(storage, state) {
   try { storage?.setItem(AUTO_SNAPSHOT_STATE_KEY, JSON.stringify(state)) } catch { /* 配额满时下次启动会重试 */ }
 }
 
-export function dueSnapshotTiers(state, now = Date.now()) {
+export function snapshotTimeFromName(name) {
+  const match = /^栖间-自动快照-(?:recent|weekly|monthly)-(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})(\d{2})\.json$/.exec(String(name || ''))
+  if (!match) return 0
+  const [, year, month, day, hour, minute, second] = match
+  const time = new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second)).getTime()
+  return Number.isFinite(time) ? time : 0
+}
+
+// 状态记录可能因 localStorage 配额、恢复旧数据等原因丢失；已有文件本身
+// 也是到期证据，不能只认 state.last，否则每次打开都会三档重存。
+export function latestSnapshotTimes(files) {
+  const latest = {}
+  for (const file of files || []) {
+    const tier = snapshotTierFromName(file?.name)
+    if (!tier) continue
+    const time = Math.max(snapshotTimeFromName(file.name), Number(file.modifiedAt) || 0)
+    if (time > (latest[tier] || 0)) latest[tier] = time
+  }
+  return latest
+}
+
+export function dueSnapshotTiers(state, now = Date.now(), files = []) {
   if (!state?.enabled) return []
+  const latest = latestSnapshotTimes(files)
   return SNAPSHOT_TIERS.filter(tier => {
-    const last = Number(state.last?.[tier.id]) || 0
+    const last = Math.max(Number(state.last?.[tier.id]) || 0, latest[tier.id] || 0)
     return now - last >= tier.intervalMs
   }).map(tier => tier.id)
 }
@@ -58,12 +80,17 @@ export function snapshotPrunePlan(files) {
 
 // 到期才跑；一份整体备份内容写进每个到期档位，逐份读回校验
 // （内容一致 + 完整性清单），全过才记时间并清理超额旧份。
-export async function runAutoSnapshot({ people, storage, now = Date.now(), available, list, save, read, remove, build }) {
+export async function runAutoSnapshot({ people, storage, now = Date.now(), available, list, save, read, remove, build, force = false }) {
   const state = readAutoSnapshotState(storage)
   if (!state.enabled) return { skipped: 'disabled', saved: [], pruned: [] }
   if (!available()) return { skipped: 'unavailable', saved: [], pruned: [] }
-  const due = dueSnapshotTiers(state, now)
-  if (!due.length) return { skipped: 'not-due', saved: [], pruned: [] }
+  const existing = list()
+  const pruned = []
+  for (const name of snapshotPrunePlan(existing)) {
+    if (remove(name)) pruned.push(name)
+  }
+  const due = force ? SNAPSHOT_TIERS.map(tier => tier.id) : dueSnapshotTiers(state, now, existing)
+  if (!due.length) return { skipped: 'not-due', saved: [], pruned }
   const payload = await build('full', people)
   const content = JSON.stringify(payload)
   const saved = []
@@ -84,7 +111,6 @@ export async function runAutoSnapshot({ people, storage, now = Date.now(), avail
     }
   }
   writeAutoSnapshotState(storage, state)
-  const pruned = []
   if (saved.length) {
     for (const name of snapshotPrunePlan(list())) {
       if (remove(name)) pruned.push(name)

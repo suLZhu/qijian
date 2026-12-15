@@ -584,7 +584,7 @@ export default function App() {
             save:native.saveBackupFile,read:native.readBackupFile,remove:native.deleteBackupFile,
             build:buildBackupPayload,
           })
-          if(result.saved.length||result.errors?.length)bootLog('auto-snapshot',JSON.stringify(result))
+          if(result.saved.length||result.pruned?.length||result.errors?.length)bootLog('auto-snapshot',JSON.stringify(result))
         }catch(error){bootLog('auto-snapshot-failed',String((error as Error)?.message||error))}
       })()
     },10000)

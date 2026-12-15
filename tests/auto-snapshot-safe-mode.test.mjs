@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { attachBackupManifest, verifyBackupManifest, canonicalJson } from '../src/backupManifest.mjs'
-import { dueSnapshotTiers, runAutoSnapshot, snapshotFileName, snapshotPrunePlan, snapshotTierFromName, readAutoSnapshotState } from '../src/autoSnapshot.mjs'
+import { dueSnapshotTiers, runAutoSnapshot, snapshotFileName, snapshotPrunePlan, snapshotTierFromName, readAutoSnapshotState, latestSnapshotTimes } from '../src/autoSnapshot.mjs'
 import { savePreRestoreBackup } from '../src/backupService.mjs'
 import { enterSafeMode, exitSafeMode, markBootOk, recordBootAttempt, recordCrash, lastCrash, safeModeState } from '../src/safeMode.mjs'
 import { makeBackupEnvelope, parseBackup } from '../src/backups.mjs'
@@ -70,6 +70,7 @@ test('自动快照运行：到期存三档读回校验，未到期跳过，失�
   assert.equal(readAutoSnapshotState(storage).last.recent, deps.now)
   const second = await runAutoSnapshot({ ...deps, now: deps.now + 3600e3 })
   assert.equal(second.skipped, 'not-due')
+  store.clear()
   const failing = await runAutoSnapshot({
     ...deps, storage: memoryStorage(), now: deps.now,
     save: () => ({ ok: false, error: '磁盘满' }),
@@ -113,4 +114,30 @@ test('安全模式：连崩三次触发，正常挂载清零，进出与崩溃�
   assert.equal(safeModeState(storage).active, false)
   recordCrash(storage, new Error('boom'))
   assert.equal(lastCrash(storage).message, 'boom')
+})
+
+
+test('自动快照状态丢失时认已有文件，不在同一天三档重存并清理超额', async () => {
+  const now = new Date(2026, 11, 15, 19, 10).getTime()
+  const store = new Map()
+  for (const tier of ['recent', 'weekly', 'monthly']) {
+    for (const time of ['162833', '172229', '172303', '172723']) {
+      store.set('栖间-自动快照-' + tier + '-2026-12-15-' + time + '.json', '{}')
+    }
+  }
+  assert.equal(latestSnapshotTimes([...store.keys()].map(name => ({ name }))).recent,
+    new Date(2026, 11, 15, 17, 27, 23).getTime())
+  const result = await runAutoSnapshot({
+    people: ['a'], storage: memoryStorage(), now,
+    available: () => true,
+    list: () => [...store.keys()].map(name => ({ name, modifiedAt: 0 })),
+    save: () => { throw new Error('不应重存') },
+    read: () => null,
+    remove: name => store.delete(name),
+    build: async () => { throw new Error('不应构建备份') },
+  })
+  assert.equal(result.skipped, 'not-due')
+  assert.equal(result.saved.length, 0)
+  assert.equal(result.pruned.length, 2)
+  assert.equal(store.size, 10)
 })

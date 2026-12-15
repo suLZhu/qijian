@@ -67,6 +67,16 @@ async function prune(bridge,binding,prefix,keep) {
   const entries=names(await bridge.list(binding,'backups'),prefix)
   for (const name of entries.slice(keep)) await bridge.remove(binding,'backups/'+name)
 }
+async function pruneSnapshots(bridge,binding,keep=3) {
+  const entries=names(await bridge.list(binding,'snapshots'),'snapshot')
+  for (const name of entries.slice(keep)) await bridge.remove(binding,'snapshots/'+name)
+}
+async function pruneLogHeads(bridge,binding,epoch) {
+  const heads=(await bridge.list(binding,'logs'))
+    .filter(name=>name.startsWith('head-'+epoch+'-') && name.endsWith('.json'))
+    .sort((a,b)=>Number(b.slice(('head-'+epoch+'-').length,-5))-Number(a.slice(('head-'+epoch+'-').length,-5)))
+  for (const name of heads.slice(1)) await bridge.remove(binding,'logs/'+name)
+}
 
 function countData(payload) {
   return JOURNALED_TABLES.filter(name=>name !== 'memoryControls').reduce((sum,name)=>sum+payload.tables[name].length,0) +
@@ -91,6 +101,7 @@ async function writeSnapshot(bridge,binding,snapshot,{preUpgrade=false}={}) {
     await prune(bridge,binding,'last_verified',1)
   }
   await prune(bridge,binding,'rolling',7)
+  await pruneSnapshots(bridge,binding,3)
 }
 
 async function boundDirectory(bridge) {
@@ -141,6 +152,47 @@ async function recordChatJournal(db,epoch,chat,baseline=false) {
   })
 }
 
+async function compactFixedLogs(bridge,binding,epoch) {
+  const entries=await bridge.list(binding,'logs')
+  const dirs=entries.filter(name=>/^assistant-[a-f0-9]{32}$/.test(name))
+  const byDir=new Map()
+  let total=0
+  for (const dir of dirs) {
+    const files=(await bridge.list(binding,'logs/'+dir))
+      .filter(name=>name.startsWith('events-'+epoch+'-') && name.endsWith('.jsonl'))
+    byDir.set(dir,files); total+=files.length
+  }
+  if (total<=200) return 0
+  let removed=0
+  for (const [dir,files] of byDir) {
+    if (files.length<=1) continue
+    const events=[]
+    for (const name of files) events.push(...await parseLogSegment(await bridge.read(binding,'logs/'+dir+'/'+name),epoch))
+    events.sort((a,b)=>a.seq-b.seq)
+    const unique=events.filter((event,index)=>index===0 || event.seq!==events[index-1].seq || JSON.stringify(event)!==JSON.stringify(events[index-1]))
+    const chunks=[]; let chunk=[],bytes=0
+    for (const event of unique) {
+      const size=textEncoder.encode(JSON.stringify(event)).length
+      if (chunk.length && bytes+size>1024*1024) { chunks.push(chunk); chunk=[]; bytes=0 }
+      chunk.push(event); bytes+=size
+    }
+    if (chunk.length) chunks.push(chunk)
+    const keep=new Set()
+    for (const part of chunks) {
+      const name='events-'+epoch+'-'+part[0].seq+'-'+part.at(-1).seq+'.jsonl'
+      keep.add(name)
+      if (!files.includes(name)) {
+        await writeVerified(bridge,binding,'logs/'+dir+'/'+name,await createLogSegment(part),text=>parseLogSegment(text,epoch))
+      }
+    }
+    for (const name of files) {
+      if (!keep.has(name) && await bridge.remove(binding,'logs/'+dir+'/'+name)) removed++
+    }
+  }
+  await pruneLogHeads(bridge,binding,epoch)
+  return removed
+}
+
 async function flushBound(bridge,binding,db,epoch) {
   let written=0
   for (let pass=0;pass<8;pass++) {
@@ -176,6 +228,7 @@ async function flushBound(bridge,binding,db,epoch) {
     const head={epoch,through}
     const manifest=JSON.stringify({...head,checksum:await sha256(JSON.stringify(head))})
     await writeVerified(bridge,binding,'logs/head-'+epoch+'-'+through+'.json',manifest,JSON.parse)
+    await pruneLogHeads(bridge,binding,epoch)
     await acknowledge(db,batch)
     written+=batch.length
   }
@@ -212,6 +265,7 @@ export function flushFixedDirectory({bridge=memoryDirectoryBridge(),storage=glob
       db ??= await warmupLocalMemory()
       await recordChatJournal(db,state.epoch,readChat(storage))
       const count=await flushBound(bridge,status.binding,db,state.epoch)
+      await compactFixedLogs(bridge,status.binding,state.epoch)
       if (count) saveStatus(storage,status.binding,{error:null})
       return count
     } catch(error) {
@@ -515,5 +569,13 @@ export async function maintainFixedDirectory({storage=globalThis.localStorage,..
   const state=directoryState(storage)
   if (!state) return 0
   if (state.needsBaseline || storage.getItem(CHECKPOINT_KEY)?.startsWith(state.epoch+':')) return saveFixedDirectory({storage,...options})
+  const saved=storageState(storage)
+  const lastBackup=saved?.binding===state.binding ? Date.parse(saved.lastBackup || '') : NaN
+  const attemptKey='ai-home.fixedCheckpointAttempt'
+  const lastAttempt=Number(storage.getItem(attemptKey)) || 0
+  if ((!Number.isFinite(lastBackup) || Date.now()-lastBackup>=24*60*60*1000) && Date.now()-lastAttempt>=24*60*60*1000) {
+    try { storage.setItem(attemptKey,String(Date.now())) } catch {}
+    return saveFixedDirectory({storage,...options})
+  }
   return flushFixedDirectory({storage,...options})
 }
