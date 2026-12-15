@@ -1,7 +1,7 @@
 {
   "name": "ai-home",
   "private": true,
-  "version": "5.102-test",
+  "version": "5.103-test",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -1,4 +1,5 @@
 import {groupWorkflowTraces} from './workflowHandoff.mjs'
+import {hasChatTaskLine} from './taskChatLine.mjs'
 import LaunchSplash from './LaunchSplash'
 import {writeClipboardText} from './nativeSystem.mjs'
 import {bootLog} from './bootLog.mjs'
@@ -906,7 +907,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
               </Fragment>)}
             </ChatTaskLine>
             :echo?.instruction?<ChatTaskLine label="工作流指令"><small>运行指令</small><p>{instruction}</p></ChatTaskLine>
-            :m.taskRunId&&!autonomousNote&&!m.id?.startsWith('workflow-output:')?<ChatTaskLine label="任务详情"><p>{instruction||m.contextNote||'定时任务'}</p></ChatTaskLine>:null
+            :hasChatTaskLine(m)?<ChatTaskLine label={m.contextNote==='定时任务'?'定时任务记录':'任务详情'}><small>{m.contextNote||'定时任务'}</small><p>{instruction||m.contextNote||'定时任务'}</p></ChatTaskLine>:null
           const showReasoning=Boolean(display.showReasoning&&m.reasoning)
           const calls=(display.showToolCalls||m.toolTraceAlways)&&m.role==='assistant'&&m.id
             ?callsForReply(toolCalls,activeConversation?.id||'',person,m.id,m.toolRunId):[]
