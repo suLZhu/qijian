@@ -1,0 +1,32 @@
+.qj-window-tokens{
+  position:relative;z-index:1;flex:none;display:flex;align-items:center;gap:var(--space-1);
+  padding:2px max(var(--space-2),var(--qj-safe-right,0px)) 4px max(var(--space-2),var(--qj-safe-left,0px));
+  background-color:var(--chat-topbar-bg,var(--bg-surface));
+  border-bottom:var(--border-width) var(--border-style) var(--chat-topbar-divider,var(--border-color));
+  color:var(--text-secondary);font-size:11px;line-height:1.4;
+}
+.qj-window-tokens-main{display:flex;align-items:center;gap:var(--space-1);min-inline-size:0;padding:2px 0;border:0;background:none;color:inherit}
+.qj-window-tokens-main>span:first-child{white-space:nowrap}
+.qj-window-tokens-track{display:block;inline-size:72px;block-size:3px;border-radius:var(--radius-pill);background:var(--bg-subtle);overflow:hidden}
+.qj-window-tokens-track>i{display:block;block-size:100%;border-radius:inherit;background:var(--accent-color);transition:inline-size .3s ease}
+.qj-window-tokens.is-over{color:var(--text-primary)}
+.qj-window-tokens.is-over .qj-window-tokens-track>i{background:var(--danger,var(--accent-color))}
+.qj-window-tokens-hint{white-space:nowrap}
+.qj-window-tokens-archive,.qj-window-tokens-later,.qj-window-tokens-archive-now{
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-pill);
+  background:var(--bg-subtle);color:var(--text-primary);padding:2px 10px;white-space:nowrap;
+}
+.qj-window-tokens-later{background:none;color:var(--text-secondary)}
+.qj-window-tokens-panel{
+  position:absolute;inset-block-start:100%;inset-inline:var(--space-2);z-index:5;
+  display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-2);
+  background:var(--bg-surface);border:var(--border-width) var(--border-style) var(--border-color);
+  border-radius:var(--radius-card);box-shadow:0 8px 24px rgb(0 0 0/.12);color:var(--text-secondary);
+}
+.qj-window-tokens-options{display:flex;flex-wrap:wrap;gap:var(--space-half)}
+.qj-window-tokens-options>button{
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-pill);
+  background:none;color:var(--text-primary);padding:3px 12px;
+}
+.qj-window-tokens-options>button.is-active{background:var(--accent-color);border-color:var(--accent-color);color:var(--accent-text,#fff)}
+.qj-window-tokens-archive-now{align-self:flex-start}

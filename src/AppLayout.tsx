@@ -10,6 +10,7 @@ import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
 import {ChatNotebookButton} from './ChatNotebook'
 import {ChatWaitingIndicator} from './ChatWaitingIndicator'
 import {ChatTaskLine} from './ChatTaskLine'
+import {WindowTokenBar} from './WindowTokenBar'
 import {splitGardenInstructionEcho} from './workflowGarden.mjs'
 import {pulseMessageMood,type PulseMessageMood} from './autonomyPulse.mjs'
 import {SETTINGS_THEME_PAPER_SLOTS,SETTINGS_THEME_TAB_PAPER_SLOTS} from './themePack.mjs'
@@ -159,6 +160,7 @@ type AppLayoutProps = {
   onConversationChange?: (id:string,assistantId?:string)=>void
   onCreateConversation?: (assistantId?:string)=>void
   onArchiveConversation?: (id: string, archived: boolean, assistantId?:string) => void
+  onArchiveAndStartNew?: (id:string,assistantId?:string)=>void
   onDeleteConversation?: (id:string,assistantId?:string)=>void|Promise<void>
   onDraftChange?: (value:string)=>void
   onSend?: (text:string,attachments:Attachment[],onUserAccepted?:()=>void,preserveDraft?:boolean)=>void|Promise<unknown>
@@ -831,6 +833,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       <PaperHeaderPrint slot={headerArtSlot}
         appearance={assistantIconScope?(view==='chat'?activeChatStyle:phoneThemeStyle):undefined}/>
     </header>}
+    {view==='chat'&&activeConversation?.id&&<WindowTokenBar key={person+':'+activeConversation.id} conversationId={activeConversation.id} messages={actualMessages} style={activeChatStyle}
+      onArchiveAndStartNew={props.onArchiveAndStartNew?()=>props.onArchiveAndStartNew!(activeConversation.id,person):undefined}/>}
     {view==='chat'&&errorNotice&&<div className="qj-chat-error assistant-theme-scope" style={activeChatStyle} role="alert">
       <div className="qj-chat-error-copy">
         <strong>{errorNotice.startsWith('重新生成')?'重新生成失败':'聊天提示'}</strong>
