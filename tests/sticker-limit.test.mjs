@@ -9,3 +9,5 @@ test('custom sticker library provides 50 slots',()=>{
   assert.match(manager,/\{images\.length\} \/ \{STICKER_LIMIT\}/)
   assert.match(manager,/images\.length>=STICKER_LIMIT/)
 })
+
+// 6.15 packaging retry: previous Assemble step failed after tests and smoke passed.
