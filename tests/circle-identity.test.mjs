@@ -15,7 +15,8 @@ test('群聊里晏未晞知道言朔是谁、怎么 @、应用锁分工',()=>{
   assert.match(text,/晏未晞能锁定、解锁和查询应用锁/)
   assert.match(text,/言朔只能解锁应用锁，不能新增或延长锁定/)
   assert.match(text,/不要问他是谁/)
-  assert.match(text,/私聊内容、私密记忆你并不知道/)
+  assert.match(text,/私聊和群聊的记忆是相通的/)
+  assert.doesNotMatch(text,/并不知道|不要在群里透露/)
 })
 
 test('群聊里言朔知道晏未晞是谁，分工不反',()=>{

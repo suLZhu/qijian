@@ -1,6 +1,8 @@
-// 群聊进记忆：把三人群聊映射成一个合成会话，喂给每个成员的私聊历史索引。
-// 群聊是共同经历，私聊可召回；反过来私聊原文永不进群聊（群聊侧只读
-// 长期记忆摘要且经 memoryPrivacy 过滤，见 circleMemory.mjs）。
+// 私聊与群聊记忆相通（顾惟 2026-12-15 明确）：群聊映射成合成会话喂给
+// 每个成员的私聊历史索引，私聊可召回群聊；群聊侧同样可召回两位成员
+// 的私聊原文（conversationsForCircle，带说话人标记）。仍保留的只有
+// 标了私密等级（L3_intimate）的记录/消息——那是亲密召回规则，私聊里
+// 也要用户主动邀请才放行，不因相通而在群里翻出来；销毁/删除标记照常生效。
 import {CIRCLE_CHAT_KEY} from './circleMemory.mjs'
 
 export function circleGroupKey(assistants){
@@ -29,4 +31,26 @@ return circleConversationFor(rows,groupKey)
 export function conversationsWithCircle(conversations,assistants,storage){
 const circle=readCircleConversation(assistants,storage)
 return circle?[...(Array.isArray(conversations)?conversations:[]),circle]:(Array.isArray(conversations)?conversations:[])
+}
+
+// 群聊侧共享池：两位成员的私聊（带标记副本）+ 群聊合成会话。
+// 副本保留原会话 id 与消息字段，销毁标记校验仍对得上；content 前缀
+// 标明出处与说话人，rawContent 留原文供 memoryHistoryAllowed 精确匹配。
+export function labelledPrivateConversations(conversations,assistant){
+const name=assistant?.name||'助手'
+return (Array.isArray(conversations)?conversations:[]).filter(conv=>conv&&typeof conv.id==='string'&&Array.isArray(conv.messages)).map(conv=>({
+...conv,
+title:'私聊·'+name+'·'+String(conv.title||'未命名会话'),
+messages:conv.messages.map(msg=>{
+const raw=typeof msg?.content==='string'?msg.content:''
+if(!raw.trim()||!['user','assistant'].includes(msg?.role))return msg
+return {...msg,rawContent:raw,content:'【私聊·'+(msg.role==='user'?'用户对'+name:name)+'】'+raw}
+}),
+}))
+}
+export function conversationsForCircle(conversationsByAssistant,assistants,storage){
+const members=(Array.isArray(assistants)?assistants:[]).slice(0,2)
+const pool=members.flatMap(member=>labelledPrivateConversations(conversationsByAssistant?.[member.id]||[],member))
+const circle=readCircleConversation(members,storage)
+return circle?[...pool,circle]:pool
 }

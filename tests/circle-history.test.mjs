@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {circleConversationFor,conversationsWithCircle} from '../src/circleHistory.mjs'
+import {circleConversationFor,conversationsWithCircle,conversationsForCircle} from '../src/circleHistory.mjs'
 import {createHistoryIndex,historyPreflight} from '../src/historyIndex.mjs'
 import {circleMemoryContext} from '../src/circleMemory.mjs'
 
@@ -31,7 +31,32 @@ test('conversationsWithCircle 从本地群聊键读取，删除后同步即移�
  const empty={getItem:()=>JSON.stringify([])}
  assert.equal(conversationsWithCircle([], [{id:'yan'},{id:'shuo'}],empty).length,0)
 })
-test('私聊隐私不泄漏群聊：群聊记忆上下文排除私密与他人记录',()=>{
+test('私聊群聊相通：群聊侧共享池可召回两位私聊原文且分清出处',()=>{
+ const byAssistant={
+  yan:[{id:'py',title:'和晏未晞',messages:[
+   {id:'py1',role:'user',at:'2026-12-02T10:00:00Z',content:'周六江边冰灯的票我买好了，藏在书里'},
+   {id:'py2',role:'assistant',at:'2026-12-02T10:01:00Z',content:'那我带热可可'}]}],
+  shuo:[{id:'ps',title:'和言朔',messages:[
+   {id:'ps1',role:'user',at:'2026-12-03T10:00:00Z',content:'冰灯那天记得提醒我带相机'}]}],
+ }
+ const storage={getItem:()=>JSON.stringify(rows)}
+ const pool=conversationsForCircle(byAssistant,[{id:'yan',name:'晏未晞'},{id:'shuo',name:'言朔'}],storage)
+ const index=createHistoryIndex()
+ index.sync(pool,{allow:(conv,msg)=>msg.privacyLevel!=='L3_intimate'})
+ const hits=index.search('江边冰灯票书里')
+ assert.ok(hits.some(h=>h.content.includes('【私聊·用户对晏未晞】')))
+ const hits2=index.search('冰灯相机提醒')
+ assert.ok(hits2.some(h=>h.content.includes('【私聊·用户对言朔】')))
+ const pre=historyPreflight(index,'周六江边冰灯票在哪',[],{excludeIds:new Set(['g1','g2','g3'])})
+ assert.match(pre.context,/私聊·用户对晏未晞/)
+ const ctx=index.readContext('py','py1',1)
+ assert.match(ctx[1].content,/【私聊·晏未晞】/)
+ // 删除私聊消息后重新同步即从共享池移除
+ byAssistant.yan[0].messages=byAssistant.yan[0].messages.slice(1)
+ index.sync(conversationsForCircle(byAssistant,[{id:'yan',name:'晏未晞'},{id:'shuo',name:'言朔'}],storage))
+ assert.equal(index.search('藏在书里').length,0)
+})
+test('群聊记忆上下文：两位成员普通记录相通，私密等级仍排除',()=>{
  const records=[
   {assistantId:'yan',person:'yan',scope:'private',lifecycle:'active',title:'冰灯',keywords:'冰灯',summary:'普通约定：周六江边冰灯',content:'普通约定：周六江边冰灯',currentState:{summary:'普通约定：周六江边冰灯'}},
   {assistantId:'yan',person:'yan',scope:'private',lifecycle:'active',title:'冰灯',keywords:'冰灯',privacyLevel:'L3_intimate',summary:'私密标记冰灯',content:'私密标记冰灯',currentState:{summary:'私密标记冰灯'}},
