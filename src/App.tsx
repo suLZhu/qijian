@@ -380,7 +380,7 @@ const historyIndexCache=new Map<string,any>()
 function historyIndexFor(target:string){let idx=historyIndexCache.get(target);if(!idx){idx=createHistoryIndex();historyIndexCache.set(target,idx)}return idx}
 export default function App() {
   useKeyboardViewport()
-  useEffect(()=>{bootLog('app-mounted')},[])
+  useEffect(()=>{bootLog('app-mounted');void import('./safeMode.mjs').then(m=>m.markBootOk(localStorage)).catch(()=>{})},[])
   const [modelSettingsSection,setModelSettingsSection]=useState("vendor")
   const [openSubscriptionSignal,setOpenSubscriptionSignal]=useState(0)
   useEffect(()=>{
@@ -569,6 +569,27 @@ export default function App() {
   useEffect(()=>{ pageRef.current = page },[page])
   const assistantsRef = useRef(assistants)
   useEffect(()=>{ assistantsRef.current = assistants },[assistants])
+  // 自动快照：启动 10 秒后查三档是否到期，到期才存（近期每日/每周/每月）。
+  // 失败只记日志不打扰聊天，下次打开重试；可在备份中心关闭或立即快照。
+  useEffect(()=>{
+    const timer=setTimeout(()=>{
+      void (async()=>{
+        try{
+          const [{runAutoSnapshot},{buildBackupPayload},native]=await Promise.all([
+            import('./autoSnapshot.mjs'),import('./backupService.mjs'),import('./nativeSystem.mjs'),
+          ])
+          const result=await runAutoSnapshot({
+            people:assistantsRef.current.map(a=>a.id),storage:localStorage,
+            available:native.backupFilesAvailable,list:native.listBackupFiles,
+            save:native.saveBackupFile,read:native.readBackupFile,remove:native.deleteBackupFile,
+            build:buildBackupPayload,
+          })
+          if(result.saved.length||result.errors?.length)bootLog('auto-snapshot',JSON.stringify(result))
+        }catch(error){bootLog('auto-snapshot-failed',String((error as Error)?.message||error))}
+      })()
+    },10000)
+    return ()=>clearTimeout(timer)
+  },[])
   const charactersRef = useRef(characters)
   useEffect(()=>{ charactersRef.current = characters },[characters])
   const pendingNotificationRef = useRef<any>(null)

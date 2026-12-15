@@ -6,6 +6,8 @@ import {backupKind, collectBackupLocal, makeBackupEnvelope, backupFileName} from
 import {isAssistantBackupKind, scopeAssistantBackup, scopedChatAssetIds} from './backupAssistant.mjs'
 import {collectBackupIndexed} from './backupIndexed.mjs'
 import {backupFilesAvailable, saveBackupFile, readBackupFile} from './nativeSystem.mjs'
+import {attachBackupManifest, verifyBackupManifest} from './backupManifest.mjs'
+import {parseBackup} from './backups.mjs'
 
 const MAX_SERVER_ATTACHMENT_BYTES = 36 * 1024 * 1024
 async function collectServerAttachments(fetchApi, ids) {
@@ -115,22 +117,38 @@ export async function buildBackupPayload(kindId, people, options = {}) {
   if (dreaming !== undefined) payload.data.dreaming = dreaming
   if (memoryTombstones !== undefined) payload.data.memoryTombstones = memoryTombstones
   if (emotionStates !== undefined) payload.data.emotionStates = emotionStates
-  return selected ? scopeAssistantBackup(payload,kindId,selected.id,{exporting:true,name:selected.name}) : payload
+  const scoped = selected ? scopeAssistantBackup(payload,kindId,selected.id,{exporting:true,name:selected.name}) : payload
+  // 完整性清单最后附（按助手裁剪之后），恢复前逐段校验。
+  return attachBackupManifest(scoped)
+}
+
+// 写一份整体备份并读回校验（内容一致 + 完整性清单），失败抛错不留假成功。
+async function saveVerifiedFullBackup(people, label, action, options = {}) {
+  if (!(options.available || backupFilesAvailable)()) throw new Error('本机备份服务不可用，已取消' + action)
+  const payload = await (options.build || buildBackupPayload)('full', people)
+  if (options.requiredState?.conversations && payload.data?.local?.['ai-home.conversations'] !== JSON.stringify(options.requiredState.conversations)) throw new Error('最新聊天尚未保存到本机，已取消' + action + '，请稍后重试')
+  if (options.verify && !options.verify()) throw new Error('备份期间数据发生变化，已取消' + action + '，请重试')
+  const content = JSON.stringify(payload)
+  const unique = globalThis.crypto?.randomUUID?.() || (Date.now().toString(36) + Math.random().toString(36).slice(2))
+  const name = backupFileName('full').replace(/\.json$/, '-' + label + '-' + unique + '.json')
+  const saved = (options.save || saveBackupFile)(name, content)
+  if (!saved?.ok) throw new Error((saved?.error ? saved.error + '，' : label + '备份写入失败，') + '已取消' + action)
+  const actualName = saved.name || name
+  const read = (options.read || readBackupFile)(actualName)
+  if (!read?.ok || read.content !== content) throw new Error(label + '备份校验失败，已取消' + action)
+  // 完整性清单再验一遍（真实备份必带清单；无清单的旧形状只做内容一致校验）。
+  let parsed = null
+  try { parsed = parseBackup(read.content) } catch { parsed = null }
+  if (parsed?.manifest) await verifyBackupManifest(parsed)
+  if (options.verify && !options.verify()) throw new Error('备份期间数据发生变化，已取消' + action + '，请重试')
+  return actualName
 }
 
 export async function savePreUpdateBackup(people, options = {}) {
-  if (!(options.available || backupFilesAvailable)()) throw new Error('本机备份服务不可用，已取消更新')
-  const payload = await (options.build || buildBackupPayload)('full', people)
-  if (options.requiredState?.conversations && payload.data?.local?.['ai-home.conversations'] !== JSON.stringify(options.requiredState.conversations)) throw new Error('最新聊天尚未保存到本机，已取消更新，请稍后重试')
-  if (options.verify && !options.verify()) throw new Error('备份期间数据发生变化，已取消更新，请重试')
-  const content = JSON.stringify(payload)
-  const unique = globalThis.crypto?.randomUUID?.() || (Date.now().toString(36) + Math.random().toString(36).slice(2))
-  const name = backupFileName('full').replace(/\.json$/, '-更新前-' + unique + '.json')
-  const saved = (options.save || saveBackupFile)(name, content)
-  if (!saved?.ok) throw new Error(saved?.error || '更新前备份写入失败')
-  const actualName = saved.name || name
-  const read = (options.read || readBackupFile)(actualName)
-  if (!read?.ok || read.content !== content) throw new Error('更新前备份校验失败，已取消更新')
-  if (options.verify && !options.verify()) throw new Error('备份期间数据发生变化，已取消更新，请重试')
-  return actualName
+  return saveVerifiedFullBackup(people, '更新前', '更新', options)
+}
+
+// 恢复前保险：覆盖恢复前先把当前整体数据存一份并校验，存不好就不恢复。
+export async function savePreRestoreBackup(people, options = {}) {
+  return saveVerifiedFullBackup(people, '恢复前保险', '恢复', options)
 }

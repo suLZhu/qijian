@@ -7,7 +7,9 @@ import {SoftSelect} from './SoftSelect'
 import { apiFetch, isLocalMode } from './apiBase.mjs'
 import { applyBackupIndexed } from './backupIndexed.mjs'
 import { isAssistantBackupKind, scopeAssistantBackup } from './backupAssistant.mjs'
-import { buildBackupPayload } from './backupService.mjs'
+import { buildBackupPayload, savePreRestoreBackup } from './backupService.mjs'
+import { verifyBackupManifest } from './backupManifest.mjs'
+import { SNAPSHOT_TIERS, readAutoSnapshotState, runAutoSnapshot, snapshotTierFromName, writeAutoSnapshotState } from './autoSnapshot.mjs'
 import { executeBackupRestore, needsRestoredSnapshotSync } from './backupRestore.mjs'
 import { prepareBackupAttachments } from './backupAttachments.mjs'
 import { prepareBackupStorage } from './backupStorage.mjs'
@@ -56,6 +58,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   const [operit, setOperit] = useState<ImportPreview | null>(null)
   const [backupAssistantId, setBackupAssistantId] = useState('')
   const backupAssistant = assistants.find(assistant => assistant.id === backupAssistantId)
+  const [snapshotEnabled, setSnapshotEnabled] = useState(() => readAutoSnapshotState(localStorage).enabled)
   const [operitAssistant, setOperitAssistant] = useState('')
   const [operitPrivate, setOperitPrivate] = useState(true)
   const operitBusy = useRef(false)
@@ -133,10 +136,13 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       if (Object.values(records.tables).some((rows: any) => rows.length)) throw new Error('此备份包含服务器任务，本机模式尚不支持迁移；请在服务器模式恢复')
     }
     const summary = summarizeBackup(payload)
+    // 完整性清单先校验再问：坏文件直接拒绝，不进确认框。
+    const integrity = await verifyBackupManifest(payload)
     const details = [
       Object.keys(local).length ? Object.keys(local).length + ' 项本地设置' : '',
       summary.memoryCount ? summary.memoryCount + ' 条记忆' : '',
       summary.apiKeys ? summary.apiKeys + ' 把 API Key' : '',
+      integrity.verified ? '完整性清单校验通过' : '旧备份无完整性清单，未校验',
     ].filter(Boolean).join(' · ') || '空内容'
     const ok = await confirmDialog({
       title: '恢复' + kind.label,
@@ -144,12 +150,14 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
         ? '从「' + sourceName + '」恢复「' + target.name + '」的' + kind.label + '？\n'
           + (kindId === 'chat' ? '会替换这位助手当前的聊天记录。' : '只合并这位助手的记忆和独立配置。')
           + '其他助手不受影响。'
-        : '用「' + sourceName + '」覆盖当前' + kind.label + '？') + '\n包含：' + details + (memoryBackup !== undefined ? '\n本机记忆按助手和编号合并。' : '') + (restoreLocalMode ? '' : '\n服务器上的对应数据也会被写回。') + (converted.crossMode ? '\n跨模式恢复会保留当前连接模式，并迁移记忆、图片和 MCP 配置。' : ''),
+        : '用「' + sourceName + '」覆盖当前' + kind.label + '？') + '\n包含：' + details + (memoryBackup !== undefined ? '\n本机记忆按助手和编号合并。' : '') + (restoreLocalMode ? '' : '\n服务器上的对应数据也会被写回。') + (converted.crossMode ? '\n跨模式恢复会保留当前连接模式，并迁移记忆、图片和 MCP 配置。' : '') + (native ? '\n恢复前会先自动存一份当前数据的保险备份。' : '\n当前环境无法存恢复前保险备份，请确认已有手动备份。'),
       confirmLabel: '恢复',
       danger: true,
     })
     if (!ok) return
     if (isLocalMode() !== restoreLocalMode) throw new Error('连接模式已变化，请重新选择备份')
+    // 恢复前保险：当前整体数据先存一份并读回校验，存不好就不恢复。
+    if (native) await savePreRestoreBackup(people)
     const prepared = await prepareBackupAttachments(kindId, payload.data?.indexed, converted.server, restoreLocalMode)
     await executeBackupRestore({
       storage: localStorage,
@@ -363,6 +371,32 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     }
   }
 
+  async function runSnapshotNow() {
+    if (busy) return
+    setBusy('snapshot')
+    setError('')
+    setMessage('')
+    try {
+      // 手动立即快照：清掉到期记录强制三档各存一份，保留份数照常清理。
+      const state = readAutoSnapshotState(localStorage)
+      writeAutoSnapshotState(localStorage, { ...state, enabled: true, last: {} })
+      const result = await runAutoSnapshot({
+        people, storage: localStorage,
+        available: backupFilesAvailable, list: listBackupFiles,
+        save: saveBackupFile, read: readBackupFile, remove: deleteBackupFile,
+        build: buildBackupPayload,
+      })
+      if (result.errors?.length) throw new Error('快照失败：' + result.errors.map(item => item.error).join('；'))
+      setMessage('自动快照已存 ' + result.saved.length + ' 份' + (result.pruned.length ? '，清理旧快照 ' + result.pruned.length + ' 份' : ''))
+      await refreshFiles()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '快照失败')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const snapshotFiles = files.filter(file => snapshotTierFromName(file.name))
   const renderKinds=(kinds:typeof BACKUP_KINDS)=><>{kinds.map(kind => {
     const locked = !!busy || (isAssistantBackupKind(kind.id) && !backupAssistant)
     return <div className="backup-kind" key={kind.id}>
@@ -426,6 +460,22 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
             onClick={() => void confirmOperit()}>{operit.native?'恢复记忆':'导入'}</button>
         </span>
       </div>}
+    </div>
+    <div className="backup-kind-list">
+      <div className="backup-kind">
+        <span className="backup-kind-text"><b>自动快照</b><small>近期每日留 3 份、每周留 4 份、每月留 3 份，打开栖间时到期自动存到 {BACKUP_DIR_LABEL}，恢复前另存保险备份。</small></span>
+        <span className="backup-kind-actions">
+          <label className="backup-restore"><input type="checkbox" checked={snapshotEnabled} disabled={!native}
+            onChange={event => { const next = event.currentTarget.checked; setSnapshotEnabled(next); const state = readAutoSnapshotState(localStorage); writeAutoSnapshotState(localStorage, { ...state, enabled: next }) }} /> 开启</label>
+          <button type="button" className="backup-save" disabled={!!busy || !native} onClick={() => void runSnapshotNow()}>{busy === 'snapshot' ? '快照中…' : '立即快照'}</button>
+        </span>
+      </div>
+      {native && snapshotFiles.slice(0, 10).map(file => <div className="backup-file" key={file.name}>
+        <span className="backup-file-text"><b>{SNAPSHOT_TIERS.find(tier => tier.id === snapshotTierFromName(file.name))?.label}快照</b><small>{formatDate(file.modifiedAt)} · {formatSize(file.size)}</small></span>
+        <button type="button" className="backup-file-restore" disabled={!!busy} onClick={() => void restoreListed(file)}>恢复</button>
+        <button data-icon-action="" type="button" className="backup-file-delete" aria-label={'删除 ' + file.name} onClick={() => void removeListed(file)}><IconTrash size={14}/></button>
+      </div>)}
+      {!native && <p className="backup-hint">自动快照需要本机目录桥，浏览器模式不可用。</p>}
     </div>
     {native && <details className="backup-files">
       <summary className="backup-files-head"><b>本机备份</b><span>{files.length ? files.length + ' 个' : '还没有'}<IconChevronRight size={14} /></span></summary>

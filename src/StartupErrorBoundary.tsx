@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { App as NativeApp } from '@capacitor/app'
 import './StartupErrorBoundary.css'
+import { enterSafeMode, recordCrash } from './safeMode.mjs'
 
 type Props = { children: ReactNode }
 type State = { failure: string | null }
@@ -14,6 +15,7 @@ export default class StartupErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('[qijian startup] UI render failed', error, info.componentStack)
+    try { recordCrash(localStorage, error) } catch { /* ignore */ }
   }
 
   render() {
@@ -25,6 +27,7 @@ export default class StartupErrorBoundary extends Component<Props, State> {
       <pre>{text}</pre>
       <div className="startup-error-actions">
         <button type="button" onClick={() => window.location.reload()}>重新加载</button>
+        <button type="button" onClick={() => { enterSafeMode(localStorage, '从错误页进入安全模式。'); window.location.reload() }}>安全模式打开</button>
         <button type="button" onClick={() => {
           const report = '栖间启动错误：' + text
           void navigator.clipboard?.writeText(report).catch(() => {})
