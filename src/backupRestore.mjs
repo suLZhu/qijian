@@ -6,6 +6,7 @@ import { restoreLocalMemories } from './memoryDatabase.mjs'
 import { pulseOwnerFromStorageKey, pulseStateForRestore, notifyPulseChanged } from './autonomyPulse.mjs'
 import { PULSE_SURFACE_STORAGE_KEY, pulseSurfacesForRestore, notifyPulseSurfaceChanged } from './pulseSurfaces.mjs'
 import { WORKFLOW_STORAGE_KEY, workflowsForRestore } from './workflows.mjs'
+import { LIFE_EVENT, LIFE_STORAGE_PREFIX, lifeStateForRestore } from './autonomyLife.mjs'
 
 // IndexedDB 和本地设置先写，服务器事务最后提交；任何失败时回滚本地更改。
 export async function executeBackupRestore({storage, local, applyIndexed, syncServer, markPending, memoryBackup, memoryTombstones, emotionBackup, dreamBackup, chatAssistant, useIndexedChats}) {
@@ -13,6 +14,7 @@ export async function executeBackupRestore({storage, local, applyIndexed, syncSe
   // in older backups mean 'leave unchanged', not 'turn everything off'.
   const restored = {...local}
   const pulseOwners = new Set()
+  const lifeOwners = new Set()
   let surfaceOwners
   try {
     for (const [key,value] of Object.entries(local)) {
@@ -23,6 +25,10 @@ export async function executeBackupRestore({storage, local, applyIndexed, syncSe
       }
       if (key===WORKFLOW_STORAGE_KEY) {
         restored[key] = JSON.stringify(workflowsForRestore(value, storage.getItem(key)))
+      }
+      if (key.startsWith(LIFE_STORAGE_PREFIX)) {
+        restored[key] = JSON.stringify(lifeStateForRestore(value))
+        lifeOwners.add(decodeURIComponent(key.slice(LIFE_STORAGE_PREFIX.length)))
       }
       if (key===PULSE_SURFACE_STORAGE_KEY) {
         const map=pulseSurfacesForRestore(value)
@@ -76,6 +82,7 @@ export async function executeBackupRestore({storage, local, applyIndexed, syncSe
   }
   // Storage events do not fire in the writing tab. Refresh only after commit.
   for (const owner of pulseOwners) notifyPulseChanged(owner)
+  for (const owner of lifeOwners) { try { globalThis.window?.dispatchEvent(new CustomEvent(LIFE_EVENT,{detail:{assistantId:owner}})) } catch {} }
   for (const owner of new Set(surfaceOwners)) notifyPulseSurfaceChanged(owner)
 }
 

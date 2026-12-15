@@ -19,12 +19,19 @@ content:'【群聊·'+(row.authorName||(row.authorId===null?'用户':'助手'))+
 }))
 return messages.length?{id:'circle:'+groupKey,title:'三人群聊',messages}:null
 }
+// 群聊原文未变时复用同一合成会话对象：避免每轮同步都整包 parse+重建消息，
+// 历史索引也能对未变内容走相等短路。原文一变（增删改）立即重建。
+let circleCache={key:'',raw:null,value:null}
 export function readCircleConversation(assistants,storage=globalThis.localStorage){
 try{
 const groupKey=circleGroupKey(assistants)
 if(!groupKey||groupKey==='[]')return null
-const rows=JSON.parse(storage?.getItem(CIRCLE_CHAT_KEY+'.'+groupKey)||'[]')
-return circleConversationFor(rows,groupKey)
+const key=CIRCLE_CHAT_KEY+'.'+groupKey
+const raw=storage?.getItem(key)||'[]'
+if(circleCache.key===key&&circleCache.raw===raw)return circleCache.value
+const value=circleConversationFor(JSON.parse(raw),groupKey)
+circleCache={key,raw,value}
+return value
 }catch{return null}
 }
 // 私聊会话 + 群聊合成会话；调用方仍按隐私规则过滤（私密会话/消息不进索引）。
@@ -36,9 +43,14 @@ return circle?[...(Array.isArray(conversations)?conversations:[]),circle]:(Array
 // 群聊侧共享池：两位成员的私聊（带标记副本）+ 群聊合成会话。
 // 副本保留原会话 id 与消息字段，销毁标记校验仍对得上；content 前缀
 // 标明出处与说话人，rawContent 留原文供 memoryHistoryAllowed 精确匹配。
+// 按会话对象引用缓存标记副本：会话未变（引用不变）时不重拼全库前缀字符串。
+const labelledCache=new WeakMap()
 export function labelledPrivateConversations(conversations,assistant){
 const name=assistant?.name||'助手'
-return (Array.isArray(conversations)?conversations:[]).filter(conv=>conv&&typeof conv.id==='string'&&Array.isArray(conv.messages)).map(conv=>({
+return (Array.isArray(conversations)?conversations:[]).filter(conv=>conv&&typeof conv.id==='string'&&Array.isArray(conv.messages)).map(conv=>{
+const cached=labelledCache.get(conv)
+if(cached&&cached.name===name&&cached.messages===conv.messages)return cached.value
+const value={
 ...conv,
 title:'私聊·'+name+'·'+String(conv.title||'未命名会话'),
 messages:conv.messages.map(msg=>{
@@ -46,7 +58,10 @@ const raw=typeof msg?.content==='string'?msg.content:''
 if(!raw.trim()||!['user','assistant'].includes(msg?.role))return msg
 return {...msg,rawContent:raw,content:'【私聊·'+(msg.role==='user'?'用户对'+name:name)+'】'+raw}
 }),
-}))
+}
+labelledCache.set(conv,{name,messages:conv.messages,value})
+return value
+})
 }
 export function conversationsForCircle(conversationsByAssistant,assistants,storage){
 const members=(Array.isArray(assistants)?assistants:[]).slice(0,2)

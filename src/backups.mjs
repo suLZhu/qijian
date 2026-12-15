@@ -7,13 +7,30 @@ export const BACKUP_VERSION = 1
 export const BACKUP_DIR_LABEL = '下载/栖间/'
 const EXCLUDED_LOCAL_KEYS = new Set(['ai-home.chatStorage.v1','ai-home.sessionToken', 'ai-home.restorePending', 'ai-home.speech.elevenlabs-key', 'ai-home.image.local-key'])
 const excludedLocalKey=key=>EXCLUDED_LOCAL_KEYS.has(key) || key.startsWith('ai-home.speech.local-key.') || key.startsWith('ai-home.image.local-key.') || key.startsWith('ai-home.widgetContext.') && key.endsWith('.grant')
+// qijian.* 只白名单收无凭证的用户数据键：自主生活（定时/闹钟/哨兵/驱力）、
+// 通知偏好、桌面顺序、抓娃娃收藏、快捷栏位置。Gmail/Notion/OAuth 凭证键
+// 与桌面 audience 授权键永不进备份；未知 qijian.* 也不收（防伪造键注入）。
+const QIJIAN_BACKUP_KEYS=new Set(['qijian.notification.preferences.v1','qijian.phone-desktop.order.v1',
+  'qijian.pig-claw.caught.v1','qijian.quick-actions.position','qijian.quick-actions.edge','qijian.quick-actions.y'])
+const canonicalOwnerKey=(key,prefix)=>{
+  if(!key.startsWith(prefix))return false
+  const raw=key.slice(prefix.length)
+  if(!raw||raw.length>540)return false
+  try{const id=decodeURIComponent(raw);return !!id.trim()&&id.length<=180&&encodeURIComponent(id)===raw}catch{return false}
+}
+const audienceKey=key=>{
+  if(!key.startsWith('qijian.phone-desktop.audience.v1:'))return false
+  try{const pair=JSON.parse(key.slice('qijian.phone-desktop.audience.v1:'.length))
+    return Array.isArray(pair)&&pair.length===2&&pair.every(x=>typeof x==='string'&&x)}catch{return false}
+}
+const qijianBackupKey=key=>QIJIAN_BACKUP_KEYS.has(key)||canonicalOwnerKey(key,'qijian.autonomyLife.v1.')||audienceKey(key)
 const wholeBackupKey=key=>!excludedLocalKey(key)&&(key.startsWith('ai-home.')||
-  key===PULSE_SURFACE_STORAGE_KEY||!!pulseOwnerFromStorageKey(key))
+  key===PULSE_SURFACE_STORAGE_KEY||!!pulseOwnerFromStorageKey(key)||qijianBackupKey(key))
 
 export const BACKUP_KINDS = [
   { id: 'models', label: '模型配置', prefix: '模型', desc: '供应商 / 模型 / 绑定 / API Key', keys: ['ai-home.vendors', 'ai-home.modelProfiles', 'ai-home.bindings', 'ai-home.modelConfig', 'ai-home.subscriptions', 'ai-home.apiKey', 'ai-home.routeState', 'ai-home.defaultModel'], serverKeys: true },
   { id: 'memory', label: '记忆', prefix: '记忆', desc: '所选助手的记忆，含候选与归档', keys: ['ai-home.local.memoryRecords', 'ai-home.memoryAuto', 'ai-home.memoryModels'], keyPrefixes: ['ai-home.memoryAuto.', 'ai-home.memoryModels.'], serverMemory: true },
-  { id: 'chat', label: '聊天记录', prefix: '聊天', desc: '所选助手的会话、消息与附件', keys: ['ai-home.conversations', 'ai-home.messages', 'ai-home.activeConversationIds'] },
+  { id: 'chat', label: '聊天记录', prefix: '聊天', desc: '所选助手的会话、消息与附件，含三人群聊', keys: ['ai-home.conversations', 'ai-home.messages', 'ai-home.activeConversationIds'], keyPrefixes: ['ai-home.companionCircle.chat.v1.', 'ai-home.companionCircle.reply.v1.'] },
   { id: 'world', label: '世界书', prefix: '世界书', desc: '世界书条目 / 助手世界书内容', keys: ['ai-home.worldEntries', 'ai-home.worldbook'] },
   { id: 'mcp', label: 'MCP', prefix: 'MCP', desc: 'MCP 连接 / 本地服务配置', keys: ['ai-home.mcpConnections', 'ai-home.local.mcp', 'ai-home.local.mcpBindings'], serverMcp: true },
   { id: 'full', label: '整体数据', prefix: '整体', desc: '以上全部 + 世界书 / 主题 / 偏好', all: true, serverKeys: true, serverMemory: true, serverMcp: true },

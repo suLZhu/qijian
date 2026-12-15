@@ -53,14 +53,32 @@ function chatLocal(source, id, exporting) {
   }
   visit(messages[id])
   for (const conversation of conversations[id] ?? []) visit(conversation.messages)
-  return {conversations,messages,active,assets}
+  // 三人群聊随聊天分类走：按前缀扫描现存键（不按当前成员重算键名），
+  // 只带成员数组含所选助手的群，防串号；群聊图片附件 id 并入 assets。
+  const circle={}
+  for (const [key,value] of Object.entries(source)) {
+    const isChat=key.startsWith('ai-home.companionCircle.chat.v1.')
+    const isReply=key.startsWith('ai-home.companionCircle.reply.v1.')
+    if ((!isChat&&!isReply)||typeof value!=='string') continue
+    let members
+    try { members=JSON.parse(key.slice(key.indexOf('.v1.')+4)) } catch { continue }
+    if (!Array.isArray(members)||!members.includes(id)) continue
+    if (isChat) {
+      for (const row of rows(read(value,null),'群聊备份')) {
+        for (const field of ['imageId','stickerId'])
+          if (typeof row?.[field]==='string'&&/^[0-9a-f-]{36}$/i.test(row[field])) assets.add(row[field])
+      }
+    }
+    circle[key]=value
+  }
+  return {conversations,messages,active,assets,circle}
 }
-function chatValues({conversations,messages,active}, id, exportedAt) {
+function chatValues({conversations,messages,active,circle}, id, exportedAt) {
   const at = Number.isFinite(Date.parse(exportedAt)) ? new Date(exportedAt).toISOString() : '1970-01-01T00:00:00.000Z'
   const lists = restoreConversationLists({conversations,messages}, {}, at)
   const chosen = pickActiveConversationIds(lists,active)
   const current = pickActiveMessagesFromSnapshot(lists,chosen)
-  return {[CONVS]:JSON.stringify({[id]:lists[id] ?? []}),[MESSAGES]:JSON.stringify({[id]:current[id] ?? []}),[ACTIVE]:JSON.stringify({[id]:chosen[id] ?? ''})}
+  return {[CONVS]:JSON.stringify({[id]:lists[id] ?? []}),[MESSAGES]:JSON.stringify({[id]:current[id] ?? []}),[ACTIVE]:JSON.stringify({[id]:chosen[id] ?? ''}),...(circle||{})}
 }
 function attachmentRows(container, ids) {
   if (!container || !Object.hasOwn(container,'attachments')) return {}

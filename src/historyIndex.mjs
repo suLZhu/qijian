@@ -65,28 +65,31 @@ const doc=docs.get(key);if(!doc)return
 for(const t of doc.tokens){const set=postings.get(t);if(set){set.delete(key);if(!set.size)postings.delete(t)}}
 docs.delete(key)
 }
-function sync(conversations,{allow=()=>true}={}){
+function sync(conversations,{allow=()=>true,allowEpoch}={}){
 const seen=new Set();let added=0,removed=0
 for(const conv of Array.isArray(conversations)?conversations:[]){
 if(!conv?.id||!Array.isArray(conv.messages))continue
 conv.messages.forEach((msg,index)=>{
 if(!msg?.id||!['user','assistant'].includes(msg.role)||msg.nonFactual||msg.workflowFolded)return
+const key0=keyOf(conv.id,msg.id),prior=docs.get(key0)
+if(prior&&allowEpoch!==undefined&&prior.src===msg&&prior.index===index&&prior.epoch===allowEpoch){seen.add(key0);return}
 // 工作流正常对话消息（ai/fixed/handoff）可搜；折叠工具记录 nonFactual/workflowFolded 已排除
 const content=typeof msg.content==='string'?msg.content.trim():''
 if(!content||!allow(conv,msg))return
 const key=keyOf(conv.id,msg.id);seen.add(key)
-let h=5381;for(let i=0;i<content.length;i++)h=((h<<5)+h+content.charCodeAt(i))>>>0;const hash=content.length+':'+h
 const old=docs.get(key)
-if(old&&old.hash===hash&&old.index===index)return
+// 未变消息走字符串相等短路（引擎级比较），不再每轮逐字 JS 哈希全库；
+// 大库下每发一条的同步成本从 O(全部字符的 JS 循环) 降到引用/内存比较。
+if(old&&old.raw===content&&old.index===index&&old.role===msg.role&&old.at===(msg.at||'')){old.src=msg;old.epoch=allowEpoch;return}
 if(old)remove(key)
 const tokens=new Set(historyTokens(content))
 const doc={key,sessionId:conv.id,title:String(conv.title||'未命名会话'),id:msg.id,index,
-role:msg.role,at:msg.at||'',atMs:Date.parse(msg.at||'')||0,content:content.slice(0,8000),tokens,hash}
+role:msg.role,at:msg.at||'',atMs:Date.parse(msg.at||'')||0,content:content.slice(0,8000),raw:content,tokens,src:msg,epoch:allowEpoch}
 docs.set(key,doc);added++
 for(const t of tokens){let set=postings.get(t);if(!set)postings.set(t,set=new Set());set.add(key)}
 })
 }
-for(const key of [...docs.keys()])if(!seen.has(key)){remove(key);removed++}
+if(docs.size!==seen.size)for(const key of [...docs.keys()])if(!seen.has(key)){remove(key);removed++}
 return{size:docs.size,added,removed}
 }
 function search(query,{limit=6,role,from,to,excludeSessionId,excludeIds}={}){

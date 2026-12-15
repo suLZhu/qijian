@@ -132,7 +132,7 @@ function classicPageBounds(paper:Paper,art:HTMLImageElement,width:number){
   return {
     top:Math.max(paper.top,bands?bands.paintedHead+bands.gap:0),
     bottom:Math.max(paper.bottom,bands?bands.paintedFoot+bands.gap:0),
-    min:paper.file==='flower-window.webp'?1190:paper.file==='crayon.webp'?1000:920,
+    min:920,
     max:bands?1580:Math.ceil(natural),
     natural,bands,
   }
@@ -155,7 +155,7 @@ function paintClassicPaper(ctx:CanvasRenderingContext2D,w:number,h:number,paper:
   }
   // Both halves retain the exact source aspect. Remove a quiet band from
   // the middle and feather only the join; never scale the artwork vertically.
-  const cutAt=Math.floor(h*(paper.file==='crayon.webp'?.33:.43))
+  const cutAt=Math.floor(h*.43)
   ctx.drawImage(image,0,0,w,natural)
   const moved=h-natural,feather=30
   for(let i=0;i<feather;i+=2){

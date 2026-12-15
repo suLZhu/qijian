@@ -53,6 +53,26 @@ function normalized(raw) {
       sourceWorkflowId: clean(r.sourceWorkflowId, 120), paused: r.paused === true, resumeAfter: stamp(r.resumeAfter) })) : []
   return p
 }
+// 备份恢复净化：配置保留，过期运行时状态中和——恢复完不许立刻查岗锁应用、
+// 不补跑已过期闹钟/日常。malformed 直接抛错，整单不动（与 pulse 同级）。
+export function lifeStateForRestore(raw, now = Date.now()) {
+  let parsed
+  try { parsed = typeof raw === 'string' ? JSON.parse(raw) : raw } catch { throw new Error('自主生活备份格式无效') }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('自主生活备份格式无效')
+  const life = normalized(parsed)
+  if (life.checkpoint && life.checkpoint.wakeAt <= now && !life.checkpoint.pausedMs) life.checkpoint = null
+  if (['watching', 'chaining'].includes(life.sentinel.state)) {
+    life.sentinel.state = 'daily'; life.sentinel.nextCheckAt = 0; life.sentinel.pausedMs = 0
+  }
+  const today = new Date(now)
+  const dayKey = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0')
+  const hhmm = String(today.getHours()).padStart(2, '0') + ':' + String(today.getMinutes()).padStart(2, '0')
+  for (const r of life.routines) {
+    r.retryAt = 0
+    if (r.time <= hhmm && r.lastFiredDay < dayKey) r.lastFiredDay = dayKey
+  }
+  return life
+}
 export function readLife(id, storage = fallbackStorage()) {
   try { const k = keyOf(id); return k ? normalized(JSON.parse(storage?.getItem(k) || 'null')) : initial() } catch { return initial() }
 }
@@ -246,6 +266,7 @@ export function sentinelEvent(id, event = {}, now = Date.now(), storage = fallba
     case 'check-due':
       // 到点检查但没发现刷应用：推进下一次，避免 nextCheckAt 停在过去反复唤醒模型。
       if (['watching', 'chaining'].includes(s.state)) s.nextCheckAt = now + 5 * MIN
+      else s.nextCheckAt = 0 // 非查岗态残留的过去时间戳清掉，免得永久到期空转
       break
     case 'user-return':
       if (['watching', 'chaining'].includes(s.state)) { s.state = 'resolved'; s.nextCheckAt = 0; bump(-30, -30, -20); action = 'resolved' }

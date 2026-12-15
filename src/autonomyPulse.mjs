@@ -238,14 +238,14 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
       if(matches&&readPulse(id,storage).runId!==c.claim)c.controller.abort()
     }
   }
-  const visibility=()=>{if(globalThis.document?.hidden)for(const {controller} of active.values())controller.abort(HIDDEN)}
+  const visibility=()=>{if(globalThis.document?.hidden)for(const run of active.values())if(!run.background)run.controller.abort(HIDDEN)}
   globalThis.document?.addEventListener('visibilitychange',visibility)
   globalThis.window?.addEventListener(PULSE_EVENT,listen)
   globalThis.window?.addEventListener('storage',listen)
-  function prepare(id,environment,force=false){
+  function prepare(id,environment,force=false,background=false){
     const started=now()
     let p=dayState(readPulse(id,storage),started,environment.timeZone)
-    if(globalThis.document?.hidden||(!p.enabled&&!force)||!storage||!keyOf(id))return null
+    if((globalThis.document?.hidden&&!background)||(!p.enabled&&!force)||!storage||!keyOf(id))return null
     if(p.runId&&p.leaseUntil>started)return null
     const quiet=quietAt(p,localClock(started,environment.timeZone))
     if(force){ /* 自定闹钟到点强制唤醒，不受脉冲排程/开关限制 */ }
@@ -274,16 +274,17 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
     return {claim,started,drives:next.drives,dominant,eligible}
   }
   async function tick(id,environment={},options={}){
-    if(stopped||globalThis.document?.hidden||active.has(id)||!keyOf(id))return false
+    const background=!!options.background
+    if(stopped||(globalThis.document?.hidden&&!background)||active.has(id)||!keyOf(id))return false
     // Web Locks synchronize the short claim across tabs; do not hold one during network calls.
     const locks=globalThis.navigator?.locks
-    const claim=locks?await locks.request('qijian-pulse:'+id,()=>!stopped&&!active.has(id)?prepare(id,environment,options.force):null):prepare(id,environment,options.force)
+    const claim=locks?await locks.request('qijian-pulse:'+id,()=>!stopped&&!active.has(id)?prepare(id,environment,options.force,background):null):prepare(id,environment,options.force,background)
     if(!claim||stopped)return false
     const controller=new AbortController(),signal=controller.signal
-    active.set(id,{claim:claim.claim,controller})
+    active.set(id,{claim:claim.claim,controller,background})
     const current=()=>{
       const latest=readPulse(id,storage)
-      return !stopped&&!globalThis.document?.hidden&&!signal.aborted&&(latest.enabled||options.force)&&latest.runId===claim.claim&&latest.leaseUntil>now()?latest:null
+      return !stopped&&(!globalThis.document?.hidden||background)&&!signal.aborted&&(latest.enabled||options.force)&&latest.runId===claim.claim&&latest.leaseUntil>now()?latest:null
     }
     const timeout=setTimeout(()=>controller.abort(),LEASE)
     const untilAbort=(operation)=>new Promise((resolve,reject)=>{
@@ -308,7 +309,7 @@ export function createPulseRuntime({storage=fallbackStorage(),now=Date.now,rando
     try{
       if(!current())return false
       const answer=await untilAbort(()=>decide({assistantId:id,dominant:claim.dominant,drives:claim.drives,eligible:claim.eligible,signal}))
-      if(!current()){release(now(),{kind:globalThis.document?.hidden?'silent':undefined});return false}
+      if(!current()){release(now(),{kind:globalThis.document?.hidden&&!background?'silent':undefined});return false}
       const requested=decisionArray(answer)
       const actions=parsePulseDecision({actions:requested},claim.eligible)
       if(!actions.length){

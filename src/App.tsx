@@ -111,7 +111,7 @@ import { savePreUpdateBackup } from './backupService.mjs'
 import { selectMemoryRecall } from './memoryRecall.mjs'
 import {chooseChatLookupQuery,findOldChatHook} from './oldChatHooks.mjs'
 import {lifeMemoryContext,updateLifeMemory} from './lifeMemory.mjs'
-import { availableHandoff,changeLocalMemoryFact,formatMemoryHandoff,memoryContinuityLedger,memoryHistoryAllowed,parseLocalFactTurn,pastFactContext,rememberMemoryHandoff } from './memoryContinuity.mjs'
+import { availableHandoff,changeLocalMemoryFact,formatMemoryHandoff,memoryContinuityLedger,memoryHistoryAllowed,historyAllowEpoch,parseLocalFactTurn,pastFactContext,rememberMemoryHandoff } from './memoryContinuity.mjs'
 import { createMemoryRecallContext, allowsPrivateRecall, canRecallMemory, isPrivateMemory, hasPrivateMemorySource } from './memoryPrivacy.mjs'
 import { memorySourceWindow, relativeMemoryTime } from './memorySource.mjs'
 import { fetchMemoryCandidatesWithin, fetchMemoryRecordsWithin, rankMemoryRecords, MEMORY_SEARCH_INCOMPLETE_NOTICE } from './memoryPages.mjs'
@@ -2002,7 +2002,7 @@ export default function App() {
       if(!options.agent&&memoryHistoryReady&&text.length>=2){
         try{
           historyIndex=historyIndexFor(target)
-          historyIndex.sync(conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),{allow:(conv:any,msg:any)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&memoryHistoryAllowed(msg,conv.id,ledger)})
+          historyIndex.sync(conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),{allow:(conv:any,msg:any)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&memoryHistoryAllowed(msg,conv.id,ledger),allowEpoch:historyAllowEpoch(ledger)})
           const visibleIds=new Set(visibleHistory.map((m:any)=>m.id).filter(Boolean))
           historyPre=historyPreflight(historyIndex,text,recallSafeHistory.slice(-6),{now:historyClock,excludeIds:visibleIds})
           genDebug('history_preflight',{person:target,conversationId:sendConversationId,...historyPre.diagnostic})
@@ -2567,7 +2567,7 @@ export default function App() {
               }else{
               historyToolCalls++
               if(historyToolCalls>HISTORY_TOOL_LIMITS.callsPerTurn)throw new Error('本轮历史检索已达上限，请用已有结果回答；没查完不等于没发生。')
-              if(!historyIndex){historyIndex=historyIndexFor(target);historyIndex.sync(conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),{allow:(conv:any,msg:any)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&memoryHistoryAllowed(msg,conv.id,ledger)})}
+              if(!historyIndex){historyIndex=historyIndexFor(target);historyIndex.sync(conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),{allow:(conv:any,msg:any)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&memoryHistoryAllowed(msg,conv.id,ledger),allowEpoch:historyAllowEpoch(ledger)})}
               if(call.function.name==='read_context'){
                 const rows=historyIndex.readContext(String(args.sessionId||''),String(args.messageId||''),Number(args.radius)||2)
                 resultContent=JSON.stringify({person:target,rows,note:rows.length?'命中前后原文，旧话不是当前状态。':'未找到该锚点，可能已删除或受保护；不要编造。'})
@@ -2794,6 +2794,33 @@ export default function App() {
   const sendRef = useRef(send)
   const voiceTurnQueue=useRef(new Map<string,Promise<void>>())
   useEffect(() => { sendRef.current = send })
+  // 通知快捷回复：原生把文字经 onOpen 派发到这里，走正常发送链进对应会话，
+  // 不能只派发事件没人听（文字会直接消失）。
+  useEffect(() => {
+    const onQuickReply=(event:Event)=>{
+      const detail=(event as CustomEvent).detail||{}
+      const text=String(detail.text||'').trim()
+      const person=String(detail.person||'')
+      if(!text||!assistantsRef.current.some(a=>a.id===person))return
+      const conversationId=String(detail.conversationId||activeConversationIdsRef.current[person]||'')
+      if(!conversationId||!(conversationsRef.current[person]||[]).some(c=>c.id===conversationId)){
+        // 会话没了也不能静默吞字：放回草稿并明说。
+        if(conversationId)setDrafts(previous=>({...previous,[pendingScopeKey(person,conversationId)]:text}))
+        setChatError('快捷回复对应的会话已不存在，文字已放回草稿')
+        return
+      }
+      if(sendingRef.current[pendingScopeKey(person,conversationId)]){
+        // 正在生成：进待发送队列，当前回合结束自动补发，不丢字。
+        if(!pendingSendsRef.current[pendingScopeKey(person,conversationId)])
+          commitPending(setPending(pendingSendsRef.current,makePending(text,[],{assistantId:person,conversationId})))
+        else setDrafts(previous=>({...previous,[pendingScopeKey(person,conversationId)]:text}))
+        return
+      }
+      void sendRef.current(text,[],{assistantId:person,conversationId,preserveDraft:true}).catch(()=>{})
+    }
+    window.addEventListener('aihome:quick-reply',onQuickReply)
+    return ()=>window.removeEventListener('aihome:quick-reply',onQuickReply)
+  },[])
   useEffect(() => {
     if(!systemBridgeAvailable())return
     const host=window as Window & {__aihomeMiniChat?:(mode:string,owner:string,id:string,text:string)=>unknown}
@@ -3139,10 +3166,12 @@ export default function App() {
     decide:async input=>{
       const {assistantId:target,signal}=input
       if(hiddenBlocked(target)||(pulseBusy(target)&&!input.eligible.includes('call')))return {actions:[]}
+      // 哨兵到点先推进下一次检查再打模型：模型失败也不能让 nextCheckAt
+      // 停在过去，每 15 秒 force tick 反复打模型（checkpoint/routine 已有退避）。
+      if(readLife(target).sentinel.nextCheckAt&&readLife(target).sentinel.nextCheckAt<=Date.now())sentinelEvent(target,{type:'check-due'})
       // 每日自定闹钟（旧10点论坛工作流迁移而来）到点：own-time 带工具回合，
       // 助手自己去论坛/小游戏探索，回来在对话框生活化分享；不再走工作流三步。
       const routines=dueRoutines(target)
-      if(routines.length&&readLife(target).sentinel.nextCheckAt&&readLife(target).sentinel.nextCheckAt<=Date.now())sentinelEvent(target,{type:'check-due'})
       if(routines.length&&!pulseBusy(target)){
         const conversation=workflowConversation(conversationsRef.current[target]||[],activeConversationIdsRef.current[target])
         if(conversation){
@@ -3205,7 +3234,6 @@ export default function App() {
       const result=await response.json()
       ackCheckpoint(target,dueCheckpoint)
       if(dueCheckpoint)pendingAlarmLineRef.current.set(target,{details:checkpointTaskDetails(dueCheckpoint),at:Date.now()})
-      if(readLife(target).sentinel.nextCheckAt&&readLife(target).sentinel.nextCheckAt<=Date.now())sentinelEvent(target,{type:'check-due'})
       if(hiddenBlocked(target))return {actions:[]}
       const output=result?.choices?.[0]?.message?.content
       if(pulseBusy(target)||lastPulseUserAt(target)!==since)
@@ -3260,13 +3288,13 @@ export default function App() {
           const lifeDue=nextWakeAt(id)>0&&nextWakeAt(id)<=Date.now()
           if(document.hidden&&!lifeDue)return
           if(((state.enabled&&state.nextAt<=Date.now())||lifeDue)&&(!pulseBusy(id)||state.allowCalls)){
-            const background=document.hidden&&lifeDue
-            if(background)backgroundLifeWakeRef.current.add(id)
+            // 到期任务前台启动也算后台放行：中途切后台/锁屏照样投递+通知。
+            if(lifeDue)backgroundLifeWakeRef.current.add(id)
             try{
               const environment=await pulseCallbacks.current.environment(id)
-              if(alive&&(!document.hidden||background)&&(!pulseBusy(id)||state.allowCalls))await runtime.tick(id,environment,{force:lifeDue})
+              if(alive&&(!document.hidden||lifeDue)&&(!pulseBusy(id)||state.allowCalls))await runtime.tick(id,environment,{force:lifeDue,background:lifeDue})
             }catch{/* keep other assistants and the chat usable */}
-            finally{if(background)backgroundLifeWakeRef.current.delete(id)}
+            finally{if(lifeDue)backgroundLifeWakeRef.current.delete(id)}
           }
           if(!alive||document.hidden||pulseBusy(id)||nextHomePhraseRefresh(readPulseSurface(id).phrases)>Date.now())return
           const controller=new AbortController()
@@ -3420,7 +3448,7 @@ export default function App() {
         if(circleLedger===null)return null
         if(!circleIndex){
           circleIndex=historyIndexFor('__circle_shared__')
-          circleIndex.sync(conversationsForCircle(conversationsRef.current,circleMembers),{allow:(conv:any,msg:any)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&memoryHistoryAllowed({...msg,content:msg.rawContent??msg.content},conv.id,circleLedger)})
+          circleIndex.sync(conversationsForCircle(conversationsRef.current,circleMembers),{allow:(conv:any,msg:any)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&memoryHistoryAllowed({...msg,content:msg.rawContent??msg.content},conv.id,circleLedger),allowEpoch:historyAllowEpoch(circleLedger)})
         }
         return circleIndex
       }
@@ -3698,7 +3726,7 @@ export default function App() {
         if(savedStep.type==='tools'){
           const ledger=isLocalMode()?await settleWithin(memoryContinuityLedger(target).catch(()=>null),650,null):[]
           const index=historyIndexFor(target)
-          index.sync(conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),{allow:(conv:any,msg:any)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&memoryHistoryAllowed(msg,conv.id,ledger||[])})
+          index.sync(conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),{allow:(conv:any,msg:any)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&memoryHistoryAllowed(msg,conv.id,ledger||[]),allowEpoch:historyAllowEpoch(ledger||[])})
           builtin={tools:workflowBuiltinToolDefs,execute:createWorkflowBuiltinExecutor({
             index,defaultCity:loadChatInjection(target,timeZone).weatherCity||'',
             webSearch:async(query:string,signal?:AbortSignal)=>{

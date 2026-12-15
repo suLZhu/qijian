@@ -15,3 +15,5 @@ export function pastFactContext(ledger:MemoryRecord[],person:string,query:string
 export function availableHandoff(storage:Storage,person:string,sessionId:string,history:Message[],now?:number):Handoff|null
 export function formatMemoryHandoff(handoff:Handoff|null,ledger:MemoryRecord[],person:string,sourceAllowed?:(record:MemoryRecord)=>boolean):string
 export function rememberMemoryHandoff(storage:Storage,person:string,sessionId:string,message:Message):void
+
+export function historyAllowEpoch(ledger:any[]):string

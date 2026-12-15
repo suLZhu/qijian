@@ -27,7 +27,7 @@ import javax.crypto.spec.GCMParameterSpec;
 /**
  * Gmail 官方远程 MCP。Google 凭据只存 Android Keystore 加密区，不进 WebView/备份。
  * 栖间不支持 MCP form elicitation，走官方回退端点 v1self；写操作由栖间工具权限
- * 默认确认把关。OAuth client 由用户在 Google Cloud Personal mode 自建（Desktop 类型，
+ * 把关（默认自动，用户明确要求，可改 ask/deny）。OAuth client 由用户在 Google Cloud Personal mode 自建（Desktop 类型，
  * 勾选 AI-powered agent），Client ID/Secret 在连接时填入并加密保存。
  */
 public final class GmailMcpBridge {

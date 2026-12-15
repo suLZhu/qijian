@@ -109,9 +109,15 @@ export function memoryContinuityLedger(person,db) {
     (row.factState==='retracted'||row.factState==='superseded'||!row.deletedAt&&(row.life?.v===1||row.lifecycle==='active'&&hasUnresolvedMemoryWork(row)))))
 }
 
+export function historyAllowEpoch(ledger){
+  return (Array.isArray(ledger)?ledger:[]).filter(row=>row.factState==='retracted'||row.factState==='superseded')
+    .map(row=>[row.id,row.factState,row.updatedAt||row.deletedAt||''].join(':')).join('|')
+}
 export function memoryHistoryAllowed(message,sessionId,ledger,{historyQuery=false}={}){
-  const text=fold(message?.content)
   if(message?.role==='user'&&parseLocalFactTurn(message.content)?.quote)return false
+  // 无撤回/替代行时不必每条消息全文 fold；大库每轮同步的主要税就在这里。
+  if(!ledger.some(row=>row.factState==='retracted'||(row.factState==='superseded'&&!historyQuery)))return true
+  const text=fold(message?.content)
   for(const row of ledger){
     if(row.factState!=='retracted'&&(row.factState!=='superseded'||historyQuery))continue
     // Structured, individually recorded evidence is safe to link across windows.

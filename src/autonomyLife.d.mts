@@ -31,3 +31,5 @@ export function cancelAlarm(id:string,kind:string,alarmId:string,storage?:any):b
 export function setSentinelCheck(id:string,minutes:number,now?:number,storage?:any):any
 export function updateRoutine(id:string,routineId:string,patch:any,storage?:any):any
 export function setAlarmPaused(id:string,kind:string,alarmId:string,pause:boolean,now?:number,storage?:any):boolean
+
+export function lifeStateForRestore(raw:any,now?:number):any

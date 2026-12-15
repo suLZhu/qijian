@@ -1,7 +1,7 @@
 {
   "name": "ai-home",
   "private": true,
-  "version": "6.07-test",
+  "version": "6.08-test",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -28,7 +28,6 @@
     "pdfjs-dist": "^6.5.438",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "three": "^0.187.0",
     "undici": "^7.30.2",
     "xlsx": "^0.18.5"
   },
@@ -36,7 +35,6 @@
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
-    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.1.1",
     "fake-indexeddb": "^6.2.8",
     "oxlint": "^1.81.0",

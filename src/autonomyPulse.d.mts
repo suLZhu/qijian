@@ -42,7 +42,7 @@ export function createPulseRuntime(options:{
   random?:()=>number;
   decide:(context:PulseDecisionContext)=>Promise<unknown>|unknown;
   apply:(action:PulseAction,context:PulseActionContext)=>Promise<void|boolean|'quiet-message'>|void|boolean|'quiet-message';
-}):{tick:(assistantId:string,environment?:PulseEnvironment,options?:{force?:boolean})=>Promise<boolean>;stop:()=>void}
+}):{tick:(assistantId:string,environment?:PulseEnvironment,options?:{force?:boolean;background?:boolean})=>Promise<boolean>;stop:()=>void}
 
 export function pulseOwnerFromStorageKey(key:string):string
 export function pulseStateForRestore(raw:string):PulseState
