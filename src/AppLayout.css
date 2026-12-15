@@ -595,7 +595,7 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 }
 /* The illustration is ink in the existing title bar, never another row.
    Separate stacking keeps it behind text and actions on old WebViews. */
-.qj-topbar,.qj-moments-top{position:relative;isolation:isolate}
+.qj-topbar{position:relative;isolation:isolate}
 .qj-paper-header-print{
   position:absolute;z-index:-1;pointer-events:none;
   inset-inline-end:var(--space-2);inset-block-end:0;
@@ -616,7 +616,7 @@ html:is([data-keyboard="open"],[data-keyboard-native="open"])
   .qj-paper-header-print:is([data-page-print="chat"],[data-page-print="circle-chat"]){visibility:hidden}
 /* Page-tail ink follows its own theme slot. Absolute and non-interactive,
    including on pages whose existing lower edge is the chat composer. */
-.qj-composer,.phone-theme-scope,.qj-moments-page{position:relative;isolation:isolate}
+.qj-composer,.phone-theme-scope{position:relative;isolation:isolate}
 .qj-paper-footer-print{
   position:absolute;z-index:-1;pointer-events:none;inset-inline:0;
   inset-block-end:calc(var(--app-safe-bottom,0px) + var(--space-1));

@@ -403,7 +403,7 @@ html[data-gingerbread-theme] .qj-quick-surface .qj-shade-flower{
 
 /* Keep the silk apart from the page artwork so it's positioned around live
    controls, not across a title baked into a phone-sized background. */
-.qj-preview[data-gingerbread]:not(.qj-preview-home) :is(.qj-topbar,.qj-moments-top)::after{
+.qj-preview[data-gingerbread]:not(.qj-preview-home) :is(.qj-topbar)::after{
   content:"";position:absolute;pointer-events:none;z-index:-1;
   inset-inline-end:calc(var(--qj-pad-right,12px) + 3px);inset-block-start:4px;
   inline-size:clamp(108px,37vw,165px);block-size:calc(100% - 8px);
@@ -442,6 +442,3 @@ html[data-gingerbread-theme] .qj-quick-surface .qj-shade-flower{
   margin:0 0 0 3px;
 }
 
-/* Moments is portaled to body. It inherits the same artwork and stored
-   drag coordinates rather than depending on the .qj-preview ancestor. */
-html[data-gingerbread-theme] .qj-moments-page{--qj-rail-y:70%}

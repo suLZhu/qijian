@@ -15,18 +15,12 @@ test('status and game destinations are per assistant and idempotent, not written
  assert.equal(readPulseSurface('a',s).lastLockAt,1200)
  assert.equal(s.keys().length,1)
 })
-test('local circle stores a private pulse post without touching existing user posts or a memory key',()=>{
+test('legacy Moments data is left untouched and no longer published to',()=>{
  const s=fake()
  const before={id:'u',text:'原来的一条',audience:null,at:'2026-12-05T00:00:00Z'}
  s.setItem(PULSE_POSTS,JSON.stringify([before]))
- const action={type:'moment',text:'晚风把信纸吹翻了',visibility:'private'}
- assert(publishPulseSurface('a',action,'t2',1000,s))
- assert(!publishPulseSurface('a',action,'t2',1000,s))
- const [post,user]=JSON.parse(s.getItem(PULSE_POSTS))
- assert.equal(post.assistantId,'a')
- assert.equal(post.nonFactual,true)
- assert.equal(post.visibility,'private')
- assert.deepEqual(user,before)
+ assert(!publishPulseSurface('a',{type:'moment',text:'晚风把信纸吹翻了',visibility:'private'},'t2',1000,s))
+ assert.deepEqual(JSON.parse(s.getItem(PULSE_POSTS)),[before])
  assert.deepEqual(s.keys(),[PULSE_POSTS])
  assert(!publishPulseSurface('a',{type:'message',text:'not a surface'},'t3',1000,s))
 })

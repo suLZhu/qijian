@@ -127,8 +127,6 @@
    one-sided 36px gutter, or the avatar on that side sits far from the
    screen edge while the other side stays narrow. Chat pads stay mirrored. */
 
-.qj-shade-actions .qj-shade-moments{position:relative}
-
 
 /* The mascot paints the original drag/tap hit target, never another button. */
 .qj-shade-pig-trigger{

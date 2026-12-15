@@ -118,7 +118,7 @@ test('legacy built-in quiet window is not a user preference; an explicitly saved
 })
 
 test('decision parser permits only eligible structured actions and strips injected fields and controls',()=>{
-  const r=parsePulseDecision('```json\n{"actions":[{"type":"status","label":"窗边","thought":"静静听雨","memoryUpdate":"fabricate"},{"type":"message","text":"do not send"},{"type":"moment","text":"听雨","visibility":"external"},{"type":"game","text":"来两局"}]}\n```',['status','moment','game'])
+  const r=parsePulseDecision('```json\n{"actions":[{"type":"status","label":"窗边","thought":"静静听雨","memoryUpdate":"fabricate"},{"type":"message","text":"do not send"},{"type":"moment","text":"听雨","visibility":"external"},{"type":"game","text":"来两局"}]}\n```',['status','game'])
   assert.deepEqual(r,[{type:'status',label:'窗边',thought:'静静听雨'},{type:'game',text:'来两局'}])
   assert.deepEqual(parsePulseDecision({actions:[{type:'game',text:'abc\x00\u202Edef'},{type:'game',text:'duplicate'}]},['game']),[{type:'game',text:'abc def'}])
   assert.deepEqual(parsePulseDecision('malformed'),[])

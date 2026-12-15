@@ -10,7 +10,6 @@ export type PulseMessageMood = '惦记'|'关心'|'想逗你'|'想分享'
 export function pulseMessageMood(value:unknown):PulseMessageMood|undefined
 export type PulseAction =
   | {type:'status';label:string;thought:string}
-  | {type:'moment';text:string;visibility:'public'|'private'}
   | {type:'game';text:string}
   | {type:'message';text:string;mood?:PulseMessageMood}
   | {type:'call'}

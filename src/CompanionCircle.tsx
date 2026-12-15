@@ -12,11 +12,8 @@ import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
 import {ChatWaitingIndicator} from './ChatWaitingIndicator'
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,Fragment} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
-import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconExpand,IconChevronRight,IconEdit,IconGamepad,IconHeart,IconLock,IconMore,IconPhoto,IconPlus,IconSend,IconShare,IconTrash,IconCamera} from './icons'
-import {createPortal} from 'react-dom'
+import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconExpand,IconChevronRight,IconGamepad,IconMore,IconPhoto,IconPlus,IconSend,IconShare,IconTrash} from './icons'
 import {ChatNotebookButton} from './ChatNotebook'
-import {useDialogLayer} from './useDialogLayer'
-import type {CSSProperties,ReactNode} from 'react'
 import {EmojiPicker} from './EmojiPicker'
 import {groupStickerParts} from './chatStickerDisplay.mjs'
 import {stickerAttachment} from './imageStickers'
@@ -34,44 +31,21 @@ import {PaperFooterPrint,PaperHeaderPrint} from './PaperHeaderPrint'
 import {confirmDialog} from './uiDialog'
 import {assetUrl} from './apiBase.mjs'
 import {circleDay,circleMonth,circleMonthDays} from './circleDates.mjs'
-import {PULSE_POSTS,PULSE_SURFACE_EVENT,notifyPulseSurfaceChanged,readPulseSurface} from './pulseSurfaces.mjs'
+import {readPulseSurface} from './pulseSurfaces.mjs'
 import './CompanionCircle.css'
 
 // Keep standalone pictographs visually attached to the sender, not to an empty stitched bubble.
 const emojiOnly=/^@?\s*(?:(?:[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}|\p{Regional_Indicator})(?:[\uFE0E\uFE0F]|\p{Emoji_Modifier}|[\u{E0020}-\u{E007F}])*[\s\u200D]*)+$/u
 
-const POSTS=PULSE_POSTS
 const TODOS='ai-home.companionCircle.todos.v1'
 
-const COVER='ai-home.companionCircle.cover.v1'
-const SEEN='ai-home.companionCircle.seen.v1'
 type Member={id:string;name:string;avatar?:string}
-type Post={id:string;at:string;text:string;audience:string|null;assistantId?:string;visibility?:'public'|'private';liked?:boolean;comments?:string[];photo?:string;assistantLikes?:string[];assistantComments?:Array<{assistantId:string;text:string}>}
 type Todo={id:string;day:string;text:string;done:boolean}
 export type CircleMessage={id:string;at:string;authorId:string|null;authorName:string;text:string;stickerId?:string;imageId?:string}
 export type CircleReply=(target:string,history:CircleMessage[],signal:AbortSignal,binding:{conversationId:string;messageId:string})=>Promise<string>
 const id=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)
 const iso=()=>new Date().toISOString()
 const dateTime=(at:string)=>new Date(at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
-const imageType=/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/
-function readCover(){
-  try{const cover=localStorage.getItem(COVER)||'';return imageType.test(cover)?cover:''}catch{return ''}
-}
-function readSeen():Set<string>{
-  try{
-    const seen:unknown=JSON.parse(localStorage.getItem(SEEN)||'[]')
-    return new Set(Array.isArray(seen)?seen.filter((value):value is string=>typeof value==='string'):[])
-  }catch{return new Set()}
-}
-const isPost=(x:Post)=>typeof x.at==='string'&&typeof x.text==='string'&&(x.audience===null||typeof x.audience==='string')
-export function readUnreadMoments(assistantIds:readonly string[]){
-  try{
-    const posts:unknown=JSON.parse(localStorage.getItem(POSTS)||'[]')
-    if(!Array.isArray(posts))return false
-    const seen=readSeen(), people=new Set(assistantIds)
-    return posts.some(row=>row&&typeof row.id==='string'&&isPost(row)&&people.has(row.assistantId)&&!seen.has(row.id))
-  }catch{return false}
-}
 const isTodo=(x:Todo)=>typeof x.day==='string'&&typeof x.text==='string'&&typeof x.done==='boolean'
 const validChatMediaId=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9-]{36}$/i.test(value)
 const chatMediaPath=(id:string)=>'/api/attachments/'+id
@@ -84,12 +58,6 @@ function useRows<T extends {id:string}>(key:string,validate:(row:T)=>boolean,onE
     return entries.filter((item):item is T=>item&&typeof item.id==='string'&&validate(item))
   }
   const [rows,setRows]=useState(()=>{try{return active?read():[]}catch{return []}})
-  useEffect(()=>{
-    if(!active||key!==POSTS)return
-    const refresh=()=>{try{setRows(read())}catch{/* keep last valid rows */}}
-    window.addEventListener(PULSE_SURFACE_EVENT,refresh);window.addEventListener('storage',refresh)
-    return ()=>{window.removeEventListener(PULSE_SURFACE_EVENT,refresh);window.removeEventListener('storage',refresh)}
-  },[key,active])
   function update(transform:(before:T[])=>T[]){
     try{
       const next=transform(read())
@@ -101,66 +69,8 @@ function useRows<T extends {id:string}>(key:string,validate:(row:T)=>boolean,onE
   return [rows,update] as const
 }
 
-async function compressPhoto(file:File){
-  if(!/^image\/(jpeg|png|webp|gif|avif|heic|heif)$/.test(file.type)||file.size>15*1024*1024)throw Error()
-  const url=URL.createObjectURL(file)
-  try{
-    const img=new Image()
-    img.src=url
-    await img.decode()
-    const ratio=Math.min(1,900/Math.max(img.naturalWidth,img.naturalHeight))
-    const canvas=document.createElement('canvas')
-    canvas.width=Math.max(1,Math.round(img.naturalWidth*ratio))
-    canvas.height=Math.max(1,Math.round(img.naturalHeight*ratio))
-    const ctx=canvas.getContext('2d',{alpha:false})
-    if(!ctx)throw Error()
-    ctx.drawImage(img,0,0,canvas.width,canvas.height)
-    const result=canvas.toDataURL('image/jpeg',.82)
-    if(!imageType.test(result))throw Error()
-    return result
-  }finally{URL.revokeObjectURL(url)}
-}
-
 function Face({member}:{member:Member}){
   return <span className="qj-circle-face" aria-hidden="true">{member.avatar?<img src={assetUrl(member.avatar)} alt=""/>:Array.from(member.name)[0]||'·'}</span>
-}
-
-type MomentsQuickAccess={scrapbook:boolean;style:CSSProperties;render:()=>ReactNode}
-
-function MomentsPanel({onBack,toolbar,children,quickAccess}:{onBack:()=>void;toolbar:ReactNode;children:ReactNode;quickAccess?:MomentsQuickAccess}){
-  const dialog=useRef<HTMLElement>(null)
-  useDialogLayer(dialog,onBack,{initialFocus:'.qj-paper-close',overlaySelector:'.qj-moments-overlay'})
-  return createPortal(<div className="qj-dialog-overlay qj-moments-overlay" onClick={event=>{
-    if(event.currentTarget===event.target)onBack()
-  }}>
-    <section ref={dialog} className="qj-moments-page qj-quick-surface" data-scrapbook={quickAccess?.scrapbook||undefined} style={quickAccess?.style} role="dialog" aria-modal="true" aria-label="朋友圈" tabIndex={-1}>
-      <header className="qj-moments-top">
-        <button type="button" className="qj-icon qj-paper-close" aria-label="返回" onClick={onBack}><IconBack size={18}/></button>
-        <strong>朋友圈</strong>{toolbar}
-        <PaperHeaderPrint slot="moments"/>
-      </header>
-      <PaperFooterPrint slot="moments"/>
-      <div className="qj-moments-scroll">{children}</div>
-      {quickAccess?.render()}
-    </section>
-  </div>,document.body)
-}
-
-function MomentReactions({post,identities,userName}:{post:Post;identities:Map<string,Member>;userName:string}){
-  const likes=[
-    ...(post.liked?[userName]:[]),
-    ...[...new Set(Array.isArray(post.assistantLikes)?post.assistantLikes:[])].flatMap(id=>identities.get(id)?.name?[identities.get(id)!.name]:[]),
-  ]
-  const userComments=Array.isArray(post.comments)?post.comments.filter(value=>typeof value==='string'):[]
-  const assistantComments=Array.isArray(post.assistantComments)?post.assistantComments.filter(row=>row&&identities.has(row.assistantId)&&typeof row.text==='string'):[]
-  if(!likes.length&&!userComments.length&&!assistantComments.length)return null
-  return <div className="qj-moments-reactions">
-    {!!likes.length&&<p className="qj-moments-likes" aria-label="已点赞的人"><IconHeart size={14}/>{likes.join('、')}</p>}
-    {!!(userComments.length||assistantComments.length)&&<ul className="qj-circle-comments">
-      {userComments.map((value,i)=><li key={'user-'+i}><strong>{userName}：</strong>{value}</li>)}
-      {assistantComments.map((value,i)=><li key={value.assistantId+'-'+i}><strong>{identities.get(value.assistantId)?.name}：</strong>{value.text}</li>)}
-    </ul>}
-  </div>
 }
 
 function MiniCalendar({todos,onOpen}:{todos:Todo[];onOpen:()=>void}){
@@ -256,15 +166,13 @@ function chatTime(at:string){
   return (circleDay(timestamp)===circleDay()?'今天 '+timestamp.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):dateTime(at))
 }
 
-export function CompanionCircle({assistants,userAvatar,userName,onMomentPublished,reply,showToolCalls=true,chatOpen,onBack,momentsQuickAccess,transcribe,libraryStickerSources,worldbookStickerSources,initialDraft,onDraftChange,speak}:{
-  assistants:Member[];userAvatar?:string;userName?:string;onMomentPublished?:(postId:string)=>void;reply?:CircleReply;showToolCalls?:boolean;chatOpen:boolean;onBack:()=>void;momentsQuickAccess?:MomentsQuickAccess
+export function CompanionCircle({assistants,userAvatar,userName,reply,showToolCalls=true,chatOpen,onBack,transcribe,libraryStickerSources,worldbookStickerSources,initialDraft,onDraftChange,speak}:{
+  assistants:Member[];userAvatar?:string;userName?:string;reply?:CircleReply;showToolCalls?:boolean;chatOpen:boolean;onBack:()=>void
   libraryStickerSources?:ReadonlySet<string>;worldbookStickerSources?:ReadonlyMap<string,ReadonlySet<string>>
   speak?:(assistantId:string,text:string,signal:AbortSignal)=>Promise<Blob>
   transcribe?:(file:File,signal:AbortSignal)=>Promise<string>;initialDraft?:string;onDraftChange?:(text:string)=>void
 }){
-  const [error,setError]=useState('')
   const [groupError,setGroupError]=useState('')
-  const [posts,savePosts]=useRows<Post>(POSTS,isPost,setError,!chatOpen)
   const members=assistants.slice(0,2)
   const authorStickerSources=useMemo(()=>{
     const scoped=new Map<string,Set<string>>()
@@ -287,20 +195,6 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
     try{localStorage.setItem(prefsKey,JSON.stringify(next))}
     catch{setGroupError('回复设置只在本次使用中生效，设备未能保存。')}
   }
-  const [panel,setPanel]=useState<'moments'|'post'|'photo'>('moments')
-  const [text,setText]=useState('')
-  const [momentMode,setMomentMode]=useState<'camera'|'album'|'text'>('text')
-  const [audience,setAudience]=useState('')
-  const [photo,setPhoto]=useState('')
-  const [photoBusy,setPhotoBusy]=useState(false)
-  const [cover,setCover]=useState(readCover)
-  const [coverBusy,setCoverBusy]=useState(false)
-  const [seen,setSeen]=useState(readSeen)
-  const [cameraMenu,setCameraMenu]=useState(false)
-  const [openPhoto,setOpenPhoto]=useState('')
-  const [menu,setMenu]=useState('')
-  const [commenting,setCommenting]=useState('')
-  const [comment,setComment]=useState('')
   const [groupDraft,setGroupDraft]=useState(initialDraft||'')
   useLayoutEffect(()=>{if(chatOpen)onDraftChange?.(groupDraft)},[chatOpen,groupDraft,onDraftChange])
   const [mentionCaret,setMentionCaret]=useState<number|null>(null)
@@ -321,10 +215,6 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
   const entries=useRef<HTMLDivElement>(null)
   const field=useRef<HTMLTextAreaElement>(null)
   const imagePicker=useRef<HTMLInputElement>(null)
-  const coverPicker=useRef<HTMLInputElement>(null)
-  const momentCamera=useRef<HTMLInputElement>(null)
-  const momentAlbum=useRef<HTMLInputElement>(null)
-  const photoRead=useRef({cover:0,post:0})
   const fileRead=useRef<AbortController|null>(null)
   const trayFocus=useRef<HTMLButtonElement>(null)
   const notebookHost=useRef<HTMLDivElement>(null)
@@ -445,25 +335,6 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
     finally{if(request.current===controller){request.current=null;setBusy(false);setTyping(null)}}
   }
   const me={id:'',name:'我',avatar:userAvatar}
-  const momentsMe={...me,name:userName?.trim()||me.name}
-  const identities=new Map(assistants.map(assistant=>[assistant.id,assistant]))
-  const visiblePosts=posts.filter(post=>!post.assistantId||identities.has(post.assistantId))
-  const momentIds=visiblePosts.filter(post=>post.assistantId).map(post=>post.id)
-  const unreadMoment=momentIds.some(postId=>!seen.has(postId))
-  useEffect(()=>{
-    if(chatOpen||panel!=='moments'||!unreadMoment)return
-    const next=new Set([...seen,...momentIds])
-    try{localStorage.setItem(SEEN,JSON.stringify([...next]))}catch{/* keep the current view marked read */}
-    setSeen(next);notifyPulseSurfaceChanged('')
-  },[chatOpen,panel,unreadMoment,posts])
-  useEffect(()=>{
-    if(!cameraMenu)return
-    const away=(event:PointerEvent)=>{
-      if(event.target instanceof Element&&!event.target.closest('.qj-moments-camera'))setCameraMenu(false)
-    }
-    document.addEventListener('pointerdown',away,true)
-    return ()=>document.removeEventListener('pointerdown',away,true)
-  },[cameraMenu])
   useEffect(()=>()=>request.current?.abort(),[])
   useLayoutEffect(()=>observeComposerSize(field.current),[chatOpen,groupDraft,tray,mentionOpen])
   useEffect(()=>{
@@ -492,36 +363,6 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
     const start=field.current?.selectionStart??groupDraft.length,end=field.current?.selectionEnd??start
     setGroupDraft((groupDraft.slice(0,start)+value+groupDraft.slice(end)).slice(0,4000));setTray(null)
     requestAnimationFrame(()=>{field.current?.focus({preventScroll:true});field.current?.setSelectionRange(start+value.length,start+value.length)})
-  }
-  async function readMomentImage(file:File,kind:'cover'|'post'){
-    const readId=++photoRead.current[kind], setBusy=kind==='cover'?setCoverBusy:setPhotoBusy
-    setBusy(true);setError('')
-    try{
-      const result=await compressPhoto(file)
-      if(photoRead.current[kind]!==readId)return
-      if(kind==='cover'){
-        localStorage.setItem(COVER,result)
-        setCover(result)
-      }else setPhoto(result)
-    }catch{if(photoRead.current[kind]===readId)setError('未能使用这张照片。请检查图片格式、文件大小（不超过 15 MB）或设备存储。')}
-    finally{if(photoRead.current[kind]===readId)setBusy(false)}
-  }
-  function startMoment(mode:'camera'|'album'|'text'){
-    setMomentMode(mode);setError('');setPhoto('');setText('');setAudience('');setCameraMenu(false);setPanel('post')
-    if(mode==='camera')momentCamera.current?.click()
-    if(mode==='album')momentAlbum.current?.click()
-  }
-  function exitPost(){
-    ++photoRead.current.post;setPhotoBusy(false);setError('');setPanel('moments')
-  }
-  const editPost=(postId:string,change:(row:Post)=>Post)=>savePosts(old=>old.map(row=>row.id===postId?change(row):row))
-  function publish(){
-    const value=text.trim()
-    if((!value&&!photo)||(audience&&!assistants.some(assistant=>assistant.id===audience)))return
-    const postId=id()
-    if(!savePosts(old=>[{id:postId,at:iso(),text:value,audience:audience||null,...(photo?{photo}:{})},...old]))return
-    setText('');setAudience('');setPhoto('');setError('');setPanel('moments')
-    onMomentPublished?.(postId)
   }
   async function pickGroupImage(file:File){
     fileRead.current?.abort()
@@ -601,7 +442,7 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
       if(!controller.signal.aborted&&failed.length)setGroupError(failed.join('；'))
     }
   }
-  if(chatOpen)return <section className="qj-circle-chat" aria-label="聊天室">
+  return <section className="qj-circle-chat" aria-label="聊天室">
     {messageEdit&&<MessageEditDialog key={messageEdit.id} initialText={messageEdit.text} onCancel={()=>setMessageEdit(null)}
       onSave={text=>saveHistory(old=>old.map(row=>row.id===messageEdit.id?{...row,text}:row))}/>}
     {posterOpen&&selected&&<ChatPoster messages={messages.filter(row=>selected.includes(row.id)).map(row=>({
@@ -757,77 +598,5 @@ export function CompanionCircle({assistants,userAvatar,userName,onMomentPublishe
         <div ref={notebookHost}/>
       </div>}
     </div>
-  </section>
-  return <section className="qj-page qj-circle">
-    <input ref={coverPicker} type="file" accept="image/*" aria-label="选择朋友圈背景图片" hidden onChange={event=>{
-      const file=event.currentTarget.files?.[0];event.currentTarget.value=''
-      if(file)void readMomentImage(file,'cover')
-    }}/>
-    <input ref={momentCamera} type="file" accept="image/*" capture="environment" aria-label="拍摄动态照片" hidden onChange={event=>{
-      const file=event.currentTarget.files?.[0];event.currentTarget.value=''
-      if(file)void readMomentImage(file,'post')
-    }}/>
-    <input ref={momentAlbum} type="file" accept="image/*" aria-label="从相册挑选动态照片" hidden onChange={event=>{
-      const file=event.currentTarget.files?.[0];event.currentTarget.value=''
-      if(file)void readMomentImage(file,'post')
-    }}/>
-    {panel==='moments'&&<MomentsPanel quickAccess={momentsQuickAccess} onBack={()=>cameraMenu?setCameraMenu(false):onBack()} toolbar={
-      <div className="qj-moments-camera">
-        <button type="button" className="qj-icon" aria-label="发动态" title="发动态" aria-expanded={cameraMenu}
-          onClick={()=>setCameraMenu(!cameraMenu)}><IconCamera size={19}/></button>
-        {cameraMenu&&<div role="group" aria-label="发布方式" className="qj-moments-camera-menu">
-          <button type="button" onClick={()=>startMoment('camera')}><IconCamera size={16}/>拍摄</button>
-          <button type="button" onClick={()=>startMoment('album')}><IconPhoto size={16}/>从相册选择</button>
-          <button type="button" onClick={()=>startMoment('text')}><IconEdit size={16}/>仅发文字</button>
-        </div>}
-      </div>}>
-    <div className="qj-moments-cover">
-      <button type="button" className="qj-moments-cover-hit" aria-label="更换朋友圈背景" onClick={()=>{setCameraMenu(false);coverPicker.current?.click()}} disabled={coverBusy}>
-        {cover?<img src={cover} alt=""/>:<span><IconPhoto size={15}/>{coverBusy?'正在更换…':'更换背景'}</span>}
-      </button>
-      <div className="qj-moments-identity"><strong>{momentsMe.name}</strong><Face member={momentsMe}/></div>
-    </div>
-    {!visiblePosts.length&&<p className="qj-circle-empty">圈子还很安静，写一条动态吧。</p>}
-    {visiblePosts.map(post=><article className="qj-circle-post" key={post.id}>
-      <Face member={(post.assistantId&&identities.get(post.assistantId))||momentsMe}/>
-      <div className="qj-circle-post-body">
-        <header><strong>{post.assistantId?identities.get(post.assistantId)?.name||'助手':momentsMe.name}</strong><small>{post.visibility==='private'?'只给你的悄悄话':post.audience?'指定：'+(identities.get(post.audience)?.name||'已移除的助手'):'圈内可见'}</small></header>
-        {post.text&&<p>{post.text}</p>}
-        {typeof post.photo==='string'&&imageType.test(post.photo)&&<button type="button" className="qj-circle-photo" aria-label="查看动态照片" onClick={()=>{setOpenPhoto(post.photo||'');setPanel('photo')}}><img src={post.photo} alt="动态照片" loading="lazy"/></button>}
-        <footer>
-          <time dateTime={post.at}>{dateTime(post.at)}</time>
-          <div className="qj-circle-actions">
-            <button type="button" className="qj-action" aria-pressed={post.liked===true} onClick={()=>editPost(post.id,row=>({...row,liked:!row.liked}))}><IconHeart size={16}/>{post.liked?'已赞':'点赞'}</button>
-            <button type="button" className="qj-action" onClick={()=>{setCommenting(commenting===post.id?'':post.id);setComment('')}}>评论</button>
-            <button type="button" className="qj-icon" aria-label="动态操作" aria-expanded={menu===post.id} onClick={()=>setMenu(menu===post.id?'':post.id)}><IconMore size={16}/></button>
-          </div>
-        </footer>
-        {menu===post.id&&<button type="button" className="qj-action qj-circle-delete" onClick={async()=>{
-          if(await confirmDialog({title:'删除动态',message:'删除这条本机动态及其评论？',confirmLabel:'删除',danger:true})){savePosts(old=>old.filter(row=>row.id!==post.id));setMenu('')}
-        }}><IconTrash size={15}/>删除动态</button>}
-        <MomentReactions post={post} identities={identities} userName={momentsMe.name}/>
-        {commenting===post.id&&<form className="qj-circle-inline" onSubmit={e=>{
-          e.preventDefault()
-          if(comment.trim()&&editPost(post.id,row=>({...row,comments:[...(Array.isArray(row.comments)?row.comments:[]),comment.trim()]}))){setComment('');setCommenting('')}
-        }}><input aria-label="写评论" value={comment} onChange={e=>setComment(e.target.value)} maxLength={300} placeholder="写评论…"/><button type="submit" className="qj-icon" aria-label="发送评论" disabled={!comment.trim()}><IconSend size={16}/></button></form>}
-      </div>
-    </article>)}
-    {error&&<p role="alert">{error}</p>}
-    </MomentsPanel>}
-    {panel==='post'&&<PaperPanel title="发动态" onClose={exitPost}>
-      <form className="qj-circle-form" onSubmit={event=>{event.preventDefault();publish()}}>
-        <ExpandableTextarea fieldLabel="动态内容" rows={4} maxLength={1000} value={text} onChange={event=>setText(event.target.value)} placeholder="写下这一刻…" />
-        {momentMode!=='text'&&!photo&&<button type="button" className="qj-action qj-circle-pick-photo" onClick={()=>momentAlbum.current?.click()} disabled={photoBusy}><IconPhoto size={16}/>{photoBusy?'照片读取中…':'添加照片'}</button>}
-        {photo&&<div className="qj-circle-actions"><img className="qj-circle-thumb" src={photo} alt="待发布照片"/><button type="button" className="qj-action" onClick={()=>setPhoto('')}>移除照片</button></div>}
-        <label>范围标记<select value={audience} onChange={event=>setAudience(event.target.value)}>
-          <option value="">圈内可见</option>
-          {assistants.map(assistant=><option key={assistant.id} value={assistant.id}>指定：{assistant.name}</option>)}
-        </select></label>
-        <small><IconLock size={12}/>动态保存在本机。所选范围内的助手可以通过各自配置的模型读取本条动态、决定是否互动，不会附带私聊或记忆。</small>
-        {error&&<p role="alert">{error}</p>}
-        <button type="submit" className="qj-pill" disabled={photoBusy||(!text.trim()&&!photo)||!!audience&&!assistants.some(assistant=>assistant.id===audience)}>发布到本机圈子</button>
-      </form>
-    </PaperPanel>}
-    {panel==='photo'&&<PaperPanel title="动态照片" onClose={()=>setPanel('moments')}><img className="qj-circle-full-photo" src={openPhoto} alt="动态照片"/></PaperPanel>}
   </section>
 }

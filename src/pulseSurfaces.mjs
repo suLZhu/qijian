@@ -3,6 +3,7 @@ import {HOME_PHRASE_FAILURE_RETRY_MS,HOME_PHRASE_RETRY_MS,nextHomePhraseRefresh,
 
 // The assistant's authored life stays separate from companionship memory.
 export const PULSE_SURFACE_EVENT='qijian:pulse-surface'
+// Legacy Moments data key: retained on device, never written, deleted or migrated.
 export const PULSE_POSTS='ai-home.companionCircle.v1'
 export const PULSE_SURFACE_STORAGE_KEY='qijian.pulse.surfaces.v1'
 const SURFACES=PULSE_SURFACE_STORAGE_KEY
@@ -66,14 +67,6 @@ export function recordPulseLock(assistantId,now=Date.now(),storage=globalThis.lo
 export function publishPulseSurface(assistantId,action,turnId,now=Date.now(),storage=globalThis.localStorage){
   if(typeof assistantId!=='string'||!assistantId||!turnId||!action)return false
   const at=new Date(now).toISOString()
-  if(action.type==='moment'){
-    const list=decoded(storage,PULSE_POSTS,[])
-    const text=clean(action.text,240)
-    if(!Array.isArray(list)||!text||!['public','private'].includes(action.visibility))return false
-    const id='pulse-'+encodeURIComponent(assistantId)+'-'+turnId+'-moment'
-    if(list.some(row=>row?.id===id))return false
-    return write(storage,PULSE_POSTS,[{id,assistantId,visibility:action.visibility,nonFactual:true,at,text,audience:null},...list],assistantId)
-  }
   if(action.type!=='status'&&action.type!=='game')return false
   const key=action.type
   const current=readPulseSurface(assistantId,storage)

@@ -194,10 +194,6 @@ export function parsePulseDecision(raw,eligible=ACTION_TYPES){
       const label=cleaned(a.label,24),thought=cleaned(a.thought,100)
       if(!label||!thought)continue
       output.push({type:'status',label,thought})
-    }else if(a.type==='moment'){
-      const text=cleaned(a.text,180)
-      if(!text||!['public','private'].includes(a.visibility))continue
-      output.push({type:'moment',text,visibility:a.visibility})
     }else if(a.type==='game'||a.type==='message'){
       const text=cleaned(a.text,a.type==='game'?45:120)
       if(!text)continue

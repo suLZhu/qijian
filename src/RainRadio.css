@@ -1,15 +1,13 @@
 /* Sunny Sky Radio reuses the shell, page art, icon registry and existing actions.
    No paper seams or separate strips are introduced by this layout. */
 .qj-preview[data-radio] :is(.qj-topbar,.qj-circle-chat-top,.qj-composer,.qj-compose-box,
-  .qj-settings-content,.qj-settings-tabs,.qj-row-group,.qj-row,.phone-launcher-home,.qj-circle-mini-calendar),
-html[data-radio-theme] .qj-moments-page :is(.qj-moments-top,.qj-circle-post,.qj-moments-reactions){
+  .qj-settings-content,.qj-settings-tabs,.qj-row-group,.qj-row,.phone-launcher-home,.qj-circle-mini-calendar){
   background:transparent;box-shadow:none;border-color:transparent;
 }
 .qj-preview[data-radio] :is(.qj-top-title strong,.qj-window-name,.radio-wordmark,
   .qj-window-stamp-date,.qj-circle-mini-title,.qj-circle-mini-grid,.qj-circle-roster,
   .qj-circle-app,.qj-message-meta,.qj-model-reasoning>summary,.qj-token>summary,
-  .qj-circle-message-time,.qj-circle-message>div>small,.qj-row>span:not([aria-hidden])),
-html[data-radio-theme] .qj-moments-top>strong{
+  .qj-circle-message-time,.qj-circle-message>div>small,.qj-row>span:not([aria-hidden])){
   font-family:var(--theme-heading-font,monospace);
 }
 .qj-preview[data-radio] .qj-settings-banner{background-image:none}
@@ -202,7 +200,6 @@ html[data-radio-theme] .ui-icon-bitmap{image-rendering:pixelated}
 /* Keep the app shell art continuous through top/bottom chrome. The user’s
    own photo remains on the normal background path outside the theme mode. */
 .qj-preview[data-radio] .phone-theme-scope[data-background=theme]{background:transparent}
-html[data-radio-theme] .qj-moments-page .qj-moments-cover-hit:not(:has(img)){background:transparent}
 
 /* A receiver instrument panel, not a recoloured paper dashboard.
    Decoration stays on the actual panel; the data and controls are shared. */
