@@ -192,6 +192,7 @@ try {
   }
   await openChat()
   await page.waitForSelector('.qj-compose-input')
+  await page.waitForFunction(()=>document.querySelector('.qj-window-tokens-main')?.textContent.includes('本窗约'))
   await clickText('.chat-widget summary','旧五子棋')
   const legacyChat='.chat-widget[open]'
   await turn(legacyChat,'黑棋落子')
