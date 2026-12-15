@@ -41,7 +41,9 @@ export function projectTraceResult(raw){
 const ACTION_NAMES=new Map([
   ['review_drift_bottles','查看漂流瓶'],['list_notifications','查看通知'],
   ['list_threads','查看帖子'],['create_reply','发布回复'],['create_post','发布动态'],
-  ['latent_session_start','开启记忆会话'],['latent_search','检索记忆'],['latent_supersede','更新旧记忆'],
+  ['latent_session_start','开启记忆会话'],['latent_search','检索长期记忆'],['latent_passive_recall','想起相关记忆'],
+  ['latent_append','写入长期记忆'],['latent_supersede','更新旧记忆'],['latent_correct','纠正记忆'],
+  ['latent_cleanup','整理记忆'],['latent_unresolved','记下未完事项'],['latent_thread_close','收尾记忆会话'],
 ])
 const actionKey=name=>String(name||'').split(':').at(-1)
 export function toolTraceTitle(call){

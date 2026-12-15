@@ -7,7 +7,7 @@ const LOOKUP={type:'function',function:{
   parameters:{type:'object',properties:{query:{type:'string',maxLength:120,description:'工具名、服务名或本次要做的事'}},required:['query'],additionalProperties:false},
 }}
 const groups=[
-  ['memory',/记忆|回忆|往事|那次|还记得|聊天记录|前情|原话|recall|memor(?:y|ies)|latent|ombre/i],
+  ['memory',/记忆|回忆|往事|那次|记得|以前|上次|记下来|记住|长期记忆|聊天记录|前情|原话|recall|memor(?:y|ies)|latent|ombre/i],
   ['notes',/notion|笔记|知识库|文档库|我的文档|页面里写/i],
   ['mail',/gmail|邮箱|邮件|收件箱|发信|回信|草稿|search threads|get thread|get message|send message|create draft|update draft|list drafts|get draft|list labels|list filters|create filter|create label|update label|label message|label thread|unlabel|trash message|trash thread|untrash|mark message spam|mark thread spam|unmark|apply sensitive|update message labels/i],
   ['weather',/天气|气温|下雨|降水|\b(?:weather|forecast)\b/i],
@@ -41,7 +41,7 @@ function builtin(name){
 }
 const readName=/\b(list|search|read|get|find|fetch|query|recall|status|view|preview)\b|查|读|列表/
 const writeName=/\b(create|send|write|add|delete|update|remove|move|save|publish|apply|start|exec|reply|post)\b|写|删|发帖|回帖/
-const taskIntent=/查|搜|找|列出|读取|查看|看一下|看一看|打开|回忆|记得|上次.{0,12}说|记不记得|核对|提醒|定时|换|玩|开一局|发帖|回帖|发.{0,5}语音|读给我|创建|新增|新建|挂载|放进|放到|添加到|装到|改|删除|保存|发布|写入|解锁|锁.{0,5}应用|少刷|先别刷|帮我|能不能|给我.{0,6}(?:发|画|做)|\b(?:search|open|create|fetch|read|write|find|list|start|play|set|show)\b/i
+const taskIntent=/记得|以前|上次|长期记忆|记下来|查|搜|找|列出|读取|查看|看一下|看一看|打开|回忆|记得|上次.{0,12}说|记不记得|核对|提醒|定时|换|玩|开一局|发帖|回帖|发.{0,5}语音|读给我|创建|新增|新建|挂载|放进|放到|添加到|装到|改|删除|保存|发布|写入|解锁|锁.{0,5}应用|少刷|先别刷|帮我|能不能|给我.{0,6}(?:发|画|做)|\b(?:search|open|create|fetch|read|write|find|list|start|play|set|show)\b/i
 function rank(query,entry,fromIndex){
   const {name,service,category,isMcp}=entry
   const tokens=hints(name)

@@ -1,6 +1,7 @@
 // 分类备份：模型 / 记忆 / 聊天 / 整体。纯逻辑放这里，文件落盘由原生桥或浏览器下载完成。
 import { pulseOwnerFromStorageKey } from './autonomyPulse.mjs'
 import { PULSE_SURFACE_STORAGE_KEY } from './pulseSurfaces.mjs'
+import { sanitizeLatentCatalogForBackup } from './latentMcp.mjs'
 
 export const BACKUP_APP = 'qijian'
 export const BACKUP_VERSION = 1
@@ -40,6 +41,10 @@ export function backupKind(id) {
   return BACKUP_KINDS.find(kind => kind.id === id) || null
 }
 
+// Latent 双 token 不进任何备份（同模式整体/MCP 备份也剥）：只留卡片与绑定，
+// 恢复后重新连接填 token；恢复侧同样剥，防手改备份把 token 带回来。
+const backupValue=(key,value)=>key==='ai-home.local.mcp'?sanitizeLatentCatalogForBackup(value):value
+
 export function collectBackupLocal(storage, kindId) {
   const kind = backupKind(kindId)
   if (!kind || !storage) throw new Error('未知的备份类型')
@@ -48,20 +53,23 @@ export function collectBackupLocal(storage, kindId) {
     for (let i = 0; i < storage.length; i++) {
       const key = storage.key(i)
       if (!key || !wholeBackupKey(key)) continue
-      out[key] = storage.getItem(key) || ''
+      out[key] = backupValue(key, storage.getItem(key) || '')
     }
     return out
   }
   for (const key of kind.keys) {
     const value = storage.getItem(key)
-    if (typeof value === 'string') out[key] = value
+    if (typeof value === 'string') out[key] = backupValue(key, value)
   }
   for (let i = 0; i < storage.length; i++) {
     const key = storage.key(i)
-    if (key && (kind.keyPrefixes || []).some(prefix => key.startsWith(prefix))) out[key] = storage.getItem(key) || ''
+    if (key && (kind.keyPrefixes || []).some(prefix => key.startsWith(prefix))) out[key] = backupValue(key, storage.getItem(key) || '')
   }
   return out
 }
+
+const restoreValue=(key,value)=>key==='ai-home.local.mcp'?sanitizeLatentCatalogForBackup(value):value
+const sanitizeRestore=out=>Object.fromEntries(Object.entries(out).map(([key,value])=>[key,restoreValue(key,value)]))
 
 export function localKeysForRestore(payload, kindId) {
   const kind = backupKind(kindId)
@@ -70,15 +78,15 @@ export function localKeysForRestore(payload, kindId) {
   if (payload.kind === kindId) {
     const source = payload.data.local && typeof payload.data.local === 'object' ? payload.data.local : {}
     // A category restore must never overwrite unrelated settings, even with a malformed file.
-    if (kind.all) return Object.fromEntries(Object.entries(source).filter(([key,value]) =>
-      wholeBackupKey(key) && typeof value === 'string'))
-    return Object.fromEntries(Object.entries(source).filter(([key,value]) => typeof value === 'string' && ((kind.keys || []).includes(key) || (kind.keyPrefixes || []).some(prefix => key.startsWith(prefix)))))
+    if (kind.all) return sanitizeRestore(Object.fromEntries(Object.entries(source).filter(([key,value]) =>
+      wholeBackupKey(key) && typeof value === 'string')))
+    return sanitizeRestore(Object.fromEntries(Object.entries(source).filter(([key,value]) => typeof value === 'string' && ((kind.keys || []).includes(key) || (kind.keyPrefixes || []).some(prefix => key.startsWith(prefix))))))
   }
   if (payload.kind === 'full' && kindId !== 'full') {
     const out = {}
     const local = payload.data.local && typeof payload.data.local === 'object' ? payload.data.local : {}
     for (const [key, value] of Object.entries(local)) if (typeof value === 'string' && ((kind.keys || []).includes(key) || (kind.keyPrefixes || []).some(prefix => key.startsWith(prefix)))) out[key] = value
-    return out
+    return sanitizeRestore(out)
   }
   throw new Error('备份类型不匹配：这是「' + (backupKind(payload.kind)?.label || payload.kind) + '」，不能恢复到「' + kind.label + '」')
 }

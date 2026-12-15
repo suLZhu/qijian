@@ -25,6 +25,7 @@ export async function authorizeChatTool({ person, tool, signal, fetchPolicy, con
     const items=await readChatToolPolicies({person,signal,fetchPolicy})
     const item = items.find(policy => policy?.tool === tool)
     // Gmail 写操作默认自动（用户明确要助手自动删没用邮件），可在工具权限里改 ask/deny；Notion 写仍默认 ask。
+    // Latent 长期记忆写（append/supersede/correct/cleanup/unresolved/thread_close）同样默认自动，沉淀记忆不逐次弹窗，可改 ask/deny。
     const mode = item?.mode ?? (isNotionWriteTool(tool) ? 'ask' : 'auto')
     if (!['auto', 'ask', 'deny'].includes(mode)) throw new Error('工具权限数据无效，已停止调用')
     return mode

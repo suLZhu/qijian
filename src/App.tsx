@@ -2619,7 +2619,7 @@ export default function App() {
               if(!assistantsRef.current.some(assistant=>assistant.id===target))throw Error('当前助手已不存在')
               resultContent=JSON.stringify(runAssistantWorkflowTool(call.function.name,args,target))
             }else{
-            const toolResponse=await apiFetch('/api/mcp/'+route!.id+'/call',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person:target,name:route!.name,arguments:args})})
+            const toolResponse=await apiFetch('/api/mcp/'+route!.id+'/call',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person:target,name:route!.name,arguments:args,context:'private'})})
             const toolData=await toolResponse.json();if(!toolResponse.ok)throw new Error(toolData.error||'MCP 工具调用失败')
             resultContent=JSON.stringify(toolData.result??null)
             if(route&&!abortController.signal.aborted)latentOpening?.finish(route,toolData.result)
@@ -3537,7 +3537,7 @@ export default function App() {
           const response=name==='web_search'
             ?await apiFetch('/api/web/search?q='+encodeURIComponent(query),{credentials:'include',signal:timed})
             :await apiFetch('/api/mcp/'+encodeURIComponent(route!.id)+'/call',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:timed,
-              body:JSON.stringify({person:target,name:route!.name,arguments:args})})
+              body:JSON.stringify({person:target,name:route!.name,arguments:args,context:'group'})})
           if(!response.ok)throw Error('工具请求失败')
           const data=await response.json()
           const result=name==='web_search'?data:data.result
@@ -3684,7 +3684,7 @@ export default function App() {
           await authorizeChatTool({person:target,tool:route.name,signal:timed,fetchPolicy:apiFetch,
             confirm:tool=>confirmDialog({title:'工作流工具确认',message:'允许 '+owner.name+' 本次使用「'+route.connectionName+' · '+tool+'」？',confirmLabel:'允许本次'},timed)})
           timed.throwIfAborted()
-          const response=await apiFetch('/api/mcp/'+encodeURIComponent(route.id)+'/call',{method:'POST',signal:timed,credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person:target,name:route.name,arguments:args})})
+          const response=await apiFetch('/api/mcp/'+encodeURIComponent(route.id)+'/call',{method:'POST',signal:timed,credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person:target,name:route.name,arguments:args,context:'private'})})
           const payload=await response.json()
           if(!response.ok||!payload?.result||payload.result.isError===true||payload.result.ok===false||payload.result.structuredContent?.ok===false)throw Error('MCP 工具执行失败')
           return payload.result
@@ -4808,6 +4808,33 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
     return ()=>window.clearInterval(timer)
   },[gmailNative,tab])
   useEffect(()=>{if(gmailPhase==='ready') void refreshGmail.current()},[gmailPhase])
+  const latentLocal = isLocalMode()
+  const [latentFormOpen,setLatentFormOpen] = useState(false)
+  const [latentBusy,setLatentBusy] = useState(false)
+  const [latentNote,setLatentNote] = useState('')
+  const [latentDraft,setLatentDraft] = useState({url:'',yanweixi:'',yanshuo:''})
+  const openLatentForm = () => {
+    const existing = mcp.connections.find(service=>service.provider==='latent')
+    setLatentDraft({url:existing?.url||'',yanweixi:'',yanshuo:''})
+    setLatentNote('')
+    setLatentFormOpen(true)
+  }
+  const connectLatent = async (e: FormEvent) => {
+    e.preventDefault(); setLatentBusy(true); setLatentNote(''); mcp.setError('')
+    try {
+      const r = await apiFetch('/api/mcp/latent',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({url:latentDraft.url,tokens:{yanweixi:latentDraft.yanweixi,yanshuo:latentDraft.yanshuo}})})
+      const data = await r.json().catch(()=>({}))
+      if (!r.ok || !data.connection?.id) throw new Error(data.error || '连接 Latent 失败')
+      setLatentDraft({url:data.connection.url||latentDraft.url,yanweixi:'',yanshuo:''})
+      setLatentFormOpen(false)
+      setLatentNote('Latent 长期记忆已连接，已自动绑定晏未晞和言朔。说「你还记得……吗」或「把这件事记下来」即可用；写入默认自动执行，可在工具权限里改询问或禁止。')
+      announceMcpBindingChange()
+      await mcp.refresh(data.connection.id)
+    } catch(error) {
+      setLatentNote(error instanceof Error ? error.message : '连接 Latent 失败')
+    } finally { setLatentBusy(false) }
+  }
 
   const [mcpEdit, setMcpEdit] = useState<string>('')
   const [mcpTest, setMcpTest] = useState<{ busy: boolean; ok?: boolean; message: string }>({ busy: false, message: '' })
@@ -4923,7 +4950,7 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
           <small>添加后所有助手都可用；到聊天窗口的「MCP」里为助手绑定服务。</small>
         </form>
       </> : <>
-        <div className="mcp-list-head">{notionNative&&!mcp.connections.some(service=>service.provider==='notion')&&<button type="button" className="mcp-notion-link" disabled={Boolean(notionPhase)&&notionPhase!=='retry'} onClick={linkNotion}>{notionPhase==='retry'?'重新保存 Notion':'连接 Notion'}</button>}{gmailNative&&!mcp.connections.some(service=>service.provider==='gmail')&&<button type="button" className="mcp-notion-link" disabled={Boolean(gmailPhase)&&gmailPhase!=='retry'} onClick={()=>gmailPhase==='retry'?void finishGmail():setGmailFormOpen(v=>!v)}>{gmailPhase==='retry'?'重新保存 Gmail':'连接 Gmail'}</button>}<button data-icon-action="" type="button" className="mcp-settings-add" aria-label="添加 MCP 服务" onClick={() => { setMcpFormOpen(true); setMcpEdit(''); setMcpDraft({ name: '', url: '', token: '', owner: 'all' }); setMcpTest({ busy: false, message: '' }) }}><IconPlus className="ui-icon-inline" size={14}/></button></div>
+        <div className="mcp-list-head">{notionNative&&!mcp.connections.some(service=>service.provider==='notion')&&<button type="button" className="mcp-notion-link" disabled={Boolean(notionPhase)&&notionPhase!=='retry'} onClick={linkNotion}>{notionPhase==='retry'?'重新保存 Notion':'连接 Notion'}</button>}{gmailNative&&!mcp.connections.some(service=>service.provider==='gmail')&&<button type="button" className="mcp-notion-link" disabled={Boolean(gmailPhase)&&gmailPhase!=='retry'} onClick={()=>gmailPhase==='retry'?void finishGmail():setGmailFormOpen(v=>!v)}>{gmailPhase==='retry'?'重新保存 Gmail':'连接 Gmail'}</button>}{latentLocal&&!mcp.connections.some(service=>service.provider==='latent')&&<button type="button" className="mcp-latent-link" onClick={openLatentForm}>连接 Latent 长期记忆</button>}<button data-icon-action="" type="button" className="mcp-settings-add" aria-label="添加 MCP 服务" onClick={() => { setMcpFormOpen(true); setMcpEdit(''); setMcpDraft({ name: '', url: '', token: '', owner: 'all' }); setMcpTest({ busy: false, message: '' }) }}><IconPlus className="ui-icon-inline" size={14}/></button></div>
         {notionNative&&(notionNote||notionPhase)&&<p className="muted mcp-notion-status" role="status">{notionNote || (notionPhase==='waiting'?'在系统浏览器授权，再返回栖间。':notionPhase==='opening'?'正在打开 Notion 授权…':'正在验证 Notion 连接…')} {['opening','waiting','exchanging'].includes(notionPhase)&&<button type="button" onClick={cancelNotionAuth}>取消</button>}{notionPhase==='retry'&&<button type="button" onClick={()=>void finishNotion()}>重试保存</button>}</p>}
         {gmailNative&&gmailFormOpen&&<form className="resource-form" onSubmit={e=>{e.preventDefault();linkGmail()}}>
           <small>Gmail 官方 MCP 需要你自己的 Google OAuth client（Personal mode，只供你的账号，不用应用验证）：打开 <a href="https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server" target="_blank" rel="noreferrer">Google 官方配置页</a>，按 Quick setup for personal use 建项目，Application type 选 <b>Desktop app</b>，确认勾选 <b>Use this client for an AI-powered agent</b>，把 Client ID 与 Client Secret 粘到下面。凭证只存本机 Keystore 加密区，不进备份。授权范围全开：读信、草稿、发送、回复、转发、标签、垃圾邮件、回收站、过滤器；写操作默认自动执行，可在工具权限里改询问或禁止。</small>
@@ -4932,6 +4959,14 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
           <div className="resource-form-actions"><button type="submit" disabled={Boolean(gmailPhase)}>去 Google 授权</button></div>
         </form>}
         {gmailNative&&(gmailNote||gmailPhase)&&<p className="muted mcp-notion-status" role="status">{gmailNote || (gmailPhase==='waiting'?'在系统浏览器授权，再返回栖间。':gmailPhase==='opening'?'正在打开 Gmail 授权…':'正在验证 Gmail 连接…')} {['opening','waiting','exchanging'].includes(gmailPhase)&&<button type="button" onClick={cancelGmailAuth}>取消</button>}{gmailPhase==='retry'&&<button type="button" onClick={()=>void finishGmail()}>重试保存</button>}</p>}
+        {latentLocal&&latentFormOpen&&<form className="resource-form" onSubmit={connectLatent}>
+          <small>Latent·显影是双助手长期记忆库，记忆内容存在你的云服务器上，不在本机。填服务器 MCP 地址和晏未晞、言朔各自的 token（每人一个，服务端靠 token 分身份）；连接时会用两个 token 各真连一次，成功后自动绑定两位助手。三池相通：shared 池两位都能读、各自私池只归本人，L3 私密记忆不跨助手、不进群聊。token 只存本机、不进任何备份，恢复备份后重新连接填一次即可；地址须 https（本地调试可用 http://localhost）。</small>
+          <label>服务器地址<input value={latentDraft.url} onChange={e=>setLatentDraft({...latentDraft,url:e.target.value})} placeholder="https://你的服务器/mcp" type="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} required/></label>
+          <label>晏未晞 token<MaskedInput value={latentDraft.yanweixi} onChange={e=>setLatentDraft({...latentDraft,yanweixi:e.target.value})} placeholder="晏未晞专属 Bearer token" required/></label>
+          <label>言朔 token<MaskedInput value={latentDraft.yanshuo} onChange={e=>setLatentDraft({...latentDraft,yanshuo:e.target.value})} placeholder="言朔专属 Bearer token" required/></label>
+          <div className="resource-form-actions"><button type="submit" disabled={latentBusy}>{latentBusy?'正在连接…':'连接并绑定两位助手'}</button><button type="button" className="ghost" disabled={latentBusy} onClick={()=>setLatentFormOpen(false)}>取消</button></div>
+        </form>}
+        {latentLocal&&latentNote&&<p className="muted mcp-notion-status" role="status">{latentNote}</p>}
         <div className="mcp-tool-picker">
           {mcp.error && <p className="mcp-error" role="alert">{mcp.error} <button type="button" onClick={()=>void mcp.refresh()}>重试</button></p>}
           {mcp.loading && !mcp.connections.length && <p role="status" className="mcp-empty">正在读取 MCP 服务…</p>}
@@ -4940,11 +4975,11 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
             const count = mcp.checks[service.id]?.count
             const status = mcp.checks[service.id]?.status
             const enabled = service.enabled !== false
-            return <article className="mcp-card mcp-card-row" key={service.id} data-notion={service.provider==='notion'||service.provider==='gmail'?'':undefined}>
+            return <article className="mcp-card mcp-card-row" key={service.id} data-notion={service.provider==='notion'||service.provider==='gmail'?'':undefined} data-latent={service.provider==='latent'?'':undefined}>
               <span className="mcp-list-icon"><IconPlug size={18}/></span>
-              <span className="mcp-card-main"><b title={service.name}>{service.name}</b><small className="mcp-card-status">{service.provider==='notion'?'可搜索、读页与写入':service.provider==='gmail'?'查信、草稿、发送、标签、回收站、过滤器全开':count === undefined ? '工具数量未知' : count + ' 个工具'} · {status === 'ok' ? '已连通' : status === 'fail' ? '未连通' : status === 'unbound' ? '未绑定' : status==='disabled'||!enabled?'已停用':mcp.loading?'读取中':'未测试'}</small></span>
+              <span className="mcp-card-main"><b title={service.name}>{service.name}</b><small className="mcp-card-status">{service.provider==='notion'?'可搜索、读页与写入':service.provider==='gmail'?'查信、草稿、发送、标签、回收站、过滤器全开':service.provider==='latent'?'双助手长期记忆 · 三池相通，L3 不跨':count === undefined ? '工具数量未知' : count + ' 个工具'} · {status === 'ok' ? '已连通' : status === 'fail' ? '未连通' : status === 'unbound' ? '未绑定' : status==='disabled'||!enabled?'已停用':mcp.loading?'读取中':'未测试'}</small></span>
               <label className="mcp-card-enable"><input type="checkbox" className="mcp-card-switch" checked={enabled} aria-label={enabled ? '停用这个 MCP' : '启用这个 MCP'} onChange={(e) => void setMcpEnabled(service, e.target.checked)}/></label>
-              {service.provider==='notion'?<button type="button" className="mcp-notion-link" disabled={!notionNative||Boolean(notionPhase)} onClick={linkNotion}>重新授权</button>:service.provider==='gmail'?<button type="button" className="mcp-notion-link" disabled={!gmailNative||Boolean(gmailPhase)} onClick={()=>setGmailFormOpen(true)}>重新授权</button>:<button data-icon-action="" type="button" className="mcp-card-edit" aria-label={'编辑 ' + service.name} title="编辑" onClick={() => startEditMcp(service)}><IconEdit size={16}/></button>}
+              {service.provider==='notion'?<button type="button" className="mcp-notion-link" disabled={!notionNative||Boolean(notionPhase)} onClick={linkNotion}>重新授权</button>:service.provider==='gmail'?<button type="button" className="mcp-notion-link" disabled={!gmailNative||Boolean(gmailPhase)} onClick={()=>setGmailFormOpen(true)}>重新授权</button>:service.provider==='latent'?<button type="button" className="mcp-latent-link" disabled={!latentLocal} onClick={openLatentForm}>重新连接</button>:<button data-icon-action="" type="button" className="mcp-card-edit" aria-label={'编辑 ' + service.name} title="编辑" onClick={() => startEditMcp(service)}><IconEdit size={16}/></button>}
               <button data-icon-action="" type="button" className="mcp-card-delete" aria-label={'删除 ' + service.name} title="删除" onClick={() => void removeMcp(service)}><IconClose size={16}/></button>
             </article>
           })}

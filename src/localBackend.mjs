@@ -1,5 +1,6 @@
 import { createNotionMcpClient, disconnectNotion, isNotionAllowedTool, notionLinked, NOTION_MCP_URL } from './notionMcp.mjs'
 import { createGmailMcpClient, disconnectGmail, isGmailAllowedTool, gmailLinked, GMAIL_MCP_URL } from './gmailMcp.mjs'
+import { LATENT_CONNECTION_NAME, LATENT_PEOPLE, isLatentAllowedTool, latentTokenFor, normalizeLatentUrl, publicMcpConnection } from './latentMcp.mjs'
 import {listMcpToolCatalog} from './mcpToolCatalog.mjs'
 import {currentLargeChats, durableSnapshot, largeChatEnabled, stripChatSnapshot, warmupLargeChats} from './largeChatStore.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
@@ -466,6 +467,7 @@ async function mcpTools(url, token, id = 'test:'+url, headers = {}, signal, prov
     listMcpToolCatalog(params=>client.rpc('tools/list',params),{signal}))
   if (provider === 'notion') return tools.filter(tool => isNotionAllowedTool(tool.name))
   if (provider === 'gmail') return tools.filter(tool => isGmailAllowedTool(tool.name))
+  if (provider === 'latent') return tools.filter(tool => isLatentAllowedTool(tool.name))
   return tools
 }
 
@@ -1048,7 +1050,7 @@ export async function localHandle(path, init) {
       return catalog
     }
     if (p === '/api/mcp' && method === 'GET') {
-      return json(200, { connections: readMcpCatalog().map(({ token: _token, headers: _headers, ...row }) => row) })
+      return json(200, { connections: readMcpCatalog().map(row => publicMcpConnection(row)) })
     }
     if (p === '/api/mcp/bindings' && method === 'GET') {
       const person = q.get('person') || ''
@@ -1093,6 +1095,48 @@ export async function localHandle(path, init) {
         return json(200, {connection})
       } catch { return json(500, {error:'Gmail 已授权，但服务目录保存失败，请回到 MCP 重试'}) }
     }
+    if (p === '/api/mcp/latent' && method === 'POST') {
+      const b = await readBody(init)
+      let url
+      try { url = normalizeLatentUrl(b.url) } catch (error) { return json(400, { error: error.message }) }
+      const rawTokens = b.tokens && typeof b.tokens === 'object' ? b.tokens : {}
+      const assistantTokens = {
+        'assistant-yanweixi': String(rawTokens.yanweixi ?? rawTokens['assistant-yanweixi'] ?? '').trim(),
+        'assistant-yanshuo': String(rawTokens.yanshuo ?? rawTokens['assistant-yanshuo'] ?? '').trim(),
+      }
+      if (!assistantTokens['assistant-yanweixi'] || !assistantTokens['assistant-yanshuo'])
+        return json(400, { error: '请填晏未晞和言朔各自的 Latent token（每人一个，不能共用）' })
+      if (assistantTokens['assistant-yanweixi'] === assistantTokens['assistant-yanshuo'])
+        return json(400, { error: '两位助手的 Latent token 不能相同，服务端靠 token 分身份' })
+      if (Object.values(assistantTokens).some(token => token.length > 8192))
+        return json(400, { error: 'Token 长度超出限制' })
+      const all = readMcpCatalog()
+      const previous = all.find(row => row.provider === 'latent')
+      if (!previous && all.length >= 200) return json(507, { error: '本机 MCP 服务已达容量上限' })
+      const connection = { id: previous?.id || uuid(), name: LATENT_CONNECTION_NAME, url, transport: 'httpStream',
+        provider: 'latent', enabled: previous?.enabled !== false, assistantTokens, updated_at: nowISO() }
+      // 先用两位助手各自的 token 真连一次 tools/list 再保存：地址/token 填错
+      // 当场报错，不留一张看似连上、实际调不通的卡。连接池 key 带 person，
+      // 两位助手的会话互不串身份。
+      try {
+        const checks = await Promise.all(LATENT_PEOPLE.map(person =>
+          mcpTools(url, assistantTokens[person], connection.id + ':' + person,
+            { 'X-Qijian-Assistant': person }, init?.signal, 'latent')))
+        if (checks.some(tools => !tools.length))
+          throw new Error('服务器没有返回 Latent 记忆工具，请确认地址指向 Latent MCP 服务')
+      } catch (error) {
+        await Promise.all(LATENT_PEOPLE.map(person => localMcpPool.drop(connection.id + ':' + person)))
+        return json(502, { error: 'Latent 连接失败，未保存：' + (error.message || '连接失败') })
+      }
+      try {
+        const bindings = readJSON(K.mcpBindings, {})
+        for (const person of LATENT_PEOPLE)
+          bindings[person] = [...new Set([...(Array.isArray(bindings[person]) ? bindings[person] : []), connection.id])]
+        writeJSON(K.mcp, [connection, ...all.filter(row => row.provider !== 'latent')])
+        writeJSON(K.mcpBindings, bindings)
+        return json(200, { connection: publicMcpConnection(connection), boundPeople: [...LATENT_PEOPLE] })
+      } catch { return json(500, { error: 'Latent 已连通，但服务目录保存失败，请重试' }) }
+    }
     if (p === '/api/mcp' && method === 'POST') {
       const b = await readBody(init)
       const name = String(b.name || '').trim().slice(0, 120)
@@ -1108,13 +1152,14 @@ export async function localHandle(path, init) {
       if (all.length >= 200) return json(507, {error:'本机 MCP 服务已达容量上限，未新增服务'})
       const record = { id: uuid(), name, url: remote, transport: 'httpStream', enabled: true, token, headers, updated_at: nowISO() }
       try { writeJSON(K.mcp, [record, ...all]) } catch { return json(500, { error: '本地服务保存失败' }) }
-      const { token: _token, headers: _headers, ...connection } = record
+      const connection = publicMcpConnection(record)
       return json(201, { connection })
     }
     const mcpMatch = p.match(/^\/api\/mcp\/([a-f0-9-]+)(?:\/(tools|call))?$/)
     if (mcpMatch && method === 'DELETE' && !mcpMatch[2]) {
       const all = readMcpCatalog()
       await localMcpPool.drop(mcpMatch[1])
+      await Promise.all(LATENT_PEOPLE.map(person => localMcpPool.drop(mcpMatch[1] + ':' + person)))
       const next = all.filter(c => c.id !== mcpMatch[1])
       if (next.length === all.length) return json(404, { error: '未找到 MCP 服务' })
       const bindings = readJSON(K.mcpBindings, {})
@@ -1133,6 +1178,13 @@ export async function localHandle(path, init) {
         return json(400, {error:'Notion 官方地址和授权不能手动修改，请重新授权'})
       if (all[i].provider === 'gmail' && ['url','token','headers','name'].some(key => Object.hasOwn(b,key)))
         return json(400, {error:'Gmail 官方地址和授权不能手动修改，请重新授权'})
+      if (all[i].provider === 'latent') {
+        if (['url','token','headers','name','assistantTokens','tokens','provider'].some(key => Object.hasOwn(b,key)))
+          return json(400, {error:'Latent 地址和 token 不能手动修改，请在 MCP 设置里重新连接'})
+        all[i] = { ...all[i], enabled: b.enabled === undefined ? all[i].enabled !== false : !!b.enabled, updated_at: nowISO() }
+        try { writeJSON(K.mcp, all) } catch { return json(500, { error: '本地更新失败' }) }
+        return json(200, { connection: publicMcpConnection(all[i]) })
+      }
       const name = String(b.name ?? all[i].name).trim().slice(0, 120)
       const url = String(b.url ?? all[i].url).trim()
       if (!name || !/^https?:\/\//i.test(url)) return json(400, { error: '服务名称或地址无效' })
@@ -1142,7 +1194,7 @@ export async function localHandle(path, init) {
       try { headers = b.headers === undefined ? normalizeMcpHeaders(all[i].headers) : normalizeMcpHeaders(b.headers) } catch (error) { return json(400, {error:error.message}) }
       all[i] = { ...all[i], name, url, token, headers, enabled: b.enabled === undefined ? all[i].enabled !== false : !!b.enabled, updated_at: nowISO() }
       try { writeJSON(K.mcp, all) } catch { return json(500, { error: '本地更新失败' }) }
-      const { token: _token, headers: _headers, ...connection } = all[i]
+      const connection = publicMcpConnection(all[i])
       return json(200, { connection })
     }
     if (mcpMatch && method === 'POST' && ['tools', 'call'].includes(mcpMatch[2])) {
@@ -1154,12 +1206,26 @@ export async function localHandle(path, init) {
         const boundIds = readJSON(K.mcpBindings, {})[person] || []
         const row = boundIds.includes(mcpMatch[1]) ? catalog.find(c => c.id === mcpMatch[1] && c.enabled !== false) : null
         if (!row) return json(404, { error: '此 MCP 没有绑定到当前人物' })
-        const tools = await mcpTools(row.url, row.token, row.id, row.headers, init?.signal, row.provider)
+        // Latent 按人选 token：未绑（上面已拦）、非两位助手、或该助手 token
+        // 缺失（备份恢复后未重填）一律 fail-closed，绝不借用另一位的 token。
+        let accessToken = row.token, accessHeaders = row.headers, poolId = row.id
+        if (row.provider === 'latent') {
+          accessToken = latentTokenFor(row, person)
+          if (!accessToken) return json(403, { error: 'Latent 未为当前助手配置 token，请在 MCP 设置里重新连接 Latent 长期记忆' })
+          accessHeaders = { 'X-Qijian-Assistant': person }
+          poolId = row.id + ':' + person
+        }
+        const tools = await mcpTools(row.url, accessToken, poolId, accessHeaders, init?.signal, row.provider)
         if (mcpMatch[2] === 'tools') return json(200, { tools: tools.map((t) => ({ name: t.name, description: t.description || '', inputSchema: t.inputSchema })) })
         const name = String(b.name || '')
         if (!name) return json(400, { error: '工具名称无效' })
+        if (row.provider === 'latent' && !isLatentAllowedTool(name)) return json(403, { error: 'Latent 该工具未开放' })
         if (!tools.some((t) => t.name === name)) return json(403, { error: '该工具不属于当前人物绑定的 MCP 服务' })
-        const result = await localMcpPool.use(row.id, JSON.stringify([row.url,row.token,row.headers || {},row.provider]), {url:row.url,token:row.token,headers:row.headers || {},provider:row.provider}, client => client.rpc('tools/call', {name, arguments: b.arguments && typeof b.arguments === 'object' ? b.arguments : {}}))
+        const args = b.arguments && typeof b.arguments === 'object' && !Array.isArray(b.arguments) ? { ...b.arguments } : {}
+        // 场景由栖间注入并覆盖模型给的值：群聊 context=group、私聊/自主
+        // 活动 context=private，模型不能冒充场景绕过 L3 与私池边界。
+        if (row.provider === 'latent') args.context = b.context === 'group' ? 'group' : 'private'
+        const result = await localMcpPool.use(poolId, JSON.stringify([row.url,accessToken,accessHeaders || {},row.provider]), {url:row.url,token:accessToken,headers:accessHeaders || {},provider:row.provider}, client => client.rpc('tools/call', {name, arguments: args}))
         return json(200, { result })
       } catch (e) { return json(502, { error: e.message || 'MCP 调用失败' }) }
     }

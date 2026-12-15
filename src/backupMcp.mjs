@@ -29,7 +29,9 @@ export function prepareBackupMcp(converted, kind, targetLocal) {
     bindings.set(person+'\0'+id,{person,connectionId:id})
   }
   // Device authorization does not travel across storage modes. Keep other bindings intact.
-  const deviceOnly = new Set(own.filter(item=>item?.provider==='notion'||item?.provider==='gmail').map(item=>item.id))
+  // Latent 与 Notion/Gmail 一样是本机连接：卡片、双 token 与绑定不跨模式迁移，
+  // 切模式后在 MCP 设置里重新连接填 token（内容在云服务器，不丢）。
+  const deviceOnly = new Set(own.filter(item=>item?.provider==='notion'||item?.provider==='gmail'||item?.provider==='latent').map(item=>item.id))
   for (const item of own) if(!deviceOnly.has(item?.id)) add(item,'local')
   for (const item of remote.services) add(item,'server')
   for (const [person, ids] of Object.entries(ownBindings)) {
