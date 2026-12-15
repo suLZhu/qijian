@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {circleConversationFor,conversationsWithCircle,conversationsForCircle} from '../src/circleHistory.mjs'
+import {circleConversationFor,conversationsWithCircle,conversationsForCircle,labelledPrivateConversations} from '../src/circleHistory.mjs'
 import {createHistoryIndex,historyPreflight} from '../src/historyIndex.mjs'
 import {circleMemoryContext} from '../src/circleMemory.mjs'
 
@@ -65,4 +65,13 @@ test('群聊记忆上下文：两位成员普通记录相通，私密等级仍�
  const ctx=circleMemoryContext(records,'yan','冰灯')
  assert.match(ctx,/普通约定/)
  assert.doesNotMatch(ctx,/私密标记|他人标记/)
+})
+
+test('私聊标记副本保留原 id、原文与私密字段，销毁校验对得上',()=>{
+ const [conv]=labelledPrivateConversations([{id:'c1',title:'窗',messages:[
+  {id:'m1',role:'user',at:'2026-12-01T00:00:00Z',content:'原话一句',privacyLevel:'L3_intimate'}]}],{id:'yan',name:'晏未晞'})
+ assert.equal(conv.id,'c1')
+ assert.equal(conv.messages[0].rawContent,'原话一句')
+ assert.equal(conv.messages[0].privacyLevel,'L3_intimate')
+ assert.match(conv.messages[0].content,/【私聊·用户对晏未晞】原话一句/)
 })
