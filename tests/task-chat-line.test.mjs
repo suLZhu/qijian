@@ -49,3 +49,12 @@ test('接线：own-time/试运行回复真进对话并带细线条，闹钟投�
   assert.match(layout, /hasChatTaskLine\(m\)/)
   assert.match(layout, /ChatTaskLine label=\{m\.contextNote==='定时任务'\?'定时任务记录':'任务详情'\}/)
 })
+
+test('细线条样式：一条长直线居中占 3/4 宽，两边空白，无折线小图', () => {
+  const css = readFileSync(new URL('../src/ChatTaskLine.css', import.meta.url), 'utf8')
+  assert.match(css, /\.qj-chat-workflow \{[^}]*width:75%; margin-inline:auto; align-self:center;/)
+  assert.match(css, /> summary::before \{ content:""; flex:1; border-top:1px solid/)
+  const tsx = readFileSync(new URL('../src/ChatTaskLine.tsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(tsx, /<svg/)
+  assert.match(tsx, /<summary aria-label=\{label\} title=\{label\}\/>/)
+})
