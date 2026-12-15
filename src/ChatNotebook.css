@@ -17,11 +17,9 @@
   text-align:start;font:inherit;font-size:var(--type-caption);line-height:1.25;color:inherit;background:transparent;border:0;cursor:pointer
 }
 .qj-notebook-preview> :last-child{flex:none}
-.qj-notebook-preview[aria-expanded=true]>:last-child{rotate:90deg}
 .qj-notebook-snippet{min-inline-size:0;flex:1;display:flex;align-items:baseline;gap:var(--space-1)}
 .qj-notebook-snippet :is(svg,img){flex:none}
 .qj-notebook-text{min-inline-size:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;white-space:pre-line}
-.qj-notebook-preview[aria-expanded=true] .qj-notebook-text{display:block;overflow:visible;-webkit-line-clamp:unset}
 .qj-notebook-row-actions{display:flex;flex-direction:column;align-items:center}
 .qj-notebook-manage{display:flex;justify-content:flex-end;gap:var(--space-1)}
 .qj-notebook .qj-icon{

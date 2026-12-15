@@ -39,3 +39,14 @@ test('only a whole-data backup includes the personal notebook and restores uncha
   assert.equal(Object.hasOwn(collectBackupLocal(s,'chat'),CHAT_NOTEBOOK_KEY),false)
   assert.equal(Object.hasOwn(collectBackupLocal(s,'world'),CHAT_NOTEBOOK_KEY),false)
 })
+import {readFileSync} from 'node:fs'
+test('notebook saves straight from the expanded editor and a row tap opens the input directly',()=>{
+  const notebook=readFileSync(new URL('../src/ChatNotebook.tsx',import.meta.url),'utf8')
+  const expandable=readFileSync(new URL('../src/ExpandableTextarea.tsx',import.meta.url),'utf8')
+  // 全屏输入页有自己的保存，保存成功才关闭，不用退出回记事本再保存
+  assert.match(notebook,/expandedSave=\{\{label:'保存便签'/)
+  assert.match(expandable,/qj-long-text-save[\s\S]*expandedSave\.onSave\(\)\)close\(\)/)
+  // 便签行（含小箭头）点击直接进输入框，不再先展开预览
+  assert.match(notebook,/qj-notebook-preview" disabled=\{sharing\} aria-label="编辑这条便签"\s+onClick=\{\(\)=>\{setError\(''\);setEdit\(note\)\}\}/)
+  assert.doesNotMatch(notebook,/setExpanded/)
+})

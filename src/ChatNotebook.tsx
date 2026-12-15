@@ -52,12 +52,12 @@ function ChatNotebook({destination,canSend,send,close}:Props&{close:()=>void}){
   const [deleting,setDeleting]=useState<ChatNote|null>(null)
   const [sharing,setSharing]=useState(false)
   const shareLock=useRef(false)
-  const [expanded,setExpanded]=useState('')
   function change(action:()=>ChatNote[],done:()=>void){
     setError('')
-    try{setNotes(action());done()}
-    catch(cause){setError(cause instanceof Error&&/[\u3400-\u9fff]/.test(cause.message)?cause.message:'未能保存记事本，请检查本机存储。')}
+    try{setNotes(action());done();return true}
+    catch(cause){setError(cause instanceof Error&&/[\u3400-\u9fff]/.test(cause.message)?cause.message:'未能保存记事本，请检查本机存储。');return false}
   }
+  const saveNote=()=>edit?change(()=>writeChatNote(localStorage,edit),()=>setEdit(null)):false
   async function share(note:ChatNote){
     if(shareLock.current||!canSend)return
     shareLock.current=true
@@ -88,23 +88,23 @@ function ChatNotebook({destination,canSend,send,close}:Props&{close:()=>void}){
               change(()=>toggleChatNotePin(localStorage,id),()=>setEdit({...edit,pinned:!edit.pinned}))
             }}>{edit.pinned?<IconPinOff size={17}/>:<IconPin size={17}/>}</button>
             <button type="button" className="qj-icon" aria-label="删除这条便签" onClick={()=>setDeleting({id:edit.id!,text:edit.text})}><IconTrash size={17}/></button>
-          </div>}<div className="ui-dialog-input"><ExpandableTextarea fieldLabel="便签内容" placeholder="粘贴一句话、一段文字或一个链接…" rows={5}
+          </div>}<div className="ui-dialog-input"><ExpandableTextarea fieldLabel="便签内容" placeholder="粘贴一句话、一段文字或一个链接…" rows={5} autoFocus
+            expandedSave={{label:'保存便签',disabled:!edit.text.trim(),onSave:saveNote}}
             maxLength={CHAT_NOTE_LENGTH} value={edit.text} onChange={e=>setEdit({...edit,text:e.target.value})}/></div>
             <div className="qj-dialog-actions"><button type="button" onClick={()=>{setEdit(null);setError('')}}>取消</button>
-              <button type="button" className="qj-dialog-primary" disabled={!edit.text.trim()} onClick={()=>change(()=>writeChatNote(localStorage,edit),()=>setEdit(null))}>保存便签</button></div></>
+              <button type="button" className="qj-dialog-primary" disabled={!edit.text.trim()} onClick={saveNote}>保存便签</button></div></>
           :!notes.length&&!error?<p className="qj-dialog-body">看到有意思的句子或链接，就先存一条。</p>
-          :<ul className="qj-notebook-list">{notes.map(note=>{
-            const open=expanded===note.id
-            return <li key={note.id}>
-              <button type="button" className="qj-notebook-preview" disabled={sharing} aria-expanded={open} onClick={()=>setExpanded(open?'':note.id)}>
+          :<ul className="qj-notebook-list">{notes.map(note=>
+            <li key={note.id}>
+              <button type="button" className="qj-notebook-preview" disabled={sharing} aria-label="编辑这条便签"
+                onClick={()=>{setError('');setEdit(note)}}>
                 <span className="qj-notebook-snippet">{note.pinned&&<IconPin size={13}/>}<span className="qj-notebook-text">{note.text}</span></span><IconChevronRight size={14}/>
               </button>
               <div className="qj-notebook-row-actions">
                 <button type="button" className="qj-icon" aria-label="发送这条便签" disabled={sharing||!canSend} onClick={()=>void share(note)}><IconSend size={17}/></button>
-                {open&&<button type="button" className="qj-icon" aria-label="编辑这条便签" disabled={sharing} onClick={()=>{setError('');setEdit(note)}}><IconEdit size={17}/></button>}
               </div>
             </li>
-          })}</ul>}
+          )}</ul>}
         {!canSend&&notes.length>0&&!edit&&!deleting&&<p className="qj-dialog-body">当前聊天暂不能发送，便签仍可编辑。</p>}
       </div>
   </section>

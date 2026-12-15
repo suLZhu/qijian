@@ -9,11 +9,13 @@ type Props = TextareaHTMLAttributes<HTMLTextAreaElement> & {
   fieldClassName?: string
   expandLabel?: string
   textareaRef?: Ref<HTMLTextAreaElement>
+  /** Save straight from the full-screen editor; return false to stay open (e.g. save failed). */
+  expandedSave?: {label:string;disabled?:boolean;onSave:()=>boolean}
 }
 type Selection = { start:number; end:number; direction:'forward'|'backward'|'none' }
 
 /** Edit the same controlled draft in place or in the full-screen viewport. */
-export function ExpandableTextarea({fieldLabel,fieldClassName,expandLabel,textareaRef,id,value,onChange,disabled,readOnly,placeholder,maxLength,inputMode,enterKeyHint,spellCheck,autoCapitalize,autoComplete,dir,rows=3,className,...props}:Props){
+export function ExpandableTextarea({fieldLabel,fieldClassName,expandLabel,textareaRef,expandedSave,id,value,onChange,disabled,readOnly,placeholder,maxLength,inputMode,enterKeyHint,spellCheck,autoCapitalize,autoComplete,dir,rows=3,className,...props}:Props){
   const autoId=useId()
   const fieldId=id||autoId
   const label=fieldLabel||props['aria-label']||'长文本'
@@ -63,7 +65,9 @@ export function ExpandableTextarea({fieldLabel,fieldClassName,expandLabel,textar
     </div>
     {active&&createPortal(<div className="qj-long-text-viewport" style={assistantTheme.current} onClick={event=>{if(event.target===event.currentTarget)close()}}>
       <section className="qj-long-text-screen" ref={dialog} role="dialog" aria-modal="true" aria-label={buttonLabel} tabIndex={-1}>
-        <header><button type="button" className="qj-long-text-done" onClick={close}>完成</button></header>
+        <header><button type="button" className="qj-long-text-done" onClick={close}>完成</button>
+          {expandedSave&&<button type="button" className="qj-long-text-save" disabled={expandedSave.disabled}
+            onClick={()=>{if(expandedSave.onSave())close()}}>{expandedSave.label}</button>}</header>
         <textarea ref={expanded} className="qj-long-text-expanded" aria-label={label} value={value} onChange={onChange}
           placeholder={placeholder} maxLength={maxLength} inputMode={inputMode} enterKeyHint={enterKeyHint} spellCheck={spellCheck} autoCapitalize={autoCapitalize} autoComplete={autoComplete} dir={dir}
           onKeyDown={event=>event.stopPropagation()}/>
