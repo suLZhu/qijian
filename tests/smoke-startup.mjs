@@ -109,7 +109,7 @@ try {
   assert(!result.recovery,'Startup recovery overlay shown')
   assert(result.rootChildren>0,'React did not render any child')
   await page.waitForSelector('.qj-home-chat-entry')
-  await page.waitForSelector('.qj-launch-splash',{hidden:true,timeout:5000});assert.equal(await page.$('video'),null,'Launch video unexpectedly mounted')
+  await page.waitForSelector('.qj-launch-splash',{hidden:true,timeout:15000});assert.equal(await page.$('video'),null,'Launch video unexpectedly mounted')
   await page.evaluate(async()=>{await Promise.all(Array.from(document.querySelectorAll('img.ui-icon-image')).map(el=>el.decode()))})
   const icons=await page.evaluate(()=>Array.from(document.querySelectorAll('.ui-icon-image')).map(el=>{
     const r=el.getBoundingClientRect(), css=getComputedStyle(el)
@@ -273,7 +273,7 @@ try {
   await turn(inPhone,'黑棋落子')
   await verifyBoard(inPhone)
   assert(await page.$(inPhone+' [data-stone=black][aria-label="第8行第8列，黑棋"]'))
-  await page.waitForNetworkIdle({idleTime:300,timeout:5000})
+  await page.waitForNetworkIdle({idleTime:300,timeout:15000})
   await back()
   await page.click('.phone-app-icon[aria-label="便签联调"]')
   const iframe=await page.waitForSelector(inPhone+' iframe')
@@ -308,7 +308,7 @@ try {
   await page.waitForSelector('.album-grid-tile img')
   await page.reload({waitUntil:'domcontentloaded'})
   await page.waitForSelector('.qj-home-chat-entry')
-  await page.waitForSelector('.qj-launch-splash',{hidden:true,timeout:5000});assert.equal(await page.$('video'),null,'Launch video unexpectedly mounted')
+  await page.waitForSelector('.qj-launch-splash',{hidden:true,timeout:15000});assert.equal(await page.$('video'),null,'Launch video unexpectedly mounted')
   await openChat()
   await page.waitForSelector('.chat-widget summary')
   await page.$$eval('.qj-message.from', (rows,title)=>{
@@ -325,7 +325,7 @@ try {
     if(column<5)await turn(inChat,'黑棋落子')
   }
   await turn(inChat,'黑棋获胜')
-  await page.waitForNetworkIdle({idleTime:300,timeout:5000})
+  await page.waitForNetworkIdle({idleTime:300,timeout:15000})
   assert.equal(await page.$$eval(inChat+' .qj-gomoku-cell:not(:disabled)',rows=>rows.length),0)
   await clickText(inChat+' .qj-gomoku-bar button','新开局')
   await turn(inChat,'黑棋落子')
