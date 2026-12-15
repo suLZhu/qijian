@@ -87,3 +87,23 @@ test('工具目录缓存：第二轮不现拉，拉取失败用旧目录兜底�
   assert.deepEqual(third.stats.services,['论坛'])
   clearChatMcpCatalogCache()
 })
+
+test('群聊挂载带 context=group 且目录缓存与私聊分开，群聊只读目录不毒化私聊',async()=>{
+  clearChatMcpCatalogCache()
+  const bodies=[]
+  const fetcher=async(path,init)=>{
+    if(path.includes('bindings'))return Response.json({connectionIds:['latent-svc']})
+    if(path==='/api/mcp')return Response.json({connections:[{id:'latent-svc',name:'Latent 长期记忆',enabled:true,updated_at:'v1'}]})
+    const body=JSON.parse(init.body);bodies.push(body)
+    return Response.json({tools:body.context==='group'
+      ?[{name:'latent_search'}]
+      :[{name:'latent_search'},{name:'latent_append'}]})
+  }
+  const group=await loadChatMcpMount(fetcher,'assistant-yanshuo',undefined,{context:'group'})
+  assert.deepEqual([...group.routes.values()].map(r=>r.name),['latent_search'])
+  const priv=await loadChatMcpMount(fetcher,'assistant-yanshuo')
+  assert.deepEqual([...priv.routes.values()].map(r=>r.name),['latent_search','latent_append'],
+    '私聊仍拿到含写工具的完整目录')
+  assert.deepEqual(bodies,[{person:'assistant-yanshuo',context:'group'},{person:'assistant-yanshuo'}])
+  clearChatMcpCatalogCache()
+})

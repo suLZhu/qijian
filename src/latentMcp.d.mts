@@ -3,6 +3,8 @@ export const LATENT_CONNECTION_NAME: string
 export const isLatentReadTool: (name: string) => boolean
 export const isLatentWriteTool: (name: string) => boolean
 export const isLatentAllowedTool: (name: string) => boolean
+export const isLatentToolAllowedInContext: (name: string, context?: string) => boolean
+export function sanitizeLatentArguments(args: unknown, context?: string): Record<string, unknown>
 export function normalizeLatentUrl(raw: string): string
 export const latentTokenFor: (connection: unknown, person: string) => string
 export function publicMcpConnection<T extends Record<string, unknown>>(row: T): Omit<T, 'token' | 'headers' | 'assistantTokens'>

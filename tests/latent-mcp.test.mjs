@@ -4,7 +4,7 @@ import { webcrypto } from 'node:crypto'
 import { localHandle } from '../src/localBackend.mjs'
 import { prepareBackupMcp } from '../src/backupMcp.mjs'
 import { collectBackupLocal, localKeysForRestore, makeBackupEnvelope } from '../src/backups.mjs'
-import { isLatentAllowedTool, isLatentReadTool, isLatentWriteTool, normalizeLatentUrl } from '../src/latentMcp.mjs'
+import { isLatentAllowedTool, isLatentReadTool, isLatentToolAllowedInContext, isLatentWriteTool, normalizeLatentUrl, sanitizeLatentArguments } from '../src/latentMcp.mjs'
 
 const YWX = 'assistant-yanweixi', YS = 'assistant-yanshuo'
 const TOOLS = ['latent_session_start', 'latent_search', 'latent_passive_recall', 'latent_append',
@@ -50,6 +50,21 @@ test('Latent 工具白名单与读写分类、地址校验', () => {
   for (const name of ['latent_append', 'latent_supersede', 'latent_correct', 'latent_cleanup', 'latent_unresolved', 'latent_thread_close'])
     assert.ok(isLatentWriteTool(name) && isLatentAllowedTool(name), name)
   for (const name of ['latent_delete_all', 'latent_', 'search', '']) assert.equal(isLatentAllowedTool(name), false, name)
+  // 私池隔离：私聊读写本人私池，群聊只读说话人自己的私池
+  for (const name of ['latent_session_start', 'latent_search', 'latent_passive_recall']) {
+    assert.ok(isLatentToolAllowedInContext(name, 'group'), name)
+    assert.ok(isLatentToolAllowedInContext(name, 'private'), name)
+  }
+  for (const name of ['latent_append', 'latent_supersede', 'latent_correct', 'latent_cleanup', 'latent_unresolved', 'latent_thread_close']) {
+    assert.equal(isLatentToolAllowedInContext(name, 'group'), false, name)
+    assert.ok(isLatentToolAllowedInContext(name, 'private'), name)
+  }
+  // 模型不能借参数指定池子/主人/场景
+  assert.deepEqual(
+    sanitizeLatentArguments({ query: '灯塔', pool: 'shared', scope: 'all', owner: YS, assistantId: YS, shared: true, context: 'private' }, 'group'),
+    { query: '灯塔', context: 'group' })
+  assert.deepEqual(sanitizeLatentArguments({ content: 'x', visibility: 'shared', context: 'group' }, 'private'),
+    { content: 'x', context: 'private' })
   assert.equal(normalizeLatentUrl('https://memory.example.com/mcp'), 'https://memory.example.com/mcp')
   assert.equal(normalizeLatentUrl('http://localhost:8787/mcp'), 'http://localhost:8787/mcp')
   assert.equal(normalizeLatentUrl('http://127.0.0.1:8787/mcp'), 'http://127.0.0.1:8787/mcp')
@@ -92,28 +107,44 @@ test('Latent 连接自动双绑定、按人选 token、context 由栖间注入�
     assert.equal(Object.hasOwn(list.connections[0], 'assistantTokens'), false)
 
     const path = '/api/mcp/' + connection.id
-    // 工具目录只剩白名单
+    // 工具目录只剩白名单；群聊目录只给只读工具，写工具不挂载
     const tools = await (await h.req(path + '/tools', 'POST', { person: YWX })).json()
     assert.deepEqual(tools.tools.map(t => t.name), TOOLS.slice(0, 9))
+    const groupTools = await (await h.req(path + '/tools', 'POST', { person: YS, context: 'group' })).json()
+    assert.deepEqual(groupTools.tools.map(t => t.name), TOOLS.slice(0, 3))
     // 未绑定的其他助手拒绝
     assert.equal((await h.req(path + '/tools', 'POST', { person: 'assistant-other' })).status, 404)
     assert.equal((await h.req(path + '/call', 'POST', { person: 'assistant-other', name: 'latent_search' })).status, 404)
     // 白名单外工具拒绝
     assert.equal((await h.req(path + '/call', 'POST', { person: YWX, name: 'latent_delete_all' })).status, 403)
 
-    // 私聊：模型冒充 group 也被栖间覆盖成 private；用晏未晞 token
+    // 私聊：模型冒充 group、指定池子/主人也被栖间覆盖/剥掉；用晏未晞 token
     const priv = await h.req(path + '/call', 'POST',
-      { person: YWX, name: 'latent_search', arguments: { query: '灯塔', context: 'group' }, context: 'private' })
+      { person: YWX, name: 'latent_search', arguments: { query: '灯塔', context: 'group', pool: 'shared', owner: YS }, context: 'private' })
     assert.equal(priv.status, 200)
     assert.match(JSON.stringify(await priv.json()), /ok:latent_search:private/)
-    // 群聊：模型给 private 也被覆盖成 group；用言朔 token
+    // 群聊只读说话人自己的私池：言朔发言用言朔 token 读，模型给
+    // private/指定池子也被覆盖/剥掉
     const group = await h.req(path + '/call', 'POST',
-      { person: YS, name: 'latent_append', arguments: { content: 'x', context: 'private' }, context: 'group' })
+      { person: YS, name: 'latent_search', arguments: { query: '灯塔', context: 'private', pool: 'shared', assistantId: YWX }, context: 'group' })
     assert.equal(group.status, 200)
-    assert.match(JSON.stringify(await group.json()), /ok:latent_append:group/)
+    assert.match(JSON.stringify(await group.json()), /ok:latent_search:group/)
+    // 群聊写入一律拒绝且不发往服务器（两位说话人都一样）
+    const callsBefore = h.calls.length
+    for (const person of [YWX, YS])
+      for (const name of ['latent_append', 'latent_supersede', 'latent_correct', 'latent_cleanup', 'latent_unresolved', 'latent_thread_close']) {
+        const denied = await h.req(path + '/call', 'POST',
+          { person, name, arguments: { content: 'x' }, context: 'group' })
+        assert.equal(denied.status, 403, person + ' ' + name)
+        assert.match((await denied.json()).error, /只读你自己的私池/)
+      }
+    assert.equal(h.calls.length, callsBefore)
     const toolCalls = h.calls.filter(c => c.method === 'tools/call')
     assert.deepEqual(toolCalls.map(c => [c.auth, c.assistant, c.session]),
       [['Bearer tok-ywx', YWX, 'sess-Bearer tok-ywx'], ['Bearer tok-ys', YS, 'sess-Bearer tok-ys']])
+    // 发往服务器的参数里没有池子/主人字段，场景是栖间注入的
+    assert.deepEqual(toolCalls.map(c => c.params.arguments),
+      [{ query: '灯塔', context: 'private' }, { query: '灯塔', context: 'group' }])
 
     // 通用 PUT 不能手改 url/token；停用/启用保留双 token
     assert.equal((await h.req(path, 'PUT', { url: 'https://evil.example.com/mcp' })).status, 400)

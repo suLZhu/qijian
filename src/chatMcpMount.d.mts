@@ -4,7 +4,7 @@ export type McpMountStats = {
 }
 export type ChatMcpRoute = {id:string;person:string;name:string;connectionName:string}
 export function loadChatMcpMount(fetcher:(path:string,init:RequestInit)=>Promise<Response>,person:string,signal?:AbortSignal,
-  limits?:{catalogTimeoutMs?:number;toolTimeoutMs?:number;matchConnection?:(name:unknown,id:string)=>boolean;matchTool?:(name:string,id:string,connectionName:unknown)=>boolean}):Promise<{
+  limits?:{catalogTimeoutMs?:number;toolTimeoutMs?:number;matchConnection?:(name:unknown,id:string)=>boolean;matchTool?:(name:string,id:string,connectionName:unknown)=>boolean;context?:string}):Promise<{
     tools:Array<{type:string;function:{name:string;description:string;parameters:unknown}}>
     routes:Map<string,ChatMcpRoute>;stats:McpMountStats
   }>

@@ -1,7 +1,9 @@
 // Latent·显影双助手长期记忆库：内容存用户云服务器，栖间只保存连接地址与
-// 每位助手各自的 Bearer token。服务端按 token 决定身份与三池可见范围
-// （shared 相通池 + 各自私池，L3 不跨助手/不进群聊）；栖间这一侧只做
-// 工具白名单、按人选 token、场景 context 注入与 fail-closed。
+// 每位助手各自的 Bearer token。两位助手各有单独的私池记忆库、彼此隔离，
+// 群聊没有共同的池子：服务端按 token 决定身份、只能进 token 主人自己的私池。
+// 私聊可读写本人私池；群聊只读说话人自己的私池（L3 私密不进群聊）、
+// 不能在群聊写入。栖间这一侧做工具白名单、按人选 token、场景 context
+// 注入、群聊写拦截与 fail-closed。
 export const LATENT_PEOPLE = ['assistant-yanweixi', 'assistant-yanshuo']
 export const LATENT_CONNECTION_NAME = 'Latent 长期记忆'
 
@@ -13,6 +15,24 @@ const writeTools = new Set(['latent_append', 'latent_supersede', 'latent_correct
 export const isLatentReadTool = name => readTools.has(String(name || ''))
 export const isLatentWriteTool = name => writeTools.has(String(name || ''))
 export const isLatentAllowedTool = name => isLatentReadTool(name) || isLatentWriteTool(name)
+
+// 场景门：私聊/自主活动读写本人私池；群聊只读说话人自己的私池，
+// 写工具在群聊一律不挂载、不执行（要记回私聊），免得群聊内容
+// 写进任一私池、或被误当成两位共有的记忆。
+export const isLatentToolAllowedInContext = (name, context) =>
+  context === 'group' ? isLatentReadTool(name) : isLatentAllowedTool(name)
+
+// 模型给的参数里凡是试图指定池子/范围/主人的，一律剥掉：进哪个私池
+// 只由栖间按说话人选的 token 决定，模型不能借参数摸到另一位的私池
+// 或某个共同池子。场景 context 同样由栖间覆盖注入，模型改不了。
+const latentScopeKeys = ['pool', 'scope', 'visibility', 'audience', 'owner', 'ownerId',
+  'assistant', 'assistantId', 'targetAssistant', 'person', 'shared', 'isShared']
+export function sanitizeLatentArguments(args, context) {
+  const clean = { ...(args && typeof args === 'object' && !Array.isArray(args) ? args : {}) }
+  for (const key of latentScopeKeys) delete clean[key]
+  clean.context = context === 'group' ? 'group' : 'private'
+  return clean
+}
 
 // 服务器地址必须 HTTPS（token 在 Authorization 头里）；本地调试放行
 // http://localhost / http://127.0.0.1。地址里不许带账号密码或片段。

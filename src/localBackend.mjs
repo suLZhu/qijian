@@ -1,6 +1,6 @@
 import { createNotionMcpClient, disconnectNotion, isNotionAllowedTool, notionLinked, NOTION_MCP_URL } from './notionMcp.mjs'
 import { createGmailMcpClient, disconnectGmail, isGmailAllowedTool, gmailLinked, GMAIL_MCP_URL } from './gmailMcp.mjs'
-import { LATENT_CONNECTION_NAME, LATENT_PEOPLE, isLatentAllowedTool, latentTokenFor, normalizeLatentUrl, publicMcpConnection } from './latentMcp.mjs'
+import { LATENT_CONNECTION_NAME, LATENT_PEOPLE, isLatentAllowedTool, isLatentReadTool, isLatentToolAllowedInContext, latentTokenFor, normalizeLatentUrl, publicMcpConnection, sanitizeLatentArguments } from './latentMcp.mjs'
 import {listMcpToolCatalog} from './mcpToolCatalog.mjs'
 import {currentLargeChats, durableSnapshot, largeChatEnabled, stripChatSnapshot, warmupLargeChats} from './largeChatStore.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
@@ -1215,16 +1215,31 @@ export async function localHandle(path, init) {
           accessHeaders = { 'X-Qijian-Assistant': person }
           poolId = row.id + ':' + person
         }
+        // Latent 私池隔离硬门（在拉目录/发请求之前）：群聊只读说话人
+        // 自己的私池，写工具直接拒绝、不发往服务器；白名单外同样拒绝。
+        // token 上面已按 person（群聊即说话人）选定，绝不借另一位的。
+        if (row.provider === 'latent' && mcpMatch[2] === 'call') {
+          const callName = String(b.name || '')
+          if (!isLatentAllowedTool(callName)) return json(403, { error: 'Latent 该工具未开放' })
+          if (!isLatentToolAllowedInContext(callName, b.context))
+            return json(403, { error: '群聊里 Latent 只读你自己的私池，不能写入；要记请到私聊' })
+        }
         const tools = await mcpTools(row.url, accessToken, poolId, accessHeaders, init?.signal, row.provider)
-        if (mcpMatch[2] === 'tools') return json(200, { tools: tools.map((t) => ({ name: t.name, description: t.description || '', inputSchema: t.inputSchema })) })
+        if (mcpMatch[2] === 'tools') {
+          // 群聊目录只给只读工具，写工具不挂载到群聊模型面前。
+          const visible = row.provider === 'latent' && b.context === 'group'
+            ? tools.filter(t => isLatentReadTool(t.name)) : tools
+          return json(200, { tools: visible.map((t) => ({ name: t.name, description: t.description || '', inputSchema: t.inputSchema })) })
+        }
         const name = String(b.name || '')
         if (!name) return json(400, { error: '工具名称无效' })
-        if (row.provider === 'latent' && !isLatentAllowedTool(name)) return json(403, { error: 'Latent 该工具未开放' })
         if (!tools.some((t) => t.name === name)) return json(403, { error: '该工具不属于当前人物绑定的 MCP 服务' })
-        const args = b.arguments && typeof b.arguments === 'object' && !Array.isArray(b.arguments) ? { ...b.arguments } : {}
-        // 场景由栖间注入并覆盖模型给的值：群聊 context=group、私聊/自主
-        // 活动 context=private，模型不能冒充场景绕过 L3 与私池边界。
-        if (row.provider === 'latent') args.context = b.context === 'group' ? 'group' : 'private'
+        // 场景由栖间注入并覆盖模型给的值，池子/主人参数一律剥掉：
+        // 群聊 context=group（只读说话人私池、L3 不进群聊）、私聊/自主
+        // 活动 context=private，模型不能冒充场景或指定池子绕过私池隔离。
+        const args = row.provider === 'latent'
+          ? sanitizeLatentArguments(b.arguments, b.context)
+          : (b.arguments && typeof b.arguments === 'object' && !Array.isArray(b.arguments) ? { ...b.arguments } : {})
         const result = await localMcpPool.use(poolId, JSON.stringify([row.url,accessToken,accessHeaders || {},row.provider]), {url:row.url,token:accessToken,headers:accessHeaders || {},provider:row.provider}, client => client.rpc('tools/call', {name, arguments: args}))
         return json(200, { result })
       } catch (e) { return json(502, { error: e.message || 'MCP 调用失败' }) }
