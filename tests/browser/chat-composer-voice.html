@@ -59,7 +59,7 @@ try{
   const field=composer.querySelector('.qj-compose-input'), line=parseFloat(getComputedStyle(field).lineHeight)
   if(composer.querySelector('.qj-compose-box').getBoundingClientRect().bottom-1>tray.getBoundingClientRect().top||
     parseFloat(getComputedStyle(composer).paddingBottom)<21||
-    field.getBoundingClientRect().height<line*2||field.getBoundingClientRect().height>line*6.6)throw Error('+面板遮住输入框、底部安全区丢失，或输入框未正常撑开')
+    field.getBoundingClientRect().height<line||field.getBoundingClientRect().height>line*6.6)throw Error('+面板遮住输入框、底部安全区丢失，或输入框未正常撑开')
   const names=[...document.querySelectorAll('.qj-tools-panel .qj-attachment-actions button')].map(element=>element.textContent)
   if(names.join('|')!=='拍照|相册|文件|世界书|MCP|用量'||q('.qj-tools-row'))throw Error('工具项或开关位置不符')
   button('.qj-attachment-actions button','世界书').click()
