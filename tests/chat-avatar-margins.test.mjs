@@ -14,6 +14,8 @@ test('private and group chat threads use one mirrored inline pad', () => {
   assert.match(circle, /\.qj-circle-messages\{[^}]*padding:var\(--space-2\) var\(--qj-chat-pad-inline\) var\(--space-3\)/);
 });
 
+// The grip is a floating overlay (draggable); reserving its width on one
+// side only is what pushed the user's avatar away from the screen edge.
 test('docked quick grip does not reserve a one-sided chat gutter', () => {
   const shade = css('HomeShade.css');
   assert.doesNotMatch(shade, /data-quick-edge[^\n]*\.qj-chat\{padding-inline/);
