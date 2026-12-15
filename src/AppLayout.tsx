@@ -1153,10 +1153,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         {voiceMode&&voiceReady?<button type="button" className="qj-icon" aria-label="切换键盘" onClick={()=>{
           setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceMode(false);requestAnimationFrame(()=>composeRef.current?.focus({preventScroll:true}))
         }}><IconEdit size={19}/></button>
-        :props.sending&&!draft.trim()&&!attachments.length&&!ime.active?<button type="button" className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>
-        :voiceReady&&!draft.trim()&&!attachments.length&&!ime.active
-          ?<button type="button" className="qj-icon" aria-label="语音输入" onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceMode(true)}}><IconMic size={19}/></button>
-          :<button type="button" className="qj-send" aria-label="发送" disabled={(!draft.trim()&&!attachments.length&&!ime.active)||readingFiles} onPointerDown={ime.preserveFocus} onClick={()=>void submit()}><IconSend size={17}/></button>}
+        :voiceReady&&<button type="button" className="qj-icon" aria-label="语音输入" onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceMode(true)}}><IconMic size={19}/></button>}
+        {props.sending&&!draft.trim()&&!attachments.length&&!ime.active?<button type="button" className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>
+        :(!!draft.trim()||attachments.length>0||ime.active||!voiceReady)&&<button type="button" className="qj-send" aria-label="发送" disabled={(!draft.trim()&&!attachments.length&&!ime.active)||readingFiles} onPointerDown={ime.preserveFocus} onClick={()=>void submit()}><IconSend size={17}/></button>}
       </div></div>
       {toolsOpen&&<div ref={attachmentActionsRef} className="qj-tool-tray qj-tools-panel assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="聊天工具">
         <div className="qj-attachment-actions">
