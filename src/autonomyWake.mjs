@@ -1,5 +1,5 @@
 // 后台唤醒桥：JS 把下次醒来时间交给原生 AlarmManager 保管。
-// App 被杀/锁屏/Doze 时系统准点唤醒短时前台服务，再拉起 App 走决策链。
+// App 被杀/锁屏/Doze 时系统准点唤醒短时前台服务，只发通知并轻推 JS，绝不把界面拉到前台。
 import { Capacitor, registerPlugin } from '@capacitor/core'
 
 const AutonomyWake = registerPlugin('AutonomyWake')

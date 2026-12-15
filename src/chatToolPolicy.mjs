@@ -1,6 +1,16 @@
 import { isNotionWriteTool } from './notionMcp.mjs'
 
 // Enforce the same per-assistant tool policy used by agent runs before a chat tool executes.
+
+// 权限预检只是决定本轮提交哪些工具定义；真正执行前 authorizeChatTool 还会现读一遍。
+// 预检超时就整轮丢光工具会让助手说看不到工具，所以缓存上次成功结果兜底。
+const policyCacheKey=person=>'ai-home.toolPolicies.'+person
+export function cacheToolPolicies(storage,person,rows){
+  try{if(Array.isArray(rows))storage.setItem(policyCacheKey(person),JSON.stringify(rows.slice(0,500)))}catch{}
+}
+export function readCachedToolPolicies(storage,person){
+  try{const rows=JSON.parse(storage.getItem(policyCacheKey(person))||'null');return Array.isArray(rows)?rows:null}catch{return null}
+}
 export async function readChatToolPolicies({person,signal,fetchPolicy}) {
   signal?.throwIfAborted()
   const response = await fetchPolicy('/api/agent/policies?person=' + encodeURIComponent(person), {credentials:'include',signal})

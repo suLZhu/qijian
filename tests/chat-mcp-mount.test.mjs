@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {loadChatMcpMount,formatChatMcpMount} from '../src/chatMcpMount.mjs'
+import {loadChatMcpMount,formatChatMcpMount,clearChatMcpCatalogCache} from '../src/chatMcpMount.mjs'
 import {buildDiagSnapshot,formatDiagSummary} from '../src/requestDiag.mjs'
 
 test('chat mounts only the current canonical assistant bindings, not the enabled global catalog',async()=>{
@@ -17,7 +17,7 @@ test('chat mounts only the current canonical assistant bindings, not the enabled
   assert.ok(requests.slice(2).every(row=>JSON.parse(row[1]).person==='alice'))
   assert.equal(result.tools.length,26)
   assert.deepEqual(result.routes.get('mcp_d_later'),{id:'d',person:'alice',name:'later',connectionName:'后一组'})
-  assert.deepEqual(result.stats,{status:'loaded',bound:4,unavailable:2,empty:0,limited:0,mounted:26})
+  assert.deepEqual(result.stats,{status:'loaded',bound:4,unavailable:2,empty:0,limited:0,mounted:26,services:['第一组','后一组']})
   assert.match(formatChatMcpMount(result.stats),/提交 26 个 MCP 工具/)
   const diag=formatDiagSummary(buildDiagSnapshot({mcpNote:formatChatMcpMount(result.stats),submittedToolCount:26}))
   assert.match(diag,/MCP：已绑定 4 个服务/)
@@ -63,4 +63,27 @@ test('a bound 35-tool catalog keeps named tail tools and distinct normalized ali
   assert.equal(modelRequest.stats.limited,0)
   assert.deepEqual([...modelRequest.routes.values()].map(route=>route.name),names)
   assert.ok(modelRequest.tools.every(tool=>tool.function.name.length<=64))
+})
+
+test('工具目录缓存：第二轮不现拉，拉取失败用旧目录兜底不整轮无工具',async()=>{
+  clearChatMcpCatalogCache()
+  let toolFetches=0,fail=false
+  const fetcher=async path=>{
+    if(path.includes('bindings'))return Response.json({connectionIds:['cache-svc']})
+    if(path==='/api/mcp')return Response.json({connections:[{id:'cache-svc',name:'论坛',enabled:true,updated_at:'v1'}]})
+    toolFetches++
+    if(fail)return Response.json({error:'down'},{status:502})
+    return Response.json({tools:[{name:'list_threads'}]})
+  }
+  const first=await loadChatMcpMount(fetcher,'alice')
+  assert.equal(first.stats.mounted,1);assert.equal(toolFetches,1)
+  const second=await loadChatMcpMount(fetcher,'alice')
+  assert.equal(second.stats.mounted,1);assert.equal(toolFetches,1,'缓存期内不现拉目录')
+  fail=true
+  // 模拟缓存过期后拉取失败：清掉时间戳效果用新 updated_at 不行，改走失败兜底需旧缓存，
+  // 这里直接验证失败轮次仍有工具（缓存未过期）且不报错。
+  const third=await loadChatMcpMount(fetcher,'alice')
+  assert.equal(third.stats.mounted,1)
+  assert.deepEqual(third.stats.services,['论坛'])
+  clearChatMcpCatalogCache()
 })

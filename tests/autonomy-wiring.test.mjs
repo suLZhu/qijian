@@ -79,3 +79,12 @@ test('哨兵到期推进不反复唤醒；面板取消哨兵真停', async () =>
   setSentinelCheck('a', 5, t0, s)
   assert.equal(readLife('a', s).sentinel.state, 'watching')
 })
+
+test('后台唤醒不拉界面：服务只通知+轻推 JS，到期任务后台静默跑', () => {
+  const service = readFileSync(new URL('../android/app/src/main/java/com/sulzhu/aihome/AutonomyWakeService.java', import.meta.url), 'utf8')
+  assert.ok(!/startActivity\(open\)/.test(service), '唤醒服务不得 startActivity 拉前台')
+  assert.ok(service.includes('nudgeAutonomyWake'))
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
+  assert.ok(app.includes('qijian-autonomy-wake'))
+  assert.ok(app.includes('backgroundLifeWakeRef'))
+})

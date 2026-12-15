@@ -25,8 +25,20 @@ import com.getcapacitor.WebViewListener;
 
 import org.json.JSONObject;
 
+import java.lang.ref.WeakReference;
+
 
 public class MainActivity extends BridgeActivity {
+    // 供后台唤醒服务轻推 JS：进程活着时静默跑到期任务，不把界面拉到前台。
+    private static WeakReference<MainActivity> current = new WeakReference<>(null);
+
+    static boolean nudgeAutonomyWake() {
+        MainActivity activity = current.get();
+        if (activity == null || activity.isDestroyed() || activity.isFinishing()) return false;
+        activity.evalJs("window.dispatchEvent(new Event('qijian-autonomy-wake'))");
+        return true;
+    }
+
     // 不再把本 Activity 的 fontScale 固定为 1（那等于全局禁止用户放大字体）。
     // 改为读取真实系统字体设置，显式写进主 WebView 的 textZoom：
     //   - setTextZoom 是绝对值，不会与系统默认值叠加；
@@ -98,6 +110,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        current = new WeakReference<>(this);
         registerPlugin(MemoryDirectoryPlugin.class);
         registerPlugin(ChatLocationPlugin.class);
         registerPlugin(PhoneFilesPlugin.class);

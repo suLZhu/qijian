@@ -90,3 +90,9 @@ test('adaptive group lookup adds only matching schemas, never executes an unadve
  assert(seen[1].includes('mcp_a_weather_fetch'))
  assert(!seen[1].includes('mcp_a_post_reply'))
 })
+
+test('用户问工具/MCP 时直接挂上 MCP 工具，不让助手说看不到',()=>{
+ const plan=createChatToolMountPlan(all,{text:'你看得到工具吗？MCP 还在吗',routes})
+ const mounted=names(plan.schemas())
+ assert.ok(mounted.some(name=>name.startsWith('mcp_a_')),mounted.join(','))
+})

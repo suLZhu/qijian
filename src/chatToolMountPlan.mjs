@@ -3,7 +3,7 @@
 export const TOOL_LOOKUP='qijian_tool_lookup'
 const LOOKUP={type:'function',function:{
   name:TOOL_LOOKUP,
-  description:'仅当用户的任务确实需要工具且本轮没有合适工具时，按用途或名称查找。只加载对应工具，不执行。闲聊不用查。',
+  description:'本轮没有合适工具、但任务可能需要外部服务时，按用途、服务名或工具名查找并加载。用户提到工具/MCP、让你去某服务做事、或你不确定有没有工具时，先查再回答，不要直接说看不到工具。只加载不执行；纯闲聊不用查。',
   parameters:{type:'object',properties:{query:{type:'string',maxLength:120,description:'工具名、服务名或本次要做的事'}},required:['query'],additionalProperties:false},
 }}
 const groups=[
@@ -112,6 +112,10 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),isComple
   for(const row of entries)if(['search_history','read_context','search_by_time','memory_store_candidate','set_alarm','get_weather'].includes(row.id))add(row) // 自主回忆工具常驻挂载，不靠话术触发；get_weather 为工作流内置
   for(const row of entries)if(row.id==='chat_send_image'||row.id==='autonomous_app_lock'||row.id==='autonomous_app_unlock'||row.id.startsWith('phone_file_')||row.id==='phone_files_list')add(row) // Already gated by authorization/state before entering the plan.
   select(text,6)
+  if(/看得到|看不到|有哪些工具|什么工具|工具还在|mcp\s*还在/i.test(text)){
+    let added=0
+    for(const row of entries){if(added>=6)break;if(row.isMcp&&add(row,18_000))added++}
+  }
   let lookups=0
   return {
     schemas(includeLookup=true){

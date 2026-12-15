@@ -3,6 +3,14 @@ import {compactToolSchema} from './contextBudget.mjs'
 const unavailable = {ok:false}
 const MAX_MCP_TOOLS = 64
 const MAX_MCP_TOOL_CHARS = 80000
+// 工具目录缓存：远程 MCP 冷启动 initialize+tools/list 常超过单轮超时，
+// 助手就会说看不到工具。绑定与服务目录每轮仍现读（解绑/停用立即生效），
+// 只缓存工具清单 5 分钟；拉取失败时用旧清单兜底而不是整轮无工具。
+const catalogCache=new Map()
+const catalogPending=new Set()
+const CATALOG_TTL_MS=5*60_000
+export function clearChatMcpCatalogCache(){catalogCache.clear()}
+function cacheKey(connection){return connection.id+'|'+(connection.updated_at||connection.updatedAt||connection.url||connection.name||'')}
 
 // Provider-safe aliases must keep distinct names distinct, even when sanitizing
 // Unicode or clipping a namespace at the provider's 64-character limit.
@@ -36,7 +44,7 @@ function getJson(fetcher,path,init,signal,limit){
   return Promise.race([read,stop]).finally(()=>{clearTimeout(timer);signal?.removeEventListener('abort',cancel)})
 }
 
-export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=1500,toolTimeoutMs=3500,matchConnection=()=>true,matchTool=()=>true}={}){
+export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=2500,toolTimeoutMs=3500,matchConnection=()=>true,matchTool=()=>true}={}){
   const tools=[],routes=new Map()
   const stats={status:'loaded',bound:0,unavailable:0,empty:0,limited:0,mounted:0}
   // Read the same authoritative binding store as the assistant's checkboxes.
@@ -60,10 +68,24 @@ export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=1
   }
   stats.unavailable=stats.bound-active.size
   const loaded=await Promise.all([...active.values()].map(async connection=>{
-    const list=await getJson(fetcher,'/api/mcp/'+encodeURIComponent(connection.id)+'/tools',
-      {method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person})},signal,toolTimeoutMs)
-    if(!list.ok||!Array.isArray(list.data?.tools)){stats.unavailable++;return null}
-    const available=[...new Map(list.data.tools.filter(tool=>typeof tool?.name==='string'&&tool.name.trim()&&matchTool(tool.name,connection.id,connection.name)).map(tool=>[tool.name,tool])).values()]
+    const key=cacheKey(connection),cached=catalogCache.get(key)
+    let rawTools=cached&&Date.now()-cached.at<CATALOG_TTL_MS?cached.tools:null
+    if(!rawTools){
+      const list=await getJson(fetcher,'/api/mcp/'+encodeURIComponent(connection.id)+'/tools',
+        {method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person})},signal,toolTimeoutMs)
+      if(list.ok&&Array.isArray(list.data?.tools)){rawTools=list.data.tools;catalogCache.set(key,{at:Date.now(),tools:rawTools})}
+      else if(cached)rawTools=cached.tools // 拉取失败/超时：旧目录兜底，不让助手整轮看不到工具
+      else if(!catalogPending.has(key)){
+        // 冷启动慢服务不拖住本轮聊天：后台续拉目录，下一条消息就能挂上。
+        catalogPending.add(key)
+        void getJson(fetcher,'/api/mcp/'+encodeURIComponent(connection.id)+'/tools',
+          {method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({person})},undefined,15000)
+          .then(bg=>{if(bg.ok&&Array.isArray(bg.data?.tools))catalogCache.set(key,{at:Date.now(),tools:bg.data.tools})})
+          .finally(()=>catalogPending.delete(key))
+      }
+    }
+    if(!rawTools){stats.unavailable++;return null}
+    const available=[...new Map(rawTools.filter(tool=>typeof tool?.name==='string'&&tool.name.trim()&&matchTool(tool.name,connection.id,connection.name)).map(tool=>[tool.name,tool])).values()]
     if(!available.length){stats.empty++;return null}
     return {connection,available}
   }))
@@ -92,6 +114,7 @@ export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=1
     }
   }
   stats.mounted=tools.length
+  stats.services=[...new Set([...routes.values()].map(route=>route.connectionName).filter(Boolean))]
   return {tools,routes,stats}
 }
 

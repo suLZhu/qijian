@@ -14,8 +14,9 @@ import android.os.Looper;
 import androidx.core.app.NotificationCompat;
 
 /**
- * 短时前台服务：闹钟唤醒后露面干活，拉起 App 走自主决策链，干完即停。
- * 决策逻辑仍在 JS 层（单一执行路径），本服务只负责保活与拉起，不常驻。
+ * 短时前台服务：闹钟唤醒后保活并轻推 JS 走自主决策链，干完即停。
+ * 绝不 startActivity 拉界面——用户正用别的 App 时栖间自动跳出来就是它干的。
+ * 进程活着时后台静默跑完发通知；进程已被杀时只留通知，点开或下次打开补跑。
  */
 public class AutonomyWakeService extends Service {
     private static final int ID = 74102;
@@ -44,8 +45,8 @@ public class AutonomyWakeService extends Service {
         } else {
             startForeground(ID, notification);
         }
-        // 拉起 App 让 JS 决策链跑；后台弹出界面权限由用户在系统设置放行。
-        try { startActivity(open); } catch (Exception ignored) {}
+        // 只轻推 JS，不拉界面。通知点按才打开栖间。
+        MainActivity.nudgeAutonomyWake();
         AutonomyWakeStore.rearm(this);
         // 给决策链留出时间后自停，不常驻耗电。
         main.postDelayed(() -> { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); }, 90_000L);
