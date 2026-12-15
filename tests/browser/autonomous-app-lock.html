@@ -121,10 +121,10 @@ try{
  await until(()=>toolResult?.ok&&released.length===1,'助手没有解除自己创建的锁')
  check(released[0].pkg===pkg&&released[0].assistantId===owner&&applied.length===1,'助手解锁越界或者有重复锁定')
  async function send(text){
-   const button=await until(()=>q('button[aria-label="发送"]')&&!q('[aria-label="停止生成"]')&&q('button[aria-label="发送"]'),'上一轮尚未完成')
+   await until(()=>!q('[aria-label="停止生成"]'),'上一轮尚未完成')
    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(compose,text)
    compose.dispatchEvent(new Event('input',{bubbles:true}))
-   ;(await until(()=>!button.disabled&&button,'不能发送试锁请求')).click()
+   ;(await until(()=>q('button[aria-label="发送"]:not(:disabled)'),'不能发送试锁请求')).click()
  }
  await send('别锁待锁定示例 10 分钟')
  await until(()=>q('.qj-ai-bubble:last-of-type')?.textContent.includes('不会锁。')||[...document.querySelectorAll('.qj-ai-bubble')].some(el=>el.textContent.includes('不会锁。')),'否定请求没有正常回复')

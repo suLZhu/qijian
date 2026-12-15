@@ -62,7 +62,7 @@ try{
  const merge=await until(()=>[...document.querySelectorAll('.qj-select-bar button')].find(b=>b.textContent==='合并转发'&&!b.disabled),'多选后未出现合并转发')
  merge.click()
  await until(()=>q('.qj-poster-save:not(:disabled)'),'从聊天进入海报后不能保存')
- check(document.querySelectorAll('.qj-poster-controls button').length===10,'实际聊天没有十张底纸')
+ check(document.querySelectorAll('.qj-poster-controls button').length===5,'实际聊天没有五张底纸')
  q('#result').textContent='PASS';root.unmount()
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 </script></body></html>

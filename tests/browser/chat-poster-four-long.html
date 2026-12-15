@@ -74,6 +74,13 @@ try{
  all('.qj-poster-pages button').at(-1).click()
  await until(()=>page()==='2 / 2'&&ids()==='5,6,7,8','第二页没有固定读取第 5 到 8 条')
  check(images.length===1,'第八条的表情缺失')
+ // Four messages of wildly different lengths stay on one sheet.
+ const mixed=[0,1,2,3].map(i=>({role:i%2?'user':'assistant',authorName:'发送者'+(i+1),
+   content:'编号'+(i+1)+'：'+(i===1?'沿着小路走进旧宅，看看窗台上的纸风车。'.repeat(45)+'【结2】':'短。')}))
+ root.render(React.createElement(ChatPoster,{key:'mixed-four',messages:mixed,assistantName:'小晏',userName:'顾惟',onClose(){}}))
+ await until(()=>ready()&&ids()==='1,2,3,4','长短不一四条没排在一页')
+ check(!q('.qj-poster-pages')||page()==='1 / 1','长短不一四条不应跑第二页：'+page())
+ check(frame.map(v=>v.text).join('').includes('【结2】'),'长文被截断')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e);throw e}
 </script></body></html>

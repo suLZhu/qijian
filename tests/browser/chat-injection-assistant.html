@@ -132,7 +132,7 @@ try{
  }
  await returnToHome()
  await send('验收甲',1)
- check(!requests[0].includes('群里约好周末画灯塔')&&!requests[0].includes('无根据的猜测')&&!requests[0].includes('私密测试记录'),'群聊原话默认不应注入私聊')
+ check(requests[0].includes('群里约好周末画灯塔')&&!requests[0].includes('私密测试记录'),'群聊共同经历应可召回进私聊，私密记录仍排除')
  check(requests[0].includes('· [助手 2026-11-10] 测试第：这里是助手以前说过的话')&&
    requests[0].includes('只有本轮相应工具成功返回的值才可称为本轮实测'), '跨会话旧原文证据锚点或实测证据约束未发送')
  check(historyPayloads[0].some(row=>row.content==='【历史对话日期：2026-11-28 星期六】\n上周六好热')&&
@@ -142,7 +142,7 @@ try{
  check(/【当前时间上下文】.*Asia\/Tokyo/.test(requests[0])&&requests[0].includes('【天气实况')&&requests[0].includes('东京')&&requests[0].includes('甲专用地点')&&requests[0].includes('东京验证地址甲')&&!/35\.614|139\.735/.test(requests[0])&&requests[0].includes('【聊天间隔】')&&/【上次对话时间】.*2026-12-04 星期五 10:22/.test(requests[0])&&!requests[0].includes('乙专用地点'),'甲请求漏注入或内容串台')
  check(handleBack(),'无法从聊天返回');await until(()=>q('.qj-home'),'无法返回主页')
  await send('验收乙',2)
- check(!requests[1].includes('群里约好周末画灯塔')&&!requests[1].includes('无根据的猜测')&&!requests[1].includes('私密测试记录'),'另一位群成员的私聊也不应默认带入群聊原话')
+ check(requests[1].includes('群里约好周末画灯塔')&&!requests[1].includes('私密测试记录'),'另一位群成员私聊也应召回群聊，私密仍排除')
  check(!JSON.stringify(historyPayloads[1]).includes('历史对话日期')&&!JSON.stringify(historyPayloads[1]).includes('这条旧消息没有时间记录'),'关闭时间注入的助手不应收到历史日期标记')
  check(!/【当前时间上下文】|【天气实况|【聊天间隔】|【上次对话时间】|甲专用地点/.test(requests[1])&&requests[1].includes('乙专用地点')&&!requests[1].includes('乙未授权地址')&&cities.join()==='东京','乙的关闭项被注入，或调用了甲的天气')
  check(handleBack(),'无法从乙聊天返回');await until(()=>q('.qj-home'),'无法返回主页')

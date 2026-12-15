@@ -33,6 +33,7 @@ import type {ChatMcpRoute} from './chatMcpMount.mjs'
 import {circleMemoryContext,circleMemoryQuery} from './circleMemory.mjs'
 import {circleStickerPrompt} from './circleStickerPrompt.mjs'
 import {circleIdentityContext} from './circleIdentity.mjs'
+import {conversationsWithCircle} from './circleHistory.mjs'
 import {applyMomentReaction,momentForAssistant,parseMomentReaction} from './circleMoments.mjs'
 import {announceMcpBindingChange,useMcpSettings,type McpLibraryItem} from './useMcpSettings'
 import './McpSettings.css'
@@ -1488,7 +1489,7 @@ export default function App() {
         const cfg=readLocalAuto(id)
         if(!cfg.enabled)continue
         const since=localRuleSince(cfg)
-        const material=collectLocalMemoryMaterial(conversationsRef.current[id]||[],since)
+        const material=collectLocalMemoryMaterial(conversationsWithCircle(conversationsRef.current[id]||[],assistantsRef.current),since)
         const trigger=localTrigger(cfg,pendingStats(material,since))
         if(trigger!=='messages'&&trigger!=='chars'&&trigger!=='days')continue
         localOrganizeAt.current.set(id,now)
@@ -1996,14 +1997,14 @@ export default function App() {
       if(!options.agent&&memoryHistoryReady&&text.length>=2){
         try{
           historyIndex=historyIndexFor(target)
-          historyIndex.sync(conversationsRef.current[target]||[],{allow:(conv:any,msg:any)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&memoryHistoryAllowed(msg,conv.id,ledger)})
+          historyIndex.sync(conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),{allow:(conv:any,msg:any)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&memoryHistoryAllowed(msg,conv.id,ledger)})
           const visibleIds=new Set(visibleHistory.map((m:any)=>m.id).filter(Boolean))
           historyPre=historyPreflight(historyIndex,text,recallSafeHistory.slice(-6),{now:historyClock,excludeIds:visibleIds})
           genDebug('history_preflight',{person:target,conversationId:sendConversationId,...historyPre.diagnostic})
         }catch{historyPre={context:'',hits:[],diagnostic:null}}
       }
       const acrossWindow=!historyPre.context&&lookupQuery&&!detailContext&&!hasTopicMemory?await findOldChatHook(
-        conversationsRef.current[target]||[],lookupQuery,ledger,{sessionId:sendConversationId,now:historyClock,timeZone:injection.timeZone,signal:abortController.signal},
+        conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),lookupQuery,ledger,{sessionId:sendConversationId,now:historyClock,timeZone:injection.timeZone,signal:abortController.signal},
       ).catch(()=>''):''
       const searchedOldWindows=!historyPre.context&&!!lookupQuery&&!detailContext&&!hasTopicMemory
       const oldChatStatus=searchedOldWindows&&!acrossWindow&&!omittedContext
@@ -2016,7 +2017,7 @@ export default function App() {
           const key='ai-home.repeatedMentionScan.'+target
           const last=Number(localStorage.getItem(key)||0)
           if(historyClock-last>6*3600000){localStorage.setItem(key,String(historyClock))
-            void proposeRepeatedMentionCandidates(target,conversationsRef.current[target]||[],{allow:(conv:any,msg:any)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&memoryHistoryAllowed(msg,conv.id,ledger)}).catch(()=>{})}
+            void proposeRepeatedMentionCandidates(target,conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),{allow:(conv:any,msg:any)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&memoryHistoryAllowed(msg,conv.id,ledger)}).catch(()=>{})}
           const pending=await settleWithin(listRepeatedMentionCandidates(target).catch(()=>[]),300,[])
           repeatedPush=formatRepeatedMentionPush(pending)
         }catch{repeatedPush=''}
@@ -2548,7 +2549,7 @@ export default function App() {
               }else{
               historyToolCalls++
               if(historyToolCalls>HISTORY_TOOL_LIMITS.callsPerTurn)throw new Error('本轮历史检索已达上限，请用已有结果回答；没查完不等于没发生。')
-              if(!historyIndex){historyIndex=historyIndexFor(target);historyIndex.sync(conversationsRef.current[target]||[],{allow:(conv:any,msg:any)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&memoryHistoryAllowed(msg,conv.id,ledger)})}
+              if(!historyIndex){historyIndex=historyIndexFor(target);historyIndex.sync(conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),{allow:(conv:any,msg:any)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&memoryHistoryAllowed(msg,conv.id,ledger)})}
               if(call.function.name==='read_context'){
                 const rows=historyIndex.readContext(String(args.sessionId||''),String(args.messageId||''),Number(args.radius)||2)
                 resultContent=JSON.stringify({person:target,rows,note:rows.length?'命中前后原文，旧话不是当前状态。':'未找到该锚点，可能已删除或受保护；不要编造。'})
@@ -2955,11 +2956,11 @@ export default function App() {
   }
 
   function organizeAssistantLocally(target:string,cfg=readLocalAuto(target),signal?:AbortSignal,automatic=false,
-    material=collectLocalMemoryMaterial(conversationsRef.current[target]||[],localRuleSince(cfg))){
+    material=collectLocalMemoryMaterial(conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),localRuleSince(cfg))){
     return runRuleOrganize({person:target,messages:material,cfg,stillCurrent:memoryRunGuard(target,signal,automatic),
       stillEvidence:item=>{
-        const session=conversationsRef.current[target]?.find(row=>row.id===item.sessionId)
-        const message=session?.messages.find(row=>row.id===item.id)
+        const session:any=conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current).find((row:any)=>row.id===item.sessionId)
+        const message=session?.messages.find((row:any)=>row.id===item.id)
         return !!session&&!session.archived&&!isPrivateMemory(session)&&!!message&&!isPrivateMemory(message)
           &&message.role==='user'&&!message.nonFactual&&!message.taskRunId&&!message.attachments?.length
           &&message.content.trim()===item.original&&Date.parse(message.at||'')===Date.parse(item.occurredAt)
@@ -3594,7 +3595,7 @@ export default function App() {
         if(savedStep.type==='tools'){
           const ledger=isLocalMode()?await settleWithin(memoryContinuityLedger(target).catch(()=>null),650,null):[]
           const index=historyIndexFor(target)
-          index.sync(conversationsRef.current[target]||[],{allow:(conv:any,msg:any)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&memoryHistoryAllowed(msg,conv.id,ledger||[])})
+          index.sync(conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current),{allow:(conv:any,msg:any)=>!isPrivateMemory(conv)&&!isPrivateMemory(msg)&&memoryHistoryAllowed(msg,conv.id,ledger||[])})
           builtin={tools:workflowBuiltinToolDefs,execute:createWorkflowBuiltinExecutor({
             index,defaultCity:loadChatInjection(target,timeZone).weatherCity||'',
             webSearch:async(query:string,signal?:AbortSignal)=>{

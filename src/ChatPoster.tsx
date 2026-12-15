@@ -190,8 +190,10 @@ type FolioItem={text:string;at:number}|{image:HTMLImageElement;at:number;w:numbe
 type FolioRow={person:PosterRow;continued:boolean;items:FolioItem[];h:number}
 const FOLIO={width:900,height:1340,heading:57,line:39,gap:29,padding:15}
 const FOLIO_PAGE_ROWS=4
-// Bound each PNG even when the selected conversation contains several long essays.
-const MAX_FOUR_ROW_HEIGHT=3500
+// A sheet is four messages as a unit: lengthen the paper instead of moving
+// a long message to the next sheet. Only an essay group taller than a safe
+// canvas gets a continuation sheet.
+const MAX_FOUR_ROW_HEIGHT=14000
 const FOLIO_SPACING=[
   {heading:FOLIO.heading,line:FOLIO.line,gap:FOLIO.gap,part:9,paragraph:12,media:1},
   {heading:53,line:37,gap:23,part:7,paragraph:10,media:.87},
@@ -272,7 +274,7 @@ function layoutFolio(ctx:CanvasRenderingContext2D,rows:PosterRow[],bitmaps:Map<s
     if(packed)continue
     // Four selected messages are a page as a unit. If they don't fit in
     // the original template, lengthen the middle instead of moving row 4.
-    if(group.length===FOLIO_PAGE_ROWS&&compact){
+    if(compact){
       const {spacing,layouts,needed}=compact
       const caps=bounds?bounds.top+bounds.bottom+18:paper.top+paper.bottom+7
       const height=Math.ceil(caps+needed)
@@ -333,7 +335,7 @@ function drawFolio(canvas:HTMLCanvasElement,art:HTMLImageElement,page:FolioPage,
   // Let a full page of short notes breathe like the approved previews without
   // changing font size, page capacity or the spacing on continuation pages.
   const unused=height-paper.top-paper.bottom-rows.reduce((n,row)=>n+row.h,0)
-  const rowGap=style.bubbles&&rows.length>=3?Math.max(gap,Math.min(105,Math.floor(unused/(rows.length-1)))):gap
+  const rowGap=!page.height&&style.bubbles&&rows.length>=3?Math.max(gap,Math.min(105,Math.floor(unused/(rows.length-1)))):gap
   for(const [i,row] of rows.entries()){
     const {person}=row, alignRight=!!style.alternating&&!person.mine
     const ink=style.avatar&&person.mine?'#855f4d':paper.nameInk
