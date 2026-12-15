@@ -1,12 +1,12 @@
 // Gmail's Google credentials and HTTPS transport belong to Android, not the MCP catalog.
 // 栖间不支持 MCP form elicitation，故走官方回退端点 v1self，写操作改由栖间
-// 自己的工具权限确认（默认 ask）把关。
+// 自己的工具权限把关（写操作默认自动，可在工具权限里改 ask/deny）。
 export const GMAIL_MCP_URL = 'https://gmailmcp.googleapis.com/mcp/v1self'
 const bare = name => String(name || '').replace(/^gmail[._]/, '')
 const readTools = new Set(['search_threads', 'get_thread', 'get_message',
   'list_drafts', 'get_draft', 'list_labels', 'list_filters'])
 // 用户明确全开：草稿、发送、回复、转发、标签、归档（label）、垃圾邮件、
-// 回收站、过滤器全部开放，写操作默认逐次确认。
+// 回收站、过滤器全部开放，写操作默认自动执行（用户明确要求，可改 ask/deny）。
 const writeTools = new Set(['create_draft', 'update_draft', 'send_message', 'reply', 'forward',
   'create_label', 'update_label', 'label_message', 'label_thread', 'unlabel_message', 'unlabel_thread',
   'update_message_labels', 'apply_sensitive_message_label', 'apply_sensitive_thread_label',

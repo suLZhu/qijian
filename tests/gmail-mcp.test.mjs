@@ -63,18 +63,23 @@ test('cloud migration excludes device-only Gmail service and binding',()=>{
   assert.deepEqual(prepareBackupMcp(converted,'full',false).server.mcp,{version:1,services:[],bindings:[]})
 })
 
-test('Gmail write tools default to ask approval; read tools stay auto; deny blocks', async () => {
+test('Gmail write tools default to auto; explicit ask/deny still honored', async () => {
   const { authorizeChatTool } = await import('../src/chatToolPolicy.mjs')
   const fetchPolicy = async () => ({ok:true, json: async () => ({policies:[]})})
-  for (const tool of ['send_message','reply','forward','create_draft','trash_thread','create_filter','label_message']) {
-    let asked=''
-    await authorizeChatTool({person:'a', tool, fetchPolicy, confirm: async t => {asked=t; return true}})
-    assert.equal(asked,tool)
+  // 默认自动：删没用邮件等写操作不弹确认
+  for (const tool of ['send_message','reply','forward','create_draft','trash_thread','trash_message','create_filter','label_message']) {
+    await authorizeChatTool({person:'a', tool, fetchPolicy, confirm: async () => {throw new Error('should not ask')}})
   }
-  await assert.rejects(authorizeChatTool({person:'a', tool:'send_message', fetchPolicy, confirm: async () => false}), /拒绝/)
+  await authorizeChatTool({person:'a', tool:'search_threads', fetchPolicy, confirm: async () => {throw new Error('should not ask')}})
+  // 用户在工具权限里改成 ask 后恢复逐次确认
+  const askFetch = async () => ({ok:true, json: async () => ({policies:[{tool:'trash_thread',mode:'ask'}]})})
+  let asked=''
+  await authorizeChatTool({person:'a', tool:'trash_thread', fetchPolicy:askFetch, confirm: async t => {asked=t; return true}})
+  assert.equal(asked,'trash_thread')
+  await assert.rejects(authorizeChatTool({person:'a', tool:'trash_thread', fetchPolicy:askFetch, confirm: async () => false}), /拒绝/)
+  // deny 硬拦
   const denyFetch = async () => ({ok:true, json: async () => ({policies:[{tool:'send_message',mode:'deny'}]})})
   await assert.rejects(authorizeChatTool({person:'a', tool:'send_message', fetchPolicy:denyFetch, confirm: async () => true}), /禁止/)
-  await authorizeChatTool({person:'a', tool:'search_threads', fetchPolicy, confirm: async () => {throw new Error('should not ask')}})
   assert.ok(isGmailReadTool('gmail.search_threads')&&isGmailWriteTool('gmail.send_message')&&isGmailAllowedTool('create_filter'))
   assert.ok(!isGmailAllowedTool('delete_account'))
 })

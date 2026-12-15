@@ -1,5 +1,4 @@
 import { isNotionWriteTool } from './notionMcp.mjs'
-import { isGmailWriteTool } from './gmailMcp.mjs'
 
 // Enforce the same per-assistant tool policy used by agent runs before a chat tool executes.
 
@@ -25,7 +24,8 @@ export async function authorizeChatTool({ person, tool, signal, fetchPolicy, con
   const load = async () => {
     const items=await readChatToolPolicies({person,signal,fetchPolicy})
     const item = items.find(policy => policy?.tool === tool)
-    const mode = item?.mode ?? ((isNotionWriteTool(tool) || isGmailWriteTool(tool)) ? 'ask' : 'auto')
+    // Gmail 写操作默认自动（用户明确要助手自动删没用邮件），可在工具权限里改 ask/deny；Notion 写仍默认 ask。
+    const mode = item?.mode ?? (isNotionWriteTool(tool) ? 'ask' : 'auto')
     if (!['auto', 'ask', 'deny'].includes(mode)) throw new Error('工具权限数据无效，已停止调用')
     return mode
   }
