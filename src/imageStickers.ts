@@ -3,7 +3,7 @@ import {readChatImage} from './chatAttachment'
 import {chatStickerSource} from './chatStickerDisplay.mjs'
 
 export const IMAGE_STICKERS_KEY='ai-home.imageStickers'
-export const STICKER_LIMIT=30
+export const STICKER_LIMIT=50
 const updated='qijian:image-stickers'
 const mimePattern=/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/i
 export function isImageSticker(value:unknown):value is string{
