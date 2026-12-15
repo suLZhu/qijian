@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 290 200" fill="none">
+<defs><pattern id="cloth" width="20" height="20" patternUnits="userSpaceOnUse"><path fill="#ffd0a5" d="M0 0h20v20H0z"/><path fill="#f3ae9e" d="M0 0h10v20H0z"/><path fill="#ffd9bc" fill-opacity=".8" d="M0 0h20v10H0z"/></pattern></defs>
+<path d="M55 103c0-12 6-19 10-22-4-12 0-24 10-28 3-12 10-20 24-20 9-10 17-16 29-12 9-7 21-7 31 0 11-3 22 1 28 11 14-1 23 9 26 21 12 4 17 15 13 29 10 7 14 17 10 27 6 13 2 25-9 32 1 13-5 21-17 24-6 12-17 17-27 15-9 8-21 10-31 5-10 8-25 6-34 0-12 4-24-1-30-11-13 1-23-8-26-20-9-3-18-15-14-28-6-10-5-22 7-33Z" fill="url(#cloth)" stroke="#cd8b6e" stroke-width="1.2"/>
+<circle cx="145" cy="102" r="68" fill="#fff1d1" stroke="#fff9e3" stroke-width="2.7" stroke-dasharray="3 3"/>
+<path d="M34 75q-17 13-2 26m-8-33q-24 20-3 42m236-34q17 14 1 27m8-34q22 20 4 42" stroke="#aa7562" stroke-dasharray="2.1 3.4" stroke-width="1.6" stroke-linecap="round"/>
+<path d="M34 53q1 7 7 8-6 1-7 8-1-7-7-8 6-1 7-8Z" fill="#e0a54e"/><circle cx="254" cy="126" r="7" fill="#c6d3a4" stroke="#8f9b76"/>
+<path d="M251 124h.1m4 4h.1" stroke="#748166" stroke-width="1.6" stroke-linecap="round"/>
+</svg>

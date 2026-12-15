@@ -2,6 +2,7 @@ import {useLayoutEffect,useRef,useState,type CSSProperties,type PointerEvent} fr
 import {IconBack, IconChat, IconCircleChat, IconGear, IconWorkflow} from './icons'
 import {useDialogLayer} from './useDialogLayer'
 import './HomeShade.css'
+import {PigFace,type HomeSceneTheme} from './HomeThemeScenes'
 
 export type ShadeDestination = 'circle-chat' | 'settings' | 'workflow'
 export type ShadeChat = {assistantId:string;id:string;title:string;at:string}
@@ -25,8 +26,8 @@ function ShadeFlower(){
   return <span className="qj-shade-flower" aria-hidden="true"/>
 }
 
-export function HomeShadeTrigger({open,onOpen,edge,onPositionChange}:{
-  open:boolean;onOpen:()=>void;edge:ShadeEdge;onPositionChange:(position:ShadePosition)=>void
+export function HomeShadeTrigger({open,onOpen,edge,onPositionChange,sceneTheme}:{
+  open:boolean;onOpen:()=>void;edge:ShadeEdge;onPositionChange:(position:ShadePosition)=>void;sceneTheme?:HomeSceneTheme
 }) {
   const drag=useRef<{id:number;x:number;y:number;centerX:number;centerY:number;width:number;height:number;left:number;top:number;moved:boolean}|null>(null)
   const skipClick=useRef(false)
@@ -71,10 +72,10 @@ export function HomeShadeTrigger({open,onOpen,edge,onPositionChange}:{
     onClick={event=>{
       if(skipClick.current&&event.detail!==0){skipClick.current=false;return}
       event.currentTarget.focus({preventScroll:true});onOpen()
-    }}><ShadeFlower/></button>
+    }}>{sceneTheme==='pig-claw'?<span className="qj-shade-pig-trigger" aria-hidden="true"><PigFace hooves/></span>:<ShadeFlower/>}</button>
 }
 
-export function HomeShade({onClose,onNavigate,edge,chats,onOpenChat,showWorkflow}:{onClose:()=>void;onNavigate:(page:ShadeDestination)=>void;edge:ShadeEdge;chats:ShadeChat[];onOpenChat:(chat:ShadeChat)=>void;showWorkflow:boolean}) {
+export function HomeShade({onClose,onNavigate,edge,chats,onOpenChat,showWorkflow,sceneTheme}:{onClose:()=>void;onNavigate:(page:ShadeDestination)=>void;edge:ShadeEdge;chats:ShadeChat[];onOpenChat:(chat:ShadeChat)=>void;showWorkflow:boolean;sceneTheme?:HomeSceneTheme}) {
   const dialog=useRef<HTMLElement>(null)
   const [showChats,setShowChats]=useState(false)
   useDialogLayer(dialog,()=>{if(showChats)setShowChats(false);else onClose()},{initialFocus:'.qj-shade-actions',overlaySelector:'.qj-shade-overlay'})
@@ -84,6 +85,7 @@ export function HomeShade({onClose,onNavigate,edge,chats,onOpenChat,showWorkflow
   return <div className="qj-shade-overlay" onPointerDown={event=>{if(event.target===event.currentTarget)onClose()}}>
     <section id="qj-home-shade" ref={dialog} className="qj-home-shade" data-edge={edge} data-chat-list={showChats||undefined} data-workflow={showWorkflow||undefined} role="dialog" aria-modal="true" aria-label={showChats?'私聊':'快捷栏'} tabIndex={-1}>
       <button type="button" className="qj-shade-handle qj-shade-close" aria-label="收起快捷栏" onClick={onClose}><ShadeFlower/></button>
+      {sceneTheme==='pig-claw'&&<div className="qj-shade-pig" aria-hidden="true"><PigFace hooves/></div>}
       {showChats?<div className="qj-shade-chat-list">
         <header><button data-icon-action="" className="qj-icon qj-shade-chat-back" type="button" aria-label="返回快捷栏" onClick={()=>setShowChats(false)}><IconBack size={16}/></button><strong>私聊</strong></header>
         {chats.length?<ul>{chats.map(chat=><li key={JSON.stringify([chat.assistantId,chat.id])}><button type="button" onClick={()=>onOpenChat(chat)}>

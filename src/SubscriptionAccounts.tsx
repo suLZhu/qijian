@@ -1,3 +1,4 @@
+import {MaskedInput} from './MaskedInput'
 import './SubscriptionAccounts.css'
 import './uiTokens.css'
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
@@ -365,7 +366,7 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
       <details>
         <summary>粘贴回调链接 / 授权码</summary>
         <form className="sub-input-row" onSubmit={submitCallback}>
-          <input aria-label="粘贴回调链接或授权码" type="password" autoComplete="off" spellCheck={false} value={callback} maxLength={4096} onChange={e=>setCallback(e.target.value)}/>
+          <MaskedInput aria-label="粘贴回调链接或授权码" value={callback} maxLength={4096} onChange={e=>setCallback(e.target.value)}/>
           <button type="submit" disabled={!callback.trim()}>完成登录</button>
         </form>
       </details>

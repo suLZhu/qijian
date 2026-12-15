@@ -84,6 +84,7 @@ try{
 
   root.render(React.createElement(Demo))
   await click('.qj-home-chat-entry')
+  await click('[aria-label="聊天工具"]')
   await click('.qj-compose-model')
   const sheet=await until(()=>q('.model-sheet'),'模型面板未打开')
   ok(getComputedStyle(sheet).backgroundColor===palette['--bg-surface']&&getComputedStyle(sheet).borderTopColor===palette['--border-color'],'模型面板未使用助手主题')

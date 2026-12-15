@@ -10,7 +10,7 @@ import './WorkflowPanel.css'
 import {apiFetch} from './apiBase.mjs'
 import {loadChatMcpMount} from './chatMcpMount.mjs'
 import {workflowMcpAuto,workflowMcpKey} from './workflowMcp.mjs'
-import {listAlarms,cancelAlarm,addRoutine,updateRoutine,setCheckpoint,setSentinelCheck,LIFE_EVENT} from './autonomyLife.mjs'
+import {listAlarms,cancelAlarm,setAlarmPaused,addRoutine,updateRoutine,setCheckpoint,setSentinelCheck,LIFE_EVENT} from './autonomyLife.mjs'
 import {autonomyWakeStatus,openExactAlarmSettings} from './autonomyWake.mjs'
 
 export type WorkflowPanelProps={
@@ -210,15 +210,15 @@ function AlarmList({people,scope,defaultAssistant,onTrialRun}:{people:{id:string
   const targets=people.filter(person=>!scope||scope==='all'||person.id===scope)
   const rows=targets.flatMap(person=>listAlarms(person.id).map((alarm:any)=>({...alarm,assistantId:person.id,assistantName:person.name})))
     .sort((a:any,b:any)=>(a.wakeAt||Infinity)-(b.wakeAt||Infinity))
-  async function cancel(row:any){
-    if(!await confirmDialog({title:'取消',message:'取消'+row.assistantName+'的'+alarmKind[row.kind as keyof typeof alarmKind]+'？取消后直接清理。',confirmLabel:'取消并清理',danger:true}))return
+  async function remove(row:any){
+    if(!await confirmDialog({title:'删除定时任务',message:'永久删除'+row.assistantName+'的'+alarmKind[row.kind as keyof typeof alarmKind]+'？',confirmLabel:'删除',danger:true}))return
     cancelAlarm(row.assistantId,row.kind,row.id);setTick(t=>t+1)
   }
   function openNew(){setForm({kind:'routine',assistantId:defaultAssistant||people[0]?.id||'',name:'',instruction:'',time:'10:00',days:[],minutes:60,at:''})}
   function openEdit(row:any){
     if(row.kind==='routine')setForm({kind:'routine',id:row.id,assistantId:row.assistantId,name:row.name||'',instruction:row.reason||'',time:row.time,days:row.days||[]})
-    else if(row.kind==='checkpoint')setForm({kind:'checkpoint',assistantId:row.assistantId,name:'',instruction:row.reason||'',minutes:Math.max(1,Math.round((row.wakeAt-Date.now())/60000))})
-    else setForm({kind:'sentinel',assistantId:row.assistantId,name:'',instruction:'',minutes:Math.max(1,Math.round((row.wakeAt-Date.now())/60000))})
+    else if(row.kind==='checkpoint')setForm({kind:'checkpoint',assistantId:row.assistantId,name:'',instruction:row.reason||'',minutes:Math.max(1,Math.round((row.paused?row.remainingMs:row.wakeAt-Date.now())/60000))})
+    else setForm({kind:'sentinel',assistantId:row.assistantId,name:'',instruction:'',minutes:Math.max(1,Math.round((row.paused?row.remainingMs:row.wakeAt-Date.now())/60000))})
   }
   function saveForm(e:FormEvent){e.preventDefault();if(!form)return
     let ok:any=null
@@ -247,15 +247,25 @@ function AlarmList({people,scope,defaultAssistant,onTrialRun}:{people:{id:string
       <footer className="workflow-editor-actions"><button type="submit">{form.id?'保存修改':'设定'}</button><button type="button" onClick={()=>setForm(null)}>取消</button></footer>
     </form>}
     {!rows.length&&!form&&<p className="workflow-note workflow-empty">现在没有任何定时任务、闹钟或哨兵。</p>}
-    {rows.map((row:any)=><article className="workflow-alarm" key={row.assistantId+row.kind+row.id}>
-      <header><b>{row.assistantName} · {alarmKind[row.kind as keyof typeof alarmKind]}{row.name?' · '+row.name:''}</b>
-        <span>{row.kind!=='sentinel'&&onTrialRun&&<button type="button" disabled={trial[row.assistantId+row.kind+row.id]==='running'} onClick={()=>{const key=row.assistantId+row.kind+row.id;setTrial(t=>({...t,[key]:'running'}));void onTrialRun(row.assistantId,row).then(msg=>setTrial(t=>({...t,[key]:msg}))).catch((e:any)=>setTrial(t=>({...t,[key]:'试运行失败：'+(e instanceof Error?e.message:'请重试')})))}}>{trial[row.assistantId+row.kind+row.id]==='running'?'试运行中…':'试运行'}</button>} <button type="button" onClick={()=>openEdit(row)}>编辑</button> <button type="button" onClick={()=>void cancel(row)}>取消</button></span></header>
-      <p>下次唤醒：{row.wakeAt?<time dateTime={new Date(row.wakeAt).toISOString()}>{new Date(row.wakeAt).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',weekday:'short'})}</time>:'—'}
-        {row.kind==='routine'&&<> · 每天 {row.time}{row.days?.length?' · 周'+row.days.map((d:number)=>'日一二三四五六'[d]).join('、'):''}</>} · {row.status}</p>
-      {row.reason&&<p className="workflow-note">{row.kind==='routine'?'做什么':'理由'}：{row.reason}</p>}
-      {row.lastFiredDay&&<p className="workflow-note">上次执行：{row.lastFiredDay}</p>}
-      {trial[row.assistantId+row.kind+row.id]&&trial[row.assistantId+row.kind+row.id]!=='running'&&<p className="workflow-note" role="status">{trial[row.assistantId+row.kind+row.id]}</p>}
-    </article>)}
+    {rows.map((row:any)=>{
+      const key=row.assistantId+':'+row.kind+':'+row.id
+      return <details className="workflow-alarm" key={key}>
+        <summary><b>{row.assistantName} · {alarmKind[row.kind as keyof typeof alarmKind]}{row.name?' · '+row.name:''}</b><span>{row.paused?'已取消':row.kind==='routine'?row.time:row.wakeAt?new Date(row.wakeAt).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):'—'}</span></summary>
+        <div className="workflow-alarm-actions">
+          {row.kind!=='sentinel'&&onTrialRun&&<button type="button" disabled={trial[key]==='running'} onClick={()=>{setTrial(t=>({...t,[key]:'running'}));void onTrialRun(row.assistantId,row).then(msg=>setTrial(t=>({...t,[key]:msg}))).catch((e:any)=>setTrial(t=>({...t,[key]:'试运行失败：'+(e instanceof Error?e.message:'请重试')})))}}>{trial[key]==='running'?'试运行中…':'试运行'}</button>}
+          <button type="button" onClick={()=>openEdit(row)}>编辑</button>
+          <details className="workflow-alarm-more"><summary>更多</summary><div>
+            <button type="button" onClick={()=>{setAlarmPaused(row.assistantId,row.kind,row.id,!row.paused);setTick(t=>t+1)}}>{row.paused?'恢复':'取消'}</button>
+            <button type="button" onClick={()=>void remove(row)}>删除</button>
+          </div></details>
+        </div>
+        <p>下次唤醒：{!row.paused&&row.wakeAt?<time dateTime={new Date(row.wakeAt).toISOString()}>{new Date(row.wakeAt).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',weekday:'short'})}</time>:'—'}
+          {row.kind==='routine'&&<> · {row.days?.length?'周'+row.days.map((d:number)=>'日一二三四五六'[d]).join('、'):'每天'} {row.time}</>} · {row.status}</p>
+        {row.reason&&<p className="workflow-note">{row.kind==='routine'?'做什么':'理由'}：{row.reason}</p>}
+        {row.lastFiredDay&&<p className="workflow-note">上次执行：{row.lastFiredDay}</p>}
+        {trial[key]&&trial[key]!=='running'&&<p className="workflow-note" role="status">{trial[key]}</p>}
+      </details>
+    })}
   </section>
 }
 

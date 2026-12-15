@@ -1,5 +1,5 @@
 import type {Vendor} from './vendors.mjs'
-export type ElevenLabsModel = 'eleven_flash_v2_5' | 'eleven_multilingual_v2'
+export type ElevenLabsModel = 'eleven_flash_v2_5' | 'eleven_multilingual_v2' | 'eleven_v3' | 'eleven_v4'
 export type SpeechVoicePreset={scope:string;voiceId:string;name:string}
 export type SpeechSettings = {
   provider:'compatible'|'elevenlabs'
@@ -19,6 +19,7 @@ export declare const SPEECH_SETTINGS_KEY:'ai-home.media.audio'
 export declare const ELEVENLABS_KEY:'ai-home.speech.elevenlabs-key'
 export declare const ELEVENLABS_ENDPOINT:string
 export declare const ELEVENLABS_MODELS: readonly ElevenLabsModel[]
+export declare function elevenLabsSupportsSpeed(model: ElevenLabsModel): boolean
 export declare const DEFAULT_ELEVENLABS_MODEL: ElevenLabsModel
 export declare function speechVoiceScope(settings:SpeechSettings):string
 export declare function availableSpeechVoices(settings:SpeechSettings,options?:{builtins?:boolean;scoped?:boolean}):SpeechVoicePreset[]

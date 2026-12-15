@@ -1,3 +1,4 @@
+import {MaskedInput} from './MaskedInput'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {useEffect,useId,useRef,useState} from 'react'
 import {generateConfiguredImage,loadImageConfig,resolveImageSubscription,saveImageConfig,subscriptionImageAccounts,normalizedImageApiBase,type ChatImageConfig} from './chatImage'
@@ -61,7 +62,7 @@ export function ImageSettingsForm({vendors,allVendors,subscriptions,assistantId}
       {(vendors.length>0||!custom)&&<div className="settings-form-row"><span>接口来源</span><SoftSelect ariaLabel="生图接口来源" disabled={busy} value={custom?'custom':'vendor'} onChange={value=>set({apiSource:value==='vendor'?'vendor':'custom'})} options={[{value:'custom',label:'独立配置'},{value:'vendor',label:'沿用供应商'}]}/></div>}
       {custom?<>
         <label>Base URL<input type="url" autoComplete="off" placeholder="https://api.example.com/v1" disabled={busy} value={cfg.baseUrl||''} onChange={e=>{const baseUrl=e.target.value;set({baseUrl,apiKey:normalizedImageApiBase(cfg.baseUrl||'')===normalizedImageApiBase(baseUrl)?cfg.apiKey:''})}}/></label>
-        <label>API Key<input type="password" autoComplete="off" placeholder="生图接口密钥" disabled={busy} value={cfg.apiKey||''} onChange={e=>set({apiKey:e.target.value})}/></label>
+        <label>API Key<MaskedInput placeholder="生图接口密钥" disabled={busy} value={cfg.apiKey||''} onChange={e=>set({apiKey:e.target.value})}/></label>
       </>:<div className="settings-form-row"><span>供应商</span><SoftSelect ariaLabel="生图供应商" disabled={busy} value={cfg.vendor} onChange={value=>set({vendor:value})} options={[{value:'',label:'请选择'},...vendors.map(v=>({value:v.id,label:v.name}))]}/></div>}
       <div className="settings-form-row">
         <label htmlFor={id+'-model'}>生图模型</label>

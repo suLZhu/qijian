@@ -1,4 +1,4 @@
-import {IconBook,IconChat,IconGamepad,IconMoon,IconPhone,IconPhoto} from './icons'
+import {IconBook,IconCalendar,IconChat,IconClock,IconFolder,IconGamepad,IconHeart,IconMoon,IconMusic,IconPhone,IconPhoto,IconSun} from './icons'
 import {useEffect,useRef,useState,type ReactNode,type PointerEvent} from 'react'
 import {importPhoneLayout,serializePhoneLayoutForStorage,phoneLayoutKey,type WidgetItem} from './phoneGrid.mjs'
 import {changePhoneWidget,phoneLauncherIds,type PhoneWidgetRequest} from './phoneWidgetIdentity.mjs'
@@ -85,8 +85,19 @@ export function resolveDesktopSlot(assistants:DesktopAssistant[],owner:string,sl
   if(!app||app.owner!==owner)throw Error('这个桌面位置不是当前助手的应用，不可修改')
   return app.id
 }
-export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopTop}:{
-  assistants:DesktopAssistant[];selected:OpenPhoneApp|null;open:(app:PhoneBuiltin)=>void;onSelect:(app:OpenPhoneApp)=>void;onEvent?:WidgetBridge;desktopTop?:ReactNode
+function themedWidgetIcon(title:string){
+  if(/日历|日期|节日/.test(title))return IconCalendar
+  if(/天气|温度/.test(title))return IconSun
+  if(/闹钟|计时|提醒/.test(title))return IconClock
+  if(/相册|照片/.test(title))return IconPhoto
+  if(/电台|音乐|歌单/.test(title))return IconMusic
+  if(/笔记|便签|日记|阅读/.test(title))return IconBook
+  if(/收藏|心情/.test(title))return IconHeart
+  if(/文件|清单/.test(title))return IconFolder
+  return IconGamepad
+}
+export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopTop,detailIcons=false}:{
+  assistants:DesktopAssistant[];selected:OpenPhoneApp|null;open:(app:PhoneBuiltin)=>void;onSelect:(app:OpenPhoneApp)=>void;onEvent?:WidgetBridge;desktopTop?:ReactNode;detailIcons?:boolean
 }){
   const [,refresh]=useState(0)
   const [order,setOrder]=useState(readDesktopOrder),[error,setError]=useState('')
@@ -222,7 +233,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
       {desktopTop}
       <span id="phone-launcher-keys" className="phone-launcher-sr">长按拖动排序，或使用 Alt 加方向键移动图标。</span>
       <span className="phone-launcher-sr" role="status">{announcement}</span>
-      <div className="phone-icon-grid" aria-label="小手机应用">{ordered.map((app,index)=><div className="phone-icon-slot" key={app.key} data-phone-icon-slot={app.key}
+      <div className="phone-icon-grid" aria-label="小手机应用">{ordered.map((app,index)=>{const AppIcon=detailIcons?themedWidgetIcon(app.title):IconGamepad;return <div className="phone-icon-slot" key={app.key} data-phone-icon-slot={app.key}
         data-dragging={drag?.from===app.key||undefined} data-drop-target={drag?.over===app.key&&drag.from!==app.key||undefined}>
         <button type="button" className="phone-app-icon" aria-label={app.title} title={app.ownerName+' · '+app.title} aria-describedby="phone-launcher-keys"
           onPointerDown={event=>start(event,app.key)} onPointerMove={track} onPointerUp={event=>finish(event,true)}
@@ -233,10 +244,10 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
             event.preventDefault()
             const target=ordered[index+delta];if(target)move(app.key,target.key)
           }}
-          onClick={event=>{if(quietClick.current&&event.detail>0){quietClick.current=false;return}setChoice(null);onSelect({owner:app.owner,id:app.id,title:app.title})}}><IconGamepad size={24}/><small>{app.title}</small>
+          onClick={event=>{if(quietClick.current&&event.detail>0){quietClick.current=false;return}setChoice(null);onSelect({owner:app.owner,id:app.id,title:app.title})}}>{detailIcons?<span className="phone-enamel-icon" aria-hidden="true"><AppIcon size={24}/></span>:<AppIcon size={24}/>}<small>{app.title}</small>
           <small className="phone-app-owner">{desktopPlayers(localStorage,app.owner,app.id,available).length>1?'一起玩':app.ownerName}</small>
         </button>
-      </div>)}</div>
+      </div>})}</div>
       </div>
       <nav className="phone-launcher-dock" aria-label="小手机固定应用">
         {dockApps.map(([id,label,Icon])=><button type="button" key={id} className="phone-app-icon" aria-label={label} title={label} onClick={()=>open(id)}><Icon size={24}/></button>)}

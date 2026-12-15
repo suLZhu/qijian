@@ -1,3 +1,4 @@
+import {MaskedInput} from './MaskedInput'
 import { useEffect, useState } from 'react'
 import { pushBackHandler } from './backStack.mjs'
 import './ModelRoutesPanel.css'
@@ -100,7 +101,7 @@ export function ModelRoutesPanel({ logicalId, defaultModel, routes, vendors, fix
         <SoftSelect value={source} options={keyOptions} onChange={setKeyChoice} ariaLabel="选择账号"/>
         {source === '__inline__' && <>
           <input aria-label="接口地址" value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder="接口地址"/>
-          <input aria-label="线路 API Key" type="password" value={inlineKey} onChange={e => setInlineKey(e.target.value)} placeholder="API Key"/>
+          <MaskedInput aria-label="线路 API Key" value={inlineKey} onChange={e => setInlineKey(e.target.value)} placeholder="API Key"/>
         </>}
         <details open={showMore} onToggle={event => setShowMore(event.currentTarget.open)}><summary>更多设置</summary>
           <input aria-label="线路名称" value={label} onChange={e => setLabel(e.target.value)} placeholder={vendor?.name || '线路名称'}/>

@@ -19,6 +19,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
+import android.text.method.PasswordTransformationMethod;
+import android.view.inputmethod.EditorInfo;
 import android.util.Base64;
 import android.view.Gravity;
 import android.view.ViewGroup;
@@ -99,7 +101,13 @@ public class AppLockActivity extends Activity {
         pinBox.addView(pinLabel);
         pin = new EditText(this);
         pin.setHint("PIN");
-        pin.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        // Keep the normal keyboard for paste; mask the rendering, not the input type.
+        pin.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        pin.setTransformationMethod(PasswordTransformationMethod.getInstance());
+        pin.setImeOptions(pin.getImeOptions() | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            pin.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
+        }
         pin.setGravity(Gravity.CENTER);
         pin.setMaxLines(1);
         pinBox.addView(pin, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));

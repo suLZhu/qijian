@@ -80,7 +80,9 @@ const LOCAL_EMOTION_CUES=[
   ['思念',/(?:我(?:有点|很|好|真|在)?想你|想你了)/u],
   ['雀跃',/我(?:有点|很|真|好|挺|太)?(?:开心|高兴|兴奋)(?:了|呀|啊)?/u],
   ['委屈',/我(?:有点|很|好|挺)?(?:委屈|难过|伤心|想哭)(?:了)?/u],
-  ['嗔怒',/(?:我(?:有点|很|真|好|挺)?生气(?:了)?|(?:哼|不理你了|不跟你好了))/u],
+  // A bare 哼 (including 哼声) is commonly teasing or descriptive. Do not
+  // treat it or a lone pouting face as an admission of anger.
+  ['嗔怒',/(?:^|[\s（(])我(?:现在|其实)?(?:真的|真|有点|有一点|很|好|挺|太|特别)?(?:生气(?:了)?|气得[^，。！？]{1,12})/u],
   ['妒意',/我(?:有点|很|真|好)?(?:吃醋|嫉妒)(?:了)?/u],
   ['悸动',/(?:我(?:有点|很|真)?心动(?:了)?|心跳(?:都)?(?:快了|加速了|漏了一拍))/u],
   ['渴慕',/(?:想(?:抱抱|亲亲|靠近)你|抱抱我|让我抱抱)/u],
@@ -100,7 +102,7 @@ const LOCAL_EMOTION_CUES=[
   ['委屈',/(?:你都不理我|有点烦|好烦|不开心|不高兴)/u],
   ['平淡',/(?:好呀|嗯嗯|听你的|好的[，。]|没问题)/u],
 ]
-const EMOJI_CUES=[['偏爱','😘'],['思念','🥺'],['雀跃','😁'],['委屈','😔'],['嗔怒','😤'],['妒意','😒'],['害羞','😳'],['无奈','🫠'],['疑惑','🤨'],['坏笑','😈'],['困倦','😴'],['渴慕','😍'],['撩拨','😏'],['沉溺','😌'],['戏谑','😜'],['悸动','🥰'],['平淡','🙂']]
+const EMOJI_CUES=[['偏爱','😘'],['思念','🥺'],['雀跃','😁'],['委屈','😔'],['妒意','😒'],['害羞','😳'],['无奈','🫠'],['疑惑','🤨'],['坏笑','😈'],['困倦','😴'],['渴慕','😍'],['撩拨','😏'],['沉溺','😌'],['戏谑','😜'],['悸动','🥰'],['平淡','🙂']]
 export function classifyLocalTurnEmotion(assistantText) {
   const raw=typeof assistantText==='string'?assistantText.trim().slice(-1600):''
   if(!raw)return null
@@ -133,7 +135,7 @@ export const EMOTION_DECAY_MS=4*60*60*1000
 export function decayedEmotion(state,turnOrder,now=Date.now()){
   if(!state)return null
   if(Number.isFinite(turnOrder)&&now-turnOrder>EMOTION_DECAY_MS)
-    return {...state,primaryEmotion:'平淡',secondaryEmotion:undefined,innerPhrase:''}
+    return {...state,primaryEmotion:'平淡',secondaryEmotion:undefined,emotionIntensity:1,innerPhrase:''}
   return state
 }
 // No-cue replies keep the face briefly, then settle to calm instead of

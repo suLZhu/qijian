@@ -46,7 +46,7 @@ try{
  ok(!tray.querySelector('header')&&btns.map(x=>x.textContent.trim()).join('|')==='拍照|相册|文件|世界书|MCP|用量','六个入口不全或图标标签缺失')
  const r=el=>el.getBoundingClientRect(), row=q('.qj-compose-box'), input=q('.qj-compose-input')
  ok(btns.every(button=>Math.abs(r(button).top-r(btns[0]).top)<1&&r(button).width>=38&&r(button).height>=44),'六个入口没有同一行或点击区过小')
- ok(r(tray).top>=r(row).bottom-1&&r(tray).right<=innerWidth&&r(plus()).right<=r(input).left+1,'工具面板盖住输入框或加号没有在左边')
+ ok(r(tray).top>=r(row).bottom-1&&r(tray).right<=innerWidth&&r(plus()).top>=r(input).bottom-1&&r(plus()).left<=r(input).left+8,'工具面板盖住输入框或加号没有在左边')
  ok(!tray.querySelector('input[type="checkbox"]'),'总开关不应挤在聊天菜单里')
  const replaceInput=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set
  replaceInput.call(input,'工具打开仍是原草稿');input.dispatchEvent(new Event('input',{bubbles:true}))

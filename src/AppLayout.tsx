@@ -50,6 +50,8 @@ import { defaultFlower, settingsReliefPlacement } from './layout/flowerNotes'
 import './ChatQuickPanels.css'
 import './RainRadio.css'
 import './Gingerbread.css'
+import './PigClawSkin.css'
+import './NightWhiteSkin.css'
 import {ChatQuickToolTile} from './ChatQuickToolTile'
 import './SettingsForm.css'
 import './SettingsPaper.css'
@@ -540,6 +542,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     try{localStorage.setItem(READ_LETTERS_KEY,JSON.stringify(next))}catch{/* read marker stays for this session */}
   },[readLetterKey,openLetterStamp,readLetters])
   const draft = props.draft ?? ''
+  const voiceReady=!!(props.onSendVoice&&activeConversation?.id)
   useLayoutEffect(()=>observeComposerSize(composeRef.current),[draft,scope,view,selection?.scope,voiceScope,props.appearanceStyle,props.assistantAppearanceStyle])
   const currentTokenConversations=data.conversations[person]||[]
   const tokenRows=tokensOpen?collectTokenUsage([
@@ -775,6 +778,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const pageStyle=settingsDetail&&settingsPaper?{...props.appearanceStyle,'--settings-feature-paper':settingsPaper} as CSSProperties:props.appearanceStyle
   const headerArtSlot=view==='theme'?'appearance-global':settingsDetail?(tabArt||settingsArt||paperSlot):paperSlot
   const homeLayout=props.homeLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--home-layout']
+  const sceneTheme=homeLayout==='night-white'||homeLayout==='pig-claw'?homeLayout:undefined
   const scrapbook=homeLayout==='scrapbook'
   const radio=homeLayout==='radio'
   const gingerbread=homeLayout==='gingerbread'
@@ -787,19 +791,19 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     .map(chat=>({assistantId,id:chat.id,title:chat.title?.trim()||'未命名对话',at:conversationActivity(chat)})))
     .sort((a,b)=>(Date.parse(b.at)||0)-(Date.parse(a.at)||0)):[]
   const renderShade=()=><>
-    <HomeShadeTrigger edge={shadeEdge} onPositionChange={moveShade} open={shadeOpen} onOpen={openChatShade}/>
-    {shadeOpen&&<HomeShade edge={shadeEdge} onClose={()=>setShadeOpen(false)} showWorkflow={Boolean(props.renderWorkflow)} chats={shadeChats}
+    <HomeShadeTrigger sceneTheme={sceneTheme} edge={shadeEdge} onPositionChange={moveShade} open={shadeOpen} onOpen={openChatShade}/>
+    {shadeOpen&&<HomeShade sceneTheme={sceneTheme} edge={shadeEdge} onClose={()=>setShadeOpen(false)} showWorkflow={Boolean(props.renderWorkflow)} chats={shadeChats}
       onNavigate={openShadeDestination} onOpenChat={chat=>openAssistantChat(chat.assistantId,chat.id)}/>}
   </>
   const circleKey=JSON.stringify(data.assistants.slice(0,2).map(a=>a.id).sort())
   const assistantIconScope=view==='chat'||view==='phone'||view==='phone-call'||view==='phone-mood'||view==='album'||view==='memory-space'||view==='profile'
-  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview qj-quick-surface'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-radio={(assistantIconScope?(props.radioAssistant??radio):radio)||undefined} data-gingerbread={gingerbread||undefined} data-quick-edge={showShade&&view==='chat'&&shadeDocked?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={rootIndex>=0||undefined} style={{...pageStyle,...railStyle,...messageAvatarStyle(display)}}>
+  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview qj-quick-surface'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-home-scene-theme={sceneTheme} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-radio={(assistantIconScope?(props.radioAssistant??radio):radio)||undefined} data-gingerbread={gingerbread||undefined} data-quick-edge={showShade&&view==='chat'&&shadeDocked?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={sceneTheme?undefined:flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={rootIndex>=0||undefined} style={{...pageStyle,...railStyle,...messageAvatarStyle(display)}}>
     {view!=='circle-chat'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':view==='settings'&&!settingsDetail?' qj-settings-banner':'')} style={view==='chat'?activeChatStyle:undefined}>
       {view!=='home'&&<button type="button" className="qj-icon" aria-label="返回" onClick={handleBack}><IconBack size={18}/></button>}
       {view==='chat'
         ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{chatAvatar}</button><span className="qj-top-title qj-chat-title-line"><strong>{title}</strong>{props.showAssistantEmotion&&<AssistantEmotionBadge key={person} assistantId={person} variant="compact"/>}</span></div>
         : view==='home'
-          ? radio?<><span className="radio-wordmark">栖间</span><span className="radio-home-masthead" aria-hidden="true">晴空电台 / FM</span></>:(scrapbook||gingerbread)&&<span className="qj-scrapbook-wordmark" role="img" aria-label="栖间"/>
+          ? sceneTheme?<span className="qj-scene-wordmark">栖间</span>:radio?<><span className="radio-wordmark">栖间</span><span className="radio-home-masthead" aria-hidden="true">晴空电台 / FM</span></>:(scrapbook||gingerbread)&&<span className="qj-scrapbook-wordmark" role="img" aria-label="栖间"/>
           : settingsDetail
             ? gingerbread ? <div className="qj-top-title qj-settings-detail-title"><strong>{title}</strong></div> : <span className="qj-settings-header-space" aria-hidden="true"/>
             : <div className="qj-top-title"><strong>{title}</strong></div>}
@@ -848,7 +852,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         chatOpen onBack={handleBack}
         transcribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}/>}
       {view==='home'&&<WindowHome
-        scrapbook={scrapbook} radio={radio} gingerbread={gingerbread} windowArt={props.homeWindowArt} main={mainOwner} date={clock} onPin={pinWindow}
+        sceneTheme={sceneTheme} scrapbook={scrapbook} radio={radio} gingerbread={gingerbread} windowArt={props.homeWindowArt} main={mainOwner} date={clock} onPin={pinWindow}
         windows={people.map(owner=>{
           const conversations=data.conversations[owner]||[]
           const recent=liveConversations(conversations)[0]
@@ -1006,7 +1010,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view === 'phone' && <div className={'assistant-theme-scope phone-theme-scope'+(phoneApp?'':' phone-desktop-theme-scope')} data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
         {phoneNotice&&<p role="alert" className="qj-phone-notice">{phoneNotice}</p>}
         <PaperFooterPrint slot={paperSlot}/>
-        <PhoneDesktop desktopTop={<PhoneCalendar assistants={data.assistants}/>} assistants={data.assistants} selected={phoneApp} open={openPhoneApp} onSelect={setPhoneApp} onEvent={props.onPhoneWidgetEvent}/>
+        <PhoneDesktop detailIcons={Boolean(sceneTheme)} desktopTop={<PhoneCalendar assistants={data.assistants}/>} assistants={data.assistants} selected={phoneApp} open={openPhoneApp} onSelect={setPhoneApp} onEvent={props.onPhoneWidgetEvent}/>
       </div>}
       {view === 'phone-mood' && <div className="assistant-theme-scope phone-theme-scope" data-background={props.chatBackground} style={phoneThemeStyle}>
         <PaperFooterPrint slot={paperSlot}/>
@@ -1121,10 +1125,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     </section>}
     </div>}
     {view === 'chat' && selection?.scope!==scope && (voiceScope!==scope||voiceMode) && <div className="qj-composer assistant-theme-scope" style={activeChatStyle}><PaperFooterPrint slot="chat"/><div className="qj-compose-box qj-compact-compose-box">
-      <button ref={toolsButton} type="button" className="qj-icon qj-compose-plus" aria-label="聊天工具" aria-expanded={quickPanelOpen}
-        onPointerDown={ime.preserveFocus} onClick={()=>{setBindingPanel(null);setVoiceScope(null);setEmojiOpen(false);setTokensOpen(false);setToolsOpen(!quickPanelOpen)}}>
-        {quickPanelOpen?<IconClose size={18}/>:<IconPlus size={18}/>}
-      </button>
       {voiceMode&&props.onSendVoice&&activeConversation?.id
         ?<button type="button" className="qj-hold-talk" aria-label="按住说话" aria-pressed={voiceScope===scope}
           onPointerDown={e=>{e.preventDefault();setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceScope(scope)}}
@@ -1133,7 +1133,11 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           onContextMenu={e=>e.preventDefault()}>{voiceScope===scope?'松开 结束':'按住 说话'}</button>
         :<ExpandableTextarea key={scope} textareaRef={composeRef} className="qj-compose-input" value={draft} onChange={e=>props.onDraftChange?.(e.target.value)} {...ime.fieldEvents} placeholder={'给'+displayName(person)+'发消息…'} rows={1} aria-label="输入消息"/>}
       <div className="qj-compose-actions">
-        {props.renderModelPicker&&<button type="button" className="qj-compose-model" aria-label={'选择模型'+(props.modelLabel?'：'+props.modelLabel:'')} title={props.modelLabel||'选择模型'} onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false);setModelOpen(true)}}><IconGrid size={17}/><i className="qj-model-dot" aria-hidden="true"/></button>}
+        <button ref={toolsButton} type="button" className="qj-icon qj-compose-plus" aria-label="聊天工具" aria-expanded={quickPanelOpen}
+        onPointerDown={ime.preserveFocus} onClick={()=>{setBindingPanel(null);setVoiceScope(null);setEmojiOpen(false);setTokensOpen(false);setToolsOpen(!quickPanelOpen)}}>
+        {quickPanelOpen?<IconClose size={18}/>:<IconPlus size={18}/>}
+      </button>
+        <span className="qj-compose-spacer" aria-hidden="true"/>
         {props.onSend&&activeConversation?.id&&<ChatNotebookButton key={scope} destination={displayName(person)} panelHost={()=>notebookHost.current}
           canSend={!props.sending&&!!activeConversation?.id} beforeOpen={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false)}}
           send={async(text,accepted)=>{
@@ -1145,8 +1149,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             finally{release()}
           }}/>}
         <button ref={emojiButton} type="button" className="qj-icon" aria-label="表情" aria-expanded={emojiOpen} onClick={()=>{setToolsOpen(false);setBindingPanel(null);setVoiceScope(null);setTokensOpen(false);setEmojiOpen(v=>!v)}}><IconEmoji size={19}/></button>
-        {props.onSendVoice&&activeConversation?.id&&<button type="button" className="qj-icon" aria-label={voiceMode?'切换键盘':'语音输入'} aria-pressed={voiceMode} onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceMode(v=>!v);if(voiceMode)requestAnimationFrame(()=>composeRef.current?.focus({preventScroll:true}))}}>{voiceMode?<IconEdit size={19}/>:<IconMic size={19}/>}</button>}
-        {props.sending&&!draft.trim()&&!attachments.length&&!ime.active?<button type="button" className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>:(!props.onSendVoice||!activeConversation?.id||draft.trim()||attachments.length>0||ime.active)&&<button type="button" className="qj-send" aria-label="发送" disabled={(!draft.trim()&&!attachments.length&&!ime.active)||readingFiles} onPointerDown={ime.preserveFocus} onClick={()=>void submit()}><IconSend size={17}/></button>}
+        {voiceMode&&voiceReady?<button type="button" className="qj-icon" aria-label="切换键盘" onClick={()=>{
+          setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceMode(false);requestAnimationFrame(()=>composeRef.current?.focus({preventScroll:true}))
+        }}><IconEdit size={19}/></button>
+        :props.sending&&!draft.trim()&&!attachments.length&&!ime.active?<button type="button" className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>
+        :voiceReady&&!draft.trim()&&!attachments.length&&!ime.active
+          ?<button type="button" className="qj-icon" aria-label="语音输入" onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceMode(true)}}><IconMic size={19}/></button>
+          :<button type="button" className="qj-send" aria-label="发送" disabled={(!draft.trim()&&!attachments.length&&!ime.active)||readingFiles} onPointerDown={ime.preserveFocus} onClick={()=>void submit()}><IconSend size={17}/></button>}
       </div></div>
       {toolsOpen&&<div ref={attachmentActionsRef} className="qj-tool-tray qj-tools-panel assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="聊天工具">
         <div className="qj-attachment-actions">
@@ -1157,6 +1166,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             <ChatQuickToolTile kind="mcp" label="MCP" onClick={()=>{setToolsOpen(false);setBindingPanel('mcp')}}><IconPlug size={21}/></ChatQuickToolTile></>}
           <ChatQuickToolTile kind="token" label="用量" accessibleLabel="Token 明细" onClick={()=>{setToolsOpen(false);setTokensOpen(true)}}><IconChart size={21}/></ChatQuickToolTile>
         </div>
+        {(props.renderModelPicker||(voiceReady&&!voiceMode&&(!!draft.trim()||attachments.length>0||props.sending)))&&<div className="qj-compose-secondary">
+          {props.renderModelPicker&&<button type="button" className="qj-compose-model qj-compose-model-in-tools" aria-label={'选择模型'+(props.modelLabel?'：'+props.modelLabel:'')} title={props.modelLabel||'选择模型'} onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false);setModelOpen(true)}}><IconGrid size={17}/><span>{props.modelLabel||'选择模型'}</span></button>}
+          {voiceReady&&!voiceMode&&(!!draft.trim()||attachments.length>0||props.sending)&&<button type="button" aria-label="语音输入" onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceMode(true)}}><IconMic size={16}/><span>语音输入</span></button>}
+        </div>}
       </div>}
       <div ref={notebookHost}/></div>}
     {view === 'chat' && speechStatus && <div className="qj-chat-speech-status assistant-theme-scope" style={activeChatStyle} role="status">{speechStatus}{speechPlayer.current&&<button type="button" onClick={()=>{stopSpeech();setSpeechStatus('')}}>停止播放</button>}</div>}

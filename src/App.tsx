@@ -1,3 +1,4 @@
+import {MaskedInput} from './MaskedInput'
 import {acceptsWorkflowReply,workflowToolEvidence,workflowEvidenceMessage} from './workflowHandoff.mjs'
 import {readCircleReply} from './circleReply.mjs'
 import { acknowledgeNotionAuth,cancelNotionAuth,notionAvailable,notionStatus,startNotionAuth } from './notionMcp.mjs'
@@ -4402,7 +4403,7 @@ function LoginScreen({status,password,setPassword,error,onSubmit,onUseLocal}:{st
     <div className="login-mark">居</div><p className="login-eyebrow">A SMALL PRIVATE SPACE</p><h1>回到栖间</h1>
     <p className="login-copy">登录后，聊天记录、人物设置、世界书和长期记忆会保存到你的云服务器。</p>
     {status==='checking'?<p className="login-copy">正在检查登录状态……</p>:<>
-      <label>登录密码<input type="password" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password" placeholder="输入登录密码" autoFocus/></label>
+      <label>登录密码<MaskedInput value={password} onChange={e=>setPassword(e.target.value)} placeholder="输入登录密码" autoFocus/></label>
       {error&&<p className="login-error">{error}</p>}
       <button className="login-submit" type="submit" disabled={!password}>进入栖间</button>
       <small>这是私人预览版。请勿把登录密码分享给别人。</small>
@@ -4848,7 +4849,7 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
         <form className="resource-form" onSubmit={addMcp}>
           <label>服务名称<input value={mcpDraft.name} onChange={e=>setMcpDraft({...mcpDraft,name:e.target.value})} placeholder="例如：记事本服务" required/></label>
           <label>主机地址<input value={mcpDraft.url} onChange={e=>setMcpDraft({...mcpDraft,url:e.target.value})} placeholder="https://example.com/mcp" type="url" required/></label>
-          <label>Token（可选）<span className="mcp-token-field"><input value={mcpDraft.token} onChange={e=>setMcpDraft({...mcpDraft,token:e.target.value})} type={mcpShowToken ? "text" : "password"} autoComplete="new-password" placeholder={mcpEdit?'留空表示不修改':'需要鉴权时再填'}/><button data-icon-action="" type="button" className="mcp-token-eye" aria-label={mcpShowToken?'隐藏 Token':'显示 Token'} onClick={()=>setMcpShowToken(v=>!v)}>{mcpShowToken?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button></span></label>
+          <label>Token（可选）<span className="mcp-token-field"><MaskedInput revealed={mcpShowToken} value={mcpDraft.token} onChange={e=>setMcpDraft({...mcpDraft,token:e.target.value})} placeholder={mcpEdit?'留空表示不修改':'需要鉴权时再填'}/><button data-icon-action="" type="button" className="mcp-token-eye" aria-label={mcpShowToken?'隐藏 Token':'显示 Token'} onClick={()=>setMcpShowToken(v=>!v)}>{mcpShowToken?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button></span></label>
           <div className="resource-form-actions"><button type="submit" disabled={mcpBusy}>{mcpBusy?'正在保存…':(mcpEdit?'保存修改':'添加服务')}</button><button type="button" className="ghost" disabled={mcpBusy||mcpTest.busy||!mcpDraft.url.trim()} onClick={()=>void testMcp()}>{mcpTest.busy?'测试中…':'测试链接'}</button></div>
           {mcpTest.message&&<small className={'mcp-test'+(mcpTest.ok===false?' bad':mcpTest.ok?' ok':'')}>{mcpTest.ok?<IconCheck className="ui-icon-inline" size={13}/>:<IconClose className="ui-icon-inline" size={13}/>} {mcpTest.message}</small>}
           <small>添加后所有助手都可用；到聊天窗口的「MCP」里为助手绑定服务。</small>

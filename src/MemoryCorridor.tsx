@@ -4,6 +4,8 @@ import type {MemoryRecord} from './memoryGovernance'
 import {corridorRecordDate,groupCorridorMemories} from './memoryCorridor.mjs'
 import {SoftSelect} from './SoftSelect'
 import scene from './assets/memory-corridor-scene.webp'
+import clothScene from './assets/pig-claw-memory-steps.svg'
+import nightScene from './assets/night-white-memory.svg'
 import './MemoryCorridor.css'
 
 const CN=['','一','二','三','四','五','六','七','八','九','十','十一','十二']
@@ -74,7 +76,9 @@ export function MemoryCorridor({records,onOpen}:{records:MemoryRecord[];onOpen:(
         e.preventDefault();walk(e.key==='ArrowLeft'||e.key==='ArrowDown'?-1:1)
       }}>
       {snowing&&<span className="memory-snow" aria-hidden="true">{Array.from({length:36},(_,i)=><i key={i} style={{left:(i*37%100)+'%',animationDelay:(-(i*1.37%12))+'s',animationDuration:(9+i%5*1.6)+'s',width:2+i%3,height:2+i%3,opacity:.35+(i%4)*.14} as CSSProperties}/>)}</span>}
-      <img className="memory-corridor-scene" src={scene} alt="" aria-hidden="true" draggable={false}/>
+      <img className="memory-corridor-scene memory-scene-original" src={scene} alt="" aria-hidden="true" draggable={false}/>
+      <img className="memory-corridor-scene memory-scene-plush" src={clothScene} alt="" aria-hidden="true" draggable={false}/>
+      <img className="memory-corridor-scene memory-scene-night" src={nightScene} alt="" aria-hidden="true" draggable={false}/>
       {nextMonth&&<span className="memory-pavilion-beam" data-ready={atRoof||undefined} aria-hidden="true"/>}
       {active.records.map((record,i)=>{
         const selected=record.id===current.id

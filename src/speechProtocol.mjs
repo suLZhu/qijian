@@ -5,8 +5,11 @@ import { readAssistantVoiceId,writeAssistantVoiceId } from './assistantVoice.mjs
 
 export const SPEECH_SETTINGS_KEY = 'ai-home.media.audio'
 export const ELEVENLABS_KEY = 'ai-home.speech.elevenlabs-key'
-export const ELEVENLABS_MODELS = ['eleven_flash_v2_5','eleven_multilingual_v2']
+export const ELEVENLABS_MODELS = ['eleven_flash_v2_5','eleven_multilingual_v2','eleven_v3','eleven_v4']
 export const DEFAULT_ELEVENLABS_MODEL = ELEVENLABS_MODELS[0]
+export function elevenLabsSupportsSpeed(model) {
+  return model==='eleven_flash_v2_5'||model==='eleven_multilingual_v2'
+}
 export const ELEVENLABS_ENDPOINT = 'https://api.elevenlabs.io/v1'
 const SPEECH_LOCAL_KEYS='ai-home.speech.local-key.'
 const assistantKey=id=>SPEECH_SETTINGS_KEY+'.'+encodeURIComponent(id)
@@ -243,6 +246,31 @@ export async function synthesizeSpeech({vendor,config,text,signal,fetchImpl=dire
   return postCompatibleSpeech({vendor,config,text:requireSpokenText(text),signal,fetchImpl})
 }
 
+// Translate known provider codes without echoing the response, which can contain credentials.
+const elevenLabsErrorMessages = new Map([
+  ['voice_not_found','找不到这个音色。请在 ElevenLabs 的 My Voices 核对 Voice ID 和账号。'],
+  ['invalid_voice_id','Voice ID 不正确。请从 My Voices 复制 ID，不要粘贴链接。'],
+  ['voice_access_denied','这把 Key 所属账号无法使用该音色。请检查音色权限。'],
+  ['model_not_found','找不到这个语音模型。试试高级选项里的 Flash v2.5。'],
+  ['model_access_denied','这把 Key 所属账号无法使用所选语音模型。'],
+  ['invalid_model_id','语音模型不受支持。请核对高级选项里的语音模型。'],
+  ['invalid_api_key','ElevenLabs 不接受这把 API Key。请重新复制同一账号的 Key。'],
+  ['missing_permissions','这把 Key 没有语音合成权限。请检查 ElevenLabs 的 API Key 权限。'],
+  ['quota_exceeded','ElevenLabs 的可用额度不足。'],
+  ['insufficient_credits','ElevenLabs 的可用额度不足。'],
+  ['max_character_limit_exceeded','试听文本超出该语音模型的长度限制。'],
+  ['text_too_long','试听文本超出该语音模型的长度限制。'],
+])
+function elevenLabsResponseError(status,body){
+  let shape
+  try {shape=JSON.parse(body)} catch { /* Fall back to the safe generic error. */ }
+  for(const code of [shape?.detail?.code,shape?.detail?.status,shape?.error?.code,shape?.code,shape?.status]){
+    const clue=elevenLabsErrorMessages.get(code)
+    if(clue)return 'ElevenLabs（HTTP '+status+'）：'+clue
+  }
+  return friendlyHttpError(status,body,{label:'ElevenLabs',includeHint:false})
+}
+
 /** Resolve credentials and settings for the originating assistant at request time. */
 export async function synthesizeConfiguredSpeech({vendors=[],text:rawText,assistantId,voiceId,signal,fetchImpl=directModelFetch,
   settings,apiKey,elevenLabsApiKey,storage=globalThis.localStorage}) {
@@ -262,9 +290,9 @@ export async function synthesizeConfiguredSpeech({vendors=[],text:rawText,assist
     const response=await fetchImpl(endpoint+'/text-to-speech/'+encodeURIComponent(selectedVoice),{
       method:'POST',redirect:'error',signal,
       headers:{'xi-api-key':key,'Content-Type':'application/json',Accept:'audio/mpeg'},
-      body:JSON.stringify({text,model_id:model,...(speed!==1?{voice_settings:{speed}}:{})}),
+      body:JSON.stringify({text,model_id:model,...(speed!==1&&elevenLabsSupportsSpeed(model)?{voice_settings:{speed}}:{})}),
     })
-    if(!response.ok) throw new Error(friendlyHttpError(response.status,await readHttpErrorDetail(response),{label:'语音接口',includeHint:false}))
+    if(!response.ok) throw new Error(elevenLabsResponseError(response.status,await readHttpErrorDetail(response)))
     const decoded=await response.blob()
     if(!decoded.size) throw new Error('ElevenLabs 未返回音频')
     const audio=await generatedVoiceFile(decoded)

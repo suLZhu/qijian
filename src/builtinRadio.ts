@@ -1,5 +1,7 @@
 import packagedRadio from './assets/rain-radio.zip?url'
 import {packFromZip,type ThemePack} from './themePack.mjs'
+import {NIGHT_WHITE_THEME_ID,loadBuiltInNightWhite} from './builtinNightWhite'
+import {PIG_CLAW_THEME_ID,loadBuiltInPigClaw} from './builtinPigClaw'
 import {CRAYON_THEME_ID,loadBuiltInCrayon} from './builtinCrayon'
 
 export const RADIO_THEME_ID='qijian-rain-radio'
@@ -15,6 +17,8 @@ function loadRadio(){
 }
 
 export const BUILTIN_THEME_PACKS=[
+  {id:NIGHT_WHITE_THEME_ID,name:'夜白',hint:'荧光白线',colors:['#08080b','#19191e','#7d7c88','#f1eff4'],load:loadBuiltInNightWhite},
+  {id:PIG_CLAW_THEME_ID,name:'噗叽抓娃娃',hint:'毛绒娃娃 · 奶油橘',colors:['#fff6e8','#ffd6ad','#c2d2b5','#bd7052'],load:loadBuiltInPigClaw},
   {id:CRAYON_THEME_ID,name:'我的蜡笔本',hint:'人物手账',colors:['#e7edf4','#f5e8d1','#224b80','#a84c3d'],load:loadBuiltInCrayon},
   {id:RADIO_THEME_ID,name:'晴空电台',hint:'雨后晴空 · 可爱像素',colors:['#F5FAFF','#9BD9F6','#CFBEFF','#E997CF'],load:loadRadio},
 ]

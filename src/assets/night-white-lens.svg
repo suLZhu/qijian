@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 304 215" fill="none">
+<defs><radialGradient id="fringe"><stop offset=".53" stop-color="#13131a" stop-opacity="0"/><stop offset=".68" stop-color="#a2a1b1" stop-opacity=".29"/><stop offset=".81" stop-color="#9a9aaa" stop-opacity=".12"/><stop offset="1" stop-color="#06060a" stop-opacity="0"/></radialGradient></defs>
+<ellipse cx="152" cy="108" rx="124" ry="106" fill="url(#fringe)"/>
+<path d="M97 60a74 74 0 1 1-7 85" stroke="#e6e4ed" stroke-width="1.35" stroke-linecap="round"/>
+<path d="M73 98a80 80 0 0 1 48-63m68 3a80 80 0 0 1 41 63m-8 42a80 80 0 0 1-87 43" stroke="#83818f" stroke-width=".8" stroke-linecap="round"/>
+<path d="M83 70a82 82 0 0 0-12 25m160-2a81 81 0 0 1 1 26m-38 59a83 83 0 0 1-25 9" stroke="#d1cfdb" stroke-width=".85" opacity=".55"/>
+<path d="M64 110H49m5-5-5 5 5 5m187-5h15m-6-5 6 5-6 5M151 23v-9m-4 4h8m-4 174v10m-4-5h8" stroke="#f2eff6" stroke-width=".85"/>
+<circle cx="84" cy="54" r="1.45" fill="#fff"/><circle cx="224" cy="155" r="1.4" fill="#fff"/>
+<path d="M45 165h.1m218-105h.1m-27-37h.1m-183 2h.1" stroke="#faf7ff" stroke-width="2" stroke-linecap="round" opacity=".65"/>
+</svg>

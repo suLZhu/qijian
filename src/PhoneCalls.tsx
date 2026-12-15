@@ -89,11 +89,11 @@ export function PhoneCallOverlay({call,name,avatar,now,theme,onAccept,onClose,on
   const duration=callLength(phoneCallDuration(call,now))
   return <><dialog ref={ref} className={'phone-call-modal assistant-theme-scope'+(ringing?'':' phone-call-full')} style={theme}
       aria-label={ringing?'模拟来电':'语音通话'} onCancel={e=>{e.preventDefault();onClose()}}>
-    {!ringing&&<button type="button" className="phone-call-minimize" data-icon-action="" aria-label="最小化通话" onClick={()=>setExpanded(false)}><IconMinus size={19}/><span>最小化</span></button>}
+    {!ringing&&<button type="button" className="phone-call-minimize" data-icon-action="" aria-label="最小化通话" onClick={()=>setExpanded(false)}><IconMinus size={19}/></button>}
     <header className="phone-call-modal-heading">
-      {!ringing&&<p className="phone-live-time"><time>{duration}</time></p>}
       <span ref={avatarRef} className="phone-call-avatar" aria-hidden="true">{avatar}</span>
       <h2>{name}</h2>
+      {!ringing&&<p className="phone-live-time"><time>{duration}</time></p>}
       {ringing&&<p>模拟来电</p>}
     </header>
     {ringing?<><p className="phone-call-consent">接听后才会启用麦克风。</p><div className="phone-call-ringing-actions">

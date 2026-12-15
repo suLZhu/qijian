@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 136 143" fill="none">
+ <defs><pattern id="knit" width="4" height="4" patternUnits="userSpaceOnUse"><path d="m1 1 1 1 1-1" stroke="#915b4c" opacity=".2" stroke-width=".5"/></pattern></defs>
+ <g transform="translate(25 21) rotate(-13 35 32)">
+   <path d="M14 23c-10-5-8-14-3-16 6-2 11 2 13 7 8-3 16-3 24 0 3-5 8-9 13-7 6 2 7 12-3 16 5 6 7 13 4 20-5 13-48 13-53 0-3-7 0-15 5-20Z" fill="#f2be9e" stroke="#b88669" stroke-width="1.1"/>
+   <path d="M14 23c-10-5-8-14-3-16 6-2 11 2 13 7 8-3 16-3 24 0 3-5 8-9 13-7 6 2 7 12-3 16 5 6 7 13 4 20-5 13-48 13-53 0-3-7 0-15 5-20Z" fill="url(#knit)"/>
+   <path d="M18 23c-11-5-8-14-3-13 5 0 6 5 8 8 9-3 16-3 25 0 2-3 4-8 8-8 5-1 8 8-3 13 5 6 8 13 4 19-5 9-38 9-43 0-4-6-1-13 4-19Z" stroke="#fff1d8" stroke-width="1.2" stroke-dasharray="2.3 2.1"/>
+   <path d="M25 33h.1m20 0h.1" stroke="#815442" stroke-width="2.8" stroke-linecap="round"/>
+   <ellipse cx="35" cy="41" rx="7" ry="5" fill="#fff0d5"/><path d="M33 39q2 2 4 0m-2 1v3m-3 0q3 3 6 0" stroke="#946551" stroke-width="1" stroke-linecap="round"/>
+ </g>
+ <path d="M85 64c25 5 34 23 17 40-9 9-34 12-32-1s28-7 26 4c-2 15-39 24-63 12" stroke="#ba9377" stroke-width="1.05" stroke-dasharray="3 3" stroke-linecap="round"/>
+ <g transform="translate(24 105)"><circle r="12" fill="#d1d7b4" stroke="#9ea17a"/><circle r="8" stroke="#f9efd3" stroke-dasharray="2 1.5"/><path d="M-2-2h.2m4-.1h.2m-4 4h.2m4 0h.2" stroke="#7f8869" stroke-width="1.7" stroke-linecap="round"/></g>
+ <g transform="translate(111 31)"><path d="M0-7q1 6 6 7-5 1-6 7-1-6-6-7 5-1 6-7Z" fill="#c39366"/><circle cx="7" cy="12" r="1.9" fill="#c9a689"/></g>
+</svg>

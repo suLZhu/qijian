@@ -127,3 +127,15 @@
 .qj-preview[data-quick-edge=left] .qj-chat{padding-inline-start:max(var(--qj-pad-left),var(--qj-rail-grip-size))}
 
 .qj-shade-actions .qj-shade-moments{position:relative}
+
+
+/* The mascot paints the original drag/tap hit target, never another button. */
+.qj-shade-pig-trigger{
+  display:block;inline-size:33px;block-size:29px;pointer-events:none;
+  transform:rotate(-8deg);filter:drop-shadow(0 1px 1px #82503755);
+}
+.qj-shade-pig-trigger svg{display:block;width:100%;height:100%}
+.qj-shade-trigger[data-edge=left]>.qj-shade-pig-trigger{transform:rotate(8deg)}
+.qj-shade-trigger:active>.qj-shade-pig-trigger{transform:scale(.94)}
+.qj-shade-trigger:focus-visible>.qj-shade-pig-trigger{outline:2px solid #946149;outline-offset:2px;border-radius:10px}
+.qj-home-shade:has(>.qj-shade-pig){--qj-rail-top-safe:max(var(--app-safe-top,0px),36px)}

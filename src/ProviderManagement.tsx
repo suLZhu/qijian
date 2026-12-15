@@ -1,3 +1,4 @@
+import {MaskedInput} from './MaskedInput'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {createPortal} from 'react-dom'
 import './ProviderManagement.css'
@@ -569,7 +570,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
           <VendorUsageOptions usage={newUsage} onChange={setNewUsage}/>
           {addTab==='openai'&&<label className="vendor-config-info vendor-config-switch"><span>Response API <small>使用 /responses 端点</small></span><input type="checkbox" checked={newResponseApi} onChange={e=>setNewResponseApi(e.target.checked)}/></label>}
           <label className="vendor-field">名称<input aria-label="供应商名称" value={newName} onChange={e=>setNewName(e.target.value)} placeholder="例如 OpenAI"/></label>
-          <label className="vendor-field">主号 API Key <div className="key-input-row"><input aria-label="API Key" type="text" inputMode="text" style={{WebkitTextSecurity:newKeyVisible?'none':'disc'} as any} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={newKey} onChange={e=>setNewKey(e.target.value)} placeholder="输入 API Key"/><button data-icon-action="" className="paste-key-btn key-eye-btn" type="button" aria-label={newKeyVisible?'隐藏 Key':'显示 Key'} onClick={()=>setNewKeyVisible(v=>!v)}>{newKeyVisible?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button></div></label>
+          <label className="vendor-field">主号 API Key <div className="key-input-row"><MaskedInput aria-label="API Key" revealed={newKeyVisible} value={newKey} onChange={e=>setNewKey(e.target.value)} placeholder="输入 API Key"/><button data-icon-action="" className="paste-key-btn key-eye-btn" type="button" aria-label={newKeyVisible?'隐藏 Key':'显示 Key'} onClick={()=>setNewKeyVisible(v=>!v)}>{newKeyVisible?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button></div></label>
           <label className="vendor-field">API Base URL<input aria-label="API Base URL" value={newEndpoint} onChange={e=>setNewEndpoint(e.target.value)} placeholder="https://…/v1"/></label>
           <p className="vendor-url-hint">请求地址 <b>{requestUrlPreview||'填写 Base URL 后显示'}</b></p>
           {addTab==='openai'&&!newResponseApi&&<label className="vendor-field">API 路径<input aria-label="API 路径" value={newApiPath} onChange={e=>setNewApiPath(e.target.value)} placeholder={DEFAULT_API_PATH}/></label>}
@@ -580,7 +581,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
                 <span className="vendor-key-role-label">备用 {i+1}</span>
               </div>
               <div className="key-input-row vendor-managed-key-input">
-                <input aria-label={'备用 API Key '+(i+1)} type="text" inputMode="text" style={{WebkitTextSecurity:k.visible?'none':'disc'} as any} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={k.value} onChange={e=>setNewExtraKeys(a=>a.map(x=>x.id===k.id?{...x,value:e.target.value}:x))} placeholder="输入 API Key"/>
+                <MaskedInput aria-label={'备用 API Key '+(i+1)} revealed={k.visible} value={k.value} onChange={e=>setNewExtraKeys(a=>a.map(x=>x.id===k.id?{...x,value:e.target.value}:x))} placeholder="输入 API Key"/>
                 <button data-icon-action="" type="button" className="paste-key-btn key-eye-btn" aria-label={k.visible?'隐藏 Key':'显示 Key'} onClick={()=>setNewExtraKeys(a=>a.map(x=>x.id===k.id?{...x,visible:!x.visible}:x))}>{k.visible?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button>
                 <button data-icon-action="" type="button" className="vendor-managed-key-remove" aria-label="删除备用 Key" onClick={()=>setNewExtraKeys(a=>a.filter(x=>x.id!==k.id))}><IconClose size={15}/></button>
               </div>
@@ -615,7 +616,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
                 <span className="vendor-key-role-label">备用 {index+1}</span>
               </div>
               <div className="key-input-row vendor-managed-key-input">
-                <input aria-label={'备用 API Key '+(index+1)} type="text" inputMode="text" style={{WebkitTextSecurity:showKey?'none':'disc'} as any} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={k.value} onChange={e=>{patch(active.id,v=>({...v,keys:v.keys.map(x=>x.id===k.id?{...x,value:e.target.value}:x)}));invalidateModelList(active.id)}} placeholder="输入 API Key"/>
+                <MaskedInput aria-label={'备用 API Key '+(index+1)} revealed={showKey} value={k.value} onChange={e=>{patch(active.id,v=>({...v,keys:v.keys.map(x=>x.id===k.id?{...x,value:e.target.value}:x)}));invalidateModelList(active.id)}} placeholder="输入 API Key"/>
                 <button data-icon-action="" type="button" className="paste-key-btn key-eye-btn" aria-label={showKey?'隐藏 Key':'显示 Key'} onClick={()=>setShowKey(v=>!v)}>{showKey?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button>
                 <button data-icon-action="" type="button" className="vendor-managed-key-remove" aria-label="删除这把 Key" onClick={()=>void confirmDialog({title:'删除 API Key',message:'确定删除这把 Key？',confirmLabel:'删除',danger:true}).then(ok=>{if(ok)removeManagedKey(k.id)})}><IconClose size={15}/></button>
               </div>
@@ -626,7 +627,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
                 <input aria-label="新 Key 备注名" value={keyDraft.label} onChange={e=>setKeyDraft(v=>({...v,label:e.target.value}))} placeholder="备注名"/>
               </div>
               <div className="key-input-row vendor-managed-key-input">
-                <input aria-label="新备用 API Key" type="text" inputMode="text" style={{WebkitTextSecurity:showKey?'none':'disc'} as any} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={keyDraft.value} onChange={e=>setKeyDraft(v=>({...v,value:e.target.value}))} placeholder="输入 API Key"/>
+                <MaskedInput aria-label="新备用 API Key" revealed={showKey} value={keyDraft.value} onChange={e=>setKeyDraft(v=>({...v,value:e.target.value}))} placeholder="输入 API Key"/>
                 <button data-icon-action="" type="button" className="paste-key-btn key-eye-btn" aria-label={showKey?'隐藏 Key':'显示 Key'} onClick={()=>setShowKey(v=>!v)}>{showKey?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button>
               </div>
               <button type="submit" className="vendor-submit" disabled={!keyDraft.value.trim()}><IconPlus className="ui-icon-inline" size={14}/> 添加备用 Key</button>
@@ -643,8 +644,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
           <label className="vendor-field">名称<input aria-label="供应商名称" value={detailDraft.name??active.name}
             aria-invalid={detailNotice.field==='name'||undefined} aria-describedby={detailNotice.field==='name'?'vendor-detail-notice':undefined}
             onChange={e=>updateDetail('name',e.target.value)} placeholder="供应商名称"/></label>
-          <label className="vendor-field">主号 API Key <div className="vendor-key-input"><input aria-label="API Key" type="text" inputMode="text"
-            style={{WebkitTextSecurity:showKey?'none':'disc'} as any} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
+          <label className="vendor-field">主号 API Key <div className="vendor-key-input"><MaskedInput aria-label="API Key" revealed={showKey}
             value={detailDraft.key??primary?.value??''} onChange={e=>updateDetail('key',e.target.value)}
             placeholder={active.providerType==='antigravity'?'输入网关 Token / Key':'输入 API Key'}/><button data-icon-action="" type="button" className="paste-key-btn key-eye-btn" aria-label={showKey?'隐藏 Key':'显示 Key'} onClick={()=>setShowKey(s=>!s)}>{showKey?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button></div></label>
           <label className="vendor-field">API Base URL<input aria-label="API Base URL" type="url" autoCapitalize="off" spellCheck={false}

@@ -119,19 +119,21 @@ export function AutonomyAppLockSettings({ assistantId }: { assistantId: string }
   return <section className="autonomy-app-lock" aria-label="自主锁应用">
     <strong>自主锁应用</strong>
     {!available ? <p>仅在 Android 版栖间可用。</p> : <>
+      <details className="autonomy-app-lock__all-usage"><summary>规则与隐私说明</summary>
       <p>默认关闭。你超过 2 小时没给当前助手发消息，且正在使用所选应用时，它可锁定当前应用 10、20 或 30 分钟，最多 30 分钟。到点自动解锁，也可在手机上输入 PIN，或请触发锁定的助手提前解锁。</p>
       <p>仅向当前助手所用的模型发送所选前台应用名称、使用时长与未聊天时长，不发送屏幕内容或 PIN。不选的应用不参与判断。使用时长不等于电量消耗。</p>
       <p>开启后，授权助手在私聊中也能自主暂停你勾选的应用，无需固定指令。到点自动解锁，也可请同一个助手提前解除。</p>
+      </details>
       {!status ? <p role="status">暂未读取到 Android 应用锁状态。切回此页后会重试。</p> : taken ? <p role="status">另一位助手已开启此规则。请切回对方停用后，再为当前助手开启。</p> : <>
         <div className="autonomy-app-lock__requirements">
           <span>{status.hasPin ? '已设置 PIN' : '请先在「设置 → 安卓权限 → 应用锁」设置 PIN'}</span>
           <span>{status.accessibility ? '无障碍已开启' : <button type="button" onClick={appLockOpenSettings}>去开启无障碍</button>}</span>
           <span>{status.usageAccess ? '使用情况访问已开启' : <button type="button" onClick={() => { void openAutonomousUsageSettings().then((ok) => { if (!ok) setMessage('未能打开系统设置，请手动开启栖间的使用情况访问权限。') }).catch(() => setMessage('未能打开系统设置，请稍后重试。')) }}>去开启使用情况访问</button>}</span>
         </div>
+        <details className="autonomy-app-lock__all-usage"><summary>可授权应用 · 已选 {availableSelection.length} 项</summary>
         <label className="autonomy-app-lock__field">搜索可选应用
           <input type="search" placeholder="应用名称或包名" value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
-        <p>已选 {availableSelection.length} 项</p>
         <div className="autonomy-app-lock__apps">
           {visible.map((app) => <label key={app.pkg} className="autonomy-app-lock__row">
             <input type="checkbox" checked={selected.includes(app.pkg)} disabled={pending} onChange={(e) => {
@@ -142,17 +144,18 @@ export function AutonomyAppLockSettings({ assistantId }: { assistantId: string }
           </label>)}
           {!visible.length && <p>{query.trim() ? '没有匹配的应用。' : '没有可选应用。'}</p>}
         </div>
+        </details>
         <div className="autonomy-app-lock__actions">
           {(!enabled || changed) && <button type="button" disabled={pending || !ready || !availableSelection.length} onClick={() => { void save(true) }}>{enabled ? '保存应用范围' : '同意并开启'}</button>}
           {enabled && <button type="button" disabled={pending} onClick={() => { void save(false) }}>停用规则</button>}
         </div>
         <p>{enabled ? (remaining ? `${apps.find((app) => app.pkg === status.lockedPkg)?.label ?? '应用'}临时锁定中，剩余 ${time(remaining, true)}` : (ready ? '规则已开启，当前没有 AI 临时锁。' : '规则已暂停，请恢复所需权限。')) : '规则未开启。'}</p>
-        {status.usageAccess && usage.length > 0 && <div className="autonomy-app-lock__usage">
-          <strong>已授权应用 · 今日前台时长</strong>
+        {status.usageAccess && usage.length > 0 && <details className="autonomy-app-lock__usage autonomy-app-lock__all-usage">
+          <summary>已授权应用 · 今日前台时长</summary>
           {usage.map((item) => <div key={item.pkg} className="autonomy-app-lock__usage-row">
             <span>{item.label || item.pkg}</span><span>{time(item.usedMs)}</span>
           </div>)}
-        </div>}
+        </details>}
       </>}
       {status?.usageAccess && <details className="autonomy-app-lock__all-usage">
         <summary>今日应用使用时长</summary>

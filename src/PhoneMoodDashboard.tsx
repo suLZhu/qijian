@@ -1,7 +1,7 @@
 import {useEffect,useId,useState,type CSSProperties} from 'react'
 import {configurePulse,PULSE_EVENT,pulseActivityCounts,readPulse,type PulseState,type PulseTrace} from './autonomyPulse.mjs'
-import {EMOTION_UPDATED,readLatestEmotion,readRecentTurnEmotions,type RecentTurnEmotion} from './emotionStore.mjs'
-import {EMOTION_FACES,EMOTION_TAGS,type EmotionState,type EmotionTag} from './emotionState.mjs'
+import {EMOTION_UPDATED,readLatestEmotionEntry,readRecentTurnEmotions,type RecentTurnEmotion} from './emotionStore.mjs'
+import {EMOTION_FACES,EMOTION_TAGS,EMOTION_DECAY_MS,decayedEmotion,type EmotionState,type EmotionTag} from './emotionState.mjs'
 import {LIFE_EVENT,readLife} from './autonomyLife.mjs'
 import {readLatestDreamNote,type DreamNote} from './dreamStore.mjs'
 import {configureHomePhraseDeck,PULSE_SURFACE_EVENT,readPulseSurface,readPulseThreads} from './pulseSurfaces.mjs'
@@ -89,14 +89,14 @@ export function MoodPulseControls({person}:{person:string}){
 }
 
 function useMoodEvidence(person:string){
-  const [evidence,setEvidence]=useState<{person:string;latest:EmotionState|null;rows:RecentTurnEmotion[];note:DreamNote|null;failed:boolean}>()
+  const [evidence,setEvidence]=useState<{person:string;latest:{state:EmotionState;turnOrder:number}|null;rows:RecentTurnEmotion[];note:DreamNote|null;failed:boolean}>()
   const [threadEvidence,setThreadEvidence]=useState(()=>({person,rows:readPulseThreads(person)}))
   useEffect(()=>{
     let stopped=false,sequence=0
     const run=async()=>{
       const request=++sequence
       const [latest,history,dream,records]=await Promise.allSettled([
-        readLatestEmotion(person),readRecentTurnEmotions(person,Math.max(0,Date.now()-7*DAY)),
+        readLatestEmotionEntry(person),readRecentTurnEmotions(person,Math.max(0,Date.now()-7*DAY)),
         readLatestDreamNote(person),fetchMemoryRecordsWithin(person,'active',{timeoutMs:800}),
       ])
       if(stopped||request!==sequence)return
@@ -161,12 +161,23 @@ export function PhoneMoodDashboard({person,name}:{person:string;name?:string}){
   const pulse=usePulse(person)
   const {evidence,threads}=useMoodEvidence(person)
   const [range,setRange]=useState<1|7>(1)
-  const now=Date.now(), span=range*DAY
+  const [,setClock]=useState(Date.now)
+  const now=Date.now()
+  const lastEntry=evidence?.latest
+  useEffect(()=>{
+    const refresh=()=>setClock(Date.now())
+    refresh()
+    const interval=setInterval(refresh,60_000)
+    window.addEventListener('focus',refresh)
+    return()=>{clearInterval(interval);window.removeEventListener('focus',refresh)}
+  },[person,lastEntry])
+  const span=range*DAY
   const samples=(evidence?.rows||[]).filter(row=>row.at>now-span&&row.at<=now)
   const counts=samples.reduce<Partial<Record<EmotionTag,number>>>((memo,row)=>{
     const key=row.state.primaryEmotion;memo[key]=(memo[key]||0)+1;return memo
   },{})
-  const latest=evidence?.latest
+  const timedOut=Boolean(lastEntry&&now-lastEntry.turnOrder>EMOTION_DECAY_MS)
+  const latest=lastEntry?decayedEmotion(lastEntry.state,lastEntry.turnOrder,now):null
   const countsToday=pulseActivityCounts(pulse,pulseZone(person),now)
   return <article className="phone-mood-dashboard phone-open-widget" aria-label="内心晴雨表">
     <section className="phone-mood-section phone-mood-weather phone-mood-card" aria-labelledby={baseId+'weather'}>
@@ -175,7 +186,7 @@ export function PhoneMoodDashboard({person,name}:{person:string;name?:string}){
         <div>{name&&<div className="phone-mood-name">{name}</div>}
         <h2 id={baseId+'weather'}>{latest?latest.primaryEmotion+(latest.secondaryEmotion?' · '+latest.secondaryEmotion:'')+' · '+weather[latest.primaryEmotion]:'等一缕新心情'}</h2></div>
       </div>
-      <p className="phone-mood-quote">{latest?.innerPhrase?'“'+latest.innerPhrase+'”':(!evidence?'正在翻看情绪记录…':evidence.failed?'暂时读不到情绪记录。':'还没有可以展示的内心独白。')}</p>
+      <p className="phone-mood-quote">{latest?.innerPhrase?'“'+latest.innerPhrase+'”':timedOut?'上一条心情已经回落，原记录仍在下方。':(!evidence?'正在翻看情绪记录…':evidence.failed?'暂时读不到情绪记录。':'还没有可以展示的内心独白。')}</p>
       <details className="phone-mood-details">
         <summary>这几天的情绪记录<IconChevronDown size={15}/></summary>
         <div className="phone-mood-range" role="group" aria-label="情绪记录范围">

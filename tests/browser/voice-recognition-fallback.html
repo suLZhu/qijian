@@ -71,7 +71,7 @@ try{
  await until(()=>q('.qj-chat')?.dataset.conversationId==='voice-b','未打开乙的聊天')
  draft('先保留这段文字草稿')
  async function voiceSend(){
-   if(!q('[aria-label="按住说话"]')){q('button[aria-label="语音输入"]').click();await until(()=>q('[aria-label="按住说话"]'),'未切换按住说话')}document.querySelector('[aria-label="按住说话"]')?.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))
+   if(!q('[aria-label="按住说话"]')){if(!q('button[aria-label="语音输入"]'))q('button[aria-label="聊天工具"]').click();(await until(()=>q('button[aria-label="语音输入"]'),'没有语音输入')).click();await until(()=>q('[aria-label="按住说话"]'),'未切换按住说话')}document.querySelector('[aria-label="按住说话"]')?.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))
    ;(await until(()=>q('button[aria-label="停止录音"]'),'录音未打开')).click()
    ;(await until(()=>[...document.querySelectorAll('.qj-compose-recorder button')].find(b=>b.textContent.trim()==='发送'&&!b.disabled),'找不到录音发送')).click()
    await until(()=>!q('.qj-compose-recorder'),'录音发送未收口')

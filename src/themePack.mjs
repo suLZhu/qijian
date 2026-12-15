@@ -64,7 +64,7 @@ function validDesignToken(key,value){
   }
   if(/[;{}]/.test(value))return false
   if(key==='relief-opacity')return /^(?:0(?:\.[0-9]+)?|1(?:\.0+)?)$/.test(value.trim())
-  if(key==='home-layout')return /^(windows|scrapbook|radio|gingerbread)$/.test(value)
+  if(key==='home-layout')return /^(windows|scrapbook|radio|gingerbread|night-white|pig-claw)$/.test(value)
   if(key==='bubble-stitch-layout')return /^(outline|corners|signal)$/.test(value)
   if(key==='relief-native')return /^[01]$/.test(value.trim())
   if(Object.hasOwn(densityRanges,key)){

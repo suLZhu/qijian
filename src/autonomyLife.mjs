@@ -32,14 +32,14 @@ function initial() {
 function normalized(raw) {
   const p = initial(), a = raw && typeof raw === 'object' ? raw : {}
   const c = a.checkpoint
-  if (c && stamp(c.wakeAt)) p.checkpoint = { goal: clean(c.goal, 200), state: clean(c.state, 200), stopCondition: clean(c.stopCondition, 200), wakeAt: stamp(c.wakeAt), reason: clean(c.reason, 200), setAt: stamp(c.setAt) }
+  if (c && stamp(c.wakeAt)) p.checkpoint = { goal: clean(c.goal, 200), state: clean(c.state, 200), stopCondition: clean(c.stopCondition, 200), wakeAt: stamp(c.wakeAt), reason: clean(c.reason, 200), setAt: stamp(c.setAt), pausedMs: stamp(c.pausedMs) }
   const s = a.sentinel || {}
   p.sentinel = {
     state: SENTINEL_STATES.includes(s.state) ? s.state : 'daily',
     goodnightAt: stamp(s.goodnightAt), checks: Math.floor(clamp(s.checks, 99)),
     lastCheckAt: stamp(s.lastCheckAt), nextCheckAt: stamp(s.nextCheckAt),
     lockedApps: Array.isArray(s.lockedApps) ? s.lockedApps.filter(x => typeof x === 'string').slice(-10) : [],
-    stoppedByUser: s.stoppedByUser === true, stoppedAt: stamp(s.stoppedAt),
+    stoppedByUser: s.stoppedByUser === true, stoppedAt: stamp(s.stoppedAt), pausedMs: stamp(s.pausedMs),
   }
   for (const d of ['care', 'jealousy', 'control']) p.drives[d] = clamp(a.drives?.[d], 100)
   const pr = a.proactive || {}
@@ -50,7 +50,7 @@ function normalized(raw) {
     .map(r => ({ id: clean(r.id, 120), name: clean(r.name, 80), instruction: clean(r.instruction, 600), time: r.time,
       days: Array.isArray(r.days) ? [...new Set(r.days.filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [],
       lastFiredDay: /^\d{4}-\d{2}-\d{2}$/.test(r.lastFiredDay || '') ? r.lastFiredDay : '', retryAt: stamp(r.retryAt),
-      sourceWorkflowId: clean(r.sourceWorkflowId, 120) })) : []
+      sourceWorkflowId: clean(r.sourceWorkflowId, 120), paused: r.paused === true, resumeAfter: stamp(r.resumeAfter) })) : []
   return p
 }
 export function readLife(id, storage = fallbackStorage()) {
@@ -66,34 +66,34 @@ export function setCheckpoint(id, { goal, state, stopCondition, wakeAt, wakeInMi
   const at = stamp(wakeAt) || (Number.isFinite(wakeInMinutes) && wakeInMinutes > 0 ? now + Math.min(wakeInMinutes, 7 * 24 * 60) * MIN : 0)
   if (!at || at <= now) return null
   const life = readLife(id, storage)
-  life.checkpoint = { goal: clean(goal, 200), state: clean(state, 200), stopCondition: clean(stopCondition, 200), wakeAt: at, reason: clean(reason, 200), setAt: now }
+  life.checkpoint = { goal: clean(goal, 200), state: clean(state, 200), stopCondition: clean(stopCondition, 200), wakeAt: at, reason: clean(reason, 200), setAt: now, pausedMs: life.checkpoint?.pausedMs ? at - now : 0 }
   return save(id, life, storage) ? life.checkpoint : null
 }
 export function dueCheckpoint(id, now = Date.now(), storage = fallbackStorage()) {
   const c = readLife(id, storage).checkpoint
-  return c && c.wakeAt <= now ? c : null
+  return c && !c.pausedMs && c.wakeAt <= now ? c : null
 }
 export function consumeCheckpoint(id, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage), c = life.checkpoint
-  if (!c || c.wakeAt > now) return null
+  if (!c || c.pausedMs || c.wakeAt > now) return null
   life.checkpoint = null
   save(id, life, storage)
   return c
 }
 export function peekCheckpoint(id, now = Date.now(), storage = fallbackStorage()) {
   const c = readLife(id, storage).checkpoint
-  return c && c.wakeAt <= now ? c : null
+  return c && !c.pausedMs && c.wakeAt <= now ? c : null
 }
 // 决策成功才确认消费；失败保留检查点并短退避，闹钟不丢失。
 export function ackCheckpoint(id, checkpoint, storage = fallbackStorage()) {
   const life = readLife(id, storage)
-  if (!life.checkpoint || life.checkpoint.wakeAt !== checkpoint?.wakeAt) return false
+  if (!life.checkpoint || life.checkpoint.pausedMs || life.checkpoint.wakeAt !== checkpoint?.wakeAt) return false
   life.checkpoint = null
   return save(id, life, storage)
 }
 export function failCheckpoint(id, checkpoint, now = Date.now(), storage = fallbackStorage()) {
   const life = readLife(id, storage)
-  if (!life.checkpoint || life.checkpoint.wakeAt !== checkpoint?.wakeAt) return null
+  if (!life.checkpoint || life.checkpoint.pausedMs || life.checkpoint.wakeAt !== checkpoint?.wakeAt) return null
   life.checkpoint = { ...life.checkpoint, wakeAt: now + 5 * MIN }
   save(id, life, storage)
   return life.checkpoint
@@ -102,7 +102,7 @@ export function nextWakeAt(id, now = Date.now(), storage = fallbackStorage()) {
   // 兼容旧调用 nextWakeAt(id, storage)：第二参是 storage 对象时当 storage 用。
   if (now && typeof now === 'object') { storage = now; now = Date.now() }
   const life = readLife(id, storage)
-  const times = [life.checkpoint?.wakeAt, life.sentinel.nextCheckAt,
+  const times = [life.checkpoint?.pausedMs ? 0 : life.checkpoint?.wakeAt, life.sentinel.nextCheckAt,
     ...life.routines.map(r => routineNextAt(r, now))].filter(t => t > 0)
   return times.length ? Math.min(...times) : 0
 }
@@ -110,12 +110,13 @@ export function nextWakeAt(id, now = Date.now(), storage = fallbackStorage()) {
 // ── 每日 routine：自定闹钟的重复形态（取代旧工作流每日定时）────────────
 const dayKey = at => { const d = new Date(at); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') }
 export function routineNextAt(routine, now = Date.now()) {
-  if (!routine || !/^([01]\d|2[0-3]):[0-5]\d$/.test(routine.time || '')) return 0
+  if (!routine || routine.paused || !/^([01]\d|2[0-3]):[0-5]\d$/.test(routine.time || '')) return 0
   if (routine.retryAt > now) return routine.retryAt
   const [h, m] = routine.time.split(':').map(Number)
   for (let add = 0; add < 8; add++) {
     const d = new Date(now); d.setDate(d.getDate() + add); d.setHours(h, m, 0, 0)
     if (routine.days?.length && !routine.days.includes(d.getDay())) continue
+    if (routine.resumeAfter && d.getTime() <= routine.resumeAfter) continue
     if (add === 0 && routine.lastFiredDay === dayKey(now)) continue
     return d.getTime() // 今天已过点且未跑 = 已到期（<=now），醒来补跑一次
   }
@@ -135,7 +136,7 @@ export function addRoutine(id, routine = {}, storage = fallbackStorage()) {
     sourceWorkflowId: clean(routine.sourceWorkflowId, 120) }
   if (!entry.instruction || !/^([01]\d|2[0-3]):[0-5]\d$/.test(entry.time || '')) return null
   const at = life.routines.findIndex(r => r.id === entry.id || (entry.sourceWorkflowId && r.sourceWorkflowId === entry.sourceWorkflowId))
-  if (at >= 0) life.routines[at] = { ...entry, lastFiredDay: life.routines[at].lastFiredDay }
+  if (at >= 0) life.routines[at] = { ...entry, lastFiredDay: life.routines[at].lastFiredDay, paused: life.routines[at].paused, resumeAfter: life.routines[at].resumeAfter }
   else { if (life.routines.length >= 20) return null; life.routines.push(entry) }
   return save(id, life, storage) ? entry : null
 }
@@ -145,21 +146,45 @@ export function listAlarms(id, now = Date.now(), storage = fallbackStorage()) {
   if (life.checkpoint) rows.push({ kind: 'checkpoint', id: 'checkpoint', wakeAt: life.checkpoint.wakeAt,
     reason: life.checkpoint.reason || life.checkpoint.goal || '', goal: life.checkpoint.goal, state: life.checkpoint.state,
     stopCondition: life.checkpoint.stopCondition, setAt: life.checkpoint.setAt,
-    status: life.checkpoint.wakeAt <= now ? '已到期，等待唤醒' : '等待中' })
+    paused: !!life.checkpoint.pausedMs, remainingMs: life.checkpoint.pausedMs,
+    status: life.checkpoint.pausedMs ? '已取消' : life.checkpoint.wakeAt <= now ? '已到期，等待唤醒' : '等待中' })
   for (const r of life.routines) { const at = routineNextAt(r, now)
     rows.push({ kind: 'routine', id: r.id, wakeAt: at, time: r.time, days: r.days, name: r.name,
-      reason: r.instruction, lastFiredDay: r.lastFiredDay,
-      status: r.retryAt > now ? '失败退避，稍后重试' : at && at <= now ? '已到期，等待唤醒' : '等待中' }) }
-  if (life.sentinel.nextCheckAt) rows.push({ kind: 'sentinel', id: 'sentinel', wakeAt: life.sentinel.nextCheckAt,
-    reason: '哨兵查岗下一次检查', status: life.sentinel.state === 'sleeping' ? '已确认睡着' : '查岗中' })
+      reason: r.instruction, lastFiredDay: r.lastFiredDay, paused: r.paused,
+      status: r.paused ? '已取消' : r.retryAt > now ? '失败退避，稍后重试' : at && at <= now ? '已到期，等待唤醒' : '等待中' }) }
+  if (life.sentinel.nextCheckAt || life.sentinel.pausedMs) rows.push({ kind: 'sentinel', id: 'sentinel', wakeAt: life.sentinel.nextCheckAt,
+    reason: '哨兵查岗下一次检查', paused: !!life.sentinel.pausedMs, remainingMs: life.sentinel.pausedMs, status: life.sentinel.pausedMs ? '已取消' : life.sentinel.state === 'sleeping' ? '已确认睡着' : '查岗中' })
   return rows.sort((a, b) => (a.wakeAt || Infinity) - (b.wakeAt || Infinity))
 }
 export function cancelAlarm(id, kind, alarmId, storage = fallbackStorage()) {
   const life = readLife(id, storage)
   if (kind === 'checkpoint') { if (!life.checkpoint) return false; life.checkpoint = null }
   else if (kind === 'routine') { const n = life.routines.length; life.routines = life.routines.filter(r => r.id !== alarmId); if (life.routines.length === n) return false }
-  else if (kind === 'sentinel') { if (!life.sentinel.nextCheckAt && !['watching','chaining'].includes(life.sentinel.state)) return false; life.sentinel.nextCheckAt = 0; life.sentinel.state = 'daily'; life.sentinel.stoppedByUser = true; life.sentinel.stoppedAt = Date.now() }
+  else if (kind === 'sentinel') { if (!life.sentinel.pausedMs && !life.sentinel.nextCheckAt && !['watching','chaining'].includes(life.sentinel.state)) return false; life.sentinel.nextCheckAt = 0; life.sentinel.pausedMs = 0; life.sentinel.state = 'daily'; life.sentinel.stoppedByUser = true; life.sentinel.stoppedAt = Date.now() }
   else return false
+  return save(id, life, storage)
+}
+// Cancel keeps the user's configuration. Resume never executes a missed wake.
+export function setAlarmPaused(id, kind, alarmId, pause, now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  if (kind === 'checkpoint' && life.checkpoint && Boolean(life.checkpoint.pausedMs) !== pause) {
+    const c = life.checkpoint
+    if (pause) c.pausedMs = Math.max(MIN, c.wakeAt - now)
+    else { c.wakeAt = now + c.pausedMs; c.pausedMs = 0 }
+  } else if (kind === 'routine') {
+    const r = life.routines.find(item => item.id === alarmId)
+    if (!r || Boolean(r.paused) === pause) return false
+    r.paused = pause
+    if (!pause) { r.resumeAfter = now; r.retryAt = 0 }
+  } else if (kind === 'sentinel') {
+    const s = life.sentinel
+    if (pause && s.nextCheckAt && !s.pausedMs) {
+      s.pausedMs = Math.max(MIN, s.nextCheckAt - now); s.nextCheckAt = 0; s.state = 'daily'
+    } else if (!pause && s.pausedMs) {
+      s.nextCheckAt = now + s.pausedMs; s.pausedMs = 0; s.state = 'watching'
+      s.stoppedByUser = false; s.stoppedAt = 0
+    } else return false
+  } else return false
   return save(id, life, storage)
 }
 export function markRoutinesFired(id, ids, now = Date.now(), storage = fallbackStorage()) {
@@ -195,6 +220,7 @@ export function sentinelEvent(id, event = {}, now = Date.now(), storage = fallba
   }
   switch (event.type) {
     case 'goodnight':
+      if (s.pausedMs) break
       // 「别查」只管当晚：隔天（或 12 小时后）再说晚安，查岗自动复位。
       if (s.stoppedByUser && now - (s.stoppedAt || 0) > 12 * HOUR) { s.stoppedByUser = false; s.stoppedAt = 0 }
       if (s.stoppedByUser) break
@@ -321,6 +347,7 @@ export function setSentinelCheck(id, minutes, now = Date.now(), storage = fallba
   const mins = Math.max(1, Math.min(24 * 60, Math.round(Number(minutes) || 0)))
   if (!mins) return null
   const life = readLife(id, storage)
+  if (life.sentinel.pausedMs) { life.sentinel.pausedMs = mins * MIN; return save(id, life, storage) ? life.sentinel : null }
   life.sentinel.state = 'watching'; life.sentinel.goodnightAt = life.sentinel.goodnightAt || now
   life.sentinel.stoppedByUser = false; life.sentinel.nextCheckAt = now + mins * MIN
   return save(id, life, storage) ? life.sentinel : null

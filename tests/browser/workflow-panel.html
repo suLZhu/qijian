@@ -75,10 +75,20 @@ try{
  await click(()=>text('button','转成定时任务'),'迁移后按钮不见了（手动仍启用）')
  await until(()=>q('[role=status]')?.textContent.includes('没有可转的启用中工作流'),'重复迁移没有如实汇报')
  if(readLife('a').routines.filter(r=>r.sourceWorkflowId==='daily-a').length!==1)throw Error('重复迁移建了重复闹钟')
- // Cancel cleans the alarm from list and storage.
- await click(()=>text('button','取消'),'没有取消操作')
+ // Keep the definition on cancellation; only the explicit deletion removes it.
+ if(q('.workflow-alarm[open]')||q('.workflow-alarm .workflow-alarm-more[open]'))throw Error('定时任务或更多没有默认折叠')
+ const daily=[...document.querySelectorAll('.workflow-alarm')].find(x=>x.textContent.includes('每日问候'))
+ daily.querySelector('summary').click();await wait(30)
+ daily.querySelector('.workflow-alarm-more summary').click();await wait(30)
+ const action=t=>[...daily.querySelectorAll('button')].find(e=>e.textContent.trim()===t)
+ await click(()=>action('取消'),'没有取消操作')
+ await until(()=>readLife('a').routines[0]?.paused,'取消丢了定义或没有暂停')
+ await click(()=>action('恢复'),'没有恢复操作')
+ await until(()=>readLife('a').routines.length===1&&!readLife('a').routines[0].paused,'恢复失败')
+ await click(()=>action('删除'),'没有删除操作')
+ if(!readLife('a').routines.length)throw Error('未确认就删除')
  await click(()=>q('.ui-dialog-ok'),'没有共享确认框')
- await until(()=>readLife('a').routines.length===0||readLife('b').checkpoint===null,'取消后没有清理')
+ await until(()=>readLife('a').routines.length===0&&readLife('b').checkpoint,'删除未生效或误删其他助手')
  q('#result').textContent='PASS'
  root2.unmount()
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}

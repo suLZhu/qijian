@@ -1,3 +1,4 @@
+import {MaskedInput} from './MaskedInput'
 import { useEffect, useMemo, useState } from 'react'
 import { appLockApps, appLockAvailable, appLockOpenSettings, appLockSetLocked, appLockSetExcluded, appLockSetPin, appLockStatus, type AppLockApp, type AppLockStatus } from './appLock.mjs'
 
@@ -59,7 +60,7 @@ export function AppLockSettings() {
 
     <div className="app-lock-pin">
       <label>{status?.hasPin ? '修改 PIN' : '设置 PIN（4–32 位）'}
-        <input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} placeholder={status?.hasPin ? '输入新 PIN' : '例如 1234'} maxLength={32}/>
+        <MaskedInput value={pin} onChange={(e) => setPin(e.target.value)} placeholder={status?.hasPin ? '输入新 PIN' : '例如 1234'} maxLength={32}/>
       </label>
       <button type="button" disabled={!pin.trim()} onClick={savePin}>保存 PIN</button>
     </div>

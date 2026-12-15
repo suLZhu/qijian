@@ -1,0 +1,7 @@
+input[data-qj-mask="masked"] {
+  -webkit-text-security: disc;
+}
+
+input[data-qj-mask="revealed"] {
+  -webkit-text-security: none;
+}

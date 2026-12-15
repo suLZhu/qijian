@@ -1,0 +1,18 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body>
+<div id="app"></div><pre id="result">RUNNING</pre>
+<script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {MaskedInput} from '/src/MaskedInput.tsx'
+let receivedTrustedPaste = false
+function Demo(){
+  const [value,setValue]=React.useState('')
+  const [revealed,setRevealed]=React.useState(false)
+  return React.createElement(React.Fragment,null,
+    React.createElement(MaskedInput,{id:'masked-fixture',value,revealed,onPaste:e=>{receivedTrustedPaste=e.isTrusted},onChange:e=>setValue(e.target.value)}),
+    React.createElement('button',{id:'reveal-fixture',onClick:()=>setRevealed(v=>!v)},'切换显示'),
+    React.createElement('output',{id:'result'},value==='clipboard-only-test'&&receivedTrustedPaste?'PASS':'RUNNING'))
+}
+createRoot(document.querySelector('#app')).render(React.createElement(Demo))
+document.querySelector('pre').remove()
+</script></body></html>

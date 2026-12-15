@@ -110,7 +110,7 @@ try{
  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,'验收主题发送样式')
  field.dispatchEvent(new Event('input',{bubbles:true}))
  await until(()=>q('.qj-send'),'有草稿时没有发送按钮')
- check(cs('.qj-send').backgroundColor==='rgb(24, 72, 81)'&&cs('.qj-send').color==='rgb(255, 255, 255)','发送按钮颜色没有吃到主题')
+ check(cs('.qj-send').backgroundColor==='rgba(0, 0, 0, 0)'&&cs('.qj-send').color==='rgb(24, 72, 81)','无底色的发送图标没有继承主题强调色：'+cs('.qj-send').color)
  check(cs('.qj-compose-box').borderTopColor==='rgb(219, 99, 52)','输入外框没有独立使用边框色')
  check(cs(switcher).color==='rgb(33, 69, 111)'&&cs(switcher).borderTopWidth==='0px','聊天切换没有继承辅助动作颜色或无框形态')
  q('.qj-chat-topbar [aria-label="返回"]').click()

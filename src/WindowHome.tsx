@@ -11,17 +11,23 @@ import {currentHomePhrase} from './homePhrases.mjs'
 import {stampAssignments,stampDay,stampKey,WINDOW_STAMP_KEY} from './windowStamps.mjs'
 import {WindowStampArt,stampDateCorners} from './WindowStampArt'
 import './WindowHome.css'
+import {ClawCabinet,type HomeSceneTheme} from './HomeThemeScenes'
 import {bootLog} from './bootLog.mjs'
 
 type Session={id:string;title:string;at:string;lastChatAt:string;pinned:boolean;unread:boolean;excerpt?:string}
 type WindowInfo={
   id:string;name:string;recent?:Session;currentId?:string;sessions:Session[];archived:Session[]
 }
+const CLAW_CAUGHT_KEY='qijian.pig-claw.caught.v1'
+function readClawCaught():string[]{
+  try{const value=JSON.parse(localStorage.getItem(CLAW_CAUGHT_KEY)||'[]');return Array.isArray(value)?value.filter((id):id is string=>typeof id==='string'):[]}catch{return []}
+}
+
 function readStampMotifs(){
   try{return JSON.parse(localStorage.getItem(WINDOW_STAMP_KEY)||'{}')}catch{return {}}
 }
 type HomeProps={
-  windows:WindowInfo[]; scrapbook?:boolean; radio?:boolean; gingerbread?:boolean; windowArt?:Partial<Record<"record"|"flowers",string>>; main:string; date:Date; onPin:(owner:string)=>void
+  windows:WindowInfo[]; scrapbook?:boolean; radio?:boolean; gingerbread?:boolean; sceneTheme?:HomeSceneTheme; windowArt?:Partial<Record<"record"|"flowers",string>>; main:string; date:Date; onPin:(owner:string)=>void
   onChat:(owner:string,session?:string)=>void; onProfile:(owner:string)=>void
   onCreate?:(owner:string)=>void
   onPinSession?:(owner:string,session:string)=>void
@@ -65,7 +71,10 @@ function sessionTime(iso:string,date:Date){
   return year+(at.getMonth()+1)+'/'+at.getDate()+' '+time
 }
 
-export function WindowHome({scrapbook=false,radio=false,gingerbread=false,windowArt,windows,main,date,onPin,onChat,onProfile,onCreate,onPinSession,onRename,onArchive,onDelete}:HomeProps){
+export function WindowHome({scrapbook=false,radio=false,gingerbread=false,sceneTheme,windowArt,windows,main,date,onPin,onChat,onProfile,onCreate,onPinSession,onRename,onArchive,onDelete}:HomeProps){
+  const [clawCaught,setClawCaught]=useState(readClawCaught)
+  const [clawNotice,setClawNotice]=useState('')
+  const [clawBonus,setClawBonus]=useState(false)
   const [savedMotifs,setSavedMotifs]=useState<unknown>(readStampMotifs)
   const allKeys=windows.flatMap(owner=>[...owner.sessions,...owner.archived].map(row=>stampKey(owner.id,row.id)))
   const motifs=stampAssignments(savedMotifs,allKeys)
@@ -123,11 +132,28 @@ export function WindowHome({scrapbook=false,radio=false,gingerbread=false,window
     window.addEventListener(PULSE_SURFACE_EVENT,refresh);window.addEventListener('storage',refresh)
     return ()=>{window.removeEventListener(PULSE_SURFACE_EVENT,refresh);window.removeEventListener('storage',refresh)}
   },[])
+  const clawTheme=sceneTheme==='pig-claw'
+  const visible=clawTheme?ordered.filter(owner=>clawCaught.includes(owner.id)):ordered
+  const collect=(ids:string[],bonus:boolean)=>{
+    const caught=[...new Set([...clawCaught,...ids])]
+    setClawCaught(caught)
+    try{localStorage.setItem(CLAW_CAUGHT_KEY,JSON.stringify(caught))}catch{/* Still keep this visit's collection. */}
+    const owner=windows.find(item=>item.id===ids[0])
+    setClawBonus(bonus&&ids.length>1)
+    setClawNotice(bonus&&ids.length>1?'抓到顾惟！他俩一起掉出来啦。':owner?'抓到'+owner.name+'啦！':'抓到了！')
+  }
   const moment=windowMoment(date)
-  return <div className="qj-home" data-home-layout={gingerbread?'gingerbread':radio?'radio':scrapbook?'scrapbook':undefined} data-window-phase={moment.phase} data-stable-paint={(Capacitor.getPlatform()==='android'||!globalThis.CSS?.supports('color','color-mix(in srgb, black, white)'))||undefined}>
+  return <div className="qj-home" data-home-layout={sceneTheme??(gingerbread?'gingerbread':radio?'radio':scrapbook?'scrapbook':undefined)} data-window-phase={moment.phase} data-stable-paint={(Capacitor.getPlatform()==='android'||!globalThis.CSS?.supports('color','color-mix(in srgb, black, white)'))||undefined}>
     <div className="qj-home-people">
-      {ordered.map((item,index)=>{
-        const primary=index===0
+      {sceneTheme==='pig-claw'&&<div className="qj-claw-marquee" aria-hidden="true"><span>✧</span><strong>噗叽抓娃娃</strong><span>✧</span></div>}
+      {clawTheme&&<>
+        <ClawCabinet dolls={windows.map(({id,name})=>({id,name}))} caught={clawCaught} onCatch={collect}/>
+        <div className="qj-claw-prize" data-bonus-result={clawBonus||undefined} data-empty={visible.length===0||undefined}><div className="qj-claw-hatch-lip"><i/>取物口<i/></div>
+          <p role="status">{clawNotice||(!visible.length?'抓到娃娃后，这里就会出现它的聊天卡。':'点卡片，去聊天。')}</p>
+        </div>
+      </>}
+      {visible.map(item=>{
+        const primary=item.id===ordered[0]?.id
         const flowers=item.id!==windows[0]?.id
         const surface=readPulseSurface(item.id)
         const pulse=surface.status
@@ -135,26 +161,26 @@ export function WindowHome({scrapbook=false,radio=false,gingerbread=false,window
         const radioStatus=flowers?'沿晴空街道散步':'在紫藤站等车'
         const radioQuote=flowers?'雨刚停，地上还有一小块天空。':'下一班车还没来，长椅倒是晒暖了。'
         const quote=currentHomePhrase(surface.phrases,item.id,date.getTime())||pulse?.thought||
-          (radio?radioQuote:(!flowers?moment.quote:'门外风起，\n花枝还留着晚光。'))
+          (sceneTheme==='pig-claw'?(flowers?'给你留了颗柠檬糖。':'橘子汽水，冰好的。'):radio?radioQuote:(!flowers?moment.quote:'门外风起，\n花枝还留着晚光。'))
         return <article key={item.id} className={'qj-home-person'+(primary?' is-main':'')} data-radio-channel={radio?(flowers?'street':'studio'):undefined} data-window-ambience={pulse?.label?'authored':undefined}
-          onClickCapture={()=>bootLog('home-card-tap')}>
+          data-home-owner={item.id} onClickCapture={()=>bootLog('home-card-tap')}>
           <div className="qj-window-card">
             {radio&&<div className="radio-profile-band" aria-hidden="true">
               <span>RX-{radioIndex} <span className="radio-profile-band-divider">/</span> 助手档案</span>
               <span className="radio-profile-channel">{flowers?'晴空街区':'紫藤车站'}</span>
             </div>}
             <div className="qj-window-pane">
-              {(primary||scrapbook||radio||gingerbread)&&<div className="qj-window-scene" aria-hidden={!radio||undefined}>
+              {!sceneTheme&&(primary||scrapbook||radio||gingerbread)&&<div className="qj-window-scene" aria-hidden={!radio||undefined}>
                 <WindowScene flowers={flowers} themeArt={windowArt?.[flowers?'flowers':'record']}/>
                 {radio&&<>
                   <i className="radio-rain" aria-hidden="true"/><i className={flowers?'radio-ripple':'radio-meter'} aria-hidden="true"/>
                 </>}
               </div>}
               <div className="qj-window-info">
-                {!primary&&!scrapbook&&!radio&&!gingerbread&&<div className="qj-home-avatar" aria-hidden="true"><WindowScene flowers={flowers} themeArt={windowArt?.[flowers?'flowers':'record']}/></div>}
+                {!sceneTheme&&!primary&&!scrapbook&&!radio&&!gingerbread&&<div className="qj-home-avatar" aria-hidden="true"><WindowScene flowers={flowers} themeArt={windowArt?.[flowers?'flowers':'record']}/></div>}
                 <div className="qj-window-identity">
                   <strong className={'qj-window-name'+(radio?' radio-profile-name':'')} title={item.name}>{item.name}</strong>
-                  <div className="qj-window-state">{pulse?.label?<small className="phone-emotion-empty" role="status">{pulse.label}</small>:<AssistantEmotionBadge assistantId={item.id} fallback={radio?radioStatus:flowers?'窗边养花':moment.state}/>}</div>
+                  <div className="qj-window-state">{pulse?.label?<small className="phone-emotion-empty" role="status">{pulse.label}</small>:<AssistantEmotionBadge assistantId={item.id} fallback={sceneTheme==='pig-claw'?undefined:radio?radioStatus:flowers?'窗边养花':moment.state}/>}</div>
                 </div>
                 <button type="button" className="qj-home-chat-entry" aria-label={'打开'+item.name+'的会话'} onClick={()=>enter(item.id,item.recent?.id)} {...pressHandlers(item.id)}>
                   <span className="qj-home-person-info"><span>{quote}</span></span>

@@ -91,3 +91,10 @@
 .workflow-alarm header{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .workflow-alarm header button{flex:none;border:1px solid var(--line,#d9d0c5);background:transparent;border-radius:999px;padding:5px 12px;font-size:12px;color:#99664d}
 .workflow-alarm p{margin:6px 0 0;font-size:13px;line-height:1.6}
+
+.workflow-alarm > summary{cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px}
+.workflow-alarm > summary span{flex:none;color:var(--text-secondary);font-size:var(--type-caption)}
+.workflow-alarm > summary span::after{content:" ＋"}
+.workflow-alarm[open] > summary span::after{content:" −"}
+.workflow-alarm-actions,.workflow-alarm-more[open],.workflow-alarm-more > div{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.workflow-alarm-more > summary{cursor:pointer;min-height:44px;display:grid;align-items:center;padding-inline:8px}

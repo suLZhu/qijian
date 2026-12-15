@@ -1,0 +1,172 @@
+/* Presentation only: compose, widget ownership, call state and memory hit paths stay intact. */
+.qj-preview[data-home-scene-theme=pig-claw]{
+  --pig-ink:#533829;--pig-paper:#fff6e8;--pig-cream:#fffaf3;--pig-seam:#ddac88;
+  --pig-heading:ui-rounded,"Nunito","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+}
+.qj-preview[data-home-scene-theme=pig-claw] :is(.qj-scene-wordmark,.qj-top-title,.phone-call-modal-heading h2,.memory-scroll-title strong){
+  font-family:var(--pig-heading);font-weight:650
+}
+.qj-preview[data-home-scene-theme=pig-claw] .qj-chat-topbar,
+.qj-preview[data-home-scene-theme=pig-claw] .qj-composer{background-color:#fff7eb}
+.qj-preview[data-home-scene-theme=pig-claw] .qj-chat-scroll{background-color:var(--pig-paper)}
+.qj-preview[data-home-scene-theme=pig-claw] .qj-compose-textarea{font-family:inherit}
+.qj-preview[data-home-scene-theme=pig-claw] .qj-chat :is(.qj-ai-bubble,.qj-message.mine .qj-message-content>p,.qj-user-sticker-bubble){
+  border-radius:15px;border:1px solid #ebc7a7;box-shadow:none;
+}
+.qj-preview[data-home-scene-theme=pig-claw] .qj-chat .qj-message.from .qj-ai-bubble{background:#fffaf3;color:var(--pig-ink)}
+.qj-preview[data-home-scene-theme=pig-claw] .qj-chat .qj-message.mine :is(.qj-message-content>p,.qj-user-sticker-bubble,.qj-user-voice-bubble){
+  background:#ffd6ad;color:var(--pig-ink)
+}
+.qj-preview[data-home-scene-theme=pig-claw] .qj-chat .qj-message.mine:not(.selecting):not(:has(~ .qj-message.mine)) .qj-message-content>p:first-of-type{
+  position:relative;
+}
+.qj-preview[data-home-scene-theme=pig-claw] .qj-chat .qj-message.mine:not(.selecting):not(:has(~ .qj-message.mine)) .qj-message-content>p:first-of-type::after{
+  content:"";position:absolute;inset:-13px auto auto -12px;width:24px;height:22px;pointer-events:none;
+  background:url('./assets/pig-claw-chat-pin.svg') center/contain no-repeat;
+  filter:drop-shadow(0 1px 1px #a16a5055);
+}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-desktop-theme-scope,
+.qj-preview[data-home-scene-theme=pig-claw] .phone-launcher{background-color:var(--pig-paper)}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-icon-slot:nth-child(4n+1){--enamel:#f9d9a9}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-icon-slot:nth-child(4n+2){--enamel:#dfebc9}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-icon-slot:nth-child(4n+3){--enamel:#eaddef}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-icon-slot:nth-child(4n){--enamel:#f8d9cc}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-icon-grid .phone-enamel-icon{
+  box-sizing:content-box;flex:none;padding:7px;border-radius:12px;color:#79533d;
+  background:linear-gradient(145deg,#fff7e17d,transparent 58%),var(--enamel,#f7ddb9);
+  border:1px solid #b985624d;box-shadow:inset 0 1px #fff9e9,0 2px 0 #ab765536
+}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-launcher-dock .phone-app-icon{background:transparent;box-shadow:none;color:var(--pig-ink)}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-call-full[open]{background:#fff6e8;color:var(--pig-ink)}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-call-full .phone-call-avatar{
+  inline-size:clamp(85px,29vw,118px);block-size:clamp(85px,29vw,118px);
+  outline:1px dashed #c58052;outline-offset:6px;border:1px solid #e1b396;
+}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-call-full .phone-live-time{order:3;margin:0}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-call-full .phone-call-modal-heading{padding-block:clamp(12px,8vh,66px) 12px}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-call-full .voice-call-finish-turn{background:transparent;border:0;box-shadow:none;color:#88513a}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-call-full button[aria-label="挂断"]{
+  background:#c16549;color:#fff;box-shadow:none;border-color:#c16549
+}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-call-full .phone-live-footer button:not([aria-label="挂断"]){
+  box-shadow:none;background:transparent;border-color:#bd9075;color:#6f472f
+}
+.memory-corridor .memory-scene-plush{display:none}
+.qj-preview[data-home-scene-theme=pig-claw] .memory-scene-original{display:none}
+.qj-preview[data-home-scene-theme=pig-claw] .memory-scene-plush{display:block}
+.qj-preview[data-home-scene-theme=pig-claw] .memory-corridor-traveler{
+  width:23px;height:28px;clip-path:none;background:url('./assets/pig-claw-chat-pin.svg') center bottom/contain no-repeat;
+}
+.qj-preview[data-home-scene-theme=pig-claw] .memory-scroll{
+  font-family:inherit;background:#fff0d8;border:1px dashed #bc845c;border-radius:14px;color:#6d492f
+}
+.qj-preview[data-home-scene-theme=pig-claw] .memory-scroll-text{color:#6d492f}
+.qj-preview[data-home-scene-theme=pig-claw] .memory-corridor .memory-stair-target[data-active]::after{
+  background:#557957;box-shadow:0 0 0 1px #f7efcd;
+}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-call-full .phone-live-action:not(.phone-live-hangup)>span{
+  background:transparent;border-color:#bd9075;color:#6f472f
+}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-call-full .phone-live-action[aria-pressed=true]>span{
+  background:#f7e2c6;border-color:#a26947
+}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-call-full .phone-live-hangup>span{
+  background:#b8583e;border-color:#b8583e;color:#fff9ed
+}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-enamel-icon{display:grid;place-items:center}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-call-full .phone-call-avatar,
+.qj-preview[data-home-scene-theme=pig-claw] .phone-call-full .phone-call-avatar img{border-radius:50%}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-call-full .phone-overlay-settings{
+  background:transparent;border:0;box-shadow:none;padding:3px 6px;color:#77513c;text-decoration:underline;text-decoration-color:#c19778
+}
+.qj-preview[data-home-scene-theme=pig-claw] .qj-shade-flower{
+  width:15px;border-radius:5px;background:none;mask:none;filter:none;border:1px solid #9e7459;position:relative
+}
+.qj-preview[data-home-scene-theme=pig-claw] .qj-shade-flower::before{
+  content:"";position:absolute;inset:4px 3px auto;height:1px;background:#9e7459;box-shadow:0 3px #9e7459
+}
+
+/* Printed cotton-paper underlay, behind the actual messages. Only default
+   theme chat paper opts in; flat mode and personal images stay untouched. */
+.qj-preview[data-home-scene-theme=pig-claw] .qj-chat:not([data-background=plain],[data-background^=custom]){
+  background-image:url('./assets/pig-claw-ticket-corner.svg'),url('./assets/pig-claw-chat-print.svg');
+  background-repeat:no-repeat,repeat;
+  background-position:calc(100% - 13px) calc(100% - 21px),19px 15px;
+  background-size:78px auto,258px auto;
+}
+.qj-preview[data-home-scene-theme=pig-claw] .qj-chat :is(.qj-ai-bubble,.qj-message.mine .qj-message-content>p,.qj-user-sticker-bubble){
+  background-image:none;backdrop-filter:none
+}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-launcher-home{
+  position:relative;
+}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-launcher-home::before{
+  content:"";position:absolute;z-index:0;inset:auto 15px calc(68px + env(safe-area-inset-bottom,0px)) auto;
+  width:76px;height:61px;opacity:.62;pointer-events:none;
+  background:url('./assets/pig-claw-candy-stars.svg') center/contain no-repeat;
+}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-launcher-scroll{position:relative}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-call-full .phone-call-modal-heading{position:relative}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-call-full .phone-call-modal-heading::after{
+  content:"";position:absolute;left:calc(50% + clamp(22px,9vw,38px));
+  top:calc(clamp(12px,8vh,66px) + clamp(85px,29vw,118px) - 24px);
+  width:37px;height:31px;background:url('./assets/pig-claw-thread-knot.svg') center/contain no-repeat;
+  transform:rotate(-12deg);pointer-events:none;
+}
+/* Slightly richer, matte fabric accents; retain the user wallpaper/plain opt-out. */
+.qj-preview[data-home-scene-theme=pig-claw] .qj-chat:not([data-background=plain],[data-background^=custom]){
+  background-image:url('./assets/pig-claw-ticket-corner.svg'),url('./assets/pig-claw-fabric-badges.svg'),url('./assets/pig-claw-chat-print.svg');
+  background-repeat:no-repeat,no-repeat,repeat;
+  background-position:calc(100% - 13px) calc(100% - 20px),8px 69%,19px 15px;
+  background-size:92px auto,83px auto,258px auto;
+}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-launcher-home::before{
+  inset:auto 9px calc(63px + env(safe-area-inset-bottom,0px)) 9px;
+  width:auto;height:92px;opacity:.78;
+  background-image:url('./assets/pig-claw-candy-stars.svg'),url('./assets/pig-claw-fabric-badges.svg');
+  background-size:91px auto,86px auto;
+  background-position:right 11px bottom 0,left 2px bottom -4px;
+}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-call-full .phone-call-modal-heading::before{
+  content:"";position:absolute;left:50%;top:calc(clamp(12px,8vh,66px) + 30px);
+  width:min(66vw,225px);height:68px;transform:translateX(-50%);
+  background:url('./assets/pig-claw-call-thread.svg') center/contain no-repeat;opacity:.83;pointer-events:none
+}
+
+/* Candy quilt edition: larger applique silhouettes around the reading area. */
+.qj-preview[data-home-scene-theme=pig-claw] .qj-chat:not([data-background=plain],[data-background^=custom]){
+  background-image:url('./assets/pig-claw-phone-candy-shelf.svg'),url('./assets/pig-claw-chat-print.svg');
+  background-repeat:no-repeat,repeat;
+  background-position:center bottom,19px 15px;
+  background-size:min(100%,420px) auto,212px auto;
+}
+.qj-preview[data-home-scene-theme=pig-claw] .qj-chat-topbar{border-block-end:1px dashed #c68b6b}
+.qj-preview[data-home-scene-theme=pig-claw] .qj-chat .qj-message.mine .qj-message-content>p{
+  background-color:#f9c197;border-color:#d58f6b;outline:1px dashed #fff6df;outline-offset:-3px
+}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-launcher-home::before{
+  inset:auto 0 calc(56px + env(safe-area-inset-bottom,0px)) 0;
+  width:auto;height:clamp(96px,24vh,152px);opacity:.95;
+  background-image:url('./assets/pig-claw-ticket-corner.svg'),url('./assets/pig-claw-quilt-corner.svg'),url('./assets/pig-claw-fabric-badges.svg');
+  background-repeat:no-repeat;
+  background-position:right 13px bottom 10px,left bottom,right 66px bottom 41px;
+  background-size:100px auto,min(56%,213px) auto,83px auto;
+}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-icon-slot:nth-child(4n+1){--enamel:#ffcf83}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-icon-slot:nth-child(4n+2){--enamel:#cfe2ad}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-icon-slot:nth-child(4n+3){--enamel:#dfc5e2}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-icon-slot:nth-child(4n){--enamel:#f5b9aa}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-icon-grid .phone-enamel-icon{
+  outline:1px dashed #fff8df;outline-offset:-4px;border-radius:15px
+}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-call-full .phone-call-modal-heading::before{
+  left:50%;top:calc(clamp(12px,8vh,66px) - 28px);width:min(78vw,256px);height:171px;
+  background-image:url('./assets/pig-claw-call-hoop.svg');opacity:1;z-index:0;
+}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-call-full .phone-call-modal-heading>:is(h2,.phone-live-time,.phone-call-avatar){
+  position:relative;z-index:1
+}
+.qj-preview[data-home-scene-theme=pig-claw] .phone-call-full .phone-call-modal-heading::after{z-index:2}
+.qj-preview[data-home-scene-theme=pig-claw] .memory-scroll{
+  background:#ffe2ba;border:2px dashed #bf8766;box-shadow:inset 0 0 0 4px #fff0d3
+}

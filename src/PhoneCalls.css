@@ -168,3 +168,13 @@
 }
 .phone-call-mini .phone-call-avatar {inline-size:var(--space-6);block-size:var(--space-6);border-radius:var(--radius-control);font-size:var(--type-caption)}
 .phone-overlay-settings {color:var(--text-secondary);font-size:var(--type-caption)}
+
+.phone-call-full .phone-call-minimize{min-width:44px;min-height:44px;justify-content:center;padding:0}
+.phone-call-full .phone-call-modal-heading{gap:12px;padding-block:clamp(20px,9vh,72px) 14px}
+.phone-call-full .phone-call-avatar{border-radius:50%}
+.phone-call-full .phone-live-time{margin:0;color:var(--text-secondary);font-size:var(--type-caption)}
+.phone-call-full .voice-call>button.voice-call-finish-turn{background:transparent;color:var(--text-secondary);box-shadow:none;border:0;min-height:44px;font-size:var(--type-caption)}
+.phone-call-full .voice-call .tray-close-icon{display:none}
+.phone-call-full .phone-live-action:not(.phone-live-hangup)>span{background:transparent}
+.phone-call-full .phone-live-action{min-height:44px}
+.phone-call-mini{inset-inline-start:var(--space-3);inset-inline-end:auto}

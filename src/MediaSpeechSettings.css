@@ -158,3 +158,9 @@ body.base-ui .settings-form.media-settings > :is(label,.settings-form-row) {
   font-size:var(--type-caption);
   overflow-wrap:anywhere;
 }
+
+.speech-key-entry > button {
+  flex:none;min-inline-size:2.75rem;min-block-size:var(--settings-control-height);padding-inline:var(--space-1);
+  border:0;border-left:var(--border-width) var(--border-style) var(--border-color);
+  background:var(--transparent);color:var(--text-primary);font-size:var(--type-caption);cursor:pointer;
+}

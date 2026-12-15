@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 290 355" fill="none">
+<defs>
+  <g id="fizz"><path d="M0-6c.5 4 1.7 5.3 5 6-3.3.5-4.5 2-5 6-.6-4-1.7-5.5-5-6 3.3-.7 4.4-2 5-6Z"/></g>
+  <g id="stitch"><path d="m-7 0 4-1m4 0 4 1m4 2 2 2"/></g>
+  <g id="bow"><path d="M-2 0c-12-13-15 3-1 1m5-1c12-12 14 3 1 2M-2 2l-5 5m9-5 6 5M-2 0h4v3h-4z"/></g>
+  <g id="paw"><ellipse cx="0" cy="2" rx="4" ry="3"/><circle cx="-4" cy="-3" r="1"/><circle cx="0" cy="-5" r="1"/><circle cx="4" cy="-3" r="1"/></g>
+</defs>
+<g stroke="#b7866e" stroke-width="1.05" stroke-linecap="round">
+  <use href="#stitch" transform="translate(88 18) rotate(23)" opacity=".27"/>
+  <use href="#bow" transform="translate(40 62) rotate(-18)" opacity=".21"/>
+  <use href="#stitch" transform="translate(218 62) rotate(-33)" opacity=".27"/>
+  <use href="#paw" transform="translate(192 119) rotate(-16)" opacity=".22"/>
+  <use href="#stitch" transform="translate(74 144) rotate(-22)" opacity=".27"/>
+  <use href="#stitch" transform="translate(248 181) rotate(29)" opacity=".27"/>
+  <use href="#paw" transform="translate(29 226) rotate(23)" opacity=".22"/>
+  <use href="#bow" transform="translate(159 236) rotate(16)" opacity=".27"/>
+  <use href="#stitch" transform="translate(105 276) rotate(-19)" opacity=".2"/>
+  <use href="#stitch" transform="translate(236 321) rotate(16)" opacity=".27"/>
+</g>
+<g fill="#c28763">
+  <use href="#fizz" transform="translate(132 91)" opacity=".27"/>
+  <use href="#fizz" transform="translate(256 37) scale(.75)" opacity=".22"/>
+  <use href="#fizz" transform="translate(108 192) scale(.7)" opacity=".21"/>
+  <use href="#fizz" transform="translate(22 315) scale(.92)" opacity=".23"/>
+  <use href="#fizz" transform="translate(190 298) scale(.73)" opacity=".2"/>
+</g>
+<g opacity=".3" stroke="#bf8e75" stroke-width=".9" stroke-linejoin="round">
+  <g transform="translate(212 202) rotate(-17)"><rect x="-6" y="-3" width="12" height="6" rx="2.4" fill="#efc6a8"/><path d="m-6 0-5-3v6zm12 0 5-3v6Z" fill="#efc6a8"/><path d="m-2-2 3 4m1-4 2 3"/></g>
+  <g transform="translate(65 312) rotate(14)"><circle r="5.1" fill="#e1e5bf"/><path d="M-1-1h.1m2 0h.1m-2 2h.1m2 0h.1" stroke-linecap="round"/></g>
+  <g transform="translate(267 103) rotate(19)"><path d="M-5 1c0-6 5-7 5-2 1-5 7-4 6 1-.5 3-4 4-6 6-2-2-5-4-5-5Z" fill="#f3c5af"/></g>
+  <g transform="translate(145 48) rotate(12)"><rect x="-5" y="-7" width="10" height="14" rx="2" fill="#f0d5a9"/><path d="M-2-3h4m-4 3h4m-3 3h2"/></g>
+</g>
+<g fill="#94a87b" opacity=".29"><circle cx="61" cy="104" r="1.65"/><circle cx="247" cy="239" r="1.75"/><circle cx="168" cy="19" r="1.55"/><circle cx="128" cy="326" r="1.7"/></g>
+</svg>
