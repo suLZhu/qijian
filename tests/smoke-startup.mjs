@@ -322,7 +322,7 @@ try {
   await verifyBoard(inChat)
   assert(await page.$(inChat+' [data-stone=white][aria-label="第2行第1列，白棋"]'))
   for(let column=2;column<=5;column++){
-    await page.click(cell(inChat,1,column))
+    await page.$eval(cell(inChat,1,column),el=>el.click())
     if(column<5)await turn(inChat,'黑棋落子')
   }
   await turn(inChat,'黑棋获胜')
