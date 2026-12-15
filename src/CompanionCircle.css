@@ -93,7 +93,7 @@
 .qj-circle-chat-error{padding-inline:var(--qj-pad-left) var(--qj-pad-right)}
 .qj-circle-messages{
   flex:1;min-block-size:0;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;scroll-behavior:auto;
-  padding:var(--space-2) var(--qj-pad-right) var(--space-3) var(--qj-pad-left)
+  padding:var(--space-2) var(--qj-chat-pad-inline) var(--space-3)
 }
 .qj-circle-entries{min-block-size:100%;display:flex;flex-direction:column;gap:var(--space-3)}
 .qj-circle-entries::before{content:"";flex:auto}
@@ -306,7 +306,7 @@ body.base-ui [data-default-flower].qj-preview-circle-chat{--qj-circle-radius:var
 }
 .qj-phone-calendar .qj-circle-game{grid-column:span 2;min-inline-size:0;justify-self:end;margin-block-start:var(--space-3);font-size:var(--type-meta)}
 
-.qj-circle-message.selecting{position:relative;inline-size:100%;align-self:stretch;padding-inline-start:var(--space-6);cursor:pointer}
+.qj-circle-message.selecting{position:relative;inline-size:100%;align-self:stretch;padding-inline:var(--space-6);cursor:pointer}
 .qj-circle-select{position:absolute;inset-inline-start:0;inset-block-start:var(--space-2);accent-color:var(--accent-color)}
 .qj-circle-message.is-mine .qj-message-icon-actions{justify-content:flex-end}
 .qj-circle-message .qj-message-icon-actions{display:flex;flex-wrap:wrap;margin-block-start:var(--space-half)}

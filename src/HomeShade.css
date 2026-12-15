@@ -123,8 +123,9 @@
   border-radius:0;-webkit-mask-image:none;mask-image:none;filter:none;
   background-position:center;background-size:contain;
 }
-.qj-preview[data-quick-edge=right] .qj-chat{padding-inline-end:max(var(--qj-pad-right),var(--qj-rail-grip-size))}
-.qj-preview[data-quick-edge=left] .qj-chat{padding-inline-start:max(var(--qj-pad-left),var(--qj-rail-grip-size))}
+/* The docked grip floats over the thread edge; it must not reserve a
+   one-sided 36px gutter, or the avatar on that side sits far from the
+   screen edge while the other side stays narrow. Chat pads stay mirrored. */
 
 .qj-shade-actions .qj-shade-moments{position:relative}
 

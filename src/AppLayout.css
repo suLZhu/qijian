@@ -17,6 +17,9 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
   --qj-gutter:var(--ui-content-gutter);
   --qj-safe-left:env(safe-area-inset-left,0px);--qj-safe-right:env(safe-area-inset-right,0px);
   --qj-pad-left:max(var(--qj-gutter),var(--qj-safe-left));--qj-pad-right:max(var(--qj-gutter),var(--qj-safe-right));
+  /* Chat threads mirror exactly: one inline pad for both sides, even when
+     the two safe-area insets differ (landscape notch). */
+  --qj-chat-pad-inline:max(var(--qj-gutter),var(--qj-safe-left),var(--qj-safe-right));
   --qj-chat-icon:calc(var(--space-6) + var(--space-2));
   --qj-chat-avatar:calc(var(--space-6) + var(--space-1));
   --qj-bubble-inset:var(--space-2) calc(var(--space-2) + var(--space-1) / 2);
@@ -142,7 +145,7 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 
 
 /* 聊天页面密度调整：让一行能容纳更多文字，短消息不再占据厚重的大气泡。 */
-.qj-chat{padding:var(--ui-section-gap) var(--qj-pad-right) var(--ui-section-gap) var(--qj-pad-left);gap:var(--ui-section-gap)}
+.qj-chat{padding:var(--ui-section-gap) var(--qj-chat-pad-inline);gap:var(--ui-section-gap)}
 .qj-message{max-inline-size:100%;min-inline-size:0;gap:var(--space-2)}
 /* Enlarge only the thread portraits. Spend the old gap, not the message width. */
 .qj-message>.qj-avatar{
@@ -328,7 +331,7 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 .qj-settings-tabs{margin:0 0 var(--settings-tabs-gap,var(--ui-section-gap))}
 .qj-message.selecting{
   position:relative;align-self:stretch;inline-size:100%;max-inline-size:100%;
-  padding-inline-start:calc(var(--space-6) + var(--space-2));cursor:pointer;
+  padding-inline:calc(var(--space-6) + var(--space-2));cursor:pointer;
 }
 .qj-message.selecting.mine{justify-content:flex-end}
 .qj-select-rail{
