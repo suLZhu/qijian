@@ -233,6 +233,7 @@ public class MainActivity extends BridgeActivity {
         oauthBridge = new SubscriptionOAuthBridge(this);
         webView.addJavascriptInterface(oauthBridge, "AiHomeOAuth");
         webView.addJavascriptInterface(new NotionMcpBridge(this), "AiHomeNotion");
+        webView.addJavascriptInterface(new GmailMcpBridge(this), "AiHomeGmail");
         oauthBridge.restore();
         // 系统能力：状态检测、通知、渠道、精确定时、开机恢复共用同一个桥。
         systemBridge = new SystemBridge(this);

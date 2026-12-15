@@ -9,6 +9,7 @@ const LOOKUP={type:'function',function:{
 const groups=[
   ['memory',/记忆|回忆|往事|那次|还记得|聊天记录|前情|原话|recall|memor(?:y|ies)|latent|ombre/i],
   ['notes',/notion|笔记|知识库|文档库|我的文档|页面里写/i],
+  ['mail',/gmail|邮箱|邮件|收件箱|发信|回信|草稿|search threads|get thread|get message|send message|create draft|update draft|list drafts|get draft|list labels|list filters|create filter|create label|update label|label message|label thread|unlabel|trash message|trash thread|untrash|mark message spam|mark thread spam|unmark|apply sensitive|update message labels/i],
   ['weather',/天气|气温|下雨|降水|\b(?:weather|forecast)\b/i],
   ['web',/联网|搜索网页|网页|查(?:一?下|一查)?(?:天气|新闻|资料|网址|公开信息|价格)|(?:打开|访问)(?:这个)?链接|https?:\/\/|\b(?:web|browse|url)\b/i],
   ['forum',/论坛|发帖|回帖|帖子|楼主|花园|漂流瓶|\b(?:forum|threads?|posts?|repl(?:y|ies)|drift bottles?|huayuan(?:luntan)?)\b/i],

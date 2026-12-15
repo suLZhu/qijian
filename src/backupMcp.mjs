@@ -29,7 +29,7 @@ export function prepareBackupMcp(converted, kind, targetLocal) {
     bindings.set(person+'\0'+id,{person,connectionId:id})
   }
   // Device authorization does not travel across storage modes. Keep other bindings intact.
-  const deviceOnly = new Set(own.filter(item=>item?.provider==='notion').map(item=>item.id))
+  const deviceOnly = new Set(own.filter(item=>item?.provider==='notion'||item?.provider==='gmail').map(item=>item.id))
   for (const item of own) if(!deviceOnly.has(item?.id)) add(item,'local')
   for (const item of remote.services) add(item,'server')
   for (const [person, ids] of Object.entries(ownBindings)) {

@@ -3,6 +3,7 @@ import {acceptsWorkflowReply,workflowToolEvidence,workflowEvidenceMessage} from 
 import {checkpointTaskDetails,routineTaskDetails,trialTaskDetails} from './taskChatLine.mjs'
 import {readCircleReply} from './circleReply.mjs'
 import { acknowledgeNotionAuth,cancelNotionAuth,notionAvailable,notionStatus,startNotionAuth } from './notionMcp.mjs'
+import { acknowledgeGmailAuth,cancelGmailAuth,gmailAvailable,gmailStatus,startGmailAuth } from './gmailMcp.mjs'
 import { createLatentWindowRecall } from './latentWindowRecall.mjs'
 import {NATURAL_WORKFLOW_REQUEST,workflowStepForReply,workflowConversation,workflowChatHistory,workflowReplyText} from './workflowChatReply.mjs'
 import {currentLargeChats, largeChatEnabled, largeChatPending, isChatQuota, saveLargeChats, noteActiveConversationIds, readChatStorage, reserveChatMarker, stripChatSnapshot} from './largeChatStore.mjs'
@@ -4762,6 +4763,54 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
     return ()=>window.clearInterval(timer)
   },[notionNative,tab])
   useEffect(()=>{if(notionPhase==='ready') void refreshNotion.current()},[notionPhase])
+  const gmailNative = isLocalMode() && gmailAvailable()
+  const [gmailPhase,setGmailPhase] = useState('')
+  const [gmailNote,setGmailNote] = useState('')
+  const [gmailFormOpen,setGmailFormOpen] = useState(false)
+  const [gmailClient,setGmailClient] = useState({id:'',secret:''})
+  const gmailSaving = useRef(false)
+  const finishGmail = async () => {
+    if (gmailSaving.current || !isLocalMode()) return
+    gmailSaving.current = true
+    setGmailPhase('saving')
+    try {
+      const r = await apiFetch('/api/mcp/gmail',{method:'POST'})
+      const data = await r.json().catch(()=>({}))
+      if (!r.ok || !data.connection?.id) throw new Error(data.error || '保存 Gmail 连接失败')
+      acknowledgeGmailAuth()
+      setGmailPhase(''); setGmailFormOpen(false); setGmailClient({id:'',secret:''})
+      setGmailNote('Gmail 已连接。去聊天页的「MCP」给助手绑定，即可查信、写草稿、发送、回复、转发、标签、回收站与过滤器；写操作默认先经你确认。')
+      await mcp.refresh(data.connection.id)
+    } catch(error) {
+      setGmailPhase('retry')
+      setGmailNote(error instanceof Error ? error.message : '保存 Gmail 连接失败')
+    } finally { gmailSaving.current=false }
+  }
+  const linkGmail = () => {
+    setGmailNote('')
+    if (gmailStatus().phase==='success') {void finishGmail();return}
+    try { startGmailAuth(gmailClient.id,gmailClient.secret); setGmailPhase('opening') }
+    catch(error) {setGmailNote(error instanceof Error ? error.message : '无法打开 Gmail 授权')}
+  }
+  const refreshGmail = useRef(finishGmail)
+  refreshGmail.current = finishGmail
+  useEffect(()=>{
+    if (!gmailNative || tab !== 'mcp') return
+    const poll=()=>{
+      const status=gmailStatus()
+      if(status.phase==='success'){
+        if (!gmailSaving.current) setGmailPhase(previous=>previous==='retry'?'retry':'ready')
+      } else if (status.phase==='error') {
+        acknowledgeGmailAuth()
+        setGmailPhase('')
+        setGmailNote(status.message || 'Gmail 授权未完成')
+      } else if(status.phase) setGmailPhase(status.phase)
+    }
+    poll()
+    const timer=window.setInterval(poll,500)
+    return ()=>window.clearInterval(timer)
+  },[gmailNative,tab])
+  useEffect(()=>{if(gmailPhase==='ready') void refreshGmail.current()},[gmailPhase])
 
   const [mcpEdit, setMcpEdit] = useState<string>('')
   const [mcpTest, setMcpTest] = useState<{ busy: boolean; ok?: boolean; message: string }>({ busy: false, message: '' })
@@ -4877,8 +4926,15 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
           <small>添加后所有助手都可用；到聊天窗口的「MCP」里为助手绑定服务。</small>
         </form>
       </> : <>
-        <div className="mcp-list-head">{notionNative&&!mcp.connections.some(service=>service.provider==='notion')&&<button type="button" className="mcp-notion-link" disabled={Boolean(notionPhase)&&notionPhase!=='retry'} onClick={linkNotion}>{notionPhase==='retry'?'重新保存 Notion':'连接 Notion'}</button>}<button data-icon-action="" type="button" className="mcp-settings-add" aria-label="添加 MCP 服务" onClick={() => { setMcpFormOpen(true); setMcpEdit(''); setMcpDraft({ name: '', url: '', token: '', owner: 'all' }); setMcpTest({ busy: false, message: '' }) }}><IconPlus className="ui-icon-inline" size={14}/></button></div>
+        <div className="mcp-list-head">{notionNative&&!mcp.connections.some(service=>service.provider==='notion')&&<button type="button" className="mcp-notion-link" disabled={Boolean(notionPhase)&&notionPhase!=='retry'} onClick={linkNotion}>{notionPhase==='retry'?'重新保存 Notion':'连接 Notion'}</button>}{gmailNative&&!mcp.connections.some(service=>service.provider==='gmail')&&<button type="button" className="mcp-notion-link" disabled={Boolean(gmailPhase)&&gmailPhase!=='retry'} onClick={()=>gmailPhase==='retry'?void finishGmail():setGmailFormOpen(v=>!v)}>{gmailPhase==='retry'?'重新保存 Gmail':'连接 Gmail'}</button>}<button data-icon-action="" type="button" className="mcp-settings-add" aria-label="添加 MCP 服务" onClick={() => { setMcpFormOpen(true); setMcpEdit(''); setMcpDraft({ name: '', url: '', token: '', owner: 'all' }); setMcpTest({ busy: false, message: '' }) }}><IconPlus className="ui-icon-inline" size={14}/></button></div>
         {notionNative&&(notionNote||notionPhase)&&<p className="muted mcp-notion-status" role="status">{notionNote || (notionPhase==='waiting'?'在系统浏览器授权，再返回栖间。':notionPhase==='opening'?'正在打开 Notion 授权…':'正在验证 Notion 连接…')} {['opening','waiting','exchanging'].includes(notionPhase)&&<button type="button" onClick={cancelNotionAuth}>取消</button>}{notionPhase==='retry'&&<button type="button" onClick={()=>void finishNotion()}>重试保存</button>}</p>}
+        {gmailNative&&gmailFormOpen&&<form className="resource-form" onSubmit={e=>{e.preventDefault();linkGmail()}}>
+          <small>Gmail 官方 MCP 需要你自己的 Google OAuth client（Personal mode，只供你的账号，不用应用验证）：打开 <a href="https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server" target="_blank" rel="noreferrer">Google 官方配置页</a>，按 Quick setup for personal use 建项目，Application type 选 <b>Desktop app</b>，确认勾选 <b>Use this client for an AI-powered agent</b>，把 Client ID 与 Client Secret 粘到下面。凭证只存本机 Keystore 加密区，不进备份。授权范围全开：读信、草稿、发送、回复、转发、标签、垃圾邮件、回收站、过滤器；写操作默认逐次经你确认。</small>
+          <label>Client ID<input value={gmailClient.id} onChange={e=>setGmailClient({...gmailClient,id:e.target.value})} placeholder="xxxx.apps.googleusercontent.com" autoCapitalize="off" autoCorrect="off" spellCheck={false} required/></label>
+          <label>Client Secret<input value={gmailClient.secret} onChange={e=>setGmailClient({...gmailClient,secret:e.target.value})} placeholder="GOCSPX-…" autoCapitalize="off" autoCorrect="off" spellCheck={false}/></label>
+          <div className="resource-form-actions"><button type="submit" disabled={Boolean(gmailPhase)}>去 Google 授权</button></div>
+        </form>}
+        {gmailNative&&(gmailNote||gmailPhase)&&<p className="muted mcp-notion-status" role="status">{gmailNote || (gmailPhase==='waiting'?'在系统浏览器授权，再返回栖间。':gmailPhase==='opening'?'正在打开 Gmail 授权…':'正在验证 Gmail 连接…')} {['opening','waiting','exchanging'].includes(gmailPhase)&&<button type="button" onClick={cancelGmailAuth}>取消</button>}{gmailPhase==='retry'&&<button type="button" onClick={()=>void finishGmail()}>重试保存</button>}</p>}
         <div className="mcp-tool-picker">
           {mcp.error && <p className="mcp-error" role="alert">{mcp.error} <button type="button" onClick={()=>void mcp.refresh()}>重试</button></p>}
           {mcp.loading && !mcp.connections.length && <p role="status" className="mcp-empty">正在读取 MCP 服务…</p>}
@@ -4887,11 +4943,11 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
             const count = mcp.checks[service.id]?.count
             const status = mcp.checks[service.id]?.status
             const enabled = service.enabled !== false
-            return <article className="mcp-card mcp-card-row" key={service.id} data-notion={service.provider==='notion'?'':undefined}>
+            return <article className="mcp-card mcp-card-row" key={service.id} data-notion={service.provider==='notion'||service.provider==='gmail'?'':undefined}>
               <span className="mcp-list-icon"><IconPlug size={18}/></span>
-              <span className="mcp-card-main"><b title={service.name}>{service.name}</b><small className="mcp-card-status">{service.provider==='notion'?'可搜索、读页与写入':count === undefined ? '工具数量未知' : count + ' 个工具'} · {status === 'ok' ? '已连通' : status === 'fail' ? '未连通' : status === 'unbound' ? '未绑定' : status==='disabled'||!enabled?'已停用':mcp.loading?'读取中':'未测试'}</small></span>
+              <span className="mcp-card-main"><b title={service.name}>{service.name}</b><small className="mcp-card-status">{service.provider==='notion'?'可搜索、读页与写入':service.provider==='gmail'?'查信、草稿、发送、标签、回收站、过滤器全开':count === undefined ? '工具数量未知' : count + ' 个工具'} · {status === 'ok' ? '已连通' : status === 'fail' ? '未连通' : status === 'unbound' ? '未绑定' : status==='disabled'||!enabled?'已停用':mcp.loading?'读取中':'未测试'}</small></span>
               <label className="mcp-card-enable"><input type="checkbox" className="mcp-card-switch" checked={enabled} aria-label={enabled ? '停用这个 MCP' : '启用这个 MCP'} onChange={(e) => void setMcpEnabled(service, e.target.checked)}/></label>
-              {service.provider==='notion'?<button type="button" className="mcp-notion-link" disabled={!notionNative||Boolean(notionPhase)} onClick={linkNotion}>重新授权</button>:<button data-icon-action="" type="button" className="mcp-card-edit" aria-label={'编辑 ' + service.name} title="编辑" onClick={() => startEditMcp(service)}><IconEdit size={16}/></button>}
+              {service.provider==='notion'?<button type="button" className="mcp-notion-link" disabled={!notionNative||Boolean(notionPhase)} onClick={linkNotion}>重新授权</button>:service.provider==='gmail'?<button type="button" className="mcp-notion-link" disabled={!gmailNative||Boolean(gmailPhase)} onClick={()=>setGmailFormOpen(true)}>重新授权</button>:<button data-icon-action="" type="button" className="mcp-card-edit" aria-label={'编辑 ' + service.name} title="编辑" onClick={() => startEditMcp(service)}><IconEdit size={16}/></button>}
               <button data-icon-action="" type="button" className="mcp-card-delete" aria-label={'删除 ' + service.name} title="删除" onClick={() => void removeMcp(service)}><IconClose size={16}/></button>
             </article>
           })}

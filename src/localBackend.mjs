@@ -1,4 +1,5 @@
 import { createNotionMcpClient, disconnectNotion, isNotionAllowedTool, notionLinked, NOTION_MCP_URL } from './notionMcp.mjs'
+import { createGmailMcpClient, disconnectGmail, isGmailAllowedTool, gmailLinked, GMAIL_MCP_URL } from './gmailMcp.mjs'
 import {listMcpToolCatalog} from './mcpToolCatalog.mjs'
 import {currentLargeChats, durableSnapshot, largeChatEnabled, stripChatSnapshot, warmupLargeChats} from './largeChatStore.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
@@ -446,6 +447,7 @@ async function mcpOpen(url, token, customHeaders) {
 const localMcpPool = createMcpConnectionPool({
   createClient: async ({url, token, headers, provider}) => {
     if (provider === 'notion') return createNotionMcpClient()
+    if (provider === 'gmail') return createGmailMcpClient()
     const sid = await mcpOpen(url, token, headers)
     let nextId = 2
     return {client: {
@@ -462,7 +464,9 @@ const localMcpPool = createMcpConnectionPool({
 async function mcpTools(url, token, id = 'test:'+url, headers = {}, signal, provider) {
   const tools = await localMcpPool.use(id, JSON.stringify([url,token,headers,provider]), {url,token,headers,provider}, client =>
     listMcpToolCatalog(params=>client.rpc('tools/list',params),{signal}))
-  return provider === 'notion' ? tools.filter(tool => isNotionAllowedTool(tool.name)) : tools
+  if (provider === 'notion') return tools.filter(tool => isNotionAllowedTool(tool.name))
+  if (provider === 'gmail') return tools.filter(tool => isGmailAllowedTool(tool.name))
+  return tools
 }
 
 // 本地 SSE 与看板共享同一事件源；关闭流时取消订阅及心跳。
@@ -1076,6 +1080,19 @@ export async function localHandle(path, init) {
         return json(200, {connection})
       } catch { return json(500, {error:'Notion 已授权，但服务目录保存失败，请回到 MCP 重试'}) }
     }
+    if (p === '/api/mcp/gmail' && method === 'POST') {
+      if (!gmailLinked()) return json(409, {error:'Gmail 尚未完成授权'})
+      const all = readMcpCatalog()
+      const previous = all.find(row => row.provider === 'gmail')
+      if (!previous && all.length >= 200) return json(507, {error:'本机 MCP 服务已达容量上限'})
+      const connection = {id:previous?.id || uuid(), name:'Gmail', url:GMAIL_MCP_URL, transport:'httpStream',
+        provider:'gmail', enabled:previous?.enabled !== false, updated_at:nowISO()}
+      try {
+        writeJSON(K.mcp, [connection,...all.filter(row => row.provider !== 'gmail')])
+        if (previous) await localMcpPool.drop(previous.id)
+        return json(200, {connection})
+      } catch { return json(500, {error:'Gmail 已授权，但服务目录保存失败，请回到 MCP 重试'}) }
+    }
     if (p === '/api/mcp' && method === 'POST') {
       const b = await readBody(init)
       const name = String(b.name || '').trim().slice(0, 120)
@@ -1104,6 +1121,7 @@ export async function localHandle(path, init) {
       for (const person of Object.keys(bindings)) bindings[person] = bindings[person].filter(id => id !== mcpMatch[1])
       try { writeJSON(K.mcp, next); writeJSON(K.mcpBindings, bindings) } catch { return json(500, { error: '本地删除失败' }) }
       if (all.some(row => row.id === mcpMatch[1] && row.provider === 'notion')) disconnectNotion()
+      if (all.some(row => row.id === mcpMatch[1] && row.provider === 'gmail')) disconnectGmail()
       return json(200, { ok: true })
     }
     if (mcpMatch && method === 'PUT' && !mcpMatch[2]) {
@@ -1113,6 +1131,8 @@ export async function localHandle(path, init) {
       if (i < 0) return json(404, { error: '未找到 MCP 服务' })
       if (all[i].provider === 'notion' && ['url','token','headers','name'].some(key => Object.hasOwn(b,key)))
         return json(400, {error:'Notion 官方地址和授权不能手动修改，请重新授权'})
+      if (all[i].provider === 'gmail' && ['url','token','headers','name'].some(key => Object.hasOwn(b,key)))
+        return json(400, {error:'Gmail 官方地址和授权不能手动修改，请重新授权'})
       const name = String(b.name ?? all[i].name).trim().slice(0, 120)
       const url = String(b.url ?? all[i].url).trim()
       if (!name || !/^https?:\/\//i.test(url)) return json(400, { error: '服务名称或地址无效' })
