@@ -262,7 +262,7 @@ try {
   assert.equal(await page.$('.phone-icon-grid [aria-label="情绪看板"]'),null)
   await assertGlyphPaint(gameIcon+' .ui-icon-default',{whole:true})
   for(const icon of ['聊天','通话','记忆回廊','夜梦回响','私人相册'])await assertGlyphPaint('.phone-launcher-dock [aria-label="'+icon+'"] .ui-icon-default')
-  assert.equal(await page.$$('.phone-icon-slot').then(rows=>rows.length),3)
+  assert.equal(await page.$$('.phone-icon-slot').then(rows=>rows.length),4) // 169 糖罐新增一个小手机图标位
   assert.deepEqual(await page.$$eval('.phone-launcher-dock button',rows=>rows.map(row=>row.getAttribute('aria-label'))),['聊天','通话','记忆回廊','夜梦回响','私人相册'])
   const previousGameIndex=await page.$eval(gameIcon,el=>Array.from(el.closest('.phone-icon-grid').children).indexOf(el.closest('.phone-icon-slot')))
   assert(previousGameIndex>0,'Game should have an earlier slot to move into')
