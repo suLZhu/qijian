@@ -32,3 +32,5 @@ test('说明页：正文展开才渲染，整页懒挂载', () => {
   assert.match(src, /guideOpened&&/)
   assert.match(src, /const RequestDiagnostics = lazy/)
 })
+
+// CI rerun marker 6.47
