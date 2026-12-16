@@ -5,7 +5,8 @@ import {apiFetch, isLocalMode} from './apiBase.mjs'
 import {backupKind, collectBackupLocal, makeBackupEnvelope, backupFileName} from './backups.mjs'
 import {isAssistantBackupKind, scopeAssistantBackup, scopedChatAssetIds} from './backupAssistant.mjs'
 import {collectBackupIndexed} from './backupIndexed.mjs'
-import {backupFilesAvailable, saveBackupFile, readBackupFile} from './nativeSystem.mjs'
+import {backupFilesAvailable, saveBackupFile, readBackupFile, listBackupFiles, deleteBackupFile} from './nativeSystem.mjs'
+import {backupDateKey, readBackupPlanState, readBundleIndex, runBackupPlan} from './backupPlan.mjs'
 import {attachBackupManifest, verifyBackupManifest} from './backupManifest.mjs'
 import {parseBackup} from './backups.mjs'
 
@@ -144,8 +145,43 @@ async function saveVerifiedFullBackup(people, label, action, options = {}) {
   return actualName
 }
 
+// 更新前备份（192 轻量化）：不再整库全量写+读回比对。
+// 今日已有自动备份直接跳过；否则只跑每日分类增量（没变化的分类不存、
+// 轻校验不逐类解压）。进度经 onProgress 往外报，hasFallback 表示已有
+// 旧备份兜底（超时可跳过继续安装由调用方决定）。
+/** @param {string[]} people @param {any} [options] */
 export async function savePreUpdateBackup(people, options = {}) {
-  return saveVerifiedFullBackup(people, '更新前', '更新', options)
+  if (!(options.available || backupFilesAvailable)()) throw new Error('本机备份服务不可用，已取消更新')
+  const storage = options.storage || globalThis.localStorage
+  const now = options.now ?? Date.now()
+  const today = backupDateKey(new Date(now))
+  const index = readBundleIndex(storage)
+  const state = readBackupPlanState(storage)
+  const hasFallback = index.length > 0
+  const report = info => options.onProgress?.({ hasFallback, ...info })
+  const todayEntry = index.find(entry => entry.date === today)
+  if (!options.force && (todayEntry || state.lastDailyDate === today)) {
+    report({ stage: 'skipped', percent: 100, label: '今天已经备份过，直接更新' })
+    return { skipped: 'today', saved: todayEntry ? [todayEntry.name] : [], hasFallback }
+  }
+  report({ stage: 'start', percent: 5, label: '正在准备更新前备份…' })
+  const result = await runBackupPlan({
+    people, storage, now, forceMode: 'daily', lightVerify: true,
+    available: options.available || backupFilesAvailable,
+    list: options.list || listBackupFiles,
+    save: options.save || saveBackupFile,
+    read: options.read || readBackupFile,
+    remove: options.remove || deleteBackupFile,
+    build: options.build || ((kind, ids) => buildBackupPayload(kind, ids, options)),
+    onProgress: report,
+    validate: full => {
+      if (options.requiredState?.conversations && full.data?.local?.['ai-home.conversations'] !== JSON.stringify(options.requiredState.conversations)) throw new Error('最新聊天尚未保存到本机，已取消更新，请稍后重试')
+      if (options.verify && !options.verify()) throw new Error('备份期间数据发生变化，已取消更新，请重试')
+    },
+  })
+  if (options.verify && !options.verify()) throw new Error('备份期间数据发生变化，已取消更新，请重试')
+  if (result.skipped === 'unchanged') report({ stage: 'skipped', percent: 100, label: '数据没变化，不用重复备份' })
+  return { ...result, hasFallback }
 }
 
 // 恢复前保险：覆盖恢复前先把当前整体数据存一份并校验，存不好就不恢复。

@@ -58,7 +58,7 @@ import {isAssistantWorkflowTool,runAssistantWorkflowTool} from './workflowAssist
 import {isGomokuTitle} from './phoneWidgets/gomoku.mjs'
 import { RichText } from './RichText'
 import {albumChatContext,handleWidgetRequest,widgetStorageKey} from './widgetContext.mjs'
-import { maintainFixedDirectory, saveFixedDirectory } from './fixedMemoryDirectory.mjs'
+import { maintainFixedDirectory } from './fixedMemoryDirectory.mjs'
 import { RequestDiagnostics } from './RequestDiagnostics'
 import { DREAM_UPDATED } from './dreamRunner.mjs'
 import {activatePreviouslyImportedMemories} from './operitImport.mjs'
@@ -784,6 +784,10 @@ export default function App() {
   // 不再定时自动收回——用户要在里面翻历史会话、重命名，自动收回会打断操作。
   const [sidebarOpen,setSidebarOpen]=useState(false)
   useEffect(()=>{ (window as any).AiHomeGuide=GUIDE_MARKDOWN; return ()=>{ delete (window as any).AiHomeGuide } },[])
+  // 更新前备份进度浮层（192）：显示正在备份什么+百分比，不许无提示卡住；
+  // 有旧备份兜底时，超过 30 秒可跳过、90 秒自动跳过继续安装。
+  const [updateBackup,setUpdateBackup]=useState<{label:string,percent:number,canSkip:boolean}|null>(null)
+  const updateBackupSkipRef=useRef<(()=>void)|null>(null)
   useEffect(() => {
     const prepare = () => {
       const bridge = (window as any).AiHomeSystem
@@ -791,9 +795,24 @@ export default function App() {
       if (Object.values(sendingScopes).some(Boolean)) { bridge.completeUpdateBackup(false, '助手正在生成，请结束后再更新'); return }
       if (!latestSnapshot.current) { bridge.completeUpdateBackup(false, '应用数据尚未准备好，请稍后重试'); return }
       const snapshot = latestSnapshot.current
-      void (isLocalMode() ? saveFixedDirectory({preUpgrade:true}) : Promise.resolve()).then(()=>savePreUpdateBackup(assistants.map(a=>a.id), {requiredState:snapshot,verify:()=>latestSnapshot.current===snapshot && Object.keys(sendAbortRef.current).length===0})).then(
-        () => bridge.completeUpdateBackup(true, ''),
-        (error:unknown) => bridge.completeUpdateBackup(false, error instanceof Error ? error.message : '备份失败'),
+      let settled=false, hasFallback=false
+      const startedAt=Date.now()
+      const finish=(ok:boolean,error='')=>{ if(settled)return; settled=true; updateBackupSkipRef.current=null; setUpdateBackup(null); bridge.completeUpdateBackup(ok,error) }
+      updateBackupSkipRef.current=()=>{ if(hasFallback) finish(true) }
+      setUpdateBackup({label:'正在准备更新前备份…',percent:5,canSkip:false})
+      const tick=window.setInterval(()=>{
+        if(settled){ window.clearInterval(tick); return }
+        const elapsed=Date.now()-startedAt
+        if(hasFallback&&elapsed>90000){ window.clearInterval(tick); finish(true); return }
+        if(hasFallback&&elapsed>30000) setUpdateBackup(old=>old?{...old,canSkip:true}:old)
+      },1000)
+      void savePreUpdateBackup(assistants.map(a=>a.id), {
+        requiredState:snapshot,
+        verify:()=>latestSnapshot.current===snapshot && Object.keys(sendAbortRef.current).length===0,
+        onProgress:(info:any)=>{ hasFallback=!!info.hasFallback; if(!settled) setUpdateBackup({label:String(info.label||'正在备份…'),percent:Math.min(100,Math.max(0,Number(info.percent)||0)),canSkip:hasFallback&&Date.now()-startedAt>30000}) },
+      }).then(
+        () => { window.clearInterval(tick); finish(true) },
+        (error:unknown) => { window.clearInterval(tick); if(hasFallback) finish(true); else finish(false, error instanceof Error ? error.message : '备份失败') },
       )
     }
     ;(window as any).__aihomePrepareUpdateBackup = prepare
@@ -4487,6 +4506,7 @@ export default function App() {
     {unlockCardView&&<div className="unlock-card" role="status"><div className="unlock-card-head">{characters[YANSHUO]?.avatar?<img src={characters[YANSHUO].avatar} alt=""/>:<span className="unlock-card-initial">言</span>}<b>{displayName(YANSHUO)}</b><span className="unlock-card-face">{unlockCardView.face}</span></div><div className="unlock-card-title">已解锁</div><p>{unlockCardView.message}</p>{unlockCardView.app&&<small>「{unlockCardView.app}」已放行</small>}<button type="button" onClick={()=>setUnlockCardView(null)}>知道了，别告诉他</button></div>}
     {toast&&(()=>{const env=['proactive_result','hearing_result'].includes(toast.kind)?parseTaskEnvelope(toast.content):null;return <div className="inbox-toast" role="status"><button type="button" className="inbox-toast-main" onClick={()=>openInboxMessage(toast)}><b><IconMail className="ui-icon-inline" size={14}/> {displayName(toast.person)} · {env?(toast.kind==='hearing_result'?'听觉消息':'主动消息'):toast.kind==='test'?'通知测试':'新消息'}</b><span>{env?env.answer||'（任务已完成，无文字总结）':toast.content}</span><small>{env?'点击查看结果会话':'点击打开聊天'}</small></button><button data-icon-action="" type="button" aria-label="收起消息" className="inbox-toast-dismiss" onClick={()=>setToast(null)}><IconClose size={15}/></button></div>})()}
     {fallbackNotice ? <div className="cloud-status error fallback-notice" role="status"><span><IconWarning className="ui-icon-inline" size={14}/> {fallbackNotice}</span><button onClick={()=>{setFallbackNotice('');setOpenSettingsSignal(value=>value+1)}}>去设置重新连接</button><button onClick={()=>setFallbackNotice('')}>知道了</button></div> : ((!isLocalMode()||cloudStatus==='error')&&cloudStatus!=='saved' && <div className={'cloud-status '+cloudStatus} role="status"><span>{cloudStatus==='saving'?(isLocalMode()?'本地保存中…':'云端保存中…'):cloudStatus==='error'?(isLocalMode()?'本地保存失败，请检查浏览器存储空间':'云端暂不可用，本地数据已保留'):'连接云端…'}</span>{cloudStatus==='error'&&<button onClick={retryCloudConnection}>{isLocalMode()?'重试保存':'重连云端'}</button>}</div>)}
+    {updateBackup&&<div className="update-backup-overlay" role="status" aria-live="polite"><div className="update-backup-card"><b>更新前备份</b><p>{updateBackup.label}</p><div className="update-progress" role="progressbar" aria-valuenow={updateBackup.percent} aria-valuemin={0} aria-valuemax={100} aria-label="更新前备份进度"><span style={{width:updateBackup.percent+'%'}}/><small>{updateBackup.percent}%</small></div>{updateBackup.canSkip&&<button type="button" onClick={()=>updateBackupSkipRef.current?.()}>跳过备份，直接安装</button>}</div></div>}
     <UiDialogHost/>
     <WebBrowser page={webPage} onClose={() => setWebPage(null)}/>
     <SystemSetupSheet active={authStatus === 'signedIn'}/>

@@ -685,3 +685,7 @@ html:is([data-keyboard="open"],[data-keyboard-native="open"]) .qj-composer>.qj-p
 /* 备份页云同步与页内收行同款卡片行 */
 .qj-settings-content .qj-settings-disclosure[data-settings-disclosure=cloud]{margin-block-start:var(--ui-section-gap);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-card,14px);background:var(--bg-surface);padding:0 var(--space-2)}
 .qj-settings-content .qj-settings-disclosure[data-settings-disclosure=cloud]>summary{padding:var(--space-2) 0;min-block-size:0}
+.update-backup-overlay{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;background:rgba(60,45,30,.35);padding:24px}
+.update-backup-card{background:var(--surface,#fffaf0);color:var(--ink,#403b35);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-card,16px);padding:20px;width:min(340px,100%);text-align:center}
+.update-backup-card p{margin:10px 0 4px}
+.update-backup-card button{margin-top:12px}

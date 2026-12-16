@@ -155,7 +155,7 @@ export function isAutoBackupName(name) {
 }
 
 // 把选中的分类 payload 打成束文件文本（每类 gzip+base64，带哈希与大小）。
-export async function buildBundle({ mode, date = new Date(), categories }) {
+export async function buildBundle({ mode, date = new Date(), categories, onProgress }) {
   const packed = {}
   for (const category of BACKUP_CATEGORIES) {
     const payload = categories?.[category.id]
@@ -163,6 +163,7 @@ export async function buildBundle({ mode, date = new Date(), categories }) {
     await attachBackupManifest(payload)
     const text = JSON.stringify(payload)
     const gz = await gzipText(text)
+    onProgress?.({ stage: 'pack', category: category.id, label: '正在压缩「' + category.label + '」' })
     packed[category.id] = {
       hash: await categoryHash(payload),
       rawBytes: new TextEncoder().encode(text).length,
@@ -277,7 +278,7 @@ export function dueBackupMode(state, now = Date.now(), files = []) {
 
 // 跑一次自动备份：到期才存，逐份读回校验（束可解析+分类哈希），
 // 成功才记状态；随后按保留规则清理。deps 与 autoSnapshot 同形状。
-export async function runBackupPlan({ people, storage, now = Date.now(), available, list, save, read, remove, build, forceMode = '' }) {
+export async function runBackupPlan({ people, storage, now = Date.now(), available, list, save, read, remove, build, forceMode = '', onProgress, lightVerify = false, validate }) {
   const state = readBackupPlanState(storage)
   if (!state.enabled && !forceMode) return { skipped: 'disabled', saved: [], pruned: [] }
   if (!available()) return { skipped: 'unavailable', saved: [], pruned: [] }
@@ -287,10 +288,15 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
   const mode = forceMode || dueBackupMode(state, now, existing)
   if (!mode) return { skipped: 'not-due', saved: [], pruned }
   const date = new Date(now)
+  onProgress?.({ stage: 'collect', percent: 10, label: '正在整理数据…' })
   const full = await build('full', people)
+  if (validate) validate(full)
   const split = splitFullPayload(full)
   const hashes = {}
-  for (const c of BACKUP_CATEGORIES) hashes[c.id] = await categoryHash(split[c.id])
+  for (const [i, c] of BACKUP_CATEGORIES.entries()) {
+    onProgress?.({ stage: 'hash', percent: 20 + i * 5, label: '正在核对「' + c.label + '」有没有变化…' })
+    hashes[c.id] = await categoryHash(split[c.id])
+  }
   let selected = split
   if (mode === 'daily') {
     const changed = dailyIncrementPlan(hashes, state.hashes).filter(item => item.changed).map(item => item.id)
@@ -301,8 +307,10 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
     }
     selected = Object.fromEntries(changed.map(id => [id, split[id]]))
   }
-  const content = await buildBundle({ mode, date, categories: selected })
+  const packIds = Object.keys(selected)
+  const content = await buildBundle({ mode, date, categories: selected, onProgress: info => onProgress?.({ ...info, percent: 45 + Math.round(30 * (packIds.indexOf(info.category) + 1) / Math.max(1, packIds.length)) }) })
   const name = bundleFileName(mode, date)
+  onProgress?.({ stage: 'save', percent: 85, label: '正在写入备份文件…' })
   const result = save(name, content)
   if (!result?.ok) throw new Error(result?.error || '备份写入失败')
   const actualName = result.name || name
@@ -310,7 +318,13 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
   if (!back?.ok || back.content !== content) throw new Error('备份读回校验失败')
   const bundle = parseBundle(back.content)
   if (!bundle) throw new Error('备份读回校验失败')
-  for (const id of Object.keys(bundle.categories)) await decodeBundleCategory(bundle, id)
+  onProgress?.({ stage: 'verify', percent: 95, label: '正在校验备份…' })
+  // 轻校验（更新前）：读回内容一致 + 每类带哈希即可，不逐类解压大库。
+  if (lightVerify) {
+    for (const entry of Object.values(bundle.categories)) if (!entry?.hash || !entry?.data) throw new Error('备份读回校验失败')
+  } else {
+    for (const id of Object.keys(bundle.categories)) await decodeBundleCategory(bundle, id)
+  }
   // 手动备份不更新增量基线/到期记录：手动文件被删后每日增量不能缺底。
   if (mode === 'weekly') state.lastWeeklyAt = now
   if (mode === 'daily' || mode === 'weekly') {
@@ -322,5 +336,6 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
   index.push(bundleIndexEntry(actualName, bundle))
   writeBundleIndex(storage, index)
   for (const pruneName of retentionPrunePlan(list(), { now })) if (remove(pruneName)) pruned.push(pruneName)
+  onProgress?.({ stage: 'done', percent: 100, label: '备份完成' })
   return { mode, saved: [actualName], pruned, categories: Object.keys(bundle.categories) }
 }
