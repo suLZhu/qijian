@@ -9,7 +9,7 @@ const q=s=>document.querySelector(s)
 const check=(value,why)=>{if(!value)throw Error(why)}
 async function until(fn,why){for(let i=0;i<90;i++){const value=fn();if(value)return value;await wait(30)}throw Error(why)}
 const at=(h,m)=>new Date(2026,11,12,h,m).toISOString()
-const messages=[{id:'u',role:'user',content:'你好',at:at(19,56)},{id:'a1',role:'assistant',content:'你好呀',at:at(19,57),reasoning:'正在思考',usage:{promptTokens:479562,completionTokens:5128,cachedTokens:304128,tokensPerSecond:457.8,elapsedMs:13300}}]
+const messages=[{id:'u',role:'user',content:'你好',at:at(19,56)},{id:'a1',role:'assistant',content:'你好呀 [链接](https://example.com)',at:at(19,57),reasoning:'正在思考',usage:{promptTokens:479562,completionTokens:5128,cachedTokens:304128,tokensPerSecond:457.8,elapsedMs:13300}}]
 try{
  const root=createRoot(q('#app'))
  root.render(React.createElement(AppLayout,{assistants:[{id:'a',name:'助手'}],person:'a',messages,conversations:{a:[{id:'c',title:'聊天',messages}]},activeIds:{a:'c'},
@@ -58,6 +58,33 @@ try{
  }
  q('.qj-message.from [aria-label="关闭操作"]').click()
  await until(()=>!q('.qj-message [aria-label="删除消息"]'),'关闭操作后垃圾桶仍显示')
+ // 点一下气泡出现操作栏，再点收起；图标小而贴拢。
+ const tapBubble=el=>{el.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',clientX:20,clientY:20}));el.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerType:'touch'}));el.click()}
+ tapBubble(bubble.querySelector('.rich-text'))
+ const tapMenu=await until(()=>q('.qj-message.from .qj-message-actions'),'点一下气泡没有出现操作栏')
+ const actionButtons=[...tapMenu.querySelectorAll('button[data-icon-action]')]
+ check(actionButtons.length>=5,'单击操作栏图标不全')
+ const rects=actionButtons.map(b=>b.getBoundingClientRect())
+ check(rects.every(r=>Math.abs(r.width-28)<.6&&Math.abs(r.height-28)<.6),'操作图标按钮不是 28px：'+rects.map(r=>r.width+'x'+r.height).join(','))
+ check(Math.abs(rects[1].left-rects[0].right-2)<.6,'操作图标间距不是 2px')
+ const glyph=actionButtons[0].querySelector('.ui-icon-image').getBoundingClientRect()
+ check(Math.abs(glyph.width-14)<.6&&Math.abs(glyph.height-14)<.6,'操作图标字形不是 14px')
+ tapBubble(bubble.querySelector('.rich-text'))
+ await until(()=>!q('.qj-message.from .qj-message-actions'),'再点气泡没有收起操作栏')
+ // 思考过程和链接点击不误触操作栏。
+ bubble.querySelector('.reasoning summary').click()
+ await wait(60)
+ check(!q('.qj-message.from .qj-message-actions'),'点思考过程误触操作栏')
+ window.open=()=>null
+ bubble.querySelector('.rich-text a').click()
+ await wait(60)
+ check(!q('.qj-message.from .qj-message-actions'),'点链接误触操作栏')
+ // 用户气泡同样单击切换。
+ const mineBubble=q('.qj-message.mine .qj-message-content>p')
+ tapBubble(mineBubble)
+ await until(()=>q('.qj-message.mine .qj-message-actions'),'点用户气泡没有出现操作栏')
+ tapBubble(mineBubble)
+ await until(()=>!q('.qj-message.mine .qj-message-actions'),'再点用户气泡没有收起操作栏')
  bubble.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',clientX:20,clientY:20}))
  ;(await until(()=>q('.qj-message.from [aria-label="多选消息"]'),'多选入口没出现')).click()
  bubble.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerType:'touch'}))

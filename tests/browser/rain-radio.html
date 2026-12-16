@@ -97,6 +97,15 @@ try{
   const hit=document.elementFromPoint(r.x+Math.min(4,r.width/2),r.y+r.height/2)
   test(hit&&name.contains(hit),'群聊名字被头像框盖住')
  }
+ // 群聊同样点一下气泡出现小图标操作栏，再点收起。
+ const groupBubble=q('.qj-circle-message:not(.is-mine) p')
+ groupBubble.click()
+ const groupMenu=await until('.qj-circle-message:not(.is-mine) .qj-message-actions')
+ const groupButtons=[...groupMenu.querySelectorAll('button[data-icon-action]')]
+ test(groupButtons.length>=5&&groupButtons.every(b=>{const r=b.getBoundingClientRect();return Math.abs(r.width-28)<.6&&Math.abs(r.height-28)<.6}),'群聊操作图标不是 28px 小图标')
+ groupBubble.click()
+ for(let i=0;i<50&&q('.qj-circle-message .qj-message-actions');i++)await new Promise(r=>setTimeout(r,24))
+ test(!q('.qj-circle-message .qj-message-actions'),'群聊再点气泡没有收起操作栏')
  root.render(React.createElement('section',{className:'qj-preview', 'data-radio':true, style:{height:'100dvh',display:'flex',flexDirection:'column'}},
    React.createElement('header',{className:'qj-topbar'},React.createElement('div',{className:'qj-top-title'},React.createElement('strong',null,'夜梦回响'))),
    React.createElement('main',{className:'qj-main','data-dream-reader':true,style:{flex:1,display:'flex',padding:'10px 12px 14px'}},

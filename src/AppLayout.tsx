@@ -433,6 +433,14 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     document.addEventListener('keydown',escape)
     return ()=>{document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',escape)}
   },[shownMessageInfo])
+  useEffect(()=>{
+    if(!messageAction)return
+    const outside=(event:PointerEvent)=>{
+      if(event.target instanceof Element&&!event.target.closest('.qj-message'))setMessageAction(null)
+    }
+    document.addEventListener('pointerdown',outside,true)
+    return ()=>document.removeEventListener('pointerdown',outside,true)
+  },[messageAction])
   const [selection,setSelection]=useState<{scope:string;ids:string[]}|null>(null)
   const [posterOpen,setPosterOpen]=useState(false)
   const selecting=selection?.scope===scope
@@ -984,6 +992,16 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             onClickCapture={event=>{
               if(!selecting||!m.id||(event.target as HTMLElement).closest('.qj-select-rail'))return
               event.preventDefault();event.stopPropagation();toggleSelected(m.id)
+            }}
+            onClick={event=>{
+              // 点一下气泡切换操作栏；长按刚触发/拖动滚动后的 click 不算点按。
+              if(selecting||suppressPhotoTap.current||(!m.id&&!photos.length))return
+              const target=event.target as HTMLElement
+              if(!target.closest('.qj-message-content'))return
+              if(target.closest('button,input,textarea,select,summary,a,[role="button"],[data-chat-photo-open],.qj-message-actions,.qj-message-info,.qj-html-preview,.reasoning,iframe'))return
+              if(window.getSelection()?.toString())return
+              if(messageAction?.scope===scope&&messageAction.id===actionId)setMessageAction(null)
+              else openMessageAction(target)
             }}>
             {selecting&&m.id&&<label className="qj-select-rail"><input type="checkbox" checked={selected.includes(m.id)}
               aria-label={'选择第 '+(historyStart+i+1)+' 条消息'} onChange={()=>toggleSelected(m.id!)}/></label>}{m.role!=='user'&&display.assistantAvatar&&<span className="qj-avatar" {...avatarFrameProps(props.avatarFrameTheme,displayName(person),false,display.avatarShape!=='square',person)}>{avatar(person)}</span>}

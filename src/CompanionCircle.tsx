@@ -281,6 +281,14 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     })
   },[chatOpen,selected,messageAction,albumImage,posterOpen,messageEdit])
   useEffect(()=>{
+    if(!messageAction)return
+    const outside=(event:PointerEvent)=>{
+      if(event.target instanceof Element&&!event.target.closest('.qj-circle-message'))setMessageAction('')
+    }
+    document.addEventListener('pointerdown',outside,true)
+    return ()=>document.removeEventListener('pointerdown',outside,true)
+  },[messageAction])
+  useEffect(()=>{
     if(!notice)return
     const timer=setTimeout(()=>setNotice(''),2300)
     return ()=>clearTimeout(timer)
@@ -500,7 +508,15 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
               onPointerMove={event=>{const start=hold.current;if(start&&Math.hypot(event.clientX-start.x,event.clientY-start.y)>10){suppressPhoto.current=true;stopHold()}}}
               onPointerUp={stopHold} onPointerCancel={stopHold} onPointerLeave={stopHold}
               onContextMenu={event=>{if(!selected){event.preventDefault();stopHold();suppressPhoto.current=true;setMessageAction(row.id)}}}
-              onClickCapture={event=>{if(selected&&!(event.target as Element).closest('.qj-circle-select')){event.preventDefault();event.stopPropagation();toggleSelected(row.id)}}}>
+              onClickCapture={event=>{if(selected&&!(event.target as Element).closest('.qj-circle-select')){event.preventDefault();event.stopPropagation();toggleSelected(row.id)}}}
+              onClick={event=>{
+                // 点一下气泡切换操作栏；长按刚触发/拖动滚动后的 click 不算点按。
+                if(selected||suppressPhoto.current)return
+                const target=event.target as HTMLElement
+                if(target.closest('.qj-circle-face,button,input,textarea,select,summary,a,[role="button"],[data-chat-photo-open],.qj-message-actions,.reasoning,iframe'))return
+                if(window.getSelection()?.toString())return
+                setMessageAction(messageAction===row.id?'':row.id)
+              }}>
               {selected&&<input className="qj-circle-select" type="checkbox" checked={selected.includes(row.id)} aria-label={'选择消息：'+(row.text.slice(0,25)||'图片')}
                 onClick={event=>{event.stopPropagation();toggleSelected(row.id)}} readOnly/>}
               <Face member={member} theme={avatarFrameTheme} round={avatarFrameRound} mine={row.authorId===null}/><div><small>{member.name}</small>
