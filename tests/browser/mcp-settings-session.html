@@ -74,9 +74,9 @@ try {
    check(style.backgroundColor==='rgba(0, 0, 0, 0)'&&style.borderTopWidth==='0px'&&getComputedStyle(button,'::before').content==='none','MCP 图标仍有背景或边框：'+button.className+' '+style.backgroundColor+' '+style.borderTopWidth)
  }
  const targets=[enable,edit,remove].map(el=>el.getBoundingClientRect())
- check(targets.every(rect=>rect.width>=44&&rect.height>=44),'右侧操作没有独立的 44 像素点击区域')
+ check(targets.slice(1).every(rect=>rect.width>=28&&rect.height>=28&&rect.width<=32)&&targets[2].right-targets[0].left<=170,'右侧操作没有紧凑排列 '+JSON.stringify(targets.map(r=>[r.width,r.height,r.left,r.right])))
  check(targets[0].right<targets[1].left&&targets[1].right<targets[2].left,'相邻点击区没有分隔')
- check(row.getBoundingClientRect().height>=60&&row.scrollWidth<=row.clientWidth,'列表行太挤或窄屏溢出')
+ check(row.getBoundingClientRect().height>=44&&row.scrollWidth<=row.clientWidth,'列表行太挤或窄屏溢出')
  check(getComputedStyle(enabled).backgroundColor==='rgb(255, 255, 255)','MCP 勾选框仍是黑底')
  const clickEdge=el=>{
    const rect=el.getBoundingClientRect(),hit=document.elementFromPoint(rect.left+4,rect.top+4)

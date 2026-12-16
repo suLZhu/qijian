@@ -60,7 +60,7 @@ import './NightWhiteSkin.css'
 import {ChatQuickToolTile} from './ChatQuickToolTile'
 import './SettingsForm.css'
 import './SettingsPaper.css'
-import { AssistantIconsContext, IconBook, IconPlug, IconBack, IconChevronRight, IconArrowBottom, IconClose, IconPlus, IconSend, IconStop, IconPhoto, IconFile, IconCamera, IconChart, IconMic, IconGrid, IconEmoji, IconEdit, IconTrash, IconShare, IconSwitch, IconWorkflow } from './icons'
+import { AssistantIconsContext, IconBook, IconPlug, IconBack, IconChevronRight, IconArrowBottom, IconClose, IconPlus, IconSend, IconStop, IconPhoto, IconFile, IconCamera, IconChart, IconMic, IconGrid, IconEmoji, IconEdit, IconTrash, IconShare, IconSwitch, IconWorkflow, IconGear } from './icons'
 import { settingItems, settingTabs, assistantSettingTabs, settingsDirectoryLabels, maintenanceSettingsSection, type SettingsSection } from './layout/sections'
 import { confirmDialog } from './uiDialog'
 import './WorkflowToolbar.css'
@@ -140,7 +140,7 @@ type AppLayoutProps = {
   renderProfile?: (person: string) => ReactNode
   renderBackup?: () => ReactNode
   renderResource?:(kind:'world'|'mcp', worldAssistant?:string)=>ReactNode
-  renderBinding?: (kind:'world'|'mcp')=>ReactNode
+  renderBinding?: ()=>ReactNode
   assistants?: AssistantView[]
   conversations?: Record<string,ConversationView[]>
   activeIds?: Record<string,string>
@@ -343,7 +343,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
 
   const composeRef=useRef<HTMLTextAreaElement>(null)
   const [pendingEdit,setPendingEdit]=useState<{scope:string;text:string}|null>(null)
-  const [bindingPanel,setBindingPanel]=useState<'world'|'mcp'|null>(null)
+  const [bindingPanel,setBindingPanel]=useState<'tools'|null>(null)
   const quickPanelRef=useRef<HTMLDivElement>(null)
   const attachmentActionsRef=useRef<HTMLDivElement>(null)
   const toolsButton=useRef<HTMLButtonElement>(null)
@@ -1142,10 +1142,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     {view==='chat'&&readingThisHistory&&<div className="qj-latest-row assistant-theme-scope" style={activeChatStyle}><button data-icon-action="" type="button" className="qj-action" aria-label="回到最新" title="回到最新" onClick={jumpToLatest}><IconArrowBottom size={16}/></button></div>}
     {view==='chat'&&emojiOpen&&selection?.scope!==scope&&voiceScope!==scope&&<div ref={emojiTray} className="qj-tool-tray qj-emoji-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="选择表情"><EmojiPicker onClose={()=>setEmojiOpen(false)} onEmoji={emoji=>{const field=composeRef.current,start=field?.selectionStart??draft.length,end=field?.selectionEnd??start;props.onDraftChange?.(draft.slice(0,start)+emoji+draft.slice(end));requestAnimationFrame(()=>{field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>void addSticker(url)}/></div>}
     {view==='chat'&&(bindingPanel||tokensOpen)&&<div ref={quickPanelRef} className="qj-chat-quick-panels">
-    {bindingPanel&&<div className="qj-tool-tray qj-binding-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label={bindingPanel==='world'?'世界书':'MCP'}>
-      <header><div className="qj-binding-title"><strong>{bindingPanel==='world'?'世界书':'MCP'}</strong><small title={displayName(person)}>{displayName(person)}</small></div><button type="button" className="qj-icon" aria-label="关闭" onClick={()=>setBindingPanel(null)}><IconClose size={18}/></button></header>
-      {bindingPanel==='mcp'&&!display.toolsEnabled&&<p role="status">工具调用总开关已关闭；已勾选的 MCP 暂不会随对话发送。</p>}
-      <div className="qj-binding-body">{props.renderBinding?.(bindingPanel)}</div>
+    {bindingPanel&&<div className="qj-tool-tray qj-binding-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="工具">
+      <header><div className="qj-binding-title"><strong>工具</strong><small title={displayName(person)}>{displayName(person)}</small></div><span className="qj-binding-actions"><button type="button" className="qj-icon" aria-label="打开世界书和 MCP 管理" title="管理世界书和 MCP" onClick={()=>{setBindingPanel(null);go('settings');settingsReturn.current='chat';openSection('世界书与 MCP');setSettingsAssistant(person);setSubsection('世界书')}}><IconGear size={16}/></button><button type="button" className="qj-icon" aria-label="关闭" onClick={()=>setBindingPanel(null)}><IconClose size={18}/></button></span></header>
+      {!display.toolsEnabled&&<p role="status">工具调用总开关已关闭；已勾选的 MCP 暂不会随对话发送。</p>}
+      <div className="qj-binding-body">{props.renderBinding?.()}</div>
     </div>}
     {tokensOpen&&<section className="qj-tool-tray qj-turn-tokens assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="最近 5 条 Token 用量">
       <header><strong>最近 5 条 Token 用量</strong><button type="button" className="qj-icon" aria-label="关闭 Token 明细" onClick={()=>setTokensOpen(false)}><IconClose size={16}/></button></header>
@@ -1190,8 +1190,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           <ChatQuickToolTile kind="camera" label="拍照" onClick={()=>{setToolsOpen(false);cameraPicker.current?.click()}}><IconCamera size={21}/></ChatQuickToolTile>
           <ChatQuickToolTile kind="album" label="相册" onClick={()=>{setToolsOpen(false);imagePicker.current?.click()}}><IconPhoto size={21}/></ChatQuickToolTile>
           <ChatQuickToolTile kind="file" label="文件" onClick={()=>{setToolsOpen(false);filePicker.current?.click()}}><IconFile size={21}/></ChatQuickToolTile>
-          {props.renderBinding&&<><ChatQuickToolTile kind="world" label="世界书" onClick={()=>{setToolsOpen(false);setBindingPanel('world')}}><IconBook size={21}/></ChatQuickToolTile>
-            <ChatQuickToolTile kind="mcp" label="MCP" onClick={()=>{setToolsOpen(false);setBindingPanel('mcp')}}><IconPlug size={21}/></ChatQuickToolTile></>}
+          {props.renderBinding&&<ChatQuickToolTile kind="tools" label="工具" onClick={()=>{setToolsOpen(false);setBindingPanel('tools')}}><IconPlug size={21}/></ChatQuickToolTile>}
           <ChatQuickToolTile kind="token" label="用量" accessibleLabel="Token 明细" onClick={()=>{setToolsOpen(false);setTokensOpen(true)}}><IconChart size={21}/></ChatQuickToolTile>
         </div>
         {props.renderModelPicker&&<div className="qj-compose-secondary">

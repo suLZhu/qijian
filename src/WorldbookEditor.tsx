@@ -51,7 +51,6 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  const [newGroup,setNewGroup]=useState('')
  const [openGroups,setOpenGroups]=useState<Set<string>>(()=>new Set())
  const groupNames=[...new Set(entries.map(e=>worldGroupName(e.groupName)).filter(Boolean))]
- const groupOptions=[{value:'',label:'不分组'},...groupNames.map(name=>({value:'group:'+name,label:name})),{value:'new',label:'新建分组…'}]
  useLayoutEffect(()=>()=>{
    importRequest.current?.abort()
    importRequest.current=null
@@ -77,7 +76,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  const canSave=Boolean((documentSections.length
    ?selectedSections.length&&selectedSections.every(section=>section.title.trim()&&section.content.trim())
    :title.trim()&&content.trim())&&
-   (group!=='new'||savedGroup)&&(triggerMode==='always'||(triggerMode==='keywords'&&hasKeywords)))
+   boundCharacters.length>0&&(group!=='new'||savedGroup)&&(triggerMode==='always'||(triggerMode==='keywords'&&hasKeywords)))
  const save=()=>{
    if(!canSave)return
    const current=entriesRef.current
@@ -100,7 +99,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
    setShowForm(true);const x=normalize(e,fallbackPerson,people);setEditing(e.id)
    setGroup(worldGroupName(x.groupName)?'group:'+worldGroupName(x.groupName):'')
    setTitle(x.title);setKeywords(x.keywords);setContent(x.content);setTriggerMode(x.always?'always':'keywords')
-   setEnabled(x.enabled);setBoundCharacters(x.boundCharacters);setUseRegex(x.useRegex);setCaseSensitive(x.caseSensitive)
+   setEnabled(x.enabled);setBoundCharacters(x.boundCharacters.length?x.boundCharacters:[currentPerson]);setUseRegex(x.useRegex);setCaseSensitive(x.caseSensitive)
    setTarget(x.target);setPosition(x.position);setDepth(x.depth);setPriority(x.priority)
  }
  const selectSection=(i:number)=>{
@@ -278,7 +277,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
            <label><input type="checkbox" checked={!documentSections[sectionIndex].skipped} onChange={event=>{
              setDocumentSections(draftSections.map((item,index)=>index===sectionIndex?{...item,skipped:!event.target.checked}:item))
            }}/>导入本小节</label>
-           <small>所选小节将使用同一个分组、助手绑定和触发设置，保存后可单独调整。</small>
+           <small>所选小节将使用同一个助手绑定和触发设置，保存后可单独调整。</small>
          </div>}
          <label>条目名称<input value={title} onChange={event=>setTitle(event.target.value)} placeholder="条目名称"/></label>
          <div className="world-trigger-choices" role="group" aria-label="触发方式（必填）">
@@ -300,14 +299,10 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
          </>}
          <ExpandableTextarea fieldLabel="内容" fieldClassName="world-content-label" expandLabel="全屏编辑内容"
            value={content} onChange={event=>setContent(event.target.value)} placeholder="写下世界设定……" rows={6}/>
-         <div className="world-bound-roles world-group-field">
-           <InjectionField name="放哪组"><SoftSelect ariaLabel="条目分组" value={group} onChange={setGroup} options={groupOptions}/></InjectionField>
-           {group==='new'&&<label>新分组名称<input aria-label="新分组名称" maxLength={48} value={newGroup} onChange={event=>setNewGroup(event.target.value)}/></label>}
-         </div>
-         <div className="world-bound-roles"><b>给谁用</b><small>通用条目对全部助手生效；不绑定时在聊天中选择。</small>
-           <SoftSelect ariaLabel="绑定角色" value={people.length>0&&boundCharacters.length===people.length&&people.every(p=>boundCharacters.includes(p))?'all':boundCharacters.length===0?'none':boundCharacters.length===1?boundCharacters[0]:'multi'}
-             onChange={v=>{if(v==='all')setBoundCharacters([...people]);else if(v==='none')setBoundCharacters([]);else if(v!=='multi')setBoundCharacters([v])}}
-             options={[{value:'all',label:'通用（全部助手）'},{value:'none',label:'不绑定（到聊天里再选）'},...(boundCharacters.length>1&&!(people.length>0&&boundCharacters.length===people.length&&people.every(p=>boundCharacters.includes(p)))?[{value:'multi',label:'当前：'+boundCharacters.map(label).join('、')}]:[]),...[...new Set([...people,...boundCharacters])].map(p=>({value:p,label:label(p)}))]}/>
+         <div className="world-bound-roles"><b>给谁用</b><small>通用条目对全部助手生效；也可以只给某一位助手用。</small>
+           <SoftSelect ariaLabel="绑定角色" value={people.length>0&&boundCharacters.length===people.length&&people.every(p=>boundCharacters.includes(p))?'all':boundCharacters.length===0?currentPerson:boundCharacters.length===1?boundCharacters[0]:'multi'}
+             onChange={v=>{if(v==='all')setBoundCharacters([...people]);else if(v!=='multi')setBoundCharacters([v])}}
+             options={[{value:'all',label:'通用（全部助手）'},...(boundCharacters.length>1&&!(people.length>0&&boundCharacters.length===people.length&&people.every(p=>boundCharacters.includes(p)))?[{value:'multi',label:'当前：'+boundCharacters.map(label).join('、')}]:[]),...[...new Set([...people,...boundCharacters])].map(p=>({value:p,label:label(p)}))]}/>
          </div>
        </div>
        <div className="world-editor-side">

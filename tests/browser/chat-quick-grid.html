@@ -43,9 +43,9 @@ try{
  const open=async()=>{plus().click();return until(panel,'工具面板没有展开')}
  const tray=await open()
  const btns=[...tray.querySelectorAll('.qj-quick-tool')]
- ok(!tray.querySelector('header')&&btns.map(x=>x.textContent.trim()).join('|')==='拍照|相册|文件|世界书|MCP|用量','六个入口不全或图标标签缺失')
+ ok(!tray.querySelector('header')&&btns.map(x=>x.textContent.trim()).join('|')==='拍照|相册|文件|工具|用量','六个入口不全或图标标签缺失')
  const r=el=>el.getBoundingClientRect(), row=q('.qj-compose-box'), input=q('.qj-compose-input')
- ok(btns.every(button=>Math.abs(r(button).top-r(btns[0]).top)<1&&r(button).width>=38&&r(button).height>=44),'六个入口没有同一行或点击区过小')
+ ok(btns.every(button=>Math.abs(r(button).top-r(btns[0]).top)<1&&r(button).width>=38&&r(button).height>=44),'五个入口没有同一行或点击区过小')
  ok(r(tray).top>=r(row).bottom-1&&r(tray).right<=innerWidth&&r(plus()).top>=r(input).bottom-1&&r(plus()).left<=r(input).left+8,'工具面板盖住输入框或加号没有在左边')
  ok(!tray.querySelector('input[type="checkbox"]'),'总开关不应挤在聊天菜单里')
  const replaceInput=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set
@@ -67,9 +67,17 @@ try{
  if(preview){await open();q('#result').textContent='PREVIEW'}
  else{
  const sheet=await open()
- sheet.querySelector('[data-tool=world]').click()
- await until(()=>q('.qj-binding-tray[aria-label=世界书]')&&!panel(),'点击没有直接打开世界书')
- await click('.qj-binding-tray [aria-label=关闭]')
+ sheet.querySelector('[data-tool=tools]').click()
+ const toolsTray=await until(()=>q('.qj-binding-tray[aria-label=工具]')&&!panel()&&q('.qj-binding-tray[aria-label=工具]'),'点击没有直接打开工具面板')
+ const worldCol=toolsTray.querySelector('.wm-col-world'),mcpCol=toolsTray.querySelector('.wm-col-mcp')
+ ok(worldCol&&mcpCol&&worldCol.querySelector('.wm-col-title').textContent==='世界书'&&mcpCol.querySelector('.wm-col-title').textContent==='MCP 工具','工具面板左右分区缺失')
+ ok(worldCol.getBoundingClientRect().right<=mcpCol.getBoundingClientRect().left+1,'世界书不在左、MCP不在右')
+ const gear=toolsTray.querySelector('[aria-label="打开世界书和 MCP 管理"]')
+ ok(gear,'工具面板右上角没有齿轮')
+ gear.click()
+ await until(()=>[...document.querySelectorAll('.qj-settings-tabs button')].some(b=>b.textContent.trim()==='世界书'),'齿轮没有进世界书和 MCP 管理页')
+ await returnToHome()
+ await click('.qj-home-chat-entry')
  const toggle=s=>q('[aria-label="'+s+'"]')
  const tab=label=>[...document.querySelectorAll('.qj-settings-tabs button')].find(b=>b.textContent.trim()===label)
  async function setStream(enabled,checkTools=false){

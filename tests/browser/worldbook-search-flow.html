@@ -228,7 +228,7 @@ try{
  check(importedJson.id!=='wb-b'&&!importedJson.enabled&&importedJson.boundCharacters.join()===alice&&JSON.stringify(stored().find(e=>e.id==='wb-b'))===beforeB,'JSON 覆盖已有条目或丢了设定')
  await importDocument('雨夜资料.md','## 场景甲\n这条是分组正文甲。\n## 场景乙\n这条是分组正文乙。')
  await until(()=>editor()&&q('[aria-label="预览导入小节"]',editor()),'有小标题的文档未切分成可预览条目')
- check(q('[aria-label="新分组名称"]',editor()).value==='雨夜资料','切分导入没有带入可编辑的分组名')
+ check(!editor().textContent.includes('放哪组')&&!q('[aria-label="新分组名称"]',editor()),'编辑页仍有分组项')
  await pick('预览导入小节','2 · 场景乙')
  check(q('textarea',editor()).value==='这条是分组正文乙。','预览第二小节丢失正文')
  fill(q('textarea',editor()),'我修改过分组正文乙。')

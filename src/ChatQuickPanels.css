@@ -48,7 +48,7 @@
 .qj-binding-title>small{min-inline-size:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text-secondary);font-size:var(--type-meta)}
 .qj-binding-body{min-block-size:0;overflow:auto;overscroll-behavior:contain}
 .qj-binding-tray .world-mcp-matrix.binding-list{
-  grid-template-columns:minmax(0,1fr);inline-size:100%;gap:var(--space-1)
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);inline-size:100%;gap:var(--space-2)
 }
 .qj-binding-tray .wm-col{min-inline-size:0}
 .qj-binding-tray .binding-row{
@@ -76,3 +76,8 @@
 }
 .qj-emoji-tray .emoji-picker-head{flex:none}
 .qj-emoji-tray .emoji-picker-body{overflow:auto;overscroll-behavior:contain}
+
+.qj-binding-actions{display:flex;align-items:center;gap:2px;flex:none}
+.qj-binding-tray .wm-col-title{margin:0 0 var(--space-half);font-size:var(--type-caption);font-weight:600;color:var(--text-secondary)}
+.qj-binding-tray .binding-row{gap:var(--space-1)}
+.qj-binding-tray .binding-label{overflow-wrap:anywhere}

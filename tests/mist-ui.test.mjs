@@ -167,13 +167,12 @@ test('主题美化底部有微信式字体大小拉条，跟随系统字号并�
   assert.match(main, /scale = scale \* appFontFactor\(\)/)
 })
 
-test('世界书与 MCP 在正式聊天入口独立绑定', () => {
+test('世界书与 MCP 合并为聊天工具入口', () => {
   const layout = read('src/AppLayout.tsx')
-  assert.match(layout, /<ChatQuickToolTile kind="world" label="世界书"/)
-  assert.match(layout, /<ChatQuickToolTile kind="mcp" label="MCP"/)
-  assert.match(layout, /props\.renderBinding\?\.\(bindingPanel\)/)
-  assert.match(layout, /setBindingPanel\('world'\)/)
-  assert.match(layout, /setBindingPanel\('mcp'\)/)
+  assert.match(layout, /<ChatQuickToolTile kind="tools" label="工具"/)
+  assert.doesNotMatch(layout, /<ChatQuickToolTile kind="world"|<ChatQuickToolTile kind="mcp"/)
+  assert.match(layout, /props\.renderBinding\?\.\(\)/)
+  assert.match(layout, /setBindingPanel\('tools'\)/)
 })
 
 test('正式输入栏附件入口可选择图片文件与拍照', () => {
@@ -199,7 +198,7 @@ test('世界书编辑器：去掉粘滞/冷却/延迟，数字可清空，绑定
   assert.match(wb, /function NumberField/)
   assert.match(wb, /onBlur=\{\(\)=>\{if\(text\.trim\(\)===''\|\|text==='-'\)/)
   assert.match(wb, /通用（全部助手）/)
-  assert.match(wb, /不绑定（到聊天里再选）/)
+  assert.doesNotMatch(wb, /不绑定（到聊天里再选）|放哪组/)
   assert.match(wb, /<SoftSelect ariaLabel="绑定角色"/)
   // 设置页只保留资源库，不再渲染两列勾选
   const app = read('src/App.tsx')
@@ -211,7 +210,7 @@ test('世界书编辑器：去掉粘滞/冷却/延迟，数字可清空，绑定
   assert.match(shared, /input\[type=checkbox\]:checked[^{}]*\{\s*border-color:var\(--qj-check-fg,var\(--text-primary\)\);background:var\(--qj-check-bg,var\(--bg-surface\)\)/)
   assert.match(shared, /input\[type=checkbox\]:checked::after\{[^}]*var\(--qj-check-fg,var\(--text-primary\)\)/)
   assert.match(wb, /className="world-switch-row"[^]*?<input type="checkbox"/)
-  // 筛选条整行去掉；不绑定角色也能保存。
+  // 筛选条整行去掉；给谁用必须选通用或具体助手。
   assert.doesNotMatch(wb, /library-filter-tabs/)
   assert.match(wb, /useState<'always'\|'keywords'\|null>\(null\)/)
   assert.match(wb, /if\(!canSave\)\s*return\b/)
@@ -299,4 +298,19 @@ test('自主生活接入真实组件，定时闹钟哨兵可自设', () => {
   assert.doesNotMatch(app, /scheduled_task_(?:list|create|manage)|\/api\/tasks\/run/)
   assert.match(read('docs/USER_GUIDE.md'), /自主生活：定时任务、闹钟与哨兵/)
   assert.match(read('docs/USER_GUIDE.md'), /新建每日定时、一次性闹钟、哨兵查岗/)
+})
+
+test('工具面板：世界书与 MCP 合并入口、左右分区、齿轮管理、MCP 给谁用', () => {
+  const layout = read('src/AppLayout.tsx')
+  assert.match(layout, /label="工具"/)
+  assert.doesNotMatch(layout, /label="世界书" onClick|label="MCP" onClick/)
+  assert.match(layout, /打开世界书和 MCP 管理/)
+  const app = read('src/App.tsx')
+  assert.match(app, /wm-col-world/)
+  assert.match(app, /wm-col-mcp/)
+  assert.match(app, /MCP 给谁用/)
+  assert.match(app, /连接 Notion|linkNotion/)
+  assert.match(app, /连接 Gmail|linkGmail/)
+  assert.match(app, /连接 Latent 长期记忆/)
+  assert.match(read('src/McpSettings.css'), /--mcp-action-size:28px/)
 })
