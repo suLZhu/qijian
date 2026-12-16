@@ -20,7 +20,7 @@ try{
  const flag=await until(()=>q('.chat-display-grid input[aria-label="工具"]'),'工具开关缺失')
  const before=flag.checked;flag.click()
  await until(()=>JSON.parse(localStorage.getItem('ai-home.chatDisplay')||'{}').toolsEnabled===!before,'开关未写入现有设置')
- q('[aria-label="最大调用轮数"]').click()
+ q('[aria-label="最大轮数"]').click()
  await hit('[role=option]','5 轮')
  await until(()=>JSON.parse(localStorage.getItem('ai-home.chatDisplay')).toolRoundLimit===5,'最大轮数未写入现有设置')
  back()
