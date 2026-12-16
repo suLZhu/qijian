@@ -300,7 +300,7 @@ test('自主生活接入真实组件，定时闹钟哨兵可自设', () => {
   assert.match(read('docs/USER_GUIDE.md'), /新建每日定时、一次性闹钟、哨兵查岗/)
 })
 
-test('工具面板：世界书与 MCP 合并入口、三栏、标题齿轮管理、MCP 给谁用', () => {
+test('工具面板：世界书与 MCP 合并入口、三栏、标题齿轮管理、MCP 公用分组', () => {
   const layout = read('src/AppLayout.tsx')
   assert.match(layout, /label="工具"/)
   assert.doesNotMatch(layout, /label="世界书" onClick|label="MCP" onClick/)
@@ -312,7 +312,9 @@ test('工具面板：世界书与 MCP 合并入口、三栏、标题齿轮管理
   assert.match(app, /wm-col-skill/)
   assert.match(app, /binding-light/)
   assert.doesNotMatch(app, /wm-manage-dot/)
-  assert.match(app, /MCP 给谁用/)
+  assert.doesNotMatch(app, /给谁用：|MCP 给谁用/)
+  assert.match(app, /label:'公用'/)
+  assert.match(app, /mcp-group-head/)
   assert.match(app, /连接 Notion|linkNotion/)
   assert.match(app, /连接 Gmail|linkGmail/)
   assert.match(app, /连接 Latent 长期记忆/)

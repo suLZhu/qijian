@@ -36,3 +36,10 @@
 .mcp-owner-field{display:flex;align-items:center;gap:var(--space-2)}
 .mcp-owner-field>span{flex:none}
 .qj-preview .resource-library .mcp-tool-picker .mcp-card-row{--qj-utility-target:28px;--qj-utility-glyph:14px}
+/* 189 MCP 分组：晏未晞/言朔/公用，点击展开收起 */
+.mcp-group-head{display:flex;align-items:center;justify-content:space-between;width:100%;padding:10px 0 6px;border:0;border-bottom:var(--border-width) solid var(--divider-color,var(--border-color));background:transparent;color:var(--text-primary);font:inherit;font-size:var(--type-item,15px);cursor:pointer;text-align:left}
+.mcp-group-head .ui-icon-image{transition:transform .15s;color:var(--text-secondary)}
+.mcp-group-head[aria-expanded=true] .ui-icon-image{transform:rotate(90deg)}
+.qj-preview .resource-library .mcp-card-row[data-notion]{grid-template-columns:var(--space-6) minmax(0,1fr) 92px var(--mcp-action-size) max-content var(--mcp-action-size)}
+.mcp-card-owner{min-inline-size:0}
+.mcp-card-owner .soft-select-trigger{min-block-size:26px;padding:1px 8px}

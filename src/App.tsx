@@ -4820,7 +4820,7 @@ export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setCh
   const mcpAll=mineMine.map(c=>c.id)
 
   const toolsPanel=mode==='bind'&&Boolean(person)&&!only
-  // 189 顾惟工具面板：世界书去掉状态点保留对勾；MCP 只显示当前助手的、去掉对勾保留状态点。
+  // 189 顾惟工具面板：世界书去掉状态点保留对勾；MCP 只显示当前助手的+公用的（绑全部助手）、去掉对勾保留状态点。
   const row=(id:string,label:string,sub:string,checked:boolean,onChange:(v:boolean)=>void,kind:'world'|'mcp'|'skill',disabled=false,status:'ok'|'warn'|'bad'|'off'='ok')=>
     <label className="binding-row" key={id} title={label+(sub?' · '+sub:'')}><span className="binding-label">{label}</span>{!(toolsPanel&&kind==='world')&&<span className={'binding-light is-'+status} role="img" aria-label={status==='ok'?'正常':status==='warn'?'需留意':status==='bad'?'有问题':'已停用'} title={sub||(status==='ok'?'正常':'有问题')}/>}{!(toolsPanel&&kind==='mcp')&&<input type="checkbox" className="tray-switch binding-switch" disabled={disabled} aria-label={(checked?'取消绑定 ':'绑定 ')+label} checked={checked} onChange={e=>onChange(e.target.checked)}/>}</label>
   const grouped=<T,>(items:T[], owners:(item:T)=>string[], render:(item:T)=>React.ReactNode)=>{
@@ -4841,8 +4841,8 @@ export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setCh
     {only!=='world'&&<section className="wm-col wm-col-mcp" aria-label="MCP"><div className="wm-col-body">
       {(mcp.error||mcpBindingError)&&<p className="mcp-error">{mcp.error||mcpBindingError}</p>}
       {toolsPanel&&!bindingLoaded&&<p className="muted tray-empty">正在读取…</p>}
-      {(toolsPanel?mineMine.filter(c=>serverMcpIds.includes(c.id)):mineMine).length===0&&(!toolsPanel||bindingLoaded)&&<p className="muted tray-empty">还没有服务。</p>}
-      {bindMode?(toolsPanel?mineMine.filter(c=>serverMcpIds.includes(c.id)):mineMine).map(c=>{const bound=serverMcpIds.includes(c.id);const count=bindingCounts[c.id];const status=c.enabled===false?'off':!bound?'warn':count!==undefined?'ok':'warn';const sub=c.enabled===false?'服务已停用':!bound?'未绑定':count!==undefined?count+' 个工具':'工具数量未知';return row(c.id,c.name,sub,bound,v=>void saveMcpBinding(c.id,v),'mcp',bindingBusy||!bindingLoaded,status)})
+      {(toolsPanel?mineMine.filter(c=>serverMcpIds.includes(c.id)||people.every(id=>id===person?serverMcpIds.includes(c.id):(mcpOwners[id]||[]).includes(c.id))):mineMine).length===0&&(!toolsPanel||bindingLoaded)&&<p className="muted tray-empty">还没有服务。</p>}
+      {bindMode?(toolsPanel?mineMine.filter(c=>serverMcpIds.includes(c.id)||people.every(id=>id===person?serverMcpIds.includes(c.id):(mcpOwners[id]||[]).includes(c.id))):mineMine).map(c=>{const bound=serverMcpIds.includes(c.id);const count=bindingCounts[c.id];const status=c.enabled===false?'off':!bound?'warn':count!==undefined?'ok':'warn';const sub=c.enabled===false?'服务已停用':!bound?'未绑定':count!==undefined?count+' 个工具':'工具数量未知';return row(c.id,c.name,sub,bound,v=>void saveMcpBinding(c.id,v),'mcp',bindingBusy||!bindingLoaded,status)})
       :grouped(mineMine,c=>people.filter(id=>id===person?serverMcpIds.includes(c.id):(mcpOwners[id]||[]).includes(c.id)),c=>row(c.id,c.name,c.enabled===false?'服务已停用':'',isInPool(pool,'mcpIds',c.id,mcpAll),v=>setChatPool?.(old=>togglePool(old,'mcpIds',c.id,v,mcpAll)),'mcp',false,c.enabled===false?'off':'ok'))}
       </div><footer className="wm-col-label">MCP</footer>
     </section>}
@@ -4885,7 +4885,7 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
       if (!r.ok || !data.connection?.id) throw new Error(data.error || '保存 Notion 连接失败')
       acknowledgeNotionAuth()
       setNotionPhase('')
-      setNotionNote('Notion 已连接。去聊天页的「工具」里绑定即可搜索、读页。')
+      setNotionNote('')
       await mcp.refresh(data.connection.id)
     } catch(error) {
       setNotionPhase('retry')
@@ -4933,7 +4933,7 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
       if (!r.ok || !data.connection?.id) throw new Error(data.error || '保存 Gmail 连接失败')
       acknowledgeGmailAuth()
       setGmailPhase(''); setGmailFormOpen(false); setGmailClient({id:'',secret:''})
-      setGmailNote('Gmail 已连接。去聊天页的「工具」给助手绑定，即可查信、写草稿、发送、回复、转发、标签、回收站与过滤器；写操作默认自动执行，可在工具权限里改询问或禁止。')
+      setGmailNote('')
       await mcp.refresh(data.connection.id)
     } catch(error) {
       setGmailPhase('retry')
@@ -4999,6 +4999,7 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
   useEffect(()=>mcpFormOpen?pushBackHandler(()=>{setMcpFormOpen(false);setMcpEdit('');setMcpDraft({name:'',url:'',token:'',owner:'all'});setMcpTest({busy:false,message:''});return true}):undefined,[mcpFormOpen])
   const [mcpShowToken, setMcpShowToken] = useState(false)
   const [mcpOwnerMap,setMcpOwnerMap]=useState<Record<string,string[]>>({})
+  const [mcpGroupOpen,setMcpGroupOpen]=useState<Record<string,boolean>>(()=>({[people[0]||'']:true}))
   const loadMcpOwners=useCallback(async()=>{
     try{
       const entries=await Promise.all(people.map(async id=>{
@@ -5012,7 +5013,6 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
   },[people.join('\0')])
   useEffect(()=>{if(tab==='mcp')void loadMcpOwners()},[tab,loadMcpOwners,mcp.connections.length])
   const mcpOwnerOf=(id:string)=>{const owners=people.filter(person=>(mcpOwnerMap[person]||[]).includes(id));return owners.length===people.length&&people.length?'all':owners.length===1?owners[0]:owners.length?'multi':'none'}
-  const mcpOwnerLabel=(id:string)=>{const owner=mcpOwnerOf(id);return owner==='all'?'通用（全部助手）':owner==='none'?'未绑定':owner==='multi'?'多位助手':displayName(owner)}
   const applyMcpOwner=async(id:string,owner:string)=>{
     const current=await loadMcpOwners()
     await Promise.all(people.map(async person=>{
@@ -5106,6 +5106,23 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
       await mcp.refresh(service.id)
     } catch (err) { mcp.setError(err instanceof Error ? err.message : String(err)) }
   }
+  // 189 顾惟 MCP 页：分组三组（各助手 + 公用），点击展开收起；行格式保留原样，不写给谁用。
+  const mcpGroups=[...people.map(id=>({key:id,label:displayName(id),items:mcp.connections.filter(service=>mcpOwnerOf(service.id)===id)})),
+    {key:'all',label:'公用',items:mcp.connections.filter(service=>mcpOwnerOf(service.id)==='all'||mcpOwnerOf(service.id)==='multi')}]
+  const renderMcpCard=(service:McpLibraryItem)=>{
+    const count=mcp.checks[service.id]?.count
+    const status=mcp.checks[service.id]?.status
+    const enabled=service.enabled!==false
+    const statusText=status==='ok'?'已连通':status==='fail'?'未连通':status==='disabled'||!enabled?'已停用':mcp.loading?'读取中':status==='unbound'?'':'未测试'
+    return <article className="mcp-card mcp-card-row" key={service.id} data-notion={service.provider==='notion'||service.provider==='gmail'?'':undefined} data-latent={service.provider==='latent'?'':undefined}>
+      <span className="mcp-list-icon"><IconPlug size={18}/></span>
+      <span className="mcp-card-main"><b title={service.name}>{service.name}</b><small className="mcp-card-status">{service.provider==='notion'?'可搜索、读页与写入':service.provider==='gmail'?'查信、草稿、发送、标签、回收站、过滤器全开':service.provider==='latent'?'双助手长期记忆 · 各自私池隔离，群聊只读自己':count===undefined?'工具数量未知':count+' 个工具'}{statusText?' · '+statusText:''}</small></span>
+      {(service.provider==='notion'||service.provider==='gmail')&&<span className="mcp-card-owner"><SoftSelect ariaLabel={service.name+' 分组'} value={people.includes(mcpOwnerOf(service.id))||mcpOwnerOf(service.id)==='all'||mcpOwnerOf(service.id)==='multi'?mcpOwnerOf(service.id)==='multi'?'all':mcpOwnerOf(service.id):''} onChange={v=>v&&void applyMcpOwner(service.id,v).catch(error=>mcp.setError(error instanceof Error?error.message:String(error)))} options={[...(mcpOwnerOf(service.id)==='none'?[{value:'',label:'选谁用'}]:[]),...people.map(id=>({value:id,label:displayName(id)})),{value:'all',label:'公用'}]}/></span>}
+      <label className="mcp-card-enable"><input type="checkbox" className="mcp-card-switch" checked={enabled} aria-label={enabled?'停用这个 MCP':'启用这个 MCP'} onChange={(e)=>void setMcpEnabled(service,e.target.checked)}/></label>
+      {service.provider==='notion'?<button type="button" className="mcp-notion-link" disabled={!notionNative||Boolean(notionPhase)} onClick={linkNotion}>重新授权</button>:service.provider==='gmail'?<button type="button" className="mcp-notion-link" disabled={!gmailNative||Boolean(gmailPhase)} onClick={()=>setGmailFormOpen(true)}>重新授权</button>:service.provider==='latent'?<button type="button" className="mcp-latent-link" disabled={!latentLocal} onClick={openLatentForm}>重新连接</button>:<button data-icon-action="" type="button" className="mcp-card-edit" aria-label={'编辑 '+service.name} title="编辑" onClick={()=>startEditMcp(service)}><IconEdit size={14}/></button>}
+      <button data-icon-action="" type="button" className="mcp-card-delete" aria-label={'删除 '+service.name} title="删除" onClick={()=>void removeMcp(service)}><IconClose size={14}/></button>
+    </article>
+  }
   return <div className="resource-library">
     {!only&&<div className="library-filter-tabs resource-tabs">
       {([['model','模型预设'],['world','世界书'],['mcp','MCP 服务']] as const).filter(([key])=>allowedTabs.includes(key)).map(([key,label]) => <button type="button" key={key} className={tab===key?'active':''} onClick={()=>setTab(key)}>{label}<small>{key==='model'?modelProfiles.length:key==='world'?worldEntries.length:mcp.connections.length}</small></button>)}
@@ -5132,10 +5149,10 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
           <label>服务名称<input value={mcpDraft.name} onChange={e=>setMcpDraft({...mcpDraft,name:e.target.value})} placeholder="例如：记事本服务" required/></label>
           <label>主机地址<input value={mcpDraft.url} onChange={e=>setMcpDraft({...mcpDraft,url:e.target.value})} placeholder="https://example.com/mcp" type="url" required/></label>
           <label>Token（可选）<span className="mcp-token-field"><MaskedInput revealed={mcpShowToken} value={mcpDraft.token} onChange={e=>setMcpDraft({...mcpDraft,token:e.target.value})} placeholder={mcpEdit?'留空表示不修改':'需要鉴权时再填'}/><button data-icon-action="" type="button" className="mcp-token-eye" aria-label={mcpShowToken?'隐藏 Token':'显示 Token'} onClick={()=>setMcpShowToken(v=>!v)}>{mcpShowToken?<IconEyeOff size={15}/>:<IconEye size={15}/>}</button></span></label>
-          <div className="mcp-owner-field"><span>给谁用</span><SoftSelect ariaLabel="MCP 给谁用" value={mcpDraft.owner} onChange={v=>setMcpDraft({...mcpDraft,owner:v})} options={[{value:'all',label:'通用（全部助手）'},...people.map(id=>({value:id,label:displayName(id)}))]}/></div>
+          <div className="mcp-owner-field"><SoftSelect ariaLabel="MCP 分组" value={mcpDraft.owner} onChange={v=>setMcpDraft({...mcpDraft,owner:v})} options={[...people.map(id=>({value:id,label:displayName(id)})),{value:'all',label:'公用'}]}/></div>
           <div className="resource-form-actions"><button type="submit" disabled={mcpBusy}>{mcpBusy?'正在保存…':(mcpEdit?'保存修改':'添加服务')}</button><button type="button" className="ghost" disabled={mcpBusy||mcpTest.busy||!mcpDraft.url.trim()} onClick={()=>void testMcp()}>{mcpTest.busy?'测试中…':'测试链接'}</button></div>
           {mcpTest.message&&<small className={'mcp-test'+(mcpTest.ok===false?' bad':mcpTest.ok?' ok':'')}>{mcpTest.ok?<IconCheck className="ui-icon-inline" size={13}/>:<IconClose className="ui-icon-inline" size={13}/>} {mcpTest.message}</small>}
-          <small>选「通用」则全部助手可用；选某位助手则只绑定给他。聊天窗口的「工具」里也能开关。</small>
+          <small>选「公用」则两位助手都可用；选某位助手则只绑定给他。</small>
         </form>
       </> : <>
         <div className="mcp-list-head">{notionNative&&!mcp.connections.some(service=>service.provider==='notion')&&<button type="button" className="mcp-notion-link" disabled={Boolean(notionPhase)&&notionPhase!=='retry'} onClick={linkNotion}>{notionPhase==='retry'?'重新保存 Notion':'连接 Notion'}</button>}{gmailNative&&!mcp.connections.some(service=>service.provider==='gmail')&&<button type="button" className="mcp-notion-link" disabled={Boolean(gmailPhase)&&gmailPhase!=='retry'} onClick={()=>gmailPhase==='retry'?void finishGmail():setGmailFormOpen(v=>!v)}>{gmailPhase==='retry'?'重新保存 Gmail':'连接 Gmail'}</button>}{latentLocal&&!mcp.connections.some(service=>service.provider==='latent')&&<button type="button" className="mcp-latent-link" onClick={openLatentForm}>连接 Latent 长期记忆</button>}<button data-icon-action="" type="button" className="mcp-settings-add" aria-label="添加 MCP 服务" onClick={() => { setMcpFormOpen(true); setMcpEdit(''); setMcpDraft({ name: '', url: '', token: '', owner: 'all' }); setMcpTest({ busy: false, message: '' }) }}><IconPlus className="ui-icon-inline" size={14}/></button></div>
@@ -5159,18 +5176,11 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
           {mcp.error && <p className="mcp-error" role="alert">{mcp.error} <button type="button" onClick={()=>void mcp.refresh()}>重试</button></p>}
           {mcp.loading && !mcp.connections.length && <p role="status" className="mcp-empty">正在读取 MCP 服务…</p>}
           {!mcp.loading && !mcp.error && mcp.connections.length === 0 && <p className="muted mcp-empty">还没有 MCP 服务，点上面的按钮添加。</p>}
-          {mcp.connections.map(service => {
-            const count = mcp.checks[service.id]?.count
-            const status = mcp.checks[service.id]?.status
-            const enabled = service.enabled !== false
-            return <article className="mcp-card mcp-card-row" key={service.id} data-notion={service.provider==='notion'||service.provider==='gmail'?'':undefined} data-latent={service.provider==='latent'?'':undefined}>
-              <span className="mcp-list-icon"><IconPlug size={18}/></span>
-              <span className="mcp-card-main"><b title={service.name}>{service.name}</b><small className="mcp-card-status">{service.provider==='notion'?'可搜索、读页与写入':service.provider==='gmail'?'查信、草稿、发送、标签、回收站、过滤器全开':service.provider==='latent'?'双助手长期记忆 · 各自私池隔离，群聊只读自己':count === undefined ? '工具数量未知' : count + ' 个工具'} · {status === 'ok' ? '已连通' : status === 'fail' ? '未连通' : status === 'unbound' ? '未绑定' : status==='disabled'||!enabled?'已停用':mcp.loading?'读取中':'未测试'} · 给谁用：{mcpOwnerLabel(service.id)}</small></span>
-              <label className="mcp-card-enable"><input type="checkbox" className="mcp-card-switch" checked={enabled} aria-label={enabled ? '停用这个 MCP' : '启用这个 MCP'} onChange={(e) => void setMcpEnabled(service, e.target.checked)}/></label>
-              {service.provider==='notion'?<button type="button" className="mcp-notion-link" disabled={!notionNative||Boolean(notionPhase)} onClick={linkNotion}>重新授权</button>:service.provider==='gmail'?<button type="button" className="mcp-notion-link" disabled={!gmailNative||Boolean(gmailPhase)} onClick={()=>setGmailFormOpen(true)}>重新授权</button>:service.provider==='latent'?<button type="button" className="mcp-latent-link" disabled={!latentLocal} onClick={openLatentForm}>重新连接</button>:<button data-icon-action="" type="button" className="mcp-card-edit" aria-label={'编辑 ' + service.name} title="编辑" onClick={() => startEditMcp(service)}><IconEdit size={14}/></button>}
-              <button data-icon-action="" type="button" className="mcp-card-delete" aria-label={'删除 ' + service.name} title="删除" onClick={() => void removeMcp(service)}><IconClose size={14}/></button>
-            </article>
-          })}
+          {mcp.connections.filter(service=>mcpOwnerOf(service.id)==='none').map(renderMcpCard)}
+          {mcpGroups.map(group=><section className="mcp-group" key={group.key} aria-label={group.label}>
+            <button type="button" className="mcp-group-head" aria-expanded={Boolean(mcpGroupOpen[group.key])} onClick={()=>setMcpGroupOpen(old=>({...old,[group.key]:!old[group.key]}))}><span>{group.label}</span><IconChevronRight size={14}/></button>
+            {mcpGroupOpen[group.key]&&group.items.map(renderMcpCard)}
+          </section>)}
         </div>
       </>}
     </>}
