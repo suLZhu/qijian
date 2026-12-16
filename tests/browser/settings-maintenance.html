@@ -32,10 +32,18 @@ try{
   await until(()=>q('.tool-dashboard'),'工具看板没有加载')
   check(q('.qj-topbar [aria-label="切换助手"]'),'工具看板丢失助手切换')
   tab('使用说明').click()
-  const guide=await until(()=>q('.guide-page h1'),'使用说明没有加载')
-  check(guide.textContent==='栖间使用说明'&&q('.guide-page').querySelectorAll('h2').length>=7&&!q('.guide-page details'),'说明书仍被折叠或有章节缺失')
-  const chapters=all('.guide-page h2').map(e=>e.textContent).filter(text=>!text.includes('验收速查'))
+  const versionRow=await until(()=>q('.qj-about-version'),'使用说明没有加载')
+  check(!versionRow.querySelector('svg,img'),'当前版本行不应有箭头')
+  const guideFold=all('.qj-settings-disclosure').find(e=>e.querySelector('summary')?.textContent==='栖间说明')
+  check(guideFold&&!guideFold.open,'栖间说明应默认折叠')
+  guideFold.querySelector('summary').click()
+  const guide=await until(()=>q('.guide-page'),'栖间说明展开后没有内容')
+  const chapterRows=all('.guide-page details.guide-section')
+  check(chapterRows.length>=7&&chapterRows.every(e=>!e.open),'说明章节应逐章折叠')
+  const chapters=chapterRows.map(e=>e.querySelector('summary').textContent).filter(text=>!text.includes('验收速查'))
   check(chapters.length===9&&chapters[0].includes('快速开始')&&chapters.at(-1).includes('常见问题'),'说明不是按上手到排障的顺序：'+JSON.stringify(chapters))
+  chapterRows.find(e=>e.querySelector('summary').textContent.includes('快速开始')).querySelector('summary').click()
+  check(chapterRows.find(e=>e.querySelector('summary').textContent.includes('快速开始')).open,'章节行点不开')
   const manual=q('.guide-page').textContent
   for(const step of ['新建每日定时、一次性闹钟、哨兵查岗','取消后直接清理','情绪看板','同时注入地址','不是耗电统计','Token 汇总','自定闹钟（set_alarm）']){
     check(manual.includes(step)&&window.AiHomeGuide?.includes(step),'新版说明漏项：'+step)
@@ -45,7 +53,7 @@ try{
   const updates=version.nextElementSibling
   check(!updates.open,'应用更新应默认折叠')
   updates.querySelector('summary').click()
-  check(updates.open&&updates.querySelector('[aria-label="更新清单地址"]'),'展开后没有应用更新设置')
+  check(updates.open&&[...updates.querySelectorAll('button')].some(e=>e.textContent.includes('检查更新'))&&updates.querySelector('[aria-label="更新清单地址"]'),'展开后没有应用更新设置')
   window.AiHomeSystem={status:()=>({}),appVersion:()=>'5.fixture-test'}
   tab('备份与恢复').click()
   await until(()=>q('.backup-center'),'不能切换回备份')
