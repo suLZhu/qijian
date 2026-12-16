@@ -38,7 +38,7 @@ try{
  const baseline=cs(importer).borderRadius
  const rail=q('.qj-range-track'), marks=q('.qj-range-marks')
  check(rail.getBoundingClientRect().width>150&&rail.getBoundingClientRect().height>0&&cs(rail).backgroundColor!=='rgba(0, 0, 0, 0)'&&marks.children.length===17,'默认轨道或刻度不可见')
- check(q('.qj-range output').getBoundingClientRect().top>=rail.getBoundingClientRect().bottom,'字号没有放在拉条下方')
+ check(Math.abs((q('.qj-range output').getBoundingClientRect().top+q('.qj-range output').getBoundingClientRect().height/2)-(rail.getBoundingClientRect().top+rail.getBoundingClientRect().height/2))<8&&q('.qj-range output').getBoundingClientRect().left>=rail.getBoundingClientRect().right,'字号没有和拉条同一行')
  const slider=q('input[aria-label="字体大小"]')
  const sliderValue=slider.value==='120'?'135':'120'
  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(slider,sliderValue)
