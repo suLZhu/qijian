@@ -14,9 +14,11 @@ export function avatarFrameThemeForPack(id?:string):AvatarFrameTheme|undefined{
     default: return undefined // do not add art to imported themes
   }
 }
-export function avatarFrameProps(theme:AvatarFrameTheme|undefined,name:string,mine=false,round=false){
+export function avatarFrameProps(theme:AvatarFrameTheme|undefined,name:string,mine=false,round=false,assistantId=''){
   const label=name.trim()
-  const person:FramePerson|undefined=mine?'guwei':label==='晏未晞'||label==='小晏'?'yan':label==='言朔'?'shuo':undefined
+  // Match by stable assistant id first: renaming (or the emulator's 1号)
+  // must not drop the frame. Display-name match stays as a fallback.
+  const person:FramePerson|undefined=mine?'guwei':assistantId==='assistant-yanweixi'?'yan':assistantId==='assistant-yanshuo'?'shuo':label==='晏未晞'||label==='小晏'?'yan':label==='言朔'?'shuo':undefined
   if(!theme||!person)return {}
   const key=theme+'-'+person+(round?'-round':'')
   const url=art['./assets/avatar-frames/'+key+'.svg']

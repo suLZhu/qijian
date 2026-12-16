@@ -71,7 +71,7 @@ function useRows<T extends {id:string}>(key:string,validate:(row:T)=>boolean,onE
 }
 
 function Face({member,theme,mine=false,round=true}:{member:Member;theme?:AvatarFrameTheme;mine?:boolean;round?:boolean}){
-  return <span className="qj-circle-face" aria-hidden="true" {...avatarFrameProps(theme,member.name,mine,round)}>{member.avatar?<img src={assetUrl(member.avatar)} alt=""/>:Array.from(member.name)[0]||'·'}</span>
+  return <span className="qj-circle-face" aria-hidden="true" {...avatarFrameProps(theme,member.name,mine,round,member.id)}>{member.avatar?<img src={assetUrl(member.avatar)} alt=""/>:Array.from(member.name)[0]||'·'}</span>
 }
 
 function MiniCalendar({todos,onOpen}:{todos:Todo[];onOpen:()=>void}){

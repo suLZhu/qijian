@@ -18,13 +18,15 @@ try {
  const id={crayon:'qijian-crayon-childbook',radio:'qijian-rain-radio',night:'qijian-night-white',pig:'qijian-pig-claw',other:'external-sample'}[mode]
  const avatarFrameTheme=avatarFrameThemeForPack(id)
  const mate=params.get('mate')==='shuo'?'shuo':params.has('unknown')?'unknown':'yan'
- const chosenName={yan:'晏未晞',shuo:'言朔',unknown:'别的小助手'}[mate]
+ const mateId={yan:'assistant-yanweixi',shuo:'assistant-yanshuo',unknown:'assistant-other'}[mate]
+ // Renamed display names (emulator shows 1号) must keep the frame via id.
+ const chosenName={yan:'1号',shuo:'改过的名字',unknown:'别的小助手'}[mate]
  localStorage.setItem(CHAT_DISPLAY_KEY,JSON.stringify({userAvatar:true,assistantAvatar:true,avatarSize:38,avatarShape:shape}))
  const avatar='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 90"><rect width="90" height="90" fill="#e9d9b7"/><circle cx="46" cy="36" r="15" fill="#785d77"/><path d="M23 86q4-35 24-30t25 30" fill="#785d77"/></svg>')
  const messages=[{id:'a',role:'assistant',content:'再试一次。'},{id:'u',role:'user',content:'我抓到啦！'}]
  createRoot(q('#app')).render(React.createElement(AppLayout,{
-  person:mate,assistants:[{id:mate,name:chosenName,avatar}],userAvatar:avatar,userName:'顾惟',avatarFrameTheme,
-  messages,conversations:{[mate]:[{id:'chat',title:'聊天',messages}]},activeIds:{[mate]:'chat'}, appearanceStyle:themeStyle(DEFAULT_THEME),
+  person:mateId,assistants:[{id:mateId,name:chosenName,avatar}],userAvatar:avatar,userName:'顾惟',avatarFrameTheme,
+  messages,conversations:{[mateId]:[{id:'chat',title:'聊天',messages}]},activeIds:{[mateId]:'chat'}, appearanceStyle:themeStyle(DEFAULT_THEME),
  }))
  ;(await wait(()=>q('.qj-home-chat-entry'),'不能进入聊天')).click()
  const me=await wait(()=>q('.qj-message.mine>.qj-avatar'),'自己的头像不见了')
@@ -45,6 +47,17 @@ try {
   const without=node.getBoundingClientRect()
   check(r.x===without.x&&r.y===without.y&&r.width===without.width,'框改变了头像位置或间距')
   node.dataset.avatarFrame=original
+ }
+ // Sender names must paint above the overflowing frame art.
+ for(const row of document.querySelectorAll('.qj-message')){
+  const meta=row.querySelector('.qj-message-meta'),framedAvatar=row.querySelector('.qj-avatar[data-avatar-frame]')
+  if(!meta||!framedAvatar)continue
+  const content=row.querySelector('.qj-message-content')
+  check(getComputedStyle(content).zIndex==='1','名字层级不在框之上')
+  const mr=meta.getBoundingClientRect(),ar=framedAvatar.getBoundingClientRect()
+  check(mr.width>0&&mr.height>0,'名字不可见')
+  const hit=document.elementFromPoint(mr.x+Math.min(4,mr.width/2),mr.y+mr.height/2)
+  check(hit&&meta.contains(hit),'名字被头像框盖住')
  }
  check(document.documentElement.scrollWidth<=innerWidth+1,'手机宽度下发生横向溢出')
  q('#result').textContent='PASS'

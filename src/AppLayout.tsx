@@ -986,7 +986,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
               event.preventDefault();event.stopPropagation();toggleSelected(m.id)
             }}>
             {selecting&&m.id&&<label className="qj-select-rail"><input type="checkbox" checked={selected.includes(m.id)}
-              aria-label={'选择第 '+(historyStart+i+1)+' 条消息'} onChange={()=>toggleSelected(m.id!)}/></label>}{m.role!=='user'&&display.assistantAvatar&&<span className="qj-avatar" {...avatarFrameProps(props.avatarFrameTheme,displayName(person),false,display.avatarShape!=='square')}>{avatar(person)}</span>}
+              aria-label={'选择第 '+(historyStart+i+1)+' 条消息'} onChange={()=>toggleSelected(m.id!)}/></label>}{m.role!=='user'&&display.assistantAvatar&&<span className="qj-avatar" {...avatarFrameProps(props.avatarFrameTheme,displayName(person),false,display.avatarShape!=='square',person)}>{avatar(person)}</span>}
         {waiting?<ChatWaitingIndicator label={generationLabel}/>:<div className="qj-message-content">{sender&&<div className="qj-message-meta">
           {canShowInfo?<button type="button" className="qj-message-name" data-chat-info-control="" aria-expanded={showInfo}
             title="查看这条消息的详情" onClick={()=>setShownMessageInfo(showInfo?null:{scope,id:actionId})}>{sender}</button>:sender}
