@@ -17,7 +17,7 @@ try{
  if(home.filter(x=>x==='自主生活').length!==1||home.includes('应用锁')||['自主与工具','工作流','工具与扩展','主动任务'].some(x=>home.includes(x)))throw Error('应用锁仍单列，或有重复工作流入口')
  await hit('.qj-row span','外观与聊天')
  await hit('.qj-settings-tabs [role=tab]','聊天展示')
- const flag=await until(()=>q('.chat-display-grid input[aria-label="工具"]'),'工具开关缺失')
+ const flag=await until(()=>q('.chat-display-checks input[aria-label="工具"]'),'工具开关缺失')
  const before=flag.checked;flag.click()
  await until(()=>JSON.parse(localStorage.getItem('ai-home.chatDisplay')||'{}').toolsEnabled===!before,'开关未写入现有设置')
  q('[aria-label="最大轮数"]').click()

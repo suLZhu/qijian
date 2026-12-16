@@ -36,7 +36,7 @@ import { AssistantEmotionBadge } from './AssistantEmotionBadge'
 import { TokenUsageDetails } from './TokenUsageDetails'
 import { MessageEditDialog } from './MessageEditDialog'
 import { MessageReasoning } from './MessageReasoning'
-import { TokenUsageSummary,TokenUsageTotalCard,TokenUsageList } from './TokenUsageHistory'
+import { TokenUsageSummary,TokenUsageList } from './TokenUsageHistory'
 import { collectTokenUsage,RECENT_TOKEN_LIMIT,type TokenMessage } from './tokenUsageHistory'
 import { ChatDisplaySettings, messageAvatarStyle, useChatDisplay } from './ChatDisplay'
 import {StickerManager} from './StickerManager'
@@ -1087,10 +1087,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
                   assistantId:id,conversationId:c.id,messages:c.messages
                 }))))} assistantName={displayName}/>
               if(tab==='聊天展示') return <ChatDisplaySettings compact
-                injection={(slots)=><div key={settingsPerson}>{props.renderSettings?.('信息注入',settingsPerson,slots)}</div>}
-                usageCard={<TokenUsageTotalCard records={collectTokenUsage(people.flatMap(id=>(data.conversations[id]||[]).map(c=>({
-                  assistantId:id,conversationId:c.id,messages:c.messages
-                }))))} onOpen={()=>setSubsection('Token量')}/>}/>
+                injection={(slots)=><div key={settingsPerson}>{props.renderSettings?.('信息注入',settingsPerson,slots)}</div>}/>
               if(assistantSettingTabs.has(tab)) return <div key={tab+settingsPerson}>{props.renderSettings?.(tab,settingsPerson)}</div>
               if(tab==='表情包管理') return <StickerManager/>
               return props.renderSettings?.(tab,person)

@@ -70,20 +70,21 @@ try {
  assertTabs(q('.qj-settings-tabs'),'聊天与消息');
  if(getComputedStyle(q('.qj-settings-tabs button[aria-selected=true]'),'::after').backgroundColor!=='rgb(33, 77, 111)')throw Error('标签未跟随主题强调色');
  const trigger=q('input[aria-label="聊天字号"][type=range]'), preview=q('.chat-display-preview'), text=q('.cdp-bubble');
- if(!trigger||!preview||!(trigger.compareDocumentPosition(preview)&Node.DOCUMENT_POSITION_FOLLOWING)||!(displayChecks[0].closest('.chat-display-grid').compareDocumentPosition(trigger)&Node.DOCUMENT_POSITION_FOLLOWING))throw Error('未按勾选、字号滑条、预览排列');
+ if(!trigger||!preview||!(trigger.compareDocumentPosition(preview)&Node.DOCUMENT_POSITION_FOLLOWING)||!(displayChecks[0].closest('.chat-display-checks').compareDocumentPosition(trigger)&Node.DOCUMENT_POSITION_FOLLOWING))throw Error('未按勾选、字号滑条、预览排列');
  const before=getComputedStyle(text).fontSize;
  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(trigger,before==='16px'?'12':'16');
  trigger.dispatchEvent(new Event('input',{bubbles:true}));await wait(80);
- if(getComputedStyle(text).fontSize===before||getComputedStyle(text).fontSize!==trigger.value+'px'||getComputedStyle(preview).borderTopStyle!=='none')throw Error('预览字号未实时响应或边框叠加：'+[before,getComputedStyle(text).fontSize,trigger.value,getComputedStyle(preview).borderTopStyle].join('/'));
+ if(getComputedStyle(text).fontSize===before||getComputedStyle(text).fontSize!==trigger.value+'px'||getComputedStyle(preview).borderTopStyle!=='solid')throw Error('预览字号未实时响应或预览框无边框：'+[before,getComputedStyle(text).fontSize,trigger.value,getComputedStyle(preview).borderTopStyle].join('/'));
  const injection=find('.qj-settings-tabs button','聊天展示');
  if(injection){
   injection.click();await wait(100);
   const form=q('.settings-chat-injection');
-  if(!form?.textContent.includes('城市')||!q('.chat-display-grid')?.textContent.includes('聊天间隔时长'))throw Error('缺少信息注入配置');
-  const location=q('.chat-display-grid input[aria-label="地点"]');
-  if(!location||location.checked||form.querySelector('input[aria-label="地点标签"]'))throw Error('地点标签未默认关闭');
+  if(!form?.textContent.includes('城市')||!q('.chat-display-checks')?.textContent.includes('聊天间隔时长'))throw Error('缺少信息注入配置');
+  const location=q('.chat-display-checks input[aria-label="定位"]');
+  if(!location||location.checked)throw Error('定位未默认关闭');
+  if(document.body.textContent.includes('地点详情')||document.body.textContent.includes('Token用量总计'))throw Error('底部仍有重复段或Token总计卡');
   location.click();await wait(80);
-  if(!form.querySelector('input[aria-label="地点标签"]'))throw Error('启用后未显示手工标签');
+  if(!location.checked)throw Error('定位点击未开启');
  }
 
  q('.qj-topbar [aria-label=返回]').click();await wait(150);

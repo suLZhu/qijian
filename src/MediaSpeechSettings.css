@@ -3,7 +3,7 @@
   --settings-row-height:var(--ui-row-height);
   --settings-row-padding:var(--space-1) 0;
   --settings-heading-padding:0 0 var(--space-2);
-  --settings-control-height:var(--ui-control-height);
+  --settings-control-height:28px;
   --media-field-width:60%;
   box-sizing:border-box;
   background:var(--transparent);

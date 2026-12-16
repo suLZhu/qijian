@@ -35,11 +35,10 @@ function Option({ checked, label, onChange }: { checked: boolean; label: string;
 }
 
 export type ChatDisplaySlots = Record<string, HTMLElement | null>
-export function ChatDisplaySettings({ compact = false, injection, usageCard }: {
+export function ChatDisplaySettings({ compact = false, injection }: {
   compact?: boolean
-  // 信息注入各行目通过 portal 挂进顾惟行目的对应位置（注入时间/时区/注入值/聊天间隔时长/城市/地点）。
+  // 信息注入各行目通过 portal 挂进顾惟行目的对应位置（注入时间/聊天间隔时长/定位/城市/时区/注入值）。
   injection?: ReactNode | ((slots: ChatDisplaySlots) => ReactNode)
-  usageCard?: ReactNode
 } = {}) {
   const [slots, setSlots] = useState<ChatDisplaySlots>({})
   const slotCallbacks = useRef(new Map<string, (el: HTMLElement | null) => void>())
@@ -60,39 +59,38 @@ export function ChatDisplaySettings({ compact = false, injection, usageCard }: {
     setPrefs(next)
   }
   return <div className="setting-card settings-inner-card chat-display-settings">
-    <b>{compact?'文字显示':'聊天展示设置'}</b>
-    {/* 顾惟行目逐字：名称/顺序/类型（□打勾，□□□折叠选择） */}
-    <div className="chat-display-grid" role="group" aria-label="聊天展示行目">
+    {!compact&&<b>聊天展示设置</b>}
+    {/* 189 顾惟定稿：打钩的在一起两列，下拉的在一起两个一条，时区一行时间跟后 */}
+    <div className="chat-display-checks" role="group" aria-label="聊天展示打钩项">
       <Option checked={prefs.assistantAvatar} label="助手头像" onChange={(v) => patch('assistantAvatar', v)}/>
       <Option checked={prefs.userAvatar} label="用户头像" onChange={(v) => patch('userAvatar', v)}/>
       <Option checked={prefs.streamOutput} label="流式输出" onChange={(v) => patch('streamOutput', v)}/>
       <div className="chat-display-slot" ref={slot('timeCheck')}/>
-      <div className="chat-display-slot" ref={slot('zone')}/>
-      <div className="chat-display-slot chat-display-value" ref={slot('value')}/>
       <div className="chat-display-slot" ref={slot('gapCheck')}/>
-      <div className="chat-display-slot" ref={slot('city')}/>
       <div className="chat-display-slot" ref={slot('placeCheck')}/>
       <Option checked={prefs.toolsEnabled} label="工具" onChange={v=>patch('toolsEnabled',v)}/>
-      <label className="chat-display-select"><span>聊天工具</span>
-        <SoftSelect ariaLabel="聊天工具" value={prefs.toolMountMode}
+      <Option checked={prefs.showReasoning} label="显示思考过程" onChange={v=>patch('showReasoning',v)}/>
+    </div>
+    <div className="chat-display-divider" aria-hidden="true"/>
+    <div className="chat-display-selects" role="group" aria-label="聊天展示下拉项">
+      <div className="chat-display-slot" ref={slot('city')}/>
+      <label className="chat-display-select"><span>工具挂载</span>
+        <SoftSelect ariaLabel="工具挂载" value={prefs.toolMountMode}
           options={[{value:'adaptive',label:'按需挂载'},{value:'full',label:'完整挂载'}]}
           onChange={value=>patch('toolMountMode',value)}/></label>
       <label className="chat-display-select"><span>最大轮数</span>
         <SoftSelect ariaLabel="最大轮数" value={String(prefs.toolRoundLimit)}
           options={[5,10,15,20,30].map(n=>({value:String(n),label:`${n} 轮`}))}
           onChange={value=>patch('toolRoundLimit',Number(value))}/></label>
-      <Option checked={prefs.showReasoning} label="显示思考过程" onChange={v=>patch('showReasoning',v)}/>
       <label className="chat-display-select"><span>聊天历史</span>
         <SoftSelect ariaLabel="聊天历史" value={prefs.historyMode}
           options={[{value:'lean',label:'轻量'},{value:'standard',label:'标准'}]}
           onChange={value=>patch('historyMode',value)}/></label>
     </div>
-    <details className="chat-display-more"><summary>显示思考过程更多</summary>
-      <div className="chat-display-grid">
-        <Option checked={prefs.showReasoningDuration} label="显示思考耗时" onChange={v=>patch('showReasoningDuration',v)}/>
-        <Option checked={prefs.autoTranslateReasoning} label="自动翻译英文思考" onChange={v=>patch('autoTranslateReasoning',v)}/>
-      </div>
-    </details>
+    <div className="chat-display-zone-row">
+      <div className="chat-display-slot chat-display-zone" ref={slot('zone')}/>
+      <div className="chat-display-slot chat-display-value" ref={slot('value')}/>
+    </div>
     <UiRange className="chat-display-font" label="聊天字号" min={12} max={16} step={1}
       value={prefs.fontSize} onChange={size=>patch('fontSize',size)} unit=" 号"/>
     <UiRange className="chat-display-font" label="头像大小" min={24} max={38} step={2}
@@ -121,8 +119,13 @@ export function ChatDisplaySettings({ compact = false, injection, usageCard }: {
       </div>
     </div>
 
-    {injection&&<section className="chat-injection-settings" aria-label="信息注入"><h3>信息注入</h3>
-      {typeof injection==='function' ? injection(slots) : injection}</section>}
-    {usageCard}
+    <details className="chat-display-more"><summary>显示思考过程更多</summary>
+      <div className="chat-display-checks">
+        <Option checked={prefs.showReasoningDuration} label="显示思考耗时" onChange={v=>patch('showReasoningDuration',v)}/>
+        <Option checked={prefs.autoTranslateReasoning} label="自动翻译英文思考" onChange={v=>patch('autoTranslateReasoning',v)}/>
+      </div>
+    </details>
+    {/* 189 顾惟：底部不再有信息注入段/Token总计卡，注入行目已在上方分组里，Token量走独立页签。 */}
+    {injection&&(typeof injection==='function' ? injection(slots) : injection)}
   </div>
 }

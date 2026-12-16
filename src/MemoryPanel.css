@@ -137,7 +137,7 @@
 .memory-record-filter{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:var(--space-1);min-inline-size:0;color:var(--text-secondary)}
 .memory-record-filter>span{white-space:nowrap}
 .memory-record-filter>.soft-select{min-inline-size:0;width:100%}
-.memory-record-filter .soft-select-trigger{min-block-size:var(--ui-control-height);gap:var(--space-1);font-size:var(--type-caption)}
+.memory-record-filter .soft-select-trigger{min-block-size:28px;gap:var(--space-1);font-size:var(--type-caption)}
 .memory-record-filter .soft-select-trigger>i{flex:none}
 .memory-record-filter .soft-select-trigger[aria-expanded=true]{outline:var(--border-width) solid var(--accent-color);outline-offset:calc(-1 * var(--border-width))}
 .memory-record-list{list-style:none;margin:0;padding:0;min-width:0}

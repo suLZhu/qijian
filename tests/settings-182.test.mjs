@@ -26,20 +26,38 @@ test('183 供应商一整页行高 8mm 且文字垂直居中；聊天拉条数�
   assert.doesNotMatch(css, /chat-display-font\{grid-template-areas/)
 })
 
-test('183 聊天展示按顾惟行目逐字：名称顺序类型', () => {
+test('189 聊天展示打钩在一起下拉在一起：定位/工具挂载/时区行/预览大框', () => {
   const display = read('src/ChatDisplay.tsx')
-  const grid = display.slice(display.indexOf('chat-display-grid'), display.indexOf('显示思考过程更多'))
-  const order = ['助手头像','用户头像','流式输出',"slot('timeCheck')","slot('zone')","slot('value')",
-    "slot('gapCheck')","slot('city')","slot('placeCheck')",'label="工具"','聊天工具','最大轮数','显示思考过程','聊天历史']
+  const checks = display.slice(display.indexOf('chat-display-checks'), display.indexOf('chat-display-divider'))
+  const checkOrder = ['助手头像','用户头像','流式输出',"slot('timeCheck')","slot('gapCheck')","slot('placeCheck')",'label="工具"','显示思考过程']
   let at = -1
-  for (const label of order) { const i = grid.indexOf(label); assert.ok(i > at, label); at = i }
-  assert.doesNotMatch(grid, /流式显示回复|label="工具调用"|显示思考耗时|自动翻译英文思考/)
+  for (const label of checkOrder) { const i = checks.indexOf(label); assert.ok(i > at, label); at = i }
+  assert.doesNotMatch(checks, /SoftSelect|最大轮数|聊天历史|工具挂载/)
+  const selects = display.slice(display.indexOf('chat-display-selects'), display.indexOf('chat-display-zone-row'))
+  const selectOrder = ["slot('city')",'工具挂载','最大轮数','聊天历史']
+  at = -1
+  for (const label of selectOrder) { const i = selects.indexOf(label); assert.ok(i > at, label); at = i }
+  assert.doesNotMatch(selects, /type="checkbox"|label="工具"/)
+  const zone = display.slice(display.indexOf('chat-display-zone-row'), display.indexOf('聊天字号'))
+  assert.ok(zone.indexOf("slot('zone')") < zone.indexOf("slot('value')"), '时区在前时间跟后')
+  assert.doesNotMatch(display, /聊天工具|文字显示/)
   assert.match(display, /显示思考过程更多[\s\S]*显示思考耗时[\s\S]*自动翻译英文思考/)
+  assert.ok(display.indexOf('chat-display-preview') < display.indexOf('显示思考过程更多'), '预览在思考更多之前')
   const injection = read('src/SettingsInjection.tsx')
-  for (const label of ['注入时间','聊天间隔时长','地点','时区','城市','同时注入地址'])
+  for (const label of ['注入时间','聊天间隔时长','定位','时区','城市','当前位置'])
     assert.ok(injection.includes(label), label)
-  assert.doesNotMatch(injection, /注入当前时间|注入距上次聊天的时长|开启地点注入|天气城市/)
+  assert.match(injection, /aria-label="定位"[\s\S]*void locate\(\)/)
+  assert.doesNotMatch(injection, /aria-label="地点"|注入当前时间|注入距上次聊天的时长|天气城市/)
   assert.match(injection, /preview\.date\+' '\+preview\.time\+' \('\+preview\.utcOffset\+'\)'/)
+  const css = read('src/App.css')
+  assert.match(css, /\.chat-display-checks,\.chat-display-selects\{display:grid;grid-template-columns:repeat\(2/)
+  assert.match(css, /\.chat-display-settings \.chat-display-preview\{[^}]*min-height:150px/)
+  // 底部无信息注入段/地点详情/Token总计卡，注入自动保存
+  assert.doesNotMatch(display, /usageCard|信息注入<\/h3>/)
+  assert.doesNotMatch(injection, /地点详情|读取当前位置<\/button>|settings-injection-save|同时注入地址/)
+  assert.match(injection, /saveChatInjection\(assistantId/)
+  const layout = read('src/AppLayout.tsx')
+  assert.doesNotMatch(layout, /TokenUsageTotalCard|usageCard/)
 })
 
 test('182 备份页按预览重排：状态卡→大按钮→自动备份卡→表格→收行', () => {

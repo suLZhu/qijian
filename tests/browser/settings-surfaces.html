@@ -17,7 +17,7 @@ try {
  await wait(200)
  const lock=q('#android-system-panel .syscap-lock')
  if(!lock||lock.open||q('.qj-autonomy-settings .syscap-lock'))throw Error('应用锁应只在安卓权限下默认收起')
- const choices=q('.chat-display-grid')
+ const choices=q('.chat-display-checks')
  if(!choices||getComputedStyle(choices).display==='none')throw Error('聊天显示选项未纵向排列')
  const first=choices.querySelector('input'),previous=first.checked
  first.click();await wait(50)

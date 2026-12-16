@@ -1,7 +1,7 @@
 .soft-select{position:relative;display:flex;inline-size:100%;min-inline-size:0;max-inline-size:100%}
 .soft-select>button.soft-select-trigger{
   display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);
-  inline-size:100%;min-inline-size:0;min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-2);
+  inline-size:100%;min-inline-size:0;min-block-size:28px;padding:2px var(--space-2);
   border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
   background:var(--settings-field-bg,var(--bg-surface));color:var(--text-primary);box-shadow:var(--shadow-none);
   font:inherit;font-size:var(--type-caption);text-align:start;cursor:pointer
@@ -22,7 +22,7 @@
 .soft-select-menu.drop-up{transform:translateY(-100%)}
 .soft-select-menu>button.soft-select-option{
   display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);
-  inline-size:100%;min-inline-size:0;min-block-size:var(--ui-control-height);padding:var(--space-1);
+  inline-size:100%;min-inline-size:0;min-block-size:28px;padding:2px var(--space-1);
   border:0;border-radius:var(--radius-control);background:var(--transparent);color:var(--text-primary);
   font:inherit;font-size:var(--type-caption);text-align:start;cursor:pointer
 }
