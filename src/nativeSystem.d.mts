@@ -36,5 +36,6 @@ export declare function readClipboardText(): Promise<string>
 export declare function writeClipboardText(value:string):Promise<boolean>
 
 export declare function appVersion(): string
+export declare function appVersionCode(): number
 
 export declare function requestWebCacheClear(): boolean

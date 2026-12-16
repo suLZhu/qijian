@@ -62,6 +62,8 @@ final class SystemBridge {
     private static final int REQ_NOTIFICATIONS = 4401;
     private final MainActivity activity;
     private String pendingUpdateUrl;
+    private String pendingInstallApkPath;
+    private boolean waitingInstallPermission;
     private Dialog activeUpdateDialog;
     private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicBoolean> pendingModelRequests = new java.util.concurrent.ConcurrentHashMap<>();
     private static final int MODEL_BUFFER_CHARS = 24 * 1024 * 1024;
@@ -275,6 +277,68 @@ final class SystemBridge {
     @JavascriptInterface
     public String appVersion() {
         try { return activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName; } catch (Exception e) { return ""; }
+    }
+
+    /** 当前安装包 versionCode，供应用内更新与官方 release 比对。 */
+    @JavascriptInterface
+    public int appVersionCode() {
+        try {
+            if (Build.VERSION.SDK_INT >= 28) {
+                return (int) activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).getLongVersionCode();
+            }
+            return activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionCode;
+        } catch (Exception e) { return 0; }
+    }
+
+    private boolean canInstallPackages() {
+        return Build.VERSION.SDK_INT < 26 || activity.getPackageManager().canRequestPackageInstalls();
+    }
+
+    private void requestInstallPermission() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:" + activity.getPackageName()));
+            activity.startActivity(intent);
+        } catch (Exception e) {
+            android.widget.Toast.makeText(ctx(), "无法打开安装权限设置：" + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void notifyUpdateProgress(int percent, String state, String error) {
+        String safe = error == null ? "" : error.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ");
+        activity.evalJs("(function(){if(window.__aihomeUpdateProgress)window.__aihomeUpdateProgress("
+            + percent + ",'" + state + "','" + safe + "')})();");
+    }
+
+    /**
+     * 官方仓库更新入口（181）：只认 github.com/suLZhu/qijian 的 release APK。
+     * 确认弹窗 → 更新前备份 → 应用内下载（进度回调）→ 拉起安装；
+     * 没安装权限先去系统设置授权，回来自动继续。
+     */
+    @JavascriptInterface
+    public void installAppUpdate(String apkUrl, String versionLabel, String notes) {
+        final String url = apkUrl == null ? "" : apkUrl.trim();
+        boolean official = url.startsWith("https://github.com/suLZhu/qijian/releases/download/")
+            && url.toLowerCase().endsWith(".apk");
+        if (!official) {
+            android.widget.Toast.makeText(ctx(), "只接受官方仓库的更新包", android.widget.Toast.LENGTH_LONG).show();
+            notifyUpdateProgress(0, "failed", "只接受官方仓库的更新包");
+            return;
+        }
+        synchronized (this) {
+            if (waitingInstallPermission && !canInstallPackages()) {
+                // 上次卡在安装权限：再点更新直接重开授权页，不静默无反应。
+                activity.runOnUiThread(() -> {
+                    notifyUpdateProgress(0, "permission", "");
+                    requestInstallPermission();
+                });
+                return;
+            }
+        }
+        activity.runOnUiThread(() -> showUpdateDialog(
+            "发现新版本 " + (versionLabel == null || versionLabel.isEmpty() ? "" : versionLabel),
+            notes == null || notes.isEmpty() ? "是否下载并安装？更新前会先自动备份。" : notes,
+            url));
     }
 
     /** 读取系统剪贴板：长 API Key 直接粘贴，不用手打。 */
@@ -901,7 +965,7 @@ final class SystemBridge {
         actionsLayout.topMargin = gap;
         content.addView(actions, actionsLayout);
 
-        cancel.setOnClickListener(view -> dialog.dismiss());
+        cancel.setOnClickListener(view -> { dialog.dismiss(); notifyUpdateProgress(0, "cancelled", ""); });
         update.setOnClickListener(view -> {
             if (activeUpdateDialog != dialog || !update.isEnabled()) return;
             update.setEnabled(false);
@@ -930,6 +994,14 @@ final class SystemBridge {
     // 用户确认后先让现有 Web 数据层生成备份；备份失败或前端不可用都不启动下载。
     private void prepareUpdateBackup(String apkUrl) {
         synchronized (this) { pendingUpdateUrl = apkUrl; }
+        if (!canInstallPackages()) {
+            // REQUEST_INSTALL_PACKAGES：先授权再下载，免得下完装不了。
+            synchronized (this) { waitingInstallPermission = true; }
+            notifyUpdateProgress(0, "permission", "");
+            android.widget.Toast.makeText(ctx(), "请允许栖间安装应用，允许后回到栖间继续更新", android.widget.Toast.LENGTH_LONG).show();
+            requestInstallPermission();
+            return;
+        }
         android.widget.Toast.makeText(ctx(), "正在备份数据，完成后开始更新…", android.widget.Toast.LENGTH_SHORT).show();
         activity.evalJs("(function(){if(typeof window.__aihomePrepareUpdateBackup==='function'){window.__aihomePrepareUpdateBackup()}else{window.AiHomeSystem.completeUpdateBackup(false,'备份服务尚未准备好，请重启后重试')}})();");
     }
@@ -941,7 +1013,10 @@ final class SystemBridge {
         if (url == null) return;
         activity.runOnUiThread(() -> {
             if (ok) downloadAndInstall(url);
-            else android.widget.Toast.makeText(ctx(), "备份失败，已取消更新：" + (error == null ? "请重试" : error), android.widget.Toast.LENGTH_LONG).show();
+            else {
+                notifyUpdateProgress(0, "failed", "更新前备份失败：" + (error == null ? "请重试" : error));
+                android.widget.Toast.makeText(ctx(), "备份失败，已取消更新：" + (error == null ? "请重试" : error), android.widget.Toast.LENGTH_LONG).show();
+            }
         });
     }
 
@@ -959,10 +1034,39 @@ final class SystemBridge {
             DownloadManager dm = (DownloadManager) ctx().getSystemService(Context.DOWNLOAD_SERVICE);
             if (dm == null) throw new IllegalStateException("系统下载服务不可用");
             final long id = dm.enqueue(req);
+            // 应用内进度：轮询 DownloadManager 推给前端进度条；失败回调可重试。
+            new Thread(() -> {
+                while (true) {
+                    try { Thread.sleep(500); } catch (InterruptedException e) { return; }
+                    try (Cursor cursor = dm.query(new DownloadManager.Query().setFilterById(id))) {
+                        if (cursor == null || !cursor.moveToFirst()) return;
+                        int status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                        long done = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+                        long total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+                        if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                            notifyUpdateProgress(100, "installing", "");
+                            return;
+                        }
+                        if (status == DownloadManager.STATUS_FAILED) {
+                            int reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));
+                            notifyUpdateProgress(0, "failed", "下载失败（" + reason + "），请重试");
+                            activity.runOnUiThread(() -> android.widget.Toast.makeText(ctx(),
+                                "更新下载失败，请重试", android.widget.Toast.LENGTH_LONG).show());
+                            return;
+                        }
+                        if (total > 0) notifyUpdateProgress((int) Math.min(99, done * 100 / total), "downloading", "");
+                    } catch (Exception e) { return; }
+                }
+            }).start();
             BroadcastReceiver receiver = new BroadcastReceiver() {
                 @Override public void onReceive(Context context, Intent intent) {
                     if (intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1) != id) return;
                     try { activity.unregisterReceiver(this); } catch (Exception ignored) { }
+                    // 下载失败时文件不完整，不能拉起安装器。
+                    try (Cursor cursor = dm.query(new DownloadManager.Query().setFilterById(id))) {
+                        if (cursor != null && cursor.moveToFirst()
+                            && cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) != DownloadManager.STATUS_SUCCESSFUL) return;
+                    } catch (Exception ignored) { }
                     installApk(apk);
                 }
             };
@@ -973,11 +1077,18 @@ final class SystemBridge {
             }
             android.widget.Toast.makeText(ctx(), "开始下载更新…", android.widget.Toast.LENGTH_SHORT).show();
         } catch (Exception e) {
+            notifyUpdateProgress(0, "failed", "下载失败：" + e.getMessage());
             android.widget.Toast.makeText(ctx(), "下载失败：" + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
         }
     }
 
     private void installApk(File apk) {
+        if (!canInstallPackages()) {
+            synchronized (this) { pendingInstallApkPath = apk.getAbsolutePath(); waitingInstallPermission = true; }
+            notifyUpdateProgress(100, "permission", "");
+            requestInstallPermission();
+            return;
+        }
         try {
             Uri uri = FileProvider.getUriForFile(ctx(), activity.getPackageName() + ".fileprovider", apk);
             Intent i = new Intent(Intent.ACTION_VIEW)
@@ -991,7 +1102,19 @@ final class SystemBridge {
 
     /** 从系统设置页返回 / 解锁回来：刷新状态列表，并补一次通知点击消费。 */
     void onResume() {
-        activity.evalJs("(function(){"
+        String resumeApk = null;
+        String resumeUrl = null;
+        synchronized (this) {
+            if (waitingInstallPermission && canInstallPackages()) {
+                waitingInstallPermission = false;
+                resumeApk = pendingInstallApkPath;
+                pendingInstallApkPath = null;
+                if (resumeApk == null) { resumeUrl = pendingUpdateUrl; pendingUpdateUrl = null; }
+            }
+        }
+        if (resumeApk != null) installApk(new File(resumeApk));
+        else if (resumeUrl != null) prepareUpdateBackup(resumeUrl);
+        activity.evalJs("(function(){" 
             + "if(window.__aihomeSystemStatusChanged)window.__aihomeSystemStatusChanged();"
             + "if(window.__aihomeSystemResume)window.__aihomeSystemResume();"
             + "})();");

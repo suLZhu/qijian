@@ -36,3 +36,15 @@
 .backup-files-head span{display:inline-flex;align-items:center;gap:var(--space-1)}
 .backup-files-head span svg,.backup-files-head span img{flex:none}
 .backup-files[open] .backup-files-head :is(svg,img){transform:rotate(90deg)}
+
+/* 分类备份表：日期行 × 分类格，格内大小可点恢复该类 */
+.backup-table-wrap{overflow-x:auto;padding:var(--space-1) 0}
+.backup-table{width:100%;border-collapse:collapse;font-size:var(--type-meta)}
+.backup-table th,.backup-table td{padding:var(--space-1) var(--space-half);border-bottom:var(--border-width) var(--border-style) var(--divider-color);text-align:center;white-space:nowrap}
+.backup-table th{color:var(--muted,#81786d);font-weight:600}
+.backup-table-date{text-align:left!important;color:var(--ink,#403b35)}
+.backup-table-date small{display:block;color:var(--muted,#81786d);font-size:var(--type-meta)}
+.backup-table-cell{border:0;background:transparent;color:var(--ink,#403b35);font-size:var(--type-meta);font-weight:600;cursor:pointer;padding:var(--space-half) var(--space-1);border-radius:var(--radius-control);min-height:var(--ui-control-height)}
+.backup-table-cell:active{background:var(--surface,#fffdf9)}
+.backup-table-all{color:var(--button-primary-bg)}
+.backup-table-empty{color:var(--muted,#81786d)}

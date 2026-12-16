@@ -89,9 +89,14 @@ jobs:
           APK="$(find android/app/build/outputs/apk/debug -name '*.apk' -type f | head -1)"
           test -n "$APK"
           TAG="develop-test-${GITHUB_SHA:0:7}"
+          VERSION_NAME="$(sed -n 's/.*versionName "\([^"]*\)".*/\1/p' android/app/build.gradle | head -1)"
+          VERSION_CODE="$(sed -n 's/.*versionCode \([0-9]*\).*/\1/p' android/app/build.gradle | head -1)"
+          test -n "$VERSION_NAME" && test -n "$VERSION_CODE"
           gh release create "$TAG" "$APK#qijian-develop-test.apk" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title "栖间新版测试包 ${GITHUB_SHA:0:7}" \
-            --notes "新版真实功能接入测试包，尚未完成真机验收。" \
+            --title "栖间 ${VERSION_NAME} (${VERSION_CODE}) 测试包 ${GITHUB_SHA:0:7}" \
+            --notes "versionName: ${VERSION_NAME}
+          versionCode: ${VERSION_CODE}
+          新版真实功能接入测试包，尚未完成真机验收。覆盖安装，不要卸载或清数据。" \
             --prerelease

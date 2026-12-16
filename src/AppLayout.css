@@ -667,3 +667,15 @@ html:is([data-keyboard="open"],[data-keyboard-native="open"]) .qj-composer>.qj-p
 }
 .qj-message-info .qj-token>summary{padding-block:0}
 .qj-message.mine .qj-message-info{justify-content:flex-end}
+
+/* 说明页折叠行：文字间距照当前版本行（同 padding/行高/字号） */
+.qj-settings-disclosure>summary{padding:var(--space-1) var(--space-2)}
+.settings-guide-document{padding:0}
+.settings-guide-document .guide-intro{padding:var(--space-1) var(--space-2)}
+.settings-guide-document .guide-section{margin-block-start:0}
+.settings-guide-document .guide-section>summary{font-size:var(--type-item)}
+.settings-guide-document .guide-section-body{padding:0 var(--space-2) var(--space-2)}
+/* 应用内更新下载进度 */
+.update-progress{position:relative;height:18px;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);overflow:hidden;margin:var(--space-1) 0}
+.update-progress>span{display:block;height:100%;background:var(--button-primary-bg);transition:width .3s}
+.update-progress>small{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:var(--type-meta);color:var(--ink,#403b35)}

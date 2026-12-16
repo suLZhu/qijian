@@ -1,0 +1,34 @@
+export const BACKUP_CATEGORIES: { id: string; label: string; kinds: string[] }[]
+export const BACKUP_BUNDLE_FORMAT: string
+export const BACKUP_PLAN_STATE_KEY: string
+export const BACKUP_PLAN_INDEX_KEY: string
+export const RETENTION: { dailyKeepDays: number; weeklyKeepWeeks: number; maxTotalBytes: number }
+export function categoryOfLocalKey(key: string): string
+export function splitFullPayload(payload: any): Record<string, any>
+export function mergeCategoryPayloads(payloads: any[]): any
+export function categoryHash(categoryPayload: any): Promise<string>
+export function gzipText(text: string): Promise<Uint8Array>
+export function gunzipText(bytes: Uint8Array): Promise<string>
+export function bytesToBase64(bytes: Uint8Array): string
+export function base64ToBytes(b64: string): Uint8Array
+export function hashText(text: string): Promise<string>
+export function dailyIncrementPlan(h: Record<string, string>, last?: Record<string, string>): { id: string; label: string; changed: boolean }[]
+export function backupDateKey(date?: Date): string
+export function bundleFileName(mode: string, date?: Date): string
+export function bundleModeFromName(name: string): string
+export function isAutoBackupName(name: string): boolean
+export function buildBundle(options: { mode: string; date?: Date; categories: Record<string, any> }): Promise<string>
+export function parseBundle(text: string): any
+export function isBundleText(text: string): boolean
+export function decodeBundleCategory(bundle: any, categoryId: string): Promise<any>
+export function decodeBundle(bundle: any, categoryIds?: string[]): Promise<any[]>
+export function retentionPrunePlan(files: any[], opts?: any): string[]
+export function formatBytes(n: number): string
+export function backupTableRows(entries: any[]): any[]
+export function bundleIndexEntry(name: string, bundle: any): any
+export function readBundleIndex(storage: any): any[]
+export function writeBundleIndex(storage: any, entries: any[]): void
+export function readBackupPlanState(storage: any): { enabled: boolean; lastDailyDate: string; lastWeeklyAt: number; hashes: Record<string, string> }
+export function writeBackupPlanState(storage: any, state: any): void
+export function dueBackupMode(state: any, now?: number, files?: any[]): string
+export function runBackupPlan(deps: any): Promise<{ skipped?: string; mode?: string; saved: string[]; pruned: string[]; categories?: string[] }>

@@ -5,7 +5,8 @@ import { useEffect, useState } from 'react'
 import './StartupErrorBoundary.css'
 import { isLocalMode } from './apiBase.mjs'
 import { localKeysForRestore, parseBackup, backupFileName, BACKUP_DIR_LABEL } from './backups.mjs'
-import { verifyBackupManifest } from './backupManifest.mjs'
+import { attachBackupManifest, verifyBackupManifest } from './backupManifest.mjs'
+import { bundleModeFromName, decodeBundle, mergeCategoryPayloads, parseBundle } from './backupPlan.mjs'
 import { buildBackupPayload, savePreRestoreBackup } from './backupService.mjs'
 import { executeBackupRestore, needsRestoredSnapshotSync } from './backupRestore.mjs'
 import { applyBackupIndexed } from './backupIndexed.mjs'
@@ -71,8 +72,11 @@ export default function SafeModePage() {
     try {
       const read = readBackupFile(file.name)
       if (!read?.ok) throw new Error(read?.error || '读取备份失败')
-      const payload = parseBackup(String(read.content || ''))
-      if (payload.kind !== 'full') throw new Error('安全模式只恢复整体备份/自动快照，这份是分项备份。')
+      const bundle = parseBundle(String(read.content || ''))
+      const payload = bundle
+        ? await attachBackupManifest(mergeCategoryPayloads(await decodeBundle(bundle)))
+        : parseBackup(String(read.content || ''))
+      if (payload.kind !== 'full') throw new Error('安全模式只恢复整体备份/自动备份，这份是分项备份。')
       const integrity = await verifyBackupManifest(payload)
       const converted = prepareBackupMcp(prepareBackupStorage(payload, 'full', localKeysForRestore(payload, 'full'), true), 'full', true)
       const local = converted.local
@@ -110,12 +114,14 @@ export default function SafeModePage() {
       <button type="button" onClick={() => void navigator.clipboard?.writeText('栖间安全模式错误：' + (crash?.message || reason || '') + '\n' + (crash?.stack || '')).catch(() => {})}>复制错误</button>
     </div>
     {native && files.length > 0 && <>
-      <p>本机备份与自动快照（{BACKUP_DIR_LABEL}），点恢复覆盖当前数据：</p>
+      <p>本机备份与自动备份（{BACKUP_DIR_LABEL}），点恢复覆盖当前数据：</p>
       <div className="startup-error-actions">
         {files.slice(0, 10).map(file => {
           const tier = SNAPSHOT_TIERS.find(item => item.id === snapshotTierFromName(file.name))
+          const bundleMode = bundleModeFromName(file.name)
+          const label = tier ? tier.label + '快照 ' : bundleMode === 'weekly' ? '每周全量 ' : bundleMode === 'daily' ? '每日增量 ' : bundleMode === 'manual' ? '手动备份 ' : ''
           return <button key={file.name} type="button" disabled={!!busy} onClick={() => void restore(file)}>
-            {busy === file.name ? '恢复中…' : '恢复 ' + (tier ? tier.label + '快照 ' : '') + new Date(file.modifiedAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })}
+            {busy === file.name ? '恢复中…' : '恢复 ' + label + new Date(file.modifiedAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })}
           </button>
         })}
       </div>

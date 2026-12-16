@@ -8,8 +8,12 @@ import { apiFetch, isLocalMode } from './apiBase.mjs'
 import { applyBackupIndexed } from './backupIndexed.mjs'
 import { isAssistantBackupKind, scopeAssistantBackup } from './backupAssistant.mjs'
 import { buildBackupPayload, savePreRestoreBackup } from './backupService.mjs'
-import { verifyBackupManifest } from './backupManifest.mjs'
-import { SNAPSHOT_TIERS, readAutoSnapshotState, runAutoSnapshot, snapshotTierFromName, writeAutoSnapshotState } from './autoSnapshot.mjs'
+import { attachBackupManifest, verifyBackupManifest } from './backupManifest.mjs'
+import {
+  BACKUP_CATEGORIES, RETENTION, bundleIndexEntry, bundleModeFromName, categoryOfLocalKey,
+  decodeBundle, decodeBundleCategory, formatBytes, mergeCategoryPayloads, parseBundle,
+  readBackupPlanState, readBundleIndex, runBackupPlan, writeBackupPlanState, writeBundleIndex,
+} from './backupPlan.mjs'
 import { executeBackupRestore, needsRestoredSnapshotSync } from './backupRestore.mjs'
 import { prepareBackupAttachments } from './backupAttachments.mjs'
 import { prepareBackupStorage } from './backupStorage.mjs'
@@ -58,7 +62,8 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   const [operit, setOperit] = useState<ImportPreview | null>(null)
   const [backupAssistantId, setBackupAssistantId] = useState('')
   const backupAssistant = assistants.find(assistant => assistant.id === backupAssistantId)
-  const [snapshotEnabled, setSnapshotEnabled] = useState(() => readAutoSnapshotState(localStorage).enabled)
+  const [planEnabled, setPlanEnabled] = useState(() => readBackupPlanState(localStorage).enabled)
+  const [bundleIndex, setBundleIndex] = useState<any[]>(() => readBundleIndex(localStorage))
   const [operitAssistant, setOperitAssistant] = useState('')
   const [operitPrivate, setOperitPrivate] = useState(true)
   const operitBusy = useRef(false)
@@ -72,6 +77,18 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     const list = listBackupFiles() as BackupFile[]
     if (!mounted.current) return
     setFiles(list.slice().sort((a, b) => Number(b.modifiedAt) - Number(a.modifiedAt)))
+    // 表格索引与实际文件对齐；索引缺失的束文件读一次重建（只取分类大小）。
+    const names = new Set(list.map(file => file.name))
+    let index = readBundleIndex(localStorage).filter((entry: any) => names.has(entry.name))
+    for (const file of list) {
+      if (!bundleModeFromName(file.name) || index.some((entry: any) => entry.name === file.name)) continue
+      const read = readBackupFile(file.name)
+      const bundle = read?.ok ? parseBundle(String(read.content || '')) : null
+      if (bundle) index.push(bundleIndexEntry(file.name, bundle))
+    }
+    index = index.sort((a: any, b: any) => String(b.createdAt || b.date).localeCompare(String(a.createdAt || a.date)))
+    writeBundleIndex(localStorage, index)
+    if (mounted.current) setBundleIndex(index)
   }
 
   useEffect(() => {
@@ -117,7 +134,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     }
   }
 
-  async function applyRestore(payload: any, kindId: string, sourceName: string, assistant = backupAssistant) {
+  async function applyRestore(payload: any, kindId: string, sourceName: string, assistant = backupAssistant, opts: { label?: string; categoryId?: string } = {}) {
     const kind = backupKind(kindId)
     if (!kind) throw new Error('未知的恢复类型')
     const scoped = isAssistantBackupKind(kindId)
@@ -127,6 +144,13 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     const target = scoped ? assistant : undefined
     const restoreLocalMode = isLocalMode()
     const converted = prepareBackupMcp(prepareBackupStorage(payload, kindId, localKeysForRestore(payload, kindId), restoreLocalMode), kindId, restoreLocalMode)
+    // 单类恢复：跨模式转换可能合成别类的键/段，写回前按分类再裁一遍，
+    // 保证点「聊天」格绝不顺手覆盖记忆/设置/世界书。
+    if (opts.categoryId) {
+      const serverFields: Record<string, string[]> = { chat: ['attachments'], memory: ['memory'], settings: ['keys', 'records'], world: ['mcp'] }
+      for (const key of Object.keys(converted.local)) if (categoryOfLocalKey(key) !== opts.categoryId) delete converted.local[key]
+      for (const field of Object.keys(converted.server)) if (!(serverFields[opts.categoryId] || []).includes(field)) delete converted.server[field]
+    }
     const local = converted.local
     const memoryBackup = restoreLocalMode ? local[LEGACY_MEMORY_KEY] : undefined
     delete local[LEGACY_MEMORY_KEY]
@@ -145,12 +169,12 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       integrity.verified ? '完整性清单校验通过' : '旧备份无完整性清单，未校验',
     ].filter(Boolean).join(' · ') || '空内容'
     const ok = await confirmDialog({
-      title: '恢复' + kind.label,
+      title: '恢复' + (opts.label || kind.label),
       message: (target
         ? '从「' + sourceName + '」恢复「' + target.name + '」的' + kind.label + '？\n'
           + (kindId === 'chat' ? '会替换这位助手当前的聊天记录。' : '只合并这位助手的记忆和独立配置。')
           + '其他助手不受影响。'
-        : '用「' + sourceName + '」覆盖当前' + kind.label + '？') + '\n包含：' + details + (memoryBackup !== undefined ? '\n本机记忆按助手和编号合并。' : '') + (restoreLocalMode ? '' : '\n服务器上的对应数据也会被写回。') + (converted.crossMode ? '\n跨模式恢复会保留当前连接模式，并迁移记忆、图片和 MCP 配置。' : '') + (native ? '\n恢复前会先自动存一份当前数据的保险备份。' : '\n当前环境无法存恢复前保险备份，请确认已有手动备份。'),
+        : '用「' + sourceName + '」覆盖当前' + (opts.label || kind.label) + '？') + '\n包含：' + details + (memoryBackup !== undefined ? '\n本机记忆按助手和编号合并。' : '') + (restoreLocalMode ? '' : '\n服务器上的对应数据也会被写回。') + (converted.crossMode ? '\n跨模式恢复会保留当前连接模式，并迁移记忆、图片和 MCP 配置。' : '') + (native ? '\n恢复前会先自动存一份当前数据的保险备份。' : '\n当前环境无法存恢复前保险备份，请确认已有手动备份。'),
       confirmLabel: '恢复',
       danger: true,
     })
@@ -212,7 +236,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       sessionStorage.setItem('ai-home.afterRestorePage', 'settings')
       sessionStorage.setItem('ai-home.afterRestoreSection', 'data')
     } catch { /* sessionStorage 不可用时仍可正常恢复，只是回到默认页 */ }
-    setMessage('已恢复' + kind.label + '，正在刷新…')
+    setMessage('已恢复' + (opts.label || kind.label) + '，正在刷新…')
     window.setTimeout(() => location.reload(), 800)
   }
 
@@ -235,6 +259,22 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   }
 
   async function handleRestoreText(text: string, kindId: string, sourceName: string) {
+    const bundle = parseBundle(text)
+    if (bundle) {
+      // 新束文件：分项入口选的只恢复对应分类，整体入口恢复束内全部分类。
+      const categoryByKind: Record<string, string> = { chat: 'chat', memory: 'memory', models: 'settings', world: 'world', mcp: 'world' }
+      const categoryId = categoryByKind[kindId]
+      if (categoryId) {
+        const payload = await decodeBundleCategory(bundle, categoryId)
+        const label = BACKUP_CATEGORIES.find(c => c.id === categoryId)?.label || categoryId
+        await applyRestore(payload, 'full', sourceName, undefined, { label, categoryId })
+      } else {
+        const merged = mergeCategoryPayloads(await decodeBundle(bundle))
+        await attachBackupManifest(merged)
+        await applyRestore(merged, 'full', sourceName, undefined, { label: '全部（束内分类）' })
+      }
+      return
+    }
     try {
       const payload = parseBackup(text)
       await applyRestore(payload, kindId || payload.kind, sourceName)
@@ -289,6 +329,9 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     if (!(await confirmDialog({ title: '删除备份', message: '删除「' + file.name + '」？', confirmLabel: '删除', danger: true }))) return
     if (!deleteBackupFile(file.name)) { setError('删除失败'); return }
     setFiles(old => old.filter(item => item.name !== file.name))
+    const index = readBundleIndex(localStorage).filter((entry: any) => entry.name !== file.name)
+    writeBundleIndex(localStorage, index)
+    setBundleIndex(index)
   }
 
   async function previewOperit(input: HTMLInputElement) {
@@ -371,32 +414,57 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     }
   }
 
-  async function runSnapshotNow() {
+  async function runManualBundle() {
     if (busy) return
     setBusy('snapshot')
     setError('')
     setMessage('')
     try {
-      // 手动立即快照：清掉到期记录强制三档各存一份，保留份数照常清理。
-      const state = readAutoSnapshotState(localStorage)
-      writeAutoSnapshotState(localStorage, { ...state, enabled: true, last: {} })
-      const result = await runAutoSnapshot({
+      const result = await runBackupPlan({
         people, storage: localStorage,
         available: backupFilesAvailable, list: listBackupFiles,
         save: saveBackupFile, read: readBackupFile, remove: deleteBackupFile,
-        build: buildBackupPayload, force: true,
+        build: buildBackupPayload, forceMode: 'manual',
       })
-      if (result.errors?.length) throw new Error('快照失败：' + result.errors.map(item => item.error).join('；'))
-      setMessage('自动快照已存 ' + result.saved.length + ' 份' + (result.pruned.length ? '，清理旧快照 ' + result.pruned.length + ' 份' : ''))
+      setMessage('手动备份已存（全部分类，压缩）' + (result.pruned.length ? '，清理过期自动备份 ' + result.pruned.length + ' 份' : ''))
       await refreshFiles()
     } catch (err) {
-      setError(err instanceof Error ? err.message : '快照失败')
+      setError(err instanceof Error ? err.message : '备份失败')
     } finally {
       setBusy('')
     }
   }
 
-  const snapshotFiles = files.filter(file => snapshotTierFromName(file.name))
+  // 表格点格恢复该类；整行「全部」恢复束内全部分类。都走 applyRestore，
+  // 恢复前保险照常先存。
+  async function restoreBundle(entry: any, categoryId: string) {
+    if (busy) return
+    setBusy('bundle')
+    setError('')
+    setMessage('')
+    try {
+      const read = readBackupFile(entry.name)
+      if (!read?.ok) throw new Error(read?.error || '读取备份失败')
+      const bundle = parseBundle(String(read.content || ''))
+      if (!bundle) throw new Error('这不是新版分类备份文件')
+      if (categoryId) {
+        const payload = await decodeBundleCategory(bundle, categoryId)
+        const label = BACKUP_CATEGORIES.find(c => c.id === categoryId)?.label || categoryId
+        await applyRestore(payload, 'full', entry.name, undefined, { label, categoryId })
+      } else {
+        const merged = mergeCategoryPayloads(await decodeBundle(bundle))
+        await attachBackupManifest(merged)
+        await applyRestore(merged, 'full', entry.name, undefined, { label: '全部（本行分类）' })
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '恢复失败')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const totalBytes = files.reduce((sum, file) => sum + (Number(file.size) || 0), 0)
+  const modeLabel = (mode: string) => mode === 'weekly' ? '每周全量' : mode === 'manual' ? '手动' : '每日增量'
   const renderKinds=(kinds:typeof BACKUP_KINDS)=><>{kinds.map(kind => {
     const locked = !!busy || (isAssistantBackupKind(kind.id) && !backupAssistant)
     return <div className="backup-kind" key={kind.id}>
@@ -463,19 +531,27 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     </div>
     <div className="backup-kind-list">
       <div className="backup-kind">
-        <span className="backup-kind-text"><b>自动快照</b><small>近期每日留 3 份、每周留 4 份、每月留 3 份，打开栖间时到期自动存到 {BACKUP_DIR_LABEL}，恢复前另存保险备份。</small></span>
+        <span className="backup-kind-text"><b>自动备份</b><small>每周全量压缩一份；每日只存有变化的分类（聊天 / 记忆 / 设置主题 / 世界书工具，没变化不存）。每日留 7 天、每周留 4 周，超期自动删；手动备份和恢复前保险不自动删，可自己删。文件夹上限 {formatBytes(RETENTION.maxTotalBytes)}，超限先删最旧的自动备份。旧三档快照在下方「本机备份」照常恢复。</small></span>
         <span className="backup-kind-actions">
-          <label className="backup-restore"><input type="checkbox" checked={snapshotEnabled} disabled={!native}
-            onChange={event => { const next = event.currentTarget.checked; setSnapshotEnabled(next); const state = readAutoSnapshotState(localStorage); writeAutoSnapshotState(localStorage, { ...state, enabled: next }) }} /> 开启</label>
-          <button type="button" className="backup-save" disabled={!!busy || !native} onClick={() => void runSnapshotNow()}>{busy === 'snapshot' ? '快照中…' : '立即快照'}</button>
+          <label className="backup-restore"><input type="checkbox" checked={planEnabled} disabled={!native}
+            onChange={event => { const next = event.currentTarget.checked; setPlanEnabled(next); writeBackupPlanState(localStorage, { ...readBackupPlanState(localStorage), enabled: next }) }} /> 开启</label>
+          <button type="button" className="backup-save" disabled={!!busy || !native} onClick={() => void runManualBundle()}>{busy === 'snapshot' ? '备份中…' : '立即备份'}</button>
         </span>
       </div>
-      {native && snapshotFiles.slice(0, 10).map(file => <div className="backup-file" key={file.name}>
-        <span className="backup-file-text"><b>{SNAPSHOT_TIERS.find(tier => tier.id === snapshotTierFromName(file.name))?.label}快照</b><small>{formatDate(file.modifiedAt)} · {formatSize(file.size)}</small></span>
-        <button type="button" className="backup-file-restore" disabled={!!busy} onClick={() => void restoreListed(file)}>恢复</button>
-        <button data-icon-action="" type="button" className="backup-file-delete" aria-label={'删除 ' + file.name} onClick={() => void removeListed(file)}><IconTrash size={14}/></button>
-      </div>)}
-      {!native && <p className="backup-hint">自动快照需要本机目录桥，浏览器模式不可用。</p>}
+      {native && <p className="backup-hint">本机备份共 {files.length} 个，占用 {formatBytes(totalBytes)} / 上限 {formatBytes(RETENTION.maxTotalBytes)}。点表格里的大小恢复那一类，点「全部」恢复整行；格子是「—」说明那天这类没变化、没存，去更早一行找。</p>}
+      {native && bundleIndex.length > 0 && <div className="backup-table-wrap"><table className="backup-table" aria-label="分类备份表">
+        <thead><tr><th>日期</th>{BACKUP_CATEGORIES.map(c => <th key={c.id}>{c.label}</th>)}<th>整行</th><th aria-label="删除" /></tr></thead>
+        <tbody>{bundleIndex.map((entry: any) => <tr key={entry.name}>
+          <td className="backup-table-date">{entry.date}<small>{modeLabel(entry.mode)}</small></td>
+          {BACKUP_CATEGORIES.map(c => <td key={c.id}>{entry.categories?.[c.id]
+            ? <button type="button" className="backup-table-cell" disabled={!!busy} aria-label={'恢复 ' + entry.date + ' 的' + c.label} onClick={() => void restoreBundle(entry, c.id)}>{formatBytes(entry.categories[c.id])}</button>
+            : <span className="backup-table-empty">—</span>}</td>)}
+          <td><button type="button" className="backup-table-cell backup-table-all" disabled={!!busy} aria-label={'恢复 ' + entry.date + ' 全部'} onClick={() => void restoreBundle(entry, '')}>全部</button></td>
+          <td><button data-icon-action="" type="button" className="backup-file-delete" aria-label={'删除 ' + entry.name} onClick={() => void removeListed({ name: entry.name, size: 0, modifiedAt: 0 })}><IconTrash size={14}/></button></td>
+        </tr>)}</tbody>
+      </table></div>}
+      {native && bundleIndex.length === 0 && <p className="backup-hint">还没有分类备份。开启后打开栖间会自动存，或点「立即备份」先存一份手动的。</p>}
+      {!native && <p className="backup-hint">自动备份需要本机目录桥，浏览器模式不可用。</p>}
     </div>
     {native && <details className="backup-files">
       <summary className="backup-files-head"><b>本机备份</b><span>{files.length ? files.length + ' 个' : '还没有'}<IconChevronRight size={14} /></span></summary>

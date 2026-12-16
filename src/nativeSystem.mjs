@@ -150,6 +150,15 @@ export function appVersion() {
   return '网页版'
 }
 
+// 当前安装包 versionCode（应用内更新比对用）；旧桥/网页版返回 0。
+export function appVersionCode() {
+  const b = bridge()
+  if (b && typeof b.appVersionCode === 'function') {
+    try { const code = Number(b.appVersionCode()) || 0; if (code > 0) return code } catch { /* 回退 */ }
+  }
+  return 0
+}
+
 export async function readClipboardText() {
   const b = bridge()
   if (b && typeof b.readClipboard === 'function') {

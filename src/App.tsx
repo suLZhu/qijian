@@ -123,6 +123,8 @@ import { appendOperitChats, type OperitChat } from './operitImport.mjs'
 const BackupCenter = lazy(() => import('./BackupCenter').then(module => ({ default: module.BackupCenter })))
 import { WebBrowser, type WebPage } from './WebBrowser'
 import { GUIDE_BRIEF, GUIDE_MARKDOWN } from './guide.mjs'
+import { splitGuideSections } from './guideSections.mjs'
+import { OFFICIAL_RELEASES_API, evaluateUpdate } from './appUpdate.mjs'
 import { applyWebUpdate, compareVersions, currentBundle, liveUpdateSupported, notifyAppReady, resetToBuiltin } from './liveUpdate.mjs'
 import { themeWindowArt, applyPackVars, getActivePackId, retireBuiltInGingerbreadSelection, loadThemePacks, normalizeThemePack, setActivePack as setStoredActivePack, upsertThemePack, type ThemePack } from './themePack.mjs'
 type WorkspaceConfig = {
@@ -201,7 +203,7 @@ import { loadCustomAssets, saveCustomAssets } from './assetStore.mjs'
 const AndroidSystemSettings = lazy(() => import('./AndroidSystemSettings').then(module => ({ default: module.AndroidSystemSettings })))
 import { channelPlan, isAutomatedNotification, notificationPayload, decideNotification, loadNotified, markNotified, routeFromNotificationOpen } from './notificationDispatch.mjs'
 import { readNotificationPrefs } from './notificationPreferences.mjs'
-import { requestWebCacheClear, registerSystemHandlers, clearConversationNotifications, systemBridgeAvailable, syncSystemChannels, showSystemNotification, consumePendingOpen, readNativeDelivered, setGenerationForeground, nativeTextZoomAvailable, setAppTextZoom, nativeHttpStreamAvailable, openNativeWebView, appVersion} from './nativeSystem.mjs'
+import { requestWebCacheClear, registerSystemHandlers, clearConversationNotifications, systemBridgeAvailable, syncSystemChannels, showSystemNotification, consumePendingOpen, readNativeDelivered, setGenerationForeground, nativeTextZoomAvailable, setAppTextZoom, nativeHttpStreamAvailable, openNativeWebView, appVersion, appVersionCode} from './nativeSystem.mjs'
 import { friendlyHttpError, routeInfoFromError, upstreamHint, readHttpErrorDetail } from './chatHttpError.mjs'
 import { miniChatSnapshot } from './miniChat.mjs'
 import { dataUrlFromBlob } from './visionAttachments.mjs'
@@ -572,23 +574,23 @@ export default function App() {
   useEffect(()=>{ pageRef.current = page },[page])
   const assistantsRef = useRef(assistants)
   useEffect(()=>{ assistantsRef.current = assistants },[assistants])
-  // 自动快照：启动 10 秒后查三档是否到期，到期才存（近期每日/每周/每月）。
-  // 失败只记日志不打扰聊天，下次打开重试；可在备份中心关闭或立即快照。
+  // 自动备份：启动 10 秒后查是否到期（每周全量压缩/每日分类增量）。
+  // 失败只记日志不打扰聊天，下次打开重试；可在备份中心关闭或立即备份。
   useEffect(()=>{
     const timer=setTimeout(()=>{
       void (async()=>{
         try{
-          const [{runAutoSnapshot},{buildBackupPayload},native]=await Promise.all([
-            import('./autoSnapshot.mjs'),import('./backupService.mjs'),import('./nativeSystem.mjs'),
+          const [{runBackupPlan},{buildBackupPayload},native]=await Promise.all([
+            import('./backupPlan.mjs'),import('./backupService.mjs'),import('./nativeSystem.mjs'),
           ])
-          const result=await runAutoSnapshot({
+          const result=await runBackupPlan({
             people:assistantsRef.current.map(a=>a.id),storage:localStorage,
             available:native.backupFilesAvailable,list:native.listBackupFiles,
             save:native.saveBackupFile,read:native.readBackupFile,remove:native.deleteBackupFile,
             build:buildBackupPayload,
           })
-          if(result.saved.length||result.pruned?.length||result.errors?.length)bootLog('auto-snapshot',JSON.stringify(result))
-        }catch(error){bootLog('auto-snapshot-failed',String((error as Error)?.message||error))}
+          if(result.saved.length||result.pruned?.length)bootLog('auto-backup',JSON.stringify(result))
+        }catch(error){bootLog('auto-backup-failed',String((error as Error)?.message||error))}
       })()
     },10000)
     return ()=>clearTimeout(timer)
@@ -4361,9 +4363,9 @@ export default function App() {
       if(section==='可选云同步') return <><ApiBaseSettings onApplied={recheckAfterApiChange}/>{!isLocalMode()&&<button className="settings-logout" onClick={logout}>退出登录</button>}</>
       if(section==='Token 金额') return <UsageStats person={target} conversations={conversations} vendors={vendors} models={Object.fromEntries(assistants.map(a=>[a.id,resolveModelConfig(bindings[a.id]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[a.id]||{endpoint:'',model:''},vendors).model]))}/>
       if(section==='使用说明') return <>
-        <section className="qj-about-version" aria-label="当前版本"><b>当前版本</b><span>{appVersion()}</span></section>
-        <details className="qj-settings-disclosure"><summary>应用更新<IconChevronRight size={14}/></summary><div className="qj-settings-disclosure-content"><AppUpdateCard/></div></details>
-        <SettingsGuidePage/>
+        <section className="qj-about-version" aria-label="当前版本"><b>当前版本</b><span>{appVersion()}{appVersionCode() ? '（' + appVersionCode() + '）' : ''}</span></section>
+        <details className="qj-settings-disclosure"><summary><b>应用更新</b><IconChevronRight size={14}/></summary><div className="qj-settings-disclosure-content"><AppUpdateCard/></div></details>
+        <details className="qj-settings-disclosure"><summary><b>栖间说明</b><IconChevronRight size={14}/></summary><div className="qj-settings-disclosure-content"><SettingsGuidePage/></div></details>
       </>
       if(section==='问题诊断') return <><RequestDiagnostics person={target} lastRouteInfo={lastRouteInfo}/><WebCacheSettings/></>
       return null
@@ -4573,6 +4575,51 @@ function AppUpdateCard() {
   const [url, setUrl] = useState(() => { try { return localStorage.getItem('ai-home.updateUrl') || '' } catch { return '' } })
   const [msg, setMsg] = useState('')
   const [auto, setAuto] = useState(() => { try { return localStorage.getItem('ai-home.autoUpdate') !== '0' } catch { return true } })
+  // 官方仓库更新状态：idle/checking/up-to-date/available/unknown/error/downloading
+  const [official, setOfficial] = useState<{status:string; latest?:any; progress?:number}>({status:'idle'})
+  const currentCode = appVersionCode()
+  useEffect(() => {
+    // 原生下载进度回调（DownloadManager 轮询推送）；失败也走这里，可重试。
+    ;(window as any).__aihomeUpdateProgress = (percent: number, state: string, error?: string) => {
+      if (state === 'failed') { setOfficial(old => ({...old, status:'error', progress:undefined})); setMsg('下载失败：' + (error || '请重试')) }
+      else if (state === 'cancelled') { setOfficial(old => ({...old, status: old.latest ? 'available' : 'idle', progress:undefined})); setMsg('已取消更新。') }
+      else if (state === 'installing') { setOfficial(old => ({...old, status:'installing', progress:100})); setMsg('下载完成，正在拉起安装…') }
+      else if (state === 'permission') { setMsg('需要允许栖间安装应用，已打开系统设置；允许后回到栖间会继续。') }
+      else setOfficial(old => ({...old, status:'downloading', progress:percent}))
+    }
+    return () => { delete (window as any).__aihomeUpdateProgress }
+  }, [])
+  const checkOfficial = async () => {
+    setOfficial({status:'checking'})
+    setMsg('')
+    try {
+      const res = await fetch(OFFICIAL_RELEASES_API, { cache: 'no-store', credentials: 'omit', headers: { Accept: 'application/vnd.github+json' } })
+      if (!res.ok) throw new Error('GitHub 返回 ' + res.status)
+      const result = evaluateUpdate(await res.json(), currentCode)
+      if (result.status === 'available') { setOfficial({status:'available', latest:result.latest}); setMsg('发现新版本 ' + (result.latest.versionName || result.latest.tag) + '（' + result.latest.versionCode + '），当前 ' + appVersion() + '（' + currentCode + '）。') }
+      else if (result.status === 'up-to-date') { setOfficial({status:'up-to-date', latest:result.latest}); setMsg('已是最新版本：' + appVersion() + '（' + currentCode + '）。') }
+      else if (result.status === 'unknown-version') { setOfficial({status:'unknown', latest:result.latest}); setMsg('官方仓库最新包还没有版本号标记，无法确认新旧；下一包起可自动比对。') }
+      else if (result.status === 'unknown-current') { setOfficial({status:'unknown', latest:result.latest}); setMsg('当前环境读不到版本号，官方最新是 ' + (result.latest.versionName || result.latest.tag) + '。') }
+      else { setOfficial({status:'error'}); setMsg('官方仓库还没有可用的测试包。') }
+    } catch (e: any) {
+      setOfficial({status:'error'})
+      setMsg('检查更新失败：' + (e?.message || String(e)) + '，可重试。')
+    }
+  }
+  const installOfficial = () => {
+    const bridge = (window as any).AiHomeSystem
+    const latest = official.latest
+    if (!latest?.apkUrl) return
+    if (!bridge || typeof bridge.installAppUpdate !== 'function') {
+      // 网页版/旧桥：打开官方下载地址手动装。
+      window.open(latest.apkUrl, '_blank')
+      setMsg('当前环境不支持应用内安装，已打开官方下载地址。')
+      return
+    }
+    setOfficial(old => ({...old, status:'downloading', progress:0}))
+    setMsg('更新前会先自动备份，备份好开始下载。')
+    bridge.installAppUpdate(latest.apkUrl, (latest.versionName || latest.tag) + '（' + latest.versionCode + '）', latest.notes || '')
+  }
   const save = () => { try { localStorage.setItem('ai-home.updateUrl', url.trim()) } catch {} setMsg('更新地址已保存') }
   const check = () => {
     const bridge = (window as any).AiHomeSystem
@@ -4606,22 +4653,40 @@ function AppUpdateCard() {
     if (!(await confirmDialog({title:'恢复内置界面',message:'恢复到 App 内置界面？',confirmLabel:'恢复'}))) return
     try { await resetToBuiltin(); setMsg('已恢复内置界面，正在重载…') } catch (e: any) { setMsg('恢复失败：' + (e?.message || e)) }
   }
+  const busyOfficial = official.status === 'checking' || official.status === 'downloading' || official.status === 'installing'
   return <div className="setting-card settings-inner-card">
-    <small className="settings-inline-note">APK 更新需安装，界面更新仅替换网页资源。</small>
-    <input className="memory-search" value={url} onChange={e => setUrl(e.target.value)} placeholder="https://your-server/qijian/latest.json" aria-label="更新清单地址"/>
-    <label className="update-auto settings-form-switch"><input type="checkbox" checked={auto} onChange={e => { setAuto(e.target.checked); try { localStorage.setItem('ai-home.autoUpdate', e.target.checked ? '1' : '0') } catch {} }}/> 启动时自动检查界面更新</label>
+    <small className="settings-inline-note">默认查官方仓库 suLZhu/qijian 的最新测试包，比版本号；下载前先自动备份，覆盖安装不丢数据（不要卸载）。</small>
     <div className="update-actions">
-        <button type="button" className="settings-primary-action" onClick={save}>保存地址</button>
-        <button type="button" onClick={check}>检查 APK 更新</button>
-        <button type="button" onClick={() => void checkWeb()}>检查界面更新</button>
-    </div><details className="settings-form-details"><summary>高级更新配置</summary><button type="button" onClick={() => void resetWeb()}>恢复内置界面</button></details>
+        <button type="button" className="settings-primary-action" disabled={busyOfficial} onClick={() => void checkOfficial()}>{official.status === 'checking' ? '检查中…' : official.status === 'error' ? '重试检查' : '检查更新'}</button>
+        {official.status === 'available' && <button type="button" onClick={installOfficial}>下载并安装 {official.latest.versionName || ''}</button>}
+        {official.status === 'unknown' && official.latest?.apkUrl && <button type="button" onClick={installOfficial}>下载官方最新包</button>}
+    </div>
+    {(official.status === 'downloading' || official.status === 'installing') && <div className="update-progress" role="progressbar" aria-valuenow={official.progress || 0} aria-valuemin={0} aria-valuemax={100} aria-label="更新下载进度">
+      <span style={{width: (official.progress || 0) + '%'}}/><small>{official.status === 'installing' ? '拉起安装…' : '下载中 ' + (official.progress || 0) + '%'}</small>
+    </div>}
+    <details className="settings-form-details"><summary>高级更新配置</summary>
+      <small className="settings-inline-note">自备更新清单（APK / 界面热更新）仍可手填；不填不影响上面的官方更新。</small>
+      <input className="memory-search" value={url} onChange={e => setUrl(e.target.value)} placeholder="https://your-server/qijian/latest.json" aria-label="更新清单地址"/>
+      <label className="update-auto settings-form-switch"><input type="checkbox" checked={auto} onChange={e => { setAuto(e.target.checked); try { localStorage.setItem('ai-home.autoUpdate', e.target.checked ? '1' : '0') } catch {} }}/> 启动时自动检查界面更新</label>
+      <div className="update-actions">
+          <button type="button" className="settings-primary-action" onClick={save}>保存地址</button>
+          <button type="button" onClick={check}>检查 APK 更新</button>
+          <button type="button" onClick={() => void checkWeb()}>检查界面更新</button>
+          <button type="button" onClick={() => void resetWeb()}>恢复内置界面</button>
+      </div>
+    </details>
     {msg && <p className="muted">{msg}</p>}
   </div>
 }
 
 function SettingsGuidePage() {
+  const guide = splitGuideSections(GUIDE_MARKDOWN)
   return <article className="guide-page settings-guide-document" aria-label="栖间使用说明">
-    <RichText text={GUIDE_MARKDOWN}/>
+    {guide.intro && <div className="guide-intro"><RichText text={guide.intro}/></div>}
+    {guide.sections.map(section => <details className="qj-settings-disclosure guide-section" key={section.title}>
+      <summary><span>{section.title}</span><IconChevronRight size={14}/></summary>
+      <div className="qj-settings-disclosure-content guide-section-body"><RichText text={section.body}/></div>
+    </details>)}
   </article>
 }
 
