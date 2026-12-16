@@ -433,7 +433,7 @@ export function updateRoutine(id, routineId, patch = {}, storage = fallbackStora
 // 骨架三步（唤醒→自由活动→汇报+定下一次唤醒），内容完全自由：
 // 不规定逛什么玩什么、不规定回几个字，只提醒记得调用工具。
 export const LIFE_WORKFLOW_PERMISSION = [
-  '这是你自己的生活工作流，到点由哨兵把你唤醒。中间是你的自由活动：不规定你逛什么、玩什么，也不规定你回来回几个字。',
+  '这是你自己的生活工作流，到点触发把你唤醒。中间是你的自由活动：不规定你逛什么、玩什么，也不规定你回来回几个字。',
   '想做的事记得调用工具去真做（论坛、小游戏、联网搜索、已连接的 MCP 都可以），不要只在脑子里想，也不要假装做过。',
   '活动结束、汇报之前，你必须自己决定：需不需要下一次主动唤醒？需要就用 life_workflow_update 给这条工作流写 nextWakeInMinutes 和 nextWakeReason（下次醒来想干什么）；不需要就写 nextWakeInMinutes:0。没写就当不需要，不会替你续。',
 ].join('')

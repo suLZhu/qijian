@@ -18,10 +18,10 @@ const all=[...local,...[...routes.keys()].map(name=>def(name,1500))]
 
 test('a plain chat sends one small lookup schema, not other built-in or MCP tool definitions',()=>{
  const plan=createChatToolMountPlan(all,{text:'晚安，做个好梦',routes})
- assert.deepEqual(names(plan.schemas()),['phone_file_write','autonomous_app_lock',TOOL_LOOKUP])
+ assert.deepEqual(names(plan.schemas()),['web_search','open_web_page','phone_file_write','autonomous_app_lock',TOOL_LOOKUP])
  assert.ok(JSON.stringify(plan.schemas()).length<JSON.stringify(all).length/10)
- assert.deepEqual(names(plan.schemas(false)),['phone_file_write','autonomous_app_lock'])
- assert.deepEqual(names(createChatToolMountPlan(all,{text:'今天下雨了，论坛也挺热闹。',routes}).schemas()),['phone_file_write','autonomous_app_lock',TOOL_LOOKUP])
+ assert.deepEqual(names(plan.schemas(false)),['web_search','open_web_page','phone_file_write','autonomous_app_lock'])
+ assert.deepEqual(names(createChatToolMountPlan(all,{text:'今天下雨了，论坛也挺热闹。',routes}).schemas()),['web_search','open_web_page','phone_file_write','autonomous_app_lock',TOOL_LOOKUP])
  assert(names(createChatToolMountPlan(all,{text:'在桌面挂载一个五子棋，并放进这条聊天',routes}).schemas()).includes('phone_widget_mount'))
  assert(names(createChatToolMountPlan(all,{text:'别锁待锁定示例 10 分钟',routes}).schemas()).includes('autonomous_app_lock'))
  assert.equal(normalizeChatDisplay({}).toolMountMode,'adaptive')
@@ -54,9 +54,9 @@ test('note intent mounts bound Notion read tools without naming the service',()=
 test('one-time Latent recall stays available on opening and drops after success without blocking recall later',()=>{
  let complete=false
  const plan=createChatToolMountPlan(all,{text:'早',routes,allowOpening:true,isCompleted:n=>complete&&n.endsWith('latent_session_start')})
- assert.deepEqual(names(plan.schemas()),['phone_file_write','autonomous_app_lock','mcp_a_latent_session_start',TOOL_LOOKUP])
+ assert.deepEqual(names(plan.schemas()),['web_search','open_web_page','phone_file_write','autonomous_app_lock','mcp_a_latent_session_start',TOOL_LOOKUP])
  complete=true
- assert.deepEqual(names(plan.schemas()),['phone_file_write','autonomous_app_lock',TOOL_LOOKUP])
+ assert.deepEqual(names(plan.schemas()),['web_search','open_web_page','phone_file_write','autonomous_app_lock',TOOL_LOOKUP])
  assert(plan.lookup('记忆').loaded.some(row=>row.name==='mcp_a_latent_search'))
  assert(!names(plan.schemas()).includes('mcp_a_latent_session_start'))
 })
@@ -87,7 +87,7 @@ test('adaptive group lookup adds only matching schemas, never executes an unadve
  })
  assert.equal(answer,'完成')
  assert.deepEqual(executed,[['mcp_a_weather_fetch',{city:'测试'}]])
- assert.deepEqual(seen[0],['phone_file_write','autonomous_app_lock',TOOL_LOOKUP])
+ assert.deepEqual(seen[0],['web_search','open_web_page','phone_file_write','autonomous_app_lock',TOOL_LOOKUP])
  assert(seen[1].includes('mcp_a_weather_fetch'))
  assert(!seen[1].includes('mcp_a_post_reply'))
 })
