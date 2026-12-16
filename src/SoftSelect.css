@@ -1,10 +1,20 @@
 .soft-select{position:relative;display:flex;inline-size:100%;min-inline-size:0;max-inline-size:100%}
-.soft-select>button.soft-select-trigger{
+/* 全应用下拉统一成展开菜单的小行样子（顾惟 2026-12-16 定）：
+   触发器和菜单项同高同风格，贴字、不要大肥框。
+   高度用 !important 压住 mist.css 给所有 button 的 min-height:36px
+   和各页旧的局部高度，否则真机上又被撑肥。 */
+body .soft-select>button.soft-select-trigger,
+body .soft-select-menu>button.soft-select-option{
   display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);
-  inline-size:100%;min-inline-size:0;min-block-size:28px;padding:2px var(--space-2);
-  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
-  background:var(--settings-field-bg,var(--bg-surface));color:var(--text-primary);box-shadow:var(--shadow-none);
-  font:inherit;font-size:var(--type-caption);text-align:start;cursor:pointer
+  inline-size:100%;min-inline-size:0;box-sizing:border-box;
+  block-size:28px!important;min-block-size:28px!important;max-block-size:28px!important;
+  min-height:28px!important;max-height:28px!important;
+  padding:0 10px!important;
+  color:var(--text-primary);font:inherit;font-size:var(--type-caption);line-height:1.25;text-align:start;cursor:pointer
+}
+body .soft-select>button.soft-select-trigger{
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:9px;
+  background:var(--settings-field-bg,var(--bg-surface));box-shadow:var(--shadow-none)
 }
 .soft-select>button.soft-select-trigger>span,.soft-select-option>span{
   min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
@@ -15,24 +25,26 @@
 }
 .soft-select-menu{
   position:fixed;inset:auto;margin:0;z-index:1300;box-sizing:border-box;min-inline-size:0;min-block-size:0;overflow-y:auto;
-  overscroll-behavior:contain;padding:var(--space-1);
-  border:var(--qj-panel-border,var(--border-width) var(--border-style) var(--border-color));border-radius:var(--qj-panel-radius,var(--radius-control));
+  overscroll-behavior:contain;padding:2px 0;
+  border:var(--qj-panel-border,var(--border-width) var(--border-style) var(--border-color));border-radius:10px;
   background:var(--qj-panel-bg,var(--bg-surface)) var(--select-paper-art,var(--paper-dialog,var(--qj-relief-overlay,none))) no-repeat right bottom / min(40%,5rem) auto;color:var(--text-primary);box-shadow:var(--qj-panel-shadow,var(--shadow-none))
 }
 .soft-select-menu.drop-up{transform:translateY(-100%)}
-.soft-select-menu>button.soft-select-option{
-  display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);
-  inline-size:100%;min-inline-size:0;min-block-size:28px;padding:2px var(--space-1);
-  border:0;border-radius:var(--radius-control);background:var(--transparent);color:var(--text-primary);
-  font:inherit;font-size:var(--type-caption);text-align:start;cursor:pointer
+body .soft-select-menu>button.soft-select-option{
+  position:relative;border:0;border-radius:0;background:var(--transparent)
 }
-.soft-select-menu>button.soft-select-option:is(.active,:active){background:var(--bg-subtle)}
-.soft-select-menu>button.soft-select-option.active{font-weight:650}
+/* 菜单项之间一条内缩分隔线，和展开图一样 */
+body .soft-select-menu>button.soft-select-option:not(:last-child)::after{
+  content:"";position:absolute;inset-inline:10px;inset-block-end:0;
+  border-block-end:var(--border-width) var(--border-style) var(--divider-color,var(--border-color));opacity:.7;pointer-events:none
+}
+body .soft-select-menu>button.soft-select-option:active{background:var(--bg-subtle)}
+body .soft-select-menu>button.soft-select-option.active{background:transparent;font-weight:650}
 .soft-select-option>b{display:grid;place-items:center;flex:none;color:var(--accent-color)}
 .soft-select :is(.soft-select-trigger,.soft-select-option):disabled{opacity:.5;cursor:not-allowed}
 .soft-select-empty{margin:var(--space-1);color:var(--text-secondary);font-size:var(--type-caption)}
 
-.soft-select.soft-select-icon-only{flex:none;inline-size:var(--ui-control-height)}
-.soft-select.soft-select-icon-only>button.soft-select-trigger{
-  justify-content:center;block-size:100%;padding:0;border:0;background:transparent;
+.soft-select.soft-select-icon-only{flex:none;inline-size:28px}
+body .soft-select.soft-select-icon-only>button.soft-select-trigger{
+  justify-content:center;padding:0!important;border:0;background:transparent;
 }
