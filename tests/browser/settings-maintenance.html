@@ -45,7 +45,7 @@ try{
   chapterRows.find(e=>e.querySelector('summary').textContent.includes('快速开始')).querySelector('summary').click()
   check(chapterRows.find(e=>e.querySelector('summary').textContent.includes('快速开始')).open,'章节行点不开')
   const manual=q('.guide-page').textContent
-  for(const step of ['新建每日定时、一次性闹钟、哨兵查岗','取消后直接清理','情绪看板','同时注入地址','不是耗电统计','Token 汇总','自定闹钟（set_alarm）']){
+  for(const step of ['自主生活只剩工作流','一次性任务可勾「结束后自行删掉」','情绪看板','同时注入地址','不是耗电统计','Token 汇总','自定闹钟（set_alarm）']){
     check(manual.includes(step)&&window.AiHomeGuide?.includes(step),'新版说明漏项：'+step)
   }
   const version=q('.qj-about-version')
