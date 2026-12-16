@@ -10,7 +10,7 @@ import './WorkflowPanel.css'
 import {apiFetch} from './apiBase.mjs'
 import {loadChatMcpMount} from './chatMcpMount.mjs'
 import {workflowMcpAuto,workflowMcpKey} from './workflowMcp.mjs'
-import {listAlarms,cancelAlarm,setAlarmPaused,addRoutine,updateRoutine,setCheckpoint,setSentinelCheck,LIFE_EVENT} from './autonomyLife.mjs'
+import {listAlarms,cancelAlarm,setAlarmPaused,addRoutine,updateRoutine,setCheckpoint,setSentinelCheck,LIFE_EVENT,listLifeWorkflows,setLifeWorkflowPaused} from './autonomyLife.mjs'
 import {autonomyWakeStatus,openExactAlarmSettings} from './autonomyWake.mjs'
 
 export type WorkflowPanelProps={
@@ -246,6 +246,7 @@ function AlarmList({people,scope,defaultAssistant,onTrialRun}:{people:{id:string
       {form.kind!=='sentinel'&&<ExpandableTextarea fieldLabel={form.kind==='routine'?'到点做什么':'唤醒理由 / 要做什么'} fieldClassName="workflow-text" required rows={2} value={form.instruction} onChange={e=>setForm({...form,instruction:e.target.value})}/>}
       <footer className="workflow-editor-actions"><button type="submit">{form.id?'保存修改':'设定'}</button><button type="button" onClick={()=>setForm(null)}>取消</button></footer>
     </form>}
+    <LifeWorkflowCards people={targets} onTrialRun={onTrialRun} trial={trial} setTrial={setTrial} refresh={()=>setTick(t=>t+1)}/>
     {!rows.length&&!form&&<p className="workflow-note workflow-empty">现在没有任何定时任务、闹钟或哨兵。</p>}
     {rows.map((row:any)=>{
       const key=row.assistantId+':'+row.kind+':'+row.id
@@ -265,6 +266,40 @@ function AlarmList({people,scope,defaultAssistant,onTrialRun}:{people:{id:string
         {row.lastFiredDay&&<p className="workflow-note">上次执行：{row.lastFiredDay}</p>}
         {trial[key]&&trial[key]!=='running'&&<p className="workflow-note" role="status">{trial[key]}</p>}
       </details>
+    })}
+  </section>
+}
+
+function LifeWorkflowCards({people,onTrialRun,trial,setTrial,refresh}:{people:{id:string;name:string}[];onTrialRun?:WorkflowPanelProps['onTrialRun'];trial:Record<string,string>;setTrial:any;refresh:()=>void}){
+  const cards=people.flatMap(person=>listLifeWorkflows(person.id).map((w:any)=>({...w,assistantId:person.id,assistantName:person.name})))
+  const fmt=(at:number)=>at?new Date(at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'—'
+  return <section aria-label="他们自己的工作流">
+    <h3>他们自己的工作流</h3>
+    <p className="workflow-note">工作流是给他们自己定的，你能看、能暂停、能试运行，不替他们排。</p>
+    {!cards.length&&<p className="workflow-note">他们还没给自己定工作流。聊起来时他们会自己定。</p>}
+    {cards.map((w:any)=>{
+      const key=w.assistantId+':workflow:'+w.id
+      const last=w.runs?.at(-1)
+      return <article className="life-workflow-card" key={key}>
+        <header><b>{w.name}</b><span>{w.assistantName}</span></header>
+        <ol className="life-workflow-steps">
+          {w.steps.map((st:any,i:number)=><li key={i}><i/>{st.text}</li>)}
+        </ol>
+        <p className="life-workflow-meta">{last?<>上次跑：{fmt(last.at)}{last.trial?'（试运行）':''}{last.failed?' · 没跑成':''} ✓</>:'还没跑过'}
+          {' · '}下次唤醒：{w.paused?'已暂停':w.nextWakeAt?fmt(w.nextWakeAt):'未定'}{w.nextWakeReason?'（'+w.nextWakeReason+'）':''}</p>
+        <div className="workflow-alarm-actions">
+          {onTrialRun&&<button type="button" disabled={trial[key]==='running'} onClick={()=>{setTrial((t:any)=>({...t,[key]:'running'}));void onTrialRun(w.assistantId,{kind:'workflow',id:w.id,name:w.name,steps:w.steps}).then(msg=>setTrial((t:any)=>({...t,[key]:msg}))).catch((e:any)=>setTrial((t:any)=>({...t,[key]:'试运行失败：'+(e instanceof Error?e.message:'请重试')})))}}>{trial[key]==='running'?'试运行中…':'试运行 ›'}</button>}
+          <button type="button" onClick={()=>{setLifeWorkflowPaused(w.assistantId,w.id,!w.paused);refresh()}}>{w.paused?'恢复':'暂停'}</button>
+        </div>
+        {!!w.runs?.length&&<details className="workflow-receipt"><summary>执行记录<span className="workflow-receipt-arrow"/></summary>
+          <div className="workflow-receipt-content"><ol>{[...w.runs].reverse().map((r:any,i:number)=><li key={i}>
+            <b>{fmt(r.at)}{r.trial?' · 试运行':''}{r.failed?' · 没跑成':''}</b>
+            <small>调用工具 {r.toolCalls||0} 次{r.nextWakeAt?' · 下次唤醒 '+fmt(r.nextWakeAt):' · 没定下一次唤醒'}</small>
+            {r.summary&&<p className="workflow-receipt-text">{r.summary}</p>}
+          </li>)}</ol></div>
+        </details>}
+        {trial[key]&&trial[key]!=='running'&&<p className="workflow-note" role="status">{trial[key]}</p>}
+      </article>
     })}
   </section>
 }

@@ -33,3 +33,18 @@ export function updateRoutine(id:string,routineId:string,patch:any,storage?:any)
 export function setAlarmPaused(id:string,kind:string,alarmId:string,pause:boolean,now?:number,storage?:any):boolean
 
 export function lifeStateForRestore(raw:any,now?:number):any
+export const LIFE_WORKFLOW_PERMISSION:string
+export function defaultWorkflowSteps(w?:any):any[]
+export function workflowDailyNextAt(w:any,now?:number):number
+export function listLifeWorkflows(id:string,storage?:any):any[]
+export function createLifeWorkflow(id:string,input?:any,now?:number,storage?:any):any
+export function updateLifeWorkflow(id:string,workflowId:string,patch?:any,now?:number,storage?:any):any
+export function deleteLifeWorkflow(id:string,workflowId:string,storage?:any):boolean
+export function setLifeWorkflowPaused(id:string,workflowId:string,pause:boolean,now?:number,storage?:any):boolean
+export function dueLifeWorkflows(id:string,now?:number,storage?:any):any[]
+export function claimLifeWorkflow(id:string,workflowId:string,now?:number,storage?:any):any
+export function finishLifeWorkflow(id:string,workflowId:string,result?:any,now?:number,storage?:any):any
+export function isQuestionText(text:unknown):boolean
+export function setFollowupPrefs(id:string,prefs?:any,storage?:any):any
+export function followupCandidate(id:string,messages?:any[],now?:number,storage?:any):any
+export function recordFollowup(id:string,messageId:string,now?:number,storage?:any):any

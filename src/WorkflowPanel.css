@@ -98,3 +98,14 @@
 .workflow-alarm[open] > summary span::after{content:" −"}
 .workflow-alarm-actions,.workflow-alarm-more[open],.workflow-alarm-more > div{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 .workflow-alarm-more > summary{cursor:pointer;min-height:44px;display:grid;align-items:center;padding-inline:8px}
+
+.life-workflow-card{margin-block:var(--space-2);padding:var(--space-2);background:var(--bg-surface);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:calc(var(--radius-control) + 6px)}
+.life-workflow-card>header{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.life-workflow-card>header span{color:var(--text-secondary);font-size:var(--type-caption);flex:none}
+.life-workflow-steps{list-style:none;margin:10px 0;padding:0;display:grid;gap:0}
+.life-workflow-steps li{position:relative;padding:0 0 12px 26px;font-size:var(--type-caption);line-height:1.55;overflow-wrap:anywhere}
+.life-workflow-steps li:last-child{padding-bottom:2px}
+.life-workflow-steps li i{position:absolute;left:2px;top:5px;width:9px;height:9px;border-radius:50%;background:var(--accent-color)}
+.life-workflow-steps li:not(:last-child)::before{content:"";position:absolute;left:6px;top:18px;bottom:0;border-left:2px dashed var(--divider-color)}
+.life-workflow-meta{font-size:var(--type-caption);color:var(--text-secondary);margin-block:6px;overflow-wrap:anywhere}
+.life-workflow-card .workflow-alarm-actions button{min-height:34px;padding:5px 14px;background:transparent;color:var(--accent-color);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:999px;font-size:var(--type-caption);cursor:pointer}

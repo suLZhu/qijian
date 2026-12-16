@@ -27,6 +27,8 @@ function initial() {
     proactive: { unanswered: 0, pausedUntil: 0, lastSentAt: 0, lastReplyAt: 0 },
     traces: [], // 探索痕迹回流：{at,kind,text}
     routines: [], // 每日自定闹钟（旧工作流迁移/助手自定）：{id,name,instruction,time,days,lastFiredDay,retryAt,sourceWorkflowId}
+    workflows: [], // 助手自己定的生活工作流（哨兵内核执行）：{id,name,steps,trigger,nextWakeAt,nextWakeReason,paused,lastRunAt,runs}
+    followup: { afterMinutes: 180, maxTimes: 2, seen: {} }, // 追问（独立机制）：问句未回的间隔/次数助手自定
   }
 }
 function normalized(raw) {
@@ -51,7 +53,41 @@ function normalized(raw) {
       days: Array.isArray(r.days) ? [...new Set(r.days.filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [],
       lastFiredDay: /^\d{4}-\d{2}-\d{2}$/.test(r.lastFiredDay || '') ? r.lastFiredDay : '', retryAt: stamp(r.retryAt),
       sourceWorkflowId: clean(r.sourceWorkflowId, 120), paused: r.paused === true, resumeAfter: stamp(r.resumeAfter) })) : []
+  p.workflows = Array.isArray(a.workflows) ? a.workflows.filter(w => w && clean(w.name, 80)).slice(0, 20).map(w => ({
+    id: clean(w.id, 120) || ('life-wf-' + Math.random().toString(36).slice(2, 10)),
+    name: clean(w.name, 80),
+    steps: Array.isArray(w.steps) && w.steps.length ? w.steps.slice(0, 8).map(st => ({
+      kind: ['wake', 'free', 'report'].includes(st?.kind) ? st.kind : 'free', text: clean(st?.text, 600),
+    })).filter(st => st.text) : defaultWorkflowSteps(w),
+    trigger: normalizeWorkflowTrigger(w.trigger),
+    nextWakeAt: stamp(w.nextWakeAt), nextWakeReason: clean(w.nextWakeReason, 300),
+    paused: w.paused === true, lastRunAt: stamp(w.lastRunAt), createdAt: stamp(w.createdAt), updatedAt: stamp(w.updatedAt),
+    runs: Array.isArray(w.runs) ? w.runs.filter(r => r && stamp(r.at)).slice(-10).map(r => ({
+      at: stamp(r.at), summary: clean(r.summary, 400), toolCalls: Math.floor(clamp(r.toolCalls, 999)),
+      nextWakeAt: stamp(r.nextWakeAt), trial: r.trial === true, failed: r.failed === true,
+    })) : [],
+  })) : []
+  const fu = a.followup || {}
+  p.followup = {
+    afterMinutes: Math.max(15, Math.min(7 * 24 * 60, Math.round(Number(fu.afterMinutes) || 180))),
+    maxTimes: Math.max(0, Math.min(10, Math.round(Number.isFinite(fu.maxTimes) ? fu.maxTimes : 2))),
+    seen: fu.seen && typeof fu.seen === 'object' ? Object.fromEntries(Object.entries(fu.seen).slice(-30)
+      .filter(([k, v]) => k && v && stamp(v.lastAt)).map(([k, v]) => [String(k).slice(0, 180),
+        { count: Math.floor(clamp(v.count, 99)), lastAt: stamp(v.lastAt) }])) : {},
+  }
   return p
+}
+function normalizeWorkflowTrigger(t) {
+  const type = ['once', 'daily', 'self'].includes(t?.type) ? t.type : 'self'
+  return { type, time: /^([01]\d|2[0-3]):[0-5]\d$/.test(t?.time || '') ? t.time : '',
+    days: Array.isArray(t?.days) ? [...new Set(t.days.filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [] }
+}
+export function defaultWorkflowSteps(w = {}) {
+  return [
+    { kind: 'wake', text: clean(w.wakeText, 600) || '到点唤醒' },
+    { kind: 'free', text: clean(w.freeText, 600) || '自由活动，自己决定逛什么、玩什么，记得调用工具' },
+    { kind: 'report', text: '回来汇报，并决定需不需要下一次主动唤醒' },
+  ]
 }
 // 备份恢复净化：配置保留，过期运行时状态中和——恢复完不许立刻查岗锁应用、
 // 不补跑已过期闹钟/日常。malformed 直接抛错，整单不动（与 pulse 同级）。
@@ -71,6 +107,10 @@ export function lifeStateForRestore(raw, now = Date.now()) {
     r.retryAt = 0
     if (r.time <= hhmm && r.lastFiredDay < dayKey) r.lastFiredDay = dayKey
   }
+  for (const w of life.workflows) {
+    if (w.nextWakeAt && w.nextWakeAt <= now) w.nextWakeAt = w.trigger.type === 'daily' ? workflowDailyNextAt(w, now) : 0
+  }
+  life.followup.seen = {}
   return life
 }
 export function readLife(id, storage = fallbackStorage()) {
@@ -123,7 +163,8 @@ export function nextWakeAt(id, now = Date.now(), storage = fallbackStorage()) {
   if (now && typeof now === 'object') { storage = now; now = Date.now() }
   const life = readLife(id, storage)
   const times = [life.checkpoint?.pausedMs ? 0 : life.checkpoint?.wakeAt, life.sentinel.nextCheckAt,
-    ...life.routines.map(r => routineNextAt(r, now))].filter(t => t > 0)
+    ...life.routines.map(r => routineNextAt(r, now)),
+    ...life.workflows.filter(w => !w.paused).map(w => w.nextWakeAt)].filter(t => t > 0)
   return times.length ? Math.min(...times) : 0
 }
 
@@ -384,4 +425,148 @@ export function updateRoutine(id, routineId, patch = {}, storage = fallbackStora
   if (!next.instruction || !/^([01]\d|2[0-3]):[0-5]\d$/.test(next.time)) return null
   life.routines[at] = next
   return save(id, life, storage) ? next : null
+}
+
+// ── 生活工作流：助手自己定、哨兵内核执行、用户只看和暂停 ────────────────
+// 骨架三步（唤醒→自由活动→汇报+定下一次唤醒），内容完全自由：
+// 不规定逛什么玩什么、不规定回几个字，只提醒记得调用工具。
+export const LIFE_WORKFLOW_PERMISSION = [
+  '这是你自己的生活工作流，到点由哨兵把你唤醒。中间是你的自由活动：不规定你逛什么、玩什么，也不规定你回来回几个字。',
+  '想做的事记得调用工具去真做（论坛、小游戏、联网搜索、已连接的 MCP 都可以），不要只在脑子里想，也不要假装做过。',
+  '活动结束、汇报之前，你必须自己决定：需不需要下一次主动唤醒？需要就用 life_workflow_update 给这条工作流写 nextWakeInMinutes 和 nextWakeReason（下次醒来想干什么）；不需要就写 nextWakeInMinutes:0。没写就当不需要，不会替你续。',
+].join('')
+export function workflowDailyNextAt(workflow, now = Date.now()) {
+  const t = workflow?.trigger
+  if (!t || t.type !== 'daily' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(t.time || '')) return 0
+  const [h, m] = t.time.split(':').map(Number)
+  for (let add = 0; add < 8; add++) {
+    const d = new Date(now); d.setDate(d.getDate() + add); d.setHours(h, m, 0, 0)
+    if (d.getTime() <= now) continue
+    if (t.days?.length && !t.days.includes(d.getDay())) continue
+    return d.getTime()
+  }
+  return 0
+}
+function workflowFromInput(input = {}, now = Date.now(), existing = null) {
+  const trigger = normalizeWorkflowTrigger(input.trigger ?? existing?.trigger)
+  let nextWakeAt = existing?.nextWakeAt || 0
+  if (Number.isFinite(input.nextWakeInMinutes)) {
+    nextWakeAt = input.nextWakeInMinutes > 0 ? now + Math.min(input.nextWakeInMinutes, 30 * 24 * 60) * MIN : 0
+  } else if (stamp(input.nextWakeAt)) nextWakeAt = stamp(input.nextWakeAt)
+  else if (!existing && trigger.type === 'daily') nextWakeAt = workflowDailyNextAt({ trigger }, now)
+  else if (existing && input.trigger && trigger.type === 'daily' && !nextWakeAt) nextWakeAt = workflowDailyNextAt({ trigger }, now)
+  const steps = Array.isArray(input.steps) && input.steps.length
+    ? input.steps.slice(0, 8).map(st => ({ kind: ['wake', 'free', 'report'].includes(st?.kind) ? st.kind : 'free', text: clean(st?.text, 600) })).filter(st => st.text)
+    : existing?.steps?.length ? existing.steps : defaultWorkflowSteps(input)
+  return {
+    id: existing?.id || clean(input.id, 120) || ('life-wf-' + now.toString(36) + Math.random().toString(36).slice(2, 8)),
+    name: clean(input.name ?? existing?.name, 80), steps, trigger, nextWakeAt,
+    nextWakeReason: clean(input.nextWakeReason ?? existing?.nextWakeReason, 300),
+    paused: input.paused !== undefined ? input.paused === true : existing?.paused === true,
+    lastRunAt: existing?.lastRunAt || 0, createdAt: existing?.createdAt || now, updatedAt: now,
+    runs: existing?.runs || [],
+  }
+}
+export function listLifeWorkflows(id, storage = fallbackStorage()) {
+  return readLife(id, storage).workflows
+}
+export function createLifeWorkflow(id, input = {}, now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  if (life.workflows.length >= 20) return null
+  const entry = workflowFromInput(input, now)
+  if (!entry.name || !entry.steps.length) return null
+  life.workflows.push(entry)
+  return save(id, life, storage) ? entry : null
+}
+export function updateLifeWorkflow(id, workflowId, patch = {}, now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  const at = life.workflows.findIndex(w => w.id === workflowId)
+  if (at < 0) return null
+  const entry = workflowFromInput(patch, now, life.workflows[at])
+  if (!entry.name || !entry.steps.length) return null
+  life.workflows[at] = entry
+  return save(id, life, storage) ? entry : null
+}
+export function deleteLifeWorkflow(id, workflowId, storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  const n = life.workflows.length
+  life.workflows = life.workflows.filter(w => w.id !== workflowId)
+  return life.workflows.length !== n && save(id, life, storage)
+}
+export function setLifeWorkflowPaused(id, workflowId, pause, now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  const w = life.workflows.find(item => item.id === workflowId)
+  if (!w || w.paused === pause) return false
+  w.paused = pause
+  if (!pause && w.trigger.type === 'daily' && (!w.nextWakeAt || w.nextWakeAt <= now)) w.nextWakeAt = workflowDailyNextAt(w, now)
+  if (!pause && w.nextWakeAt && w.nextWakeAt <= now) w.nextWakeAt = 0 // 暂停期间错过的不补跑
+  w.updatedAt = now
+  return save(id, life, storage)
+}
+export function dueLifeWorkflows(id, now = Date.now(), storage = fallbackStorage()) {
+  return readLife(id, storage).workflows.filter(w => !w.paused && w.nextWakeAt > 0 && w.nextWakeAt <= now)
+}
+// 执行前先认领：清掉到期时间，运行中助手用 update 定的下一次唤醒才算数，
+// 没定就不再自动续（daily 除外，finish 时排明天）。
+export function claimLifeWorkflow(id, workflowId, now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  const w = life.workflows.find(item => item.id === workflowId)
+  if (!w || w.paused || !w.nextWakeAt || w.nextWakeAt > now) return null
+  const claimed = { ...w, claimedWakeAt: w.nextWakeAt }
+  w.nextWakeAt = 0; w.lastRunAt = now; w.updatedAt = now
+  return save(id, life, storage) ? claimed : null
+}
+export function finishLifeWorkflow(id, workflowId, { summary = '', toolCalls = 0, trial = false, failed = false } = {}, now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  const w = life.workflows.find(item => item.id === workflowId)
+  if (!w) return null
+  if (!trial && !failed && w.trigger.type === 'daily' && !w.nextWakeAt) w.nextWakeAt = workflowDailyNextAt(w, now)
+  if (failed && !trial && !w.nextWakeAt) w.nextWakeAt = now + 5 * MIN
+  w.runs = [...w.runs, { at: now, summary: clean(summary, 400), toolCalls: Math.floor(clamp(toolCalls, 999)), nextWakeAt: w.nextWakeAt, trial, failed }].slice(-10)
+  w.updatedAt = now
+  return save(id, life, storage) ? w : null
+}
+
+// ── 追问（独立机制，不进工作流）────────────────────────────────────────
+// 助手发了问句、用户长时间没回：唤醒助手读原问句+上下文，自己决定追不追、
+// 追什么。间隔与次数助手自己定（setFollowupPrefs），用户一回复即停。
+export function isQuestionText(text) {
+  if (typeof text !== 'string') return false
+  const t = text.trim().slice(-300)
+  if (!t) return false
+  const last = t.split(/[。！!；;\n]/).filter(Boolean).at(-1) || t
+  return /[?？]/.test(last) || /(吗|呢|么|嘛|好不好|行不行|要不要|想不想|是不是|有没有|能不能|可不可以)[。！!…~～]*$/.test(last)
+}
+export function setFollowupPrefs(id, { afterMinutes, maxTimes } = {}, storage = fallbackStorage()) {
+  const life = readLife(id, storage)
+  if (Number.isFinite(afterMinutes)) life.followup.afterMinutes = Math.max(15, Math.min(7 * 24 * 60, Math.round(afterMinutes)))
+  if (Number.isFinite(maxTimes)) life.followup.maxTimes = Math.max(0, Math.min(10, Math.round(maxTimes)))
+  return save(id, life, storage) ? life.followup : null
+}
+export function followupCandidate(id, messages = [], now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage), prefs = life.followup
+  if (!prefs.maxTimes || !Array.isArray(messages)) return null
+  const rows = messages.filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+  const lastUserAt = rows.reduce((acc, m, i) => m.role === 'user' ? i : acc, -1)
+  const after = rows.slice(lastUserAt + 1)
+  const question = [...after].reverse().find(m => m.role === 'assistant' && isQuestionText(m.content))
+  if (!question || !question.id) return null
+  const askedAt = Date.parse(question.at || '') || 0
+  if (!askedAt) return null
+  const seen = prefs.seen[question.id] || { count: 0, lastAt: 0 }
+  if (seen.count >= prefs.maxTimes) return null
+  const nextAt = Math.max(askedAt, seen.lastAt) + prefs.afterMinutes * MIN
+  return { messageId: question.id, question: question.content.trim().slice(0, 600), askedAt,
+    count: seen.count, maxTimes: prefs.maxTimes, afterMinutes: prefs.afterMinutes,
+    nextAt, due: now >= nextAt,
+    context: rows.slice(-8).map(m => ({ role: m.role, content: m.content.trim().slice(0, 400) })) }
+}
+export function recordFollowup(id, messageId, now = Date.now(), storage = fallbackStorage()) {
+  if (!messageId) return null
+  const life = readLife(id, storage)
+  const seen = life.followup.seen[messageId] || { count: 0, lastAt: 0 }
+  life.followup.seen[messageId] = { count: seen.count + 1, lastAt: now }
+  const keys = Object.keys(life.followup.seen)
+  if (keys.length > 30) for (const k of keys.slice(0, keys.length - 30)) delete life.followup.seen[k]
+  return save(id, life, storage) ? life.followup.seen[messageId] : null
 }
