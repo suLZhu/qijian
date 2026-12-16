@@ -286,7 +286,7 @@ test('自主生活接入真实组件，定时闹钟哨兵可自设', () => {
   assert.match(sections, /'外观与主题':\['全局主题','聊天展示','表情包管理','Token量'\]/)
   assert.doesNotMatch(sections, /\['自主与工具'/)
   assert.doesNotMatch(sections, /\['主动任务'|\['工具与扩展'/)
-  assert.match(layout, /tools=\{<SettingsTools\/>\}/)
+  assert.doesNotMatch(layout, /SettingsTools/)
   assert.doesNotMatch(sections, /\['应用锁',/)
   assert.match(read('src/AndroidSystemSettings.tsx'), /<summary>应用锁<IconChevronRight/)
   assert.match(read('src/AndroidSystemSettings.tsx'), /<AppLockSettings\/>/)

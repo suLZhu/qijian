@@ -4354,7 +4354,7 @@ export default function App() {
       voiceTurnQueue.current.set(scope,task)
       return true
     }}
-    renderSettings={(section,target,checkSlot)=>{
+    renderSettings={(section,target,slots)=>{
       if(section==='自主生活') return <div key={target}><AutonomyAppLockSettings assistantId={target}/><MoodPulseControls person={target}/></div>
       if(section==='SKILL') return <SkillWorkbench key={target} person={target}/>
       if(section==='工具') return <ToolDashboard key={target} person={target} personLabel={displayName(target)}/>
@@ -4381,7 +4381,7 @@ export default function App() {
         canRestoreFixed={()=>isLocalMode() && !Object.keys(sendAbortRef.current).length && !dreamActive.current.size && !pendingEmotions.current.size}
         onRunOrganize={cfg=>organizeAssistantLocally(target,cfg)}
         onTidyMemories={isLocalMode()?async records=>({...await runLocalMemoryMaintenance(target,readLocalAuto(target)),scanned:records.length}):undefined}/>
-      if(section==='信息注入') return <SettingsInjection key={target} assistantId={target} legacyZone={timeZone} drafts={injectionDrafts.current} checkSlot={checkSlot}/>
+      if(section==='信息注入') return <SettingsInjection key={target} assistantId={target} legacyZone={timeZone} drafts={injectionDrafts.current} slots={slots}/>
       if(section==='可选云同步') return <><ApiBaseSettings onApplied={recheckAfterApiChange}/>{!isLocalMode()&&<button className="settings-logout" onClick={logout}>退出登录</button>}</>
       if(section==='Token 金额') return <UsageStats person={target} conversations={conversations} vendors={vendors} models={Object.fromEntries(assistants.map(a=>[a.id,resolveModelConfig(bindings[a.id]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[a.id]||{endpoint:'',model:''},vendors).model]))}/>
       if(section==='说明') return <>

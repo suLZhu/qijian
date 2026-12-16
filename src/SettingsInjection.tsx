@@ -10,11 +10,11 @@ const ZONES=['Asia/Shanghai','Asia/Hong_Kong','Asia/Taipei','Asia/Tokyo','Asia/S
 function isTimeZone(value:string){
   try{new Intl.DateTimeFormat('en-US',{timeZone:value});return true}catch{return false}
 }
-export function SettingsInjection({assistantId,legacyZone,drafts,checkSlot}:{
+export function SettingsInjection({assistantId,legacyZone,drafts,slots}:{
   assistantId:string;legacyZone:string;drafts:Map<string,ChatInjectionPrefs>
-  // 聊天展示页把本页所有勾选框集中成组两列；给了挂载点就把注入勾选框
-  // portal 过去（仍属本表单的草稿/保存流程），没给则就地渲染。
-  checkSlot?:HTMLElement|null
+  // 聊天展示页按顾惟行目给挂载点：注入时间/时区/注入值/聊天间隔时长/城市/地点
+  // 各 portal 到对应行（仍属本表单草稿/保存流程），没给则就地渲染。
+  slots?:Record<string,HTMLElement|null>
 }){
   const [saved,setSaved]=useState(()=>loadChatInjection(assistantId,legacyZone))
   const [form,setForm]=useState(()=>drafts.get(assistantId)??saved)
@@ -101,38 +101,37 @@ export function SettingsInjection({assistantId,legacyZone,drafts,checkSlot}:{
     }catch{setError('未能保存，请检查本机存储后重试。');setNotice('')}
   }
   const weatherStatus=!form.weatherCity.trim()?'未启用':form.weatherCity.trim()===saved.weatherCity?'已启用':'待保存'
-  const checks=<>
-    <label className="chat-display-option injection-check">
-      <input type="checkbox" aria-label="注入当前时间" checked={form.timeEnabled} onChange={e=>update('timeEnabled',e.target.checked)}/><span>注入当前时间</span>
+  const timeCheck=<label className="chat-display-option injection-check">
+      <input type="checkbox" aria-label="注入时间" checked={form.timeEnabled} onChange={e=>update('timeEnabled',e.target.checked)}/><span>注入时间</span>
     </label>
-    <label className="chat-display-option injection-check">
-      <input type="checkbox" aria-label="注入距上次聊天的时长" checked={form.lastChatEnabled} onChange={e=>update('lastChatEnabled',e.target.checked)}/><span>注入距上次聊天的时长</span>
+  const gapCheck=<label className="chat-display-option injection-check">
+      <input type="checkbox" aria-label="聊天间隔时长" checked={form.lastChatEnabled} onChange={e=>update('lastChatEnabled',e.target.checked)}/><span>聊天间隔时长</span>
     </label>
-    <label className="chat-display-option injection-check">
-      <input type="checkbox" aria-label="开启地点注入" checked={form.locationEnabled} onChange={e=>update('locationEnabled',e.target.checked)}/><span>地点注入</span>
+  const placeCheck=<label className="chat-display-option injection-check">
+      <input type="checkbox" aria-label="地点" checked={form.locationEnabled} onChange={e=>update('locationEnabled',e.target.checked)}/><span>地点</span>
     </label>
-    <label className="chat-display-option injection-check">
-      <input type="checkbox" aria-label="同时注入地址" checked={form.locationIncludeAddress} disabled={!form.locationEnabled||!form.locationAddress.trim()}
-        onChange={e=>update('locationIncludeAddress',e.target.checked)}/><span>同时注入地址</span>
-    </label>
-  </>
-  return <form className="settings-chat-injection" aria-label="信息注入" onSubmit={save}>
-    {checkSlot?createPortal(checks,checkSlot):checks}
-    <div className="injection-row injection-field">
+  const zoneField=<div className="injection-row injection-field chat-display-select">
       <label htmlFor={zoneId}>时区</label>
-      <div className="settings-preset-field" data-soft-select-anchor="">
-        <input id={zoneId} value={form.timeZone} placeholder="如 Asia/Shanghai" aria-label="IANA 时区" aria-invalid={!validZone} onChange={e=>update('timeZone',e.target.value)}/>
-        <SoftSelect iconOnly ariaLabel="选择常用时区" value={form.timeZone} options={ZONES.map(z=>({value:z,label:z}))} onChange={value=>update('timeZone',value)}/>
-      </div>
+      <SoftSelect ariaLabel="时区" value={form.timeZone}
+        options={[...new Set([form.timeZone,...ZONES])].map(z=>({value:z,label:z}))}
+        onChange={value=>update('timeZone',value)}/>
     </div>
-    <small className="injection-note">{validZone?preview.date+' · '+preview.time+'（'+preview.utcOffset+'）':'请输入有效的 IANA 时区'}</small>
-    <label className="injection-row injection-field injection-weather">
-      <span>天气城市</span><input aria-label="天气城市" value={form.weatherCity} maxLength={80} onChange={e=>update('weatherCity',e.target.value)} placeholder="留空关闭天气"/>
+  const valueRow=<small className="injection-note injection-value">{validZone?preview.date+' '+preview.time+' ('+preview.utcOffset+')':'请输入有效的 IANA 时区'}</small>
+  const cityField=<label className="injection-row injection-field injection-weather chat-display-select">
+      <span>城市</span><input aria-label="城市" value={form.weatherCity} maxLength={80} onChange={e=>update('weatherCity',e.target.value)} placeholder="留空关闭天气"/>
       <small>{weatherStatus}</small>
     </label>
+  const portal=(node:React.ReactNode,name:string)=>slots?.[name]?createPortal(node,slots[name]!):node
+  return <form className="settings-chat-injection" aria-label="信息注入" onSubmit={save}>
+    {portal(timeCheck,'timeCheck')}
+    {portal(zoneField,'zone')}
+    {portal(valueRow,'value')}
+    {portal(gapCheck,'gapCheck')}
+    {portal(cityField,'city')}
+    {portal(placeCheck,'placeCheck')}
     <div className="injection-location-layout">
       <div className="injection-row injection-location">
-        <span>地点</span>
+        <span>地点详情</span>
         <button className="qj-action" type="button" disabled={reading} onClick={()=>void locate()}>读取当前位置</button>
         <button className="settings-injection-save" type="submit" disabled={!dirty||reading}>保存</button>
       </div>
@@ -159,6 +158,10 @@ export function SettingsInjection({assistantId,legacyZone,drafts,checkSlot}:{
           {fix&&canReadLocationAddress()&&<button type="button" className="qj-action" disabled={reading} onClick={()=>void readAddress()}>读取系统地址</button>}
         </div>
       </div>
+      <label className="chat-display-option injection-check">
+        <input type="checkbox" aria-label="同时注入地址" checked={form.locationIncludeAddress} disabled={!form.locationEnabled||!form.locationAddress.trim()}
+          onChange={e=>update('locationIncludeAddress',e.target.checked)}/><span>同时注入地址</span>
+      </label>
       <small className="injection-note">点击才定位。只将保存的标签发送给助手；开启「同时注入地址」才会发送地址，不发送坐标。</small>
     </>}
     {locationStatus&&<small className="injection-note" role="status">{locationStatus}</small>}

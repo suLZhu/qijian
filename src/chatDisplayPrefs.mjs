@@ -46,6 +46,7 @@ export function normalizeChatDisplay(raw) {
   if (typeof raw.locationLabel === 'string') d.locationLabel = raw.locationLabel.replace(/[\s\p{Cc}\p{Cf}]+/gu,' ').trim().slice(0, 48)
   if (raw.timePos === 'above' || raw.timePos === 'below') d.timePos = raw.timePos
   d.showToolCalls = true // 回复内工具调用默认显示，不再提供开关
+  d.time = true // 聊天间隔时间提示常显，不再提供开关
   return d
 }
 

@@ -29,7 +29,7 @@ import {observeComposerSize} from './composerSizing'
 import {useChatComposerIme} from './useChatComposerIme'
 import {useChatBottomFollow} from './useChatBottomFollow'
 import {ExpandableTextarea} from './ExpandableTextarea'
-import {ReservedAutonomy, SettingsTools} from './SettingsControls'
+import {ReservedAutonomy} from './SettingsControls'
 import {PhotoAlbum} from './PhotoAlbum'
 import {addAlbumPhoto,ALBUM_LIMIT} from './albumStore.mjs'
 import { AssistantEmotionBadge } from './AssistantEmotionBadge'
@@ -135,7 +135,7 @@ type AppLayoutProps = {
   onSpeak?: (person:string,text:string,signal:AbortSignal)=>Promise<Blob>
   onVoiceTurn?: (person:string,conversationId:string,file:File,signal:AbortSignal)=>Promise<Blob>
   onResolveCallConversation?: (assistantId:string,preferredId?:string)=>string|null
-  renderSettings?: (section: string, person: string, checkSlot?: HTMLElement | null) => ReactNode
+  renderSettings?: (section: string, person: string, checkSlot?: Record<string, HTMLElement | null>) => ReactNode
   renderWorkflow?: (scope: string, defaultAssistant: string, requestNew: number) => ReactNode
   renderProfile?: (person: string) => ReactNode
   renderBackup?: () => ReactNode
@@ -1087,8 +1087,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
                   assistantId:id,conversationId:c.id,messages:c.messages
                 }))))} assistantName={displayName}/>
               if(tab==='聊天展示') return <ChatDisplaySettings compact
-                injection={(checkSlot:HTMLElement|null)=><div key={settingsPerson}>{props.renderSettings?.('信息注入',settingsPerson,checkSlot)}</div>}
-                tools={<SettingsTools/>}
+                injection={(slots)=><div key={settingsPerson}>{props.renderSettings?.('信息注入',settingsPerson,slots)}</div>}
                 usageCard={<TokenUsageTotalCard records={collectTokenUsage(people.flatMap(id=>(data.conversations[id]||[]).map(c=>({
                   assistantId:id,conversationId:c.id,messages:c.messages
                 }))))} onOpen={()=>setSubsection('Token量')}/>}/>

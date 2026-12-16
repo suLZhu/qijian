@@ -17,26 +17,29 @@ test('182 页签：供应商在前，生图/语音/听觉各自成页，没有�
   assert.match(layout, /tab==='权限'\) return props\.renderSystem/)
 })
 
-test('182 供应商行高 6mm 且文字垂直居中；聊天拉条数值居中下方', () => {
+test('183 供应商一整页行高 8mm 且文字垂直居中；聊天拉条数值居中下方', () => {
   const css = read('src/App.css')
-  assert.match(css, /供应商页所有行高 6mm/)
-  assert.match(css, /min-height:6mm;height:6mm;padding-block:0!important;box-sizing:border-box;align-items:center/)
+  assert.match(css, /供应商页一整页行高 8mm/)
+  assert.match(css, /vendor-kelivo-list-head.*vendor-main-links.*vendor-kelivo-provider-row.*\{min-height:8mm;height:8mm;padding-block:0!important;box-sizing:border-box;align-items:center/)
   assert.doesNotMatch(css, /min-height:1cm/)
   assert.match(css, /\.chat-display-settings \.chat-display-font output\{text-align:center\}/)
   assert.doesNotMatch(css, /chat-display-font\{grid-template-areas/)
 })
 
-test('182 聊天展示所有勾选框集中一组两列，注入勾选 portal 挂入', () => {
+test('183 聊天展示按顾惟行目逐字：名称顺序类型', () => {
   const display = read('src/ChatDisplay.tsx')
-  const grid = display.slice(display.indexOf('chat-display-grid'), display.indexOf('聊天字号'))
-  for (const label of ['助手头像', '用户头像', '聊天间隔时间', '流式显示回复', '显示思考过程',
-    '显示思考耗时', '自动翻译英文思考', '工具调用']) assert.ok(grid.includes(label), label)
-  assert.match(display, /ref=\{setCheckSlot\}/)
+  const grid = display.slice(display.indexOf('chat-display-grid'), display.indexOf('显示思考过程更多'))
+  const order = ['助手头像','用户头像','流式输出',"slot('timeCheck')","slot('zone')","slot('value')",
+    "slot('gapCheck')","slot('city')","slot('placeCheck')",'label="工具"','聊天工具','最大轮数','显示思考过程','聊天历史']
+  let at = -1
+  for (const label of order) { const i = grid.indexOf(label); assert.ok(i > at, label); at = i }
+  assert.doesNotMatch(grid, /流式显示回复|label="工具调用"|显示思考耗时|自动翻译英文思考/)
+  assert.match(display, /显示思考过程更多[\s\S]*显示思考耗时[\s\S]*自动翻译英文思考/)
   const injection = read('src/SettingsInjection.tsx')
-  assert.match(injection, /createPortal\(checks,checkSlot\)/)
-  for (const label of ['注入当前时间', '注入距上次聊天的时长', '开启地点注入', '同时注入地址'])
+  for (const label of ['注入时间','聊天间隔时长','地点','时区','城市','同时注入地址'])
     assert.ok(injection.includes(label), label)
-  assert.doesNotMatch(read('src/SettingsControls.tsx'), /type="checkbox"/)
+  assert.doesNotMatch(injection, /注入当前时间|注入距上次聊天的时长|开启地点注入|天气城市/)
+  assert.match(injection, /preview\.date\+' '\+preview\.time\+' \('\+preview\.utcOffset\+'\)'/)
 })
 
 test('182 备份页按预览重排：状态卡→大按钮→自动备份卡→表格→收行', () => {
