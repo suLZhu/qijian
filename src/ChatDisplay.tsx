@@ -1,5 +1,5 @@
 import {UiRange} from './UiRange'
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { SoftSelect } from './SoftSelect'
 import { CHAT_DISPLAY_EVENT, loadChatDisplay, saveChatDisplay, type ChatDisplayPrefs } from './chatDisplayPrefs.mjs'
 
@@ -34,7 +34,7 @@ function Option({ checked, label, onChange }: { checked: boolean; label: string;
   </label>
 }
 
-export function ChatDisplaySettings({ compact = false }: { compact?: boolean } = {}) {
+export function ChatDisplaySettings({ compact = false, injection, tools, usageCard }: { compact?: boolean; injection?: ReactNode; tools?: ReactNode; usageCard?: ReactNode } = {}) {
   const [prefs, setPrefs] = useState<ChatDisplayPrefs>(() => loadChatDisplay())
   const latestPrefs=useRef(prefs)
   const patch = (key: keyof ChatDisplayPrefs, value: boolean | string | number) => {
@@ -49,9 +49,7 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
       {<Option checked={prefs.userAvatar} label="用户头像" onChange={(v) => patch('userAvatar', v)}/>}
       <Option checked={prefs.time} label="聊天间隔时间" onChange={(v) => patch('time', v)}/>
       <Option checked={prefs.streamOutput} label="流式显示回复" onChange={(v) => patch('streamOutput', v)}/>
-      <Option checked={prefs.token} label="详情里显示 Token" onChange={(v) => patch('token', v)}/>
     </div>
-    <p className="muted">私聊不显示名字；长按消息点详情，在气泡下查看该条时间，助手用量只在详情里显示。群聊保留名字。</p>
     <UiRange className="chat-display-font" label="聊天字号" min={12} max={16} step={1}
       value={prefs.fontSize} onChange={size=>patch('fontSize',size)} unit=" 号"/>
     <UiRange className="chat-display-font" label="头像大小" min={24} max={38} step={2}
@@ -84,13 +82,11 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
       <SoftSelect ariaLabel="发送给模型的聊天历史" value={prefs.historyMode}
         options={[{value:'lean',label:'轻量'},{value:'standard',label:'标准'}]} onChange={value=>patch('historyMode',value)}/>
     </div>
-    <p className="muted">轻量模式只发近期聊天和相关记忆，旧聊天原文保留。</p>
 
     <section className="chat-thinking-settings" aria-label="思考模式">
       <h3>思考模式</h3>
 
       <Option checked={prefs.showReasoning} label="显示思考过程（折叠卡片）" onChange={v=>patch('showReasoning',v)}/>
-      <Option checked={prefs.showToolCalls} label="在回复内显示工具调用" onChange={v=>patch('showToolCalls',v)}/>
       {!compact && <>
       <Option checked={prefs.autoTranslateReasoning} label="自动翻译英文思考内容（需额外请求）" onChange={v=>patch('autoTranslateReasoning',v)}/>
       <Option checked={prefs.showReasoningDuration} label="显示思考耗时" onChange={v=>patch('showReasoningDuration',v)}/>
@@ -98,8 +94,10 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
       {!compact&&<><div className="chat-tool-limit"><span>连续工具调用最大轮数</span>
         <SoftSelect ariaLabel="连续工具调用最大轮数" value={String(prefs.toolRoundLimit)} options={[5, 10, 15, 20, 30].map(n => ({ value: String(n), label: `${n} 轮` }))} onChange={value => patch('toolRoundLimit', Number(value))}/>
       </div>
-      <p className="muted">轮数是连续请求上限；单轮可能调用多个工具。提高上限可能增加用量。</p></>}
+</>}
     </section>
-
+    {injection&&<section className="chat-injection-settings" aria-label="信息注入"><h3>信息注入</h3>{injection}</section>}
+    {tools}
+    {usageCard}
   </div>
 }

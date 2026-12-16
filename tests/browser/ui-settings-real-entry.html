@@ -75,7 +75,7 @@ try {
  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(trigger,before==='16px'?'12':'16');
  trigger.dispatchEvent(new Event('input',{bubbles:true}));await wait(80);
  if(getComputedStyle(text).fontSize===before||getComputedStyle(text).fontSize!==trigger.value+'px'||getComputedStyle(preview).borderTopStyle!=='none')throw Error('预览字号未实时响应或边框叠加：'+[before,getComputedStyle(text).fontSize,trigger.value,getComputedStyle(preview).borderTopStyle].join('/'));
- const injection=find('.qj-settings-tabs button','信息注入');
+ const injection=find('.qj-settings-tabs button','聊天展示');
  if(injection){
   injection.click();await wait(100);
   const form=q('.settings-chat-injection');

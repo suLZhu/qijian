@@ -37,7 +37,7 @@ try{
   const chapters=all('.guide-page h2').map(e=>e.textContent).filter(text=>!text.includes('验收速查'))
   check(chapters.length===9&&chapters[0].includes('快速开始')&&chapters.at(-1).includes('常见问题'),'说明不是按上手到排障的顺序：'+JSON.stringify(chapters))
   const manual=q('.guide-page').textContent
-  for(const step of ['新建每日定时、一次性闹钟、哨兵查岗','取消后直接清理','情绪看板','同时注入地址','不是耗电统计','Token 使用明细','自定闹钟（set_alarm）']){
+  for(const step of ['新建每日定时、一次性闹钟、哨兵查岗','取消后直接清理','情绪看板','同时注入地址','不是耗电统计','Token 汇总','自定闹钟（set_alarm）']){
     check(manual.includes(step)&&window.AiHomeGuide?.includes(step),'新版说明漏项：'+step)
   }
   const version=q('.qj-about-version')

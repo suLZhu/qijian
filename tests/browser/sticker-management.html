@@ -34,7 +34,7 @@ async function settings(){
  ;(await until(()=>button('.qj-row span','外观与聊天'),'找不到聊天展示')).click()
  const tab=await until(()=>button('.qj-settings-tabs button','表情包管理'),'没有独立表情包管理标签')
  const names=[...tab.parentElement.querySelectorAll('button')].map(el=>el.textContent.trim())
- check(names.join('/')==='全局主题/聊天展示/信息注入/表情包管理/工具调用','标签不是按要求横排')
+ check(names.join('/')==='全局主题/聊天展示/表情包管理','标签不是按要求横排')
  check(!q('.chat-sticker-manager'),'表情包管理还嵌在聊天展示')
  check(tab.getBoundingClientRect().top===tab.parentElement.firstElementChild.getBoundingClientRect().top,'表情包标签换行')
  tab.click()

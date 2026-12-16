@@ -11,7 +11,7 @@ function Demo(){return React.createElement(AppLayout,{assistants:people.map(id=>
 try{
  const root=createRoot(q('#app'));root.render(React.createElement(Demo));await wait(200)
  await openSettings();await wait(80)
- for(const [section,tab] of [['模型功能','听觉'],['世界书与 MCP','SKILL'],['外观与聊天','信息注入'],['记忆管理','记忆管理'],['备份、诊断、说明','工具看板'],['AI 用量','Token 金额']]){
+ for(const [section,tab] of [['模型功能','听觉'],['世界书与 MCP','SKILL'],['外观与聊天','聊天展示'],['记忆管理','记忆管理'],['备份、诊断、说明','工具看板']]){
   find('.qj-row span',section).click();await wait(120)
   const tabButton=find('.qj-settings-tabs button',tab)
   if(tabButton){tabButton.click();await wait(100)}
@@ -20,8 +20,7 @@ try{
   const target=switchButton.textContent.includes(names.a)?'b':'a'
   switchButton.click();await wait(70)
   if(!switchButton.textContent.includes(names[target]))throw Error(section+'/'+tab+' 顶栏未更新')
-  if(tab==='Token 金额'&&!q('.qj-usage-recent b')?.textContent.includes(models[target]))throw Error('账本未显示当前助手模型')
-  if(tab!=='Token 金额'&&!q('[data-person="'+target+'"]'))throw Error(section+'/'+tab+' 内容未随助手切换')
+  if(!q('[data-person="'+target+'"]'))throw Error(section+'/'+tab+' 内容未随助手切换')
   q('.qj-topbar [aria-label="返回"]').click();await wait(80)
  }
  find('.qj-row span','工作流').click();await wait(120)

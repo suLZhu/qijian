@@ -36,7 +36,7 @@ import { AssistantEmotionBadge } from './AssistantEmotionBadge'
 import { TokenUsageDetails } from './TokenUsageDetails'
 import { MessageEditDialog } from './MessageEditDialog'
 import { MessageReasoning } from './MessageReasoning'
-import { TokenUsageHistory,TokenUsageList } from './TokenUsageHistory'
+import { TokenUsageSummary,TokenUsageTotalCard,TokenUsageList } from './TokenUsageHistory'
 import { collectTokenUsage,RECENT_TOKEN_LIMIT,type TokenMessage } from './tokenUsageHistory'
 import { ChatDisplaySettings, messageAvatarStyle, useChatDisplay } from './ChatDisplay'
 import {StickerManager} from './StickerManager'
@@ -1082,14 +1082,18 @@ export default function AppLayout(props:AppLayoutProps = {}) {
                   {()=>props.renderSettings?.('可选云同步',person)}
                 </SettingsDisclosure>
               </>
-              if(tab==='Token 使用明细') return <TokenUsageHistory key={settingsPerson}
-                records={collectTokenUsage((data.conversations[settingsPerson]||[]).map(c=>({
-                  assistantId:settingsPerson,conversationId:c.id,messages:c.messages
-                })))} assistantName={displayName}/>
+              if(tab==='Token 汇总') return <TokenUsageSummary
+                records={collectTokenUsage(people.flatMap(id=>(data.conversations[id]||[]).map(c=>({
+                  assistantId:id,conversationId:c.id,messages:c.messages
+                }))))} assistantName={displayName}/>
+              if(tab==='聊天展示') return <ChatDisplaySettings compact
+                injection={<div key={settingsPerson}>{props.renderSettings?.('信息注入',settingsPerson)}</div>}
+                tools={<SettingsTools/>}
+                usageCard={<TokenUsageTotalCard records={collectTokenUsage(people.flatMap(id=>(data.conversations[id]||[]).map(c=>({
+                  assistantId:id,conversationId:c.id,messages:c.messages
+                }))))} onOpen={()=>{openSection('AI 用量账本');setSubsection('Token 汇总')}}/>}/>
               if(assistantSettingTabs.has(tab)) return <div key={tab+settingsPerson}>{props.renderSettings?.(tab,settingsPerson)}</div>
-              if(tab==='聊天展示') return <ChatDisplaySettings compact/>
               if(tab==='表情包管理') return <StickerManager/>
-              if(tab==='工具调用') return <SettingsTools/>
               return props.renderSettings?.(tab,person)
             }}/>}
 

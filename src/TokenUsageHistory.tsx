@@ -87,20 +87,21 @@ function TokenRecord({record,assistantName,currentModel,pricing,onPrice}:{
         </label>
         {price.mode==='perCall'
           ?priceField('按次','perCall','元/次')
-          :<>{priceField('输入','input','元/百万')}{priceField('输出','output','元/百万')}{priceField('缓存','cache','元/百万')}</>}
+          :<>{priceField('输入','input','元/百万')}{priceField('输出','output','')}{priceField('缓存','cache','')}</>}
         <div className="qj-token-cost">{cost===undefined?'¥：—（接口未上报输入/输出）':yuan(cost)}</div>
         {price.mode==='perToken'&&record.cachedTokens===undefined&&record.promptTokens!==undefined&&<small>缓存未上报，按 0 算。</small>}
       </div>
     </div>
   </details>
 }
-export function TokenUsageList({records,assistantName,currentModel}:{records:readonly TokenUsageRecord[];assistantName?:(id:string)=>string;currentModel?:string}){
-  const [pricing,setPricing]=useState<Record<string,ModelPrice>>(loadModelPricing)
-  const onPrice=(model:string,next:ModelPrice)=>{
+export function TokenUsageList({records,assistantName,currentModel,pricing:sharedPricing,onPrice:sharedOnPrice}:{records:readonly TokenUsageRecord[];assistantName?:(id:string)=>string;currentModel?:string;pricing?:Record<string,ModelPrice>;onPrice?:(model:string,next:ModelPrice)=>void}){
+  const [ownPricing,setPricing]=useState<Record<string,ModelPrice>>(loadModelPricing)
+  const pricing=sharedPricing||ownPricing
+  const onPrice=sharedOnPrice||((model:string,next:ModelPrice)=>{
     const all={...pricing,[model]:next}
     setPricing(all)
     try{localStorage.setItem(MODEL_PRICING_KEY,JSON.stringify(all))}catch{/* storage unavailable */}
-  }
+  })
   return records.length?<div className="qj-token-history-list">
     {records.map(record=><TokenRecord key={record.key} record={record} assistantName={assistantName?.(record.assistantId)}
       currentModel={currentModel} pricing={pricing} onPrice={onPrice}/>)}
@@ -111,5 +112,82 @@ export function TokenUsageHistory({records,assistantName}:{records:readonly Toke
   return <section className="qj-token-history-page" aria-label="Token 使用明细">
     <TokenUsageList records={records.slice(0,limit)} assistantName={assistantName}/>
     {records.length>limit&&<button type="button" className="qj-token-history-more qj-action" onClick={()=>setLimit(n=>n+30)}>查看更多</button>}
+  </section>
+}
+
+type Period='today'|'week'|'month'|'all'
+const PERIODS:{value:Period;label:string}[]=[{value:'today',label:'今日'},{value:'week',label:'本周'},{value:'month',label:'本月'},{value:'all',label:'全部'}]
+function periodStart(period:Period,now=new Date()){
+  const start=new Date(now.getFullYear(),now.getMonth(),now.getDate())
+  if(period==='today')return start.getTime()
+  if(period==='week'){start.setDate(start.getDate()-((start.getDay()+6)%7));return start.getTime()}
+  if(period==='month')return new Date(now.getFullYear(),now.getMonth(),1).getTime()
+  return -Infinity
+}
+const fmt=(n:number)=>Math.round(n).toLocaleString('zh-CN')
+const compactNum=(n:number)=>n>=10000?(n/1000).toFixed(n>=100000?0:1).replace(/\.0$/,'')+'k':fmt(n)
+function priceFor(model:string,pricing:Record<string,ModelPrice>){return pricing[model]||seedFromUsagePricing(model)||emptyPrice()}
+function aggregate(records:readonly TokenUsageRecord[],pricing:Record<string,ModelPrice>){
+  let total=0,cost=0,costKnown=0,prompt=0,cached=0
+  for(const r of records){
+    total+=r.total??0;prompt+=r.promptTokens??0;cached+=r.cachedTokens??0
+    const c=r.model?recordCost(r,priceFor(r.model,pricing)):undefined
+    if(c!==undefined){cost+=c;costKnown++}
+  }
+  return{total,cost,costKnown,prompt,cached,count:records.length,hit:prompt?cached/prompt*100:undefined}
+}
+export function TokenUsageTotalCard({records,onOpen}:{records:readonly TokenUsageRecord[];onOpen:()=>void}){
+  const [pricing]=useState<Record<string,ModelPrice>>(loadModelPricing)
+  const month=records.filter(r=>r.time>=periodStart('month'))
+  const a=aggregate(month,pricing)
+  return <button type="button" className="qj-token-total-card" onClick={onOpen} aria-label="Token 用量总计，查看汇总表">
+    <span><b>Token 用量总计</b><small>本月 {fmt(a.total)} · 缓存命中 {a.hit===undefined?'—':a.hit.toFixed(1)+'%'} · {a.count} 次</small></span>
+    <strong>{yuan(a.cost)}</strong>
+  </button>
+}
+export function TokenUsageSummary({records,assistantName}:{records:readonly TokenUsageRecord[];assistantName:(id:string)=>string}){
+  const [period,setPeriod]=useState<Period>('month')
+  const [pricing,setPricing]=useState<Record<string,ModelPrice>>(loadModelPricing)
+  const onPrice=(model:string,next:ModelPrice)=>{
+    const all={...pricing,[model]:next};setPricing(all)
+    try{localStorage.setItem(MODEL_PRICING_KEY,JSON.stringify(all))}catch{/* storage unavailable */}
+  }
+  const rows=records.filter(r=>period==='all'||r.time>=periodStart(period))
+  const all=aggregate(rows,pricing)
+  const byModel=new Map<string,TokenUsageRecord[]>()
+  const byAssistant=new Map<string,TokenUsageRecord[]>()
+  for(const r of rows){
+    const model=r.model||'未记录模型'
+    byModel.set(model,[...(byModel.get(model)||[]),r])
+    byAssistant.set(r.assistantId,[...(byAssistant.get(r.assistantId)||[]),r])
+  }
+  const models=[...byModel.entries()].map(([model,list])=>({model,list,a:aggregate(list,pricing),
+    input:list.reduce((s,r)=>s+(r.promptTokens??0),0),output:list.reduce((s,r)=>s+(r.completionTokens??0),0),
+    cache:list.reduce((s,r)=>s+(r.cachedTokens??0),0)})).sort((x,y)=>y.a.total-x.a.total)
+  const assistants=[...byAssistant.entries()].map(([id,list])=>({id,a:aggregate(list,pricing)})).sort((x,y)=>y.a.total-x.a.total)
+  const maxAssistant=Math.max(1,...assistants.map(x=>x.a.total))
+  return <section className="qj-token-summary" aria-label="Token 汇总">
+    <div className="qj-token-periods" role="tablist" aria-label="统计周期">
+      {PERIODS.map(p=><button key={p.value} type="button" role="tab" aria-selected={period===p.value}
+        onClick={()=>setPeriod(p.value)}>{p.label}</button>)}
+    </div>
+    <div className="qj-token-overview">
+      <div><small>总用量</small><b>{fmt(all.total)}</b></div>
+      <div><small>总费用</small><b>{yuan(all.cost).replace('¥：','¥ ')}</b></div>
+      <div><small>请求次数</small><b>{all.count} 次</b></div>
+      <div><small>缓存命中</small><b>{all.hit===undefined?'—':all.hit.toFixed(1)+'%'}</b></div>
+    </div>
+    <h3>按模型</h3>
+    {models.length?models.map(({model,list,a,input,output,cache})=><details key={model} className="qj-token-model-row">
+      <summary><span><b>{model}</b><small>{a.count} 次 · 入 {compactNum(input)} · 出 {compactNum(output)} · 缓存 {compactNum(cache)}</small></span>
+        <strong>{yuan(a.cost).replace('¥：','¥ ')}</strong><IconChevronRight size={14}/></summary>
+      <TokenUsageList records={list} assistantName={assistantName} pricing={pricing} onPrice={onPrice}/>
+    </details>):<p className="qj-token-history-empty">暂无 Token 用量记录</p>}
+    <h3>按助手</h3>
+    {assistants.map(({id,a})=><div key={id} className="qj-token-assistant-row">
+      <span><b>{assistantName(id)}</b><small>{yuan(a.cost).replace('¥：','¥ ')} · {compactNum(a.total)}</small></span>
+      <i><em style={{width:(a.total/maxAssistant*100)+'%'}}/></i>
+    </div>)}
+    <p className="qj-token-summary-note">点模型行展开明细；价格按模型保存，与用量面板共用。{all.costKnown<all.count?'部分记录未设价格或接口未上报，未计入费用。':''}</p>
   </section>
 }

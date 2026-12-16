@@ -23,7 +23,7 @@ try{
  check(entry.textContent.trim()==='外观与聊天'&&!q('[data-settings-entry="聊天与消息"]'),'旧入口未合并')
  entry.click()
  const tabs=await until(()=>q('.qj-settings-tabs'),'没有设置标签')
- check([...tabs.querySelectorAll('button')].map(button=>button.textContent).join('/')==='全局主题/聊天展示/信息注入/表情包管理/工具调用','标签不正确')
+ check([...tabs.querySelectorAll('button')].map(button=>button.textContent).join('/')==='全局主题/聊天展示/表情包管理','标签不正确')
  tabs.querySelectorAll('button')[1].click()
  await until(()=>q('input[aria-label="聊天字号"]'),'聊天展示没有迁移')
  await returnToHome()

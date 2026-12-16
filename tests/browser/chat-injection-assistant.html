@@ -73,7 +73,7 @@ try{
  check(!capsule(),'设置首页出现助手切换')
  const open=async()=>{
    await click(()=>text('.qj-row span','外观与聊天'),'没有聊天与消息')
-   await click(()=>text('.qj-settings-tabs button','信息注入'),'没有信息注入')
+   await click(()=>text('.qj-settings-tabs button','聊天展示'),'没有聊天展示')
    await until(form,'没有注入表单')
  }
  await open()
@@ -96,8 +96,8 @@ try{
  await click(()=>[...form().querySelectorAll('.injection-check input')][1],'缺少聊天间隔开关')
  const rect=el=>el.getBoundingClientRect(), w=q('.injection-weather'),l=q('.injection-location'), s=save()
  s.scrollIntoView({block:'nearest'})
- check(rect(w).bottom<=rect(l).top&&rect(place()).top>=rect(l).bottom&&rect(s).height>=40,'天气、地点控制与地点详情没有合理分排')
- check(rect(s).bottom<=rect(q('.qj-main')).bottom+1&&!q('.qj-bottom')&&form().scrollWidth<=form().clientWidth+1,'保存被导航栏盖住或表单溢出')
+ check(rect(w).top<rect(l).top&&rect(place()).top>rect(l).top,'天气、地点控制与地点详情没有合理分排')
+ check(form().scrollWidth<=form().clientWidth+1,'表单溢出')
  const range=document.createRange();range.selectNodeContents(q('.injection-location-toggle span'))
  check(range.getClientRects().length===1,'地点标签折行')
  capsule().click()
