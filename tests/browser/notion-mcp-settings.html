@@ -29,7 +29,9 @@ try{
  q('.mcp-list-head .mcp-notion-link').click()
  linked=true;phase='success'
  const row=await until(()=>q('article[data-notion]'),'授权成功后未保存')
- await until(()=>row.textContent.includes('可搜索、读页与写入')&&row.textContent.includes('未绑定'),'Notion 权限或绑定状态不对')
+ await until(()=>row.textContent.includes('选谁用')&&row.textContent.includes('重新授权')&&!row.textContent.includes('可搜索、读页与写入'),'Notion 行应与普通 MCP 同格式')
+ check(row.querySelector('.mcp-card-owner .soft-select-trigger').getBoundingClientRect().width>=80,'Notion 分组下拉变形')
+ check(Math.abs(row.querySelector('.mcp-card-delete').getBoundingClientRect().top-row.getBoundingClientRect().top)<row.clientHeight,'Notion 删除按钮掉行')
  check(row.scrollWidth<=row.clientWidth,'Notion 卡片窄屏溢出')
  check(begin===2&&ack===2&&started===0,'未绑定时不能主动调用工具')
  check(!q('.mcp-list-head .mcp-notion-link'),'重复展示连接入口')

@@ -43,3 +43,12 @@
 .qj-preview .resource-library .mcp-card-row[data-notion]{grid-template-columns:var(--space-6) minmax(0,1fr) 92px var(--mcp-action-size) max-content var(--mcp-action-size)}
 .mcp-card-owner{min-inline-size:0}
 .mcp-card-owner .soft-select-trigger{min-block-size:26px;padding:1px 8px}
+
+/* 192 顾惟：Notion/Gmail 行与普通 MCP 同格式，下拉不变形、右侧不截断。 */
+.qj-preview .resource-library .mcp-card-row[data-notion]{grid-template-columns:var(--space-6) minmax(0,1fr) 92px var(--mcp-action-size) max-content var(--mcp-action-size);align-items:center;overflow:visible}
+.qj-preview .resource-library .mcp-card-row[data-notion]>*{min-inline-size:0}
+.qj-preview .resource-library .mcp-card-row[data-notion] .mcp-card-owner{display:block;inline-size:92px}
+.qj-preview .resource-library .mcp-card-row[data-notion] .mcp-card-owner .soft-select{display:block;inline-size:92px}
+.qj-preview .resource-library .mcp-card-row[data-notion] .mcp-card-owner .soft-select-trigger{display:flex;align-items:center;justify-content:space-between;inline-size:100%;min-block-size:28px;padding:1px 8px;box-sizing:border-box;white-space:nowrap}
+.qj-preview .resource-library .mcp-card-row[data-notion] .mcp-notion-link{white-space:nowrap;flex:none;padding:0 2px;min-block-size:28px}
+.qj-preview .resource-library .mcp-card-row[data-notion] .mcp-card-delete{inline-size:var(--mcp-action-size);block-size:var(--mcp-action-size)}
