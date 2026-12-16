@@ -4,6 +4,7 @@ import {DreamPanel} from './DreamPanel'
 import {getGenDebugLog} from './generationDebug.mjs'
 import {IconChevronRight,IconRefresh} from './icons'
 import {loadDiagLogs,formatDiagSummary,type DiagSnapshot} from './requestDiag.mjs'
+import {loadToolDebug} from './toolDebug.mjs'
 import './RequestDiagnostics.css'
 
 const groups=[
@@ -105,8 +106,39 @@ function DiagnosticGroup({id,title,count,failures,children}:{id:string;title:str
   </details>
 }
 
+function ToolDebugSection(){
+  const [open,setOpen]=useState(false)
+  const [rows,setRows]=useState<any[]>([])
+  return <details className="request-diagnostic-group" data-category="tool-debug"
+    onToggle={e=>{const next=e.currentTarget.open;setOpen(next);if(next)setRows(loadToolDebug(localStorage))}}>
+    <summary><span className="request-diagnostic-title">工具调用调试</span>
+      <small>MCP 原始/转换/发送定义 · 参数 · 返回 · 来源</small>
+      <IconChevronRight className="request-diagnostic-chevron" size={16}/></summary>
+    {open&&<div className="request-diagnostic-content">
+      {!rows.length&&<p className="request-diagnostic-note">暂无工具调试记录（调用一次工具后这里会出现，已脱敏）</p>}
+      {rows.slice(0,20).map(row=><details key={row.id} className="request-diagnostic-row">
+        <summary><span className="request-diagnostic-title">{row.toolName||row.modelToolName}</span>
+          <span className="request-diagnostic-meta"><time>{compactDiagnosticTime(row.at)}</time>
+          <span>{row.source} · 第{row.round}轮</span></span>
+          <small className={row.status==='failed'?'request-diagnostic-danger':undefined}>{row.deduped?'已去重':row.status}</small>
+          <IconChevronRight className="request-diagnostic-chevron" size={14}/></summary>
+        <pre>{JSON.stringify(row,null,2)}</pre>
+      </details>)}
+    </div>}
+  </details>
+}
+
 export function RequestDiagnostics({person,lastRouteInfo}:{person:string;lastRouteInfo?:string}){
-  const [{rows,recurring},setDiagnostics]=useState(readDiagnostics)
+  // 诊断记录可能很大：挂载后空闲再读，不阻塞点进工具箱的第一帧。
+  const [{rows,recurring},setDiagnostics]=useState<{rows:Record<GroupId,Row[]>;recurring:Set<GroupId>}>(
+    ()=>({rows:{chat:[],dream:[],memory:[],recall:[],workflow:[],aux:[]},recurring:new Set()}))
+  useEffect(()=>{
+    let alive=true
+    const idle=(window as any).requestIdleCallback
+      ? (window as any).requestIdleCallback(()=>{if(alive)setDiagnostics(readDiagnostics())},{timeout:800})
+      : window.setTimeout(()=>{if(alive)setDiagnostics(readDiagnostics())},0)
+    return ()=>{alive=false;if((window as any).cancelIdleCallback)(window as any).cancelIdleCallback(idle);else window.clearTimeout(idle)}
+  },[])
   const [audit,setAudit]=useState('')
   const local=isLocalMode()
   useEffect(()=>{
@@ -132,6 +164,7 @@ export function RequestDiagnostics({person,lastRouteInfo}:{person:string;lastRou
       <DiagnosticGroup key={id} id={id} title={title} count={rows[id].length} failures={rows[id].filter(row=>row.failed).length}>
         {rows[id].map(row=><DiagnosticEntry key={row.id} row={row}/>)}
       </DiagnosticGroup>)}
+    <ToolDebugSection/>
     {local&&<DiagnosticGroup id="maintenance" title="本机记忆维护">
       <DreamPanel key={person} person={person} diagnostic/>
       {audit&&<details className="request-diagnostic-row"><summary>

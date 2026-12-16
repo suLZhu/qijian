@@ -2,6 +2,7 @@ import { createNotionMcpClient, disconnectNotion, isNotionAllowedTool, notionLin
 import { createGmailMcpClient, disconnectGmail, isGmailAllowedTool, gmailLinked, GMAIL_MCP_URL } from './gmailMcp.mjs'
 import { LATENT_CONNECTION_NAME, LATENT_PEOPLE, isLatentAllowedTool, isLatentReadTool, isLatentToolAllowedInContext, latentTokenFor, latentAppendProblem, normalizeLatentUrl, publicMcpConnection, sanitizeLatentArguments } from './latentMcp.mjs'
 import {listMcpToolCatalog} from './mcpToolCatalog.mjs'
+import {normalizeToolArguments,repairKnownToolSchema} from './toolSchema.mjs'
 import {currentLargeChats, durableSnapshot, largeChatEnabled, stripChatSnapshot, warmupLargeChats} from './largeChatStore.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import { INTIMATE_MEMORY_LEVEL, isPrivateMemory, memoryPrivacyLevel } from './memoryPrivacy.mjs'
@@ -1241,9 +1242,15 @@ export async function localHandle(path, init) {
         // 场景由栖间注入并覆盖模型给的值，池子/主人参数一律剥掉：
         // 群聊 context=group（只读说话人私池、L3 不进群聊）、私聊/自主
         // 活动 context=private，模型不能冒充场景或指定池子绕过私池隔离。
+        // 提交 MCP 前按该工具原始 Schema 再规范化一次（去可选空占位、
+        // 新旧字段不双填），与发给模型的定义同源；Latent 场景注入在规范化后。
+        const toolSchema = repairKnownToolSchema(name, tools.find((t) => t.name === name)?.inputSchema)
+        const normalizedArgs = normalizeToolArguments(
+          b.arguments && typeof b.arguments === 'object' && !Array.isArray(b.arguments) ? b.arguments : {},
+          toolSchema).args
         const args = row.provider === 'latent'
-          ? sanitizeLatentArguments(b.arguments, b.context)
-          : (b.arguments && typeof b.arguments === 'object' && !Array.isArray(b.arguments) ? { ...b.arguments } : {})
+          ? sanitizeLatentArguments(normalizedArgs, b.context)
+          : normalizedArgs
         const result = await localMcpPool.use(poolId, JSON.stringify([row.url,accessToken,accessHeaders || {},row.provider]), {url:row.url,token:accessToken,headers:accessHeaders || {},provider:row.provider}, client => client.rpc('tools/call', {name, arguments: args}))
         return json(200, { result })
       } catch (e) { return json(502, { error: e.message || 'MCP 调用失败' }) }

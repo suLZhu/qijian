@@ -2,14 +2,17 @@ import {CircleReplyError,circleReplyHttpHint,circleReplyText} from './circleRepl
 import {readHttpErrorDetail} from './chatHttpError.mjs'
 import {createToolExecutionBudget} from './toolExecutionBudget.mjs'
 import {TOOL_LOOKUP} from './chatToolMountPlan.mjs'
+import {normalizeToolArguments,requiredArgumentProblem,classifyToolFailure,toolFailurePolicy,toolCallSignature} from './toolSchema.mjs'
 
 export async function runCircleToolTurn({messages,tools,request,execute,signal,roundLimit=3,maxCalls=4,plan,formatToolResult,continueAfterText}){
   const budget=createToolExecutionBudget({roundLimit:Math.min(20,Math.max(1,Math.floor(Number(roundLimit)||1))),maxCalls:Math.min(12,Math.max(1,Math.floor(Number(maxCalls)||4)))})
   const rows=[...messages]
   const executed=new Set()
+  const stopped=new Set()
+  const failureCounts=new Map()
   for(let round=0;round<budget.roundLimit;round++){
     signal?.throwIfAborted()
-    const roundTools=plan?.schemas(round+2<budget.roundLimit)??tools
+    const roundTools=(plan?.schemas(round+2<budget.roundLimit)??tools).filter(tool=>!stopped.has(tool.function.name))
     const allowed=!budget.isLastRound(round)&&budget.executedCalls<budget.maxCalls&&roundTools.length>0
     const exposed=new Set(roundTools.map(row=>row.function.name))
     const response=await request({messages:rows,...(allowed?{tools:roundTools,tool_choice:'auto'}:{})})
@@ -38,16 +41,30 @@ export async function runCircleToolTurn({messages,tools,request,execute,signal,r
       let content
       try{
         if(!exposed.has(name))throw Error('群聊工具不可用')
-        const args=JSON.parse(raw)
-        if(!args||typeof args!=='object'||Array.isArray(args))throw Error('参数无效')
-        const key=name+'\0'+JSON.stringify(args)
-        if(executed.has(key)||!budget.tryStartTool())throw Error('本轮工具已调用或达到上限')
+        const parsed=JSON.parse(raw)
+        if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error('参数无效')
+        const schema=roundTools.find(tool=>tool.function.name===name)?.function.parameters
+        const {args}=normalizeToolArguments(parsed,schema)
+        const problem=requiredArgumentProblem(args,schema,name)
+        if(problem)throw Error(problem)
+        const key=toolCallSignature(name,args)
+        if(executed.has(key))throw Error('本轮已用相同参数调用过该工具，未重复执行')
+        if(!budget.tryStartTool())throw Error('本轮工具达到上限')
         executed.add(key)
         const result=name===TOOL_LOOKUP&&plan?plan.lookup(args.query):await execute(name,args)
         content=formatToolResult?formatToolResult(result):JSON.stringify(result??null)
-      }catch{
+      }catch(error){
         signal?.throwIfAborted()
-        content=JSON.stringify({error:'本次工具未获允许或执行失败。不要绕过限制或重复调用；可继续用已有信息回答。'})
+        const message=error instanceof Error?error.message:String(error)
+        const kind=classifyToolFailure(message)
+        const counts=failureCounts.get(name)||{validation:0,transient:0}
+        if(kind==='validation')counts.validation++
+        if(['network','server_transient','timeout_unknown'].includes(kind))counts.transient++
+        failureCounts.set(name,counts)
+        const policy=toolFailurePolicy({kind,toolName:name,validationFailures:counts.validation,transientFailures:counts.transient})
+        if(policy.stopTool)stopped.add(name)
+        content=JSON.stringify({ok:false,error:message,code:kind,retry:policy.retry,
+          note:policy.note+' 可继续用已有信息回答，不要绕过限制。'})
       }
       rows.push({role:'tool',tool_call_id:call.id,content:content.slice(0,4100)})
     }

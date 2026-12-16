@@ -1,4 +1,4 @@
-import {compactToolSchema} from './contextBudget.mjs'
+import {compactToolSchemaPreserving,repairKnownToolSchema,summarizeToolDescription} from './toolSchema.mjs'
 
 const unavailable = {ok:false}
 const MAX_MCP_TOOLS = 64
@@ -93,6 +93,9 @@ export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=2
   // Take tools round-robin so a large first service cannot starve all other
   // bound services. Keep existing request budget and execution permission.
   const entries=loaded.filter(Boolean)
+  // 本轮真实挂载的工具名集合：描述里引用未挂载工具的句子会被去掉，
+  // 免得模型按不存在的工具组织参数（如 latent_fact_backfill）。
+  const mountedNames=entries.flatMap(entry=>entry.available.map(tool=>tool.name))
   let cost=0
   for(let n=0;entries.some(entry=>entry.available.length>n);n++){
     for(const {connection,available} of entries){
@@ -103,12 +106,15 @@ export async function loadChatMcpMount(fetcher,person,signal,{catalogTimeoutMs=2
       const connectionName=typeof connection.name==='string'?connection.name:'MCP'
       const description=typeof tool.description==='string'?tool.description:''
       try{
-        const parameters=compactToolSchema(tool.inputSchema?.type==='object'?tool.inputSchema:{type:'object',properties:{},additionalProperties:true},5000)
-        const toolDef={type:'function',function:{name:safeName,description:('MCP 服务：'+connectionName+'；工具：'+tool.name+'。'+description).slice(0,600),parameters}}
+        const rawSchema=tool.inputSchema?.type==='object'?tool.inputSchema:{type:'object',properties:{},additionalProperties:true}
+        const parameters=compactToolSchemaPreserving(repairKnownToolSchema(tool.name,rawSchema),5000)
+        const cleanDescription=summarizeToolDescription(description,{mountedNames,toolName:tool.name})
+        const toolDef={type:'function',function:{name:safeName,description:('MCP 服务：'+connectionName+'；工具：'+tool.name+'。'+cleanDescription).slice(0,1100),parameters}}
         const size=JSON.stringify(toolDef).length
         if(cost+size>MAX_MCP_TOOL_CHARS){stats.limited++;continue}
         cost+=size
-        routes.set(safeName,{id:connection.id,person,name:tool.name,connectionName})
+        routes.set(safeName,{id:connection.id,person,name:tool.name,connectionName,
+          rawSchema,modelSchema:parameters,rawDescription:description,modelDescription:toolDef.function.description})
         tools.push(toolDef)
       }catch{stats.limited++}
     }

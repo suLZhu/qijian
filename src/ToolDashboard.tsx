@@ -1,6 +1,6 @@
 import {ExpandableTextarea} from './ExpandableTextarea'
 import { SoftSelect } from './SoftSelect'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import './ToolDashboard.css'
 import { apiFetch } from './apiBase.mjs'
 import {
@@ -61,6 +61,8 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [expanded, setExpanded] = useState<string[]>([])
+  const [showAllLogs, setShowAllLogs] = useState(false)
+  const logsSignature = useRef('')
   const [auto, setAuto] = useState(true)
   const [today, setToday] = useState(() => new Date().toLocaleDateString('en-CA'))
   // Agent 运行区：由服务端 Runner 执行的后台任务（与聊天里前端直发的工具调用并列展示）。
@@ -89,7 +91,11 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
       if (!response.ok) throw new Error(data.error || '读取调用记录失败')
       // 过期响应守卫：快速切换筛选时，慢的旧请求不得覆盖新结果。
       if (!isAlive()) return
-      setLogs(Array.isArray(data.logs) ? data.logs : [])
+      const nextLogs = Array.isArray(data.logs) ? data.logs : []
+      // 5 秒轮询无变化时不重渲染整表（工具箱卡顿来源之一）
+      const signature = nextLogs.length + ':' + (nextLogs[0]?.id || '') + ':' + (nextLogs[0]?.status || '')
+        + ':' + (nextLogs.at(-1)?.id || '')
+      if (signature !== logsSignature.current) { logsSignature.current = signature; setLogs(nextLogs) }
       setToday(new Date().toLocaleDateString('en-CA'))
       setError('')
     } catch (e) {
@@ -266,7 +272,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
     {error && <p className="tool-dash-error" role="alert" aria-live="polite">{error}</p>}
     {loading ? <div className="tool-dash-skeletons" aria-label="正在读取调用记录"><div className="tool-dash-skeleton"><i/><i/><i/></div><div className="tool-dash-skeleton"><i/><i/><i/></div><div className="tool-dash-skeleton"><i/><i/><i/></div></div>
       : logs.length === 0 ? <div className="tool-dash-empty"><IconActivity size={24}/><b>还没有符合条件的调用记录</b><small>工具调用后显示在这里。</small></div>
-      : <ul className="tool-dash-list">{logs.map(log => {
+      : <><ul className="tool-dash-list">{(showAllLogs ? logs : logs.slice(0, 50)).map(log => {
         const open = expanded.includes(log.id)
         // CSS 只有 running/success/error 三组配色，新状态归并到最近的一组。
         const cssStatus = ACTIVE_STATUSES.includes(log.status) ? 'running' : log.status === 'succeeded' ? 'success' : 'error'
@@ -288,7 +294,8 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
           <button type="button" className="tool-dash-expand" aria-expanded={open} onClick={() => setExpanded(old => open ? old.filter(x => x !== log.id) : [...old, log.id])}>{open ? <>收起详情 <IconChevronUp className="ui-icon-inline" size={13}/></> : <>展开详情 <IconChevronDown className="ui-icon-inline" size={13}/></>}</button>
           {open && <pre className="tool-dash-detail">{JSON.stringify({ 参数: log.arguments, 结果: log.resultSummary, ...(log.errorMessage ? { 错误: log.errorMessage } : {}), ...(log.errorCode ? { 错误码: log.errorCode } : {}), 服务: log.serverName || '—', 会话: log.conversationId || '—', 开始时间: log.startedAt, 结束时间: log.finishedAt || '—' }, null, 2)}</pre>}
         </li>
-      })}</ul>}
+      })}</ul>{logs.length > 50 && <button type="button" className="tool-dash-expand"
+        onClick={() => setShowAllLogs(v => !v)}>{showAllLogs ? '收起' : '显示全部 ' + logs.length + ' 条'}</button>}</>}
     <p className="tool-dash-note">记录已脱敏；超过 10 分钟未完成会标记为失败。</p></details>
 
     {/* ── Agent 运行：服务端 Runner 执行的后台任务 ── */}

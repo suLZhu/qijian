@@ -7,6 +7,7 @@ import { SoftSelect } from './SoftSelect'
 import { confirmDialog, alertDialog } from './uiDialog'
 import { extractDocumentText, MAX_DOCUMENT_BYTES, MAX_DOCUMENT_TEXT_CHARS } from './documentText'
 import { documentWorldbookSections, isWorldGroupMuted, setWorldGroupEnabled, worldGroupFields, worldGroupName } from './worldbookGroups.mjs'
+import { worldbookPermissionFor, writeWorldbookAiPermission, runWorldbookTool } from './worldbookTools.mjs'
 import { IconArrowDown, IconArrowUp, IconChevronRight, IconClose, IconPlus, IconSearch } from './icons'
 
 // 数字输入：允许先把内容删空再输入新数字（输入框里保留空字符串，失焦才落回 0）。
@@ -25,6 +26,8 @@ function InjectionField({name,children}:{name:string;children:ReactNode}){
 export type Person = string
 export type WorldEntry = {
   groupName?: string; groupMuted?: boolean
+  category?: string; aiManaged?: boolean; locked?: boolean; aiAccess?: string
+  version?: number; updatedAt?: string; archivedAt?: string; history?: any[]
   id: string; title: string; keywords: string; content: string; enabled: boolean; always: boolean
   boundCharacters: Person[]; useRegex: boolean; caseSensitive: boolean; scanDepth: number
   sticky: number; cooldown: number; delay: number; target: 'system'|'user'|'assistant'; position: 'top'|'tail'|'depth'; depth: number; priority: number
@@ -50,6 +53,9 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  const [group,setGroup]=useState('')
  const [newGroup,setNewGroup]=useState('')
  const [openGroups,setOpenGroups]=useState<Set<string>>(()=>new Set())
+ const [aiPermMode,setAiPermMode]=useState(()=>worldbookPermissionFor(localStorage,currentPerson).mode)
+ const [showArchived,setShowArchived]=useState(false)
+ useEffect(()=>{setAiPermMode(worldbookPermissionFor(localStorage,currentPerson).mode)},[currentPerson])
  const groupNames=[...new Set(entries.map(e=>worldGroupName(e.groupName)).filter(Boolean))]
  useLayoutEffect(()=>()=>{
    importRequest.current?.abort()
@@ -88,7 +94,18 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
        title:source.title.trim(),keywords:keywords.trim(),content:source.content.trim(),always:triggerMode==='always',
        enabled,boundCharacters,useRegex,caseSensitive,target,position,depth,priority}
    }
-   const saved=(documentSections.length?selectedSections:[{title,content}]).map(makeEntry)
+   const saved=(documentSections.length?selectedSections:[{title,content}]).map(source=>{
+     const entry=makeEntry(source)
+     if(!previous)return {...entry,version:1,updatedAt:new Date().toISOString()}
+     const at=new Date().toISOString()
+     return {...entry,version:(Number(previous.version)||1)+1,updatedAt:at,
+       history:[...(Array.isArray(previous.history)?previous.history:[]),
+         {at,actor:'user',action:'update',reason:'用户在世界书页编辑',
+          fromVersion:Number(previous.version)||1,toVersion:(Number(previous.version)||1)+1,
+          before:{title:previous.title,keywords:previous.keywords,content:previous.content,enabled:previous.enabled,always:previous.always,category:previous.category||'',archivedAt:previous.archivedAt||'',version:Number(previous.version)||1},
+          after:{title:entry.title,keywords:entry.keywords,content:entry.content,enabled:entry.enabled,always:entry.always,category:entry.category||'',archivedAt:entry.archivedAt||'',version:(Number(previous.version)||1)+1},
+          diff:'用户编辑'}].slice(-20)}
+   })
    const next=editing?current.map(e=>e.id===editing?saved[0]:e):[...saved,...current]
    entriesRef.current=next
    onChange(next)
@@ -171,8 +188,8 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  }
  const exportFile=()=>{const blob=new Blob([JSON.stringify({format:'ai-home-worldbook',version:1,entries},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='worldbook.json';a.click();URL.revokeObjectURL(url)}
  const searchText=query.trim().toLocaleLowerCase()
- const visible=entries.map(raw=>normalize(raw,fallbackPerson,people)).filter(e=>!searchText||
-   (e.title+' '+e.keywords+' '+e.content+' '+worldGroupName(e.groupName)).toLocaleLowerCase().includes(searchText))
+ const visible=entries.map(raw=>normalize(raw,fallbackPerson,people)).filter(e=>(showArchived||!e.archivedAt)&&(!searchText||
+   (e.title+' '+e.keywords+' '+e.content+' '+worldGroupName(e.groupName)).toLocaleLowerCase().includes(searchText)))
  const deleting=useRef(new Set<string>())
  const remove=async(id:string)=>{
    if(deleting.current.has(id))return
@@ -201,6 +218,9 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
          <div className="worldbook-card-meta">
            <span>{e.always?'常驻':'关键词'}</span><span>优先级 {e.priority}</span><span>扫描 {e.scanDepth}</span>
            <span>{targetLabel}</span><span>{positionLabel}</span>
+           {e.category&&<span>{e.category}</span>}{e.aiManaged&&<span>AI 自主管理</span>}
+           {e.locked&&<span>已锁定</span>}{e.archivedAt&&<span>已归档</span>}
+           <span>v{Number(e.version)||1}</span>
          </div>
          <div className="world-actions worldbook-card-actions">
            <button type="button" aria-label={'编辑「'+e.title+'」'} disabled={importing} onClick={()=>edit(e)}>编辑</button>
@@ -214,8 +234,27 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
              entriesRef.current=next
              onChange(next)
            }}>复制</button>
+           <button type="button" aria-label={(e.locked?'解锁「':'锁定「')+e.title+'」'} onClick={()=>{
+             const next=entriesRef.current.map(x=>x.id===e.id?{...x,locked:!x.locked}:x)
+             entriesRef.current=next;onChange(next)
+           }}>{e.locked?'解锁':'锁定'}</button>
            <button type="button" aria-label={'删除「'+e.title+'」'} onClick={()=>void remove(e.id)}>删除</button>
          </div>
+         {Array.isArray(e.history)&&e.history.length>0&&<details className="worldbook-history">
+           <summary>修改历史（{e.history.length}）</summary>
+           {[...e.history].reverse().slice(0,10).map((h:any,i:number)=><div key={i} className="worldbook-history-row">
+             <small>{String(h.at||'').slice(0,16).replace('T',' ')} · {h.actor==='user'?'你':label(String(h.actor||''))} · {h.action} · v{h.fromVersion}→v{h.toVersion}{h.reason?' · '+h.reason:''}</small>
+             <p>{h.diff}</p>
+             {h.before&&<button type="button" onClick={()=>{
+               try{
+                 const outcome=runWorldbookTool('worldbook_rollback',{id:e.id,toVersion:h.fromVersion,reason:'用户在世界书页撤销'},
+                   {entries:entriesRef.current,person:e.boundCharacters[0]||currentPerson,
+                    permission:{mode:'auto',scopes:['共享'],entryAccess:{}},actor:'user',confirmed:true})
+                 if(outcome.entries){entriesRef.current=outcome.entries as WorldEntry[];onChange(outcome.entries as WorldEntry[])}
+               }catch(err){void alertDialog(err instanceof Error?err.message:'回滚失败','回滚失败')}
+             }}>撤销到 v{h.fromVersion}</button>}
+           </div>)}
+         </details>}
        </article>
  }
  return <div className="tool-panel worldbook-panel">
@@ -228,6 +267,17 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
        <button data-icon-action="" type="button" title="导入文档（TXT、Markdown、Word、PDF、JSON）" aria-label="导入文档" disabled={importing} onClick={()=>fileRef.current?.click()}><IconArrowDown size={15}/></button>
        <button data-icon-action="" type="button" title="导出世界书" aria-label="导出世界书" onClick={exportFile}><IconArrowUp size={15}/></button>
        <input ref={fileRef} type="file" accept=".txt,.md,.markdown,.docx,.pdf,.json,text/plain,application/json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden onChange={importFile}/>
+   </div>
+   <div className="worldbook-ai-permission">
+     <span>{label(currentPerson)} 的世界书自主管理</span>
+     <SoftSelect ariaLabel="AI 世界书权限" value={aiPermMode} onChange={value=>{
+       setAiPermMode(value)
+       const prev=worldbookPermissionFor(localStorage,currentPerson)
+       writeWorldbookAiPermission(localStorage,currentPerson,{...prev,mode:value})
+     }} options={[
+       {value:'auto',label:'授权范围自主'},{value:'confirm',label:'修改需确认'},
+       {value:'read',label:'只读'},{value:'off',label:'关闭'}]}/>
+     <label><input type="checkbox" checked={showArchived} onChange={e=>setShowArchived(e.target.checked)}/>显示已归档</label>
    </div>
    {importing&&<p className="worldbook-footnote" role="status">正在读取文档…</p>}
    {searchOpen&&<div className="worldbook-search-row" id={searchId}>

@@ -14,7 +14,7 @@ const groups=[
   ['web',/联网|上网|网上|搜索一下|搜一下|搜一搜|搜索网页|网页|查(?:一?下|一查)?(?:天气|新闻|资料|网址|公开信息|价格)|(?:打开|访问)(?:这个)?链接|https?:\/\/|\b(?:web|browse|url)\b/i],
   ['forum',/论坛|发帖|回帖|帖子|楼主|花园|漂流瓶|\b(?:forum|threads?|posts?|repl(?:y|ies)|drift bottles?|huayuan(?:luntan)?)\b/i],
   ['workflow',/工作流|定时任务|提醒我|日程|每天.{0,16}提醒|定时|\b(?:workflow|cron|schedule|reminder)\b/i],
-  ['worldbook',/世界书|世界设定|\b(?:worldbook|lorebook)\b/i],
+  ['worldbook',/世界书|世界设定|上下文诊断|为什么没命中|注入了什么|\b(?:worldbook|lorebook|context_diagnose)\b/i],
   ['theme',/主题包|换主题|美化包|配色|\btheme\b/i],
   ['widget',/小手机|组件|微件|五子棋|\bwidget\b/i],
   ['file',/文件|目录|工作区|手机待办|\b(?:files?|workspace|directory)\b/i],
@@ -29,7 +29,7 @@ function builtin(name){
   if(['conversation_search','search_history','read_context','search_by_time','memory_store_candidate','set_alarm'].includes(name))return 'memory'
   if(name==='web_search'||name==='open_web_page')return 'web'
   if(name.startsWith('workflow_')||name.startsWith('life_workflow_')||name==='followup_prefs'||name==='proactive_plan_update')return 'workflow'
-  if(name.startsWith('worldbook_'))return 'worldbook'
+  if(name.startsWith('worldbook_')||name==='context_diagnose')return 'worldbook'
   if(name.startsWith('theme_pack_'))return 'theme'
   if(name==='phone_widget_mount')return 'widget'
   if(name.startsWith('workspace_')||name.startsWith('phone_file_'))return 'file'

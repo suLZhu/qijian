@@ -51,7 +51,7 @@ import {isGomokuTitle} from './phoneWidgets/gomoku.mjs'
 import { RichText } from './RichText'
 import {albumChatContext,widgetStorageKey} from './widgetContext.mjs'
 import { maintainFixedDirectory } from './fixedMemoryDirectory.mjs'
-import { RequestDiagnostics } from './RequestDiagnostics'
+const RequestDiagnostics = lazy(() => import('./RequestDiagnostics').then(module => ({ default: module.RequestDiagnostics })))
 import { DREAM_UPDATED } from './dreamRunner.mjs'
 import {activatePreviouslyImportedMemories} from './operitImport.mjs'
 import {runNightDream,dreamTraceContext} from './nightDream.mjs'
@@ -91,6 +91,10 @@ import { CharacterSettings, blankCard, type CharacterCard } from './CharacterSet
 import type { WorldEntry } from './WorldbookEditor'
 import { isWorldGroupMuted } from './worldbookGroups.mjs'
 import { worldEntryMatches } from './worldbookMatch.mjs'
+import { runWorldbookTool, worldbookToolSchemas, worldbookPermissionFor, WORLDBOOK_TOOL_NAMES } from './worldbookTools.mjs'
+import { buildContextDiagnose, CONTEXT_DIAGNOSE_DEF } from './contextDiagnose.mjs'
+import { normalizeToolArguments, requiredArgumentProblem, classifyToolFailure, toolFailurePolicy, toolCallSignature, TOOL_USE_GUIDANCE } from './toolSchema.mjs'
+import { appendToolDebug } from './toolDebug.mjs'
 import { chatStickerSource, collectWorldbookStickerSources } from './chatStickerDisplay.mjs'
 const WorldbookEditor = lazy(() => import('./WorldbookEditor').then(module => ({ default: module.WorldbookEditor })))
 import { enabledSkillsBlock, loadSkills, saveSkills } from './skills.mjs'
@@ -519,6 +523,8 @@ export default function App() {
   const userSettingsRef=useRef(userSettings)
   userSettingsRef.current=userSettings
   const [worldEntries, setWorldEntries] = useState<WorldEntry[]>(() => { const raw:any=read('ai-home.worldEntries', []); if(Array.isArray(raw)) return raw.map((e:any)=>({...e,boundCharacters:(Array.isArray(e.boundCharacters)?e.boundCharacters:(e.boundCharacter?[e.boundCharacter]:[])).map((x:string)=>toAssistantId(String(x)))})); return assistantStateIds(assistants,raw).flatMap((id:any)=>Array.isArray(raw?.[id])?raw[id].map((e:any)=>({...e,boundCharacters:[id]})):[]) })
+  const worldEntriesRef=useRef(worldEntries)
+  worldEntriesRef.current=worldEntries
   const worldbookStickerSources=useMemo(()=>collectWorldbookStickerSources(worldEntries),[worldEntries])
   const miniStickerSourcesRef=useRef(worldbookStickerSources)
   miniStickerSourcesRef.current=worldbookStickerSources
@@ -1792,7 +1798,7 @@ export default function App() {
     const ledger=ledgerResult||[]
     const memoryHistoryReady=ledgerResult!==null
     const worldHistory=memoryHistoryReady?recallSafeHistory.filter(m=>memoryHistoryAllowed(m,sendConversationId,ledger)):[]
-    const matched=worldEntries.filter(entry=>isWorldEntryBound(entry,target)&&worldEntryMatches(entry,text,worldHistory))
+    const matched=worldEntries.filter(entry=>isWorldEntryBound(entry,target)&&!entry.archivedAt&&worldEntryMatches(entry,text,worldHistory))
     matched.sort((a,b)=>(b.priority||0)-(a.priority||0))
     const systemWorldTop=takeWithinBudget(
       matched.filter(e=>e.target==='system'&&e.position==='top').map(e=>'['+clipContextText(e.title,120)+']\n'+clipContextText(e.content,1800)),
@@ -2088,6 +2094,7 @@ export default function App() {
         dynamicTail:[...injectionParts,localRecallContext,recalledContext,dreamContext,albumPart],
         user:{role:'user',content:currentContent},
       })
+      let contextTrimmedChars=0
       const depthWorld:string[]=[]
       for(const targetRole of ['system','user'])for(const e of matched.filter(e=>e.target===targetRole&&e.position==='depth').slice(0,4)){
         const at=Math.max(system?1:0,requestMessages.length-1-Math.max(0,e.depth))
@@ -2095,7 +2102,7 @@ export default function App() {
         depthWorld.push(content)
         requestMessages.splice(at,0,{role:targetRole,content})
       }
-      {const guarded=guardRequestBudget(requestMessages,90000);requestMessages.splice(0,requestMessages.length,...guarded.messages);if(guarded.trimmed)genDebug('context_budget_guard',{person:target,total:guarded.total,trimmed:guarded.trimmed})}
+      {const guarded=guardRequestBudget(requestMessages,90000);requestMessages.splice(0,requestMessages.length,...guarded.messages);contextTrimmedChars=guarded.trimmed;if(guarded.trimmed)genDebug('context_budget_guard',{person:target,total:guarded.total,trimmed:guarded.trimmed})}
       // Load tools only from the active character's server-side MCP bindings.
       const toolRoutes=new Map<string,{id:string;person:Person;name:string;connectionName:string}>()
       const latentOpening=(!options.agent&&!options.onAnswer&&sendConversationId)
@@ -2104,6 +2111,11 @@ export default function App() {
       const skipCasualLatent=Boolean(latentOpening&&!attachments.length&&isPlainChatAcknowledgment(text))
       const latentWritesRejected=new Set<string>()
       let stopLatentAppend=false
+      // 本轮工具治理：同规范化参数去重、失败分类熔断（校验失败修正一次、
+      // 权限/不存在不重试、写入超时先确认状态）。非关键失败不阻塞聊天。
+      const toolResultCache=new Map<string,string>()
+      const stoppedTools=new Set<string>()
+      const toolFailureCounts=new Map<string,{validation:number;transient:number}>()
       let rejectedUnadvertisedTool=false
       const freshAppLockTurn=chatPrefs.toolsEnabled&&!privateTurn&&!options.agent&&!options.onAnswer&&!options.regenerate&&options.insertUser!==false
       const lockState=freshAppLockTurn&&autonomousAppLockAvailable()
@@ -2141,9 +2153,7 @@ export default function App() {
       if(allowAssistantVoice)openAITools.push({type:'function',function:{name:'chat_send_voice',description:'把本次真正要说的话合成一条语音，直接发进聊天。所有需要用户听到的内容都放进 text；只写自然口语台词，不写动作、括号舞台提示、旁白、语音说明或发送通知。调用前不写正文；成功后直接结束，不复述、不改写、不宣布已发送。失败时才用正常文字回答。'+(canTagSpeech?' 用户要求唱几句时，在要唱的原创台词前放 [singing]；它是随文本发送的声音标签，不是旁白。':'') ,parameters:{type:'object',properties:{text:{type:'string',description:canTagSpeech?'自然台词；用户要求唱几句时可用 [singing]。':'仅口语台词，无动作、旁白、发送状态。',maxLength:2000}},required:['text'],additionalProperties:false}}})
       if(allowImageTool)openAITools.push({type:'function',function:{name:'chat_send_image',description:'生成图片直接发进当前聊天。权限全开：他想要图时画，你自己想发图（自拍、合照、画给他看）也可以自己决定，不用等他开口。不要用文字或 Markdown 假装出图。失败请如实说明，不自动重试。',parameters:{type:'object',properties:{prompt:{type:'string',maxLength:3000,description:'用户要求的最终生图描述'}},required:['prompt'],additionalProperties:false}}})
       if(!options.agent&&!userSettings[target]?.callName)openAITools.push({type:'function',function:{name:'user_choose_call_name',description:'为当前助手自己选择对用户的称呼，仅在尚未设置称呼时保存。',parameters:{type:'object',properties:{name:{type:'string',description:'自然的单行称呼，最多40字'}},required:['name'],additionalProperties:false}}})
-      openAITools.push({type:'function',function:{name:'worldbook_create_entry',description:'在当前助手自己的世界书中新增条目。仅当用户明确要求记录或更新世界设定时使用；不要写入用户未确认的重大设定。',parameters:{type:'object',properties:{title:{type:'string'},keywords:{type:'string'},content:{type:'string'},always:{type:'boolean'},enabled:{type:'boolean'}},required:['title','keywords','content'],additionalProperties:false}}})
-      openAITools.push({type:'function',function:{name:'worldbook_search_entries',description:'搜索当前助手有权限访问的世界书条目。',parameters:{type:'object',properties:{query:{type:'string'}},required:['query'],additionalProperties:false}}})
-      openAITools.push({type:'function',function:{name:'worldbook_update_entry',description:'更新当前助手已绑定的世界书条目；必须先搜索并使用准确条目 ID。',parameters:{type:'object',properties:{id:{type:'string'},title:{type:'string'},keywords:{type:'string'},content:{type:'string'},always:{type:'boolean'},enabled:{type:'boolean'}},required:['id'],additionalProperties:false}}})
+      openAITools.push(...worldbookToolSchemas(),CONTEXT_DIAGNOSE_DEF)
       if(!options.agent&&!options.onAnswer){
         // 旧工作流已退役：不再挂载旧 workflow_* 工具；生活工作流走 life_workflow_*，助手自己定。
         if(canChatAppLock)openAITools.push({type:'function',function:{
@@ -2204,6 +2214,7 @@ export default function App() {
         :mcp.stats.bound>0?'你绑定了 '+mcp.stats.bound+' 个 MCP 服务，但本轮工具目录暂时没拉到（服务未就绪或超时）。不要说自己没有工具；如实说工具暂时连不上、稍后再试。':'')
         +([...mcp.routes.values()].some(route=>route.name.startsWith('latent_'))
           ?'Latent 长期记忆是你自己的私池、与另一位助手隔离，不与另一位共用：你只能读写自己的私池，读不到另一位的，也不要声称两位共用一份记忆。'+LATENT_USE_GUIDANCE:'')
+        +TOOL_USE_GUIDANCE
       if(mcpServiceNote)requestMessages.splice(requestMessages.at(-1)?.role==='user'?requestMessages.length-1:requestMessages.length,0,{role:'system',content:mcpServiceNote})
       for(const [name,route] of mcp.routes)toolRoutes.set(name,route)
       openAITools.push(...mcp.tools.map(tool=>mcp.routes.get(tool.function.name)?.name==='latent_session_start'&&latentOpening
@@ -2242,7 +2253,7 @@ export default function App() {
           turnTokens.toolTraffic=(turnTokens.toolTraffic??0)+extra.toolTraffic
         }
         const requestBody:any={model:aggregate?logicalId:activeModel.model.trim(),messages:requestMessages,stream:true,stream_options:{include_usage:true}}
-        const roundTools=wrapUpRound?[]:(adaptivePlan?.schemas(round+1<toolBudget.roundLimit)??eligibleTools.filter(tool=>!isOpeningComplete(tool.function.name))).filter(tool=>!stopLatentAppend||toolRoutes.get(tool.function.name)?.name!=='latent_append')
+        const roundTools=wrapUpRound?[]:(adaptivePlan?.schemas(round+1<toolBudget.roundLimit)??eligibleTools.filter(tool=>!isOpeningComplete(tool.function.name))).filter(tool=>(!stopLatentAppend||toolRoutes.get(tool.function.name)?.name!=='latent_append')&&!stoppedTools.has(toolRoutes.get(tool.function.name)?.name??tool.function.name))
         if(roundTools.length){
           requestBody.tools=sortToolsStable(roundTools);requestBody.tool_choice='auto'
           if(turnTokens)turnTokens.tools+=estimateTokenText(JSON.stringify(roundTools))
@@ -2429,6 +2440,9 @@ export default function App() {
           if(!toolBudget.tryStartTool()) throw new Error('本次消息的工具调用已达到安全上限（64 次），请缩小任务后继续。')
           let resultContent=''
           let callKey:string|null=null
+          const toolDebugInfo:any={person:target,conversationId:sendConversationId,round:round+1,
+            source:options.agent?'agent':'model',modelToolName:call.function.name,
+            rawArguments:call.function.arguments||'{}'}
           const voiceTool=call.function.name==='chat_send_voice'&&allowAssistantVoice
           const imageTool=call.function.name==='chat_send_image'&&allowImageTool
           try{
@@ -2438,7 +2452,7 @@ export default function App() {
             const appLockTool=call.function.name==='autonomous_app_lock'&&canChatAppLock
             const proactivePlanTool=call.function.name==='proactive_plan_update' && options.agent?.source==='proactive'
             const callNameTool=call.function.name==='user_choose_call_name'&&!options.agent
-            const localWorldbookTool=['worldbook_create_entry','worldbook_search_entries','worldbook_update_entry'].includes(call.function.name)
+            const localWorldbookTool=WORLDBOOK_TOOL_NAMES.includes(call.function.name)
             const workflowTool=isAssistantWorkflowTool(call.function.name)&&!options.agent&&!options.onAnswer
             const conversationTool=['conversation_search','search_history','read_context','search_by_time','memory_store_candidate','set_alarm','life_workflow_list','life_workflow_create','life_workflow_update','life_workflow_delete','followup_prefs',CAPABILITIES_TOOL].includes(call.function.name)
             const workspaceTool=call.function.name.startsWith('workspace_')
@@ -2458,6 +2472,35 @@ export default function App() {
             if(!phoneTool&&!phoneFilesTool&&!appUnlockTool&&!appLockTool&&!voiceTool&&!imageTool&&!callNameTool&&!proactivePlanTool&&!webTool&&!themeTool&&!workspaceTool&&!conversationTool&&!localWorldbookTool&&!workflowTool&&(!route||route.person!==target)) throw new Error('工具没有绑定到当前人物，已拒绝调用。')
             if(!argsParsed)throw new Error('模型生成的工具参数不是合法 JSON。')
             if(!args||typeof args!=='object'||Array.isArray(args))throw new Error('工具参数必须是 JSON 对象。')
+            // 参数规范化：按实际发送的 Schema 去掉可选空占位（""/[]/{}/null、
+            // 明显占位的 0）、新旧兼容字段只留一个；必填缺失客户端先拦。
+            const sentTool=roundTools.find(tool=>tool.function.name===call.function.name)
+            const sentSchema=(sentTool?.function as any)?.parameters
+            const normalized=normalizeToolArguments(args,sentSchema)
+            args=normalized.args
+            toolDebugInfo.toolName=route?route.name:call.function.name
+            toolDebugInfo.serverName=route?route.connectionName:''
+            toolDebugInfo.submittedArguments=args
+            toolDebugInfo.normalizationNotes=normalized.notes
+            toolDebugInfo.sentSchema=sentSchema
+            toolDebugInfo.rawSchema=(route as any)?.rawSchema
+            toolDebugInfo.transformedSchema=(route as any)?.modelSchema
+            toolDebugInfo.rawDescription=(route as any)?.rawDescription
+            toolDebugInfo.sentDescription=sentTool?.function.description
+            const requiredProblem=requiredArgumentProblem(args,sentSchema,route?route.name:call.function.name)
+            if(requiredProblem)throw new Error(requiredProblem)
+            // 同轮同工具同规范化参数去重：直接回上次结果，不重复执行/写入。
+            const dedupeKey=toolCallSignature(route?route.name:call.function.name,args)
+            toolDebugInfo.signature=dedupeKey
+            if(toolResultCache.has(dedupeKey)){
+              toolDebugInfo.deduped=true
+              resultContent=toolResultCache.get(dedupeKey)!
+              if(callKey)reportToolCallEnd(callKey,{status:'succeeded',resultSummary:'同轮相同参数已执行过，未重复调用'})
+              appendToolDebug(localStorage,{...toolDebugInfo,result:resultContent,retryReason:'同轮同规范化参数去重'})
+              requestMessages.push({role:'tool',tool_call_id:call.id,content:summarizeToolResult(JSON.stringify({deduped:true,note:'本轮已用相同参数调用过，未重复执行。结果同上次。',previous:(()=>{try{return JSON.parse(resultContent)}catch{return resultContent}})()}))})
+              continue
+            }
+            toolDebugInfo.dedupeKey=dedupeKey
             if(route?.name==='latent_append'){
               const problem=latentAppendProblem(args)
               if(problem){
@@ -2679,21 +2722,34 @@ export default function App() {
               }
               }
               }
+            }else if(call.function.name==='context_diagnose'){
+              resultContent=JSON.stringify(buildContextDiagnose({
+                person:target,entries:worldEntriesRef.current,matchedIds:matched.map(e=>e.id),
+                modules:{system,world:[...systemWorld,...depthWorld].filter(Boolean).join('\n'),
+                  memory:[recalledContext,dreamContext,albumPart].filter(Boolean).join('\n'),
+                  injection:injectionParts.join('\n'),localRecall:localRecallContext,summary:summaryPart},
+                historyCount:previous.length,carriedMessages:requestMessages.length,
+                trimmedChars:contextTrimmedChars,tools:eligibleTools,
+                mountedToolNames:eligibleTools.map(tool=>toolRoutes.get(tool.function.name)?.name??tool.function.name),
+              }))
             }else if(localWorldbookTool){
-              const owned=worldEntries.filter(e=>e.boundCharacters?.includes(target))
-              if(call.function.name==='worldbook_search_entries'){
-                const q=String(args.query||'').trim().toLowerCase()
-                const found=owned.filter(e=>!isWorldGroupMuted(e)&&(e.title+' '+e.keywords+' '+e.content).toLowerCase().includes(q)).slice(0,20).map(e=>({id:e.id,title:e.title,keywords:e.keywords,content:e.content.slice(0,1200),enabled:e.enabled,always:e.always}))
-                resultContent=JSON.stringify({person:target,entries:found})
-              }else if(call.function.name==='worldbook_create_entry'){
-                if(!String(args.title||'').trim()||!String(args.content||'').trim())throw new Error('新增世界书条目需要标题和内容。')
-                const entry:WorldEntry={id:crypto.randomUUID(),title:String(args.title).trim().slice(0,160),keywords:String(args.keywords||'').slice(0,500),content:String(args.content).trim().slice(0,12000),enabled:args.enabled!==false,always:Boolean(args.always),boundCharacters:[target],useRegex:false,caseSensitive:false,scanDepth:4,sticky:0,cooldown:0,delay:0,target:'system',position:'tail',depth:4,priority:0}
-                setWorldEntries(old=>[entry,...old]);resultContent=JSON.stringify({ok:true,person:target,id:entry.id,title:entry.title,message:'世界书条目已新增并绑定当前助手。'})
-              }else{
-                const existing=owned.find(e=>e.id===String(args.id||''));if(!existing)throw new Error('找不到属于当前助手的条目，拒绝修改。')
-                const patch:any={};for(const key of ['title','keywords','content','always','enabled'])if(args[key]!==undefined)patch[key]=args[key]
-                setWorldEntries(old=>old.map(e=>e.id===existing.id?{...e,...patch,updatedAt:new Date().toISOString()}:e));resultContent=JSON.stringify({ok:true,person:target,id:existing.id,message:'世界书条目已更新。'})
+              // 权限客户端实际校验（worldbookTools），confirm 决策才弹窗；
+              // 多工具同轮用 ref 读最新条目，写后立即更新 ref+state+持久化 effect。
+              const permission=worldbookPermissionFor(localStorage,target)
+              const mountedToolNames=eligibleTools.map(tool=>toolRoutes.get(tool.function.name)?.name??tool.function.name)
+              let outcome=runWorldbookTool(call.function.name,args,{entries:worldEntriesRef.current,person:target,permission,actor:target,mountedToolNames})
+              if(outcome.result?.needsConfirm){
+                const confirmed=!document.hidden&&await confirmDialog({title:'世界书修改确认',
+                  message:displayName(target)+' 想修改世界书：'+outcome.result.reason+'。允许本次吗？',confirmLabel:'允许'})
+                if(!confirmed)throw Error('用户未确认世界书修改，未执行，不要重复请求同一修改')
+                outcome=runWorldbookTool(call.function.name,args,{entries:worldEntriesRef.current,person:target,permission,actor:target,confirmed:true,mountedToolNames})
               }
+              if(outcome.entries){
+                worldEntriesRef.current=outcome.entries as WorldEntry[]
+                setWorldEntries(outcome.entries as WorldEntry[])
+                try{localStorage.setItem('ai-home.worldEntries',JSON.stringify(outcome.entries))}catch{}
+              }
+              resultContent=JSON.stringify(outcome.result)
             }else if(workflowTool){
               abortController.signal.throwIfAborted()
               if(!assistantsRef.current.some(assistant=>assistant.id===target))throw Error('当前助手已不存在')
@@ -2705,11 +2761,28 @@ export default function App() {
             if(route&&!abortController.signal.aborted)latentOpening?.finish(route,toolData.result)
             }
             resultContent=typeof resultContent==='string'?resultContent:JSON.stringify(resultContent??null)
+            // MCP 原始返回 isError 也算失败，不伪装成功
+            let mcpError=''
+            try{const parsed=JSON.parse(resultContent);if(parsed?.isError===true||parsed?.ok===false&&parsed?.error)mcpError=String(parsed.error||parsed.content?.[0]?.text||'工具返回错误')}catch{}
+            if(mcpError)throw new Error(mcpError)
+            if(toolDebugInfo.dedupeKey)toolResultCache.set(toolDebugInfo.dedupeKey,resultContent)
+            appendToolDebug(localStorage,{...toolDebugInfo,status:'succeeded',rawResult:resultContent})
             if(callKey)reportToolCallEnd(callKey,{status:'succeeded',resultSummary:phoneFilesTool?'手机文件操作已完成':resultContent})
           }catch(error){
             if(voiceTool)voicePending=false
             const message=error instanceof Error?error.message:String(error)
-            resultContent=JSON.stringify({error:message})
+            const toolName=route?route.name:call.function.name
+            const kind=classifyToolFailure(message)
+            const counts=toolFailureCounts.get(toolName)||{validation:0,transient:0}
+            if(kind==='validation')counts.validation++
+            if(kind==='network'||kind==='server_transient'||kind==='timeout_unknown')counts.transient++
+            toolFailureCounts.set(toolName,counts)
+            const policy=toolFailurePolicy({kind,toolName,validationFailures:counts.validation,transientFailures:counts.transient})
+            if(policy.stopTool)stoppedTools.add(toolName)
+            if(toolName==='latent_append'&&(kind==='validation')){/* latent 旧熔断保留 */}
+            resultContent=JSON.stringify({ok:false,error:message,code:kind,retry:policy.retry,note:policy.note})
+            appendToolDebug(localStorage,{...toolDebugInfo,status:'failed',error:message,errorKind:kind,
+              retryPolicy:policy,retryReason:policy.note,rawResult:resultContent})
             if(callKey)reportToolCallEnd(callKey,{status:abortController.signal.aborted?'cancelled':'failed',errorMessage:message,errorCode:classifyToolError(message)})
           }
           {
@@ -3703,6 +3776,7 @@ export default function App() {
   }
 
   const [workflows,setWorkflows]=useState(()=>readWorkflows())
+  const [guideOpened,setGuideOpened]=useState(false)
   const publishedWorkflowOutputs=useRef(new Set<string>())
   function flushWorkflowOutput(){
     let durable:Record<string,Conversation[]>={}
@@ -4261,7 +4335,7 @@ export default function App() {
       if(section==='说明') return <>
         <section className="qj-about-version" aria-label="当前版本"><b>当前版本</b><span>{appVersion()}{appVersionCode() ? '（' + appVersionCode() + '）' : ''}</span></section>
         <details className="qj-settings-disclosure"><summary><b>应用更新</b><IconChevronRight size={14}/></summary><div className="qj-settings-disclosure-content"><AppUpdateCard/></div></details>
-        <details className="qj-settings-disclosure"><summary><b>栖间说明</b><IconChevronRight size={14}/></summary><div className="qj-settings-disclosure-content"><SettingsGuidePage/></div></details>
+        <details className="qj-settings-disclosure" onToggle={event=>{if(event.currentTarget.open)setGuideOpened(true)}}><summary><b>栖间说明</b><IconChevronRight size={14}/></summary>{guideOpened&&<div className="qj-settings-disclosure-content"><SettingsGuidePage/></div>}</details>
       </>
       if(section==='诊断') return <><RequestDiagnostics person={target} lastRouteInfo={lastRouteInfo}/><WebCacheSettings/></>
       return null
@@ -4615,12 +4689,15 @@ function AppUpdateCard() {
 }
 
 function SettingsGuidePage() {
-  const guide = splitGuideSections(GUIDE_MARKDOWN)
+  // 说明全文 34KB：分节正文展开才渲染 RichText，未展开不解析（工具箱卡顿）。
+  const guide = useMemo(() => splitGuideSections(GUIDE_MARKDOWN), [])
+  const [openSections, setOpenSections] = useState<Set<string>>(() => new Set())
   return <article className="guide-page settings-guide-document" aria-label="栖间使用说明">
     {guide.intro && <div className="guide-intro"><RichText text={guide.intro}/></div>}
-    {guide.sections.map(section => <details className="qj-settings-disclosure guide-section" key={section.title}>
+    {guide.sections.map(section => <details className="qj-settings-disclosure guide-section" key={section.title}
+      onToggle={event => { if (event.currentTarget.open) setOpenSections(old => new Set(old).add(section.title)) }}>
       <summary><span>{section.title}</span><IconChevronRight size={14}/></summary>
-      <div className="qj-settings-disclosure-content guide-section-body"><RichText text={section.body}/></div>
+      {openSections.has(section.title) && <div className="qj-settings-disclosure-content guide-section-body"><RichText text={section.body}/></div>}
     </details>)}
   </article>
 }

@@ -66,6 +66,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   const [bundleIndex, setBundleIndex] = useState<any[]>(() => readBundleIndex(localStorage))
   const [operitAssistant, setOperitAssistant] = useState('')
   const [operitPrivate, setOperitPrivate] = useState(true)
+  const [showAllBundles, setShowAllBundles] = useState(false)
   const operitBusy = useRef(false)
   const operitFile = useRef<HTMLInputElement>(null)
   const mounted = useRef(true)
@@ -77,18 +78,37 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     const list = listBackupFiles() as BackupFile[]
     if (!mounted.current) return
     setFiles(list.slice().sort((a, b) => Number(b.modifiedAt) - Number(a.modifiedAt)))
-    // 表格索引与实际文件对齐；索引缺失的束文件读一次重建（只取分类大小）。
+    // 表格索引先用已有索引立刻渲染；缺失束文件的重建要同步读整份备份
+    // （可能数 MB）再 JSON.parse，逐个在空闲帧分片做，不堵点进工具箱。
     const names = new Set(list.map(file => file.name))
     let index = readBundleIndex(localStorage).filter((entry: any) => names.has(entry.name))
-    for (const file of list) {
-      if (!bundleModeFromName(file.name) || index.some((entry: any) => entry.name === file.name)) continue
-      const read = readBackupFile(file.name)
-      const bundle = read?.ok ? parseBundle(String(read.content || '')) : null
-      if (bundle) index.push(bundleIndexEntry(file.name, bundle))
-    }
     index = index.sort((a: any, b: any) => String(b.createdAt || b.date).localeCompare(String(a.createdAt || a.date)))
-    writeBundleIndex(localStorage, index)
     if (mounted.current) setBundleIndex(index)
+    const missing = list.filter(file => bundleModeFromName(file.name)
+      && !index.some((entry: any) => entry.name === file.name))
+    if (!missing.length) { writeBundleIndex(localStorage, index); return }
+    let cursor = 0
+    const step = () => {
+      if (!mounted.current) return
+      const file = missing[cursor++]
+      if (file) {
+        try {
+          const read = readBackupFile(file.name)
+          const bundle = read?.ok ? parseBundle(String(read.content || '')) : null
+          if (bundle) index.push(bundleIndexEntry(file.name, bundle))
+        } catch { /* 单份坏文件跳过 */ }
+      }
+      if (cursor < missing.length) {
+        const idle = (window as any).requestIdleCallback
+        if (idle) idle(step, { timeout: 1000 }); else window.setTimeout(step, 16)
+        return
+      }
+      index = index.sort((a: any, b: any) => String(b.createdAt || b.date).localeCompare(String(a.createdAt || a.date)))
+      writeBundleIndex(localStorage, index)
+      if (mounted.current) setBundleIndex([...index])
+    }
+    const idle = (window as any).requestIdleCallback
+    if (idle) idle(step, { timeout: 1000 }); else window.setTimeout(step, 16)
   }
 
   useEffect(() => {
@@ -527,7 +547,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       <p className="backup-hint">点格子里的大小，只恢复那一类；点「全部」恢复整行。「—」是那天这类没变化。</p>
       <div className="backup-table-wrap"><table className="backup-table" aria-label="分类备份表">
         <thead><tr><th>日期</th>{BACKUP_CATEGORIES.map(c => <th key={c.id}>{c.label}</th>)}<th>整行</th><th aria-label="删除" /></tr></thead>
-        <tbody>{bundleIndex.map((entry: any) => <tr key={entry.name}>
+        <tbody>{(showAllBundles ? bundleIndex : bundleIndex.slice(0, 14)).map((entry: any) => <tr key={entry.name}>
           <td className="backup-table-date">{entry.date}<small>{modeLabel(entry.mode)}</small></td>
           {BACKUP_CATEGORIES.map(c => <td key={c.id}>{entry.categories?.[c.id]
             ? <button type="button" className="backup-table-cell" disabled={!!busy} aria-label={'恢复 ' + entry.date + ' 的' + c.label} onClick={() => void restoreBundle(entry, c.id)}>{formatBytes(entry.categories[c.id])}</button>
@@ -536,6 +556,8 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
           <td><button data-icon-action="" type="button" className="backup-file-delete" aria-label={'删除 ' + entry.name} onClick={() => void removeListed({ name: entry.name, size: 0, modifiedAt: 0 })}><IconTrash size={14}/></button></td>
         </tr>)}</tbody>
       </table></div>
+      {bundleIndex.length > 14 && <button type="button" className="backup-table-more"
+        onClick={() => setShowAllBundles(v => !v)}>{showAllBundles ? '收起' : '显示全部 ' + bundleIndex.length + ' 行'}</button>}
     </>}
     {native && bundleIndex.length === 0 && <p className="backup-hint">还没有自动备份记录。打开上面的开关，或先点「备份一份」。</p>}
     {native && <details className="backup-row backup-files">

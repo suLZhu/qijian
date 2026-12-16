@@ -16,7 +16,11 @@ test('chat mounts only the current canonical assistant bindings, not the enabled
   assert.deepEqual(requests.map(x=>x[0]),['/api/mcp/bindings?person=alice','/api/mcp','/api/mcp/a/tools','/api/mcp/d/tools'])
   assert.ok(requests.slice(2).every(row=>JSON.parse(row[1]).person==='alice'))
   assert.equal(result.tools.length,26)
-  assert.deepEqual(result.routes.get('mcp_d_later'),{id:'d',person:'alice',name:'later',connectionName:'后一组'})
+  const laterRoute=result.routes.get('mcp_d_later')
+  assert.deepEqual({id:laterRoute.id,person:laterRoute.person,name:laterRoute.name,connectionName:laterRoute.connectionName},
+    {id:'d',person:'alice',name:'later',connectionName:'后一组'})
+  // 调试留档：原始/转换定义随 route 携带
+  assert.ok(laterRoute.rawSchema&&laterRoute.modelSchema)
   assert.deepEqual(result.stats,{status:'loaded',bound:4,unavailable:2,empty:0,limited:0,mounted:26,services:['第一组','后一组']})
   assert.match(formatChatMcpMount(result.stats),/提交 26 个 MCP 工具/)
   const diag=formatDiagSummary(buildDiagSnapshot({mcpNote:formatChatMcpMount(result.stats),submittedToolCount:26}))
