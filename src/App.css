@@ -3027,3 +3027,6 @@ body .qj-settings-page .vendor-center .vendor-kelivo-provider-info>b{align-self:
 .chat-display-more summary{font-size:var(--type-caption);color:var(--text-secondary);cursor:pointer}
 .chat-display-grid .injection-weather small{flex:none;font-size:11px}
 .chat-display-grid .injection-weather input{min-width:0}
+/* 定稿图：聊天字号/头像大小标题与刻度拉条的距离收紧，数值居中下方。 */
+.chat-display-settings .chat-display-font{gap:2px;margin-block:10px 2px}
+.chat-display-settings .chat-display-font .qj-range-control{min-block-size:28px}
