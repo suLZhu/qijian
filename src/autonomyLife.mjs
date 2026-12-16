@@ -80,7 +80,7 @@ function normalized(raw) {
   return p
 }
 function normalizeWorkflowTrigger(t) {
-  const type = ['once', 'daily', 'self'].includes(t?.type) ? t.type : 'self'
+  const type = ['once', 'daily', 'self', 'sentinel'].includes(t?.type) ? t.type : 'self'
   return { type, time: /^([01]\d|2[0-3]):[0-5]\d$/.test(t?.time || '') ? t.time : '',
     days: Array.isArray(t?.days) ? [...new Set(t.days.filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [] }
 }

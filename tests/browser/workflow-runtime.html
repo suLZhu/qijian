@@ -112,7 +112,7 @@ try{
  check(onceA&&onceA.nextWakeAt>now&&onceA.steps.some(st=>st.text.includes(setupText)),'静默旧任务没有迁成一次性工作流')
  check(onceB&&onceB.nextWakeAt>now&&onceB.steps.some(st=>st.text.includes('乙的自动固定文本')),'间隔旧任务没有迁成一次性工作流')
  ;(await until(()=>node('button','转成工作流'),'迁移后按钮不见了（手动仍启用）')).click()
- await until(()=>q('.workflow-panel [role=status]')?.textContent.includes('没有可转的启用中工作流'),'重复迁移没有如实汇报')
+ await until(()=>q('.workflow-panel [role=status]')?.textContent.includes('没有可转的启用中旧工作流'),'重复迁移没有如实汇报')
  check(readLife(a).workflows.filter(w=>w.trigger?.type==='daily').length===1,'重复迁移建了重复工作流')
  check(localStorage.getItem('ai-home.local.tasks')===legacyBytes,'迁移改写了旧调度行')
  if(q('.setup-later')){q('.setup-later').click();await until(()=>!q('.setup-sheet'),'权限提示未关闭')}

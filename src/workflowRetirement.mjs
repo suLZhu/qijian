@@ -3,7 +3,7 @@
 import { addRoutine, setCheckpoint } from './autonomyLife.mjs'
 import { WORKFLOW_STORAGE_KEY, WORKFLOW_EVENT } from './workflows.mjs'
 
-export const WORKFLOW_RETIRED_NOTE = '工作流已退役：定时改由助手自定闹钟，查岗由哨兵负责。旧工作流数据保留，可一键转成自定闹钟。'
+export const WORKFLOW_RETIRED_NOTE = '旧版工作流数据保留，可一键转成现在的工作流卡。'
 
 const clean = (v, max) => typeof v === 'string' ? v.trim().slice(0, max) : ''
 
