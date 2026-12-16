@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {apiFetch} from './apiBase.mjs'
 
-export type McpLibraryItem={id:string;name:string;url:string;transport:string;enabled:boolean;provider?:'notion'|'gmail'|'latent';updatedAt?:string;updated_at?:string}
+export type McpLibraryItem={id:string;name:string;url:string;transport:string;enabled:boolean;provider?:'notion'|'gmail'|'latent'|'douyin';updatedAt?:string;updated_at?:string}
 type Health={identity:string; status:'ok'|'fail'|'unbound'|'disabled'; count?:number}
 type Snapshot={connections:McpLibraryItem[];checks:Record<string,Health>;error:string;loading:boolean}
 const empty:Snapshot={connections:[],checks:{},error:'',loading:false}

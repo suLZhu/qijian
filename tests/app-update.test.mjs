@@ -98,7 +98,7 @@ test('195 原生与前端接线：阶段回报、超时重试、报错常驻可�
   assert.match(java, /failOrRetryDownload/)
   assert.match(java, /notifyUpdateProgress\(-1, "waiting"/)
   assert.match(java, /notifyUpdateProgress\(0, "confirming"/)
-  assert.match(java, /notifyUpdateProgress\(0, "backing-up"/)
+  assert.doesNotMatch(java, /notifyUpdateProgress\(0, "backing-up"/) // 199 更新不触发备份
   assert.match(java, /public void cancelAppUpdate\(\)/)
   assert.match(java, /无法拉起安装器：" \+ e\.getMessage\(\) \+ "。安装包已下载/)
   assert.doesNotMatch(java, /if \(cursor == null \|\| !cursor\.moveToFirst\(\)\) return;/)

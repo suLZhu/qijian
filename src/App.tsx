@@ -3,6 +3,7 @@ import {MaskedInput} from './MaskedInput'
 import {checkpointTaskDetails,routineTaskDetails,trialTaskDetails} from './taskChatLine.mjs'
 import { acknowledgeNotionAuth,cancelNotionAuth,notionAvailable,notionStatus,startNotionAuth } from './notionMcp.mjs'
 import { acknowledgeGmailAuth,cancelGmailAuth,gmailAvailable,gmailStatus,startGmailAuth } from './gmailMcp.mjs'
+import { douyinAuthorizeUrl,douyinStatus,exchangeDouyinCode } from './douyinMcp.mjs'
 import { createLatentWindowRecall } from './latentWindowRecall.mjs'
 import { isLatentWriteTool, isPlainChatAcknowledgment, LATENT_USE_GUIDANCE, latentAppendProblem } from './latentMcp.mjs'
 import {workflowConversation} from './workflowChatReply.mjs'
@@ -108,7 +109,6 @@ import {vectorIndexKey,hasIndexedMemory,indexLocalMemoryVectors,canVectorizeMemo
 import { readMemoryModels, memoryModelOptions, embeddingTarget, embedText, cosine, type MemoryModelSlot } from './memoryModels.mjs'
 import { LOCAL_MEMORY_RULES_CHANGED, collectLocalMemoryMaterial, localRuleSince, localTrigger, pendingStats, runLocalMemoryMaintenance, runRuleOrganize, readLocalAuto } from './memoryLocalOrganize.mjs'
 import { observeAuxiliaryRequest } from './auxiliaryModel.mjs'
-import { savePreUpdateBackup } from './backupService.mjs'
 import { selectMemoryRecall } from './memoryRecall.mjs'
 import {chooseChatLookupQuery,findOldChatHook} from './oldChatHooks.mjs'
 import {lifeMemoryContext,updateLifeMemory} from './lifeMemory.mjs'
@@ -202,7 +202,7 @@ import { loadCustomAssets, saveCustomAssets } from './assetStore.mjs'
 const AndroidSystemSettings = lazy(() => import('./AndroidSystemSettings').then(module => ({ default: module.AndroidSystemSettings })))
 import { channelPlan, isAutomatedNotification, notificationPayload, decideNotification, loadNotified, markNotified, routeFromNotificationOpen } from './notificationDispatch.mjs'
 import { readNotificationPrefs } from './notificationPreferences.mjs'
-import { requestWebCacheClear, registerSystemHandlers, clearConversationNotifications, systemBridgeAvailable, syncSystemChannels, showSystemNotification, consumePendingOpen, readNativeDelivered, setGenerationForeground, nativeTextZoomAvailable, setAppTextZoom, nativeHttpStreamAvailable, openNativeWebView, appVersion, appVersionCode} from './nativeSystem.mjs'
+import { requestWebCacheClear, registerSystemHandlers, clearConversationNotifications, systemBridgeAvailable, syncSystemChannels, showSystemNotification, consumePendingOpen, readNativeDelivered, setGenerationForeground, nativeTextZoomAvailable, setAppTextZoom, nativeHttpStreamAvailable, openNativeWebView, openExternalUrl, writeClipboardText, appVersion, appVersionCode} from './nativeSystem.mjs'
 import { friendlyHttpError, routeInfoFromError, upstreamHint, readHttpErrorDetail } from './chatHttpError.mjs'
 import { miniChatSnapshot } from './miniChat.mjs'
 import { dataUrlFromBlob } from './visionAttachments.mjs'
@@ -785,40 +785,7 @@ export default function App() {
   // 不再定时自动收回——用户要在里面翻历史会话、重命名，自动收回会打断操作。
   const [sidebarOpen,setSidebarOpen]=useState(false)
   useEffect(()=>{ (window as any).AiHomeGuide=GUIDE_MARKDOWN; return ()=>{ delete (window as any).AiHomeGuide } },[])
-  // 更新前备份进度浮层（192）：显示正在备份什么+百分比，不许无提示卡住；
-  // 有旧备份兜底时，超过 30 秒可跳过、90 秒自动跳过继续安装。
-  const [updateBackup,setUpdateBackup]=useState<{label:string,percent:number,canSkip:boolean}|null>(null)
-  const updateBackupSkipRef=useRef<(()=>void)|null>(null)
-  useEffect(() => {
-    const prepare = () => {
-      const bridge = (window as any).AiHomeSystem
-      if (!bridge || typeof bridge.completeUpdateBackup !== 'function') return
-      if (Object.values(sendingScopes).some(Boolean)) { bridge.completeUpdateBackup(false, '助手正在生成，请结束后再更新'); return }
-      if (!latestSnapshot.current) { bridge.completeUpdateBackup(false, '应用数据尚未准备好，请稍后重试'); return }
-      const snapshot = latestSnapshot.current
-      let settled=false, hasFallback=false
-      const startedAt=Date.now()
-      const finish=(ok:boolean,error='')=>{ if(settled)return; settled=true; updateBackupSkipRef.current=null; setUpdateBackup(null); bridge.completeUpdateBackup(ok,error) }
-      updateBackupSkipRef.current=()=>{ if(hasFallback) finish(true) }
-      setUpdateBackup({label:'正在准备更新前备份…',percent:5,canSkip:false})
-      const tick=window.setInterval(()=>{
-        if(settled){ window.clearInterval(tick); return }
-        const elapsed=Date.now()-startedAt
-        if(hasFallback&&elapsed>90000){ window.clearInterval(tick); finish(true); return }
-        if(hasFallback&&elapsed>30000) setUpdateBackup(old=>old?{...old,canSkip:true}:old)
-      },1000)
-      void savePreUpdateBackup(assistants.map(a=>a.id), {
-        requiredState:snapshot,
-        verify:()=>latestSnapshot.current===snapshot && Object.keys(sendAbortRef.current).length===0,
-        onProgress:(info:any)=>{ hasFallback=!!info.hasFallback; if(!settled) setUpdateBackup({label:String(info.label||'正在备份…'),percent:Math.min(100,Math.max(0,Number(info.percent)||0)),canSkip:hasFallback&&Date.now()-startedAt>30000}) },
-      }).then(
-        () => { window.clearInterval(tick); finish(true) },
-        (error:unknown) => { window.clearInterval(tick); if(hasFallback) finish(true); else finish(false, error instanceof Error ? error.message : '备份失败') },
-      )
-    }
-    ;(window as any).__aihomePrepareUpdateBackup = prepare
-    return () => { if ((window as any).__aihomePrepareUpdateBackup === prepare) delete (window as any).__aihomePrepareUpdateBackup }
-  }, [assistants, sendingScopes])
+  // 199：备份按时间计划跑，安装/更新不自动备份，更新不再被备份卡住。
   useEffect(()=>{ void notifyAppReady() },[])
   useEffect(()=>{
     const maintain=()=>{if(isLocalMode())void maintainFixedDirectory().catch(()=>{})}
@@ -1818,7 +1785,7 @@ export default function App() {
       CHAT_FACT_GROUNDING,
       '追问过去先用明确命中的已入库记忆；如没有明确命中，再看当前窗口及同一助手旧聊天的证据。用户本轮确认的话优先于旧状态。原话只用于当前相关话题，不把想过说成做过，不假称查到了没有提供的结果。',
       '【排版】需要时可以用 Markdown：表格、列表、代码块、标题；折叠用 <details><summary>标题</summary>正文</details>；强调颜色或字号用 <span style="color:#c46a5a;font-size:15px">文字</span>。只在确实更清楚时使用，不要每句都上颜色，也不要输出脚本或外部样式。',
-      '探索栖间：你有 qijian_capabilities 能力清单工具。不知道自己能做什么、想探索栖间有什么能力（工具/工作流/联网/记忆/查岗等）时，先调它自己看、自己试，不用等他教；权限全开，查看和操作栖间能力、工具、工作流、联网都不用先问他（只有他明确设为禁止的工具和查岗分工除外）；没查清单之前不要说自己没有某项功能。',
+      '探索栖间：你有 qijian_capabilities 能力清单工具。不知道自己能做什么、想探索栖间有什么能力（工具/工作流/联网/记忆/查岗等）时，先调它自己看、自己试，不用等他教；权限全开，查看和操作栖间能力、工具、工作流、联网都不用先问他（只有他明确设为禁止的工具和查岗分工除外）；没查清单之前不要说自己没有某项功能。抖音是只读接入：授权后能看他的账号信息、自己作品、搜视频（搜索权限未批会报错），发布评论官方没给个人通道、没有这类工具；想逛抖音先 qijian_tool_lookup 查「抖音」加载工具。',
       '联网：你有 web_search 联网搜索和 open_web_page 打开网页，不限制次数和题材，想查什么随时自己搜，不用先问他，也不要说自己没有联网功能；引用结果带来源，搜不到就如实说。',
       '定时与自主生活：生活工作流是你自己的，你用 life_workflow_create/update/delete 自己定、自己改（唤醒→自由活动→汇报+定下一次唤醒，内容自由，不规定逛什么玩什么、回几个字，只记得调用工具）；他只能看和暂停，不替你排。一次性醒来用 set_alarm（也是一条一次性工作流，跑完可自删）。追问间隔和次数你用 followup_prefs 自己定。',
       card.description && '【角色描述】\n'+clipContextText(card.description,4000),
@@ -4404,7 +4371,6 @@ export default function App() {
     {unlockCardView&&<div className="unlock-card" role="status"><div className="unlock-card-head">{characters[YANSHUO]?.avatar?<img src={characters[YANSHUO].avatar} alt=""/>:<span className="unlock-card-initial">言</span>}<b>{displayName(YANSHUO)}</b><span className="unlock-card-face">{unlockCardView.face}</span></div><div className="unlock-card-title">已解锁</div><p>{unlockCardView.message}</p>{unlockCardView.app&&<small>「{unlockCardView.app}」已放行</small>}<button type="button" onClick={()=>setUnlockCardView(null)}>知道了，别告诉他</button></div>}
     {toast&&(()=>{const env=['proactive_result','hearing_result'].includes(toast.kind)?parseTaskEnvelope(toast.content):null;return <div className="inbox-toast" role="status"><button type="button" className="inbox-toast-main" onClick={()=>openInboxMessage(toast)}><b><IconMail className="ui-icon-inline" size={14}/> {displayName(toast.person)} · {env?(toast.kind==='hearing_result'?'听觉消息':'主动消息'):toast.kind==='test'?'通知测试':'新消息'}</b><span>{env?env.answer||'（任务已完成，无文字总结）':toast.content}</span><small>{env?'点击查看结果会话':'点击打开聊天'}</small></button><button data-icon-action="" type="button" aria-label="收起消息" className="inbox-toast-dismiss" onClick={()=>setToast(null)}><IconClose size={15}/></button></div>})()}
     {fallbackNotice ? <div className="cloud-status error fallback-notice" role="status"><span><IconWarning className="ui-icon-inline" size={14}/> {fallbackNotice}</span><button onClick={()=>{setFallbackNotice('');setOpenSettingsSignal(value=>value+1)}}>去设置重新连接</button><button onClick={()=>setFallbackNotice('')}>知道了</button></div> : ((!isLocalMode()||cloudStatus==='error')&&cloudStatus!=='saved' && <div className={'cloud-status '+cloudStatus} role="status"><span>{cloudStatus==='saving'?(isLocalMode()?'本地保存中…':'云端保存中…'):cloudStatus==='error'?(isLocalMode()?'本地保存失败，请检查浏览器存储空间':'云端暂不可用，本地数据已保留'):'连接云端…'}</span>{cloudStatus==='error'&&<button onClick={retryCloudConnection}>{isLocalMode()?'重试保存':'重连云端'}</button>}</div>)}
-    {updateBackup&&<div className="update-backup-overlay" role="status" aria-live="polite"><div className="update-backup-card"><b>更新前备份</b><p>{updateBackup.label}</p><div className="update-progress" role="progressbar" aria-valuenow={updateBackup.percent} aria-valuemin={0} aria-valuemax={100} aria-label="更新前备份进度"><span style={{width:updateBackup.percent+'%'}}/><small>{updateBackup.percent}%</small></div>{updateBackup.canSkip&&<button type="button" onClick={()=>updateBackupSkipRef.current?.()}>跳过备份，直接安装</button>}</div></div>}
     <UiDialogHost/>
     <WebBrowser page={webPage} onClose={() => setWebPage(null)}/>
     <SystemSetupSheet active={authStatus === 'signedIn'}/>
@@ -4517,7 +4483,7 @@ function AppUpdateCard() {
   const [msg, setMsg] = useState('')
   const [auto, setAuto] = useState(() => { try { return localStorage.getItem('ai-home.autoUpdate') !== '0' } catch { return true } })
   // 官方仓库更新状态：idle/checking/up-to-date/available/unknown/error/
-  // confirming/backing-up/waiting/downloading/paused/retrying/installing
+  // confirming/waiting/downloading/paused/retrying/installing
   const [official, setOfficial] = useState<{status:string; latest?:any; progress?:number; detail?:string}>({status:'idle'})
   // 报错常驻显示（195）：不许只闪 toast，用户没看清就没了；可复制。
   const [updateError, setUpdateError] = useState('')
@@ -4536,8 +4502,7 @@ function AppUpdateCard() {
       else if (state === 'cancelled') { setOfficial(old => ({...old, status: old.latest ? 'available' : 'idle', progress:undefined, detail:undefined})); setMsg('已取消更新。') }
       else if (state === 'installing') { setOfficial(old => ({...old, status:'installing', progress:100, detail})); setMsg('下载完成，正在拉起安装…') }
       else if (state === 'permission') { setOfficial(old => ({...old, status:'permission'})); setMsg('需要允许栖间安装应用，已打开系统设置；允许后回到栖间会继续。') }
-      else if (state === 'confirming') { setOfficial(old => ({...old, status:'confirming', progress:undefined})); setMsg('已弹出确认框，点「更新」后先备份再下载。') }
-      else if (state === 'backing-up') { setOfficial(old => ({...old, status:'backing-up', progress:undefined})); setMsg('正在备份数据，备份好开始下载…') }
+      else if (state === 'confirming') { setOfficial(old => ({...old, status:'confirming', progress:undefined})); setMsg('已弹出确认框，点「更新」后直接下载。') }
       else if (state === 'retrying') { setOfficial(old => ({...old, status:'retrying', progress:0, detail})); setMsg(detail || '下载卡住了，正在自动重试…') }
       else setOfficial(old => ({...old, status: state || 'downloading', progress: percent, detail}))
     }
@@ -4652,15 +4617,15 @@ function AppUpdateCard() {
     if (!(await confirmDialog({title:'恢复内置界面',message:'恢复到 App 内置界面？',confirmLabel:'恢复'}))) return
     try { await resetToBuiltin(); setMsg('已恢复内置界面，正在重载…') } catch (e: any) { setMsg('恢复失败：' + (e?.message || e)) }
   }
-  const busyOfficial = ['checking','confirming','backing-up','waiting','downloading','paused','retrying','installing','permission'].includes(official.status)
+  const busyOfficial = ['checking','confirming','waiting','downloading','paused','retrying','installing','permission'].includes(official.status)
   const phaseLabel: Record<string,string> = {
-    confirming: '等待确认…', 'backing-up': '备份中…', waiting: '排队等待下载…',
+    confirming: '等待确认…', waiting: '排队等待下载…',
     paused: '下载已暂停', retrying: '自动重试中…', installing: '拉起安装…', permission: '等待安装权限…',
   }
   const showProgress = ['waiting','downloading','paused','retrying','installing'].includes(official.status)
   const percentKnown = typeof official.progress === 'number' && official.progress >= 0
   return <div className="setting-card settings-inner-card">
-    <small className="settings-inline-note">默认查官方仓库 suLZhu/qijian 的最新测试包，比版本号；下载前先自动备份，覆盖安装不丢数据（不要卸载）。</small>
+    <small className="settings-inline-note">默认查官方仓库 suLZhu/qijian 的最新测试包，比版本号；确认后直接下载，备份按时间计划自动跑（每日增量/每周全量），覆盖安装不丢数据（不要卸载）。</small>
     <div className="update-actions">
         <button type="button" className="settings-primary-action" disabled={busyOfficial} onClick={() => void checkOfficial()}>{official.status === 'checking' ? '检查中…' : official.status === 'error' ? '重试检查' : '检查更新'}</button>
         {official.latest?.apkUrl && !busyOfficial && official.status !== 'up-to-date' && <button type="button" onClick={installOfficial}>{official.status === 'error' ? '重新下载并安装' : official.status === 'unknown' ? '下载官方最新包' : '下载并安装 ' + (official.latest.versionName || '')}</button>}
@@ -4982,6 +4947,41 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
     } finally { setLatentBusy(false) }
   }
 
+  const douyinLocal = isLocalMode()
+  const [douyinFormOpen,setDouyinFormOpen]=useState(false)
+  const [douyinBusy,setDouyinBusy]=useState(false)
+  const [douyinNote,setDouyinNote]=useState('')
+  const [douyinDraft,setDouyinDraft]=useState({clientKey:'',clientSecret:'',redirectUri:'',code:''})
+  const openDouyinForm=()=>{
+    const status=douyinStatus()
+    setDouyinDraft({clientKey:status.clientKey||'',clientSecret:'',redirectUri:status.redirectUri||'',code:''})
+    setDouyinNote(status.linked?('抖音已授权'+(status.expiresAt?'，access_token 到期 '+new Date(status.expiresAt).toLocaleString():'')+(status.refreshExpiresAt?'，refresh_token 到期 '+new Date(status.refreshExpiresAt).toLocaleString()+'，到期前自动刷新':'')):'')
+    setDouyinFormOpen(true)
+  }
+  const openDouyinAuthorize=()=>{
+    setDouyinNote('')
+    try{
+      const url=douyinAuthorizeUrl(douyinDraft)
+      if(!openExternalUrl(url)&&!openNativeWebView(url,'抖音授权'))window.open(url,'_blank')
+      setDouyinNote('已打开抖音授权页：登录确认后浏览器会跳到你的回调地址，把地址栏里 code= 后面那串（或整个链接）粘回下面，10 分钟内有效。')
+    }catch(error){setDouyinNote(error instanceof Error?error.message:'无法打开抖音授权页')}
+  }
+  const connectDouyin=async(e:FormEvent)=>{
+    e.preventDefault();setDouyinBusy(true);setDouyinNote('');mcp.setError('')
+    try{
+      await exchangeDouyinCode(douyinDraft)
+      const r=await apiFetch('/api/mcp/douyin',{method:'POST',credentials:'include'})
+      const data=await r.json().catch(()=>({}))
+      if(!r.ok||!data.connection?.id)throw new Error(data.error||'抖音已授权，但保存连接失败，请重试')
+      setDouyinDraft({...douyinDraft,clientSecret:'',code:''})
+      setDouyinFormOpen(false)
+      setDouyinNote('抖音已连接（只读）。在卡片上选给谁用（晏未晞/言朔/公用），助手就能看账号信息和自己作品；搜索要应用获批垂搜权限，未批会如实报错。发布评论官方没给个人通道。')
+      await mcp.refresh(data.connection.id)
+    }catch(error){
+      setDouyinNote(error instanceof Error?error.message:'连接抖音失败')
+    }finally{setDouyinBusy(false)}
+  }
+
   const [mcpEdit, setMcpEdit] = useState<string>('')
   const [mcpTest, setMcpTest] = useState<{ busy: boolean; ok?: boolean; message: string }>({ busy: false, message: '' })
   const [mcpFormOpen, setMcpFormOpen] = useState(false)
@@ -5103,12 +5103,12 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
     const status=mcp.checks[service.id]?.status
     const enabled=service.enabled!==false
     const statusText=status==='ok'?'已连通':status==='fail'?'未连通':status==='disabled'||!enabled?'已停用':mcp.loading?'读取中':status==='unbound'?'':'未测试'
-    return <article className="mcp-card mcp-card-row" key={service.id} data-notion={service.provider==='notion'||service.provider==='gmail'?'':undefined} data-latent={service.provider==='latent'?'':undefined}>
+    return <article className="mcp-card mcp-card-row" key={service.id} data-notion={service.provider==='notion'||service.provider==='gmail'||service.provider==='douyin'?'':undefined} data-latent={service.provider==='latent'?'':undefined}>
       <span className="mcp-list-icon"><IconPlug size={18}/></span>
       <span className="mcp-card-main"><b title={service.name}>{service.name}</b><small className="mcp-card-status">{service.provider==='latent'?'双助手长期记忆 · 各自私池隔离，群聊只读自己':count===undefined?'工具数量未知':count+' 个工具'}{statusText?' · '+statusText:''}</small></span>
-      {(service.provider==='notion'||service.provider==='gmail')&&<span className="mcp-card-owner"><SoftSelect ariaLabel={service.name+' 分组'} value={people.includes(mcpOwnerOf(service.id))||mcpOwnerOf(service.id)==='all'||mcpOwnerOf(service.id)==='multi'?mcpOwnerOf(service.id)==='multi'?'all':mcpOwnerOf(service.id):''} onChange={v=>v&&void applyMcpOwner(service.id,v).catch(error=>mcp.setError(error instanceof Error?error.message:String(error)))} options={[...(mcpOwnerOf(service.id)==='none'?[{value:'',label:'选谁用'}]:[]),...people.map(id=>({value:id,label:displayName(id)})),{value:'all',label:'公用'}]}/></span>}
+      {(service.provider==='notion'||service.provider==='gmail'||service.provider==='douyin')&&<span className="mcp-card-owner"><SoftSelect ariaLabel={service.name+' 分组'} value={people.includes(mcpOwnerOf(service.id))||mcpOwnerOf(service.id)==='all'||mcpOwnerOf(service.id)==='multi'?mcpOwnerOf(service.id)==='multi'?'all':mcpOwnerOf(service.id):''} onChange={v=>v&&void applyMcpOwner(service.id,v).catch(error=>mcp.setError(error instanceof Error?error.message:String(error)))} options={[...(mcpOwnerOf(service.id)==='none'?[{value:'',label:'选谁用'}]:[]),...people.map(id=>({value:id,label:displayName(id)})),{value:'all',label:'公用'}]}/></span>}
       <label className="mcp-card-enable"><input type="checkbox" className="mcp-card-switch" checked={enabled} aria-label={enabled?'停用这个 MCP':'启用这个 MCP'} onChange={(e)=>void setMcpEnabled(service,e.target.checked)}/></label>
-      {service.provider==='notion'?<button type="button" className="mcp-notion-link" disabled={!notionNative||Boolean(notionPhase)} onClick={linkNotion}>重新授权</button>:service.provider==='gmail'?<button type="button" className="mcp-notion-link" disabled={!gmailNative||Boolean(gmailPhase)} onClick={()=>setGmailFormOpen(true)}>重新授权</button>:service.provider==='latent'?<button type="button" className="mcp-latent-link" disabled={!latentLocal} onClick={openLatentForm}>重新连接</button>:<button data-icon-action="" type="button" className="mcp-card-edit" aria-label={'编辑 '+service.name} title="编辑" onClick={()=>startEditMcp(service)}><IconEdit size={14}/></button>}
+      {service.provider==='notion'?<button type="button" className="mcp-notion-link" disabled={!notionNative||Boolean(notionPhase)} onClick={linkNotion}>重新授权</button>:service.provider==='gmail'?<button type="button" className="mcp-notion-link" disabled={!gmailNative||Boolean(gmailPhase)} onClick={()=>setGmailFormOpen(true)}>重新授权</button>:service.provider==='douyin'?<button type="button" className="mcp-notion-link" disabled={!douyinLocal} onClick={openDouyinForm}>重新授权</button>:service.provider==='latent'?<button type="button" className="mcp-latent-link" disabled={!latentLocal} onClick={openLatentForm}>重新连接</button>:<button data-icon-action="" type="button" className="mcp-card-edit" aria-label={'编辑 '+service.name} title="编辑" onClick={()=>startEditMcp(service)}><IconEdit size={14}/></button>}
       <button data-icon-action="" type="button" className="mcp-card-delete" aria-label={'删除 '+service.name} title="删除" onClick={()=>void removeMcp(service)}><IconClose size={14}/></button>
     </article>
   }
@@ -5144,7 +5144,7 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
           <small>选「公用」则两位助手都可用；选某位助手则只绑定给他。</small>
         </form>
       </> : <>
-        <div className="mcp-list-head">{notionNative&&!mcp.connections.some(service=>service.provider==='notion')&&<button type="button" className="mcp-notion-link" disabled={Boolean(notionPhase)&&notionPhase!=='retry'} onClick={linkNotion}>{notionPhase==='retry'?'重新保存 Notion':'连接 Notion'}</button>}{gmailNative&&!mcp.connections.some(service=>service.provider==='gmail')&&<button type="button" className="mcp-notion-link" disabled={Boolean(gmailPhase)&&gmailPhase!=='retry'} onClick={()=>gmailPhase==='retry'?void finishGmail():setGmailFormOpen(v=>!v)}>{gmailPhase==='retry'?'重新保存 Gmail':'连接 Gmail'}</button>}{latentLocal&&!mcp.connections.some(service=>service.provider==='latent')&&<button type="button" className="mcp-latent-link" onClick={openLatentForm}>连接 Latent 长期记忆</button>}<button data-icon-action="" type="button" className="mcp-settings-add" aria-label="添加 MCP 服务" onClick={() => { setMcpFormOpen(true); setMcpEdit(''); setMcpDraft({ name: '', url: '', token: '', owner: 'all' }); setMcpTest({ busy: false, message: '' }) }}><IconPlus className="ui-icon-inline" size={14}/></button></div>
+        <div className="mcp-list-head">{notionNative&&!mcp.connections.some(service=>service.provider==='notion')&&<button type="button" className="mcp-notion-link" disabled={Boolean(notionPhase)&&notionPhase!=='retry'} onClick={linkNotion}>{notionPhase==='retry'?'重新保存 Notion':'连接 Notion'}</button>}{gmailNative&&!mcp.connections.some(service=>service.provider==='gmail')&&<button type="button" className="mcp-notion-link" disabled={Boolean(gmailPhase)&&gmailPhase!=='retry'} onClick={()=>gmailPhase==='retry'?void finishGmail():setGmailFormOpen(v=>!v)}>{gmailPhase==='retry'?'重新保存 Gmail':'连接 Gmail'}</button>}{latentLocal&&!mcp.connections.some(service=>service.provider==='latent')&&<button type="button" className="mcp-latent-link" onClick={openLatentForm}>连接 Latent 长期记忆</button>}{douyinLocal&&!mcp.connections.some(service=>service.provider==='douyin')&&<button type="button" className="mcp-notion-link" onClick={openDouyinForm}>连接抖音（只读）</button>}<button data-icon-action="" type="button" className="mcp-settings-add" aria-label="添加 MCP 服务" onClick={() => { setMcpFormOpen(true); setMcpEdit(''); setMcpDraft({ name: '', url: '', token: '', owner: 'all' }); setMcpTest({ busy: false, message: '' }) }}><IconPlus className="ui-icon-inline" size={14}/></button></div>
         {notionNative&&(notionNote||notionPhase)&&<p className="muted mcp-notion-status" role="status">{notionNote || (notionPhase==='waiting'?'在系统浏览器授权，再返回栖间。':notionPhase==='opening'?'正在打开 Notion 授权…':'正在验证 Notion 连接…')} {['opening','waiting','exchanging'].includes(notionPhase)&&<button type="button" onClick={cancelNotionAuth}>取消</button>}{notionPhase==='retry'&&<button type="button" onClick={()=>void finishNotion()}>重试保存</button>}</p>}
         {gmailNative&&gmailFormOpen&&<form className="resource-form" onSubmit={e=>{e.preventDefault();linkGmail()}}>
           <small>Gmail 官方 MCP 需要你自己的 Google OAuth client（Personal mode，只供你的账号，不用应用验证）：打开 <a href="https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server" target="_blank" rel="noreferrer">Google 官方配置页</a>，按 Quick setup for personal use 建项目，Application type 选 <b>Desktop app</b>，确认勾选 <b>Use this client for an AI-powered agent</b>，把 Client ID 与 Client Secret 粘到下面。凭证只存本机 Keystore 加密区，不进备份。授权范围全开：读信、草稿、发送、回复、转发、标签、垃圾邮件、回收站、过滤器；写操作默认自动执行，可在工具权限里改询问或禁止。</small>
@@ -5161,6 +5161,16 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
           <div className="resource-form-actions"><button type="submit" disabled={latentBusy}>{latentBusy?'正在连接…':'连接并绑定两位助手'}</button><button type="button" className="ghost" disabled={latentBusy} onClick={()=>setLatentFormOpen(false)}>取消</button></div>
         </form>}
         {latentLocal&&latentNote&&<p className="muted mcp-notion-status" role="status">{latentNote}</p>}
+        {douyinLocal&&douyinFormOpen&&<form className="resource-form" onSubmit={connectDouyin}>
+          <small>抖音只读接入走开放平台官方授权：在 <a href="https://developer.open-douyin.com" target="_blank" rel="noreferrer">抖音开放平台</a> 建一个自己的网站/移动应用，配置 https 授权回调地址，申请 user_info、video.list 权限（搜索还要「抖音视频垂搜」权限），把 ClientKey、ClientSecret 和回调地址填下面，点「打开抖音授权页」登录确认，再把回调链接里的 code 粘回来。接上后助手能看账号信息、你自己发布的作品，搜索看权限批没批；发布和评论官方只给党政机关等主体，个人账号没有通道，所以没有这类工具。凭证和 token 只存本机、不进备份；access_token 15 天、refresh_token 30 天，到期前自动刷新，过期了回来重新授权。删除抖音卡片即断开并清除本机凭证。</small>
+          <label>ClientKey<input value={douyinDraft.clientKey} onChange={e=>setDouyinDraft({...douyinDraft,clientKey:e.target.value})} placeholder="开放平台应用的 ClientKey" autoCapitalize="off" autoCorrect="off" spellCheck={false} required/></label>
+          <label>ClientSecret<MaskedInput value={douyinDraft.clientSecret} onChange={e=>setDouyinDraft({...douyinDraft,clientSecret:e.target.value})} placeholder="开放平台应用的 ClientSecret" required/></label>
+          <label>回调地址<input value={douyinDraft.redirectUri} onChange={e=>setDouyinDraft({...douyinDraft,redirectUri:e.target.value})} placeholder="https://你的回调地址（和开放平台配置一致）" type="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} required/></label>
+          <div className="resource-form-actions"><button type="button" className="ghost" disabled={douyinBusy} onClick={openDouyinAuthorize}>打开抖音授权页</button></div>
+          <label>授权 code<input value={douyinDraft.code} onChange={e=>setDouyinDraft({...douyinDraft,code:e.target.value})} placeholder="粘贴 code 或整个回调链接" autoCapitalize="off" autoCorrect="off" spellCheck={false} required/></label>
+          <div className="resource-form-actions"><button type="submit" disabled={douyinBusy}>{douyinBusy?'正在连接…':'完成授权并连接'}</button><button type="button" className="ghost" disabled={douyinBusy} onClick={()=>setDouyinFormOpen(false)}>取消</button></div>
+        </form>}
+        {douyinLocal&&douyinNote&&<p className="muted mcp-notion-status" role="alert">{douyinNote} <button type="button" onClick={()=>void writeClipboardText(douyinNote)}>复制</button></p>}
         <div className="mcp-tool-picker">
           {mcp.error && <p className="mcp-error" role="alert">{mcp.error} <button type="button" onClick={()=>void mcp.refresh()}>重试</button></p>}
           {mcp.loading && !mcp.connections.length && <p role="status" className="mcp-empty">正在读取 MCP 服务…</p>}

@@ -382,7 +382,7 @@ final class SystemBridge {
 
     /**
      * 官方仓库更新入口（181）：只认 github.com/suLZhu/qijian 的 release APK。
-     * 确认弹窗 → 更新前备份 → 应用内下载（进度回调）→ 拉起安装；
+     * 确认弹窗 → 应用内下载（进度回调）→ 拉起安装；备份只按时间计划跑，更新不触发备份；
      * 没安装权限先去系统设置授权，回来自动继续。
      */
     @JavascriptInterface
@@ -989,7 +989,7 @@ final class SystemBridge {
         }
         synchronized (this) {
             if (pendingUpdateUrl != null) {
-                notifyUpdateProgress(0, "backing-up", "");
+                notifyUpdateProgress(0, "waiting", "");
                 return;
             }
         }
@@ -1054,7 +1054,7 @@ final class SystemBridge {
             if (activeUpdateDialog != dialog || !update.isEnabled()) return;
             update.setEnabled(false);
             dialog.dismiss();
-            prepareUpdateBackup(apkUrl);
+            startUpdateDownload(apkUrl);
         });
         dialog.setOnDismissListener(ignored -> { if (activeUpdateDialog == dialog) activeUpdateDialog = null; });
         dialog.setContentView(content);
@@ -1076,35 +1076,24 @@ final class SystemBridge {
         }
     }
 
-    // 用户确认后先让现有 Web 数据层生成备份；备份失败或前端不可用都不启动下载。
-    private void prepareUpdateBackup(String apkUrl) {
-        synchronized (this) { pendingUpdateUrl = apkUrl; }
+    // 199 顾惟定：备份直接按时间备份，安装/更新不自动备份。
+    // 确认后直接下载安装，不再被备份卡住；自动备份只剩每日增量/每周全量计划。
+    private void startUpdateDownload(String apkUrl) {
         if (!canInstallPackages()) {
             // REQUEST_INSTALL_PACKAGES：先授权再下载，免得下完装不了。
-            synchronized (this) { waitingInstallPermission = true; }
+            synchronized (this) { pendingUpdateUrl = apkUrl; waitingInstallPermission = true; }
             notifyUpdateProgress(0, "permission", "");
             android.widget.Toast.makeText(ctx(), "请允许栖间安装应用，允许后回到栖间继续更新", android.widget.Toast.LENGTH_LONG).show();
             requestInstallPermission();
             return;
         }
-        notifyUpdateProgress(0, "backing-up", "");
-        android.widget.Toast.makeText(ctx(), "正在备份数据，完成后开始更新…", android.widget.Toast.LENGTH_SHORT).show();
-        activity.evalJs("(function(){if(typeof window.__aihomePrepareUpdateBackup==='function'){window.__aihomePrepareUpdateBackup()}else{window.AiHomeSystem.completeUpdateBackup(false,'备份服务尚未准备好，请重启后重试')}})();");
+        synchronized (this) { pendingUpdateUrl = null; }
+        downloadAndInstall(apkUrl);
     }
 
+    // 兼容旧前端的空实现：更新前备份已取消，调用不再拦截下载。
     @JavascriptInterface
-    public void completeUpdateBackup(boolean ok, String error) {
-        final String url;
-        synchronized (this) { url = pendingUpdateUrl; pendingUpdateUrl = null; }
-        if (url == null) return;
-        activity.runOnUiThread(() -> {
-            if (ok) downloadAndInstall(url);
-            else {
-                notifyUpdateProgress(0, "failed", "更新前备份失败：" + (error == null ? "请重试" : error));
-                android.widget.Toast.makeText(ctx(), "备份失败，已取消更新：" + (error == null ? "请重试" : error), android.widget.Toast.LENGTH_LONG).show();
-            }
-        });
-    }
+    public void completeUpdateBackup(boolean ok, String error) { }
 
     private void downloadAndInstall(String apkUrl) {
         downloadAndInstall(apkUrl, 1);
@@ -1265,7 +1254,7 @@ final class SystemBridge {
             }
         }
         if (resumeApk != null) installApk(new File(resumeApk));
-        else if (resumeUrl != null) prepareUpdateBackup(resumeUrl);
+        else if (resumeUrl != null) startUpdateDownload(resumeUrl);
         activity.evalJs("(function(){" 
             + "if(window.__aihomeSystemStatusChanged)window.__aihomeSystemStatusChanged();"
             + "if(window.__aihomeSystemResume)window.__aihomeSystemResume();"

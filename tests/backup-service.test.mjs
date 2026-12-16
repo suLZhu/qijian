@@ -1,7 +1,8 @@
 import {createHash} from 'node:crypto'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {buildBackupPayload, savePreUpdateBackup} from '../src/backupService.mjs'
+import {buildBackupPayload} from '../src/backupService.mjs'
+import {readFileSync} from 'node:fs'
 
 function storage(entries) { const m=new Map(Object.entries(entries)); return {get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null} }
 test('整体备份统一收集本地设置、附件及素材', async () => {
@@ -15,57 +16,16 @@ test('云端记忆与密钥读取失败时终止备份', async () => {
   const opts={storage:storage({}),localMode:false,fetchApi:async()=>new Response('',{status:500})}
   await assert.rejects(buildBackupPayload('full',['a'],opts),/读取失败/)
 })
-test('更新前备份轻量化：今日已备份直接跳过，不整理数据', async () => {
-  const today=new Date(); const pad=n=>String(n).padStart(2,'0')
-  const date=today.getFullYear()+'-'+pad(today.getMonth()+1)+'-'+pad(today.getDate())
-  const store=storage({'qijian.backupPlan.index.v1':JSON.stringify([{name:'栖间-自动备份-每日-x.json',date,mode:'daily',categories:{chat:10}}])})
-  store.setItem=(k,v)=>{store._m?.set(k,v)}
-  let built=false; const progress=[]
-  const result=await savePreUpdateBackup(['a'],{available:()=>true,storage:store,build:async()=>{built=true;throw Error('不该整理')},onProgress:i=>progress.push(i)})
-  assert.equal(built,false)
-  assert.equal(result.skipped,'today')
-  assert.equal(result.hasFallback,true)
-  assert.match(progress.at(-1).label,/今天已经备份过/)
+test('199 备份按时间计划：安装/更新不触发自动备份', () => {
+  const service=readFileSync(new URL('../src/backupService.mjs',import.meta.url),'utf8')
+  assert.doesNotMatch(service,/savePreUpdateBackup/)
+  const app=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8')
+  assert.doesNotMatch(app,/__aihomePrepareUpdateBackup|savePreUpdateBackup|backing-up/)
+  assert.match(app,/自动备份：启动 10 秒后查是否到期/)
+  const java=readFileSync(new URL('../android/app/src/main/java/com/sulzhu/aihome/SystemBridge.java',import.meta.url),'utf8')
+  assert.doesNotMatch(java,/notifyUpdateProgress\(0, "backing-up"/)
+  assert.match(java,/startUpdateDownload\(apkUrl\)/)
 })
-test('更新前备份只存变化的分类并报进度，失败不留假成功', async () => {
-  const m=new Map()
-  const store={get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v))}
-  const files=new Map()
-  const payload=()=>({app:'qijian',kind:'full',version:1,exportedAt:new Date().toISOString(),data:{local:{'ai-home.conversations':'{}','ai-home.messages':'hello'},server:{}}})
-  const opts={available:()=>true,storage:store,build:async()=>payload(),
-    list:()=>[...files].map(([name,content])=>({name,size:content.length,modifiedAt:Date.now()})),
-    save:(n,c)=>{files.set(n,c);return {ok:true,name:n}},read:n=>({ok:true,content:files.get(n)}),remove:n=>files.delete(n)}
-  const progress=[]
-  const first=await savePreUpdateBackup(['a'],{...opts,onProgress:i=>progress.push(i)})
-  assert.equal(first.saved.length,1)
-  assert.ok(progress.some(i=>/核对/.test(i.label))&&progress.some(i=>i.percent===100))
-  // 第二次同日：今日已备份跳过
-  assert.equal((await savePreUpdateBackup(['a'],opts)).skipped,'today')
-  await assert.rejects(savePreUpdateBackup(['a'],{...opts,force:true,build:async()=>({...payload(),data:{local:{'ai-home.messages':'changed'},server:{}}}),save:()=>({ok:false,error:'磁盘已满'})}),/磁盘已满/)
-  await assert.rejects(savePreUpdateBackup(['a'],{...opts,available:()=>false}),/不可用/)
-  await assert.rejects(savePreUpdateBackup(['a'],{...opts,force:true,requiredState:{conversations:{a:[1]}}}),/最新聊天尚未保存/)
-  await assert.rejects(savePreUpdateBackup(['a'],{...opts,force:true,verify:()=>false}),/数据发生变化/)
-})
-test('更新前备份大库增量耗时：变化小则只打包变化类', async () => {
-  const m=new Map()
-  const store={get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v))}
-  const files=new Map()
-  const big='x'.repeat(2000)
-  const make=chat=>({app:'qijian',kind:'full',version:1,exportedAt:new Date().toISOString(),data:{local:{'ai-home.conversations':'{}','ai-home.messages':chat,'ai-home.memoryBig':big.repeat(500)},server:{}}})
-  let current=make(big.repeat(500))
-  const opts={available:()=>true,storage:store,build:async()=>current,
-    list:()=>[...files].map(([name,content])=>({name,size:content.length,modifiedAt:Date.now()})),
-    save:(n,c)=>{files.set(n,c);return {ok:true,name:n}},read:n=>({ok:true,content:files.get(n)}),remove:n=>files.delete(n)}
-  await savePreUpdateBackup(['a'],opts)
-  current=make(big.repeat(500)+'新消息')
-  const started=Date.now()
-  const result=await savePreUpdateBackup(['a'],{...opts,force:true})
-  const elapsed=Date.now()-started
-  assert.deepEqual(result.categories,['chat'])
-  assert.ok(elapsed<5000,'大库增量应秒级完成，实际 '+elapsed+'ms')
-})
-
-
 test('云端备份包含经过校验的服务器图片原始 ID 和内容',async()=>{
   const bytes=Buffer.from('server-image'), id='11111111-1111-4111-8111-111111111111'
   const metadata={id,name:'image.png',mime:'image/png',size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),created_at:'2026-01-01T00:00:00Z'}

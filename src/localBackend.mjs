@@ -1,5 +1,6 @@
 import { createNotionMcpClient, disconnectNotion, isNotionAllowedTool, notionLinked, NOTION_MCP_URL } from './notionMcp.mjs'
 import { createGmailMcpClient, disconnectGmail, isGmailAllowedTool, gmailLinked, GMAIL_MCP_URL } from './gmailMcp.mjs'
+import { createDouyinMcpClient, disconnectDouyin, isDouyinAllowedTool, douyinLinked, DOUYIN_MCP_URL } from './douyinMcp.mjs'
 import { LATENT_CONNECTION_NAME, LATENT_PEOPLE, isLatentAllowedTool, isLatentReadTool, isLatentToolAllowedInContext, latentTokenFor, latentAppendProblem, normalizeLatentUrl, publicMcpConnection, sanitizeLatentArguments } from './latentMcp.mjs'
 import {listMcpToolCatalog} from './mcpToolCatalog.mjs'
 import {normalizeToolArguments,repairKnownToolSchema} from './toolSchema.mjs'
@@ -450,6 +451,7 @@ const localMcpPool = createMcpConnectionPool({
   createClient: async ({url, token, headers, provider}) => {
     if (provider === 'notion') return createNotionMcpClient()
     if (provider === 'gmail') return createGmailMcpClient()
+    if (provider === 'douyin') return createDouyinMcpClient()
     const sid = await mcpOpen(url, token, headers)
     let nextId = 2
     return {client: {
@@ -468,6 +470,7 @@ async function mcpTools(url, token, id = 'test:'+url, headers = {}, signal, prov
     listMcpToolCatalog(params=>client.rpc('tools/list',params),{signal}))
   if (provider === 'notion') return tools.filter(tool => isNotionAllowedTool(tool.name))
   if (provider === 'gmail') return tools.filter(tool => isGmailAllowedTool(tool.name))
+  if (provider === 'douyin') return tools.filter(tool => isDouyinAllowedTool(tool.name))
   if (provider === 'latent') return tools.filter(tool => isLatentAllowedTool(tool.name))
   return tools
 }
@@ -1096,6 +1099,19 @@ export async function localHandle(path, init) {
         return json(200, {connection})
       } catch { return json(500, {error:'Gmail 已授权，但服务目录保存失败，请回到 MCP 重试'}) }
     }
+    if (p === '/api/mcp/douyin' && method === 'POST') {
+      if (!douyinLinked()) return json(409, {error:'抖音尚未完成授权'})
+      const all = readMcpCatalog()
+      const previous = all.find(row => row.provider === 'douyin')
+      if (!previous && all.length >= 200) return json(507, {error:'本机 MCP 服务已达容量上限'})
+      const connection = {id:previous?.id || uuid(), name:'抖音', url:DOUYIN_MCP_URL, transport:'httpStream',
+        provider:'douyin', enabled:previous?.enabled !== false, updated_at:nowISO()}
+      try {
+        writeJSON(K.mcp, [connection,...all.filter(row => row.provider !== 'douyin')])
+        if (previous) await localMcpPool.drop(previous.id)
+        return json(200, {connection})
+      } catch { return json(500, {error:'抖音已授权，但服务目录保存失败，请回到 MCP 重试'}) }
+    }
     if (p === '/api/mcp/latent' && method === 'POST') {
       const b = await readBody(init)
       let url
@@ -1168,6 +1184,7 @@ export async function localHandle(path, init) {
       try { writeJSON(K.mcp, next); writeJSON(K.mcpBindings, bindings) } catch { return json(500, { error: '本地删除失败' }) }
       if (all.some(row => row.id === mcpMatch[1] && row.provider === 'notion')) disconnectNotion()
       if (all.some(row => row.id === mcpMatch[1] && row.provider === 'gmail')) disconnectGmail()
+      if (all.some(row => row.id === mcpMatch[1] && row.provider === 'douyin')) disconnectDouyin()
       return json(200, { ok: true })
     }
     if (mcpMatch && method === 'PUT' && !mcpMatch[2]) {
@@ -1179,6 +1196,8 @@ export async function localHandle(path, init) {
         return json(400, {error:'Notion 官方地址和授权不能手动修改，请重新授权'})
       if (all[i].provider === 'gmail' && ['url','token','headers','name'].some(key => Object.hasOwn(b,key)))
         return json(400, {error:'Gmail 官方地址和授权不能手动修改，请重新授权'})
+      if (all[i].provider === 'douyin' && ['url','token','headers','name'].some(key => Object.hasOwn(b,key)))
+        return json(400, {error:'抖音官方地址和授权不能手动修改，请重新授权'})
       if (all[i].provider === 'latent') {
         if (['url','token','headers','name','assistantTokens','tokens','provider'].some(key => Object.hasOwn(b,key)))
           return json(400, {error:'Latent 地址和 token 不能手动修改，请在 MCP 设置里重新连接'})
