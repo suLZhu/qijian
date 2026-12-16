@@ -20,13 +20,13 @@
   margin-block-end:var(--space-2)
 }
 .qj-token-record-bar i{flex-basis:0;background:var(--accent-color);min-inline-size:var(--space-half)}
-.qj-token-record-card dl{display:grid;grid-template-columns:1fr;gap:0;margin:0}
+.qj-token-window-total{padding:var(--space-1);font-size:var(--type-caption);font-weight:600;font-variant-numeric:tabular-nums}
+.qj-token-record-card dl{display:flex;flex-wrap:nowrap;gap:var(--space-2);margin:0;white-space:nowrap}
 .qj-token-record-card dl>div{
-  display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-2);
-  padding-block:var(--space-1)
+  display:flex;align-items:baseline;gap:2px;padding-block:var(--space-1);min-inline-size:0
 }
 .qj-token-record-card dt{color:var(--text-secondary)}
-.qj-token-record-card dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.qj-token-record-card dd{margin:0;font-variant-numeric:tabular-nums;white-space:nowrap}
 .qj-token-record-card dd small{color:var(--text-secondary);font-size:var(--type-meta);margin-inline-end:var(--border-width)}
 .qj-token-record-card dl+small{padding-block-start:var(--space-1);border-block-start:var(--border-width) var(--border-style) var(--divider-color)}
 .qj-token-record-card small,.qj-token-history-empty{display:block;color:var(--text-secondary);font-size:var(--type-meta);margin-block-start:var(--space-1)}

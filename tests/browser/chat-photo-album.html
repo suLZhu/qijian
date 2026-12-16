@@ -41,7 +41,7 @@ try{
    row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
    const copy=await until(()=>row.querySelector('[aria-label="复制消息"]'),'用户或助手缺少复制按钮')
    const bar=copy.closest('[aria-label="消息操作"]')
-   check(getComputedStyle(bar).columnGap==='2px'&&Math.abs(copy.getBoundingClientRect().width-28)<.6,'图标未靠拢或尺寸不对')
+   check(getComputedStyle(bar).columnGap==='1px'&&Math.abs(copy.getBoundingClientRect().width-21)<.6,'图标未靠拢或尺寸不对')
    copy.click()
    await until(()=>writes.at(-1)===text,'复制内容混入了正文以外的信息')
    await until(()=>!row.querySelector('[aria-label="复制消息"]'),'复制后操作栏未收起')

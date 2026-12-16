@@ -25,31 +25,7 @@ try{
  check(!q('.qj-message-meta,.qj-message-name'),'私聊不应显示名字')
  check(!q('.qj-message-info,.qj-token'),'打开详情前不显示时间或用量')
  check(document.querySelectorAll('.qj-chat-time-divider').length===1,'连续消息重复显示间隔时间')
- const openInfo=async row=>{row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));(await until(()=>row.querySelector('[aria-label="消息详情"]'),'长按菜单缺少消息详情')).click()}
- await openInfo(q('.qj-message.from'))
- const info=await until(()=>q('.qj-message.from .qj-message-info'),'长按详情没有打开')
- check(info.querySelector('time').textContent.endsWith('12月12日 19:57')&&
-   info.compareDocumentPosition(bubble)&Node.DOCUMENT_POSITION_PRECEDING,'助手时间不正确或不在气泡下')
- const token=info.querySelector('.qj-token'), summary=token.querySelector('summary')
- check(summary.textContent.trim()==='Token 484690'&&!summary.querySelector('.ui-icon-image'),'Token 汇总缺失或还有图标')
- check(getComputedStyle(summary).listStyleType==='none'&&getComputedStyle(summary).display!=='list-item','仍渲染原生三角')
- check(!q('.qj-message [aria-label="删除消息"]'),'未长按就出现垃圾桶')
- summary.click()
- check(token.open,'点 Token 文本没有展开明细')
- const rows=[...token.querySelectorAll('.qj-token-stat')]
- check(rows.map(row=>row.lastElementChild.textContent).join('/')==='479562/5128/304128/13.3s'&&
-   !/457\.8|tok\/s/.test(token.textContent),'Token 明细缺失或还显示速度')
- for(const [i,icon] of ['arrow-up','arrow-down','database','clock'].entries()){
-   check(rows[i].querySelector('.ui-icon-image')?.style.maskImage.includes('/'+icon+'.png'),'Token 明细图标错误：'+icon)
- }
- summary.click()
- check(!token.open,'再次点 Token 没有收起')
- await openInfo(q('.qj-message.mine'))
- const mine=await until(()=>q('.qj-message.mine .qj-message-info'),'用户详情没显示时间')
- check(!q('.qj-message.from .qj-message-info')&&!mine.querySelector('.qj-token')&&
-   mine.querySelector('time').textContent.endsWith('19:56'),'用户详情显示了用量或串台')
- q('.qj-chat-time-divider').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))
- await until(()=>!q('.qj-message-info'),'点空白没有关闭详情')
+ check(!q('[aria-label="消息详情"]'),'不应再有消息详情图标')
  bubble.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',clientX:20,clientY:20}))
  const menu=await until(()=>q('.qj-message.from .qj-message-actions'),'触屏长按没有打开消息操作')
  bubble.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerType:'touch'}))
@@ -63,12 +39,12 @@ try{
  tapBubble(bubble.querySelector('.rich-text'))
  const tapMenu=await until(()=>q('.qj-message.from .qj-message-actions'),'点一下气泡没有出现操作栏')
  const actionButtons=[...tapMenu.querySelectorAll('button[data-icon-action]')]
- check(actionButtons.length>=5,'单击操作栏图标不全')
+ check(actionButtons.length>=5&&!tapMenu.querySelector('[aria-label="消息详情"]'),'单击操作栏图标不全或仍有详情图标')
  const rects=actionButtons.map(b=>b.getBoundingClientRect())
- check(rects.every(r=>Math.abs(r.width-28)<.6&&Math.abs(r.height-28)<.6),'操作图标按钮不是 28px：'+rects.map(r=>r.width+'x'+r.height).join(','))
- check(Math.abs(rects[1].left-rects[0].right-2)<.6,'操作图标间距不是 2px')
+ check(rects.every(r=>Math.abs(r.width-21)<.6&&Math.abs(r.height-21)<.6),'操作图标按钮不是 21px：'+rects.map(r=>r.width+'x'+r.height).join(','))
+ check(Math.abs(rects[1].left-rects[0].right-1)<.6,'操作图标间距不是 1px')
  const glyph=actionButtons[0].querySelector('.ui-icon-image').getBoundingClientRect()
- check(Math.abs(glyph.width-14)<.6&&Math.abs(glyph.height-14)<.6,'操作图标字形不是 14px')
+ check(Math.abs(glyph.width-11)<.6&&Math.abs(glyph.height-11)<.6,'操作图标字形不是 11px')
  tapBubble(bubble.querySelector('.rich-text'))
  await until(()=>!q('.qj-message.from .qj-message-actions'),'再点气泡没有收起操作栏')
  // 思考过程和链接点击不误触操作栏。

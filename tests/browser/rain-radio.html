@@ -67,13 +67,10 @@ try{
  aiBubble.querySelector('.rich-text').append(inlinePhoto)
  test(frame(aiBubble)===ai,'内联图片让助手气泡的信号线消失')
  inlinePhoto.remove()
- q('.qj-message.from').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));await tap('.qj-message.from [aria-label="消息详情"]')
- await until('.qj-token>summary')
  await document.fonts.ready
- test(getComputedStyle(q('.qj-token>summary')).fontFamily.includes('qijian-font-'),'Token 标签未使用像素字体')
  test(!getComputedStyle(aiBubble.querySelector('.rich-text')).fontFamily.includes('qijian-font-'),'长对话正文不应被换成像素字体')
  test(user!==ai,'助手与用户的信号边框未区分')
- test(!!q('.qj-token'),'用量入口改变')
+ test(!q('[aria-label="消息详情"]'),'不应再有消息详情图标')
  await snap('私聊')
  const chatArt=getComputedStyle(q('.qj-preview')).backgroundImage
  await tap('.qj-shade-trigger')
@@ -102,7 +99,7 @@ try{
  groupBubble.click()
  const groupMenu=await until('.qj-circle-message:not(.is-mine) .qj-message-actions')
  const groupButtons=[...groupMenu.querySelectorAll('button[data-icon-action]')]
- test(groupButtons.length>=5&&groupButtons.every(b=>{const r=b.getBoundingClientRect();return Math.abs(r.width-28)<.6&&Math.abs(r.height-28)<.6}),'群聊操作图标不是 28px 小图标')
+ test(groupButtons.length>=5&&groupButtons.every(b=>{const r=b.getBoundingClientRect();return Math.abs(r.width-21)<.6&&Math.abs(r.height-21)<.6}),'群聊操作图标不是 21px 小图标')
  groupBubble.click()
  for(let i=0;i<50&&q('.qj-circle-message .qj-message-actions');i++)await new Promise(r=>setTimeout(r,24))
  test(!q('.qj-circle-message .qj-message-actions'),'群聊再点气泡没有收起操作栏')

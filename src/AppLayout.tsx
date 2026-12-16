@@ -565,6 +565,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     ...currentTokenConversations.map(c=>({assistantId:person,conversationId:c.id,messages:c.id===activeConversation?.id?actualMessages:c.messages})),
     ...(!activeConversation?[{assistantId:person,conversationId:'',messages:actualMessages}]:[]),
   ]):[]
+  const windowTokenTotal=tokensOpen?collectTokenUsage([{assistantId:person,conversationId:activeConversation?.id||'',messages:actualMessages}]).reduce((sum,r)=>sum+(r.total??0),0):0
   const visibleChatScope=useRef('')
   visibleChatScope.current=view==='chat'?scope:''
   const chatRenderScope=useRef('')
@@ -1027,7 +1028,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             select={m.id?()=>{setSelection({scope,ids:[m.id!]});setMessageAction(null)}:undefined}
             speak={m.role==='assistant'&&props.onSpeak&&m.content.trim()?()=>{setMessageAction(null);void speak(cleanupMessageText(m.content))}:undefined}
             remove={m.id&&props.onDeleteMessages?()=>{setMessageAction(null);void confirmDeleteMessages([m.id!])}:undefined}
-            info={canShowInfo?()=>{setShownMessageInfo(showInfo?null:{scope,id:actionId});setMessageAction(null)}:undefined}
             regenerate={m.id&&m.id===regeneratableMessageId&&props.onRegenerateMessage?()=>{
               setEmojiOpen(false);setToolsOpen(false);setBindingPanel(null);setTokensOpen(false)
               setMessageAction(null);void props.onRegenerateMessage?.(m.id!)
@@ -1147,8 +1147,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {bindingPanel==='mcp'&&!display.toolsEnabled&&<p role="status">工具调用总开关已关闭；已勾选的 MCP 暂不会随对话发送。</p>}
       <div className="qj-binding-body">{props.renderBinding?.(bindingPanel)}</div>
     </div>}
-    {tokensOpen&&<section className="qj-tool-tray qj-turn-tokens assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="最近 10 条 Token 用量">
-      <header><strong>最近 10 条 Token 用量</strong><button type="button" className="qj-icon" aria-label="关闭 Token 明细" onClick={()=>setTokensOpen(false)}><IconClose size={16}/></button></header>
+    {tokensOpen&&<section className="qj-tool-tray qj-turn-tokens assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="最近 5 条 Token 用量">
+      <header><strong>最近 5 条 Token 用量</strong><button type="button" className="qj-icon" aria-label="关闭 Token 明细" onClick={()=>setTokensOpen(false)}><IconClose size={16}/></button></header>
+      <div className="qj-token-window-total">窗口总量：{windowTokenTotal}</div>
       <TokenUsageList records={tokenRows.slice(0,RECENT_TOKEN_LIMIT)}/>
     </section>}
     </div>}

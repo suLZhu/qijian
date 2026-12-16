@@ -30,6 +30,7 @@ function TokenRecord({record,assistantName}:{record:TokenUsageRecord;assistantNa
           {value===undefined?'未记录':value===0?'≈0':<><small>≈</small>{value>=100000?Math.round(value/100)/100+'w':value}</>}
         </dd>
       </div>)}</dl>
+      <div className="qj-token-record-usage">用量：{record.total??'未上报'}</div>
       {assistantName&&<small>助手：{assistantName}</small>}
       {!record.parts?<small>这条旧记录未保存分项。</small>:<small>分项为文字估算，不等于接口总量。</small>}
     </div>

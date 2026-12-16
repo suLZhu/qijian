@@ -10,7 +10,7 @@ test('recent is a read-only view of history; filters background tasks and dedupe
    {assistantId:'b',conversationId:'c',messages:[old(1),{...old(40),taskRunId:'task'}]}]
  const records=collectTokenUsage([...entries,entries[0]])
  assert.equal(records.length,16)
- assert.equal(records.slice(0,RECENT_TOKEN_LIMIT).length,10)
+ assert.equal(records.slice(0,RECENT_TOKEN_LIMIT).length,5)
  assert.equal(records.at(0).total,16)
  assert.equal(records.at(-1).total,2)
  assert.equal(entries[0].messages.length,15)

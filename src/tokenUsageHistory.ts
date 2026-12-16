@@ -1,6 +1,6 @@
 import type { TurnTokens } from './chatTurnTokens'
 
-export const RECENT_TOKEN_LIMIT=10
+export const RECENT_TOKEN_LIMIT=5
 type ReportedTokens={promptTokens?:number;completionTokens?:number}
 export type TokenMessage={
   id?:string;role:string;at?:string;taskRunId?:string
