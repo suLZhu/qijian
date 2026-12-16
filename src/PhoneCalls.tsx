@@ -62,10 +62,10 @@ export function PhoneCallPage({assistantId,name,avatar,canCall,busy,version,acti
   </section>
 }
 
-export function PhoneCallOverlay({call,name,avatar,now,theme,onAccept,onClose,onMinimize,onConnected,onStopped,onTurn}:{
+export function PhoneCallOverlay({call,name,avatar,now,theme,onAccept,onClose,onMinimize,onConnected,onStopped,onTurn,realtimeAsr}:{
   call:PhoneCallRecord; name:string; avatar:ReactNode; now:number; theme?:CSSProperties;
   onAccept:()=>void;onClose:()=>void;onMinimize:()=>void;onConnected:()=>void;onStopped:(message:string)=>void;
-  onTurn:(file:File,signal:AbortSignal)=>Promise<Blob>;
+  onTurn:(file:File,signal:AbortSignal,hooks?:any)=>Promise<Blob|null>;realtimeAsr?:any;
 }){
   const ref=useRef<HTMLDialogElement>(null)
   const avatarRef=useRef<HTMLSpanElement>(null)
@@ -102,7 +102,7 @@ export function PhoneCallOverlay({call,name,avatar,now,theme,onAccept,onClose,on
       <button type="button" className="phone-call-primary" onClick={onAccept}><IconPhone size={16}/>接听</button>
     </div></>:native?<NativePhonePanel id={call.id} name={name} avatar={avatarRef} themeRoot={ref}
       onTurn={onTurn} onClose={onClose} onConnected={onConnected} onStopped={onStopped} onRestore={()=>setExpanded(true)}/>
-      :<VoiceCall autoStart onTurn={onTurn} onClose={onClose} onConnected={onConnected} onStopped={onStopped}/>}
+      :<VoiceCall autoStart realtimeAsr={realtimeAsr} onTurn={onTurn} onClose={onClose} onConnected={onConnected} onStopped={onStopped}/>}
   </dialog>
   {!expanded&&<button type="button" className="phone-call-mini assistant-theme-scope" style={theme} aria-label={'返回 '+name+' 的通话'} onClick={()=>setExpanded(true)}>
     <span className="phone-call-avatar" aria-hidden="true">{avatar}</span><time>{duration}</time>

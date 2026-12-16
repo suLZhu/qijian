@@ -12,7 +12,20 @@ const hearingCatalog = {
 const officialHearingPresets = new Map([
   ['api.groq.com',[{id:'whisper-large-v3-turbo',label:'Groq Whisper Large v3 Turbo'},{id:'whisper-large-v3',label:'Groq Whisper Large v3'}]],
   ['api.mistral.ai',[{id:'voxtral-mini-transcribe-3',label:'Mistral Voxtral Mini Transcribe 3'},{id:'voxtral-small-transcribe-3',label:'Mistral Voxtral Small Transcribe 3'}]],
+  // 硅基流动听觉走它自己的模型名，路径仍是 OpenAI 兼容的 audio/transcriptions。
+  ['api.siliconflow.cn',[{id:'FunAudioLLM/SenseVoiceSmall',label:'硅基流动 SenseVoiceSmall'},{id:'TeleAI/TeleSpeechASR',label:'硅基流动 TeleSpeechASR'}]],
+  ['api.siliconflow.com',[{id:'FunAudioLLM/SenseVoiceSmall',label:'硅基流动 SenseVoiceSmall'},{id:'TeleAI/TeleSpeechASR',label:'硅基流动 TeleSpeechASR'}]],
 ])
+
+// Provider-aware hearing defaults: GPT 走 GPT 路径、硅基流动走硅基流动路径。
+export function hearingProviderDefaults(vendor) {
+  let host = ''
+  try { host = new URL(vendor?.endpoint || '').hostname } catch {}
+  if (host === 'api.openai.com') return { provider: 'openai', path: DEFAULT_HEARING_PATH, model: 'gpt-4o-mini-transcribe', realtime: true }
+  if (host === 'api.siliconflow.cn' || host === 'api.siliconflow.com') return { provider: 'siliconflow', path: DEFAULT_HEARING_PATH, model: 'FunAudioLLM/SenseVoiceSmall', realtime: false }
+  if (officialHearingPresets.has(host)) return { provider: host, path: DEFAULT_HEARING_PATH, model: officialHearingPresets.get(host)[0].id, realtime: false }
+  return { provider: 'compatible', path: DEFAULT_HEARING_PATH, model: '', realtime: false }
+}
 const speechRecognitionId = /whisper|transcribe|transcript|speech[-_ ]?to[-_ ]?text|(?:^|[/_-])(?:asr|stt|paraformer|sensevoice|fireredasr|funasr|seamlessm4t)(?:$|[/_.-])/i
 
 export function hearingModelPresets(vendor) {
@@ -26,11 +39,17 @@ export function hearingModelPresets(vendor) {
   return [...new Map([...common.map(({id,label})=>({value:id,label})),...listed].map(option=>[option.value,option])).values()]
 }
 
-function hearingUrl(vendor,path) {
+export function hearingUrl(vendor,path) {
   let base, url
   try {
     base = new URL('./',modelListUrl({ ...vendor,modelsPath:'' }))
-    url = new URL(path,base)
+    // Endpoint may be pasted as .../v1/chat/completions or without /v1;
+    // normalize so GPT and 硅基流动 both land on /v1/audio/transcriptions.
+    base.pathname = base.pathname.replace(/\/chat\/completions\/?$/i,'/')
+    if (['api.openai.com','api.siliconflow.cn','api.siliconflow.com','api.groq.com'].includes(base.hostname)
+      && !/\/v1\/?$/.test(base.pathname)) base.pathname = base.pathname.replace(/\/?$/,'/v1/')
+    const clean = String(path || '').trim().replace(/^\/+/, '').replace(/^v1\//i,'')
+    url = new URL(clean,base)
   } catch { throw new Error('识别供应商地址或接口路径无效') }
   if (!['http:','https:'].includes(base.protocol) || url.origin !== base.origin || url.username || url.password) throw new Error('接口路径必须属于所选供应商')
   return url

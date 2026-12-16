@@ -5,7 +5,7 @@ import {PhoneCallControls} from './PhoneCallControls'
 type Props={
   id:string;name:string;avatar:RefObject<HTMLSpanElement|null>;themeRoot:RefObject<HTMLDialogElement|null>;
   onConnected:()=>void;onClose:()=>void;onStopped:(message:string)=>void;onRestore:()=>void;
-  onTurn:(file:File,signal:AbortSignal)=>Promise<Blob>
+  onTurn:(file:File,signal:AbortSignal,hooks?:any)=>Promise<Blob|null>
 }
 export function NativePhonePanel(props:Props){
   const {id}=props
@@ -58,6 +58,7 @@ export function NativePhonePanel(props:Props){
             const bytes=Uint8Array.from(atob(event.value),value=>value.charCodeAt(0))
             const audio=await latest.current.onTurn(new File([bytes],'call.wav',{type:'audio/wav'}),abort.signal)
             if(abort.signal.aborted)return
+            if(!audio)throw Error('通话未能继续。')
             const data=await callAudioBase64(audio)
             if(!abort.signal.aborted)await nativePhone.command({id,op:'play',data,turn:event.turn})
           })().catch(error=>{

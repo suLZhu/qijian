@@ -1,0 +1,10 @@
+export const VOICE_TIMING_KEY:string
+export const TIMING_NODES:string[]
+export const TIMING_LABELS:Record<string,string>
+export type VoiceTiming={mark:(node:string)=>void;marks:Record<string,number>;summary:()=>{stages:Record<string,number>;firstAudioMs:number|null;marks:Record<string,number>}}
+export function createVoiceTiming(now?:()=>number):VoiceTiming
+export function saveVoiceTiming(storage:Storage,summary:unknown):void
+export function readVoiceTimings(storage:Storage):any[]
+export function splitSpeakable(buffer:string,options?:{final?:boolean;minChars?:number;maxChars?:number}):[string[],string]
+export function vadSilenceMs(options?:{speechMs?:number;lastText?:string}):number
+export function vadThreshold(noiseFloor?:number):number

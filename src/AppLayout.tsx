@@ -133,7 +133,8 @@ type AppLayoutProps = {
   onPhoneWidgetEvent?:WidgetBridge
   onCircleReply?:CircleReply
   onSpeak?: (person:string,text:string,signal:AbortSignal)=>Promise<Blob>
-  onVoiceTurn?: (person:string,conversationId:string,file:File,signal:AbortSignal)=>Promise<Blob>
+  onVoiceTurn?: (person:string,conversationId:string,file:File,signal:AbortSignal,hooks?:any)=>Promise<Blob|null>
+  voiceRealtimeAsr?: (person:string)=>any
   onResolveCallConversation?: (assistantId:string,preferredId?:string)=>string|null
   renderSettings?: (section: string, person: string, checkSlot?: Record<string, HTMLElement | null>) => ReactNode
   renderWorkflow?: (scope: string, defaultAssistant: string, requestNew: number) => ReactNode
@@ -1213,7 +1214,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       onAccept={()=>phoneCalls.accept(call.id)} onClose={()=>{phoneCalls.dismiss()}}
       onMinimize={()=>openAssistantChat(call.assistantId,call.conversationId)}
       onConnected={()=>phoneCalls.change(call.id,'connected')} onStopped={message=>phoneCalls.fail(call.id,message)}
-      onTurn={(file,signal)=>props.onVoiceTurn!(call.assistantId,call.conversationId,file,signal)}/>)(phoneCalls.active)}
+      realtimeAsr={props.voiceRealtimeAsr?.(call.assistantId)} onTurn={(file,signal,hooks)=>props.onVoiceTurn!(call.assistantId,call.conversationId,file,signal,hooks)}/>)(phoneCalls.active)}
     {!phoneCalls.active&&phoneCalls.notice&&<div className="phone-call-notice" role="status">{phoneCalls.notice}<button data-icon-action="" type="button" aria-label="关闭通话提示" onClick={phoneCalls.clearNotice}><IconClose size={14}/></button></div>}
   </div></AssistantIconsContext.Provider>
 }

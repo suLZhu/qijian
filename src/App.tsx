@@ -80,6 +80,8 @@ import {createChatToolMountPlan,TOOL_LOOKUP} from './chatToolMountPlan.mjs'
 import { estimateTokenText, estimateToolFollowup, estimateTurnTokens, type TurnTokens } from './chatTurnTokens'
 import { synthesizeConfiguredSpeech, generatedVoiceFile, readAssistantSpeechSettings } from './speechProtocol.mjs'
 import { DEFAULT_HEARING_PATH, recognizeAudio, validateHearingConfig, type HearingConfig } from './hearingProtocol.mjs'
+import { realtimeTranscriptionConfig } from './hearingRealtime.mjs'
+import { splitSpeakable } from './voicePipeline.mjs'
 import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useState, useRef, type FormEvent, type ChangeEvent } from 'react'
 import './App.css'
 import AppLayout from './AppLayout'
@@ -1566,7 +1568,7 @@ export default function App() {
     return result.text.trim().slice(0,2000)
   }
 
-  async function send(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; existingUserMessageId?:string; userDisplayText?:string; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage; originalAttachments?: MessageAttachment[] }; pendingId?: string; preserveDraft?: boolean; clearRetryDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; desktopMiniChat?:boolean; onAnswer?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string; toolRoundLimit?: number; showToolTrace?: boolean; deliverToChat?: boolean; messageId?: string; taskDetails?: string; contextNote?: string } } = {}): Promise<'ok'|'fail'|'noop'> {
+  async function send(textInput: string, attachments: MessageAttachment[] = [], options: { assistantId?: Person; conversationId?: string; queuedIds?: string[]; insertUser?: boolean; historyEndIndex?: number; existingUserMessageId?:string; userDisplayText?:string; regenerate?: { replaceId: string; originalContent: string; originalUsage?: TokenUsage; originalAttachments?: MessageAttachment[] }; pendingId?: string; preserveDraft?: boolean; clearRetryDraft?: boolean; onUserAccepted?:()=>void; externalSignal?:AbortSignal; desktopMiniChat?:boolean; onAnswer?:(answer:string)=>void; onAnswerDelta?:(answer:string)=>void; agent?: { id: string; signal: AbortSignal; onResult: (result: LocalAgentResult) => void; allowMemorySearch?: boolean; allowTools?: boolean; source?: string; toolRoundLimit?: number; showToolTrace?: boolean; deliverToChat?: boolean; messageId?: string; taskDetails?: string; contextNote?: string } } = {}): Promise<'ok'|'fail'|'noop'> {
     const text = textInput.trim()
     const target = options.assistantId ?? person
     // agent 回合默认不写对话（结果由调用方另行投递）；定时任务/试运行显式
@@ -2345,7 +2347,7 @@ export default function App() {
           if(!usageRounds.includes(roundUsage))usageRounds.push(roundUsage)
           usageTotals=summarizeUsageRounds(usageRounds)
           if(options.agent)reportLocalAgentUsage(options.agent.id,{...usageTotals,rounds:usageRounds.map(item=>({...item})),ledgerRunId:options.agent.id,model:roundUsage.model,at:new Date().toISOString()})
-        }const delta=chunk.choices?.[0]?.delta;const thinkPiece=(delta as any)?.reasoning_content ?? (delta as any)?.reasoning;if(typeof thinkPiece==='string'&&thinkPiece){if(!delta?.content)reportNativeGeneration('thinking');if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:showLiveReply?'streaming':'buffering'}))}thinking+=reasoningCleanup.push(thinkPiece);queueStreamPaint(answer,thinking)}const piece=delta?.content;if(typeof piece==='string'&&piece){reportNativeGeneration('output');if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:showLiveReply?'streaming':'buffering'}))}const cleanPiece=contentCleanup.push(piece);roundText+=cleanPiece;answer+=cleanPiece;{const _now=Date.now();if(_now-lastStreamLog>2000){lastStreamLog=_now;genDebug('stream_receiving',{person:target,conversationId:sendConversationId,messageId:assistantMessageId,len:answer.length})}queueStreamPaint(answer,thinking)}}for(const call of (delta?.tool_calls||[])){const idx=call.index??0;calls[idx]??={id:'',type:'function',function:{name:'',arguments:''}};if(call.id)calls[idx].id+=call.id;if(call.type)calls[idx].type=call.type;if(call.function?.name)calls[idx].function.name+=call.function.name;if(call.function?.arguments)calls[idx].function.arguments+=call.function.arguments}}catch{}
+        }const delta=chunk.choices?.[0]?.delta;const thinkPiece=(delta as any)?.reasoning_content ?? (delta as any)?.reasoning;if(typeof thinkPiece==='string'&&thinkPiece){if(!delta?.content)reportNativeGeneration('thinking');if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:showLiveReply?'streaming':'buffering'}))}thinking+=reasoningCleanup.push(thinkPiece);queueStreamPaint(answer,thinking)}const piece=delta?.content;if(typeof piece==='string'&&piece){reportNativeGeneration('output');if(!firstTokenAt){firstTokenAt=performance.now();setGenerationStages(prev=>({...prev,[sendScope]:showLiveReply?'streaming':'buffering'}))}const cleanPiece=contentCleanup.push(piece);roundText+=cleanPiece;answer+=cleanPiece;options.onAnswerDelta?.(answer);{const _now=Date.now();if(_now-lastStreamLog>2000){lastStreamLog=_now;genDebug('stream_receiving',{person:target,conversationId:sendConversationId,messageId:assistantMessageId,len:answer.length})}queueStreamPaint(answer,thinking)}}for(const call of (delta?.tool_calls||[])){const idx=call.index??0;calls[idx]??={id:'',type:'function',function:{name:'',arguments:''}};if(call.id)calls[idx].id+=call.id;if(call.type)calls[idx].type=call.type;if(call.function?.name)calls[idx].function.name+=call.function.name;if(call.function?.arguments)calls[idx].function.arguments+=call.function.arguments}}catch{}
             }
             if(done)break
           }
@@ -2353,7 +2355,7 @@ export default function App() {
         // 本轮流结束：冲刷清洗器缓冲，把暂缓的尾部补回；未闭合的抑制块由 flush 丢弃，
         // 绝不把半截系统注入写进聊天记录或下一轮工具请求。
         const contentTail=contentCleanup.flush()
-        if(contentTail){roundText+=contentTail;answer+=contentTail}
+        if(contentTail){roundText+=contentTail;answer+=contentTail;options.onAnswerDelta?.(answer)}
         const reasoningTail=reasoningCleanup.flush()
         if(reasoningTail)thinking+=reasoningTail
         // Suspended renderers can deliver the whole stream before their paint
@@ -4309,7 +4311,8 @@ export default function App() {
     onResolveCallConversation={(owner,preferred)=>resolveConversation(owner,preferred)?.id??null}
     renderSystem={()=> <AndroidSystemSettings people={assistants.map(a=>a.id)} displayName={displayName} avatarOf={id=>characters[id]?.avatar||''}/>}
     onTranscribeVoice={transcribeForAssistant}
-    onVoiceTurn={async(target,conversationId,file,signal)=>{
+    voiceRealtimeAsr={(target)=>{const source=recognitionRoute(target);return source?realtimeTranscriptionConfig(source.vendor,source.config):null}}
+    onVoiceTurn={async(target,conversationId,file,signal,hooks)=>{
       if(sendingRef.current[pendingScopeKey(target,conversationId)])throw Error('助手正在回复，请稍后再试')
       const callStage=async<T,>(stage:string,work:()=>Promise<T>)=>{
         try{return await work()}catch(error){
@@ -4317,14 +4320,47 @@ export default function App() {
           throw Error(stage+'：'+(error instanceof Error?error.message:'请重试'))
         }
       }
-      const transcript=await callStage('通话听觉',()=>transcribeForAssistant(target,file,signal))
+      const timing=hooks?.timing
+      const transcript=hooks?.transcript?.trim()
+        ? hooks.transcript.trim().slice(0,2000)
+        : await callStage('通话听觉',()=>transcribeForAssistant(target,file,signal))
+      timing?.mark('asrFinal')
       const attachment=await readChatAttachment(file,signal);signal.throwIfAborted()
+      // Sentence pipeline: first speakable sentence goes to TTS while the
+      // reply keeps streaming; synthesized sentences queue in order.
+      let spokenUpTo=0,buffer='',ttsChain:Promise<void>=Promise.resolve(),ttsError:{message:string}|null=null
+      const speak=(sentence:string)=>{
+        const text=cleanupMessageText(sentence).trim();if(!text||!hooks?.onAudio)return
+        timing?.mark('firstSentence');timing?.mark('ttsRequest')
+        ttsChain=ttsChain.then(async()=>{
+          const {audio,model,vendorId,vendor:speechProvider}=await synthesizeForAssistant(target,text,signal)
+          timing?.mark('ttsFirstChunk')
+          recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model,vendorId,vendor:speechProvider,subscription:false})
+          if(!signal.aborted)hooks.onAudio(audio)
+        }).catch(error=>{if(!signal.aborted&&!ttsError)ttsError=error instanceof Error?error:Error('语音合成失败')})
+      }
+      const feed=(full:string,final=false)=>{
+        buffer=full.slice(spokenUpTo)
+        const [sentences,rest]=splitSpeakable(buffer,{final})
+        spokenUpTo=full.length-rest.length
+        for(const sentence of sentences)speak(sentence)
+      }
+      timing?.mark('llmRequest')
       let answer='';const status=await send(transcript,[{...attachment,voiceTranscript:transcript}],{assistantId:target,conversationId,preserveDraft:true,
-        userDisplayText:'',externalSignal:signal,onAnswer:text=>{answer=text}})
+        userDisplayText:'',externalSignal:signal,onAnswer:text=>{answer=text},
+        onAnswerDelta:hooks?.onAudio?(text=>{timing?.mark('llmFirstToken');feed(text)}):undefined})
       signal.throwIfAborted();if(status!=='ok'||!answer)throw Error('助手未能回复，请检查聊天设置')
-      const {audio,model,vendorId,vendor:speechProvider}=await callStage('助手已回复，但语音合成失败',()=>synthesizeForAssistant(target,cleanupMessageText(answer),signal))
-      recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model,vendorId,vendor:speechProvider,subscription:false})
-      return audio
+      if(!hooks?.onAudio){
+        const {audio,model,vendorId,vendor:speechProvider}=await callStage('助手已回复，但语音合成失败',()=>synthesizeForAssistant(target,cleanupMessageText(answer),signal))
+        recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model,vendorId,vendor:speechProvider,subscription:false})
+        return audio
+      }
+      feed(answer,true)
+      await ttsChain
+      signal.throwIfAborted()
+      const finalTtsError=ttsError as {message:string}|null
+      if(finalTtsError)throw Error('助手已回复，但语音合成失败：'+finalTtsError.message)
+      return null
     }}
     onSpeak={async(target,text,signal)=>{
       const {audio,model,vendorId,vendor}=await synthesizeForAssistant(target,text,signal)

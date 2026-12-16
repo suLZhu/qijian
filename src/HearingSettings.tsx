@@ -2,7 +2,7 @@ import {ExpandableTextarea} from './ExpandableTextarea'
 import {useId,useState} from 'react'
 import {HearingRecordingTest} from './HearingRecordingTest'
 import {SoftSelect} from './SoftSelect'
-import {DEFAULT_HEARING_PATH,HEARING_PROMPT_MAX,hearingModelPresets,recognizeAudio,validateHearingConfig} from './hearingProtocol.mjs'
+import {DEFAULT_HEARING_PATH,HEARING_PROMPT_MAX,hearingModelPresets,hearingProviderDefaults,hearingUrl,recognizeAudio,validateHearingConfig} from './hearingProtocol.mjs'
 import {type Vendor} from './vendors.mjs'
 
 const hearingKey=(person:string)=>'ai-home.hearing.'+person
@@ -75,9 +75,8 @@ function HearingSettingsForm({vendors,person}:{vendors:Vendor[];person:string}){
     <header className="settings-form-heading"><h2>听觉设置</h2><p>聊天语音和电话使用已保存的配置。试测使用当前填写的配置，音频会发给选定的供应商。</p></header>
     <div className="settings-form-row"><span>供应商</span><SoftSelect ariaLabel="听觉供应商" value={selected?.id||''} disabled={testing} onChange={vendor=>{
         const configured=available.find(item=>item.id===vendor)
-        let known=false
-        try{known=['api.groq.com','api.mistral.ai'].includes(new URL(configured?.endpoint||'').hostname)}catch{}
-        patch(known?{vendor,model:hearingModelPresets(configured)[0]?.value||'',path:DEFAULT_HEARING_PATH}:{vendor})
+        const defaults=hearingProviderDefaults(configured)
+        patch(defaults.model?{vendor,model:defaults.model,path:defaults.path}:{vendor,path:defaults.path})
       }}
       options={[{value:'',label:'请选择'},...available.map(v=>({value:v.id,label:v.name}))]}/></div>
     <div className="settings-form-row">
@@ -88,6 +87,7 @@ function HearingSettingsForm({vendors,person}:{vendors:Vendor[];person:string}){
       </div>
     </div>
     <label>接口路径<input value={cfg.path} onChange={e=>patch({path:e.target.value})} placeholder={DEFAULT_HEARING_PATH} disabled={testing}/></label>
+    {selected&&<p className="media-settings-notice">请求地址：{(()=>{try{return hearingUrl(selected,cfg.path||DEFAULT_HEARING_PATH).href}catch{return '地址无效'}})()}{hearingProviderDefaults(selected).realtime?'（通话时边录边识别）':''}</p>}
     <div className="settings-form-row"><span>识别语言</span><SoftSelect ariaLabel="识别语言" value={cfg.language} options={languages} disabled={testing} onChange={language=>patch({language})}/></div>
     <ExpandableTextarea fieldClassName="settings-form-row settings-form-stacked" fieldLabel="高频词提示" rows={2} value={cfg.prompt} maxLength={HEARING_PROMPT_MAX} onChange={e=>patch({prompt:e.target.value})} placeholder="人名、角色名等，以逗号分隔" disabled={testing}/>
     <div className="media-settings-actions"><button type="submit" disabled={testing}>保存配置</button></div>
