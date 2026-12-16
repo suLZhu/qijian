@@ -159,10 +159,7 @@ try{
  await restoreToolCalls(active)
  check(trace.querySelectorAll('li').length===1&&!trace.textContent.includes('别的助手记录'),'记录重复或串到别的助手')
  saveChatDisplay({toolsEnabled:true,showToolCalls:false,timeEnabled:false})
- await until(()=>!replyNode.querySelector('.qj-message-tool-trace'),'关闭展示后仍显示工具')
- check(replyNode.querySelector('.qj-model-reasoning'),'工具显示开关影响了思考')
- saveChatDisplay({toolsEnabled:true,showToolCalls:true,timeEnabled:false})
- await until(()=>replyNode.querySelector('.qj-message-tool-trace'),'重新开启后没有恢复记录')
+ check(replyNode.querySelector('.qj-message-tool-trace'),'工具调用应默认显示，不再有开关')
  traceMode='regenerate'
  replyNode.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
  ;(await until(()=>q('[aria-label="重新生成"]'),'没有重新生成入口')).click()
