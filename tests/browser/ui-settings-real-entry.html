@@ -79,8 +79,8 @@ try {
  if(injection){
   injection.click();await wait(100);
   const form=q('.settings-chat-injection');
-  if(!form?.textContent.includes('天气城市')||!q('.chat-display-grid')?.textContent.includes('距上次聊天'))throw Error('缺少信息注入配置');
-  const location=q('.chat-display-grid input[aria-label="开启地点注入"]');
+  if(!form?.textContent.includes('城市')||!q('.chat-display-grid')?.textContent.includes('聊天间隔时长'))throw Error('缺少信息注入配置');
+  const location=q('.chat-display-grid input[aria-label="地点"]');
   if(!location||location.checked||form.querySelector('input[aria-label="地点标签"]'))throw Error('地点标签未默认关闭');
   location.click();await wait(80);
   if(!form.querySelector('input[aria-label="地点标签"]'))throw Error('启用后未显示手工标签');

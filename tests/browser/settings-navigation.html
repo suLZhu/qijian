@@ -16,7 +16,7 @@ try{
  clickText('.qj-settings-tabs button','聊天展示');await wait(130);
  if(!q('input[aria-label="聊天字号"]'))throw Error('聊天展示没有迁入全局外观');
  clickText('.qj-settings-tabs button','聊天展示');await wait(100);
- if(!q('.qj-topbar [aria-label="切换助手"]')||!q('[data-content="信息注入"]')&&!document.body.textContent.includes('天气城市'))throw Error('迁移后信息注入丢掉了助手选择');
+ if(!q('.qj-topbar [aria-label="切换助手"]')||!q('[data-content="信息注入"]')&&!document.body.textContent.includes('城市'))throw Error('迁移后信息注入丢掉了助手选择');
  q('#result').textContent='PASS';root.unmount();
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>

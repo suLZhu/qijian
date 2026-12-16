@@ -85,13 +85,13 @@ try{
   await click('[data-settings-entry="外观与主题"]')
   if(checkTools){
    ;(await until(()=>tab('聊天展示'),'没找到聊天展示设置')).click()
-   const tools=await until(()=>toggle('工具调用'),'总开关不在设置')
+   const tools=await until(()=>toggle('工具'),'总开关不在设置')
    ok(!tools.checked,'工具开关默认值有变')
    tools.click();await until(()=>loadChatDisplay().toolsEnabled,'工具开关没有持久化')
    tools.click();await until(()=>!loadChatDisplay().toolsEnabled,'关闭工具没有持久化')
   }
   ;(await until(()=>tab('聊天展示'),'没找到聊天展示设置')).click()
-  const stream=await until(()=>[...document.querySelectorAll('.chat-display-option')].find(label=>label.textContent.trim()==='流式显示回复')?.querySelector('input'),'流式开关不在设置')
+  const stream=await until(()=>[...document.querySelectorAll('.chat-display-option')].find(label=>label.textContent.trim()==='流式输出')?.querySelector('input'),'流式开关不在设置')
   if(stream.checked!==enabled)stream.click()
   await until(()=>loadChatDisplay().streamOutput===enabled,'流式开关没有持久化')
   await returnToHome()
