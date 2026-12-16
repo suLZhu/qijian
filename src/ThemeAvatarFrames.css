@@ -1,8 +1,12 @@
 /* The overlay follows the existing avatar paint box. No layout, crop, gap,
-   touch target, or row alignment is changed by a selected pack. */
+   touch target, or row alignment is changed by a selected pack.
+   Paint order: bubble (1) < avatar frame (2) < sender name (3), so the
+   frame art overflowing the avatar box shows complete over the bubble
+   instead of being covered by it, while the name stays readable. */
 :is(.qj-avatar,.qj-circle-face)[data-avatar-frame]{
   position:relative;
   overflow:visible;
+  z-index:2;
 }
 .qj-circle-face[data-avatar-frame]>img{border-radius:inherit}
 :is(.qj-avatar,.qj-circle-face)[data-avatar-frame]::after{
@@ -11,8 +15,8 @@
   inset:-30.56% -27.78% -25% -27.78%;
   background:var(--qj-avatar-frame-art) center / 100% 100% no-repeat;
   pointer-events:none;
-  z-index:0;
+  z-index:2;
 }
-/* The frame art overflows the avatar box by ~30%; the sender name beside it
-   must paint above the art, never under it. Layout is untouched. */
-.qj-message-content,.qj-circle-message>div{position:relative;z-index:1}
+.qj-message-content>:is(p,.qj-ai-bubble,.qj-user-sticker-bubble),
+.qj-circle-message>div>:is(p,.qj-circle-tool-bubble){position:relative;z-index:1}
+.qj-message-meta,.qj-circle-message>div>small{position:relative;z-index:3}

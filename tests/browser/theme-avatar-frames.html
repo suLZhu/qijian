@@ -51,6 +51,15 @@ try {
  // Private chat shows no sender name at all (group chat keeps names,
  // covered by circle fixtures); nothing for the frame to cover here.
  check(!document.querySelector('.qj-message .qj-message-meta'),'私聊不应显示名字')
+ // 头像框在气泡之上完整显示：框层级高于气泡，名字层级高于框。
+ if(framed.length){
+  const bubble=q('.qj-message:not(.mine) .qj-ai-bubble')||q('.qj-message.mine .qj-message-content>p')
+  check(bubble&&getComputedStyle(bubble).zIndex==='1','气泡层级应为1')
+  for(const node of framed){
+   check(getComputedStyle(node).zIndex==='2','头像框容器层级应为2，高于气泡')
+   check(getComputedStyle(node,'::after').zIndex==='2','头像框图层级应为2，高于气泡')
+  }
+ }
  check(document.documentElement.scrollWidth<=innerWidth+1,'手机宽度下发生横向溢出')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+e.message;console.error(e)}
