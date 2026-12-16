@@ -41,7 +41,8 @@ try{
  const card=first.querySelector('.qj-token-record-card')
  T(getComputedStyle(card).borderTopColor==='rgb(138, 112, 153)'&&getComputedStyle(card).borderTopStyle==='solid','展开卡片没有主题细边框')
  T([...card.querySelectorAll('dt,dd')].map(e=>e.textContent).join('|')==='创建组件|≈20w|世界书|≈70000|提示词|≈14690|操作工具|≈20w','四个分类或估值错误')
- T(getComputedStyle(card.querySelector('dl')).flexWrap==='nowrap'&&new Set([...card.querySelectorAll('dd')].map(dd=>Math.round(dd.getBoundingClientRect().top))).size===1,'分项未一排或数字换行')
+ const partRows=[...card.querySelectorAll('dl>div')]
+ T(partRows.length===4&&new Set(partRows.map(row=>Math.round(row.getBoundingClientRect().top))).size===4&&partRows.every(row=>{const a=row.querySelector('dt').getBoundingClientRect(),b=row.querySelector('dd').getBoundingClientRect();return b.left>=a.right-1&&Math.abs((a.top+a.bottom)/2-(b.top+b.bottom)/2)<=Math.max(a.height,b.height)/2}),'分项未一行一项或数字掉到下一排')
  T(recent.scrollWidth<=recent.clientWidth+1,'窄屏用量浮层横向溢出')
  await click('[aria-label="关闭 Token 明细"]')
  await click('.qj-chat-topbar [aria-label="返回"]')
