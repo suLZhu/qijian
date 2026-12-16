@@ -2995,7 +2995,6 @@ body.has-pack .settings-screen{
 
 /* 头像大小/聊天字号与字体大小同款带刻度拉条：刻度线+圆点，数值居中在下方（UiRange 默认版式）。 */
 .chat-display-settings .chat-display-font{margin-block:8px 2px}
-.chat-display-settings .chat-display-font output{text-align:center}
 .chat-display-settings .chat-avatar-shape{margin-block:10px 4px;flex-wrap:nowrap}
 .chat-display-settings .chat-avatar-shape-options{gap:8px;margin-inline-start:auto}
 .chat-display-settings .chat-avatar-shape-options button{min-block-size:32px;padding:0 14px}
@@ -3041,3 +3040,16 @@ body .qj-settings-page .vendor-center .vendor-kelivo-provider-info>b{align-self:
 .chat-display-settings .chat-display-font{gap:2px;margin-block:12px 2px}
 /* 下拉框比字大一号就行：高度贴字、内边距小（顾惟 2026-12-16）。 */
 .chat-display-select .soft-select-trigger,.chat-display-select input{min-block-size:26px;padding:1px 8px;box-sizing:border-box}
+/* 190 顾惟：聊天展示下拉全部改成 MCP 页那种样子（圆角小框贴字+展开菜单平行），不要大肥框。 */
+.shell .chat-display-settings .chat-display-select .soft-select{flex:0 1 auto;inline-size:auto;min-inline-size:84px}
+.shell .chat-display-settings :is(.chat-display-select .soft-select-trigger,.chat-display-select input,.chat-display-zone .soft-select-trigger,.chat-display-slot .injection-weather input){min-height:26px!important;min-block-size:26px;padding:1px 8px;border-radius:var(--radius-control);font-size:var(--type-caption);box-sizing:border-box}
+.shell .chat-display-settings .chat-display-zone .soft-select{inline-size:auto;min-inline-size:150px}
+.shell .chat-display-settings .soft-select-menu{padding:4px}
+.shell .chat-display-settings .soft-select-menu>button.soft-select-option{min-height:28px!important;min-block-size:28px;padding:2px 8px;border:0!important;border-radius:var(--radius-control);background:transparent}
+.shell .chat-display-settings .soft-select-menu>button.soft-select-option:is(.active,:active){background:var(--bg-subtle)}
+/* 190 顾惟：MCP 页 Notion/Gmail 行右侧出不全（重新授权截断、×掉行），旧 grid 列赋值与新六列冲突，清掉。 */
+.shell .resource-library .mcp-tool-picker .mcp-card-row[data-notion]{grid-template-columns:24px minmax(0,1fr) 84px 28px max-content 24px;column-gap:4px;overflow:visible}
+.shell .resource-library .mcp-tool-picker .mcp-card-row[data-notion]>*{grid-column:auto!important;min-width:0}
+.shell .resource-library .mcp-tool-picker .mcp-card-row[data-notion] .mcp-card-owner .soft-select{inline-size:100%}
+.shell .resource-library .mcp-tool-picker .mcp-card-row[data-notion] .mcp-notion-link{white-space:nowrap;padding:0 2px;min-block-size:26px}
+.shell .resource-library .mcp-tool-picker .mcp-card-row[data-notion] .mcp-card-delete{inline-size:24px;block-size:24px}

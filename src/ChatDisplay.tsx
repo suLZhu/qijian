@@ -70,6 +70,8 @@ export function ChatDisplaySettings({ compact = false, injection }: {
       <div className="chat-display-slot" ref={slot('placeCheck')}/>
       <Option checked={prefs.toolsEnabled} label="工具" onChange={v=>patch('toolsEnabled',v)}/>
       <Option checked={prefs.showReasoning} label="显示思考过程" onChange={v=>patch('showReasoning',v)}/>
+      <Option checked={prefs.showReasoningDuration} label="显示思考耗时" onChange={v=>patch('showReasoningDuration',v)}/>
+      <Option checked={prefs.autoTranslateReasoning} label="自动翻译英文思考" onChange={v=>patch('autoTranslateReasoning',v)}/>
     </div>
     <div className="chat-display-divider" aria-hidden="true"/>
     <div className="chat-display-selects" role="group" aria-label="聊天展示下拉项">
@@ -119,12 +121,6 @@ export function ChatDisplaySettings({ compact = false, injection }: {
       </div>
     </div>
 
-    <details className="chat-display-more"><summary>显示思考过程更多</summary>
-      <div className="chat-display-checks">
-        <Option checked={prefs.showReasoningDuration} label="显示思考耗时" onChange={v=>patch('showReasoningDuration',v)}/>
-        <Option checked={prefs.autoTranslateReasoning} label="自动翻译英文思考" onChange={v=>patch('autoTranslateReasoning',v)}/>
-      </div>
-    </details>
     {/* 189 顾惟：底部不再有信息注入段/Token总计卡，注入行目已在上方分组里，Token量走独立页签。 */}
     {injection&&(typeof injection==='function' ? injection(slots) : injection)}
   </div>

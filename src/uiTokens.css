@@ -91,7 +91,8 @@ button[data-icon-action]:is([aria-expanded=true],[aria-pressed=true]):not(:disab
   box-shadow:var(--qj-panel-shadow,var(--shadow-none));
 }
 
-.qj-range{display:grid;min-inline-size:0;gap:0;font-size:var(--type-caption)}
+/* 190 顾惟：拉条一条（标题 拉条 数值同一行，数值随拉条变），聊天展示与全局主题共用。 */
+.qj-range{display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;align-items:center;column-gap:12px;min-inline-size:0;font-size:var(--type-caption)}
 .qj-range-control{
   --qj-range-size:var(--qj-range-track-size,calc(var(--space-1) * 2));
   --qj-thumb-size:var(--qj-range-thumb-size,var(--space-3));
@@ -122,7 +123,7 @@ button[data-icon-action]:is([aria-expanded=true],[aria-pressed=true]):not(:disab
   border-radius:var(--qj-range-thumb-radius,var(--radius-pill));background:var(--qj-range-thumb-bg,var(--accent-color));
 }
 .qj-range-thumb:dir(rtl){transform:translate(50%,-50%)}
-.qj-range output{text-align:center;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.qj-range output{text-align:end;min-inline-size:3.2em;color:var(--text-secondary);font-variant-numeric:tabular-nums}
 
 
 /* Checked controls keep the same surface as unchecked controls; only the
