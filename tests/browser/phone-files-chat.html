@@ -76,20 +76,15 @@ try{
  await until(()=>q('.qj-chat').textContent.includes('权限未开启。')&&!q('[aria-label="停止生成"]'),'未完成首次聊天')
  check(offered===false,'未开启权限时暴露了手机文件')
  setPhoneFilesEnabled(true)
+ // 权限全开：手机文件新建/读取/修改都不弹窗确认，直接执行。
  toolMode='phone_file_create';await send('新建手机待办')
- await approve('新建手机文件',true)
  await until(()=>results[0]?.created&&!q('[aria-label="停止生成"]'),'未到达原生新建')
  check(offered===true&&nativeCalls.length===1,'原生工具未挂接')
+ check(!q('.ui-dialog'),'手机文件不应再弹窗确认')
  toolMode='phone_file_read';await send('读取手机待办')
- await approve('读取手机文件',true)
  await until(()=>results[1]?.text==='初始正文'&&!q('[aria-label="停止生成"]'),'原生文件结果未返回')
  toolMode='phone_file_replace';await send('改一下手机待办')
- await approve('修改手机文件',false)
- await until(()=>results[2]?.error&&!q('[aria-label="停止生成"]'),'取消未返回')
- check(nativeCalls.length===2&&text==='初始正文','取消仍写入')
- await send('我确认再次修改')
- await approve('修改手机文件',true)
- await until(()=>results[3]?.updated&&!q('[aria-label="停止生成"]'),'修改没有完成')
+ await until(()=>results[2]?.updated&&!q('[aria-label="停止生成"]'),'修改没有完成')
  check(nativeCalls.length===3&&text==='修订正文','文本没有更新')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)+' / '+document.body.innerText.slice(0,450)+' / '+JSON.stringify({attempts:attempts.slice(-8),errors,results,nativeCalls})}

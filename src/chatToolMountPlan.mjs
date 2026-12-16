@@ -85,11 +85,12 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),isComple
   const selected=new Set()
   const encoder=new TextEncoder()
   let schemaBytes=0
-  const add=(row,maxBytes=18_000)=>{
+  const add=(row,maxBytes=18_000,countBytes=true)=>{
     const bytes=encoder.encode(JSON.stringify(row.tool)).length+1
-    if(selected.has(row.id)||schemaBytes+bytes>maxBytes)return false
+    if(selected.has(row.id)||(countBytes&&schemaBytes+bytes>maxBytes))return false
     selected.add(row.id)
-    schemaBytes+=bytes
+    // 常驻工具反正每轮都发，不占按需预算，免得把意图命中的 MCP 工具挤掉。
+    if(countBytes)schemaBytes+=bytes
     return true
   }
   const select=(raw,limit,fromIndex=false)=>{
@@ -100,7 +101,7 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),isComple
       .sort((a,b)=>b.score-a.score||a.index-b.index)
     const added=[]
     for(const {row} of ranked){
-      if(added.length>=limit||selected.size>=14)break
+      if(added.length>=limit||selected.size>=20)break
       if(add(row,fromIndex?18_000:9_000))added.push(row)
     }
     // Lookup output is curated metadata, not untrusted MCP descriptions.
@@ -108,10 +109,10 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),isComple
   }
   if(allowOpening){
     const start=entries.find(row=>row.name==='latent_session_start'&&!isCompleted(row.id))
-    if(start)add(start)
+    if(start)add(start,18_000,false)
   }
-  for(const row of entries)if(['search_history','read_context','search_by_time','memory_store_candidate','set_alarm','get_weather','web_search','open_web_page','life_workflow_list','life_workflow_create','life_workflow_update','life_workflow_delete','followup_prefs','qijian_capabilities'].includes(row.id))add(row) // 常驻挂载不靠话术触发：自主回忆、联网搜索（不限制）、生活工作流与追问都是助手自己的能力，按需模式挡住会让它误以为没有联网/定不了工作流
-  for(const row of entries)if(row.id==='chat_send_image'||row.id==='autonomous_app_lock'||row.id==='autonomous_app_unlock'||row.id.startsWith('phone_file_')||row.id==='phone_files_list')add(row) // Already gated by authorization/state before entering the plan.
+  for(const row of entries)if(['search_history','read_context','search_by_time','memory_store_candidate','set_alarm','get_weather','web_search','open_web_page','life_workflow_list','life_workflow_create','life_workflow_update','life_workflow_delete','followup_prefs','qijian_capabilities'].includes(row.id))add(row,18_000,false) // 常驻挂载不靠话术触发：自主回忆、联网搜索（不限制）、生活工作流与追问都是助手自己的能力，按需模式挡住会让它误以为没有联网/定不了工作流
+  for(const row of entries)if(row.id==='chat_send_image'||row.id==='autonomous_app_lock'||row.id==='autonomous_app_unlock'||row.id.startsWith('phone_file_')||row.id==='phone_files_list')add(row,18_000,false) // Already gated by authorization/state before entering the plan.
   // 上一条消息里 lookup 加载过的工具直接带上：计划每条消息重建，
   // 不记住的话助手每轮都要重新找、还会误以为要等用户下一句才挂载。
   let rememberedCount=0
@@ -125,7 +126,7 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),isComple
   return {
     schemas(includeLookup=true){
       const result=entries.filter(row=>selected.has(row.id)&&!isCompleted(row.id)).map(row=>row.tool)
-      if(includeLookup&&lookups<3&&selected.size<14&&entries.some(row=>!selected.has(row.id)&&!isCompleted(row.id)&&row.name!=='latent_session_start'))result.push(LOOKUP)
+      if(includeLookup&&lookups<3&&selected.size<20&&entries.some(row=>!selected.has(row.id)&&!isCompleted(row.id)&&row.name!=='latent_session_start'))result.push(LOOKUP)
       return result
     },
     lookup(query){
