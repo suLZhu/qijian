@@ -1082,7 +1082,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
                   {()=>props.renderSettings?.('可选云同步',person)}
                 </SettingsDisclosure>
               </>
-              if(tab==='Token 汇总') return <TokenUsageSummary
+              if(tab==='Token 汇总'||tab==='Token量') return <TokenUsageSummary
                 records={collectTokenUsage(people.flatMap(id=>(data.conversations[id]||[]).map(c=>({
                   assistantId:id,conversationId:c.id,messages:c.messages
                 }))))} assistantName={displayName}/>
@@ -1091,7 +1091,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
                 tools={<SettingsTools/>}
                 usageCard={<TokenUsageTotalCard records={collectTokenUsage(people.flatMap(id=>(data.conversations[id]||[]).map(c=>({
                   assistantId:id,conversationId:c.id,messages:c.messages
-                }))))} onOpen={()=>{openSection('AI 用量账本');setSubsection('Token 汇总')}}/>}/>
+                }))))} onOpen={()=>setSubsection('Token量')}/>}/>
               if(assistantSettingTabs.has(tab)) return <div key={tab+settingsPerson}>{props.renderSettings?.(tab,settingsPerson)}</div>
               if(tab==='表情包管理') return <StickerManager/>
               return props.renderSettings?.(tab,person)

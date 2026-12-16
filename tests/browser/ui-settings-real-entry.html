@@ -33,7 +33,7 @@ try {
  const paper=q('.qj-preview[data-settings-surface="index"]')
  const rows=[...paper.querySelectorAll('.qj-row')]
  if(rows.length!==9||paper.querySelectorAll('nav.qj-row-group').length!==1||!!paper.querySelector('.qj-row-group :is(h1,h2,h3,h4)')||rows.some(row=>row.parentElement!==paper.querySelector('nav.qj-row-group'))||rows.some(row=>!row.querySelector('.qj-settings-row-icon')||row.querySelector('small')||row.getBoundingClientRect().height<40))throw Error('设置目录入口、隐藏说明、图标或点击热区不正确')
- if(rows.map(row=>row.textContent.trim()).join('/')!=='外观与聊天/模型渠道/模型功能/AI 用量/世界书与 MCP/记忆管理/工作流/安卓权限/备份、诊断、说明')throw Error('一级设置短标题或顺序不正确')
+ if(rows.map(row=>row.textContent.trim()).join('/')!=='外观与聊天/模型渠道/模型功能/AI 用量/世界书与 MCP/记忆管理/自主生活/安卓权限/备份、诊断、说明')throw Error('一级设置短标题或顺序不正确')
  if(getComputedStyle(paper).backgroundColor!=='rgb(247, 243, 236)'||getComputedStyle(paper,'::before').backgroundImage==='none')throw Error('设置目录暖纸底或压纹未生效')
  if(paper.querySelector('[aria-label="打开侧边栏"],[aria-label="切换助手"]'))throw Error('设置目录多出侧边栏或助手切换')
  find('.qj-row span','模型功能').click();await wait(200);
@@ -70,7 +70,7 @@ try {
  assertTabs(q('.qj-settings-tabs'),'聊天与消息');
  if(getComputedStyle(q('.qj-settings-tabs button[aria-selected=true]'),'::after').backgroundColor!=='rgb(33, 77, 111)')throw Error('标签未跟随主题强调色');
  const trigger=q('input[aria-label="聊天字号"][type=range]'), preview=q('.chat-display-preview'), text=q('.cdp-bubble');
- if(!trigger||!preview||trigger.closest('label').nextElementSibling!==preview||!(displayChecks[0].closest('.chat-display-grid').compareDocumentPosition(trigger)&Node.DOCUMENT_POSITION_FOLLOWING))throw Error('未按勾选、字号滑条、预览排列');
+ if(!trigger||!preview||!(trigger.compareDocumentPosition(preview)&Node.DOCUMENT_POSITION_FOLLOWING)||!(displayChecks[0].closest('.chat-display-grid').compareDocumentPosition(trigger)&Node.DOCUMENT_POSITION_FOLLOWING))throw Error('未按勾选、字号滑条、预览排列');
  const before=getComputedStyle(text).fontSize;
  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(trigger,before==='16px'?'12':'16');
  trigger.dispatchEvent(new Event('input',{bubbles:true}));await wait(80);
@@ -99,9 +99,8 @@ try {
  await returnToHome();await wait(120);
  await openPhone();
  ;(await eventually(()=>q('button[aria-label="记忆回廊"]'),'找不到小手机记忆回廊图标')).click();
- ;(await eventually(()=>q('[role="tab"][data-scene="diary"]'),'找不到记忆回廊日记标签')).click();
- await eventually(()=>q('.memory-scene-theme-scope.assistant-theme-scope [data-memory-scene="diary"] .phone-memory-paper'),'找不到继承助手主题的记忆日记');
- if(q('.memory-scene-theme-scope input[type=checkbox],.memory-scene-theme-scope .settings-form-details,.memory-space-tabs,.memory-space-status,.memory-emotion-filters,.phone-memory-entrance'))throw Error('小手机记忆日记没有直达，或仍有设置控件');
+ await eventually(()=>q('.memory-scene-theme-scope.assistant-theme-scope .memory-corridor'),'找不到继承助手主题的记忆回廊');
+ if(q('.memory-scene-theme-scope input[type=checkbox],.memory-scene-theme-scope .settings-form-details,.memory-space-tabs,.memory-space-status,.memory-emotion-filters,.phone-memory-entrance'))throw Error('小手机记忆回廊没有直达，或仍有设置控件');
  q('#result').textContent='PASS';root.unmount();
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>

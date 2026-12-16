@@ -283,7 +283,7 @@ test('自主生活接入真实组件，定时闹钟哨兵可自设', () => {
   const layout = read('src/AppLayout.tsx')
   const sections = read('src/layout/sections.ts')
   assert.match(sections, /'工作流':\['定时与闹钟','自主生活'\]/)
-  assert.match(sections, /'外观与主题':\['全局主题','聊天展示','表情包管理'\]/)
+  assert.match(sections, /'外观与主题':\['全局主题','聊天展示','表情包管理','Token量'\]/)
   assert.doesNotMatch(sections, /\['自主与工具'/)
   assert.doesNotMatch(sections, /\['主动任务'|\['工具与扩展'/)
   assert.match(layout, /tools=\{<SettingsTools\/>\}/)

@@ -28,7 +28,7 @@ try{
  root.render(React.createElement(App))
  await until(()=>q('.qj-home')?.textContent.includes('原来在这里。'),'缺少现有状态短语')
  await openSettings()
- await hit('.qj-row span','工作流')
+ await hit('.qj-row span','自主生活')
  await hit('.qj-settings-tabs [role=tab]','自主生活')
  await hit('.qj-autonomy-reserved-action','查看已有设置')
  const toggle=await until(()=>[...document.querySelectorAll('label')].find(el=>el.textContent.trim()==='自动更新主页短语')?.querySelector('input'),'入口缺少主页短语开关')

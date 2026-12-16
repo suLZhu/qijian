@@ -32,7 +32,7 @@ export const settingsDirectoryLabels: Partial<Record<SettingsSection,string>> = 
 
 /** 二级页面和需要独立选择助手的功能统一登记。 */
 export const settingTabs: Record<string, readonly string[]> = {
-  '外观与主题':['全局主题','聊天展示','表情包管理'],
+  '外观与主题':['全局主题','聊天展示','表情包管理','Token量'],
   '模型功能':['生图','语音','听觉'],
   'AI 用量账本':['Token 汇总'],
   '工作流':['定时与闹钟','自主生活'],

@@ -23,7 +23,7 @@ try{
   if(!q('[data-person="'+target+'"]'))throw Error(section+'/'+tab+' 内容未随助手切换')
   q('.qj-topbar [aria-label="返回"]').click();await wait(80)
  }
- find('.qj-row span','工作流').click();await wait(120)
+ find('.qj-row span','自主生活').click();await wait(120)
  find('.qj-settings-tabs button','自主生活').click();await wait(80)
  if(q('.qj-topbar [aria-label="切换助手"]'))throw Error('自主生活不应出现重复助手切换胶囊')
  for(const person of ['b','a']){

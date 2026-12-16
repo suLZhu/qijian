@@ -1191,9 +1191,9 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .shell .mcp-token-eye{flex:0 0 auto;height:32px!important;min-height:32px!important;padding:0 10px!important;border-radius:8px!important;border:1px solid var(--line,#e2d9cc)!important;background:var(--card,#fffdf9)!important;color:var(--muted,#8a7d6d)!important;font-size:11px!important;box-shadow:none!important}
 
 /* Settings preview has a single subtle surface; real chat tokens supply the bubbles. */
-.chat-display-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;margin-top:4px}
-.chat-display-option{display:flex;flex-direction:row-reverse;align-items:center;justify-content:space-between;gap:7px;min-height:36px;padding:4px 0;min-width:0}
-.chat-display-option input{flex:none}
+.chat-display-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px;row-gap:2px;margin-top:6px}
+.chat-display-option{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;min-height:30px;padding:2px 0;min-width:0;cursor:pointer}
+.chat-display-option input{flex:none;inline-size:16px;block-size:16px;margin:0;accent-color:var(--accent-color)}
 .chat-display-settings .chat-display-option span{font-size:var(--type-caption);color:var(--text-primary);min-width:0;overflow-wrap:anywhere}
 .chat-display-preview span,.chat-display-option span{margin:0}
 .chat-display-font{margin-block:var(--space-1)}
@@ -2992,3 +2992,20 @@ body.has-pack .settings-screen{
 
 .unlock-card-face{display:inline-block;animation:unlock-eye-roll 1.6s ease-in-out infinite;transform-origin:50% 60%}
 @keyframes unlock-eye-roll{0%,100%{transform:translateY(0) rotate(0deg)}25%{transform:translateY(-6px) rotate(-14deg) scale(1.15)}50%{transform:translateY(0) rotate(10deg)}75%{transform:translateY(-4px) rotate(-8deg) scale(1.08)}}
+
+.chat-display-settings .chat-display-font{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:12px;row-gap:2px;margin-block:8px 2px}
+.chat-display-settings .chat-display-font>span:first-child{grid-column:1}
+.chat-display-settings .chat-display-font output{grid-column:2;text-align:end;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.chat-display-settings .chat-display-font .qj-range-control{grid-column:1/-1}
+.chat-display-settings .chat-avatar-shape{margin-block:10px 4px;flex-wrap:nowrap}
+.chat-display-settings .chat-avatar-shape-options{gap:8px;margin-inline-start:auto}
+.chat-display-settings .chat-avatar-shape-options button{min-block-size:32px;padding:0 14px}
+.chat-display-settings .chat-display-preview{margin-block-start:8px;border-radius:var(--radius-card,12px)}
+.chat-display-settings .chat-thinking-settings{gap:2px;margin:12px 0 4px}
+.chat-display-settings .chat-thinking-settings h3{margin:0 0 2px;font-size:var(--type-caption)}
+.chat-display-settings .chat-injection-settings{margin-block-start:12px}
+.chat-display-settings .chat-tool-limit{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:34px}
+.chat-display-settings .chat-display-font{grid-template-areas:"label value" "track track"}
+.chat-display-settings .chat-display-font>span:first-child{grid-area:label}
+.chat-display-settings .chat-display-font output{grid-area:value}
+.chat-display-settings .chat-display-font .qj-range-control{grid-area:track}

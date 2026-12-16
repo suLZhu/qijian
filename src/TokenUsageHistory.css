@@ -85,3 +85,9 @@
 .qj-token-price-field span{margin-inline-start:auto}
 
 /* 179 CI 重跑：本地核心场景 104 全过 */
+.qj-token-fee-mode .soft-select-trigger{block-size:24px;min-block-size:24px;max-block-size:24px;padding-block:0;line-height:1.2;align-items:center}
+.qj-token-fee-mode .soft-select-trigger i{font-size:10px;line-height:1}
+.shell .qj-token-fee-mode .soft-select>button.soft-select-trigger{height:24px;min-height:24px;max-height:24px}
+body.base-ui .qj-token-fee-mode .soft-select>button.soft-select-trigger{height:24px!important;min-height:24px!important;max-height:24px!important;padding-block:0!important}
+.qj-token-fee-mode .soft-select>button.soft-select-trigger{box-sizing:border-box!important}
+.qj-turn-tokens .qj-token-fee-mode .soft-select>button.soft-select-trigger,.qj-token-summary .qj-token-fee-mode .soft-select>button.soft-select-trigger{height:24px!important;min-height:24px!important;max-height:24px!important;min-block-size:24px!important;padding-block:0!important;box-sizing:border-box!important}

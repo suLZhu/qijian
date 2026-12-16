@@ -138,6 +138,7 @@ import { confirmDialog } from './uiDialog'
 import { createHistoryIndex, historyPreflight, parseNaturalTimeRange, HISTORY_TOOL_LIMITS } from './historyIndex.mjs'
 import { proposeRepeatedMentionCandidates, listRepeatedMentionCandidates, decideRepeatedMentionCandidate, formatRepeatedMentionPush } from './repeatedMentions.mjs'
 import { CONTEXT_LIMITS, planCompaction, conversationExcerpt, buildSummarySystemMessage, searchCurrentConversation, searchMessageList, asksForCurrentDetail, asksForOlderChat, leanHistoryStart, clipLeanHistoryContent } from './contextCompression.mjs'
+import { assembleRequestMessages, sortToolsStable, summarizeToolResult } from './contextAssembly.mjs'
 import { IconPlus, IconEye, IconEyeOff, IconClose, IconEdit, IconWarning, IconMail, IconCheck, IconPlug, IconChevronRight } from './icons'
 import { reportToolCallStart, reportToolCallEnd, classifyToolError, previousReplyToolRun, type ToolCallSource } from './toolCalls'
 import {projectTraceResult} from './toolTracePresentation.mjs'
@@ -2058,18 +2059,13 @@ export default function App() {
       const lastVisible=history.at(-1)
       const pulseFollowUp=!options.agent&&lastVisible?.role==='assistant'&&lastVisible.nonFactual&&
         lastVisible.taskRunId?.startsWith('pulse-')&&Date.now()-Date.parse(lastVisible.at||'')<12*3600000?lastVisible.content.slice(0,160):''
-      const requestMessages:any[]=[
-        ...(system?[{role:'system',content:system}]:[]),
-        ...injectionParts.map(content=>({role:'system',content})),
-        ...(summaryPart?[{role:'system',content:summaryPart}]:[]),
-        ...(localRecallContext?[{role:'system',content:localRecallContext}]:[]),
-        ...(recalledContext?[{role:'system',content:recalledContext}]:[]),
-        ...(dreamContext?[{role:'system',content:dreamContext}]:[]),
-        ...(albumPart?[{role:'system',content:albumPart}]:[]),
-        ...historyWithWorld,
-        ...(pulseFollowUp?[{role:'assistant',content:pulseFollowUp}]:[]),
-        {role:'user',content:currentContent},
-      ]
+      // 缓存严谨版：稳定前缀（system+摘要+历史）在前，动态注入/召回放尾部。
+      const requestMessages:any[]=assembleRequestMessages({
+        system,summary:summaryPart,
+        history:[...historyWithWorld,...(pulseFollowUp?[{role:'assistant',content:pulseFollowUp}]:[])],
+        dynamicTail:[...injectionParts,localRecallContext,recalledContext,dreamContext,albumPart],
+        user:{role:'user',content:currentContent},
+      })
       const depthWorld:string[]=[]
       for(const targetRole of ['system','user'])for(const e of matched.filter(e=>e.target===targetRole&&e.position==='depth').slice(0,4)){
         const at=Math.max(system?1:0,requestMessages.length-1-Math.max(0,e.depth))
@@ -2221,7 +2217,7 @@ export default function App() {
         const requestBody:any={model:aggregate?logicalId:activeModel.model.trim(),messages:requestMessages,stream:true,stream_options:{include_usage:true}}
         const roundTools=wrapUpRound?[]:(adaptivePlan?.schemas(round+1<toolBudget.roundLimit)??eligibleTools.filter(tool=>!isOpeningComplete(tool.function.name))).filter(tool=>!stopLatentAppend||toolRoutes.get(tool.function.name)?.name!=='latent_append')
         if(roundTools.length){
-          requestBody.tools=roundTools;requestBody.tool_choice='auto'
+          requestBody.tools=sortToolsStable(roundTools);requestBody.tool_choice='auto'
           if(turnTokens)turnTokens.tools+=estimateTokenText(JSON.stringify(roundTools))
         }
         const submittedTools=new Set(roundTools.map(tool=>tool.function.name))
@@ -2386,7 +2382,7 @@ export default function App() {
               try{const loadedIds=(result.loaded||[]).map((row:any)=>typeof row==='string'?row:row?.name).filter(Boolean)
                 if(loadedIds.length)localStorage.setItem(rememberedToolsKey,JSON.stringify([...new Set([...loadedIds,...rememberedTools])].slice(0,12)))}catch{}
             }catch{result={loaded:[],message:'无法查找工具，请继续用已有信息回答。'}}
-            requestMessages.push({role:'tool',tool_call_id:call.id,content:JSON.stringify(result)})
+            requestMessages.push({role:'tool',tool_call_id:call.id,content:summarizeToolResult(JSON.stringify(result))})
             continue
           }
           if(latentOpening?.begin(route)===false){
@@ -2684,7 +2680,7 @@ export default function App() {
             if (toolPayloadChars > 30000) {
               payload = payload.slice(0, 1500) + '\n[本轮工具结果总量超限，已截断；需要细节请重新按关键词查询]'
             }
-            requestMessages.push({role:'tool',tool_call_id:call.id,content:payload})
+            requestMessages.push({role:'tool',tool_call_id:call.id,content:summarizeToolResult(payload)})
           }
         }
         {
