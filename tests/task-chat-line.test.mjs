@@ -40,9 +40,9 @@ test('接线：own-time/试运行回复真进对话并带细线条，闹钟投�
   assert.match(app, /options\.agent && !options\.agent\.deliverToChat/)
   assert.match(app, /taskRunId:options\.agent\.id,taskDetails:options\.agent\.taskDetails/)
   // 每日定时：细线条详情 + 回复进对话 + 通知，不再靠脉冲重复投递同一句
-  assert.match(app, /deliverToChat:true,taskDetails:routineTaskDetails\(routines\),contextNote:'定时任务'/)
+  assert.match(app, /deliverToChat:true,taskDetails:routineTaskDetails\(routines\),contextNote:'工作流'/)
   // 试运行同样进对话带细线条
-  assert.match(app, /deliverToChat:true,taskDetails:trialTaskDetails\(row\),contextNote:'定时任务'/)
+  assert.match(app, /deliverToChat:true,taskDetails:trialTaskDetails\(row\),contextNote:'工作流'/)
   // 自定闹钟：检查点详情随脉冲消息落进对话
   assert.match(app, /checkpointTaskDetails\(dueCheckpoint\)/)
   const layout = readFileSync(new URL('../src/AppLayout.tsx', import.meta.url), 'utf8')

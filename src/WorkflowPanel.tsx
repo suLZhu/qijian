@@ -1,6 +1,6 @@
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {useEffect,useRef,useState,type FormEvent} from 'react'
-import {IconArrowDown,IconArrowUp,IconPlus,IconTrash} from './icons'
+import {IconArrowDown,IconArrowUp,IconBack,IconPlus,IconTrash} from './icons'
 import {SoftSelect} from './SoftSelect'
 import {TimeSelect} from './TimeSelect'
 import {pushBackHandler} from './backStack.mjs'
@@ -10,7 +10,7 @@ import './WorkflowPanel.css'
 import {apiFetch} from './apiBase.mjs'
 import {loadChatMcpMount} from './chatMcpMount.mjs'
 import {workflowMcpAuto,workflowMcpKey} from './workflowMcp.mjs'
-import {listAlarms,cancelAlarm,setAlarmPaused,addRoutine,updateRoutine,setCheckpoint,setSentinelCheck,LIFE_EVENT,listLifeWorkflows,setLifeWorkflowPaused} from './autonomyLife.mjs'
+import {setAlarmPaused,LIFE_EVENT,listLifeWorkflows,setLifeWorkflowPaused,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,migrateLegacyLifeToWorkflows,readLife} from './autonomyLife.mjs'
 import {autonomyWakeStatus,openExactAlarmSettings} from './autonomyWake.mjs'
 
 export type WorkflowPanelProps={
@@ -188,120 +188,188 @@ export function WorkflowPanel(props:WorkflowPanelProps){
   </section>
 
   return <section className="workflow-panel" aria-label="自主生活">
-    <AlarmList people={people} scope={scope} defaultAssistant={target} onTrialRun={props.onTrialRun}/>
-    {!!workflows.some(w=>w.enabled)&&onMigrate&&<section className="workflow-block"><p className="workflow-note">还有旧定时没转过来。</p><button type="button" onClick={()=>void perform('migrate',async()=>{setNotice(await onMigrate())},'')}>转成定时任务</button></section>}
+    <WorkflowList people={people} scope={scope} defaultAssistant={target} onTrialRun={props.onTrialRun}/>
+    {!!workflows.some(w=>w.enabled)&&onMigrate&&<section className="workflow-block"><p className="workflow-note">还有旧工作流没转过来。</p><button type="button" onClick={()=>void perform('migrate',async()=>{setNotice(await onMigrate())},'')}>转成工作流</button></section>}
     {message}
   </section>
 }
 
-const alarmKind={checkpoint:'自定闹钟',routine:'每日定时',sentinel:'哨兵查岗'} as const
-function AlarmList({people,scope,defaultAssistant,onTrialRun}:{people:{id:string;name:string}[];scope:string;defaultAssistant:string;onTrialRun?:WorkflowPanelProps['onTrialRun']}){
+
+// 自主生活只剩工作流（196）：旧定时/闹钟迁成工作流卡，晚安查岗内核保留、
+// 只以工作流卡呈现。助手自己定的和用户看到的是同一种卡、同一种节点图。
+function WorkflowList({people,scope,defaultAssistant,onTrialRun}:{people:{id:string;name:string}[];scope:string;defaultAssistant:string;onTrialRun?:WorkflowPanelProps['onTrialRun']}){
   const [,setTick]=useState(0)
   const [wake,setWake]=useState<any>(null)
-  useEffect(()=>{void autonomyWakeStatus().then(setWake)},[])
   const [form,setForm]=useState<any>(null)
   const [trial,setTrial]=useState<Record<string,string>>({})
+  const [openKey,setOpenKey]=useState('')
+  const targets=people.filter(person=>!scope||scope==='all'||person.id===scope)
+  useEffect(()=>{void autonomyWakeStatus().then(setWake)},[])
+  useEffect(()=>{for(const person of targets)migrateLegacyLifeToWorkflows(person.id)},[targets.map(p=>p.id).join(',')])
   useEffect(()=>{
     const refresh=()=>setTick(t=>t+1)
     window.addEventListener(LIFE_EVENT,refresh)
     const timer=setInterval(refresh,30000)
     return ()=>{window.removeEventListener(LIFE_EVENT,refresh);clearInterval(timer)}
   },[])
-  const targets=people.filter(person=>!scope||scope==='all'||person.id===scope)
-  const rows=targets.flatMap(person=>listAlarms(person.id).map((alarm:any)=>({...alarm,assistantId:person.id,assistantName:person.name})))
-    .sort((a:any,b:any)=>(a.wakeAt||Infinity)-(b.wakeAt||Infinity))
-  async function remove(row:any){
-    if(!await confirmDialog({title:'删除定时任务',message:'永久删除'+row.assistantName+'的'+alarmKind[row.kind as keyof typeof alarmKind]+'？',confirmLabel:'删除',danger:true}))return
-    cancelAlarm(row.assistantId,row.kind,row.id);setTick(t=>t+1)
-  }
-  function openNew(){setForm({kind:'routine',assistantId:defaultAssistant||people[0]?.id||'',name:'',instruction:'',time:'10:00',days:[],minutes:60,at:''})}
-  function openEdit(row:any){
-    if(row.kind==='routine')setForm({kind:'routine',id:row.id,assistantId:row.assistantId,name:row.name||'',instruction:row.reason||'',time:row.time,days:row.days||[]})
-    else if(row.kind==='checkpoint')setForm({kind:'checkpoint',assistantId:row.assistantId,name:'',instruction:row.reason||'',minutes:Math.max(1,Math.round((row.paused?row.remainingMs:row.wakeAt-Date.now())/60000))})
-    else setForm({kind:'sentinel',assistantId:row.assistantId,name:'',instruction:'',minutes:Math.max(1,Math.round((row.paused?row.remainingMs:row.wakeAt-Date.now())/60000))})
+  const refresh=()=>setTick(t=>t+1)
+  const cards=targets.flatMap(person=>{
+    const rows=listLifeWorkflows(person.id).map((w:any)=>({...w,assistantId:person.id,assistantName:person.name,kind:'workflow'}))
+    const life=readLife(person.id), sen=life.sentinel
+    if(sen.nextCheckAt||sen.pausedMs)rows.push({id:'sentinel',kind:'sentinel',assistantId:person.id,assistantName:person.name,
+      name:'晚安查岗',description:'他说晚安后隔一会看看睡了没，没睡就提醒，睡着了就安静。',
+      steps:[{kind:'wake',text:'他说晚安后开始'},{kind:'free',text:'看看他睡了没，没睡提醒他睡'},{kind:'report',text:'确认睡着就安静，不再打扰'}],
+      trigger:{type:'self',time:'',days:[]},nextWakeAt:sen.nextCheckAt,nextWakeReason:'下一次检查',
+      paused:!!sen.pausedMs,runs:[],source:'assistant',deleteAfterRun:false,createdAt:sen.goodnightAt||0,updatedAt:sen.lastCheckAt||0})
+    return rows
+  }).sort((a:any,b:any)=>(a.paused?1:0)-(b.paused?1:0)||(a.nextWakeAt||Infinity)-(b.nextWakeAt||Infinity))
+  const open=cards.find((w:any)=>w.assistantId+':'+w.id===openKey)
+  function openNew(){setForm({assistantId:defaultAssistant||people[0]?.id||'',name:'',instruction:'',triggerType:'daily',time:'10:00',days:[],minutes:60,deleteAfterRun:true})}
+  function openEdit(w:any){
+    setForm({id:w.id,assistantId:w.assistantId,name:w.name,instruction:w.steps?.find((st:any)=>st.kind==='free')?.text||'',
+      triggerType:w.trigger?.type||'self',time:w.trigger?.time||'10:00',days:w.trigger?.days||[],
+      minutes:w.nextWakeAt?Math.max(1,Math.round((w.nextWakeAt-Date.now())/60000)):60,deleteAfterRun:w.deleteAfterRun===true})
   }
   function saveForm(e:FormEvent){e.preventDefault();if(!form)return
-    let ok:any=null
-    if(form.kind==='routine')ok=form.id?updateRoutine(form.assistantId,form.id,form):addRoutine(form.assistantId,{...form,id:'routine-user-'+Date.now()})
-    else if(form.kind==='checkpoint')ok=setCheckpoint(form.assistantId,{goal:form.instruction,reason:form.instruction,wakeInMinutes:Number(form.minutes)})
-    else ok=setSentinelCheck(form.assistantId,Number(form.minutes))
-    if(ok){setForm(null);setTick(t=>t+1)}
+    const input:any={name:form.name.trim()||'自由活动',source:'user',
+      description:form.triggerType==='daily'?'每天 '+form.time+' 唤起：'+form.instruction:form.instruction,
+      trigger:{type:form.triggerType,time:form.time,days:form.days},
+      steps:[{kind:'wake',text:form.triggerType==='daily'?'每天 '+form.time+' 唤醒':'到点唤醒'},
+        {kind:'free',text:form.instruction},{kind:'report',text:'回来汇报，并决定需不需要下一次主动唤醒'}],
+      deleteAfterRun:form.triggerType==='once'&&form.deleteAfterRun}
+    if(form.triggerType==='once')input.nextWakeInMinutes=Number(form.minutes)
+    const ok=form.id?updateLifeWorkflow(form.assistantId,form.id,input):createLifeWorkflow(form.assistantId,input)
+    if(ok){setForm(null);refresh()}
   }
-  return <section className="workflow-list workflow-block" aria-label="定时任务、闹钟与哨兵">
-    <h3>定时任务、闹钟与哨兵</h3>
-    <p className="workflow-note">他定的和你定的都在这里，能新建、编辑、取消。没有就是没定上。</p>
+  async function remove(w:any){
+    if(!await confirmDialog({title:'删除工作流',message:'永久删除「'+w.name+'」？',confirmLabel:'删除',danger:true}))return
+    deleteLifeWorkflow(w.assistantId,w.id);setOpenKey('');refresh()
+  }
+  function toggle(w:any){
+    if(w.kind==='sentinel')setAlarmPaused(w.assistantId,'sentinel','sentinel',!w.paused)
+    else setLifeWorkflowPaused(w.assistantId,w.id,!w.paused)
+    refresh()
+  }
+  function runTrial(w:any){
+    if(!onTrialRun)return
+    const key=w.assistantId+':'+w.id
+    setTrial(t=>({...t,[key]:'running'}))
+    void onTrialRun(w.assistantId,{kind:'workflow',id:w.id,name:w.name,steps:w.steps})
+      .then(msg=>setTrial(t=>({...t,[key]:msg})))
+      .catch((e:any)=>setTrial(t=>({...t,[key]:'试运行失败：'+(e instanceof Error?e.message:'请重试')})))
+  }
+  if(open)return <WorkflowNodeGraph w={open} trial={trial[open.assistantId+':'+open.id]}
+    onBack={()=>setOpenKey('')} onToggle={()=>toggle(open)} onTrial={onTrialRun&&open.kind!=='sentinel'?()=>runTrial(open):undefined}
+    onEdit={open.source!=='assistant'?()=>openEdit(open):undefined} onDelete={open.source!=='assistant'?()=>void remove(open):undefined}
+    form={form} setForm={setForm} people={people} saveForm={saveForm}/>
+  return <section className="workflow-list workflow-block" aria-label="工作流">
+    <h3>工作流</h3>
+    <p className="workflow-note">他们自己定的和你定的都在这里，点卡片看节点。没有就是没定上。</p>
     {wake?.available&&!wake.exact&&<p className="workflow-note">精确闹钟还没授权，后台唤醒可能不准时。<button type="button" onClick={()=>void openExactAlarmSettings()}>去授权</button></p>}
-    {wake?.available&&wake.exact&&<p className="workflow-note">后台精确闹钟已授权。</p>}
-    <button type="button" className="workflow-add-step" onClick={openNew}><IconPlus size={15}/> 新建定时 / 闹钟 / 哨兵</button>
-    {form&&<form className="workflow-editor" onSubmit={saveForm}>
-      <Select label="类型" value={form.kind} options={[{value:'routine',label:'每日定时'},{value:'checkpoint',label:'一次性闹钟'},{value:'sentinel',label:'哨兵查岗'}]} onChange={kind=>setForm({...form,kind,id:undefined})}/>
-      <div className="workflow-field"><span>助手</span><SoftSelect ariaLabel="助手" value={form.assistantId} options={people.map(p=>({value:p.id,label:p.name}))} onChange={assistantId=>setForm({...form,assistantId})}/></div>
-      {form.kind==='routine'&&<>
-        <label className="workflow-field">名称<input maxLength={80} value={form.name} placeholder="比如 论坛探索" onChange={e=>setForm({...form,name:e.target.value})}/></label>
-        <div className="workflow-field"><span>每天时间</span><TimeSelect label="每天时间" value={form.time} onChange={time=>setForm({...form,time})}/></div>
-        <div className="workflow-days" aria-label="星期">{[1,2,3,4,5,6,0].map((day,i)=><Check key={day} label={'周'+'一二三四五六日'[i]} checked={(form.days||[]).includes(day)} onChange={c=>setForm({...form,days:c?[...(form.days||[]),day]:(form.days||[]).filter((x:number)=>x!==day)})}/>)}</div>
-        <p className="workflow-note">不勾星期就是每天。</p>
-      </>}
-      {form.kind!=='routine'&&<label className="workflow-field">{form.kind==='sentinel'?'多少分钟后查岗':'多少分钟后唤醒'}<input type="number" min={1} max={10080} required value={form.minutes} onChange={e=>setForm({...form,minutes:e.target.value})}/></label>}
-      {form.kind!=='sentinel'&&<ExpandableTextarea fieldLabel={form.kind==='routine'?'到点做什么':'唤醒理由 / 要做什么'} fieldClassName="workflow-text" required rows={2} value={form.instruction} onChange={e=>setForm({...form,instruction:e.target.value})}/>}
-      <footer className="workflow-editor-actions"><button type="submit">{form.id?'保存修改':'设定'}</button><button type="button" onClick={()=>setForm(null)}>取消</button></footer>
-    </form>}
-    <LifeWorkflowCards people={targets} onTrialRun={onTrialRun} trial={trial} setTrial={setTrial} refresh={()=>setTick(t=>t+1)}/>
-    {!rows.length&&!form&&<p className="workflow-note workflow-empty">现在没有任何定时任务、闹钟或哨兵。</p>}
-    {rows.map((row:any)=>{
-      const key=row.assistantId+':'+row.kind+':'+row.id
-      return <details className="workflow-alarm" key={key}>
-        <summary><b>{row.assistantName} · {alarmKind[row.kind as keyof typeof alarmKind]}{row.name?' · '+row.name:''}</b><span>{row.paused?'已取消':row.kind==='routine'?row.time:row.wakeAt?new Date(row.wakeAt).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):'—'}</span></summary>
-        <div className="workflow-alarm-actions">
-          {row.kind!=='sentinel'&&onTrialRun&&<button type="button" disabled={trial[key]==='running'} onClick={()=>{setTrial(t=>({...t,[key]:'running'}));void onTrialRun(row.assistantId,row).then(msg=>setTrial(t=>({...t,[key]:msg}))).catch((e:any)=>setTrial(t=>({...t,[key]:'试运行失败：'+(e instanceof Error?e.message:'请重试')})))}}>{trial[key]==='running'?'试运行中…':'试运行'}</button>}
-          <button type="button" onClick={()=>openEdit(row)}>编辑</button>
-          <details className="workflow-alarm-more"><summary>更多</summary><div>
-            <button type="button" onClick={()=>{setAlarmPaused(row.assistantId,row.kind,row.id,!row.paused);setTick(t=>t+1)}}>{row.paused?'恢复':'取消'}</button>
-            <button type="button" onClick={()=>void remove(row)}>删除</button>
-          </div></details>
-        </div>
-        <p>下次唤醒：{!row.paused&&row.wakeAt?<time dateTime={new Date(row.wakeAt).toISOString()}>{new Date(row.wakeAt).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',weekday:'short'})}</time>:'—'}
-          {row.kind==='routine'&&<> · {row.days?.length?'周'+row.days.map((d:number)=>'日一二三四五六'[d]).join('、'):'每天'} {row.time}</>} · {row.status}</p>
-        {row.reason&&<p className="workflow-note">{row.kind==='routine'?'做什么':'理由'}：{row.reason}</p>}
-        {row.lastFiredDay&&<p className="workflow-note">上次执行：{row.lastFiredDay}</p>}
-        {trial[key]&&trial[key]!=='running'&&<p className="workflow-note" role="status">{trial[key]}</p>}
-      </details>
-    })}
+    {form&&<WorkflowForm form={form} setForm={setForm} people={people} saveForm={saveForm}/>}
+    {!cards.length&&!form&&<p className="workflow-note workflow-empty">现在没有任何工作流。聊起来时他们会自己定。</p>}
+    {cards.map((w:any)=><WorkflowCard key={w.assistantId+':'+w.id} w={w} onOpen={()=>setOpenKey(w.assistantId+':'+w.id)} onToggle={()=>toggle(w)}/>)}
+    <button type="button" data-icon-action="" className="workflow-fab" aria-label="新建工作流" onClick={openNew}><IconPlus size={22}/></button>
   </section>
 }
 
-function LifeWorkflowCards({people,onTrialRun,trial,setTrial,refresh}:{people:{id:string;name:string}[];onTrialRun?:WorkflowPanelProps['onTrialRun'];trial:Record<string,string>;setTrial:any;refresh:()=>void}){
-  const cards=people.flatMap(person=>listLifeWorkflows(person.id).map((w:any)=>({...w,assistantId:person.id,assistantName:person.name})))
-  const fmt=(at:number)=>at?new Date(at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'—'
-  return <section aria-label="他们自己的工作流">
-    <h3>他们自己的工作流</h3>
-    <p className="workflow-note">工作流是给他们自己定的，你能看、能暂停、能试运行，不替他们排。</p>
-    {!cards.length&&<p className="workflow-note">他们还没给自己定工作流。聊起来时他们会自己定。</p>}
-    {cards.map((w:any)=>{
-      const key=w.assistantId+':workflow:'+w.id
-      const last=w.runs?.at(-1)
-      return <article className="life-workflow-card" key={key}>
-        <header><b>{w.name}</b><span>{w.assistantName}</span></header>
-        <ol className="life-workflow-steps">
-          {w.steps.map((st:any,i:number)=><li key={i}><i/>{st.text}</li>)}
-        </ol>
-        <p className="life-workflow-meta">{last?<>上次跑：{fmt(last.at)}{last.trial?'（试运行）':''}{last.failed?' · 没跑成':''} ✓</>:'还没跑过'}
-          {' · '}下次唤醒：{w.paused?'已暂停':w.nextWakeAt?fmt(w.nextWakeAt):'未定'}{w.nextWakeReason?'（'+w.nextWakeReason+'）':''}</p>
-        <div className="workflow-alarm-actions">
-          {onTrialRun&&<button type="button" disabled={trial[key]==='running'} onClick={()=>{setTrial((t:any)=>({...t,[key]:'running'}));void onTrialRun(w.assistantId,{kind:'workflow',id:w.id,name:w.name,steps:w.steps}).then(msg=>setTrial((t:any)=>({...t,[key]:msg}))).catch((e:any)=>setTrial((t:any)=>({...t,[key]:'试运行失败：'+(e instanceof Error?e.message:'请重试')})))}}>{trial[key]==='running'?'试运行中…':'试运行 ›'}</button>}
-          <button type="button" onClick={()=>{setLifeWorkflowPaused(w.assistantId,w.id,!w.paused);refresh()}}>{w.paused?'恢复':'暂停'}</button>
-        </div>
-        {!!w.runs?.length&&<details className="workflow-receipt"><summary>执行记录<span className="workflow-receipt-arrow"/></summary>
-          <div className="workflow-receipt-content"><ol>{[...w.runs].reverse().map((r:any,i:number)=><li key={i}>
-            <b>{fmt(r.at)}{r.trial?' · 试运行':''}{r.failed?' · 没跑成':''}</b>
-            <small>调用工具 {r.toolCalls||0} 次{r.nextWakeAt?' · 下次唤醒 '+fmt(r.nextWakeAt):' · 没定下一次唤醒'}</small>
-            {r.summary&&<p className="workflow-receipt-text">{r.summary}</p>}
-          </li>)}</ol></div>
-        </details>}
-        {trial[key]&&trial[key]!=='running'&&<p className="workflow-note" role="status">{trial[key]}</p>}
-      </article>
-    })}
+const fmtAt=(at:number)=>at?new Date(at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'—'
+function agoText(at:number){
+  if(!at)return ''
+  const mins=Math.max(0,Math.round((Date.now()-at)/60000))
+  if(mins<60)return mins<=1?'刚刚':mins+' 分钟前'
+  if(mins<1440)return Math.round(mins/60)+' 小时前'
+  return Math.round(mins/1440)+' 天前'
+}
+function triggerLabel(w:any){
+  if(w.kind==='sentinel')return '他说晚安后'
+  if(w.trigger?.type==='daily')return '每天 '+(w.trigger.time||'')
+  if(w.trigger?.type==='once')return w.nextWakeAt?fmtAt(w.nextWakeAt):'一次性'
+  return '自己定下一次'
+}
+function WorkflowCard({w,onOpen,onToggle}:{w:any;onOpen:()=>void;onToggle:()=>void}){
+  const last=w.runs?.at(-1)
+  const done=(w.runs||[]).filter((r:any)=>!r.failed).length
+  const rate=w.runs?.length?Math.round(done/w.runs.length*100):null
+  const desc=w.description||w.steps?.find((st:any)=>st.kind==='free')?.text||''
+  return <article className={'life-workflow-card'+(w.paused?' is-paused':'')}>
+    <header>
+      <button type="button" className="life-workflow-title" onClick={onOpen}><b>{w.name} · {w.assistantName}</b></button>
+      {w.paused&&<span className="life-workflow-off">已停用</span>}
+      <button type="button" role="switch" aria-checked={!w.paused} aria-label={(w.paused?'启用':'停用')+w.name}
+        className={'life-workflow-switch'+(w.paused?'':' on')} onClick={onToggle}><i/></button>
+    </header>
+    <button type="button" className="life-workflow-body" onClick={onOpen}>
+      {desc&&<p className="life-workflow-desc">{desc}</p>}
+      <p className="life-workflow-status">
+        <span>{last?(last.failed?'✕ 没跑成':'✓ 执行成功')+' · '+agoText(last.at):w.paused?'已停用':'还没跑过'}</span>
+        {rate!==null&&<b>{rate}%</b>}
+      </p>
+      <p className="life-workflow-foot">
+        <span>{(w.steps?.length||0)} 节点</span><span>▶ {(w.runs?.length||0)}</span>
+        <span className="life-workflow-next">{w.paused?'':w.nextWakeAt?'下次 '+fmtAt(w.nextWakeAt):triggerLabel(w)}</span>
+      </p>
+    </button>
+  </article>
+}
+
+function WorkflowNodeGraph({w,trial,onBack,onToggle,onTrial,onEdit,onDelete,form,setForm,people,saveForm}:any){
+  const free=w.steps?.find((st:any)=>st.kind==='free')?.text||w.name
+  const nodes=[
+    {tag:'▶ 触发',text:triggerLabel(w),cls:'is-trigger'},
+    {tag:'⚙ 执行',text:free.length>42?free.slice(0,42)+'…':free,cls:'is-exec'},
+    {tag:'▶ 触发',text:w.paused?'已停用':w.nextWakeAt?fmtAt(w.nextWakeAt):'自己定下一次',cls:'is-trigger'},
+  ]
+  return <section className="workflow-list workflow-block" aria-label={'工作流 '+w.name}>
+    <header className="workflow-graph-head">
+      <button type="button" data-icon-action="" aria-label="返回工作流列表" onClick={onBack}><IconBack size={18}/></button>
+      <h3>{w.name} · {w.assistantName}</h3>
+      <button type="button" role="switch" aria-checked={!w.paused} aria-label={(w.paused?'启用':'停用')+w.name}
+        className={'life-workflow-switch'+(w.paused?'':' on')} onClick={onToggle}><i/></button>
+    </header>
+    <div className="workflow-canvas">
+      {nodes.map((node,i)=><div key={i} className="workflow-node-wrap">
+        {i>0&&<div className="workflow-link"><span>成功后</span></div>}
+        <div className={'workflow-node '+node.cls}><small>{node.tag}</small><b>{node.text}</b></div>
+      </div>)}
+    </div>
+    <div className="workflow-alarm-actions">
+      {onTrial&&<button type="button" disabled={trial==='running'} onClick={onTrial}>{trial==='running'?'试运行中…':'试运行'}</button>}
+      {onEdit&&<button type="button" onClick={onEdit}>编辑</button>}
+      {onDelete&&<button type="button" onClick={onDelete}>删除</button>}
+    </div>
+    {trial&&trial!=='running'&&<p className="workflow-note" role="status">{trial}</p>}
+    {form&&<WorkflowForm form={form} setForm={setForm} people={people} saveForm={saveForm}/>}
+    {!!w.steps?.length&&<details className="workflow-receipt"><summary>步骤详情<span className="workflow-receipt-arrow"/></summary>
+      <div className="workflow-receipt-content"><ol>{w.steps.map((st:any,i:number)=><li key={i}><p className="workflow-receipt-text">{st.text}</p></li>)}</ol></div>
+    </details>}
+    {!!w.runs?.length&&<details className="workflow-receipt"><summary>执行记录<span className="workflow-receipt-arrow"/></summary>
+      <div className="workflow-receipt-content"><ol>{[...w.runs].reverse().map((r:any,i:number)=><li key={i}>
+        <b>{fmtAt(r.at)}{r.trial?' · 试运行':''}{r.failed?' · 没跑成':''}</b>
+        <small>调用工具 {r.toolCalls||0} 次{r.nextWakeAt?' · 下次唤醒 '+fmtAt(r.nextWakeAt):''}</small>
+        {r.summary&&<p className="workflow-receipt-text">{r.summary}</p>}
+      </li>)}</ol></div>
+    </details>}
   </section>
+}
+
+function WorkflowForm({form,setForm,people,saveForm}:any){
+  return <form className="workflow-editor" onSubmit={saveForm}>
+    <Select label="触发方式" value={form.triggerType} options={[{value:'daily',label:'每天定时'},{value:'once',label:'一次性任务'},{value:'self',label:'自己定下一次'}]} onChange={triggerType=>setForm({...form,triggerType})}/>
+    <div className="workflow-field"><span>助手</span><SoftSelect ariaLabel="助手" value={form.assistantId} options={people.map((p:any)=>({value:p.id,label:p.name}))} onChange={assistantId=>setForm({...form,assistantId})}/></div>
+    <label className="workflow-field">名称<input maxLength={80} value={form.name} placeholder="比如 逛花园" onChange={e=>setForm({...form,name:e.target.value})}/></label>
+    {form.triggerType==='daily'&&<>
+      <div className="workflow-field"><span>每天时间</span><TimeSelect label="每天时间" value={form.time} onChange={time=>setForm({...form,time})}/></div>
+      <div className="workflow-days" aria-label="星期">{[1,2,3,4,5,6,0].map((day,i)=><Check key={day} label={'周'+'一二三四五六日'[i]} checked={(form.days||[]).includes(day)} onChange={c=>setForm({...form,days:c?[...(form.days||[]),day]:(form.days||[]).filter((x:number)=>x!==day)})}/>)}</div>
+      <p className="workflow-note">不勾星期就是每天。</p>
+    </>}
+    {form.triggerType==='once'&&<>
+      <label className="workflow-field">多少分钟后唤醒<input type="number" min={1} max={10080} required value={form.minutes} onChange={e=>setForm({...form,minutes:e.target.value})}/></label>
+      <Check label="结束后自行删掉" checked={form.deleteAfterRun} onChange={deleteAfterRun=>setForm({...form,deleteAfterRun})}/>
+    </>}
+    <ExpandableTextarea fieldLabel="到点做什么" fieldClassName="workflow-text" required rows={2} value={form.instruction} onChange={e=>setForm({...form,instruction:e.target.value})}/>
+    <footer className="workflow-editor-actions"><button type="submit">{form.id?'保存修改':'设定'}</button><button type="button" onClick={()=>setForm(null)}>取消</button></footer>
+  </form>
 }
 
 function Check({label,ariaLabel,checked,onChange,disabled}:{label:string;ariaLabel?:string;checked:boolean;onChange:(value:boolean)=>void;disabled?:boolean}){

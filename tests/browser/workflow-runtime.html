@@ -97,23 +97,23 @@ try{
  // Settings entry: autonomy panel with create/edit/cancel, migrate old timers.
  await openSettings()
  ;(await until(()=>node('.qj-row span','自主生活'),'自主生活导航缺失')).click()
- await until(()=>q('.workflow-panel')?.textContent.includes('定时任务、闹钟与哨兵'),'缺少定时面板')
- check([...document.querySelectorAll('button')].some(b=>b.textContent.includes('新建定时')),'缺少新建入口')
+ await until(()=>q('.workflow-panel')?.textContent.includes('工作流'),'缺少定时面板')
+ check([...document.querySelectorAll('button')].some(b=>b.textContent.includes('新建工作流')||document.querySelector('[aria-label="新建工作流"]')),'缺少新建入口')
  // One-click migration: daily->routine, interval/silence->checkpoint, manual/disabled skipped.
- ;(await until(()=>node('button','转成定时任务'),'缺少一键转自定闹钟')).click()
- await until(()=>q('.workflow-panel [role=status]')?.textContent.includes('已转 3 个为自定闹钟'),'迁移结果没有汇报：'+(q('.workflow-panel [role=status]')?.textContent||''))
+ ;(await until(()=>node('button','转成工作流'),'缺少一键转工作流')).click()
+ await until(()=>q('.workflow-panel [role=status]')?.textContent.includes('已转 3 个为工作流'),'迁移结果没有汇报：'+(q('.workflow-panel [role=status]')?.textContent||''))
  const rawAfter=JSON.parse(localStorage.getItem(WORKFLOW_STORAGE_KEY))
  const byId=id=>rawAfter.find(r=>r.id===id)
  check(!byId('daily-c').enabled&&!byId('run-b').enabled&&!byId('idle-check').enabled&&byId('daily-c').migratedTo==='autonomy-alarm','迁移后旧工作流未停用打标记')
  check(byId('run-a').enabled&&!byId('history-run').enabled&&rawAfter.length===5,'手动/已停用被误迁移或旧数据被删')
- const routine=readLife(a).routines.find(r=>r.sourceWorkflowId==='daily-c')
- check(routine&&routine.time===dailyTime&&routine.instruction.includes('去花园论坛逛逛'),'每日工作流没有转成每日自定闹钟')
- const checkpointA=readLife(a).checkpoint,checkpointB=readLife(b).checkpoint
- check(checkpointA&&checkpointA.wakeAt>now&&checkpointA.goal.includes(setupText),'静默工作流没有转成自定闹钟检查点')
- check(checkpointB&&checkpointB.wakeAt>now&&checkpointB.goal.includes('乙的自动固定文本'),'间隔工作流没有转成自定闹钟检查点')
- ;(await until(()=>node('button','转成定时任务'),'迁移后按钮不见了（手动仍启用）')).click()
+ const daily=readLife(a).workflows.find(w=>w.trigger?.type==='daily')
+ check(daily&&daily.trigger.time===dailyTime&&daily.steps.some(st=>st.text.includes('去花园论坛逛逛')),'每日旧任务没有迁成工作流卡')
+ const onceA=readLife(a).workflows.find(w=>w.trigger?.type==='once'),onceB=readLife(b).workflows.find(w=>w.trigger?.type==='once')
+ check(onceA&&onceA.nextWakeAt>now&&onceA.steps.some(st=>st.text.includes(setupText)),'静默旧任务没有迁成一次性工作流')
+ check(onceB&&onceB.nextWakeAt>now&&onceB.steps.some(st=>st.text.includes('乙的自动固定文本')),'间隔旧任务没有迁成一次性工作流')
+ ;(await until(()=>node('button','转成工作流'),'迁移后按钮不见了（手动仍启用）')).click()
  await until(()=>q('.workflow-panel [role=status]')?.textContent.includes('没有可转的启用中工作流'),'重复迁移没有如实汇报')
- check(readLife(a).routines.filter(r=>r.sourceWorkflowId==='daily-c').length===1,'重复迁移建了重复闹钟')
+ check(readLife(a).workflows.filter(w=>w.trigger?.type==='daily').length===1,'重复迁移建了重复工作流')
  check(localStorage.getItem('ai-home.local.tasks')===legacyBytes,'迁移改写了旧调度行')
  if(q('.setup-later')){q('.setup-later').click();await until(()=>!q('.setup-sheet'),'权限提示未关闭')}
  check(handleBack(),'工作流返回未响应')
@@ -121,7 +121,7 @@ try{
  // Shade entry opens autonomy panel.
  q('.qj-shade-trigger').click()
  ;(await until(()=>q('.qj-shade-actions [aria-label="自主生活"]'),'快捷栏未显示自主生活入口')).click()
- await until(()=>q('.workflow-panel')?.textContent.includes('定时任务、闹钟与哨兵'),'快捷入口没打开定时面板')
+ await until(()=>q('.workflow-panel')?.textContent.includes('工作流'),'快捷入口没打开定时面板')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)+' :: '+JSON.stringify(readWorkflows().map(({id,lastRun})=>({id,lastRun})))+' :: '+(q('.workflow-note[role=status]')?.textContent||'')+' :: '+calls.length}
 finally{window.fetch=original;delete window.AiHomeSystem;root.unmount()}

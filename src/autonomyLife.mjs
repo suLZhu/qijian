@@ -62,6 +62,8 @@ function normalized(raw) {
     trigger: normalizeWorkflowTrigger(w.trigger),
     nextWakeAt: stamp(w.nextWakeAt), nextWakeReason: clean(w.nextWakeReason, 300),
     paused: w.paused === true, lastRunAt: stamp(w.lastRunAt), createdAt: stamp(w.createdAt), updatedAt: stamp(w.updatedAt),
+    description: clean(w.description, 600), source: ['assistant','user','migrated'].includes(w.source) ? w.source : 'assistant',
+    deleteAfterRun: w.deleteAfterRun === true,
     runs: Array.isArray(w.runs) ? w.runs.filter(r => r && stamp(r.at)).slice(-10).map(r => ({
       at: stamp(r.at), summary: clean(r.summary, 400), toolCalls: Math.floor(clamp(r.toolCalls, 999)),
       nextWakeAt: stamp(r.nextWakeAt), trial: r.trial === true, failed: r.failed === true,
@@ -463,6 +465,9 @@ function workflowFromInput(input = {}, now = Date.now(), existing = null) {
     name: clean(input.name ?? existing?.name, 80), steps, trigger, nextWakeAt,
     nextWakeReason: clean(input.nextWakeReason ?? existing?.nextWakeReason, 300),
     paused: input.paused !== undefined ? input.paused === true : existing?.paused === true,
+    description: clean(input.description ?? existing?.description, 600),
+    source: ['assistant','user','migrated'].includes(input.source) ? input.source : existing?.source || 'assistant',
+    deleteAfterRun: input.deleteAfterRun !== undefined ? input.deleteAfterRun === true : existing?.deleteAfterRun === true,
     lastRunAt: existing?.lastRunAt || 0, createdAt: existing?.createdAt || now, updatedAt: now,
     runs: existing?.runs || [],
   }
@@ -524,7 +529,68 @@ export function finishLifeWorkflow(id, workflowId, { summary = '', toolCalls = 0
   if (failed && !trial && !w.nextWakeAt) w.nextWakeAt = now + 5 * MIN
   w.runs = [...w.runs, { at: now, summary: clean(summary, 400), toolCalls: Math.floor(clamp(toolCalls, 999)), nextWakeAt: w.nextWakeAt, trial, failed }].slice(-10)
   w.updatedAt = now
+  // 一次性任务结束后自行删掉：跑成功、没再定下一次唤醒、且开了自删，才删。
+  // 失败保留重试；试运行不删；助手运行中定了下一次唤醒说明还要继续，不删。
+  if (!trial && !failed && w.deleteAfterRun && !w.nextWakeAt) {
+    life.workflows = life.workflows.filter(item => item.id !== workflowId)
+    return save(id, life, storage) ? { ...w, deleted: true } : null
+  }
   return save(id, life, storage) ? w : null
+}
+
+
+// ── 旧定时/闹钟迁成工作流卡片（196：页面只剩工作流，内核不变）──────────
+// 每日 routine → daily 工作流；一次性 checkpoint → once 工作流（跑完自删）。
+// 幂等：确定性 id，已迁过的不重复建；原数据迁完即清，不丢。晚安查岗是
+// 状态机内核，只在页面以工作流卡呈现，不在这里搬数据。
+export function migrateLegacyLifeToWorkflows(id, now = Date.now(), storage = fallbackStorage()) {
+  const life = readLife(id, storage), migrated = []
+  const has = wid => life.workflows.some(w => w.id === wid)
+  for (const r of life.routines) {
+    const wid = 'legacy-routine-' + (r.id || r.time)
+    if (!has(wid) && life.workflows.length < 20) {
+      const nextWakeAt = r.paused ? 0 : (routineNextAt(r, now) || workflowDailyNextAt({ trigger: { type: 'daily', time: r.time, days: r.days } }, now))
+      const lastAt = r.lastFiredDay ? Date.parse(r.lastFiredDay + 'T' + r.time + ':00') : 0
+      life.workflows.push({
+        id: wid, name: r.name || '自由活动', source: 'migrated', deleteAfterRun: false,
+        description: '每天 ' + r.time + ' 唤起：' + r.instruction,
+        steps: [
+          { kind: 'wake', text: '每天 ' + r.time + ' 唤醒' },
+          { kind: 'free', text: r.instruction },
+          { kind: 'report', text: '回来汇报，并决定需不需要下一次主动唤醒' },
+        ],
+        trigger: { type: 'daily', time: r.time, days: r.days || [] },
+        nextWakeAt, nextWakeReason: '', paused: r.paused === true,
+        lastRunAt: lastAt || 0, createdAt: now, updatedAt: now,
+        runs: lastAt ? [{ at: lastAt, summary: '已执行', toolCalls: 0, nextWakeAt, trial: false, failed: false }] : [],
+      })
+      migrated.push(wid)
+    }
+  }
+  let cleared = false
+  if (life.routines.length && life.routines.every(r => has('legacy-routine-' + (r.id || r.time)))) { life.routines = []; cleared = true }
+  const c = life.checkpoint
+  if (c) {
+    const wid = 'legacy-checkpoint-' + c.wakeAt
+    if (!has(wid) && life.workflows.length < 20) {
+      life.workflows.push({
+        id: wid, name: c.goal || c.reason || '一次性任务', source: 'migrated', deleteAfterRun: true,
+        description: c.reason || c.goal || '',
+        steps: [
+          { kind: 'wake', text: c.reason ? '到点唤醒：' + c.reason : '到点唤醒' },
+          { kind: 'free', text: [c.goal, c.state, c.stopCondition].filter(Boolean).join('；') || c.reason || '自由活动，自己决定做什么，记得调用工具' },
+          { kind: 'report', text: '回来汇报，并决定需不需要下一次主动唤醒' },
+        ],
+        trigger: { type: 'once', time: '', days: [] },
+        nextWakeAt: c.pausedMs ? now + c.pausedMs : c.wakeAt, nextWakeReason: c.reason || '',
+        paused: !!c.pausedMs, lastRunAt: 0, createdAt: c.setAt || now, updatedAt: now, runs: [],
+      })
+      migrated.push(wid)
+    }
+    if (has(wid)) { life.checkpoint = null; cleared = true }
+  }
+  if (migrated.length || cleared) save(id, life, storage)
+  return { migrated, workflows: life.workflows }
 }
 
 // ── 追问（独立机制，不进工作流）────────────────────────────────────────

@@ -29,7 +29,7 @@ export const settingsDirectoryLabels: Partial<Record<SettingsSection,string>> = 
 export const settingTabs: Record<string, readonly string[]> = {
   '外观与主题':['全局主题','聊天展示','表情包管理','Token量'],
   '供应商与订阅':['供应商','生图','语音','听觉'],
-  '工作流':['定时与闹钟','自主生活'],
+  '工作流':['工作流','自主生活'],
   '世界书与 MCP':['世界书','MCP','SKILL'],
   [maintenanceSettingsSection]:['权限','备份','诊断','工具','说明'],
 }

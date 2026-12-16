@@ -5,7 +5,7 @@ import {
   createLifeWorkflow, updateLifeWorkflow, deleteLifeWorkflow, listLifeWorkflows,
   dueLifeWorkflows, claimLifeWorkflow, finishLifeWorkflow, setLifeWorkflowPaused,
   nextWakeAt, isQuestionText, followupCandidate, recordFollowup, setFollowupPrefs,
-  lifeStateForRestore, LIFE_WORKFLOW_PERMISSION,
+  lifeStateForRestore, LIFE_WORKFLOW_PERMISSION, addRoutine, setCheckpoint, listAlarms, migrateLegacyLifeToWorkflows,
 } from '../src/autonomyLife.mjs'
 
 const store = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) } }
@@ -107,8 +107,47 @@ test('接线：助手工具、哨兵执行、追问投递、卡片 UI', () => {
   assert.match(app, /recordFollowup\(target,candidate\.messageId\)/)
   assert.match(app, /taskDetails:'追问/)
   const panel = readFileSync(new URL('../src/WorkflowPanel.tsx', import.meta.url), 'utf8')
-  assert.match(panel, /他们自己的工作流/)
+  assert.match(panel, /life-workflow-switch/)
+  assert.match(panel, /workflow-canvas/)
+  assert.match(panel, /migrateLegacyLifeToWorkflows/)
+  assert.doesNotMatch(panel, /定时任务、闹钟与哨兵|新建定时 \/ 闹钟 \/ 哨兵/)
+  assert.match(app, /migrateLegacyLifeToWorkflows\(target\)/)
+  assert.match(app, /taskDetails:'工作流「'/)
+  assert.match(app, /deleteAfterRun:args\.deleteAfterRun!==false/)
   assert.match(panel, /life-workflow-card/)
   assert.match(panel, /执行记录/)
   assert.match(panel, /setLifeWorkflowPaused/)
+})
+
+test('196 旧定时/闹钟迁成工作流卡：数据不丢、幂等、一次性跑完自删', () => {
+  const s = store(), now = new Date('2026-12-16T21:00:00').getTime()
+  addRoutine('a', { id: 'r1', name: '逛花园', instruction: '去花园论坛逛一圈，记得调用工具', time: '10:00', days: [] }, s)
+  setCheckpoint('a', { goal: '查天气', reason: '早上提醒穿衣', wakeInMinutes: 60 }, now, s)
+  const { migrated } = migrateLegacyLifeToWorkflows('a', now, s)
+  assert.equal(migrated.length, 2)
+  const rows = listLifeWorkflows('a', s)
+  const daily = rows.find(w => w.trigger.type === 'daily')
+  assert.equal(daily.name, '逛花园')
+  assert.equal(daily.trigger.time, '10:00')
+  assert.match(daily.steps[1].text, /花园论坛/)
+  const once = rows.find(w => w.trigger.type === 'once')
+  assert.equal(once.deleteAfterRun, true)
+  assert.equal(once.nextWakeAt, now + 60 * 60000)
+  assert.equal(listAlarms('a', now, s).length, 0, '旧入口数据已清，只剩工作流')
+  assert.deepEqual(migrateLegacyLifeToWorkflows('a', now, s).migrated, [], '幂等不重复迁')
+  assert.equal(listLifeWorkflows('a', s).length, 2)
+  // 一次性跑成功且没定下一次 -> 自行删掉；失败保留重试
+  claimLifeWorkflow('a', once.id, once.nextWakeAt + 1, s)
+  const failed = finishLifeWorkflow('a', once.id, { failed: true }, once.nextWakeAt + 2, s)
+  assert.ok(!failed.deleted && listLifeWorkflows('a', s).some(w => w.id === once.id), '失败不删')
+  claimLifeWorkflow('a', once.id, failed.nextWakeAt + 1, s)
+  const done = finishLifeWorkflow('a', once.id, { summary: '提醒完了' }, failed.nextWakeAt + 2, s)
+  assert.equal(done.deleted, true)
+  assert.equal(listLifeWorkflows('a', s).length, 1)
+  // 助手运行中定了下一次唤醒 -> 不自删
+  const w2 = createLifeWorkflow('a', { name: '一次', trigger: { type: 'once' }, nextWakeInMinutes: 30, deleteAfterRun: true }, now, s)
+  claimLifeWorkflow('a', w2.id, now + 31 * 60000, s)
+  updateLifeWorkflow('a', w2.id, { nextWakeInMinutes: 600 }, now + 31 * 60000, s)
+  const kept = finishLifeWorkflow('a', w2.id, { summary: '还要再来' }, now + 32 * 60000, s)
+  assert.ok(!kept.deleted)
 })

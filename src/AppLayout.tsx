@@ -1062,10 +1062,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             section === '工作流' ? <>
               {workflowPage&&workflowAssistant&&<div className="qj-workflow-actions" role="group" aria-label="自主生活助手范围">
                 <div className="workflow-assistant-strip">
-                  {quickWorkflow&&currentSettingsTab==='定时与闹钟'&&<button type="button" aria-pressed={workflowScope==='all'} onClick={()=>setWorkflowScope('all')}><span>全部</span></button>}
-                  {people.map(id=><button type="button" key={id} aria-pressed={workflowAssistant===id&&!(quickWorkflow&&currentSettingsTab==='定时与闹钟'&&workflowScope==='all')}
+                  {quickWorkflow&&currentSettingsTab==='工作流'&&<button type="button" aria-pressed={workflowScope==='all'} onClick={()=>setWorkflowScope('all')}><span>全部</span></button>}
+                  {people.map(id=><button type="button" key={id} aria-pressed={workflowAssistant===id&&!(quickWorkflow&&currentSettingsTab==='工作流'&&workflowScope==='all')}
                   title={displayName(id)} onClick={()=>setWorkflowScope(id)}><span>{displayName(id)}</span></button>)}</div>
-                {/* 自主生活：定时/闹钟/哨兵在面板里新建编辑取消 */}
+                {/* 自主生活：只剩工作流，助手自己定的和用户看到的一样 */}
               </div>}
               <SettingsContent section={section} selected={subsection} onSelect={setSubsection} render={tab=>tab==='自主生活'
                 ? <ReservedAutonomy key={workflowAssistant} defaultOpen={quickWorkflow} renderExisting={workflowAssistant&&props.renderSettings

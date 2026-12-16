@@ -17,7 +17,7 @@ try{
   React.createElement(WorkflowPanel,{scope:'',people,defaultAssistant:'a',models:[],widgets:[],workflows:[],requestNew:0,
    onSave:async x=>x,onRun:async()=>{},onDelete:async()=>{}}),
   React.createElement(HomeShade,{edge:'right',onClose:()=>{},showWorkflow:true,chats:[],onNavigate:()=>{},onOpenChat:()=>{}})))
- const add=await until(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.includes('新建定时')),'缺少新建入口')
+ const add=await until(()=>document.querySelector('[aria-label="新建工作流"]'),'缺少新建入口')
  add.click()
  await until(()=>q('.qj-time-select'),'没有几点几分选择')
  check(!q('input[type="time"]'),'仍有系统时钟圆盘时间输入')

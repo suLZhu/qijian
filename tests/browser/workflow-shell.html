@@ -36,7 +36,7 @@ try{
  assert(!byText('.qj-row-group .qj-row span','定时任务')&&!byText('.qj-row-group .qj-row span','主动任务'),'设置目录仍有独立旧任务入口')
  assert(row?.closest('nav.qj-row-group')===q('nav.qj-row-group'),'自主生活未列在单列设置目录')
  row.click()
- await until(()=>byText('.qj-settings-tabs [role=tab]','定时与闹钟'),'缺少定时与闹钟页签')
+ await until(()=>byText('.qj-settings-tabs [role=tab]','工作流'),'缺少工作流页签')
  const fixture=await until(()=>q('#workflow-fixture'),'没有打开真实工作流组件入口')
  assert(fixture.dataset.scope==='assistant-a'&&fixture.dataset.assistant==='assistant-a'&&fixture.dataset.requestNew==='0','进入已隐式创建/选错初始范围')
  const input=q('#workflow-fixture input')

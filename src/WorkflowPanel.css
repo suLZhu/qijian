@@ -109,3 +109,37 @@
 .life-workflow-steps li:not(:last-child)::before{content:"";position:absolute;left:6px;top:18px;bottom:0;border-left:2px dashed var(--divider-color)}
 .life-workflow-meta{font-size:var(--type-caption);color:var(--text-secondary);margin-block:6px;overflow-wrap:anywhere}
 .life-workflow-card .workflow-alarm-actions button{min-height:34px;padding:5px 14px;background:transparent;color:var(--accent-color);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:999px;font-size:var(--type-caption);cursor:pointer}
+
+/* 196 工作流列表卡 + 节点图（Operit 样子，栖间纸色） */
+.life-workflow-card{border-radius:18px;padding:14px 16px}
+.life-workflow-card.is-paused{opacity:.72}
+.life-workflow-card>header{align-items:center}
+.life-workflow-title{flex:1;min-inline-size:0;background:none;border:0;padding:0;text-align:left;color:inherit;cursor:pointer}
+.life-workflow-title b{font-size:var(--type-body);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.life-workflow-off{flex:none;font-size:var(--type-meta);color:#b3543f;background:var(--bg-subtle);border-radius:6px;padding:2px 7px}
+.life-workflow-switch{flex:none;inline-size:48px;block-size:28px;border-radius:999px;border:var(--border-width) var(--border-style) var(--divider-color);background:var(--bg-subtle);position:relative;cursor:pointer;padding:0}
+.life-workflow-switch i{position:absolute;top:2px;left:2px;inline-size:22px;block-size:22px;border-radius:50%;background:var(--text-secondary);transition:left .18s,background .18s}
+.life-workflow-switch.on{background:var(--accent-color);border-color:var(--accent-color)}
+.life-workflow-switch.on i{left:22px;background:#fff8ee}
+.life-workflow-body{display:block;inline-size:100%;background:none;border:0;padding:0;text-align:left;color:inherit;cursor:pointer}
+.life-workflow-desc{margin:10px 0 0;font-size:var(--type-caption);color:var(--text-secondary);line-height:1.6;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.life-workflow-status{margin:12px 0 0;padding:10px 12px;background:var(--bg-subtle);border-radius:12px;display:flex;justify-content:space-between;align-items:center;font-size:var(--type-caption);color:var(--text-secondary)}
+.life-workflow-status b{color:var(--accent-color);font-size:var(--type-body)}
+.life-workflow-foot{margin:12px 0 0;display:flex;gap:18px;font-size:var(--type-caption);color:var(--text-secondary)}
+.life-workflow-next{margin-inline-start:auto}
+.workflow-fab{position:sticky;bottom:calc(var(--space-2) + var(--app-safe-bottom,0px));float:right;inline-size:56px;block-size:56px;border-radius:18px;border:0;background:var(--accent-color);color:#fff8ee;display:grid;place-items:center;cursor:pointer;box-shadow:0 6px 18px rgb(0 0 0/.18)}
+.workflow-graph-head{display:flex;align-items:center;gap:10px}
+.workflow-graph-head>button:first-child{background:none;border:0;font-size:20px;color:inherit;cursor:pointer;padding:6px}
+.workflow-graph-head h3{flex:1;min-inline-size:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.workflow-canvas{margin-block:var(--space-2);padding:26px 16px;border-radius:18px;background:var(--bg-surface);background-image:radial-gradient(var(--divider-color) 1.2px,transparent 1.2px);background-size:26px 26px;border:var(--border-width) var(--border-style) var(--divider-color)}
+.workflow-node-wrap{display:grid;justify-items:center}
+.workflow-node{inline-size:min(78%,320px);background:var(--bg-surface);border:2px solid var(--divider-color);border-radius:16px;padding:10px 14px 14px;text-align:center}
+.workflow-node small{display:block;border-radius:10px;padding:5px;margin-block-end:9px;font-size:var(--type-caption);background:var(--bg-subtle);color:var(--text-secondary)}
+.workflow-node b{font-size:var(--type-body);line-height:1.5;overflow-wrap:anywhere}
+.workflow-node.is-trigger{border-color:#8fbf8a}
+.workflow-node.is-trigger small{color:#4c7a45;background:rgb(120 180 110/.16)}
+.workflow-node.is-exec{border-color:var(--accent-color)}
+.workflow-node.is-exec small{color:var(--accent-color)}
+.workflow-link{display:grid;justify-items:center;padding:2px 0}
+.workflow-link::before,.workflow-link::after{content:"";inline-size:2px;block-size:16px;background:var(--accent-color);opacity:.55}
+.workflow-link span{font-size:var(--type-meta);color:var(--text-secondary);border:1px solid var(--divider-color);border-radius:7px;padding:1px 8px;background:var(--bg-surface)}

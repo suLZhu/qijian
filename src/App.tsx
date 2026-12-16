@@ -11,7 +11,7 @@ import {NATURAL_WORKFLOW_REQUEST,workflowStepForReply,workflowConversation,workf
 import {currentLargeChats, largeChatEnabled, largeChatPending, isChatQuota, saveLargeChats, noteActiveConversationIds, readChatStorage, reserveChatMarker, stripChatSnapshot} from './largeChatStore.mjs'
 import {bootLog} from './bootLog.mjs'
 import {createPulseRuntime,readPulse,PULSE_EVENT,relievePulse,parsePulseDecision,type PulseAction,type PulseMessageMood,type PulseActionContext,type PulseEnvironment,type PulseDecisionContext} from './autonomyPulse.mjs'
-import {readLife,setCheckpoint,peekCheckpoint,ackCheckpoint,failCheckpoint,nextWakeAt,detectGoodnight,detectStopCheck,sentinelEvent,proactiveGate,recordProactiveSent,recordTrace,dueRoutines,markRoutinesFired,failRoutines,wakeReason,ideaDue,IDEA_PERMISSION,OWN_TIME_PERMISSION,LIFE_EVENT,LIFE_WORKFLOW_PERMISSION,listLifeWorkflows,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,dueLifeWorkflows,claimLifeWorkflow,finishLifeWorkflow,followupCandidate,recordFollowup,setFollowupPrefs} from './autonomyLife.mjs'
+import {readLife,setCheckpoint,peekCheckpoint,ackCheckpoint,failCheckpoint,nextWakeAt,detectGoodnight,detectStopCheck,sentinelEvent,proactiveGate,recordProactiveSent,recordTrace,dueRoutines,markRoutinesFired,failRoutines,wakeReason,ideaDue,IDEA_PERMISSION,OWN_TIME_PERMISSION,LIFE_EVENT,LIFE_WORKFLOW_PERMISSION,listLifeWorkflows,createLifeWorkflow,updateLifeWorkflow,deleteLifeWorkflow,dueLifeWorkflows,claimLifeWorkflow,finishLifeWorkflow,migrateLegacyLifeToWorkflows,followupCandidate,recordFollowup,setFollowupPrefs} from './autonomyLife.mjs'
 import {migrateWorkflowsToAlarms,WORKFLOW_RETIRED_NOTE} from './workflowRetirement.mjs'
 import {scheduleAutonomyWake} from './autonomyWake.mjs'
 import {subscriptionNeedsRefresh,refreshSubscriptionToken} from './subscriptionRefresh.mjs'
@@ -1819,7 +1819,7 @@ export default function App() {
       CHAT_FACT_GROUNDING,
       '追问过去先用明确命中的已入库记忆；如没有明确命中，再看当前窗口及同一助手旧聊天的证据。用户本轮确认的话优先于旧状态。原话只用于当前相关话题，不把想过说成做过，不假称查到了没有提供的结果。',
       '【排版】需要时可以用 Markdown：表格、列表、代码块、标题；折叠用 <details><summary>标题</summary>正文</details>；强调颜色或字号用 <span style="color:#c46a5a;font-size:15px">文字</span>。只在确实更清楚时使用，不要每句都上颜色，也不要输出脚本或外部样式。',
-      '定时与自主生活：生活工作流是你自己的，你用 life_workflow_create/update/delete 自己定、自己改（唤醒→自由活动→汇报+定下一次唤醒，内容自由，不规定逛什么玩什么、回几个字，只记得调用工具）；他只能看和暂停，不替你排。一次性醒来用 set_alarm。追问间隔和次数你用 followup_prefs 自己定。',
+      '定时与自主生活：生活工作流是你自己的，你用 life_workflow_create/update/delete 自己定、自己改（唤醒→自由活动→汇报+定下一次唤醒，内容自由，不规定逛什么玩什么、回几个字，只记得调用工具）；他只能看和暂停，不替你排。一次性醒来用 set_alarm（也是一条一次性工作流，跑完可自删）。追问间隔和次数你用 followup_prefs 自己定。',
       card.description && '【角色描述】\n'+clipContextText(card.description,4000),
       // 用户设定：助手该怎么称呼我、我是谁、偏好与忌讳；每个助手单独配置，直接进入提示词。
       buildUserContext(userSettings[target], {roomName}),
@@ -2172,10 +2172,10 @@ export default function App() {
       openAITools.push({type:'function',function:{name:'search_by_time',description:'按时间范围查询历史，可带关键词。时间可用自然表达如昨天上午、上周、七月，或 ISO 日期。',parameters:{type:'object',properties:{when:{type:'string',description:'自然时间表达或起始ISO日期'},until:{type:'string',description:'可选结束ISO日期'},query:{type:'string'},limit:{type:'number'}},required:['when'],additionalProperties:false}}})
       // 联网搜索 + 内置浏览器：搜索结果由 web_search 返回，open_web_page 打开页面。
       if(isLocalMode())openAITools.push({type:'function',function:{name:'memory_store_candidate',description:'判断后台「反复提及」长期记忆候选：accept=true 存入长期记忆库（可改写 content 为一句准确事实），accept=false 拒绝且不再提议同主题。只在收到后台候选推送时调用，不要在回复中提及。',parameters:{type:'object',properties:{candidateId:{type:'string'},accept:{type:'boolean'},content:{type:'string',description:'可选，改写后的事实'}},required:['candidateId','accept'],additionalProperties:false}}})
-      openAITools.push({type:'function',function:{name:'set_alarm',description:'给自己定下次醒来的闹钟（自主生活）。睡前或每轮结束写检查点：目标、状态、收工条件、醒来时间与理由。早上天气、查岗、探索都由你自己定。',parameters:{type:'object',properties:{goal:{type:'string'},state:{type:'string'},stopCondition:{type:'string'},wakeInMinutes:{type:'number'},reason:{type:'string'}},required:['wakeInMinutes','reason'],additionalProperties:false}}})
+      openAITools.push({type:'function',function:{name:'set_alarm',description:'给自己定一次醒来（自主生活），会变成一条一次性工作流，他在工作流页看到的和你定的一样。睡前或每轮结束写：目标、状态、收工条件、醒来时间与理由。deleteAfterRun 默认 true，跑完自行删掉。',parameters:{type:'object',properties:{goal:{type:'string'},state:{type:'string'},stopCondition:{type:'string'},wakeInMinutes:{type:'number'},reason:{type:'string'},deleteAfterRun:{type:'boolean'}},required:['wakeInMinutes','reason'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'life_workflow_list',description:'看你自己的生活工作流（自主生活）：名字、步骤、下次唤醒、上次跑的记录。',parameters:{type:'object',properties:{},additionalProperties:false}}})
-      openAITools.push({type:'function',function:{name:'life_workflow_create',description:'给自己新建一条生活工作流。骨架三步：唤醒→自由活动→汇报+定下一次唤醒，内容你自己定，不规定逛什么玩什么。trigger.type: once/daily/self；daily 给 time(HH:MM) 和可选 days(0周日)；once/self 用 nextWakeInMinutes 定第一次唤醒。steps 可选，每步 {kind:wake/free/report,text}。',parameters:{type:'object',properties:{name:{type:'string'},trigger:{type:'object',properties:{type:{type:'string',enum:['once','daily','self']},time:{type:'string'},days:{type:'array',items:{type:'number'}}},additionalProperties:false},nextWakeInMinutes:{type:'number'},nextWakeReason:{type:'string'},steps:{type:'array',items:{type:'object',properties:{kind:{type:'string',enum:['wake','free','report']},text:{type:'string'}},required:['text'],additionalProperties:false}}},required:['name'],additionalProperties:false}}})
-      openAITools.push({type:'function',function:{name:'life_workflow_update',description:'改你自己的一条生活工作流，或在活动结束时决定下一次主动唤醒：nextWakeInMinutes>0 表示需要、多少分钟后醒，nextWakeReason 写醒来想干什么；0 表示不需要下一次唤醒。',parameters:{type:'object',properties:{id:{type:'string'},name:{type:'string'},trigger:{type:'object',properties:{type:{type:'string',enum:['once','daily','self']},time:{type:'string'},days:{type:'array',items:{type:'number'}}},additionalProperties:false},nextWakeInMinutes:{type:'number'},nextWakeReason:{type:'string'},paused:{type:'boolean'},steps:{type:'array',items:{type:'object',properties:{kind:{type:'string',enum:['wake','free','report']},text:{type:'string'}},required:['text'],additionalProperties:false}}},required:['id'],additionalProperties:false}}})
+      openAITools.push({type:'function',function:{name:'life_workflow_create',description:'给自己新建一条生活工作流。骨架三步：唤醒→自由活动→汇报+定下一次唤醒，内容你自己定，不规定逛什么玩什么。trigger.type: once/daily/self；daily 给 time(HH:MM) 和可选 days(0周日)；once/self 用 nextWakeInMinutes 定第一次唤醒。steps 可选，每步 {kind:wake/free/report,text}。',parameters:{type:'object',properties:{name:{type:'string'},trigger:{type:'object',properties:{type:{type:'string',enum:['once','daily','self']},time:{type:'string'},days:{type:'array',items:{type:'number'}}},additionalProperties:false},nextWakeInMinutes:{type:'number'},nextWakeReason:{type:'string'},deleteAfterRun:{type:'boolean'},description:{type:'string'},steps:{type:'array',items:{type:'object',properties:{kind:{type:'string',enum:['wake','free','report']},text:{type:'string'}},required:['text'],additionalProperties:false}}},required:['name'],additionalProperties:false}}})
+      openAITools.push({type:'function',function:{name:'life_workflow_update',description:'改你自己的一条生活工作流，或在活动结束时决定下一次主动唤醒：nextWakeInMinutes>0 表示需要、多少分钟后醒，nextWakeReason 写醒来想干什么；0 表示不需要下一次唤醒。',parameters:{type:'object',properties:{id:{type:'string'},name:{type:'string'},trigger:{type:'object',properties:{type:{type:'string',enum:['once','daily','self']},time:{type:'string'},days:{type:'array',items:{type:'number'}}},additionalProperties:false},nextWakeInMinutes:{type:'number'},nextWakeReason:{type:'string'},paused:{type:'boolean'},deleteAfterRun:{type:'boolean'},description:{type:'string'},steps:{type:'array',items:{type:'object',properties:{kind:{type:'string',enum:['wake','free','report']},text:{type:'string'}},required:['text'],additionalProperties:false}}},required:['id'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'life_workflow_delete',description:'删掉你自己的一条生活工作流。',parameters:{type:'object',properties:{id:{type:'string'}},required:['id'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'followup_prefs',description:'定你自己的追问节奏：你发了问句他长时间没回时，多少分钟后你可以读上下文追问（afterMinutes）、最多追几次（maxTimes，0=不追）。你自己定。',parameters:{type:'object',properties:{afterMinutes:{type:'number'},maxTimes:{type:'number'}},additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'web_search',description:'联网搜索，不限制：想查什么随时自己搜，不设次数和题材限制，不用先问用户。传入不含私人聊天或密钥的短关键词；返回标题、来源链接和摘要，引用时带来源。搜不到或失败就如实说，不要编造。',parameters:{type:'object',properties:{query:{type:'string',description:'搜索词'}},required:['query'],additionalProperties:false}}})
@@ -2626,8 +2626,15 @@ export default function App() {
               if(!response.ok)throw new Error(data.error||'工作区操作失败')
               resultContent=JSON.stringify(data.result)
             }else if(call.function.name==='set_alarm'){
-              const cp=setCheckpoint(target,args)
-              resultContent=JSON.stringify(cp?{ok:true,wakeAt:new Date(cp.wakeAt).toISOString(),reason:cp.reason}:{ok:false,message:'闹钟时间无效'})
+              // 一次性醒来也是工作流样式：他看到的卡和你定的一样，跑完可自删。
+              const mins=Number(args.wakeInMinutes)
+              const w=mins>0?createLifeWorkflow(target,{name:String(args.goal||args.reason||'一次性任务').slice(0,80),
+                description:String(args.reason||''),trigger:{type:'once'},nextWakeInMinutes:mins,nextWakeReason:String(args.reason||''),
+                deleteAfterRun:args.deleteAfterRun!==false,
+                steps:[{kind:'wake',text:'到点唤醒：'+String(args.reason||'')},
+                  {kind:'free',text:[args.goal,args.state,args.stopCondition].filter(Boolean).join('；')||String(args.reason||'自由活动，自己决定做什么，记得调用工具')},
+                  {kind:'report',text:'回来汇报，并决定需不需要下一次主动唤醒'}]}):null
+              resultContent=JSON.stringify(w?{ok:true,workflowId:w.id,wakeAt:new Date(w.nextWakeAt).toISOString(),reason:w.nextWakeReason,deleteAfterRun:w.deleteAfterRun}:{ok:false,message:'闹钟时间无效'})
             }else if(call.function.name.startsWith('life_workflow_')||call.function.name==='followup_prefs'){
               const brief=(w:any)=>w&&{id:w.id,name:w.name,steps:w.steps,trigger:w.trigger,paused:w.paused,nextWakeAt:w.nextWakeAt?new Date(w.nextWakeAt).toISOString():null,nextWakeReason:w.nextWakeReason,lastRunAt:w.lastRunAt?new Date(w.lastRunAt).toISOString():null,runs:w.runs?.slice(-3)}
               if(call.function.name==='life_workflow_list')resultContent=JSON.stringify({ok:true,workflows:listLifeWorkflows(target).map(brief)})
@@ -3234,6 +3241,8 @@ export default function App() {
       // 停在过去，每 15 秒 force tick 反复打模型（checkpoint/routine 已有退避）。
       if(readLife(target).sentinel.nextCheckAt&&readLife(target).sentinel.nextCheckAt<=Date.now())sentinelEvent(target,{type:'check-due'})
       // 生活工作流到点：哨兵内核唤醒，自由活动带工具回合，结束助手自己定下一次唤醒。
+      // 旧定时/闹钟先迁成工作流，触发统一在聊天窗口留细线条，他看得见。
+      migrateLegacyLifeToWorkflows(target)
       const dueWorkflows=dueLifeWorkflows(target)
       if(dueWorkflows.length&&!pulseBusy(target)){
         const conversation=workflowConversation(conversationsRef.current[target]||[],activeConversationIdsRef.current[target])
@@ -3246,7 +3255,7 @@ export default function App() {
           const runId='life-wf-'+target+'-'+Date.now()
           try{
             const status=await sendRef.current(prompt,[],{assistantId:target,conversationId:conversation.id,insertUser:false,preserveDraft:true,
-              agent:{id:runId,messageId:runId+'-reply',signal,source:'own-time',allowTools:true,allowMemorySearch:true,toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,deliverToChat:true,taskDetails:'生活工作流「'+wf.name+'」\n'+wf.steps.map((st:any)=>'· '+st.text).join('\n'),contextNote:'自主生活',onResult:(value:any)=>{result=value}}})
+              agent:{id:runId,messageId:runId+'-reply',signal,source:'own-time',allowTools:true,allowMemorySearch:true,toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,deliverToChat:true,taskDetails:'工作流「'+wf.name+'」触发\n'+wf.steps.map((st:any)=>'· '+st.text).join('\n'),contextNote:'自主生活',onResult:(value:any)=>{result=value}}})
             if(status!=='ok'||!result?.answer)throw Error('工作流回合未完成')
           }catch(error){
             finishLifeWorkflow(target,wf.id,{summary:'这次没跑成，稍后重试',failed:true});throw error
@@ -3301,7 +3310,7 @@ export default function App() {
             // 回复直接进聊天窗口：上方细线条点开看触发了什么定时任务，
             // 工具过程在同一条回复的工具轨迹里展开（原工作流通知形态）。
             const status=await sendRef.current(prompt,[],{assistantId:target,conversationId:conversation.id,insertUser:false,preserveDraft:true,
-              agent:{id:runId,messageId:runId+'-reply',signal,source:'own-time',allowTools:true,allowMemorySearch:true,toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,deliverToChat:true,taskDetails:routineTaskDetails(routines),contextNote:'定时任务',onResult:(value:any)=>{result=value}}})
+              agent:{id:runId,messageId:runId+'-reply',signal,source:'own-time',allowTools:true,allowMemorySearch:true,toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,deliverToChat:true,taskDetails:routineTaskDetails(routines),contextNote:'工作流',onResult:(value:any)=>{result=value}}})
             if(status!=='ok'||!result?.answer)throw Error('own-time 回合未完成')
           }catch(error){
             failRoutines(target,routines.map(r=>r.id));failCheckpoint(target,peekCheckpoint(target));throw error
@@ -4323,7 +4332,7 @@ export default function App() {
     const runId='trial-'+target+'-'+Date.now()
     const status=await sendRef.current(prompt,[],{assistantId:target,conversationId:conversation.id,insertUser:false,preserveDraft:true,
       agent:{id:runId,messageId:runId+'-reply',signal:new AbortController().signal,source:'own-time',allowTools:true,allowMemorySearch:true,
-        toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,deliverToChat:true,taskDetails:trialTaskDetails(row),contextNote:'定时任务',onResult:(value:any)=>{result=value}}})
+        toolRoundLimit:ownTimeRoundLimit(loadChatDisplay().toolRoundLimit),showToolTrace:true,deliverToChat:true,taskDetails:trialTaskDetails(row),contextNote:'工作流',onResult:(value:any)=>{result=value}}})
     if(status!=='ok'||!result?.answer)throw Error('试运行未完成，看对话框里的工具轨迹排查')
     if(row.kind==='workflow')finishLifeWorkflow(target,row.id,{summary:String(result.answer).slice(0,400),toolCalls:result.toolCalls||0,trial:true})
     return '试运行完成：用了 '+(result.rounds||1)+' 轮、调用工具 '+(result.toolCalls||0)+' 次，回复和工具轨迹都在对话框里。'
@@ -4577,9 +4586,10 @@ export default function App() {
       onDelete={async id=>{deleteWorkflow(id)}}
       onMigrate={async()=>{
         const {migrated,skipped}=migrateWorkflowsToAlarms(readWorkflows())
+        for(const a of assistantsRef.current)migrateLegacyLifeToWorkflows(a.id)
         setWorkflows(readWorkflows())
         return migrated.length
-          ? '已转 '+migrated.length+' 个为自定闹钟（'+migrated.map(m=>m.kind==='routine'?m.name+' 每天 '+m.time:m.name).join('、')+'），旧工作流已停用、数据保留。'+(skipped.length?'另有 '+skipped.length+' 个手动/已停用的未转。':'')
+          ? '已转 '+migrated.length+' 个为工作流（'+migrated.map(m=>m.kind==='routine'?m.name+' 每天 '+m.time:m.name).join('、')+'），旧工作流已停用、数据保留。'+(skipped.length?'另有 '+skipped.length+' 个手动/已停用的未转。':'')
           : '没有可转的启用中工作流。'+WORKFLOW_RETIRED_NOTE
       }}
       onRun={async id=>{

@@ -6,7 +6,7 @@ import {WorkflowPanel} from '/src/WorkflowPanel.tsx'
 import {UiDialogHost} from '/src/UiDialogHost.tsx'
 import {saveWorkflow,readWorkflows,deleteWorkflow,WORKFLOW_STORAGE_KEY} from '/src/workflows.mjs'
 import {migrateWorkflowsToAlarms} from '/src/workflowRetirement.mjs'
-import {readLife,LIFE_STORAGE_PREFIX} from '/src/autonomyLife.mjs'
+import {readLife,LIFE_STORAGE_PREFIX,migrateLegacyLifeToWorkflows,listLifeWorkflows} from '/src/autonomyLife.mjs'
 import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
 import '/src/index.css'
 import '/src/base-ui.css'
@@ -28,8 +28,9 @@ function Fixture(){
   onDelete:async id=>{deleteWorkflow(id);setRows(readWorkflows())},
   onMigrate:async()=>{
    const {migrated,skipped}=migrateWorkflowsToAlarms(readWorkflows())
+   migrateLegacyLifeToWorkflows('a');migrateLegacyLifeToWorkflows('b')
    setRows(readWorkflows())
-   return migrated.length?'已转 '+migrated.length+' 个为自定闹钟，旧工作流已停用、数据保留。'+(skipped.length?'另有 '+skipped.length+' 个手动/已停用的未转。':''):'没有可转的启用中工作流。'
+   return migrated.length?'已转 '+migrated.length+' 个为工作流，旧工作流已停用、数据保留。'+(skipped.length?'另有 '+skipped.length+' 个手动/已停用的未转。':''):'没有可转的启用中工作流。'
   }}),
  React.createElement(UiDialogHost))
 }
@@ -40,9 +41,9 @@ try{
  // Empty state first: retired note + read-only list, no templates/editor/create.
  root.render(React.createElement(Fixture))
  await until(()=>q('.workflow-list'),'缺少定时列表')
- if(!q('.workflow-panel').textContent.includes('定时任务、闹钟与哨兵')||!text('button','新建定时 / 闹钟 / 哨兵'))throw Error('缺少新建入口')
- if(![...document.querySelectorAll('.workflow-empty')].some(e=>e.textContent.includes('现在没有任何定时任务')))throw Error('空列表没说明')
- if(!q('[aria-label="定时任务、闹钟与哨兵"]')?.textContent.includes('现在没有任何定时任务'))throw Error('闹钟列表空状态没显示')
+ if(!q('.workflow-panel').textContent.includes('工作流')||!q('[aria-label="新建工作流"]'))throw Error('缺少新建入口')
+ if(![...document.querySelectorAll('.workflow-empty')].some(e=>e.textContent.includes('现在没有任何工作流')))throw Error('空列表没说明')
+ if(!q('[aria-label="工作流"]')?.textContent.includes('现在没有任何工作流'))throw Error('工作流空状态没显示')
  if(q('.workflow-panel').textContent.includes('已退役')||q('.workflow-panel').textContent.includes('只读'))throw Error('仍有退役只读文案')
  root.unmount()
 
@@ -57,38 +58,38 @@ try{
  saveWorkflow({id:'off-b',assistantId:'b',name:'已停用旧任务',enabled:false,trigger:{type:'daily',time:'09:00',days:[]},
   steps:[{id:'s4',type:'fixed',text:'旧固定文本',notify:false}]})
  const root2=createRoot(q('#app'));root2.render(React.createElement(Fixture))
- await until(()=>text('button','转成定时任务'),'缺少旧定时转入口')
+ await until(()=>text('button','转成工作流'),'缺少旧工作流转入口')
  // One-click migration: daily->routine, interval->checkpoint, manual/disabled skipped, data kept.
- await click(()=>text('button','转成定时任务'),'缺少转成定时任务')
- await until(()=>q('[role=status]')?.textContent.includes('已转 2 个为自定闹钟'),'迁移结果没有汇报')
+ await click(()=>text('button','转成工作流'),'缺少转成工作流')
+ await until(()=>q('[role=status]')?.textContent.includes('已转 2 个为工作流'),'迁移结果没有汇报')
  const raw=JSON.parse(localStorage.getItem(WORKFLOW_STORAGE_KEY))
  const byId=id=>raw.find(r=>r.id===id)
  if(byId('daily-a').enabled||byId('interval-b').enabled||!byId('daily-a').migratedAt||byId('daily-a').migratedTo!=='autonomy-alarm')throw Error('迁移后旧工作流未停用打标记')
  if(!byId('manual-a').enabled||byId('off-b').enabled)throw Error('手动/已停用工作流被误迁移')
  if(raw.length!==4)throw Error('迁移删除了旧数据')
- const routine=readLife('a').routines.find(r=>r.sourceWorkflowId==='daily-a')
- if(!routine||routine.time!==dailyTime||routine.name!=='每日问候'||!routine.instruction.includes('自然地问候'))throw Error('每日工作流没有转成每日自定闹钟')
- const checkpoint=readLife('b').checkpoint
- if(!checkpoint||checkpoint.wakeAt<=Date.now()||!checkpoint.goal.includes('生成日程摘要')||!checkpoint.reason.includes('每两天摘要'))throw Error('间隔工作流没有转成自定闹钟检查点')
+ const daily=listLifeWorkflows('a').find(w=>w.name==='每日问候')
+ if(!daily||daily.trigger.type!=='daily'||daily.trigger.time!==dailyTime||!daily.steps.some(st=>st.text.includes('自然地问候')))throw Error('每日旧任务没有迁成工作流卡')
+ if(readLife('a').routines.length)throw Error('迁移后旧 routine 还在')
+ const once=listLifeWorkflows('b').find(w=>w.trigger.type==='once')
+ if(!once||once.nextWakeAt<=Date.now()||!once.steps.some(st=>st.text.includes('生成日程摘要'))||once.deleteAfterRun!==true)throw Error('间隔旧任务没有迁成一次性工作流')
   // Second migration is a no-op for convertible rows (manual remains, no duplicate routine).
- await until(()=>q('[aria-label="定时任务、闹钟与哨兵"]')?.textContent.includes('每日定时')&&q('[aria-label="定时任务、闹钟与哨兵"]')?.textContent.includes('下次唤醒'),'迁移后闹钟列表没显示定时任务')
- await click(()=>text('button','转成定时任务'),'迁移后按钮不见了（手动仍启用）')
+ await until(()=>q('[aria-label="工作流"]')?.textContent.includes('每日问候')&&q('.life-workflow-card'),'迁移后工作流卡没显示')
+ await click(()=>text('button','转成工作流'),'迁移后按钮不见了（手动仍启用）')
  await until(()=>q('[role=status]')?.textContent.includes('没有可转的启用中工作流'),'重复迁移没有如实汇报')
- if(readLife('a').routines.filter(r=>r.sourceWorkflowId==='daily-a').length!==1)throw Error('重复迁移建了重复闹钟')
- // Keep the definition on cancellation; only the explicit deletion removes it.
- if(q('.workflow-alarm[open]')||q('.workflow-alarm .workflow-alarm-more[open]'))throw Error('定时任务或更多没有默认折叠')
- const daily=[...document.querySelectorAll('.workflow-alarm')].find(x=>x.textContent.includes('每日问候'))
- daily.querySelector('summary').click();await wait(30)
- daily.querySelector('.workflow-alarm-more summary').click();await wait(30)
- const action=t=>[...daily.querySelectorAll('button')].find(e=>e.textContent.trim()===t)
- await click(()=>action('取消'),'没有取消操作')
- await until(()=>readLife('a').routines[0]?.paused,'取消丢了定义或没有暂停')
- await click(()=>action('恢复'),'没有恢复操作')
- await until(()=>readLife('a').routines.length===1&&!readLife('a').routines[0].paused,'恢复失败')
- await click(()=>action('删除'),'没有删除操作')
- if(!readLife('a').routines.length)throw Error('未确认就删除')
+ if(listLifeWorkflows('a').filter(w=>w.name==='每日问候').length!==1)throw Error('重复迁移建了重复工作流')
+ // 卡片开关停用/启用不丢定义；点卡进节点图；删除走确认框。
+ const card=[...document.querySelectorAll('.life-workflow-card')].find(x=>x.textContent.includes('每日问候'))
+ if(!card)throw Error('每日问候卡不见了')
+ card.querySelector('.life-workflow-switch').click();await wait(30)
+ await until(()=>listLifeWorkflows('a').find(w=>w.name==='每日问候')?.paused,'开关停用没生效')
+ ;[...document.querySelectorAll('.life-workflow-card')].find(x=>x.textContent.includes('每日问候')).querySelector('.life-workflow-switch').click();await wait(30)
+ await until(()=>!listLifeWorkflows('a').find(w=>w.name==='每日问候')?.paused,'开关启用没生效')
+ ;[...document.querySelectorAll('.life-workflow-card')].find(x=>x.textContent.includes('每日问候')).querySelector('.life-workflow-title').click();await wait(30)
+ await until(()=>q('.workflow-canvas')?.textContent.includes('触发')&&q('.workflow-canvas')?.textContent.includes('执行'),'节点图没显示')
+ await click(()=>text('button','删除'),'节点图没有删除')
+ if(!listLifeWorkflows('a').some(w=>w.name==='每日问候'))throw Error('未确认就删除')
  await click(()=>q('.ui-dialog-ok'),'没有共享确认框')
- await until(()=>readLife('a').routines.length===0&&readLife('b').checkpoint,'删除未生效或误删其他助手')
+ await until(()=>!listLifeWorkflows('a').some(w=>w.name==='每日问候')&&listLifeWorkflows('b').length===1,'删除未生效或误删其他助手')
  q('#result').textContent='PASS'
  root2.unmount()
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
