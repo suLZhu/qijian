@@ -37,7 +37,6 @@ function Option({ checked, label, onChange }: { checked: boolean; label: string;
 export function ChatDisplaySettings({ compact = false }: { compact?: boolean } = {}) {
   const [prefs, setPrefs] = useState<ChatDisplayPrefs>(() => loadChatDisplay())
   const latestPrefs=useRef(prefs)
-  const [previewDetails,setPreviewDetails] = useState<'assistant'|'user'|null>(null)
   const patch = (key: keyof ChatDisplayPrefs, value: boolean | string | number) => {
     const next = saveChatDisplay({ ...latestPrefs.current, [key]: value })
     latestPrefs.current=next
@@ -71,14 +70,12 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
         {prefs.assistantAvatar && <span className="cdp-avatar" aria-hidden="true">A</span>}
         <div className="cdp-stack start">
           <span className="cdp-bubble">今天风很轻。</span>
-          {previewDetails==='assistant'&&<span className="cdp-time">11月14日 14:35{prefs.token?' · Token 128':''}</span>}
         </div>
       </div>
       <div className="cdp-row user">
         {prefs.userAvatar && <span className="cdp-avatar me" aria-hidden="true">我</span>}
         <div className="cdp-stack end">
           <span className="cdp-bubble me">那就慢慢走。</span>
-          {previewDetails==='user'&&<span className="cdp-time">11月14日 14:36</span>}
         </div>
       </div>
     </div>
