@@ -21,11 +21,13 @@
   font-size:.9em;
 }
 .rich-text pre{
-  margin-block:var(--space-2);padding:var(--space-1) var(--space-2);border-radius:var(--radius-control);overflow-x:auto;
+  margin-block:var(--space-2);padding:var(--space-1) var(--space-2);border-radius:var(--radius-control);
+  /* 192 顾惟：代码框长行自动换行，不横向溢出。 */
+  white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;overflow-x:hidden;max-inline-size:100%;box-sizing:border-box;
   background:var(--bg-subtle);
   border:var(--border-width) var(--border-style) var(--divider-color);
 }
-.rich-text pre code{padding:0;background:transparent;font-size:.88em;line-height:1.6}
+.rich-text pre code{padding:0;background:transparent;font-size:.88em;line-height:1.6;white-space:inherit;overflow-wrap:anywhere;word-break:break-word}
 .rich-text blockquote{margin:.4em 0;padding:var(--space-1) 0 var(--space-1) var(--space-2);border-inline-start:var(--border-width) var(--border-style) var(--divider-color);color:var(--text-secondary)}
 .rich-text hr{border:0;border-block-start:var(--border-width) var(--border-style) var(--divider-color);margin:.5em 0}
 .rich-text table{
