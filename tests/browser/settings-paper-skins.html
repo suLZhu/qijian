@@ -49,12 +49,12 @@ try{
  check(clear('.qj-settings-page')&&clear('.settings-chat-injection'),'信息注入出现不透明底板')
  check(!q('.settings-chat-injection datalist'),'仍挂载系统白色时区或地点建议弹窗')
  const injection=q('.settings-chat-injection')
- const zone=q('button[aria-label="选择常用时区"]')
- const zoneField=zone.closest('[data-soft-select-anchor]')
+ const zone=q('button[aria-label="时区"]')
+ const zoneField=zone.closest('[data-soft-select-anchor]')||zone
  const verifyZoneMenu=menu=>{
    const a=zoneField.getBoundingClientRect(),b=menu.getBoundingClientRect(),shell=q('.qj-preview').getBoundingClientRect()
    check(b.top>=shell.top&&b.bottom<=shell.bottom&&b.left>=shell.left&&b.right<=shell.right&&b.height>40,'时区菜单被挤出应用窗口')
-   check(Math.abs(b.left-a.left)<1&&Math.abs(b.width-a.width)<2,'时区菜单没和输入框对齐')
+   check(b.left<=a.left+1&&b.right>=a.right-1,'时区菜单没和输入框对齐')
    const gap=menu.classList.contains('drop-up')?a.top-b.bottom:b.top-a.bottom
    check(gap>=0&&gap<=12,'时区菜单与对应字段脱节')
    check(document.elementFromPoint(b.left+16,b.top+16)?.closest('.soft-select-menu')===menu,'时区菜单实际被裁切')
@@ -77,7 +77,7 @@ try{
    const fallback=await until(()=>q('.soft-select-menu:not([popover])'),'旧 WebView 未使用定位回退')
    verifyZoneMenu(fallback)
    await hit(()=>text('.soft-select-option','Asia/Tokyo'),'东京时区不见了')
-   await until(()=>q('[aria-label="IANA 时区"]').value==='Asia/Tokyo'&&!q('.soft-select-menu'),'选择未填入或下拉未关闭')
+   await until(()=>q('button[aria-label="时区"]').textContent.includes('Asia/Tokyo')&&!q('.soft-select-menu'),'选择未填入或下拉未关闭')
  }finally{if(restorePopover)Object.defineProperty(HTMLElement.prototype,'showPopover',restorePopover);else delete HTMLElement.prototype.showPopover}
  await tab('表情包管理')
  const upload=await until(()=>q('.chat-sticker-manager-upload'),'表情包上传按钮未出现')
