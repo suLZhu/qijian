@@ -60,7 +60,7 @@ import './NightWhiteSkin.css'
 import {ChatQuickToolTile} from './ChatQuickToolTile'
 import './SettingsForm.css'
 import './SettingsPaper.css'
-import { AssistantIconsContext, IconBook, IconPlug, IconBack, IconChevronRight, IconArrowBottom, IconClose, IconPlus, IconSend, IconStop, IconPhoto, IconFile, IconCamera, IconChart, IconMic, IconGrid, IconEmoji, IconEdit, IconTrash, IconShare, IconSwitch, IconWorkflow, IconGear } from './icons'
+import { AssistantIconsContext, IconBook, IconPlug, IconBack, IconChevronRight, IconArrowBottom, IconClose, IconPlus, IconSend, IconStop, IconPhoto, IconFile, IconCamera, IconChart, IconMic, IconGrid, IconEmoji, IconEdit, IconTrash, IconShare, IconSwitch, IconWorkflow } from './icons'
 import { settingItems, settingTabs, assistantSettingTabs, settingsDirectoryLabels, maintenanceSettingsSection, type SettingsSection } from './layout/sections'
 import { confirmDialog } from './uiDialog'
 import './WorkflowToolbar.css'
@@ -140,7 +140,7 @@ type AppLayoutProps = {
   renderProfile?: (person: string) => ReactNode
   renderBackup?: () => ReactNode
   renderResource?:(kind:'world'|'mcp', worldAssistant?:string)=>ReactNode
-  renderBinding?: ()=>ReactNode
+  renderBinding?: (onManage:()=>void)=>ReactNode
   assistants?: AssistantView[]
   conversations?: Record<string,ConversationView[]>
   activeIds?: Record<string,string>
@@ -1143,9 +1143,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     {view==='chat'&&emojiOpen&&selection?.scope!==scope&&voiceScope!==scope&&<div ref={emojiTray} className="qj-tool-tray qj-emoji-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="选择表情"><EmojiPicker onClose={()=>setEmojiOpen(false)} onEmoji={emoji=>{const field=composeRef.current,start=field?.selectionStart??draft.length,end=field?.selectionEnd??start;props.onDraftChange?.(draft.slice(0,start)+emoji+draft.slice(end));requestAnimationFrame(()=>{field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>void addSticker(url)}/></div>}
     {view==='chat'&&(bindingPanel||tokensOpen)&&<div ref={quickPanelRef} className="qj-chat-quick-panels">
     {bindingPanel&&<div className="qj-tool-tray qj-binding-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="工具">
-      <header><div className="qj-binding-title"><strong>工具</strong><small title={displayName(person)}>{displayName(person)}</small></div><span className="qj-binding-actions"><button type="button" className="qj-icon" aria-label="打开世界书和 MCP 管理" title="管理世界书和 MCP" onClick={()=>{setBindingPanel(null);go('settings');settingsReturn.current='chat';openSection('世界书与 MCP');setSettingsAssistant(person);setSubsection('世界书')}}><IconGear size={16}/></button><button type="button" className="qj-icon" aria-label="关闭" onClick={()=>setBindingPanel(null)}><IconClose size={18}/></button></span></header>
+      <header><div className="qj-binding-title"><strong>工具</strong><small title={displayName(person)}>{displayName(person)}</small></div><span className="qj-binding-actions"><button type="button" className="qj-icon" aria-label="关闭" onClick={()=>setBindingPanel(null)}><IconClose size={18}/></button></span></header>
       {!display.toolsEnabled&&<p role="status">工具调用总开关已关闭；已勾选的 MCP 暂不会随对话发送。</p>}
-      <div className="qj-binding-body">{props.renderBinding?.()}</div>
+      <div className="qj-binding-body">{props.renderBinding?.(()=>{setBindingPanel(null);go('settings');settingsReturn.current='chat';openSection('世界书与 MCP');setSettingsAssistant(person);setSubsection('世界书')})}</div>
     </div>}
     {tokensOpen&&<section className="qj-tool-tray qj-turn-tokens assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="最近 5 条 Token 用量">
       <header><strong>最近 5 条 Token 用量</strong><button type="button" className="qj-icon" aria-label="关闭 Token 明细" onClick={()=>setTokensOpen(false)}><IconClose size={16}/></button></header>

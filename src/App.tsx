@@ -98,7 +98,7 @@ import { isWorldGroupMuted } from './worldbookGroups.mjs'
 import { worldEntryMatches } from './worldbookMatch.mjs'
 import { chatStickerSource, collectWorldbookStickerSources } from './chatStickerDisplay.mjs'
 const WorldbookEditor = lazy(() => import('./WorldbookEditor').then(module => ({ default: module.WorldbookEditor })))
-import { enabledSkillsBlock, loadSkills } from './skills.mjs'
+import { enabledSkillsBlock, loadSkills, saveSkills } from './skills.mjs'
 import { SkillWorkbench } from './SkillWorkbench'
 import { loadDiagLogs, appendDiagLog, saveDiagLogs, buildDiagSnapshot } from './requestDiag.mjs'
 import {loadChatMcpMount,formatChatMcpMount} from './chatMcpMount.mjs'
@@ -138,7 +138,7 @@ import { confirmDialog } from './uiDialog'
 import { createHistoryIndex, historyPreflight, parseNaturalTimeRange, HISTORY_TOOL_LIMITS } from './historyIndex.mjs'
 import { proposeRepeatedMentionCandidates, listRepeatedMentionCandidates, decideRepeatedMentionCandidate, formatRepeatedMentionPush } from './repeatedMentions.mjs'
 import { CONTEXT_LIMITS, planCompaction, conversationExcerpt, buildSummarySystemMessage, searchCurrentConversation, searchMessageList, asksForCurrentDetail, asksForOlderChat, leanHistoryStart, clipLeanHistoryContent } from './contextCompression.mjs'
-import { IconPlus, IconEye, IconEyeOff, IconClose, IconEdit, IconWarning, IconMail, IconCheck, IconBook, IconPlug, IconChevronRight } from './icons'
+import { IconPlus, IconEye, IconEyeOff, IconClose, IconEdit, IconWarning, IconMail, IconCheck, IconPlug, IconChevronRight } from './icons'
 import { reportToolCallStart, reportToolCallEnd, classifyToolError, previousReplyToolRun, type ToolCallSource } from './toolCalls'
 import {projectTraceResult} from './toolTracePresentation.mjs'
 import { authorizeChatTool,readChatToolPolicies,cacheToolPolicies,readCachedToolPolicies } from './chatToolPolicy.mjs'
@@ -4461,7 +4461,7 @@ export default function App() {
     onDeleteMessages={deleteMessages}
     onRegenerateMessage={regenerateMessage}
     onConfirmPending={()=>void flushPending(person,activeConversationIds[person]||'',true)}
-    renderBinding={()=><WorldMcpMatrix key={person} mode="bind" person={person} people={assistants.map(a=>a.id)} personLabel={displayName} worldEntries={worldEntries} setWorldEntries={setWorldEntries}/>}
+    renderBinding={onManage=><WorldMcpMatrix onManage={onManage} key={person} mode="bind" person={person} people={assistants.map(a=>a.id)} personLabel={displayName} worldEntries={worldEntries} setWorldEntries={setWorldEntries}/>}
   />
     {unlockCardView&&<div className="unlock-card" role="status"><div className="unlock-card-head">{characters[YANSHUO]?.avatar?<img src={characters[YANSHUO].avatar} alt=""/>:<span className="unlock-card-initial">言</span>}<b>{displayName(YANSHUO)}</b><span className="unlock-card-face">{unlockCardView.face}</span></div><div className="unlock-card-title">已解锁</div><p>{unlockCardView.message}</p>{unlockCardView.app&&<small>「{unlockCardView.app}」已放行</small>}<button type="button" onClick={()=>setUnlockCardView(null)}>知道了，别告诉他</button></div>}
     {toast&&(()=>{const env=['proactive_result','hearing_result'].includes(toast.kind)?parseTaskEnvelope(toast.content):null;return <div className="inbox-toast" role="status"><button type="button" className="inbox-toast-main" onClick={()=>openInboxMessage(toast)}><b><IconMail className="ui-icon-inline" size={14}/> {displayName(toast.person)} · {env?(toast.kind==='hearing_result'?'听觉消息':'主动消息'):toast.kind==='test'?'通知测试':'新消息'}</b><span>{env?env.answer||'（任务已完成，无文字总结）':toast.content}</span><small>{env?'点击查看结果会话':'点击打开聊天'}</small></button><button data-icon-action="" type="button" aria-label="收起消息" className="inbox-toast-dismiss" onClick={()=>setToast(null)}><IconClose size={15}/></button></div>})()}
@@ -4677,12 +4677,13 @@ function useMcpLibrary(enabled=true) {
 
 const EMPTY_PROFILE = { id: '', name: '', endpoint: '', model: '', inputPrice: '', outputPrice: '', cachedInputPrice: '', usdToCny: '7.2' }
 
-export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setChatPool,worldEntries,setWorldEntries,only}:{
+export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setChatPool,worldEntries,setWorldEntries,only,onManage}:{
   only?:'world'|'mcp'
   mode:'pool'|'bind'; person?:Person; people?:Person[]; personLabel?:(person:Person)=>string
   chatPool?:ChatPool; setChatPool?:React.Dispatch<React.SetStateAction<ChatPool>>
   worldEntries:WorldEntry[]; setWorldEntries:React.Dispatch<React.SetStateAction<WorldEntry[]>>
   bindings?:Record<Person,PersonBinding>; setBindings?:React.Dispatch<React.SetStateAction<Record<Person,PersonBinding>>>
+  onManage?:()=>void
 }) {
   const mcp=useMcpLibrary(only!=='world')
   const [serverMcpIds,setServerMcpIds]=useState<string[]>([])
@@ -4692,6 +4693,8 @@ export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setCh
   const [bindingLoaded,setBindingLoaded]=useState(false)
   const bindingBusyRef=useRef(false)
   const [bindingCounts,setBindingCounts]=useState<Record<string,number>>({})
+  const [skills,setSkills]=useState<any[]>(()=>person?loadSkills(person):[])
+  useEffect(()=>{if(person)setSkills(loadSkills(person))},[person])
   useEffect(()=>{
     if(mode!=='bind'||!person||only==='world')return
     let active=true
@@ -4732,23 +4735,34 @@ export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setCh
   const mineMine=mcp.connections
   const mcpAll=mineMine.map(c=>c.id)
 
-  const row=(id:string,label:string,sub:string,checked:boolean,onChange:(v:boolean)=>void,kind:'world'|'mcp',disabled=false)=>
-    <label className="binding-row" key={id}><span className="binding-icon">{kind==='world'?<IconBook size={19}/>:<IconPlug size={19}/>}</span><span className="binding-label">{label}{sub&&<small>{sub}</small>}</span><input type="checkbox" className="tray-switch binding-switch" disabled={disabled} aria-label={(checked?'取消绑定 ':'绑定 ')+label} checked={checked} onChange={e=>onChange(e.target.checked)}/></label>
+  const row=(id:string,label:string,sub:string,checked:boolean,onChange:(v:boolean)=>void,_kind:'world'|'mcp'|'skill',disabled=false,status:'ok'|'warn'|'bad'|'off'='ok')=>
+    <label className="binding-row" key={id} title={label+(sub?' · '+sub:'')}><span className="binding-label">{label}</span><span className={'binding-light is-'+status} role="img" aria-label={status==='ok'?'正常':status==='warn'?'需留意':status==='bad'?'有问题':'已停用'} title={sub||(status==='ok'?'正常':'有问题')}/><input type="checkbox" className="tray-switch binding-switch" disabled={disabled} aria-label={(checked?'取消绑定 ':'绑定 ')+label} checked={checked} onChange={e=>onChange(e.target.checked)}/></label>
   const grouped=<T,>(items:T[], owners:(item:T)=>string[], render:(item:T)=>React.ReactNode)=>{
     const groups=new Map<string,T[]>()
     for(const item of items){const ids=owners(item);const group=person&&ids.includes(person)?person:ids.length===1?ids[0]:ids.length?'多个助手':'其他';groups.set(group,[...(groups.get(group)||[]),item])}
     const order=[...(person?[person]:[]),...people.filter(id=>id!==person),'多个助手','其他']
     return order.filter(group=>groups.has(group)).map(group=><div className="binding-group" key={group} data-current-assistant={group===person||undefined}><h4>{group==='其他'||group==='多个助手'?group:personLabel?.(group)||group}</h4>{groups.get(group)!.map(render)}</div>)
   }
-  return <div className="world-mcp-matrix binding-list">
-    {only!=='mcp'&&<section className="wm-col wm-col-world" aria-label="世界书"><h3 className="wm-col-title">世界书</h3>
-      {worldEntries.length===0&&<p className="muted tray-empty">还没有世界书条目。</p>}
-      {grouped(worldEntries,e=>people.filter(id=>isWorldEntryBound(e,id)),e=>row(e.id,e.title||'未命名条目',isWorldGroupMuted(e)?'分组已停用':e.enabled?'':'已停用',mode==='bind'&&person?isWorldEntryBound(e,person):isInPool(pool,'worldIds',e.id,worldAll),v=>{if(mode==='bind'&&person)setWorldEntries(old=>toggleWorldEntryBinding(old,person,e.id,v));else setChatPool?.(old=>togglePool(old,'worldIds',e.id,v,worldAll))},'world'))}
+  const bindMode=mode==='bind'&&person
+  const visibleWorld=bindMode?worldEntries.filter(e=>isWorldEntryBound(e,person)):worldEntries
+  return <div className={'world-mcp-matrix binding-list'+(bindMode?' is-tools-panel':'')}>
+    {only!=='mcp'&&<section className="wm-col wm-col-world" aria-label="世界书"><div className="wm-col-body">
+      {visibleWorld.length===0&&<p className="muted tray-empty">还没有条目。</p>}
+      {bindMode?visibleWorld.map(e=>row(e.id,e.title||'未命名条目',isWorldGroupMuted(e)?'分组已停用':e.enabled?'正常':'已停用',true,v=>setWorldEntries(old=>toggleWorldEntryBinding(old,person,e.id,v)),'world',false,isWorldGroupMuted(e)?'warn':e.enabled?'ok':'off'))
+      :grouped(worldEntries,e=>people.filter(id=>isWorldEntryBound(e,id)),e=>row(e.id,e.title||'未命名条目',isWorldGroupMuted(e)?'分组已停用':e.enabled?'':'已停用',isInPool(pool,'worldIds',e.id,worldAll),v=>setChatPool?.(old=>togglePool(old,'worldIds',e.id,v,worldAll)),'world',false,isWorldGroupMuted(e)?'warn':e.enabled?'ok':'off'))}
+      </div><footer className="wm-col-label">世界书</footer>
     </section>}
-    {only!=='world'&&<section className="wm-col wm-col-mcp" aria-label="MCP 工具"><h3 className="wm-col-title">MCP 工具</h3>
+    {only!=='world'&&<section className="wm-col wm-col-mcp" aria-label="MCP"><div className="wm-col-body">
       {(mcp.error||mcpBindingError)&&<p className="mcp-error">{mcp.error||mcpBindingError}</p>}
-      {mineMine.length===0&&<p className="muted tray-empty">还没有 MCP 服务。</p>}
-      {grouped(mineMine,c=>people.filter(id=>id===person?serverMcpIds.includes(c.id):(mcpOwners[id]||[]).includes(c.id)),c=>row(c.id,c.name,c.enabled===false?'服务已停用':bindingCounts[c.id]!==undefined?bindingCounts[c.id]+' 个工具':'',mode==='bind'&&person?serverMcpIds.includes(c.id):isInPool(pool,'mcpIds',c.id,mcpAll),v=>{if(mode==='bind'&&person)void saveMcpBinding(c.id,v);else setChatPool?.(old=>togglePool(old,'mcpIds',c.id,v,mcpAll))},'mcp',bindingBusy||(mode==='bind'&&!bindingLoaded)))}
+      {mineMine.length===0&&<p className="muted tray-empty">还没有服务。</p>}
+      {bindMode?mineMine.map(c=>{const bound=serverMcpIds.includes(c.id);const count=bindingCounts[c.id];const status=c.enabled===false?'off':!bound?'warn':count!==undefined?'ok':'warn';const sub=c.enabled===false?'服务已停用':!bound?'未绑定':count!==undefined?count+' 个工具':'工具数量未知';return row(c.id,c.name,sub,bound,v=>void saveMcpBinding(c.id,v),'mcp',bindingBusy||!bindingLoaded,status)})
+      :grouped(mineMine,c=>people.filter(id=>id===person?serverMcpIds.includes(c.id):(mcpOwners[id]||[]).includes(c.id)),c=>row(c.id,c.name,c.enabled===false?'服务已停用':'',isInPool(pool,'mcpIds',c.id,mcpAll),v=>setChatPool?.(old=>togglePool(old,'mcpIds',c.id,v,mcpAll)),'mcp',false,c.enabled===false?'off':'ok'))}
+      </div><footer className="wm-col-label">MCP</footer>
+    </section>}
+    {bindMode&&<section className="wm-col wm-col-skill" aria-label="skill"><div className="wm-col-body">
+      {skills.length===0&&<p className="muted tray-empty">还没有技能。</p>}
+      {skills.map((skill:any)=>row(skill.id||skill.name,skill.name,skill.enabled?'正常':'已停用',skill.enabled,v=>{const next=skills.map((x:any)=>x===skill?{...x,enabled:v}:x);setSkills(saveSkills(person,next))},'skill',false,skill.enabled?'ok':'off'))}
+      </div><footer className="wm-col-label">skill{onManage&&<button type="button" className="wm-manage-dot" aria-label="打开世界书和 MCP 管理" title="管理世界书和 MCP" onClick={onManage}/>}</footer>
     </section>}
   </div>
 }

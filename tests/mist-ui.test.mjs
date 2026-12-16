@@ -171,7 +171,7 @@ test('世界书与 MCP 合并为聊天工具入口', () => {
   const layout = read('src/AppLayout.tsx')
   assert.match(layout, /<ChatQuickToolTile kind="tools" label="工具"/)
   assert.doesNotMatch(layout, /<ChatQuickToolTile kind="world"|<ChatQuickToolTile kind="mcp"/)
-  assert.match(layout, /props\.renderBinding\?\.\(\)/)
+  assert.match(layout, /props\.renderBinding\?\.\(\(\)=>/)
   assert.match(layout, /setBindingPanel\('tools'\)/)
 })
 
@@ -300,14 +300,17 @@ test('自主生活接入真实组件，定时闹钟哨兵可自设', () => {
   assert.match(read('docs/USER_GUIDE.md'), /新建每日定时、一次性闹钟、哨兵查岗/)
 })
 
-test('工具面板：世界书与 MCP 合并入口、左右分区、齿轮管理、MCP 给谁用', () => {
+test('工具面板：世界书与 MCP 合并入口、三栏小灯、蓝点管理、MCP 给谁用', () => {
   const layout = read('src/AppLayout.tsx')
   assert.match(layout, /label="工具"/)
   assert.doesNotMatch(layout, /label="世界书" onClick|label="MCP" onClick/)
-  assert.match(layout, /打开世界书和 MCP 管理/)
   const app = read('src/App.tsx')
+  assert.match(app, /打开世界书和 MCP 管理/)
   assert.match(app, /wm-col-world/)
   assert.match(app, /wm-col-mcp/)
+  assert.match(app, /wm-col-skill/)
+  assert.match(app, /binding-light/)
+  assert.match(app, /wm-manage-dot/)
   assert.match(app, /MCP 给谁用/)
   assert.match(app, /连接 Notion|linkNotion/)
   assert.match(app, /连接 Gmail|linkGmail/)
