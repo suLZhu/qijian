@@ -71,3 +71,13 @@ test('182 夜梦：无模板短句，失败排队，同模型人格接线', () =
   assert.match(app, /dreamTraceContext\(allowedDreams\)/)
   assert.doesNotMatch(app, /runLocalDream/)
 })
+
+test('187 联网搜索不限制：常驻挂载、无确认、带来源', () => {
+  const app = read('src/App.tsx')
+  assert.doesNotMatch(app, /explicitWebSearch/)
+  assert.match(app, /联网搜索，不限制：想查什么随时自己搜/)
+  assert.doesNotMatch(app, /仅搜索用户要求的公开信息|仅当用户在群聊明确要求查资料/)
+  assert.match(app, /if\(name!=='web_search'\)\{\s+let approved=false/)
+  const local = read('src/localBackend.mjs')
+  assert.match(local, /html\.duckduckgo\.com/)
+})
