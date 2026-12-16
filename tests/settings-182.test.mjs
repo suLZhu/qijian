@@ -99,3 +99,16 @@ test('187 联网搜索不限制：常驻挂载、无确认、带来源', () => {
   const local = read('src/localBackend.mjs')
   assert.match(local, /html\.duckduckgo\.com/)
 })
+
+test('189 工具面板：三栏底标题对齐，世界书去点留勾，MCP只显当前助手去勾留点', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /toolsPanel&&kind==='world'/)
+  assert.match(app, /toolsPanel&&kind==='mcp'/)
+  assert.match(app, /mineMine\.filter\(c=>serverMcpIds\.includes\(c\.id\)\)/)
+  assert.doesNotMatch(app, /wm-manage-dot/)
+  const layout2 = read('src/AppLayout.tsx')
+  assert.match(layout2, /<strong>工具<\/strong><button[\s\S]*?qj-binding-gear[\s\S]*?<IconGear size=\{12\}\/>/)
+  const css = read('src/ChatQuickPanels.css')
+  assert.match(css, /is-tools-panel\{[^}]*align-items:stretch/)
+  assert.match(css, /is-tools-panel \.wm-col\{[^}]*height:100%/)
+})
