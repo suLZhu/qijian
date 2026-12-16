@@ -53,7 +53,7 @@ export async function runPhoneFileTool(toolName,person,args,{signal,confirm, ava
   if(!operation||typeof person!=='string'||!person||person.length>128)throw Error('手机文件操作无效')
   const guard=()=>{
     if(signal?.aborted)throw Error('请求已取消')
-    if(!available()||!enabled())throw Error('请在安卓权限中开启助手文件访问')
+    if(!available()||!enabled())throw Error('请在「工具箱 → 权限」中开启助手文件访问')
   }
   guard()
   const request={assistant:person,operation}

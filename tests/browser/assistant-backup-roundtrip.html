@@ -40,7 +40,7 @@ async function choose(name){
 }
 async function open(){
  await until(()=>q('.backup-center'),'未进入备份页')
- q('.backup-center details').open=true
+ qa('.backup-center details').find(el=>el.querySelector('summary')?.textContent.includes('分项备份')).open=true
  const list=q('.backup-files');check(list&&!list.open,'本机备份未默认折叠');list.open=true
 }
 function listed(kind){return qa('.backup-file').find(el=>el.querySelector('b').textContent.includes('-'+kind+'-'))?.querySelector('.backup-file-restore')}
@@ -56,7 +56,7 @@ try{
  await open()
  if(!phase){
   check(row('聊天记录').querySelector('button').disabled && row('记忆').querySelector('input').disabled,'未选助手仍可操作')
-  check(!row('整体数据').querySelector('button').disabled,'整机备份被助手选择拦住')
+  check(!q('.backup-big-main').disabled,'整机备份被助手选择拦住')
   await choose('甲助手')
   row('聊天记录').querySelector('button').click()
   await until(()=>listed('聊天'),'未生成聊天备份')

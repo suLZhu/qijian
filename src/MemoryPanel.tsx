@@ -365,7 +365,7 @@ export function MemoryPanel({ person, onJumpToSource, personMessages, sourceConv
               {local?<LocalAutoCard key={person} person={person} personMessages={personMessages || []} onRun={onRunOrganize}/>:<AutoOrganizeCard person={person}/>}
             </MemoryConfigFold>
             {local&&<MemoryConfigFold label="向量模型"><MemoryModelCard person={person} options={modelOptions??[]} onIndex={onIndexVectors}/></MemoryConfigFold>}
-            {local&&<MemoryConfigFold label="本机夜记" hint="本机定时"><DreamPanel key={person} person={person} conversations={sourceConversations} onRun={onDream}/></MemoryConfigFold>}
+            {local&&<MemoryConfigFold label="夜梦回响" hint="每晚做梦"><DreamPanel key={person} person={person} conversations={sourceConversations} onRun={onDream}/></MemoryConfigFold>}
             <MemoryConfigFold label="记忆规则"><article className="memory-guide"><RichText text={longTermMemoryGuide}/></article></MemoryConfigFold>
           </section>
           {local&&canRestoreFixed&&<section className="memory-config-group" aria-label="维护">

@@ -65,7 +65,7 @@ export function SystemSetupSheet({active}:{active:boolean}){
         <button type="button" className="setup-later setup-dismiss" onClick={dismiss}>暂不</button>
         <button type="button" onClick={()=>{
           setError('')
-          if(!openSystemSetting(selected.id,false,selected.sdk))setError('暂时无法打开系统设置，可稍后从安卓原生设置进入。')
+          if(!openSystemSetting(selected.id,false,selected.sdk))setError('暂时无法打开系统设置，可稍后从「工具箱 → 权限」进入。')
         }}>去设置</button>
       </div>
     </div>

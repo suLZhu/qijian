@@ -111,10 +111,10 @@ button[data-icon-action]:is([aria-expanded=true],[aria-pressed=true]):not(:disab
   position:absolute;inset-inline:calc(var(--qj-thumb-size) / 2);inset-block-start:50%;
   transform:translateY(-50%);block-size:var(--qj-range-size);pointer-events:none;
 }
-.qj-range-track{position:absolute;inset:0;border-radius:var(--radius-pill);background:var(--qj-range-fill);overflow:hidden}
+.qj-range-track{position:absolute;inset:0;border-radius:var(--radius-pill);background:color-mix(in srgb,var(--accent-color) 30%,var(--qj-range-fill));overflow:hidden}
 .qj-range-fill{display:block;block-size:100%;inline-size:var(--qj-range-progress);background:color-mix(in srgb,var(--accent-color) 65%,var(--qj-range-fill))}
-.qj-range-marks{position:absolute;inset:0;display:flex;justify-content:space-between;align-items:stretch}
-.qj-range-marks>i{inline-size:var(--border-width);background:var(--qj-range-tick)}
+.qj-range-marks{position:absolute;inset-inline:0;inset-block:-3px;display:flex;justify-content:space-between;align-items:stretch}
+.qj-range-marks>i{inline-size:1.5px;border-radius:1px;background:color-mix(in srgb,var(--accent-color) 65%,transparent)}
 .qj-range-thumb{
   position:absolute;inset-inline-start:var(--qj-range-progress);inset-block-start:50%;transform:translate(-50%,-50%);
   inline-size:var(--qj-thumb-size);block-size:var(--qj-thumb-size);box-sizing:border-box;
@@ -178,3 +178,8 @@ input[type=checkbox]:focus-visible{outline:var(--tab-indicator-width) solid var(
     font-size:var(--qj-utility-glyph) !important;flex-basis:var(--qj-utility-glyph) !important;margin:0 !important;
   }
 }
+/* 旧 .setting-card span{margin-top:6px} 会把轨道/刻度压成 0 高，拉条内部清零。 */
+.qj-range .qj-range-rail,.qj-range .qj-range-track,.qj-range .qj-range-fill,
+.qj-range .qj-range-marks,.qj-range .qj-range-thumb{margin:0}
+.qj-range .qj-range-marks{display:flex}
+.qj-range .qj-range-marks>i{display:block;flex:none}

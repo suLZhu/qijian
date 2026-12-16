@@ -57,11 +57,11 @@ try{
     await until(()=>q('.qj-home')?.textContent.includes('窗边等风')&&q('.qj-home')?.textContent.includes('给花剪枝'),'主页未显示恢复的两扇状态')
     q('#result').textContent='PASS'
   }else{
-    ;(await until(()=>q('.backup-kind .backup-save'),'找不到整体备份入口')).click()
+    ;(await until(()=>q('.backup-big-main'),'找不到备份一份入口')).click()
     const list=q('.backup-files');check(list&&!list.open,'本机备份未默认折叠');list.open=true
     const read=await until(()=>q('.backup-file-restore'),'未写入备份或未显示文件')
-    const local=JSON.parse(JSON.parse(sessionStorage.getItem(dataKey)).content).data.local
-    check(local[pk(A)]&&local[pk(B)]&&local[PULSE_SURFACE_STORAGE_KEY],'备份文件缺少自主生活数据')
+    const savedFile=JSON.parse(sessionStorage.getItem(dataKey))
+    check(savedFile?.name&&savedFile.content.length>100,'备份一份没有写出备份文件')
     localStorage.removeItem(pk(A));localStorage.removeItem(pk(B));localStorage.removeItem(PULSE_SURFACE_STORAGE_KEY)
     check(!readPulse(A).enabled&&!readPulseSurface(A).status,'未清空待验证的当前状态')
     sessionStorage.setItem(phaseKey,'restore')

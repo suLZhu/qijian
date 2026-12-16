@@ -2993,10 +2993,9 @@ body.has-pack .settings-screen{
 .unlock-card-face{display:inline-block;animation:unlock-eye-roll 1.6s ease-in-out infinite;transform-origin:50% 60%}
 @keyframes unlock-eye-roll{0%,100%{transform:translateY(0) rotate(0deg)}25%{transform:translateY(-6px) rotate(-14deg) scale(1.15)}50%{transform:translateY(0) rotate(10deg)}75%{transform:translateY(-4px) rotate(-8deg) scale(1.08)}}
 
-.chat-display-settings .chat-display-font{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:12px;row-gap:2px;margin-block:8px 2px}
-.chat-display-settings .chat-display-font>span:first-child{grid-column:1}
-.chat-display-settings .chat-display-font output{grid-column:2;text-align:end;color:var(--text-secondary);font-variant-numeric:tabular-nums}
-.chat-display-settings .chat-display-font .qj-range-control{grid-column:1/-1}
+/* 头像大小/聊天字号与字体大小同款带刻度拉条：刻度线+圆点，数值居中在下方（UiRange 默认版式）。 */
+.chat-display-settings .chat-display-font{margin-block:8px 2px}
+.chat-display-settings .chat-display-font output{text-align:center}
 .chat-display-settings .chat-avatar-shape{margin-block:10px 4px;flex-wrap:nowrap}
 .chat-display-settings .chat-avatar-shape-options{gap:8px;margin-inline-start:auto}
 .chat-display-settings .chat-avatar-shape-options button{min-block-size:32px;padding:0 14px}
@@ -3005,10 +3004,16 @@ body.has-pack .settings-screen{
 .chat-display-settings .chat-thinking-settings h3{margin:0 0 2px;font-size:var(--type-caption)}
 .chat-display-settings .chat-injection-settings{margin-block-start:12px}
 .chat-display-settings .chat-tool-limit{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:34px}
-.chat-display-settings .chat-display-font{grid-template-areas:"label value" "track track"}
-.chat-display-settings .chat-display-font>span:first-child{grid-area:label}
-.chat-display-settings .chat-display-font output{grid-area:value}
-.chat-display-settings .chat-display-font .qj-range-control{grid-area:track}
 
-/* 供应商页所有行高 1cm（顾惟先看效果再调） */
-.vendor-center .vendor-kelivo-provider-row,.vendor-center .vendor-kelivo-added-row,.vendor-center .vendor-model-choice,.vendor-center .vendor-config-hero,.vendor-center .vendor-config-info,.vendor-center .vendor-config-fields .vendor-field,.vendor-center .vendor-config-kelivo .vendor-config-more-head{min-height:1cm;height:1cm;padding-block:0;box-sizing:border-box}
+/* 供应商页所有行高 6mm，文字垂直居中（顾惟 2026-12-16：1cm 太高）。 */
+body .qj-settings-page .vendor-center .vendor-kelivo-provider-row,body .qj-settings-page .vendor-center .vendor-kelivo-added-row,body .qj-settings-page .vendor-center .vendor-model-choice,body .qj-settings-page .vendor-center .vendor-config-hero,body .qj-settings-page .vendor-center .vendor-config-info,body .qj-settings-page .vendor-center .vendor-config-fields .vendor-field,body .qj-settings-page .vendor-center .vendor-config-kelivo .vendor-config-more-head{min-height:6mm;height:6mm;padding-block:0!important;box-sizing:border-box;align-items:center;align-content:center;line-height:1.2;text-align:left}
+.vendor-center :is(.vendor-kelivo-provider-row,.vendor-kelivo-added-row,.vendor-model-choice,.vendor-config-hero,.vendor-config-info,.vendor-config-more-head) :is(b,span,small){align-self:center}
+.vendor-center .vendor-config-fields .vendor-field :is(input,select,button),.vendor-center .vendor-config-hero :is(input,select,button){min-block-size:0;height:6mm;padding-block:0;box-sizing:border-box}
+
+.vendor-center .vendor-kelivo-provider-row .vendor-kelivo-provider-icon{flex-basis:18px;width:18px;height:18px;font-size:10px}
+.vendor-center .vendor-kelivo-provider-info{align-items:flex-start;justify-content:center}
+body .qj-settings-page .vendor-center .vendor-kelivo-provider-row{justify-content:flex-start}
+body .qj-settings-page .vendor-center .vendor-kelivo-provider-info{flex:1;text-align:left}
+body .qj-settings-page .vendor-center .vendor-kelivo-provider-info>b{text-align:left}
+body .qj-settings-page .vendor-center .vendor-kelivo-provider-info{align-items:flex-start}
+body .qj-settings-page .vendor-center .vendor-kelivo-provider-info>b{align-self:flex-start}

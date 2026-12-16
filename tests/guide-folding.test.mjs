@@ -10,7 +10,7 @@ test('说明分节：真实说明书按 ## 切章，导语去掉一级标题', (
   assert.ok(guide.intro.includes('快速开始'))
   assert.ok(!guide.intro.startsWith('#'))
   assert.ok(guide.sections.length >= 10)
-  assert.equal(guide.sections[0].title, '6.30-test 验收速查')
+  assert.equal(guide.sections[0].title, '6.31-test 验收速查')
   assert.ok(guide.sections.some(section => section.title.startsWith('8. 查用量、备份和搬家')))
   assert.ok(guide.sections.every(section => section.body.length > 0))
   const small = splitGuideSections('# 标题\n\n导语\n\n## 一\n\n正文一\n\n## 二\n\n正文二\n')

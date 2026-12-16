@@ -51,7 +51,7 @@ try{
  await until(()=>q('.qj-shade-trigger'),'未进入主页')
  audit('主页')
  await openSettings()
- await until(()=>find('[aria-label="设置目录"] button[data-settings-entry] > span:not([aria-hidden])','模型功能'),'未进入一级设置')
+ await until(()=>find('[aria-label="设置目录"] button[data-settings-entry] > span:not([aria-hidden])','模型渠道'),'未进入一级设置')
  audit('设置首页')
  if(mode==='theme'){
   const rootStyle=getComputedStyle(q('.qj-preview'))

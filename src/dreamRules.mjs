@@ -2,7 +2,7 @@ import { isPrivateMemory } from './memoryPrivacy.mjs'
 import { MEMORY_PARTITION, inMemoryPartition } from './memorySchema.mjs'
 export const DREAM_IDLE_MS = 90000
 export const DREAM_PERIOD_MS = 6 * 3600000
-export const DREAM_RETRY_MS = 60000
+export const DREAM_RETRY_MS = 15 * 60000
 export const TRAIT_SUBJECTS = ['user','assistant','relationship']
 export const TRAIT_KINDS = ['routine','preference','boundary','concern','indirect','growth','procedure']
 export const EXPLICIT_BOUNDARY = /不要|不想|不愿|不同意|不可以|不许|不能|不行|不接受|放开我|到此为止|没同意|别|拒绝|停止|隐私|安全|边界|不授权|离开我|\b(?:no|stop|do not|don't|refuse|private|unsafe)\b/iu
@@ -12,7 +12,8 @@ export function consolidationDecision(similarity, confidence) {
   return score > 0.9 ? 'merge' : score >= 0.7 ? 'observe' : 'link'
 }
 
-export const DREAM_MAX_DAILY_ATTEMPTS=3
+// 每晚必梦：失败隔一刻钟重试，次数给足一整天；模型修好后当天仍能补上这一夜的梦。
+export const DREAM_MAX_DAILY_ATTEMPTS=48
 
 export function normalizeDreamSchedule(raw) {
   return {
@@ -80,9 +81,15 @@ export function parseDreamModel(payload) {
 }
 
 export function literaryNote(value) {
-  if (!value || typeof value.monologue !== 'string' || typeof value.summary !== 'string') return null
-  const sentences = value.monologue.trim().match(/[^。！？!?\n]+[。！？!?]?/gu)?.map(line=>line.trim()).filter(Boolean) || []
-  const summary = value.summary.trim().slice(0,160)
-  if (sentences.length < 2 || !summary || !sentences.some(line=>/我/u.test(line))) return null
-  return {monologue:sentences.slice(0,3).map(line=>line.slice(0,120).replace(/[。！？!?]?$/u,'。')).join(''),summary,nonFactual:true}
+  // 真做梦后梦记像日记：长度由助手自定，不再截成三句文艺短句。
+  // 旧梦（短句版）仍能通过校验、照常保留。
+  if (!value || typeof value.monologue !== 'string') return null
+  const monologue = value.monologue.trim().slice(0,12000)
+  if (monologue.length < 2) return null
+  const summary = (typeof value.summary === 'string' && value.summary.trim()
+    ? value.summary.trim()
+    : (monologue.match(/[^。！？!?\n]+[。！？!?]?/u)?.[0] || monologue).trim()).slice(0,160)
+  if (!summary) return null
+  const title = typeof value.title === 'string' ? value.title.trim().slice(0,40) : ''
+  return {monologue,summary,...(title?{title}:{}),nonFactual:true}
 }

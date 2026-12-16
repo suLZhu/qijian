@@ -107,7 +107,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     setMessage('')
     try {
       const scoped = isAssistantBackupKind(kindId)
-      if (scoped && !backupAssistant) throw new Error('请先在分项备份与恢复中选择助手')
+      if (scoped && !backupAssistant) throw new Error('请先在「分项备份」里选择助手')
       const payload = await buildBackupPayload(kindId, people, {assistant:scoped ? backupAssistant : undefined})
       const content = JSON.stringify(payload, null, 2)
       const ownerLabel = backupAssistant?.name.replace(/[^\p{L}\p{N}_]/gu,'_').slice(0,28) || backupAssistant?.id
@@ -138,7 +138,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     const kind = backupKind(kindId)
     if (!kind) throw new Error('未知的恢复类型')
     const scoped = isAssistantBackupKind(kindId)
-    if (scoped && !assistant) throw new Error('请先在分项备份与恢复中选择助手，再恢复聊天或记忆')
+    if (scoped && !assistant) throw new Error('请先在「分项备份」里选择助手，再恢复聊天或记忆')
     if (scoped && assistant) payload = scopeAssistantBackup(payload,kindId,assistant.id,{name:assistant.name})
     else if (Object.hasOwn(payload,'assistant')) throw new Error('这是一份按助手备份的文件，请使用对应的分项恢复')
     const target = scoped ? assistant : undefined
@@ -352,7 +352,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       try { envelope = JSON.parse(raw) } catch { throw new Error('无法读取 JSON，请检查文件是否完整。') }
       if (envelope?.app === 'qijian') {
         const payload = parseBackup(raw)
-        if (payload.kind !== 'memory') throw new Error('这是栖间备份，请从「'+(payload.kind==='full'?'整体数据':'分项备份与恢复')+'」恢复。')
+        if (payload.kind !== 'memory') throw new Error('这是栖间备份，请从「'+(payload.kind==='full'?'整体数据':'分项备份')+'」恢复。')
         const lockedOwner=payload.assistant?.id
         if (lockedOwner && !assistants.some(item=>item.id===lockedOwner)) throw new Error('本机找不到这份记忆所属的助手，未恢复。')
         if (mounted.current) {setOperit({name:file.name,native:payload});setOperitAssistant(lockedOwner||'')}
@@ -464,41 +464,106 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   }
 
   const totalBytes = files.reduce((sum, file) => sum + (Number(file.size) || 0), 0)
-  const modeLabel = (mode: string) => mode === 'weekly' ? '每周全量' : mode === 'manual' ? '手动' : '每日增量'
-  const renderKinds=(kinds:typeof BACKUP_KINDS)=><>{kinds.map(kind => {
+  const modeLabel = (mode: string) => mode === 'weekly' ? '每周完整' : mode === 'manual' ? '手动' : '每日变化'
+  const latestAt = Math.max(0, ...files.map(file => Number(file.modifiedAt) || 0),
+    ...bundleIndex.map((entry: any) => Date.parse(entry.createdAt || '') || 0))
+  const latestLabel = (() => {
+    if (!latestAt) return ''
+    const date = new Date(latestAt), today = new Date()
+    const day = (d: Date) => d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate()
+    const when = day(date) === day(today) ? '今天'
+      : day(date) === day(new Date(today.getTime() - 86400000)) ? '昨天'
+      : (date.getMonth() + 1) + '月' + date.getDate() + '日'
+    return when + ' ' + date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+  })()
+  const renderKinds = (kinds: typeof BACKUP_KINDS) => <>{kinds.map(kind => {
     const locked = !!busy || (isAssistantBackupKind(kind.id) && !backupAssistant)
     return <div className="backup-kind" key={kind.id}>
-        <span className="backup-kind-text"><b>{kind.label}</b><small>{kind.desc}</small></span>
-        <span className="backup-kind-actions">
-          <button type="button" className="backup-save" disabled={locked} onClick={() => void createBackup(kind.id)}>{busy === kind.id ? '备份中…' : '备份'}</button>
-          <label className={'backup-restore' + (locked ? ' disabled' : '')}>恢复
-            <input type="file" accept="application/json,.json" aria-label={'从文件恢复' + kind.label} disabled={locked}
-              onChange={event => void restoreFromFile(event.currentTarget, kind.id)}/>
-          </label>
-        </span>
-      </div>})}</>
+      <span className="backup-kind-text"><b>{kind.label}</b><small>{kind.desc}</small></span>
+      <span className="backup-kind-actions">
+        <button type="button" className="backup-save" disabled={locked} onClick={() => void createBackup(kind.id)}>{busy === kind.id ? '备份中…' : '备份'}</button>
+        <label className={'backup-restore' + (locked ? ' disabled' : '')}>恢复
+          <input type="file" accept="application/json,.json" aria-label={'从文件恢复' + kind.label} disabled={locked}
+            onChange={event => void restoreFromFile(event.currentTarget, kind.id)}/>
+        </label>
+      </span>
+    </div>})}</>
+  const rowHead = (title: string, sub: string) => <summary className="backup-row-head">
+    <span className="backup-kind-text"><b>{title}</b><small>{sub}</small></span>
+    <IconChevronRight size={16} /></summary>
   return <section className="backup-center">
-    <p className="backup-path">备份固定保存到 <b>{BACKUP_DIR_LABEL}</b>。</p>
-    <div className="backup-kind-list">
-      {renderKinds(BACKUP_KINDS.filter(kind=>kind.id==='full'))}
-      <details className="settings-form-details"><summary>分项备份与恢复</summary>
-        <div className="backup-operit-target"><span>聊天与记忆助手</span>
-          <SoftSelect ariaLabel="聊天与记忆助手" placeholder="请选择助手" value={backupAssistantId} disabled={!!busy}
-            onChange={setBackupAssistantId} options={[{value:'',label:'请选择助手'},...assistants.map(assistant=>({value:assistant.id,label:assistant.name}))]}/>
-        </div>
-        {renderKinds(BACKUP_KINDS.filter(kind=>kind.id!=='full'))}
-      </details>
+    {/* 预览图版式（顾惟 2026-12-16）：状态卡 → 大按钮 → 自动备份卡 →
+        日期×分类表格 → 旧快照/分项/Operit/云同步收成行。文字说人话。 */}
+    <div className={'backup-status' + (latestAt ? ' ok' : '')} role="status">
+      <b>{latestAt ? '✓ 数据已保护' : '还没有备份'}</b>
+      <small>{latestAt
+        ? '上次备份：' + latestLabel + ' · 存在 ' + BACKUP_DIR_LABEL.replace(/\/$/, '')
+        : native ? '点下面「备份一份」，先存一份到 ' + BACKUP_DIR_LABEL.replace(/\/$/, '') + '。'
+        : '浏览器模式下备份会下载到设备。'}</small>
     </div>
-    <div className="backup-kind-list">
+    <div className="backup-big-actions">
+      <button type="button" className="backup-big backup-big-main" disabled={!!busy}
+        onClick={() => void (native ? runManualBundle() : createBackup('full'))}>
+        <b>{busy === 'snapshot' || busy === 'full' ? '备份中…' : '备份一份'}</b>
+        <small>全部数据打包保存</small>
+      </button>
+      <label className={'backup-big' + (busy ? ' disabled' : '')}>
+        <b>恢复备份</b><small>从备份文件还原</small>
+        <input type="file" accept="application/json,.json" aria-label="从备份文件恢复" disabled={!!busy}
+          onChange={event => void restoreFromFile(event.currentTarget, '')}/>
+      </label>
+    </div>
+    <div className="backup-auto-card">
+      <div className="backup-auto-head"><b>自动备份</b>
+        <span className={planEnabled && native ? 'backup-auto-on' : 'backup-auto-off'}>
+          {!native ? '浏览器模式不可用' : planEnabled ? '已开启' : '已关闭'}</span></div>
+      <p>每天只存有变化的，每周存一份完整的，旧的自动清理。恢复前还会先存一份保险。</p>
+      <label className="backup-auto-toggle"><input type="checkbox" checked={planEnabled} disabled={!native}
+        onChange={event => { const next = event.currentTarget.checked; setPlanEnabled(next); writeBackupPlanState(localStorage, { ...readBackupPlanState(localStorage), enabled: next }) }} />
+        <span>{planEnabled ? '自动备份开着' : '打开自动备份'}</span></label>
+      {native && <small className="backup-auto-meta">本机共 {files.length} 份 · 占用 {formatBytes(totalBytes)} / 上限 {formatBytes(RETENTION.maxTotalBytes)}</small>}
+    </div>
+    {native && bundleIndex.length > 0 && <>
+      <p className="backup-hint">点格子里的大小，只恢复那一类；点「全部」恢复整行。「—」是那天这类没变化。</p>
+      <div className="backup-table-wrap"><table className="backup-table" aria-label="分类备份表">
+        <thead><tr><th>日期</th>{BACKUP_CATEGORIES.map(c => <th key={c.id}>{c.label}</th>)}<th>整行</th><th aria-label="删除" /></tr></thead>
+        <tbody>{bundleIndex.map((entry: any) => <tr key={entry.name}>
+          <td className="backup-table-date">{entry.date}<small>{modeLabel(entry.mode)}</small></td>
+          {BACKUP_CATEGORIES.map(c => <td key={c.id}>{entry.categories?.[c.id]
+            ? <button type="button" className="backup-table-cell" disabled={!!busy} aria-label={'恢复 ' + entry.date + ' 的' + c.label} onClick={() => void restoreBundle(entry, c.id)}>{formatBytes(entry.categories[c.id])}</button>
+            : <span className="backup-table-empty">—</span>}</td>)}
+          <td><button type="button" className="backup-table-cell backup-table-all" disabled={!!busy} aria-label={'恢复 ' + entry.date + ' 全部'} onClick={() => void restoreBundle(entry, '')}>全部</button></td>
+          <td><button data-icon-action="" type="button" className="backup-file-delete" aria-label={'删除 ' + entry.name} onClick={() => void removeListed({ name: entry.name, size: 0, modifiedAt: 0 })}><IconTrash size={14}/></button></td>
+        </tr>)}</tbody>
+      </table></div>
+    </>}
+    {native && bundleIndex.length === 0 && <p className="backup-hint">还没有自动备份记录。打开上面的开关，或先点「备份一份」。</p>}
+    {native && <details className="backup-row backup-files">
+      {rowHead('旧快照与本机备份', files.length ? '以前的备份文件都在这 · 共 ' + files.length + ' 份' : '还没有备份文件')}
+      {files.slice(0, 12).map(file => <div className="backup-file" key={file.name}>
+        <span className="backup-file-text"><b>{file.name}</b><small>{formatDate(file.modifiedAt)} · {formatSize(file.size)}</small></span>
+        <button type="button" className="backup-file-restore" disabled={!!busy} onClick={() => void restoreListed(file)}>恢复</button>
+        <button data-icon-action="" type="button" className="backup-file-delete" aria-label={'删除 ' + file.name} onClick={() => void removeListed(file)}><IconTrash size={14}/></button>
+      </div>)}
+    </details>}
+    <details className="backup-row">
+      {rowHead('分项备份', '只备份聊天 / 记忆 / 主题等一部分')}
+      <div className="backup-operit-target"><span>聊天与记忆助手</span>
+        <SoftSelect ariaLabel="聊天与记忆助手" placeholder="请选择助手" value={backupAssistantId} disabled={!!busy}
+          onChange={setBackupAssistantId} options={[{value:'',label:'请选择助手'},...assistants.map(assistant=>({value:assistant.id,label:assistant.name}))]}/>
+      </div>
+      {renderKinds(BACKUP_KINDS.filter(kind => kind.id !== 'full'))}
+    </details>
+    <details className="backup-row" open={!!operit || undefined}>
+      {rowHead('从 Operit 导入', '导入聊天和记忆文件')}
       <div className="backup-kind">
-        <span className="backup-kind-text"><b>从 Operit 导入</b><small>支持 Operit 聊天、记忆 JSON，也能识别栖间记忆备份。</small></span>
+        <span className="backup-kind-text"><small>{isLocalMode() ? '选 Operit 导出的聊天或记忆文件，导入前会先让你确认归到哪位助手。' : 'Operit 导入仅在本机模式可用。'}</small></span>
         <span className="backup-kind-actions">
           <button type="button" className="backup-restore" disabled={!!busy || !isLocalMode()} onClick={() => operitFile.current?.click()}>选择文件</button>
           <input ref={operitFile} hidden type="file" accept=".json,application/json" aria-label="选择 Operit 导出文件"
             disabled={!!busy || !isLocalMode()} onChange={event => void previewOperit(event.currentTarget)} />
         </span>
       </div>
-      {!isLocalMode() && <p className="backup-hint">Operit 导入仅在本机模式可用。</p>}
       {operit && isLocalMode() && <div className="backup-operit-preview">
         <b>{operit.name}</b>
         {operit.native && <p className="backup-hint">识别为栖间记忆备份。{operit.native.assistant?.id ? '已选中原助手。' : '先选要恢复的助手。'} 确认后仅恢复这一位，不覆盖聊天。</p>}
@@ -518,52 +583,18 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
         </div>
         {operit.data?.kind === 'chats' && <div className="backup-operit-preview-privacy">
           <label><input type="checkbox" checked={operitPrivate} disabled={!!busy} onChange={event => setOperitPrivate(event.currentTarget.checked)} /> 将导入聊天按私密保护</label>
-          <small>{operitPrivate?'受保护的原话只留在原窗口，不参与跨窗检索。':'普通对话可在同一助手的其他私聊中按需检索，原文件标记为私密的内容仍受保护。'}</small>
-          <p className="backup-hint">开启后，历史原文只有在当前私密语境符合要求时才会用于回复，仍可在聊天记录中查看。</p>
+          <small>{operitPrivate ? '受保护的原话只留在原窗口，不参与跨窗检索。' : '普通对话可在同一助手的其他私聊中按需检索，原文件标记为私密的内容仍受保护。'}</small>
         </div>}
         <span className="backup-kind-actions">
-          <button type="button" className="backup-restore" disabled={!!busy} onClick={() => {setOperit(null);setOperitAssistant('')}}>取消</button>
+          <button type="button" className="backup-restore" disabled={!!busy} onClick={() => { setOperit(null); setOperitAssistant('') }}>取消</button>
           <button type="button" className="backup-save" disabled={!!busy || !operitAssistant ||
             (!operit.native && !(operit.data?.kind === 'chats' ? operit.data.chats.length : operit.data?.memories.length))}
-            onClick={() => void confirmOperit()}>{operit.native?'恢复记忆':'导入'}</button>
+            onClick={() => void confirmOperit()}>{operit.native ? '恢复记忆' : '导入'}</button>
         </span>
       </div>}
-    </div>
-    <div className="backup-kind-list">
-      <div className="backup-kind">
-        <span className="backup-kind-text"><b>自动备份</b><small>每周全量压缩一份；每日只存有变化的分类（聊天 / 记忆 / 设置主题 / 世界书工具，没变化不存）。每日留 7 天、每周留 4 周，超期自动删；手动备份和恢复前保险不自动删，可自己删。文件夹上限 {formatBytes(RETENTION.maxTotalBytes)}，超限先删最旧的自动备份。旧三档快照在下方「本机备份」照常恢复。</small></span>
-        <span className="backup-kind-actions">
-          <label className="backup-restore"><input type="checkbox" checked={planEnabled} disabled={!native}
-            onChange={event => { const next = event.currentTarget.checked; setPlanEnabled(next); writeBackupPlanState(localStorage, { ...readBackupPlanState(localStorage), enabled: next }) }} /> 开启</label>
-          <button type="button" className="backup-save" disabled={!!busy || !native} onClick={() => void runManualBundle()}>{busy === 'snapshot' ? '备份中…' : '立即备份'}</button>
-        </span>
-      </div>
-      {native && <p className="backup-hint">本机备份共 {files.length} 个，占用 {formatBytes(totalBytes)} / 上限 {formatBytes(RETENTION.maxTotalBytes)}。点表格里的大小恢复那一类，点「全部」恢复整行；格子是「—」说明那天这类没变化、没存，去更早一行找。</p>}
-      {native && bundleIndex.length > 0 && <div className="backup-table-wrap"><table className="backup-table" aria-label="分类备份表">
-        <thead><tr><th>日期</th>{BACKUP_CATEGORIES.map(c => <th key={c.id}>{c.label}</th>)}<th>整行</th><th aria-label="删除" /></tr></thead>
-        <tbody>{bundleIndex.map((entry: any) => <tr key={entry.name}>
-          <td className="backup-table-date">{entry.date}<small>{modeLabel(entry.mode)}</small></td>
-          {BACKUP_CATEGORIES.map(c => <td key={c.id}>{entry.categories?.[c.id]
-            ? <button type="button" className="backup-table-cell" disabled={!!busy} aria-label={'恢复 ' + entry.date + ' 的' + c.label} onClick={() => void restoreBundle(entry, c.id)}>{formatBytes(entry.categories[c.id])}</button>
-            : <span className="backup-table-empty">—</span>}</td>)}
-          <td><button type="button" className="backup-table-cell backup-table-all" disabled={!!busy} aria-label={'恢复 ' + entry.date + ' 全部'} onClick={() => void restoreBundle(entry, '')}>全部</button></td>
-          <td><button data-icon-action="" type="button" className="backup-file-delete" aria-label={'删除 ' + entry.name} onClick={() => void removeListed({ name: entry.name, size: 0, modifiedAt: 0 })}><IconTrash size={14}/></button></td>
-        </tr>)}</tbody>
-      </table></div>}
-      {native && bundleIndex.length === 0 && <p className="backup-hint">还没有分类备份。开启后打开栖间会自动存，或点「立即备份」先存一份手动的。</p>}
-      {!native && <p className="backup-hint">自动备份需要本机目录桥，浏览器模式不可用。</p>}
-    </div>
-    {native && <details className="backup-files">
-      <summary className="backup-files-head"><b>本机备份</b><span>{files.length ? files.length + ' 个' : '还没有'}<IconChevronRight size={14} /></span></summary>
-      {files.slice(0, 12).map(file => <div className="backup-file" key={file.name}>
-        <span className="backup-file-text"><b>{file.name}</b><small>{formatDate(file.modifiedAt)} · {formatSize(file.size)}</small></span>
-        <button type="button" className="backup-file-restore" disabled={!!busy} onClick={() => void restoreListed(file)}>恢复</button>
-        <button data-icon-action="" type="button" className="backup-file-delete" aria-label={'删除 ' + file.name} onClick={() => void removeListed(file)}><IconTrash size={14}/></button>
-      </div>)}
-    </details>}
-    {!native && <p className="backup-hint">浏览器模式下，备份会下载到设备。</p>}
+    </details>
     {error && <p className="mcp-error" role="alert">{error}</p>}
     {message && <p className="mcp-notice" role="status">{message}</p>}
-    <p className="backup-warning">备份可能包含密钥和令牌，请妥善保管。</p>
+    <p className="backup-warning">备份里可能有密钥和令牌，别发给别人。</p>
   </section>
 }

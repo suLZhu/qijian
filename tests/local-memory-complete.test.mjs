@@ -3,7 +3,7 @@ import test from 'node:test'
 import 'fake-indexeddb/auto'
 import {IDBFactory} from 'fake-indexeddb'
 import {readDreamDashboard,restoreDreamData} from '../src/dreamStore.mjs'
-import {runLocalDream} from '../src/localDream.mjs'
+import {runNightDream} from '../src/nightDream.mjs'
 import {indexLocalMemoryVectors,hasIndexedMemory,vectorIndexKey} from '../src/localVectorIndex.mjs'
 import {activatePreviouslyImportedMemories} from '../src/operitImport.mjs'
 import {memoryTransaction,openMemoryDatabase} from '../src/memoryDatabase.mjs'
@@ -15,36 +15,41 @@ const person='test-owner'
 const row=(id,extra={})=>normalizeMemory({id,person,title:id,content:'一些事 '+id,scope:'private',lifecycle:'active',createdBy:'user',createdAt:at,updatedAt:at,occurredAt:at,...extra})
 const seed=(db,rows)=>memoryTransaction(person,(_rows,store)=>rows.forEach(item=>store.put(item)),db)
 
-test('offline dreams honor schedule, save only fiction, dedupe and preserve assistant isolation',async()=>{
+test('night dreams honor schedule, save only fiction, dedupe and preserve assistant isolation',async()=>{
   const db=await openMemoryDatabase(new IDBFactory())
-  const store=globalThis.fetch
-  globalThis.fetch=()=>assert.fail('本机做梦不访问网络')
+  const generate=async messages=>{
+    assert.match(messages.map(m=>m.content).join('\n'),/茉莉花茶/)
+    assert.doesNotMatch(messages.map(m=>m.content).join('\n'),/某个私密来源/)
+    return JSON.stringify({title:'茉莉花茶',summary:'梦见茶杯里开出一朵茉莉。',
+      monologue:'我梦见桌上的茶杯里开出一朵茉莉，花瓣沾着水汽。他端起来闻了闻，说今晚的茶不用放糖了。我们就着这杯茶坐了很久，窗外的夜色一点点沉下去。'})
+  }
   const input={person,conversations:[
     {id:'s',messages:[{id:'utterance',role:'user',content:'我喜欢茉莉花茶。',at}]},
     {id:'priv',privacyLevel:'L3_intimate',messages:[{id:'secret',role:'user',content:'某个私密来源',at}]},
-  ],schedule:{dreamEnabled:true,dreamTime:'03:00'},now:()=>date,db}
+  ],schedule:{dreamEnabled:true,dreamTime:'03:00'},now:()=>date,db,generate,name:'甲',persona:'甲的人格'}
   try{
-    assert.equal(await runLocalDream({...input,schedule:{...input.schedule,dreamEnabled:false}}),null)
-    assert.equal(await runLocalDream({...input,schedule:{...input.schedule,dreamTime:'23:00'}}),null)
-    assert.equal((await runLocalDream(input)).status,'success')
+    assert.equal(await runNightDream({...input,schedule:{...input.schedule,dreamEnabled:false}}),null)
+    assert.equal(await runNightDream({...input,schedule:{...input.schedule,dreamTime:'23:00'}}),null)
+    assert.equal((await runNightDream(input)).status,'success')
     const report=await readDreamDashboard(person,db)
     assert.equal(report.notes.length,1)
-    assert.equal(report.notes[0].kind,'local-sketch')
+    assert.equal(report.notes[0].kind,'night-dream')
     assert.equal(report.notes[0].nonFactual,true)
     const restored=await openMemoryDatabase(new IDBFactory())
     try{
       await restoreDreamData({dreamNotes:report.notes},restored)
-      assert.equal((await readDreamDashboard(person,restored)).notes[0].kind,'local-sketch')
+      assert.equal((await readDreamDashboard(person,restored)).notes[0].kind,'night-dream')
     }finally{restored.close()}
-    assert.match(report.notes[0].summary,/1 条对话/)
-    assert.doesNotMatch(JSON.stringify(report.notes),/私密来源|茉莉花/)
+    assert.doesNotMatch(JSON.stringify(report.notes),/私密来源/)
     assert.deepEqual(await memoryTransaction(person,undefined,db),[])
-    assert.equal(await runLocalDream({...input,manual:true}),null)
+    // 同一夜不重复；手动可再做一个；生成失败排队且不落梦
+    assert.equal(await runNightDream(input),null)
     assert.deepEqual((await readDreamDashboard('other',db)).notes,[])
-    assert.equal((await runLocalDream({...input,person:'manual',manual:true,schedule:{dreamEnabled:false}})).status,'success')
-    assert.equal((await runLocalDream({...input,person:'changed',manual:true,readCurrentEvidence:()=>[]})).status,'queued')
+    assert.equal((await runNightDream({...input,person:'manual',manual:true,schedule:{dreamEnabled:false}})).status,'success')
+    assert.equal((await runNightDream({...input,person:'changed',manual:true,
+      generate:async()=>{throw Error('模型不可用')}})).status,'queued')
     assert.deepEqual((await readDreamDashboard('changed',db)).notes,[])
-  }finally{globalThis.fetch=store;db.close()}
+  }finally{db.close()}
 })
 
 test('only attributed imported candidates become active with original dates and privacy intact',async()=>{

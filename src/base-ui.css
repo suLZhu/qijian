@@ -131,7 +131,7 @@ body.base-ui .memory-auto { gap:calc(var(--space-2) * .875); padding-block:var(-
 body.base-ui .memory-auto-fields { gap:var(--space-2); }
 body.base-ui .memory-auto-field { gap:calc(var(--space-1) * .75); }
 body.base-ui .memory-auto-actions button { min-height:var(--ui-control-height); padding:var(--space-1) var(--space-2); background:transparent; border:0; border-radius:0; color:var(--text-primary); box-shadow:none; }
-body.base-ui .qj-settings-page :is(.vendor-kelivo-provider-row,.vendor-kelivo-added-row) { min-height:var(--ui-row-height); }
+body.base-ui .qj-settings-page :is(.vendor-kelivo-provider-row,.vendor-kelivo-added-row) { min-height:6mm; height:6mm; align-items:center; }
 body.base-ui .qj-settings-page .vendor-kelivo-search { box-sizing:border-box; margin:var(--space-half) 0 calc(var(--space-1) * 1.25); border:0; background:var(--transparent);box-shadow:var(--shadow-none); }
 body.base-ui .qj-settings-page .vendor-kelivo-search input { min-height:0 !important; padding:0 !important; border:0 !important; background:transparent !important; }
 body.base-ui .qj-settings-page .vendor-kelivo-search button { min-height:28px; min-width:28px; font-size:var(--type-button); }

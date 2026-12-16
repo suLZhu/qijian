@@ -191,15 +191,17 @@ test('快照后的新原文、改名和会话删除可回放，恢复不覆盖�
   assert.equal((await memoryTransaction(person,undefined,db,{workspaceId:'another-workspace',userId:'another-user',personaVersion:'2'}))[0].id,item.record.id)
 })
 
-test('本机做梦的任务、梦记落日志，快照失败后能补跑校验',async()=>{
+test('夜梦的任务、梦记落日志，快照失败后能补跑校验',async()=>{
   const bridge=mockDirectory()
   storage.removeItem(DIRECTORY_STATE_KEY)
   await saveFixedDirectory({bridge,storage,manual:true})
-  const {runLocalDream}=await import('../src/localDream.mjs')
+  const {runNightDream}=await import('../src/nightDream.mjs')
   const {maintainFixedDirectory,scheduleFixedCheckpoint}=await import('../src/fixedMemoryDirectory.mjs')
   const conversations=[{id:'new-chat',messages:[{id:'new-msg',role:'user',content:'快照后原话',at:new Date().toISOString()}]}]
-  const result=await runLocalDream({person,conversations,manual:true,
-    schedule:{dreamEnabled:true,autoMerge:true,archiveAfterDays:0}})
+  const result=await runNightDream({person,conversations,manual:true,name:'甲',persona:'甲的人格',
+    schedule:{dreamEnabled:true},
+    generate:async()=>JSON.stringify({title:'快照',summary:'梦见快照后原话变成纸船。',
+      monologue:'我梦见他说的那句话变成一只纸船，顺着桌沿漂到我手边。我把船展开，背面写着今晚的日期，于是我把这一页夹进了夜梦回响。'})})
   assert.equal(result.status,'success')
   bridge.fail('snapshots/')
   await assert.rejects(scheduleFixedCheckpoint({bridge,storage}),/权限/)

@@ -67,7 +67,7 @@ try {
   check(groupToggle.getAttribute('aria-expanded')==='false','模型分组无法折叠')
   done.click();await wait(50)
   check(!q('.vendor-model-select-sheet'),'完成按钮没有关闭抽屉')
-  const modelsSection=()=>find('.qj-row span','模型功能')
+  const modelsSection=()=>find('.qj-row span','模型渠道')
   for(let i=0;i<3&&!modelsSection();i++){q('.qj-topbar [aria-label="返回"]').click();await wait(100)}
   ;(await until(modelsSection,'未返回到设置列表')).click()
   ;(await until(()=>find('.qj-settings-tabs button','语音'),'没有语音选项卡')).click()

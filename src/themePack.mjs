@@ -40,14 +40,14 @@ const stampMotifs=['sprig','wildflower','record','airplane','cottage','cats']
 export const THEME_PAPER_SLOTS=['home','chat','circle','circle-chat','moments','settings','settings-top','settings-middle','settings-bottom','phone','phone-app','phone-call','phone-mood','album','memory','dream','profile','dialog']
 export const SETTINGS_THEME_PAPER_SLOTS={
   '外观与主题':'appearance','聊天与消息':'chat-settings','供应商与订阅':'models','模型功能':'features','AI 用量账本':'usage',
-  '世界书与 MCP':'world','记忆管理':'memory-settings','工作流':'workflow','安卓原生设置':'android','备份、诊断、说明':'maintenance',
+  '世界书与 MCP':'world','记忆管理':'memory-settings','工作流':'workflow','安卓原生设置':'android','备份、诊断、说明':'maintenance','工具箱':'maintenance',
 }
 export const SETTINGS_THEME_TAB_PAPER_SLOTS={
   '全局主题':'appearance-global','助手主题':'appearance-assistant',
   '聊天展示':'chat-display','信息注入':'context','表情包管理':'stickers','工具调用':'tools',
   '生图':'image-gen','语音':'tts','听觉':'asr','Token 金额':'usage-cost','Token 使用明细':'usage-detail',
   '世界书':'worldbook','MCP':'mcp','SKILL':'skill','自主生活':'autonomy',
-  '备份与恢复':'backup','问题诊断':'diagnostics','工具看板':'tool-board','使用说明':'manual','关于栖间':'about',
+  '备份与恢复':'backup','备份':'backup','问题诊断':'diagnostics','工具看板':'tool-board','使用说明':'manual','权限':'android','诊断':'diagnostics','工具':'tool-board','说明':'manual','关于栖间':'about',
   '订阅账号':'subscriptions','聚合线路':'aggregates',
 }
 const pageArtSlots=[...THEME_PAPER_SLOTS,...Object.values(SETTINGS_THEME_PAPER_SLOTS),...Object.values(SETTINGS_THEME_TAB_PAPER_SLOTS)]

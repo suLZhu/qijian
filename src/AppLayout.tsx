@@ -88,7 +88,7 @@ const rootPages=[['home','主页'],['phone','小手机']] as const
 const settingsIcons:Record<SettingsSection,ComponentType<IconProps>>={
   '外观与主题':IconPalette,'供应商与订阅':IconDatabase,
   '世界书与 MCP':IconBook,'记忆管理':IconMemory,'工作流':IconWorkflow,
-  '安卓原生设置':IconSmartphone,[maintenanceSettingsSection]:IconFolder,
+  [maintenanceSettingsSection]:IconFolder,
 }
 const MAIN_WINDOW_KEY='ai-home.home.mainWindow.v1'
 const READ_LETTERS_KEY='ai-home.home.readLetters.v1'
@@ -135,7 +135,7 @@ type AppLayoutProps = {
   onSpeak?: (person:string,text:string,signal:AbortSignal)=>Promise<Blob>
   onVoiceTurn?: (person:string,conversationId:string,file:File,signal:AbortSignal)=>Promise<Blob>
   onResolveCallConversation?: (assistantId:string,preferredId?:string)=>string|null
-  renderSettings?: (section: string, person: string) => ReactNode
+  renderSettings?: (section: string, person: string, checkSlot?: HTMLElement | null) => ReactNode
   renderWorkflow?: (scope: string, defaultAssistant: string, requestNew: number) => ReactNode
   renderProfile?: (person: string) => ReactNode
   renderBackup?: () => ReactNode
@@ -317,8 +317,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setConversationPins(updated)
     try{localStorage.setItem(CONVERSATION_PINS_KEY,JSON.stringify(updated))}catch{/* pin order is still available for the current session */}
   }
-  const [section, setSection] = useState<string | null>(()=>{try{if(sessionStorage.getItem('ai-home.afterRestoreSection')==='data'){sessionStorage.removeItem('ai-home.afterRestoreSection');return maintenanceSettingsSection}}catch{}return null})
-  const [subsection,setSubsection]=useState('')
+  const [section, setSection] = useState<string | null>(()=>{try{if(sessionStorage.getItem('ai-home.afterRestoreSection')==='data'){return maintenanceSettingsSection}}catch{}return null})
+  const [subsection,setSubsection]=useState(()=>{try{if(sessionStorage.getItem('ai-home.afterRestoreSection')==='data'){sessionStorage.removeItem('ai-home.afterRestoreSection');return '备份'}}catch{}return ''})
   const [cloudReconnect,setCloudReconnect]=useState(0)
   const [workflowScope,setWorkflowScope]=useState('')
   const [quickWorkflow,setQuickWorkflow]=useState(false)
@@ -372,7 +372,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     settingsReturn.current='home'
     setView('settings')
     setSection(maintenanceSettingsSection)
-    setSubsection('')
+    setSubsection('备份')
     setCloudReconnect(props.openSettingsSignal)
     setToolsOpen(false)
     setBindingPanel(null)
@@ -682,7 +682,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     go('settings')
     openSection('供应商与订阅')
     setSettingsAssistant(person)
-    setSubsection('模型功能')
+    setSubsection('听觉')
   }
   const rootIndex=view==='phone'&&phoneApp?-1:rootPages.findIndex(([route])=>route===view)
   const showMainNav=rootIndex>=0
@@ -1058,7 +1058,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {view === 'settings' && <div className="qj-page qj-settings-page" data-provider-settings={section==='供应商与订阅'||undefined}>
         <Suspense fallback={<p role="status">正在加载设置…</p>}>{section ? <>
           {
-            section === '安卓原生设置' ? props.renderSystem?.() :
             section === '工作流' ? <>
               {workflowPage&&workflowAssistant&&<div className="qj-workflow-actions" role="group" aria-label="自主生活助手范围">
                 <div className="workflow-assistant-strip">
@@ -1072,14 +1071,14 @@ export default function AppLayout(props:AppLayoutProps = {}) {
                     ? ()=>props.renderSettings?.('自主生活',workflowAssistant):undefined}/>
                 : props.renderWorkflow?.(quickWorkflow&&workflowScope==='all'?'all':workflowAssistant,workflowAssistant,workflowNew)}/>
             </> :
-            <SettingsContent key={section} section={section} selected={subsection} onSelect={tab=>{setSubsection(tab);if(tab!=='备份与恢复')setCloudReconnect(0)}} render={tab=>{
+            <SettingsContent key={section} section={section} selected={subsection} onSelect={tab=>{setSubsection(tab);if(tab!=='备份')setCloudReconnect(0)}} render={tab=>{
+              if(tab==='权限') return props.renderSystem?.()
               if(tab==='供应商') return props.renderSettings?.('中转',person)
-              if(tab==='模型功能') return <div key={'模型功能'+settingsPerson}>{['生图','语音','听觉'].map(name=><section key={name} aria-label={name}><h3>{name}</h3>{props.renderSettings?.(name,settingsPerson)}</section>)}</div>
               if(tab==='世界书') return props.renderResource?.('world',settingsPerson)
               if(tab==='MCP') return props.renderResource?.('mcp')
-              if(tab==='备份与恢复') return <>
+              if(tab==='备份') return <>
                 {props.renderBackup?.()}
-                <SettingsDisclosure key={cloudReconnect} name="cloud" label="云同步" initiallyOpen={cloudReconnect>0}>
+                <SettingsDisclosure key={cloudReconnect} name="cloud" label="云同步" sub="可选，把数据同步到自己的服务器" initiallyOpen={cloudReconnect>0}>
                   {()=>props.renderSettings?.('可选云同步',person)}
                 </SettingsDisclosure>
               </>
@@ -1088,7 +1087,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
                   assistantId:id,conversationId:c.id,messages:c.messages
                 }))))} assistantName={displayName}/>
               if(tab==='聊天展示') return <ChatDisplaySettings compact
-                injection={<div key={settingsPerson}>{props.renderSettings?.('信息注入',settingsPerson)}</div>}
+                injection={(checkSlot:HTMLElement|null)=><div key={settingsPerson}>{props.renderSettings?.('信息注入',settingsPerson,checkSlot)}</div>}
                 tools={<SettingsTools/>}
                 usageCard={<TokenUsageTotalCard records={collectTokenUsage(people.flatMap(id=>(data.conversations[id]||[]).map(c=>({
                   assistantId:id,conversationId:c.id,messages:c.messages
@@ -1223,11 +1222,11 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   </div></AssistantIconsContext.Provider>
 }
 
-function SettingsDisclosure({name,label,initiallyOpen=false,children}:{name:string;label:string;initiallyOpen?:boolean;children:()=>ReactNode}){
+function SettingsDisclosure({name,label,sub,initiallyOpen=false,children}:{name:string;label:string;sub?:string;initiallyOpen?:boolean;children:()=>ReactNode}){
   const [visited,setVisited]=useState(initiallyOpen)
   return <details className="qj-settings-disclosure" data-settings-disclosure={name} open={initiallyOpen}
     onToggle={event=>{if(event.currentTarget.open)setVisited(true)}}>
-    <summary>{label}<IconChevronRight size={14}/></summary>
+    <summary><span className="qj-disclosure-text"><b>{label}</b>{sub&&<small>{sub}</small>}</span><IconChevronRight size={14}/></summary>
     {visited&&<div className="qj-settings-disclosure-content">{children()}</div>}
   </details>
 }

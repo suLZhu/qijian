@@ -116,7 +116,7 @@ try {
  check((await onDisk('compact-fades')).lifecycle==='active','显示淡忘不应修改记录状态')
  await chooseStatus('全部')
  await click(()=>tab('配置与维护'),'缺少配置页')
- for(const label of ['手动新增记忆','自动整理','本机夜记','记忆规则','固定存储目录']){
+ for(const label of ['手动新增记忆','自动整理','夜梦回响','记忆规则','固定存储目录']){
    const control=await eventually(()=>[...document.querySelectorAll('.memory-config-fold>summary')].find(e=>e.textContent.startsWith(label)),'缺少配置入口 '+label)
    const section=control.parentElement
    check(!section.open,'配置项应默认折叠')

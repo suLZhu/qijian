@@ -490,7 +490,7 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 
 
 /* Unified maintenance tabs and paper-tone disclosures. */
-.qj-preview .qj-settings-tabs[data-settings-section="备份、诊断、说明"] button{
+.qj-preview .qj-settings-tabs[data-settings-section="工具箱"] button{
   padding-inline:var(--space-1-half);font-size:var(--type-caption);
 }
 .qj-settings-disclosure{
@@ -679,3 +679,9 @@ html:is([data-keyboard="open"],[data-keyboard-native="open"]) .qj-composer>.qj-p
 .update-progress{position:relative;height:18px;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);overflow:hidden;margin:var(--space-1) 0}
 .update-progress>span{display:block;height:100%;background:var(--button-primary-bg);transition:width .3s}
 .update-progress>small{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:var(--type-meta);color:var(--ink,#403b35)}
+.qj-disclosure-text{display:grid;gap:2px;min-width:0}
+.qj-disclosure-text b{font-weight:600}
+.qj-disclosure-text small{font-size:var(--type-meta);color:var(--text-secondary)}
+/* 备份页云同步与页内收行同款卡片行 */
+.qj-settings-content .qj-settings-disclosure[data-settings-disclosure=cloud]{margin-block-start:var(--ui-section-gap);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-card,14px);background:var(--bg-surface);padding:0 var(--space-2)}
+.qj-settings-content .qj-settings-disclosure[data-settings-disclosure=cloud]>summary{padding:var(--space-2) 0;min-block-size:0}

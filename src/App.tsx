@@ -62,7 +62,7 @@ import { maintainFixedDirectory, saveFixedDirectory } from './fixedMemoryDirecto
 import { RequestDiagnostics } from './RequestDiagnostics'
 import { DREAM_UPDATED } from './dreamRunner.mjs'
 import {activatePreviouslyImportedMemories} from './operitImport.mjs'
-import {runLocalDream} from './localDream.mjs'
+import {runNightDream,dreamTraceContext} from './nightDream.mjs'
 import { collectDreamEvidence, isDreamQuery, proceduralContext } from './dreamRules.mjs'
 import { readDreamDashboard } from './dreamStore.mjs'
 import { nextEmotionForReply } from './emotionState.mjs'
@@ -1539,7 +1539,7 @@ export default function App() {
   }
   async function transcribeForAssistant(target:string,file:File,signal?:AbortSignal){
     const source=recognitionRoute(target)
-    if(!source)throw Error('请先在「模型功能 → 听觉」配置该助手的语音识别。')
+    if(!source)throw Error('请先在「模型渠道 → 听觉」配置该助手的语音识别。')
     const result=await recognizeAudio({...source,file,signal})
     signal?.throwIfAborted()
     recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:source.config.model,vendorId:source.vendor.id,vendor:source.vendor.name,site:usageSite(source.vendor.endpoint),
@@ -1844,7 +1844,11 @@ export default function App() {
         }
         const allowedDreams=dreamDashboard.notes.filter(note=>!isPrivateMemory(note))
         if (asksForDream && allowedDreams.length) {
-          dreamContext += '\n【以下是虚构的文学梦境，仅回答用户明确的梦境回顾，不当作现实经历】\n'+allowedDreams.slice(0,2).map(note=>note.monologue).join('\n')
+          dreamContext += '\n【以下是虚构的梦境（夜梦回响），仅回答用户明确的梦境回顾，不当作现实经历】\n'+allowedDreams.slice(0,2).map(note=>(note.title?'《'+note.title+'》\n':'')+note.monologue).join('\n\n')
+        } else {
+          // 第二天梦痕自然浮现：只带一句梦痕，能自然聊起；不进记忆检索、不当事实。
+          const trace=dreamTraceContext(allowedDreams)
+          if(trace)dreamContext += (dreamContext?'\n':'')+trace
         }
       }
       const memoryRecords = memoryCandidateResult.records
@@ -3016,14 +3020,32 @@ export default function App() {
 
   // P1-5：按需翻译 reasoning。与 send() 完全隔离——不写会话历史、不发通知、不自动触发。
   // 复用同一 /api/chat 代理与当前模型配置，但用 stream:false 取一次完整回复。
+  // 夜梦回响真做梦：每晚两位助手各一篇，用各自的模型与人格生成；
+  // 素材取白天对话（含群聊）与长期记忆，梦只进夜梦回响，不进记忆检索/提炼。
   async function runAssistantDream(target:string,manual=true) {
     if (!isLocalMode() || dreamActive.current.has(target)) return null
     dreamActive.current.add(target)
     try {
-      const result=await runLocalDream({person:target,conversations:conversationsRef.current[target]||[],manual,
+      const card=charactersRef.current[target]
+      const memories=await fetchMemoryRecordsWithin(target,'active',{timeoutMs:4000}).catch(()=>[])
+      const conversations=()=>conversationsWithCircle(conversationsRef.current[target]||[],assistantsRef.current)
+      const result=await runNightDream({person:target,conversations:conversations(),memories,manual,
         schedule:readLocalAuto(target),
-        readCurrentEvidence:()=>isLocalMode()&&assistantsRef.current.some(assistant=>assistant.id===target)
-          &&(manual||readLocalAuto(target).dreamEnabled) ? conversationsRef.current[target]||[] : [],
+        name:displayName(target),
+        persona:[card?.description,card?.definition,card?.language,prompt[target],worldbook[target]]
+          .filter(Boolean).join('\n\n').slice(0,8000),
+        userContext:buildUserContext(userSettings[target],{roomName}),
+        readCurrentConversations:()=>isLocalMode()&&assistantsRef.current.some(assistant=>assistant.id===target)
+          ? conversations() : [],
+        generate:async(messages)=>{
+          // 同模型：走该助手当前绑定的聊天模型线路（requestAuxiliaryModel 无 preferred 即同模型）。
+          const response=await requestAuxiliaryModel(target,{stream:false,temperature:0.9,max_tokens:4000,
+            messages:messages as CircleRequestPart['messages']},undefined,'夜梦回响 · 做梦',undefined,
+            {timeZone:loadChatInjection(target,timeZone).timeZone,timeEnabled:false})
+          if(!response.ok)throw Error('做梦模型请求未完成（HTTP '+response.status+'）')
+          const payload=await response.json()
+          return payload?.choices?.[0]?.message?.content??payload?.choices?.[0]?.text??payload?.output_text??''
+        },
       })
       if(result)genDebug('dream_job',{assistantId:target,...result})
       return result
@@ -4332,10 +4354,10 @@ export default function App() {
       voiceTurnQueue.current.set(scope,task)
       return true
     }}
-    renderSettings={(section,target)=>{
+    renderSettings={(section,target,checkSlot)=>{
       if(section==='自主生活') return <div key={target}><AutonomyAppLockSettings assistantId={target}/><MoodPulseControls person={target}/></div>
       if(section==='SKILL') return <SkillWorkbench key={target} person={target}/>
-      if(section==='工具看板') return <ToolDashboard key={target} person={target} personLabel={displayName(target)}/>
+      if(section==='工具') return <ToolDashboard key={target} person={target} personLabel={displayName(target)}/>
       if(section==='全局主题') return <ThemeSettings value={themePrefs} onChange={setThemePrefs}/>
       if(section==='中转') return <ProviderManagement section={modelSettingsSection} onSection={setModelSettingsSection} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles}
         subscriptionPage={<SubscriptionAccounts vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} subscriptions={subscriptions} setSubscriptions={setSubscriptions}/>}
@@ -4359,15 +4381,15 @@ export default function App() {
         canRestoreFixed={()=>isLocalMode() && !Object.keys(sendAbortRef.current).length && !dreamActive.current.size && !pendingEmotions.current.size}
         onRunOrganize={cfg=>organizeAssistantLocally(target,cfg)}
         onTidyMemories={isLocalMode()?async records=>({...await runLocalMemoryMaintenance(target,readLocalAuto(target)),scanned:records.length}):undefined}/>
-      if(section==='信息注入') return <SettingsInjection key={target} assistantId={target} legacyZone={timeZone} drafts={injectionDrafts.current}/>
+      if(section==='信息注入') return <SettingsInjection key={target} assistantId={target} legacyZone={timeZone} drafts={injectionDrafts.current} checkSlot={checkSlot}/>
       if(section==='可选云同步') return <><ApiBaseSettings onApplied={recheckAfterApiChange}/>{!isLocalMode()&&<button className="settings-logout" onClick={logout}>退出登录</button>}</>
       if(section==='Token 金额') return <UsageStats person={target} conversations={conversations} vendors={vendors} models={Object.fromEntries(assistants.map(a=>[a.id,resolveModelConfig(bindings[a.id]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[a.id]||{endpoint:'',model:''},vendors).model]))}/>
-      if(section==='使用说明') return <>
+      if(section==='说明') return <>
         <section className="qj-about-version" aria-label="当前版本"><b>当前版本</b><span>{appVersion()}{appVersionCode() ? '（' + appVersionCode() + '）' : ''}</span></section>
         <details className="qj-settings-disclosure"><summary><b>应用更新</b><IconChevronRight size={14}/></summary><div className="qj-settings-disclosure-content"><AppUpdateCard/></div></details>
         <details className="qj-settings-disclosure"><summary><b>栖间说明</b><IconChevronRight size={14}/></summary><div className="qj-settings-disclosure-content"><SettingsGuidePage/></div></details>
       </>
-      if(section==='问题诊断') return <><RequestDiagnostics person={target} lastRouteInfo={lastRouteInfo}/><WebCacheSettings/></>
+      if(section==='诊断') return <><RequestDiagnostics person={target} lastRouteInfo={lastRouteInfo}/><WebCacheSettings/></>
       return null
     }}
     renderMemorySpace={(target,tab)=><MemorySpace key={target+':'+tab} person={target} initialTab={tab} illustratedDream={activePack?.id===CRAYON_THEME_ID} radioDream={activePack?.tokens['--home-layout']==='radio'} conversations={conversations[target]||[]}/>}

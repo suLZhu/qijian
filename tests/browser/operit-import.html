@@ -57,7 +57,7 @@ async function confirm(target){
   await until(()=>!q('.backup-operit-preview'),'导入未完成')
 }
 try{
-  await until(()=>q('.backup-center'),'没有到达备份与恢复')
+  await until(()=>q('.backup-center'),'没有到达备份')
   if(phase==='verify'){
     const saved=imported(A)
     check(saved?.messages[0]?.content==='下午好' && saved.messages[1].content==='下午好呀','刷新后聊天内容不对')

@@ -45,7 +45,7 @@ try{
   }
   root.render(React.createElement(App))
   await openSettings()
-  ;(await until(()=>match('.qj-row span','模型功能'),'找不到模型功能')).click()
+  ;(await until(()=>match('.qj-row span','模型渠道'),'找不到模型渠道')).click()
   ;(await until(()=>match('.qj-settings-tabs button','语音'),'找不到语音设置入口')).click()
   const settings=await until(()=>q('.speech-settings'),'缺少语音设置')
   if(!q('[aria-label="供应商"]').textContent.includes('硅基流动')||settings.querySelector('.media-model-entry input').value!=='legacy-fixture-tts')throw Error('未保留旧语音配置')

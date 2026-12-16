@@ -216,17 +216,23 @@ export async function completeDreamJob(person,job,{facts,dream,mode,reason,evide
   },db,partition)
 }
 
-export async function completeLocalDreamNote(person,job,{dream,evidence,maintenance,now},db,partition){
+export async function completeNightDreamNote(person,job,{dream,materialRefs,day,now},db,partition){
   return dreamTransaction(person,['dreamJobs','dreamNotes','memoryControls'],(rows,tables,scope)=>{
     const stored=rows.dreamJobs.find(row=>row.id===job.id)
     if(stored?.owner!==job.owner||stored.status!=='running')return false
-    const deleted=new Set(rows.memoryControls.map(row=>row.id.slice(7)))
-    if(!evidence.length||evidence.some(ref=>deleted.has(ref.sessionId)))return false
     const note=literaryNote(dream)
     if(!note)return false
-    tables.dreamNotes.put({...scope,id:job.id,...note,kind:'local-sketch',createdAt:now,relations:[]})
-    tables.dreamJobs.put({...stored,status:'success',mode:'local',reason:'本机夜记；不联网、不补写现实事实。',
-      updatedAt:now,counts:{...maintenance,observed:0,linked:0},summaryCount:0,traitCount:0,dreamSaved:true})
+    // 梦与记忆隔离：只写 dreamNotes（nonFactual），不写 items/画像，不提炼。
+    // 素材关联只留引用（不存原文副本）；来源会话已销毁的引用剔除。
+    const deleted=new Set(rows.memoryControls.map(row=>row.id.slice(7)))
+    const refs=(Array.isArray(materialRefs)?materialRefs:[])
+      .filter(ref=>ref&&typeof ref.id==='string'&&!(ref.sessionId&&deleted.has(ref.sessionId)))
+      .slice(0,24)
+    tables.dreamNotes.put({...scope,id:job.id,...note,kind:'night-dream',createdAt:now,
+      ...(day?{dreamDay:day}:{}),materialRefs:refs,relations:[]})
+    tables.dreamJobs.put({...stored,status:'success',mode:'night-dream',
+      reason:'昨夜的梦已记下；梦境为虚构，不进记忆检索、不提炼成事实。',
+      updatedAt:now,counts:{merged:0,observed:0,linked:0},summaryCount:0,traitCount:0,dreamSaved:true})
     return true
   },db,partition)
 }

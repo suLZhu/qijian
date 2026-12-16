@@ -26,7 +26,7 @@ const make=(person,id,content,extra={})=>normalizeMemory({
 const root=createRoot(q('#app')),previousFetch=window.fetch
 const source='https://memory.fixture.invalid/v1'
 const allRows=async(person,filter)=>{for(let i=0;i<120;i++){const records=await memoryTransaction(person);if(filter(records))return records;await wait(50)}throw Error('后台没有更新记忆 ' + requests + ' ' + JSON.stringify(readLocalAuto(owner)) + ' ' + document.visibilityState)}
-let requests=0
+let requests=0, dreamRequests=0
 try{
   localStorage.clear()
   writeLocalAuto({autoConfirm:false,autoMerge:false,archiveAfterDays:90},sibling)
@@ -48,6 +48,11 @@ try{
   window.fetch=async(url,init)=>{
     const target=new URL(String(url),location.href)
     if(target.origin===location.origin)return previousFetch(url,init)
+    if(target.pathname.endsWith('/chat/completions')){
+      dreamRequests++
+      const dream=JSON.stringify({title:'茉莉花茶的夜',monologue:'我梦见自己坐在窗边，桌上有一杯茉莉花茶，热气慢慢升起来，窗外下着很轻的雨。我把杯子推过去，又收回来，像在等一个人坐下。',summary:'梦见窗边的一杯茉莉花茶'})
+      return new Response(JSON.stringify({choices:[{message:{content:dream}}]}),{status:200,headers:{'Content-Type':'application/json'}})
+    }
     requests++
     throw Error('自动记忆操作不应访问任何外部模型：'+target.href)
   }
@@ -72,8 +77,9 @@ try{
   await wait(350)
   const imported=await allRows(owner,rows=>rows.some(row=>row.id==='operit:memory:browser-old'&&row.lifecycle==='active'))
   if(!imported.some(row=>row.id==='operit:memory:browser-old'))throw Error('已导入条目未进池')
-  const notes=await until(async()=>{const data=await readDreamDashboard(owner);return data.notes.some(note=>note.kind==="local-sketch")?data:null},"没有写入夜记")
-  if(!notes.notes.some(note=>note.kind==='local-sketch'&&note.nonFactual))throw Error('定时本机夜记未生成')
+  const notes=await until(async()=>{const data=await readDreamDashboard(owner);return data.notes.some(note=>note.kind==="night-dream")?data:null},"没有写入夜梦")
+  if(!notes.notes.some(note=>note.kind==='night-dream'&&note.nonFactual))throw Error('定时夜梦未生成')
+  if(dreamRequests<1)throw Error('夜梦没有走助手模型生成')
   if(requests!==0)throw Error('恢复联网后仍自动请求了模型或向量')
   // Candidate creation and the follow-up deduplication are separate
   // transactions. Wait for the latter instead of reading the earlier snapshot.
@@ -88,21 +94,22 @@ try{
   if(q('.memory-auto-rule-disclosure'))throw Error('默认规则仍占用记录页')
   ;(await until(()=>text('.memory-tabs [role=tab]','配置与维护'),'缺少配置与维护')).click()
   ;(await until(()=>text('.memory-config-fold>summary','自动整理开关与条件'),'缺少自动整理')).click()
-  ;(await until(()=>text('.memory-config-fold>summary','本机夜记本机定时'),'缺少本机夜记')).click()
+  ;(await until(()=>text('.memory-config-fold>summary','夜梦回响每晚做梦'),'缺少夜梦回响')).click()
   const direct=q('.memory-auto-run')
-  const dream=await until(()=>text('.memory-panel-section button','立即生成本机夜记'),'本机夜记操作没显示')
+  const dream=await until(()=>text('.memory-panel-section button','立即做一个梦'),'夜梦操作没显示')
   const runtime=q('[aria-label="自动整理开关"]')
   if(!direct||!runtime.checked||getComputedStyle(direct).borderRadius!==getComputedStyle(dream).borderRadius||
       getComputedStyle(direct).minHeight!==getComputedStyle(dream).minHeight)throw Error('维护按钮没有共用细线控件规格')
   const schedule=q('.memory-dream-schedule')
-  if(!schedule||!schedule.querySelector('input[type=checkbox]').checked||schedule.querySelector('[aria-label="本机夜记时间几点"]').textContent.trim()!=='0'||schedule.querySelector('[aria-label="本机夜记时间几分"]').textContent.trim()!=='00')throw Error('本机定时设置没有恢复原值')
+  if(!schedule||!schedule.querySelector('input[type=checkbox]').checked||schedule.querySelector('[aria-label="做梦时间几点"]').textContent.trim()!=='0'||schedule.querySelector('[aria-label="做梦时间几分"]').textContent.trim()!=='00')throw Error('做梦定时设置没有恢复原值')
   schedule.querySelector('input[type=checkbox]').click()
   schedule.querySelector('button[type=submit]').click()
   await until(()=>!readLocalAuto(owner).dreamEnabled,'定时开关未保存')
-  if(!readLocalAuto(sibling).dreamEnabled)throw Error('定时本机夜记配置串到另一位助手')
+  if(!readLocalAuto(sibling).dreamEnabled)throw Error('定时做梦配置串到另一位助手')
+  const dreamNotesBefore=(await readDreamDashboard(owner)).notes.length
   dream.click()
-  await until(()=>q('.memory-panel-section [role=alert]'),'重复生成本机夜记没有明确提示')
-  if(requests!==0)throw Error('本机夜记发出了模型请求')
+  await until(async()=>(await readDreamDashboard(owner)).notes.length>dreamNotesBefore,'手动做梦没有写入新梦')
+  if(requests!==0)throw Error('记忆整理发出了模型请求')
   runtime.click()
   await until(()=>!readLocalAuto(owner).enabled,'普通自动整理开关没有保存')
   if(!readLocalAuto(sibling).enabled)throw Error('普通自动整理开关串到另一位助手')

@@ -6,7 +6,7 @@ import {readLocalAuto,writeLocalAuto} from './memoryLocalOrganize.mjs'
 import { chooseDialog, confirmDialog } from './uiDialog'
 import {TimeSelect} from './TimeSelect'
 
-const modeLabel = {full:'完整模式',basic:'基础模式',offline:'未完成',local:'本机夜记'}
+const modeLabel = {full:'完整模式',basic:'基础模式',offline:'未完成',local:'旧本机夜记','night-dream':'夜梦回响'}
 const subjects = {user:'用户动态画像',assistant:'助手关系成长',relationship:'相处潜规则'}
 const status = {candidate:'待确认',confirmed:'已确认',superseded:'已修订'}
 const jobs = {queued:'未完成',running:'运行中',success:'已完成'}
@@ -66,11 +66,11 @@ export function DreamPanel({person,conversations=[],onRun,diagnostic=false}:{
   const latest=data?.jobs[0]
   const latestMode=data?.jobs.find(job=>job.mode)?.mode
   return <section className="memory-panel-section">
-    <h4>{diagnostic ? '做梦任务' : '本机夜记'}</h4>
+    <h4>{diagnostic ? '做梦任务' : '夜梦回响 · 做梦'}</h4>
     <p role="status">{latestMode ? modeLabel[latestMode] : '等待检测运行模式'}{latest && ' · '+jobs[latest.status]}</p>
     {latest?.reason && <p>{latest.reason}</p>}
     {error && <p role="alert">{error}</p>}
-    {!diagnostic&&onRun&&<form className="memory-dream-schedule" aria-label="本机夜记时间" onSubmit={event=>{
+    {!diagnostic&&onRun&&<form className="memory-dream-schedule" aria-label="做梦时间" onSubmit={event=>{
       event.preventDefault()
       writeLocalAuto({dreamEnabled:schedule.dreamEnabled,dreamTime:schedule.dreamTime},person)
       const persisted=readLocalAuto(person)
@@ -78,21 +78,21 @@ export function DreamPanel({person,conversations=[],onRun,diagnostic=false}:{
       setSchedule(persisted);setScheduleSaved(true);setError('')
     }}>
       <label><input type="checkbox" checked={schedule.dreamEnabled}
-        onChange={event=>{setSchedule({...schedule,dreamEnabled:event.target.checked});setScheduleSaved(false)}}/>定时生成本机夜记</label>
-      <span>每天 <TimeSelect label="本机夜记时间" value={schedule.dreamTime}
+        onChange={event=>{setSchedule({...schedule,dreamEnabled:event.target.checked});setScheduleSaved(false)}}/>每晚定时做梦</label>
+      <span>每天 <TimeSelect label="做梦时间" value={schedule.dreamTime}
         onChange={dreamTime=>{setSchedule({...schedule,dreamTime});setScheduleSaved(false)}}/></span>
-      <button type="submit">保存夜记时间</button>
-      <small>有新对话才生成本机夜记，不联网，不把梦境当成真实记忆。当天到点且栖间在运行时执行。</small>
-      {scheduleSaved&&<small role="status">夜记时间已保存。</small>}
+      <button type="submit">保存做梦时间</button>
+      <small>每晚到点各做一篇梦，像日记记在夜梦回响；用这位助手自己的模型与人格，素材取白天对话与记忆。梦是虚构，不进记忆检索、不提炼成事实，旧梦保留。当天到点且栖间在运行时执行，失败会重试。</small>
+      {scheduleSaved&&<small role="status">做梦时间已保存。</small>}
     </form>}
-    {onRun && <button type="button" disabled={busy} onClick={()=>void run()}>{busy ? '生成中…' : '立即生成本机夜记'}</button>}
+    {onRun && <button type="button" disabled={busy} onClick={()=>void run()}>{busy ? '做梦中…' : '立即做一个梦'}</button>}
     {latest?.counts && <p>合并 {latest.counts.merged} · 归档 {latest.counts.archived||0} · 关联 {latest.counts.linked} · 摘要 {latest.summaryCount||0}</p>}
     {!!data?.relations.length && <details><summary>事实关联</summary><ul>{data.relations.map(row=><li key={row.id}>
       {({merge:'已合并',observe:'疑似同一事件',link:'已关联'})[row.decision as 'merge'|'observe'|'link']} · 证据 {row.evidenceMessageIds.join('、')}
     </li>)}</ul></details>}
     {!diagnostic && data && <>
       <details><summary>私密梦境回顾（{data.notes.length}）</summary>
-        {data.notes.map(note=><article key={note.id}><small>{new Date(note.createdAt).toLocaleString('zh-CN')} · {note.kind==='local-sketch'?'本机夜记':'文学梦境'}</small><p>{note.monologue}</p><p>{note.summary}</p></article>)}
+        {data.notes.map(note=><article key={note.id}><small>{new Date(note.createdAt).toLocaleString('zh-CN')} · {note.kind==='local-sketch'?'旧本机夜记':note.kind==='night-dream'?'夜梦回响':'梦境'}</small><p>{note.monologue}</p><p>{note.summary}</p></article>)}
       </details>
       {Object.entries(subjects).map(([subject,title])=><details key={subject}><summary>{title}</summary>
         {data.traits.filter(trait=>trait.subject===subject).map(trait=><article key={trait.id}>

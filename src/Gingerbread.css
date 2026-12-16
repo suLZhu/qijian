@@ -138,8 +138,7 @@
 .qj-preview[data-gingerbread] .qj-row[data-settings-entry="世界书与 MCP"]>span::after{content:"WORLD"}
 .qj-preview[data-gingerbread] .qj-row[data-settings-entry="记忆管理"]>span::after{content:"MEMORY"}
 .qj-preview[data-gingerbread] .qj-row[data-settings-entry="工作流"]>span::after{content:"WORKFLOW"}
-.qj-preview[data-gingerbread] .qj-row[data-settings-entry="安卓原生设置"]>span::after{content:"ANDROID"}
-.qj-preview[data-gingerbread] .qj-row[data-settings-entry="备份、诊断、说明"]>span::after{content:"BACKUP · ABOUT"}
+.qj-preview[data-gingerbread] .qj-row[data-settings-entry="工具箱"]>span::after{content:"TOOLBOX"}
 .qj-preview[data-gingerbread][data-settings-surface=index] .qj-settings-row-icon{
   inline-size:44px;block-size:44px;
 }

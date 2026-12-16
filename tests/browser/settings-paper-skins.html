@@ -83,7 +83,7 @@ try{
  const upload=await until(()=>q('.chat-sticker-manager-upload'),'表情包上传按钮未出现')
  check(clear(upload)&&read(upload).boxShadow==='none'&&read(upload).borderTopWidth==='0px','表情包上传还有底板、外框或阴影')
  check(upload.querySelector('.ui-icon-image')&&upload.textContent.includes('上传图片'),'上传按钮图标或标签缺失')
- back();await entry('供应商与订阅');await tab('模型功能')
+ back();await entry('供应商与订阅');await tab('生图')
  const imageInput=await until(()=>q('input[placeholder="输入生图模型名"]'),'独立生图模型字段丢失')
  check(clear(imageInput)&&read(imageInput).borderBottomWidth==='1px'&&parseInt(read(imageInput).borderRadius)>=6,'生图模型仍是系统矩形输入框：'+[read(imageInput).backgroundColor,read(imageInput).borderBottomWidth,read(imageInput).borderRadius,read(imageInput).borderBottomStyle].join(','))
  back();await entry('供应商与订阅')
@@ -116,7 +116,7 @@ try{
  check(dockAtBottom(),'滚动时按钮位置发生变化')
 
  back();await until(()=>q('.vendor-kelivo-provider-list'),'模型设置未返回渠道列表')
- back();await entry('备份、诊断、说明');await tab('工具看板')
+ back();await entry('工具箱');await tab('工具')
  const policy=await until(()=>q('.tool-dash-policy .tool-dash-chip-row'),'工具权限行未加载')
  check(clear(policy),'工具权限筛选仍有整块底色')
  q('#result').textContent='PASS';root.unmount()

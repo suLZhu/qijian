@@ -61,7 +61,7 @@ export function DreamJournal({notes,illustrated=false,radio=false}:{notes:DreamN
         {illustrated&&<DreamDrawings index={index}/>}
         <p className="dream-journal-content">{note.monologue?.trim()?note.monologue:note.summary}</p>
         <footer>
-          <small>{note.kind==='local-sketch'?'本机夜记 · 非真实记忆':'梦中想象，非真实记忆'}</small>
+          <small>{note.kind==='local-sketch'?'旧本机夜记 · 非真实记忆':'梦中想象，非真实记忆'}</small>
           <span className="dream-journal-page-number" aria-label={'第 '+index+' 页'}>{String(index).padStart(2,'0')}</span>
         </footer>
       </>:<>

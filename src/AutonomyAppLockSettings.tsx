@@ -126,7 +126,7 @@ export function AutonomyAppLockSettings({ assistantId }: { assistantId: string }
       </details>
       {!status ? <p role="status">暂未读取到 Android 应用锁状态。切回此页后会重试。</p> : taken ? <p role="status">另一位助手已开启此规则。请切回对方停用后，再为当前助手开启。</p> : <>
         <div className="autonomy-app-lock__requirements">
-          <span>{status.hasPin ? '已设置 PIN' : '请先在「设置 → 安卓权限 → 应用锁」设置 PIN'}</span>
+          <span>{status.hasPin ? '已设置 PIN' : '请先在「设置 → 工具箱 → 权限 → 应用锁」设置 PIN'}</span>
           <span>{status.accessibility ? '无障碍已开启' : <button type="button" onClick={appLockOpenSettings}>去开启无障碍</button>}</span>
           <span>{status.usageAccess ? '使用情况访问已开启' : <button type="button" onClick={() => { void openAutonomousUsageSettings().then((ok) => { if (!ok) setMessage('未能打开系统设置，请手动开启栖间的使用情况访问权限。') }).catch(() => setMessage('未能打开系统设置，请稍后重试。')) }}>去开启使用情况访问</button>}</span>
         </div>
