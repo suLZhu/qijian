@@ -4,6 +4,7 @@ import { memo, useEffect, useMemo, useRef } from 'react'
 import DOMPurify from 'dompurify'
 import { markdownToHtml, sanitizeInlineStyle, partitionHtmlPreviews } from './richText.mjs'
 import './RichText.css'
+import {writeClipboardText} from './nativeSystem.mjs'
 import {ChatHtmlPreview} from './ChatHtmlPreview'
 import {isChatStickerMarkup} from './chatStickerDisplay.mjs'
 import {bindCheckedPostimages,usesCheckedPostimage} from './checkedChatImage'
@@ -76,6 +77,21 @@ function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
           image.hidden=true
         }
       }
+      for(const target of fragment.querySelectorAll('table, pre, blockquote')){
+        if(target.parentElement?.closest('table, pre, blockquote'))continue
+        const wrapper=document.createElement('div')
+        wrapper.className='qj-rich-copy-block'
+        const toolbar=document.createElement('div')
+        toolbar.className='qj-rich-copy-toolbar'
+        const button=document.createElement('button')
+        button.type='button'
+        button.dataset.copyBlock=''
+        button.textContent='复制'
+        button.setAttribute('aria-label',target.tagName==='TABLE'?'复制表格':target.tagName==='PRE'?'复制代码':'复制这段')
+        toolbar.append(button)
+        target.replaceWith(wrapper)
+        wrapper.append(toolbar,target)
+      }
       const serialized=document.createElement('template')
       serialized.content.append(fragment)
       return serialized.innerHTML
@@ -89,6 +105,20 @@ function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
 
   // 链接在 WebView 里不要直接跳走：统一交给系统浏览器（失败就静默）。
   const onClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const copy=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-copy-block]')
+    if(copy){
+      const block=copy.closest('.qj-rich-copy-block')?.lastElementChild
+      if(!block)return
+      event.preventDefault();event.stopPropagation()
+      const value=block instanceof HTMLTableElement
+        ?Array.from(block.rows).map(row=>Array.from(row.cells).map(cell=>cell.innerText.replace(/\s+/gu,' ').trim()).join('\t')).join('\n')
+        :block instanceof HTMLElement&&block.tagName==='BLOCKQUOTE'?block.innerText:block.textContent||''
+      void writeClipboardText(value).then(ok=>{
+        copy.textContent=ok?'已复制':'复制失败'
+        setTimeout(()=>{if(copy.isConnected)copy.textContent='复制'},1400)
+      })
+      return
+    }
     const anchor = (event.target as HTMLElement).closest('a')
     if (!anchor) return
     const href = anchor.getAttribute('href') || ''

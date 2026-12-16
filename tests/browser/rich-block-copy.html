@@ -1,0 +1,18 @@
+<!doctype html><html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app" style="width:246px"></div><pre id="result">RUNNING</pre><script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {RichText} from '/src/RichText.tsx'
+const out=document.querySelector('#result')
+const text='|方案|细节|\n|---|---|\n|甲|'+('超长文字应自动折行'.repeat(20))+'|\n\n```js\nconst  x = 2;\n```\n\n> 单独这段'
+const values=[]
+Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async v=>values.push(v)}})
+try{
+  createRoot(document.querySelector('#app')).render(React.createElement(RichText,{text}))
+  for(let i=0;i<150&&!document.querySelector('table');i++)await new Promise(r=>setTimeout(r,20))
+  const table=document.querySelector('table')
+  if(!table||table.scrollWidth>248||getComputedStyle(table.rows[1].cells[1]).whiteSpace!=='normal')throw new Error('表格没正确折行')
+  for(const b of document.querySelectorAll('button[data-copy-block]')){b.click();await new Promise(r=>setTimeout(r,10))}
+  if(values.length!==3||!values[0].startsWith('方案\t细节')||!values[1].startsWith('const  x = 2;')||values[2].trim()!=='单独这段')throw new Error('没有正确按块复制')
+  out.textContent='PASS'
+}catch(e){out.textContent='FAIL '+e.stack}
+</script></html>

@@ -37,8 +37,18 @@ function normalizeVoicePresets(raw) {
 }
 
 // Built-in examples from the provider's reference; gateways may expose a subset.
+export const SPEECH_COMPATIBLE_PRESETS=[
+  {id:'deepinfra-qwen3',label:'DeepInfra · Qwen3-TTS（支持中文）',endpoint:'https://api.deepinfra.com/v1/openai',model:'Qwen/Qwen3-TTS',voice:'Vivian',sample:'你好，这是一段试听语音。'},
+  {id:'groq-orpheus',label:'Groq · Orpheus（英语）',endpoint:'https://api.groq.com/openai/v1',model:'canopylabs/orpheus-v1-english',voice:'hannah',sample:'Hello, this is a voice preview.'},
+]
+const presetVoices=new Map([
+  ['Qwen/Qwen3-TTS',['Vivian','Serena','Uncle_Fu','Dylan','Eric','Ryan','Aiden','Ono_Anna','Sohee']],
+  ['canopylabs/orpheus-v1-english',['hannah','troy','austin']],
+])
 function builtinVoiceOptions(settings){
   if(settings?.provider==='elevenlabs')return [{name:'George（官方示例）',voiceId:'JBFqnCBsd6RMkjVDRZzb'}]
+  const voices=presetVoices.get(settings?.model)
+  if(voices)return voices.map(id=>({name:id,voiceId:id}))
   const silicon=/siliconflow/i.test(settings?.source==='independent'?settings.endpoint:settings?.vendor)
     || /^(?:fishaudio\/fish-speech-1\.5|FunAudioLLM\/CosyVoice2-0\.5B)$/i.test(settings?.model||'')
   if(silicon){
@@ -193,10 +203,20 @@ export function saveAssistantSpeechSettings(assistantId,settings,{apiKey,storage
 const emojiAndOrnaments = /(?:[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Modifier}|[\u200D\uFE0E\uFE0F]|[\u{E0020}-\u{E007F}]|[☆★♡♥♬♪♫♩◆◇■□▪▫✧✦])/gu
 
 // Remove stage directions from speech without changing the original chat text.
-export function cleanSpeechText(text) {
+const elevenAudioTags=new Set(['singing','singing quickly','laughs','laughing','sighs','whispers','whispering','shouts','shouting','clears throat','curious','crying','mischievously'])
+export function cleanSpeechText(text,allowAudioTags=false) {
   const withoutActions = String(text ?? '').replace(emojiAndOrnaments,'').replace(/(?<![*＊])([*＊])[^*＊\n]+\1(?![*＊])/gu,' ')
   let depth=0, spoken=''
-  for(const char of withoutActions) {
+  for(let i=0;i<withoutActions.length;i++) {
+    const char=withoutActions[i]
+    if(allowAudioTags&&!depth&&char==='['){
+      const tag=/^\[([a-z]+(?: [a-z]+){0,2})\]/iu.exec(withoutActions.slice(i,i+32))
+      if(tag&&elevenAudioTags.has(tag[1].toLowerCase())){
+        spoken+='['+tag[1].toLowerCase()+']'
+        i+=tag[0].length-1
+        continue
+      }
+    }
     if(char==='('||char==='（'||char==='['||char==='【'||char==='［') { if(!depth)spoken+=' ';depth++;continue }
     if(char===')'||char==='）'||char===']'||char==='】'||char==='］') { if(depth)depth--;continue }
     if(!depth)spoken+=char
@@ -208,14 +228,15 @@ export function cleanSpeechText(text) {
     .trim()
 }
 
-function requireSpokenText(value,filter=true) {
-  const text=filter?cleanSpeechText(value):trimmed(value)
-  if(!/[\p{L}\p{N}]/u.test(text)) throw new Error(filter?'没有可朗读的内容。括号动作、表情和装饰不会读出。':'没有可朗读的内容。')
+function requireSpokenText(value,filter=true,allowAudioTags=false) {
+  const text=filter?cleanSpeechText(value,allowAudioTags):trimmed(value)
+  const words=filter&&allowAudioTags?text.replace(/\[[a-z]+(?: [a-z]+){0,2}\]/giu,''):text
+  if(!/[\p{L}\p{N}]/u.test(words)) throw new Error(filter?'没有可朗读的内容。括号动作、表情和装饰不会读出。':'没有可朗读的内容。')
   return text
 }
 
 function compatibleVoice(config,vendor){
-  const value=config.voice||'alloy'
+  const value=config.voice||SPEECH_COMPATIBLE_PRESETS.find(item=>item.model===config.model)?.voice||'alloy'
   // Only the official OpenAI endpoint uses the object syntax for custom voice IDs.
   return /^voice_[A-Za-z0-9_-]+$/u.test(value)&&/^https:\/\/api\.openai\.com(?:[:/]|$)/iu.test(vendor.endpoint)?{id:value}:value
 }
@@ -224,7 +245,7 @@ async function postCompatibleSpeech({vendor,config,text,signal,fetchImpl}) {
   if (!vendor || !trimmed(config?.model)) throw new Error('请选择语音接口并填写模型')
   const endpoint=normalizeSpeechEndpoint(vendor.endpoint,config.source!=='independent')
   if(!endpoint) throw new Error('请填写有效的语音 Base URL')
-  const base = config.source==='independent'?new URL(endpoint+'/'):new URL('./',modelListUrl({ ...vendor, endpoint, modelsPath: '' }))
+  const base = (config.source==='independent'||endpoint==='https://api.deepinfra.com/v1/openai')?new URL(endpoint+'/'):new URL('./',modelListUrl({ ...vendor, endpoint, modelsPath: '' }))
   const url = new URL(config.path || 'audio/speech', base)
   if (url.protocol!==base.protocol || url.origin !== base.origin || url.username || url.password) throw new Error('接口路径必须属于所选供应商')
   const key = orderedKeys(vendor.keys).find(item => item.value)?.value
@@ -232,7 +253,7 @@ async function postCompatibleSpeech({vendor,config,text,signal,fetchImpl}) {
   const speed=config.speed??1
   const response = await fetchImpl(url.href, {
     method: 'POST', redirect:'error',headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model:config.model.trim(), input:text, voice:compatibleVoice(config,vendor),...(speed!==1?{speed}:{}) }), signal,
+    body: JSON.stringify({ model:config.model.trim(), input:text, voice:compatibleVoice(config,vendor),...(url.hostname==='api.groq.com'?{response_format:'wav'}:speed!==1?{speed}:{}) }), signal,
   })
   if (!response.ok) throw new Error(friendlyHttpError(response.status,await readHttpErrorDetail(response),{label:'语音接口',includeHint:false}))
   const audio = await response.blob()
@@ -276,7 +297,7 @@ export async function synthesizeConfiguredSpeech({vendors=[],text:rawText,assist
   settings,apiKey,elevenLabsApiKey,storage=globalThis.localStorage}) {
   signal?.throwIfAborted()
   const config = settings===undefined ? readAssistantSpeechSettings(assistantId,storage).settings : normalizeSpeechSettings(settings)
-  const text = requireSpokenText(rawText,config.filterDirections!==false)
+  const text = requireSpokenText(rawText,config.filterDirections!==false,config.provider==='elevenlabs'&&['eleven_v3','eleven_v4'].includes(config.elevenLabs.model))
   const voiceOverride = trimmed(voiceId) || config.profileVoiceId
   const getKey=()=>trimmed(apiKey??elevenLabsApiKey??readAssistantSpeechKey(assistantId,config,storage))
   if(config.provider==='elevenlabs') {

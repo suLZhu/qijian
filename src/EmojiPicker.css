@@ -54,3 +54,14 @@
 /* Four short tabs stay on one row; keep horizontal scrolling available for enlarged text. */
 .qj-preview .qj-settings-tabs[data-settings-section="外观与主题"]{gap:0}
 .qj-preview .qj-settings-tabs[data-settings-section="外观与主题"] button{flex:1 0 auto;padding-inline:var(--space-1)}
+
+/* Press-to-peek uses the original animated image; releasing never sends it. */
+.emoji-picker .emoji-stickers>button{touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.emoji-picker .emoji-stickers>button>img{pointer-events:none}
+.emoji-sticker-peek{
+  position:fixed;z-index:1600;pointer-events:none;display:grid;place-items:center;
+  box-sizing:border-box;inline-size:128px;block-size:128px;padding:10px;
+  color:var(--text-primary);background:var(--bg-surface);border:var(--border-width) var(--border-style) var(--divider-color);
+  border-radius:var(--radius-control);box-shadow:var(--shadow-pop,var(--shadow-none))
+}
+.emoji-sticker-peek img{display:block;inline-size:100%;block-size:100%;object-fit:contain}

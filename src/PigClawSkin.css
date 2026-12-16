@@ -170,3 +170,40 @@
 .qj-preview[data-home-scene-theme=pig-claw] .memory-scroll{
   background:#ffe2ba;border:2px dashed #bf8766;box-shadow:inset 0 0 0 4px #fff0d3
 }
+
+/* The fabric cabinet theme paints the real settings directory, not a screenshot. */
+.qj-preview[data-home-scene-theme=pig-claw][data-settings-surface=index] .qj-settings-banner{background-image:none;border-block-end:0}
+.qj-preview[data-home-scene-theme=pig-claw][data-settings-surface=index] .qj-settings-page{
+  padding-block:12px max(72px,var(--app-safe-bottom,0px));padding-inline:12px;
+  background:url('./assets/pig-claw-ticket-corner.svg') right 5px bottom 4px/76px auto no-repeat,
+    url('./assets/pig-claw-quilt-corner.svg') left bottom/118px auto no-repeat,
+    radial-gradient(ellipse at 35% 0,#ffe9d7,transparent 65%),var(--pig-paper);
+}
+.qj-pig-settings-hero{
+  position:relative;isolation:isolate;display:flex;align-items:end;min-block-size:110px;
+  margin:0 0 37px;padding:16px 93px 18px 15px;border:2px solid #e7a078;
+  border-radius:39px 58px 16px 18px;
+  background:url('./assets/pig-claw-candy-stars.svg') 12px 12px/65px auto no-repeat,linear-gradient(165deg,#ffd4af,#f3a978);
+  color:#633a25;box-shadow:inset 0 0 0 4px #ffe1c7,0 4px 10px #974b2824;
+}
+.qj-pig-settings-hero::after{
+  content:'';position:absolute;inset:auto 10px 6px;border-bottom:2px dashed #fff0d5;pointer-events:none;
+}
+.qj-pig-settings-hero strong{font-size:clamp(17px,5.6vw,27px);font-weight:800;line-height:1.2}
+.qj-pig-settings-mascot{position:absolute;right:3px;top:-7px;width:96px;transform:rotate(7deg);filter:drop-shadow(0 3px 2px #ab67424f);pointer-events:none}
+.qj-pig-settings-mascot svg{display:block;width:100%;height:auto}
+.qj-preview[data-home-scene-theme=pig-claw][data-settings-surface=index] .qj-row-group{
+  position:relative;padding:13px 9px 3px;border-radius:19px;background:#fffcf4cc;
+}
+.qj-pig-settings-tag{
+  position:absolute;pointer-events:none;top:-26px;left:8px;display:block;padding:5px 14px;
+  border:1px solid #c18752;border-radius:15px;background:#efbc78;color:#60391f;
+  outline:1px dashed #fff4d8;outline-offset:-4px;box-shadow:9px 1px #b9c894;transform:rotate(-5deg);font-weight:700;
+}
+.qj-preview[data-home-scene-theme=pig-claw][data-settings-surface=index] .qj-row:not(:last-child){border-block-end:1px dashed #e7c4a4}
+.qj-preview[data-home-scene-theme=pig-claw][data-settings-surface=index] .qj-settings-row-icon{
+  box-sizing:content-box;padding:6px;border:1px solid #e1b592;border-radius:8px;
+  background:#ffdfad;color:#795239;outline:1px dashed #fff6de;outline-offset:-3px;
+}
+.qj-preview[data-home-scene-theme=pig-claw][data-settings-surface=index] .qj-row:nth-of-type(3n+2) .qj-settings-row-icon{background:#dfebc9}
+.qj-preview[data-home-scene-theme=pig-claw][data-settings-surface=index] .qj-row:nth-of-type(3n+3) .qj-settings-row-icon{background:#f8d9cc}

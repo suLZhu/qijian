@@ -1,0 +1,14 @@
+/* The overlay follows the existing avatar paint box. No layout, crop, gap,
+   touch target, or row alignment is changed by a selected pack. */
+:is(.qj-avatar,.qj-circle-face)[data-avatar-frame]{
+  position:relative;
+  overflow:visible;
+}
+.qj-circle-face[data-avatar-frame]>img{border-radius:inherit}
+:is(.qj-avatar,.qj-circle-face)[data-avatar-frame]::after{
+  content:"";
+  position:absolute;
+  inset:-30.56% -27.78% -25% -27.78%;
+  background:var(--qj-avatar-frame-art) center / 100% 100% no-repeat;
+  pointer-events:none;
+}

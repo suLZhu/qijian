@@ -1,0 +1,52 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body class="base-ui"><main id="app"></main><pre id="result">RUNNING</pre>
+<script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+import {avatarFrameThemeForPack} from '/src/ThemeAvatarFrames.ts'
+import {CHAT_DISPLAY_KEY} from '/src/chatDisplayPrefs.mjs'
+import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
+import '/src/index.css'
+const wait=async(fn,label)=>{for(let i=0;i<120;i++){const result=fn();if(result)return result;await new Promise(r=>setTimeout(r,20))}throw Error(label)}
+const q=s=>document.querySelector(s)
+const check=(value,label)=>{if(!value)throw Error(label)}
+try {
+ const params=new URL(location.href).searchParams
+ const shape=params.get('shape')==='square'?'square':'circle'
+ const mode=params.get('theme')||'flower'
+ const id={crayon:'qijian-crayon-childbook',radio:'qijian-rain-radio',night:'qijian-night-white',pig:'qijian-pig-claw',other:'external-sample'}[mode]
+ const avatarFrameTheme=avatarFrameThemeForPack(id)
+ const mate=params.get('mate')==='shuo'?'shuo':params.has('unknown')?'unknown':'yan'
+ const chosenName={yan:'晏未晞',shuo:'言朔',unknown:'别的小助手'}[mate]
+ localStorage.setItem(CHAT_DISPLAY_KEY,JSON.stringify({userAvatar:true,assistantAvatar:true,avatarSize:38,avatarShape:shape}))
+ const avatar='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 90"><rect width="90" height="90" fill="#e9d9b7"/><circle cx="46" cy="36" r="15" fill="#785d77"/><path d="M23 86q4-35 24-30t25 30" fill="#785d77"/></svg>')
+ const messages=[{id:'a',role:'assistant',content:'再试一次。'},{id:'u',role:'user',content:'我抓到啦！'}]
+ createRoot(q('#app')).render(React.createElement(AppLayout,{
+  person:mate,assistants:[{id:mate,name:chosenName,avatar}],userAvatar:avatar,userName:'顾惟',avatarFrameTheme,
+  messages,conversations:{[mate]:[{id:'chat',title:'聊天',messages}]},activeIds:{[mate]:'chat'}, appearanceStyle:themeStyle(DEFAULT_THEME),
+ }))
+ ;(await wait(()=>q('.qj-home-chat-entry'),'不能进入聊天')).click()
+ const me=await wait(()=>q('.qj-message.mine>.qj-avatar'),'自己的头像不见了')
+ const ai=await wait(()=>q('.qj-message:not(.mine)>.qj-avatar'),'助手的头像不见了')
+ const shapeSuffix=shape==='circle'?'-round':''
+ check(me.dataset.avatarFrame===(mode==='other'?undefined:mode+'-guwei'+shapeSuffix),'自己的头像框匹配错误')
+ check(ai.dataset.avatarFrame===(mode==='other'||mate==='unknown'?undefined:mode+'-'+mate+shapeSuffix),'助手头像框匹配错误')
+ const framed=[me,ai].filter(node=>node.dataset.avatarFrame)
+ for(const node of framed){
+  const asset=getComputedStyle(node,'::after').backgroundImage.match(/url\("(.*)"\)/)?.[1]
+  check(asset,'没有绘制主题图')
+  await new Promise((resolve,reject)=>{const img=new Image();img.onload=resolve;img.onerror=reject;img.src=asset})
+  const r=node.getBoundingClientRect(),original=node.dataset.avatarFrame
+  check(r.width===38&&r.height===38,'头像尺寸设置被覆盖')
+  check(node.querySelector('img')?.src===avatar,'原图变化')
+  check(getComputedStyle(node,'::after').pointerEvents==='none','相框挡住点按')
+  node.removeAttribute('data-avatar-frame')
+  const without=node.getBoundingClientRect()
+  check(r.x===without.x&&r.y===without.y&&r.width===without.width,'框改变了头像位置或间距')
+  node.dataset.avatarFrame=original
+ }
+ check(document.documentElement.scrollWidth<=innerWidth+1,'手机宽度下发生横向溢出')
+ q('#result').textContent='PASS'
+}catch(e){q('#result').textContent='FAIL '+e.message;console.error(e)}
+</script></body></html>

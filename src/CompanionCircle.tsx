@@ -1,3 +1,4 @@
+import {avatarFrameProps,type AvatarFrameTheme} from './ThemeAvatarFrames'
 import {CIRCLE_CHAT_KEY} from './circleMemory.mjs'
 import {MessageActionBar} from './MessageActionBar'
 import {MessageEditDialog} from './MessageEditDialog'
@@ -69,8 +70,8 @@ function useRows<T extends {id:string}>(key:string,validate:(row:T)=>boolean,onE
   return [rows,update] as const
 }
 
-function Face({member}:{member:Member}){
-  return <span className="qj-circle-face" aria-hidden="true">{member.avatar?<img src={assetUrl(member.avatar)} alt=""/>:Array.from(member.name)[0]||'·'}</span>
+function Face({member,theme,mine=false,round=true}:{member:Member;theme?:AvatarFrameTheme;mine?:boolean;round?:boolean}){
+  return <span className="qj-circle-face" aria-hidden="true" {...avatarFrameProps(theme,member.name,mine,round)}>{member.avatar?<img src={assetUrl(member.avatar)} alt=""/>:Array.from(member.name)[0]||'·'}</span>
 }
 
 function MiniCalendar({todos,onOpen}:{todos:Todo[];onOpen:()=>void}){
@@ -166,8 +167,8 @@ function chatTime(at:string){
   return (circleDay(timestamp)===circleDay()?'今天 '+timestamp.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):dateTime(at))
 }
 
-export function CompanionCircle({assistants,userAvatar,userName,reply,showToolCalls=true,chatOpen,onBack,transcribe,libraryStickerSources,worldbookStickerSources,initialDraft,onDraftChange,speak}:{
-  assistants:Member[];userAvatar?:string;userName?:string;reply?:CircleReply;showToolCalls?:boolean;chatOpen:boolean;onBack:()=>void
+export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=true,userAvatar,userName,reply,showToolCalls=true,chatOpen,onBack,transcribe,libraryStickerSources,worldbookStickerSources,initialDraft,onDraftChange,speak}:{
+  assistants:Member[];avatarFrameTheme?:AvatarFrameTheme;avatarFrameRound?:boolean;userAvatar?:string;userName?:string;reply?:CircleReply;showToolCalls?:boolean;chatOpen:boolean;onBack:()=>void
   libraryStickerSources?:ReadonlySet<string>;worldbookStickerSources?:ReadonlyMap<string,ReadonlySet<string>>
   speak?:(assistantId:string,text:string,signal:AbortSignal)=>Promise<Blob>
   transcribe?:(file:File,signal:AbortSignal)=>Promise<string>;initialDraft?:string;onDraftChange?:(text:string)=>void
@@ -502,7 +503,7 @@ export function CompanionCircle({assistants,userAvatar,userName,reply,showToolCa
               onClickCapture={event=>{if(selected&&!(event.target as Element).closest('.qj-circle-select')){event.preventDefault();event.stopPropagation();toggleSelected(row.id)}}}>
               {selected&&<input className="qj-circle-select" type="checkbox" checked={selected.includes(row.id)} aria-label={'选择消息：'+(row.text.slice(0,25)||'图片')}
                 onClick={event=>{event.stopPropagation();toggleSelected(row.id)}} readOnly/>}
-              <Face member={member}/><div><small>{member.name}</small>
+              <Face member={member} theme={avatarFrameTheme} round={avatarFrameRound} mine={row.authorId===null}/><div><small>{member.name}</small>
                 {tools.length
                   ?<div className="qj-circle-tool-bubble"><MessageToolTrace calls={tools}/>{(row.text||attachedSticker)&&<div className="qj-circle-tool-reply">{body}{attachedSticker}</div>}</div>
                   :(row.text||attachedSticker)&&<p data-circle-bare={bare||undefined}>{body}{attachedSticker}</p>}
@@ -529,7 +530,7 @@ export function CompanionCircle({assistants,userAvatar,userName,reply,showToolCa
           </Fragment>
         })}
         {typing&&!messages.some(row=>row.id===typing.messageId)&&(liveCalls.length
-          ?<article className="qj-circle-message"><Face member={typing.member}/>
+          ?<article className="qj-circle-message"><Face member={typing.member} theme={avatarFrameTheme} round={avatarFrameRound}/>
             <div><small>{typing.member.name}</small><div className="qj-circle-tool-bubble"><MessageToolTrace calls={liveCalls}/></div></div>
           </article>
           :<ChatWaitingIndicator className="qj-circle-typing" label={typing.member.name+'正在回复'}/>)}

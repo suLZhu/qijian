@@ -74,6 +74,7 @@ try{
  }
  await send('我刚进来。','第一轮正常回复。')
  await send('今天随便聊聊。','正常接着聊。')
+ await send("哈哈哈～","正常接着聊。")
  await send('还记得上次说的灯塔吗？','老事找到了。')
  assert(calls.join(',')==='latent_session_start,latent_search','开场执行重复或检索没有发出：'+calls.join(','))
  assert(!localStorage.getItem(LATENT_OPENINGS_KEY).includes('合成开场回忆'),'去重标记不应存外接记忆正文')

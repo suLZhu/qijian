@@ -1,4 +1,4 @@
-import {IconBook,IconCalendar,IconChat,IconClock,IconFolder,IconGamepad,IconHeart,IconMoon,IconMusic,IconPhone,IconPhoto,IconSun} from './icons'
+import {IconArchive,IconBook,IconCalendar,IconChat,IconClock,IconFolder,IconGamepad,IconHeart,IconMoon,IconMusic,IconPhone,IconPhoto,IconSun} from './icons'
 import {useEffect,useRef,useState,type ReactNode,type PointerEvent} from 'react'
 import {importPhoneLayout,serializePhoneLayoutForStorage,phoneLayoutKey,type WidgetItem} from './phoneGrid.mjs'
 import {changePhoneWidget,phoneLauncherIds,type PhoneWidgetRequest} from './phoneWidgetIdentity.mjs'
@@ -7,6 +7,7 @@ import type {WidgetBridge} from './phoneWidgetBridge.mjs'
 import {confirmDialog} from './uiDialog'
 import {desktopItemKey,desktopOrderKey,desktopPlayers,orderDesktopItems,saveDesktopPlayers} from './phoneDesktopSharing.mjs'
 import './PhoneSpace.css'
+import {SugarJar} from './SugarJar'
 
 export const PHONE_LAYOUT_UPDATED='qijian:phone-layout-updated'
 export function readPhoneLayout(person:string){
@@ -52,7 +53,7 @@ const dockApps=[
   ['memory','记忆回廊',IconBook],['dream','夜梦回响',IconMoon],['album','私人相册',IconPhoto],
 ] as const
 export type PhoneBuiltin=(typeof dockApps)[number][0]
-export type OpenPhoneApp={owner:string;id:string;title:string}
+export type OpenPhoneApp={owner:string;id:string;title:string;builtin?:'sugar-jar'}
 type DesktopAssistant={id:string;name:string}
 type DesktopApp=OpenPhoneApp&{key:string;ownerName:string;item:WidgetItem}
 type LauncherGesture={id:number;app:string;x:number;y:number;lastX:number;lastY:number;scrollTop:number;over:string;held:boolean;timer:number;frame?:number}
@@ -96,8 +97,8 @@ function themedWidgetIcon(title:string){
   if(/文件|清单/.test(title))return IconFolder
   return IconGamepad
 }
-export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopTop,detailIcons=false}:{
-  assistants:DesktopAssistant[];selected:OpenPhoneApp|null;open:(app:PhoneBuiltin)=>void;onSelect:(app:OpenPhoneApp)=>void;onEvent?:WidgetBridge;desktopTop?:ReactNode;detailIcons?:boolean
+export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopTop,detailIcons=false,sugarOwner}:{
+  assistants:DesktopAssistant[];selected:OpenPhoneApp|null;open:(app:PhoneBuiltin)=>void;onSelect:(app:OpenPhoneApp)=>void;onEvent?:WidgetBridge;desktopTop?:ReactNode;detailIcons?:boolean;sugarOwner?:string
 }){
   const [,refresh]=useState(0)
   const [order,setOrder]=useState(readDesktopOrder),[error,setError]=useState('')
@@ -217,7 +218,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
   }
   return <div className={'phone-space phone-launcher'+(selected?'':' phone-launcher-home')}>
     {error&&<p role="alert">{error}</p>}
-    {selected ? active?<div className="phone-open-widget" key={active.key}>
+    {selected?.builtin==='sugar-jar'?<SugarJar key={selected.owner} owner={selected.owner} assistants={assistants}/> : selected ? active?<div className="phone-open-widget" key={active.key}>
       <div className="phone-widget-audience">
         {players.length>1?<div role="group" aria-label="选择一起玩的助手">
           {players.map(id=><button type="button" className="qj-action" key={id} aria-pressed={actor===id}
@@ -247,7 +248,11 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
           onClick={event=>{if(quietClick.current&&event.detail>0){quietClick.current=false;return}setChoice(null);onSelect({owner:app.owner,id:app.id,title:app.title})}}>{detailIcons?<span className="phone-enamel-icon" aria-hidden="true"><AppIcon size={24}/></span>:<AppIcon size={24}/>}<small>{app.title}</small>
           <small className="phone-app-owner">{desktopPlayers(localStorage,app.owner,app.id,available).length>1?'一起玩':app.ownerName}</small>
         </button>
-      </div>})}</div>
+      </div>})}{sugarOwner&&<div className="phone-icon-slot">
+        <button type="button" className="phone-app-icon" aria-label="糖罐" onClick={()=>onSelect({owner:sugarOwner,id:'sugar-jar',title:'糖罐',builtin:'sugar-jar'})}>
+          {detailIcons?<span className="phone-enamel-icon" aria-hidden="true"><IconArchive size={24}/></span>:<IconArchive size={24}/>}<small>糖罐</small>
+        </button>
+      </div>}</div>
       </div>
       <nav className="phone-launcher-dock" aria-label="小手机固定应用">
         {dockApps.map(([id,label,Icon])=><button type="button" key={id} className="phone-app-icon" aria-label={label} title={label} onClick={()=>open(id)}><Icon size={24}/></button>)}

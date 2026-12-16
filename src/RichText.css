@@ -29,10 +29,10 @@
 .rich-text blockquote{margin:.4em 0;padding:var(--space-1) 0 var(--space-1) var(--space-2);border-inline-start:var(--border-width) var(--border-style) var(--divider-color);color:var(--text-secondary)}
 .rich-text hr{border:0;border-block-start:var(--border-width) var(--border-style) var(--divider-color);margin:.5em 0}
 .rich-text table{
-  display:block;width:100%;max-width:100%;overflow-x:auto;
+  width:100%;max-width:100%;table-layout:fixed;
   border-collapse:collapse;margin:.6em 0;font-size:.92em;
 }
-.rich-text th,.rich-text td{border-block-end:var(--border-width) var(--border-style) var(--divider-color);padding:var(--space-1) var(--space-2);text-align:left;white-space:nowrap}
+.rich-text th,.rich-text td{border-block-end:var(--border-width) var(--border-style) var(--divider-color);padding:var(--space-1) var(--space-2);text-align:left;white-space:normal;overflow-wrap:anywhere}
 .rich-text th{background:var(--bg-subtle);font-weight:600}
 .rich-text a{color:var(--accent-color);text-decoration:underline;text-underline-offset:2px}
 .rich-text mark{background:color-mix(in srgb,var(--warning) 25%,var(--bg-subtle));color:inherit;padding:0 2px;border-radius:var(--radius-control)}
@@ -75,3 +75,8 @@
   font:inherit;text-decoration:underline;text-underline-offset:.18em;
 }
 .qj-retry-chat-image:disabled{text-decoration:none}
+
+.qj-rich-copy-block { min-inline-size:0;max-inline-size:100%;margin-block:.45em }
+.qj-rich-copy-block>table,.qj-rich-copy-block>pre,.qj-rich-copy-block>blockquote { margin-block:0 }
+.qj-rich-copy-toolbar { display:flex;justify-content:flex-end;margin-block-end:.15em }
+.qj-rich-copy-toolbar button { color:var(--text-secondary);font-size:.85em;cursor:pointer;background:transparent;border:0;padding:.25em .45em }

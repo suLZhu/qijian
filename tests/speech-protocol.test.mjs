@@ -188,3 +188,19 @@ test('ElevenLabs 语速按协议嵌套并约束范围，试听失败不提交旧
   assert.equal(readAssistantSpeechSettings('A',storage).scoped,false)
   await assert.rejects(synthesizeConfiguredSpeech({...opts,settings:{...opts.settings,endpoint:'https://attacker@host.invalid'},fetchImpl:()=>{throw Error('must not send')}}),/Base URL/)
 })
+
+test('v3/v4 实际请求保留歌唱标签，普通动作与旧模型标签仍清除',async()=>{
+  const {synthesizeConfiguredSpeech}=await import('../src/speechProtocol.mjs')
+  const requests=[]
+  const fetchImpl=async(_url,options)=>{
+    requests.push(JSON.parse(options.body))
+    return new Response('audio',{headers:{'content-type':'audio/mpeg'}})
+  }
+  for(const model of ['eleven_v3','eleven_v4','eleven_flash_v2_5']){
+    const options={settings:{provider:'elevenlabs',elevenLabs:{model,voiceId:'fixture-voice'}},apiKey:'fixture',fetchImpl}
+    await synthesizeConfiguredSpeech({...options,text:'[singing quickly] 今夜（[singing] 动作）[ordinary action] [singing] 有星光'})
+    assert.equal(requests.at(-1).text,model==='eleven_flash_v2_5'?'今夜 有星光':'[singing quickly] 今夜 [singing] 有星光')
+    await assert.rejects(synthesizeConfiguredSpeech({...options,text:'[singing]'}),/没有可朗读/)
+  }
+  assert.equal(requests.length,3)
+})

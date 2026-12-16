@@ -73,7 +73,12 @@ function HearingSettingsForm({vendors,person}:{vendors:Vendor[];person:string}){
   }
   return <form className="settings-form media-settings hearing-settings" aria-label="听觉设置" onSubmit={save}>
     <header className="settings-form-heading"><h2>听觉设置</h2><p>聊天语音和电话使用已保存的配置。试测使用当前填写的配置，音频会发给选定的供应商。</p></header>
-    <div className="settings-form-row"><span>供应商</span><SoftSelect ariaLabel="听觉供应商" value={selected?.id||''} disabled={testing} onChange={vendor=>patch({vendor})}
+    <div className="settings-form-row"><span>供应商</span><SoftSelect ariaLabel="听觉供应商" value={selected?.id||''} disabled={testing} onChange={vendor=>{
+        const configured=available.find(item=>item.id===vendor)
+        let known=false
+        try{known=['api.groq.com','api.mistral.ai'].includes(new URL(configured?.endpoint||'').hostname)}catch{}
+        patch(known?{vendor,model:hearingModelPresets(configured)[0]?.value||'',path:DEFAULT_HEARING_PATH}:{vendor})
+      }}
       options={[{value:'',label:'请选择'},...available.map(v=>({value:v.id,label:v.name}))]}/></div>
     <div className="settings-form-row">
       <label htmlFor={modelInputId}>识别模型</label>

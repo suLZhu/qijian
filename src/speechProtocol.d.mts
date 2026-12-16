@@ -17,6 +17,7 @@ export type SpeechSettings = {
 }
 export declare const SPEECH_SETTINGS_KEY:'ai-home.media.audio'
 export declare const ELEVENLABS_KEY:'ai-home.speech.elevenlabs-key'
+export declare const SPEECH_COMPATIBLE_PRESETS:ReadonlyArray<{id:string;label:string;endpoint:string;model:string;voice:string;sample:string}>
 export declare const ELEVENLABS_ENDPOINT:string
 export declare const ELEVENLABS_MODELS: readonly ElevenLabsModel[]
 export declare function elevenLabsSupportsSpeed(model: ElevenLabsModel): boolean

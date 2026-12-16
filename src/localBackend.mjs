@@ -1,6 +1,6 @@
 import { createNotionMcpClient, disconnectNotion, isNotionAllowedTool, notionLinked, NOTION_MCP_URL } from './notionMcp.mjs'
 import { createGmailMcpClient, disconnectGmail, isGmailAllowedTool, gmailLinked, GMAIL_MCP_URL } from './gmailMcp.mjs'
-import { LATENT_CONNECTION_NAME, LATENT_PEOPLE, isLatentAllowedTool, isLatentReadTool, isLatentToolAllowedInContext, latentTokenFor, normalizeLatentUrl, publicMcpConnection, sanitizeLatentArguments } from './latentMcp.mjs'
+import { LATENT_CONNECTION_NAME, LATENT_PEOPLE, isLatentAllowedTool, isLatentReadTool, isLatentToolAllowedInContext, latentTokenFor, latentAppendProblem, normalizeLatentUrl, publicMcpConnection, sanitizeLatentArguments } from './latentMcp.mjs'
 import {listMcpToolCatalog} from './mcpToolCatalog.mjs'
 import {currentLargeChats, durableSnapshot, largeChatEnabled, stripChatSnapshot, warmupLargeChats} from './largeChatStore.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
@@ -1223,6 +1223,10 @@ export async function localHandle(path, init) {
           if (!isLatentAllowedTool(callName)) return json(403, { error: 'Latent 该工具未开放' })
           if (!isLatentToolAllowedInContext(callName, b.context))
             return json(403, { error: '群聊里 Latent 只读你自己的私池，不能写入；要记请到私聊' })
+          if(callName==='latent_append'){
+            const problem=latentAppendProblem(b.arguments)
+            if(problem)return json(400,{error:problem})
+          }
         }
         const tools = await mcpTools(row.url, accessToken, poolId, accessHeaders, init?.signal, row.provider)
         if (mcpMatch[2] === 'tools') {

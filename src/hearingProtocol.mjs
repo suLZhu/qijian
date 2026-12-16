@@ -9,6 +9,10 @@ const hearingCatalog = {
   standard:[{ id:'gpt-4o-mini-transcribe', label:'GPT-4o Mini 转写' }, { id:'gpt-4o-transcribe', label:'GPT-4o 转写' }],
   openai:{ id:'gpt-transcribe', label:'GPT Transcribe' },
 }
+const officialHearingPresets = new Map([
+  ['api.groq.com',[{id:'whisper-large-v3-turbo',label:'Groq Whisper Large v3 Turbo'},{id:'whisper-large-v3',label:'Groq Whisper Large v3'}]],
+  ['api.mistral.ai',[{id:'voxtral-mini-transcribe-3',label:'Mistral Voxtral Mini Transcribe 3'},{id:'voxtral-small-transcribe-3',label:'Mistral Voxtral Small Transcribe 3'}]],
+])
 const speechRecognitionId = /whisper|transcribe|transcript|speech[-_ ]?to[-_ ]?text|(?:^|[/_-])(?:asr|stt|paraformer|sensevoice|fireredasr|funasr|seamlessm4t)(?:$|[/_.-])/i
 
 export function hearingModelPresets(vendor) {
@@ -16,9 +20,9 @@ export function hearingModelPresets(vendor) {
   const listed = (vendor.models || []).filter(model => !model.hidden && speechRecognitionId.test(model.id)).map(model => ({value:model.id,label:model.name || model.id}))
   const protocol = providerProtocolOf(vendor)
   const compatible = protocol !== 'anthropic' && protocol !== 'gemini'
-  let official = false
-  try { official = new URL(vendor.endpoint).hostname === 'api.openai.com' } catch {}
-  const common = compatible ? [...(official ? [hearingCatalog.openai] : []), hearingCatalog.whisper, ...hearingCatalog.standard] : []
+  let host = ''
+  try { host = new URL(vendor.endpoint).hostname } catch {}
+  const common = compatible ? (officialHearingPresets.get(host) || [...(host==='api.openai.com' ? [hearingCatalog.openai] : []), hearingCatalog.whisper, ...hearingCatalog.standard]) : []
   return [...new Map([...common.map(({id,label})=>({value:id,label})),...listed].map(option=>[option.value,option])).values()]
 }
 
@@ -61,7 +65,9 @@ export async function recognizeAudio({ vendor, config, file, signal, onAttempt, 
     form.append('model',model)
     // GPT Transcribe accepts a language array, unlike older OpenAI-compatible transcription endpoints.
     if (/^[a-z]{2}$/.test(language)) form.append(model === 'gpt-transcribe' ? 'languages[]' : 'language',language)
-    if (prompt) form.append('prompt',prompt)
+    if (prompt && url.hostname==='api.mistral.ai' && /^voxtral-(?:mini|small)-transcribe-3$/u.test(model)) {
+      for (const term of prompt.split(/[,，、\n]+/u).map(term=>term.trim()).filter(Boolean).slice(0,20)) form.append('context_bias',term)
+    } else if (prompt) form.append('prompt',prompt)
     form.append('file',file,'audio.'+(file.name.split('.').pop()?.replace(/[^a-z0-9]/gi,'')||'wav'))
     const request = new Request(url,{method:'POST',body:form})
     options = { method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':request.headers.get('Content-Type')},body:await request.arrayBuffer(),signal }

@@ -62,24 +62,25 @@ export function PhoneCallPage({assistantId,name,avatar,canCall,busy,version,acti
   </section>
 }
 
-export function PhoneCallOverlay({call,name,avatar,now,theme,onAccept,onClose,onConnected,onStopped,onTurn}:{
+export function PhoneCallOverlay({call,name,avatar,now,theme,onAccept,onClose,onMinimize,onConnected,onStopped,onTurn}:{
   call:PhoneCallRecord; name:string; avatar:ReactNode; now:number; theme?:CSSProperties;
-  onAccept:()=>void;onClose:()=>void;onConnected:()=>void;onStopped:(message:string)=>void;
+  onAccept:()=>void;onClose:()=>void;onMinimize:()=>void;onConnected:()=>void;onStopped:(message:string)=>void;
   onTurn:(file:File,signal:AbortSignal)=>Promise<Blob>;
 }){
   const ref=useRef<HTMLDialogElement>(null)
   const avatarRef=useRef<HTMLSpanElement>(null)
-  const closeRef=useRef(onClose)
-  closeRef.current=onClose
   const [expanded,setExpanded]=useState(true)
   const native=hasNativePhone()
   const ringing=call.state==='ringing'
+  function minimize(){setExpanded(false);onMinimize()}
+  const backRef=useRef<()=>void>(()=>{})
+  backRef.current=ringing?onClose:minimize
   useEffect(()=>{
     const dialog=ref.current
     if(!dialog||!expanded)return
     const previouslyFocused=document.activeElement instanceof HTMLElement?document.activeElement:null
     if(!dialog.open){if(typeof dialog.showModal==='function')dialog.showModal();else dialog.setAttribute('open','')}
-    const unregister=pushBackHandler(()=>{closeRef.current();return true})
+    const unregister=pushBackHandler(()=>{backRef.current();return true})
     return()=>{
       unregister()
       if(dialog.open){if(typeof dialog.close==='function')dialog.close();else dialog.removeAttribute('open')}
@@ -88,8 +89,8 @@ export function PhoneCallOverlay({call,name,avatar,now,theme,onAccept,onClose,on
   },[expanded])
   const duration=callLength(phoneCallDuration(call,now))
   return <><dialog ref={ref} className={'phone-call-modal assistant-theme-scope'+(ringing?'':' phone-call-full')} style={theme}
-      aria-label={ringing?'模拟来电':'语音通话'} onCancel={e=>{e.preventDefault();onClose()}}>
-    {!ringing&&<button type="button" className="phone-call-minimize" data-icon-action="" aria-label="最小化通话" onClick={()=>setExpanded(false)}><IconMinus size={19}/></button>}
+      aria-label={ringing?'模拟来电':'语音通话'} onCancel={e=>{e.preventDefault();backRef.current()}}>
+    {!ringing&&<button type="button" className="phone-call-minimize" data-icon-action="" aria-label="最小化通话" onClick={minimize}><IconMinus size={19}/></button>}
     <header className="phone-call-modal-heading">
       <span ref={avatarRef} className="phone-call-avatar" aria-hidden="true">{avatar}</span>
       <h2>{name}</h2>

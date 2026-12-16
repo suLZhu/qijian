@@ -36,14 +36,18 @@ try{
  const cv=document.createElement('canvas');cv.width=cv.height=96
  const c=cv.getContext('2d');c.fillStyle='#832323';c.fillRect(0,0,96,96)
  const img=cv.toDataURL('image/png')
- root.render(React.createElement(AppLayout,{
-   assistants:[{id:'a',name:'晏未晞',avatar:img},{id:'b',name:'言朔'}],person:'b',
+ function ControlledCaller(){
+  const [person,setPerson]=React.useState('b')
+  return React.createElement(AppLayout,{
+   assistants:[{id:'a',name:'晏未晞',avatar:img},{id:'b',name:'言朔'}],person,onPersonChange:setPerson,onConversationChange:(_id,owner)=>setPerson(owner),
    conversations:{a:[{id:'original',title:'聊天',messages:[]}],b:[]},activeIds:{a:'original'},
    onVoiceTurn:async(id,conversationId,file)=>{
      turns.push({id,conversationId,type:file.type,text:await file.text()})
      return new Blob(['audible'],{type:'audio/mpeg'})
    },
- }))
+  })
+ }
+ root.render(React.createElement(ControlledCaller))
  await until(()=>q('.qj-home'),'主页没打开')
  check(requestIncomingAssistantCall({assistantId:'a'}),'未创建原生来电')
  const accept=await until(()=>button('接听'),'无接听')
@@ -63,8 +67,9 @@ try{
  await until(()=>callBridge.requests.some(r=>r.op==='mute'&&r.enabled),'未静音原生话筒')
  ;(await until(()=>button('已静音'),'未显示已静音')).click()
  await until(()=>callBridge.requests.some(r=>r.op==='mute'&&!r.enabled),'未恢复麦克风')
- q('button[aria-label="最小化通话"]').click()
+ dialog.dispatchEvent(new Event('cancel',{cancelable:true}))
  const mini=await until(()=>q('.phone-call-mini'),'无应用内小窗')
+ await until(()=>q('.qj-chat[data-conversation-id="original"]')&&q('.qj-compose-input'),'返回后没有打开通话原会话和输入框')
  check(!dialog.open&&mini.querySelector('img')?.src===img&&mini.querySelector('time'),'小窗头像、计时或展开状态错误')
  Object.defineProperty(document,'hidden',{configurable:true,value:true})
  document.dispatchEvent(new Event('visibilitychange'))
@@ -78,6 +83,9 @@ try{
  Object.defineProperty(document,'hidden',{configurable:true,value:false})
  emit('restore')
  await until(()=>dialog.open&&!q('.phone-call-mini'),'点桌面小窗没有还原')
+ q('button[aria-label="最小化通话"]').click()
+ await until(()=>!dialog.open&&q('.phone-call-mini'),'明确最小化后未留下通话悬浮条')
+ check(!callBridge.requests.some(row=>row.method==='stop'),'返回或最小化时提前结束了通话')
  emit('ended')
  await until(()=>!q('dialog.phone-call-modal'),'系统挂断后保留了通话')
  check(readPhoneCallHistory('a')[0]?.state==='completed','系统挂断未记账')

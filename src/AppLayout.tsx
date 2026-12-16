@@ -1,3 +1,6 @@
+import {avatarFrameProps,type AvatarFrameTheme} from './ThemeAvatarFrames'
+import './ThemeAvatarFrames.css'
+import {PigFace} from './HomeThemeScenes'
 import {groupWorkflowTraces} from './workflowHandoff.mjs'
 import {hasChatTaskLine} from './taskChatLine.mjs'
 import LaunchSplash from './LaunchSplash'
@@ -77,6 +80,8 @@ import { ComposerVoiceRecorder } from './ComposerVoiceRecorder'
 import { ChatPoster } from './ChatPoster'
 import { ChatDraftAttachment } from './ChatDraftAttachment'
 import {MessageActionBar} from './MessageActionBar'
+import {SugarJarScopeContext} from './sugarJarContext'
+import {isPrivateMemory} from './memoryPrivacy.mjs'
 
 // The two swipe surfaces are Home and the assistant's phone desktop.
 const rootPages=[['home','主页'],['phone','小手机']] as const
@@ -99,6 +104,7 @@ type AppLayoutProps = {
   showAssistantEmotion?:boolean
   renderModelPicker?:(close:()=>void)=>ReactNode
   homeLayout?:string
+  avatarFrameTheme?:AvatarFrameTheme
   homeWindowArt?:Partial<Record<"record"|"flowers",string>>
   stitchLayout?:string
   radioAssistant?:boolean
@@ -825,7 +831,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       {settingsHeaderSwitch&&<button type="button" className="qj-switch-assistant qj-settings-switch-assistant" aria-label="切换助手"
         disabled={!nextSettingsAssistant} title={nextSettingsAssistant?'切换到'+displayName(nextSettingsAssistant):displayName(settingsPerson)}
         onClick={()=>{if(nextSettingsAssistant)setSettingsAssistant(nextSettingsAssistant)}}><IconSwitch size={14}/><span>{displayName(settingsPerson)}</span></button>}
-      {view==='phone'&&phoneApp&&props.onSharePhoneWidget&&<button type="button" className="qj-phone-top-action qj-action" onClick={()=>{
+      {view==='phone'&&phoneApp&&!phoneApp.builtin&&props.onSharePhoneWidget&&<button type="button" className="qj-phone-top-action qj-action" onClick={()=>{
         if(props.onSharePhoneWidget?.(phoneApp.owner,phoneApp.id)){setSharedWidget({person:phoneApp.owner,id:phoneApp.id});go('chat')}
         else setPhoneNotice('暂时无法发到对话，请重试。')
       }}><IconShare size={15}/>发到对话</button>}
@@ -851,7 +857,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     <div className="theme-decoration-top" aria-hidden="true"/>
     <main data-dream-reader={view==='memory-space'&&memoryTab==='dream'||undefined} aria-label={settingsDetail?title:undefined} className={'qj-main'+(view==='chat'?' qj-chat-scroll assistant-theme-scope':'')+(rootSwipe?' qj-root-swipe':'')} style={view==='chat'?activeChatStyle:undefined} ref={mainRef} {...scrolling.events}>
       {view==='circle-chat'&&<CompanionCircle key={view+circleKey}
-        assistants={data.assistants} userAvatar={props.userAvatar} userName={props.userName} reply={props.onCircleReply} showToolCalls={display.showToolCalls}
+        assistants={data.assistants} avatarFrameTheme={props.avatarFrameTheme} avatarFrameRound={display.avatarShape!=='square'} userAvatar={props.userAvatar} userName={props.userName} reply={props.onCircleReply} showToolCalls={display.showToolCalls}
         libraryStickerSources={libraryStickerSources} worldbookStickerSources={props.worldbookStickerSources} speak={props.onSpeak}
         initialDraft={circleDrafts.current.get(circleKey)} onDraftChange={text=>circleDrafts.current.set(circleKey,text)}
         chatOpen onBack={handleBack}
@@ -980,12 +986,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
               event.preventDefault();event.stopPropagation();toggleSelected(m.id)
             }}>
             {selecting&&m.id&&<label className="qj-select-rail"><input type="checkbox" checked={selected.includes(m.id)}
-              aria-label={'选择第 '+(historyStart+i+1)+' 条消息'} onChange={()=>toggleSelected(m.id!)}/></label>}{m.role!=='user'&&display.assistantAvatar&&<span className="qj-avatar">{avatar(person)}</span>}
+              aria-label={'选择第 '+(historyStart+i+1)+' 条消息'} onChange={()=>toggleSelected(m.id!)}/></label>}{m.role!=='user'&&display.assistantAvatar&&<span className="qj-avatar" {...avatarFrameProps(props.avatarFrameTheme,displayName(person),false,display.avatarShape!=='square')}>{avatar(person)}</span>}
         {waiting?<ChatWaitingIndicator label={generationLabel}/>:<div className="qj-message-content">{sender&&<div className="qj-message-meta">
           {canShowInfo?<button type="button" className="qj-message-name" data-chat-info-control="" aria-expanded={showInfo}
             title="查看这条消息的详情" onClick={()=>setShownMessageInfo(showInfo?null:{scope,id:actionId})}>{sender}</button>:sender}
         </div>}{m.role==='assistant'?((text||m.reasoning||calls.length||hasVoice||stickerIndexes.size||!m.attachments?.length)?<div className={'qj-ai-bubble'+(voiceOnly?' qj-voice-only':'')}>{showReasoning&&m.reasoning&&<MessageReasoning key={scope+m.id} source={m.reasoning}
-          onTranslate={m.id?props.onTranslateReasoning:undefined}/>}<MessageToolTrace calls={calls}/>{text&&<RichText text={text} previewHtml stickerSources={stickerSources} softWrap/>}
+          onTranslate={m.id?props.onTranslateReasoning:undefined}/>}<MessageToolTrace calls={calls}/>{text&&<SugarJarScopeContext.Provider value={m.id&&m.id!==props.generatingMessageId&&!isPrivateMemory(m)&&!isPrivateMemory(activeConversation)?person:null}><RichText text={text} previewHtml stickerSources={stickerSources} softWrap/></SugarJarScopeContext.Provider>}
           {hasVoice&&<div className="qj-bubble-voices">{voiceBars}</div>}{inBubbleStickers}{mood&&<small className="qj-pulse-mood">{mood}</small>}
         </div>:null):hasVoice?<div className={'qj-ai-bubble qj-user-voice-bubble'+(voiceOnly?' qj-voice-only':'')}>
           {m.content&&<p className="qj-user-voice-text">{m.content}</p>}<div className="qj-bubble-voices">{voiceBars}</div>{inBubbleStickers}
@@ -1010,12 +1016,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
               setEmojiOpen(false);setToolsOpen(false);setBindingPanel(null);setTokensOpen(false)
               setMessageAction(null);void props.onRegenerateMessage?.(m.id!)
             }:undefined} busy={props.sending}/>}
-        </div>}{m.role==='user'&&display.userAvatar&&<span className="qj-avatar">{props.userAvatar?<img src={assetUrl(props.userAvatar)} alt=""/>:(props.userName||'我').slice(0,1)}</span>}</div>}</Fragment>})}
+        </div>}{m.role==='user'&&display.userAvatar&&<span className="qj-avatar" {...avatarFrameProps(props.avatarFrameTheme,'',true,display.avatarShape!=='square')}>{props.userAvatar?<img src={assetUrl(props.userAvatar)} alt=""/>:(props.userName||'我').slice(0,1)}</span>}</div>}</Fragment>})}
       </div>}
       {view === 'phone' && <div className={'assistant-theme-scope phone-theme-scope'+(phoneApp?'':' phone-desktop-theme-scope')} data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
         {phoneNotice&&<p role="alert" className="qj-phone-notice">{phoneNotice}</p>}
         <PaperFooterPrint slot={paperSlot}/>
-        <PhoneDesktop detailIcons={Boolean(sceneTheme)} desktopTop={<PhoneCalendar assistants={data.assistants}/>} assistants={data.assistants} selected={phoneApp} open={openPhoneApp} onSelect={setPhoneApp} onEvent={props.onPhoneWidgetEvent}/>
+        <PhoneDesktop sugarOwner={person} detailIcons={Boolean(sceneTheme)} desktopTop={<PhoneCalendar assistants={data.assistants}/>} assistants={data.assistants} selected={phoneApp} open={openPhoneApp} onSelect={setPhoneApp} onEvent={props.onPhoneWidgetEvent}/>
       </div>}
       {view === 'phone-mood' && <div className="assistant-theme-scope phone-theme-scope" data-background={props.chatBackground} style={phoneThemeStyle}>
         <PaperFooterPrint slot={paperSlot}/>
@@ -1073,7 +1079,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
 
         </> : <>
 
-          <nav className="qj-row-group" aria-label="设置目录">{settingItems.map(([name])=>{
+          {sceneTheme==='pig-claw'&&<div className="qj-pig-settings-hero" aria-hidden="true"><span className="qj-pig-settings-mascot"><PigFace hooves/></span><strong>噗叽抓娃娃</strong></div>}
+          <nav className="qj-row-group" aria-label="设置目录">{sceneTheme==='pig-claw'&&<span className="qj-pig-settings-tag" aria-hidden="true">设置工具</span>}{settingItems.map(([name])=>{
             const Icon=settingsIcons[name]
             return <button type="button" key={name} className="qj-row" data-settings-entry={name} onClick={()=>openSection(name)}>
               <Icon size={17} className="qj-settings-row-icon"/><span>{settingsDirectoryLabels[name]??name}</span><i aria-hidden="true"><IconChevronRight size={14}/></i>
@@ -1188,6 +1195,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       name={displayName(call.assistantId)} avatar={avatar(call.assistantId)} now={phoneCalls.now}
       theme={call.assistantId===person?props.assistantAppearanceStyle:undefined}
       onAccept={()=>phoneCalls.accept(call.id)} onClose={()=>{phoneCalls.dismiss()}}
+      onMinimize={()=>openAssistantChat(call.assistantId,call.conversationId)}
       onConnected={()=>phoneCalls.change(call.id,'connected')} onStopped={message=>phoneCalls.fail(call.id,message)}
       onTurn={(file,signal)=>props.onVoiceTurn!(call.assistantId,call.conversationId,file,signal)}/>)(phoneCalls.active)}
     {!phoneCalls.active&&phoneCalls.notice&&<div className="phone-call-notice" role="status">{phoneCalls.notice}<button data-icon-action="" type="button" aria-label="关闭通话提示" onClick={phoneCalls.clearNotice}><IconClose size={14}/></button></div>}

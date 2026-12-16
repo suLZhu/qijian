@@ -4,7 +4,7 @@ import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react'
 import type {Vendor} from './vendors.mjs'
 import {orderedKeys} from './vendors.mjs'
 import {SoftSelect} from './SoftSelect'
-import {DEFAULT_ELEVENLABS_MODEL,ELEVENLABS_ENDPOINT,ELEVENLABS_MODELS,elevenLabsSupportsSpeed,availableSpeechVoices,normalizeSpeechEndpoint,readAssistantSpeechKey,readAssistantSpeechSettings,saveAssistantSpeechSettings,speechVoiceId,speechVoiceScope,synthesizeConfiguredSpeech,generatedVoiceFile,withSpeechVoiceId,type SpeechSettings} from './speechProtocol.mjs'
+import {SPEECH_COMPATIBLE_PRESETS,DEFAULT_ELEVENLABS_MODEL,ELEVENLABS_ENDPOINT,ELEVENLABS_MODELS,elevenLabsSupportsSpeed,availableSpeechVoices,normalizeSpeechEndpoint,readAssistantSpeechKey,readAssistantSpeechSettings,saveAssistantSpeechSettings,speechVoiceId,speechVoiceScope,synthesizeConfiguredSpeech,generatedVoiceFile,withSpeechVoiceId,type SpeechSettings} from './speechProtocol.mjs'
 import {VoiceMessage} from './VoiceMessage'
 import {readClipboardText} from './nativeSystem.mjs'
 
@@ -118,6 +118,16 @@ function SpeechForm({vendors,assistantId}:{vendors:Vendor[];assistantId?:string}
       <SoftSelect ariaLabel="语音供应商" disabled={busy} value={settings.provider} onChange={value=>applySource('independent',value==='elevenlabs'?'elevenlabs':'compatible')}
         options={[{value:'compatible',label:'OpenAI 兼容（含硅基流动）'},{value:'elevenlabs',label:'ElevenLabs'}]}/>
     </div>
+    {!official&&<div className="settings-form-row"><span>语音预设</span>
+      <SoftSelect ariaLabel="语音预设" disabled={busy} value={SPEECH_COMPATIBLE_PRESETS.find(item=>item.endpoint===settings.endpoint&&item.model===settings.model)?.id||''}
+        options={[{value:'',label:'自定义'},...SPEECH_COMPATIBLE_PRESETS.map(item=>({value:item.id,label:item.label}))]}
+        onChange={id=>{
+          const item=SPEECH_COMPATIBLE_PRESETS.find(item=>item.id===id)
+          if(!item)return
+          setVoiceMode('');setSample(item.sample)
+          patch({endpoint:item.endpoint,model:item.model,voice:item.voice,path:'audio/speech',speed:1,profileVoiceId:''})
+        }}/>
+    </div>}
     <label>Base URL<input type="url" aria-label="语音 Base URL" placeholder={official?ELEVENLABS_ENDPOINT:'https://example.com/v1'} autoCapitalize="none" spellCheck={false}
       disabled={busy} value={settings.endpoint||''} onChange={e=>patch({endpoint:e.target.value})}/></label>
     <div className="settings-form-row">
@@ -149,7 +159,7 @@ function SpeechForm({vendors,assistantId}:{vendors:Vendor[];assistantId?:string}
         <SoftSelect ariaLabel="ElevenLabs 语音模型" disabled={busy} value={settings.elevenLabs.model}
           onChange={value=>{const model=ELEVENLABS_MODELS.find(item=>item===value)||DEFAULT_ELEVENLABS_MODEL;patch({elevenLabs:{...settings.elevenLabs,model}})}}
           options={[{value:'eleven_v4',label:'Eleven v4'},{value:'eleven_v3',label:'Eleven v3'},{value:'eleven_flash_v2_5',label:'Flash v2.5（默认）'},{value:'eleven_multilingual_v2',label:'Multilingual v2'}]}/></div>:null}
-    {official&&!elevenLabsSupportsSpeed(settings.elevenLabs.model)?<p className="settings-inline-note">当前模型使用原生语速。</p>:<div className="settings-form-row"><span>语速</span>
+    {(official&&!elevenLabsSupportsSpeed(settings.elevenLabs.model)||settings.model==='canopylabs/orpheus-v1-english')?<p className="settings-inline-note">当前模型使用原生语速。</p>:<div className="settings-form-row"><span>语速</span>
       <SoftSelect ariaLabel="语速" disabled={busy} value={String(settings.speed??1)} onChange={value=>patch({speed:Number(value)})}
         options={(official?[.75,.85,1,1.1,1.2]:[.75,.85,1,1.1,1.2,1.35,1.5]).map(value=>({value:String(value),label:value.toFixed(2)+'×'}))}/>
     </div>}
@@ -182,6 +192,7 @@ function SpeechForm({vendors,assistantId}:{vendors:Vendor[];assistantId?:string}
     <details className="settings-form-details speech-settings-advanced">
       <summary>高级选项</summary>
       {!official&&<label>接口路径<input value={settings.path} disabled={busy} onChange={e=>patch({path:e.target.value})}/></label>}
+      {official&&['eleven_v3','eleven_v4'].includes(settings.elevenLabs.model)&&<button type="button" disabled={busy} onClick={()=>setSample('[singing] 星光落下来，晚风轻轻摇。')}>填入唱歌试听词</button>}
       <ExpandableTextarea fieldLabel="试听文本" fieldClassName="settings-form-row settings-form-stacked" disabled={busy} rows={2} maxLength={500} value={sample} onChange={e=>setSample(e.target.value)}/>
     </details>
   </section>

@@ -238,3 +238,12 @@ test('Latent 写操作默认自动，ask/deny 仍生效；记忆意图挂载 lat
     assert.ok(names.includes('latent_search'), text + ' -> ' + names.join(','))
   }
 })
+
+test('短寒暄不会被误当成查写；正常请求不被拦；写入事实必须非空',async()=>{
+  const {latentAppendProblem,isPlainChatAcknowledgment}=await import('../src/latentMcp.mjs')
+  for(const t of ['哈哈哈～','是滴。','嗯嗯！','晚安'])assert.ok(isPlainChatAcknowledgment(t),t)
+  for(const t of ['哈哈，我上次说什么','最好记住：喜欢白茶','再继续',''])assert.ok(!isPlainChatAcknowledgment(t),t)
+  assert.match(latentAppendProblem({text:'事实',facts:[]}),/facts/)
+  assert.match(latentAppendProblem({facts:[{text:'写错字段'}]}),/fact/)
+  assert.equal(latentAppendProblem({facts:[{fact:'纸风车展签是雾蓝色',tag:'life',kind:'event'}]}),'')
+})
