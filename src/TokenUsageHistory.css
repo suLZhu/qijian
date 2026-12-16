@@ -33,3 +33,20 @@
 .qj-token-history-more{
   margin-block-start:var(--space-2);
 }
+.qj-token-record-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:var(--space-2)}
+.qj-token-card-left{min-inline-size:0}
+.qj-token-record-card dl>div{border-block-end:1px dashed var(--divider-color);flex-wrap:nowrap}
+.qj-token-record-card dt,.qj-token-record-card dd{white-space:nowrap;flex:none}
+.qj-token-record-usage{margin-block-start:var(--space-2);font-weight:600;white-space:nowrap}
+.qj-token-card-right{min-inline-size:0;border-inline-start:2px solid var(--accent-color);padding-inline-start:var(--space-2);display:flex;flex-direction:column;gap:var(--space-1)}
+.qj-token-model{display:flex;flex-direction:column;gap:2px;min-inline-size:0}
+.qj-token-model b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.qj-token-fee-mode{display:flex;align-items:center;gap:2px;white-space:nowrap}
+.qj-token-fee-mode button{border:0;background:none;color:var(--text-secondary);font:inherit;padding:2px 4px;cursor:pointer}
+.qj-token-fee-mode button[aria-pressed="true"]{color:var(--text-primary);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.qj-token-fee-mode i{color:var(--text-secondary);font-style:normal}
+.qj-token-price-field{display:flex;align-items:center;justify-content:space-between;gap:var(--space-1);white-space:nowrap;color:var(--text-secondary)}
+.qj-token-price-field span{display:flex;align-items:center;gap:2px;min-inline-size:0}
+.qj-token-price-field input{inline-size:64px;min-inline-size:0;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:transparent;color:var(--text-primary);font:inherit;padding:2px 4px}
+.qj-token-price-field small{display:inline;margin:0}
+.qj-token-cost{margin-block-start:auto;font-size:var(--type-body,14px);font-weight:700;white-space:nowrap}

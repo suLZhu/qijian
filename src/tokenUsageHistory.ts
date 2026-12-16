@@ -1,14 +1,14 @@
 import type { TurnTokens } from './chatTurnTokens'
 
 export const RECENT_TOKEN_LIMIT=5
-type ReportedTokens={promptTokens?:number;completionTokens?:number}
+type ReportedTokens={promptTokens?:number;completionTokens?:number;cachedTokens?:number;cacheReadTokens?:number;model?:string;rounds?:unknown[]}
 export type TokenMessage={
   id?:string;role:string;at?:string;taskRunId?:string
   usage?:ReportedTokens&{at?:string};turnTokens?:TurnTokens;reportedTurnTokens?:ReportedTokens
 }
 type Source={assistantId:string;conversationId:string;messages:readonly TokenMessage[]}
 export type TokenUsageRecord={
-  key:string;assistantId:string;at:string;time:number;total?:number;parts?:TurnTokens
+  key:string;assistantId:string;at:string;time:number;total?:number;parts?:TurnTokens;model?:string;promptTokens?:number;completionTokens?:number;cachedTokens?:number;calls:number
 }
 const valid=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n)&&n>=0
 export function collectTokenUsage(sources:readonly Source[]):TokenUsageRecord[]{
@@ -25,7 +25,14 @@ export function collectTokenUsage(sources:readonly Source[]):TokenUsageRecord[]{
       const total=valid(reported?.promptTokens)&&valid(reported?.completionTokens)
         ? reported.promptTokens+reported.completionTokens:undefined
       if(total===undefined&&!turnTokens&&!valid(usage?.promptTokens)&&!valid(usage?.completionTokens))return
-      entries.set(key,{key,assistantId,at:date,time:date?Date.parse(date):-Infinity,total,parts:turnTokens})
+      const promptTokens=valid(reported?.promptTokens)?reported.promptTokens:undefined
+      const completionTokens=valid(reported?.completionTokens)?reported.completionTokens:undefined
+      const cachedRaw=Math.max(valid(usage?.cachedTokens)?usage.cachedTokens:0,valid(usage?.cacheReadTokens)?usage.cacheReadTokens:0)
+      entries.set(key,{key,assistantId,at:date,time:date?Date.parse(date):-Infinity,total,parts:turnTokens,
+        model:typeof usage?.model==='string'&&usage.model.trim()?usage.model.trim():undefined,
+        promptTokens,completionTokens,
+        cachedTokens:promptTokens===undefined?undefined:Math.min(promptTokens,cachedRaw),
+        calls:Array.isArray(usage?.rounds)&&usage.rounds.length?usage.rounds.length:1})
     })
   }
   return [...entries.values()].reverse().sort((a,b)=>a.time===b.time?0:b.time-a.time)
