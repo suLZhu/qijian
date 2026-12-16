@@ -679,6 +679,10 @@ html:is([data-keyboard="open"],[data-keyboard-native="open"]) .qj-composer>.qj-p
 .update-progress{position:relative;height:18px;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);overflow:hidden;margin:var(--space-1) 0}
 .update-progress>span{display:block;height:100%;background:var(--button-primary-bg);transition:width .3s}
 .update-progress>small{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:var(--type-meta);color:var(--ink,#403b35)}
+/* 更新报错常驻显示（195）：不许只闪 toast，留在页面上可复制 */
+.update-error{display:flex;align-items:flex-start;gap:var(--space-1);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);padding:var(--space-1) var(--space-2);margin:var(--space-1) 0}
+.update-error>p{flex:1;min-width:0;margin:0;font-size:var(--type-caption);overflow-wrap:anywhere;user-select:text}
+.update-error>button{flex:0 0 auto;min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-2);white-space:nowrap;font-size:var(--type-caption)}
 .qj-disclosure-text{display:grid;gap:2px;min-width:0}
 .qj-disclosure-text b{font-weight:600}
 .qj-disclosure-text small{font-size:var(--type-meta);color:var(--text-secondary)}

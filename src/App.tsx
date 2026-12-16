@@ -4721,35 +4721,68 @@ function AppUpdateCard() {
   const [url, setUrl] = useState(() => { try { return localStorage.getItem('ai-home.updateUrl') || '' } catch { return '' } })
   const [msg, setMsg] = useState('')
   const [auto, setAuto] = useState(() => { try { return localStorage.getItem('ai-home.autoUpdate') !== '0' } catch { return true } })
-  // 官方仓库更新状态：idle/checking/up-to-date/available/unknown/error/downloading
-  const [official, setOfficial] = useState<{status:string; latest?:any; progress?:number}>({status:'idle'})
+  // 官方仓库更新状态：idle/checking/up-to-date/available/unknown/error/
+  // confirming/backing-up/waiting/downloading/paused/retrying/installing
+  const [official, setOfficial] = useState<{status:string; latest?:any; progress?:number; detail?:string}>({status:'idle'})
+  // 报错常驻显示（195）：不许只闪 toast，用户没看清就没了；可复制。
+  const [updateError, setUpdateError] = useState('')
+  const [copied, setCopied] = useState(false)
+  const lastProgressRef = useRef(0)
   const currentCode = appVersionCode()
   useEffect(() => {
     // 原生下载进度回调（DownloadManager 轮询推送）；失败也走这里，可重试。
-    ;(window as any).__aihomeUpdateProgress = (percent: number, state: string, error?: string) => {
-      if (state === 'failed') { setOfficial(old => ({...old, status:'error', progress:undefined})); setMsg('下载失败：' + (error || '请重试')) }
-      else if (state === 'cancelled') { setOfficial(old => ({...old, status: old.latest ? 'available' : 'idle', progress:undefined})); setMsg('已取消更新。') }
-      else if (state === 'installing') { setOfficial(old => ({...old, status:'installing', progress:100})); setMsg('下载完成，正在拉起安装…') }
-      else if (state === 'permission') { setMsg('需要允许栖间安装应用，已打开系统设置；允许后回到栖间会继续。') }
-      else setOfficial(old => ({...old, status:'downloading', progress:percent}))
+    ;(window as any).__aihomeUpdateProgress = (percent: number, state: string, error?: string, detail?: string) => {
+      lastProgressRef.current = Date.now()
+      if (state === 'failed') {
+        setOfficial(old => ({...old, status:'error', progress:undefined, detail:undefined}))
+        setUpdateError(error || '更新失败，请重试')
+        setMsg('')
+      }
+      else if (state === 'cancelled') { setOfficial(old => ({...old, status: old.latest ? 'available' : 'idle', progress:undefined, detail:undefined})); setMsg('已取消更新。') }
+      else if (state === 'installing') { setOfficial(old => ({...old, status:'installing', progress:100, detail})); setMsg('下载完成，正在拉起安装…') }
+      else if (state === 'permission') { setOfficial(old => ({...old, status:'permission'})); setMsg('需要允许栖间安装应用，已打开系统设置；允许后回到栖间会继续。') }
+      else if (state === 'confirming') { setOfficial(old => ({...old, status:'confirming', progress:undefined})); setMsg('已弹出确认框，点「更新」后先备份再下载。') }
+      else if (state === 'backing-up') { setOfficial(old => ({...old, status:'backing-up', progress:undefined})); setMsg('正在备份数据，备份好开始下载…') }
+      else if (state === 'retrying') { setOfficial(old => ({...old, status:'retrying', progress:0, detail})); setMsg(detail || '下载卡住了，正在自动重试…') }
+      else setOfficial(old => ({...old, status: state || 'downloading', progress: percent, detail}))
     }
     return () => { delete (window as any).__aihomeUpdateProgress }
   }, [])
+  // 看门狗：下载阶段长时间没有任何回报，不许页面假装还在下——
+  // 把原因常驻显示出来，并给「取消并重试」按钮。
+  useEffect(() => {
+    if (!['waiting','downloading','paused','retrying'].includes(official.status)) return
+    const timer = setInterval(() => {
+      if (Date.now() - lastProgressRef.current > 60000) {
+        setOfficial(old => ({...old, status:'error', progress:undefined, detail:undefined}))
+        setUpdateError('下载超过 1 分钟没有任何进度回报，可能被系统下载服务卡住了。点「重新下载并安装」重试，或先检查网络。')
+        setMsg('')
+      }
+    }, 5000)
+    return () => clearInterval(timer)
+  }, [official.status])
   const checkOfficial = async () => {
-    setOfficial({status:'checking'})
+    setOfficial(old => ({...old, status:'checking'}))
     setMsg('')
+    setUpdateError('')
     try {
-      const res = await fetch(OFFICIAL_RELEASES_API, { cache: 'no-store', credentials: 'omit', headers: { Accept: 'application/vnd.github+json' } })
+      const controller = new AbortController()
+      const timeout = setTimeout(() => controller.abort(), 15000)
+      let res: Response
+      try {
+        res = await fetch(OFFICIAL_RELEASES_API, { cache: 'no-store', credentials: 'omit', signal: controller.signal, headers: { Accept: 'application/vnd.github+json' } })
+      } finally { clearTimeout(timeout) }
       if (!res.ok) throw new Error('GitHub 返回 ' + res.status)
       const result = evaluateUpdate(await res.json(), currentCode)
       if (result.status === 'available') { setOfficial({status:'available', latest:result.latest}); setMsg('发现新版本 ' + (result.latest.versionName || result.latest.tag) + '（' + result.latest.versionCode + '），当前 ' + appVersion() + '（' + currentCode + '）。') }
       else if (result.status === 'up-to-date') { setOfficial({status:'up-to-date', latest:result.latest}); setMsg('已是最新版本：' + appVersion() + '（' + currentCode + '）。') }
       else if (result.status === 'unknown-version') { setOfficial({status:'unknown', latest:result.latest}); setMsg('官方仓库最新包还没有版本号标记，无法确认新旧；下一包起可自动比对。') }
       else if (result.status === 'unknown-current') { setOfficial({status:'unknown', latest:result.latest}); setMsg('当前环境读不到版本号，官方最新是 ' + (result.latest.versionName || result.latest.tag) + '。') }
-      else { setOfficial({status:'error'}); setMsg('官方仓库还没有可用的测试包。') }
+      else { setOfficial({status:'error'}); setUpdateError('官方仓库还没有可用的测试包。') }
     } catch (e: any) {
-      setOfficial({status:'error'})
-      setMsg('检查更新失败：' + (e?.message || String(e)) + '，可重试。')
+      setOfficial(old => ({...old, status:'error'}))
+      setUpdateError('检查更新失败：' + (e?.name === 'AbortError' ? '连接 GitHub 超时（15 秒），请检查网络后重试' : (e?.message || String(e))))
+      setMsg('')
     }
   }
   const installOfficial = () => {
@@ -4762,9 +4795,34 @@ function AppUpdateCard() {
       setMsg('当前环境不支持应用内安装，已打开官方下载地址。')
       return
     }
-    setOfficial(old => ({...old, status:'downloading', progress:0}))
-    setMsg('更新前会先自动备份，备份好开始下载。')
-    bridge.installAppUpdate(latest.apkUrl, (latest.versionName || latest.tag) + '（' + latest.versionCode + '）', latest.notes || '')
+    // 点击立刻有反馈：先进入「等待确认」，原生弹窗/备份/下载各阶段再回报。
+    // 旧版这里直接写「下载中 0%」，弹窗没点或备份中就假装卡在 0%。
+    setUpdateError('')
+    setCopied(false)
+    lastProgressRef.current = Date.now()
+    setOfficial(old => ({...old, status:'confirming', progress:undefined, detail:undefined}))
+    setMsg('正在准备更新…')
+    try {
+      bridge.installAppUpdate(latest.apkUrl, (latest.versionName || latest.tag) + '（' + latest.versionCode + '）', latest.notes || '')
+    } catch (e: any) {
+      setOfficial(old => ({...old, status:'error'}))
+      setUpdateError('拉起更新失败：' + (e?.message || String(e)))
+      setMsg('')
+    }
+  }
+  const cancelOfficial = () => {
+    const bridge = (window as any).AiHomeSystem
+    try { bridge?.cancelAppUpdate?.() } catch {}
+    setOfficial(old => ({...old, status: old.latest ? 'available' : 'idle', progress:undefined, detail:undefined}))
+    setMsg('已取消更新。')
+  }
+  const copyUpdateError = async () => {
+    try {
+      const bridge = (window as any).AiHomeSystem
+      if (bridge?.writeClipboard?.(updateError)) { setCopied(true); return }
+      await navigator.clipboard.writeText(updateError)
+      setCopied(true)
+    } catch { setCopied(false) }
   }
   const save = () => { try { localStorage.setItem('ai-home.updateUrl', url.trim()) } catch {} setMsg('更新地址已保存') }
   const check = () => {
@@ -4799,16 +4857,26 @@ function AppUpdateCard() {
     if (!(await confirmDialog({title:'恢复内置界面',message:'恢复到 App 内置界面？',confirmLabel:'恢复'}))) return
     try { await resetToBuiltin(); setMsg('已恢复内置界面，正在重载…') } catch (e: any) { setMsg('恢复失败：' + (e?.message || e)) }
   }
-  const busyOfficial = official.status === 'checking' || official.status === 'downloading' || official.status === 'installing'
+  const busyOfficial = ['checking','confirming','backing-up','waiting','downloading','paused','retrying','installing','permission'].includes(official.status)
+  const phaseLabel: Record<string,string> = {
+    confirming: '等待确认…', 'backing-up': '备份中…', waiting: '排队等待下载…',
+    paused: '下载已暂停', retrying: '自动重试中…', installing: '拉起安装…', permission: '等待安装权限…',
+  }
+  const showProgress = ['waiting','downloading','paused','retrying','installing'].includes(official.status)
+  const percentKnown = typeof official.progress === 'number' && official.progress >= 0
   return <div className="setting-card settings-inner-card">
     <small className="settings-inline-note">默认查官方仓库 suLZhu/qijian 的最新测试包，比版本号；下载前先自动备份，覆盖安装不丢数据（不要卸载）。</small>
     <div className="update-actions">
         <button type="button" className="settings-primary-action" disabled={busyOfficial} onClick={() => void checkOfficial()}>{official.status === 'checking' ? '检查中…' : official.status === 'error' ? '重试检查' : '检查更新'}</button>
-        {official.status === 'available' && <button type="button" onClick={installOfficial}>下载并安装 {official.latest.versionName || ''}</button>}
-        {official.status === 'unknown' && official.latest?.apkUrl && <button type="button" onClick={installOfficial}>下载官方最新包</button>}
+        {official.latest?.apkUrl && !busyOfficial && official.status !== 'up-to-date' && <button type="button" onClick={installOfficial}>{official.status === 'error' ? '重新下载并安装' : official.status === 'unknown' ? '下载官方最新包' : '下载并安装 ' + (official.latest.versionName || '')}</button>}
+        {busyOfficial && official.status !== 'checking' && <button type="button" onClick={cancelOfficial}>{phaseLabel[official.status] || '下载中…'}（点此取消）</button>}
     </div>
-    {(official.status === 'downloading' || official.status === 'installing') && <div className="update-progress" role="progressbar" aria-valuenow={official.progress || 0} aria-valuemin={0} aria-valuemax={100} aria-label="更新下载进度">
-      <span style={{width: (official.progress || 0) + '%'}}/><small>{official.status === 'installing' ? '拉起安装…' : '下载中 ' + (official.progress || 0) + '%'}</small>
+    {showProgress && <div className="update-progress" role="progressbar" aria-valuenow={percentKnown ? official.progress : undefined} aria-valuemin={0} aria-valuemax={100} aria-label="更新下载进度">
+      <span style={{width: (percentKnown ? official.progress : 0) + '%'}}/><small>{official.status === 'installing' ? '拉起安装…' : (phaseLabel[official.status] || '下载中') + (percentKnown ? ' ' + official.progress + '%' : '') + (official.detail ? ' · ' + official.detail : '')}</small>
+    </div>}
+    {updateError && <div className="update-error" role="alert">
+      <p>{updateError}</p>
+      <button type="button" onClick={() => void copyUpdateError()}>{copied ? '已复制' : '复制报错'}</button>
     </div>}
     <details className="settings-form-details"><summary>高级更新配置</summary>
       <small className="settings-inline-note">自备更新清单（APK / 界面热更新）仍可手填；不填不影响上面的官方更新。</small>

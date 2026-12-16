@@ -65,6 +65,11 @@ final class SystemBridge {
     private String pendingInstallApkPath;
     private boolean waitingInstallPermission;
     private Dialog activeUpdateDialog;
+    // 195：当前更新下载 id（取消/重试用）；用户取消后轮询线程不再回报。
+    private volatile long activeUpdateDownloadId = -1;
+    private volatile boolean updateDownloadCancelled;
+    private static final long UPDATE_STALL_MS = 45000;
+    private static final int UPDATE_MAX_ATTEMPTS = 3;
     private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicBoolean> pendingModelRequests = new java.util.concurrent.ConcurrentHashMap<>();
     private static final int MODEL_BUFFER_CHARS = 24 * 1024 * 1024;
     private static final long MODEL_BUFFER_RETENTION_MS = 10 * 60 * 1000L;
@@ -300,14 +305,79 @@ final class SystemBridge {
                 Uri.parse("package:" + activity.getPackageName()));
             activity.startActivity(intent);
         } catch (Exception e) {
-            android.widget.Toast.makeText(ctx(), "无法打开安装权限设置：" + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+            notifyUpdateProgress(0, "failed", "无法打开安装权限设置：" + e.getMessage());
+            android.widget.Toast.makeText(ctx(), "无法打开安装权限设置，原因已显示在页面上", android.widget.Toast.LENGTH_LONG).show();
         }
     }
 
     private void notifyUpdateProgress(int percent, String state, String error) {
-        String safe = error == null ? "" : error.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ");
+        notifyUpdateProgress(percent, state, error, "");
+    }
+
+    private void notifyUpdateProgress(int percent, String state, String error, String detail) {
         activity.evalJs("(function(){if(window.__aihomeUpdateProgress)window.__aihomeUpdateProgress("
-            + percent + ",'" + state + "','" + safe + "')})();");
+            + percent + ",'" + state + "','" + jsSafe(error) + "','" + jsSafe(detail) + "')})();");
+    }
+
+    private static String jsSafe(String value) {
+        return value == null ? "" : value.replace("\\", "\\\\").replace("'", "\\'")
+            .replace("\n", " ").replace("\r", " ");
+    }
+
+    private static String formatBytes(long bytes) {
+        if (bytes <= 0) return "0 MB";
+        if (bytes < 1024L * 1024) return Math.max(1, Math.round(bytes / 1024.0)) + " KB";
+        return String.format(java.util.Locale.US, "%.1f MB", bytes / 1024.0 / 1024.0);
+    }
+
+    private static String downloadFailureReason(int reason) {
+        String known;
+        switch (reason) {
+            case 1000: known = "下载地址已失效（404）"; break;
+            case 1001: known = "下载地址无法访问"; break;
+            case 1002: known = "网络连接中断"; break;
+            case 1004: known = "服务器返回了错误响应"; break;
+            case 1005: known = "下载文件校验失败"; break;
+            case 1006: known = "手机存储空间不足"; break;
+            case 1007: known = "下载被系统取消"; break;
+            case 1008: known = "下载文件无法写入"; break;
+            case 1009: known = "下载地址跳转异常"; break;
+            default: known = "系统下载出错"; break;
+        }
+        return "下载失败：" + known + "（代码 " + reason + "）";
+    }
+
+    private static String downloadPausedReason(int reason) {
+        switch (reason) {
+            case 1: return "等待网络恢复";
+            case 2: return "等待可用网络";
+            case 3: return "已排队等待下载";
+            case 4: return "网络不稳定，系统暂停了下载";
+            default: return "系统暂停了下载";
+        }
+    }
+
+    /** 前端「取消」：停掉当前下载并清掉待办，页面立刻恢复可重试状态。 */
+    @JavascriptInterface
+    public void cancelAppUpdate() {
+        updateDownloadCancelled = true;
+        long id = activeUpdateDownloadId;
+        activeUpdateDownloadId = -1;
+        synchronized (this) {
+            pendingUpdateUrl = null;
+            pendingInstallApkPath = null;
+            waitingInstallPermission = false;
+        }
+        if (id >= 0) {
+            try {
+                DownloadManager dm = (DownloadManager) ctx().getSystemService(Context.DOWNLOAD_SERVICE);
+                if (dm != null) dm.remove(id);
+            } catch (Exception ignored) { }
+        }
+        activity.runOnUiThread(() -> {
+            if (activeUpdateDialog != null) activeUpdateDialog.dismiss();
+        });
+        notifyUpdateProgress(0, "cancelled", "");
     }
 
     /**
@@ -335,6 +405,7 @@ final class SystemBridge {
                 return;
             }
         }
+        updateDownloadCancelled = false;
         activity.runOnUiThread(() -> showUpdateDialog(
             "发现新版本 " + (versionLabel == null || versionLabel.isEmpty() ? "" : versionLabel),
             notes == null || notes.isEmpty() ? "是否下载并安装？更新前会先自动备份。" : notes,
@@ -907,8 +978,21 @@ final class SystemBridge {
     // App-owned confirmation only. Android's permission and installer prompts
     // remain OS-controlled; backup and download still use their original path.
     private void showUpdateDialog(String titleText, String notes, String apkUrl) {
-        if (activity.isFinishing() || activity.isDestroyed() || activeUpdateDialog != null) return;
-        synchronized (this) { if (pendingUpdateUrl != null) return; }
+        // 195：不许静默 return——用户点了按钮没反应、页面卡 0% 就是这么来的。
+        if (activity.isFinishing() || activity.isDestroyed()) {
+            notifyUpdateProgress(0, "failed", "页面正在关闭，无法弹出更新确认，请重新打开栖间后再试");
+            return;
+        }
+        if (activeUpdateDialog != null) {
+            notifyUpdateProgress(0, "confirming", "");
+            return;
+        }
+        synchronized (this) {
+            if (pendingUpdateUrl != null) {
+                notifyUpdateProgress(0, "backing-up", "");
+                return;
+            }
+        }
         final int wrap = ViewGroup.LayoutParams.WRAP_CONTENT;
         final int match = ViewGroup.LayoutParams.MATCH_PARENT;
         final int padding = dialogSize(R.dimen.qijian_dialog_padding);
@@ -976,6 +1060,7 @@ final class SystemBridge {
         dialog.setContentView(content);
         activeUpdateDialog = dialog;
         dialog.show();
+        notifyUpdateProgress(0, "confirming", "");
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -1002,6 +1087,7 @@ final class SystemBridge {
             requestInstallPermission();
             return;
         }
+        notifyUpdateProgress(0, "backing-up", "");
         android.widget.Toast.makeText(ctx(), "正在备份数据，完成后开始更新…", android.widget.Toast.LENGTH_SHORT).show();
         activity.evalJs("(function(){if(typeof window.__aihomePrepareUpdateBackup==='function'){window.__aihomePrepareUpdateBackup()}else{window.AiHomeSystem.completeUpdateBackup(false,'备份服务尚未准备好，请重启后重试')}})();");
     }
@@ -1021,6 +1107,14 @@ final class SystemBridge {
     }
 
     private void downloadAndInstall(String apkUrl) {
+        downloadAndInstall(apkUrl, 1);
+    }
+
+    // 195：进度每 tick 真实上报（总量未知也报已下载字节，不再假卡 0%）；
+    // 排队/暂停也回报；字节 45 秒没涨判定卡住，取消并自动重试（最多 3 次），
+    // 次数用完把原因常驻显示在页面上，不许只闪 toast。
+    private void downloadAndInstall(String apkUrl, int attempt) {
+        if (updateDownloadCancelled) return;
         try {
             File dir = ctx().getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS);
             if (dir == null) dir = ctx().getFilesDir();
@@ -1034,34 +1128,70 @@ final class SystemBridge {
             DownloadManager dm = (DownloadManager) ctx().getSystemService(Context.DOWNLOAD_SERVICE);
             if (dm == null) throw new IllegalStateException("系统下载服务不可用");
             final long id = dm.enqueue(req);
-            // 应用内进度：轮询 DownloadManager 推给前端进度条；失败回调可重试。
+            activeUpdateDownloadId = id;
+            notifyUpdateProgress(-1, "waiting", "", attempt > 1 ? "第 " + attempt + " 次尝试" : "");
             new Thread(() -> {
-                while (true) {
+                long lastDone = -1;
+                long lastProgressAt = System.currentTimeMillis();
+                int emptyTicks = 0;
+                while (!updateDownloadCancelled && activeUpdateDownloadId == id) {
                     try { Thread.sleep(500); } catch (InterruptedException e) { return; }
                     try (Cursor cursor = dm.query(new DownloadManager.Query().setFilterById(id))) {
-                        if (cursor == null || !cursor.moveToFirst()) return;
+                        if (cursor == null || !cursor.moveToFirst()) {
+                            // 旧版这里静默 return，页面永远停在 0%。
+                            if (++emptyTicks >= 20) {
+                                failOrRetryDownload(apkUrl, attempt, dm, id,
+                                    "系统下载服务没有返回这个下载的进度，已自动重试仍无响应");
+                                return;
+                            }
+                            continue;
+                        }
+                        emptyTicks = 0;
                         int status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
                         long done = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
                         long total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+                        int reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));
+                        long now = System.currentTimeMillis();
+                        if (done > lastDone) { lastDone = done; lastProgressAt = now; }
+                        int percent = total > 0 ? (int) Math.min(99, done * 100 / total) : -1;
+                        String detail = total > 0
+                            ? formatBytes(done) + " / " + formatBytes(total)
+                            : (done > 0 ? "已下载 " + formatBytes(done) : "");
                         if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                            notifyUpdateProgress(100, "installing", "");
+                            activeUpdateDownloadId = -1;
+                            notifyUpdateProgress(100, "installing", "", detail);
                             return;
                         }
                         if (status == DownloadManager.STATUS_FAILED) {
-                            int reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));
-                            notifyUpdateProgress(0, "failed", "下载失败（" + reason + "），请重试");
-                            activity.runOnUiThread(() -> android.widget.Toast.makeText(ctx(),
-                                "更新下载失败，请重试", android.widget.Toast.LENGTH_LONG).show());
+                            failOrRetryDownload(apkUrl, attempt, dm, id, downloadFailureReason(reason));
                             return;
                         }
-                        if (total > 0) notifyUpdateProgress((int) Math.min(99, done * 100 / total), "downloading", "");
-                    } catch (Exception e) { return; }
+                        if (now - lastProgressAt >= UPDATE_STALL_MS) {
+                            failOrRetryDownload(apkUrl, attempt, dm, id,
+                                "下载卡住了：" + (UPDATE_STALL_MS / 1000) + " 秒没有任何进展"
+                                    + (status == DownloadManager.STATUS_PAUSED ? "（" + downloadPausedReason(reason) + "）" : ""));
+                            return;
+                        }
+                        if (status == DownloadManager.STATUS_PENDING) {
+                            notifyUpdateProgress(percent, "waiting", "", detail);
+                        } else if (status == DownloadManager.STATUS_PAUSED) {
+                            notifyUpdateProgress(percent, "paused", "",
+                                (detail.isEmpty() ? "" : detail + " · ") + downloadPausedReason(reason));
+                        } else {
+                            notifyUpdateProgress(percent, "downloading", "", detail);
+                        }
+                    } catch (Exception e) {
+                        failOrRetryDownload(apkUrl, attempt, dm, id,
+                            "读取下载进度失败：" + (e.getMessage() == null ? e.toString() : e.getMessage()));
+                        return;
+                    }
                 }
             }).start();
             BroadcastReceiver receiver = new BroadcastReceiver() {
                 @Override public void onReceive(Context context, Intent intent) {
                     if (intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1) != id) return;
                     try { activity.unregisterReceiver(this); } catch (Exception ignored) { }
+                    if (updateDownloadCancelled) return;
                     // 下载失败时文件不完整，不能拉起安装器。
                     try (Cursor cursor = dm.query(new DownloadManager.Query().setFilterById(id))) {
                         if (cursor != null && cursor.moveToFirst()
@@ -1077,9 +1207,30 @@ final class SystemBridge {
             }
             android.widget.Toast.makeText(ctx(), "开始下载更新…", android.widget.Toast.LENGTH_SHORT).show();
         } catch (Exception e) {
-            notifyUpdateProgress(0, "failed", "下载失败：" + e.getMessage());
-            android.widget.Toast.makeText(ctx(), "下载失败：" + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+            failOrRetryDownload(apkUrl, attempt, null, -1,
+                "下载失败：" + (e.getMessage() == null ? e.toString() : e.getMessage()));
         }
+    }
+
+    private void failOrRetryDownload(String apkUrl, int attempt, DownloadManager dm, long id, String error) {
+        if (updateDownloadCancelled) return;
+        if (dm != null && id >= 0) {
+            try { dm.remove(id); } catch (Exception ignored) { }
+        }
+        if (attempt < UPDATE_MAX_ATTEMPTS) {
+            notifyUpdateProgress(0, "retrying", "",
+                error + "，正在自动重试（第 " + (attempt + 1) + "/" + UPDATE_MAX_ATTEMPTS + " 次）…");
+            new Thread(() -> {
+                try { Thread.sleep(1500); } catch (InterruptedException e) { return; }
+                activity.runOnUiThread(() -> downloadAndInstall(apkUrl, attempt + 1));
+            }).start();
+            return;
+        }
+        activeUpdateDownloadId = -1;
+        String message = error + "。已自动重试 " + UPDATE_MAX_ATTEMPTS + " 次仍失败，点「重新下载并安装」再试，或检查网络后重试。";
+        notifyUpdateProgress(0, "failed", message);
+        activity.runOnUiThread(() -> android.widget.Toast.makeText(ctx(),
+            "更新下载失败，原因已显示在页面上", android.widget.Toast.LENGTH_LONG).show());
     }
 
     private void installApk(File apk) {
@@ -1096,7 +1247,8 @@ final class SystemBridge {
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
             activity.startActivity(i);
         } catch (Exception e) {
-            android.widget.Toast.makeText(ctx(), "无法拉起安装器：" + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+            notifyUpdateProgress(0, "failed", "无法拉起安装器：" + e.getMessage() + "。安装包已下载，可点「重新下载并安装」重试。");
+            android.widget.Toast.makeText(ctx(), "无法拉起安装器，原因已显示在页面上", android.widget.Toast.LENGTH_LONG).show();
         }
     }
 
