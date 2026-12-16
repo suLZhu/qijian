@@ -110,7 +110,7 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),isComple
     const start=entries.find(row=>row.name==='latent_session_start'&&!isCompleted(row.id))
     if(start)add(start)
   }
-  for(const row of entries)if(['search_history','read_context','search_by_time','memory_store_candidate','set_alarm','get_weather','web_search','open_web_page','life_workflow_list','life_workflow_create','life_workflow_update','life_workflow_delete','followup_prefs'].includes(row.id))add(row) // 常驻挂载不靠话术触发：自主回忆、联网搜索（不限制）、生活工作流与追问都是助手自己的能力，按需模式挡住会让它误以为没有联网/定不了工作流
+  for(const row of entries)if(['search_history','read_context','search_by_time','memory_store_candidate','set_alarm','get_weather','web_search','open_web_page','life_workflow_list','life_workflow_create','life_workflow_update','life_workflow_delete','followup_prefs','qijian_capabilities'].includes(row.id))add(row) // 常驻挂载不靠话术触发：自主回忆、联网搜索（不限制）、生活工作流与追问都是助手自己的能力，按需模式挡住会让它误以为没有联网/定不了工作流
   for(const row of entries)if(row.id==='chat_send_image'||row.id==='autonomous_app_lock'||row.id==='autonomous_app_unlock'||row.id.startsWith('phone_file_')||row.id==='phone_files_list')add(row) // Already gated by authorization/state before entering the plan.
   // 上一条消息里 lookup 加载过的工具直接带上：计划每条消息重建，
   // 不记住的话助手每轮都要重新找、还会误以为要等用户下一句才挂载。

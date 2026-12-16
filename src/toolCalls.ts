@@ -87,6 +87,7 @@ const LOCAL_TOOL_NAMES: Record<string, string> = {
   workflow_list: '工作流 · 查看',
   workflow_manage: '工作流 · 管理',
   web_search: '联网 · 搜索',
+  qijian_capabilities: '栖间 · 能力清单',
   open_web_page: '联网 · 打开网页',
 }
 export function toolDisplayName(source: ToolCallSource, serverName: string, toolName: string): string {

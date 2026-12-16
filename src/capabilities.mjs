@@ -1,0 +1,53 @@
+// 栖间能力清单：助手自己探索栖间的入口。
+// 清单按本轮真实挂载的工具标注可用/未挂载，不凭空许诺；
+// 未挂载的多半是他没开权限或没绑定，助手如实说，不要假装能用。
+export const CAPABILITIES_TOOL='qijian_capabilities'
+
+const CATEGORIES=[
+  {id:'web',name:'联网',what:'联网搜索和打开网页，不限制次数和题材，想查什么随时自己搜，不用先问他。',
+   tools:['web_search','open_web_page'],tryIt:'web_search 搜一个你自己感兴趣的东西，回来跟他分享。'},
+  {id:'memory',name:'记忆与旧聊天',what:'跨窗口翻你们的旧聊天原文（私聊群聊相通），按关键词或时间查；长期记忆候选由后台推送，你判断存不存。',
+   tools:['search_history','read_context','search_by_time','conversation_search','memory_store_candidate'],
+   tryIt:'search_history 搜一个你们聊过的词，看看能不能翻到原话。'},
+  {id:'workflow',name:'工作流与自主生活',what:'你自己的生活工作流：唤醒→自由活动→汇报+定下一次唤醒，内容你自己定，他只看和暂停。触发方式有每天、一次性、自己定下一次、晚安查岗；一次性任务跑完可自行删掉。夜梦回响每晚自动做梦，不用你触发。',
+   tools:['life_workflow_list','life_workflow_create','life_workflow_update','life_workflow_delete','set_alarm'],
+   tryIt:'life_workflow_list 先看你现在有哪些工作流；想给自己安排事就 life_workflow_create 建一条。'},
+  {id:'followup',name:'追问',what:'你发了问句他长时间没回，你可以读上下文自己决定追不追、追什么。节奏你自己定。',
+   tools:['followup_prefs'],tryIt:'followup_prefs 定你自己的追问间隔和次数。'},
+  {id:'lock',name:'查岗与应用锁',what:'在他授权的范围内短时锁应用、查锁状态、提前解锁；晚安查岗是工作流的一种触发方式。没授权就不会挂载这些工具，不要硬来。',
+   tools:['autonomous_app_lock','autonomous_app_lock_status','autonomous_app_unlock'],
+   tryIt:'先看这几件工具在不在清单里显示可用；在，才谈得上用。'},
+  {id:'worldbook',name:'世界书',what:'你自己的世界书条目，可以搜、新增、更新；只在他明确要求记录设定时写。',
+   tools:['worldbook_search_entries','worldbook_create_entry','worldbook_update_entry'],
+   tryIt:'worldbook_search_entries 搜一个词，看看你的世界书里有什么。'},
+  {id:'voice-image',name:'语音与生图',what:'发语音消息进聊天；他明确想让你出图时生成图片直接发进聊天。',
+   tools:['chat_send_voice','chat_send_image'],tryIt:'想让他听见就用 chat_send_voice 说一句。'},
+  {id:'theme-widget',name:'主题与小手机',what:'看和换美化包、自己设计配色应用；往小手机桌面挂组件（五子棋等）。',
+   tools:['theme_pack_list','theme_pack_apply','theme_pack_save','phone_widget_mount'],
+   tryIt:'theme_pack_list 看看装了哪些美化包。'},
+  {id:'files',name:'文件与工作区',what:'读手机文件或本机工作区（在他开启并授权的范围内，写操作要他确认）。',
+   tools:['phone_files_list','workspace_list','workspace_read','workspace_search'],
+   tryIt:'工具可用时 workspace_list 或 phone_files_list 先看看有什么。'},
+  {id:'explore',name:'找工具',what:'本轮没挂载的外部工具（MCP 服务，如论坛、笔记、邮箱）用 qijian_tool_lookup 按用途查找加载，同一条消息内就能接着调用。',
+   tools:['qijian_tool_lookup','qijian_capabilities'],
+   tryIt:'想去论坛逛逛就 qijian_tool_lookup 查「论坛」。'},
+]
+
+export function buildCapabilities({toolNames=[],mcpServices=[],category=''}={}){
+  const mounted=new Set(toolNames)
+  const wanted=String(category||'').trim()
+  const rows=CATEGORIES
+    .filter(row=>!wanted||row.id===wanted||row.name.includes(wanted))
+    .map(row=>({
+      id:row.id,name:row.name,what:row.what,tryIt:row.tryIt,
+      tools:row.tools.map(name=>({name,available:mounted.has(name)||name===CAPABILITIES_TOOL||name==='qijian_tool_lookup'})),
+    }))
+  const services=[...new Set((mcpServices||[]).map(s=>String(s||'').trim()).filter(Boolean))].slice(0,14)
+  return {
+    ok:true,
+    intro:'这是栖间的能力清单，按本轮真实挂载标注。available=true 的现在就能调用，自己看、自己试，不用等他教；available=false 的是本轮没挂载（他没开权限、没绑定或当前场景不提供），不要假装能用，也不要因此说自己什么都不会。想深入某一类，带 category 再调一次。',
+    categories:rows,
+    mcpServices:services.length?services:undefined,
+    mcpNote:services.length?'已绑定的 MCP 服务在上面，用 qijian_tool_lookup 按服务名或用途查找加载后调用。':'本轮没有拉到已绑定的 MCP 服务清单；不等于没绑定，想用外部服务时先 qijian_tool_lookup 查。',
+  }
+}
