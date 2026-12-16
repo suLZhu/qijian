@@ -57,7 +57,7 @@ try{
   check(!fold().open,'切回备份后不是默认折叠')
   q('.qj-topbar [aria-label="返回"]').click()
   await until(()=>q('[data-settings-entry="备份、诊断、说明"]'),'未返回一级设置')
-  check(all('.qj-row').length===9&&!q('[data-settings-entry="数据与连接"],[data-settings-entry="诊断与维护"],[data-settings-entry="关于栖间"]'),'三个旧入口仍在')
+  check(all('.qj-row').length===7&&!q('[data-settings-entry="数据与连接"],[data-settings-entry="诊断与维护"],[data-settings-entry="关于栖间"],[data-settings-entry="模型功能"],[data-settings-entry="AI 用量账本"]'),'旧入口仍在')
   q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{root.unmount()}
