@@ -22,10 +22,12 @@ try{
   check(face.width===32&&face.height===32&&Math.abs(face.width+gutter-36)<.6,'头像未放大，或挤窄了私聊正文')
  }
  check(bubble.querySelector('.reasoning')&&bubble.textContent.includes('你好呀'),'思考和回复不在同一气泡')
- check(!q('.qj-message-info,.qj-token'),'点名字前不显示时间或用量')
+ check(!q('.qj-message-meta,.qj-message-name'),'私聊不应显示名字')
+ check(!q('.qj-message-info,.qj-token'),'打开详情前不显示时间或用量')
  check(document.querySelectorAll('.qj-chat-time-divider').length===1,'连续消息重复显示间隔时间')
- q('.qj-message.from .qj-message-name').click()
- const info=await until(()=>q('.qj-message.from .qj-message-info'),'点助手姓名没有详情')
+ const openInfo=async row=>{row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));(await until(()=>row.querySelector('[aria-label="消息详情"]'),'长按菜单缺少消息详情')).click()}
+ await openInfo(q('.qj-message.from'))
+ const info=await until(()=>q('.qj-message.from .qj-message-info'),'长按详情没有打开')
  check(info.querySelector('time').textContent.endsWith('12月12日 19:57')&&
    info.compareDocumentPosition(bubble)&Node.DOCUMENT_POSITION_PRECEDING,'助手时间不正确或不在气泡下')
  const token=info.querySelector('.qj-token'), summary=token.querySelector('summary')
@@ -42,8 +44,8 @@ try{
  }
  summary.click()
  check(!token.open,'再次点 Token 没有收起')
- q('.qj-message.mine .qj-message-name').click()
- const mine=await until(()=>q('.qj-message.mine .qj-message-info'),'点用户姓名没显示时间')
+ await openInfo(q('.qj-message.mine'))
+ const mine=await until(()=>q('.qj-message.mine .qj-message-info'),'用户详情没显示时间')
  check(!q('.qj-message.from .qj-message-info')&&!mine.querySelector('.qj-token')&&
    mine.querySelector('time').textContent.endsWith('19:56'),'用户详情显示了用量或串台')
  q('.qj-chat-time-divider').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))

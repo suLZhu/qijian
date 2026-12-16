@@ -20,7 +20,7 @@ const mood=()=>q('.qj-chat-title-line .qj-emotion-status')
 const cycle=()=>q('button[aria-label="切换助手"]',header())
 const name=()=>q('.qj-chat-title-line strong')?.textContent
 const chatUser=()=>q('.qj-message.mine .qj-message-meta')?.textContent?.trim()
-const checkUser=async expected=>await until(()=>chatUser()===expected,'聊天未显示当前助手的用户名称：'+expected+'，实际：'+chatUser())
+const checkUser=async expected=>await until(()=>!q('.qj-message .qj-message-meta'),'私聊不应显示名字，实际：'+chatUser())
 const seedEmotion=(tag,turnOrder,assistantId=first,innerPhrase='打包热水还挺暖手')=>saveTurnEmotion({
  assistantId,sessionId:'chatbar-first',assistantMessageId:'mood-'+runStamp+'-'+turnOrder,turnOrder:runStamp+turnOrder,
  state:{primaryEmotion:tag,emotionIntensity:3,innerPhrase},

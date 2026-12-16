@@ -963,10 +963,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           const date=messageDate(m)
           const previousDate=i===0?null:messageDate(actualMessages[historyStart+i-1])
           const divider=display.time&&!waiting?chatTimeDivider(date,previousDate):''
-          const sender=m.role==='user'?(display.userName&&(props.userName||'我')):(display.assistantName&&displayName(person))
+          // 私聊不显示名字（一对一知道是谁）；群聊在 CompanionCircle 保留名字。
           const detailTime=messageDetailTime(date)
           const bubbleUsage=m.role==='assistant'&&display.token?m.usage:undefined
-          const canShowInfo=!!(sender&&(detailTime||bubbleUsage))&&!selecting
+          const canShowInfo=!!(detailTime||bubbleUsage)&&!selecting
           const showInfo=canShowInfo&&shownMessageInfo?.scope===scope&&shownMessageInfo.id===actionId
           return <Fragment key={m.id||historyStart+i}>
             {divider&&<time className="qj-chat-time-divider" dateTime={date?.toISOString()}>{divider}</time>}
@@ -987,10 +987,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             }}>
             {selecting&&m.id&&<label className="qj-select-rail"><input type="checkbox" checked={selected.includes(m.id)}
               aria-label={'选择第 '+(historyStart+i+1)+' 条消息'} onChange={()=>toggleSelected(m.id!)}/></label>}{m.role!=='user'&&display.assistantAvatar&&<span className="qj-avatar" {...avatarFrameProps(props.avatarFrameTheme,displayName(person),false,display.avatarShape!=='square',person)}>{avatar(person)}</span>}
-        {waiting?<ChatWaitingIndicator label={generationLabel}/>:<div className="qj-message-content">{sender&&<div className="qj-message-meta">
-          {canShowInfo?<button type="button" className="qj-message-name" data-chat-info-control="" aria-expanded={showInfo}
-            title="查看这条消息的详情" onClick={()=>setShownMessageInfo(showInfo?null:{scope,id:actionId})}>{sender}</button>:sender}
-        </div>}{m.role==='assistant'?((text||m.reasoning||calls.length||hasVoice||stickerIndexes.size||!m.attachments?.length)?<div className={'qj-ai-bubble'+(voiceOnly?' qj-voice-only':'')}>{showReasoning&&m.reasoning&&<MessageReasoning key={scope+m.id} source={m.reasoning}
+        {waiting?<ChatWaitingIndicator label={generationLabel}/>:<div className="qj-message-content">{m.role==='assistant'?((text||m.reasoning||calls.length||hasVoice||stickerIndexes.size||!m.attachments?.length)?<div className={'qj-ai-bubble'+(voiceOnly?' qj-voice-only':'')}>{showReasoning&&m.reasoning&&<MessageReasoning key={scope+m.id} source={m.reasoning}
           onTranslate={m.id?props.onTranslateReasoning:undefined}/>}<MessageToolTrace calls={calls}/>{text&&<SugarJarScopeContext.Provider value={m.id&&m.id!==props.generatingMessageId&&!isPrivateMemory(m)&&!isPrivateMemory(activeConversation)?person:null}><RichText text={text} previewHtml stickerSources={stickerSources} softWrap/></SugarJarScopeContext.Provider>}
           {hasVoice&&<div className="qj-bubble-voices">{voiceBars}</div>}{inBubbleStickers}{mood&&<small className="qj-pulse-mood">{mood}</small>}
         </div>:null):hasVoice?<div className={'qj-ai-bubble qj-user-voice-bubble'+(voiceOnly?' qj-voice-only':'')}>
@@ -1012,6 +1009,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             select={m.id?()=>{setSelection({scope,ids:[m.id!]});setMessageAction(null)}:undefined}
             speak={m.role==='assistant'&&props.onSpeak&&m.content.trim()?()=>{setMessageAction(null);void speak(cleanupMessageText(m.content))}:undefined}
             remove={m.id&&props.onDeleteMessages?()=>{setMessageAction(null);void confirmDeleteMessages([m.id!])}:undefined}
+            info={canShowInfo?()=>{setShownMessageInfo(showInfo?null:{scope,id:actionId});setMessageAction(null)}:undefined}
             regenerate={m.id&&m.id===regeneratableMessageId&&props.onRegenerateMessage?()=>{
               setEmojiOpen(false);setToolsOpen(false);setBindingPanel(null);setTokensOpen(false)
               setMessageAction(null);void props.onRegenerateMessage?.(m.id!)

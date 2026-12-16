@@ -48,17 +48,9 @@ try {
   check(r.x===without.x&&r.y===without.y&&r.width===without.width,'框改变了头像位置或间距')
   node.dataset.avatarFrame=original
  }
- // Sender names must paint above the overflowing frame art.
- for(const row of document.querySelectorAll('.qj-message')){
-  const meta=row.querySelector('.qj-message-meta'),framedAvatar=row.querySelector('.qj-avatar[data-avatar-frame]')
-  if(!meta||!framedAvatar)continue
-  const content=row.querySelector('.qj-message-content')
-  check(getComputedStyle(content).zIndex==='1','名字层级不在框之上')
-  const mr=meta.getBoundingClientRect(),ar=framedAvatar.getBoundingClientRect()
-  check(mr.width>0&&mr.height>0,'名字不可见')
-  const hit=document.elementFromPoint(mr.x+Math.min(4,mr.width/2),mr.y+mr.height/2)
-  check(hit&&meta.contains(hit),'名字被头像框盖住')
- }
+ // Private chat shows no sender name at all (group chat keeps names,
+ // covered by circle fixtures); nothing for the frame to cover here.
+ check(!document.querySelector('.qj-message .qj-message-meta'),'私聊不应显示名字')
  check(document.documentElement.scrollWidth<=innerWidth+1,'手机宽度下发生横向溢出')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+e.message;console.error(e)}

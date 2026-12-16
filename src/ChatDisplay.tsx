@@ -48,13 +48,11 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
     <div className="chat-display-grid">
       <Option checked={prefs.assistantAvatar} label="助手头像" onChange={(v) => patch('assistantAvatar', v)}/>
       {<Option checked={prefs.userAvatar} label="用户头像" onChange={(v) => patch('userAvatar', v)}/>}
-      <Option checked={prefs.assistantName} label="助手名称" onChange={(v) => patch('assistantName', v)}/>
-      {<Option checked={prefs.userName} label="用户名称" onChange={(v) => patch('userName', v)}/>}
       <Option checked={prefs.time} label="聊天间隔时间" onChange={(v) => patch('time', v)}/>
       <Option checked={prefs.streamOutput} label="流式显示回复" onChange={(v) => patch('streamOutput', v)}/>
       <Option checked={prefs.token} label="详情里显示 Token" onChange={(v) => patch('token', v)}/>
     </div>
-    <p className="muted">点消息上的名字，在气泡下查看该条时间；助手用量只在详情里显示。</p>
+    <p className="muted">私聊不显示名字；长按消息点详情，在气泡下查看该条时间，助手用量只在详情里显示。群聊保留名字。</p>
     <UiRange className="chat-display-font" label="聊天字号" min={12} max={16} step={1}
       value={prefs.fontSize} onChange={size=>patch('fontSize',size)} unit=" 号"/>
     <UiRange className="chat-display-font" label="头像大小" min={24} max={38} step={2}
@@ -72,19 +70,15 @@ export function ChatDisplaySettings({ compact = false }: { compact?: boolean } =
       <div className="cdp-row assistant">
         {prefs.assistantAvatar && <span className="cdp-avatar" aria-hidden="true">A</span>}
         <div className="cdp-stack start">
-          {prefs.assistantName && <button type="button" className="cdp-name qj-message-name"
-            aria-expanded={previewDetails==='assistant'} onClick={()=>setPreviewDetails(previewDetails==='assistant'?null:'assistant')}>助手</button>}
           <span className="cdp-bubble">今天风很轻。</span>
-          {prefs.assistantName&&previewDetails==='assistant'&&<span className="cdp-time">11月14日 14:35{prefs.token?' · Token 128':''}</span>}
+          {previewDetails==='assistant'&&<span className="cdp-time">11月14日 14:35{prefs.token?' · Token 128':''}</span>}
         </div>
       </div>
       <div className="cdp-row user">
         {prefs.userAvatar && <span className="cdp-avatar me" aria-hidden="true">我</span>}
         <div className="cdp-stack end">
-          {prefs.userName && <button type="button" className="cdp-name qj-message-name"
-            aria-expanded={previewDetails==='user'} onClick={()=>setPreviewDetails(previewDetails==='user'?null:'user')}>我</button>}
           <span className="cdp-bubble me">那就慢慢走。</span>
-          {prefs.userName&&previewDetails==='user'&&<span className="cdp-time">11月14日 14:36</span>}
+          {previewDetails==='user'&&<span className="cdp-time">11月14日 14:36</span>}
         </div>
       </div>
     </div>

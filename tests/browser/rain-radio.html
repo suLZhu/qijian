@@ -67,7 +67,7 @@ try{
  aiBubble.querySelector('.rich-text').append(inlinePhoto)
  test(frame(aiBubble)===ai,'内联图片让助手气泡的信号线消失')
  inlinePhoto.remove()
- await tap('.qj-message.from .qj-message-name')
+ q('.qj-message.from').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));await tap('.qj-message.from [aria-label="消息详情"]')
  await until('.qj-token>summary')
  await document.fonts.ready
  test(getComputedStyle(q('.qj-token>summary')).fontFamily.includes('qijian-font-'),'Token 标签未使用像素字体')
@@ -88,6 +88,15 @@ try{
  const emoji=q('.qj-circle-message p[data-circle-bare]')
  test(emoji&&getComputedStyle(emoji,'::after').content==='none','普通表情多了一个信号框')
  test(getComputedStyle(q('.qj-preview')).backgroundImage!==chatArt,'群聊未切到独立雨景')
+ // Group chat keeps sender names, painted above any avatar frame art.
+ for(const row of document.querySelectorAll('.qj-circle-message')){
+  const name=row.querySelector(':scope>div>small')
+  if(!name)continue
+  const r=name.getBoundingClientRect()
+  test(r.width>0&&r.height>0&&name.textContent.trim(),'群聊名字不可见')
+  const hit=document.elementFromPoint(r.x+Math.min(4,r.width/2),r.y+r.height/2)
+  test(hit&&name.contains(hit),'群聊名字被头像框盖住')
+ }
  root.render(React.createElement('section',{className:'qj-preview', 'data-radio':true, style:{height:'100dvh',display:'flex',flexDirection:'column'}},
    React.createElement('header',{className:'qj-topbar'},React.createElement('div',{className:'qj-top-title'},React.createElement('strong',null,'夜梦回响'))),
    React.createElement('main',{className:'qj-main','data-dream-reader':true,style:{flex:1,display:'flex',padding:'10px 12px 14px'}},
