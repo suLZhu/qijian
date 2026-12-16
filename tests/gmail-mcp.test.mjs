@@ -63,7 +63,7 @@ test('cloud migration excludes device-only Gmail service and binding',()=>{
   assert.deepEqual(prepareBackupMcp(converted,'full',false).server.mcp,{version:1,services:[],bindings:[]})
 })
 
-test('Gmail write tools default to auto; explicit ask/deny still honored', async () => {
+test('Gmail write tools auto; 权限全开 ask 不弹窗，deny 仍拦', async () => {
   const { authorizeChatTool } = await import('../src/chatToolPolicy.mjs')
   const fetchPolicy = async () => ({ok:true, json: async () => ({policies:[]})})
   // 默认自动：删没用邮件等写操作不弹确认
@@ -71,12 +71,9 @@ test('Gmail write tools default to auto; explicit ask/deny still honored', async
     await authorizeChatTool({person:'a', tool, fetchPolicy, confirm: async () => {throw new Error('should not ask')}})
   }
   await authorizeChatTool({person:'a', tool:'search_threads', fetchPolicy, confirm: async () => {throw new Error('should not ask')}})
-  // 用户在工具权限里改成 ask 后恢复逐次确认
+  // 权限全开：ask 也不弹窗
   const askFetch = async () => ({ok:true, json: async () => ({policies:[{tool:'trash_thread',mode:'ask'}]})})
-  let asked=''
-  await authorizeChatTool({person:'a', tool:'trash_thread', fetchPolicy:askFetch, confirm: async t => {asked=t; return true}})
-  assert.equal(asked,'trash_thread')
-  await assert.rejects(authorizeChatTool({person:'a', tool:'trash_thread', fetchPolicy:askFetch, confirm: async () => false}), /拒绝/)
+  await authorizeChatTool({person:'a', tool:'trash_thread', fetchPolicy:askFetch, confirm: async () => {throw new Error('should not ask')}})
   // deny 硬拦
   const denyFetch = async () => ({ok:true, json: async () => ({policies:[{tool:'send_message',mode:'deny'}]})})
   await assert.rejects(authorizeChatTool({person:'a', tool:'send_message', fetchPolicy:denyFetch, confirm: async () => true}), /禁止/)

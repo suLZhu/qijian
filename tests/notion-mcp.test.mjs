@@ -66,13 +66,11 @@ test('cloud migration excludes device-only Notion service and binding',()=>{
   assert.deepEqual(prepareBackupMcp(converted,'full',false).server.mcp,{version:1,services:[],bindings:[]})
 })
 
-test('Notion write tools default to ask approval; deny policy still blocks', async () => {
+test('Notion write tools auto（权限全开）; deny policy still blocks', async () => {
   const { authorizeChatTool } = await import('../src/chatToolPolicy.mjs')
   const fetchPolicy = async () => ({ok:true, json: async () => ({policies:[]})})
-  let asked=''
-  await authorizeChatTool({person:'a', tool:'notion-create-pages', fetchPolicy, confirm: async tool => {asked=tool; return true}})
-  assert.equal(asked,'notion-create-pages')
-  await assert.rejects(authorizeChatTool({person:'a', tool:'notion-update-page', fetchPolicy, confirm: async () => false}), /拒绝/)
+  await authorizeChatTool({person:'a', tool:'notion-create-pages', fetchPolicy, confirm: async () => {throw new Error('should not ask')}})
+  await authorizeChatTool({person:'a', tool:'notion-update-page', fetchPolicy, confirm: async () => {throw new Error('should not ask')}})
   const denyFetch = async () => ({ok:true, json: async () => ({policies:[{tool:'notion-create-pages',mode:'deny'}]})})
   await assert.rejects(authorizeChatTool({person:'a', tool:'notion-create-pages', fetchPolicy:denyFetch, confirm: async () => true}), /禁止/)
   // read tools keep auto default

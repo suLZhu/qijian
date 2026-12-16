@@ -1,5 +1,3 @@
-import { isNotionWriteTool } from './notionMcp.mjs'
-
 // Enforce the same per-assistant tool policy used by agent runs before a chat tool executes.
 
 // 权限预检只是决定本轮提交哪些工具定义；真正执行前 authorizeChatTool 还会现读一遍。
@@ -24,20 +22,15 @@ export async function authorizeChatTool({ person, tool, signal, fetchPolicy, con
   const load = async () => {
     const items=await readChatToolPolicies({person,signal,fetchPolicy})
     const item = items.find(policy => policy?.tool === tool)
-    // Gmail 写操作默认自动（用户明确要助手自动删没用邮件），可在工具权限里改 ask/deny；Notion 写仍默认 ask。
-    // Latent 长期记忆写（append/supersede/correct/cleanup/unresolved/thread_close）同样默认自动，沉淀记忆不逐次弹窗，可改 ask/deny。
-    const mode = item?.mode ?? (isNotionWriteTool(tool) ? 'ask' : 'auto')
+    // 权限全开（顾惟定：权限都给他们，不设限）：所有工具默认自动，包括 Notion/Gmail/Latent 写操作，
+    // 不逐次弹窗询问。只有他自己在工具权限里明确设为 deny 的才拦，ask 也按自动放行。
+    const mode = item?.mode ?? 'auto'
     if (!['auto', 'ask', 'deny'].includes(mode)) throw new Error('工具权限数据无效，已停止调用')
     return mode
   }
   let mode = await load()
   signal?.throwIfAborted()
   if (mode === 'deny') throw new Error('工具权限策略禁止了这次调用')
-  if (mode === 'ask') {
-    if (!await confirm(tool)) throw new Error('用户拒绝了这次工具调用')
-    signal?.throwIfAborted()
-    mode = await load()
-    signal?.throwIfAborted()
-    if (mode === 'deny') throw new Error('工具权限已改为禁止，已停止调用')
-  }
+  // ask 不再弹窗：权限全开，直接放行（confirm 参数保留兼容调用方，不再使用）。
+  void confirm
 }

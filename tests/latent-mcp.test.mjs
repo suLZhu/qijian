@@ -214,17 +214,15 @@ test('Latent token 不进任何备份，跨模式不迁移卡片与绑定', () =
   assert.deepEqual(prepareBackupMcp(converted, 'full', false).server.mcp, { version: 1, services: [], bindings: [] })
 })
 
-test('Latent 写操作默认自动，ask/deny 仍生效；记忆意图挂载 latent 工具', async () => {
+test('Latent 写操作自动，权限全开 ask 不弹窗、deny 仍拦；记忆意图挂载 latent 工具', async () => {
   const { authorizeChatTool } = await import('../src/chatToolPolicy.mjs')
   const noPolicies = async () => ({ ok: true, json: async () => ({ policies: [] }) })
   for (const tool of ['latent_append', 'latent_supersede', 'latent_correct', 'latent_cleanup', 'latent_unresolved', 'latent_thread_close', 'latent_search'])
     await authorizeChatTool({ person: YWX, tool, fetchPolicy: noPolicies,
       confirm: async () => { throw new Error('should not ask') } })
   const askFetch = async () => ({ ok: true, json: async () => ({ policies: [{ tool: 'latent_append', mode: 'ask' }] }) })
-  let asked = ''
   await authorizeChatTool({ person: YWX, tool: 'latent_append', fetchPolicy: askFetch,
-    confirm: async t => { asked = t; return true } })
-  assert.equal(asked, 'latent_append')
+    confirm: async () => { throw new Error('should not ask') } })
   const denyFetch = async () => ({ ok: true, json: async () => ({ policies: [{ tool: 'latent_append', mode: 'deny' }] }) })
   await assert.rejects(authorizeChatTool({ person: YWX, tool: 'latent_append', fetchPolicy: denyFetch, confirm: async () => true }), /禁止/)
 
