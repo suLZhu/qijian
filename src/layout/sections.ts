@@ -10,8 +10,6 @@ export const maintenanceSettingsSection = '备份、诊断、说明'
 export const settingItems = [
   ['外观与主题','主题包、背景、聊天展示、表情包管理'],
   ['供应商与订阅','中转、订阅账号、聚合线路'],
-  ['模型功能','生图、语音、听觉'],
-  ['AI 用量账本','助手、站点、模型消费记录'],
   ['世界书与 MCP','世界书、MCP、SKILL'],
   ['记忆管理','记忆查看、检索、整理'],
   ['工作流','定时任务、闹钟、哨兵与自主生活'],
@@ -25,7 +23,6 @@ export type SettingsSection = (typeof settingItems)[number][0]
 export const settingsDirectoryLabels: Partial<Record<SettingsSection,string>> = {
   '外观与主题':'外观与聊天',
   '供应商与订阅':'模型渠道',
-  'AI 用量账本':'AI 用量',
   '安卓原生设置':'安卓权限',
   '工作流':'自主生活',
 }
@@ -33,10 +30,9 @@ export const settingsDirectoryLabels: Partial<Record<SettingsSection,string>> = 
 /** 二级页面和需要独立选择助手的功能统一登记。 */
 export const settingTabs: Record<string, readonly string[]> = {
   '外观与主题':['全局主题','聊天展示','表情包管理','Token量'],
-  '模型功能':['生图','语音','听觉'],
-  'AI 用量账本':['Token 汇总'],
+  '供应商与订阅':['供应商','模型功能'],
   '工作流':['定时与闹钟','自主生活'],
   '世界书与 MCP':['世界书','MCP','SKILL'],
   [maintenanceSettingsSection]:['备份与恢复','问题诊断','工具看板','使用说明'],
 }
-export const assistantSettingTabs = new Set(['聊天展示','信息注入','生图','语音','听觉','SKILL','记忆管理','自主生活','工具看板'])
+export const assistantSettingTabs = new Set(['模型功能','聊天展示','信息注入','生图','语音','听觉','SKILL','记忆管理','自主生活','工具看板'])

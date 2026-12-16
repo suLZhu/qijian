@@ -67,7 +67,7 @@ import './WorkflowToolbar.css'
 import { pushBackHandler, handleBack } from './backStack.mjs'
 import { PhoneDesktop, ChatWidget, usePhoneWidgetTitle, type OpenPhoneApp, type PhoneBuiltin } from './PhoneDesktop'
 import { PhoneMoodDashboard } from './PhoneMoodDashboard'
-import { IconActivity, IconSmartphone, IconPalette, IconDatabase, IconLedger, IconMemory, IconFolder, type IconProps } from './icons'
+import { IconActivity, IconSmartphone, IconPalette, IconDatabase,  IconMemory, IconFolder, type IconProps } from './icons'
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
 import type {MemorySpaceTab} from './MemorySpace'
 import { EmojiPicker } from './EmojiPicker'
@@ -86,7 +86,7 @@ import {isPrivateMemory} from './memoryPrivacy.mjs'
 // The two swipe surfaces are Home and the assistant's phone desktop.
 const rootPages=[['home','主页'],['phone','小手机']] as const
 const settingsIcons:Record<SettingsSection,ComponentType<IconProps>>={
-  '外观与主题':IconPalette,'供应商与订阅':IconDatabase,'模型功能':IconGrid,'AI 用量账本':IconLedger,
+  '外观与主题':IconPalette,'供应商与订阅':IconDatabase,
   '世界书与 MCP':IconBook,'记忆管理':IconMemory,'工作流':IconWorkflow,
   '安卓原生设置':IconSmartphone,[maintenanceSettingsSection]:IconFolder,
 }
@@ -680,9 +680,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   }
   function openHearingSetup() {
     go('settings')
-    openSection('模型功能')
+    openSection('供应商与订阅')
     setSettingsAssistant(person)
-    setSubsection('听觉')
+    setSubsection('模型功能')
   }
   const rootIndex=view==='phone'&&phoneApp?-1:rootPages.findIndex(([route])=>route===view)
   const showMainNav=rootIndex>=0
@@ -1073,7 +1073,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
                 : props.renderWorkflow?.(quickWorkflow&&workflowScope==='all'?'all':workflowAssistant,workflowAssistant,workflowNew)}/>
             </> :
             <SettingsContent key={section} section={section} selected={subsection} onSelect={tab=>{setSubsection(tab);if(tab!=='备份与恢复')setCloudReconnect(0)}} render={tab=>{
-              if(tab==='供应商与订阅') return props.renderSettings?.('中转',person)
+              if(tab==='供应商') return props.renderSettings?.('中转',person)
+              if(tab==='模型功能') return <div key={'模型功能'+settingsPerson}>{['生图','语音','听觉'].map(name=><section key={name} aria-label={name}><h3>{name}</h3>{props.renderSettings?.(name,settingsPerson)}</section>)}</div>
               if(tab==='世界书') return props.renderResource?.('world',settingsPerson)
               if(tab==='MCP') return props.renderResource?.('mcp')
               if(tab==='备份与恢复') return <>

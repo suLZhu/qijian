@@ -32,14 +32,14 @@ try {
  await openSettings();await wait(200);
  const paper=q('.qj-preview[data-settings-surface="index"]')
  const rows=[...paper.querySelectorAll('.qj-row')]
- if(rows.length!==9||paper.querySelectorAll('nav.qj-row-group').length!==1||!!paper.querySelector('.qj-row-group :is(h1,h2,h3,h4)')||rows.some(row=>row.parentElement!==paper.querySelector('nav.qj-row-group'))||rows.some(row=>!row.querySelector('.qj-settings-row-icon')||row.querySelector('small')||row.getBoundingClientRect().height<40))throw Error('设置目录入口、隐藏说明、图标或点击热区不正确')
- if(rows.map(row=>row.textContent.trim()).join('/')!=='外观与聊天/模型渠道/模型功能/AI 用量/世界书与 MCP/记忆管理/自主生活/安卓权限/备份、诊断、说明')throw Error('一级设置短标题或顺序不正确')
+ if(rows.length!==7||paper.querySelectorAll('nav.qj-row-group').length!==1||!!paper.querySelector('.qj-row-group :is(h1,h2,h3,h4)')||rows.some(row=>row.parentElement!==paper.querySelector('nav.qj-row-group'))||rows.some(row=>!row.querySelector('.qj-settings-row-icon')||row.querySelector('small')||row.getBoundingClientRect().height<40))throw Error('设置目录入口、隐藏说明、图标或点击热区不正确')
+ if(rows.map(row=>row.textContent.trim()).join('/')!=='外观与聊天/模型渠道/世界书与 MCP/记忆管理/自主生活/安卓权限/备份、诊断、说明')throw Error('一级设置短标题或顺序不正确')
  if(getComputedStyle(paper).backgroundColor!=='rgb(247, 243, 236)'||getComputedStyle(paper,'::before').backgroundImage==='none')throw Error('设置目录暖纸底或压纹未生效')
  if(paper.querySelector('[aria-label="打开侧边栏"],[aria-label="切换助手"]'))throw Error('设置目录多出侧边栏或助手切换')
- find('.qj-row span','模型功能').click();await wait(200);
+ find('.qj-row span','模型渠道').click();await wait(200);find('.qj-settings-tabs button','模型功能').click();await wait(200);
  if(!q('.qj-preview[data-settings-surface="detail"] .qj-topbar [aria-label="切换助手"]'))throw Error('模型功能的助手切换丢失');
  const modelTabs=q('.qj-settings-tabs');
- if([...modelTabs.querySelectorAll('button')].map(x=>x.textContent).join('/')!=='生图/语音/听觉')throw Error('模型功能标签不正确');
+ if([...modelTabs.querySelectorAll('button')].map(x=>x.textContent).join('/')!=='供应商/模型功能')throw Error('模型渠道标签不正确');
  assertTabs(modelTabs,'模型功能');
  q('.qj-topbar [aria-label=返回]').click();await wait(120);
  find('.qj-row span','世界书与 MCP').click();await wait(250);
