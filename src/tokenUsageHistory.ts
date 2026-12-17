@@ -1,16 +1,28 @@
 import type { TurnTokens } from './chatTurnTokens'
 
 export const RECENT_TOKEN_LIMIT=5
-type ReportedTokens={promptTokens?:number;completionTokens?:number;cachedTokens?:number;cacheReadTokens?:number;model?:string;rounds?:unknown[]}
+type ReportedTokens={promptTokens?:number;completionTokens?:number;cachedTokens?:number;cacheReadTokens?:number;reasoningTokens?:number;model?:string;rounds?:unknown[]}
 export type TokenMessage={
-  id?:string;role:string;at?:string;taskRunId?:string
+  id?:string;role:string;at?:string;taskRunId?:string;content?:string
   usage?:ReportedTokens&{at?:string};turnTokens?:TurnTokens;reportedTurnTokens?:ReportedTokens
 }
 type Source={assistantId:string;conversationId:string;messages:readonly TokenMessage[]}
 export type TokenUsageRecord={
-  key:string;assistantId:string;at:string;time:number;total?:number;parts?:TurnTokens;model?:string;promptTokens?:number;completionTokens?:number;cachedTokens?:number;calls:number
+  key:string;assistantId:string;at:string;time:number;total?:number;parts?:TurnTokens;model?:string
+  promptTokens?:number;completionTokens?:number
+  // cachedTokens/reasoningTokens 为 undefined 表示接口未返回（界面显示 --），
+  // 与真实返回 0 区分；费用计算时未返回按 0 算并在界面标注。
+  cachedTokens?:number;reasoningTokens?:number;calls:number
+  estimatedPromptTokens?:number;estimatedCompletionTokens?:number
 }
 const valid=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n)&&n>=0
+const encoder=new TextEncoder()
+export function estimatedPartsTotal(parts:TurnTokens|undefined):number|undefined{
+  if(!parts)return undefined
+  const rows=tokenUsageParts(parts)
+  if(rows.some(row=>row.value===undefined))return undefined
+  return rows.reduce((sum,row)=>sum+(row.value||0),0)
+}
 export function collectTokenUsage(sources:readonly Source[]):TokenUsageRecord[]{
   const entries=new Map<string,TokenUsageRecord>()
   for(const {assistantId,conversationId,messages} of sources){
@@ -27,11 +39,28 @@ export function collectTokenUsage(sources:readonly Source[]):TokenUsageRecord[]{
       if(total===undefined&&!turnTokens&&!valid(usage?.promptTokens)&&!valid(usage?.completionTokens))return
       const promptTokens=valid(reported?.promptTokens)?reported.promptTokens:undefined
       const completionTokens=valid(reported?.completionTokens)?reported.completionTokens:undefined
-      const cachedRaw=Math.max(valid(usage?.cachedTokens)?usage.cachedTokens:0,valid(usage?.cacheReadTokens)?usage.cacheReadTokens:0)
+      // 缓存/思考：优先 reportedTurnTokens（新记录未返回即 undefined）；
+      // 旧记录 reported 里没有这两项时，回退 usage 里的正数（旧 usage 的 0
+      // 分不清是真 0 还是未返回，按未返回处理，不冒充）。
+      const pickReported=(primary:unknown,legacy:unknown)=>{
+        if(valid(primary))return primary
+        if(turnTokens)return valid(legacy)&&legacy>0?legacy:undefined
+        return valid(legacy)?legacy:undefined
+      }
+      const cachedPrimary=Math.max(valid(reported?.cachedTokens)?reported.cachedTokens:-1,
+        valid(reported?.cacheReadTokens)?reported.cacheReadTokens:-1)
+      const cachedLegacy=Math.max(valid(usage?.cachedTokens)?usage.cachedTokens:-1,
+        valid(usage?.cacheReadTokens)?usage.cacheReadTokens:-1)
+      const cachedPicked=pickReported(cachedPrimary>=0?cachedPrimary:undefined,cachedLegacy>=0?cachedLegacy:undefined)
+      const reasoningTokens=pickReported(reported?.reasoningTokens,usage?.reasoningTokens)
       entries.set(key,{key,assistantId,at:date,time:date?Date.parse(date):-Infinity,total,parts:turnTokens,
         model:typeof usage?.model==='string'&&usage.model.trim()?usage.model.trim():undefined,
         promptTokens,completionTokens,
-        cachedTokens:promptTokens===undefined?undefined:Math.min(promptTokens,cachedRaw),
+        cachedTokens:promptTokens===undefined||cachedPicked===undefined?undefined:Math.min(promptTokens,cachedPicked),
+        reasoningTokens,
+        estimatedPromptTokens:estimatedPartsTotal(turnTokens),
+        estimatedCompletionTokens:typeof message.content==='string'&&message.content
+          ?Math.ceil(encoder.encode(message.content).length/4):undefined,
         calls:Array.isArray(usage?.rounds)&&usage.rounds.length?usage.rounds.length:1})
     })
   }
@@ -40,10 +69,15 @@ export function collectTokenUsage(sources:readonly Source[]):TokenUsageRecord[]{
 
 export function tokenUsageParts(parts:TurnTokens|undefined):readonly {label:string;value?:number}[]{
   const num=(n:unknown)=>valid(n)?n:undefined
+  const memoryEnv=num(parts?.memory)===undefined&&num(parts?.injection)===undefined
+    ?undefined:(num(parts?.memory)??0)+(num(parts?.injection)??0)
   return [
     {label:'创建组件',value:num(parts?.component)},
     {label:'世界书',value:num(parts?.world)},
     {label:'提示词',value:num(parts?.system)},
     {label:'操作工具',value:valid(parts?.tools)?parts.tools+(num(parts.toolTraffic)??0):undefined},
+    {label:'历史对话（估算）',value:num(parts?.history)},
+    {label:'记忆与环境（估算）',value:memoryEnv},
+    {label:'本轮输入（估算）',value:num(parts?.user)},
   ]
 }

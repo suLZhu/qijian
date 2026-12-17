@@ -20,7 +20,7 @@ const groups=[
   ['workflow',/工作流|定时任务|提醒我|日程|闹钟|追问|每天.{0,16}提醒|定时|下次唤醒|主动找我|\b(?:workflow|cron|schedule|reminder|alarm)\b/i],
   ['worldbook',/世界书|世界设定|上下文诊断|为什么没命中|注入了什么|\b(?:worldbook|lorebook|context_diagnose)\b/i],
   ['theme',/主题包|换主题|美化包|配色|\btheme\b/i],
-  ['widget',/小手机|组件|微件|五子棋|\bwidget\b/i],
+  ['widget',/小手机|组件|微件|五子棋|桌面|壁纸|文件夹|便签|串门|\bwidget\b/i],
   ['file',/文件|目录|工作区|手机待办|\b(?:files?|workspace|directory)\b/i],
   ['lock',/锁(?:定|住|一下)?(?:应用|软件|抖音)|应用锁|解锁|少刷|先别刷|暂停.{0,8}(?:应用|软件)|\b(?:app lock|unlock)\b/i],
   ['voice',/发.{0,5}语音|语音回复|念给我|读给我|\b(?:voice|tts)\b/i],
@@ -37,7 +37,7 @@ function builtin(name){
   if(name.startsWith('workflow_')||name.startsWith('life_workflow_')||name==='followup_prefs'||name==='proactive_plan_update')return 'workflow'
   if(name.startsWith('worldbook_')||name==='context_diagnose')return 'worldbook'
   if(name.startsWith('theme_pack_'))return 'theme'
-  if(name==='phone_widget_mount')return 'widget'
+  if(name==='phone_widget_mount'||name==='mini_phone_desktop')return 'widget'
   if(name.startsWith('workspace_')||name.startsWith('phone_file'))return 'file'
   if(name.startsWith('autonomous_app_'))return 'lock'
   if(name==='chat_send_voice')return 'voice'

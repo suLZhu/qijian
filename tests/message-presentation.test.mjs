@@ -55,7 +55,7 @@ test('同一请求重复的流式 usage 只计一次；后续工具请求分别�
   // A different HTTP request is genuinely billable even if its prompt repeats.
   mergeStreamUsageSnapshot(second,{ input_tokens:40000, output_tokens:100, cache_read_input_tokens:39000 })
   assert.deepEqual(summarizeUsageRounds([first,second]),{
-    promptTokens:79000, completionTokens:356, cachedTokens:77000, cacheReadTokens:39000,
+    promptTokens:79000, completionTokens:356, cachedTokens:77000, cacheReadTokens:39000, reasoningTokens:0,
   })
   const usage={...summarizeUsageRounds([first,second]),rounds:[first,second]}
   assert.equal(summarizeTokenUsage(usage).total,79356)

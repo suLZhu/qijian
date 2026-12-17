@@ -90,6 +90,7 @@ const LOCAL_TOOL_NAMES: Record<string, string> = {
   theme_pack_apply: '美化包 · 应用',
   theme_pack_save: '美化包 · 保存并应用',
   phone_widget_mount: '小手机 · 挂载互动组件',
+  mini_phone_desktop: '小手机 · 布置自己房间',
   chat_send_image: '聊天 · 生成图片',
   chat_send_voice: '聊天 · 发送语音',
   workflow_create: '工作流 · 新建',

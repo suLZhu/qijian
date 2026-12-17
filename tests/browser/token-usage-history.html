@@ -13,8 +13,8 @@ async function until(p,why){for(let i=0;i<60;i++){const v=p();if(v)return v;awai
 const click=async s=>(await until(()=>q(s),'找不到 '+s)).click()
 const messages=Array.from({length:12},(_,i)=>({id:'a'+i,role:'assistant',content:'回复'+i,
  at:new Date(Date.UTC(2026,11,3,13,i)).toISOString(),usage:{promptTokens:483000+i,completionTokens:1060,model:'model-one',vendorId:'fixture-site'},
- ...(i===11?{turnTokens:{system:14690,world:70000,tools:2800,component:200000,toolTraffic:197200,user:10,history:0,memory:0,injection:0},
- reportedTurnTokens:{promptTokens:479562,completionTokens:5128}}:{})}))
+ ...(i===11?{turnTokens:{system:14690,world:70000,tools:2800,component:200000,toolTraffic:197200,user:10,history:120000,memory:20000,injection:3000},
+ reportedTurnTokens:{promptTokens:479562,completionTokens:5128,cachedTokens:400000,reasoningTokens:1024}}:{})}))
 const entry=(id,title,messages)=>({id,title,messages})
 const other=Array.from({length:34},(_,i)=>({id:'b'+i,role:'assistant',content:'另一位',at:new Date(Date.UTC(2026,11,4,13,i)).toISOString(),usage:{promptTokens:900000+i,completionTokens:5,model:'model-two',vendorId:'fixture-site'}}))
 const conversations={one:[entry('c','当前聊天',messages.slice(7)),{...entry('archived','旧聊天',messages.slice(0,7)),archived:true}],two:[entry('other','另一位',other)]}
@@ -32,7 +32,8 @@ try{
  const recent=await until(()=>q('.qj-turn-tokens'),'没有近期列表')
  const rows=all('.qj-turn-tokens .qj-token-record')
  T(rows.length===5,'近期列表必须恰好五条且只含当前助手')
- T(recent.querySelector('.qj-token-window-total')?.textContent.startsWith('窗口总量：'),'面板顶部缺窗口总量')
+ T(recent.querySelector('.qj-token-window-total')?.textContent.startsWith('本窗累计总量：'),'面板顶部缺本窗累计总量')
+ T(recent.querySelector('.qj-token-window-total').textContent.includes('最近一轮实际输入：479562'),'累计总量未区分最近一轮实际输入')
  const first=rows[0], summary=first.querySelector('summary')
  T(summary.textContent.includes('26/12/03')&&summary.textContent.includes('用量：484690'),'主行漏日期或接口总用量不对')
  T(!first.open&&first.querySelector('.qj-token-record-card').getBoundingClientRect().height===0,'详情没折叠')
@@ -40,16 +41,18 @@ try{
  await until(()=>first.open,'点箭头没有展开该条')
  const card=first.querySelector('.qj-token-record-card')
  T(getComputedStyle(card).borderTopColor==='rgb(138, 112, 153)'&&getComputedStyle(card).borderTopStyle==='solid','展开卡片没有主题细边框')
- T([...card.querySelectorAll('dt,dd')].map(e=>e.textContent).join('|')==='创建组件：|200000|世界书：|70000|提示词：|14690|操作工具：|200000','四个分类或估值错误')
- const partRows=[...card.querySelectorAll('dl>div')]
- T(partRows.length===4&&new Set(partRows.map(row=>Math.round(row.getBoundingClientRect().top))).size===4&&partRows.every(row=>{const a=row.querySelector('dt').getBoundingClientRect(),b=row.querySelector('dd').getBoundingClientRect();return b.left>=a.right-1&&Math.abs((a.top+a.bottom)/2-(b.top+b.bottom)/2)<=Math.max(a.height,b.height)/2}),'分项未一行一项或数字掉到下一排')
+ T([...card.querySelectorAll('dl:not(.qj-token-record-real) dt,dl:not(.qj-token-record-real) dd')].map(e=>e.textContent).join('|')==='创建组件：|200000|世界书：|70000|提示词：|14690|操作工具：|200000|历史对话（估算）：|120000|记忆与环境（估算）：|23000|本轮输入（估算）：|10','七个分类或估值错误')
+ T(card.querySelector('.qj-token-record-real').textContent.includes('实际输入：479562')&&card.querySelector('.qj-token-record-real').textContent.includes('缓存命中：400000 (83.4%)')&&card.querySelector('.qj-token-record-real').textContent.includes('实际输出：5128（含思考 1024）'),'真实 usage 行错误:'+card.querySelector('.qj-token-record-real').textContent)
+ T(card.textContent.includes('估算合计 627700')&&card.textContent.includes('差额 -148138'),'估算合计/差额未如实标注')
+ const partRows=[...card.querySelectorAll('dl:not(.qj-token-record-real)>div')]
+ T(partRows.length===7&&new Set(partRows.map(row=>Math.round(row.getBoundingClientRect().top))).size===7&&partRows.every(row=>{const a=row.querySelector('dt').getBoundingClientRect(),b=row.querySelector('dd').getBoundingClientRect();return b.left>=a.right-1&&Math.abs((a.top+a.bottom)/2-(b.top+b.bottom)/2)<=Math.max(a.height,b.height)/2}),'分项未一行一项或数字掉到下一排')
  T(card.querySelector('.qj-token-card-left')&&card.querySelector('.qj-token-card-right'),'用量卡片不是左右两栏')
  T(card.querySelector('.qj-token-model b').textContent==='model-one','右栏没显示使用模型')
  const feeTrigger=card.querySelector('[aria-label="费用计费方式 model-one"]'),feeInput=card.querySelector('[aria-label="输入价格 model-one"]')
  T(feeTrigger.getBoundingClientRect().height<=26&&feeTrigger.getBoundingClientRect().height<=feeInput.getBoundingClientRect().height+4,'费用下拉太高:'+feeTrigger.getBoundingClientRect().height+' vs 输入'+feeInput.getBoundingClientRect().height)
  const setPrice=(label,value)=>{const input=card.querySelector('[aria-label="'+label+'价格 model-one"]');T(input,'缺'+label+'价格输入');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}))}
  setPrice('输入','10');setPrice('输出','20');setPrice('缓存','1')
- await until(()=>card.querySelector('.qj-token-cost').textContent==='¥：4.8982元','按量费用算错:'+card.querySelector('.qj-token-cost').textContent)
+ await until(()=>card.querySelector('.qj-token-cost').textContent==='¥：1.2982元','缓存单价费用算错:'+card.querySelector('.qj-token-cost').textContent)
  T(JSON.parse(localStorage.getItem('ai-home.modelPricing'))['model-one'].input==='10','模型价格没按模型名保存')
  const second=rows[1];second.querySelector('summary').click();await until(()=>second.open,'第二条没展开')
  T(second.querySelector('[aria-label="输入价格 model-one"]').value==='10','同模型价格没带入第二条')

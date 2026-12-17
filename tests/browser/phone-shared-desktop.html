@@ -7,6 +7,7 @@ import {UiDialogHost} from '/src/UiDialogHost.tsx'
 import {phoneLayoutKey} from '/src/phoneGrid.mjs'
 import {desktopPlayers} from '/src/phoneDesktopSharing.mjs'
 import {resolveDesktopSlot} from '/src/PhoneDesktop.tsx'
+import {MINI_PHONE_KEY} from '/src/miniPhone.mjs'
 import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
 import {handleBack} from '/src/backStack.mjs'
 import '/src/index.css'
@@ -21,6 +22,10 @@ const textBtn=text=>wait(()=>all('button').find(x=>x.textContent.trim()===text),
 const events=[]
 try{
  seed('a','小晏五子棋');seed('b','言朔五子棋')
+ localStorage.setItem(MINI_PHONE_KEY,JSON.stringify({version:1,activeSpaceId:'public',spaces:{
+  public:{id:'public'},space_1:{id:'space_1',assistantId:'a',themeBgColor:'#f4ecdd',wallpaperText:'夜航',hasUnreadUpdate:true,lastUpdatedAt:'2026-12-17T10:00:00Z',
+   items:[{id:'f1',kind:'folder',title:'小角落',icon:'🗂'},{id:'n1',kind:'note',title:'便签',text:'今天也要好好吃饭'}]},
+  space_2:{id:'space_2',assistantId:'b',themeBgColor:'#223044',hasUnreadUpdate:true,items:[]}}}))
  root.render(React.createElement(React.Fragment,null,React.createElement(AppLayout,{
    assistants:people,appearanceStyle:themeStyle(DEFAULT_THEME),renderWorkflow:()=>null,renderSettings:(tab,id)=>React.createElement('div',{'data-autonomy-owner':id},'自主生活'),
    onPhoneWidgetEvent:async(event)=>{events.push(event);return event.kind==='user_action'?{type:'gomoku_move',row:2,column:(event.state.moves.length+1)/2}:null},
@@ -38,20 +43,27 @@ try{
  await wait(()=>q('[data-autonomy-owner=a]'),'顶栏未打开当前助手的自主生活')
  handleBack()
  await click('.qj-chat-header-actions '+btn('打开小手机'))
- const dock=await wait(()=>q('.phone-launcher-dock'),'未到小手机')
- check(!q('.qj-topbar '+btn('切换助手')),'统一桌面仍在全页切换')
- check([...dock.children].map(b=>b.getAttribute('aria-label')).join()==='聊天,通话,记忆回廊,夜梦回响,私人相册'&&!dock.textContent.trim(),'底栏不是五个纯图标')
- check(q('.qj-phone-calendar').getBoundingClientRect().bottom<=q('.phone-icon-grid').getBoundingClientRect().top,'日历和足迹不在上方')
- check(all('.phone-icon-grid [data-phone-icon-slot]').length===2,'两个助手没有同屏')
- check(resolveDesktopSlot(people,'a',1)==='shared-id','桌面位置没有指向主人')
+ // 公共客厅默认：只有日历与小游戏那排，右侧纸签 ○/01/02 不显示名字，无 Dock/应用网格。
+ const tabs=await wait(()=>all('.mini-space-tab').length===3&&all('.mini-space-tab'),'没有三空间侧签')
+ check(tabs.map(b=>b.textContent.trim()).join('|')==='○|01|02','侧签标识不对:'+tabs.map(b=>b.textContent))
+ check(q('[data-space="public"]')&&q('.qj-phone-calendar'),'公共客厅缺日历小游戏行')
+ check(!q('.phone-launcher-dock')&&!q('.phone-icon-grid'),'公共客厅不应有 Dock 或应用网格')
+ check(!q('.qj-topbar '+btn('切换助手')),'小手机仍在全页切换助手')
+ check(resolveDesktopSlot(people,'a',1)==='shared-id'&&resolveDesktopSlot(people,'b',1)==='shared-id','桌面位置没有指向主人')
  let denied=false;try{resolveDesktopSlot(people,'a',2)}catch{denied=true}
  check(denied,'槽位可误改另一个助手的应用')
- await click(btn('言朔五子棋'))
- check(!q('[aria-label="选择一起玩的助手"]'),'默认暴露了另一位助手')
- await click('.qj-gomoku-cell')
- await wait(()=>events.find(e=>e.kind==='user_action'&&e.person==='b'&&e.actor==='b'),'私有棋局没有按所属助手处理')
- await wait(()=>all('.qj-gomoku-cell[data-stone]').length===2,'棋局没有更新')
- handleBack()
+ check(q('[data-space-tab="space_1"] .mini-space-dot')&&q('[data-space-tab="space_2"] .mini-space-dot'),'助手改桌面后侧签没有呼吸微光点')
+ // 01 房间：他自己的应用 + 文件夹/便签 + 底部五入口；进入后微光点消除。
+ await click('[data-space-tab="space_1"]')
+ const dock=await wait(()=>q('.phone-launcher-dock'),'01 房间缺底部五入口')
+ check([...dock.children].map(b=>b.getAttribute('aria-label')).join()==='聊天,通话,记忆回廊,夜梦回响,私人相册'&&!dock.textContent.trim(),'底栏不是五个纯图标')
+ check(all('.phone-icon-grid [data-phone-icon-slot]').length===1&&q(btn('小晏五子棋'))&&!q(btn('言朔五子棋')),'01 房间串了另一位的应用')
+ check(q('.mini-space-folder')&&q('.mini-space-note'),'01 房间缺文件夹或便签')
+ check(!q('[data-space-tab="space_1"] .mini-space-dot'),'进入房间后微光点未消除')
+ q('.mini-space-folder').click()
+ await wait(()=>q('.mini-folder-overlay'),'文件夹未原地展开')
+ q('.mini-folder-overlay').click()
+ await wait(()=>!q('.mini-folder-overlay'),'点空白未收起文件夹')
  await click(btn('小晏五子棋'))
  check(!q('.qj-gomoku-cell[data-stone]'),'相同组件 ID 串了棋盘')
  ;(await textBtn('允许一起玩')).click()
@@ -66,12 +78,22 @@ try{
  await wait(()=>!q('[aria-label="选择一起玩的助手"]'),'取消共享后仍可用另一助手')
  check(desktopPlayers(localStorage,'a','shared-id',['a','b']).join()==='a','本机权限未撤销')
  handleBack()
+ // 02 房间只有言朔的应用，棋局按所属助手处理。
+ await click('[data-space-tab="space_2"]')
+ await wait(()=>q(btn('言朔五子棋'))&&!q(btn('小晏五子棋')),'02 房间串了另一位的应用')
+ await click(btn('言朔五子棋'))
+ check(!q('[aria-label="选择一起玩的助手"]'),'默认暴露了另一位助手')
+ await click('.qj-gomoku-cell')
+ await wait(()=>events.find(e=>e.kind==='user_action'&&e.person==='b'&&e.actor==='b'),'私有棋局没有按所属助手处理')
+ await wait(()=>all('.qj-gomoku-cell[data-stone]').length===2,'棋局没有更新')
+ handleBack()
+ await click('[data-space-tab="space_1"]')
  await click('.phone-launcher-dock '+btn('记忆回廊'))
  await wait(()=>q('[data-memory-owner=a]'),'进记忆时范围不对')
  await click('.qj-topbar '+btn('切换助手'))
  await wait(()=>q('[data-memory-owner=b]'),'记忆页内切换助手失败')
  handleBack()
- await wait(()=>all('.phone-icon-grid [data-phone-icon-slot]').length===2,'切回后桌面分离')
+ await wait(()=>q('[data-space="space_1"]')&&all('.phone-icon-grid [data-phone-icon-slot]').length===1,'切回后房间不对')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>

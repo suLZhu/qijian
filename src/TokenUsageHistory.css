@@ -91,3 +91,10 @@
 body.base-ui .qj-token-fee-mode .soft-select>button.soft-select-trigger{height:24px!important;min-height:24px!important;max-height:24px!important;padding-block:0!important}
 .qj-token-fee-mode .soft-select>button.soft-select-trigger{box-sizing:border-box!important}
 .qj-turn-tokens .qj-token-fee-mode .soft-select>button.soft-select-trigger,.qj-token-summary .qj-token-fee-mode .soft-select>button.soft-select-trigger{height:24px!important;min-height:24px!important;max-height:24px!important;min-block-size:24px!important;padding-block:0!important;box-sizing:border-box!important}
+.qj-token-record-real{margin-block-start:var(--space-1);padding-block-start:var(--space-1);border-block-start:var(--border-width) var(--border-style) var(--divider-color)}
+.qj-token-record-real dt{font-weight:600}
+.qj-token-window-total small{display:block;color:var(--text-secondary);font-weight:400}
+
+.qj-token-record-real>div{flex-wrap:wrap}
+.qj-token-record-real dd{white-space:normal;overflow-wrap:anywhere;min-inline-size:0}
+.qj-token-record-card .qj-token-record-real dd{flex:0 1 auto}

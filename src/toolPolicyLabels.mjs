@@ -26,6 +26,7 @@ const TOOL_PURPOSES = {
   phone_file_create:'手机文件 · 新建',
   phone_file_replace:'手机文件 · 修改',
   phone_widget_mount:'挂载互动桌面图标',
+  mini_phone_desktop:'小手机 · 布置自己房间桌面',
   chat_send_image:'在聊天发送生成图片',
   chat_send_voice:'发送助手语音条',
   ledger_add: '共享记账 · 记一笔',

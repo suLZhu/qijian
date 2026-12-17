@@ -35,11 +35,21 @@ function loadModelPricing():Record<string,ModelPrice>{
   }catch{return{}}
 }
 const num=(raw:string)=>{const n=Number(raw);return Number.isFinite(n)&&n>0?n:0}
+// 旧价格数据可能缺 cache 等字段，读取时补默认值，不丢已填价格。
+const withDefaults=(price:Partial<ModelPrice>|undefined):ModelPrice=>({...emptyPrice(),...(price||{})})
+export function recordCostInfo(record:TokenUsageRecord,price:ModelPrice):{cost:number;estimated:boolean}|undefined{
+  if(price.mode==='perCall')return{cost:record.calls*num(price.perCall),estimated:false}
+  // 真实 usage 优先：(实际输入-缓存命中)×输入单价+缓存命中×缓存单价+实际输出×输出单价。
+  // 接口未返回输入/输出时回退文字估算，并标注估算；缓存未返回按 0 算。
+  const prompt=record.promptTokens??record.estimatedPromptTokens
+  const completion=record.completionTokens??record.estimatedCompletionTokens
+  if(prompt===undefined||completion===undefined)return undefined
+  const cached=Math.min(prompt,record.cachedTokens??0)
+  return{cost:((prompt-cached)*num(price.input)+completion*num(price.output)+cached*num(price.cache))/1_000_000,
+    estimated:record.promptTokens===undefined||record.completionTokens===undefined}
+}
 export function recordCost(record:TokenUsageRecord,price:ModelPrice):number|undefined{
-  if(price.mode==='perCall')return record.calls*num(price.perCall)
-  if(record.promptTokens===undefined||record.completionTokens===undefined)return undefined
-  const cached=Math.min(record.promptTokens,record.cachedTokens??0)
-  return ((record.promptTokens-cached)*num(price.input)+record.completionTokens*num(price.output)+cached*num(price.cache))/1_000_000
+  return recordCostInfo(record,price)?.cost
 }
 const yuan=(value:number)=>'¥：'+(value===0?'0':value.toFixed(4).replace(/0+$/,'').replace(/\.$/,''))+'元'
 
@@ -56,8 +66,14 @@ function TokenRecord({record,assistantName,currentModel,pricing,onPrice}:{
 }){
   const parts=tokenUsageParts(record.parts)
   const model=record.model||currentModel||''
-  const price=model?(pricing[model]||seedFromUsagePricing(model)||emptyPrice()):emptyPrice()
-  const cost=model?recordCost(record,price):undefined
+  const price=model?withDefaults(pricing[model]||seedFromUsagePricing(model)):emptyPrice()
+  const costInfo=model?recordCostInfo(record,price):undefined
+  const cost=costInfo?.cost
+  const estimatedTotal=record.estimatedPromptTokens
+  const residual=record.promptTokens!==undefined&&estimatedTotal!==undefined
+    ?record.promptTokens-estimatedTotal:undefined
+  const cacheRate=record.cachedTokens!==undefined&&record.promptTokens
+    ?(record.cachedTokens/record.promptTokens*100).toFixed(1):undefined
   const patch=(next:Partial<ModelPrice>)=>{if(model)onPrice(model,{...price,...next})}
   const priceField=(label:string,key:'input'|'output'|'cache'|'perCall',unit:string)=>
     <label className="qj-token-price-field">{label}<span><input aria-label={label+'价格 '+model} type="number" min="0" step="0.0001" inputMode="decimal"
@@ -74,9 +90,16 @@ function TokenRecord({record,assistantName,currentModel,pricing,onPrice}:{
           <dt>{label}：</dt>
           <dd title={value===undefined?'未记录':'估算 '+value}>{value===undefined?'未记录':value}</dd>
         </div>)}</dl>
+        <dl className="qj-token-record-real">
+          <div><dt>实际输入：</dt><dd>{record.promptTokens??'--'}</dd></div>
+          <div><dt>缓存命中：</dt><dd>{record.cachedTokens===undefined?'--':record.cachedTokens+(cacheRate!==undefined?' ('+cacheRate+'%)':'')}</dd></div>
+          <div><dt>实际输出：</dt><dd>{record.completionTokens===undefined?'--':record.completionTokens+(record.reasoningTokens!==undefined?'（含思考 '+record.reasoningTokens+'）':'')}</dd></div>
+        </dl>
         <div className="qj-token-record-usage">用量：{record.total??'未上报'}</div>
         {assistantName&&<small>助手：{assistantName}</small>}
-        {!record.parts?<small>这条旧记录未保存分项。</small>:<small>分项为文字估算，不等于接口总量。</small>}
+        {!record.parts?<small>这条旧记录未保存分项。</small>
+          :<small>分项为文字估算{estimatedTotal!==undefined?'，估算合计 '+estimatedTotal:''}
+            {residual!==undefined?'；与实际输入差额 '+(residual>=0?'+':'')+residual+'（估算误差/图片与协议开销等未归类）':''}。</small>}
       </div>
       <div className="qj-token-card-right">
         <div className="qj-token-model"><span>使用模型</span><b title={model||undefined}>{model||'未记录模型'}</b></div>
@@ -87,8 +110,8 @@ function TokenRecord({record,assistantName,currentModel,pricing,onPrice}:{
         </label>
         {price.mode==='perCall'
           ?priceField('按次','perCall','元/次')
-          :<>{priceField('输入','input','元/百万')}{priceField('输出','output','')}{priceField('缓存','cache','')}</>}
-        <div className="qj-token-cost">{cost===undefined?'¥：—（接口未上报输入/输出）':yuan(cost)}</div>
+          :<>{priceField('输入','input','元/百万')}{priceField('输出','output','元/百万')}{priceField('缓存','cache','元/百万')}</>}
+        <div className="qj-token-cost">{cost===undefined?'¥：—（接口未上报且无估算分项）':yuan(cost)+(costInfo?.estimated?'（估算）':'')}</div>
         {price.mode==='perToken'&&record.cachedTokens===undefined&&record.promptTokens!==undefined&&<small>缓存未上报，按 0 算。</small>}
       </div>
     </div>
@@ -126,15 +149,17 @@ function periodStart(period:Period,now=new Date()){
 }
 const fmt=(n:number)=>Math.round(n).toLocaleString('zh-CN')
 const compactNum=(n:number)=>n>=10000?(n/1000).toFixed(n>=100000?0:1).replace(/\.0$/,'')+'k':fmt(n)
-function priceFor(model:string,pricing:Record<string,ModelPrice>){return pricing[model]||seedFromUsagePricing(model)||emptyPrice()}
+function priceFor(model:string,pricing:Record<string,ModelPrice>){return withDefaults(pricing[model]||seedFromUsagePricing(model))}
 function aggregate(records:readonly TokenUsageRecord[],pricing:Record<string,ModelPrice>){
-  let total=0,cost=0,costKnown=0,prompt=0,cached=0
+  let total=0,cost=0,costKnown=0,costEstimated=0,prompt=0,cached=0,cachedKnown=false
   for(const r of records){
     total+=r.total??0;prompt+=r.promptTokens??0;cached+=r.cachedTokens??0
-    const c=r.model?recordCost(r,priceFor(r.model,pricing)):undefined
-    if(c!==undefined){cost+=c;costKnown++}
+    if(r.cachedTokens!==undefined)cachedKnown=true
+    const c=r.model?recordCostInfo(r,priceFor(r.model,pricing)):undefined
+    if(c!==undefined){cost+=c.cost;costKnown++;if(c.estimated)costEstimated++}
   }
-  return{total,cost,costKnown,prompt,cached,count:records.length,hit:prompt?cached/prompt*100:undefined}
+  return{total,cost,costKnown,costEstimated,prompt,cached,count:records.length,
+    hit:prompt&&cachedKnown?cached/prompt*100:undefined}
 }
 export function TokenUsageTotalCard({records,onOpen}:{records:readonly TokenUsageRecord[];onOpen:()=>void}){
   const [pricing]=useState<Record<string,ModelPrice>>(loadModelPricing)
@@ -188,6 +213,6 @@ export function TokenUsageSummary({records,assistantName}:{records:readonly Toke
       <span><b>{assistantName(id)}</b><small>{yuan(a.cost).replace('¥：','¥ ')} · {compactNum(a.total)}</small></span>
       <i><em style={{width:(a.total/maxAssistant*100)+'%'}}/></i>
     </div>)}
-    <p className="qj-token-summary-note">点模型行展开明细；价格按模型保存，与用量面板共用。{all.costKnown<all.count?'部分记录未设价格或接口未上报，未计入费用。':''}</p>
+    <p className="qj-token-summary-note">点模型行展开明细；价格按模型保存，与用量面板共用，费用按（实际输入-缓存命中）×输入单价+缓存命中×缓存单价+实际输出×输出单价。{all.costEstimated?'其中 '+all.costEstimated+' 条接口未上报，费用为估算。':''}{all.costKnown<all.count?'部分记录未设价格或接口未上报且无估算，未计入费用。':''}</p>
   </section>
 }

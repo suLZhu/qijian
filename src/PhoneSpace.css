@@ -98,3 +98,49 @@ body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-ass
 .phone-widget-audience{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--space-2);margin-block-end:var(--space-3)}
 .phone-widget-audience [role=group]{display:flex;flex-wrap:wrap;gap:var(--space-1)}
 .phone-widget-audience [aria-pressed=true]{background:var(--accent-soft);color:var(--text-primary)}
+
+/* 小手机侧边纸质索引签多空间（206）：公共客厅 ○ + 私人房间 01/02。
+   禁顶部文字 Tab / 横滑 / 通用底部导航；右侧纸签是唯一切换入口。 */
+.mini-phone{height:100%;min-height:0;display:flex;flex-direction:column;padding:0}
+.mini-phone-stage{position:relative;flex:1;min-height:0;display:flex}
+.mini-space-canvas{position:relative;flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;
+  padding:var(--space-3) 22px var(--space-3) var(--space-4);
+  animation:mini-space-enter 290ms cubic-bezier(.22,1,.36,1)}
+.mini-space-canvas[data-space=public]{background:var(--transparent)}
+@keyframes mini-space-enter{from{opacity:.85;transform:translateX(12px) scale(.985)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.mini-space-canvas{animation:none}.mini-space-dot{animation:none}}
+.mini-space-scroll{padding-inline-end:2px}
+.mini-space-tabs{position:absolute;z-index:6;right:0;top:48%;display:flex;flex-direction:column;gap:9px}
+.mini-space-tab{position:relative;width:25px;height:60px;margin-right:3px;padding:0;
+  display:grid;place-items:center;border:0;border-radius:9px 0 0 9px;cursor:pointer;
+  background:var(--bg-surface);color:var(--text-secondary);
+  font-size:11px;font-weight:300;letter-spacing:.08em;
+  box-shadow:inset 2px 0 4px rgb(0 0 0/.10),inset 0 0 0 1px rgb(0 0 0/.04);
+  filter:brightness(.94)}
+.mini-space-tab.is-active{width:30px;margin-right:0;filter:none;
+  box-shadow:-3px 2px 5px rgb(0 0 0/.07)}
+.mini-space-tab:focus-visible{outline:var(--border-width) solid var(--accent-color);outline-offset:-2px}
+.mini-space-dot{position:absolute;top:7px;right:6px;width:5px;height:5px;border-radius:50%;
+  background:var(--accent-color);animation:mini-space-breathe 2.8s ease-in-out infinite}
+@keyframes mini-space-breathe{0%,100%{opacity:.35;box-shadow:0 0 0 0 transparent}50%{opacity:1;box-shadow:0 0 6px 1px var(--accent-color)}}
+.mini-space-wallpaper{padding:var(--space-4) var(--space-2) var(--space-3);text-align:center}
+.mini-space-wallpaper span{display:block;font-size:34px;font-weight:300;letter-spacing:.18em;opacity:.55;overflow-wrap:anywhere}
+.mini-space-wallpaper small{display:block;margin-block-start:var(--space-1);opacity:.75}
+.mini-space-items{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-2);margin-block-end:var(--space-3)}
+.mini-space-note{grid-column:span 2;padding:var(--space-2);border-radius:var(--radius-card);
+  background:color-mix(in srgb,currentColor 7%,transparent);box-shadow:var(--shadow-card);min-width:0}
+.mini-space-note-s{grid-column:span 1}.mini-space-note-l{grid-column:span 4}
+.mini-space-note strong{display:block;font-size:var(--type-caption);overflow-wrap:anywhere}
+.mini-space-note p{margin:2px 0 0;font-size:var(--type-caption);line-height:1.5;overflow-wrap:anywhere;white-space:pre-wrap}
+.mini-space-folder{display:flex;flex-direction:column;align-items:center;gap:2px;padding:var(--space-2) var(--space-1);
+  border:0;border-radius:var(--radius-card);background:color-mix(in srgb,currentColor 7%,transparent);color:inherit;font:inherit;cursor:pointer;min-width:0}
+.mini-space-folder span{font-size:24px;line-height:1.2}
+.mini-space-folder small{max-width:100%;overflow-wrap:anywhere}
+.mini-space-empty{text-align:center;opacity:.65;font-size:var(--type-caption);padding-block:var(--space-5)}
+.mini-folder-overlay{position:absolute;z-index:7;inset:0;display:grid;place-items:center;
+  padding:var(--space-4) 34px var(--space-4) var(--space-4);background:rgb(0 0 0/.18)}
+.mini-folder-panel{width:100%;max-height:100%;overflow:auto;padding:var(--space-3);
+  border-radius:var(--radius-card);background:var(--bg-surface);color:var(--text-primary);box-shadow:var(--shadow-card)}
+.mini-folder-panel header{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);margin-block-end:var(--space-2)}
+.mini-folder-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-2)}
+.mini-folder-grid .mini-space-note{grid-column:span 2}

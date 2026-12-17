@@ -48,8 +48,12 @@ const HEAVY_FIELD_SET = new Set(HEAVY_STATE_FIELDS)
 export const HEAVY_LOCAL_KEYS = new Set([
   'ai-home.memory', 'ai-home.memoryEntries', 'ai-home.prompt',
   'ai-home.characters', 'ai-home.worldEntries', 'ai-home.worldbook',
-  'ai-home.projects', 'ai-home.workflows.v1',
+  'ai-home.projects', 'ai-home.workflows.v1', 'ai-home.miniPhone.v1',
 ])
+// 强制 IndexedDB 的镜像键（不塞 localStorage）：小手机多空间状态。
+// 写入/恢复都直接落 IDB，localStorage 只可能残留旧副本并被清理；
+// 备份导出经 overlayIdbBackupLocal 叠回，格式不变。
+export const FORCE_INDEXED_LOCAL_KEYS = new Set(['ai-home.miniPhone.v1'])
 const HEAVY_LOCAL_PREFIXES = [
   'ai-home.phoneLayout.', // 小手机自定义桌面
   'ai-home.companionCircle.chat.v1.', // 群聊记录
@@ -379,7 +383,9 @@ export function heavyLocalCached(key) { return heavyLocalCache.has(key) }
 // 返回 Promise（落盘完成），同步调用方可以不 await，缓存已即时更新。
 export function writeHeavyLocal(key, value, storage = defaultStorage()) {
   const text = String(value)
-  if (text.length <= HEAVY_LOCAL_SPILL_CHARS) {
+  // 无 IndexedDB 的真实浏览器不假装落盘：强制键也回退 localStorage 保数据。
+  const forceIndexed = FORCE_INDEXED_LOCAL_KEYS.has(key) && (idbStateAvailable() || memoryFallbackAllowed())
+  if (!forceIndexed && text.length <= HEAVY_LOCAL_SPILL_CHARS) {
     try {
       storage?.setItem(key, text)
       if (heavyLocalCache.delete(key)) void enqueue(() => idbDelete(localRecord(key))).catch(() => {})
@@ -441,7 +447,7 @@ export async function applyIdbRestore(storage, values) {
       for (const key of heavyKeys) {
         const value = rest[key]
         if (typeof value !== 'string') continue
-        if (value.length > HEAVY_LOCAL_SPILL_CHARS) {
+        if (FORCE_INDEXED_LOCAL_KEYS.has(key) || value.length > HEAVY_LOCAL_SPILL_CHARS) {
           await idbSet(localRecord(key), value)
           heavyLocalCache.set(key, value)
           delete rest[key] // 同步 persist 不再写它；旧 local 副本由调用方清理

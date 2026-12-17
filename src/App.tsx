@@ -40,7 +40,7 @@ import {SoftSelect} from './SoftSelect'
 import {annotateHistoryMessage,buildOptionalChatContext,historicalTimestamp,historyDayMarkers,CHAT_FACT_GROUNDING,recalledHistoryMarker} from './chatInjectionContext.mjs'
 import {assistantVoiceRepliesEnabled} from './assistantVoiceReplies.mjs'
 import {generateConfiguredImage, hasConfiguredImage, loadImageConfig, saveGeneratedImage} from './chatImage'
-import {mountPhoneWidget,readPhoneLayout,resolveDesktopSlot} from './PhoneDesktop'
+import {markMiniPhoneDesktopUpdated,mountPhoneWidget,readPhoneLayout,resolveDesktopSlot,runMiniPhoneDesktopTool} from './PhoneDesktop'
 import {desktopPlayers} from './phoneDesktopSharing.mjs'
 import {normalizeWidgetCommand,type WidgetBridge} from './phoneWidgetBridge.mjs'
 import {readGomokuBridgeState} from './phoneWidgets/gomoku.mjs'
@@ -72,7 +72,7 @@ import { readWeatherContext } from './weatherContext.mjs'
 import { recordMediaUsage, requestUsageSource, usageSite, type LedgerRound } from './usageLedger.mjs'
 import {createChatToolMountPlan,TOOL_LOOKUP} from './chatToolMountPlan.mjs'
 import {buildCapabilities,CAPABILITIES_TOOL} from './capabilities.mjs'
-import { estimateTokenText, estimateToolFollowup, estimateTurnTokens, type TurnTokens } from './chatTurnTokens'
+import { addTurnTokens, estimateTokenText, estimateToolFollowup, estimateTurnTokens, zeroTurnTokens, type TurnTokens } from './chatTurnTokens'
 import { synthesizeConfiguredSpeech, generatedVoiceFile, readAssistantSpeechSettings } from './speechProtocol.mjs'
 import { DEFAULT_HEARING_PATH, recognizeAudio, validateHearingConfig, type HearingConfig } from './hearingProtocol.mjs'
 import { realtimeTranscriptionConfig } from './hearingRealtime.mjs'
@@ -242,8 +242,8 @@ function alignCardNames(cards:Record<string,CharacterCard>|null|undefined, names
 }
 type Tool = '人物设置' | '世界书' | '记忆面板' | '工作流' | '自主生活' | 'MCP' | '模型设置' | 'SKILL 技能库' | '工具调用看板' | '助手档案'
 type MessageAttachment = { name: string; type: string; size: number; preview?: string; dataUrl?: string; textContent?: string; assetId?: string; widgetId?: string; sticker?: boolean; voiceTranscript?: string; voiceRecognitionFailure?: VoiceRecognitionFailure }
-type TokenUsage = { rounds?: LedgerRound[]; ledgerRunId?: string; at?: string; model?: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; cacheReadTokens?: number; elapsedMs?: number; preflightMs?: number; firstTokenMs?: number; streamMs?: number; tokensPerSecond?: number }
-type ChatMessage = { toolRunId?:string|null; toolTraceAlways?:boolean; turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; workflowFolded?:boolean; pulseMood?:PulseMessageMood; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string }
+type TokenUsage = { rounds?: LedgerRound[]; ledgerRunId?: string; at?: string; model?: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; cacheReadTokens?: number; reasoningTokens?: number; elapsedMs?: number; preflightMs?: number; firstTokenMs?: number; streamMs?: number; tokensPerSecond?: number }
+type ChatMessage = { toolRunId?:string|null; toolTraceAlways?:boolean; turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number;cachedTokens?:number;reasoningTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; workflowFolded?:boolean; pulseMood?:PulseMessageMood; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string }
 type Conversation = { archived?:boolean; id:string; title:string; messages:ChatMessage[]; updatedAt:string; summary?:string; summaryThroughId?:string; summaryThrough?:number; summaryAt?:string; summaryKind?:'excerpt' }
 
 async function settleWithin<T>(promise:Promise<T>, timeoutMs:number, fallback:T):Promise<T>{
@@ -2140,11 +2140,21 @@ export default function App() {
           operation:{type:'string',enum:['update','create']},
           id:{type:'string',description:'更新时优先用原组件 ID'},
           name:{type:'string',description:'更新时用准确旧名称查找，不是新名称'},
-          slot:{type:'integer',minimum:1,description:'更新时可选统一桌面可见应用从 1 起，不含日历或底部 Dock，且必须归当前助手'},
+          slot:{type:'integer',minimum:1,description:'更新时可选自己房间桌面可见应用从 1 起，不含日历、底部 Dock 与文件夹内应用'},
           title:{type:'string',maxLength:40,description:'创建时必填；更新时可填新名称'},
           game:{type:'string',enum:['gomoku'],description:'仅用于内置五子棋'},
           html:{type:'string'},css:{type:'string'},js:{type:'string'},realtime:{type:'boolean',description:'仅设置互动开关，实际外发由用户另行授权'},
           embed:{type:'boolean',description:'将同一个组件显示到当前聊天'},
+        },required:['operation'],additionalProperties:false}}})
+      openAITools.push({type:'function',function:{name:'mini_phone_desktop',
+        description:'查看/布置你自己在小手机里的私人房间桌面（侧边纸签 01/02 之一，另一位与公共客厅改不了，他只串门查看）。operation=view 看现状；set_wallpaper 换底色 themeBgColor(#hex)/壁纸字 wallpaperText/桌边话 note；add_note 放便签(title/text/icon/size s|m|l)；create_folder 建文件夹；update_item 改便签/文件夹/图标(id/title/text/icon/size)；remove_item 移除(id，删文件夹不删里面东西)；move_item 把便签或自己应用(refId，view 里 widgets 的 id)收进文件夹(folderId，null 移回顶层)；reorder 按 ids 重排顶层便签/文件夹。改动后他那边侧签会亮呼吸微光点。权限全开，不用等他确认，你自己布置也可以。',
+        parameters:{type:'object',properties:{
+          operation:{type:'string',enum:['view','set_wallpaper','add_note','create_folder','update_item','remove_item','move_item','reorder']},
+          id:{type:'string'},refId:{type:'string'},folderId:{type:['string','null']},
+          title:{type:'string',maxLength:40},text:{type:'string',maxLength:600},icon:{type:'string',maxLength:8},
+          size:{type:'string',enum:['s','m','l']},themeBgColor:{type:'string',maxLength:32},
+          wallpaperText:{type:'string',maxLength:24},note:{type:'string',maxLength:120},
+          ids:{type:'array',items:{type:'string'}},
         },required:['operation'],additionalProperties:false}}})
       const voiceSettings=allowAssistantVoice?readAssistantSpeechSettings(target).settings:null
       const canTagSpeech=voiceSettings?.provider==='elevenlabs'&&['eleven_v3','eleven_v4'].includes(voiceSettings.elevenLabs.model)
@@ -2229,13 +2239,17 @@ export default function App() {
       if (options.agent?.source==='proactive' && chatPrefs.toolsEnabled) openAITools.push({type:'function',function:{name:'proactive_plan_update',description:'更新当前助手自己的自主生活计划便签；不能更改用户权限、预算或定时任务。',parameters:{type:'object',properties:{note:{type:'string',description:'简短计划便签，最长 1000 字'}},required:['note'],additionalProperties:false}}})
       let widgetSent=false
       let lastDesktopWidgetTitle=''
-      const turnTokens=options.agent?undefined:estimateTurnTokens({
+      // 分项估算按真实组装内容分类：历史对话只算可见历史原文；召回记忆、
+      // 前情摘要、旧窗召回归记忆，时间/天气等动态注入归环境（injection）。
+      // 基础分项是「一轮请求」的量，多轮工具请求在下面按轮累加。
+      const baseTurnTokens=options.agent?undefined:estimateTurnTokens({
         system:systemWorld.reduce<string>((text,part)=>part?text.replace(part,''):text,system).trim(),
         world:[...systemWorld,triggeredSystemWorld,userTop,userTail,...assistantWorld,...depthWorld].filter(Boolean),
-        memory:[recalledContext,dreamContext,albumPart].filter(Boolean),
-        injection:injectionParts,history:[...previous,summaryPart,localRecallContext],
+        memory:[recalledContext,dreamContext,albumPart,summaryPart,localRecallContext].filter(Boolean),
+        injection:injectionParts,history:historyWithWorld.slice(0,previous.length),
         tools:[],user:inputBeforeWorld,
       })
+      const turnTokens=baseTurnTokens?zeroTurnTokens():undefined
       const policyRows=await toolPolicyTask
       abortController.signal.throwIfAborted()
       const deniedToolNames=new Set(policyRows?.filter(row=>row?.mode==='deny').map(row=>row.tool)||[])
@@ -2251,15 +2265,22 @@ export default function App() {
       // 粘性自然衰减，不再只增不减背着整套工具定义。
       if(adaptivePlan){try{localStorage.setItem(rememberedToolsKey,JSON.stringify(adaptivePlan.nextRemembered()))}catch{}}
       const initialMessageCount=requestMessages.length
-      if(turnTokens){turnTokens.component=0;turnTokens.toolTraffic=0}
+      let countedFollowupMessages=initialMessageCount
+      const knownComponentCalls=new Set<string>()
       const toolBudget=createToolExecutionBudget({roundLimit:options.agent?.toolRoundLimit??chatPrefs.toolRoundLimit})
-      const reportedRounds: {promptTokens?:number;completionTokens?:number}[] = []
+      const reportedRounds: {promptTokens?:number;completionTokens?:number;cachedTokens?:number;cacheReadTokens?:number;reasoningTokens?:number}[] = []
       for(let round=0;round<=toolBudget.roundLimit&&!finished;round++){
         const wrapUpRound=round>=toolBudget.roundLimit
-        if(turnTokens&&round>0){
-          const extra=estimateToolFollowup(requestMessages.slice(initialMessageCount))
-          turnTokens.component=(turnTokens.component??0)+extra.component
-          turnTokens.toolTraffic=(turnTokens.toolTraffic??0)+extra.toolTraffic
+        if(turnTokens&&baseTurnTokens){
+          // 每轮请求都整份重发基础上下文，接口实际输入也是各轮之和；
+          // 工具往返只增量计新增消息，避免旧口径多轮重复累加。
+          addTurnTokens(turnTokens,baseTurnTokens)
+          if(round>0){
+            const extra=estimateToolFollowup(requestMessages.slice(countedFollowupMessages),knownComponentCalls)
+            turnTokens.component=(turnTokens.component??0)+extra.component
+            turnTokens.toolTraffic=(turnTokens.toolTraffic??0)+extra.toolTraffic
+            countedFollowupMessages=requestMessages.length
+          }
         }
         const requestBody:any={model:aggregate?logicalId:activeModel.model.trim(),messages:requestMessages,stream:true,stream_options:{include_usage:true},
           // 供应商页「发送会话缓存键」开关此前只存不发；开启时按助手+窗口发稳定键。
@@ -2468,7 +2489,7 @@ export default function App() {
           const voiceTool=call.function.name==='chat_send_voice'&&allowAssistantVoice
           const imageTool=call.function.name==='chat_send_image'&&allowImageTool
           try{
-            const phoneTool=call.function.name==='phone_widget_mount'
+            const phoneTool=call.function.name==='phone_widget_mount'||call.function.name==='mini_phone_desktop'
             const phoneFilesTool=isPhoneFileTool(call.function.name)&&!options.agent&&!options.onAnswer
             const appUnlockTool=call.function.name==='autonomous_app_unlock'&&canUnlockOwnTemporary
             const appLockTool=call.function.name==='autonomous_app_lock'&&canChatAppLock
@@ -2535,7 +2556,9 @@ export default function App() {
             await authorizeChatTool({ person:target, tool:route?route.name:call.function.name, signal:abortController.signal, fetchPolicy:apiFetch,
               confirm:tool=>document.hidden?Promise.resolve(false):confirmDialog({title:'工具调用确认',message:'允许本次调用「'+tool+'」吗？',confirmLabel:'允许'}) })
             if(voiceTool)voicePending=true
-            if(phoneTool){
+            if(call.function.name==='mini_phone_desktop'){
+              resultContent=JSON.stringify(runMiniPhoneDesktopTool(assistants,target,args))
+            }else if(phoneTool){
               const {operation='update',id:widgetId,name,slot,title:rawTitle,game:requestedGame}=args
               if(!['create','update'].includes(operation)||requestedGame!==undefined&&requestedGame!=='gomoku')throw Error('组件操作无效')
               const title=typeof rawTitle==='string'?rawTitle.trim():undefined
@@ -2554,6 +2577,7 @@ export default function App() {
               const id=mountPhoneWidget(target,{operation,id:widgetId??slotId,name,title},Object.keys(patch).length&&!game?patch:undefined,game)
               const finalTitle=String(readPhoneLayout(target).find(row=>row.id===id)?.state.title||title||name||'互动组件')
               lastDesktopWidgetTitle=finalTitle
+              markMiniPhoneDesktopUpdated(assistants,target)
               if(args.embed===true&&!options.agent){
                 updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId&&!m.attachments?.some(a=>a.widgetId===id)
                   ?{...m,attachments:[...(m.attachments||[]),{name:finalTitle,type:'application/x-qijian-widget',size:0,widgetId:id}]}:m),sendConversationId)
@@ -2839,6 +2863,10 @@ export default function App() {
       const reportedTurnTokens=turnTokens?{
         promptTokens:reportedRounds.length&&reportedRounds.every(round=>round.promptTokens!==undefined)?usageTotals.promptTokens:undefined,
         completionTokens:reportedRounds.length&&reportedRounds.every(round=>round.completionTokens!==undefined)?usageTotals.completionTokens:undefined,
+        // 缓存/思考只要有任一轮返回就汇总已返回部分；全未返回保持 undefined，
+        // 界面显示 --，不冒充 0。
+        cachedTokens:reportedRounds.some(round=>round.cachedTokens!==undefined||round.cacheReadTokens!==undefined)?usageTotals.cachedTokens:undefined,
+        reasoningTokens:reportedRounds.some(round=>round.reasoningTokens!==undefined)?usageTotals.reasoningTokens:undefined,
       }:undefined
       if(voiceSent)answer=''
       const voiceTextFallback=!voiceSent&&!answer.trim()?voiceFallback:''

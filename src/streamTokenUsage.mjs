@@ -18,8 +18,9 @@ export function mergeStreamUsageSnapshot(round, usage) {
   const patch = {
     promptTokens: pick(usage.prompt_tokens, usage.input_tokens),
     completionTokens: pick(usage.completion_tokens, usage.output_tokens),
-    cachedTokens: pick(usage.prompt_tokens_details?.cached_tokens, usage.input_tokens_details?.cached_tokens, usage.prompt_tokens_cached, usage.cached_tokens, usage.prompt_cache_hit_tokens, usage.cache_hit_tokens),
-    cacheReadTokens: pick(usage.prompt_tokens_details?.cache_read_input_tokens, usage.input_tokens_details?.cache_read_input_tokens, usage.cache_read_input_tokens),
+    cachedTokens: pick(usage.prompt_tokens_details?.cached_tokens, usage.input_tokens_details?.cached_tokens, usage.prompt_tokens_cached, usage.cached_tokens, usage.prompt_cache_hit_tokens, usage.cache_hit_tokens, usage.prompt_cache_hit, usage.cached_input_tokens),
+    cacheReadTokens: pick(usage.prompt_tokens_details?.cache_read_input_tokens, usage.input_tokens_details?.cache_read_input_tokens, usage.cache_read_input_tokens, usage.cache_read_tokens, usage.cache_read),
+    reasoningTokens: pick(usage.completion_tokens_details?.reasoning_tokens, usage.output_tokens_details?.reasoning_tokens, usage.reasoning_tokens, usage.thinking_tokens, usage.completion_tokens_details?.thinking_tokens),
   }
   let seen = false
   for (const [key, value] of Object.entries(patch)) {
@@ -31,7 +32,7 @@ export function mergeStreamUsageSnapshot(round, usage) {
 }
 
 export function summarizeUsageRounds(rounds) {
-  const totals = { promptTokens: 0, completionTokens: 0, cachedTokens: 0, cacheReadTokens: 0 }
+  const totals = { promptTokens: 0, completionTokens: 0, cachedTokens: 0, cacheReadTokens: 0, reasoningTokens: 0 }
   for (const round of rounds) {
     const input = round.promptTokens || 0
     const cacheRead = round.cacheReadTokens || 0
@@ -41,6 +42,7 @@ export function summarizeUsageRounds(rounds) {
     // Resolve each round before adding; providers can use different names.
     totals.cachedTokens += Math.min(input, Math.max(round.cachedTokens || 0, cacheRead))
     totals.cacheReadTokens += Math.min(input, cacheRead)
+    totals.reasoningTokens += round.reasoningTokens || 0
   }
   return totals
 }

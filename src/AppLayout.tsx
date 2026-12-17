@@ -530,7 +530,11 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     ...currentTokenConversations.map(c=>({assistantId:person,conversationId:c.id,messages:c.id===activeConversation?.id?actualMessages:c.messages})),
     ...(!activeConversation?[{assistantId:person,conversationId:'',messages:actualMessages}]:[]),
   ]):[]
-  const windowTokenTotal=tokensOpen?collectTokenUsage([{assistantId:person,conversationId:activeConversation?.id||'',messages:actualMessages}]).reduce((sum,r)=>sum+(r.total??0),0):0
+  // 本窗累计：当前窗口全部消息各轮（实际输入+实际输出）之和，不是当前
+  // 上下文长度；最近一轮实际输入单独给出，接近当前窗口大小。
+  const windowTokenRows=tokensOpen?collectTokenUsage([{assistantId:person,conversationId:activeConversation?.id||'',messages:actualMessages}]):[]
+  const windowTokenTotal=windowTokenRows.reduce((sum,r)=>sum+(r.total??0),0)
+  const latestWindowInput=windowTokenRows.find(r=>r.promptTokens!==undefined)?.promptTokens
   const visibleChatScope=useRef('')
   visibleChatScope.current=view==='chat'?scope:''
   const chatRenderScope=useRef('')
@@ -644,7 +648,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     const animation=main.animate?.([{transform:'translateX('+(22*direction)+'%)',opacity:.55},{transform:'none',opacity:1}],{duration:230,easing:'ease-out'})
     return ()=>animation?.cancel()
   },[view,animateRootSwipe])
-  function openPhoneApp(app:PhoneBuiltin){
+  function openPhoneApp(app:PhoneBuiltin,owner?:string){
+    // 私人房间底部五入口按房间主人打开（串门时进的是他的聊天/记忆）。
+    if(owner&&owner!==person)setPerson(owner)
     if(app==='messages'){
       if(!activeConversation) {if(props.onCreateConversation)props.onCreateConversation();else setPerson(person)}
       go('chat');return
@@ -995,7 +1001,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     </div>}
     {tokensOpen&&<section className="qj-tool-tray qj-turn-tokens assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="最近 5 条 Token 用量">
       <header><strong>最近 5 条 Token 用量</strong><button type="button" className="qj-icon" aria-label="关闭 Token 明细" onClick={()=>setTokensOpen(false)}><IconClose size={16}/></button></header>
-      <div className="qj-token-window-total">窗口总量：{windowTokenTotal}</div>
+      <div className="qj-token-window-total">本窗累计总量：{windowTokenTotal}
+        <small>本窗各轮实际输入+输出之和，不是当前上下文长度；最近一轮实际输入：{latestWindowInput??'--'}</small></div>
       <TokenUsageList records={tokenRows.slice(0,RECENT_TOKEN_LIMIT)} currentModel={props.modelLabel}/>
     </section>}
     </div>}
