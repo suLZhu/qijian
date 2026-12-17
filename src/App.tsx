@@ -152,6 +152,7 @@ import { decideTaskConsumption, parseTaskEnvelope } from './taskResult.mjs'
 import { normalizeTimeZone } from './timeContext.mjs'
 // 生成态待发送队列：纯函数状态机 + 本机持久化（当前生成成功后按 scope 自动补发，非定时缓发）。
 import { pendingScopeKey, makePending, setPending, clearPending, patchPendingText, markNeedsReview, clearAcceptedPending, loadPendingSends, savePendingSends, type PendingItem } from './pendingSend.mjs'
+import { getChatDraft, setChatDraft, setChatDraftIf } from './chatDrafts.mjs'
 // 模型输出清洗：隐藏 <system_warning> 系统注入、移除 DSML/function_calls 协议标签。
 // SSE 逐块到达，标签可能被拆到多个 chunk，必须用有状态的流式清洗器（见 messageCleanup.mjs）。
 import { cleanupMessageText, createStreamCleanup } from './messageCleanup.mjs'
@@ -491,7 +492,6 @@ export default function App() {
   const [chatOpen, setChatOpen] = useState(false)
   const [openChatSignal, setOpenChatSignal] = useState(0)
   const [openSettingsSignal, setOpenSettingsSignal] = useState(0)
-  const [drafts, setDrafts] = useState<Record<string,string>>(() => read<Record<string,string>>('ai-home.chatDrafts', {}))
   const [conversations,setConversations] = useState<Record<Person,Conversation[]>>(initialConversations)
   // 大聊天模式下镜像逻辑根本不走（见 loadCloudState 的门控），不要为了
   // 拿 owner 列表把整包会话 stringify+parse 一遍——那是启动峰值之一。
@@ -509,16 +509,10 @@ export default function App() {
     return ()=>document.removeEventListener('visibilitychange',resume)
   },[])
   const [generationStages, setGenerationStages] = useState<Record<string,''|'preparing'|'connecting'|'streaming'|'buffering'|'tools'>>({})
+  // Draft text lives in the chatDrafts store, not React state: typing must
+  // not re-render the app. Only the scope key is derived here.
   const draftKey = pendingScopeKey(person, activeConversationIds[person] || '')
   const sending = !!sendingScopes[draftKey]
-  const draft = drafts[draftKey] || ''
-  const setDraft = (value: string | ((previous: string) => string)) => {
-    setDrafts(previous => {
-      const nextValue = typeof value === 'function' ? value(previous[draftKey] || '') : value
-      return { ...previous, [draftKey]: nextValue }
-    })
-  }
-  useEffect(() => { try { localStorage.setItem('ai-home.chatDrafts', JSON.stringify(drafts)) } catch {} }, [drafts])
   // 流式生成是异步长任务：send() 闭包里的 activeConversationIds 会随用户切换会话而过期。
   // 用 ref 持有最新值，让流式回写能判断「视图是否还停在原会话」，避免把内容写进错误的会话。
   const activeConversationIdsRef = useRef(activeConversationIds)
@@ -1572,6 +1566,7 @@ export default function App() {
     const updateMessages = options.agent && !options.agent.deliverToChat ? (() => {}) as typeof updateActiveConversationMessages : updateActiveConversationMessages
     const requestedConversationId = options.conversationId ?? activeConversationIdsRef.current[target] ?? ''
     const sendScope=pendingScopeKey(target,requestedConversationId)
+    const retryDraftOriginal=options.clearRetryDraft?getChatDraft(sendScope):''
     const showSendError=(message:string)=>{if(!options.agent)setChatError(message,sendScope)}
 
     if ((!text && !attachments.length) || sendingRef.current[pendingScopeKey(target,requestedConversationId)]) return 'noop'
@@ -1720,11 +1715,8 @@ export default function App() {
     if(options.insertUser!==false&&!options.agent&&!privateTurn&&attachments.some(a=>a.type.startsWith('image/'))){
       void cacheSentChatThumbnails(visionScope,attachments)
     }
-    if(options.insertUser!==false && !options.preserveDraft)setDrafts(previous=>({...previous,[pendingScopeKey(target,sendConversationId)]:''}))
-    if(options.clearRetryDraft){
-      const key=pendingScopeKey(target,sendConversationId), original=drafts[key]||''
-      setDrafts(previous=>(previous[key]||'')===original?{...previous,[key]:''}:previous)
-    }
+    if(options.insertUser!==false && !options.preserveDraft)setChatDraft(pendingScopeKey(target,sendConversationId),'')
+    if(options.clearRetryDraft)setChatDraftIf(pendingScopeKey(target,sendConversationId),retryDraftOriginal,'')
     showSendError('');sendingRef.current[sendScope]=true;setSendingScopes(prev=>({...prev,[sendScope]:true}));setGenerationStages(prev=>({...prev,[sendScope]:'preparing'}))
     // 进程被系统回收时靠这条标记恢复「上次未完成的生成」，不丢空白占位气泡。
     if (!options.agent) startGeneration(localStorage,{person:target,conversationId:sendConversationId,messageId:assistantMessageId},Date.now())
@@ -2979,7 +2971,7 @@ export default function App() {
       const conversationId=String(detail.conversationId||activeConversationIdsRef.current[person]||'')
       if(!conversationId||!(conversationsRef.current[person]||[]).some(c=>c.id===conversationId)){
         // 会话没了也不能静默吞字：放回草稿并明说。
-        if(conversationId)setDrafts(previous=>({...previous,[pendingScopeKey(person,conversationId)]:text}))
+        if(conversationId)setChatDraft(pendingScopeKey(person,conversationId),text)
         setChatError('快捷回复对应的会话已不存在，文字已放回草稿')
         return
       }
@@ -2987,7 +2979,7 @@ export default function App() {
         // 正在生成：进待发送队列，当前回合结束自动补发，不丢字。
         if(!pendingSendsRef.current[pendingScopeKey(person,conversationId)])
           commitPending(setPending(pendingSendsRef.current,makePending(text,[],{assistantId:person,conversationId})))
-        else setDrafts(previous=>({...previous,[pendingScopeKey(person,conversationId)]:text}))
+        else setChatDraft(pendingScopeKey(person,conversationId),text)
         return
       }
       void sendRef.current(text,[],{assistantId:person,conversationId,preserveDraft:true}).catch(()=>{})
@@ -3077,7 +3069,7 @@ export default function App() {
     if (pendingSendsRef.current[pendingScopeKey(target, convId)]) return false
     const item = makePending(text, attachments, { assistantId: target, conversationId: convId })
     commitPending(setPending(pendingSendsRef.current, item))
-    setDrafts(previous=>({...previous,[pendingScopeKey(target,convId)]:''}))
+    setChatDraft(pendingScopeKey(target,convId),'')
     markConversationDirty()
     return true
   }
@@ -4219,7 +4211,6 @@ export default function App() {
     activeIds={activeConversationIds}
     person={person}
     messages={messages[person]||[]}
-    draft={draft}
     sending={sending}
     generationStage={generationStages[draftKey]}
     generatingMessageId={sendAbortRef.current[draftKey]?.id}
@@ -4231,7 +4222,6 @@ export default function App() {
     onArchiveConversation={drawerArchive}
     onArchiveAndStartNew={drawerArchiveAndStartNew}
     onDeleteConversation={drawerDelete}
-    onDraftChange={v=>setDraft(v)}
     onSend={sendChatMessage}
     onSharePhoneWidget={sharePhoneWidget}
     onPhoneWidgetEvent={respondToPhoneWidget}

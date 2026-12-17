@@ -10,7 +10,6 @@ import {MessageToolTrace} from './MessageToolTrace'
 import {callsForReply,useToolCalls} from './toolCalls'
 import {latestRegeneratableMessageId} from './messageOps.mjs'
 import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
-import {ChatNotebookButton} from './ChatNotebook'
 import {ChatWaitingIndicator} from './ChatWaitingIndicator'
 import {ChatTaskLine} from './ChatTaskLine'
 import {WindowTokenBar} from './WindowTokenBar'
@@ -25,8 +24,8 @@ import {Capacitor} from '@capacitor/core'
 import {lastConversationMessageAt,stampKey as windowSessionKey} from './windowStamps.mjs'
 import recordWindow from './assets/window-record.webp'
 import {useShellSwipe} from './useShellSwipe'
-import {observeComposerSize} from './composerSizing'
-import {useChatComposerIme} from './useChatComposerIme'
+import {ChatComposer} from './ChatComposer'
+import {getChatDraft,setChatDraft} from './chatDrafts.mjs'
 import {useChatBottomFollow} from './useChatBottomFollow'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {ReservedAutonomy} from './SettingsControls'
@@ -57,10 +56,9 @@ import './RainRadio.css'
 import './Gingerbread.css'
 import './PigClawSkin.css'
 import './NightWhiteSkin.css'
-import {ChatQuickToolTile} from './ChatQuickToolTile'
 import './SettingsForm.css'
 import './SettingsPaper.css'
-import { AssistantIconsContext, IconBook, IconPlug, IconBack, IconChevronRight, IconArrowBottom, IconClose, IconPlus, IconSend, IconStop, IconPhoto, IconFile, IconCamera, IconChart, IconMic, IconGrid, IconEmoji, IconEdit, IconTrash, IconShare, IconSwitch, IconWorkflow, IconGear } from './icons'
+import { AssistantIconsContext, IconBook, IconBack, IconChevronRight, IconArrowBottom, IconClose, IconTrash, IconShare, IconSwitch, IconWorkflow, IconGear } from './icons'
 import { settingItems, settingTabs, assistantSettingTabs, settingsDirectoryLabels, maintenanceSettingsSection, type SettingsSection } from './layout/sections'
 import { confirmDialog } from './uiDialog'
 import './WorkflowToolbar.css'
@@ -558,9 +556,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setReadLetters(next)
     try{localStorage.setItem(READ_LETTERS_KEY,JSON.stringify(next))}catch{/* read marker stays for this session */}
   },[readLetterKey,openLetterStamp,readLetters])
-  const draft = props.draft ?? ''
+  // Draft text lives in the chatDrafts store (or a controlled prop in
+  // fixtures); reading it here must stay imperative so typing never
+  // re-renders this layout. Only ChatComposer subscribes reactively.
+  const readDraft=()=>props.draft ?? getChatDraft(scope)
+  const writeDraft=(value:string)=>{if(props.draft!==undefined)props.onDraftChange?.(value);else setChatDraft(scope,value)}
   const voiceReady=!!(props.onSendVoice&&activeConversation?.id)
-  useLayoutEffect(()=>observeComposerSize(composeRef.current),[draft,scope,view,selection?.scope,voiceScope,props.appearanceStyle,props.assistantAppearanceStyle])
   const currentTokenConversations=data.conversations[person]||[]
   const tokenRows=tokensOpen?collectTokenUsage([
     ...currentTokenConversations.map(c=>({assistantId:person,conversationId:c.id,messages:c.id===activeConversation?.id?actualMessages:c.messages})),
@@ -572,32 +573,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const chatRenderScope=useRef('')
   if(view==='chat'&&chatRenderScope.current!==scope){chatRenderScope.current=scope;bootLog('chat-render-start',`messages=${actualMessages.length}`)}
   useEffect(()=>{if(view==='chat')bootLog('chat-first-render')},[view,scope])
-  const ime=useChatComposerIme(composeRef,props.onDraftChange,view+scope)
   const notebookHost=useRef<HTMLDivElement>(null)
   const submitLock=useRef<symbol|null>(null)
-  const submit = async () => {
-    const field=composeRef.current
-    if(submitLock.current||readingFiles||!props.onSend)return
-    const lock=Symbol()
-    submitLock.current=lock
-    const unlock=()=>{if(submitLock.current===lock)submitLock.current=null}
-    try{
-      const current=ime.readText(draft)
-      const text=(typeof current==='string'?current:await current).trim()
-      if(visibleChatScope.current!==scope||composeRef.current!==field)return
-      if(!text&&!attachments.length)return
-      let accepted=false
-      const onAccepted=()=>{
-        if(accepted)return
-        accepted=true
-        unlock() // allow one new draft to be queued while the reply streams
-        if(attachments.length)setAttachments(old=>old.filter(attachment=>!attachments.includes(attachment)))
-        if(visibleChatScope.current===scope)jumpToLatest()
-      }
-      const result=await props.onSend(text,attachments,onAccepted)
-      if(result==='ok')onAccepted()
-    }finally{unlock()}
-  }
   const mainRef = useRef<HTMLElement>(null)
   const chatRef = useRef<HTMLDivElement>(null)
   const [readingHistory,setReadingHistory]=useState<{scope:string;count:number}|null>(null)
@@ -1139,9 +1116,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       onClose={()=>setVoiceScope(null)} sending={props.sending}
       onSend={file=>props.onSendVoice!(person,activeConversation.id,file,'')}
       onTranscribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}
-      onUse={text=>{props.onDraftChange?.([draft,text].filter(Boolean).join('\n'));setVoiceScope(null);setVoiceMode(false);requestAnimationFrame(()=>composeRef.current?.focus({preventScroll:true}))}}/>}
+      onUse={text=>{writeDraft([readDraft(),text].filter(Boolean).join('\n'));setVoiceScope(null);setVoiceMode(false);requestAnimationFrame(()=>composeRef.current?.focus({preventScroll:true}))}}/>}
     {view==='chat'&&readingThisHistory&&<div className="qj-latest-row assistant-theme-scope" style={activeChatStyle}><button data-icon-action="" type="button" className="qj-action" aria-label="回到最新" title="回到最新" onClick={jumpToLatest}><IconArrowBottom size={16}/></button></div>}
-    {view==='chat'&&emojiOpen&&selection?.scope!==scope&&voiceScope!==scope&&<div ref={emojiTray} className="qj-tool-tray qj-emoji-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="选择表情"><EmojiPicker onClose={()=>setEmojiOpen(false)} onEmoji={emoji=>{const field=composeRef.current,start=field?.selectionStart??draft.length,end=field?.selectionEnd??start;props.onDraftChange?.(draft.slice(0,start)+emoji+draft.slice(end));requestAnimationFrame(()=>{field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>void addSticker(url)}/></div>}
+    {view==='chat'&&emojiOpen&&selection?.scope!==scope&&voiceScope!==scope&&<div ref={emojiTray} className="qj-tool-tray qj-emoji-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="选择表情"><EmojiPicker onClose={()=>setEmojiOpen(false)} onEmoji={emoji=>{const field=composeRef.current,current=readDraft(),start=field?.selectionStart??current.length,end=field?.selectionEnd??start;writeDraft(current.slice(0,start)+emoji+current.slice(end));requestAnimationFrame(()=>{field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>void addSticker(url)}/></div>}
     {view==='chat'&&(bindingPanel||tokensOpen)&&<div ref={quickPanelRef} className="qj-chat-quick-panels">
     {bindingPanel&&<div className="qj-tool-tray qj-binding-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="工具">
       <header><div className="qj-binding-title"><strong>工具</strong><button data-icon-action="" type="button" className="qj-binding-gear" aria-label="打开世界书和 MCP 管理" title="管理世界书和 MCP" onClick={()=>{setBindingPanel(null);go('settings');settingsReturn.current='chat';openSection('世界书与 MCP');setSettingsAssistant(person);setSubsection('世界书')}}><IconGear size={12}/></button><small title={displayName(person)}>{displayName(person)}</small></div><span className="qj-binding-actions"><button type="button" className="qj-icon" aria-label="关闭" onClick={()=>setBindingPanel(null)}><IconClose size={18}/></button></span></header>
@@ -1154,51 +1131,44 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       <TokenUsageList records={tokenRows.slice(0,RECENT_TOKEN_LIMIT)} currentModel={props.modelLabel}/>
     </section>}
     </div>}
-    {view === 'chat' && selection?.scope!==scope && (voiceScope!==scope||voiceMode) && <div className="qj-composer assistant-theme-scope" style={activeChatStyle}><PaperFooterPrint slot="chat"/><div className="qj-compose-box qj-compact-compose-box">
-      {voiceMode&&props.onSendVoice&&activeConversation?.id
-        ?<button type="button" className="qj-hold-talk" aria-label="按住说话" aria-pressed={voiceScope===scope}
-          onPointerDown={e=>{e.preventDefault();setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceScope(scope)}}
-          onPointerUp={()=>setVoiceStopSignal(n=>n+1)} onPointerLeave={()=>{if(voiceScope===scope)setVoiceStopSignal(n=>n+1)}}
-          onPointerCancel={()=>setVoiceStopSignal(n=>n+1)}
-          onContextMenu={e=>e.preventDefault()}>{voiceScope===scope?'松开 结束':'按住 说话'}</button>
-        :<ExpandableTextarea key={scope} textareaRef={composeRef} className="qj-compose-input" value={draft} onChange={e=>props.onDraftChange?.(e.target.value)} {...ime.fieldEvents} placeholder={'给'+displayName(person)+'发消息…'} rows={1} aria-label="输入消息"/>}
-      <div className="qj-compose-actions">
-        <button ref={toolsButton} type="button" className="qj-icon qj-compose-plus" aria-label="聊天工具" aria-expanded={quickPanelOpen}
-        onPointerDown={ime.preserveFocus} onClick={()=>{setBindingPanel(null);setVoiceScope(null);setEmojiOpen(false);setTokensOpen(false);setToolsOpen(!quickPanelOpen)}}>
-        {quickPanelOpen?<IconClose size={18}/>:<IconPlus size={18}/>}
-      </button>
-        <span className="qj-compose-spacer" aria-hidden="true"/>
-        {props.onSend&&activeConversation?.id&&<ChatNotebookButton key={scope} destination={displayName(person)} panelHost={()=>notebookHost.current}
-          canSend={!props.sending&&!!activeConversation?.id} beforeOpen={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false)}}
-          send={async(text,accepted)=>{
-            if(visibleChatScope.current!==scope||submitLock.current||!props.onSend)return
-            const lock=Symbol()
-            submitLock.current=lock
-            const release=()=>{if(submitLock.current===lock)submitLock.current=null}
-            try{await props.onSend(text,[],()=>{release();accepted();if(visibleChatScope.current===scope)jumpToLatest()},true)}
-            finally{release()}
-          }}/>}
-        <button ref={emojiButton} type="button" className="qj-icon" aria-label="表情" aria-expanded={emojiOpen} onClick={()=>{setToolsOpen(false);setBindingPanel(null);setVoiceScope(null);setTokensOpen(false);setEmojiOpen(v=>!v)}}><IconEmoji size={19}/></button>
-        {voiceMode&&voiceReady?<button type="button" className="qj-icon" aria-label="切换键盘" onClick={()=>{
-          setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceMode(false);requestAnimationFrame(()=>composeRef.current?.focus({preventScroll:true}))
-        }}><IconEdit size={19}/></button>
-        :voiceReady&&<button type="button" className="qj-icon" aria-label="语音输入" onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceMode(true)}}><IconMic size={19}/></button>}
-        {props.sending&&!draft.trim()&&!attachments.length&&!ime.active?<button type="button" className="qj-send" aria-label="停止生成" onClick={props.onStop}><IconStop size={16}/></button>
-        :(!!draft.trim()||attachments.length>0||ime.active||!voiceReady)&&<button type="button" className="qj-send" aria-label="发送" disabled={(!draft.trim()&&!attachments.length&&!ime.active)||readingFiles} onPointerDown={ime.preserveFocus} onClick={()=>void submit()}><IconSend size={17}/></button>}
-      </div></div>
-      {toolsOpen&&<div ref={attachmentActionsRef} className="qj-tool-tray qj-tools-panel assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="聊天工具">
-        <div className="qj-attachment-actions">
-          <ChatQuickToolTile kind="camera" label="拍照" onClick={()=>{setToolsOpen(false);cameraPicker.current?.click()}}><IconCamera size={21}/></ChatQuickToolTile>
-          <ChatQuickToolTile kind="album" label="相册" onClick={()=>{setToolsOpen(false);imagePicker.current?.click()}}><IconPhoto size={21}/></ChatQuickToolTile>
-          <ChatQuickToolTile kind="file" label="文件" onClick={()=>{setToolsOpen(false);filePicker.current?.click()}}><IconFile size={21}/></ChatQuickToolTile>
-          {props.renderBinding&&<ChatQuickToolTile kind="tools" label="工具" onClick={()=>{setToolsOpen(false);setBindingPanel('tools')}}><IconPlug size={21}/></ChatQuickToolTile>}
-          <ChatQuickToolTile kind="token" label="用量" accessibleLabel="Token 明细" onClick={()=>{setToolsOpen(false);setTokensOpen(true)}}><IconChart size={21}/></ChatQuickToolTile>
-        </div>
-        {props.renderModelPicker&&<div className="qj-compose-secondary">
-          <button type="button" className="qj-compose-model qj-compose-model-in-tools" aria-label={'选择模型'+(props.modelLabel?'：'+props.modelLabel:'')} title={props.modelLabel||'选择模型'} onClick={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false);setModelOpen(true)}}><IconGrid size={17}/><span>{props.modelLabel||'选择模型'}</span></button>
-        </div>}
-      </div>}
-      <div ref={notebookHost}/></div>}
+    {view === 'chat' && selection?.scope!==scope && (voiceScope!==scope||voiceMode) && <ChatComposer
+      scope={scope} style={activeChatStyle} personName={displayName(person)} composeRef={composeRef}
+      controlledDraft={props.draft} onControlledDraftChange={props.onDraftChange}
+      sending={props.sending} attachments={attachments} setAttachments={setAttachments} readingFiles={readingFiles}
+      voiceMode={voiceMode} voiceReady={voiceReady} voiceScopeActive={voiceScope===scope}
+      onVoicePressStart={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceScope(scope)}}
+      onVoicePressEnd={()=>setVoiceStopSignal(n=>n+1)}
+      onShowKeyboard={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceMode(false);requestAnimationFrame(()=>composeRef.current?.focus({preventScroll:true}))}}
+      onShowVoice={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceMode(true)}}
+      quickPanelOpen={quickPanelOpen} toolsOpen={toolsOpen} emojiOpen={emojiOpen}
+      toolsButtonRef={toolsButton} emojiButtonRef={emojiButton} attachmentActionsRef={attachmentActionsRef}
+      onToggleTools={()=>{setBindingPanel(null);setVoiceScope(null);setEmojiOpen(false);setTokensOpen(false);setToolsOpen(!quickPanelOpen)}}
+      onToggleEmoji={()=>{setToolsOpen(false);setBindingPanel(null);setVoiceScope(null);setTokensOpen(false);setEmojiOpen(v=>!v)}}
+      notebook={props.onSend&&activeConversation?.id?{
+        destination:displayName(person), panelHost:()=>notebookHost.current,
+        canSend:!props.sending&&!!activeConversation?.id,
+        beforeOpen:()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false)},
+        send:async(text,accepted)=>{
+          if(visibleChatScope.current!==scope||submitLock.current||!props.onSend)return
+          const lock=Symbol()
+          submitLock.current=lock
+          const release=()=>{if(submitLock.current===lock)submitLock.current=null}
+          try{await props.onSend(text,[],()=>{release();accepted();if(visibleChatScope.current===scope)jumpToLatest()},true)}
+          finally{release()}
+        },
+      }:null}
+      modelLabel={props.modelLabel} hasModelPicker={Boolean(props.renderModelPicker)} hasBinding={Boolean(props.renderBinding)}
+      onPickCamera={()=>{setToolsOpen(false);cameraPicker.current?.click()}}
+      onPickAlbum={()=>{setToolsOpen(false);imagePicker.current?.click()}}
+      onPickFile={()=>{setToolsOpen(false);filePicker.current?.click()}}
+      onOpenBinding={()=>{setToolsOpen(false);setBindingPanel('tools')}}
+      onOpenTokens={()=>{setToolsOpen(false);setTokensOpen(true)}}
+      onOpenModel={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false);setModelOpen(true)}}
+      onSend={props.onSend} onStop={props.onStop} submitLockRef={submitLock}
+      isVisibleScope={()=>visibleChatScope.current===scope} onJumpLatest={jumpToLatest}
+      selectionScope={selection?.scope} voiceScope={voiceScope}
+      appearanceStyle={props.appearanceStyle} assistantAppearanceStyle={props.assistantAppearanceStyle}
+      notebookHostRef={notebookHost}/>}
     {view === 'chat' && speechStatus && <div className="qj-chat-speech-status assistant-theme-scope" style={activeChatStyle} role="status">{speechStatus}{speechPlayer.current&&<button type="button" onClick={()=>{stopSpeech();setSpeechStatus('')}}>停止播放</button>}</div>}
     {showMainNav&&
       <nav className="qj-bottom" aria-label="主要导航">
