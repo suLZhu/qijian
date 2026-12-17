@@ -42,8 +42,8 @@ try{
      return Response.json({choices:[{message:{tool_calls:[{id:'call-a',type:'function',function:{name,arguments:'{"query":"公开信息"}'}}]}}]})
    }
    if(deny)return Response.json({error:'private-fixture-key-should-not-appear'},{status:401})
-   if(request.messages.at(-1).content.includes('小狗吻手礼')){
-     check(request.messages[0].content.includes('小狗吻手礼')&&request.messages[0].content.includes('![思考](思考)'),'群聊请求没有挂载可用短名')
+   if(request.messages.some(m=>String(m.content).includes('小狗吻手礼'))){
+     check(request.messages.some(m=>String(m.content).includes('【群聊表情】')&&String(m.content).includes('小狗吻手礼')&&String(m.content).includes('![思考](思考)')),'群聊请求没有挂载可用短名')
      return Response.json({choices:[{message:{content:'![小狗吻手礼](小狗吻手礼)'}}]})
    }
    if(vendor==='first')return Response.json({error:'余额不足'},{status:402})
@@ -71,7 +71,7 @@ try{
  check(q('.qj-circle-messages').textContent.includes('来自 direct 的答复'),'甲没有使用独立模型')
  check(requests.map(x=>x.vendor).join(',')==='direct,first,next','群聊未走各助手绑定或没切到替补线路')
  check(requests.map(x=>x.request.model).join(',')==='direct-chat,first-chat,next-chat','线路未携带实际模型 ID')
- check(requests[2].request.messages.at(-1).content.includes('来自 direct 的答复'),'乙未接到甲在本轮的回复')
+ check(requests[2].request.messages.some(m=>m.role==='user'&&String(m.content).includes('来自 direct 的答复')),'乙未接到甲在本轮的回复')
  check(getComputedStyle(q('.qj-circle-chat .qj-compose-box')).backgroundColor==='rgba(0, 0, 0, 0)','群聊输入框底色未清除')
  check(getComputedStyle(q('.qj-circle-chat .qj-send')).backgroundColor==='rgba(0, 0, 0, 0)','群聊纸飞机仍有底色')
  await send('@助手甲 发小狗吻手礼')
