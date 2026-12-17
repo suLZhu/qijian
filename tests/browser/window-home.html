@@ -176,6 +176,7 @@ try{
  test(tab()==='home','竖向手势触发翻页')
  swipe(-125)
  await until(()=>tab()==='phone','从主页左滑没有进第二屏')
+ await new Promise(r=>setTimeout(r,400)) // 等空间抽纸动画结束再量日历几何
  let mini=q('[aria-label="放大小日历"]')
  test(mini&&!q('.qj-circle-calendar')&&!q('.qj-circle-post')&&!find('button','发动态'),'小手机桌面仍铺开大日历或动态')
  test(Math.abs(mini.getBoundingClientRect().width-mini.getBoundingClientRect().height)<=2&&!q('.phone-icon-grid'),'公共客厅日历不是 2×2 组件或混入应用网格')

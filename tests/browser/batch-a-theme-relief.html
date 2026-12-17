@@ -97,6 +97,7 @@ try{
  await click('.ui-dialog-cancel');await pending2
  await back();await openPhone()
  const tileAfter=await until(()=>q('.phone-icon-grid [aria-label="压纹测试组件"]'),'主题切换后缺少桌面图标')
+ await new Promise(r=>setTimeout(r,400)) // 等空间抽纸动画结束再量图标尺寸
  check(tileAfter.querySelector('.ui-icon-image').getBoundingClientRect().width===tileIcon,'桌面图标被工具栏尺寸覆盖')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
