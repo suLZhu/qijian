@@ -131,7 +131,7 @@ try{
  await send('@助手甲 再用一次工具')
  await until(()=>executed.length===2&&!q('.qj-circle-typing'),'第二次群聊工具未直接执行')
  const traces=[...document.querySelectorAll('.qj-circle-tool-bubble .qj-message-tool-trace')]
- check(traces.length===2&&traces.every(t=>t.parentElement.textContent.includes('使用了自己的工具')),'工具与对应回复不在同一气泡')
+ check(traces.length===2&&traces.every(t=>t.parentElement.textContent.includes('使用了自己的工具')),'工具与对应回复不在同一气泡 traces='+traces.length+' parents='+JSON.stringify(traces.map(t=>t.parentElement.textContent.slice(0,80))))
  check(traces.every(t=>t.textContent.includes('已完成'))&&!traces[0].textContent.includes('公开信息'),'群聊结果状态不正确或展示了原始参数')
 
  q('#result').textContent='PASS'
