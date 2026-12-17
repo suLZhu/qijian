@@ -228,7 +228,10 @@ export function ensureLocalAttachment(id) {
 export async function warmupLocalAttachments() { return undefined }
 
 // assetUrl() 在本地模式下用它把稳定引用换成 blob: URL；未命中先触发
-// 单条懒加载并原样返回，加载完成后界面靠 aihome:attachments-warm 重渲染。
+// 单条懒加载并返回透明占位图，加载完成后界面靠 aihome:attachments-warm
+// 重渲染换上 blob。绝不能原样返回 /api/attachments/<id>：<img> 会真的
+// 发网络请求（本地模式没有后端，必然失败并污染控制台/网络错误）。
+export const ATTACHMENT_PLACEHOLDER='data:image/gif;base64,R0lGODlhAQABAAAAACw='
 export function localAttachmentUrl(preview) {
   const m = /^\/api\/attachments\/([^/?#]+)$/.exec(String(preview == null ? '' : preview))
   if (!m) return preview
@@ -236,7 +239,7 @@ export function localAttachmentUrl(preview) {
   const hit = attUrls.get(id)
   if (hit) return hit
   void ensureLocalAttachment(id)
-  return preview
+  return ATTACHMENT_PLACEHOLDER
 }
 
 // ── 本地记忆检索（镜像 server 端 searchMemoryIndex 的分词与打分语义）──────

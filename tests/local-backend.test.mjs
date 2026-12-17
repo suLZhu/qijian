@@ -261,8 +261,8 @@ test('附件：缺数据 400；无 IndexedDB 环境下保存失败也收敛为�
 })
 
 test('附件引用：未注册的 preview 原样返回；启动预热在无 IDB 时不抛', async () => {
-  assert.equal(localAttachmentUrl('/api/attachments/00000000-0000-4000-8000-000000000000'), '/api/attachments/00000000-0000-4000-8000-000000000000')
-  assert.equal(localAttachmentUrl('/api/attachments/not-a-url'), '/api/attachments/not-a-url')
+  assert.match(localAttachmentUrl('/api/attachments/00000000-0000-4000-8000-000000000000'), /^data:image\/gif/) // 未命中返回占位图，不让 <img> 发网络请求
+  assert.match(localAttachmentUrl('/api/attachments/not-a-url'), /^data:image\/gif/)
   assert.equal(localAttachmentUrl('https://example.com/x.png'), 'https://example.com/x.png')
   assert.equal(localAttachmentUrl(null), null)
   await warmupLocalAttachments() // 不应 reject
