@@ -293,7 +293,7 @@ test('自主生活只剩工作流，助手自定与用户同卡', () => {
   assert.match(layout, /settingTabs\[section\]/)
   assert.match(app, /if\(section==='自主生活'\) return <div[^]*?<AutonomyAppLockSettings[^]*?<MoodPulseControls/)
   assert.match(sections, /'工作流':'自主生活'/)
-  assert.match(app, /renderWorkflow=\{\(scope,defaultAssistant\)=><WorkflowPanel/)
+  assert.match(app, /renderWorkflow=\{\(scope,defaultAssistant\)=><Suspense[^]*?<WorkflowPanel/) // 202 lazy 分包
   assert.doesNotMatch(app, /LegacyWorkflowPanel|renderLegacy=/)
   assert.doesNotMatch(app, /scheduled_task_(?:list|create|manage)|\/api\/tasks\/run/)
   assert.match(read('docs/USER_GUIDE.md'), /自主生活：工作流/)

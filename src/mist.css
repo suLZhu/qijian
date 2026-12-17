@@ -302,7 +302,7 @@
 /* 开源矢量花纹气泡（Openclipart CC0，见 src/assets/bubble-frames/NOTICE.md） */
 .shell.bubble-vintage .bubble{
   border:13px solid transparent!important;
-  border-image:url('./assets/bubble-frames/ornate.svg') 14% / 13px round!important;
+  border-image:url('./assets/bubble-frames/ornate.webp') 14% / 13px round!important;
   background:#fbf7ee!important;
   background-clip:padding-box!important;
   border-radius:0!important;

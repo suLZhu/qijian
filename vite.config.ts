@@ -8,9 +8,10 @@ export default defineConfig({
   // React 运行时独立缓存，页面代码更新时不必重复下载框架。
   build: { rolldownOptions: { output: { codeSplitting: { groups: [
     { name: 'react-runtime', test: /[\/]node_modules[\/](react|react-dom|scheduler)[\/]/ },
+    { name: 'markdown-vendor', test: /[\/]node_modules[\/](marked|dompurify)[\/]/ },
   ] } } } },
   server: {
-    allowedHosts: ['.trycloudflare.com', 'attendance-lamps-ist-unavailable.trycloudflare.com', 'rhythm-repeated-start-prices.trycloudflare.com'],
+    allowedHosts: ['.trycloudflare.com'],
     // Keep the original Host header: the backend's same-origin CSRF check compares
     // Origin against Host, and changeOrigin:true rewrites Host to 127.0.0.1:4180,
     // which made every proxied POST/PUT/DELETE fail with 403 跨站请求已拒绝.

@@ -2,13 +2,8 @@ import {ExpandableTextarea} from './ExpandableTextarea'
 import { useState, type ChangeEvent } from 'react'
 import { AssistantVoiceSettings } from './AssistantVoiceSettings'
 import {assistantVoiceReplyKey,assistantVoiceRepliesEnabled} from './assistantVoiceReplies.mjs'
-export type CharacterCard = {
- name:string; avatar:string; description:string; definition:string; greeting:string;
- language:string; tags:string[]; notes:string; temperature:string;
-}
-export const blankCard = (name:string):CharacterCard => ({
- name,avatar:'',description:'',definition:'',greeting:'',language:'',tags:[],notes:'',temperature:''
-})
+import {blankCard,type CharacterCard} from './characterCard'
+export {blankCard,type CharacterCard}
 type CharacterSettingsProps = {value:CharacterCard;onSave:(v:CharacterCard)=>void;hideAvatar?:boolean;voiceAssistantId?:string}
 export function CharacterSettings(props:CharacterSettingsProps){
  return <CharacterEditor key={props.voiceAssistantId} {...props}/>
