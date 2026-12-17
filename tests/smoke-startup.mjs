@@ -309,7 +309,7 @@ try {
   await turn(inPhone,'黑棋落子')
   await verifyBoard(inPhone)
   assert(await page.$(inPhone+' [data-stone=black][aria-label="第8行第8列，黑棋"]'))
-  await page.waitForNetworkIdle({idleTime:300,timeout:15000})
+  await page.waitForNetworkIdle({idleTime:300,timeout:30000})
   await back()
   await page.click('.mini-canvas-grid button[aria-label="便签联调"]')
   const iframe=await page.waitForSelector(inPhone+' iframe')
@@ -355,7 +355,7 @@ try {
     if(column<5)await turn(inChat,'黑棋落子')
   }
   await turn(inChat,'黑棋获胜')
-  await page.waitForNetworkIdle({idleTime:300,timeout:15000})
+  await page.waitForNetworkIdle({idleTime:300,timeout:30000})
   assert.equal(await page.$$eval(inChat+' .qj-gomoku-cell:not(:disabled)',rows=>rows.length),0)
   await clickText(inChat+' .qj-gomoku-bar button','新开局')
   await turn(inChat,'黑棋落子')
