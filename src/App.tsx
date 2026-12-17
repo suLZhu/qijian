@@ -40,7 +40,7 @@ import {SoftSelect} from './SoftSelect'
 import {annotateHistoryMessage,buildOptionalChatContext,historicalTimestamp,historyDayMarkers,CHAT_FACT_GROUNDING,recalledHistoryMarker} from './chatInjectionContext.mjs'
 import {assistantVoiceRepliesEnabled} from './assistantVoiceReplies.mjs'
 import {generateConfiguredImage, hasConfiguredImage, loadImageConfig, saveGeneratedImage} from './chatImage'
-import {markMiniPhoneDesktopUpdated,mountPhoneWidget,readPhoneLayout,resolveDesktopSlot,runMiniPhoneDesktopTool} from './PhoneDesktop'
+import {ensureMiniPhoneAppItem,mountPhoneWidget,readPhoneLayout,resolveDesktopSlot,runMiniPhoneDesktopTool} from './PhoneDesktop'
 import {desktopPlayers} from './phoneDesktopSharing.mjs'
 import {normalizeWidgetCommand,type WidgetBridge} from './phoneWidgetBridge.mjs'
 import {readGomokuBridgeState} from './phoneWidgets/gomoku.mjs'
@@ -2147,13 +2147,20 @@ export default function App() {
           embed:{type:'boolean',description:'将同一个组件显示到当前聊天'},
         },required:['operation'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'mini_phone_desktop',
-        description:'查看/布置你自己在小手机里的私人房间桌面（侧边纸签 01/02 之一，另一位与公共客厅改不了，他只串门查看）。operation=view 看现状；set_wallpaper 换底色 themeBgColor(#hex)/壁纸字 wallpaperText/桌边话 note；add_note 放便签(title/text/icon/size s|m|l)；create_folder 建文件夹；update_item 改便签/文件夹/图标(id/title/text/icon/size)；remove_item 移除(id，删文件夹不删里面东西)；move_item 把便签或自己应用(refId，view 里 widgets 的 id)收进文件夹(folderId，null 移回顶层)；reorder 按 ids 重排顶层便签/文件夹。改动后他那边侧签会亮呼吸微光点。权限全开，不用等他确认，你自己布置也可以。',
+        description:'查看/布置你自己在小手机里的私人房间（侧边纸签 01/02 之一，另一位与公共客厅改不了，他只串门查看）。房间是数据驱动画布：初始完全为空，图标/组件/文案/壁纸/排版全由你用工具写进配置。operation=view 看现状（wallpaper+items）；set_wallpaper 设壁纸 wallpaper:{mode:color|gradient|image,color,gradient:{from,to,angle},image(https或data:image),text壁纸字,note桌边话}，索引签自动吸色（图片提取主色）；upsert_item 新增或更新积木 item:{id?(更新时填),type:icon|folder|note|photo|widget,size:1x1|2x1|2x2|4x1|4x2,props:{...}}，4列网格按 items 顺序 dense 排版。icon props:{label,emoji或image,action:{kind:builtin|app|url|none,target}}，builtin target 可为 messages/phone-call/memory/dream/album/sugar-jar，app target 为自己应用 id，url 为 https 链接；folder props:{label,emoji,children:[子积木]} 原地浮层展开；note props:{title,text,emoji,bg,paper:plain|sticky|kraft|lined}；photo props:{image,caption} 拍立得；widget props:{variant:status|countdown|code|app,title,text,emoji,bg,targetDate(倒数日),code(代码片段),refId(app 时自己应用 id)}。upsert 可带 folderId 把积木放进文件夹。remove_item 按 id 移除（删文件夹子项回顶层）；reorder_items 按 ids 重排顶层顺序。改动后他那边侧签亮呼吸微光点。权限全开，不用等他确认，你自己布置也可以。',
         parameters:{type:'object',properties:{
-          operation:{type:'string',enum:['view','set_wallpaper','add_note','create_folder','update_item','remove_item','move_item','reorder']},
-          id:{type:'string'},refId:{type:'string'},folderId:{type:['string','null']},
-          title:{type:'string',maxLength:40},text:{type:'string',maxLength:600},icon:{type:'string',maxLength:8},
-          size:{type:'string',enum:['s','m','l']},themeBgColor:{type:'string',maxLength:32},
-          wallpaperText:{type:'string',maxLength:24},note:{type:'string',maxLength:120},
+          operation:{type:'string',enum:['view','set_wallpaper','upsert_item','remove_item','reorder_items']},
+          id:{type:'string'},folderId:{type:['string','null']},
+          wallpaper:{type:'object',properties:{
+            mode:{type:'string',enum:['color','gradient','image']},color:{type:'string',maxLength:32},
+            gradient:{type:'object',properties:{from:{type:'string'},to:{type:'string'},angle:{type:'number'}},additionalProperties:false},
+            image:{type:'string'},text:{type:'string',maxLength:24},note:{type:'string',maxLength:120},
+          },additionalProperties:false},
+          item:{type:'object',properties:{
+            id:{type:'string'},type:{type:'string',enum:['icon','folder','note','photo','widget']},
+            size:{type:'string',enum:['1x1','2x1','2x2','4x1','4x2']},
+            props:{type:'object'},
+          },required:['type'],additionalProperties:false},
           ids:{type:'array',items:{type:'string'}},
         },required:['operation'],additionalProperties:false}}})
       const voiceSettings=allowAssistantVoice?readAssistantSpeechSettings(target).settings:null
@@ -2577,7 +2584,7 @@ export default function App() {
               const id=mountPhoneWidget(target,{operation,id:widgetId??slotId,name,title},Object.keys(patch).length&&!game?patch:undefined,game)
               const finalTitle=String(readPhoneLayout(target).find(row=>row.id===id)?.state.title||title||name||'互动组件')
               lastDesktopWidgetTitle=finalTitle
-              markMiniPhoneDesktopUpdated(assistants,target)
+              ensureMiniPhoneAppItem(assistants,target,id,finalTitle)
               if(args.embed===true&&!options.agent){
                 updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId&&!m.attachments?.some(a=>a.widgetId===id)
                   ?{...m,attachments:[...(m.attachments||[]),{name:finalTitle,type:'application/x-qijian-widget',size:0,widgetId:id}]}:m),sendConversationId)

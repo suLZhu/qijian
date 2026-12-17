@@ -1,14 +1,15 @@
 import {IconArchive,IconBook,IconCalendar,IconChat,IconClock,IconFolder,IconGamepad,IconHeart,IconMoon,IconMusic,IconPhone,IconPhoto,IconSun} from './icons'
-import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties,type ReactNode,type PointerEvent} from 'react'
+import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
 import {importPhoneLayout,serializePhoneLayoutForStorage,phoneLayoutKey,type WidgetItem} from './phoneGrid.mjs'
 import {changePhoneWidget,phoneLauncherIds,type PhoneWidgetRequest} from './phoneWidgetIdentity.mjs'
 import {defaultPhoneLayout,phoneWidgets} from './phoneWidgets/registry'
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
 import {confirmDialog} from './uiDialog'
-import {desktopItemKey,desktopOrderKey,desktopPlayers,orderDesktopItems,saveDesktopPlayers} from './phoneDesktopSharing.mjs'
+import {desktopItemKey,desktopPlayers,saveDesktopPlayers} from './phoneDesktopSharing.mjs'
 import {readHeavyLocal,warmupIdbState,writeHeavyLocal} from './idbStateStore.mjs'
-import {applyMiniPhoneOperation,enterSpace,MINI_PHONE_KEY,MINI_PHONE_UPDATED,normalizeMiniPhone,SPACE_IDS,type MiniPhoneState,type SpaceId} from './miniPhone.mjs'
+import {applyMiniPhoneOperation,ensureAppItems,enterSpace,MINI_PHONE_KEY,MINI_PHONE_UPDATED,normalizeMiniPhone,SPACE_IDS,type MiniPhoneItem,type MiniPhoneState,type SpaceId} from './miniPhone.mjs'
+import {openInAppBrowser} from './openWebPage.mjs'
 import './PhoneSpace.css'
 import {SugarJar} from './SugarJar'
 
@@ -60,17 +61,9 @@ export type PhoneBuiltin=(typeof dockApps)[number][0]
 export type OpenPhoneApp={owner:string;id:string;title:string;builtin?:'sugar-jar'}
 type DesktopAssistant={id:string;name:string}
 type DesktopApp=OpenPhoneApp&{key:string;ownerName:string;item:WidgetItem}
-type LauncherGesture={id:number;app:string;x:number;y:number;lastX:number;lastY:number;scrollTop:number;over:string;held:boolean;timer:number;frame?:number}
-function stopLauncherGesture(current:LauncherGesture){
-  window.clearTimeout(current.timer)
-  if(current.frame!==undefined){window.cancelAnimationFrame(current.frame);current.frame=undefined}
-}
 const orderKey=(person:string)=>phoneLayoutKey(person)+'.launcherOrder'
 function readOrder(person:string):string[]{
   try{const value:unknown=JSON.parse(localStorage.getItem(orderKey(person))||'[]');return Array.isArray(value)?[...new Set(value.filter((id):id is string=>typeof id==='string').map(id=>/^builtin:(stars|garden|diary)$/.test(id)?'builtin:memory':id))]:[]}catch{return []}
-}
-function readDesktopOrder():string[]{
-  try{const value:unknown=JSON.parse(localStorage.getItem(desktopOrderKey)||'[]');return Array.isArray(value)?value.filter((key):key is string=>typeof key==='string'):[]}catch{return []}
 }
 function listDesktopApps(assistants:DesktopAssistant[]){
   return assistants.flatMap(({id:owner,name:ownerName})=>{
@@ -86,18 +79,42 @@ function listDesktopApps(assistants:DesktopAssistant[]){
 }
 export function resolveDesktopSlot(assistants:DesktopAssistant[],owner:string,slot:unknown){
   if(typeof slot!=='number'||!Number.isSafeInteger(slot)||slot<1)throw Error('桌面位置需为从 1 开始的编号')
-  // 槽位按自己房间桌面从 1 数（不含日历/Dock/文件夹内应用），不可误改另一位。
+  // 槽位按自己房间 items 顺序数 widget/app 积木，不可误改另一位。
   const state=readMiniPhoneState(assistants)
   const space=Object.values(state.spaces).find(row=>row.assistantId===owner)
-  const inFolder=new Set((space?.items||[]).filter(item=>item.kind==='widget'&&item.folderId).map(item=>item.refId))
-  const app=orderDesktopItems(listDesktopApps(assistants),readDesktopOrder())
-    .filter(row=>row.owner===owner&&!inFolder.has(row.id))[slot-1]
+  const app=(space?.items||[]).filter(item=>item.type==='widget'&&item.props.variant==='app')[slot-1]
   if(!app)throw Error('自己桌面上没有这个位置的应用')
-  return app.id
+  return app.props.refId as string
 }
 // ── 小手机多空间状态（IndexedDB 大镜像层，强制 indexed） ──────────────
+let migratingMiniPhone=false
 export function readMiniPhoneState(assistants:DesktopAssistant[]):MiniPhoneState{
-  return normalizeMiniPhone(readHeavyLocal(MINI_PHONE_KEY),assistants)
+  const state=normalizeMiniPhone(readHeavyLocal(MINI_PHONE_KEY),assistants)
+  // 现有桌面数据迁移不丢：已有自定义应用一次性迁进自己房间 items。
+  if(!migratingMiniPhone){
+    let changed=false
+    for(const {id} of assistants){
+      const space=Object.values(state.spaces).find(row=>row.assistantId===id)
+      if(space&&!space.appsMigrated){
+        const widgets=readPhoneLayout(id).filter(row=>!row.hidden&&row.type==='custom')
+          .map(row=>({id:row.id,title:titleOf(row)}))
+        changed=ensureAppItems(state,id,widgets)||changed
+      }
+    }
+    if(changed){
+      migratingMiniPhone=true
+      try{saveMiniPhoneState(state)}finally{migratingMiniPhone=false}
+    }
+  }
+  return state
+}
+// 新挂组件后把应用积木补进自己房间（已存在不重复），并点亮微光。
+export function ensureMiniPhoneAppItem(assistants:DesktopAssistant[],person:string,id:string,title:string){
+  const state=readMiniPhoneState(assistants)
+  ensureAppItems(state,person,[{id,title}])
+  const space=Object.values(state.spaces).find(row=>row.assistantId===person)
+  if(space){space.hasUnreadUpdate=true;space.lastUpdatedAt=new Date().toISOString()}
+  saveMiniPhoneState(state)
 }
 export function saveMiniPhoneState(state:MiniPhoneState){
   void writeHeavyLocal(MINI_PHONE_KEY,JSON.stringify(state)).catch(()=>{})
@@ -134,7 +151,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
   assistants:DesktopAssistant[];selected:OpenPhoneApp|null;open:(app:PhoneBuiltin,owner?:string)=>void;onSelect:(app:OpenPhoneApp|null)=>void;onEvent?:WidgetBridge;desktopTop?:ReactNode;detailIcons?:boolean;sugarOwner?:string
 }){
   const [,refresh]=useState(0)
-  const [order,setOrder]=useState(readDesktopOrder),[error,setError]=useState('')
+  const [error,setError]=useState('')
   const [choice,setChoice]=useState<{key:string;actor:string}|null>(null)
   const [mini,setMini]=useState<MiniPhoneState>(()=>readMiniPhoneState(assistants))
   const assistantsKey=assistants.map(row=>row.id).join('|')
@@ -149,7 +166,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
       window.removeEventListener(MINI_PHONE_UPDATED,update);window.removeEventListener('storage',update)}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[assistantsKey])
-  const ordered=orderDesktopItems(listDesktopApps(assistants),order)
+  const ordered=listDesktopApps(assistants)
   const available=assistants.map(row=>row.id)
   const names=new Map(assistants.map(row=>[row.id,row.name]))
   const active=selected&&ordered.find(row=>row.owner===selected.owner&&row.id===selected.id)
@@ -158,10 +175,14 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
   const space=mini.spaces[mini.activeSpaceId]
   const owner=space.id==='public'?'':space.assistantId
   const ownApps=owner?ordered.filter(app=>app.owner===owner):[]
-  const folderWidgetIds=new Set(space.items.filter(item=>item.kind==='widget'&&item.folderId).map(item=>item.refId))
-  const topApps=ownApps.filter(app=>!folderWidgetIds.has(app.id))
-  const topItems=space.items.filter(item=>!item.folderId&&item.kind!=='widget')
-  const openFolder=mini.openFolderId?space.items.find(item=>item.id===mini.openFolderId&&item.kind==='folder'):undefined
+  const findItem=(list:MiniPhoneItem[],id:string):MiniPhoneItem|undefined=>{
+    for(const item of list){
+      if(item.id===id)return item
+      if(item.type==='folder'){const found=findItem(item.props.children||[],id);if(found)return found}
+    }
+    return undefined
+  }
+  const openFolder=mini.openFolderId?findItem(space.items,mini.openFolderId):undefined
   const scrollTops=useRef<Record<string,number>>({})
   const launcherScroll=useRef<HTMLDivElement>(null)
   // 索引签 portal 到外壳 .qj-preview：top 按整屏计且压过快捷栏把手可点；
@@ -205,114 +226,126 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     const result=await onEvent({...event,actor},signal)
     return allowed()?result:null
   }):undefined
-  const [drag,setDrag]=useState<{from:string;over:string}|null>(null)
-  const [announcement,setAnnouncement]=useState('')
-  const gesture=useRef<LauncherGesture|null>(null)
-  const quietClick=useRef(false)
-  useEffect(()=>{
-    const cancel=()=>{
-      const current=gesture.current
-      if(!current)return
-      stopLauncherGesture(current)
-      gesture.current=null
-      setDrag(null)
+  // ── 私人空间画布渲染器（209）：只按 IDB 配置 JSON 渲染积木，
+  // 图标/组件/文案/排版全部来自 items[].props，前端不写死内容。
+  const openAppItem=(refId:string,title:string)=>{
+    const app=ownApps.find(row=>row.id===refId)
+    if(!app){setError('这个应用已不可用');return}
+    setChoice(null);setOpenFolder(null)
+    onSelect({owner:app.owner,id:app.id,title:title||app.title})
+  }
+  const runIconAction=(item:MiniPhoneItem)=>{
+    const action=item.props.action||{kind:'none',target:''}
+    if(action.kind==='builtin'){
+      if(action.target==='sugar-jar'){onSelect({owner,id:'sugar-jar',title:item.props.label||'糖罐',builtin:'sugar-jar'});return}
+      open(action.target as PhoneBuiltin,owner);return
     }
-    window.addEventListener('blur',cancel)
-    return()=>{
-      window.removeEventListener('blur',cancel)
-      if(gesture.current)stopLauncherGesture(gesture.current)
-      gesture.current=null
+    if(action.kind==='app'){openAppItem(action.target,item.props.label);return}
+    if(action.kind==='url'){openInAppBrowser(action.target,item.props.label||undefined)}
+  }
+  const renderItem=(item:MiniPhoneItem):ReactNode=>{
+    const p=item.props
+    const span='mini-item mini-item-'+item.size
+    if(item.type==='icon'){
+      return <button type="button" key={item.id} className={span+' mini-item-icon'} data-mini-item={item.id}
+        aria-label={p.label||'图标'} onClick={()=>runIconAction(item)}>
+        {p.image?<img src={p.image} alt=""/>:<span aria-hidden="true">{p.emoji||'▢'}</span>}
+        {p.label&&<small>{p.label}</small>}
+      </button>
     }
-  },[])
-  function move(from:string,to:string){
-    const ids=ordered.map(row=>row.key)
-    const index=ids.indexOf(from),next=ids.indexOf(to)
-    if(index<0||next<0||index===next)return
-    ids.splice(index,1);ids.splice(next,0,from)
-    try{
-      localStorage.setItem(desktopOrderKey,JSON.stringify(ids))
-      setOrder(ids);setError('');setAnnouncement(ordered[index].title+'已移至第 '+(next+1)+' 位')
-    }catch{setError('桌面排序保存失败')}
-  }
-  function start(event:PointerEvent<HTMLButtonElement>,app:string){
-    if(!event.isPrimary||event.button!==0)return
-    quietClick.current=false
-    const id=event.pointerId
-    const timer=window.setTimeout(()=>{
-      const current=gesture.current
-      if(current?.id!==id)return
-      current.held=true;quietClick.current=true;setDrag({from:app,over:app})
-      scrollWhileDragging(current)
-    },380)
-    gesture.current={id,app,x:event.clientX,y:event.clientY,lastX:event.clientX,lastY:event.clientY,scrollTop:launcherScroll.current?.scrollTop||0,over:app,held:false,timer}
-    event.currentTarget.setPointerCapture(id)
-  }
-  function dropTarget(current:LauncherGesture){
-    const target=document.elementFromPoint(current.lastX,current.lastY)?.closest<HTMLElement>('[data-phone-icon-slot]')
-    const over=target?.dataset.phoneIconSlot||current.app
-    if(over!==current.over){current.over=over;setDrag({from:current.app,over})}
-  }
-  function scrollWhileDragging(current:LauncherGesture){
-    const scroll=launcherScroll.current
-    if(!scroll||current.frame!==undefined||scroll.scrollHeight<=scroll.clientHeight)return
-    const bounds=scroll.getBoundingClientRect(),edge=Math.min(40,bounds.height/4)
-    const {lastX:x,lastY:y}=current
-    if(x<bounds.left||x>bounds.right||y<bounds.top||y>bounds.bottom)return
-    const speed=y<bounds.top+edge?-(bounds.top+edge-y)/edge:y>bounds.bottom-edge?(y-bounds.bottom+edge)/edge:0
-    if(!speed)return
-    current.frame=window.requestAnimationFrame(()=>{
-      current.frame=undefined
-      if(gesture.current!==current||!current.held)return
-      const last=scroll.scrollTop
-      scroll.scrollTop+=Math.sign(speed)*Math.max(1,Math.round(Math.abs(speed)*13))
-      if(scroll.scrollTop!==last){
-        dropTarget(current)
-        scrollWhileDragging(current)
-      }
-    })
-  }
-  function track(event:PointerEvent<HTMLButtonElement>){
-    const current=gesture.current
-    if(current?.id!==event.pointerId)return
-    if(!current.held){
-      if(Math.hypot(event.clientX-current.x,event.clientY-current.y)>8){
-        window.clearTimeout(current.timer);quietClick.current=true
-        if(event.pointerType==='touch'&&launcherScroll.current)launcherScroll.current.scrollTop=current.scrollTop+current.y-event.clientY
-      }
-      return
+    if(item.type==='folder'){
+      return <button type="button" key={item.id} className={span+' mini-item-folder'} data-mini-item={item.id}
+        aria-label={'文件夹 '+p.label} onClick={()=>setOpenFolder(item.id)}>
+        {p.image?<img src={p.image} alt=""/>:<span aria-hidden="true">{p.emoji||'🗂'}</span>}
+        <small>{p.label}</small>
+      </button>
     }
-    current.lastX=event.clientX;current.lastY=event.clientY
-    dropTarget(current)
-    scrollWhileDragging(current)
-  }
-  function finish(event:PointerEvent<HTMLButtonElement>,drop:boolean){
-    const current=gesture.current
-    if(current?.id!==event.pointerId)return
-    if(drop&&current.held){track(event);move(current.app,current.over)}
-    stopLauncherGesture(current);gesture.current=null;setDrag(null)
-  }
-  const appIcon=(app:DesktopApp,index:number,list:DesktopApp[])=>{
-    const AppIcon=detailIcons?themedWidgetIcon(app.title):IconGamepad
-    const shared=desktopPlayers(localStorage,app.owner,app.id,available).length>1
-    return <div className="phone-icon-slot" key={app.key} data-phone-icon-slot={app.key}
-      data-dragging={drag?.from===app.key||undefined} data-drop-target={drag?.over===app.key&&drag.from!==app.key||undefined}>
-      <button type="button" className="phone-app-icon" aria-label={app.title} title={app.title} aria-describedby="phone-launcher-keys"
-        onPointerDown={event=>start(event,app.key)} onPointerMove={track} onPointerUp={event=>finish(event,true)}
-        onPointerCancel={event=>finish(event,false)} onLostPointerCapture={event=>finish(event,false)} onContextMenu={event=>event.preventDefault()}
-        onKeyDown={event=>{
-          const delta=({ArrowLeft:-1,ArrowRight:1,ArrowUp:-4,ArrowDown:4} as Record<string,number>)[event.key]
-          if(!event.altKey||!delta)return
-          event.preventDefault()
-          const target=list[index+delta];if(target)move(app.key,target.key)
-        }}
-        onClick={event=>{if(quietClick.current&&event.detail>0){quietClick.current=false;return}setChoice(null);setOpenFolder(null);onSelect({owner:app.owner,id:app.id,title:app.title})}}>{detailIcons?<span className="phone-enamel-icon" aria-hidden="true"><AppIcon size={24}/></span>:<AppIcon size={24}/>}<small>{app.title}</small>
+    if(item.type==='note'){
+      return <article key={item.id} className={span+' mini-item-note mini-note-'+(p.paper||'plain')} data-mini-item={item.id}
+        style={p.bg?{background:p.bg}:undefined}>
+        {p.emoji&&<span aria-hidden="true">{p.emoji}</span>}
+        {p.title&&<strong>{p.title}</strong>}{p.text&&<p>{p.text}</p>}
+      </article>
+    }
+    if(item.type==='photo'){
+      return <figure key={item.id} className={span+' mini-item-photo'} data-mini-item={item.id}>
+        <img src={p.image} alt={p.caption||''}/>
+        {p.caption&&<figcaption>{p.caption}</figcaption>}
+      </figure>
+    }
+    // widget
+    if(p.variant==='app'){
+      const app=ownApps.find(row=>row.id===p.refId)
+      const title=p.title||app?.title||'应用'
+      const AppIcon=detailIcons?themedWidgetIcon(title):IconGamepad
+      const shared=app?desktopPlayers(localStorage,app.owner,app.id,available).length>1:false
+      return <button type="button" key={item.id} className={span+' mini-item-icon'} data-mini-item={item.id}
+        aria-label={title} title={title} onClick={()=>openAppItem(p.refId,p.title)}>
+        {p.emoji?<span aria-hidden="true">{p.emoji}</span>
+          :detailIcons?<span className="phone-enamel-icon" aria-hidden="true"><AppIcon size={24}/></span>:<AppIcon size={24}/>}
+        <small>{title}</small>
         {shared&&<small className="phone-app-owner">一起玩</small>}
       </button>
-    </div>
+    }
+    if(p.variant==='countdown'){
+      const days=p.targetDate?Math.ceil((Date.parse(p.targetDate)-Date.now())/86400000):NaN
+      return <article key={item.id} className={span+' mini-item-widget'} data-mini-item={item.id}
+        style={p.bg?{background:p.bg}:undefined}>
+        {p.emoji&&<span aria-hidden="true">{p.emoji}</span>}
+        {p.title&&<strong>{p.title}</strong>}
+        <p className="mini-countdown">{Number.isFinite(days)?(days>0?days+' 天':days===0?'就是今天':Math.abs(days)+' 天前'):(p.text||'')}</p>
+        {p.text&&Number.isFinite(days)&&<p>{p.text}</p>}
+      </article>
+    }
+    if(p.variant==='code'){
+      return <article key={item.id} className={span+' mini-item-widget mini-item-code'} data-mini-item={item.id}
+        style={p.bg?{background:p.bg}:undefined}>
+        {p.title&&<strong>{p.title}</strong>}
+        <pre>{p.code||p.text}</pre>
+      </article>
+    }
+    return <article key={item.id} className={span+' mini-item-widget'} data-mini-item={item.id}
+      style={p.bg?{background:p.bg}:undefined}>
+      {p.emoji&&<span aria-hidden="true">{p.emoji}</span>}
+      {p.title&&<strong>{p.title}</strong>}{p.text&&<p>{p.text}</p>}
+    </article>
   }
-  const folderChildren=openFolder?space.items.filter(item=>item.folderId===openFolder.id):[]
+  const folderChildren=openFolder?.props.children||[]
+  // 图片壁纸提取主色供索引签吸色（同源/data URL 可读像素；跨域失败保留已存色）。
+  const extractedFor=useRef('')
+  useEffect(()=>{
+    if(space.id==='public'||space.wallpaper.mode!=='image'||!space.wallpaper.image)return
+    const key=space.id+':'+space.wallpaper.image.slice(0,120)
+    if(extractedFor.current===key)return
+    extractedFor.current=key
+    const img=new Image()
+    img.crossOrigin='anonymous'
+    img.onload=()=>{
+      try{
+        const canvas=document.createElement('canvas');canvas.width=16;canvas.height=16
+        const ctx=canvas.getContext('2d');if(!ctx)return
+        ctx.drawImage(img,0,0,16,16)
+        const data=ctx.getImageData(0,0,16,16).data
+        let r=0,g=0,b=0,n=0
+        for(let i=0;i<data.length;i+=4){r+=data[i];g+=data[i+1];b+=data[i+2];n++}
+        const hex='#'+[r/n,g/n,b/n].map(v=>Math.round(v).toString(16).padStart(2,'0')).join('')
+        if(hex!==space.themeBgColor){
+          const next=JSON.parse(JSON.stringify(mini)) as MiniPhoneState
+          next.spaces[space.id].themeBgColor=hex
+          next.spaces[space.id].wallpaper={...next.spaces[space.id].wallpaper}
+          setMini(next);saveMiniPhoneState(next)
+        }
+      }catch{/* 跨域图片读不到像素，保留配置里的 themeBgColor */}
+    }
+    img.src=space.wallpaper.image
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[space.id,space.wallpaper.mode,space.wallpaper.image])
+  const wallpaperBackground=space.wallpaper.mode==='gradient'
+    ?`linear-gradient(${space.wallpaper.gradient.angle}deg, ${space.wallpaper.gradient.from}, ${space.wallpaper.gradient.to})`
+    :space.wallpaper.mode==='image'?`center / cover no-repeat url("${space.wallpaper.image.replace(/"/g,'%22')}")`
+    :space.wallpaper.color
   const canvasStyle:CSSProperties=space.id==='public'?{}:{
-    background:space.themeBgColor,color:space.themeTextColor||undefined,
+    background:wallpaperBackground,color:space.themeTextColor||undefined,
     ['--mini-space-bg' as string]:space.themeBgColor,
     ['--text-primary' as string]:space.themeTextColor||undefined,
     ['--text-secondary' as string]:space.themeTextColor||undefined,
@@ -356,58 +389,34 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
           <div ref={launcherScroll} className="phone-launcher-scroll mini-space-scroll"
             onScroll={event=>{scrollTops.current[mini.activeSpaceId]=event.currentTarget.scrollTop}}>
             {desktopTop}
+            {sugarOwner&&<button type="button" className="mini-public-sugar" aria-label="糖罐"
+              onClick={()=>onSelect({owner:sugarOwner,id:'sugar-jar',title:'糖罐',builtin:'sugar-jar'})}>
+              {detailIcons?<span className="phone-enamel-icon" aria-hidden="true"><IconArchive size={24}/></span>:<IconArchive size={24}/>}
+              <span>糖罐</span>
+            </button>}
           </div>
         </> : <>
           <div ref={launcherScroll} className="phone-launcher-scroll mini-space-scroll"
             onScroll={event=>{scrollTops.current[mini.activeSpaceId]=event.currentTarget.scrollTop}}>
-            {(space.wallpaperText||space.note)&&<div className="mini-space-wallpaper" aria-hidden="true">
-              {space.wallpaperText&&<span>{space.wallpaperText}</span>}
-              {space.note&&<small>{space.note}</small>}
+            {(space.wallpaper.text||space.wallpaper.note)&&<div className="mini-space-wallpaper" aria-hidden="true">
+              {space.wallpaper.text&&<span>{space.wallpaper.text}</span>}
+              {space.wallpaper.note&&<small>{space.wallpaper.note}</small>}
             </div>}
-            <span id="phone-launcher-keys" className="phone-launcher-sr">长按拖动排序，或使用 Alt 加方向键移动图标。</span>
-            <span className="phone-launcher-sr" role="status">{announcement}</span>
-            {topItems.length>0&&<div className="mini-space-items" aria-label="桌面便签与文件夹">
-              {topItems.map(item=>item.kind==='folder'
-                ?<button type="button" key={item.id} className="mini-space-folder" aria-label={'文件夹 '+item.title}
-                    onClick={()=>setOpenFolder(item.id)}>
-                    <span aria-hidden="true">{item.icon||'🗂'}</span><small>{item.title}</small>
-                  </button>
-                :<article key={item.id} className={'mini-space-note mini-space-note-'+item.size}>
-                    {item.icon&&<span aria-hidden="true">{item.icon}</span>}
-                    <strong>{item.title}</strong>{item.text&&<p>{item.text}</p>}
-                  </article>)}
-            </div>}
-            <div className="phone-icon-grid" aria-label="小手机应用">
-              {topApps.map((app,index)=>appIcon(app,index,topApps))}
-              {sugarOwner&&sugarOwner===owner&&<div className="phone-icon-slot">
-                <button type="button" className="phone-app-icon" aria-label="糖罐" onClick={()=>onSelect({owner:sugarOwner,id:'sugar-jar',title:'糖罐',builtin:'sugar-jar'})}>
-                  {detailIcons?<span className="phone-enamel-icon" aria-hidden="true"><IconArchive size={24}/></span>:<IconArchive size={24}/>}<small>糖罐</small>
-                </button>
-              </div>}
-            </div>
-            {!topApps.length&&!topItems.length&&<p className="mini-space-empty">这间房还空着，等他自己布置。</p>}
+            {space.items.length
+              ?<div className="mini-canvas-grid" aria-label="私人桌面">{space.items.map(renderItem)}</div>
+              :<p className="mini-space-empty">这间房还空着，等他自己布置。</p>}
           </div>
           <nav className="phone-launcher-dock" aria-label="小手机固定应用">
             {dockApps.map(([id,label,Icon])=><button type="button" key={id} className="phone-app-icon" aria-label={label} title={label} onClick={()=>open(id,owner)}><Icon size={24}/></button>)}
           </nav>
         </>}
-        {openFolder&&!selected&&<div className="mini-folder-overlay" role="dialog" aria-label={'文件夹 '+openFolder.title}
+        {openFolder&&!selected&&<div className="mini-folder-overlay" role="dialog" aria-label={'文件夹 '+openFolder.props.label}
           onClick={event=>{if(event.target===event.currentTarget)setOpenFolder(null)}}>
           <div className="mini-folder-panel">
-            <header><strong>{openFolder.icon?openFolder.icon+' ':''}{openFolder.title}</strong>
+            <header><strong>{openFolder.props.emoji?openFolder.props.emoji+' ':''}{openFolder.props.label}</strong>
               <button type="button" className="qj-action" aria-label="关闭文件夹" onClick={()=>setOpenFolder(null)}>关闭</button></header>
-            {folderChildren.length?<div className="mini-folder-grid">
-              {folderChildren.map(item=>{
-                if(item.kind==='widget'){
-                  const app=ownApps.find(row=>row.id===item.refId)
-                  return app?<div key={item.id}>{appIcon(app,0,[app])}</div>
-                    :<p key={item.id} role="status">应用已不可用</p>
-                }
-                return <article key={item.id} className="mini-space-note">
-                  {item.icon&&<span aria-hidden="true">{item.icon}</span>}
-                  <strong>{item.title}</strong>{item.text&&<p>{item.text}</p>}
-                </article>
-              })}
+            {folderChildren.length?<div className="mini-canvas-grid mini-folder-grid">
+              {folderChildren.map(renderItem)}
             </div>:<p>文件夹是空的。</p>}
           </div>
         </div>}

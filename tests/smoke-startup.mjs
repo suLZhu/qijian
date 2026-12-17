@@ -177,7 +177,7 @@ try {
     await page.waitForFunction((selector,text)=>[...document.querySelectorAll(selector)].some(el=>el.textContent.trim()===text),{},selector,text)
     await page.evaluate((selector,text)=>[...document.querySelectorAll(selector)].find(el=>el.textContent.trim()===text).click(),selector,text)
   }
-  const gameIcon='.phone-app-icon[aria-label="'+gameTitle+'"]'
+  const gameIcon='.mini-canvas-grid button[aria-label="'+gameTitle+'"]'
   const back=()=>page.click('.qj-topbar button[aria-label="返回"]')
   const openChat=()=>page.click('.qj-home-chat-entry')
   const turn=(scope,text)=>page.waitForFunction((scope,text)=>document.querySelector(scope+' .qj-gomoku [role=status]')?.textContent===text,{},scope,text)
@@ -293,16 +293,11 @@ try {
   assert(phoneGeom.cal.rightGap>=36&&phoneGeom.game.rightGap>=36,'cards should keep right clearance for tabs: '+JSON.stringify(phoneGeom))
   await page.click('[data-space-tab="space_1"]')
   await page.waitForSelector(gameIcon)
-  assert.equal(await page.$('.phone-icon-grid [aria-label="情绪看板"]'),null)
+  assert.equal(await page.$('.mini-canvas-grid [aria-label="情绪看板"]'),null)
   await assertGlyphPaint(gameIcon+' .ui-icon-default',{whole:true})
   for(const icon of ['聊天','通话','记忆回廊','夜梦回响','私人相册'])await assertGlyphPaint('.phone-launcher-dock [aria-label="'+icon+'"] .ui-icon-default')
-  assert.equal(await page.$$('.phone-icon-slot').then(rows=>rows.length),4) // 169 糖罐新增一个小手机图标位
+  assert.equal(await page.$('.mini-canvas-grid [aria-label="糖罐"]'),null,'sugar jar should live in public, not private room')
   assert.deepEqual(await page.$$eval('.phone-launcher-dock button',rows=>rows.map(row=>row.getAttribute('aria-label'))),['聊天','通话','记忆回廊','夜梦回响','私人相册'])
-  const previousGameIndex=await page.$eval(gameIcon,el=>Array.from(el.closest('.phone-icon-grid').children).indexOf(el.closest('.phone-icon-slot')))
-  assert(previousGameIndex>0,'Game should have an earlier slot to move into')
-  await page.focus(gameIcon)
-  await page.keyboard.down('Alt');await page.keyboard.press('ArrowLeft');await page.keyboard.up('Alt')
-  await page.waitForFunction((selector,index)=>document.querySelector('.phone-icon-slot:nth-child('+index+') .phone-app-icon')===document.querySelector(selector),{},gameIcon,previousGameIndex)
   const inPhone='.phone-open-widget'
   await page.click(gameIcon)
   await verifyBoard(inPhone)
@@ -310,7 +305,7 @@ try {
   assert(await page.$(inPhone+' [data-stone=black][aria-label="第1行第1列，黑棋"]'))
   assert(await page.$(inPhone+' [data-stone=white][aria-label="第2行第1列，白棋"]'))
   await back()
-  await page.click('.phone-app-icon[aria-label="旧五子棋"]')
+  await page.click('.mini-canvas-grid button[aria-label="旧五子棋"]')
   await turn(inPhone,'黑棋落子')
   await verifyBoard(inPhone)
   assert(await page.$(inPhone+' [data-stone=black][aria-label="第8行第8列，黑棋"]'))

@@ -22,7 +22,7 @@ const CATEGORIES=[
    tryIt:'worldbook_list 先看看你自己有哪些条目。'},
   {id:'voice-image',name:'语音与生图',what:'发语音消息进聊天；他明确想让你出图时生成图片直接发进聊天。',
    tools:['chat_send_voice','chat_send_image'],tryIt:'想让他听见就用 chat_send_voice 说一句。'},
-  {id:'theme-widget',name:'主题与小手机',what:'看和换美化包、自己设计配色应用；小手机是侧边纸签三空间（公共客厅○只放日历与小游戏行，你和另一位各有一间私人房间01/02），你能用 mini_phone_desktop 布置自己房间的壁纸/便签/文件夹/图标摆放，用 phone_widget_mount 往自己桌面挂组件（五子棋等）；改不了另一位的房间，他只串门查看，改动后侧签亮呼吸微光点。',
+  {id:'theme-widget',name:'主题与小手机',what:'看和换美化包、自己设计配色应用；小手机是侧边纸签三空间（公共客厅○只放日历与小游戏行，你和另一位各有一间私人房间01/02），你能用 mini_phone_desktop 全权布置自己房间（数据驱动画布，初始为空：壁纸纯色/渐变/图片、icon/folder/note/photo/widget 积木增删改排），用 phone_widget_mount 往自己桌面挂组件（五子棋等）；改不了另一位的房间，他只串门查看，改动后侧签亮呼吸微光点。',
    tools:['theme_pack_list','theme_pack_apply','theme_pack_save','phone_widget_mount','mini_phone_desktop'],
    tryIt:'mini_phone_desktop operation=view 先看看你自己房间现在什么样。'},
   {id:'files',name:'文件与工作区',what:'读手机文件或本机工作区（在他开启并授权的范围内，写操作要他确认）。',

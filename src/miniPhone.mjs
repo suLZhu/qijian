@@ -1,20 +1,28 @@
 // 小手机侧边纸质索引签多空间：1 个公共客厅 + 2 个私人房间。
-// 私人房间按 stable assistantId 绑定（01/02 不显示名字），助手只能改
-// 自己房间的桌面（壁纸/便签/文件夹/图标摆放），他只串门查看、不编辑。
-// 公共页按顾惟 2026-12-17 范围裁剪只放现有日历与小游戏那排，不在此
-// 数据里塞游戏卡片等新内容。状态经 idbStateStore 大镜像层落 IndexedDB
-// （key ai-home.miniPhone.v1，强制 indexed），随整体备份导出/导入。
+// 私人空间 100% 数据驱动（209）：前端只做画布渲染器，壁纸/图标/组件/
+// 文案/排版全由 IDB 配置 JSON 决定，助手用 mini_phone_desktop 增删改排
+// 自己房间。初始 items:[] 完全为空，不塞默认图标；空时才显示空态提示。
+// 旧数据（206/207 的 note/folder/widget + folderId + wallpaperText）
+// 在 normalize 时无损迁移到 v2 结构。状态经 idbStateStore 大镜像层落
+// IndexedDB（key ai-home.miniPhone.v1，强制 indexed），随整体备份导出/导入。
 export const MINI_PHONE_KEY = 'ai-home.miniPhone.v1'
 export const MINI_PHONE_UPDATED = 'qijian:mini-phone-updated'
 export const SPACE_IDS = ['public', 'space_1', 'space_2']
+export const ITEM_TYPES = ['icon', 'folder', 'note', 'photo', 'widget']
+export const ITEM_SIZES = ['1x1', '2x1', '2x2', '4x1', '4x2']
 const TAB_LABELS = { public: '○', space_1: '01', space_2: '02' }
 const DEFAULT_BG = { public: '', space_1: '#f4ecdd', space_2: '#e6e9e2' }
-const MAX_ITEMS = 60
+const MAX_ITEMS = 120
+const BUILTIN_ACTIONS = ['messages', 'phone-call', 'memory', 'dream', 'album', 'sugar-jar']
 
 const str = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : ''
 const color = value => {
   const text = str(value, 32)
   return /^#[0-9a-f]{3,8}$/i.test(text) || /^rgba?\([\d\s.,%]+\)$/i.test(text) ? text : ''
+}
+const imageUrl = value => {
+  const text = str(value, 2_000_000)
+  return /^https?:\/\/\S+$/i.test(text) || /^data:image\/[a-z+.-]+(;[^,]*)?,/i.test(text) || /^blob:\S+$/i.test(text) ? text : ''
 }
 // 侧签吸色后符号自动反色：按背景明度选深/浅字。
 export function contrastText(bg) {
@@ -24,44 +32,143 @@ export function contrastText(bg) {
   const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255
   return lum > 0.62 ? '#4a4238' : '#f7f2e7'
 }
-function cleanItem(raw) {
+function cleanSize(raw, type) {
+  const text = str(raw, 8).replace('×', 'x')
+  if (ITEM_SIZES.includes(text)) return text
+  // 旧 s/m/l 迁移
+  if (text === 's') return '1x1'
+  if (text === 'l') return type === 'note' ? '2x2' : '2x1'
+  if (text === 'm') return type === 'note' ? '2x1' : '1x1'
+  return type === 'note' || type === 'photo' ? '2x2' : '1x1'
+}
+function cleanAction(raw) {
+  if (!raw || typeof raw !== 'object') return { kind: 'none', target: '' }
+  const kind = ['builtin', 'app', 'url', 'none'].includes(raw.kind) ? raw.kind : 'none'
+  let target = str(raw.target, 600)
+  if (kind === 'builtin' && !BUILTIN_ACTIONS.includes(target)) return { kind: 'none', target: '' }
+  if (kind === 'url' && !/^https?:\/\/\S+$/i.test(target)) return { kind: 'none', target: '' }
+  if (kind === 'none') target = ''
+  return { kind, target }
+}
+function cleanProps(type, rawProps, flat, depth) {
+  const p = { ...(flat || {}), ...(rawProps && typeof rawProps === 'object' ? rawProps : {}) }
+  if (type === 'icon') return {
+    label: str(p.label ?? p.title ?? p.name, 40),
+    emoji: str(p.emoji ?? p.icon, 8),
+    image: imageUrl(p.image),
+    action: cleanAction(p.action),
+  }
+  if (type === 'folder') return {
+    label: str(p.label ?? p.title ?? p.name, 40) || '文件夹',
+    emoji: str(p.emoji ?? p.icon, 8),
+    image: imageUrl(p.image),
+    children: depth < 2 && Array.isArray(p.children)
+      ? p.children.map(child => cleanItem(child, depth + 1)).filter(Boolean).slice(0, MAX_ITEMS) : [],
+  }
+  if (type === 'note') return {
+    title: str(p.title ?? p.label, 40),
+    text: str(p.text, 600),
+    emoji: str(p.emoji ?? p.icon, 8),
+    bg: color(p.bg),
+    paper: ['plain', 'sticky', 'kraft', 'lined'].includes(p.paper) ? p.paper : 'plain',
+  }
+  if (type === 'photo') return {
+    image: imageUrl(p.image ?? p.src),
+    caption: str(p.caption ?? p.text ?? p.title, 120),
+  }
+  // widget：status 状态 / countdown 倒数日 / code 代码片段 / app 已有自定义应用
+  const variant = ['status', 'countdown', 'code', 'app'].includes(p.variant)
+    ? p.variant : (p.refId ? 'app' : 'status')
+  return {
+    variant,
+    title: str(p.title ?? p.label, 40),
+    text: str(p.text, 600),
+    emoji: str(p.emoji ?? p.icon, 8),
+    bg: color(p.bg),
+    targetDate: str(p.targetDate ?? p.date, 32),
+    code: str(p.code, 4000),
+    refId: str(p.refId, 80),
+  }
+}
+function cleanItem(raw, depth = 0) {
   if (!raw || typeof raw !== 'object') return null
-  const kind = ['note', 'folder', 'widget'].includes(raw.kind) ? raw.kind : null
+  const type = ITEM_TYPES.includes(raw.type) ? raw.type
+    : ITEM_TYPES.includes(raw.kind) ? raw.kind : null
   const id = str(raw.id, 80)
-  if (!kind || !id) return null
-  const item = {
-    id, kind,
-    title: str(raw.title, 40),
-    text: str(raw.text, 600),
-    icon: str(raw.icon, 8),
-    size: ['s', 'm', 'l'].includes(raw.size) ? raw.size : 'm',
-    folderId: str(raw.folderId, 80) || null,
+  if (!type || !id) return null
+  const props = cleanProps(type, raw.props, raw, depth)
+  if (type === 'widget' && props.variant === 'app' && !props.refId) return null
+  if (type === 'photo' && !props.image) return null
+  return { id, type, size: cleanSize(raw.size, type), props, _folderId: str(raw.folderId, 80) || null }
+}
+function stripInternal(item) {
+  const { _folderId, ...rest } = item
+  if (rest.type === 'folder') rest.props = { ...rest.props, children: rest.props.children.map(stripInternal) }
+  return rest
+}
+function cleanItems(rawItems) {
+  const items = (Array.isArray(rawItems) ? rawItems : []).map(item => cleanItem(item)).filter(Boolean).slice(0, MAX_ITEMS)
+  // 旧 folderId 子项迁进文件夹 props.children，不丢。
+  const folders = new Map(items.filter(item => item.type === 'folder').map(item => [item.id, item]))
+  const top = []
+  for (const item of items) {
+    if (item._folderId && folders.has(item._folderId) && item.type !== 'folder') {
+      folders.get(item._folderId).props.children.push(item)
+    } else top.push(item)
   }
-  if (kind === 'widget') {
-    item.refId = str(raw.refId, 80)
-    if (!item.refId) return null
+  const seen = new Set()
+  const dedupe = list => list.filter(item => {
+    if (seen.has(item.id)) return false
+    seen.add(item.id)
+    if (item.type === 'folder') item.props.children = dedupe(item.props.children)
+    return true
+  })
+  return dedupe(top).map(stripInternal)
+}
+function cleanWallpaper(id, space) {
+  const raw = space.wallpaper && typeof space.wallpaper === 'object' ? space.wallpaper : {}
+  const mode = ['color', 'gradient', 'image'].includes(raw.mode) ? raw.mode : 'color'
+  const gradientRaw = raw.gradient && typeof raw.gradient === 'object' ? raw.gradient : {}
+  const wallpaper = {
+    mode,
+    color: color(raw.color) || color(space.themeBgColor) || DEFAULT_BG[id],
+    gradient: {
+      from: color(gradientRaw.from) || color(raw.gradientFrom) || DEFAULT_BG[id] || '#f4ecdd',
+      to: color(gradientRaw.to) || color(raw.gradientTo) || '#e6e9e2',
+      angle: Number.isFinite(Number(gradientRaw.angle ?? raw.gradientAngle))
+        ? Math.max(0, Math.min(360, Number(gradientRaw.angle ?? raw.gradientAngle))) : 160,
+    },
+    image: imageUrl(raw.image),
+    text: str(raw.text ?? space.wallpaperText, 24),
+    note: str(raw.note ?? space.note, 120),
   }
-  return item
+  if (wallpaper.mode === 'image' && !wallpaper.image) wallpaper.mode = 'color'
+  // themeBgColor 供索引签吸色：纯色取色、渐变取起始色、图片取已提取主色。
+  const themeBgColor = wallpaper.mode === 'gradient' ? wallpaper.gradient.from
+    : wallpaper.mode === 'image' ? (color(raw.themeBgColor) || color(space.themeBgColor) || wallpaper.color)
+    : wallpaper.color
+  return { wallpaper, themeBgColor }
 }
 function cleanSpace(id, raw) {
   const space = raw && typeof raw === 'object' ? raw : {}
-  const items = (Array.isArray(space.items) ? space.items : []).map(cleanItem).filter(Boolean).slice(0, MAX_ITEMS)
-  const folderIds = new Set(items.filter(item => item.kind === 'folder').map(item => item.id))
-  for (const item of items) if (item.folderId && !folderIds.has(item.folderId)) item.folderId = null
+  const { wallpaper, themeBgColor } = cleanWallpaper(id, space)
   return {
     id, tabLabel: TAB_LABELS[id],
     assistantId: str(space.assistantId, 180),
-    themeBgColor: color(space.themeBgColor) || DEFAULT_BG[id],
-    themeTextColor: contrastText(color(space.themeBgColor) || DEFAULT_BG[id]),
-    wallpaperText: str(space.wallpaperText, 24),
-    note: str(space.note, 120),
-    items,
+    wallpaper,
+    themeBgColor,
+    themeTextColor: contrastText(themeBgColor),
+    // 旧字段镜像保留，旧备份/旧代码读到不空。
+    wallpaperText: wallpaper.text,
+    note: wallpaper.note,
+    items: cleanItems(space.items),
+    appsMigrated: space.appsMigrated === true,
     hasUnreadUpdate: space.hasUnreadUpdate === true,
     lastUpdatedAt: typeof space.lastUpdatedAt === 'string' ? space.lastUpdatedAt : null,
   }
 }
 // assistants: [{id}] 顺序即 01/02 初始绑定；已存绑定只要助手还在就保持，
-// 助手增删时未绑定的房间按顺序补位，不串房。
+// 助手增删时未绑定的房间按顺序补位，不串房。初始 items 完全为空。
 export function normalizeMiniPhone(raw, assistants = []) {
   let data = raw
   if (typeof raw === 'string') { try { data = JSON.parse(raw) } catch { data = null } }
@@ -82,7 +189,7 @@ export function normalizeMiniPhone(raw, assistants = []) {
     }
   }
   return {
-    version: 1,
+    version: 2,
     activeSpaceId: SPACE_IDS.includes(source.activeSpaceId) ? source.activeSpaceId : 'public',
     openFolderId: str(source.openFolderId, 80) || null,
     spaces,
@@ -92,6 +199,9 @@ export function spaceForAssistant(state, assistantId) {
   return ['space_1', 'space_2'].map(id => state.spaces[id]).find(space => space.assistantId === assistantId) || null
 }
 const newId = () => 'mp-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
+const cloneState = state => normalizeMiniPhone(JSON.parse(JSON.stringify(state)), [
+  { id: state.spaces.space_1.assistantId }, { id: state.spaces.space_2.assistantId },
+].filter(row => row.id))
 
 function ownSpace(state, assistantId, args) {
   if (args && (args.assistantId !== undefined && args.assistantId !== assistantId)) {
@@ -108,101 +218,161 @@ function touch(space, now) {
   space.hasUnreadUpdate = true
   space.lastUpdatedAt = now
   space.themeTextColor = contrastText(space.themeBgColor)
+  space.wallpaperText = space.wallpaper.text
+  space.note = space.wallpaper.note
 }
 function viewOf(space, widgets) {
   return {
-    spaceId: space.id, tabLabel: space.tabLabel, themeBgColor: space.themeBgColor,
-    wallpaperText: space.wallpaperText, note: space.note,
-    items: space.items.map(item => ({ ...item })),
+    spaceId: space.id, tabLabel: space.tabLabel,
+    wallpaper: JSON.parse(JSON.stringify(space.wallpaper)),
+    themeBgColor: space.themeBgColor,
+    items: JSON.parse(JSON.stringify(space.items)),
     widgets: (widgets || []).map(row => ({ id: row.id, title: row.title })),
     lastUpdatedAt: space.lastUpdatedAt,
   }
 }
+// 递归找积木，返回 {item,parentList}；parentList 为所在数组（顶层或文件夹 children）。
+function locate(space, id) {
+  const walk = list => {
+    for (const item of list) {
+      if (item.id === id) return { item, parentList: list }
+      if (item.type === 'folder') {
+        const found = walk(item.props.children)
+        if (found) return found
+      }
+    }
+    return null
+  }
+  return walk(space.items)
+}
+function countItems(list) {
+  return list.reduce((sum, item) => sum + 1 + (item.type === 'folder' ? countItems(item.props.children) : 0), 0)
+}
+// 已有自定义应用迁进 items（只迁一次，appsMigrated 标记）；新挂组件时
+// ensureAppItem 把单个应用补进自己房间。返回是否改动。
+export function ensureAppItems(state, assistantId, widgets) {
+  const space = spaceForAssistant(state, assistantId)
+  if (!space) return false
+  let changed = false
+  for (const row of widgets || []) {
+    if (!row?.id) continue
+    const exists = JSON.stringify(space.items).includes('"refId":"' + row.id + '"')
+    if (!exists) {
+      space.items.push({
+        id: 'app-' + row.id, type: 'widget', size: '1x1',
+        props: { variant: 'app', title: str(row.title, 40), text: '', emoji: '', bg: '', targetDate: '', code: '', refId: row.id },
+      })
+      changed = true
+    }
+  }
+  if (!space.appsMigrated) { space.appsMigrated = true; changed = true }
+  return changed
+}
 // 助手工具执行：只动自己房间；view 只读。widgets 为自己现有自定义组件
-// [{id,title}]，供 move_item 把应用收进文件夹。返回 {state,result,changed}。
+// [{id,title}]。新操作 set_wallpaper/upsert_item/remove_item/reorder_items，
+// 旧 add_note/create_folder/update_item/move_item/reorder 兼容映射。
+// 返回 {state,result,changed}。
 export function applyMiniPhoneOperation(state, assistantId, args = {}, { widgets = [], now = new Date().toISOString() } = {}) {
-  const next = normalizeMiniPhone(JSON.parse(JSON.stringify(state)), [
-    { id: state.spaces.space_1.assistantId }, { id: state.spaces.space_2.assistantId },
-  ].filter(row => row.id))
+  const next = cloneState(state)
   const space = ownSpace(next, assistantId, args)
   const operation = str(args.operation, 32) || 'view'
   if (operation === 'view') return { state: next, result: { ok: true, ...viewOf(space, widgets) }, changed: false }
-  const find = id => space.items.find(item => item.id === id)
-  const requireTitle = (value, fallback) => {
-    const title = str(value, 40) || fallback
-    if (!title) throw Error('需要一个名称')
-    return title
-  }
   let result
   if (operation === 'set_wallpaper') {
-    if (args.themeBgColor !== undefined) {
-      const bg = color(args.themeBgColor)
-      if (!bg) throw Error('壁纸底色需为 #hex 或 rgb() 颜色')
-      space.themeBgColor = bg
+    const input = args.wallpaper && typeof args.wallpaper === 'object' ? args.wallpaper : args
+    const merged = {
+      ...space.wallpaper, ...input,
+      gradient: { ...space.wallpaper.gradient, ...(input.gradient && typeof input.gradient === 'object' ? input.gradient : {}) },
+      // 旧字段名兼容
+      ...(args.themeBgColor !== undefined ? { color: args.themeBgColor, mode: input.mode || 'color' } : {}),
+      ...(args.wallpaperText !== undefined ? { text: args.wallpaperText } : {}),
+      ...(args.note !== undefined ? { note: args.note } : {}),
     }
-    if (args.wallpaperText !== undefined) space.wallpaperText = str(args.wallpaperText, 24)
-    if (args.note !== undefined) space.note = str(args.note, 120)
-    result = { ok: true, message: '自己房间的壁纸已更新', themeBgColor: space.themeBgColor }
-  } else if (operation === 'add_note' || operation === 'create_folder') {
-    if (space.items.length >= MAX_ITEMS) throw Error('桌面放满了，先删掉一些再放')
-    const item = cleanItem({
-      id: newId(), kind: operation === 'add_note' ? 'note' : 'folder',
-      title: requireTitle(args.title, operation === 'add_note' ? '便签' : '文件夹'),
-      text: args.text, icon: args.icon, size: args.size,
-      folderId: operation === 'add_note' ? args.folderId : null,
-    })
-    if (item.folderId && find(item.folderId)?.kind !== 'folder') throw Error('目标文件夹不存在')
-    space.items.push(item)
-    result = { ok: true, id: item.id, message: operation === 'add_note' ? '便签已放到自己桌面' : '文件夹已建好' }
-  } else if (operation === 'update_item') {
-    const item = find(str(args.id, 80))
-    if (!item) throw Error('桌面上没有这个东西')
-    if (args.title !== undefined) item.title = requireTitle(args.title, item.title)
-    if (args.text !== undefined) item.text = str(args.text, 600)
-    if (args.icon !== undefined) item.icon = str(args.icon, 8)
-    if (args.size !== undefined) item.size = ['s', 'm', 'l'].includes(args.size) ? args.size : item.size
-    result = { ok: true, id: item.id, message: '已更新' }
+    if (input.mode === 'image' && !imageUrl(input.image)) throw Error('图片壁纸需要 image（https 链接或 data:image）')
+    if (input.mode === 'color' && input.color !== undefined && !color(input.color)) throw Error('壁纸底色需为 #hex 或 rgb() 颜色')
+    const cleaned = cleanWallpaper(space.id, { wallpaper: merged, themeBgColor: input.themeBgColor })
+    space.wallpaper = cleaned.wallpaper
+    space.themeBgColor = cleaned.themeBgColor
+    result = { ok: true, message: '自己房间的壁纸已更新', wallpaper: space.wallpaper, themeBgColor: space.themeBgColor }
+  } else if (operation === 'upsert_item' || operation === 'add_note' || operation === 'create_folder' || operation === 'update_item') {
+    const rawItem = args.item && typeof args.item === 'object' ? { ...args.item } : {}
+    if (operation === 'add_note') Object.assign(rawItem, { type: 'note', props: { title: args.title || '便签', text: args.text, emoji: args.icon } })
+    if (operation === 'create_folder') Object.assign(rawItem, { type: 'folder', props: { label: args.title || '文件夹', emoji: args.icon } })
+    if (operation === 'update_item') {
+      const found = locate(space, str(args.id, 80))
+      if (!found) throw Error('桌面上没有这个东西')
+      rawItem.id = found.item.id
+      rawItem.type = args.type || found.item.type
+      rawItem.size = args.size || found.item.size
+      rawItem.props = {
+        ...found.item.props,
+        ...(args.title !== undefined ? { title: args.title, label: args.title } : {}),
+        ...(args.text !== undefined ? { text: args.text } : {}),
+        ...(args.icon !== undefined ? { emoji: args.icon } : {}),
+        ...(args.props && typeof args.props === 'object' ? args.props : {}),
+      }
+    }
+    if (!rawItem.id) rawItem.id = newId()
+    if (args.size !== undefined && rawItem.size === undefined) rawItem.size = args.size
+    const item = cleanItem(rawItem)
+    if (!item) throw Error('积木无效：type 需为 icon/folder/note/photo/widget，photo 需 image，widget app 需 refId')
+    const clean = stripInternal(item)
+    const existing = locate(space, clean.id)
+    if (existing) {
+      existing.parentList[existing.parentList.indexOf(existing.item)] = clean
+      result = { ok: true, id: clean.id, message: '已更新' }
+    } else {
+      if (countItems(space.items) >= MAX_ITEMS) throw Error('桌面放满了，先删掉一些再放')
+      const folderId = str(args.folderId ?? rawItem.folderId, 80)
+      if (folderId) {
+        const folder = locate(space, folderId)?.item
+        if (!folder || folder.type !== 'folder') throw Error('目标文件夹不存在')
+        folder.props.children.push(clean)
+      } else space.items.push(clean)
+      result = { ok: true, id: clean.id, message: '已放到自己桌面' }
+    }
   } else if (operation === 'remove_item') {
-    const item = find(str(args.id, 80))
-    if (!item) throw Error('桌面上没有这个东西')
+    const found = locate(space, str(args.id, 80))
+    if (!found) throw Error('桌面上没有这个东西')
+    found.parentList.splice(found.parentList.indexOf(found.item), 1)
     // 删文件夹不删里面的东西：子项回到桌面顶层。
-    for (const child of space.items) if (child.folderId === item.id) child.folderId = null
-    space.items = space.items.filter(row => row.id !== item.id)
-    result = { ok: true, message: item.kind === 'widget' ? '应用已移回桌面' : '已移除' }
+    if (found.item.type === 'folder') space.items.push(...found.item.props.children)
+    result = { ok: true, message: '已移除' }
   } else if (operation === 'move_item') {
     const folderId = args.folderId === null || args.folderId === '' || args.folderId === undefined
       ? null : str(args.folderId, 80)
-    if (folderId && find(folderId)?.kind !== 'folder') throw Error('目标文件夹不存在')
-    let item = args.id ? find(str(args.id, 80)) : null
-    if (!item && args.refId) {
+    const folder = folderId ? locate(space, folderId)?.item : null
+    if (folderId && (!folder || folder.type !== 'folder')) throw Error('目标文件夹不存在')
+    let found = args.id ? locate(space, str(args.id, 80)) : null
+    if (!found && args.refId) {
       const refId = str(args.refId, 80)
       if (!(widgets || []).some(row => row.id === refId)) throw Error('这个应用不在你自己的桌面上')
-      item = space.items.find(row => row.kind === 'widget' && row.refId === refId)
-      if (!item) {
+      const walk = list => list.find(item => item.type === 'widget' && item.props.refId === refId)
+        || list.filter(item => item.type === 'folder').map(item => walk(item.props.children)).find(Boolean)
+      const item = walk(space.items)
+      if (item) found = locate(space, item.id)
+      else {
         if (!folderId) return { state: next, result: { ok: true, message: '它本来就在桌面顶层' }, changed: false }
-        item = cleanItem({ id: newId(), kind: 'widget', refId, title: str(args.title, 40), icon: args.icon, folderId })
-        space.items.push(item)
+        folder.props.children.push({
+          id: 'app-' + refId, type: 'widget', size: '1x1',
+          props: { variant: 'app', title: str(args.title, 40), text: '', emoji: '', bg: '', targetDate: '', code: '', refId },
+        })
         touch(space, now)
-        return { state: next, result: { ok: true, id: item.id, message: '应用已收进文件夹' }, changed: true }
+        return { state: next, result: { ok: true, message: '应用已收进文件夹' }, changed: true }
       }
     }
-    if (!item) throw Error('桌面上没有这个东西')
-    if (item.kind === 'folder' && folderId) throw Error('文件夹不能再套进文件夹')
-    if (item.kind === 'widget' && !folderId) {
-      space.items = space.items.filter(row => row.id !== item.id)
-      result = { ok: true, message: '应用已移回桌面顶层' }
-    } else {
-      item.folderId = folderId
-      result = { ok: true, id: item.id, message: folderId ? '已收进文件夹' : '已移回桌面顶层' }
-    }
-  } else if (operation === 'reorder') {
+    if (!found) throw Error('桌面上没有这个东西')
+    if (found.item.type === 'folder' && folderId) throw Error('文件夹不能再套进文件夹')
+    found.parentList.splice(found.parentList.indexOf(found.item), 1)
+    if (folder) folder.props.children.push(found.item)
+    else space.items.push(found.item)
+    result = { ok: true, id: found.item.id, message: folder ? '已收进文件夹' : '已移回桌面顶层' }
+  } else if (operation === 'reorder_items' || operation === 'reorder') {
     const ids = Array.isArray(args.ids) ? args.ids.map(id => str(id, 80)).filter(Boolean) : []
-    const top = space.items.filter(item => !item.folderId)
-    const rest = space.items.filter(item => item.folderId)
-    const byId = new Map(top.map(item => [item.id, item]))
+    const byId = new Map(space.items.map(item => [item.id, item]))
     const ordered = ids.map(id => byId.get(id)).filter(Boolean)
-    for (const item of top) if (!ordered.includes(item)) ordered.push(item)
-    space.items = [...ordered, ...rest]
+    for (const item of space.items) if (!ordered.includes(item)) ordered.push(item)
+    space.items = ordered
     result = { ok: true, message: '桌面摆放顺序已更新' }
   } else {
     throw Error('不支持的桌面操作：' + operation)
@@ -212,13 +382,11 @@ export function applyMiniPhoneOperation(state, assistantId, args = {}, { widgets
 }
 // 他进该空间后消除呼吸微光点；activeSpaceId 一并记录（下次打开停在哪）。
 export function enterSpace(state, spaceId) {
-  const next = normalizeMiniPhone(JSON.parse(JSON.stringify(state)), [
-    { id: state.spaces.space_1.assistantId }, { id: state.spaces.space_2.assistantId },
-  ].filter(row => row.id))
+  const next = cloneState(state)
   if (!SPACE_IDS.includes(spaceId)) return next
   next.activeSpaceId = spaceId
   next.spaces[spaceId].hasUnreadUpdate = false
-  if (next.openFolderId && !next.spaces[spaceId].items.some(item => item.id === next.openFolderId)) {
+  if (next.openFolderId && !locate(next.spaces[spaceId], next.openFolderId)) {
     next.openFolderId = null
   }
   return next

@@ -47,7 +47,8 @@ try{
  const tabs=await wait(()=>all('.mini-space-tab').length===3&&all('.mini-space-tab'),'没有三空间侧签')
  check(tabs.map(b=>b.textContent.trim()).join('|')==='○|01|02','侧签标识不对:'+tabs.map(b=>b.textContent))
  check(q('[data-space="public"]')&&q('.qj-phone-calendar'),'公共客厅缺日历小游戏行')
- check(!q('.phone-launcher-dock')&&!q('.phone-icon-grid'),'公共客厅不应有 Dock 或应用网格')
+ check(!q('.phone-launcher-dock')&&!q('.mini-canvas-grid'),'公共客厅不应有 Dock 或私人画布')
+ check(q('.mini-public-sugar'),'糖罐应挪到公共客厅')
  check(!q('.qj-topbar '+btn('切换助手')),'小手机仍在全页切换助手')
  check(resolveDesktopSlot(people,'a',1)==='shared-id'&&resolveDesktopSlot(people,'b',1)==='shared-id','桌面位置没有指向主人')
  let denied=false;try{resolveDesktopSlot(people,'a',2)}catch{denied=true}
@@ -57,10 +58,10 @@ try{
  await click('[data-space-tab="space_1"]')
  const dock=await wait(()=>q('.phone-launcher-dock'),'01 房间缺底部五入口')
  check([...dock.children].map(b=>b.getAttribute('aria-label')).join()==='聊天,通话,记忆回廊,夜梦回响,私人相册'&&!dock.textContent.trim(),'底栏不是五个纯图标')
- check(all('.phone-icon-grid [data-phone-icon-slot]').length===1&&q(btn('小晏五子棋'))&&!q(btn('言朔五子棋')),'01 房间串了另一位的应用')
- check(q('.mini-space-folder')&&q('.mini-space-note'),'01 房间缺文件夹或便签')
+ check(all('.mini-canvas-grid [data-mini-item]').length===3&&q(btn('小晏五子棋'))&&!q(btn('言朔五子棋')),'01 房间串了另一位的应用或旧桌面未迁移进 items')
+ check(q('.mini-item-folder')&&q('.mini-item-note'),'01 房间缺文件夹或便签积木')
  check(!q('[data-space-tab="space_1"] .mini-space-dot'),'进入房间后微光点未消除')
- q('.mini-space-folder').click()
+ q('.mini-item-folder').click()
  await wait(()=>q('.mini-folder-overlay'),'文件夹未原地展开')
  q('.mini-folder-overlay').click()
  await wait(()=>!q('.mini-folder-overlay'),'点空白未收起文件夹')
@@ -93,7 +94,7 @@ try{
  await click('.qj-topbar '+btn('切换助手'))
  await wait(()=>q('[data-memory-owner=b]'),'记忆页内切换助手失败')
  handleBack()
- await wait(()=>q('[data-space="space_1"]')&&all('.phone-icon-grid [data-phone-icon-slot]').length===1,'切回后房间不对')
+ await wait(()=>q('[data-space="space_1"]')&&q(btn('小晏五子棋')),'切回后房间不对')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>

@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {applyMiniPhoneOperation,contrastText,enterSpace,MINI_PHONE_KEY,normalizeMiniPhone,spaceForAssistant} from '../src/miniPhone.mjs'
+import {applyMiniPhoneOperation,contrastText,ensureAppItems,enterSpace,MINI_PHONE_KEY,normalizeMiniPhone,spaceForAssistant} from '../src/miniPhone.mjs'
 import {categoryOfLocalKey} from '../src/backupPlan.mjs'
 import {collectBackupLocal,localKeysForRestore,makeBackupEnvelope} from '../src/backups.mjs'
 
@@ -30,7 +30,7 @@ test('assistant edits only own room; unread dot set then cleared on enter',()=>{
  const folderId=out.result.id
  out=applyMiniPhoneOperation(state,'yan',{operation:'move_item',refId:'gomoku',folderId}, {widgets})
  state=out.state
- assert.equal(state.spaces.space_1.items.find(i=>i.kind==='widget').folderId,folderId)
+ assert.equal(state.spaces.space_1.items.find(i=>i.type==='folder').props.children[0].props.refId,'gomoku')
  out=applyMiniPhoneOperation(state,'yan',{operation:'add_note',title:'便签',text:'今天也要好好吃饭'}, {widgets})
  state=out.state
  // 改另一位 / 公共空间一律拒绝
@@ -39,7 +39,7 @@ test('assistant edits only own room; unread dot set then cleared on enter',()=>{
  // 删文件夹不删子项
  out=applyMiniPhoneOperation(state,'yan',{operation:'remove_item',id:folderId}, {widgets})
  state=out.state
- assert.equal(state.spaces.space_1.items.find(i=>i.kind==='widget').folderId,null)
+ assert.ok(state.spaces.space_1.items.some(i=>i.type==='widget'&&i.props.refId==='gomoku'))
  // 他进空间消除微光并记住停留空间
  state=enterSpace(state,'space_1')
  assert.equal(state.activeSpaceId,'space_1')
@@ -55,4 +55,68 @@ test('mini phone state rides full backup and settings category',()=>{
  const payload=makeBackupEnvelope('full',{[MINI_PHONE_KEY]:'{"version":1}'})
  assert.equal(localKeysForRestore(payload,'full')[MINI_PHONE_KEY],'{"version":1}')
  assert.equal(categoryOfLocalKey(MINI_PHONE_KEY),'settings')
+})
+
+test('private rooms start completely empty, no default icons',()=>{
+ const state=normalizeMiniPhone(null,people)
+ assert.deepEqual(state.spaces.space_1.items,[])
+ assert.deepEqual(state.spaces.space_2.items,[])
+ assert.equal(state.version,2)
+})
+test('wallpaper color gradient image modes drive tab colour',()=>{
+ let state=normalizeMiniPhone(null,people)
+ let out=applyMiniPhoneOperation(state,'yan',{operation:'set_wallpaper',wallpaper:{mode:'gradient',gradient:{from:'#223044',to:'#7a4a5a',angle:120},text:'夜航'}})
+ state=out.state
+ assert.equal(state.spaces.space_1.wallpaper.mode,'gradient')
+ assert.equal(state.spaces.space_1.themeBgColor,'#223044')
+ assert.equal(state.spaces.space_1.wallpaperText,'夜航')
+ out=applyMiniPhoneOperation(state,'yan',{operation:'set_wallpaper',wallpaper:{mode:'image',image:'https://example.com/a.jpg',themeBgColor:'#334455'}})
+ state=out.state
+ assert.equal(state.spaces.space_1.themeBgColor,'#334455')
+ assert.throws(()=>applyMiniPhoneOperation(state,'yan',{operation:'set_wallpaper',wallpaper:{mode:'image',image:'javascript:alert(1)'}}),/图片壁纸/)
+})
+test('upsert all block types, reorder, folder children',()=>{
+ let state=normalizeMiniPhone(null,people)
+ const up=(item,extra={})=>{const out=applyMiniPhoneOperation(state,'yan',{operation:'upsert_item',item,...extra});state=out.state;return out.result.id}
+ const iconId=up({type:'icon',size:'1x1',props:{label:'通话',emoji:'📞',action:{kind:'builtin',target:'phone-call'}}})
+ up({type:'note',size:'2x2',props:{title:'便签',text:'好好吃饭',paper:'sticky'}})
+ up({type:'photo',size:'2x2',props:{image:'https://example.com/p.jpg',caption:'那天'}})
+ up({type:'widget',size:'4x1',props:{variant:'countdown',title:'见面',targetDate:'2027-01-01'}})
+ const folderId=up({type:'folder',size:'1x1',props:{label:'小角落',emoji:'🗂',children:[{id:'c1',type:'note',size:'2x1',props:{text:'藏起来的'}}]}})
+ assert.equal(state.spaces.space_1.items.length,5)
+ assert.equal(state.spaces.space_1.items.find(i=>i.id===folderId).props.children[0].props.text,'藏起来的')
+ // 更新同一 id 不新增；非法动作降为 none
+ up({id:iconId,type:'icon',size:'1x1',props:{label:'打给他',emoji:'📞',action:{kind:'url',target:'javascript:x'}}})
+ assert.equal(state.spaces.space_1.items.length,5)
+ assert.equal(state.spaces.space_1.items[0].props.action.kind,'none')
+ const ids=state.spaces.space_1.items.map(i=>i.id).reverse()
+ state=applyMiniPhoneOperation(state,'yan',{operation:'reorder_items',ids}).state
+ assert.deepEqual(state.spaces.space_1.items.map(i=>i.id),ids)
+ assert.equal(state.spaces.space_2.items.length,0)
+})
+test('legacy v1 desktop migrates without loss',()=>{
+ const legacy={version:1,activeSpaceId:'space_1',spaces:{
+  public:{id:'public',items:[]},
+  space_1:{id:'space_1',assistantId:'yan',themeBgColor:'#223044',wallpaperText:'夜航',note:'桌边话',items:[
+   {id:'f1',kind:'folder',title:'小游戏',icon:'🎮',size:'m',folderId:null},
+   {id:'w1',kind:'widget',refId:'gomoku',title:'五子棋',size:'m',folderId:'f1'},
+   {id:'n1',kind:'note',title:'便签',text:'今天也要好好吃饭',size:'l',folderId:null},
+  ]},
+  space_2:{id:'space_2',assistantId:'shuo',items:[]}}}
+ const state=normalizeMiniPhone(JSON.stringify(legacy),people)
+ const room=state.spaces.space_1
+ assert.equal(room.wallpaper.mode,'color')
+ assert.equal(room.wallpaper.color,'#223044')
+ assert.equal(room.wallpaper.text,'夜航')
+ assert.equal(room.items.length,2)
+ assert.equal(room.items[0].type,'folder')
+ assert.equal(room.items[0].props.children[0].props.refId,'gomoku')
+ assert.equal(room.items[1].size,'2x2')
+})
+test('existing custom apps migrate into items once',()=>{
+ const state=normalizeMiniPhone(null,people)
+ assert.equal(ensureAppItems(state,'yan',[{id:'gomoku',title:'五子棋'}]),true)
+ assert.equal(state.spaces.space_1.items[0].props.refId,'gomoku')
+ assert.equal(ensureAppItems(state,'yan',[{id:'gomoku',title:'五子棋'}]),false)
+ assert.equal(state.spaces.space_1.items.length,1)
 })
