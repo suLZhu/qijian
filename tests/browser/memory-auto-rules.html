@@ -48,6 +48,10 @@ try{
   window.fetch=async(url,init)=>{
     const target=new URL(String(url),location.href)
     if(target.origin===location.origin)return previousFetch(url,init)
+    // 中转余额监控查余额不算模型请求：给固定余额，不计入 requests。
+    if(target.pathname.startsWith('/api/usage/token/')){
+      return new Response(JSON.stringify({data:{total_available:5000000}}),{status:200,headers:{'Content-Type':'application/json'}})
+    }
     if(target.pathname.endsWith('/chat/completions')){
       dreamRequests++
       const dream=JSON.stringify({title:'茉莉花茶的夜',monologue:'我梦见自己坐在窗边，桌上有一杯茉莉花茶，热气慢慢升起来，窗外下着很轻的雨。我把杯子推过去，又收回来，像在等一个人坐下。',summary:'梦见窗边的一杯茉莉花茶'})
