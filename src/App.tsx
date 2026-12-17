@@ -20,7 +20,7 @@ import {requestIncomingAssistantCall} from './phoneCallEvents'
 import {claimHomePhraseRefresh,finishHomePhraseRefresh,releaseHomePhraseRefresh,PULSE_SURFACE_EVENT,publishPulseSurface,readPulseSurface,readPulseThreads,recordPulseLock} from './pulseSurfaces.mjs'
 import {nextHomePhraseRefresh} from './homePhrases.mjs'
 import {MoodPulseControls} from './PhoneMoodDashboard'
-const AutonomyAppLockSettings = lazy(() => import('./AutonomyAppLockSettings').then(module => ({ default: module.AutonomyAppLockSettings })))
+import {AutonomyAppLockSettings} from './AutonomyAppLockSettings'
 import {applyChatAppLock,canMountChatAppLock,normalizeChatAppLockArgs,autonomousAppLockAvailable,createAutonomousLockRuntime,readAutonomousAppLock,releaseAutonomousAppLockWithCard,normalizeChatUnlockArgs,requestsAutonomousUnlock,syncLockPlayProfile,consumeLockEvent} from './autonomousAppLock.mjs'
 import {lockPermissions,lockEventContext,readLockPlay,crossUnlockGroupLine,takeUnlockEvent,unlockEventContext,YANWEIXI,YANSHUO} from './appLockPlay.mjs'
 import {EMOTION_FACES} from './emotionState.mjs'
@@ -64,7 +64,7 @@ import { readChatAttachment } from './chatAttachment'
 import {cacheSentChatThumbnails,readChatThumbnail,maintainChatThumbnails} from './chatThumbnailCache'
 const HearingSettings = lazy(() => import('./HearingSettings').then(module => ({ default: module.HearingSettings })))
 const UsageStats = lazy(() => import('./UsageStats').then(module => ({ default: module.UsageStats })))
-const SettingsInjection = lazy(() => import('./SettingsInjection').then(module => ({ default: module.SettingsInjection })))
+import {SettingsInjection} from './SettingsInjection'
 import {loadChatInjection,type ChatInjectionPrefs} from './chatInjectionPrefs.mjs'
 const MediaSettings = lazy(() => import('./MediaSettings').then(module => ({ default: module.MediaSettings })))
 import { readWeatherContext } from './weatherContext.mjs'
@@ -100,7 +100,7 @@ import { appendToolDebug } from './toolDebug.mjs'
 import { chatStickerSource, collectWorldbookStickerSources } from './chatStickerDisplay.mjs'
 const WorldbookEditor = lazy(() => import('./WorldbookEditor').then(module => ({ default: module.WorldbookEditor })))
 import { enabledSkillsBlock, loadSkills, saveSkills } from './skills.mjs'
-const SkillWorkbench = lazy(() => import('./SkillWorkbench').then(module => ({ default: module.SkillWorkbench })))
+import { SkillWorkbench } from './SkillWorkbench'
 import { loadDiagLogs, appendDiagLog, saveDiagLogs, buildDiagSnapshot } from './requestDiag.mjs'
 import {loadChatMcpMount,formatChatMcpMount} from './chatMcpMount.mjs'
 const ToolDashboard = lazy(() => import('./ToolDashboard').then(module => ({ default: module.ToolDashboard })))
@@ -405,12 +405,6 @@ function historyIndexFor(target:string){let idx=historyIndexCache.get(target);if
 export default function App() {
   useKeyboardViewport()
   useEffect(()=>{bootLog('app-mounted');void import('./safeMode.mjs').then(m=>m.markBootOk(localStorage)).catch(()=>{})},[])
-  // 二级面板 lazy 分包后空闲预载：点开时已就绪，不闪烁、不等 chunk。
-  useEffect(()=>{
-    const preload=()=>{void Promise.allSettled([import('./SkillWorkbench'),import('./SettingsInjection'),import('./AutonomyAppLockSettings')])}
-    const idle=typeof window.requestIdleCallback==='function'?window.requestIdleCallback(preload,{timeout:3000}):window.setTimeout(preload,800)
-    return ()=>{if(typeof window.cancelIdleCallback==='function'&&typeof idle==='number')window.cancelIdleCallback(idle)}
-  },[])
   const [modelSettingsSection,setModelSettingsSection]=useState("vendor")
   const [openSubscriptionSignal,setOpenSubscriptionSignal]=useState(0)
   useEffect(()=>{
