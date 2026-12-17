@@ -402,9 +402,8 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
               {space.wallpaper.text&&<span>{space.wallpaper.text}</span>}
               {space.wallpaper.note&&<small>{space.wallpaper.note}</small>}
             </div>}
-            {space.items.length
-              ?<div className="mini-canvas-grid" aria-label="私人桌面">{space.items.map(renderItem)}</div>
-              :<p className="mini-space-empty">这间房还空着，等他自己布置。</p>}
+            <div className="mini-canvas-grid" aria-label="私人桌面">{space.items.map(renderItem)}</div>
+            {!space.items.length&&<p className="mini-space-empty">这间房还空着，等他自己布置。</p>}
           </div>
           <nav className="phone-launcher-dock" aria-label="小手机固定应用">
             {dockApps.map(([id,label,Icon])=><button type="button" key={id} className="phone-app-icon" aria-label={label} title={label} onClick={()=>open(id,owner)}><Icon size={24}/></button>)}

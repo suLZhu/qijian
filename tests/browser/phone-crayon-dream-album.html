@@ -17,7 +17,7 @@ const check=(ok,why)=>{if(!ok)throw Error(why)}
 const click=async s=>(await wait(()=>q(s),'缺少 '+s)).click()
 const clear=el=>getComputedStyle(el).backgroundColor==='rgba(0, 0, 0, 0)'
 function checkDesktop(){
-  const tiles=all('.phone-icon-grid .phone-app-icon,.phone-launcher-dock .phone-app-icon')
+  const tiles=all('.phone-launcher-dock .phone-app-icon')
   check(tiles.length>=5&&tiles.every(el=>clear(el)&&el.getBoundingClientRect().height>=40&&el.querySelector('.ui-icon-image')),'桌面图标仍有实底或失去点击区域')
   const dock=q('.phone-launcher-dock')
   check(clear(dock)&&getComputedStyle(dock).borderTopWidth!=='0px','固定入口仍有色块或丢失分隔线')

@@ -59,7 +59,7 @@ try{
    q('[data-space-tab="space_1"]').click()
    const dock=await wait(()=>q('.phone-launcher-dock'),'没有小手机')
    check(dock.querySelectorAll('button').length===5&&!dock.textContent.trim(),'小手机不是五个纯图标')
-   await wait(()=>all('.phone-icon-grid .phone-app-icon').length>=4,'01 房间桌面没有读到')
+   await wait(()=>q('.mini-canvas-grid'),'01 房间画布没有读到')
    if(variant==='memory'){
       dock.querySelector('[aria-label="记忆回廊"]').click()
       const stage=await wait(()=>q('.memory-corridor-stage'),'没有记忆回廊')

@@ -57,7 +57,7 @@ try{
  check(row('确认后仍然保留'),'删除影响未选消息')
  await click(()=>labelled('打开小手机'),'小手机')
  await click(()=>q('[data-space-tab="space_1"]'),'进 01 房间')
- await until(()=>q('.phone-app-icon[aria-label="五子棋"]'),'删除聊天中的微件消息不应移除桌面程序')
+ await until(()=>q('.mini-canvas-grid button[aria-label="五子棋"]'),'删除聊天中的微件消息不应移除桌面程序')
  await click(()=>labelled('返回'),'返回聊天')
 
  await click(()=>q('.qj-chat-topbar [aria-label="返回"]'),'回到主页')
