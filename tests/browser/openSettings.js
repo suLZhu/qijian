@@ -22,11 +22,16 @@ export async function openSettings() {
   return find('.qj-settings-page')
 }
 export async function openPhone() {
-  if(document.querySelector('.phone-launcher-home'))return find('.phone-launcher-home')
-  const chatShortcut=document.querySelector('.qj-chat-phone')
-  if(chatShortcut)chatShortcut.click()
-  else{await returnToHome();(await find('.qj-bottom [data-destination=phone]')).click()}
-  return find('.phone-launcher')
+  if(!document.querySelector('.phone-launcher-home')){
+    const chatShortcut=document.querySelector('.qj-chat-phone')
+    if(chatShortcut)chatShortcut.click()
+    else{await returnToHome();(await find('.qj-bottom [data-destination=phone]')).click()}
+    await find('.phone-launcher')
+  }
+  // 三空间默认公共客厅；桌面类 fixture 进 01 私人房间看应用与 Dock。
+  const tab=document.querySelector('[data-space-tab="space_1"]')
+  if(tab&&tab.getAttribute('aria-pressed')!=='true')tab.click()
+  return find('.phone-launcher-home')
 }
 
 export async function returnToHome() {

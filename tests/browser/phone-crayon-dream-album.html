@@ -55,6 +55,8 @@ try {
   ]})
   const root=createRoot(q('#app'));root.render(React.createElement(App))
   await click('.qj-bottom [data-destination=phone]')
+  await wait(()=>q('[data-space-tab="space_1"]'),'小手机三空间未打开')
+  q('[data-space-tab="space_1"]').click()
   await wait(()=>q('.phone-launcher-dock'),'小手机桌面未打开')
   checkDesktop()
   await click('.phone-app-icon[aria-label="夜梦回响"]')
