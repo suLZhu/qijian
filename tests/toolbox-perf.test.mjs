@@ -35,4 +35,4 @@ test('说明页：正文展开才渲染，整页懒挂载', () => {
 
 // CI rerun marker 6.47
 // rerun2
-// CI rerun marker 6.48
+// CI rerun marker 6.49
