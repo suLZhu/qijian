@@ -44,7 +44,7 @@ import {desktopPlayers} from './phoneDesktopSharing.mjs'
 import {normalizeWidgetCommand,type WidgetBridge} from './phoneWidgetBridge.mjs'
 import {readGomokuBridgeState} from './phoneWidgets/gomoku.mjs'
 import {createMemoryRecord} from './memoryGovernance'
-const WorkflowPanel = lazy(() => import('./WorkflowPanel').then(module => ({ default: module.WorkflowPanel })))
+import {WorkflowPanel} from './WorkflowPanel'
 import {acknowledgeWorkflowDelivery,pendingWorkflowDeliveries} from './workflowDelivery'
 import {readWorkflows,WORKFLOW_EVENT,WORKFLOW_STORAGE_KEY} from './workflows.mjs'
 import {isAssistantWorkflowTool,runAssistantWorkflowTool} from './workflowAssistantTools.mjs'
@@ -76,7 +76,7 @@ import { synthesizeConfiguredSpeech, generatedVoiceFile, readAssistantSpeechSett
 import { DEFAULT_HEARING_PATH, recognizeAudio, validateHearingConfig, type HearingConfig } from './hearingProtocol.mjs'
 import { realtimeTranscriptionConfig } from './hearingRealtime.mjs'
 import { splitSpeakable } from './voicePipeline.mjs'
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState, useRef, type FormEvent, type ChangeEvent } from 'react'
+import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useState, useRef, type FormEvent, type ChangeEvent } from 'react'
 import './App.css'
 import AppLayout from './AppLayout'
 const ThemeSettings = lazy(() => import('./ThemeSettings').then(module => ({ default: module.ThemeSettings })))
@@ -89,7 +89,7 @@ import { DEFAULT_THEME,themeStyle,type ThemePrefs,type CustomAssets,EMPTY_ASSETS
 import { LEGACY_ASSISTANTS, DEFAULT_DISPLAY_NAMES, migrateLocalStorage, toAssistantId, type AssistantRecord } from './assistantIdentity'
 import { assistantStateIds, assistantStateMap } from './assistantState.mjs'
 import { blankCard, type CharacterCard } from './characterCard'
-const CharacterSettings = lazy(() => import('./CharacterSettings').then(module => ({ default: module.CharacterSettings })))
+import { CharacterSettings } from './CharacterSettings'
 import type { WorldEntry } from './WorldbookEditor'
 import { isWorldGroupMuted } from './worldbookGroups.mjs'
 import { worldEntryMatches } from './worldbookMatch.mjs'
@@ -407,7 +407,7 @@ export default function App() {
   useEffect(()=>{bootLog('app-mounted');void import('./safeMode.mjs').then(m=>m.markBootOk(localStorage)).catch(()=>{})},[])
   // 二级面板 lazy 分包后空闲预载：点开时已就绪，不闪烁、不等 chunk。
   useEffect(()=>{
-    const preload=()=>{void Promise.allSettled([import('./WorkflowPanel'),import('./SkillWorkbench'),import('./SettingsInjection'),import('./AutonomyAppLockSettings'),import('./CharacterSettings')])}
+    const preload=()=>{void Promise.allSettled([import('./SkillWorkbench'),import('./SettingsInjection'),import('./AutonomyAppLockSettings')])}
     const idle=typeof window.requestIdleCallback==='function'?window.requestIdleCallback(preload,{timeout:3000}):window.setTimeout(preload,800)
     return ()=>{if(typeof window.cancelIdleCallback==='function'&&typeof idle==='number')window.cancelIdleCallback(idle)}
   },[])
@@ -4420,7 +4420,7 @@ export default function App() {
         return {added, skipped}
       }} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles}/>}
     renderResource={(kind,worldAssistant)=> <ResourceLibrary key={kind} only={kind} worldAssistant={worldAssistant} mcp={mcpSettings} people={assistants.map(a=>a.id)} worldEntries={worldEntries} setWorldEntries={setWorldEntries} modelProfiles={modelProfiles} setModelProfiles={setModelProfiles} bindings={bindings} setBindings={setBindings} displayName={displayName}/>}
-    renderWorkflow={(scope,defaultAssistant)=><Suspense fallback={<p role="status">正在加载自主生活…</p>}><WorkflowPanel scope={scope} defaultAssistant={defaultAssistant}
+    renderWorkflow={(scope,defaultAssistant)=><WorkflowPanel scope={scope} defaultAssistant={defaultAssistant}
       people={assistants.map(a=>({id:a.id,name:displayName(a.id)}))}
       workflows={workflows}
       onTrialRun={trialRunAlarm}
@@ -4432,7 +4432,7 @@ export default function App() {
           ? '已转 '+migrated.length+' 个为工作流（'+migrated.map(m=>m.kind==='routine'?m.name+' 每天 '+m.time:m.name).join('、')+'），旧数据保留。'+(skipped.length?'另有 '+skipped.length+' 个手动/已停用的未转。':'')
           : '没有可转的启用中旧工作流。'+WORKFLOW_RETIRED_NOTE
       }}
-    /></Suspense>}
+    />}
     pending={pendingSends[pendingScopeKey(person,activeConversationIds[person]||'')]}
     onCancelPending={cancelPending}
     onEditPending={editPendingText}
@@ -4516,7 +4516,7 @@ function AssistantProfile(p: any) {
     {avatarError&&<p className="ap-avatar-error" role="alert">{avatarError}</p>}
     <div className="ap-tabs" role="tablist" aria-label="助手档案">{tabs.map(([key,label])=><button type="button" role="tab" aria-selected={tab===key} className={'ap-tab'+(tab===key?' active':'')} key={key} onClick={()=>setTab(key)}>{label}</button>)}</div>
     <div className="ap-body">
-      {tab==='人物'&&<Suspense fallback={<p role="status">正在加载人物…</p>}><CharacterSettings key={person} voiceAssistantId={person} value={card} onSave={(v:CharacterCard)=>p.setCharacters((x:Record<Person,CharacterCard>)=>({...x,[person]:v}))} hideAvatar/></Suspense>}
+      {tab==='人物'&&<CharacterSettings key={person} voiceAssistantId={person} value={card} onSave={(v:CharacterCard)=>p.setCharacters((x:Record<Person,CharacterCard>)=>({...x,[person]:v}))} hideAvatar/>}
       {tab==='用户'&&<UserSettingsEditor value={userValue} onChange={patchUser}/>}
     </div>
   </div>
