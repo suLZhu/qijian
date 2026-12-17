@@ -10,11 +10,18 @@ import puppeteer from 'puppeteer-core'
 // real composer, model transport, streaming tool loop and desktop storage.
 const gameTitle='五子棋联调'
 const toolResults=[]
+let balanceQuota=5000000
 const model=createServer(async(req,res)=>{
   res.setHeader('Access-Control-Allow-Origin','*')
   res.setHeader('Access-Control-Allow-Headers','authorization,content-type')
   res.setHeader('Access-Control-Allow-Methods','POST,OPTIONS')
   if(req.method==='OPTIONS'){res.writeHead(204).end();return}
+  // 中转余额监控：自定义供应商默认查 /api/usage/token/，mock 给递减余额模拟真实扣费。
+  if(req.url?.startsWith('/api/usage/token/')&&req.method==='GET'){
+    balanceQuota-=25000
+    res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({data:{total_available:balanceQuota}}))
+    return
+  }
   if(req.url!=='/v1/chat/completions'||req.method!=='POST'){res.writeHead(404).end();return}
   let raw=''
   for await(const chunk of req)raw+=chunk
