@@ -405,6 +405,12 @@ function historyIndexFor(target:string){let idx=historyIndexCache.get(target);if
 export default function App() {
   useKeyboardViewport()
   useEffect(()=>{bootLog('app-mounted');void import('./safeMode.mjs').then(m=>m.markBootOk(localStorage)).catch(()=>{})},[])
+  // 二级面板 lazy 分包后空闲预载：点开时已就绪，不闪烁、不等 chunk。
+  useEffect(()=>{
+    const preload=()=>{void Promise.allSettled([import('./WorkflowPanel'),import('./SkillWorkbench'),import('./SettingsInjection'),import('./AutonomyAppLockSettings'),import('./CharacterSettings')])}
+    const idle=typeof window.requestIdleCallback==='function'?window.requestIdleCallback(preload,{timeout:3000}):window.setTimeout(preload,800)
+    return ()=>{if(typeof window.cancelIdleCallback==='function'&&typeof idle==='number')window.cancelIdleCallback(idle)}
+  },[])
   const [modelSettingsSection,setModelSettingsSection]=useState("vendor")
   const [openSubscriptionSignal,setOpenSubscriptionSignal]=useState(0)
   useEffect(()=>{
