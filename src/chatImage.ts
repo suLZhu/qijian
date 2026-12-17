@@ -5,12 +5,14 @@ import {modelListUrl,orderedKeys,type Vendor} from './vendors.mjs'
 import type {SubscriptionAccount} from './subscriptionChannels.mjs'
 import {subscriptionToken} from './subscriptionAccountCatalog.mjs'
 import {IMAGE_RATIOS,IMAGE_QUALITIES,imageOutputOptions} from './imageOutputOptions.mjs'
+import type {RouteAggregate} from './routeState.mjs'
+import {snapshotBalances,buildRelayRecords,recordRelayCalls,vendorBalanceConfig} from './relayMonitor.mjs'
 
 export type ChatImageConfig={
   vendor:string;model:string;path:string;source?:'api'|'subscription';subscriptionId?:string;subscriptionModel?:string;
-  apiSource?:'vendor'|'custom';baseUrl?:string;apiKey?:string;ratio?:string;quality?:string;
+  apiSource?:'vendor'|'custom'|'aggregate';aggregateId?:string;baseUrl?:string;apiKey?:string;ratio?:string;quality?:string;
 }
-type Sources={vendors:Vendor[];subscriptions:SubscriptionAccount[]}
+type Sources={vendors:Vendor[];subscriptions:SubscriptionAccount[];aggregates?:RouteAggregate[]}
 const MAX_BYTES=12*1024*1024
 const LEGACY_KEY='ai-home.media.image'
 const SECRET_KEY='ai-home.image.local-key'
@@ -21,7 +23,8 @@ function normalizeImageConfig(input:Partial<ChatImageConfig>|null):ChatImageConf
   const x=input||{}
   return {vendor:clean(x.vendor),model:clean(x.model),path:clean(x.path)||DEFAULT_CONFIG.path,
     source:x.source==='subscription'?'subscription':'api',subscriptionId:clean(x.subscriptionId),subscriptionModel:clean(x.subscriptionModel),
-    apiSource:x.apiSource==='custom'||(!x.apiSource&&!x.vendor)?'custom':'vendor',baseUrl:clean(x.baseUrl),apiKey:clean(x.apiKey),
+    apiSource:x.apiSource==='aggregate'?'aggregate':x.apiSource==='custom'||(!x.apiSource&&!x.vendor)?'custom':'vendor',
+    aggregateId:clean(x.aggregateId),baseUrl:clean(x.baseUrl),apiKey:clean(x.apiKey),
     ratio:IMAGE_RATIOS.find(value=>value===x.ratio)||'',quality:IMAGE_QUALITIES.find(value=>value===x.quality)||''}
 }
 export function loadImageConfig(assistantId?:string):ChatImageConfig {
@@ -78,6 +81,29 @@ export function normalizedImageApiBase(value:string){
   }catch{return ''}
 }
 
+type ImageCandidate={vendor:Vendor;key:string;account:any;model:string;url:string|undefined}
+// 生图候选：聚合线路按节点顺序挂多家中转站（同一生图模型名），失败切下一家；
+// 其余来源只有一个候选，行为与以前一致。
+export function imageCandidates(config:ChatImageConfig,sources:Sources):ImageCandidate[]{
+  if(config.source!=='subscription'&&config.apiSource==='aggregate'){
+    const model=config.model?.trim()
+    const group=(sources.aggregates||[]).find(g=>g.id===config.aggregateId)
+    if(!group||!model)return []
+    const out:ImageCandidate[]=[]
+    for(const node of group.nodes){
+      if(node.enabled===false)continue
+      const vendor=sources.vendors.find(v=>v.id===node.vendorId&&v.enabled!==false&&!v.subscription&&!v.subscriptionChannel&&!v.subscriptionAccountId)
+      if(!vendor)continue
+      const key=(node.keyId?vendor.keys.find(k=>k.id===node.keyId&&k.value):undefined)?.value
+        ||orderedKeys(vendor.keys).find(k=>k.value)?.value
+      const url=imageEndpoint(vendor,config.path)
+      if(key&&url)out.push({vendor,key,account:undefined,model,url})
+    }
+    return out
+  }
+  const single=scope(config,sources)
+  return single?[single]:[]
+}
 function scope(config:ChatImageConfig,sources:Sources){
   const {vendors}=sources
   if(config.source==='subscription'){
@@ -110,7 +136,7 @@ export function subscriptionImageChoices(account?:SubscriptionAccount){
   const id='gpt-image-2'
   return account.availableModels?.includes(id)&&!account.pickedModels?.includes(id)?[]:[id]
 }
-export function hasConfiguredImage(sources:Sources,assistantId?:string){return !!scope(loadImageConfig(assistantId),sources)}
+export function hasConfiguredImage(sources:Sources,assistantId?:string){return imageCandidates(loadImageConfig(assistantId),sources).length>0}
 async function downloadImage(value:unknown,signal?:AbortSignal){
   if(typeof value!=='string')throw Error('供应商没有返回可保存的图片')
   let url:URL
@@ -136,27 +162,61 @@ export function generatedImageType(base64:string){
 export async function generateConfiguredImage(text:string,sources:Sources,signal?:AbortSignal,config=loadImageConfig()){
   const prompt=text.trim()
   if(!prompt||prompt.length>3000)throw Error('请提供 1–3000 字的生图描述')
-  const chosen=scope(config,sources)
-  if(!chosen)throw Error(config.source==='subscription'?'没有可用的订阅生图账号或模型，请检查登录和模型启用状态':'请检查生图接口地址、密钥与模型')
-  const {vendor,key,account,model,url}=chosen
-  const requestBody={model,prompt,...imageOutputOptions(model,config.ratio,config.quality)}
+  const candidates=imageCandidates(config,sources)
+  if(!candidates.length)throw Error(config.source==='subscription'?'没有可用的订阅生图账号或模型，请检查登录和模型启用状态'
+    :config.apiSource==='aggregate'?'聚合线路没有可用的生图节点，请检查线路节点、供应商 Key 与生图模型':'请检查生图接口地址、密钥与模型')
   const controller=new AbortController()
   const forwardAbort=()=>controller.abort(signal?.reason)
   signal?.throwIfAborted()
   signal?.addEventListener('abort',forwardAbort,{once:true})
-  const timer=setTimeout(()=>controller.abort(new DOMException('生图请求超时','TimeoutError')),account?310000:150000)
+  const timer=setTimeout(()=>controller.abort(new DOMException('生图请求超时','TimeoutError')),candidates[0].account?310000:150000)
+  // 中转监控：调用前查各家余额，结束后差额记真实扣费；查不到按估算标注，不阻塞生图。
+  const monitorEntries=candidates.filter(c=>!c.account&&vendorBalanceConfig(c.vendor).enabled)
+    .map(c=>({vendor:c.vendor,key:c.key}))
+  const before=monitorEntries.length?await snapshotBalances(monitorEntries,directModelFetch as any,2000).catch(()=>new Map()):new Map()
+  const attempts:any[]=[]
+  const finishMonitor=()=>{
+    if(!monitorEntries.length||!attempts.length)return
+    void (async()=>{
+      try{
+        const after=await snapshotBalances(monitorEntries,directModelFetch as any,2000)
+        recordRelayCalls(localStorage,buildRelayRecords({attempts,before,after,vendors:sources.vendors,kind:'image'}))
+      }catch{/* 监控失败不影响生图 */}
+    })()
+  }
+  let lastError:unknown=null
   try{
-    let response
-    if(account)response=await apiFetch('/api/subscription/codex-image',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({...requestBody,token:key,accountId:account.accountId||''}),signal:controller.signal})
-    else {
-      const options={method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(requestBody),credentials:'omit' as const,redirect:'error' as const,timeoutMs:150000,signal:controller.signal}
-      response=await directModelFetch(url!,options)
+    for(const chosen of candidates){
+      const {vendor,key,account,model,url}=chosen
+      const requestBody={model,prompt,...imageOutputOptions(model,config.ratio,config.quality)}
+      const startedAt=Date.now()
+      let response
+      try{
+        if(account)response=await apiFetch('/api/subscription/codex-image',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({...requestBody,token:key,accountId:account.accountId||''}),signal:controller.signal})
+        else {
+          const options={method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(requestBody),credentials:'omit' as const,redirect:'error' as const,timeoutMs:150000,signal:controller.signal}
+          response=await directModelFetch(url!,options)
+        }
+      }catch(error){
+        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:0,latencyMs:Date.now()-startedAt})
+        if(controller.signal.aborted)throw controller.signal.reason
+        lastError=error
+        continue
+      }
+      if(!response.ok){
+        attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:false,status:response.status,latencyMs:Date.now()-startedAt})
+        lastError=new Error(friendlyHttpError(response.status,await readHttpErrorDetail(response),{label:account?'订阅生图接口':'生图接口',includeHint:false}))
+        continue
+      }
+      attempts.push({vendorId:vendor.id,vendorName:vendor.name,endpoint:vendor.endpoint,model,ok:true,status:response.status,latencyMs:Date.now()-startedAt})
+      const output=(await response.json().catch(()=>null))?.data?.[0]
+      const base64=typeof output?.b64_json==='string'?output.b64_json:await downloadImage(output?.url,controller.signal)
+      controller.signal.throwIfAborted()
+      finishMonitor()
+      return {...generatedImageType(base64),base64,model,vendor,account,attempts}
     }
-    if(!response.ok)throw Error(friendlyHttpError(response.status,await readHttpErrorDetail(response),{label:account?'订阅生图接口':'生图接口',includeHint:false}))
-    const output=(await response.json().catch(()=>null))?.data?.[0]
-    const base64=typeof output?.b64_json==='string'?output.b64_json:await downloadImage(output?.url,controller.signal)
-    controller.signal.throwIfAborted()
-    return {...generatedImageType(base64),base64,model,vendor,account}
+    finishMonitor()
+    throw lastError instanceof Error?lastError:new Error('生图请求失败')
   }catch(error){
     if(controller.signal.aborted)throw controller.signal.reason
     throw error

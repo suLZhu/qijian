@@ -104,6 +104,7 @@ export function modelListUrl(vendor) {
 // 前面粘的「反重力」「按次」这类前缀一律不参与判断；中文品牌名也认。
 // 太短、容易误伤的别名（yi / phi / o1-o9）单独加边界保护。
 import { normalizeModelSpec } from './modelSpecs.mjs'
+import { normalizeBalanceConfig } from './relayMonitor.mjs'
 
 const familyRule = (id, label, words) => ({ id, label, re: new RegExp(words) })
 const MODEL_FAMILIES = [
@@ -249,6 +250,8 @@ export function normalizeVendors(raw) {
       subscription: !gateway&&!!v.subscription, subscriptionChannel: gateway?'':str(v.subscriptionChannel),
       subscriptionAccountId: gateway?'':str(v.subscriptionAccountId),
       keys: normalizeKeys(v.keys).map(key=>gateway?{...key,value:normalizeAntigravityToken(key.value)}:key), models: normalizeModels(v.models, preset?.models || []),
+      // 中转站余额监控配置（不含凭证）：自定义供应商默认开，预置/订阅默认关。
+      balance: normalizeBalanceConfig(v.balance, !preset && !v.subscription && !v.subscriptionChannel && !v.subscriptionAccountId && !gateway),
       modelOverrides: normalizeOverrides(v.modelOverrides),
     }
   })
@@ -374,5 +377,5 @@ export function readKeyCandidates(body) {
 
 // 自定义供应商 / 自定义模型的空白模板。
 export function blankVendor(name = '', endpoint = '') {
-  return { id: 'custom-' + Math.random().toString(36).slice(2, 10), name, endpoint, apiPath: '', modelsPath: '', builtin: false, enabled: true, usage: 'chat', group: '', avatar: '', providerType: 'openai', apiProtocol: 'openai', responseApi: false, promptCacheKey: false, keys: [], models: [], modelOverrides: {} }
+  return { id: 'custom-' + Math.random().toString(36).slice(2, 10), name, endpoint, apiPath: '', modelsPath: '', builtin: false, enabled: true, usage: 'chat', group: '', avatar: '', providerType: 'openai', apiProtocol: 'openai', responseApi: false, promptCacheKey: false, keys: [], models: [], modelOverrides: {}, balance: normalizeBalanceConfig(null, true) }
 }

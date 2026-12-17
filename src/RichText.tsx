@@ -5,6 +5,7 @@ import DOMPurify from 'dompurify'
 import { markdownToHtml, sanitizeInlineStyle, partitionHtmlPreviews } from './richText.mjs'
 import './RichText.css'
 import {writeClipboardText} from './nativeSystem.mjs'
+import {openInAppBrowser} from './openWebPage.mjs'
 import {ChatHtmlPreview} from './ChatHtmlPreview'
 import {isChatStickerMarkup} from './chatStickerDisplay.mjs'
 import {bindCheckedPostimages,usesCheckedPostimage} from './checkedChatImage'
@@ -103,7 +104,7 @@ function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
   const markup=useMemo(()=>({__html:html}),[html])
   useEffect(()=>ref.current?bindCheckedPostimages(ref.current):undefined,[html])
 
-  // 链接在 WebView 里不要直接跳走：统一交给系统浏览器（失败就静默）。
+  // 链接在栖间内置浏览器打开（花园论坛等不跳外部浏览器），关闭即返回聊天。
   const onClick = (event: React.MouseEvent<HTMLDivElement>) => {
     const copy=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-copy-block]')
     if(copy){
@@ -124,7 +125,7 @@ function MarkdownFragment({text,stickerSources,softWrap}:StickerTextProps) {
     const href = anchor.getAttribute('href') || ''
     if (!/^https?:/i.test(href)) return
     event.preventDefault()
-    try { window.open(href, '_blank', 'noopener,noreferrer') } catch { /* 打不开就保持原文 */ }
+    openInAppBrowser(href, anchor.textContent?.trim().slice(0,80) || '')
   }
 
   return <div ref={ref} className="rich-markdown" onClick={onClick} dangerouslySetInnerHTML={markup} />

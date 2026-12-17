@@ -5,20 +5,21 @@ import {generateConfiguredImage,loadImageConfig,resolveImageSubscription,saveIma
 import {imageOutputOptions,IMAGE_QUALITIES,IMAGE_RATIOS} from './imageOutputOptions.mjs'
 import type {SubscriptionAccount} from './subscriptionChannels.mjs'
 import type {Vendor} from './vendors.mjs'
+import type {RouteAggregate} from './routeState.mjs'
 import {SoftSelect} from './SoftSelect'
 
-type Props={vendors:Vendor[];allVendors:Vendor[];subscriptions:SubscriptionAccount[];assistantId?:string}
-export function ImageSettingsForm({vendors,allVendors,subscriptions,assistantId}:Props) {
+type Props={vendors:Vendor[];allVendors:Vendor[];subscriptions:SubscriptionAccount[];aggregates?:RouteAggregate[];assistantId?:string}
+export function ImageSettingsForm({vendors,allVendors,subscriptions,aggregates=[],assistantId}:Props) {
   const [cfg,setCfg]=useState(()=>loadImageConfig(assistantId)),[prompt,setPrompt]=useState(''),[notice,setNotice]=useState(''),[result,setResult]=useState(''),[dimensions,setDimensions]=useState(''),[busy,setBusy]=useState(false)
   const active=useRef<AbortController|null>(null)
   useEffect(()=>()=>{const current=active.current;active.current=null;current?.abort()},[])
   const id=useId()
-  const sources={vendors:allVendors,subscriptions}
+  const sources={vendors:allVendors,subscriptions,aggregates}
   const accountOptions=subscriptionImageAccounts(sources)
   const {account,models,model:imageModel}=resolveImageSubscription(cfg,sources)
   const vendor=vendors.find(v=>v.id===cfg.vendor)
   const modelOptions=(vendor?.models||[]).map(({id,name})=>({value:id,label:name||id}))
-  const subscription=cfg.source==='subscription',custom=cfg.apiSource!=='vendor'
+  const subscription=cfg.source==='subscription',custom=cfg.apiSource==='custom',aggregate=cfg.apiSource==='aggregate'
   const activeModel=subscription?imageModel||'':cfg.model
   const output=imageOutputOptions(activeModel,cfg.ratio,cfg.quality)
   const set=(patch:Partial<ChatImageConfig>)=>{setCfg(old=>({...old,...patch}));setResult('');setDimensions('');setNotice('')}
@@ -59,14 +60,17 @@ export function ImageSettingsForm({vendors,allVendors,subscriptions,assistantId}
       ]}/></div>
       <div className="settings-form-row"><span>生图模型</span>{models.length?<SoftSelect ariaLabel="订阅生图模型" value={imageModel||''} disabled={busy} onChange={value=>set({subscriptionModel:value})} options={models.map(value=>({value,label:value}))}/>:<small>{accountOptions.length?'没有启用的订阅生图模型':'没有可用的生图订阅账号'}</small>}</div>
     </>:<>
-      {(vendors.length>0||!custom)&&<div className="settings-form-row"><span>接口来源</span><SoftSelect ariaLabel="生图接口来源" disabled={busy} value={custom?'custom':'vendor'} onChange={value=>set({apiSource:value==='vendor'?'vendor':'custom'})} options={[{value:'custom',label:'独立配置'},{value:'vendor',label:'沿用供应商'}]}/></div>}
-      {custom?<>
+      {(vendors.length>0||aggregates.length>0||cfg.apiSource!=='custom')&&<div className="settings-form-row"><span>接口来源</span><SoftSelect ariaLabel="生图接口来源" disabled={busy} value={cfg.apiSource||'custom'} onChange={value=>set({apiSource:value as ChatImageConfig['apiSource']})} options={[{value:'custom',label:'独立配置'},{value:'vendor',label:'沿用供应商'},...(aggregates.length?[{value:'aggregate',label:'聚合线路（多家中转站）'}]:[])]}/></div>}
+      {aggregate?<>
+        <div className="settings-form-row"><span>聚合线路</span><SoftSelect ariaLabel="生图聚合线路" disabled={busy} value={cfg.aggregateId||''} onChange={value=>set({aggregateId:value})} options={[{value:'',label:'请选择'},...aggregates.map(g=>({value:g.id,label:g.name+'（'+g.nodes.length+' 家）'}))]}/></div>
+        <small>按线路节点顺序逐家试，失败自动切下一家；各家用同一个生图模型名。</small>
+      </>:custom?<>
         <label>Base URL<input type="url" autoComplete="off" placeholder="https://api.example.com/v1" disabled={busy} value={cfg.baseUrl||''} onChange={e=>{const baseUrl=e.target.value;set({baseUrl,apiKey:normalizedImageApiBase(cfg.baseUrl||'')===normalizedImageApiBase(baseUrl)?cfg.apiKey:''})}}/></label>
         <label>API Key<MaskedInput placeholder="生图接口密钥" disabled={busy} value={cfg.apiKey||''} onChange={e=>set({apiKey:e.target.value})}/></label>
       </>:<div className="settings-form-row"><span>供应商</span><SoftSelect ariaLabel="生图供应商" disabled={busy} value={cfg.vendor} onChange={value=>set({vendor:value})} options={[{value:'',label:'请选择'},...vendors.map(v=>({value:v.id,label:v.name}))]}/></div>}
       <div className="settings-form-row">
         <label htmlFor={id+'-model'}>生图模型</label>
-        {custom||modelOptions.length===0?apiModel:<div className="media-model-entry">
+        {custom||aggregate||modelOptions.length===0?apiModel:<div className="media-model-entry">
           {apiModel}
           <SoftSelect className="media-model-options" ariaLabel="选择生图模型" disabled={busy} value={cfg.model} onChange={model=>set({model})} options={modelOptions}/>
         </div>}

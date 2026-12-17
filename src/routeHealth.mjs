@@ -33,3 +33,25 @@ export function observeRouteTrace(storage,header,routes,now=Date.now()){
   try{storage.setItem(KEY,JSON.stringify(health))}catch{}
   return notes.join(' → ')
 }
+
+// 把 trace 头解析成逐节点尝试（中转监控用）：只认计划里提交过的节点，
+// 不带上游原文 / URL / Key。latencyMs 是旧包没有的第 6 位，缺省 0。
+export function parseRouteTrace(header,routes){
+  if(typeof header!=='string'||header.length>4096)return []
+  let trace
+  try{trace=JSON.parse(decodeURIComponent(header))}catch{return []}
+  if(!Array.isArray(trace))return []
+  const nodes=new Map((Array.isArray(routes)?routes:[]).map(r=>[r.routeId,r]))
+  const seen=new Set(),out=[]
+  for(const row of trace.slice(0,8)){
+    if(!Array.isArray(row))continue
+    const [id,status,kind,retryable,ok,latencyMs]=row,node=nodes.get(id)
+    if(!node||seen.has(id))continue
+    seen.add(id)
+    out.push({routeId:id,vendorId:node.vendorId||'',vendorName:node.label||'',endpoint:node.endpoint||node.chatUrl||'',
+      model:node.model||'',ok:ok===true,status:Number.isInteger(status)?status:0,
+      kind:typeof kind==='string'?kind:'',retryable:retryable===true,
+      latencyMs:Math.max(0,Math.round(Number(latencyMs)||0))})
+  }
+  return out
+}

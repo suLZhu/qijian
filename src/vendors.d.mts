@@ -1,4 +1,5 @@
 import type { ModelSpec } from './modelSpecs.d.mts'
+import type { BalanceConfig } from './relayMonitor.mjs'
 
 export type VendorKey = { id: string; label: string; value: string; role: 'primary' | 'backup' }
 export type VendorModel = { id: string; name: string; selected: boolean; source?: string; hidden?: boolean; pausedSelection?: boolean }
@@ -25,6 +26,7 @@ export type Vendor = {
   keys: VendorKey[]
   models: VendorModel[]
   modelOverrides?: Record<string, ModelSpec>
+  balance?: BalanceConfig
 }
 
 export type VendorKeyOption = VendorKey & { vendorId: string; vendorName: string }

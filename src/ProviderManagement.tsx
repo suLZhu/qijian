@@ -15,6 +15,8 @@ import { specForModel, withModelSpec, clearModelSpec, inferModelSpec } from './m
 import { parseKelivoModelConfigs, kelivoConfigsToVendors, kelivoImportSummary } from './kelivoImport.mjs'
 import { syncVendorProfiles, chatRequestUrl, modelListUrl, orderedKeys, DEFAULT_API_PATH, ANTIGRAVITY_GATEWAY_URL_HINT, normalizeAntigravityBaseUrl, normalizeAntigravityToken, type Vendor, type VendorUsage } from './vendors.mjs'
 import { applyVendorModelSelection, changeModelSelection, summarizeModelSelection, visibleVendorModelIds } from './vendorModelSelection.mjs'
+import { BALANCE_PRESETS, balancePreset, vendorBalanceConfig, fetchVendorBalance, type BalanceConfig } from './relayMonitor.mjs'
+import { directModelFetch } from './nativeSystem.mjs'
 import type { ModelProfile } from './resourceBindings.mjs'
 const ModelSpecPage = lazy(() => import('./ModelSpecPage').then(module => ({ default: module.ModelSpecPage })))
 
@@ -86,6 +88,54 @@ function VendorUsageOptions({usage,onChange}:{usage?:VendorUsage;onChange:(usage
   return <div className="vendor-config-pair two" role="group" aria-label="供应商用途（单选）">
     <label className="vendor-config-info vendor-config-switch"><span>功能</span><input type="checkbox" checked={functional} onChange={()=>onChange('function')}/></label>
     <label className="vendor-config-info vendor-config-switch"><span>聊天</span><input type="checkbox" checked={!functional} onChange={()=>onChange('chat')}/></label>
+  </div>
+}
+
+
+// 中转站余额监控设置：调用前后查余额接口，差额记真实扣费（用量面板看图）。
+// 路径与字段可配置，默认 New API token 用量接口；查不到自动按估算单价标注。
+function BalanceSettings({vendor,onChange}:{vendor:Vendor;onChange:(balance:BalanceConfig)=>void}){
+  const config=vendorBalanceConfig(vendor)
+  const [notice,setNotice]=useState('')
+  const [busy,setBusy]=useState(false)
+  const patch=(next:Partial<BalanceConfig>)=>onChange({...config,...next})
+  const check=async()=>{
+    const key=orderedKeys(vendor.keys).find(k=>k.value)?.value||''
+    if(!key){setNotice('先填 API Key 再查余额');return}
+    setBusy(true);setNotice('正在查余额…')
+    const result=await fetchVendorBalance({vendor:{...vendor,balance:{...config,enabled:true}},key,fetchImpl:directModelFetch as any,timeoutMs:6000})
+    setBusy(false)
+    setNotice(result.ok?'余额剩余 '+result.currency+Number(result.remaining).toFixed(4)
+      :'没查到余额'+(result.status?'（HTTP '+result.status+'）':'')+'：换个预设或填自定义路径/字段；查不到时按估算单价记账。')
+  }
+  return <div className="vendor-balance-settings">
+    <div className="vendor-config-section-title">余额监控（中转站）</div>
+    <label className="vendor-config-info vendor-config-switch"><span>调用前后查余额，差额记真实扣费</span>
+      <input type="checkbox" checked={config.enabled} onChange={e=>patch({enabled:e.target.checked})}/></label>
+    {config.enabled&&<>
+      <div className="vendor-config-info"><span>余额接口</span>
+        <SoftSelect className="vendor-config-select" ariaLabel="余额接口预设" value={config.preset}
+          onChange={value=>{const preset=balancePreset(value);patch({preset:preset.id,path:preset.path,field:preset.field,usedField:preset.usedField,divisor:preset.divisor,currency:preset.currency})}}
+          options={BALANCE_PRESETS.map(p=>({value:p.id,label:p.label}))}/></div>
+      <label className="vendor-field">余额路径<input aria-label="余额接口路径" type="text" autoCapitalize="off" spellCheck={false}
+        value={config.path} onChange={e=>patch({path:e.target.value,preset:'custom'})} placeholder="/api/usage/token/"/></label>
+      <label className="vendor-field">剩余字段<input aria-label="余额剩余字段" type="text" autoCapitalize="off" spellCheck={false}
+        value={config.field} onChange={e=>patch({field:e.target.value,preset:'custom'})} placeholder="data.total_available"/></label>
+      <div className="vendor-config-pair two">
+        <label className="vendor-field">除数（quota 换算）<input aria-label="余额除数" type="number" min="0" step="any"
+          value={config.divisor} onChange={e=>patch({divisor:Math.max(0.000001,Number(e.target.value)||1)})}/></label>
+        <label className="vendor-field">币种符号<input aria-label="余额币种" type="text" maxLength={4}
+          value={config.currency} onChange={e=>patch({currency:e.target.value})}/></label>
+      </div>
+      <label className="vendor-field">估算单价（元 / 次，查不到余额时用）<input aria-label="估算单价" type="number" min="0" step="0.0001"
+        value={config.estimatePerCall||''} placeholder="留空记未知"
+        onChange={e=>patch({estimatePerCall:Math.max(0,Number(e.target.value)||0)})}/></label>
+      <div className="vendor-detail-config-actions">
+        <button type="button" disabled={busy} onClick={()=>void check()}>查一次余额</button>
+      </div>
+      {notice&&<p className="vendor-detail-config-notice" role="status">{notice}</p>}
+      <p className="vendor-url-hint">New API 默认 500000 quota = 1 美元；各站倍率不同就改除数。并发调用时差额可能串账，用量面板会标注每笔来源。</p>
+    </>}
   </div>
 }
 
@@ -657,6 +707,8 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
           </div>
           {detailNotice.text&&<p id="vendor-detail-notice" className="vendor-detail-config-notice" role={detailNotice.error?'alert':'status'}>{detailNotice.text}</p>}
         </form>
+        {!active.subscription&&!active.subscriptionChannel&&!active.subscriptionAccountId&&active.providerType!=='antigravity'&&
+          <BalanceSettings key={active.id} vendor={active} onChange={balance=>patch(active.id,x=>({...x,balance}))}/>}
 
       </div>}
 

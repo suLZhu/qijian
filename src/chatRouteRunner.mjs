@@ -82,6 +82,7 @@ export async function runRouteChat({
     let networkFailure = null
 
     for (let ki = 0; ki < keys.length; ki++) {
+      const attemptStartedAt = Date.now()
       let upstream
       try {
         upstream = subscribed
@@ -103,18 +104,18 @@ export async function runRouteChat({
         }
         if (subscribed) {
           const reason = error.message || '订阅代理连接失败'
-          report = recordRouteAttempt(report, { routeId: r.routeId, label: r.label, error })
+          report = recordRouteAttempt(report, { routeId: r.routeId, label: r.label, error, latencyMs: Date.now() - attemptStartedAt })
           return { ok: false, error: reason, report: finishRouteReport(report, { failureReason: reason }), status: 502 }
         }
         networkFailure = error
-        report = recordRouteAttempt(report, { routeId: r.routeId, label: r.label, error, aborted: false })
+        report = recordRouteAttempt(report, { routeId: r.routeId, label: r.label, error, aborted: false, latencyMs: Date.now() - attemptStartedAt })
         // 同一条线路还有别的 Key：先换 Key，不急着换线路。
         if (ki + 1 < keys.length) continue
         break
       }
 
       if (upstream.ok) {
-        report = recordRouteAttempt(report, { routeId: r.routeId, label: r.label, status: upstream.status, ok: true })
+        report = recordRouteAttempt(report, { routeId: r.routeId, label: r.label, status: upstream.status, ok: true, latencyMs: Date.now() - attemptStartedAt })
         report = finishRouteReport(report, { usedRouteId: r.routeId, usedRouteLabel: r.label })
         // 成功即锁定线路：调用方接下来会流式透传，此后不再尝试任何线路。
         return { ok: true, upstream, routeId: r.routeId, routeLabel: r.label, report }
@@ -125,7 +126,7 @@ export async function runRouteChat({
       const safeError=upstreamErrorBody(upstream.status,text,{secrets:keys})
       report = recordRouteAttempt(report, {
         routeId: r.routeId, label: r.label, status: upstream.status,
-        aborted, responseText: JSON.stringify(safeError),
+        aborted, responseText: JSON.stringify(safeError), latencyMs: Date.now() - attemptStartedAt,
       })
       if (ki + 1 < keys.length && isRetryableKeyStatus(upstream.status)) continue
       // 配置/鉴权错误直接结束，不对整条线路再换线重试。
@@ -228,10 +229,11 @@ async function readAggregateResponse(response,wantsStream){
     return {response:new Response(replay,{status:response.status,statusText:response.statusText,headers:response.headers})}
   }catch(error){void reader.cancel().catch(()=>{});throw error}
 }
-function aggregateAttempt(report,r,failure,status=0,ok=false){
+function aggregateAttempt(report,r,failure,status=0,ok=false,latencyMs=0){
   return {...report,attempts:[...report.attempts,{
     routeId:r.routeId,label:r.label,status,ok,
     kind:ok?'ok':failure.kind,retryable:ok?false:failure.retryable,reason:ok?'成功':failure.reason,
+    latencyMs:Math.max(0,Math.round(Number(latencyMs)||0)),
   }]}
 }
 async function runAggregateChat({list,body,timeZone,timeEnabled,signal,fetchImpl,subscriptionFetchImpl,now,timeoutMs}){
@@ -251,6 +253,7 @@ async function runAggregateChat({list,body,timeZone,timeEnabled,signal,fetchImpl
       report=aggregateAttempt(report,r,{kind:'unavailable',retryable:false,reason:'线路配置或授权不可用'})
       continue
     }
+    const attemptStartedAt=Date.now()
     const payload={...chatBody,model:r.model||body.model}
     const key=r.apiKeys[0],controller=new AbortController()
     const linked=signal?linkAbortSignals([signal,controller.signal]):null
@@ -276,7 +279,7 @@ async function runAggregateChat({list,body,timeZone,timeEnabled,signal,fetchImpl
       if(result.response?.ok){
         // Once the body is handed off, keep caller cancellation attached.
         keepLinked=true
-        report=aggregateAttempt(report,r,null,result.response.status,true)
+        report=aggregateAttempt(report,r,null,result.response.status,true,Date.now()-attemptStartedAt)
         report=finishRouteReport(report,{usedRouteId:r.routeId,usedRouteLabel:r.label})
         return {ok:true,upstream:result.response,routeId:r.routeId,routeLabel:r.label,report}
       }
@@ -290,7 +293,7 @@ async function runAggregateChat({list,body,timeZone,timeEnabled,signal,fetchImpl
       if(stop)requestSignal.removeEventListener('abort',stop)
       if(!keepLinked)linked?.dispose()
     }
-    report=aggregateAttempt(report,r,failure,status)
+    report=aggregateAttempt(report,r,failure,status,false,Date.now()-attemptStartedAt)
     if(!failure.retryable)return finish('聚合线路请求未完成 · '+summarizeRouteReport(report),status>=400?status:502)
   }
   return finish('聚合线路暂无可用节点 · '+summarizeRouteReport(report),503)

@@ -121,6 +121,7 @@ import { SystemSetupSheet } from './SystemSetupSheet'
 import { appendOperitChats, type OperitChat } from './operitImport.mjs'
 const BackupCenter = lazy(() => import('./BackupCenter').then(module => ({ default: module.BackupCenter })))
 import { WebBrowser, type WebPage } from './WebBrowser'
+import { OPEN_WEB_PAGE_EVENT } from './openWebPage.mjs'
 import { GUIDE_BRIEF, GUIDE_MARKDOWN } from './guide.mjs'
 import { splitGuideSections } from './guideSections.mjs'
 import { OFFICIAL_RELEASES_API, evaluateUpdate } from './appUpdate.mjs'
@@ -179,7 +180,8 @@ const SubscriptionAccounts = lazy(() => import('./SubscriptionAccounts').then(mo
 import { logicalModelId, buildRoutePlan, buildAggregatePlan, MAX_ROUTE_ATTEMPTS } from './modelRoutes.mjs'
 import { ROUTE_STATE_KEY, normalizeRouteState, activeLogicalId, fixedRouteId, isDirectModel, selectedAggregate, saveRouteAggregate, removeRouteAggregate, type RouteState } from './routeState.mjs'
 import { summarizeRouteReport } from './routeFallback.mjs'
-import { observeRouteTrace, refreshRouteHealth, readRouteHealth } from './routeHealth.mjs'
+import { observeRouteTrace, refreshRouteHealth, readRouteHealth, parseRouteTrace } from './routeHealth.mjs'
+import { snapshotBalances, relayBalanceEntries, buildRelayRecords, recordRelayCalls, vendorBalanceConfig } from './relayMonitor.mjs'
 // 统一简洁下拉：替换原生 select，避免 Android WebView 弹系统白方框。
 const ModelAggregatePanel = lazy(() => import('./ModelRoutesPanel').then(module => ({default:module.ModelAggregatePanel})))
 const ModelPickerSheet = lazy(() => import('./ModelPickerSheet').then(module => ({ default: module.ModelPickerSheet })))
@@ -202,7 +204,7 @@ import { loadCustomAssets, saveCustomAssets } from './assetStore.mjs'
 const AndroidSystemSettings = lazy(() => import('./AndroidSystemSettings').then(module => ({ default: module.AndroidSystemSettings })))
 import { channelPlan, isAutomatedNotification, notificationPayload, decideNotification, loadNotified, markNotified, routeFromNotificationOpen } from './notificationDispatch.mjs'
 import { readNotificationPrefs } from './notificationPreferences.mjs'
-import { requestWebCacheClear, registerSystemHandlers, clearConversationNotifications, systemBridgeAvailable, syncSystemChannels, showSystemNotification, consumePendingOpen, readNativeDelivered, setGenerationForeground, nativeTextZoomAvailable, setAppTextZoom, nativeHttpStreamAvailable, openNativeWebView, openExternalUrl, writeClipboardText, appVersion, appVersionCode} from './nativeSystem.mjs'
+import { requestWebCacheClear, registerSystemHandlers, clearConversationNotifications, systemBridgeAvailable, syncSystemChannels, showSystemNotification, consumePendingOpen, readNativeDelivered, setGenerationForeground, nativeTextZoomAvailable, setAppTextZoom, nativeHttpStreamAvailable, directModelFetch, openNativeWebView, openExternalUrl, writeClipboardText, appVersion, appVersionCode} from './nativeSystem.mjs'
 import { friendlyHttpError, routeInfoFromError, upstreamHint, readHttpErrorDetail } from './chatHttpError.mjs'
 import { miniChatSnapshot } from './miniChat.mjs'
 import { dataUrlFromBlob } from './visionAttachments.mjs'
@@ -256,6 +258,23 @@ const MODEL_PROFILES_KEY = 'ai-home.modelProfiles'
 const BINDINGS_KEY = 'ai-home.bindings'
 // 供应商（含 API Key）只存本机，不进云端快照；勾选池不含凭证，随快照同步。
 const VENDORS_KEY = 'ai-home.vendors'
+// 中转站监控：调用前查各家余额，流结束后查成功那家，差额记真实扣费。
+// 查不到不阻塞聊天（超时 2 秒、失败走估算标注），记录不含 Key。
+type RelaySnapshot={entries:{vendor:Vendor;key:string}[];before:Map<string,{ok:boolean;remaining:number|null}>}
+async function beginRelaySnapshot(entries:{vendor:Vendor;key:string}[]):Promise<RelaySnapshot|null>{
+  const usable=entries.filter(entry=>vendorBalanceConfig(entry.vendor).enabled)
+  if(!usable.length)return null
+  try{return {entries:usable,before:await snapshotBalances(usable,directModelFetch as any,2000)}}catch{return null}
+}
+function finishRelaySnapshot(snapshot:RelaySnapshot|null,attempts:any[],vendors:Vendor[],kind='chat'){
+  if(!snapshot||!attempts.length)return
+  void (async()=>{
+    try{
+      const after=await snapshotBalances(snapshot.entries,directModelFetch as any,2000)
+      recordRelayCalls(localStorage,buildRelayRecords({attempts,before:snapshot.before,after,vendors,kind}))
+    }catch{/* 监控失败不影响聊天 */}
+  })()
+}
 const DEFAULT_MODEL_KEY = 'ai-home.defaultModel'
 const CHAT_POOL_KEY = 'ai-home.chatPool'
 type ProjectTask={id:string;text:string;done:boolean}
@@ -513,6 +532,16 @@ export default function App() {
   // 本机工作区配置（按助手）：只在服务器模式下有；聊天工具据此决定是否向模型开放文件/Git/命令。
   const [workspaceConfigs, setWorkspaceConfigs] = useState<Record<string, WorkspaceConfig>>({})
   const [webPage, setWebPage] = useState<WebPage | null>(null)
+  // 聊天/工具/工作流里的链接统一走栖间内置浏览器（原生优先，iframe 兜底）：
+  // openInAppBrowser 派发事件，这里接管弹出，不阻塞聊天与后台工作流。
+  useEffect(()=>{
+    const onOpen=(event:Event)=>{
+      const detail=(event as CustomEvent).detail
+      if(detail?.url){event.preventDefault();setWebPage({url:String(detail.url),title:String(detail.title||'')})}
+    }
+    window.addEventListener(OPEN_WEB_PAGE_EVENT,onOpen)
+    return ()=>window.removeEventListener(OPEN_WEB_PAGE_EVENT,onOpen)
+  },[])
   const [chatError, setChatErrorState] = useState<{scope:string;message:string}|null>(null)
   const [memory, setMemory] = useState<Record<Person, string>>(() => { const saved=read<Record<string,string>>('ai-home.memory',{}); return assistantStateMap(assistants,saved,()=>'',v=>typeof v==='string') as Record<Person,string> })
   const [memoryEntries, setMemoryEntries] = useState<Record<Person,MemoryEntry[]>>(() => { const saved=read<Record<string,MemoryEntry[]>>('ai-home.memoryEntries',{}); return assistantStateMap<MemoryEntry[]>(assistants,saved,()=>[],Array.isArray) })
@@ -2100,7 +2129,7 @@ export default function App() {
       let mcpNote=formatChatMcpMount({status:chatPrefs.toolsEnabled?'policy-disabled':'tools-disabled'})
       const allowAssistantVoice=!options.agent&&!options.onAnswer&&!!sendConversationId&&assistantVoiceRepliesEnabled(target)
       const allowImageTool=chatPrefs.toolsEnabled&&!privateTurn&&!options.agent&&!options.onAnswer&&!!sendConversationId&&
-        hasConfiguredImage({vendors,subscriptions},target)
+        hasConfiguredImage({vendors,subscriptions,aggregates:routeState.aggregates},target)
       // The active assistant may manage only worldbook entries bound to itself.
       if (chatPrefs.toolsEnabled && !privateTurn && options.agent?.allowTools !== false) {
       openAITools.push({type:'function',function:{name:'phone_widget_mount',
@@ -2238,6 +2267,7 @@ export default function App() {
           saveDiagLogs(localStorage,appendDiagLog(loadDiagLogs(localStorage),snapshot))
         } catch { /* 诊断存储不可用时继续聊天 */ }
         let aggregateResult=''
+        let roundRelay:{snapshot:RelaySnapshot|null;attempts:any[];startedAt:number}|null=null as {snapshot:RelaySnapshot|null;attempts:any[];startedAt:number}|null
         const chatProxy=async()=>{
           if(privateTurn&&!currentMemoryScope())throw Error('已离开当前会话，本轮未发送私密记忆。')
           if(aggregate&&!routeConfig.length){
@@ -2247,11 +2277,20 @@ export default function App() {
             return new Response(JSON.stringify({error:aggregateResult}),{status:503})
           }
           const routes=aggregate?refreshRouteHealth(routeConfig,localStorage):routeConfig
+          if(roundRelay)finishRelaySnapshot(roundRelay.snapshot,roundRelay.attempts,vendors)
+          const relayEntries=routeMode?relayBalanceEntries(routes,vendors)
+            :activeVendor&&activeApiKey&&!subscriptionProtocol?[{vendor:activeVendor,key:activeApiKey}]:[]
+          const relaySnapshot=await beginRelaySnapshot(relayEntries)
+          const relayStartedAt=Date.now()
           const response=await apiFetch('/api/chat',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},signal:abortController.signal,body:JSON.stringify({
             assistantId:target,timeZone:injection.timeZone,timeEnabled:injection.timeEnabled,body:requestBody,
             ...(routeMode?{routes}:{endpoint:activeModel.endpoint.trim(),chatUrl:activeChatUrl,apiKey:activeApiKey.trim(),apiKeys:apiKeyCandidates}),
             ...(subscriptionProtocol?{subscriptionProtocol,subscriptionAccountId}:{}),...(!subscriptionProtocol&&!routeMode&&providerProtocolOf(activeVendor)?{providerProtocol:providerProtocolOf(activeVendor)}:{})
           })})
+          const relayAttempts=routeMode?parseRouteTrace(response.headers.get('X-Route-Trace'),routes)
+            :activeVendor?[{vendorId:activeVendor.id,vendorName:activeVendor.name,endpoint:activeVendor.endpoint,model:activeModel.model,ok:response.ok,status:response.status,latencyMs:Date.now()-relayStartedAt}]:[]
+          roundRelay={snapshot:relaySnapshot,attempts:relayAttempts,startedAt:relayStartedAt}
+          if(!response.ok){finishRelaySnapshot(relaySnapshot,relayAttempts,vendors);roundRelay=null}
           if(aggregate){
             const trace=observeRouteTrace(localStorage,response.headers.get('X-Route-Trace'),routes)
             aggregateResult=trace || (response.ok?'':'聚合线路没有完成请求（HTTP '+response.status+'）')
@@ -2330,7 +2369,7 @@ export default function App() {
             }
             if(done)break
           }
-        }catch(error){void reader.cancel().catch(()=>{});throw error}
+        }catch(error){void reader.cancel().catch(()=>{});if(roundRelay){finishRelaySnapshot(roundRelay.snapshot,roundRelay.attempts,vendors);roundRelay=null}throw error}
         // 本轮流结束：冲刷清洗器缓冲，把暂缓的尾部补回；未闭合的抑制块由 flush 丢弃，
         // 绝不把半截系统注入写进聊天记录或下一轮工具请求。
         const contentTail=contentCleanup.flush()
@@ -2343,6 +2382,7 @@ export default function App() {
         if(showLiveReply&&(contentTail||reasoningTail||streamPaintTimer!==undefined))flushStreamPaint()
         // A completed request can still be counted if the gateway omits Token usage.
         if(!usageRounds.includes(roundUsage))usageRounds.push(roundUsage)
+        if(roundRelay){finishRelaySnapshot(roundRelay.snapshot,roundRelay.attempts,vendors);roundRelay=null}
         const toolCalls=Object.keys(calls).map(k=>calls[Number(k)]).filter(c=>c.id&&c.function.name)
         if(!toolCalls.length){finished=true;break}
         // Keep known routes for a gateway that replays an omitted schema, but
@@ -2512,7 +2552,7 @@ export default function App() {
                 if(!description||description.length>3000)throw Error('生图描述需要 1–3000 字。')
                 imageAttempted=true
                 abortController.signal.throwIfAborted()
-                const result=await generateConfiguredImage(description,{vendors,subscriptions},abortController.signal,loadImageConfig(target))
+                const result=await generateConfiguredImage(description,{vendors,subscriptions,aggregates:routeState.aggregates},abortController.signal,loadImageConfig(target))
                 if(!conversationsRef.current[target]?.some(c=>c.id===sendConversationId))throw Error('原会话已不存在')
                 const attachment=await saveGeneratedImage(result,abortController.signal)
                 abortController.signal.throwIfAborted()
@@ -3174,7 +3214,12 @@ export default function App() {
     if (!routeMode && access.error) throw new Error(access.error)
     if (subscriptionProtocol && isLocalMode() && !nativeHttpStreamAvailable()) throw new Error('订阅模型需要 App 原生网络桥，请用最新 APK 或连接服务器。')
     if (!routeMode && !subscriptionProtocol && (!activeModel.endpoint.trim() || !activeModel.model.trim() || !activeApiKey.trim())) throw new Error('尚未配置可用的模型。')
-    return observeAuxiliaryRequest({storage:localStorage,person:target,trigger,body,
+    const relayEntries=routeMode?relayBalanceEntries(routePlan,vendors)
+      :activeVendor&&activeApiKey&&!subscriptionProtocol?[{vendor:activeVendor,key:activeApiKey}]:[]
+    const relaySnapshot=await beginRelaySnapshot(relayEntries)
+    const relayStartedAt=Date.now()
+    let relayAttempts:any[]=[]
+    const observed=await observeAuxiliaryRequest({storage:localStorage,person:target,trigger,body,
       request:()=>aggregate&&!routePlan.length
         ?Promise.resolve(new Response(null,{status:503}))
         :apiFetch('/api/chat',{method:'POST',signal,credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({
@@ -3183,6 +3228,8 @@ export default function App() {
           ...(subscriptionProtocol?{subscriptionProtocol,subscriptionAccountId:access.accountId}:{}),...(!subscriptionProtocol&&!routeMode&&providerProtocolOf(activeVendor)?{providerProtocol:providerProtocolOf(activeVendor)}:{})
         })}),
       identify:response=>{
+        relayAttempts=routeMode?parseRouteTrace(response.headers.get('X-Route-Trace'),routePlan)
+          :activeVendor?[{vendorId:activeVendor.id,vendorName:activeVendor.name,endpoint:activeVendor.endpoint,model:activeModel.model,ok:response.ok,status:response.status,latencyMs:Date.now()-relayStartedAt}]:[]
         const routeTrace=aggregate?(observeRouteTrace(localStorage,response.headers.get('X-Route-Trace'),routePlan)||(!response.ok?'聚合线路没有完成请求（HTTP '+response.status+'）':'')):''
         return {...requestUsageSource(response.headers, {
           routed:routeMode,routes:routePlan,vendors,
@@ -3190,6 +3237,8 @@ export default function App() {
             endpoint:activeChatUrl||activeModel.endpoint,subscription:!!subscriptionProtocol},
         }),routeTrace}
       }})
+    finishRelaySnapshot(relaySnapshot,relayAttempts,vendors)
+    return observed
   }
 
   const autonomousModelRef=useRef(requestAuxiliaryModel)
@@ -4280,7 +4329,7 @@ export default function App() {
           profiles={modelProfiles} subscriptions={subscriptions} routeHealth={readRouteHealth(localStorage)}
           onSave={group=>{setRouteState(state=>saveRouteAggregate(state,group))}}
           onRemove={id=>{setRouteState(state=>removeRouteAggregate(state,id))}}/>}/>
-      if(section==='生图'||section==='语音') return <MediaSettings vendors={vendors} subscriptions={subscriptions} fixedMode={section==='生图'?'image':'audio'} voiceAssistantId={section==='语音'?target:undefined} imageAssistantId={section==='生图'?target:undefined}/>
+      if(section==='生图'||section==='语音') return <MediaSettings vendors={vendors} subscriptions={subscriptions} aggregates={routeState.aggregates} fixedMode={section==='生图'?'image':'audio'} voiceAssistantId={section==='语音'?target:undefined} imageAssistantId={section==='生图'?target:undefined}/>
       if(section==='听觉') return <HearingSettings key={target} vendors={vendors} person={target}/>
       if(section==='记忆管理') return <MemoryPanel key={target} person={target} personMessages={collectLocalMemoryMaterial(conversations[target]||[],localRuleSince(readLocalAuto(target)))} sourceConversations={conversations[target]||[]}
         modelOptions={memoryModelOptions(vendors.filter(v=>!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel))}

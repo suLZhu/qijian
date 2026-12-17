@@ -76,7 +76,7 @@ export function createRouteReport(logicalId = '') {
   return { logicalId: String(logicalId || ''), attempts: [], usedRouteId: '', usedRouteLabel: '', failureReason: '', startedAt: '' }
 }
 
-export function recordRouteAttempt(report, { routeId = '', label = '', status = 0, error = null, aborted = false, responseText = '', ok = false } = {}) {
+export function recordRouteAttempt(report, { routeId = '', label = '', status = 0, error = null, aborted = false, responseText = '', ok = false, latencyMs = 0 } = {}) {
   const r = report && typeof report === 'object' ? report : createRouteReport()
   const failure = classifyRouteFailure({ status, error, aborted, responseText })
   const attempts = Array.isArray(r.attempts) ? r.attempts.slice() : []
@@ -88,6 +88,7 @@ export function recordRouteAttempt(report, { routeId = '', label = '', status = 
     kind: ok ? 'ok' : failure.kind,
     retryable: ok ? false : failure.retryable,
     reason: ok ? '成功' : failure.reason,
+    latencyMs: Math.max(0, Math.round(Number(latencyMs) || 0)),
   })
   return { ...r, attempts }
 }
@@ -138,6 +139,6 @@ export function classifyAggregateFailure({status=0,error=null,aborted=false,resp
 // succeeds. No remote text, URL, or key is ever copied into this header.
 export function routeTraceHeader(report){
   const nodes=new Map()
-  for(const row of report?.attempts||[])nodes.set(row.routeId,[row.routeId,row.status,row.kind,row.retryable,row.ok])
+  for(const row of report?.attempts||[])nodes.set(row.routeId,[row.routeId,row.status,row.kind,row.retryable,row.ok,Math.max(0,Math.round(Number(row.latencyMs)||0))])
   return encodeURIComponent(JSON.stringify([...nodes.values()].slice(0,8)))
 }

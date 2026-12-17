@@ -35,7 +35,8 @@ import java.net.URL;
 
 /**
  * App 内置浏览器（完整版）：
- * 地址栏、后退 / 前进 / 刷新 / 首页、下载、外部打开、进度条。
+ * 地址栏、后退 / 前进 / 刷新 / 首页、双指缩放 + 缩放按钮、下载、外部打开、进度条。
+ * 登录态 cookie 同源保留并在暂停/销毁时落盘；他看网页不阻塞主 WebView 的聊天/工作流。
  * 由 openWebView(url, title) 拉起，也可以从系统 Intent 进入。
  */
 public class WebViewActivity extends Activity {
@@ -139,10 +140,14 @@ public class WebViewActivity extends Activity {
         forwardBtn = iconButton("›", "前进", v -> { if (webView.canGoForward()) webView.goForward(); });
         TextView refresh = iconButton("⟳", "刷新", v -> webView.reload());
         TextView home = iconButton("⌂", "回到首页", v -> webView.loadUrl(url));
+        TextView zoomOut = iconButton("−", "缩小", v -> { if (webView != null) webView.zoomOut(); });
+        TextView zoomIn = iconButton("＋", "放大", v -> { if (webView != null) webView.zoomIn(); });
         nav.addView(backBtn);
         nav.addView(forwardBtn);
         nav.addView(refresh);
         nav.addView(home);
+        nav.addView(zoomOut);
+        nav.addView(zoomIn);
 
         titleView = new TextView(this);
         titleView.setText(title == null || title.isEmpty() ? url : title);
@@ -197,6 +202,15 @@ public class WebViewActivity extends Activity {
             public void onPageStarted(WebView view, String pageUrl, android.graphics.Bitmap favicon) {
                 if (address != null && pageUrl != null) address.setText(pageUrl);
                 updateNav();
+            }
+
+            @Override
+            public void onReceivedError(WebView view, android.webkit.WebResourceRequest request,
+                                        android.webkit.WebResourceError error) {
+                if (request != null && request.isForMainFrame()) {
+                    Toast.makeText(WebViewActivity.this,
+                        "页面没加载出来，可刷新或点右上角在浏览器打开", Toast.LENGTH_LONG).show();
+                }
             }
 
             @Override
@@ -281,7 +295,15 @@ public class WebViewActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        // 登录态落盘：论坛等站点下次打开免登录。
+        try { CookieManager.getInstance().flush(); } catch (Exception ignored) { }
+    }
+
+    @Override
     protected void onDestroy() {
+        try { CookieManager.getInstance().flush(); } catch (Exception ignored) { }
         if (webView != null) {
             try { webView.stopLoading(); webView.destroy(); } catch (Exception ignored) { }
             webView = null;
