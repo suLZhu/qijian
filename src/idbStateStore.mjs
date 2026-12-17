@@ -226,7 +226,8 @@ async function loadHeavyLocalCache() {
   for (const key of keys) {
     if (typeof key !== 'string' || !key.startsWith('local:')) continue
     const value = await idbGet(key)
-    if (typeof value === 'string') heavyLocalCache.set(key.slice(6), value)
+    // 内存缓存比 IDB 读到的旧值新（刚写入未落盘），预热不得覆盖回退。
+    if (typeof value === 'string' && !heavyLocalCache.has(key.slice(6))) heavyLocalCache.set(key.slice(6), value)
   }
 }
 
