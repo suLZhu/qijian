@@ -432,7 +432,7 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
       <small className="device-status">{device.url}</small>
       <div className="qj-dialog-actions">
         <button type="button" className="provider-dialog-cancel" onClick={cancelLogin}>取消</button>
-        <button type="button" className="provider-dialog-proceed" onClick={()=>void openDeviceAuthorization(device.url,device.userCode).catch(authError)}>打开授权页</button>
+        <button type="button" className="provider-dialog-proceed qj-dialog-primary" onClick={()=>void openDeviceAuthorization(device.url,device.userCode).catch(authError)}>打开授权页</button>
       </div>
     </ProviderDialog>}
   </section>

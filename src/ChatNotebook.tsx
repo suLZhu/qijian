@@ -81,7 +81,7 @@ function ChatNotebook({destination,canSend,send,close}:Props&{close:()=>void}){
         {error&&<p role="alert" className="qj-dialog-body">{error}</p>}
         {deleting?<><p className="qj-dialog-body">删除这条便签？已发到聊天里的消息不会受影响。</p>
           <div className="qj-dialog-actions"><button type="button" onClick={()=>setDeleting(null)}>取消</button>
-            <button type="button" className="danger" onClick={()=>change(()=>removeChatNote(localStorage,deleting.id),()=>{setDeleting(null);setEdit(null)})}>删除便签</button></div></>
+            <button type="button" className="qj-dialog-primary danger" onClick={()=>change(()=>removeChatNote(localStorage,deleting.id),()=>{setDeleting(null);setEdit(null)})}>删除便签</button></div></>
           :edit?<>{edit.id&&<div className="qj-notebook-manage">
             <button type="button" className="qj-icon" aria-label={edit.pinned?'取消置顶':'置顶便签'} onClick={()=>{
               const id=edit.id!

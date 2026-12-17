@@ -136,8 +136,6 @@
 .workflow-node{inline-size:min(78%,320px);background:var(--bg-surface);border:2px solid var(--divider-color);border-radius:16px;padding:10px 14px 14px;text-align:center}
 .workflow-node small{display:block;border-radius:10px;padding:5px;margin-block-end:9px;font-size:var(--type-caption);background:var(--bg-subtle);color:var(--text-secondary)}
 .workflow-node b{font-size:var(--type-body);line-height:1.5;overflow-wrap:anywhere}
-.workflow-node.is-trigger{border-color:#8fbf8a}
-.workflow-node.is-trigger small{color:#4c7a45;background:rgb(120 180 110/.16)}
 .workflow-node.is-exec{border-color:var(--accent-color)}
 .workflow-node.is-exec small{color:var(--accent-color)}
 .workflow-link{display:grid;justify-items:center;padding:2px 0}
@@ -173,3 +171,17 @@
 .workflow-check{display:inline-flex;align-items:center;gap:6px;min-block-size:44px;font-size:var(--type-caption);color:var(--text-primary)}
 .workflow-editor-actions{display:flex;gap:12px}
 .workflow-editor-actions>button{flex:1;min-block-size:36px;border-radius:2px}
+
+/* 210 续：详情节点图断角体系，颜色读主题语义变量（去掉写死绿 hex 与大圆角绿框）。 */
+.workflow-canvas{border-radius:2px;padding:20px 16px}
+.workflow-node{border:none;border-radius:2px;background:var(--bg-surface);padding:12px 14px 14px}
+.workflow-node::before{--bc-gap:12px}
+.workflow-node.is-trigger::before{--bc-color:var(--ui-ok-color)}
+.workflow-node.is-exec::before{--bc-color:var(--ui-accent-color)}
+.workflow-node small{border-radius:2px;padding:5px 8px;background:var(--bg-subtle);color:var(--text-secondary)}
+.workflow-node.is-trigger small{color:color-mix(in srgb,var(--ui-ok-color) 78%,var(--text-primary));background:color-mix(in srgb,var(--ui-ok-color) 14%,transparent)}
+.workflow-node.is-exec small{color:var(--ui-accent-color);background:color-mix(in srgb,var(--ui-accent-color) 12%,transparent)}
+.workflow-link span{border-radius:2px;padding:2px 8px}
+.workflow-alarm-actions{display:flex;gap:12px;margin-block-start:12px}
+.workflow-alarm-actions>button{flex:1;block-size:36px;min-block-size:36px;border-radius:2px}
+.workflow-alarm-actions>.ui-btn-danger{background:var(--ui-danger-color);color:var(--bg-surface);font-weight:650}

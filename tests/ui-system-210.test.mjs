@@ -66,3 +66,42 @@ test('210 聊天展示步进器与双列开关，MCP 未拉取文案', () => {
   assert.match(app, /'未拉取'/)
   assert.doesNotMatch(app, /mcp\.loading\?'读取中'/)
 })
+
+test('210 续修：工作流卡头开关固定右上、长标题省略不换行', () => {
+  const css = read('src/uiSystem.css')
+  assert.match(css, /\.life-workflow-card>header\{flex-wrap:nowrap/)
+  assert.match(css, /\.life-workflow-title\{flex:1 1 auto;min-inline-size:0\}/)
+  assert.match(css, /\.life-workflow-title b\{white-space:nowrap;overflow:hidden;text-overflow:ellipsis\}/)
+  assert.doesNotMatch(css, /life-workflow-card>header\{flex-wrap:wrap\}/)
+  assert.doesNotMatch(css, /min-inline-size:150px/)
+})
+
+test('210 续修：聊天展示 slot 撑满列宽、城市微标在标题行', () => {
+  const css = read('src/uiSystem.css')
+  assert.match(css, /\.chat-display-slot>\.chat-display-option\{flex:1 1 auto;inline-size:100%\}/)
+  assert.match(css, /\.chat-display-select>small\{grid-column:2;grid-row:1/)
+  assert.match(css, /\.chat-display-select>:is\(\.soft-select,input\)\{grid-column:1\/-1;grid-row:2/)
+  const injection = read('src/SettingsInjection.tsx')
+  assert.match(injection, /<span>城市<\/span><small>\{weatherStatus\}<\/small>\s*<input/)
+})
+
+test('210 续修：确认弹窗取消断角/确认实心、导入美化包断角次按钮', () => {
+  const css = read('src/uiSystem.css')
+  assert.match(css, /\.qj-dialog-actions>\.qj-dialog-primary\{[^}]*background:var\(--ui-accent-color\)/)
+  assert.match(css, /\.qj-dialog-actions>\.qj-dialog-primary\.danger\{[^}]*background:var\(--ui-danger-color\)/)
+  assert.doesNotMatch(css, /qj-pill:not\(\.theme-pack-import\)/)
+  assert.match(read('src/ThemeSettings.tsx'), /theme-pack-import ui-btn/)
+})
+
+test('210 续修：节点图断角无写死绿、状态点语义绿', () => {
+  const wf = read('src/WorkflowPanel.css')
+  assert.doesNotMatch(wf, /#8fbf8a|#4c7a45/)
+  assert.match(wf, /\.workflow-node\.is-trigger::before\{--bc-color:var\(--ui-ok-color\)\}/)
+  assert.match(wf, /\.workflow-alarm-actions>button\{flex:1;block-size:36px/)
+  const panel = read('src/WorkflowPanel.tsx')
+  assert.match(panel, /workflow-node ui-broken-box/)
+  assert.match(panel, /className="ui-btn-danger" onClick=\{onDelete\}/)
+  const css = read('src/uiSystem.css')
+  assert.match(css, /--ui-ok-color:color-mix\(in srgb,var\(--ok\) 30%,var\(--qj-icon-sage/)
+  assert.match(css, /\.binding-light\.is-ok\{background:var\(--ui-ok-color\)\}/)
+})

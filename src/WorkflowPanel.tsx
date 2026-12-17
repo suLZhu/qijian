@@ -177,9 +177,9 @@ function WorkflowCard({w,onOpen,onToggle}:{w:any;onOpen:()=>void;onToggle:()=>vo
 function WorkflowNodeGraph({w,trial,onBack,onToggle,onTrial,onEdit,onDelete,form,setForm,people,saveForm}:any){
   const free=w.steps?.find((st:any)=>st.kind==='free')?.text||w.name
   const nodes=[
-    {tag:'▶ 触发',text:triggerLabel(w),cls:'is-trigger'},
-    {tag:'⚙ 执行',text:free.length>42?free.slice(0,42)+'…':free,cls:'is-exec'},
-    {tag:'▶ 触发',text:w.paused?'已停用':w.nextWakeAt?fmtAt(w.nextWakeAt):'自己定下一次',cls:'is-trigger'},
+    {tag:'触发',text:triggerLabel(w),cls:'is-trigger'},
+    {tag:'执行',text:free.length>42?free.slice(0,42)+'…':free,cls:'is-exec'},
+    {tag:'触发',text:w.paused?'已停用':w.nextWakeAt?fmtAt(w.nextWakeAt):'自己定下一次',cls:'is-trigger'},
   ]
   return <section className="workflow-list workflow-block" aria-label={'工作流 '+w.name}>
     <header className="workflow-graph-head">
@@ -191,13 +191,13 @@ function WorkflowNodeGraph({w,trial,onBack,onToggle,onTrial,onEdit,onDelete,form
     <div className="workflow-canvas">
       {nodes.map((node,i)=><div key={i} className="workflow-node-wrap">
         {i>0&&<div className="workflow-link"><span>成功后</span></div>}
-        <div className={'workflow-node '+node.cls}><small>{node.tag}</small><b>{node.text}</b></div>
+        <div className={'workflow-node ui-broken-box ui-broken-box--card '+node.cls}><small>{node.tag}</small><b>{node.text}</b></div>
       </div>)}
     </div>
     <div className="workflow-alarm-actions">
-      {onTrial&&<button type="button" disabled={trial==='running'} onClick={onTrial}>{trial==='running'?'试运行中…':'试运行'}</button>}
-      {onEdit&&<button type="button" onClick={onEdit}>编辑</button>}
-      {onDelete&&<button type="button" onClick={onDelete}>删除</button>}
+      {onTrial&&<button type="button" className="ui-btn" disabled={trial==='running'} onClick={onTrial}>{trial==='running'?'试运行中…':'试运行'}</button>}
+      {onEdit&&<button type="button" className="ui-btn" onClick={onEdit}>编辑</button>}
+      {onDelete&&<button type="button" className="ui-btn-danger" onClick={onDelete}>删除</button>}
     </div>
     {trial&&trial!=='running'&&<p className="workflow-note" role="status">{trial}</p>}
     {form&&<WorkflowForm form={form} setForm={setForm} people={people} saveForm={saveForm}/>}

@@ -23,8 +23,11 @@
   --ui-control-bg:var(--control-bg,var(--bg-subtle));
   --ui-card-bg:var(--bg-surface);
   --ui-selected-bg:var(--accent-soft);
-  --ui-danger-color:var(--danger);
-  --ui-ok-color:var(--ok);
+  /* 花笺把 --ok/--danger 压成灰阶，状态点与警示键看不出语义；
+     借主题自带的 sage 绿 / blush 陶土混回可辨识的成功/警示色，不写死 hex。
+     自带绿/红语义的主题包混后仍在同色系；无 sage/blush 变量时退回原值。 */
+  --ui-danger-color:color-mix(in srgb,var(--danger) 45%,var(--qj-icon-blush,var(--danger)));
+  --ui-ok-color:color-mix(in srgb,var(--ok) 30%,var(--qj-icon-sage,var(--ok)));
 }
 /* base-ui 旧兜底把勾选框底色写死白色，深色主题（夜白）会出白底；改回主题变量。 */
 body.base-ui{
@@ -241,7 +244,7 @@ body .qj-preview :is(.settings-form-switch,.syscap-row,.memory-auto-switch,.vend
 :is(.ui-btn-primary,.ui-btn,.ui-btn-danger,.ui-btn-text) .ui-icon-image{inline-size:var(--ui-icon-inline);block-size:var(--ui-icon-inline)}
 
 /* 既有 pill/设置按钮统一到次级断角按钮几何（主题皮肤变量仍可接管底色）。 */
-body .qj-preview .qj-pill:not(.theme-pack-import){
+body .qj-preview .qj-pill{
   min-block-size:var(--ui-control-height);border-radius:2px;
 }
 body .qj-preview .qj-pill--choice{border-radius:2px}
@@ -346,10 +349,27 @@ body .qj-dialog-card{
 body .qj-dialog-actions{gap:var(--ui-row-gap);margin-block-start:14px}
 body .qj-dialog-actions>button{
   block-size:var(--ui-control-height);min-block-size:var(--ui-control-height);
-  border-radius:2px;padding:0 12px;
+  border:none;border-radius:2px;padding:0 12px;
+}
+/* 确认弹窗：左取消断角次按钮 / 右确认强调色实心，危险确认警示实心。
+   不走 --button-primary-*：花笺该值等于卡片底色，确认键会无底消失。 */
+body .qj-dialog-actions>button{
+  --bc-color:var(--ui-border-line);--bc-gap:10px;
+  background-color:transparent;color:var(--text-primary);
+  background-image:
+    linear-gradient(to right,var(--bc-color) 100%,transparent 100%),
+    linear-gradient(to right,var(--bc-color) 100%,transparent 100%),
+    linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),
+    linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);
+  background-position:top center,bottom center,left center,right center;
+  background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));
+  background-repeat:no-repeat;
 }
 body .qj-dialog-actions>.qj-dialog-primary{
-  background:var(--button-primary-bg);color:var(--button-primary-fg);border:none;font-weight:650;
+  background:var(--ui-accent-color);background-image:none;color:var(--accent-text);border:none;font-weight:650;
+}
+body .qj-dialog-actions>.qj-dialog-primary.danger{
+  background:var(--ui-danger-color);color:var(--bg-surface);
 }
 .ui-sheet{
   box-sizing:border-box;max-block-size:75vh;overflow:auto;overscroll-behavior:contain;
@@ -400,25 +420,33 @@ body .qj-preview .qj-row{min-block-size:var(--ui-row-height)}
 body .qj-preview .chat-display-checks{
   display:grid;grid-template-columns:1fr 1fr;gap:0 var(--ui-row-gap);
 }
+/* 注入行目经 portal 挂进 slot：slot 内的标签必须撑满列宽，
+   否则开关只贴着标签走、不到列右缘（注入时间/定位 ragged 的根源）。 */
+body .qj-preview .chat-display-checks>.chat-display-slot{display:flex;min-inline-size:0}
+body .qj-preview .chat-display-slot>.chat-display-option{flex:1 1 auto;inline-size:100%}
 body .qj-preview .chat-display-option{
   display:flex;align-items:center;gap:8px;min-block-size:var(--ui-row-height);
   min-inline-size:0;padding:0;cursor:pointer;
 }
 body .qj-preview .chat-display-option>span{order:0;flex:1;min-inline-size:0;font-size:var(--type-caption);color:var(--text-primary);overflow-wrap:anywhere}
-body .qj-preview .chat-display-option>input{order:1}
+body .qj-preview .chat-display-option>input{order:1;flex:none;margin-inline-start:auto}
 body .qj-preview .chat-display-selects{
-  display:grid;grid-template-columns:1fr 1fr;gap:var(--ui-row-gap);
+  display:grid;grid-template-columns:1fr 1fr;gap:var(--ui-row-gap);align-items:start;
 }
+body .qj-preview .chat-display-selects>.chat-display-slot{display:block;min-inline-size:0}
+body .qj-preview .chat-display-slot>.chat-display-select{inline-size:100%}
 body .qj-preview .chat-display-select{
-  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;align-content:start;
   column-gap:8px;row-gap:var(--ui-title-gap);min-inline-size:0;min-block-size:0;
 }
+/* 上方 12px 标题 + 状态微标同行，控件固定第二行同高顶对齐；
+   微标不许掉到框下撑高整行（城市「未启用」旧毛病）。 */
 body .qj-preview .chat-display-select>span,
 body .qj-preview .chat-display-select>label{
-  grid-column:1;font-size:12px;color:var(--text-secondary);white-space:nowrap;
+  grid-column:1;grid-row:1;font-size:12px;color:var(--text-secondary);white-space:nowrap;
 }
-body .qj-preview .chat-display-select>small{grid-column:2;font-size:11px;color:var(--text-secondary);white-space:nowrap}
-body .qj-preview .chat-display-select>:is(.soft-select,input){grid-column:1/-1;inline-size:100%;min-inline-size:0}
+body .qj-preview .chat-display-select>small{grid-column:2;grid-row:1;font-size:11px;color:var(--text-secondary);white-space:nowrap}
+body .qj-preview .chat-display-select>:is(.soft-select,input){grid-column:1/-1;grid-row:2;inline-size:100%;min-inline-size:0}
 body .qj-preview .chat-display-zone-row{display:grid;grid-template-columns:1fr 1fr;gap:var(--ui-row-gap);align-items:end}
 body .qj-preview .chat-avatar-shape{display:flex;align-items:center;justify-content:space-between;gap:var(--ui-row-gap);min-block-size:var(--ui-row-height)}
 body .qj-preview .chat-avatar-shape-options{display:flex;gap:4px}
@@ -498,6 +526,10 @@ body .qj-preview .binding-tag .binding-label{
 }
 body .qj-preview .binding-tag .binding-label small{display:block;color:var(--text-secondary);font-size:var(--type-meta)}
 body .qj-preview .binding-tag .binding-light{flex:none;inline-size:7px;block-size:7px;border-radius:50%}
+/* 连接状态点走语义色（--ui-ok-color 已把花笺灰阶 --ok 混回绿）。 */
+body .qj-preview .binding-light.is-ok{background:var(--ui-ok-color)}
+body .qj-preview .binding-light.is-bad{background:var(--ui-danger-color)}
+body .qj-preview .binding-light.is-warn{background:color-mix(in srgb,var(--warning) 45%,var(--qj-icon-straw,var(--warning)))}
 
 /* ---------- 聊天页：顶栏/输入/表情语音扩展面板几何 ---------- */
 body .qj-preview .qj-tool-tray{border-radius:2px;padding:14px 16px}
@@ -533,7 +565,7 @@ body .qj-preview .theme-pack-main{
 }
 body .qj-preview .theme-pack-state{flex:none;font-size:var(--type-caption);color:var(--text-secondary)}
 body .qj-preview .theme-pack-row.active .theme-pack-state{color:var(--ui-accent-color);font-weight:650}
-body .qj-preview .theme-pack-import{min-block-size:var(--ui-control-height);padding:0 14px}
+body .qj-preview .theme-pack-import{block-size:var(--ui-control-height);min-block-size:var(--ui-control-height);padding:0 14px;border-radius:2px}
 body .qj-preview .theme-pack-actions{margin-block-start:12px;display:flex;gap:12px;flex-wrap:wrap}
 body .qj-preview .theme-reset{min-block-size:var(--ui-control-height);border-radius:2px;padding:0 14px}
 
@@ -687,6 +719,22 @@ body .qj-preview :is(.mcp-card-switch,.tray-switch,.binding-switch)::after,
 body .qj-preview input[type=checkbox].ui-switch::after{
   inline-size:18px!important;block-size:18px!important;border-radius:50%!important;
 }
-body .qj-preview .life-workflow-card>header{flex-wrap:wrap}
-body .qj-preview .life-workflow-title{flex:1 1 150px;min-inline-size:150px}
-body .qj-preview .life-workflow-switch{margin-inline-start:auto}
+/* 工作流卡头：开关固定右上角，长标题单行省略，微标/开关不被挤到第二行。 */
+body .qj-preview .life-workflow-card>header{flex-wrap:nowrap;gap:8px}
+body .qj-preview .life-workflow-title{flex:1 1 auto;min-inline-size:0}
+body .qj-preview .life-workflow-title b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body .qj-preview .life-workflow-freq{flex:none}
+body .qj-preview .life-workflow-switch{flex:none;margin-inline-start:0}
+
+/* 同类残留统一：普通文字按钮不低于 36px、断角 2px（图标钮不在此列）。 */
+body .qj-preview :is(.vendor-actions-text button,.diag-actions button,.message-edit-actions button,.reasoning-translate button){
+  block-size:var(--ui-control-height)!important;min-block-size:var(--ui-control-height)!important;
+  border-radius:2px!important;padding:0 12px!important;
+}
+body .qj-preview .worldbook-toolbar button{
+  inline-size:var(--ui-control-height)!important;block-size:var(--ui-control-height)!important;
+  min-block-size:var(--ui-control-height)!important;border-radius:2px!important;padding:0!important;
+}
+body .qj-preview .settings-tab{block-size:var(--ui-control-height)!important;height:var(--ui-control-height)!important;border-radius:2px}
+body .qj-preview .unlock-card{border-radius:2px}
+body .qj-preview .unlock-card>button{min-block-size:var(--ui-control-height);border-radius:2px;padding:0 14px}

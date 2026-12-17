@@ -63,7 +63,7 @@ export function SystemSetupSheet({active}:{active:boolean}){
       </div>
       <div className="qj-dialog-actions setup-actions">
         <button type="button" className="setup-later setup-dismiss" onClick={dismiss}>暂不</button>
-        <button type="button" onClick={()=>{
+        <button type="button" className="qj-dialog-primary" onClick={()=>{
           setError('')
           if(!openSystemSetting(selected.id,false,selected.sdk))setError('暂时无法打开系统设置，可稍后从「工具箱 → 权限」进入。')
         }}>去设置</button>

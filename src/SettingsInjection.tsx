@@ -98,8 +98,8 @@ export function SettingsInjection({assistantId,legacyZone,drafts,slots}:{
     </div>
   const valueRow=<small className="injection-note injection-value">{validZone?preview.date+' '+preview.time+' ('+preview.utcOffset+')':'请输入有效的 IANA 时区'}</small>
   const cityField=<label className="injection-row injection-field injection-weather chat-display-select">
-      <span>城市</span><input aria-label="城市" value={form.weatherCity} maxLength={80} onChange={e=>update('weatherCity',e.target.value)} placeholder="—" title="留空关闭天气"/>
-      <small>{weatherStatus}</small>
+      <span>城市</span><small>{weatherStatus}</small>
+      <input aria-label="城市" value={form.weatherCity} maxLength={80} onChange={e=>update('weatherCity',e.target.value)} placeholder="—" title="留空关闭天气"/>
     </label>
   const portal=(node:React.ReactNode,name:string)=>slots?.[name]?createPortal(node,slots[name]!):node
   return <form className="settings-chat-injection" aria-label="信息注入" onSubmit={e=>e.preventDefault()}>
