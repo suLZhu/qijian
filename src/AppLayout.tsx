@@ -630,6 +630,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   }
   const rootIndex=view==='phone'&&phoneApp?-1:rootPages.findIndex(([route])=>route===view)
   const showMainNav=rootIndex>=0
+  // 小手机页底部不放分页小圆点：空间靠右侧索引签切换，回主页靠返回/左右滑。
+  const showBottomNav=showMainNav&&view!=='phone'
   const rootSwipe=showMainNav&&!section&&!phoneApp&&!phoneCalls.active&&!shadeOpen
   // Keep touch paging on Android but avoid translating the entire WebView pane.
   const animateRootSwipe=Capacitor.getPlatform()!=='android'
@@ -820,7 +822,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       else current.setPhoneNotice('暂时无法发到对话，请重试。')
     },
   }),[])
-  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview qj-quick-surface'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-home-scene-theme={sceneTheme} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-radio={(assistantIconScope?(props.radioAssistant??radio):radio)||undefined} data-gingerbread={gingerbread||undefined} data-quick-edge={showShade&&view==='chat'&&shadeDocked?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={sceneTheme?undefined:flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={rootIndex>=0||undefined} style={{...pageStyle,...railStyle,...messageAvatarStyle(display)}}>
+  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview qj-quick-surface'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-home-scene-theme={sceneTheme} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-radio={(assistantIconScope?(props.radioAssistant??radio):radio)||undefined} data-gingerbread={gingerbread||undefined} data-quick-edge={showShade&&view==='chat'&&shadeDocked?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={sceneTheme?undefined:flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={showBottomNav||undefined} style={{...pageStyle,...railStyle,...messageAvatarStyle(display)}}>
     {view!=='circle-chat'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':view==='settings'&&!settingsDetail?' qj-settings-banner':'')} style={view==='chat'?activeChatStyle:undefined}>
       <AppTopBar view={view} settingsDetail={settingsDetail} sceneTheme={sceneTheme} radio={radio}
         scrapbook={scrapbook} gingerbread={gingerbread} title={title} person={person} personName={displayName(person)}
@@ -1045,7 +1047,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       appearanceStyle={props.appearanceStyle} assistantAppearanceStyle={props.assistantAppearanceStyle}
       notebookHostRef={notebookHost}/>}
     {view === 'chat' && speechStatus && <div className="qj-chat-speech-status assistant-theme-scope" style={activeChatStyle} role="status">{speechStatus}{speechPlayer.current&&<button type="button" onClick={()=>{stopSpeech();setSpeechStatus('')}}>停止播放</button>}</div>}
-    {showMainNav&&
+    {showBottomNav&&
       <nav className="qj-bottom" aria-label="主要导航">
         {rootPages.map(([destination,label])=><button key={destination} data-destination={destination} type="button" aria-label={label} title={label}
           aria-current={view===destination?'page':undefined}

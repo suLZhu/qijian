@@ -259,6 +259,24 @@ try {
   // 三空间：公共客厅默认只放日历与小游戏行，点侧签 01 进自己房间看桌面。
   await page.waitForSelector('[data-space="public"] .qj-phone-calendar')
   assert.equal(await page.$('.phone-launcher-dock'),null,'public living room should not carry the dock')
+  // 207 精修几何：索引签中上部贴边且压过快捷栏把手可点、底部无分页点、
+  // 日历/游戏上下两张卡且右侧留白避开索引签。
+  assert.equal(await page.$('.qj-bottom'),null,'mini phone should not carry bottom pagination dots')
+  const phoneGeom=await page.evaluate(()=>{
+    const tabs=[...document.querySelectorAll('.mini-space-tab')].map(el=>{
+      const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)
+      return {topPct:100*r.top/innerHeight,rightGap:innerWidth-r.right,width:r.width,
+        radius:getComputedStyle(el).borderRadius,hit:hit===el||el.contains(hit)}
+    })
+    const cal=document.querySelector('.qj-circle-mini-calendar').getBoundingClientRect()
+    const game=document.querySelector('.qj-circle-game').getBoundingClientRect()
+    return {tabs,cal:{bottom:cal.bottom,rightGap:innerWidth-cal.right},game:{top:game.top,rightGap:innerWidth-game.right}}
+  })
+  assert(phoneGeom.tabs[0].topPct>=18&&phoneGeom.tabs[0].topPct<=22,'index tabs should sit at top 18-22%: '+JSON.stringify(phoneGeom.tabs))
+  assert(phoneGeom.tabs.every(tab=>tab.rightGap===0&&tab.hit),'index tabs should be flush right and tappable over the quick handle: '+JSON.stringify(phoneGeom.tabs))
+  assert(phoneGeom.tabs[0].width>=30&&phoneGeom.tabs[0].width<=34&&phoneGeom.tabs[1].width>=24&&phoneGeom.tabs[1].width<=26,'tab widths off spec: '+JSON.stringify(phoneGeom.tabs))
+  assert(phoneGeom.game.top>=phoneGeom.cal.bottom,'games card should stack below calendar card')
+  assert(phoneGeom.cal.rightGap>=36&&phoneGeom.game.rightGap>=36,'cards should keep right clearance for tabs')
   await page.click('[data-space-tab="space_1"]')
   await page.waitForSelector(gameIcon)
   assert.equal(await page.$('.phone-icon-grid [aria-label="情绪看板"]'),null)

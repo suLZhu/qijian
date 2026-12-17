@@ -1,5 +1,6 @@
 import {IconArchive,IconBook,IconCalendar,IconChat,IconClock,IconFolder,IconGamepad,IconHeart,IconMoon,IconMusic,IconPhone,IconPhoto,IconSun} from './icons'
 import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties,type ReactNode,type PointerEvent} from 'react'
+import {createPortal} from 'react-dom'
 import {importPhoneLayout,serializePhoneLayoutForStorage,phoneLayoutKey,type WidgetItem} from './phoneGrid.mjs'
 import {changePhoneWidget,phoneLauncherIds,type PhoneWidgetRequest} from './phoneWidgetIdentity.mjs'
 import {defaultPhoneLayout,phoneWidgets} from './phoneWidgets/registry'
@@ -163,6 +164,20 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
   const openFolder=mini.openFolderId?space.items.find(item=>item.id===mini.openFolderId&&item.kind==='folder'):undefined
   const scrollTops=useRef<Record<string,number>>({})
   const launcherScroll=useRef<HTMLDivElement>(null)
+  // 索引签 portal 到外壳 .qj-preview：top 按整屏计且压过快捷栏把手可点；
+  // 助手主题变量不在外壳层，挂载/切空间时把计算值抄到签上保持吸色一致。
+  const rootRef=useRef<HTMLDivElement>(null)
+  const [tabHost,setTabHost]=useState<{host:HTMLElement;vars:CSSProperties}|null>(null)
+  useLayoutEffect(()=>{
+    const root=rootRef.current,host=root?.closest<HTMLElement>('.qj-preview')
+    if(!root||!host)return
+    const cs=getComputedStyle(root),vars:Record<string,string>={}
+    for(const name of ['--bg-page','--bg-surface','--text-primary','--text-secondary','--accent-color','--border-width']){
+      const value=cs.getPropertyValue(name).trim()
+      if(value)vars[name]=value
+    }
+    setTabHost({host,vars:vars as CSSProperties})
+  },[mini.activeSpaceId])
   useLayoutEffect(()=>{
     if(launcherScroll.current)launcherScroll.current.scrollTop=scrollTops.current[mini.activeSpaceId]||0
   },[mini.activeSpaceId,selected])
@@ -303,7 +318,23 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     ['--text-secondary' as string]:space.themeTextColor||undefined,
     ['--muted' as string]:space.themeTextColor||undefined,
   }
-  return <div className="phone-space phone-launcher mini-phone">
+  const spaceTabs=<nav className="mini-space-tabs" aria-label="小手机空间"
+    data-folder-open={openFolder&&!selected||undefined} style={tabHost?.vars}>
+    {SPACE_IDS.map(id=>{
+      const row=mini.spaces[id as SpaceId]
+      const isActive=mini.activeSpaceId===id
+      return <button type="button" key={id} className={'mini-space-tab'+(isActive?' is-active':'')}
+        data-space-tab={id} aria-pressed={isActive}
+        aria-label={id==='public'?'公共客厅':'私人房间 '+row.tabLabel}
+        style={{...(row.themeBgColor?{['--mini-tab-bg' as string]:row.themeBgColor}:{}),
+          ...(row.themeTextColor?{color:row.themeTextColor}:{})} as CSSProperties}
+        onClick={()=>switchSpace(id as SpaceId)}>
+        <span aria-hidden="true">{row.tabLabel}</span>
+        {row.hasUnreadUpdate&&!isActive&&<i className="mini-space-dot" aria-label="桌面有更新"/>}
+      </button>
+    })}
+  </nav>
+  return <div ref={rootRef} className="phone-space phone-launcher mini-phone">
     {error&&<p role="alert">{error}</p>}
     <div className="mini-phone-stage">
       <div key={mini.activeSpaceId} className={'mini-space-canvas'+(selected?'':' phone-launcher-home')}
@@ -381,20 +412,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
           </div>
         </div>}
       </div>
-      <nav className="mini-space-tabs" aria-label="小手机空间">
-        {SPACE_IDS.map(id=>{
-          const row=mini.spaces[id as SpaceId]
-          const isActive=mini.activeSpaceId===id
-          return <button type="button" key={id} className={'mini-space-tab'+(isActive?' is-active':'')}
-            data-space-tab={id} aria-pressed={isActive}
-            aria-label={id==='public'?'公共客厅':'私人房间 '+row.tabLabel}
-            style={row.themeBgColor?{background:row.themeBgColor,color:row.themeTextColor||undefined}:undefined}
-            onClick={()=>switchSpace(id as SpaceId)}>
-            <span aria-hidden="true">{row.tabLabel}</span>
-            {row.hasUnreadUpdate&&!isActive&&<i className="mini-space-dot" aria-label="桌面有更新"/>}
-          </button>
-        })}
-      </nav>
     </div>
+    {tabHost?createPortal(spaceTabs,tabHost.host):spaceTabs}
   </div>
 }

@@ -104,21 +104,34 @@ body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-ass
 .mini-phone{height:100%;min-height:0;display:flex;flex-direction:column;padding:0}
 .mini-phone-stage{position:relative;flex:1;min-height:0;display:flex}
 .mini-space-canvas{position:relative;flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;
-  padding:var(--space-3) 22px var(--space-3) var(--space-3);
+  /* 右侧留 38px 给贴边索引签，卡片/图标/Dock 都不被签压住（207 精修）。 */
+  padding:var(--space-3) 38px var(--space-3) var(--space-3);
   animation:mini-space-enter 290ms cubic-bezier(.22,1,.36,1)}
 .mini-space-canvas[data-space=public]{background:var(--transparent)}
 @keyframes mini-space-enter{from{opacity:.85;transform:translateX(12px) scale(.985)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.mini-space-canvas{animation:none}.mini-space-dot{animation:none}}
 .mini-space-scroll{padding-inline-end:2px}
-.mini-space-tabs{position:absolute;z-index:6;right:0;top:48%;display:flex;flex-direction:column;gap:9px}
-.mini-space-tab{position:relative;width:25px;height:60px;margin-right:3px;padding:0;
-  display:grid;place-items:center;border:0;border-radius:9px 0 0 9px;cursor:pointer;
-  background:var(--bg-surface);color:var(--text-secondary);
+/* 索引签挂在外壳层（portal 到 .qj-preview）：top 按整屏 20% 落在中上部、
+   避开底部插画，且压过快捷栏把手（z5）保证可点。文件夹打开时隐藏，
+   让文件夹浮层仍在最上。 */
+.mini-space-tabs{position:absolute;z-index:6;right:0;top:20%;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.mini-space-tabs[data-folder-open]{visibility:hidden;pointer-events:none}
+/* 选择器权重须压过 .phone-space 通用按钮规则，否则四角全圆变悬浮胶囊。 */
+.qj-preview .mini-space-tabs button.mini-space-tab{position:relative;width:25px;height:60px;margin:0;padding:0;
+  display:grid;place-items:center;cursor:pointer;
+  border:1px solid color-mix(in srgb,var(--mini-tab-bg,var(--bg-page,var(--bg-surface))) 76%,#a68f6f);
+  border-right:0;border-radius:10px 0 0 10px;
+  /* 非激活：比本空间底色略深略暖的纸，压在底层纸页。吸色经 --mini-tab-bg。 */
+  background:color-mix(in srgb,var(--mini-tab-bg,var(--bg-page,var(--bg-surface))) 86%,#b09a7d);
+  color:var(--text-secondary);
   font-size:11px;font-weight:300;letter-spacing:.08em;
-  box-shadow:inset 2px 0 4px rgb(0 0 0/.10),inset 0 0 0 1px rgb(0 0 0/.04);
-  filter:brightness(.94)}
-.mini-space-tab.is-active{width:30px;margin-right:0;filter:none;
-  box-shadow:-3px 2px 5px rgb(0 0 0/.07)}
+  box-shadow:-1px 1px 3px rgba(130,110,90,.06);
+  transition:width 260ms cubic-bezier(.22,1,.36,1),background-color 260ms ease}
+.qj-preview .mini-space-tabs button.mini-space-tab.is-active{width:32px;
+  /* 激活：与当前空间画布同色整纸融合，去左侧接缝线，只留极浅暖投影。 */
+  background:var(--mini-tab-bg,var(--bg-page,var(--bg-surface)));color:var(--text-primary);
+  border-color:transparent;
+  box-shadow:-2px 2px 6px rgba(130,110,90,.08)}
 .mini-space-tab:focus-visible{outline:var(--border-width) solid var(--accent-color);outline-offset:-2px}
 .mini-space-dot{position:absolute;top:7px;right:6px;width:5px;height:5px;border-radius:50%;
   background:var(--accent-color);animation:mini-space-breathe 2.8s ease-in-out infinite}
@@ -138,7 +151,7 @@ body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-ass
 .mini-space-folder small{max-width:100%;overflow-wrap:anywhere}
 .mini-space-empty{text-align:center;opacity:.65;font-size:var(--type-caption);padding-block:var(--space-5)}
 .mini-folder-overlay{position:absolute;z-index:7;inset:0;display:grid;place-items:center;
-  padding:var(--space-4) 34px var(--space-4) var(--space-4);background:rgb(0 0 0/.18)}
+  padding:var(--space-4) 40px var(--space-4) var(--space-4);background:rgb(0 0 0/.18)}
 .mini-folder-panel{width:100%;max-height:100%;overflow:auto;padding:var(--space-3);
   border-radius:var(--radius-card);background:var(--bg-surface);color:var(--text-primary);box-shadow:var(--shadow-card)}
 .mini-folder-panel header{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);margin-block-end:var(--space-2)}
