@@ -57,6 +57,7 @@ try{
  const grid=await until(()=>q('.phone-icon-grid'),'小手机没有打开')
  const tile=grid.querySelector('[aria-label="压纹测试组件"]')
  check(tile&&cs(grid).gridTemplateColumns.split(' ').length===4,'四列网格变动或缺少测试组件')
+ await new Promise(r=>setTimeout(r,400)) // 等空间抽纸动画结束再量图标尺寸
  const tileIcon=tile.querySelector('.ui-icon-image').getBoundingClientRect().width
  tile.click()
  const widget=await until(()=>q('.phone-open-widget iframe'),'缺少独立组件')
