@@ -47,6 +47,7 @@ try{
  await until(()=>q('.qj-home')?.textContent.includes('窗边听风')&&q('.qj-home')?.textContent.includes('今天的风从窗缝里慢慢经过。'),'主页没有更新两处状态')
  check(!localStorage.getItem(PULSE_POSTS),'朋友圈去掉后自主生活仍发动态')
  await openPhone()
+ await click('[data-space-tab="public"]')
  await click('.qj-circle-game')
  await until(()=>q('.qj-paper-overlay')?.textContent.includes('有空来一局五子棋？'),'游戏邀约没有显示')
  await click('.qj-paper-close')
