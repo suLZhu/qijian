@@ -8,6 +8,7 @@ import {phoneLayoutKey} from '/src/phoneGrid.mjs'
 import {desktopPlayers} from '/src/phoneDesktopSharing.mjs'
 import {resolveDesktopSlot} from '/src/PhoneDesktop.tsx'
 import {MINI_PHONE_KEY} from '/src/miniPhone.mjs'
+import {removeHeavyLocal} from '/src/idbStateStore.mjs'
 import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
 import {handleBack} from '/src/backStack.mjs'
 import '/src/index.css'
@@ -21,6 +22,7 @@ const btn=label=>'button[aria-label="'+label+'"]'
 const textBtn=text=>wait(()=>all('button').find(x=>x.textContent.trim()===text),'没有 '+text)
 const events=[]
 try{
+ await removeHeavyLocal(MINI_PHONE_KEY) // 清掉同源上一夹具留在 IDB 的旧空间状态
  seed('a','小晏五子棋');seed('b','言朔五子棋')
  localStorage.setItem(MINI_PHONE_KEY,JSON.stringify({version:1,activeSpaceId:'public',spaces:{
   public:{id:'public'},space_1:{id:'space_1',assistantId:'a',themeBgColor:'#f4ecdd',wallpaperText:'夜航',hasUnreadUpdate:true,lastUpdatedAt:'2026-12-17T10:00:00Z',
