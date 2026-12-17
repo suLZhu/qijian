@@ -18,7 +18,7 @@ test('182 页签：供应商在前，生图/语音/听觉各自成页，没有�
 })
 
 test('183 供应商一整页行高 8mm 且文字垂直居中；聊天拉条数值居中下方', () => {
-  const css = read('src/App.css')
+  const css = ['AppGlobal','ChatComposerLegacy','AppSettingsLegacy','ChatSidebarLegacy','AppLegacyLayers'].map(name=>read('src/'+name+'.css')).join('')
   assert.match(css, /供应商页一整页行高 8mm/)
   assert.match(css, /vendor-kelivo-list-head.*vendor-main-links.*vendor-kelivo-provider-row.*\{min-height:8mm;height:8mm;padding-block:0!important;box-sizing:border-box;align-items:center/)
   assert.doesNotMatch(css, /min-height:1cm/)
@@ -49,7 +49,7 @@ test('189 聊天展示打钩在一起下拉在一起：定位/工具挂载/时�
   assert.match(injection, /aria-label="定位"[\s\S]*void locate\(\)/)
   assert.doesNotMatch(injection, /aria-label="地点"|注入当前时间|注入距上次聊天的时长|天气城市/)
   assert.match(injection, /preview\.date\+' '\+preview\.time\+' \('\+preview\.utcOffset\+'\)'/)
-  const css = read('src/App.css')
+  const css = ['AppGlobal','ChatComposerLegacy','AppSettingsLegacy','ChatSidebarLegacy','AppLegacyLayers'].map(name=>read('src/'+name+'.css')).join('')
   assert.match(css, /\.chat-display-checks,\.chat-display-selects\{display:grid;grid-template-columns:repeat\(2/)
   assert.match(css, /\.chat-display-settings \.chat-display-preview\{[^}]*min-height:150px/)
   // 底部无信息注入段/地点详情/Token总计卡，注入自动保存

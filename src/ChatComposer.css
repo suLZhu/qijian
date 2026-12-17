@@ -1,0 +1,51 @@
+/* Floating composer trays sit above both rows and the native bottom inset. */
+.qj-preview:has(.qj-composer){--chat-composer-block-pad:var(--space-1)}
+
+
+/* 聊天里的世界书和 MCP 绑定列表共用同一种紧凑样式。 */
+
+.qj-composer{padding:var(--chat-composer-block-pad,var(--space-1)) var(--qj-pad-right) calc(var(--chat-composer-block-pad,var(--space-1)) + var(--app-safe-bottom)) var(--qj-pad-left);border:0;background:var(--chat-composer-chrome,var(--qj-chrome-bg,var(--bg-surface)));min-block-size:0}
+.qj-compose-box{display:flex;flex-direction:column;inline-size:100%;min-inline-size:0;border:var(--border-width) var(--chat-composer-seam,var(--border-style)) var(--border-color);border-radius:var(--radius-control);background:var(--chat-composer-bg,var(--bg-surface));overflow:hidden}
+.qj-compose-box:focus-within{border-color:var(--accent-color)}
+/* The composer shell is the focus frame; the inner long-text control must not draw a second line. */
+.qj-composer .qj-long-text .qj-compose-input:focus{outline:none;box-shadow:var(--shadow-none)}
+.qj-compose-box .qj-compose-input{display:block;flex:none;inline-size:100%;min-block-size:0;max-block-size:none;padding:var(--space-1) var(--space-2) 0;border:0;border-radius:0;background:var(--transparent);overflow-y:auto;font-family:inherit;font-size:var(--chat-composer-font,var(--type-button))}
+.qj-compose-actions{display:flex;align-items:center;gap:calc(var(--space-1) / 2);padding:0 var(--space-1) var(--space-1);min-inline-size:0}
+.qj-compose-spacer{flex:1}
+.qj-compose-actions :is(.qj-icon,.qj-send){inline-size:var(--qj-chat-icon);block-size:var(--qj-chat-icon);min-inline-size:var(--qj-chat-icon)}
+/* A 双层收紧：模型只留图标（名称在点开的选择层里），绿点示当前可用 */
+.qj-compose-model{position:relative;display:grid;place-items:center;inline-size:var(--qj-chat-icon);block-size:var(--qj-chat-icon);min-inline-size:var(--qj-chat-icon);padding:0;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--chat-compose-model-bg,var(--bg-surface));color:var(--qj-ink)}
+.qj-model-dot{position:absolute;inset-block-start:3px;inset-inline-end:3px;inline-size:6px;block-size:6px;border-radius:50%;background:var(--qj-model-dot,#3a9e6e)}
+.qj-compose-actions .qj-send{border-radius:50%}
+.qj-compact-compose-box{
+  --qj-compose-hit:clamp(35px,9.4vw,39px);
+  flex-direction:column;align-items:stretch;
+}
+.qj-compact-compose-box>.qj-long-text{flex:none;min-inline-size:0;inline-size:100%}
+.qj-compact-compose-box .qj-long-text-slot{--qj-long-text-hit:25px;--qj-long-text-icon-inset:3px;--qj-long-text-text-end:30px}
+.qj-compact-compose-box .qj-compose-input{padding:7px var(--space-2) 5px;min-block-size:35px}
+.qj-compact-compose-box .qj-compose-actions{flex:none;gap:var(--space-half);padding:0 var(--space-1) var(--space-1)}
+.qj-compact-compose-box :is(.qj-compose-plus,.qj-compose-actions .qj-icon,.qj-compose-actions .qj-send){
+  inline-size:var(--qj-compose-hit);block-size:var(--qj-compose-hit);min-inline-size:var(--qj-compose-hit)
+}
+.qj-compact-compose-box .qj-compose-plus{flex:none;padding:0}
+.qj-compact-compose-box .qj-compose-actions>button{
+  /* Keep control colors and focus rings, not the theme's filled button tiles. */
+  background:transparent!important;border-color:transparent!important;box-shadow:none!important
+}
+.qj-compact-compose-box .qj-compose-actions>.qj-send{
+  --qj-send-default-border:0;
+  color:var(--qj-send-bg,var(--chat-paper-accent,var(--accent-color,var(--text-primary))))
+}
+.qj-compact-compose-box>.qj-hold-talk{min-inline-size:0;flex:none}
+.qj-compose-secondary{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-1);padding:1px 4px 0}
+.qj-compose-secondary>button{
+  display:inline-flex;align-items:center;gap:var(--space-1);inline-size:auto;min-inline-size:0;max-inline-size:100%;
+  min-block-size:34px;padding:0 var(--space-2);border:0;border-radius:var(--radius-control);
+  background:var(--transparent);color:var(--text-secondary);font-size:var(--type-meta)
+}
+.qj-compose-secondary>button>span{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 微信式话筒：点话筒输入区变按住说话长条，点键盘切回打字 */
+.qj-hold-talk{display:block;inline-size:calc(100% - var(--space-2));margin:var(--space-1);padding:calc(var(--space-1) + 2px) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--chat-compose-model-bg,var(--bg-surface));color:var(--qj-ink);font:inherit;font-size:var(--chat-composer-font,var(--type-button));text-align:center;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.qj-hold-talk[aria-pressed="true"]{background:var(--bg-subtle,var(--bg-surface));color:var(--text-secondary,var(--qj-ink))}
+.qj-compose-model>svg{flex:none}

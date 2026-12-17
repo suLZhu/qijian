@@ -1,0 +1,390 @@
+.vendor-inline-toolbar .vendor-actions-text button{display:inline-flex;align-items:center;justify-content:center;gap:5px;width:auto!important;min-width:0;height:30px!important;min-height:30px!important;padding:0 9px!important;border:var(--border-width) var(--border-style) var(--border-color)!important;border-radius:var(--theme-control-radius,8px)!important;background:var(--surface)!important;font-size:12px!important}
+.vendor-inline-toolbar .vendor-actions-text button.danger{color:var(--danger,#a64b3f)!important}
+
+.usage-prices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.usage-prices .usage-field{min-width:0}.usage-prices input{min-width:0;width:100%}
+
+.task-time-select{display:flex;align-items:center;gap:8px}.task-time-select .soft-select{flex:1;min-width:0}
+
+.qj-preview .us-avatar-row button{border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--qj-ink)}
+
+.qj-ai-bubble{--qj-chat-prose-line:1.55;max-width:100%;padding:var(--qj-bubble-inset);border-radius:var(--radius-bubble,var(--radius-control));background:var(--bubble-ai-bg,var(--bubble-assistant));font-size:inherit;line-height:var(--ui-copy-line);overflow-wrap:anywhere}.qj-ai-bubble>.rich-text{margin:0;padding:0;background:transparent;line-height:var(--qj-chat-prose-line)}.qj-ai-bubble>.reasoning:not(.qj-model-reasoning){
+  max-inline-size:100%;margin:0 0 var(--space-1);padding:0;border:0;background:var(--transparent)
+}
+.qj-ai-bubble>.reasoning:not(.qj-model-reasoning)>summary{
+  min-block-size:var(--space-6);line-height:var(--space-6);
+}
+.qj-chat[data-bubble='bare'] .qj-ai-bubble{background:none}.qj-chat[data-bubble='outlined'] .qj-ai-bubble{background:none;border:var(--border-width) var(--border-style) var(--border-color)}.qj-chat[data-bubble='image'] .qj-ai-bubble{background-image:var(--qj-bubble-image);background-size:100% 100%}
+
+.qj-preview .maintenance-panel>button{min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-3);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--button-secondary-bg,var(--bg-surface));color:var(--button-secondary-fg,var(--qj-ink))}
+
+/* 消息操作保持轻巧，点击区域仍适合触屏。 */
+.qj-message-icon-actions{--qj-utility-target:21px;--qj-utility-glyph:11px;gap:1px;margin-block-start:1px;justify-content:flex-start}
+.qj-message.mine .qj-message-icon-actions{justify-content:flex-end}
+.qj-message-icon-actions button{display:grid;place-items:center;min-inline-size:var(--qj-chat-icon);min-block-size:var(--qj-chat-icon);padding:var(--space-1);border:0;background:var(--transparent);color:var(--qj-ink);box-shadow:none}.qj-message-icon-actions button:disabled{opacity:.4}
+.qj-message-icon-actions button.is-danger{color:var(--qj-danger-action-fg,var(--qj-mood-danger,var(--danger)));--theme-icon-color:currentColor}
+
+.qj-settings-tabs{margin:0 0 var(--settings-tabs-gap,var(--ui-section-gap))}
+.qj-message.selecting{
+  position:relative;align-self:stretch;inline-size:100%;max-inline-size:100%;
+  padding-inline:calc(var(--space-6) + var(--space-2));cursor:pointer;
+}
+.qj-message.selecting.mine{justify-content:flex-end}
+.qj-select-rail{
+  position:absolute;inset-block:0;inset-inline-start:0;inline-size:var(--space-6);
+  display:flex;justify-content:center;align-items:flex-start;padding-block-start:var(--space-2);cursor:pointer;
+}
+.qj-select-bar{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-1);flex:none;background:var(--qj-chrome-bg,var(--bg-surface));
+  border-top:var(--border-width) var(--border-style) var(--divider-color);padding:var(--space-1) var(--qj-pad-right) calc(var(--space-1) + var(--app-safe-bottom)) var(--qj-pad-left);z-index:4;
+}
+.qj-select-bar button{
+  display:flex;justify-content:center;align-items:center;min-block-size:var(--qj-chat-avatar);
+  min-inline-size:0;padding:0;gap:calc(var(--space-1) / 2);border:0;background:var(--transparent);color:var(--text-primary);font-size:var(--type-caption);white-space:nowrap;
+}
+.qj-select-bar button:disabled{opacity:.4}
+
+
+.qj-emotion-status {
+  color: var(--qj-ink);
+  padding: calc(var(--space-1) / 4);
+  font-size: var(--type-meta);
+  line-height: var(--ui-copy-line);
+  flex: 0 1 auto;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+.qj-chat-mood{
+  position:relative;display:inline-grid;place-items:center;flex:0 0 28px;
+  inline-size:28px;block-size:32px;min-inline-size:0;padding:0;border:0;border-radius:0;
+  background:transparent;box-shadow:none;color:var(--text-secondary);overflow:visible;
+}
+.qj-chat-mood:focus-visible{outline:1px solid var(--accent-color);outline-offset:-3px;border-radius:6px}
+.qj-chat-mood-glyph{display:block;transform:translateX(-2px);animation:qj-emotion-appear 180ms ease-out both}
+.qj-chat-mood-hint{
+  position:absolute;z-index:2;inset-block-start:calc(100% - 1px);inset-inline-start:50%;transform:translateX(-50%);
+  border:1px solid var(--divider-color);border-radius:5px;background:var(--bg-surface);
+  color:var(--text-primary);font-size:var(--type-meta);font-weight:400;line-height:1.25;
+  padding:.2em .45em;white-space:nowrap;pointer-events:none;
+}
+.qj-emotion-face {
+  display:inline-block;font-size:1.55em;line-height:1;vertical-align:-0.12em;
+  animation: qj-emotion-appear 180ms ease-out both;
+}
+@keyframes qj-emotion-appear { from { opacity: .35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .qj-emotion-face,.qj-chat-mood-glyph { animation: none; } }
+/* Light tap on touch devices: the emotion word shows beside the face, then fades. */
+.qj-emotion-label {
+  margin-inline-start: calc(var(--space-1) / 2);
+  color: var(--text-secondary);
+  font-size: var(--type-meta);
+  vertical-align: 0.08em;
+  animation: qj-emotion-appear 180ms ease-out both;
+}
+
+/* 页面作用域与装饰挂载点 */
+.theme-decoration-top,.theme-decoration-card,.setting-card::after{display:none}
+.setting-card{position:relative}
+.setting-card::after{content:"";position:absolute;inset-block-start:0;inset-inline-end:0;pointer-events:none}
+.phone-slot{position:relative}
+.theme-decoration-card{position:absolute;inset-block-start:0;inset-inline-end:0;pointer-events:none}
+.phone-theme-scope{background-color:var(--bg-page);background-image:var(--assistant-wallpaper,var(--page-paper,var(--bg-image-page)));background-size:cover;background-position:center;min-height:100%}
+.phone-theme-scope .phone-space{background:var(--transparent)}
+.phone-theme-scope[data-background=plain]{background-image:none;background-color:var(--bg-surface)}
+.phone-theme-scope[data-bubble=outlined] .phone-widget{border:var(--border-width) var(--border-style) var(--border-color);background:var(--transparent)}
+.phone-theme-scope[data-bubble=bare] .phone-widget{background:var(--transparent);border:0;box-shadow:var(--shadow-none)}
+/* Default chrome follows the same paper as the homepage. Current-assistant
+   custom appearances do not opt into this chrome. */
+body.base-ui .qj-preview{
+  --qj-paper-ground:var(--bg-page);
+  --qj-paper-wash:var(--bubble-assistant);
+  --qj-paper-shade:var(--bubble-user);
+  --qj-paper-edge:var(--border-color);
+  --qj-paper-pen:var(--accent-color);
+}
+body.base-ui .qj-preview[data-default-flower]{
+  --qj-chrome-bg:var(--bg-page);
+  --qj-nav-active:var(--accent-color);
+}
+body.base-ui [data-paper-screen=circle] .qj-circle-calendar-grid button[aria-pressed=true]{
+  background:var(--qj-paper-shade);
+}
+body.base-ui [data-paper-screen=phone] .phone-app-icon{background-color:var(--transparent);color:var(--text-primary)}
+body.base-ui [data-paper-screen=phone] .phone-assistant-note{
+  margin-block-end:var(--space-2);padding-inline:var(--space-2) var(--space-3);
+  background:var(--bg-subtle);border-radius:var(--radius-control);
+  border-block-end:var(--border-width) var(--border-style) var(--divider-color);
+}
+
+/* Default settings directory finish; the user’s routing and forms stay unchanged.
+   Custom packs and the other built-in themes still use their own surface and icon tokens. */
+body.base-ui .qj-preview[data-settings-surface]{
+  --qj-settings-tone:var(--qj-paper-pen);
+  --qj-settings-line:var(--qj-paper-edge);
+}
+body.base-ui .qj-preview[data-settings-surface=index]{
+  --qj-settings-paper:var(--qj-paper-ground);
+  --qj-settings-wash:var(--qj-paper-wash);
+  background-color:var(--qj-settings-paper);
+}
+body.base-ui [data-settings-surface=index] :is(.qj-topbar,.qj-bottom,.qj-row-group,.qj-row){
+  background-color:var(--transparent);
+}
+body.base-ui [data-settings-surface=index] .qj-topbar{position:relative;isolation:isolate}
+body.base-ui [data-settings-surface=index] .qj-row:focus-visible{
+  outline:var(--border-width) var(--border-style) var(--qj-settings-tone);outline-offset:calc(-1 * var(--border-width));
+}
+/* Settings content sits directly on the theme paper. Keep actual controls and popovers independent. */
+.qj-preview[data-settings-surface=detail] :is(.qj-settings-page,.qj-topbar,.qj-main,.qj-settings-tabs,.qj-row-group,.setting-card,.settings-inner-card,.tool-panel){
+  background-color:var(--settings-content-bg,var(--transparent));
+}
+body.base-ui [data-settings-surface=detail] .qj-settings-tabs{--divider-color:var(--qj-settings-line)}
+body.base-ui [data-settings-surface=detail] .chat-display-font{
+  --qj-range-track-bg:var(--qj-settings-line);--qj-range-thumb-bg:var(--qj-settings-tone);
+  --qj-range-tick-color:var(--qj-settings-tone);
+}
+body.base-ui [data-settings-surface=detail] .chat-display-font .qj-range-track{inset-block:25%}
+body.base-ui [data-settings-surface=detail] .chat-display-preview{
+  --bubble-ai-bg:var(--qj-paper-wash);
+  --bubble-me-bg:var(--qj-paper-shade);
+  background:var(--qj-paper-ground);
+  border-radius:var(--radius-control);
+}
+.assistant-theme{padding-block-end:var(--ui-section-gap)}
+
+.assistant-theme-scope{color:var(--text-primary);font-family:var(--font-family,system-ui,"Noto Sans SC",sans-serif)}
+
+.qj-topbar .qj-phone-top-action{flex-shrink:0;padding:var(--qj-action-padding,0 var(--space-1))}
+.qj-phone-notice{padding:var(--space-2) var(--space-4);margin:0;color:var(--danger);font-size:var(--type-caption)}
+
+.qj-vendor-top-actions:not(:empty){display:flex;flex:none;align-items:center;gap:var(--space-1)}
+.qj-vendor-top-actions:empty{display:none}
+
+.qj-settings-switch-assistant{display:inline-flex;align-items:center;gap:var(--space-1);max-inline-size:42%;min-inline-size:0}
+.qj-settings-switch-assistant>span:not(.ui-icon-image){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qj-settings-switch-assistant:disabled{cursor:default}
+.qj-preview .qj-settings-tabs[data-settings-section="模型功能"]{margin-block-end:var(--space-1);gap:var(--space-1)}
+.qj-preview .qj-settings-tabs[data-settings-section="模型功能"] button{min-block-size:calc(var(--space-6) + var(--space-2));padding-block:var(--space-1)}
+
+.qj-workflow-actions{display:flex;align-items:center;gap:var(--space-1);flex:0 1 auto;min-width:0}
+.qj-workflow-scope{min-inline-size:0;max-inline-size:min(35vw,11rem)}
+.qj-preview .qj-topbar .qj-workflow-create{
+  display:flex;align-items:center;gap:var(--space-1);min-block-size:var(--ui-control-height,34px);padding:0 var(--space-2);
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-pill);
+  background:var(--bg-surface);color:var(--text-primary);font-size:var(--type-caption);white-space:nowrap;
+}
+.qj-preview .qj-topbar .qj-workflow-scope .soft-select-trigger{
+  border:0;background:var(--transparent);padding-inline:var(--space-1);color:var(--text-secondary);
+}
+.qj-workflow-scope .soft-select-trigger>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.qj-workflow-create{flex:none}
+
+.qj-composer,.qj-compose-actions{flex:none}
+
+
+/* Unified maintenance tabs and paper-tone disclosures. */
+.qj-preview .qj-settings-tabs[data-settings-section="工具箱"] button{
+  padding-inline:var(--space-1-half);font-size:var(--type-caption);
+}
+.qj-settings-disclosure{
+  margin-block-start:var(--ui-section-gap);min-inline-size:0;
+  border-block-start:var(--border-width) var(--border-style) var(--divider-color);
+}
+.qj-settings-disclosure>summary{
+  display:flex;justify-content:space-between;align-items:center;gap:var(--space-2);list-style:none;cursor:pointer;
+  min-block-size:var(--ui-row-height);padding-inline:var(--space-2);font-size:var(--type-item);
+}
+.qj-settings-disclosure>summary::-webkit-details-marker{display:none}
+.qj-settings-disclosure>summary .ui-icon-image{color:var(--text-secondary)}
+.qj-settings-disclosure[open]>summary .ui-icon-image{transform:rotate(90deg)}
+.qj-settings-disclosure-content{min-inline-size:0;padding-block-end:var(--space-2)}
+
+
+/* Installed version and the continuous usage manual. */
+.qj-about-version{
+  display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);
+  min-block-size:var(--ui-row-height);padding:var(--space-1) var(--space-2);
+}
+.qj-about-version span{color:var(--text-secondary);overflow-wrap:anywhere}
+.settings-guide-document{padding:var(--space-1) var(--space-2) var(--space-3);overflow-wrap:anywhere}
+.settings-guide-document .rich-text h1{font-size:var(--type-title);margin-block:var(--space-1) var(--space-3)}
+.settings-guide-document .rich-text h2{font-size:var(--type-item);margin-block:var(--space-4) var(--space-1)}
+.settings-guide-document .rich-text :is(p,li){font-size:var(--type-caption);line-height:var(--ui-copy-line)}
+.settings-guide-document .rich-text ul{padding-inline-start:var(--space-4);margin-block:var(--space-1) var(--space-2)}
+
+
+.qj-message-attachment img[data-chat-photo] {-webkit-touch-callout:none;user-select:none}
+.qj-message-icon-actions .qj-message-album-action {--qj-utility-target:auto;display:inline-flex;align-items:center;gap:var(--space-1);font-size:var(--type-caption);min-block-size:21px}
+:is(.qj-chat-album-toast,.qj-chat-copy-toast){
+  position:absolute;z-index:5;
+  inset-inline:var(--qj-pad-left) var(--qj-pad-right);inset-block-end:calc(var(--chat-composer-height,0px) + var(--ui-control-height) + var(--space-2));
+  display:flex;align-items:center;gap:var(--space-1);inline-size:max-content;max-inline-size:calc(100% - var(--qj-pad-left) - var(--qj-pad-right));margin:0 auto;
+  padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);
+  border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-secondary);font-size:var(--type-caption);
+  box-shadow:var(--shadow-sm);pointer-events:none;overflow-wrap:anywhere;
+}
+.qj-chat-album-toast[data-failed=true]{color:var(--danger);pointer-events:auto}
+
+:is(.qj-message,.qj-circle-message) img.qj-chat-sticker{
+  --qj-sticker-bound:var(--chat-sticker-max-size,calc(var(--space-6) * 4));
+  display:block;inline-size:auto;block-size:auto;max-inline-size:min(100%,var(--qj-sticker-bound));max-block-size:var(--qj-sticker-bound);
+  object-fit:contain;margin-block-start:var(--space-1)
+}
+.qj-sticker-draft{display:block;inline-size:var(--space-6);block-size:var(--space-6);object-fit:contain}
+
+
+/* Theme packs may paint stitching without changing bubble geometry or hit areas. */
+:is(.qj-chat:not([data-bubble=bare],[data-bubble=image]) .qj-message.from .qj-ai-bubble:not(.qj-voice-only),
+    .qj-circle-message:not(.is-mine) :is(p,.qj-circle-tool-bubble):not([data-circle-bare]),.qj-chat .qj-message.from .qj-voice-only .qj-voice-button){
+  outline:var(--border-width) var(--bubble-stitch,none) var(--bubble-stitch-ai,var(--divider-color));
+  outline-offset:calc(-1 * var(--space-1));
+}
+:is(.qj-chat:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine .qj-message-content>:is(p,.qj-user-sticker-bubble),
+    .qj-chat .qj-user-voice-bubble:not(.qj-voice-only),.qj-chat .qj-message.mine .qj-voice-only .qj-voice-button,.qj-circle-message.is-mine :is(p,.qj-circle-tool-bubble):not([data-circle-bare])){
+  outline:var(--border-width) var(--bubble-stitch,none) var(--bubble-stitch-me,var(--divider-color));
+  outline-offset:calc(-1 * var(--space-1));
+}
+
+/* Paper slots opt in with CSS variables and fall back to the shared wallpaper. */
+.qj-preview[data-theme-paper=home]{--page-paper:var(--paper-home)}
+.qj-preview[data-theme-paper=chat]{--page-paper:var(--paper-chat);background-color:var(--chat-paper-ground,var(--bg-page))}
+.qj-preview[data-theme-paper=circle]{--page-paper:var(--paper-circle)}
+.qj-preview[data-theme-paper=circle-chat]{--page-paper:var(--paper-circle-chat)}
+.qj-preview[data-theme-paper=settings]{--page-paper:var(--settings-feature-paper,var(--paper-settings))}
+.qj-preview[data-theme-paper=settings-top]{--page-paper:var(--settings-feature-paper,var(--paper-settings-top,var(--paper-settings)))}
+.qj-preview[data-theme-paper=settings-middle]{--page-paper:var(--settings-feature-paper,var(--paper-settings-middle,var(--paper-settings)))}
+.qj-preview[data-theme-paper=settings-bottom]{--page-paper:var(--settings-feature-paper,var(--paper-settings-bottom,var(--paper-settings)))}
+.qj-preview[data-theme-paper=phone]{--page-paper:var(--paper-phone)}
+.qj-preview[data-theme-paper=phone-app]{--page-paper:var(--paper-phone-app)}
+.qj-preview[data-theme-paper=phone-call]{--page-paper:var(--paper-phone-call)}
+.qj-preview[data-theme-paper=phone-mood]{--page-paper:var(--paper-phone-mood)}
+.qj-preview[data-theme-paper=album]{--page-paper:var(--paper-album)}
+.qj-preview[data-theme-paper=memory]{--page-paper:var(--paper-memory)}
+.qj-preview[data-theme-paper=dream]{--page-paper:var(--paper-dream)}
+.qj-preview[data-theme-paper=profile]{--page-paper:var(--paper-profile)}
+
+/* Two ink stitches, opt-in and independent of bubble fill. No marks on attachments. */
+.qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.from .qj-ai-bubble:not(.qj-voice-only):not(:has(img)) {
+  --stitch-ink:var(--bubble-stitch-ai,var(--divider-color)); position:relative;
+}
+:is(.qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine :is(.qj-message-content>:is(p,.qj-user-sticker-bubble),.qj-user-voice-text)) {
+  --stitch-ink:var(--bubble-stitch-me,var(--divider-color)); position:relative;
+}
+:is(.qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.from .qj-ai-bubble:not(.qj-voice-only):not(:has(img)),
+    .qj-chat[data-stitch-layout=corners]:not([data-bubble=bare],[data-bubble=image]) .qj-message.mine :is(.qj-message-content>:is(p,.qj-user-sticker-bubble),.qj-user-voice-text))::after {
+  content:"";position:absolute;pointer-events:none;inline-size:var(--space-3);block-size:var(--border-width);
+  inset-block-start:0;inset-inline-start:var(--space-1);background:linear-gradient(90deg,var(--stitch-ink) 0 38%,transparent 38% 61%,var(--stitch-ink) 61%);transform:rotate(-12deg);
+}
+:is(.qj-chat[data-stitch-layout=corners] .qj-message.mine :is(.qj-message-content>:is(p,.qj-user-sticker-bubble),.qj-user-voice-text))::after {
+  inset:auto var(--space-1) 0 auto;
+}
+
+/* Optional composer artwork uses the replaced-content image directly.
+   The built-in crayon pack does not place a second plane beside the shortcut. */
+.qj-preview[data-scrapbook] .qj-composer::before{
+  content:var(--chat-paper-trim,none);display:block;pointer-events:none;
+  inline-size:min(40%,8rem);block-size:calc(var(--space-4) + var(--space-1));
+  margin-inline-start:auto;object-fit:contain;object-position:right;
+}
+/* The illustration is ink in the existing title bar, never another row.
+   Separate stacking keeps it behind text and actions on old WebViews. */
+.qj-topbar{position:relative;isolation:isolate}
+.qj-paper-header-print{
+  position:absolute;z-index:-1;pointer-events:none;
+  inset-inline-end:var(--space-2);inset-block-end:0;
+  inline-size:min(46%,15rem);
+  block-size:min(var(--page-header-height,0px),calc(100% - var(--app-safe-top,0px)));
+  background:var(--page-print,none) right center/contain no-repeat;
+}
+.qj-preview[data-settings-surface=detail] .qj-topbar>.qj-paper-header-print{
+  inset-inline:0;inline-size:100%;background-position:center;background-size:100% 100%;opacity:.84;
+}
+.qj-paper-header-print:is([data-page-print="chat"],[data-page-print="circle-chat"],[data-page-print="moments"]){
+  inset-inline-end:calc(var(--ui-control-height) * 1.2);inline-size:min(33%,11rem);opacity:.28;
+}
+.qj-paper-header-print[data-page-print="chat"]{
+  inset-inline-end:calc(var(--ui-control-height) * 3.1);
+}
+html:is([data-keyboard="open"],[data-keyboard-native="open"])
+  .qj-paper-header-print:is([data-page-print="chat"],[data-page-print="circle-chat"]){visibility:hidden}
+/* Page-tail ink follows its own theme slot. Absolute and non-interactive,
+   including on pages whose existing lower edge is the chat composer. */
+.qj-composer,.phone-theme-scope{position:relative;isolation:isolate}
+.qj-paper-footer-print{
+  position:absolute;z-index:-1;pointer-events:none;inset-inline:0;
+  inset-block-end:calc(var(--app-safe-bottom,0px) + var(--space-1));
+  block-size:clamp(42px,19vw,88px);
+  background:var(--page-foot-print,none) center bottom/contain no-repeat;
+  opacity:.56;
+}
+.qj-preview[data-main-nav]>.qj-paper-footer-print{inset-block-end:var(--qj-nav-clearance)}
+.qj-preview[data-theme-paper=circle]>.qj-paper-footer-print{block-size:min(27vw,130px);opacity:1}
+.phone-theme-scope>.qj-paper-footer-print{inset-block-end:calc(var(--app-safe-bottom,0px) + var(--space-3));opacity:.43}
+.phone-desktop-theme-scope>.qj-paper-footer-print{inset-block-end:calc(var(--app-safe-bottom,0px) + var(--ui-row-height) + var(--space-3))}
+.qj-composer>.qj-paper-footer-print{
+  inline-size:min(36%,12rem);inset-inline:auto var(--qj-pad-right);
+  block-size:var(--ui-control-height);inset-block-end:calc(var(--app-safe-bottom,0px) + var(--space-1));opacity:.22;
+}
+html:is([data-keyboard="open"],[data-keyboard-native="open"]) .qj-composer>.qj-paper-footer-print{visibility:hidden}
+.qj-preview[data-scrapbook] .qj-chat-title-line .qj-emotion-status{
+  border:0;color:var(--text-primary);max-inline-size:100%;
+}
+.qj-preview[data-scrapbook] .qj-send:is([aria-label="发送"],[aria-label="发送群聊消息"]){
+  background:var(--qj-send-bg,transparent);box-shadow:none;border:0;
+}
+
+/* The second-screen drawing lives in the original toolbar, too. */
+.qj-preview[data-scrapbook][data-theme-paper=circle]>.qj-topbar{
+  background:transparent;
+  border-block-end:var(--border-width) var(--settings-rule-style,var(--border-style)) var(--divider-color);
+}
+.qj-paper-header-print[data-page-print="circle"]{
+  inset-inline:0;inline-size:100%;background-position:center;background-size:100% 100%;
+}
+@media (forced-colors:active),(prefers-contrast:more){
+  .qj-paper-header-print,.qj-paper-footer-print{display:none}
+}
+
+.qj-chat-time-divider{
+  display:block;align-self:center;text-align:center;color:var(--qj-muted);
+  font-size:var(--type-meta);padding-block:4px;line-height:1.4;font-variant-numeric:tabular-nums;
+}
+.qj-message-name{
+  appearance:none;border:0;background:none;color:inherit;font:inherit;
+  padding:0;cursor:pointer;text-align:inherit;
+}
+.qj-message-name:focus-visible{outline:1px solid var(--accent-color);outline-offset:2px}
+.qj-message-info{
+  display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin-block-start:3px;
+  color:var(--text-secondary);font-size:var(--type-caption);font-variant-numeric:tabular-nums;line-height:1.4;
+}
+.qj-message-info .qj-token>summary{padding-block:0}
+.qj-message.mine .qj-message-info{justify-content:flex-end}
+
+/* 说明页折叠行：文字间距照当前版本行（同 padding/行高/字号） */
+.qj-settings-disclosure>summary{padding:var(--space-1) var(--space-2)}
+.settings-guide-document{padding:0}
+.settings-guide-document .guide-intro{padding:var(--space-1) var(--space-2)}
+.settings-guide-document .guide-section{margin-block-start:0}
+.settings-guide-document .guide-section>summary{font-size:var(--type-item)}
+.settings-guide-document .guide-section-body{padding:0 var(--space-2) var(--space-2)}
+/* 应用内更新下载进度 */
+.update-progress{position:relative;height:18px;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);overflow:hidden;margin:var(--space-1) 0}
+.update-progress>span{display:block;height:100%;background:var(--button-primary-bg);transition:width .3s}
+.update-progress>small{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:var(--type-meta);color:var(--ink,#403b35)}
+/* 更新报错常驻显示（195）：不许只闪 toast，留在页面上可复制 */
+.update-error{display:flex;align-items:flex-start;gap:var(--space-1);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);padding:var(--space-1) var(--space-2);margin:var(--space-1) 0}
+.update-error>p{flex:1;min-width:0;margin:0;font-size:var(--type-caption);overflow-wrap:anywhere;user-select:text}
+.update-error>button{flex:0 0 auto;min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-2);white-space:nowrap;font-size:var(--type-caption)}
+.qj-disclosure-text{display:grid;gap:2px;min-width:0}
+.qj-disclosure-text b{font-weight:600}
+.qj-disclosure-text small{font-size:var(--type-meta);color:var(--text-secondary)}
+/* 备份页云同步与页内收行同款卡片行 */
+.qj-settings-content .qj-settings-disclosure[data-settings-disclosure=cloud]{margin-block-start:var(--ui-section-gap);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-card,14px);background:var(--bg-surface);padding:0 var(--space-2)}
+.qj-settings-content .qj-settings-disclosure[data-settings-disclosure=cloud]>summary{padding:var(--space-2) 0;min-block-size:0}
+.update-backup-overlay{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;background:rgba(60,45,30,.35);padding:24px}
+.update-backup-card{background:var(--surface,#fffaf0);color:var(--ink,#403b35);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-card,16px);padding:20px;width:min(340px,100%);text-align:center}
+.update-backup-card p{margin:10px 0 4px}
+.update-backup-card button{margin-top:12px}

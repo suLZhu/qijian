@@ -1,0 +1,110 @@
+
+
+/* 聊天页面密度调整：让一行能容纳更多文字，短消息不再占据厚重的大气泡。 */
+.qj-chat{padding:var(--ui-section-gap) var(--qj-chat-pad-inline);gap:var(--ui-section-gap)}
+.qj-message{max-inline-size:100%;min-inline-size:0;gap:var(--space-2)}
+/* Enlarge only the thread portraits. Spend the old gap, not the message width. */
+.qj-message>.qj-avatar{
+  inline-size:var(--qj-message-avatar);block-size:var(--qj-message-avatar);font-size:var(--type-caption);
+  border-radius:var(--qj-message-avatar-radius,var(--radius-pill));
+  margin-inline-end:clamp(calc(-1 * var(--space-1)),calc(var(--qj-chat-avatar) - var(--qj-message-avatar)),0px)
+}
+.qj-message.mine>.qj-avatar{margin-inline-end:0;margin-inline-start:clamp(calc(-1 * var(--space-1)),calc(var(--qj-chat-avatar) - var(--qj-message-avatar)),0px)}
+.qj-message-content>:is(p,.rich-text,.qj-user-sticker-bubble){font-size:inherit;line-height:var(--ui-copy-line);padding:var(--qj-bubble-inset);border-radius:var(--radius-bubble,var(--radius-control));overflow-wrap:anywhere}
+
+
+/* Theme-defined selection feedback for chat controls. */
+.qj-preview,.qj-preview .assistant-theme-scope{--selection-shadow:var(--theme-selection-shadow,var(--shadow-sm))}
+
+/* Shared chat resource and attachment controls. */
+.qj-attachment-list{
+  display:flex;align-items:center;gap:var(--space-1);flex-shrink:0;flex-wrap:wrap;max-block-size:calc(var(--ui-control-height) * 3);
+  min-inline-size:0;overflow:auto;padding:var(--space-1) var(--qj-pad-right) var(--space-1) var(--qj-pad-left);
+}
+.qj-attachment-list>span{
+  display:flex;align-items:center;gap:var(--space-1);flex-wrap:wrap;min-inline-size:0;max-inline-size:100%;
+  padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);
+  border-radius:var(--radius-control);background:var(--bg-surface);overflow-wrap:anywhere;
+}
+.qj-attachment-list button,.qj-chat-speech-status button{
+  flex:none;min-block-size:var(--qj-chat-avatar);border:0;padding:var(--space-1);background:var(--transparent);color:var(--text-primary);
+}
+.qj-chat-speech-status{
+  display:flex;align-items:center;justify-content:space-between;gap:var(--space-1);min-inline-size:0;max-block-size:25dvh;overflow:auto;
+  margin:0;padding:var(--space-1) var(--qj-pad-right) var(--space-1) var(--qj-pad-left);
+  background:var(--bg-surface);color:var(--text-secondary);font-size:var(--type-caption);overflow-wrap:anywhere;
+}
+.qj-chat-speech-status:last-of-type{padding-block-end:max(var(--space-1),var(--app-safe-bottom))}
+.qj-chat-error{
+  position:relative;flex:none;display:flex;align-items:flex-start;gap:var(--space-2);
+  margin:var(--space-1) var(--qj-pad-right) var(--space-1) var(--qj-pad-left);
+  padding:var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border-inline-start:3px solid var(--danger);border-radius:var(--radius-control);
+  color:var(--text-primary);background:color-mix(in srgb,var(--danger) 16%,var(--bg-surface));
+  font-size:max(13px,var(--type-caption));line-height:1.42;text-align:start;overflow-wrap:anywhere;
+}
+.qj-chat-error-copy{flex:1;min-inline-size:0;max-block-size:min(23dvh,10rem);overflow:auto;overscroll-behavior:contain}
+.qj-chat-error-copy strong{display:block;color:color-mix(in srgb,var(--danger) 58%,var(--text-primary));font-size:max(14px,var(--type-item));margin-block-end:var(--space-half)}
+.qj-chat-error>.qj-icon{flex:none;min-inline-size:32px;min-block-size:32px;color:inherit}
+.qj-message-content{min-width:0;max-width:100%;flex:0 1 auto;overflow-wrap:anywhere}.qj-message.mine .qj-message-meta{text-align:right}
+/* The bubble sizes to its content, not the wider name/time row. Preserve
+   authored newlines; wrap only at the available width after avatar and rail. */
+.qj-message-content>:is(p,.qj-ai-bubble,.qj-user-sticker-bubble){inline-size:fit-content;max-inline-size:100%;box-sizing:border-box}
+.qj-message-content:has(.qj-html-preview)>.qj-ai-bubble{inline-size:100%}
+.qj-message.mine .qj-message-content>:is(p,.qj-ai-bubble,.qj-user-sticker-bubble){margin-inline-start:auto}
+.qj-user-sticker-bubble>p{margin:0}
+.qj-bubble-stickers{display:grid;justify-items:start;justify-content:start;grid-template-columns:minmax(0,auto);gap:var(--space-1)}
+.qj-message.mine .qj-bubble-stickers{justify-items:end;justify-content:end}
+.qj-message.mine .qj-message-attachment>img{margin-inline-start:auto}
+.qj-bubble-stickers .qj-message-attachment{min-inline-size:0;max-inline-size:100%}
+.qj-bubble-stickers:first-child img.qj-chat-sticker{margin-block-start:0}
+@media(max-width:25rem){
+  .qj-chat{--qj-bubble-inset:var(--space-2) var(--space-2)}
+}
+/* Voice occupies the same bubble as its message rather than an attachment row. */
+.qj-chat .qj-user-voice-bubble{background:var(--bubble-me-bg,var(--bubble-user))}
+.qj-user-voice-text{margin:0;white-space:pre-wrap}
+.qj-bubble-voices{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-1)}
+.qj-message.mine .qj-bubble-voices{align-items:flex-end}
+.qj-ai-bubble>.rich-text+.qj-bubble-voices,.qj-ai-bubble>.reasoning+.qj-bubble-voices,.qj-user-voice-text+.qj-bubble-voices{margin-block-start:var(--space-1)}
+.qj-chat .qj-message .qj-ai-bubble.qj-voice-only{padding:0;border:0;background:var(--transparent);box-shadow:var(--shadow-none)}
+.qj-message-attachment img{display:block;max-width:100%;max-block-size:min(40dvh,18rem);object-fit:contain;border-radius:var(--radius-control)}
+
+.qj-pending-edit{display:flex;align-items:center;gap:var(--space-1);padding:var(--space-1) var(--qj-pad-right) var(--space-1) var(--qj-pad-left);flex-shrink:0}
+.qj-pending-edit>.qj-long-text{flex:1}
+.qj-pending-edit textarea{min-width:0;resize:vertical;max-block-size:calc(var(--ui-control-height) * 3);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);padding:var(--space-1);background:var(--bg-surface);color:var(--text-primary);font:inherit}
+.qj-pending-edit>button{min-block-size:var(--ui-control-height);border:0;border-radius:var(--radius-control);background:var(--qj-soft);padding:var(--space-1) var(--space-2);white-space:nowrap}
+
+.qj-message-actions{display:flex;flex-wrap:wrap;gap:var(--space-1);margin-block-start:var(--space-1)}
+
+
+
+.qj-chat-scroll { overflow-anchor: none; scroll-behavior:auto; }
+.qj-chat .qj-history-more{align-self:center;min-block-size:var(--ui-control-height);padding-inline:var(--space-2);border:0;border-radius:var(--radius-control);background:var(--transparent);color:var(--qj-muted);font-size:var(--type-caption)}
+
+@media (prefers-reduced-motion: reduce) {
+  .qj-row,.qj-settings-tabs button,.soft-select-trigger{transition:none}
+}
+
+.qj-chat-scroll { scrollbar-width: none; }
+.qj-chat-scroll::-webkit-scrollbar { display: none; }
+.qj-latest-row{position:relative;z-index:1;flex:none;block-size:0;pointer-events:none}
+.qj-latest-row>button{
+  position:absolute;inset-block-end:var(--space-1);inset-inline-end:var(--qj-pad-right);
+  inline-size:var(--ui-control-height);justify-content:center;pointer-events:auto;
+}
+
+.qj-history-vision-notice{display:block;margin-block-start:var(--space-1);color:var(--qj-muted);font-size:var(--type-meta)}
+.qj-message-meta{margin-block-end:calc(var(--space-1) / 2);color:var(--qj-muted);font-size:var(--type-meta)}
+
+.qj-avatar img{inline-size:100%;block-size:100%;object-fit:cover;border-radius:inherit;display:block}
+
+.qj-chat{background-color:var(--chat-paper-ground,transparent);background-image:var(--paper-chat,var(--bg-image-page));background-size:cover;background-position:center;background-repeat:no-repeat}
+.qj-chat[data-bubble='bare'] .qj-message-content>:is(p,.rich-text,.qj-user-sticker-bubble){background:none}
+.qj-chat[data-bubble='outlined'] .qj-message-content>:is(p,.rich-text,.qj-user-sticker-bubble){background:none;border:var(--border-width) var(--border-style) var(--border-color)}
+.qj-chat[data-bubble='image'] .qj-message-content>:is(p,.rich-text,.qj-user-sticker-bubble){background-image:var(--qj-bubble-image);background-size:100% 100%}
+
+
+/* 设置分组的二级页面横向切换，助手选择只出现在按助手配置的内容中。 */
+/* 助手资料由头像进入，姓名区域单独进入聊天。 */
+.qj-profile-avatar{padding:0;border:0;cursor:pointer;flex:none}

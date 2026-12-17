@@ -28,7 +28,7 @@ test('说明页结构：当前版本无箭头、应用更新/栖间说明折叠�
   assert.match(app, /<summary><b>栖间说明<\/b><IconChevronRight/)
   assert.match(app, /guide-section/)
   assert.match(app, /splitGuideSections\(GUIDE_MARKDOWN\)/)
-  const css = read('src/AppLayout.css')
+  const css = read('src/AppLayoutLayers.css')
   assert.match(css, /\.qj-settings-disclosure>summary\{padding:var\(--space-1\) var\(--space-2\)\}/)
 })
 

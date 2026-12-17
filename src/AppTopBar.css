@@ -1,0 +1,31 @@
+/* Header padding uses the larger of the WebView and native status-bar inset. */
+.qj-topbar{
+  --qj-header-row:calc(var(--ui-row-height) + var(--space-1));
+  --qj-header-safe:var(--app-safe-top,env(safe-area-inset-top,0px));
+  flex:none;min-inline-size:0;min-block-size:calc(var(--qj-header-row) + var(--qj-header-safe));
+  display:flex;align-items:center;gap:var(--space-2);padding:var(--qj-header-safe) var(--qj-pad-right) 0 var(--qj-pad-left);background:var(--bg-surface);
+  border-bottom:var(--border-width) var(--border-style) var(--border-color);
+}
+.qj-topbar.qj-chat-topbar{position:relative;z-index:1;background-color:var(--chat-topbar-bg,var(--bg-surface));border-bottom-color:var(--chat-topbar-divider,var(--border-color));--qj-gutter:var(--space-2);--qj-header-row:var(--ui-row-height);gap:var(--space-1)}
+.qj-chat-identity{display:flex;align-items:center;gap:var(--space-2);flex:1;min-width:0}
+.qj-chat-header-actions{display:flex;align-items:center;gap:0;flex:none}
+.qj-chat-header-actions>.qj-icon{
+  --qj-action-height:max(44px,var(--ui-control-height));
+  inline-size:var(--qj-action-height);min-inline-size:var(--qj-action-height);
+  padding:0;margin:0;background:var(--transparent);border:0;box-shadow:none;
+}
+@media(max-width:22rem){
+  .qj-preview-chat .qj-chat-topbar{gap:var(--space-half);padding-inline:max(var(--space-1),var(--qj-safe-left)) max(var(--space-1),var(--qj-safe-right));--qj-chat-icon:28px}
+  .qj-preview-chat .qj-chat-topbar>.qj-icon:first-child{inline-size:30px}
+  .qj-preview-chat .qj-chat-identity{gap:var(--space-half)}
+  .qj-chat-header-actions{gap:0}
+}
+
+.qj-chat-identity .qj-avatar{inline-size:var(--qj-chat-icon);block-size:var(--qj-chat-icon)}
+/* Crop the built-in window art as a portrait without affecting user images. */
+.qj-chat-avatar-fallback{display:block;inline-size:100%;block-size:100%;overflow:hidden;border-radius:inherit}
+.qj-chat-avatar-fallback img{transform:scale(1.7);transform-origin:51% 86%}
+.qj-chat-identity .qj-chat-title-line{display:flex;flex-flow:row nowrap;align-items:center;gap:3px;min-inline-size:0}
+.qj-chat-title-line>strong{font-size:var(--type-title);flex:0 1 auto;min-inline-size:0}
+.qj-topbar .qj-switch-assistant{flex:none;font-size:var(--type-meta)}
+@media(max-width:22rem){.qj-topbar{gap:var(--space-1);padding-left:max(var(--space-2),var(--qj-safe-left));padding-right:max(var(--space-2),var(--qj-safe-right))}.qj-chat-identity{gap:var(--space-1)}}

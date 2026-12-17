@@ -65,8 +65,8 @@ test('App 内字体大小写进 --font-scale，形状/间距 tokens 与颜色解
 
 test('聊天技术信息与正式输入栏保留功能', () => {
   const app = read('src/App.tsx')
-  const layout = read('src/AppLayout.tsx')
-  assert.match(layout, /showInfo&&<div className="qj-message-info"/)
+  const layout = read('src/AppLayout.tsx') + read('src/ChatComposer.tsx') + read('src/ChatMessageList.tsx')
+  assert.match(layout, /showInfo\s*&&\s*<div className="qj-message-info"/)
   assert.match(layout, /<TokenUsageDetails usage=\{bubbleUsage\}/)
   assert.match(layout, /className="qj-compose-input"/)
   assert.match(layout, /rows=\{1\}/)
@@ -115,7 +115,7 @@ test('Mist 顶栏保留 Android 状态栏安全区与可点击热区', () => {
   assert.match(mist, /\.shell \.chat-header \{[^}]*padding-top:max\(8px,calc\(var\(--app-safe-top\) \+ 6px\)\)!important/)
   assert.match(mist, /\.shell \.fullscreen-chat \.chat-header \{[\s\S]*?padding-top:max\(8px,calc\(var\(--app-safe-top\) \+ 6px\)\)!important/)
   assert.match(mist, /\.shell \.chat-header-actions button::after \{[^}]*inset:-5px/)
-  const appCss = read('src/App.css')
+  const appCss = read('src/AppGlobal.css')
   assert.match(appCss, /--app-safe-top:max\(env\(safe-area-inset-top/)
 })
 
@@ -168,7 +168,7 @@ test('主题美化底部有微信式字体大小拉条，跟随系统字号并�
 })
 
 test('世界书与 MCP 合并为聊天工具入口', () => {
-  const layout = read('src/AppLayout.tsx')
+  const layout = read('src/AppLayout.tsx') + read('src/ChatComposer.tsx')
   assert.match(layout, /<ChatQuickToolTile kind="tools" label="工具"/)
   assert.doesNotMatch(layout, /<ChatQuickToolTile kind="world"|<ChatQuickToolTile kind="mcp"/)
   assert.match(layout, /props\.renderBinding\?\.\(\(\)=>/)
@@ -176,7 +176,7 @@ test('世界书与 MCP 合并为聊天工具入口', () => {
 })
 
 test('正式输入栏附件入口可选择图片文件与拍照', () => {
-  const layout = read('src/AppLayout.tsx')
+  const layout = read('src/AppLayout.tsx') + read('src/ChatComposer.tsx')
   assert.match(layout, /aria-label="聊天工具"/)
   assert.match(layout, /imagePicker\.current\?\.click\(\)/)
   assert.match(layout, /filePicker\.current\?\.click\(\)/)

@@ -108,5 +108,5 @@ test('195 原生与前端接线：阶段回报、超时重试、报错常驻可�
   assert.match(app, /重新下载并安装/)
   assert.match(app, /status:'confirming'/)
   assert.match(app, /下载超过 1 分钟没有任何进度回报/)
-  assert.match(read('src/AppLayout.css'), /\.update-error\{/)
+  assert.match(read('src/AppLayoutLayers.css'), /\.update-error\{/)
 })

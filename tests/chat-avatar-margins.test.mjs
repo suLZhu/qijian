@@ -5,7 +5,7 @@ import test from 'node:test';
 const css = (name) => readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8');
 
 test('private and group chat threads use one mirrored inline pad', () => {
-  const layout = css('AppLayout.css');
+  const layout = css('AppLayoutBase.css') + css('ChatMessageList.css');
   const circle = css('CompanionCircle.css');
   // A single pad derived from both safe-area insets, so left/right avatar
   // distance to the screen edge is identical even with a landscape notch.
@@ -24,6 +24,6 @@ test('docked quick grip does not reserve a one-sided chat gutter', () => {
 });
 
 test('selecting mode insets both sides equally in private and group chat', () => {
-  assert.match(css('AppLayout.css'), /\.qj-message\.selecting\{[^}]*padding-inline:calc\(var\(--space-6\) \+ var\(--space-2\)\)/);
+  assert.match(css('AppLayoutLayers.css'), /\.qj-message\.selecting\{[^}]*padding-inline:calc\(var\(--space-6\) \+ var\(--space-2\)\)/);
   assert.match(css('CompanionCircle.css'), /\.qj-circle-message\.selecting\{[^}]*padding-inline:var\(--space-6\)/);
 });
