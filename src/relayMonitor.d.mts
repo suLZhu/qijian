@@ -31,6 +31,7 @@ export declare const MAX_RELAY_RECORDS: number
 export declare const BALANCE_PRESETS: { id: string; label: string; path: string; field: string; usedField: string; divisor: number; currency: string }[]
 export declare function balancePreset(id: string): { id: string; label: string; path: string; field: string; usedField: string; divisor: number; currency: string }
 export declare function normalizeBalanceConfig(raw: unknown, defaultEnabled?: boolean): BalanceConfig
+export declare function isLoopbackEndpoint(endpoint: unknown): boolean
 export declare function vendorBalanceConfig(vendor: Partial<Vendor> | null | undefined): BalanceConfig
 export declare function balanceRequestUrl(vendor: Partial<Vendor> | null | undefined, config?: BalanceConfig): string
 export declare function parseBalanceValue(json: unknown, config: BalanceConfig): number | null

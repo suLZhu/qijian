@@ -52,11 +52,20 @@ export function normalizeBalanceConfig(raw, defaultEnabled = false) {
   }
 }
 
+// 本机接口（Ollama / 本地联调 mock）不是中转站，默认不查余额；
+// 用户显式打开开关时仍按保存值查。
+export function isLoopbackEndpoint(endpoint) {
+  try {
+    const host = new URL(str(endpoint)).hostname.toLowerCase()
+    return host === 'localhost' || host.endsWith('.localhost') || host === '127.0.0.1' || host === '::1' || host === '[::1]'
+  } catch { return false }
+}
+
 export function vendorBalanceConfig(vendor) {
   if (!vendor || vendor.subscription || vendor.subscriptionChannel || vendor.subscriptionAccountId) {
     return normalizeBalanceConfig(vendor?.balance, false)
   }
-  return normalizeBalanceConfig(vendor.balance, !vendor.builtin)
+  return normalizeBalanceConfig(vendor.balance, !vendor.builtin && !isLoopbackEndpoint(vendor.endpoint))
 }
 
 // 余额接口地址：路径以 / 开头时拼到站点根（New API 接口都在根下，不在 /v1 下）；

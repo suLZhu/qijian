@@ -28,6 +28,10 @@ test('余额配置：自定义中转站默认开 New API 预设，预置/订阅�
   assert.equal(off.balance.enabled, false)
   assert.equal(vendorBalanceConfig({ subscription: true, balance: { enabled: true } }).enabled, true)
   assert.equal(normalizeBalanceConfig({ preset: 'nope' }).preset, 'newapi-token')
+  const [local] = normalizeVendors([{ id: 'smoke', name: '本地联调', endpoint: 'http://127.0.0.1:54321/v1', keys: [], models: [] }])
+  assert.equal(local.balance.enabled, false)
+  const [localOn] = normalizeVendors([{ id: 'smoke', name: '本地联调', endpoint: 'http://127.0.0.1:54321/v1', keys: [], models: [], balance: { enabled: true } }])
+  assert.equal(localOn.balance.enabled, true)
 })
 
 test('余额地址拼到站点根，字段映射支持 usedField 与除数，坏数据不猜', () => {
