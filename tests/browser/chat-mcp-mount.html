@@ -169,7 +169,7 @@ try{
   traceMode=''
   saveChatDisplay({toolsEnabled:true,toolMountMode:'adaptive',timeEnabled:false})
   const idle=await send('晚安，睡个好觉')
-  check(['qijian_tool_lookup','search_history','read_context','search_by_time'].every(name=>tools(idle.body).includes(name))&&mcp(idle.body).length===0,'闲聊应只带常驻回忆工具与查找入口，不带 MCP 完整定义：'+tools(idle.body).join(','))
+  check(JSON.stringify(tools(idle.body).sort())===JSON.stringify(['qijian_capabilities','qijian_tool_lookup'])&&mcp(idle.body).length===0,'纯闲聊应只带极简核心（能力清单+查找），不带隐藏工具/MCP 完整定义：'+tools(idle.body).join(','))
   const marker=captures.length
   traceMode='adaptive';finishMock=null
   const composer=q('.qj-compose-input')
