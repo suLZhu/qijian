@@ -80,7 +80,7 @@ export function assetUrl(preview, base) {
   const effectiveBase = base === undefined ? currentBase : base
   // 本地模式：附件字节在 IndexedDB，注册表里换成本会话有效的 objectURL。
   // 显式传了 base（测试/服务器语义）则不拦截，保持云端行为。
-  if (!effectiveBase && isLocalMode() && p.startsWith('/api/attachments/')) return localAttachmentUrl(p)
+  if (base === undefined && !effectiveBase && isLocalMode() && p.startsWith('/api/attachments/')) return localAttachmentUrl(p)
   const resolved = apiUrl(p, effectiveBase)
   if (!effectiveBase) return resolved
   const token = getSessionToken()

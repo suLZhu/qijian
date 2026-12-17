@@ -86,8 +86,9 @@ test('assetUrl：data:/blob:/http(s) 绝对地址原样透传', () => {
   assert.equal(assetUrl(null, 'https://h.example.com'), '')
 })
 
-test('assetUrl：base 为空时 /api/ 路径也原样返回', () => {
-  assert.equal(assetUrl('/api/attachments/uuid-1'), '/api/attachments/uuid-1')
+test('assetUrl：本地模式附件未命中返回占位图，显式空 base 保持同源原样', () => {
+  assert.match(assetUrl('/api/attachments/uuid-1'), /^data:image\/gif/)
+  assert.equal(assetUrl('/api/attachments/uuid-1', ''), '/api/attachments/uuid-1')
 })
 
 // ───────────────────────── setApiBase / getApiBase ─────────────────────────
