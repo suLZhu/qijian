@@ -76,9 +76,12 @@ import { synthesizeConfiguredSpeech, generatedVoiceFile, readAssistantSpeechSett
 import { DEFAULT_HEARING_PATH, recognizeAudio, validateHearingConfig, type HearingConfig } from './hearingProtocol.mjs'
 import { realtimeTranscriptionConfig } from './hearingRealtime.mjs'
 import { splitSpeakable } from './voicePipeline.mjs'
-import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useState, useRef, type FormEvent, type ChangeEvent } from 'react'
+import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useState, useRef, type FormEvent } from 'react'
 import './App.css'
 import AppLayout from './AppLayout'
+import { LoginScreen } from './LoginScreen'
+import { AssistantProfile } from './AssistantProfile'
+import { ApiBaseSettings, WebCacheSettings } from './SettingsMaintenancePanels'
 const ThemeSettings = lazy(() => import('./ThemeSettings').then(module => ({ default: module.ThemeSettings })))
 import './ThemePage.css'
 import {syncNativeAppTheme} from './nativeAppTheme'
@@ -89,7 +92,6 @@ import { DEFAULT_THEME,themeStyle,type ThemePrefs,type CustomAssets,EMPTY_ASSETS
 import { LEGACY_ASSISTANTS, DEFAULT_DISPLAY_NAMES, migrateLocalStorage, toAssistantId, type AssistantRecord } from './assistantIdentity'
 import { assistantStateIds, assistantStateMap } from './assistantState.mjs'
 import { blankCard, type CharacterCard } from './characterCard'
-import { CharacterSettings } from './CharacterSettings'
 import type { WorldEntry } from './WorldbookEditor'
 import { isWorldGroupMuted } from './worldbookGroups.mjs'
 import { worldEntryMatches } from './worldbookMatch.mjs'
@@ -189,12 +191,11 @@ const ModelAggregatePanel = lazy(() => import('./ModelRoutesPanel').then(module 
 const ModelPickerSheet = lazy(() => import('./ModelPickerSheet').then(module => ({ default: module.ModelPickerSheet })))
 const ProviderManagement = lazy(() => import('./ProviderManagement').then(module => ({ default: module.ProviderManagement })))
 // 用户设置：每位助手单独记「怎么称呼用户 / 用户是谁 / 偏好」，聊天时注入 system 提示。
-import { USER_SETTINGS_KEY, blankUserSettings, normalizeUserSettings, buildUserContext, chooseAssistantCallName, type UserSettings } from './userSettings.mjs'
+import { USER_SETTINGS_KEY, normalizeUserSettings, buildUserContext, chooseAssistantCallName, type UserSettings } from './userSettings.mjs'
 // 头像：本机选图裁方压缩，两位助手各存一份，互不影响。
-import { fileToAvatar, isAvatarDataUrl } from './avatarImage.mjs'
 import { loadChatDisplay } from './chatDisplayPrefs.mjs'
 // 统一 API Base URL：Web 同源（空 base）与 Android/生产（构建期 VITE_API_BASE_URL + 开发者设置覆盖）走同一机制。
-import { API_BASE_STORAGE_KEY, LOCAL_CHOICE, resolveApiBase, normalizeApiBase, apiFetch, setApiBase, getApiBase, isLocalMode, setSessionToken, clearSessionToken } from './apiBase.mjs'
+import { API_BASE_STORAGE_KEY, LOCAL_CHOICE, apiFetch, setApiBase, getApiBase, isLocalMode, setSessionToken, clearSessionToken } from './apiBase.mjs'
 // Android 返回键处理栈：临时层（灯泡图/搜索/多选/表情/设置子页）先关，栈空才退出到根。
 import { pushBackHandler, handleBack as runBackStack } from './backStack.mjs'
 import { App as CapApp } from '@capacitor/app'
@@ -206,7 +207,7 @@ import { loadCustomAssets, saveCustomAssets } from './assetStore.mjs'
 const AndroidSystemSettings = lazy(() => import('./AndroidSystemSettings').then(module => ({ default: module.AndroidSystemSettings })))
 import { channelPlan, isAutomatedNotification, notificationPayload, decideNotification, loadNotified, markNotified, routeFromNotificationOpen } from './notificationDispatch.mjs'
 import { readNotificationPrefs } from './notificationPreferences.mjs'
-import { requestWebCacheClear, registerSystemHandlers, clearConversationNotifications, systemBridgeAvailable, syncSystemChannels, showSystemNotification, consumePendingOpen, readNativeDelivered, setGenerationForeground, nativeTextZoomAvailable, setAppTextZoom, nativeHttpStreamAvailable, directModelFetch, openNativeWebView, openExternalUrl, writeClipboardText, appVersion, appVersionCode} from './nativeSystem.mjs'
+import { registerSystemHandlers, clearConversationNotifications, systemBridgeAvailable, syncSystemChannels, showSystemNotification, consumePendingOpen, readNativeDelivered, setGenerationForeground, nativeTextZoomAvailable, setAppTextZoom, nativeHttpStreamAvailable, directModelFetch, openNativeWebView, openExternalUrl, writeClipboardText, appVersion, appVersionCode} from './nativeSystem.mjs'
 import { friendlyHttpError, routeInfoFromError, upstreamHint, readHttpErrorDetail } from './chatHttpError.mjs'
 import { miniChatSnapshot } from './miniChat.mjs'
 import { dataUrlFromBlob } from './visionAttachments.mjs'
@@ -4440,103 +4441,7 @@ export default function App() {
 
 }
 
-function LoginScreen({status,password,setPassword,error,onSubmit,onUseLocal}:{status:'checking'|'signedOut'|'signedIn',password:string,setPassword:(v:string)=>void,error:string,onSubmit:(e:FormEvent)=>void,onUseLocal?:()=>void}) {
-  return <main className="login-shell"><form className="login-card" onSubmit={onSubmit}>
-    <div className="login-mark">居</div><p className="login-eyebrow">A SMALL PRIVATE SPACE</p><h1>回到栖间</h1>
-    <p className="login-copy">登录后，聊天记录、人物设置、世界书和长期记忆会保存到你的云服务器。</p>
-    {status==='checking'?<p className="login-copy">正在检查登录状态……</p>:<>
-      <label>登录密码<MaskedInput value={password} onChange={e=>setPassword(e.target.value)} placeholder="输入登录密码" autoFocus/></label>
-      {error&&<p className="login-error">{error}</p>}
-      <button className="login-submit" type="submit" disabled={!password}>进入栖间</button>
-      <small>这是私人预览版。请勿把登录密码分享给别人。</small>
-      {onUseLocal&&<button type="button" className="login-local-mode" onClick={onUseLocal}>清除服务器地址，改用本地模式（数据只存本机）</button>}
-    </>}
-  </form></main>
-}
 
-// 助手档案：从助手头像进入，名称直接在这里改，
-// 人物设定、用户设定两段；长期/短期记忆已并入独立的记忆面板，不再在这里重复。
-function AssistantProfile(p: any) {
-  const person=p.person as Person
-  const [tab,setTab]=useState<'人物'|'用户'>('人物')
-  // 改名输入用本地草稿：全部删掉时保持空白，让用户接着输入新名字，
-  // 不让 displayName 的兜底默认名「蹦」回输入框。空值不写进数据，失焦才恢复显示名。
-  // ToolPanel 用 key={person} 挂载，切换助手时草稿随组件重建自动同步，无需 effect 回填。
-  const [nameDraft,setNameDraft]=useState(()=>String(p.displayName(person)||''))
-  const tabs=[['人物','人物设置'],['用户','用户设置']] as const
-  const rename=(value:string)=>{
-    setNameDraft(value)
-    const name=value.trim()
-    if(!name)return
-    p.setAssistants((old:AssistantRecord[])=>old.some(a=>a.id===person)?old.map(a=>a.id===person?{...a,name}:a):[...old,{id:person,name}])
-    // 角色卡名称跟随显示名即时同步，提示词里的角色名与界面保持一致。
-    p.setCharacters((old:Record<Person,CharacterCard>)=>({...old,[person]:{...(old[person]||blankCard(person)),name}}))
-  }
-  const userValue:UserSettings=p.userSettings?.[person]||blankUserSettings()
-  const patchUser=(field:keyof UserSettings,v:string)=>p.setUserSettings((old:Record<Person,UserSettings>)=>({...old,[person]:{...(old[person]||blankUserSettings()),[field]:v}}))
-  const card:CharacterCard=p.characters[person]||blankCard(person)
-  const [avatarError,setAvatarError]=useState('')
-  const fileRef=useRef<HTMLInputElement>(null)
-  const changeAvatar=async(e:ChangeEvent<HTMLInputElement>)=>{
-    const f=e.target.files?.[0]
-    e.target.value=''
-    if(!f)return
-    setAvatarError('')
-    try{
-      const data=await fileToAvatar(f)
-      p.setCharacters((old:Record<Person,CharacterCard>)=>({...old,[person]:{...(old[person]||blankCard(person)),avatar:data}}))
-    }catch(err){setAvatarError(err instanceof Error?err.message:'头像设置失败')}
-  }
-  const resetAvatar=()=>{
-    p.setCharacters((old:Record<Person,CharacterCard>)=>({...old,[person]:{...(old[person]||blankCard(person)),avatar:''}}))
-    setAvatarError('')
-  }
-  return <div className="assistant-profile">
-    <div className="ap-head">
-      <button type="button" className="ap-avatar ap-avatar-button" title="更换当前助手的头像" aria-label="更换当前助手的头像" onClick={()=>fileRef.current?.click()}><img src={card.avatar||DEFAULT_AVATAR} alt=""/><span className="ap-avatar-pen" aria-hidden="true"><IconEdit size={12}/></span></button>
-      <div className="ap-head-text"><input className="ap-name-input" aria-label="助手名称" title="直接改助手名称" maxLength={32} value={nameDraft} onChange={e=>rename(e.target.value)} onBlur={()=>{if(!nameDraft.trim())setNameDraft(String(p.displayName(person)||''))}}/></div>
-      <div className="ap-avatar-bar"><button type="button" onClick={()=>fileRef.current?.click()}>更换头像</button>{!!card.avatar&&<button type="button" onClick={resetAvatar}>恢复默认</button>}</div>
-    </div>
-    <input ref={fileRef} className="ap-avatar-file" hidden type="file" accept="image/*" aria-label="选择助手头像图片" onChange={e=>void changeAvatar(e)}/>
-    {avatarError&&<p className="ap-avatar-error" role="alert">{avatarError}</p>}
-    <div className="ap-tabs" role="tablist" aria-label="助手档案">{tabs.map(([key,label])=><button type="button" role="tab" aria-selected={tab===key} className={'ap-tab'+(tab===key?' active':'')} key={key} onClick={()=>setTab(key)}>{label}</button>)}</div>
-    <div className="ap-body">
-      {tab==='人物'&&<CharacterSettings key={person} voiceAssistantId={person} value={card} onSave={(v:CharacterCard)=>p.setCharacters((x:Record<Person,CharacterCard>)=>({...x,[person]:v}))} hideAvatar/>}
-      {tab==='用户'&&<UserSettingsEditor value={userValue} onChange={patchUser}/>}
-    </div>
-  </div>
-}
-
-// 用户设置一栏：只作用于当前助手，修改即时保存，聊天时由 buildUserContext 注入 system 提示。
-// 输入框一律留白，不再铺「例如：…」的示例文字；我的头像也按助手各存一份。
-function UserSettingsEditor({value,onChange}:{value:UserSettings;onChange:(field:keyof UserSettings,v:string)=>void}){
-  const fields:[keyof UserSettings,string][]=[
-    ['callName','助手怎么称呼你'],
-    ['userName','你的名字'],
-  ]
-  const fileRef=useRef<HTMLInputElement>(null)
-  const [avatarError,setAvatarError]=useState('')
-  const changeAvatar=async(e:ChangeEvent<HTMLInputElement>)=>{
-    const f=e.target.files?.[0]
-    e.target.value=''
-    if(!f)return
-    setAvatarError('')
-    try{onChange('avatar',await fileToAvatar(f))}catch(err){setAvatarError(err instanceof Error?err.message:'头像设置失败')}
-  }
-  return <div id="user-settings-panel" className="user-settings-card">
-    <div className="us-avatar-row">
-      <button type="button" className="us-avatar" aria-label="更换我的头像" title="更换我的头像" onClick={()=>fileRef.current?.click()}>{isAvatarDataUrl(value.avatar)?<img src={value.avatar} alt=""/>:<span>我</span>}</button>
-      <div className="us-avatar-text"><b>我的头像</b><small>只在这个助手的会话里显示</small></div>
-      <button type="button" onClick={()=>fileRef.current?.click()}>更改</button>
-      {value.avatar&&<button type="button" onClick={()=>onChange('avatar','')}>清除</button>}
-    </div>
-    <input ref={fileRef} className="ap-avatar-file" hidden type="file" accept="image/*" aria-label="选择我的头像图片" onChange={e=>void changeAvatar(e)}/>
-    {avatarError&&<p className="ap-avatar-error" role="alert">{avatarError}</p>}
-    {fields.map(([key,label])=><label className="us-field" key={key}>{label}<input aria-label={label} value={value[key]} readOnly={key==='callName'} placeholder={key==='callName'?'助手自己填写':undefined} onChange={e=>onChange(key,e.target.value)}/></label>)}
-  </div>
-}
-
-const DEFAULT_AVATAR="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='32' fill='%23ded7ee'/%3E%3Ccircle cx='32' cy='25' r='11' fill='%238b7fb8'/%3E%3Cpath d='M10 57c4-12.5 13-19 22-19s18 6.5 22 19z' fill='%238b7fb8'/%3E%3C/svg%3E"
 
 
 function AppUpdateCard() {
@@ -4742,20 +4647,6 @@ function readContextLimits() {
   }
 }
 
-function WebCacheSettings() {
-  const [notice,setNotice]=useState('')
-  return <section className="maintenance-panel">
-    <button type="button" onClick={async()=>{
-      const confirmed=await confirmDialog({
-        title:'清理网页缓存',
-        message:'清理 Android WebView 的网页资源缓存，保留聊天、设置和备份。',
-        confirmLabel:'清理',
-      })
-      if(confirmed) setNotice(requestWebCacheClear()?'已提交清理请求':'当前环境无法清理 Android 网页缓存')
-    }}>清理网页缓存</button>
-    {notice&&<p role="status">{notice}</p>}
-  </section>
-}
 
 // ── 资源库：设置区一次性添加模型 / 世界书 / MCP，聊天窗口按助手选用 ──────────
 function useMcpLibrary(enabled=true) {
@@ -5247,28 +5138,4 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
   </div>
 }
 
-// 聊天窗口的配置抽屉：只决定「当前助手」用哪套模型、哪几条世界书、哪几个 MCP。
-function ApiBaseSettings({ onApplied }: { onApplied?: () => void } = {}) {
-  const buildBase = (import.meta as any).env?.VITE_API_BASE_URL ?? ''
-  const [draft, setDraft] = useState(() => { try { const v = localStorage.getItem(API_BASE_STORAGE_KEY); return v === LOCAL_CHOICE ? '' : (v || '') } catch { return '' } })
-  const [note, setNote] = useState('')
-  const apply = () => {
-    try {
-      const normalized = normalizeApiBase(draft)
-      // 空地址 = 显式切回本机：写 LOCAL_CHOICE 哨兵，让本机选择跨重启保留并压过 buildBase。
-      if (!normalized) localStorage.setItem(API_BASE_STORAGE_KEY, LOCAL_CHOICE)
-      else localStorage.setItem(API_BASE_STORAGE_KEY, normalized)
-      setDraft(normalized)
-      setApiBase(resolveApiBase({ override: normalized || LOCAL_CHOICE, buildBase }))
-      setNote(normalized ? '已生效：已切换到云同步模式，后续请求将发往 ' + normalized : '已切回本地模式：数据只保存在本机')
-    } catch { setNote('保存失败：浏览器存储不可用') }
-    // 通知宿主重查登录态（Android 跨源换地址即时生效，无需重启 App）。
-    onApplied?.()
-  }
-  const reset = () => {
-    try { localStorage.setItem(API_BASE_STORAGE_KEY, LOCAL_CHOICE) } catch { /* 忽略 */ }
-    setDraft(''); setApiBase(resolveApiBase({ override: LOCAL_CHOICE, buildBase })); setNote('已切回本地模式：数据只保存在本机')
-  }
-  return <div className="setting-card settings-inner-card"><b>云同步服务器地址（可选）</b><small className="settings-inline-note">默认仅保存在本机；保存地址后开启云同步。</small><input className="memory-search" value={draft} onChange={e=>{setDraft(e.target.value);setNote('')}} placeholder="https://example.com" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false}/><div className="settings-shortcuts"><button type="button" className="settings-primary-action" onClick={apply}>保存地址</button><button type="button" disabled={isLocalMode()} onClick={reset}>切回本地模式</button></div>{note&&<p className="muted" role="status">{note}</p>}</div>
-}
 
