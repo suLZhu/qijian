@@ -104,3 +104,5 @@ const tools=[{type:'function',function:{name:'web_search',description:'搜',para
 const plan=createChatToolMountPlan(tools,{text:'帮我搜一下新闻'})
 assert.ok(plan.selectedIds().includes('web_search'))
 })
+
+// CI 重跑标记：smoke ECONNREFUSED 抖动（201）。
