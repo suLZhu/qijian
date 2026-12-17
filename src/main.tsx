@@ -68,17 +68,17 @@ function renderFatal(error: any) {
 let recovering=false
 try { recovering=!!localStorage.getItem(FIXED_RESTORE_PENDING) } catch { /* private mode */ }
 if (safeMode) void renderSafeMode().catch(renderFatal)
-else if (isLocalMode()||recovering||largeChatEnabled()) {
-  // 本地模式启动先预热 IndexedDB 状态并自动迁移旧 localStorage 大快照
-  // （冷热分离）；迁移失败不白屏——旧数据只读兜底、错误经 /api/state
-  // 带回界面提示且下次启动重试。预热超时也先渲染，GET 会再等迁移。
-  const warm = Promise.allSettled([warmupLargeChats(), warmupIdbState()]).then(async()=>{
-    if(recovering)await resumeFixedRestore()
-  })
-  const timeout = new Promise(resolve=>setTimeout(resolve,8000))
-  void Promise.race([warm,timeout]).then(renderApp,renderFatal)
+else if (recovering||largeChatEnabled()) void Promise.allSettled([warmupLargeChats(),warmupIdbState()]).then(async()=>{
+  if(recovering)await resumeFixedRestore()
+}).then(renderApp,renderFatal)
+else {
+  // 本地模式后台预热 IndexedDB 状态并自动迁移旧 localStorage 大快照
+  // （冷热分离），不阻塞首屏（主题等轻配置同步读 localStorage 不闪屏）；
+  // GET /api/state 会等迁移完成，迁移失败旧数据只读兜底、错误经
+  // stateStorageError 带回界面提示且下次启动重试，绝不白屏丢数据。
+  if (isLocalMode()) void warmupIdbState().catch(()=>{})
+  void renderApp().catch(renderFatal)
 }
-else void renderApp().catch(renderFatal)
 bootLog('main-eval-done',`large=${largeChatEnabled()} recovering=${recovering} safeMode=${safeMode}`)
 if (!safeMode) {
   // Rehydrate attachment preview object URLs asynchronously. A delayed/failed
