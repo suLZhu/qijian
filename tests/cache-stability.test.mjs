@@ -106,3 +106,5 @@ assert.ok(plan.selectedIds().includes('web_search'))
 })
 
 // CI 重跑标记：smoke ECONNREFUSED 抖动（201）。
+
+// CI 重跑标记：circle-model-connect 工具气泡断言（202）。
