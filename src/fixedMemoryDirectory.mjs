@@ -1,4 +1,5 @@
 import {applyLargeChatRestore,readChatStorage} from './largeChatStore.mjs'
+import {purgeStateHeavyFields} from './idbStateStore.mjs'
 import { fetchAlbumOriginal,publishAlbumOriginals } from './albumStore.mjs'
 import { MEMORY_PARTITION, memoryKey, mergeFixedMemoryRows } from './memorySchema.mjs'
 import { memoryDirectoryBridge } from './memoryDirectoryBridge.mjs'
@@ -447,6 +448,8 @@ async function writeRestoredChat(storage,chat) {
       else storage.setItem(key,value)
     }
   }
+  // 快照大字段在 IndexedDB 时同步清聊天副本，防合并复活被恢复删除的聊天。
+  await purgeStateHeavyFields(['conversations','messages','activeConversationIds'])
   try {
     storage.setItem('ai-home.local.state',prepared.values['ai-home.local.state'])
     for (const [key,value] of Object.entries(prepared.values)) if (key!=='ai-home.local.state') storage.setItem(key,value)

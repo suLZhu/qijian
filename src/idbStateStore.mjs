@@ -1,0 +1,493 @@
+// 本地模式大体积状态存储：/api/state 快照的冷热分离。
+//
+// 背景：localStorage 总配额约 5MB，旧实现把整份快照塞进
+// ai-home.local.state 并硬编码 4.5MB 上限，聊天/记忆/世界书一涨就
+// QuotaExceededError。现在：
+//   - 热（轻量首屏配置：主题、助手、模型配置、开关偏好、时区等）仍同步
+//     留在 localStorage 的 ai-home.local.state，启动可同步读、不闪屏；
+//   - 冷（大体积字段：聊天、长期记忆条目、世界书、工作流相关快照字段、
+//     项目/角色卡/提示词等）进原生 IndexedDB（qijian-idb-state/kv），
+//     解除 4.5MB 限制。数据结构与旧快照 100% 同构：GET 合并返回、
+//     备份导出仍是完整的 ai-home.local.state 字符串。
+//   - 个别大体积镜像键（世界书/记忆条目/工作流/小手机桌面/群聊记录等）
+//     平时仍写 localStorage（同步语义不变），超过阈值或配额不足时 spill
+//     到 IndexedDB 并在内存缓存，启动预热后同步可读。
+//
+// 迁移与回滚（绝不丢数据）：
+//   1. 启动检测到 localStorage 旧快照含大字段、且 IndexedDB 尚无对应
+//      记录时，先把旧快照原文存入 IndexedDB 的 state.legacyBackup 保险
+//      槽，再写大字段记录并读回校验，全部成功后才把 localStorage 换成
+//      轻量子集并写迁移标记。
+//   2. 任一步失败：localStorage 旧快照原样保留（只读兜底，GET 照常返回
+//      完整数据），错误写入 ai-home.local.stateStorageError 供界面提示，
+//      下次启动/读取自动重试迁移。绝不先删后写。
+//   3. PUT 先写 IndexedDB 大字段、再写 localStorage 轻量子集；轻量写
+//      失败时把 IndexedDB 回滚到上一份记录，两边保持同一代快照。
+//   4. 浏览器无 IndexedDB 时不迁移、不删旧数据，回退旧 localStorage
+//      路径（含 4.5MB 保护）；Node 测试环境无 indexedDB 时回退内存 Map
+//      模拟，语义一致。
+
+export const STATE_KEY = 'ai-home.local.state'
+export const STATE_UPDATED_KEY = 'ai-home.local.stateUpdatedAt'
+export const STATE_MARKER_KEY = 'ai-home.local.stateStorage.v1'
+export const STATE_ERROR_KEY = 'ai-home.local.stateStorageError'
+export const LEGACY_STATE_MAX_CHARS = 4_500_000
+// 镜像键 spill 阈值：单键超过它就进 IndexedDB，给 localStorage 留余量。
+export const HEAVY_LOCAL_SPILL_CHARS = 256_000
+
+// 快照里的大体积字段（冷数据）。其余字段（version/themePrefs/assistants/
+// activeConversationIds/modelConfig/userSettings/mcpConnections/timeZone/
+// modelProfiles/bindings/chatPool 及未知字段）是轻量热数据，留 localStorage。
+export const HEAVY_STATE_FIELDS = [
+  'conversations', 'messages', 'memory', 'memoryEntries', 'prompt',
+  'characters', 'worldEntries', 'worldbook', 'projects',
+]
+const HEAVY_FIELD_SET = new Set(HEAVY_STATE_FIELDS)
+
+// 大体积镜像键：平时同步写 localStorage，超阈值/配额不足 spill 到 IDB。
+export const HEAVY_LOCAL_KEYS = new Set([
+  'ai-home.memory', 'ai-home.memoryEntries', 'ai-home.prompt',
+  'ai-home.characters', 'ai-home.worldEntries', 'ai-home.worldbook',
+  'ai-home.projects', 'ai-home.workflows.v1',
+])
+const HEAVY_LOCAL_PREFIXES = [
+  'ai-home.phoneLayout.', // 小手机自定义桌面
+  'ai-home.companionCircle.chat.v1.', // 群聊记录
+]
+export function isHeavyLocalKey(key) {
+  return typeof key === 'string' &&
+    (HEAVY_LOCAL_KEYS.has(key) || HEAVY_LOCAL_PREFIXES.some(prefix => key.startsWith(prefix)))
+}
+
+const DB_NAME = 'qijian-idb-state'
+const STORE = 'kv'
+const HEAVY_RECORD = 'state.heavy'
+const LEGACY_BACKUP_RECORD = 'state.legacyBackup'
+const localRecord = key => 'local:' + key
+
+const object = x => !!x && typeof x === 'object' && !Array.isArray(x)
+
+// ── 底层 kv：原生 IndexedDB；Node 无 indexedDB 时内存 Map 模拟 ──────────
+const memoryKv = new Map()
+let dbPromise = null
+export function idbStateAvailable() {
+  return typeof globalThis.indexedDB !== 'undefined' && !!globalThis.indexedDB
+}
+function memoryFallbackAllowed() {
+  // 只在 Node/测试环境（无 document）用内存模拟；真实浏览器没有
+  // IndexedDB 时绝不能把数据迁进内存再删 localStorage 旧副本。
+  return !idbStateAvailable() && typeof document === 'undefined'
+}
+function openDb() {
+  if (!dbPromise) {
+    dbPromise = new Promise((resolve, reject) => {
+      if (!idbStateAvailable()) { reject(new Error('IndexedDB 不可用')); return }
+      const req = globalThis.indexedDB.open(DB_NAME, 1)
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE)
+      }
+      req.onsuccess = () => {
+        const db = req.result
+        db.onversionchange = () => { db.close(); dbPromise = null }
+        resolve(db)
+      }
+      req.onerror = () => reject(req.error || new Error('状态数据库打开失败'))
+      req.onblocked = () => reject(new Error('状态数据库被另一个窗口占用'))
+    }).catch(error => { dbPromise = null; throw error })
+  }
+  return dbPromise
+}
+async function idbTx(mode, run) {
+  if (memoryFallbackAllowed()) return run(null)
+  const db = await openDb()
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, mode)
+    const req = run(tx.objectStore(STORE))
+    let result
+    if (req) {
+      req.onsuccess = () => { result = req.result }
+      req.onerror = () => reject(req.error || new Error('状态数据库操作失败'))
+    }
+    tx.oncomplete = () => resolve(result)
+    tx.onerror = () => reject(tx.error || new Error('状态数据库事务失败'))
+    tx.onabort = () => reject(tx.error || new Error('状态数据库事务中止'))
+  })
+}
+export async function idbGet(key) {
+  if (memoryFallbackAllowed()) return memoryKv.has(key) ? structuredClone(memoryKv.get(key)) : undefined
+  return idbTx('readonly', store => store.get(key))
+}
+export async function idbSet(key, value) {
+  if (memoryFallbackAllowed()) { memoryKv.set(key, structuredClone(value)); return value }
+  await idbTx('readwrite', store => store.put(value, key))
+  return value
+}
+export async function idbDelete(key) {
+  if (memoryFallbackAllowed()) { memoryKv.delete(key); return }
+  await idbTx('readwrite', store => store.delete(key))
+}
+export async function idbKeys() {
+  if (memoryFallbackAllowed()) return [...memoryKv.keys()]
+  return (await idbTx('readonly', store => store.getAllKeys())) || []
+}
+// 容量估算：优先 navigator.storage.estimate()，拿不到时按本库记录体积估算。
+export async function idbEstimate() {
+  try {
+    const estimate = await globalThis.navigator?.storage?.estimate?.()
+    if (estimate && (estimate.usage !== undefined || estimate.quota !== undefined)) {
+      return { usage: estimate.usage ?? null, quota: estimate.quota ?? null, source: 'navigator' }
+    }
+  } catch { /* 落到本库估算 */ }
+  let usage = 0
+  try {
+    for (const key of await idbKeys()) {
+      const value = await idbGet(key)
+      usage += JSON.stringify(value ?? null).length
+    }
+  } catch { /* 估算失败不阻塞 */ }
+  return { usage, quota: null, source: memoryFallbackAllowed() ? 'memory' : 'indexeddb' }
+}
+
+// ── 快照冷热拆分/合并 ────────────────────────────────────────────────────
+export function splitLocalState(state) {
+  const light = {}, heavy = {}
+  if (!object(state)) return { light, heavy }
+  for (const [key, value] of Object.entries(state)) {
+    if (HEAVY_FIELD_SET.has(key)) heavy[key] = value
+    else light[key] = value
+  }
+  return { light, heavy }
+}
+export function hasHeavyStateFields(state) {
+  return object(state) && HEAVY_STATE_FIELDS.some(field => Object.hasOwn(state, field))
+}
+
+// ── 内存缓存：预热后同步可读（镜像键 + 合并快照） ────────────────────────
+const heavyLocalCache = new Map() // key -> string（与 localStorage 同形）
+let cachedState = null // 合并后的完整快照（或 null）
+let cachedLightRaw = undefined // 缓存对应的 localStorage 原文，外部直写后失效
+let cachedStorage = null
+let warmupPromise = null
+let warmupInflight = false
+let lastWarmup = null // {ok, migrated, error}
+let opQueue = Promise.resolve()
+function enqueue(task) {
+  const run = opQueue.then(task, task)
+  opQueue = run.catch(() => {})
+  return run
+}
+function defaultStorage() {
+  try { return typeof localStorage !== 'undefined' ? localStorage : null } catch { return null }
+}
+function parseState(raw) {
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw)
+    return object(parsed) ? parsed : null
+  } catch { return null }
+}
+function noteError(storage, error) {
+  try {
+    if (error) storage?.setItem(STATE_ERROR_KEY, String(error?.message || error).slice(0, 300))
+    else storage?.removeItem(STATE_ERROR_KEY)
+  } catch { /* 提示写不进也不阻塞数据路径 */ }
+}
+export function stateStorageError(storage = defaultStorage()) {
+  try { return storage?.getItem(STATE_ERROR_KEY) || '' } catch { return '' }
+}
+export function stateStorageMigrated(storage = defaultStorage()) {
+  try { return storage?.getItem(STATE_MARKER_KEY) === 'indexed' } catch { return false }
+}
+// 同步读合并快照（预热/PUT/GET 后可用）；未预热时回退 localStorage 原文
+// （迁移前是完整旧快照，迁移后是轻量子集——调用方只取轻字段时无碍）。
+export function readLocalStateSync(storage = defaultStorage()) {
+  const raw = storage?.getItem(STATE_KEY) ?? null
+  if (cachedState && cachedStorage === storage) {
+    if (raw === cachedLightRaw) return cachedState
+    // 外部路径直写了轻量子集（如固定记忆恢复改 assistants）：以新轻量
+    // 为准合并已缓存的大字段；若直写的是含大字段的整包，以整包为准
+    // （下一次 warmup 会把它迁入 IndexedDB）。
+    const parsed = parseState(raw)
+    if (!parsed) return cachedState
+    if (hasHeavyStateFields(parsed)) { cachedState = parsed; cachedLightRaw = raw; return cachedState }
+    cachedState = { ...parsed, ...splitLocalState(cachedState).heavy }
+    cachedLightRaw = raw
+    return cachedState
+  }
+  return parseState(raw)
+}
+
+async function loadHeavyLocalCache() {
+  const keys = await idbKeys()
+  for (const key of keys) {
+    if (typeof key !== 'string' || !key.startsWith('local:')) continue
+    const value = await idbGet(key)
+    if (typeof value === 'string') heavyLocalCache.set(key.slice(6), value)
+  }
+}
+
+async function migrateOrLoad(storage) {
+  const raw = storage?.getItem(STATE_KEY) ?? null
+  const stored = parseState(raw)
+  await loadHeavyLocalCache().catch(() => {})
+  if (!idbStateAvailable() && !memoryFallbackAllowed()) {
+    // 浏览器无 IndexedDB：不迁移、旧数据原样保留，错误可见。
+    if (hasHeavyStateFields(stored)) {
+      const error = new Error('此设备 IndexedDB 不可用，大体积数据仍保存在原位置，未迁移')
+      noteError(storage, error)
+      cachedState = stored; cachedStorage = storage; cachedLightRaw = raw
+      return { ok: false, migrated: false, error: error.message }
+    }
+    cachedState = stored; cachedStorage = storage; cachedLightRaw = raw
+    return { ok: true, migrated: false }
+  }
+  const heavyRecord = await idbGet(HEAVY_RECORD)
+  const storedHeavy = object(heavyRecord?.fields) ? heavyRecord.fields : null
+  if (hasHeavyStateFields(stored)) {
+    // 旧快照（或外部整包写入）含大字段：先备份保险、写 IDB、读回校验，
+    // 全成功后才把 localStorage 换成轻量子集。失败时旧快照原样保留。
+    const { light, heavy } = splitLocalState(stored)
+    // 外部整包写入时它没带的大字段仍以 IDB 现有记录为准，不丢。
+    const fields = { ...(storedHeavy || {}), ...heavy }
+    try {
+      await idbSet(LEGACY_BACKUP_RECORD, { raw, at: new Date().toISOString() })
+      await idbSet(HEAVY_RECORD, { fields, updatedAt: storage?.getItem(STATE_UPDATED_KEY) || null })
+      const readBack = await idbGet(HEAVY_RECORD)
+      if (JSON.stringify(readBack?.fields ?? null) !== JSON.stringify(fields)) {
+        throw new Error('IndexedDB 写入校验不一致')
+      }
+      const lightRaw = JSON.stringify(light)
+      storage.setItem(STATE_KEY, lightRaw)
+      try { storage.setItem(STATE_MARKER_KEY, 'indexed') } catch { /* 标记写不进下次幂等重迁 */ }
+      noteError(storage, null)
+      cachedState = { ...light, ...fields }; cachedStorage = storage; cachedLightRaw = lightRaw
+      return { ok: true, migrated: true }
+    } catch (error) {
+      // 回滚路径：localStorage 旧快照未动（或仅标记未写），GET 继续返回
+      // 完整旧数据；下次启动/读取自动重试。IDB 里可能已有副本，不冲突。
+      noteError(storage, error)
+      cachedState = stored; cachedStorage = storage; cachedLightRaw = raw
+      return { ok: false, migrated: false, error: String(error?.message || error) }
+    }
+  }
+  cachedState = stored || storedHeavy ? { ...(stored || {}), ...(storedHeavy || {}) } : null
+  cachedStorage = storage; cachedLightRaw = raw
+  if (storedHeavy) {
+    try { storage?.setItem(STATE_MARKER_KEY, 'indexed') } catch { /* 忽略 */ }
+    noteError(storage, null)
+  }
+  return { ok: true, migrated: false }
+}
+
+// 启动预热 + 老数据自动迁移。永不抛错：失败返回 {ok:false,error}，
+// 调用方据此提示用户且可重试（下次调用会重新尝试迁移）。
+export function warmupIdbState(storage = defaultStorage()) {
+  const rawNow = storage?.getItem(STATE_KEY) ?? null
+  if (warmupPromise && cachedStorage === storage && (warmupInflight || (lastWarmup?.ok && rawNow === cachedLightRaw))) return warmupPromise
+  if (cachedStorage !== storage) { cachedState = null; lastWarmup = null }
+  cachedStorage = storage
+  warmupInflight = true
+  warmupPromise = enqueue(async () => {
+    try {
+      lastWarmup = await migrateOrLoad(storage)
+    } catch (error) {
+      noteError(storage, error)
+      lastWarmup = { ok: false, migrated: false, error: String(error?.message || error) }
+      if (!cachedState) cachedState = parseState(storage?.getItem(STATE_KEY))
+    }
+    return lastWarmup
+  }).finally(() => { warmupInflight = false })
+  return warmupPromise
+}
+export function idbWarmupStatus() { return lastWarmup }
+
+// GET /api/state：返回合并后的完整快照（与旧结构同构），无快照返回 null。
+export async function readLocalState(storage = defaultStorage()) {
+  const status = await warmupIdbState(storage)
+  // 迁移失败时 cachedState 是 localStorage 旧完整快照（只读兜底）。
+  return { state: cachedState, error: status.ok ? '' : (status.error || stateStorageError(storage)) }
+}
+
+// PUT /api/state：大字段进 IndexedDB、轻字段进 localStorage。
+// 浏览器无 IndexedDB 时回退旧路径（含 4.5MB 保护），不假装已解除限制。
+export async function writeLocalState(state, storage = defaultStorage()) {
+  return enqueue(async () => {
+    if (!storage) throw new Error('本地存储不可用（隐私模式？）')
+    const updatedAt = new Date().toISOString()
+    if (!idbStateAvailable() && !memoryFallbackAllowed()) {
+      const payload = JSON.stringify(state)
+      if (payload.length > LEGACY_STATE_MAX_CHARS) {
+        const error = new Error('本地数据超过 4.5 MB 存储限制（此设备 IndexedDB 不可用）')
+        error.code = 'STATE_TOO_LARGE'
+        throw error
+      }
+      storage.setItem(STATE_KEY, payload)
+      storage.setItem(STATE_UPDATED_KEY, updatedAt)
+      cachedState = state; cachedStorage = storage; cachedLightRaw = payload
+      return { updatedAt, storage: 'local' }
+    }
+    const { light, heavy } = splitLocalState(state)
+    const previous = await idbGet(HEAVY_RECORD).catch(() => undefined)
+    await idbSet(HEAVY_RECORD, { fields: heavy, updatedAt })
+    const lightRaw = JSON.stringify(light)
+    try {
+      storage.setItem(STATE_KEY, lightRaw)
+      storage.setItem(STATE_UPDATED_KEY, updatedAt)
+      try { storage.setItem(STATE_MARKER_KEY, 'indexed') } catch { /* 忽略 */ }
+    } catch (error) {
+      // 轻量写失败：IndexedDB 回滚到上一代，两边保持同一份快照。
+      try {
+        if (previous === undefined) await idbDelete(HEAVY_RECORD)
+        else await idbSet(HEAVY_RECORD, previous)
+      } catch { /* 回滚失败时旧轻量+新大字段，下次 PUT 覆盖修正 */ }
+      throw error
+    }
+    noteError(storage, null)
+    cachedState = state; cachedStorage = storage; cachedLightRaw = lightRaw
+    lastWarmup = { ok: true, migrated: true }
+    return { updatedAt, storage: 'indexed' }
+  })
+}
+
+// 外部路径（固定记忆恢复/大聊天提升）删除快照里的聊天字段时，同步清掉
+// IndexedDB 大字段里的旧副本，防止 GET 合并时旧聊天复活。
+export function purgeStateHeavyFields(fields) {
+  return enqueue(async () => {
+    if (!idbStateAvailable() && !memoryFallbackAllowed()) return
+    const record = await idbGet(HEAVY_RECORD).catch(() => undefined)
+    if (!object(record?.fields)) return
+    const next = { ...record.fields }
+    let changed = false
+    for (const field of fields) if (Object.hasOwn(next, field)) { delete next[field]; changed = true }
+    if (!changed) return
+    await idbSet(HEAVY_RECORD, { ...record, fields: next })
+    if (cachedState) {
+      cachedState = { ...cachedState }
+      for (const field of fields) delete cachedState[field]
+    }
+  }).catch(() => {})
+}
+
+// ── 大体积镜像键：同步读缓存、溢出写 IDB ─────────────────────────────────
+export function readHeavyLocal(key, storage = defaultStorage()) {
+  if (heavyLocalCache.has(key)) return heavyLocalCache.get(key)
+  try { return storage?.getItem(key) ?? null } catch { return null }
+}
+export function heavyLocalCached(key) { return heavyLocalCache.has(key) }
+// 写镜像键：小值同步写 localStorage（旧语义）；大值或配额不足时写
+// IndexedDB + 内存缓存，并清掉 localStorage 里的旧副本释放配额。
+// 返回 Promise（落盘完成），同步调用方可以不 await，缓存已即时更新。
+export function writeHeavyLocal(key, value, storage = defaultStorage()) {
+  const text = String(value)
+  if (text.length <= HEAVY_LOCAL_SPILL_CHARS) {
+    try {
+      storage?.setItem(key, text)
+      if (heavyLocalCache.delete(key)) void enqueue(() => idbDelete(localRecord(key))).catch(() => {})
+      return Promise.resolve('local')
+    } catch { /* 配额不足 → spill */ }
+  }
+  heavyLocalCache.set(key, text)
+  return enqueue(async () => {
+    await idbSet(localRecord(key), text)
+    try { storage?.removeItem(key) } catch { /* 旧副本清不掉也以缓存/IDB 为准 */ }
+    return 'indexed'
+  })
+}
+export function removeHeavyLocal(key, storage = defaultStorage()) {
+  heavyLocalCache.delete(key)
+  try { storage?.removeItem(key) } catch { /* 忽略 */ }
+  return enqueue(() => idbDelete(localRecord(key))).catch(() => {})
+}
+// 备份导出：把 IDB 里的镜像键与完整快照叠回 local 收集结果，
+// 保证导出文件与旧格式 100% 同构（完整 ai-home.local.state 字符串）。
+export async function overlayIdbBackupLocal(local, storage = defaultStorage()) {
+  if (!object(local) || storage !== defaultStorage()) return local
+  await warmupIdbState(storage)
+  for (const [key, value] of heavyLocalCache) local[key] = value
+  if (cachedState && (stateStorageMigrated(storage) || hasHeavyStateFields(cachedState))) {
+    local[STATE_KEY] = JSON.stringify(cachedState)
+  }
+  return local
+}
+// 备份恢复：把恢复值里的大体积部分（完整快照 + 大镜像键）先落 IndexedDB，
+// 返回给同步 persist 的轻量剩余 + 回滚函数。失败时原数据未动。
+export async function applyIdbRestore(storage, values) {
+  if (storage !== defaultStorage()) return { values, rollback: null }
+  const rest = { ...values }
+  const heavyKeys = Object.keys(rest).filter(isHeavyLocalKey)
+  const hasState = typeof rest[STATE_KEY] === 'string'
+  if (!hasState && !heavyKeys.length) return { values, rollback: null }
+  if (!idbStateAvailable() && !memoryFallbackAllowed()) return { values, rollback: null }
+  return enqueue(async () => {
+    const previousHeavy = await idbGet(HEAVY_RECORD).catch(() => undefined)
+    const previousLocal = new Map()
+    for (const key of heavyKeys) previousLocal.set(key, await idbGet(localRecord(key)).catch(() => undefined))
+    const previousCache = new Map(heavyLocalCache)
+    const previousState = cachedState
+    try {
+      if (hasState) {
+        const parsed = parseState(rest[STATE_KEY])
+        if (parsed && hasHeavyStateFields(parsed)) {
+          const { light, heavy } = splitLocalState(parsed)
+          await idbSet(HEAVY_RECORD, { fields: heavy, updatedAt: rest[STATE_UPDATED_KEY] || null })
+          rest[STATE_KEY] = JSON.stringify(light)
+          cachedState = parsed; cachedStorage = storage
+        } else if (parsed) {
+          // 恢复的快照没有大字段：清掉 IDB 旧大字段，避免旧数据复活。
+          await idbDelete(HEAVY_RECORD)
+          cachedState = parsed; cachedStorage = storage
+        }
+      }
+      for (const key of heavyKeys) {
+        const value = rest[key]
+        if (typeof value !== 'string') continue
+        if (value.length > HEAVY_LOCAL_SPILL_CHARS) {
+          await idbSet(localRecord(key), value)
+          heavyLocalCache.set(key, value)
+          delete rest[key] // 同步 persist 不再写它；旧 local 副本由调用方清理
+        } else {
+          await idbDelete(localRecord(key)).catch(() => {})
+          heavyLocalCache.delete(key)
+        }
+      }
+    } catch (error) {
+      // 回滚 IDB 到恢复前状态，localStorage 尚未被 persist 触碰。
+      try {
+        if (previousHeavy === undefined) await idbDelete(HEAVY_RECORD)
+        else await idbSet(HEAVY_RECORD, previousHeavy)
+        for (const [key, value] of previousLocal) {
+          if (value === undefined) await idbDelete(localRecord(key))
+          else await idbSet(localRecord(key), value)
+        }
+      } catch { /* 尽力回滚 */ }
+      heavyLocalCache.clear()
+      for (const [key, value] of previousCache) heavyLocalCache.set(key, value)
+      cachedState = previousState
+      throw error
+    }
+    const rollback = async () => {
+      await enqueue(async () => {
+        if (previousHeavy === undefined) await idbDelete(HEAVY_RECORD)
+        else await idbSet(HEAVY_RECORD, previousHeavy)
+        for (const [key, value] of previousLocal) {
+          if (value === undefined) await idbDelete(localRecord(key))
+          else await idbSet(localRecord(key), value)
+        }
+        heavyLocalCache.clear()
+        for (const [key, value] of previousCache) heavyLocalCache.set(key, value)
+        cachedState = previousState
+      })
+    }
+    return { values: rest, rollback, spilledKeys: heavyKeys.filter(key => !(key in rest)) }
+  })
+}
+// 测试辅助：清内存模拟与缓存（真实 IndexedDB 数据不动）。
+export function __resetIdbStateForTests() {
+  memoryKv.clear()
+  heavyLocalCache.clear()
+  cachedState = null
+  cachedLightRaw = undefined
+  cachedStorage = null
+  warmupPromise = null
+  lastWarmup = null
+}

@@ -1,4 +1,5 @@
 import {applyLargeChatRestore,isChatQuota,largeChatEnabled} from './largeChatStore.mjs'
+import {applyIdbRestore} from './idbStateStore.mjs'
 import { mergeAssistantChatRestore } from './backupAssistant.mjs'
 import { restoreDreamData } from './dreamStore.mjs'
 import { restoreTurnEmotions } from './emotionStore.mjs'
@@ -45,7 +46,7 @@ export async function executeBackupRestore({storage, local, applyIndexed, syncSe
   if (markPending && !keys.includes('ai-home.restorePending')) keys.push('ai-home.restorePending')
   let previous = chatAssistant ? {} : Object.fromEntries(keys.map(key => [key, storage.getItem(key)]))
   const rollbackIndexed = await applyIndexed()
-  let rollbackMemory, rollbackEmotions, rollbackDream, rollbackChats
+  let rollbackMemory, rollbackEmotions, rollbackDream, rollbackChats, rollbackIdb
   try {
     if (memoryBackup !== undefined || memoryTombstones !== undefined) rollbackMemory = await restoreLocalMemories(memoryBackup ?? '[]', undefined, memoryTombstones || [])
     if (emotionBackup !== undefined) rollbackEmotions = await restoreTurnEmotions(emotionBackup)
@@ -53,22 +54,30 @@ export async function executeBackupRestore({storage, local, applyIndexed, syncSe
     const writes = chatAssistant ? mergeAssistantChatRestore(storage,restored,chatAssistant) : restored
     if (chatAssistant) previous = Object.fromEntries(keys.map(key => [key, storage.getItem(key)]))
     const persist=values=>{for (const [key,value] of Object.entries(values)) if (typeof value === 'string') storage.setItem(key,value)}
-    const chat=await applyLargeChatRestore(storage,writes,useIndexedChats)
+    // 冷热分离：完整快照与大镜像键的大体积部分先落 IndexedDB（带回滚），
+    // 同步 persist 只写轻量子集，避免恢复大备份时 localStorage 配额爆掉。
+    const idb=await applyIdbRestore(storage,writes)
+    rollbackIdb=idb.rollback
+    const chat=await applyLargeChatRestore(storage,idb.values,useIndexedChats)
     rollbackChats=chat.rollback
     try{persist(chat.values)}catch(error){
       if(!useIndexedChats||rollbackChats||!isChatQuota(error))throw error
       // Undo partial synchronous writes before handing the complete history to IndexedDB.
       for(const [key,value] of Object.entries(previous)){if(value===null)storage.removeItem(key);else storage.setItem(key,value)}
-      const fallback=await applyLargeChatRestore(storage,writes,true,true)
+      const fallback=await applyLargeChatRestore(storage,chat.values,true,true)
       if(!fallback.rollback)throw error
       rollbackChats=fallback.rollback
       persist(fallback.values)
     }
+    // 已 spill 进 IndexedDB 的大镜像键清掉 localStorage 旧副本释放配额
+    // （缓存/IDB 为准，备份导出会叠回）。
+    for (const key of idb.spilledKeys || []) { try { storage.removeItem(key) } catch {} }
     if (markPending) storage.setItem('ai-home.restorePending','1')
     await syncServer()
   } catch (error) {
     let failed = false
     try { await rollbackChats?.() } catch { failed = true }
+    try { await rollbackIdb?.() } catch { failed = true }
     for (const [key,value] of Object.entries(previous)) {
       if (rollbackChats && largeChatEnabled(storage) && (key==='ai-home.conversations'||key==='ai-home.messages'||key==='ai-home.activeConversationIds')) continue
       try { if (value === null) storage.removeItem(key); else if(rollbackChats&&key==='ai-home.local.state'){const v=JSON.parse(value);delete v.conversations;delete v.messages;delete v.activeConversationIds;storage.setItem(key,JSON.stringify(v))} else storage.setItem(key,value) } catch { failed = true }

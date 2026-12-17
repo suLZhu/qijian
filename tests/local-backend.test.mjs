@@ -63,11 +63,16 @@ test('状态快照：PUT→GET 往返与校验', async () => {
   assert.equal(got.data.updatedAt, put.data.updatedAt)
 })
 
-test('状态快照：超过 4.5 MB 返回 413（localStorage 配额保护）', async () => {
-  const huge = { version: 2, pad: 'x'.repeat(4_500_001) }
+test('状态快照：超 5MB 大字段进 IndexedDB 正常读写（解除 4.5MB 上限）', async () => {
+  const huge = { version: 2, themePrefs: { theme: 'paper' }, worldEntries: [{ id: 'w', content: 'x'.repeat(5_200_000) }] }
   const res = await body('/api/state', { method: 'PUT', body: JSON.stringify({ state: huge }) })
-  assert.equal(res.status, 413)
-  assert.match(res.data.error, /4\.5 MB/)
+  assert.equal(res.status, 200)
+  // localStorage 只剩轻量子集。
+  assert.ok(localStorage.getItem('ai-home.local.state').length < 10_000)
+  const got = await getJSON('/api/state')
+  assert.equal(got.data.state.worldEntries[0].content.length, 5_200_000)
+  // 清理大快照，避免污染同文件后续用例。
+  await body('/api/state', { method: 'PUT', body: JSON.stringify({ state: { version: 2 } }) })
 })
 
 test('API Key：PUT/GET 往返与参数校验', async () => {

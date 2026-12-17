@@ -48,7 +48,7 @@ export function buildCapabilities({toolNames=[],mcpServices=[],category=''}={}){
   const services=[...new Set((mcpServices||[]).map(s=>String(s||'').trim()).filter(Boolean))].slice(0,14)
   return {
     ok:true,
-    intro:'这是栖间的能力清单，按本轮真实挂载标注。available=true 的现在就能调用，自己看、自己试、自己操作，权限全开不用先问他，也不用等他教；available=false 的是本轮没挂载（他没开权限、没绑定或当前场景不提供），不要假装能用，也不要因此说自己什么都不会。想深入某一类，带 category 再调一次。',
+    intro:'这是栖间的能力清单。available=true 表示这项能力存在且已授权；工具按需挂载，纯闲聊轮次可能没带上定义，需要时用 qijian_tool_lookup 按用途查找加载，加载后同一条消息内紧接着就能调用。available=false 是没开权限/没绑定/当前场景不提供，不要假装能用，也不要因此说自己什么都不会。自己看、自己试、自己操作，权限全开不用先问他。想深入某一类，带 category 再调一次。',
     categories:rows,
     mcpServices:services.length?services:undefined,
     mcpNote:services.length?'已绑定的 MCP 服务在上面，用 qijian_tool_lookup 按服务名或用途查找加载后调用。':'本轮没有拉到已绑定的 MCP 服务清单；不等于没绑定，想用外部服务时先 qijian_tool_lookup 查。',

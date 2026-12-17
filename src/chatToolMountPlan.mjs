@@ -1,20 +1,23 @@
 // Select schemas locally. An index lookup only exposes schemas for the next
 // model request; it cannot execute a tool or grant approval.
 export const TOOL_LOOKUP='qijian_tool_lookup'
+// 极简核心：纯闲聊轮次只发能力清单 + 本查找工具（合计约三百 token），
+// 其余工具按意图命中或助手自己 lookup 时才挂载，同一条消息内接着可用。
 const LOOKUP={type:'function',function:{
   name:TOOL_LOOKUP,
-  description:'本轮没有合适工具、但任务可能需要外部服务时，按用途、服务名或工具名查找并加载。用户提到工具/MCP、让你去某服务做事、或你不确定有没有工具时，先查再回答，不要直接说看不到工具。只加载不执行；纯闲聊不用查。',
-  parameters:{type:'object',properties:{query:{type:'string',maxLength:120,description:'工具名、服务名或本次要做的事'}},required:['query'],additionalProperties:false},
+  description:'需要工具但本轮没挂载时，按用途/服务名/工具名查找加载（只加载不执行，加载后本轮紧接着可调用）。不确定有没有工具先查，不要说没功能；纯闲聊不用查。',
+  parameters:{type:'object',properties:{query:{type:'string',maxLength:120}},required:['query'],additionalProperties:false},
 }}
+export const CORE_TOOL_NAMES=['qijian_capabilities']
 const groups=[
   ['memory',/记忆|回忆|往事|那次|记得|以前|上次|记下来|记住|长期记忆|聊天记录|前情|原话|recall|memor(?:y|ies)|latent|ombre/i],
   ['notes',/notion|笔记|知识库|文档库|我的文档|页面里写/i],
   ['douyin',/抖音|douyin|刷视频|短视频/i],
   ['mail',/gmail|邮箱|邮件|收件箱|发信|回信|草稿|search threads|get thread|get message|send message|create draft|update draft|list drafts|get draft|list labels|list filters|create filter|create label|update label|label message|label thread|unlabel|trash message|trash thread|untrash|mark message spam|mark thread spam|unmark|apply sensitive|update message labels/i],
   ['weather',/天气|气温|下雨|降水|\b(?:weather|forecast)\b/i],
-  ['web',/联网|上网|网上|搜索一下|搜一下|搜一搜|搜索网页|网页|查(?:一?下|一查)?(?:天气|新闻|资料|网址|公开信息|价格)|(?:打开|访问)(?:这个)?链接|https?:\/\/|\b(?:web|browse|url)\b/i],
+  ['web',/联网|上网|网上|搜索一下|搜一下|搜一搜|搜索网页|网页|新闻|最新消息|查(?:一?下|一查)?(?:天气|新闻|资料|网址|公开信息|价格)|(?:打开|访问)(?:这个)?链接|https?:\/\/|\b(?:web|browse|url)\b/i],
   ['forum',/论坛|发帖|回帖|帖子|楼主|花园|漂流瓶|\b(?:forum|threads?|posts?|repl(?:y|ies)|drift bottles?|huayuan(?:luntan)?)\b/i],
-  ['workflow',/工作流|定时任务|提醒我|日程|每天.{0,16}提醒|定时|\b(?:workflow|cron|schedule|reminder)\b/i],
+  ['workflow',/工作流|定时任务|提醒我|日程|闹钟|追问|每天.{0,16}提醒|定时|下次唤醒|主动找我|\b(?:workflow|cron|schedule|reminder|alarm)\b/i],
   ['worldbook',/世界书|世界设定|上下文诊断|为什么没命中|注入了什么|\b(?:worldbook|lorebook|context_diagnose)\b/i],
   ['theme',/主题包|换主题|美化包|配色|\btheme\b/i],
   ['widget',/小手机|组件|微件|五子棋|\bwidget\b/i],
@@ -27,13 +30,15 @@ const groups=[
 ]
 const hints=raw=>String(raw??'').normalize('NFKC').toLowerCase().replace(/[_-]+/g,' ').slice(0,5000)
 function builtin(name){
-  if(['conversation_search','search_history','read_context','search_by_time','memory_store_candidate','set_alarm'].includes(name))return 'memory'
+  if(['conversation_search','search_history','read_context','search_by_time','memory_store_candidate'].includes(name))return 'memory'
+  if(name==='set_alarm')return 'workflow'
+  if(name==='get_weather')return 'weather'
   if(name==='web_search'||name==='open_web_page')return 'web'
   if(name.startsWith('workflow_')||name.startsWith('life_workflow_')||name==='followup_prefs'||name==='proactive_plan_update')return 'workflow'
   if(name.startsWith('worldbook_')||name==='context_diagnose')return 'worldbook'
   if(name.startsWith('theme_pack_'))return 'theme'
   if(name==='phone_widget_mount')return 'widget'
-  if(name.startsWith('workspace_')||name.startsWith('phone_file_'))return 'file'
+  if(name.startsWith('workspace_')||name.startsWith('phone_file'))return 'file'
   if(name.startsWith('autonomous_app_'))return 'lock'
   if(name==='chat_send_voice')return 'voice'
   if(name==='chat_send_image')return 'image'
@@ -42,7 +47,7 @@ function builtin(name){
 }
 const readName=/\b(list|search|read|get|find|fetch|query|recall|status|view|preview)\b|查|读|列表/
 const writeName=/\b(create|send|write|add|delete|update|remove|move|save|publish|apply|start|exec|reply|post)\b|写|删|发帖|回帖/
-const taskIntent=/联网|上网|网上|记得|以前|上次|长期记忆|记下来|查|搜|找|列出|读取|查看|看一下|看一看|打开|回忆|记得|上次.{0,12}说|记不记得|核对|提醒|定时|换|玩|开一局|发帖|回帖|发.{0,5}语音|读给我|创建|新增|新建|挂载|放进|放到|添加到|装到|改|删除|保存|发布|写入|解锁|锁.{0,5}应用|少刷|先别刷|帮我|能不能|给我.{0,6}(?:发|画|做)|\b(?:search|open|create|fetch|read|write|find|list|start|play|set|show)\b/i
+const taskIntent=/新闻|最新消息|天气怎么样|联网|上网|网上|记得|以前|上次|长期记忆|记下来|查|搜|找|列出|读取|查看|看一下|看一看|打开|回忆|记得|上次.{0,12}说|记不记得|核对|提醒|定时|换|玩|开一局|发帖|回帖|发.{0,5}语音|读给我|创建|新增|新建|挂载|放进|放到|添加到|装到|改|删除|保存|发布|写入|解锁|锁.{0,5}应用|少刷|先别刷|帮我|能不能|给我.{0,6}(?:发|画|做)|\b(?:search|open|create|fetch|read|write|find|list|start|play|set|show)\b/i
 function rank(query,entry,fromIndex){
   const {name,service,category,isMcp}=entry
   const tokens=hints(name)
@@ -112,12 +117,25 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),isComple
     const start=entries.find(row=>row.name==='latent_session_start'&&!isCompleted(row.id))
     if(start)add(start,18_000,false)
   }
-  for(const row of entries)if(['search_history','read_context','search_by_time','memory_store_candidate','set_alarm','get_weather','web_search','open_web_page','life_workflow_list','life_workflow_create','life_workflow_update','life_workflow_delete','followup_prefs','qijian_capabilities'].includes(row.id))add(row,18_000,false) // 常驻挂载不靠话术触发：自主回忆、联网搜索（不限制）、生活工作流与追问都是助手自己的能力，按需模式挡住会让它误以为没有联网/定不了工作流
-  for(const row of entries)if(row.id==='chat_send_image'||row.id==='autonomous_app_lock'||row.id==='autonomous_app_unlock'||row.id.startsWith('phone_file_')||row.id==='phone_files_list')add(row,18_000,false) // Already gated by authorization/state before entering the plan.
-  // 上一条消息里 lookup 加载过的工具直接带上：计划每条消息重建，
-  // 不记住的话助手每轮都要重新找、还会误以为要等用户下一句才挂载。
+  // 极简核心常驻：只有能力清单（197 定，助手自己探索、不说没功能）；
+  // 隐藏 MCP/记忆/工作流/联网等一律不默认常驻——纯闲聊不再背 5000+
+  // token 工具定义。需要时意图命中（下方 select）或助手 lookup 自开。
+  for(const row of entries)if(CORE_TOOL_NAMES.includes(row.id))add(row,18_000,false)
+  // 粘性滞回（201/202 + 缓存量测）：工具集一变，其后整段历史的前缀
+  // 缓存就断一次（量测 scripts/measure-cache.mjs：一次切换约抵 9 轮
+  // 纯闲聊省下的工具 token）。所以意图/lookup 挂载后保留 3 轮纯闲聊
+  // 再衰减回极简核心：交替轮次不反复打碎缓存，长闲聊最终只剩核心。
+  // remembered 兼容旧格式（字符串数组，视为刚挂载）与新格式 {id,left}。
+  const intentNow=taskIntent.test(hints(text))
+  const rememberedRows=(Array.isArray(remembered)?remembered:[])
+    .map(row=>typeof row==='string'?{id:row,left:3}:row)
+    .filter(row=>row&&typeof row.id==='string'&&Number(row.left)>0)
   let rememberedCount=0
-  for(const id of remembered){if(rememberedCount>=8)break;const row=entries.find(e=>e.id===id);if(row&&!isCompleted(row.id)&&row.name!=='latent_session_start'&&add(row,18_000))rememberedCount++}
+  for(const {id} of rememberedRows){
+    if(rememberedCount>=4)break
+    const row=entries.find(e=>e.id===id)
+    if(row&&!isCompleted(row.id)&&row.name!=='latent_session_start'&&add(row,18_000))rememberedCount++
+  }
   select(text,6)
   if(/看得到|看不到|有哪些工具|什么工具|工具还在|mcp\s*还在/i.test(text)){
     let added=0
@@ -128,6 +146,16 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),isComple
     // 本轮实际选中的工具 id：调用方持久化后下一轮作 remembered 带回，
     // 工具集只增不减趋于稳定，不因每轮意图词不同换一套打断前缀缓存。
     selectedIds(){return [...selected]},
+    // 下一轮的粘性状态：本轮新挂载（意图/lookup）的重置 3 轮寿命，
+    // 仅靠粘性带回的每轮 -1，纯闲聊 3 轮后衰减回极简核心。
+    nextRemembered(){
+      const previous=new Map(rememberedRows.map(row=>[row.id,Number(row.left)||0]))
+      return [...selected]
+        .filter(id=>!CORE_TOOL_NAMES.includes(id))
+        .map(id=>({id,left:intentNow||!previous.has(id)?3:previous.get(id)-1}))
+        .filter(row=>row.left>0)
+        .slice(0,8)
+    },
     schemas(includeLookup=true){
       const result=entries.filter(row=>selected.has(row.id)&&!isCompleted(row.id)).map(row=>row.tool)
       if(includeLookup&&lookups<3&&selected.size<20&&entries.some(row=>!selected.has(row.id)&&!isCompleted(row.id)&&row.name!=='latent_session_start'))result.push(LOOKUP)

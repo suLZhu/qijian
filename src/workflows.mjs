@@ -1,5 +1,6 @@
 // Workflow definitions and occurrence claims are one local record per workflow.
 // A claim is saved before executing anything; a crash never replays that slot.
+import {readHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
 export const WORKFLOW_EVENT='qijian:workflows-updated'
 export const WORKFLOW_STORAGE_KEY='ai-home.workflows.v1'
 const live=new Map()
@@ -15,7 +16,8 @@ const idOf=value=>text(value,120)
 const makeId=()=>globalThis.crypto.randomUUID()
 function invalid(message){throw Error(message)}
 function readRaw(storage){
-  const raw=storage.getItem(WORKFLOW_STORAGE_KEY)
+  // 工作流历史超阈值时 spill 进 IndexedDB，预热缓存同步可读。
+  const raw=storage===globalThis.localStorage?readHeavyLocal(WORKFLOW_STORAGE_KEY,storage):storage.getItem(WORKFLOW_STORAGE_KEY)
   if(!raw)return []
   const rows=JSON.parse(raw)
   if(!Array.isArray(rows))invalid('工作流存储格式无效')
@@ -37,7 +39,9 @@ function changed(storage,id){
   if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(WORKFLOW_EVENT,{detail:{id}}))
 }
 function write(storage,rows,id){
-  storage.setItem(WORKFLOW_STORAGE_KEY,JSON.stringify(rows))
+  const text=JSON.stringify(rows)
+  if(storage===globalThis.localStorage)void writeHeavyLocal(WORKFLOW_STORAGE_KEY,text,storage).catch(()=>{})
+  else storage.setItem(WORKFLOW_STORAGE_KEY,text)
   changed(storage,id)
 }
 function normalizeTrigger(raw){

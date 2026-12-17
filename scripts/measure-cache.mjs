@@ -89,3 +89,48 @@ table('standard 压缩 改造后（分块滞后）',[stdRound(0,true),stdRound(1
 console.log(`\n第二轮对比：命中 ${b[1].cachedTokens} -> ${a[1].cachedTokens} token，`
 +`命中率 ${(b[1].hitRate*100).toFixed(1)}% -> ${(a[1].hitRate*100).toFixed(1)}%，`
 +`费用 ${b[1].cost.toFixed(4)} -> ${a[1].cost.toFixed(4)} 元（假设输入10/缓存1 元每百万）`)
+
+// ── 工具策略净费用：(a) 常驻进稳定前缀吃缓存 vs (b) 按需过滤省输入 ────
+// 假设：常驻整套工具定义约 5200 token（顾惟实测纯聊天「操作工具」5000+），
+// 极简核心（qijian_capabilities+qijian_tool_lookup）约 300 token，意图
+// 命中轮次挂子集约 1200 token；系统+常驻世界书约 3000 token；历史每轮
+// 增长约 400 token；动态尾部约 200 token。费用假设同上（输入10/缓存1
+// 元每百万）。序列化顺序 instructions->tools->input：工具集变化会断掉
+// 其后历史的前缀缓存，连续同工具集轮次则重新命中。
+const toolDef=(name,chars)=>({type:'function',function:{name,description:'x'.repeat(chars),parameters:{type:'object',properties:{query:{type:'string'}}}}})
+const residentTools=Array.from({length:20},(_,i)=>toolDef('resident_'+i,950))
+const coreTools=[toolDef('qijian_capabilities',260),toolDef('qijian_tool_lookup',340)]
+const intentTools=[...coreTools,...Array.from({length:4},(_,i)=>toolDef('intent_'+i,800))]
+const toolRound=(tools,turn)=>({instructions:'s'.repeat(12000),tools,
+  input:Array.from({length:20+turn*2},(_,i)=>({role:i%2?'assistant':'user',content:'h'.repeat(800)+i}))
+    .concat([{role:'user',content:'u'.repeat(800)+turn}])})
+function toolStrategy(title,kinds){
+  const a=measureCacheRounds(kinds.map((_,i)=>toolRound(residentTools,i)))
+  const b=measureCacheRounds(kinds.map((kind,i)=>toolRound(kind==='intent'?intentTools:coreTools,i)))
+  const sum=rows=>rows.reduce((n,r)=>n+r.cost,0)
+  const tok=rows=>rows.reduce((n,r)=>n+r.inputTokens,0)
+  console.log(`\n工具策略 ${title}（${kinds.length} 轮）`)
+  console.log(`(a) 常驻整套: 输入 ${tok(a)} token, 费用 ${sum(a).toFixed(4)} 元`)
+  console.log(`(b) 按需过滤: 输入 ${tok(b)} token, 费用 ${sum(b).toFixed(4)} 元`)
+  console.log(`净差: 按需${sum(b)<sum(a)?'省':'贵'} ${Math.abs(sum(a)-sum(b)).toFixed(4)} 元（${((1-sum(b)/sum(a))*100).toFixed(1)}%）`)
+  return {a,b}
+}
+toolStrategy('连续纯闲聊',['pure','pure','pure','pure','pure','pure','pure','pure'])
+toolStrategy('六闲聊两意图',['pure','pure','intent','pure','pure','pure','intent','pure'])
+toolStrategy('闲聊/意图交替（最坏）',['pure','intent','pure','intent','pure','intent','pure','intent'])
+
+// (c) 按需+滞回3轮：意图挂载后保留3轮纯闲聊再衰减，避免反复切换断缓存。
+function toolStrategyHysteresis(title,kinds){
+  let left=0
+  const rounds=kinds.map((kind,i)=>{
+    const tools=kind==='intent'||left>0?intentTools:coreTools
+    left=kind==='intent'?3:Math.max(0,left-1)
+    return toolRound(tools,i)
+  })
+  const rows=measureCacheRounds(rounds)
+  const sum=rows.reduce((n,r)=>n+r.cost,0), tok=rows.reduce((n,r)=>n+r.inputTokens,0)
+  console.log(`(c) 按需+滞回3轮 ${title}: 输入 ${tok} token, 费用 ${sum.toFixed(4)} 元`)
+}
+toolStrategyHysteresis('六闲聊两意图',['pure','pure','intent','pure','pure','pure','intent','pure'])
+toolStrategyHysteresis('闲聊/意图交替',['pure','intent','pure','intent','pure','intent','pure','intent'])
+toolStrategyHysteresis('连续纯闲聊',['pure','pure','pure','pure','pure','pure','pure','pure'])

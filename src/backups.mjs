@@ -6,7 +6,7 @@ import { sanitizeLatentCatalogForBackup } from './latentMcp.mjs'
 export const BACKUP_APP = 'qijian'
 export const BACKUP_VERSION = 1
 export const BACKUP_DIR_LABEL = '下载/栖间/'
-const EXCLUDED_LOCAL_KEYS = new Set(['ai-home.chatStorage.v1','ai-home.sessionToken', 'ai-home.restorePending', 'ai-home.speech.elevenlabs-key', 'ai-home.image.local-key','ai-home.douyin.auth'])
+const EXCLUDED_LOCAL_KEYS = new Set(['ai-home.chatStorage.v1','ai-home.local.stateStorage.v1','ai-home.local.stateStorageError','ai-home.sessionToken', 'ai-home.restorePending', 'ai-home.speech.elevenlabs-key', 'ai-home.image.local-key','ai-home.douyin.auth'])
 const excludedLocalKey=key=>EXCLUDED_LOCAL_KEYS.has(key) || key.startsWith('ai-home.speech.local-key.') || key.startsWith('ai-home.image.local-key.') || key.startsWith('ai-home.widgetContext.') && key.endsWith('.grant')
 // qijian.* 只白名单收无凭证的用户数据键：自主生活（定时/闹钟/哨兵/驱力）、
 // 通知偏好、桌面顺序、抓娃娃收藏、快捷栏位置。Gmail/Notion/OAuth 凭证键

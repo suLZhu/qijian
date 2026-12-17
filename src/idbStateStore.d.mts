@@ -1,0 +1,32 @@
+export const STATE_KEY: string
+export const STATE_UPDATED_KEY: string
+export const STATE_MARKER_KEY: string
+export const STATE_ERROR_KEY: string
+export const LEGACY_STATE_MAX_CHARS: number
+export const HEAVY_LOCAL_SPILL_CHARS: number
+export const HEAVY_STATE_FIELDS: string[]
+export const HEAVY_LOCAL_KEYS: Set<string>
+export function isHeavyLocalKey(key: unknown): boolean
+export function idbStateAvailable(): boolean
+export function idbGet(key: string): Promise<any>
+export function idbSet(key: string, value: any): Promise<any>
+export function idbDelete(key: string): Promise<void>
+export function idbKeys(): Promise<string[]>
+export function idbEstimate(): Promise<{ usage: number | null; quota: number | null; source: string }>
+export function splitLocalState(state: any): { light: Record<string, any>; heavy: Record<string, any> }
+export function hasHeavyStateFields(state: any): boolean
+export function stateStorageError(storage?: Storage): string
+export function stateStorageMigrated(storage?: Storage): boolean
+export function readLocalStateSync(storage?: Storage): Record<string, any> | null
+export function warmupIdbState(storage?: Storage): Promise<{ ok: boolean; migrated: boolean; error?: string }>
+export function idbWarmupStatus(): { ok: boolean; migrated: boolean; error?: string } | null
+export function readLocalState(storage?: Storage): Promise<{ state: Record<string, any> | null; error: string }>
+export function writeLocalState(state: Record<string, any>, storage?: Storage): Promise<{ updatedAt: string; storage: string }>
+export function purgeStateHeavyFields(fields: string[]): Promise<void>
+export function readHeavyLocal(key: string, storage?: Storage): string | null
+export function heavyLocalCached(key: string): boolean
+export function writeHeavyLocal(key: string, value: string, storage?: Storage): Promise<string>
+export function removeHeavyLocal(key: string, storage?: Storage): Promise<void>
+export function overlayIdbBackupLocal(local: Record<string, string>, storage?: Storage): Promise<Record<string, string>>
+export function applyIdbRestore(storage: Storage, values: Record<string, string>): Promise<{ values: Record<string, string>; rollback: (() => Promise<void>) | null; spilledKeys?: string[] }>
+export function __resetIdbStateForTests(): void

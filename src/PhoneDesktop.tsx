@@ -6,17 +6,19 @@ import {defaultPhoneLayout,phoneWidgets} from './phoneWidgets/registry'
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
 import {confirmDialog} from './uiDialog'
 import {desktopItemKey,desktopOrderKey,desktopPlayers,orderDesktopItems,saveDesktopPlayers} from './phoneDesktopSharing.mjs'
+import {readHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
 import './PhoneSpace.css'
 import {SugarJar} from './SugarJar'
 
 export const PHONE_LAYOUT_UPDATED='qijian:phone-layout-updated'
 export function readPhoneLayout(person:string){
-  const raw=localStorage.getItem(phoneLayoutKey(person));return raw?importPhoneLayout(raw,[],phoneWidgets):defaultPhoneLayout
+  // 小手机自定义桌面超阈值时 spill 进 IndexedDB，预热缓存同步可读。
+  const raw=readHeavyLocal(phoneLayoutKey(person));return raw?importPhoneLayout(raw,[],phoneWidgets):defaultPhoneLayout
 }
 export function mountPhoneWidget(person:string,request:PhoneWidgetRequest,config?:unknown,game?:'gomoku'){
   const items=readPhoneLayout(person)
   const result=changePhoneWidget(items,readOrder(person),request,config,game,phoneWidgets)
-  localStorage.setItem(phoneLayoutKey(person),serializePhoneLayoutForStorage(result.items))
+  void writeHeavyLocal(phoneLayoutKey(person),serializePhoneLayoutForStorage(result.items)).catch(()=>{})
   window.dispatchEvent(new CustomEvent(PHONE_LAYOUT_UPDATED,{detail:person}))
   return result.id
 }

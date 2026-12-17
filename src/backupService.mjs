@@ -1,4 +1,5 @@
 import {CHAT_KEYS, largeChatEnabled, readChatStorage, warmupLargeChats} from './largeChatStore.mjs'
+import {overlayIdbBackupLocal} from './idbStateStore.mjs'
 import { exportEmotionMemorySnapshot } from './emotionStore.mjs'
 import { LEGACY_MEMORY_KEY } from './memoryDatabase.mjs'
 import {apiFetch, isLocalMode} from './apiBase.mjs'
@@ -48,6 +49,9 @@ export async function buildBackupPayload(kindId, people, options = {}) {
   if (selected && (!isAssistantBackupKind(kindId) || !(people || []).includes(selected.id))) throw new Error('请先选择有效的助手')
   async function readLocal(){
     const local=collectBackupLocal(storage,kindId)
+    // 冷热分离后大字段在 IndexedDB：导出时叠回完整快照与大镜像键，
+    // 备份文件格式与迁移前 100% 同构。读取失败即终止，不出缺项备份。
+    if(localMode&&(kindId==='full'||kindId==='world'||kindId==='chat')) await overlayIdbBackupLocal(local,storage)
     if(largeChatEnabled(storage)&&(kindId==='chat'||kindId==='full')){
       await warmupLargeChats()
       // The conversation list is complete. Do not duplicate the active thread in the backup.

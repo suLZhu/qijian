@@ -3,6 +3,7 @@
 // the mode marker is written. Do not truncate any owner or conversation.
 import {pickActiveConversationIds,pickActiveMessagesFromSnapshot,restoreConversationLists} from './cloudRecovery.mjs'
 import {bootLog} from './bootLog.mjs'
+import {purgeStateHeavyFields} from './idbStateStore.mjs'
 
 export const CHAT_STORE_MARKER='ai-home.chatStorage.v1'
 export const CHAT_CONVERSATIONS='ai-home.conversations'
@@ -124,6 +125,8 @@ function removeLegacyCopies(storage) {
     for (const key of CHAT_KEYS) storage.removeItem(key)
     const raw=storage.getItem(STATE)
     if(raw) storage.setItem(STATE, JSON.stringify(stripChatSnapshot(JSON.parse(raw))))
+    // 快照大字段在 IndexedDB 时同步清掉其中的聊天副本，防 GET 合并复活。
+    void purgeStateHeavyFields(['conversations','messages','activeConversationIds'])
   } catch { /* The marker still prevents stale copies being used by this app. */ }
 }
 async function writeLargeChats(row) {

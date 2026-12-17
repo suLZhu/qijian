@@ -1,5 +1,6 @@
 import {avatarFrameProps,type AvatarFrameTheme} from './ThemeAvatarFrames'
 import {CIRCLE_CHAT_KEY} from './circleMemory.mjs'
+import {isHeavyLocalKey,readHeavyLocal,writeHeavyLocal} from './idbStateStore.mjs'
 import {MessageActionBar} from './MessageActionBar'
 import {MessageEditDialog} from './MessageEditDialog'
 import {ChatPoster} from './ChatPoster'
@@ -54,7 +55,7 @@ const isMessage=(x:CircleMessage)=>typeof x.at==='string'&&typeof x.text==='stri
 
 function useRows<T extends {id:string}>(key:string,validate:(row:T)=>boolean,onError:(message:string)=>void,active=true){
   function read():T[]{
-    const entries=JSON.parse(localStorage.getItem(key)||'[]')
+    const entries=JSON.parse((isHeavyLocalKey(key)?readHeavyLocal(key):localStorage.getItem(key))||'[]')
     if(!Array.isArray(entries))throw Error('Invalid circle data')
     return entries.filter((item):item is T=>item&&typeof item.id==='string'&&validate(item))
   }
@@ -62,7 +63,9 @@ function useRows<T extends {id:string}>(key:string,validate:(row:T)=>boolean,onE
   function update(transform:(before:T[])=>T[]){
     try{
       const next=transform(read())
-      localStorage.setItem(key,JSON.stringify(next))
+      // 群聊记录超阈值 spill 进 IndexedDB（缓存同步可读）；小值旧语义。
+      if(isHeavyLocalKey(key))void writeHeavyLocal(key,JSON.stringify(next)).catch(()=>{})
+      else localStorage.setItem(key,JSON.stringify(next))
       setRows(next)
       return true
     }catch{onError('这台设备未能保存内容，原有记录没有更改。');return false}

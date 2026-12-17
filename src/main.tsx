@@ -1,4 +1,5 @@
 import {largeChatEnabled,warmupLargeChats} from './largeChatStore.mjs'
+import {warmupIdbState} from './idbStateStore.mjs'
 import {bootLog} from './bootLog.mjs'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -67,9 +68,16 @@ function renderFatal(error: any) {
 let recovering=false
 try { recovering=!!localStorage.getItem(FIXED_RESTORE_PENDING) } catch { /* private mode */ }
 if (safeMode) void renderSafeMode().catch(renderFatal)
-else if (recovering||largeChatEnabled()) void warmupLargeChats().then(async()=>{
-  if(recovering)await resumeFixedRestore()
-}).then(renderApp,renderFatal)
+else if (isLocalMode()||recovering||largeChatEnabled()) {
+  // 本地模式启动先预热 IndexedDB 状态并自动迁移旧 localStorage 大快照
+  // （冷热分离）；迁移失败不白屏——旧数据只读兜底、错误经 /api/state
+  // 带回界面提示且下次启动重试。预热超时也先渲染，GET 会再等迁移。
+  const warm = Promise.allSettled([warmupLargeChats(), warmupIdbState()]).then(async()=>{
+    if(recovering)await resumeFixedRestore()
+  })
+  const timeout = new Promise(resolve=>setTimeout(resolve,8000))
+  void Promise.race([warm,timeout]).then(renderApp,renderFatal)
+}
 else void renderApp().catch(renderFatal)
 bootLog('main-eval-done',`large=${largeChatEnabled()} recovering=${recovering} safeMode=${safeMode}`)
 if (!safeMode) {
