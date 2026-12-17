@@ -2,6 +2,7 @@ type Tool={ type:string; function:{name:string;description:string;parameters:unk
 type Route={name:string;connectionName?:string}
 export const TOOL_LOOKUP:string
 export type ChatToolMountPlan={
+  selectedIds():string[]
   schemas(includeLookup?:boolean):Tool[]
   lookup(query:unknown):{loaded:unknown[];message:string}
 }

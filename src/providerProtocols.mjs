@@ -30,8 +30,11 @@ export function anthropicUrl(base) {
 export function buildGeminiRequest(body) {
   const contents=[],system=[],toolNames=new Map()
   const append=(role,parts)=>{if(!parts.length)return;const last=contents[contents.length-1];if(last?.role===role)last.parts.push(...parts);else contents.push({role,parts})}
+  // 只有开头连续 system 进 systemInstruction（稳定前缀）；动态尾部 system 原位保留。
+  let leadingSystem=true
   for(const item of Array.isArray(body.messages)?body.messages:[]) {
-    if(item?.role==='system'||item?.role==='developer'){if(typeof item.content!=='string')throw new Error('系统消息格式不受支持');if(item.content)system.push({text:item.content});continue}
+    if(item?.role==='system'||item?.role==='developer'){if(typeof item.content!=='string')throw new Error('系统消息格式不受支持');if(item.content){if(leadingSystem)system.push({text:item.content});else append('user',[{text:item.content}])}continue}
+    leadingSystem=false
     if(item?.role==='tool') {
       const name=toolNames.get(String(item.tool_call_id||''));if(!name)throw new Error('Gemini 工具结果缺少对应调用')
       let value;try{value=JSON.parse(item.content)}catch{value={result:String(item.content||'')}}

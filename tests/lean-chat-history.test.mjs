@@ -6,8 +6,9 @@ import {normalizeChatDisplay} from '../src/chatDisplayPrefs.mjs'
 test('lean history selects a contiguous recent suffix, never removes archived rows',()=>{
   const history=Array.from({length:14000},(_,i)=>({role:i%2?'assistant':'user',content:'内容'+i}))
   const start=leanHistoryStart(history)
-  assert.equal(start,13988)
-  assert.equal(history[start].content,'内容13988')
+  // 201 分块滞后：起点向下取整到 8 的倍数，连着约 4 轮不动以便前缀缓存命中
+  assert.equal(start,13984)
+  assert.equal(history[start].content,'内容13984')
   assert.equal(history[0].content,'内容0')
   assert.equal(history.length,14000)
   assert.equal(leanHistoryStart([]),0)
@@ -16,7 +17,7 @@ test('lean history selects a contiguous recent suffix, never removes archived ro
 test('huge history entries obey a total budget; truncation preserves images, ends and the original record',()=>{
   const long='上半段'+('文'.repeat(9000))+'结尾线索'
   const history=Array.from({length:12},()=>({role:'assistant',content:long}))
-  assert.equal(leanHistoryStart(history),9)
+  assert.equal(leanHistoryStart(history),8) // 分块滞后：多带 1 条，字数仍在预算 1.5 倍内
   const img={type:'image_url',image_url:{url:'data:image/png;base64,ABCD'}}
   const existing=[{type:'text',text:long},img,{type:'text',text:'after'}]
   const rendered=clipLeanHistoryContent(existing)

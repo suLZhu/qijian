@@ -125,6 +125,9 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),isComple
   }
   let lookups=0
   return {
+    // 本轮实际选中的工具 id：调用方持久化后下一轮作 remembered 带回，
+    // 工具集只增不减趋于稳定，不因每轮意图词不同换一套打断前缀缓存。
+    selectedIds(){return [...selected]},
     schemas(includeLookup=true){
       const result=entries.filter(row=>selected.has(row.id)&&!isCompleted(row.id)).map(row=>row.tool)
       if(includeLookup&&lookups<3&&selected.size<20&&entries.some(row=>!selected.has(row.id)&&!isCompleted(row.id)&&row.name!=='latent_session_start'))result.push(LOOKUP)

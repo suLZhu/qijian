@@ -19,6 +19,15 @@ export const CONTEXT_LIMITS = {
 export const LEAN_HISTORY_LIMITS={messages:12,chars:6000,perMessage:2000}
 const OMITTED_TEXT='\n【较早消息过长，中段未随本次请求发送；原文仍保留】\n'
 
+// 缓存分块滞后：窗口起点向下取整到 8 条一块。滑动窗口每轮起点都挪 2 条，
+// 历史前缀永远命中不了；分块后起点连着约 4 轮不动，历史只在尾部追加，
+// 整段可命中，代价是窗口最多多带 7 条（多带的是缓存价，不是全价）。
+export const WINDOW_CHUNK=8
+export function chunkedStart(start,extraCharsOk=true){
+  if(!extraCharsOk||start<WINDOW_CHUNK)return start
+  return Math.floor(start/WINDOW_CHUNK)*WINDOW_CHUNK
+}
+
 // Bound both retained messages and long text before the model request. The
 // source array, newer message, stored archives and image parts are untouched.
 export function leanHistoryStart(history) {
@@ -30,7 +39,14 @@ export function leanHistoryStart(history) {
     total+=length
     start--
   }
-  return start
+  const chunked=chunkedStart(start)
+  if(chunked<start){
+    // 分块多带的消息若把字数撑过预算 1.5 倍就不分块，长消息窗口保持原样。
+    let extra=0
+    for(let i=chunked;i<start;i++)extra+=Math.min(LEAN_HISTORY_LIMITS.perMessage,conversationTextWithVoice(list[i]).length)
+    if(total+extra>LEAN_HISTORY_LIMITS.chars*1.5)return start
+  }
+  return chunked
 }
 
 function clipHistoryText(text,budget){
@@ -87,6 +103,10 @@ export function planCompaction(history, limits = {}) {
     suffixChars -= textLen(list[cut])
     cut += 1
   }
+  // 分块滞后（见 chunkedStart）：cut 连着约 4 轮不动，摘要摘录与历史起点
+  // 保持稳定可命中；多留的字数超过预算 1.5 倍时不分块。
+  const chunked = chunkedStart(cut)
+  if (chunked > 0 && chunked < cut && totalChars(list.slice(chunked)) <= maxChars * 1.5) cut = chunked
   return cut > 0 ? { needed: true, cut } : { needed: false, cut: 0 }
 }
 

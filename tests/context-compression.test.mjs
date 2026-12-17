@@ -14,10 +14,10 @@ test('短对话不压缩', () => {
   assert.deepEqual(planCompaction(messages(10)), { needed: false, cut: 0 })
 })
 
-test('自定义上限：压掉最旧的，保留最近 20 条', () => {
+test('自定义上限：压掉最旧的，分块滞后保留最近 24 条（201 缓存）', () => {
   const plan = planCompaction(messages(40), { maxMessages: 32, keepMessages: 20 })
   assert.equal(plan.needed, true)
-  assert.equal(plan.cut, 20)
+  assert.equal(plan.cut, 16) // 分块滞后向下取整到 8 的倍数
 })
 
 test('条数没超但字数超预算，也会从最旧的开始压', () => {

@@ -29,18 +29,25 @@ export function takeWithinBudget(items, maxChars = 8000, perItemChars = 2000) {
   return out
 }
 
-// 总预算守卫：请求组装后按字符封顶，优先截断 system 召回块，
-// 不动最近对话与当前用户消息。返回 {messages,total,trimmed} 诊断。
+// 总预算守卫：请求组装后按字符封顶。先截动态尾部的 system 召回块
+// （从后往前），再截最旧历史；开头稳定 system/摘要与当前用户消息不动——
+// 旧版从第 0 条 system 开始截，截多少随每轮总长变化，稳定前缀每轮都变。
+// 返回 {messages,total,trimmed} 诊断。
 export function guardRequestBudget(messages,maxChars=90000){
   const list=(Array.isArray(messages)?messages:[]).map(m=>({...m}))
   const size=m=>typeof m.content==='string'?m.content.length:JSON.stringify(m.content||'').length
   let total=list.reduce((n,m)=>n+size(m),0);let trimmed=0
-  for(let i=0;i<list.length&&total>maxChars;i++){
+  let leading=0
+  while(leading<list.length&&(list[leading]?.role==='system'||list[leading]?.role==='developer'))leading++
+  const trimAt=(i)=>{
     const m=list[i]
-    if(m.role!=='system'||typeof m.content!=='string'||m.content.length<200)continue
+    if(typeof m.content!=='string'||m.content.length<200)return
     const cut=Math.min(m.content.length-200,total-maxChars)
+    if(cut<=0)return
     m.content=m.content.slice(0,m.content.length-cut)+'\n…（总预算守卫截断）'
     total-=cut;trimmed+=cut
   }
+  for(let i=list.length-1;i>=leading&&total>maxChars;i--)if(list[i].role==='system'||list[i].role==='developer')trimAt(i)
+  for(let i=leading;i<list.length-1&&total>maxChars;i++)trimAt(i)
   return{messages:list,total,trimmed}
 }

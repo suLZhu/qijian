@@ -95,15 +95,18 @@ export function timeContextText(ctx) {
   ].join('\n')
 }
 
-// 把时间上下文作为【独立】的 system 消息放在稳定 system/developer 前缀之后。
-// 角色卡 / 系统设定 / 摘要等稳定前缀保持在请求最前方，便于上游 Prompt Cache
-// 复用；每分钟变化的时间不能放第 1 条，否则会让整段前缀缓存失效。
-// 不修改传入数组，也不替换/覆盖已有 system 消息。
+// 把时间上下文作为【独立】的 system 消息放在动态尾部：当前用户消息之前。
+// 旧版放在稳定 system 之后、历史之前——时间每分钟变一次，历史整段前缀
+// 缓存随之全断（201 实测审计）。尾部注入后稳定前缀 = system+摘要+历史
+// 原文可整段命中；工具轮次里当前用户消息仍是最后一个 user，位置不变。
+// 没有 user 消息时追加到末尾。不修改传入数组，也不覆盖已有 system 消息。
 export function injectTimeContext(messages, now, timeZone) {
   const list = Array.isArray(messages) ? messages.slice() : []
   const ctx = buildTimeContext(now, timeZone)
   const dynamic = { role: 'system', content: timeContextText(ctx) }
-  let prefixEnd = 0
-  while (prefixEnd < list.length && (list[prefixEnd]?.role === 'system' || list[prefixEnd]?.role === 'developer')) prefixEnd += 1
-  return [...list.slice(0, prefixEnd), dynamic, ...list.slice(prefixEnd)]
+  let at = list.length
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (list[i]?.role === 'user') { at = i; break }
+  }
+  return [...list.slice(0, at), dynamic, ...list.slice(at)]
 }

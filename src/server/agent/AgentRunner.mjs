@@ -116,7 +116,8 @@ export async function runAgent(ctx, run, { signal, timedOut } = {}) {
     for (rounds = 1; rounds <= MAX_ROUNDS; rounds++) {
       if (controller.signal.aborted) { settleAbort(); break }
       timeMessage.content = timeContextText(buildTimeContext(new Date(), timeZone))
-      messages.splice(1, 0, timeMessage)
+      // 动态尾部：放请求末尾，不插在 system 与历史之间断前缀缓存。
+      messages.push(timeMessage)
       bus.publish({ type: 'round_started', runId: run.id, round: rounds })
 
       const reply = await chat({
@@ -129,7 +130,7 @@ export async function runAgent(ctx, run, { signal, timedOut } = {}) {
       })
       usageTotal(usage, reply.usage)
       // 离开本轮请求体：下一轮按新时间重新插入，历史里不累积多份时间消息。
-      messages.splice(1, 1)
+      messages.pop()
 
       if (!reply.toolCalls.length) {
         answer = reply.content || ''

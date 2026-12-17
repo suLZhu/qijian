@@ -18,7 +18,7 @@ export function mergeStreamUsageSnapshot(round, usage) {
   const patch = {
     promptTokens: pick(usage.prompt_tokens, usage.input_tokens),
     completionTokens: pick(usage.completion_tokens, usage.output_tokens),
-    cachedTokens: pick(usage.prompt_tokens_details?.cached_tokens, usage.input_tokens_details?.cached_tokens, usage.prompt_tokens_cached),
+    cachedTokens: pick(usage.prompt_tokens_details?.cached_tokens, usage.input_tokens_details?.cached_tokens, usage.prompt_tokens_cached, usage.cached_tokens, usage.prompt_cache_hit_tokens, usage.cache_hit_tokens),
     cacheReadTokens: pick(usage.prompt_tokens_details?.cache_read_input_tokens, usage.input_tokens_details?.cache_read_input_tokens, usage.cache_read_input_tokens),
   }
   let seen = false

@@ -101,9 +101,19 @@ export function toAnthropicRequest(body = {}, {cacheSystem=true,strictTools=fals
       out.push({ role, content })
     }
   }
+  // 只有开头连续的 system 是稳定前缀（进 system 数组并打缓存断点）；
+  // 历史之后的 system 是动态尾部（时间/召回/天气），原位保留为 user 文本块。
+  // 旧版全部提升到 system 前部，每轮变化的动态内容把历史缓存整段打断。
+  let leadingSystem = true
   for (const message of messages) {
     const role = String(message?.role || '')
-    if (role === 'system' || role === 'developer') { systems.push(textOf(message.content)); continue }
+    if (role === 'system' || role === 'developer') {
+      if (leadingSystem) { systems.push(textOf(message.content)); continue }
+      const text = textOf(message.content)
+      if (text) push('user', [{ type: 'text', text }])
+      continue
+    }
+    leadingSystem = false
     if (role === 'tool') {
       push('user', [{ type: 'tool_result', tool_use_id: String(message.tool_call_id || ''), content: strictTools&&typeof message.content!=='string'?JSON.stringify(message.content??''):textOf(message.content) }])
       continue
@@ -131,13 +141,20 @@ export function toAnthropicRequest(body = {}, {cacheSystem=true,strictTools=fals
     stream: true,
   }
   if (systems.length) {
-    const dynamicIndex = systems.findIndex(text => String(text || '').startsWith('【当前时间上下文】'))
-    const cacheIndex = dynamicIndex > 0 ? dynamicIndex - 1 : (dynamicIndex < 0 ? systems.length - 1 : -1)
     request.system = systems.map((text, index) => ({
       type: 'text',
       text,
-      ...(cacheSystem&&index === cacheIndex ? { cache_control: { type: 'ephemeral' } } : {}),
+      ...(cacheSystem&&index === systems.length - 1 ? { cache_control: { type: 'ephemeral' } } : {}),
     }))
+  }
+  // 历史末尾再打一个断点：下一轮 system+历史整段命中，动态尾部在断点之后。
+  if (cacheSystem && out.length >= 2) {
+    const prev = out[out.length - 2]
+    const blocks = Array.isArray(prev.content) ? prev.content : [{ type: 'text', text: String(prev.content || '') }]
+    if (blocks.length) {
+      blocks[blocks.length - 1] = { ...blocks[blocks.length - 1], cache_control: { type: 'ephemeral' } }
+      prev.content = blocks
+    }
   }
   const tools = convertTools(body.tools)
   if (tools.length) {
@@ -154,9 +171,18 @@ export function toResponsesRequest(body = {}) {
   const messages = Array.isArray(body.messages) ? body.messages : []
   const instructions = []
   const input = []
+  // 同 Anthropic：只有开头连续 system 进 instructions（稳定前缀）；
+  // 动态尾部的 system 原位留在 input 尾部，不再污染 instructions 打断历史缓存。
+  let leadingSystem = true
   for (const message of messages) {
     const role = String(message?.role || '')
-    if (role === 'system' || role === 'developer') { instructions.push(textOf(message.content)); continue }
+    if (role === 'system' || role === 'developer') {
+      if (leadingSystem) { instructions.push(textOf(message.content)); continue }
+      const text = textOf(message.content)
+      if (text) input.push({ role: 'system', content: [{ type: 'input_text', text }] })
+      continue
+    }
+    leadingSystem = false
     if (role === 'tool') {
       input.push({ type: 'function_call_output', call_id: String(message.tool_call_id || ''), output: typeof message.content==='string'?message.content:JSON.stringify(message.content??'') })
       continue
@@ -186,6 +212,7 @@ export function toResponsesRequest(body = {}) {
     store: false,
   }
   if (instructions.length) request.instructions = instructions.join('\n\n')
+  if (typeof body.prompt_cache_key === 'string' && body.prompt_cache_key) request.prompt_cache_key = body.prompt_cache_key
   const tools = convertTools(body.tools)
   if (tools.length) {
     request.tools = tools.map(tool => ({ type: 'function', name: tool.name, description: tool.description, parameters: tool.parameters }))
@@ -284,6 +311,18 @@ function createSink(res, streaming, model) {
   }
 }
 
+// Anthropic 的 input_tokens 不含缓存读/写；prompt_tokens 统一为总输入，
+// 否则界面缓存命中率分母错误、命中数被 min(输入,命中) 截断。
+export function anthropicUsage(usage = {}) {
+  const input = usage.input_tokens, creation = usage.cache_creation_input_tokens, read = usage.cache_read_input_tokens
+  return {
+    ...(input != null ? { prompt_tokens: (Number(input) || 0) + (Number(creation) || 0) + (Number(read) || 0) } : {}),
+    completion_tokens: usage.output_tokens,
+    cache_creation_input_tokens: creation,
+    cache_read_input_tokens: read,
+  }
+}
+
 /** Anthropic Messages SSE → Chat Completions。 */
 export async function convertAnthropicStream(stream, sink) {
   const tools = new Map()
@@ -294,12 +333,7 @@ export async function convertAnthropicStream(stream, sink) {
     try { payload = JSON.parse(data) } catch { continue }
     const type = payload.type || event
     if (type === 'message_start' && payload.message?.usage) {
-      sink.setUsage({
-        prompt_tokens: payload.message.usage.input_tokens,
-        completion_tokens: payload.message.usage.output_tokens,
-        cache_creation_input_tokens: payload.message.usage.cache_creation_input_tokens,
-        cache_read_input_tokens: payload.message.usage.cache_read_input_tokens,
-      })
+      sink.setUsage(anthropicUsage(payload.message.usage))
     } else if (type === 'content_block_start' && payload.content_block?.type === 'tool_use') {
       tools.set(payload.index, { id: payload.content_block.id, name: payload.content_block.name, args: '' })
     } else if (type === 'content_block_delta') {
@@ -311,12 +345,7 @@ export async function convertAnthropicStream(stream, sink) {
       }
     } else if (type === 'message_delta') {
       if (payload.delta?.stop_reason === 'tool_use') finish = 'tool_calls'
-      if (payload.usage) sink.setUsage({
-        prompt_tokens: payload.usage.input_tokens,
-        completion_tokens: payload.usage.output_tokens,
-        cache_creation_input_tokens: payload.usage.cache_creation_input_tokens,
-        cache_read_input_tokens: payload.usage.cache_read_input_tokens,
-      })
+      if (payload.usage) sink.setUsage(anthropicUsage(payload.usage))
     } else if (type === 'message_stop') {
       break
     } else if (type === 'error') {
