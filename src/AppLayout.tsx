@@ -1,20 +1,13 @@
-import {avatarFrameProps,type AvatarFrameTheme} from './ThemeAvatarFrames'
+import type {AvatarFrameTheme} from './ThemeAvatarFrames'
 import './ThemeAvatarFrames.css'
 import {PigFace} from './HomeThemeScenes'
-import {groupWorkflowTraces} from './workflowHandoff.mjs'
-import {hasChatTaskLine} from './taskChatLine.mjs'
 import LaunchSplash from './LaunchSplash'
 import {writeClipboardText} from './nativeSystem.mjs'
 import {bootLog} from './bootLog.mjs'
-import {MessageToolTrace} from './MessageToolTrace'
-import {callsForReply,useToolCalls} from './toolCalls'
+import {useToolCalls} from './toolCalls'
 import {latestRegeneratableMessageId} from './messageOps.mjs'
 import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
-import {ChatWaitingIndicator} from './ChatWaitingIndicator'
-import {ChatTaskLine} from './ChatTaskLine'
 import {WindowTokenBar} from './WindowTokenBar'
-import {splitGardenInstructionEcho} from './workflowGarden.mjs'
-import {pulseMessageMood,type PulseMessageMood} from './autonomyPulse.mjs'
 import {SETTINGS_THEME_PAPER_SLOTS,SETTINGS_THEME_TAB_PAPER_SLOTS} from './themePack.mjs'
 import {CompanionCircle,PhoneCalendar,type CircleReply} from './CompanionCircle'
 import {WindowHome} from './WindowHome'
@@ -32,17 +25,14 @@ import {ReservedAutonomy} from './SettingsControls'
 import {PhotoAlbum} from './PhotoAlbum'
 import {addAlbumPhoto,ALBUM_LIMIT} from './albumStore.mjs'
 import { AssistantEmotionBadge } from './AssistantEmotionBadge'
-import { TokenUsageDetails } from './TokenUsageDetails'
 import { MessageEditDialog } from './MessageEditDialog'
-import { MessageReasoning } from './MessageReasoning'
 import { TokenUsageSummary,TokenUsageList } from './TokenUsageHistory'
-import { collectTokenUsage,RECENT_TOKEN_LIMIT,type TokenMessage } from './tokenUsageHistory'
+import { collectTokenUsage,RECENT_TOKEN_LIMIT } from './tokenUsageHistory'
 import { ChatDisplaySettings, messageAvatarStyle, useChatDisplay } from './ChatDisplay'
 import {StickerManager} from './StickerManager'
-import { chatTimeDivider, messageDate, messageDetailTime } from './chatDisplayPrefs.mjs'
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties, type ComponentType, Fragment } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties, type ComponentType, } from 'react'
 import { apiFetch, assetUrl } from './apiBase.mjs'
-import { RichText } from './RichText'
+import {ChatMessageList,type ChatMessageActions,type ChatMessageView,type ChatAttachment} from './ChatMessageList'
 import { cleanupMessageText } from './messageCleanup.mjs'
 import { persistChatMedia, readChatAttachment } from './chatAttachment'
 import { LEGACY_ASSISTANTS, migrateLocalStorage } from './assistantIdentity'
@@ -63,7 +53,7 @@ import { settingItems, settingTabs, assistantSettingTabs, settingsDirectoryLabel
 import { confirmDialog } from './uiDialog'
 import './WorkflowToolbar.css'
 import { pushBackHandler, handleBack } from './backStack.mjs'
-import { PhoneDesktop, ChatWidget, usePhoneWidgetTitle, type OpenPhoneApp, type PhoneBuiltin } from './PhoneDesktop'
+import { PhoneDesktop, usePhoneWidgetTitle, type OpenPhoneApp, type PhoneBuiltin } from './PhoneDesktop'
 import { PhoneMoodDashboard } from './PhoneMoodDashboard'
 import { IconActivity, IconSmartphone, IconPalette, IconDatabase,  IconMemory, IconFolder, type IconProps } from './icons'
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
@@ -72,13 +62,9 @@ import { EmojiPicker } from './EmojiPicker'
 import {stickerAttachment,useStickerDisplaySources} from './imageStickers'
 import { PhoneCallOverlay, PhoneCallPage } from './PhoneCalls'
 import { usePhoneCalls } from './usePhoneCalls'
-import { VoiceMessage } from './VoiceMessage'
-import type {VoiceRecognitionFailure} from './voiceRecognitionFallback.mjs'
 import { ComposerVoiceRecorder } from './ComposerVoiceRecorder'
 import { ChatPoster } from './ChatPoster'
 import { ChatDraftAttachment } from './ChatDraftAttachment'
-import {MessageActionBar} from './MessageActionBar'
-import {SugarJarScopeContext} from './sugarJarContext'
 import {isPrivateMemory} from './memoryPrivacy.mjs'
 
 // The two swipe surfaces are Home and the assistant's phone desktop.
@@ -93,9 +79,9 @@ const READ_LETTERS_KEY='ai-home.home.readLetters.v1'
 type View = 'circle-chat' | 'home' | 'chat' | 'phone' | 'phone-call' | 'phone-mood' | 'memory-space' | 'album' | 'settings' | 'theme' | 'profile'
 type Person = string
 type AssistantView = { id: string; name: string; avatar?:string }
-type MessageView = TokenMessage&{ content:string; toolRunId?:string|null; toolTraceAlways?:boolean; reasoning?:string; contextNote?:string; taskDetails?:string; workflowFolded?:boolean; pulseMood?:PulseMessageMood; historyVisionNotice?:string; attachments?:Attachment[] }
+type MessageView = ChatMessageView
 type ConversationView = { archived?: boolean; id: string; title: string; messages: MessageView[]; updatedAt?:string }
-type Attachment = { name:string; type:string; size:number; preview?:string; dataUrl?:string; textContent?:string; assetId?:string; widgetId?:string; sticker?:boolean; voiceTranscript?:string; voiceRecognitionFailure?:VoiceRecognitionFailure }
+type Attachment = ChatAttachment
 type AppLayoutProps = {
   vendorPageTitle?:string
   modelLabel?:string
@@ -254,7 +240,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [storedData] = useState(()=>readAssistantState(!props.conversations))
   const data = { assistants: props.assistants || storedData.assistants, conversations: props.conversations || storedData.conversations, activeIds: props.activeIds || storedData.activeIds }
   // 附件懒加载完成时重渲染，把 /api/attachments/<id> 换成 blob: URL。
-  const [,setAttachmentTick]=useState(0)
+  const [attachmentTick,setAttachmentTick]=useState(0)
   useEffect(()=>{
     let queued=false
     const onWarm=()=>{if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;setAttachmentTick(t=>t+1)})}
@@ -458,11 +444,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       if(multiple)setSelection(current=>current?.scope===scope?null:current)
     }finally{deleteConfirmation.current=false}
   }
-  const pressTimer=useRef<ReturnType<typeof setTimeout>|null>(null)
-  const pressStart=useRef({x:0,y:0})
-  const suppressPhotoTap=useRef(false)
-  const cancelPress=()=>{if(pressTimer.current!==null){clearTimeout(pressTimer.current);pressTimer.current=null}}
-  useLayoutEffect(()=>()=>cancelPress(),[scope,view])
   const toggleSelected=(id:string)=>setSelection(old=>({scope,ids:old?.scope===scope&&old.ids.includes(id)?old.ids.filter(x=>x!==id):[...(old?.scope===scope?old.ids:[]),id]}))
   const setAttachments=(update:Attachment[]|((old:Attachment[])=>Attachment[]))=>setAttachmentDrafts(old=>({...old,[scope]:typeof update==='function'?update(old[scope]||[]):update}))
   const [attachmentError,setAttachmentError] = useState<{scope:string;message:string}|null>(null)
@@ -588,7 +569,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const generationLabel = stage === 'tools' ? '调用工具' : stage === 'connecting' ? '连接中' : stage === 'buffering' ? '生成中' : '准备中'
 
   const historyStart = Math.max(0, actualMessages.length - historyLimit)
-  const workflowTraces = groupWorkflowTraces(actualMessages.slice(historyStart))
 
   function loadOlderMessages(){
     scrolling.pause()
@@ -792,6 +772,33 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   </>
   const circleKey=JSON.stringify(data.assistants.slice(0,2).map(a=>a.id).sort())
   const assistantIconScope=view==='chat'||view==='phone'||view==='phone-call'||view==='phone-mood'||view==='album'||view==='memory-space'||view==='profile'
+  // Stable message-row actions: memoised history rows must never hold a
+  // stale closure, so every callback delegates to the latest render's
+  // state through this ref instead of capturing it directly.
+  const messageLatest=useRef<any>(null)
+  messageLatest.current={props,scope,person,copyMessage,saveChatPhoto,openChatPhoto,speak,confirmDeleteMessages,toggleSelected,openHearingSetup}
+  const messageActions=useMemo<ChatMessageActions>(()=>({
+    openMessageAction:(id,photo)=>setMessageAction({scope:messageLatest.current.scope,id,photo}),
+    closeMessageAction:()=>setMessageAction(null),
+    toggleSelected:id=>messageLatest.current.toggleSelected(id),
+    openChatPhoto:(attachment,trigger)=>messageLatest.current.openChatPhoto(attachment,trigger),
+    saveChatPhoto:(attachment,message,index)=>{void messageLatest.current.saveChatPhoto(attachment,message,index)},
+    copyMessage:content=>{void messageLatest.current.copyMessage(content)},
+    speakMessage:content=>{void messageLatest.current.speak(content)},
+    confirmDeleteMessage:id=>{void messageLatest.current.confirmDeleteMessages([id])},
+    editMessage:message=>{
+      setEmojiOpen(false);setToolsOpen(false);setBindingPanel(null);setTokensOpen(false)
+      setMessageEdit({scope:messageLatest.current.scope,id:message.id!,text:message.content,canResend:message.role==='user'});setMessageAction(null)
+    },
+    selectMessage:id=>{setSelection({scope:messageLatest.current.scope,ids:[id]});setMessageAction(null)},
+    regenerateMessage:id=>{
+      setEmojiOpen(false);setToolsOpen(false);setBindingPanel(null);setTokensOpen(false)
+      setMessageAction(null);void messageLatest.current.props.onRegenerateMessage?.(id)
+    },
+    openHearingSetup:()=>messageLatest.current.openHearingSetup(),
+    translateReasoning:text=>messageLatest.current.props.onTranslateReasoning(text),
+    phoneWidgetEvent:(event,signal)=>messageLatest.current.props.onPhoneWidgetEvent(event,signal),
+  }),[])
   return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview qj-quick-surface'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-home-scene-theme={sceneTheme} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-radio={(assistantIconScope?(props.radioAssistant??radio):radio)||undefined} data-gingerbread={gingerbread||undefined} data-quick-edge={showShade&&view==='chat'&&shadeDocked?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={sceneTheme?undefined:flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={rootIndex>=0||undefined} style={{...pageStyle,...railStyle,...messageAvatarStyle(display)}}>
     {view!=='circle-chat'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':view==='settings'&&!settingsDetail?' qj-settings-banner':'')} style={view==='chat'?activeChatStyle:undefined}>
       {view!=='home'&&<button type="button" className="qj-icon" aria-label="返回" onClick={handleBack}><IconBack size={18}/></button>}
@@ -877,140 +884,19 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         onRename={props.onRenameConversation} onArchive={props.onArchiveConversation} onDelete={props.onDeleteConversation}
       />}
       {view === 'chat' && <div className="qj-chat assistant-theme-scope" ref={chatRef} data-conversation-id={activeConversation?.id} data-background={props.chatBackground} data-stitch-layout={props.assistantStitchLayout??props.stitchLayout??(activeChatStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']} data-bubble={props.bubbleStyle} style={{ fontSize: display.fontSize, backgroundImage:props.chatBackgroundUrl?`url(${assetUrl(props.chatBackgroundUrl)})`:undefined, ...(props.bubbleImageUrl?{"--qj-bubble-image":`url(${assetUrl(props.bubbleImageUrl)})`}:{}) } as CSSProperties}>
-        {historyStart > 0 && <button type="button" className="qj-history-more" onClick={loadOlderMessages}>加载更早消息</button>}
-        {actualMessages.slice(historyStart).map((m,i)=>{
-          const isPlayableVoice=(a:Attachment)=>a.type?.startsWith('audio/')&&Boolean(a.preview||a.dataUrl||a.assetId)
-          const voiceBars=m.attachments?.filter(isPlayableVoice).map((a,j)=>
-            <VoiceMessage key={a.assetId||j} transcript={a.voiceTranscript}
-              recognitionFailure={m.role==='user'?a.voiceRecognitionFailure:undefined}
-              onConfigureHearing={m.role==='user'?openHearingSetup:undefined}
-              src={assetUrl(a.preview||a.dataUrl||'/api/attachments/'+encodeURIComponent(a.assetId||''))}/>
-          )||[]
-          const hasVoice=voiceBars.length>0
-          const workflowFolded=m.workflowFolded===true&&m.id?.startsWith('workflow-output:')
-          const autonomousNote=m.taskRunId?.startsWith('pulse-')||m.contextNote==='自主生活'
-          const mood=autonomousNote?pulseMessageMood(m.pulseMood):undefined
-          const cleaned=cleanupMessageText(m.content||'')
-          const echo=m.role==='assistant'&&cleaned.includes('现在是你的花园时间')?splitGardenInstructionEcho(cleaned):null
-          const text=echo?.content??cleaned
-          const workflowTrace=workflowTraces.byHead.get(m)
-          const instruction=m.taskDetails||echo?.instruction
-          if(workflowFolded&&workflowTraces.hidden.has(m))return null
-          const taskLine=workflowTrace
-            ?<ChatTaskLine label={workflowTrace.some(step=>step.workflowFolded)?'工作流记录':'工作流指令'}>
-              {workflowTrace.map(step=><Fragment key={step.id}>
-                {!!step.taskDetails&&<><small>{step.taskRunId?.endsWith(':handoff')?'助手回执':'运行指令'}</small><p>{step.taskDetails}</p></>}
-                {step.workflowFolded&&<><small>结果</small><p>{step.content}</p></>}
-              </Fragment>)}
-            </ChatTaskLine>
-            :echo?.instruction?<ChatTaskLine label="工作流指令"><small>运行指令</small><p>{instruction}</p></ChatTaskLine>
-            :hasChatTaskLine(m)?<ChatTaskLine label={m.contextNote==='定时任务'?'定时任务记录':'任务详情'}><small>{m.contextNote||'定时任务'}</small><p>{instruction||m.contextNote||'定时任务'}</p></ChatTaskLine>:null
-          const showReasoning=Boolean(display.showReasoning&&m.reasoning)
-          const calls=(display.showToolCalls||m.toolTraceAlways)&&m.role==='assistant'&&m.id
-            ?callsForReply(toolCalls,activeConversation?.id||'',person,m.id,m.toolRunId):[]
-          // This belongs to the exact reply in this conversation, never an older or off-screen request.
-          const waiting=Boolean(props.sending&&m.id&&m.id===props.generatingMessageId&&
-            m.role==='assistant'&&!text&&!showReasoning&&!calls.length&&!m.taskRunId&&!m.attachments?.length)
-          const files=m.attachments?.filter(a=>!isPlayableVoice(a))||[]
-          const photos=files.flatMap((a,index)=>a.type?.startsWith('image/')&&(a.preview||a.dataUrl||a.assetId)?[index]:[])
-          const isSticker=(a:Attachment)=>a.sticker??a.name==='图片表情'
-          const photoSet=new Set(photos)
-          const stickerIndexes=new Set(photos.filter(index=>isSticker(files[index])))
-          const voiceOnly=hasVoice&&!text&&!showReasoning&&!calls.length&&!m.taskRunId&&!stickerIndexes.size
-          const actionId=m.id||'legacy-photo:'+String(historyStart+i)
-          const openMessageAction=(target:HTMLElement)=>{
-            if(selecting||(!m.id&&!photos.length))return
-            const index=target.closest<HTMLElement>('[data-chat-photo]')?.dataset.chatPhoto
-            const photo=index===undefined?(photos.length===1?photos[0]:undefined):Number(index)
-            if(m.id||photo!==undefined)setMessageAction({scope,id:actionId,photo})
-          }
-          const actionPhoto=messageAction?.photo
-          const canPreviewPhoto=(attachment:Attachment)=>!selecting&&!isSticker(attachment)
-          // Keep original attachment indexes for the long-press and photo actions.
-          const renderAttachment=(a:Attachment,j:number)=><div key={j} className="qj-message-attachment">{a.type==='application/x-qijian-widget'?<ChatWidget person={person} id={a.widgetId||a.assetId||''} onEvent={props.onPhoneWidgetEvent} expanded={sharedWidget?.person===person&&sharedWidget.id===(a.widgetId||a.assetId)}/>:photoSet.has(j)?<img loading="lazy" decoding="async" src={assetUrl(a.preview||a.dataUrl||'/api/attachments/'+encodeURIComponent(a.assetId||''))} alt={a.name}
-          className={isSticker(a)?'qj-chat-sticker':undefined} data-chat-photo={j} draggable={false} tabIndex={!selecting?0:undefined}
-          role={canPreviewPhoto(a)?'button':undefined} aria-haspopup={canPreviewPhoto(a)?'dialog':undefined}
-          data-chat-photo-open={canPreviewPhoto(a)?'':undefined}
-          onClick={e=>{
-            if(canPreviewPhoto(a)&&(!suppressPhotoTap.current||e.detail===0))openChatPhoto(a,e.currentTarget)
-          }}
-          onKeyDown={e=>{
-            if(selecting)return
-            if(e.key==='ContextMenu'||e.key==='F10'&&e.shiftKey||e.key==='Enter'&&!canPreviewPhoto(a)){
-              e.preventDefault();openMessageAction(e.currentTarget)
-            }else if(canPreviewPhoto(a)&&(e.key==='Enter'||e.key===' ')){
-              e.preventDefault();openChatPhoto(a,e.currentTarget)
-            }
-          }}
-/>:<span>{a.name}</span>}</div>
-          const inBubbleStickers=stickerIndexes.size>0&&<div className="qj-bubble-stickers">
-            {[...stickerIndexes].map(index=>renderAttachment(files[index],index))}
-          </div>
-          const externalAttachments=files.map((a,j)=>stickerIndexes.has(j)?null:renderAttachment(a,j))
-          const date=messageDate(m)
-          const previousDate=i===0?null:messageDate(actualMessages[historyStart+i-1])
-          const divider=display.time&&!waiting?chatTimeDivider(date,previousDate):''
-          // 私聊不显示名字（一对一知道是谁）；群聊在 CompanionCircle 保留名字。
-          const detailTime=messageDetailTime(date)
-          const bubbleUsage=m.role==='assistant'&&display.token?m.usage:undefined
-          const canShowInfo=!!(detailTime||bubbleUsage)&&!selecting
-          const showInfo=canShowInfo&&shownMessageInfo?.scope===scope&&shownMessageInfo.id===actionId
-          return <Fragment key={m.id||historyStart+i}>
-            {divider&&<time className="qj-chat-time-divider" dateTime={date?.toISOString()}>{divider}</time>}
-            {taskLine}
-            {(!workflowFolded&&(!echo?.instruction||text||hasVoice||files.length>0))&&<div className={'qj-message '+(selecting?'selecting ':'')+(m.role==='user'?'mine':'from')}
-            onPointerDown={e=>{
-              const target=e.target as HTMLElement
-              if(e.button!==0||(!m.id&&!photos.length)||selecting||target.closest('button,input,textarea,summary'))return
-              cancelPress();suppressPhotoTap.current=false;pressStart.current={x:e.clientX,y:e.clientY}
-              pressTimer.current=setTimeout(()=>{suppressPhotoTap.current=true;openMessageAction(target);pressTimer.current=null},500)
-            }}
-            onPointerMove={e=>{if(pressTimer.current!==null&&Math.hypot(e.clientX-pressStart.current.x,e.clientY-pressStart.current.y)>10){suppressPhotoTap.current=true;cancelPress()}}}
-            onPointerUp={cancelPress} onPointerCancel={cancelPress} onPointerLeave={cancelPress}
-            onContextMenu={e=>{if((e.target as HTMLElement).closest('[data-chat-info-control], .qj-message-info'))return;if(m.id||photos.length){e.preventDefault();cancelPress();suppressPhotoTap.current=true;openMessageAction(e.target as HTMLElement)}}}
-            onClickCapture={event=>{
-              if(!selecting||!m.id||(event.target as HTMLElement).closest('.qj-select-rail'))return
-              event.preventDefault();event.stopPropagation();toggleSelected(m.id)
-            }}
-            onClick={event=>{
-              // 点一下气泡切换操作栏；长按刚触发/拖动滚动后的 click 不算点按。
-              if(selecting||suppressPhotoTap.current||(!m.id&&!photos.length))return
-              const target=event.target as HTMLElement
-              if(!target.closest('.qj-message-content'))return
-              if(target.closest('button,input,textarea,select,summary,a,[role="button"],[data-chat-photo-open],.qj-message-actions,.qj-message-info,.qj-html-preview,.reasoning,iframe'))return
-              if(window.getSelection()?.toString())return
-              if(messageAction?.scope===scope&&messageAction.id===actionId)setMessageAction(null)
-              else openMessageAction(target)
-            }}>
-            {selecting&&m.id&&<label className="qj-select-rail"><input type="checkbox" checked={selected.includes(m.id)}
-              aria-label={'选择第 '+(historyStart+i+1)+' 条消息'} onChange={()=>toggleSelected(m.id!)}/></label>}{m.role!=='user'&&display.assistantAvatar&&<span className="qj-avatar" {...avatarFrameProps(props.avatarFrameTheme,displayName(person),false,display.avatarShape!=='square',person)}>{avatar(person)}</span>}
-        {waiting?<ChatWaitingIndicator label={generationLabel}/>:<div className="qj-message-content">{m.role==='assistant'?((text||m.reasoning||calls.length||hasVoice||stickerIndexes.size||!m.attachments?.length)?<div className={'qj-ai-bubble'+(voiceOnly?' qj-voice-only':'')}>{showReasoning&&m.reasoning&&<MessageReasoning key={scope+m.id} source={m.reasoning}
-          onTranslate={m.id?props.onTranslateReasoning:undefined}/>}<MessageToolTrace calls={calls}/>{text&&<SugarJarScopeContext.Provider value={m.id&&m.id!==props.generatingMessageId&&!isPrivateMemory(m)&&!isPrivateMemory(activeConversation)?person:null}><RichText text={text} previewHtml stickerSources={stickerSources} softWrap/></SugarJarScopeContext.Provider>}
-          {hasVoice&&<div className="qj-bubble-voices">{voiceBars}</div>}{inBubbleStickers}{mood&&<small className="qj-pulse-mood">{mood}</small>}
-        </div>:null):hasVoice?<div className={'qj-ai-bubble qj-user-voice-bubble'+(voiceOnly?' qj-voice-only':'')}>
-          {m.content&&<p className="qj-user-voice-text">{m.content}</p>}<div className="qj-bubble-voices">{voiceBars}</div>{inBubbleStickers}
-        </div>:inBubbleStickers?<div className="qj-user-sticker-bubble">{m.content&&<p>{m.content}</p>}{inBubbleStickers}</div>:m.content?<p>{m.content}</p>:null}{externalAttachments}
-        {m.role==='assistant'&&m.historyVisionNotice&&<small className="qj-history-vision-notice" role="status">{m.historyVisionNotice}</small>}
-        {showInfo&&<div className="qj-message-info">
-          {detailTime&&<time dateTime={date?.toISOString()}>{detailTime}</time>}
-          {bubbleUsage&&<TokenUsageDetails usage={bubbleUsage}/>}
-        </div>}
-        {messageAction?.scope===scope&&messageAction.id===actionId&&!selecting&&
-          <MessageActionBar close={()=>setMessageAction(null)}
-            album={actionPhoto!==undefined&&photos.includes(actionPhoto)?()=>{setMessageAction(null);void saveChatPhoto(files[actionPhoto],m,actionPhoto)}:undefined}
-            edit={m.id&&(props.onEditMessage||(m.role==='user'&&props.onEditAndResend))?()=>{
-              setEmojiOpen(false);setToolsOpen(false);setBindingPanel(null);setTokensOpen(false)
-              setMessageEdit({scope,id:m.id!,text:m.content,canResend:m.role==='user'});setMessageAction(null)
-            }:undefined}
-            copy={text.trim()?()=>void copyMessage(m.role==='assistant'?text:m.content):undefined}
-            select={m.id?()=>{setSelection({scope,ids:[m.id!]});setMessageAction(null)}:undefined}
-            speak={m.role==='assistant'&&props.onSpeak&&m.content.trim()?()=>{setMessageAction(null);void speak(cleanupMessageText(m.content))}:undefined}
-            remove={m.id&&props.onDeleteMessages?()=>{setMessageAction(null);void confirmDeleteMessages([m.id!])}:undefined}
-            regenerate={m.id&&m.id===regeneratableMessageId&&props.onRegenerateMessage?()=>{
-              setEmojiOpen(false);setToolsOpen(false);setBindingPanel(null);setTokensOpen(false)
-              setMessageAction(null);void props.onRegenerateMessage?.(m.id!)
-            }:undefined} busy={props.sending}/>}
-        </div>}{m.role==='user'&&display.userAvatar&&<span className="qj-avatar" {...avatarFrameProps(props.avatarFrameTheme,'',true,display.avatarShape!=='square')}>{props.userAvatar?<img src={assetUrl(props.userAvatar)} alt=""/>:(props.userName||'我').slice(0,1)}</span>}</div>}</Fragment>})}
+        <ChatMessageList messages={actualMessages} historyStart={historyStart} onLoadOlder={loadOlderMessages}
+          scope={scope} person={person} personName={displayName(person)} assistantAvatarSrc={avatarSource(person)}
+          userAvatar={props.userAvatar} userName={props.userName} avatarFrameTheme={props.avatarFrameTheme}
+          display={display} stickerSources={stickerSources} toolCalls={toolCalls}
+          conversationId={activeConversation?.id||''} sending={props.sending} generationLabel={generationLabel}
+          generatingMessageId={props.generatingMessageId} selecting={selecting} selectedIds={selected}
+          messageAction={messageAction} shownMessageInfoId={shownMessageInfo?.scope===scope?shownMessageInfo.id:null}
+          regeneratableMessageId={regeneratableMessageId} privateConversation={isPrivateMemory(activeConversation)}
+          sharedWidget={sharedWidget}
+          hasEditHandler={Boolean(props.onEditMessage)} hasEditAndResend={Boolean(props.onEditAndResend)}
+          hasDelete={Boolean(props.onDeleteMessages)} hasSpeak={Boolean(props.onSpeak)}
+          hasRegenerate={Boolean(props.onRegenerateMessage)} hasTranslate={Boolean(props.onTranslateReasoning)}
+          hasPhoneWidgetEvent={Boolean(props.onPhoneWidgetEvent)} attachmentTick={attachmentTick} actions={messageActions}/>
       </div>}
       {view === 'phone' && <div className={'assistant-theme-scope phone-theme-scope'+(phoneApp?'':' phone-desktop-theme-scope')} data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>
         {phoneNotice&&<p role="alert" className="qj-phone-notice">{phoneNotice}</p>}

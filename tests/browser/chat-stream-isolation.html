@@ -1,0 +1,38 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
+import '/src/index.css'
+import React,{useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import AppLayout from '/src/AppLayout.tsx'
+
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+const q=s=>document.querySelector(s)
+const check=(value,why)=>{if(!value)throw Error(why)}
+async function until(fn,why){for(let i=0;i<90;i++){const value=fn();if(value)return value;await wait(30)}throw Error(why)}
+try{
+ const history={id:'a1',role:'assistant',content:'历史回复 **加粗**'}
+ const user={id:'u',role:'user',content:'你好'}
+ let pushToken
+ function Demo(){
+  const [messages,setMessages]=useState([user,history,{id:'a2',role:'assistant',content:'第一'}])
+  pushToken=()=>setMessages(old=>old.map(m=>m.id==='a2'?{...m,content:'第一二三'}:m))
+  return React.createElement(AppLayout,{assistants:[{id:'a',name:'助手'}],person:'a',messages,
+    conversations:{a:[{id:'c',title:'聊天',messages}]},activeIds:{a:'c'},sending:true,generatingMessageId:'a2'})
+ }
+ const root=createRoot(q('#app'))
+ root.render(React.createElement(Demo))
+ ;(await until(()=>q('.qj-home-chat-entry'),'主页没有进入聊天入口')).click()
+ await until(()=>q('.qj-chat')?.textContent.includes('历史回复'),'历史消息未显示')
+ const historyRow=[...document.querySelectorAll('.qj-message')].find(row=>row.textContent.includes('历史回复'))
+ check(historyRow,'找不到历史行')
+ let mutations=0
+ const observer=new MutationObserver(records=>{mutations+=records.length})
+ observer.observe(historyRow,{subtree:true,childList:true,characterData:true,attributes:true})
+ pushToken()
+ await until(()=>q('.qj-chat')?.textContent.includes('第一二三'),'流式内容未更新')
+ await wait(150)
+ observer.disconnect()
+ check(mutations===0,'流式 token 触发了历史消息 DOM 变更：'+mutations)
+ q('#result').textContent='PASS'
+ root.unmount()
+}catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
+</script></body></html>
