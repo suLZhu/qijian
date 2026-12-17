@@ -45,9 +45,9 @@ test('接线：own-time/试运行回复真进对话并带细线条，闹钟投�
   assert.match(app, /deliverToChat:true,taskDetails:trialTaskDetails\(row\),contextNote:'工作流'/)
   // 自定闹钟：检查点详情随脉冲消息落进对话
   assert.match(app, /checkpointTaskDetails\(dueCheckpoint\)/)
-  const layout = readFileSync(new URL('../src/AppLayout.tsx', import.meta.url), 'utf8')
+  const layout = readFileSync(new URL('../src/ChatMessageList.tsx', import.meta.url), 'utf8')
   assert.match(layout, /hasChatTaskLine\(m\)/)
-  assert.match(layout, /ChatTaskLine label=\{m\.contextNote==='定时任务'\?'定时任务记录':'任务详情'\}/)
+  assert.match(layout, /ChatTaskLine label=\{m\.contextNote === '定时任务' \? '定时任务记录' : '任务详情'\}/)
 })
 
 test('细线条样式：一条长直线居中占 3/4 宽，两边空白，无折线小图', () => {
