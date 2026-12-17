@@ -77,7 +77,7 @@ export function DreamPanel({person,conversations=[],onRun,diagnostic=false}:{
       if(persisted.dreamEnabled!==schedule.dreamEnabled||persisted.dreamTime!==schedule.dreamTime){setError('未能保存该助手的夜记时间。');return}
       setSchedule(persisted);setScheduleSaved(true);setError('')
     }}>
-      <label><input type="checkbox" checked={schedule.dreamEnabled}
+      <label><input type="checkbox" className="ui-switch" checked={schedule.dreamEnabled}
         onChange={event=>{setSchedule({...schedule,dreamEnabled:event.target.checked});setScheduleSaved(false)}}/>每晚定时做梦</label>
       <span>每天 <TimeSelect label="做梦时间" value={schedule.dreamTime}
         onChange={dreamTime=>{setSchedule({...schedule,dreamTime});setScheduleSaved(false)}}/></span>

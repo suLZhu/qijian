@@ -1,8 +1,8 @@
 .skill-workbench{min-width:0;color:var(--text-primary);background:var(--transparent)}
 .skill-toolbar{display:flex;align-items:center;gap:var(--space-1);padding:var(--space-1) 0}
 .skill-search{display:flex;align-items:center;gap:var(--space-1);flex:1;min-width:0;color:var(--text-secondary)}
-.skill-search>input{flex:1;min-width:0;width:100%;height:var(--ui-control-height,34px);box-sizing:border-box;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);padding:0 var(--space-2)}
-.skill-toolbar>button,.skill-actions>button{display:inline-grid;place-items:center;min-height:var(--ui-control-height,34px);min-width:var(--ui-control-height,34px);padding:0 var(--space-2);background:var(--bg-surface);color:var(--text-primary);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);font-size:var(--type-caption)}
+.skill-search>input{flex:1;min-width:0;width:100%;height:var(--ui-control-height,34px);box-sizing:border-box;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:transparent;color:var(--text-primary);padding:0 var(--space-2)}
+.skill-toolbar>button,.skill-actions>button{display:inline-grid;place-items:center;min-height:var(--ui-control-height,34px);min-width:var(--ui-control-height,34px);padding:0 var(--space-2);background:transparent;color:var(--text-primary);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);font-size:var(--type-caption)}
 .skill-toolbar>button{flex:none;width:var(--ui-control-height,34px);padding:0}
 .skill-actions>button:disabled{opacity:.55}
 .skill-list{min-width:0}
@@ -18,3 +18,18 @@
 .skill-actions{display:flex;align-items:center;gap:var(--space-1);flex-wrap:wrap;margin-top:var(--space-1)}
 .skill-editor.settings-form{padding:var(--space-2) 0;gap:var(--space-1);border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
 .skill-editor h3{margin:0;font-size:var(--type-body)}
+
+/* 210 SKILL 卡片间距 + 描述展开按钮防溢出裁剪：标题可换行收缩，
+   状态与展开图标 flex:none 不被挤出，详情长文强制断行。 */
+.skill-toolbar{gap:8px;padding:0 0 12px}
+.skill-list{display:grid;gap:14px}
+.skill-record{border-block-end:none;padding:10px 12px;border-radius:2px;background:transparent}
+.skill-record>summary{gap:12px;min-height:44px;padding:0;min-width:0}
+.skill-record>summary b{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.skill-record>summary small{flex:none;white-space:nowrap}
+.skill-expand-icon{flex:none;display:grid;place-items:center;inline-size:36px;block-size:36px;color:var(--text-secondary)}
+.skill-expand-icon .ui-icon-image{inline-size:16px;block-size:16px}
+.skill-record-detail{padding:12px 0 0;min-width:0;overflow:hidden}
+.skill-record-detail p,.skill-record-detail pre{overflow-wrap:anywhere;word-break:break-word;max-inline-size:100%}
+.skill-actions{gap:12px;margin-top:12px}
+.skill-actions>button{min-height:36px}

@@ -46,7 +46,7 @@ button[data-icon-action]:is([aria-expanded=true],[aria-pressed=true]):not(:disab
   background:var(--qj-pill-skin-host-bg,var(--qj-skin-face-bg));color:var(--qj-pill-fg,var(--text-primary));
   font:inherit;font-size:var(--type-caption);cursor:pointer;box-shadow:var(--qj-pill-skin-host-shadow,var(--qj-pill-shadow,var(--shadow-none)));
 }
-.qj-pill--choice{border-radius:var(--qj-pill-radius,var(--radius-pill));white-space:nowrap}
+.qj-pill--choice{border-radius:var(--qj-pill-radius,2px);white-space:nowrap}
 .qj-pill--primary{--qj-skin-face-bg:var(--qj-pill-primary-bg,var(--qj-pill-bg,var(--bg-surface)));color:var(--qj-pill-primary-fg,var(--qj-pill-fg,var(--text-primary)))}
 .qj-pill--soft{--qj-skin-face-bg:var(--qj-pill-soft-bg,var(--bg-subtle));color:var(--qj-pill-soft-fg,var(--accent-color))}
 /* Only paint is shaped. Never clip the actual control, icon, text, focus

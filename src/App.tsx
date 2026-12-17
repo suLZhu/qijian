@@ -220,6 +220,8 @@ import './mist.css'
 import './minimal.css'
 import './base-ui.css'
 import './MediaSpeechSettings.css'
+// 210 全站 UI 规范层最后加载：断角控件/开关/间距几何统一，颜色走主题变量。
+import './uiSystem.css'
 
 type InboxMessage={id:string;person:Person;content:string;kind:string;created_at:string;read_at?:string|null}
 type Page = 'home' | 'phone' | 'fun' | 'settings'
@@ -4761,9 +4763,11 @@ export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setCh
   const mcpAll=mineMine.map(c=>c.id)
 
   const toolsPanel=mode==='bind'&&Boolean(person)&&!only
-  // 189 顾惟工具面板：世界书去掉状态点保留对勾；MCP 只显示当前助手的+公用的（绑全部助手）、去掉对勾保留状态点。
-  const row=(id:string,label:string,sub:string,checked:boolean,onChange:(v:boolean)=>void,kind:'world'|'mcp'|'skill',disabled=false,status:'ok'|'warn'|'bad'|'off'='ok')=>
-    <label className="binding-row" key={id} title={label+(sub?' · '+sub:'')}><span className="binding-label">{label}</span>{!(toolsPanel&&kind==='world')&&<span className={'binding-light is-'+status} role="img" aria-label={status==='ok'?'正常':status==='warn'?'需留意':status==='bad'?'有问题':'已停用'} title={sub||(status==='ok'?'正常':'有问题')}/>}{!(toolsPanel&&kind==='mcp')&&<input type="checkbox" className="tray-switch binding-switch" disabled={disabled} aria-label={(checked?'取消绑定 ':'绑定 ')+label} checked={checked} onChange={e=>onChange(e.target.checked)}/>}</label>
+  // 210 工具面板：当前助手已挂载总览 + 快捷开关。世界书/MCP/技能统一
+  // 断角行（完整名称不截断 + 连接状态点 + 44×24 开关），开关复用原
+  // 绑定/启停逻辑：世界书解绑、MCP 绑/解绑、技能启停，数据语义不变。
+  const row=(id:string,label:string,sub:string,checked:boolean,onChange:(v:boolean)=>void,_kind:'world'|'mcp'|'skill',disabled=false,status:'ok'|'warn'|'bad'|'off'='ok')=>
+    <label className={'binding-row'+(toolsPanel?' binding-tag ui-broken-box':'')} key={id} title={label+(sub?' · '+sub:'')}><span className="binding-label">{label}{toolsPanel&&sub&&<small>{sub}</small>}</span><span className={'binding-light is-'+status} role="img" aria-label={status==='ok'?'正常':status==='warn'?'需留意':status==='bad'?'有问题':'已停用'} title={sub||(status==='ok'?'正常':'有问题')}/><input type="checkbox" className="tray-switch binding-switch" disabled={disabled} aria-label={(checked?'取消绑定 ':'绑定 ')+label} checked={checked} onChange={e=>onChange(e.target.checked)}/></label>
   const grouped=<T,>(items:T[], owners:(item:T)=>string[], render:(item:T)=>React.ReactNode)=>{
     const groups=new Map<string,T[]>()
     for(const item of items){const ids=owners(item);const group=person&&ids.includes(person)?person:ids.length===1?ids[0]:ids.length?'多个助手':'其他';groups.set(group,[...(groups.get(group)||[]),item])}
@@ -4772,6 +4776,28 @@ export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setCh
   }
   const bindMode=mode==='bind'&&person
   const visibleWorld=bindMode?worldEntries.filter(e=>isWorldEntryBound(e,person)):worldEntries
+  if(toolsPanel&&person){
+    const visibleMcp=mineMine.filter(c=>serverMcpIds.includes(c.id)||people.every(id=>id===person?serverMcpIds.includes(c.id):(mcpOwners[id]||[]).includes(c.id)))
+    return <div className="world-mcp-matrix binding-list is-tools-panel">
+      <section className="wm-group" aria-label="世界书">
+        <h4 className="wm-group-title">世界书</h4>
+        {visibleWorld.length===0&&<p className="muted tray-empty">还没有挂载的条目，去管理里绑定。</p>}
+        {visibleWorld.map(e=>row(e.id,e.title||'未命名条目',isWorldGroupMuted(e)?'分组已停用':e.enabled?'已挂载':'条目已停用',true,v=>setWorldEntries(old=>toggleWorldEntryBinding(old,person,e.id,v)),'world',false,isWorldGroupMuted(e)?'warn':e.enabled?'ok':'off'))}
+      </section>
+      <section className="wm-group" aria-label="MCP 服务">
+        <h4 className="wm-group-title">MCP 服务</h4>
+        {(mcp.error||mcpBindingError)&&<p className="mcp-error">{mcp.error||mcpBindingError}</p>}
+        {!bindingLoaded&&<p className="muted tray-empty">正在读取绑定…</p>}
+        {bindingLoaded&&visibleMcp.length===0&&<p className="muted tray-empty">还没有挂载的服务，去管理里绑定。</p>}
+        {visibleMcp.map(c=>{const bound=serverMcpIds.includes(c.id);const count=bindingCounts[c.id];const status=c.enabled===false?'off':!bound?'warn':count!==undefined?'ok':'warn';const sub=c.enabled===false?'服务已停用':!bound?'公用服务，未挂载到当前助手':count!==undefined?count+' 个工具 · 已连通':'已挂载，工具数量未知';return row(c.id,c.name,sub,bound,v=>void saveMcpBinding(c.id,v),'mcp',bindingBusy||!bindingLoaded,status)})}
+      </section>
+      <section className="wm-group" aria-label="自主技能">
+        <h4 className="wm-group-title">自主技能 (Skill)</h4>
+        {skills.length===0&&<p className="muted tray-empty">还没有技能。</p>}
+        {skills.map((skill:any)=>row(skill.id||skill.name,skill.name,skill.enabled?'已启用':'已停用',skill.enabled,v=>{const next=skills.map((x:any)=>x===skill?{...x,enabled:v}:x);setSkills(saveSkills(person,next))},'skill',false,skill.enabled?'ok':'off'))}
+      </section>
+    </div>
+  }
   return <div className={'world-mcp-matrix binding-list'+(bindMode?' is-tools-panel':'')}>
     {only!=='mcp'&&<section className="wm-col wm-col-world" aria-label="世界书"><div className="wm-col-body">
       {visibleWorld.length===0&&<p className="muted tray-empty">还没有条目。</p>}
@@ -5089,14 +5115,14 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
     const count=mcp.checks[service.id]?.count
     const status=mcp.checks[service.id]?.status
     const enabled=service.enabled!==false
-    const statusText=status==='ok'?'已连通':status==='fail'?'未连通':status==='disabled'||!enabled?'已停用':mcp.loading?'读取中':status==='unbound'?'':'未测试'
+    const statusText=status==='ok'?'已连通':status==='fail'?'未连通':status==='disabled'||!enabled?'已停用':mcp.loading?'正在读取…':status==='unbound'?'未挂载':'未拉取'
     return <article className="mcp-card mcp-card-row" key={service.id} data-notion={service.provider==='notion'||service.provider==='gmail'||service.provider==='douyin'?'':undefined} data-latent={service.provider==='latent'?'':undefined}>
       <span className="mcp-list-icon"><IconPlug size={18}/></span>
-      <span className="mcp-card-main"><b title={service.name}>{service.name}</b><small className="mcp-card-status">{service.provider==='latent'?'双助手长期记忆 · 各自私池隔离，群聊只读自己':count===undefined?'工具数量未知':count+' 个工具'}{statusText?' · '+statusText:''}</small></span>
+      <span className="mcp-card-main"><b title={service.name}>{service.name}</b><small className="mcp-card-status">{service.provider==='latent'?'双助手长期记忆 · 各自私池隔离，群聊只读自己':count===undefined?(mcp.loading?'工具数读取中':'工具数未拉取'):count+' 个工具'}{statusText?' · '+statusText:''}</small></span>
       {(service.provider==='notion'||service.provider==='gmail'||service.provider==='douyin')&&<span className="mcp-card-owner"><SoftSelect ariaLabel={service.name+' 分组'} value={people.includes(mcpOwnerOf(service.id))||mcpOwnerOf(service.id)==='all'||mcpOwnerOf(service.id)==='multi'?mcpOwnerOf(service.id)==='multi'?'all':mcpOwnerOf(service.id):''} onChange={v=>v&&void applyMcpOwner(service.id,v).catch(error=>mcp.setError(error instanceof Error?error.message:String(error)))} options={[...(mcpOwnerOf(service.id)==='none'?[{value:'',label:'选谁用'}]:[]),...people.map(id=>({value:id,label:displayName(id)})),{value:'all',label:'公用'}]}/></span>}
       <label className="mcp-card-enable"><input type="checkbox" className="mcp-card-switch" checked={enabled} aria-label={enabled?'停用这个 MCP':'启用这个 MCP'} onChange={(e)=>void setMcpEnabled(service,e.target.checked)}/></label>
-      {service.provider==='notion'?<button type="button" className="mcp-notion-link" disabled={!notionNative||Boolean(notionPhase)} onClick={linkNotion}>重新授权</button>:service.provider==='gmail'?<button type="button" className="mcp-notion-link" disabled={!gmailNative||Boolean(gmailPhase)} onClick={()=>setGmailFormOpen(true)}>重新授权</button>:service.provider==='douyin'?<button type="button" className="mcp-notion-link" disabled={!douyinLocal} onClick={openDouyinForm}>重新授权</button>:service.provider==='latent'?<button type="button" className="mcp-latent-link" disabled={!latentLocal} onClick={openLatentForm}>重新连接</button>:<button data-icon-action="" type="button" className="mcp-card-edit" aria-label={'编辑 '+service.name} title="编辑" onClick={()=>startEditMcp(service)}><IconEdit size={14}/></button>}
-      <button data-icon-action="" type="button" className="mcp-card-delete" aria-label={'删除 '+service.name} title="删除" onClick={()=>void removeMcp(service)}><IconClose size={14}/></button>
+      {service.provider==='notion'?<button type="button" className="mcp-notion-link" disabled={!notionNative||Boolean(notionPhase)} onClick={linkNotion}>重新授权</button>:service.provider==='gmail'?<button type="button" className="mcp-notion-link" disabled={!gmailNative||Boolean(gmailPhase)} onClick={()=>setGmailFormOpen(true)}>重新授权</button>:service.provider==='douyin'?<button type="button" className="mcp-notion-link" disabled={!douyinLocal} onClick={openDouyinForm}>重新授权</button>:service.provider==='latent'?<button type="button" className="mcp-latent-link" disabled={!latentLocal} onClick={openLatentForm}>重新连接</button>:<button data-icon-action="" type="button" className="mcp-card-edit" aria-label={'编辑 '+service.name} title="编辑" onClick={()=>startEditMcp(service)}><IconEdit size={16}/></button>}
+      <button data-icon-action="" type="button" className="mcp-card-delete" aria-label={'删除 '+service.name} title="删除" onClick={()=>void removeMcp(service)}><IconClose size={16}/></button>
     </article>
   }
   return <div className="resource-library">

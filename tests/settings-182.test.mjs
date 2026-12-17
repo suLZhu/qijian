@@ -101,17 +101,20 @@ test('187 联网搜索不限制：常驻挂载、无确认、带来源', () => {
   assert.match(local, /html\.duckduckgo\.com/)
 })
 
-test('189 工具面板：三栏底标题对齐，世界书去点留勾，MCP只显当前助手去勾留点', () => {
+test('210 工具面板：已挂载总览分组、断角行全名状态点快捷开关、标题管理单关闭', () => {
   const app = read('src/App.tsx')
-  assert.match(app, /toolsPanel&&kind==='world'/)
-  assert.match(app, /toolsPanel&&kind==='mcp'/)
+  assert.match(app, /binding-tag ui-broken-box/)
+  assert.match(app, /wm-group-title">世界书</)
+  assert.match(app, /wm-group-title">MCP 服务</)
+  assert.match(app, /wm-group-title">自主技能 \(Skill\)</)
   assert.match(app, /serverMcpIds\.includes\(c\.id\)\|\|people\.every/)
   assert.doesNotMatch(app, /wm-manage-dot/)
   const layout2 = read('src/AppLayout.tsx')
-  assert.match(layout2, /<strong>工具<\/strong><button[\s\S]*?qj-binding-gear[\s\S]*?<IconGear size=\{12\}\/>/)
-  const css = read('src/ChatQuickPanels.css')
-  assert.match(css, /is-tools-panel\{[^}]*align-items:stretch/)
-  assert.match(css, /is-tools-panel \.wm-col\{[^}]*height:100%/)
+  assert.match(layout2, /<strong>工具 · \{displayName\(person\)\}<\/strong>/)
+  assert.match(layout2, /qj-binding-manage[\s\S]*?<IconGear size=\{16\}\/>管理/)
+  const css = read('src/uiSystem.css')
+  assert.match(css, /world-mcp-matrix\.is-tools-panel\{[^}]*grid-template-columns:minmax\(0,1fr\)/)
+  assert.match(css, /\.binding-tag \.binding-label\{[^}]*overflow-wrap:anywhere/)
 })
 
 test('189 MCP页三组折叠公用，编辑下拉无给谁用，工具面板含公用', () => {

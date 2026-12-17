@@ -10,7 +10,12 @@ const eventually=async (read,label)=>{
 const assertCheck=(sw,label)=>{
  if(!sw)throw Error('找不到'+label+'勾选框');
  const {width,height}=sw.getBoundingClientRect(), visual=getComputedStyle(sw);
- if(width!==16||height!==16||visual.appearance!=='none'||parseFloat(visual.borderRadius)>3)throw Error(label+'不是 16px 方形: '+[width,height,visual.borderRadius,visual.appearance].join('/'));
+ if(width!==18||height!==18||visual.appearance!=='none'||visual.borderRadius!=='4px')throw Error(label+'不是 18px 方形: '+[width,height,visual.borderRadius,visual.appearance].join('/'));
+};
+const assertSwitch=(sw,label)=>{
+ if(!sw)throw Error('找不到'+label+'开关');
+ const {width,height}=sw.getBoundingClientRect(), visual=getComputedStyle(sw);
+ if(width!==44||height!==24||visual.appearance!=='none')throw Error(label+'不是 44x24 紧凑开关: '+[width,height,visual.appearance].join('/'));
 };
 const assertTabs=(row,label)=>{
  if(!row)throw Error('找不到'+label+'标签');
@@ -54,7 +59,7 @@ try {
  const display=find('.qj-settings-tabs button','聊天展示');if(display){display.click();await wait(250)}
  const displayChecks=[...document.querySelectorAll('.chat-display-option input[type=checkbox]')];
  if(!displayChecks.length)throw Error('聊天展示勾选项缺失')
- for(const sw of displayChecks)assertCheck(sw,'聊天展示');
+ for(const sw of displayChecks)assertSwitch(sw,'聊天展示');
  const sw=displayChecks[0], initial=sw.checked;sw.click();await wait(80);
  if(sw.checked===initial)throw Error('勾选状态未切换');
  const shell=q('.qj-preview');
@@ -66,15 +71,15 @@ try {
  shell.style.setProperty('--border-color','rgb(91, 122, 144)');
  shell.style.setProperty('--radius-control','1px');
  const checked=displayChecks.find(input=>input.checked), unchecked=displayChecks.find(input=>!input.checked);
- if(!checked||!unchecked||getComputedStyle(checked).backgroundColor!=='rgb(248, 249, 250)'||getComputedStyle(checked,'::after').borderRightColor!=='rgb(33, 77, 111)'||getComputedStyle(unchecked).borderTopColor!=='rgb(91, 122, 144)'||getComputedStyle(unchecked).borderRadius!=='1px')throw Error('勾选样式未跟随主题变量');
+ if(!checked||!unchecked||getComputedStyle(checked).backgroundColor!=='rgb(33, 77, 111)')throw Error('开关选中态未跟随主题强调色');
  assertTabs(q('.qj-settings-tabs'),'聊天与消息');
  if(getComputedStyle(q('.qj-settings-tabs button[aria-selected=true]'),'::after').backgroundColor!=='rgb(33, 77, 111)')throw Error('标签未跟随主题强调色');
- const trigger=q('input[aria-label="聊天字号"][type=range]'), preview=q('.chat-display-preview'), text=q('.cdp-bubble');
- if(!trigger||!preview||!(trigger.compareDocumentPosition(preview)&Node.DOCUMENT_POSITION_FOLLOWING)||!(displayChecks[0].closest('.chat-display-checks').compareDocumentPosition(trigger)&Node.DOCUMENT_POSITION_FOLLOWING))throw Error('未按勾选、字号滑条、预览排列');
+ const stepper=q('.ui-stepper[aria-label="聊天字号"]'), preview=q('.chat-display-preview'), text=q('.cdp-bubble');
+ if(!stepper||!preview||!(stepper.compareDocumentPosition(preview)&Node.DOCUMENT_POSITION_FOLLOWING)||!(displayChecks[0].closest('.chat-display-checks').compareDocumentPosition(stepper)&Node.DOCUMENT_POSITION_FOLLOWING))throw Error('未按开关、字号步进器、预览排列');
  const before=getComputedStyle(text).fontSize;
- Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(trigger,before==='16px'?'12':'16');
- trigger.dispatchEvent(new Event('input',{bubbles:true}));await wait(80);
- if(getComputedStyle(text).fontSize===before||getComputedStyle(text).fontSize!==trigger.value+'px'||getComputedStyle(preview).borderTopStyle!=='solid')throw Error('预览字号未实时响应或预览框无边框：'+[before,getComputedStyle(text).fontSize,trigger.value,getComputedStyle(preview).borderTopStyle].join('/'));
+ const stepBtn=stepper.querySelector(before==='16px'?'button[aria-label="聊天字号减少"]':'button[aria-label="聊天字号增加"]');
+ for(let i=0;i<4;i++){stepBtn.click();await wait(40)}
+ if(getComputedStyle(text).fontSize===before||getComputedStyle(preview).borderTopStyle!=='solid')throw Error('预览字号未实时响应或预览框无边框：'+[before,getComputedStyle(text).fontSize].join('/'));
  const injection=find('.qj-settings-tabs button','聊天展示');
  if(injection){
   injection.click();await wait(100);

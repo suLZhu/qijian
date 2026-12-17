@@ -46,10 +46,10 @@
   --space-half:calc(var(--space-1) / 2);
   --space-1-half:calc(var(--space-1) * 1.5);
   --space-2-half:calc(var(--space-2) + var(--space-half));
-  --ui-check-size:var(--space-4); --range-track-size:var(--space-1);
+  --ui-check-size:18px; --range-track-size:var(--space-1);
   --range-track:color-mix(in srgb,var(--border-color),var(--text-secondary) 28%);
-  --ui-control-height:34px; --ui-row-height:44px; --ui-section-gap:var(--space-2);
-  --ui-content-gutter:var(--space-3); --ui-copy-line:1.45;
+  --ui-control-height:36px; --ui-row-height:44px; --ui-section-gap:14px;
+  --ui-content-gutter:16px; --ui-copy-line:1.45;
   /* One shade for dialog and sheet backdrops. Theme packs can override it. */
   --scrim:color-mix(in srgb,var(--text-primary) 30%,var(--transparent));
   --focus-ring:var(--accent-color);

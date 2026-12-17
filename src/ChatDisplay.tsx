@@ -1,4 +1,4 @@
-import {UiRange} from './UiRange'
+import {UiStepper} from './UiControls'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { SoftSelect } from './SoftSelect'
 import { CHAT_DISPLAY_EVENT, loadChatDisplay, saveChatDisplay, type ChatDisplayPrefs } from './chatDisplayPrefs.mjs'
@@ -93,10 +93,12 @@ export function ChatDisplaySettings({ compact = false, injection }: {
       <div className="chat-display-slot chat-display-zone" ref={slot('zone')}/>
       <div className="chat-display-slot chat-display-value" ref={slot('value')}/>
     </div>
-    <UiRange className="chat-display-font" label="聊天字号" min={12} max={16} step={1}
-      value={prefs.fontSize} onChange={size=>patch('fontSize',size)} unit=" 号"/>
-    <UiRange className="chat-display-font" label="头像大小" min={24} max={38} step={2}
-      value={prefs.avatarSize} onChange={size=>patch('avatarSize',size)} unit=" px"/>
+    <div className="chat-display-stepper-row"><span>聊天字号</span>
+      <UiStepper ariaLabel="聊天字号" min={12} max={16} step={1} unit=" 号"
+        value={prefs.fontSize} onChange={size=>patch('fontSize',size)}/></div>
+    <div className="chat-display-stepper-row"><span>头像大小</span>
+      <UiStepper ariaLabel="头像大小" min={24} max={38} step={2} unit=" px"
+        value={prefs.avatarSize} onChange={size=>patch('avatarSize',size)}/></div>
     <div className="chat-avatar-shape">
       <span>头像形状</span>
       <div className="chat-avatar-shape-options" role="group" aria-label="头像形状">

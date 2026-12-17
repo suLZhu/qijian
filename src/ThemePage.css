@@ -46,7 +46,7 @@
 .theme-page .theme-fontctl{margin-top:14px;padding:14px 2px 0;border:0;border-top:1px solid var(--line,#e6ded2);border-radius:0;background:transparent;gap:6px}
 .theme-page .theme-fontctl-head b{font-size:12.5px}
 .theme-page .theme-fontctl-hint{font-size:10.5px}
-.theme-page .theme-reset{margin-top:14px;padding:8px 13px;border-radius:999px;font-size:12px}
+.theme-page .theme-reset{margin-top:14px;padding:8px 13px;border-radius:2px;font-size:12px}
 
 /* 助手主题：接到同一套扁平结构里 */
 .theme-page.assistant-theme>b{display:block;font-size:13px;font-weight:600;color:var(--muted,#8b858b);margin:6px 2px 4px}

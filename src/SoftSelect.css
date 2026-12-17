@@ -1,19 +1,17 @@
 .soft-select{position:relative;display:flex;inline-size:100%;min-inline-size:0;max-inline-size:100%}
-/* 全应用下拉统一成展开菜单的小行样子（顾惟 2026-12-16 定）：
-   触发器和菜单项同高同风格，贴字、不要大肥框。
-   高度用 !important 压住 mist.css 给所有 button 的 min-height:36px
-   和各页旧的局部高度，否则真机上又被撑肥。 */
+/* 210 全站规范：下拉触发器 36px 断角框（uiSystem.css 画断角线），
+   菜单选项行高 40px。高度用 !important 压住各页旧的局部高度。 */
 body .soft-select>button.soft-select-trigger,
 body .soft-select-menu>button.soft-select-option{
   display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);
   inline-size:100%;min-inline-size:0;box-sizing:border-box;
-  block-size:28px!important;min-block-size:28px!important;max-block-size:28px!important;
-  min-height:28px!important;max-height:28px!important;
-  padding:0 10px!important;
+  block-size:36px!important;min-block-size:36px!important;max-block-size:36px!important;
+  min-height:36px!important;max-height:36px!important;
+  padding:0 12px!important;
   color:var(--text-primary);font:inherit;font-size:var(--type-caption);line-height:1.25;text-align:start;cursor:pointer
 }
 body .soft-select>button.soft-select-trigger{
-  border:var(--border-width) var(--border-style) var(--border-color);border-radius:min(var(--radius-control),9px);
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:2px;
   background:var(--settings-field-bg,var(--bg-surface));box-shadow:var(--shadow-none)
 }
 .soft-select>button.soft-select-trigger>span,.soft-select-option>span{
@@ -44,7 +42,7 @@ body .soft-select-menu>button.soft-select-option.active{background:transparent;f
 .soft-select :is(.soft-select-trigger,.soft-select-option):disabled{opacity:.5;cursor:not-allowed}
 .soft-select-empty{margin:var(--space-1);color:var(--text-secondary);font-size:var(--type-caption)}
 
-.soft-select.soft-select-icon-only{flex:none;inline-size:28px}
+.soft-select.soft-select-icon-only{flex:none;inline-size:36px}
 body .soft-select.soft-select-icon-only>button.soft-select-trigger{
   justify-content:center;padding:0!important;border:0;background:transparent;
 }

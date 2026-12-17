@@ -164,7 +164,7 @@ function SpeechForm({vendors,assistantId}:{vendors:Vendor[];assistantId?:string}
         options={(official?[.75,.85,1,1.1,1.2]:[.75,.85,1,1.1,1.2,1.35,1.5]).map(value=>({value:String(value),label:value.toFixed(2)+'×'}))}/>
     </div>}
     <label><span>过滤动作/括号描写</span>
-      <input type="checkbox" disabled={busy} checked={settings.filterDirections!==false} onChange={e=>patch({filterDirections:e.target.checked})}/>
+      <input type="checkbox" className="ui-switch" disabled={busy} checked={settings.filterDirections!==false} onChange={e=>patch({filterDirections:e.target.checked})}/>
     </label>
     <div className="media-settings-actions speech-settings-actions">
       <button type="button" disabled={busy} onClick={()=>{try{save()}catch(error){setNotice(error instanceof Error&&error.name!=='QuotaExceededError'?error.message:'语音配置未保存，请检查存储空间')}}}>保存配置</button>

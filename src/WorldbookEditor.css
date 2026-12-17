@@ -7,7 +7,7 @@
 .world-actions button{
   display:inline-flex;align-items:center;justify-content:center;min-block-size:var(--ui-control-height);
   padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);
-  border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font:inherit;
+  border-radius:var(--radius-control);background:transparent;color:var(--text-primary);font:inherit;
 }
 .worldbook-panel :is(.worldbook-toolbar button,.worldbook-search-dismiss,.worldbook-back,.world-keyword-row button){
   display:inline-grid;place-items:center;inline-size:var(--ui-control-height);min-block-size:var(--ui-control-height);
@@ -18,7 +18,7 @@
 .worldbook-search-row .worldbook-search-input{
   box-sizing:border-box;width:100%;min-width:0;min-block-size:var(--ui-control-height);
   padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);
-  border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font-size:var(--type-caption);
+  border-radius:var(--radius-control);background:transparent;color:var(--text-primary);font-size:var(--type-caption);
 }
 .worldbook-search-input::-webkit-search-cancel-button{display:none}
 .worldbook-empty{margin:0;padding-block:var(--space-2);color:var(--text-secondary);font-size:var(--type-meta)}
@@ -45,7 +45,7 @@
 .worldbook-card-actions button{min-inline-size:0;white-space:nowrap;font-size:var(--type-button)}
 .world-editor{margin:0;padding:0;border:0;background:transparent}.world-editor-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--ui-section-gap,var(--space-2))}
 .world-editor-main,.world-editor-side{display:flex;flex-direction:column;gap:var(--ui-section-gap,var(--space-2));min-width:0}.world-editor-main>label,.world-editor-side>label,.world-content-label,.world-injection-fields>label,.world-injection-field,.world-bound-roles{display:flex;flex-direction:column;gap:var(--space-1-half);min-width:0;margin:0;color:var(--ink);font-size:var(--type-caption)}
-.world-editor input:not([type=checkbox]),.world-editor textarea{box-sizing:border-box;width:100%;min-width:0;min-height:var(--ui-control-height,34px);padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font:inherit}.world-editor textarea{resize:vertical;line-height:1.6}
+.world-editor input:not([type=checkbox]),.world-editor textarea{box-sizing:border-box;width:100%;min-width:0;min-height:var(--ui-control-height,34px);padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:transparent;color:var(--text-primary);font:inherit}.world-editor textarea{resize:vertical;line-height:1.6}
 .world-editor small,.worldbook-footnote,.world-match-options{font-size:var(--type-meta);line-height:1.5;color:var(--muted)}.world-match-options summary{padding:var(--space-1-half) 0;cursor:pointer}.world-inline-toggles{display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-3)}.world-inline-toggles label{display:flex;align-items:center;gap:var(--space-1-half)}
 .world-keyword-row{display:flex;align-items:center;gap:var(--space-1-half)}.world-keyword-row input{flex:1}.world-keyword-row button{flex:none;width:var(--ui-control-height,34px);height:var(--ui-control-height,34px)}
 .world-switch-row{display:flex!important;flex-direction:row!important;align-items:center;justify-content:space-between;gap:var(--space-2);padding:var(--space-1) 0}.world-switch-row span{display:flex;flex-direction:column;gap:var(--space-1)}
@@ -72,3 +72,16 @@
 .worldbook-group>article:last-child{border-block-end:0}
 .world-group-field>label,.world-import-sections{display:grid;gap:var(--space-1)}
 .world-import-sections>label{display:flex;align-items:center;gap:var(--space-1)}
+
+/* 210 世界书条目卡：统一内边距/元信息行距/36px 断角按钮行。 */
+.worldbook-entry-card{padding:14px 16px;margin-block-end:14px;border-radius:2px;background:transparent}
+.worldbook-card-head{display:flex;align-items:center;gap:12px;min-block-size:44px}
+.worldbook-card-title{flex:1;min-inline-size:0;overflow-wrap:anywhere}
+.worldbook-card-meta{display:flex;flex-wrap:wrap;gap:6px 12px;margin-block:8px;color:var(--text-secondary);font-size:var(--type-meta)}
+.worldbook-card-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.worldbook-card-actions>button{inline-size:100%;min-block-size:36px}
+.worldbook-history{margin-block-start:12px}
+.worldbook-history>summary{min-block-size:44px;display:flex;align-items:center;cursor:pointer}
+.worldbook-toolbar{display:flex;align-items:center;gap:8px;min-block-size:44px}
+.worldbook-group-head{display:flex;align-items:center;gap:12px;min-block-size:44px}
+.worldbook-group-head>button{flex:1;display:flex;align-items:center;gap:8px;min-block-size:44px;background:transparent;border:0;color:var(--text-primary);font:inherit;text-align:start;cursor:pointer}

@@ -52,3 +52,24 @@
 .qj-preview .resource-library .mcp-card-row[data-notion] .mcp-card-owner .soft-select-trigger{display:flex;align-items:center;justify-content:space-between;inline-size:100%;min-block-size:28px;padding:1px 8px;box-sizing:border-box;white-space:nowrap}
 .qj-preview .resource-library .mcp-card-row[data-notion] .mcp-notion-link{white-space:nowrap;flex:none;padding:0 2px;min-block-size:28px}
 .qj-preview .resource-library .mcp-card-row[data-notion] .mcp-card-delete{inline-size:var(--mcp-action-size);block-size:var(--mcp-action-size)}
+
+/* 210 MCP 分组卡片化：行高 44、开关列 44、图标动作 36、断角卡片。 */
+.mcp-group-head{min-height:44px;padding:0 4px;font-weight:650}
+.qj-preview .resource-library .mcp-tool-picker .mcp-card-row{
+  --mcp-action-size:36px;
+  grid-template-columns:24px minmax(0,1fr) 44px 36px 36px;
+  column-gap:8px;padding:10px 12px;margin-block-end:12px;
+  border:none;border-radius:2px;background:transparent;
+  min-block-size:44px;box-sizing:border-box;
+}
+.qj-preview .resource-library .mcp-tool-picker .mcp-card-row[data-notion],
+.qj-preview .resource-library .mcp-tool-picker .mcp-card-row[data-latent]{
+  grid-template-columns:24px minmax(0,1fr) 44px max-content 36px;
+}
+.qj-preview .resource-library .mcp-card-row[data-notion]{
+  grid-template-columns:24px minmax(0,1fr) 92px 44px max-content 36px;
+}
+.qj-preview .mcp-card-row :is(.mcp-card-edit,.mcp-card-delete) .ui-icon-image{inline-size:16px;block-size:16px}
+.qj-preview .mcp-card-owner .soft-select-trigger{min-block-size:36px}
+.mcp-list-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-block-end:12px}
+.mcp-list-head :is(.mcp-notion-link,.mcp-latent-link){min-block-size:36px}

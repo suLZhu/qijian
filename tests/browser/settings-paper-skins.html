@@ -85,7 +85,7 @@ try{
  check(upload.querySelector('.ui-icon-image')&&upload.textContent.includes('上传图片'),'上传按钮图标或标签缺失')
  back();await entry('供应商与订阅');await tab('生图')
  const imageInput=await until(()=>q('input[placeholder="输入生图模型名"]'),'独立生图模型字段丢失')
- check(clear(imageInput)&&read(imageInput).borderBottomWidth==='1px'&&parseInt(read(imageInput).borderRadius)>=6,'生图模型仍是系统矩形输入框：'+[read(imageInput).backgroundColor,read(imageInput).borderBottomWidth,read(imageInput).borderRadius,read(imageInput).borderBottomStyle].join(','))
+ check(read(imageInput).borderRadius==='2px'&&read(imageInput).backgroundImage.includes('linear-gradient'),'生图模型未接入断角框：'+[read(imageInput).backgroundColor,read(imageInput).borderRadius,read(imageInput).backgroundImage].join(','))
  back();await entry('供应商与订阅')
  await hit(()=>[...document.querySelectorAll('.vendor-kelivo-provider-row button, button.vendor-kelivo-provider-row')].find(x=>x.textContent.includes('示例中转')),'找不到示例供应商')
  const more=await until(()=>q('.vendor-config-more-head'),'供应商其他设置未出现')

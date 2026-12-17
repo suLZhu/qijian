@@ -52,7 +52,7 @@
 .qj-token-cost{margin-block-start:auto;font-size:var(--type-body,14px);font-weight:700;white-space:nowrap}
 .qj-token-summary{color:var(--text-primary);font-variant-numeric:tabular-nums}
 .qj-token-periods{display:flex;gap:var(--space-1);margin-block-end:var(--space-2)}
-.qj-token-periods button{flex:1;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-pill,999px);background:transparent;color:var(--text-secondary);font:inherit;padding:var(--space-1) 0;cursor:pointer}
+.qj-token-periods button{flex:1;border:var(--border-width) var(--border-style) var(--border-color);border-radius:2px;background:transparent;color:var(--text-secondary);font:inherit;padding:var(--space-1) 0;cursor:pointer}
 .qj-token-periods button[aria-selected="true"]{background:var(--accent-color);border-color:var(--accent-color);color:var(--on-accent,#fff);font-weight:600}
 .qj-token-overview{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-2);padding:var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-card,12px);margin-block-end:var(--space-2)}
 .qj-token-overview small{display:block;color:var(--text-secondary);font-size:var(--type-meta)}

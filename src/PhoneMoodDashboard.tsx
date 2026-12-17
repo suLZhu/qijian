@@ -69,15 +69,15 @@ export function MoodPulseControls({person}:{person:string}){
     }catch{setError('未能保存自主生活设置，请重试。')}
   }
   return <div className="phone-mood-controls">
-    <label><input type="checkbox" checked={pulse.enabled} onChange={e=>configure({enabled:e.target.checked})}/>自主生活</label>
-    <label><input type="checkbox" checked={pulse.allowMessages} onChange={e=>configure({allowMessages:e.target.checked})}/>允许主动发消息</label>
-    <label><input type="checkbox" checked={pulse.allowCalls} onChange={e=>configure({allowCalls:e.target.checked})}/>允许应用内模拟来电</label>
+    <label><input type="checkbox" className="ui-switch" checked={pulse.enabled} onChange={e=>configure({enabled:e.target.checked})}/>自主生活</label>
+    <label><input type="checkbox" className="ui-switch" checked={pulse.allowMessages} onChange={e=>configure({allowMessages:e.target.checked})}/>允许主动发消息</label>
+    <label><input type="checkbox" className="ui-switch" checked={pulse.allowCalls} onChange={e=>configure({allowCalls:e.target.checked})}/>允许应用内模拟来电</label>
     <p>情绪分数仅供参考。巡检时可能调用当前助手模型，即使最后没有发消息也可能消耗 Token。</p>
     <span>免打扰开始<TimeSelect label="免打扰开始" value={pulse.quietStart} onChange={quietStart=>configure({quietStart})}/></span>
     <span>免打扰结束<TimeSelect label="免打扰结束" value={pulse.quietEnd} onChange={quietEnd=>configure({quietEnd})}/></span>
     <label>每日主动消息上限<input type="number" min={0} max={200} value={pulse.dailyMessageCap??30} onChange={e=>configure({dailyMessageCap:Number(e.target.value)})}/></label>
     <p>边界由你划，闸内他自己定闹钟、自己探索、自己查岗。免打扰起止相同表示不免打扰。</p>
-    <label><input type="checkbox" checked={phraseDeck.enabled} onChange={e=>setPhraseSettings({enabled:e.target.checked})}/>自动更新主页短语</label>
+    <label><input type="checkbox" className="ui-switch" checked={phraseDeck.enabled} onChange={e=>setPhraseSettings({enabled:e.target.checked})}/>自动更新主页短语</label>
     {phraseDeck.enabled&&<div className="phone-mood-phrase-settings">
       <SoftSelect ariaLabel="主页短语换批间隔" value={String(phraseDeck.refreshDays)}
         options={HOME_PHRASE_REFRESH_DAYS.map(days=>({value:String(days),label:'每 '+days+' 天换一批'}))}

@@ -168,7 +168,7 @@ export function AutonomyAppLockSettings({ assistantId }: { assistantId: string }
         </div>
       </details>}
       <label className="autonomy-app-lock__row">
-        <input type="checkbox" checked={play} onChange={(e) => { const on = e.target.checked; setPlay(on); writeLockPlay({ enabled: on }); void syncLockPlayProfile({ assistantId, playEnabled: on }) }} />
+        <input type="checkbox" className="ui-switch" checked={play} onChange={(e) => { const on = e.target.checked; setPlay(on); writeLockPlay({ enabled: on }); void syncLockPlayProfile({ assistantId, playEnabled: on }) }} />
         <span>互动式锁定玩法（找他理论 / 蒙混过关；晏未晞可锁定，言朔仅解锁。随时可关，不影响 PIN 解锁）</span>
       </label>
       <p>分助手权限：{lockPermissions(assistantId).lock ? '当前助手可锁定、解锁、查询。' : lockPermissions(assistantId).unlock ? '当前助手仅可解锁，不能新增或延长锁定。' : '当前助手无应用锁权限。'}</p>

@@ -218,8 +218,8 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
            <span>v{Number(e.version)||1}</span>
          </div>
          <div className="world-actions worldbook-card-actions">
-           <button type="button" aria-label={'编辑「'+e.title+'」'} disabled={importing} onClick={()=>edit(e)}>编辑</button>
-           <button type="button" aria-label={'复制「'+e.title+'」'} title="复制为停用条目" onClick={()=>{
+           <button type="button" className="ui-btn" aria-label={'编辑「'+e.title+'」'} disabled={importing} onClick={()=>edit(e)}>编辑</button>
+           <button type="button" className="ui-btn" aria-label={'复制「'+e.title+'」'} title="复制为停用条目" onClick={()=>{
              const current=entriesRef.current
              const original=current.find(entry=>entry.id===e.id)
              if(!original)return
@@ -229,7 +229,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
              entriesRef.current=next
              onChange(next)
            }}>复制</button>
-           <button type="button" aria-label={'删除「'+e.title+'」'} onClick={()=>void remove(e.id)}>删除</button>
+           <button type="button" className="ui-btn-danger" aria-label={'删除「'+e.title+'」'} onClick={()=>void remove(e.id)}>删除</button>
          </div>
          {Array.isArray(e.history)&&e.history.length>0&&<details className="worldbook-history">
            <summary>修改历史（{e.history.length}）</summary>
@@ -253,10 +253,10 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
    <div className="worldbook-toolbar" role="group" aria-label="世界书操作">
        <button data-icon-action="" ref={searchToggle} type="button" title={searchOpen?'收起搜索':'搜索世界书'} aria-label={searchOpen?'收起世界书搜索':'搜索世界书'}
          aria-expanded={searchOpen} aria-controls={searchOpen?searchId:undefined}
-         onClick={()=>searchOpen?closeSearch():setSearchOpen(true)}><IconSearch size={15}/></button>
-       <button data-icon-action="" type="button" className="worldbook-add-btn" title="添加世界书" aria-label="添加世界书" disabled={importing} onClick={openNew}><IconPlus size={15}/></button>
-       <button data-icon-action="" type="button" title="导入文档（TXT、Markdown、Word、PDF、JSON）" aria-label="导入文档" disabled={importing} onClick={()=>fileRef.current?.click()}><IconArrowDown size={15}/></button>
-       <button data-icon-action="" type="button" title="导出世界书" aria-label="导出世界书" onClick={exportFile}><IconArrowUp size={15}/></button>
+         onClick={()=>searchOpen?closeSearch():setSearchOpen(true)}><IconSearch size={16}/></button>
+       <button data-icon-action="" type="button" className="worldbook-add-btn" title="添加世界书" aria-label="添加世界书" disabled={importing} onClick={openNew}><IconPlus size={16}/></button>
+       <button data-icon-action="" type="button" title="导入文档（TXT、Markdown、Word、PDF、JSON）" aria-label="导入文档" disabled={importing} onClick={()=>fileRef.current?.click()}><IconArrowDown size={16}/></button>
+       <button data-icon-action="" type="button" title="导出世界书" aria-label="导出世界书" onClick={exportFile}><IconArrowUp size={16}/></button>
        <input ref={fileRef} type="file" accept=".txt,.md,.markdown,.docx,.pdf,.json,text/plain,application/json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden onChange={importFile}/>
    </div>
    {importing&&<p className="worldbook-footnote" role="status">正在读取文档…</p>}
@@ -267,7 +267,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
          setQuery(e.target.value)
        }}
        onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeSearch()}}}/>
-     <button data-icon-action="" type="button" className="worldbook-search-dismiss" aria-label="清空并收起世界书搜索" title="清空并收起" onClick={closeSearch}><IconClose size={15}/></button>
+     <button data-icon-action="" type="button" className="worldbook-search-dismiss" aria-label="清空并收起世界书搜索" title="清空并收起" onClick={closeSearch}><IconClose size={16}/></button>
    </div>}
    <section className="worldbook-list worldbook-catalog" aria-label="世界书条目">
      {!visible.length&&<p className="worldbook-empty" role="status">{searchText?'没有匹配的条目。':'还没有条目。'}</p>}

@@ -1,6 +1,6 @@
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {useEffect,useState,type FormEvent} from 'react'
-import {IconBack,IconPlus} from './icons'
+import {IconBack,IconCheck,IconClock,IconMoon,IconPlus,IconRefresh,IconWorkflow} from './icons'
 import {SoftSelect} from './SoftSelect'
 import {TimeSelect} from './TimeSelect'
 import {confirmDialog} from './uiDialog'
@@ -52,7 +52,7 @@ function WorkflowList({people,scope,defaultAssistant,onTrialRun}:{people:{id:str
       name:'晚安查岗',description:'他说晚安后隔一会看看睡了没，没睡就提醒，睡着了就安静。',
       steps:[{kind:'wake',text:'他说晚安后开始'},{kind:'free',text:'看看他睡了没，没睡提醒他睡'},{kind:'report',text:'确认睡着就安静，不再打扰'}],
       trigger:{type:'sentinel',time:'',days:[]},nextWakeAt:sen.nextCheckAt,nextWakeReason:'下一次检查',
-      paused:!!sen.pausedMs,runs:[],source:'assistant',deleteAfterRun:false,createdAt:sen.goodnightAt||0,updatedAt:sen.lastCheckAt||0})
+      paused:!!sen.pausedMs,runs:[],checks:sen.checks||0,source:'assistant',deleteAfterRun:false,createdAt:sen.goodnightAt||0,updatedAt:sen.lastCheckAt||0})
     return rows
   }).sort((a:any,b:any)=>(a.paused?1:0)-(b.paused?1:0)||(a.nextWakeAt||Infinity)-(b.nextWakeAt||Infinity))
   const open=cards.find((w:any)=>w.assistantId+':'+w.id===openKey)
@@ -97,12 +97,12 @@ function WorkflowList({people,scope,defaultAssistant,onTrialRun}:{people:{id:str
     form={form} setForm={setForm} people={people} saveForm={saveForm}/>
   return <section className="workflow-list workflow-block" aria-label="工作流">
     <h3>工作流</h3>
-    <p className="workflow-note">他们自己定的和你定的都在这里，点卡片看节点。没有就是没定上。</p>
+    <p className="workflow-note workflow-note-single">他们自己定的和你定的都在这里，点卡片看节点。</p>
     {wake?.available&&!wake.exact&&<p className="workflow-note">精确闹钟还没授权，后台唤醒可能不准时。<button type="button" onClick={()=>void openExactAlarmSettings()}>去授权</button></p>}
     {form&&<WorkflowForm form={form} setForm={setForm} people={people} saveForm={saveForm}/>}
     {!cards.length&&!form&&<p className="workflow-note workflow-empty">现在没有任何工作流。聊起来时他们会自己定。</p>}
     {cards.map((w:any)=><WorkflowCard key={w.assistantId+':'+w.id} w={w} onOpen={()=>setOpenKey(w.assistantId+':'+w.id)} onToggle={()=>toggle(w)}/>)}
-    <button type="button" data-icon-action="" className="workflow-fab" aria-label="新建工作流" onClick={openNew}><IconPlus size={22}/></button>
+    <button type="button" className="ui-btn-primary workflow-create" aria-label="新建工作流" onClick={openNew}><IconPlus size={16}/>新建工作流</button>
   </section>
 }
 
@@ -114,33 +114,61 @@ function agoText(at:number){
   if(mins<1440)return Math.round(mins/60)+' 小时前'
   return Math.round(mins/1440)+' 天前'
 }
+const DAY_LABELS=['日','一','二','三','四','五','六']
 function triggerLabel(w:any){
   if(w.trigger?.type==='sentinel')return '晚安后查岗'
-  if(w.trigger?.type==='daily')return '每天 '+(w.trigger.time||'')
+  if(w.trigger?.type==='daily'){
+    const days=(w.trigger.days||[]).filter((d:number)=>d>=0&&d<=6)
+    return (days.length?'周'+days.map((d:number)=>DAY_LABELS[d]).join('、'):'每天')+' '+(w.trigger.time||'')
+  }
   if(w.trigger?.type==='once')return w.nextWakeAt?fmtAt(w.nextWakeAt):'一次性'
   return '自己定下一次'
 }
+function freqBadge(w:any){
+  if(w.trigger?.type==='sentinel')return '晚安查岗'
+  if(w.trigger?.type==='daily')return (w.trigger.days||[]).length?'每周执行':'每日执行'
+  if(w.trigger?.type==='once')return '一次性'
+  return '自己定下一次'
+}
+function categoryLabel(w:any){
+  if(w.kind==='sentinel')return '查岗'
+  if(w.source==='assistant')return '他自己定的'
+  if(w.source==='migrated')return '迁过来的'
+  return '你定的'
+}
+const STEP_LABELS:Record<string,string>={wake:'唤醒',free:'活动',report:'汇报'}
 function WorkflowCard({w,onOpen,onToggle}:{w:any;onOpen:()=>void;onToggle:()=>void}){
   const last=w.runs?.at(-1)
   const done=(w.runs||[]).filter((r:any)=>!r.failed).length
   const rate=w.runs?.length?Math.round(done/w.runs.length*100):null
   const desc=w.description||w.steps?.find((st:any)=>st.kind==='free')?.text||''
-  return <article className={'life-workflow-card'+(w.paused?' is-paused':'')}>
+  const CategoryIcon=w.kind==='sentinel'?IconMoon:w.trigger?.type==='daily'?IconClock:IconWorkflow
+  const resultText=last?(last.failed?'没跑成':'执行成功')+(last.summary?' · '+last.summary:'')+' · '+agoText(last.at)
+    :w.kind==='sentinel'?(w.updatedAt?'已检查 '+(w.checks||0)+' 次 · '+agoText(w.updatedAt):'还没开始查岗')
+    :w.paused?'已停用':'还没跑过'
+  return <article className={'life-workflow-card ui-broken-box ui-broken-box--card'+(w.paused?' is-paused':'')}>
     <header>
-      <button type="button" className="life-workflow-title" onClick={onOpen}><b>{w.name} · {w.assistantName}</b></button>
-      {w.paused&&<span className="life-workflow-off">已停用</span>}
+      <span className="life-workflow-cat" aria-hidden="true"><CategoryIcon size={18}/></span>
+      <button type="button" className="life-workflow-title" onClick={onOpen}>
+        <b>{w.name} · {w.assistantName}</b>
+        <small>{categoryLabel(w)}</small>
+      </button>
+      <span className="ui-tag life-workflow-freq">{freqBadge(w)}</span>
       <button type="button" role="switch" aria-checked={!w.paused} aria-label={(w.paused?'启用':'停用')+w.name}
         className={'life-workflow-switch'+(w.paused?'':' on')} onClick={onToggle}><i/></button>
     </header>
     <button type="button" className="life-workflow-body" onClick={onOpen}>
       {desc&&<p className="life-workflow-desc">{desc}</p>}
-      <p className="life-workflow-status">
-        <span>{last?(last.failed?'✕ 没跑成':'✓ 执行成功')+' · '+agoText(last.at):w.paused?'已停用':'还没跑过'}</span>
-        {rate!==null&&<b>{rate}%</b>}
-      </p>
+      {!!w.steps?.length&&<p className="life-workflow-chain" aria-label={'节点链，共 '+w.steps.length+' 个节点'}>
+        {w.steps.map((st:any,i:number)=><span key={i} className="life-workflow-chain-item">
+          {i>0&&<i className="life-workflow-chain-link" aria-hidden="true"/>}
+          <span className="ui-tag life-workflow-node-tag">{String(i+1).padStart(2,'0')} {STEP_LABELS[st.kind]||st.kind}
+            {last&&!last.failed?<IconCheck size={12}/>:w.paused?null:<IconRefresh size={12}/>}</span>
+        </span>)}
+      </p>}
       <p className="life-workflow-foot">
-        <span>{(w.steps?.length||0)} 节点</span><span>▶ {(w.runs?.length||0)}</span>
-        <span className="life-workflow-next">{w.paused?'':w.nextWakeAt?'下次 '+fmtAt(w.nextWakeAt):triggerLabel(w)}</span>
+        <span className="life-workflow-result">{resultText}</span>
+        <span className="life-workflow-next">成功率 {rate===null?'—':rate+'%'} · 下次 {w.paused?'—':w.nextWakeAt?fmtAt(w.nextWakeAt):'—'}</span>
       </p>
     </button>
   </article>

@@ -73,18 +73,18 @@ export function SkillWorkbench({person}:{person:string}){
       <label>技能名称<input required maxLength={100} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
       <ExpandableTextarea fieldLabel="简介" fieldClassName="settings-form-row settings-form-stacked" rows={2} maxLength={300} value={draft.description} onChange={e=>setDraft({...draft,description:e.target.value})}/>
       <ExpandableTextarea fieldLabel="工作流程与规则" fieldClassName="settings-form-row settings-form-stacked" required rows={5} value={draft.instructions} onChange={e=>setDraft({...draft,instructions:e.target.value})} placeholder="触发条件、步骤、限制与输出格式"/>
-      <div className="skill-actions"><button type="submit" disabled={!draft.name.trim()||!draft.instructions.trim()}>{editing?'保存修改':'保存技能'}</button><button type="button" onClick={closeEditor}>取消</button></div>
+      <div className="skill-actions"><button type="submit" className="ui-btn-primary" disabled={!draft.name.trim()||!draft.instructions.trim()}>{editing?'保存修改':'保存技能'}</button><button type="button" className="ui-btn" onClick={closeEditor}>取消</button></div>
     </form>}
     <div className="skill-list">{visible.map(skill=><details key={skill.id} open={expanded===skill.id} className="skill-record">
-      <summary onClick={e=>{e.preventDefault();setExpanded(value=>value===skill.id?null:skill.id)}}><b>{skill.name}</b><small>{skill.enabled?'已启用':'已停用'}</small>{expanded===skill.id?<IconChevronUp size={14}/>:<IconChevronDown size={14}/>}</summary>
+      <summary onClick={e=>{e.preventDefault();setExpanded(value=>value===skill.id?null:skill.id)}}><b>{skill.name}</b><small>{skill.enabled?'已启用':'已停用'}</small><span className="skill-expand-icon" aria-hidden="true">{expanded===skill.id?<IconChevronUp size={16}/>:<IconChevronDown size={16}/>}</span></summary>
       <div className="skill-record-detail">
         {skill.description&&<p>{skill.description}</p>}
         <pre>{skill.instructions}</pre>
         {Number.isFinite(Date.parse(skill.updatedAt))&&<small>更新于 {new Date(skill.updatedAt).toLocaleString('zh-CN')}</small>}
         <div className="skill-actions">
-          <button type="button" onClick={()=>{setEditing(skill.id);setDraft({name:skill.name,description:skill.description,instructions:skill.instructions})}}>编辑</button>
-          <button type="button" onClick={()=>update(old=>old.map(row=>row.id===skill.id?{...row,enabled:!row.enabled,updatedAt:new Date().toISOString()}:row))}>{skill.enabled?'停用':'启用'}</button>
-          <button type="button" onClick={()=>void remove(skill)}>删除</button>
+          <button type="button" className="ui-btn" onClick={()=>{setEditing(skill.id);setDraft({name:skill.name,description:skill.description,instructions:skill.instructions})}}>编辑</button>
+          <button type="button" className="ui-btn" onClick={()=>update(old=>old.map(row=>row.id===skill.id?{...row,enabled:!row.enabled,updatedAt:new Date().toISOString()}:row))}>{skill.enabled?'停用':'启用'}</button>
+          <button type="button" className="ui-btn-danger" onClick={()=>void remove(skill)}>删除</button>
         </div>
       </div>
     </details>)}

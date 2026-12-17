@@ -309,13 +309,13 @@ test('自主生活只剩工作流，助手自定与用户同卡', () => {
   assert.match(read('docs/USER_GUIDE.md'), /点卡片进节点图/)
 })
 
-test('工具面板：世界书与 MCP 合并入口、三栏、标题齿轮管理、MCP 公用分组', () => {
+test('工具面板：世界书与 MCP 合并入口、分组总览、标题管理、MCP 公用分组', () => {
   const layout = read('src/AppLayout.tsx')
   assert.match(layout, /label="工具"/)
   assert.doesNotMatch(layout, /label="世界书" onClick|label="MCP" onClick/)
   const app = read('src/App.tsx')
   assert.match(layout, /打开世界书和 MCP 管理/)
-  assert.match(layout, /qj-binding-gear/)
+  assert.match(layout, /qj-binding-manage/)
   assert.match(app, /wm-col-world/)
   assert.match(app, /wm-col-mcp/)
   assert.match(app, /wm-col-skill/)
@@ -327,5 +327,5 @@ test('工具面板：世界书与 MCP 合并入口、三栏、标题齿轮管理
   assert.match(app, /连接 Notion|linkNotion/)
   assert.match(app, /连接 Gmail|linkGmail/)
   assert.match(app, /连接 Latent 长期记忆/)
-  assert.match(read('src/McpSettings.css'), /--mcp-action-size:28px/)
+  assert.match(read('src/McpSettings.css'), /--mcp-action-size:36px/)
 })

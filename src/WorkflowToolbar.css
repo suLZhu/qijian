@@ -12,3 +12,12 @@
 .workflow-assistant-strip button span{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .workflow-assistant-strip button[aria-pressed=true]{color:var(--text-primary);border-block-end-color:var(--accent-color);font-weight:600}
 .qj-settings-page .qj-workflow-create{color:var(--text-primary);inline-size:var(--ui-control-height);flex:none;padding:0}
+
+/* 210 双层页签主次：第一排助手 15px 加粗，第二排分类 13px，
+   各自居中短横线指示选中。 */
+.workflow-assistant-strip button{position:relative;font-size:15px;font-weight:650;border-block-end:none}
+.workflow-assistant-strip button[aria-pressed=true]{color:var(--text-primary)}
+.workflow-assistant-strip button[aria-pressed=true]::after{
+  content:"";position:absolute;inset-block-end:0;inset-inline:25%;block-size:2px;background:var(--accent-color);
+}
+.qj-settings-tabs[data-settings-section="工作流"] button{font-size:13px}

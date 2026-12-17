@@ -34,12 +34,12 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .shell .sub-head>b{font-size:15px;color:var(--ink,#403b35)}
 .shell .sub-head>small,.shell .sub-policy{font-size:10.5px;line-height:1.55;color:var(--muted,#8a8378);margin:0}
 .shell .sub-policy{padding:8px 10px;border:1px solid var(--line,#e6ded2)!important;border-radius:10px!important;background:var(--field,#f5f1ea)!important;box-shadow:none!important}
-.shell .sub-search{display:flex;align-items:center;gap:6px;padding:3px 4px 3px 12px;border:1px solid var(--line,#e6ded2)!important;border-radius:999px!important;background:var(--surface,#fbf8f4)!important;box-shadow:none!important}
+.shell .sub-search{display:flex;align-items:center;gap:6px;padding:3px 4px 3px 12px;border:1px solid var(--line,#e6ded2)!important;border-radius:2px!important;background:var(--surface,#fbf8f4)!important;box-shadow:none!important}
 .shell .sub-search input{flex:1;min-width:0;border:0!important;box-shadow:none!important;background:transparent!important;padding:7px 0!important;font-size:12.5px;color:var(--ink,#403b35)!important}
 .shell .sub-search button{border:0!important;box-shadow:none!important;background:transparent!important;color:var(--muted,#8a8378);font-size:16px;padding:2px 8px!important}
 .shell .sub-quick{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
 .shell .sub-quick::-webkit-scrollbar{display:none}
-.shell .sub-quick button{flex:0 0 auto;padding:5px 11px!important;border:1px solid var(--line,#e6ded2)!important;border-radius:999px!important;background:var(--surface,#fbf8f4)!important;box-shadow:none!important;font-size:11px;color:var(--muted,#8a8378)!important}
+.shell .sub-quick button{flex:0 0 auto;padding:5px 11px!important;border:1px solid var(--line,#e6ded2)!important;border-radius:2px!important;background:var(--surface,#fbf8f4)!important;box-shadow:none!important;font-size:11px;color:var(--muted,#8a8378)!important}
 .shell .sub-quick button.active{background:var(--accent-soft,#f7ece5)!important;color:var(--ink,#403b35)!important;border-color:var(--accent,#d9b8a4)!important}
 .shell .sub-section-head{display:flex;align-items:baseline;justify-content:space-between;margin-top:4px}
 .shell .sub-section-head>b{font-size:12.5px;color:var(--ink,#403b35)}
@@ -51,13 +51,13 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .shell .sub-result-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .shell .sub-result-text>b{font-size:12px;color:var(--ink,#403b35)}
 .shell .sub-result-text>small{font-size:10px;line-height:1.4;color:var(--muted,#8a8378);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.shell .sub-add{flex:0 0 auto;padding:5px 10px!important;border:1px solid var(--accent,#d9b8a4)!important;border-radius:999px!important;background:var(--accent-soft,#f7ece5)!important;box-shadow:none!important;font-size:10.5px;color:var(--ink,#403b35)!important;white-space:nowrap}
+.shell .sub-add{flex:0 0 auto;padding:5px 10px!important;border:1px solid var(--accent,#d9b8a4)!important;border-radius:2px!important;background:var(--accent-soft,#f7ece5)!important;box-shadow:none!important;font-size:10.5px;color:var(--ink,#403b35)!important;white-space:nowrap}
 .shell .sub-add.added{background:transparent!important;border-color:var(--line,#e6ded2)!important;color:var(--muted,#8a8378)!important}
 .shell .sub-account-head{display:flex;align-items:center;gap:9px;width:100%;padding:9px 10px!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;text-align:left;color:var(--ink,#403b35)!important}
 .shell .sub-account-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .shell .sub-account-text>b{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .shell .sub-account-text>small{font-size:10px;color:var(--muted,#8a8378)}
-.shell .sub-status{flex:0 0 auto;padding:3px 7px;border-radius:999px!important;background:var(--field,#f1ece3)!important;color:var(--muted,#8a8378)!important;font-size:9.5px}
+.shell .sub-status{flex:0 0 auto;padding:3px 7px;border-radius:2px!important;background:var(--field,#f1ece3)!important;color:var(--muted,#8a8378)!important;font-size:9.5px}
 .shell .sub-status.on{background:#e7f3e6!important;color:#39713a!important}
 .shell .sub-account-body{display:flex;flex-direction:column;gap:8px;padding:4px 10px 12px;border-top:1px solid var(--line,#e6ded2)}
 .shell .sub-warn{margin:2px 0 0;padding:7px 9px;border-radius:9px!important;background:#fff4e6!important;color:#8a5a20!important;font-size:10px;line-height:1.5}
@@ -821,7 +821,7 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .settings-tabs{display:flex;flex-direction:column;gap:6px;margin:2px 0 12px}
 .settings-tabs-title{font-size:11px;color:var(--muted,#8a7d6d);font-weight:500;letter-spacing:.02em}
 .settings-tabs-row{display:flex;gap:6px;overflow-x:auto;padding:2px 0 4px;scrollbar-width:thin}
-.settings-tab{flex:0 0 auto;height:32px;padding:0 14px;border-radius:999px;border:1px solid var(--line,#e2d9cc);background:var(--card,#fffdf9);font-size:12px;color:var(--ink,#302c37)}
+.settings-tab{flex:0 0 auto;height:36px;padding:0 14px;border-radius:2px;border:1px solid var(--line,#e2d9cc);background:var(--card,#fffdf9);font-size:12px;color:var(--ink,#302c37)}
 .settings-tab.active{background:var(--accent,#8a79aa);border-color:transparent;color:var(--bg-surface)}
 
 /* 统一设置卡片 + 紧凑间距 */
@@ -1216,7 +1216,7 @@ body.has-pack{font-family:var(--pack-font-family,system-ui,"Noto Sans SC",sans-s
 .vendor-center .vendor-kelivo-model-label{flex:1;min-width:0;display:flex;flex-direction:column;gap:calc(var(--space-2) + var(--space-1) / 2)}
 .vendor-center .vendor-kelivo-model-label b{font-size:var(--type-item);font-weight:500;overflow-wrap:anywhere}
 .vendor-center .vendor-kelivo-badges{display:flex;flex-wrap:wrap;gap:calc(var(--space-1) * 1.5)}
-.vendor-center .vendor-kelivo-badges small{display:inline-flex;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-pill);padding:calc(var(--space-1) * .75) calc(var(--space-2) + var(--space-1) / 4);background:var(--bg-subtle);font-size:var(--type-meta);color:var(--text-secondary)}
+.vendor-center .vendor-kelivo-badges small{display:inline-flex;border:var(--border-width) var(--border-style) var(--border-color);border-radius:2px;padding:calc(var(--space-1) * .75) calc(var(--space-2) + var(--space-1) / 4);background:var(--bg-subtle);font-size:var(--type-meta);color:var(--text-secondary)}
 .vendor-center .vendor-kelivo-remove-one{flex:0 0 40px;width:40px;height:42px;border:none;background:transparent;color:var(--text-primary);font-size:var(--type-display);font-weight:300}
 .vendor-kelivo-sheet-overlay{position:fixed;inset:0;z-index:1000;background:var(--scrim);display:flex;align-items:flex-end;justify-content:center}
 .vendor-kelivo-sheet{box-sizing:border-box;width:100%;max-width:750px;height:min(82dvh,920px);display:flex;flex-direction:column;gap:calc(var(--space-4) - var(--space-1) / 4);padding:var(--space-2) calc(var(--space-4) + var(--space-1) / 2) max(calc(var(--space-3) + var(--space-1) / 2),env(safe-area-inset-bottom));border-radius:var(--radius-card) var(--radius-card) 0 0;background:var(--bg-surface);color:var(--text-primary);box-shadow:var(--shadow-card)}
@@ -1257,7 +1257,7 @@ body.has-pack{font-family:var(--pack-font-family,system-ui,"Noto Sans SC",sans-s
 .vendor-center .vendor-kelivo-added-row{padding:calc(var(--space-2) + var(--space-1) / 2) var(--space-1);min-height:76px}
 
 /* 供应商列表：状态胶囊 / 停用态 / 搜索空结果 */
-.vendor-center .vendor-kelivo-provider-status{flex:0 0 auto;margin-left:auto;padding:calc(var(--space-1) * .75) calc(var(--space-2) + var(--space-1) / 4);border-radius:var(--radius-pill);font-size:var(--type-meta);line-height:var(--ui-copy-line);letter-spacing:.02em}
+.vendor-center .vendor-kelivo-provider-status{flex:0 0 auto;margin-left:auto;padding:calc(var(--space-1) * .75) calc(var(--space-2) + var(--space-1) / 4);border-radius:2px;font-size:var(--type-meta);line-height:var(--ui-copy-line);letter-spacing:.02em}
 .vendor-kelivo-provider-status.on{background:var(--ok-soft);color:var(--ok)}
 .vendor-kelivo-provider-status.off{background:var(--bg-subtle);color:var(--text-secondary)}
 .vendor-kelivo-provider-status.warn{background:var(--warning-soft);color:var(--warning)}
@@ -1267,7 +1267,7 @@ body.has-pack{font-family:var(--pack-font-family,system-ui,"Noto Sans SC",sans-s
 
 /* 聊天模型面板：行内能力徽标与收藏分组 */
 .model-sheet-specs{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
-.m-spec-badge{display:inline-flex;align-items:center;font-style:normal;font-size:var(--type-meta);line-height:var(--ui-copy-line);padding:1px calc(var(--space-2) - var(--space-1) / 4);border-radius:var(--radius-pill);border:var(--border-width) var(--border-style) transparent;background:var(--bg-subtle);color:var(--text-secondary)}
+.m-spec-badge{display:inline-flex;align-items:center;font-style:normal;font-size:var(--type-meta);line-height:var(--ui-copy-line);padding:1px calc(var(--space-2) - var(--space-1) / 4);border-radius:2px;border:var(--border-width) var(--border-style) transparent;background:var(--bg-subtle);color:var(--text-secondary)}
 .model-vendor-heading.static{cursor:default}
 
 /* 默认模型页 */
@@ -1307,7 +1307,7 @@ body.has-pack{font-family:var(--pack-font-family,system-ui,"Noto Sans SC",sans-s
 .vendor-model-brand.brand-kimi{background:var(--bg-subtle);color:var(--text-primary)}
 .vendor-model-brand.brand-grok{background:var(--bg-subtle);color:var(--text-primary)}
 .model-chips{display:flex;flex-wrap:wrap;gap:calc(var(--space-1) * 1.25);margin-top:calc(var(--space-1) * .75)}
-.model-chip{display:inline-flex;align-items:center;padding:1px var(--space-2);border-radius:var(--radius-pill);background:var(--bg-subtle);color:var(--text-secondary);font-size:var(--type-meta);line-height:var(--ui-copy-line);border:var(--border-width) var(--border-style) transparent}
+.model-chip{display:inline-flex;align-items:center;padding:1px var(--space-2);border-radius:2px;background:var(--bg-subtle);color:var(--text-secondary);font-size:var(--type-meta);line-height:var(--ui-copy-line);border:var(--border-width) var(--border-style) transparent}
 .model-chip-arrow{margin:0 calc(var(--space-1) * .75);font-style:normal;opacity:.65}
 .model-chips.dense .model-chip{font-size:var(--type-meta)}
 .vendor-kelivo-added-row.picked{background:color-mix(in srgb,var(--accent-color) 6%,transparent);border-radius:var(--radius-control)}
@@ -1317,8 +1317,8 @@ body.has-pack{font-family:var(--pack-font-family,system-ui,"Noto Sans SC",sans-s
 .vendor-probe-note{margin:calc(var(--space-1) * 1.5) var(--space-1);font-size:var(--type-meta);color:var(--text-secondary)}
 
 /* 底部悬浮：获取/添加 或 批量操作 */
-.vendor-kelivo-batchbar{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) calc(var(--space-2) + var(--space-1) / 2);border-radius:var(--radius-pill);background:var(--bg-surface);border:var(--border-width) var(--border-style) var(--border-color);box-shadow:var(--shadow-card)}
-.vendor-kelivo-batchbar button{min-height:44px;padding:0 calc(var(--space-3) + var(--space-1) / 2);border-radius:var(--radius-pill);border:var(--border-width) var(--border-style) transparent!important;background:var(--bg-subtle)!important;color:var(--text-primary)!important;font-size:var(--type-caption)!important;box-shadow:var(--shadow-none)!important}
+.vendor-kelivo-batchbar{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) calc(var(--space-2) + var(--space-1) / 2);border-radius:2px;background:var(--bg-surface);border:var(--border-width) var(--border-style) var(--border-color);box-shadow:var(--shadow-card)}
+.vendor-kelivo-batchbar button{min-height:44px;padding:0 calc(var(--space-3) + var(--space-1) / 2);border-radius:2px;border:var(--border-width) var(--border-style) transparent!important;background:var(--bg-subtle)!important;color:var(--text-primary)!important;font-size:var(--type-caption)!important;box-shadow:var(--shadow-none)!important}
 .vendor-kelivo-batchbar button.probe{background:color-mix(in srgb,var(--accent-color) 12%,transparent)!important;color:var(--accent-color)!important;border-color:color-mix(in srgb,var(--accent-color) 35%,transparent)!important}
 .vendor-kelivo-batchbar button.danger{background:var(--danger-soft)!important;color:var(--danger)!important;border-color:var(--border-color)!important;font-size:var(--type-title)!important}
 
@@ -1493,7 +1493,7 @@ body.has-pack{font-family:var(--pack-font-family,system-ui,"Noto Sans SC",sans-s
 .vendor-kelivo-head-actions{display:flex;align-items:center;gap:calc(var(--space-1) / 2);margin-left:auto}
 .vendor-head-tab,.vendor-head-add{border:0;background:transparent;padding:var(--space-1) calc(var(--space-1) * 1.25);font-size:var(--type-caption);color:var(--text-primary);border-radius:var(--radius-control)}
 .vendor-head-tab{color:var(--text-secondary)}
-.vendor-head-hide{border:var(--border-width) var(--border-style) var(--border-color);background:var(--bg-surface);border-radius:var(--radius-pill);padding:calc(var(--space-1) * .75) calc(var(--space-2) + var(--space-1) / 4);font-size:var(--type-meta);color:var(--text-primary)}
+.vendor-head-hide{border:var(--border-width) var(--border-style) var(--border-color);background:var(--bg-surface);border-radius:2px;padding:calc(var(--space-1) * .75) calc(var(--space-2) + var(--space-1) / 4);font-size:var(--type-meta);color:var(--text-primary)}
 .vendor-head-hide.on{background:var(--accent-color);border-color:transparent;color:var(--bg-surface)}
 .shell .settings-screen .vendor-kelivo-search{min-height:34px;padding:calc(var(--space-1) * .75) calc(var(--space-2) + var(--space-1) / 2);border-radius:var(--radius-control)}
 .shell .settings-screen .vendor-kelivo-search input{font-size:var(--type-caption);padding:var(--space-1) 0}
@@ -1502,7 +1502,7 @@ body.has-pack{font-family:var(--pack-font-family,system-ui,"Noto Sans SC",sans-s
 .shell .settings-screen .vendor-kelivo-head-actions .vendor-head-tab,
 .shell .settings-screen .vendor-kelivo-head-actions .vendor-head-add{height:34px!important;padding:0 calc(var(--space-1) / 2)!important;border:0!important;background:transparent!important;width:auto!important;min-width:0!important;font-size:var(--type-caption)!important}
 .shell .settings-screen .vendor-kelivo-head-actions .vendor-head-add{color:var(--text-primary)!important}
-.shell .settings-screen .vendor-kelivo-head-actions .vendor-head-hide{height:32px!important;width:auto!important;min-width:0!important;padding:0 var(--space-3)!important;border:var(--border-width) var(--border-style) var(--border-color)!important;background:var(--bg-surface)!important;border-radius:var(--radius-pill)!important;font-size:var(--type-caption)!important;color:var(--text-primary)!important}
+.shell .settings-screen .vendor-kelivo-head-actions .vendor-head-hide{height:32px!important;width:auto!important;min-width:0!important;padding:0 var(--space-3)!important;border:var(--border-width) var(--border-style) var(--border-color)!important;background:var(--bg-surface)!important;border-radius:2px!important;font-size:var(--type-caption)!important;color:var(--text-primary)!important}
 .shell .settings-screen .vendor-kelivo-head-actions .vendor-head-hide.on{background:var(--accent-color)!important;border-color:transparent!important;color:var(--bg-surface)!important}
 
 .shell .settings-screen .vendor-kelivo-list-head{margin-bottom:var(--space-2)!important;padding-bottom:0!important}

@@ -4,7 +4,7 @@
 .memory-corridor{position:relative;margin-inline:auto;max-inline-size:29rem;padding-block-end:var(--space-3)}
 .memory-corridor-search{position:absolute;z-index:5;inset-block-start:2px;inset-inline-start:2px;display:flex;align-items:center;gap:2px}
 .memory-corridor .memory-corridor-search button{min-width:44px;min-height:44px;display:grid;place-items:center;background:transparent;border:0;box-shadow:none;color:#5d6a63}
-.memory-corridor-search[data-open]{inset-inline-end:2px;background:color-mix(in srgb,#fffaf0 82%,transparent);border:1px solid #e3d7c4;border-radius:999px;backdrop-filter:blur(6px)}
+.memory-corridor-search[data-open]{inset-inline-end:2px;background:color-mix(in srgb,#fffaf0 82%,transparent);border:1px solid #e3d7c4;border-radius:2px;backdrop-filter:blur(6px)}
 .memory-corridor .memory-corridor-search input{flex:1;min-inline-size:0;min-height:44px;margin:0;padding:0;border:0;background:transparent;color:#3d3830;font:inherit}
 .memory-corridor input::-webkit-search-cancel-button{display:none}
 

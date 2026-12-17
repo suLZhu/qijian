@@ -24,7 +24,7 @@
   gap: 7px;
   min-height: 44px;
   padding: 0 15px;
-  border-radius: 999px;
+  border-radius: 2px;
   background: var(--accent-soft, #ede6f4);
   border: 1px solid var(--line, #cbc0d3);
   font-size: 0.84em;
@@ -92,7 +92,7 @@
   box-sizing: border-box;
   min-height: var(--filter-height,40px);
   padding: var(--filter-padding,0 16px);
-  border-radius: var(--filter-radius,999px);
+  border-radius: var(--filter-radius,2px);
   border: var(--filter-border,1px solid var(--line, #cbc0d3));
   background: var(--filter-background,var(--field, #fcf9fd));
   color: var(--muted, #7b7183);
@@ -205,7 +205,7 @@
   font-size: 0.72em;
   font-weight: 600;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: 2px;
   white-space: nowrap;
 }
 .tool-dash-badge.running { background: var(--running-soft, #e8e3f6); color: var(--running, #7a71b5); }
@@ -398,13 +398,13 @@
 .tool-dash-policy code{font:500 var(--type-caption)/1.4 ui-monospace,monospace;color:var(--text-primary);overflow-wrap:anywhere;background:var(--transparent);border:0;padding:0}
 .tool-dash-policy-name small{font-size:var(--type-caption);color:var(--text-secondary);line-height:1.4}
 .tool-dash-policy .tool-dash-chip-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;background:var(--transparent);border-radius:0;padding:2px}
-.tool-dash-policy .tool-dash-chip{min-height:28px;padding:2px 4px;border:0;border-radius:var(--radius-pill);background:var(--transparent);color:var(--text-secondary);font-size:var(--type-caption);white-space:nowrap}
+.tool-dash-policy .tool-dash-chip{min-height:28px;padding:2px 4px;border:0;border-radius:2px;background:var(--transparent);color:var(--text-secondary);font-size:var(--type-caption);white-space:nowrap}
 .tool-dash-policy .tool-dash-chip.active{background:var(--accent-color);color:var(--accent-text)}
 
 .tool-dash-refresh {
   min-height: 32px;
   padding: 0 var(--space-2);
-  border-radius: 999px;
+  border-radius: 2px;
   font-size: 0.78em;
   font-weight: 600;
   cursor: pointer;
