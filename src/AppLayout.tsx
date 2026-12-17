@@ -751,7 +751,19 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   // paints it; call, capture and selection still own their exclusive controls.
   const showShade=!phoneCalls.active&&!(view==='chat'&&(voiceScope===scope||selection?.scope===scope))
   const tintDefaultFlower=!homeLayout&&!(props.appearanceStyle as Record<string,string>|undefined)?.['--home-quick-art']
-  const railStyle={'--qj-rail-x':shadePosition.x+'%',...(tintDefaultFlower?{'--qj-quick-flower-filter':'grayscale(1) sepia(1) saturate(3.1) hue-rotate(292deg) brightness(.72) contrast(1.25)'}:{}),...(shadePosition.y===null?{}:{'--qj-rail-y':shadePosition.y+'%'})} as CSSProperties
+  // 小手机页右侧索引签在 top:20% 起、3 签共 196px 高；把手保存位置若与签区
+  // 重叠，本页临时把把手移到签下方（不写回保存位置，离开小手机页恢复原位，
+  // 他在其他页拖过的位置不受影响）。左侧或已避开签区的位置原样保留。
+  const phoneTabsVisible=view==='phone'&&!phoneApp
+  const shadeAvoidsTabs=phoneTabsVisible&&typeof window!=='undefined'&&(()=>{
+    const w=window.innerWidth,h=window.innerHeight
+    if(!w||!h)return false
+    const centerX=shadePosition.x/100*w
+    const centerY=shadePosition.y===null?0.28*h+24:shadePosition.y/100*h
+    const tabsTop=0.2*h,tabsBottom=tabsTop+196
+    return centerX+18>w-32&&centerY+24>tabsTop&&centerY-24<tabsBottom
+  })()
+  const railStyle={'--qj-rail-x':shadePosition.x+'%',...(tintDefaultFlower?{'--qj-quick-flower-filter':'grayscale(1) sepia(1) saturate(3.1) hue-rotate(292deg) brightness(.72) contrast(1.25)'}:{}),...(shadeAvoidsTabs?{'--qj-rail-y':'calc(20% + 232px)'}:shadePosition.y===null?{}:{'--qj-rail-y':shadePosition.y+'%'})} as CSSProperties
   const shadeChats=shadeOpen?people.flatMap(assistantId=>(data.conversations[assistantId]||[]).filter(chat=>!chat.archived)
     .map(chat=>({assistantId,id:chat.id,title:chat.title?.trim()||'未命名对话',at:conversationActivity(chat)})))
     .sort((a,b)=>(Date.parse(b.at)||0)-(Date.parse(a.at)||0)):[]

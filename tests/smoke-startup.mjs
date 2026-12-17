@@ -275,10 +275,19 @@ try {
     })
     const cal=document.querySelector('.qj-circle-mini-calendar').getBoundingClientRect()
     const game=document.querySelector('.qj-circle-game').getBoundingClientRect()
-    return {tabs,cal:{bottom:cal.bottom,rightGap:innerWidth-cal.right},game:{top:game.top,rightGap:innerWidth-game.right}}
+    const handleEl=document.querySelector('.qj-shade-trigger')
+    const hr=handleEl?.getBoundingClientRect()
+    const handleHit=hr?document.elementFromPoint(hr.left+hr.width/2,hr.top+hr.height/2):null
+    const handle=hr?{left:hr.left,right:hr.right,top:hr.top,bottom:hr.bottom,
+      hit:handleHit===handleEl||handleEl.contains(handleHit)}:null
+    const tabRects=[...document.querySelectorAll('.mini-space-tab')].map(el=>el.getBoundingClientRect())
+    const handleOverlapsTab=!!hr&&tabRects.some(r=>hr.left<r.right&&hr.right>r.left&&hr.top<r.bottom&&hr.bottom>r.top)
+    return {tabs,handle,handleOverlapsTab,cal:{bottom:cal.bottom,rightGap:innerWidth-cal.right},game:{top:game.top,rightGap:innerWidth-game.right}}
   })
   assert(phoneGeom.tabs[0].topPct>=18&&phoneGeom.tabs[0].topPct<=22,'index tabs should sit at top 18-22%: '+JSON.stringify(phoneGeom.tabs))
-  assert(phoneGeom.tabs.every(tab=>tab.rightGap===0&&tab.hit),'index tabs should be flush right and tappable over the quick handle: '+JSON.stringify(phoneGeom.tabs))
+  assert(phoneGeom.tabs.every(tab=>tab.rightGap===0&&tab.hit),'index tabs should be flush right and tappable: '+JSON.stringify(phoneGeom.tabs))
+  // 208：把手不在签区——与三签零重叠且自身中心可点。
+  assert(phoneGeom.handle&&!phoneGeom.handleOverlapsTab&&phoneGeom.handle.hit,'quick handle should avoid the tab column and stay tappable: '+JSON.stringify(phoneGeom.handle))
   assert(phoneGeom.tabs[0].width>=30&&phoneGeom.tabs[0].width<=34&&phoneGeom.tabs[1].width>=24&&phoneGeom.tabs[1].width<=26,'tab widths off spec: '+JSON.stringify(phoneGeom.tabs))
   assert(phoneGeom.game.top>=phoneGeom.cal.bottom,'games card should stack below calendar card')
   assert(phoneGeom.cal.rightGap>=36&&phoneGeom.game.rightGap>=36,'cards should keep right clearance for tabs: '+JSON.stringify(phoneGeom))

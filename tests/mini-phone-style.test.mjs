@@ -36,6 +36,14 @@ test('paper index tabs sit upper-right, flush to edge, left corners only',()=>{
   assert.match(phone,/\.mini-space-tabs\[data-folder-open\]\{visibility:hidden/)
 })
 
+test('quick handle avoids the tab column on the mini phone page only',()=>{
+  const layout=src('AppLayout.tsx')
+  // 仅小手机页（无打开的应用）且保存位置与签区重叠时临时下移，不写回保存位置
+  assert.match(layout,/phoneTabsVisible=view==='phone'&&!phoneApp/)
+  assert.match(layout,/shadeAvoidsTabs\?\{'--qj-rail-y':'calc\(20% \+ 232px\)'\}/)
+  assert.doesNotMatch(layout,/shadeAvoidsTabs[\s\S]{0,200}localStorage\.setItem\('qijian\.quick-actions\.position'/)
+})
+
 test('tabs portal to shell above quick handle, keeping theme vars',()=>{
   const desktop=src('PhoneDesktop.tsx')
   assert.match(desktop,/createPortal\(spaceTabs,tabHost\.host\)/)
