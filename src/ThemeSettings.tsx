@@ -104,7 +104,7 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
         </div>)}
       </div>
       <div className="theme-pack-actions">
-        <button type="button" className="theme-pack-import ui-btn" onClick={() => fileRef.current?.click()}>导入 .json / .zip 美化包</button>
+        <button type="button" className="theme-pack-import qj-pill ui-btn" onClick={() => fileRef.current?.click()}>导入 .json / .zip 美化包</button>
         <input ref={fileRef} type="file" accept=".json,.zip,application/json,application/zip" hidden onChange={e => void importPack(e.target.files?.[0])}/>
       </div>
       {error && <p className="theme-pack-error">{error}</p>}

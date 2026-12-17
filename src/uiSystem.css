@@ -565,7 +565,20 @@ body .qj-preview .theme-pack-main{
 }
 body .qj-preview .theme-pack-state{flex:none;font-size:var(--type-caption);color:var(--text-secondary)}
 body .qj-preview .theme-pack-row.active .theme-pack-state{color:var(--ui-accent-color);font-weight:650}
-body .qj-preview .theme-pack-import{block-size:var(--ui-control-height);min-block-size:var(--ui-control-height);padding:0 14px;border-radius:2px}
+/* 导入钮是断角次按钮，但保留 qj-pill 皮肤宿主：美化包可改圆角/撕纸形状。 */
+body .qj-preview .theme-pack-import{
+  --bc-color:var(--ui-border-line);--bc-gap:10px;
+  block-size:var(--ui-control-height);min-block-size:var(--ui-control-height);padding:0 14px;
+  border:none;border-radius:var(--qj-pill-radius,2px);background-color:transparent;
+  background-image:
+    linear-gradient(to right,var(--bc-color) 100%,transparent 100%),
+    linear-gradient(to right,var(--bc-color) 100%,transparent 100%),
+    linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),
+    linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);
+  background-position:top center,bottom center,left center,right center;
+  background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));
+  background-repeat:no-repeat;
+}
 body .qj-preview .theme-pack-actions{margin-block-start:12px;display:flex;gap:12px;flex-wrap:wrap}
 body .qj-preview .theme-reset{min-block-size:var(--ui-control-height);border-radius:2px;padding:0 14px}
 

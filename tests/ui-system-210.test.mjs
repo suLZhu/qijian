@@ -90,7 +90,7 @@ test('210 续修：确认弹窗取消断角/确认实心、导入美化包断角
   assert.match(css, /\.qj-dialog-actions>\.qj-dialog-primary\{[^}]*background:var\(--ui-accent-color\)/)
   assert.match(css, /\.qj-dialog-actions>\.qj-dialog-primary\.danger\{[^}]*background:var\(--ui-danger-color\)/)
   assert.doesNotMatch(css, /qj-pill:not\(\.theme-pack-import\)/)
-  assert.match(read('src/ThemeSettings.tsx'), /theme-pack-import ui-btn/)
+  assert.match(read('src/ThemeSettings.tsx'), /theme-pack-import qj-pill ui-btn/)
 })
 
 test('210 续修：节点图断角无写死绿、状态点语义绿', () => {
