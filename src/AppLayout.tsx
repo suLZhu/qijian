@@ -11,11 +11,11 @@ import {WindowTokenBar} from './WindowTokenBar'
 import {SETTINGS_THEME_PAPER_SLOTS,SETTINGS_THEME_TAB_PAPER_SLOTS} from './themePack.mjs'
 import {CompanionCircle,PhoneCalendar,type CircleReply} from './CompanionCircle'
 import {WindowHome} from './WindowHome'
-import {PaperFooterPrint,PaperHeaderPrint} from './PaperHeaderPrint'
+import {PaperFooterPrint} from './PaperHeaderPrint'
+import {AppTopBar,type AppTopBarActions} from './AppTopBar'
 import {HomeShade, HomeShadeTrigger, readShadePosition, type ShadePosition, type ShadeDestination} from './HomeShade'
 import {Capacitor} from '@capacitor/core'
 import {lastConversationMessageAt,stampKey as windowSessionKey} from './windowStamps.mjs'
-import recordWindow from './assets/window-record.webp'
 import {useShellSwipe} from './useShellSwipe'
 import {ChatComposer} from './ChatComposer'
 import {getChatDraft,setChatDraft} from './chatDrafts.mjs'
@@ -24,7 +24,6 @@ import {ExpandableTextarea} from './ExpandableTextarea'
 import {ReservedAutonomy} from './SettingsControls'
 import {PhotoAlbum} from './PhotoAlbum'
 import {addAlbumPhoto,ALBUM_LIMIT} from './albumStore.mjs'
-import { AssistantEmotionBadge } from './AssistantEmotionBadge'
 import { MessageEditDialog } from './MessageEditDialog'
 import { TokenUsageSummary,TokenUsageList } from './TokenUsageHistory'
 import { collectTokenUsage,RECENT_TOKEN_LIMIT } from './tokenUsageHistory'
@@ -48,14 +47,14 @@ import './PigClawSkin.css'
 import './NightWhiteSkin.css'
 import './SettingsForm.css'
 import './SettingsPaper.css'
-import { AssistantIconsContext, IconBook, IconBack, IconChevronRight, IconArrowBottom, IconClose, IconTrash, IconShare, IconSwitch, IconWorkflow, IconGear } from './icons'
+import { AssistantIconsContext, IconBook, IconChevronRight, IconArrowBottom, IconClose, IconTrash, IconShare, IconWorkflow, IconGear } from './icons'
 import { settingItems, settingTabs, assistantSettingTabs, settingsDirectoryLabels, maintenanceSettingsSection, type SettingsSection } from './layout/sections'
 import { confirmDialog } from './uiDialog'
 import './WorkflowToolbar.css'
 import { pushBackHandler, handleBack } from './backStack.mjs'
 import { PhoneDesktop, usePhoneWidgetTitle, type OpenPhoneApp, type PhoneBuiltin } from './PhoneDesktop'
 import { PhoneMoodDashboard } from './PhoneMoodDashboard'
-import { IconActivity, IconSmartphone, IconPalette, IconDatabase,  IconMemory, IconFolder, type IconProps } from './icons'
+import { IconPalette, IconDatabase,  IconMemory, IconFolder, type IconProps } from './icons'
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
 import type {MemorySpaceTab} from './MemorySpace'
 import { EmojiPicker } from './EmojiPicker'
@@ -247,7 +246,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     window.addEventListener('aihome:attachments-warm',onWarm)
     return ()=>window.removeEventListener('aihome:attachments-warm',onWarm)
   },[])
-  const people = data.assistants.map(a=>a.id)
+  const people = useMemo(()=>data.assistants.map(a=>a.id),[data.assistants])
   const [mainWindow,setMainWindow]=useState(()=>stored<string>(MAIN_WINDOW_KEY,''))
   const mainOwner=people.includes(mainWindow)?mainWindow:people[0]||''
   const [readLetters,setReadLetters]=useState(()=>stored<Record<string,string>|null>(READ_LETTERS_KEY,{})||{})
@@ -267,9 +266,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const avatarSource=(id:string)=>(data.assistants.find(a=>a.id===id) as AssistantView|undefined)?.avatar
   const avatar=(id:string)=>{const src=avatarSource(id);return src?<img src={assetUrl(src)} alt=""/>:displayName(id).slice(0,1)}
   // A view-only placeholder. Never write the illustration to the assistant profile.
-  const chatAvatar=person===LEGACY_ASSISTANTS[0].id&&!avatarSource(person)
-    ? <span className="qj-chat-avatar-fallback"><img src={recordWindow} alt=""/></span>
-    : avatar(person)
+  const chatAvatarFallback=person===LEGACY_ASSISTANTS[0].id&&!avatarSource(person)
   const memorySpaceReturn=useRef<'home'|'phone'>('phone')
   const phoneReturn=useRef<'home'|'chat'>('home')
   const [phoneApp,setPhoneApp]=useState<OpenPhoneApp|null>(null)
@@ -280,21 +277,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   useEffect(()=>{setPhoneApp(null);setPhoneNotice('');setSharedWidget(null)},[person])
   const [memoryTab,setMemoryTab]=useState<MemorySpaceTab>('memory')
   const [modelOpen,setModelOpen]=useState(false)
-  const [clock,setClock]=useState(()=>new Date())
-  useEffect(()=>{
-    const syncClock=()=>setClock(new Date())
-    const timer=window.setInterval(syncClock,15000)
-    // Android can suspend the interval in the background. Refresh phase as soon
-    // as the app resumes, rather than briefly showing yesterday's window light.
-    const onVisible=()=>{if(document.visibilityState==='visible')syncClock()}
-    document.addEventListener('visibilitychange',onVisible)
-    window.addEventListener('focus',syncClock)
-    return ()=>{
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange',onVisible)
-      window.removeEventListener('focus',syncClock)
-    }
-  },[])
   const [conversationPins,setConversationPins]=useState(readConversationPins)
   function toggleConversationPin(assistantId:string,conversationId:string){
     const ids=conversationPins[assistantId]||[]
@@ -740,10 +722,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const chatStationery=view==='chat'&&defaultAssistantSurface
   const paperScreen=view==='phone'&&!phoneApp&&defaultAssistantSurface?'phone':undefined
   const flower=defaultFlower(view,section,defaultAssistantSurface,!!phoneApp,memoryTab,currentSettingsTab,props.vendorPageTitle)
-  const phoneThemeStyle = {
+  const phoneThemeStyle = useMemo(() => ({
     ...props.assistantAppearanceStyle,
     '--assistant-wallpaper': props.chatBackgroundUrl ? `url(${assetUrl(props.chatBackgroundUrl)})` : undefined,
-  } as CSSProperties
+  } as CSSProperties),[props.assistantAppearanceStyle,props.chatBackgroundUrl])
   const reliefPosition=settingsDetail?settingsReliefPlacement(section,currentSettingsTab,section==='供应商与订阅'?props.vendorPageTitle:undefined):undefined
   const paperSlot=view==='settings'?(reliefPosition?'settings-'+reliefPosition:'settings'):
     view==='memory-space'?(memoryTab==='dream'?'dream':'memory'):view==='phone'&&phoneApp?'phone-app':view
@@ -799,39 +781,54 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     translateReasoning:text=>messageLatest.current.props.onTranslateReasoning(text),
     phoneWidgetEvent:(event,signal)=>messageLatest.current.props.onPhoneWidgetEvent(event,signal),
   }),[])
+  const homeWindows=useMemo(()=>people.map(owner=>{
+    const conversations=data.conversations[owner]||[]
+    const recent=liveConversations(conversations)[0]
+    const pins=conversationPins[owner]||[]
+    const summarize=({item,at}:{item:ConversationView;at:string})=>{
+      const incoming=incomingStamp(item.messages)
+      return {id:item.id,title:item.title,at,lastChatAt:lastConversationMessageAt(item.messages),pinned:pins.includes(item.id),
+        unread:Boolean(incoming&&readLetters[windowSessionKey(owner,item.id)]!==incoming)}
+    }
+    return {
+      id:owner,name:displayName(owner),currentId:data.activeIds[owner],
+      recent:recent&&summarize(recent),
+      sessions:liveConversations(conversations,pins).map(summarize),
+      archived:conversations.filter(item=>item.archived).map(item=>({...summarize({item,at:conversationActivity(item)}),excerpt:recentInteraction(item)})),
+    }
+  }),[people,data.conversations,data.activeIds,data.assistants,conversationPins,readLetters])
+  const topLatest=useRef<any>(null)
+  topLatest.current={props,go,openShadeDestination,setPerson,setSettingsAssistant,setSubsection,setSharedWidget,setPhoneNotice,nextChatAssistant,nextSettingsAssistant,phoneApp}
+  const topBarActions=useMemo<AppTopBarActions>(()=>({
+    onBack:()=>handleBack(),
+    onProfile:()=>topLatest.current.go('profile'),
+    onOpenPhone:()=>topLatest.current.go('phone'),
+    onOpenMood:()=>topLatest.current.go('phone-mood'),
+    onOpenWorkflow:()=>{topLatest.current.openShadeDestination('workflow');topLatest.current.setSubsection('自主生活')},
+    onSwitchAssistant:()=>{const next=topLatest.current.nextChatAssistant;if(next)topLatest.current.setPerson(next)},
+    onSwitchSettingsAssistant:()=>{const next=topLatest.current.nextSettingsAssistant;if(next)topLatest.current.setSettingsAssistant(next)},
+    onSharePhoneWidget:()=>{
+      const current=topLatest.current,app=current.phoneApp
+      if(!app)return
+      if(current.props.onSharePhoneWidget?.(app.owner,app.id)){current.setSharedWidget({person:app.owner,id:app.id});current.go('chat')}
+      else current.setPhoneNotice('暂时无法发到对话，请重试。')
+    },
+  }),[])
   return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview qj-quick-surface'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-home-scene-theme={sceneTheme} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-radio={(assistantIconScope?(props.radioAssistant??radio):radio)||undefined} data-gingerbread={gingerbread||undefined} data-quick-edge={showShade&&view==='chat'&&shadeDocked?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={sceneTheme?undefined:flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={rootIndex>=0||undefined} style={{...pageStyle,...railStyle,...messageAvatarStyle(display)}}>
     {view!=='circle-chat'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':view==='settings'&&!settingsDetail?' qj-settings-banner':'')} style={view==='chat'?activeChatStyle:undefined}>
-      {view!=='home'&&<button type="button" className="qj-icon" aria-label="返回" onClick={handleBack}><IconBack size={18}/></button>}
-      {view==='chat'
-        ? <div className="qj-chat-identity"><button type="button" className="qj-avatar qj-profile-avatar" aria-label="查看当前助手资料" onClick={() => go('profile')}>{chatAvatar}</button><span className="qj-top-title qj-chat-title-line"><strong>{title}</strong>{props.showAssistantEmotion&&<AssistantEmotionBadge key={person} assistantId={person} variant="compact"/>}</span></div>
-        : view==='home'
-          ? sceneTheme?<span className="qj-scene-wordmark">栖间</span>:radio?<><span className="radio-wordmark">栖间</span><span className="radio-home-masthead" aria-hidden="true">晴空电台 / FM</span></>:(scrapbook||gingerbread)&&<span className="qj-scrapbook-wordmark" role="img" aria-label="栖间"/>
-          : settingsDetail
-            ? gingerbread ? <div className="qj-top-title qj-settings-detail-title"><strong>{title}</strong></div> : <span className="qj-settings-header-space" aria-hidden="true"/>
-            : <div className="qj-top-title"><strong>{title}</strong></div>}
-      {view==='chat'&&<div className="qj-chat-header-actions" role="group" aria-label="聊天快捷入口">
-        <button type="button" className="qj-icon qj-chat-phone" aria-label="打开小手机" title="小手机"
-          onClick={()=>go('phone')}><IconSmartphone size={17}/></button>
-        <button type="button" className="qj-icon" aria-label="情绪看板" title="情绪看板"
-          onClick={()=>go('phone-mood')}><IconActivity size={17}/></button>
-        {props.renderWorkflow&&<button type="button" className="qj-icon" aria-label="自主生活" title="自主生活"
-          onClick={()=>{openShadeDestination('workflow');setSubsection('自主生活')}}><IconWorkflow size={17}/></button>}
-        {nextChatAssistant&&<button type="button" className="qj-icon qj-switch-assistant" aria-label="切换助手" title={'切换到'+displayName(nextChatAssistant)}
-          onClick={()=>setPerson(nextChatAssistant)}><IconSwitch size={17}/></button>}
-      </div>}
-      {nextChatAssistant&&(view==='phone-call'||view==='phone-mood'||view==='memory-space'||view==='album')&&
-        <button type="button" className="qj-switch-assistant qj-action" aria-label="切换助手" title={'切换到'+displayName(nextChatAssistant)}
-          onClick={()=>setPerson(nextChatAssistant)}><IconSwitch size={14}/><span>{displayName(person)}</span></button>}
-      {settingsHeaderSwitch&&<button type="button" className="qj-switch-assistant qj-settings-switch-assistant" aria-label="切换助手"
-        disabled={!nextSettingsAssistant} title={nextSettingsAssistant?'切换到'+displayName(nextSettingsAssistant):displayName(settingsPerson)}
-        onClick={()=>{if(nextSettingsAssistant)setSettingsAssistant(nextSettingsAssistant)}}><IconSwitch size={14}/><span>{displayName(settingsPerson)}</span></button>}
-      {view==='phone'&&phoneApp&&!phoneApp.builtin&&props.onSharePhoneWidget&&<button type="button" className="qj-phone-top-action qj-action" onClick={()=>{
-        if(props.onSharePhoneWidget?.(phoneApp.owner,phoneApp.id)){setSharedWidget({person:phoneApp.owner,id:phoneApp.id});go('chat')}
-        else setPhoneNotice('暂时无法发到对话，请重试。')
-      }}><IconShare size={15}/>发到对话</button>}
-      {view==='settings'&&section==='供应商与订阅'&&<div id="vendor-detail-top-actions" className="qj-vendor-top-actions"/>}
-      <PaperHeaderPrint slot={headerArtSlot}
-        appearance={assistantIconScope?(view==='chat'?activeChatStyle:phoneThemeStyle):undefined}/>
+      <AppTopBar view={view} settingsDetail={settingsDetail} sceneTheme={sceneTheme} radio={radio}
+        scrapbook={scrapbook} gingerbread={gingerbread} title={title} person={person} personName={displayName(person)}
+        chatAvatarSrc={avatarSource(person)?assetUrl(avatarSource(person)!):undefined} chatAvatarFallback={chatAvatarFallback}
+        showAssistantEmotion={props.showAssistantEmotion} hasWorkflow={Boolean(props.renderWorkflow)}
+        nextChatAssistant={nextChatAssistant} nextChatAssistantName={nextChatAssistant?displayName(nextChatAssistant):undefined}
+        settingsHeaderSwitch={settingsHeaderSwitch} nextSettingsAssistant={nextSettingsAssistant}
+        nextSettingsAssistantName={nextSettingsAssistant?displayName(nextSettingsAssistant):undefined}
+        settingsPersonName={displayName(settingsPerson)}
+        phoneShareVisible={Boolean(view==='phone'&&phoneApp&&!phoneApp.builtin&&props.onSharePhoneWidget)}
+        vendorActionsVisible={view==='settings'&&section==='供应商与订阅'}
+        headerArtSlot={headerArtSlot}
+        headerAppearance={assistantIconScope?(view==='chat'?activeChatStyle:phoneThemeStyle):undefined}
+        actions={topBarActions}/>
       {view==='chat'&&activeConversation?.id&&<WindowTokenBar key={person+':'+activeConversation.id} conversationId={activeConversation.id} messages={actualMessages} radio={Boolean(props.radioAssistant??radio)}
       onArchiveAndStartNew={props.onArchiveAndStartNew?()=>props.onArchiveAndStartNew!(activeConversation.id,person):undefined}/>}
     </header>}
@@ -857,23 +854,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         chatOpen onBack={handleBack}
         transcribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}/>}
       {view==='home'&&<WindowHome
-        sceneTheme={sceneTheme} scrapbook={scrapbook} radio={radio} gingerbread={gingerbread} windowArt={props.homeWindowArt} main={mainOwner} date={clock} onPin={pinWindow}
-        windows={people.map(owner=>{
-          const conversations=data.conversations[owner]||[]
-          const recent=liveConversations(conversations)[0]
-          const pins=conversationPins[owner]||[]
-          const summarize=({item,at}:{item:ConversationView;at:string})=>{
-            const incoming=incomingStamp(item.messages)
-            return {id:item.id,title:item.title,at,lastChatAt:lastConversationMessageAt(item.messages),pinned:pins.includes(item.id),
-              unread:Boolean(incoming&&readLetters[windowSessionKey(owner,item.id)]!==incoming)}
-          }
-          return {
-            id:owner,name:displayName(owner),currentId:data.activeIds[owner],
-            recent:recent&&summarize(recent),
-            sessions:liveConversations(conversations,pins).map(summarize),
-            archived:conversations.filter(item=>item.archived).map(item=>({...summarize({item,at:conversationActivity(item)}),excerpt:recentInteraction(item)})),
-          }
-        })}
+        sceneTheme={sceneTheme} scrapbook={scrapbook} radio={radio} gingerbread={gingerbread} windowArt={props.homeWindowArt} main={mainOwner} onPin={pinWindow}
+        windows={homeWindows}
         onChat={(owner,id)=>{
           if(!id&&props.onCreateConversation){createAssistantChat(owner);return}
           openAssistantChat(owner,id)

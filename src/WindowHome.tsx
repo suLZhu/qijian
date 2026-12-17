@@ -27,7 +27,7 @@ function readStampMotifs(){
   try{return JSON.parse(localStorage.getItem(WINDOW_STAMP_KEY)||'{}')}catch{return {}}
 }
 type HomeProps={
-  windows:WindowInfo[]; scrapbook?:boolean; radio?:boolean; gingerbread?:boolean; sceneTheme?:HomeSceneTheme; windowArt?:Partial<Record<"record"|"flowers",string>>; main:string; date:Date; onPin:(owner:string)=>void
+  windows:WindowInfo[]; scrapbook?:boolean; radio?:boolean; gingerbread?:boolean; sceneTheme?:HomeSceneTheme; windowArt?:Partial<Record<"record"|"flowers",string>>; main:string; date?:Date; onPin:(owner:string)=>void
   onChat:(owner:string,session?:string)=>void; onProfile:(owner:string)=>void
   onCreate?:(owner:string)=>void
   onPinSession?:(owner:string,session:string)=>void
@@ -71,7 +71,25 @@ function sessionTime(iso:string,date:Date){
   return year+(at.getMonth()+1)+'/'+at.getDate()+' '+time
 }
 
-export function WindowHome({scrapbook=false,radio=false,gingerbread=false,sceneTheme,windowArt,windows,main,date,onPin,onChat,onProfile,onCreate,onPinSession,onRename,onArchive,onDelete}:HomeProps){
+export function WindowHome({scrapbook=false,radio=false,gingerbread=false,sceneTheme,windowArt,windows,main,date:dateProp,onPin,onChat,onProfile,onCreate,onPinSession,onRename,onArchive,onDelete}:HomeProps){
+  // The home clock lives here so its 15s tick never re-renders the shell.
+  const [clock,setClock]=useState(()=>new Date())
+  useEffect(()=>{
+    if(dateProp)return
+    const syncClock=()=>setClock(new Date())
+    const timer=window.setInterval(syncClock,15000)
+    // Android can suspend the interval in the background. Refresh phase as soon
+    // as the app resumes, rather than briefly showing yesterday's window light.
+    const onVisible=()=>{if(document.visibilityState==='visible')syncClock()}
+    document.addEventListener('visibilitychange',onVisible)
+    window.addEventListener('focus',syncClock)
+    return ()=>{
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange',onVisible)
+      window.removeEventListener('focus',syncClock)
+    }
+  },[dateProp])
+  const date=dateProp??clock
   const [clawCaught,setClawCaught]=useState(readClawCaught)
   const [clawNotice,setClawNotice]=useState('')
   const [clawBonus,setClawBonus]=useState(false)

@@ -542,6 +542,7 @@ export default function App() {
   const [memoryEntries, setMemoryEntries] = useState<Record<Person,MemoryEntry[]>>(() => { const saved=read<Record<string,MemoryEntry[]>>('ai-home.memoryEntries',{}); return assistantStateMap<MemoryEntry[]>(assistants,saved,()=>[],Array.isArray) })
   const [prompt, setPrompt] = useState<Record<Person, string>>(() => { const saved=read<Record<string,string>>('ai-home.prompt',{}); return assistantStateMap(assistants,saved,()=>'',v=>typeof v==='string') as Record<Person,string> })
   const [characters, setCharacters] = useState<Record<Person,CharacterCard>>(() => alignCardNames(read<Record<string,CharacterCard>>('ai-home.characters',{}), assistants))
+  const layoutAssistants=useMemo(()=>assistants.map(a=>({id:a.id,name:a.name,avatar:characters[a.id]?.avatar||''})),[assistants,characters])
   // 用户设置按助手隔离：这个助手怎么称呼我、我是谁、有哪些偏好，聊天时注入首条 system 提示。
   const [userSettings,setUserSettings]=useState<Record<Person,UserSettings>>(()=>normalizeUserSettings(read<unknown>(USER_SETTINGS_KEY,null),assistantStateIds(assistants,read<unknown>(USER_SETTINGS_KEY,null))))
   const userSettingsRef=useRef(userSettings)
@@ -4201,7 +4202,7 @@ export default function App() {
     openSubscriptionSignal={openSubscriptionSignal}
     openChatSignal={openChatSignal}
     onViewChange={onLayoutViewChange}
-    assistants={assistants.map(a=>({id:a.id,name:a.name,avatar:characters[a.id]?.avatar||''}))}
+    assistants={layoutAssistants}
     showAssistantEmotion={isLocalMode()}
     userAvatar={userSettings[person]?.avatar||''}
     userName={userSettings[person]?.userName?.trim()||roomName}
