@@ -87,11 +87,11 @@ try{
    return JSON.stringify(centers)
  }
  const navReference=navMeasure()
- for(const destination of ['phone','home']){
-   q('.qj-bottom [data-destination="'+destination+'"]').click()
-   await until(()=>tab()===destination,'无法切换根页面: '+destination)
-   test(navMeasure()===navReference,'两点间距或底部位置随页面变化: '+destination)
- }
+ q('.qj-bottom [data-destination="phone"]').click()
+ await until(()=>q('[data-space-tab]')&&!q('.qj-bottom'),'小手机页仍显示底部分页点')
+ q('.qj-topbar [aria-label="返回"]').click()
+ await until(()=>tab()==='home','无法从小手机返回主页')
+ test(navMeasure()===navReference,'主页两点间距或底部位置变化')
  const hero=q('.qj-home-person.is-main'),side=q('.qj-home-person:not(.is-main)')
 
  test(hero.getBoundingClientRect().height>side.getBoundingClientRect().height&&side.getBoundingClientRect().right>hero.getBoundingClientRect().right,'主副窗没有错落')
@@ -308,7 +308,7 @@ try{
  await until(()=>tab()==='home','回主页失败')
  test(!q('.qj-window-stamp[aria-label^="打开会话 甲正在聊"][data-unread]'),'阅读后邮票仍标未读')
  await openPhone()
- test(tab()==='phone'&&q('.qj-bottom')&&q('.qj-root-swipe'),'小手机没有作为第二根页面')
+ test(!q('.qj-bottom')&&q('[data-space-tab]')&&q('.qj-root-swipe'),'小手机没有作为第二根页面或仍有分页点')
  const swap=q('.qj-topbar [aria-label="切换助手"]')
  test(!swap&&!q('[aria-label="打开侧边栏"]'),'合并桌面不需要助手切换按钮或旧侧边栏')
  q('.phone-launcher-dock [aria-label="私人相册"]').click()
