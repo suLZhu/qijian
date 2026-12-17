@@ -111,7 +111,7 @@ try{
  const first=await until(()=>{const r=panel.querySelector('.qj-token-record');return r&&/用量：126/.test(r.querySelector('summary').textContent)?r:null},'用量记录未落账')
  check(first&&!first.open&&first.querySelector('time').dateTime&&/用量：126/.test(first.querySelector('summary').textContent),'记录未按时间和接口总用量折叠展示：'+(first?[first.open,first.querySelector('time')?.dateTime,first.querySelector('summary')?.textContent].join('/'):'无记录'))
  first.querySelector('summary').click()
- check(panel.querySelector('.qj-token-window-total')?.textContent.includes('窗口总量'),'面板顶部缺窗口总量')
+ check(panel.querySelector('.qj-token-window-total')?.textContent.includes('本窗累计总量'),'面板顶部缺本窗累计总量')
  check(first.open&&['创建组件','世界书','提示词','操作工具'].every(label=>first.querySelector('dl').textContent.includes(label))&&first.querySelector('.qj-token-record-card').textContent.includes('分项为文字估算'),'没有四项估算明细')
  const partRows=[...first.querySelectorAll('dl>div')]
  check(partRows.length===4&&new Set(partRows.map(row=>Math.round(row.getBoundingClientRect().top))).size===4&&partRows.every(row=>{const a=row.querySelector('dt').getBoundingClientRect(),b=row.querySelector('dd').getBoundingClientRect();return b.left>=a.right-1&&Math.abs((a.top+a.bottom)/2-(b.top+b.bottom)/2)<=Math.max(a.height,b.height)/2}),'分项未一行一项或数字掉到下一排')

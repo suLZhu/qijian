@@ -128,8 +128,10 @@ try{
  await until(()=>header()&&q('.qj-chat')?.dataset.conversationId==='chatbar-0'&&q('.qj-compose-input')?.value==='返回后还在的草稿','没有回到原会话或丢失草稿')
  const phone=q('[aria-label="打开小手机"]')
  phone.click()
- await until(()=>q('.phone-launcher-dock')&&!header(),'未打开统一小手机')
- if(q('.qj-topbar button[aria-label="切换助手"]'))throw Error('统一桌面不需要单独切换助手')
+ await until(()=>q('[data-space="public"]')&&!header(),'未打开小手机公共客厅')
+ q('[data-space-tab="space_1"]').click()
+ await until(()=>q('.phone-launcher-dock'),'01 房间缺底部五入口')
+ if(q('.qj-topbar button[aria-label="切换助手"]'))throw Error('小手机不需要单独切换助手')
  }
  q('#result').textContent='PASS'
  if(!statusOnly)root.unmount()

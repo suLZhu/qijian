@@ -59,6 +59,7 @@ try{
   frame.src='/'
   await wait(()=>find('.qj-home-chat-entry'))
   await open('.qj-bottom [data-destination=phone]')
+  await open('[data-space-tab="space_1"]')
   await open('.phone-app-icon[aria-label="记忆回廊"]')
   const stage=await wait(()=>find(pane('corridor')+' .memory-stairs-stage'))
   const win=frame.contentWindow
