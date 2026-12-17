@@ -220,6 +220,15 @@ test('世界书编辑器：去掉粘滞/冷却/延迟，数字可清空，绑定
   assert.match(wb, /className="worldbook-card-title"/)
   assert.match(wb, /worldbook-card-meta/)
   assert.doesNotMatch(wb, /worldbook-card-preview|worldbook-card-detail|已添加的条目/)
+  // 世界书页简化：无自主管理标题/授权下拉/显示已归档/锁定按钮与锁定归档标识，默认可用
+  assert.doesNotMatch(wb, /世界书自主管理|授权范围|AI 世界书权限|显示已归档|worldbook-ai-permission|showArchived|aiPermMode/)
+  assert.doesNotMatch(wb, /已锁定|已归档|AI 自主管理|解锁「|锁定「/)
+  assert.match(wb, /aria-label=\{'编辑「'\+e\.title\+'」'\}/)
+  assert.match(wb, /aria-label=\{'复制「'\+e\.title\+'」'\}/)
+  assert.match(wb, /aria-label=\{'删除「'\+e\.title\+'」'\}/)
+  // 已归档条目默认正常显示（visible 不再按 archivedAt 过滤），重新启用清归档
+  assert.doesNotMatch(wb, /showArchived\|\|!e\.archivedAt/)
+  assert.match(wb, /archivedAt:event\.target\.checked\?undefined:x\.archivedAt/)
 })
 
 test('MCP 服务紧凑显示状态和开关，编辑保留服务绑定', () => {

@@ -1,13 +1,13 @@
-// 世界书自主管理纯逻辑层：权限在客户端实际校验，不靠提示词。
-// 数据模型复用现有 worldEntries（boundCharacters 绑定），新增字段：
+// 世界书工具纯逻辑层：助手默认可管理绑定给自己的世界书，不设授权范围、不锁定。
+// 数据模型复用现有 worldEntries（boundCharacters 绑定），字段：
 // version/updatedAt/archivedAt/category/aiManaged/locked/aiAccess/history。
+// locked/aiAccess 等旧字段只做数据兼容保留，不再限制读写。
 // history 随条目持久化（快照/备份一起走），上限 20 条，含前后内容与差异摘要。
 import { worldEntryMatches } from './worldbookMatch.mjs'
 import { isWorldGroupMuted } from './worldbookGroups.mjs'
 
 export const WORLDBOOK_AI_PERMISSION_KEY = 'ai-home.worldbookAiPermissions.v1'
 export const AI_MANAGED_CATEGORIES = ['自主管理', '表达习惯', '表情包习惯', '相处偏好', '自主生活偏好', '经验', '工具经验', '记忆规则']
-const PROTECTED_CATEGORIES = ['系统', '系统规则', '开发者', '安全', '角色核心', '核心设定', 'system', 'core']
 export const WORLDBOOK_TOOL_NAMES = [
   'worldbook_list', 'worldbook_read', 'worldbook_create', 'worldbook_update',
   'worldbook_archive', 'worldbook_history', 'worldbook_rollback', 'worldbook_preview',
@@ -30,13 +30,9 @@ export const worldEntryVersion = entry => Math.max(1, Math.floor(Number(entry?.v
 export const isArchivedEntry = entry => Boolean(entry?.archivedAt)
 export const isBoundTo = (entry, person) =>
   Array.isArray(entry?.boundCharacters) && entry.boundCharacters.includes(person)
-const isShared = entry => Array.isArray(entry?.boundCharacters) && entry.boundCharacters.length > 1
-const isProtected = entry => Boolean(entry?.locked) || entry?.aiAccess === 'none'
-  || PROTECTED_CATEGORIES.includes(String(entry?.category || '').trim())
 
-// 权限配置（用户在世界书页按助手设置，AI 改不了）：
-// mode: off 关闭 / read 只读 / confirm 修改需确认 / auto 授权范围自主
-// scopes: auto 时允许自主的分类（空=仅 AI 自主管理区）；entryAccess: 分条目覆盖
+// 旧版曾有按助手设置的授权范围（off/read/confirm/auto）。页面已去掉这套设置，
+// 助手默认可用：这里恒返回 auto，存量旧设置不再生效，也无需迁移/删除。
 export function readWorldbookAiPermissions(storage) {
   try {
     const rows = JSON.parse(storage?.getItem(WORLDBOOK_AI_PERMISSION_KEY) || '{}')
@@ -50,46 +46,18 @@ export function writeWorldbookAiPermission(storage, person, permission) {
   return rows
 }
 export function worldbookPermissionFor(storage, person) {
-  const row = readWorldbookAiPermissions(storage)[person]
-  if (!isObj(row)) return { mode: 'auto', scopes: [], entryAccess: {} }
-  return {
-    mode: ['off', 'read', 'confirm', 'auto'].includes(row.mode) ? row.mode : 'auto',
-    scopes: Array.isArray(row.scopes) ? row.scopes.filter(s => typeof s === 'string') : [],
-    entryAccess: isObj(row.entryAccess) ? row.entryAccess : {},
-  }
+  void storage; void person
+  return { mode: 'auto', scopes: [], entryAccess: {} }
 }
 
 // 返回 {decision:'allow'|'confirm'|'deny', reason}
 export function worldbookAccess(entry, person, action, permission) {
-  const perm = permission || { mode: 'auto', scopes: [], entryAccess: {} }
-  if (perm.mode === 'off') return { decision: 'deny', reason: '用户已关闭该助手的世界书自主管理' }
-  if (action === 'create') {
-    if (perm.mode === 'read') return { decision: 'deny', reason: '该助手世界书权限为只读' }
-    if (perm.mode === 'confirm') return { decision: 'confirm', reason: '新建世界书条目需用户确认' }
-    return { decision: 'allow', reason: '授权范围内新建（仅绑定自己）' }
-  }
+  void permission
+  if (action === 'create')
+    return { decision: 'allow', reason: '默认可用：新建条目绑定自己' }
   if (!entry || !isBoundTo(entry, person))
     return { decision: 'deny', reason: '条目不属于当前助手（助手间隔离，他人私有世界书不可见不可改）' }
-  if (action === 'read' || action === 'history' || action === 'preview')
-    return { decision: 'allow', reason: '本人绑定条目可读' }
-  if (isProtected(entry))
-    return { decision: 'deny', reason: '条目已被用户锁定或属于系统/角色核心，AI 不可修改' }
-  if (entry.aiAccess === 'read')
-    return { decision: 'deny', reason: '条目被用户设为 AI 只读' }
-  const entryMode = perm.entryAccess?.[entry.id]
-  if (entryMode === 'none' || entryMode === 'read')
-    return { decision: 'deny', reason: '用户对该条目的分条目权限不允许修改' }
-  if (perm.mode === 'read') return { decision: 'deny', reason: '该助手世界书权限为只读' }
-  if (entryMode === 'write') return { decision: 'allow', reason: '分条目授权可写' }
-  if (perm.mode === 'confirm') return { decision: 'confirm', reason: '修改世界书需用户确认' }
-  // auto：AI 自主管理区与授权分类可自主；共享条目与普通用户条目需确认
-  const category = String(entry.category || '').trim()
-  if (entry.aiManaged || AI_MANAGED_CATEGORIES.includes(category) || perm.scopes.includes(category)) {
-    if (isShared(entry) && !perm.scopes.includes('共享'))
-      return { decision: 'confirm', reason: '共享条目修改需用户确认' }
-    return { decision: 'allow', reason: 'AI 自主管理区/授权分类内自主修改' }
-  }
-  return { decision: 'confirm', reason: '非自主管理区的用户条目，修改需用户确认' }
+  return { decision: 'allow', reason: '默认可用：绑定给自己的条目可直接管理，不锁定、不需确认' }
 }
 
 function snapshotOf(entry) {
@@ -137,7 +105,7 @@ const publicEntry = (entry, person, permission, { full = false, sampleText = '',
     boundCharacters: entry.boundCharacters || [], category: entry.category || '',
     keywords: entry.keywords || '', version: worldEntryVersion(entry), hash: worldEntryHash(entry),
     updatedAt: entry.updatedAt || '', aiManaged: Boolean(entry.aiManaged),
-    locked: Boolean(entry.locked), writeAccess: access.decision, writeReason: access.reason,
+    writeAccess: access.decision, writeReason: access.reason,
     trigger: entry.always ? 'always' : 'keywords',
     injection: { target: entry.target || 'system', position: entry.position || 'tail', depth: entry.depth ?? 4, priority: entry.priority || 0 },
     groupMuted: isWorldGroupMuted(entry),
@@ -164,21 +132,18 @@ function checkConcurrency(entry, args) {
 }
 
 // 主入口：entries 为当前全量，返回 {entries: nextEntries|null, result}
-// nextEntries 为 null 表示只读操作。confirm 由调用方在 decision=confirm 时处理：
-// 先以 {dryRunConfirm:true} 探权限，确认后带 confirmed:true 再调。
+// nextEntries 为 null 表示只读操作。绑定给自己的条目默认直接执行，不弹窗确认。
 export function runWorldbookTool(name, args = {}, { entries = [], person, permission, actor = 'ai', confirmed = false, mountedToolNames = [] } = {}) {
-  const perm = permission || { mode: 'auto', scopes: [], entryAccess: {} }
+  void permission
+  const perm = { mode: 'auto', scopes: [], entryAccess: {} } // 默认可用，旧授权设置不再限制
   const gate = (entry, action) => {
-    if (actor === 'user') return null // 用户本人在 UI 操作，不受 AI 权限限制
+    if (actor === 'user') return null // 用户本人在 UI 操作
     const access = worldbookAccess(entry, person, action, perm)
     if (access.decision === 'deny') throw Error('无权限：' + access.reason)
-    if (access.decision === 'confirm' && !confirmed)
-      return { needsConfirm: true, reason: access.reason }
     return null
   }
   switch (name) {
     case 'worldbook_list': {
-      if (perm.mode === 'off') throw Error('无权限：用户已关闭该助手的世界书自主管理')
       const query = String(args.query || '').trim().toLowerCase()
       const offset = Math.max(0, Math.floor(Number(args.offset) || 0))
       const limit = Math.min(50, Math.max(1, Math.floor(Number(args.limit) || 20)))
@@ -193,7 +158,6 @@ export function runWorldbookTool(name, args = {}, { entries = [], person, permis
     }
     case 'worldbook_read':
     case 'worldbook_search_entries': {
-      if (perm.mode === 'off') throw Error('无权限：用户已关闭该助手的世界书自主管理')
       if (args.id) {
         const entry = findOwned(entries, person, args.id)
         return { entries: null, result: { ok: true, entry: publicEntry(entry, person, perm, { full: true, sampleText: String(args.sampleText || '') }) } }
@@ -215,8 +179,7 @@ export function runWorldbookTool(name, args = {}, { entries = [], person, permis
       const title = clip(String(args.title || args.name || '').trim(), 160)
       const content = clip(String(args.content || '').trim(), 12000)
       if (!title || !content) throw Error('新增世界书条目需要标题和正文')
-      const category = clip(String(args.category || '自主管理').trim(), 40) || '自主管理'
-      if (PROTECTED_CATEGORIES.includes(category)) throw Error('不能把条目建进系统/角色核心分类')
+      const category = clip(String(args.category || '').trim(), 40)
       const entry = {
         id: globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : 'wb-' + Date.now().toString(36),
         title, keywords: clip(String(args.keywords || ''), 500), content,
@@ -258,18 +221,17 @@ export function runWorldbookTool(name, args = {}, { entries = [], person, permis
         next.content = String(next.content || '') + (next.content ? '\n' : '') + args.appendText
       for (const key of ['title', 'keywords', 'content', 'category'])
         if (typeof args[key] === 'string') next[key] = clip(args[key], key === 'content' ? 12000 : key === 'keywords' ? 500 : 160)
-      if (PROTECTED_CATEGORIES.includes(String(next.category || '').trim()) && next.category !== entry.category)
-        throw Error('不能把条目移进系统/角色核心分类')
       for (const key of ['always', 'enabled', 'useRegex', 'caseSensitive'])
         if (typeof args[key] === 'boolean') next[key] = args[key]
       if (['system', 'user', 'assistant'].includes(args.target)) next.target = args.target
       if (['top', 'tail', 'depth'].includes(args.position)) next.position = args.position
       if (Number.isFinite(Number(args.priority)) && args.priority !== undefined) next.priority = Number(args.priority)
       if (Number.isFinite(Number(args.depth)) && args.depth !== undefined) next.depth = Math.max(0, Number(args.depth))
-      // AI 不能改绑定/锁定/权限字段（自扩权防护）：boundCharacters/locked/aiAccess 一律忽略
+      // 绑定不由工具改（新建只绑自己）；locked/aiAccess 旧字段原样保留、不再限制读写
       next.boundCharacters = entry.boundCharacters
       next.locked = entry.locked
       next.aiAccess = entry.aiAccess
+      if (args.enabled === true) next.archivedAt = '' // 重新启用即恢复归档，否则勾选了也不注入
       const stamped = withHistory(entry, next, { actor, reason: args.reason, action: 'update' })
       return { entries: entries.map(e => e.id === entry.id ? stamped : e), result: {
         ok: true, entry: publicEntry(stamped, person, perm, { full: true }),
@@ -362,14 +324,14 @@ export function runWorldbookTool(name, args = {}, { entries = [], person, permis
 }
 
 export const WORLDBOOK_TOOL_DEFS = [
-  { name: 'worldbook_list', description: '列出你自己绑定的世界书条目（ID/名称/启用/分类/版本/读写权限）。按需使用，不是每轮流程。',
+  { name: 'worldbook_list', description: '列出你自己绑定的世界书条目（ID/名称/启用/分类/版本）。默认可用；按需使用，不是每轮流程。',
     properties: { query: { type: 'string', description: '可选关键词过滤' }, offset: { type: 'number' }, limit: { type: 'number', description: '默认20最多50' }, includeArchived: { type: 'boolean' }, sampleText: { type: 'string', description: '可选：给一句示例话，标注哪些条目会命中注入' } } },
   { name: 'worldbook_read', description: '读你自己的世界书条目：给 id 读完整内容，或给 query 搜索。改之前先读最新版本。',
     properties: { id: { type: 'string' }, query: { type: 'string' }, offset: { type: 'number' }, limit: { type: 'number' }, full: { type: 'boolean', description: '搜索时是否带完整正文' }, sampleText: { type: 'string' } } },
-  { name: 'worldbook_create', description: '在你自己的 AI 自主管理区新建世界书条目（表达习惯/表情包习惯/相处偏好/自主生活偏好/经验/工具经验等）。只绑定你自己；系统/角色核心不可建。值得长期保留才建，不把闲聊塞进世界书。',
+  { name: 'worldbook_create', description: '在你自己的世界书里新建条目（表达习惯/表情包习惯/相处偏好/经验/工具经验等）。默认可用、不用先问；只绑定你自己。值得长期保留才建，不把闲聊塞进世界书。',
     properties: { title: { type: 'string' }, content: { type: 'string' }, category: { type: 'string', description: '如 表达习惯/相处偏好/经验' }, keywords: { type: 'string', description: '逗号分隔；常驻则可空' }, always: { type: 'boolean', description: '常驻注入（慎用，费上下文）' }, enabled: { type: 'boolean' }, reason: { type: 'string', description: '修改原因，记入历史' } },
     required: ['title', 'content'] },
-  { name: 'worldbook_update', description: '修改你自己的世界书条目，局部优先：oldText 精确原文替换，或 appendText 追加段落，或改标题/关键词/分类/启用。带 expectedVersion 或 expectedHash 防并发覆盖。锁定/系统/他人条目改不了。',
+  { name: 'worldbook_update', description: '修改你自己的世界书条目，局部优先：oldText 精确原文替换，或 appendText 追加段落，或改标题/关键词/分类/启用。带 expectedVersion 或 expectedHash 防并发覆盖。默认可用、不用先问；他人私有条目改不了。',
     properties: { id: { type: 'string' }, oldText: { type: 'string' }, newText: { type: 'string' }, replaceAll: { type: 'boolean' }, appendText: { type: 'string' }, title: { type: 'string' }, keywords: { type: 'string' }, content: { type: 'string', description: '整段替换正文（优先用 oldText 局部改）' }, category: { type: 'string' }, always: { type: 'boolean' }, enabled: { type: 'boolean' }, expectedVersion: { type: 'number' }, expectedHash: { type: 'string' }, reason: { type: 'string' } },
     required: ['id'] },
   { name: 'worldbook_archive', description: '归档（软删除）你自己的世界书条目，可恢复；restore=true 恢复。永久删除只有用户能做。',

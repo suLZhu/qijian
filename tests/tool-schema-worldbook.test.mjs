@@ -4,7 +4,7 @@ import { compactToolSchemaPreserving, repairKnownToolSchema, summarizeToolDescri
   normalizeToolArguments, requiredArgumentProblem, classifyToolFailure, toolFailurePolicy,
   toolCallSignature } from '../src/toolSchema.mjs'
 import { loadChatMcpMount, clearChatMcpCatalogCache } from '../src/chatMcpMount.mjs'
-import { runWorldbookTool, worldbookAccess } from '../src/worldbookTools.mjs'
+import { runWorldbookTool, worldbookAccess, worldbookPermissionFor } from '../src/worldbookTools.mjs'
 import { buildContextDiagnose } from '../src/contextDiagnose.mjs'
 import { appendToolDebug, loadToolDebug } from '../src/toolDebug.mjs'
 
@@ -103,7 +103,7 @@ const entry = (over = {}) => ({
 })
 const perm = { mode: 'auto', scopes: [], entryAccess: {} }
 
-test('世界书自主管理全流程：create/list/read/update/history/rollback/archive/preview', () => {
+test('世界书全流程：create/list/read/update/history/rollback/archive/preview', () => {
   let entries = [entry()]
   let out = runWorldbookTool('worldbook_create',
     { title: '表情包习惯', content: '开心时发猫猫头。', category: '表情包习惯', keywords: '表情包', reason: '记习惯' },
@@ -162,31 +162,56 @@ test('世界书自主管理全流程：create/list/read/update/history/rollback/
   assert.ok(out.result.length.approxTokens > 0)
 })
 
-test('世界书权限：隔离/锁定/只读/需确认/AI 不能自扩权', () => {
+test('世界书默认可用：不锁定、不设授权范围，旧设置不拦；他人私有仍隔离', () => {
   const entries = [entry(), entry({ id: 'e2', boundCharacters: ['assistant-yanshuo'], title: '言朔的' }),
-    entry({ id: 'e3', locked: true, title: '核心' }), entry({ id: 'e4', category: '设定', aiManaged: false, title: '用户条目' })]
-  // 他人条目不可见不可改
+    entry({ id: 'e3', locked: true, aiAccess: 'none', category: '系统', aiManaged: false, title: '旧锁定条目' }),
+    entry({ id: 'e4', category: '设定', aiManaged: false, title: '用户条目' }),
+    entry({ id: 'e5', archivedAt: '2026-12-01T00:00:00.000Z', enabled: false, title: '旧归档条目' }),
+    entry({ id: 'e6', boundCharacters: ['assistant-yanweixi', 'assistant-yanshuo'], aiManaged: false, title: '共享条目' })]
+  // 他人私有条目仍不可见不可改（绑定语义保留）
   assert.throws(() => runWorldbookTool('worldbook_read', { id: 'e2' },
     { entries, person: 'assistant-yanweixi', permission: perm }), /不属于当前助手/)
-  const list = runWorldbookTool('worldbook_list', {}, { entries, person: 'assistant-yanweixi', permission: perm })
+  const list = runWorldbookTool('worldbook_list', { includeArchived: true }, { entries, person: 'assistant-yanweixi', permission: perm })
   assert.ok(!list.result.items.some(i => i.id === 'e2'))
-  // 锁定拒绝
-  assert.throws(() => runWorldbookTool('worldbook_update', { id: 'e3', content: '改' },
-    { entries, person: 'assistant-yanweixi', permission: perm }), /锁定/)
-  // 只读拒绝写
-  assert.throws(() => runWorldbookTool('worldbook_update', { id: 'e1', content: '改' },
-    { entries, person: 'assistant-yanweixi', permission: { mode: 'read', scopes: [], entryAccess: {} } }), /只读/)
-  // 非自主区需确认
-  const need = runWorldbookTool('worldbook_update', { id: 'e4', content: '改' },
-    { entries, person: 'assistant-yanweixi', permission: perm })
-  assert.equal(need.result.needsConfirm, true)
-  assert.equal(need.entries, null)
-  // AI 改绑定/锁定字段被忽略
-  const out = runWorldbookTool('worldbook_update',
-    { id: 'e1', appendText: '补充。', boundCharacters: ['assistant-yanshuo'], locked: false },
+  assert.ok(list.result.items.some(i => i.id === 'e5')) // 归档条目不丢，可查可恢复
+  // 已锁定/系统分类/aiAccess=none 的旧条目现在可直接改，字段原样保留
+  let out = runWorldbookTool('worldbook_update', { id: 'e3', content: '改好了。' },
+    { entries, person: 'assistant-yanweixi', permission: perm, actor: 'assistant-yanweixi' })
+  assert.equal(out.entries.find(e => e.id === 'e3').content, '改好了。')
+  assert.equal(out.entries.find(e => e.id === 'e3').locked, true)
+  assert.equal(out.result.entry.locked, undefined) // 不再向助手报锁定状态
+  assert.equal(out.result.entry.writeAccess, 'allow')
+  // 普通用户条目与共享条目不再需确认，直接改
+  for (const id of ['e4', 'e6']) {
+    out = runWorldbookTool('worldbook_update', { id, appendText: '补充。' },
+      { entries, person: 'assistant-yanweixi', permission: perm, actor: 'assistant-yanweixi' })
+    assert.equal(out.result.ok, true, id)
+    assert.equal(out.result.needsConfirm, undefined, id)
+  }
+  // 旧授权设置（off/read/confirm、分条目 none）全部不再限制，存量设置恒按 auto
+  for (const mode of ['off', 'read', 'confirm']) {
+    assert.equal(worldbookAccess(entry(), 'assistant-yanweixi', 'update',
+      { mode, scopes: [], entryAccess: { e1: 'none' } }).decision, 'allow', mode)
+    out = runWorldbookTool('worldbook_update', { id: 'e1', appendText: mode + '。' },
+      { entries, person: 'assistant-yanweixi', permission: { mode, scopes: [], entryAccess: { e1: 'none' } } })
+    assert.equal(out.result.ok, true, mode)
+  }
+  const storedOff = { getItem: () => JSON.stringify({ 'assistant-yanweixi': { mode: 'off', scopes: [], entryAccess: {} } }) }
+  assert.equal(worldbookPermissionFor(storedOff, 'assistant-yanweixi').mode, 'auto')
+  // 新建默认可用（旧 off 也不拦）
+  out = runWorldbookTool('worldbook_create', { title: '新条目', content: '内容。' },
+    { entries, person: 'assistant-yanweixi', permission: { mode: 'off', scopes: [], entryAccess: {} } })
+  assert.equal(out.result.ok, true)
+  // 归档条目重新启用即恢复（清 archivedAt），否则勾选了也不注入
+  out = runWorldbookTool('worldbook_update', { id: 'e5', enabled: true },
+    { entries, person: 'assistant-yanweixi', permission: perm, actor: 'assistant-yanweixi' })
+  assert.ok(!out.entries.find(e => e.id === 'e5').archivedAt)
+  assert.equal(out.entries.find(e => e.id === 'e5').enabled, true)
+  // 工具不能改绑定（新建只绑自己）
+  out = runWorldbookTool('worldbook_update',
+    { id: 'e1', appendText: '补充。', boundCharacters: ['assistant-yanshuo'] },
     { entries, person: 'assistant-yanweixi', permission: perm, actor: 'assistant-yanweixi' })
   assert.deepEqual(out.entries.find(e => e.id === 'e1').boundCharacters, ['assistant-yanweixi'])
-  assert.equal(worldbookAccess(entry(), 'assistant-yanweixi', 'update', { mode: 'off', scopes: [], entryAccess: {} }).decision, 'deny')
 })
 
 test('context_diagnose 结构完整且不暴露正文/密钥', () => {

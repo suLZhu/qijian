@@ -2755,17 +2755,11 @@ export default function App() {
                 mountedToolNames:eligibleTools.map(tool=>toolRoutes.get(tool.function.name)?.name??tool.function.name),
               }))
             }else if(localWorldbookTool){
-              // 权限客户端实际校验（worldbookTools），confirm 决策才弹窗；
+              // 世界书默认可用（worldbookTools），不设授权范围、不锁定、不弹窗确认；
               // 多工具同轮用 ref 读最新条目，写后立即更新 ref+state+持久化 effect。
               const permission=worldbookPermissionFor(localStorage,target)
               const mountedToolNames=eligibleTools.map(tool=>toolRoutes.get(tool.function.name)?.name??tool.function.name)
-              let outcome=runWorldbookTool(call.function.name,args,{entries:worldEntriesRef.current,person:target,permission,actor:target,mountedToolNames})
-              if(outcome.result?.needsConfirm){
-                const confirmed=!document.hidden&&await confirmDialog({title:'世界书修改确认',
-                  message:displayName(target)+' 想修改世界书：'+outcome.result.reason+'。允许本次吗？',confirmLabel:'允许'})
-                if(!confirmed)throw Error('用户未确认世界书修改，未执行，不要重复请求同一修改')
-                outcome=runWorldbookTool(call.function.name,args,{entries:worldEntriesRef.current,person:target,permission,actor:target,confirmed:true,mountedToolNames})
-              }
+              const outcome=runWorldbookTool(call.function.name,args,{entries:worldEntriesRef.current,person:target,permission,actor:target,mountedToolNames})
               if(outcome.entries){
                 worldEntriesRef.current=outcome.entries as WorldEntry[]
                 setWorldEntries(outcome.entries as WorldEntry[])

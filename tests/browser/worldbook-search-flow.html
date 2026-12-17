@@ -66,10 +66,11 @@ try{
  for(const container of [q('.qj-settings-page'),q('.worldbook-panel'),folded])check(getComputedStyle(container).backgroundColor==='rgba(0, 0, 0, 0)','世界书仍有额外底板：'+container.className)
  const meta=el=>[...el.querySelectorAll('.worldbook-card-meta > span')].map(span=>span.textContent).join('|')
  check(!q('.worldbook-list-page h3,.worldbook-list-page h4'),'列表仍有重复标题或数量标题')
+ check(!q('.worldbook-ai-permission')&&!document.body.textContent.includes('世界书自主管理')&&!document.body.textContent.includes('授权范围')&&!document.body.textContent.includes('显示已归档')&&![...document.querySelectorAll('.worldbook-card-actions button')].some(b=>['锁定','解锁'].includes(b.textContent.trim())),'世界书页仍有自主管理/授权/归档勾选/锁定按钮')
  check(q('.worldbook-card-title',folded).textContent===aName&&q('.worldbook-card-title',alwaysRow).textContent===bName,'标题混入触发方式')
  check(meta(folded)==='关键词|优先级 0|扫描 0|系统提示词|尾部|v1'&&meta(alwaysRow)==='常驻|优先级 0|扫描 4|系统提示词|深度 4|v1','触发方式未按真实设置单独显示，或摘要顺序错了：'+meta(folded)+' / '+meta(alwaysRow))
  check(!folded.textContent.includes('UniqueKey')&&!alwaysRow.textContent.includes('保留关键词')&&!folded.textContent.includes('甲的正文特征'),'列表泄露了关键词或正文')
- check(!q('.worldbook-entry-card [aria-expanded],.worldbook-card-preview,.worldbook-card-detail')&&q('.worldbook-card-actions',folded).children.length===4,'仍有展开入口，或列表操作缺失')
+ check(!q('.worldbook-entry-card [aria-expanded],.worldbook-card-preview,.worldbook-card-detail')&&q('.worldbook-card-actions',folded).children.length===3,'仍有展开入口，或列表操作不是编辑/复制/删除三项')
  const enabledBox=q('input[type=checkbox]',folded)
  check(enabledBox.checked&&getComputedStyle(enabledBox).backgroundColor==='rgb(255, 255, 255)'&&
    getComputedStyle(enabledBox,'::after').borderRightColor==='rgb(17, 17, 17)','列表勾选框不是白底黑勾')
