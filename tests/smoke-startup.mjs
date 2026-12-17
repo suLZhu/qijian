@@ -262,7 +262,7 @@ try {
   // 207 精修几何：索引签中上部贴边且压过快捷栏把手可点、底部无分页点、
   // 日历/游戏上下两张卡且右侧留白避开索引签。
   assert.equal(await page.$('.qj-bottom'),null,'mini phone should not carry bottom pagination dots')
-  // 等空间入场动画（translateX）结束再量几何，否则卡片右留白被动画吃掉。
+  // 等空间入场动画（translateX 290ms）结束再量几何，否则卡片右留白被动画吃掉。
   await page.waitForFunction(()=>{
     const cal=document.querySelector('.qj-circle-mini-calendar')?.getBoundingClientRect()
     return cal&&innerWidth-cal.right>=36
