@@ -205,11 +205,11 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
   function switchSpace(spaceId:SpaceId){
     if(launcherScroll.current)scrollTops.current[mini.activeSpaceId]=launcherScroll.current.scrollTop
     onSelect(null);setChoice(null)
-    const next=enterSpace(mini,spaceId)
+    const next=enterSpace(readMiniPhoneState(assistants),spaceId)
     setMini(next);saveMiniPhoneState(next)
   }
   function setOpenFolder(id:string|null){
-    const next={...mini,openFolderId:id}
+    const next={...readMiniPhoneState(assistants),openFolderId:id}
     setMini(next);saveMiniPhoneState(next)
   }
   async function toggleAudience(app:DesktopApp,shared:boolean){
@@ -330,7 +330,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
         for(let i=0;i<data.length;i+=4){r+=data[i];g+=data[i+1];b+=data[i+2];n++}
         const hex='#'+[r/n,g/n,b/n].map(v=>Math.round(v).toString(16).padStart(2,'0')).join('')
         if(hex!==space.themeBgColor){
-          const next=JSON.parse(JSON.stringify(mini)) as MiniPhoneState
+          const next=JSON.parse(JSON.stringify(readMiniPhoneState(assistants))) as MiniPhoneState
           next.spaces[space.id].themeBgColor=hex
           next.spaces[space.id].wallpaper={...next.spaces[space.id].wallpaper}
           setMini(next);saveMiniPhoneState(next)
