@@ -30,7 +30,7 @@ try{
  const before=JSON.stringify(await memoryTransaction(a))
  root.render(React.createElement(App))
  await openSettings()
- await click(()=>qa('.qj-row span').find(n=>n.textContent==='记忆管理'),'找不到记忆管理')
+ await click(()=>qa('.qj-settings-cell span').find(n=>n.textContent==='记忆管理'),'找不到记忆管理')
  await until(()=>row('最新的记录'),'新月份未默认展开')
  assert(fold('2027年','year')?.getAttribute('aria-expanded')==='true'&&fold('2026年','year')?.getAttribute('aria-expanded')==='false','年份默认折叠不正确')
  assert(!row('旧年的原话')&&!row('年初的记录'),'未展开月份的明细不该挂载')

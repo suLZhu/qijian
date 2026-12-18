@@ -37,7 +37,7 @@ try {
   test(px(chat,'paddingTop')===32&&!q('.qj-drawer-layer,[aria-label="打开侧边栏"]'),'聊天侧栏或安全区错误')
   chat.querySelector('[aria-label="返回"]').click()
   await openSettings()
-  const row=await until(()=>q('.qj-settings-page .qj-row'))
+  const row=await until(()=>q('.qj-settings-page .qj-settings-cell'))
   test(rect(row).height>=44&&rect(row).height<=48,'设置列表行未使用紧凑标准')
   test(px(q('.qj-settings-page'),'paddingTop')===8,'重复的二级页留白')
   test(q('.qj-main').scrollWidth<=q('.qj-main').clientWidth+1,'设置页横向溢出')

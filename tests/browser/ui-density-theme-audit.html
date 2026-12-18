@@ -24,7 +24,7 @@ function audit(label){
  const top=q('.qj-topbar')
  const settingsSurface=view.dataset.settingsSurface
  if(settingsSurface){
-   for(const node of [top,panel,q('.qj-row-group'),q('.qj-settings-switch-assistant')].filter(Boolean)){
+   for(const node of [top,panel,q('.qj-settings-grid'),q('.qj-settings-switch-assistant')].filter(Boolean)){
      check(getComputedStyle(node).backgroundColor==='rgba(0, 0, 0, 0)',label+' 叠底 '+node.className)
    }
  }

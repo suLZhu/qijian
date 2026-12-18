@@ -19,7 +19,7 @@ try {
  const root=createRoot(get('#app'))
  root.render(React.createElement(App))
  await openSettings()
- await click(()=>byText('.qj-row span','工具箱'),'未加载诊断与维护')
+ await click(()=>byText('.qj-settings-cell span','工具箱'),'未加载诊断与维护')
  await click(()=>byText('.qj-settings-tabs button','工具'),'未找到工具看板')
  const dashboard=await eventually(()=>get('.tool-dashboard'),'工具看板未出现')
  if(dashboard.textContent.includes('记忆治理')||get('.tool-dash-memory',dashboard))throw Error('看板仍重复挂载记忆治理')
@@ -47,7 +47,7 @@ try {
  await click(()=>byText('.tool-dash-run-cancel','取消',advanced),'取消入口丢失')
  await eventually(()=>listLocalAgentRuns().some(run=>run.prompt===text&&run.status==='cancelled'),'任务未通过取消接口更新')
  await click(()=>get('.qj-topbar [aria-label="返回"]'),'无法回到设置')
- await click(()=>byText('.qj-row span','记忆管理'),'独立记忆管理入口丢失')
+ await click(()=>byText('.qj-settings-cell span','记忆管理'),'独立记忆管理入口丢失')
  await eventually(()=>get('[aria-label="记忆治理"]'),'独立记忆治理页面未加载')
  get('#result').textContent='PASS'
  root.unmount()

@@ -12,7 +12,7 @@ try{
  const root=createRoot(q('#app'));root.render(React.createElement(Demo));await wait(200)
  await openSettings();await wait(80)
  for(const [section,tab] of [['模型渠道','生图'],['世界书与 MCP','SKILL'],['外观与聊天','聊天展示'],['记忆管理','记忆管理'],['工具箱','工具看板']]){
-  find('.qj-row span',section).click();await wait(120)
+  find('.qj-settings-cell span',section).click();await wait(120)
   const tabButton=find('.qj-settings-tabs button',tab)
   if(tabButton){tabButton.click();await wait(100)}
   const switchButton=q('.qj-topbar [aria-label="切换助手"]')
@@ -23,7 +23,7 @@ try{
   if(!q('[data-person="'+target+'"]'))throw Error(section+'/'+tab+' 内容未随助手切换')
   q('.qj-topbar [aria-label="返回"]').click();await wait(80)
  }
- find('.qj-row span','自主生活').click();await wait(120)
+ find('.qj-settings-cell span','自主生活').click();await wait(120)
  find('.qj-settings-tabs button','自主生活').click();await wait(80)
  if(q('.qj-topbar [aria-label="切换助手"]'))throw Error('自主生活不应出现重复助手切换胶囊')
  for(const person of ['b','a']){

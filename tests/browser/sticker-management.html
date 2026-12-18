@@ -31,7 +31,7 @@ const root=createRoot(q('#app'))
 async function click(selector,msg){(await until(()=>q(selector),msg||selector)).click()}
 async function settings(){
  await openSettings()
- ;(await until(()=>button('.qj-row span','外观与聊天'),'找不到聊天展示')).click()
+ ;(await until(()=>button('.qj-settings-cell span','表情包'),'找不到聊天展示')).click()
  const tab=await until(()=>button('.qj-settings-tabs button','表情包管理'),'没有独立表情包管理标签')
  const names=[...tab.parentElement.querySelectorAll('button')].map(el=>el.textContent.trim())
  check(names.join('/')==='全局主题/聊天展示/表情包管理/Token量','标签不是按要求横排')

@@ -25,8 +25,8 @@ try{
  root.render(React.createElement(AppLayout,{assistants:[{id:'a',name:'甲'},{id:'b',name:'乙'}],person:'a',
   renderSettings:(section,target)=>section==='SKILL'?React.createElement(SkillWorkbench,{key:target,person:target}):null}))
  await openSettings()
- ;(await until(()=>button('.qj-row span','世界书与 MCP'),'世界书与 MCP 入口缺失')).click()
- ;(await until(()=>button('.qj-settings-tabs button','SKILL'),'SKILL 入口缺失')).click()
+ ;(await until(()=>button('.qj-settings-cell span','SKILL'),'世界书与 MCP 入口缺失')).click()
+ 
  const toolbar=await until(()=>q('.skill-toolbar'),'没有紧凑工具条')
  const controls=[...toolbar.querySelectorAll('input[type=search],button')].map(el=>el.getBoundingClientRect())
  if(controls.length!==3||Math.max(...controls.map(rect=>rect.bottom))-Math.min(...controls.map(rect=>rect.top))>38)throw Error('搜索和操作没有排在一行')

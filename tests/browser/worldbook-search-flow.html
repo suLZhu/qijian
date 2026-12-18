@@ -58,7 +58,7 @@ try{
  }
  root.render(React.createElement(App))
  await openSettings()
- await click(()=>exact('.qj-row span','世界书与 MCP'),'没有世界书设置')
+ await click(()=>exact('.qj-settings-cell span','世界书'),'没有世界书设置')
  await until(()=>row(aName),'世界书数据没有显示')
  check(!search()&&count()===2,'世界书不应默认显示搜索栏')
  check(!q('.world-entry-current-binding')&&!q('.worldbook-list').textContent.includes('未关联'),'仍显示容易误解的关联标记')

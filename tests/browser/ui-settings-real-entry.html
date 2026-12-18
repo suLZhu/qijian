@@ -36,26 +36,26 @@ try {
  q('.qj-topbar [aria-label=返回]').click();await wait(120);
  await openSettings();await wait(200);
  const paper=q('.qj-preview[data-settings-surface="index"]')
- const rows=[...paper.querySelectorAll('.qj-row')]
- if(rows.length!==7||paper.querySelectorAll('nav.qj-row-group').length!==1||!!paper.querySelector('.qj-row-group :is(h1,h2,h3,h4)')||rows.some(row=>row.parentElement!==paper.querySelector('nav.qj-row-group'))||rows.some(row=>!row.querySelector('.qj-settings-row-icon')||row.querySelector('small')||row.getBoundingClientRect().height<40))throw Error('设置目录入口、隐藏说明、图标或点击热区不正确')
+ const rows=[...paper.querySelectorAll('.qj-settings-cell')]
+ if(rows.length!==7||paper.querySelectorAll('nav.qj-settings-grid').length!==1||!!paper.querySelector('.qj-settings-grid :is(h1,h2,h3,h4)')||rows.some(row=>row.parentElement!==paper.querySelector('nav.qj-settings-grid'))||rows.some(row=>!row.querySelector('.qj-settings-row-icon')||row.querySelector('small')||row.getBoundingClientRect().height<40))throw Error('设置目录入口、隐藏说明、图标或点击热区不正确')
  if(rows.map(row=>row.textContent.trim()).join('/')!=='外观与聊天/模型渠道/世界书与 MCP/记忆管理/自主生活/工具箱')throw Error('一级设置短标题或顺序不正确')
  if(getComputedStyle(paper).backgroundColor!=='rgb(247, 243, 236)'||getComputedStyle(paper,'::before').backgroundImage==='none')throw Error('设置目录暖纸底或压纹未生效')
  if(paper.querySelector('[aria-label="打开侧边栏"],[aria-label="切换助手"]'))throw Error('设置目录多出侧边栏或助手切换')
- find('.qj-row span','模型渠道').click();await wait(200);find('.qj-settings-tabs button','生图').click();await wait(200);
+ find('.qj-settings-cell span','模型渠道').click();await wait(200);find('.qj-settings-tabs button','生图').click();await wait(200);
  if(!q('.qj-preview[data-settings-surface="detail"] .qj-topbar [aria-label="切换助手"]'))throw Error('生图页的助手切换丢失');
  const modelTabs=q('.qj-settings-tabs');
  if([...modelTabs.querySelectorAll('button')].map(x=>x.textContent).join('/')!=='供应商/生图/语音/听觉')throw Error('模型渠道标签不正确');
  assertTabs(modelTabs,'生图');
  q('.qj-topbar [aria-label=返回]').click();await wait(120);
- find('.qj-row span','世界书与 MCP').click();await wait(250);
+ find('.qj-settings-cell span','世界书与 MCP').click();await wait(250);
  const world=find('.qj-settings-tabs button','世界书');if(world){world.click();await wait(300)}
  const add=q('[aria-label="添加世界书"]');if(!add)throw Error('找不到添加世界书入口');add.click();await wait(150);
  const grid=q('.world-editor-grid');if(getComputedStyle(grid).gridTemplateColumns.split(' ').length!==1)throw Error('世界书表单未采用单列');if(getComputedStyle(q('.world-editor')).borderTopStyle!=='none')throw Error('世界书编辑区仍有卡片边框');
  assertCheck(q('.world-switch-row input[type=checkbox]'),'世界书');
  const editorBack=find('button','返回');if(editorBack){editorBack.click();await wait(100)}
  q('.qj-topbar [aria-label=返回]').click();await wait(200);
- if(!find('.qj-row span','外观与聊天')) {q('.qj-topbar [aria-label=返回]')?.click();await wait(200)}
- const chat=find('.qj-row span','外观与聊天');if(!chat)throw Error('未回到设置列表');chat.click();await wait(200);
+ if(!find('.qj-settings-cell span','外观与聊天')) {q('.qj-topbar [aria-label=返回]')?.click();await wait(200)}
+ const chat=find('.qj-settings-cell span','外观与聊天');if(!chat)throw Error('未回到设置列表');chat.click();await wait(200);
  const display=find('.qj-settings-tabs button','聊天展示');if(display){display.click();await wait(250)}
  const displayChecks=[...document.querySelectorAll('.chat-display-option input[type=checkbox]')];
  if(!displayChecks.length)throw Error('聊天展示勾选项缺失')
@@ -93,7 +93,7 @@ try {
  }
 
  q('.qj-topbar [aria-label=返回]').click();await wait(150);
- ;(await eventually(()=>find('.qj-row span','记忆管理'),'找不到记忆管理入口')).click();
+ ;(await eventually(()=>find('.qj-settings-cell span','记忆管理'),'找不到记忆管理入口')).click();
  ;(await eventually(()=>find('.memory-tabs [role=tab]','配置与维护'),'找不到整理配置')).click();
  ;(await eventually(()=>find('.memory-config-fold>summary','自动整理开关与条件'),'找不到自动整理')).click();await wait(100);
  const memoryToggle=q('[aria-label="自动整理开关"]');

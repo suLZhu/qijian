@@ -94,9 +94,9 @@ try{
   if(siblingAfter.find(row=>row.id==='fixture-sibling-open')?.lifecycle!=='active')throw Error('自动维护误归档了未完事项')
   if(readLocalAuto(sibling).autoConfirm||readLocalAuto(sibling).archiveAfterDays!==90)throw Error('之前明确配置的规则被覆盖')
   await openSettings()
-  ;(await until(()=>text('.qj-row span','记忆管理'),'找不到记忆管理')).click()
+  ;(await until(()=>text('.qj-settings-cell span','记忆维护'),'找不到记忆管理')).click()
   if(q('.memory-auto-rule-disclosure'))throw Error('默认规则仍占用记录页')
-  ;(await until(()=>text('.memory-tabs [role=tab]','配置与维护'),'缺少配置与维护')).click()
+  
   ;(await until(()=>text('.memory-config-fold>summary','自动整理开关与条件'),'缺少自动整理')).click()
   ;(await until(()=>text('.memory-config-fold>summary','夜梦回响每晚做梦'),'缺少夜梦回响')).click()
   const direct=q('.memory-auto-run')

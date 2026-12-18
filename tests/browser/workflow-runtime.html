@@ -96,7 +96,7 @@ try{
  check(localStorage.getItem('ai-home.local.tasks')===legacyBytes,'旧调度行被改写')
  // Settings entry: autonomy panel with create/edit/cancel, migrate old timers.
  await openSettings()
- ;(await until(()=>node('.qj-row span','自主生活'),'自主生活导航缺失')).click()
+ ;(await until(()=>node('.qj-settings-cell span','生活日常'),'自主生活导航缺失')).click()
  await until(()=>q('.workflow-panel')?.textContent.includes('工作流'),'缺少定时面板')
  check([...document.querySelectorAll('button')].some(b=>b.textContent.includes('新建工作流')||document.querySelector('[aria-label="新建工作流"]')),'缺少新建入口')
  // One-click migration: daily->routine, interval/silence->checkpoint, manual/disabled skipped.
@@ -117,10 +117,10 @@ try{
  check(localStorage.getItem('ai-home.local.tasks')===legacyBytes,'迁移改写了旧调度行')
  if(q('.setup-later')){q('.setup-later').click();await until(()=>!q('.setup-sheet'),'权限提示未关闭')}
  check(handleBack(),'工作流返回未响应')
- await until(()=>node('.qj-row span','自主生活'),'未回设置')
+ await until(()=>node('.qj-settings-cell span','生活日常'),'未回设置')
  // Shade entry opens autonomy panel.
  q('.qj-shade-trigger').click()
- ;(await until(()=>q('.qj-shade-actions [aria-label="自主生活"]'),'快捷栏未显示自主生活入口')).click()
+ ;(await until(()=>q('.qj-shade-actions [aria-label="工作流"]'),'快捷栏未显示自主生活入口')).click()
  await until(()=>q('.workflow-panel')?.textContent.includes('工作流'),'快捷入口没打开定时面板')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)+' :: '+JSON.stringify(readWorkflows().map(({id,lastRun})=>({id,lastRun})))+' :: '+(q('.workflow-note[role=status]')?.textContent||'')+' :: '+calls.length}

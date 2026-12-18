@@ -53,7 +53,7 @@ try{
  functional.click()
  await until(()=>savedUsage().usage==='function','不能再次切到功能')
  back();await until(()=>button('添加供应商'),'详情未返回列表')
- back();await hit('模型渠道');await hit('听觉')
+ back();await hit('模型管理');await hit('听觉')
  await until(()=>q('.qj-settings-tabs'),'听觉页未显示')
  if([...q('.qj-settings-tabs').querySelectorAll('button')].map(b=>b.textContent.trim()).join('/')!=='供应商/生图/语音/听觉')throw Error('模型渠道页签不正确或仍重复保留聚合管理')
  await until(()=>q('.hearing-settings'),'听觉设置未显示')

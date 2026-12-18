@@ -29,7 +29,7 @@ try{
  const banner=await until(()=>q('.qj-settings-banner'),'设置没有固定横幅')
  check(document.body.classList.contains('plain-base'),'未进入素胚模式')
  check(read(banner).borderBottomStyle==='solid','素胚分隔线不是实线')
- await until(()=>clear('.qj-row-group')&&clear('.qj-row'),'设置一级列表出现叠底')
+ await until(()=>clear('.qj-settings-grid')&&clear('.qj-settings-cell'),'设置一级列表出现叠底')
  const assertFullTitlePrint=()=>{
    return // 素胚模式：标题区作画冻结
    const bar=q('.qj-topbar'),art=bar.querySelector('.qj-paper-header-print'),main=q('.qj-main')
@@ -39,11 +39,11 @@ try{
      '插画未横铺标题区或添加了额外高度')
    check(!bar.querySelector('.qj-top-title')&&read(art).pointerEvents==='none','插画加回了标题或遮挡控件')
  }
- await entry('外观与主题')
+ await entry('全局主题')
  assertFullTitlePrint()
  back()
 
- await entry('外观与主题');await tab('聊天展示');assertFullTitlePrint()
+ await entry('聊天展示');assertFullTitlePrint()
  const switcher=await until(()=>q('.qj-settings-switch-assistant'),'助手切换不见了')
  check(clear(switcher)&&read(switcher).borderBottomWidth==='0px','助手切换仍有底色或外框')
  check(clear('.qj-settings-page')&&clear('.settings-chat-injection'),'信息注入出现不透明底板')
@@ -116,7 +116,7 @@ try{
  check(dockAtBottom(),'滚动时按钮位置发生变化')
 
  back();await until(()=>q('.vendor-kelivo-provider-list'),'模型设置未返回渠道列表')
- back();await entry('工具箱');await tab('工具')
+ back();await entry('工具看板')
  const policy=await until(()=>q('.tool-dash-policy .tool-dash-chip-row'),'工具权限行未加载')
  check(clear(policy),'工具权限筛选仍有整块底色')
  q('#result').textContent='PASS';root.unmount()

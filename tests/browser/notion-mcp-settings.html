@@ -18,7 +18,7 @@ try{
  localStorage.setItem('ai-home.assistants',JSON.stringify([{id:'assistant-yanweixi',name:'小晏'},{id:'assistant-yanshuo',name:'言朔'}]))
  const root=createRoot(q('#app'));root.render(React.createElement(App))
  await openSettings()
- ;(await until(()=>q('.qj-row[data-settings-entry="世界书与 MCP"]'),'打开资源设置')).click()
+ ;(await until(()=>q('.qj-settings-cell[data-settings-entry="世界书与 MCP"]'),'打开资源设置')).click()
  ;(await until(()=>[...document.querySelectorAll('.qj-settings-tabs [role=tab]')].find(x=>x.textContent.trim()==='MCP'),'找到 MCP 标签')).click()
  ;(await until(()=>q('.mcp-list-head .mcp-notion-link'),'找到 Notion 按钮')).click()
  const cancel=await until(()=>q('.mcp-notion-status button'),'授权状态没有取消')

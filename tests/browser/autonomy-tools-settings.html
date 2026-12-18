@@ -13,10 +13,9 @@ const back=()=>q('.qj-topbar button[aria-label="返回"]').click()
 try{
  const root=createRoot(q('#app'));root.render(React.createElement(App))
  await openSettings()
- const home=[...document.querySelectorAll('.qj-row span')].map(e=>e.textContent)
- if(home.filter(x=>x==='自主生活').length!==1||home.includes('应用锁')||['自主与工具','工作流','工具与扩展','主动任务'].some(x=>home.includes(x)))throw Error('应用锁仍单列，或有重复工作流入口')
- await hit('.qj-row span','外观与聊天')
- await hit('.qj-settings-tabs [role=tab]','聊天展示')
+ const home=[...document.querySelectorAll('.qj-settings-cell span')].map(e=>e.textContent)
+ if(home.filter(x=>x==='生活日常').length!==1||home.includes('应用锁')||['自主与工具','工作流','工具与扩展','主动任务'].some(x=>home.includes(x)))throw Error('应用锁仍单列，或有重复工作流入口')
+ await hit('.qj-settings-cell span','聊天展示')
  const flag=await until(()=>q('.chat-display-checks input[aria-label="工具"]'),'工具开关缺失')
  const before=flag.checked;flag.click()
  await until(()=>JSON.parse(localStorage.getItem('ai-home.chatDisplay')||'{}').toolsEnabled===!before,'开关未写入现有设置')
@@ -24,7 +23,7 @@ try{
  await hit('[role=option]','5 轮')
  await until(()=>JSON.parse(localStorage.getItem('ai-home.chatDisplay')).toolRoundLimit===5,'最大轮数未写入现有设置')
  back()
- await hit('.qj-row span','自主生活')
+ await hit('.qj-settings-cell span','生活日常')
  await until(()=>q('.workflow-panel')?.textContent.includes('工作流')&&q('.workflow-list'),'定时面板不见了')
  if(![...document.querySelectorAll('button')].some(b=>b.textContent.includes('新建工作流')||document.querySelector('[aria-label="新建工作流"]')))throw Error('缺少新建入口')
  await hit('.qj-settings-tabs [role=tab]','自主生活')
@@ -47,7 +46,7 @@ try{
    appLockApps:()=>JSON.stringify([{label:'示例应用',pkg:'test.lock.app',locked:false}]),
    appLockSetLocked:()=>{lockWrites++;return JSON.stringify({ok:true})},
  }
- await hit('.qj-row span','工具箱')
+ await hit('.qj-settings-cell span','权限')
  const panel=await until(()=>q('#android-system-panel'),'安卓权限未加载')
  const fold=q('.syscap-lock')
  if(fold.open||q('.app-lock-pin')||lockWrites)throw Error('进入安卓权限不应自动加载或写入应用锁')
@@ -73,7 +72,7 @@ try{
  Capacitor.getPlatform=getPlatform
  Capacitor.isPluginAvailable=isPluginAvailable
  delete window.AiHomeSystem
- back();await until(()=>q('.qj-row-group'),'返回设置首页失败')
+ back();await until(()=>q('.qj-settings-grid'),'返回设置首页失败')
  q('#result').textContent='PASS';root.unmount()
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>

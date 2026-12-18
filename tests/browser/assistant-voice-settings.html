@@ -25,7 +25,7 @@ async function choose(value){
 }
 async function openVoiceTab(){
  await openSettings()
- await click(()=>button('.qj-row span','模型渠道'),'没有模型渠道')
+ await click(()=>button('.qj-settings-cell span','模型渠道'),'没有模型渠道')
  await click(()=>button('.qj-settings-tabs button','语音'),'没有语音标签')
  await until(()=>q('.speech-settings')&&chooser(),'没有按助手语音配置')
 }
@@ -49,7 +49,7 @@ try {
  await choose('柔和 · soft-preset')
  await click(()=>button('.speech-settings-actions button','保存配置'),'无法保存助手音色')
  await until(()=>readAssistantSpeechSettings(people[0]).settings.elevenLabs.voiceId==='soft-preset','TTS 音色未保存')
- back();await until(()=>button('.qj-row span','模型渠道'),'未返回设置主页')
+ back();await until(()=>button('.qj-settings-cell span','模型渠道'),'未返回设置主页')
  await returnToHome()
  await openProfile(0)
  if(!chooser().textContent.includes('使用当前助手默认'))throw Error('助手资料未使用当前默认音色')

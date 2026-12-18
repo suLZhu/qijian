@@ -76,7 +76,7 @@ try{
  await until(()=>!q('.qj-chat-mood-hint',mood()),'心情提示未自动关闭')
  if(cycle().getBoundingClientRect().right>window.innerWidth||getComputedStyle(mood()).borderTopWidth!=='0px'||getComputedStyle(mood()).borderBottomWidth!=='0px'||getComputedStyle(mood()).backgroundColor!=='rgba(0, 0, 0, 0)')throw Error('窄屏溢出或仍显示心情胶囊')
  const quick=[...bar.querySelectorAll('.qj-chat-header-actions button')]
- if(quick.map(b=>b.getAttribute('aria-label')).join(',')!=='打开小手机,情绪看板,自主生活,切换助手'||
+ if(quick.map(b=>b.getAttribute('aria-label')).join(',')!=='打开小手机,切换助手'||
     new Set(quick.map(b=>b.getBoundingClientRect().width)).size!==1)throw Error('顶栏四个入口顺序或触区不一致')
  if(EMOTION_TAGS.length!==17)throw Error('情绪应为 17 类')
  const poses=new Set()

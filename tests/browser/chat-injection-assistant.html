@@ -71,8 +71,7 @@ try{
  await openSettings()
  check(!capsule(),'设置首页出现助手切换')
  const open=async()=>{
-   await click(()=>text('.qj-row span','外观与聊天'),'没有聊天与消息')
-   await click(()=>text('.qj-settings-tabs button','聊天展示'),'没有聊天展示')
+   await click(()=>text('.qj-settings-cell span','聊天展示'),'没有聊天展示')
    await until(form,'没有注入表单')
  }
  await open()
