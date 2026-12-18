@@ -12,9 +12,9 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 async function until(probe, why){for(let i=0;i<100;i++){let found=probe();if(found)return found;await wait(30)}throw Error(why)}
 const byText=(s,t)=>[...document.querySelectorAll(s)].find(el=>el.textContent.trim()===t)
 const assert=(ok,why)=>{if(!ok)throw Error(why)}
-function Workflow({scope,assistant,requestNew}){
+function Workflow({scope,assistant}){
  const [draft,setDraft]=useState('')
- return React.createElement('fieldset',{id:'workflow-fixture','data-scope':scope,'data-assistant':assistant,'data-request-new':requestNew},
+ return React.createElement('fieldset',{id:'workflow-fixture','data-scope':scope,'data-assistant':assistant},
   React.createElement('input',{'aria-label':'工作流测试草稿',value:draft,onChange:e=>setDraft(e.target.value)}))
 }
 try{
@@ -24,7 +24,7 @@ try{
  root.render(React.createElement(AppLayout,{
   appearanceStyle:{...themeStyle(DEFAULT_THEME),'--app-safe-bottom':'22px'},
   assistants,person:'assistant-a',conversations,activeIds:{'assistant-a':'chat-0'},
-  renderWorkflow:(scope,assistant,requestNew)=>React.createElement(Workflow,{scope,assistant,requestNew}),
+  renderWorkflow:(scope,assistant)=>React.createElement(Workflow,{scope,assistant}),
  }))
  ;(await until(()=>q('.qj-home-chat-entry'),'主页没有会话入口')).click()
  ;(await until(()=>q('.qj-chat-topbar [aria-label="返回"]'),'聊天没有返回入口')).click()
@@ -38,17 +38,16 @@ try{
  row.click()
  await until(()=>byText('.qj-settings-tabs [role=tab]','工作流'),'缺少工作流页签')
  const fixture=await until(()=>q('#workflow-fixture'),'没有打开真实工作流组件入口')
- assert(fixture.dataset.scope==='assistant-a'&&fixture.dataset.assistant==='assistant-a'&&fixture.dataset.requestNew==='0','进入已隐式创建/选错初始范围')
+ assert(fixture.dataset.scope==='assistant-a'&&fixture.dataset.assistant==='assistant-a','进入已隐式创建/选错初始范围')
  const input=q('#workflow-fixture input')
  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'保留的草稿')
  input.dispatchEvent(new Event('input',{bubbles:true}))
  assert(!q('.qj-topbar .qj-workflow-actions'),'助手横排不应继续在顶栏')
  for(let i=0;i<3&&fixture.dataset.scope!=='assistant-b';i++){q('.qj-topbar [aria-label="切换助手"]').click();await new Promise(r=>setTimeout(r,120))}
  await until(()=>fixture.dataset.scope==='assistant-b','未按助手筛选')
- assert(fixture.dataset.assistant==='assistant-b'&&fixture.dataset.requestNew==='0'&&input.value==='保留的草稿','切换范围重置编辑状态或触发创建')
+ assert(fixture.dataset.assistant==='assistant-b'&&input.value==='保留的草稿','切换范围重置编辑状态或触发创建')
  assert(!q('.qj-workflow-create'),'不应有旧新建入口')
  assert(q('.qj-topbar').getBoundingClientRect().right<=innerWidth,'长助手名把助手切换挤出界面')
- assert(fixture.dataset.requestNew==='0','不应触发新建')
  for(let i=0;i<3&&fixture.dataset.scope!=='assistant-a';i++){q('.qj-topbar [aria-label="切换助手"]').click();await new Promise(r=>setTimeout(r,120))}
  await until(()=>fixture.dataset.scope==='assistant-a','第一位助手范围未恢复')
  q('.qj-topbar [aria-label=返回]').click()

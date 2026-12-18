@@ -422,15 +422,6 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 /* 百宝箱：标题居中、去掉英文，条目压成窄长条；助手工具同样压条 */
 .shell .app-sidebar .sidebar-treasure .sidebar-section-head{justify-content:center!important;text-align:center;margin-bottom:4px!important}
 .shell .app-sidebar .sidebar-treasure .sidebar-section-head small{display:none!important}
-.shell .app-sidebar .sidebar-links{gap:2px!important}
-.shell .app-sidebar .sidebar-link{height:28px!important;min-height:28px!important;padding:2px 8px!important;border-radius:2px!important;gap:8px!important;align-items:center!important}
-.shell .app-sidebar .sidebar-link>span:last-child{display:flex;align-items:center;min-width:0}
-.shell .app-sidebar .sidebar-link small{display:none!important}
-.shell .app-sidebar .sidebar-link b{font-size:12px!important;line-height:1!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.shell .app-sidebar .sidebar-link-icon{font-size:14px!important;width:18px!important;flex:0 0 18px;text-align:center}
-.shell .app-sidebar .sidebar-assistant-tool{height:28px!important;min-height:28px!important;padding:2px 8px!important;border-radius:2px!important}
-.shell .app-sidebar .sidebar-assistant-tool>b{font-size:12px!important}
-.shell .app-sidebar .sidebar-assistant-tool>small{font-size:9px!important}
 
 /* 百宝箱：标题居中、去掉英文；条目压成窄长条并隐藏「娱乐房模块」 */
 .shell .app-sidebar .sidebar-treasure .sidebar-section-head{justify-content:center!important;text-align:center;margin-bottom:4px!important}

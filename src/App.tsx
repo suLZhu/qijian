@@ -4476,7 +4476,7 @@ export default function App() {
     onDeleteMessages={deleteMessages}
     onRegenerateMessage={regenerateMessage}
     onConfirmPending={()=>void flushPending(person,activeConversationIds[person]||'',true)}
-    renderBinding={onManage=><WorldMcpMatrix onManage={onManage} key={person} mode="bind" person={person} people={assistants.map(a=>a.id)} personLabel={displayName} worldEntries={worldEntries} setWorldEntries={setWorldEntries}/>}
+    renderBinding={()=><WorldMcpMatrix key={person} mode="bind" person={person} people={assistants.map(a=>a.id)} personLabel={displayName} worldEntries={worldEntries} setWorldEntries={setWorldEntries}/>}
   />
     {unlockCardView&&<div className="unlock-card" role="status"><div className="unlock-card-head">{characters[YANSHUO]?.avatar?<img src={characters[YANSHUO].avatar} alt=""/>:<span className="unlock-card-initial">言</span>}<b>{displayName(YANSHUO)}</b><span className="unlock-card-face">{unlockCardView.face}</span></div><div className="unlock-card-title">已解锁</div><p>{unlockCardView.message}</p>{unlockCardView.app&&<small>「{unlockCardView.app}」已放行</small>}<button type="button" onClick={()=>setUnlockCardView(null)}>知道了，别告诉他</button></div>}
     {toast&&(()=>{const env=['proactive_result','hearing_result'].includes(toast.kind)?parseTaskEnvelope(toast.content):null;return <div className="inbox-toast" role="status"><button type="button" className="inbox-toast-main" onClick={()=>openInboxMessage(toast)}><b><IconMail className="ui-icon-inline" size={14}/> {displayName(toast.person)} · {env?(toast.kind==='hearing_result'?'听觉消息':'主动消息'):toast.kind==='test'?'通知测试':'新消息'}</b><span>{env?env.answer||'（任务已完成，无文字总结）':toast.content}</span><small>{env?'点击查看结果会话':'点击打开聊天'}</small></button><button data-icon-action="" type="button" aria-label="收起消息" className="inbox-toast-dismiss" onClick={()=>setToast(null)}><IconClose size={15}/></button></div>})()}
@@ -4721,7 +4721,6 @@ export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setCh
   chatPool?:ChatPool; setChatPool?:React.Dispatch<React.SetStateAction<ChatPool>>
   worldEntries:WorldEntry[]; setWorldEntries:React.Dispatch<React.SetStateAction<WorldEntry[]>>
   bindings?:Record<Person,PersonBinding>; setBindings?:React.Dispatch<React.SetStateAction<Record<Person,PersonBinding>>>
-  onManage?:()=>void
 }) {
   const mcp=useMcpLibrary(only!=='world')
   const [serverMcpIds,setServerMcpIds]=useState<string[]>([])
@@ -4818,9 +4817,8 @@ export function WorldMcpMatrix({mode,person,people=[],personLabel,chatPool,setCh
     </section>}
     {only!=='world'&&<section className="wm-col wm-col-mcp" aria-label="MCP"><div className="wm-col-body">
       {(mcp.error||mcpBindingError)&&<p className="mcp-error">{mcp.error||mcpBindingError}</p>}
-      {toolsPanel&&!bindingLoaded&&<p className="muted tray-empty">正在读取…</p>}
-      {(toolsPanel?mineMine.filter(c=>serverMcpIds.includes(c.id)||people.every(id=>id===person?serverMcpIds.includes(c.id):(mcpOwners[id]||[]).includes(c.id))):mineMine).length===0&&(!toolsPanel||bindingLoaded)&&<p className="muted tray-empty">还没有服务。</p>}
-      {bindMode?(toolsPanel?mineMine.filter(c=>serverMcpIds.includes(c.id)||people.every(id=>id===person?serverMcpIds.includes(c.id):(mcpOwners[id]||[]).includes(c.id))):mineMine).map(c=>{const bound=serverMcpIds.includes(c.id);const count=bindingCounts[c.id];const status=c.enabled===false?'off':!bound?'warn':count!==undefined?'ok':'warn';const sub=c.enabled===false?'服务已停用':!bound?'未绑定':count!==undefined?count+' 个工具':'工具数量未知';return row(c.id,c.name,sub,bound,v=>void saveMcpBinding(c.id,v),'mcp',bindingBusy||!bindingLoaded,status)})
+      {mineMine.length===0&&<p className="muted tray-empty">还没有服务。</p>}
+      {bindMode?mineMine.map(c=>{const bound=serverMcpIds.includes(c.id);const count=bindingCounts[c.id];const status=c.enabled===false?'off':!bound?'warn':count!==undefined?'ok':'warn';const sub=c.enabled===false?'服务已停用':!bound?'未绑定':count!==undefined?count+' 个工具':'工具数量未知';return row(c.id,c.name,sub,bound,v=>void saveMcpBinding(c.id,v),'mcp',bindingBusy||!bindingLoaded,status)})
       :grouped(mineMine,c=>people.filter(id=>id===person?serverMcpIds.includes(c.id):(mcpOwners[id]||[]).includes(c.id)),c=>row(c.id,c.name,c.enabled===false?'服务已停用':'',isInPool(pool,'mcpIds',c.id,mcpAll),v=>setChatPool?.(old=>togglePool(old,'mcpIds',c.id,v,mcpAll)),'mcp',false,c.enabled===false?'off':'ok'))}
       </div><footer className="wm-col-label">MCP</footer>
     </section>}

@@ -21,7 +21,6 @@ body .soft-select-menu>button.soft-select-option:not(:last-child)::after{
   content:"";position:absolute;inset-inline:10px;inset-block-end:0;
   border-block-end:var(--border-width) var(--border-style) var(--divider-color,var(--border-color));opacity:.7;pointer-events:none
 }
-body .soft-select-menu>button.soft-select-option:active{background-color:transparent}
 body .soft-select-menu>button.soft-select-option.active{background-color:transparent;font-weight:650}
 .soft-select-option>b{display:grid;place-items:center;flex:none;color:var(--accent-color)}
 .soft-select :is(.soft-select-trigger,.soft-select-option):disabled{opacity:.5;cursor:not-allowed}

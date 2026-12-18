@@ -171,7 +171,7 @@ test('世界书与 MCP 合并为聊天工具入口', () => {
   const layout = read('src/AppLayout.tsx') + read('src/ChatComposer.tsx')
   assert.match(layout, /<ChatQuickToolTile kind="tools" label="工具"/)
   assert.doesNotMatch(layout, /<ChatQuickToolTile kind="world"|<ChatQuickToolTile kind="mcp"/)
-  assert.match(layout, /props\.renderBinding\?\.\(\(\)=>/)
+  assert.match(layout, /props\.renderBinding\?\.\(\)/)
   assert.match(layout, /setBindingPanel\('tools'\)/)
 })
 

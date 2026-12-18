@@ -425,7 +425,6 @@ body .qj-preview :is(.qj-action,.qj-icon) .ui-icon-image{inline-size:var(--ui-ic
 
 /* 设置页节奏：页边距 16、卡片间距 14、行高 44。 */
 body .qj-preview .qj-settings-page{--settings-row-height:var(--ui-row-height)}
-body .qj-preview .settings-detail{padding-inline:var(--ui-page-gutter)}
 body .qj-preview .setting-card{padding:var(--ui-card-pad)}
 body .qj-preview .qj-row{min-block-size:var(--ui-row-height)}
 

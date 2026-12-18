@@ -15,7 +15,6 @@ export type AppTopBarActions = {
   onBack: () => void
   onProfile: () => void
   onOpenPhone: () => void
-  onOpenWorkflow: () => void
   onSwitchAssistant: () => void
   onSwitchSettingsAssistant: () => void
   onSharePhoneWidget: () => void
@@ -34,7 +33,6 @@ export type AppTopBarProps = {
   chatAvatarSrc?: string
   chatAvatarFallback: boolean
   showAssistantEmotion?: boolean
-  hasWorkflow: boolean
   nextChatAssistant?: string
   nextChatAssistantName?: string
   settingsHeaderSwitch: boolean

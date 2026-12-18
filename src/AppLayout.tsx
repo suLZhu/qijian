@@ -120,11 +120,11 @@ type AppLayoutProps = {
   voiceRealtimeAsr?: (person:string)=>any
   onResolveCallConversation?: (assistantId:string,preferredId?:string)=>string|null
   renderSettings?: (section: string, person: string, checkSlot?: Record<string, HTMLElement | null>) => ReactNode
-  renderWorkflow?: (scope: string, defaultAssistant: string, requestNew: number) => ReactNode
+  renderWorkflow?: (scope: string, defaultAssistant: string) => ReactNode
   renderProfile?: (person: string) => ReactNode
   renderBackup?: () => ReactNode
   renderResource?:(kind:'world'|'mcp', worldAssistant?:string)=>ReactNode
-  renderBinding?: (onManage:()=>void)=>ReactNode
+  renderBinding?: ()=>ReactNode
   assistants?: AssistantView[]
   conversations?: Record<string,ConversationView[]>
   activeIds?: Record<string,string>
@@ -289,7 +289,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [cloudReconnect,setCloudReconnect]=useState(0)
   const [workflowAll,setWorkflowAll]=useState(false)
   const [quickWorkflow,setQuickWorkflow]=useState(false)
-  const [workflowNew,setWorkflowNew]=useState(0)
   const [toolsOpen, setToolsOpen] = useState(false)
   const [voiceScope,setVoiceScope]=useState<string|null>(null)
   const [voiceMode,setVoiceMode]=useState(false)
@@ -584,13 +583,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if (view === 'settings' && !section) settingsScrollRef.current = mainRef.current?.scrollTop || 0
     setSubsection(aggregateSettingTabs[name]?.[0]||'')
     setCloudReconnect(0)
-    if(name==='生活日常'){setWorkflowAll(false);setWorkflowNew(0);setQuickWorkflow(false)}
+    if(name==='生活日常'){setWorkflowAll(false);setQuickWorkflow(false)}
     setSection(name)
   }
 
   const profileReturn = useRef<View>('home')
-  function go(route: View | 'room') {
-    const next:View=route==='room'?'phone':route
+  function go(route: View) {
+    const next:View=route
     setShadeOpen(false)
     if(next==='settings'&&view!=='theme'&&view!=='settings')settingsReturn.current='home'
     if(next==='phone'&&view!=='phone-call'&&view!=='album'&&view!=='memory-space')phoneReturn.current=view==='chat'?'chat':'home'
@@ -839,7 +838,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     onBack:()=>handleBack(),
     onProfile:()=>topLatest.current.go('profile'),
     onOpenPhone:()=>topLatest.current.go('phone'),
-    onOpenWorkflow:()=>{topLatest.current.openShadeDestination('workflow');topLatest.current.setSubsection('工作流')},
     onSwitchAssistant:()=>{const next=topLatest.current.nextChatAssistant;if(next)topLatest.current.setPerson(next)},
     onSwitchSettingsAssistant:()=>{const c=topLatest.current
       if(c.section==='生活日常'&&c.currentSettingsTab==='工作流'){
@@ -864,7 +862,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       <AppTopBar view={view} settingsDetail={settingsDetail} sceneTheme={sceneTheme} radio={radio}
         scrapbook={scrapbook} gingerbread={gingerbread} title={title} person={person} personName={displayName(person)}
         chatAvatarSrc={avatarSource(person)?assetUrl(avatarSource(person)!):undefined} chatAvatarFallback={chatAvatarFallback}
-        showAssistantEmotion={props.showAssistantEmotion} hasWorkflow={Boolean(props.renderWorkflow)}
+        showAssistantEmotion={props.showAssistantEmotion}
         nextChatAssistant={nextChatAssistant} nextChatAssistantName={nextChatAssistant?displayName(nextChatAssistant):undefined}
         settingsHeaderSwitch={settingsHeaderSwitch} nextSettingsAssistant={settingsSwitchNextLabel?nextSettingsAssistant||settingsPerson:undefined}
         nextSettingsAssistantName={settingsSwitchNextLabel}
@@ -963,7 +961,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             if(name==='聊天展示') return <ChatDisplaySettings compact
               injection={(slots)=><div key={settingsPerson}>{props.renderSettings?.('信息注入',settingsPerson,slots)}</div>}/>
             if(name==='表情包') return <StickerManager/>
-            if(name==='工作流') return props.renderWorkflow?.(workflowAllActive?'all':workflowAssistant,workflowAssistant,workflowNew)
+            if(name==='工作流') return props.renderWorkflow?.(workflowAllActive?'all':workflowAssistant,workflowAssistant)
             if(name==='自主生活') return <ReservedAutonomy key={workflowAssistant} defaultOpen={quickWorkflow} renderExisting={workflowAssistant&&props.renderSettings
               ? ()=>props.renderSettings?.('自主生活',workflowAssistant):undefined}/>
             if(assistantSettingTabs.has(name)) return <div key={name+settingsPerson}>{props.renderSettings?.(name,settingsPerson)}</div>
@@ -1022,7 +1020,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     {bindingPanel&&<div className="qj-tool-tray qj-binding-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="工具">
       <header className="qj-binding-head"><strong className="qj-binding-title">工具 · {displayName(person)}</strong><span className="qj-binding-actions"><button type="button" className="ui-btn qj-binding-manage" aria-label="打开世界书和 MCP 管理" title="管理世界书和 MCP" onClick={()=>{setBindingPanel(null);go('settings');settingsReturn.current='chat';openSection('世界书');setSettingsAssistant(person)}}><IconGear size={16}/>管理</button><button type="button" className="qj-icon" aria-label="关闭" onClick={()=>setBindingPanel(null)}><IconClose size={18}/></button></span></header>
       {!display.toolsEnabled&&<p role="status">工具调用总开关已关闭；已勾选的 MCP 暂不会随对话发送。</p>}
-      <div className="qj-binding-body">{props.renderBinding?.(()=>{setBindingPanel(null);go('settings');settingsReturn.current='chat';openSection('世界书');setSettingsAssistant(person)})}</div>
+      <div className="qj-binding-body">{props.renderBinding?.()}</div>
     </div>}
     {tokensOpen&&<section className="qj-tool-tray qj-turn-tokens assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="最近 5 条 Token 用量">
       <header><strong>最近 5 条 Token 用量</strong><button type="button" className="qj-icon" aria-label="关闭 Token 明细" onClick={()=>setTokensOpen(false)}><IconClose size={16}/></button></header>
