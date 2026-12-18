@@ -94,7 +94,7 @@ try{
  await until(()=>mood()?.dataset.emotion==='嗔怒','回切状态准备失败')
  if(!statusOnly){
  cycle().click()
- await until(()=>name()===people[1][1]&&q('.qj-chat')?.dataset.conversationId==='chatbar-1'&&!q('.qj-chat').textContent.includes('旧聊天-')&&!mood(),'未正确切换到下一位，或串显示心情')
+ await until(()=>name()===people[1][1]&&q('.qj-chat')?.dataset.conversationId==='chatbar-1'&&!q('.qj-chat').textContent.includes('旧聊天-')&&mood()?.dataset.emotion==='安静','未正确切换到下一位，或串显示心情')
  await checkUser('第二份姓名')
  const peer=people[1][0]
  if(!await seedEmotion('思念',1,peer,'想把这句晚安慢慢说完'))throw Error('乙助手状态写入失败')
