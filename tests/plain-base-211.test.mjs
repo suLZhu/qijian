@@ -85,10 +85,10 @@ test('213 四层间距+箭头恢复+细线外框', () => {
 
 test('214 源码级手术:图标走IconImage/无order/无逐段气泡框', () => {
   const icons = read('src/icons.tsx')
-  const chevron = icons.slice(icons.indexOf('export function QjChevron'), icons.indexOf('export const IconChevronDown'))
+  const chevron = icons.slice(icons.indexOf('export function QjChevron'), icons.indexOf('export const IconClose'))
   assert.doesNotMatch(chevron, /<svg/)
-  assert.match(chevron, /IconImage name="chevron-down" size=\{15\}/)
-  assert.match(chevron, /IconImage name="plus"/)
+  assert.match(chevron, /IconChevronDown size=\{15\}/)
+  assert.match(chevron, /IconPlus size=\{size\}/)
   const css = read('src/base-layout.css')
   assert.doesNotMatch(css, /details>summary>\.qj-(chevron|disclosure-label)\{[^}]*order:/)
   assert.doesNotMatch(css, /\.qj-message-content>p/)

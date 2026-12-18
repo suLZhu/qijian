@@ -77,23 +77,23 @@ export const IconShield: IconComponent = props => <IconImage name="shield" {...p
 export const IconInfo: IconComponent = props => <IconImage name="info" {...props}/>
 export const IconBack: IconComponent = props => <IconImage name="back" {...props}/>
 export const IconChevronRight: IconComponent = props => <IconImage name="chevron-right" {...props}/>
+export const IconChevronDown: IconComponent = props => <IconImage name="chevron-down" {...props}/>
 /**
- * 214 折叠行唯一箭头：走 IconImage（mask PNG），不用内联 <svg>——
+ * 214 折叠行唯一箭头：走 IconImage（mask PNG），不用内联 svg——
  * 部分 Android WebView 不稳定渲染内联 svg（AppGlobal/AppLegacyLayers 已记录），
  * 212 的 svg 版在真机上整站隐形。默认下向；open 时 .is-open 旋转 180°，
  * details 型由 CSS `details[open]>summary>.qj-chevron` 接管旋转。
  * leading=true 时箭头在文字左侧，间距改到右侧；两者间距都 ≥6px。
  */
 export function QjChevron({open,leading,className}:{open?:boolean;leading?:boolean;className?:string}){
-  return <IconImage name="chevron-down" size={15}
+  return <IconChevronDown size={15}
     className={'qj-chevron'+(leading?' qj-chevron--leading':'')+(open?' is-open':'')+(className?' '+className:'')}/>
 }
 /** 214 新建类按钮的 + 号：走 IconImage，深色主按钮靠 --theme-icon-color 纯白，
  *  无 mask 的旧 WebView 由 IconImage 的 filter:invert(1) 回退反色。 */
 export function QjPlusIcon({size=16,className}:{size?:number;className?:string}){
-  return <IconImage name="plus" size={size} className={'qj-plus-icon'+(className?' '+className:'')}/>
+  return <IconPlus size={size} className={'qj-plus-icon'+(className?' '+className:'')}/>
 }
-export const IconChevronDown: IconComponent = props => <IconImage name="chevron-down" {...props}/>
 export const IconChevronUp: IconComponent = props => <IconImage name="chevron-up" {...props}/>
 export const IconClose: IconComponent = props => <IconImage name="close" {...props}/>
 export const IconEdit: IconComponent = props => <IconImage name="edit" {...props}/>
