@@ -398,7 +398,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
     <header className="memory-record-toolbar">
       <div className="memory-record-tools">
         {onTidy && records.some(record => !record.deletedAt) && <button type="button" className="memory-record-tidy" disabled={tidying || !!busy} onClick={() => void tidy()}>{tidying ? '整理中…' : '整理现有记忆'}</button>}
-        <button type="button" className="memory-record-refresh" aria-label="刷新记忆记录" onClick={() => void refresh()}><IconRefresh size={14}/></button>
+        <button data-icon-action="" type="button" className="memory-record-refresh" aria-label="刷新记忆记录" onClick={() => void refresh()}><IconRefresh size={14}/></button>
       </div>
     </header>
     {error && <p className="tool-dash-error" role="alert">{error}</p>}
