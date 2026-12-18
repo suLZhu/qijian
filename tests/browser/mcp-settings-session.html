@@ -100,7 +100,7 @@ try {
  await until(()=>status().filter(x=>x.includes('1 个工具')).length===2,'重新启用应更新工具数')
  check(observers.update===2&&observers.probe===3,'要且只要重探重新启用的 MCP')
  bound[bob]=[]
- tab('世界书').click();await wait();announceMcpBindingChange();tab('MCP').click();await wait(40);expandGroups()
+ await tab('世界书').click();await wait();announceMcpBindingChange();await tab('MCP').click();await wait(40);expandGroups()
  await until(()=>status().some(x=>x.includes('1 个工具'))&&!status().some(x=>x.includes('未绑定')),'绑定变化应刷新设置状态')
  check(observers.probe===3,'解绑不应探测服务或清空其他服务状态')
  q('#result').textContent='PASS';root.unmount()
