@@ -1,12 +1,12 @@
 /* Shared row rhythm. Component rules may choose a denser row without !important. */
-.settings-form{display:flex;flex-direction:column;gap:0;min-inline-size:0;margin:0;padding:0;border:0;background-color:var(--transparent);color:var(--text-primary)}
+.settings-form{display:flex;flex-direction:column;gap:6px;min-inline-size:0;margin:0;padding:0;border:0;background-color:var(--transparent);color:var(--text-primary)}
 .settings-form-heading{padding:var(--settings-heading-padding,0 0 var(--ui-section-gap));border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
 .settings-form-heading h2{margin:0;font-size:var(--type-title);font-weight:600}
 .settings-form-heading p{margin:var(--space-1) 0 0;font-size:var(--type-caption);line-height:var(--ui-copy-line);color:var(--text-secondary)}
 .settings-form>:is(label,form,details),.settings-form>.settings-form-row{
   position:relative;
   display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-inline-size:0;
-  min-block-size:var(--settings-row-height,var(--ui-row-height));padding:var(--settings-row-padding,var(--space-1) 0);
+  min-block-size:var(--settings-row-height,36px);margin:0;padding:var(--settings-row-padding,2px 0);
   font-size:var(--type-caption);
 }
 .settings-form>:is(label,form,details)::after,.settings-form>.settings-form-row::after{
@@ -23,20 +23,20 @@
 }
 .settings-form label>textarea{max-inline-size:none;inline-size:100%;min-block-size:calc(var(--ui-control-height) * 2);resize:vertical}
 .settings-form input[type=file]{max-inline-size:65%;min-inline-size:0;font:inherit}
-.settings-form>button,.settings-form>form button:not(:where(.qj-long-text-expand)){align-self:flex-start;min-block-size:var(--qj-pill-height,var(--ui-control-height));margin:var(--space-1) 0;padding:var(--qj-pill-padding,var(--space-1) var(--space-3));border:none;border-radius:2px;--qj-skin-face-bg:var(--qj-pill-bg,var(--bg-surface));background:var(--qj-pill-skin-host-bg,var(--qj-skin-face-bg));color:var(--qj-pill-fg,var(--text-primary));font:inherit;box-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.settings-form>button,.settings-form>form button:not(:where(.qj-long-text-expand)){align-self:flex-start;min-block-size:var(--qj-pill-height,var(--ui-control-height));margin:0;padding:var(--qj-pill-padding,var(--space-1) var(--space-3));border:none;border-radius:2px;--qj-skin-face-bg:var(--qj-pill-bg,var(--bg-surface));background:var(--qj-pill-skin-host-bg,var(--qj-skin-face-bg));color:var(--qj-pill-fg,var(--text-primary));font:inherit;box-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .settings-form>button:active,.settings-form>form button:not(:where(.qj-long-text-expand)):active{box-shadow:none}
 .settings-form>button:disabled{opacity:.45;cursor:not-allowed}
-.settings-form>p{margin:var(--space-2) 0;color:var(--text-secondary);font-size:var(--type-caption);line-height:var(--ui-copy-line)}
+.settings-form>p{margin:0;color:var(--text-secondary);font-size:var(--type-caption);line-height:var(--ui-copy-line)}
 .settings-form>details,.settings-form details[open]{display:block}
-.settings-form details>summary{min-block-size:var(--ui-control-height);display:flex;align-items:center;gap:var(--space-1);cursor:pointer}
+.settings-form details>summary{min-block-size:36px;margin:0;padding-block:2px;display:flex;align-items:center;gap:var(--space-1);cursor:pointer}
 .settings-form details>summary::after{content:"";display:inline-block;flex:none;inline-size:var(--space-4);block-size:var(--space-4);margin-inline-start:auto;background-color:currentColor;mask:url("/ui-icons/chevron-down.png") center/contain no-repeat;-webkit-mask:url("/ui-icons/chevron-down.png") center/contain no-repeat}
 .settings-form details[open]>summary::after{mask-image:url("/ui-icons/chevron-up.png");-webkit-mask-image:url("/ui-icons/chevron-up.png")}
-.settings-form details>:is(label,.settings-form-row){display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-inline-size:0;padding:var(--space-1) 0}
+.settings-form details>:is(label,.settings-form-row){display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-inline-size:0;margin:0;padding:2px 0;min-block-size:36px}
 .settings-form details :is(input:not([type=checkbox]),select){max-inline-size:100%;min-block-size:var(--settings-control-height,var(--ui-control-height))}
-.settings-form>h3{margin:var(--ui-section-gap) 0 var(--space-1);font-size:var(--type-item);font-weight:600;color:var(--text-primary)}
+.settings-form>h3{margin:6px 0 0;font-size:var(--type-item);font-weight:600;color:var(--text-primary)}
 .settings-form :focus-visible,.syscap-panel :focus-visible{outline:var(--tab-indicator-width) var(--border-style) var(--accent-color);outline-offset:calc(var(--space-1) / 2)}
 .settings-form :is(input,select):disabled{opacity:.55}
-.settings-form>.setting-card{display:block;min-inline-size:0;margin-block-start:var(--ui-section-gap)}
+.settings-form>.setting-card{display:block;min-inline-size:0;margin-block-start:6px}
 .settings-form :is(.settings-form-row,label)>.soft-select{inline-size:min(60%,15rem);min-inline-size:0}
 .settings-form>.settings-form-row>span{min-inline-size:0;overflow-wrap:break-word}
 .settings-form>.settings-form-row .soft-select-trigger:disabled{opacity:.55;cursor:not-allowed}

@@ -326,6 +326,6 @@ test('工具面板：世界书与 MCP 合并入口、分组总览、标题管理
   assert.match(app, /mcp-group-head/)
   assert.match(app, /连接 Notion|linkNotion/)
   assert.match(app, /连接 Gmail|linkGmail/)
-  assert.match(app, /连接 Latent 长期记忆/)
+  assert.match(app, />Latent 长期记忆</)
   assert.match(read('src/McpSettings.css'), /--mcp-action-size:36px/)
 })

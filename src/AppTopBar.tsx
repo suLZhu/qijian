@@ -1,7 +1,7 @@
 import { memo, type CSSProperties } from 'react'
 import { AssistantEmotionBadge } from './AssistantEmotionBadge'
 import { PaperHeaderPrint } from './PaperHeaderPrint'
-import { IconActivity, IconBack, IconShare, IconSmartphone, IconSwitch, IconWorkflow } from './icons'
+import { IconBack, IconShare, IconSmartphone, IconSwitch } from './icons'
 import recordWindow from './assets/window-record.webp'
 
 // Header content is memoised with flat props and stable delegating
@@ -66,10 +66,6 @@ export const AppTopBar = memo(function AppTopBar(props: AppTopBarProps) {
     {view === 'chat' && <div className="qj-chat-header-actions qj-chat-quick-bar" role="group" aria-label="聊天快捷入口">
       <button type="button" className="qj-icon qj-chat-phone qj-chat-quick-btn" aria-label="打开小手机" title="小手机"
         onClick={actions.onOpenPhone}><IconSmartphone size={17}/><span className="qj-chat-quick-label" aria-hidden="true">手机</span></button>
-      <button type="button" className="qj-icon qj-chat-quick-btn" aria-label="情绪看板" title="情绪看板"
-        onClick={actions.onOpenMood}><IconActivity size={17}/><span className="qj-chat-quick-label" aria-hidden="true">情绪</span></button>
-      {props.hasWorkflow && <button type="button" className="qj-icon qj-chat-quick-btn" aria-label="自主生活" title="自主生活"
-        onClick={actions.onOpenWorkflow}><IconWorkflow size={17}/><span className="qj-chat-quick-label" aria-hidden="true">生活</span></button>}
       {props.nextChatAssistant && <button type="button" className="qj-icon qj-switch-assistant qj-chat-quick-btn" aria-label="切换助手" title={'切换到' + props.nextChatAssistantName}
         onClick={actions.onSwitchAssistant}><IconSwitch size={17}/><span className="qj-chat-quick-label" aria-hidden="true">切换</span></button>}
     </div>}

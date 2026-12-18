@@ -1,8 +1,8 @@
 /* Shared, scoped settings controls. Inherit global/theme tokens, not chat bubble styles. */
 .settings-form.media-settings {
-  --settings-row-height:var(--ui-row-height);
-  --settings-row-padding:var(--space-1) 0;
-  --settings-heading-padding:0 0 var(--space-2);
+  --settings-row-height:36px;
+  --settings-row-padding:2px 0;
+  --settings-heading-padding:0 0 6px;
   --settings-control-height:28px;
   --media-field-width:60%;
   box-sizing:border-box;
@@ -51,7 +51,7 @@ body.base-ui .settings-form.media-settings > :is(label,.settings-form-row) {
   min-height:var(--settings-control-height);
   font-size:var(--type-caption);
 }
-.settings-form.media-settings .settings-form-details > label { padding-block:var(--space-1); }
+.settings-form.media-settings .settings-form-details > label { padding-block:2px; }
 .settings-form.media-settings .settings-form-stacked {
   flex-direction:column;
   align-items:stretch;
@@ -81,16 +81,17 @@ body.base-ui .settings-form.media-settings > :is(label,.settings-form-row) {
 .media-settings-actions {
   display:flex;
   flex-wrap:wrap;
-  gap:var(--space-2);
+  gap:8px;
   align-items:center;
-  padding-block:var(--space-2);
+  margin:0;
+  padding-block:2px;
 }
 /* Match the app's settings scope without modifying other tool panels. */
 :is(.qj-page .tool-panel,.qj-page) .settings-form.media-settings :is(.media-settings-actions,.speech-preset-row) > button:not(.soft-select-trigger):not(.soft-select-option),
 .settings-form.media-settings :is(.media-settings-actions,.speech-preset-row) > button {box-sizing:border-box;min-block-size:var(--settings-control-height);padding:var(--space-1) var(--space-3);border:none;border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);box-shadow:var(--shadow-none);font:inherit;font-size:var(--type-caption);white-space:nowrap}
 .settings-form.media-settings .media-settings-actions > button:disabled { opacity:.55;cursor:not-allowed; }
 .settings-form.media-settings .media-settings-notice {
-  margin:0 0 var(--space-2);
+  margin:0;
   color:var(--text-secondary);
   font-size:var(--type-caption);
   overflow-wrap:anywhere;
@@ -133,3 +134,7 @@ body.base-ui .settings-form.media-settings > :is(label,.settings-form-row) {
 /* 212 保存配置等媒体动作：断角次按钮（首个实心） */
 .settings-form.media-settings :is(.media-settings-actions,.speech-preset-row)>button{min-block-size:var(--ui-control-height,32px);padding:0 10px;border:none!important;border-radius:2px;background-color:transparent;box-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .settings-form.media-settings .media-settings-actions>button:first-child{background-color:var(--skin-accent,var(--accent));background-image:none;color:var(--skin-accent-text,#fff);font-weight:650}
+
+/* 215 听觉保存与试测并排，间距8px */
+.hearing-actions-row{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;margin:0;padding:0}
+.hearing-actions-row .hearing-recording-test{margin:0;padding:0}

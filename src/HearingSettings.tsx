@@ -90,12 +90,14 @@ function HearingSettingsForm({vendors,person}:{vendors:Vendor[];person:string}){
     {selected&&<p className="media-settings-notice">请求地址：{(()=>{try{return hearingUrl(selected,cfg.path||DEFAULT_HEARING_PATH).href}catch{return '地址无效'}})()}{hearingProviderDefaults(selected).realtime?'（通话时边录边识别）':''}</p>}
     <div className="settings-form-row"><span>识别语言</span><SoftSelect ariaLabel="识别语言" value={cfg.language} options={languages} disabled={testing} onChange={language=>patch({language})}/></div>
     <ExpandableTextarea fieldClassName="settings-form-row settings-form-stacked" fieldLabel="高频词提示" rows={2} value={cfg.prompt} maxLength={HEARING_PROMPT_MAX} onChange={e=>patch({prompt:e.target.value})} placeholder="人名、角色名等，以逗号分隔" disabled={testing}/>
+    <div className="hearing-actions-row">
     <div className="media-settings-actions"><button type="submit" disabled={testing}>保存配置</button></div>
-    {notice&&<p className="media-settings-notice" role="status">{notice}</p>}
     <HearingRecordingTest
       key={JSON.stringify(cfg)}
       disabled={!selected||!cfg.model.trim()||!cfg.path.trim()}
       runTest={runTest}
       onBusyChange={setTesting}/>
+    </div>
+    {notice&&<p className="media-settings-notice" role="status">{notice}</p>}
   </form>
 }

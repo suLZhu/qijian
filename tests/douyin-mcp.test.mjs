@@ -92,7 +92,7 @@ test('未授权目录报错不装连通，能力清单如实标注抖音只读',
   assert.equal(douyin.tools.find(t=>t.name==='douyin_my_videos').available,true)
   assert.equal(douyin.tools.find(t=>t.name==='douyin_search_videos').available,false)
   const app=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8')
-  assert.match(app,/连接抖音（只读）/)
+  assert.match(app,/>抖音（只读）</)
   assert.match(app,/service\.provider==='douyin'/)
   const backend=readFileSync(new URL('../src/localBackend.mjs',import.meta.url),'utf8')
   assert.match(backend,/\/api\/mcp\/douyin/)

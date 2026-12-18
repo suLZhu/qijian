@@ -1554,7 +1554,8 @@ body.plain-base .qj-preview .worldbook-group-head{display:flex;align-items:cente
 body.plain-base .qj-preview .worldbook-group-head>button{flex:1;display:flex;align-items:center;gap:6px;min-inline-size:0}
 body.plain-base .qj-preview .worldbook-group-head>button>small{margin-inline-start:auto}
 body.plain-base .qj-preview .memory-governance{gap:8px}
-body.plain-base .qj-preview .memory-record-tools button{min-block-size:28px;min-height:28px;padding:2px 10px}
+body.plain-base .qj-preview .memory-record-tools button{min-block-size:30px;min-height:30px;height:30px;padding:2px 10px}
+body.plain-base .qj-preview .memory-record-tools .memory-record-refresh{inline-size:30px;min-inline-size:30px;padding:0}
 body.plain-base .qj-preview .mini-public-apps>button.mini-public-app{min-inline-size:0}
 body.plain-base .qj-preview .mini-public-app-name{white-space:normal;overflow-wrap:anywhere;min-inline-size:0}
 /* 213 自查补2：托盘迷你开关34x18压过通用开关尺寸；预览气泡同细线；工作流卡底栏不挤碎 */
@@ -1609,3 +1610,18 @@ body.plain-base .qj-preview .qj-settings-page[data-settings-aggregate]{padding-b
 /* 子页正文：顶栏/页签底线下 10px 由 qj-page 顶距或页签 margin 唯一承担 */
 body.plain-base .qj-preview .qj-settings-content{padding-block-start:0}
 body.plain-base .qj-preview .qj-settings-page[data-settings-home]{padding-block-start:0}
+
+/* 215 状态小人极简情绪小卡：纯白断角细线浮层，只两块 */
+body.plain-base .qj-mood-anchor{position:relative;display:inline-flex}
+body.plain-base .qj-mood-quiet{color:var(--skin-text-secondary);opacity:.55}
+body.plain-base .qj-mood-card{position:absolute;z-index:60;inset-block-start:calc(100% + 6px);inset-inline-start:-8px;display:flex;flex-direction:column;gap:4px;inline-size:230px;padding:10px 12px;background-color:var(--skin-bg-overlay);color:var(--skin-text-primary);font-weight:400;--bc-color:var(--skin-line-color);--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat;box-shadow:0 4px 16px rgba(31,31,31,.08)}
+body.plain-base .qj-mood-card-head{display:flex;align-items:center;gap:6px}
+body.plain-base .qj-mood-card-head strong{font-size:14px;font-weight:700}
+body.plain-base .qj-mood-card-head time{margin-inline-start:auto;color:var(--skin-text-secondary);font-size:11px;font-variant-numeric:tabular-nums}
+body.plain-base .qj-mood-card-phrase{color:var(--skin-text-secondary);font-size:12px;line-height:1.45}
+body.plain-base .qj-mood-card-drives{display:flex;flex-direction:column;gap:3px;margin-block-start:4px;padding-block-start:8px;border-block-start:1px solid var(--skin-line-divider)}
+body.plain-base .qj-mood-card-drive{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px}
+body.plain-base .qj-mood-card-dots{display:inline-flex;gap:3px;flex:none}
+body.plain-base .qj-mood-card-dots i{inline-size:5px;block-size:5px;border-radius:50%;border:1px solid var(--skin-line-color)}
+body.plain-base .qj-mood-card-dots i[data-on]{background:var(--skin-text-primary);border-color:var(--skin-text-primary)}
+body.plain-base .qj-topbar:has(.qj-mood-card){z-index:70}

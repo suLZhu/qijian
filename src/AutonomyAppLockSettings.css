@@ -1,9 +1,9 @@
 .autonomy-app-lock {
   display: grid;
-  gap: 8px;
+  gap: 6px;
   min-inline-size: 0;
-  padding: 10px 12px;
-  margin-block-start: 16px;
+  padding: 6px 10px;
+  margin-block-start: 12px;
   border: none; border-radius: 2px; background-color: transparent;
   --bc-color: var(--skin-line-color, var(--border-color)); --bc-gap: 10px;
   background-image: linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);
@@ -43,7 +43,9 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-block-size: var(--ui-control-height);
+  min-block-size: 36px;
+  margin: 0;
+  padding-block: 2px;
   overflow-wrap: anywhere;
 }
 .autonomy-app-lock__row input {
@@ -58,7 +60,8 @@
 }
 
 .autonomy-app-lock__all-usage > summary {
-  padding-block: var(--space-2);
+  padding-block: 2px;
+  min-block-size: 36px;
   cursor: pointer;
 }
 .autonomy-app-lock__all-usage > p {

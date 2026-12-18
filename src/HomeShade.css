@@ -51,7 +51,7 @@
   --qj-rail-menu-x:calc(var(--qj-rail-center-x) + var(--qj-rail-grip-size) / 2 + var(--space-1));
 }
 .qj-home-shade[data-workflow]{
-  --qj-rail-tray-size:calc(5 * var(--qj-rail-action-size) + 4 * var(--space-1) + 2 * (var(--space-2) + var(--border-width)));
+  --qj-rail-tray-size:calc(4 * var(--qj-rail-action-size) + 3 * var(--space-1) + 2 * (var(--space-2) + var(--border-width)));
 }
 .qj-home-shade[data-chat-list]{
   --qj-rail-tray-width:min(68%,17rem);
