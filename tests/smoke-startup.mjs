@@ -254,7 +254,10 @@ try {
   await turn(inChat,'黑棋落子')
   await page.click(cell(inChat,1,1))
   await turn(inChat,'黑棋落子')
-  await assertGlyphPaint('.qj-chat-topbar [aria-label="情绪看板"] .ui-icon-default',{whole:true})
+  // 215 顶栏瘦身：情绪/生活钮移除，只剩手机+切换；小人常驻名字右。
+  assert.equal(await page.$('.qj-chat-topbar [aria-label="情绪看板"]'),null,'mood board button should leave the chat top bar')
+  assert.equal(await page.$('.qj-chat-topbar [aria-label="自主生活"]'),null,'life button should leave the chat top bar')
+  await assertGlyphPaint('.qj-chat-topbar .qj-chat-mood .ui-icon-default',{whole:true})
   await page.click('.qj-topbar [aria-label="打开小手机"]')
   // 三空间：公共客厅默认只放日历与小游戏行，点侧签 01 进自己房间看桌面。
   await page.waitForSelector('[data-space="public"] .qj-phone-calendar')
