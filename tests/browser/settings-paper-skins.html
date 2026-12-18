@@ -78,7 +78,7 @@ try{
    await hit(()=>text('.soft-select-option','Asia/Tokyo'),'东京时区不见了')
    await until(()=>q('button[aria-label="时区"]').textContent.includes('Asia/Tokyo')&&!q('.soft-select-menu'),'选择未填入或下拉未关闭')
  }finally{if(restorePopover)Object.defineProperty(HTMLElement.prototype,'showPopover',restorePopover);else delete HTMLElement.prototype.showPopover}
- await tab('表情包管理')
+ back();await entry('表情包')
  const upload=await until(()=>q('.chat-sticker-manager-upload'),'表情包上传按钮未出现')
  check(clear(upload)&&read(upload).boxShadow==='none'&&read(upload).borderTopWidth==='0px','表情包上传还有底板、外框或阴影')
  check(upload.querySelector('.ui-icon-image')&&upload.textContent.includes('上传图片'),'上传按钮图标或标签缺失')
