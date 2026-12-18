@@ -315,7 +315,7 @@ test('工具面板：世界书与 MCP 合并入口、分组总览、标题管理
   assert.doesNotMatch(layout, /label="世界书" onClick|label="MCP" onClick/)
   const app = read('src/App.tsx')
   assert.match(layout, /打开世界书和 MCP 管理/)
-  assert.match(layout, /qj-binding-manage/)
+  assert.match(layout, /qj-binding-gear/)
   assert.match(app, /wm-col-world/)
   assert.match(app, /wm-col-mcp/)
   assert.match(app, /wm-col-skill/)

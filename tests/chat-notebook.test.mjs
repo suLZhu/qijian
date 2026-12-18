@@ -46,7 +46,9 @@ test('notebook saves straight from the expanded editor and a row tap opens the i
   // 全屏输入页有自己的保存，保存成功才关闭，不用退出回记事本再保存
   assert.match(notebook,/expandedSave=\{\{label:'保存便签'/)
   assert.match(expandable,/qj-long-text-save[\s\S]*expandedSave\.onSave\(\)\)close\(\)/)
-  // 便签行（含小箭头）点击直接进输入框，不再先展开预览
-  assert.match(notebook,/qj-notebook-preview" disabled=\{sharing\} aria-label="编辑这条便签"\s+onClick=\{\(\)=>\{setError\(''\);setEdit\(note\)\}\}/)
-  assert.doesNotMatch(notebook,/setExpanded/)
+  // 220（条目20）：点文本直接进输入栏（不直接发送、无小飞机），编辑走行内铅笔，入口图标换 IconBook
+  assert.match(notebook,/qj-notebook-preview" aria-label="把这条便签放进输入栏"\s+onClick=\{\(\)=>\{insert\(note\.text\);close\(\)\}\}/)
+  assert.match(notebook,/aria-label="编辑这条便签" onClick=\{\(\)=>\{setError\(''\);setEdit\(note\)\}\}/)
+  assert.match(notebook,/<IconBook size=\{18\}\/>/)
+  assert.doesNotMatch(notebook,/IconSend|sharing|setExpanded/)
 })

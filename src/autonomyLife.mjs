@@ -609,19 +609,23 @@ export function setFollowupPrefs(id, { afterMinutes, maxTimes } = {}, storage = 
   if (Number.isFinite(maxTimes)) life.followup.maxTimes = Math.max(0, Math.min(10, Math.round(maxTimes)))
   return save(id, life, storage) ? life.followup : null
 }
-export function followupCandidate(id, messages = [], now = Date.now(), storage = fallbackStorage()) {
+export function followupCandidate(id, messages = [], now = Date.now(), storage = fallbackStorage(), { quietUntil = 0 } = {}) {
   const life = readLife(id, storage), prefs = life.followup
   if (!prefs.maxTimes || !Array.isArray(messages)) return null
   const rows = messages.filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
   const lastUserAt = rows.reduce((acc, m, i) => m.role === 'user' ? i : acc, -1)
   const after = rows.slice(lastUserAt + 1)
-  const question = [...after].reverse().find(m => m.role === 'assistant' && isQuestionText(m.content))
+  // 追问消息本身不当新问句，堵住追问追追问的链式触发。
+  const question = [...after].reverse().find(m => m.role === 'assistant' && isQuestionText(m.content) &&
+    !String(m.id || '').startsWith('followup-') && !String(m.taskRunId || '').startsWith('followup-'))
   if (!question || !question.id) return null
   const askedAt = Date.parse(question.at || '') || 0
   if (!askedAt) return null
   const seen = prefs.seen[question.id] || { count: 0, lastAt: 0 }
   if (seen.count >= prefs.maxTimes) return null
-  const nextAt = Math.max(askedAt, seen.lastAt) + prefs.afterMinutes * MIN
+  // 间隔逐次拉长：afterMinutes × 2^count；quiet 时段顺延到结束再追。
+  const nextAt = Math.max(Math.max(askedAt, seen.lastAt) + prefs.afterMinutes * Math.pow(2, seen.count) * MIN,
+    Number(quietUntil) || 0)
   return { messageId: question.id, question: question.content.trim().slice(0, 600), askedAt,
     count: seen.count, maxTimes: prefs.maxTimes, afterMinutes: prefs.afterMinutes,
     nextAt, due: now >= nextAt,

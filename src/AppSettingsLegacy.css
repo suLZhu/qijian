@@ -22,7 +22,7 @@
 .vendor-meta{flex:0 0 auto;font-size:var(--type-meta);color:var(--text-secondary);white-space:nowrap}
 .vendor-chevron{flex:0 0 auto;font-size:var(--type-title);color:var(--text-secondary);transition:transform .18s}
 .vendor-card.open .vendor-chevron{transform:rotate(90deg)}
-.vendor-card-body{min-width:0;padding:var(--space-1) var(--space-3) calc(var(--space-3) + var(--space-1) / 4);border-top:var(--border-width) var(--border-style) var(--border-color)}
+.vendor-card-body{min-width:0;padding:var(--space-1) var(--space-3) calc(var(--space-3) + var(--space-1) / 4)}
 .vendor-endpoint{display:flex;flex-direction:column;gap:var(--space-1);margin:calc(var(--space-2) + var(--space-1) / 4) 0;font-size:var(--type-meta);color:var(--text-secondary)}
 .vendor-endpoint input,.vendor-add-row input,.vendor-key-row input{box-sizing:border-box;min-width:0;padding:calc(var(--space-2) - var(--space-1) / 4) calc(var(--space-2) + var(--space-1) / 4);border:none!important;border-radius:var(--radius-control)!important;background-color:transparent;color:var(--text-primary);font-size:var(--type-caption);box-shadow:none}
 .vendor-section{margin-top:calc(var(--space-2) + var(--space-1) / 2)}

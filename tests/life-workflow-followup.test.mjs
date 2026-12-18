@@ -85,6 +85,16 @@ test('追问：问句未回才候选，用户回复即停，次数间隔助手�
   assert.ok(c2)
   setFollowupPrefs('b', { afterMinutes: 60, maxTimes: 0 }, s)
   assert.equal(followupCandidate('b', msgs, now + 9 * H, s), null, 'maxTimes 0 不追')
+  // 追问消息本身不当问句，堵链式追问
+  const chained=[...msgs,{id:'followup-a-1-reply',role:'assistant',content:'你还没回我，到底吃哪个？',at:new Date(now).toISOString()}]
+  assert.equal(followupCandidate('c',chained,now+9*H,s).messageId,'a1','跳过 followup- 消息找原问句')
+  // 间隔逐次翻倍：afterMinutes=180，追过1次后要等360分钟
+  const s2=store();recordFollowup('d','a1',now,s2)
+  assert.equal(followupCandidate('d',msgs,now+3*H,s2).due,false,'第二次间隔翻倍未到')
+  assert.equal(followupCandidate('d',msgs,now+6*H,s2).due,true,'翻倍间隔到点')
+  // quiet 顺延
+  assert.equal(followupCandidate('e',msgs,now,s2,{quietUntil:now+2*H}).due,false,'quiet时段顺延')
+  assert.equal(followupCandidate('e',msgs,now+2*H,s2,{quietUntil:now+2*H}).due,true)
 })
 
 test('备份恢复：过期工作流不补跑，追问记录清掉', () => {
@@ -103,9 +113,9 @@ test('接线：助手工具、哨兵执行、追问投递、卡片 UI', () => {
   assert.match(app, /dueLifeWorkflows\(target\)/)
   assert.match(app, /claimLifeWorkflow\(target,wf\.id\)/)
   assert.match(app, /finishLifeWorkflow\(target,wf\.id/)
-  assert.match(app, /followupCandidate\(target,conversation\.messages\)/)
+  assert.match(app, /followCandidateFor\(target,conversation\.messages\)/)
   assert.match(app, /recordFollowup\(target,candidate\.messageId\)/)
-  assert.match(app, /taskDetails:'追问/)
+  assert.doesNotMatch(app, /taskDetails:'追问/,'追问投递不带标记细线')
   const panel = readFileSync(new URL('../src/WorkflowPanel.tsx', import.meta.url), 'utf8')
   assert.match(panel, /life-workflow-switch/)
   assert.match(panel, /workflow-canvas/)

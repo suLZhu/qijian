@@ -18,7 +18,9 @@ const LIFE_DRIVES=[
  {key:'control',label:'控制欲',desc:['完全放任你','晚安查岗时才会冒头','想管管你的作息','想锁你应用了','执法欲很强，别惹他']},
  {key:'curiosity',label:'探索欲',desc:['只想待在栖间','有点想出去看看','想去论坛逛逛','想去发个帖试试','探索欲爆棚，拦不住']},
 ] as const
-const dots=(v:number)=>Math.max(0,Math.min(5,Math.round(v/20)))
+// value>0 必有至少 1 点、desc 至少进「有一点」档，不出现 0 点配「没有」。
+const dots=(v:number)=>v<=0?0:Math.min(5,Math.ceil(v/20))
+const driveDesc=(d:{desc:readonly string[];value:number})=>d.desc[Math.min(4,dots(d.value))]
 function ChatMoodGlyph({emotion}:{emotion:string}){
   const Pose=POSE_ICONS[MOOD_POSE[emotion]]||POSE_ICONS.quiet
   return <Pose size={18} className="qj-chat-mood-glyph"/>
@@ -88,7 +90,7 @@ export function AssistantEmotionBadge({assistantId,fallback,variant}: {assistant
         {state?.innerPhrase&&<div className="qj-mood-card-phrase">{state.innerPhrase}</div>}
         {drives.length>0&&<div className="qj-mood-card-drives">
           {drives.map(d=><div className="qj-mood-card-drive" key={d.key}>
-            <span>{d.label} · {d.desc[Math.max(0,dots(d.value)-1)]}</span>
+            <span>{d.label} · {driveDesc(d)}</span>
             <span className="qj-mood-card-dots" aria-label={d.label+' '+dots(d.value)+'/5'}>{[1,2,3,4,5].map(i=><i key={i} data-on={i<=dots(d.value)||undefined}/>)}</span>
           </div>)}
         </div>}

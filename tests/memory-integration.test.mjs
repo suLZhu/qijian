@@ -152,16 +152,16 @@ test('多通道遵守配额、去重和预算，冷却降权后仍可被明确�
   const records = [
     ...group('pinned',5,{tier:'pinned'}),
     ...group('fact',4,{keywords:'航班改签'}),
-    ...group('recent',3,{source:{sessionId:'s',occurredAt:new Date(now-1000).toISOString()}}),
+    ...group('recent',3,{content:'航班近事',source:{sessionId:'s',occurredAt:new Date(now-1000).toISOString()}}),
     ...group('mood',3,{emotion:{primaryEmotion:'anxious'}}),
     ...group('rule',3,{category:'相处潜规则'}),
   ]
   const result = selectMemoryRecall(records,'航班改签，我好焦虑',{now,sessionId:'s',budget:500,render:r=>r.title+'词'.repeat(100)})
   assert.deepEqual(Object.groupBy(result.hits,hit=>hit.channel).facts.length,3)
   assert.deepEqual(Object.fromEntries(Object.entries(Object.groupBy(result.hits,hit=>hit.channel)).map(([key,items])=>[key,items.length])),{
-    pinned:4,facts:3,recent:2,emotion:2,relationship:2,
+    pinned:4,facts:3,recent:2,emotion:2,relationship:1,
   })
-  assert.equal(new Set(result.hits.map(hit=>hit.record.id)).size,13)
+  assert.equal(new Set(result.hits.map(hit=>hit.record.id)).size,12)
   assert.ok(result.tokens <= 500)
   const cooled = make('older',{manualArchive:true,tier:'archived',keywords:'茉莉花茶',cooldownUntil:new Date(now+3600000).toISOString()})
   const selected = selectMemoryRecall([cooled],'茉莉花茶',{now}).hits[0]

@@ -369,7 +369,7 @@ export async function restoreLocalMemories(raw, db, tombstones = []) {
 const CANDIDATE_FIELDS = ['id','person','assistantId','workspaceId','userId','personaVersion','title','content','summary',
   'keywords','category','lifecycle','scope','tier','activityTier','deletedAt','nonFactual','factState','supersededBy',
   'manualArchive','privacyLevel','source','sourceConversationId','sourceMessageIds','occurredAt','createdAt','updatedAt',
-  'emotion','channel','cooldownUntil','lastWokenAt','lastRecalledAt','wakeCount','embedModel','createdBy']
+  'emotion','channel','cooldownUntil','lastWokenAt','lastRecalledAt','wakeCount','embedModel','createdBy','repeatWeight','repeatMentions','repeatWeightAt']
 export function memoryCandidateTerms(query) {
   const text = String(query || '').toLowerCase().slice(0, 500)
   const words = text.match(/[\p{L}\p{N}]+/gu) || []
@@ -421,7 +421,9 @@ function memoryCandidateCollector({query = '', lifecycle, trash = false, since =
       const keywordHits = String(record.keywords||'').toLowerCase().split(/[,，、\s]+/)
         .filter(word => word.length >= 2 && text.includes(word)).length
       const termHits = terms.filter(term => haystack.includes(term)).length
-      const score = keywordHits * 2 + termHits
+      const matched = keywordHits * 2 + termHits
+      // repeatWeight 只在最终召回排序加权一处，候选预筛不重复 +0.6。
+      const score = matched
       if (score > 0) keep('lexical', score * 1e13 + time, record)
     }
     if ((record.tier ?? record.activityTier) === 'pinned') keep('pinned', time, record)

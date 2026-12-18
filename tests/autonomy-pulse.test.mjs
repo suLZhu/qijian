@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  createPulseRuntime,readPulse,configurePulse,relievePulse,scorePulse,parsePulseDecision,pulseActivityCounts,
+  createPulseRuntime,readPulse,configurePulse,relievePulse,scorePulse,parsePulseDecision,pulseActivityCounts,pulseMessageTooSoon,pulseQuietUntil,
   PULSE_STORAGE_PREFIX,
 } from '../src/autonomyPulse.mjs'
 
@@ -96,16 +96,17 @@ test('a zero-drive wake can send, even with old cooldown and after an earlier me
   r.stop()
 })
 
-test('completed chat lowers drives and cancels the old decision without starting a cooldown',async()=>{
+test('completed chat lowers drives, cancels the old decision and pushes next wake out',async()=>{
   const storage=store(),t=noon+MIN;ready(storage,t)
   surge(storage,{missing:98,sharing:86,curiosity:81})
-  const p=relievePulse('A',{id:'msg1',now:noon},storage)
+  const p=relievePulse('A',{id:'msg1',now:noon,random:()=>0},storage)
   assert.deepEqual(p.drives,{missing:48,sharing:41,curiosity:81,moodSwing:0})
-  assert.equal(p.cooldownUntil,0)
+  assert.equal('cooldownUntil' in p,false,'死字段已删')
+  assert.equal(p.nextAt,noon+35*MIN,'聊完推迟下一次随机唤醒至少35分钟')
   assert.deepEqual(relievePulse('A',{id:'msg1',now:t},storage),p)
   const r=createPulseRuntime({storage,now:()=>t,random:()=>0,decide:()=>({actions:[]}),apply:()=>assert.fail('effect')})
   assert.equal(await r.tick('A',env),false)
-  assert.equal(readPulse('A',storage).trace[0].kind,'silent')
+  assert.equal(readPulse('A',storage).trace[0].kind,'relief','nextAt已推迟，未到期不唤醒')
   r.stop()
 })
 
@@ -221,10 +222,20 @@ test('a visibility change cancels in-flight decisions even if the page returns b
   }
 })
 
-test('only optional approved moods are retained on proactive messages',()=>{
+test('proactive messages carry no mood label',()=>{
   const parse=(type,mood)=>parsePulseDecision({actions:[{type,text:'想到件小事',mood}]})
-  assert.deepEqual(parse('message','关心'),[{type:'message',text:'想到件小事',mood:'关心'}])
-  assert.deepEqual(parse('message','任务执行完毕'),[{type:'message',text:'想到件小事'}])
-  assert.deepEqual(parse('message',undefined),[{type:'message',text:'想到件小事'}])
+  assert.deepEqual(parse('message','关心'),[{type:'message',text:'想到件小事'}])
   assert.deepEqual(parse('game','关心'),[{type:'game',text:'想到件小事'}])
+})
+test('message hard gate: under 30 minutes since last user message is too soon',()=>{
+  assert.equal(pulseMessageTooSoon(noon,noon+29*MIN),true)
+  assert.equal(pulseMessageTooSoon(noon,noon+30*MIN),false)
+  assert.equal(pulseMessageTooSoon(0,noon),false)
+})
+test('pulseQuietUntil returns quiet end or 0',()=>{
+  const storage=store();configurePulse('A',{enabled:true,quietStart:'23:00',quietEnd:'08:00'},storage)
+  const state=readPulse('A',storage)
+  assert.equal(pulseQuietUntil(state,Date.parse('2026-12-05T12:00:00Z'),'UTC'),0)
+  assert.equal(pulseQuietUntil(state,Date.parse('2026-12-05T23:30:00Z'),'UTC'),
+    Date.parse('2026-12-05T23:30:00Z')+8.5*HOUR)
 })

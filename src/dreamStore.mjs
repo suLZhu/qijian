@@ -142,7 +142,7 @@ function applyTraits(proposals, rows, tables, scope, evidence, now) {
     const name=stores[subject]
     const existing=rows[name].find(row=>row.kind===kind && row.statement===statement && row.trigger===trigger && !row.supersededAt)
     if (existing?.deletedAt) continue
-    const combined=[...new Map([...(existing?.evidence || []),...refs].map(ref=>[ref.id,ref])).values()]
+    const combined=[...new Map([...(existing?.evidence || []),...refs].map(ref=>[(ref.kind||'chat')+':'+ref.id,ref])).values()]
     const repeated=combined.filter(ref=>ref.role === (subject === 'assistant' ? 'assistant' : 'user')).length >= 2
     const changes=refs.some(ref=>ref.role === 'user' && /不再|改成|改为|现在(?:更|只|改|喜欢|想要)|以后(?:只|优先|改)|从今(?:后|天)/u.test(evidence.get(ref.id)?.content || ''))
     const old=subject === 'user' && kind !== 'indirect' && changes ? rows[name].find(row=>
@@ -235,6 +235,22 @@ export async function completeNightDreamNote(person,job,{dream,materialRefs,day,
       updatedAt:now,counts:{merged:0,observed:0,linked:0},summaryCount:0,traitCount:0,dreamSaved:true})
     return true
   },db,partition)
+}
+
+// 画像生成独立于夜梦（219 清单 13）：模型提议 traits 经 applyTraits
+// 证据校验后写入 userProfiles/assistantProfiles/procedures，候选/确认
+// 规则与展示确认 UI 不变。evidence 为已核对存在的证据条目（聊天消息或
+// 已导入/已生效记忆），id 重复（歧义）的一律剔除，校验不过不写入。
+export async function applyProfileTraits(person,{traits:proposals,evidence,now=Date.now()}={},db,partition){
+  const verified=new Map(),ambiguous=new Set()
+  for(const ref of Array.isArray(evidence)?evidence:[]){
+    if(!ref?.id||ambiguous.has(ref.id))continue
+    if(verified.has(ref.id)){verified.delete(ref.id);ambiguous.add(ref.id)}
+    else verified.set(ref.id,ref)
+  }
+  if(!verified.size)return 0
+  return dreamTransaction(person,Object.values(stores),(rows,tables,scope)=>
+    applyTraits(Array.isArray(proposals)?proposals:[],rows,tables,scope,verified,now),db,partition)
 }
 
 export async function editDreamTrait(person, {id,subject,action,statement}, db, partition) {

@@ -30,7 +30,7 @@ const groups=[
 ]
 const hints=raw=>String(raw??'').normalize('NFKC').toLowerCase().replace(/[_-]+/g,' ').slice(0,5000)
 function builtin(name){
-  if(['conversation_search','search_history','read_context','search_by_time','memory_store_candidate'].includes(name))return 'memory'
+  if(['conversation_search','search_history','read_context','search_by_time'].includes(name))return 'memory'
   if(name==='set_alarm')return 'workflow'
   if(name==='get_weather')return 'weather'
   if(name==='web_search'||name==='open_web_page')return 'web'

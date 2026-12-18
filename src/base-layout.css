@@ -520,7 +520,6 @@ body .qj-preview .qj-binding-tray{padding:14px 16px}
 body .qj-preview .qj-binding-tray>header{min-block-size:var(--ui-control-height);margin-block-end:var(--ui-tab-gap)}
 body .qj-preview .qj-binding-title strong{font-size:15px}
 body .qj-preview .qj-binding-actions{display:flex;align-items:center;gap:8px}
-body .qj-preview .qj-binding-manage{block-size:var(--ui-control-height)}
 body .qj-preview .qj-binding-tray .world-mcp-matrix.is-tools-panel{
   display:grid;grid-template-columns:minmax(0,1fr);gap:var(--ui-section-gap);
 }
@@ -594,7 +593,7 @@ body .qj-preview .theme-pack-actions{margin-block-start:12px;display:flex;gap:va
 body .qj-preview .theme-reset{min-block-size:var(--ui-control-height);border-radius:2px;padding:0 10px}
 
 /* 表情包管理 */
-body .qj-preview .chat-sticker-manager-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--ui-row-gap)}
+body .qj-preview .chat-sticker-manager-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
 body .qj-preview .chat-sticker-manager-item{border-radius:2px;aspect-ratio:1}
 body .qj-preview .chat-sticker-manager-actions{display:flex;gap:var(--ui-row-gap)}
 body .qj-preview .chat-sticker-manager :is(.qj-action){min-block-size:var(--ui-control-height);border-radius:2px;padding:0 10px}
@@ -651,7 +650,7 @@ body .qj-preview :is(.backup-save,.backup-restore){min-block-size:var(--ui-contr
 body .qj-preview .backup-row-head{min-block-size:var(--ui-row-height);display:flex;align-items:center;gap:var(--ui-row-gap);cursor:pointer}
 
 /* 工具箱：诊断 / 工具 / 说明 */
-body .qj-preview .tool-dashboard{display:grid;gap:var(--ui-section-gap)}
+body .qj-preview .tool-dashboard{display:grid;gap:4px}
 body .qj-preview .tool-dash-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--ui-row-gap)}
 body .qj-preview .tool-dash-stats>div{padding:8px 10px;border-radius:2px;background:transparent}
 body .qj-preview .tool-dash-item{padding:8px 10px;border-radius:2px;background:var(--bg-surface);margin-block-end:12px}
@@ -662,7 +661,7 @@ body .qj-preview .qj-settings-disclosure>summary{min-block-size:var(--ui-row-hei
 body .qj-preview .qj-settings-disclosure-content{padding:12px 0}
 
 /* L3 详情/编辑页：分组卡片 + 32px 断角框 + 底部操作栏 */
-body .qj-preview :is(.model-edit-page,.world-editor,.vendor-config-fields,.resource-form){display:grid;gap:var(--ui-row-gap)}
+body .qj-preview :is(.world-editor,.vendor-config-fields,.resource-form){display:grid;gap:var(--ui-row-gap)}
 body .qj-preview .resource-form{padding:14px 16px;border-radius:2px;background:transparent}
 body .qj-preview .resource-form>label{display:grid;gap:var(--ui-title-gap);font-size:12px;color:var(--text-secondary)}
 body .qj-preview .resource-form-actions{display:flex;gap:var(--ui-row-gap);flex-wrap:wrap}
@@ -703,8 +702,8 @@ body .inbox-toast{
   border:1px solid var(--ui-border-line);background:var(--bg-surface);color:var(--text-primary);
   box-shadow:var(--shadow-md);
 }
-body .qj-preview .qj-select-bar{display:flex;gap:var(--ui-row-gap);padding:8px 16px}
-body .qj-preview .qj-select-bar>button{min-block-size:var(--ui-control-height);border-radius:2px;padding:0 10px}
+body .qj-preview .qj-select-bar{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:var(--ui-row-gap);padding:8px 16px}
+body .qj-preview .qj-select-bar>button{min-block-size:var(--ui-control-height);border-radius:2px;padding:0 10px;justify-content:center}
 
 /* 复合模型字段：外壳不再叠底，输入本身是 32px 断角框，下拉钮透明贴内。 */
 body .qj-preview .media-settings .media-model-entry{
@@ -1319,8 +1318,8 @@ body .qj-preview .mini-space-tabs{right:0!important;transform:none!important}
 body .qj-preview .mini-space-tabs button.mini-space-tab{box-sizing:border-box;flex:none}
 body .qj-preview .qj-shade-handle :is(svg,.ui-icon-image){inline-size:12px!important;block-size:12px!important}
 /* 212 自查修正2：索引签不是把手，恢复26/32宽60高；素胚隐藏空邮票框 */
-body .qj-preview .mini-space-tabs button.mini-space-tab{inline-size:26px!important;block-size:60px!important;min-inline-size:26px!important;min-block-size:60px!important}
-body .qj-preview .mini-space-tabs button.mini-space-tab.is-active{inline-size:32px!important;min-inline-size:32px!important}
+body .qj-preview .mini-space-tabs button.mini-space-tab{inline-size:20px!important;block-size:60px!important;min-inline-size:20px!important;min-block-size:60px!important;border-radius:8px 0 0 8px!important}
+body .qj-preview .mini-space-tabs button.mini-space-tab.is-active{inline-size:24px!important;min-inline-size:24px!important}
 /* 213: 邮票是会话入口，恢复显示（标题+日期行式入口） */
 /* 212 自查修正3：保存配置白字、Token选中断角黑线 */
 body .qj-preview .media-settings-actions>button:first-child{color:var(--skin-accent-text)!important}
@@ -1402,7 +1401,7 @@ body.plain-base .qj-preview :is(
   .ui-row,.qj-row,.memory-item,.memory-diary-day>header,.syscap-row,
   .backup-auto-toggle,.backup-kind,.backup-row-head,.resource-row,
   .model-sheet-row,.model-sheet-pick,.qj-settings-disclosure>summary,
-  .mcp-group-head,.mcp-card-row,.worldbook-card-head,.worldbook-history>summary,
+  .mcp-group-head,.mcp-card-row,.worldbook-history>summary,
   .worldbook-group-head,.worldbook-toolbar,.skill-record>summary,
   .workflow-alarm>summary,.workflow-alarm-more>summary,.qj-field-row,
   .qj-about-version,.theme-pack-main,.account-row,.route-item
@@ -1485,7 +1484,7 @@ body.plain-base .qj-preview :is(.vendor-kelivo-provider-row,.theme-pack-main,.re
 }
 /* 深色主按钮：文本与图标强制纯白（mask 图标走 --theme-icon-color） */
 body.plain-base .qj-preview :is(
-  .qj-btn-primary,.ui-btn-primary,.qj-pill--primary,.qj-send,.vendor-submit,
+  .qj-btn-primary,.ui-btn-primary,.qj-pill--primary,.vendor-submit,
   .qj-dialog-primary,.backup-big-main,.backup-save,.workflow-create,
   .media-settings-actions>button:first-child,.resource-form button[type=submit],
   .vendor-import-actions .primary,.app-lock-pin button

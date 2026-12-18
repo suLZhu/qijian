@@ -16,7 +16,7 @@
 .worldbook-empty{margin:0;padding-block:var(--space-2);color:var(--text-secondary);font-size:var(--type-meta)}
 /* Ordinary entries use dividers, without a second layer of paper. */
 .worldbook-entry-card{
-  min-inline-size:0;display:grid;gap:var(--space-1);margin:0;
+  min-inline-size:0;display:grid;gap:2px;margin:0;
   padding:var(--space-2) 0;border-block-end:var(--border-width) var(--border-style) var(--divider-color);
   background:var(--settings-content-bg,var(--transparent));
 }
@@ -62,10 +62,10 @@
 .world-import-sections>label{display:flex;align-items:center;gap:var(--space-1)}
 
 /* 210 世界书条目卡：统一内边距/元信息行距/36px 断角按钮行。 */
-.worldbook-entry-card{padding:10px 12px;margin-block-end:10px;border-radius:2px;background-color:transparent}
-.worldbook-card-head{display:flex;align-items:center;gap:12px;min-block-size:var(--ui-row-height)}
+.worldbook-entry-card{padding:6px 10px;margin-block-end:6px;border-radius:2px;background-color:transparent}
+.worldbook-card-head{display:flex;align-items:center;gap:8px;min-block-size:0}
 .worldbook-card-title{flex:1;min-inline-size:0;overflow-wrap:anywhere}
-.worldbook-card-meta{display:flex;flex-wrap:wrap;gap:6px 12px;margin-block:8px;color:var(--text-secondary);font-size:var(--type-meta)}
+.worldbook-card-meta{display:flex;flex-wrap:wrap;gap:2px 10px;margin-block:0 4px;color:var(--text-secondary);font-size:var(--type-meta)}
 .worldbook-card-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .worldbook-card-actions>button{inline-size:100%;min-block-size:36px}
 .worldbook-history{margin-block-start:12px}

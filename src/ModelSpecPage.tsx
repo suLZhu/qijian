@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { pushBackHandler } from './backStack.mjs'
 import { IconArrowDown, IconArrowUp, IconBack, IconCheck, IconChart, IconGrid, IconPlus, IconSparkles, IconTrash, type IconComponent } from './icons'
 import {
@@ -59,7 +60,8 @@ export function ModelSpecPage({ vendorName, modelId, spec, onSave, onClose }: Pr
     </div>
   ))
 
-  return <div className="model-edit-page">
+  // portal 到 body：整页实底盖住供应商页，不吃祖先的包含块与层级。
+  return createPortal(<div className="model-edit-page">
     <header className="mep-head">
       <button data-icon-action="" type="button" className="mep-close" aria-label="返回" onClick={onClose}><IconBack size={16}/></button>
       <b>编辑模型</b>
@@ -138,5 +140,5 @@ export function ModelSpecPage({ vendorName, modelId, spec, onSave, onClose }: Pr
       </>}
     </div>
 
-  </div>
+  </div>, document.body)
 }

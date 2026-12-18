@@ -28,6 +28,8 @@ export function dreamMaterialPool(conversations, memories, now, partition) {
       if (!Number.isFinite(at) || at > now) continue
       const text = clip(row.content, 240)
       if (!text || sensitive.test(text)) continue
+      // 助手自己聊梦/讲梦的话不进做梦素材，免得梦梦见梦、越滚越提。
+      if (row.role === 'assistant' && /梦见|梦到|做梦|梦里|梦痕|夜梦回响|昨夜的梦/u.test(text)) continue
       pool.push({ kind: 'chat', sessionId: String(session.id), id: String(row.id), role: row.role, at, text })
     }
   }
@@ -125,17 +127,54 @@ export function parseDreamReply(raw) {
   }
 }
 
-// 第二天梦痕自然浮现：最近一夜的梦以一句梦痕进聊天背景，能自然聊起；
-// 明确问梦时由调用方注入全文。梦始终标注虚构，不当真实经历。
+// 梦痕展示一次即消耗（220 清单 23）：note id + 助手 id 标记，聊天直聊
+// 与随机脉冲共用同一标记，谁先展示谁消耗，之后不再注入，免得反复提梦。
+// 梦痕只在两天内有效；文案中性，不诱导提起——提不提由助手自己决定。
+export const DREAM_TRACE_MAX_AGE_MS = 2 * DAY
+const dreamTraceKey = assistantId => 'qijian.dreamTraceConsumed.v1.' + encodeURIComponent(String(assistantId || ''))
+function consumedDreamIds(storage, assistantId) {
+  try {
+    const rows = JSON.parse(storage?.getItem(dreamTraceKey(assistantId)) || '[]')
+    return Array.isArray(rows) ? rows.filter(id => typeof id === 'string') : []
+  } catch { return [] }
+}
+export function isDreamTraceConsumed(storage, assistantId, noteId) {
+  return !!noteId && consumedDreamIds(storage, assistantId).includes(String(noteId))
+}
+export function markDreamTraceConsumed(storage, assistantId, noteId) {
+  if (!storage || !assistantId || !noteId) return false
+  try {
+    const ids = [...new Set([...consumedDreamIds(storage, assistantId), String(noteId)])].slice(-30)
+    storage.setItem(dreamTraceKey(assistantId), JSON.stringify(ids))
+    return true
+  } catch { return false }
+}
+// 最近一夜、两天内、尚未消耗的梦（不消耗，只看）。
+export function peekDreamTraceNote(notes, { now = Date.now(), assistantId, storage } = {}) {
+  return (notes || []).filter(note => note?.id && note?.nonFactual === true && !isPrivateMemory(note) &&
+    Number.isFinite(note.createdAt) && now - note.createdAt >= 0 && now - note.createdAt <= DREAM_TRACE_MAX_AGE_MS &&
+    !isDreamTraceConsumed(storage, assistantId, note.id))
+    .sort((a, b) => b.createdAt - a.createdAt)[0] || null
+}
+const dreamTraceText = note => {
+  const trace = clip(note?.summary || note?.monologue, 160)
+  return trace ? '【昨夜的梦痕 · 虚构梦境，不是真实经历】昨夜的梦：' + trace +
+    '。这是梦，不是发生过的事；他问起梦时可展开讲。' : ''
+}
+// 取梦痕并立即消耗；eligible=false（agent/工作流/非首轮等）时不取不消耗。
+export function takeDreamTrace(notes, { now = Date.now(), assistantId, storage, eligible = true } = {}) {
+  if (!eligible) return null
+  const note = peekDreamTraceNote(notes, { now, assistantId, storage })
+  if (!note) return null
+  const text = dreamTraceText(note)
+  if (!text) return null
+  markDreamTraceConsumed(storage, assistantId, note.id)
+  return { note, text, summary: clip(note.summary || note.monologue, 160) }
+}
+// 兼容旧调用：只拼文案、不消耗（新路径用 takeDreamTrace）。
 export function dreamTraceContext(notes, now = Date.now()) {
-  const latest = (notes || []).filter(note => note?.nonFactual === true && !isPrivateMemory(note) &&
-    Number.isFinite(note.createdAt) && now - note.createdAt >= 0 && now - note.createdAt <= 2 * DAY)
-    .sort((a, b) => b.createdAt - a.createdAt)[0]
-  if (!latest) return ''
-  const trace = clip(latest.summary || latest.monologue, 160)
-  if (!trace) return ''
-  return '【昨夜的梦痕 · 虚构梦境，不是真实经历】你昨夜梦见：' + trace +
-    '。聊天里可以自然提起一次、顺着聊下去，不要每轮重复，不要把梦当成发生过的事；他问起梦时再展开讲。'
+  const latest = peekDreamTraceNote(notes, { now })
+  return latest ? dreamTraceText(latest) : ''
 }
 
 export async function runNightDream({ person, conversations, memories, schedule, manual = false,

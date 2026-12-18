@@ -1,19 +1,57 @@
-// 重复提及 → 长期记忆候选：本地频次检测（不调用模型、不打断聊天）。
-// 同一主题被用户在多个窗口/多天反复提及，说明它对用户重要；后台生成
-// 候选推给助手判断（memory_store_candidate 工具），也可由用户在记忆
-// 治理面板确认/拒绝。拒绝后同主题不再提议（rejected 记录即墓碑）。
-// 隐私：调用方 allow 过滤（私密窗/私密消息不参与），敏感内容不提议。
+// 反复提及只加权、不建记录（顾惟 2026-12-18 拍板，219 清单 12/22）：
+// 本地频次检测（不调用模型、不打断聊天）统计同一主题被用户跨窗/跨天
+// 提及的次数，只给相关「已有」记忆写 repeatWeight/repeatMentions 召回
+// 权重字段，不生成候选记录、不写「反复提及」标签、不进动态上下文。
+// 语气词/笑声/情绪词不是事情，检测时直接拦截，不参与加权。
+// 存量清理：旧版生成的「反复提及」候选批量拒绝并留墓碑（rejected 记录
+// 本身即墓碑，另写短语哈希拦截标记）；已生效的同类不自动删，只剥掉
+// 标签并单独可列（listRepeatedMentionActiveLegacy），由顾惟自己处置。
+// 隐私：调用方 allow 过滤（私密窗/私密消息不参与），敏感内容不检测。
 import { memoryTransaction} from './memoryDatabase.mjs'
-import { normalizeMemory, reviseMemory} from './memorySchema.mjs'
+import { reviseMemory} from './memorySchema.mjs'
 import { isPrivateMemory} from './memoryPrivacy.mjs'
 
 const SENSITIVE=/(?:密码|验证码|身份证|银行卡|密钥|手机号|住址|病历|用药|api[ _-]?key|token|https?:\/\/)/iu
 const GENERIC=new Set(['今天','昨天','明天','刚才','最近','现在','时候','事情','东西','真的','感觉','知道','觉得','可以','没有','就是','还是','已经','因为','所以','但是','如果','然后','什么','怎么','这样','那样','一个','我们','你们','他们','自己','不要','想要','喜欢','不喜欢','开心','难过','上班','工作','回家','吃饭','睡觉','哈哈','哈哈哈','嗯嗯','好的','好吧','是的','不是','有点','一下','一起','出去','回来','看到','听说','想起','提到','聊到','说起'])
 const norm=s=>String(s||'').normalize('NFKC').toLowerCase()
-// 销毁后同主题不再提议：只存短语哈希的拦截标记，不含正文。
+// 销毁/清理后同主题不再生成：只存短语哈希的拦截标记，不含正文。
 export const repeatedBlockedControl=phrase=>{let h=5381;const t=norm(phrase);for(let i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i))>>>0;return 'repeated-blocked:'+h}
 
+// ── 语气词/笑声/情绪词拦截 ──────────────────────────────────────────
+// 只由语气字组成的短语（哈啊哈哈、嘻嘻嘻嘻、啊啊啊啊、嗯嗯嗯嗯…）不是事情。
+const INTERJECTION_CHARS=new Set([...'哈呵嘿嘻啊呀哦嗯呃诶哎唉哼啧哇嘛呢吧啦咯喔噢欸哟呜喂哒嘟噜'])
+// 能被完整切成「语气/情绪/通用词」的短语（怎么这么、太开心了、好难过啊…）
+// 也不是事情；含真实名词的短语（喜欢桂花糯米藕）切不完，保留。
+const NOISE_WORDS=[...GENERIC,
+  '怎么这么','怎么这样','这么','那么','太好了','太','好','很','超','非常','特别','真','真的太',
+  '高兴','快乐','伤心','生气','委屈','焦虑','紧张','害怕','担心','讨厌','爱你','想你','笑死','哭了','么','好笑','好玩','好看','好听','好吃',
+  '哈哈哈','嘻嘻嘻','嘿嘿嘿','呵呵呵','哈哈','嘻嘻','嘿嘿','呵呵','笑','哭','了','的','是','我','你','他','她','它',
+  '啊','呀','哦','嗯','啦','呢','吧','嘛','哇','哎','唉','哼','啧','呜','诶','喔','噢','欸','哟','哈','呵','嘿','嘻','喂',
+  '有点','一下','一起','出去','回来','看到','听说','想起','提到','聊到','说起','上班','工作','回家','吃饭','睡觉',
+  '今天','昨天','明天','现在','刚才','最近','时候','事情','东西','感觉','觉得','知道','可以','没有','就是','还是',
+  '已经','因为','所以','但是','如果','然后','什么','怎么','这样','那样','一个','我们','你们','他们','自己','不要','想要',
+  '喜欢','不喜欢','开心','难过','好的','好吧','是的','不是','嗯嗯']
+export function isNoisePhrase(phrase){
+const text=norm(phrase).trim()
+if(!text)return true
+const chars=[...text]
+if(chars.every(ch=>INTERJECTION_CHARS.has(ch)))return true
+// 同一字反复（啊啊啊/嘻嘻嘻）或两字交替笑声（哈啊哈啊）
+if(new Set(chars).size<=2&&chars.some(ch=>INTERJECTION_CHARS.has(ch))&&
+  chars.filter(ch=>INTERJECTION_CHARS.has(ch)).length>=chars.length-1)return true
+// DP 切分：整串都能切成语气/情绪/通用词 => 噪声
+const reachable=new Array(text.length+1).fill(false);reachable[0]=true
+for(let i=0;i<text.length;i++){
+if(!reachable[i])continue
+for(const word of NOISE_WORDS){
+if(word&&text.startsWith(word,i))reachable[i+word.length]=true
+}
+}
+return reachable[text.length]
+}
+
 // 从用户消息里抽 4~8 字中文短语，统计跨消息/跨窗/跨天出现频次。
+// 只用于给已有记忆加权，噪声短语（语气/笑声/情绪）在此拦截。
 export function detectRepeatedMentions(conversations,{allow=()=>true,minMentions=3,limit=5}={}){
 const phrases=new Map() // phrase -> {msgs:Map key->anchor, windows:Set, days:Set}
 for(const conv of Array.isArray(conversations)?conversations:[]){
@@ -27,7 +65,7 @@ for(const seg of norm(content).match(/[㐀-鿿]{4,}/g)||[]){
 for(let len=Math.min(8,seg.length);len>=4;len--){
 for(let i=0;i+len<=seg.length;i++){
 const phrase=seg.slice(i,i+len)
-if(GENERIC.has(phrase)||seen.has(phrase))continue
+if(GENERIC.has(phrase)||seen.has(phrase)||isNoisePhrase(phrase))continue
 // 含通用词占大半的短语不算主题
 if([...GENERIC].some(g=>g.length>=3&&phrase.includes(g)&&phrase.length-g.length<=2))continue
 seen.add(phrase)
@@ -65,69 +103,100 @@ if(chosen.length>=limit)break
 return chosen
 }
 
-const phraseOf=row=>norm(row?.keywords||'').split(/[,，、\s]+/u).filter(Boolean)
+const keywordList=row=>String(row?.keywords||'').split(/[,，、\s]+/u).map(s=>s.trim()).filter(Boolean)
+// 旧版系统生成的碎片记录：标题「反复提及：x」或关键词带「反复提及」标签。
+export const isRepeatedMentionLegacy=row=>!!row&&row.createdBy==='system'&&
+  (String(row.title||'').startsWith('反复提及：')||keywordList(row).includes('反复提及'))
+const stripLabel=row=>keywordList(row).filter(word=>word!=='反复提及').join(',')
 
-// 后台生成候选：已存在同主题记录（任何状态，含已拒绝）则不再提议。
-export async function proposeRepeatedMentionCandidates(person,conversations,{allow,db,now=Date.now(),minMentions=3,limit=3}={}){
-if(!person)return{created:0,topics:[]}
-const topics=detectRepeatedMentions(conversations,{allow,minMentions,limit:limit*3})
-if(!topics.length)return{created:0,topics:[]}
+// 存量清理（装上即清，顾惟已同意）：候选批量拒绝+墓碑；已生效/已归档
+// 只剥「反复提及」标签、不自动删，单独列出。幂等：重复跑无副作用。
+function cleanupRows(rows,store,saveControl,stamp){
+let rejected=0,labelsStripped=0;const activeLegacy=[]
+for(const row of rows){
+if(row.deletedAt||!isRepeatedMentionLegacy(row))continue
+const keywords=stripLabel(row)
+if(row.lifecycle==='candidate'){
+const phrase=keywordList(row).find(word=>word!=='反复提及')||
+  String(row.title||'').replace(/^反复提及：/u,'').trim()
+store.put(reviseMemory(row,{...row,lifecycle:'rejected',keywords,updatedAt:stamp},
+  'repeated-mention-cleanup',stamp))
+if(phrase&&saveControl)saveControl(repeatedBlockedControl(phrase),{destroyedAt:stamp})
+rejected++
+}else{
+if(row.lifecycle==='active')activeLegacy.push({id:row.id,title:row.title})
+if(keywords!==String(row.keywords||'')){
+store.put(reviseMemory(row,{...row,keywords},'repeated-mention-label-strip',stamp))
+labelsStripped++
+}
+}
+}
+return{rejected,labelsStripped,activeLegacy}
+}
+
+export async function cleanupRepeatedMentions(person,{db,now=Date.now()}={}){
+if(!person)return{rejected:0,labelsStripped:0,activeLegacy:[]}
 const stamp=new Date(now).toISOString()
-return memoryTransaction(person,(rows,store,controls)=>{
-let created=0;const made=[]
-for(const topic of topics){
-if(created>=limit)break
-const blocked=rows.some(row=>!row.deletedAt&&(
-phraseOf(row).includes(topic.phrase)||
-norm(row.title).includes(topic.phrase)&&row.createdBy==='system'&&String(row.keywords||'').includes('反复提及')))
-if(blocked||controls?.has(repeatedBlockedControl(topic.phrase)))continue
-const first=topic.anchors[0]
-const record=normalizeMemory({id:crypto.randomUUID(),person,scope:'private',lifecycle:'candidate',
-createdBy:'system',category:'其他',title:('反复提及：'+topic.phrase).slice(0,90),
-content:topic.quote,keywords:topic.phrase+',反复提及',
-sourceConversationId:first?.sessionId||'',sourceMessageIds:topic.anchors.map(a=>a.messageId),
-evidenceRefs:topic.anchors.map(a=>({sessionId:a.sessionId,id:a.messageId})),
-evidenceMessageIds:topic.anchors.map(a=>a.messageId),
-source:{sessionId:first?.sessionId||'',startMessageId:first?.messageId||'',endMessageId:topic.anchors.at(-1)?.messageId||'',
-occurredAt:topic.lastAt||stamp,coreQuote:topic.quote.slice(0,220)},
-occurredAt:topic.lastAt||stamp,createdAt:stamp,updatedAt:stamp,recallCount:0})
-store.add(record);rows.push(record);created++;made.push(topic.phrase)
-}
-return{created,topics:made}
-},db,undefined,topics.map(t=>repeatedBlockedControl(t.phrase)))
+return memoryTransaction(person,(rows,store,controls,saveControl)=>
+  cleanupRows(rows,store,saveControl,stamp),db)
 }
 
-export async function listRepeatedMentionCandidates(person,db){
+// 已生效的旧碎片单独可列（不自动删，顾惟自己在记忆记录里处置）。
+export async function listRepeatedMentionActiveLegacy(person,db){
 if(!person)return[]
 const rows=await memoryTransaction(person,undefined,db)
-return rows.filter(row=>row.person===person&&row.lifecycle==='candidate'&&!row.deletedAt&&
-String(row.keywords||'').includes('反复提及'))
-.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,3)
-.map(row=>({id:row.id,title:row.title,content:row.content,keywords:row.keywords,
-evidence:(row.evidenceRefs||[]).map(ref=>({sessionId:ref.sessionId,messageId:ref.id}))}))
+return rows.filter(row=>row.person===person&&row.lifecycle==='active'&&!row.deletedAt&&
+  isRepeatedMentionLegacy(row))
+.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))
+.map(row=>({id:row.id,title:row.title,content:row.content,createdAt:row.createdAt}))
 }
 
-// 助手判断：accept 存入长期记忆（active），reject 拒绝且不再提议同主题。
-export async function decideRepeatedMentionCandidate(person,id,accept,{db,now=Date.now(),content}={}){
+// 频次加权：给含该主题的已有已生效记忆写权重字段，不生成任何记录。
+// 权重 0.12 起、封顶 0.6，只在召回已相关时加分（见 memoryRecall）。
+export const repeatWeightFor=mentions=>Math.min(0.6,Math.max(0,0.12*((Number(mentions)||0)-2)))
+
+export async function applyRepeatedMentionWeights(person,conversations,{allow,db,now=Date.now(),minMentions=3,limit=20}={}){
+if(!person)return{created:0,topics:[],weighted:0,rejected:0,activeLegacy:[]}
+const topics=detectRepeatedMentions(conversations,{allow,minMentions,limit})
+const stamp=new Date(now).toISOString()
+return memoryTransaction(person,(rows,store,controls,saveControl)=>{
+const cleaned=cleanupRows(rows,store,saveControl,stamp)
+let weighted=0
+for(const topic of topics){
+const weight=repeatWeightFor(topic.mentions)
+for(const row of rows){
+if(row.deletedAt||row.lifecycle!=='active'||isRepeatedMentionLegacy(row))continue
+const haystack=norm([row.title,row.summary??row.content,row.keywords].filter(Boolean).join('\n'))
+if(!haystack.includes(topic.phrase))continue
+// 同一条被多个主题命中取最高权重；次数没变就不写，避免日志刷屏。
+const mentions=Math.max(Number(row.repeatMentions)||0,topic.mentions)
+const nextWeight=Math.max(Number(row.repeatWeight)||0,weight)
+if(row.repeatMentions===mentions&&row.repeatWeight===nextWeight)continue
+store.put({...row,repeatMentions:mentions,repeatWeight:nextWeight,repeatWeightAt:stamp})
+Object.assign(row,{repeatMentions:mentions,repeatWeight:nextWeight,repeatWeightAt:stamp})
+weighted++
+}
+}
+return{created:0,topics:topics.map(t=>t.phrase),weighted,
+  rejected:cleaned.rejected,labelsStripped:cleaned.labelsStripped,activeLegacy:cleaned.activeLegacy}
+},db)
+}
+
+// 兼容旧调用名：不再生成候选，只做清理+加权。
+export const proposeRepeatedMentionCandidates=applyRepeatedMentionWeights
+// 候选不再进动态上下文：恒为空（存量候选由清理批量拒绝）。
+export async function listRepeatedMentionCandidates(){return[]}
+export function formatRepeatedMentionPush(){return''}
+// 旧工具若被调用，只墓碑拒绝，绝不把碎片候选转成已生效记忆。
+export async function decideRepeatedMentionCandidate(person,id,accept,{db,now=Date.now()}={}){
 if(!person||!id)return{status:'missing'}
 const stamp=new Date(now).toISOString()
 return memoryTransaction(person,(rows,store)=>{
 const row=rows.find(r=>r.id===id&&r.person===person)
 if(!row||row.deletedAt)return{status:'missing'}
 if(row.lifecycle!=='candidate')return{status:'already',lifecycle:row.lifecycle}
-const next=reviseMemory(row,{...row,lifecycle:accept?'active':'rejected',
-...(accept&&typeof content==='string'&&content.trim()?{content:content.trim().slice(0,1000)}:{}),
-tier:accept?'hot':row.tier,activityTier:accept?'hot':row.activityTier,updatedAt:stamp},
-accept?'repeated-mention-accepted':'repeated-mention-rejected',stamp)
-store.put(next)
-return{status:accept?'stored':'rejected',id}
+store.put(reviseMemory(row,{...row,lifecycle:'rejected',keywords:stripLabel(row),updatedAt:stamp},
+  'repeated-mention-rejected',stamp))
+return{status:'rejected',id}
 },db)
-}
-
-export function formatRepeatedMentionPush(candidates){
-if(!candidates?.length)return''
-return '以下主题被用户在不同窗口/多天反复提及，后台已生成长期记忆候选（带证据锚点）。'+
-'请你判断是否值得存入长期记忆库：值得就调用 memory_store_candidate(accept=true，可改写 content 为一句准确事实)；'+
-'不值得/只是闲聊就 accept=false，拒绝后不再提议。不要在回复里提这件事，除非与当前话题自然相关。\n'+
-JSON.stringify(candidates)
 }

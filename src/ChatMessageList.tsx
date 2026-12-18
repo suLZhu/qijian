@@ -6,7 +6,6 @@ import { callsForReply, type ToolCallRecord } from './toolCalls'
 import { ChatWaitingIndicator } from './ChatWaitingIndicator'
 import { ChatTaskLine } from './ChatTaskLine'
 import { splitGardenInstructionEcho } from './workflowGarden.mjs'
-import { pulseMessageMood, type PulseMessageMood } from './autonomyPulse.mjs'
 import { ChatWidget } from './PhoneDesktop'
 import { VoiceMessage } from './VoiceMessage'
 import type { VoiceRecognitionFailure } from './voiceRecognitionFallback.mjs'
@@ -38,7 +37,7 @@ export type ChatAttachment = {
 }
 export type ChatMessageView = TokenMessage & {
   content: string; toolRunId?: string | null; toolTraceAlways?: boolean; reasoning?: string
-  contextNote?: string; taskDetails?: string; workflowFolded?: boolean; pulseMood?: PulseMessageMood
+  contextNote?: string; taskDetails?: string; workflowFolded?: boolean
   historyVisionNotice?: string; attachments?: ChatAttachment[]; taskRunId?: string
 }
 
@@ -133,8 +132,6 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
   ) || []
   const hasVoice = voiceBars.length > 0
   const workflowFolded = m.workflowFolded === true && m.id?.startsWith('workflow-output:')
-  const autonomousNote = m.taskRunId?.startsWith('pulse-') || m.contextNote === '自主生活'
-  const mood = autonomousNote ? pulseMessageMood(m.pulseMood) : undefined
   const cleaned = cleanupMessageText(m.content || '')
   const echo = m.role === 'assistant' && cleaned.includes('现在是你的花园时间') ? splitGardenInstructionEcho(cleaned) : null
   const text = echo?.content ?? cleaned
@@ -223,7 +220,7 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
       aria-label={'选择第 ' + (props.index + 1) + ' 条消息'} onChange={() => actions.toggleSelected(m.id!)}/></label>}{m.role !== 'user' && display.assistantAvatar && <span className="qj-avatar" {...avatarFrameProps(props.avatarFrameTheme, props.personName, false, display.avatarShape !== 'square', person)}>{props.assistantAvatarSrc ? <img src={assetUrl(props.assistantAvatarSrc)} alt=""/> : props.personName.slice(0, 1)}</span>}
 {waiting ? <ChatWaitingIndicator label={props.generationLabel}/> : <div className="qj-message-content">{m.role === 'assistant' ? ((text || m.reasoning || calls.length || hasVoice || stickerIndexes.size || !m.attachments?.length) ? <div className={'qj-ai-bubble' + (voiceOnly ? ' qj-voice-only' : '')}>{showReasoning && m.reasoning && <MessageReasoning key={scope + m.id} source={m.reasoning}
   onTranslate={m.id && props.hasTranslate ? actions.translateReasoning : undefined}/>}<MessageToolTrace calls={calls}/>{text && <SugarJarScopeContext.Provider value={m.id && m.id !== props.generatingMessageId && !isPrivateMemory(m) && !props.privateConversation ? person : null}><RichText text={text} previewHtml stickerSources={props.stickerSources} softWrap/></SugarJarScopeContext.Provider>}
-  {hasVoice && <div className="qj-bubble-voices">{voiceBars}</div>}{inBubbleStickers}{mood && <small className="qj-pulse-mood">{mood}</small>}
+  {hasVoice && <div className="qj-bubble-voices">{voiceBars}</div>}{inBubbleStickers}
 </div> : null) : hasVoice ? <div className={'qj-ai-bubble qj-user-voice-bubble' + (voiceOnly ? ' qj-voice-only' : '')}>
   {m.content && <p className="qj-user-voice-text">{m.content}</p>}<div className="qj-bubble-voices">{voiceBars}</div>{inBubbleStickers}
 </div> : inBubbleStickers ? <div className="qj-user-sticker-bubble">{m.content && <p>{m.content}</p>}{inBubbleStickers}</div> : m.content ? <p>{m.content}</p> : null}{externalAttachments}

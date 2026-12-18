@@ -4,6 +4,24 @@ import { eligibleForRecall, memoryRecallTier } from './memoryActivity.mjs'
 import { hasDirectMemoryTopic } from './memoryFade.mjs'
 
 const DAY = 86400000
+// 反复提及权重半衰期衰减（220 清单 23）：repeatWeightAt 起每 14 天减半，
+// 老主题不再长期顶着召回；无时间戳的旧记录按未衰减处理（兼容存量）。
+export const REPEAT_WEIGHT_HALF_LIFE_MS = 14 * DAY
+export function decayedRepeatWeight(record, now = Date.now()) {
+  const base = Math.min(0.6, Math.max(0, Number(record?.repeatWeight) || 0))
+  const at = Date.parse(record?.repeatWeightAt || '')
+  if (!base || !Number.isFinite(at) || at >= now) return base
+  return base * Math.pow(0.5, (now - at) / REPEAT_WEIGHT_HALF_LIFE_MS)
+}
+// 召回冷却分档降权：刚召回过的不反复塞；强相关（关键词命中或词面多命中
+// 或向量高相似）豁免，他真问到时照常浮现。
+export function recallCooldownFactor(record, now, strong) {
+  if (strong) return 1
+  const at = Date.parse(record?.lastRecalledAt || '')
+  if (!Number.isFinite(at) || at > now) return 1
+  const age = now - at
+  return age < 6 * 3600000 ? 0.35 : age < DAY ? 0.6 : age < 3 * DAY ? 0.85 : 1
+}
 const encoder = new TextEncoder()
 const emotionTerms = {
   sad:/难过|委屈|想哭|伤心|失落/u,
@@ -44,7 +62,9 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     const tier = memoryRecallTier(record,now)
     const slow = tier==='archived'||tier==='fading'||record.manualArchive
     const direct = slow && hasDirectMemoryTopic(record,text,similarity)
-    const penalty = Date.parse(record.cooldownUntil) > now ? 0.25 : 1
+    const strong = keyword > 0 || matches >= 3 || similarity >= 0.6
+    const penalty = (Date.parse(record.cooldownUntil) > now ? 0.25 : 1) * recallCooldownFactor(record, now, strong)
+    const lastRecalled = Date.parse(record.lastRecalledAt || '') || 0
     const weight = tier==='fading'?0.4:tier==='archived'?0.35:1
     const time = Date.parse(record.source?.occurredAt || record.occurredAt || record.updatedAt || record.createdAt) || 0
     const emotional = moods.some(key => emotionTerms[key].test(value) || record.emotion?.primaryEmotion === key)
@@ -52,14 +72,14 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     const secondary = affinity(record.emotion?.secondaryEmotion)
     const intensity = Number(record.emotion?.emotionIntensity) || 3
     const emotionScore = (primary * 2 + secondary * 1.25) * (0.8 + intensity * 0.08) + (emotional ? 0.6 : 0)
-    return {record, tier, slow, direct, penalty, weight, keyword, matches, similarity, time, emotionScore, primary, secondary}
+    return {record, tier, slow, direct, penalty, weight, keyword, matches, similarity, time, emotionScore, primary, secondary, strong, lastRecalled}
   })
   const hits = [], seen = new Set()
   let remaining = budget
   const perItem = Math.max(24,Math.floor(budget / 13))
   const pick = (channel, quota, rank, reason) => {
     const ranked = candidates.filter(item=>!item.slow||(channel==='facts'&&item.direct)).map(item => ({item,score:rank(item)*item.penalty*item.weight}))
-      .filter(({score}) => score > 0).sort((a,b)=>b.score-a.score || b.item.time-a.item.time || a.item.record.id.localeCompare(b.item.record.id))
+      .filter(({score}) => score > 0).sort((a,b)=>b.score-a.score || a.item.lastRecalled-b.item.lastRecalled || b.item.time-a.item.time || a.item.record.id.localeCompare(b.item.record.id))
     let used = 0
     for (const {item} of ranked) {
       if (used >= quota) break
@@ -81,14 +101,26 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
       used++
     }
   }
-  const factual = item => item.keyword * 2 + item.matches + (item.similarity >= 0.35 ? item.similarity : 0)
+  // 反复提及只加权：已相关时按衰减后的 repeatWeight 加分（全链路只此一处，
+  // 候选预筛不再重复 +0.6），单独不把无关记忆顶上来。
+  const factual = item => { const base = item.keyword * 2 + item.matches + (item.similarity >= 0.35 ? item.similarity : 0)
+    return base > 0 ? base + decayedRepeatWeight(item.record, now) : base }
+  // pinned 超额按最久未召回轮换：冷却分档已压低刚召回的，同分再按
+  // lastRecalledAt 升序（见 pick 排序），不再每轮同一批置顶。
   pick('pinned',4,item=>item.tier === 'pinned' ? 1 + factual(item) : 0,()=>({pinned:true}))
-  pick('facts',3,item=>item.direct?Math.max(1,factual(item)):factual(item),item=>({keywords:item.keyword, lexical:item.matches, similarity:item.similarity}))
+  // facts 门槛：≥2 词面命中或关键词命中（向量强相似/慢层直达话题豁免），
+  // 单个词面沾边不再进事实召回。
+  pick('facts',3,item=>item.direct?Math.max(1,factual(item))
+    :(item.keyword>0||item.matches>=2||item.similarity>=0.75)?factual(item):0,
+    item=>({keywords:item.keyword, lexical:item.matches, similarity:item.similarity}))
+  // recent 要求与本轮相关，不再无条件塞最近记忆。
   pick('recent',2,item=>{
     if (!item.time || item.time > now || now - item.time > 7*DAY) return 0
-    return (item.record.source?.sessionId === sessionId ? 2 : 1) + (1-(now-item.time)/(7*DAY))
+    if (!(item.keyword>0||item.matches>0||item.similarity>=0.35)) return 0
+    return (item.record.source?.sessionId === sessionId ? 2 : 1) + (1-(now-item.time)/(7*DAY)) + Math.min(2,factual(item))*0.25
   },item=>({sameSession:item.record.source?.sessionId === sessionId, occurredAt:item.time}))
   pick('emotion',2,item=>item.emotionScore ? item.emotionScore + Math.min(2,factual(item))*0.2 : 0,item=>({emotions:[...cues,...moods],primaryMatch:item.primary,secondaryMatch:item.secondary}))
-  pick('relationship',2,item=>item.record.category === '相处潜规则' || item.record.channel === 'relationship' ? 1 + factual(item) : 0,()=>({relationship:true}))
+  // relationship 至多 1 条，按最久未召回轮换（冷却分档+同分升序）。
+  pick('relationship',1,item=>item.record.category === '相处潜规则' || item.record.channel === 'relationship' ? 1 + factual(item) : 0,()=>({relationship:true}))
   return {hits, tokens:budget-remaining}
 }

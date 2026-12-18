@@ -1,5 +1,4 @@
 import { usageRows, groupUsageRows, readMediaUsage, MEDIA_USAGE_CHANGED } from './usageLedger.mjs'
-import { readRelayCalls, summarizeRelayCalls, RELAY_MONITOR_CHANGED } from './relayMonitor.mjs'
 import { useEffect, useMemo, useState } from 'react'
 import { localAgentUsageMessages, subscribeLocalAgentEvents } from './localAgentRuns.mjs'
 import { SoftSelect } from './SoftSelect'
@@ -50,57 +49,6 @@ function costOf(row: {calls:number;tokens:number;promptTokens:number;completionT
 }
 
 
-// 中转站监控图：每家今日 / 本月真实扣费（余额差额）与估算分开标，
-// 成功率、余额剩余、平均耗时；柱状图是最近 14 天每日花费。
-function RelayMonitorPanel(){
-  const [revision,setRevision]=useState(0)
-  useEffect(()=>{
-    const onChange=()=>setRevision(v=>v+1)
-    window.addEventListener(RELAY_MONITOR_CHANGED,onChange)
-    return ()=>window.removeEventListener(RELAY_MONITOR_CHANGED,onChange)
-  },[])
-  const summary=useMemo(()=>{
-    try{return summarizeRelayCalls(readRelayCalls(localStorage))}catch{return summarizeRelayCalls([])}
-  },[revision])
-  const maxDay=Math.max(0.000001,...summary.days.map(d=>d.cost))
-  const money=(currency:string,value:number)=>currency+value.toFixed(value<1?4:2)
-  const rate=(value:number|null)=>value===null?'—':Math.round(value*100)+'%'
-  return <section className="qj-relay-monitor" aria-label="中转站监控">
-    <h3>中转监控</h3>
-    {summary.totalCalls===0
-      ?<p className="qj-usage-note">还没有监控记录。自定义供应商（中转站）默认开启余额监控，在「供应商 → 某家 → 余额监控」可改接口；聚合线路或直连调用后这里会记每家的真实扣费、成功率和余额。</p>
-      :<>
-        <div className="qj-relay-chart" role="img" aria-label="最近 14 天每日花费柱状图">
-          {summary.days.map(day=><div className="qj-relay-bar-wrap" key={day.date} title={day.date+' · '+day.calls+' 次 · '+day.cost.toFixed(4)}>
-            <div className="qj-relay-bar" style={{height:Math.max(2,Math.round(day.cost/maxDay*56))+'px'}}/>
-            <small>{day.date.slice(8)}</small>
-          </div>)}
-        </div>
-        {summary.vendors.map(v=><div className="qj-relay-vendor" key={v.vendorId}>
-          <div className="qj-relay-vendor-head"><b>{v.vendorName}</b><small>{v.site}</small>
-            <span>{v.lastBalance!==null?'余额 '+money(v.currency,v.lastBalance):'余额未查到'}</span></div>
-          <div className="qj-relay-vendor-grid">
-            <span>今日 {money(v.currency,v.today.cost)} · {v.today.calls} 次 · 成功 {rate(v.todayRate)}</span>
-            <span>本月 {money(v.currency,v.month.cost)} · {v.month.calls} 次 · 成功 {rate(v.monthRate)}</span>
-            <span>平均耗时 {v.avgLatencyMs?(v.avgLatencyMs/1000).toFixed(1)+' 秒':'—'}</span>
-            <span>真实扣费 {v.month.balanceCalls} 笔 · 估算 {v.month.estimateCalls} 笔</span>
-          </div>
-        </div>)}
-        <details className="qj-relay-recent">
-          <summary><span className="qj-disclosure-label">最近调用</span><QjChevron/></summary>
-          {summary.recent.slice(0,15).map(row=><div className="qj-relay-call" key={row.id}>
-            <small>{row.at.slice(5,16).replace('T',' ')}</small>
-            <span>{row.vendorName} · {row.model||'—'}{row.kind==='image'?' · 生图':''}</span>
-            <span>{row.ok?'成功':'失败'+(row.status?' HTTP '+row.status:'')}</span>
-            <span>{row.latencyMs?(row.latencyMs/1000).toFixed(1)+'s':'—'}</span>
-            <span>{row.cost===null?'—':money(row.currency,row.cost)+(row.costSource==='estimate'?'（估算）':row.costSource==='balance'?'（真实）':'')}</span>
-          </div>)}
-        </details>
-        <p className="qj-usage-note">真实扣费 = 调用前后余额差额；并发调用或异步结算时可能串账/延迟，查不到的按估算单价标注。</p>
-      </>}
-  </section>
-}
-
 export function UsageStats({ person, conversations, models, vendors }: {
   person: string
   conversations: Record<string, Conv[]>
@@ -149,7 +97,6 @@ export function UsageStats({ person, conversations, models, vendors }: {
   const latest = rows[0] ? rows[0].vendor + ' · ' + rows[0].model : (models[person] || '')
 
   return <div className="qj-usage-ledger" aria-label="当前助手用量">
-    <RelayMonitorPanel/>
     <div className="qj-usage-metrics">
       <div><small>API 花费（估算）</small><b>{hasPricedSource?'≈ ¥'+totals.cost.toFixed(2):'—'}</b></div>
       <div><small>调用次数</small><b>{totals.calls}</b></div>

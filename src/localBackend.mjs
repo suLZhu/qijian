@@ -9,7 +9,7 @@ import {readLocalState, readLocalStateSync, writeLocalState} from './idbStateSto
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import { INTIMATE_MEMORY_LEVEL, isPrivateMemory, memoryPrivacyLevel } from './memoryPrivacy.mjs'
 import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
-import { repeatedBlockedControl } from './repeatedMentions.mjs'
+import { cleanupRepeatedMentions, repeatedBlockedControl } from './repeatedMentions.mjs'
 import { emotionTurnId } from './emotionStore.mjs'
 import { inMemoryPartition, memoryIdempotencyKey, memoryKey, normalizeMemory, reviseMemory } from './memorySchema.mjs'
 import { eligibleForRecall, recordMemoryRecall, softArchiveMemory, tierForMemory } from './memoryActivity.mjs'
@@ -68,6 +68,7 @@ const K = {
 // 快照大字段已迁 IndexedDB（idbStateStore），不再有 4.5MB 上限；
 // 仅浏览器无 IndexedDB 回退旧路径时保留该保护（见 writeLocalState）。
 const MAX_TOOL_LOGS = 500
+const repeatedCleanupDone = new Set()
 
 function store() {
   try { return typeof localStorage !== 'undefined' ? localStorage : null } catch { return null }
@@ -694,6 +695,13 @@ export async function localHandle(path, init) {
     if (p === '/api/memory/records' && method === 'GET') {
       const person = q.get('person') || ''
       if (!person) return json(400, { error: '无效人物' })
+      // 装上即清（219 清单 12，顾惟已同意）：旧版「反复提及」候选批量
+      // 拒绝+墓碑，每位助手每进程跑一次；已生效同类不自动删。清理失败
+      // 不挡读取，下次进程再试。
+      if (!repeatedCleanupDone.has(person)) {
+        repeatedCleanupDone.add(person)
+        await cleanupRepeatedMentions(person).catch(() => repeatedCleanupDone.delete(person))
+      }
       const lifecycle = q.get('lifecycle') || ''
       if (lifecycle && !['candidate','active','archived','rejected'].includes(lifecycle)) return json(400, { error: '记忆状态无效' })
       const days = Math.min(3650, Math.max(0, Number(q.get('days')) || 0))

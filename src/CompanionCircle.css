@@ -52,7 +52,7 @@
 .qj-circle-chat :is(.qj-circle-roster>span:nth-child(2),.qj-circle-message:not(.is-mine))>.qj-circle-face{background:var(--bubble-user,var(--bg-subtle))}
 .qj-circle-modes,.qj-circle-compose-tray{
   border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
-  background:var(--bg-surface);box-shadow:var(--shadow-card);color:var(--text-primary);
+  background:var(--qj-panel-bg,var(--skin-bg-overlay,var(--bg-surface)));box-shadow:var(--shadow-card);color:var(--text-primary);
 }
 .qj-circle-modes{
   position:absolute;inset-block-start:100%;inset-inline-end:var(--qj-pad-right);

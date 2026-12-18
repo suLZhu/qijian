@@ -35,7 +35,7 @@
   display:flex;justify-content:center;align-items:flex-start;padding-block-start:var(--space-2);cursor:pointer;
 }
 .qj-select-bar{
-  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-1);flex:none;background:var(--qj-chrome-bg,var(--bg-surface));
+  display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:var(--space-1);flex:none;background:var(--qj-chrome-bg,var(--bg-surface));
   border-top:var(--border-width) var(--border-style) var(--divider-color);padding:var(--space-1) var(--qj-pad-right) calc(var(--space-1) + var(--app-safe-bottom)) var(--qj-pad-left);z-index:4;
 }
 .qj-select-bar button{

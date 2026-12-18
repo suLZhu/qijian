@@ -72,9 +72,9 @@ try{
  const groups=[...toolsTray.querySelectorAll('.wm-group')]
  ok(groups.length===3&&groups.map(g=>g.querySelector('.wm-group-title').textContent).join('|')==='世界书|MCP 服务|自主技能 (Skill)','工具面板分组总览缺失')
  ok(groups.every(g=>g.getBoundingClientRect().width>innerWidth*0.7),'工具面板仍是拥挤竖切栏')
- ok(toolsTray.querySelector('strong.qj-binding-title').textContent.startsWith('工具 · '),'工具面板标题不是 工具·助手名')
+ ok(toolsTray.querySelector('strong.qj-binding-title').textContent==='工具','工具面板标题不是纯「工具」')
  const gear=toolsTray.querySelector('[aria-label="打开世界书和 MCP 管理"]')
- ok(gear&&gear.classList.contains('qj-binding-manage')&&gear.textContent.includes('管理')&&!toolsTray.querySelector('.wm-manage-dot'),'标题栏没有管理入口或蓝点还在')
+ ok(gear&&gear.classList.contains('qj-binding-gear')&&!gear.textContent.trim()&&!toolsTray.querySelector('.wm-manage-dot'),'标题栏管理不是纯齿轮图标或蓝点还在')
  ok(toolsTray.querySelectorAll('header [aria-label="关闭"]').length===1,'工具面板关闭键不唯一')
  gear.click()
  await until(()=>document.querySelector('.qj-topbar')?.textContent.includes('世界书'),'齿轮没有进世界书页')

@@ -4,6 +4,7 @@
 }
 .syscap-panel .syscap-list+.syscap-head,.syscap-files{margin-block-start:var(--ui-section-gap)}
 .syscap-panel .syscap-head{min-block-size:var(--ui-control-height);margin-block-end:0}
+.syscap-panel .syscap-head b{letter-spacing:normal}
 .syscap-panel .syscap-refresh{
   display:grid;place-items:center;flex:none;inline-size:var(--ui-control-height);
   block-size:var(--ui-control-height);padding:0;color:var(--text-secondary);

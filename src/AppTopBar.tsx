@@ -67,7 +67,7 @@ export const AppTopBar = memo(function AppTopBar(props: AppTopBarProps) {
         onClick={actions.onSwitchAssistant}><IconSwitch size={17}/><span className="qj-chat-quick-label" aria-hidden="true">切换</span></button>}
     </div>}
     {props.nextChatAssistant && (view === 'phone-call' || view === 'memory-space' || view === 'album') &&
-      <button type="button" className="qj-switch-assistant qj-action" aria-label="切换助手" title={'切换到' + props.nextChatAssistantName}
+      <button type="button" className={'qj-switch-assistant ' + (view === 'memory-space' ? 'qj-settings-switch-assistant' : 'qj-action')} aria-label="切换助手" title={'切换到' + props.nextChatAssistantName}
         onClick={actions.onSwitchAssistant}><IconSwitch size={14}/><span>{props.personName}</span></button>}
     {props.settingsHeaderSwitch && <button type="button" className="qj-switch-assistant qj-settings-switch-assistant" aria-label="切换助手"
       disabled={!props.nextSettingsAssistant} title={props.nextSettingsAssistant ? '切换到' + props.nextSettingsAssistantName : props.settingsPersonName}

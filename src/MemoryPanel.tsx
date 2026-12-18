@@ -98,8 +98,8 @@ function AutoOrganizeCard({ person }: { person: string }) {
     try {
       if(!await confirmDialog({title:'用云模型整理？',message:'这是手动整理，将使用服务器配置的模型，可能产生费用。',confirmLabel:'使用云模型'}))return
       const result = await runAutoOrganize(person)
-      setNotice(result.runId ? `已开始整理：${result.messages ?? 0} 条对话、${result.chars ?? 0} 字。`
-        : `已完成维护：合并 ${result.maintenance?.merged ?? 0} 条、归档 ${result.maintenance?.archived ?? 0} 条。`)
+      setNotice(result.runId ? `已开始整理：${result.messages ?? '—'} 条对话、${result.chars ?? '—'} 字。`
+        : `已完成维护：合并 ${result.maintenance?.merged ?? '—'} 条、归档 ${result.maintenance?.archived ?? '—'} 条。`)
       await refresh()
     } catch (e) { setActionError(e instanceof Error ? e.message : '整理启动失败') }
     finally { setBusy('') }
@@ -302,7 +302,7 @@ function LocalAutoCard({ person, personMessages, onRun }: {
       <b>待整理 {stats.pendingMessages} 条 · {stats.pendingChars} 字</b>
       <small>{pending}</small>
       {cfg.lastRuleRun?.finishedAt
-        ? <small>上次本机整理：{formatWhen(cfg.lastRuleRun.finishedAt)} · 新增 {cfg.lastRuleRun.created??0} 条</small>
+        ? <small>上次本机整理：{formatWhen(cfg.lastRuleRun.finishedAt)} · 新增 {cfg.lastRuleRun.created??'—'} 条</small>
         : <small>还没有整理过。</small>}
     </div>
 
@@ -325,7 +325,7 @@ function MemoryConfigFold({label,hint,children}:{label:string;hint?:string;child
   </details>
 }
 
-export function MemoryPanel({ person, view: fixedView, onJumpToSource, personMessages, sourceConversations, modelOptions, onIndexVectors, onRunOrganize, onTidyMemories, onDream, canRestoreFixed }: {
+export function MemoryPanel({ person, view: fixedView, onJumpToSource, personMessages, sourceConversations, modelOptions, onIndexVectors, onRunOrganize, onTidyMemories, onDream, onProfile, canRestoreFixed }: {
   person: string
   /** 215：记忆记录/记忆维护是设置 16 格的两个独立入口，直达各自内容、无内部页签。 */
   view?: 'records'|'config'
@@ -337,6 +337,7 @@ export function MemoryPanel({ person, view: fixedView, onJumpToSource, personMes
   onIndexVectors?: IndexVectors
   canRestoreFixed?: () => boolean
   onDream?: () => Promise<unknown>
+  onProfile?: () => Promise<{status:string;traits?:number;reason?:string}|null>
   onTidyMemories?: (records: unknown[]) => Promise<{ merged: number; archived: number; scanned: number }>
 }) {
   const [localView,setView]=useState<(typeof memoryTabs)[number][0]>('records')
@@ -368,8 +369,15 @@ export function MemoryPanel({ person, view: fixedView, onJumpToSource, personMes
               {local?<LocalAutoCard key={person} person={person} personMessages={personMessages || []} onRun={onRunOrganize}/>:<AutoOrganizeCard person={person}/>}
             </MemoryConfigFold>
             {local&&<MemoryConfigFold label="向量模型"><MemoryModelCard person={person} options={modelOptions??[]} onIndex={onIndexVectors}/></MemoryConfigFold>}
-            {local&&<MemoryConfigFold label="夜梦回响" hint="每晚做梦"><DreamPanel key={person} person={person} conversations={sourceConversations} onRun={onDream}/></MemoryConfigFold>}
-            <MemoryConfigFold label="记忆规则"><article className="memory-guide"><RichText text={longTermMemoryGuide}/></article></MemoryConfigFold>
+            {local&&<MemoryConfigFold label="夜梦回响" hint="每晚做梦"><DreamPanel key={person} person={person} conversations={sourceConversations} onRun={onDream} section="dream"/></MemoryConfigFold>}
+          </section>
+          {local&&<section className="memory-config-group" aria-label="画像">
+            <h3>画像</h3>
+            <MemoryConfigFold label="画像与相处" hint="用户画像 · 助手成长 · 相处潜规则"><DreamPanel key={person} person={person} conversations={sourceConversations} onProfile={onProfile} section="traits"/></MemoryConfigFold>
+          </section>}
+          <section className="memory-config-group" aria-label="说明">
+            <h3>说明</h3>
+            <MemoryConfigFold label="记忆规则说明书" hint="设计规范，不是数据"><article className="memory-guide"><RichText text={longTermMemoryGuide}/></article></MemoryConfigFold>
           </section>
           {local&&canRestoreFixed&&<section className="memory-config-group" aria-label="维护">
             <h3>维护</h3>

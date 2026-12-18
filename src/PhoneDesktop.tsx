@@ -12,6 +12,7 @@ import {applyMiniPhoneOperation,ensureAppItems,enterSpace,MINI_PHONE_KEY,MINI_PH
 import {openInAppBrowser} from './openWebPage.mjs'
 import './PhoneSpace.css'
 import {SugarJar} from './SugarJar'
+import {RelayBalanceWidget} from './RelayBalanceWidget'
 
 export const PHONE_LAYOUT_UPDATED='qijian:phone-layout-updated'
 export function readPhoneLayout(person:string){
@@ -368,7 +369,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
         style={{...(row.themeBgColor?{['--mini-tab-bg' as string]:row.themeBgColor}:{}),
           ...(row.themeTextColor?{color:row.themeTextColor}:{})} as CSSProperties}
         onClick={()=>switchSpace(id as SpaceId)}>
-        <span aria-hidden="true">{row.tabLabel}</span>
+        <i className="mini-space-tab-dot" data-dot={id} aria-hidden="true"/>
         {row.hasUnreadUpdate&&!isActive&&<i className="mini-space-dot" aria-label="桌面有更新"/>}
       </button>
     })}
@@ -397,6 +398,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
             {isValidElement(desktopTop)
               ? cloneElement(desktopTop as ReactElement<{publicApps?:ReactNode}>,{publicApps:publicSugar})
               : <>{desktopTop}{publicSugar&&<div className="mini-public-apps">{publicSugar}</div>}</>}
+            <RelayBalanceWidget/>
           </div>
         </> : <>
           <div ref={launcherScroll} className="phone-launcher-scroll mini-space-scroll"

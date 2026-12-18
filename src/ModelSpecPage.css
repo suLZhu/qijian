@@ -1,15 +1,15 @@
 /* Flat settings rows, with appearance provided by the active theme. */
-.model-edit-page{position:fixed;inset:0;z-index:70;display:flex;flex-direction:column;background:var(--bg-surface);color:var(--text-primary)}
-.mep-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) minmax(0,1fr);align-items:center;gap:var(--space-1);padding:calc(var(--space-1) + var(--app-safe-top,env(safe-area-inset-top,0px))) var(--space-3) var(--space-1);border-bottom:var(--border-width) var(--border-style) var(--divider-color)}
+.model-edit-page{position:fixed;inset:0;z-index:1200;display:flex;flex-direction:column;box-sizing:border-box;inline-size:100%;background:var(--skin-bg-overlay,var(--qj-panel-bg,#fff));color:var(--skin-text-primary,var(--text-primary))}
+.mep-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) minmax(0,1fr);align-items:center;gap:var(--space-1);box-sizing:border-box;padding:calc(var(--space-1) + var(--app-safe-top,env(safe-area-inset-top,0px))) var(--ui-content-gutter,var(--space-3)) var(--space-1);background:inherit;border-bottom:var(--border-width) var(--border-style) var(--divider-color)}
 .mep-head b{min-inline-size:0;font-size:var(--type-title);font-weight:600;overflow-wrap:anywhere;text-align:center}
 .mep-head button,.mep-kv button,.mep-add{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1);min-height:var(--ui-control-height,34px);min-width:var(--ui-control-height,34px);padding:0 var(--space-1);border:0;background-color:transparent;color:inherit;font:inherit;font-size:var(--type-caption)}
 .mep-head .mep-close{justify-self:start}
 .mep-head .mep-save{justify-self:end;color:var(--accent-color);white-space:nowrap}
-.mep-tabs{display:flex;flex-wrap:wrap;margin-inline:var(--space-3);border-bottom:var(--border-width) var(--border-style) var(--divider-color)}
+.mep-tabs{display:flex;flex-wrap:wrap;margin-inline:var(--ui-content-gutter,var(--space-3));border-bottom:var(--border-width) var(--border-style) var(--divider-color)}
 .mep-tabs button,.mep-seg button{min-height:var(--ui-control-height,34px);padding:0 var(--space-2);border:0;border-bottom:var(--border-width) var(--border-style) transparent;border-radius:0;background-color:transparent;color:var(--text-secondary);font:inherit;font-size:var(--type-caption);min-inline-size:0;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere}
 .mep-tabs button{flex:1 0 auto}
 .mep-tabs button[aria-selected=true],.mep-seg button[aria-pressed=true]{font-weight:600;color:var(--accent-color);border-bottom-color:currentColor}
-.mep-body{flex:1;min-height:0;overflow:auto;padding:0 var(--space-3) calc(var(--space-3) + var(--app-safe-bottom,env(safe-area-inset-bottom,0px)))}
+.mep-body{flex:1;min-height:0;min-inline-size:0;overflow:auto;overscroll-behavior:contain;padding:0 var(--ui-content-gutter,var(--space-3)) calc(var(--space-3) + var(--app-safe-bottom,env(safe-area-inset-bottom,0px)))}
 .mep-vendor,.mep-desc,.mep-tool-row small{font-size:var(--type-meta);color:var(--text-secondary)}
 .mep-vendor{margin:var(--space-2) 0 0;overflow-wrap:anywhere}
 .mep-section{margin:var(--space-3) 0 var(--space-1);font-size:var(--type-item)}

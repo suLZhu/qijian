@@ -16,10 +16,12 @@ test('215 聚合页签：模型管理供应商在前，生图/语音/听觉各�
   assert.match(layout, /name==='权限'\) return <div[^>]*>\{props\.renderSystem\?\.\(settingsPerson\)\}/)
 })
 
-test('183 供应商一整页行高 8mm 且文字垂直居中；聊天拉条数值居中下方', () => {
+test('220 供应商行高走变量删 8mm 写死且文字垂直居中；聊天拉条数值居中下方', () => {
   const css = ['AppGlobal','ChatComposerLegacy','AppSettingsLegacy','ChatSidebarLegacy','AppLegacyLayers'].map(name=>read('src/'+name+'.css')).join('')
-  assert.match(css, /供应商页一整页行高 8mm/)
-  assert.match(css, /vendor-kelivo-list-head.*vendor-main-links.*vendor-kelivo-provider-row.*\{min-height:8mm;height:8mm;padding-block:0!important;box-sizing:border-box;align-items:center/)
+  assert.match(css, /供应商页行高走 --ui-row-height 变量（220 删 8mm 写死/)
+  assert.match(css, /vendor-kelivo-list-head.*vendor-kelivo-provider-row.*\{min-height:var\(--ui-row-height\);padding-block:0!important;box-sizing:border-box;align-items:center/)
+  assert.doesNotMatch(css, /(?:min-)?height:8mm/)
+  assert.match(read('src/ProviderManagement.css'), /\.vendor-kelivo-provider-list \.vendor-kelivo-provider-row\{min-height:var\(--ui-row-height,44px\)\}/)
   assert.doesNotMatch(css, /min-height:1cm/)
   assert.match(read('src/uiTokens.css'), /\.qj-range\{display:grid;grid-template-columns:max-content minmax\(0,1fr\) max-content/)
   assert.doesNotMatch(css, /chat-display-font\{grid-template-areas/)
@@ -84,7 +86,7 @@ test('182 夜梦：无模板短句，失败排队，同模型人格接线', () =
   const app = read('src/App.tsx')
   assert.match(app, /runNightDream/)
   assert.match(app, /夜梦回响 · 做梦/)
-  assert.match(app, /dreamTraceContext\(allowedDreams\)/)
+  assert.match(app, /takeDreamTrace\(allowedDreams/)
   assert.doesNotMatch(app, /runLocalDream/)
 })
 
@@ -108,8 +110,8 @@ test('210 工具面板：已挂载总览分组、断角行全名状态点快捷�
   assert.match(app, /serverMcpIds\.includes\(c\.id\)\|\|people\.every/)
   assert.doesNotMatch(app, /wm-manage-dot/)
   const layout2 = read('src/AppLayout.tsx')
-  assert.match(layout2, /qj-binding-title">工具 · \{displayName\(person\)\}<\/strong>/)
-  assert.match(layout2, /qj-binding-manage[\s\S]*?<IconGear size=\{16\}\/>管理/)
+  assert.match(layout2, /qj-binding-title">工具<\/strong>/)
+  assert.match(layout2, /qj-binding-gear[\s\S]*?<IconGear size=\{18\}\/><\/button>/)
   const css = read('src/base-layout.css')
   assert.match(css, /world-mcp-matrix\.is-tools-panel\{[^}]*grid-template-columns:minmax\(0,1fr\)/)
   assert.match(css, /\.binding-tag \.binding-label\{[^}]*overflow-wrap:anywhere/)
@@ -125,11 +127,19 @@ test('189 MCP页三组折叠公用，编辑下拉无给谁用，工具面板含�
   assert.match(app, /people\.every\(id=>id===person\?serverMcpIds\.includes\(c\.id\)/)
 })
 
-test('189 Notion/Gmail像普通MCP：不默认公用，他下拉选谁用，删说明段未绑定文案', () => {
+test('220 Notion/Gmail/抖音像普通MCP：行内无下拉，编辑里只选给谁用，不默认公用', () => {
   const app = read('src/App.tsx')
   assert.doesNotMatch(app, /Notion 已连接|Gmail 已连接/)
   assert.doesNotMatch(app, /mcpDefaultPublic/)
-  assert.match(app, /label:'选谁用'/)
-  assert.match(app, /mcp-card-owner[\s\S]*?label:'公用'/)
+  assert.doesNotMatch(app, /mcp-card-owner/)
+  // 行上统一编辑入口；内置三家进 owner-only 编辑（服务名只读 + 给谁用 + 重新授权）
+  assert.match(app, /className="mcp-card-edit" aria-label=\{'编辑 '\+service\.name\}/)
+  assert.match(app, /service\.provider==='notion'\|\|service\.provider==='gmail'\|\|service\.provider==='douyin'[\s\S]*?setMcpOwnerEdit/)
+  assert.match(app, /mcpOwnerEdit\.name\} readOnly/)
+  assert.match(app, /mcp-owner-field"><span>给谁用<\/span><SoftSelect ariaLabel="MCP 分组" value=\{mcpOwnerEdit\.owner\}[\s\S]*?\{value:'all',label:'公用'\}/)
+  // 未绑定不默认公用：编辑表单占位「选谁用」，未选不保存
+  assert.match(app, /owner:owner==='multi'\?'all':owner==='none'\?'':owner/)
+  assert.match(app, /\.\.\.\(mcpOwnerEdit\.owner\?\[\]:\[\{value:'',label:'选谁用'\}\]\)/)
+  assert.match(app, /if\(!target\.owner\)return/)
   assert.doesNotMatch(app, /status==='unbound'\?'未绑定'/)
 })

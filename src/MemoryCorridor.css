@@ -3,9 +3,9 @@
 @font-face{font-family:"Qijian Scroll Kai";src:url('./assets/memory-scroll-kai.woff2') format('woff2');font-display:swap;font-weight:400}
 .memory-corridor{position:relative;margin-inline:auto;max-inline-size:29rem;padding-block-end:var(--space-3)}
 .memory-corridor-search{position:absolute;z-index:5;inset-block-start:2px;inset-inline-start:2px;display:flex;align-items:center;gap:2px}
-.memory-corridor .memory-corridor-search button{min-width:44px;min-height:44px;display:grid;place-items:center;background:transparent;border:0;box-shadow:none;color:#5d6a63}
-.memory-corridor-search[data-open]{inset-inline-end:2px;background:color-mix(in srgb,#fffaf0 82%,transparent);border:1px solid #e3d7c4;border-radius:2px;backdrop-filter:blur(6px)}
-.memory-corridor .memory-corridor-search input{flex:1;min-inline-size:0;min-height:44px;margin:0;padding:0;border:0;background:transparent;color:#3d3830;font:inherit}
+.memory-corridor .memory-corridor-search button{min-width:var(--ui-control-height);min-height:var(--ui-control-height);display:grid;place-items:center;background:transparent;border:0;box-shadow:none;color:#5d6a63}
+.memory-corridor-search[data-open]{inset-inline-end:2px;background:var(--skin-bg-overlay,#fff);border:1px solid var(--skin-line-color,#e3d7c4);border-radius:2px}
+.memory-corridor .memory-corridor-search input{flex:1;min-inline-size:0;min-height:var(--ui-control-height);margin:0;padding:0;border:0;background:transparent;color:#3d3830;font:inherit}
 .memory-corridor input::-webkit-search-cancel-button{display:none}
 
 .memory-corridor-stage{position:relative;isolation:isolate;overflow:hidden;border-radius:2px}
@@ -40,7 +40,7 @@
   color:var(--text-primary);background-color:transparent;
   font-family:"Qijian Scroll Kai","Kaiti SC",KaiTi,serif;
 }
-.memory-scroll-head{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid #d5c5a7}
+.memory-scroll-head{display:flex;align-items:center;justify-content:space-between;gap:10px;min-block-size:var(--ui-row-height);border-bottom:1px solid #d5c5a7}
 .memory-scroll-title{display:flex;align-items:center;gap:7px;min-width:0}
 .memory-scroll-title strong{color:#3c554c;font-size:calc(14px * var(--font-scale,1));font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .memory-scroll-title i{
@@ -71,7 +71,7 @@
 }
 .memory-corridor-empty{text-align:center;padding-block:var(--space-6);color:var(--text-secondary)}
 
-.memory-snow-toggle{position:absolute;z-index:5;inset-block-start:2px;inset-inline-end:2px;min-width:44px;min-height:44px;background:transparent;border:0;box-shadow:none;color:#7d8b8f;font-family:"Qijian Scroll Kai",KaiTi,serif;font-size:17px;opacity:.55}
+.memory-snow-toggle{position:absolute;z-index:5;inset-block-start:2px;inset-inline-end:2px;min-width:var(--ui-control-height);min-height:var(--ui-control-height);background:transparent;border:0;box-shadow:none;color:#7d8b8f;font-family:"Qijian Scroll Kai",KaiTi,serif;font-size:17px;opacity:.55}
 .memory-snow-toggle[aria-pressed=true]{opacity:1;color:#5d7d8a}
 .memory-snow{position:absolute;z-index:2;inset:0;overflow:hidden;pointer-events:none}
 .memory-snow i{position:absolute;top:-4px;border-radius:50%;background:#fff;box-shadow:0 0 4px rgba(255,255,255,.8);animation:memory-snow-fall linear infinite}
@@ -79,7 +79,7 @@
 @media(prefers-reduced-motion:reduce){.memory-snow{display:none}}
 
 /* 212 记忆回廊：雪字去粗黑底线/底边半截黑条；纪事卡去暖米底圆角，通透断角 */
-.memory-corridor .memory-snow-toggle{min-inline-size:44px;min-block-size:44px;padding:0;border:none!important;border-radius:2px;background-color:transparent!important;background-image:none!important;box-shadow:none!important;text-decoration:none!important;font-weight:400;color:var(--text-secondary);opacity:.75}
+.memory-corridor .memory-snow-toggle{min-inline-size:var(--ui-control-height);min-block-size:var(--ui-control-height);padding:0;border:none!important;border-radius:2px;background-color:transparent!important;background-image:none!important;box-shadow:none!important;text-decoration:none!important;font-weight:400;color:var(--text-secondary);opacity:.75}
 .memory-corridor .memory-snow-toggle::after,.memory-corridor .memory-snow-toggle::before{content:none!important;background:none!important}
 .memory-corridor .memory-snow-toggle[aria-pressed=true]{color:var(--text-primary);opacity:1;font-weight:400;text-decoration:none!important}
 .memory-corridor .memory-scroll{border:none!important;border-radius:2px;background-color:transparent!important;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%)!important;background-position:top center,bottom center,left center,right center;background-size:calc(100% - 12px) 1px,calc(100% - 12px) 1px,1px calc(100% - 12px),1px calc(100% - 12px);background-repeat:no-repeat;--bc-color:var(--skin-line-color,var(--border-color));box-shadow:none;color:var(--text-primary)}
@@ -92,5 +92,5 @@
 .memory-corridor .memory-scroll-copy .memory-scroll-excerpt{color:var(--text-secondary)}
 .memory-corridor .memory-scroll-date{border-block-start:1px solid var(--skin-line-divider,var(--divider-color));color:var(--text-secondary)}
 .memory-corridor-search[data-open]{background-color:#fff;border:none;border-radius:2px;backdrop-filter:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
-.memory-corridor .memory-corridor-search button{min-inline-size:44px;min-block-size:44px;background-color:transparent!important;background-image:none!important;border:none!important;box-shadow:none!important;color:var(--text-secondary)}
+.memory-corridor .memory-corridor-search button{min-inline-size:var(--ui-control-height);min-block-size:var(--ui-control-height);background-color:transparent!important;background-image:none!important;border:none!important;box-shadow:none!important;color:var(--text-secondary)}
 .memory-corridor-stage{border-radius:2px}

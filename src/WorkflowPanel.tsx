@@ -21,7 +21,7 @@ export type WorkflowPanelProps={
 export function WorkflowPanel(props:WorkflowPanelProps){
   const {scope,people,defaultAssistant,workflows,onMigrate}=props
   const [notice,setNotice]=useState('')
-  const target=!scope||scope==='all'?(people.some(p=>p.id===defaultAssistant)?defaultAssistant:people[0]?.id||''):scope
+  const target=people.some(p=>p.id===scope)?scope:(people.some(p=>p.id===defaultAssistant)?defaultAssistant:people[0]?.id||'')
   return <section className="workflow-panel" aria-label="自主生活">
     <WorkflowList people={people} scope={scope} defaultAssistant={target} onTrialRun={props.onTrialRun}/>
     {!!workflows.some(w=>w.enabled)&&onMigrate&&<section className="workflow-block"><p className="workflow-note">还有旧工作流没转过来。</p><button type="button" onClick={()=>void onMigrate().then(setNotice).catch(()=>setNotice('转换失败，请重试'))}>转成工作流</button></section>}
@@ -35,7 +35,7 @@ function WorkflowList({people,scope,defaultAssistant,onTrialRun}:{people:{id:str
   const [form,setForm]=useState<any>(null)
   const [trial,setTrial]=useState<Record<string,string>>({})
   const [openKey,setOpenKey]=useState('')
-  const targets=people.filter(person=>!scope||scope==='all'||person.id===scope)
+  const targets=people.filter(person=>person.id===scope)
   useEffect(()=>{void autonomyWakeStatus().then(setWake)},[])
   useEffect(()=>{for(const person of targets)migrateLegacyLifeToWorkflows(person.id)},[targets.map(p=>p.id).join(',')])
   useEffect(()=>{
@@ -143,7 +143,8 @@ function WorkflowCard({w,onOpen,onToggle}:{w:any;onOpen:()=>void;onToggle:()=>vo
   const rate=w.runs?.length?Math.round(done/w.runs.length*100):null
   const desc=w.description||w.steps?.find((st:any)=>st.kind==='free')?.text||''
   const CategoryIcon=w.kind==='sentinel'?IconMoon:w.trigger?.type==='daily'?IconClock:IconWorkflow
-  const resultText=last?(last.failed?'没跑成':'执行成功')+(last.summary?' · '+last.summary:'')+' · '+agoText(last.at)
+  // 回执正文已反馈到聊天窗口，卡片只写结果：成功只写执行成功，失败写原因。
+  const resultText=last?(last.failed?'执行失败'+(last.summary?'：'+last.summary:''):'执行成功')+' · '+agoText(last.at)
     :w.kind==='sentinel'?(w.updatedAt?'已检查 '+(w.checks||0)+' 次 · '+agoText(w.updatedAt):'还没开始查岗')
     :w.paused?'已停用':'还没跑过'
   return <article className={'life-workflow-card ui-broken-box ui-broken-box--card'+(w.paused?' is-paused':'')}>
@@ -153,9 +154,11 @@ function WorkflowCard({w,onOpen,onToggle}:{w:any;onOpen:()=>void;onToggle:()=>vo
         <b>{w.name} · {w.assistantName}</b>
         <small>{categoryLabel(w)}</small>
       </button>
-      <span className="ui-tag life-workflow-freq">{freqBadge(w)}</span>
-      <button type="button" role="switch" aria-checked={!w.paused} aria-label={(w.paused?'启用':'停用')+w.name}
-        className={'life-workflow-switch'+(w.paused?'':' on')} onClick={onToggle}><i/></button>
+      <span className="life-workflow-side">
+        <span className="life-workflow-freq">{freqBadge(w)}</span>
+        <button type="button" role="switch" aria-checked={!w.paused} aria-label={(w.paused?'启用':'停用')+w.name}
+          className={'life-workflow-switch'+(w.paused?'':' on')} onClick={onToggle}><i/></button>
+      </span>
     </header>
     <button type="button" className="life-workflow-body" onClick={onOpen}>
       {desc&&<p className="life-workflow-desc">{desc}</p>}
@@ -206,9 +209,9 @@ function WorkflowNodeGraph({w,trial,onBack,onToggle,onTrial,onEdit,onDelete,form
     </details>}
     {!form&&!!w.runs?.length&&<details className="workflow-receipt"><summary><span className="qj-disclosure-label">执行记录</span><QjChevron/></summary>
       <div className="workflow-receipt-content"><ol>{[...w.runs].reverse().map((r:any,i:number)=><li key={i}>
-        <b>{fmtAt(r.at)}{r.trial?' · 试运行':''}{r.failed?' · 没跑成':''}</b>
+        <b>{fmtAt(r.at)}{r.trial?' · 试运行':''}{r.failed?' · 执行失败':' · 执行成功'}</b>
         <small>调用工具 {r.toolCalls||0} 次{r.nextWakeAt?' · 下次唤醒 '+fmtAt(r.nextWakeAt):''}</small>
-        {r.summary&&<p className="workflow-receipt-text">{r.summary}</p>}
+        {r.failed&&r.summary&&<p className="workflow-receipt-text">{r.summary}</p>}
       </li>)}</ol></div>
     </details>}
   </section>

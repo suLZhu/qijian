@@ -32,6 +32,7 @@ test('细线条判定：定时/闹钟/试运行画，普通脉冲不画，旧工
   assert.equal(hasChatTaskLine({ id: 'workflow-output:x', taskRunId: 'workflow:x:1', taskDetails: '指令' }), false)
   // 普通聊天不画
   assert.equal(hasChatTaskLine({ id: 'm2', role: 'assistant', content: '你好' }), false)
+  assert.equal(hasChatTaskLine({ id: 'followup-a-1-reply', taskRunId: 'followup-a-1', contextNote: '自主生活', taskDetails: '追问：…' }), false, '存量追问消息不画标记细线')
 })
 
 test('接线：own-time/试运行回复真进对话并带细线条，闹钟投递带详情', () => {

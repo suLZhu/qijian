@@ -329,7 +329,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
          </>}
          <ExpandableTextarea fieldLabel="内容" fieldClassName="world-content-label" expandLabel="全屏编辑内容"
            value={content} onChange={event=>setContent(event.target.value)} placeholder="写下世界设定……" rows={6}/>
-         <div className="world-bound-roles"><b>给谁用</b><small>通用条目对全部助手生效；也可以只给某一位助手用。</small>
+         <div className="world-bound-roles">
            <SoftSelect ariaLabel="绑定角色" value={people.length>0&&boundCharacters.length===people.length&&people.every(p=>boundCharacters.includes(p))?'all':boundCharacters.length===0?currentPerson:boundCharacters.length===1?boundCharacters[0]:'multi'}
              onChange={v=>{if(v==='all')setBoundCharacters([...people]);else if(v!=='multi')setBoundCharacters([v])}}
              options={[{value:'all',label:'通用（全部助手）'},...(boundCharacters.length>1&&!(people.length>0&&boundCharacters.length===people.length&&people.every(p=>boundCharacters.includes(p)))?[{value:'multi',label:'当前：'+boundCharacters.map(label).join('、')}]:[]),...[...new Set([...people,...boundCharacters])].map(p=>({value:p,label:label(p)}))]}/>

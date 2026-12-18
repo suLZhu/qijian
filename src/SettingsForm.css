@@ -57,11 +57,6 @@
   background:var(--bg-subtle);color:var(--accent-color);overflow:hidden
 }
 .character-avatar img{inline-size:100%;block-size:100%;object-fit:cover}
-.assistant-profile .ap-avatar-pen{
-  position:absolute;inset-inline-end:0;inset-block-end:0;display:grid;place-items:center;
-  inline-size:var(--space-4);block-size:var(--space-4);border-radius:var(--radius-pill);
-  background:var(--accent-color);color:var(--accent-text)
-}
 .assistant-profile .us-avatar-text{gap:var(--space-half)}
 .assistant-profile .us-avatar-text b{font-size:var(--type-caption);color:var(--text-primary)}
 .assistant-profile .us-avatar-text small{font-size:var(--type-meta);color:var(--text-secondary)}

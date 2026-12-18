@@ -21,7 +21,6 @@ import {ChatComposer} from './ChatComposer'
 import {getChatDraft,setChatDraft} from './chatDrafts.mjs'
 import {useChatBottomFollow} from './useChatBottomFollow'
 import {ExpandableTextarea} from './ExpandableTextarea'
-import {ReservedAutonomy} from './SettingsControls'
 import {PhotoAlbum} from './PhotoAlbum'
 import {addAlbumPhoto,ALBUM_LIMIT} from './albumStore.mjs'
 import { MessageEditDialog } from './MessageEditDialog'
@@ -287,7 +286,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [section, setSection] = useState<string | null>(()=>{try{if(sessionStorage.getItem('ai-home.afterRestoreSection')==='data'){return '备份'}}catch{}return null})
   const [subsection,setSubsection]=useState(()=>{try{if(sessionStorage.getItem('ai-home.afterRestoreSection')==='data'){sessionStorage.removeItem('ai-home.afterRestoreSection');return ''}}catch{}return ''})
   const [cloudReconnect,setCloudReconnect]=useState(0)
-  const [workflowAll,setWorkflowAll]=useState(false)
   const [quickWorkflow,setQuickWorkflow]=useState(false)
   const [toolsOpen, setToolsOpen] = useState(false)
   const [voiceScope,setVoiceScope]=useState<string|null>(null)
@@ -583,7 +581,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if (view === 'settings' && !section) settingsScrollRef.current = mainRef.current?.scrollTop || 0
     setSubsection(aggregateSettingTabs[name]?.[0]||'')
     setCloudReconnect(0)
-    if(name==='生活日常'){setWorkflowAll(false);setQuickWorkflow(false)}
+    if(name==='生活日常')setQuickWorkflow(false)
     setSection(name)
   }
 
@@ -611,8 +609,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       openSection('生活日常')
       setSubsection('工作流')
       setQuickWorkflow(true)
-      setWorkflowAll(view!=='chat')
-      if(view==='chat')setSettingsAssistant(person)
+      setSettingsAssistant(person)
     }
     if((next==='settings'||next==='workflow')&&view!=='settings'){
       settingsReturn.current=view
@@ -720,16 +717,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     : (section||'')
   const settingsDetail=view==='settings'&&!!section
   const settingsAggregate=settingsDetail&&!!aggregateTabs
-  // 生活日常：助手切签收进顶栏右侧；工作流页签的切换轮次多一档「全部」
-  // （快捷入口原有范围不丢），自主生活页签只切助手本人。
-  const workflowAllActive=section==='生活日常'&&currentSettingsTab==='工作流'&&workflowAll
+  // 生活日常：助手切签收进顶栏右侧，只分人（晏未晞/言朔），没有「全部」。
   const settingsHeaderSwitch=settingsDetail&&(section==='生活日常'||assistantSettingTabs.has(currentSettingsTab))
   const workflowAssistant=settingsPerson
 
   const nextSettingsAssistant=people.length>1?people[(people.indexOf(settingsPerson)+1)%people.length]:undefined
-  const settingsSwitchLabel=workflowAllActive?'全部':displayName(settingsPerson)
-  const settingsSwitchNextLabel=section==='生活日常'&&currentSettingsTab==='工作流'&&!workflowAll
-    &&people.indexOf(settingsPerson)===people.length-1?'全部':nextSettingsAssistant?displayName(nextSettingsAssistant):undefined
+  const settingsSwitchLabel=displayName(settingsPerson)
+  const settingsSwitchNextLabel=nextSettingsAssistant?displayName(nextSettingsAssistant):undefined
   const nextChatAssistant=people.length>1?people[(people.indexOf(person)+1)%people.length]:undefined
   const activeChatStyle=props.assistantAppearanceStyle??props.appearanceStyle
   const defaultAssistantSurface=!props.chatBackgroundUrl&&
@@ -770,7 +764,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     const centerX=shadePosition.x/100*w
     const centerY=shadePosition.y===null?0.82*h-24:shadePosition.y/100*h
     const tabsTop=0.2*h,tabsBottom=tabsTop+196
-    return centerX+18>w-32&&centerY+24>tabsTop&&centerY-24<tabsBottom
+    return centerX+18>w-24&&centerY+24>tabsTop&&centerY-24<tabsBottom
   })()
   // 211 小猪把手：全站默认右侧 bottom:18%（HomeShade.css 默认变量），
   // L2/L3 与聊天浮层永不遮右上/中部。用户拖过的位置保留记忆；若保存位置
@@ -833,17 +827,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     }
   }),[people,data.conversations,data.activeIds,data.assistants,conversationPins,readLetters])
   const topLatest=useRef<any>(null)
-  topLatest.current={props,go,openShadeDestination,setPerson,setSettingsAssistant,setSubsection,setSharedWidget,setPhoneNotice,nextChatAssistant,nextSettingsAssistant,phoneApp,people,settingsPerson,section,currentSettingsTab,workflowAll,setWorkflowAll}
+  topLatest.current={props,go,openShadeDestination,setPerson,setSettingsAssistant,setSubsection,setSharedWidget,setPhoneNotice,nextChatAssistant,nextSettingsAssistant,phoneApp,people,settingsPerson,section,currentSettingsTab}
   const topBarActions=useMemo<AppTopBarActions>(()=>({
     onBack:()=>handleBack(),
     onProfile:()=>topLatest.current.go('profile'),
     onOpenPhone:()=>topLatest.current.go('phone'),
     onSwitchAssistant:()=>{const next=topLatest.current.nextChatAssistant;if(next)topLatest.current.setPerson(next)},
     onSwitchSettingsAssistant:()=>{const c=topLatest.current
-      if(c.section==='生活日常'&&c.currentSettingsTab==='工作流'){
-        if(c.workflowAll){c.setWorkflowAll(false);c.setSettingsAssistant(c.people[0]);return}
-        if(c.people.indexOf(c.settingsPerson)===c.people.length-1){c.setWorkflowAll(true);return}
-      }
       const next=c.nextSettingsAssistant;if(next)c.setSettingsAssistant(next)},
     onSharePhoneWidget:()=>{
       const current=topLatest.current,app=current.phoneApp
@@ -961,9 +951,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
             if(name==='聊天展示') return <ChatDisplaySettings compact
               injection={(slots)=><div key={settingsPerson}>{props.renderSettings?.('信息注入',settingsPerson,slots)}</div>}/>
             if(name==='表情包') return <StickerManager/>
-            if(name==='工作流') return props.renderWorkflow?.(workflowAllActive?'all':workflowAssistant,workflowAssistant)
-            if(name==='自主生活') return <ReservedAutonomy key={workflowAssistant} defaultOpen={quickWorkflow} renderExisting={workflowAssistant&&props.renderSettings
-              ? ()=>props.renderSettings?.('自主生活',workflowAssistant):undefined}/>
+            if(name==='工作流') return props.renderWorkflow?.(workflowAssistant,workflowAssistant)
+            if(name==='自主生活') return <div key={workflowAssistant}>{props.renderSettings?.('自主生活',workflowAssistant)}</div>
             if(assistantSettingTabs.has(name)) return <div key={name+settingsPerson}>{props.renderSettings?.(name,settingsPerson)}</div>
             return props.renderSettings?.(name,person)
           }
@@ -1018,7 +1007,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     {view==='chat'&&emojiOpen&&selection?.scope!==scope&&voiceScope!==scope&&<div ref={emojiTray} className="qj-tool-tray qj-emoji-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="选择表情"><EmojiPicker onClose={()=>setEmojiOpen(false)} onEmoji={emoji=>{const field=composeRef.current,current=readDraft(),start=field?.selectionStart??current.length,end=field?.selectionEnd??start;writeDraft(current.slice(0,start)+emoji+current.slice(end));requestAnimationFrame(()=>{field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>void addSticker(url)}/></div>}
     {view==='chat'&&(bindingPanel||tokensOpen)&&<div ref={quickPanelRef} className="qj-chat-quick-panels">
     {bindingPanel&&<div className="qj-tool-tray qj-binding-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="工具">
-      <header className="qj-binding-head"><strong className="qj-binding-title">工具 · {displayName(person)}</strong><span className="qj-binding-actions"><button type="button" className="ui-btn qj-binding-manage" aria-label="打开世界书和 MCP 管理" title="管理世界书和 MCP" onClick={()=>{setBindingPanel(null);go('settings');settingsReturn.current='chat';openSection('世界书');setSettingsAssistant(person)}}><IconGear size={16}/>管理</button><button type="button" className="qj-icon" aria-label="关闭" onClick={()=>setBindingPanel(null)}><IconClose size={18}/></button></span></header>
+      <header className="qj-binding-head"><strong className="qj-binding-title">工具</strong><span className="qj-binding-actions"><button type="button" className="qj-icon qj-binding-gear" aria-label="打开世界书和 MCP 管理" title="管理世界书和 MCP" onClick={()=>{setBindingPanel(null);go('settings');settingsReturn.current='chat';openSection('世界书');setSettingsAssistant(person)}}><IconGear size={18}/></button><button type="button" className="qj-icon" aria-label="关闭" onClick={()=>setBindingPanel(null)}><IconClose size={18}/></button></span></header>
       {!display.toolsEnabled&&<p role="status">工具调用总开关已关闭；已勾选的 MCP 暂不会随对话发送。</p>}
       <div className="qj-binding-body">{props.renderBinding?.()}</div>
     </div>}
@@ -1042,17 +1031,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       toolsButtonRef={toolsButton} emojiButtonRef={emojiButton} attachmentActionsRef={attachmentActionsRef}
       onToggleTools={()=>{setBindingPanel(null);setVoiceScope(null);setEmojiOpen(false);setTokensOpen(false);setToolsOpen(!toolsOpen)}}
       onToggleEmoji={()=>{setToolsOpen(false);setBindingPanel(null);setVoiceScope(null);setTokensOpen(false);setEmojiOpen(v=>!v)}}
-      notebook={props.onSend&&activeConversation?.id?{
-        destination:displayName(person), panelHost:()=>notebookHost.current,
-        canSend:!props.sending&&!!activeConversation?.id,
+      notebook={activeConversation?.id?{
+        panelHost:()=>notebookHost.current,
         beforeOpen:()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false)},
-        send:async(text,accepted)=>{
-          if(visibleChatScope.current!==scope||submitLock.current||!props.onSend)return
-          const lock=Symbol()
-          submitLock.current=lock
-          const release=()=>{if(submitLock.current===lock)submitLock.current=null}
-          try{await props.onSend(text,[],()=>{release();accepted();if(visibleChatScope.current===scope)jumpToLatest()},true)}
-          finally{release()}
+        insert:text=>{
+          writeDraft([readDraft(),text].filter(Boolean).join('\n'))
+          setVoiceMode(false)
+          requestAnimationFrame(()=>composeRef.current?.focus({preventScroll:true}))
         },
       }:null}
       modelLabel={props.modelLabel} hasModelPicker={Boolean(props.renderModelPicker)} hasBinding={Boolean(props.renderBinding)}

@@ -27,7 +27,7 @@ const fallbackStorage = () => { try { return globalThis.localStorage } catch { r
 
 function initial(){
   return {enabled:false,allowMessages:false,allowCalls:false,callCooldownUntil:0,quietStart:'00:00',quietEnd:'00:00',quietConfigured:false,
-    drives:zeroDrives(),nextAt:0,windowStart:0,windowEnd:0,cooldownUntil:0,lastInteractionAt:0,
+    drives:zeroDrives(),nextAt:0,windowStart:0,windowEnd:0,lastInteractionAt:0,
     day:'',counts:zeroCounts(),dailyMessageCap:30,trace:[],scoredAt:0,emotionAt:0,dreamAt:0,lockAt:0,hourBand:'',unresolvedCount:0,
     relievedIds:[],sequence:0,runId:'',leaseUntil:0}
 }
@@ -46,7 +46,7 @@ function normalized(raw){
   }
   for(const d of PULSE_DRIVES) p.drives[d]=clamp(a.drives?.[d],100)
   for(const t of ACTION_TYPES) p.counts[t]=Math.floor(clamp(a.counts?.[t],Number.MAX_SAFE_INTEGER))
-  for(const field of ['nextAt','windowStart','windowEnd','cooldownUntil','callCooldownUntil','lastInteractionAt','scoredAt','emotionAt','dreamAt','lockAt','leaseUntil','sequence'])p[field]=stamp(a[field])
+  for(const field of ['nextAt','windowStart','windowEnd','callCooldownUntil','lastInteractionAt','scoredAt','emotionAt','dreamAt','lockAt','leaseUntil','sequence'])p[field]=stamp(a[field])
   p.unresolvedCount=Math.floor(clamp(a.unresolvedCount,3))
   p.dailyMessageCap=Number.isFinite(a.dailyMessageCap)?Math.floor(clamp(a.dailyMessageCap,200)):30
   p.hourBand=['dawn','day','dusk','night'].includes(a.hourBand)?a.hourBand:''
@@ -99,12 +99,15 @@ export function configurePulse(assistantId,patch={},storage=fallbackStorage()){
   return save(assistantId,next,storage)?next:old
 }
 
-export function relievePulse(assistantId,{id,now=Date.now()}={},storage=fallbackStorage()){
+export function relievePulse(assistantId,{id,now=Date.now(),random=Math.random}={},storage=fallbackStorage()){
   const old=readPulse(assistantId,storage)
   if(typeof id!=='string'||!id||id.length>180||old.relievedIds.includes(id)||!stamp(now)||now<old.lastInteractionAt)return old
   // A completed chat turn cancels any pending autonomous output. A disabled assistant
   // remembers only the latest interaction timestamp, not an inactive pulse timeline.
-  let next={...old,lastInteractionAt:now,cooldownUntil:0,runId:'',leaseUntil:0,
+  // 聊完一轮把下一次随机唤醒推迟到至少 now+35~110 分钟随机处，不刚聊完就又来。
+  const pushed=old.enabled?now+Math.floor(35+clamp(random(),1)*75)*MIN:0
+  let next={...old,lastInteractionAt:now,runId:'',leaseUntil:0,
+    ...(pushed&&old.nextAt<pushed?{nextAt:pushed,windowStart:now+35*MIN,windowEnd:now+110*MIN}:{}),
     relievedIds:[...old.relievedIds,id].slice(-20)}
   if(old.enabled){
     const missing=Math.max(0,old.drives.missing-50),sharing=Math.max(0,old.drives.sharing-45)
@@ -125,6 +128,19 @@ function hhmmToMinutes(x){return Number(x.slice(0,2))*60+Number(x.slice(3))}
 function quietAt(p,c){
   const a=hhmmToMinutes(p.quietStart),b=hhmmToMinutes(p.quietEnd),m=c.hour*60+c.minute
   return a===b?false:a<b?m>=a&&m<b:m>=a||m<b
+}
+// quiet 时段结束时刻（不在 quiet 内返回 0）；追问等机制顺延用。
+export function pulseQuietUntil(state,now=Date.now(),timeZone){
+  const clock=localClock(now,timeZone)
+  if(!quietAt(state,clock))return 0
+  const end=hhmmToMinutes(state.quietEnd),cur=clock.hour*60+clock.minute
+  const diff=end>cur?end-cur:end-cur+24*60
+  return now+diff*MIN
+}
+// 随机聊天硬门：距最后一条用户消息不足 30 分钟不发 message（刚聊过不打扰）。
+export const PULSE_MESSAGE_MIN_GAP_MS=30*MIN
+export function pulseMessageTooSoon(lastUserAt,now=Date.now()){
+  return Number.isFinite(lastUserAt)&&lastUserAt>0&&now-lastUserAt<PULSE_MESSAGE_MIN_GAP_MS
 }
 export function pulseActivityCounts(state,timeZone,now=Date.now()){
   return state.day===localClock(now,timeZone).day?{...state.counts}:zeroCounts()
@@ -183,9 +199,6 @@ function decisionArray(raw){
   }
   return raw&&Array.isArray(raw.actions)?raw.actions:null
 }
-export function pulseMessageMood(value){
-  return ['惦记','关心','想逗你','想分享'].includes(value)?value:undefined
-}
 export function parsePulseDecision(raw,eligible=ACTION_TYPES){
   const output=[],seen=new Set()
   for(const a of (decisionArray(raw)||[]).slice(0,ACTION_TYPES.length)){
@@ -197,8 +210,7 @@ export function parsePulseDecision(raw,eligible=ACTION_TYPES){
     }else if(a.type==='game'||a.type==='message'){
       const text=cleaned(a.text,a.type==='game'?45:120)
       if(!text)continue
-      const mood=a.type==='message'?pulseMessageMood(a.mood):undefined
-      output.push({type:a.type,text,...(mood?{mood}:{})})
+      output.push({type:a.type,text})
     }else if(a.type==='call'){
       // The decision cannot set a destination, timeout, text or other carrier options.
       output.push({type:'call'})

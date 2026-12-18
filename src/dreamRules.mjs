@@ -55,7 +55,10 @@ export function traitEvidence(subject, kind, ids, evidence) {
   const user = refs.filter(ref=>ref.role === 'user')
   if (subject === 'user' && !user.length) return null
   if (kind === 'indirect' && (user.length < 2 || refs.some(ref=>EXPLICIT_BOUNDARY.test(ref.content)))) return null
-  return refs.map(({id,sessionId,role})=>({id,sessionId,role}))
+  // 证据可来自聊天消息，也可来自已导入/已生效记忆（kind:'memory'，带标题
+  // 供展示确认；正文不复制进画像，删记忆不留副本）。
+  return refs.map(ref=>({id:ref.id,sessionId:ref.sessionId,role:ref.role,
+    ...(ref.kind==='memory'?{kind:'memory',title:String(ref.title||'').slice(0,120)}:{})}))
 }
 
 export function proceduralContext(traits, query) {

@@ -37,13 +37,13 @@
   --qj-action-bg:transparent;--qj-action-border:0;--qj-action-shadow:none;--qj-action-skin-content:none;
 }
 .chat-sticker-manager-actions{display:flex;align-items:center;gap:var(--space-1)}
-.chat-sticker-manager-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(var(--space-6) * 3)),1fr));gap:var(--space-2)}
+.chat-sticker-manager-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
 .chat-sticker-manager-grid .chat-sticker-manager-item{
   position:relative;display:grid;place-items:center;min-inline-size:0;min-block-size:var(--ui-control-height);
-  padding:var(--space-1);border:0;background-color:var(--transparent);box-shadow:var(--shadow-none);
+  padding:2px;border:0;background-color:var(--transparent);box-shadow:var(--shadow-none);
   touch-action:pan-y;user-select:none;-webkit-touch-callout:none;
 }
-.chat-sticker-manager-grid img{display:block;inline-size:min(100%,calc(var(--space-6) * 2));aspect-ratio:1;object-fit:contain;pointer-events:none}
+.chat-sticker-manager-grid img{display:block;inline-size:100%;aspect-ratio:1;object-fit:contain;pointer-events:none}
 .chat-sticker-manager-marker{
   position:absolute;inset-block-start:var(--space-1);inset-inline-end:var(--space-1);
   display:grid;place-items:center;inline-size:var(--space-4);block-size:var(--space-4);

@@ -2,7 +2,7 @@
 .tool-dashboard {
   display: flex;
   flex-direction: column;
-  gap:var(--ui-section-gap);
+  gap:4px;
   padding:var(--space-1) 0 var(--space-2);
   color: var(--ink, #41384b);
   max-width: 760px;
@@ -240,3 +240,6 @@
 .tool-dashboard :is(.tool-dash-filters,.tool-dash-item,.tool-dash-skeleton,.tool-dash-approvals,.tool-dash-approval){border:none!important;border-radius:2px;background-color:transparent;box-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .tool-dashboard :is(.tool-dash-badge,.tool-dash-source,.tool-dash-name,.tool-dash-detail,.tool-dash-run-rounds){background-color:transparent;border:none;border-radius:2px}
 .tool-dashboard .tool-dash-error{background-color:transparent;border:none;border-radius:2px;--bc-color:var(--danger);--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+
+/* 220 折叠三行收紧：与 plain 骨架 summary 同 specificity，组件自有密度 */
+body.plain-base .qj-preview .tool-dashboard>details:is(.tool-dash-policies,.settings-form-details,.tool-dash-runs)>summary{min-block-size:36px;min-height:36px;padding-block:4px}

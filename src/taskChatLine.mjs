@@ -38,6 +38,8 @@ export function trialTaskDetails(row) {
 // - 普通自主生活脉冲消息（pulse- / 自主生活且无详情）不画，保持聊天干净；
 // - 其他带 taskRunId 的任务结果（如听觉事件）沿用旧行为画。
 export function hasChatTaskLine(message) {
+  // 追问是普通聊天消息，不画标记细线（存量 followup- 消息一并清掉线）。
+  if (String(message?.id || '').startsWith('followup-') || String(message?.taskRunId || '').startsWith('followup-')) return false
   if (!message?.taskRunId || message.id?.startsWith('workflow-output:')) return false
   if (clean(message.taskDetails)) return true
   const autonomousNote = message.taskRunId.startsWith('pulse-') || message.contextNote === '自主生活'

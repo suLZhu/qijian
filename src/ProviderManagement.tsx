@@ -167,6 +167,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   const [importMsg,setImportMsg]=useState('')
   // 模型测试小卡片：按 文本 / 图片 / 工具 逐项探活，结果直接打勾打叉。
   const [capTest,setCapTest]=useState<{models:string[];results:Record<string,Partial<Record<CapKey,CapResult>>>}|null>(null)
+  const [addDrawerOpen,setAddDrawerOpen]=useState(false)
   const [vendorQuery,setVendorQuery]=useState('')
   const [vendorSearchOpen,setVendorSearchOpen]=useState(false)
   const [newKeyVisible,setNewKeyVisible]=useState(false)
@@ -200,10 +201,11 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   const closeModelSheet=()=>{setModelSheetOpen(false);setModelEdits(new Map())}
   const sheet=useRef<HTMLElement>(null)
   useDialogLayer(sheet,()=>{
-    if(modelSheetOpen)closeModelSheet()
+    if(addDrawerOpen)setAddDrawerOpen(false)
+    else if(modelSheetOpen)closeModelSheet()
     else if(importOpen)setImportOpen(false)
     else if(showNew)dismissAdd()
-  },{active:modelSheetOpen||importOpen||showNew,initialFocus:modelSheetOpen?'input[aria-label="在可用模型中搜索"]':'button',
+  },{active:addDrawerOpen||modelSheetOpen||importOpen||showNew,initialFocus:modelSheetOpen?'input[aria-label="在可用模型中搜索"]':'button',
     overlaySelector:'.vendor-kelivo-sheet-overlay'})
   // 每次改动都基于当前 vendors 算出新数组，再同步模型池；不在 setState updater 里嵌套 setState。
   const currentVendors=useRef(vendors)
@@ -290,12 +292,28 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   const resetEditUI=()=>{setDetailDraft({});setDetailNotice({text:''});setSpecTarget('');setAddedGroupOpen({});setSortMode(false);setSelectMode(false);setSelectedVendors([]);setCapTest(null);setModelSheetQuery('');closeModelSheet();setSheetGroupOpen({});setBatchIds([]);setModelSelectMode(false);setShowKey(false);setShowBackupKeys(false);setKeyDraft({label:'',value:''});setAddTab('openai');setNewKeyVisible(false);setNewEnabled(true);setNewUsage('chat');setNewResponseApi(false)}
   // 返回列表：清掉详情页的临时 UI 状态，页面由 section 决定。
   const backToList=()=>{resetEditUI();onSection('vendor')}
-  const openAdd=()=>{
-    resetEditUI()
-    setNewName('OpenAI 兼容')
-    setNewEndpoint('')
+  const presetAddTab=(id:'openai'|'google'|'claude')=>{
+    setAddTab(id)
+    if(id==='openai'){setNewName('OpenAI');setNewEndpoint('https://api.openai.com/v1')}
+    if(id==='google'){setNewName('Gemini');setNewEndpoint('https://generativelanguage.googleapis.com/v1beta')}
+    if(id==='claude'){setNewName('Claude');setNewEndpoint('https://api.anthropic.com/v1')}
+  }
+  const openAdd=(id:'openai'|'google'|'claude'='openai')=>{
+    resetEditUI();setAddDrawerOpen(false)
+    presetAddTab(id)
     setNewApiPath('');setNewKey('');setNewMultiKey(false);setNewExtraKeys([])
     onSection('vendor:add')
+  }
+  const openSubscription=(channelId:string)=>{
+    setAddDrawerOpen(false);subscriptionOrigin.current='vendor';onSection('vendor:subscription')
+    // 订阅页懒加载，渠道段出现后滚到对应渠道（功能不变，只定位）。
+    let tries=0
+    const locate=()=>{
+      const el=document.querySelector('[data-sub-channel="'+channelId+'"]')
+      if(el){el.scrollIntoView({block:'start'});return}
+      if(++tries<20)window.setTimeout(locate,100)
+    }
+    window.setTimeout(locate,50)
   }
   const openVendorPage=(id:string)=>{
     setTab('config');resetEditUI()
@@ -478,6 +496,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     })
   },[modelSelectMode,selectMode,sortMode])
   useEffect(()=>isList&&vendorSearchOpen?pushBackHandler(()=>{closeVendorSearch();return true}):undefined,[isList,vendorSearchOpen])
+  useEffect(()=>addDrawerOpen?pushBackHandler(()=>{setAddDrawerOpen(false);return true}):undefined,[addDrawerOpen])
   const actionHost=document.getElementById('vendor-detail-top-actions')
   const detailActions=active?<div className="vendor-detail-top-actions">
     <button data-icon-action="" type="button" aria-label={active.hidden?'取消隐藏供应商':'隐藏供应商'} title={active.hidden?'取消隐藏':'隐藏'} aria-pressed={active.hidden===true}
@@ -491,15 +510,11 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
         <div className="vendor-kelivo-head-actions">
           <button data-icon-action="" type="button" className="vendor-head-search" aria-label={vendorSearchOpen?'关闭供应商搜索':'搜索供应商'} aria-expanded={vendorSearchOpen}
             onClick={()=>vendorSearchOpen?closeVendorSearch():setVendorSearchOpen(true)}><IconSearch size={16}/></button>
-          <button data-icon-action="" type="button" className="vendor-head-add" aria-label="添加供应商" onClick={openAdd}><IconPlus className="ui-icon-inline" size={14}/></button>
+          <button data-icon-action="" type="button" className="vendor-head-add" aria-label="添加供应商" onClick={()=>setAddDrawerOpen(true)}><IconPlus className="ui-icon-inline" size={14}/></button>
           <button data-icon-action="" type="button" className={'vendor-head-hide'+(showHidden?' on':'')} aria-pressed={showHidden} aria-label="显示隐藏供应商" onClick={()=>setShowHidden(v=>!v)}>{showHidden?<IconEyeOff size={16}/>:<IconEye size={16}/>}</button>
         </div>
       </div>
       {vendorSearchOpen&&<div className="vendor-kelivo-search vendor-list-search"><span aria-hidden="true"><IconSearch size={15}/></span><input autoFocus aria-label="搜索供应商" placeholder="搜索供应商或分组" value={vendorQuery} onChange={e=>setVendorQuery(e.target.value)}/>{!!vendorQuery&&<button data-icon-action="" type="button" aria-label="清除搜索" onClick={()=>setVendorQuery('')}><IconClose size={15}/></button>}</div>}
-      <div className="vendor-main-links">
-        <button type="button" onClick={()=>{subscriptionOrigin.current='vendor';onSection('vendor:subscription')}}><span>订阅账号</span><IconChevronRight size={14}/></button>
-        {aggregatePage&&<button type="button" onClick={()=>onSection('vendor:aggregate')}><span>聚合线路</span><IconChevronRight size={14}/></button>}
-      </div>
       <div className="vendor-kelivo-provider-list" aria-label="供应商列表">
         {(()=>{
           const q=vendorQuery.trim().toLowerCase()
@@ -570,6 +585,25 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
       </div>}
     </>}
 
+{addDrawerOpen&&<div className="vendor-kelivo-sheet-overlay vendor-add-overlay" role="presentation" onClick={()=>setAddDrawerOpen(false)}>
+      <section className="vendor-kelivo-sheet vendor-add-drawer" ref={sheet} tabIndex={-1} role="dialog" aria-modal="true" aria-label="添加供应商" onClick={e=>e.stopPropagation()}>
+        <div className="vendor-kelivo-sheet-grip"/>
+        <h3 className="vendor-add-drawer-head">添加供应商</h3>
+        {([['openai','OpenAI',IconChat],['google','Google',IconStar],['claude','Claude',IconSparkles]] as const).map(([id,label,Icon])=>
+          <button type="button" key={id} className="vendor-add-drawer-row" onClick={()=>openAdd(id)}>
+            <Icon size={16}/><span>{label}</span><IconChevronRight size={14}/></button>)}
+        <p className="vendor-add-drawer-group">订阅模式</p>
+        {([['gpt','ChatGPT 订阅',IconChat],['grok','Grok 订阅',IconStar],['claude','Claude 订阅',IconSparkles],['gemini','Gemini 订阅',IconStar]] as const).map(([id,label,Icon])=>
+          <button type="button" key={id} className="vendor-add-drawer-row" onClick={()=>openSubscription(id)}>
+            <Icon size={16}/><span>{label}</span><IconChevronRight size={14}/></button>)}
+        {aggregatePage&&<>
+          <p className="vendor-add-drawer-group">线路</p>
+          <button type="button" className="vendor-add-drawer-row" onClick={()=>{setAddDrawerOpen(false);onSection('vendor:aggregate')}}>
+            <IconRefresh size={16}/><span>聚合线路 <small>多家按顺序切换</small></span><IconChevronRight size={14}/></button>
+        </>}
+      </section>
+    </div>}
+
     {showSubscription&&<section className="vendor-subscription-page">{subscriptionPage}</section>}
     {showAggregate&&<section className="vendor-aggregate-page">{aggregatePage}</section>}
 
@@ -604,11 +638,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
         <div className="vendor-add-tabs" role="tablist" aria-label="供应商类型">
           {([['openai','OpenAI'],['google','Google'],['claude','Claude']] as const).map(([id,label])=>(
             <button type="button" key={id} role="tab" aria-selected={addTab===id} className={addTab===id?'active':''} onClick={()=>{
-              if(addTab===id)return
-              setAddTab(id)
-              if(id==='openai'){setNewName('OpenAI');setNewEndpoint('https://api.openai.com/v1')}
-              if(id==='google'){setNewName('Gemini');setNewEndpoint('https://generativelanguage.googleapis.com/v1beta')}
-              if(id==='claude'){setNewName('Claude');setNewEndpoint('https://api.anthropic.com/v1')}
+              if(addTab!==id)presetAddTab(id)
             }}>{label}</button>))}
         </div>
         {<form className="vendor-add-form" onSubmit={addVendor}>

@@ -1,7 +1,8 @@
 // 216 情绪看板退役：巡检/自主生活设置控件从看板页抽出，入口只剩
-// 设置 → 生活日常 → 自主生活 → 查看已有设置（App.tsx 渲染处）。
+// 设置 → 生活日常 → 自主生活（App.tsx 渲染处，内容直接呈现）。
 import {useEffect,useState} from 'react'
 import {configurePulse,PULSE_EVENT,readPulse} from './autonomyPulse.mjs'
+import {LIFE_EVENT,readLife,setFollowupPrefs} from './autonomyLife.mjs'
 import {configureHomePhraseDeck,PULSE_SURFACE_EVENT,readPulseSurface} from './pulseSurfaces.mjs'
 import {HOME_PHRASE_REFRESH_DAYS,normalizeHomePhrases,type HomePhraseDeck} from './homePhrases.mjs'
 import {SoftSelect} from './SoftSelect'
@@ -23,6 +24,26 @@ function usePulse(person:string){
 
 export function MoodPulseControls({person}:{person:string}){
   const pulse=usePulse(person)
+  const [followupMax,setFollowupMax]=useState(()=>readLife(person).followup.maxTimes)
+  useEffect(()=>{
+    const refresh=()=>setFollowupMax(readLife(person).followup.maxTimes)
+    refresh()
+    window.addEventListener(LIFE_EVENT,refresh)
+    return()=>window.removeEventListener(LIFE_EVENT,refresh)
+  },[person])
+  function toggleFollowup(on:boolean){
+    const key='qijian.followup.maxTimes.'+person
+    if(on){
+      let restore=2
+      try{const saved=Number(localStorage.getItem(key));if(saved>0)restore=Math.min(10,saved)}catch{}
+      const saved=setFollowupPrefs(person,{maxTimes:restore})
+      if(saved)setFollowupMax(saved.maxTimes);else setError('未能保存追问设置，请重试。')
+    }else{
+      try{if(followupMax>0)localStorage.setItem(key,String(followupMax))}catch{}
+      const saved=setFollowupPrefs(person,{maxTimes:0})
+      if(saved)setFollowupMax(saved.maxTimes);else setError('未能保存追问设置，请重试。')
+    }
+  }
   const [error,setError]=useState('')
   const [phraseDeck,setPhraseDeck]=useState(()=>normalizeHomePhrases(readPulseSurface(person).phrases))
   useEffect(()=>{
@@ -45,6 +66,7 @@ export function MoodPulseControls({person}:{person:string}){
   return <div className="pulse-controls">
     <label className="qj-switch-row"><span className="qj-switch-row-label">自主生活</span><input type="checkbox" className="ui-switch" checked={pulse.enabled} onChange={e=>configure({enabled:e.target.checked})}/></label>
     <label className="qj-switch-row"><span className="qj-switch-row-label">允许主动发消息</span><input type="checkbox" className="ui-switch" checked={pulse.allowMessages} onChange={e=>configure({allowMessages:e.target.checked})}/></label>
+    <label className="qj-switch-row"><span className="qj-switch-row-label">追问</span><input type="checkbox" className="ui-switch" checked={followupMax>0} onChange={e=>toggleFollowup(e.target.checked)}/></label>
     <label className="qj-switch-row"><span className="qj-switch-row-label">允许应用内模拟来电</span><input type="checkbox" className="ui-switch" checked={pulse.allowCalls} onChange={e=>configure({allowCalls:e.target.checked})}/></label>
     <p>情绪分数仅供参考。巡检时可能调用当前助手模型，即使最后没有发消息也可能消耗 Token。</p>
     <div className="qj-field-row"><span className="qj-field-row-label">免打扰开始</span><TimeSelect label="免打扰开始" value={pulse.quietStart} onChange={quietStart=>configure({quietStart})}/></div>

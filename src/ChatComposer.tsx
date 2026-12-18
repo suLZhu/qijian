@@ -3,7 +3,7 @@ import { getChatDraft, setChatDraft, subscribeChatDraft } from './chatDrafts.mjs
 import { useChatComposerIme } from './useChatComposerIme'
 import { observeComposerSize } from './composerSizing'
 import { ExpandableTextarea } from './ExpandableTextarea'
-import { ChatNotebookButton, type SendChatNote } from './ChatNotebook'
+import { ChatNotebookButton, type InsertChatNote } from './ChatNotebook'
 import { ChatQuickToolTile } from './ChatQuickToolTile'
 import { PaperFooterPrint } from './PaperHeaderPrint'
 import { IconCamera, IconChart, IconClose, IconEdit, IconEmoji, IconFile, IconGrid, IconMic, IconPhoto, IconPlug, IconPlus, IconSend, IconStop } from './icons'
@@ -48,11 +48,9 @@ export type ChatComposerProps = {
   onToggleTools: () => void
   onToggleEmoji: () => void
   notebook?: {
-    destination: string
     panelHost: () => HTMLElement | null
-    canSend: boolean
     beforeOpen: () => void
-    send: SendChatNote
+    insert: InsertChatNote
   } | null
   modelLabel?: string
   hasModelPicker: boolean
@@ -127,13 +125,13 @@ export function ChatComposer(props: ChatComposerProps) {
         : <ExpandableTextarea key={scope} textareaRef={composeRef} className="qj-compose-input" value={draft} onChange={e => setDraftValue(e.target.value)} {...ime.fieldEvents} placeholder={'给' + props.personName + '发消息…'} rows={1} aria-label="输入消息"/>}
       <div className="qj-compose-actions">
         <button ref={props.toolsButtonRef} type="button" className="qj-icon qj-compose-plus" aria-label="聊天工具" aria-expanded={props.toolsOpen}
-        onPointerDown={ime.preserveFocus} onClick={props.onToggleTools}>
+        onClick={() => { composeRef.current?.blur(); props.onToggleTools() }}>
         {props.toolsOpen ? <IconClose size={18}/> : <IconPlus size={18}/>}
       </button>
         <span className="qj-compose-spacer" aria-hidden="true"/>
-        {props.notebook && <ChatNotebookButton key={scope} destination={props.notebook.destination} panelHost={props.notebook.panelHost}
-          canSend={props.notebook.canSend} beforeOpen={props.notebook.beforeOpen}
-          send={props.notebook.send}/>}
+        {props.notebook && <ChatNotebookButton key={scope} panelHost={props.notebook.panelHost}
+          beforeOpen={props.notebook.beforeOpen}
+          insert={props.notebook.insert}/>}
         <button ref={props.emojiButtonRef} type="button" className="qj-icon" aria-label="表情" aria-expanded={props.emojiOpen} onClick={props.onToggleEmoji}><IconEmoji size={19}/></button>
         {props.voiceMode && props.voiceReady ? <button type="button" className="qj-icon" aria-label="切换键盘" onClick={props.onShowKeyboard}><IconEdit size={19}/></button>
         : props.voiceReady && <button type="button" className="qj-icon" aria-label="语音输入" onClick={props.onShowVoice}><IconMic size={19}/></button>}

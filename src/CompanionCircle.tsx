@@ -393,14 +393,14 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     }catch(error){if(!controller.signal.aborted)setGroupError(error instanceof Error?error.message:'图片读取失败')}
     finally{if(fileRead.current===controller){fileRead.current=null;setReadingMedia(false)}}
   }
-  async function sendGroup(note?:{text:string;accepted:()=>void}){
+  async function sendGroup(){
     if(request.current||sendGesture.current||readingMedia||!members.length)return
-    const source=field.current,selected=note?null:groupMedia
+    const source=field.current,selected=groupMedia
     sendGesture.current=true
     let text:string, mediaId:string|undefined
     let delivery:ReturnType<typeof circleReplyTargets>
     try{
-      const value=note?note.text:ime.readText(groupDraft)
+      const value=ime.readText(groupDraft)
       text=(typeof value==='string'?value:await value).trim()
       if(!activeChat.current||field.current!==source||(!text&&!selected))return
       delivery=circleReplyTargets(members,text,prefs)
@@ -426,11 +426,8 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
       if(mediaId)void localHandle(chatMediaPath(mediaId),{method:'DELETE'})
       return
     }
-    if(note)note.accepted()
-    else{
-      setGroupDraft(current=>current.trim()===text?'':current)
-      setGroupMedia(current=>current===selected?null:current)
-    }
+    setGroupDraft(current=>current.trim()===text?'':current)
+    setGroupMedia(current=>current===selected?null:current)
     setTray(null);setMentionCaret(null);scrolling.jump()
     if(lastSpeaker)savePrefs({...prefs,lastSpeaker})
     if(!targets.length||!reply)return
@@ -613,8 +610,9 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
           </div>}
           <div className="qj-compose-actions">
             <div className="qj-compose-spacer"/>
-            <ChatNotebookButton destination="聊天室（群聊）" panelHost={()=>notebookHost.current} canSend={!busy&&!savingMedia&&!readingMedia&&!!members.length}
-              beforeOpen={()=>{setTray(null);setMentionCaret(null)}} send={(text,accepted)=>sendGroup({text,accepted})}/>
+            <ChatNotebookButton panelHost={()=>notebookHost.current}
+              beforeOpen={()=>{setTray(null);setMentionCaret(null)}}
+              insert={text=>{setGroupDraft(current=>[current,text].filter(Boolean).join('\n').slice(0,4000));requestAnimationFrame(()=>field.current?.focus({preventScroll:true}))}}/>
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="表情" aria-expanded={tray==='emoji'} onClick={()=>toggleTray('emoji')}><IconEmoji size={19}/></button>
             {transcribe&&<button type="button" className="qj-icon" data-circle-tray-button aria-label="语音输入（转文字）" onClick={()=>toggleTray('voice')}><IconMic size={19}/></button>}
             <button type="button" className="qj-icon" data-circle-tray-button aria-label="添加图片或动图" disabled={savingMedia||readingMedia} onClick={()=>{setTray(null);imagePicker.current?.click()}}><IconPhoto size={18}/></button>

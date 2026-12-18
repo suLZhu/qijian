@@ -76,7 +76,7 @@ export function SettingsInjection({assistantId,legacyZone,drafts,slots}:{
     }catch(error){if(alive.current)setLocationStatus(error instanceof Error?error.message:'无法取得当前位置。')}
     finally{readingRef.current=false}
   }
-  const weatherStatus=!form.weatherCity.trim()?'未启用':'已启用'
+  const weatherStatus=!form.weatherCity.trim()?'未填城市':'已填城市'
   const timeCheck=<label className="chat-display-option injection-check">
       <input type="checkbox" aria-label="注入时间" checked={form.timeEnabled} onChange={e=>update('timeEnabled',e.target.checked)}/><span>注入时间</span>
     </label>

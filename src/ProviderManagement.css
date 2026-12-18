@@ -7,9 +7,6 @@
 .vendor-center .vendor-kelivo-list-head .vendor-kelivo-head-actions button{
   display:grid;place-items:center;min-inline-size:var(--ui-control-height);
 }
-.vendor-center .vendor-main-links button:first-child{padding-inline-start:var(--space-2)}
-.vendor-center .vendor-main-links{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:var(--space-3);border-bottom:var(--border-width) var(--border-style) var(--divider-color)}
-.vendor-center .vendor-main-links button{display:flex;justify-content:space-between;align-items:center;min-width:0;min-height:var(--ui-row-height,44px);padding:0 var(--space-1);background-color:var(--transparent);border:0;border-radius:0;font-weight:500;color:var(--text-primary)}
 .vendor-center .vendor-list-search{min-height:var(--ui-control-height,34px);padding-block:0}
 .vendor-center .vendor-list-search:focus-within{outline:var(--border-width) solid var(--accent-color);outline-offset:-1px}
 .vendor-center .vendor-kelivo-provider-list .vendor-kelivo-provider-row{min-height:var(--ui-row-height,44px)}
@@ -79,7 +76,6 @@
 /* Provider list, configuration and model actions use the same compact dimensions.
    Grid and flex children have explicit shrink paths even with larger pack controls. */
 .vendor-center{min-inline-size:0}
-.vendor-center .vendor-main-links :is(span,.ui-icon-image){min-inline-size:0;overflow-wrap:anywhere}
 .vendor-center .vendor-kelivo-provider-group-head b{flex:1 1 auto;min-inline-size:0;overflow-wrap:anywhere;letter-spacing:normal}
 .vendor-center .vendor-kelivo-provider-group-head small{flex:none;font-variant-numeric:tabular-nums}
 .vendor-center .vendor-kelivo-provider-group-head{min-block-size:var(--ui-control-height);padding:var(--space-1) 0}
@@ -91,7 +87,7 @@
 .vendor-center .vendor-config-info,.vendor-center .vendor-config-fields .vendor-field{min-block-size:var(--ui-row-height)}
 .vendor-center .vendor-detail-config-actions{flex-wrap:wrap}
 .vendor-center .vendor-detail-config-actions button{max-inline-size:100%;overflow-wrap:anywhere;white-space:normal;text-align:start}
-.vendor-center .model-chips{flex-wrap:wrap;overflow:visible;gap:var(--space-1)}
+.vendor-center .model-chips{flex-wrap:wrap;overflow:visible;gap:var(--space-2)}
 .vendor-center .model-chip{min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere;border-radius:var(--radius-control)}
 .vendor-center .vendor-kelivo-model-page{min-inline-size:0;display:flex;flex-direction:column;gap:var(--space-1);padding:0}
 .vendor-center .vendor-kelivo-added{padding:0}
@@ -194,7 +190,8 @@
 .vendor-center :is(.vendor-submit,.vendor-model-selection-button){min-block-size:var(--ui-control-height,32px);border:none!important;border-radius:2px;padding:0 10px}
 .vendor-center .vendor-add-form .vendor-submit{background-color:var(--skin-accent,var(--accent));background-image:none;color:var(--skin-accent-text,#fff)}
 .vendor-center .vendor-model-selection-button{background-color:transparent;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
-.vendor-center .model-chip{border:none!important;border-radius:2px;background-color:transparent;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:8px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+/* 220 模型徽标去外框：只留文字与图标，不画断角框。 */
+.vendor-center .model-chip{border:none!important;background-color:transparent;background-image:none;padding-inline:0}
 
 /* 214 余额监控区不在 vendor-config-fields 内，自带排版防标签/输入重叠 */
 .vendor-center .vendor-balance-settings{display:grid;gap:7px;margin-block-start:16px}
@@ -203,3 +200,12 @@
 .vendor-center .vendor-balance-settings .vendor-config-info>span:first-child{flex:none;white-space:nowrap}
 
 .vendor-center .vendor-balance-settings .vendor-config-pair .vendor-field{grid-template-columns:minmax(0,1fr);gap:2px}
+
+/* 220 添加供应商底部抽屉：普通添加 / 订阅模式 / 聚合线路垫底。 */
+.vendor-center .vendor-add-drawer{block-size:auto;max-block-size:calc(100% - var(--app-safe-top,0px));overflow:auto;overscroll-behavior:contain}
+.vendor-add-drawer-head{margin:0;padding:var(--space-1) 0 var(--space-2);font-size:var(--type-title)}
+.vendor-add-drawer-group{margin:var(--space-3) 0 var(--space-1);color:var(--text-secondary);font-size:var(--type-caption)}
+.vendor-add-drawer-row{display:flex;align-items:center;gap:var(--space-2);inline-size:100%;min-block-size:var(--ui-row-height);padding:var(--space-1) var(--space-2);margin-block-end:var(--space-1);background-color:transparent;color:var(--text-primary);font:inherit;font-size:var(--type-item);text-align:start;cursor:pointer;border:none;border-radius:2px;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.vendor-add-drawer-row>span{flex:1;min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vendor-add-drawer-row small{color:var(--text-secondary);font-size:var(--type-caption)}
+.vendor-add-drawer-row .ui-icon-image{flex:none;color:var(--text-secondary)}
