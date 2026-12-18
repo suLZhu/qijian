@@ -78,30 +78,20 @@ export const IconInfo: IconComponent = props => <IconImage name="info" {...props
 export const IconBack: IconComponent = props => <IconImage name="back" {...props}/>
 export const IconChevronRight: IconComponent = props => <IconImage name="chevron-right" {...props}/>
 /**
- * 212 折叠行唯一箭头：15px 线性 SVG（真 svg 直子，base-layout 的
- * summary 伪箭头 伪箭头因此不再叠加）。
- * 默认下向；按钮型折叠传 open 时内联旋转 180°，details 型由 CSS 路
- * 以 `details[open]>summary>.qj-chevron{transform:rotate(180deg)}` 接管。
+ * 214 折叠行唯一箭头：走 IconImage（mask PNG），不用内联 <svg>——
+ * 部分 Android WebView 不稳定渲染内联 svg（AppGlobal/AppLegacyLayers 已记录），
+ * 212 的 svg 版在真机上整站隐形。默认下向；open 时 .is-open 旋转 180°，
+ * details 型由 CSS `details[open]>summary>.qj-chevron` 接管旋转。
  * leading=true 时箭头在文字左侧，间距改到右侧；两者间距都 ≥6px。
  */
 export function QjChevron({open,leading,className}:{open?:boolean;leading?:boolean;className?:string}){
-  return <svg className={'qj-chevron'+(leading?' qj-chevron--leading':'')+(open?' is-open':'')+(className?' '+className:'')}
-    data-open={open||undefined} width={15} height={15} viewBox="0 0 24 24" fill="none"
-    stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round"
-    aria-hidden="true" focusable="false"
-    style={{flex:'0 0 15px',...(leading?{marginInlineEnd:6}:{marginInlineStart:6}),
-      transition:'transform .16s ease',transform:open?'rotate(180deg)':undefined}}>
-    <path d="m5 9 7 7 7-7"/>
-  </svg>
+  return <IconImage name="chevron-down" size={15}
+    className={'qj-chevron'+(leading?' qj-chevron--leading':'')+(open?' is-open':'')+(className?' '+className:'')}/>
 }
-/** 212 新建类按钮的 + 号：currentColor 线性 SVG，继承按钮文字色，不吃主题图标色变量。 */
+/** 214 新建类按钮的 + 号：走 IconImage，深色主按钮靠 --theme-icon-color 纯白，
+ *  无 mask 的旧 WebView 由 IconImage 的 filter:invert(1) 回退反色。 */
 export function QjPlusIcon({size=16,className}:{size?:number;className?:string}){
-  return <svg className={'qj-plus-icon'+(className?' '+className:'')} width={size} height={size}
-    viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75}
-    strokeLinecap="round" aria-hidden="true" focusable="false"
-    style={{flex:'0 0 '+size+'px',color:'inherit'}}>
-    <path d="M12 5v14M5 12h14"/>
-  </svg>
+  return <IconImage name="plus" size={size} className={'qj-plus-icon'+(className?' '+className:'')}/>
 }
 export const IconChevronDown: IconComponent = props => <IconImage name="chevron-down" {...props}/>
 export const IconChevronUp: IconComponent = props => <IconImage name="chevron-up" {...props}/>

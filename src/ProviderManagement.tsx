@@ -528,7 +528,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
             </div>
             return <button type="button" className={'vendor-kelivo-provider-row'+(off?' off':'')} key={v.id} onClick={()=>openVendorPage(v.id)}>
               <span className="vendor-kelivo-provider-info"><b>{v.name}</b></span>
-              <span className={'vendor-kelivo-provider-status '+status[1]}>{status[0]}</span>
+              <span className={'vendor-kelivo-provider-status '+status[1]}>{status[0]}</span><IconChevronRight size={14}/>
             </button>
           }
           return <>

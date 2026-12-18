@@ -41,7 +41,7 @@
 .qj-quick-tool-label{font-size:var(--type-meta);line-height:var(--ui-copy-line)}
 .qj-chat-quick-panels>.qj-binding-tray{
   display:flex;flex-direction:column;overflow:hidden;gap:var(--space-half);
-  padding:var(--space-half) var(--space-2) var(--space-1);
+  padding:8px 12px;
 }
 .qj-binding-tray>header{flex:none}
 .qj-binding-title{min-inline-size:0;display:flex;align-items:baseline;gap:6px}
@@ -58,7 +58,7 @@
 .qj-binding-tray .binding-label{font-size:var(--type-caption)}
 .qj-binding-tray .binding-icon>.ui-icon-image{inline-size:var(--space-4);block-size:var(--space-4)}
 .binding-group h4{margin:var(--space-1) 0 var(--space-half);font-weight:500;color:var(--text-secondary);font-size:var(--type-meta);overflow-wrap:anywhere}
-.qj-binding-tray .binding-group[data-current-assistant]>h4{display:none}
+.qj-binding-tray .binding-group>h4{margin:6px 0 4px}
 .binding-row{
   display:flex;align-items:center;gap:var(--space-2);min-block-size:var(--ui-row-height);
   padding:var(--space-1) 0;border-block-end:var(--border-width) var(--border-style) var(--divider-color);color:var(--text-primary)
@@ -66,7 +66,7 @@
 .binding-row:last-child{border-block-end:0}
 .binding-icon{display:grid;place-items:center;color:var(--accent-color)}
 .binding-label{flex:1;min-inline-size:0;overflow-wrap:anywhere}
-.binding-label small{display:block;color:var(--text-secondary);font-size:var(--type-meta)}
+.binding-label small{display:inline;margin-inline-start:6px;color:var(--text-secondary);font-size:var(--type-meta)}
 .binding-row .binding-switch{flex:none}
 /* The emoji panel shares space with the thread and composer instead of covering bubbles. */
 .qj-tool-tray.qj-emoji-tray{
@@ -88,7 +88,7 @@
 .qj-binding-tray .wm-col-body{flex:1;min-block-size:0}
 .qj-binding-tray .wm-col-label{position:relative;margin-top:var(--space-1);padding-top:var(--space-half);border-top:1px dashed var(--border-color);text-align:center;font-size:var(--type-meta);color:var(--text-secondary)}
 .qj-binding-tray .binding-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--type-meta)}
-.qj-binding-tray .binding-row{min-block-size:30px;gap:4px;padding-inline:2px}
+.qj-binding-tray .binding-row{min-block-size:31px;gap:4px;padding:3px 8px;box-sizing:border-box}
 .qj-binding-tray .binding-light{flex:none;inline-size:7px;block-size:7px;border-radius:50%;background:var(--text-secondary)}
 .qj-binding-tray .binding-light.is-ok{background:var(--ok)}
 .qj-binding-tray .binding-light.is-warn{background:var(--warning)}

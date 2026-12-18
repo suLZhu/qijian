@@ -75,10 +75,22 @@ test('212 全白通透+紧致瘦身+装饰槽+单箭头', () => {
 
 test('213 四层间距+箭头恢复+细线外框', () => {
   const css = read('src/base-layout.css')
-  for (const token of ['--ui-header-height:44px','--ui-tab-primary-height:35px','--ui-tab-secondary-height:31px','--ui-group-title-top:17px','--ui-group-title-bottom:6px','--ui-switch-row-height:35px','--ui-field-height:30px','--ui-row-height:37px','details>summary>.qj-chevron','order:2;margin-inline-start:auto','max-block-size:36vh'])
+  for (const token of ['--ui-header-height:44px','--ui-tab-primary-height:35px','--ui-tab-secondary-height:31px','--ui-group-title-top:17px','--ui-group-title-bottom:6px','--ui-switch-row-height:35px','--ui-field-height:30px','--ui-row-height:37px','details>summary>.qj-chevron','max-block-size:34vh'])
     assert.ok(css.includes(token), 'base 缺少 ' + token)
   assert.doesNotMatch(css, /\.qj-window-stamp\{display:none/)
   assert.doesNotMatch(read('src/UiControls.tsx'), /uiSystem\.css/)
-  assert.match(read('android/app/build.gradle'), /versionCode 213/)
-  assert.match(read('android/app/build.gradle'), /6\.62-test/)
+  assert.match(read('android/app/build.gradle'), /versionCode 214/)
+  assert.match(read('android/app/build.gradle'), /6\.63-test/)
+})
+
+test('214 源码级手术:图标走IconImage/无order/无逐段气泡框', () => {
+  const icons = read('src/icons.tsx')
+  const chevron = icons.slice(icons.indexOf('export function QjChevron'), icons.indexOf('export const IconChevronDown'))
+  assert.doesNotMatch(chevron, /<svg/)
+  assert.match(chevron, /IconImage name="chevron-down" size=\{15\}/)
+  assert.match(chevron, /IconImage name="plus"/)
+  const css = read('src/base-layout.css')
+  assert.doesNotMatch(css, /details>summary>\.qj-(chevron|disclosure-label)\{[^}]*order:/)
+  assert.doesNotMatch(css, /\.qj-message-content>p/)
+  assert.doesNotMatch(read('src/ChatQuickPanels.css'), /data-current-assistant\]>h4\{display:none\}/)
 })

@@ -1,9 +1,15 @@
 .autonomy-app-lock {
   display: grid;
-  gap: var(--space-2);
+  gap: 8px;
   min-inline-size: 0;
-  padding-block: var(--space-3);
-  border-block-start: var(--border-width) var(--border-style) var(--divider-color);
+  padding: 10px 12px;
+  margin-block-start: 16px;
+  border: none; border-radius: 2px; background-color: transparent;
+  --bc-color: var(--skin-line-color, var(--border-color)); --bc-gap: 10px;
+  background-image: linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);
+  background-position: top center,bottom center,left center,right center;
+  background-size: calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));
+  background-repeat: no-repeat;
   color: var(--text-primary);
 }
 .autonomy-app-lock p {
@@ -23,7 +29,8 @@
   gap: var(--space-1);
 }
 .autonomy-app-lock__field input,
-.autonomy-app-lock button {min-block-size: var(--ui-control-height);max-inline-size: 100%;padding-inline: var(--space-2);border:none;border-radius: var(--radius-control);background: var(--bg-surface);color: var(--text-primary);font: inherit}
+.autonomy-app-lock button {max-inline-size: 100%;font: inherit}
+.autonomy-app-lock .qj-btn{min-block-size:30px;height:30px;padding:0 12px}
 .autonomy-app-lock button:disabled {
   color: var(--text-secondary);
 }

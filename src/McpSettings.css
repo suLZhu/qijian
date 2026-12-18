@@ -54,13 +54,13 @@
 .qj-preview .resource-library .mcp-card-row[data-notion] .mcp-card-delete{inline-size:var(--mcp-action-size);block-size:var(--mcp-action-size)}
 
 /* 210 MCP 分组卡片化：行高 44、开关列 44、图标动作 36、断角卡片。 */
-.mcp-group-head{min-height:44px;padding:0 4px;font-weight:650}
+.mcp-group-head{min-height:var(--ui-row-height);padding:0 4px;font-weight:650}
 .qj-preview .resource-library .mcp-tool-picker .mcp-card-row{
   --mcp-action-size:36px;
   grid-template-columns:24px minmax(0,1fr) 44px 36px 36px;
-  column-gap:8px;padding:10px 12px;margin-block-end:12px;
+  column-gap:8px;padding:6px 10px;margin-block-end:8px;
   border:none;border-radius:2px;background-color:transparent;
-  min-block-size:44px;box-sizing:border-box;
+  min-block-size:var(--ui-row-height);box-sizing:border-box;
 }
 .qj-preview .resource-library .mcp-tool-picker .mcp-card-row[data-notion],
 .qj-preview .resource-library .mcp-tool-picker .mcp-card-row[data-latent]{
@@ -71,7 +71,7 @@
 }
 .qj-preview .mcp-card-row :is(.mcp-card-edit,.mcp-card-delete) .ui-icon-image{inline-size:16px;block-size:16px}
 .qj-preview .mcp-card-owner .soft-select-trigger{min-block-size:var(--ui-control-height,32px)}
-.mcp-list-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-block-end:12px}
+.mcp-list-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-block-end:6px}
 .mcp-list-head :is(.mcp-notion-link,.mcp-latent-link){min-block-size:36px}
 
 /* 213 连接/重新授权裸字按钮补断角框 */

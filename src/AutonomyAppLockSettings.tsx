@@ -128,8 +128,8 @@ export function AutonomyAppLockSettings({ assistantId }: { assistantId: string }
       {!status ? <p role="status">暂未读取到 Android 应用锁状态。切回此页后会重试。</p> : taken ? <p role="status">另一位助手已开启此规则。请切回对方停用后，再为当前助手开启。</p> : <>
         <div className="autonomy-app-lock__requirements">
           <span>{status.hasPin ? '已设置 PIN' : '请先在「设置 → 工具箱 → 权限 → 应用锁」设置 PIN'}</span>
-          <span>{status.accessibility ? '无障碍已开启' : <button type="button" onClick={appLockOpenSettings}>去开启无障碍</button>}</span>
-          <span>{status.usageAccess ? '使用情况访问已开启' : <button type="button" onClick={() => { void openAutonomousUsageSettings().then((ok) => { if (!ok) setMessage('未能打开系统设置，请手动开启栖间的使用情况访问权限。') }).catch(() => setMessage('未能打开系统设置，请稍后重试。')) }}>去开启使用情况访问</button>}</span>
+          <span>{status.accessibility ? '无障碍已开启' : <button type="button" className="qj-btn qj-btn-secondary" onClick={appLockOpenSettings}>去开启无障碍</button>}</span>
+          <span>{status.usageAccess ? '使用情况访问已开启' : <button type="button" onClick={() => { void openAutonomousUsageSettings().then((ok) => { if (!ok) setMessage('未能打开系统设置，请手动开启栖间的使用情况访问权限。') }).catch(() => setMessage('未能打开系统设置，请稍后重试。')) }} className="qj-btn qj-btn-secondary">去开启使用情况访问</button>}</span>
         </div>
         <details className="autonomy-app-lock__all-usage"><summary><span className="qj-disclosure-label">可授权应用 · 已选 {availableSelection.length} 项</span><QjChevron/></summary>
         <label className="autonomy-app-lock__field">搜索可选应用
@@ -147,8 +147,8 @@ export function AutonomyAppLockSettings({ assistantId }: { assistantId: string }
         </div>
         </details>
         <div className="autonomy-app-lock__actions">
-          {(!enabled || changed) && <button type="button" disabled={pending || !ready || !availableSelection.length} onClick={() => { void save(true) }}>{enabled ? '保存应用范围' : '同意并开启'}</button>}
-          {enabled && <button type="button" disabled={pending} onClick={() => { void save(false) }}>停用规则</button>}
+          {(!enabled || changed) && <button type="button" className="qj-btn qj-btn-secondary" disabled={pending || !ready || !availableSelection.length} onClick={() => { void save(true) }}>{enabled ? '保存应用范围' : '同意并开启'}</button>}
+          {enabled && <button type="button" className="qj-btn qj-btn-secondary" disabled={pending} onClick={() => { void save(false) }}>停用规则</button>}
         </div>
         <p>{enabled ? (remaining ? `${apps.find((app) => app.pkg === status.lockedPkg)?.label ?? '应用'}临时锁定中，剩余 ${time(remaining, true)}` : (ready ? '规则已开启，当前没有 AI 临时锁。' : '规则已暂停，请恢复所需权限。')) : '规则未开启。'}</p>
         {status.usageAccess && usage.length > 0 && <details className="autonomy-app-lock__usage autonomy-app-lock__all-usage">
