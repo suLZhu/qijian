@@ -379,3 +379,4 @@ try {
 // CI uses startup smoke as its browser entry point. Also run the focused UI
 // contracts against source so browser fixtures cannot silently drift again.
 await import('./smoke-ui-regressions.mjs')
+// 215 CI rerun
