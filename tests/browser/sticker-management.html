@@ -32,12 +32,7 @@ async function click(selector,msg){(await until(()=>q(selector),msg||selector)).
 async function settings(){
  await openSettings()
  ;(await until(()=>button('.qj-settings-cell span','表情包'),'找不到聊天展示')).click()
- const tab=await until(()=>button('.qj-settings-tabs button','表情包管理'),'没有独立表情包管理标签')
- const names=[...tab.parentElement.querySelectorAll('button')].map(el=>el.textContent.trim())
- check(names.join('/')==='全局主题/聊天展示/表情包管理/Token量','标签不是按要求横排')
- check(!q('.chat-sticker-manager'),'表情包管理还嵌在聊天展示')
- check(tab.getBoundingClientRect().top===tab.parentElement.firstElementChild.getBoundingClientRect().top,'表情包标签换行')
- tab.click()
+ check(document.querySelector('.qj-topbar')?.textContent.includes('表情包'),'表情包子页顶栏错误')
  return until(()=>q('.chat-sticker-manager'),'表情包管理没有载入')
 }
 async function custom(){
