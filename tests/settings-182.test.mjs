@@ -4,17 +4,16 @@ import { readFileSync } from 'node:fs'
 
 const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8')
 
-test('182 页签：供应商在前，生图/语音/听觉各自成页，没有模型功能', () => {
+test('215 聚合页签：模型管理供应商在前，生图/语音/听觉各自成页，没有模型功能', () => {
   const sections = read('src/layout/sections.ts')
-  assert.match(sections, /'供应商与订阅':\['供应商','生图','语音','听觉'\]/)
+  assert.match(sections, /'模型管理':\['供应商','生图','语音','听觉'\]/)
   assert.doesNotMatch(sections, /模型功能/)
   const layout = read('src/AppLayout.tsx')
   assert.doesNotMatch(layout, /tab==='模型功能'/)
   assert.match(layout, /setSubsection\('听觉'\)/)
-  assert.match(sections, /maintenanceSettingsSection = '工具箱'/)
-  assert.match(sections, /\[maintenanceSettingsSection\]:\['权限','备份','诊断','工具','说明'\]/)
+  assert.match(sections, /'生活日常','权限',\n  '备份','诊断',\n  '工具看板','说明',/)
   assert.doesNotMatch(sections, /安卓原生设置/)
-  assert.match(layout, /tab==='权限'\) return props\.renderSystem/)
+  assert.match(layout, /name==='权限'\) return <div[^>]*>\{props\.renderSystem\?\.\(settingsPerson\)\}/)
 })
 
 test('183 供应商一整页行高 8mm 且文字垂直居中；聊天拉条数值居中下方', () => {

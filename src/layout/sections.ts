@@ -1,36 +1,32 @@
 /**
- * 栖间页面入口注册表。
+ * 栖间设置入口注册表（215）。
  *
- * 一级目录顺序由下方列表统一管理。
- * 增减设置入口，只需修改此注册表；
+ * 设置首页是开放式 2 列 × 8 行十字细线格，共 16 格一屏直达；
+ * 顺序与文案以顾惟清单为准，逐字不改。14 格是独立子页（单行顶栏），
+ * 「模型管理」「生活日常」是聚合子页（保留单层紧凑页签）。
  * 实际功能内容在对应组件中实现，不通过追加覆盖 CSS 来改变布局。
  */
-export const maintenanceSettingsSection = '工具箱'
-
-export const settingItems = [
-  ['外观与主题','主题包、背景、聊天展示、表情包管理'],
-  ['供应商与订阅','中转、订阅账号、聚合线路'],
-  ['世界书与 MCP','世界书、MCP、SKILL'],
-  ['记忆管理','记忆查看、检索、整理'],
-  ['工作流','定时任务、闹钟、哨兵与自主生活'],
-  [maintenanceSettingsSection,'权限、备份、诊断、工具、说明'],
+export const settingsGridItems = [
+  '全局主题','聊天展示',
+  '表情包','Token量',
+  '模型管理','世界书',
+  'MCP','SKILL',
+  '记忆记录','记忆维护',
+  '生活日常','权限',
+  '备份','诊断',
+  '工具看板','说明',
 ] as const
 
-export type SettingsSection = (typeof settingItems)[number][0]
+export type SettingsSection = (typeof settingsGridItems)[number]
 
-/** 只覆盖一级目录显示名；路由与入口元数据保持不变。 */
-export const settingsDirectoryLabels: Partial<Record<SettingsSection,string>> = {
-  '外观与主题':'外观与聊天',
-  '供应商与订阅':'模型渠道',
-  '工作流':'自主生活',
+/** 聚合子页的单层页签；不在此表的 14 格均为独立子页，无页签栏。 */
+export const aggregateSettingTabs: Record<string, readonly string[]> = {
+  '模型管理':['供应商','生图','语音','听觉'],
+  '生活日常':['工作流','自主生活'],
 }
 
-/** 二级页面和需要独立选择助手的功能统一登记。 */
-export const settingTabs: Record<string, readonly string[]> = {
-  '外观与主题':['全局主题','聊天展示','表情包管理','Token量'],
-  '供应商与订阅':['供应商','生图','语音','听觉'],
-  '工作流':['工作流','自主生活'],
-  '世界书与 MCP':['世界书','MCP','SKILL'],
-  [maintenanceSettingsSection]:['权限','备份','诊断','工具','说明'],
-}
-export const assistantSettingTabs = new Set(['聊天展示','信息注入','生图','语音','听觉','SKILL','记忆管理','自主生活','工具'])
+/** 内容按助手区分、顶栏右侧保留 ⇄ 助手名的页面/页签。 */
+export const assistantSettingTabs = new Set([
+  '聊天展示','世界书','SKILL','记忆记录','记忆维护','权限','工具看板','Token量',
+  '生图','语音','听觉','自主生活',
+])

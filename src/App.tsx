@@ -1566,7 +1566,7 @@ export default function App() {
   }
   async function transcribeForAssistant(target:string,file:File,signal?:AbortSignal){
     const source=recognitionRoute(target)
-    if(!source)throw Error('请先在「模型渠道 → 听觉」配置该助手的语音识别。')
+    if(!source)throw Error('请先在「模型管理 → 听觉」配置该助手的语音识别。')
     const result=await recognizeAudio({...source,file,signal})
     signal?.throwIfAborted()
     recordMediaUsage(localStorage,target,{at:new Date().toISOString(),model:source.config.model,vendorId:source.vendor.id,vendor:source.vendor.name,site:usageSite(source.vendor.endpoint),
@@ -4274,7 +4274,7 @@ export default function App() {
     onCircleReply={replyInCircle}
     worldbookStickerSources={worldbookStickerSources}
     onResolveCallConversation={(owner,preferred)=>resolveConversation(owner,preferred)?.id??null}
-    renderSystem={()=> <AndroidSystemSettings people={assistants.map(a=>a.id)} displayName={displayName} avatarOf={id=>characters[id]?.avatar||''}/>}
+    renderSystem={target=> <AndroidSystemSettings people={assistants.map(a=>a.id)} displayName={displayName} avatarOf={id=>characters[id]?.avatar||''} assistantId={target}/>}
     onTranscribeVoice={transcribeForAssistant}
     voiceRealtimeAsr={(target)=>{const source=recognitionRoute(target);return source?realtimeTranscriptionConfig(source.vendor,source.config):null}}
     onVoiceTurn={async(target,conversationId,file,signal,hooks)=>{
@@ -4378,7 +4378,7 @@ export default function App() {
     renderSettings={(section,target,slots)=>{
       if(section==='自主生活') return <div key={target}><AutonomyAppLockSettings assistantId={target}/><MoodPulseControls person={target}/></div>
       if(section==='SKILL') return <SkillWorkbench key={target} person={target}/>
-      if(section==='工具') return <ToolDashboard key={target} person={target} personLabel={displayName(target)}/>
+      if(section==='工具看板') return <ToolDashboard key={target} person={target} personLabel={displayName(target)}/>
       if(section==='全局主题') return <ThemeSettings value={themePrefs} onChange={setThemePrefs}/>
       if(section==='中转') return <ProviderManagement section={modelSettingsSection} onSection={setModelSettingsSection} vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles}
         subscriptionPage={<SubscriptionAccounts vendors={vendors} setVendors={setVendors} setModelProfiles={setModelProfiles} subscriptions={subscriptions} setSubscriptions={setSubscriptions}/>}
@@ -4388,7 +4388,7 @@ export default function App() {
           onRemove={id=>{setRouteState(state=>removeRouteAggregate(state,id))}}/>}/>
       if(section==='生图'||section==='语音') return <MediaSettings vendors={vendors} subscriptions={subscriptions} aggregates={routeState.aggregates} fixedMode={section==='生图'?'image':'audio'} voiceAssistantId={section==='语音'?target:undefined} imageAssistantId={section==='生图'?target:undefined}/>
       if(section==='听觉') return <HearingSettings key={target} vendors={vendors} person={target}/>
-      if(section==='记忆管理') return <MemoryPanel key={target} person={target} personMessages={collectLocalMemoryMaterial(conversations[target]||[],localRuleSince(readLocalAuto(target)))} sourceConversations={conversations[target]||[]}
+      if(section==='记忆记录'||section==='记忆维护') return <MemoryPanel key={target+section} view={section==='记忆维护'?'config':'records'} person={target} personMessages={collectLocalMemoryMaterial(conversations[target]||[],localRuleSince(readLocalAuto(target)))} sourceConversations={conversations[target]||[]}
         modelOptions={memoryModelOptions(vendors.filter(v=>!v.subscription&&!v.subscriptionAccountId&&!v.subscriptionChannel))}
         onIndexVectors={()=> {
           const slot=readMemoryModels(target).embed

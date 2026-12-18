@@ -61,7 +61,7 @@ export const AppTopBar = memo(function AppTopBar(props: AppTopBarProps) {
       : view === 'home'
         ? props.sceneTheme ? <span className="qj-scene-wordmark">栖间</span> : props.radio ? <><span className="radio-wordmark">栖间</span><span className="radio-home-masthead" aria-hidden="true">晴空电台 / FM</span></> : (props.scrapbook || props.gingerbread) && <span className="qj-scrapbook-wordmark" role="img" aria-label="栖间"/>
         : props.settingsDetail
-          ? props.gingerbread ? <div className="qj-top-title qj-settings-detail-title"><strong>{title}</strong></div> : <span className="qj-settings-header-space" aria-hidden="true"/>
+          ? <div className="qj-top-title qj-settings-detail-title"><strong>{title}</strong></div>
           : <div className="qj-top-title"><strong>{title}</strong></div>}
     {view === 'chat' && <div className="qj-chat-header-actions qj-chat-quick-bar" role="group" aria-label="聊天快捷入口">
       <button type="button" className="qj-icon qj-chat-phone qj-chat-quick-btn" aria-label="打开小手机" title="小手机"

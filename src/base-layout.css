@@ -1568,3 +1568,44 @@ body.plain-base .qj-preview .life-workflow-foot{flex-wrap:wrap;row-gap:2px}
 body.plain-base .qj-preview .life-workflow-result{flex:1 1 55%}
 /* 213 smoke：确认弹窗按钮保持44触控高（等宽同排断言），不随内容行收紧 */
 body.plain-base .qj-preview :is(.qj-dialog-actions,.confirm-actions) button{min-height:44px!important;min-block-size:44px!important}
+
+/* ================= 215 设置页架构：16 格十字细线 + 子页单行顶栏 =================
+   设置首页开放式无外框网格：仅内部十字细线（行横线 + 中竖线），
+   左右开放留白、底行无封闭底框；独立子页单行顶栏，聚合页顶栏与
+   页签间无分割线、页签底 1px 收口。 */
+body.plain-base .qj-preview .qj-settings-grid{
+  display:grid;grid-template-columns:1fr 1fr;gap:0;
+  background:transparent;border:none;border-radius:0;
+}
+body.plain-base .qj-preview .qj-settings-cell{
+  display:flex;align-items:center;gap:8px;min-inline-size:0;
+  block-size:52px;min-block-size:52px;min-height:52px;padding:0 12px;
+  background:transparent!important;border:none;border-radius:0;
+  border-block-end:1px solid var(--skin-line-divider);
+  color:var(--skin-text-primary);font:inherit;text-align:start;cursor:pointer;
+  box-sizing:border-box;
+}
+body.plain-base .qj-preview .qj-settings-cell:nth-child(odd){
+  border-inline-end:1px solid var(--skin-line-divider);
+}
+body.plain-base .qj-preview .qj-settings-cell:nth-last-child(-n+2){
+  border-block-end:none;
+}
+body.plain-base .qj-preview .qj-settings-cell>span{
+  flex:1;min-inline-size:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+body.plain-base .qj-preview .qj-settings-cell>i{
+  margin-inline-start:auto;display:inline-flex;flex:none;opacity:.55;
+}
+body.plain-base .qj-preview .qj-settings-cell .ui-icon-image{
+  inline-size:18px;block-size:18px;flex:none;
+}
+body.plain-base .qj-preview .qj-settings-cell>i .ui-icon-image{
+  inline-size:14px;block-size:14px;
+}
+/* 聚合页：顶栏与页签融为一体（顶栏无底线、页签紧接顶栏、页签底线收口） */
+body.plain-base .qj-preview .qj-topbar.qj-settings-aggregate{border-block-end:none}
+body.plain-base .qj-preview .qj-settings-page[data-settings-aggregate]{padding-block-start:0}
+/* 子页正文：顶栏/页签底线下 10px 由 qj-page 顶距或页签 margin 唯一承担 */
+body.plain-base .qj-preview .qj-settings-content{padding-block-start:0}
+body.plain-base .qj-preview .qj-settings-page[data-settings-home]{padding-block-start:0}

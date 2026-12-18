@@ -1,6 +1,5 @@
 import type {AvatarFrameTheme} from './ThemeAvatarFrames'
 import './ThemeAvatarFrames.css'
-import {PigFace} from './HomeThemeScenes'
 import LaunchSplash from './LaunchSplash'
 import {writeClipboardText} from './nativeSystem.mjs'
 import {bootLog} from './bootLog.mjs'
@@ -48,14 +47,14 @@ import './PigClawSkin.css'
 import './NightWhiteSkin.css'
 import './SettingsForm.css'
 import './SettingsPaper.css'
-import { AssistantIconsContext, IconBook, IconChevronRight, IconArrowBottom, IconClose, IconTrash, IconShare, IconWorkflow, IconGear, QjChevron } from './icons'
-import { settingItems, settingTabs, assistantSettingTabs, settingsDirectoryLabels, maintenanceSettingsSection, type SettingsSection } from './layout/sections'
+import { AssistantIconsContext, IconBook, IconChevronRight, IconArrowBottom, IconClose, IconTrash, IconShare, IconWorkflow, IconGear, QjChevron, IconChat, IconEmoji, IconChart, IconPlug, IconSparkles, IconShield, IconArchive, IconActivity, IconGrid, IconInfo } from './icons'
+import { settingsGridItems, aggregateSettingTabs, assistantSettingTabs, type SettingsSection } from './layout/sections'
 import { confirmDialog } from './uiDialog'
 import './WorkflowToolbar.css'
 import { pushBackHandler, handleBack } from './backStack.mjs'
 import { PhoneDesktop, usePhoneWidgetTitle, type OpenPhoneApp, type PhoneBuiltin } from './PhoneDesktop'
 import { PhoneMoodDashboard } from './PhoneMoodDashboard'
-import { IconPalette, IconDatabase,  IconMemory, IconFolder, type IconProps } from './icons'
+import { IconPalette, IconDatabase,  IconMemory, type IconProps } from './icons'
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
 import type {MemorySpaceTab} from './MemorySpace'
 import { EmojiPicker } from './EmojiPicker'
@@ -70,9 +69,10 @@ import {isPrivateMemory} from './memoryPrivacy.mjs'
 // The two swipe surfaces are Home and the assistant's phone desktop.
 const rootPages=[['home','主页'],['phone','小手机']] as const
 const settingsIcons:Record<SettingsSection,ComponentType<IconProps>>={
-  '外观与主题':IconPalette,'供应商与订阅':IconDatabase,
-  '世界书与 MCP':IconBook,'记忆管理':IconMemory,'工作流':IconWorkflow,
-  [maintenanceSettingsSection]:IconFolder,
+  '全局主题':IconPalette,'聊天展示':IconChat,'表情包':IconEmoji,'Token量':IconChart,
+  '模型管理':IconDatabase,'世界书':IconBook,'MCP':IconPlug,'SKILL':IconSparkles,
+  '记忆记录':IconMemory,'记忆维护':IconGear,'生活日常':IconWorkflow,'权限':IconShield,
+  '备份':IconArchive,'诊断':IconActivity,'工具看板':IconGrid,'说明':IconInfo,
 }
 const MAIN_WINDOW_KEY='ai-home.home.mainWindow.v1'
 const READ_LETTERS_KEY='ai-home.home.readLetters.v1'
@@ -109,7 +109,7 @@ type AppLayoutProps = {
   openSettingsSignal?:number
   openSubscriptionSignal?:number
   onViewChange?:(view:Exclude<View,'circle-chat'>)=>void
-  renderSystem?: () => ReactNode
+  renderSystem?: (person:string) => ReactNode
   renderMemorySpace?: (person:string,tab:MemorySpaceTab)=>ReactNode
   onTranscribeVoice?: (person:string,file:File,signal:AbortSignal)=>Promise<string>
   onSendVoice?: (person:string,conversationId:string,file:File,text:string)=>Promise<boolean>
@@ -285,10 +285,10 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setConversationPins(updated)
     try{localStorage.setItem(CONVERSATION_PINS_KEY,JSON.stringify(updated))}catch{/* pin order is still available for the current session */}
   }
-  const [section, setSection] = useState<string | null>(()=>{try{if(sessionStorage.getItem('ai-home.afterRestoreSection')==='data'){return maintenanceSettingsSection}}catch{}return null})
-  const [subsection,setSubsection]=useState(()=>{try{if(sessionStorage.getItem('ai-home.afterRestoreSection')==='data'){sessionStorage.removeItem('ai-home.afterRestoreSection');return '备份'}}catch{}return ''})
+  const [section, setSection] = useState<string | null>(()=>{try{if(sessionStorage.getItem('ai-home.afterRestoreSection')==='data'){return '备份'}}catch{}return null})
+  const [subsection,setSubsection]=useState(()=>{try{if(sessionStorage.getItem('ai-home.afterRestoreSection')==='data'){sessionStorage.removeItem('ai-home.afterRestoreSection');return ''}}catch{}return ''})
   const [cloudReconnect,setCloudReconnect]=useState(0)
-  const [workflowScope,setWorkflowScope]=useState('')
+  const [workflowAll,setWorkflowAll]=useState(false)
   const [quickWorkflow,setQuickWorkflow]=useState(false)
   const [workflowNew,setWorkflowNew]=useState(0)
   const [toolsOpen, setToolsOpen] = useState(false)
@@ -339,8 +339,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setShadeOpen(false)
     settingsReturn.current='home'
     setView('settings')
-    setSection(maintenanceSettingsSection)
-    setSubsection('备份')
+    setSection('备份')
+    setSubsection('')
     setCloudReconnect(props.openSettingsSignal)
     setToolsOpen(false)
     setBindingPanel(null)
@@ -349,7 +349,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if(!props.openSubscriptionSignal)return
     setShadeOpen(false)
     settingsReturn.current='home'
-    setView('settings');setSection('供应商与订阅');setSubsection('')
+    setView('settings');setSection('模型管理');setSubsection('供应商')
     setToolsOpen(false);setModelOpen(false);setBindingPanel(null)
   },[props.openSubscriptionSignal])
   const [conversation, setConversation] = useState<{assistantId:string;id:string}|null>(null)
@@ -583,9 +583,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
 
   function openSection(name: string) {
     if (view === 'settings' && !section) settingsScrollRef.current = mainRef.current?.scrollTop || 0
-    setSubsection('')
+    setSubsection(aggregateSettingTabs[name]?.[0]||'')
     setCloudReconnect(0)
-    if(name==='工作流'){setWorkflowScope('');setWorkflowNew(0);setQuickWorkflow(false)}
+    if(name==='生活日常'){setWorkflowAll(false);setWorkflowNew(0);setQuickWorkflow(false)}
     setSection(name)
   }
 
@@ -610,9 +610,11 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     go(next==='workflow'?'settings':next)
     if(next==='workflow'){
       quickWorkflowReturn.current=view
-      openSection('工作流')
+      openSection('生活日常')
+      setSubsection('自主生活')
       setQuickWorkflow(true)
-      setWorkflowScope(view==='chat'?person:'all')
+      setWorkflowAll(view!=='chat')
+      if(view==='chat')setSettingsAssistant(person)
     }
     if((next==='settings'||next==='workflow')&&view!=='settings'){
       settingsReturn.current=view
@@ -625,7 +627,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   }
   function openHearingSetup() {
     go('settings')
-    openSection('供应商与订阅')
+    openSection('模型管理')
     setSettingsAssistant(person)
     setSubsection('听觉')
   }
@@ -693,7 +695,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if(tokensOpen){setTokensOpen(false);return true}
     if(toolsOpen){setToolsOpen(false);return true}
     if(section){
-      if(section==='工作流'&&quickWorkflow&&quickWorkflowReturn.current!=='settings'){go(quickWorkflowReturn.current);return true}
+      if(section==='生活日常'&&quickWorkflow&&quickWorkflowReturn.current!=='settings'){go(quickWorkflowReturn.current);return true}
       setSection(null);return true
     }
     if(view==='profile'){go(profileReturn.current);return true}
@@ -713,17 +715,24 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   } })
   useEffect(()=>pushBackHandler(()=>backState.current()),[])
   const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? (livePhoneTitle||phoneApp?.title||'小手机') : view==='phone-call' ? '电话' : view==='phone-mood' ? '情绪看板' : view==='memory-space' ? (memoryTab==='dream'?'夜梦回响':'记忆回廊') : view==='album' ? '私人相册' :
-    view === 'settings' ? (section==='供应商与订阅'&&props.vendorPageTitle?props.vendorPageTitle:section==='外观与主题'?'外观与聊天':section || '设置') :
+    view === 'settings' ? (section || '设置') :
     view === 'theme' ? '主题中心' : displayName(person) + '的资料'
-  const currentSettingsTab=section&&settingTabs[section]
-    ? (settingTabs[section].includes(subsection)?subsection:settingTabs[section][0])
-    : (subsection||section||'')
+  const aggregateTabs=section?aggregateSettingTabs[section]:undefined
+  const currentSettingsTab=aggregateTabs
+    ? (aggregateTabs.includes(subsection)?subsection:aggregateTabs[0])
+    : (section||'')
   const settingsDetail=view==='settings'&&!!section
-  const settingsHeaderSwitch=settingsDetail&&section!=='工作流'&&(currentSettingsTab==='世界书'||assistantSettingTabs.has(currentSettingsTab))
-  const workflowPage=view==='settings'&&section==='工作流'
-  const workflowAssistant=people.includes(workflowScope)?workflowScope:people.includes(person)?person:people[0]||''
+  const settingsAggregate=settingsDetail&&!!aggregateTabs
+  // 生活日常：助手切签收进顶栏右侧；工作流页签的切换轮次多一档「全部」
+  // （快捷入口原有范围不丢），自主生活页签只切助手本人。
+  const workflowAllActive=section==='生活日常'&&currentSettingsTab==='工作流'&&workflowAll
+  const settingsHeaderSwitch=settingsDetail&&(section==='生活日常'||assistantSettingTabs.has(currentSettingsTab))
+  const workflowAssistant=settingsPerson
 
   const nextSettingsAssistant=people.length>1?people[(people.indexOf(settingsPerson)+1)%people.length]:undefined
+  const settingsSwitchLabel=workflowAllActive?'全部':displayName(settingsPerson)
+  const settingsSwitchNextLabel=section==='生活日常'&&currentSettingsTab==='工作流'&&!workflowAll
+    &&people.indexOf(settingsPerson)===people.length-1?'全部':nextSettingsAssistant?displayName(nextSettingsAssistant):undefined
   const nextChatAssistant=people.length>1?people[(people.indexOf(person)+1)%people.length]:undefined
   const activeChatStyle=props.assistantAppearanceStyle??props.appearanceStyle
   const defaultAssistantSurface=!props.chatBackgroundUrl&&
@@ -735,11 +744,13 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     ...props.assistantAppearanceStyle,
     '--assistant-wallpaper': props.chatBackgroundUrl ? `url(${assetUrl(props.chatBackgroundUrl)})` : undefined,
   } as CSSProperties),[props.assistantAppearanceStyle,props.chatBackgroundUrl])
-  const reliefPosition=ENABLE_THEME_SKINS&&settingsDetail?settingsReliefPlacement(section,currentSettingsTab,section==='供应商与订阅'?props.vendorPageTitle:undefined):undefined
+  const reliefPosition=ENABLE_THEME_SKINS&&settingsDetail?settingsReliefPlacement(section,currentSettingsTab,section==='模型管理'?props.vendorPageTitle:undefined):undefined
   const paperSlot=view==='settings'?(reliefPosition?'settings-'+reliefPosition:'settings'):
     view==='memory-space'?(memoryTab==='dream'?'dream':'memory'):view==='phone'&&phoneApp?'phone-app':view
-  const settingsArt=section?SETTINGS_THEME_PAPER_SLOTS[section]:undefined
-  const tabArt=SETTINGS_THEME_TAB_PAPER_SLOTS[props.vendorPageTitle&&section==='供应商与订阅'?props.vendorPageTitle:currentSettingsTab]
+  // 冻结主题的纸面槽仍按旧分组名登记（皮肤回来时映射，不删主题数据）。
+  const legacyArtSection:Record<string,string>={'全局主题':'外观与主题','聊天展示':'外观与主题','表情包':'外观与主题','Token量':'外观与主题','模型管理':'供应商与订阅','世界书':'世界书与 MCP','MCP':'世界书与 MCP','SKILL':'世界书与 MCP','记忆记录':'记忆管理','记忆维护':'记忆管理','生活日常':'工作流','权限':'工具箱','备份':'工具箱','诊断':'工具箱','工具看板':'工具箱','说明':'工具箱'}
+  const settingsArt=section?SETTINGS_THEME_PAPER_SLOTS[legacyArtSection[section]||section]:undefined
+  const tabArt=SETTINGS_THEME_TAB_PAPER_SLOTS[props.vendorPageTitle&&section==='模型管理'?props.vendorPageTitle:currentSettingsTab==='表情包'?'表情包管理':currentSettingsTab==='工具看板'?'工具':currentSettingsTab]
   const settingsPaper=ENABLE_THEME_SKINS&&settingsArt?(tabArt?`var(--paper-${tabArt},var(--paper-${settingsArt}))`:`var(--paper-${settingsArt})`):undefined
   const pageStyle=settingsDetail&&settingsPaper?{...props.appearanceStyle,'--settings-feature-paper':settingsPaper} as CSSProperties:props.appearanceStyle
   const headerArtSlot=view==='theme'?'appearance-global':settingsDetail?(tabArt||settingsArt||paperSlot):paperSlot
@@ -825,7 +836,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     }
   }),[people,data.conversations,data.activeIds,data.assistants,conversationPins,readLetters])
   const topLatest=useRef<any>(null)
-  topLatest.current={props,go,openShadeDestination,setPerson,setSettingsAssistant,setSubsection,setSharedWidget,setPhoneNotice,nextChatAssistant,nextSettingsAssistant,phoneApp}
+  topLatest.current={props,go,openShadeDestination,setPerson,setSettingsAssistant,setSubsection,setSharedWidget,setPhoneNotice,nextChatAssistant,nextSettingsAssistant,phoneApp,people,settingsPerson,section,currentSettingsTab,workflowAll,setWorkflowAll}
   const topBarActions=useMemo<AppTopBarActions>(()=>({
     onBack:()=>handleBack(),
     onProfile:()=>topLatest.current.go('profile'),
@@ -833,7 +844,12 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     onOpenMood:()=>topLatest.current.go('phone-mood'),
     onOpenWorkflow:()=>{topLatest.current.openShadeDestination('workflow');topLatest.current.setSubsection('自主生活')},
     onSwitchAssistant:()=>{const next=topLatest.current.nextChatAssistant;if(next)topLatest.current.setPerson(next)},
-    onSwitchSettingsAssistant:()=>{const next=topLatest.current.nextSettingsAssistant;if(next)topLatest.current.setSettingsAssistant(next)},
+    onSwitchSettingsAssistant:()=>{const c=topLatest.current
+      if(c.section==='生活日常'&&c.currentSettingsTab==='工作流'){
+        if(c.workflowAll){c.setWorkflowAll(false);c.setSettingsAssistant(c.people[0]);return}
+        if(c.people.indexOf(c.settingsPerson)===c.people.length-1){c.setWorkflowAll(true);return}
+      }
+      const next=c.nextSettingsAssistant;if(next)c.setSettingsAssistant(next)},
     onSharePhoneWidget:()=>{
       const current=topLatest.current,app=current.phoneApp
       if(!app)return
@@ -847,17 +863,17 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     <div className="qj-deco-bottom" aria-hidden="true"/>
     <div className="qj-deco-edge-left" aria-hidden="true"/>
     <div className="qj-deco-edge-right" aria-hidden="true"/>
-    {view!=='circle-chat'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':view==='settings'&&!settingsDetail?' qj-settings-banner':'')} style={view==='chat'?activeChatStyle:undefined}>
+    {view!=='circle-chat'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':settingsAggregate?' qj-settings-aggregate':'')} style={view==='chat'?activeChatStyle:undefined}>
       <AppTopBar view={view} settingsDetail={settingsDetail} sceneTheme={sceneTheme} radio={radio}
         scrapbook={scrapbook} gingerbread={gingerbread} title={title} person={person} personName={displayName(person)}
         chatAvatarSrc={avatarSource(person)?assetUrl(avatarSource(person)!):undefined} chatAvatarFallback={chatAvatarFallback}
         showAssistantEmotion={props.showAssistantEmotion} hasWorkflow={Boolean(props.renderWorkflow)}
         nextChatAssistant={nextChatAssistant} nextChatAssistantName={nextChatAssistant?displayName(nextChatAssistant):undefined}
-        settingsHeaderSwitch={settingsHeaderSwitch} nextSettingsAssistant={nextSettingsAssistant}
-        nextSettingsAssistantName={nextSettingsAssistant?displayName(nextSettingsAssistant):undefined}
-        settingsPersonName={displayName(settingsPerson)}
+        settingsHeaderSwitch={settingsHeaderSwitch} nextSettingsAssistant={settingsSwitchNextLabel?nextSettingsAssistant||settingsPerson:undefined}
+        nextSettingsAssistantName={settingsSwitchNextLabel}
+        settingsPersonName={settingsSwitchLabel}
         phoneShareVisible={Boolean(view==='phone'&&phoneApp&&!phoneApp.builtin&&props.onSharePhoneWidget)}
-        vendorActionsVisible={view==='settings'&&section==='供应商与订阅'}
+        vendorActionsVisible={view==='settings'&&section==='模型管理'&&currentSettingsTab==='供应商'}
         headerArtSlot={headerArtSlot}
         headerAppearance={assistantIconScope?(view==='chat'?activeChatStyle:phoneThemeStyle):undefined}
         actions={topBarActions}/>
@@ -933,51 +949,41 @@ export default function AppLayout(props:AppLayoutProps = {}) {
           {props.renderMemorySpace?.(person,memoryTab)}
         </Suspense>
       </div>}
-      {view === 'settings' && <div className="qj-page qj-settings-page" data-provider-settings={section==='供应商与订阅'||undefined}>
-        <Suspense fallback={<p role="status">正在加载设置…</p>}>{section ? <>
-          {
-            section === '工作流' ? <>
-              {workflowPage&&workflowAssistant&&<div className="qj-workflow-actions" role="group" aria-label="自主生活助手范围">
-                <div className="workflow-assistant-strip">
-                  {quickWorkflow&&currentSettingsTab==='工作流'&&<button type="button" aria-pressed={workflowScope==='all'} onClick={()=>setWorkflowScope('all')}><span>全部</span></button>}
-                  {people.map(id=><button type="button" key={id} aria-pressed={workflowAssistant===id&&!(quickWorkflow&&currentSettingsTab==='工作流'&&workflowScope==='all')}
-                  title={displayName(id)} onClick={()=>setWorkflowScope(id)}><span>{displayName(id)}</span></button>)}</div>
-                {/* 自主生活：只剩工作流，助手自己定的和用户看到的一样 */}
-              </div>}
-              <SettingsContent section={section} selected={subsection} onSelect={setSubsection} render={tab=>tab==='自主生活'
-                ? <ReservedAutonomy key={workflowAssistant} defaultOpen={quickWorkflow} renderExisting={workflowAssistant&&props.renderSettings
-                    ? ()=>props.renderSettings?.('自主生活',workflowAssistant):undefined}/>
-                : props.renderWorkflow?.(quickWorkflow&&workflowScope==='all'?'all':workflowAssistant,workflowAssistant,workflowNew)}/>
-            </> :
-            <SettingsContent key={section} section={section} selected={subsection} onSelect={tab=>{setSubsection(tab);if(tab!=='备份')setCloudReconnect(0)}} render={tab=>{
-              if(tab==='权限') return props.renderSystem?.()
-              if(tab==='供应商') return props.renderSettings?.('中转',person)
-              if(tab==='世界书') return props.renderResource?.('world',settingsPerson)
-              if(tab==='MCP') return props.renderResource?.('mcp')
-              if(tab==='备份') return <>
-                {props.renderBackup?.()}
-                <SettingsDisclosure key={cloudReconnect} name="cloud" label="云同步" sub="可选，把数据同步到自己的服务器" initiallyOpen={cloudReconnect>0}>
-                  {()=>props.renderSettings?.('可选云同步',person)}
-                </SettingsDisclosure>
-              </>
-              if(tab==='Token 汇总'||tab==='Token量') return <TokenUsageSummary
-                records={collectTokenUsage(people.flatMap(id=>(data.conversations[id]||[]).map(c=>({
-                  assistantId:id,conversationId:c.id,messages:c.messages
-                }))))} assistantName={displayName}/>
-              if(tab==='聊天展示') return <ChatDisplaySettings compact
-                injection={(slots)=><div key={settingsPerson}>{props.renderSettings?.('信息注入',settingsPerson,slots)}</div>}/>
-              if(assistantSettingTabs.has(tab)) return <div key={tab+settingsPerson}>{props.renderSettings?.(tab,settingsPerson)}</div>
-              if(tab==='表情包管理') return <StickerManager/>
-              return props.renderSettings?.(tab,person)
-            }}/>}
-
-        </> : <>
-
-          {sceneTheme==='pig-claw'&&<div className="qj-pig-settings-hero" aria-hidden="true"><span className="qj-pig-settings-mascot"><PigFace hooves/></span><strong>噗叽抓娃娃</strong></div>}
-          <nav className="qj-row-group" aria-label="设置目录">{sceneTheme==='pig-claw'&&<span className="qj-pig-settings-tag" aria-hidden="true">设置工具</span>}{settingItems.map(([name])=>{
+      {view === 'settings' && <div className="qj-page qj-settings-page" data-provider-settings={section==='模型管理'||undefined} data-settings-aggregate={settingsAggregate||undefined} data-settings-home={!section||undefined}>
+        <Suspense fallback={<p role="status">正在加载设置…</p>}>{section ? (()=>{ 
+          const renderPage=(name:string)=>{
+            if(name==='权限') return <div key={settingsPerson}>{props.renderSystem?.(settingsPerson)}</div>
+            if(name==='供应商') return props.renderSettings?.('中转',person)
+            if(name==='世界书') return props.renderResource?.('world',settingsPerson)
+            if(name==='MCP') return props.renderResource?.('mcp')
+            if(name==='备份') return <>
+              {props.renderBackup?.()}
+              <SettingsDisclosure key={cloudReconnect} name="cloud" label="云同步" sub="可选，把数据同步到自己的服务器" initiallyOpen={cloudReconnect>0}>
+                {()=>props.renderSettings?.('可选云同步',person)}
+              </SettingsDisclosure>
+            </>
+            if(name==='Token量') return <><TokenUsageSummary
+              records={collectTokenUsage(people.flatMap(id=>(data.conversations[id]||[]).map(c=>({
+                assistantId:id,conversationId:c.id,messages:c.messages
+              }))))} assistantName={displayName}/>
+              <div key={settingsPerson}>{props.renderSettings?.('Token 金额',settingsPerson)}</div></>
+            if(name==='聊天展示') return <ChatDisplaySettings compact
+              injection={(slots)=><div key={settingsPerson}>{props.renderSettings?.('信息注入',settingsPerson,slots)}</div>}/>
+            if(name==='表情包') return <StickerManager/>
+            if(name==='工作流') return props.renderWorkflow?.(workflowAllActive?'all':workflowAssistant,workflowAssistant,workflowNew)
+            if(name==='自主生活') return <ReservedAutonomy key={workflowAssistant} defaultOpen={quickWorkflow} renderExisting={workflowAssistant&&props.renderSettings
+              ? ()=>props.renderSettings?.('自主生活',workflowAssistant):undefined}/>
+            if(assistantSettingTabs.has(name)) return <div key={name+settingsPerson}>{props.renderSettings?.(name,settingsPerson)}</div>
+            return props.renderSettings?.(name,person)
+          }
+          return aggregateTabs
+            ? <SettingsContent key={section} section={section} selected={subsection} onSelect={setSubsection} render={renderPage}/>
+            : <div key={section} className="qj-settings-content">{renderPage(section)}</div>
+        })() : <>
+          <nav className="qj-settings-grid" aria-label="设置目录">{settingsGridItems.map(name=>{
             const Icon=settingsIcons[name]
-            return <button type="button" key={name} className="qj-row" data-settings-entry={name} onClick={()=>openSection(name)}>
-              <Icon size={17} className="qj-settings-row-icon"/><span>{settingsDirectoryLabels[name]??name}</span><i aria-hidden="true"><IconChevronRight size={14}/></i>
+            return <button type="button" key={name} className="qj-settings-cell" data-settings-entry={name} onClick={()=>openSection(name)}>
+              <Icon size={18}/><span>{name}</span><i aria-hidden="true"><IconChevronRight size={14}/></i>
             </button>
           })}</nav>
         </>}</Suspense>
@@ -1021,9 +1027,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     {view==='chat'&&emojiOpen&&selection?.scope!==scope&&voiceScope!==scope&&<div ref={emojiTray} className="qj-tool-tray qj-emoji-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="选择表情"><EmojiPicker onClose={()=>setEmojiOpen(false)} onEmoji={emoji=>{const field=composeRef.current,current=readDraft(),start=field?.selectionStart??current.length,end=field?.selectionEnd??start;writeDraft(current.slice(0,start)+emoji+current.slice(end));requestAnimationFrame(()=>{field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>void addSticker(url)}/></div>}
     {view==='chat'&&(bindingPanel||tokensOpen)&&<div ref={quickPanelRef} className="qj-chat-quick-panels">
     {bindingPanel&&<div className="qj-tool-tray qj-binding-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="工具">
-      <header className="qj-binding-head"><strong className="qj-binding-title">工具 · {displayName(person)}</strong><span className="qj-binding-actions"><button type="button" className="ui-btn qj-binding-manage" aria-label="打开世界书和 MCP 管理" title="管理世界书和 MCP" onClick={()=>{setBindingPanel(null);go('settings');settingsReturn.current='chat';openSection('世界书与 MCP');setSettingsAssistant(person);setSubsection('世界书')}}><IconGear size={16}/>管理</button><button type="button" className="qj-icon" aria-label="关闭" onClick={()=>setBindingPanel(null)}><IconClose size={18}/></button></span></header>
+      <header className="qj-binding-head"><strong className="qj-binding-title">工具 · {displayName(person)}</strong><span className="qj-binding-actions"><button type="button" className="ui-btn qj-binding-manage" aria-label="打开世界书和 MCP 管理" title="管理世界书和 MCP" onClick={()=>{setBindingPanel(null);go('settings');settingsReturn.current='chat';openSection('世界书');setSettingsAssistant(person)}}><IconGear size={16}/>管理</button><button type="button" className="qj-icon" aria-label="关闭" onClick={()=>setBindingPanel(null)}><IconClose size={18}/></button></span></header>
       {!display.toolsEnabled&&<p role="status">工具调用总开关已关闭；已勾选的 MCP 暂不会随对话发送。</p>}
-      <div className="qj-binding-body">{props.renderBinding?.(()=>{setBindingPanel(null);go('settings');settingsReturn.current='chat';openSection('世界书与 MCP');setSettingsAssistant(person);setSubsection('世界书')})}</div>
+      <div className="qj-binding-body">{props.renderBinding?.(()=>{setBindingPanel(null);go('settings');settingsReturn.current='chat';openSection('世界书');setSettingsAssistant(person)})}</div>
     </div>}
     {tokensOpen&&<section className="qj-tool-tray qj-turn-tokens assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="最近 5 条 Token 用量">
       <header><strong>最近 5 条 Token 用量</strong><button type="button" className="qj-icon" aria-label="关闭 Token 明细" onClick={()=>setTokensOpen(false)}><IconClose size={16}/></button></header>
@@ -1100,7 +1106,7 @@ function SettingsDisclosure({name,label,sub,initiallyOpen=false,children}:{name:
 }
 
 function SettingsContent({section,selected,onSelect,render}:{section:string;selected:string;onSelect:(v:string)=>void;render:(v:string)=>ReactNode}){
-  const tabs=settingTabs[section]||[section]
+  const tabs=aggregateSettingTabs[section]||[section]
   const current=tabs.includes(selected)?selected:tabs[0]
   const tabsRef=useRef<HTMLElement>(null)
   useLayoutEffect(()=>{

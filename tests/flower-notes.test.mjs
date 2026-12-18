@@ -8,15 +8,15 @@ const load=async path=>import('data:text/javascript;base64,'+Buffer.from(
   ts.transpileModule(read(path),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ESNext}}).outputText
 ).toString('base64'))
 const { defaultFlower }=await load('src/layout/flowerNotes.ts')
-const { settingItems, settingTabs }=await load('src/layout/sections.ts')
+const { settingsGridItems, aggregateSettingTabs }=await load('src/layout/sections.ts')
 
 test('花笺覆盖默认页面，设置每个内页挑选稳定的小图案',()=>{
   const ids=['home','phone','chat','theme','album','phone-call','phone-mood','profile'].map(view=>defaultFlower(view,null,true,false,'stars'))
   ids.push(defaultFlower('memory-space',null,true,false,'stars'),defaultFlower('memory-space',null,true,false,'dream'))
   ids.push(defaultFlower('settings',null,true,false,'stars'))
   const settings=[]
-  for(const [section] of settingItems){
-    for(const tab of settingTabs[section]??[section]){
+  for(const section of settingsGridItems){
+    for(const tab of aggregateSettingTabs[section]??[section]){
       const motif=defaultFlower('settings',section,true,false,'stars',tab)
       assert.equal(defaultFlower('settings',section,false,false,'stars',tab),motif)
       settings.push(motif)

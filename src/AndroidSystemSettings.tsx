@@ -8,6 +8,7 @@ import { notificationPayload } from './notificationDispatch.mjs'
 import { readNotificationPrefs, saveNotificationPrefs } from './notificationPreferences.mjs'
 import { IconChevronRight, IconRefresh, QjChevron } from './icons'
 import { AppLockSettings } from './AppLockSettings'
+import { AutonomyAppLockSelection } from './AutonomyAppLockSettings'
 import { phoneFilesAvailable, readPhoneFilesEnabled, setPhoneFilesEnabled } from './phoneFiles.mjs'
 import './AndroidSystemSettings.css'
 
@@ -17,11 +18,13 @@ import './AndroidSystemSettings.css'
  * 正常项不写任何说明，异常项最多一行短句。
  */
 export function AndroidSystemSettings({
-  people, displayName, avatarOf,
+  people, displayName, avatarOf, assistantId,
 }: {
   people: string[]
   displayName: (person: string) => string
   avatarOf: (person: string) => string
+  /** 215：自主锁勾选只在权限页，勾选对象是顶栏 ⇄ 当前助手。 */
+  assistantId?: string
 }) {
   const [caps, setCaps] = useState<Capabilities>(() => normalizeCapabilities(readSystemCapabilities()))
   const [note, setNote] = useState('')
@@ -123,7 +126,7 @@ export function AndroidSystemSettings({
     </section>
     <details className="syscap-lock qj-settings-disclosure" onToggle={event=>{if(event.currentTarget.open)setLockVisited(true)}}>
       <summary><span className="qj-disclosure-label">应用锁</span><QjChevron/></summary>
-      {lockVisited&&<div className="qj-settings-disclosure-content"><AppLockSettings/></div>}
+      {lockVisited&&<div className="qj-settings-disclosure-content"><AppLockSettings/>{assistantId&&<AutonomyAppLockSelection key={assistantId} assistantId={assistantId}/>}</div>}
     </details>
   </div>
 }

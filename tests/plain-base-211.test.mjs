@@ -79,8 +79,8 @@ test('213 四层间距+箭头恢复+细线外框', () => {
     assert.ok(css.includes(token), 'base 缺少 ' + token)
   assert.doesNotMatch(css, /\.qj-window-stamp\{display:none/)
   assert.doesNotMatch(read('src/UiControls.tsx'), /uiSystem\.css/)
-  assert.match(read('android/app/build.gradle'), /versionCode 214/)
-  assert.match(read('android/app/build.gradle'), /6\.63-test/)
+  assert.match(read('android/app/build.gradle'), /versionCode 215/)
+  assert.match(read('android/app/build.gradle'), /6\.64-test/)
 })
 
 test('214 源码级手术:图标走IconImage/无order/无逐段气泡框', () => {
@@ -93,4 +93,28 @@ test('214 源码级手术:图标走IconImage/无order/无逐段气泡框', () =>
   assert.doesNotMatch(css, /details>summary>\.qj-(chevron|disclosure-label)\{[^}]*order:/)
   assert.doesNotMatch(css, /\.qj-message-content>p/)
   assert.doesNotMatch(read('src/ChatQuickPanels.css'), /data-current-assistant\]>h4\{display:none\}/)
+})
+
+test('215 设置16格十字细线+子页单行顶栏+应用锁去重', () => {
+  const sections = read('src/layout/sections.ts')
+  const grid = sections.slice(sections.indexOf('settingsGridItems'), sections.indexOf('] as const'))
+  assert.deepEqual([...grid.matchAll(/'([^']+)'/g)].map(m => m[1]),
+    ['全局主题','聊天展示','表情包','Token量','模型管理','世界书','MCP','SKILL','记忆记录','记忆维护','生活日常','权限','备份','诊断','工具看板','说明'])
+  assert.match(sections, /'模型管理':\['供应商','生图','语音','听觉'\]/)
+  assert.match(sections, /'生活日常':\['工作流','自主生活'\]/)
+  const layout = read('src/AppLayout.tsx')
+  assert.match(layout, /qj-settings-grid/)
+  assert.doesNotMatch(layout, /qj-row-group|workflow-assistant-strip/)
+  const css = read('src/base-layout.css')
+  assert.match(css, /\.qj-settings-cell\{[^}]*border-block-end:1px solid var\(--skin-line-divider\)/)
+  assert.match(css, /\.qj-settings-cell:nth-child\(odd\)\{[^}]*border-inline-end:1px solid/)
+  assert.match(css, /\.qj-settings-cell:nth-last-child\(-n\+2\)\{[^}]*border-block-end:none/)
+  assert.match(css, /\.qj-topbar\.qj-settings-aggregate\{border-block-end:none\}/)
+  // 应用锁：勾选只在权限页，自主生活只剩轻量开关
+  assert.match(read('src/AndroidSystemSettings.tsx'), /<AutonomyAppLockSelection/)
+  const autonomy = read('src/AutonomyAppLockSettings.tsx')
+  const light = autonomy.slice(autonomy.indexOf('export function AutonomyAppLockSettings'), autonomy.indexOf('export function AutonomyAppLockSelection'))
+  assert.doesNotMatch(light, /可授权应用|搜索可选应用|同意并开启|停用规则/)
+  assert.match(light, /ui-switch/)
+  assert.match(autonomy.slice(autonomy.indexOf('export function AutonomyAppLockSelection')), /可授权应用/)
 })

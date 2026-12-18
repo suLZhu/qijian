@@ -325,8 +325,10 @@ function MemoryConfigFold({label,hint,children}:{label:string;hint?:string;child
   </details>
 }
 
-export function MemoryPanel({ person, onJumpToSource, personMessages, sourceConversations, modelOptions, onIndexVectors, onRunOrganize, onTidyMemories, onDream, canRestoreFixed }: {
+export function MemoryPanel({ person, view: fixedView, onJumpToSource, personMessages, sourceConversations, modelOptions, onIndexVectors, onRunOrganize, onTidyMemories, onDream, canRestoreFixed }: {
   person: string
+  /** 215：记忆记录/记忆维护是设置 16 格的两个独立入口，直达各自内容、无内部页签。 */
+  view?: 'records'|'config'
   onJumpToSource?: (conversationId: string, messageId?: string) => void
   personMessages?: unknown[]
   sourceConversations?: MemorySourceConversation[]
@@ -337,7 +339,8 @@ export function MemoryPanel({ person, onJumpToSource, personMessages, sourceConv
   onDream?: () => Promise<unknown>
   onTidyMemories?: (records: unknown[]) => Promise<{ merged: number; archived: number; scanned: number }>
 }) {
-  const [view,setView]=useState<(typeof memoryTabs)[number][0]>('records')
+  const [localView,setView]=useState<(typeof memoryTabs)[number][0]>('records')
+  const view=fixedView??localView
   const id=useId()
   const tabsRef=useRef<HTMLElement>(null)
   const local=isLocalMode()
@@ -346,7 +349,7 @@ export function MemoryPanel({ person, onJumpToSource, personMessages, sourceConv
     tabsRef.current?.closest('.qj-main')?.scrollTo({top:0})
   }
   return <div className="memory-panel">
-    <nav ref={tabsRef} className="qj-settings-tabs memory-tabs" role="tablist" aria-label="记忆管理分类">
+    {!fixedView&&<nav ref={tabsRef} className="qj-settings-tabs memory-tabs" role="tablist" aria-label="记忆管理分类">
       {memoryTabs.map(([key,label],index)=><button key={key} type="button" id={id+'-'+key}
         role="tab" aria-selected={view===key} aria-controls={id+'-panel'} tabIndex={view===key?0:-1}
         className={view===key?'active':''} onClick={()=>select(key)} onKeyDown={event=>{
@@ -355,7 +358,7 @@ export function MemoryPanel({ person, onJumpToSource, personMessages, sourceConv
           if(next<0)return
           event.preventDefault();select(memoryTabs[next][0]);tabsRef.current?.querySelectorAll('button')[next]?.focus()
         }}>{label}</button>)}
-    </nav>
+    </nav>}
     <div id={id+'-panel'} role="tabpanel" aria-labelledby={id+'-'+view} className="memory-tab-panel">
       <MemoryGovernancePanel key={person} person={person} view={view} onJumpToSource={onJumpToSource}
         onTidy={onTidyMemories} sourceConversations={sourceConversations} maintenance={<>
