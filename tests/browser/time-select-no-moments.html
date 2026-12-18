@@ -24,7 +24,7 @@ try{
  check(q('[aria-label="每天时间几点"]')&&q('[aria-label="每天时间几分"]'),'几点几分下拉不全')
  check(!q('[aria-label="朋友圈"]'),'朋友圈入口还在')
  const labels=[...document.querySelectorAll('.qj-shade-actions button')].map(b=>b.getAttribute('aria-label')).join(',')
- check(labels==='私聊,群聊,自主生活,设置','快捷栏不对：'+labels)
+ check(labels==='私聊,群聊,工作流,设置','快捷栏不对：'+labels)
  // open hour dropdown for screenshot state
  q('[aria-label="每天时间几点"]').click()
  await until(()=>document.querySelectorAll('.soft-select-menu button').length>=24,'几点下拉没展开')

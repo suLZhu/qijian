@@ -62,7 +62,7 @@ try{
  await until(()=>!q('[aria-label="停止生成"]'),'对话未完成')
  if(!handleBack())throw Error('未回主页')
  await openSettings()
- ;(await until(()=>exact('.qj-settings-cell span','自主生活'),'没有自主生活入口')).click()
+ ;(await until(()=>exact('.qj-settings-cell span','生活日常'),'没有自主生活入口')).click()
  await until(()=>q('.workflow-panel')?.textContent.includes('工作流')&&q('.workflow-list'),'自主生活页面没有定时列表')
  if(q('.workflow-list').textContent.includes('每日整理项目备忘'))throw Error('出现了聊天建的旧工作流')
  if(!q('.life-workflow-card')?.textContent.includes('整理项目备忘'))throw Error('助手定的一次性工作流没在卡片列表里')
