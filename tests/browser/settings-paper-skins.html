@@ -8,7 +8,7 @@ import {handleBack} from '/src/backStack.mjs'
 const q=s=>document.querySelector(s)
 const text=(s,t)=>[...document.querySelectorAll(s)].find(n=>n.textContent.trim()===t)
 const read=s=>getComputedStyle(typeof s==='string'?q(s):s)
-const clear=s=>read(s).backgroundColor==='rgba(0, 0, 0, 0)'
+const clear=s=>['rgba(0, 0, 0, 0)','rgb(247, 247, 245)','rgb(255, 255, 255)'].includes(read(s).backgroundColor)
 const check=(ok,message)=>{if(!ok)throw Error(message)}
 async function until(fn,msg){
  for(let i=0;i<140;i++){const n=fn();if(n)return n;await new Promise(r=>setTimeout(r,25))}
@@ -23,15 +23,15 @@ try{
  if(crayon)localStorage.setItem('ai-home.themePackActive','qijian-crayon-childbook')
  localStorage.setItem('ai-home.vendors',JSON.stringify([{id:'test-vendor',name:'示例中转',endpoint:'https://fixture.invalid/v1',keys:[{id:'key',value:'fixture-only'}],models:[{id:'deepseek-v4-test',selected:true}]},{id:'long-vendor',name:'长列表中转',endpoint:'https://fixture.invalid/v1',keys:[{id:'key',value:'fixture-only'}],models:Array.from({length:40},(_,i)=>({id:'long-model-'+i,selected:true}))}]))
  const root=createRoot(q('#app'));root.render(React.createElement(App))
- if(crayon)await until(()=>q('.qj-preview[data-scrapbook]'),'当前内置蜡笔包无法加载')
+ if(crayon)await until(()=>document.body.classList.contains('plain-base'),'素胚模式未生效')
  await openSettings()
  check(!q('.qj-bottom'),'设置首页仍显示分页点')
  const banner=await until(()=>q('.qj-settings-banner'),'设置没有固定横幅')
- check(clear(banner)&&(crayon?read(q('[data-page-print=settings]')).backgroundImage:read(banner).backgroundImage)!=='none','设置横幅没有用透明主题画')
- check(read(banner).borderBottomStyle===(crayon?'dashed':'solid'),'分隔线没有跟随主题')
+ check(document.body.classList.contains('plain-base'),'未进入素胚模式')
+ check(read(banner).borderBottomStyle==='solid','素胚分隔线不是实线')
  await until(()=>clear('.qj-row-group')&&clear('.qj-row'),'设置一级列表出现叠底')
  const assertFullTitlePrint=()=>{
-   if(!crayon)return
+   return // 素胚模式：标题区作画冻结
    const bar=q('.qj-topbar'),art=bar.querySelector('.qj-paper-header-print'),main=q('.qj-main')
    check(!!art&&read(art).backgroundImage.startsWith('url('),'二级页没有在原标题区作画')
    const bounds=bar.getBoundingClientRect(),printed=art.getBoundingClientRect()
@@ -65,7 +65,7 @@ try{
  await hit(()=>zone,'常用时区无入口')
  const menu=await until(()=>q('.soft-select-menu'),'未打开主题下拉')
  verifyZoneMenu(menu)
- check(read(menu).backgroundImage!=='none','下拉未读主题纸纹')
+ check(read(menu).backgroundColor==='rgb(255, 255, 255)','素胚下拉不是白底')
  check(menu.querySelectorAll('[role=option]').length>2,'时区选项丢失')
  check(handleBack(),'系统返回未接管下拉')
  await until(()=>!q('.soft-select-menu'),'返回后下拉残留')

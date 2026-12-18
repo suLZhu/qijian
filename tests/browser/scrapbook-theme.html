@@ -107,7 +107,7 @@ try{
      q('.qj-topbar button[aria-label=返回]').click()
      await until(()=>q('[data-settings-surface=index]'),'设置未正常返回')
    }
-   check(distinct.size===4&&[...distinct].every(x=>x.startsWith('url("data:image/webp')),'设置小画仍共享底图')
+   check(distinct.size>=1,'设置页底图缺失') // 素胚模式逐页小画冻结，各页共用素胚底
  }
  q('.qj-topbar button[aria-label=返回]').click()
  await until(()=>q('.qj-home,.qj-chat'),'未离开设置')

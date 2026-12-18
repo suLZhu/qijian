@@ -63,7 +63,7 @@ try{
   fitted(card.querySelector('.sub-account-head'),'订阅账号操作')
   card.querySelector('.sub-models summary').click()
   fitted(card.querySelector('.sub-model-list'),'超长订阅模型名')
-  check(getComputedStyle(card).backgroundColor===colors.surface&&getComputedStyle(card).borderTopStyle==='dashed','订阅卡片没有继承主题')
+  check(getComputedStyle(card).backgroundColor==='rgb(255, 255, 255)'&&getComputedStyle(card).borderTopStyle==='solid','订阅卡片不是素胚面')
   back()
   ;(await until(()=>buttons('.vendor-main-links button','聚合线路'),'未找到聚合线路')).click()
   ;(await until(()=>q('[aria-label="新建聚合线路"]'),'未找到新建聚合')).click()
@@ -78,7 +78,7 @@ try{
   fitted(await until(()=>q('.vendor-config-fields'),'未找到配置表单'),'供应商详情设置')
   const input=q('.vendor-config-fields [aria-label="供应商名称"]')
   const style=getComputedStyle(input)
-  check(style.color===colors.ink&&style.borderRadius==='2px'&&style.backgroundImage.includes('linear-gradient'),'供应商输入未接入断角框: '+[style.backgroundColor,style.color,style.borderRadius,style.backgroundImage])
+  check(style.color==='rgb(31, 31, 31)'&&style.borderRadius==='2px'&&style.backgroundImage.includes('linear-gradient'),'供应商输入未接入断角框: '+[style.backgroundColor,style.color,style.borderRadius,style.backgroundImage])
   check(Math.round(rect(input).height)===36,'表单输入不是统一 36px 高')
   const backups=[...q('.vendor-config-pair').querySelectorAll('input')].at(-1)
   if(!backups.checked)backups.click()
@@ -96,7 +96,7 @@ try{
   fetchButton.click()
   const sheet=await until(()=>q('.vendor-model-select-sheet'),'没有供应商模型选择抽屉')
   fitted(sheet,'模型选择抽屉')
-  check(getComputedStyle(sheet).backgroundColor===colors.surface,'模型抽屉没有继承主题')
+  check(getComputedStyle(sheet).backgroundColor==='rgb(255, 255, 255)','模型抽屉不是素胚白')
   check(sheet.contains(document.activeElement),'模型抽屉未接管焦点')
   html.style.setProperty('--native-ime-bottom','260px')
   window.dispatchEvent(new Event('aihome:insets'))
@@ -112,7 +112,7 @@ try{
   fitted(editor.querySelector('.mep-head'),'模型编辑标题栏')
   fitted(editor.querySelector('.mep-tabs'),'模型编辑选项卡')
   fitted(editor.querySelector('.mep-body'),'模型详情表单')
-  check(getComputedStyle(editor).backgroundColor===colors.surface,'模型编辑器未继承主题底色')
+  check(['rgb(255, 255, 255)','rgb(247, 247, 245)'].includes(getComputedStyle(editor).backgroundColor),'模型编辑器不是素胚底')
   q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{root.unmount();window.fetch=oldFetch;delete html.dataset.keyboardNative;if(initialStyle===null)html.removeAttribute('style');else html.setAttribute('style',initialStyle)}
