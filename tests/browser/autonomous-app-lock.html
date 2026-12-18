@@ -94,7 +94,7 @@ try{
  const {default:App}=await import('/src/App.tsx')
  root.render(React.createElement(App))
  await openSettings()
- ;(await until(()=>q('[data-settings-entry="工作流"]'),'没有工作流入口')).click()
+ ;(await until(()=>q('[data-settings-entry="生活日常"]'),'没有工作流入口')).click()
  ;(await until(()=>exact('[role=tab]','自主生活'),'没有自主生活标签')).click()
  ;(await until(()=>exact('button','查看已有设置'),'没有自主生活设置')).click()
  const panel=await until(()=>q('.autonomy-app-lock'),'没有自主锁配置')

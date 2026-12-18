@@ -70,10 +70,11 @@ try{
  if(glyph.left<titleBox.right||Math.abs((glyph.top+glyph.bottom-titleBox.top-titleBox.bottom)/2)>2||glyph.width!==18||mood().textContent.trim())throw Error('小人没和名字同行，或仍然太大、显示了短语')
  const beforeTap=titleNode.getBoundingClientRect()
  mood().click()
- await until(()=>q('.qj-chat-mood-hint',mood())?.textContent==='雀跃','点击小人没有显示心情名')
+ await until(()=>q('.qj-mood-card')?.textContent.includes('雀跃'),'点击小人没有弹出心情小卡')
  const afterTap=titleNode.getBoundingClientRect()
- if(afterTap.width!==beforeTap.width||afterTap.y!==beforeTap.y||mood().textContent.includes('打包热水'))throw Error('点开心情挤动了名字或显示了原短语')
- await until(()=>!q('.qj-chat-mood-hint',mood()),'心情提示未自动关闭')
+ if(afterTap.width!==beforeTap.width||afterTap.y!==beforeTap.y||!q('.qj-mood-card').textContent.includes('打包热水'))throw Error('点开心情挤动了名字或小卡缺独白')
+ mood().click()
+ await until(()=>!q('.qj-mood-card'),'心情小卡再点未收起')
  if(cycle().getBoundingClientRect().right>window.innerWidth||getComputedStyle(mood()).borderTopWidth!=='0px'||getComputedStyle(mood()).borderBottomWidth!=='0px'||getComputedStyle(mood()).backgroundColor!=='rgba(0, 0, 0, 0)')throw Error('窄屏溢出或仍显示心情胶囊')
  const quick=[...bar.querySelectorAll('.qj-chat-header-actions button')]
  if(quick.map(b=>b.getAttribute('aria-label')).join(',')!=='打开小手机,切换助手'||
