@@ -186,7 +186,7 @@ try{
  const miniPadding=parseFloat(miniStyle.paddingLeft)+parseFloat(miniStyle.paddingRight)
  test(gridBox.height>mini.getBoundingClientRect().height*.50,'日历日期仍堆在方块的上半部')
  const columns=Array.from(grid.children).slice(0,7).map(node=>node.getBoundingClientRect())
- test(miniStyle.borderTopWidth==='1px'&&miniStyle.borderRadius==='15px','小日历不是手账卡 '+miniStyle.borderTopWidth+' '+miniStyle.borderRadius+' '+mini.className)
+ test(miniStyle.borderTopWidth==='0px'&&miniStyle.borderRadius==='2px'&&miniStyle.backgroundImage.includes('linear-gradient'),'小日历不是 212 断角卡 '+miniStyle.borderTopWidth+' '+miniStyle.borderRadius+' '+mini.className+' img='+miniStyle.backgroundImage.slice(0,80))
  test(gridBox.width>=mini.clientWidth-miniPadding-1&&columns.length===7&&columns.every((col,i)=>i===0||col.left-columns[i-1].right>=1),'日历七列未铺满，或日期列没有间隔')
  const digits=Array.from(grid.querySelectorAll('span')).filter(node=>node.textContent.length===2)
  test(digits.length>=19&&digits.every(node=>{

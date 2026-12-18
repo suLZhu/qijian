@@ -40,7 +40,7 @@ try{
  summary.click()
  await until(()=>first.open,'点箭头没有展开该条')
  const card=first.querySelector('.qj-token-record-card')
- T(getComputedStyle(card).borderTopColor==='rgb(138, 112, 153)'&&getComputedStyle(card).borderTopStyle==='solid','展开卡片没有主题细边框')
+ const csCard=getComputedStyle(card);T(csCard.borderTopWidth==='0px'&&csCard.backgroundColor==='rgba(0, 0, 0, 0)'&&csCard.borderTopLeftRadius==='2px'&&csCard.backgroundImage.includes('linear-gradient')&&csCard.backgroundImage.includes('rgb(138, 112, 153)'),'展开卡片不是 212 断角细线 bc='+csCard.borderTopColor+' bw='+csCard.borderTopWidth+' bs='+csCard.borderTopStyle+' bg='+csCard.backgroundColor+' r='+csCard.borderTopLeftRadius+' img='+csCard.backgroundImage.slice(0,100))
  T([...card.querySelectorAll('dl:not(.qj-token-record-real) dt,dl:not(.qj-token-record-real) dd')].map(e=>e.textContent).join('|')==='创建组件：|200000|世界书：|70000|提示词：|14690|操作工具：|200000|历史对话（估算）：|120000|记忆与环境（估算）：|23000|本轮输入（估算）：|10','七个分类或估值错误')
  T(card.querySelector('.qj-token-record-real').textContent.includes('实际输入：479562')&&card.querySelector('.qj-token-record-real').textContent.includes('缓存命中：400000 (83.4%)')&&card.querySelector('.qj-token-record-real').textContent.includes('实际输出：5128（含思考 1024）'),'真实 usage 行错误:'+card.querySelector('.qj-token-record-real').textContent)
  T(card.textContent.includes('估算合计 627700')&&card.textContent.includes('差额 -148138'),'估算合计/差额未如实标注')

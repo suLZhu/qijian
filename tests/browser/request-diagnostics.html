@@ -58,7 +58,7 @@ try{
   if(modelRows.length!==2||modelRows[0].querySelector('time').dateTime!==failed.at||!modelRows[0].querySelector('summary').textContent.includes(model))throw Error('模型记录误分类或时间排序错误')
   await expand(modelRows[0])
   if(!modelRows[0].querySelector('pre').textContent.includes('fixture-network-error'))throw Error('模型错误详情丢失')
-  if(panel.scrollWidth>panel.clientWidth+1)throw Error('窄屏长模型名或明细撑破页面')
+  if(panel.scrollWidth>panel.clientWidth+1){const wide=[...panel.querySelectorAll('*')].map(el=>{const r=el.getBoundingClientRect();return [Math.round(r.right*10)/10,el.tagName,(el.className.baseVal??el.className),Math.round(r.width),Math.round(r.left),el.parentElement?.className.baseVal??el.parentElement?.className,(el.textContent||'').slice(0,20)]}).sort((a,b)=>b[0]-a[0]).slice(0,8);throw Error('窄屏长模型名或明细撑破页面 sw='+panel.scrollWidth+' cw='+panel.clientWidth+' iw='+innerWidth+' wide='+JSON.stringify(wide))}
   for(const [id,text] of [['dream','做梦整理 · 文学梦记'],['memory','记忆潜规则'],['workflow','工作流 · 日程提醒'],['aux','未记录模型']]){
     await expand(category(id))
     if(!category(id).textContent.includes(text))throw Error('归类错误：'+id)

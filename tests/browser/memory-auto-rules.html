@@ -122,7 +122,7 @@ try{
   const modelList=await until(()=>q('[role=listbox][aria-label="向量模型"]'),'向量模型列表没有打开')
   const names=[...modelList.querySelectorAll('[role=option]')].map(option=>option.textContent)
   if(!names.some(name=>name.includes('auto-test'))||names.some(name=>/unpicked-fixture|hidden-fixture/.test(name)))throw Error('记忆模型列表混入未选或隐藏的型号')
-  if(q('.memory-advanced-content').scrollWidth>q('.memory-advanced-content').clientWidth+1)throw Error('窄屏维护区横向溢出')
+  const adv=q('.memory-advanced-content');if(adv.scrollWidth>adv.clientWidth+1){const wide=[...adv.querySelectorAll('*')].map(el=>{const r=el.getBoundingClientRect();return [Math.round(r.right*10)/10,el.tagName,(el.className.baseVal??el.className),Math.round(r.width),Math.round(r.left),el.parentElement?.className.baseVal??el.parentElement?.className,(el.textContent||'').slice(0,20)]}).sort((a,b)=>b[0]-a[0]).slice(0,8);throw Error('窄屏维护区横向溢出 sw='+adv.scrollWidth+' cw='+adv.clientWidth+' iw='+innerWidth+' wide='+JSON.stringify(wide))}
   q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{window.fetch=previousFetch;root.unmount()}

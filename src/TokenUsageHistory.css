@@ -9,7 +9,7 @@
 .qj-token-record time{color:var(--text-secondary);white-space:nowrap}
 .qj-token-record-total{margin-inline-start:auto;text-align:end;min-inline-size:0;overflow-wrap:anywhere;font-weight:500}
 .qj-token-record-chevron{flex:none;display:grid;place-items:center;color:var(--text-secondary)}
-.qj-token-record[open] .qj-token-record-chevron{transform:rotate(90deg)}
+.qj-token-record[open] .qj-token-record-chevron{transform:rotate(180deg)}
 .qj-token-record:not([open]) .qj-token-record-card{display:none}
 .qj-token-record-card{
   margin:0 var(--space-1) var(--space-2);padding:var(--space-2);min-inline-size:0;

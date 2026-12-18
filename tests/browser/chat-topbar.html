@@ -63,7 +63,7 @@ try{
  const safeInset=parseFloat(headerCss.paddingTop)
  if(bar.getBoundingClientRect().height>rowHeight+safeInset+2)throw Error('聊天顶栏超过紧凑行高')
  if(bar.textContent.includes('旧聊天')||q('.qj-chat-title-line small')||q('.qj-chat-switch',bar))throw Error('顶栏仍有会话副标题或平铺助手')
- if(!q('button[aria-label="返回"]',bar)||q('button[aria-label="打开侧边栏"]',bar)||!q('button[aria-label="查看当前助手资料"]',bar)||!cycle()||cycle().textContent.trim())throw Error('顶栏左侧入口或右侧助手切换图标不正确')
+ if(!q('button[aria-label="返回"]',bar)||q('button[aria-label="打开侧边栏"]',bar)||!q('button[aria-label="查看当前助手资料"]',bar)||!cycle()||cycle().textContent.trim()!=='切换')throw Error('顶栏左侧入口或右侧助手切换图标不正确 back='+!!q('button[aria-label="返回"]',bar)+' side='+!!q('button[aria-label="打开侧边栏"]',bar)+' profile='+!!q('button[aria-label="查看当前助手资料"]',bar)+' cycle='+(cycle()?JSON.stringify(cycle().textContent):null))
  const titleNode=q('.qj-chat-title-line strong')
  if(titleNode.textContent!=='晏未晞'||titleNode.scrollWidth>titleNode.clientWidth+1)throw Error('窄屏被心情挤掉助手名')
  const glyph=q('.qj-chat-mood-glyph',mood()).getBoundingClientRect(),titleBox=titleNode.getBoundingClientRect()

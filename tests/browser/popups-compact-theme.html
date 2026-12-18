@@ -59,7 +59,7 @@ try{
   await until(()=>document.activeElement?.getAttribute('role')==='option','没有键盘焦点')
   const mb=bounds(menu),tb=bounds(trigger),ms=getComputedStyle(menu)
   ok(mb.left>=0&&mb.right<=innerWidth&&mb.bottom<tb.top&&mb.height>100,'下拉出屏或被祖先剪切')
-  ok(ms.backgroundColor===global['--bg-surface']&&ms.borderTopColor===global['--border-color']&&ms.borderTopLeftRadius==='2px','下拉不跟随主题')
+  ok(ms.backgroundColor===global['--bg-surface']&&ms.borderTopColor===global['--border-color']&&ms.borderTopLeftRadius==='2px','下拉不跟随主题 bg='+ms.backgroundColor+' surf='+global['--bg-surface']+' bc='+ms.borderTopColor+' bw='+ms.borderTopWidth+' bs='+ms.borderTopStyle+' wantBc='+global['--border-color']+' r='+ms.borderTopLeftRadius+' img='+ms.backgroundImage.slice(0,80))
   ok(document.elementFromPoint(mb.left+15,mb.top+15)?.closest('.soft-select-menu')===menu,'菜单仅几何可见，实际被遮挡')
   typeKey('ArrowDown')
   ok(document.activeElement.textContent.includes('比较长'),'键盘未跳过禁用项')

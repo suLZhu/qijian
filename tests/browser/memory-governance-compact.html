@@ -175,9 +175,9 @@ try {
  await eventually(()=>row(active)&&row(candidate)&&row(noEmotion),'清空三个筛选条件失效')
  await chooseStatus('候选 (1)')
  await click(()=>get('.memory-record-more',row(candidate)),'候选缺少审核入口')
- for(const [name,icon] of [['确认生效','check'],['拒绝','close'],['编辑','edit'],['移到回收站','trash']]){
+ for(const [name,icon,short] of [['确认生效','check','生效'],['拒绝','close','拒绝'],['编辑','edit','编辑'],['移到回收站','trash','回收']]){
   const item=await eventually(()=>action(name),'缺少操作 '+name)
-  check(!item.textContent.trim()&&get('[data-icon="'+icon+'"]',item),'菜单仍有文字或图标不正确 '+name)
+  check(item.textContent.trim()===short&&get('[data-icon="'+icon+'"]',item),'菜单不是 212 两字标签或图标不正确 '+name+' text='+JSON.stringify(item.textContent.trim())+' icon='+!!get('[data-icon="'+icon+'"]',item))
  }
  await click(()=>action('确认生效'),'候选无法批准')
  await eventually(async()=>(await onDisk('compact-secondary'))?.lifecycle==='active','确认生效没有更新状态')

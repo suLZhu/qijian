@@ -10,7 +10,7 @@
 }
 .qj-model-reasoning>summary::-webkit-details-marker{display:none}
 .qj-model-reasoning[open]:has(>.qj-reasoning-tools)>summary{padding-inline-end:calc(var(--reasoning-header-height) + var(--space-6))}
-.qj-model-reasoning[open] .qj-reasoning-chevron{transform:rotate(90deg)}
+.qj-model-reasoning[open] .qj-reasoning-chevron{transform:rotate(180deg)}
 .qj-model-reasoning>summary:focus-visible,.qj-reasoning-translate:focus-visible{
   outline:var(--border-width) var(--border-style) var(--accent-color);
 }

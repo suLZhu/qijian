@@ -25,7 +25,7 @@ try {
  check(getComputedStyle(q('.qj-usage-ledger')).backgroundColor==='rgba(0, 0, 0, 0)','用量账本覆盖了主题纸底')
  check(!q('.qj-usage-ledger [aria-label="选择助手"]'),'账本不应有内部助手选择器')
  check(all('.qj-usage-metrics>div').every(x=>x.getBoundingClientRect().height<=40),'概览行未收紧')
- check(all('.qj-usage-model-head').every(x=>x.getBoundingClientRect().height<=48),'模型行未收紧')
+ check(all('.qj-usage-model-head').every(x=>x.getBoundingClientRect().height<=48),'模型行未收紧 '+all('.qj-usage-model-head').map(x=>Math.round(x.getBoundingClientRect().height)).join('/')+' metrics='+all('.qj-usage-metrics>div').map(x=>Math.round(x.getBoundingClientRect().height)).join('/'))
  check(q('.qj-usage-ledger').scrollWidth<=q('.qj-usage-ledger').clientWidth,'长模型名导致横向滚动')
  const [paid,subscription,unknown]=all('.qj-usage-model')
  check(all('.qj-usage-source h3').map(n=>n.textContent).join('|')==='我命名的中转|Grok / xAI · 订阅|未记录来源','来源分组或顺序有误')

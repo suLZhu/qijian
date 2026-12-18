@@ -34,9 +34,11 @@ try{
  const summaryStyle=getComputedStyle(summary)
  check(summaryStyle.fontSize===proseStyle.fontSize&&summaryStyle.lineHeight===proseStyle.lineHeight,'思考标题字号行距和正文不同')
  check(summary.getBoundingClientRect().height<=parseFloat(proseStyle.lineHeight)+1,'标题独占了加高的一行')
- check(getComputedStyle(summary).listStyleType==='none'&&summary.querySelector('.qj-reasoning-chevron').style.maskImage.includes('chevron-right.png'),'思考标题仍用原生三角')
+ const chev=summary.querySelector('.qj-reasoning-chevron');check(getComputedStyle(summary).listStyleType==='none'&&chev?.tagName==='svg'&&chev.classList.contains('qj-chevron')&&chev.querySelector('path')?.getAttribute('d')==='m5 9 7 7 7-7'&&summary.querySelectorAll('.qj-chevron').length===1,'思考标题不是 212 单 chevron ls='+getComputedStyle(summary).listStyleType+' chev='+(chev?chev.tagName+'.'+(chev.className.baseVal||chev.className):null)+' marker='+getComputedStyle(summary,'::marker').content)
  summary.click()
  await until(()=>reasoning.open&&gap()<2,'在底部打开思考后没有优先跟随最新')
+ await wait(250)
+ check(getComputedStyle(chev).transform==='matrix(-1, 0, 0, -1, 0, 0)','思考 chevron 展开后不是单箭头翻转 180：'+getComputedStyle(chev).transform)
  check(!q('.qj-latest-row')&&frame().clientHeight===initialHeight,'展开思考误进阅读历史模式或挤压视口')
  frame().dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:-180}))
  // Scroll up a fixed distance: deriving it from the summary position

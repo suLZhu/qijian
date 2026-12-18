@@ -1261,6 +1261,8 @@ body .qj-preview .life-workflow-switch.on i{
 .qj-chevron{flex:none;transition:transform .18s ease}
 details[open]>summary>.qj-chevron{transform:rotate(180deg)}
 summary:has(>.qj-chevron)::before,summary:has(>.qj-chevron)::after{content:none!important}
+/* chevron 旋转中途 bbox 膨胀约 6px，贴边时撑出横向滚动；只裁横向溢出 */
+:is(summary,button):has(>.qj-chevron){overflow-x:clip}
 .qj-no-chevron::before,.qj-no-chevron::after{content:none!important}
 .qj-disclosure-label{min-inline-size:0;flex:1}
 .qj-usage-model-head{grid-template-columns:minmax(0,1fr) auto auto!important}

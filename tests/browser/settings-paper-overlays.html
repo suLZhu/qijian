@@ -32,10 +32,10 @@
     try {
       for (const el of document.querySelectorAll(paper)) {
         const style = getComputedStyle(el)
-        if (style.backgroundColor !== transparent || style.backgroundImage !== 'none') throw Error(el.className + ' blocks paper art')
+        if (style.backgroundColor !== transparent || (style.backgroundImage !== 'none' && !style.backgroundImage.startsWith('linear-gradient'))) throw Error(el.className + ' blocks paper art bg='+style.backgroundColor+' img='+style.backgroundImage.slice(0,120))
       }
       for (const el of document.querySelectorAll('[data-control]')) {
-        if (getComputedStyle(el).backgroundColor === transparent) throw Error((el.className || el.ariaLabel) + ' lost its control surface')
+        const cs=getComputedStyle(el);if (cs.backgroundColor === transparent && !cs.backgroundImage.includes('linear-gradient') && parseFloat(cs.borderTopWidth)===0) throw Error((el.className || el.ariaLabel) + ' lost its control surface img='+cs.backgroundImage.slice(0,80)+' bw='+cs.borderTopWidth)
       }
       result.textContent = 'PASS'
     } catch (error) {

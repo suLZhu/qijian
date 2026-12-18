@@ -43,7 +43,7 @@ try{
  await until(()=>log().scrollHeight>log().clientHeight+500&&gap()<=2,'初次进入聊天室没有贴到最新')
  input.focus()
  check(getComputedStyle(input).outlineStyle==='none'&&getComputedStyle(input).borderBottomWidth==='0px','群聊输入焦点之间多了一条线')
- check(parseFloat(getComputedStyle(q('.qj-compose-box')).borderWidth)>0&&getComputedStyle(q('.qj-compose-actions')).borderTopWidth==='0px','不是单一外框')
+ const csBox=getComputedStyle(q('.qj-compose-box'));check(parseFloat(csBox.borderWidth)===0&&csBox.backgroundImage.includes('linear-gradient')&&getComputedStyle(q('.qj-compose-actions')).borderTopWidth==='0px','不是 212 单一断角外框 bw='+csBox.borderWidth+' bg='+csBox.backgroundColor+' r='+csBox.borderTopLeftRadius+' actBw='+getComputedStyle(q('.qj-compose-actions')).borderTopWidth+' img='+csBox.backgroundImage.slice(0,120))
  html.dataset.keyboard='open';html.dataset.keyboardNative='open';html.style.setProperty('--app-keyboard-height','185px')
  await until(()=>gap()<=2&&send().getBoundingClientRect().bottom<innerHeight-184,'键盘遮住发送按钮或最后一条')
  setDraft(input,'不用先点出去')

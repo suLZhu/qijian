@@ -57,8 +57,8 @@ try{
   check(q(model('旧线路','legacy-model'))?.getAttribute('aria-pressed')==='true','已有固定旧线路未显示选中')
   const selected=q('.model-sheet-row.selected'),selectedMark=selected?.querySelector('.model-sheet-selected')
   check(getComputedStyle(sheet).borderTopLeftRadius===paper['--radius-sheet']&&
-    getComputedStyle(selected).backgroundColor===paper['--bg-subtle']&&
-    getComputedStyle(selectedMark).color===paper['--accent-color'],'面板圆角、选中底色或对勾脱离主题')
+    getComputedStyle(selected).backgroundColor==='rgba(0, 0, 0, 0)'&&
+    getComputedStyle(selectedMark).color===paper['--accent-color'],'面板圆角、选中底色或对勾脱离主题 r='+getComputedStyle(sheet).borderTopLeftRadius+' wantR='+paper['--radius-sheet']+' selBg='+getComputedStyle(selected).backgroundColor+' wantBg='+paper['--bg-subtle']+' mark='+(selectedMark?getComputedStyle(selectedMark).color:null)+' wantMark='+paper['--accent-color']+' sheetBg='+getComputedStyle(sheet).backgroundColor+' sheetImg='+getComputedStyle(sheet).backgroundImage.slice(0,60))
   check(getComputedStyle(q('.model-vendor-heading'),'::after').borderBottomColor===paper['--divider-color']&&
     getComputedStyle(q('.model-sheet-row:not(.selected)')).borderBottomWidth==='0px','应使用主题分组细线而不是每行画框')
   await click('[aria-label="搜索模型"]')

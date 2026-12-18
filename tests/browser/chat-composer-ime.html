@@ -33,7 +33,7 @@ try{
  input.focus()
  check(input.matches(':focus-visible'),'验收没有触发文本框焦点样式')
  check(getComputedStyle(input).outlineStyle==='none'&&getComputedStyle(input).borderBottomWidth==='0px','输入框焦点叠出一道线')
- check(parseFloat(getComputedStyle(q('.qj-compose-box')).borderWidth)>0,'整块输入区没有保留外框')
+ const csBox=getComputedStyle(q('.qj-compose-box'));check(parseFloat(csBox.borderWidth)===0&&csBox.backgroundImage.includes('linear-gradient'),'整块输入区没有保留 212 断角外框 bw='+csBox.borderWidth+' bg='+csBox.backgroundColor+' r='+csBox.borderTopLeftRadius+' img='+csBox.backgroundImage.slice(0,120))
  check(getComputedStyle(q('.qj-compose-actions')).borderTopWidth==='0px','工具栏仍有分割线')
  html.dataset.keyboard='open';html.dataset.keyboardNative='open';html.style.setProperty('--app-keyboard-height','170px')
  draftChange('不用先点出去')

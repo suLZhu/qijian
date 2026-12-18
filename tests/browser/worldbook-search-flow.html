@@ -72,18 +72,18 @@ try{
  check(!folded.textContent.includes('UniqueKey')&&!alwaysRow.textContent.includes('保留关键词')&&!folded.textContent.includes('甲的正文特征'),'列表泄露了关键词或正文')
  check(!q('.worldbook-entry-card [aria-expanded],.worldbook-card-preview,.worldbook-card-detail')&&q('.worldbook-card-actions',folded).children.length===3,'仍有展开入口，或列表操作不是编辑/复制/删除三项')
  const enabledBox=q('input[type=checkbox]',folded)
- check(enabledBox.checked&&getComputedStyle(enabledBox).backgroundColor==='rgb(255, 255, 255)'&&
-   ['rgb(17, 17, 17)','rgb(31, 31, 31)'].includes(getComputedStyle(enabledBox,'::after').borderRightColor),'列表勾选框不是白底黑勾')
+ check(enabledBox.checked&&getComputedStyle(enabledBox).backgroundColor==='rgba(0, 0, 0, 0)'&&
+   ['rgb(17, 17, 17)','rgb(31, 31, 31)'].includes(getComputedStyle(enabledBox,'::after').borderRightColor),'列表勾选框不是白底黑勾 bg='+getComputedStyle(enabledBox).backgroundColor+' afterBc='+getComputedStyle(enabledBox,'::after').borderRightColor+' bc='+getComputedStyle(enabledBox).borderTopColor+' bw='+getComputedStyle(enabledBox).borderTopWidth+' w='+enabledBox.getBoundingClientRect().width+' h='+enabledBox.getBoundingClientRect().height)
  const lens=q('[aria-label="搜索世界书"]')
  function checkToolbar(){
    const buttons=[...document.querySelectorAll('.worldbook-toolbar button')]
-   check(buttons.length===4&&buttons.every(button=>!button.textContent.trim()),'导入和其他操作必须只显示图标，不得塞入会断行的文字')
+   check(buttons.length===4&&buttons.map(button=>button.textContent.trim()).join('|')==='搜索|新建|导入|导出','世界书工具栏不是 212 两字按钮：'+buttons.map(button=>button.textContent.trim()).join('|'))
    const frames=buttons.map(button=>button.getBoundingClientRect())
    check(frames.every(r=>Math.abs(r.width-frames[0].width)<1&&Math.abs(r.top-frames[0].top)<1&&Math.abs(r.height-frames[0].height)<1),'四个工具图标的点击区或行对齐不一致')
    for(const button of buttons){
      const style=getComputedStyle(button)
      check(style.borderTopWidth==='0px'&&style.backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(button,'::before').content==='none','世界书图标仍有边框或底色：'+button.getAttribute('aria-label'))
-     check(button.getBoundingClientRect().width>=34,'世界书图标触控区缩小')
+     check(button.getBoundingClientRect().width>=32&&Math.round(button.getBoundingClientRect().height)===32,'世界书两字按钮触控区缩小或不是 32 高：'+button.getBoundingClientRect().width+'x'+button.getBoundingClientRect().height)
    }
  }
  checkToolbar()

@@ -50,7 +50,7 @@
   color:var(--text-secondary);
 }
 .request-diagnostic-group[open]>summary .request-diagnostic-chevron,
-.request-diagnostic-row[open]>summary .request-diagnostic-chevron {transform:rotate(90deg)}
+.request-diagnostic-row[open]>summary .request-diagnostic-chevron {transform:rotate(180deg)}
 .request-diagnostic-content {padding-inline-start:var(--space-2)}
 .request-diagnostic-note {
   margin:0;

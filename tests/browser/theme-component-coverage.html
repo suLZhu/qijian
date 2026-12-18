@@ -32,11 +32,11 @@ try{
  const action='.theme-reset', importer='.theme-pack-import', flower='.theme-pack-builtin .theme-pack-main'
  check(q(flower)?.getAttribute('aria-pressed')==='true'&&q(flower).textContent.includes('花笺')&&!q('.theme-pack-builtin .theme-pack-del'),'内置主题未常驻或被错误标记为可删除')
  const themeColor=cs('.qj-preview').backgroundColor
- check(themeColor==='rgb(247, 247, 245)','素胚页面底色不是 #F7F7F5：'+themeColor)
+ check(themeColor==='rgb(255, 255, 255)','212 素胚页面底色不是纯白：'+themeColor)
  const stamp='.qj-settings-header-space'
  check(!cs(stamp,'::after').backgroundImage.includes('soft-impressions'),'素胚模式仍有花笺纸纹')
  check(cs(importer).borderRadius==='2px','导入按钮不是断角半径：'+cs(importer).borderRadius)
- check(cs(importer).height==='36px','导入按钮不是 36px：'+cs(importer).height)
+ check(cs(importer).height==='32px','导入按钮不是 212 的 32px：'+cs(importer).height)
  const rail=q('.qj-range-track'), marks=q('.qj-range-marks')
  check(rail.getBoundingClientRect().width>150&&rail.getBoundingClientRect().height>0&&cs(rail).backgroundColor!=='rgba(0, 0, 0, 0)'&&marks.children.length===17,'默认轨道或刻度不可见')
  const slider=q('input[aria-label="字体大小"]')
@@ -56,7 +56,7 @@ try{
  await until(()=>q('.theme-pack-notice')?.textContent.includes('已导入并暂存'), '主题导入未暂存：'+q('.theme-pack-error')?.textContent)
  check(cs(importer).borderRadius==='2px','导入后骨架圆角被皮肤覆盖：'+cs(importer).borderRadius)
  check(cs('.qj-preview').backgroundColor===themeColor,'导入后素胚底色被皮肤覆盖')
- check(document.documentElement.style.getPropertyValue('--qj-range-track-size').trim()==='4px','导入后滑条变量不是素胚骨架值')
+ check(document.documentElement.style.getPropertyValue('--qj-range-track-size').trim()==='3px','导入后滑条变量不是素胚骨架值')
  check(localStorage.getItem('ai-home.themePackActive'),'主题选择没有保存')
  check(q(flower)?.getAttribute('aria-pressed')==='false','导入后默认主题状态错误')
  const dialog=confirmDialog({title:'素胚面板验收',message:'测试内容'})
@@ -72,7 +72,7 @@ try{
  const tick=q('.chat-display-settings input[type=checkbox]:checked')
  check(tick,'聊天展示没有已开启项')
  const tickRect=tick.getBoundingClientRect()
- check(tickRect.width===44&&tickRect.height===24,'聊天展示功能开关不是 44x24')
+ check(tickRect.width===40&&tickRect.height===22,'聊天展示功能开关不是 212 的 40x22：'+tickRect.width+'x'+tickRect.height)
  tick.click()
  const unticked=await until(()=>q('.chat-display-settings input[type=checkbox]:not(:checked)'),'关闭开关未生效')
  unticked.click()

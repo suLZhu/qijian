@@ -18,7 +18,7 @@ try{
   if(!button)throw Error('订阅按钮缺失')
   const rect=button.getBoundingClientRect()
   if(heading.right>rect.left+1||rect.right>innerWidth+1)throw Error('标题与按钮重叠')
-  if(getComputedStyle(button).backgroundColor!=='rgb(255, 255, 255)')throw Error('订阅按钮底色不是白底')
+  const csBtn=getComputedStyle(button);if(csBtn.backgroundColor!=='rgba(0, 0, 0, 0)'||!csBtn.backgroundImage.includes('linear-gradient'))throw Error('订阅按钮不是 212 透明断角 bg='+csBtn.backgroundColor+' bw='+csBtn.borderTopWidth+' img='+csBtn.backgroundImage.slice(0,80)+' text='+button.textContent.trim()+' h='+button.getBoundingClientRect().height)
  }
  for(const id of ['claude','gemini']){
   const row=q('[data-sub-channel='+id+']'), button=row.querySelector('button')
