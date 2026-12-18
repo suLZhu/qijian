@@ -59,7 +59,7 @@ try{
  const bar=header()
  if(location.search.includes('radio')&&!bar.closest('[data-radio]'))throw Error('预期使用晴空电台主题')
  const headerCss=getComputedStyle(bar)
- const rowHeight=parseFloat(headerCss.getPropertyValue('--ui-row-height'))
+ const rowHeight=parseFloat(headerCss.getPropertyValue('--ui-header-height'))||parseFloat(headerCss.getPropertyValue('--ui-row-height'))
  const safeInset=parseFloat(headerCss.paddingTop)
  if(bar.getBoundingClientRect().height>rowHeight+safeInset+2)throw Error('聊天顶栏超过紧凑行高')
  if(bar.textContent.includes('旧聊天')||q('.qj-chat-title-line small')||q('.qj-chat-switch',bar))throw Error('顶栏仍有会话副标题或平铺助手')
