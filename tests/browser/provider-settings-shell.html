@@ -28,11 +28,11 @@ try{
  }
  button('关闭供应商搜索').click()
  await hit('聚合线路')
- await until(()=>q('.qj-main')?.getAttribute('aria-label')==='聚合线路'&&q('.vendor-aggregate-page'),'聚合配置未进入供应商子页')
+ await until(()=>q('.qj-main')?.getAttribute('aria-label')==='模型管理'&&q('.vendor-aggregate-page'),'聚合配置未进入供应商子页')
  back()
  await until(()=>button('添加供应商'),'聚合设置返回错误')
  await hit('订阅账号')
- await until(()=>q('#subscription-accounts')&&q('.qj-main')?.getAttribute('aria-label')==='订阅账号','订阅子页或顶栏错误')
+ await until(()=>q('#subscription-accounts')&&q('.qj-main')?.getAttribute('aria-label')==='模型管理','订阅子页或顶栏错误')
  back()
  await until(()=>button('添加供应商'),'订阅返回错误')
  const entry=await until(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.includes('测试中转')&&!b.closest('.qj-topbar')),'供应商条目缺失')

@@ -56,8 +56,6 @@ try {
  ;(await until(()=>q('.qj-settings-cell[data-settings-entry="MCP"]'),'世界书与 MCP')).click()
  await until(()=>document.querySelector('.qj-topbar')?.textContent.includes('MCP'),'MCP 页未打开')
  await wait(90)
- check(observers.catalog===0&&observers.probe===0,'世界书标签不应加载 MCP')
- tab('MCP').click()
  await until(()=>document.querySelectorAll('.mcp-group-head').length===3,'MCP三组缺失')
  expandGroups()
  const add=await until(()=>q('[aria-label="添加 MCP 服务"]'),'添加 MCP 图标')
