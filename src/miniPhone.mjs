@@ -86,7 +86,7 @@ function cleanProps(type, rawProps, flat, depth) {
     variant: variant === 'app' && !str(p.refId, 80) ? 'status' : variant,
     title: str(p.title ?? p.label, 40),
     text: str(p.text, 600),
-    emoji: str(p.emoji ?? p.icon, 8) || '🧩',
+    emoji: str(p.emoji ?? p.icon, 8) || (variant === 'app' && str(p.refId, 80) ? '' : '🧩'),
     bg: color(p.bg),
     targetDate: str(p.targetDate ?? p.date, 32),
     code: str(p.code, 4000),
@@ -262,7 +262,7 @@ export function ensureAppItems(state, assistantId, widgets) {
     if (!exists) {
       space.items.push({
         id: 'app-' + row.id, type: 'widget', size: '1x1',
-        props: { variant: 'app', title: str(row.title, 40), text: '', emoji: str(row.emoji, 8) || '🧩', bg: '', targetDate: '', code: '', refId: row.id },
+        props: { variant: 'app', title: str(row.title, 40), text: '', emoji: str(row.emoji, 8), bg: '', targetDate: '', code: '', refId: row.id },
       })
       changed = true
     }
@@ -359,7 +359,7 @@ export function applyMiniPhoneOperation(state, assistantId, args = {}, { widgets
         if (!folderId) return { state: next, result: { ok: true, message: '它本来就在桌面顶层' }, changed: false }
         folder.props.children.push({
           id: 'app-' + refId, type: 'widget', size: '1x1',
-          props: { variant: 'app', title: str(args.title, 40), text: '', emoji: str(args.emoji ?? args.icon, 8) || '🧩', bg: '', targetDate: '', code: '', refId },
+          props: { variant: 'app', title: str(args.title, 40), text: '', emoji: str(args.emoji ?? args.icon, 8), bg: '', targetDate: '', code: '', refId },
         })
         touch(space, now)
         return { state: next, result: { ok: true, message: '应用已收进文件夹' }, changed: true }

@@ -214,7 +214,7 @@ try {
   await clickText('.chat-widget summary','旧五子棋')
   await page.type('.qj-compose-input','在桌面挂载一个五子棋，并放进这条聊天')
   await page.click('.qj-send[aria-label="发送"]')
-  await clickText('.ui-dialog button','新建')
+  // 219：添加组件全自动，不再弹确认，直接生成。
   await page.waitForSelector('.chat-widget summary')
   await page.waitForFunction(()=>document.body.innerText.includes('桌面和聊天都可以下棋。'))
   assert.equal(toolResults.length,1)
