@@ -79,7 +79,7 @@ try{
   const input=q('.vendor-config-fields [aria-label="供应商名称"]')
   const style=getComputedStyle(input)
   check(style.color==='rgb(31, 31, 31)'&&style.borderRadius==='2px'&&style.backgroundImage.includes('linear-gradient'),'供应商输入未接入断角框: '+[style.backgroundColor,style.color,style.borderRadius,style.backgroundImage])
-  check(Math.round(rect(input).height)===32,'表单输入不是 212 统一 32px 高 h='+rect(input).height)
+  check(Math.round(rect(input).height)===30,'表单输入不是 213 统一 30px 高 h='+rect(input).height)
   const backups=[...q('.vendor-config-pair').querySelectorAll('input')].at(-1)
   if(!backups.checked)backups.click()
   const keyRow=await until(()=>q('.vendor-managed-key-input'),'多 Key 展开失败')

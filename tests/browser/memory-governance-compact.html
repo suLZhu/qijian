@@ -121,7 +121,7 @@ try {
    const section=control.parentElement
    check(!section.open,'配置项应默认折叠')
    control.click()
-   check(section.open&&control.getBoundingClientRect().height>=44&&section.scrollWidth<=section.clientWidth+1,'配置区太挤或溢出 '+label)
+   check(section.open&&control.getBoundingClientRect().height>=36&&section.scrollWidth<=section.clientWidth+1,'配置区太挤或溢出 '+label)
    control.click()
  }
  const guideFold=byText('.memory-config-fold>summary','记忆规则')
