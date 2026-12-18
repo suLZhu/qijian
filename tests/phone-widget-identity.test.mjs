@@ -5,6 +5,7 @@ import {arrangePhoneLayout,phoneLayoutKey,importPhoneLayout,serializePhoneLayout
 import {normalizeSandboxConfig} from '../src/sandboxWidget.mjs'
 import {isGomokuTitle} from '../src/phoneWidgets/gomoku.mjs'
 import {widgetStorageKey} from '../src/widgetContext.mjs'
+import {readFileSync} from 'node:fs'
 
 const registry={
   memory:{sizes:['1×1']},
@@ -94,4 +95,13 @@ test('219 图标可选：无图标创建成功，emoji 自选保留，报错说�
   assert.equal(withEmoji.items.at(-1).state.emoji,'🌙')
   assert.throws(()=>change(before,{operation:'create'},{html:'<b>x</b>'}),/图标可选/)
   assert.throws(()=>change(before,{operation:'create',title:'只有名字'}),/图标可选/)
+})
+
+test('219 添加组件无确认直接生成',()=>{
+  const app=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8')
+  assert.equal(app.includes("confirmDialog({title:'新建小手机组件'"),false)
+  assert.doesNotMatch(app,/用户取消了新建/)
+  const before=arrangePhoneLayout([stub('aa','签')],registry)
+  const {items}=change(before,{operation:'create',title:'自动组件'},{html:'<b>x</b>'},undefined,()=>'auto1')
+  assert.equal(items.at(-1).state.title,'自动组件')
 })

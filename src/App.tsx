@@ -2146,7 +2146,7 @@ export default function App() {
       // The active assistant may manage only worldbook entries bound to itself.
       if (chatPrefs.toolsEnabled && !privateTurn && options.agent?.allowTools !== false) {
       openAITools.push({type:'function',function:{name:'phone_widget_mount',
-        description:'管理当前助手的小手机桌面小组件。图标完全可选：不填自动生成占位，也可传 emoji 自选，不需要固定图标素材。修改、重新生成或调整样式必须用 operation=update，按 id、准确旧名称 name 或桌面槽位 slot 找原组件，保留同一 ID 和本地存档。只传要替换的 HTML/CSS/JS 字段。新建用 operation=create，权限全开不用等他确认，你自己探索着建也可以。五子棋用 game=gomoku 内置模板。自定义组件可调用 qijian.onAction、render、get/set、context；context 只读本助手的有限摘要，禁止外部网络。登录链接用 HTML 的绝对 HTTPS href，用户点击并确认后才由浏览器打开，可使用浏览器已有的登录状态；不要用脚本打开窗口。realtime 另需用户授权。',
+        description:'管理当前助手的小手机桌面小组件。图标完全可选：不填自动生成占位，也可传 emoji 自选，不需要固定图标素材。修改、重新生成或调整样式必须用 operation=update，按 id、准确旧名称 name 或桌面槽位 slot 找原组件，保留同一 ID 和本地存档。只传要替换的 HTML/CSS/JS 字段。新建用 operation=create，全自动生成、不弹他确认，权限全开不用等他点头，你自己探索着建也可以。五子棋用 game=gomoku 内置模板。自定义组件可调用 qijian.onAction、render、get/set、context；context 只读本助手的有限摘要，禁止外部网络。登录链接用 HTML 的绝对 HTTPS href，用户点击并确认后才由浏览器打开，可使用浏览器已有的登录状态；不要用脚本打开窗口。realtime 另需用户授权。',
         parameters:{type:'object',properties:{
           operation:{type:'string',enum:['update','create']},
           id:{type:'string',description:'更新时优先用原组件 ID'},
@@ -2583,11 +2583,10 @@ export default function App() {
               const game=requestedGame==='gomoku'||operation==='create'&&title&&isGomokuTitle(title)?'gomoku':undefined
               const patch=Object.fromEntries(['html','css','js','realtime'].filter(key=>Object.hasOwn(args,key)).map(key=>[key,args[key]]))
               if(operation==='create'){
-                if(options.agent)throw Error('自动任务不能新建小手机组件')
                 if(!title||title.length>40)throw Error('新建组件需要名称 title（1–40 字）；图标可选，不填自动生成')
                 if(!game&&(typeof patch.html!=='string'||!patch.html.trim()))throw Error('新建组件需要内容 html，或 game=gomoku；图标可选，不填自动生成')
-                const confirmed=await confirmDialog({title:'新建小手机组件',message:'在「'+displayName(target)+'」的小手机新建「'+title+'」？',confirmLabel:'新建'})
-                if(!confirmed)throw Error('用户取消了新建；不要重试或改为新建其他组件')
+                // 添加组件不需要他确认（顾惟 2026-12-18 定）：全自动生成，
+                // 与权限全开一致，不弹确认、不走 ask。
                 abortController.signal.throwIfAborted()
               }
               if(operation==='create'&&slot!==undefined)throw Error('新建时不可指定已有图标')
