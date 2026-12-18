@@ -1640,7 +1640,6 @@ body.has-pack .shell .memory-auto{background-color:transparent!important;border:
 body.has-pack .shell .settings-screen .settings-flat-list .settings-row{
   border-bottom:1px solid var(--line,#d7c4a9)!important;padding:13px 2px!important;margin:0!important
 }
-body.has-pack .shell .settings-screen .settings-flat-list .settings-row-list{gap:0!important}
 body.has-pack .shell .home-person,body.has-pack .shell .home-today-row{
   border-bottom:1px solid var(--line,#d7c4a9)!important;padding:14px 4px!important
 }

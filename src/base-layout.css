@@ -553,7 +553,6 @@ body .qj-preview .qj-attachment-actions .qj-quick-tool{min-block-size:52px;borde
 body .qj-preview .qj-topbar .ui-icon-image{inline-size:var(--ui-icon-size);block-size:var(--ui-icon-size)}
 
 /* ---------- 设置主页与二级页：卡片化 + 断角控件 + 统一间距 ---------- */
-body .qj-preview .qj-settings-content{padding-block-start:var(--ui-tab-gap)}
 body .qj-preview .qj-row-group{display:grid;gap:0}
 body .qj-preview .qj-row{
   display:flex;align-items:center;gap:var(--ui-row-gap);min-block-size:var(--ui-row-height);

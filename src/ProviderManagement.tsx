@@ -153,7 +153,6 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   const [tab,setTab]=useState<'config'|'model'>('config')
   const subscriptionOrigin=useRef('vendor')
   const dismissAdd=()=>onSection('vendor')
-  const [,setPickerOpen]=useState(false)
   const [modelSheetOpen,setModelSheetOpen]=useState(false)
   const [modelSheetQuery,setModelSheetQuery]=useState('')
   const [modelEdits,setModelEdits]=useState<ReadonlyMap<string,boolean>>(()=>new Map())
@@ -288,7 +287,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     if(!ok)return
     invalidateModelList(v.id);commit(currentVendors.current.filter(x=>x.id!==v.id));backToList()
   }
-  const resetEditUI=()=>{setDetailDraft({});setDetailNotice({text:''});setSpecTarget('');setAddedGroupOpen({});setSortMode(false);setSelectMode(false);setSelectedVendors([]);setCapTest(null);setPickerOpen(false);setModelSheetQuery('');closeModelSheet();setSheetGroupOpen({});setBatchIds([]);setModelSelectMode(false);setShowKey(false);setShowBackupKeys(false);setKeyDraft({label:'',value:''});setAddTab('openai');setNewKeyVisible(false);setNewEnabled(true);setNewUsage('chat');setNewResponseApi(false)}
+  const resetEditUI=()=>{setDetailDraft({});setDetailNotice({text:''});setSpecTarget('');setAddedGroupOpen({});setSortMode(false);setSelectMode(false);setSelectedVendors([]);setCapTest(null);setModelSheetQuery('');closeModelSheet();setSheetGroupOpen({});setBatchIds([]);setModelSelectMode(false);setShowKey(false);setShowBackupKeys(false);setKeyDraft({label:'',value:''});setAddTab('openai');setNewKeyVisible(false);setNewEnabled(true);setNewUsage('chat');setNewResponseApi(false)}
   // 返回列表：清掉详情页的临时 UI 状态，页面由 section 决定。
   const backToList=()=>{resetEditUI();onSection('vendor')}
   const openAdd=()=>{
