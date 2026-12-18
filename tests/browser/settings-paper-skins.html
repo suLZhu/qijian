@@ -26,9 +26,8 @@ try{
  if(crayon)await until(()=>document.body.classList.contains('plain-base'),'素胚模式未生效')
  await openSettings()
  check(!q('.qj-bottom'),'设置首页仍显示分页点')
- const banner=await until(()=>q('.qj-settings-banner'),'设置没有固定横幅')
+ check(!q('.qj-settings-banner'),'215 设置首页不应有固定横幅')
  check(document.body.classList.contains('plain-base'),'未进入素胚模式')
- check(read(banner).borderBottomStyle==='solid','素胚分隔线不是实线')
  await until(()=>clear('.qj-settings-grid')&&clear('.qj-settings-cell'),'设置一级列表出现叠底')
  const assertFullTitlePrint=()=>{
    return // 素胚模式：标题区作画冻结

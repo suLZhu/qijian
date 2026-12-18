@@ -33,8 +33,7 @@ try{
  check(q(flower)?.getAttribute('aria-pressed')==='true'&&q(flower).textContent.includes('花笺')&&!q('.theme-pack-builtin .theme-pack-del'),'内置主题未常驻或被错误标记为可删除')
  const themeColor=cs('.qj-preview').backgroundColor
  check(themeColor==='rgb(255, 255, 255)','212 素胚页面底色不是纯白：'+themeColor)
- const stamp='.qj-settings-header-space'
- check(!cs(stamp,'::after').backgroundImage.includes('soft-impressions'),'素胚模式仍有花笺纸纹')
+ check(!q('.qj-settings-header-space'),'215 子页不应有页头纸纹区')
  check(cs(importer).borderRadius==='2px','导入按钮不是断角半径：'+cs(importer).borderRadius)
  check(cs(importer).height==='32px','导入按钮不是 212 的 32px：'+cs(importer).height)
  const rail=q('.qj-range-track'), marks=q('.qj-range-marks')
