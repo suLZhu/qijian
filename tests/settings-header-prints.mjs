@@ -11,10 +11,8 @@ export async function checkSettingsHeaderPrints(browser,origin){
  await page.click('.qj-shade-trigger')
  await page.waitForFunction(()=>{const shade=document.querySelector('.qj-home-shade');return shade&&shade.getBoundingClientRect().top>=0})
  await page.click('.qj-shade-actions [aria-label="设置"]')
- await page.click('[data-settings-entry="外观与主题"]')
- await page.waitForSelector('.qj-settings-tabs')
+ await page.click('[data-settings-entry="全局主题"]')
  await page.waitForSelector('.qj-settings-header-space')
- await page.evaluate(()=>{const t=[...document.querySelectorAll('.qj-settings-tabs button')].find(b=>b.textContent.trim()==='全局主题');t?.click()})
  await page.waitForSelector('.theme-plain-notice',{timeout:5000}).catch(()=>{})
  const state=await page.evaluate(()=>{
   const e=document.querySelector('.qj-settings-header-space')

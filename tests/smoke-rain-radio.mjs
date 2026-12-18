@@ -15,7 +15,7 @@ try{
   const tap=async sel=>(await q(sel)).click()
   const shot=async name=>{if(process.env.RADIO_SHOTS&&width===393)await page.screenshot({path:process.env.RADIO_SHOTS+'/'+name+'.png'})}
   const go=async name=>{await tap('.qj-shade-trigger');await tap('.qj-shade-actions [aria-label="'+name+'"]')}
-  const appearance=()=>tap('[data-settings-entry="外观与主题"]')
+  const appearance=()=>tap('[data-settings-entry="全局主题"]')
   const apply=async name=>{
    await page.waitForFunction(label=>[...document.querySelectorAll('.theme-pack-main')].some(b=>b.querySelector('b')?.textContent===label),{},name)
    await page.evaluate(label=>[...document.querySelectorAll('.theme-pack-main')].find(b=>b.querySelector('b')?.textContent===label)?.click(),name)

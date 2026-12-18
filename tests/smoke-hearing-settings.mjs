@@ -69,7 +69,7 @@ try{
   await page.click('.qj-shade-trigger')
   await page.waitForFunction(()=>{const shade=document.querySelector('.qj-home-shade');return shade&&shade.getBoundingClientRect().top>=0})
   await page.click('.qj-shade-actions [aria-label="设置"]')
-  await clickText('.qj-row span','模型渠道')
+  await page.click('[data-settings-entry="模型管理"]')
   await clickText('.qj-settings-tabs button','听觉')
   await page.waitForSelector(setting)
   assert.equal(await model(),'whisper-old')
