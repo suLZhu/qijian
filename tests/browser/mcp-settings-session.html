@@ -46,7 +46,7 @@ globalThis.fetch=async(url,init={})=>{
  return oldFetch(url,init)
 }
 async function until(fn,error){for(let i=0;i<180;i++){const result=fn();if(result)return result;await wait()}throw Error(error)}
-const tab=label=>[...document.querySelectorAll('.qj-settings-tabs [role=tab]')].find(x=>x.textContent.trim()===label)
+const tab=label=>({click:async()=>{q('.qj-topbar [aria-label="返回"]')?.click();await new Promise(r=>setTimeout(r,120));q('.qj-settings-cell[data-settings-entry="'+label+'"]')?.click();await new Promise(r=>setTimeout(r,120))}})
 const status=()=>[...document.querySelectorAll('.mcp-card-status')].map(x=>x.textContent.trim())
 const expandGroups=()=>{for(const head of document.querySelectorAll('.mcp-group-head[aria-expanded="false"]'))head.click()}
 try {
@@ -61,11 +61,11 @@ try {
  const add=await until(()=>q('[aria-label="添加 MCP 服务"]'),'添加 MCP 图标')
  check(add.getBoundingClientRect().height===36&&add.getBoundingClientRect().width===36&&add.querySelector('.ui-icon-image').getBoundingClientRect().width===16,'MCP 加号没用统一热区或图标尺寸')
  await until(()=>observers.probe===2,'第一次进入未发起一次探测')
- tab('世界书').click();await wait(40);tab('MCP').click();await wait(40);expandGroups()
+ await tab('世界书').click();await wait(40);await tab('MCP').click();await wait(40);expandGroups()
  await until(()=>status().filter(x=>x.includes('1 个工具')).length===2,'恢复标签未保留已连通状态')
  check(observers.catalog===1&&observers.probe===2,'未完成请求被重复发起')
  const displayed=status().join('|')
- for(let i=0;i<2;i++){tab('世界书').click();await wait();tab('MCP').click();await wait();expandGroups();await wait()}
+ for(let i=0;i<2;i++){await tab('世界书').click();await wait();await tab('MCP').click();await wait();expandGroups();await wait()}
  check(status().join('|')===displayed&&observers.catalog===1&&observers.probe===2,'切换标签刷新状态或重新探测')
  const row=[...document.querySelectorAll('article.mcp-card-row')].find(x=>x.textContent.includes('已绑定甲'))
  const enabled=row.querySelector('.mcp-card-switch')

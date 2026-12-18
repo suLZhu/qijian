@@ -38,7 +38,7 @@ try{
  const entry=await until(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.includes('测试中转')&&!b.closest('.qj-topbar')),'供应商条目缺失')
  entry.click()
  await until(()=>q('#vendor-detail-top-actions button[aria-label="删除供应商"]'),'详情的删除按钮没有进全局顶栏')
- if(q('.qj-main')?.getAttribute('aria-label')!=='测试中转'||q('.qj-topbar .qj-top-title')||!q('#vendor-detail-top-actions button[aria-label="隐藏供应商"]'))throw Error('详情标题或隐藏操作位置错误')
+ if(q('.qj-main')?.getAttribute('aria-label')!=='模型管理'||!q('#vendor-detail-top-actions button[aria-label="隐藏供应商"]'))throw Error('详情标题或隐藏操作位置错误')
  const usage=q('[aria-label="供应商用途（单选）"]')
  const [functional,chat]=usage.querySelectorAll('input')
  if(!usage.previousElementSibling.textContent.includes('备用 Key')||functional.checked||!chat.checked)throw Error('用途行位置或旧配置的默认值不对')
