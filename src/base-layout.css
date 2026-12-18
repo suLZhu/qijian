@@ -1565,4 +1565,4 @@ body.plain-base .qj-preview .chat-display-preview .cdp-bubble{
 body.plain-base .qj-preview .life-workflow-foot{flex-wrap:wrap;row-gap:2px}
 body.plain-base .qj-preview .life-workflow-result{flex:1 1 55%}
 /* 213 smoke：确认弹窗按钮保持44触控高（等宽同排断言），不随内容行收紧 */
-body.plain-base .qj-preview :is(.qj-dialog-actions,.confirm-actions) button{min-height:44px;min-block-size:44px}
+body.plain-base .qj-preview :is(.qj-dialog-actions,.confirm-actions) button{min-height:44px!important;min-block-size:44px!important}

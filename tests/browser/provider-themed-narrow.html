@@ -70,7 +70,7 @@ try{
   fitted(await until(()=>q('.aggregate-name'),'未找到聚合名称'),'聚合名称')
   fitted(q('.aggregate-catalog'),'聚合模型列表')
   const aggregateInput=q('.aggregate-name input')
-  check(getComputedStyle(aggregateInput).borderRadius==='2px'&&Math.round(rect(aggregateInput).height)===32,'聚合输入未接入 212 断角框 h='+rect(aggregateInput).height+' r='+getComputedStyle(aggregateInput).borderRadius+' img='+getComputedStyle(aggregateInput).backgroundImage.slice(0,60))
+  check(getComputedStyle(aggregateInput).borderRadius==='2px'&&Math.round(rect(aggregateInput).height)===30,'聚合输入未接入 213 断角框 h='+rect(aggregateInput).height+' r='+getComputedStyle(aggregateInput).borderRadius+' img='+getComputedStyle(aggregateInput).backgroundImage.slice(0,60))
   buttons('.aggregate-foot button','取消').click()
   await until(()=>!q('.aggregate-name'),'无法退出聚合编辑')
   back()
