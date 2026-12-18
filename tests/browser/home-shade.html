@@ -116,8 +116,8 @@ try{
  await enter('工作流','[data-workflow-scope="b"]')
  test(q('.qj-topbar [aria-label="切换助手"]')&&!q('[aria-label="新建工作流"]'),'聊天进入工作流不能切助手，或退役后仍有新建入口')
  const cycleTo=async scope=>{for(let i=0;i<4&&!q('[data-workflow-scope="'+scope+'"]');i++){q('.qj-topbar [aria-label="切换助手"]').click();await new Promise(r=>setTimeout(r,120))}await until(()=>q('[data-workflow-scope="'+scope+'"]'))}
+ // 220 条目4：工作流只分人，没有「全部」，切换只在两位助手之间循环。
  await cycleTo('a')
- await cycleTo('all')
  await cycleTo('b')
  test(handleBack(),'快捷工作流不能回原会话')
  await until(()=>q('.qj-chat[data-conversation-id="two"]'))

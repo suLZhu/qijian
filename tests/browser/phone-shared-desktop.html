@@ -46,9 +46,14 @@ try{
  await wait(()=>q('[data-autonomy-owner=a]'),'侧边栏未打开当前助手的自主生活')
  handleBack()
  await click('.qj-chat-header-actions '+btn('打开小手机'))
- // 公共客厅默认：只有日历与小游戏那排，右侧纸签 ○/01/02 不显示名字，无 Dock/应用网格。
+ // 公共客厅默认：只有日历与小游戏那排，右侧纸签红/黄/绿圆点（220 条目17，
+ // 不再显示 ○/01/02 数字），无 Dock/应用网格。
  const tabs=await wait(()=>all('.mini-space-tab').length===3&&all('.mini-space-tab'),'没有三空间侧签')
- check(tabs.map(b=>b.textContent.trim()).join('|')==='○|01|02','侧签标识不对:'+tabs.map(b=>b.textContent))
+ check(tabs.map(b=>b.querySelector('.mini-space-tab-dot')?.dataset.dot).join('|')==='public|space_1|space_2'
+  &&tabs.every(b=>!b.textContent.trim())
+  &&tabs.map(b=>getComputedStyle(b.querySelector('.mini-space-tab-dot')).backgroundColor).join('|')
+   ==='rgb(201, 79, 66)|rgb(224, 168, 60)|rgb(77, 154, 95)',
+  '侧签圆点不对:'+tabs.map(b=>b.querySelector('.mini-space-tab-dot')?.dataset.dot+':'+b.textContent.trim()))
  check(q('[data-space="public"]')&&q('.qj-phone-calendar'),'公共客厅缺日历小游戏行')
  check(!q('.phone-launcher-dock')&&!q('.mini-canvas-grid'),'公共客厅不应有 Dock 或私人画布')
  check(q('.mini-public-sugar'),'糖罐应挪到公共客厅')

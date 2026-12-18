@@ -23,7 +23,7 @@ export function WorkflowPanel(props:WorkflowPanelProps){
   const [notice,setNotice]=useState('')
   const target=people.some(p=>p.id===scope)?scope:(people.some(p=>p.id===defaultAssistant)?defaultAssistant:people[0]?.id||'')
   return <section className="workflow-panel" aria-label="自主生活">
-    <WorkflowList people={people} scope={scope} defaultAssistant={target} onTrialRun={props.onTrialRun}/>
+    <WorkflowList people={people} scope={target} defaultAssistant={target} onTrialRun={props.onTrialRun}/>
     {!!workflows.some(w=>w.enabled)&&onMigrate&&<section className="workflow-block"><p className="workflow-note">还有旧工作流没转过来。</p><button type="button" onClick={()=>void onMigrate().then(setNotice).catch(()=>setNotice('转换失败，请重试'))}>转成工作流</button></section>}
     {notice&&<p role="status" className="workflow-note">{notice}</p>}
   </section>

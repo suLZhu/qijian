@@ -17,10 +17,11 @@ async function until(check,why){for(let i=0;i<100;i++){const v=check();if(v)retu
 async function click(check,why){(await until(check,why)).click();await wait(30)}
 const people=[{id:'a',name:'甲'},{id:'b',name:'乙'}]
 function Fixture(){
- const [scope,setScope]=useState(''),[rows,setRows]=useState(()=>readWorkflows())
+ // 220 条目4：工作流只分人、没有「全部」，scope 恒为某位助手。
+ const [scope,setScope]=useState('a'),[rows,setRows]=useState(()=>readWorkflows())
  return React.createElement('main',{className:'qj-settings-page',style:themeStyle(DEFAULT_THEME)},
  React.createElement('button',{id:'to-b',onClick:()=>setScope('b')},'过滤为乙'),
- React.createElement('button',{id:'to-all',onClick:()=>setScope('')},'全部'),
+ React.createElement('button',{id:'to-a',onClick:()=>setScope('a')},'切回甲'),
  React.createElement(WorkflowPanel,{scope,people,defaultAssistant:'a',models:[{vendorId:'v',model:'m',label:'模型 M'}],
   widgets:[],workflows:rows,requestNew:0,
   onSave:async draft=>{const row=saveWorkflow(draft);setRows(readWorkflows());return row},
@@ -74,6 +75,12 @@ try{
  if(!once||once.nextWakeAt<=Date.now()||!once.steps.some(st=>st.text.includes('生成日程摘要'))||once.deleteAfterRun!==true)throw Error('间隔旧任务没有迁成一次性工作流')
   // Second migration is a no-op for convertible rows (manual remains, no duplicate routine).
  await until(()=>q('[aria-label="工作流"]')?.textContent.includes('每日问候')&&q('.life-workflow-card'),'迁移后工作流卡没显示')
+ // 分人隔离：切到乙只看乙的卡（间隔迁成的一次性），切回甲恢复每日问候。
+ await click(()=>text('button','过滤为乙'),'缺少分人切换')
+ await until(()=>document.querySelectorAll('.life-workflow-card').length===1
+  &&!q('[aria-label="工作流"]').textContent.includes('每日问候'),'乙的工作流列表串了甲的卡')
+ await click(()=>text('button','切回甲'),'缺少切回甲')
+ await until(()=>q('[aria-label="工作流"]')?.textContent.includes('每日问候'),'切回甲后工作流卡没恢复')
  await click(()=>text('button','转成工作流'),'迁移后按钮不见了（手动仍启用）')
  await until(()=>q('[role=status]')?.textContent.includes('没有可转的启用中工作流'),'重复迁移没有如实汇报')
  if(listLifeWorkflows('a').filter(w=>w.name==='每日问候').length!==1)throw Error('重复迁移建了重复工作流')

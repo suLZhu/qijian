@@ -27,11 +27,16 @@ try{
    if(style.backgroundColor!=='rgba(0, 0, 0, 0)'||style.borderTopWidth!=='0px'||btn.getBoundingClientRect().width<34)throw Error('模型渠道小图标有框或点击区太小：'+btn.getAttribute('aria-label'))
  }
  button('关闭供应商搜索').click()
- await hit('聚合线路')
+ // 220 条目8：订阅/聚合收进 + 底部抽屉，先开抽屉再选行。
+ const drawerRow=async text=>{
+  button('添加供应商').click()
+  ;(await until(()=>[...document.querySelectorAll('.vendor-add-drawer-row')].find(b=>b.textContent.includes(text)),'抽屉缺少 '+text)).click()
+ }
+ await drawerRow('聚合线路')
  await until(()=>q('.qj-main')?.getAttribute('aria-label')==='模型管理'&&q('.vendor-aggregate-page'),'聚合配置未进入供应商子页')
  back()
  await until(()=>button('添加供应商'),'聚合设置返回错误')
- await hit('订阅账号')
+ await drawerRow('ChatGPT 订阅')
  await until(()=>q('#subscription-accounts')&&q('.qj-main')?.getAttribute('aria-label')==='模型管理','订阅子页或顶栏错误')
  back()
  await until(()=>button('添加供应商'),'订阅返回错误')
