@@ -611,7 +611,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     if(next==='workflow'){
       quickWorkflowReturn.current=view
       openSection('生活日常')
-      setSubsection('自主生活')
+      setSubsection('工作流')
       setQuickWorkflow(true)
       setWorkflowAll(view!=='chat')
       if(view==='chat')setSettingsAssistant(person)
@@ -842,7 +842,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     onProfile:()=>topLatest.current.go('profile'),
     onOpenPhone:()=>topLatest.current.go('phone'),
     onOpenMood:()=>topLatest.current.go('phone-mood'),
-    onOpenWorkflow:()=>{topLatest.current.openShadeDestination('workflow');topLatest.current.setSubsection('自主生活')},
+    onOpenWorkflow:()=>{topLatest.current.openShadeDestination('workflow');topLatest.current.setSubsection('工作流')},
     onSwitchAssistant:()=>{const next=topLatest.current.nextChatAssistant;if(next)topLatest.current.setPerson(next)},
     onSwitchSettingsAssistant:()=>{const c=topLatest.current
       if(c.section==='生活日常'&&c.currentSettingsTab==='工作流'){
