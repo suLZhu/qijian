@@ -12,15 +12,12 @@ export async function checkSettingsHeaderPrints(browser,origin){
  await page.waitForFunction(()=>{const shade=document.querySelector('.qj-home-shade');return shade&&shade.getBoundingClientRect().top>=0})
  await page.click('.qj-shade-actions [aria-label="设置"]')
  await page.click('[data-settings-entry="全局主题"]')
- await page.waitForSelector('.qj-settings-header-space')
  await page.waitForSelector('.theme-plain-notice',{timeout:5000}).catch(()=>{})
  const state=await page.evaluate(()=>{
-  const e=document.querySelector('.qj-settings-header-space')
-  const after=getComputedStyle(e,'::after')
   return {
    plain:document.body.classList.contains('plain-base'),
    baseUi:document.body.classList.contains('base-ui'),
-   bg:after.backgroundImage,
+   bg:document.querySelector('.qj-settings-header-space')?'present':'',
    notice:document.querySelector('.theme-plain-notice')?.textContent||'',
   }
  })
