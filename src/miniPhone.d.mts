@@ -28,9 +28,9 @@ export type MiniPhoneState = {
 export declare function contrastText(bg: string): string
 export declare function normalizeMiniPhone(raw: unknown, assistants?: readonly { id: string }[]): MiniPhoneState
 export declare function spaceForAssistant(state: MiniPhoneState, assistantId: string): SpaceMeta | null
-export declare function ensureAppItems(state: MiniPhoneState, assistantId: string, widgets: readonly { id: string; title: string }[]): boolean
+export declare function ensureAppItems(state: MiniPhoneState, assistantId: string, widgets: readonly { id: string; title: string; emoji?: string }[]): boolean
 export declare function applyMiniPhoneOperation(
   state: MiniPhoneState, assistantId: string, args?: Record<string, unknown>,
-  options?: { widgets?: readonly { id: string; title: string }[]; now?: string },
+  options?: { widgets?: readonly { id: string; title: string; emoji?: string }[]; now?: string },
 ): { state: MiniPhoneState; result: Record<string, unknown>; changed: boolean }
 export declare function enterSpace(state: MiniPhoneState, spaceId: string): MiniPhoneState
