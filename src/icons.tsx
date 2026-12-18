@@ -78,8 +78,8 @@ export const IconInfo: IconComponent = props => <IconImage name="info" {...props
 export const IconBack: IconComponent = props => <IconImage name="back" {...props}/>
 export const IconChevronRight: IconComponent = props => <IconImage name="chevron-right" {...props}/>
 /**
- * 212 折叠行唯一箭头：15px 线性 SVG（真 <svg> 直子，base-layout 的
- * summary:not(:has(>svg))::after 伪箭头因此不再叠加）。
+ * 212 折叠行唯一箭头：15px 线性 SVG（真 svg 直子，base-layout 的
+ * summary 伪箭头 伪箭头因此不再叠加）。
  * 默认下向；按钮型折叠传 open 时内联旋转 180°，details 型由 CSS 路
  * 以 `details[open]>summary>.qj-chevron{transform:rotate(180deg)}` 接管。
  * leading=true 时箭头在文字左侧，间距改到右侧；两者间距都 ≥6px。

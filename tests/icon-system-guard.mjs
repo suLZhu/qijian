@@ -4,6 +4,8 @@ for(const path of ['public/msg-icons','public/icons.svg','public/ui-icons-sprite
 // Data plots, traces and illustrations are not UI glyphs. Match each
 // approved opening tag (or its specific parent) without excluding a file.
 const nonIconArt={
+  // 212 规范：折叠行唯一 15px 线性 SVG chevron 与新建 + 号（currentColor）。
+  'icons.tsx': [/<svg(?= className=\{'qj-chevron')/, /<svg(?= className=\{'qj-plus-icon')/],
   'HomeThemeScenes.tsx': [
     /<svg(?= viewBox="0 0 80 67" fill="none" aria-hidden="true">)/,
     /<svg(?= className="qj-cotton-doll" viewBox=\{viewport\} aria-hidden="true" overflow="hidden">)/,
