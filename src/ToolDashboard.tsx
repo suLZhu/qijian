@@ -295,7 +295,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
           {open && <pre className="tool-dash-detail">{JSON.stringify({ 参数: log.arguments, 结果: log.resultSummary, ...(log.errorMessage ? { 错误: log.errorMessage } : {}), ...(log.errorCode ? { 错误码: log.errorCode } : {}), 服务: log.serverName || '—', 会话: log.conversationId || '—', 开始时间: log.startedAt, 结束时间: log.finishedAt || '—' }, null, 2)}</pre>}
         </li>
       })}</ul>{logs.length > 50 && <button type="button" className="tool-dash-expand"
-        onClick={() => setShowAllLogs(v => !v)}>{showAllLogs ? '收起' : '显示全部 ' + logs.length + ' 条'}</button>}</>}
+        onClick={() => setShowAllLogs(v => !v)}>{showAllLogs ? '收起' : '显示全部 ' + logs.length + ' 条'}<QjChevron open={showAllLogs}/></button>}</>}
     <p className="tool-dash-note">记录已脱敏；超过 10 分钟未完成会标记为失败。</p></details>
 
     {/* ── Agent 运行：服务端 Runner 执行的后台任务 ── */}

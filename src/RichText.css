@@ -68,7 +68,21 @@
 
 /* 212 富文本折叠箭头只留核心层 ::after，去页内 ::before 双箭头；折叠块无灰底 */
 .rich-text details{background-color:transparent;border:none;border-radius:2px}
-.rich-text summary{padding-inline-end:22px;position:relative}
+.rich-text summary{padding-inline-end:2px;position:relative}
 .rich-text summary::before{content:none!important;background:none!important;-webkit-mask:none!important;mask:none!important}
 .rich-text details[open]>summary::before{content:none!important}
 .rich-text :is(code,pre){background-color:transparent}
+
+/* 213 富文本 Markdown details 单枚线性箭头：border 旋转画 chevron，展开转180。
+   特异性压过 base 的 summary::after content:none!important，只作用富文本作用域；
+   已带 QjChevron 的 summary（ChatHtmlPreview 查看源码）排除，不双箭头。 */
+.rich-text details:not(:has(>summary>.qj-chevron))>summary,
+body :is(.shell,.qj-preview,.qj-dialog-card) .rich-text details:not(:has(>summary>.qj-chevron))>summary{display:flex;align-items:center;gap:6px}
+.rich-text details:not(:has(>summary>.qj-chevron))>summary::after,
+body :is(.shell,.qj-preview,.qj-dialog-card) .rich-text details:not(:has(>summary>.qj-chevron))>summary::after{
+  content:""!important;display:block!important;flex:none;margin-inline-start:auto;margin-inline-end:2px;
+  inline-size:7px;block-size:7px;box-sizing:border-box;color:var(--text-secondary);
+  border-inline-end:1.5px solid currentColor;border-block-end:1.5px solid currentColor;
+  transform:rotate(45deg);transition:transform .16s ease}
+.rich-text details[open]:not(:has(>summary>.qj-chevron))>summary::after,
+body :is(.shell,.qj-preview,.qj-dialog-card) .rich-text details[open]:not(:has(>summary>.qj-chevron))>summary::after{transform:rotate(225deg)}

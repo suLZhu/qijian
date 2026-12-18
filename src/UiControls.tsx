@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
 import { IconMinus, IconPlus } from './icons'
-import './uiSystem.css'
+/* 213: 几何统一在 base-layout.css */
 
-/* 210 全站公共控件：几何在 uiSystem.css，颜色全部走主题变量。
-   开关保留原生 checkbox 语义与事件，只换渲染为 44×24 紧凑滑动开关，
+/* 210 全站公共控件：几何在 base-layout.css，颜色全部走 skin 变量。
+   开关保留原生 checkbox 语义与事件，只换渲染为 40×22 紧凑滑动开关，
    既有绑定/启停逻辑与选择器不受影响。 */
 
 export function UiSwitch({ checked, onChange, label, ariaLabel, disabled }: {

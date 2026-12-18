@@ -224,6 +224,7 @@ export function WindowHome({scrapbook=false,radio=false,gingerbread=false,sceneT
                       <span className="qj-window-stamp-art" aria-hidden="true">
                         <WindowStampArt motif={motif}/>
                       </span>
+                      <span className="qj-window-stamp-title">{session.title}</span>
                       <span className="qj-window-stamp-date">{day?<time dateTime={day.dateTime}>{day.label}</time>:<span aria-hidden="true">·</span>}</span>
                     </button>
                   })}

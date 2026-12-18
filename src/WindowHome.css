@@ -414,3 +414,40 @@ body.base-ui .qj-preview-home[data-scrapbook],.qj-preview-home[data-scrapbook]{
 }
 
 .qj-home[data-home-layout=scrapbook] .qj-home-person:not(.is-main) .qj-window-art[data-window-source]{object-fit:contain;}
+
+/* 213 素胚首页：会话入口是行式细线框（标题+日期），不依赖 base-layout
+   的装饰隐藏规则——邮票图/纸面遮罩/卡底装饰条都在这里关掉。
+   皮肤模式保持邮票原样，标题只在素胚下可见。 */
+.qj-window-stamp-title{display:none}
+body.plain-base .qj-window-card::after{content:none;display:none}
+body.plain-base .qj-window-letter{
+  min-block-size:0;padding:0;border:0;background:transparent;box-shadow:none;
+}
+body.plain-base .qj-window-letter::after{content:none;display:none}
+body.plain-base .qj-window-letter[data-empty]{min-block-size:0;padding:0}
+body.plain-base .qj-window-letter[data-empty] .qj-window-stamps{display:none}
+body.plain-base .qj-window-stamps{
+  flex-direction:column;align-items:stretch;gap:var(--space-2);
+  padding:0;overflow:visible;
+}
+body.plain-base .qj-window-stamps .qj-window-stamp{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto;
+  align-items:center;column-gap:var(--space-2);
+  flex:none;inline-size:auto;block-size:auto;min-block-size:40px;
+  padding:8px 12px;text-align:start;
+  border:1px solid var(--skin-line-divider,var(--border-color));border-radius:2px;
+  background:transparent;box-shadow:none;
+  color:var(--skin-text-primary,var(--text-primary));
+}
+body.plain-base .qj-window-stamp::before{content:none;display:none}
+body.plain-base .qj-window-stamp-art{display:none}
+body.plain-base .qj-window-stamp-title{
+  display:block;grid-column:1;grid-row:1;min-inline-size:0;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:var(--type-caption);line-height:1.35;
+}
+body.plain-base .qj-window-stamp[data-unread] .qj-window-stamp-title{font-weight:600}
+body.plain-base .qj-window-stamps .qj-window-stamp .qj-window-stamp-date{
+  grid-column:2;grid-row:1;justify-self:end;white-space:nowrap;
+  color:var(--skin-text-muted,var(--text-secondary));font-size:var(--type-meta);
+}

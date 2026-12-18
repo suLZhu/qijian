@@ -73,3 +73,7 @@
 .qj-preview .mcp-card-owner .soft-select-trigger{min-block-size:var(--ui-control-height,32px)}
 .mcp-list-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-block-end:12px}
 .mcp-list-head :is(.mcp-notion-link,.mcp-latent-link){min-block-size:36px}
+
+/* 213 连接/重新授权裸字按钮补断角框 */
+.mcp-notion-link,.mcp-latent-link{border:none;border-radius:2px;background-color:transparent;padding:0 10px;min-block-size:var(--ui-control-height,32px);cursor:pointer;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.qj-preview .resource-library .mcp-card-row[data-notion] .mcp-notion-link,.qj-preview .resource-library .mcp-card-row[data-latent] .mcp-latent-link{padding:0 8px}

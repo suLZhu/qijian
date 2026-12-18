@@ -76,7 +76,6 @@
 .backup-row-head::-webkit-details-marker{display:none}
 .backup-row-head .backup-kind-text b{font-size:var(--type-item,15px)}
 .backup-row-head :is(svg,img){flex:none;color:var(--muted,#81786d);transition:transform .15s}
-.backup-row[open] .backup-row-head :is(svg,img){transform:rotate(90deg)}
 
 /* 212 备份：底部入口（旧快照/分项/Operit/警告）与状态/自动卡外框统一断角、无底色 */
 .backup-center :is(.backup-status,.backup-auto-card,.backup-row,.backup-warning){border:none!important;border-radius:2px;background-color:transparent;box-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
@@ -90,3 +89,7 @@
 .backup-center :is(.backup-row-head,.backup-files-head)::after{content:none!important}
 .backup-center .backup-auto-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;min-block-size:var(--ui-row-height,44px)}
 .backup-center .backup-auto-toggle>input{order:2;margin-inline-start:auto;flex:none}
+
+/* 213 备份表格子裸字按钮补断角框（全部格已有框后去下划线） */
+.backup-table-cell{border:none;border-radius:2px;background-color:transparent;padding:0 8px;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.backup-table-all{text-decoration:none}

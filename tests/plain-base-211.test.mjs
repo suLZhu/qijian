@@ -72,3 +72,13 @@ test('212 全白通透+紧致瘦身+装饰槽+单箭头', () => {
     assert.ok(layout.includes(cls), '外壳缺少装饰槽 ' + cls)
   assert.match(read('src/icons.tsx'), /export function QjChevron/)
 })
+
+test('213 四层间距+箭头恢复+细线外框', () => {
+  const css = read('src/base-layout.css')
+  for (const token of ['--ui-header-height:44px','--ui-tab-primary-height:35px','--ui-tab-secondary-height:31px','--ui-group-title-top:17px','--ui-group-title-bottom:6px','--ui-switch-row-height:35px','--ui-field-height:30px','--ui-row-height:37px','details>summary>.qj-chevron','order:2;margin-inline-start:auto','max-block-size:36vh'])
+    assert.ok(css.includes(token), 'base 缺少 ' + token)
+  assert.doesNotMatch(css, /\.qj-window-stamp\{display:none/)
+  assert.doesNotMatch(read('src/UiControls.tsx'), /uiSystem\.css/)
+  assert.match(read('android/app/build.gradle'), /versionCode 213/)
+  assert.match(read('android/app/build.gradle'), /6\.62-test/)
+})

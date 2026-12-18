@@ -4,6 +4,7 @@ import { saveChatDisplay } from './chatDisplayPrefs.mjs'
 import { SoftSelect } from './SoftSelect'
 import type {ReactNode} from 'react'
 import './ToolsSettings.css'
+import { QjChevron } from './icons'
 export function SettingsTools(){
  const prefs=useChatDisplay()
  return <div className="qj-autonomy-settings">
@@ -20,7 +21,7 @@ export function ReservedAutonomy({renderExisting,defaultOpen=false}:{renderExist
  const [managing,setManaging]=useState(defaultOpen)
  return <section className="qj-autonomy-reserved" aria-label="自主生活">
    <p>此处预留自主生活入口。进入这里不会开启自动感知或更改已有设置。</p>
-   {renderExisting&&<><button type="button" className="qj-autonomy-reserved-action" aria-expanded={managing} onClick={()=>setManaging(v=>!v)}>{managing?'收起已有设置':'查看已有设置'}</button>
+   {renderExisting&&<><button type="button" className="qj-autonomy-reserved-action" aria-expanded={managing} onClick={()=>setManaging(v=>!v)}>{managing?'收起已有设置':'查看已有设置'}<QjChevron open={managing}/></button>
      {managing&&<div className="qj-autonomy-existing">{renderExisting()}</div>}</>}
  </section>
 }

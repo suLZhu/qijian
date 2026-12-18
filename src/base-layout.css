@@ -11,12 +11,22 @@
   --ui-card-pad:14px 16px;
   --ui-card-pad-compact:10px 12px;
   --ui-section-gap:15px;
-  --ui-row-gap:9px;
+  --ui-header-height:44px;
+  --ui-tab-primary-height:35px;
+  --ui-tab-secondary-height:31px;
+  --ui-tab-stack-gap:2px;
+  --ui-group-title-top:17px;
+  --ui-group-title-bottom:6px;
+  --ui-switch-row-height:35px;
+  --ui-field-height:30px;
+  --ui-form-row-gap:7px;
+  --ui-list-action-gap:12px;
+  --ui-row-gap:7px;
   --ui-title-gap:5px;
   --ui-tab-gap:10px;
   --ui-tab-item-gap:5px;
   --ui-control-height:32px;
-  --ui-row-height:44px;
+  --ui-row-height:37px;
   --ui-switch-w:40px;
   --ui-switch-h:22px;
   --ui-check-size:18px;
@@ -1310,7 +1320,7 @@ body .qj-preview .qj-shade-handle :is(svg,.ui-icon-image){inline-size:12px!impor
 /* 212 自查修正2：索引签不是把手，恢复26/32宽60高；素胚隐藏空邮票框 */
 body .qj-preview .mini-space-tabs button.mini-space-tab{inline-size:26px!important;block-size:60px!important;min-inline-size:26px!important;min-block-size:60px!important}
 body .qj-preview .mini-space-tabs button.mini-space-tab.is-active{inline-size:32px!important;min-inline-size:32px!important}
-body.plain-base .qj-window-stamp{display:none!important}
+/* 213: 邮票是会话入口，恢复显示（标题+日期行式入口） */
 /* 212 自查修正3：保存配置白字、Token选中断角黑线 */
 body .qj-preview .media-settings-actions>button:first-child{color:var(--skin-accent-text)!important}
 body.plain-base .qj-preview .qj-token-periods button[aria-selected="true"]{
@@ -1322,3 +1332,235 @@ body.plain-base .qj-preview .qj-token-periods button[aria-selected="true"]{
 }
 /* 212 自查修正4：小手机内容右留白避开索引签 */
 body .qj-preview .mini-space-canvas{padding-inline-end:40px}
+
+/* ================= 213 全仓通用规范层 =================
+   四层分级间距（组内紧/组间松）+ 折叠箭头恢复 + 细线外框恢复。
+   原则：不要灰白底色块 ≠ 不要边框线条和折叠箭头。
+   本段是全局基类层，覆盖全仓路由与弹窗，禁止按页面打补丁。 */
+
+/* ---- L1 顶部标题栏：高44 + 底1px线紧接内容 ---- */
+body.plain-base .qj-preview .qj-topbar{
+  --qj-header-row:var(--ui-header-height);
+  min-block-size:calc(var(--ui-header-height) + var(--qj-header-safe,0px));
+  border-block-end:1px solid var(--skin-line-divider);
+  margin-block-end:0;
+}
+body.plain-base .qj-preview .qj-topbar.qj-home-topbar{border-block-end:1px solid var(--skin-line-divider)}
+/* 内容区顶距收紧：页签/首内容与标题栏之间不再叠大空白 */
+body.plain-base .qj-preview .qj-page{padding-block-start:10px}
+
+/* ---- L2 页签栏：一级35 / 二级31 / 层间2 / 到首内容10 ---- */
+body.plain-base .qj-preview :is(.qj-settings-tabs,.ap-tabs,.ui-tabs-primary,.workflow-assistant-strip){
+  margin-block:0 var(--ui-tab-gap);padding-block:0;gap:var(--ui-tab-item-gap);
+  border-block-end:1px solid var(--skin-line-divider);background:transparent!important;
+}
+body.plain-base .qj-preview :is(.qj-settings-tabs,.ap-tabs,.ui-tabs-primary,.workflow-assistant-strip) button{
+  block-size:var(--ui-tab-primary-height);min-block-size:var(--ui-tab-primary-height);
+  min-height:var(--ui-tab-primary-height);padding:0 6px;background:transparent!important;
+}
+body.plain-base .qj-preview :is(.ui-tabs-secondary,.vendor-tabs,.vendor-add-tabs,.mep-tabs,.emoji-picker-tabs,.library-filter-tabs,.qj-token-periods){
+  margin-block:0 var(--ui-tab-gap);padding-block:0;gap:var(--ui-tab-item-gap);
+  border-block-end:1px solid var(--skin-line-divider);background:transparent!important;
+}
+body.plain-base .qj-preview :is(.ui-tabs-secondary,.vendor-tabs,.vendor-add-tabs,.mep-tabs,.emoji-picker-tabs,.library-filter-tabs,.qj-token-periods) button{
+  block-size:var(--ui-tab-secondary-height);min-block-size:var(--ui-tab-secondary-height);
+  min-height:var(--ui-tab-secondary-height);padding:0 6px;background:transparent!important;
+}
+/* 双层页签：上层只留2px层间，下层负责到首内容的10px */
+body.plain-base .qj-preview :is(.qj-settings-tabs,.ap-tabs,.ui-tabs-primary,.workflow-assistant-strip):has(+ :is(.ui-tabs-secondary,.vendor-tabs,.library-filter-tabs,.qj-token-periods,.workflow-tabs,.settings-detail,.vendor-card,.resource-library)){
+  margin-block-end:var(--ui-tab-stack-gap);
+}
+/* 页签后首块内容：清自身顶距，10px 由页签 margin 唯一承担 */
+body.plain-base .qj-preview :is(.qj-settings-tabs,.ap-tabs,.ui-tabs-primary,.ui-tabs-secondary,.vendor-tabs,.library-filter-tabs,.qj-token-periods)+ :is(*){
+  margin-block-start:0;
+}
+body.plain-base .qj-preview :is(.vendor-card,.resource-library):has(> :is(.vendor-tabs,.library-filter-tabs):first-child){
+  padding-block-start:0;gap:0;
+}
+/* 吸顶页签：相对滚动区 top:0（标题栏在滚动区外，禁止 top:44），实底防透字 */
+body.plain-base .qj-preview .qj-settings-tabs{
+  position:sticky;top:0;z-index:3;background:var(--skin-canvas-bg)!important;
+}
+
+/* ---- L3 分组小标题：上17 / 下6，首个清上距 ---- */
+body.plain-base .qj-preview :is(
+  .settings-form h3,.theme-page h3,.mep-section,.wm-group-title,
+  .memory-config-group h3,.qj-autonomy-group h3,.qj-token-summary h3,
+  .qj-usage-source>h3,.qj-relay-monitor>h3,.vendor-config-section-title,
+  .workflow-block>h3,.settings-section-title,.qj-section-title
+){
+  margin:var(--ui-group-title-top) 0 var(--ui-group-title-bottom);
+  padding-block:0;font-size:13px;font-weight:650;color:var(--skin-text-secondary);
+}
+body.plain-base .qj-preview :is(.settings-form,.theme-page,.memory-config-group,.workflow-block)> :is(h3,.wm-group-title,.mep-section):first-child{
+  margin-block-start:0;
+}
+
+/* ---- L4 内容行：单行37 / 开关行35 / 表单控件30 ---- */
+body.plain-base .qj-preview :is(
+  .ui-row,.qj-row,.memory-item,.memory-diary-day>header,.syscap-row,
+  .backup-auto-toggle,.backup-kind,.backup-row-head,.resource-row,
+  .model-sheet-row,.model-sheet-pick,.qj-settings-disclosure>summary,
+  .mcp-group-head,.mcp-card-row,.worldbook-card-head,.worldbook-history>summary,
+  .worldbook-group-head,.worldbook-toolbar,.skill-record>summary,
+  .workflow-alarm>summary,.workflow-alarm-more>summary,.qj-field-row,
+  .qj-about-version,.theme-pack-main,.account-row,.route-item
+){
+  min-block-size:var(--ui-row-height);min-height:var(--ui-row-height);
+  padding-block:6px;box-sizing:border-box;
+}
+body.plain-base .qj-preview :is(
+  .settings-form-switch,.memory-auto-switch,.vendor-config-switch,
+  .tool-dash-auto,.update-auto,.mep-tool-row,.world-switch-row,
+  .chat-display-option,.qj-switch-row,.workflow-check
+){
+  min-block-size:var(--ui-switch-row-height);min-height:var(--ui-switch-row-height);
+  padding-block:4px;box-sizing:border-box;
+}
+body.plain-base .qj-preview .chat-display-checks{gap:5px 12px}
+body.plain-base .qj-preview :is(.settings-form,.chat-display-selects,.world-editor-grid,.memory-auto-fields){
+  gap:var(--ui-form-row-gap);
+}
+body.plain-base .qj-preview :is(input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=hidden],[type=button],[type=submit]),select):not(.qj-compose-input,.qj-phone-space input),
+body.plain-base .qj-dialog-card :is(input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=hidden]),select){
+  block-size:var(--ui-field-height)!important;min-block-size:var(--ui-field-height)!important;
+  min-height:var(--ui-field-height)!important;
+}
+body.plain-base .qj-preview .soft-select-trigger{
+  block-size:var(--ui-field-height)!important;min-block-size:var(--ui-field-height)!important;
+  min-height:var(--ui-field-height)!important;
+}
+/* 列表/分割线下方独立操作按钮：上方保留12px */
+body.plain-base .qj-preview :is(
+  .theme-pack-actions,.media-settings-actions,.resource-form-actions,
+  .character-actions,.syscap-foot,.backup-big-actions,.world-save-actions,
+  .workflow-create,.qj-window-actions,.memory-auto-actions
+){margin-block-start:var(--ui-list-action-gap)}
+
+/* ---- 折叠箭头：summary 全局 flex，单枚 chevron 右置 ---- */
+body.plain-base :is(.qj-preview,.qj-dialog-card) details>summary:not(.memory-record-summary,.qj-usage-model-head){
+  display:flex;align-items:center;gap:9px;cursor:pointer;list-style:none;
+  min-block-size:var(--ui-row-height);min-height:var(--ui-row-height);
+  padding-block:6px;box-sizing:border-box;
+}
+body.plain-base :is(.qj-preview,.qj-dialog-card) details>summary>.qj-chevron{
+  order:2;margin-inline-start:auto;flex:none;
+}
+body.plain-base :is(.qj-preview,.qj-dialog-card) details>summary>.qj-disclosure-label{
+  order:1;flex:1;min-inline-size:0;
+}
+body.plain-base details[open]>summary>.qj-chevron{transform:rotate(180deg)}
+/* 按钮型折叠（JSX 补 QjChevron 后）：箭头右置 */
+body.plain-base .qj-preview button:has(>.qj-chevron){display:inline-flex;align-items:center;gap:6px}
+body.plain-base .qj-preview button[aria-expanded="true"]>.qj-chevron{transform:rotate(180deg)}
+
+/* ---- 细线外框恢复：按钮/卡片/区块四边断角细线，背景透明 ---- */
+.qj-btn,.qj-btn-secondary,.qj-chip,.ui-btn,.ui-tag{
+  --bc-color:var(--skin-line-color);--bc-gap:8px;
+  background-color:transparent;
+  background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);
+  background-position:top center,bottom center,left center,right center;
+  background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));
+  background-repeat:no-repeat;
+}
+.qj-chip.is-active,.ui-btn.is-active,.ui-tag.is-active{--bc-color:var(--skin-line-active)}
+body.plain-base .qj-preview :is(
+  .qj-card,.ui-card,.setting-card,.settings-inner-card,.settings-module-card,
+  .vendor-card,.vendor-model-card,.worldbook-entry-card,.memory-item,
+  .backup-status,.backup-auto-card,.tool-dash-item,.resource-row,.route-item,
+  .account-row,.life-workflow-card,.workflow-node,.project-card,.mep-card,
+  .sub-account-card,.tool-dash-stats>div,.syscap-list,.memory-auto
+){
+  --bc-color:var(--skin-line-color);--bc-gap:10px;
+  background-color:transparent!important;
+  background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%)!important;
+  background-position:top center,bottom center,left center,right center!important;
+  background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap))!important;
+  background-repeat:no-repeat!important;box-shadow:none!important;
+}
+/* 跳转入口：右侧线性 > 提示（已有图标的行不重复） */
+body.plain-base .qj-preview :is(.vendor-kelivo-provider-row,.theme-pack-main,.resource-row,.mcp-card-row){
+  position:relative;
+}
+/* 深色主按钮：文本与图标强制纯白（mask 图标走 --theme-icon-color） */
+body.plain-base .qj-preview :is(
+  .qj-btn-primary,.ui-btn-primary,.qj-pill--primary,.qj-send,.vendor-submit,
+  .qj-dialog-primary,.backup-big-main,.backup-save,.workflow-create,
+  .media-settings-actions>button:first-child,.resource-form button[type=submit],
+  .vendor-import-actions .primary,.app-lock-pin button
+){
+  color:var(--skin-accent-text)!important;--theme-icon-color:var(--skin-accent-text);
+}
+body.plain-base .qj-preview :is(.qj-btn-primary,.ui-btn-primary,.workflow-create) :is(svg,span){
+  color:var(--skin-accent-text);
+}
+
+/* ---- 聊天：工具面板缩小加框 / 气泡细线 / 头像素胚框 ---- */
+body.plain-base .qj-preview .qj-binding-tray{
+  border-block-start:1px solid var(--skin-line-divider);
+  max-block-size:36vh;overflow-y:auto;padding:10px 16px;
+  --bc-color:var(--skin-line-color);--bc-gap:10px;
+  background-color:var(--skin-bg-overlay)!important;
+  background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%)!important;
+  background-position:top center,bottom center,left center,right center!important;
+  background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap))!important;
+  background-repeat:no-repeat!important;
+}
+body.plain-base .qj-preview .qj-binding-tray .binding-tag{
+  min-block-size:31px;min-height:31px;padding:4px 10px;
+}
+body.plain-base .qj-preview .qj-binding-tray :is(.binding-switch,.mcp-card-switch,.tray-switch){
+  inline-size:34px;block-size:18px;min-inline-size:34px;min-block-size:18px;
+}
+body.plain-base .qj-preview .qj-binding-tray :is(.binding-switch,.mcp-card-switch,.tray-switch)::after{
+  inline-size:14px!important;block-size:14px!important;
+}
+body.plain-base .qj-preview .qj-binding-tray :is(.binding-switch,.mcp-card-switch,.tray-switch):checked::after{
+  transform:translateY(-50%) translateX(16px);
+}
+body.plain-base .qj-preview :is(.qj-ai-bubble,.qj-message-content>p){
+  border:1px solid var(--skin-line-divider);border-radius:2px;background:transparent!important;
+}
+body.plain-base .qj-preview .qj-avatar{
+  border:1px solid var(--skin-line-color);box-sizing:border-box;
+}
+body.plain-base .qj-preview .qj-avatar::after{content:none!important;background-image:none!important}
+
+/* ---- 首页会话入口 / 小手机入口格钳制 ---- */
+body.plain-base .qj-preview .qj-window-card::after{display:none!important}
+body.plain-base .qj-preview .mini-canvas-grid :is(.mini-item-icon,.mini-item-folder){
+  grid-column:span 1;grid-row:span 1;
+}
+/* 213 自查补：其余深底活代码的透明字一并收口纯白 */
+body.plain-base .qj-preview :is(.msg-check.on,.message-edit-actions .primary,.usage-person.active,.cw-circle.send,.home-today .home-pill.unread,.pending-card-actions .pending-send,.phone-live-hangup>span){
+  color:var(--skin-accent-text)!important;--theme-icon-color:var(--skin-accent-text);
+}
+/* 213 截图自查修正（逐张看图后）：
+   1 首页顶栏无标题，不吃 L1 的 44 高与底线，恢复 24 空行；
+   2 设置目录跳转箭头靠右；3 世界书分组折叠箭头单枚靠右；
+   4 记忆记录工具栏收紧（纯图标钮裸置是 @layer 既定设计，不回框）；
+   5 小手机公共入口长标签在格内换行。 */
+body.plain-base .qj-preview .qj-topbar.qj-home-topbar{
+  --qj-header-row:var(--space-6);
+  min-block-size:calc(var(--space-6) + var(--qj-header-safe,0px));
+  border-block-end:none;
+}
+body.plain-base .qj-preview .qj-row-group .qj-row{display:flex;align-items:center;gap:8px}
+body.plain-base .qj-preview .qj-row-group .qj-row>i{margin-inline-start:auto;display:inline-flex;flex:none}
+body.plain-base .qj-preview .worldbook-group-head{display:flex;align-items:center;gap:8px}
+body.plain-base .qj-preview .worldbook-group-head>button{flex:1;display:flex;align-items:center;gap:6px;min-inline-size:0}
+body.plain-base .qj-preview .worldbook-group-head>button>.qj-chevron--leading{order:3;margin-inline-start:auto!important;margin-inline-end:0!important}
+body.plain-base .qj-preview .worldbook-group-head>button>small{order:2}
+body.plain-base .qj-preview .memory-governance{gap:8px}
+body.plain-base .qj-preview .memory-record-tools button{min-block-size:28px;min-height:28px;padding:2px 10px}
+body.plain-base .qj-preview .mini-public-apps>button.mini-public-app{min-inline-size:0}
+body.plain-base .qj-preview .mini-public-app-name{white-space:normal;overflow-wrap:anywhere;min-inline-size:0}
+/* 213 自查补2：托盘迷你开关34x18压过通用开关尺寸；预览气泡同细线；工作流卡底栏不挤碎 */
+body.plain-base .qj-preview .qj-binding-tray input.tray-switch.binding-switch{
+  inline-size:34px!important;block-size:18px!important;min-inline-size:34px!important;min-block-size:18px!important;
+}
+body.plain-base .qj-preview .chat-display-preview .cdp-bubble{
+  border:1px solid var(--skin-line-divider);border-radius:2px;background:transparent;
+}
+body.plain-base .qj-preview .life-workflow-foot{flex-wrap:wrap;row-gap:2px}
+body.plain-base .qj-preview .life-workflow-result{flex:1 1 55%}

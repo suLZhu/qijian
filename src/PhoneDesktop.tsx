@@ -1,5 +1,5 @@
 import {QjChevron,IconArchive,IconBook,IconCalendar,IconChat,IconClock,IconFolder,IconGamepad,IconHeart,IconMoon,IconMusic,IconPhone,IconPhoto,IconSun} from './icons'
-import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react'
+import {cloneElement,isValidElement,useEffect,useLayoutEffect,useRef,useState,type CSSProperties,type ReactElement,type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
 import {importPhoneLayout,serializePhoneLayoutForStorage,phoneLayoutKey,type WidgetItem} from './phoneGrid.mjs'
 import {changePhoneWidget,phoneLauncherIds,type PhoneWidgetRequest} from './phoneWidgetIdentity.mjs'
@@ -351,6 +351,12 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     ['--text-secondary' as string]:space.themeTextColor||undefined,
     ['--muted' as string]:space.themeTextColor||undefined,
   }
+  // 公共页糖罐入口：注入 PhoneCalendar 的 .mini-public-apps 网格，与小游戏同排 1x1。
+  const publicSugar=sugarOwner?<button type="button" className="mini-public-sugar mini-public-app" aria-label="糖罐"
+    onClick={()=>onSelect({owner:sugarOwner,id:'sugar-jar',title:'糖罐',builtin:'sugar-jar'})}>
+    <span className="mini-public-app-icon" aria-hidden="true">{detailIcons?<span className="phone-enamel-icon"><IconArchive size={22}/></span>:<IconArchive size={22}/>}</span>
+    <span className="mini-public-app-name">糖罐</span>
+  </button>:undefined
   const spaceTabs=<nav className="mini-space-tabs" aria-label="小手机空间"
     data-folder-open={openFolder&&!selected||undefined} style={tabHost?.vars}>
     {SPACE_IDS.map(id=>{
@@ -388,12 +394,9 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
         : space.id==='public' ? <>
           <div ref={launcherScroll} className="phone-launcher-scroll mini-space-scroll"
             onScroll={event=>{scrollTops.current[mini.activeSpaceId]=event.currentTarget.scrollTop}}>
-            {desktopTop}
-            {sugarOwner&&<button type="button" className="mini-public-sugar" aria-label="糖罐"
-              onClick={()=>onSelect({owner:sugarOwner,id:'sugar-jar',title:'糖罐',builtin:'sugar-jar'})}>
-              {detailIcons?<span className="phone-enamel-icon" aria-hidden="true"><IconArchive size={24}/></span>:<IconArchive size={24}/>}
-              <span>糖罐</span>
-            </button>}
+            {isValidElement(desktopTop)
+              ? cloneElement(desktopTop as ReactElement<{publicApps?:ReactNode}>,{publicApps:publicSugar})
+              : <>{desktopTop}{publicSugar&&<div className="mini-public-apps">{publicSugar}</div>}</>}
           </div>
         </> : <>
           <div ref={launcherScroll} className="phone-launcher-scroll mini-space-scroll"

@@ -129,7 +129,6 @@
 .memory-record-summary-text{font-size:var(--type-item);min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .memory-record-date{color:var(--text-secondary);font-size:var(--type-meta);font-variant-numeric:tabular-nums;white-space:nowrap}
 .memory-record-caret{justify-self:center;color:var(--text-secondary)}
-.memory-record-details[open] .memory-record-caret{transform:rotate(90deg)}
 .memory-record-expanded{
   display:grid;justify-items:start;gap:var(--space-1-half);
   margin:0 0 var(--space-3) var(--space-2);
@@ -221,3 +220,6 @@
 .memory-dream-schedule>label>input[type=checkbox]{order:2;margin-inline-start:auto;flex:none}
 .memory-dream-schedule>span{display:flex;align-items:center;justify-content:space-between;gap:12px;min-block-size:var(--ui-row-height,44px)}
 .memory-advanced-content .memory-panel-section details>summary::after,.memory-auto-custom>summary::after{content:none!important;background:none!important;-webkit-mask:none!important;mask:none!important}
+
+/* 213 记忆记录工具裸字按钮补断角框 */
+.memory-record-tools button{border:none;border-radius:2px;background-color:transparent;cursor:pointer;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}

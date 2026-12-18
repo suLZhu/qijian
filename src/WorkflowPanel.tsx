@@ -101,7 +101,7 @@ function WorkflowList({people,scope,defaultAssistant,onTrialRun}:{people:{id:str
     {wake?.available&&!wake.exact&&<p className="workflow-note">精确闹钟还没授权，后台唤醒可能不准时。<button type="button" onClick={()=>void openExactAlarmSettings()}>去授权</button></p>}
     {form&&<WorkflowForm form={form} setForm={setForm} people={people} saveForm={saveForm}/>}
     {!cards.length&&!form&&<p className="workflow-note workflow-empty">现在没有任何工作流。聊起来时他们会自己定。</p>}
-    {cards.map((w:any)=><WorkflowCard key={w.assistantId+':'+w.id} w={w} onOpen={()=>setOpenKey(w.assistantId+':'+w.id)} onToggle={()=>toggle(w)}/>)}
+    {!form&&cards.map((w:any)=><WorkflowCard key={w.assistantId+':'+w.id} w={w} onOpen={()=>setOpenKey(w.assistantId+':'+w.id)} onToggle={()=>toggle(w)}/>)}
     {!form&&<button type="button" className="qj-btn-primary workflow-create" aria-label="新建工作流" onClick={openNew}><span className="workflow-create-plus" aria-hidden="true"><QjPlusIcon size={16}/></span><span className="workflow-create-label">新建工作流</span></button>}
   </section>
 }
@@ -188,23 +188,23 @@ function WorkflowNodeGraph({w,trial,onBack,onToggle,onTrial,onEdit,onDelete,form
       <button type="button" role="switch" aria-checked={!w.paused} aria-label={(w.paused?'启用':'停用')+w.name}
         className={'life-workflow-switch'+(w.paused?'':' on')} onClick={onToggle}><i/></button>
     </header>
-    <div className="workflow-canvas">
+    {!form&&<div className="workflow-canvas">
       {nodes.map((node,i)=><div key={i} className="workflow-node-wrap">
         {i>0&&<div className="workflow-link"><span>成功后</span></div>}
         <div className={'workflow-node ui-broken-box ui-broken-box--card '+node.cls}><small>{node.tag}</small><b>{node.text}</b></div>
       </div>)}
-    </div>
-    <div className="workflow-alarm-actions">
+    </div>}
+    {!form&&<div className="workflow-alarm-actions">
       {onTrial&&<button type="button" className="ui-btn" disabled={trial==='running'} onClick={onTrial}>{trial==='running'?'试运行中…':'试运行'}</button>}
       {onEdit&&<button type="button" className="ui-btn" onClick={onEdit}>编辑</button>}
       {onDelete&&<button type="button" className="ui-btn-danger" onClick={onDelete}>删除</button>}
-    </div>
-    {trial&&trial!=='running'&&<p className="workflow-note" role="status">{trial}</p>}
+    </div>}
+    {!form&&trial&&trial!=='running'&&<p className="workflow-note" role="status">{trial}</p>}
     {form&&<WorkflowForm form={form} setForm={setForm} people={people} saveForm={saveForm}/>}
-    {!!w.steps?.length&&<details className="workflow-receipt"><summary><span className="qj-disclosure-label">步骤详情</span><QjChevron/></summary>
+    {!form&&!!w.steps?.length&&<details className="workflow-receipt"><summary><span className="qj-disclosure-label">步骤详情</span><QjChevron/></summary>
       <div className="workflow-receipt-content"><ol>{w.steps.map((st:any,i:number)=><li key={i}><p className="workflow-receipt-text">{st.text}</p></li>)}</ol></div>
     </details>}
-    {!!w.runs?.length&&<details className="workflow-receipt"><summary><span className="qj-disclosure-label">执行记录</span><QjChevron/></summary>
+    {!form&&!!w.runs?.length&&<details className="workflow-receipt"><summary><span className="qj-disclosure-label">执行记录</span><QjChevron/></summary>
       <div className="workflow-receipt-content"><ol>{[...w.runs].reverse().map((r:any,i:number)=><li key={i}>
         <b>{fmtAt(r.at)}{r.trial?' · 试运行':''}{r.failed?' · 没跑成':''}</b>
         <small>调用工具 {r.toolCalls||0} 次{r.nextWakeAt?' · 下次唤醒 '+fmtAt(r.nextWakeAt):''}</small>

@@ -4233,7 +4233,7 @@ export default function App() {
     launchIntro
     vendorPageTitle={vendorPageTitle}
     homeLayout={skinPack?.tokens['--home-layout']}
-    avatarFrameTheme={avatarFrameThemeForPack(skinPack?.id)}
+    avatarFrameTheme={ENABLE_THEME_SKINS?avatarFrameThemeForPack(skinPack?.id):undefined}
     homeWindowArt={themeWindowArt(skinPack)}
     stitchLayout={skinPack?.tokens['--bubble-stitch-layout']}
     radioAssistant={skinPack?.tokens['--home-layout']==='radio'}

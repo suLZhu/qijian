@@ -48,7 +48,7 @@
   --space-2-half:calc(var(--space-2) + var(--space-half));
   --ui-check-size:18px; --range-track-size:var(--space-1);
   --range-track:color-mix(in srgb,var(--border-color),var(--text-secondary) 28%);
-  --ui-control-height:36px; --ui-row-height:44px; --ui-section-gap:14px;
+  --ui-control-height:32px; --ui-row-height:37px; --ui-section-gap:14px;
   --ui-content-gutter:16px; --ui-copy-line:1.45;
   /* One shade for dialog and sheet backdrops. Theme packs can override it. */
   --scrim:color-mix(in srgb,var(--text-primary) 30%,var(--transparent));

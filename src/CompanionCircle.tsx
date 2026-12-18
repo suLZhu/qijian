@@ -12,9 +12,9 @@ import {MessageToolTrace} from './MessageToolTrace'
 import {callsForReply,useToolCalls} from './toolCalls'
 import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
 import {ChatWaitingIndicator} from './ChatWaitingIndicator'
-import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,Fragment} from 'react'
+import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,Fragment,type ReactNode} from 'react'
 import {ExpandableTextarea} from './ExpandableTextarea'
-import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconExpand,IconChevronRight,IconGamepad,IconMore,IconPhoto,IconPlus,IconSend,IconShare,IconTrash} from './icons'
+import {IconArrowBottom,IconBack,IconCheck,IconClose,IconEmoji,IconMic,IconCalendar,IconChevronRight,IconGamepad,IconMore,IconPhoto,IconPlus,IconSend,IconShare,IconTrash} from './icons'
 import {ChatNotebookButton} from './ChatNotebook'
 import {EmojiPicker} from './EmojiPicker'
 import {groupStickerParts} from './chatStickerDisplay.mjs'
@@ -83,7 +83,7 @@ function MiniCalendar({todos,onOpen}:{todos:Todo[];onOpen:()=>void}){
   const openDays=new Set(todos.filter(row=>!row.done).map(row=>row.day))
   const todayTodos=todos.filter(row=>row.day===today&&!row.done)
   return <button type="button" className="qj-circle-mini-calendar" aria-label="放大小日历" aria-haspopup="dialog" onClick={onOpen}>
-    <span className="qj-circle-mini-title"><b>{now.getMonth()+1}月</b><IconExpand size={13}/></span>
+    <span className="qj-circle-mini-title"><b>{now.getMonth()+1}月</b></span>
     <span className="qj-circle-mini-grid" aria-hidden="true">
       {Array.from('一二三四五六日').map(day=><small key={day}>{day}</small>)}
       {circleMonthDays(circleMonth(now)).map((day,i)=><span key={day||i} data-today={day===today||undefined}
@@ -140,7 +140,7 @@ function CircleCalendar({todos,save}:{todos:Todo[];save:(change:(old:Todo[])=>To
   </section>
 }
 
-export function PhoneCalendar({assistants}:{assistants:Member[]}){
+export function PhoneCalendar({assistants,publicApps}:{assistants:Member[];publicApps?:ReactNode}){
   const [error,setError]=useState('')
   const [todos,saveTodos]=useRows<Todo>(TODOS,isTodo,setError)
   const [panel,setPanel]=useState<'calendar'|'games'|null>(null)
@@ -152,7 +152,13 @@ export function PhoneCalendar({assistants}:{assistants:Member[]}){
   return <div className="qj-phone-calendar">
     <MiniCalendar todos={todos} onOpen={()=>setPanel('calendar')}/>
     {panel==='calendar'&&<PaperPanel title="小日历" onClose={close}><CircleCalendar todos={todos} save={saveTodos}/>{error&&<p role="alert">{error}</p>}</PaperPanel>}
-    <button type="button" className="qj-action qj-circle-game" onClick={()=>setPanel('games')}><IconGamepad size={17}/>小游戏与自主足迹</button>
+    <div className="mini-public-apps">
+      <button type="button" className="qj-action qj-circle-game mini-public-app" onClick={()=>setPanel('games')}>
+        <span className="mini-public-app-icon" aria-hidden="true"><IconGamepad size={22}/></span>
+        <span className="mini-public-app-name">小游戏与自主足迹</span>
+      </button>
+      {publicApps}
+    </div>
     {panel==='games'&&<PaperPanel title="小游戏与自主足迹" onClose={close}>
       {invites.length?invites.map(({member,game})=><article className="qj-circle-post" key={member.id}><Face member={member}/><div><strong>{member.name}</strong><p>{game.text}</p><time dateTime={game.at}>{dateTime(game.at)}</time></div></article>):<p>还没有新的游戏邀约。</p>}
     </PaperPanel>}

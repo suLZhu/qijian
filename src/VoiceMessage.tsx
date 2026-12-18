@@ -1,5 +1,5 @@
 import {useEffect,useId,useRef,useState} from 'react'
-import {IconWarning} from './icons'
+import {IconWarning,QjChevron} from './icons'
 import './VoiceMessage.css'
 import {voiceRecognitionNotice,type VoiceRecognitionFailure} from './voiceRecognitionFallback.mjs'
 
@@ -86,7 +86,7 @@ function VoicePlayer({src,transcript,autoPlay,recognitionFailure,onConfigureHear
     </span>}
     {savedText&&<button type="button" className="qj-voice-text-toggle"
       aria-expanded={showText} aria-controls={showText?transcriptId:undefined}
-      onClick={event=>{event.stopPropagation();setShowText(value=>!value)}}>{showText?'收起文字':'转文字'}</button>}
+      onClick={event=>{event.stopPropagation();setShowText(value=>!value)}}>{showText?'收起文字':'转文字'}<QjChevron open={showText}/></button>}
     {savedText&&showText&&<span id={transcriptId} className="qj-voice-transcript">{savedText}</span>}
     {src&&<audio className="qj-voice-audio" ref={audioRef} src={src} preload="metadata" hidden aria-hidden="true"
       onLoadedMetadata={updateDuration} onDurationChange={updateDuration}

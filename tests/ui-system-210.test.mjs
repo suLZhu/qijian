@@ -9,8 +9,8 @@ test('210 全站 UI tokens：尺寸红线与主题变量映射，无写死 hex',
   assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b/, 'base-layout.css 不得写死 hex 色值')
   for (const token of [
     '--ui-page-gutter:16px', '--ui-card-pad:14px 16px', '--ui-card-pad-compact:10px 12px',
-    '--ui-section-gap:15px', '--ui-row-gap:9px', '--ui-title-gap:5px', '--ui-tab-gap:10px',
-    '--ui-control-height:32px', '--ui-row-height:44px', '--ui-switch-w:40px', '--ui-switch-h:22px',
+    '--ui-section-gap:15px', '--ui-row-gap:7px', '--ui-title-gap:5px', '--ui-tab-gap:10px',
+    '--ui-control-height:32px', '--ui-row-height:37px', '--ui-switch-w:40px', '--ui-switch-h:22px',
     '--ui-check-size:18px', '--ui-icon-size:18px', '--ui-icon-inline:16px',
   ]) assert.ok(css.includes(token), '缺少 token ' + token)
   assert.match(css, /--ui-border-line:var\(--skin-line-color\)/)

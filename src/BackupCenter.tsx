@@ -557,7 +557,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
         </tr>)}</tbody>
       </table></div>
       {bundleIndex.length > 14 && <button type="button" className="backup-table-more"
-        onClick={() => setShowAllBundles(v => !v)}>{showAllBundles ? '收起' : '显示全部 ' + bundleIndex.length + ' 行'}</button>}
+        onClick={() => setShowAllBundles(v => !v)}>{showAllBundles ? '收起' : '显示全部 ' + bundleIndex.length + ' 行'}<QjChevron open={showAllBundles}/></button>}
     </>}
     {native && bundleIndex.length === 0 && <p className="backup-hint">还没有自动备份记录。打开上面的开关，或先点「备份一份」。</p>}
     {native && <details className="backup-row backup-files">
