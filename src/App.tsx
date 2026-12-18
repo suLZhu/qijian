@@ -90,6 +90,7 @@ import {CRAYON_THEME_ID} from './builtinCrayon'
 import {builtInThemePack} from './builtinRadio'
 import {syncThemeLauncherIcon,syncThemeFavicon} from './themeLauncher.mjs'
 import { DEFAULT_THEME,themeStyle,type ThemePrefs,type CustomAssets,EMPTY_ASSETS } from './theme'
+import { ENABLE_THEME_SKINS,plainBaseStyle } from './plainBase'
 import { LEGACY_ASSISTANTS, DEFAULT_DISPLAY_NAMES, migrateLocalStorage, toAssistantId, type AssistantRecord } from './assistantIdentity'
 import { assistantStateIds, assistantStateMap } from './assistantState.mjs'
 import { blankCard, type CharacterCard } from './characterCard'
@@ -220,8 +221,10 @@ import './mist.css'
 import './minimal.css'
 import './base-ui.css'
 import './MediaSpeechSettings.css'
-// 210 全站 UI 规范层最后加载：断角控件/开关/间距几何统一，颜色走主题变量。
-import './uiSystem.css'
+// 211 Base/Skin 解耦：skin-plain 只给 --skin-* 色彩/材质插槽，
+// base-layout 锁死骨架几何并最后加载；210 uiSystem 已退役不再导入。
+import './skin-plain.css'
+import './base-layout.css'
 
 type InboxMessage={id:string;person:Person;content:string;kind:string;created_at:string;read_at?:string|null}
 type Page = 'home' | 'phone' | 'fun' | 'settings'
@@ -485,7 +488,7 @@ export default function App() {
   // 自定义字体：选中「自定义」时把上传的字体注入 @font-face
   useEffect(()=>{
     let el=document.getElementById('ai-custom-font') as HTMLStyleElement|null
-    if(customAssets.fontData&&themePrefs.font==='custom'){
+    if(ENABLE_THEME_SKINS&&customAssets.fontData&&themePrefs.font==='custom'){
       if(!el){el=document.createElement('style');el.id='ai-custom-font';document.head.appendChild(el)}
       el.textContent='@font-face{font-family:"CustomUpload";src:url("'+customAssets.fontData+'");font-display:swap;}'
     }else if(el){el.textContent=''}
@@ -847,15 +850,19 @@ export default function App() {
     return ()=>window.clearTimeout(timer)
   },[])
   const [activePack,setActivePack]=useState<ThemePack|null>(()=>{const id=getActivePackId();return loadThemePacks().find(p=>p.id===id)||null})
-  useEffect(()=>{ if(activePack||!builtInThemePack(getActivePackId())){void syncThemeLauncherIcon(activePack?.id);syncThemeFavicon(activePack?.id,import.meta.env.BASE_URL)} },[activePack?.id])
+  // 211 素胚模式：主题包数据与选择保留，运行时注入旁路（见 plainBase.ts）。
+  const skinPack=ENABLE_THEME_SKINS?activePack:null
+  useEffect(()=>{ if(!ENABLE_THEME_SKINS){void syncThemeLauncherIcon(undefined);syncThemeFavicon(undefined,import.meta.env.BASE_URL);return} if(activePack||!builtInThemePack(getActivePackId())){void syncThemeLauncherIcon(activePack?.id);syncThemeFavicon(activePack?.id,import.meta.env.BASE_URL)} },[activePack?.id])
   useEffect(() => {
-    document.body.classList.toggle('base-ui', !activePack && themePrefs.theme === 'lavender')
-    return () => document.body.classList.remove('base-ui')
+    document.body.classList.toggle('plain-base', !ENABLE_THEME_SKINS)
+    document.body.classList.toggle('base-ui', ENABLE_THEME_SKINS && !activePack && themePrefs.theme === 'lavender')
+    return () => { document.body.classList.remove('base-ui'); document.body.classList.remove('plain-base') }
   }, [activePack, themePrefs.theme])
   useLayoutEffect(()=>{
-    applyPackVars(activePack,{...themeStyle(themePrefs),...(nativeTextZoomAvailable()?{'--font-scale':'1'}:{})})
+    if(ENABLE_THEME_SKINS)applyPackVars(activePack,{...themeStyle(themePrefs),...(nativeTextZoomAvailable()?{'--font-scale':'1'}:{})})
+    else applyPackVars(null,{...plainBaseStyle(themePrefs.scale),...(nativeTextZoomAvailable()?{'--font-scale':'1'}:{})})
     const root=document.documentElement
-    const sync=()=>syncNativeAppTheme(root,!activePack&&themePrefs.theme==='lavender')
+    const sync=()=>syncNativeAppTheme(root,ENABLE_THEME_SKINS&&!activePack&&themePrefs.theme==='lavender')
     sync()
     // Derived artwork palettes may arrive after image decoding.
     const paletteObserver=new MutationObserver(sync)
@@ -4193,11 +4200,11 @@ export default function App() {
   // One shared theme. Legacy per-assistant preferences are left on disk
   // for older backups, but never override the currently selected global theme.
   const bgId=themePrefs.chatBackground||'theme'
-  const bubbleId=activePack?.bubble?.style||themePrefs.bubble||'soft'
-  const bgClass=bgId==='custom1'||bgId==='custom2'?'image':bgId
+  const bubbleId=ENABLE_THEME_SKINS?(activePack?.bubble?.style||themePrefs.bubble||'soft'):'soft'
+  const bgClass=!ENABLE_THEME_SKINS?'plain':bgId==='custom1'||bgId==='custom2'?'image':bgId
   const bubbleClass=bubbleId==='image'?'image':bubbleId
-  const bgUrl=bgId==='custom1'?customAssets.bg1:bgId==='custom2'?customAssets.bg2:''
-  const bubbleUrl=bubbleId==='image'?customAssets.bubble:''
+  const bgUrl=ENABLE_THEME_SKINS?(bgId==='custom1'?customAssets.bg1:bgId==='custom2'?customAssets.bg2:''):''
+  const bubbleUrl=ENABLE_THEME_SKINS&&bubbleId==='image'?customAssets.bubble:''
   const chatAggregate=selectedAggregate(routeState,person)
   const vendorPageTitle=modelSettingsSection==='vendor:aggregate'?'聚合线路':modelSettingsSection==='vendor:subscription'?'订阅账号':
     vendors.find(v=>'vendor:'+v.id===modelSettingsSection)?.name
@@ -4225,11 +4232,11 @@ export default function App() {
   <AppLayout
     launchIntro
     vendorPageTitle={vendorPageTitle}
-    homeLayout={activePack?.tokens['--home-layout']}
-    avatarFrameTheme={avatarFrameThemeForPack(activePack?.id)}
-    homeWindowArt={themeWindowArt(activePack)}
-    stitchLayout={activePack?.tokens['--bubble-stitch-layout']}
-    radioAssistant={activePack?.tokens['--home-layout']==='radio'}
+    homeLayout={skinPack?.tokens['--home-layout']}
+    avatarFrameTheme={avatarFrameThemeForPack(skinPack?.id)}
+    homeWindowArt={themeWindowArt(skinPack)}
+    stitchLayout={skinPack?.tokens['--bubble-stitch-layout']}
+    radioAssistant={skinPack?.tokens['--home-layout']==='radio'}
     chatBackground={bgClass}
     bubbleStyle={bubbleClass}
     chatBackgroundUrl={bgUrl}
@@ -4406,7 +4413,7 @@ export default function App() {
       if(section==='诊断') return <><RequestDiagnostics person={target} lastRouteInfo={lastRouteInfo}/><WebCacheSettings/></>
       return null
     }}
-    renderMemorySpace={(target,tab)=><MemorySpace key={target+':'+tab} person={target} initialTab={tab} illustratedDream={activePack?.id===CRAYON_THEME_ID} radioDream={activePack?.tokens['--home-layout']==='radio'} conversations={conversations[target]||[]}/>}
+    renderMemorySpace={(target,tab)=><MemorySpace key={target+':'+tab} person={target} initialTab={tab} illustratedDream={skinPack?.id===CRAYON_THEME_ID} radioDream={skinPack?.tokens['--home-layout']==='radio'} conversations={conversations[target]||[]}/>}
     renderProfile={target=> <AssistantProfile key={target} person={target} displayName={displayName} setAssistants={setAssistants} characters={characters} setCharacters={setCharacters} userSettings={userSettings} setUserSettings={setUserSettings}/>}
     renderBackup={()=> <BackupCenter people={assistants.map(a=>a.id)} assistants={assistants}
       onImportChats={async(target:string, incoming:OperitChat[])=>{

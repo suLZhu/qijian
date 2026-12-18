@@ -9,6 +9,7 @@ import {latestRegeneratableMessageId} from './messageOps.mjs'
 import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
 import {WindowTokenBar} from './WindowTokenBar'
 import {SETTINGS_THEME_PAPER_SLOTS,SETTINGS_THEME_TAB_PAPER_SLOTS} from './themePack.mjs'
+import {ENABLE_THEME_SKINS} from './plainBase'
 import {CompanionCircle,PhoneCalendar,type CircleReply} from './CompanionCircle'
 import {WindowHome} from './WindowHome'
 import {PaperFooterPrint} from './PaperHeaderPrint'
@@ -727,19 +728,19 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const activeChatStyle=props.assistantAppearanceStyle??props.appearanceStyle
   const defaultAssistantSurface=!props.chatBackgroundUrl&&
     (!props.chatBackground||props.chatBackground==='theme')&&!Object.keys(props.assistantAppearanceStyle||{}).length
-  const chatStationery=view==='chat'&&defaultAssistantSurface
-  const paperScreen=view==='phone'&&!phoneApp&&defaultAssistantSurface?'phone':undefined
-  const flower=defaultFlower(view,section,defaultAssistantSurface,!!phoneApp,memoryTab,currentSettingsTab,props.vendorPageTitle)
+  const chatStationery=ENABLE_THEME_SKINS&&view==='chat'&&defaultAssistantSurface
+  const paperScreen=ENABLE_THEME_SKINS&&view==='phone'&&!phoneApp&&defaultAssistantSurface?'phone':undefined
+  const flower=ENABLE_THEME_SKINS?defaultFlower(view,section,defaultAssistantSurface,!!phoneApp,memoryTab,currentSettingsTab,props.vendorPageTitle):undefined
   const phoneThemeStyle = useMemo(() => ({
     ...props.assistantAppearanceStyle,
     '--assistant-wallpaper': props.chatBackgroundUrl ? `url(${assetUrl(props.chatBackgroundUrl)})` : undefined,
   } as CSSProperties),[props.assistantAppearanceStyle,props.chatBackgroundUrl])
-  const reliefPosition=settingsDetail?settingsReliefPlacement(section,currentSettingsTab,section==='供应商与订阅'?props.vendorPageTitle:undefined):undefined
+  const reliefPosition=ENABLE_THEME_SKINS&&settingsDetail?settingsReliefPlacement(section,currentSettingsTab,section==='供应商与订阅'?props.vendorPageTitle:undefined):undefined
   const paperSlot=view==='settings'?(reliefPosition?'settings-'+reliefPosition:'settings'):
     view==='memory-space'?(memoryTab==='dream'?'dream':'memory'):view==='phone'&&phoneApp?'phone-app':view
   const settingsArt=section?SETTINGS_THEME_PAPER_SLOTS[section]:undefined
   const tabArt=SETTINGS_THEME_TAB_PAPER_SLOTS[props.vendorPageTitle&&section==='供应商与订阅'?props.vendorPageTitle:currentSettingsTab]
-  const settingsPaper=settingsArt?(tabArt?`var(--paper-${tabArt},var(--paper-${settingsArt}))`:`var(--paper-${settingsArt})`):undefined
+  const settingsPaper=ENABLE_THEME_SKINS&&settingsArt?(tabArt?`var(--paper-${tabArt},var(--paper-${settingsArt}))`:`var(--paper-${settingsArt})`):undefined
   const pageStyle=settingsDetail&&settingsPaper?{...props.appearanceStyle,'--settings-feature-paper':settingsPaper} as CSSProperties:props.appearanceStyle
   const headerArtSlot=view==='theme'?'appearance-global':settingsDetail?(tabArt||settingsArt||paperSlot):paperSlot
   const homeLayout=props.homeLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--home-layout']
@@ -749,7 +750,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const gingerbread=homeLayout==='gingerbread'
   // The shortcut belongs to the shell on every page. The active theme only
   // paints it; call, capture and selection still own their exclusive controls.
-  const showShade=!phoneCalls.active&&!(view==='chat'&&(voiceScope===scope||selection?.scope===scope))
+  const showShade=!phoneCalls.active&&!(view==='chat'&&(voiceScope===scope||selection?.scope===scope||quickPanelOpen||emojiOpen||modelOpen))
   const tintDefaultFlower=!homeLayout&&!(props.appearanceStyle as Record<string,string>|undefined)?.['--home-quick-art']
   // 小手机页右侧索引签在 top:20% 起、3 签共 196px 高；把手保存位置若与签区
   // 重叠，本页临时把把手移到签下方（不写回保存位置，离开小手机页恢复原位，
@@ -759,17 +760,17 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     const w=window.innerWidth,h=window.innerHeight
     if(!w||!h)return false
     const centerX=shadePosition.x/100*w
-    const centerY=shadePosition.y===null?0.28*h+24:shadePosition.y/100*h
+    const centerY=shadePosition.y===null?0.82*h-24:shadePosition.y/100*h
     const tabsTop=0.2*h,tabsBottom=tabsTop+196
     return centerX+18>w-32&&centerY+24>tabsTop&&centerY-24<tabsBottom
   })()
-  // 210 小猪把手：L2/L3 页面默认右侧中下部（bottom:22%），永不遮右上角
-  // 返回/刷新/眼睛/切换助手按钮。用户拖过的位置保留记忆；若保存位置落在
-  // L2/L3 右上区，本页临时下移（不写回保存位置，离开恢复，与 208 侧签
-  // 避让同一原则）。
-  const shadeDeepPage=settingsDetail||view==='theme'||view==='profile'||view==='memory-space'||view==='album'||view==='phone-mood'
-  const shadeAvoidsTopRight=shadeDeepPage&&(shadePosition.y===null||(shadePosition.x>=50&&shadePosition.y<18))
-  const railStyle={'--qj-rail-x':shadePosition.x+'%',...(tintDefaultFlower?{'--qj-quick-flower-filter':'grayscale(1) sepia(1) saturate(3.1) hue-rotate(292deg) brightness(.72) contrast(1.25)'}:{}),...(shadeAvoidsTabs?{'--qj-rail-y':'calc(20% + 232px)'}:shadeAvoidsTopRight?{'--qj-rail-y':'calc(78% - 24px)'}:shadePosition.y===null?{}:{'--qj-rail-y':shadePosition.y+'%'})} as CSSProperties
+  // 211 小猪把手：全站默认右侧 bottom:18%（HomeShade.css 默认变量），
+  // L2/L3 与聊天浮层永不遮右上/中部。用户拖过的位置保留记忆；若保存位置
+  // 落在 L2/L3 右侧上/中部（y<62），本页临时下移（不写回，离开恢复，
+  // 与 208 侧签避让同一原则）。
+  const shadeDeepPage=settingsDetail||view==='theme'||view==='profile'||view==='memory-space'||view==='album'||view==='phone-mood'||(view==='phone'&&!!phoneApp)
+  const shadeAvoidsTopRight=shadeDeepPage&&shadePosition.x>=50&&shadePosition.y!==null&&shadePosition.y<62
+  const railStyle={'--qj-rail-x':shadePosition.x+'%',...(tintDefaultFlower?{'--qj-quick-flower-filter':'grayscale(1) sepia(1) saturate(3.1) hue-rotate(292deg) brightness(.72) contrast(1.25)'}:{}),...(shadeAvoidsTabs?{'--qj-rail-y':'calc(20% + 232px)'}:shadeAvoidsTopRight?{'--qj-rail-y':'calc(82% - 24px)'}:shadePosition.y===null?{}:{'--qj-rail-y':shadePosition.y+'%'})} as CSSProperties
   const shadeChats=shadeOpen?people.flatMap(assistantId=>(data.conversations[assistantId]||[]).filter(chat=>!chat.archived)
     .map(chat=>({assistantId,id:chat.id,title:chat.title?.trim()||'未命名对话',at:conversationActivity(chat)})))
     .sort((a,b)=>(Date.parse(b.at)||0)-(Date.parse(a.at)||0)):[]
@@ -1035,9 +1036,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       onVoicePressEnd={()=>setVoiceStopSignal(n=>n+1)}
       onShowKeyboard={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceMode(false);requestAnimationFrame(()=>composeRef.current?.focus({preventScroll:true}))}}
       onShowVoice={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setVoiceMode(true)}}
-      quickPanelOpen={quickPanelOpen} toolsOpen={toolsOpen} emojiOpen={emojiOpen}
+      toolsOpen={toolsOpen} emojiOpen={emojiOpen}
       toolsButtonRef={toolsButton} emojiButtonRef={emojiButton} attachmentActionsRef={attachmentActionsRef}
-      onToggleTools={()=>{setBindingPanel(null);setVoiceScope(null);setEmojiOpen(false);setTokensOpen(false);setToolsOpen(!quickPanelOpen)}}
+      onToggleTools={()=>{setBindingPanel(null);setVoiceScope(null);setEmojiOpen(false);setTokensOpen(false);setToolsOpen(!toolsOpen)}}
       onToggleEmoji={()=>{setToolsOpen(false);setBindingPanel(null);setVoiceScope(null);setTokensOpen(false);setEmojiOpen(v=>!v)}}
       notebook={props.onSend&&activeConversation?.id?{
         destination:displayName(person), panelHost:()=>notebookHost.current,

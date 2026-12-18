@@ -8,6 +8,7 @@ import './ThemeSettings.css'
 import {BUILTIN_THEME_PACKS,builtInThemePack} from './builtinRadio'
 import { IconTrash } from './icons'
 import { confirmDialog } from './uiDialog'
+import { ENABLE_THEME_SKINS } from './plainBase'
 
 // 花笺是程序内置外观，不计入导入包，不会被同名包覆盖或删除。
 const flowerNotes=THEMES.find(theme=>theme.id===DEFAULT_THEME.theme)!
@@ -26,7 +27,8 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
 
   const applyPack = (pack: ThemePack | null, resetPreferences=false) => {
     selection.current++
-    applyPackVars(pack)
+    // 211 素胚模式：选择照常记录保存，皮肤注入旁路暂存，不丢数据。
+    if(ENABLE_THEME_SKINS)applyPackVars(pack)
     setActivePack(pack ? pack.id : '')
     window.dispatchEvent(new Event('aihome:theme-pack'))
     setActiveId(pack ? pack.id : '')
@@ -34,7 +36,7 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
       if(resetPreferences)onChange(DEFAULT_THEME)
       else if(value.theme!==DEFAULT_THEME.theme)update({theme:DEFAULT_THEME.theme})
     }
-    const note = pack ? `已应用「${pack.name}」` : resetPreferences?'已恢复默认外观':'已切回「花笺」'
+    const note = !ENABLE_THEME_SKINS ? (pack?`已暂存「${pack.name}」，皮肤层恢复后生效`:'已记录默认外观，当前为素胚模式') : pack ? `已应用「${pack.name}」` : resetPreferences?'已恢复默认外观':'已切回「花笺」'
     const androidRadio = Capacitor.getPlatform()==='android' && launcherVariantForTheme(pack?.id)==='radio'
     setNotice(androidRadio ? note+'。回到安卓桌面后会尝试刷新图标。' : note)
     window.setTimeout(() => setNotice(''), androidRadio ? 3200 : 1800)
@@ -53,7 +55,7 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
       const next = upsertThemePack(pack)
       setPacks(next)
       applyPack(pack)
-      setNotice(`已导入并应用「${pack.name}」`)
+      setNotice(ENABLE_THEME_SKINS?`已导入并应用「${pack.name}」`:`已导入并暂存「${pack.name}」，皮肤层恢复后生效`)
     } catch (e: any) {
       setError(e?.message || '导入失败，请检查 JSON。')
     } finally {
@@ -70,6 +72,7 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
   }
 
   return <section className="theme-settings" aria-label="全局外观设置">
+    {!ENABLE_THEME_SKINS&&<p className="theme-plain-notice" role="status">当前为素胚调试模式，皮肤层已暂存。主题选择会照常保存，恢复皮肤后生效。</p>}
     <div className="theme-pack-block">
       <div className="theme-pack-head"><b>美化包</b><small>{customPacks.length ? `${BUILTIN_THEME_PACKS.length+1} 个内置 · ${customPacks.length} 个导入` : `${BUILTIN_THEME_PACKS.length+1} 个内置主题`}</small></div>
       <div className="theme-pack-list">
@@ -104,7 +107,7 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
         </div>)}
       </div>
       <div className="theme-pack-actions">
-        <button type="button" className="theme-pack-import qj-pill ui-btn" onClick={() => fileRef.current?.click()}>导入 .json / .zip 美化包</button>
+        <button type="button" className="theme-pack-import qj-btn-secondary qj-broken-box" onClick={() => fileRef.current?.click()}>导入 .json / .zip 美化包</button>
         <input ref={fileRef} type="file" accept=".json,.zip,application/json,application/zip" hidden onChange={e => void importPack(e.target.files?.[0])}/>
       </div>
       {error && <p className="theme-pack-error">{error}</p>}
@@ -116,6 +119,6 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
       <div className="theme-fontctl-foot"><button type="button" className="qj-action" onClick={() => update({ scale: 100 })}>跟随系统</button><small>100% = 系统字号</small></div>
     </div>
 
-    <button type="button" className="theme-reset qj-action" onClick={() => applyPack(null,true)}>恢复默认外观</button>
+    <button type="button" className="theme-reset qj-btn-secondary qj-broken-box" onClick={() => applyPack(null,true)}>恢复默认外观</button>
   </section>
 }

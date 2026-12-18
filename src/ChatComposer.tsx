@@ -40,7 +40,6 @@ export type ChatComposerProps = {
   onVoicePressEnd: () => void
   onShowKeyboard: () => void
   onShowVoice: () => void
-  quickPanelOpen: boolean
   toolsOpen: boolean
   emojiOpen: boolean
   toolsButtonRef: RefObject<HTMLButtonElement | null>
@@ -127,9 +126,9 @@ export function ChatComposer(props: ChatComposerProps) {
           onContextMenu={e => e.preventDefault()}>{props.voiceScopeActive ? '松开 结束' : '按住 说话'}</button>
         : <ExpandableTextarea key={scope} textareaRef={composeRef} className="qj-compose-input" value={draft} onChange={e => setDraftValue(e.target.value)} {...ime.fieldEvents} placeholder={'给' + props.personName + '发消息…'} rows={1} aria-label="输入消息"/>}
       <div className="qj-compose-actions">
-        <button ref={props.toolsButtonRef} type="button" className="qj-icon qj-compose-plus" aria-label="聊天工具" aria-expanded={props.quickPanelOpen}
+        <button ref={props.toolsButtonRef} type="button" className="qj-icon qj-compose-plus" aria-label="聊天工具" aria-expanded={props.toolsOpen}
         onPointerDown={ime.preserveFocus} onClick={props.onToggleTools}>
-        {props.quickPanelOpen ? <IconClose size={18}/> : <IconPlus size={18}/>}
+        {props.toolsOpen ? <IconClose size={18}/> : <IconPlus size={18}/>}
       </button>
         <span className="qj-compose-spacer" aria-hidden="true"/>
         {props.notebook && <ChatNotebookButton key={scope} destination={props.notebook.destination} panelHost={props.notebook.panelHost}

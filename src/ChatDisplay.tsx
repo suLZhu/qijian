@@ -88,10 +88,7 @@ export function ChatDisplaySettings({ compact = false, injection }: {
         <SoftSelect ariaLabel="聊天历史" value={prefs.historyMode}
           options={[{value:'lean',label:'轻量'},{value:'standard',label:'标准'}]}
           onChange={value=>patch('historyMode',value)}/></label>
-    </div>
-    <div className="chat-display-zone-row">
       <div className="chat-display-slot chat-display-zone" ref={slot('zone')}/>
-      <div className="chat-display-slot chat-display-value" ref={slot('value')}/>
     </div>
     <div className="chat-display-stepper-row"><span>聊天字号</span>
       <UiStepper ariaLabel="聊天字号" min={12} max={16} step={1} unit=" 号"

@@ -98,3 +98,8 @@ body.base-ui .qj-token-fee-mode .soft-select>button.soft-select-trigger{height:2
 .qj-token-record-real>div{flex-wrap:wrap}
 .qj-token-record-real dd{white-space:normal;overflow-wrap:anywhere;min-inline-size:0}
 .qj-token-record-card .qj-token-record-real dd{flex:0 1 auto}
+
+/* 211 Token 单价断角小框：加宽防长单价截断，隐藏 number spinner */
+.qj-token-price-field input.qj-input{inline-size:72px;padding:0 8px;-moz-appearance:textfield;appearance:textfield}
+.qj-token-price-field input.qj-input::-webkit-outer-spin-button,
+.qj-token-price-field input.qj-input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}

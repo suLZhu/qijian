@@ -540,7 +540,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       <p>每天只存有变化的，每周存一份完整的，旧的自动清理。恢复前还会先存一份保险。</p>
       <label className="backup-auto-toggle"><input type="checkbox" checked={planEnabled} disabled={!native}
         onChange={event => { const next = event.currentTarget.checked; setPlanEnabled(next); writeBackupPlanState(localStorage, { ...readBackupPlanState(localStorage), enabled: next }) }} />
-        <span>{planEnabled ? '自动备份开着' : '打开自动备份'}</span></label>
+        <span>自动备份</span></label>
       {native && <small className="backup-auto-meta">本机共 {files.length} 份 · 占用 {formatBytes(totalBytes)} / 上限 {formatBytes(RETENTION.maxTotalBytes)}</small>}
     </div>
     {native && bundleIndex.length > 0 && <>

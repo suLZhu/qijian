@@ -76,7 +76,7 @@ function TokenRecord({record,assistantName,currentModel,pricing,onPrice}:{
     ?(record.cachedTokens/record.promptTokens*100).toFixed(1):undefined
   const patch=(next:Partial<ModelPrice>)=>{if(model)onPrice(model,{...price,...next})}
   const priceField=(label:string,key:'input'|'output'|'cache'|'perCall',unit:string)=>
-    <label className="qj-token-price-field">{label}<span><input aria-label={label+'价格 '+model} type="number" min="0" step="0.0001" inputMode="decimal"
+    <label className="qj-token-price-field">{label}<span><input className="qj-input" aria-label={label+'价格 '+model} type="number" min="0" step="0.0001" inputMode="decimal"
       value={price[key]} placeholder="0" disabled={!model} onChange={e=>patch({[key]:e.target.value})}/><small>{unit}</small></span></label>
   return <details className="qj-token-record">
     <summary>

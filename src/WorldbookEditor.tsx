@@ -336,7 +336,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
          </div>
        </div>
        <div className="world-editor-side">
-         <label className="world-switch-row"><b>启用条目</b><input type="checkbox" checked={enabled} onChange={event=>setEnabled(event.target.checked)}/></label>
+         <label className="world-switch-row qj-switch-row"><b>启用条目</b><input className="qj-switch" type="checkbox" checked={enabled} onChange={event=>setEnabled(event.target.checked)}/></label>
          <div className="world-injection-fields">
            <InjectionField name="注入目标"><SoftSelect ariaLabel="注入目标" value={target} onChange={v=>setTarget(v as WorldEntry['target'])}
              options={[{value:'system',label:'系统提示词'},{value:'user',label:'用户消息'},{value:'assistant',label:'助手消息'}]}/>

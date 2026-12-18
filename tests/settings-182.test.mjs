@@ -33,13 +33,12 @@ test('189 聊天展示打钩在一起下拉在一起：定位/工具挂载/时�
   let at = -1
   for (const label of checkOrder) { const i = checks.indexOf(label); assert.ok(i > at, label); at = i }
   assert.doesNotMatch(checks, /SoftSelect|最大轮数|聊天历史|工具挂载/)
-  const selects = display.slice(display.indexOf('chat-display-selects'), display.indexOf('chat-display-zone-row'))
+  const selects = display.slice(display.indexOf('chat-display-selects'), display.indexOf('chat-display-stepper-row'))
   const selectOrder = ["slot('city')",'工具挂载','最大轮数','聊天历史']
   at = -1
   for (const label of selectOrder) { const i = selects.indexOf(label); assert.ok(i > at, label); at = i }
   assert.doesNotMatch(selects, /type="checkbox"|label="工具"/)
-  const zone = display.slice(display.indexOf('chat-display-zone-row'), display.indexOf('聊天字号'))
-  assert.ok(zone.indexOf("slot('zone')") < zone.indexOf("slot('value')"), '时区在前时间跟后')
+  assert.ok(selects.indexOf("slot('zone')") > selects.indexOf('聊天历史'), '时区通栏在下拉网格末行')
   assert.doesNotMatch(display, /聊天工具|文字显示/)
   assert.doesNotMatch(display, /显示思考过程更多/)
   assert.ok(checks.indexOf('显示思考耗时') > checks.indexOf('显示思考过程') && checks.indexOf('自动翻译英文思考') > checks.indexOf('显示思考耗时'), '思考耗时/自动翻译并入打钩组')
@@ -112,7 +111,7 @@ test('210 工具面板：已挂载总览分组、断角行全名状态点快捷�
   const layout2 = read('src/AppLayout.tsx')
   assert.match(layout2, /<strong>工具 · \{displayName\(person\)\}<\/strong>/)
   assert.match(layout2, /qj-binding-manage[\s\S]*?<IconGear size=\{16\}\/>管理/)
-  const css = read('src/uiSystem.css')
+  const css = read('src/base-layout.css')
   assert.match(css, /world-mcp-matrix\.is-tools-panel\{[^}]*grid-template-columns:minmax\(0,1fr\)/)
   assert.match(css, /\.binding-tag \.binding-label\{[^}]*overflow-wrap:anywhere/)
 })

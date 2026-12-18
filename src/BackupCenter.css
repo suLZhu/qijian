@@ -46,7 +46,7 @@
 .backup-table-date small{display:block;color:var(--muted,#81786d);font-size:var(--type-meta)}
 .backup-table-cell{border:0;background:transparent;color:var(--ink,#403b35);font-size:var(--type-meta);font-weight:600;cursor:pointer;padding:var(--space-half) var(--space-1);border-radius:var(--radius-control);min-height:var(--ui-control-height)}
 .backup-table-cell:active{background:var(--surface,#fffdf9)}
-.backup-table-all{color:var(--button-primary-bg)}
+.backup-table-all{color:var(--skin-accent);font-weight:700;text-decoration:underline;text-underline-offset:3px}
 .backup-table-empty{color:var(--muted,#81786d)}
 
 /* 预览图版式：状态卡 / 大按钮 / 自动备份卡 / 收行（顾惟 2026-12-16） */

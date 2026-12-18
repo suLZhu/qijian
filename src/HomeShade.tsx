@@ -1,5 +1,6 @@
 import {useLayoutEffect,useRef,useState,type CSSProperties,type PointerEvent} from 'react'
-import {IconBack, IconChat, IconCircleChat, IconGear, IconWorkflow} from './icons'
+import {IconBack, IconChat, IconCircleChat, IconGear, IconGrid, IconWorkflow} from './icons'
+import {ENABLE_THEME_SKINS} from './plainBase'
 import {useDialogLayer} from './useDialogLayer'
 import './HomeShade.css'
 import {PigFace,type HomeSceneTheme} from './HomeThemeScenes'
@@ -23,6 +24,8 @@ export function readShadePosition():ShadePosition{
 
 /** The flower is decorative. Its parent still provides the accessible action. */
 function ShadeFlower(){
+  // 素胚模式：装饰花冻结，把手用线性图标，保证可见可点。
+  if(!ENABLE_THEME_SKINS)return <IconGrid size={18}/>
   return <span className="qj-shade-flower" aria-hidden="true"/>
 }
 

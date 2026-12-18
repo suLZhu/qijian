@@ -1,0 +1,37 @@
+/* 211 皮肤层（Skin）：未来主题唯一允许覆盖的文件。
+   只负责色彩变量与边框材质插槽，不含任何布局几何。
+   当前为极简素胚底（Plain Base）：高对比中性色，任何元素绝不隐身。
+   未来皮肤（蜡笔手绘线/蕾丝花边线/深色荧光线）只需替换 --skin-*，
+   边框材质走 --skin-border-image 九宫格插槽（见 base-layout.css
+   .qj-broken-box 的 border-image 分支）。
+   与 src/plainBase.ts 的 PLAIN_SKIN / plainBaseStyle() 保持一致：
+   JS 注入负责覆盖旧主题变量名，本文负责 --skin-* 插槽默认值。 */
+:root{
+  /* 素胚色彩变量 */
+  --skin-bg-page:#F7F7F5;
+  --skin-bg-surface:#FFFFFF;
+  --skin-bg-control:#FFFFFF;
+  --skin-bg-subtle:#EFEFED;
+  --skin-text-primary:#1F1F1F;
+  --skin-text-secondary:#595959;
+  --skin-text-muted:#8C8C8C;
+  --skin-accent:#2C2C2C;
+  --skin-accent-text:#FFFFFF;
+  --skin-success:#2F7D4A;
+  --skin-danger:#C24136;
+
+  /* 开关与滑块高对比轨道（杜绝浅色隐身） */
+  --skin-switch-off-bg:#D9D9D5;
+  --skin-switch-off-border:#BDBDB8;
+  --skin-switch-on-bg:#2C2C2C;
+  --skin-switch-thumb:#FFFFFF;
+  --skin-slider-track:#D4D4CF;
+
+  /* 线条与材质插槽（未来蜡笔风/蕾丝风只需替换此处变量或 border-image） */
+  --skin-line-color:#C8C8C2;
+  --skin-line-active:#2C2C2C;
+  --skin-line-divider:#E5E5E0;
+  --skin-line-width:1px;
+  --skin-corner-gap:10px;
+  --skin-border-image:none;
+}

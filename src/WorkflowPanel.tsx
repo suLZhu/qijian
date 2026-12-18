@@ -102,7 +102,7 @@ function WorkflowList({people,scope,defaultAssistant,onTrialRun}:{people:{id:str
     {form&&<WorkflowForm form={form} setForm={setForm} people={people} saveForm={saveForm}/>}
     {!cards.length&&!form&&<p className="workflow-note workflow-empty">现在没有任何工作流。聊起来时他们会自己定。</p>}
     {cards.map((w:any)=><WorkflowCard key={w.assistantId+':'+w.id} w={w} onOpen={()=>setOpenKey(w.assistantId+':'+w.id)} onToggle={()=>toggle(w)}/>)}
-    <button type="button" className="ui-btn-primary workflow-create" aria-label="新建工作流" onClick={openNew}><IconPlus size={16}/>新建工作流</button>
+    {!form&&<button type="button" className="qj-btn-primary workflow-create" aria-label="新建工作流" onClick={openNew}><IconPlus size={16}/>新建工作流</button>}
   </section>
 }
 
@@ -221,15 +221,15 @@ function WorkflowForm({form,setForm,people,saveForm}:any){
     <label className="workflow-field">名称<input maxLength={80} value={form.name} placeholder="比如 逛花园" onChange={e=>setForm({...form,name:e.target.value})}/></label>
     {form.triggerType==='daily'&&<>
       <div className="workflow-field"><span>每天时间</span><TimeSelect label="每天时间" value={form.time} onChange={time=>setForm({...form,time})}/></div>
-      <div className="workflow-days" aria-label="星期">{[1,2,3,4,5,6,0].map((day,i)=><Check key={day} label={'周'+'一二三四五六日'[i]} checked={(form.days||[]).includes(day)} onChange={c=>setForm({...form,days:c?[...(form.days||[]),day]:(form.days||[]).filter((x:number)=>x!==day)})}/>)}</div>
-      <p className="workflow-note">不勾星期就是每天。</p>
+      <div className="workflow-days" role="group" aria-label="星期">{[1,2,3,4,5,6,0].map((day,i)=>{const on=(form.days||[]).includes(day);return <button key={day} type="button" className={'qj-chip workflow-day-chip'+(on?' is-active qj-broken-box':'')} aria-pressed={on} aria-label={'周'+'一二三四五六日'[i]} onClick={()=>setForm({...form,days:on?(form.days||[]).filter((x:number)=>x!==day):[...(form.days||[]),day]})}>{'一二三四五六日'[i]}</button>})}</div>
+      <p className="workflow-note">不选星期就是每天。</p>
     </>}
     {(form.triggerType==='once'||form.triggerType==='sentinel')&&<>
       <label className="workflow-field">{form.triggerType==='sentinel'?'多少分钟后第一次检查':'多少分钟后唤醒'}<input type="number" min={1} max={10080} required value={form.minutes} onChange={e=>setForm({...form,minutes:e.target.value})}/></label>
       {form.triggerType==='once'&&<Check label="结束后自行删掉" checked={form.deleteAfterRun} onChange={deleteAfterRun=>setForm({...form,deleteAfterRun})}/>}
     </>}
     {form.triggerType!=='sentinel'&&<ExpandableTextarea fieldLabel="到点做什么" fieldClassName="workflow-text" required rows={2} value={form.instruction} onChange={e=>setForm({...form,instruction:e.target.value})}/>}
-    <footer className="workflow-editor-actions"><button type="submit">{form.id?'保存修改':'设定'}</button><button type="button" onClick={()=>setForm(null)}>取消</button></footer>
+    <footer className="workflow-editor-actions"><button type="submit" className="qj-btn-primary">{form.id?'保存修改':'设定'}</button><button type="button" className="qj-btn-secondary qj-broken-box" onClick={()=>setForm(null)}>取消</button></footer>
   </form>
 }
 

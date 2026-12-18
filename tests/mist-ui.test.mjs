@@ -209,7 +209,7 @@ test('世界书编辑器：去掉粘滞/冷却/延迟，数字可清空，绑定
   const shared = read('src/uiTokens.css')
   assert.match(shared, /input\[type=checkbox\]:checked[^{}]*\{\s*border-color:var\(--qj-check-fg,var\(--text-primary\)\);background:var\(--qj-check-bg,var\(--bg-surface\)\)/)
   assert.match(shared, /input\[type=checkbox\]:checked::after\{[^}]*var\(--qj-check-fg,var\(--text-primary\)\)/)
-  assert.match(wb, /className="world-switch-row"[^]*?<input type="checkbox"/)
+  assert.match(wb, /className="world-switch-row qj-switch-row"[^]*?<input className="qj-switch" type="checkbox"/)
   // 筛选条整行去掉；给谁用必须选通用或具体助手。
   assert.doesNotMatch(wb, /library-filter-tabs/)
   assert.match(wb, /useState<'always'\|'keywords'\|null>\(null\)/)

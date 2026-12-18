@@ -91,12 +91,11 @@ export function SettingsInjection({assistantId,legacyZone,drafts,slots}:{
       }}/><span>定位</span>
     </label>
   const zoneField=<div className="injection-row injection-field chat-display-select">
-      <label htmlFor={zoneId}>时区</label>
+      <label htmlFor={zoneId}>时区</label><small>{validZone?preview.date+' '+preview.time+' ('+preview.utcOffset+')':'请输入有效的 IANA 时区'}</small>
       <SoftSelect ariaLabel="时区" value={form.timeZone}
         options={[...new Set([form.timeZone,...ZONES])].map(z=>({value:z,label:z}))}
         onChange={value=>update('timeZone',value)}/>
     </div>
-  const valueRow=<small className="injection-note injection-value">{validZone?preview.date+' '+preview.time+' ('+preview.utcOffset+')':'请输入有效的 IANA 时区'}</small>
   const cityField=<label className="injection-row injection-field injection-weather chat-display-select">
       <span>城市</span><small>{weatherStatus}</small>
       <input aria-label="城市" value={form.weatherCity} maxLength={80} onChange={e=>update('weatherCity',e.target.value)} placeholder="—" title="留空关闭天气"/>
@@ -105,7 +104,6 @@ export function SettingsInjection({assistantId,legacyZone,drafts,slots}:{
   return <form className="settings-chat-injection" aria-label="信息注入" onSubmit={e=>e.preventDefault()}>
     {portal(timeCheck,'timeCheck')}
     {portal(zoneField,'zone')}
-    {portal(valueRow,'value')}
     {portal(gapCheck,'gapCheck')}
     {portal(cityField,'city')}
     {portal(placeCheck,'placeCheck')}

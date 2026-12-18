@@ -24,3 +24,7 @@
 .theme-pack-crayon-swatches>i:nth-child(2){background:#f5e8d1}
 .theme-pack-crayon-swatches>i:nth-child(3){background:#224b80}
 .theme-pack-crayon-swatches>i:nth-child(4){background:#a84c3d}
+
+/* 211 素胚模式提示行 */
+.theme-plain-notice{margin:0 0 14px;padding:10px 12px;background:var(--skin-bg-subtle);color:var(--skin-text-secondary);font-size:var(--type-caption);border-radius:2px}
+.theme-settings .theme-reset{inline-size:100%}
