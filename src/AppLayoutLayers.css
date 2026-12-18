@@ -247,7 +247,6 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 .qj-preview[data-theme-paper=phone]{--page-paper:var(--paper-phone)}
 .qj-preview[data-theme-paper=phone-app]{--page-paper:var(--paper-phone-app)}
 .qj-preview[data-theme-paper=phone-call]{--page-paper:var(--paper-phone-call)}
-.qj-preview[data-theme-paper=phone-mood]{--page-paper:var(--paper-phone-mood)}
 .qj-preview[data-theme-paper=album]{--page-paper:var(--paper-album)}
 .qj-preview[data-theme-paper=memory]{--page-paper:var(--paper-memory)}
 .qj-preview[data-theme-paper=dream]{--page-paper:var(--paper-dream)}

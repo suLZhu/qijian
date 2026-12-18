@@ -53,7 +53,6 @@ import { confirmDialog } from './uiDialog'
 import './WorkflowToolbar.css'
 import { pushBackHandler, handleBack } from './backStack.mjs'
 import { PhoneDesktop, usePhoneWidgetTitle, type OpenPhoneApp, type PhoneBuiltin } from './PhoneDesktop'
-import { PhoneMoodDashboard } from './PhoneMoodDashboard'
 import { IconPalette, IconDatabase,  IconMemory, type IconProps } from './icons'
 import type {WidgetBridge} from './phoneWidgetBridge.mjs'
 import type {MemorySpaceTab} from './MemorySpace'
@@ -76,7 +75,7 @@ const settingsIcons:Record<SettingsSection,ComponentType<IconProps>>={
 }
 const MAIN_WINDOW_KEY='ai-home.home.mainWindow.v1'
 const READ_LETTERS_KEY='ai-home.home.readLetters.v1'
-type View = 'circle-chat' | 'home' | 'chat' | 'phone' | 'phone-call' | 'phone-mood' | 'memory-space' | 'album' | 'settings' | 'theme' | 'profile'
+type View = 'circle-chat' | 'home' | 'chat' | 'phone' | 'phone-call' | 'memory-space' | 'album' | 'settings' | 'theme' | 'profile'
 type Person = string
 type AssistantView = { id: string; name: string; avatar?:string }
 type MessageView = ChatMessageView
@@ -594,7 +593,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     const next:View=route==='room'?'phone':route
     setShadeOpen(false)
     if(next==='settings'&&view!=='theme'&&view!=='settings')settingsReturn.current='home'
-    if(next==='phone'&&view!=='phone-call'&&view!=='phone-mood'&&view!=='album'&&view!=='memory-space')phoneReturn.current=view==='chat'?'chat':'home'
+    if(next==='phone'&&view!=='phone-call'&&view!=='album'&&view!=='memory-space')phoneReturn.current=view==='chat'?'chat':'home'
     setPhoneApp(null);setPhoneNotice('')
     if (next === 'profile' && view !== 'profile') profileReturn.current = view
     setModelOpen(false)
@@ -704,7 +703,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       go(phoneReturn.current);return true
     }
     if(view==='phone-call'){go('phone');return true}
-    if(view==='phone-mood'){go('chat');return true}
     if(view==='album'){go('phone');return true}
     if(view==='memory-space'){go(memorySpaceReturn.current);return true}
     if(view==='circle-chat'){go(socialReturn.current);return true}
@@ -714,7 +712,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     return false
   } })
   useEffect(()=>pushBackHandler(()=>backState.current()),[])
-  const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? (livePhoneTitle||phoneApp?.title||'小手机') : view==='phone-call' ? '电话' : view==='phone-mood' ? '情绪看板' : view==='memory-space' ? (memoryTab==='dream'?'夜梦回响':'记忆回廊') : view==='album' ? '私人相册' :
+  const title = view === 'home' ? '栖间' : view === 'chat' ? displayName(person) : view === 'phone' ? (livePhoneTitle||phoneApp?.title||'小手机') : view==='phone-call' ? '电话' : view==='memory-space' ? (memoryTab==='dream'?'夜梦回响':'记忆回廊') : view==='album' ? '私人相册' :
     view === 'settings' ? (section || '设置') :
     view === 'theme' ? '主题中心' : displayName(person) + '的资料'
   const aggregateTabs=section?aggregateSettingTabs[section]:undefined
@@ -779,7 +777,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   // L2/L3 与聊天浮层永不遮右上/中部。用户拖过的位置保留记忆；若保存位置
   // 落在 L2/L3 右侧上/中部（y<62），本页临时下移（不写回，离开恢复，
   // 与 208 侧签避让同一原则）。
-  const shadeDeepPage=settingsDetail||view==='theme'||view==='profile'||view==='memory-space'||view==='album'||view==='phone-mood'||(view==='phone'&&!!phoneApp)
+  const shadeDeepPage=settingsDetail||view==='theme'||view==='profile'||view==='memory-space'||view==='album'||(view==='phone'&&!!phoneApp)
   const shadeAvoidsTopRight=shadeDeepPage&&shadePosition.x>=50&&shadePosition.y!==null&&shadePosition.y<62
   const railStyle={'--qj-rail-x':shadePosition.x+'%',...(tintDefaultFlower?{'--qj-quick-flower-filter':'grayscale(1) sepia(1) saturate(3.1) hue-rotate(292deg) brightness(.72) contrast(1.25)'}:{}),...(shadeAvoidsTabs?{'--qj-rail-y':'calc(20% + 232px)'}:shadeAvoidsTopRight?{'--qj-rail-y':'calc(82% - 24px)'}:shadePosition.y===null?{}:{'--qj-rail-y':shadePosition.y+'%'})} as CSSProperties
   const shadeChats=shadeOpen?people.flatMap(assistantId=>(data.conversations[assistantId]||[]).filter(chat=>!chat.archived)
@@ -791,7 +789,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       onNavigate={openShadeDestination} onOpenChat={chat=>openAssistantChat(chat.assistantId,chat.id)}/>}
   </>
   const circleKey=JSON.stringify(data.assistants.slice(0,2).map(a=>a.id).sort())
-  const assistantIconScope=view==='chat'||view==='phone'||view==='phone-call'||view==='phone-mood'||view==='album'||view==='memory-space'||view==='profile'
+  const assistantIconScope=view==='chat'||view==='phone'||view==='phone-call'||view==='album'||view==='memory-space'||view==='profile'
   // Stable message-row actions: memoised history rows must never hold a
   // stale closure, so every callback delegates to the latest render's
   // state through this ref instead of capturing it directly.
@@ -841,7 +839,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     onBack:()=>handleBack(),
     onProfile:()=>topLatest.current.go('profile'),
     onOpenPhone:()=>topLatest.current.go('phone'),
-    onOpenMood:()=>topLatest.current.go('phone-mood'),
     onOpenWorkflow:()=>{topLatest.current.openShadeDestination('workflow');topLatest.current.setSubsection('工作流')},
     onSwitchAssistant:()=>{const next=topLatest.current.nextChatAssistant;if(next)topLatest.current.setPerson(next)},
     onSwitchSettingsAssistant:()=>{const c=topLatest.current
@@ -857,7 +854,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       else current.setPhoneNotice('暂时无法发到对话，请重试。')
     },
   }),[])
-  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview qj-quick-surface'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-home-scene-theme={sceneTheme} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-radio={(assistantIconScope?(props.radioAssistant??radio):radio)||undefined} data-gingerbread={gingerbread||undefined} data-quick-edge={showShade&&view==='chat'&&shadeDocked?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={sceneTheme?undefined:flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={showBottomNav||undefined} style={{...pageStyle,...railStyle,...messageAvatarStyle(display)}}>
+  return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview qj-quick-surface'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-home-scene-theme={sceneTheme} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-radio={(assistantIconScope?(props.radioAssistant??radio):radio)||undefined} data-gingerbread={gingerbread||undefined} data-quick-edge={showShade&&view==='chat'&&shadeDocked?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={(view==='phone'&&!!phoneApp)||undefined} data-default-flower={sceneTheme?undefined:flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={showBottomNav||undefined} style={{...pageStyle,...railStyle,...messageAvatarStyle(display)}}>
     {/* 212 皮肤装饰槽：真实 DOM 挂载，素胚默认隐藏（CSS 路），皮肤层只填槽不改结构 */}
     <div className="qj-deco-header" aria-hidden="true"/>
     <div className="qj-deco-bottom" aria-hidden="true"/>
@@ -932,10 +929,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         {phoneNotice&&<p role="alert" className="qj-phone-notice">{phoneNotice}</p>}
         <PaperFooterPrint slot={paperSlot}/>
         <PhoneDesktop sugarOwner={person} detailIcons={Boolean(sceneTheme)} desktopTop={<PhoneCalendar assistants={data.assistants}/>} assistants={data.assistants} selected={phoneApp} open={openPhoneApp} onSelect={setPhoneApp} onEvent={props.onPhoneWidgetEvent}/>
-      </div>}
-      {view === 'phone-mood' && <div className="assistant-theme-scope phone-theme-scope" data-background={props.chatBackground} style={phoneThemeStyle}>
-        <PaperFooterPrint slot={paperSlot}/>
-        <PhoneMoodDashboard key={person} person={person} name={displayName(person)}/>
       </div>}
       {view === 'album' && <div className="assistant-theme-scope phone-theme-scope" data-background={props.chatBackground} style={phoneThemeStyle}><PaperFooterPrint slot={paperSlot}/><PhotoAlbum key={person} person={person}/></div>}
       {view==='phone-call'&&<div className="assistant-theme-scope phone-theme-scope phone-call-theme-scope" data-background={props.chatBackground} data-bubble={props.bubbleStyle} style={phoneThemeStyle}>

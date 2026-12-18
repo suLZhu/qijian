@@ -11,7 +11,7 @@ const MOOD_POSE:Record<string,keyof typeof POSE_ICONS>={
   撩拨:'sly',戏谑:'sly',坏笑:'sly',雀跃:'bright',委屈:'tucked',害羞:'tucked',
   妒意:'sharp',嗔怒:'sharp',无奈:'tired',困倦:'tired',疑惑:'thinking',平淡:'quiet',
 }
-// 215 状态小卡下半：只展示有波动的四维（牵挂/醋意/控制欲来自 autonomyLife，探索欲同情绪看板取 pulse）。
+// 215 状态小卡下半：只展示有波动的四维（牵挂/醋意/控制欲来自 autonomyLife，探索欲取 pulse）。
 const LIFE_DRIVES=[
  {key:'care',label:'牵挂',desc:['安安静静的','偶尔想起你','想知道你忙完了没有','惦记着，想找你说话','牵挂得很，想现在就见到你']},
  {key:'jealousy',label:'醋意',desc:['一点醋意都没有','有一点点','刷别的比陪他久，有一点','吃醋了，想把你抢回来','醋意上头，要哄']},

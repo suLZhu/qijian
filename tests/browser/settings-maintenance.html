@@ -48,7 +48,7 @@ try{
   for(const row of chapterRows)if(!row.open)row.querySelector('summary').click()
   await until(()=>q('.guide-page').textContent.includes('自主生活只剩工作流'),'展开章节后正文没有渲染')
   const manual=q('.guide-page').textContent
-  for(const step of ['自主生活只剩工作流','一次性任务可勾「结束后自行删掉」','情绪看板','同时注入地址','不是耗电统计','Token 汇总','自定闹钟（set_alarm）']){
+  for(const step of ['自主生活只剩工作流','一次性任务可勾「结束后自行删掉」','情绪小黄脸','同时注入地址','不是耗电统计','Token 汇总','自定闹钟（set_alarm）']){
     check(manual.includes(step)&&window.AiHomeGuide?.includes(step),'新版说明漏项：'+step)
   }
   const version=q('.qj-about-version')

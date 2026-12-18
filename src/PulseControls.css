@@ -1,0 +1,18 @@
+/* 216 随 MoodPulseControls 从 PhoneMoodDashboard.css 迁入，只留设置控件规则。 */
+.pulse-controls p{color:var(--text-secondary);font-size:var(--type-caption)}
+.pulse-controls{
+  display:grid;grid-template-columns:minmax(0,1fr);gap:6px;align-items:stretch;
+  min-inline-size:0;color:var(--text-primary)
+}
+.pulse-controls label{display:flex;align-items:center;gap:var(--space-1-half);min-block-size:var(--ui-control-height);font-size:var(--type-caption)}
+.pulse-controls p{flex-basis:100%;margin:0}
+.pulse-controls [role=alert]{color:var(--danger)}
+.pulse-phrase-settings{flex-basis:100%;display:grid;gap:var(--space-1-half)}
+.pulse-phrase-settings .soft-select{justify-self:start}
+/* 212 自主生活开关左字右开关；免打扰行距统一 */
+.pulse-controls>label{display:flex;align-items:center;justify-content:space-between;gap:12px;inline-size:100%;min-block-size:36px;margin:0;padding-block:2px;font-size:var(--type-caption);cursor:pointer}
+.pulse-controls>label>input[type=checkbox].ui-switch{order:2;margin-inline-start:auto;flex:none}
+.pulse-controls>label:has(>input[type=number]){gap:12px}
+.pulse-controls>label>input[type=number]{margin-inline-start:auto;inline-size:88px;min-block-size:var(--ui-control-height,32px);padding:0 10px;border:none;border-radius:2px;background-color:transparent;text-align:end}
+.pulse-controls>span{display:flex;align-items:center;justify-content:space-between;gap:12px;inline-size:100%;min-block-size:36px;margin:0;padding-block:2px;font-size:var(--type-caption)}
+.pulse-controls>p{margin:0}

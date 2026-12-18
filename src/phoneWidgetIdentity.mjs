@@ -1,15 +1,16 @@
 import {arrangePhoneLayout} from './phoneGrid.mjs'
 
 const ORIGINAL_BUILTINS=['builtin:memory','builtin:dream','builtin:album']
-const MOOD_ID='builtin:mood'
-export const PHONE_LAUNCHER_BUILTINS=Object.freeze([...ORIGINAL_BUILTINS,MOOD_ID])
+// 216 情绪看板退役：builtin:mood 不再进启动器；旧排序里残留的该 id
+// 不在 available 集合内，会被 phoneLauncherIds 自然滤掉。
+export const PHONE_LAUNCHER_BUILTINS=Object.freeze([...ORIGINAL_BUILTINS])
 const custom=items=>items.filter(row=>row.type==='custom')
 const TITLE_MAX=40
 const titleKey=value=>typeof value==='string'?value.trim().normalize('NFC'):''
 
 export function phoneLauncherIds(items,order){
   // Append the new entry so stored custom-widget slot numbers stay unchanged.
-  const ids=[...ORIGINAL_BUILTINS,...custom(items).filter(row=>!row.hidden).map(row=>row.id),MOOD_ID]
+  const ids=[...ORIGINAL_BUILTINS,...custom(items).filter(row=>!row.hidden).map(row=>row.id)]
   const available=new Set(ids)
   const ranked=[]
   for(const id of order||[]){

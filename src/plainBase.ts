@@ -211,7 +211,7 @@ export function plainBaseStyle(scale = 100): Record<string, string> {
     '--paper-settings': 'none', '--paper-settings-top': 'none',
     '--paper-settings-middle': 'none', '--paper-settings-bottom': 'none',
     '--paper-phone': 'none', '--paper-phone-app': 'none',
-    '--paper-phone-call': 'none', '--paper-phone-mood': 'none',
+    '--paper-phone-call': 'none',
     '--paper-album': 'none', '--paper-memory': 'none', '--paper-dream': 'none',
     '--paper-profile': 'none', '--paper-dialog': 'none', '--paper-print': 'none',
     '--settings-feature-paper': 'none',
