@@ -106,7 +106,7 @@ export function changeLocalMemoryFact(person,action,{db,now=Date.now(),privacyCo
 
 export function memoryContinuityLedger(person,db) {
   return memoryTransaction(person,undefined,db).then(rows=>rows.filter(row=>owns(row,person)&&
-    (row.factState==='retracted'||row.factState==='superseded'||!row.deletedAt&&(row.life?.v===1||row.lifecycle==='active'&&hasUnresolvedMemoryWork(row)))))
+    (row.factState==='retracted'||row.factState==='superseded'||!row.deletedAt&&(row.life?.v===1||row.event||row.eventId||row.lifecycle==='active'&&hasUnresolvedMemoryWork(row)))))
 }
 
 export function historyAllowEpoch(ledger){

@@ -117,7 +117,7 @@ try{
   runtime.click()
   await until(()=>!readLocalAuto(owner).enabled,'普通自动整理开关没有保存')
   if(!readLocalAuto(sibling).enabled)throw Error('普通自动整理开关串到另一位助手')
-  ;(await until(()=>text('.memory-config-fold>summary','向量模型'),'缺少记忆模型')).click()
+  ;(await until(()=>text('.memory-config-fold>summary','整理与向量模型'),'缺少记忆模型')).click()
   q('button[aria-label="向量模型"]').click()
   const modelList=await until(()=>q('[role=listbox][aria-label="向量模型"]'),'向量模型列表没有打开')
   const names=[...modelList.querySelectorAll('[role=option]')].map(option=>option.textContent)

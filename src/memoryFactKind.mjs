@@ -1,0 +1,159 @@
+// 221 G3：单次高价值沉淀的事实类型与候选落表（消费侧）。
+//
+// 接口假设（整合时与 G1 对齐）：整理轮产出的高价值候选为 JSON 数组，单条形如
+//   { id?, kind|factKind, title?, content|text, factKey?, keywords?, category?,
+//     sensitive?, confidence?, expiresAt?, occurredAt?,
+//     evidence:{sessionId?, messageId?, quote?, at?},
+//     event?:{id?, title, status?, nodeText?, at?} }
+// kind 取值：fact 真实事实 / joke 玩笑 / hypothesis 假设 / mood 临时情绪 /
+// changed 已变更（旧值）。也接受中文别名（真实事实/玩笑/假设/临时情绪/已变更）。
+//
+// 落表规则：
+// - 必须带证据（evidence.quote 或 evidence.messageId），无证据不落表。
+// - joke/hypothesis 落表可见，但不进事实召回（eligibleForRecall 排除），
+//   也不 supersede 真实事实。
+// - fact 带 factKey 且同 key 已有当前事实、内容不同 → 旧事实 supersede
+//   （factState:'superseded' + factKind:'changed'，不再召回为现状），
+//   新事实 previousFactId 指回旧的；内容相同视为重复跳过（幂等）。
+// - mood 带 expiresAt（候选未给时默认 72 小时），过期不召回。
+// - sensitive 单独标记（sensitive:true + privacyLevel 至少 L2_personal），
+//   召回权限谓词见 sensitiveRecallAllowed：只允许话题明确命中时进事实召回，
+//   不进主动/情绪/近期通道（通道配额在 G2，整合时接此谓词）。
+import { normalizeMemory } from './memorySchema.mjs'
+
+export const FACT_KINDS = Object.freeze(['fact', 'joke', 'hypothesis', 'mood', 'changed'])
+export const FACT_KIND_LABEL = Object.freeze({
+  fact: '真实事实', joke: '玩笑', hypothesis: '假设', mood: '临时情绪', changed: '已变更',
+})
+const KIND_ALIASES = {
+  fact: 'fact', 真实事实: 'fact', 事实: 'fact',
+  joke: 'joke', 玩笑: 'joke',
+  hypothesis: 'hypothesis', 假设: 'hypothesis', 猜测: 'hypothesis',
+  mood: 'mood', 临时情绪: 'mood', 情绪: 'mood',
+  changed: 'changed', 已变更: 'changed', 旧值: 'changed',
+}
+export const normalizeFactKind = value => KIND_ALIASES[String(value || '').trim()] || null
+// 存量记录没有 factKind：按真实事实对待（兼容旧库），已 supersede/retracted 的
+// 视为已变更。
+export function recordFactKind(record) {
+  const kind = normalizeFactKind(record?.factKind)
+  if (kind) return kind
+  if (record?.factState === 'superseded' || record?.factState === 'retracted') return 'changed'
+  return 'fact'
+}
+export const MOOD_DEFAULT_TTL_MS = 72 * 3600000
+
+// 事实召回资格（类型维度）：玩笑/假设/已变更永不进事实召回；临时情绪过期失效。
+export function factKindRecallable(record, now = Date.now()) {
+  const kind = recordFactKind(record)
+  if (kind === 'joke' || kind === 'hypothesis' || kind === 'changed') return false
+  if (kind === 'mood') {
+    const until = Date.parse(record?.expiresAt || '')
+    return Number.isFinite(until) ? until > now : true
+  }
+  return true
+}
+// 敏感单独权限：标记在案；只有本轮话题明确命中（关键词命中）才允许进事实
+// 召回，主动通道（pinned/recent/emotion/relationship）一律不带。
+export const isSensitiveMemory = record => record?.sensitive === true || record?.sensitivity === 'sensitive'
+export function sensitiveRecallAllowed(record, { channel = 'facts', keywordHit = false } = {}) {
+  if (!isSensitiveMemory(record)) return true
+  return channel === 'facts' && keywordHit === true
+}
+
+const trim = x => typeof x === 'string' ? x.trim() : ''
+const fold = x => trim(x).normalize('NFKC').toLowerCase().replace(/[。！？.!?\s]+$/u, '')
+const validTime = x => { const t = Date.parse(x || ''); return Number.isFinite(t) ? t : 0 }
+
+function candidateEvidence(candidate) {
+  const ev = candidate?.evidence && typeof candidate.evidence === 'object' ? candidate.evidence : {}
+  const quote = trim(ev.quote || candidate?.quote)
+  // 兼容 G1 整理轮形状：facts:[{title,content,category,keywords,evidenceIds}]
+  const messageId = trim(ev.messageId || candidate?.sourceMessageId ||
+    (Array.isArray(candidate?.evidenceIds) ? candidate.evidenceIds[0] : ''))
+  const sessionId = trim(ev.sessionId || candidate?.sourceConversationId)
+  const at = validTime(ev.at || candidate?.occurredAt)
+  return quote || messageId ? { quote, messageId, sessionId, at } : null
+}
+
+// 纯函数落表：输入现有 rows + 候选数组，输出 {rows, created, superseded,
+// skipped:[{candidate, reason}]}。不写库；调用方在 memoryTransaction 内
+// 把 created/superseded 写回（或整表替换 rows 中变化的行）。
+export function applyHighValueCandidates(rows, candidates, { person, now = Date.now(), idFactory } = {}) {
+  const stamp = new Date(now).toISOString()
+  const nextId = idFactory || (() => crypto.randomUUID())
+  const out = [...(Array.isArray(rows) ? rows : [])]
+  const created = [], superseded = [], skipped = []
+  const seenCandidateIds = new Set(out.map(row => row.candidateId).filter(Boolean))
+  for (const candidate of Array.isArray(candidates) ? candidates : []) {
+    // G1 候选无 kind 字段（整理指令已排除玩笑/假设）→ 默认真实事实。
+    const kind = normalizeFactKind(candidate?.kind ?? candidate?.factKind) ||
+      (candidate?.kind === undefined && candidate?.factKind === undefined ? 'fact' : null)
+    const content = trim(candidate?.content ?? candidate?.text).slice(0, 4000)
+    if (!kind || !content) { skipped.push({ candidate, reason: 'invalid' }); continue }
+    const evidence = candidateEvidence(candidate)
+    if (!evidence) { skipped.push({ candidate, reason: 'no-evidence' }); continue }
+    const candidateId = trim(candidate.id) || null
+    if (candidateId && seenCandidateIds.has(candidateId)) { skipped.push({ candidate, reason: 'duplicate' }); continue }
+    const factKey = trim(candidate.factKey) || null
+    // 同 factKey 的当前真实事实（只认 fact 类型；玩笑/假设不参与替代链）。
+    const current = factKey && kind === 'fact'
+      ? out.find(row => row.person === person && row.factKey === factKey && recordFactKind(row) === 'fact' &&
+          row.factState !== 'superseded' && row.factState !== 'retracted' && !row.deletedAt &&
+          ['active', 'archived'].includes(row.lifecycle))
+      : null
+    if (current && fold(current.content) === fold(content)) { skipped.push({ candidate, reason: 'duplicate' }); continue }
+    const occurredAt = evidence.at ? new Date(evidence.at).toISOString() : stamp
+    const sensitive = candidate.sensitive === true || candidate.sensitivity === 'sensitive'
+    const record = normalizeMemory({
+      person, id: nextId(),
+      title: (trim(candidate.title) || content).slice(0, 90),
+      content,
+      keywords: trim(candidate.keywords),
+      category: trim(candidate.category) || '高价值沉淀',
+      scope: candidate.scope === 'world' || candidate.scope === 'ops' ? candidate.scope : 'private',
+      createdBy: 'model', lifecycle: 'active',
+      factKind: kind, factState: kind === 'changed' ? 'superseded' : 'current',
+      ...(factKey ? { factKey } : {}),
+      ...(candidateId ? { candidateId } : {}),
+      ...(Number.isFinite(candidate.confidence) ? { confidence: candidate.confidence } : {}),
+      ...(sensitive ? { sensitive: true, sensitivity: 'sensitive', privacyLevel: 'L2_personal' } : {}),
+      ...(kind === 'mood' ? { expiresAt: validTime(candidate.expiresAt) ? new Date(validTime(candidate.expiresAt)).toISOString() : new Date(now + MOOD_DEFAULT_TTL_MS).toISOString() } : {}),
+      ...(current ? { previousFactId: current.id } : {}),
+      ...(candidate.event && trim(candidate.event.title) ? {
+        event: {
+          id: trim(candidate.event.id) || ('event:' + fold(candidate.event.title)),
+          title: trim(candidate.event.title).slice(0, 90),
+          status: candidate.event.status === 'done' ? 'done' : 'open',
+          node: {
+            at: validTime(candidate.event.at) ? new Date(validTime(candidate.event.at)).toISOString() : occurredAt,
+            text: (trim(candidate.event.nodeText) || content).slice(0, 500),
+            kind: candidate.event.status === 'done' ? 'done' : trim(candidate.event.nodeKind) || 'progress',
+          },
+        },
+      } : {}),
+      createdAt: stamp, updatedAt: stamp, occurredAt, recallCount: 0,
+      sourceConversationId: evidence.sessionId,
+      sourceMessageIds: evidence.messageId ? [evidence.messageId] : [],
+      source: {
+        sessionId: evidence.sessionId, startMessageId: evidence.messageId || undefined,
+        endMessageId: evidence.messageId || undefined, occurredAt,
+        ...(evidence.quote ? { coreQuote: evidence.quote.slice(0, 220) } : {}),
+      },
+    })
+    if (current) {
+      const index = out.indexOf(current)
+      const retired = {
+        ...current, factKind: 'changed', factState: 'superseded', supersededBy: record.id,
+        nextFactId: record.id, factChangedAt: occurredAt, updatedAt: stamp,
+        lifecycle: 'archived', tier: 'archived', activityTier: 'archived', manualArchive: true,
+      }
+      out[index] = retired
+      superseded.push(retired)
+    }
+    out.push(record)
+    created.push(record)
+    if (candidateId) seenCandidateIds.add(candidateId)
+  }
+  return { rows: out, created, superseded, skipped }
+}

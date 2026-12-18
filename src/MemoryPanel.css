@@ -225,3 +225,36 @@
 .memory-record-tools button{border:none;border-radius:2px;background-color:transparent;cursor:pointer;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 
 .memory-record-tools .memory-record-refresh{inline-size:32px;min-inline-size:32px;padding:0}
+
+/* 221 G3 事件进展 / 记忆调试 */
+.memory-events,.memory-debug{display:flex;flex-direction:column;min-inline-size:0}
+.memory-event,.memory-debug-round{border-block-end:var(--border-width) var(--border-style) var(--divider-color);min-inline-size:0}
+.memory-event>summary,.memory-debug-round>summary,.memory-debug-layer>summary{display:flex;align-items:center;gap:var(--space-2);min-block-size:var(--ui-row-height);padding-block:var(--space-1);list-style:none;cursor:pointer;color:var(--text-primary);font-size:var(--type-item);min-inline-size:0}
+.memory-event>summary::-webkit-details-marker,.memory-debug-round>summary::-webkit-details-marker,.memory-debug-layer>summary::-webkit-details-marker{display:none}
+.memory-event>summary small,.memory-debug-round>summary small,.memory-debug-layer>summary small{margin-inline-start:auto;color:var(--text-secondary);font-size:var(--type-meta);flex:0 0 auto}
+.memory-event>summary .qj-disclosure-label,.memory-debug-round>summary .qj-disclosure-label{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.memory-event[open]>summary .ui-icon-image,.memory-debug-round[open]>summary .ui-icon-image,.memory-debug-layer[open]>summary .ui-icon-image{transform:rotate(90deg)}
+.memory-event-latest{margin:0;padding-block:var(--space-1);color:var(--text-primary);font-size:var(--type-caption);overflow-wrap:anywhere}
+.memory-event-timeline{margin:0;padding:0 0 var(--space-2);list-style:none;display:flex;flex-direction:column;gap:var(--space-1)}
+.memory-event-timeline li{display:flex;gap:var(--space-2);font-size:var(--type-caption);color:var(--text-secondary);min-inline-size:0}
+.memory-event-timeline time{flex:0 0 auto}
+.memory-event-timeline span{min-inline-size:0;overflow-wrap:anywhere}
+.memory-debug-body{padding-block-end:var(--space-2);font-size:var(--type-caption);color:var(--text-primary);min-inline-size:0;overflow-wrap:anywhere}
+.memory-debug-body h4{margin:var(--space-2) 0 var(--space-1);font-size:var(--type-meta);color:var(--text-secondary);font-weight:500}
+.memory-debug-body p{margin:0 0 var(--space-1)}
+.memory-debug-body ul{margin:0;padding-inline-start:1.25em;display:flex;flex-direction:column;gap:2px}
+.memory-debug-layer pre{margin:0 0 var(--space-2);padding:var(--space-2);background:var(--bg-surface);border-radius:var(--radius-control);white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--type-meta);max-block-size:40vh;overflow:auto}
+
+/* 221 G1 中期滚动摘要 */
+.memory-midterm{display:flex;flex-direction:column;gap:var(--space-2);min-inline-size:0}
+.memory-midterm-day{border-block-end:var(--border-width) var(--border-style) var(--divider-color);padding-block-end:var(--space-2);min-inline-size:0}
+.memory-midterm-head{display:flex;align-items:baseline;gap:var(--space-2);color:var(--text-primary);font-size:var(--type-item)}
+.memory-midterm-head small{color:var(--text-secondary);font-size:var(--type-meta)}
+.memory-midterm-highlights{margin:var(--space-1) 0;padding-inline-start:1.25em;color:var(--text-primary);font-size:var(--type-caption);display:flex;flex-direction:column;gap:2px}
+.memory-midterm-detail{margin:var(--space-1) 0;color:var(--text-primary);font-size:var(--type-caption);line-height:1.55;overflow-wrap:anywhere}
+.memory-midterm-sources{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:var(--space-1);color:var(--text-secondary);font-size:var(--type-caption);overflow-wrap:anywhere}
+.memory-midterm-sources small{display:block;color:var(--text-secondary);font-size:var(--type-meta)}
+
+/* 221 整合自查：向量开关/Key/端点整行排，不挤两列；禁用态明显变淡 */
+body .qj-preview .memory-models .memory-vector-fields{grid-template-columns:minmax(0,1fr)}
+.memory-models .memory-auto-switch:has(input:disabled){opacity:.45}

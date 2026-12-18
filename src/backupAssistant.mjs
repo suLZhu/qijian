@@ -8,7 +8,7 @@ import { backupStorageMode } from './backupStorage.mjs'
 
 const CONVS = 'ai-home.conversations', MESSAGES = 'ai-home.messages', ACTIVE = 'ai-home.activeConversationIds'
 const chatKeys = [CONVS, MESSAGES, ACTIVE]
-const memoryPreferences = ['ai-home.memoryAuto.', 'ai-home.memoryModels.']
+const memoryPreferences = ['ai-home.memoryAuto.', 'ai-home.memoryModels.', 'ai-home.midTermMemory.']
 export const isAssistantBackupKind = kind => kind === 'chat' || kind === 'memory'
 const validId = id => typeof id === 'string' && /^assistant-[a-zA-Z0-9-]{4,}$/.test(id) && id.length <= 64
 const map = (value, label) => {

@@ -20,6 +20,10 @@ import longTermMemoryGuide from './longTermMemoryGuide.md?raw'
 import { saveAutoOrganize, runAutoOrganize, useAutoOrganize, type AutoOrganizeStatus } from './memoryGovernance'
 import { LOCAL_MEMORY_RULES_CHANGED, localRuleSince, localTrigger, pendingStats, readLocalAuto, writeLocalAuto, type LocalAuto, type LocalOrganizeResult } from './memoryLocalOrganize.mjs'
 import { readMemoryModels, writeMemoryModels } from './memoryModels.mjs'
+import { readVectorConfig, writeVectorConfig } from './vectorRecall.mjs'
+import { MaskedInput } from './MaskedInput'
+import { correctMidTermDay, listMidTermDays, type MidTermDay } from './midTermMemory.mjs'
+import { MemoryDebugPanel, MemoryEventsPanel } from './MemoryInsightPanels'
 
 const RUN_STATUS_TEXT: Record<string, string> = {
   running: '进行中', succeeded: '已完成', failed: '失败', cancelled: '已取消', timed_out: '超时',
@@ -171,8 +175,9 @@ function AutoOrganizeCard({ person }: { person: string }) {
 }
 
 type IndexVectors = () => Promise<{indexed:number;remaining:number}>
-function MemoryModelCard({person, options, onIndex}:{person:string;options:{vendorId:string;model:string;label:string}[];onIndex?:IndexVectors}){
+function MemoryModelCard({person, options, onIndex, vectorKeySource}:{person:string;options:{vendorId:string;model:string;label:string}[];onIndex?:IndexVectors;vectorKeySource?:string}){
   const [models,setModels]=useState(()=>readMemoryModels(person))
+  const [vectorCfg,setVectorCfg]=useState(()=>readVectorConfig(person))
   const [saved,setSaved]=useState(()=>readMemoryModels(person).embed)
   const [busy,setBusy]=useState(false)
   const [notice,setNotice]=useState('')
@@ -190,11 +195,18 @@ function MemoryModelCard({person, options, onIndex}:{person:string;options:{vend
     }catch(cause){setError(cause instanceof Error?cause.message:'向量索引失败。')}
     finally{setBusy(false)}
   }
-  return <section className="memory-auto memory-models" aria-label="向量设置">
-    <p className="tool-dash-note">不需要整理模型。留空时在本机用关键词召回；向量是可选项。</p>
+  return <section className="memory-auto memory-models" aria-label="整理与向量模型">
+    <p className="tool-dash-note">整理模型负责中期摘要、画像与高价值事实提炼，可选便宜的模型（如 DeepSeek）；留空跟随助手自己的模型。向量是可选项，留空时在本机用关键词召回。</p>
     {notice&&<p className="tool-dash-note" role="status">{notice}</p>}
     {error&&<p className="tool-dash-error" role="alert">{error}</p>}
     <div className="memory-auto-fields memory-model-fields">
+      <label className="memory-auto-field">整理模型
+        <SoftSelect ariaLabel="整理模型" placeholder={models.organize.model?models.organize.model+'（原配置）':undefined} value={valueOf(models.organize)} onChange={value=>{
+          const [vendorId='',model='']=value?JSON.parse(value):[]
+          setModels(old=>({...old,organize:{vendorId,model}}))
+        }} disabled={busy} options={[{value:'',label:'跟随助手模型'},...picks]}/>
+        <span>整理吃缓存增量：固定指令与已有摘要在前，只追加新聊天。选 DeepSeek 等便宜模型可省助手模型的量。</span>
+      </label>
       <label className="memory-auto-field">向量模型
         <SoftSelect ariaLabel="向量模型" placeholder={models.embed.model?models.embed.model+'（原配置）':undefined} value={valueOf(models.embed)} onChange={value=>{
           const [vendorId='',model='']=value?JSON.parse(value):[]
@@ -203,10 +215,68 @@ function MemoryModelCard({person, options, onIndex}:{person:string;options:{vend
         <span>使用支持 <code>/v1/embeddings</code> 的型号。搜索时会将本轮关键词或文本送往已选服务；没索引或请求失败时用本机关键词。</span>
       </label>
     </div>
+    <div className="memory-auto-fields memory-model-fields memory-vector-fields">
+      <label className="memory-auto-switch"><input type="checkbox" checked={vectorCfg.enabled} onChange={event=>setVectorCfg(old=>({...old,enabled:event.target.checked}))}/>语义向量预检索（硅基流动 BAAI/bge-m3，默认关）</label>
+      <label className="memory-auto-switch"><input type="checkbox" checked={vectorCfg.rerank} disabled={!vectorCfg.enabled} onChange={event=>setVectorCfg(old=>({...old,rerank:event.target.checked}))}/>reranker 重排（BAAI/bge-reranker-v2-m3，失败自动跳过）</label>
+      <label className="memory-auto-field">单独 Key（可选）
+        <MaskedInput aria-label="向量单独 Key" value={vectorCfg.apiKey} placeholder="留空复用硅基流动供应商 Key" onChange={event=>setVectorCfg(old=>({...old,apiKey:event.target.value}))}/>
+        <span>{!vectorCfg.enabled?'默认关：只用本机关键词召回，不外发文本。想用语义检索，勾选上面开关并保存。':vectorCfg.apiKey?'使用单独填的 Key。':vectorKeySource==='siliconflow-vendor'?'已复用供应商里硅基流动的 Key。':vectorKeySource==='embed-slot'?'已复用上面向量模型供应商的 Key。':'还没找到可用 Key：自动关，只用关键词；填单独 Key 或在供应商里配硅基流动即可开启。'}开启并保存后，消息与记忆文本会分批发送到硅基流动生成向量、向量存本机；私密（L3）、已删和含密钥文本不发送，断网自动降级关键词。关掉开关即停发。</span>
+      </label>
+      <label className="memory-auto-field">端点（可选）
+        <input aria-label="向量端点" value={vectorCfg.endpoint} placeholder="https://api.siliconflow.cn/v1" onChange={event=>setVectorCfg(old=>({...old,endpoint:event.target.value}))}/>
+      </label>
+    </div>
     <div className="memory-auto-actions">
-      <button type="button" disabled={busy} onClick={()=>{writeMemoryModels(models,person);setSaved(models.embed);setError('');setNotice('向量设置已保存。')}}>保存模型设置</button>
+      <button type="button" disabled={busy} onClick={()=>{writeMemoryModels(models,person);writeVectorConfig(person,vectorCfg);setSaved(models.embed);setError('');setNotice('模型设置已保存。')}}>保存模型设置</button>
       {onIndex&&<button type="button" disabled={busy||changed||!saved.model} onClick={()=>void index()}>{busy?'正在建立索引…':'补齐向量索引'}</button>}
     </div>
+  </section>
+}
+
+
+// 中期滚动摘要查看/纠正（221 G1）：按天 detail+重点，带来源原文；
+// 手动改过的字段标「已纠正」，整理轮不再覆盖，可恢复自动。
+function MidTermCard({person,sourceConversations}:{person:string;sourceConversations?:MemorySourceConversation[]}){
+  const [days,setDays]=useState<MidTermDay[]>(()=>listMidTermDays(person))
+  const [editing,setEditing]=useState('')
+  const [draftDetail,setDraftDetail]=useState('')
+  const [draftHighlights,setDraftHighlights]=useState('')
+  const [notice,setNotice]=useState('')
+  const refresh=()=>setDays(listMidTermDays(person))
+  const sourceText=(ref:MidTermDay['sourceRefs'][number])=>{
+    const message=sourceConversations?.find(conv=>conv.id===ref.sessionId)?.messages.find(row=>row.id===ref.messageId)
+    return message?{role:message.role,text:String(message.content||'').slice(0,160)}:null
+  }
+  if(!days.length)return <section className="memory-auto" aria-label="中期摘要">
+    <p className="tool-dash-note">还没有中期摘要。整理轮跑过之后，最近几天的详细摘要与每日重点会出现在这里，并固定注入聊天。</p>
+  </section>
+  return <section className="memory-auto memory-midterm" aria-label="中期摘要">
+    {notice&&<p className="tool-dash-note" role="status">{notice}</p>}
+    {[...days].reverse().map(day=><article key={day.date} className="memory-midterm-day">
+      <div className="memory-midterm-head"><b>{day.date}</b>
+        {(day.manual.detail||day.manual.highlights)&&<small>已手动纠正，整理不会覆盖</small>}
+      </div>
+      {day.highlights.length>0&&<ul className="memory-midterm-highlights">{day.highlights.map((item,index)=><li key={index}>{item}</li>)}</ul>}
+      {day.detail&&<p className="memory-midterm-detail">{day.detail}</p>}
+      {day.events.length>0&&<p className="tool-dash-note">事件索引：{day.events.map(event=>event.text).join('；')}</p>}
+      {day.sourceRefs.length>0&&<details className="memory-auto-custom"><summary><span className="qj-disclosure-label">来源原文（{day.sourceRefs.length} 条）</span><QjChevron/></summary>
+        <ul className="memory-midterm-sources">{day.sourceRefs.slice(0,12).map(ref=>{
+          const source=sourceText(ref)
+          return <li key={ref.sessionId+ref.messageId}><small>{ref.date||day.date} · {ref.role==='assistant'?'助手':'他'}</small>{source?source.text:'（原文不在当前窗口列表）'}</li>
+        })}</ul>
+      </details>}
+      {editing===day.date?<>
+        <div className="memory-auto-rules"><ExpandableTextarea fieldLabel="详细摘要" rows={4} maxLength={1600} value={draftDetail} onChange={e=>setDraftDetail(e.target.value)}/></div>
+        <div className="memory-auto-rules"><ExpandableTextarea fieldLabel="每日重点（一行一条）" rows={3} maxLength={1000} value={draftHighlights} onChange={e=>setDraftHighlights(e.target.value)}/></div>
+        <div className="memory-auto-actions">
+          <button type="button" onClick={()=>{correctMidTermDay(person,day.date,{detail:draftDetail,highlights:draftHighlights.split('\n')});setEditing('');refresh();setNotice(day.date+' 已纠正，整理轮不会覆盖。')}}>保存纠正</button>
+          <button type="button" onClick={()=>setEditing('')}>取消</button>
+        </div>
+      </>:<div className="memory-auto-actions">
+        <button type="button" onClick={()=>{setEditing(day.date);setDraftDetail(day.detail);setDraftHighlights(day.highlights.join('\n'))}}>纠正</button>
+        {(day.manual.detail||day.manual.highlights)&&<button type="button" onClick={()=>{correctMidTermDay(person,day.date,{restoreAuto:true});refresh();setNotice(day.date+' 已恢复自动整理。')}}>恢复自动</button>}
+      </div>}
+    </article>)}
   </section>
 }
 
@@ -325,7 +395,7 @@ function MemoryConfigFold({label,hint,children}:{label:string;hint?:string;child
   </details>
 }
 
-export function MemoryPanel({ person, view: fixedView, onJumpToSource, personMessages, sourceConversations, modelOptions, onIndexVectors, onRunOrganize, onTidyMemories, onDream, onProfile, canRestoreFixed }: {
+export function MemoryPanel({ person, view: fixedView, onJumpToSource, personMessages, sourceConversations, modelOptions, onIndexVectors, vectorKeySource, onRunOrganize, onTidyMemories, onDream, onProfile, canRestoreFixed }: {
   person: string
   /** 215：记忆记录/记忆维护是设置 16 格的两个独立入口，直达各自内容、无内部页签。 */
   view?: 'records'|'config'
@@ -335,6 +405,7 @@ export function MemoryPanel({ person, view: fixedView, onJumpToSource, personMes
   modelOptions?: { vendorId: string; model: string; label: string }[]
   onRunOrganize?: (cfg: LocalAuto) => Promise<LocalOrganizeResult>
   onIndexVectors?: IndexVectors
+  vectorKeySource?: string
   canRestoreFixed?: () => boolean
   onDream?: () => Promise<unknown>
   onProfile?: () => Promise<{status:string;traits?:number;reason?:string}|null>
@@ -368,12 +439,18 @@ export function MemoryPanel({ person, view: fixedView, onJumpToSource, personMes
             <MemoryConfigFold label="自动整理" hint="开关与条件">
               {local?<LocalAutoCard key={person} person={person} personMessages={personMessages || []} onRun={onRunOrganize}/>:<AutoOrganizeCard person={person}/>}
             </MemoryConfigFold>
-            {local&&<MemoryConfigFold label="向量模型"><MemoryModelCard person={person} options={modelOptions??[]} onIndex={onIndexVectors}/></MemoryConfigFold>}
+            {local&&<MemoryConfigFold label="整理与向量模型"><MemoryModelCard person={person} options={modelOptions??[]} onIndex={onIndexVectors} vectorKeySource={vectorKeySource}/></MemoryConfigFold>}
+            {local&&<MemoryConfigFold label="中期摘要" hint="近24小时详细 · 三天重点 · 七天索引"><MidTermCard key={person} person={person} sourceConversations={sourceConversations}/></MemoryConfigFold>}
             {local&&<MemoryConfigFold label="夜梦回响" hint="每晚做梦"><DreamPanel key={person} person={person} conversations={sourceConversations} onRun={onDream} section="dream"/></MemoryConfigFold>}
           </section>
           {local&&<section className="memory-config-group" aria-label="画像">
             <h3>画像</h3>
             <MemoryConfigFold label="画像与相处" hint="用户画像 · 助手成长 · 相处潜规则"><DreamPanel key={person} person={person} conversations={sourceConversations} onProfile={onProfile} section="traits"/></MemoryConfigFold>
+          </section>}
+          {local&&<section className="memory-config-group" aria-label="事件与调试">
+            <h3>事件与调试</h3>
+            <MemoryConfigFold label="事件进展" hint="事件列表 · 时间线"><MemoryEventsPanel key={person} person={person}/></MemoryConfigFold>
+            <MemoryConfigFold label="记忆调试" hint="逐轮检索记录"><MemoryDebugPanel key={person} person={person}/></MemoryConfigFold>
           </section>}
           <section className="memory-config-group" aria-label="说明">
             <h3>说明</h3>

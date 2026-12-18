@@ -48,6 +48,7 @@ try{
     node.querySelector('summary').click()
     await until(()=>node.open&&node.children.length>1,'展开后没有内容')
   }
+  await until(()=>category('chat')&&category('maintenance'),'诊断分组未加载')
   for(const id of ['chat','dream','memory','recall','workflow','aux','maintenance']){
     if(!category(id)||category(id).open||category(id).querySelector('[data-stage]'))throw Error('分组缺失或未收起：'+id)
   }

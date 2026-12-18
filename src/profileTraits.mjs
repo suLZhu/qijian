@@ -22,7 +22,8 @@ export function readProfileState(person, storage = defaultStorage()) {
 try { const raw = storage?.getItem(stateKey(person)); const value = raw? JSON.parse(raw): null
 return value && typeof value === 'object'? value: null} catch { return null}
 }
-function writeProfileState(person, state, storage = defaultStorage()) {
+// 221 G1：画像整理并入 memoryOrganizeRound 共用整理轮，状态仍存这里。
+export function writeProfileState(person, state, storage = defaultStorage()) {
 try { storage?.setItem(stateKey(person), JSON.stringify(state))} catch { /* 状态写不进不阻塞画像本身 */}
 }
 

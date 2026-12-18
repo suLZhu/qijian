@@ -2,6 +2,8 @@ import { canRecallMemory } from './memoryPrivacy.mjs'
 import { EXPLICIT_BOUNDARY } from './dreamRules.mjs'
 import { eligibleForRecall, memoryRecallTier } from './memoryActivity.mjs'
 import { hasDirectMemoryTopic } from './memoryFade.mjs'
+import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
+import { isSensitiveMemory, sensitiveRecallAllowed } from './memoryFactKind.mjs'
 
 const DAY = 86400000
 // 反复提及权重半衰期衰减（220 清单 23）：repeatWeightAt 起每 14 天减半，
@@ -40,10 +42,21 @@ const tensionTerms = {
   思念:/思念|想你|想我|想念/u,
 }
 
-export function selectMemoryRecall(records, query, { now = Date.now(), vector, cosine, model, sessionId, budget = 2000, render, queryEmotion, assistantId, privacyContext } = {}) {
+// 221 G2 召回配额（顾惟定版）：近期相关 4 / 语义历史 3 / 稳定事实 2 /
+// 未完成约定 1。无相关宁缺不凑（稳定事实为置顶/相处规则，用户设定常驻）；
+// 综合语义相似、时间距离、重要度、有效性（eligibleForRecall 已滤
+// 删除/撤回/被取代）、未完成状态、去重与 220 冷却分档。
+export const RECALL_QUOTA = { recent: 4, facts: 3, stable: 2, unfinished: 1 }
+const IMPORTANT_CATEGORIES = new Set(['相处潜规则','重要约定','承诺','关系边界','长期偏好'])
+// 时间权重：180 天半衰期、地板 0.55，老事实不消失只让位；无时间戳按 0.85。
+export function recallTimeFactor(time, now = Date.now()) {
+  if (!time || time > now) return time ? 1 : 0.85
+  return 0.55 + 0.45 * Math.pow(0.5, (now - time) / (180 * DAY))
+}
+
+export function selectMemoryRecall(records, query, { now = Date.now(), vector, cosine, model, sessionId, budget = 2000, render, queryEmotion, assistantId, privacyContext, quota } = {}) {
+  const quotas = { ...RECALL_QUOTA, ...(quota || {}) }
   const text = String(query).toLowerCase().slice(0, 500)
-  // Remove retrospective filler for lexical matching without erasing the
-  // current user's full question, mood or privacy cues.
   const subject=text.replace(/(?:就是|我|你)?(?:以前|之前|上次|上回|前阵子|前些天)(?:我|你|跟|和|还|又){0,7}(?:说过|讲过|提过|聊过|聊的|提的|说的)?(?:的那个|那个|的)?|你(?:还)?记得(?:我)?|是什么来着|是什么|什么来着|那个/gu,' ')
   const words = subject.match(/[\p{L}\p{N}]+/gu) || []
   const terms = [...new Set(words.flatMap(word => {
@@ -72,16 +85,29 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     const secondary = affinity(record.emotion?.secondaryEmotion)
     const intensity = Number(record.emotion?.emotionIntensity) || 3
     const emotionScore = (primary * 2 + secondary * 1.25) * (0.8 + intensity * 0.08) + (emotional ? 0.6 : 0)
-    return {record, tier, slow, direct, penalty, weight, keyword, matches, similarity, time, emotionScore, primary, secondary, strong, lastRecalled}
+    const stable = tier === 'pinned' || record.category === '相处潜规则' || record.channel === 'relationship'
+    const unfinished = hasUnresolvedMemoryWork(record)
+    const importance = (tier === 'pinned' ? 1.2 : 1) * (IMPORTANT_CATEGORIES.has(record.category) ? 1.15 : 1) * (unfinished ? 1.1 : 1)
+    return {record, tier, slow, direct, penalty, weight, keyword, matches, similarity, time, emotionScore, primary, secondary, strong, lastRecalled,
+      stable, unfinished, importance, timeFactor: recallTimeFactor(time, now)}
   })
   const hits = [], seen = new Set()
+  const bestScore = new Map(), budgetSkipped = new Set()
   let remaining = budget
-  const perItem = Math.max(24,Math.floor(budget / 13))
+  const perItem = Math.max(24,Math.floor(budget / 10))
   const pick = (channel, quota, rank, reason) => {
-    const ranked = candidates.filter(item=>!item.slow||(channel==='facts'&&item.direct)).map(item => ({item,score:rank(item)*item.penalty*item.weight}))
+    // 敏感门控（221 整合）：sensitive 只允许话题明确命中（关键词命中）时进
+    // facts 通道，stable/recent/unfinished 等主动通道一律不带。
+    const ranked = candidates.filter(item=>(!item.slow||(channel==='facts'&&item.direct)) &&
+      sensitiveRecallAllowed(item.record, {channel, keywordHit:item.keyword>0}))
+      .map(item => ({item,score:rank(item)*item.penalty*item.weight}))
       .filter(({score}) => score > 0).sort((a,b)=>b.score-a.score || a.item.lastRecalled-b.item.lastRecalled || b.item.time-a.item.time || a.item.record.id.localeCompare(b.item.record.id))
+    for (const {item,score} of ranked) {
+      const prior = bestScore.get(item.record.id)
+      if (!prior || score > prior.score) bestScore.set(item.record.id, {channel, score})
+    }
     let used = 0
-    for (const {item} of ranked) {
+    for (const {item,score} of ranked) {
       if (used >= quota) break
       const {record,tier,penalty} = item
       if (seen.has(record.id)) continue
@@ -94,33 +120,51 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
         content = chars.slice(0,end).join('') + '…'
       }
       const tokens = encoder.encode(content + '\n\n').length
-      if (!content || tokens > remaining) continue
-      hits.push({record, channel, reason:reason(item), tier, penalty, content, tokens})
+      if (!content || tokens > remaining) { budgetSkipped.add(record.id); continue }
+      hits.push({record, channel, tier, penalty, content, tokens,
+        reason:{...reason(item), score:Math.round(score*1000)/1000, similarity:item.similarity,
+          timeFactor:Math.round(item.timeFactor*1000)/1000, importance:item.importance,
+          unfinished:item.unfinished, cooldownPenalty:penalty}})
       seen.add(record.id)
       remaining -= tokens
       used++
     }
   }
-  // 反复提及只加权：已相关时按衰减后的 repeatWeight 加分（全链路只此一处，
-  // 候选预筛不再重复 +0.6），单独不把无关记忆顶上来。
-  const factual = item => { const base = item.keyword * 2 + item.matches + (item.similarity >= 0.35 ? item.similarity : 0)
+  // 反复提及只加权：已相关时按衰减后的 repeatWeight 加分（全链路只此一处），
+  // 单独不把无关记忆顶上来。语义相似 ≥0.35 起计分，同义扩展靠向量。
+  const factual = item => { const base = item.keyword * 2 + item.matches + (item.similarity >= 0.35 ? item.similarity * 2 : 0)
     return base > 0 ? base + decayedRepeatWeight(item.record, now) : base }
-  // pinned 超额按最久未召回轮换：冷却分档已压低刚召回的，同分再按
-  // lastRecalledAt 升序（见 pick 排序），不再每轮同一批置顶。
-  pick('pinned',4,item=>item.tier === 'pinned' ? 1 + factual(item) : 0,()=>({pinned:true}))
-  // facts 门槛：≥2 词面命中或关键词命中（向量强相似/慢层直达话题豁免），
-  // 单个词面沾边不再进事实召回。
-  pick('facts',3,item=>item.direct?Math.max(1,factual(item))
-    :(item.keyword>0||item.matches>=2||item.similarity>=0.75)?factual(item):0,
-    item=>({keywords:item.keyword, lexical:item.matches, similarity:item.similarity}))
-  // recent 要求与本轮相关，不再无条件塞最近记忆。
-  pick('recent',2,item=>{
+  const relevant = item => item.keyword > 0 || item.matches > 0 || item.similarity >= 0.35 || item.emotionScore >= 0.5
+  // 稳定事实 2：置顶优先于相处规则，超额按冷却+最久未召回轮换（220 保留）。
+  pick('stable', quotas.stable, item => item.stable ? (item.tier === 'pinned' ? 2 : 1) + factual(item) * 0.5 : 0,
+    item => ({stable:true, pinned:item.tier === 'pinned', relationship:item.record.category === '相处潜规则' || item.record.channel === 'relationship'}))
+  // 未完成约定 1：只在与本轮相关时浮现，不无关催办。
+  pick('unfinished', quotas.unfinished, item => item.unfinished && relevant(item)
+    ? (0.5 + factual(item)) * item.timeFactor * item.importance : 0,
+    () => ({unfinished:true}))
+  // 近期相关 4：7 天内且与本轮相关，越近权重越高。
+  pick('recent', quotas.recent, item => {
     if (!item.time || item.time > now || now - item.time > 7*DAY) return 0
-    if (!(item.keyword>0||item.matches>0||item.similarity>=0.35)) return 0
-    return (item.record.source?.sessionId === sessionId ? 2 : 1) + (1-(now-item.time)/(7*DAY)) + Math.min(2,factual(item))*0.25
-  },item=>({sameSession:item.record.source?.sessionId === sessionId, occurredAt:item.time}))
-  pick('emotion',2,item=>item.emotionScore ? item.emotionScore + Math.min(2,factual(item))*0.2 : 0,item=>({emotions:[...cues,...moods],primaryMatch:item.primary,secondaryMatch:item.secondary}))
-  // relationship 至多 1 条，按最久未召回轮换（冷却分档+同分升序）。
-  pick('relationship',1,item=>item.record.category === '相处潜规则' || item.record.channel === 'relationship' ? 1 + factual(item) : 0,()=>({relationship:true}))
-  return {hits, tokens:budget-remaining}
+    if (!relevant(item)) return 0
+    return ((item.record.source?.sessionId === sessionId ? 2 : 1) + (1-(now-item.time)/(7*DAY))
+      + Math.min(2,factual(item))*0.25 + item.emotionScore*0.15) * item.importance
+  }, item => ({sameSession:item.record.source?.sessionId === sessionId, occurredAt:item.time}))
+  // 语义历史 3：关键词/≥2 词面/向量强相似/情绪强共鸣/慢层直达话题才进，
+  // 单个词面沾边不凑数；时间权重与重要度参与排序。
+  pick('facts', quotas.facts, item => {
+    if (item.direct) return Math.max(1,factual(item)) * item.timeFactor
+    if (!(item.keyword>0||item.matches>=2||item.similarity>=0.6||item.emotionScore>=0.5)) return 0
+    return (factual(item) + item.emotionScore*0.4) * item.timeFactor * item.importance
+  }, item => ({keywords:item.keyword, lexical:item.matches, emotions:[...cues,...moods], primaryMatch:item.primary, secondaryMatch:item.secondary}))
+  // 调试用过滤原因：没选上的候选为什么没选上（G3 面板消费）。
+  const filtered = candidates.filter(item => !seen.has(item.record.id)).map(item => {
+    const best = bestScore.get(item.record.id)
+    const reason = isSensitiveMemory(item.record) && item.keyword===0 ? '敏感记忆：话题未明确命中，不进主动/近期通道'
+      : item.slow && !item.direct ? '慢层（归档/淡忘）且无直达话题'
+      : budgetSkipped.has(item.record.id) ? '召回预算不足'
+      : best ? '配额已满或排序靠后（' + best.channel + '）'
+      : '相关性不足（宁缺不凑）'
+    return {id:item.record.id, title:String(item.record.title || ''), channel:best?.channel || '', score:best ? Math.round(best.score*1000)/1000 : 0, reason}
+  }).sort((a,b)=>b.score-a.score).slice(0,50)
+  return {hits, tokens:budget-remaining, terms, quota:quotas, filtered}
 }

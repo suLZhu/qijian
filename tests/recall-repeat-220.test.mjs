@@ -38,7 +38,7 @@ test('220 facts 门槛：单词面沾边不进，关键词/双词面进', () => 
   assert.equal(hitsStrong.some(h => h.channel === 'facts'), true)
 })
 
-test('220 recent 要求相关，relationship 至多1条轮换', () => {
+test('220 recent 要求相关；221 稳定事实配额2内 relationship 轮换', () => {
   const recentIrrelevant = rec('r1', {
     title: '无关近事', content: '昨天去超市买了纸巾',
     occurredAt: new Date(now - H).toISOString(),
@@ -50,19 +50,19 @@ test('220 recent 要求相关，relationship 至多1条轮换', () => {
     lastRecalledAt: new Date(now - i * DAY).toISOString(),
   }))
   const relHits = selectMemoryRecall(rel, '今天天气', { now }).hits
-    .filter(h => h.channel === 'relationship')
-  assert.equal(relHits.length, 1, 'relationship 至多1条')
+    .filter(h => h.channel === 'stable')
+  assert.equal(relHits.length, 2, '221 稳定事实配额2')
   assert.equal(relHits[0].record.id, 'rel3', '最久未召回的轮换上来')
 })
 
-test('220 pinned 超额按最久未召回轮换', () => {
+test('221 pinned 进稳定事实配额2，超额按最久未召回轮换', () => {
   const pinned = [1, 2, 3, 4, 5, 6].map(i => rec('p' + i, {
     title: '置顶' + i, content: '置顶内容' + i, tier: 'pinned', activityTier: 'pinned',
     lastRecalledAt: new Date(now - i * H).toISOString(),
   }))
   const hits = selectMemoryRecall(pinned, '今天天气', { now }).hits
-    .filter(h => h.channel === 'pinned').map(h => h.record.id)
-  assert.equal(hits.length, 4)
+    .filter(h => h.channel === 'stable').map(h => h.record.id)
+  assert.equal(hits.length, 2, '221 稳定事实配额2')
   assert.ok(!hits.includes('p1') && !hits.includes('p2'), '刚召回的置顶让位')
 })
 

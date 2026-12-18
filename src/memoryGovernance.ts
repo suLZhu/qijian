@@ -41,6 +41,16 @@ export type MemoryRecord = {
   previousFactId?: string
   nextFactId?: string
   factChangedAt?: string
+  // 221 G3 高价值沉淀：事实类型/替代键/敏感标记/事件挂载。
+  factKind?: 'fact' | 'joke' | 'hypothesis' | 'mood' | 'changed'
+  factKey?: string
+  sensitive?: boolean
+  sensitivity?: string
+  expiresAt?: string
+  candidateId?: string
+  confidence?: number
+  event?: { id: string; title: string; status: 'open' | 'done'; node: { at: string; text: string; kind: string } }
+  eventId?: string
   ledgerWorkState?: 'open' | 'closed'
   ledgerWorkChangedAt?:string
   life?:LifeThread

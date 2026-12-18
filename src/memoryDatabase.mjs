@@ -369,7 +369,8 @@ export async function restoreLocalMemories(raw, db, tombstones = []) {
 const CANDIDATE_FIELDS = ['id','person','assistantId','workspaceId','userId','personaVersion','title','content','summary',
   'keywords','category','lifecycle','scope','tier','activityTier','deletedAt','nonFactual','factState','supersededBy',
   'manualArchive','privacyLevel','source','sourceConversationId','sourceMessageIds','occurredAt','createdAt','updatedAt',
-  'emotion','channel','cooldownUntil','lastWokenAt','lastRecalledAt','wakeCount','embedModel','createdBy','repeatWeight','repeatMentions','repeatWeightAt']
+  'emotion','channel','cooldownUntil','lastWokenAt','lastRecalledAt','wakeCount','embedModel','createdBy','repeatWeight','repeatMentions','repeatWeightAt',
+  'factKind','factKey','sensitive','sensitivity','expiresAt','event','eventId','candidateId','confidence']
 export function memoryCandidateTerms(query) {
   const text = String(query || '').toLowerCase().slice(0, 500)
   const words = text.match(/[\p{L}\p{N}]+/gu) || []

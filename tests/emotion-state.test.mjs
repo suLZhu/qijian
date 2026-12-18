@@ -115,7 +115,7 @@ test('情绪通道分别加权主情绪和次情绪，平淡不会触发情绪�
     record('neutral',{...state,primaryEmotion:'平淡',secondaryEmotion:undefined}),
   ]
   const {hits} = selectMemoryRecall(records,'刚才吃醋了吗')
-  assert.deepEqual(hits.map(hit=>[hit.channel,hit.record.id]),[['emotion','primary'],['emotion','secondary']])
+  assert.deepEqual(hits.map(hit=>[hit.channel,hit.record.id]),[['facts','primary'],['facts','secondary']],'221 情绪共鸣并入语义历史排序')
   assert.equal(hits[1].reason.secondaryMatch,1)
   assert.equal(selectMemoryRecall(records,'无情绪',{queryEmotion:{...state,primaryEmotion:'平淡',secondaryEmotion:undefined}}).hits.length,0)
 })

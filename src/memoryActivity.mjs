@@ -1,5 +1,6 @@
 import { reviseMemory } from './memorySchema.mjs'
 import { isFadingMemory, memoryFadeProtected } from './memoryFade.mjs'
+import { factKindRecallable } from './memoryFactKind.mjs'
 const DAY = 86400000
 const HOT_PERIOD = 180 * DAY // 放松：半年无召回才降为归档层（仍可搜）
 const WAKE_COOLDOWN = DAY
@@ -17,8 +18,9 @@ export function memoryRecallTier(record, now = Date.now()) {
   return tier==='hot'&&isFadingMemory(record,now)?'fading':tier
 }
 
-export function eligibleForRecall(record) {
-  return !record.deletedAt && !record.nonFactual && record.factState!=='retracted' && record.factState!=='superseded' && !record.supersededBy && ['active', 'archived'].includes(record.lifecycle)
+export function eligibleForRecall(record, now = Date.now()) {
+  // 221 G3：玩笑/假设/已变更不进事实召回，临时情绪过期失效。
+  return !record.deletedAt && !record.nonFactual && record.factState!=='retracted' && record.factState!=='superseded' && !record.supersededBy && factKindRecallable(record, now) && ['active', 'archived'].includes(record.lifecycle)
 }
 
 export function softArchiveMemory(record, now = Date.now()) {
