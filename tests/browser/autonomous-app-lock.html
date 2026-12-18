@@ -96,7 +96,7 @@ try{
  await openSettings()
  ;(await until(()=>q('[data-settings-entry="生活日常"]'),'没有工作流入口')).click()
  ;(await until(()=>exact('[role=tab]','自主生活'),'没有自主生活标签')).click()
- ;(await until(()=>exact('button','查看已有设置'),'没有自主生活设置')).click()
+ // 220 条目5：自主生活内容直接呈现，无预留折叠。
  const lightPanel=await until(()=>q('.autonomy-app-lock'),'没有自主锁轻量开关')
  check(![...lightPanel.querySelectorAll('details')].some(row=>row.querySelector('summary')?.textContent.startsWith('可授权应用')),'自主生活不应再有勾选列表')
  check(!state.enabled,'未确认就开启了规则')
@@ -113,7 +113,7 @@ try{
  q('.qj-topbar [aria-label="返回"]').click()
  ;(await until(()=>q('[data-settings-entry="生活日常"]'),'没有生活日常入口')).click()
  ;(await until(()=>exact('[role=tab]','自主生活'),'没有自主生活标签')).click()
- ;(await until(()=>exact('button','查看已有设置'),'没有自主生活设置')).click()
+ // 220 条目5：自主生活内容直接呈现，无预留折叠。
  const lightSwitch=await until(()=>q('.autonomy-app-lock .ui-switch'),'没有轻量开关')
  lightSwitch.click()
  await until(()=>state.enabled,'轻量开关未开启规则')

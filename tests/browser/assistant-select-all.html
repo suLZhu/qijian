@@ -28,8 +28,7 @@ try{
  if(q('.qj-topbar [aria-label="切换助手"]'))throw Error('自主生活不应出现重复助手切换胶囊')
  for(const person of ['b','a']){
   find('.workflow-assistant-strip button',names[person]).click();await wait(80)
-  find('.qj-autonomy-reserved-action','查看已有设置').click();await wait(80)
-  if(!q('.qj-autonomy-existing [data-person="'+person+'"]'))throw Error('自主生活没有跟随工作流的助手横条')
+  if(!q('[data-person="'+person+'"]'))throw Error('自主生活没有跟随工作流的助手横条')
  }
  q('#result').textContent='PASS';root.unmount()
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}

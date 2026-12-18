@@ -27,10 +27,9 @@ try{
  await until(()=>q('.workflow-panel')?.textContent.includes('工作流')&&q('.workflow-list'),'定时面板不见了')
  if(![...document.querySelectorAll('button')].some(b=>b.textContent.includes('新建工作流')||document.querySelector('[aria-label="新建工作流"]')))throw Error('缺少新建入口')
  await hit('.qj-settings-tabs [role=tab]','自主生活')
- await until(()=>q('.qj-autonomy-reserved[aria-label="自主生活"]'),'自主生活页签不见了')
- if(q('.qj-autonomy-existing')||q('input[aria-label="自主唤醒"]')||q('[aria-label="新建工作流"]')||q('[aria-label="工具"]')||q('.workflow-panel'))throw Error('自主生活加载了不相关的功能')
- await hit('.qj-autonomy-reserved-action','查看已有设置')
- await until(()=>q('.qj-autonomy-existing')?.children.length,'原有自主生活设置未保留')
+ // 220 条目5：删预留说明与折叠行，点进直接是内容，追问开关同页。
+ await until(()=>[...document.querySelectorAll('.qj-switch-row-label')].some(e=>e.textContent.trim()==='追问'),'自主生活内容未直接呈现（追问开关缺失）')
+ if(q('.qj-autonomy-reserved')||q('.qj-autonomy-reserved-action')||document.body.textContent.includes('此处预留自主生活入口')||document.body.textContent.includes('查看已有设置')||q('[aria-label="新建工作流"]')||q('.workflow-panel'))throw Error('自主生活仍有预留折叠或加载了不相关的功能')
  await hit('.qj-settings-tabs [role=tab]','工作流')
  await until(()=>q('.workflow-panel')?.textContent.includes('工作流'),'切回定时没有恢复列表')
  back()

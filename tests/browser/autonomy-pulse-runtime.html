@@ -72,7 +72,7 @@ try{
  shortcut.click()
  const body=await until(()=>[...document.querySelectorAll('.qj-chat .qj-ai-bubble')].find(el=>el.innerText.includes('今天忽然有点惦记你。')),'实际投递会话里没显示正文')
  check(!body.querySelector('details')&&!body.innerText.includes('任务详情'),'自主消息显示了任务外壳')
- check(body.querySelector('.qj-pulse-mood')?.textContent==='惦记','气泡内没有可选的情绪小字')
+ check(!body.querySelector('.qj-pulse-mood'),'220 条目25：气泡右下写死情绪小字应已删')
  q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{root.unmount();window.fetch=original}
