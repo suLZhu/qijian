@@ -42,7 +42,8 @@ try{
  const name=q('.qj-chat-identity strong')
  check(name.clientWidth+1>=name.scrollWidth&&name.getBoundingClientRect().right<=boxes[0].left,'助手名字被顶栏挤掉：'+JSON.stringify({client:name.clientWidth,scroll:name.scrollWidth,name:name.getBoundingClientRect().toJSON(),first:boxes[0].toJSON()}))
  await click('.qj-shade-trigger');await click('.qj-shade-actions '+btn('工作流'))
- await wait(()=>q('[data-autonomy-owner=a]'),'顶栏未打开当前助手的自主生活')
+ await click('.qj-settings-tabs [role=tab]:nth-child(2)')
+ await wait(()=>q('[data-autonomy-owner=a]'),'侧边栏未打开当前助手的自主生活')
  handleBack()
  await click('.qj-chat-header-actions '+btn('打开小手机'))
  // 公共客厅默认：只有日历与小游戏那排，右侧纸签 ○/01/02 不显示名字，无 Dock/应用网格。
