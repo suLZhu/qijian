@@ -37,6 +37,34 @@ export function partitionWorldEntries(matched=[]){
     (b?.priority||0)-(a?.priority||0)||String(a?.id||a?.title||'').localeCompare(String(b?.id||b?.title||'')))
   return {stable:sorted.filter(e=>e?.always),triggered:sorted.filter(e=>!e?.always)}
 }
+// 触发条目单点归位：每条只进一个注入位置。system 型深度条目只走
+// 深度插入，不再同时进动态尾部（旧逻辑两处都放、同一条出现两次）；
+// user 型深度条目同理只走深度插入（调用方尾部已排除 depth）。
+export function triggeredWorldBySlot(triggered=[]){
+  const list=Array.isArray(triggered)?triggered:[]
+  return {
+    systemTail:list.filter(e=>e?.target==='system'&&e?.position!=='depth'),
+    depth:['system','user'].flatMap(role=>list.filter(e=>e?.target===role&&e?.position==='depth').slice(0,4)),
+  }
+}
+// 按深度插入：depth = 距请求末尾（含当前 user 消息）的消息数，
+// 插入点不越过首条 system（稳定前缀不被深度条目打断）。
+export function insertDepthWorldMessages(messages,entries,formatEntry,{hasSystem=false}={}){
+  const inserted=[]
+  for(const e of Array.isArray(entries)?entries:[]){
+    const at=Math.max(hasSystem?1:0,messages.length-1-Math.max(0,Number(e?.depth)||0))
+    const content=formatEntry(e)
+    inserted.push(content)
+    messages.splice(at,0,{role:e.target,content})
+  }
+  return inserted
+}
+// 召回去重：按原消息 ID 排除已在别处注入的命中（无 ID 的命中保留，
+// 不按文本猜重复——同文不同消息是两条真实历史）。
+export function excludeRecallHitsById(hits,ids){
+  const seen=ids instanceof Set?ids:new Set(ids||[])
+  return (Array.isArray(hits)?hits:[]).filter(h=>!h?.id||!seen.has(h.id))
+}
 // token 估算与界面一致：UTF-8 字节/4（中文约 0.75 token/字）。
 const encoder=new TextEncoder()
 export function estimateTokens(text){return Math.ceil(encoder.encode(typeof text==='string'?text:JSON.stringify(text??'')).length/4)}

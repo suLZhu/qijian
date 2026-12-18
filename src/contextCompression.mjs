@@ -159,25 +159,38 @@ export function buildSummarySystemMessage(summary, coveredMessages) {
   ].join('\n')
 }
 
+// 数字字面与 historyIndex 同语义：NFKC 全半角归一后按最大数字串匹配，
+// 123 不命中 1234、单个数字只命中独立数字串；中数混搜拆开计分，
+// 两者都命中的排在只命中一边的之前。
+const normRecall = text => String(text || '').normalize('NFKC').toLowerCase()
+const isNumericTerm = term => /^\d+(?:\.\d+)?$/.test(term)
+function termHits(normalizedContent, term) {
+  if (isNumericTerm(term)) return new RegExp('(?<!\\d)' + term.replace('.', '\\.') + '(?!\\d)').test(normalizedContent)
+  return normalizedContent.includes(term)
+}
 function recallTerms(query) {
-  const raw = String(query || '').trim()
+  const raw = normRecall(query).trim()
   if (!raw) return []
   const terms = []
   const seen = new Set()
   const push = value => {
     const term = String(value || '').trim()
-    if (term.length < 2 || seen.has(term)) return
+    if ((term.length < 2 && !isNumericTerm(term)) || seen.has(term)) return
     seen.add(term)
     terms.push(term)
   }
   for (const token of raw.split(/[\s，。！？、,.!?；;：:（）()【】“”"'<>]+/).filter(Boolean)) {
-    push(token)
-    // 中文长句常会换个说法继续聊；补少量 2~4 字片段，提高“那个之前说过的事”召回率。
-    if (/[㐀-鿿]/u.test(token) && token.length > 4) {
-      for (let size = 4; size >= 2 && terms.length < 18; size--) {
-        for (let i = 0; i + size <= token.length && terms.length < 18; i += Math.max(1, size - 1)) push(token.slice(i, i + size))
+    for (const num of token.match(/\d+(?:\.\d+)?/g) || []) push(num)
+    for (const seg of token.match(/[㐀-鿿]+/gu) || []) {
+      push(seg)
+      // 中文长句常会换个说法继续聊；补少量 2~4 字片段，提高“那个之前说过的事”召回率。
+      if (seg.length > 4) {
+        for (let size = 4; size >= 2 && terms.length < 18; size--) {
+          for (let i = 0; i + size <= seg.length && terms.length < 18; i += Math.max(1, size - 1)) push(seg.slice(i, i + size))
+        }
       }
     }
+    if (!/[㐀-鿿]/u.test(token)) push(token)
     if (terms.length >= 18) break
   }
   return terms.slice(0, 18)
@@ -189,7 +202,7 @@ function recallTerms(query) {
  * 用于在长对话中自动把与本轮话题最相关的旧细节补回上下文。
  */
 export function searchMessageList(messages, query, limit = 4) {
-  const terms = recallTerms(query).map(term=>({lower:term.toLocaleLowerCase(),weight:term.length>=5?4:term.length>=3?2:1}))
+  const terms = recallTerms(query).map(term=>({lower:term,weight:term.length>=5?4:term.length>=3||(isNumericTerm(term)&&term.length>=2)?2:1}))
   if (!terms.length) return []
   const list = Array.isArray(messages) ? messages : []
   const hits = []
@@ -200,12 +213,13 @@ export function searchMessageList(messages, query, limit = 4) {
     if (!message || (message.role !== 'user' && message.role !== 'assistant')) continue
     const content = String(message.content || '').trim()
     if (!content) continue
-    const normalizedContent = content.toLocaleLowerCase()
+    const normalizedContent = normRecall(content)
     let score = 0
-    for (const term of terms) if(normalizedContent.includes(term.lower))score+=term.weight
+    for (const term of terms) if(termHits(normalizedContent,term.lower))score+=term.weight
     if(!score||(hits.length===cap&&score<=hits[cap-1].score))continue
     hits.push({
       index,
+      id: message.id || '',
       role: message.role,
       at: message.at || '',
       content: content.slice(0, 1200),
@@ -222,9 +236,9 @@ export function searchMessageList(messages, query, limit = 4) {
  * 按关键词命中数排序，同分时较新的在前。
  */
 export function searchHistory(conversations, person, query, limit = 6) {
-  const text = String(query || '').trim()
+  const text = normRecall(query).trim()
   if (!text) return []
-  const terms = [...new Set(text.split(/[\s，。！？、,.!?；;：:（）()]+/).map(term => term.trim()).filter(Boolean))].slice(0, 8)
+  const terms = recallTerms(text).slice(0, 8)
   if (!terms.length) return []
   const list = Array.isArray(conversations?.[person]) ? conversations[person] : []
   const hits = []
@@ -233,9 +247,11 @@ export function searchHistory(conversations, person, query, limit = 6) {
     for (const message of conversation?.messages || []) {
       const content = String(message?.content || '')
       if (!content) continue
-      const score = terms.reduce((count, term) => count + (content.includes(term) ? 1 : 0), 0)
+      const normalized = normRecall(content)
+      const score = terms.reduce((count, term) => count + (termHits(normalized, term) ? 1 : 0), 0)
       if (!score) continue
       hits.push({
+        id: message.id || '',
         conversationId: conversation.id,
         title,
         role: message.role,
@@ -256,8 +272,8 @@ export function searchCurrentConversation({person,sessionId,history,query,limit}
   // Always keep this search scoped to the supplied window. Use overlapping
   // Chinese terms for questions whose entire sentence is not in the source.
   const topic=String(query||'').replace(/(?:写的|说的)?(?:是)?哪(?:几|[一二三四五六七八九十]|[1-9])个字[？?]?$/u,'').trim()
-  return searchMessageList(current,topic,limit??6).map(({role,at,content,score})=>({
-    conversationId:sessionId,title:'当前窗口',role,at,content,score,
+  return searchMessageList(current,topic,limit??6).map(({id,role,at,content,score})=>({
+    id:id||'',conversationId:sessionId,title:'当前窗口',role,at,content,score,
   }))
 }
 

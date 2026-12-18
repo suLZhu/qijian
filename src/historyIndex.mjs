@@ -11,9 +11,24 @@ const SYNONYMS=[
 ]
 const STOP=new Set(['的','了','吗','呢','吧','啊','我','你','他','她','我们','你们','这个','那个','什么','怎么','后来','还','就','都','也','是','在','有','和','跟','去','来','说','想','要','会','能','一下','来着','后来怎么','怎么定','定的','安排后来'])
 const norm=s=>String(s||'').normalize('NFKC').toLowerCase()
+// 数字字面 token：NFKC 先把全角数字/全角小数点归一为半角，再按
+// 「最大数字串」整体入索引。边界语义：123 只命中独立的 123，不命中
+// 1234 的子串；单个数字 5 只命中独立的 5，不命中 15/50；3.14 整体
+// 一串，查 14 不命中。首尾零按字面区分（0123≠123）。字母相邻不阻断
+// （abc123 含数字串 123），只有相邻数字才改变数字串本身。
+export function numericTokens(text){
+return [...new Set(norm(text).match(/\d+(?:\.\d+)?/g)||[])]
+}
+const isNumericTerm=t=>/^\d+(?:\.\d+)?$/.test(t)
+function exactLiteralHit(content,q){
+if(!q)return false
+if(isNumericTerm(q))return new RegExp('(?<!\\d)'+q.replace('.','\\.')+'(?!\\d)').test(content)
+return content.includes(q)
+}
 export function historyTokens(text){
 const raw=norm(text);const out=new Set()
 for(const w of raw.match(/[a-z][a-z0-9_-]{1,}/g)||[])out.add(w)
+for(const n of numericTokens(raw))out.add(n)
 for(const seg of raw.match(/[㐀-鿿]+/g)||[]){
 for(let i=0;i<seg.length-1;i++)out.add(seg.slice(i,i+2))
 if(seg.length<=6&&seg.length>=2)out.add(seg)
@@ -22,7 +37,7 @@ return [...out].filter(t=>!STOP.has(t))
 }
 function expandQuery(query){
 const q=norm(query);const terms=new Map()
-for(const t of historyTokens(q))terms.set(t,Math.max(terms.get(t)||0,t.length>=3?2:1))
+for(const t of historyTokens(q))terms.set(t,Math.max(terms.get(t)||0,t.length>=3||(isNumericTerm(t)&&t.length>=2)?2:1))
 for(const group of SYNONYMS){
 if(group.some(w=>q.includes(w)))for(const w of group){
 terms.set(w,Math.max(terms.get(w)||0,2))
@@ -110,11 +125,12 @@ if(excludeIds?.has(doc.id))continue
 if(from!=null&&doc.atMs<from)continue
 if(to!=null&&doc.atMs>=to)continue
 let s=score
-if(q.length>=4&&norm(doc.content).includes(q))s+=6
+const exact=(q.length>=4||isNumericTerm(q))&&exactLiteralHit(norm(doc.content),q)
+if(exact)s+=6
 hits.push({sessionId:doc.sessionId,conversationId:doc.sessionId,title:doc.title,id:doc.id,
 role:doc.role,at:doc.at,content:doc.content.slice(0,1200),score:Math.round(s*100)/100,
 evidence:{sessionId:doc.sessionId,messageId:doc.id,at:doc.at,role:doc.role},
-matchedTerms:matched.get(key)||0,visibility:s>=2&&((matched.get(key)||0)>=2||(q.length>=4&&norm(doc.content).includes(q)))?'inject':'searchable'})
+matchedTerms:matched.get(key)||0,visibility:s>=2&&((matched.get(key)||0)>=2||exact)?'inject':'searchable'})
 }
 hits.sort((a,b)=>b.score-a.score||String(b.at).localeCompare(String(a.at)))
 return hits.slice(0,Math.min(20,Math.max(1,limit)))
@@ -143,9 +159,16 @@ const hits=index.search(text,{limit:10,excludeIds,...(range?{from:range.from,to:
 // 兜底只服务短指代续问（「后来呢」）；有实质内容的问句无命中就是无命中，
  // 不能拿最近几轮的词把无关旧话注入进来（实验发现无匹配注入5条闲聊）。
 const referential=text.trim().length<=8||/后来|那个|那件|这件|刚才|之前说|上次说/.test(text)
-const extra=hits.length===0&&referential&&recentText?index.search(recentText+' '+text,{limit:6,excludeIds}):[]
+// 兜底沿用原日期范围：「昨天呢」无命中时借最近几轮的词再查，也只能
+// 查昨天，绝不把今天的消息串进昨天召回。
+const extra=!hits.some(h=>h.visibility==='inject')&&referential&&recentText?index.search(recentText+' '+text,{limit:6,excludeIds,...(range?{from:range.from,to:range.to}:{})}):[]
 const merged=[...hits]
-for(const h of extra)if(!merged.some(x=>x.id===h.id&&x.sessionId===h.sessionId))merged.push(h)
+// 同一原消息在兜底里以更强证据命中时，用强版本替换弱版本，不重复注入。
+for(const h of extra){
+const at=merged.findIndex(x=>x.id===h.id&&x.sessionId===h.sessionId)
+if(at<0)merged.push(h)
+else if(h.score>merged[at].score)merged[at]=h
+}
 const chosen=merged.filter(h=>h.visibility==='inject').slice(0,5)
 let used=0;const lines=[]
 for(const h of chosen){
@@ -157,6 +180,8 @@ return{
 context:lines.length?'\n'+lines.join('\n'):'',
 hits:chosen,
 diagnostic:{searched:merged.length,injected:lines.length,chars:used,budget,
+outcome:lines.length?'injected':chosen.length?'budget':merged.length?'below-threshold':'no-hit',
+fallbackUsed:extra.length>0,
 timeRange:range,anchors:chosen.slice(0,lines.length).map(h=>h.evidence)},
 }
 }
