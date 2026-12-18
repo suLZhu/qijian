@@ -97,7 +97,7 @@ export function readMiniPhoneState(assistants:DesktopAssistant[]):MiniPhoneState
       const space=Object.values(state.spaces).find(row=>row.assistantId===id)
       if(space&&!space.appsMigrated){
         const widgets=readPhoneLayout(id).filter(row=>!row.hidden&&row.type==='custom')
-          .map(row=>({id:row.id,title:titleOf(row)}))
+          .map(row=>({id:row.id,title:titleOf(row),emoji:typeof row.state.emoji==='string'?row.state.emoji:undefined}))
         changed=ensureAppItems(state,id,widgets)||changed
       }
     }
@@ -109,9 +109,9 @@ export function readMiniPhoneState(assistants:DesktopAssistant[]):MiniPhoneState
   return state
 }
 // 新挂组件后把应用积木补进自己房间（已存在不重复），并点亮微光。
-export function ensureMiniPhoneAppItem(assistants:DesktopAssistant[],person:string,id:string,title:string){
+export function ensureMiniPhoneAppItem(assistants:DesktopAssistant[],person:string,id:string,title:string,emoji?:string){
   const state=readMiniPhoneState(assistants)
-  ensureAppItems(state,person,[{id,title}])
+  ensureAppItems(state,person,[{id,title,emoji}])
   const space=Object.values(state.spaces).find(row=>row.assistantId===person)
   if(space){space.hasUnreadUpdate=true;space.lastUpdatedAt=new Date().toISOString()}
   saveMiniPhoneState(state)
@@ -131,7 +131,7 @@ export function markMiniPhoneDesktopUpdated(assistants:DesktopAssistant[],person
 }
 export function runMiniPhoneDesktopTool(assistants:DesktopAssistant[],person:string,args:Record<string,unknown>){
   const widgets=readPhoneLayout(person).filter(row=>!row.hidden&&row.type==='custom')
-    .map(row=>({id:row.id,title:titleOf(row)}))
+    .map(row=>({id:row.id,title:titleOf(row),emoji:typeof row.state.emoji==='string'?row.state.emoji:undefined}))
   const {state,result,changed}=applyMiniPhoneOperation(readMiniPhoneState(assistants),person,args,{widgets})
   if(changed)saveMiniPhoneState(state)
   return result
@@ -249,7 +249,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     if(item.type==='icon'){
       return <button type="button" key={item.id} className={span+' mini-item-icon'} data-mini-item={item.id}
         aria-label={p.label||'图标'} onClick={()=>runIconAction(item)}>
-        {p.image?<img src={p.image} alt=""/>:<span aria-hidden="true">{p.emoji||'▢'}</span>}
+        {p.image?<img src={p.image} alt=""/>:<span aria-hidden="true">{p.emoji||[...(p.label||'✦')][0]}</span>}
         {p.label&&<small>{p.label}</small>}
       </button>
     }

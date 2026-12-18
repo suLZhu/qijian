@@ -9,7 +9,7 @@ import {widgetStorageKey} from '../src/widgetContext.mjs'
 const registry={
   memory:{sizes:['1×1']},
   custom:{sizes:['2×2','4×2','4×4'],normalizeState:state=>state.game==='gomoku'||isGomokuTitle(state.title)
-    ? {title:state.title,game:'gomoku'} : {title:state.title,config:normalizeSandboxConfig(state.config)}},
+    ? {title:state.title,...(state.emoji?{emoji:state.emoji}:{}),game:'gomoku'} : {title:state.title,...(state.emoji?{emoji:state.emoji}:{}),config:normalizeSandboxConfig(state.config)}},
 }
 const stub=(id,title,opts={})=>({id,type:'custom',size:'2×2',hidden:false,x:0,y:0,
   state:{title,config:{html:'<p>一</p>',css:'p{color:black}',js:'qijian.get("score")',realtime:true},...opts.state},...opts.item})
@@ -64,7 +64,7 @@ test('用桌面位置或唯一完全匹配名称更新；无效、越界和冲�
 test('仅显式新建时才分配编号；旧调用、无 HTML、无效类型均不凭空新建',()=>{
   const before=records()
   assert.throws(()=>change(before,{title:'不存在'}, {html:'<b>新</b>'}),/明确指定新建/)
-  assert.throws(()=>change(before,{operation:'create',title:'新建但没有 HTML'}),/名称和内容/)
+  assert.throws(()=>change(before,{operation:'create',title:'新建但没有 HTML'}),/需要内容/)
   assert.throws(()=>change(before,{operation:'create',title:'不匹配',id:'bb'},{html:'<b>新</b>'}),/不可指定/)
   assert.throws(()=>change(before,{operation:'create',title:' 便签 '},{html:'<b>新</b>'}),/同名图标/)
   assert.throws(()=>change(before,{operation:'update',id:'aa',title:'五子棋'}),/不可更换/)
@@ -83,4 +83,15 @@ test('满桌仍允许更新；设置坏了不能覆盖旧内容',()=>{
   const before=serializePhoneLayoutForStorage(full)
   assert.throws(()=>change(full,{operation:'update',id:'widget-47'},{html:'a'.repeat(8001)}),/格式或长度/)
   assert.equal(serializePhoneLayoutForStorage(full),before)
+})
+
+test('219 图标可选：无图标创建成功，emoji 自选保留，报错说清',()=>{
+  const before=arrangePhoneLayout([stub('aa','签')],registry)
+  const noIcon=change(before,{operation:'create',title:'无图标组件'},{html:'<b>x</b>'},undefined,()=>'n1')
+  assert.equal(noIcon.items.at(-1).state.title,'无图标组件')
+  assert.equal(noIcon.items.at(-1).state.emoji,undefined)
+  const withEmoji=change(before,{operation:'create',title:'有图标',emoji:'🌙'},{html:'<b>x</b>'},undefined,()=>'n2')
+  assert.equal(withEmoji.items.at(-1).state.emoji,'🌙')
+  assert.throws(()=>change(before,{operation:'create'},{html:'<b>x</b>'}),/图标可选/)
+  assert.throws(()=>change(before,{operation:'create',title:'只有名字'}),/图标可选/)
 })

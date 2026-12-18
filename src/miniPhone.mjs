@@ -54,13 +54,14 @@ function cleanProps(type, rawProps, flat, depth) {
   const p = { ...(flat || {}), ...(rawProps && typeof rawProps === 'object' ? rawProps : {}) }
   if (type === 'icon') return {
     label: str(p.label ?? p.title ?? p.name, 40),
-    emoji: str(p.emoji ?? p.icon, 8),
+    // 图标可选：不填自动用名称首字占位，不因缺图标整项被拒（219）。
+    emoji: str(p.emoji ?? p.icon, 8) || [...str(p.label ?? p.title ?? p.name, 40)][0] || '✦',
     image: imageUrl(p.image),
     action: cleanAction(p.action),
   }
   if (type === 'folder') return {
     label: str(p.label ?? p.title ?? p.name, 40) || '文件夹',
-    emoji: str(p.emoji ?? p.icon, 8),
+    emoji: str(p.emoji ?? p.icon, 8) || '🗂',
     image: imageUrl(p.image),
     children: depth < 2 && Array.isArray(p.children)
       ? p.children.map(child => cleanItem(child, depth + 1)).filter(Boolean).slice(0, MAX_ITEMS) : [],
@@ -77,13 +78,15 @@ function cleanProps(type, rawProps, flat, depth) {
     caption: str(p.caption ?? p.text ?? p.title, 120),
   }
   // widget：status 状态 / countdown 倒数日 / code 代码片段 / app 已有自定义应用
+  // variant=app 但没给 refId（还没有现成应用/图标）时降级为状态小组件
+  // 直接生成，不整项拒绝；之后可用 phone_widget_mount 建真应用再挂。
   const variant = ['status', 'countdown', 'code', 'app'].includes(p.variant)
     ? p.variant : (p.refId ? 'app' : 'status')
   return {
-    variant,
+    variant: variant === 'app' && !str(p.refId, 80) ? 'status' : variant,
     title: str(p.title ?? p.label, 40),
     text: str(p.text, 600),
-    emoji: str(p.emoji ?? p.icon, 8),
+    emoji: str(p.emoji ?? p.icon, 8) || '🧩',
     bg: color(p.bg),
     targetDate: str(p.targetDate ?? p.date, 32),
     code: str(p.code, 4000),
@@ -97,7 +100,6 @@ function cleanItem(raw, depth = 0) {
   const id = str(raw.id, 80)
   if (!type || !id) return null
   const props = cleanProps(type, raw.props, raw, depth)
-  if (type === 'widget' && props.variant === 'app' && !props.refId) return null
   if (type === 'photo' && !props.image) return null
   return { id, type, size: cleanSize(raw.size, type), props, _folderId: str(raw.folderId, 80) || null }
 }
@@ -260,7 +262,7 @@ export function ensureAppItems(state, assistantId, widgets) {
     if (!exists) {
       space.items.push({
         id: 'app-' + row.id, type: 'widget', size: '1x1',
-        props: { variant: 'app', title: str(row.title, 40), text: '', emoji: '', bg: '', targetDate: '', code: '', refId: row.id },
+        props: { variant: 'app', title: str(row.title, 40), text: '', emoji: str(row.emoji, 8) || '🧩', bg: '', targetDate: '', code: '', refId: row.id },
       })
       changed = true
     }
@@ -315,7 +317,9 @@ export function applyMiniPhoneOperation(state, assistantId, args = {}, { widgets
     if (!rawItem.id) rawItem.id = newId()
     if (args.size !== undefined && rawItem.size === undefined) rawItem.size = args.size
     const item = cleanItem(rawItem)
-    if (!item) throw Error('积木无效：type 需为 icon/folder/note/photo/widget，photo 需 image，widget app 需 refId')
+    if (!item) throw Error(rawItem.type === 'photo'
+      ? 'photo 需要 image（https 链接或 data:image）；没有图片可改用 note/widget，图标可选不填自动生成'
+      : '积木无效：type 需为 icon/folder/note/photo/widget；图标 emoji 可选，不填自动生成')
     const clean = stripInternal(item)
     const existing = locate(space, clean.id)
     if (existing) {
@@ -355,7 +359,7 @@ export function applyMiniPhoneOperation(state, assistantId, args = {}, { widgets
         if (!folderId) return { state: next, result: { ok: true, message: '它本来就在桌面顶层' }, changed: false }
         folder.props.children.push({
           id: 'app-' + refId, type: 'widget', size: '1x1',
-          props: { variant: 'app', title: str(args.title, 40), text: '', emoji: '', bg: '', targetDate: '', code: '', refId },
+          props: { variant: 'app', title: str(args.title, 40), text: '', emoji: str(args.emoji ?? args.icon, 8) || '🧩', bg: '', targetDate: '', code: '', refId },
         })
         touch(space, now)
         return { state: next, result: { ok: true, message: '应用已收进文件夹' }, changed: true }

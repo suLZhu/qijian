@@ -20,8 +20,9 @@ export const phoneWidgets:Record<string,WidgetDefinition>={
   custom:{label:'自定义微件',sizes:['2×2','4×2','4×4'],normalizeState:input=>{
     const raw=input as Record<string,unknown>|undefined
     const title=String(raw?.title||'自定义微件').slice(0,40)
-    if(raw?.game==='gomoku'||isGomokuTitle(title))return {title,game:'gomoku',...(raw?.config===undefined?{}:{config:raw.config})}
-    return {title,config:normalizeSandboxConfig(raw?.config)}
+    const emoji=typeof raw?.emoji==='string'?raw.emoji.trim().slice(0,8):''
+    if(raw?.game==='gomoku'||isGomokuTitle(title))return {title,...(emoji?{emoji}:{}),game:'gomoku',...(raw?.config===undefined?{}:{config:raw.config})}
+    return {title,...(emoji?{emoji}:{}),config:normalizeSandboxConfig(raw?.config)}
   },render:({person,id,state,onEvent})=>state.game==='gomoku'?<GomokuGame key={person+':'+id} person={person} id={id} onEvent={onEvent}/>:<CustomSandboxWidget person={person} id={id} state={state} onEvent={onEvent}/>},
 }
 export const defaultPhoneLayout:WidgetItem[]=[

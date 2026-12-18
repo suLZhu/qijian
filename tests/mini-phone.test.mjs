@@ -120,3 +120,21 @@ test('existing custom apps migrate into items once',()=>{
  assert.equal(ensureAppItems(state,'yan',[{id:'gomoku',title:'五子棋'}]),false)
  assert.equal(state.spaces.space_1.items.length,1)
 })
+
+test('219 无图标积木自动生成占位，widget app 无 refId 降级生成',()=>{
+ const state=normalizeMiniPhone(null,people)
+ const up=item=>applyMiniPhoneOperation(state,'yan',{operation:'upsert_item',item})
+ let r=up({type:'icon',props:{label:'日记'}})
+ assert.equal(r.result.ok,true)
+ r=up({type:'widget',props:{variant:'app',title:'我的小组件',text:'先生成'}})
+ assert.equal(r.result.ok,true)
+ const items=r.state.spaces.space_1.items
+ // state 未回写时 items 只有第二项；图标占位在第一项结果里验
+ assert.equal(items.at(-1).props.variant,'status')
+ assert.equal(items.at(-1).props.emoji,'🧩')
+ const iconState=applyMiniPhoneOperation(state,'yan',{operation:'upsert_item',item:{type:'icon',props:{label:'日记'}}}).state
+ assert.equal(iconState.spaces.space_1.items[0].props.emoji,'日')
+ const emojiState=applyMiniPhoneOperation(state,'yan',{operation:'upsert_item',item:{type:'widget',props:{title:'月亮',emoji:'🌙'}}}).state
+ assert.equal(emojiState.spaces.space_1.items[0].props.emoji,'🌙')
+ assert.throws(()=>applyMiniPhoneOperation(state,'yan',{operation:'upsert_item',item:{type:'photo',props:{caption:'无图'}}}),/photo 需要 image/)
+})

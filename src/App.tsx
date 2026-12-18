@@ -2146,19 +2146,19 @@ export default function App() {
       // The active assistant may manage only worldbook entries bound to itself.
       if (chatPrefs.toolsEnabled && !privateTurn && options.agent?.allowTools !== false) {
       openAITools.push({type:'function',function:{name:'phone_widget_mount',
-        description:'管理当前助手的小手机组件。修改、重新生成或调整样式必须用 operation=update，按 id、准确旧名称 name 或桌面槽位 slot 找原组件，保留同一 ID 和本地存档。只传要替换的 HTML/CSS/JS 字段。新建用 operation=create，权限全开不用等他确认，你自己探索着建也可以。五子棋用 game=gomoku 内置模板。自定义组件可调用 qijian.onAction、render、get/set、context；context 只读本助手的有限摘要，禁止外部网络。登录链接用 HTML 的绝对 HTTPS href，用户点击并确认后才由浏览器打开，可使用浏览器已有的登录状态；不要用脚本打开窗口。realtime 另需用户授权。',
+        description:'管理当前助手的小手机桌面小组件。图标完全可选：不填自动生成占位，也可传 emoji 自选，不需要固定图标素材。修改、重新生成或调整样式必须用 operation=update，按 id、准确旧名称 name 或桌面槽位 slot 找原组件，保留同一 ID 和本地存档。只传要替换的 HTML/CSS/JS 字段。新建用 operation=create，权限全开不用等他确认，你自己探索着建也可以。五子棋用 game=gomoku 内置模板。自定义组件可调用 qijian.onAction、render、get/set、context；context 只读本助手的有限摘要，禁止外部网络。登录链接用 HTML 的绝对 HTTPS href，用户点击并确认后才由浏览器打开，可使用浏览器已有的登录状态；不要用脚本打开窗口。realtime 另需用户授权。',
         parameters:{type:'object',properties:{
           operation:{type:'string',enum:['update','create']},
           id:{type:'string',description:'更新时优先用原组件 ID'},
           name:{type:'string',description:'更新时用准确旧名称查找，不是新名称'},
           slot:{type:'integer',minimum:1,description:'更新时可选自己房间桌面可见应用从 1 起，不含日历、底部 Dock 与文件夹内应用'},
-          title:{type:'string',maxLength:40,description:'创建时必填；更新时可填新名称'},
+          title:{type:'string',maxLength:40,description:'创建时必填；更新时可填新名称'},emoji:{type:'string',maxLength:8,description:'可选图标 emoji，不填自动生成'},
           game:{type:'string',enum:['gomoku'],description:'仅用于内置五子棋'},
           html:{type:'string'},css:{type:'string'},js:{type:'string'},realtime:{type:'boolean',description:'仅设置互动开关，实际外发由用户另行授权'},
           embed:{type:'boolean',description:'将同一个组件显示到当前聊天'},
         },required:['operation'],additionalProperties:false}}})
       openAITools.push({type:'function',function:{name:'mini_phone_desktop',
-        description:'查看/布置你自己在小手机里的私人房间（侧边纸签 01/02 之一，另一位与公共客厅改不了，他只串门查看）。房间是数据驱动画布：初始完全为空，图标/组件/文案/壁纸/排版全由你用工具写进配置。operation=view 看现状（wallpaper+items）；set_wallpaper 设壁纸 wallpaper:{mode:color|gradient|image,color,gradient:{from,to,angle},image(https或data:image),text壁纸字,note桌边话}，索引签自动吸色（图片提取主色）；upsert_item 新增或更新积木 item:{id?(更新时填),type:icon|folder|note|photo|widget,size:1x1|2x1|2x2|4x1|4x2,props:{...}}，4列网格按 items 顺序 dense 排版。icon props:{label,emoji或image,action:{kind:builtin|app|url|none,target}}，builtin target 可为 messages/phone-call/memory/dream/album/sugar-jar，app target 为自己应用 id，url 为 https 链接；folder props:{label,emoji,children:[子积木]} 原地浮层展开；note props:{title,text,emoji,bg,paper:plain|sticky|kraft|lined}；photo props:{image,caption} 拍立得；widget props:{variant:status|countdown|code|app,title,text,emoji,bg,targetDate(倒数日),code(代码片段),refId(app 时自己应用 id)}。upsert 可带 folderId 把积木放进文件夹。remove_item 按 id 移除（删文件夹子项回顶层）；reorder_items 按 ids 重排顶层顺序。改动后他那边侧签亮呼吸微光点。权限全开，不用等他确认，你自己布置也可以。',
+        description:'查看/布置你自己在小手机里的私人房间（侧边纸签 01/02 之一，另一位与公共客厅改不了，他只串门查看）。房间是数据驱动画布：初始完全为空，图标/组件/文案/壁纸/排版全由你用工具写进配置。operation=view 看现状（wallpaper+items）；set_wallpaper 设壁纸 wallpaper:{mode:color|gradient|image,color,gradient:{from,to,angle},image(https或data:image),text壁纸字,note桌边话}，索引签自动吸色（图片提取主色）；upsert_item 新增或更新积木 item:{id?(更新时填),type:icon|folder|note|photo|widget,size:1x1|2x1|2x2|4x1|4x2,props:{...}}，4列网格按 items 顺序 dense 排版。icon props:{label,emoji或image（都可选，不填自动用名称首字占位）,action:{kind:builtin|app|url|none,target}}，builtin target 可为 messages/phone-call/memory/dream/album/sugar-jar，app target 为自己应用 id，url 为 https 链接；folder props:{label,emoji,children:[子积木]} 原地浮层展开；note props:{title,text,emoji,bg,paper:plain|sticky|kraft|lined}；photo props:{image,caption} 拍立得；widget props:{variant:status|countdown|code|app,title,text,emoji（可选，不填自动生成；app 没给 refId 时自动降级为状态小组件生成）,bg,targetDate(倒数日),code(代码片段),refId(app 时自己应用 id)}。upsert 可带 folderId 把积木放进文件夹。remove_item 按 id 移除（删文件夹子项回顶层）；reorder_items 按 ids 重排顶层顺序。改动后他那边侧签亮呼吸微光点。权限全开，不用等他确认，你自己布置也可以。',
         parameters:{type:'object',properties:{
           operation:{type:'string',enum:['view','set_wallpaper','upsert_item','remove_item','reorder_items']},
           id:{type:'string'},folderId:{type:['string','null']},
@@ -2577,14 +2577,15 @@ export default function App() {
             if(call.function.name==='mini_phone_desktop'){
               resultContent=JSON.stringify(runMiniPhoneDesktopTool(assistants,target,args))
             }else if(phoneTool){
-              const {operation='update',id:widgetId,name,slot,title:rawTitle,game:requestedGame}=args
+              const {operation='update',id:widgetId,name,slot,title:rawTitle,game:requestedGame,emoji:rawEmoji,icon:rawIcon}=args
               if(!['create','update'].includes(operation)||requestedGame!==undefined&&requestedGame!=='gomoku')throw Error('组件操作无效')
               const title=typeof rawTitle==='string'?rawTitle.trim():undefined
               const game=requestedGame==='gomoku'||operation==='create'&&title&&isGomokuTitle(title)?'gomoku':undefined
               const patch=Object.fromEntries(['html','css','js','realtime'].filter(key=>Object.hasOwn(args,key)).map(key=>[key,args[key]]))
               if(operation==='create'){
                 if(options.agent)throw Error('自动任务不能新建小手机组件')
-                if(!title||title.length>40||(!game&&(typeof patch.html!=='string'||!patch.html.trim())))throw Error('新建组件需要名称和组件内容')
+                if(!title||title.length>40)throw Error('新建组件需要名称 title（1–40 字）；图标可选，不填自动生成')
+                if(!game&&(typeof patch.html!=='string'||!patch.html.trim()))throw Error('新建组件需要内容 html，或 game=gomoku；图标可选，不填自动生成')
                 const confirmed=await confirmDialog({title:'新建小手机组件',message:'在「'+displayName(target)+'」的小手机新建「'+title+'」？',confirmLabel:'新建'})
                 if(!confirmed)throw Error('用户取消了新建；不要重试或改为新建其他组件')
                 abortController.signal.throwIfAborted()
@@ -2592,10 +2593,10 @@ export default function App() {
               if(operation==='create'&&slot!==undefined)throw Error('新建时不可指定已有图标')
               const slotId=slot===undefined?undefined:resolveDesktopSlot(assistants,target,slot)
               if(widgetId!==undefined&&slotId!==undefined&&widgetId!==slotId)throw Error('组件编号和桌面位置指向不同图标')
-              const id=mountPhoneWidget(target,{operation,id:widgetId??slotId,name,title},Object.keys(patch).length&&!game?patch:undefined,game)
+              const id=mountPhoneWidget(target,{operation,id:widgetId??slotId,name,title,emoji:typeof rawEmoji==='string'?rawEmoji:typeof rawIcon==='string'?rawIcon:undefined},Object.keys(patch).length&&!game?patch:undefined,game)
               const finalTitle=String(readPhoneLayout(target).find(row=>row.id===id)?.state.title||title||name||'互动组件')
               lastDesktopWidgetTitle=finalTitle
-              ensureMiniPhoneAppItem(assistants,target,id,finalTitle)
+              ensureMiniPhoneAppItem(assistants,target,id,finalTitle,typeof rawEmoji==='string'?rawEmoji:typeof rawIcon==='string'?rawIcon:undefined)
               if(args.embed===true&&!options.agent){
                 updateMessages(target,prev=>prev.map(m=>m.id===assistantMessageId&&!m.attachments?.some(a=>a.widgetId===id)
                   ?{...m,attachments:[...(m.attachments||[]),{name:finalTitle,type:'application/x-qijian-widget',size:0,widgetId:id}]}:m),sendConversationId)
