@@ -7,7 +7,7 @@ import {
   useAgentRuns, useAgentRunDetail, useApprovals, startRun, cancelRun, decideApproval, subscribeAgentEvents,
   RUN_STATUS_LABEL, RUN_SOURCE_LABEL, isRunActive, type AgentRun,
 } from './agentRuns'
-import { IconActivity, IconChevronDown, IconChevronUp } from './icons'
+import { IconActivity, QjChevron } from './icons'
 // P1-8：权限页面显示中文化；内部 mode / 工具 ID 不变。
 import { POLICY_MODES, policyLabel, toolPurpose } from './toolPolicyLabels.mjs'
 
@@ -250,7 +250,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
     </section>}
 
     {/* ── 工具权限策略 ── */}
-    <details className="tool-dash-policies" aria-label="工具权限策略"><summary>工具权限</summary>
+    <details className="tool-dash-policies" aria-label="工具权限策略"><summary><span className="qj-disclosure-label">工具权限</span><QjChevron/></summary>
       {policyError && <p className="tool-dash-error" role="alert">{policyError}</p>}
       <ul className="tool-dash-policy-list">{policyTools.map(tool => {
         const mode = policies[tool] || 'auto'
@@ -264,7 +264,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
         </li>
       })}</ul>
     </details>
-    <details className="settings-form-details"><summary>调用日志</summary>
+    <details className="settings-form-details"><summary><span className="qj-disclosure-label">调用日志</span><QjChevron/></summary>
     <div className="tool-dash-filters">
       {chipRow('工具类型筛选', source, setSource, [{ key: '全部', text: '全部类型' }, { key: 'mcp', text: 'MCP' }, { key: 'worldbook', text: '世界书' }, { key: 'ledger', text: '记账' }, { key: 'workflow', text: '定时任务' }, { key: 'memory', text: '记忆' }, { key: 'workspace', text: '工作区' }, { key: 'widget', text: '小组件' }, { key: 'web', text: '联网' }])}
       {chipRow('状态筛选', status, setStatus, STATUS_FILTERS)}
@@ -291,7 +291,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
           </div>
           <p className="tool-dash-args">参数：{brief(log.arguments)}</p>
           {!isActive && <p className={'tool-dash-result' + (log.status === 'failed' || log.status === 'timed_out' ? ' is-error' : '')}>结果：{log.errorMessage ? log.errorMessage : brief(log.resultSummary)}</p>}
-          <button type="button" className="tool-dash-expand" aria-expanded={open} onClick={() => setExpanded(old => open ? old.filter(x => x !== log.id) : [...old, log.id])}>{open ? <>收起详情 <IconChevronUp className="ui-icon-inline" size={13}/></> : <>展开详情 <IconChevronDown className="ui-icon-inline" size={13}/></>}</button>
+          <button type="button" className="tool-dash-expand" aria-expanded={open} onClick={() => setExpanded(old => open ? old.filter(x => x !== log.id) : [...old, log.id])}><>{open?'收起详情':'展开详情'}<QjChevron open={open}/></></button>
           {open && <pre className="tool-dash-detail">{JSON.stringify({ 参数: log.arguments, 结果: log.resultSummary, ...(log.errorMessage ? { 错误: log.errorMessage } : {}), ...(log.errorCode ? { 错误码: log.errorCode } : {}), 服务: log.serverName || '—', 会话: log.conversationId || '—', 开始时间: log.startedAt, 结束时间: log.finishedAt || '—' }, null, 2)}</pre>}
         </li>
       })}</ul>{logs.length > 50 && <button type="button" className="tool-dash-expand"
@@ -299,7 +299,7 @@ export function ToolDashboard({ person, personLabel }: { person: string; personL
     <p className="tool-dash-note">记录已脱敏；超过 10 分钟未完成会标记为失败。</p></details>
 
     {/* ── Agent 运行：服务端 Runner 执行的后台任务 ── */}
-    <details className="tool-dash-runs" aria-label="Agent 运行任务"><summary>Agent 运行 <small>高级</small></summary>
+    <details className="tool-dash-runs" aria-label="Agent 运行任务"><summary><span className="qj-disclosure-label">Agent 运行</span><small>高级</small><QjChevron/></summary>
       <div className="tool-dash-run-panel">
         <form className="tool-dash-run-input" onSubmit={event => { event.preventDefault(); void handleStartRun() }}>
           <ExpandableTextarea
@@ -351,7 +351,7 @@ function RunCard({ run, personLabel, open, onToggle, onCancel }: {
       {usage.calls ? <span>{usage.promptTokens || 0}+{usage.completionTokens || 0} tokens</span> : null}
       {run.finishedAt && <span>耗时 {formatDuration(Date.parse(run.finishedAt) - Date.parse(run.createdAt))}</span>}
     </div>
-    <button type="button" className="tool-dash-expand" aria-expanded={open} onClick={onToggle}>{open ? <>收起详情 <IconChevronUp className="ui-icon-inline" size={13}/></> : <>展开详情 <IconChevronDown className="ui-icon-inline" size={13}/></>}</button>
+    <button type="button" className="tool-dash-expand" aria-expanded={open} onClick={onToggle}><>{open?'收起详情':'展开详情'}<QjChevron open={open}/></></button>
     {open && <div className="tool-dash-run-detail">
       {loading && <p className="tool-dash-note">正在读取工具时间线…</p>}
       {!loading && logs.length === 0 && <p className="tool-dash-note">这次运行没有调用工具（模型直接回答）。</p>}

@@ -3,6 +3,7 @@ import { appLockApps, appLockOpenSettings, type AppLockApp } from './appLock.mjs
 import { autonomousAppLockAvailable, configureAutonomousAppLock, openAutonomousUsageSettings, readAutonomousAppLock, syncLockPlayProfile } from './autonomousAppLock.mjs'
 import { readLockPlay, writeLockPlay, readLockAudit, lockPermissions } from './appLockPlay.mjs'
 import './AutonomyAppLockSettings.css'
+import { QjChevron } from './icons'
 
 type Status = NonNullable<Awaited<ReturnType<typeof readAutonomousAppLock>>> & { allowedPackages?: string[]; owners?: string[] }
 
@@ -119,7 +120,7 @@ export function AutonomyAppLockSettings({ assistantId }: { assistantId: string }
   return <section className="autonomy-app-lock" aria-label="自主锁应用">
     <strong>自主锁应用</strong>
     {!available ? <p>仅在 Android 版栖间可用。</p> : <>
-      <details className="autonomy-app-lock__all-usage"><summary>规则与隐私说明</summary>
+      <details className="autonomy-app-lock__all-usage"><summary><span className="qj-disclosure-label">规则与隐私说明</span><QjChevron/></summary>
       <p>默认关闭。你超过 2 小时没给当前助手发消息，且正在使用所选应用时，它可锁定当前应用 10、20 或 30 分钟，最多 30 分钟。到点自动解锁，也可在手机上输入 PIN，或请触发锁定的助手提前解锁。</p>
       <p>仅向当前助手所用的模型发送所选前台应用名称、使用时长与未聊天时长，不发送屏幕内容或 PIN。不选的应用不参与判断。使用时长不等于电量消耗。</p>
       <p>开启后，授权助手在私聊中也能自主暂停你勾选的应用，无需固定指令。到点自动解锁，也可请同一个助手提前解除。</p>
@@ -130,7 +131,7 @@ export function AutonomyAppLockSettings({ assistantId }: { assistantId: string }
           <span>{status.accessibility ? '无障碍已开启' : <button type="button" onClick={appLockOpenSettings}>去开启无障碍</button>}</span>
           <span>{status.usageAccess ? '使用情况访问已开启' : <button type="button" onClick={() => { void openAutonomousUsageSettings().then((ok) => { if (!ok) setMessage('未能打开系统设置，请手动开启栖间的使用情况访问权限。') }).catch(() => setMessage('未能打开系统设置，请稍后重试。')) }}>去开启使用情况访问</button>}</span>
         </div>
-        <details className="autonomy-app-lock__all-usage"><summary>可授权应用 · 已选 {availableSelection.length} 项</summary>
+        <details className="autonomy-app-lock__all-usage"><summary><span className="qj-disclosure-label">可授权应用 · 已选 {availableSelection.length} 项</span><QjChevron/></summary>
         <label className="autonomy-app-lock__field">搜索可选应用
           <input type="search" placeholder="应用名称或包名" value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
@@ -151,14 +152,14 @@ export function AutonomyAppLockSettings({ assistantId }: { assistantId: string }
         </div>
         <p>{enabled ? (remaining ? `${apps.find((app) => app.pkg === status.lockedPkg)?.label ?? '应用'}临时锁定中，剩余 ${time(remaining, true)}` : (ready ? '规则已开启，当前没有 AI 临时锁。' : '规则已暂停，请恢复所需权限。')) : '规则未开启。'}</p>
         {status.usageAccess && usage.length > 0 && <details className="autonomy-app-lock__usage autonomy-app-lock__all-usage">
-          <summary>已授权应用 · 今日前台时长</summary>
+          <summary><span className="qj-disclosure-label">已授权应用 · 今日前台时长</span><QjChevron/></summary>
           {usage.map((item) => <div key={item.pkg} className="autonomy-app-lock__usage-row">
             <span>{item.label || item.pkg}</span><span>{time(item.usedMs)}</span>
           </div>)}
         </details>}
       </>}
       {status?.usageAccess && <details className="autonomy-app-lock__all-usage">
-        <summary>今日应用使用时长</summary>
+        <summary><span className="qj-disclosure-label">今日应用使用时长</span><QjChevron/></summary>
         <p>仅在本机查看，不会把这份列表发给助手。</p>
         <div className="autonomy-app-lock__apps">
           {allUsage.map((item) => <div key={item.pkg} className="autonomy-app-lock__usage-row">
@@ -167,12 +168,12 @@ export function AutonomyAppLockSettings({ assistantId }: { assistantId: string }
           {!allUsage.length && <p>今天暂无可显示的前台使用记录。</p>}
         </div>
       </details>}
-      <label className="autonomy-app-lock__row">
+      <label className="autonomy-app-lock__row qj-switch-row">
+        <span className="qj-switch-row-label">互动式锁定玩法（找他理论 / 蒙混过关；晏未晞可锁定，言朔仅解锁。随时可关，不影响 PIN 解锁）</span>
         <input type="checkbox" className="ui-switch" checked={play} onChange={(e) => { const on = e.target.checked; setPlay(on); writeLockPlay({ enabled: on }); void syncLockPlayProfile({ assistantId, playEnabled: on }) }} />
-        <span>互动式锁定玩法（找他理论 / 蒙混过关；晏未晞可锁定，言朔仅解锁。随时可关，不影响 PIN 解锁）</span>
       </label>
       <p>分助手权限：{lockPermissions(assistantId).lock ? '当前助手可锁定、解锁、查询。' : lockPermissions(assistantId).unlock ? '当前助手仅可解锁，不能新增或延长锁定。' : '当前助手无应用锁权限。'}</p>
-      {!!readLockAudit().length && <details><summary>锁定 / 解锁记录</summary>{readLockAudit().slice(-10).reverse().map((row: any, i: number) => <p key={i}>{row.at?.slice(0, 16).replace('T', ' ')} · {row.action === 'lock' ? '锁定' : '解锁'} · {row.app} · {row.ok ? '成功' : '未成功'}</p>)}</details>}
+      {!!readLockAudit().length && <details><summary><span className="qj-disclosure-label">锁定 / 解锁记录</span><QjChevron/></summary>{readLockAudit().slice(-10).reverse().map((row: any, i: number) => <p key={i}>{row.at?.slice(0, 16).replace('T', ' ')} · {row.action === 'lock' ? '锁定' : '解锁'} · {row.app} · {row.ok ? '成功' : '未成功'}</p>)}</details>}
       {message && <p role="status">{message}</p>}
     </>}
   </section>

@@ -1,5 +1,5 @@
 import {useRef,useState} from 'react'
-import {IconChevronRight,IconTranslate} from './icons'
+import {IconTranslate,QjChevron} from './icons'
 import {cleanupMessageText} from './messageCleanup.mjs'
 import './MessageReasoning.css'
 
@@ -34,7 +34,7 @@ export function MessageReasoning({source,onTranslate}:Props){
   }
   return <details className="reasoning qj-model-reasoning">
     <summary>
-      <IconChevronRight size={10} className="qj-reasoning-chevron"/>思考过程
+      <QjChevron leading className="qj-reasoning-chevron"/><span className="qj-disclosure-label">思考过程</span>
     </summary>
     {onTranslate&&<div className="qj-reasoning-tools">
       {busy&&<span className="qj-reasoning-progress" role="status" aria-label="正在翻译">

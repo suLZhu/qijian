@@ -2,18 +2,8 @@
 /* 210 全站规范：下拉触发器 36px 断角框（uiSystem.css 画断角线），
    菜单选项行高 40px。高度用 !important 压住各页旧的局部高度。 */
 body .soft-select>button.soft-select-trigger,
-body .soft-select-menu>button.soft-select-option{
-  display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);
-  inline-size:100%;min-inline-size:0;box-sizing:border-box;
-  block-size:36px!important;min-block-size:36px!important;max-block-size:36px!important;
-  min-height:36px!important;max-height:36px!important;
-  padding:0 12px!important;
-  color:var(--text-primary);font:inherit;font-size:var(--type-caption);line-height:1.25;text-align:start;cursor:pointer
-}
-body .soft-select>button.soft-select-trigger{
-  border:var(--border-width) var(--border-style) var(--border-color);border-radius:2px;
-  background:var(--settings-field-bg,var(--bg-surface));box-shadow:var(--shadow-none)
-}
+body .soft-select-menu>button.soft-select-option{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);inline-size:100%;min-inline-size:0;box-sizing:border-box;block-size:var(--ui-control-height,32px)!important;min-block-size:var(--ui-control-height,32px)!important;max-block-size:var(--ui-control-height,32px)!important;min-height:var(--ui-control-height,32px)!important;max-height:var(--ui-control-height,32px)!important;padding:0 12px!important;color:var(--text-primary);font:inherit;font-size:var(--type-caption);line-height:1.25;text-align:start;cursor:pointer}
+body .soft-select>button.soft-select-trigger{border:none;border-radius:2px;background-color:transparent;box-shadow:var(--shadow-none)}
 .soft-select>button.soft-select-trigger>span,.soft-select-option>span{
   min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
 }
@@ -21,12 +11,7 @@ body .soft-select>button.soft-select-trigger{
 .soft-select :is(.soft-select-trigger,.soft-select-option):focus-visible{
   outline:var(--border-width) var(--border-style) var(--accent-color);outline-offset:calc(var(--border-width) * -1)
 }
-.soft-select-menu{
-  position:fixed;inset:auto;margin:0;z-index:1300;box-sizing:border-box;min-inline-size:0;min-block-size:0;overflow-y:auto;
-  overscroll-behavior:contain;padding:2px 0;
-  border:var(--qj-panel-border,var(--border-width) var(--border-style) var(--border-color));border-radius:min(var(--qj-panel-radius,var(--radius-control)),12px);
-  background:var(--qj-panel-bg,var(--bg-surface)) var(--select-paper-art,var(--paper-dialog,var(--qj-relief-overlay,none))) no-repeat right bottom / min(40%,5rem) auto;color:var(--text-primary);box-shadow:var(--qj-panel-shadow,var(--shadow-none))
-}
+.soft-select-menu{position:fixed;inset:auto;margin:0;z-index:1300;box-sizing:border-box;min-inline-size:0;min-block-size:0;overflow-y:auto;overscroll-behavior:contain;padding:2px 0;border:var(--qj-panel-border,var(--border-width) var(--border-style) var(--border-color));border-radius:min(var(--qj-panel-radius,var(--radius-control)),2px);background:var(--qj-panel-bg,var(--bg-surface)) var(--select-paper-art,var(--paper-dialog,var(--qj-relief-overlay,none))) no-repeat right bottom / min(40%,5rem) auto;color:var(--text-primary);box-shadow:var(--qj-panel-shadow,var(--shadow-none))}
 .soft-select-menu.drop-up{transform:translateY(-100%)}
 body .soft-select-menu>button.soft-select-option{
   position:relative;border:0;border-radius:0;background:var(--transparent)
@@ -36,13 +21,23 @@ body .soft-select-menu>button.soft-select-option:not(:last-child)::after{
   content:"";position:absolute;inset-inline:10px;inset-block-end:0;
   border-block-end:var(--border-width) var(--border-style) var(--divider-color,var(--border-color));opacity:.7;pointer-events:none
 }
-body .soft-select-menu>button.soft-select-option:active{background:var(--bg-subtle)}
-body .soft-select-menu>button.soft-select-option.active{background:transparent;font-weight:650}
+body .soft-select-menu>button.soft-select-option:active{background-color:transparent}
+body .soft-select-menu>button.soft-select-option.active{background-color:transparent;font-weight:650}
 .soft-select-option>b{display:grid;place-items:center;flex:none;color:var(--accent-color)}
 .soft-select :is(.soft-select-trigger,.soft-select-option):disabled{opacity:.5;cursor:not-allowed}
 .soft-select-empty{margin:var(--space-1);color:var(--text-secondary);font-size:var(--type-caption)}
 
 .soft-select.soft-select-icon-only{flex:none;inline-size:36px}
 body .soft-select.soft-select-icon-only>button.soft-select-trigger{
-  justify-content:center;padding:0!important;border:0;background:transparent;
+  justify-content:center;padding:0!important;border:0;background-color:transparent;
 }
+
+/* 212 下拉触发器 32 断角（跟随 --ui-control-height），菜单纯白、选中无灰底 */
+body .soft-select>button.soft-select-trigger{block-size:var(--ui-control-height,32px)!important;min-block-size:var(--ui-control-height,32px)!important;max-block-size:var(--ui-control-height,32px)!important;min-height:var(--ui-control-height,32px)!important;max-height:var(--ui-control-height,32px)!important;padding:0 10px!important;border:none!important;border-radius:2px;background-color:transparent;box-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+body .soft-select-menu{border:1px solid var(--skin-line-color,var(--border-color));border-radius:2px;background-color:transparent;background-image:none;box-shadow:0 8px 24px rgba(31,31,31,.14);padding:4px}
+body .soft-select-menu>button.soft-select-option{block-size:33px!important;min-block-size:33px!important;max-block-size:33px!important;min-height:33px!important;max-height:33px!important;padding:0 10px!important;border:none;border-radius:2px;background-color:transparent}
+body .soft-select-menu>button.soft-select-option:not(:last-child)::after{inset-inline:10px;border-block-end:1px solid var(--skin-line-divider,var(--divider-color));opacity:1}
+body .soft-select-menu>button.soft-select-option:active{background-color:transparent}
+body .soft-select-menu>button.soft-select-option.active{background-color:transparent;color:var(--text-primary);font-weight:700}
+.soft-select.soft-select-icon-only{inline-size:var(--ui-control-height,32px)}
+body .soft-select.soft-select-icon-only>button.soft-select-trigger{background-image:none;background-color:transparent;padding:0!important}

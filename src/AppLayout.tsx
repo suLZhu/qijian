@@ -48,7 +48,7 @@ import './PigClawSkin.css'
 import './NightWhiteSkin.css'
 import './SettingsForm.css'
 import './SettingsPaper.css'
-import { AssistantIconsContext, IconBook, IconChevronRight, IconArrowBottom, IconClose, IconTrash, IconShare, IconWorkflow, IconGear } from './icons'
+import { AssistantIconsContext, IconBook, IconChevronRight, IconArrowBottom, IconClose, IconTrash, IconShare, IconWorkflow, IconGear, QjChevron } from './icons'
 import { settingItems, settingTabs, assistantSettingTabs, settingsDirectoryLabels, maintenanceSettingsSection, type SettingsSection } from './layout/sections'
 import { confirmDialog } from './uiDialog'
 import './WorkflowToolbar.css'
@@ -842,6 +842,11 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     },
   }),[])
   return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview qj-quick-surface'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-home-scene-theme={sceneTheme} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-radio={(assistantIconScope?(props.radioAssistant??radio):radio)||undefined} data-gingerbread={gingerbread||undefined} data-quick-edge={showShade&&view==='chat'&&shadeDocked?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={((view==='phone'&&!!phoneApp)||view==='phone-mood')||undefined} data-default-flower={sceneTheme?undefined:flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={showBottomNav||undefined} style={{...pageStyle,...railStyle,...messageAvatarStyle(display)}}>
+    {/* 212 皮肤装饰槽：真实 DOM 挂载，素胚默认隐藏（CSS 路），皮肤层只填槽不改结构 */}
+    <div className="qj-deco-header" aria-hidden="true"/>
+    <div className="qj-deco-bottom" aria-hidden="true"/>
+    <div className="qj-deco-edge-left" aria-hidden="true"/>
+    <div className="qj-deco-edge-right" aria-hidden="true"/>
     {view!=='circle-chat'&&<header className={'qj-topbar'+(view==='chat'?' qj-chat-topbar assistant-theme-scope':view==='home'?' qj-home-topbar':view==='settings'&&!settingsDetail?' qj-settings-banner':'')} style={view==='chat'?activeChatStyle:undefined}>
       <AppTopBar view={view} settingsDetail={settingsDetail} sceneTheme={sceneTheme} radio={radio}
         scrapbook={scrapbook} gingerbread={gingerbread} title={title} person={person} personName={displayName(person)}
@@ -1016,7 +1021,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     {view==='chat'&&emojiOpen&&selection?.scope!==scope&&voiceScope!==scope&&<div ref={emojiTray} className="qj-tool-tray qj-emoji-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="选择表情"><EmojiPicker onClose={()=>setEmojiOpen(false)} onEmoji={emoji=>{const field=composeRef.current,current=readDraft(),start=field?.selectionStart??current.length,end=field?.selectionEnd??start;writeDraft(current.slice(0,start)+emoji+current.slice(end));requestAnimationFrame(()=>{field?.setSelectionRange(start+emoji.length,start+emoji.length)})}} onSticker={url=>void addSticker(url)}/></div>}
     {view==='chat'&&(bindingPanel||tokensOpen)&&<div ref={quickPanelRef} className="qj-chat-quick-panels">
     {bindingPanel&&<div className="qj-tool-tray qj-binding-tray assistant-theme-scope" style={activeChatStyle} role="dialog" aria-label="工具">
-      <header><div className="qj-binding-title"><strong>工具 · {displayName(person)}</strong></div><span className="qj-binding-actions"><button type="button" className="ui-btn qj-binding-manage" aria-label="打开世界书和 MCP 管理" title="管理世界书和 MCP" onClick={()=>{setBindingPanel(null);go('settings');settingsReturn.current='chat';openSection('世界书与 MCP');setSettingsAssistant(person);setSubsection('世界书')}}><IconGear size={16}/>管理</button><button type="button" className="qj-icon" aria-label="关闭" onClick={()=>setBindingPanel(null)}><IconClose size={18}/></button></span></header>
+      <header className="qj-binding-head"><strong className="qj-binding-title">工具 · {displayName(person)}</strong><span className="qj-binding-actions"><button type="button" className="ui-btn qj-binding-manage" aria-label="打开世界书和 MCP 管理" title="管理世界书和 MCP" onClick={()=>{setBindingPanel(null);go('settings');settingsReturn.current='chat';openSection('世界书与 MCP');setSettingsAssistant(person);setSubsection('世界书')}}><IconGear size={16}/>管理</button><button type="button" className="qj-icon" aria-label="关闭" onClick={()=>setBindingPanel(null)}><IconClose size={18}/></button></span></header>
       {!display.toolsEnabled&&<p role="status">工具调用总开关已关闭；已勾选的 MCP 暂不会随对话发送。</p>}
       <div className="qj-binding-body">{props.renderBinding?.(()=>{setBindingPanel(null);go('settings');settingsReturn.current='chat';openSection('世界书与 MCP');setSettingsAssistant(person);setSubsection('世界书')})}</div>
     </div>}
@@ -1057,8 +1062,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       onPickCamera={()=>{setToolsOpen(false);cameraPicker.current?.click()}}
       onPickAlbum={()=>{setToolsOpen(false);imagePicker.current?.click()}}
       onPickFile={()=>{setToolsOpen(false);filePicker.current?.click()}}
-      onOpenBinding={()=>{setToolsOpen(false);setBindingPanel('tools')}}
-      onOpenTokens={()=>{setToolsOpen(false);setTokensOpen(true)}}
+      onOpenBinding={()=>{setToolsOpen(false);setTokensOpen(false);setBindingPanel('tools')}}
+      onOpenTokens={()=>{setToolsOpen(false);setBindingPanel(null);setTokensOpen(true)}}
       onOpenModel={()=>{setToolsOpen(false);setBindingPanel(null);setEmojiOpen(false);setTokensOpen(false);setModelOpen(true)}}
       onSend={props.onSend} onStop={props.onStop} submitLockRef={submitLock}
       isVisibleScope={()=>visibleChatScope.current===scope} onJumpLatest={jumpToLatest}
@@ -1089,7 +1094,7 @@ function SettingsDisclosure({name,label,sub,initiallyOpen=false,children}:{name:
   const [visited,setVisited]=useState(initiallyOpen)
   return <details className="qj-settings-disclosure" data-settings-disclosure={name} open={initiallyOpen}
     onToggle={event=>{if(event.currentTarget.open)setVisited(true)}}>
-    <summary><span className="qj-disclosure-text"><b>{label}</b>{sub&&<small>{sub}</small>}</span><IconChevronRight size={14}/></summary>
+    <summary><span className="qj-disclosure-text"><b>{label}</b>{sub&&<small>{sub}</small>}</span><QjChevron/></summary>
     {visited&&<div className="qj-settings-disclosure-content">{children()}</div>}
   </details>
 }

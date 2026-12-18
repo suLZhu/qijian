@@ -3,11 +3,7 @@
    The important layer prevents legacy control rules from repainting a box.
    Keep layout, theme icon/ink, disabled behavior and keyboard focus separate. */
 @layer qj-icon-action-chrome{
-  button:where(.qj-icon,[data-icon-action]){
-    background:var(--transparent) !important;
-    border:0 !important;
-    box-shadow:var(--shadow-none) !important;
-  }
+  button:where(.qj-icon,[data-icon-action]){background:var(--transparent) !important;border:0 !important;box-shadow:none}
   button:where(.qj-icon,[data-icon-action])::before{content:none !important}
 }
 button[data-icon-action]:focus-visible{
@@ -20,15 +16,7 @@ button[data-icon-action]:is([aria-expanded=true],[aria-pressed=true]):not(:disab
 
 /* Shared chrome. Resolve fallbacks at the control, not on .shell: a
    global pack must inherit through the shell and an assistant can override it. */
-:is(.qj-action,.qj-icon){
-  display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1);
-  min-inline-size:0;min-block-size:var(--qj-action-height,var(--ui-control-height));
-  padding:var(--qj-action-padding,0 var(--space-2));white-space:nowrap;
-  --qj-skin-face-bg:var(--qj-action-bg,var(--transparent));
-  border:var(--qj-action-skin-host-border,var(--qj-action-border,0));border-radius:var(--qj-action-radius,var(--radius-control));
-  background:var(--qj-action-skin-host-bg,var(--qj-skin-face-bg));color:var(--qj-action-fg,var(--text-secondary));
-  font:inherit;font-size:var(--type-caption);box-shadow:var(--qj-action-skin-host-shadow,var(--qj-action-shadow,var(--shadow-none)));cursor:pointer;
-}
+:is(.qj-action,.qj-icon){display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1);min-inline-size:0;min-block-size:var(--qj-action-height,var(--ui-control-height));padding:var(--qj-action-padding,0 var(--space-2));white-space:nowrap;--qj-skin-face-bg:var(--qj-action-bg,var(--transparent));border:none;border-radius:var(--qj-action-radius,var(--radius-control));background:var(--qj-action-skin-host-bg,var(--qj-skin-face-bg));color:var(--qj-action-fg,var(--text-secondary));font:inherit;font-size:var(--type-caption);box-shadow:none;cursor:pointer;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 :is(.qj-action,.qj-icon):active:not(:disabled){color:var(--qj-action-active-fg,var(--accent-color))}
 :is(.qj-action,.qj-icon):focus-visible,.qj-pill:focus-visible,.qj-range input:focus-visible{
   outline:var(--border-width) var(--border-style) var(--accent-color);
@@ -36,17 +24,8 @@ button[data-icon-action]:is([aria-expanded=true],[aria-pressed=true]):not(:disab
 }
 :is(.qj-action,.qj-icon):disabled,.qj-pill:disabled{opacity:.45;cursor:not-allowed}
 
-.qj-pill{
-  display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1);
-  min-inline-size:0;min-block-size:var(--qj-pill-height,var(--ui-control-height));
-  padding:var(--qj-pill-padding,0 var(--space-3));
-  --qj-skin-face-bg:var(--qj-pill-bg,var(--bg-surface));
-  border:var(--qj-pill-skin-host-border,var(--qj-pill-border,var(--border-width) var(--border-style) var(--border-color)));
-  border-radius:var(--qj-pill-radius,var(--radius-control));
-  background:var(--qj-pill-skin-host-bg,var(--qj-skin-face-bg));color:var(--qj-pill-fg,var(--text-primary));
-  font:inherit;font-size:var(--type-caption);cursor:pointer;box-shadow:var(--qj-pill-skin-host-shadow,var(--qj-pill-shadow,var(--shadow-none)));
-}
-.qj-pill--choice{border-radius:var(--qj-pill-radius,2px);white-space:nowrap}
+.qj-pill{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1);min-inline-size:0;min-block-size:var(--qj-pill-height,var(--ui-control-height));padding:var(--qj-pill-padding,0 var(--space-3));--qj-skin-face-bg:var(--qj-pill-bg,var(--bg-surface));border:none;border-radius:2px;background:var(--qj-pill-skin-host-bg,var(--qj-skin-face-bg));color:var(--qj-pill-fg,var(--text-primary));font:inherit;font-size:var(--type-caption);cursor:pointer;box-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.qj-pill--choice{border-radius:2px;white-space:nowrap}
 .qj-pill--primary{--qj-skin-face-bg:var(--qj-pill-primary-bg,var(--qj-pill-bg,var(--bg-surface)));color:var(--qj-pill-primary-fg,var(--qj-pill-fg,var(--text-primary)))}
 .qj-pill--soft{--qj-skin-face-bg:var(--qj-pill-soft-bg,var(--bg-subtle));color:var(--qj-pill-soft-fg,var(--accent-color))}
 /* Only paint is shaped. Never clip the actual control, icon, text, focus
@@ -66,13 +45,7 @@ button[data-icon-action]:is([aria-expanded=true],[aria-pressed=true]):not(:disab
   position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;
   background:var(--qj-skin-face-bg,var(--bg-surface));box-sizing:border-box;
 }
-:where(.qj-action,.qj-icon)::before{
-  content:var(--qj-action-skin-content,none);
-  border:var(--qj-action-border,0);box-shadow:var(--qj-action-shadow,var(--shadow-none));
-  -webkit-mask:var(--qj-action-mask,none) center/100% 100% no-repeat;
-  mask:var(--qj-action-mask,none) center/100% 100% no-repeat;
-  clip-path:var(--qj-action-clip,none);
-}
+:where(.qj-action,.qj-icon)::before{content:var(--qj-action-skin-content,none);border:none;box-shadow:none;-webkit-mask:var(--qj-action-mask,none) center/100% 100% no-repeat;mask:var(--qj-action-mask,none) center/100% 100% no-repeat;clip-path:var(--qj-action-clip,none);--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 :where(.qj-pill,.qj-dialog-actions>button,.settings-form>button,.settings-form>form button:not(.qj-long-text-expand),
 .assistant-profile :is(.ap-avatar-bar,.character-actions,.us-avatar-row) button:not(.us-avatar),
 .qj-page .tool-panel:not(.worldbook-panel) button:not(.soft-select-trigger,.soft-select-option,.qj-long-text-expand),
@@ -84,12 +57,7 @@ button[data-icon-action]:is([aria-expanded=true],[aria-pressed=true]):not(:disab
   mask:var(--qj-pill-mask,none) center/100% 100% no-repeat;
   clip-path:var(--qj-pill-clip,none);
 }
-.qj-panel{
-  background:var(--qj-panel-bg,var(--bg-surface));
-  border:var(--qj-panel-border,var(--border-width) var(--border-style) var(--border-color));
-  border-radius:var(--qj-panel-radius,var(--radius-control));
-  box-shadow:var(--qj-panel-shadow,var(--shadow-none));
-}
+.qj-panel{background:var(--qj-panel-bg,var(--bg-surface));border:none;border-radius:var(--qj-panel-radius,var(--radius-control));box-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 
 /* 190 顾惟：拉条一条（标题 拉条 数值同一行，数值随拉条变），聊天展示与全局主题共用。 */
 .qj-range{display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;align-items:center;column-gap:12px;min-inline-size:0;font-size:var(--type-caption)}
@@ -115,7 +83,7 @@ button[data-icon-action]:is([aria-expanded=true],[aria-pressed=true]):not(:disab
 .qj-range-track{position:absolute;inset:0;border-radius:var(--radius-pill);background:color-mix(in srgb,var(--accent-color) 30%,var(--qj-range-fill));overflow:hidden}
 .qj-range-fill{display:block;block-size:100%;inline-size:var(--qj-range-progress);background:color-mix(in srgb,var(--accent-color) 65%,var(--qj-range-fill))}
 .qj-range-marks{position:absolute;inset-inline:0;inset-block:-3px;display:flex;justify-content:space-between;align-items:stretch}
-.qj-range-marks>i{inline-size:1.5px;border-radius:1px;background:color-mix(in srgb,var(--accent-color) 65%,transparent)}
+.qj-range-marks>i{inline-size:1.5px;border-radius:1px;background-color:transparent}
 .qj-range-thumb{
   position:absolute;inset-inline-start:var(--qj-range-progress);inset-block-start:50%;transform:translate(-50%,-50%);
   inline-size:var(--qj-thumb-size);block-size:var(--qj-thumb-size);box-sizing:border-box;
@@ -184,3 +152,13 @@ input[type=checkbox]:focus-visible{outline:var(--tab-indicator-width) solid var(
 .qj-range .qj-range-marks,.qj-range .qj-range-thumb{margin:0}
 .qj-range .qj-range-marks{display:flex}
 .qj-range .qj-range-marks>i{display:block;flex:none}
+
+/* 212 qj-pill/qj-action/qj-panel 闭合实线改断角（皮肤宿主 ::before 不再画框） */
+.qj-pill{min-block-size:var(--ui-control-height,32px);padding:0 10px;border:none!important;border-radius:2px;background-color:transparent;box-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.qj-pill--primary{background-color:var(--skin-accent,var(--accent));background-image:none;color:var(--skin-accent-text,#fff);font-weight:650}
+.qj-pill--soft{background-color:transparent;color:var(--text-primary)}
+.qj-action{min-block-size:var(--ui-control-height,32px);padding:0 10px;border:none!important;border-radius:2px;background-color:transparent;box-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.qj-action[aria-pressed=true]{color:var(--text-primary);font-weight:700;--bc-color:var(--skin-line-active,var(--text-primary))}
+.qj-icon{border:none!important;background-color:transparent;box-shadow:none}
+body.plain-base :where(.qj-pill,.qj-action,.qj-icon)::before{content:none!important;background:none!important;border:none!important;box-shadow:none!important;-webkit-mask:none!important;mask:none!important;clip-path:none!important}
+.qj-panel{border:none;border-radius:2px;background-color:transparent;box-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}

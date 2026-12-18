@@ -3,7 +3,7 @@ import { readRelayCalls, summarizeRelayCalls, RELAY_MONITOR_CHANGED } from './re
 import { useEffect, useMemo, useState } from 'react'
 import { localAgentUsageMessages, subscribeLocalAgentEvents } from './localAgentRuns.mjs'
 import { SoftSelect } from './SoftSelect'
-import { IconChevronDown } from './icons'
+import { QjChevron } from './icons'
 import './UsageStats.css'
 
 // AI 用量统计：按助手切换；同一助手用过多个模型时，每个模型可单独设置
@@ -87,7 +87,7 @@ function RelayMonitorPanel(){
           </div>
         </div>)}
         <details className="qj-relay-recent">
-          <summary>最近调用</summary>
+          <summary><span className="qj-disclosure-label">最近调用</span><QjChevron/></summary>
           {summary.recent.slice(0,15).map(row=><div className="qj-relay-call" key={row.id}>
             <small>{row.at.slice(5,16).replace('T',' ')}</small>
             <span>{row.vendorName} · {row.model||'—'}{row.kind==='image'?' · 生图':''}</span>
@@ -169,7 +169,7 @@ export function UsageStats({ person, conversations, models, vendors }: {
             <summary className="qj-usage-model-head">
               <b title={row.vendor+' · '+row.model}>{row.model}</b>
               <small>{!row.subscription&&row.calls+' 次 · '}{row.tokens.toLocaleString()} Token</small>
-              <span>{billable?'≈ ¥'+costOf(row,p).toFixed(2):null}<IconChevronDown size={13}/></span>
+              <span className="qj-usage-model-cost">{billable?'≈ ¥'+costOf(row,p).toFixed(2):null}</span><QjChevron/>
             </summary>
             <div className="qj-usage-details">
               {row.sites.length>0&&<small>请求站点：{row.sites.join('、')}</small>}

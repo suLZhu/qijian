@@ -1,7 +1,7 @@
 :is(.qj-ai-bubble,.qj-circle-tool-bubble)>.qj-model-reasoning{
   --reasoning-header-height:calc(1em * var(--qj-chat-prose-line,1.55));
   position:relative;max-inline-size:100%;margin:0 0 .35em;padding:0;
-  border:0;border-radius:0;background:var(--transparent);color:var(--text-secondary);
+  border:0;border-radius:0;background-color:var(--transparent);color:var(--text-secondary);
   font-size:inherit;line-height:var(--qj-chat-prose-line,1.55);
 }
 .qj-model-reasoning.reasoning>summary{
@@ -20,7 +20,7 @@
 .qj-model-reasoning:not([open])>.qj-reasoning-tools{display:none}
 .qj-reasoning-tools>.qj-reasoning-translate{
   display:grid;place-items:center;inline-size:var(--space-6);block-size:var(--reasoning-header-height);
-  padding:0;border:0;background:var(--transparent);color:var(--text-secondary);
+  padding:0;border:0;background-color:var(--transparent);color:var(--text-secondary);
 }
 .qj-reasoning-translate:disabled{cursor:progress}
 .qj-reasoning-progress{display:inline-flex;align-items:center;gap:var(--space-half)}
@@ -46,7 +46,7 @@
 .qj-tool-trace-row>span:last-child{flex:none}
 .qj-tool-trace-active,.qj-tool-trace-result{overflow-wrap:anywhere}
 .qj-tool-trace-detail{
-  padding:0 var(--space-1);min-block-size:32px;border:0;background:transparent;
+  padding:0 var(--space-1);min-block-size:32px;border:0;background-color:transparent;
   color:var(--accent-color);font:inherit;text-decoration:underline;text-underline-offset:.2em;
 }
 .qj-circle-tool-bubble{min-inline-size:0;font-size:inherit}

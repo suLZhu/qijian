@@ -1,15 +1,10 @@
 .phone-memory-space :is(small,time){color:var(--text-secondary)}
-.phone-memory-record{
-  width:min(calc(100% - 24px),520px);max-height:78dvh;inset:auto 0 max(var(--space-2),env(safe-area-inset-bottom));margin-inline:auto;
-  margin-block:0;padding:0;background:var(--qj-panel-bg,var(--bg-surface));color:var(--text-primary);
-  border:var(--qj-panel-border,var(--border-width) var(--border-style) var(--border-color));
-  border-radius:var(--qj-panel-radius,var(--radius-control));box-shadow:var(--qj-panel-shadow,var(--shadow-none))
-}
+.phone-memory-record{width:min(calc(100% - 24px),520px);max-height:78dvh;inset:auto 0 max(var(--space-2),env(safe-area-inset-bottom));margin-inline:auto;margin-block:0;padding:0;background:var(--qj-panel-bg,var(--bg-surface));color:var(--text-primary);border:none;border-radius:var(--qj-panel-radius,var(--radius-control));box-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .phone-memory-record::backdrop{background:var(--scrim)}
 .phone-memory-record article{padding:var(--space-4);overflow-wrap:anywhere}
 .phone-memory-record header{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
 .phone-memory-record header>span{display:flex;gap:var(--space-2);align-items:baseline;flex-wrap:wrap}
-.phone-memory-record header button{display:grid;place-items:center;padding:var(--space-2);color:var(--text-primary);background:var(--transparent);border:0}
+.phone-memory-record header button{display:grid;place-items:center;padding:var(--space-2);color:var(--text-primary);background-color:var(--transparent);border:0}
 .phone-memory-record summary{cursor:pointer}
 .phone-memory-record h3,.phone-memory-record h4{margin-block:var(--space-2)}
 .phone-memory-record p,.phone-memory-record blockquote{white-space:pre-wrap;margin:var(--space-2) 0}

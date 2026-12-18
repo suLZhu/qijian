@@ -27,7 +27,7 @@ body.base-ui .qj-preview-home {
   --window-dot:var(--home-dot-active,var(--accent-color));
   --window-shadow:var(--home-window-shadow,0 var(--space-2) var(--space-4) rgba(98,79,55,.12));
 }
-.qj-preview-home .qj-home-topbar{background:var(--transparent);border:0}
+.qj-preview-home .qj-home-topbar{background-color:var(--transparent);border:0}
 .qj-home {
   --view-sky:var(--home-scene-sky,color-mix(in srgb,var(--phase-sky) 34%,var(--accent-color)));
   --view-horizon:var(--home-scene-horizon,color-mix(in srgb,var(--phase-horizon) 36%,var(--bg-surface)));
@@ -53,26 +53,11 @@ body.base-ui .qj-home {
   display:grid;min-inline-size:0;inline-size:90%;justify-self:end;
 }
 .qj-home-person.is-main {inline-size:88%;justify-self:center}
-.qj-window-card {
-  position:relative;
-  display:grid;gap:0;padding:var(--space-1);
-  background:var(--home-card-bg,linear-gradient(118deg,var(--window-paper),var(--bg-surface) 50%,var(--window-paper)));
-  border:var(--border-width) var(--border-style) var(--window-frame);
-  border-radius:var(--window-radius);
-  box-shadow:var(--window-shadow);
-}
+.qj-window-card {position:relative;display:grid;gap:0;padding:var(--space-1);background:var(--home-card-bg,linear-gradient(118deg,var(--window-paper),var(--bg-surface) 50%,var(--window-paper)));border:none;border-radius:var(--window-radius);box-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .is-main .qj-window-card {
   border-start-start-radius:50% var(--window-arch);border-start-end-radius:50% var(--window-arch);
 }
-.qj-window-card::after {
-  content:"";position:absolute;inset-inline:calc(-1 * var(--space-1));inset-block-end:calc(-1 * var(--space-1));
-  block-size:var(--space-1);
-  border:var(--border-width) var(--border-style) var(--window-frame);
-  border-radius:var(--space-1);
-  background:linear-gradient(to bottom,var(--bg-surface),var(--window-paper));
-  box-shadow:0 var(--space-1) var(--space-2) color-mix(in srgb,var(--window-frame) 55%,transparent);
-  pointer-events:none;
-}
+.qj-window-card::after {content:"";position:absolute;inset-inline:calc(-1 * var(--space-1));inset-block-end:calc(-1 * var(--space-1));block-size:var(--space-1);border:none;border-radius:var(--space-1);background:linear-gradient(to bottom,var(--bg-surface),var(--window-paper));box-shadow:none;pointer-events:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 /* The archive action sits next to its letter, with a visually slim paper tab. */
 .qj-window-mail {
   display:flex;align-items:stretch;min-inline-size:0;
@@ -82,16 +67,9 @@ body.base-ui .qj-home {
 .qj-window-tab {
   position:relative;display:grid;place-items:center;align-self:stretch;
   flex:none;min-inline-size:max(44px,var(--ui-control-height));padding:0;
-  border:0;border-radius:var(--window-radius);background:var(--transparent);color:var(--window-muted);
+  border:0;border-radius:var(--window-radius);background-color:var(--transparent);color:var(--window-muted);
 }
-.qj-window-tab-label {
-  margin-inline-start:calc(-1 * var(--space-2));padding:var(--space-half) var(--space-1) var(--space-half) var(--space-2);
-  min-block-size:calc(var(--space-4) + var(--space-1));
-  display:flex;align-items:center;gap:var(--space-half);
-  border:var(--border-width) var(--border-style) var(--window-frame);
-  border-inline-start:0;border-radius:0 calc(var(--window-radius) * .5) calc(var(--window-radius) * .5) 0;
-  background:var(--window-paper);font-size:var(--type-meta);font-variant-numeric:tabular-nums;
-}
+.qj-window-tab-label {margin-inline-start:calc(-1 * var(--space-2));padding:var(--space-half) var(--space-1) var(--space-half) var(--space-2);min-block-size:calc(var(--space-4) + var(--space-1));display:flex;align-items:center;gap:var(--space-half);border:none;border-inline-start:0;border-radius:0 calc(var(--window-radius) * .5) calc(var(--window-radius) * .5) 0;background:var(--window-paper);font-size:var(--type-meta);font-variant-numeric:tabular-nums;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .qj-window-tab-label svg,.qj-window-tab-label img {flex:none}
 .qj-window-pane {
   position:relative;
@@ -176,25 +154,15 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
   flex:0 1 auto;min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere;
   font-size:var(--type-caption);line-height:var(--ui-copy-line);color:var(--window-ink);
 }
-.qj-window-state {
-  flex:0 1 auto;
-  display:inline-flex;align-items:center;gap:var(--space-1);max-inline-size:100%;min-inline-size:0;
-  padding:var(--space-half) var(--space-2);border:var(--border-width) var(--home-state-seam,var(--border-style)) var(--window-frame);
-  border-radius:var(--radius-pill);color:var(--window-muted);
-  background:color-mix(in srgb,var(--window-paper) 58%,var(--bg-surface));
-  line-height:var(--ui-copy-line);font-size:var(--type-meta);
-}
-.qj-window-state::before {
-  content:"";flex:none;inline-size:var(--space-1);block-size:var(--space-1);border-radius:var(--radius-pill);
-  background:color-mix(in srgb,var(--text-secondary) 65%,var(--window-paper));
-}
+.qj-window-state {flex:0 1 auto;display:inline-flex;align-items:center;gap:var(--space-1);max-inline-size:100%;min-inline-size:0;padding:var(--space-half) var(--space-2);border:none;border-radius:2px;color:var(--window-muted);background:color-mix(in srgb,var(--window-paper) 58%,var(--bg-surface));line-height:var(--ui-copy-line);font-size:var(--type-meta);--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.qj-window-state::before {content:"";flex:none;inline-size:var(--space-1);block-size:var(--space-1);border-radius:2px;background:color-mix(in srgb,var(--text-secondary) 65%,var(--window-paper))}
 .qj-window-state :is(.qj-emotion-status,.phone-emotion-empty) {
   min-inline-size:0;max-inline-size:100%;padding:0;border:0;color:inherit;font-size:inherit;
   overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;
 }
 .qj-home-chat-entry {
   grid-area:subject;min-inline-size:0;align-self:start;text-align:start;
-  padding:0;border:0;background:var(--transparent);color:var(--window-ink);
+  padding:0;border:0;background-color:var(--transparent);color:var(--window-ink);
   line-height:var(--ui-copy-line);font-size:var(--type-caption);
 }
 .qj-home-chat-entry::after{content:"";position:absolute;inset:0;border-radius:inherit}
@@ -202,7 +170,7 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
 .qj-window-quick{grid-area:quick;position:relative;z-index:1;display:flex;gap:var(--space-half)}
 .qj-window-quick>.qj-icon{
   inline-size:var(--ui-control-height);block-size:var(--ui-control-height);
-  border:0;background:var(--transparent);color:var(--window-muted)
+  border:0;background-color:var(--transparent);color:var(--window-muted)
 }
 .qj-home-avatar[aria-hidden=true]{pointer-events:none}
 .qj-home-person-info>span {white-space:pre-line;overflow-wrap:anywhere}
@@ -240,7 +208,7 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
   --stamp-petal:var(--home-stamp-petal,var(--bg-surface));
   position:relative;isolation:isolate;display:grid;grid-template-rows:minmax(0,1fr) auto;row-gap:var(--space-half);
   flex:0 0 var(--stamp-width);inline-size:var(--stamp-width);block-size:var(--stamp-side);
-  padding:var(--space-1) var(--space-1);border:0;background:var(--transparent);box-shadow:none;
+  padding:var(--space-1) var(--space-1);border:0;background-color:var(--transparent);box-shadow:none;
   color:var(--home-stamp-ink,var(--window-muted));font-size:var(--type-meta);line-height:1;font-variant-numeric:tabular-nums;
   -webkit-touch-callout:none;
 }
@@ -287,7 +255,7 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
 }
 .qj-paper-dialog header{display:flex;justify-content:space-between;align-items:center;gap:var(--space-2)}
 .qj-paper-dialog header strong{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.qj-paper-dialog .qj-paper-close {background:var(--transparent);border:0;color:var(--text-secondary)}
+.qj-paper-dialog .qj-paper-close {background-color:var(--transparent);border:0;color:var(--text-secondary)}
 .qj-paper-body{min-block-size:0;overflow:auto}
 .qj-window-actions,.qj-window-archives{display:grid;gap:var(--space-2);padding-block-start:var(--space-2)}
 .qj-window-actions button{justify-content:flex-start}
@@ -304,31 +272,25 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
 .qj-window-session-entry{
   display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--space-half) var(--space-1);
   min-block-size:var(--ui-row-height);min-inline-size:0;padding:var(--space-1) var(--space-2);
-  border:0;border-radius:var(--radius-control);background:var(--transparent);color:var(--text-primary);
+  border:0;border-radius:var(--radius-control);background-color:var(--transparent);color:var(--text-primary);
   font:inherit;text-align:start
 }
-.qj-window-session-entry[aria-current=page]{background:var(--bg-subtle)}
+.qj-window-session-entry[aria-current=page]{background-color:transparent}
 .qj-window-session-entry>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .qj-window-session-entry time{grid-row:2;grid-column:1/-1;color:var(--text-secondary);font-size:var(--type-meta);font-variant-numeric:tabular-nums}
 .qj-window-session-pin{grid-column:2;grid-row:1;color:var(--accent-color)}
-.qj-window-session-list>article>.qj-icon{background:var(--transparent);border:0;color:var(--text-secondary)}
+.qj-window-session-list>article>.qj-icon{background-color:var(--transparent);border:0;color:var(--text-secondary)}
 
 .qj-window-session-buttons{display:flex;justify-content:flex-end;gap:var(--space-1)}
-.qj-window-session-buttons>.qj-icon{justify-content:center;background:var(--transparent);border:0;color:var(--text-secondary)}
+.qj-window-session-buttons>.qj-icon{justify-content:center;background-color:var(--transparent);border:0;color:var(--text-secondary)}
 .qj-window-session-buttons>.qj-window-danger{color:var(--qj-danger-action-fg,var(--qj-mood-danger,var(--danger)));--theme-icon-color:currentColor}
 
 /* Android WebView/emulators can drop the clipped blended layer and all of
    its descendants together. Paint the original window image and captions
    normally on this path; tint it with a simple non-blended light layer. */
 .qj-home[data-stable-paint] .qj-home-person{isolation:auto}
-.qj-home[data-stable-paint] .qj-window-pane{
-  overflow:visible;background:var(--window-paper);
-  border-color:var(--window-frame);
-}
-.qj-home[data-stable-paint] :is(.qj-window-scene,.qj-home-avatar){
-  isolation:auto;overflow:visible;background:var(--view-sky,var(--window-paper));
-  border-color:var(--window-frame);
-}
+.qj-home[data-stable-paint] .qj-window-pane{overflow:visible;background:var(--window-paper);--bc-color:var(--window-frame)}
+.qj-home[data-stable-paint] :is(.qj-window-scene,.qj-home-avatar){isolation:auto;overflow:visible;background:var(--view-sky,var(--window-paper));--bc-color:var(--window-frame)}
 .qj-home[data-stable-paint] .qj-window-scene{
   border-start-start-radius:inherit;border-start-end-radius:inherit;
 }
@@ -394,10 +356,10 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
 .qj-home[data-home-layout=scrapbook] .qj-window-letter::after,
 .qj-home[data-home-layout=scrapbook] .qj-window-scene::after { content:none }
 .qj-home[data-home-layout=scrapbook] .qj-window-pane {
-  border:0;border-radius:0;background:transparent;
+  border:0;border-radius:0;background-color:transparent;
 }
 .qj-home[data-home-layout=scrapbook] .qj-window-scene {
-  block-size:auto;aspect-ratio:2.9;border:0;background:transparent;
+  block-size:auto;aspect-ratio:2.9;border:0;background-color:transparent;
 }
 /* A soft print edge joins the art to the paper without clipping the original. */
 .qj-home[data-home-layout=scrapbook] .qj-window-scene::before{
@@ -409,7 +371,7 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
   grid-template-columns:minmax(0,1fr) auto;grid-template-areas:'state quick' 'subject subject';
   padding:var(--space-1) var(--space-2);
 }
-.qj-home[data-home-layout=scrapbook] .qj-window-state {background:transparent;padding:0;}
+.qj-home[data-home-layout=scrapbook] .qj-window-state {background-color:transparent;padding:0;}
 .qj-home[data-home-layout=scrapbook] .qj-window-mail {margin:0 var(--space-1);}
 .qj-home[data-home-layout=scrapbook] .qj-window-letter {padding-inline:var(--space-1);}
 .qj-home[data-home-layout=scrapbook] .qj-window-stamps {
@@ -421,32 +383,17 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
   --stamp-width:min(clamp(38px,12vw,52px),calc((100% - 2 * var(--space-1)) / 3));
 }
 /* Archive is a little binder clip, not a second rectangular card. */
-.qj-home[data-home-layout=scrapbook] .qj-window-tab {
-  position:absolute;inset-block-start:calc(-1 * var(--space-half));inset-inline-end:10%;
-  z-index:2;min-block-size:44px;color:var(--home-binding-ink,var(--accent-color));
-}
-.qj-home[data-home-layout=scrapbook] .qj-window-tab-label {
-  position:relative;align-self:start;border:0;margin:0;padding:0;
-  display:grid;place-items:center;inline-size:26px;block-size:14px;min-block-size:0;
-  margin-block-start:12px;border-radius:2px 2px 3px 3px;
-  color:var(--window-paper);background:var(--home-binding-ink,var(--accent-color));
-  box-shadow:inset 0 -2px var(--window-frame);font-size:9px;transform:rotate(7deg);
-}
-.qj-home[data-home-layout=scrapbook] .qj-window-tab-label::before{
-  content:"";position:absolute;top:-9px;inline-size:12px;block-size:10px;
-  border:2px solid var(--home-binding-ink,var(--accent-color));border-bottom:0;
-  border-radius:3px 3px 0 0;transform:perspective(18px) rotateX(-32deg);
-}
+.qj-home[data-home-layout=scrapbook] .qj-window-tab {position:absolute;inset-block-start:calc(-1 * var(--space-half));inset-inline-end:10%;z-index:2;min-block-size:var(--ui-control-height,32px);color:var(--home-binding-ink,var(--accent-color))}
+.qj-home[data-home-layout=scrapbook] .qj-window-tab-label {position:relative;align-self:start;border:0;margin:0;padding:0;display:grid;place-items:center;inline-size:26px;block-size:14px;min-block-size:0;margin-block-start:12px;border-radius:2px 2px 3px 3px;color:var(--window-paper);background:var(--home-binding-ink,var(--accent-color));box-shadow:none;font-size:9px;transform:rotate(7deg)}
+.qj-home[data-home-layout=scrapbook] .qj-window-tab-label::before{content:"";position:absolute;top:-9px;inline-size:12px;block-size:10px;border:none;border-bottom:0;border-radius:3px 3px 0 0;transform:perspective(18px) rotateX(-32deg);--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 
 .qj-home[data-home-layout=scrapbook] .is-main .qj-window-scene{aspect-ratio:1.67}
 
 /* Keep the regular image paint path; the paper asset itself carries the tears. */
 .qj-home[data-stable-paint][data-home-layout=scrapbook] :is(.qj-window-pane,.qj-window-scene){
-  overflow:visible;background:transparent;
+  overflow:visible;background-color:transparent;
 }
-.qj-home[data-stable-paint][data-home-layout=scrapbook] .qj-window-stamp::before{
-  -webkit-mask:none;mask:none;border:var(--border-width) dotted var(--divider-color);
-}
+.qj-home[data-stable-paint][data-home-layout=scrapbook] .qj-window-stamp::before{-webkit-mask:none;mask:none;border:none!important;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 
 /* The theme art stays outside the conversation/session markup. */
 body.base-ui .qj-preview-home[data-scrapbook],.qj-preview-home[data-scrapbook]{

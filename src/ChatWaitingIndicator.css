@@ -2,7 +2,7 @@
 .qj-wait-indicator[role=status]{
   position:relative;display:inline-flex;align-items:center;align-self:center;
   min-inline-size:0;max-inline-size:100%;min-block-size:24px;
-  background:transparent;
+  background-color:transparent;
 }
 .qj-wait-indicator.qj-circle-typing[role=status]{align-self:flex-start}
 .qj-wait-indicator-label{

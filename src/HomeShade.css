@@ -21,7 +21,7 @@
 }
 .qj-quick-surface button.qj-shade-handle{
   display:grid;place-items:center;inline-size:var(--qj-rail-grip-size);block-size:var(--qj-rail-grip-height);
-  padding:0;border:0;background:var(--transparent);box-shadow:none;touch-action:none;
+  padding:0;border:0;background-color:var(--transparent);box-shadow:none;touch-action:none;
   color:var(--home-muted,var(--text-secondary));
 }
 /* Use the same peony relief as the paper skin, framed down to one blossom. */
@@ -42,7 +42,7 @@
 .qj-quick-surface button.qj-shade-trigger[data-dragging]{cursor:grabbing}
 .qj-shade-trigger[aria-expanded=true]{opacity:0;pointer-events:none}
 .qj-quick-surface .qj-shade-overlay{
-  position:absolute;inset:0;z-index:var(--dialog-z,1201);background:var(--transparent);
+  position:absolute;inset:0;z-index:var(--dialog-z,1201);background-color:var(--transparent);
 }
 .qj-shade-overlay .qj-home-shade{
   position:absolute;inset:0;pointer-events:none;
@@ -63,15 +63,7 @@
 }
 .qj-shade-actions{grid-area:1/1}
 .qj-home-shade[data-edge=left]>.qj-shade-close{grid-area:1/2}
-.qj-shade-actions,.qj-shade-chat-list{
-  position:absolute;pointer-events:auto;overflow-y:auto;max-block-size:var(--qj-rail-room);
-  left:clamp(var(--qj-safe-left,0px),var(--qj-rail-menu-x),calc(100% - var(--qj-safe-right,0px) - var(--qj-rail-tray-width)));
-  top:clamp(var(--qj-rail-top-safe),calc(var(--qj-rail-center-y) - var(--qj-rail-room) / 2),calc(100% - var(--qj-rail-bottom-safe) - var(--qj-rail-room)));
-  display:grid;gap:var(--space-1);padding:var(--space-2) var(--space-1);
-  border:var(--border-width) var(--border-style) var(--divider-color);
-  border-radius:max(var(--radius-card),var(--space-3));background:var(--home-page-ground,var(--bg-page));
-  box-shadow:var(--shadow-card,none);
-}
+.qj-shade-actions,.qj-shade-chat-list{position:absolute;pointer-events:auto;overflow-y:auto;max-block-size:var(--qj-rail-room);left:clamp(var(--qj-safe-left,0px),var(--qj-rail-menu-x),calc(100% - var(--qj-safe-right,0px) - var(--qj-rail-tray-width)));top:clamp(var(--qj-rail-top-safe),calc(var(--qj-rail-center-y) - var(--qj-rail-room) / 2),calc(100% - var(--qj-rail-bottom-safe) - var(--qj-rail-room)));display:grid;gap:var(--space-1);padding:var(--space-2) var(--space-1);border:none;border-radius:max(2px,var(--space-3));background:var(--home-page-ground,var(--bg-page));box-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .qj-shade-actions:focus{outline:none}
 .qj-shade-chat-list{
   box-sizing:border-box;inline-size:var(--qj-rail-tray-width);
@@ -84,7 +76,7 @@
 .qj-shade-chat-list li button{
   display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);
   inline-size:100%;min-block-size:var(--qj-rail-action-size);padding:var(--space-1) var(--space-2);
-  color:inherit;background:var(--transparent);border:0;box-shadow:none;text-align:start;font:inherit;
+  color:inherit;background-color:var(--transparent);border:0;box-shadow:none;text-align:start;font:inherit;
 }
 .qj-shade-chat-list li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .qj-shade-chat-list time{flex:none;color:var(--text-secondary);font-size:var(--type-meta)}
@@ -92,7 +84,7 @@
 .qj-quick-surface .qj-shade-actions button{
   display:grid;place-items:center;
   inline-size:var(--qj-rail-action-size);block-size:var(--qj-rail-action-size);
-  padding:0;border:0;background:var(--transparent);box-shadow:none;color:var(--icon-color,var(--text-primary));
+  padding:0;border:0;background-color:var(--transparent);box-shadow:none;color:var(--icon-color,var(--text-primary));
 }
 .qj-quick-surface button.qj-shade-close{justify-items:center;pointer-events:auto}
 .qj-quick-surface button.qj-shade-handle:focus-visible,
@@ -101,12 +93,7 @@
 }
 
 @supports (color:color-mix(in srgb,black,white)){
-  .qj-shade-actions,.qj-shade-chat-list{
-    background:color-mix(in srgb,var(--home-page-ground,var(--bg-page)) 72%,transparent);
-    border-color:color-mix(in srgb,var(--divider-color) 70%,transparent);
-    -webkit-backdrop-filter:blur(var(--space-3));
-    backdrop-filter:blur(var(--space-3));
-  }
+  .qj-shade-actions,.qj-shade-chat-list{background:color-mix(in srgb,var(--home-page-ground,var(--bg-page)) 72%,transparent);--bc-color:color-mix(in srgb,var(--divider-color) 70%,transparent);-webkit-backdrop-filter:blur(var(--space-3));backdrop-filter:blur(var(--space-3))}
 }
 
 .qj-wordmark{display:block;inline-size:100%;block-size:auto;aspect-ratio:184 / 90;object-fit:contain}
@@ -136,5 +123,5 @@
 .qj-shade-pig-trigger svg{display:block;width:100%;height:100%}
 .qj-shade-trigger[data-edge=left]>.qj-shade-pig-trigger{transform:rotate(8deg)}
 .qj-shade-trigger:active>.qj-shade-pig-trigger{transform:scale(.94)}
-.qj-shade-trigger:focus-visible>.qj-shade-pig-trigger{outline:2px solid #946149;outline-offset:2px;border-radius:10px}
+.qj-shade-trigger:focus-visible>.qj-shade-pig-trigger{outline:2px solid #946149;outline-offset:2px;border-radius:2px}
 .qj-home-shade:has(>.qj-shade-pig){--qj-rail-top-safe:max(var(--app-safe-top,0px),36px)}

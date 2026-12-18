@@ -27,7 +27,7 @@ import { backupFilesAvailable, deleteBackupFile, listBackupFiles, readBackupFile
 import { syncVendorProfiles, type Vendor } from './vendors.mjs'
 import { parseKelivoModelConfigs, kelivoConfigsToVendors, kelivoImportSummary } from './kelivoImport.mjs'
 import type { ModelProfile } from './resourceBindings.mjs'
-import { IconChevronRight, IconTrash } from './icons'
+import { IconTrash, QjChevron } from './icons'
 import { OPERIT_MAX_FILE_BYTES, importOperitMemories, parseOperitExport, protectOperitChats, type OperitChat, type OperitPreview, type OperitResult } from './operitImport.mjs'
 
 type ImportPreview = {name:string; data:OperitPreview; native?:never} | {name:string; data?:never; native:any}
@@ -510,7 +510,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     </div>})}</>
   const rowHead = (title: string, sub: string) => <summary className="backup-row-head">
     <span className="backup-kind-text"><b>{title}</b><small>{sub}</small></span>
-    <IconChevronRight size={16} /></summary>
+    <QjChevron/></summary>
   return <section className="backup-center">
     {/* 预览图版式（顾惟 2026-12-16）：状态卡 → 大按钮 → 自动备份卡 →
         日期×分类表格 → 旧快照/分项/Operit/云同步收成行。文字说人话。 */}

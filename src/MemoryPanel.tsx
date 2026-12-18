@@ -15,7 +15,7 @@ import { isLocalMode } from './apiBase.mjs'
 import { SoftSelect } from './SoftSelect'
 import { MemoryGovernancePanel } from './MemoryGovernancePanel'
 import { RichText } from './RichText'
-import { IconChevronRight } from './icons'
+import { QjChevron } from './icons'
 import longTermMemoryGuide from './longTermMemoryGuide.md?raw'
 import { saveAutoOrganize, runAutoOrganize, useAutoOrganize, type AutoOrganizeStatus } from './memoryGovernance'
 import { LOCAL_MEMORY_RULES_CHANGED, localRuleSince, localTrigger, pendingStats, readLocalAuto, writeLocalAuto, type LocalAuto, type LocalOrganizeResult } from './memoryLocalOrganize.mjs'
@@ -128,7 +128,7 @@ function AutoOrganizeCard({ person }: { person: string }) {
     {actionError && <p className="tool-dash-error" role="alert">{actionError}</p>}
     {notice && <p className="tool-dash-note" role="status">{notice}</p>}
 
-    <details className="memory-auto-custom"><summary>调整触发条件</summary>
+    <details className="memory-auto-custom"><summary><span className="qj-disclosure-label">调整触发条件</span><QjChevron/></summary>
     <div className="memory-auto-fields memory-thresholds">
       <label className="memory-auto-field">轮数
         <input type="number" inputMode="numeric" min={2} max={500} value={shown.minMessages} disabled={!!busy}
@@ -270,7 +270,7 @@ function LocalAutoCard({ person, personMessages, onRun }: {
     {error && <p className="tool-dash-error" role="alert">{error}</p>}
     {notice && <p className="tool-dash-note" role="status">{notice}</p>}
 
-    <details className="memory-auto-custom"><summary>调整触发条件</summary>
+    <details className="memory-auto-custom"><summary><span className="qj-disclosure-label">调整触发条件</span><QjChevron/></summary>
     <div className="memory-auto-fields memory-thresholds">
       <label className="memory-auto-field">轮数
         <input type="number" inputMode="numeric" min={2} max={500} value={cfg.minMessages}
@@ -320,7 +320,7 @@ const memoryTabs = [
 
 function MemoryConfigFold({label,hint,children}:{label:string;hint?:string;children:React.ReactNode}){
   return <details className="memory-config-fold">
-    <summary>{label}{hint&&<small>{hint}</small>}<IconChevronRight size={14}/></summary>
+    <summary><span className="qj-disclosure-label">{label}</span>{hint&&<small>{hint}</small>}<QjChevron/></summary>
     {children}
   </details>
 }

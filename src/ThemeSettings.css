@@ -5,14 +5,14 @@
 .theme-pack-head small,.theme-pack-text small,.theme-fontctl-foot small{font-size:var(--type-meta);color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .theme-pack-list{display:grid;min-width:0}
 .theme-pack-row{display:flex;align-items:center;gap:var(--space-1);min-block-size:var(--ui-row-height,44px);border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
-.theme-pack-main{display:flex;align-items:center;gap:var(--space-2);flex:1;min-width:0;min-block-size:var(--ui-control-height,34px);padding:0;border:0;background:var(--transparent);text-align:start;color:inherit}
+.theme-pack-main{display:flex;align-items:center;gap:var(--space-2);flex:1;min-width:0;min-block-size:var(--ui-control-height,34px);padding:0;border:0;background-color:var(--transparent);text-align:start;color:inherit}
 .theme-pack-swatches{display:flex;gap:2px;flex:none}
 .theme-pack-swatches i{display:block;inline-size:var(--space-2);block-size:var(--space-3);border-radius:var(--radius-control)}
 .theme-pack-text{display:grid;flex:1;min-width:0;gap:0;font-size:var(--type-caption)}
 .theme-pack-text b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .theme-pack-state{color:var(--text-secondary);font-size:var(--type-meta);white-space:nowrap}
 .theme-pack-row.active .theme-pack-state{color:var(--accent-color);font-weight:600}
-.theme-pack-del{display:grid;place-items:center;inline-size:var(--ui-control-height,34px);block-size:var(--ui-control-height,34px);padding:0;border:0;background:var(--transparent);color:var(--text-secondary)}
+.theme-pack-del{display:grid;place-items:center;inline-size:var(--ui-control-height,34px);block-size:var(--ui-control-height,34px);padding:0;border:0;background-color:var(--transparent);color:var(--text-secondary)}
 .theme-pack-actions{display:flex;gap:var(--space-1) var(--space-2);flex-wrap:wrap}
 .theme-reset{justify-self:start}
 .theme-pack-error,.theme-pack-notice{margin:0;font-size:var(--type-caption)}
@@ -26,5 +26,13 @@
 .theme-pack-crayon-swatches>i:nth-child(4){background:#a84c3d}
 
 /* 211 素胚模式提示行 */
-.theme-plain-notice{margin:0 0 14px;padding:10px 12px;background:var(--skin-bg-subtle);color:var(--skin-text-secondary);font-size:var(--type-caption);border-radius:2px}
+.theme-plain-notice{margin:0 0 14px;padding:10px 12px;background-color:transparent;color:var(--skin-text-secondary);font-size:var(--type-caption);border-radius:2px}
 .theme-settings .theme-reset{inline-size:100%}
+
+/* 212 全局主题：导入/恢复默认等宽通栏断角次按钮；提示行无灰底 */
+.theme-settings .theme-plain-notice{background-color:transparent;border:none;border-radius:2px;padding:10px 12px;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.theme-settings .theme-pack-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-block-start:10px}
+.theme-settings :is(.theme-pack-import,.theme-reset){inline-size:100%;min-inline-size:0;min-block-size:var(--ui-control-height,32px);block-size:var(--ui-control-height,32px);padding:0 10px;border:none!important;border-radius:2px;background-color:transparent;color:var(--text-primary);font:inherit;font-size:var(--type-caption);cursor:pointer;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.theme-settings .theme-reset{justify-self:stretch;margin-block-start:10px}
+.theme-settings .theme-pack-row.active{background-color:transparent}
+.theme-settings .theme-pack-row.active .theme-pack-state{color:var(--text-primary);font-weight:700}

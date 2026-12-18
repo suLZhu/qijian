@@ -3,12 +3,7 @@
   padding:max(var(--space-1),var(--app-safe-top)) var(--space-2) max(var(--space-1),var(--app-safe-bottom));
   background:var(--scrim)
 }
-.web-browser{
-  display:flex;flex-direction:column;inline-size:min(27rem,100%);min-inline-size:0;min-block-size:0;overflow:hidden;
-  border-radius:var(--qj-panel-radius,var(--radius-control));background:var(--qj-panel-bg,var(--bg-surface));color:var(--text-primary);
-  border:var(--qj-panel-border,var(--border-width) var(--border-style) var(--border-color));
-  box-shadow:var(--qj-panel-shadow,var(--shadow-none))
-}
+.web-browser{display:flex;flex-direction:column;inline-size:min(27rem,100%);min-inline-size:0;min-block-size:0;overflow:hidden;border-radius:var(--qj-panel-radius,var(--radius-control));background:var(--qj-panel-bg,var(--bg-surface));color:var(--text-primary);border:var(--qj-panel-border,var(--border-width) var(--border-style) var(--border-color));box-shadow:none}
 .web-browser-head{
   display:flex;align-items:center;gap:var(--space-1);min-block-size:var(--ui-row-height);
   padding:var(--space-1) var(--space-2);border-block-end:var(--border-width) var(--border-style) var(--divider-color)
@@ -17,11 +12,7 @@
 .web-browser-title :is(small,b){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .web-browser-title b{font-size:var(--type-item)}
 .web-browser-title small{font-size:var(--type-meta);color:var(--text-secondary)}
-.web-browser-head button{
-  flex:none;min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-2);white-space:nowrap;
-  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
-  font-size:var(--type-caption);color:var(--text-primary);background:var(--bg-surface)
-}
+.web-browser-head button{flex:none;min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-2);white-space:nowrap;border:none;border-radius:var(--radius-control);font-size:var(--type-caption);color:var(--text-primary);background:var(--bg-surface);--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .web-browser-head .web-browser-close{inline-size:var(--ui-control-height);display:grid;place-items:center;padding:0;border:0}
 .web-browser-head button:focus-visible{
   outline:var(--border-width) var(--border-style) var(--accent-color);outline-offset:calc(-1 * var(--border-width))
@@ -34,7 +25,7 @@
 .web-browser-address{flex:1;min-inline-size:0;display:flex}
 .web-browser-address input{flex:1;min-inline-size:0;min-block-size:var(--ui-control-height);padding:0 var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);border-radius:2px;background:var(--bg-surface);color:var(--text-primary);font-size:var(--type-caption)}
 .web-browser-nav{display:flex;align-items:center;gap:var(--space-1);padding:0 var(--space-2) var(--space-1);border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
-.web-browser-nav button{flex:none;min-inline-size:var(--ui-control-height);min-block-size:var(--ui-control-height);padding:0 var(--space-1);border:0;border-radius:var(--radius-control);background:transparent;color:var(--text-primary);font-size:var(--type-item)}
+.web-browser-nav button{flex:none;min-inline-size:var(--ui-control-height);min-block-size:var(--ui-control-height);padding:0 var(--space-1);border:0;border-radius:var(--radius-control);background-color:transparent;color:var(--text-primary);font-size:var(--type-item)}
 .web-browser-nav button:disabled{opacity:.35}
 .web-browser-nav .web-browser-title{flex:1;min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-caption);color:var(--text-secondary)}
 .web-browser-zoom{flex:none;font-size:var(--type-caption);color:var(--text-secondary);font-variant-numeric:tabular-nums}

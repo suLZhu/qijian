@@ -14,20 +14,10 @@
 .rich-text ul,.rich-text ol{margin:.35em 0;padding-inline-start:1.3em}
 .rich-text li{margin:.12em 0;line-height:var(--qj-chat-prose-line,1.55)}
 .rich-text li>p{margin:.15em 0}
-.rich-text code{
-  padding:0 var(--space-1);border-radius:var(--radius-control);
-  background:var(--bg-subtle);
-  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-  font-size:.9em;
-}
-.rich-text pre{
-  margin-block:var(--space-2);padding:var(--space-1) var(--space-2);border-radius:var(--radius-control);
-  /* 192 顾惟：代码框长行自动换行，不横向溢出。 */
-  white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;overflow-x:hidden;max-inline-size:100%;box-sizing:border-box;
-  background:var(--bg-subtle);
-  border:var(--border-width) var(--border-style) var(--divider-color);
-}
-.rich-text pre code{padding:0;background:transparent;font-size:.88em;line-height:1.6;white-space:inherit;overflow-wrap:anywhere;word-break:break-word}
+.rich-text code{padding:0 var(--space-1);border-radius:var(--radius-control);background-color:transparent;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em}
+.rich-text pre{margin-block:var(--space-2);padding:var(--space-1) var(--space-2);border-radius:var(--radius-control);/* 192 顾惟：代码框长行自动换行，不横向溢出。 */
+  white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;overflow-x:hidden;max-inline-size:100%;box-sizing:border-box;background-color:transparent;border:var(--border-width) var(--border-style) var(--divider-color)}
+.rich-text pre code{padding:0;background-color:transparent;font-size:.88em;line-height:1.6;white-space:inherit;overflow-wrap:anywhere;word-break:break-word}
 .rich-text blockquote{margin:.4em 0;padding:var(--space-1) 0 var(--space-1) var(--space-2);border-inline-start:var(--border-width) var(--border-style) var(--divider-color);color:var(--text-secondary)}
 .rich-text hr{border:0;border-block-start:var(--border-width) var(--border-style) var(--divider-color);margin:.5em 0}
 .rich-text table{
@@ -35,20 +25,13 @@
   border-collapse:collapse;margin:.6em 0;font-size:.92em;
 }
 .rich-text th,.rich-text td{border-block-end:var(--border-width) var(--border-style) var(--divider-color);padding:var(--space-1) var(--space-2);text-align:left;white-space:normal;overflow-wrap:anywhere}
-.rich-text th{background:var(--bg-subtle);font-weight:600}
+.rich-text th{background-color:transparent;font-weight:600}
 .rich-text a{color:var(--accent-color);text-decoration:underline;text-underline-offset:2px}
 .rich-text mark{background:color-mix(in srgb,var(--warning) 25%,var(--bg-subtle));color:inherit;padding:0 2px;border-radius:var(--radius-control)}
 .rich-text sup,.rich-text sub{font-size:.75em;line-height:0}
-.rich-text kbd{
-  padding:1px var(--space-1);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control);
-  background:var(--bg-subtle);font-family:ui-monospace,monospace;font-size:.85em;
-}
+.rich-text kbd{padding:1px var(--space-1);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control);background-color:transparent;font-family:ui-monospace,monospace;font-size:.85em}
 /* 折叠块 */
-.rich-text details{
-  margin:.4em 0;padding:0 var(--space-2);
-  border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control);
-  background:var(--bg-subtle);
-}
+.rich-text details{margin:.4em 0;padding:0 var(--space-2);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control);background-color:transparent}
 .rich-text summary{cursor:pointer;padding:var(--space-1) 0;font-weight:600;list-style:none;user-select:none}
 .rich-text summary::-webkit-details-marker{display:none}
 .rich-text summary::before{content:"";display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:middle;background-color:currentColor;mask:url("/ui-icons/chevron-right.png") center/contain no-repeat;-webkit-mask:url("/ui-icons/chevron-right.png") center/contain no-repeat}
@@ -65,7 +48,7 @@
 .rich-text .qj-syntax-number{color:var(--qj-mood-warning,var(--warning))}
 .qj-html-preview{margin-block:var(--space-2);min-inline-size:0;color:var(--text-primary);background:var(--bg-surface)}
 .qj-html-preview iframe{display:block;inline-size:100%;min-block-size:calc(var(--space-6)*9);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-none);background:var(--bg-surface)}
-.rich-text .qj-html-preview details{padding:0;margin:0;background:var(--transparent);border:0;border-radius:var(--radius-none)}
+.rich-text .qj-html-preview details{padding:0;margin:0;background-color:var(--transparent);border:0;border-radius:var(--radius-none)}
 .rich-text .qj-html-preview summary{padding:var(--space-2) 0;color:var(--text-secondary);font-size:var(--type-caption)}
 .qj-chat .qj-message:has(.qj-html-preview){inline-size:100%}
 .qj-chat .qj-message-content:has(.qj-html-preview){flex:1 1 0}
@@ -73,7 +56,7 @@
 .rich-text img[data-checked-postimage][hidden],.qj-retry-chat-image[hidden]{display:none}
 .qj-retry-chat-image{
   display:block;margin:var(--space-1) 0;padding:var(--space-1) 0;
-  border:0;background:transparent;color:var(--text-secondary);
+  border:0;background-color:transparent;color:var(--text-secondary);
   font:inherit;text-decoration:underline;text-underline-offset:.18em;
 }
 .qj-retry-chat-image:disabled{text-decoration:none}
@@ -81,4 +64,11 @@
 .qj-rich-copy-block { min-inline-size:0;max-inline-size:100%;margin-block:.45em }
 .qj-rich-copy-block>table,.qj-rich-copy-block>pre,.qj-rich-copy-block>blockquote { margin-block:0 }
 .qj-rich-copy-toolbar { display:flex;justify-content:flex-end;margin-block-end:.15em }
-.qj-rich-copy-toolbar button { color:var(--text-secondary);font-size:.85em;cursor:pointer;background:transparent;border:0;padding:.25em .45em }
+.qj-rich-copy-toolbar button { color:var(--text-secondary);font-size:.85em;cursor:pointer;background-color:transparent;border:0;padding:.25em .45em }
+
+/* 212 富文本折叠箭头只留核心层 ::after，去页内 ::before 双箭头；折叠块无灰底 */
+.rich-text details{background-color:transparent;border:none;border-radius:2px}
+.rich-text summary{padding-inline-end:22px;position:relative}
+.rich-text summary::before{content:none!important;background:none!important;-webkit-mask:none!important;mask:none!important}
+.rich-text details[open]>summary::before{content:none!important}
+.rich-text :is(code,pre){background-color:transparent}

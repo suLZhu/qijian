@@ -1,11 +1,11 @@
-.mcp-list-head .mcp-settings-add{display:grid;place-items:center;width:var(--ui-control-height,34px);height:var(--ui-control-height,34px);padding:0;border:0;border-radius:var(--radius-control);background:var(--transparent);color:var(--text-primary)}
+.mcp-list-head .mcp-settings-add{display:grid;place-items:center;width:var(--ui-control-height,34px);height:var(--ui-control-height,34px);padding:0;border:0;border-radius:var(--radius-control);background-color:var(--transparent);color:var(--text-primary)}
 
 /* Keep the visible controls light, but give each its own full touch area. */
 .qj-preview .resource-library .mcp-tool-picker .mcp-card-row{
   --mcp-action-size:var(--ui-row-height);
   display:grid;grid-template-columns:var(--space-6) minmax(0,1fr) repeat(3,var(--mcp-action-size));
   align-items:center;column-gap:var(--space-2);inline-size:100%;min-inline-size:0;
-  padding:var(--space-2) 0;border:0;border-block-end:var(--border-width) var(--border-style) var(--divider-color);background:var(--transparent);
+  padding:var(--space-2) 0;border:0;border-block-end:var(--border-width) var(--border-style) var(--divider-color);background-color:var(--transparent);
 }
 .qj-preview .mcp-card-main{display:flex;flex-direction:column;gap:var(--space-half);min-inline-size:0}
 .qj-preview .mcp-card-main b{font-size:var(--type-item);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -25,7 +25,7 @@
 .qj-preview .resource-library .mcp-notion-link,.qj-preview .resource-library .mcp-latent-link,
 .qj-preview .resource-library .mcp-notion-status button {
   min-block-size:var(--ui-control-height,34px);margin:0;padding:0 var(--space-2);
-  border:0;background:var(--transparent);color:var(--accent-color);white-space:nowrap;
+  border:0;background-color:var(--transparent);color:var(--accent-color);white-space:nowrap;
 }
 .qj-preview .resource-library .mcp-tool-picker .mcp-card-row[data-notion],.qj-preview .resource-library .mcp-tool-picker .mcp-card-row[data-latent] {
   grid-template-columns:var(--space-6) minmax(0,1fr) var(--mcp-action-size) max-content var(--mcp-action-size);
@@ -37,7 +37,7 @@
 .mcp-owner-field>span{flex:none}
 .qj-preview .resource-library .mcp-tool-picker .mcp-card-row{--qj-utility-target:28px;--qj-utility-glyph:14px}
 /* 189 MCP 分组：晏未晞/言朔/公用，点击展开收起 */
-.mcp-group-head{display:flex;align-items:center;justify-content:space-between;width:100%;padding:10px 0 6px;border:0;border-bottom:var(--border-width) solid var(--divider-color,var(--border-color));background:transparent;color:var(--text-primary);font:inherit;font-size:var(--type-item,15px);cursor:pointer;text-align:left}
+.mcp-group-head{display:flex;align-items:center;justify-content:space-between;width:100%;padding:10px 0 6px;border:0;border-bottom:var(--border-width) solid var(--divider-color,var(--border-color));background-color:transparent;color:var(--text-primary);font:inherit;font-size:var(--type-item,15px);cursor:pointer;text-align:left}
 .mcp-group-head .ui-icon-image{transition:transform .15s;color:var(--text-secondary)}
 .mcp-group-head[aria-expanded=true] .ui-icon-image{transform:rotate(90deg)}
 .qj-preview .resource-library .mcp-card-row[data-notion]{grid-template-columns:var(--space-6) minmax(0,1fr) 92px var(--mcp-action-size) max-content var(--mcp-action-size)}
@@ -59,7 +59,7 @@
   --mcp-action-size:36px;
   grid-template-columns:24px minmax(0,1fr) 44px 36px 36px;
   column-gap:8px;padding:10px 12px;margin-block-end:12px;
-  border:none;border-radius:2px;background:transparent;
+  border:none;border-radius:2px;background-color:transparent;
   min-block-size:44px;box-sizing:border-box;
 }
 .qj-preview .resource-library .mcp-tool-picker .mcp-card-row[data-notion],
@@ -70,6 +70,6 @@
   grid-template-columns:24px minmax(0,1fr) 92px 44px max-content 36px;
 }
 .qj-preview .mcp-card-row :is(.mcp-card-edit,.mcp-card-delete) .ui-icon-image{inline-size:16px;block-size:16px}
-.qj-preview .mcp-card-owner .soft-select-trigger{min-block-size:36px}
+.qj-preview .mcp-card-owner .soft-select-trigger{min-block-size:var(--ui-control-height,32px)}
 .mcp-list-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-block-end:12px}
 .mcp-list-head :is(.mcp-notion-link,.mcp-latent-link){min-block-size:36px}

@@ -48,17 +48,17 @@
 .phone-assistant-note .phone-state{flex-shrink:0;align-self:start;font-size:var(--type-meta)}
 .phone-icon-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:start;gap:var(--space-3) var(--space-1)}
 .phone-icon-slot{min-width:0;text-align:center}
-.phone-launcher .phone-app-icon{display:flex;flex-direction:column;align-items:center;gap:var(--space-1);width:100%;min-height:calc(var(--space-6)*2 + var(--space-2));color:var(--text-primary);background:var(--transparent);border:0;border-radius:var(--radius-control);font:inherit;padding:var(--space-1)}
+.phone-launcher .phone-app-icon{display:flex;flex-direction:column;align-items:center;gap:var(--space-1);width:100%;min-height:calc(var(--space-6)*2 + var(--space-2));color:var(--text-primary);background-color:var(--transparent);border:0;border-radius:var(--radius-control);font:inherit;padding:var(--space-1)}
 .phone-app-icon small{max-width:100%;overflow-wrap:anywhere;font-size:var(--type-caption)}
 .phone-desktop-theme-scope{height:100%;min-height:0}
 .phone-launcher-home{height:100%;min-height:0;display:flex;flex-direction:column;padding-block-end:0}
 .phone-launcher-scroll{min-height:0;flex:1;display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;padding-block-end:var(--space-3)}
 .phone-icon-grid .phone-app-icon{touch-action:none;user-select:none;-webkit-touch-callout:none}
 .phone-icon-slot[data-dragging]{opacity:.55}
-.phone-icon-slot[data-drop-target]{background:var(--bg-subtle);border-radius:var(--radius-control)}
-.phone-launcher-dock{z-index:1;flex:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--space-1);padding-block:var(--space-1) calc(var(--space-2) + env(safe-area-inset-bottom,0px));background:var(--transparent);border-top:var(--border-width) var(--border-style) var(--divider-color)}
-.qj-preview[data-theme-paper=phone]>.qj-topbar{--qj-chrome-bg:var(--transparent);background:var(--transparent);border-bottom-color:var(--divider-color)}
-body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-assistant-note{background:var(--transparent)}
+.phone-icon-slot[data-drop-target]{background-color:transparent;border-radius:var(--radius-control)}
+.phone-launcher-dock{z-index:1;flex:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--space-1);padding-block:var(--space-1) calc(var(--space-2) + env(safe-area-inset-bottom,0px));background-color:var(--transparent);border-top:var(--border-width) var(--border-style) var(--divider-color)}
+.qj-preview[data-theme-paper=phone]>.qj-topbar{--qj-chrome-bg:var(--transparent);background-color:var(--transparent);border-bottom-color:var(--divider-color)}
+body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-assistant-note{background-color:var(--transparent)}
 .phone-launcher-sr{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .phone-open-widget{min-height:min(45dvh,calc(var(--space-6)*12));display:flex;flex-direction:column}
 .phone-open-widget>.phone-custom-widget{flex:1}
@@ -69,9 +69,9 @@ body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-ass
 /* First-party board: fit every intersection into the chat or desktop width. */
 .qj-gomoku{width:100%;max-width:390px;min-width:0;box-sizing:border-box;margin-inline:auto}
 .qj-gomoku-bar{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);margin-block-end:var(--space-2);color:var(--text-primary)}
-.qj-gomoku-bar button{color:var(--text-primary);background:var(--bg-subtle);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);padding:4px 8px}
-.qj-gomoku-board{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));aspect-ratio:1;isolation:isolate;background:var(--bg-subtle);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control)}
-.qj-gomoku-board .qj-gomoku-cell{display:grid;place-items:center;position:relative;min-width:0;min-height:0;aspect-ratio:1;padding:0;margin:0;border:0;border-radius:0;background:transparent;box-shadow:var(--shadow-none);cursor:pointer;color:var(--text-primary)}
+.qj-gomoku-bar button{color:var(--text-primary);background-color:transparent;border:none;border-radius:var(--radius-control);padding:4px 8px;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.qj-gomoku-board{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));aspect-ratio:1;isolation:isolate;background-color:transparent;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control)}
+.qj-gomoku-board .qj-gomoku-cell{display:grid;place-items:center;position:relative;min-width:0;min-height:0;aspect-ratio:1;padding:0;margin:0;border:0;border-radius:0;background-color:transparent;box-shadow:var(--shadow-none);cursor:pointer;color:var(--text-primary)}
 .qj-gomoku-board .qj-gomoku-cell:disabled{opacity:1;cursor:default}
 .qj-gomoku-cell::before,.qj-gomoku-cell::after{content:"";position:absolute;pointer-events:none;background:var(--text-secondary)}
 .qj-gomoku-cell::before{inset-inline:0;top:50%;height:var(--border-width)}
@@ -97,7 +97,7 @@ body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-ass
 .phone-icon-grid .phone-app-owner{color:var(--text-secondary);font-size:var(--type-meta)}
 .phone-widget-audience{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--space-2);margin-block-end:var(--space-3)}
 .phone-widget-audience [role=group]{display:flex;flex-wrap:wrap;gap:var(--space-1)}
-.phone-widget-audience [aria-pressed=true]{background:var(--accent-soft);color:var(--text-primary)}
+.phone-widget-audience [aria-pressed=true]{background-color:transparent;color:var(--text-primary)}
 
 /* 小手机侧边纸质索引签多空间（206）：公共客厅 ○ + 私人房间 01/02。
    禁顶部文字 Tab / 横滑 / 通用底部导航；右侧纸签是唯一切换入口。 */
@@ -107,7 +107,7 @@ body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-ass
   /* 右侧留 38px 给贴边索引签，卡片/图标/Dock 都不被签压住（207 精修）。 */
   padding:var(--space-3) 38px var(--space-3) var(--space-3);
   animation:mini-space-enter 290ms cubic-bezier(.22,1,.36,1)}
-.mini-space-canvas[data-space=public]{background:var(--transparent)}
+.mini-space-canvas[data-space=public]{background-color:var(--transparent)}
 @keyframes mini-space-enter{from{opacity:.85;transform:translateX(12px) scale(.985)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.mini-space-canvas{animation:none}.mini-space-dot{animation:none}}
 .mini-space-scroll{padding-inline-end:2px}
@@ -117,21 +117,10 @@ body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-ass
 .mini-space-tabs{position:absolute;z-index:6;right:0;top:20%;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
 .mini-space-tabs[data-folder-open]{visibility:hidden;pointer-events:none}
 /* 选择器权重须压过 .phone-space 通用按钮规则，否则四角全圆变悬浮胶囊。 */
-.qj-preview .mini-space-tabs button.mini-space-tab{position:relative;width:25px;height:60px;margin:0;padding:0;
-  display:grid;place-items:center;cursor:pointer;
-  border:1px solid color-mix(in srgb,var(--mini-tab-bg,var(--bg-page,var(--bg-surface))) 76%,#a68f6f);
-  border-right:0;border-radius:10px 0 0 10px;
-  /* 非激活：比本空间底色略深略暖的纸，压在底层纸页。吸色经 --mini-tab-bg。 */
-  background:color-mix(in srgb,var(--mini-tab-bg,var(--bg-page,var(--bg-surface))) 86%,#b09a7d);
-  color:var(--text-secondary);
-  font-size:11px;font-weight:300;letter-spacing:.08em;
-  box-shadow:-1px 1px 3px rgba(130,110,90,.06);
-  transition:width 260ms cubic-bezier(.22,1,.36,1),background-color 260ms ease}
-.qj-preview .mini-space-tabs button.mini-space-tab.is-active{width:32px;
-  /* 激活：与当前空间画布同色整纸融合，去左侧接缝线，只留极浅暖投影。 */
-  background:var(--mini-tab-bg,var(--bg-page,var(--bg-surface)));color:var(--text-primary);
-  border-color:transparent;
-  box-shadow:-2px 2px 6px rgba(130,110,90,.08)}
+.qj-preview .mini-space-tabs button.mini-space-tab{position:relative;width:25px;height:60px;margin:0;padding:0;display:grid;place-items:center;cursor:pointer;border:none;border-right:0;border-radius:2px 0 0 2px;/* 非激活：比本空间底色略深略暖的纸，压在底层纸页。吸色经 --mini-tab-bg。 */
+  background:color-mix(in srgb,var(--mini-tab-bg,var(--bg-page,var(--bg-surface))) 86%,#b09a7d);color:var(--text-secondary);font-size:11px;font-weight:300;letter-spacing:.08em;box-shadow:none;transition:width 260ms cubic-bezier(.22,1,.36,1),background-color 260ms ease;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.qj-preview .mini-space-tabs button.mini-space-tab.is-active{width:32px;/* 激活：与当前空间画布同色整纸融合，去左侧接缝线，只留极浅暖投影。 */
+  background:var(--mini-tab-bg,var(--bg-page,var(--bg-surface)));color:var(--text-primary);--bc-color:transparent;box-shadow:none}
 .mini-space-tab:focus-visible{outline:var(--border-width) solid var(--accent-color);outline-offset:-2px}
 .mini-space-dot{position:absolute;top:7px;right:6px;width:5px;height:5px;border-radius:50%;
   background:var(--accent-color);animation:mini-space-breathe 2.8s ease-in-out infinite}
@@ -140,20 +129,17 @@ body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-ass
 .mini-space-wallpaper span{display:block;font-size:34px;font-weight:300;letter-spacing:.18em;opacity:.55;overflow-wrap:anywhere}
 .mini-space-wallpaper small{display:block;margin-block-start:var(--space-1);opacity:.75}
 .mini-space-items{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-2);margin-block-end:var(--space-3)}
-.mini-space-note{grid-column:span 2;padding:var(--space-2);border-radius:var(--radius-card);
-  background:color-mix(in srgb,currentColor 7%,transparent);box-shadow:var(--shadow-card);min-width:0}
+.mini-space-note{grid-column:span 2;padding:var(--space-2);border-radius:var(--radius-card);background-color:transparent;box-shadow:var(--shadow-card);min-width:0}
 .mini-space-note-s{grid-column:span 1}.mini-space-note-l{grid-column:span 4}
 .mini-space-note strong{display:block;font-size:var(--type-caption);overflow-wrap:anywhere}
 .mini-space-note p{margin:2px 0 0;font-size:var(--type-caption);line-height:1.5;overflow-wrap:anywhere;white-space:pre-wrap}
-.mini-space-folder{display:flex;flex-direction:column;align-items:center;gap:2px;padding:var(--space-2) var(--space-1);
-  border:0;border-radius:var(--radius-card);background:color-mix(in srgb,currentColor 7%,transparent);color:inherit;font:inherit;cursor:pointer;min-width:0}
+.mini-space-folder{display:flex;flex-direction:column;align-items:center;gap:2px;padding:var(--space-2) var(--space-1);border:0;border-radius:var(--radius-card);background-color:transparent;color:inherit;font:inherit;cursor:pointer;min-width:0}
 .mini-space-folder span{font-size:24px;line-height:1.2}
 .mini-space-folder small{max-width:100%;overflow-wrap:anywhere}
 .mini-space-empty{text-align:center;opacity:.65;font-size:var(--type-caption);padding-block:var(--space-5)}
 .mini-folder-overlay{position:absolute;z-index:7;inset:0;display:grid;place-items:center;
   padding:var(--space-4) 40px var(--space-4) var(--space-4);background:rgb(0 0 0/.18)}
-.mini-folder-panel{width:100%;max-height:100%;overflow:auto;padding:var(--space-3);
-  border-radius:var(--radius-card);background:var(--bg-surface);color:var(--text-primary);box-shadow:var(--shadow-card)}
+.mini-folder-panel{width:100%;max-height:100%;overflow:auto;padding:var(--space-3);border-radius:2px;background:var(--bg-surface);color:var(--text-primary);box-shadow:none}
 .mini-folder-panel header{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);margin-block-end:var(--space-2)}
 .mini-folder-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-2)}
 .mini-folder-grid .mini-space-note{grid-column:span 2}
@@ -166,27 +152,39 @@ body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-ass
 .mini-item-2x2{grid-column:span 2;grid-row:span 2}
 .mini-item-4x1{grid-column:span 4;grid-row:span 1}
 .mini-item-4x2{grid-column:span 4;grid-row:span 2}
-.mini-item{min-width:0;margin:0;border-radius:var(--radius-card);overflow:hidden}
-.mini-item-icon,.mini-item-folder{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
-  padding:var(--space-2) var(--space-1);border:0;background:color-mix(in srgb,currentColor 6%,transparent);
-  color:inherit;font:inherit;cursor:pointer;text-align:center}
+.mini-item{min-width:0;margin:0;border-radius:2px;overflow:hidden}
+.mini-item-icon,.mini-item-folder{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:var(--space-2) var(--space-1);border:0;background-color:transparent;color:inherit;font:inherit;cursor:pointer;text-align:center}
 .mini-item-icon>span,.mini-item-folder>span{font-size:26px;line-height:1.2}
 .mini-item-icon>img,.mini-item-folder>img{width:44px;height:44px;object-fit:cover;border-radius:12px}
 .mini-item-icon small,.mini-item-folder small{max-width:100%;overflow-wrap:anywhere;font-size:var(--type-caption)}
-.mini-item-note,.mini-item-widget{padding:var(--space-2);
-  background:color-mix(in srgb,currentColor 7%,transparent);box-shadow:var(--shadow-card)}
+.mini-item-note,.mini-item-widget{padding:var(--space-2);background-color:transparent;box-shadow:none}
 .mini-note-sticky{background:#f7e8a0;color:#4a4238;transform:rotate(-1deg)}
 .mini-note-kraft{background:#d9c3a3;color:#4a3a28}
 .mini-note-lined{background:repeating-linear-gradient(transparent 0 21px,color-mix(in srgb,currentColor 18%,transparent) 21px 22px)}
 .mini-item-note strong,.mini-item-widget strong{display:block;font-size:var(--type-caption);overflow-wrap:anywhere}
 .mini-item-note p,.mini-item-widget p{margin:2px 0 0;font-size:var(--type-caption);line-height:1.5;overflow-wrap:anywhere;white-space:pre-wrap}
-.mini-item-photo{background:#fffdf8;color:#4a4238;padding:6px 6px 4px;box-shadow:var(--shadow-card);display:flex;flex-direction:column}
+.mini-item-photo{background:#fffdf8;color:#4a4238;padding:6px 6px 4px;box-shadow:none;display:flex;flex-direction:column}
 .mini-item-photo img{flex:1;min-height:0;width:100%;object-fit:cover;border-radius:4px}
 .mini-item-photo figcaption{padding-block-start:4px;text-align:center;font-size:var(--type-caption);overflow-wrap:anywhere}
 .mini-countdown{font-size:20px;font-weight:600}
 .mini-item-code pre{margin:4px 0 0;font-size:11px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;font-family:ui-monospace,monospace}
 .mini-folder-grid{grid-auto-rows:minmax(72px,auto)}
-.mini-public-sugar{display:flex;align-items:center;gap:var(--space-2);margin-block-start:var(--space-3);
-  padding:14px 16px;border:1px solid color-mix(in srgb,var(--border-color) 55%,transparent);
-  border-radius:15px;background:color-mix(in srgb,var(--bg-surface) 85%,transparent);
-  color:var(--text-primary);font:inherit;cursor:pointer;box-shadow:0 6px 18px rgba(130,110,90,.08)}
+.mini-public-sugar{display:flex;align-items:center;gap:var(--space-2);margin-block-start:var(--space-3);padding:14px 16px;border:1px solid color-mix(in srgb,var(--border-color) 55%,transparent);border-radius:2px;background-color:transparent;color:var(--text-primary);font:inherit;cursor:pointer;box-shadow:0 6px 18px rgba(130,110,90,.08)}
+
+/* 212 小手机：糖罐卡高 46/内边距/图标 18；切签边框+选中粗黑短线；私人空间纯白 */
+.phone-space .mini-public-sugar{inline-size:100%;block-size:46px;min-block-size:46px;max-block-size:46px;padding:0 12px;gap:8px;margin-block-start:12px;border:none!important;border-radius:2px;background-color:transparent;box-shadow:none!important;font-size:var(--type-item);--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.mini-public-sugar :is(svg,.ui-icon-image,.phone-enamel-icon){inline-size:18px;block-size:18px;flex:none;display:grid;place-items:center}
+.qj-preview .mini-space-tabs button.mini-space-tab{width:26px;height:60px;border:1px solid var(--skin-line-color,var(--border-color));border-inline-end:none;border-radius:2px 0 0 2px;background-color:transparent;color:var(--text-secondary);box-shadow:none;font-weight:400}
+.qj-preview .mini-space-tabs button.mini-space-tab.is-active{width:32px;background-color:transparent;color:var(--text-primary);font-weight:700;border-color:var(--skin-line-color,var(--border-color));box-shadow:none}
+.qj-preview .mini-space-tabs button.mini-space-tab.is-active::after{content:"";position:absolute;inset-inline-start:0;inset-block-start:50%;inline-size:3px;block-size:18px;transform:translateY(-50%);background-color:var(--skin-line-active,var(--text-primary))}
+.mini-space-canvas:not([data-space=public]){background-color:transparent!important;background-image:none!important;color:var(--text-primary)}
+.mini-space-canvas[data-space=public]{background-color:transparent}
+.mini-space-canvas:not([data-space=public]) :is(.mini-space-note,.mini-space-folder,.mini-item-icon,.mini-item-folder,.mini-item-note,.mini-item-widget){background-color:transparent;box-shadow:none;border:none;border-radius:2px}
+.mini-space-canvas:not([data-space=public]) .mini-space-wallpaper{color:var(--text-secondary)}
+.mini-space-scroll{display:flex;flex-direction:column}
+.mini-space-empty{flex:1;display:grid;place-items:center;text-align:center;margin:0;padding:24px 16px;min-block-size:46dvh;color:var(--text-secondary);opacity:1}
+.mini-phone .phone-launcher-dock{margin-inline:-12px -38px;padding:8px 38px calc(8px + env(safe-area-inset-bottom,0px)) 12px;border-block-start:1px solid var(--skin-line-divider,var(--divider-color));background-color:transparent}
+.mini-phone .phone-launcher-dock .phone-app-icon{justify-self:center;min-block-size:44px;background-color:transparent}
+.phone-icon-slot[data-drop-target]{background-color:transparent;outline:1px dashed var(--skin-line-active,var(--text-primary));outline-offset:-1px;border-radius:2px}
+.qj-gomoku-bar button{min-block-size:var(--ui-control-height,32px);border:none!important;border-radius:2px;background-color:transparent;padding:0 10px;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.qj-gomoku-board{background-color:transparent;border:none;border-radius:2px;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}

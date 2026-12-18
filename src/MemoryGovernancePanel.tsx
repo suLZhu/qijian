@@ -14,7 +14,7 @@ import {
   useMemoryRecords, transitionMemoryRecord, createMemoryRecord, pinMemoryRecord, changeMemoryTrash, updateMemoryRecord,
   SCOPE_LABEL, type MemoryLifecycle, type MemoryRecord,
 } from './memoryGovernance'
-import { IconArchive, IconCheck, IconChevronRight, IconClose, IconEdit, IconMore, IconPin, IconPinOff, IconRefresh, IconShare, IconTrash, IconClock, IconWarning } from './icons'
+import { IconArchive, IconCheck, QjChevron, IconClose, IconEdit, IconMore, IconPin, IconPinOff, IconRefresh, IconShare, IconTrash, IconClock, IconWarning } from './icons'
 import { EMOTION_TAGS, type EmotionTag } from './emotionState.mjs'
 import { memoryRecallTier } from './memoryActivity.mjs'
 import {groupMemoryRecordsByMonth,memoryDisplayDate} from './memoryCalendarView.mjs'
@@ -38,7 +38,7 @@ const emotionOptions = [
 const shortLifecycle: Record<MemoryLifecycle, string> = {
   candidate: '候选', active: '已生效', archived: '已归档', rejected: '已拒绝',
 }
-type MemoryAction = { label: string; icon: ComponentType<{size?:number}>; run: () => void; danger?: boolean }
+type MemoryAction = { label: string; short: string; icon: ComponentType<{size?:number}>; run: () => void; danger?: boolean }
 
 function MemoryActionMenu({ title, actions, busy }: { title: string; actions: MemoryAction[]; busy: boolean }) {
   const [open, setOpen] = useState(false)
@@ -77,7 +77,7 @@ function MemoryActionMenu({ title, actions, busy }: { title: string; actions: Me
     <button data-icon-action="" ref={trigger} className="memory-record-more" type="button" disabled={busy}
       aria-label={'记忆操作：' + title} aria-haspopup="menu" aria-expanded={open}
       onClick={() => setOpen(!open)}><IconMore size={17}/></button>
-    {open && <div className="memory-record-menu"
+    {open && <div className="memory-record-menu qj-memory-action-grid"
       ref={menu} role="menu" aria-orientation="horizontal" aria-label={'记忆操作：' + title}
       onKeyDown={event => {
         if (!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return
@@ -89,9 +89,9 @@ function MemoryActionMenu({ title, actions, busy }: { title: string; actions: Me
           : (event.key === 'ArrowDown'||event.key === 'ArrowRight') ? (i + 1) % items.length : i <= 0 ? items.length - 1 : i - 1
         items[next]?.focus()
       }}>
-      {actions.map(({icon:Icon,...action}) => <button data-icon-action="" key={action.label} type="button" role="menuitem" aria-label={action.label} title={action.label}
-        className={action.danger ? 'is-danger' : undefined} disabled={busy}
-        onClick={() => { setOpen(false); trigger.current?.focus({ preventScroll: true }); action.run() }}><Icon size={17}/></button>)}
+      {actions.map(({icon:Icon,...action}) => <button key={action.label} type="button" role="menuitem" aria-label={action.label} title={action.label}
+        className={'qj-memory-action-tile'+(action.danger ? ' is-danger' : '')} disabled={busy}
+        onClick={() => { setOpen(false); trigger.current?.focus({ preventScroll: true }); action.run() }}><span className="qj-memory-action-icon" aria-hidden="true"><Icon size={17}/></span><span className="qj-memory-action-label" aria-hidden="true">{action.short}</span></button>)}
     </div>}
   </div>
 }
@@ -135,7 +135,7 @@ function MemoryRecordRow({ record, busy, actions, renderDetails, editor, jumpToL
       <summary className="memory-record-summary">
         <span className="memory-record-date">{date && <time dateTime={date.day} title={(date.kind==='occurred'?'发生于 ':'记录于 ')+date.day}>{Number(date.day.slice(5,7))}月{Number(date.day.slice(8))}日</time>}</span>
         <span className="memory-record-summary-heading"><b className="memory-record-summary-text" title={title}>{title}</b>{record.lifecycle==='active'&&hasUnresolvedMemoryWork(record)&&<small className="memory-record-fade">待跟进</small>}{fading&&<small className="memory-record-fade" title="只在明确聊到相关旧事时浮现，原文保留">开始淡忘</small>}</span>
-        <IconChevronRight size={14} className="memory-record-caret"/>
+        <QjChevron className="memory-record-caret"/>
       </summary>
       {expanded && <div className="memory-record-expanded">
         <div className="tool-dash-item-meta">{status} · {SCOPE_LABEL[record.scope]} · {record.category} · {record.life ? '本机生活线' : record.createdBy === 'model' ? '助手提议' : '手动记录'}</div>
@@ -171,7 +171,7 @@ function MemoryRecordTimeline({records,searching,children}:{
     return <section key={key} className={'memory-time-group memory-time-'+kind}>
       <button type="button" className="memory-time-toggle" aria-expanded={open} aria-controls={id+'-'+key}
         onClick={()=>setOverrides(old=>({...old,[key]:!open}))}>
-        <span>{label}</span><small>{count} 条</small><IconChevronRight size={14}/>
+        <span className="qj-disclosure-label">{label}</span><small>{count} 条</small><QjChevron open={open}/>
       </button>
       <div id={id+'-'+key} hidden={!open}>{open&&render()}</div>
     </section>
@@ -275,7 +275,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
     return <>
       {record.activityTier && <small className="tool-dash-note">{record.activityTier === 'pinned' ? '常驻' : record.activityTier === 'hot' ? memoryRecallTier(record)==='fading'?'开始淡忘 · 按话题找':'活跃' : '归档'} · 唤醒 {record.wakeCount || 0} 次</small>}
       {sourceConversations && <MemorySourceDetails key={record.id} record={record} person={person} conversations={sourceConversations}/>}
-      {!!record.history?.length && <details><summary>历史轨迹（{record.history.length}）</summary>
+      {!!record.history?.length && <details><summary><span className="qj-disclosure-label">历史轨迹</span><small>{record.history.length} 条</small><QjChevron/></summary>
         <ol>{record.history.map((revision,index)=><li key={index}><time>{formatWhen(revision.changedAt)}</time> {revision.state.title} · {revision.state.summary}</li>)}</ol>
       </details>}
     </>
@@ -296,40 +296,40 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
 
   function recordActions(record: MemoryRecord): MemoryAction[] {
     if (record.deletedAt) return [
-      { label: '保留并恢复', icon:IconRefresh, run: () => void trash(record, 'restore') },
-      { label: '永久销毁', icon:IconTrash, danger: true, run: () => void trash(record, 'destroy') },
+      { label: '保留并恢复', short:'恢复', icon:IconRefresh, run: () => void trash(record, 'restore') },
+      { label: '永久销毁', short:'销毁', icon:IconTrash, danger: true, run: () => void trash(record, 'destroy') },
     ]
     const actions: MemoryAction[] = []
     if(record.factState==='retracted'||record.factState==='superseded'){
-      return isLocalMode()?[{label:'移到回收站',icon:IconTrash,danger:true,run:()=>void trash(record,'trash')}]:[]
+      return isLocalMode()?[{label:'移到回收站',short:'回收',icon:IconTrash,danger:true,run:()=>void trash(record,'trash')}]:[]
     }
     if (record.lifecycle === 'candidate') {
-      actions.push({ label: '确认生效', icon:IconCheck, run: () => void transition(record, 'active') })
+      actions.push({ label: '确认生效', short:'生效', icon:IconCheck, run: () => void transition(record, 'active') })
     } else if (record.lifecycle === 'active') {
-      if (isLocalMode()) actions.push({ label: record.activityTier === 'pinned' ? '取消常驻' : '设为常驻', icon:record.activityTier === 'pinned' ? IconPinOff : IconPin, run: () => void togglePin(record) })
-      actions.push({ label: '归档', icon:IconArchive, run: () => void transition(record, 'archived') })
+      if (isLocalMode()) actions.push({ label: record.activityTier === 'pinned' ? '取消常驻' : '设为常驻', short: record.activityTier === 'pinned' ? '取消' : '常驻', icon:record.activityTier === 'pinned' ? IconPinOff : IconPin, run: () => void togglePin(record) })
+      actions.push({ label: '归档', short:'归档', icon:IconArchive, run: () => void transition(record, 'archived') })
     } else {
-      actions.push({ label: '恢复生效', icon:IconCheck, run: () => void transition(record, 'active') })
+      actions.push({ label: '恢复生效', short:'恢复', icon:IconCheck, run: () => void transition(record, 'active') })
     }
     if (record.lifecycle === 'candidate' || record.lifecycle === 'active') {
-      actions.push({ label: '拒绝', icon:IconClose, danger: true, run: () => void transition(record, 'rejected') })
+      actions.push({ label: '拒绝', short:'拒绝', icon:IconClose, danger: true, run: () => void transition(record, 'rejected') })
     }
-    actions.push({ label: '编辑', icon:IconEdit, run: () => {
+    actions.push({ label: '编辑', short:'编辑', icon:IconEdit, run: () => {
       const {title,content,keywords,category} = record
       setEditing({record,draft:{title,content,keywords,category:category || '其他'}})
       setEditError('')
     } })
     if(isLocalMode()&&['active','archived'].includes(record.lifecycle)){
-      actions.push({label:'情况变了',icon:IconRefresh,run:()=>{
+      actions.push({label:'情况变了',short:'变更',icon:IconRefresh,run:()=>{
         setEditing({record,draft:{title:record.title,content:'',keywords:'',category:record.category},mode:'supersede'})
         setEditError('')
-      }},{label:'这条记错了',icon:IconWarning,danger:true,run:()=>void reviseFact(record,'retract')})
+      }},{label:'这条记错了',short:'记错',icon:IconWarning,danger:true,run:()=>void reviseFact(record,'retract')})
       if(record.lifecycle==='active'){
         const open=hasUnresolvedMemoryWork(record)
-        actions.push({label:open?'标为已完成':'标为待跟进',icon:open?IconCheck:IconClock,run:()=>void reviseFact(record,'work',open?'closed':'open')})
+        actions.push({label:open?'标为已完成':'标为待跟进',short:open?'完成':'跟进',icon:open?IconCheck:IconClock,run:()=>void reviseFact(record,'work',open?'closed':'open')})
       }
     }
-    if (isLocalMode()) actions.push({ label: '移到回收站', icon:IconTrash, danger: true, run: () => void trash(record, 'trash') })
+    if (isLocalMode()) actions.push({ label: '移到回收站', short:'回收', icon:IconTrash, danger: true, run: () => void trash(record, 'trash') })
     return actions
   }
 
@@ -385,7 +385,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
     <section className="memory-config-group" aria-label="记忆录入">
       <h3>记忆录入</h3>
       <details className="memory-config-fold memory-create-fold">
-        <summary>手动新增记忆 <small>保存后直接生效</small><IconChevronRight size={14}/></summary>
+        <summary><span className="qj-disclosure-label">手动新增记忆</span><small>保存后直接生效</small><QjChevron/></summary>
         <MemoryRecordForm draft={draft} onChange={setDraft} onSubmit={create} busy={creating}/>
         {actionError && <p className="tool-dash-error" role="alert">{actionError}</p>}
         {notice && <p className="tool-dash-note" role="status">{notice}</p>}

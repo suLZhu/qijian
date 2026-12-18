@@ -1,5 +1,5 @@
 /* Shared row rhythm. Component rules may choose a denser row without !important. */
-.settings-form{display:flex;flex-direction:column;gap:0;min-inline-size:0;margin:0;padding:0;border:0;background:var(--transparent);color:var(--text-primary)}
+.settings-form{display:flex;flex-direction:column;gap:0;min-inline-size:0;margin:0;padding:0;border:0;background-color:var(--transparent);color:var(--text-primary)}
 .settings-form-heading{padding:var(--settings-heading-padding,0 0 var(--ui-section-gap));border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
 .settings-form-heading h2{margin:0;font-size:var(--type-title);font-weight:600}
 .settings-form-heading p{margin:var(--space-1) 0 0;font-size:var(--type-caption);line-height:var(--ui-copy-line);color:var(--text-secondary)}
@@ -23,15 +23,8 @@
 }
 .settings-form label>textarea{max-inline-size:none;inline-size:100%;min-block-size:calc(var(--ui-control-height) * 2);resize:vertical}
 .settings-form input[type=file]{max-inline-size:65%;min-inline-size:0;font:inherit}
-.settings-form>button,.settings-form>form button:not(:where(.qj-long-text-expand)){
-  align-self:flex-start;min-block-size:var(--qj-pill-height,var(--ui-control-height));margin:var(--space-1) 0;
-  padding:var(--qj-pill-padding,var(--space-1) var(--space-3));
-  border:var(--qj-pill-skin-host-border,var(--qj-pill-border,var(--border-width) var(--border-style) var(--border-color)));
-  border-radius:var(--qj-pill-radius,var(--radius-control));
-  --qj-skin-face-bg:var(--qj-pill-bg,var(--bg-surface));background:var(--qj-pill-skin-host-bg,var(--qj-skin-face-bg));color:var(--qj-pill-fg,var(--text-primary));font:inherit;
-  box-shadow:var(--qj-pill-skin-host-shadow,var(--qj-pill-shadow,none));
-}
-.settings-form>button:active,.settings-form>form button:not(:where(.qj-long-text-expand)):active{box-shadow:var(--selection-shadow,var(--shadow-none))}
+.settings-form>button,.settings-form>form button:not(:where(.qj-long-text-expand)){align-self:flex-start;min-block-size:var(--qj-pill-height,var(--ui-control-height));margin:var(--space-1) 0;padding:var(--qj-pill-padding,var(--space-1) var(--space-3));border:none;border-radius:2px;--qj-skin-face-bg:var(--qj-pill-bg,var(--bg-surface));background:var(--qj-pill-skin-host-bg,var(--qj-skin-face-bg));color:var(--qj-pill-fg,var(--text-primary));font:inherit;box-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.settings-form>button:active,.settings-form>form button:not(:where(.qj-long-text-expand)):active{box-shadow:none}
 .settings-form>button:disabled{opacity:.45;cursor:not-allowed}
 .settings-form>p{margin:var(--space-2) 0;color:var(--text-secondary);font-size:var(--type-caption);line-height:var(--ui-copy-line)}
 .settings-form>details,.settings-form details[open]{display:block}
@@ -56,11 +49,7 @@
   display:flex;align-items:center;gap:var(--space-2);min-inline-size:0
 }
 .ap-head-text{flex:1;min-inline-size:0}
-.assistant-profile :is(.ap-name-input,.us-field input){
-  box-sizing:border-box;inline-size:100%;min-inline-size:0;min-block-size:var(--ui-control-height);
-  padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);
-  border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font:inherit
-}
+.assistant-profile :is(.ap-name-input,.us-field input){box-sizing:border-box;inline-size:100%;min-inline-size:0;min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-2);border:none;border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font:inherit}
 .assistant-profile .ap-avatar-bar{display:flex;align-items:center;gap:var(--space-1);flex:none}
 .assistant-profile :is(.ap-avatar,.us-avatar),.character-avatar{
   position:relative;display:grid;place-items:center;flex:none;inline-size:var(--ui-row-height);block-size:var(--ui-row-height);
@@ -98,11 +87,18 @@
   border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font:inherit;
 }
 :where(.qj-page .tool-panel,.qj-page .tool-panel label){color:var(--text-primary)}
-:where(.qj-page .tool-panel,.qj-page .setting-card){background:var(--transparent)}
-.qj-page .setting-card{border-color:var(--border-color)}
+:where(.qj-page .tool-panel,.qj-page .setting-card){background-color:var(--transparent)}
+.qj-page .setting-card{--bc-color:var(--border-color)}
 .settings-form-file input[type=file]{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;opacity:0}
 .settings-form-file:focus-within{outline:var(--tab-indicator-width) var(--border-style) var(--accent-color);outline-offset:calc(var(--space-1) / 2)}
-.resource-form{padding:0;border:0;border-radius:0;background:var(--transparent)}
-.mcp-empty{border:0;background:var(--transparent)}
+.resource-form{padding:0;border:0;border-radius:0;background-color:var(--transparent)}
+.mcp-empty{border:0;background-color:var(--transparent)}
 .settings-form-file{position:relative;cursor:pointer}
-.settings-file-choice{max-inline-size:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:var(--space-1) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);color:var(--text-primary);background:var(--bg-surface)}
+.settings-file-choice{max-inline-size:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:var(--space-1) var(--space-2);border:none;border-radius:var(--radius-control);color:var(--text-primary);background:var(--bg-surface);--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+
+/* 212 设置表单按钮断角；details 箭头只留核心层一个 */
+.settings-form>button,.settings-form>form button:not(:where(.qj-long-text-expand)){min-block-size:var(--ui-control-height,32px);padding:0 10px;border:none!important;border-radius:2px;background-color:transparent;box-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.settings-form details>summary{min-block-size:var(--ui-row-height,44px);padding-inline-end:22px}
+.settings-form details>summary::after{content:none!important;background:none!important;-webkit-mask:none!important;mask:none!important}
+
+.mcp-list-head .worldbook-add-btn,.theme-radius-preview-button{min-block-size:var(--ui-control-height,32px);padding:0 10px;border:none!important;border-radius:2px;background-color:transparent;box-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}

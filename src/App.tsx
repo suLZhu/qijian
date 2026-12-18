@@ -146,7 +146,7 @@ import { createHistoryIndex, historyPreflight, parseNaturalTimeRange, HISTORY_TO
 import { proposeRepeatedMentionCandidates, listRepeatedMentionCandidates, decideRepeatedMentionCandidate, formatRepeatedMentionPush } from './repeatedMentions.mjs'
 import { CONTEXT_LIMITS, planCompaction, conversationExcerpt, buildSummarySystemMessage, searchCurrentConversation, searchMessageList, asksForCurrentDetail, asksForOlderChat, leanHistoryStart, clipLeanHistoryContent } from './contextCompression.mjs'
 import { assembleRequestMessages, sortToolsStable, summarizeToolResult, partitionWorldEntries } from './contextAssembly.mjs'
-import { IconPlus, IconEye, IconEyeOff, IconClose, IconEdit, IconWarning, IconMail, IconCheck, IconPlug, IconChevronRight } from './icons'
+import { IconPlus, IconEye, IconEyeOff, IconClose, IconEdit, IconWarning, IconMail, IconCheck, IconPlug, QjChevron } from './icons'
 import { reportToolCallStart, reportToolCallEnd, classifyToolError, previousReplyToolRun, type ToolCallSource } from './toolCalls'
 import {projectTraceResult} from './toolTracePresentation.mjs'
 import { authorizeChatTool,readChatToolPolicies,cacheToolPolicies,readCachedToolPolicies } from './chatToolPolicy.mjs'
@@ -4407,8 +4407,8 @@ export default function App() {
       if(section==='Token 金额') return <UsageStats person={target} conversations={conversations} vendors={vendors} models={Object.fromEntries(assistants.map(a=>[a.id,resolveModelConfig(bindings[a.id]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[a.id]||{endpoint:'',model:''},vendors).model]))}/>
       if(section==='说明') return <>
         <section className="qj-about-version" aria-label="当前版本"><b>当前版本</b><span>{appVersion()}{appVersionCode() ? '（' + appVersionCode() + '）' : ''}</span></section>
-        <details className="qj-settings-disclosure"><summary><b>应用更新</b><IconChevronRight size={14}/></summary><div className="qj-settings-disclosure-content"><AppUpdateCard/></div></details>
-        <details className="qj-settings-disclosure" onToggle={event=>{if(event.currentTarget.open)setGuideOpened(true)}}><summary><b>栖间说明</b><IconChevronRight size={14}/></summary>{guideOpened&&<div className="qj-settings-disclosure-content"><SettingsGuidePage/></div>}</details>
+        <details className="qj-settings-disclosure"><summary><b className="qj-disclosure-label">应用更新</b><QjChevron/></summary><div className="qj-settings-disclosure-content"><AppUpdateCard/></div></details>
+        <details className="qj-settings-disclosure" onToggle={event=>{if(event.currentTarget.open)setGuideOpened(true)}}><summary><b className="qj-disclosure-label">栖间说明</b><QjChevron/></summary>{guideOpened&&<div className="qj-settings-disclosure-content"><SettingsGuidePage/></div>}</details>
       </>
       if(section==='诊断') return <><RequestDiagnostics person={target} lastRouteInfo={lastRouteInfo}/><WebCacheSettings/></>
       return null
@@ -4648,7 +4648,7 @@ function AppUpdateCard() {
       <p>{updateError}</p>
       <button type="button" onClick={() => void copyUpdateError()}>{copied ? '已复制' : '复制报错'}</button>
     </div>}
-    <details className="settings-form-details"><summary>高级更新配置</summary>
+    <details className="settings-form-details"><summary><span className="qj-disclosure-label">高级更新配置</span><QjChevron/></summary>
       <small className="settings-inline-note">自备更新清单（APK / 界面热更新）仍可手填；不填不影响上面的官方更新。</small>
       <input className="memory-search" value={url} onChange={e => setUrl(e.target.value)} placeholder="https://your-server/qijian/latest.json" aria-label="更新清单地址"/>
       <label className="update-auto settings-form-switch"><input type="checkbox" checked={auto} onChange={e => { setAuto(e.target.checked); try { localStorage.setItem('ai-home.autoUpdate', e.target.checked ? '1' : '0') } catch {} }}/> 启动时自动检查界面更新</label>
@@ -4671,7 +4671,7 @@ function SettingsGuidePage() {
     {guide.intro && <div className="guide-intro"><RichText text={guide.intro}/></div>}
     {guide.sections.map(section => <details className="qj-settings-disclosure guide-section" key={section.title}
       onToggle={event => { if (event.currentTarget.open) setOpenSections(old => new Set(old).add(section.title)) }}>
-      <summary><span>{section.title}</span><IconChevronRight size={14}/></summary>
+      <summary><span className="qj-disclosure-label">{section.title}</span><QjChevron/></summary>
       {openSections.has(section.title) && <div className="qj-settings-disclosure-content guide-section-body"><RichText text={section.body}/></div>}
     </details>)}
   </article>
@@ -5197,7 +5197,7 @@ function ResourceLibrary({ initialTab, only, tabs, people, worldAssistant, world
           {!mcp.loading && !mcp.error && mcp.connections.length === 0 && <p className="muted mcp-empty">还没有 MCP 服务，点上面的按钮添加。</p>}
           {mcp.connections.filter(service=>mcpOwnerOf(service.id)==='none').map(renderMcpCard)}
           {mcpGroups.map(group=><section className="mcp-group" key={group.key} aria-label={group.label}>
-            <button type="button" className="mcp-group-head" aria-expanded={Boolean(mcpGroupOpen[group.key])} onClick={()=>setMcpGroupOpen(old=>({...old,[group.key]:!old[group.key]}))}><span>{group.label}</span><IconChevronRight size={14}/></button>
+            <button type="button" className="mcp-group-head" aria-expanded={Boolean(mcpGroupOpen[group.key])} onClick={()=>setMcpGroupOpen(old=>({...old,[group.key]:!old[group.key]}))}><span className="qj-disclosure-label">{group.label}</span><QjChevron open={Boolean(mcpGroupOpen[group.key])}/></button>
             {mcpGroupOpen[group.key]&&group.items.map(renderMcpCard)}
           </section>)}
         </div>

@@ -3,6 +3,7 @@ import createDOMPurify from 'dompurify'
 import {highlightedCode} from './richText.mjs'
 import {SugarJarScopeContext} from './sugarJarContext'
 import {saveSugarCard} from './sugarJar.mjs'
+import {QjChevron} from './icons'
 
 // Separate purifier from the chat's rich text. Preview never needs links,
 // resources, forms, event handlers, browsing context access, or JavaScript.
@@ -47,6 +48,6 @@ export function ChatHtmlPreview({source}:{source:string}){
       catch(error){setSaved({source,message:error instanceof Error?error.message:'保存失败'})}
     }}>存进糖罐</button>}
     {saved?.source===source&&<span role="status" className="qj-sugar-save-feedback">{saved.message}</span>}
-    <details><summary>查看网页源码</summary><pre><code dangerouslySetInnerHTML={{__html:code}}/></pre></details>
+    <details><summary><span className="qj-disclosure-label">查看网页源码</span><QjChevron/></summary><pre><code dangerouslySetInnerHTML={{__html:code}}/></pre></details>
   </section>
 }

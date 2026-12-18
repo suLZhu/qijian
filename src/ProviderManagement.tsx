@@ -3,7 +3,7 @@ import {ExpandableTextarea} from './ExpandableTextarea'
 import {createPortal} from 'react-dom'
 import './ProviderManagement.css'
 import { lazy, useEffect,useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { IconActivity, IconCheckCheck, IconChat, IconClock, IconMemory, IconSparkles, IconPlus, IconChevronRight, IconChevronDown, IconChevronUp, IconClose, IconTrash, IconEye, IconEyeOff, IconArrowUp, IconArrowDown, IconSearch, IconCheck, IconRefresh, IconGrid, IconMore, IconStar, type IconComponent } from './icons'
+import { IconActivity, IconCheckCheck, IconChat, IconClock, IconMemory, IconSparkles, IconPlus, IconChevronRight, QjChevron, IconClose, IconTrash, IconEye, IconEyeOff, IconArrowUp, IconArrowDown, IconSearch, IconCheck, IconRefresh, IconGrid, IconMore, IconStar, type IconComponent } from './icons'
 import { apiFetch } from './apiBase.mjs'
 import { chooseDialog, confirmDialog } from './uiDialog'
 import { ProviderDialog } from './ProviderDialog'
@@ -539,7 +539,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
               const key=group||'_ungrouped'
               const collapsed=providerGroupOpen[key]===true
               return <div className="vendor-kelivo-provider-group" key={key}>
-                {!!group&&<button type="button" className="vendor-kelivo-provider-group-head" aria-expanded={!collapsed} onClick={()=>setProviderGroupOpen(v=>({...v,[key]:!collapsed}))}><span >{collapsed?<IconChevronRight size={13}/>:<IconChevronDown size={13}/>}</span><b>{group}</b><small>{list.length}</small></button>}
+                {!!group&&<button type="button" className="vendor-kelivo-provider-group-head" aria-expanded={!collapsed} onClick={()=>setProviderGroupOpen(v=>({...v,[key]:!collapsed}))}><QjChevron leading open={!collapsed}/><b className="qj-disclosure-label">{group}</b><small>{list.length}</small></button>}
                 {!collapsed&&list.map(row)}
               </div>
             })}
@@ -683,7 +683,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
               <button type="submit" className="vendor-submit" disabled={!keyDraft.value.trim()}><IconPlus className="ui-icon-inline" size={14}/> 添加备用 Key</button>
             </form>
           </div>}
-          <button type="button" className="vendor-config-more-head" aria-expanded={showMore} onClick={()=>setShowMore(v=>!v)}>其他设置<span aria-hidden="true" >{showMore?<IconChevronUp size={14}/>:<IconChevronDown size={14}/>}</span></button>
+          <button type="button" className="vendor-config-more-head" aria-expanded={showMore} onClick={()=>setShowMore(v=>!v)}><span className="qj-disclosure-label">其他设置</span><QjChevron open={showMore}/></button>
           {showMore&&<>
             <label className="vendor-config-info vendor-config-switch"><span>发送会话缓存键 <small>OpenAI prompt_cache_key</small></span><input type="checkbox" checked={!!active.promptCacheKey} onChange={e=>patch(active.id,x=>({...x,promptCacheKey:e.target.checked}))}/></label>
             <div className="vendor-config-info"><span>图片与请求预算</span><span className="vendor-soon">继承默认</span></div>
@@ -717,7 +717,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
         <div className="vendor-kelivo-added">
           {pickedModels.length>0&&pickedModels.some(m=>m.hidden)&&<div className="vendor-kelivo-added-group vendor-hidden-models">
             <button type="button" className="vendor-kelivo-added-group-head" aria-expanded={addedGroupOpen._hidden!==false} onClick={()=>setAddedGroupOpen(v=>({...v,_hidden:v._hidden!==false?false:true}))}>
-              <span >{addedGroupOpen._hidden!==false?<IconChevronDown size={13}/>:<IconChevronRight size={13}/>}</span><b>隐藏模型</b><small>{pickedModels.filter(m=>m.hidden).length}</small>
+              <QjChevron leading open={addedGroupOpen._hidden!==false}/><b className="qj-disclosure-label">隐藏模型</b><small>{pickedModels.filter(m=>m.hidden).length}</small>
             </button>
             {addedGroupOpen._hidden!==false&&pickedModels.filter(m=>m.hidden).map(m=>{
               const spec=specForModel(active,m.id); const brand=brandOf(m.id); const BrandIcon=brand.icon
@@ -801,7 +801,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
                 return <div className="vendor-kelivo-sheet-group" key={g.id}>
                   <div className="vendor-kelivo-sheet-group-head">
                     <button type="button" className="vendor-kelivo-sheet-group-toggle" aria-expanded={!sheetGroupOpen[g.id]} onClick={()=>setSheetGroupOpen(v=>({...v,[g.id]:!v[g.id]}))}>
-                      <span>{sheetGroupOpen[g.id]?<IconChevronRight size={13}/>:<IconChevronDown size={13}/>}</span><b>{g.label}</b><small>{selection.selected}/{selection.total}</small>
+                      <QjChevron leading open={!sheetGroupOpen[g.id]}/><b className="qj-disclosure-label">{g.label}</b><small>{selection.selected}/{selection.total}</small>
                     </button>
                     <button type="button" className="vendor-model-selection-button" aria-label={g.label+' '+action} onClick={()=>changeSelection(g.models)}>{action}</button>
                   </div>

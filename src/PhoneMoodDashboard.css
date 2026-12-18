@@ -11,12 +11,8 @@
 .phone-mood-heading{display:flex;align-items:center;gap:var(--space-1-half);color:var(--text-secondary)}
 .phone-mood-muted,.phone-mood-controls p,.phone-mood-details p,.phone-mood-details time{color:var(--text-secondary);font-size:var(--type-caption)}
 .phone-mood-range{display:flex;flex-wrap:wrap;gap:var(--space-2);margin-block-start:var(--space-2)}
-.phone-mood-range button{
-  min-block-size:var(--ui-control-height);padding-inline:var(--space-2);
-  color:var(--text-primary);background:var(--transparent);font:inherit;
-  border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control)
-}
-.phone-mood-range button[aria-pressed=true]{background:var(--bg-subtle);border-color:var(--accent-color)}
+.phone-mood-range button{min-block-size:var(--ui-control-height);padding-inline:var(--space-2);color:var(--text-primary);background-color:var(--transparent);font:inherit;border:none;border-radius:var(--radius-control);--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.phone-mood-range button[aria-pressed=true]{background-color:transparent;--bc-color:var(--accent-color)}
 .phone-mood-dashboard :is(button,summary,input):focus-visible{outline:var(--border-width) solid var(--focus-ring);outline-offset:var(--space-half)}
 .phone-mood-chart svg{display:block;inline-size:100%;color:var(--accent-color);block-size:auto;max-block-size:calc(var(--ui-row-height) * 2)}
 .phone-mood-chart-guide{stroke:var(--divider-color);fill:none;vector-effect:non-scaling-stroke}
@@ -66,7 +62,7 @@
 
 .phone-mood-phrase-settings{flex-basis:100%;display:grid;gap:var(--space-1-half)}
 .phone-mood-phrase-settings .soft-select{justify-self:start}
-.phone-mood-card{background:color-mix(in srgb,var(--bg-surface,var(--bg-subtle)) 72%,transparent);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-card,18px);padding:var(--space-3);margin-block-start:var(--space-3)}
+.phone-mood-card{background:color-mix(in srgb,var(--bg-surface,var(--bg-subtle)) 72%,transparent);border:none;border-radius:2px;padding:var(--space-3);margin-block-start:var(--space-3);--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .phone-mood-dashboard>.phone-mood-card:first-child{margin-block-start:0}
 .phone-mood-section+.phone-mood-section{border-block-start:none}
 .phone-mood-face{display:flex;gap:var(--space-3);align-items:center}
@@ -85,3 +81,16 @@
 .phone-mood-timeline li:last-child,.phone-mood-notes li:last-child{border-block-end:none}
 .phone-mood-notes li{border-inline-start:none;padding-inline-start:0}
 .phone-mood-foot{text-align:center;color:var(--text-secondary);font-size:var(--type-caption);letter-spacing:.18em;margin-block-start:var(--space-4)}
+
+/* 212 自主生活开关左字右开关；免打扰行距统一 */
+.phone-mood-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:0;align-items:stretch}
+.phone-mood-controls>label{display:flex;align-items:center;justify-content:space-between;gap:12px;inline-size:100%;min-block-size:var(--ui-row-height,44px);font-size:var(--type-caption);cursor:pointer}
+.phone-mood-controls>label>input[type=checkbox].ui-switch{order:2;margin-inline-start:auto;flex:none}
+.phone-mood-controls>label:has(>input[type=number]){gap:12px}
+.phone-mood-controls>label>input[type=number]{margin-inline-start:auto;inline-size:88px;min-block-size:var(--ui-control-height,32px);padding:0 10px;border:none;border-radius:2px;background-color:transparent;text-align:end}
+.phone-mood-controls>span{display:flex;align-items:center;justify-content:space-between;gap:12px;inline-size:100%;min-block-size:var(--ui-row-height,44px);font-size:var(--type-caption)}
+.phone-mood-controls>p{margin:6px 0}
+.phone-mood-range button{min-block-size:var(--ui-control-height,32px);border:none!important;border-radius:2px;background-color:transparent;padding:0 10px;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.phone-mood-range button[aria-pressed=true]{background-color:transparent;color:var(--text-primary);font-weight:700;--bc-color:var(--skin-line-active,var(--text-primary))}
+.phone-mood-card{background-color:transparent;border:none;border-radius:2px;box-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.phone-mood-details summary::after{content:none!important}

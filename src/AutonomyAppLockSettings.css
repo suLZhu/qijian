@@ -23,16 +23,7 @@
   gap: var(--space-1);
 }
 .autonomy-app-lock__field input,
-.autonomy-app-lock button {
-  min-block-size: var(--ui-control-height);
-  max-inline-size: 100%;
-  padding-inline: var(--space-2);
-  border: var(--border-width) var(--border-style) var(--border-color);
-  border-radius: var(--radius-control);
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font: inherit;
-}
+.autonomy-app-lock button {min-block-size: var(--ui-control-height);max-inline-size: 100%;padding-inline: var(--space-2);border:none;border-radius: var(--radius-control);background: var(--bg-surface);color: var(--text-primary);font: inherit}
 .autonomy-app-lock button:disabled {
   color: var(--text-secondary);
 }

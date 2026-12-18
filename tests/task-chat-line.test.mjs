@@ -56,5 +56,5 @@ test('细线条样式：一条长直线居中占 3/4 宽，两边空白，无折
   assert.match(css, /> summary::before \{ content:""; flex:1; border-top:1px solid/)
   const tsx = readFileSync(new URL('../src/ChatTaskLine.tsx', import.meta.url), 'utf8')
   assert.doesNotMatch(tsx, /<svg/)
-  assert.match(tsx, /<summary aria-label=\{label\} title=\{label\}\/>/)
+  assert.match(tsx, /<summary className="qj-no-chevron" data-no-chevron="" aria-label=\{label\} title=\{label\}\/>/)
 })

@@ -1,6 +1,6 @@
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {useRef,useState,type ChangeEvent,type FormEvent} from 'react'
-import {IconChevronDown,IconChevronUp,IconFile,IconPlus,IconSearch} from './icons'
+import {IconSearch,QjChevron} from './icons'
 import {parseSkillMarkdown,SKILLS_KEY_PREFIX,type SkillRecord} from './skills.mjs'
 import {confirmDialog} from './uiDialog'
 import './SkillWorkbench.css'
@@ -63,8 +63,8 @@ export function SkillWorkbench({person}:{person:string}){
   return <section className="skill-workbench" aria-label="SKILL 技能库">
     <div className="skill-toolbar">
       <label className="skill-search"><IconSearch size={15}/><input type="search" aria-label="搜索技能" placeholder="搜索技能" value={query} onChange={e=>setQuery(e.target.value)}/></label>
-      <button data-icon-action="" type="button" aria-label="导入 SKILL.md" title="导入 SKILL.md" onClick={()=>fileRef.current?.click()}><IconFile size={16}/></button>
-      <button data-icon-action="" type="button" aria-label="新增技能" title="新增技能" aria-expanded={!!draft&&!editing} onClick={()=>{setEditing(null);setDraft(draft&&!editing?null:blank)}}><IconPlus size={16}/></button>
+      <button type="button" className="qj-two-char-btn" aria-label="导入 SKILL.md" title="导入 SKILL.md" onClick={()=>fileRef.current?.click()}>导入</button>
+      <button type="button" className="qj-two-char-btn" aria-label="新增技能" title="新增技能" aria-expanded={!!draft&&!editing} onClick={()=>{setEditing(null);setDraft(draft&&!editing?null:blank)}}>新建</button>
       <input ref={fileRef} hidden type="file" accept=".md,text/markdown,text/plain" aria-label="选择 SKILL.md 文件" onChange={e=>void importFile(e)}/>
     </div>
     {notice&&<p className="skill-note" role="status">{notice}</p>}
@@ -76,7 +76,7 @@ export function SkillWorkbench({person}:{person:string}){
       <div className="skill-actions"><button type="submit" className="ui-btn-primary" disabled={!draft.name.trim()||!draft.instructions.trim()}>{editing?'保存修改':'保存技能'}</button><button type="button" className="ui-btn" onClick={closeEditor}>取消</button></div>
     </form>}
     <div className="skill-list">{visible.map(skill=><details key={skill.id} open={expanded===skill.id} className="skill-record">
-      <summary onClick={e=>{e.preventDefault();setExpanded(value=>value===skill.id?null:skill.id)}}><b>{skill.name}</b><small>{skill.enabled?'已启用':'已停用'}</small><span className="skill-expand-icon" aria-hidden="true">{expanded===skill.id?<IconChevronUp size={16}/>:<IconChevronDown size={16}/>}</span></summary>
+      <summary onClick={e=>{e.preventDefault();setExpanded(value=>value===skill.id?null:skill.id)}}><b className="qj-disclosure-label">{skill.name}</b><small>{skill.enabled?'已启用':'已停用'}</small><QjChevron open={expanded===skill.id}/></summary>
       <div className="skill-record-detail">
         {skill.description&&<p>{skill.description}</p>}
         <pre>{skill.instructions}</pre>

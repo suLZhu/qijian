@@ -17,12 +17,8 @@
 .route-item.primary .route-dot{background:var(--accent-color)}
 .route-item-top em{font-style:normal;font-size:var(--type-meta);color:var(--accent-color)}
 .route-item-top em.fixed{color:var(--ok)}
-.route-actions button,.route-add-btn,.route-add-grid input{
-  box-sizing:border-box;min-inline-size:0;min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-2);
-  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
-  background:var(--bg-surface);color:var(--text-primary);font:inherit;font-size:var(--type-caption);
-}
-.route-actions button.active{color:var(--accent-color);background:var(--bg-subtle)}
+.route-actions button,.route-add-btn,.route-add-grid input{box-sizing:border-box;min-inline-size:0;min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-2);border:none;border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font:inherit;font-size:var(--type-caption)}
+.route-actions button.active{color:var(--accent-color);background-color:transparent}
 .route-actions button.route-remove{color:var(--danger)}
 .route-add summary{padding-block:var(--space-1);font-size:var(--type-caption);cursor:pointer;color:var(--text-primary)}
 .route-add-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2)}
@@ -40,13 +36,8 @@
 .aggregate-head b,.aggregate-item-head b{min-inline-size:0;font-size:var(--type-item);overflow-wrap:anywhere}
 .aggregate-item-head>div{flex:1;min-inline-size:0;display:grid;gap:var(--space-1)}
 .aggregate-item-head small,.aggregate-note,.aggregate-head small{color:var(--text-secondary);font-size:var(--type-caption);overflow-wrap:anywhere}
-.aggregate-panel :is(button.aggregate-action,button.aggregate-icon){
-  display:inline-flex;align-items:center;justify-content:center;flex:none;min-block-size:var(--ui-control-height);
-  padding:var(--space-1) var(--space-2);font:inherit;font-size:var(--type-button);color:var(--text-primary);
-  background:var(--bg-surface);border:var(--border-width) var(--border-style) var(--border-color);
-  border-radius:var(--radius-control);cursor:pointer;
-}
-.aggregate-panel button.aggregate-icon{min-inline-size:var(--ui-control-height);padding:var(--space-1);border-color:var(--transparent)}
+.aggregate-panel :is(button.aggregate-action,button.aggregate-icon){display:inline-flex;align-items:center;justify-content:center;flex:none;min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-2);font:inherit;font-size:var(--type-button);color:var(--text-primary);background:var(--bg-surface);border:none;border-radius:var(--radius-control);cursor:pointer;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.aggregate-panel button.aggregate-icon{min-inline-size:var(--ui-control-height);padding:var(--space-1);--bc-color:var(--transparent)}
 .aggregate-panel button:disabled{color:var(--text-secondary);opacity:.65;cursor:default}
 .aggregate-panel :is(button,input):focus-visible{outline:var(--border-width) var(--border-style) var(--accent-color);outline-offset:var(--border-width)}
 .aggregate-item,.aggregate-editor{padding-block:var(--space-2);border-block-start:var(--border-width) var(--border-style) var(--divider-color)}
@@ -59,6 +50,6 @@
 }
 .aggregate-option input[type=checkbox]{flex:none}
 .aggregate-foot{justify-content:flex-end}
-.aggregate-panel button.aggregate-save{border-color:var(--accent-color);color:var(--accent-color)}
+.aggregate-panel button.aggregate-save{--bc-color:var(--accent-color);color:var(--accent-color)}
 .aggregate-editor p.aggregate-note,.aggregate-error{margin:0}
 .aggregate-error{color:var(--danger);font-size:var(--type-caption)}

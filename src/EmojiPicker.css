@@ -6,7 +6,7 @@
 .emoji-picker-tabs button{
   flex:1;min-inline-size:0;min-block-size:var(--ui-control-height);padding:var(--space-1);
   border:0;border-block-end:var(--tab-indicator-width) var(--border-style) var(--transparent);
-  border-radius:var(--radius-none);background:var(--transparent);color:var(--text-secondary);white-space:nowrap
+  border-radius:var(--radius-none);background-color:var(--transparent);color:var(--text-secondary);white-space:nowrap
 }
 .emoji-picker-tabs button[aria-selected=true]{border-block-end-color:var(--accent-color);color:var(--text-primary);font-weight:650}
 .emoji-picker-body{min-block-size:0;padding-block:var(--space-1)}
@@ -16,9 +16,9 @@
 }
 .emoji-picker .emoji-picker-grid button{
   display:grid;place-items:center;min-inline-size:0;min-block-size:var(--ui-control-height);padding:var(--space-1);
-  border:0;border-radius:var(--radius-control);background:var(--transparent);font-size:var(--type-title);line-height:1
+  border:0;border-radius:var(--radius-control);background-color:var(--transparent);font-size:var(--type-title);line-height:1
 }
-.emoji-picker .emoji-picker-grid button:active{background:var(--bg-subtle)}
+.emoji-picker .emoji-picker-grid button:active{background-color:transparent}
 /* The same ten-column picker is used in private and group chat. */
 .emoji-picker .emoji-picker-common{
   grid-template-columns:repeat(10,minmax(0,1fr));gap:var(--space-1) 0;
@@ -40,7 +40,7 @@
 .chat-sticker-manager-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(var(--space-6) * 3)),1fr));gap:var(--space-2)}
 .chat-sticker-manager-grid .chat-sticker-manager-item{
   position:relative;display:grid;place-items:center;min-inline-size:0;min-block-size:var(--ui-control-height);
-  padding:var(--space-1);border:0;background:var(--transparent);box-shadow:var(--shadow-none);
+  padding:var(--space-1);border:0;background-color:var(--transparent);box-shadow:var(--shadow-none);
   touch-action:pan-y;user-select:none;-webkit-touch-callout:none;
 }
 .chat-sticker-manager-grid img{display:block;inline-size:min(100%,calc(var(--space-6) * 2));aspect-ratio:1;object-fit:contain;pointer-events:none}
@@ -50,7 +50,7 @@
   border:var(--border-width) var(--border-style) var(--border-color);
   border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);pointer-events:none;
 }
-.chat-sticker-manager-item[aria-pressed=true] .chat-sticker-manager-marker{border-color:var(--text-primary)}
+.chat-sticker-manager-item[aria-pressed=true] .chat-sticker-manager-marker{--bc-color:var(--text-primary)}
 /* Four short tabs stay on one row; keep horizontal scrolling available for enlarged text. */
 .qj-preview .qj-settings-tabs[data-settings-section="外观与主题"]{gap:0}
 .qj-preview .qj-settings-tabs[data-settings-section="外观与主题"] button{flex:1 0 auto;padding-inline:var(--space-1)}

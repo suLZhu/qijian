@@ -19,3 +19,8 @@ body.pack-dark .ui-icon-native-fallback{filter:invert(1)}
   }
   :root .settings-form details[open]>summary::after{background-image:url("/ui-icons/chevron-up.png")}
 }
+
+/* 212 折叠箭头统一核心层线性箭头，关 PNG 伪元素箭头防双箭头 */
+.rich-text summary::before,.settings-form details>summary::after,
+.memory-advanced-content .memory-panel-section details>summary::after,.memory-auto-custom>summary::after{
+  content:none!important;background:none!important;-webkit-mask:none!important;mask:none!important}

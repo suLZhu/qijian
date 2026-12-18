@@ -14,7 +14,7 @@
   padding:0;
   border:0;
   border-radius:var(--radius-control);
-  background:var(--transparent);
+  background-color:var(--transparent);
   color:var(--text-primary);
 }
 .request-diagnostic-group,
@@ -79,13 +79,4 @@
 }
 .request-diagnostic-meta time {font-variant-numeric:tabular-nums}
 .request-diagnostics .request-diagnostic-danger {color:var(--danger)}
-.request-diagnostic-row>pre {
-  margin:0 0 var(--space-2);
-  padding:var(--space-2);
-  border-radius:var(--radius-control);
-  background:var(--bg-subtle);
-  color:var(--text-secondary);
-  font-size:var(--type-meta);
-  white-space:pre-wrap;
-  overflow-wrap:anywhere;
-}
+.request-diagnostic-row>pre {margin:0 0 var(--space-2);padding:var(--space-2);border-radius:var(--radius-control);background-color:transparent;color:var(--text-secondary);font-size:var(--type-meta);white-space:pre-wrap;overflow-wrap:anywhere}

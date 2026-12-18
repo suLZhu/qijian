@@ -27,7 +27,7 @@
   border-radius:var(--radius-control);background:var(--bg-surface);overflow-wrap:anywhere;
 }
 .qj-attachment-list button,.qj-chat-speech-status button{
-  flex:none;min-block-size:var(--qj-chat-avatar);border:0;padding:var(--space-1);background:var(--transparent);color:var(--text-primary);
+  flex:none;min-block-size:var(--qj-chat-avatar);border:0;padding:var(--space-1);background-color:var(--transparent);color:var(--text-primary);
 }
 .qj-chat-speech-status{
   display:flex;align-items:center;justify-content:space-between;gap:var(--space-1);min-inline-size:0;max-block-size:25dvh;overflow:auto;
@@ -67,7 +67,7 @@
 .qj-bubble-voices{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-1)}
 .qj-message.mine .qj-bubble-voices{align-items:flex-end}
 .qj-ai-bubble>.rich-text+.qj-bubble-voices,.qj-ai-bubble>.reasoning+.qj-bubble-voices,.qj-user-voice-text+.qj-bubble-voices{margin-block-start:var(--space-1)}
-.qj-chat .qj-message .qj-ai-bubble.qj-voice-only{padding:0;border:0;background:var(--transparent);box-shadow:var(--shadow-none)}
+.qj-chat .qj-message .qj-ai-bubble.qj-voice-only{padding:0;border:0;background-color:var(--transparent);box-shadow:var(--shadow-none)}
 .qj-message-attachment img{display:block;max-width:100%;max-block-size:min(40dvh,18rem);object-fit:contain;border-radius:var(--radius-control)}
 
 .qj-pending-edit{display:flex;align-items:center;gap:var(--space-1);padding:var(--space-1) var(--qj-pad-right) var(--space-1) var(--qj-pad-left);flex-shrink:0}
@@ -80,7 +80,7 @@
 
 
 .qj-chat-scroll { overflow-anchor: none; scroll-behavior:auto; }
-.qj-chat .qj-history-more{align-self:center;min-block-size:var(--ui-control-height);padding-inline:var(--space-2);border:0;border-radius:var(--radius-control);background:var(--transparent);color:var(--qj-muted);font-size:var(--type-caption)}
+.qj-chat .qj-history-more{align-self:center;min-block-size:var(--ui-control-height);padding-inline:var(--space-2);border:0;border-radius:var(--radius-control);background-color:var(--transparent);color:var(--qj-muted);font-size:var(--type-caption)}
 
 @media (prefers-reduced-motion: reduce) {
   .qj-row,.qj-settings-tabs button,.soft-select-trigger{transition:none}

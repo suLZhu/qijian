@@ -10,3 +10,6 @@
 .qj-token-body>div{white-space:nowrap}
 .qj-token-stat{display:inline-flex;align-items:center;gap:var(--space-1);font-variant-numeric:tabular-nums}
 .qj-token-stat-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* 212 Token 摘要箭头留位，不压文字 */
+.qj-token>summary{padding-inline-end:20px;position:relative;min-block-size:var(--ui-control-height,32px)}

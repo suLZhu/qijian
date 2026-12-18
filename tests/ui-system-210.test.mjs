@@ -9,8 +9,8 @@ test('210 全站 UI tokens：尺寸红线与主题变量映射，无写死 hex',
   assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b/, 'base-layout.css 不得写死 hex 色值')
   for (const token of [
     '--ui-page-gutter:16px', '--ui-card-pad:14px 16px', '--ui-card-pad-compact:10px 12px',
-    '--ui-section-gap:14px', '--ui-row-gap:12px', '--ui-title-gap:6px', '--ui-tab-gap:12px',
-    '--ui-control-height:36px', '--ui-row-height:44px', '--ui-switch-w:44px', '--ui-switch-h:24px',
+    '--ui-section-gap:15px', '--ui-row-gap:9px', '--ui-title-gap:5px', '--ui-tab-gap:10px',
+    '--ui-control-height:32px', '--ui-row-height:44px', '--ui-switch-w:40px', '--ui-switch-h:22px',
     '--ui-check-size:18px', '--ui-icon-size:18px', '--ui-icon-inline:16px',
   ]) assert.ok(css.includes(token), '缺少 token ' + token)
   assert.match(css, /--ui-border-line:var\(--skin-line-color\)/)
@@ -47,7 +47,7 @@ test('210 工作流卡：频次微标、真实节点链、成功率与下次、�
   assert.match(panel, /新建工作流/)
   assert.doesNotMatch(panel, /workflow-fab/)
   const css = read('src/WorkflowPanel.css')
-  assert.match(css, /\.life-workflow-switch\{[^}]*inline-size:44px;block-size:24px/)
+  assert.match(css, /\.life-workflow-switch\{[^}]*inline-size:40px;block-size:22px/)
 })
 
 test('211 小猪把手默认 bottom:18% 且不覆盖保存位置', () => {
@@ -99,7 +99,7 @@ test('210 续修：节点图断角无写死绿、状态点语义绿', () => {
   const wf = read('src/WorkflowPanel.css')
   assert.doesNotMatch(wf, /#8fbf8a|#4c7a45/)
   assert.match(wf, /\.workflow-node\.is-trigger::before\{--bc-color:var\(--ui-ok-color\)\}/)
-  assert.match(wf, /\.workflow-alarm-actions>button\{flex:1;block-size:36px/)
+  assert.match(wf, /\.workflow-alarm-actions>button\{flex:1;block-size:var\(--ui-control-height,32px\)/)
   const panel = read('src/WorkflowPanel.tsx')
   assert.match(panel, /workflow-node ui-broken-box/)
   assert.match(panel, /className="ui-btn-danger" onClick=\{onDelete\}/)

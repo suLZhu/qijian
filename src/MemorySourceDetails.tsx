@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { memorySourceWindow, type MemorySourceConversation } from './memorySource.mjs'
 import type { MemoryRecord } from './memoryGovernance'
+import { QjChevron } from './icons'
 
 export function MemorySourceDetails({ record, person, conversations }: {
   record: MemoryRecord
@@ -13,7 +14,7 @@ export function MemorySourceDetails({ record, person, conversations }: {
   if (!record.sourceConversationId && !record.source?.coreQuote) return null
   const source = memorySourceWindow(record, person, conversations, before, after, limit)
   return <details>
-    <summary>来源原文</summary>
+    <summary><span className="qj-disclosure-label">来源原文</span><QjChevron/></summary>
     {source ? <>
       {source.at && <time dateTime={source.at}>{new Date(source.at).toLocaleString('zh-CN')}</time>}
       {source.moreBefore && <button type="button" onClick={() => { setBefore(before + 5); setLimit(limit + 10) }}>向前展开</button>}

@@ -18,7 +18,7 @@
 }
 .qj-circle-calendar-grid button{position:relative;padding:0;font-variant-numeric:tabular-nums}
 .qj-circle-calendar-grid button[aria-current]{color:var(--accent-color);font-weight:var(--weight-semibold,600)}
-.qj-circle-calendar-grid button[aria-pressed=true]{color:var(--accent-color);background:var(--bg-subtle)}
+.qj-circle-calendar-grid button[aria-pressed=true]{color:var(--accent-color);background-color:transparent}
 .qj-circle-calendar-grid i{position:absolute;inset-block-end:var(--space-1);inline-size:var(--space-1);block-size:var(--space-1);border-radius:var(--radius-pill);background:var(--accent-color)}
 .qj-circle-todos{padding-block-start:var(--space-2);border-block-start:var(--border-width) var(--border-style) var(--divider-color)}
 .qj-circle-todo>label{gap:var(--space-2);overflow-wrap:anywhere;min-block-size:var(--ui-control-height)}
@@ -43,7 +43,7 @@
   position:relative;display:flex;flex-direction:column;inline-size:100%;min-inline-size:0;min-block-size:0;
 }
 .qj-circle-chat-top{position:relative;z-index:2;background:var(--chat-topbar-bg,var(--bg-page));gap:var(--space-1)}
-.qj-circle-chat-top>.qj-icon{border:0;background:var(--transparent);color:var(--accent-color)}
+.qj-circle-chat-top>.qj-icon{border:0;background-color:var(--transparent);color:var(--accent-color)}
 .qj-circle-roster{display:flex;align-items:center;flex:1;min-inline-size:0;gap:var(--space-2)}
 .qj-circle-roster>span{display:flex;align-items:center;gap:var(--space-1);min-inline-size:0}
 .qj-circle-roster>span:first-child{flex:none}
@@ -63,7 +63,7 @@
 .qj-circle-mode{
   display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);inline-size:100%;
   padding:var(--space-2) var(--space-1);text-align:start;border:0;border-block-start:var(--border-width) var(--border-style) var(--divider-color);
-  background:var(--transparent);color:var(--text-primary)
+  background-color:var(--transparent);color:var(--text-primary)
 }
 .qj-circle-mode small{display:block;color:var(--text-secondary);font-size:var(--type-meta)}
 .qj-circle-mode .ui-icon-image{color:var(--accent-color);flex:none}
@@ -114,14 +114,14 @@
   --circle-stitch:var(--bubble-stitch-me,var(--divider-color));
 }
 .qj-preview-circle-chat .qj-circle-message :is(p,.qj-circle-tool-bubble)[data-circle-bare]{
-  border:0;outline:0;background:transparent;padding:var(--space-half) 0;
+  border:0;outline:0;background-color:transparent;padding:var(--space-half) 0;
 }
 .qj-circle-message.is-mine :is(.qj-circle-chat-image,.qj-chat-sticker){margin-inline-start:auto}
 .qj-circle-compose{position:relative;flex:none}
 .qj-circle-compose .qj-compose-box,.qj-circle-modes,.qj-circle-message :is(p,.qj-circle-tool-bubble){
   border-radius:var(--qj-circle-radius,var(--radius-control))
 }
-.qj-circle-compose .qj-compose-actions>.qj-icon{border:0;background:var(--transparent);color:var(--accent-color)}
+.qj-circle-compose .qj-compose-actions>.qj-icon{border:0;background-color:var(--transparent);color:var(--accent-color)}
 .qj-circle-latest{
   position:absolute;inset-block-end:100%;z-index:1;inset-inline-end:var(--qj-pad-right)
 }
@@ -132,7 +132,7 @@
 .qj-circle-mention{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--space-2);padding-inline:var(--space-2)}
 .qj-circle-mention>button{
   min-block-size:max(32px,var(--ui-control-height));max-inline-size:100%;overflow-wrap:anywhere;
-  border:0;background:transparent;box-shadow:none;padding-inline:var(--space-1);color:var(--text-secondary);
+  border:0;background-color:transparent;box-shadow:none;padding-inline:var(--space-1);color:var(--text-secondary);
 }
 .qj-circle-mention>button[aria-selected=true],.qj-circle-mention>button:hover{color:var(--accent-color);text-decoration:underline;text-underline-offset:.18em}
 
@@ -142,7 +142,7 @@
 body.base-ui [data-default-flower].qj-preview-circle-chat{--qj-circle-radius:var(--space-2);--qj-print-opacity:.43}
 
 .qj-circle-mini-calendar {
-  border:0;padding:0;min-inline-size:0;min-block-size:0;background:var(--transparent);
+  border:0;padding:0;min-inline-size:0;min-block-size:0;background-color:var(--transparent);
   color:var(--text-primary);font:inherit;cursor:pointer
 }
 .qj-circle-mini-calendar {
@@ -195,14 +195,8 @@ body.base-ui [data-default-flower].qj-preview-circle-chat{--qj-circle-radius:var
   display:flex;flex-direction:column;gap:12px;
   inline-size:100%;margin-block-end:var(--space-3);padding-block-start:0;
 }
-.phone-space .qj-phone-calendar button:is(.qj-circle-mini-calendar,.qj-circle-game){
-  /* 半透明浅米白手账卡：由主题 --bg-surface 派生，深色/自定义主题自动跟随。 */
-  background:color-mix(in srgb,var(--bg-surface) 85%,transparent);
-  border:1px solid color-mix(in srgb,var(--border-color) 55%,transparent);
-  border-radius:15px;padding:15px;box-sizing:border-box;
-  box-shadow:0 6px 18px rgba(130,110,90,.08),0 1px 3px rgba(130,110,90,.05);
-  --qj-action-skin-content:none;--qj-action-bg:transparent;--qj-action-shadow:none;
-}
+.phone-space .qj-phone-calendar button:is(.qj-circle-mini-calendar,.qj-circle-game){/* 半透明浅米白手账卡：由主题 --bg-surface 派生，深色/自定义主题自动跟随。 */
+  background:color-mix(in srgb,var(--bg-surface) 85%,transparent);border:none;border-radius:2px;padding:15px;box-sizing:border-box;box-shadow:none;--qj-action-skin-content:none;--qj-action-bg:transparent;--qj-action-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .qj-phone-calendar .qj-circle-mini-calendar{
   inline-size:100%;aspect-ratio:auto;block-size:clamp(188px,52vw,216px);
   --mini-calendar-title:24px;--mini-calendar-inset:15px;
@@ -228,3 +222,10 @@ body.base-ui [data-default-flower].qj-preview-circle-chat{--qj-circle-radius:var
 .qj-circle-message.is-mine .qj-message-icon-actions{justify-content:flex-end}
 .qj-circle-message .qj-message-icon-actions{display:flex;flex-wrap:wrap;margin-block-start:var(--space-half)}
 .qj-circle-compose[hidden]{display:none}
+
+/* 212 小手机公共页：日历入口卡去灰阴影细断角；小游戏卡高 46、图标 18 */
+.phone-space .qj-phone-calendar button.qj-circle-mini-calendar{border:none!important;border-radius:2px;background-color:transparent;box-shadow:none!important;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.phone-space .qj-phone-calendar button.qj-circle-game{block-size:46px;min-block-size:46px;max-block-size:46px;padding:0 12px;gap:8px;border:none!important;border-radius:2px;background-color:transparent;box-shadow:none!important;font-size:var(--type-item);--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.qj-phone-calendar .qj-circle-game :is(svg,.ui-icon-image){inline-size:18px;block-size:18px;flex:none}
+.qj-circle-mini-grid [data-today]::before{background-color:transparent;border:1px solid var(--skin-line-active,var(--text-primary));border-radius:2px}
+.qj-circle-latest{border:none;border-radius:2px;background-color:transparent;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}

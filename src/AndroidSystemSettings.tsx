@@ -6,7 +6,7 @@ import {
 } from './nativeSystem.mjs'
 import { notificationPayload } from './notificationDispatch.mjs'
 import { readNotificationPrefs, saveNotificationPrefs } from './notificationPreferences.mjs'
-import { IconChevronRight, IconRefresh } from './icons'
+import { IconChevronRight, IconRefresh, QjChevron } from './icons'
 import { AppLockSettings } from './AppLockSettings'
 import { phoneFilesAvailable, readPhoneFilesEnabled, setPhoneFilesEnabled } from './phoneFiles.mjs'
 import './AndroidSystemSettings.css'
@@ -122,7 +122,7 @@ export function AndroidSystemSettings({
       </> : <p className="syscap-hint">新建和修改文件需在 Android 10 及以上的栖间 App 内使用，并更新 Android 系统 WebView。</p>}
     </section>
     <details className="syscap-lock qj-settings-disclosure" onToggle={event=>{if(event.currentTarget.open)setLockVisited(true)}}>
-      <summary>应用锁<IconChevronRight size={14}/></summary>
+      <summary><span className="qj-disclosure-label">应用锁</span><QjChevron/></summary>
       {lockVisited&&<div className="qj-settings-disclosure-content"><AppLockSettings/></div>}
     </details>
   </div>

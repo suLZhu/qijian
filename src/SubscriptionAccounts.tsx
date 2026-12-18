@@ -11,7 +11,7 @@ import { makePkce, buildLoginConfig, chatGptAccountIdFromToken } from './subscri
 import { startOAuthLogin, openDeviceAuthorization, resumeOAuthLogin, reopenOAuthLogin, waitForOAuthLogin, submitOAuthCallback, completeOAuthLogin, cancelOAuthLogin } from './nativeOAuth.mjs'
 import { formatLoginError } from './loginError.mjs'
 import { apiFetch } from './apiBase.mjs'
-import { IconChat, IconChevronRight, IconPlus, IconRefresh, IconSparkles, IconStar, IconTrash, type IconComponent } from './icons'
+import { IconChat, QjChevron, IconPlus, IconRefresh, IconSparkles, IconStar, IconTrash, type IconComponent } from './icons'
 import { normalizeModelIds } from './subscriptionModels.mjs'
 import { accountVendorId, applyMergedAccountCatalog, matchGrokLogin, grokMergeSource, mergeGrokAccounts, reconcileAccountCatalog, removeAccountCatalog, subscriptionToken, PENDING_SUBSCRIPTION_DEVICE_KEY as DEVICE_KEY, readPendingSubscriptionDevice as readPendingDevice, type SubscriptionDevice as Device } from './subscriptionAccountCatalog.mjs'
 
@@ -364,7 +364,7 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
         <button type="button" onClick={cancelLogin}>取消授权</button>
       </div>
       <details>
-        <summary>粘贴回调链接 / 授权码</summary>
+        <summary><span className="qj-disclosure-label">粘贴回调链接 / 授权码</span><QjChevron/></summary>
         <form className="sub-input-row" onSubmit={submitCallback}>
           <MaskedInput aria-label="粘贴回调链接或授权码" value={callback} maxLength={4096} onChange={e=>setCallback(e.target.value)}/>
           <button type="submit" disabled={!callback.trim()}>完成登录</button>
@@ -413,7 +413,7 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
               })}
             </div>}
             {a.loggedIn&&<details className="sub-models">
-              <summary><span>可用模型</span><small>已选 {a.pickedModels.length}</small><IconChevronRight size={13}/></summary>
+              <summary><span className="qj-disclosure-label">可用模型</span><small>已选 {a.pickedModels.length}</small><QjChevron/></summary>
               {a.modelSource==='candidate'&&<p className="sub-state">等待账号同步可用模型。</p>}
               {a.modelSource!=='candidate'&&!available.length&&<p className="sub-state">暂无模型目录</p>}
               <div className="sub-model-list">{available.map(id=><label className="sub-model-option" key={id}>

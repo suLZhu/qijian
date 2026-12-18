@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {IconChevronRight} from './icons'
+import {QjChevron} from './icons'
 import {SoftSelect} from './SoftSelect'
 import {tokenUsageParts,type TokenUsageRecord} from './tokenUsageHistory'
 import './TokenUsageHistory.css'
@@ -82,7 +82,7 @@ function TokenRecord({record,assistantName,currentModel,pricing,onPrice}:{
     <summary>
       <time dateTime={record.at||undefined}>{dateLabel(record.at)}</time>
       <span className="qj-token-record-total">用量：{record.total??'未上报'}</span>
-      <span className="qj-token-record-chevron" aria-hidden="true"><IconChevronRight size={14}/></span>
+      <QjChevron className="qj-token-record-chevron"/>
     </summary>
     <div className="qj-token-record-card qj-panel">
       <div className="qj-token-card-left">
@@ -205,7 +205,7 @@ export function TokenUsageSummary({records,assistantName}:{records:readonly Toke
     <h3>按模型</h3>
     {models.length?models.map(({model,list,a,input,output,cache})=><details key={model} className="qj-token-model-row">
       <summary><span><b>{model}</b><small>{a.count} 次 · 入 {compactNum(input)} · 出 {compactNum(output)} · 缓存 {compactNum(cache)}</small></span>
-        <strong>{yuan(a.cost).replace('¥：','¥ ')}</strong><IconChevronRight size={14}/></summary>
+        <strong>{yuan(a.cost).replace('¥：','¥ ')}</strong><QjChevron/></summary>
       <TokenUsageList records={list} assistantName={assistantName} pricing={pricing} onPrice={onPrice}/>
     </details>):<p className="qj-token-history-empty">暂无 Token 用量记录</p>}
     <h3>按助手</h3>

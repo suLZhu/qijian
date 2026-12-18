@@ -8,7 +8,7 @@ import { AGGREGATE_CHAIN_TARGET, DEFAULT_ROUTE_COOLDOWN_MS, MAX_AGGREGATE_GROUPS
 import type { ModelProfile } from './resourceBindings.mjs'
 import type { SubscriptionAccount } from './subscriptionChannels.mjs'
 import type { Vendor } from './vendors.mjs'
-import { IconEdit, IconPlus, IconSearch, IconTrash } from './icons'
+import { IconEdit, IconPlus, IconSearch, IconTrash, QjChevron } from './icons'
 import './ModelPickerSheet.css'
 import { confirmDialog } from './uiDialog'
 
@@ -96,14 +96,14 @@ export function ModelRoutesPanel({ logicalId, defaultModel, routes, vendors, fix
       </div>)}
     </div>
     <details className="route-add" open={adding} onToggle={event => { const open = event.currentTarget.open; setAdding(open); if (!open) setShowMore(false) }}>
-      <summary>添加线路</summary>
+      <summary><span className="qj-disclosure-label">添加线路</span><QjChevron/></summary>
       <div className="route-add-grid">
         <SoftSelect value={source} options={keyOptions} onChange={setKeyChoice} ariaLabel="选择账号"/>
         {source === '__inline__' && <>
           <input aria-label="接口地址" value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder="接口地址"/>
           <MaskedInput aria-label="线路 API Key" value={inlineKey} onChange={e => setInlineKey(e.target.value)} placeholder="API Key"/>
         </>}
-        <details open={showMore} onToggle={event => setShowMore(event.currentTarget.open)}><summary>更多设置</summary>
+        <details open={showMore} onToggle={event => setShowMore(event.currentTarget.open)}><summary><span className="qj-disclosure-label">更多设置</span><QjChevron/></summary>
           <input aria-label="线路名称" value={label} onChange={e => setLabel(e.target.value)} placeholder={vendor?.name || '线路名称'}/>
           <input aria-label="实际模型 ID" value={model} onChange={e => setModel(e.target.value)} placeholder="实际模型 ID"/>
         </details>

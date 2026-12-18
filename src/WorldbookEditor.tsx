@@ -8,7 +8,7 @@ import { confirmDialog, alertDialog } from './uiDialog'
 import { extractDocumentText, MAX_DOCUMENT_BYTES, MAX_DOCUMENT_TEXT_CHARS } from './documentText'
 import { documentWorldbookSections, isWorldGroupMuted, setWorldGroupEnabled, worldGroupFields, worldGroupName } from './worldbookGroups.mjs'
 import { runWorldbookTool } from './worldbookTools.mjs'
-import { IconArrowDown, IconArrowUp, IconChevronRight, IconClose, IconPlus, IconSearch } from './icons'
+import { IconClose, IconPlus, QjChevron } from './icons'
 
 // 数字输入：允许先把内容删空再输入新数字（输入框里保留空字符串，失焦才落回 0）。
 function NumberField({value,onChange,min,max}:{value:number;onChange:(n:number)=>void;min?:number;max?:number}){
@@ -232,7 +232,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
            <button type="button" className="ui-btn-danger" aria-label={'删除「'+e.title+'」'} onClick={()=>void remove(e.id)}>删除</button>
          </div>
          {Array.isArray(e.history)&&e.history.length>0&&<details className="worldbook-history">
-           <summary>修改历史（{e.history.length}）</summary>
+           <summary><span className="qj-disclosure-label">修改历史</span><small>{e.history.length} 条</small><QjChevron/></summary>
            {[...e.history].reverse().slice(0,10).map((h:any,i:number)=><div key={i} className="worldbook-history-row">
              <small>{String(h.at||'').slice(0,16).replace('T',' ')} · {h.actor==='user'?'你':label(String(h.actor||''))} · {h.action} · v{h.fromVersion}→v{h.toVersion}{h.reason?' · '+h.reason:''}</small>
              <p>{h.diff}</p>
@@ -251,12 +251,12 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  return <div className="tool-panel worldbook-panel">
  <div className="worldbook-list-page" hidden={showForm}>
    <div className="worldbook-toolbar" role="group" aria-label="世界书操作">
-       <button data-icon-action="" ref={searchToggle} type="button" title={searchOpen?'收起搜索':'搜索世界书'} aria-label={searchOpen?'收起世界书搜索':'搜索世界书'}
+       <button ref={searchToggle} type="button" className="qj-two-char-btn" title={searchOpen?'收起搜索':'搜索世界书'} aria-label={searchOpen?'收起世界书搜索':'搜索世界书'}
          aria-expanded={searchOpen} aria-controls={searchOpen?searchId:undefined}
-         onClick={()=>searchOpen?closeSearch():setSearchOpen(true)}><IconSearch size={16}/></button>
-       <button data-icon-action="" type="button" className="worldbook-add-btn" title="添加世界书" aria-label="添加世界书" disabled={importing} onClick={openNew}><IconPlus size={16}/></button>
-       <button data-icon-action="" type="button" title="导入文档（TXT、Markdown、Word、PDF、JSON）" aria-label="导入文档" disabled={importing} onClick={()=>fileRef.current?.click()}><IconArrowDown size={16}/></button>
-       <button data-icon-action="" type="button" title="导出世界书" aria-label="导出世界书" onClick={exportFile}><IconArrowUp size={16}/></button>
+         onClick={()=>searchOpen?closeSearch():setSearchOpen(true)}>搜索</button>
+       <button type="button" className="qj-two-char-btn worldbook-add-btn" title="添加世界书" aria-label="添加世界书" disabled={importing} onClick={openNew}>新建</button>
+       <button type="button" className="qj-two-char-btn" title="导入文档（TXT、Markdown、Word、PDF、JSON）" aria-label="导入文档" disabled={importing} onClick={()=>fileRef.current?.click()}>导入</button>
+       <button type="button" className="qj-two-char-btn" title="导出世界书" aria-label="导出世界书" onClick={exportFile}>导出</button>
        <input ref={fileRef} type="file" accept=".txt,.md,.markdown,.docx,.pdf,.json,text/plain,application/json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden onChange={importFile}/>
    </div>
    {importing&&<p className="worldbook-footnote" role="status">正在读取文档…</p>}
@@ -281,7 +281,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
            <button type="button" aria-expanded={opened} onClick={()=>{
              if(searchText)return
              setOpenGroups(old=>{const next=new Set(old);if(opened)next.delete(name);else next.add(name);return next})
-           }}><IconChevronRight size={13}/><b>{name}</b><small>{matches.length} 条</small></button>
+           }}><QjChevron leading open={opened}/><b className="qj-disclosure-label">{name}</b><small>{matches.length} 条</small></button>
            <input type="checkbox" checked={groupOn} aria-label={(groupOn?'停用分组：':'启用分组：')+name}
              onChange={event=>{const next=setWorldGroupEnabled(entriesRef.current,name,event.target.checked);entriesRef.current=next;onChange(next)}}/>
          </div>
@@ -320,7 +320,7 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
              <input value={keywords} onChange={event=>setKeywords(event.target.value)} placeholder="例如：雾潮、灯塔"/>
              <button data-icon-action="" type="button" aria-label="追加关键词分隔符" onClick={()=>setKeywords(v=>v.trim()?(v.trim().endsWith(',')?v:v+', '):'')}><IconPlus size={14}/></button>
            </div><small>至少填写一个关键词，多个词用逗号分隔。</small></label>
-           <details className="world-match-options"><summary>关键词高级选项</summary>
+           <details className="world-match-options"><summary><span className="qj-disclosure-label">关键词高级选项</span><QjChevron/></summary>
              <div className="world-inline-toggles">
                <label><input type="checkbox" checked={useRegex} onChange={event=>setUseRegex(event.target.checked)}/>使用正则</label>
                <label><input type="checkbox" checked={caseSensitive} onChange={event=>setCaseSensitive(event.target.checked)}/>区分大小写</label>

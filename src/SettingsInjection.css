@@ -1,6 +1,6 @@
 .settings-chat-injection{
   display:grid;gap:0;min-inline-size:0;margin:0;padding:0 0 max(var(--space-2),var(--app-safe-bottom));
-  border:0;background:var(--transparent);color:var(--text-primary);
+  border:0;background-color:var(--transparent);color:var(--text-primary);
 }
 .settings-chat-injection .injection-row{
   display:grid;align-items:center;gap:var(--space-2);min-block-size:var(--ui-row-height);
@@ -42,3 +42,5 @@
   .settings-chat-injection .injection-address:has(>button){grid-template-columns:max-content minmax(0,1fr)}
   .settings-chat-injection .injection-address>button{grid-column:2;justify-self:start}
 }
+
+.settings-chat-injection .settings-injection-save{min-block-size:var(--ui-control-height,32px);padding:0 10px;border:none!important;border-radius:2px;background-color:var(--skin-accent,var(--accent));background-image:none;color:var(--skin-accent-text,#fff);font-weight:650}

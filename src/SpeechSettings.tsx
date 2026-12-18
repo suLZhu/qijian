@@ -7,6 +7,7 @@ import {SoftSelect} from './SoftSelect'
 import {SPEECH_COMPATIBLE_PRESETS,DEFAULT_ELEVENLABS_MODEL,ELEVENLABS_ENDPOINT,ELEVENLABS_MODELS,elevenLabsSupportsSpeed,availableSpeechVoices,normalizeSpeechEndpoint,readAssistantSpeechKey,readAssistantSpeechSettings,saveAssistantSpeechSettings,speechVoiceId,speechVoiceScope,synthesizeConfiguredSpeech,generatedVoiceFile,withSpeechVoiceId,type SpeechSettings} from './speechProtocol.mjs'
 import {VoiceMessage} from './VoiceMessage'
 import {readClipboardText} from './nativeSystem.mjs'
+import {QjChevron} from './icons'
 
 const SPEECH_EXAMPLE='你好，这是一段试听语音。'
 export function SpeechSettingsForm({vendors,voiceAssistantId}:{vendors:Vendor[];voiceAssistantId?:string}){
@@ -174,7 +175,7 @@ function SpeechForm({vendors,assistantId}:{vendors:Vendor[];assistantId?:string}
     {notice&&<p className="media-settings-notice" role="status">{notice}</p>}
     {result&&<div className="speech-preview"><VoiceMessage src={result} autoPlay/></div>}
     <details className="settings-form-details speech-voice-presets">
-      <summary>自定义音色预设</summary>
+      <summary><span className="qj-disclosure-label">自定义音色预设</span><QjChevron/></summary>
       <p className="settings-inline-note">录入当前接口的音色，保存后可在助手设置中选用。</p>
       {savedPresets.map(item=><div className="speech-preset-row" key={item.voiceId}>
         <span>{item.name} · {item.voiceId}</span><button type="button" disabled={busy} aria-label={'删除音色预设 '+item.name} onClick={()=>patch({voicePresets:(settings.voicePresets||[]).filter(p=>p!==item)})}>删除</button>
@@ -190,7 +191,7 @@ function SpeechForm({vendors,assistantId}:{vendors:Vendor[];assistantId?:string}
         }}>添加预设</button></div>
     </details>
     <details className="settings-form-details speech-settings-advanced">
-      <summary>高级选项</summary>
+      <summary><span className="qj-disclosure-label">高级选项</span><QjChevron/></summary>
       {!official&&<label>接口路径<input value={settings.path} disabled={busy} onChange={e=>patch({path:e.target.value})}/></label>}
       {official&&['eleven_v3','eleven_v4'].includes(settings.elevenLabs.model)&&<button type="button" disabled={busy} onClick={()=>setSample('[singing] 星光落下来，晚风轻轻摇。')}>填入唱歌试听词</button>}
       <ExpandableTextarea fieldLabel="试听文本" fieldClassName="settings-form-row settings-form-stacked" disabled={busy} rows={2} maxLength={500} value={sample} onChange={e=>setSample(e.target.value)}/>

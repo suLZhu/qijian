@@ -1,8 +1,8 @@
-.skill-workbench{min-width:0;color:var(--text-primary);background:var(--transparent)}
+.skill-workbench{min-width:0;color:var(--text-primary);background-color:var(--transparent)}
 .skill-toolbar{display:flex;align-items:center;gap:var(--space-1);padding:var(--space-1) 0}
 .skill-search{display:flex;align-items:center;gap:var(--space-1);flex:1;min-width:0;color:var(--text-secondary)}
-.skill-search>input{flex:1;min-width:0;width:100%;height:var(--ui-control-height,34px);box-sizing:border-box;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:transparent;color:var(--text-primary);padding:0 var(--space-2)}
-.skill-toolbar>button,.skill-actions>button{display:inline-grid;place-items:center;min-height:var(--ui-control-height,34px);min-width:var(--ui-control-height,34px);padding:0 var(--space-2);background:transparent;color:var(--text-primary);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);font-size:var(--type-caption)}
+.skill-search>input{flex:1;min-width:0;width:100%;height:var(--ui-control-height,34px);box-sizing:border-box;border:none;border-radius:var(--radius-control);background-color:transparent;color:var(--text-primary);padding:0 var(--space-2)}
+.skill-toolbar>button,.skill-actions>button{display:inline-grid;place-items:center;min-height:var(--ui-control-height,34px);min-width:var(--ui-control-height,34px);padding:0 var(--space-2);background-color:transparent;color:var(--text-primary);border:none;border-radius:var(--radius-control);font-size:var(--type-caption);--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .skill-toolbar>button{flex:none;width:var(--ui-control-height,34px);padding:0}
 .skill-actions>button:disabled{opacity:.55}
 .skill-list{min-width:0}
@@ -23,7 +23,7 @@
    状态与展开图标 flex:none 不被挤出，详情长文强制断行。 */
 .skill-toolbar{gap:8px;padding:0 0 12px}
 .skill-list{display:grid;gap:14px}
-.skill-record{border-block-end:none;padding:10px 12px;border-radius:2px;background:transparent}
+.skill-record{border-block-end:none;padding:10px 12px;border-radius:2px;background-color:transparent}
 .skill-record>summary{gap:12px;min-height:44px;padding:0;min-width:0}
 .skill-record>summary b{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
 .skill-record>summary small{flex:none;white-space:nowrap}
@@ -32,4 +32,9 @@
 .skill-record-detail{padding:12px 0 0;min-width:0;overflow:hidden}
 .skill-record-detail p,.skill-record-detail pre{overflow-wrap:anywhere;word-break:break-word;max-inline-size:100%}
 .skill-actions{gap:12px;margin-top:12px}
-.skill-actions>button{min-height:36px}
+.skill-actions>button{min-height:var(--ui-control-height,32px)}
+
+/* 212 技能行嵌套图标箭头：关核心 ::after 防双箭头；动作断角 */
+.skill-record>summary::after{content:none!important;background:none!important;border:none!important}
+.skill-expand-icon{inline-size:var(--ui-control-height,32px);block-size:var(--ui-control-height,32px)}
+.skill-workbench button{min-block-size:var(--ui-control-height,32px);border-radius:2px}

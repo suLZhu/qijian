@@ -10,7 +10,7 @@ import {SoftSelect} from './SoftSelect'
 import {TimeSelect} from './TimeSelect'
 import {loadChatInjection} from './chatInjectionPrefs.mjs'
 import {fetchMemoryRecordsWithin} from './memoryPages.mjs'
-import {IconChevronDown,IconMoon} from './icons'
+import {IconMoon,QjChevron} from './icons'
 import './PhoneMoodDashboard.css'
 
 const HOUR=3_600_000
@@ -69,19 +69,20 @@ export function MoodPulseControls({person}:{person:string}){
     }catch{setError('未能保存自主生活设置，请重试。')}
   }
   return <div className="phone-mood-controls">
-    <label><input type="checkbox" className="ui-switch" checked={pulse.enabled} onChange={e=>configure({enabled:e.target.checked})}/>自主生活</label>
-    <label><input type="checkbox" className="ui-switch" checked={pulse.allowMessages} onChange={e=>configure({allowMessages:e.target.checked})}/>允许主动发消息</label>
-    <label><input type="checkbox" className="ui-switch" checked={pulse.allowCalls} onChange={e=>configure({allowCalls:e.target.checked})}/>允许应用内模拟来电</label>
+    <label className="qj-switch-row"><span className="qj-switch-row-label">自主生活</span><input type="checkbox" className="ui-switch" checked={pulse.enabled} onChange={e=>configure({enabled:e.target.checked})}/></label>
+    <label className="qj-switch-row"><span className="qj-switch-row-label">允许主动发消息</span><input type="checkbox" className="ui-switch" checked={pulse.allowMessages} onChange={e=>configure({allowMessages:e.target.checked})}/></label>
+    <label className="qj-switch-row"><span className="qj-switch-row-label">允许应用内模拟来电</span><input type="checkbox" className="ui-switch" checked={pulse.allowCalls} onChange={e=>configure({allowCalls:e.target.checked})}/></label>
     <p>情绪分数仅供参考。巡检时可能调用当前助手模型，即使最后没有发消息也可能消耗 Token。</p>
-    <span>免打扰开始<TimeSelect label="免打扰开始" value={pulse.quietStart} onChange={quietStart=>configure({quietStart})}/></span>
-    <span>免打扰结束<TimeSelect label="免打扰结束" value={pulse.quietEnd} onChange={quietEnd=>configure({quietEnd})}/></span>
-    <label>每日主动消息上限<input type="number" min={0} max={200} value={pulse.dailyMessageCap??30} onChange={e=>configure({dailyMessageCap:Number(e.target.value)})}/></label>
+    <div className="qj-field-row"><span className="qj-field-row-label">免打扰开始</span><TimeSelect label="免打扰开始" value={pulse.quietStart} onChange={quietStart=>configure({quietStart})}/></div>
+    <div className="qj-field-row"><span className="qj-field-row-label">免打扰结束</span><TimeSelect label="免打扰结束" value={pulse.quietEnd} onChange={quietEnd=>configure({quietEnd})}/></div>
+    <label className="qj-field-row"><span className="qj-field-row-label">每日主动消息上限</span><input type="number" min={0} max={200} value={pulse.dailyMessageCap??30} onChange={e=>configure({dailyMessageCap:Number(e.target.value)})}/></label>
     <p>边界由你划，闸内他自己定闹钟、自己探索、自己查岗。免打扰起止相同表示不免打扰。</p>
-    <label><input type="checkbox" className="ui-switch" checked={phraseDeck.enabled} onChange={e=>setPhraseSettings({enabled:e.target.checked})}/>自动更新主页短语</label>
+    <label className="qj-switch-row"><span className="qj-switch-row-label">自动更新主页短语</span><input type="checkbox" className="ui-switch" checked={phraseDeck.enabled} onChange={e=>setPhraseSettings({enabled:e.target.checked})}/></label>
     {phraseDeck.enabled&&<div className="phone-mood-phrase-settings">
+      <div className="qj-field-row"><span className="qj-field-row-label">换批间隔</span>
       <SoftSelect ariaLabel="主页短语换批间隔" value={String(phraseDeck.refreshDays)}
         options={HOME_PHRASE_REFRESH_DAYS.map(days=>({value:String(days),label:'每 '+days+' 天换一批'}))}
-        onChange={days=>setPhraseSettings({refreshDays:Number(days)})}/>
+        onChange={days=>setPhraseSettings({refreshDays:Number(days)})}/></div>
       <p>每批 6–12 条，每两小时本地换一句，不消耗 Token。生成新一批时使用当前助手模型。</p>
     </div>}
     {error&&<p role="alert">{error}</p>}
@@ -188,7 +189,7 @@ export function PhoneMoodDashboard({person,name}:{person:string;name?:string}){
       </div>
       <p className="phone-mood-quote">{latest?.innerPhrase?'“'+latest.innerPhrase+'”':timedOut?'上一条心情已经回落，原记录仍在下方。':(!evidence?'正在翻看情绪记录…':evidence.failed?'暂时读不到情绪记录。':'还没有可以展示的内心独白。')}</p>
       <details className="phone-mood-details">
-        <summary>这几天的情绪记录<IconChevronDown size={15}/></summary>
+        <summary><span className="qj-disclosure-label">这几天的情绪记录</span><QjChevron/></summary>
         <div className="phone-mood-range" role="group" aria-label="情绪记录范围">
           <button type="button" aria-pressed={range===1} onClick={()=>setRange(1)}>24 小时</button>
           <button type="button" aria-pressed={range===7} onClick={()=>setRange(7)}>7 天</button>
@@ -218,7 +219,7 @@ export function PhoneMoodDashboard({person,name}:{person:string;name?:string}){
         })}
       </div>
       <details className="phone-mood-details">
-        <summary>巡检窗口与设置<IconChevronDown size={15}/></summary>
+        <summary><span className="qj-disclosure-label">巡检窗口与设置</span><QjChevron/></summary>
         <p>{pulseWindow(pulse)}</p>
         <p>今日动作：{(Object.keys(actions) as (keyof typeof actions)[]).map(key=>actions[key]+' '+countsToday[key]).join(' · ')}</p>
         <MoodPulseControls person={person}/>
@@ -231,7 +232,7 @@ export function PhoneMoodDashboard({person,name}:{person:string;name?:string}){
         {[...life.traces.map((t:any)=>({at:t.at,text:t.text})),...pulse.trace.map(e=>({at:e.at,text:timelineText(e)}))].sort((a,b)=>b.at-a.at).slice(0,10).map((entry,i)=><li key={entry.at+':'+i}><time dateTime={new Date(entry.at).toISOString()} title={stamp(entry.at)}>{clock(entry.at)}</time><span>{entry.text}</span></li>)}
       </ol>:<p className="phone-mood-muted">还没有自主生活轨迹。</p>}
       <details className="phone-mood-details phone-mood-dream">
-        <summary><IconMoon size={16}/>梦境余韵<IconChevronDown size={15}/></summary>
+        <summary><IconMoon size={16}/><span className="qj-disclosure-label">梦境余韵</span><QjChevron/></summary>
         {evidence?.note?<><time dateTime={new Date(evidence.note.createdAt).toISOString()}>{stamp(evidence.note.createdAt)} · 梦境非现实记录</time><p>{evidence.note.summary||evidence.note.monologue||'这段梦还没有摘要。'}</p></>:<p>暂时没有梦境回响。</p>}
       </details>
     </section>

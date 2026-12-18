@@ -7,13 +7,14 @@ const read = path => readFileSync(path, 'utf8')
 test('211 Base/Skin 分离：皮肤冻结开关与素胚变量', () => {
   const plain = read('src/plainBase.ts')
   assert.match(plain, /export const ENABLE_THEME_SKINS = false/)
-  for (const hex of ['#F7F7F5', '#FFFFFF', '#EFEFED', '#1F1F1F', '#595959', '#2C2C2C', '#2F7D4A', '#C24136', '#D9D9D5', '#D4D4CF', '#C8C8C2', '#E5E5E0'])
+  for (const hex of ['#FFFFFF', '#1F1F1F', '#595959', '#8C8C8C', '#D4D4D0', '#EAEAE6', '#B8B8B2'])
     assert.ok(plain.includes(hex), 'plainBase 缺少素胚色 ' + hex)
   const skin = read('src/skin-plain.css')
-  for (const token of ['--skin-bg-page:#F7F7F5', '--skin-bg-surface:#FFFFFF', '--skin-text-primary:#1F1F1F',
-    '--skin-accent:#2C2C2C', '--skin-success:#2F7D4A', '--skin-danger:#C24136',
-    '--skin-switch-off-bg:#D9D9D5', '--skin-switch-on-bg:#2C2C2C', '--skin-slider-track:#D4D4CF',
-    '--skin-line-color:#C8C8C2', '--skin-line-active:#2C2C2C', '--skin-line-divider:#E5E5E0',
+  for (const token of ['--skin-canvas-bg:#FFFFFF', '--skin-bg-page:#FFFFFF', '--skin-bg-surface:transparent',
+    '--skin-bg-control:transparent', '--skin-bg-overlay:#FFFFFF', '--skin-text-primary:#1F1F1F',
+    '--skin-accent:#1F1F1F', '--skin-switch-off-bg:transparent', '--skin-switch-off-border:#B8B8B2',
+    '--skin-switch-on-bg:#1F1F1F', '--skin-slider-track:#D4D4D0',
+    '--skin-line-color:#D4D4D0', '--skin-line-active:#1F1F1F', '--skin-line-divider:#EAEAE6',
     '--skin-line-width:1px', '--skin-corner-gap:10px', '--skin-border-image:none'])
     assert.ok(skin.includes(token), 'skin-plain 缺少插槽 ' + token)
   const app = read('src/App.tsx')
@@ -57,4 +58,17 @@ test('211 已知 bug：双关闭键/把手/时区/工作流表单/备份全部',
   assert.match(read('src/BackupCenter.css'), /\.backup-table-all\{color:var\(--skin-accent\)/)
   assert.doesNotMatch(read('src/BackupCenter.tsx'), /自动备份开着/)
   assert.match(read('src/WorldbookEditor.tsx'), /world-switch-row qj-switch-row[\s\S]*?className="qj-switch"/)
+})
+
+test('212 全白通透+紧致瘦身+装饰槽+单箭头', () => {
+  const skin = read('src/skin-plain.css')
+  for (const token of ['--skin-canvas-bg:#FFFFFF','--skin-bg-overlay:#FFFFFF','--skin-switch-thumb-on:#FFFFFF','--skin-switch-thumb-off:#B8B8B2'])
+    assert.ok(skin.includes(token), 'skin 缺少 ' + token)
+  const css = read('src/base-layout.css')
+  for (const token of ['--ui-control-height:32px','--ui-switch-w:40px','--ui-switch-h:22px','.qj-deco-header','.qj-deco-bottom','.qj-deco-edge-left','.qj-deco-edge-right','::-webkit-slider-runnable-track','details[open]>summary>.qj-chevron'])
+    assert.ok(css.includes(token), 'base 缺少 ' + token)
+  const layout = read('src/AppLayout.tsx')
+  for (const cls of ['qj-deco-header','qj-deco-bottom','qj-deco-edge-left','qj-deco-edge-right'])
+    assert.ok(layout.includes(cls), '外壳缺少装饰槽 ' + cls)
+  assert.match(read('src/icons.tsx'), /export function QjChevron/)
 })

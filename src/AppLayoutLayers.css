@@ -1,4 +1,4 @@
-.vendor-inline-toolbar .vendor-actions-text button{display:inline-flex;align-items:center;justify-content:center;gap:5px;width:auto!important;min-width:0;height:30px!important;min-height:30px!important;padding:0 9px!important;border:var(--border-width) var(--border-style) var(--border-color)!important;border-radius:var(--theme-control-radius,8px)!important;background:var(--surface)!important;font-size:12px!important}
+.vendor-inline-toolbar .vendor-actions-text button{display:inline-flex;align-items:center;justify-content:center;gap:5px;width:auto!important;min-width:0;height:30px!important;min-height:30px!important;padding:0 9px!important;border:none!important;border-radius:2px!important;background:var(--surface)!important;font-size:12px!important;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .vendor-inline-toolbar .vendor-actions-text button.danger{color:var(--danger,#a64b3f)!important}
 
 .usage-prices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.usage-prices .usage-field{min-width:0}.usage-prices input{min-width:0;width:100%}
@@ -7,7 +7,7 @@
 
 .qj-preview .us-avatar-row button{border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--qj-ink)}
 
-.qj-ai-bubble{--qj-chat-prose-line:1.55;max-width:100%;padding:var(--qj-bubble-inset);border-radius:var(--radius-bubble,var(--radius-control));background:var(--bubble-ai-bg,var(--bubble-assistant));font-size:inherit;line-height:var(--ui-copy-line);overflow-wrap:anywhere}.qj-ai-bubble>.rich-text{margin:0;padding:0;background:transparent;line-height:var(--qj-chat-prose-line)}.qj-ai-bubble>.reasoning:not(.qj-model-reasoning){
+.qj-ai-bubble{--qj-chat-prose-line:1.55;max-width:100%;padding:var(--qj-bubble-inset);border-radius:var(--radius-bubble,var(--radius-control));background:var(--bubble-ai-bg,var(--bubble-assistant));font-size:inherit;line-height:var(--ui-copy-line);overflow-wrap:anywhere}.qj-ai-bubble>.rich-text{margin:0;padding:0;background-color:transparent;line-height:var(--qj-chat-prose-line)}.qj-ai-bubble>.reasoning:not(.qj-model-reasoning){
   max-inline-size:100%;margin:0 0 var(--space-1);padding:0;border:0;background:var(--transparent)
 }
 .qj-ai-bubble>.reasoning:not(.qj-model-reasoning)>summary{
@@ -15,12 +15,12 @@
 }
 .qj-chat[data-bubble='bare'] .qj-ai-bubble{background:none}.qj-chat[data-bubble='outlined'] .qj-ai-bubble{background:none;border:var(--border-width) var(--border-style) var(--border-color)}.qj-chat[data-bubble='image'] .qj-ai-bubble{background-image:var(--qj-bubble-image);background-size:100% 100%}
 
-.qj-preview .maintenance-panel>button{min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-3);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background:var(--button-secondary-bg,var(--bg-surface));color:var(--button-secondary-fg,var(--qj-ink))}
+.qj-preview .maintenance-panel>button{min-block-size:var(--ui-control-height);padding:var(--space-1) var(--space-3);border:none;border-radius:var(--radius-control);background:var(--button-secondary-bg,var(--bg-surface));color:var(--button-secondary-fg,var(--qj-ink));--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 
 /* 消息操作保持轻巧，点击区域仍适合触屏。 */
 .qj-message-icon-actions{--qj-utility-target:21px;--qj-utility-glyph:11px;gap:1px;margin-block-start:1px;justify-content:flex-start}
 .qj-message.mine .qj-message-icon-actions{justify-content:flex-end}
-.qj-message-icon-actions button{display:grid;place-items:center;min-inline-size:var(--qj-chat-icon);min-block-size:var(--qj-chat-icon);padding:var(--space-1);border:0;background:var(--transparent);color:var(--qj-ink);box-shadow:none}.qj-message-icon-actions button:disabled{opacity:.4}
+.qj-message-icon-actions button{display:grid;place-items:center;min-inline-size:var(--qj-chat-icon);min-block-size:var(--qj-chat-icon);padding:var(--space-1);border:0;background-color:var(--transparent);color:var(--qj-ink);box-shadow:none}.qj-message-icon-actions button:disabled{opacity:.4}
 .qj-message-icon-actions button.is-danger{color:var(--qj-danger-action-fg,var(--qj-mood-danger,var(--danger)));--theme-icon-color:currentColor}
 
 .qj-settings-tabs{margin:0 0 var(--settings-tabs-gap,var(--ui-section-gap))}
@@ -39,7 +39,7 @@
 }
 .qj-select-bar button{
   display:flex;justify-content:center;align-items:center;min-block-size:var(--qj-chat-avatar);
-  min-inline-size:0;padding:0;gap:calc(var(--space-1) / 2);border:0;background:var(--transparent);color:var(--text-primary);font-size:var(--type-caption);white-space:nowrap;
+  min-inline-size:0;padding:0;gap:calc(var(--space-1) / 2);border:0;background-color:var(--transparent);color:var(--text-primary);font-size:var(--type-caption);white-space:nowrap;
 }
 .qj-select-bar button:disabled{opacity:.4}
 
@@ -59,16 +59,11 @@
 .qj-chat-mood{
   position:relative;display:inline-grid;place-items:center;flex:0 0 28px;
   inline-size:28px;block-size:32px;min-inline-size:0;padding:0;border:0;border-radius:0;
-  background:transparent;box-shadow:none;color:var(--text-secondary);overflow:visible;
+  background-color:transparent;box-shadow:none;color:var(--text-secondary);overflow:visible;
 }
-.qj-chat-mood:focus-visible{outline:1px solid var(--accent-color);outline-offset:-3px;border-radius:6px}
+.qj-chat-mood:focus-visible{outline:1px solid var(--accent-color);outline-offset:-3px;border-radius:2px}
 .qj-chat-mood-glyph{display:block;transform:translateX(-2px);animation:qj-emotion-appear 180ms ease-out both}
-.qj-chat-mood-hint{
-  position:absolute;z-index:2;inset-block-start:calc(100% - 1px);inset-inline-start:50%;transform:translateX(-50%);
-  border:1px solid var(--divider-color);border-radius:5px;background:var(--bg-surface);
-  color:var(--text-primary);font-size:var(--type-meta);font-weight:400;line-height:1.25;
-  padding:.2em .45em;white-space:nowrap;pointer-events:none;
-}
+.qj-chat-mood-hint{position:absolute;z-index:2;inset-block-start:calc(100% - 1px);inset-inline-start:50%;transform:translateX(-50%);border:1px solid var(--divider-color);border-radius:2px;background:var(--bg-surface);color:var(--text-primary);font-size:var(--type-meta);font-weight:400;line-height:1.25;padding:.2em .45em;white-space:nowrap;pointer-events:none}
 .qj-emotion-face {
   display:inline-block;font-size:1.55em;line-height:1;vertical-align:-0.12em;
   animation: qj-emotion-appear 180ms ease-out both;
@@ -91,10 +86,10 @@
 .phone-slot{position:relative}
 .theme-decoration-card{position:absolute;inset-block-start:0;inset-inline-end:0;pointer-events:none}
 .phone-theme-scope{background-color:var(--bg-page);background-image:var(--assistant-wallpaper,var(--page-paper,var(--bg-image-page)));background-size:cover;background-position:center;min-height:100%}
-.phone-theme-scope .phone-space{background:var(--transparent)}
+.phone-theme-scope .phone-space{background-color:var(--transparent)}
 .phone-theme-scope[data-background=plain]{background-image:none;background-color:var(--bg-surface)}
-.phone-theme-scope[data-bubble=outlined] .phone-widget{border:var(--border-width) var(--border-style) var(--border-color);background:var(--transparent)}
-.phone-theme-scope[data-bubble=bare] .phone-widget{background:var(--transparent);border:0;box-shadow:var(--shadow-none)}
+.phone-theme-scope[data-bubble=outlined] .phone-widget{border:var(--border-width) var(--border-style) var(--border-color);background-color:var(--transparent)}
+.phone-theme-scope[data-bubble=bare] .phone-widget{background-color:var(--transparent);border:0;box-shadow:var(--shadow-none)}
 /* Default chrome follows the same paper as the homepage. Current-assistant
    custom appearances do not opt into this chrome. */
 body.base-ui .qj-preview{
@@ -112,11 +107,7 @@ body.base-ui [data-paper-screen=circle] .qj-circle-calendar-grid button[aria-pre
   background:var(--qj-paper-shade);
 }
 body.base-ui [data-paper-screen=phone] .phone-app-icon{background-color:var(--transparent);color:var(--text-primary)}
-body.base-ui [data-paper-screen=phone] .phone-assistant-note{
-  margin-block-end:var(--space-2);padding-inline:var(--space-2) var(--space-3);
-  background:var(--bg-subtle);border-radius:var(--radius-control);
-  border-block-end:var(--border-width) var(--border-style) var(--divider-color);
-}
+body.base-ui [data-paper-screen=phone] .phone-assistant-note{margin-block-end:var(--space-2);padding-inline:var(--space-2) var(--space-3);background-color:transparent;border-radius:var(--radius-control);border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
 
 /* Default settings directory finish; the user’s routing and forms stay unchanged.
    Custom packs and the other built-in themes still use their own surface and icon tokens. */
@@ -170,13 +161,9 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 
 .qj-workflow-actions{display:flex;align-items:center;gap:var(--space-1);flex:0 1 auto;min-width:0}
 .qj-workflow-scope{min-inline-size:0;max-inline-size:min(35vw,11rem)}
-.qj-preview .qj-topbar .qj-workflow-create{
-  display:flex;align-items:center;gap:var(--space-1);min-block-size:var(--ui-control-height,34px);padding:0 var(--space-2);
-  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-pill);
-  background:var(--bg-surface);color:var(--text-primary);font-size:var(--type-caption);white-space:nowrap;
-}
+.qj-preview .qj-topbar .qj-workflow-create{display:flex;align-items:center;gap:var(--space-1);min-block-size:var(--ui-control-height,34px);padding:0 var(--space-2);border:none;border-radius:var(--radius-pill);background:var(--bg-surface);color:var(--text-primary);font-size:var(--type-caption);white-space:nowrap;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .qj-preview .qj-topbar .qj-workflow-scope .soft-select-trigger{
-  border:0;background:var(--transparent);padding-inline:var(--space-1);color:var(--text-secondary);
+  border:0;background-color:var(--transparent);padding-inline:var(--space-1);color:var(--text-secondary);
 }
 .qj-workflow-scope .soft-select-trigger>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .qj-workflow-create{flex:none}
@@ -337,7 +324,7 @@ html:is([data-keyboard="open"],[data-keyboard-native="open"]) .qj-composer>.qj-p
 
 /* The second-screen drawing lives in the original toolbar, too. */
 .qj-preview[data-scrapbook][data-theme-paper=circle]>.qj-topbar{
-  background:transparent;
+  background-color:transparent;
   border-block-end:var(--border-width) var(--settings-rule-style,var(--border-style)) var(--divider-color);
 }
 .qj-paper-header-print[data-page-print="circle"]{
@@ -382,9 +369,11 @@ html:is([data-keyboard="open"],[data-keyboard-native="open"]) .qj-composer>.qj-p
 .qj-disclosure-text b{font-weight:600}
 .qj-disclosure-text small{font-size:var(--type-meta);color:var(--text-secondary)}
 /* 备份页云同步与页内收行同款卡片行 */
-.qj-settings-content .qj-settings-disclosure[data-settings-disclosure=cloud]{margin-block-start:var(--ui-section-gap);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-card,14px);background:var(--bg-surface);padding:0 var(--space-2)}
+.qj-settings-content .qj-settings-disclosure[data-settings-disclosure=cloud]{margin-block-start:var(--ui-section-gap);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-card,2px);background:var(--bg-surface);padding:0 var(--space-2)}
 .qj-settings-content .qj-settings-disclosure[data-settings-disclosure=cloud]>summary{padding:var(--space-2) 0;min-block-size:0}
 .update-backup-overlay{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;background:rgba(60,45,30,.35);padding:24px}
-.update-backup-card{background:var(--surface,#fffaf0);color:var(--ink,#403b35);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-card,16px);padding:20px;width:min(340px,100%);text-align:center}
+.update-backup-card{background:var(--surface,#fffaf0);color:var(--ink,#403b35);border:none;border-radius:2px;padding:20px;width:min(340px,100%);text-align:center;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .update-backup-card p{margin:10px 0 4px}
 .update-backup-card button{margin-top:12px}
+
+.qj-preview .us-avatar-row button:not(.us-avatar){min-block-size:var(--ui-control-height,32px);border:none!important;border-radius:2px;background-color:transparent;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}

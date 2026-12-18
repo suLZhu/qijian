@@ -7,6 +7,7 @@ import type {SubscriptionAccount} from './subscriptionChannels.mjs'
 import type {Vendor} from './vendors.mjs'
 import type {RouteAggregate} from './routeState.mjs'
 import {SoftSelect} from './SoftSelect'
+import {QjChevron} from './icons'
 
 type Props={vendors:Vendor[];allVendors:Vendor[];subscriptions:SubscriptionAccount[];aggregates?:RouteAggregate[];assistantId?:string}
 export function ImageSettingsForm({vendors,allVendors,subscriptions,aggregates=[],assistantId}:Props) {
@@ -76,7 +77,7 @@ export function ImageSettingsForm({vendors,allVendors,subscriptions,aggregates=[
         </div>}
       </div>
       <details className="settings-form-details">
-        <summary>接口路径</summary>
+        <summary><span className="qj-disclosure-label">接口路径</span><QjChevron/></summary>
         <label>请求路径<input disabled={busy} value={cfg.path} onChange={e=>set({path:e.target.value})}/></label>
       </details>
     </>}
@@ -85,7 +86,7 @@ export function ImageSettingsForm({vendors,allVendors,subscriptions,aggregates=[
     {output.size&&<div className="settings-form-row"><span>请求尺寸</span><small>{output.size.replace('x',' × ')}</small></div>}
     <div className="media-settings-actions"><button type="button" disabled={busy} onClick={save}>保存配置</button></div>
     <details className="settings-form-details">
-      <summary>试生成</summary>
+      <summary><span className="qj-disclosure-label">试生成</span><QjChevron/></summary>
       <ExpandableTextarea fieldLabel="生成描述" fieldClassName="settings-form-row settings-form-stacked" disabled={busy} placeholder="描述想要生成的图片" maxLength={3000} value={prompt} onChange={e=>setPrompt(e.target.value)}/>
       <div className="media-settings-actions">
         <button type="button" disabled={busy||!prompt.trim()} onClick={()=>void generate()}>生成图片</button>

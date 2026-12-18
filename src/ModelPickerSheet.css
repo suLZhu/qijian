@@ -22,7 +22,7 @@
 .model-sheet-head b{font-size:var(--type-title);line-height:var(--ui-copy-line)}
 .model-sheet-head button{
   display:grid;place-items:center;min-inline-size:0;min-block-size:var(--ui-control-height);padding:var(--space-1);
-  border:0;border-radius:var(--radius-control);background:var(--transparent);color:var(--text-secondary);cursor:pointer
+  border:0;border-radius:var(--radius-control);background-color:var(--transparent);color:var(--text-secondary);cursor:pointer
 }
 .model-sheet-head button[aria-expanded=true]{color:var(--accent-color)}
 .model-sheet-search{
@@ -33,7 +33,7 @@
 .model-sheet-search:focus-within{border-color:var(--accent-color)}
 #model-sheet-search-input{
   flex:1;min-inline-size:0;inline-size:100%;margin:0;padding:var(--space-1) 0;border:0;outline:0;
-  background:var(--transparent);color:var(--text-primary);font:inherit;font-size:var(--type-item)
+  background-color:var(--transparent);color:var(--text-primary);font:inherit;font-size:var(--type-item)
 }
 .model-sheet :is(button,[tabindex]):focus-visible{
   outline:var(--border-width) var(--border-style) var(--accent-color);outline-offset:calc(var(--border-width) * -1)
@@ -48,10 +48,10 @@
 }
 .model-vendor-heading::after{content:"";flex:1;min-inline-size:var(--space-2);border-block-end:var(--border-width) var(--border-style) var(--divider-color)}
 .model-sheet-row{min-inline-size:0;border-radius:var(--radius-control)}
-.model-sheet-row.selected,.model-sheet-pick:active{background:var(--bg-subtle)}
+.model-sheet-row.selected,.model-sheet-pick:active{background-color:transparent}
 .model-sheet-pick{
   box-sizing:border-box;display:flex;align-items:center;gap:var(--space-2);inline-size:100%;min-block-size:var(--ui-row-height);
-  padding:var(--space-1) var(--model-sheet-row-pad);border:0;border-radius:inherit;background:var(--transparent);
+  padding:var(--space-1) var(--model-sheet-row-pad);border:0;border-radius:inherit;background-color:var(--transparent);
   text-align:start;color:var(--text-primary);font:inherit;font-size:var(--type-item);cursor:pointer
 }
 .model-sheet-name{flex:1;min-inline-size:0;line-height:var(--ui-copy-line);overflow-wrap:anywhere}

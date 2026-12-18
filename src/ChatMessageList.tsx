@@ -193,7 +193,7 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
   const bubbleUsage = m.role === 'assistant' && display.token ? m.usage : undefined
   const showInfo = props.showInfo
   return <Fragment>
-    {props.divider && <time className="qj-chat-time-divider" dateTime={props.dateIso}>{props.divider}</time>}
+    {props.divider && <time className="qj-chat-time-divider qj-no-chevron" data-no-chevron="" dateTime={props.dateIso}>{props.divider}</time>}
     {taskLine}
     {(!workflowFolded && (!echo?.instruction || text || hasVoice || files.length > 0)) && <div className={'qj-message ' + (selecting ? 'selecting ' : '') + (m.role === 'user' ? 'mine' : 'from')}
     onPointerDown={e => {

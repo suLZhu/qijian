@@ -297,7 +297,7 @@ test('自主生活只剩工作流，助手自定与用户同卡', () => {
   assert.doesNotMatch(sections, /\['主动任务'|\['工具与扩展'/)
   assert.doesNotMatch(layout, /SettingsTools/)
   assert.doesNotMatch(sections, /\['应用锁',/)
-  assert.match(read('src/AndroidSystemSettings.tsx'), /<summary>应用锁<IconChevronRight/)
+  assert.match(read('src/AndroidSystemSettings.tsx'), /<summary><span className=\"qj-disclosure-label\">应用锁<\/span><QjChevron\/>/)
   assert.match(read('src/AndroidSystemSettings.tsx'), /<AppLockSettings\/>/)
   assert.match(layout, /settingTabs\[section\]/)
   assert.match(app, /if\(section==='自主生活'\) return <div[^]*?<AutonomyAppLockSettings[^]*?<MoodPulseControls/)

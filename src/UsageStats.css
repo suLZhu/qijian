@@ -14,7 +14,7 @@
 .qj-usage-edit{padding-block:0 var(--space-2)}
 .qj-usage-prices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2)}
 .qj-usage-field,.qj-usage-field input{min-width:0;max-width:100%}
-.qj-usage-field input{box-sizing:border-box;width:100%;min-height:var(--ui-control-height,34px);padding:0 var(--space-2);background:var(--bg-surface);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);color:var(--text-primary);font:inherit}
+.qj-usage-field input{box-sizing:border-box;width:100%;min-height:var(--ui-control-height,34px);padding:0 var(--space-2);background:var(--bg-surface);border:none;border-radius:var(--radius-control);color:var(--text-primary);font:inherit}
 .qj-usage-note{margin:var(--space-2) 0 0}
 
 .qj-usage-metrics>div{flex-wrap:wrap}

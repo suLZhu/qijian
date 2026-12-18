@@ -1,4 +1,4 @@
-import { IconArrowDown, IconArrowUp, IconClock, IconDatabase } from './icons'
+import { IconArrowDown, IconArrowUp, IconClock, IconDatabase, QjChevron } from './icons'
 import { summarizeTokenUsage } from './messagePresentation.mjs'
 import './TokenUsageDetails.css'
 
@@ -7,7 +7,7 @@ const icons = { 输入: IconArrowUp, 输出: IconArrowDown, 缓存: IconDatabase
 export function TokenUsageDetails({usage}: {usage:unknown}) {
   const summary = summarizeTokenUsage(usage)
   return <details className="qj-token">
-    <summary>{summary.label}</summary>
+    <summary><span className="qj-disclosure-label">{summary.label}</span><QjChevron/></summary>
     <div className="qj-token-body">
       {summary.rows.map(row => {
         const Icon=icons[row.label]

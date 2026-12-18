@@ -109,7 +109,7 @@ test('210 工具面板：已挂载总览分组、断角行全名状态点快捷�
   assert.match(app, /serverMcpIds\.includes\(c\.id\)\|\|people\.every/)
   assert.doesNotMatch(app, /wm-manage-dot/)
   const layout2 = read('src/AppLayout.tsx')
-  assert.match(layout2, /<strong>工具 · \{displayName\(person\)\}<\/strong>/)
+  assert.match(layout2, /qj-binding-title">工具 · \{displayName\(person\)\}<\/strong>/)
   assert.match(layout2, /qj-binding-manage[\s\S]*?<IconGear size=\{16\}\/>管理/)
   const css = read('src/base-layout.css')
   assert.match(css, /world-mcp-matrix\.is-tools-panel\{[^}]*grid-template-columns:minmax\(0,1fr\)/)

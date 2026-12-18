@@ -109,7 +109,7 @@
 .dream-journal[data-dream-illustrated] .dream-journal-paper {
   --dream-book-font:var(--theme-font-family,var(--font-family));
   padding:var(--space-4) clamp(var(--space-2),4vw,var(--space-6));
-  background:var(--transparent);
+  background-color:var(--transparent);
   border:0;
   box-shadow:none;
 }

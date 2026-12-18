@@ -43,7 +43,7 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
 .qj-row>.qj-settings-row-icon{grid-column:1;color:var(--qj-settings-tone,var(--text-secondary))}
 .qj-row>span:not([aria-hidden]){grid-column:2;font-weight:600;font-size:var(--type-item);overflow-wrap:anywhere}
 .qj-row i{grid-column:3;display:grid;place-items:center;color:var(--text-secondary);font-style:normal}
-.qj-row:active{background:var(--bg-subtle)}
+.qj-row:active{background-color:transparent}
 .qj-settings-page{padding-block-end:max(var(--ui-section-gap),var(--app-safe-bottom,0px))}
 .qj-settings-page[data-provider-settings]{
   display:flex;flex-direction:column;block-size:100%;min-block-size:0;
@@ -62,12 +62,12 @@ html[data-keyboard-native="open"] :is(.qj-preview-chat,.qj-preview-circle-chat){
   position:absolute;inset:auto 0 0;z-index:4;
   padding:0 var(--qj-pad-right) calc(var(--space-1) + var(--app-safe-bottom,0px)) var(--qj-pad-left);
   display:flex;justify-content:center;pointer-events:none;
-  background:var(--transparent);
+  background-color:var(--transparent);
 }
 .qj-bottom button{
   position:relative;display:grid;place-items:center;pointer-events:auto;
   inline-size:var(--qj-nav-target);block-size:var(--qj-nav-target);
-  padding:0;border:0;background:var(--transparent);color:var(--text-secondary)
+  padding:0;border:0;background-color:var(--transparent);color:var(--text-secondary)
 }
 /* The painted core remains visible without backdrop-filter or color-mix. */
 .qj-nav-dot{

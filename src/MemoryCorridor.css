@@ -8,7 +8,7 @@
 .memory-corridor .memory-corridor-search input{flex:1;min-inline-size:0;min-height:44px;margin:0;padding:0;border:0;background:transparent;color:#3d3830;font:inherit}
 .memory-corridor input::-webkit-search-cancel-button{display:none}
 
-.memory-corridor-stage{position:relative;isolation:isolate;overflow:hidden;border-radius:18px}
+.memory-corridor-stage{position:relative;isolation:isolate;overflow:hidden;border-radius:2px}
 .memory-corridor-scene{display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none}
 /* Soft light beam on the pavilion: indicates the way into next month. */
 .memory-pavilion-beam{position:absolute;z-index:1;left:63.5%;top:2%;width:15%;height:24%;pointer-events:none;
@@ -36,10 +36,8 @@
 
 /* A short horizontal note lets the illustrated staircase stay the focus. */
 .memory-scroll{
-  margin:10px 1px 0;padding:10px 14px 11px;border:1px solid #d6c6aa;border-radius:9px;
-  color:#3f443a;background:
-    linear-gradient(96deg,#f8f1e5 24%,#f8f1e5eb 76%,#f8f1e5c9),
-    #f8f1e5 url('./assets/memory-scroll-paper.webp') center 59%/cover no-repeat;
+  margin:10px 1px 0;padding:10px 14px 11px;border:none;border-radius:2px;
+  color:var(--text-primary);background-color:transparent;
   font-family:"Qijian Scroll Kai","Kaiti SC",KaiTi,serif;
 }
 .memory-scroll-head{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid #d5c5a7}
@@ -79,3 +77,20 @@
 .memory-snow i{position:absolute;top:-4px;border-radius:50%;background:#fff;box-shadow:0 0 4px rgba(255,255,255,.8);animation:memory-snow-fall linear infinite}
 @keyframes memory-snow-fall{to{transform:translate(-18px,110vh)}}
 @media(prefers-reduced-motion:reduce){.memory-snow{display:none}}
+
+/* 212 记忆回廊：雪字去粗黑底线/底边半截黑条；纪事卡去暖米底圆角，通透断角 */
+.memory-corridor .memory-snow-toggle{min-inline-size:44px;min-block-size:44px;padding:0;border:none!important;border-radius:2px;background-color:transparent!important;background-image:none!important;box-shadow:none!important;text-decoration:none!important;font-weight:400;color:var(--text-secondary);opacity:.75}
+.memory-corridor .memory-snow-toggle::after,.memory-corridor .memory-snow-toggle::before{content:none!important;background:none!important}
+.memory-corridor .memory-snow-toggle[aria-pressed=true]{color:var(--text-primary);opacity:1;font-weight:400;text-decoration:none!important}
+.memory-corridor .memory-scroll{border:none!important;border-radius:2px;background-color:transparent!important;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%)!important;background-position:top center,bottom center,left center,right center;background-size:calc(100% - 12px) 1px,calc(100% - 12px) 1px,1px calc(100% - 12px),1px calc(100% - 12px);background-repeat:no-repeat;--bc-color:var(--skin-line-color,var(--border-color));box-shadow:none;color:var(--text-primary)}
+.memory-corridor .memory-scroll-head{border-block-end:1px solid var(--skin-line-divider,var(--divider-color))}
+.memory-corridor .memory-scroll-title strong{color:var(--text-primary);font-weight:600}
+.memory-corridor .memory-scroll-title i{background-color:transparent;color:var(--text-primary);border:1px solid var(--skin-line-color,var(--border-color));border-radius:2px}
+.memory-corridor .memory-scroll .memory-scroll-month .soft-select>button.soft-select-trigger{min-block-size:var(--ui-control-height,32px);background-color:transparent!important;background-image:none!important;border:none!important;box-shadow:none!important;color:var(--text-secondary)}
+.memory-corridor .memory-scroll-text{background-color:transparent!important;background-image:none!important;border:none!important;box-shadow:none!important;color:var(--text-primary)}
+.memory-corridor .memory-scroll-copy strong{color:var(--text-primary)}
+.memory-corridor .memory-scroll-copy .memory-scroll-excerpt{color:var(--text-secondary)}
+.memory-corridor .memory-scroll-date{border-block-start:1px solid var(--skin-line-divider,var(--divider-color));color:var(--text-secondary)}
+.memory-corridor-search[data-open]{background-color:#fff;border:none;border-radius:2px;backdrop-filter:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.memory-corridor .memory-corridor-search button{min-inline-size:44px;min-block-size:44px;background-color:transparent!important;background-image:none!important;border:none!important;box-shadow:none!important;color:var(--text-secondary)}
+.memory-corridor-stage{border-radius:2px}

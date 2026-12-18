@@ -63,15 +63,15 @@ export const AppTopBar = memo(function AppTopBar(props: AppTopBarProps) {
         : props.settingsDetail
           ? props.gingerbread ? <div className="qj-top-title qj-settings-detail-title"><strong>{title}</strong></div> : <span className="qj-settings-header-space" aria-hidden="true"/>
           : <div className="qj-top-title"><strong>{title}</strong></div>}
-    {view === 'chat' && <div className="qj-chat-header-actions" role="group" aria-label="聊天快捷入口">
-      <button type="button" className="qj-icon qj-chat-phone" aria-label="打开小手机" title="小手机"
-        onClick={actions.onOpenPhone}><IconSmartphone size={17}/></button>
-      <button type="button" className="qj-icon" aria-label="情绪看板" title="情绪看板"
-        onClick={actions.onOpenMood}><IconActivity size={17}/></button>
-      {props.hasWorkflow && <button type="button" className="qj-icon" aria-label="自主生活" title="自主生活"
-        onClick={actions.onOpenWorkflow}><IconWorkflow size={17}/></button>}
-      {props.nextChatAssistant && <button type="button" className="qj-icon qj-switch-assistant" aria-label="切换助手" title={'切换到' + props.nextChatAssistantName}
-        onClick={actions.onSwitchAssistant}><IconSwitch size={17}/></button>}
+    {view === 'chat' && <div className="qj-chat-header-actions qj-chat-quick-bar" role="group" aria-label="聊天快捷入口">
+      <button type="button" className="qj-icon qj-chat-phone qj-chat-quick-btn" aria-label="打开小手机" title="小手机"
+        onClick={actions.onOpenPhone}><IconSmartphone size={17}/><span className="qj-chat-quick-label" aria-hidden="true">手机</span></button>
+      <button type="button" className="qj-icon qj-chat-quick-btn" aria-label="情绪看板" title="情绪看板"
+        onClick={actions.onOpenMood}><IconActivity size={17}/><span className="qj-chat-quick-label" aria-hidden="true">情绪</span></button>
+      {props.hasWorkflow && <button type="button" className="qj-icon qj-chat-quick-btn" aria-label="自主生活" title="自主生活"
+        onClick={actions.onOpenWorkflow}><IconWorkflow size={17}/><span className="qj-chat-quick-label" aria-hidden="true">生活</span></button>}
+      {props.nextChatAssistant && <button type="button" className="qj-icon qj-switch-assistant qj-chat-quick-btn" aria-label="切换助手" title={'切换到' + props.nextChatAssistantName}
+        onClick={actions.onSwitchAssistant}><IconSwitch size={17}/><span className="qj-chat-quick-label" aria-hidden="true">切换</span></button>}
     </div>}
     {props.nextChatAssistant && (view === 'phone-call' || view === 'phone-mood' || view === 'memory-space' || view === 'album') &&
       <button type="button" className="qj-switch-assistant qj-action" aria-label="切换助手" title={'切换到' + props.nextChatAssistantName}

@@ -1,6 +1,6 @@
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {useEffect,useState,type FormEvent} from 'react'
-import {IconBack,IconCheck,IconClock,IconMoon,IconPlus,IconRefresh,IconWorkflow} from './icons'
+import {IconBack,IconCheck,IconClock,IconMoon,IconRefresh,IconWorkflow,QjChevron,QjPlusIcon} from './icons'
 import {SoftSelect} from './SoftSelect'
 import {TimeSelect} from './TimeSelect'
 import {confirmDialog} from './uiDialog'
@@ -102,7 +102,7 @@ function WorkflowList({people,scope,defaultAssistant,onTrialRun}:{people:{id:str
     {form&&<WorkflowForm form={form} setForm={setForm} people={people} saveForm={saveForm}/>}
     {!cards.length&&!form&&<p className="workflow-note workflow-empty">现在没有任何工作流。聊起来时他们会自己定。</p>}
     {cards.map((w:any)=><WorkflowCard key={w.assistantId+':'+w.id} w={w} onOpen={()=>setOpenKey(w.assistantId+':'+w.id)} onToggle={()=>toggle(w)}/>)}
-    {!form&&<button type="button" className="qj-btn-primary workflow-create" aria-label="新建工作流" onClick={openNew}><IconPlus size={16}/>新建工作流</button>}
+    {!form&&<button type="button" className="qj-btn-primary workflow-create" aria-label="新建工作流" onClick={openNew}><span className="workflow-create-plus" aria-hidden="true"><QjPlusIcon size={16}/></span><span className="workflow-create-label">新建工作流</span></button>}
   </section>
 }
 
@@ -201,10 +201,10 @@ function WorkflowNodeGraph({w,trial,onBack,onToggle,onTrial,onEdit,onDelete,form
     </div>
     {trial&&trial!=='running'&&<p className="workflow-note" role="status">{trial}</p>}
     {form&&<WorkflowForm form={form} setForm={setForm} people={people} saveForm={saveForm}/>}
-    {!!w.steps?.length&&<details className="workflow-receipt"><summary>步骤详情<span className="workflow-receipt-arrow"/></summary>
+    {!!w.steps?.length&&<details className="workflow-receipt"><summary><span className="qj-disclosure-label">步骤详情</span><QjChevron/></summary>
       <div className="workflow-receipt-content"><ol>{w.steps.map((st:any,i:number)=><li key={i}><p className="workflow-receipt-text">{st.text}</p></li>)}</ol></div>
     </details>}
-    {!!w.runs?.length&&<details className="workflow-receipt"><summary>执行记录<span className="workflow-receipt-arrow"/></summary>
+    {!!w.runs?.length&&<details className="workflow-receipt"><summary><span className="qj-disclosure-label">执行记录</span><QjChevron/></summary>
       <div className="workflow-receipt-content"><ol>{[...w.runs].reverse().map((r:any,i:number)=><li key={i}>
         <b>{fmtAt(r.at)}{r.trial?' · 试运行':''}{r.failed?' · 没跑成':''}</b>
         <small>调用工具 {r.toolCalls||0} 次{r.nextWakeAt?' · 下次唤醒 '+fmtAt(r.nextWakeAt):''}</small>

@@ -10,11 +10,10 @@
 .qj-notebook-head small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-caption);color:var(--text-secondary)}
 .qj-notebook-body{min-block-size:0;overflow:auto;overscroll-behavior:contain;padding-block-end:var(--space-2)}
 .qj-notebook-list{display:grid;gap:var(--space-1);list-style:none;margin:0;padding:0}
-.qj-notebook-list>li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;min-inline-size:0;
-  border-radius:var(--radius-control);background:var(--bg-subtle);color:var(--text-primary)}
+.qj-notebook-list>li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;min-inline-size:0;border-radius:var(--radius-control);background-color:transparent;color:var(--text-primary)}
 .qj-notebook-preview{
   min-inline-size:0;min-block-size:2rem;display:flex;align-items:start;gap:var(--space-1);padding:var(--space-half,2px) var(--space-2);
-  text-align:start;font:inherit;font-size:var(--type-caption);line-height:1.25;color:inherit;background:transparent;border:0;cursor:pointer
+  text-align:start;font:inherit;font-size:var(--type-caption);line-height:1.25;color:inherit;background-color:transparent;border:0;cursor:pointer
 }
 .qj-notebook-preview> :last-child{flex:none}
 .qj-notebook-snippet{min-inline-size:0;flex:1;display:flex;align-items:baseline;gap:var(--space-1)}
@@ -23,8 +22,8 @@
 .qj-notebook-row-actions{display:flex;flex-direction:column;align-items:center}
 .qj-notebook-manage{display:flex;justify-content:flex-end;gap:var(--space-1)}
 .qj-notebook .qj-icon{
-  flex:none;min-inline-size:2rem;min-block-size:2rem;border:0;background:transparent;color:var(--text-primary)
+  flex:none;min-inline-size:2rem;min-block-size:2rem;border:0;background-color:transparent;color:var(--text-primary)
 }
 .qj-notebook-body .qj-dialog-body{margin:var(--space-2) 0}
-.qj-notebook .ui-dialog-input textarea{background:var(--field-bg,var(--bg-surface));border-color:var(--border-color);border-radius:var(--radius-control)}
+.qj-notebook .ui-dialog-input textarea{background-color:transparent;border-color:var(--border-color);border-radius:var(--radius-control)}
 .qj-notebook .qj-dialog-actions>button{--dialog-surface:var(--bg-surface);--dialog-outline:var(--border-color)}

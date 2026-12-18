@@ -99,18 +99,7 @@ html,body,#root{
 }
 
 /* 手机菜单：实白、不透底；打开时隐藏入口按钮，避免与菜单内容重叠。 */
-.shell .mobile-menu-toggle{
-  top:calc(var(--app-safe-top,0px) + 8px)!important;
-  left:12px!important;
-  min-width:36px!important;
-  height:36px!important;
-  padding:0 10px!important;
-  border:1px solid var(--minimal-line-strong)!important;
-  border-radius:8px!important;
-  background:var(--surface)!important;
-  color:#222!important;
-  box-shadow:none!important;
-}
+.shell .mobile-menu-toggle{top:calc(var(--app-safe-top,0px) + 8px)!important;left:12px!important;min-width:36px!important;height:36px!important;padding:0 10px!important;border:1px solid var(--minimal-line-strong)!important;border-radius:2px!important;background:var(--surface)!important;color:#222!important;box-shadow:none!important}
 .shell .mobile-menu-toggle.moved{
   opacity:0!important;
   pointer-events:none!important;
@@ -135,13 +124,7 @@ html,body,#root{
 }
 .shell .sidebar-section,
 .shell .sidebar-combined-card,
-.shell .sidebar-assistant-card{
-  background:var(--surface)!important;
-  border:0!important;
-  border-radius:0!important;
-  box-shadow:none!important;
-  padding:0!important;
-}
+.shell .sidebar-assistant-card{background:var(--surface)!important;border:0!important;border-radius:0!important;box-shadow:none;padding:0!important}
 .shell .sidebar-nav-row,
 .shell .sidebar-conv-row,
 .shell .sidebar-assistant-tool{
@@ -226,32 +209,18 @@ html,body,#root{
   border-radius:50%!important;
 }
 .shell .calendar-card,
-.shell .chat-entry{
-  border-radius:0!important;
-  box-shadow:none!important;
-}
+.shell .chat-entry{border-radius:0!important;box-shadow:none}
 
 /* 表单：白底 + 一条边框，不做大块浅色卡。 */
 .shell input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
 .shell textarea,
-.shell select{
-  background:var(--surface)!important;
-  color:#222!important;
-  border:1px solid var(--minimal-line-strong)!important;
-  border-radius:7px!important;
-  box-shadow:none!important;
-}
+.shell select{background:var(--surface)!important;color:#222!important;border:1px solid var(--minimal-line-strong)!important;border-radius:2px!important;box-shadow:none}
 .shell input:not([type=checkbox]):focus,
 .shell textarea:focus,
-.shell select:focus{
-  border-color:#888!important;
-  outline:none!important;
-}
+.shell select:focus{--bc-color:#888!important;outline:none!important}
 
 /* 按钮默认文字化；主操作保留最小必要边框。 */
-.shell button{
-  box-shadow:none!important;
-}
+.shell button{box-shadow:none}
 .shell .settings-back,
 .shell .worldbook-back,
 .shell .vendor-kelivo-back,
@@ -265,13 +234,7 @@ html,body,#root{
 .shell .vendor-submit,
 .shell .ledger-add,
 .shell .widget-save,
-.shell .mep-save{
-  min-height:38px!important;
-  border:1px solid #222!important;
-  border-radius:7px!important;
-  background:#222!important;
-  color:#fff!important;
-}
+.shell .mep-save{min-height:var(--ui-control-height,32px)!important;border:none;border-radius:2px!important;background:#222!important;color:#fff!important;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 
 /* 图片图标：固定中性黑灰，不参与主题染色。 */
 .shell img[aria-hidden="true"]{
@@ -336,15 +299,7 @@ html,body,#root{
 }
 .shell .vendor-kelivo-key-card,
 .shell .vendor-detail-section,
-.shell .vendor-kelivo-section{
-  border:0!important;
-  border-bottom:1px solid var(--minimal-line)!important;
-  border-radius:0!important;
-  background:var(--surface)!important;
-  box-shadow:none!important;
-  padding-left:2px!important;
-  padding-right:2px!important;
-}
+.shell .vendor-kelivo-section{border:0!important;border-bottom:1px solid var(--minimal-line)!important;border-radius:0!important;background:var(--surface)!important;box-shadow:none;padding-left:2px!important;padding-right:2px!important}
 
 /* 弹层/半屏保留白色实体面，避免“透明看见后面”。 */
 .shell .widget-sheet,
@@ -387,9 +342,7 @@ html,body,#root{
 .shell [class*="-card"],
 .shell [class*="-tile"],
 .shell [class*="-panel"],
-.shell [class*="-box"]{
-  box-shadow:none!important;
-}
+.shell [class*="-box"]{box-shadow:none}
 .shell .theme-tile,
 .shell .theme-setting-tabs,
 .shell .theme-tab-panel,
@@ -405,12 +358,7 @@ html,body,#root{
 .shell .character-editor,
 .shell .usage-panel,
 .shell .request-stats-card,
-.shell .chat-summary-card{
-  background:var(--surface)!important;
-  border:0!important;
-  border-radius:0!important;
-  box-shadow:none!important;
-}
+.shell .chat-summary-card{background:var(--surface)!important;border:0!important;border-radius:0!important;box-shadow:none}
 .shell .theme-tile,
 .shell .theme-character-note,
 .shell .backup-files,
@@ -431,14 +379,7 @@ html,body,#root{
   margin:0!important;
 }
 .shell .theme-setting-tabs button,
-.shell .theme-tile{
-  width:100%!important;
-  min-height:44px!important;
-  padding:10px 2px!important;
-  text-align:left!important;
-  border-bottom:1px solid var(--minimal-line)!important;
-  border-radius:0!important;
-}
+.shell .theme-tile{width:100%!important;min-height:var(--ui-control-height,32px)!important;padding:10px 2px!important;text-align:left!important;border-bottom:1px solid var(--minimal-line)!important;border-radius:0!important}
 .shell .theme-setting-tabs button.active,
 .shell .theme-tile.selected{
   background:var(--surface)!important;
@@ -450,28 +391,13 @@ html,body,#root{
 .shell .memory-auto-option,
 .shell .backup-file,
 .shell .world-entry,
-.shell .mcp-connection{
-  background:var(--surface)!important;
-  border:0!important;
-  border-bottom:1px solid var(--minimal-line)!important;
-  border-radius:0!important;
-  box-shadow:none!important;
-}
+.shell .mcp-connection{background:var(--surface)!important;border:0!important;border-bottom:1px solid var(--minimal-line)!important;border-radius:0!important;box-shadow:none}
 
 /* 不再显示“主题色块式”图标底座。 */
 .shell .settings-row-icon,
 .shell .sidebar-link-icon,
 .shell .vendor-model-brand,
-.shell .account-mark{
-  width:auto!important;
-  height:auto!important;
-  min-width:22px!important;
-  padding:0!important;
-  background:var(--surface)!important;
-  border:0!important;
-  border-radius:0!important;
-  box-shadow:none!important;
-}
+.shell .account-mark{width:auto!important;height:auto!important;min-width:22px!important;padding:0!important;background:var(--surface)!important;border:0!important;border-radius:0!important;box-shadow:none}
 
 /* 默认使用当前强调色，主题包可覆盖。 */
 .shell input[type="radio"]{
@@ -599,14 +525,7 @@ html,body,#root{
   background:var(--surface)!important;
   font-size:12px!important;
 }
-.shell .vendor-kelivo-search{
-  margin:0!important;
-  border-radius:0!important;
-  border-left:0!important;
-  border-right:0!important;
-  border-top:0!important;
-  box-shadow:none!important;
-}
+.shell .vendor-kelivo-search{margin:0!important;border-radius:0!important;border-left:0!important;border-right:0!important;border-top:0!important;box-shadow:none}
 .shell .vendor-kelivo-provider-list,
 .shell .vendor-key-manager-stats,
 .shell .vendor-key-manager-list{
@@ -774,26 +693,7 @@ html,body{
   margin:2px 0 8px!important;
   box-sizing:border-box!important;
 }
-.shell .settings-detail>.settings-subnav button.subnav-row{
-  display:flex!important;
-  align-items:center!important;
-  justify-content:center!important;
-  width:100%!important;
-  min-width:0!important;
-  max-width:100%!important;
-  height:40px!important;
-  min-height:40px!important;
-  padding:0 6px!important;
-  box-sizing:border-box!important;
-  border:0!important;
-  border-bottom:1px solid var(--minimal-line)!important;
-  border-radius:0!important;
-  background:var(--surface)!important;
-  color:#777!important;
-  overflow:hidden!important;
-  white-space:nowrap!important;
-  text-overflow:ellipsis!important;
-}
+.shell .settings-detail>.settings-subnav button.subnav-row{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;min-width:0!important;max-width:100%!important;height:var(--ui-control-height,32px)!important;min-height:var(--ui-control-height,32px)!important;padding:0 6px!important;box-sizing:border-box!important;border:0!important;border-bottom:1px solid var(--minimal-line)!important;border-radius:0!important;background:var(--surface)!important;color:#777!important;overflow:hidden!important;white-space:nowrap!important;text-overflow:ellipsis!important}
 .shell .settings-detail>.settings-subnav button.subnav-row.active{
   border-bottom:2px solid #222!important;
   background:var(--surface)!important;
@@ -830,20 +730,7 @@ html,body{
 /* 字体、圆角、美化包、字号都变成普通白底分区，用横线分开。 */
 .shell .theme-settings .theme-tab-panel,
 .shell .theme-settings .theme-pack-block,
-.shell .theme-settings .theme-fontctl{
-  display:block!important;
-  width:100%!important;
-  max-width:100%!important;
-  min-width:0!important;
-  margin:0!important;
-  padding:12px 0!important;
-  border:0!important;
-  border-bottom:1px solid var(--minimal-line)!important;
-  border-radius:0!important;
-  background:var(--surface)!important;
-  box-shadow:none!important;
-  box-sizing:border-box!important;
-}
+.shell .theme-settings .theme-fontctl{display:block!important;width:100%!important;max-width:100%!important;min-width:0!important;margin:0!important;padding:12px 0!important;border:0!important;border-bottom:1px solid var(--minimal-line)!important;border-radius:0!important;background:var(--surface)!important;box-shadow:none;box-sizing:border-box!important}
 .shell .theme-settings .theme-tab-panel>label{
   display:block!important;
   width:100%!important;
@@ -902,19 +789,7 @@ html,body{
   margin:0!important;
   padding:0!important;
 }
-.shell .theme-settings .theme-pack-row{
-  display:flex!important;
-  width:100%!important;
-  min-width:0!important;
-  margin:0!important;
-  padding:10px 0!important;
-  border:0!important;
-  border-bottom:1px solid #f0f0f0!important;
-  border-radius:0!important;
-  background:var(--surface)!important;
-  box-shadow:none!important;
-  box-sizing:border-box!important;
-}
+.shell .theme-settings .theme-pack-row{display:flex!important;width:100%!important;min-width:0!important;margin:0!important;padding:10px 0!important;border:0!important;border-bottom:1px solid #f0f0f0!important;border-radius:0!important;background:var(--surface)!important;box-shadow:none;box-sizing:border-box!important}
 .shell .theme-settings .theme-pack-main{
   display:flex!important;
   flex:1 1 auto!important;
@@ -944,15 +819,13 @@ html,body{
 .shell input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
 .shell textarea,
 .shell select{
-  border-radius:var(--radius,7px)!important;
+  border-radius:2px!important;
 }
 .shell .primary,
 .shell .vendor-submit,
 .shell .ledger-add,
 .shell .widget-save,
-.shell .mep-save{
-  border-radius:var(--radius,7px)!important;
-}
+.shell .mep-save{border-radius:2px!important}
 
 
 /* 6.5 圆角控件增加实时样例，明确滑杆实际控制范围。 */
@@ -979,16 +852,8 @@ html,body{
   line-height:1!important;
   white-space:nowrap!important;
 }
-.shell .theme-radius-preview-button{
-  border:1px solid #222!important;
-  background:#222!important;
-  color:#fff!important;
-}
-.shell .theme-radius-preview-field{
-  border:1px solid var(--minimal-line-strong)!important;
-  background:var(--surface)!important;
-  color:#555!important;
-}
+.shell .theme-radius-preview-button{border:none;background:#222!important;color:#fff!important;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.shell .theme-radius-preview-field{border:none;background:var(--surface)!important;color:#555!important;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .shell .theme-radius-preview-bubble{
   border:1px solid var(--minimal-line)!important;
   background:#f5f5f5!important;
@@ -1018,30 +883,8 @@ html,body{
   background:var(--surface)!important;
   border-bottom:1px solid var(--minimal-line)!important;
 }
-.shell .model-edit-page .mep-head .mep-save{
-  width:36px!important;
-  min-width:36px!important;
-  height:36px!important;
-  min-height:36px!important;
-  padding:0!important;
-  border:0!important;
-  border-radius:0!important;
-  background:var(--surface)!important;
-  color:#222!important;
-  display:grid!important;
-  place-items:center!important;
-}
-.shell .model-edit-page .mep-head .mep-close{
-  width:36px!important;
-  min-width:36px!important;
-  height:36px!important;
-  min-height:36px!important;
-  padding:0!important;
-  border:0!important;
-  background:var(--surface)!important;
-  display:grid!important;
-  place-items:center!important;
-}
+.shell .model-edit-page .mep-head .mep-save{width:36px!important;min-width:36px!important;height:var(--ui-control-height,32px)!important;min-height:var(--ui-control-height,32px)!important;padding:0!important;border:0!important;border-radius:0!important;background:var(--surface)!important;color:#222!important;display:grid!important;place-items:center!important}
+.shell .model-edit-page .mep-head .mep-close{width:36px!important;min-width:36px!important;height:var(--ui-control-height,32px)!important;min-height:var(--ui-control-height,32px)!important;padding:0!important;border:0!important;background:var(--surface)!important;display:grid!important;place-items:center!important}
 
 /* 供应商模型左侧图标：只约束裁剪窗口，不再强行压缩整张 sprite 图片。 */
 .shell .vendor-model-brand{
@@ -1090,23 +933,5 @@ html,body{
   gap:6px!important;
   flex-wrap:wrap!important;
 }
-.shell .vendor-actions-text button{
-  display:inline-flex!important;
-  align-items:center!important;
-  justify-content:center!important;
-  gap:4px!important;
-  width:auto!important;
-  min-width:58px!important;
-  height:34px!important;
-  padding:0 9px!important;
-  border:1px solid var(--minimal-line-strong)!important;
-  border-radius:6px!important;
-  background:var(--surface)!important;
-  color:#222!important;
-  font-size:11px!important;
-}
-.shell .vendor-actions-text button.danger{
-  color:#a33!important;
-  border-color:#e5c8c8!important;
-  background:var(--surface)!important;
-}
+.shell .vendor-actions-text button{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:4px!important;width:auto!important;min-width:58px!important;height:34px!important;padding:0 9px!important;border:none;border-radius:2px!important;background:var(--surface)!important;color:#222!important;font-size:11px!important;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.shell .vendor-actions-text button.danger{color:#a33!important;--bc-color:#e5c8c8!important;background:var(--surface)!important}

@@ -1,9 +1,6 @@
 .qj-subscriptions{display:grid;gap:var(--ui-section-gap);min-width:0;color:var(--text-primary)}
 .qj-subscriptions :is(.sub-channel,.sub-auth-card,.sub-account-card){min-width:0;display:grid;gap:var(--space-2)}
-.qj-subscriptions :is(.sub-auth-card,.sub-account-card){
-  padding:var(--space-2);background:var(--bg-surface);
-  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
-}
+.qj-subscriptions :is(.sub-auth-card,.sub-account-card){padding:var(--space-2);background:var(--bg-surface);border:none;border-radius:var(--radius-control);--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .qj-subscriptions .sub-channel-head,
 .qj-subscriptions .sub-account-head,
 .qj-subscriptions .sub-actions,
@@ -14,19 +11,10 @@
 .qj-subscriptions .sub-account-identity{display:grid;gap:var(--space-1);min-width:0;flex:1}
 .qj-subscriptions .sub-account-identity b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-body)}
 .qj-subscriptions :is(.sub-state,.sub-notice,small){margin:0;color:var(--text-secondary);font-size:var(--type-caption);line-height:var(--ui-copy-line);overflow-wrap:anywhere}
-.qj-subscriptions button{
-  display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1);
-  min-height:var(--ui-control-height);padding:0 var(--space-2);
-  color:var(--text-primary);background:var(--bg-surface);
-  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
-  box-shadow:var(--shadow-none);font-size:var(--type-caption);max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;
-}
+.qj-subscriptions button{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1);min-height:var(--ui-control-height);padding:0 var(--space-2);color:var(--text-primary);background:var(--bg-surface);border:none;border-radius:var(--radius-control);box-shadow:var(--shadow-none);font-size:var(--type-caption);max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .qj-subscriptions button:disabled{color:var(--text-secondary);opacity:.55}
 .qj-subscriptions button.sub-icon{padding:0;min-width:var(--ui-control-height)}
-.qj-subscriptions .sub-quotas{
-  display:grid;gap:var(--space-4);padding:var(--space-2);
-  background:var(--bg-subtle);border:var(--border-width) var(--border-style) var(--divider-color);border-radius:var(--radius-control);
-}
+.qj-subscriptions .sub-quotas{display:grid;gap:var(--space-4);padding:var(--space-2);background-color:transparent;border:none;border-radius:var(--radius-control);--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .qj-subscriptions .sub-quota>strong{font-weight:550}
 .qj-subscriptions .sub-quota small:last-child{margin-inline-start:auto;text-align:end}
 .qj-subscriptions .sub-quota{min-width:0;font-size:var(--type-caption);font-variant-numeric:tabular-nums;display:grid;gap:var(--space-1)}
@@ -53,11 +41,7 @@
 .sub-model-option:last-child{border-bottom:0}
 .sub-model-option>span{min-inline-size:0;overflow-wrap:anywhere}
 .qj-subscriptions summary{color:var(--text-secondary);font-size:var(--type-caption);padding-block:var(--space-1);cursor:pointer}
-.qj-subscriptions .sub-input-row input{
-  flex:1;min-width:0;min-height:var(--ui-control-height);padding:0 var(--space-2);
-  color:var(--text-primary);background:var(--bg-surface);border:var(--border-width) var(--border-style) var(--border-color);
-  border-radius:var(--radius-control);font-size:var(--type-caption);
-}
+.qj-subscriptions .sub-input-row input{flex:1;min-width:0;min-height:var(--ui-control-height);padding:0 var(--space-2);color:var(--text-primary);background:var(--bg-surface);border:none;border-radius:var(--radius-control);font-size:var(--type-caption)}
 .provider-dialog.device-card .device-code{display:block;margin-block:var(--space-2);font-size:var(--type-title);font-weight:650;letter-spacing:.12em;font-variant-numeric:tabular-nums;color:var(--text-primary);user-select:all}
 .provider-dialog.device-card .device-status{display:block;margin:0;color:var(--text-secondary);font-size:var(--type-caption);overflow-wrap:anywhere}
 
@@ -71,3 +55,10 @@
 .qj-subscriptions .sub-add{flex:none}
 .qj-subscriptions .sub-quota span{min-inline-size:0;overflow-wrap:anywhere}
 .provider-dialog.device-card .device-code{overflow-wrap:anywhere}
+
+/* 212 +登录/添加账号与账号动作：断角、无灰底 */
+.qj-subscriptions button{min-block-size:var(--ui-control-height,32px);padding:0 10px;border:none!important;border-radius:2px;background-color:transparent;box-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.qj-subscriptions button.sub-icon{background-image:none;padding:0;inline-size:var(--ui-control-height,32px)}
+.qj-subscriptions .sub-add{font-weight:650}
+.qj-subscriptions :is(.sub-auth-card,.sub-account-card,.sub-quotas){background-color:transparent;border:none;border-radius:2px;box-shadow:none}
+.qj-subscriptions .sub-models>summary::after{content:none!important}

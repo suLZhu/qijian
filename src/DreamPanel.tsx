@@ -5,6 +5,7 @@ import type { MemorySourceConversation } from './memorySource.mjs'
 import {readLocalAuto,writeLocalAuto} from './memoryLocalOrganize.mjs'
 import { chooseDialog, confirmDialog } from './uiDialog'
 import {TimeSelect} from './TimeSelect'
+import {QjChevron} from './icons'
 
 const modeLabel = {full:'完整模式',basic:'基础模式',offline:'未完成',local:'旧本机夜记','night-dream':'夜梦回响'}
 const subjects = {user:'用户动态画像',assistant:'助手关系成长',relationship:'相处潜规则'}
@@ -77,27 +78,27 @@ export function DreamPanel({person,conversations=[],onRun,diagnostic=false}:{
       if(persisted.dreamEnabled!==schedule.dreamEnabled||persisted.dreamTime!==schedule.dreamTime){setError('未能保存该助手的夜记时间。');return}
       setSchedule(persisted);setScheduleSaved(true);setError('')
     }}>
-      <label><input type="checkbox" className="ui-switch" checked={schedule.dreamEnabled}
-        onChange={event=>{setSchedule({...schedule,dreamEnabled:event.target.checked});setScheduleSaved(false)}}/>每晚定时做梦</label>
-      <span>每天 <TimeSelect label="做梦时间" value={schedule.dreamTime}
-        onChange={dreamTime=>{setSchedule({...schedule,dreamTime});setScheduleSaved(false)}}/></span>
+      <label className="qj-switch-row"><span className="qj-switch-row-label">每晚定时做梦</span><input type="checkbox" className="ui-switch" checked={schedule.dreamEnabled}
+        onChange={event=>{setSchedule({...schedule,dreamEnabled:event.target.checked});setScheduleSaved(false)}}/></label>
+      <div className="qj-field-row"><span className="qj-field-row-label">每天做梦时间</span><TimeSelect label="做梦时间" value={schedule.dreamTime}
+        onChange={dreamTime=>{setSchedule({...schedule,dreamTime});setScheduleSaved(false)}}/></div>
       <button type="submit">保存做梦时间</button>
       <small>每晚到点各做一篇梦，像日记记在夜梦回响；用这位助手自己的模型与人格，素材取白天对话与记忆。梦是虚构，不进记忆检索、不提炼成事实，旧梦保留。当天到点且栖间在运行时执行，失败会重试。</small>
       {scheduleSaved&&<small role="status">做梦时间已保存。</small>}
     </form>}
     {onRun && <button type="button" disabled={busy} onClick={()=>void run()}>{busy ? '做梦中…' : '立即做一个梦'}</button>}
     {latest?.counts && <p>合并 {latest.counts.merged} · 归档 {latest.counts.archived||0} · 关联 {latest.counts.linked} · 摘要 {latest.summaryCount||0}</p>}
-    {!!data?.relations.length && <details><summary>事实关联</summary><ul>{data.relations.map(row=><li key={row.id}>
+    {!!data?.relations.length && <details><summary><span className="qj-disclosure-label">事实关联</span><QjChevron/></summary><ul>{data.relations.map(row=><li key={row.id}>
       {({merge:'已合并',observe:'疑似同一事件',link:'已关联'})[row.decision as 'merge'|'observe'|'link']} · 证据 {row.evidenceMessageIds.join('、')}
     </li>)}</ul></details>}
     {!diagnostic && data && <>
-      <details><summary>私密梦境回顾（{data.notes.length}）</summary>
+      <details><summary><span className="qj-disclosure-label">私密梦境回顾</span><small>{data.notes.length} 篇</small><QjChevron/></summary>
         {data.notes.map(note=><article key={note.id}><small>{new Date(note.createdAt).toLocaleString('zh-CN')} · {note.kind==='local-sketch'?'旧本机夜记':note.kind==='night-dream'?'夜梦回响':'梦境'}</small><p>{note.monologue}</p><p>{note.summary}</p></article>)}
       </details>
-      {Object.entries(subjects).map(([subject,title])=><details key={subject}><summary>{title}</summary>
+      {Object.entries(subjects).map(([subject,title])=><details key={subject}><summary><span className="qj-disclosure-label">{title}</span><QjChevron/></summary>
         {data.traits.filter(trait=>trait.subject===subject).map(trait=><article key={trait.id}>
           <p>{trait.statement} · {status[trait.status]}</p>
-          <details><summary>来源证据（{trait.evidenceMessageIds.length}）</summary>
+          <details><summary><span className="qj-disclosure-label">来源证据</span><small>{trait.evidenceMessageIds.length} 条</small><QjChevron/></summary>
             {trait.evidence.map(ref=>{
               const session=conversations.find(item=>item.id===ref.sessionId)
               const message=session?.messages.find(item=>item.id===ref.id)

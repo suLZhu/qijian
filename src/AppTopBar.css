@@ -12,7 +12,7 @@
 .qj-chat-header-actions>.qj-icon{
   --qj-action-height:max(44px,var(--ui-control-height));
   inline-size:var(--qj-action-height);min-inline-size:var(--qj-action-height);
-  padding:0;margin:0;background:var(--transparent);border:0;box-shadow:none;
+  padding:0;margin:0;background-color:var(--transparent);border:0;box-shadow:none;
 }
 @media(max-width:22rem){
   .qj-preview-chat .qj-chat-topbar{gap:var(--space-half);padding-inline:max(var(--space-1),var(--qj-safe-left)) max(var(--space-1),var(--qj-safe-right));--qj-chat-icon:28px}

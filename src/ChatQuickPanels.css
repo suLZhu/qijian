@@ -27,7 +27,7 @@
 }
 .qj-composer>.qj-tools-panel{
   position:relative;inset:auto;z-index:auto;max-block-size:none;
-  padding:var(--space-1) 0 0;border:0;border-radius:0;background:var(--transparent);box-shadow:none
+  padding:var(--space-1) 0 0;border:0;border-radius:0;background-color:var(--transparent);box-shadow:none
 }
 .qj-attachment-actions{
   display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);min-inline-size:0;
@@ -35,9 +35,9 @@
 .qj-attachment-actions .qj-quick-tool{
   min-inline-size:0;min-block-size:max(48px,var(--ui-control-height));padding:var(--space-half) 1px;border:0;
   display:grid;place-items:center;align-content:center;gap:var(--space-half);
-  border-radius:var(--radius-control);background:var(--transparent);color:var(--text-primary);cursor:pointer;
+  border-radius:var(--radius-control);background-color:var(--transparent);color:var(--text-primary);cursor:pointer;
 }
-.qj-attachment-actions .qj-quick-tool:active{background:var(--bg-subtle)}
+.qj-attachment-actions .qj-quick-tool:active{background-color:transparent}
 .qj-quick-tool-label{font-size:var(--type-meta);line-height:var(--ui-copy-line)}
 .qj-chat-quick-panels>.qj-binding-tray{
   display:flex;flex-direction:column;overflow:hidden;gap:var(--space-half);
@@ -45,7 +45,7 @@
 }
 .qj-binding-tray>header{flex:none}
 .qj-binding-title{min-inline-size:0;display:flex;align-items:baseline;gap:6px}
-.qj-binding-gear{display:inline-flex;align-items:center;align-self:center;padding:2px;border:0;background:transparent;color:var(--text-secondary);cursor:pointer}
+.qj-binding-gear{display:inline-flex;align-items:center;align-self:center;padding:2px;border:0;background-color:transparent;color:var(--text-secondary);cursor:pointer}
 .qj-binding-title>small{min-inline-size:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text-secondary);font-size:var(--type-meta)}
 .qj-binding-body{min-block-size:0;overflow:auto;overscroll-behavior:contain}
 .qj-binding-tray .world-mcp-matrix.binding-list{
@@ -94,4 +94,4 @@
 .qj-binding-tray .binding-light.is-warn{background:var(--warning)}
 .qj-binding-tray .binding-light.is-bad{background:var(--danger)}
 .qj-binding-tray .binding-light.is-off{background:var(--border-color)}
-.qj-binding-tray .binding-switch{inline-size:44px;block-size:24px}
+.qj-binding-tray .binding-switch{inline-size:40px;block-size:22px}

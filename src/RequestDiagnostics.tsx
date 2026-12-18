@@ -2,7 +2,7 @@ import {useEffect,useState,type ReactNode} from 'react'
 import {apiFetch,isLocalMode} from './apiBase.mjs'
 import {DreamPanel} from './DreamPanel'
 import {getGenDebugLog} from './generationDebug.mjs'
-import {IconChevronRight,IconRefresh} from './icons'
+import {IconRefresh,QjChevron} from './icons'
 import {loadDiagLogs,formatDiagSummary,type DiagSnapshot} from './requestDiag.mjs'
 import {loadToolDebug} from './toolDebug.mjs'
 import './RequestDiagnostics.css'
@@ -87,7 +87,7 @@ function DiagnosticEntry({row}:{row:Row}){
         {row.purpose&&<span title={row.purpose}>{row.purpose}</span>}
       </span>
       {row.status&&<small className={row.failed?'request-diagnostic-danger':undefined}>{row.status}</small>}
-      <IconChevronRight className="request-diagnostic-chevron" size={14}/>
+      <QjChevron className="request-diagnostic-chevron"/>
     </summary>
     {expanded&&<pre>{row.detail()}</pre>}
   </details>
@@ -100,7 +100,7 @@ function DiagnosticGroup({id,title,count,failures,children}:{id:string;title:str
       <span className="request-diagnostic-title">{title}</span>
       {Boolean(failures)&&<small className="request-diagnostic-danger">{failures} 条失败</small>}
       {count!==undefined&&<small>{count} 条</small>}
-      <IconChevronRight className="request-diagnostic-chevron" size={16}/>
+      <QjChevron className="request-diagnostic-chevron"/>
     </summary>
     {expanded&&<div className="request-diagnostic-content">{children}</div>}
   </details>
@@ -113,7 +113,7 @@ function ToolDebugSection(){
     onToggle={e=>{const next=e.currentTarget.open;setOpen(next);if(next)setRows(loadToolDebug(localStorage))}}>
     <summary><span className="request-diagnostic-title">工具调用调试</span>
       <small>MCP 原始/转换/发送定义 · 参数 · 返回 · 来源</small>
-      <IconChevronRight className="request-diagnostic-chevron" size={16}/></summary>
+      <QjChevron className="request-diagnostic-chevron"/></summary>
     {open&&<div className="request-diagnostic-content">
       {!rows.length&&<p className="request-diagnostic-note">暂无工具调试记录（调用一次工具后这里会出现，已脱敏）</p>}
       {rows.slice(0,20).map(row=><details key={row.id} className="request-diagnostic-row">
@@ -121,7 +121,7 @@ function ToolDebugSection(){
           <span className="request-diagnostic-meta"><time>{compactDiagnosticTime(row.at)}</time>
           <span>{row.source} · 第{row.round}轮</span></span>
           <small className={row.status==='failed'?'request-diagnostic-danger':undefined}>{row.deduped?'已去重':row.status}</small>
-          <IconChevronRight className="request-diagnostic-chevron" size={14}/></summary>
+          <QjChevron className="request-diagnostic-chevron"/></summary>
         <pre>{JSON.stringify(row,null,2)}</pre>
       </details>)}
     </div>}
@@ -169,7 +169,7 @@ export function RequestDiagnostics({person,lastRouteInfo}:{person:string;lastRou
       <DreamPanel key={person} person={person} diagnostic/>
       {audit&&<details className="request-diagnostic-row"><summary>
         <span className="request-diagnostic-title">记忆迁移对账</span>
-        <IconChevronRight className="request-diagnostic-chevron" size={14}/>
+        <QjChevron className="request-diagnostic-chevron"/>
       </summary><pre>{audit}</pre></details>}
     </DiagnosticGroup>}
   </section>

@@ -6,15 +6,13 @@
   --settings-control-height:28px;
   --media-field-width:60%;
   box-sizing:border-box;
-  background:var(--transparent);
+  background-color:var(--transparent);
   color:var(--text-primary);
 }
 body.base-ui .settings-form.media-settings > :is(label,.settings-form-row) {
   padding:var(--settings-row-padding) !important;
 }
-.settings-form.media-settings :is(.settings-form-heading,label,.settings-form-row,.settings-form-details) {
-  border-color:var(--divider-color);
-}
+.settings-form.media-settings :is(.settings-form-heading,label,.settings-form-row,.settings-form-details) {--bc-color:var(--divider-color)}
 .media-settings .settings-form-heading h2 { font-size:var(--type-title); }
 .media-settings .settings-form-heading p {
   margin:var(--space-1) 0 0;
@@ -62,30 +60,9 @@ body.base-ui .settings-form.media-settings > :is(label,.settings-form-row) {
   min-block-size:calc(var(--settings-control-height) + var(--space-3));
   white-space:pre-wrap;
 }
-.media-settings .media-model-entry {
-  position:relative;
-  display:flex;
-  align-items:center;
-  min-height:var(--settings-control-height);
-  border:var(--border-width) var(--border-style) var(--border-color);
-  border-radius:var(--radius-control);
-  background:var(--qj-form-field-fill,var(--bg-surface));
-}
-.media-settings .media-model-entry:focus-within { border-color:var(--accent-color); }
-.settings-form.media-settings .media-model-entry > input {
-  box-sizing:border-box;
-  width:0;
-  flex:1;
-  min-width:0;
-  border:0!important;
-  background:var(--transparent)!important;
-  outline:0!important;
-  box-shadow:var(--shadow-none)!important;
-  color:var(--text-primary);
-  padding:var(--space-1) var(--space-2)!important;
-  font-size:var(--type-caption);
-  text-overflow:ellipsis;
-}
+.media-settings .media-model-entry {position:relative;display:flex;align-items:center;min-height:var(--settings-control-height);border:none;border-radius:var(--radius-control);background:var(--qj-form-field-fill,var(--bg-surface));--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.media-settings .media-model-entry:focus-within {--bc-color:var(--accent-color)}
+.settings-form.media-settings .media-model-entry > input {box-sizing:border-box;width:0;flex:1;min-width:0;border:0!important;background-color:var(--transparent)!important;outline:0!important;box-shadow:none;color:var(--text-primary);padding:var(--space-1) var(--space-2)!important;font-size:var(--type-caption);text-overflow:ellipsis}
 .media-settings .media-model-options { position:static;flex:none;width:auto; }
 .media-settings .media-model-options .soft-select-trigger {
   width:var(--settings-control-height);
@@ -93,7 +70,7 @@ body.base-ui .settings-form.media-settings > :is(label,.settings-form-row) {
   justify-content:center;
   padding:0!important;
   border:0!important;
-  background:var(--transparent)!important;
+  background-color:var(--transparent)!important;
 }
 .media-settings .media-model-options .soft-select-trigger > span { display:none; }
 .media-settings .media-model-options .soft-select-option > span {
@@ -110,19 +87,7 @@ body.base-ui .settings-form.media-settings > :is(label,.settings-form-row) {
 }
 /* Match the app's settings scope without modifying other tool panels. */
 :is(.qj-page .tool-panel,.qj-page) .settings-form.media-settings :is(.media-settings-actions,.speech-preset-row) > button:not(.soft-select-trigger):not(.soft-select-option),
-.settings-form.media-settings :is(.media-settings-actions,.speech-preset-row) > button {
-  box-sizing:border-box;
-  min-block-size:var(--settings-control-height);
-  padding:var(--space-1) var(--space-3);
-  border:var(--border-width) var(--border-style) var(--border-color);
-  border-radius:var(--radius-control);
-  background:var(--bg-surface);
-  color:var(--text-primary);
-  box-shadow:var(--shadow-none);
-  font:inherit;
-  font-size:var(--type-caption);
-  white-space:nowrap;
-}
+.settings-form.media-settings :is(.media-settings-actions,.speech-preset-row) > button {box-sizing:border-box;min-block-size:var(--settings-control-height);padding:var(--space-1) var(--space-3);border:none;border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);box-shadow:var(--shadow-none);font:inherit;font-size:var(--type-caption);white-space:nowrap}
 .settings-form.media-settings .media-settings-actions > button:disabled { opacity:.55;cursor:not-allowed; }
 .settings-form.media-settings .media-settings-notice {
   margin:0 0 var(--space-2);
@@ -162,5 +127,9 @@ body.base-ui .settings-form.media-settings > :is(label,.settings-form-row) {
 .speech-key-entry > button {
   flex:none;min-inline-size:2.75rem;min-block-size:var(--settings-control-height);padding-inline:var(--space-1);
   border:0;border-left:var(--border-width) var(--border-style) var(--border-color);
-  background:var(--transparent);color:var(--text-primary);font-size:var(--type-caption);cursor:pointer;
+  background-color:var(--transparent);color:var(--text-primary);font-size:var(--type-caption);cursor:pointer;
 }
+
+/* 212 保存配置等媒体动作：断角次按钮（首个实心） */
+.settings-form.media-settings :is(.media-settings-actions,.speech-preset-row)>button{min-block-size:var(--ui-control-height,32px);padding:0 10px;border:none!important;border-radius:2px;background-color:transparent;box-shadow:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.settings-form.media-settings .media-settings-actions>button:first-child{background-color:var(--skin-accent,var(--accent));background-image:none;color:var(--skin-accent-text,#fff);font-weight:650}

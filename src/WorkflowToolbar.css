@@ -6,7 +6,7 @@
 .workflow-assistant-strip{display:flex;flex:1;min-inline-size:0;overflow-x:auto;gap:var(--space-1)}
 .workflow-assistant-strip button,.qj-settings-page .qj-workflow-create{
   display:inline-flex;align-items:center;justify-content:center;min-block-size:var(--ui-control-height);
-  border:0;background:var(--transparent);color:var(--text-secondary);font:inherit;font-size:var(--type-caption);cursor:pointer
+  border:0;background-color:var(--transparent);color:var(--text-secondary);font:inherit;font-size:var(--type-caption);cursor:pointer
 }
 .workflow-assistant-strip button{min-inline-size:0;max-inline-size:70%;flex:0 0 auto;padding:var(--space-1) var(--space-2);border-block-end:var(--border-width) var(--border-style) var(--transparent)}
 .workflow-assistant-strip button span{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

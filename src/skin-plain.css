@@ -1,36 +1,44 @@
-/* 211 皮肤层（Skin）：未来主题唯一允许覆盖的文件。
+/* 212 皮肤层（Skin）：未来主题唯一允许覆盖的文件。
    只负责色彩变量与边框材质插槽，不含任何布局几何。
-   当前为极简素胚底（Plain Base）：高对比中性色，任何元素绝不隐身。
+   当前为全白一镜到底素胚：页面/画布纯白，容器与控件透明，
+   只有浮层弹窗（--skin-bg-overlay）保留纯白底，避免透出下层内容。
    未来皮肤（蜡笔手绘线/蕾丝花边线/深色荧光线）只需替换 --skin-*，
    边框材质走 --skin-border-image 九宫格插槽（见 base-layout.css
-   .qj-broken-box 的 border-image 分支）。
+   .qj-broken-box 的 border-image 分支）；全局画布贯穿槽为
+   --skin-canvas-bg，未来皮肤换画布只改这一处即可全站贯穿。
    与 src/plainBase.ts 的 PLAIN_SKIN / plainBaseStyle() 保持一致：
    JS 注入负责覆盖旧主题变量名，本文负责 --skin-* 插槽默认值。 */
 :root{
-  /* 素胚色彩变量 */
-  --skin-bg-page:#F7F7F5;
-  --skin-bg-surface:#FFFFFF;
-  --skin-bg-control:#FFFFFF;
-  --skin-bg-subtle:#EFEFED;
+  /* 全白画布：页面与全局贯穿槽同值，容器/控件透明，浮层纯白 */
+  --skin-canvas-bg:#FFFFFF;
+  --skin-bg-page:#FFFFFF;
+  --skin-bg-surface:transparent;
+  --skin-bg-control:transparent;
+  --skin-bg-overlay:#FFFFFF;
+  /* 旧「浅灰底」槽保留名字但映射透明：选中/次级面不再出现灰块 */
+  --skin-bg-subtle:transparent;
   --skin-text-primary:#1F1F1F;
   --skin-text-secondary:#595959;
   --skin-text-muted:#8C8C8C;
-  --skin-accent:#2C2C2C;
+  --skin-accent:#1F1F1F;
   --skin-accent-text:#FFFFFF;
   --skin-success:#2F7D4A;
   --skin-danger:#C24136;
 
-  /* 开关与滑块高对比轨道（杜绝浅色隐身） */
-  --skin-switch-off-bg:#D9D9D5;
-  --skin-switch-off-border:#BDBDB8;
-  --skin-switch-on-bg:#2C2C2C;
+  /* 开关：关=透明轨+1px 清晰边框+灰滑块，开=实心轨+白滑块 */
+  --skin-switch-off-bg:transparent;
+  --skin-switch-off-border:#B8B8B2;
+  --skin-switch-on-bg:#1F1F1F;
+  --skin-switch-thumb-on:#FFFFFF;
+  --skin-switch-thumb-off:#B8B8B2;
+  /* 兼容旧名：默认指开状态白滑块 */
   --skin-switch-thumb:#FFFFFF;
-  --skin-slider-track:#D4D4CF;
+  --skin-slider-track:#D4D4D0;
 
   /* 线条与材质插槽（未来蜡笔风/蕾丝风只需替换此处变量或 border-image） */
-  --skin-line-color:#C8C8C2;
-  --skin-line-active:#2C2C2C;
-  --skin-line-divider:#E5E5E0;
+  --skin-line-color:#D4D4D0;
+  --skin-line-active:#1F1F1F;
+  --skin-line-divider:#EAEAE6;
   --skin-line-width:1px;
   --skin-corner-gap:10px;
   --skin-border-image:none;

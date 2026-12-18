@@ -36,7 +36,7 @@ body.base-ui .qj-preview[data-settings-surface]{
 
 .qj-preview[data-settings-surface] button.qj-settings-switch-assistant{
   --qj-skin-face-bg:var(--transparent);
-  background:var(--transparent);border:0;box-shadow:none;
+  background-color:var(--transparent);border:0;box-shadow:none;
   min-block-size:var(--ui-control-height);padding-inline:var(--space-1);
   color:var(--text-primary);
 }
@@ -64,15 +64,13 @@ body.base-ui .qj-preview[data-settings-surface]{
   border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
   background-color:var(--qj-form-field-fill);
 }
-.qj-preview[data-settings-surface] .settings-preset-field:focus-within{border-color:var(--accent-color)}
-.qj-preview[data-settings-surface] .settings-preset-field > input{
-  flex:1;inline-size:0;border:0!important;box-shadow:none!important;background:transparent!important;outline:0;
-}
+.qj-preview[data-settings-surface] .settings-preset-field:focus-within{--bc-color:var(--accent-color)}
+.qj-preview[data-settings-surface] .settings-preset-field > input{flex:1;inline-size:0;border:0!important;box-shadow:none;background-color:transparent!important;outline:0}
 
 /* Supplier details: plain metadata and two icon buttons directly on the sheet. */
 .qj-preview[data-settings-surface] .vendor-kelivo-model-page{--vendor-brand-fill:transparent;}
 .qj-preview[data-settings-surface] .vendor-kelivo-model-page :is(.vendor-model-brand,.model-chip){
-  background:var(--transparent);border:0;box-shadow:none;
+  background-color:var(--transparent);border:0;box-shadow:none;
 }
 .qj-preview[data-settings-surface] .vendor-kelivo-model-page .model-chip{padding-inline:0}
 .qj-preview[data-settings-surface] .vendor-kelivo-model-page .model-chip + .model-chip{
@@ -86,6 +84,6 @@ body.base-ui .qj-preview[data-settings-surface]{
 }
 .qj-preview[data-settings-surface] .vendor-kelivo-model-page .vendor-model-card:last-child{border-block-end:0!important}
 .qj-preview[data-settings-surface] .vendor-kelivo-model-page .vendor-kelivo-bottomdock button{
-  background:var(--transparent);border:0;box-shadow:none;
+  background-color:var(--transparent);border:0;box-shadow:none;
 }
 .qj-preview[data-settings-surface] .vendor-kelivo-model-page .vendor-kelivo-bottomdock button::before{content:none}
