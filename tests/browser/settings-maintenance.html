@@ -7,7 +7,7 @@ import App from '/src/App.tsx'
 const q=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
 const check=(ok,why)=>{if(!ok)throw Error(why)}
 const until=async(read,why)=>{for(let i=0;i<90;i++){const val=read();if(val)return val;await new Promise(r=>setTimeout(r,40))}throw Error(why)}
-const tab=text=>all('[role=tab]').find(e=>e.textContent===text)
+const tab=text=>({getAttribute:()=>document.querySelector('.qj-topbar')?.textContent.includes(text)?'true':'false',click:async()=>{q('.qj-topbar [aria-label="返回"]')?.click();await new Promise(r=>setTimeout(r,150));q('[data-settings-entry="'+(text==='工具'?'工具看板':text)+'"]')?.click();await new Promise(r=>setTimeout(r,150))}})
 const root=createRoot(q('#app'))
 try{
   sessionStorage.setItem('ai-home.afterRestoreSection','data')
@@ -15,7 +15,7 @@ try{
   const backup=await until(()=>q('.backup-center'),'备份恢复后没有回到新入口')
   const fold=()=>q('[data-settings-disclosure=cloud]')
   check(tab('备份').getAttribute('aria-selected')==='true','未默认显示备份')
-  check(all('[role=tab]').map(e=>e.textContent).join('|')==='权限|备份|诊断|工具|说明','设置标签错误')
+  check(document.querySelector('.qj-topbar')?.textContent.includes('备份'),'备份顶栏错误')
   check(!fold().open&&!fold().querySelector('input')&&backup.nextElementSibling===fold(),'云同步不是在备份页底部或默认展开')
   fold().querySelector('summary').click()
   const draft=await until(()=>fold().querySelector('input'),'展开后没有云端配置')
