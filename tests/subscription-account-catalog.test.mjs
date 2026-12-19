@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {accountVendorId,applyAccountCatalog,reconcileAccountCatalog,removeAccountCatalog,subscriptionToken,matchGrokLogin,mergeGrokAccounts,applyMergedAccountCatalog} from '../src/subscriptionAccountCatalog.mjs'
+import {accountVendorId,applyAccountCatalog,reconcileAccountCatalog,removeAccountCatalog,subscriptionToken,matchGrokLogin,mergeGrokAccounts,applyMergedAccountCatalog,reconcileSubscriptionVendors} from '../src/subscriptionAccountCatalog.mjs'
 import {normalizeSubscriptions} from '../src/subscriptionChannels.mjs'
 import {routeRequestParams} from '../src/modelRoutes.mjs'
 import {resolveChatAccess,syncVendorProfiles} from '../src/vendors.mjs'
@@ -69,4 +69,21 @@ test('confirmed Grok repair keeps the active credential, old model binding and a
   const cleared=applyMergedAccountCatalog(rotated,rows,{...owner,pickedModels:[]})
   assert.deepEqual(syncVendorProfiles(cleared,[]),[])
   assert.equal(mergeGrokAccounts(grokVendors,[{...grokRows[0],identity:'other@test.invalid'},grokRows[1]],'fresh','old'),undefined)
+})
+
+test('35 旧订阅槽位丢标记时归一回订阅，不删 Key 与模型勾选',()=>{
+  const subs=normalizeSubscriptions([{id:'g1',channelId:'grok',vendorId:'sub-grok-g1',vendorKeyId:'k1',loggedIn:true,pickedModels:['grok-4.5']}])
+  const legacy={id:'sub-xai',name:'Grok / xAI',endpoint:'https://api.x.ai/v1',enabled:true,
+    keys:[{id:'old-key',value:'fixture'}],models:[{id:'grok-4.5',name:'grok-4.5',selected:true}]}
+  const ordinary={id:'custom-1',name:'我的中转',endpoint:'https://relay.example/v1',enabled:true,keys:[],models:[]}
+  const openai={id:'openai',name:'OpenAI',enabled:true,keys:[],models:[]}
+  const out=reconcileSubscriptionVendors([legacy,ordinary,openai],subs)
+  assert.equal(out[0].subscription,true)
+  assert.equal(out[0].subscriptionChannel,'grok')
+  assert.deepEqual(out[0].keys,legacy.keys)
+  assert.deepEqual(out[0].models,legacy.models)
+  assert.equal(out[1],ordinary,'普通供应商不动')
+  assert.equal(out[2],openai,'内置 OpenAI 行不动')
+  // 无订阅时不归一，用户手动配置保留为普通供应商
+  assert.equal(reconcileSubscriptionVendors([legacy],[])[0],legacy)
 })

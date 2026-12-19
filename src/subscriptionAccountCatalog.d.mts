@@ -14,3 +14,4 @@ export function mergeGrokAccounts(vendors: Vendor[], subscriptions: Subscription
 export type SubscriptionDevice = {code:string;userCode:string;url:string;expiresAt:number;interval:number;target:string;attempt:string}
 export const PENDING_SUBSCRIPTION_DEVICE_KEY: string
 export function readPendingSubscriptionDevice(storage?: Storage): SubscriptionDevice | null
+export function reconcileSubscriptionVendors(vendors: Vendor[], subscriptions: SubscriptionAccount[]): Vendor[]

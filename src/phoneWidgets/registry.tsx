@@ -5,7 +5,7 @@ import {GomokuGame} from './GomokuGame'
 import {hasMeaningfulWidgetHtml,isGomokuTitle,widgetRenderKind} from './gomoku.mjs'
 import {normalizeSandboxConfig} from '../sandboxWidget.mjs'
 import type {AlbumPhoto} from '../albumStore.mjs'
-import type {ReactNode} from 'react'
+import {useState,type ReactNode} from 'react'
 import type {DreamNote} from '../dreamStore.mjs'
 import type {PhoneSize,WidgetItem} from '../phoneGrid.mjs'
 import {DreamWidget} from './dream'
@@ -13,6 +13,21 @@ import {MemoryWidget} from './memory'
 
 type WidgetContext={person:string;id:string;note?:Pick<DreamNote,'monologue'|'summary'>;photo?:AlbumPhoto|null;open:(tab:'river'|'dream'|'album')=>void;state:WidgetItem['state'];setState:(state:WidgetItem['state'])=>void;onEvent?:WidgetBridge}
 type WidgetDefinition={label:string;sizes:readonly PhoneSize[];render?:(context:WidgetContext)=>ReactNode;normalizeState?:(input:unknown)=>Record<string,unknown>}
+// 36：存量 HTML 被旧版吞掉的组件恢复页——不渲染棋盘冒充，
+// 一键发消息给对应助手，请他用 update 原位重发（ID/存档保留）。
+export const WIDGET_REPAIR_EVENT='qijian:widget-repair-request'
+function BrokenWidget({person,id,title}:{person:string;id:string;title:string}){
+  const [sent,setSent]=useState(false)
+  return <section className="qj-widget-broken" aria-label={title+'需要恢复'}>
+    <b>{title}</b>
+    <p>这个组件的内容被旧版本吞掉了，只剩标题，所以打开会串成别的样子。本地存档还在，让助手把内容重新发一次就能原位恢复，不用删掉重建。</p>
+    <button type="button" disabled={sent} onClick={()=>{
+      window.dispatchEvent(new CustomEvent(WIDGET_REPAIR_EVENT,{detail:{person,widgetId:id,title}}))
+      setSent(true)
+    }}>{sent?'已发给助手，等他重发':'一键请助手重发恢复'}</button>
+  </section>
+}
+
 export const phoneWidgets:Record<string,WidgetDefinition>={
   dream:{label:'夜梦回响',sizes:['2×1','2×2','4×2','4×4'],render:({note,open})=><DreamWidget note={note} open={()=>open('dream')}/>},
   memory:{label:'记忆空间',sizes:['1×1','2×1','2×2','4×2','4×4'],render:({open})=><MemoryWidget open={()=>open('river')}/>},
@@ -28,7 +43,12 @@ export const phoneWidgets:Record<string,WidgetDefinition>={
     const hasHtml=hasMeaningfulWidgetHtml(cfg?.html,cfg?.js)
     if(!hasHtml&&(raw?.game==='gomoku'||isGomokuTitle(title)))return {title,...(emoji?{emoji}:{}),game:'gomoku',...(raw?.config===undefined?{}:{config:raw.config})}
     return {title,...(emoji?{emoji}:{}),config:normalizeSandboxConfig(raw?.config)}
-  },render:({person,id,state,onEvent})=>widgetRenderKind(state)==='gomoku'?<GomokuGame key={person+':'+id} person={person} id={id} onEvent={onEvent}/>:<CustomSandboxWidget person={person} id={id} state={state} onEvent={onEvent}/>},
+  },render:({person,id,state,onEvent})=>{
+    const kind=widgetRenderKind(state)
+    if(kind==='gomoku')return <GomokuGame key={person+':'+id} person={person} id={id} onEvent={onEvent}/>
+    if(kind==='broken')return <BrokenWidget person={person} id={id} title={String((state as {title?:unknown})?.title||'自定义微件')}/>
+    return <CustomSandboxWidget person={person} id={id} state={state} onEvent={onEvent}/>
+  }},
 }
 export const defaultPhoneLayout:WidgetItem[]=[
   {id:'dream',type:'dream',size:'4×2',x:0,y:0,hidden:false,state:{}},

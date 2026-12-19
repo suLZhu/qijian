@@ -15,7 +15,7 @@ import {readLife,setCheckpoint,peekCheckpoint,ackCheckpoint,failCheckpoint,nextW
 import {migrateWorkflowsToAlarms,WORKFLOW_RETIRED_NOTE} from './workflowRetirement.mjs'
 import {scheduleAutonomyWake} from './autonomyWake.mjs'
 import {subscriptionNeedsRefresh,refreshSubscriptionToken} from './subscriptionRefresh.mjs'
-import {applyMergedAccountCatalog} from './subscriptionAccountCatalog.mjs'
+import {applyMergedAccountCatalog, reconcileSubscriptionVendors} from './subscriptionAccountCatalog.mjs'
 import {dispatchPulseCall} from './pulseCallDispatch.mjs'
 import {requestIncomingAssistantCall} from './phoneCallEvents'
 import {claimHomePhraseRefresh,finishHomePhraseRefresh,releaseHomePhraseRefresh,PULSE_SURFACE_EVENT,publishPulseSurface,readPulseSurface,readPulseThreads,recordPulseLock} from './pulseSurfaces.mjs'
@@ -73,7 +73,7 @@ const MediaSettings = lazy(() => import('./MediaSettings').then(module => ({ def
 import { readWeatherContext } from './weatherContext.mjs'
 import { recordMediaUsage, requestUsageSource, usageSite, type LedgerRound } from './usageLedger.mjs'
 import { recordTokenLedgerUsage } from './tokenLedger.mjs'
-import { ERROR_LOG_EVENT, formatErrorEntry, loadErrorLog, type ErrorLogEntry } from './safeMode.mjs'
+import { ERROR_LOG_EVENT, formatErrorEntry, loadErrorLog, recordUserNotice, type ErrorLogEntry } from './safeMode.mjs'
 import {createChatToolMountPlan,TOOL_LOOKUP} from './chatToolMountPlan.mjs'
 import {buildCapabilities,CAPABILITIES_TOOL} from './capabilities.mjs'
 import { addTurnTokens, estimateTokenText, estimateToolFollowup, estimateTurnTokens, zeroTurnTokens, type TurnTokens } from './chatTurnTokens'
@@ -510,14 +510,15 @@ export default function App() {
     try {
       const ack = Number(localStorage.getItem('qijian.errorAck.v1')) || 0
       const latest = loadErrorLog(localStorage)[0]
-      return latest && latest.at > ack ? latest : null
+      return latest && latest.at > ack && !/^(提示弹窗|横幅提示|聊天报错)/.test(latest.source||'') ? latest : null
     } catch { return null }
   })
   const [errorCopied, setErrorCopied] = useState(false)
   useEffect(()=>{
     const onError = (event: Event) => {
       const entry = (event as CustomEvent).detail as ErrorLogEntry
-      if (entry?.message) { setErrorNotice(entry); setErrorCopied(false) }
+      // 35：提示弹窗/横幅提示本身常驻可见，只记诊断不重复弹横幅。
+      if (entry?.message && !/^(提示弹窗|横幅提示|聊天报错)/.test(entry.source||'')) { setErrorNotice(entry); setErrorCopied(false) }
     }
     window.addEventListener(ERROR_LOG_EVENT, onError)
     return ()=>window.removeEventListener(ERROR_LOG_EVENT, onError)
@@ -590,7 +591,9 @@ export default function App() {
   const [modelProfiles, setModelProfiles] = useState<ModelProfile[]>(() => normalizeProfiles(read<unknown>(MODEL_PROFILES_KEY, [])))
   const [bindings, setBindings] = useState<Record<Person,PersonBinding>>(() => normalizeBindings(read<unknown>(BINDINGS_KEY, null), assistantStateIds(assistants,read<unknown>(BINDINGS_KEY,null))))
   // 供应商与 Key 只落本机；聊天窗口「设置页勾选池」决定哪些世界书 / MCP 会出现在图标面板。
-  const [vendors, setVendors] = useState<Vendor[]>(() => normalizeVendors(read<unknown>(VENDORS_KEY, null)))
+  const [vendors, setVendors] = useState<Vendor[]>(() => reconcileSubscriptionVendors(
+    normalizeVendors(read<unknown>(VENDORS_KEY, null)),
+    normalizeSubscriptions(read<unknown>(SUBSCRIPTION_STORAGE_KEY, []))))
   function synthesizeForAssistant(assistantId:Person,text:string,signal?:AbortSignal) {
     return synthesizeConfiguredSpeech({vendors,text,assistantId,signal})
   }
@@ -624,6 +627,7 @@ export default function App() {
     if(!message){setChatErrorState(current=>current?.scope===scope?null:current);return}
     // A late failure from a different conversation may update its own messages,
     // but it must not replace the error banner in the conversation being read.
+    recordUserNotice(message,'聊天报错')
     if(scope===currentScope)setChatErrorState({scope,message})
   },[])
 
@@ -965,6 +969,9 @@ export default function App() {
   useEffect(() => { if (!activeTool) return; const un = pushBackHandler(() => { const fromSettings = toolReturnToSettings; setActiveTool(''); if (fromSettings) { setPage('settings'); setToolReturnToSettings(false) } return true }); return un }, [activeTool, toolReturnToSettings])
   // 云端凭证失效后自动切回本地模式的一次性横幅文案（非空即显示，可手动关闭）。
   const [fallbackNotice, setFallbackNotice] = useState('')
+  // 35：常驻横幅类失败提示也记入应用报错，关掉后诊断页还能回看原文。
+  useEffect(()=>{ if(themeNotice)recordUserNotice(themeNotice,'横幅提示 · 主题') },[themeNotice])
+  useEffect(()=>{ if(fallbackNotice)recordUserNotice(fallbackNotice,'横幅提示 · 连接') },[fallbackNotice])
   // 首启动不再弹「连接服务器」向导：没有配置地址时默认进入本地模式
   // （LocalBackend 应答全部 /api/*，开箱即用）。云同步地址是设置页里的可选项。
   const [inbox,setInbox] = useState<InboxMessage[]>([])
@@ -1043,6 +1050,7 @@ export default function App() {
   const [cloudReady, setCloudReady] = useState(false)
   const [apiKeysReady, setApiKeysReady] = useState(false)
   const [cloudStatus, setCloudStatus] = useState<'loading'|'saving'|'saved'|'error'>('loading')
+  useEffect(()=>{ if(cloudStatus==='error')recordUserNotice(isLocalMode()?'本地保存失败，请检查浏览器存储空间':'云端暂不可用，本地数据已保留','横幅提示 · 保存') },[cloudStatus])
   const cloudSaveInFlight = useRef(false)
   // 启动保存基线：cloudReady 首次翻真时内存状态就是刚从本机/云端读回的
   // 状态，立刻再 PUT 一份回去纯属白占主线程（假大库 4x 节流实测整包
@@ -4295,6 +4303,21 @@ export default function App() {
     if(authStatus==='signedIn'&&cloudReady)flushWorkflowOutput()
   },[conversations,authStatus,cloudReady])
 
+  // 36：存量组件恢复页一键请助手重发——发一条真消息到对应助手，
+  // 要求用 phone_widget_mount update 按原 id 重发 HTML 原位恢复。
+  useEffect(()=>{
+    const onRepair=(event:Event)=>{
+      const detail=(event as CustomEvent<{person?:string;widgetId?:string;title?:string}>).detail
+      if(!detail?.person||!detail.widgetId)return
+      const title=String(detail.title||'自定义微件').slice(0,40)
+      setPerson(detail.person);setPage('phone');setChatOpen(true);setActiveTool('')
+      void sendRef.current('小手机组件「'+title+'」的内容被旧版本吞掉了，只剩标题，打开会串成棋盘。本地存档还在。请你用 phone_widget_mount 的 operation=update、id='+detail.widgetId+' 把这个组件的 HTML 重新发一次原位恢复（不要新建、不要删存档），发完告诉我一声。',[],{assistantId:detail.person})
+    }
+    window.addEventListener('qijian:widget-repair-request',onRepair)
+    return()=>window.removeEventListener('qijian:widget-repair-request',onRepair)
+  // send 读最新状态经 ref 链，监听只挂一次
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[])
   const respondToPhoneWidget:WidgetBridge=async(event,signal)=>{
     const owner=event.person
     const target=event.actor??owner
@@ -4323,18 +4346,29 @@ export default function App() {
     const cancel=()=>call.abort(signal?.reason)
     if(signal?.aborted)return null
     signal?.addEventListener('abort',cancel,{once:true})
-    const alarm=window.setTimeout(()=>call.abort(),10_000)
+    const alarm=window.setTimeout(()=>call.abort(),isGomoku&&event.kind==='user_action'?45_000:15_000)
     try{
-      const response=await requestAuxiliaryModel(target,{stream:false,temperature:0.35,max_tokens:200,messages:[
-        {role:'system',content:'你是 '+displayName(target)+'。'+(style?'表达参考：'+style+'。':'')+rules},
-        {role:'user',content:JSON.stringify({event:event.kind,action:event.action,state:event.state})}
-      ]},undefined,isGomoku?'五子棋互动':'小手机互动',call.signal)
-      if(!response.ok)return null
-      const data=await response.json()
-      const raw=data?.choices?.[0]?.message?.content??data?.choices?.[0]?.text
-      if(typeof raw!=='string'||raw.length>2000)return null
-      const cmd=JSON.parse(raw.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i,'$1'))
-      return isGomoku?normalizeWidgetCommand(cmd,'gomoku'):normalizeWidgetCommand(cmd,'custom')
+      // 36：回招曾 max_tokens=200+10 秒超时，思考模型来不及/写不完
+      // JSON 就被判失败、棋盘改走本地 AI，看着像没和助手玩。
+      // 放宽额度与时限，解析失败对落子重试一次，只认 JSON 对象段。
+      for(let attempt=0;attempt<(isGomoku&&event.kind==='user_action'?2:1);attempt++){
+        const response=await requestAuxiliaryModel(target,{stream:false,temperature:0.35,max_tokens:isGomoku?1200:200,messages:[
+          {role:'system',content:'你是 '+displayName(target)+'。'+(style?'表达参考：'+style+'。':'')+rules+(attempt?' 上一次回复没解析出合法 JSON，这次只输出 JSON 本身，不要解释。':'')},
+          {role:'user',content:JSON.stringify({event:event.kind,action:event.action,state:event.state})}
+        ]},undefined,isGomoku?'五子棋互动':'小手机互动',call.signal)
+        if(!response.ok)continue
+        const data=await response.json()
+        const raw=data?.choices?.[0]?.message?.content??data?.choices?.[0]?.text
+        if(typeof raw!=='string'||raw.length>4000)continue
+        const jsonText=raw.match(/\{[\s\S]*\}/)?.[0]
+        if(!jsonText)continue
+        try{
+          const cmd=JSON.parse(jsonText)
+          const normalized=isGomoku?normalizeWidgetCommand(cmd,'gomoku'):normalizeWidgetCommand(cmd,'custom')
+          if(normalized)return normalized
+        }catch{/* 重试一次 */}
+      }
+      return null
     } catch{return null}
     finally{window.clearTimeout(alarm);signal?.removeEventListener('abort',cancel)}
   }

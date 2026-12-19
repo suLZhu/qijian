@@ -17,7 +17,7 @@ function winningMove(cells,cell,color){
 export function isGomokuTitle(title){
   // Recover recognizable installed games; other custom sandboxes are unchanged.
   const text=String(title??'')
-  return /五子[棋棊]|\bgomoku\b/i.test(text)&&!/规则|教程|指南|计分|排行榜|rules?|guide|tutorial|scores?/i.test(text)
+  return /五子[棋棊]|棋局|下棋|对弈|\bgomoku\b/i.test(text)&&!/规则|教程|指南|计分|排行榜|rules?|guide|tutorial|scores?/i.test(text)
 }
 
 export function hasMeaningfulWidgetHtml(html,js){
@@ -34,10 +34,15 @@ export function hasMeaningfulWidgetHtml(html,js){
 
 // 渲染分派唯一口径：有真内容 HTML 永远按自定义组件渲染，
 // 哪怕存量 state 还带着 game:'gomoku'（先棋后账本串台根因）。
+// 36：HTML 已被旧版吞掉的存量（标题不是棋、只剩 game 标记）
+// 判 'broken' 显示恢复页，绝不拿棋盘冒充账本。
 export function widgetRenderKind(state){
   const cfg=state?.config
   if(hasMeaningfulWidgetHtml(cfg?.html,cfg?.js))return 'custom'
-  return state?.game==='gomoku'?'gomoku':'custom'
+  if(state?.game!=='gomoku')return 'custom'
+  const title=String(state?.title||'').trim()
+  if(!title||isGomokuTitle(title))return 'gomoku'
+  return 'broken'
 }
 
 export function gomokuPosition(moves){

@@ -1,4 +1,5 @@
 // 应用内轻量确认、提示和输入；每个请求只可结算一次。
+import { recordUserNotice } from './safeMode.mjs'
 export type DialogOptions = {
   title?: string
   message: string
@@ -34,9 +35,9 @@ export function chooseDialog(options: DialogOptions): Promise<DialogResult> {
 }
 
 function showDialog(options: DialogOptions, signal?:AbortSignal): Promise<DialogResult> {
-  // If the page has been left, cancel rather than authorize an irreversible
-  // action using a different, unthemed native browser prompt.
-  if (!listener||signal?.aborted) return Promise.resolve(false)
+  // 35：宿主还没挂载（首次打开/升级后）时排队等它挂上，不许静默丢弃
+  // 提示——备份提醒这类弹窗曾因此一闪而过甚至根本没出现。
+  if (signal?.aborted) return Promise.resolve(false)
   return new Promise(resolve => {
     const next:DialogState = { id:++sequence, options, resolve:value=>{
       signal?.removeEventListener('abort',abort)
@@ -55,6 +56,8 @@ function showDialog(options: DialogOptions, signal?:AbortSignal): Promise<Dialog
 }
 
 export function alertDialog(message: string, title = '提示'): Promise<void> {
+  // 35：单向提示弹窗（备份提醒/导入失败等）记入应用报错，关掉也能回看。
+  recordUserNotice(message, '提示弹窗 · ' + title)
   return confirmDialog({ title, message, confirmLabel: '知道了', hideCancel: true }).then(() => {})
 }
 
@@ -63,10 +66,9 @@ export function subscribeDialog(fn: (state: DialogState | null) => void) {
   if(current)fn(current)
   return () => {
     if (listener !== fn) return
+    // 35：宿主重挂载（主题/布局切换）时保留当前与排队弹窗，
+    // 下一个宿主订阅时继续显示，不许闪一下就被结算掉。
     listener = null
-    current?.resolve(false)
-    current=null
-    for(const entry of pending.splice(0))entry.resolve(false)
   }
 }
 

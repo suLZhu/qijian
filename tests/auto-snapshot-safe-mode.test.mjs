@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { attachBackupManifest, verifyBackupManifest, canonicalJson } from '../src/backupManifest.mjs'
 import { dueSnapshotTiers, runAutoSnapshot, snapshotFileName, snapshotPrunePlan, snapshotTierFromName, readAutoSnapshotState, latestSnapshotTimes } from '../src/autoSnapshot.mjs'
 import { savePreRestoreBackup } from '../src/backupService.mjs'
-import { enterSafeMode, exitSafeMode, markBootOk, recordBootAttempt, recordCrash, lastCrash, safeModeState, loadErrorLog, recordError, clearErrorLog, formatErrorEntry } from '../src/safeMode.mjs'
+import { enterSafeMode, exitSafeMode, markBootOk, recordBootAttempt, recordCrash, lastCrash, safeModeState, loadErrorLog, recordError, clearErrorLog, formatErrorEntry, recordUserNotice } from '../src/safeMode.mjs'
 import { makeBackupEnvelope, parseBackup } from '../src/backups.mjs'
 
 function memoryStorage(seed = {}) {
@@ -167,4 +167,23 @@ test('31 报错日志：统一记录、重复合并、重启可读、可清空',
   assert.equal(loadErrorLog(storage).length, 30)
   clearErrorLog(storage)
   assert.equal(loadErrorLog(storage).length, 0)
+})
+
+test('35 用户可见提示统一进应用报错记录', () => {
+  const data = new Map()
+  globalThis.localStorage = {
+    getItem: k => data.get(k) ?? null,
+    setItem: (k, v) => data.set(k, String(v)),
+    removeItem: k => data.delete(k),
+  }
+  try {
+    recordUserNotice('今天没备份成功，上一份有效备份还在。', '提示弹窗 · 备份提醒')
+    recordUserNotice('没能复制，请重试', '短暂提示 · 复制')
+    recordUserNotice('', '短暂提示 · 空')
+    const log = loadErrorLog(globalThis.localStorage)
+    assert.equal(log.length, 2)
+    assert.equal(log[0].source, '短暂提示 · 复制')
+    assert.equal(log[1].source, '提示弹窗 · 备份提醒')
+    assert.match(log[1].message, /备份/)
+  } finally { delete globalThis.localStorage }
 })

@@ -85,8 +85,12 @@ body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-ass
 .qj-gomoku-stone{position:relative;z-index:1;width:82%;aspect-ratio:1;box-sizing:border-box;border:var(--border-width) solid var(--text-primary);border-radius:var(--radius-pill)}
 .qj-gomoku-cell[data-stone=black] .qj-gomoku-stone{background:var(--text-primary)}
 .qj-gomoku-cell[data-stone=white] .qj-gomoku-stone{background:var(--bg-surface)}
-.phone-open-widget:has(.qj-gomoku){height:auto;min-height:0}
-.chat-widget-body:has(.qj-gomoku){height:auto;max-height:none}
+.qj-widget-broken{display:grid;gap:var(--space-2);padding:var(--space-3);color:var(--text-primary)}
+.qj-widget-broken p{margin:0;color:var(--text-secondary);line-height:1.6}
+.qj-widget-broken button{justify-self:start;color:var(--text-primary);background:transparent;border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);padding:6px 12px;cursor:pointer}
+.qj-widget-broken button:disabled{opacity:.6;cursor:default}
+.phone-open-widget:has(.qj-gomoku,.qj-widget-broken){height:auto;min-height:0}
+.chat-widget-body:has(.qj-gomoku,.qj-widget-broken){height:auto;max-height:none}
 .qj-chat .qj-message:has(.chat-widget[open]){width:100%}
 .qj-chat .qj-message-content:has(.chat-widget[open]){flex:1 1 0}
 .qj-gomoku-comment{margin:0 0 var(--space-2);color:var(--text-secondary);font-size:var(--type-caption);line-height:1.4;overflow-wrap:anywhere}

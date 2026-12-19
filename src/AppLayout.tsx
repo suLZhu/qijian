@@ -3,6 +3,7 @@ import './ThemeAvatarFrames.css'
 import LaunchSplash from './LaunchSplash'
 import {writeClipboardText} from './nativeSystem.mjs'
 import {bootLog} from './bootLog.mjs'
+import {recordUserNotice} from './safeMode.mjs'
 import {useToolCalls} from './toolCalls'
 import {latestRegeneratableMessageId} from './messageOps.mjs'
 import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
@@ -436,6 +437,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const [attachmentError,setAttachmentError] = useState<{scope:string;message:string}|null>(null)
   useEffect(()=>{
     if(!attachmentError)return
+    recordUserNotice(attachmentError.message,'短暂提示 · 附件')
     const timer=window.setTimeout(()=>setAttachmentError(current=>current===attachmentError?null:current),5000)
     return ()=>window.clearTimeout(timer)
   },[attachmentError])
@@ -449,7 +451,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   async function copyMessage(content:string){
     setMessageAction(null)
     const ok=await writeClipboardText(content)
-    if(visibleChatScope.current===scope)setCopyNotice({scope,failed:!ok})
+    if(visibleChatScope.current===scope){setCopyNotice({scope,failed:!ok});if(!ok)recordUserNotice('没能复制，请重试','短暂提示 · 复制')}
   }
   const [albumNotice,setAlbumNotice]=useState<{scope:string;text:string;failed?:boolean}>()
   useEffect(()=>{
@@ -483,7 +485,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       const date=message.at?.slice(0,10)
       await addAlbumPhoto(person,blob,{note:line,...(/^\d{4}-\d{2}-\d{2}$/.test(date||'')?{date}: {})})
       setAlbumNotice({scope,text:'已存入私人相册'})
-    }catch(error){setAlbumNotice({scope,text:error instanceof Error?error.message:'无法保存照片',failed:true})}
+    }catch(error){const text=error instanceof Error?error.message:'无法保存照片';setAlbumNotice({scope,text,failed:true});recordUserNotice(text,'短暂提示 · 相册')}
     finally{savingAlbum.current.delete(id)}
   }
 
@@ -873,7 +875,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       const current=topLatest.current,app=current.phoneApp
       if(!app)return
       if(current.props.onSharePhoneWidget?.(app.owner,app.id)){current.setSharedWidget({person:app.owner,id:app.id});current.go('chat')}
-      else current.setPhoneNotice('暂时无法发到对话，请重试。')
+      else {current.setPhoneNotice('暂时无法发到对话，请重试。');recordUserNotice('暂时无法发到对话，请重试。','短暂提示 · 小手机')}
     },
   }),[])
   return <AssistantIconsContext.Provider value={assistantIconScope?props.assistantIcons:undefined}><div className={'qj-preview qj-quick-surface'+(view==='chat'?' qj-preview-chat':view==='home'?' qj-preview-home':view==='circle-chat'?' qj-preview-circle-chat':'')} data-home-scene-theme={sceneTheme} data-chat-stationery={chatStationery||undefined} data-scrapbook={scrapbook||undefined} data-radio={(assistantIconScope?(props.radioAssistant??radio):radio)||undefined} data-gingerbread={gingerbread||undefined} data-quick-edge={showShade&&view==='chat'&&shadeDocked?shadeEdge:undefined} data-paper-screen={paperScreen} data-phone-widget-page={(view==='phone'&&!!phoneApp)||undefined} data-default-flower={sceneTheme?undefined:flower} data-relief-position={reliefPosition} data-settings-surface={view==='settings'?(settingsDetail?'detail':'index'):undefined} data-theme-paper={paperSlot} data-stitch-layout={view==='circle-chat'?(props.stitchLayout??(props.appearanceStyle as Record<string,string>|undefined)?.['--bubble-stitch-layout']):undefined} data-main-nav={showBottomNav||undefined} style={{...pageStyle,...railStyle,...messageAvatarStyle(display)}}>

@@ -1,4 +1,4 @@
-import { channelById } from './subscriptionChannels.mjs'
+import { channelById, SUBSCRIPTION_CHANNELS } from './subscriptionChannels.mjs'
 import { buildSubscriptionModels, mergeAvailableModels, normalizeModelIds } from './subscriptionModels.mjs'
 
 // Newly added accounts never share a vendor slot/token with another account.
@@ -136,4 +136,27 @@ export function readPendingSubscriptionDevice(storage = globalThis.localStorage)
       !['x.ai', 'grok.com'].some(host => url.hostname === host || url.hostname.endsWith('.' + host))) return null
     return { ...row, url: url.href }
   } catch { return null }
+}
+
+// 35：旧版订阅槽位（如 Grok 的 sub-xai）可能没带 subscription 标记，
+// 或账号移除/合并时标记被清掉，于是同一订阅在供应商列表里又冒出一行
+// 「Grok / xAI 启用」。启动归一：订阅仍在时，把其槽位供应商标记回订阅
+// （只改标记，Key/模型/勾选原样保留），列表只剩订阅行。普通供应商
+// id 不以 sub- 开头，不受影响；GPT 复用的 openai 内置行也不动。
+export function reconcileSubscriptionVendors(vendors, subscriptions) {
+  const rows = (subscriptions || []).filter(a => a && !a.mergedInto)
+  if (!rows.length) return vendors
+  const legacyByChannel = new Map(SUBSCRIPTION_CHANNELS.map(c => [c.vendorId, c.id]))
+  let changed = false
+  const next = vendors.map(vendor => {
+    if (!vendor || vendor.subscription || vendor.subscriptionChannel || vendor.subscriptionAccountId) return vendor
+    if (!String(vendor.id || '').startsWith('sub-')) return vendor
+    const owner = rows.find(a => a.vendorId === vendor.id)
+      || rows.find(a => legacyByChannel.get(vendor.id) === a.channelId)
+    if (!owner) return vendor
+    changed = true
+    return { ...vendor, subscription: true, subscriptionChannel: owner.channelId,
+      subscriptionAccountId: owner.accountId || '' }
+  })
+  return changed ? next : vendors
 }

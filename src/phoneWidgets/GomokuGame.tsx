@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {widgetStorageKey} from '../widgetContext.mjs'
 import {normalizeWidgetCommand,runWidgetJob,type WidgetBridge,type WidgetEvent} from '../phoneWidgetBridge.mjs'
-import {chooseOfflineWhiteMove,GOMOKU_SIZE,gomokuBridgeState,gomokuMove,gomokuMovesFromStore,gomokuPosition,gomokuWhiteCell} from './gomoku.mjs'
+import {GOMOKU_SIZE,gomokuBridgeState,gomokuMove,gomokuMovesFromStore,gomokuPosition,gomokuWhiteCell} from './gomoku.mjs'
 
 const changed='qijian:gomoku-updated'
 const colorName={black:'黑棋',white:'白棋'}
@@ -46,7 +46,7 @@ function eventFor(person:string,id:string,game:Game,kind:WidgetEvent['kind'],suf
   return {person,widgetId:id,game:'gomoku',kind,sessionId:game.sessionId,eventId:game.sessionId+':'+suffix,
     ...(kind==='user_action'?{action:'place'}:{}),state:gomokuBridgeState(game.moves)}
 }
-function request(onEvent:WidgetBridge,event:WidgetEvent,controller=new AbortController(),timeoutMs=12000){
+function request(onEvent:WidgetBridge,event:WidgetEvent,controller=new AbortController(),timeoutMs=45000){
   return new Promise<Awaited<ReturnType<WidgetBridge>>>((resolve,reject)=>{
     const cancel=()=>{clearTimeout(timer);reject(controller.signal.reason)}
     const timer=setTimeout(()=>controller.abort(Error('互动等待超时')),timeoutMs)
@@ -74,7 +74,7 @@ function mountSession(key:string,person:string,id:string,game:Game,onEvent:Widge
     else openViews.set(jobKey,views-1)
   }
 }
-function askForWhite(key:string,person:string,id:string,game:Game,onEvent:WidgetBridge){
+function askForWhite(key:string,person:string,id:string,game:Game,onEvent:WidgetBridge,onFail?:()=>void){
   return runWidgetJob(key+':'+game.sessionId+':turn:'+game.moves.length,async()=>{
     if(!samePosition(readGame(key).game,game))return
     const controller=new AbortController()
@@ -84,12 +84,14 @@ function askForWhite(key:string,person:string,id:string,game:Game,onEvent:Widget
       try{command=normalizeWidgetCommand(await request(onEvent,eventFor(person,id,game,'user_action','turn:'+game.moves.length),controller),'gomoku')}catch{/* A failed assistant leaves the native board playable. */}
       if(!samePosition(readGame(key).game,game))return
       const assistantCell=gomokuWhiteCell(game.moves,command)
-      const cell=assistantCell??chooseOfflineWhiteMove(game.moves)
-      if(cell===null)return
+      // 36：连着助手时绝不本地 AI 代下冒充助手回招；没回招就
+      // 明说并给重试，棋盘停在白棋回合等助手。
+      if(assistantCell===null){onFail?.();return}
+      const cell=assistantCell
       const next=gomokuMove(game.moves,cell)
       if(next===game.moves)return
-      const applied=updateCurrent(key,game,{moves:next,whiteSource:assistantCell===null?'offline':'assistant',
-        comment:assistantCell!==null&&command?.type==='gomoku_move'?command.comment:undefined})
+      const applied=updateCurrent(key,game,{moves:next,whiteSource:'assistant',
+        comment:command?.type==='gomoku_move'?command.comment:undefined})
       // This is not tied to the view that started the request: continuing
       // the turn or closing an overlay cannot lose an authoritative result.
       if(applied){
@@ -123,6 +125,7 @@ export function GomokuGame({person,id,onEvent}:{person:string;id:string;onEvent?
   const key=widgetStorageKey(person,id)
   const [saved,setSaved]=useState<Game>(()=>{try{return readGame(key).game}catch{return emptyGame}})
   const [error,setError]=useState('')
+  const [whiteFailed,setWhiteFailed]=useState(false)
   const callback=useRef(onEvent)
   callback.current=onEvent
   const connected=!!onEvent
@@ -143,13 +146,13 @@ export function GomokuGame({person,id,onEvent}:{person:string;id:string;onEvent?
   // An ordinary turn updates the position, not the open session.
   },[key,person,id,saved.sessionId,connected])
   const game=useMemo(()=>gomokuPosition(saved.moves),[saved.moves])
-  const waiting=connected&&game.turn==='white'&&!game.winner&&!game.draw
+  const waiting=connected&&game.turn==='white'&&!game.winner&&!game.draw&&!whiteFailed
   useEffect(()=>{
     const bridge=callback.current
     if(!bridge||!saved.sessionId)return
     if((game.winner||game.draw)&&!saved.finishReported)void reportFinish(key,person,id,saved,bridge)
-    else if(waiting)void askForWhite(key,person,id,saved,bridge).catch(()=>setError('白棋未能保存，请检查本机存储。'))
-  },[key,person,id,saved,game.winner,game.draw,waiting])
+    else if(waiting&&!whiteFailed)void askForWhite(key,person,id,saved,bridge,()=>setWhiteFailed(true)).catch(()=>setError('白棋未能保存，请检查本机存储。'))
+  },[key,person,id,saved,game.winner,game.draw,waiting,whiteFailed])
   function play(cell:number|null){
     try{
       const {raw,game}=readGame(key)
@@ -169,19 +172,20 @@ export function GomokuGame({person,id,onEvent}:{person:string;id:string;onEvent?
           void request(bridge,eventFor(person,id,snapshot,'user_action','turn:'+next.length)).catch(()=>{})
           void reportFinish(key,person,id,snapshot,bridge)
         }else{
-          void askForWhite(key,person,id,snapshot,bridge).catch(()=>setError('白棋未能保存，请检查本机存储。'))
+          setWhiteFailed(false);void askForWhite(key,person,id,snapshot,bridge,()=>setWhiteFailed(true)).catch(()=>setError('白棋未能保存，请检查本机存储。'))
         }
       }
     }catch{setError('棋局保存失败，未覆盖原有存档。')}
   }
   return <section className="qj-gomoku" aria-label="五子棋">
     <div className="qj-gomoku-bar">
-      <span role="status">{game.winner?colorName[game.winner]+'获胜':game.draw?'平局':waiting?'等待白棋落子…':colorName[game.turn]+'落子'}</span>
-      <button type="button" onClick={()=>play(null)}>新开局</button>
+      <span role="status">{game.winner?colorName[game.winner]+'获胜':game.draw?'平局':whiteFailed?'助手还没回招':waiting?'等助手落白棋…':connected?colorName[game.turn]+'落子':'本地双人 · '+colorName[game.turn]+'落子'}</span>
+      {whiteFailed&&<button type="button" onClick={()=>{const bridge=callback.current;if(!bridge)return;setWhiteFailed(false);void askForWhite(key,person,id,saved,bridge,()=>setWhiteFailed(true)).catch(()=>setError('白棋未能保存，请检查本机存储。'))}}>请助手落子</button>}
+      <button type="button" onClick={()=>{setWhiteFailed(false);play(null)}}>新开局</button>
     </div>
     {error&&<p role="alert">{error}</p>}
     {(saved.comment||saved.whiteSource==='offline')&&<p className="qj-gomoku-comment" aria-live="polite">
-      {saved.comment||'白棋已使用本地走法。'}
+      {saved.comment||'上一手是旧版的本地走法。'}
     </p>}
     <div className="qj-gomoku-board" role="group" aria-label="15×15 五子棋棋盘">
       {game.cells.map((stone,cell)=>{

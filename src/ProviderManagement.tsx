@@ -145,7 +145,7 @@ function BalanceSettings({vendor,onChange}:{vendor:Vendor;onChange:(balance:Bala
   </div>
 }
 
-export type SubscriptionRow={id:string;channelId:string;label:string;identity?:string;loggedIn:boolean;mergedInto?:string}
+export type SubscriptionRow={id:string;channelId:string;label:string;identity?:string;loggedIn:boolean;mergedInto?:string;vendorId?:string}
 const SUB_BRAND:Record<string,string>={gpt:'ChatGPT',grok:'Grok',claude:'Claude',gemini:'Gemini'}
 export function ProviderManagement({vendors,setVendors,setModelProfiles,section,onSection,subscriptions,renderSubscriptionAccount,renderSubscriptionAdd,aggregatePage}:{
   vendors:Vendor[]; setVendors:React.Dispatch<React.SetStateAction<Vendor[]>>
@@ -528,8 +528,9 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
         {(()=>{
           const q=vendorQuery.trim().toLowerCase()
           const match=(v:Vendor)=>!q||v.name.toLowerCase().includes(q)||(v.group||'').toLowerCase().includes(q)
-          const visibleVendors=showHidden?[]:vendors.filter(match).filter(v=>!v.hidden&&!v.subscription&&!v.subscriptionChannel&&!v.subscriptionAccountId)
-          const hiddenVendors=showHidden?vendors.filter(match).filter(v=>v.hidden&&!v.subscription&&!v.subscriptionChannel&&!v.subscriptionAccountId):[]
+          const subOwned=new Set((subscriptions||[]).filter(a=>!a.mergedInto).map(a=>a.vendorId))
+          const visibleVendors=showHidden?[]:vendors.filter(match).filter(v=>!v.hidden&&!v.subscription&&!v.subscriptionChannel&&!v.subscriptionAccountId&&!subOwned.has(v.id))
+          const hiddenVendors=showHidden?vendors.filter(match).filter(v=>v.hidden&&!v.subscription&&!v.subscriptionChannel&&!v.subscriptionAccountId&&!subOwned.has(v.id)):[]
           const map=new Map<string,Vendor[]>()
           for(const v of visibleVendors){const key=v.group||'';if(!map.has(key))map.set(key,[]);map.get(key)!.push(v)}
           const entries=[...map.entries()].sort((a,b)=>!a[0]?1:!b[0]?-1:0)

@@ -203,6 +203,21 @@ test('存量串台恢复：带 game 标记的账本按内容渲染，更新 HTML
   assert.equal(widgetRenderKind(byId(r.items,'ledger-stock').state),'custom')
   assert.equal(byId(r.items,'ledger-stock').state.config.html,ledgerHtml)
   assert.equal(byId(r.items,'ledger-stock').state.game,undefined)
+  // 36：HTML 被吞的存量账本判 broken 显示恢复页，绝不渲染棋盘；
+  // 真棋盘（标题命中/无标题）仍是 gomoku，带内容账本仍 custom
+  assert.equal(widgetRenderKind({title:'奶油森林绿复古小账本',game:'gomoku'}),'broken')
+  assert.equal(widgetRenderKind({title:'阿懒的小账本',game:'gomoku',config:{html:'黑棋 / 新开局'}}),'broken')
+  assert.equal(widgetRenderKind({title:'五子棋',game:'gomoku'}),'gomoku')
+  assert.equal(widgetRenderKind({title:'窗边棋局',game:'gomoku'}),'gomoku')
+  assert.equal(widgetRenderKind({game:'gomoku'}),'gomoku')
+  const brokenStock=arrangePhoneLayout([
+    {id:'memory',type:'memory',size:'1×1',hidden:false,x:0,y:0,state:{}},
+    {id:'ledger-broken',type:'custom',size:'2×2',hidden:false,x:0,y:0,state:{title:'阿懒的小账本',game:'gomoku'}},
+  ],registry)
+  assert.equal(widgetRenderKind(byId(brokenStock,'ledger-broken').state),'broken')
+  const repaired=changePhoneWidget(brokenStock,[],{operation:'update',id:'ledger-broken'},{html:ledgerHtml},undefined,registry)
+  assert.equal(widgetRenderKind(byId(repaired.items,'ledger-broken').state),'custom')
+  assert.equal(byId(repaired.items,'ledger-broken').state.game,undefined)
   // 占位 HTML 更新棋盘仍被拦，不误转
   assert.throws(()=>changePhoneWidget(items,[],{operation:'update',id:'board-stock'},{html:'黑棋'},undefined,registry),/不接受网页代码/)
 })

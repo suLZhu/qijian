@@ -15,3 +15,4 @@ export function loadErrorLog(storage: Storage): ErrorLogEntry[]
 export function recordError(storage: Storage, error: any, meta?: { source?: string; page?: string; now?: number }): ErrorLogEntry
 export function clearErrorLog(storage: Storage): void
 export function formatErrorEntry(entry: ErrorLogEntry | null | undefined): string
+export function recordUserNotice(message: string, source?: string): ErrorLogEntry | null

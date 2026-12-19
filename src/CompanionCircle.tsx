@@ -31,6 +31,7 @@ import {circleReplyHint} from './circleReply.mjs'
 import {PaperPanel} from './WindowHome'
 import {PaperFooterPrint,PaperHeaderPrint} from './PaperHeaderPrint'
 import {confirmDialog} from './uiDialog'
+import {recordUserNotice} from './safeMode.mjs'
 import {assetUrl} from './apiBase.mjs'
 import {circleDay,circleMonth,circleMonthDays} from './circleDates.mjs'
 import {readPulseSurface} from './pulseSurfaces.mjs'
@@ -564,7 +565,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
                     if(src){setMessageAction('');setAlbumImage({src,row})}
                   }:undefined}
                   edit={row.text.trim()?()=>{setMessageAction('');setMessageEdit(row)}:undefined}
-                  copy={row.text.trim()?()=>{setMessageAction('');void writeClipboardText(row.text).then(ok=>setNotice(ok?'已复制':'没能复制，请重试'))}:undefined}
+                  copy={row.text.trim()?()=>{setMessageAction('');void writeClipboardText(row.text).then(ok=>{setNotice(ok?'已复制':'没能复制，请重试');if(!ok)recordUserNotice('没能复制，请重试','短暂提示 · 群聊复制')})}:undefined}
                   select={()=>{setMessageAction('');setSelected([row.id])}}
                   speak={speak&&row.authorId&&row.text.trim()?()=>{setMessageAction('');void speakGroup(row)}:undefined}
                   remove={()=>{setMessageAction('');void removeMessages([row.id])}}

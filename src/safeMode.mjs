@@ -89,6 +89,19 @@ export function recordError(storage, error, { source = '', page = '', now = Date
   return entry
 }
 
+// 35：所有用户可见的报错/失败提示（弹窗、横幅、短暂 toast）统一进
+// 应用报错记录，闪过去也能在 设置 → 诊断 → 应用报错 找到原文。
+// source 前缀区分通道：提示弹窗/横幅提示 本身常驻，界面横幅不重复弹。
+export function recordUserNotice(message, source = '界面提示') {
+  try {
+    const text = String(message || '').trim()
+    if (!text || typeof localStorage === 'undefined') return null
+    let page = ''
+    try { page = location.pathname + location.hash } catch { /* ignore */ }
+    return recordError(localStorage, text, { source: String(source || '界面提示'), page })
+  } catch { return null }
+}
+
 export function clearErrorLog(storage) {
   try { storage?.removeItem(ERROR_LOG_KEY) } catch { /* ignore */ }
 }
