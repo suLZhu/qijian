@@ -107,7 +107,7 @@ try{
  const send=async(name,n)=>{
    await click(()=>document.querySelector('.qj-home-chat-entry[aria-label='+CSS.escape('打开'+name+ '的会话')+']'),'没有助手 '+name)
    await until(()=>q('.qj-compose-input'),'聊天没有显示')
-   check(['rgba(0, 0, 0, 0)','rgb(255, 255, 255)'].includes(getComputedStyle(q('.qj-compose-box')).backgroundColor),'私聊输入框底色不是素胚白')
+   check(getComputedStyle(q('.qj-compose-box')).backgroundColor!=='rgba(0, 0, 0, 0)','227 私聊输入区应有一体底色')
    fill('.qj-compose-input','测试第 '+n+' 轮')
    await click(()=>q('[aria-label="发送"]:not(:disabled)'),'无法发送')
    await until(()=>requests.length===n&&q('.qj-chat')?.textContent.includes('注入测试回执')&&!q('[aria-label="停止生成"]'),'未收到模拟回复')

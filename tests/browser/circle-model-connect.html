@@ -72,7 +72,7 @@ try{
  check(requests.map(x=>x.vendor).join(',')==='direct,first,next','群聊未走各助手绑定或没切到替补线路')
  check(requests.map(x=>x.request.model).join(',')==='direct-chat,first-chat,next-chat','线路未携带实际模型 ID')
  check(requests[2].request.messages.some(m=>m.role==='user'&&String(m.content).includes('来自 direct 的答复')),'乙未接到甲在本轮的回复')
- check(['rgba(0, 0, 0, 0)','rgb(255, 255, 255)'].includes(getComputedStyle(q('.qj-circle-chat .qj-compose-box')).backgroundColor),'群聊输入框底色不是素胚白')
+ check(getComputedStyle(q('.qj-circle-chat .qj-compose-box')).backgroundColor!=='rgba(0, 0, 0, 0)','227 群聊输入区应有一体底色')
  check(getComputedStyle(q('.qj-circle-chat .qj-send')).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(q('.qj-circle-chat .qj-send')).color==='rgb(125, 89, 64)','群聊发送钮不是花笺笔色裸置 bg='+getComputedStyle(q('.qj-circle-chat .qj-send')).backgroundColor+' color='+getComputedStyle(q('.qj-circle-chat .qj-send')).color)
  await send('@助手甲 发小狗吻手礼')
  const sticker=await until(()=>q('.qj-circle-message img.qj-chat-sticker[alt="小狗吻手礼"]'),'助手在群聊的短名表情没出图')
