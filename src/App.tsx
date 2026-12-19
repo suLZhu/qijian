@@ -218,11 +218,6 @@ import { friendlyHttpError, routeInfoFromError, upstreamHint, readHttpErrorDetai
 import { miniChatSnapshot } from './miniChat.mjs'
 import { dataUrlFromBlob } from './visionAttachments.mjs'
 import { readActiveGenerations, startGeneration, finishGeneration, needsGenerationRecovery, recoverInterruptedMessages } from './generationRecovery.mjs'
-// 像素黑白选框/图标层必须最后导入，才能覆盖各组件自带的彩色样式。
-// 薄雾 Mist 收尾层：Tokens → Components → Pages 的组件层，最后加载统一视觉。
-import './mist.css'
-// 极简白底基线必须最后加载：先统一结构，再做下一轮主题。
-import './minimal.css'
 import './base-ui.css'
 import './MediaSpeechSettings.css'
 // 211 Base/Skin 解耦：skin-plain 只给 --skin-* 色彩/材质插槽，
@@ -867,9 +862,10 @@ export default function App() {
   const skinPack=ENABLE_THEME_SKINS?activePack:null
   useEffect(()=>{ if(!ENABLE_THEME_SKINS){void syncThemeLauncherIcon(undefined);syncThemeFavicon(undefined,import.meta.env.BASE_URL);return} if(activePack||!builtInThemePack(getActivePackId())){void syncThemeLauncherIcon(activePack?.id);syncThemeFavicon(activePack?.id,import.meta.env.BASE_URL)} },[activePack?.id])
   useEffect(() => {
+    document.body.classList.add('qj-base')
     document.body.classList.toggle('plain-base', !ENABLE_THEME_SKINS)
     document.body.classList.toggle('base-ui', ENABLE_THEME_SKINS && !activePack && themePrefs.theme === 'lavender')
-    return () => { document.body.classList.remove('base-ui'); document.body.classList.remove('plain-base') }
+    return () => { document.body.classList.remove('base-ui'); document.body.classList.remove('plain-base'); document.body.classList.remove('qj-base') }
   }, [activePack, themePrefs.theme])
   useLayoutEffect(()=>{
     if(ENABLE_THEME_SKINS)applyPackVars(activePack,{...themeStyle(themePrefs),...(nativeTextZoomAvailable()?{'--font-scale':'1'}:{})})

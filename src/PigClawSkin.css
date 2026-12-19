@@ -174,7 +174,6 @@
 /* The fabric cabinet theme paints the real settings directory, not a screenshot. */
 .qj-preview[data-home-scene-theme=pig-claw][data-settings-surface=index] .qj-settings-banner{background-image:none;border-block-end:0}
 .qj-preview[data-home-scene-theme=pig-claw][data-settings-surface=index] .qj-settings-page{
-  padding-block:12px max(72px,var(--app-safe-bottom,0px));padding-inline:12px;
   background:url('./assets/pig-claw-ticket-corner.svg') right 5px bottom 4px/76px auto no-repeat,
     url('./assets/pig-claw-quilt-corner.svg') left bottom/118px auto no-repeat,
     radial-gradient(ellipse at 35% 0,#ffe9d7,transparent 65%),var(--pig-paper);

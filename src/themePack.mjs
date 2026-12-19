@@ -348,6 +348,39 @@ export const PACK_VAR_NAMES=[
   '--home-record-art-blend','--home-flowers-art-blend',...stampMotifs.map(motif=>'--home-stamp-original-'+motif),'--dream-journal-title-font',
   '--relief-image-content','--wallpaper','--wallpaper-opacity','--theme-font-family','--pack-chat-bg','--pack-bg-opacity','--pack-font-family','--bubble-me-bg','--bubble-ai-bg',
 ]
+// Base/Skin 接口：骨架定几何。主题/美化包只给颜色、字体、图标、背景、
+// 气泡、头像框与装饰位；几何变量在注入层统一锁回骨架值（包数据不动，
+// 已导入包不会因白名单收紧被整包丢弃）。气泡圆角不在此列。
+const SKELETON_GEOMETRY_VARS={
+  '--radius':'2px','--radius-sm':'2px','--radius-md':'2px','--radius-lg':'4px',
+  '--radius-sheet':'4px','--radius-card':'2px','--radius-control':'2px','--theme-control-radius':'2px',
+  '--border-width':'1px',
+  '--space-1':'4px','--space-2':'8px','--space-3':'12px','--space-4':'16px','--space-5':'20px','--space-6':'24px',
+  '--qj-pill-height':'32px','--qj-pill-padding':'0 10px','--qj-pill-radius':'2px',
+  '--qj-pill-mask':'none','--qj-pill-clip':'none',
+  '--qj-panel-radius':'2px',
+  '--qj-action-height':'32px','--qj-action-padding':'0 10px','--qj-action-radius':'2px',
+  '--qj-action-mask':'none','--qj-action-clip':'none',
+  '--qj-row-divider-inset':'0px',
+  '--qj-range-track-size':'3px','--qj-range-thumb-size':'16px','--qj-range-thumb-radius':'50%',
+}
+// 包可写但骨架 CSS 已有默认值：删掉包值即回骨架。
+const SKELETON_GEOMETRY_DROP=['--ui-control-height','--ui-row-height','--ui-section-gap','--ui-content-gutter','--utility-icon-size','--page-header-height']
+// --skin-* 桥接：骨架层只读 skin 插槽，主题 token 经此派生（素胚已自带
+// skin 值时不覆盖）。值用 var() 引用，包色变化自动跟随。
+const SKIN_BRIDGE_VARS={
+  '--skin-canvas-bg':'var(--page-bg)','--skin-bg-page':'var(--page-bg)',
+  '--skin-bg-surface':'var(--surface)','--skin-bg-control':'var(--field)',
+  '--skin-bg-overlay':'var(--surface-elevated,var(--surface))','--skin-bg-subtle':'var(--field)',
+  '--skin-text-primary':'var(--ink)','--skin-text-secondary':'var(--muted)','--skin-text-muted':'var(--muted)',
+  '--skin-accent':'var(--accent)','--skin-accent-text':'var(--accent-contrast)',
+  '--skin-success':'var(--ok)','--skin-danger':'var(--danger)',
+  '--skin-switch-off-bg':'var(--field)','--skin-switch-off-border':'var(--line)',
+  '--skin-switch-on-bg':'var(--accent)','--skin-switch-thumb-on':'var(--accent-contrast)',
+  '--skin-switch-thumb-off':'var(--muted)','--skin-switch-thumb':'var(--accent-contrast)',
+  '--skin-slider-track':'var(--line)',
+  '--skin-line-color':'var(--line)','--skin-line-active':'var(--accent)','--skin-line-divider':'var(--divider)',
+}
 let baseThemeVars={}
 let appliedThemeKeys=new Set()
 export function applyPackVars(pack, fallback){
@@ -358,6 +391,9 @@ export function applyPackVars(pack, fallback){
   root.toggleAttribute?.('data-radio-theme',pack?.tokens['--home-layout']==='radio')
   root.toggleAttribute?.('data-gingerbread-theme',pack?.tokens['--home-layout']==='gingerbread')
   const vars={...baseThemeVars,...packCssVars(pack)}
+  for(const key of SKELETON_GEOMETRY_DROP)delete vars[key]
+  Object.assign(vars,SKELETON_GEOMETRY_VARS)
+  for(const [key,value] of Object.entries(SKIN_BRIDGE_VARS))if(!(key in vars))vars[key]=value
   for(const key of new Set([...PACK_VAR_NAMES,...appliedThemeKeys]))if(!(key in vars))root.style.removeProperty(key)
   appliedThemeKeys=new Set(Object.keys(vars))
   applyPackFont(pack)

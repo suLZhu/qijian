@@ -1,21 +1,16 @@
 import { TYPOGRAPHY_TOKENS } from './theme'
 
 /**
- * 212 Base/Skin 解耦：主题皮肤总开关（全白一镜到底素胚）。
+ * 212 Base/Skin 解耦，2026-12-19 解冻：主题按 Base/Skin 接口接入骨架。
  *
- * false（当前）= 纯素胚骨架模式：
- *  - 5 套内置主题（花笺/夜白/噗叽抓娃娃/我的蜡笔本/晴空电台）与
- *    .json/.zip 美化包的运行时注入全部旁路，主题文件、导入逻辑、
- *    已存的主题选择数据一律保留不删；
- *  - 全站变量由 plainBaseStyle() 统一给出（与 skin-plain.css 的
- *    --skin-* 一一对应），壁纸/水印/贴纸/装饰头像框/特殊字体关闭；
- *  - 布局几何只认 base-layout.css，未来主题只能覆盖 skin 层变量。
- *
- * 恢复皮肤接入：把这里改回 true，App.tsx 即恢复 applyPackVars(activePack,
- * themeStyle(themePrefs)) 原路径；新皮肤应按 skin-plain.css 的 --skin-*
- * 插槽重新接入，不要再往页面里写几何覆盖。
+ * true（当前）= 骨架 + 皮肤：body.qj-base 常驻承载骨架几何
+ * （base-layout.css），主题/美化包只给颜色、字体、图标、背景、气泡、
+ * 头像框与装饰位；几何变量在 themePack.applyPackVars 注入层锁回骨架，
+ * --skin-* 插槽由主题 token 桥接派生。
+ * false = 纯素胚模式（plainBaseStyle + body.plain-base 素胚专属规则），
+ * 保留作回退；主题选择数据两种模式都不删。
  */
-export const ENABLE_THEME_SKINS = false
+export const ENABLE_THEME_SKINS = true
 
 /** 素胚色彩（与 skin-plain.css :root --skin-* 保持一致，改一处同步另一处）。 */
 export const PLAIN_SKIN = {

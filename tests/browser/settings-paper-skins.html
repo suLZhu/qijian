@@ -23,11 +23,11 @@ try{
  if(crayon)localStorage.setItem('ai-home.themePackActive','qijian-crayon-childbook')
  localStorage.setItem('ai-home.vendors',JSON.stringify([{id:'test-vendor',name:'示例中转',endpoint:'https://fixture.invalid/v1',keys:[{id:'key',value:'fixture-only'}],models:[{id:'deepseek-v4-test',selected:true}]},{id:'long-vendor',name:'长列表中转',endpoint:'https://fixture.invalid/v1',keys:[{id:'key',value:'fixture-only'}],models:Array.from({length:40},(_,i)=>({id:'long-model-'+i,selected:true}))}]))
  const root=createRoot(q('#app'));root.render(React.createElement(App))
- if(crayon)await until(()=>document.body.classList.contains('plain-base'),'素胚模式未生效')
+ if(crayon)await until(()=>document.body.classList.contains('qj-base')&&!document.body.classList.contains('plain-base'),'骨架常驻类未生效')
  await openSettings()
  check(!q('.qj-bottom'),'设置首页仍显示分页点')
  check(!q('.qj-settings-banner'),'215 设置首页不应有固定横幅')
- check(document.body.classList.contains('plain-base'),'未进入素胚模式')
+ check(document.body.classList.contains('qj-base')&&!document.body.classList.contains('plain-base'),'骨架常驻类未生效')
  await until(()=>clear('.qj-settings-grid')&&clear('.qj-settings-cell'),'设置一级列表出现叠底')
  const assertFullTitlePrint=()=>{
    return // 素胚模式：标题区作画冻结

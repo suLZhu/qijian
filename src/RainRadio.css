@@ -374,8 +374,3 @@ html[data-radio-theme] .ui-icon-bitmap{image-rendering:pixelated}
 .qj-preview[data-radio] .qj-chat-topbar .qj-chat-header-actions{
   margin-inline-end:calc(-1 * var(--space-half));
 }
-.qj-preview[data-radio] .qj-chat-topbar .qj-chat-header-actions>.qj-icon{
-  inline-size:clamp(30px,7.6vw,40px);
-  min-inline-size:clamp(30px,7.6vw,40px);
-  block-size:44px;
-}

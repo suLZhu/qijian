@@ -7,14 +7,14 @@
 /* 小标题：从 18–19px 的大标题降为 13px 的分段标签 */
 .theme-page h3,
 .theme-page .beautify-settings>h3,
-.theme-page .theme-settings>h3{font-size:13px;font-weight:600;letter-spacing:.02em;color:var(--muted,#8b858b);margin:16px 2px 8px}
+.theme-page .theme-settings>h3{font-size:13px;font-weight:600;letter-spacing:.02em;color:var(--muted);margin:16px 2px 8px}
 .theme-page h3:first-child,
 .theme-page .beautify-settings>h3:first-child{margin-top:6px}
 .theme-page p.muted{font-size:11px;line-height:1.6;margin:0 2px 8px}
 
 /* 全局主题：两行开关并进一个细边框列表，不再是一条一条的独立卡片 */
-.theme-page .beautify-list{gap:0;border:none;border-radius:2px;overflow:hidden;background:var(--card,#fffdf9);--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
-.theme-page .beautify-row{padding:11px 13px;border:0;border-bottom:1px solid var(--line,#e6ded2);border-radius:0;background-color:transparent}
+.theme-page .beautify-list{gap:0;border:none;border-radius:2px;overflow:hidden;background:var(--card);--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.theme-page .beautify-row{padding:11px 13px;border:0;border-bottom:1px solid var(--line);border-radius:0;background-color:transparent}
 .theme-page .beautify-row:last-child{border-bottom:0}
 .theme-page .beautify-row.active{background-color:transparent}
 .theme-page .beautify-row-name{font-size:13px;font-weight:500}
@@ -25,8 +25,8 @@
 .theme-page .theme-tab-intro{margin:8px 2px;font-size:11px}
 
 /* 主题选择：从两列大瓦片改成紧凑列表（三色块缩到右侧，名称/说明在左） */
-.theme-page .theme-gallery{grid-template-columns:1fr;gap:0;border:none;border-radius:2px;overflow:hidden;background:var(--card,#fffdf9);--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
-.theme-page .theme-tile{display:grid;grid-template-columns:1fr auto;grid-template-areas:"name swatches" "desc swatches";column-gap:12px;align-items:center;padding:10px 12px;border:0;border-bottom:1px solid var(--line,#e6ded2);border-radius:0;background-color:transparent}
+.theme-page .theme-gallery{grid-template-columns:1fr;gap:0;border:none;border-radius:2px;overflow:hidden;background:var(--card);--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.theme-page .theme-tile{display:grid;grid-template-columns:1fr auto;grid-template-areas:"name swatches" "desc swatches";column-gap:12px;align-items:center;padding:10px 12px;border:0;border-bottom:1px solid var(--line);border-radius:0;background-color:transparent}
 .theme-page .theme-tile:last-child{border-bottom:0}
 .theme-page .theme-tile.selected{background-color:transparent}
 .theme-page .theme-swatches{grid-area:swatches;width:62px;height:26px;gap:2px}
@@ -43,15 +43,15 @@
 .theme-page .theme-upload-note{font-size:10.5px}
 
 /* 字体大小：不再是一个卡片，只用一条分隔线 */
-.theme-page .theme-fontctl{margin-top:14px;padding:14px 2px 0;border:0;border-top:1px solid var(--line,#e6ded2);border-radius:0;background-color:transparent;gap:6px}
+.theme-page .theme-fontctl{margin-top:14px;padding:14px 2px 0;border:0;border-top:1px solid var(--line);border-radius:0;background-color:transparent;gap:6px}
 .theme-page .theme-fontctl-head b{font-size:12.5px}
 .theme-page .theme-fontctl-hint{font-size:10.5px}
 .theme-page .theme-reset{margin-top:14px;padding:8px 13px;border-radius:2px;font-size:12px}
 
 /* 助手主题：接到同一套扁平结构里 */
-.theme-page.assistant-theme>b{display:block;font-size:13px;font-weight:600;color:var(--muted,#8b858b);margin:6px 2px 4px}
+.theme-page.assistant-theme>b{display:block;font-size:13px;font-weight:600;color:var(--muted);margin:6px 2px 4px}
 .theme-page.assistant-theme>.muted{font-size:11px;line-height:1.6;margin:0 2px 10px}
-.theme-page .person-appearance h3{font-size:13px;font-weight:600;color:var(--muted,#8b858b);margin:14px 2px 6px}
+.theme-page .person-appearance h3{font-size:13px;font-weight:600;color:var(--muted);margin:14px 2px 6px}
 .theme-page .person-appearance>.muted{font-size:10.5px;line-height:1.6}
 .theme-page .person-appearance label{margin-top:10px;font-size:12.5px}
 

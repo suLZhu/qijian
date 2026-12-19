@@ -6,7 +6,7 @@ const read = path => readFileSync(path, 'utf8')
 
 test('211 Base/Skin 分离：皮肤冻结开关与素胚变量', () => {
   const plain = read('src/plainBase.ts')
-  assert.match(plain, /export const ENABLE_THEME_SKINS = false/)
+  assert.match(plain, /export const ENABLE_THEME_SKINS = true/)
   for (const hex of ['#FFFFFF', '#1F1F1F', '#595959', '#8C8C8C', '#D4D4D0', '#EAEAE6', '#B8B8B2'])
     assert.ok(plain.includes(hex), 'plainBase 缺少素胚色 ' + hex)
   const skin = read('src/skin-plain.css')

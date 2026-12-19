@@ -16,9 +16,9 @@ const root=createRoot(q('#app'))
 try{
  root.render(React.createElement(App))
  await until(()=>q('.qj-home-chat-entry'),'主页未打开')
- // 211 素胚模式：皮肤冻结，系统字体、无装饰纸纹
- check(document.body.classList.contains('plain-base'),'未进入素胚模式')
- check(!document.body.classList.contains('base-ui'),'素胚模式不应带花笺 base-ui')
+ // 主题解冻：骨架常驻 + 花笺皮肤
+ check(document.body.classList.contains('qj-base')&&!document.body.classList.contains('plain-base'),'骨架常驻类未生效')
+ check(document.body.classList.contains('base-ui'),'花笺默认应带 base-ui')
  const circle=await openGroup()
  check(circle.getAttribute('aria-label')==='聊天室'&&!document.querySelector('[aria-label="朋友圈"]'),'没进入群聊或朋友圈入口还在')
  q('.qj-circle-chat-top [aria-label=返回]').click()
