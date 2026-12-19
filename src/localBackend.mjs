@@ -46,7 +46,7 @@ import { runRouteChat } from './chatRouteRunner.mjs'
 import { routeTraceHeader } from './routeFallback.mjs'
 import { subscriptionChatResponse } from './subscriptionChatResponse.mjs'
 import { directModelFetch, subscriptionModelFetch, nativeHttpStreamAvailable } from './nativeSystem.mjs'
-import { parseSearchResults } from './webSearch.mjs'
+import { runWebSearch } from './webSearch.mjs'
 import { WIDGET_TYPES, WIDGET_TITLES, defaultConfig, normalizeConfig } from './server/widgets.mjs'
 
 // ── localStorage 存储层 ─────────────────────────────────────────────────────
@@ -905,25 +905,16 @@ export async function localHandle(path, init) {
     }
 
     // ── 记账单 ──
-    // ── 联网搜索：原生网络绕过 CORS，解析 DuckDuckGo HTML ──────────────────
+    // ── 联网搜索：原生网络绕过 CORS，Bing 主源多源兜底（webSearch.mjs 共用逻辑）──
     if (p === '/api/web/search' && method === 'GET') {
       const query = String(q.get('q') || '').trim().slice(0, 200)
       if (!query) return json(400, { error: '搜索词不能为空' })
-      const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), 30000)
-      let results
       try {
-        const response = await directModelFetch('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query), {
-          headers: { Accept: 'text/html', 'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.6' },
-          signal: controller.signal,
-        })
-        if (!response.ok) return json(502, { error: '搜索服务返回 HTTP ' + response.status })
-        results = parseSearchResults(await response.text(), 8)
+        const data = await runWebSearch(query, directModelFetch)
+        return json(200, data)
       } catch (error) {
-        return json(502, { error: '搜索请求失败：' + (error?.message || String(error)) })
-      } finally { clearTimeout(timer) }
-      if (!results.length) return json(502, { error: '搜索没有返回结果，稍后再试或换个关键词' })
-      return json(200, { query, results })
+        return json(502, { error: error?.message || '搜索失败', attempts: error?.attempts || [] })
+      }
     }
 
     // ── 房间小组件：长期保存，只有用户手动删除 ──────────────────────────────

@@ -98,7 +98,10 @@ test('187 联网搜索不限制：常驻挂载、无确认、带来源', () => {
   assert.match(app, /权限全开：群聊工具也不弹窗/)
   assert.doesNotMatch(app, /群聊工具确认/)
   const local = read('src/localBackend.mjs')
-  assert.match(local, /html\.duckduckgo\.com/)
+  assert.match(local, /runWebSearch\(query, directModelFetch\)/)
+  const search = read('src/webSearch.mjs')
+  assert.match(search, /bing\.com\/search/)
+  assert.match(search, /html\.duckduckgo\.com/)
 })
 
 test('210 工具面板：已挂载总览分组、断角行全名状态点快捷开关、标题管理单关闭', () => {

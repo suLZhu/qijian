@@ -52,7 +52,7 @@ import { initMemoryAutoOrganize, autoConfigStatus, saveAutoConfig, maintainMemor
 import { initWorkspace, readWorkspaceConfig, saveWorkspaceConfig, runWorkspaceAction } from './server/workspace.mjs'
 import { handleSubscriptionChat } from './server/subscriptionChat.mjs'
 import { initWidgets, listWidgets, createWidget, updateWidget, deleteWidget } from './server/widgets.mjs'
-import { parseSearchResults } from './webSearch.mjs'
+import { runWebSearch } from './webSearch.mjs'
 import { injectTimeContext } from './timeContext.mjs'
 import { readKeyCandidates, isRetryableKeyStatus } from './vendors.mjs'
 import { subscriptionOperations } from './subscriptionOperations.mjs'
@@ -820,27 +820,15 @@ const apiServer = createServer(async (req, res) => {
     } catch (error) { return send(res, error.status || 400, { error: error.message || '整理失败' }) }
   }
 
-  // 联网搜索：DuckDuckGo HTML 版，不需要 API Key；只返回标题/真实链接/摘要。
+  // 联网搜索：Bing 主源多源兜底，不需要 API Key；只返回标题/真实链接/摘要/来源。
   if (url.pathname === '/api/web/search' && req.method === 'GET') {
     const query = String(url.searchParams.get('q') || '').trim().slice(0, 200)
     if (!query) return send(res, 400, { error: '搜索词不能为空' })
     try {
-      const upstream = await fetch('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query), {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Mobile Safari/537.36',
-          'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.6',
-          Accept: 'text/html',
-        },
-        redirect: 'follow', signal: AbortSignal.timeout(15000),
-      })
-      const html = await upstream.text()
-      if (!upstream.ok) return send(res, 502, { error: '搜索服务返回 HTTP ' + upstream.status })
-      const results = parseSearchResults(html, 8)
-      if (!results.length) return send(res, 502, { error: '搜索没有返回结果，稍后再试或换个关键词' })
-      return send(res, 200, { query, results })
+      const data = await runWebSearch(query, fetch)
+      return send(res, 200, data)
     } catch (error) {
-      const msg = error?.name === 'TimeoutError' || error?.name === 'AbortError' ? '搜索超时' : (error?.cause?.code || error?.message || '搜索失败')
-      return send(res, 502, { error: '无法连接搜索服务：' + msg })
+      return send(res, 502, { error: error?.message || '搜索失败', attempts: error?.attempts || [] })
     }
   }
 
