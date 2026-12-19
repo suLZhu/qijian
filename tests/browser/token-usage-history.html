@@ -73,13 +73,12 @@ try{
  await until(()=>q('.qj-usage-ledger'),'累计账未出现')
  T(!q('.qj-token-periods')&&!q('.qj-usage-ledger').textContent.includes('今日')&&!q('.qj-usage-ledger').textContent.includes('本月'),'周期切换还在')
  // 顶部助手切换保留：一号 12 条 model-one，二号的 model-two 不混进来
- const metrics=all('.qj-usage-metrics b').map(e=>e.textContent.trim())
- T(metrics[1]==='12','累计条数应为一号的12条:'+metrics.join('|'))
+ // 31：存量折算后台分片跑、账本写合并落盘，等折算完成再断言
+ await until(()=>all('.qj-usage-metrics b')[1]?.textContent.trim()==='12','累计条数应为一号的12条:'+all('.qj-usage-metrics b').map(e=>e.textContent.trim()).join('|'))
  T(q('.qj-usage-ledger').textContent.includes('model-one')&&!q('.qj-usage-ledger').textContent.includes('model-two'),'助手账目串了')
  T(q('.qj-usage-ledger').textContent.includes('累计 Token')&&q('.qj-usage-ledger').textContent.includes('输入 / 输出 / 缓存'),'累计分项缺失')
  // 账本已落盘且重开不双加
- const ledger=JSON.parse(localStorage.getItem('ai-home.tokenLedger.v1'))
- T(ledger&&Object.values(ledger.rows).reduce((s,r)=>s+r.calls,0)===46,'账本总条数应为46')
+ const ledger=await until(()=>{try{const l=JSON.parse(localStorage.getItem('ai-home.tokenLedger.v1'));return l&&Object.values(l.rows).reduce((s,r)=>s+r.calls,0)===46?l:null}catch{return null}},'账本总条数应为46')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>

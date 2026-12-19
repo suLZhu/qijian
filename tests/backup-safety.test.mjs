@@ -573,3 +573,34 @@ test('无清单旧备份标「未确认」且手动恢复可走（真恢复）',
   await bridge.seed(name, legacyText, Date.parse('2026-11-01T09:00:00'))
   assertRestoredMarker(await restoreManualContent(await bridge.diskContent(name)), 'legacy')
 })
+
+test('34 写入失败只腾过期每日增量重试，完整恢复点不动，失败报明大小与原因', async t => {
+  const bridge = await tempBridge(t)
+  const storage = memoryStorage()
+  const t0 = Date.parse('2026-12-19T19:59:00')
+  bridge._now = t0
+  const weeklyName = '栖间-自动备份-每周-2026-12-12-090000.json'
+  const expiredDaily = '栖间-自动备份-每日-2026-12-01-090000.json'
+  const freshDaily = '栖间-自动备份-每日-2026-12-18-090000.json'
+  await bridge.seed(weeklyName, 'weekly-old', t0 - 7 * DAY)
+  await bridge.seed(expiredDaily, 'daily-expired', t0 - 18 * DAY)
+  await bridge.seed(freshDaily, 'daily-fresh', t0 - DAY)
+  let attempts = 0
+  const result = await runBackupPlan({
+    people: ['a'], storage, ...bridge, now: t0, forceMode: 'weekly',
+    save: (name, content) => (++attempts === 1 ? { ok: false, error: '空间不足' } : bridge.save(name, content)),
+    build: async () => payloadFixture('retry'),
+  })
+  assert.equal(attempts, 2, '腾空间后重试一次')
+  assert.equal(result.saved.length, 1)
+  assert.ok(!bridge.names().includes(expiredDaily), '过期每日增量被腾掉')
+  assert.ok(bridge.names().includes(weeklyName), '完整恢复点不动')
+  assert.ok(bridge.names().includes(freshDaily), '未过期增量不动')
+  // 一直失败时错误带新份大小/总量/上限与原生原因。
+  const failed = await runBackupPlan({
+    people: ['a'], storage, ...bridge, now: t0 + DAY, forceMode: 'weekly',
+    save: () => ({ ok: false, error: '空间不足' }), build: async () => payloadFixture('y'),
+  }).catch(e => e)
+  assert.match(failed.message, /备份写入失败（新份约 .+，本机备份共 .+ \/ 上限 500\.0MB.*）：空间不足/)
+  assert.ok(bridge.names().includes(weeklyName), '失败也不删完整恢复点')
+})

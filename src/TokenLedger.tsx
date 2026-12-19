@@ -87,8 +87,9 @@ export function TokenLedgerPage({ person, conversations, models, vendors }: {
     try { return loadTokenLedger(localStorage) } catch { return { version: 1 as const, migratedAt: '', rows: {}, seen: [] } }
   })
   useEffect(() => {
+    // 227：账本缓存是同一对象引用且折算原地 mutate，setLedger 必须换引用，否则 React 跳过渲染、页面恒零。
     let alive = true
-    const bump = () => { try { setLedger(loadTokenLedger(localStorage)) } catch { /* ignore */ } }
+    const bump = () => { try { const next = loadTokenLedger(localStorage); setLedger({ ...next, rows: { ...next.rows } }) } catch { /* ignore */ } }
     window.addEventListener(TOKEN_LEDGER_CHANGED, bump)
     window.addEventListener(MEDIA_USAGE_CHANGED, bump)
     const now = Date.now()
@@ -104,7 +105,7 @@ export function TokenLedgerPage({ person, conversations, models, vendors }: {
       void foldTokenLedgerStockAsync(localStorage, {
         conversationsByAssistant: conversations as Record<string, unknown[]>,
         mediaByAssistant, agentMessagesByAssistant, vendors, notify: false,
-      }).then(result => { if (alive && result.added) setLedger(result.ledger) }).catch(() => { /* 折算失败账面照常显示 */ })
+      }).then(result => { if (alive && result.added) setLedger({ ...result.ledger, rows: { ...result.ledger.rows } }) }).catch(() => { /* 折算失败账面照常显示 */ })
     }
     return () => {
       alive = false

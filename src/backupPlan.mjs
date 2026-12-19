@@ -508,8 +508,25 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
     const name = uniqueBackupName(bundleFileName(mode, date), existingNames)
     attemptedName = name
     onProgress?.({ stage: 'save', percent: 85, label: '正在写入备份文件…' })
-    const result = save(name, content)
-    if (!result?.ok) throw new Error(result?.error || '备份写入失败')
+    let result = save(name, content)
+    if (!result?.ok) {
+      // 34：总量贴近 500MB 上限时轮换原本只在写成功后跑，写不进去就
+      // 永远轮换不了。失败后只腾已超 7 天保留期的每日增量（不是完整
+      // 恢复点，完整/手动/保险一份不动）再重试一次；仍失败把新份大小、
+      // 现有总量与原生原因一并报明，不再只剩一句「写入失败」。
+      const expiredDaily = existing.filter(file => /^栖间-自动备份-每日-/.test(file.name)
+        && now - (Number(file.modifiedAt) || 0) > RETENTION.dailyKeepDays * 864e5)
+      let freed = 0
+      for (const file of expiredDaily) if (remove(file.name)) freed += Number(file.size) || 0
+      if (freed > 0) result = save(name, content)
+      if (!result?.ok) {
+        const total = existing.reduce((s, f) => s + (Number(f.size) || 0), 0)
+        throw new Error('备份写入失败（新份约 ' + formatBytes(content.length)
+          + '，本机备份共 ' + formatBytes(total) + ' / 上限 ' + formatBytes(RETENTION.maxTotalBytes)
+          + (freed ? '，已腾过期增量 ' + formatBytes(freed) + ' 后重试仍失败' : '')
+          + '）：' + (result?.error || '原生层未给出原因'))
+      }
+    }
     const actualName = result.name || name
     attemptedName = actualName
     const back = read(actualName)

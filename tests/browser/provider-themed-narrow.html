@@ -66,7 +66,7 @@ try{
   fitted(card.querySelector('.sub-account-head'),'订阅账号操作')
   card.querySelector('.sub-models summary').click()
   fitted(card.querySelector('.sub-model-list'),'超长订阅模型名')
-  const csCard=getComputedStyle(card);check(csCard.backgroundColor==='rgba(0, 0, 0, 0)'&&csCard.borderTopWidth==='0px'&&csCard.borderTopLeftRadius==='2px'&&csCard.backgroundImage.includes('linear-gradient'),'订阅卡片不是 212 素胚断角面 bg='+csCard.backgroundColor+' bs='+csCard.borderTopStyle+' bw='+csCard.borderTopWidth+' bc='+csCard.borderTopColor+' r='+csCard.borderTopLeftRadius+' img='+csCard.backgroundImage.slice(0,100))
+  const csCard=getComputedStyle(card);check(csCard.backgroundColor==='rgba(0, 0, 0, 0)'&&csCard.borderTopWidth==='0px'&&csCard.borderTopLeftRadius==='2px'&&csCard.backgroundImage==='none','33 订阅详情应去套框只留细线分隔 bg='+csCard.backgroundColor+' bs='+csCard.borderTopStyle+' bw='+csCard.borderTopWidth+' bc='+csCard.borderTopColor+' r='+csCard.borderTopLeftRadius+' img='+csCard.backgroundImage.slice(0,100))
   back()
   ;(await until(()=>q('button[aria-label="添加供应商"]'),'未找到添加供应商')).click()
   ;(await until(()=>[...document.querySelectorAll('.vendor-add-drawer-row')].find(el=>el.textContent.includes('聚合线路')),'抽屉未找到聚合线路')).click()

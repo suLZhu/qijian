@@ -5,10 +5,10 @@
 /* 聊天里的世界书和 MCP 绑定列表共用同一种紧凑样式。 */
 
 .qj-composer{padding:var(--chat-composer-block-pad,var(--space-1)) var(--qj-pad-right) calc(var(--chat-composer-block-pad,var(--space-1)) + var(--app-safe-bottom)) var(--qj-pad-left);border:0;background:var(--chat-composer-chrome,var(--qj-chrome-bg,var(--bg-surface)));min-block-size:0}
-/* 226 第29条：输入区只留顶线一条。四边断角渐变线会被主题底色
-   覆盖成半截框、上下两段底色不一致；底色统一走 .qj-composer，
-   输入盒透明，左右竖线与底线不再绘制。 */
-.qj-compose-box{display:flex;flex-direction:column;inline-size:100%;min-inline-size:0;border:none;border-radius:0;background:transparent;overflow:hidden;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px}
+/* 227 输入区一体：输入行与底排图标同一容器同一底色，完整断角细框
+   闭合。226 只留顶线被顾惟否掉（输入区浮着、底排脱节）。边框走
+   ::before 四边渐变线，主题 background 简写覆盖不到伪元素。 */
+.qj-compose-box{display:flex;flex-direction:column;inline-size:100%;min-inline-size:0;border:none;border-radius:2px;background:var(--bg-surface);overflow:hidden;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px}
 .qj-compose-box:focus-within{--bc-color:var(--accent-color)}
 /* The composer shell is the focus frame; the inner long-text control must not draw a second line. */
 .qj-composer .qj-long-text .qj-compose-input:focus{outline:none;box-shadow:var(--shadow-none)}
@@ -51,13 +51,18 @@
 .qj-hold-talk[aria-pressed="true"]{background-color:transparent;color:var(--text-secondary,var(--qj-ink))}
 .qj-compose-model>svg{flex:none}
 
-/* 225 第22条：输入框顶线恢复。旧四边渐变线会被主题包 background
-   简写整体覆盖（顶线消失）；顶边改伪元素单独绘制，不受 background
-   覆盖影响，五主题都在。 */
+/* 227：断角框四边闭合，伪元素绘制不受主题 background 覆盖；
+   左右边距由 .qj-composer 的 --qj-pad-* 与聊天区对齐。 */
 .qj-compose-box{position:relative}
 .qj-compose-box::before{
-  content:"";position:absolute;inset-block-start:0;
-  inset-inline:calc(var(--bc-gap,10px) / 2);
-  block-size:1px;background:var(--bc-color,var(--border-color));
-  pointer-events:none;z-index:1;
+  content:"";position:absolute;inset:0;
+  background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);
+  background-position:top center,bottom center,left center,right center;
+  background-size:calc(100% - var(--bc-gap,10px)) 1px,calc(100% - var(--bc-gap,10px)) 1px,1px calc(100% - var(--bc-gap,10px)),1px calc(100% - var(--bc-gap,10px));
+  background-repeat:no-repeat;
+  pointer-events:none;z-index:2;
 }
+/* 展开图标右上对齐文字行，不沉底 */
+.qj-compact-compose-box .qj-long-text-expand{inset-block-start:5px;inset-block-end:auto;inset-inline-end:5px}
+/* 227：压过 ChatStationery 的透明底，输入盒自带底色与底排一体 */
+body.base-ui.qj-base .qj-preview .qj-compose-box{background-color:var(--bg-surface)}

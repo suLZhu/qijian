@@ -577,7 +577,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       <p>每天只存有变化的，每周存一份完整的，旧的自动清理。恢复前还会先存一份保险。</p>
       <label className="backup-auto-toggle"><input type="checkbox" checked={planEnabled} disabled={!native}
         onChange={event => { const next = event.currentTarget.checked; setPlanEnabled(next); writeBackupPlanState(localStorage, { ...readBackupPlanState(localStorage), enabled: next }) }} />
-        <span>自动备份</span></label>
+        <span>按计划自动存</span></label>
       {native && <small className="backup-auto-meta">本机共 {files.length} 份 · 占用 {formatBytes(totalBytes)} / 上限 {formatBytes(RETENTION.maxTotalBytes)}</small>}
       {planError && <p className="mcp-error" role="alert">最近一次自动备份失败{planError.at ? '（' + formatDate(planError.at) + '）' : ''}：{planError.message}。下次打开会重试，也可以点上面「备份一份」手动存。</p>}
     </div>
@@ -597,7 +597,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       {bundleIndex.length > 14 && <button type="button" className="backup-table-more"
         onClick={() => setShowAllBundles(v => !v)}>{showAllBundles ? '收起' : '显示全部 ' + bundleIndex.length + ' 行'}<QjChevron open={showAllBundles}/></button>}
     </>}
-    {native && bundleIndex.length === 0 && <p className="backup-hint">还没有自动备份记录。打开上面的开关，或先点「备份一份」。</p>}
+    {native && bundleIndex.length === 0 && <p className="backup-hint">{planEnabled ? '还没有自动备份记录，开关已开启，到期会自动存；也可以先点「备份一份」。' : '还没有自动备份记录。打开上面的开关，或先点「备份一份」。'}</p>}
     {native && <details className="backup-row backup-files">
       {rowHead('旧快照与本机备份', files.length ? '以前的备份文件都在这 · 共 ' + files.length + ' 份' : '还没有备份文件')}
       {files.slice(0, 12).map(file => <div className="backup-file" key={file.name}>

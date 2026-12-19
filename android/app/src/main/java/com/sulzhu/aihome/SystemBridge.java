@@ -779,10 +779,21 @@ final class SystemBridge {
 
     @JavascriptInterface
     public String saveBackup(String filename, String content) {
+        Uri pendingUri = null;
         try {
             String name = safeBackupName(filename);
             if (name.isEmpty()) throw new Exception("文件名无效");
             byte[] bytes = (content == null ? "" : content).getBytes(StandardCharsets.UTF_8);
+            // 34：先查可用空间，空间不够直接报明数字，不写一半再失败。
+            try {
+                android.os.StatFs stat = new android.os.StatFs(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).getPath());
+                long available = stat.getAvailableBytes();
+                if (available < bytes.length) throw new Exception(
+                    "手机存储空间不足：备份约 " + (bytes.length / 1048576) + "MB，可用约 " + (available / 1048576) + "MB");
+            } catch (Exception spaceError) {
+                if (spaceError.getMessage() != null && spaceError.getMessage().startsWith("手机存储空间不足")) throw spaceError;
+            }
             if (Build.VERSION.SDK_INT >= 29) {
                 ContentResolver resolver = ctx().getContentResolver();
                 deleteBackupUriByName(name);
@@ -792,6 +803,7 @@ final class SystemBridge {
                 values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_DIR_NAME);
                 values.put(MediaStore.MediaColumns.IS_PENDING, 1);
                 Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                pendingUri = uri;
                 if (uri == null) throw new Exception("无法创建备份文件");
                 try (OutputStream out = resolver.openOutputStream(uri)) {
                     if (out == null) throw new Exception("无法写入备份文件");
@@ -800,6 +812,7 @@ final class SystemBridge {
                 ContentValues done = new ContentValues();
                 done.put(MediaStore.MediaColumns.IS_PENDING, 0);
                 resolver.update(uri, done, null, null);
+                pendingUri = null;
             } else {
                 File dir = backupDir();
                 File file = new File(dir, name);
@@ -809,7 +822,12 @@ final class SystemBridge {
             return new JSONObject().put("ok", true).put("name", name)
                 .put("path", "下载/" + BACKUP_DIR_NAME + "/" + name).toString();
         } catch (Exception e) {
-            try { return new JSONObject().put("ok", false).put("error", e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()).toString(); }
+            // 34：写失败清掉 IS_PENDING 残文件，不占空间也不冒充备份。
+            if (pendingUri != null) {
+                try { ctx().getContentResolver().delete(pendingUri, null, null); } catch (Exception ignored) { }
+            }
+            try { return new JSONObject().put("ok", false).put("error",
+                e.getClass().getSimpleName() + (e.getMessage() == null ? "" : "：" + e.getMessage())).toString(); }
             catch (Exception ignored) { return "{\"ok\":false,\"error\":\"保存失败\"}"; }
         }
     }
