@@ -43,7 +43,7 @@ try{
  await until(()=>log().scrollHeight>log().clientHeight+500&&gap()<=2,'初次进入聊天室没有贴到最新')
  input.focus()
  check(getComputedStyle(input).outlineStyle==='none'&&getComputedStyle(input).borderBottomWidth==='0px','群聊输入焦点之间多了一条线')
- const csBox=getComputedStyle(q('.qj-compose-box')),csTop=getComputedStyle(q('.qj-compose-box'),'::before');check(parseFloat(csBox.borderWidth)===0&&csBox.backgroundImage==='none'&&csTop.height==='1px'&&csTop.backgroundColor!=='rgba(0, 0, 0, 0)'&&getComputedStyle(q('.qj-compose-actions')).borderTopWidth==='0px','群聊输入区不是只顶线一条 bw='+csBox.borderWidth+' img='+csBox.backgroundImage+' top='+csTop.height+'/'+csTop.backgroundColor)
+ const csBox=getComputedStyle(q('.qj-compose-box')),csTop=getComputedStyle(q('.qj-compose-box'),'::before');check(parseFloat(csBox.borderWidth)===0&&csBox.backgroundImage==='none'&&csTop.backgroundImage.includes('linear-gradient')&&parseFloat(csTop.height)>40&&getComputedStyle(q('.qj-compose-actions')).borderTopWidth==='0px','群聊输入区不是一体闭合断角框 bw='+csBox.borderWidth+' img='+csBox.backgroundImage+' before='+csTop.height+'/'+csTop.backgroundImage.slice(0,60))
  html.dataset.keyboard='open';html.dataset.keyboardNative='open';html.style.setProperty('--app-keyboard-height','185px')
  await until(()=>gap()<=2&&send().getBoundingClientRect().bottom<innerHeight-184,'键盘遮住发送按钮或最后一条')
  setDraft(input,'不用先点出去')
