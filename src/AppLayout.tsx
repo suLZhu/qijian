@@ -557,6 +557,32 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     scrolling.pause()
     setHistoryWindow({scope,limit:baseHistoryLimit+40})
   }
+  // 记忆「跳回来源会话」：先把历史窗口扩到包含目标消息，再滚动定位并短暂描边。
+  const actualMessagesRef=useRef(actualMessages);actualMessagesRef.current=actualMessages
+  const scopeRef=useRef(scope);scopeRef.current=scope
+  const scrollingRef=useRef<{pause:()=>void}|null>(null)
+  useEffect(()=>{
+    const onJump=(event:Event)=>{
+      const detail=(event as CustomEvent).detail||{}
+      if(!detail.messageId)return
+      const rows=actualMessagesRef.current
+      const index=rows.findIndex((m:any)=>m.id===detail.messageId)
+      if(index<0)return
+      scrollingRef.current?.pause()
+      setHistoryWindow({scope:scopeRef.current,limit:Math.max(40,rows.length-index+5)})
+      let tries=0
+      const locate=()=>{
+        const el=document.querySelector('[data-message-id="'+CSS.escape(String(detail.messageId))+'"]') as HTMLElement|null
+        if(el){el.scrollIntoView({block:'center',behavior:'smooth'})
+          el.style.outline='2px solid var(--hatch-widget-accent,#c46a5a)';el.style.outlineOffset='2px'
+          window.setTimeout(()=>{el.style.outline='';el.style.outlineOffset=''},2400);return}
+        if(++tries<12)window.setTimeout(locate,150)
+      }
+      window.setTimeout(locate,120)
+    }
+    window.addEventListener('qijian:jump-message',onJump)
+    return ()=>window.removeEventListener('qijian:jump-message',onJump)
+  },[])
 
   const settingsScrollRef = useRef(0)
   const previousNav = useRef({view: 'home' as View, section: null as string | null})
@@ -575,6 +601,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     viewport:mainRef,content:chatRef,active:view==='chat',scope,rows:'.qj-message',
     onFollowChange:following=>setReadingHistory(current=>following?null:current?.scope===scope?current:{scope,count:actualMessages.length}),
   })
+  scrollingRef.current=scrolling
   const jumpToLatest=scrolling.jump
 
   function openSection(name: string) {

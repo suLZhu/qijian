@@ -12,4 +12,5 @@ export function sanitizeLatentCatalogForBackup(value: string): string
 
 export const LATENT_USE_GUIDANCE: string
 export function isPlainChatAcknowledgment(text: unknown): boolean
+export function latentRecallWanted(text: unknown): boolean
 export function latentAppendProblem(args: unknown): string

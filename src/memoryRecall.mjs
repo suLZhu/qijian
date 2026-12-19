@@ -4,6 +4,7 @@ import { eligibleForRecall, memoryRecallTier } from './memoryActivity.mjs'
 import { hasDirectMemoryTopic } from './memoryFade.mjs'
 import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
 import { isSensitiveMemory, sensitiveRecallAllowed } from './memoryFactKind.mjs'
+import { numericTokens, parseNaturalTimeRange } from './historyIndex.mjs'
 
 const DAY = 86400000
 // 反复提及权重半衰期衰减（220 清单 23）：repeatWeightAt 起每 14 天减半，
@@ -56,7 +57,9 @@ export function recallTimeFactor(time, now = Date.now()) {
 
 export function selectMemoryRecall(records, query, { now = Date.now(), vector, cosine, model, sessionId, budget = 2000, render, queryEmotion, assistantId, privacyContext, quota } = {}) {
   const quotas = { ...RECALL_QUOTA, ...(quota || {}) }
-  const text = String(query).toLowerCase().slice(0, 500)
+  const text = String(query).normalize('NFKC').toLowerCase().slice(0, 500)
+  // 明确时间问句（昨天/前天/上周…）只在该范围内找，不拿今天的同词条目替代。
+  const timeRange = parseNaturalTimeRange(text, now)
   const subject=text.replace(/(?:就是|我|你)?(?:以前|之前|上次|上回|前阵子|前些天)(?:我|你|跟|和|还|又){0,7}(?:说过|讲过|提过|聊过|聊的|提的|说的)?(?:的那个|那个|的)?|你(?:还)?记得(?:我)?|是什么来着|是什么|什么来着|那个/gu,' ')
   const words = subject.match(/[\p{L}\p{N}]+/gu) || []
   const terms = [...new Set(words.flatMap(word => {
@@ -68,14 +71,18 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
   const cues = Object.keys(tensionTerms).filter(key=>tensionTerms[key].test(text))
   const affinity = tag => !tag || tag === '平淡' ? 0 : cues.includes(tag) ? 1 : tag === queryEmotion?.primaryEmotion ? 0.55 : tag === queryEmotion?.secondaryEmotion ? 0.4 : 0
   const candidates = records.filter(record => canRecallMemory(record,assistantId,privacyContext,sessionId) && eligibleForRecall(record) && !(EXPLICIT_BOUNDARY.test(text) && (record.category === '相处潜规则' || record.channel === 'relationship'))).map(record => {
-    const value = (record.title + '\n' + (record.summary ?? record.content)).toLowerCase()
-    const keyword = String(record.keywords || '').toLowerCase().split(/[,，、\s]+/).filter(word => word.length >= 2 && text.includes(word)).length
-    const matches = terms.filter(term => value.includes(term)).length
+    const value = (record.title + '\n' + (record.summary ?? record.content)).normalize('NFKC').toLowerCase()
+    const keyword = String(record.keywords || '').normalize('NFKC').toLowerCase().split(/[,，、\s]+/).filter(word => word.length >= 2 && text.includes(word)).length
+    // 数字按完整数字串精确命中：查 48291 不命中 148291/48292 的子串；全角已 NFKC 归一。
+    const numbers = new Set(numericTokens(value))
+    const isNumeric = term => /^\d+(?:\.\d+)?$/.test(term)
+    const matches = terms.filter(term => isNumeric(term) ? numbers.has(term) : value.includes(term)).length
+    const exactNumeric = terms.some(term => isNumeric(term) && numbers.has(term))
     const similarity = vector && record.embedding && (record.embedModel === model || (!record.embedModel&&!String(model||'').startsWith('qj-vector:'))) ? cosine?.(vector,record.embedding) || 0 : 0
     const tier = memoryRecallTier(record,now)
     const slow = tier==='archived'||tier==='fading'||record.manualArchive
     const direct = slow && hasDirectMemoryTopic(record,text,similarity)
-    const strong = keyword > 0 || matches >= 3 || similarity >= 0.6
+    const strong = keyword > 0 || matches >= 3 || similarity >= 0.6 || exactNumeric
     const penalty = (Date.parse(record.cooldownUntil) > now ? 0.25 : 1) * recallCooldownFactor(record, now, strong)
     const lastRecalled = Date.parse(record.lastRecalledAt || '') || 0
     const weight = tier==='fading'?0.4:tier==='archived'?0.35:1
@@ -88,7 +95,7 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     const stable = tier === 'pinned' || record.category === '相处潜规则' || record.channel === 'relationship'
     const unfinished = hasUnresolvedMemoryWork(record)
     const importance = (tier === 'pinned' ? 1.2 : 1) * (IMPORTANT_CATEGORIES.has(record.category) ? 1.15 : 1) * (unfinished ? 1.1 : 1)
-    return {record, tier, slow, direct, penalty, weight, keyword, matches, similarity, time, emotionScore, primary, secondary, strong, lastRecalled,
+    return {record, tier, slow, direct, penalty, weight, keyword, matches, exactNumeric, similarity, time, emotionScore, primary, secondary, strong, lastRecalled,
       stable, unfinished, importance, timeFactor: recallTimeFactor(time, now)}
   })
   const hits = [], seen = new Set()
@@ -98,7 +105,8 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
   const pick = (channel, quota, rank, reason) => {
     // 敏感门控（221 整合）：sensitive 只允许话题明确命中（关键词命中）时进
     // facts 通道，stable/recent/unfinished 等主动通道一律不带。
-    const ranked = candidates.filter(item=>(!item.slow||(channel==='facts'&&item.direct)) &&
+    const ranked = candidates.filter(item=>(!timeRange || channel==='stable' || (item.time>=timeRange.from && item.time<timeRange.to)) &&
+      (!item.slow||(channel==='facts'&&item.direct)) &&
       sensitiveRecallAllowed(item.record, {channel, keywordHit:item.keyword>0}))
       .map(item => ({item,score:rank(item)*item.penalty*item.weight}))
       .filter(({score}) => score > 0).sort((a,b)=>b.score-a.score || a.item.lastRecalled-b.item.lastRecalled || b.item.time-a.item.time || a.item.record.id.localeCompare(b.item.record.id))
@@ -153,13 +161,14 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
   // 单个词面沾边不凑数；时间权重与重要度参与排序。
   pick('facts', quotas.facts, item => {
     if (item.direct) return Math.max(1,factual(item)) * item.timeFactor
-    if (!(item.keyword>0||item.matches>=2||item.similarity>=0.6||item.emotionScore>=0.5)) return 0
-    return (factual(item) + item.emotionScore*0.4) * item.timeFactor * item.importance
+    if (!(item.keyword>0||item.matches>=2||item.exactNumeric||item.similarity>=0.6||item.emotionScore>=0.5)) return 0
+    return (factual(item) + (item.exactNumeric?2:0) + item.emotionScore*0.4) * item.timeFactor * item.importance
   }, item => ({keywords:item.keyword, lexical:item.matches, emotions:[...cues,...moods], primaryMatch:item.primary, secondaryMatch:item.secondary}))
   // 调试用过滤原因：没选上的候选为什么没选上（G3 面板消费）。
   const filtered = candidates.filter(item => !seen.has(item.record.id)).map(item => {
     const best = bestScore.get(item.record.id)
-    const reason = isSensitiveMemory(item.record) && item.keyword===0 ? '敏感记忆：话题未明确命中，不进主动/近期通道'
+    const reason = timeRange && !(item.time>=timeRange.from && item.time<timeRange.to) ? '不在问句指定时间范围内'
+      : isSensitiveMemory(item.record) && item.keyword===0 ? '敏感记忆：话题未明确命中，不进主动/近期通道'
       : item.slow && !item.direct ? '慢层（归档/淡忘）且无直达话题'
       : budgetSkipped.has(item.record.id) ? '召回预算不足'
       : best ? '配额已满或排序靠后（' + best.channel + '）'

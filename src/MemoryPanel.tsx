@@ -212,7 +212,7 @@ function MemoryModelCard({person, options, onIndex, vectorKeySource}:{person:str
           const [vendorId='',model='']=value?JSON.parse(value):[]
           setModels(old=>({...old,embed:{vendorId,model}}))
         }} disabled={busy} options={[{value:'',label:'不使用向量'},...picks]}/>
-        <span>使用支持 <code>/v1/embeddings</code> 的型号。搜索时会将本轮关键词或文本送往已选服务；没索引或请求失败时用本机关键词。</span>
+        <span>这是下面语义向量预检索的 Key/型号来源之一（单独 Key &gt; 硅基流动供应商 &gt; 此槽位）。只选型号不开下面开关，不会启用语义召回、也不会外发文本。</span>
       </label>
     </div>
     <div className="memory-auto-fields memory-model-fields memory-vector-fields">
@@ -228,7 +228,8 @@ function MemoryModelCard({person, options, onIndex, vectorKeySource}:{person:str
     </div>
     <div className="memory-auto-actions">
       <button type="button" disabled={busy} onClick={()=>{writeMemoryModels(models,person);writeVectorConfig(person,vectorCfg);setSaved(models.embed);setError('');setNotice('模型设置已保存。')}}>保存模型设置</button>
-      {onIndex&&<button type="button" disabled={busy||changed||!saved.model} onClick={()=>void index()}>{busy?'正在建立索引…':'补齐向量索引'}</button>}
+      {onIndex&&<button type="button" disabled={busy||changed||!saved.model||!vectorCfg.enabled} title={!vectorCfg.enabled?'先开启上面的语义向量预检索并保存，旧索引才会被读取':undefined} onClick={()=>void index()}>{busy?'正在建立索引…':'补齐向量索引（旧路）'}</button>}
+      {onIndex&&!vectorCfg.enabled&&<small className="tool-dash-note">语义开关关着：补齐的旧索引没人读，已禁用，避免花钱外发建不生效的索引。开启并保存后新路会自动增量建索引。</small>}
     </div>
   </section>
 }

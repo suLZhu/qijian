@@ -147,7 +147,8 @@ return[...docs.values()].filter(d=>(from==null||d.atMs>=from)&&(to==null||d.atMs
 .sort((a,b)=>b.atMs-a.atMs).slice(0,Math.min(20,Math.max(1,limit)))
 .map(d=>({sessionId:d.sessionId,conversationId:d.sessionId,title:d.title,id:d.id,role:d.role,at:d.at,content:d.content.slice(0,1200),score:0,evidence:{sessionId:d.sessionId,messageId:d.id,at:d.at,role:d.role},visibility:'searchable'}))
 }
-return{sync,search,readContext,searchByTime,get size(){return docs.size}}
+function get(sessionId,messageId){const d=docs.get(keyOf(sessionId,messageId));return d?{sessionId:d.sessionId,id:d.id,title:d.title,role:d.role,at:d.at,content:d.content}:null}
+return{sync,search,readContext,searchByTime,get,has:(s,i)=>docs.has(keyOf(s,i)),get size(){return docs.size}}
 }
 
 // 自动预检：当前消息+最近几轮作查询，高相关注入、低相关舍弃。

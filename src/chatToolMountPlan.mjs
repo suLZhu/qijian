@@ -134,7 +134,7 @@ export function createChatToolMountPlan(tools,{text='',routes=new Map(),isComple
   for(const {id} of rememberedRows){
     if(rememberedCount>=4)break
     const row=entries.find(e=>e.id===id)
-    if(row&&!isCompleted(row.id)&&row.name!=='latent_session_start'&&add(row,18_000))rememberedCount++
+    if(row&&!isCompleted(row.id)&&!row.name.startsWith('latent_')&&add(row,18_000))rememberedCount++
   }
   select(text,6)
   if(/看得到|看不到|有哪些工具|什么工具|工具还在|mcp\s*还在/i.test(text)){

@@ -10,9 +10,9 @@ import { isAssistantBackupKind, scopeAssistantBackup } from './backupAssistant.m
 import { buildBackupPayload, savePreRestoreBackup } from './backupService.mjs'
 import { attachBackupManifest, verifyBackupManifest } from './backupManifest.mjs'
 import {
-  BACKUP_CATEGORIES, RETENTION, bundleIndexEntry, bundleModeFromName, categoryOfLocalKey,
+  BACKUP_CATEGORIES, RETENTION, bundleIndexEntry, bundleModeFromName, bundleRestoreLabel, categoryOfLocalKey,
   decodeBundle, decodeBundleCategory, formatBytes, mergeCategoryPayloads, parseBundle,
-  readBackupPlanState, readBundleIndex, runBackupPlan, writeBackupPlanState, writeBundleIndex,
+  readBackupPlanState, readBundleIndex, runBackupPlan, saveVerifiedBackupFile, writeBackupPlanState, writeBundleIndex,
 } from './backupPlan.mjs'
 import { executeBackupRestore, needsRestoredSnapshotSync } from './backupRestore.mjs'
 import { prepareBackupAttachments } from './backupAttachments.mjs'
@@ -63,6 +63,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   const [backupAssistantId, setBackupAssistantId] = useState('')
   const backupAssistant = assistants.find(assistant => assistant.id === backupAssistantId)
   const [planEnabled, setPlanEnabled] = useState(() => readBackupPlanState(localStorage).enabled)
+  const [planError, setPlanError] = useState(() => readBackupPlanState(localStorage).lastError)
   const [bundleIndex, setBundleIndex] = useState<any[]>(() => readBundleIndex(localStorage))
   const [operitAssistant, setOperitAssistant] = useState('')
   const [operitPrivate, setOperitPrivate] = useState(true)
@@ -77,6 +78,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     if (!native) return
     const list = listBackupFiles() as BackupFile[]
     if (!mounted.current) return
+    setPlanError(readBackupPlanState(localStorage).lastError)
     setFiles(list.slice().sort((a, b) => Number(b.modifiedAt) - Number(a.modifiedAt)))
     // 表格索引先用已有索引立刻渲染；缺失束文件的重建要同步读整份备份
     // （可能数 MB）再 JSON.parse，逐个在空闲帧分片做，不堵点进工具箱。
@@ -133,9 +135,13 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       const ownerLabel = backupAssistant?.name.replace(/[^\p{L}\p{N}_]/gu,'_').slice(0,28) || backupAssistant?.id
       const name = scoped ? backupFileName(kindId).replace(/\.json$/, () => '-' + ownerLabel + '.json') : backupFileName(kindId)
       if (native) {
-        const saved = saveBackupFile(name, content)
-        if (!saved?.ok) throw new Error(saved?.error || '写入下载目录失败')
-        setMessage('已保存到 ' + BACKUP_DIR_LABEL + (saved.name || name))
+        // 异名写入 + 读回校验（可解析+完整性清单），失败不动旧份。
+        const savedName = await saveVerifiedBackupFile({
+          name, content, list: listBackupFiles, save: saveBackupFile,
+          read: readBackupFile, remove: deleteBackupFile,
+          validate: async (text: string) => { const parsed = parseBackup(text); if (parsed?.manifest) await verifyBackupManifest(parsed) },
+        })
+        setMessage('已保存到 ' + BACKUP_DIR_LABEL + savedName)
         await refreshFiles()
       } else {
         const blob = new Blob([content], { type: 'application/json' })
@@ -291,7 +297,8 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       } else {
         const merged = mergeCategoryPayloads(await decodeBundle(bundle))
         await attachBackupManifest(merged)
-        await applyRestore(merged, 'full', sourceName, undefined, { label: '全部（束内分类）' })
+        const complete = bundleRestoreLabel(bundle.categories) === '全部'
+        await applyRestore(merged, 'full', sourceName, undefined, { label: complete ? '全部（完整恢复）' : '恢复本次变化（仅这份文件里有变化的分类，其他保持现状）' })
       }
       return
     }
@@ -455,8 +462,9 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     }
   }
 
-  // 表格点格恢复该类；整行「全部」恢复束内全部分类。都走 applyRestore，
-  // 恢复前保险照常先存。
+  // 表格点格恢复该类；整行恢复束内全部分类——每日增量只有变化的分类，
+  // 只能叫「恢复本次变化」，四类齐全（每周/手动）才叫「全部」完整恢复。
+  // 都走 applyRestore，恢复前保险照常先存。
   async function restoreBundle(entry: any, categoryId: string) {
     if (busy) return
     setBusy('bundle')
@@ -474,7 +482,8 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       } else {
         const merged = mergeCategoryPayloads(await decodeBundle(bundle))
         await attachBackupManifest(merged)
-        await applyRestore(merged, 'full', entry.name, undefined, { label: '全部（本行分类）' })
+        const complete = bundleRestoreLabel(bundle.categories) === '全部'
+        await applyRestore(merged, 'full', entry.name, undefined, { label: complete ? '全部（完整恢复）' : '恢复本次变化（仅本行有变化的分类，其他保持现状）' })
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : '恢复失败')
@@ -542,9 +551,10 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
         onChange={event => { const next = event.currentTarget.checked; setPlanEnabled(next); writeBackupPlanState(localStorage, { ...readBackupPlanState(localStorage), enabled: next }) }} />
         <span>自动备份</span></label>
       {native && <small className="backup-auto-meta">本机共 {files.length} 份 · 占用 {formatBytes(totalBytes)} / 上限 {formatBytes(RETENTION.maxTotalBytes)}</small>}
+      {planError && <p className="mcp-error" role="alert">最近一次自动备份失败{planError.at ? '（' + formatDate(planError.at) + '）' : ''}：{planError.message}。下次打开会重试，也可以点上面「备份一份」手动存。</p>}
     </div>
     {native && bundleIndex.length > 0 && <>
-      <p className="backup-hint">点格子里的大小，只恢复那一类；点「全部」恢复整行。「—」是那天这类没变化。</p>
+      <p className="backup-hint">点格子里的大小，只恢复那一类。「—」是那天这类没变化，没存。每日行只有变化的分类，点「恢复本次变化」只覆盖这些分类、其他保持现状，不是完整恢复；每周完整/手动行四类齐全，点「全部」才是整份恢复。</p>
       <div className="backup-table-wrap"><table className="backup-table" aria-label="分类备份表">
         <thead><tr><th>日期</th>{BACKUP_CATEGORIES.map(c => <th key={c.id}>{c.label}</th>)}<th>整行</th><th aria-label="删除" /></tr></thead>
         <tbody>{(showAllBundles ? bundleIndex : bundleIndex.slice(0, 14)).map((entry: any) => <tr key={entry.name}>
@@ -552,7 +562,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
           {BACKUP_CATEGORIES.map(c => <td key={c.id}>{entry.categories?.[c.id]
             ? <button type="button" className="backup-table-cell" disabled={!!busy} aria-label={'恢复 ' + entry.date + ' 的' + c.label} onClick={() => void restoreBundle(entry, c.id)}>{formatBytes(entry.categories[c.id])}</button>
             : <span className="backup-table-empty">—</span>}</td>)}
-          <td><button type="button" className="backup-table-cell backup-table-all" disabled={!!busy} aria-label={'恢复 ' + entry.date + ' 全部'} onClick={() => void restoreBundle(entry, '')}>全部</button></td>
+          <td><button type="button" className="backup-table-cell backup-table-all" disabled={!!busy} aria-label={'恢复 ' + entry.date + ' ' + bundleRestoreLabel(entry.categories)} onClick={() => void restoreBundle(entry, '')}>{bundleRestoreLabel(entry.categories)}</button></td>
           <td><button data-icon-action="" type="button" className="backup-file-delete" aria-label={'删除 ' + entry.name} onClick={() => void removeListed({ name: entry.name, size: 0, modifiedAt: 0 })}><IconTrash size={14}/></button></td>
         </tr>)}</tbody>
       </table></div>

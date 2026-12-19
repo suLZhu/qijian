@@ -181,7 +181,10 @@ return kept
 
 // 固定注入文本（动态尾）：近 24 小时详细 + 最近 3 天每日重点。
 // 内容只随整理轮更新而变、按天稳定；总 token 不超 budgetTokens。
-export function buildMidTermContext(person, { now = Date.now(), timeZone, storage, budgetTokens = MID_TERM_BUDGET_TOKENS} = {}) {
+const foldPhrase = text => String(text || '').normalize('NFKC').toLowerCase().replace(/[。！？.!?\s]+$/u, '').trim()
+export function buildMidTermContext(person, { now = Date.now(), timeZone, storage, budgetTokens = MID_TERM_BUDGET_TOKENS, blockedPhrases = []} = {}) {
+const blocked = (Array.isArray(blockedPhrases)? blockedPhrases: []).map(foldPhrase).filter(phrase => phrase.length >= 5)
+const cleanLine = line => !blocked.some(phrase => foldPhrase(line).includes(phrase))
 const days = listMidTermDays(person, { now, timeZone, storage})
 if (!days.length) return ''
 const today = midTermDayKey(now, timeZone)
@@ -189,16 +192,17 @@ const yesterday = shiftDayKey(today, -1)
 const detailDays = days.filter(day => day.date === today || day.date === yesterday)
 const highlightFloor = shiftDayKey(today, -2)
 const highlightDays = days.filter(day => day.date >= highlightFloor && day.highlights.length)
-if (!detailDays.some(day => day.detail) &&!highlightDays.length) return ''
+if (!detailDays.some(day => day.detail && cleanLine(day.detail)) &&!highlightDays.some(day => day.highlights.some(cleanLine))) return ''
 
 const header = '【中期记忆：最近几天的滚动摘要，背景参考；他当下说的话优先，摘要可能滞后于刚聊的内容】'
 const budget = Math.max(120, budgetTokens) - estimateMidTermTokens(header) - 8
 const detailBudget = Math.floor(budget * 0.55)
-const detailLines = detailDays.filter(day => day.detail)
+const detailLines = detailDays.filter(day => day.detail && cleanLine(day.detail))
 .map(day => (day.date === today? '今天': '昨天') + '（' + day.date + '）：' + day.detail)
 // 详细段优先保今天：从新到旧装预算，展示仍按日期升序。
 const keptDetail = fitLines([...detailLines].reverse(), detailBudget).reverse()
-const highlightLines = highlightDays.map(day => day.date + '：' + day.highlights.join('；'))
+const highlightLines = highlightDays.map(day => ({date: day.date, items: day.highlights.filter(cleanLine)}))
+.filter(day => day.items.length).map(day => day.date + '：' + day.items.join('；'))
 const keptHighlights = fitLines([...highlightLines].reverse(), budget - detailBudget).reverse()
 
 const parts = [header]

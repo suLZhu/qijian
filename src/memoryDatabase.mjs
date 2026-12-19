@@ -372,7 +372,7 @@ const CANDIDATE_FIELDS = ['id','person','assistantId','workspaceId','userId','pe
   'emotion','channel','cooldownUntil','lastWokenAt','lastRecalledAt','wakeCount','embedModel','createdBy','repeatWeight','repeatMentions','repeatWeightAt',
   'factKind','factKey','sensitive','sensitivity','expiresAt','event','eventId','candidateId','confidence']
 export function memoryCandidateTerms(query) {
-  const text = String(query || '').toLowerCase().slice(0, 500)
+  const text = String(query || '').normalize('NFKC').toLowerCase().slice(0, 500)
   const words = text.match(/[\p{L}\p{N}]+/gu) || []
   return [...new Set(words.flatMap(word => {
     if (word.length < 2) return []
@@ -395,7 +395,7 @@ function projectCandidate(record, includeEmbedding) {
 function memoryCandidateCollector({query = '', lifecycle, trash = false, since = '', forRecall = false,
   includeEmbedding = false, limit = 128} = {}) {
   const cap = Math.max(8, Math.min(256, Math.trunc(limit) || 128))
-  const text = String(query || '').toLowerCase().slice(0, 500)
+  const text = String(query || '').normalize('NFKC').toLowerCase().slice(0, 500)
   const terms = memoryCandidateTerms(text)
   const buckets = {lexical:[], pinned:[], recent:[], relationship:[], emotion:[]}
   const caps = {lexical:64, pinned:16, recent:24, relationship:12, emotion:12}
@@ -418,10 +418,11 @@ function memoryCandidateCollector({query = '', lifecycle, trash = false, since =
     if (!eligible) return
     const time = Date.parse(record.source?.occurredAt || record.occurredAt || record.updatedAt || record.createdAt) || 0
     if (terms.length) {
-      const haystack = (String(record.title||'')+'\n'+String(record.summary ?? record.content ?? '')+'\n'+String(record.keywords||'')).toLowerCase()
-      const keywordHits = String(record.keywords||'').toLowerCase().split(/[,，、\s]+/)
+      const haystack = (String(record.title||'')+'\n'+String(record.summary ?? record.content ?? '')+'\n'+String(record.keywords||'')).normalize('NFKC').toLowerCase()
+      const keywordHits = String(record.keywords||'').normalize('NFKC').toLowerCase().split(/[,，、\s]+/)
         .filter(word => word.length >= 2 && text.includes(word)).length
-      const termHits = terms.filter(term => haystack.includes(term)).length
+      const numbers = new Set(haystack.match(/\d+(?:\.\d+)?/g) || [])
+      const termHits = terms.filter(term => /^\d+(?:\.\d+)?$/.test(term) ? numbers.has(term) : haystack.includes(term)).length
       const matched = keywordHits * 2 + termHits
       // repeatWeight 只在最终召回排序加权一处，候选预筛不重复 +0.6。
       const score = matched

@@ -76,6 +76,14 @@ export function sanitizeLatentCatalogForBackup(value) {
 
 export const LATENT_USE_GUIDANCE='Latent 是按需的记忆能力，不是每条消息的必经步骤。直接接着当前对话聊；已在眼前的事实不查，提到称呼、人名、日期、语气或临时情绪本身不触发查写。仅在当前上下文确实缺少与回复有关的旧信息时检索。只记录明确要求记住的事或有长期价值的事实、偏好和约定；普通闲聊不写。本规则优先于角色设定里要求逢人名、日期或情绪就查写的旧用法。工具返回错误不代表记住了，不重发相同失败参数。'
 
+// 随口聊天不轮轮调 Latent：只有明确需要旧记忆（问记得/以前/上次、要求记下）
+// 时才挂开场召回；普通闲聊不挂 latent_session_start，模型也不必每窗先查一遍。
+// 明确需要时 latent_search 仍按意图挂载（chatToolMountPlan memory 组）。
+export function latentRecallWanted(text) {
+  const t = String(text ?? '').normalize('NFKC')
+  return /记得|记不记得|以前|上次|上回|那次|那回|之前说|昨天说|前天说|原话|长期记忆|latent|记下来|记住|别忘了|帮我记|回忆一下|想起来/u.test(t)
+}
+
 export function isPlainChatAcknowledgment(text) {
   const t=String(text??'').normalize('NFKC').trim().replace(/[。！？!?,，、～~…\s]/gu,'')
   return /^(?:哈{2,}|嘿{2,}|嘻{2,}|嗯{1,3}|哦{1,3}|好[滴的呀哒]?|是滴|是的|对[啊呀哦的]?|行[吧呀啊]?|知道了|晚安|早安|谢[谢啦了]|收到|我也觉得)$/u.test(t)

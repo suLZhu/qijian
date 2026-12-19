@@ -127,6 +127,8 @@ export async function buildBackupPayload(kindId, people, options = {}) {
 }
 
 // 写一份整体备份并读回校验（内容一致 + 完整性清单），失败抛错不留假成功。
+// 文件名带随机唯一后缀，永不覆盖已有恢复点；写入/校验失败时清掉本次
+// 残文件（不能冒充保险备份），已有备份一份不动。
 async function saveVerifiedFullBackup(people, label, action, options = {}) {
   if (!(options.available || backupFilesAvailable)()) throw new Error('本机备份服务不可用，已取消' + action)
   const payload = await (options.build || buildBackupPayload)('full', people)
@@ -135,16 +137,25 @@ async function saveVerifiedFullBackup(people, label, action, options = {}) {
   const content = JSON.stringify(payload)
   const unique = globalThis.crypto?.randomUUID?.() || (Date.now().toString(36) + Math.random().toString(36).slice(2))
   const name = backupFileName('full').replace(/\.json$/, '-' + label + '-' + unique + '.json')
+  const removePartial = target => { try { (options.remove || deleteBackupFile)(target) } catch { /* 残文件清理失败不掩盖原错误 */ } }
   const saved = (options.save || saveBackupFile)(name, content)
-  if (!saved?.ok) throw new Error((saved?.error ? saved.error + '，' : label + '备份写入失败，') + '已取消' + action)
+  if (!saved?.ok) {
+    removePartial(name)
+    throw new Error((saved?.error ? saved.error + '，' : label + '备份写入失败，') + '已取消' + action + '，已有备份未动')
+  }
   const actualName = saved.name || name
-  const read = (options.read || readBackupFile)(actualName)
-  if (!read?.ok || read.content !== content) throw new Error(label + '备份校验失败，已取消' + action)
-  // 完整性清单再验一遍（真实备份必带清单；无清单的旧形状只做内容一致校验）。
-  let parsed = null
-  try { parsed = parseBackup(read.content) } catch { parsed = null }
-  if (parsed?.manifest) await verifyBackupManifest(parsed)
-  if (options.verify && !options.verify()) throw new Error('备份期间数据发生变化，已取消' + action + '，请重试')
+  try {
+    const read = (options.read || readBackupFile)(actualName)
+    if (!read?.ok || read.content !== content) throw new Error(label + '备份校验失败' + (read?.error ? '：' + read.error : '') + '，已取消' + action + '，已有备份未动')
+    // 完整性清单再验一遍（真实备份必带清单；无清单的旧形状只做内容一致校验）。
+    let parsed = null
+    try { parsed = parseBackup(read.content) } catch { parsed = null }
+    if (parsed?.manifest) await verifyBackupManifest(parsed)
+    if (options.verify && !options.verify()) throw new Error('备份期间数据发生变化，已取消' + action + '，请重试')
+  } catch (error) {
+    removePartial(actualName)
+    throw error
+  }
   return actualName
 }
 

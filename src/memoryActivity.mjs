@@ -20,7 +20,7 @@ export function memoryRecallTier(record, now = Date.now()) {
 
 export function eligibleForRecall(record, now = Date.now()) {
   // 221 G3：玩笑/假设/已变更不进事实召回，临时情绪过期失效。
-  return !record.deletedAt && !record.nonFactual && record.factState!=='retracted' && record.factState!=='superseded' && !record.supersededBy && factKindRecallable(record, now) && ['active', 'archived'].includes(record.lifecycle)
+  return !record.deletedAt && !record.nonFactual && record.scope!=='ops' && !record.source?.redacted && record.factState!=='retracted' && record.factState!=='superseded' && !record.supersededBy && factKindRecallable(record, now) && ['active', 'archived'].includes(record.lifecycle)
 }
 
 export function softArchiveMemory(record, now = Date.now()) {

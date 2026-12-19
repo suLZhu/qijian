@@ -7,7 +7,14 @@ export const BACKUP_APP = 'qijian'
 export const BACKUP_VERSION = 1
 export const BACKUP_DIR_LABEL = '下载/栖间/'
 const EXCLUDED_LOCAL_KEYS = new Set(['ai-home.chatStorage.v1','ai-home.local.stateStorage.v1','ai-home.local.stateStorageError','ai-home.sessionToken', 'ai-home.restorePending', 'ai-home.speech.elevenlabs-key', 'ai-home.image.local-key','ai-home.douyin.auth'])
-const excludedLocalKey=key=>EXCLUDED_LOCAL_KEYS.has(key) || key.startsWith('ai-home.speech.local-key.') || key.startsWith('ai-home.image.local-key.') || key.startsWith('ai-home.widgetContext.') && key.endsWith('.grant')
+// 诊断/调试数据不进常规备份：记忆调试面板存的是原始查询与召回片段
+// （ai-home.memoryDebug.v1.<person>），请求诊断/工具调试/生成打点存的是
+// 原始请求与工具返回片段。它们只是本机排查材料，恢复时也不带回
+// （localKeysForRestore 同走 wholeBackupKey，老备份里的诊断键同样被滤掉），
+// 正常聊天与记忆键不受影响。
+const DIAGNOSTIC_LOCAL_KEY_PREFIXES = ['ai-home.memoryDebug.', 'ai-home.requestDiag', 'ai-home.toolDebug', 'ai-home.genDebug', 'ai-home.bootDiag']
+export const isDiagnosticLocalKey = key => DIAGNOSTIC_LOCAL_KEY_PREFIXES.some(prefix => String(key || '').startsWith(prefix))
+const excludedLocalKey=key=>EXCLUDED_LOCAL_KEYS.has(key) || isDiagnosticLocalKey(key) || key.startsWith('ai-home.speech.local-key.') || key.startsWith('ai-home.image.local-key.') || key.startsWith('ai-home.widgetContext.') && key.endsWith('.grant')
 // qijian.* 只白名单收无凭证的用户数据键：自主生活（定时/闹钟/哨兵/驱力）、
 // 通知偏好、桌面顺序、抓娃娃收藏、快捷栏位置。Gmail/Notion/OAuth 凭证键
 // 与桌面 audience 授权键永不进备份；未知 qijian.* 也不收（防伪造键注入）。
@@ -59,11 +66,11 @@ export function collectBackupLocal(storage, kindId) {
   }
   for (const key of kind.keys) {
     const value = storage.getItem(key)
-    if (typeof value === 'string') out[key] = backupValue(key, value)
+    if (typeof value === 'string' && !isDiagnosticLocalKey(key)) out[key] = backupValue(key, value)
   }
   for (let i = 0; i < storage.length; i++) {
     const key = storage.key(i)
-    if (key && (kind.keyPrefixes || []).some(prefix => key.startsWith(prefix))) out[key] = backupValue(key, storage.getItem(key) || '')
+    if (key && !isDiagnosticLocalKey(key) && (kind.keyPrefixes || []).some(prefix => key.startsWith(prefix))) out[key] = backupValue(key, storage.getItem(key) || '')
   }
   return out
 }

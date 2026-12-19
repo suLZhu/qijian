@@ -12,7 +12,7 @@
 // - 每轮调试记录写 localStorage['ai-home.memoryDebug.v1.<person>']（G3 面板消费），
 //   结构见 buildRecallDebugRecord / appendRecallDebug。
 import { cosine, validMemoryVector } from './memoryModels.mjs'
-import { historyPreflight, historyTokens } from './historyIndex.mjs'
+import { historyPreflight, historyTokens, parseNaturalTimeRange } from './historyIndex.mjs'
 import { isPrivateMemory } from './memoryPrivacy.mjs'
 import { canVectorizeMemoryQuery } from './localVectorIndex.mjs'
 import { directModelFetch } from './nativeSystem.mjs'
@@ -357,9 +357,13 @@ export function semanticHits(rows, queryVector, { kind, limit = 8, minScore = 0.
 export async function runHistoryPreRetrieval({
   index, text, recent = [], now = Date.now(), excludeIds, queryVector = null,
   messageRows = [], model = '', rerank = null, budget = 1800, maxSegments = 3,
+  semanticIncomplete = false,
 } = {}) {
   const started = Date.now()
   const query = String(text || '')
+  // 明确时间问句（昨天说的…）四路都受同一范围约束，不拿今天的同词原文替代。
+  const range = parseNaturalTimeRange(query, now)
+  const inRange = at => { if (!range) return true; const t = Date.parse(at || ''); return Number.isFinite(t) && t >= range.from && t < range.to }
   const [keyword, semantic] = await Promise.all([
     Promise.resolve().then(() => index ? historyPreflight(index, query, recent, { now, excludeIds, budget: 100000 }) : { hits: [], diagnostic: null }),
     Promise.resolve().then(() => semanticHits(messageRows, queryVector, { kind: 'message', limit: 8, model: model || undefined })),
@@ -381,13 +385,20 @@ export async function runHistoryPreRetrieval({
   // 关键词路的 searchable 弱命中也进候选池（与语义互证时可升级），但单独不注入。
   if (index) {
     try {
-      for (const hit of index.search(query, { limit: 10, excludeIds })) {
+      for (const hit of index.search(query, { limit: 10, excludeIds, ...(range ? { from: range.from, to: range.to } : {}) })) {
         if (!merged.has((hit.sessionId || '') + '\u0000' + hit.id)) add(hit, 'keyword', { keywordScore: hit.score || 0, visibility: hit.visibility || '' })
       }
     } catch { /* 索引异常只丢这一路 */ }
   }
   for (const { row, score } of semantic) {
-    add({ id: row.refId, sessionId: row.sessionId, title: row.title, role: row.role, at: row.at, content: row.snippet },
+    if (excludeIds?.has(row.refId) || !inRange(row.at)) continue
+    // 向量行是旧快照：入上下文前按当前索引状态复核。已删/已排除/私密来源
+    // 已不在索引里，一律不注入；仍在的用当前原文，不用旧 snippet。
+    const current = index?.get ? index.get(row.sessionId, row.refId) : null
+    if (index && !current) continue
+    if (current && !inRange(current.at)) continue
+    add({ id: row.refId, sessionId: row.sessionId, title: current?.title || row.title, role: current?.role || row.role,
+      at: current?.at || row.at, content: current?.content || row.snippet },
       'semantic', { similarity: score })
   }
   const candidates = [...merged.values()].map(item => {
@@ -414,7 +425,9 @@ export async function runHistoryPreRetrieval({
   }
   const selected = [], filtered = []
   let used = 0
-  for (const item of candidates) {
+  // 重排结果决定实际入选顺序：先按重排后的 pool 顺序选，再补 pool 外的强候选。
+  const ordered = rerankUsed ? [...pool, ...candidates.filter(item => !pool.includes(item))] : candidates
+  for (const item of ordered) {
     if (!item.strong) { filtered.push({ id: item.id, title: item.title, reason: '相关性不足（关键词弱命中且语义未达阈值）' }); continue }
     if (selected.length >= maxSegments) { filtered.push({ id: item.id, title: item.title, reason: '超过预检索段数上限（' + maxSegments + '）' }); continue }
     const line = '· [' + (item.role === 'user' ? '用户' : '助手') + (item.at ? ' ' + String(item.at).slice(0, 10) : '') +
@@ -429,7 +442,8 @@ export async function runHistoryPreRetrieval({
     hits: selected,
     diagnostic: {
       searched: candidates.length, injected: selected.length, chars: used, budget,
-      outcome: selected.length ? 'injected' : candidates.length ? 'below-threshold' : 'no-hit',
+      outcome: selected.length ? 'injected' : semanticIncomplete ? 'incomplete' : candidates.length ? 'below-threshold' : 'no-hit',
+      semanticIncomplete: !!semanticIncomplete, timeRange: range,
       lanes: { keyword: laneCount('keyword'), semantic: laneCount('semantic'), recent: laneCount('recent'), longTerm: laneCount('longTerm') },
       semanticAvailable: !!queryVector, rerankUsed,
       terms: historyTokens(query).slice(0, 20),

@@ -192,7 +192,7 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
   return <Fragment>
     {props.divider && <time className="qj-chat-time-divider qj-no-chevron" data-no-chevron="" dateTime={props.dateIso}>{props.divider}</time>}
     {taskLine}
-    {(!workflowFolded && (!echo?.instruction || text || hasVoice || files.length > 0)) && <div className={'qj-message ' + (selecting ? 'selecting ' : '') + (m.role === 'user' ? 'mine' : 'from')}
+    {(!workflowFolded && (!echo?.instruction || text || hasVoice || files.length > 0)) && <div data-message-id={m.id||undefined} className={'qj-message ' + (selecting ? 'selecting ' : '') + (m.role === 'user' ? 'mine' : 'from')}
     onPointerDown={e => {
       const target = e.target as HTMLElement
       if (e.button !== 0 || (!m.id && !photos.length) || selecting || target.closest('button,input,textarea,summary')) return

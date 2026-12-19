@@ -14,7 +14,7 @@ const validTime = x => { const t = Date.parse(x || ''); return Number.isFinite(t
 export function deriveEventThreads(rows, { person} = {}) {
 const threads = new Map()
 for (const row of Array.isArray(rows)? rows: []) {
-if (!row || row.deletedAt) continue
+if (!row || row.deletedAt || row.nonFactual || row.supersededBy || row.factState === 'retracted' || row.factState === 'superseded') continue
 if (person && row.person!== person) continue
 const event = row.event && typeof row.event === 'object'? row.event: null
 const id = trim(event?.id) || trim(row.eventId)
@@ -116,6 +116,9 @@ const host = out.find(thread => {
 const title = foldEventText(thread.title)
 return title.length >= 2 && (folded.includes(title) || title.includes(folded))
 })
+// 中期摘要是回顾材料：挂到已完成事件上只算回顾，不新增 progress 节点把
+// 事件重开；真有新同类事项应另建事件（新 event.id），不复活旧线程。
+if (host && host.status === 'done') continue
 if (host) { host.nodes.push(node); host.recordIds.push(node.recordId) }
 else out.push({ id: 'midterm:' + folded, title: text.slice(0, 60), status: 'open', nodes: [node], recordIds: [node.recordId] })
 }

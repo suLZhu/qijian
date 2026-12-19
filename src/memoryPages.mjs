@@ -1,6 +1,6 @@
 import {canRecallMemory} from './memoryPrivacy.mjs'
 import {apiFetch} from './apiBase.mjs'
-import {memoryRecallTier} from './memoryActivity.mjs'
+import {eligibleForRecall,memoryRecallTier} from './memoryActivity.mjs'
 import {hasDirectMemoryTopic} from './memoryFade.mjs'
 import {decayedRepeatWeight} from './memoryRecall.mjs'
 
@@ -55,7 +55,7 @@ export async function fetchMemoryRecordsWithin(person, lifecycle, {signal, timeo
 
 // 按查询与关键词、标题和正文的关联度排序；向量可用时同样参与排序。
 export function rankMemoryRecords(records, query, queryVector, cosine, queryModel = '', {assistantId,privacyContext,conversationId} = {}) {
-  const text = String(query || '').trim().toLowerCase().slice(0, 500)
+  const text = String(query || '').normalize('NFKC').trim().toLowerCase().slice(0, 500)
   const words = text.split(/[\s，。！？、,.!?；;：:（）()]+/).filter(x=>x.length >= 2).slice(0, 8)
   const terms = [...new Set(words.flatMap(word => {
     if (!/[\u3400-\u9fff]/u.test(word) || word.length <= 4) return [word]
@@ -63,11 +63,12 @@ export function rankMemoryRecords(records, query, queryVector, cosine, queryMode
     for (let i=0; i+3<=word.length && parts.length<12; i+=2) parts.push(word.slice(i,i+3))
     return parts
   }))].slice(0,20)
-  return (Array.isArray(records) ? records : []).filter(record=>canRecallMemory(record,assistantId,privacyContext,conversationId)).map(record => {
-    const keywords=String(record.keywords || '').toLowerCase().split(/[,，、\s]+/).filter(Boolean)
-    const content=(String(record.title || '')+'\n'+String(record.content || '')+'\n'+String(record.keywords || '')).toLowerCase()
+  return (Array.isArray(records) ? records : []).filter(record=>canRecallMemory(record,assistantId,privacyContext,conversationId)&&(!record.lifecycle||eligibleForRecall(record))&&!record.deletedAt&&!record.supersededBy&&record.factState!=='retracted'&&record.factState!=='superseded').map(record => {
+    const keywords=String(record.keywords || '').normalize('NFKC').toLowerCase().split(/[,，、\s]+/).filter(Boolean)
+    const content=(String(record.title || '')+'\n'+String(record.content || '')+'\n'+String(record.keywords || '')).normalize('NFKC').toLowerCase()
     const keywordScore=keywords.filter(keyword=>text.includes(keyword)).length
-    const textScore=terms.filter(term=>content.includes(term)).length * 0.5
+    const numbers=new Set(content.match(/\d+(?:\.\d+)?/g)||[])
+    const textScore=terms.filter(term=>/^\d+(?:\.\d+)?$/.test(term)?numbers.has(term):content.includes(term)).length * 0.5
     const vectorScore=queryVector && Array.isArray(record.embedding) && (!record.embedModel || record.embedModel === queryModel) && typeof cosine === 'function' ? cosine(queryVector,record.embedding) : 0
     const tier=memoryRecallTier(record)
     const slow=tier==='archived'||tier==='fading'||record.manualArchive

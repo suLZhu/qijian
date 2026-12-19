@@ -29,8 +29,10 @@ export function snapshotTierFromName(name) {
 export function readAutoSnapshotState(storage) {
   try {
     const raw = JSON.parse(storage?.getItem(AUTO_SNAPSHOT_STATE_KEY) || '{}')
-    return { enabled: raw.enabled !== false, last: raw.last && typeof raw.last === 'object' ? raw.last : {} }
-  } catch { return { enabled: true, last: {} } }
+    return { enabled: raw.enabled !== false, last: raw.last && typeof raw.last === 'object' ? raw.last : {},
+      lastError: raw.lastError && typeof raw.lastError === 'object' && raw.lastError.message
+        ? { at: Number(raw.lastError.at) || 0, message: String(raw.lastError.message) } : null }
+  } catch { return { enabled: true, last: {}, lastError: null } }
 }
 
 export function writeAutoSnapshotState(storage, state) {
@@ -68,51 +70,83 @@ export function dueSnapshotTiers(state, now = Date.now(), files = []) {
 }
 
 // 超出保留份数的旧快照（按修改时间新→旧，时间缺失时按文件名倒序）。
-export function snapshotPrunePlan(files) {
+// tiers/protect 限定轮换范围：只轮换本次已校验通过的档位，且刚存的
+// 新份永不进清理名单。
+export function snapshotPrunePlan(files, { tiers = null, protect = [] } = {}) {
+  const protectedNames = new Set(protect || [])
   const plan = []
   for (const tier of SNAPSHOT_TIERS) {
-    const mine = (files || []).filter(file => snapshotTierFromName(file?.name) === tier.id)
+    if (tiers && !tiers.includes(tier.id)) continue
+    const mine = (files || []).filter(file => snapshotTierFromName(file?.name) === tier.id && !protectedNames.has(file.name))
       .sort((a, b) => (Number(b.modifiedAt) || 0) - (Number(a.modifiedAt) || 0) || String(b.name).localeCompare(String(a.name)))
-    plan.push(...mine.slice(tier.keep).map(file => file.name))
+    // protect 的新份也占一个保留名额，避免多留一份挤掉轮换。
+    const protectedInTier = (files || []).filter(file => snapshotTierFromName(file?.name) === tier.id && protectedNames.has(file.name)).length
+    plan.push(...mine.slice(Math.max(0, tier.keep - protectedInTier)).map(file => file.name))
   }
   return plan
 }
 
+const uniqueSnapshotName = (name, taken) => {
+  if (!taken.has(name)) return name
+  const stem = name.replace(/\.json$/, '')
+  for (let n = 2; ; n++) { const candidate = stem + '-' + n + '.json'; if (!taken.has(candidate)) return candidate }
+}
+
 // 到期才跑；一份整体备份内容写进每个到期档位，逐份读回校验
-// （内容一致 + 完整性清单），全过才记时间并清理超额旧份。
+// （内容一致 + 完整性清单）。顺序铁律：新份校验通过前不删任何旧快照
+// （旧实现先清理超额）；某档写入/回读失败时清本次残文件、该档旧份
+// 原样保留、原因进 errors 与状态，只轮换已校验通过的档位。
 export async function runAutoSnapshot({ people, storage, now = Date.now(), available, list, save, read, remove, build, force = false }) {
   const state = readAutoSnapshotState(storage)
   if (!state.enabled) return { skipped: 'disabled', saved: [], pruned: [] }
   if (!available()) return { skipped: 'unavailable', saved: [], pruned: [] }
   const existing = list()
-  const pruned = []
-  for (const name of snapshotPrunePlan(existing)) {
-    if (remove(name)) pruned.push(name)
-  }
   const due = force ? SNAPSHOT_TIERS.map(tier => tier.id) : dueSnapshotTiers(state, now, existing)
-  if (!due.length) return { skipped: 'not-due', saved: [], pruned }
-  const payload = await build('full', people)
-  const content = JSON.stringify(payload)
+  if (!due.length) return { skipped: 'not-due', saved: [], pruned: [] }
+  let content
+  try {
+    content = JSON.stringify(await build('full', people))
+  } catch (error) {
+    const message = (error instanceof Error ? error.message : String(error)) + '；旧恢复点已保留，未清理任何旧快照'
+    state.lastError = { at: now, message }
+    writeAutoSnapshotState(storage, state)
+    return { saved: [], pruned: [], errors: due.map(tier => ({ tier, error: message })) }
+  }
+  const existingNames = new Set(existing.map(file => file.name))
+  const taken = new Set(existingNames)
   const saved = []
+  const savedTiers = []
   const errors = []
   for (const tierId of due) {
-    const name = snapshotFileName(tierId, new Date(now))
+    // 同名原生桥会先删旧再写，必须避开已有文件名。
+    const name = uniqueSnapshotName(snapshotFileName(tierId, new Date(now)), taken)
+    taken.add(name)
+    let attemptedName = name
     try {
       const result = save(name, content)
       if (!result?.ok) throw new Error(result?.error || '快照写入失败')
       const actualName = result.name || name
+      attemptedName = actualName
       const back = read(actualName)
-      if (!back?.ok || back.content !== content) throw new Error('快照读回校验失败')
+      if (!back?.ok || back.content !== content) throw new Error('快照读回校验失败' + (back?.error ? '：' + back.error : ''))
       await verifyBackupManifest(parseBackup(back.content))
       saved.push(actualName)
+      savedTiers.push(tierId)
       state.last[tierId] = now
     } catch (error) {
-      errors.push({ tier: tierId, error: error instanceof Error ? error.message : String(error) })
+      let cleanupNote = ''
+      if (attemptedName && !existingNames.has(attemptedName)) {
+        try { if (!remove(attemptedName) && list().some(file => file.name === attemptedName)) cleanupNote = '；本次未校验通过的文件未能删除：' + attemptedName }
+        catch { cleanupNote = '；本次未校验通过的文件未能删除：' + attemptedName }
+      }
+      errors.push({ tier: tierId, error: (error instanceof Error ? error.message : String(error)) + '；该档旧快照已保留' + cleanupNote })
     }
   }
+  state.lastError = errors.length ? { at: now, message: errors.map(item => item.tier + '：' + item.error).join('；') } : null
   writeAutoSnapshotState(storage, state)
-  if (saved.length) {
-    for (const name of snapshotPrunePlan(list())) {
+  const pruned = []
+  if (savedTiers.length) {
+    for (const name of snapshotPrunePlan(list(), { tiers: savedTiers, protect: saved })) {
       if (remove(name)) pruned.push(name)
     }
   }

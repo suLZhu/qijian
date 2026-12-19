@@ -8,7 +8,7 @@
 // 落盘仍是下载/栖间/ 下的 .json（原生桥只认 .json 文本）：束文件
 // {format:'qijian-backup-bundle', categories:{chat:{hash,rawBytes,gzBytes,
 // data:base64(gzip(JSON))}}}。旧三档快照 .json 不动，照常兼容恢复。
-import { BACKUP_KINDS } from './backups.mjs'
+import { BACKUP_KINDS, isDiagnosticLocalKey } from './backups.mjs'
 import { attachBackupManifest, canonicalJson } from './backupManifest.mjs'
 
 export const BACKUP_CATEGORIES = [
@@ -66,7 +66,8 @@ export function splitFullPayload(payload) {
   const data = payload.data
   if (data.storageMode !== undefined) for (const c of BACKUP_CATEGORIES) out[c.id].data.storageMode = data.storageMode
   const local = data.local && typeof data.local === 'object' ? data.local : {}
-  for (const key of Object.keys(local).sort()) out[categoryOfLocalKey(key)].data.local[key] = local[key]
+  // 诊断原始查询/片段（记忆调试等）不进束文件，哪怕上游 payload 混了进来。
+  for (const key of Object.keys(local).sort()) if (!isDiagnosticLocalKey(key)) out[categoryOfLocalKey(key)].data.local[key] = local[key]
   const server = data.server && typeof data.server === 'object' ? data.server : {}
   for (const [field, value] of Object.entries(server)) {
     out[SERVER_CATEGORY[field] || 'settings'].data.server[field] = value
@@ -202,10 +203,33 @@ export async function decodeBundle(bundle, categoryIds) {
   return payloads
 }
 
+// 束是否完整：四类都在才是整份状态；每日增量通常只有变化的分类，
+// 点它只能恢复本次变化、其余分类保持现状，不能冒充完整恢复。
+export function isCompleteBundleCategories(categories) {
+  return BACKUP_CATEGORIES.every(c => categories && Object.hasOwn(categories, c.id) && categories[c.id] != null && categories[c.id] !== 0)
+}
+export function bundleRestoreLabel(categories) {
+  return isCompleteBundleCategories(categories) ? '全部' : '恢复本次变化'
+}
+// 自动备份里的完整恢复点：每周束与旧三档快照（整份 payload）。
+// 每日增量不是完整恢复点，轮换时不能把最后一份完整点删掉。
+export function isCompleteAutoBackupName(name) {
+  const text = String(name || '')
+  return /^栖间-自动备份-每周-/.test(text) || /^栖间-自动快照-(recent|weekly|monthly)-/.test(text)
+}
+export function newestCompleteAutoBackupName(files) {
+  const candidates = (files || []).filter(f => isCompleteAutoBackupName(f?.name))
+    .sort((a, b) => (Number(b.modifiedAt) || 0) - (Number(a.modifiedAt) || 0) || String(b.name).localeCompare(String(a.name)))
+  return candidates[0]?.name || ''
+}
+
 // 保留清理：每日留 7 天、每周留 4 周、旧 monthly 快照留 31 天；
 // 手动/恢复前保险永不自动删；总大小超上限从最旧自动备份删起。
-export function retentionPrunePlan(files, { now = Date.now(), maxTotalBytes = RETENTION.maxTotalBytes } = {}) {
-  const auto = (files || []).filter(f => isAutoBackupName(f.name))
+// protect 里的文件（刚校验通过的新份、最后一份完整恢复点）永不进清理名单，
+// 哪怕超龄或总量超上限——宁可暂时超上限，也不能删到一份可恢复的都不剩。
+export function retentionPrunePlan(files, { now = Date.now(), maxTotalBytes = RETENTION.maxTotalBytes, protect = [] } = {}) {
+  const protectedNames = new Set(protect || [])
+  const auto = (files || []).filter(f => isAutoBackupName(f.name) && !protectedNames.has(f.name))
   const prune = new Set()
   for (const f of auto) {
     const age = now - (Number(f.modifiedAt) || 0)
@@ -258,8 +282,15 @@ export function readBackupPlanState(storage) {
       lastDailyDate: String(raw.lastDailyDate || ''),
       lastWeeklyAt: Number(raw.lastWeeklyAt) || 0,
       hashes: raw.hashes && typeof raw.hashes === 'object' ? raw.hashes : {},
+      // 最近一次自动备份失败原因（备份中心明示，成功后清除）；自动失败
+      // 不能只进日志装没事。
+      lastError: raw.lastError && typeof raw.lastError === 'object' && raw.lastError.message
+        ? { at: Number(raw.lastError.at) || 0, mode: String(raw.lastError.mode || ''), message: String(raw.lastError.message) }
+        : null,
+      // 自动备份失败聊天提醒的去重日：同一天只提醒一次，跨天自然重置。
+      failureNotifiedDate: String(raw.failureNotifiedDate || ''),
     }
-  } catch { return { enabled: true, lastDailyDate: '', lastWeeklyAt: 0, hashes: {} } }
+  } catch { return { enabled: true, lastDailyDate: '', lastWeeklyAt: 0, hashes: {}, lastError: null, failureNotifiedDate: '' } }
 }
 export function writeBackupPlanState(storage, state) {
   try { storage?.setItem(BACKUP_PLAN_STATE_KEY, JSON.stringify(state)) } catch { /* 配额满时下次重试 */ }
@@ -276,66 +307,162 @@ export function dueBackupMode(state, now = Date.now(), files = []) {
   return ''
 }
 
-// 跑一次自动备份：到期才存，逐份读回校验（束可解析+分类哈希），
-// 成功才记状态；随后按保留规则清理。deps 与 autoSnapshot 同形状。
+// 同名文件原生桥会先删旧再写（SystemBridge.saveBackup），新份必须避开
+// 已有文件名，绝不覆盖上一份已验证恢复点；重名时加 -2/-3 后缀，
+// 束模式/档位都按文件名前缀识别，不受影响。
+export function uniqueBackupName(name, existingNames) {
+  const taken = new Set(existingNames || [])
+  if (!taken.has(name)) return name
+  const stem = name.replace(/\.json$/, '')
+  for (let n = 2; ; n++) {
+    const candidate = stem + '-' + n + '.json'
+    if (!taken.has(candidate)) return candidate
+  }
+}
+
+// 手动分项/整体备份落盘：先异名写入（避开已有文件，绝不同名覆盖旧份），
+// 再读回校验内容一致且可解析；失败清本次残文件、旧份一份不动、报明原因。
+// 只回读不够：同名覆盖后再发现坏了，旧份已经没了，所以异名在先。
+export async function saveVerifiedBackupFile({ name, content, list, save, read, remove, validate }) {
+  const existingNames = new Set((list() || []).map(file => file.name))
+  const target = uniqueBackupName(name, existingNames)
+  let attempted = target
+  try {
+    const result = save(target, content)
+    if (!result?.ok) throw new Error(result?.error || '备份写入失败')
+    attempted = result.name || target
+    const back = read(attempted)
+    if (!back?.ok || back.content !== content) throw new Error('备份读回校验失败' + (back?.error ? '：' + back.error : ''))
+    if (validate) await validate(back.content)
+    return attempted
+  } catch (error) {
+    if (!existingNames.has(attempted)) { try { remove(attempted) } catch { /* 残文件清理失败不掩盖原错误 */ } }
+    const reason = error instanceof Error ? error.message : String(error)
+    throw new Error(reason + '；旧备份未动', { cause: error })
+  }
+}
+
+// 目录里有没有一份能用的完整备份（每周束/手动束/旧快照/整体分项）。
+// 每日增量不是完整恢复点，不算「上一份有效备份还在」。
+export function hasValidBackupFile(files) {
+  return (files || []).some(file => {
+    const name = String(file?.name || '')
+    return isCompleteAutoBackupName(name) || /^栖间-手动备份-手动-/.test(name) || /^栖间-整体-/.test(name)
+  })
+}
+
+// 自动备份失败提醒文案（顾惟 2026-12-19 定）：当天最终没成功才提醒一次，
+// 重试过程不逐次报；没有有效旧份时明确说没有。
+export function backupFailureNotice(files) {
+  return hasValidBackupFile(files)
+    ? '今天没备份成功，上一份有效备份还在。'
+    : '今天没备份成功，而且现在没有一份有效的旧备份。'
+}
+
+// 跑一次自动备份：生成 → 写入新文件 → 回读校验（内容一致+束可解析+
+// 分类哈希）→ 校验通过才记状态并轮换清理旧份。顺序铁律：新份校验
+// 通过前不删任何旧备份（旧实现先按保留规则清理，全部超龄时会在新份
+// 写失败前把恢复点删光）。写入/回读/空间失败：清掉本次残文件、旧恢复
+// 点原样保留、原因记进状态供备份中心明示并向上抛。deps 与
+// autoSnapshot 同形状。
 export async function runBackupPlan({ people, storage, now = Date.now(), available, list, save, read, remove, build, forceMode = '', onProgress, lightVerify = false, validate }) {
   const state = readBackupPlanState(storage)
   if (!state.enabled && !forceMode) return { skipped: 'disabled', saved: [], pruned: [] }
   if (!available()) return { skipped: 'unavailable', saved: [], pruned: [] }
   const existing = list()
-  const pruned = []
-  for (const name of retentionPrunePlan(existing, { now })) if (remove(name)) pruned.push(name)
   const mode = forceMode || dueBackupMode(state, now, existing)
-  if (!mode) return { skipped: 'not-due', saved: [], pruned }
+  if (!mode) return { skipped: 'not-due', saved: [], pruned: [] }
   const date = new Date(now)
-  onProgress?.({ stage: 'collect', percent: 10, label: '正在整理数据…' })
-  const full = await build('full', people)
-  if (validate) validate(full)
-  const split = splitFullPayload(full)
-  const hashes = {}
-  for (const [i, c] of BACKUP_CATEGORIES.entries()) {
-    onProgress?.({ stage: 'hash', percent: 20 + i * 5, label: '正在核对「' + c.label + '」有没有变化…' })
-    hashes[c.id] = await categoryHash(split[c.id])
-  }
-  let selected = split
-  if (mode === 'daily') {
-    const changed = dailyIncrementPlan(hashes, state.hashes).filter(item => item.changed).map(item => item.id)
-    if (!changed.length) {
-      state.lastDailyDate = backupDateKey(date)
-      writeBackupPlanState(storage, state)
-      return { skipped: 'unchanged', mode, saved: [], pruned }
+  const existingNames = new Set(existing.map(file => file.name))
+  let attemptedName = ''
+  try {
+    onProgress?.({ stage: 'collect', percent: 10, label: '正在整理数据…' })
+    const full = await build('full', people)
+    if (validate) validate(full)
+    const split = splitFullPayload(full)
+    const hashes = {}
+    for (const [i, c] of BACKUP_CATEGORIES.entries()) {
+      onProgress?.({ stage: 'hash', percent: 20 + i * 5, label: '正在核对「' + c.label + '」有没有变化…' })
+      hashes[c.id] = await categoryHash(split[c.id])
     }
-    selected = Object.fromEntries(changed.map(id => [id, split[id]]))
+    let selected = split
+    if (mode === 'daily') {
+      const changed = dailyIncrementPlan(hashes, state.hashes).filter(item => item.changed).map(item => item.id)
+      if (!changed.length) {
+        // 无变化不存新份，也不动旧份清理：现有恢复点仍代表当前数据。
+        state.lastDailyDate = backupDateKey(date)
+        writeBackupPlanState(storage, state)
+        return { skipped: 'unchanged', mode, saved: [], pruned: [] }
+      }
+      selected = Object.fromEntries(changed.map(id => [id, split[id]]))
+    }
+    const packIds = Object.keys(selected)
+    const content = await buildBundle({ mode, date, categories: selected, onProgress: info => onProgress?.({ ...info, percent: 45 + Math.round(30 * (packIds.indexOf(info.category) + 1) / Math.max(1, packIds.length)) }) })
+    const name = uniqueBackupName(bundleFileName(mode, date), existingNames)
+    attemptedName = name
+    onProgress?.({ stage: 'save', percent: 85, label: '正在写入备份文件…' })
+    const result = save(name, content)
+    if (!result?.ok) throw new Error(result?.error || '备份写入失败')
+    const actualName = result.name || name
+    attemptedName = actualName
+    const back = read(actualName)
+    if (!back?.ok || back.content !== content) throw new Error('备份读回校验失败' + (back?.error ? '：' + back.error : ''))
+    const bundle = parseBundle(back.content)
+    if (!bundle) throw new Error('备份读回校验失败')
+    onProgress?.({ stage: 'verify', percent: 95, label: '正在校验备份…' })
+    // 轻校验（更新前）：读回内容一致 + 每类带哈希即可，不逐类解压大库。
+    if (lightVerify) {
+      for (const entry of Object.values(bundle.categories)) if (!entry?.hash || !entry?.data) throw new Error('备份读回校验失败')
+    } else {
+      for (const id of Object.keys(bundle.categories)) await decodeBundleCategory(bundle, id)
+    }
+    // —— 到这里新份已验证可恢复，才允许记状态与轮换旧份 ——
+    // 手动备份不更新增量基线/到期记录：手动文件被删后每日增量不能缺底。
+    if (mode === 'weekly') state.lastWeeklyAt = now
+    if (mode === 'daily' || mode === 'weekly') {
+      state.lastDailyDate = backupDateKey(date)
+      state.hashes = hashes
+      state.lastError = null
+      writeBackupPlanState(storage, state)
+    } else if (state.lastError) {
+      state.lastError = null
+      writeBackupPlanState(storage, state)
+    }
+    let index = readBundleIndex(storage).filter(entry => entry.name !== actualName)
+    index.push(bundleIndexEntry(actualName, bundle))
+    const pruned = []
+    // 保护刚验证的新份与最后一份完整恢复点（每日增量成功不许删掉
+    // 唯一每周全量）；其余超龄/超限旧自动备份这时才轮换。
+    const after = list()
+    const protect = [actualName, newestCompleteAutoBackupName(after)].filter(Boolean)
+    for (const pruneName of retentionPrunePlan(after, { now, protect })) if (remove(pruneName)) pruned.push(pruneName)
+    if (pruned.length) index = index.filter(entry => !pruned.includes(entry.name))
+    writeBundleIndex(storage, index)
+    onProgress?.({ stage: 'done', percent: 100, label: '备份完成' })
+    return { mode, saved: [actualName], pruned, categories: Object.keys(bundle.categories) }
+  } catch (error) {
+    // 失败收尾：本次残文件清掉（不能冒充恢复点、也不能让到期判断
+    // 误以为已存），旧备份一份不动，原因明示。
+    let cleanupNote = ''
+    if (attemptedName && !existingNames.has(attemptedName)) {
+      try { if (!remove(attemptedName) && list().some(file => file.name === attemptedName)) cleanupNote = '；本次未校验通过的文件未能删除：' + attemptedName }
+      catch { cleanupNote = '；本次未校验通过的文件未能删除：' + attemptedName }
+    }
+    const reason = error instanceof Error ? error.message : String(error)
+    const message = reason + '；旧恢复点已保留，未清理任何旧备份' + cleanupNote
+    let notice = ''
+    if (mode === 'daily' || mode === 'weekly') {
+      state.lastError = { at: now, mode, message }
+      // 聊天提醒同一天只发一次：重试失败不刷屏，跨天可再提醒。
+      const today = backupDateKey(date)
+      if (state.failureNotifiedDate !== today) {
+        state.failureNotifiedDate = today
+        notice = backupFailureNotice(list())
+      }
+      writeBackupPlanState(storage, state)
+    }
+    const failure = new Error(message, { cause: error })
+    if (notice) failure.notice = notice
+    throw failure
   }
-  const packIds = Object.keys(selected)
-  const content = await buildBundle({ mode, date, categories: selected, onProgress: info => onProgress?.({ ...info, percent: 45 + Math.round(30 * (packIds.indexOf(info.category) + 1) / Math.max(1, packIds.length)) }) })
-  const name = bundleFileName(mode, date)
-  onProgress?.({ stage: 'save', percent: 85, label: '正在写入备份文件…' })
-  const result = save(name, content)
-  if (!result?.ok) throw new Error(result?.error || '备份写入失败')
-  const actualName = result.name || name
-  const back = read(actualName)
-  if (!back?.ok || back.content !== content) throw new Error('备份读回校验失败')
-  const bundle = parseBundle(back.content)
-  if (!bundle) throw new Error('备份读回校验失败')
-  onProgress?.({ stage: 'verify', percent: 95, label: '正在校验备份…' })
-  // 轻校验（更新前）：读回内容一致 + 每类带哈希即可，不逐类解压大库。
-  if (lightVerify) {
-    for (const entry of Object.values(bundle.categories)) if (!entry?.hash || !entry?.data) throw new Error('备份读回校验失败')
-  } else {
-    for (const id of Object.keys(bundle.categories)) await decodeBundleCategory(bundle, id)
-  }
-  // 手动备份不更新增量基线/到期记录：手动文件被删后每日增量不能缺底。
-  if (mode === 'weekly') state.lastWeeklyAt = now
-  if (mode === 'daily' || mode === 'weekly') {
-    state.lastDailyDate = backupDateKey(date)
-    state.hashes = hashes
-    writeBackupPlanState(storage, state)
-  }
-  const index = readBundleIndex(storage).filter(entry => entry.name !== actualName)
-  index.push(bundleIndexEntry(actualName, bundle))
-  writeBundleIndex(storage, index)
-  for (const pruneName of retentionPrunePlan(list(), { now })) if (remove(pruneName)) pruned.push(pruneName)
-  onProgress?.({ stage: 'done', percent: 100, label: '备份完成' })
-  return { mode, saved: [actualName], pruned, categories: Object.keys(bundle.categories) }
 }

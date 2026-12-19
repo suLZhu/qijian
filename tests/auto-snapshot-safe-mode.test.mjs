@@ -117,7 +117,7 @@ test('安全模式：连崩三次触发，正常挂载清零，进出与崩溃�
 })
 
 
-test('自动快照状态丢失时认已有文件，不在同一天三档重存并清理超额', async () => {
+test('自动快照状态丢失时认已有文件，不在同一天三档重存，未到期也不清理旧份', async () => {
   const now = new Date(2026, 11, 15, 19, 10).getTime()
   const store = new Map()
   for (const tier of ['recent', 'weekly', 'monthly']) {
@@ -138,6 +138,8 @@ test('自动快照状态丢失时认已有文件，不在同一天三档重存�
   })
   assert.equal(result.skipped, 'not-due')
   assert.equal(result.saved.length, 0)
-  assert.equal(result.pruned.length, 2)
-  assert.equal(store.size, 10)
+  // 新份校验通过前不删旧份：未到期没有新份，超额旧份也先留着，
+  // 等下一次到期存成功并回读校验通过后才轮换。
+  assert.equal(result.pruned.length, 0)
+  assert.equal(store.size, 12)
 })
