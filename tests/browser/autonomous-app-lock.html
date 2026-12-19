@@ -9,7 +9,7 @@ import {createRoot} from 'react-dom/client'
 const q=s=>document.querySelector(s),owner='assistant-yanweixi',pkg='com.example.demo'
 const endpoint=location.origin+'/autolock-fixture/v1'
 const root=createRoot(q('#app')),original=window.fetch,native={headers:Capacitor.PluginHeaders,send:Capacitor.nativePromise,platform:Capacitor.getPlatform}
-async function until(read,description){for(let i=0;i<180;i++){const value=read();if(value)return value;await new Promise(resolve=>setTimeout(resolve,40))}throw Error(description)}
+async function until(read,description){for(let i=0;i<180;i++){const value=read();if(value)return value;await new Promise(resolve=>setTimeout(resolve,40))}throw Error(typeof description==='function'?description():description)}
 const exact=(s,t)=>[...document.querySelectorAll(s)].find(e=>e.textContent.trim()===t)
 function check(ok,why){if(!ok)throw Error(why)}
 const sse=delta=>new Response('data: '+JSON.stringify({choices:[{delta}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}})
@@ -110,8 +110,9 @@ try{
  selected.click()
  ;(await until(()=>exact('button','保存勾选'),'没有保存勾选按钮')).click()
  await until(()=>state.packages.join()===pkg,'勾选未保存')
- q('.qj-topbar [aria-label="返回"]').click()
- ;(await until(()=>q('[data-settings-entry="生活日常"]'),'没有生活日常入口')).click()
+ // 系统提醒权限弹窗可能在此期间弹出并占用返回键（正确行为）：先点「暂不」关掉再返回。
+ q('.setup-dismiss')?.click();await new Promise(r=>setTimeout(r,100));q('.qj-topbar [aria-label="返回"]').click()
+ ;(await until(()=>q('[data-settings-entry="生活日常"]'),()=>'没有生活日常入口 body='+document.body.textContent.slice(-300))).click()
  ;(await until(()=>exact('[role=tab]','自主生活'),'没有自主生活标签')).click()
  // 220 条目5：自主生活内容直接呈现，无预留折叠。
  const lightSwitch=await until(()=>q('.autonomy-app-lock .ui-switch'),'没有轻量开关')

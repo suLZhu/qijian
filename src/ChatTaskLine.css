@@ -1,12 +1,19 @@
+/* 居中长细线约占聊天宽 3/4，点开看任务与工具轨迹。线是真实元素
+   (.qj-task-line-rule)，不靠 summary::before——全局 qj-no-chevron 规则
+   会以 !important 杀掉伪元素 content，真机上整条线消失（清单 14）。 */
 .qj-chat-workflow { color:var(--text-secondary,inherit); min-width:0; width:75%; margin-inline:auto; align-self:center; }
 .qj-chat-workflow > summary { list-style:none; cursor:pointer; display:flex; align-items:center; width:100%; min-height:28px; }
-.qj-chat-workflow > summary::before { content:""; flex:1; border-top:1px solid currentColor; opacity:.55; }
 .qj-chat-workflow > summary::-webkit-details-marker { display:none; }
+.qj-task-line-visual { width:100%; min-width:0; box-sizing:border-box; display:flex; align-items:center; gap:8px; pointer-events:none; }
+.qj-task-line-rule { flex:1 1 auto; min-width:16px; border-top:1px solid currentColor; opacity:.55; }
+.qj-task-line-caption { flex:none; min-width:0; max-width:min(15ch,42vw); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:.75rem; font-weight:550; letter-spacing:.025em; }
 .qj-chat-workflow-text { padding:2px 0 8px; overflow-wrap:anywhere; font-size:.92em; }
+/* 折叠时轨迹文字不参与布局，避免作者样式盖掉 details 默认隐藏、裸露文字块。 */
+.qj-chat-workflow:not([open]) > .qj-chat-workflow-text { display:none; }
 .qj-chat .qj-chat-workflow-text p { white-space:pre-wrap; margin:2px 0 6px; color:var(--text-primary,inherit); }
 
 /* Decoration is inside the existing native disclosure; it never owns the pointer. */
-.qj-chat-workflow.qj-chat-workflow-kite { width:100%; max-width:42rem; }
+.qj-chat-workflow.qj-chat-workflow-kite { width:75%; }
 .qj-chat-workflow.qj-chat-workflow-kite > summary {
   --skin-kite-bg:#f8f4eb;
   --skin-kite-ink:#65504a;
@@ -22,11 +29,9 @@
   border-radius:5px;
   overflow:hidden;
 }
-.qj-kite-visual { width:100%; min-width:0; box-sizing:border-box; display:grid; align-items:center; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) 30px; gap:4px; padding-inline:7px 5px; pointer-events:none; }
-.qj-chat-workflow.qj-chat-workflow-kite > summary::before { content:none; display:none; }
+.qj-chat-workflow-kite .qj-task-line-visual { padding-inline:7px 5px; gap:4px; }
 .qj-chat-workflow-kite > summary:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
-.qj-kite-caption { min-width:0; max-width:min(15ch,42vw); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; font-size:.75rem; font-weight:550; letter-spacing:.025em; }
-.qj-kite-thread,.qj-kite-tail { width:100%; min-width:0; height:23px; pointer-events:none; display:block; }
+.qj-kite-thread,.qj-kite-tail { flex:none; width:44px; min-width:0; height:23px; pointer-events:none; display:block; }
 .qj-kite-tail { width:30px; color:var(--skin-kite-thread); }
 .qj-kite-tail g { fill:none; stroke:currentColor; stroke-width:1.2; stroke-linejoin:round; stroke-linecap:round; }
 .qj-kite-tail .qj-kite-sail { fill:var(--skin-kite-sail); }

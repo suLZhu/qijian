@@ -282,7 +282,7 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
   position:absolute;z-index:-1;pointer-events:none;
   inset-inline-end:var(--space-2);inset-block-end:0;
   inline-size:min(46%,15rem);
-  block-size:min(var(--page-header-height,0px),calc(100% - var(--app-safe-top,0px)));
+  block-size:min(var(--page-header-height,54px),calc(100% - var(--app-safe-top,0px)));
   background:var(--page-print,none) right center/contain no-repeat;
 }
 .qj-preview[data-settings-surface=detail] .qj-topbar>.qj-paper-header-print{

@@ -23,11 +23,16 @@ window.AiHomeSystem={
   },
   listBackups:()=>{
     const row=JSON.parse(sessionStorage.getItem(dataKey)||'null')
-    return JSON.stringify({files:row?[{name:row.name,modifiedAt:Date.now(),size:row.content.length}]:[]})
+    return JSON.stringify({ok:true,files:row?[{name:row.name,modifiedAt:Date.now(),size:row.content.length}]:[]})
   },
   readBackup:name=>{
     const row=JSON.parse(sessionStorage.getItem(dataKey)||'null')
     return JSON.stringify(row?.name===name?{ok:true,content:row.content}:{ok:false})
+  },
+  deleteBackup:name=>{
+    const row=JSON.parse(sessionStorage.getItem(dataKey)||'null')
+    if(row?.name===name)sessionStorage.removeItem(dataKey)
+    return JSON.stringify({ok:true})
   },
 }
 try{

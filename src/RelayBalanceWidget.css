@@ -1,20 +1,43 @@
-/* 中转站余额组件（公共小手机）：一行一家，余额最大。 */
-.relay-balance{margin-block-start:var(--space-3);padding:14px 16px 8px;background:var(--bg-surface);color:var(--text-primary)}
-.relay-balance-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding-block-end:6px}
-.relay-balance-head b{font-size:var(--type-body)}
+/* 中转站余额：公共小手机 1×1 图标 + 点开的余额面板（PaperPanel 内）。
+   图标格本身复用 .mini-public-app / .mini-public-app-icon，与小游戏、
+   糖罐同排同形；这里只加低余额红点与面板内排版。 */
+.relay-balance-entry{position:relative}
+.relay-balance-dot{
+  position:absolute;inset-block-start:2px;inset-inline-end:calc(50% - 26px);
+  inline-size:8px;block-size:8px;border-radius:50%;
+  background:var(--ui-danger-color);
+}
+.relay-balance-panel{color:var(--text-primary)}
+.relay-balance-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block-end:6px}
 .relay-balance-head small{color:var(--text-secondary);font-size:var(--type-meta);font-variant-numeric:tabular-nums}
+.relay-balance-refresh{
+  display:inline-flex;align-items:center;gap:5px;padding:4px 10px;
+  background:none;border:var(--border-width) var(--border-style) var(--divider-color);
+  border-radius:2px;color:inherit;font:inherit;font-size:var(--type-caption);cursor:pointer;
+}
+.relay-balance-refresh:disabled{opacity:.5;cursor:default}
 .relay-balance-empty{margin:0;padding:8px 0 12px;color:var(--text-secondary);font-size:var(--type-caption);line-height:1.6}
-.relay-balance-row-wrap{border-block-start:var(--border-width) var(--border-style) var(--divider-color)}
-.relay-balance-row{display:flex;align-items:center;gap:14px;inline-size:100%;padding:10px 0;background:none;border:0;color:inherit;font:inherit;text-align:start;cursor:pointer;min-inline-size:0}
+.relay-balance-row-wrap{border-block-start:var(--border-width) var(--border-style) var(--divider-color);padding-block:8px}
+.relay-balance-row{display:flex;align-items:center;gap:14px;min-inline-size:0}
 .relay-balance-name{flex:1;min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-item)}
 .relay-balance-low{display:inline-block;margin-inline-start:6px;padding:0 4px;border:1px solid var(--ui-danger-color);border-radius:2px;color:var(--ui-danger-color);font-size:11px;font-style:normal;line-height:1.5;vertical-align:2px}
+.relay-balance-source{display:inline-block;margin-inline-start:6px;color:var(--text-secondary);font-size:11px;font-style:normal;vertical-align:2px}
 .relay-balance-amount{flex:none;font-size:26px;font-weight:650;font-variant-numeric:tabular-nums;line-height:1.1}
 .relay-balance-amount small{font-size:14px;font-weight:400;margin-inline-end:2px}
 .relay-balance-amount.is-low{color:var(--ui-danger-color)}
+.relay-balance-amount.is-stale{color:var(--text-secondary)}
 .relay-balance-unknown{flex:none;color:var(--text-secondary);font-size:var(--type-item)}
 .relay-balance-today{flex:none;display:grid;gap:2px;justify-items:end;color:var(--text-secondary);font-size:var(--type-meta);font-variant-numeric:tabular-nums;white-space:nowrap}
-.relay-balance-logs{padding:2px 0 10px;display:grid;gap:0}
+.relay-balance-reason{margin:4px 0 0;color:var(--text-secondary);font-size:var(--type-caption);line-height:1.55}
+.relay-balance-logs-toggle{
+  display:inline-flex;align-items:center;gap:4px;margin-block-start:6px;padding:2px 0;
+  background:none;border:0;color:var(--text-secondary);font:inherit;
+  font-size:var(--type-caption);cursor:pointer;
+}
+.relay-balance-logs{padding:2px 0 4px;display:grid;gap:0}
 .relay-balance-log{display:flex;align-items:baseline;gap:10px;padding:4px 0;font-size:var(--type-caption);font-variant-numeric:tabular-nums;min-inline-size:0}
 .relay-balance-log small{flex:none;color:var(--text-secondary)}
 .relay-balance-log-model{flex:1;min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.relay-balance-log-count{margin-inline-start:6px;color:var(--text-secondary);font-style:normal}
 .relay-balance-log .is-failed{color:var(--ui-danger-color)}
+.relay-balance-logs-hidden{margin:2px 0 0;color:var(--text-secondary);font-size:var(--type-meta)}

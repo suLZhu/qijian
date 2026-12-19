@@ -72,7 +72,7 @@ try{
  check(!folded.textContent.includes('UniqueKey')&&!alwaysRow.textContent.includes('保留关键词')&&!folded.textContent.includes('甲的正文特征'),'列表泄露了关键词或正文')
  check(!q('.worldbook-entry-card [aria-expanded],.worldbook-card-preview,.worldbook-card-detail')&&q('.worldbook-card-actions',folded).children.length===3,'仍有展开入口，或列表操作不是编辑/复制/删除三项')
  const enabledBox=q('input[type=checkbox]',folded)
- check(enabledBox.checked&&getComputedStyle(enabledBox).backgroundColor==='rgba(0, 0, 0, 0)'&&
+ check(enabledBox.checked&&['rgb(255, 255, 255)','rgb(250, 247, 241)'].includes(getComputedStyle(enabledBox).backgroundColor)&&
    ['rgb(17, 17, 17)','rgb(31, 31, 31)'].includes(getComputedStyle(enabledBox,'::after').borderRightColor),'列表勾选框不是白底黑勾 bg='+getComputedStyle(enabledBox).backgroundColor+' afterBc='+getComputedStyle(enabledBox,'::after').borderRightColor+' bc='+getComputedStyle(enabledBox).borderTopColor+' bw='+getComputedStyle(enabledBox).borderTopWidth+' w='+enabledBox.getBoundingClientRect().width+' h='+enabledBox.getBoundingClientRect().height)
  const lens=q('[aria-label="搜索世界书"]')
  function checkToolbar(){
@@ -198,7 +198,7 @@ try{
  await click(()=>q('.ui-dialog .ui-dialog-ok'),'删除弹窗没有确认')
  await until(()=>!row('临时新增世界书')&&count()===2,'删除没有同步')
  const importDocument=async(name,contents)=>{
-   await until(()=>q('[aria-label="导入文档"]:not(:disabled)'),'导入入口不可用')
+   await until(()=>q('[aria-label="导入文档"]:not(:disabled)'),'导入入口不可用:'+[...document.querySelectorAll('[aria-label="导入文档"]')].map(b=>b.disabled+'/'+b.closest('[hidden]')?.className).join(',')+' form='+!!editor()+' body='+document.body.textContent.slice(0,120))
    const input=q('.worldbook-toolbar input[type=file]')
    check(input.accept.includes('.docx')&&input.accept.includes('.pdf'),'文件选择没有文档类型')
    const files=new DataTransfer()

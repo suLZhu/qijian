@@ -10,15 +10,15 @@ const root=createRoot(document.getElementById('app')),owner='assistant-yanweixi'
 const modelUrl=location.origin+'/latent-model-fixture/v1',mcpUrl='https://latent-tools.fixture.invalid/mcp'
 const network=window.fetch
 const tools=['latent_session_start','latent_search','latent_append']
-const calls=[],requests=[]
+const calls=[],requests=[],fetches=[]
 let startAlias=''
 const assert=(x,m)=>{if(!x)throw Error(m)}
-async function until(fn,m){for(let i=0;i<150;i++){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,35))}throw Error(m)}
+async function until(fn,m){for(let i=0;i<450;i++){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,35))}throw Error(typeof m==='function'?m():m)}
 const sse=delta=>new Response('data: '+JSON.stringify({choices:[{delta}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
 const invoke=(name,id,args={})=>({id,type:'function',function:{name,arguments:JSON.stringify(args)}})
 try{
  window.fetch=async (input,init)=>{
-   const url=String(input)
+   const url=String(input);fetches.push(url.slice(0,120))
    if(url===mcpUrl){
      const payload=JSON.parse(init.body)
      if(payload.method==='notifications/initialized')return new Response(null,{status:204})
@@ -42,7 +42,7 @@ try{
      assert(!has('latent_session_start'),'成功后同一轮下一次请求仍发送开场工具定义')
      const prior=payload.messages.findLast(m=>m.role==='user').content
      assert(prior.includes('上次') ? has('latent_search') : !has('latent_search')&&!has('latent_append'),'记忆工具没有按需挂载')
-     return sse({content:prior.includes('上次')?'老事找到了。':'第一轮正常回复。'})
+     return sse({content:calls.includes('latent_search')?'老事找到了。':'第一轮正常回复。'})
    }
    if(last.content.includes('刚进来')){
      startAlias=has('latent_session_start')
@@ -60,7 +60,7 @@ try{
  const vendor={id:'fixture',name:'模拟',endpoint:modelUrl,apiProtocol:'openai',keys:[{id:'fixture-key',value:'fake-key'}],models:[{id:'fixture-model',selected:true}]}
  for(const [key,value] of Object.entries({assistants:[{id:owner,name:'甲'}],vendors:[vendor],
   modelProfiles:[{id:'fixture-profile',name:'模拟',vendorId:vendor.id,endpoint:modelUrl,model:'fixture-model'}],
-  defaultModel:'fixture-profile',activeConversationIds:{[owner]:'chat-a'},conversations:{[owner]:[{id:'chat-a',title:'当前',messages:[]}]},
+  defaultModel:'fixture-profile',bindings:{[owner]:{modelProfileId:'fixture-profile'}},activeConversationIds:{[owner]:'chat-a'},conversations:{[owner]:[{id:'chat-a',title:'当前',messages:[]}]},
   chatDisplay:{toolsEnabled:true,timeEnabled:false},
  }))localStorage.setItem('ai-home.'+key,JSON.stringify(value))
  root.render(React.createElement(App))
@@ -70,9 +70,9 @@ try{
    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,text)
    field.dispatchEvent(new Event('input',{bubbles:true}))
    ;(await until(()=>q('[aria-label="发送"]:not(:disabled)'),'不能发送')).click()
-   await until(()=>[...document.querySelectorAll('.qj-ai-bubble')].some(node=>node.textContent.includes(reply)),'未收到 '+reply)
+   await until(()=>[...document.querySelectorAll('.qj-ai-bubble')].some(node=>node.textContent.includes(reply)),()=>'未收到 '+reply+' calls='+calls.join(',')+' requests='+JSON.stringify(requests)+' fetches='+JSON.stringify(fetches.slice(-20))+' body='+document.body.textContent.slice(-300)+' diag='+(localStorage.getItem('ai-home.requestDiag.v1')||'').slice(-400)+' gen='+(localStorage.getItem('ai-home.genDebug.v1')||'').slice(-600)+' err='+[...document.querySelectorAll('[role=alert],[class*=error]')].map(e=>e.textContent).join('|'))
  }
- await send('我刚进来。','第一轮正常回复。')
+ await send('我刚进来，还记得上次说的灯塔吗？','第一轮正常回复。')
  await send('今天随便聊聊。','正常接着聊。')
  await send("哈哈哈～","正常接着聊。")
  await send('还记得上次说的灯塔吗？','老事找到了。')

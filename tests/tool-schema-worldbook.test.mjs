@@ -103,8 +103,8 @@ const entry = (over = {}) => ({
 })
 const perm = { mode: 'auto', scopes: [], entryAccess: {} }
 
-test('世界书全流程：create/list/read/update/history/rollback/archive/preview', () => {
-  let entries = [entry()]
+test('世界书全流程：create/list/read/update/archive/preview（无修改历史）', () => {
+  let entries = [entry({ history: [{ at: '2026-12-01', action: 'update' }] })]
   let out = runWorldbookTool('worldbook_create',
     { title: '表情包习惯', content: '开心时发猫猫头。', category: '表情包习惯', keywords: '表情包', reason: '记习惯' },
     { entries, person: 'assistant-yanweixi', permission: perm, actor: 'assistant-yanweixi' })
@@ -134,16 +134,13 @@ test('世界书全流程：create/list/read/update/history/rollback/archive/prev
     { id: 'e1', oldText: '不存在的原文', newText: 'x' },
     { entries, person: 'assistant-yanweixi', permission: perm }), /原文匹配失败/)
 
-  out = runWorldbookTool('worldbook_history', { id: 'e1' },
-    { entries, person: 'assistant-yanweixi', permission: perm })
-  assert.equal(out.result.history[0].actor, 'assistant-yanweixi')
-  assert.equal(out.result.history[0].reason, '调整语气')
-
-  out = runWorldbookTool('worldbook_rollback', { id: 'e1', toVersion: 1 },
-    { entries, person: 'assistant-yanweixi', permission: perm, actor: 'assistant-yanweixi' })
-  entries = out.entries
-  assert.equal(entries.find(e => e.id === 'e1').content, '说话简短。')
-  assert.equal(out.result.version, 3)
+  // 修改历史已清除：工具不存在，更新不生成 history，旧 history 数据保留不删
+  assert.throws(() => runWorldbookTool('worldbook_history', { id: 'e1' },
+    { entries, person: 'assistant-yanweixi', permission: perm }), /未知世界书工具/)
+  assert.throws(() => runWorldbookTool('worldbook_rollback', { id: 'e1', toVersion: 1 },
+    { entries, person: 'assistant-yanweixi', permission: perm }), /未知世界书工具/)
+  assert.deepEqual(entries.find(e => e.id === 'e1').history, [{ at: '2026-12-01', action: 'update' }], '旧 history 数据保留、不追加')
+  assert.equal(entries.find(e => e.title === '表情包习惯').history, undefined, '新建不应生成 history')
 
   out = runWorldbookTool('worldbook_archive', { id: 'e1' },
     { entries, person: 'assistant-yanweixi', permission: perm, actor: 'assistant-yanweixi' })

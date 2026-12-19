@@ -39,18 +39,20 @@ test('语气词/笑声/情绪词拦截，真实事情保留',()=>{
 
 const seed=(person,rows)=>restoreLocalMemories(JSON.stringify(rows.map(row=>({person,...row}))))
 
-test('只给已有记忆加权，不生成候选；存量候选批量拒绝+墓碑，已生效单独列不删',async()=>{
+test('只给已有记忆加权，不生成候选；存量碎片（含已生效纯碎片）批量拒绝+墓碑，实质内容保留',async()=>{
   const person='repeated-weight'
   await seed(person,[
     {id:'real',title:'外婆的桂花糯米藕',content:'用户很喜欢外婆做的桂花糯米藕，过年中秋都想吃。',keywords:'桂花糯米藕',lifecycle:'active',createdBy:'model',createdAt:'2026-01-06T00:00:00Z',updatedAt:'2026-01-06T00:00:00Z'},
     {id:'junk-candidate',title:'反复提及：哈啊哈哈',content:'哈啊哈哈',keywords:'哈啊哈哈,反复提及',lifecycle:'candidate',createdBy:'system',createdAt:'2026-12-01T00:00:00Z',updatedAt:'2026-12-01T00:00:00Z'},
     {id:'junk-active',title:'反复提及：小手机页面',content:'小手机页面',keywords:'小手机页面,反复提及',lifecycle:'active',createdBy:'system',createdAt:'2026-12-02T00:00:00Z',updatedAt:'2026-12-02T00:00:00Z'},
     {id:'user-candidate',title:'反复提及：桂花糯米藕',content:'用户亲手留的候选',keywords:'桂花糯米藕',lifecycle:'candidate',createdBy:'user',createdAt:'2026-12-03T00:00:00Z',updatedAt:'2026-12-03T00:00:00Z'},
+    {id:'uncertain-active',title:'反复提及：去花园论坛',content:'他每周去花园论坛看帖，还在里面发过两次帖子，回来会跟助手分享。',keywords:'去花园论坛,反复提及',lifecycle:'active',createdBy:'system',createdAt:'2026-12-04T00:00:00Z',updatedAt:'2026-12-04T00:00:00Z'},
+    {id:'garden-fragment',title:'反复提及：去花园论',content:'去花园论',keywords:'去花园论',lifecycle:'active',createdBy:'model',createdAt:'2026-12-15T00:00:00Z',updatedAt:'2026-12-15T00:00:00Z'},
   ])
   const before=(await memoryTransaction(person)).length
   const result=await applyRepeatedMentionWeights(person,convs)
   assert.equal(result.created,0)
-  assert.equal(result.rejected,1)
+  assert.equal(result.rejected,3,'候选+已生效纯碎片（含 createdBy 非 system 的截图同款）都清')
   assert.ok(result.weighted>=1)
   const rows=await memoryTransaction(person)
   assert.equal(rows.length,before,'不生成新记录')
@@ -61,10 +63,15 @@ test('只给已有记忆加权，不生成候选；存量候选批量拒绝+墓�
   assert.equal(junk.lifecycle,'rejected')
   assert.ok(!String(junk.keywords).includes('反复提及'),'墓碑不带标签')
   const active=rows.find(row=>row.id==='junk-active')
-  assert.equal(active.lifecycle,'active','已生效不自动删')
-  assert.ok(!String(active.keywords).includes('反复提及'),'已生效只剥标签')
+  assert.equal(active.lifecycle,'rejected','已生效纯碎片清掉')
+  assert.ok(!String(active.keywords).includes('反复提及'),'墓碑不带标签')
+  assert.equal(rows.find(row=>row.id==='garden-fragment').lifecycle,'rejected','截图同款碎片清掉')
+  const uncertain=rows.find(row=>row.id==='uncertain-active')
+  assert.equal(uncertain.lifecycle,'active','正文实质内容拿不准，保留不误删')
+  assert.ok(!String(uncertain.keywords).includes('反复提及'),'保留的只剥标签')
   assert.equal(rows.find(row=>row.id==='user-candidate').lifecycle,'candidate','非系统候选不动')
-  assert.deepEqual((await listRepeatedMentionActiveLegacy(person)).map(row=>row.id),['junk-active'])
+  assert.equal(rows.find(row=>row.id==='real').lifecycle,'active','正式记忆不动')
+  assert.deepEqual((await listRepeatedMentionActiveLegacy(person)).map(row=>row.id),['uncertain-active'],'只剩拿不准的可列')
   assert.deepEqual(await listRepeatedMentionCandidates(person),[])
   assert.equal(formatRepeatedMentionPush([{id:'x'}]),'')
   // 幂等：再跑清理/加权无新拒绝、不重复写权重

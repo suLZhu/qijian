@@ -25,14 +25,14 @@ try{
  await until(()=>q('.qj-home-chat-entry'),'群聊无法返回主页')
  await openSettings()
  await until(()=>find('.qj-settings-cell span','全局主题'),'设置未打开')
- check(!cs('.qj-top-title strong').fontFamily.includes('Qijian Paper Song'),'素胚标题不应使用主题宋体')
+ check(cs('.qj-top-title strong').fontFamily.includes('Qijian Paper Song'),'花笺标题应使用主题宋体:'+cs('.qj-top-title strong').fontFamily)
  find('.qj-settings-cell span','全局主题').click()
  await until(()=>q('.theme-pack-import'),'外观未打开')
- check(q('.theme-plain-notice')?.textContent.includes('素胚调试模式'),'缺少素胚调试模式提示')
+ check(!q('.theme-plain-notice'),'主题启用后不应有素胚调试模式提示')
  const action='.theme-reset', importer='.theme-pack-import', flower='.theme-pack-builtin .theme-pack-main'
  check(q(flower)?.getAttribute('aria-pressed')==='true'&&q(flower).textContent.includes('花笺')&&!q('.theme-pack-builtin .theme-pack-del'),'内置主题未常驻或被错误标记为可删除')
  const themeColor=cs('.qj-preview').backgroundColor
- check(themeColor==='rgb(255, 255, 255)','212 素胚页面底色不是纯白：'+themeColor)
+ check(themeColor==='rgb(247, 243, 236)','花笺页面底色不是暖纸 ground：'+themeColor)
  check(!q('.qj-settings-header-space'),'215 子页不应有页头纸纹区')
  check(cs(importer).borderRadius==='2px','导入按钮不是断角半径：'+cs(importer).borderRadius)
  check(cs(importer).height==='32px','导入按钮不是 212 的 32px：'+cs(importer).height)
@@ -44,7 +44,7 @@ try{
  slider.dispatchEvent(new Event('input',{bubbles:true}))
  await until(()=>q('.qj-range output').textContent===sliderValue+'%','拖动后字号没有即时更新')
  check(q('.qj-range-fill').getBoundingClientRect().width>=rail.getBoundingClientRect().width*.48,'拖动后轨道没有显示选中进度')
- // 导入美化包：只暂存记录，皮肤不注入、骨架不变
+ // 导入美化包：皮肤注入生效，但骨架几何不变
  const example=await (await fetch('/docs/beautify-pack-torn-note.example.json')).json()
  const pack={...example,bubble:{...example.bubble,style:'pixel'},tokens:{...example.tokens,'action-fg':'#21456f','range-track-size':'14px','border-color':'#db6334'}}
  const dt=new DataTransfer()
@@ -52,15 +52,15 @@ try{
  const input=q('.theme-pack-actions input[type=file]')
  input.files=dt.files
  input.dispatchEvent(new Event('change',{bubbles:true}))
- await until(()=>q('.theme-pack-notice')?.textContent.includes('已导入并暂存'), '主题导入未暂存：'+q('.theme-pack-error')?.textContent)
+ await until(()=>q('.theme-pack-notice')?.textContent.includes('已导入并应用'), '主题导入未应用：'+q('.theme-pack-error')?.textContent+' notice='+q('.theme-pack-notice')?.textContent)
  check(cs(importer).borderRadius==='2px','导入后骨架圆角被皮肤覆盖：'+cs(importer).borderRadius)
- check(cs('.qj-preview').backgroundColor===themeColor,'导入后素胚底色被皮肤覆盖')
- check(document.documentElement.style.getPropertyValue('--qj-range-track-size').trim()==='3px','导入后滑条变量不是素胚骨架值')
+ check(cs('.qj-preview').backgroundColor===themeColor,'导入包未给底色时花笺底色应保留:'+cs('.qj-preview').backgroundColor)
+ check(document.documentElement.style.getPropertyValue('--qj-range-track-size').trim()==='3px','导入后滑条变量不是骨架锁定值')
  check(localStorage.getItem('ai-home.themePackActive'),'主题选择没有保存')
  check(q(flower)?.getAttribute('aria-pressed')==='false','导入后默认主题状态错误')
- const dialog=confirmDialog({title:'素胚面板验收',message:'测试内容'})
+ const dialog=confirmDialog({title:'主题面板验收',message:'测试内容'})
  await until(()=>q('.ui-dialog'),'弹窗未出现')
- check(cs('.ui-dialog').backgroundColor==='rgb(255, 255, 255)','弹窗不是素胚白底：'+cs('.ui-dialog').backgroundColor)
+ check(cs('.ui-dialog').backgroundColor==='rgb(250, 247, 241)','弹窗不是花笺 sheet 纸面：'+cs('.ui-dialog').backgroundColor)
  q('.ui-dialog-cancel').click()
  check(await dialog===false,'取消后业务回调异常')
  q('.qj-topbar [aria-label=返回]').click()
@@ -79,7 +79,7 @@ try{
  await until(()=>q('.qj-home-chat-entry'),'无法回到主页')
  q('.qj-home-chat-entry').click()
  await until(()=>q('.qj-chat-topbar .qj-switch-assistant'),'聊天顶栏切换未出现')
- check(q('.qj-chat')?.dataset.bubble==='soft','素胚模式气泡样式被皮肤覆盖')
+ check(q('.qj-chat')?.dataset.bubble==='pixel','导入包气泡样式未生效:'+q('.qj-chat')?.dataset.bubble)
  result.textContent='PASS'
 }catch(error){result.textContent='FAIL '+(error.stack||error)}
 finally{root.unmount()}

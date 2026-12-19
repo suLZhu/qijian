@@ -40,7 +40,7 @@ function measure(expected){
  const buttons=[...document.querySelectorAll(vendor)].filter(e=>e.offsetWidth)
  check(buttons.length>=3,'missing vendor actions')
  const data=buttons.map(b=>[b.getBoundingClientRect().width,b.getBoundingClientRect().height,b.querySelector('.ui-icon-image')?.getBoundingClientRect().width])
- check(data.every(([x,y,g])=>x===y&&x>=36&&g===expected)&&data.every(x=>JSON.stringify(x)===JSON.stringify(data[0])),'utility controls disagree: '+JSON.stringify(data))
+ check(data.every(([x,y,g])=>x===y&&x===32&&g===expected)&&data.every(x=>JSON.stringify(x)===JSON.stringify(data[0])),'utility controls disagree: '+JSON.stringify(data))
  check(buttons.every(x=>cs(x).backgroundColor==='rgba(0, 0, 0, 0)'&&cs(x).borderTopWidth==='0px'),'icon chrome grew a frame')
 }
 try{
@@ -51,7 +51,7 @@ try{
  const person='assistant-yanweixi',key='ai-home.phoneLayout.'+encodeURIComponent(JSON.stringify(['local','local',person,'1']))
  localStorage.setItem(key,JSON.stringify({schemaVersion:1,kind:'desktop',items:[{id:'relief-widget',type:'custom',size:'2×2',x:0,y:0,hidden:false,state:{title:'压纹测试组件',config:{html:'<p>用户组件</p>',css:'p{color:purple}',js:''}}}]}))
  root.render(React.createElement(App))
- await until(()=>palettes.at(-1)&&palettes.at(-1).motif===false,'素胚模式原生压纹未关闭')
+ await until(()=>palettes.at(-1)&&palettes.at(-1).motif===true,'花笺默认原生压纹未开启:'+JSON.stringify(palettes.at(-1)))
  check(palettes.at(-1).panel===palettes.at(-1).surface&&/^#[\da-f]{8}$/i.test(palettes.at(-1).scrim),'默认原生弹层未收到面板和遮罩色')
  await openPhone()
  const grid=await until(()=>q('.mini-canvas-grid'),'小手机没有打开')
@@ -61,7 +61,7 @@ try{
  const tileIcon=tile.querySelector('.ui-icon-image').getBoundingClientRect().width
  tile.click()
  const widget=await until(()=>q('.phone-open-widget iframe'),'缺少独立组件')
- check(!cs('.phone-open-widget','::before').backgroundImage.includes('relief'),'素胚组件仍有宿主纹理')
+ check(cs('.phone-open-widget','::before').backgroundImage!=='none','花笺组件宿主纹理缺失:'+cs('.phone-open-widget','::before').backgroundImage.slice(0,80))
  await back()
  await click('.phone-launcher-dock [aria-label="通话"]');await flat('.phone-call-page')
  await back();await back();await openSettings()
@@ -89,12 +89,12 @@ try{
  await click('.ui-dialog-cancel');check(await pending===false,'弹层取消回调失效')
  const pack=normalizeThemePack({name:'自定义压纹测试',tokens:{'bg-page':'#123456','text-primary':'#ffffff','panel-bg':'#223344','scrim':'rgba(32, 64, 96, 0.5)','relief-image':'url("'+img+'")','relief-opacity':'0.35','utility-icon-size':'20px','relief-native':'0'},icons:{plus:'◆'}})
  upsertThemePack(pack);setActivePack(pack.id);window.dispatchEvent(new Event('aihome:theme-pack'))
- await new Promise(r=>setTimeout(r,300));check(palettes.at(-1)?.motif===false,'素胚模式原生压纹未关闭')
+ await new Promise(r=>setTimeout(r,300));check(palettes.at(-1)?.motif===false,'自定义包 relief-native=0 时原生压纹未关闭:'+JSON.stringify(palettes.at(-1)))
  measure(16)
- check(!cs('.qj-preview','::after').backgroundImage.includes(img),'素胚模式自定义主题图不应生效')
+ check(cs('.qj-preview','::after').backgroundImage.includes(img),'自定义主题压纹图未生效:'+cs('.qj-preview','::after').backgroundImage.slice(0,80))
  const pending2=confirmDialog({title:'自定义弹层',message:'验证导入后仍能关闭'})
  await until(()=>q('.ui-dialog'),'自定义弹层没有挂载')
- check(!cs('.ui-dialog','::after').backgroundImage.includes(img),'素胚弹层仍有主题纹理')
+ check(cs('.ui-dialog','::after').backgroundImage.includes(img),'弹层主题纹理未生效:'+cs('.ui-dialog','::after').backgroundImage.slice(0,80))
  await click('.ui-dialog-cancel');await pending2
  await back();await openPhone()
  const tileAfter=await until(()=>q('.mini-canvas-grid [aria-label="压纹测试组件"]'),'主题切换后缺少桌面图标')

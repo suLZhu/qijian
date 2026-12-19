@@ -180,17 +180,13 @@ export function TokenUsageSummary({records,assistantName}:{records:readonly Toke
   const rows=records.filter(r=>period==='all'||r.time>=periodStart(period))
   const all=aggregate(rows,pricing)
   const byModel=new Map<string,TokenUsageRecord[]>()
-  const byAssistant=new Map<string,TokenUsageRecord[]>()
   for(const r of rows){
     const model=r.model||'未记录模型'
     byModel.set(model,[...(byModel.get(model)||[]),r])
-    byAssistant.set(r.assistantId,[...(byAssistant.get(r.assistantId)||[]),r])
   }
   const models=[...byModel.entries()].map(([model,list])=>({model,list,a:aggregate(list,pricing),
     input:list.reduce((s,r)=>s+(r.promptTokens??0),0),output:list.reduce((s,r)=>s+(r.completionTokens??0),0),
     cache:list.reduce((s,r)=>s+(r.cachedTokens??0),0)})).sort((x,y)=>y.a.total-x.a.total)
-  const assistants=[...byAssistant.entries()].map(([id,list])=>({id,a:aggregate(list,pricing)})).sort((x,y)=>y.a.total-x.a.total)
-  const maxAssistant=Math.max(1,...assistants.map(x=>x.a.total))
   return <section className="qj-token-summary" aria-label="Token 汇总">
     <div className="qj-token-periods" role="tablist" aria-label="统计周期">
       {PERIODS.map(p=><button key={p.value} type="button" role="tab" aria-selected={period===p.value}
@@ -208,11 +204,6 @@ export function TokenUsageSummary({records,assistantName}:{records:readonly Toke
         <strong>{yuan(a.cost).replace('¥：','¥ ')}</strong><QjChevron/></summary>
       <TokenUsageList records={list} assistantName={assistantName} pricing={pricing} onPrice={onPrice}/>
     </details>):<p className="qj-token-history-empty">暂无 Token 用量记录</p>}
-    <h3>按助手</h3>
-    {assistants.map(({id,a})=><div key={id} className="qj-token-assistant-row">
-      <span><b>{assistantName(id)}</b><small>{yuan(a.cost).replace('¥：','¥ ')} · {compactNum(a.total)}</small></span>
-      <i><em style={{width:(a.total/maxAssistant*100)+'%'}}/></i>
-    </div>)}
     <p className="qj-token-summary-note">点模型行展开明细；价格按模型保存，与用量面板共用，费用按（实际输入-缓存命中）×输入单价+缓存命中×缓存单价+实际输出×输出单价。{all.costEstimated?'其中 '+all.costEstimated+' 条接口未上报，费用为估算。':''}{all.costKnown<all.count?'部分记录未设价格或接口未上报且无估算，未计入费用。':''}</p>
   </section>
 }

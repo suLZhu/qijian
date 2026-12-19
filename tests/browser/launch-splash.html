@@ -43,7 +43,7 @@ try{
  test(!q('[data-destination=circle]')&&mini.closest('.qj-phone-calendar')===q('.phone-launcher-scroll')?.firstElementChild,'旧负一屏未收口或日历没有放在上面')
  test(!q('.phone-icon-grid')&&tile.width>260&&tile.width>tile.height,'公共客厅日历不是整宽卡或混入应用网格')
  test([mini,q('.qj-phone-calendar .qj-circle-game')].every(el=>['2px','15px'].includes(getComputedStyle(el).borderRadius)),'日历或游戏入口不是骨架卡')
- test(!!q('.qj-shade-trigger .ui-icon-image'),'素胚把手没有线性图标')
+ const shadeFlower=q('.qj-shade-trigger .qj-shade-flower');test(!!shadeFlower&&getComputedStyle(shadeFlower).backgroundImage.includes('url(')&&shadeFlower.getBoundingClientRect().width>=14,'花笺把手没有浮雕花:'+(shadeFlower?getComputedStyle(shadeFlower).backgroundImage.slice(0,80):'missing'))
  test(q('.qj-circle-mini-today').textContent.includes('原来的待办'),'旧待办没有显示在小手机桌面')
  q('[aria-label="放大小日历"]').click()
  const todo=await until(()=>q('.qj-circle-todo input'),'旧待办未在展开的日历中显示')

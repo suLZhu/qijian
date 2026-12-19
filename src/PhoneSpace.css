@@ -104,8 +104,8 @@ body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-ass
 .mini-phone{height:100%;min-height:0;display:flex;flex-direction:column;padding:0}
 .mini-phone-stage{position:relative;flex:1;min-height:0;display:flex}
 .mini-space-canvas{position:relative;flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;
-  /* 右侧留 38px 给贴边索引签，卡片/图标/Dock 都不被签压住（207 精修）。 */
-  padding:var(--space-3) 38px var(--space-3) var(--space-3);
+  /* 右侧留 28px 给贴边索引签（221 签收窄至 16/20），卡片/图标不被签压住。 */
+  padding:var(--space-3) 28px var(--space-3) var(--space-3);
   animation:mini-space-enter 290ms cubic-bezier(.22,1,.36,1)}
 .mini-space-canvas[data-space=public]{background-color:var(--transparent)}
 @keyframes mini-space-enter{from{opacity:.85;transform:translateX(12px) scale(.985)}to{opacity:1;transform:none}}
@@ -117,9 +117,9 @@ body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-ass
 .mini-space-tabs{position:absolute;z-index:6;right:0;top:20%;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
 .mini-space-tabs[data-folder-open]{visibility:hidden;pointer-events:none}
 /* 选择器权重须压过 .phone-space 通用按钮规则，否则四角全圆变悬浮胶囊。 */
-.qj-preview .mini-space-tabs button.mini-space-tab{position:relative;width:25px;height:60px;margin:0;padding:0;display:grid;place-items:center;cursor:pointer;border:none;border-right:0;border-radius:2px 0 0 2px;/* 非激活：比本空间底色略深略暖的纸，压在底层纸页。吸色经 --mini-tab-bg。 */
+.qj-preview .mini-space-tabs button.mini-space-tab{position:relative;width:16px;height:60px;margin:0;padding:0;display:grid;place-items:center;cursor:pointer;border:none;border-right:0;border-radius:3px 0 0 3px;/* 非激活：比本空间底色略深略暖的纸，压在底层纸页。吸色经 --mini-tab-bg。 */
   background:color-mix(in srgb,var(--mini-tab-bg,var(--bg-page,var(--bg-surface))) 86%,#b09a7d);color:var(--text-secondary);font-size:11px;font-weight:300;letter-spacing:.08em;box-shadow:none;transition:width 260ms cubic-bezier(.22,1,.36,1),background-color 260ms ease;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
-.qj-preview .mini-space-tabs button.mini-space-tab.is-active{width:24px;/* 激活：与当前空间画布同色整纸融合，去左侧接缝线，只留极浅暖投影。 */
+.qj-preview .mini-space-tabs button.mini-space-tab.is-active{width:20px;/* 激活：与当前空间画布同色整纸融合，去左侧接缝线，只留极浅暖投影。 */
   background:var(--mini-tab-bg,var(--bg-page,var(--bg-surface)));color:var(--text-primary);--bc-color:transparent;box-shadow:none}
 .mini-space-tab:focus-visible{outline:var(--border-width) solid var(--accent-color);outline-offset:-2px}
 .mini-space-dot{position:absolute;top:7px;right:6px;width:5px;height:5px;border-radius:50%;
@@ -174,8 +174,8 @@ body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-ass
 /* 212 小手机：糖罐卡高 46/内边距/图标 18；切签边框+选中粗黑短线；私人空间纯白 */
 .phone-space .mini-public-sugar{inline-size:100%;block-size:46px;min-block-size:46px;max-block-size:46px;padding:0 12px;gap:8px;margin-block-start:12px;border:none!important;border-radius:2px;background-color:transparent;box-shadow:none!important;font-size:var(--type-item);--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .mini-public-sugar :is(svg,.ui-icon-image,.phone-enamel-icon){inline-size:18px;block-size:18px;flex:none;display:grid;place-items:center}
-.qj-preview .mini-space-tabs button.mini-space-tab{width:20px;height:60px;border:1px solid var(--skin-line-color,var(--border-color));border-inline-end:none;border-radius:8px 0 0 8px;background-color:transparent;color:var(--text-secondary);box-shadow:none;font-weight:400}
-.qj-preview .mini-space-tabs button.mini-space-tab.is-active{width:24px;background-color:transparent;color:var(--text-primary);font-weight:700;border-color:var(--skin-line-color,var(--border-color));box-shadow:none}
+.qj-preview .mini-space-tabs button.mini-space-tab{width:16px;height:60px;border:1px solid var(--skin-line-color,var(--border-color));border-inline-end:none;border-radius:3px 0 0 3px;background-color:transparent;color:var(--text-secondary);box-shadow:none;font-weight:400}
+.qj-preview .mini-space-tabs button.mini-space-tab.is-active{width:20px;background-color:transparent;color:var(--text-primary);font-weight:700;border-color:var(--skin-line-color,var(--border-color));box-shadow:none}
 .qj-preview .mini-space-tabs button.mini-space-tab.is-active::after{content:"";position:absolute;inset-inline-start:0;inset-block-start:50%;inline-size:3px;block-size:18px;transform:translateY(-50%);background-color:var(--skin-line-active,var(--text-primary))}
 .mini-space-canvas:not([data-space=public]){background-color:transparent!important;background-image:none!important;color:var(--text-primary)}
 .mini-space-canvas[data-space=public]{background-color:transparent}
@@ -183,14 +183,14 @@ body.base-ui .qj-preview[data-theme-paper=phone] .phone-launcher-home .phone-ass
 .mini-space-canvas:not([data-space=public]) .mini-space-wallpaper{color:var(--text-secondary)}
 .mini-space-scroll{display:flex;flex-direction:column}
 .mini-space-empty{flex:1;display:grid;place-items:center;text-align:center;margin:0;padding:24px 16px;min-block-size:46dvh;color:var(--text-secondary);opacity:1}
-.mini-phone .phone-launcher-dock{margin-inline:-12px -38px;padding:8px 38px calc(8px + env(safe-area-inset-bottom,0px)) 12px;border-block-start:1px solid var(--skin-line-divider,var(--divider-color));background-color:transparent}
-.mini-phone .phone-launcher-dock .phone-app-icon{justify-self:center;min-block-size:44px;background-color:transparent}
+.mini-phone .phone-launcher-dock{margin-inline:-12px -28px;padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px));border-block-start:1px solid var(--skin-line-divider,var(--divider-color));background-color:transparent}
+.mini-phone .phone-launcher-dock .phone-app-icon{justify-self:stretch;inline-size:100%;min-block-size:44px;background-color:transparent}
 .phone-icon-slot[data-drop-target]{background-color:transparent;outline:1px dashed var(--skin-line-active,var(--text-primary));outline-offset:-1px;border-radius:2px}
 .qj-gomoku-bar button{min-block-size:var(--ui-control-height,32px);border:none!important;border-radius:2px;background-color:transparent;padding:0 10px;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .qj-gomoku-board{background-color:transparent;border:none;border-radius:2px;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 
 /* 220 索引签红黄绿圆点代替 ○/01/02（公共/房间一/房间二）。 */
-.mini-space-tab-dot{display:block;inline-size:10px;block-size:10px;border-radius:50%}
+.mini-space-tab-dot{display:block;inline-size:8px;block-size:8px;border-radius:50%}
 .mini-space-tab-dot[data-dot=public]{background:#c94f42}
 .mini-space-tab-dot[data-dot=space_1]{background:#e0a83c}
 .mini-space-tab-dot[data-dot=space_2]{background:#4d9a5f}

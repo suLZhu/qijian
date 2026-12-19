@@ -165,6 +165,18 @@ export function splitLocalState(state) {
 export function hasHeavyStateFields(state) {
   return object(state) && HEAVY_STATE_FIELDS.some(field => Object.hasOwn(state, field))
 }
+// 快照大字段与镜像键一一对应：镜像键在每次变更时立即写（快照保存还有
+// 700ms 防抖），所以镜像存在时它不旧于快照大字段。启动 settingsOnly
+// 响应据此省略已有镜像的大字段——App 初始 state 已同步读过镜像，再把
+// 同一份大字段 JSON 往返一遍只会白占主线程（假大库 4x 节流实测：
+// 2.1MB 大字段 stringify+parse+apply 重渲染约 0.5–1.2s）。镜像缺失的
+// 字段照常返回，旧数据只在快照里时仍靠它水合，不丢。
+export const HEAVY_FIELD_MIRROR_KEYS = {
+  memory: 'ai-home.memory', memoryEntries: 'ai-home.memoryEntries',
+  prompt: 'ai-home.prompt', characters: 'ai-home.characters',
+  worldEntries: 'ai-home.worldEntries', worldbook: 'ai-home.worldbook',
+  projects: 'ai-home.projects',
+}
 
 // ── 内存缓存：预热后同步可读（镜像键 + 合并快照） ────────────────────────
 const heavyLocalCache = new Map() // key -> string（与 localStorage 同形）
@@ -315,7 +327,11 @@ export async function readLocalState(storage = defaultStorage()) {
 
 // PUT /api/state：大字段进 IndexedDB、轻字段进 localStorage。
 // 浏览器无 IndexedDB 时回退旧路径（含 4.5MB 保护），不假装已解除限制。
-export async function writeLocalState(state, storage = defaultStorage()) {
+// options.heavyUnchanged：调用方确认大字段与上次保存完全一致（App 按
+// 字段引用判定）时，只写轻字段，跳过大字段的整包读回（回滚副本）+
+// 整包重写——假大库 4x 节流实测 2.1MB 大字段 get≈200ms、put≈300ms，
+// 而多数保存只改了轻设置。缓存里没有大字段时自动退回完整写。
+export async function writeLocalState(state, storage = defaultStorage(), options = {}) {
   return enqueue(async () => {
     if (!storage) throw new Error('本地存储不可用（隐私模式？）')
     const updatedAt = new Date().toISOString()
@@ -332,8 +348,10 @@ export async function writeLocalState(state, storage = defaultStorage()) {
       return { updatedAt, storage: 'local' }
     }
     const { light, heavy } = splitLocalState(state)
-    const previous = await idbGet(HEAVY_RECORD).catch(() => undefined)
-    await idbSet(HEAVY_RECORD, { fields: heavy, updatedAt })
+    const cachedHeavy = cachedState && cachedStorage === storage ? splitLocalState(cachedState).heavy : null
+    const skipHeavy = !!options.heavyUnchanged && !hasHeavyStateFields(state) && cachedHeavy && Object.keys(cachedHeavy).length > 0
+    const previous = skipHeavy ? undefined : await idbGet(HEAVY_RECORD).catch(() => undefined)
+    if (!skipHeavy) await idbSet(HEAVY_RECORD, { fields: heavy, updatedAt })
     const lightRaw = JSON.stringify(light)
     try {
       storage.setItem(STATE_KEY, lightRaw)
@@ -341,14 +359,14 @@ export async function writeLocalState(state, storage = defaultStorage()) {
       try { storage.setItem(STATE_MARKER_KEY, 'indexed') } catch { /* 忽略 */ }
     } catch (error) {
       // 轻量写失败：IndexedDB 回滚到上一代，两边保持同一份快照。
-      try {
+      if (!skipHeavy) try {
         if (previous === undefined) await idbDelete(HEAVY_RECORD)
         else await idbSet(HEAVY_RECORD, previous)
       } catch { /* 回滚失败时旧轻量+新大字段，下次 PUT 覆盖修正 */ }
       throw error
     }
     noteError(storage, null)
-    cachedState = state; cachedStorage = storage; cachedLightRaw = lightRaw
+    cachedState = skipHeavy ? { ...light, ...cachedHeavy } : state; cachedStorage = storage; cachedLightRaw = lightRaw
     lastWarmup = { ok: true, migrated: true }
     return { updatedAt, storage: 'indexed' }
   })
@@ -404,6 +422,18 @@ export function removeHeavyLocal(key, storage = defaultStorage()) {
   heavyLocalCache.delete(key)
   try { storage?.removeItem(key) } catch { /* 忽略 */ }
   return enqueue(() => idbDelete(localRecord(key))).catch(() => {})
+}
+// 启动 settingsOnly 用：省略已有镜像键的大字段（见 HEAVY_FIELD_MIRROR_KEYS）。
+export function stripMirroredHeavyFields(state, storage = defaultStorage()) {
+  if (!object(state)) return state
+  const out = { ...state }
+  for (const [field, key] of Object.entries(HEAVY_FIELD_MIRROR_KEYS)) {
+    if (!Object.hasOwn(out, field)) continue
+    let mirrored = heavyLocalCache.has(key)
+    if (!mirrored) { try { mirrored = storage?.getItem(key) != null } catch { mirrored = false } }
+    if (mirrored) delete out[field]
+  }
+  return out
 }
 // 备份导出：把 IDB 里的镜像键与完整快照叠回 local 收集结果，
 // 保证导出文件与旧格式 100% 同构（完整 ai-home.local.state 字符串）。

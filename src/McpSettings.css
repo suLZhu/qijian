@@ -9,7 +9,7 @@
 }
 .qj-preview .mcp-card-main{display:flex;flex-direction:column;gap:var(--space-half);min-inline-size:0}
 .qj-preview .mcp-card-main b{font-size:var(--type-item);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.qj-preview .mcp-card-main small{font-size:var(--type-caption);color:var(--text-secondary);overflow-wrap:anywhere}
+.qj-preview .mcp-card-main small{font-size:var(--type-caption);color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .qj-preview .mcp-list-icon{color:var(--accent-color)}
 .qj-preview .mcp-card-row :is(.mcp-card-enable,.mcp-card-edit,.mcp-card-delete){
   box-sizing:border-box;display:grid;place-items:center;inline-size:var(--mcp-action-size);block-size:var(--mcp-action-size);
@@ -55,8 +55,33 @@
 }
 .qj-preview .mcp-card-row :is(.mcp-card-edit,.mcp-card-delete) .ui-icon-image{inline-size:16px;block-size:16px}
 .mcp-list-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-block-end:6px}
-.mcp-list-head :is(.mcp-notion-link,.mcp-latent-link){min-block-size:36px}
+.mcp-list-head :is(.mcp-notion-link,.mcp-latent-link){min-block-size:var(--ui-control-height)}
 
 /* 213 连接/重新授权裸字按钮补断角框 */
 .mcp-notion-link,.mcp-latent-link{border:none;border-radius:2px;background-color:transparent;padding:0 10px;min-block-size:var(--ui-control-height,32px);cursor:pointer;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .qj-preview .resource-library .mcp-card-row[data-latent] .mcp-latent-link{padding:0 8px}
+
+/* 221 MCP 照世界书条目线条：断角细线框 + 6px 条间距（世界书 entry-card 同款），
+   210 卡片化只去边框没补框，故行与行之间无任何线条。
+   尾部紧凑：uiTokens 把行内工具按钮目标锁 44px 且溢出 36px 列，
+   收回 28px、开关列贴合开关宽 40、列距 4，省出的宽度给名称/状态一行出完。 */
+.qj-preview .resource-library .mcp-list-head{--qj-utility-target:var(--ui-control-height);--qj-utility-glyph:14px}
+.qj-preview .resource-library .mcp-tool-picker .mcp-card-row{
+  --mcp-action-size:28px;--qj-utility-target:28px;--qj-utility-glyph:14px;
+  grid-template-columns:24px minmax(0,1fr) 40px 28px 28px;
+  column-gap:4px;padding:6px 10px;margin-block-end:6px;
+  border:0!important;border-radius:2px;background-color:transparent;
+  --bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;
+  background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);
+  background-position:top center,bottom center,left center,right center;
+  background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));
+  background-repeat:no-repeat;
+}
+.qj-preview .resource-library .mcp-tool-picker .mcp-card-row[data-latent]{
+  grid-template-columns:24px minmax(0,1fr) 40px max-content 28px;
+}
+.qj-preview .mcp-card-row .mcp-card-enable{
+  inline-size:40px;block-size:28px;display:grid;place-items:center;
+}
+.qj-preview .mcp-card-row :is(.mcp-card-edit,.mcp-card-delete) .ui-icon-image{inline-size:14px;block-size:14px}
+.qj-preview .resource-library .mcp-group>.mcp-card-row:first-of-type{margin-block-start:6px}

@@ -82,7 +82,7 @@ try{
   fitted(await until(()=>q('.vendor-config-fields'),'未找到配置表单'),'供应商详情设置')
   const input=q('.vendor-config-fields [aria-label="供应商名称"]')
   const style=getComputedStyle(input)
-  check(style.color==='rgb(31, 31, 31)'&&style.borderRadius==='2px'&&style.backgroundImage.includes('linear-gradient'),'供应商输入未接入断角框: '+[style.backgroundColor,style.color,style.borderRadius,style.backgroundImage])
+  check(style.color===colors.ink&&style.backgroundColor==='rgb(32, 56, 76)'&&style.borderRadius==='2px'&&style.backgroundImage.includes('linear-gradient'),'供应商输入未接入主题断角框: '+[style.backgroundColor,style.color,style.borderRadius,style.backgroundImage])
   check(Math.round(rect(input).height)===30,'表单输入不是 213 统一 30px 高 h='+rect(input).height)
   const backups=[...q('.vendor-config-pair').querySelectorAll('input')].at(-1)
   if(!backups.checked)backups.click()
@@ -100,7 +100,7 @@ try{
   fetchButton.click()
   const sheet=await until(()=>q('.vendor-model-select-sheet'),'没有供应商模型选择抽屉')
   fitted(sheet,'模型选择抽屉')
-  check(getComputedStyle(sheet).backgroundColor==='rgb(255, 255, 255)','模型抽屉不是素胚白')
+  check(getComputedStyle(sheet).backgroundColor==='rgb(43, 49, 66)','模型抽屉不是夜主题 elevated 纸面:'+getComputedStyle(sheet).backgroundColor)
   check(sheet.contains(document.activeElement),'模型抽屉未接管焦点')
   html.style.setProperty('--native-ime-bottom','260px')
   window.dispatchEvent(new Event('aihome:insets'))
@@ -116,7 +116,7 @@ try{
   fitted(editor.querySelector('.mep-head'),'模型编辑标题栏')
   fitted(editor.querySelector('.mep-tabs'),'模型编辑选项卡')
   fitted(editor.querySelector('.mep-body'),'模型详情表单')
-  check(['rgb(255, 255, 255)','rgba(0, 0, 0, 0)'].includes(getComputedStyle(editor).backgroundColor),'模型编辑器不是 212 全白/透明底 bg='+getComputedStyle(editor).backgroundColor)
+  check([colors.surface,'rgb(43, 49, 66)','rgba(0, 0, 0, 0)'].includes(getComputedStyle(editor).backgroundColor),'模型编辑器不是主题纸面/透明底 bg='+getComputedStyle(editor).backgroundColor)
   q('#result').textContent='PASS'
 }catch(error){q('#result').textContent='FAIL '+(error.stack||error)}
 finally{root.unmount();window.fetch=oldFetch;delete html.dataset.keyboardNative;if(initialStyle===null)html.removeAttribute('style');else html.setAttribute('style',initialStyle)}

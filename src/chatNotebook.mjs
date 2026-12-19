@@ -13,13 +13,13 @@ export function readChatNotes(storage){
   return notes.sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned))
 }
 
-export function writeChatNote(storage,{id,text},makeId=()=>crypto.randomUUID()){
+// 只新建：已有便签不再提供编辑（展开看全文，点条目进输入栏）。
+export function writeChatNote(storage,{text},makeId=()=>crypto.randomUUID()){
   const notes=readChatNotes(storage)
   const body=text.trim()
   if(!body||body.length>CHAT_NOTE_LENGTH)throw Error('请输入 1–4000 字的便签。')
-  if(id&&!notes.some(row=>row.id===id))throw Error('这条便签已不存在。')
-  if(!id&&notes.length>=CHAT_NOTE_LIMIT)throw Error('记事本已存满 100 条，请先整理几条。')
-  const next=id?notes.map(row=>row.id===id?{...row,text:body}:row):[{id:makeId(),text:body},...notes]
+  if(notes.length>=CHAT_NOTE_LIMIT)throw Error('记事本已存满 100 条，请先整理几条。')
+  const next=[{id:makeId(),text:body},...notes]
   storage.setItem(CHAT_NOTEBOOK_KEY,JSON.stringify(next))
   return readChatNotes(storage)
 }

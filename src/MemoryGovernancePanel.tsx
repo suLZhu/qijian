@@ -381,10 +381,6 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
   const resetFilters = () => {
     closeEditor(); setQuery(''); setFilter('active'); setEmotion('')
   }
-  // 旧版「反复提及」碎片若已生效，不自动删；单独列出由顾惟处置。
-  const legacyActive = records.filter(record => !record.deletedAt && record.lifecycle === 'active' &&
-    String(record.title || '').startsWith('反复提及：'))
-
   if(view==='config')return <section className="memory-advanced-content" aria-label="配置与维护">
     <section className="memory-config-group" aria-label="记忆录入">
       <h3>记忆录入</h3>
@@ -408,8 +404,6 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
     {error && <p className="tool-dash-error" role="alert">{error}</p>}
     {actionError && <p className="tool-dash-error" role="alert">{actionError}</p>}
     {notice && <p className="tool-dash-note" role="status">{notice}</p>}
-    {!!legacyActive.length && <p className="tool-dash-note" role="status">旧版碎片已生效 {legacyActive.length} 条（未自动删除）：
-      <button type="button" onClick={() => { closeEditor(); setFilter('active'); setQuery('反复提及') }}>单独看这批</button></p>}
     <div className="memory-record-filter-area" role="group" aria-label="记忆筛选">
       <div className="memory-record-search">
         <input type="search" aria-label="搜索记忆" placeholder="搜索标题、内容或关键词" value={query}

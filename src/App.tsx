@@ -145,7 +145,7 @@ type WorkspaceConfig = {
   updatedAt?: string | null
   defaultRoot?: string
 }
-import { confirmDialog } from './uiDialog'
+import { alertDialog, confirmDialog } from './uiDialog'
 import { createHistoryIndex, historyPreflight, parseNaturalTimeRange, HISTORY_TOOL_LIMITS } from './historyIndex.mjs'
 import { applyRepeatedMentionWeights, cleanupRepeatedMentions } from './repeatedMentions.mjs'
 import { CONTEXT_LIMITS, planCompaction, conversationExcerpt, buildSummarySystemMessage, searchCurrentConversation, searchMessageList, asksForCurrentDetail, asksForOlderChat, leanHistoryStart, clipLeanHistoryContent } from './contextCompression.mjs'
@@ -530,6 +530,7 @@ export default function App() {
   const conversationsRef = useRef(conversations)
   const importingLocalChats=useRef(false)
   const deletingConversationsRef = useRef(new Set<string>())
+  const mirrorSkipNextRef = useRef(new Set<string>())
   useEffect(() => { conversationsRef.current = conversations }, [conversations])
   const [modelConfig, setModelConfig] = useState<Record<Person,ModelConfig>>(() => restoreModelConfigs(read('ai-home.modelConfig', null), assistants.map(a => a.id)))
   const [apiKey, setApiKey] = useState<Record<Person,string>>(() => { const saved=read<Record<string,string>|null>('ai-home.apiKey',null); return assistantStateMap(assistants,saved,()=>'',v=>typeof v==='string') as Record<Person,string> })
@@ -610,11 +611,15 @@ export default function App() {
   const assistantsRef = useRef(assistants)
   useEffect(()=>{ assistantsRef.current = assistants },[assistants])
   // 自动备份：启动 10 秒后查是否到期（每周全量压缩/每日分类增量）。
-  // 失败记日志并在备份中心明示；当天最终没成功时聊天里提醒一次
-  // （runBackupPlan 按日去重，重试不刷屏），下次打开重试。
+  // 失败记日志并在备份中心明示；当天最终没成功时弹窗提醒一次
+  // （runBackupPlan 按日去重，重试不刷屏；不进聊天、不冒充助手消息），
+  // 下次打开重试。
   useEffect(()=>{
+    // 到期检查延后到主线程空闲再跑（最迟再等 30s）：全量备份打包是
+    // 长任务，固定 10s 触发正撞上用户刚进 App 操作的时刻。
+    let idleId: number|undefined
     const timer=setTimeout(()=>{
-      void (async()=>{
+      const start=()=>{ void (async()=>{
         try{
           const [{runBackupPlan},{buildBackupPayload},native]=await Promise.all([
             import('./backupPlan.mjs'),import('./backupService.mjs'),import('./nativeSystem.mjs'),
@@ -629,15 +634,13 @@ export default function App() {
         }catch(error){
           bootLog('auto-backup-failed',String((error as Error)?.message||error))
           const notice=(error as any)?.notice
-          if(notice){
-            const target=personRef.current
-            const id='backup-failure-'+new Date().toISOString().slice(0,10)
-            updateActiveConversationMessages(target,prev=>prev.some(m=>m.id===id)?prev:[...prev,{id,at:new Date().toISOString(),role:'assistant',content:String(notice),nonFactual:true,contextNote:'备份提醒'}])
-          }
+          if(notice)void alertDialog(String(notice),'备份提醒')
         }
-      })()
+      })() }
+      if (typeof window.requestIdleCallback==='function') idleId=window.requestIdleCallback(start,{timeout:30000})
+      else start()
     },10000)
-    return ()=>clearTimeout(timer)
+    return ()=>{clearTimeout(timer); if(idleId!==undefined&&typeof window.cancelIdleCallback==='function')window.cancelIdleCallback(idleId)}
   },[])
   const charactersRef = useRef(characters)
   useEffect(()=>{ charactersRef.current = characters },[characters])
@@ -990,6 +993,13 @@ export default function App() {
   const [apiKeysReady, setApiKeysReady] = useState(false)
   const [cloudStatus, setCloudStatus] = useState<'loading'|'saving'|'saved'|'error'>('loading')
   const cloudSaveInFlight = useRef(false)
+  // 启动保存基线：cloudReady 首次翻真时内存状态就是刚从本机/云端读回的
+  // 状态，立刻再 PUT 一份回去纯属白占主线程（假大库 4x 节流实测整包
+  // stringify+大字段 IDB 重写约 0.5–1s）。记下基线跳过这一次；之后任一
+  // 字段变化都会触发正常保存（就绪前的编辑也随之落盘，且镜像键/会话
+  // 本就有各自的即时落盘，不靠这份快照）。
+  const saveBaselineRef = useRef<any>(null)
+  const savedHeavyRef = useRef<any>(null)
   const queuedCloudSnapshot = useRef<any>(null)
   // 加载代次哨兵：每次 loadCloudState 自增；切换数据模式（本机↔云端）时旧请求迟到
   // 的响应据此丢弃，避免把上一模式的快照 apply 到切换后的目标模式。
@@ -1094,6 +1104,22 @@ export default function App() {
           activeConversationIds:{...result.state.activeConversationIds,...Object.fromEntries(ownerActiveIds)},
         })
       } else applySnapshot(result.state)
+      // settingsOnly 省略了已有镜像的大字段，且 idbState 预热不再挡
+      // 首屏：初始 state 可能在镜像缓存就绪前读到空值。GET 返回时
+      // 预热已完成，这里把快照里缺席的大字段从镜像补水合（窗口内
+      // 的编辑已即时写镜像，补读不会盖掉新编辑）。
+      if (isLocalMode() && largeChatEnabled() && result.state) {
+        const st = result.state
+        // 水合值来自镜像本身，写回镜像是浪费：实际水合时标记跳过下一次镜像写。
+        const hydrate = (key:string, apply:()=>void) => { mirrorSkipNextRef.current.add(key); apply() }
+        if (!st.memory) { const v = read<Record<string,string>>('ai-home.memory',{}); if (Object.keys(v).length) hydrate('ai-home.memory',()=>setMemory(previous=>({...previous,...assistantStateMap<string>([],v,()=>'',x=>typeof x==='string')}))) }
+        if (!st.memoryEntries) { const v = read<Record<string,MemoryEntry[]>>('ai-home.memoryEntries',{}); if (Object.keys(v).length) hydrate('ai-home.memoryEntries',()=>setMemoryEntries(previous=>({...previous,...assistantStateMap<MemoryEntry[]>([],v,()=>[],Array.isArray)}))) }
+        if (!st.prompt) { const v = read<Record<string,string>>('ai-home.prompt',{}); if (Object.keys(v).length) hydrate('ai-home.prompt',()=>setPrompt(previous=>({...previous,...assistantStateMap<string>([],v,()=>'',x=>typeof x==='string')}))) }
+        if (!st.worldbook) { const v = read<Record<string,string>>('ai-home.worldbook',{}); if (Object.keys(v).length) hydrate('ai-home.worldbook',()=>setWorldbook(previous=>({...previous,...assistantStateMap<string>([],v,()=>'',x=>typeof x==='string')}))) }
+        if (!st.characters) { const v = read<Record<string,CharacterCard>>('ai-home.characters',{}); if (Object.keys(v).length) hydrate('ai-home.characters',()=>setCharacters(previous=>alignCardNames({...previous,...v},assistantsRef.current))) }
+        if (!st.worldEntries) { const v = read<any>('ai-home.worldEntries',[]); if (Array.isArray(v)&&v.length) hydrate('ai-home.worldEntries',()=>setWorldEntries(v.map((e:any)=>({...e,boundCharacters:(Array.isArray(e.boundCharacters)?e.boundCharacters:(e.boundCharacter?[e.boundCharacter]:[])).map((x:string)=>toAssistantId(String(x)))})))) }
+        if (!st.projects) { const v = read<ProjectRecord[]>('ai-home.projects',[]); if (Array.isArray(v)&&v.length) hydrate('ai-home.projects',()=>setProjects(v)) }
+      }
     }
     else {
       const saved = await apiFetch('/api/state', { method: 'PUT', credentials: 'include', headers: {'Content-Type':'application/json'}, body: JSON.stringify({state:latestSnapshot.current}) })
@@ -1225,6 +1251,12 @@ export default function App() {
 
   useEffect(() => {
     if (!cloudReady || authStatus !== 'signedIn') return
+    if (!saveBaselineRef.current) {
+      saveBaselineRef.current = getSnapshot()
+      savedHeavyRef.current = saveBaselineRef.current
+      firstDirtyAtRef.current = 0
+      return
+    }
     const now = Date.now()
     if (!firstDirtyAtRef.current) firstDirtyAtRef.current = now
     // 普通编辑仍走 700ms 防抖；一旦「未保存状态」滞留超过上限（典型是流式生成中
@@ -1246,10 +1278,19 @@ export default function App() {
       try {
         while (nextSnapshot) {
           queuedCloudSnapshot.current = null
-          const response = await apiFetch('/api/state', {method:'PUT',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:nextSnapshot})})
+          // 本地大聊天模式且大字段引用未变：只发轻字段，LocalBackend
+          // 跳过大字段整包 IDB 重写。引用变了就发完整（去聊天）快照。
+          const HEAVY_SNAPSHOT_FIELDS = ['memory','memoryEntries','prompt','characters','worldEntries','worldbook','projects']
+          const heavyUnchanged = isLocalMode() && largeChatEnabled() && savedHeavyRef.current
+            && HEAVY_SNAPSHOT_FIELDS.every(f => nextSnapshot[f] === savedHeavyRef.current[f])
+          const payloadState = heavyUnchanged
+            ? Object.fromEntries(Object.entries(nextSnapshot).filter(([k]) => !HEAVY_SNAPSHOT_FIELDS.includes(k)))
+            : nextSnapshot
+          const response = await apiFetch('/api/state', {method:'PUT',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(heavyUnchanged ? {state:payloadState, lightOnly:true} : {state:payloadState})})
           if (response.status === 401) { setCloudReady(false); void fallBackToLocal(FALLBACK_LOCAL_NOTICE); return }
           if (!response.ok) throw new Error('HTTP '+response.status)
           lastSaved = nextSnapshot
+          savedHeavyRef.current = nextSnapshot
           nextSnapshot = queuedCloudSnapshot.current
         }
         setCloudStatus('saved')
@@ -1377,12 +1418,22 @@ export default function App() {
     }, 600)
     return () => window.clearTimeout(t)
   }, [apiKey, cloudReady, apiKeysReady, assistants])
-  useEffect(() => { void writeHeavyLocal('ai-home.memory', JSON.stringify(memory)).catch(()=>{}) }, [memory])
-  useEffect(() => { void writeHeavyLocal('ai-home.memoryEntries', JSON.stringify(memoryEntries)).catch(()=>{}) }, [memoryEntries])
-  useEffect(() => { void writeHeavyLocal('ai-home.prompt', JSON.stringify(prompt)).catch(()=>{}) }, [prompt])
-  useEffect(() => { void writeHeavyLocal('ai-home.characters', JSON.stringify(characters)).catch(()=>{}) }, [characters])
+  // 镜像键首写跳过：初始值就是从镜像读回的，原样 stringify+写回是
+  // 启动期纯浪费（记忆条目 1.7MB 时 4x 节流约 130ms/键）。之后的变化
+  // 照常即时写镜像；初始派生迁移（世界书默认字段等）随下一次变化或
+  // 快照保存落盘，每次启动都会重新派生，不丢。
+  const mirrorPrimedRef = useRef(new Set<string>())
+  const writeMirror = (key:string, value:unknown) => {
+    if (mirrorSkipNextRef.current.has(key)) { mirrorSkipNextRef.current.delete(key); mirrorPrimedRef.current.add(key); return }
+    if (!mirrorPrimedRef.current.has(key)) { mirrorPrimedRef.current.add(key); return }
+    void writeHeavyLocal(key, JSON.stringify(value)).catch(()=>{})
+  }
+  useEffect(() => { writeMirror('ai-home.memory', memory) }, [memory])
+  useEffect(() => { writeMirror('ai-home.memoryEntries', memoryEntries) }, [memoryEntries])
+  useEffect(() => { writeMirror('ai-home.prompt', prompt) }, [prompt])
+  useEffect(() => { writeMirror('ai-home.characters', characters) }, [characters])
   useEffect(() => { try { localStorage.setItem(USER_SETTINGS_KEY, JSON.stringify(userSettings)) } catch { /* 私密模式忽略 */ } }, [userSettings])
-  useEffect(() => { void writeHeavyLocal('ai-home.worldbook', JSON.stringify(worldbook)).catch(()=>{}) }, [worldbook])
+  useEffect(() => { writeMirror('ai-home.worldbook', worldbook) }, [worldbook])
   useEffect(() => localStorage.setItem('ai-home.mcpConnections', JSON.stringify(mcpConnections)), [mcpConnections])
   useEffect(() => localStorage.setItem(MODEL_PROFILES_KEY, JSON.stringify(modelProfiles)), [modelProfiles])
   useEffect(() => { try { localStorage.setItem(ROUTE_STATE_KEY, JSON.stringify(routeState)) } catch { /* 私密模式忽略 */ } }, [routeState])
@@ -1391,8 +1442,8 @@ export default function App() {
   useEffect(() => { try { localStorage.setItem(DEFAULT_MODEL_KEY, JSON.stringify(defaultModelId)) } catch { /* 私密模式忽略 */ } }, [defaultModelId])
   useEffect(() => { try { localStorage.setItem(SUBSCRIPTION_STORAGE_KEY, JSON.stringify(subscriptions)) } catch { /* 私密模式忽略 */ } }, [subscriptions])
   useEffect(() => localStorage.setItem(CHAT_POOL_KEY, JSON.stringify(chatPool)), [chatPool])
-  useEffect(() => { void writeHeavyLocal('ai-home.worldEntries', JSON.stringify(worldEntries)).catch(()=>{}) }, [worldEntries])
-  useEffect(() => { void writeHeavyLocal('ai-home.projects',JSON.stringify(projects)).catch(()=>{}) },[projects])
+  useEffect(() => { writeMirror('ai-home.worldEntries', worldEntries) }, [worldEntries])
+  useEffect(() => { writeMirror('ai-home.projects', projects) },[projects])
 
   // 把一次 send() 的回写锁在「发送时所在的会话」上：conversationId 由 send() 捕获。
   // 用户中途切走时只写 conversations（数据不丢、不污染别的会话），不再动当前视图；
@@ -1519,7 +1570,7 @@ export default function App() {
               ()=>isLocalMode()&&assistantsRef.current.some(a=>a.id===assistant.id))
             if(!result.complete)processedImportedMemory.current.delete(assistant.id)
             if(result.activated)genDebug('imported_memory_activated',{assistantId:assistant.id,count:result.activated})
-            // 装上即清旧碎片候选（顾惟已同意）；已生效同类不自动删。
+            // 装上即清旧碎片（顾惟已同意，含已生效纯碎片；实质内容保留）。
             const cleaned=await cleanupRepeatedMentions(assistant.id).catch(()=>null)
             if(cleaned?.rejected)genDebug('repeated_mention_cleanup',{assistantId:assistant.id,rejected:cleaned.rejected,activeLegacy:cleaned.activeLegacy.length})
           }catch{processedImportedMemory.current.delete(assistant.id)}
@@ -1537,15 +1588,18 @@ export default function App() {
 
   useEffect(()=>{
     let active=true, running=false
+    // 首轮整理至少延后 20 秒：idle 回调在启动后约 2 秒就会触发，而
+    // 收集整理素材要扫全部会话（假大库 2.4 万条消息未节流约 400ms
+    // 长任务），正撞上用户刚进 App。20 秒后由 30 秒间隔/空闲触发。
+    const firstRunAt=Date.now()+20000
     const run=async()=>{
-      if(!active||running||!isLocalMode()||document.hidden)return
+      if(!active||running||!isLocalMode()||document.hidden||Date.now()<firstRunAt)return
       running=true
       try {await localOrganizeTick.current()} finally {running=false}
     }
-    // 首轮整理等主线程空闲再跑（最迟 20 秒），不与启动加载抢主线程。
     const idle=typeof window.requestIdleCallback==='function'
-      ? window.requestIdleCallback(()=>void run(),{timeout:20000})
-      : window.setTimeout(run,3000)
+      ? window.requestIdleCallback(()=>void run(),{timeout:45000})
+      : window.setTimeout(run,20000)
     const timer=window.setInterval(run,30000)
     window.addEventListener('online',run)
     document.addEventListener('visibilitychange',run)

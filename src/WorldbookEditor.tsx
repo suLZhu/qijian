@@ -7,7 +7,6 @@ import { SoftSelect } from './SoftSelect'
 import { confirmDialog, alertDialog } from './uiDialog'
 import { extractDocumentText, MAX_DOCUMENT_BYTES, MAX_DOCUMENT_TEXT_CHARS } from './documentText'
 import { documentWorldbookSections, isWorldGroupMuted, setWorldGroupEnabled, worldGroupFields, worldGroupName } from './worldbookGroups.mjs'
-import { runWorldbookTool } from './worldbookTools.mjs'
 import { IconClose, IconPlus, QjChevron } from './icons'
 
 // 数字输入：允许先把内容删空再输入新数字（输入框里保留空字符串，失焦才落回 0）。
@@ -91,17 +90,11 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
        title:source.title.trim(),keywords:keywords.trim(),content:source.content.trim(),always:triggerMode==='always',
        enabled,boundCharacters,useRegex,caseSensitive,target,position,depth,priority,archivedAt:enabled?undefined:previous?.archivedAt}
    }
+   // 不再记录修改历史（顾惟 2026-12-19）；条目上已有的 history 数据原样保留、不删。
    const saved=(documentSections.length?selectedSections:[{title,content}]).map(source=>{
      const entry=makeEntry(source)
      if(!previous)return {...entry,version:1,updatedAt:new Date().toISOString()}
-     const at=new Date().toISOString()
-     return {...entry,version:(Number(previous.version)||1)+1,updatedAt:at,
-       history:[...(Array.isArray(previous.history)?previous.history:[]),
-         {at,actor:'user',action:'update',reason:'用户在世界书页编辑',
-          fromVersion:Number(previous.version)||1,toVersion:(Number(previous.version)||1)+1,
-          before:{title:previous.title,keywords:previous.keywords,content:previous.content,enabled:previous.enabled,always:previous.always,category:previous.category||'',archivedAt:previous.archivedAt||'',version:Number(previous.version)||1},
-          after:{title:entry.title,keywords:entry.keywords,content:entry.content,enabled:entry.enabled,always:entry.always,category:entry.category||'',archivedAt:entry.archivedAt||'',version:(Number(previous.version)||1)+1},
-          diff:'用户编辑'}].slice(-20)}
+     return {...entry,version:(Number(previous.version)||1)+1,updatedAt:new Date().toISOString()}
    })
    const next=editing?current.map(e=>e.id===editing?saved[0]:e):[...saved,...current]
    entriesRef.current=next
@@ -231,21 +224,6 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
            }}>复制</button>
            <button type="button" className="ui-btn-danger" aria-label={'删除「'+e.title+'」'} onClick={()=>void remove(e.id)}>删除</button>
          </div>
-         {Array.isArray(e.history)&&e.history.length>0&&<details className="worldbook-history">
-           <summary><span className="qj-disclosure-label">修改历史</span><small>{e.history.length} 条</small><QjChevron/></summary>
-           {[...e.history].reverse().slice(0,10).map((h:any,i:number)=><div key={i} className="worldbook-history-row">
-             <small>{String(h.at||'').slice(0,16).replace('T',' ')} · {h.actor==='user'?'你':label(String(h.actor||''))} · {h.action} · v{h.fromVersion}→v{h.toVersion}{h.reason?' · '+h.reason:''}</small>
-             <p>{h.diff}</p>
-             {h.before&&<button type="button" onClick={()=>{
-               try{
-                 const outcome=runWorldbookTool('worldbook_rollback',{id:e.id,toVersion:h.fromVersion,reason:'用户在世界书页撤销'},
-                   {entries:entriesRef.current,person:e.boundCharacters[0]||currentPerson,
-                    permission:{mode:'auto',scopes:['共享'],entryAccess:{}},actor:'user',confirmed:true})
-                 if(outcome.entries){entriesRef.current=outcome.entries as WorldEntry[];onChange(outcome.entries as WorldEntry[])}
-               }catch(err){void alertDialog(err instanceof Error?err.message:'回滚失败','回滚失败')}
-             }}>撤销到 v{h.fromVersion}</button>}
-           </div>)}
-         </details>}
        </article>
  }
  return <div className="tool-panel worldbook-panel">

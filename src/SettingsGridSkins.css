@@ -214,9 +214,10 @@ body.qj-base .qj-preview[data-settings-surface=index][data-radio] .qj-settings-c
 
 /* The existing floating shortcut stays operable; on the index only, its pig art
    fits inside the original hit target instead of widening the scroll extent. */
-body.qj-base .qj-preview[data-settings-surface=index][data-home-scene-theme=pig-claw] .qj-shade-trigger>.qj-shade-pig-trigger {
+body.qj-base .qj-preview[data-settings-surface=index][data-home-scene-theme=pig-claw] :is(.qj-shade-trigger,.qj-shade-close)>.qj-shade-pig-trigger {
   position:absolute; inset-inline-end:0; inset-block-start:50%;
   margin:0; transform:translateY(-50%);
 }
 
-body.qj-base .qj-preview[data-settings-surface=index][data-home-scene-theme=pig-claw] .qj-shade-trigger[data-edge=left]>.qj-shade-pig-trigger {inset-inline:auto;inset-inline-start:0}
+body.qj-base .qj-preview[data-settings-surface=index][data-home-scene-theme=pig-claw] .qj-shade-trigger[data-edge=left]>.qj-shade-pig-trigger,
+body.qj-base .qj-preview[data-settings-surface=index][data-home-scene-theme=pig-claw] .qj-home-shade[data-edge=left] .qj-shade-close>.qj-shade-pig-trigger {inset-inline:auto;inset-inline-start:0}

@@ -29,3 +29,16 @@
 .qj-chat-title-line>strong{font-size:var(--type-title);flex:0 1 auto;min-inline-size:0}
 .qj-topbar .qj-switch-assistant{flex:none;font-size:var(--type-meta)}
 @media(max-width:22rem){.qj-topbar{gap:var(--space-1);padding-left:max(var(--space-2),var(--qj-safe-left));padding-right:max(var(--space-2),var(--qj-safe-right))}.qj-chat-identity{gap:var(--space-1)}}
+
+/* 221 顶栏助手切换（夜梦回响/记忆回廊等非设置页）：与设置页同一裸置样式，
+   不落 UA 默认按钮的白底黑框，与顶栏底融合。 */
+.qj-topbar button.qj-settings-switch-assistant{
+  --qj-skin-face-bg:transparent;--qj-action-bg:transparent;
+  display:inline-flex;align-items:center;gap:var(--space-1);
+  min-block-size:var(--ui-control-height);padding:0 var(--space-1);
+  background:transparent;background-image:none;border:0;border-radius:2px;
+  box-shadow:none;color:var(--text-primary);font:inherit;cursor:pointer;
+}
+.qj-topbar button.qj-settings-switch-assistant::before{content:none;background:none;border:none;box-shadow:none}
+.qj-topbar button.qj-settings-switch-assistant:focus-visible{outline:var(--border-width) solid var(--focus-ring,var(--accent-color));outline-offset:0}
+.qj-topbar button.qj-settings-switch-assistant:disabled{cursor:default;opacity:.55}

@@ -37,6 +37,17 @@ export function trialTaskDetails(row) {
 // - 带 taskDetails 的任务消息（定时/闹钟/试运行）一律画，点开看触发了什么；
 // - 普通自主生活脉冲消息（pulse- / 自主生活且无详情）不画，保持聊天干净；
 // - 其他带 taskRunId 的任务结果（如听觉事件）沿用旧行为画。
+// 是不是工作流触发（画「工作流 · 触发」线）：生活工作流的 contextNote 是
+// 「自主生活」不是「工作流」，只认 contextNote 会漏掉它（清单 14 真机截图
+// 正是这条：文字块「自主生活 / 工作流…触发」而无线）。认 taskRunId 前缀
+// 与 taskDetails 的「工作流「名」触发」标记，存量消息同样生效。
+export function isWorkflowTriggerMessage(message) {
+  if (!message) return false
+  if (message.contextNote === '工作流') return true
+  if (String(message.taskRunId || '').startsWith('life-wf-')) return true
+  return /^工作流「[^」]*」触发/.test(clean(message.taskDetails))
+}
+
 export function hasChatTaskLine(message) {
   // 追问是普通聊天消息，不画标记细线（存量 followup- 消息一并清掉线）。
   if (String(message?.id || '').startsWith('followup-') || String(message?.taskRunId || '').startsWith('followup-')) return false

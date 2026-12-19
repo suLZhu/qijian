@@ -87,7 +87,7 @@ export function HomeShade({onClose,onNavigate,edge,chats,onOpenChat,showWorkflow
   },[showChats])
   return <div className="qj-shade-overlay" onPointerDown={event=>{if(event.target===event.currentTarget)onClose()}}>
     <section id="qj-home-shade" ref={dialog} className="qj-home-shade" data-edge={edge} data-chat-list={showChats||undefined} data-workflow={showWorkflow||undefined} role="dialog" aria-modal="true" aria-label={showChats?'私聊':'快捷栏'} tabIndex={-1}>
-      <button type="button" className="qj-shade-handle qj-shade-close" aria-label="收起快捷栏" onClick={onClose}><ShadeFlower/></button>
+      <button type="button" className="qj-shade-handle qj-shade-close" aria-label="收起快捷栏" onClick={onClose}>{sceneTheme==='pig-claw'?<span className="qj-shade-pig-trigger" aria-hidden="true"><PigFace hooves/></span>:<ShadeFlower/>}</button>
       {sceneTheme==='pig-claw'&&<div className="qj-shade-pig" aria-hidden="true"><PigFace hooves/></div>}
       {showChats?<div className="qj-shade-chat-list">
         <header><button data-icon-action="" className="qj-icon qj-shade-chat-back" type="button" aria-label="返回快捷栏" onClick={()=>setShowChats(false)}><IconBack size={16}/></button><strong>私聊</strong></header>

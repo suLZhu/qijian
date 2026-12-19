@@ -76,7 +76,7 @@ try{
  periods[3].click()
  await until(()=>all('.qj-token-model-row').length===2,'按模型应两行:'+all('.qj-token-model-row').length)
  T(q('.qj-token-overview').textContent.includes('总用量')&&q('.qj-token-overview').textContent.includes('总费用')&&q('.qj-token-overview').textContent.includes('请求次数')&&q('.qj-token-overview').textContent.includes('缓存命中'),'总览四格缺失')
- T(all('.qj-token-assistant-row').length===2,'按助手应两行')
+ T(!all('.qj-token-assistant-row').length&&!q('.qj-token-summary').textContent.includes('按助手'),'重复的按助手分节还在')
  const modelTwo=all('.qj-token-model-row').find(e=>e.querySelector('summary').textContent.includes('model-two'))
  modelTwo.querySelector('summary').click()
  await until(()=>modelTwo.open&&modelTwo.querySelectorAll('.qj-token-record').length===34,'展开模型明细应34条:'+modelTwo.querySelectorAll('.qj-token-record').length)

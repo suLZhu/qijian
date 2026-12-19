@@ -3,9 +3,11 @@
 // 提及的次数，只给相关「已有」记忆写 repeatWeight/repeatMentions 召回
 // 权重字段，不生成候选记录、不写「反复提及」标签、不进动态上下文。
 // 语气词/笑声/情绪词不是事情，检测时直接拦截，不参与加权。
-// 存量清理：旧版生成的「反复提及」候选批量拒绝并留墓碑（rejected 记录
-// 本身即墓碑，另写短语哈希拦截标记）；已生效的同类不自动删，只剥掉
-// 标签并单独可列（listRepeatedMentionActiveLegacy），由顾惟自己处置。
+// 存量清理：旧版生成的「反复提及」碎片批量拒绝并留墓碑（rejected 记录
+// 本身即墓碑，另写短语哈希拦截标记）——候选与已生效/已归档的纯碎片
+// （正文就是短语本身或近乎空白）都清（顾惟 2026-12-19：存量清干净）。
+// 标题带「反复提及：」但正文是实质内容的拿不准：不删、只剥标签，
+// 单独可列（listRepeatedMentionActiveLegacy）交顾惟处置，不误删正式记忆。
 // 隐私：调用方 allow 过滤（私密窗/私密消息不参与），敏感内容不检测。
 import { memoryTransaction} from './memoryDatabase.mjs'
 import { reviseMemory} from './memorySchema.mjs'
@@ -109,16 +111,33 @@ export const isRepeatedMentionLegacy=row=>!!row&&row.createdBy==='system'&&
   (String(row.title||'').startsWith('反复提及：')||keywordList(row).includes('反复提及'))
 const stripLabel=row=>keywordList(row).filter(word=>word!=='反复提及').join(',')
 
-// 存量清理（装上即清，顾惟已同意）：候选批量拒绝+墓碑；已生效/已归档
-// 只剥「反复提及」标签、不自动删，单独列出。幂等：重复跑无副作用。
+const legacyPhrase=row=>keywordList(row).find(word=>word!=='反复提及')||
+  String(row.title||'').replace(/^反复提及：/u,'').trim()
+// 纯碎片特征：系统生成 + 标题「反复提及：短语」（或关键词带标签），且正文
+// 就是短语本身/为空/只比短语多几个字——没有独立事实内容，清掉不丢记忆。
+// 正文明显更长（实质内容）则拿不准，保留。
+export function isRepeatedMentionFragment(row){
+// createdBy 在旧版本/迁移后未必还是 system：标题特征+正文纯碎片即认定，
+// 正文有实质内容的一律不算（见下），不会误删正式记忆。
+if(!row||!(String(row.title||'').startsWith('反复提及：')||keywordList(row).includes('反复提及')))return false
+const phrase=legacyPhrase(row)
+const content=String(row.content||'').trim()
+const summary=String(row.summary||'').trim()
+const body=summary&&summary!==content?content+'\n'+summary:content
+if(!body)return true
+if(body===phrase)return true
+return body.length<=Math.max(phrase.length+6,12)&&body.includes(phrase)
+}
+
+// 存量清理（装上即清）：候选与已生效/已归档的纯碎片批量拒绝+墓碑；
+// 拿不准的实质内容只剥「反复提及」标签、保留并单独列出。幂等。
 function cleanupRows(rows,store,saveControl,stamp){
 let rejected=0,labelsStripped=0;const activeLegacy=[]
 for(const row of rows){
-if(row.deletedAt||!isRepeatedMentionLegacy(row))continue
+if(row.deletedAt||row.lifecycle==='rejected'||!(isRepeatedMentionLegacy(row)||isRepeatedMentionFragment(row)))continue
 const keywords=stripLabel(row)
-if(row.lifecycle==='candidate'){
-const phrase=keywordList(row).find(word=>word!=='反复提及')||
-  String(row.title||'').replace(/^反复提及：/u,'').trim()
+if((row.lifecycle==='candidate'&&isRepeatedMentionLegacy(row))||isRepeatedMentionFragment(row)){
+const phrase=legacyPhrase(row)
 store.put(reviseMemory(row,{...row,lifecycle:'rejected',keywords,updatedAt:stamp},
   'repeated-mention-cleanup',stamp))
 if(phrase&&saveControl)saveControl(repeatedBlockedControl(phrase),{destroyedAt:stamp})
@@ -141,12 +160,12 @@ return memoryTransaction(person,(rows,store,controls,saveControl)=>
   cleanupRows(rows,store,saveControl,stamp),db)
 }
 
-// 已生效的旧碎片单独可列（不自动删，顾惟自己在记忆记录里处置）。
+// 拿不准的已生效旧记录单独可列（正文实质、未自动删，顾惟自己处置）。
 export async function listRepeatedMentionActiveLegacy(person,db){
 if(!person)return[]
 const rows=await memoryTransaction(person,undefined,db)
 return rows.filter(row=>row.person===person&&row.lifecycle==='active'&&!row.deletedAt&&
-  isRepeatedMentionLegacy(row))
+  isRepeatedMentionLegacy(row)&&!isRepeatedMentionFragment(row))
 .sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))
 .map(row=>({id:row.id,title:row.title,content:row.content,createdAt:row.createdAt}))
 }

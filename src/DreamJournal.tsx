@@ -19,6 +19,14 @@ function DreamDrawings({cover,index}:{cover?:boolean;index:number}){
   </div>
 }
 
+// 梦正文只渲染 **加粗**，其余原文保留（pre-wrap 排版不变）；落单的 ** 直接剥掉。
+function DreamText({text}:{text:string}){
+  return <>{text.split(/(\*\*[^*]+\*\*)/g).map((part,index)=>
+    part.startsWith('**')&&part.endsWith('**')&&part.length>4
+      ? <strong key={index}>{part.slice(2,-2)}</strong>
+      : part.replaceAll('**',''))}</>
+}
+
 function RadioMoon(){return <svg className="radio-log-meter" viewBox="0 0 40 31" fill="none" aria-hidden="true"><path d="M20 3h7v4h4v8h-4v5h-7v-4h5V8h-5z" fill="#f9db7f" stroke="#736ab8" strokeWidth="1"/><path d="M4 24v-5h4v-4h7v-3h7v4h4v3h7v4h3v4H7v-3z" fill="#f8f5ff" stroke="#7565bd" strokeWidth="1.3"/><path d="M34 5v6m-3-3h6M8 7v6m-3-3h6" stroke="#a569bd"/></svg>}
 
 export function DreamJournal({notes,illustrated=false,radio=false}:{notes:DreamNote[];illustrated?:boolean;radio?:boolean}){
@@ -59,7 +67,7 @@ export function DreamJournal({notes,illustrated=false,radio=false}:{notes:DreamN
           {radio&&<RadioMoon/>}
         </header>
         {illustrated&&<DreamDrawings index={index}/>}
-        <p className="dream-journal-content">{note.monologue?.trim()?note.monologue:note.summary}</p>
+        <p className="dream-journal-content"><DreamText text={note.monologue?.trim()?note.monologue:note.summary}/></p>
         <footer>
           <small>{note.kind==='local-sketch'?'旧本机夜记 · 非真实记忆':'梦中想象，非真实记忆'}</small>
           <span className="dream-journal-page-number" aria-label={'第 '+index+' 页'}>{String(index).padStart(2,'0')}</span>

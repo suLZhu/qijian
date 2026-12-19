@@ -28,7 +28,8 @@ const getRecords=async()=>Object.fromEntries((await exportEmotionMemorySnapshot(
 window.AiHomeSystem={
  status:()=>JSON.stringify({sdk:35,notifications:true,battery:true,fullScreen:true}),
  saveBackup:(name,content)=>{sessionStorage.setItem(savedKey,JSON.stringify([...saved(),{name,content}]));return JSON.stringify({ok:true,name})},
- listBackups:()=>JSON.stringify({files:saved().map(x=>({name:x.name,modifiedAt:Date.now(),size:x.content.length}))}),
+ listBackups:()=>JSON.stringify({ok:true,files:saved().map(x=>({name:x.name,modifiedAt:Date.now(),size:x.content.length}))}),
+ deleteBackup:name=>{sessionStorage.setItem(savedKey,JSON.stringify(saved().filter(x=>x.name!==name)));return JSON.stringify({ok:true})},
  readBackup:name=>JSON.stringify({ok:true,content:saved().find(x=>x.name===name)?.content||''}),
 }
 async function choose(name){

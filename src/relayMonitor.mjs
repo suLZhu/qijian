@@ -19,14 +19,25 @@ export const RELAY_MONITOR_KEY = 'ai-home.relayMonitor.v1'
 export const RELAY_MONITOR_CHANGED = 'qijian:relay-monitor'
 export const MAX_RELAY_RECORDS = 2000
 
-// 余额接口预设。New API 的 token 用量接口用 sk- Key 即可查，返回 quota 单位
-// （默认 500000 quota = 1 美元，各站可改除数）；/api/user/self 需要面板登录态
-// 或系统访问令牌，sk- Key 多半查不了，列出来供能用的站选；OpenAI 兼容
-// billing 只给额度上限字段时，剩余会偏高，界面注明。查不到的站改「自定义」
-// 填自己面板的路径与字段，栖间不编造接口。
+// 余额接口预设（2026-12-19 网上核对 New API 类面板与小米官方文档）：
+// - New API token 用量：GET /api/usage/token/（末尾斜杠别丢），sk- Key 即可查，
+//   data.total_available 是这把令牌的剩余额度（quota 单位，默认 500000 = 1 单位
+//   货币，各站可改，主动查询时读 /api/status 的 quota_per_unit）；部分站点还会
+//   返回 data.user_quota（账户余额）；unlimited_quota=true 只说明令牌不限额，
+//   不等于账户有钱，此时如实报查不到，不拿令牌额度冒充账户余额。
+// - New API 用户余额：GET /api/user/self 读 data.quota，但要用面板系统访问
+//   令牌（PAT）+ New-Api-User 头，sk- Key 查不了（401 是站点设计），列出来
+//   供把面板令牌填进 Key 栏的站选。
+// - 小米 MiMo 官方：GET /v1/platform/balance，sk- Key 即可查，
+//   balance_infos[0].total_available 是总可用余额（元，字符串）。小米不是
+//   New API 面板，旧默认预设对它永远查不到——官方域名自动切这个预设。
+// - OpenAI 兼容 billing：subscription 的 hard_limit_usd 是额度上限不是余额，
+//   主动查询回退时要减 usage 的 total_usage/100 才算剩余。
+// 查不到的站改「自定义」填自己面板的路径与字段，栖间不编造接口。
 export const BALANCE_PRESETS = [
   { id: 'newapi-token', label: 'New API · Token 用量（sk- Key）', path: '/api/usage/token/', field: 'data.total_available', usedField: '', divisor: 500000, currency: '$' },
   { id: 'newapi-self', label: 'New API · 用户余额（需面板令牌）', path: '/api/user/self', field: 'data.quota', usedField: '', divisor: 500000, currency: '$' },
+  { id: 'mimo-balance', label: '小米 MiMo · 官方余额（sk- Key）', path: '/v1/platform/balance', field: 'balance_infos.0.total_available', usedField: '', divisor: 1, currency: '¥' },
   { id: 'openai-billing', label: 'OpenAI 兼容 · billing 额度', path: '/v1/dashboard/billing/subscription', field: 'hard_limit_usd', usedField: '', divisor: 1, currency: '$' },
   { id: 'custom', label: '自定义路径与字段', path: '', field: '', usedField: '', divisor: 1, currency: '¥' },
 ]
@@ -61,11 +72,28 @@ export function isLoopbackEndpoint(endpoint) {
   } catch { return false }
 }
 
+// 小米 MiMo 官方域名：余额走官方接口。只认官方 api 域名，中转站域名
+// （哪怕名字叫小米）不误判；Token Plan 的 token-plan-*.xiaomimimo.com 是
+// 积分制、字段未核实，不在这里猜。
+export function isMimoBalanceEndpoint(endpoint) {
+  try { return new URL(str(endpoint)).hostname.toLowerCase() === 'api.xiaomimimo.com' } catch { return false }
+}
+
 export function vendorBalanceConfig(vendor) {
-  if (!vendor || vendor.subscription || vendor.subscriptionChannel || vendor.subscriptionAccountId) {
-    return normalizeBalanceConfig(vendor?.balance, false)
+  const config = (!vendor || vendor.subscription || vendor.subscriptionChannel || vendor.subscriptionAccountId)
+    ? normalizeBalanceConfig(vendor?.balance, false)
+    : normalizeBalanceConfig(vendor.balance, !vendor.builtin && !isLoopbackEndpoint(vendor.endpoint))
+  // 旧数据给小米存的是默认 New API 预设，永远查不到：官方域名 + 默认预设时
+  // 自动切小米官方预设（开关与估算单价保留，用户显式选的其它预设不覆盖）。
+  if (config.preset === 'newapi-token' && isMimoBalanceEndpoint(vendor?.endpoint)) {
+    const preset = balancePreset('mimo-balance')
+    return {
+      ...config, preset: preset.id, path: preset.path, field: preset.field,
+      usedField: '', divisor: preset.divisor,
+      currency: config.currency === '$' ? preset.currency : config.currency,
+    }
   }
-  return normalizeBalanceConfig(vendor.balance, !vendor.builtin && !isLoopbackEndpoint(vendor.endpoint))
+  return config
 }
 
 // 余额接口地址：路径以 / 开头时拼到站点根（New API 接口都在根下，不在 /v1 下）；
@@ -95,44 +123,221 @@ function fieldValue(json, field) {
   return Number.isFinite(n) ? n : null
 }
 
-// 剩余余额 = (field - usedField) / divisor。字段缺失返回 null，不猜。
-export function parseBalanceValue(json, config) {
+const CURRENCY_SYMBOLS = { CNY: '¥', RMB: '¥', USD: '$' }
+
+// 解析一次余额响应，区分「账户余额 / 令牌额度 / 账单额度」，界面据此如实
+// 标注，不把令牌额度说成钱包余额。字段缺失返回 remaining:null + reason，
+// 不猜数字。divisorOverride 是主动查询时从 /api/status 读到的 quota_per_unit。
+function parseBalanceResponse(json, config, divisorOverride) {
+  const divisor = Math.max(0.000001, num(divisorOverride, 0) || num(config?.divisor, 1) || 1)
+  if (config?.preset === 'newapi-token') {
+    const data = json && typeof json === 'object' ? json.data : null
+    if (data && typeof data === 'object') {
+      const userQuota = fieldValue(data, 'user_quota')
+      if (userQuota !== null) return { remaining: userQuota / divisor, source: 'account' }
+      if (data.unlimited_quota === true) return { remaining: null, reason: 'unlimited-token' }
+    }
+    const total = fieldValue(json, config.field)
+    const used = config.usedField ? fieldValue(json, config.usedField) : 0
+    return total === null || used === null
+      ? { remaining: null, reason: 'parse' }
+      : { remaining: (total - used) / divisor, source: 'token' }
+  }
   const total = fieldValue(json, config?.field)
-  if (total === null) return null
+  if (total === null) return { remaining: null, reason: 'parse' }
   const used = config?.usedField ? fieldValue(json, config.usedField) : 0
-  if (used === null) return null
-  const divisor = Math.max(0.000001, num(config?.divisor, 1) || 1)
-  return (total - used) / divisor
+  if (used === null) return { remaining: null, reason: 'parse' }
+  const out = {
+    remaining: (total - used) / divisor,
+    source: config?.preset === 'openai-billing' ? 'billing' : 'account',
+  }
+  if (config?.preset === 'mimo-balance') {
+    const currency = str(json?.balance_infos?.[0]?.currency).toUpperCase()
+    if (CURRENCY_SYMBOLS[currency]) out.currency = CURRENCY_SYMBOLS[currency]
+  }
+  return out
 }
 
-// 查一次余额。永不抛错、永不把 Key 或上游原文带进结果；超时/失败返回 ok:false，
-// 调用方据此走估算，不阻塞主调用。
-export async function fetchVendorBalance({ vendor, key, fetchImpl, timeoutMs = 2500 } = {}) {
-  const config = vendorBalanceConfig(vendor)
-  const url = balanceRequestUrl(vendor, config)
-  if (!config.enabled || !url || !str(key) || typeof fetchImpl !== 'function') {
-    return { ok: false, remaining: null, currency: config.currency }
+// 剩余余额 = (field - usedField) / divisor。字段缺失返回 null，不猜。
+export function parseBalanceValue(json, config) {
+  return parseBalanceResponse(json, config).remaining
+}
+
+// 查不到时给界面的一句实话（不编数字、不甩锅）。result 是 fetchVendorBalance
+// 的返回值或 {reason,status}。
+export function balanceFailureText(result) {
+  switch (result?.reason) {
+    case 'unlimited-token':
+      return '这把 Key 不限额，但账户余额查不到（要面板系统访问令牌查 /api/user/self），别把令牌不限额当成账户有钱。'
+    case 'no-key': return '没填 API Key，查不了余额。'
+    case 'disabled': return '这家没开余额监控。'
+    case 'bad-url': return '供应商地址或余额路径不对，拼不出查询地址。'
+    case 'http':
+      return '余额接口返回 HTTP ' + (Number(result.status) || '?')
+        + (result.status === 401 || result.status === 403
+          ? '（Key 不被这个接口认：/api/user/self 要面板令牌，sk- Key 查不了）' : '')
+        + '，这次没查到。'
+    case 'parse': return '接口有响应，但没返回余额字段（可能不是这类面板，去供应商页换预设或填自定义路径/字段）。'
+    case 'network': return '没连上余额接口（网络或站点拦截），这次没查到。'
+    default: return '这次没查到余额。'
   }
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
-  const timer = controller ? setTimeout(() => controller.abort(), Math.max(300, Math.min(10000, timeoutMs))) : null
+}
+
+// 查一次余额。永不抛错、永不把 Key 或上游原文带进结果。
+// - 默认（调用前后快照）：只查配置的那一个接口，快、省请求（New API 对
+//   /api/usage/token/ 有关键限流，聊天前后各查一次已是上限，别再叠探活）。
+// - probe=true（用户点开余额面板主动查）：New API 预设先并行读 /api/status
+//   的 quota_per_unit 换算（用户改过除数则尊重用户值）；token 接口 404/405
+//   （旧站没这个接口）或连不上（/api/* 被拦）时，回退 OpenAI 兼容 billing
+//   双接口算剩余。401/402/429 不回退——那是 Key/余额/限流问题，换接口没用。
+// - force=true：用户显式点开面板查，忽略「调用前后查余额」开关（开关管的
+//   是自动快照，不是禁止用户手动查）。
+// 返回 {ok, remaining, currency, status?, source?, reason?}，source 区分
+// account（账户余额）/ token（令牌额度）/ billing（账单额度）。
+export async function fetchVendorBalance({ vendor, key, fetchImpl, timeoutMs = 2500, probe = false, force = false } = {}) {
+  const config = vendorBalanceConfig(vendor)
+  const fail = (reason, status) => ({
+    ok: false, remaining: null, currency: config.currency, reason,
+    ...(status ? { status } : {}),
+  })
+  if (!force && !config.enabled) return fail('disabled')
+  if (!str(key)) return fail('no-key')
+  const url = balanceRequestUrl(vendor, config)
+  if (!url) return fail('bad-url')
+  if (typeof fetchImpl !== 'function') return fail('network')
+  const boundedMs = Math.max(300, Math.min(10000, timeoutMs))
+  const getJson = async (target, auth) => {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+    const timer = controller ? setTimeout(() => controller.abort(), boundedMs) : null
+    try {
+      const response = await fetchImpl(target, {
+        method: 'GET',
+        headers: { ...(auth ? { Authorization: 'Bearer ' + str(key) } : {}), Accept: 'application/json' },
+        credentials: 'omit',
+        redirect: 'error',
+        timeoutMs: boundedMs,
+        ...(controller ? { signal: controller.signal } : {}),
+      })
+      const status = Number(response?.status) || 0
+      if (!response?.ok) return { ok: false, status, json: null }
+      return { ok: true, status, json: await response.json().catch(() => null) }
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  }
+  // billing 回退：hard_limit_usd 是上限，必须减 total_usage/100；任一字段
+  // 缺失就不报（只报上限会把余额说高）。
+  const billingFallback = async () => {
+    const subUrl = balanceRequestUrl(vendor, { ...config, path: '/v1/dashboard/billing/subscription' })
+    const usageUrl = balanceRequestUrl(vendor, { ...config, path: '/v1/dashboard/billing/usage' })
+    if (!subUrl || !usageUrl) return null
+    try {
+      const [sub, usage] = await Promise.all([getJson(subUrl, true), getJson(usageUrl, true)])
+      if (!sub.ok || !usage.ok) return null
+      const hard = fieldValue(sub.json, 'hard_limit_usd')
+      const used = fieldValue(usage.json, 'total_usage')
+      if (hard === null || used === null) return null
+      return { ok: true, remaining: hard - used / 100, currency: '$', status: sub.status, source: 'billing' }
+    } catch { return null }
+  }
+  const canFallback = probe && config.preset === 'newapi-token'
   try {
-    const response = await fetchImpl(url, {
-      method: 'GET',
-      headers: { Authorization: 'Bearer ' + str(key), Accept: 'application/json' },
-      credentials: 'omit',
-      redirect: 'error',
-      timeoutMs: Math.max(300, Math.min(10000, timeoutMs)),
-      ...(controller ? { signal: controller.signal } : {}),
-    })
-    if (!response?.ok) return { ok: false, remaining: null, currency: config.currency, status: Number(response?.status) || 0 }
-    const json = await response.json().catch(() => null)
-    const remaining = parseBalanceValue(json, config)
-    if (remaining === null) return { ok: false, remaining: null, currency: config.currency, status: response.status }
-    return { ok: true, remaining, currency: config.currency, status: response.status }
+    let divisorOverride = 0
+    const statusPromise = (probe && config.preset.startsWith('newapi-') && config.divisor === 500000)
+      ? getJson(balanceRequestUrl(vendor, { ...config, path: '/api/status' }), false).catch(() => null)
+      : null
+    const primary = await getJson(url, true)
+    if (!primary.ok) {
+      if (canFallback && (primary.status === 404 || primary.status === 405)) {
+        const fallback = await billingFallback()
+        if (fallback) return fallback
+      }
+      return fail('http', primary.status)
+    }
+    if (statusPromise) {
+      const status = await statusPromise
+      const perUnit = status?.ok ? fieldValue(status.json, 'data.quota_per_unit') : null
+      if (perUnit !== null && perUnit > 0) divisorOverride = perUnit
+    }
+    const parsed = parseBalanceResponse(primary.json, config, divisorOverride)
+    if (parsed.remaining === null) return fail(parsed.reason || 'parse', primary.status)
+    return {
+      ok: true, remaining: parsed.remaining, source: parsed.source,
+      currency: parsed.currency || config.currency, status: primary.status,
+    }
   } catch {
-    return { ok: false, remaining: null, currency: config.currency }
-  } finally {
-    if (timer) clearTimeout(timer)
+    if (canFallback) {
+      const fallback = await billingFallback()
+      if (fallback) return fallback
+    }
+    return fail('network')
+  }
+}
+
+// 余额面板要列的家：开了余额监控且填了 Key 的供应商，加上已有使用日志的
+// 家（哪怕监控关了/供应商已删，日志还在就如实列，查不了就说原因）。
+// summaryVendors 是 summarizeRelayCalls().vendors。返回项里的 key 只供当场
+// 查询用，永不渲染、永不落盘。顺序：最近用过的在前，其余按供应商顺序。
+export function activeBalanceTargets(vendors, summaryVendors = []) {
+  const summaries = new Map((Array.isArray(summaryVendors) ? summaryVendors : []).map(v => [v.vendorId, v]))
+  const keyOf = (vendor) => (Array.isArray(vendor?.keys) ? vendor.keys : [])
+    .map((k, i) => ({ k, i }))
+    .sort((a, b) => (a.k?.role === 'backup' ? 0 : 1) - (b.k?.role === 'backup' ? 0 : 1) || a.i - b.i)
+    .map(x => str(x.k?.value)).find(Boolean) || ''
+  const targets = []
+  const seen = new Set()
+  const push = (vendor, summary) => {
+    const vendorId = str(vendor?.id || summary?.vendorId)
+    if (!vendorId || seen.has(vendorId)) return
+    seen.add(vendorId)
+    const key = vendor ? keyOf(vendor) : ''
+    targets.push({
+      vendorId,
+      vendorName: str(vendor?.name || summary?.vendorName) || vendorId,
+      vendor: vendor || null,
+      key,
+      summary: summary || null,
+      queryable: !!vendor && !!key,
+      skipReason: !vendor ? '供应商已不在列表里，只剩使用日志，查不了余额。'
+        : !key ? balanceFailureText({ reason: 'no-key' }) : '',
+    })
+  }
+  const vendorById = new Map((Array.isArray(vendors) ? vendors : [])
+    .filter(v => v && v.id && !v.subscription && !v.subscriptionChannel && !v.subscriptionAccountId)
+    .map(v => [v.id, v]))
+  for (const summary of summaries.values()) push(vendorById.get(summary.vendorId), summary)
+  for (const vendor of vendorById.values()) {
+    if (vendorBalanceConfig(vendor).enabled && keyOf(vendor)) push(vendor, summaries.get(vendor.id))
+  }
+  return targets
+}
+
+// 最近日志折叠：连续同模型/同成败/同状态码合并成一行计数（截图里 10 条
+// 一模一样的 HTTP 402 只占一行），最多展示 limit 组，其余计数说明已折叠。
+// rows 按时间倒序传入（最新在前）。
+export function collapseRelayLogs(rows, limit = 5) {
+  const list = (Array.isArray(rows) ? rows : []).filter(Boolean)
+  const groups = []
+  for (const row of list) {
+    const last = groups[groups.length - 1]
+    if (last && last.model === row.model && last.kind === row.kind
+      && last.ok === row.ok && last.status === row.status) {
+      last.count++
+      last.firstAt = row.at
+      if (row.cost !== null && row.cost !== undefined) {
+        last.cost = (last.cost ?? 0) + row.cost
+        if (row.costSource === 'estimate') last.costSource = 'estimate'
+        else if (last.costSource === 'unknown') last.costSource = row.costSource
+      }
+    } else {
+      groups.push({ ...row, count: 1, firstAt: row.at, lastAt: row.at })
+    }
+  }
+  const shown = groups.slice(0, Math.max(1, limit))
+  return {
+    groups: shown,
+    total: list.length,
+    hidden: list.length - shown.reduce((sum, g) => sum + g.count, 0),
   }
 }
 

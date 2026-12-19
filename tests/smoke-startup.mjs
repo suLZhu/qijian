@@ -263,7 +263,7 @@ try {
   // 等空间入场动画（translateX 290ms）结束再量几何，否则卡片右留白被动画吃掉。
   await page.waitForFunction(()=>{
     const cal=document.querySelector('.qj-circle-mini-calendar')?.getBoundingClientRect()
-    return cal&&innerWidth-cal.right>=36
+    return cal&&innerWidth-cal.right>=24
   })
   const phoneGeom=await page.evaluate(()=>{
     const tabs=[...document.querySelectorAll('.mini-space-tab')].map(el=>{
@@ -286,10 +286,10 @@ try {
   assert(phoneGeom.tabs.every(tab=>tab.rightGap===0&&tab.hit),'index tabs should be flush right and tappable: '+JSON.stringify(phoneGeom.tabs))
   // 208：把手不在签区——与三签零重叠且自身中心可点。
   assert(phoneGeom.handle&&!phoneGeom.handleOverlapsTab&&phoneGeom.handle.hit,'quick handle should avoid the tab column and stay tappable: '+JSON.stringify(phoneGeom.handle))
-  // 220 条目17：侧签更窄（选中 24 / 未选 20，顾惟定保持现形态带圆角）。
-  assert(phoneGeom.tabs[0].width>=23&&phoneGeom.tabs[0].width<=25&&phoneGeom.tabs[1].width>=19&&phoneGeom.tabs[1].width<=21,'tab widths off spec: '+JSON.stringify(phoneGeom.tabs))
+  // 223 条目6：侧签再窄（选中 20 / 未选 16，长方形小弧度）。
+  assert(phoneGeom.tabs[0].width>=19&&phoneGeom.tabs[0].width<=21&&phoneGeom.tabs[1].width>=15&&phoneGeom.tabs[1].width<=17,'tab widths off spec: '+JSON.stringify(phoneGeom.tabs))
   assert(phoneGeom.game.top>=phoneGeom.cal.bottom,'games card should stack below calendar card')
-  assert(phoneGeom.cal.rightGap>=36&&phoneGeom.game.rightGap>=36,'cards should keep right clearance for tabs: '+JSON.stringify(phoneGeom))
+  assert(phoneGeom.cal.rightGap>=24&&phoneGeom.game.rightGap>=24,'cards should keep right clearance for tabs: '+JSON.stringify(phoneGeom))
   await page.click('[data-space-tab="space_1"]')
   await page.waitForSelector(gameIcon)
   assert.equal(await page.$('.mini-canvas-grid [aria-label="情绪看板"]'),null)

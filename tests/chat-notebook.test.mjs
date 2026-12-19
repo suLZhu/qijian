@@ -15,14 +15,12 @@ test('shared notebook retains exact multiline content and links, with reusable p
   assert.deepEqual(readChatNotes(s).map(n=>n.id),['second','first'])
   assert.deepEqual(toggleChatNotePin(s,'first').map(n=>n.id),['first','second'])
   assert.deepEqual(readChatNotes(s)[0],{id:'first',text,pinned:true})
-  assert.deepEqual(writeChatNote(s,{id:'first',text:'改过的便签'})[0],{id:'first',text:'改过的便签',pinned:true})
   assert.deepEqual(removeChatNote(s,'first'),[{id:'second',text:'另一条'}])
 })
 test('reject blank, excessive, unavailable or corrupt writes without replacing existing notes',()=>{
   const s=storage()
   assert.throws(()=>writeChatNote(s,{text:'  '}))
   assert.throws(()=>writeChatNote(s,{text:'字'.repeat(CHAT_NOTE_LENGTH+1)}))
-  assert.throws(()=>writeChatNote(s,{id:'gone',text:'旧条目'}))
   for(let i=0;i<CHAT_NOTE_LIMIT;i++)writeChatNote(s,{text:'便签'},()=>String(i))
   assert.throws(()=>writeChatNote(s,{text:'新便签'}),/已存满/)
   assert.equal(readChatNotes(s).length,CHAT_NOTE_LIMIT)
@@ -46,9 +44,13 @@ test('notebook saves straight from the expanded editor and a row tap opens the i
   // 全屏输入页有自己的保存，保存成功才关闭，不用退出回记事本再保存
   assert.match(notebook,/expandedSave=\{\{label:'保存便签'/)
   assert.match(expandable,/qj-long-text-save[\s\S]*expandedSave\.onSave\(\)\)close\(\)/)
-  // 220（条目20）：点文本直接进输入栏（不直接发送、无小飞机），编辑走行内铅笔，入口图标换 IconBook
+  // 点文本直接进输入栏（不直接发送、无小飞机）；编辑功能已清除，
+  // 改下括号展开看全文（独立列不与文字重叠），入口图标 IconBook
   assert.match(notebook,/qj-notebook-preview" aria-label="把这条便签放进输入栏"\s+onClick=\{\(\)=>\{insert\(note\.text\);close\(\)\}\}/)
-  assert.match(notebook,/aria-label="编辑这条便签" onClick=\{\(\)=>\{setError\(''\);setEdit\(note\)\}\}/)
+  assert.match(notebook,/aria-label=\{expanded\?'收起这条便签':'展开这条便签看全文'\}/)
   assert.match(notebook,/<IconBook size=\{18\}\/>/)
-  assert.doesNotMatch(notebook,/IconSend|sharing|setExpanded/)
+  assert.doesNotMatch(notebook,/IconSend|sharing|编辑这条便签|IconEdit/)
+  const css=readFileSync(new URL('../src/ChatNotebook.css',import.meta.url),'utf8')
+  assert.match(css,/is-expanded \.qj-notebook-text\{display:block;-webkit-line-clamp:unset/)
+  assert.match(css,/grid-template-columns:minmax\(0,1fr\) auto;column-gap:/)
 })

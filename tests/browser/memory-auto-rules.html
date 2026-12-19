@@ -71,6 +71,8 @@ try{
     store.put(make(sibling,'fixture-sibling-closed','旧活动已确认',{keywords:'活动，已解决'}))
   })
   root.render(React.createElement(App))
+  // 首轮整理/维护已延后 15-20s 不抢启动主线程；推进时钟越过延后窗，再用真实 online 触发路径跑一轮。
+  await wait(300);const realNow=Date.now.bind(Date);Date.now=()=>realNow()+21000;window.dispatchEvent(new Event('online'))
   const after=await allRows(owner,records=>records.some(record=>record.content==='我喜欢睡前喝茉莉花茶。'))
   if(q('.memory-panel')||requests!==0)throw Error('断网且未打开设置时必须完成本机候选，不得请求模型')
   const approved=after.find(row=>row.content==='我喜欢睡前喝茉莉花茶。')

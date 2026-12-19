@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { checkpointTaskDetails, hasChatTaskLine, routineTaskDetails, trialTaskDetails } from '../src/taskChatLine.mjs'
+import { checkpointTaskDetails, hasChatTaskLine, isWorkflowTriggerMessage, routineTaskDetails, trialTaskDetails } from '../src/taskChatLine.mjs'
 
 test('每日定时细线条写清时间、任务名与内容', () => {
   const text = routineTaskDetails([{ time: '10:00', name: '逛论坛', instruction: '去论坛看看，发帖回帖都行' }])
@@ -48,17 +48,35 @@ test('接线：own-time/试运行回复真进对话并带细线条，闹钟投�
   assert.match(app, /checkpointTaskDetails\(dueCheckpoint\)/)
   const layout = readFileSync(new URL('../src/ChatMessageList.tsx', import.meta.url), 'utf8')
   assert.match(layout, /hasChatTaskLine\(m\)/)
-  assert.match(layout, /ChatTaskLine label=\{m\.contextNote === '定时任务' \? '定时任务记录' : '任务详情'\} kiteKey=\{m\.contextNote === '工作流'/)
+  assert.match(layout, /kiteKey=\{isWorkflowTriggerMessage\(m\)/)
+  assert.match(layout, /caption=\{isWorkflowTriggerMessage\(m\) \? '工作流 · 触发'/)
+})
+
+test('生活工作流触发判定：contextNote 是自主生活也认（清单 14 截图同款）', () => {
+  const life = { id: 'life-wf-a-1-reply', taskRunId: 'life-wf-a-1', contextNote: '自主生活', taskDetails: '工作流「逛论坛」触发\n· 去看看' }
+  assert.equal(hasChatTaskLine(life), true)
+  assert.equal(isWorkflowTriggerMessage(life), true)
+  // 存量消息 taskRunId 形态不同，靠 taskDetails 标记认
+  assert.equal(isWorkflowTriggerMessage({ contextNote: '自主生活', taskDetails: '工作流「晨间」触发' }), true)
+  assert.equal(isWorkflowTriggerMessage({ contextNote: '工作流', taskDetails: '每日 10:00…' }), true)
+  assert.equal(isWorkflowTriggerMessage({ contextNote: '自主生活', taskDetails: '自定闹钟到点触发。' }), false)
+  assert.equal(isWorkflowTriggerMessage({ contextNote: '定时任务', taskDetails: '自定闹钟到点触发。' }), false)
+  assert.equal(isWorkflowTriggerMessage(null), false)
 })
 
 test('普通任务保留细线条，工作流风筝不改变 disclosure 行为且装饰不挡点击', () => {
   const css = readFileSync(new URL('../src/ChatTaskLine.css', import.meta.url), 'utf8')
   assert.match(css, /\.qj-chat-workflow \{[^}]*width:75%; margin-inline:auto; align-self:center;/)
-  assert.match(css, /> summary::before \{ content:""; flex:1; border-top:1px solid/)
+  // 线是真实元素，不靠会被全局 qj-no-chevron 规则杀掉的 summary::before
+  assert.match(css, /\.qj-task-line-rule \{[^}]*flex:1 1 auto;[^}]*border-top:1px solid currentColor/)
+  assert.doesNotMatch(css, /> summary::before \{/)
+  assert.match(css, /\.qj-chat-workflow:not\(\[open\]\) > \.qj-chat-workflow-text \{ display:none; \}/)
   assert.match(css, /\.qj-kite-thread,\.qj-kite-tail[^}]*pointer-events:none/)
   for (const skin of ['data-scrapbook', 'data-radio', 'night-white', 'pig-claw']) assert.ok(css.includes(skin))
   const tsx = readFileSync(new URL('../src/ChatTaskLine.tsx', import.meta.url), 'utf8')
   assert.match(tsx, /<details className=/)
   assert.match(tsx, /<summary className="qj-no-chevron" data-no-chevron="" aria-label=\{label\} title=\{label\}/)
+  assert.match(tsx, /className="qj-task-line-rule"/)
+  assert.match(tsx, /className="qj-task-line-caption">\{caption\|\|label\}/)
   assert.match(tsx, /<svg[^>]+aria-hidden="true" focusable="false"/)
 })

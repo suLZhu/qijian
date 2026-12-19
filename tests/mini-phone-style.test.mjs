@@ -12,8 +12,8 @@ test('paper index tabs sit upper-right, flush to edge, plain 212 border',()=>{
   const top=Number(tabs.match(/top:(\d+)%/)[1])
   assert.ok(top>=18&&top<=22,`tab top ${top}% outside 18-22%`)
   assert.match(tabs,/right:0/)
-  assert.match(phone,/\.qj-preview \.mini-space-tabs button\.mini-space-tab\{width:20px;height:60px;border:1px solid var\(--skin-line-color/)
-  assert.match(phone,/button\.mini-space-tab\.is-active\{width:24px;background-color:transparent;[^}]*font-weight:700/)
+  assert.match(phone,/\.qj-preview \.mini-space-tabs button\.mini-space-tab\{width:16px;height:60px;border:1px solid var\(--skin-line-color/)
+  assert.match(phone,/button\.mini-space-tab\.is-active\{width:20px;background-color:transparent;[^}]*font-weight:700/)
   assert.match(phone,/button\.mini-space-tab\.is-active::after\{[^}]*inline-size:3px;block-size:18px/)
   assert.match(phone,/\.mini-space-dot\{[^}]*animation:mini-space-breathe/)
   assert.match(phone,/\.mini-space-tabs\[data-folder-open\]\{visibility:hidden/)
@@ -41,11 +41,11 @@ test('public calendar and games are plain broken-box cards',()=>{
   assert.doesNotMatch(circle,/\.qj-phone-calendar \.qj-circle-game\{[^}]*justify-self:end/)
 })
 
-test('content keeps 36-40px right clearance for the tabs in every space',()=>{
+test('content keeps 24-30px right clearance for the narrower tabs in every space',()=>{
   const phone=css('PhoneSpace.css')
   const canvas=phone.match(/\.mini-space-canvas\{([^}]*)\}/)[1]
   const right=Number(canvas.match(/padding:var\(--space-3\) (\d+)px/)[1])
-  assert.ok(right>=36&&right<=40,`canvas right padding ${right}`)
+  assert.ok(right>=24&&right<=30,`canvas right padding ${right}`)
 })
 
 test('mini phone page has no bottom pagination dots',()=>{
@@ -55,4 +55,15 @@ test('mini phone page has no bottom pagination dots',()=>{
   assert.match(layout,/data-main-nav=\{showBottomNav\|\|undefined\}/)
   // 左右滑切主页面保留，回主页不只靠分页点
   assert.match(layout,/const rootSwipe=showMainNav&&/)
+})
+
+test('221 tabs are narrow rectangles and the dock splits evenly',()=>{
+  const phone=css('PhoneSpace.css')
+  assert.match(phone,/button\.mini-space-tab\{width:16px;height:60px;[^}]*border-radius:3px 0 0 3px/)
+  // 底栏左右对称出血+对称内边距，五等分不再被右侧签区留白挤偏
+  assert.match(phone,/\.mini-phone \.phone-launcher-dock\{margin-inline:-12px -28px;padding:8px 12px /)
+  assert.match(phone,/\.phone-launcher-dock\{[^}]*grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/)
+  const base=css('base-layout.css')
+  assert.match(base,/\.mini-space-tabs button\.mini-space-tab\{inline-size:16px!important;block-size:60px!important;[^}]*border-radius:3px 0 0 3px!important\}/)
+  assert.match(base,/\.mini-space-tabs button\.mini-space-tab\.is-active\{inline-size:20px!important/)
 })

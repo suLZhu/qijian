@@ -358,6 +358,9 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     <span className="mini-public-app-icon" aria-hidden="true">{detailIcons?<span className="phone-enamel-icon"><IconArchive size={22}/></span>:<IconArchive size={22}/>}</span>
     <span className="mini-public-app-name">糖罐</span>
   </button>:undefined
+  // 中转站余额同为公共页 1×1 图标（清单第 5 条）：与糖罐一起注入网格，
+  // 点开才查余额，不再在网格下方常驻大卡片。
+  const publicApps=<>{publicSugar}<RelayBalanceWidget/></>
   const spaceTabs=<nav className="mini-space-tabs" aria-label="小手机空间"
     data-folder-open={openFolder&&!selected||undefined} style={tabHost?.vars}>
     {SPACE_IDS.map(id=>{
@@ -396,9 +399,8 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
           <div ref={launcherScroll} className="phone-launcher-scroll mini-space-scroll"
             onScroll={event=>{scrollTops.current[mini.activeSpaceId]=event.currentTarget.scrollTop}}>
             {isValidElement(desktopTop)
-              ? cloneElement(desktopTop as ReactElement<{publicApps?:ReactNode}>,{publicApps:publicSugar})
-              : <>{desktopTop}{publicSugar&&<div className="mini-public-apps">{publicSugar}</div>}</>}
-            <RelayBalanceWidget/>
+              ? cloneElement(desktopTop as ReactElement<{publicApps?:ReactNode}>,{publicApps})
+              : <>{desktopTop}<div className="mini-public-apps">{publicApps}</div></>}
           </div>
         </> : <>
           <div ref={launcherScroll} className="phone-launcher-scroll mini-space-scroll"

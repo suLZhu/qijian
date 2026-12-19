@@ -79,12 +79,6 @@
 .qj-preview[data-home-scene-theme=pig-claw] .phone-call-full .phone-overlay-settings{
   background:transparent;border:0;box-shadow:none;padding:3px 6px;color:#77513c;text-decoration:underline;text-decoration-color:#c19778
 }
-.qj-preview[data-home-scene-theme=pig-claw] .qj-shade-flower{
-  width:15px;border-radius:5px;background:none;mask:none;filter:none;border:1px solid #9e7459;position:relative
-}
-.qj-preview[data-home-scene-theme=pig-claw] .qj-shade-flower::before{
-  content:"";position:absolute;inset:4px 3px auto;height:1px;background:#9e7459;box-shadow:0 3px #9e7459
-}
 
 /* Printed cotton-paper underlay, behind the actual messages. Only default
    theme chat paper opts in; flat mode and personal images stay untouched. */

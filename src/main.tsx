@@ -68,9 +68,23 @@ function renderFatal(error: any) {
 let recovering=false
 try { recovering=!!localStorage.getItem(FIXED_RESTORE_PENDING) } catch { /* private mode */ }
 if (safeMode) void renderSafeMode().catch(renderFatal)
-else if (recovering||largeChatEnabled()) void Promise.allSettled([warmupLargeChats(),warmupIdbState()]).then(async()=>{
+else if (recovering||largeChatEnabled()) {
+  // App 主包（JS+皮肤 CSS 约 1.9MB）与 IndexedDB 预热并行加载/解析，
+  // 不等预热完才开始下载解析——假大库 4x 节流实测串行时 render-app
+  // 后还要等约 1.0–1.2s 才到 initial-conversations。模块求值不读
+  // 聊天数据（initialConversations 在组件渲染时才跑），预热失败走
+  // renderFatal 时预加载的主包也只是闲置，不影响数据。
+  void import('./App.tsx').catch(()=>{})
+  // idbState 预热（大字段+全部镜像键串行读，假大库 4x 节流约
+  // 0.6–1.3s）不再挡首屏：主题/助手/会话已同步可读，GET /api/state
+  // 内部仍等预热完成才返回，applySnapshot 水合语义不变；镜像键在
+  // 预热完成前读到空值的窗口与非大聊天路径一致，镜像写回有首写
+  // 跳过保护，不会把空值盖回去。恢复流程仍等全部预热。
+  const idbWarmup = warmupIdbState()
+  void (recovering ? Promise.allSettled([warmupLargeChats(),idbWarmup]) : Promise.allSettled([warmupLargeChats()])).then(async()=>{
   if(recovering)await resumeFixedRestore()
 }).then(renderApp,renderFatal)
+}
 else {
   // 本地模式后台预热 IndexedDB 状态并自动迁移旧 localStorage 大快照
   // （冷热分离），不阻塞首屏（主题等轻配置同步读 localStorage 不闪屏）；

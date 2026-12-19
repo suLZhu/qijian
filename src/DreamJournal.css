@@ -95,6 +95,7 @@
   font-size: max(var(--type-item), .95rem);
   line-height: 1.95;
 }
+.dream-journal-content strong{font-weight:700}
 .dream-journal-paper footer {
   display: flex;
   align-items: baseline;

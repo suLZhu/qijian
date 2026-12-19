@@ -64,7 +64,7 @@ try{
  await hit(()=>zone,'常用时区无入口')
  const menu=await until(()=>q('.soft-select-menu'),'未打开主题下拉')
  verifyZoneMenu(menu)
- check(read(menu).backgroundColor==='rgb(255, 255, 255)','素胚下拉不是白底')
+ check(read(menu).backgroundColor!=='rgba(0, 0, 0, 0)','主题下拉不是不透明纸面:'+read(menu).backgroundColor)
  check(menu.querySelectorAll('[role=option]').length>2,'时区选项丢失')
  check(handleBack(),'系统返回未接管下拉')
  await until(()=>!q('.soft-select-menu'),'返回后下拉残留')

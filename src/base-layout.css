@@ -1192,10 +1192,10 @@ body .qj-preview .soft-select:is(.qj-select-wide,.is-wide,[data-wide]){
    只压在 16 边距带上（超出部分 ≤4px 且半透明），不侵入正文 */
 body .qj-preview .mini-space-tabs{right:0;gap:var(--ui-tab-item-gap)}
 body .qj-preview .mini-space-tabs button.mini-space-tab{
-  inline-size:18px!important;block-size:38px!important;
-  min-inline-size:18px!important;min-block-size:38px!important;
+  inline-size:16px!important;block-size:60px!important;
+  min-inline-size:16px!important;min-block-size:60px!important;
   padding:0!important;border:1px solid var(--skin-line-color)!important;border-inline-end:0!important;
-  border-radius:4px 0 0 4px!important;
+  border-radius:3px 0 0 3px!important;
   background:color-mix(in srgb,var(--skin-bg-overlay) 78%,transparent)!important;
   color:var(--skin-text-secondary)!important;box-shadow:none!important;
 }
@@ -1290,8 +1290,10 @@ summary:has(>.qj-chevron)::before,summary:has(>.qj-chevron)::after{content:none!
 .qj-memory-action-grid{display:grid!important;grid-template-columns:repeat(4,1fr);gap:6px;inline-size:100%;box-sizing:border-box;margin:0 0 8px;padding:6px;border:none;border-radius:2px;background-color:transparent;--bc-color:var(--skin-line-color);--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .qj-memory-action-tile{display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-block-size:52px;padding:6px 2px;background:transparent;border:none;border-radius:2px;color:var(--skin-text-primary);font:inherit;cursor:pointer}
 .qj-memory-action-label{font-size:11px;line-height:1.2;color:var(--skin-text-secondary)}
-.qj-chat-quick-bar{background:var(--skin-bg-overlay)!important;border-radius:2px!important;box-shadow:none!important}
-.qj-chat-quick-btn{display:inline-flex!important;flex-direction:column;align-items:center;gap:2px;background:transparent!important;border:none!important;border-radius:2px!important;padding:6px 8px;color:var(--skin-text-primary);font:inherit;cursor:pointer}
+/* 221 聊天顶栏手机/切换：不自带底色块，与顶栏底融合（各主题同此）。 */
+.qj-chat-quick-bar{background:transparent!important;background-image:none!important;border:none!important;border-radius:2px!important;box-shadow:none!important}
+.qj-chat-quick-btn{display:inline-flex!important;flex-direction:column;align-items:center;gap:2px;background:transparent!important;background-image:none!important;border:none!important;border-radius:2px!important;box-shadow:none!important;padding:6px 8px;color:var(--skin-text-primary);font:inherit;cursor:pointer}
+.qj-chat-quick-btn::before{content:none!important;background:none!important;border:none!important;box-shadow:none!important}
 .qj-chat-quick-label{font-size:11px;line-height:1.2;color:var(--skin-text-secondary)}
 .qj-field-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-block-size:var(--ui-row-height)}
 .qj-field-row-label{font-size:14px;color:var(--skin-text-primary)}
@@ -1316,15 +1318,16 @@ body .qj-preview .media-settings-actions>button:first-child{background-color:var
 body .qj-preview .workflow-create{block-size:32px!important;min-block-size:32px!important;max-block-size:32px!important}
 body .qj-preview .mini-space-tabs{right:0!important;transform:none!important}
 body .qj-preview .mini-space-tabs button.mini-space-tab{box-sizing:border-box;flex:none}
-body .qj-preview .qj-shade-handle :is(svg,.ui-icon-image){inline-size:12px!important;block-size:12px!important}
-/* 212 自查修正2：索引签不是把手，恢复26/32宽60高；素胚隐藏空邮票框 */
-body .qj-preview .mini-space-tabs button.mini-space-tab{inline-size:20px!important;block-size:60px!important;min-inline-size:20px!important;min-block-size:60px!important;border-radius:8px 0 0 8px!important}
-body .qj-preview .mini-space-tabs button.mini-space-tab.is-active{inline-size:24px!important;min-inline-size:24px!important}
+/* 把手图标 12px；噗叽小猪是把手美术本身（33×29），不按图标压小。 */
+body .qj-preview .qj-shade-handle :is(svg,.ui-icon-image):not(.qj-shade-pig-trigger svg){inline-size:12px!important;block-size:12px!important}
+/* 221 索引签再收窄：16/20 宽 × 60 高，长方形直角带 3px 弧度。 */
+body .qj-preview .mini-space-tabs button.mini-space-tab{inline-size:16px!important;block-size:60px!important;min-inline-size:16px!important;min-block-size:60px!important;border-radius:3px 0 0 3px!important}
+body .qj-preview .mini-space-tabs button.mini-space-tab.is-active{inline-size:20px!important;min-inline-size:20px!important}
 /* 213: 邮票是会话入口，恢复显示（标题+日期行式入口） */
 /* 212 自查修正3：保存配置白字、Token选中断角黑线 */
 body .qj-preview .media-settings-actions>button:first-child{color:var(--skin-accent-text)!important}
-/* 212 自查修正4：小手机内容右留白避开索引签 */
-body .qj-preview .mini-space-canvas{padding-inline-end:40px}
+/* 221 小手机内容右留白随签收窄（16/20 签 + 间隔）。 */
+body .qj-preview .mini-space-canvas{padding-inline-end:28px}
 
 /* ================= 213 全仓通用规范层 =================
    四层分级间距（组内紧/组间松）+ 折叠箭头恢复 + 细线外框恢复。
@@ -1394,7 +1397,7 @@ body.qj-base .qj-preview :is(
   .ui-row,.qj-row,.memory-item,.memory-diary-day>header,.syscap-row,
   .backup-auto-toggle,.backup-kind,.backup-row-head,.resource-row,
   .model-sheet-row,.model-sheet-pick,.qj-settings-disclosure>summary,
-  .mcp-group-head,.mcp-card-row,.worldbook-history>summary,
+  .mcp-group-head,.mcp-card-row,
   .worldbook-group-head,.worldbook-toolbar,.skill-record>summary,
   .workflow-alarm>summary,.workflow-alarm-more>summary,.qj-field-row,
   .qj-about-version,.theme-pack-main,.account-row,.route-item

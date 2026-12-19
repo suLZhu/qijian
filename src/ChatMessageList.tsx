@@ -1,7 +1,7 @@
 import { Fragment, memo, useLayoutEffect, useRef, type MutableRefObject } from 'react'
 import { avatarFrameProps, type AvatarFrameTheme } from './ThemeAvatarFrames'
 import { groupWorkflowTraces } from './workflowHandoff.mjs'
-import { hasChatTaskLine } from './taskChatLine.mjs'
+import { hasChatTaskLine, isWorkflowTriggerMessage } from './taskChatLine.mjs'
 import { callsForReply, type ToolCallRecord } from './toolCalls'
 import { ChatWaitingIndicator } from './ChatWaitingIndicator'
 import { ChatTaskLine } from './ChatTaskLine'
@@ -138,14 +138,16 @@ const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {
   const workflowTrace = props.workflowTrace
   const instruction = m.taskDetails || echo?.instruction
   const taskLine = workflowTrace
-    ? <ChatTaskLine kiteKey={m.id || m.at || ''} label={workflowTrace.some(step => step.workflowFolded) ? '工作流记录' : '工作流指令'}>
+    ? <ChatTaskLine kiteKey={m.id || m.at || ''} caption="工作流 · 触发" label={workflowTrace.some(step => step.workflowFolded) ? '工作流记录' : '工作流指令'}>
       {workflowTrace.map(step => <Fragment key={step.id}>
         {!!step.taskDetails && <><small>{step.taskRunId?.endsWith(':handoff') ? '助手回执' : '运行指令'}</small><p>{step.taskDetails}</p></>}
         {step.workflowFolded && <><small>结果</small><p>{step.content}</p></>}
       </Fragment>)}
     </ChatTaskLine>
-    : echo?.instruction ? <ChatTaskLine kiteKey={m.id || m.at || ''} label="工作流指令"><small>运行指令</small><p>{instruction}</p></ChatTaskLine>
-    : hasChatTaskLine(m) ? <ChatTaskLine label={m.contextNote === '定时任务' ? '定时任务记录' : '任务详情'} kiteKey={m.contextNote === '工作流' ? m.id || m.at || '' : undefined}><small>{m.contextNote || '定时任务'}</small><p>{instruction || m.contextNote || '定时任务'}</p></ChatTaskLine> : null
+    : echo?.instruction ? <ChatTaskLine kiteKey={m.id || m.at || ''} caption="工作流 · 触发" label="工作流指令"><small>运行指令</small><p>{instruction}</p></ChatTaskLine>
+    : hasChatTaskLine(m) ? <ChatTaskLine label={m.contextNote === '定时任务' ? '定时任务记录' : '任务详情'}
+        caption={isWorkflowTriggerMessage(m) ? '工作流 · 触发' : m.contextNote === '定时任务' ? '定时任务 · 触发' : '任务 · 触发'}
+        kiteKey={isWorkflowTriggerMessage(m) ? m.id || m.at || '' : undefined}><small>{m.contextNote || '定时任务'}</small><p>{instruction || m.contextNote || '定时任务'}</p></ChatTaskLine> : null
   const showReasoning = Boolean(display.showReasoning && m.reasoning)
   const calls = props.calls
   const waiting = props.waiting

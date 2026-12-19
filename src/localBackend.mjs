@@ -5,7 +5,7 @@ import { LATENT_CONNECTION_NAME, LATENT_PEOPLE, isLatentAllowedTool, isLatentRea
 import {listMcpToolCatalog} from './mcpToolCatalog.mjs'
 import {normalizeToolArguments,repairKnownToolSchema} from './toolSchema.mjs'
 import {currentLargeChats, durableSnapshot, largeChatEnabled, stripChatSnapshot, warmupLargeChats} from './largeChatStore.mjs'
-import {readLocalState, readLocalStateSync, writeLocalState} from './idbStateStore.mjs'
+import {readLocalState, readLocalStateSync, stripMirroredHeavyFields, writeLocalState} from './idbStateStore.mjs'
 import {upstreamErrorBody,readHttpErrorDetail} from './chatHttpError.mjs'
 import { INTIMATE_MEMORY_LEVEL, isPrivateMemory, memoryPrivacyLevel } from './memoryPrivacy.mjs'
 import { hasUnresolvedMemoryWork } from './memoryWorkState.mjs'
@@ -656,9 +656,10 @@ export async function localHandle(path, init) {
       // conversations 时保留现有会话。不带参数时保持与云端同构的完整
       // 快照契约（备份/恢复等调用方依赖它）。缓存缺失时走完整快照兜底。
       if (q.get('settingsOnly')==='1' && largeChatEnabled() && currentLargeChats()) {
-        // 聊天不走启动往返；其余字段（含世界书/记忆条目等大字段，现存
-        // IndexedDB）保持旧语义一并返回，applySnapshot 靠它水合。
-        const settings = stripChatSnapshot(localState.state)
+        // 聊天不走启动往返；已有镜像键的大字段（记忆条目/世界书等）
+        // App 初始 state 已同步读过，省略往返；镜像缺失的字段仍返回
+        // 供 applySnapshot 水合（见 stripMirroredHeavyFields）。
+        const settings = stripMirroredHeavyFields(stripChatSnapshot(localState.state), store())
         return json(200, { state: settings, chatStorage: 'indexed', stateStorage: 'indexed', ...(localState.error ? { stateStorageError: localState.error } : {}), updatedAt: (store() && store().getItem(K.stateUpdatedAt)) || null })
       }
       return json(200, { state: durableSnapshot(localState.state), stateStorage: 'indexed', ...(localState.error ? { stateStorageError: localState.error } : {}), updatedAt: (store() && store().getItem(K.stateUpdatedAt)) || null })
@@ -671,7 +672,8 @@ export async function localHandle(path, init) {
       // 大字段进 IndexedDB、轻字段进 localStorage（idbStateStore 冷热
       // 分离），解除旧 4.5MB 上限；写失败已在 store 内回滚上一代。
       try {
-        const saved = await writeLocalState(nextState, store())
+        // lightOnly：App 确认大字段未变、只发轻字段时跳过大字段整包重写。
+        const saved = await writeLocalState(nextState, store(), { heavyUnchanged: b.lightOnly === true })
         return json(200, { ok: true, updatedAt: saved.updatedAt, stateStorage: saved.storage })
       } catch (error) {
         if (error?.code === 'STATE_TOO_LARGE') return json(413, { error: error.message })
@@ -695,8 +697,8 @@ export async function localHandle(path, init) {
     if (p === '/api/memory/records' && method === 'GET') {
       const person = q.get('person') || ''
       if (!person) return json(400, { error: '无效人物' })
-      // 装上即清（219 清单 12，顾惟已同意）：旧版「反复提及」候选批量
-      // 拒绝+墓碑，每位助手每进程跑一次；已生效同类不自动删。清理失败
+      // 装上即清（219 清单 12，顾惟已同意）：旧版「反复提及」碎片批量
+      // 拒绝+墓碑（含已生效纯碎片），每位助手每进程跑一次。清理失败
       // 不挡读取，下次进程再试。
       if (!repeatedCleanupDone.has(person)) {
         repeatedCleanupDone.add(person)

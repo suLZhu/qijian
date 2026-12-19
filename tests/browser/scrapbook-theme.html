@@ -91,7 +91,7 @@ try{
  if(zipParam){
    check(after.content==='none','内置蜡笔仍有悬空的气泡缝线')
    check(getComputedStyle(q('.qj-preview-chat .qj-composer'),'::before').content==='none','私聊输入框上方还有静态飞机色条')
-   check(getComputedStyle(q('[data-page-print=chat]')).backgroundImage.startsWith('url(')&&q('[data-page-print=chat]').getBoundingClientRect().height>32,'私聊顶栏未补大图')
+   check(getComputedStyle(q('[data-page-print=chat]')).backgroundImage.startsWith('url(')&&q('[data-page-print=chat]').getBoundingClientRect().height>32,'私聊顶栏未补大图:'+getComputedStyle(q('[data-page-print=chat]')).backgroundImage.slice(0,60)+' h='+q('[data-page-print=chat]').getBoundingClientRect().height+' parentH='+q('[data-page-print=chat]').parentElement.getBoundingClientRect().height+' var='+getComputedStyle(document.documentElement).getPropertyValue('--page-header-height')+' inline='+document.documentElement.style.getPropertyValue('--page-header-height')+' display='+getComputedStyle(q('[data-page-print=chat]')).display+' blockSize='+getComputedStyle(q('[data-page-print=chat]')).blockSize)
  }
  else check(after.content==='""'&&after.backgroundImage.includes('163, 75, 62'),'自定义缝线未绘制')
  check(getComputedStyle(bubble).backgroundColor==='rgba(0, 0, 0, 0)','透明底未生效')

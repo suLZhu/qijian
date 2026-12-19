@@ -59,7 +59,7 @@ try {
  await until(()=>document.querySelectorAll('.mcp-group-head').length===3,'MCP三组缺失')
  expandGroups()
  const add=await until(()=>q('[aria-label="添加 MCP 服务"]'),'添加 MCP 图标')
- check(add.getBoundingClientRect().height===36&&add.getBoundingClientRect().width===36&&add.querySelector('.ui-icon-image').getBoundingClientRect().width===16,'MCP 加号没用统一热区或图标尺寸')
+ check(add.getBoundingClientRect().height===32&&add.getBoundingClientRect().width===32&&add.querySelector('.ui-icon-image').getBoundingClientRect().width===14,'MCP 加号没用统一热区或图标尺寸:'+add.getBoundingClientRect().width+'x'+add.getBoundingClientRect().height+'/'+add.querySelector('.ui-icon-image').getBoundingClientRect().width)
  await until(()=>observers.probe===2,'第一次进入未发起一次探测')
  await tab('世界书').click();await wait(40);await tab('MCP').click();await wait(40);expandGroups()
  await until(()=>status().filter(x=>x.includes('1 个工具')).length===2,'恢复标签未保留已连通状态')

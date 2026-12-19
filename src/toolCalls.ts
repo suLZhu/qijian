@@ -57,8 +57,6 @@ const LOCAL_TOOL_NAMES: Record<string, string> = {
   worldbook_create: '世界书 · 新增条目',
   worldbook_update: '世界书 · 更新条目',
   worldbook_archive: '世界书 · 归档',
-  worldbook_history: '世界书 · 历史',
-  worldbook_rollback: '世界书 · 回滚',
   worldbook_preview: '世界书 · 预览',
   context_diagnose: '上下文诊断',
   conversation_search: '记忆 · 回顾更早的对话',

@@ -209,3 +209,17 @@
 .vendor-add-drawer-row>span{flex:1;min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vendor-add-drawer-row small{color:var(--text-secondary);font-size:var(--type-caption)}
 .vendor-add-drawer-row .ui-icon-image{flex:none;color:var(--text-secondary)}
+
+/* 221 供应商列表头栏（搜索/+ /眼睛）：跟布局行高走，不再自带宽高。
+   根因：uiTokens 工具按钮目标 max(36px,控件高) + legacy gap10/margin-bottom8，
+   使这一栏比页签与列表行都松。目标收回控件高 32，栏高=行高 37，间距 2。 */
+body .qj-preview .vendor-center .vendor-kelivo-list-head{
+  min-block-size:var(--ui-row-height);margin:0!important;padding:0!important;align-items:center;
+}
+body .qj-preview .vendor-center .vendor-kelivo-head-actions{
+  --qj-utility-target:var(--ui-control-height);--qj-utility-glyph:16px;
+  gap:2px!important;align-items:center;
+}
+body .qj-preview .vendor-center .vendor-kelivo-head-actions button{
+  min-inline-size:var(--ui-control-height);min-block-size:var(--ui-control-height);padding:0;
+}

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
 import {
   STATE_KEY, STATE_MARKER_KEY, idbEstimate, idbGet, readHeavyLocal,
-  readLocalState, warmupIdbState, writeHeavyLocal, writeLocalState,
+  readLocalState, stripMirroredHeavyFields, warmupIdbState, writeHeavyLocal, writeLocalState,
   __resetIdbStateForTests,
 } from '../src/idbStateStore.mjs'
 import { localHandle } from '../src/localBackend.mjs'
@@ -127,4 +127,30 @@ test('writeLocalState 直写与迁移幂等：重复预热不重复迁移、不�
   assert.equal(again.ok, true)
   const { state } = await readLocalState()
   assert.deepEqual(state, { version: 2, themePrefs: { theme: 'paper' }, memory: { a: '记住' } })
+})
+
+test('启动去重：已有镜像的大字段不走 settingsOnly 往返，缺镜像的仍返回', async () => {
+  await writeLocalState({ version: 2, themePrefs: { theme: 'paper' },
+    memoryEntries: { a: [{ id: 'm1' }] }, projects: [{ id: 'p1' }] })
+  await writeHeavyLocal('ai-home.memoryEntries', JSON.stringify({ a: [{ id: 'm1' }] }))
+  const { state } = await readLocalState()
+  const settings = stripMirroredHeavyFields(state)
+  assert.equal(settings.memoryEntries, undefined)
+  assert.deepEqual(settings.projects, [{ id: 'p1' }])
+  assert.deepEqual(settings.themePrefs, { theme: 'paper' })
+})
+
+test('lightOnly 保存只写轻字段：大字段原样保留不被清空', async () => {
+  await writeLocalState({ version: 2, themePrefs: { theme: 'paper' },
+    memoryEntries: { a: [{ id: 'keep-me' }] }, worldEntries: [{ id: 'w-keep' }] })
+  const put = await localHandle('/api/state', { method: 'PUT',
+    body: JSON.stringify({ state: { version: 2, themePrefs: { theme: 'night' } }, lightOnly: true }) })
+  assert.equal(put.status, 200)
+  const { state } = await readLocalState()
+  assert.deepEqual(state.themePrefs, { theme: 'night' })
+  assert.deepEqual(state.memoryEntries, { a: [{ id: 'keep-me' }] })
+  assert.deepEqual(state.worldEntries, [{ id: 'w-keep' }])
+  // 完整 GET 仍同构返回大字段。
+  const got = await (await localHandle('/api/state')).json()
+  assert.deepEqual(got.state.memoryEntries, { a: [{ id: 'keep-me' }] })
 })

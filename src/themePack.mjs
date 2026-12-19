@@ -365,7 +365,9 @@ const SKELETON_GEOMETRY_VARS={
   '--qj-range-track-size':'3px','--qj-range-thumb-size':'16px','--qj-range-thumb-radius':'50%',
 }
 // 包可写但骨架 CSS 已有默认值：删掉包值即回骨架。
-const SKELETON_GEOMETRY_DROP=['--ui-control-height','--ui-row-height','--ui-section-gap','--ui-content-gutter','--utility-icon-size','--page-header-height']
+// --page-header-height 不在此列：它是顶栏内装饰画的槽高（蜡笔 114/晴空 0），
+// CSS 已按顶栏实际高封顶，不改变骨架几何；丢弃会让蜡笔大图消失、晴空误显。
+const SKELETON_GEOMETRY_DROP=['--ui-control-height','--ui-row-height','--ui-section-gap','--ui-content-gutter','--utility-icon-size']
 // --skin-* 桥接：骨架层只读 skin 插槽，主题 token 经此派生（素胚已自带
 // skin 值时不覆盖）。值用 var() 引用，包色变化自动跟随。
 const SKIN_BRIDGE_VARS={

@@ -10,17 +10,20 @@
 .qj-notebook-head small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-caption);color:var(--text-secondary)}
 .qj-notebook-body{min-block-size:0;overflow:auto;overscroll-behavior:contain;padding-block-end:var(--space-2)}
 .qj-notebook-list{display:grid;gap:var(--space-1);list-style:none;margin:0;padding:0}
-.qj-notebook-list>li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;min-inline-size:0;border-radius:var(--radius-control);background-color:transparent;color:var(--text-primary)}
+.qj-notebook-list>li{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-1);align-items:start;min-inline-size:0;border-radius:var(--radius-control);background-color:transparent;color:var(--text-primary)}
 .qj-notebook-preview{
   min-inline-size:0;min-block-size:2rem;display:flex;align-items:start;gap:var(--space-1);padding:var(--space-half,2px) var(--space-2);
   text-align:start;font:inherit;font-size:var(--type-caption);line-height:1.25;color:inherit;background-color:transparent;border:0;cursor:pointer
 }
-.qj-notebook-preview> :last-child{flex:none}
+/* snippet 必须可收缩（flex:1 1 auto + min-inline-size:0），否则长文把文字框撑到内容宽、下括号压字。 */
+.qj-notebook-preview>.qj-notebook-snippet{flex:1 1 auto;min-inline-size:0}
 .qj-notebook-snippet{min-inline-size:0;flex:1;display:flex;align-items:baseline;gap:var(--space-1)}
 .qj-notebook-snippet :is(svg,img){flex:none}
 .qj-notebook-text{min-inline-size:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;white-space:pre-line}
+/* 下括号在独立列里（不绝对定位），与文字之间留 column-gap，展开后全文不截断。 */
+.qj-notebook-list>li.is-expanded .qj-notebook-text{display:block;-webkit-line-clamp:unset;overflow:visible}
+.qj-notebook-expand{flex:none}
 .qj-notebook-row-actions{display:flex;flex-direction:column;align-items:center}
-.qj-notebook-manage{display:flex;justify-content:flex-end;gap:var(--space-1)}
 .qj-notebook .qj-icon{
   flex:none;min-inline-size:2rem;min-block-size:2rem;border:0;background-color:transparent;color:var(--text-primary)
 }

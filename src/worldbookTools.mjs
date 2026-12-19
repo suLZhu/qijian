@@ -1,8 +1,8 @@
 // 世界书工具纯逻辑层：助手默认可管理绑定给自己的世界书，不设授权范围、不锁定。
 // 数据模型复用现有 worldEntries（boundCharacters 绑定），字段：
-// version/updatedAt/archivedAt/category/aiManaged/locked/aiAccess/history。
-// locked/aiAccess 等旧字段只做数据兼容保留，不再限制读写。
-// history 随条目持久化（快照/备份一起走），上限 20 条，含前后内容与差异摘要。
+// version/updatedAt/archivedAt/category/aiManaged/locked/aiAccess。
+// locked/aiAccess/history 等旧字段只做数据兼容保留（不删用户数据），
+// 不再限制读写，也不再生成/展示修改历史（顾惟 2026-12-19）。
 import { worldEntryMatches } from './worldbookMatch.mjs'
 import { isWorldGroupMuted } from './worldbookGroups.mjs'
 
@@ -10,7 +10,7 @@ export const WORLDBOOK_AI_PERMISSION_KEY = 'ai-home.worldbookAiPermissions.v1'
 export const AI_MANAGED_CATEGORIES = ['自主管理', '表达习惯', '表情包习惯', '相处偏好', '自主生活偏好', '经验', '工具经验', '记忆规则']
 export const WORLDBOOK_TOOL_NAMES = [
   'worldbook_list', 'worldbook_read', 'worldbook_create', 'worldbook_update',
-  'worldbook_archive', 'worldbook_history', 'worldbook_rollback', 'worldbook_preview',
+  'worldbook_archive', 'worldbook_preview',
   // 旧名保留兼容（模型/世界书里可能已引用）
   'worldbook_create_entry', 'worldbook_search_entries', 'worldbook_update_entry',
   'context_diagnose',
@@ -85,16 +85,9 @@ export function diffSummary(before, after) {
   return parts.length ? parts.join('；') : '无变化'
 }
 
-function withHistory(entry, next, { actor, reason, action }) {
-  const before = snapshotOf(entry)
-  const stamped = { ...next, version: worldEntryVersion(entry) + 1, updatedAt: new Date().toISOString() }
-  const after = snapshotOf(stamped)
-  const history = [...(Array.isArray(entry.history) ? entry.history : []), {
-    at: stamped.updatedAt, actor, action, reason: clip(reason, 200),
-    fromVersion: before.version, toVersion: after.version,
-    before, after, diff: diffSummary(before, after),
-  }].slice(-20)
-  return { ...stamped, history }
+// 只推进版本号与更新时间，不再写修改历史；next 里已有的旧 history 原样保留。
+function stampVersion(entry, next) {
+  return { ...next, version: worldEntryVersion(entry) + 1, updatedAt: new Date().toISOString() }
 }
 
 const publicEntry = (entry, person, permission, { full = false, sampleText = '', historyRows = [] } = {}) => {
@@ -191,10 +184,7 @@ export function runWorldbookTool(name, args = {}, { entries = [], person, permis
         position: ['top', 'tail', 'depth'].includes(args.position) ? args.position : 'tail',
         depth: Math.max(0, Number(args.depth) || 4), priority: Number(args.priority) || 0,
         category, aiManaged: true, version: 1, updatedAt: new Date().toISOString(),
-        history: [{ at: new Date().toISOString(), actor, action: 'create', reason: clip(args.reason, 200),
-          fromVersion: 0, toVersion: 1, before: null, after: null, diff: '新建条目「' + title + '」' }],
       }
-      entry.history[0].after = snapshotOf(entry)
       return { entries: [entry, ...entries], result: {
         ok: true, entry: publicEntry(entry, person, perm, { full: true }),
         effective: '已持久化，下一轮对话生效（无需重启）', version: 1 } }
@@ -232,10 +222,10 @@ export function runWorldbookTool(name, args = {}, { entries = [], person, permis
       next.locked = entry.locked
       next.aiAccess = entry.aiAccess
       if (args.enabled === true) next.archivedAt = '' // 重新启用即恢复归档，否则勾选了也不注入
-      const stamped = withHistory(entry, next, { actor, reason: args.reason, action: 'update' })
+      const stamped = stampVersion(entry, next)
       return { entries: entries.map(e => e.id === entry.id ? stamped : e), result: {
         ok: true, entry: publicEntry(stamped, person, perm, { full: true }),
-        diff: stamped.history.at(-1).diff, version: stamped.version,
+        diff: diffSummary(snapshotOf(entry), snapshotOf(stamped)), version: stamped.version,
         effective: '已持久化，下一轮对话生效（无需重启）' } }
     }
     case 'worldbook_archive': {
@@ -246,41 +236,11 @@ export function runWorldbookTool(name, args = {}, { entries = [], person, permis
       const restore = args.restore === true
       if (restore === !isArchivedEntry(entry))
         return { entries: null, result: { ok: true, entry: publicEntry(entry, person, perm), note: restore ? '条目本就未归档' : '条目已归档' } }
-      const stamped = withHistory(entry,
-        { ...entry, archivedAt: restore ? '' : new Date().toISOString(), enabled: restore ? entry.enabled : false },
-        { actor, reason: args.reason, action: restore ? 'unarchive' : 'archive' })
+      const stamped = stampVersion(entry,
+        { ...entry, archivedAt: restore ? '' : new Date().toISOString(), enabled: restore ? entry.enabled : false })
       return { entries: entries.map(e => e.id === entry.id ? stamped : e), result: {
         ok: true, entry: publicEntry(stamped, person, perm), version: stamped.version,
         note: restore ? '已恢复归档条目' : '已软删除（归档），可恢复；永久删除需用户在世界书页单独确认',
-        effective: '已持久化，下一轮对话生效' } }
-    }
-    case 'worldbook_history': {
-      const entry = findOwned(entries, person, args.id)
-      const limit = Math.min(20, Math.max(1, Math.floor(Number(args.limit) || 10)))
-      const history = (Array.isArray(entry.history) ? entry.history : []).slice(-limit).reverse()
-      return { entries: null, result: { ok: true, id: entry.id, title: entry.title,
-        version: worldEntryVersion(entry), history } }
-    }
-    case 'worldbook_rollback': {
-      const entry = findOwned(entries, person, args.id)
-      const need = gate(entry, 'rollback')
-      if (need) return { entries: null, result: { ok: false, ...need } }
-      checkConcurrency(entry, args)
-      const history = Array.isArray(entry.history) ? entry.history : []
-      const targetVersion = Number(args.toVersion)
-      const record = history.find(h => h.fromVersion === targetVersion && h.before)
-        || history.find(h => h.toVersion === targetVersion && h.after)
-      const snap = record ? (record.fromVersion === targetVersion ? record.before : record.after) : null
-      if (!snap) throw Error('找不到 v' + targetVersion + ' 的历史快照，未回滚。先用 worldbook_history 看可回滚版本')
-      const stamped = withHistory(entry, {
-        ...entry, title: snap.title, keywords: snap.keywords, content: snap.content,
-        enabled: snap.enabled, always: snap.always, category: snap.category,
-        archivedAt: snap.archivedAt || '',
-      }, { actor, reason: args.reason || ('回滚到 v' + targetVersion), action: 'rollback' })
-      return { entries: entries.map(e => e.id === entry.id ? stamped : e), result: {
-        ok: true, entry: publicEntry(stamped, person, perm, { full: true }),
-        diff: stamped.history.at(-1).diff, version: stamped.version,
-        note: '已回滚内容到 v' + targetVersion + '，回滚前状态已保留在历史中，可再恢复',
         effective: '已持久化，下一轮对话生效' } }
     }
     case 'worldbook_preview': {
@@ -329,17 +289,13 @@ export const WORLDBOOK_TOOL_DEFS = [
   { name: 'worldbook_read', description: '读你自己的世界书条目：给 id 读完整内容，或给 query 搜索。改之前先读最新版本。',
     properties: { id: { type: 'string' }, query: { type: 'string' }, offset: { type: 'number' }, limit: { type: 'number' }, full: { type: 'boolean', description: '搜索时是否带完整正文' }, sampleText: { type: 'string' } } },
   { name: 'worldbook_create', description: '在你自己的世界书里新建条目（表达习惯/表情包习惯/相处偏好/经验/工具经验等）。默认可用、不用先问；只绑定你自己。值得长期保留才建，不把闲聊塞进世界书。',
-    properties: { title: { type: 'string' }, content: { type: 'string' }, category: { type: 'string', description: '如 表达习惯/相处偏好/经验' }, keywords: { type: 'string', description: '逗号分隔；常驻则可空' }, always: { type: 'boolean', description: '常驻注入（慎用，费上下文）' }, enabled: { type: 'boolean' }, reason: { type: 'string', description: '修改原因，记入历史' } },
+    properties: { title: { type: 'string' }, content: { type: 'string' }, category: { type: 'string', description: '如 表达习惯/相处偏好/经验' }, keywords: { type: 'string', description: '逗号分隔；常驻则可空' }, always: { type: 'boolean', description: '常驻注入（慎用，费上下文）' }, enabled: { type: 'boolean' }, reason: { type: 'string', description: '修改原因（可选，不记录）' } },
     required: ['title', 'content'] },
   { name: 'worldbook_update', description: '修改你自己的世界书条目，局部优先：oldText 精确原文替换，或 appendText 追加段落，或改标题/关键词/分类/启用。带 expectedVersion 或 expectedHash 防并发覆盖。默认可用、不用先问；他人私有条目改不了。',
     properties: { id: { type: 'string' }, oldText: { type: 'string' }, newText: { type: 'string' }, replaceAll: { type: 'boolean' }, appendText: { type: 'string' }, title: { type: 'string' }, keywords: { type: 'string' }, content: { type: 'string', description: '整段替换正文（优先用 oldText 局部改）' }, category: { type: 'string' }, always: { type: 'boolean' }, enabled: { type: 'boolean' }, expectedVersion: { type: 'number' }, expectedHash: { type: 'string' }, reason: { type: 'string' } },
     required: ['id'] },
   { name: 'worldbook_archive', description: '归档（软删除）你自己的世界书条目，可恢复；restore=true 恢复。永久删除只有用户能做。',
     properties: { id: { type: 'string' }, restore: { type: 'boolean' }, expectedVersion: { type: 'number' }, reason: { type: 'string' } }, required: ['id'] },
-  { name: 'worldbook_history', description: '看你自己条目的修改历史：时间、修改者、原因、差异、版本。',
-    properties: { id: { type: 'string' }, limit: { type: 'number' } }, required: ['id'] },
-  { name: 'worldbook_rollback', description: '把你自己的条目回滚到某个历史版本（toVersion）；回滚前状态会保留在历史里。',
-    properties: { id: { type: 'string' }, toVersion: { type: 'number' }, expectedVersion: { type: 'number' }, reason: { type: 'string' } }, required: ['id', 'toVersion'] },
   { name: 'worldbook_preview', description: '预览拟新建/拟修改的世界书：差异、重复规则、冲突、失效工具名引用、长度与触发范围。不落盘。',
     properties: { id: { type: 'string' }, title: { type: 'string' }, keywords: { type: 'string' }, content: { type: 'string' }, oldText: { type: 'string' }, newText: { type: 'string' }, always: { type: 'boolean' }, category: { type: 'string' } } },
 ]

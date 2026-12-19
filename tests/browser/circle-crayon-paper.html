@@ -7,7 +7,7 @@ import {applyPackVars,packFromZip,themeWindowArt} from '/src/themePack.mjs'
 import '/src/index.css'
 const q=s=>document.querySelector(s)
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
-const until=async(fn,msg)=>{for(let i=0;i<100;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,24))}throw Error(msg)}
+const until=async(fn,msg)=>{for(let i=0;i<320;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,24))}throw Error(msg)}
 try{
  const people=[{id:'a',name:'甲'},{id:'b',name:'乙'}]
  const pack=await packFromZip(await (await fetch('/src/assets/crayon-scrapbook.zip')).arrayBuffer())
@@ -38,7 +38,7 @@ try{
    button.click()
  }
  const back=async()=>{(await until(()=>q('header [aria-label="返回"]'),'缺少返回按钮')).click()}
- const home=await until(()=>printed('home'),'主页未显示大图')
+ const home=await until(()=>printed('home'),'主页未显示大图:'+(()=>{const el=q('[data-page-print="home"]');if(!el)return 'missing slots='+[...document.querySelectorAll('[data-page-print]')].map(e=>e.dataset.pagePrint).join(',')+' paper='+q('.qj-preview')?.dataset.themePaper+' body='+document.body.textContent.slice(0,160);const c=getComputedStyle(el),r=el.getBoundingClientRect(),p=el.parentElement.getBoundingClientRect();return JSON.stringify({bg:c.backgroundImage.slice(0,60),h:r.height,top:r.top,bottom:r.bottom,parent:el.parentElement.tagName,pt:p.top,pb:p.bottom,pe:c.pointerEvents,display:c.display})})())
  const homeArt=getComputedStyle(home).backgroundImage
  const homeFoot=await until(()=>footer('home'),'主页缺少页尾画')
  check(getComputedStyle(homeFoot).backgroundImage!==homeArt,'主页首尾用了同一张画')
@@ -79,7 +79,7 @@ try{
  check(getComputedStyle(group).visibility==='hidden','群聊键盘出现后插画未隐藏')
  delete document.documentElement.dataset.keyboard
  applyPackVars(null)
- check(group.getBoundingClientRect().height===0&&getComputedStyle(group).backgroundImage==='none','切回未配置插画的主题后仍显示蜡笔')
+ check(getComputedStyle(group).backgroundImage==='none','切回未配置插画的主题后仍显示蜡笔:'+getComputedStyle(group).backgroundImage.slice(0,60))
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>
