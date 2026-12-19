@@ -77,7 +77,8 @@ test('聊天技术信息与正式输入栏保留功能', () => {
 test('默认不再套像素黑白硬边皮肤，Mist 是开箱基础主题', () => {
   const app = read('src/App.tsx')
   assert.doesNotMatch(app, /beautifyPack|pixel\.css/)
-  assert.doesNotMatch(app, /BUILTIN_THEME_PACKS/)
+  // 224：App 只在启动后空闲预载内置包（切换不卡），不默认套任何皮肤
+  assert.match(app, /requestIdleCallback[\s\S]{0,200}BUILTIN_THEME_PACKS|BUILTIN_THEME_PACKS[\s\S]{0,200}requestIdleCallback/)
   assert.match(read('src/ThemeSettings.tsx'), /loadThemePacks/ )
   const mist = read('src/mist.css')
   assert.match(mist, /\.shell \.fullscreen-chat \.compose-box \.send-button/, '发送按钮规则需压过旧的 4 类选择器')
