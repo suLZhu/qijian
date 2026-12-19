@@ -58,9 +58,9 @@ try{
   // 220 条目8：订阅/聚合收进 + 底部抽屉。
   fitted(await until(()=>q('.vendor-kelivo-list-head'),'没有供应商工具行'),'供应商工具行')
   fitted(await until(()=>q('.vendor-kelivo-provider-group-head'),'没有供应商分组'),'超长分组标题')
-  ;(await until(()=>q('button[aria-label="添加供应商"]'),'未找到添加供应商')).click()
-  fitted(await until(()=>q('.vendor-add-drawer'),'添加抽屉未打开'),'添加供应商抽屉')
-  ;(await until(()=>[...document.querySelectorAll('.vendor-add-drawer-row')].find(el=>el.textContent.includes('ChatGPT 订阅')),'抽屉未找到订阅模式')).click()
+  // 225 条目24：已添加订阅账号在供应商列表外显一栏，点开看额度选模型；
+  // + 抽屉里的订阅入口只走添加流程。
+  ;(await until(()=>q('.vendor-subscription-row'),'订阅账号未在列表外显')).click()
   const card=await until(()=>q('[data-subscription-id="fixture-sub"]'),'没有已存订阅账号')
   fitted(card,'订阅账号卡片')
   fitted(card.querySelector('.sub-account-head'),'订阅账号操作')
