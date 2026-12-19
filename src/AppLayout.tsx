@@ -6,7 +6,6 @@ import {bootLog} from './bootLog.mjs'
 import {useToolCalls} from './toolCalls'
 import {latestRegeneratableMessageId} from './messageOps.mjs'
 import {ChatPhotoViewer,type ChatPhotoView} from './ChatPhotoViewer'
-import {WindowTokenBar} from './WindowTokenBar'
 import {SETTINGS_THEME_PAPER_SLOTS,SETTINGS_THEME_TAB_PAPER_SLOTS} from './themePack.mjs'
 import {ENABLE_THEME_SKINS} from './plainBase'
 import {CompanionCircle,PhoneCalendar,type CircleReply} from './CompanionCircle'
@@ -149,7 +148,6 @@ type AppLayoutProps = {
   onConversationChange?: (id:string,assistantId?:string)=>void
   onCreateConversation?: (assistantId?:string)=>void
   onArchiveConversation?: (id: string, archived: boolean, assistantId?:string) => void
-  onArchiveAndStartNew?: (id:string,assistantId?:string)=>void
   onDeleteConversation?: (id:string,assistantId?:string)=>void|Promise<void>
   onDraftChange?: (value:string)=>void
   onSend?: (text:string,attachments:Attachment[],onUserAccepted?:()=>void,preserveDraft?:boolean)=>void|Promise<unknown>
@@ -889,8 +887,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         headerArtSlot={headerArtSlot}
         headerAppearance={assistantIconScope?(view==='chat'?activeChatStyle:phoneThemeStyle):undefined}
         actions={topBarActions}/>
-      {view==='chat'&&activeConversation?.id&&<WindowTokenBar key={person+':'+activeConversation.id} conversationId={activeConversation.id} messages={actualMessages} radio={Boolean(props.radioAssistant??radio)}
-      onArchiveAndStartNew={props.onArchiveAndStartNew?()=>props.onArchiveAndStartNew!(activeConversation.id,person):undefined}/>}
     </header>}
 
     {view==='chat'&&errorNotice&&<div className="qj-chat-error assistant-theme-scope" style={activeChatStyle} role="alert">

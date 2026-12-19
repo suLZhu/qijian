@@ -4259,16 +4259,6 @@ export default function App() {
       setChatError('')
     }
   }
-  function drawerArchiveAndStartNew(id:string, owner=person){
-    const list=conversationsRef.current[owner]||[]
-    if(!list.some(c=>c.id===id&&!c.archived))return
-    const created={id:crypto.randomUUID(),title:'新对话',messages:[],updatedAt:new Date().toISOString()}
-    conversationsRef.current={...conversationsRef.current,[owner]:[...list.map(c=>c.id===id?{...c,archived:true}:c),created]}
-    setConversations(old=>({...old,[owner]:[...(old[owner]||[]).map(c=>c.id===id?{...c,archived:true}:c),created]}))
-    setActiveConversationIds(old=>({...old,[owner]:created.id}))
-    setMessages(old=>({...old,[owner]:[]}))
-    setChatError('')
-  }
   async function drawerDelete(id:string, owner=person){
     const target=(conversationsRef.current[owner]||[]).find(c=>c.id===id)
     const scope=pendingScopeKey(owner,id)
@@ -4407,7 +4397,6 @@ export default function App() {
     onConversationChange={drawerSwitch}
     onCreateConversation={drawerCreate}
     onArchiveConversation={drawerArchive}
-    onArchiveAndStartNew={drawerArchiveAndStartNew}
     onDeleteConversation={drawerDelete}
     onSend={sendChatMessage}
     onSharePhoneWidget={sharePhoneWidget}

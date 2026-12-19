@@ -199,13 +199,8 @@ try {
   }
   await openChat()
   await page.waitForSelector('.qj-compose-input')
-  await page.waitForFunction(()=>document.querySelector('.qj-chat-topbar .qj-window-tokens-main')?.getAttribute('aria-label')?.includes('本窗约'))
-  const tokenRail='.qj-chat-topbar .qj-window-tokens-main'
-  assert.equal(await page.$eval(tokenRail,el=>el.innerText.trim()),'')
-  await page.$eval(tokenRail,el=>el.click())
-  await page.waitForSelector('.qj-window-tokens-panel',{visible:true})
-  assert.equal(await page.$eval(tokenRail,el=>el.getAttribute('aria-expanded')),'true')
-  await page.$eval(tokenRail,el=>el.click())
+  // 窗口 token 细线已清理：顶栏无进度条/换窗提醒残留
+  assert.equal(await page.$('.qj-window-tokens'),null)
   await clickText('.chat-widget summary','旧五子棋')
   const legacyChat='.chat-widget[open]'
   await turn(legacyChat,'黑棋落子')

@@ -11,7 +11,6 @@ const nonIconArt={
     /<svg(?= className="qj-claw-arm" viewBox="0 0 44 75" fill="none" aria-hidden="true">)/,
   ],
   'WindowStampArt.tsx': [/<svg(?= className="qj-window-stamp-print" viewBox="0 0 48 46" aria-hidden="true")/],
-  'WindowTokenBar.tsx': [/<svg(?= className="qj-window-tokens-circuit" viewBox="0 0 390 12" preserveAspectRatio="none" aria-hidden="true">)/],
   'ChatWaitingIndicator.tsx': [/<svg(?= className="qj-wait-indicator-trace" viewBox="0 0 62 18" aria-hidden="true")/],
   'DreamJournal.tsx': [
     /<svg(?= className="dream-journal-mark" viewBox="0 0 150 100" fill="none" aria-hidden="true">)/,
