@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 
-// 211 素胚模式：设置页头花饰浮雕已冻结，断言无装饰、无纸纹、素胚提示在。
+// The active Base/Skin shell keeps its single header and grid hit targets.
 export async function checkSettingsHeaderPrints(browser,origin){
  const context=await browser.createBrowserContext()
  try{
@@ -11,19 +11,34 @@ export async function checkSettingsHeaderPrints(browser,origin){
  await page.click('.qj-shade-trigger')
  await page.waitForFunction(()=>{const shade=document.querySelector('.qj-home-shade');return shade&&shade.getBoundingClientRect().top>=0})
  await page.click('.qj-shade-actions [aria-label="设置"]')
- await page.click('[data-settings-entry="全局主题"]')
- await page.waitForSelector('.theme-plain-notice',{timeout:5000}).catch(()=>{})
- const state=await page.evaluate(()=>{
+ const index='.qj-preview[data-settings-surface="index"]'
+ await page.waitForSelector(index+' .qj-settings-grid')
+ const state=await page.$eval(index,shell=>{
+  const header=shell.querySelector(':scope > .qj-topbar')
+  const art=getComputedStyle(header,'::after')
+  const grid=shell.querySelector('.qj-settings-grid')
   return {
+   base:document.body.classList.contains('qj-base'),
    plain:document.body.classList.contains('plain-base'),
-   baseUi:document.body.classList.contains('base-ui'),
-   bg:document.querySelector('.qj-settings-header-space')?'present':'',
-   notice:document.querySelector('.theme-plain-notice')?.textContent||'',
+   headerCount:shell.querySelectorAll(':scope > .qj-topbar').length,
+   header:header.innerText.trim(),
+   art:art.backgroundImage,
+   pointer:art.pointerEvents,
+   oldBand:!!shell.querySelector('.qj-settings-header-space'),
+   columns:getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+   count:grid.querySelectorAll('button[data-settings-entry]').length,
   }
  })
- assert(state.plain,'未进入素胚模式')
- assert(!state.baseUi,'素胚模式不应带花笺 base-ui')
- assert(!state.bg.includes('soft-impressions')&&!state.bg.includes('relief'),'素胚页头仍有花饰浮雕：'+state.bg)
- assert(state.notice.includes('素胚调试模式'),'缺少素胚调试模式提示')
+ assert(state.base&&!state.plain,'应使用 Base/Skin 骨架')
+ assert.equal(state.headerCount,1)
+ assert.equal(state.header,'设置')
+ assert.match(state.art,/^url\(/)
+ assert.equal(state.pointer,'none')
+ assert.equal(state.oldBand,false,'装饰不能单独占一行')
+ assert.equal(state.columns,2)
+ assert.equal(state.count,16)
+ await page.click(index+' [data-settings-entry="全局主题"]')
+ await page.waitForSelector(index,{hidden:true})
+ assert.equal(await page.$('.theme-plain-notice'),null)
  }finally{await context.close()}
 }
