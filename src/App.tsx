@@ -224,6 +224,7 @@ import './MediaSpeechSettings.css'
 // base-layout 锁死骨架几何并最后加载；210 uiSystem 已退役不再导入。
 import './skin-plain.css'
 import './base-layout.css'
+import './SettingsGridSkins.css'
 
 type InboxMessage={id:string;person:Person;content:string;kind:string;created_at:string;read_at?:string|null}
 type Page = 'home' | 'phone' | 'fun' | 'settings'
