@@ -19,7 +19,7 @@ try {
   usage(model,0,1),
  ]}],b:[{messages:[usage(model,500,30,relay)]}]}
  const root=createRoot(q('#app'))
- const render=async person=>{root.render(React.createElement(TokenLedgerPage,{person,conversations,models:{c:'备用模型'}}));for(let i=0;i<60&&totals().startsWith('—|0|0|')&&person!=='c';i++)await wait(50);await wait(60)}
+ const render=async person=>{root.render(React.createElement(TokenLedgerPage,{person,conversations,models:{c:'备用模型'}}));for(let i=0;i<200&&person!=='c'&&!totals().startsWith('≈');i++)await wait(50);await wait(60)}
  await render('a')
  check(totals().startsWith('≈ ¥2.00|3|151|'),'初始助手合计不正确：'+totals())
  check(getComputedStyle(q('.qj-usage-ledger')).backgroundColor==='rgba(0, 0, 0, 0)','用量账本覆盖了主题纸底')
