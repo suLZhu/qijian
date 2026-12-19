@@ -228,6 +228,12 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     })
     if (!ok) return
     if (isLocalMode() !== restoreLocalMode) throw new Error('连接模式已变化，请重新选择备份')
+    // 先立恢复标记：App 的聊天防抖落盘看到标记会丢弃旧 pending，
+    // 不会在恢复写盘后把旧内存聊天写回覆盖。
+    try {
+      sessionStorage.setItem('ai-home.afterRestorePage', 'settings')
+      sessionStorage.setItem('ai-home.afterRestoreSection', 'data')
+    } catch { /* sessionStorage 不可用时仍可正常恢复，只是回到默认页 */ }
     // 恢复前保险：当前整体数据先存一份并读回校验，存不好就不恢复。
     if (native) await savePreRestoreBackup(people)
     const prepared = await prepareBackupAttachments(kindId, payload.data?.indexed, converted.server, restoreLocalMode)

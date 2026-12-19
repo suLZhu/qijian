@@ -1381,6 +1381,8 @@ export default function App() {
     const pending=chatSavePendingRef.current
     if(!pending)return
     chatSavePendingRef.current=null
+    // 备份恢复已写盘并即将刷新：旧内存 pending 落盘会覆盖恢复结果，丢弃。
+    try{if(sessionStorage.getItem('ai-home.afterRestorePage'))return}catch{/* ignore */}
     const {conversations:convs,activeConversationIds:activeIds}=pending
     const accept=()=>{
       const next=clearAcceptedPending(pendingSendsRef.current,convs)
@@ -1419,7 +1421,12 @@ export default function App() {
       const next=clearAcceptedPending(pendingSendsRef.current,conversations)
       if(next!==pendingSendsRef.current)commitPending(next)
     }
-    if(importingLocalChats.current)return
+    if(importingLocalChats.current){
+      // 导入已 await 落盘；清掉导入前的旧 pending，免得防抖到期把旧聊天写回覆盖导入。
+      chatSavePendingRef.current=null
+      if(chatSaveTimerRef.current!==undefined){window.clearTimeout(chatSaveTimerRef.current);chatSaveTimerRef.current=undefined}
+      return
+    }
     if (largeChatEnabled()) {
       const saved=currentLargeChats()
       if (saved?.conversations===conversations&&saved.activeConversationIds===activeConversationIds) { accept(); return }
@@ -1435,6 +1442,7 @@ export default function App() {
     if(largeChatEnabled()||largeChatPending())return
     if(messagesSaveTimerRef.current!==undefined)window.clearTimeout(messagesSaveTimerRef.current)
     messagesSaveTimerRef.current=window.setTimeout(()=>{
+      try{if(sessionStorage.getItem('ai-home.afterRestorePage'))return}catch{/* ignore */}
       try { localStorage.setItem('ai-home.messages', JSON.stringify(Object.fromEntries(Object.entries(messages).map(([k,v])=>[k,(v as ChatMessage[]).map(m=>({...m,attachments:m.attachments?.map(a=>({name:a.name,type:a.type,size:a.size,preview:a.preview,assetId:a.assetId,widgetId:a.widgetId,sticker:typeof a.sticker==='boolean'?a.sticker:undefined,textContent:a.textContent,voiceTranscript:readVoiceTranscript(a),voiceRecognitionFailure:readVoiceRecognitionFailure(a)}))}))])))) } catch { /* avoid crashing chat if local storage is full */ }
     },1200)
     return ()=>{if(messagesSaveTimerRef.current!==undefined)window.clearTimeout(messagesSaveTimerRef.current)}
