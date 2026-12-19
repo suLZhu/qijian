@@ -49,7 +49,7 @@ import {WorkflowPanel} from './WorkflowPanel'
 import {acknowledgeWorkflowDelivery,pendingWorkflowDeliveries} from './workflowDelivery'
 import {readWorkflows,WORKFLOW_EVENT,WORKFLOW_STORAGE_KEY} from './workflows.mjs'
 import {isAssistantWorkflowTool,runAssistantWorkflowTool} from './workflowAssistantTools.mjs'
-import {isGomokuTitle} from './phoneWidgets/gomoku.mjs'
+import {hasMeaningfulWidgetHtml,isGomokuTitle} from './phoneWidgets/gomoku.mjs'
 import { RichText } from './RichText'
 import {albumChatContext,widgetStorageKey} from './widgetContext.mjs'
 import { maintainFixedDirectory } from './fixedMemoryDirectory.mjs'
@@ -2845,7 +2845,7 @@ export default function App() {
               const title=typeof rawTitle==='string'?rawTitle.trim():undefined
               const patch=Object.fromEntries(['html','css','js','realtime'].filter(key=>Object.hasOwn(args,key)).map(key=>[key,args[key]]))
               // 传了 html 内容就不按标题自动判棋盘（账本串棋盘根因）。
-              const game=requestedGame==='gomoku'||operation==='create'&&title&&isGomokuTitle(title)&&!(typeof patch.html==='string'&&patch.html.trim())?'gomoku':undefined
+              const game=requestedGame==='gomoku'||operation==='create'&&title&&isGomokuTitle(title)&&!hasMeaningfulWidgetHtml(patch.html,patch.js)?'gomoku':undefined
               if(operation==='create'){
                 if(!title||title.length>40)throw Error('新建组件需要名称 title（1–40 字）；图标可选，不填自动生成')
                 if(!game&&(typeof patch.html!=='string'||!patch.html.trim()))throw Error('新建组件需要内容 html，或 game=gomoku；图标可选，不填自动生成')

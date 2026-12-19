@@ -20,6 +20,15 @@ export function isGomokuTitle(title){
   return /五子[棋棊]|\bgomoku\b/i.test(text)&&!/规则|教程|指南|计分|排行榜|rules?|guide|tutorial|scores?/i.test(text)
 }
 
+export function hasMeaningfulWidgetHtml(html,js){
+  // 旧版已装棋盘的 config.html 只是占位（「黑棋 / 新开局」一类短文本）；
+  // 账本等真内容有交互元素/脚本/成段文本。有真内容永不因标题变棋盘。
+  if(typeof js==='string'&&js.trim())return true
+  if(typeof html!=='string'||!html.trim())return false
+  if(/<(button|input|select|textarea|table|canvas|form|a|img|ul|ol|details)\b/i.test(html))return true
+  return html.replace(/<[^>]*>/g,'').trim().length>40
+}
+
 export function gomokuPosition(moves){
   const cells=Array(capacity).fill(null)
   let winner=null
