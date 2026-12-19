@@ -249,7 +249,13 @@ async function quota({ channelId, token, accountId }, subscriptionFetch) {
     const data = await response.json()
     const entries = codex
       ? [['主额度', data?.rate_limit?.primary_window], ['次额度', data?.rate_limit?.secondary_window]]
-      : grok ? [['本期额度', { utilization: data?.config?.creditUsagePercent, resets_at: data?.config?.currentPeriod?.end || data?.config?.billingPeriodEnd }]]
+      : grok ? [(()=>{const c=data?.config||{};const val=x=>Number.isFinite(x?.val)?x.val:Number.isFinite(x)?x:NaN
+          // proto3 省略零值：本期零用量时 creditUsagePercent 整字段缺失，按 0 已用读，不许整条丢弃。
+          let used=Number.isFinite(c.creditUsagePercent)?c.creditUsagePercent:NaN
+          if(!Number.isFinite(used)&&val(c.monthlyLimit)>0&&Number.isFinite(val(c.used)))used=val(c.used)/val(c.monthlyLimit)*100
+          if(!Number.isFinite(used)&&c.currentPeriod)used=0
+          const weekly=String(c.currentPeriod?.type||'').includes('WEEK')
+          return [weekly?'每周限额':'本期额度',{utilization:used,resets_at:c.currentPeriod?.end||c.billingPeriodEnd}]})()]
       : [['5 小时', data?.five_hour], ['7 天', data?.seven_day]]
     const windows = []
     for (const [label, entry] of entries) {

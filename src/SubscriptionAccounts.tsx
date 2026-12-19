@@ -418,6 +418,7 @@ export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,set
             {duplicate&&<div className="sub-actions">
               <button type="button" disabled={!!authBusy||!!oauth||!!device} onClick={()=>void mergeGrok(a,duplicate)}>合并重复记录</button>
             </div>}
+            {a.loggedIn&&!windows.length&&<p className="sub-state sub-quota-missing">{state?.loading?'正在查询额度…':'额度未查到：接口没有返回用量数据，点下方刷新额度重试。'}</p>}
             {a.loggedIn&&windows.length>0&&<div className="sub-quotas" aria-label="订阅用量">
               {windows.map((w,i)=>{
                 const remaining=Math.max(0,Math.min(100,w.remaining))

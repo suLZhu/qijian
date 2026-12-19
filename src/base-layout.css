@@ -1441,7 +1441,7 @@ body.qj-base .qj-preview :is(
   .vendor-card,.vendor-model-card,.worldbook-entry-card,.memory-item,
   .backup-status,.backup-auto-card,.tool-dash-item,.resource-row,.route-item,
   .account-row,.life-workflow-card,.workflow-node,.project-card,.mep-card,
-  .sub-account-card,.tool-dash-stats>div,.syscap-list,.memory-auto
+  .tool-dash-stats>div,.syscap-list,.memory-auto
 ){
   --bc-color:var(--skin-line-color);--bc-gap:10px;
   background-color:transparent!important;

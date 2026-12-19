@@ -63,6 +63,10 @@
 .qj-subscriptions :is(.sub-auth-card,.sub-account-card,.sub-quotas){background-color:transparent;border:none;border-radius:2px;box-shadow:none}
 .qj-subscriptions .sub-models>summary::after{content:none!important}
 
-/* 225 第24条：订阅详情（额度+选模型+刷新额度） */
+/* 227 第33条：详情去套框，只留细线分隔；按钮无框文字钮，刷新额度完整边框。 */
 .sub-detail-heading{font-size:14px;font-weight:500;color:var(--text-secondary,#8a7f6d);margin:4px 0 10px}
-.sub-refresh-quota{width:100%;min-height:44px;margin-top:14px;background:transparent;border:1px solid var(--border-color,#cbbfa8);border-radius:2px;color:inherit;font:inherit}
+body .qj-preview .qj-subscriptions :is(.sub-auth-card,.sub-account-card){padding:0;background:transparent;background-image:none!important}
+.qj-subscriptions .sub-quotas{padding:var(--space-3) 0;background:transparent;background-image:none;border-block:var(--border-width) var(--border-style) var(--divider-color);border-radius:0}
+.qj-subscriptions button{background:transparent;background-image:none}
+.qj-subscriptions .sub-model-option input[type=checkbox]{flex:none;width:18px;height:18px;margin:0;accent-color:var(--accent-color)}
+.qj-subscriptions button.sub-refresh-quota{width:100%;min-height:44px;margin-top:14px;background:transparent;background-image:none;border:1px solid var(--border-color,#cbbfa8)!important;border-radius:2px;color:inherit;font:inherit}

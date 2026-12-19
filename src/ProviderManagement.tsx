@@ -147,17 +147,6 @@ function BalanceSettings({vendor,onChange}:{vendor:Vendor;onChange:(balance:Bala
 
 export type SubscriptionRow={id:string;channelId:string;label:string;identity?:string;loggedIn:boolean;mergedInto?:string}
 const SUB_BRAND:Record<string,string>={gpt:'ChatGPT',grok:'Grok',claude:'Claude',gemini:'Gemini'}
-function subscriptionQuotaLine(accountId:string){
-  try{
-    const cache=JSON.parse(localStorage.getItem('ai-home.subscriptionQuota.v1')||'{}')
-    const windows=cache?.[accountId]?.windows
-    if(Array.isArray(windows)&&windows.length){
-      const weekly=windows.find((w:any)=>/每周|7\s*天/.test(w?.label||''))||windows[0]
-      if(Number.isFinite(weekly?.remaining))return '周额度剩 '+Number(Math.max(0,Math.min(100,weekly.remaining)).toFixed(1))+'%'
-    }
-  }catch{/* 查不到如实写点开看额度 */}
-  return ''
-}
 export function ProviderManagement({vendors,setVendors,setModelProfiles,section,onSection,subscriptions,renderSubscriptionAccount,renderSubscriptionAdd,aggregatePage}:{
   vendors:Vendor[]; setVendors:React.Dispatch<React.SetStateAction<Vendor[]>>
   setModelProfiles:React.Dispatch<React.SetStateAction<ModelProfile[]>>
@@ -571,15 +560,14 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
               {subRows.map(a=>{
                 const brand=SUB_BRAND[a.channelId]||a.label
                 const sameChannel=subRows.filter(x=>x.channelId===a.channelId).length>1
-                const quota=a.loggedIn?subscriptionQuotaLine(a.id):''
-                const sub=a.loggedIn?(quota||'已登录 · 点开看额度'):'未授权 · 点开登录'
+                const sub=a.loggedIn?'已登录':'未授权'
                 return <button type="button" className="vendor-kelivo-provider-row vendor-subscription-row" key={a.id}
                   onClick={()=>onSection('vendor:sub:'+a.id)}>
                   <span className="vendor-kelivo-provider-info vendor-subscription-info">
-                    <span className="vendor-subscription-head"><b>{brand}{sameChannel?' · '+a.label:''}</b>
-                    <span className="vendor-subscription-tag">订阅</span></span>
-                    <small>{sub}</small>
+                    <b>{brand}{sameChannel?' · '+a.label:''}</b>
+                    <span className="vendor-subscription-tag">订阅</span>
                   </span>
+                  <span className="vendor-kelivo-provider-status vendor-subscription-quota">{sub}</span>
                   <IconChevronRight size={14}/>
                 </button>
               })}
