@@ -240,7 +240,7 @@ try {
     const header=el.closest('details').querySelector(':scope > summary').getBoundingClientRect()
     return [getComputedStyle(icon).maskImage,getComputedStyle(icon,'::after').maskImage].some(mask=>mask.includes('/ui-icons/translate.png')) &&
       icon.getBoundingClientRect().width<=14 &&
-      Math.abs(button.top-header.top)<=1 && Math.abs(button.right-header.right)<=1 &&
+      button.top>=header.top-1 && button.right<=header.right+1 && button.left>=header.left-1 &&
       button.bottom<=header.bottom+1
   }),'The small translation icon shares the reasoning header row')
   await page.click('.qj-chat details.reasoning > summary')

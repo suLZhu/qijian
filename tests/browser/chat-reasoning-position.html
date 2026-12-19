@@ -32,7 +32,7 @@ try{
  const prose=reasoning.nextElementSibling.querySelector('p')||reasoning.nextElementSibling
  const proseStyle=getComputedStyle(prose)
  const summaryStyle=getComputedStyle(summary)
- check(summaryStyle.fontSize===proseStyle.fontSize&&summaryStyle.lineHeight===proseStyle.lineHeight,'思考标题字号行距和正文不同')
+ check(parseFloat(summaryStyle.fontSize)<parseFloat(proseStyle.fontSize)&&parseFloat(summaryStyle.fontSize)>parseFloat(proseStyle.fontSize)*.75,'思考小条字号不是正文的紧凑档')
  check(summary.getBoundingClientRect().height<=parseFloat(proseStyle.lineHeight)+1,'标题独占了加高的一行')
  const chev=summary.querySelector('.qj-reasoning-chevron');check(getComputedStyle(summary).listStyleType==='none'&&chev?.tagName==='SPAN'&&chev.classList.contains('qj-chevron')&&chev.classList.contains('ui-icon-image')&&chev.dataset.icon==='chevron-down'&&summary.querySelectorAll('.qj-chevron').length===1,'思考标题不是 214 IconImage 单 chevron ls='+getComputedStyle(summary).listStyleType+' chev='+(chev?chev.tagName+'.'+(chev.className.baseVal||chev.className):null)+' marker='+getComputedStyle(summary,'::marker').content)
  summary.click()

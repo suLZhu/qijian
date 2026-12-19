@@ -307,8 +307,8 @@ html[data-keyboard-native="open"] .shell.shell-chat-lock{padding-bottom:var(--ap
 .shell .message-meta{display:flex;align-items:center;gap:8px;margin:0 3px 3px;font-size:10px;color:var(--muted,#8a7d6d)}
 .shell .message-meta.end{justify-content:flex-end}
 .shell .message-meta .message-sender,.shell .message-meta .message-time{font-size:10px;margin:0;color:inherit}
-.bubble .reasoning{display:block;width:100%;margin:0 0 6px;border:0;background-color:transparent;padding:0}
-.bubble .reasoning>summary{font-size:10.5px;color:var(--muted,#8a7d6d)}
+.bubble .reasoning:not(.qj-model-reasoning){display:block;width:100%;margin:0 0 6px;border:0;background-color:transparent;padding:0}
+.bubble .reasoning:not(.qj-model-reasoning)>summary{font-size:10.5px;color:var(--muted,#8a7d6d)}
 
 /* 数据与管理：横向紧凑排列 */
 .settings-data-rows{display:flex;flex-direction:column;gap:6px}
@@ -1030,8 +1030,8 @@ body.has-pack{font-family:var(--pack-font-family,system-ui,"Noto Sans SC",sans-s
 .chat-thinking-settings h3{margin:8px 0 0;font-size:16px}
 .chat-tool-limit{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px}
 .chat-tool-limit .soft-select{min-width:100px}
-.bubble.assistant .reasoning{margin:0 0 10px;padding:10px 12px;border:1px solid var(--line,#ded4e9);border-radius:2px;background:var(--field,#f7f3fa)}
-.bubble.assistant .reasoning summary{cursor:pointer;color:var(--muted);font-weight:600}
+.bubble.assistant .reasoning:not(.qj-model-reasoning){margin:0 0 10px;padding:10px 12px;border:1px solid var(--line,#ded4e9);border-radius:2px;background:var(--field,#f7f3fa)}
+.bubble.assistant .reasoning:not(.qj-model-reasoning) summary{cursor:pointer;color:var(--muted);font-weight:600}
 .bubble.assistant .reasoning-body{padding-top:12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .bubble.assistant .msg-tool-calls{margin:10px 0 2px;border-radius:2px;background:var(--field,#f7f3fa)}
 .msg-tool-calls-head small{font-size:11px;font-weight:400;color:var(--muted);margin-left:auto}

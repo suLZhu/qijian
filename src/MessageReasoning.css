@@ -9,17 +9,14 @@
   min-block-size:var(--reasoning-header-height);font-size:inherit;line-height:inherit;color:inherit;opacity:1;
 }
 .qj-model-reasoning>summary::-webkit-details-marker{display:none}
-.qj-model-reasoning[open]:has(>.qj-reasoning-tools)>summary{padding-inline-end:calc(var(--reasoning-header-height) + var(--space-6))}
 .qj-model-reasoning[open] .qj-reasoning-chevron{transform:rotate(180deg)}
 .qj-model-reasoning>summary:focus-visible,.qj-reasoning-translate:focus-visible{
   outline:var(--border-width) var(--border-style) var(--accent-color);
 }
-.qj-reasoning-tools{
-  position:absolute;inset-block-start:0;inset-inline-end:0;display:flex;align-items:center;gap:var(--space-1);
-}
-.qj-model-reasoning:not([open])>.qj-reasoning-tools{display:none}
+.qj-reasoning-tools{display:inline-flex;align-items:center;gap:var(--space-1);margin-inline-start:var(--space-1)}
+.qj-model-reasoning:not([open]) .qj-reasoning-tools{display:none}
 .qj-reasoning-tools>.qj-reasoning-translate{
-  display:grid;place-items:center;inline-size:var(--space-6);block-size:var(--reasoning-header-height);
+  display:grid;place-items:center;inline-size:1.4em;block-size:1.4em;
   padding:0;border:0;background-color:var(--transparent);color:var(--text-secondary);
 }
 .qj-reasoning-translate:disabled{cursor:progress}
@@ -51,13 +48,21 @@
 }
 .qj-circle-tool-bubble{min-inline-size:0;font-size:inherit}
 
-/* 225 第26条：气泡内思考栏/工具栏收回内容宽度，不跟布局全宽撑满整屏；
-   短回复时不把气泡撑宽，长回复时不超过气泡内容宽。字号行距与正文一致。 */
-:is(.qj-ai-bubble,.qj-circle-tool-bubble)>.qj-model-reasoning,
-.qj-message-tool-trace{
-  inline-size:fit-content;
-  max-inline-size:min(100%,36ch);
+/* 第30条：折叠条是随文字宽的小条，不随气泡拉满；展开内容区可全宽。
+   225 只给 details fit-content 被旧层 .bubble .reasoning{width:100%;padding:10px 12px}
+   盖掉（已在 AppLegacyLayers 排除 qj-model-reasoning），长气泡里仍撑满留白多。 */
+:is(.qj-ai-bubble,.qj-circle-tool-bubble)>.qj-model-reasoning{
+  inline-size:auto;max-inline-size:100%;margin:0 0 .3em;
 }
-.qj-model-reasoning.reasoning>summary{min-block-size:0}
+.qj-model-reasoning.reasoning>summary{
+  display:inline-flex;inline-size:fit-content;max-inline-size:100%;
+  min-block-size:0;padding:1px .55em 1px .4em;gap:.3em;
+  border:var(--border-width) var(--border-style) var(--divider-color);
+  border-radius:var(--radius-pill);
+  font-size:.84em;line-height:1.35;
+}
+.qj-model-reasoning[open]>summary:has(.qj-reasoning-tools){padding-inline-end:1px}
+.qj-model-reasoning .qj-reasoning-chevron{inline-size:.95em;block-size:.95em;flex:none}
+.qj-model-reasoning>.qj-reasoning-body{margin-block-start:.35em}
 .qj-tool-trace-row{justify-content:flex-start}
 .qj-message-tool-trace li+li{margin-block-start:.25em}

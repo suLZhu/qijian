@@ -1410,7 +1410,7 @@ body.qj-base .qj-preview :is(
 ){margin-block-start:var(--ui-list-action-gap)}
 
 /* ---- 折叠箭头：summary 全局 flex，单枚 chevron 右置 ---- */
-body.qj-base :is(.qj-preview,.qj-dialog-card) details>summary:not(.memory-record-summary,.qj-usage-model-head){
+body.qj-base :is(.qj-preview,.qj-dialog-card) details:not(.qj-model-reasoning)>summary:not(.memory-record-summary,.qj-usage-model-head){
   display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;
   min-block-size:var(--ui-row-height);min-height:var(--ui-row-height);
   padding-block:6px;box-sizing:border-box;

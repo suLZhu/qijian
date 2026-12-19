@@ -35,14 +35,14 @@ export function MessageReasoning({source,onTranslate}:Props){
   return <details className="reasoning qj-model-reasoning">
     <summary>
       <QjChevron leading className="qj-reasoning-chevron"/><span className="qj-disclosure-label">思考过程</span>
-    </summary>
-    {onTranslate&&<div className="qj-reasoning-tools">
+    {onTranslate&&<span className="qj-reasoning-tools">
       {busy&&<span className="qj-reasoning-progress" role="status" aria-label="正在翻译">
         <i aria-hidden="true"/><i aria-hidden="true"/><i aria-hidden="true"/>
       </span>}
       <button data-icon-action="" type="button" className="qj-reasoning-translate" aria-label="翻译思考过程" title="翻译"
-        disabled={busy} onClick={()=>void translate()}><IconTranslate size={11}/></button>
-    </div>}
+        disabled={busy} onClick={event=>{event.preventDefault();event.stopPropagation();void translate()}}><IconTranslate size={11}/></button>
+    </span>}
+    </summary>
     <div className="qj-reasoning-body">
       <div><ReasoningParagraphs text={cleanupMessageText(source)}/></div>
       {result&&<div className="qj-reasoning-result" role={result.error?'status':undefined}><ReasoningParagraphs text={result.text}/></div>}
