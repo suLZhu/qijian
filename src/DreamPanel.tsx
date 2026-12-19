@@ -87,7 +87,7 @@ export function DreamPanel({person,conversations=[],onRun,onProfile,diagnostic=f
   const showDream=section!=='traits'
   const showTraits=section!=='dream'
   return <section className="memory-panel-section">
-    <h4>{diagnostic ? '做梦任务' : section==='traits' ? '画像与相处' : '夜梦回响 · 做梦'}</h4>
+    {diagnostic&&<h4>做梦任务</h4>}
     {showDream&&<><p role="status">{latestMode ? modeLabel[latestMode] : '等待检测运行模式'}{latest && ' · '+jobs[latest.status]}</p>
     {latest?.reason && <p>{latest.reason}</p>}</>}
     {error && <p role="alert">{error}</p>}

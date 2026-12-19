@@ -118,7 +118,6 @@ function AutoOrganizeCard({ person }: { person: string }) {
   return <section className="memory-auto" aria-label="自动整理">
     <div className="memory-auto-head">
       <div>
-        <b>自动整理</b>
         <small>服务器后台只去重和归档，不调用模型（需更新服务器）。</small>
       </div>
       <label className="memory-auto-switch">
@@ -328,7 +327,6 @@ function LocalAutoCard({ person, personMessages, onRun }: {
   return <section className="memory-auto" aria-label="自动整理">
     <div className="memory-auto-head">
       <div>
-        <b>自动整理</b>
         <small>自动整理只在本机运行。明确偏好或「请记住：…」默认直接进入记忆池，不调用模型。</small>
       </div>
       <label className="memory-auto-switch">

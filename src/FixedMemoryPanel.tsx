@@ -56,7 +56,6 @@ export function FixedMemoryPanel({canRestore}: {canRestore:()=>boolean}) {
   }
   if(!status)return null
   return <section className="memory-panel-section">
-    <h4>固定存储目录</h4>
     <p role="status">{status.bound ? status.path || 'Qijian_Memory' : '当前使用应用私有存储'}</p>
     {status.bound && !status.active && <p>选择恢复旧备份，或先创建备份以启用自动同步。</p>}
     {status.lastBackup && <p>最近校验通过的备份 · {new Date(status.lastBackup).toLocaleString('zh-CN')}</p>}
