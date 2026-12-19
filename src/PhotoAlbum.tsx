@@ -3,6 +3,7 @@ import {useEffect,useRef,useState} from 'react'
 import {addAlbumPhoto,albumAsset,ALBUM_UPDATED,editAlbumPhoto,listAlbum,type AlbumPhoto} from './albumStore.mjs'
 import {pushBackHandler} from './backStack.mjs'
 import {confirmDialog} from './uiDialog'
+import {DateField} from './ThemedFields'
 import {IconBack,IconChevronRight,IconPhoto,IconPlus} from './icons'
 import './PhotoAlbum.css'
 
@@ -44,7 +45,7 @@ function PhotoDetails({row,mutate}:{row:AlbumPhoto;mutate:(row:AlbumPhoto,patch:
       <button type="button" disabled={busy} onClick={()=>void save({trash:false})}>恢复照片</button>
     </div>:
       <form className="album-photo-form" onSubmit={event=>{event.preventDefault();void save({date,note})}}>
-        <label className="album-photo-date">照片日期 <input type="date" required value={date} onChange={event=>{setDraft(value=>({...value,date:event.target.value}));setSaved(false)}}/></label>
+        <div className="album-photo-date"><span>照片日期</span><DateField ariaLabel="照片日期" value={date} onChange={next=>{setDraft(value=>({...value,date:next}));setSaved(false)}}/></div>
         <ExpandableTextarea fieldLabel="照片备注" fieldClassName="album-note-field" rows={3} maxLength={500} value={note} placeholder="写点想记下来的事…" onChange={event=>{setDraft(value=>({...value,note:event.target.value}));setSaved(false)}}/>
         <div className="album-photo-actions">
           <button type="button" disabled={busy} onClick={()=>void save({pinned:!row.pinned})}>{row.pinned?'取消置顶':'置顶'}</button>

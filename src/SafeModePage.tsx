@@ -17,6 +17,9 @@ import { snapshotTierFromName, SNAPSHOT_TIERS } from './autoSnapshot.mjs'
 import { exitSafeMode, lastCrash, safeModeState } from './safeMode.mjs'
 import { backupFilesAvailable, deleteBackupFile, listBackupFiles, listBackupFilesStrict, readBackupFile, saveBackupFile } from './nativeSystem.mjs'
 import { LEGACY_MEMORY_KEY } from './memoryDatabase.mjs'
+import { confirmDialog } from './uiDialog'
+import { UiDialogHost } from './UiDialogHost'
+import './UiDialog.css'
 
 type BackupFile = { name: string; size: number; modifiedAt: number }
 
@@ -70,7 +73,7 @@ export default function SafeModePage() {
   async function restore(file: BackupFile) {
     if (busy) return
     if (!isLocalMode()) { setError('服务器模式请正常打开后在备份中心恢复，安全模式只恢复本机数据。'); return }
-    if (!window.confirm('用「' + file.name + '」覆盖当前整体数据？\n恢复前会先自动存一份当前数据的保险备份。')) return
+    if (!await confirmDialog({title:'恢复备份',message:'用「' + file.name + '」覆盖当前整体数据？\n恢复前会先自动存一份当前数据的保险备份。',confirmLabel:'恢复'})) return
     setBusy(file.name); setError(''); setMessage('')
     try {
       const read = readBackupFile(file.name)
@@ -107,7 +110,7 @@ export default function SafeModePage() {
     } finally { setBusy('') }
   }
 
-  return <main role="alert" className="startup-error">
+  return <><UiDialogHost/><main role="alert" className="startup-error">
     <h1>栖间安全模式</h1>
     <p>{reason || '主界面反复打开失败，先在这里把数据护住。'}不要卸载应用或清除数据，聊天和记忆都还在本机。</p>
     {crash && <pre>{new Date(crash.at).toLocaleString('zh-CN', { hour12: false })}{'\n'}{crash.message}</pre>}
@@ -132,5 +135,5 @@ export default function SafeModePage() {
     {native && !files.length && <p>本机还没有备份文件，先导出一份整体备份再试正常打开。</p>}
     {error && <p role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
-  </main>
+  </main></>
 }

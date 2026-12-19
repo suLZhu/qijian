@@ -1,0 +1,41 @@
+/* 37：与组件 iframe 选择器同一套样子，颜色只走主题变量。 */
+.qj-themed-field{
+  box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);
+  inline-size:100%;min-block-size:var(--ui-control-height,32px);padding:var(--space-1) var(--space-2);
+  border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);
+  background:var(--bg-surface);color:var(--text-primary);font:inherit;cursor:pointer;text-align:left;
+}
+.qj-pick-scrim{
+  position:fixed;inset:0;z-index:1300;display:grid;place-items:center;padding:var(--space-3);
+  box-sizing:border-box;background:var(--scrim);
+}
+.qj-pick-panel{
+  box-sizing:border-box;inline-size:min(92vw,340px);max-block-size:92dvh;overflow:auto;
+  background:var(--surface-elevated,var(--bg-surface));color:var(--text-primary);
+  border:var(--border-width) var(--border-style) var(--border-color);
+  border-radius:var(--radius-control);padding:14px;font-size:14px;
+}
+.qj-pick-title{font-size:15px;font-weight:650;margin:0 0 10px}
+.qj-pick-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.qj-pick-nav{display:flex;gap:6px}
+.qj-pick-nav button,.qj-pick-actions button{
+  appearance:none;border:1px solid var(--border-color);background:var(--bg-subtle);color:var(--text-primary);
+  border-radius:var(--radius-control);min-width:36px;min-height:36px;padding:4px 10px;font:inherit;cursor:pointer;
+}
+.qj-pick-week{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;color:var(--text-secondary);font-size:11px;text-align:center;margin-bottom:4px}
+.qj-pick-days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.qj-pick-cell{
+  appearance:none;border:1px solid transparent;background:transparent;color:var(--text-primary);
+  border-radius:var(--radius-control);min-height:38px;padding:4px 2px;font:inherit;cursor:pointer;
+}
+.qj-pick-cell[aria-pressed="true"]{background:var(--accent-color);color:var(--surface-elevated,var(--bg-surface));font-weight:650}
+.qj-pick-cell.qj-pick-today{border-color:var(--accent-color)}
+.qj-pick-list{display:grid;gap:2px;max-height:300px;overflow:auto}
+.qj-pick-option{
+  appearance:none;text-align:left;border:1px solid transparent;background:transparent;color:var(--text-primary);
+  border-radius:var(--radius-control);min-height:40px;padding:8px 10px;font:inherit;cursor:pointer;
+}
+.qj-pick-option[aria-pressed="true"]{background:var(--bg-subtle);border-color:var(--accent-color);font-weight:650}
+.qj-pick-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+.qj-pick-prev svg,.qj-pick-prev img{transform:rotate(180deg)}
+.qj-pick-nav .qj-icon{display:grid;place-items:center}

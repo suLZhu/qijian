@@ -1,3 +1,4 @@
+import {pickerBootstrap,pickerStyle} from './widgetPicker.mjs'
 export const sampleWidget=Object.freeze({
   html:'<p>便利贴</p><textarea data-input="note" aria-label="便签"></textarea><button data-action="save">保存</button><small data-output="status"></small>',
   css:'textarea{box-sizing:border-box;width:100%;resize:vertical;background:var(--field);color:var(--ink);border:1px solid var(--line)} p{margin:0 0 4px}',
@@ -77,7 +78,7 @@ export function prepareSandboxMarkup(source,sanitize,doc=document){
 // This bootstrap only assigns stylesheet text and media within the iframe.
 const encode=value=>JSON.stringify(value).replace(/</g,'\\u003c')
 export function sandboxDocument({html,css,js,token,theme,realtime=false,embeddedStyles=[]}){
-  const variables=Object.entries(theme).filter(([key,value])=>/^--(ink|surface|line|field|muted|font-family|radius|widget-page-background)$/.test(key)&&typeof value==='string'&&!/[{};<>&]/.test(value))
+  const variables=Object.entries(theme).filter(([key,value])=>/^--(ink|surface|panel|accent|line|field|muted|font-family|radius|widget-page-background)$/.test(key)&&typeof value==='string'&&!/[{};<>&]/.test(value))
     .map(([key,value])=>key+':'+value).join(';')
   const worker=`
   const pending=new Map();let sequence=0;let eventSequence=0;let actionHandler,commandHandler,activeClick;
@@ -88,7 +89,13 @@ export function sandboxDocument({html,css,js,token,theme,realtime=false,embedded
     postMessage({kind:'realtime',event:kind,clickId:click,id:++eventSequence,state});
     return true;
   };
+  const dialogs=new Map();let dialogSequence=0;
+  const dialog=(kind,message,initial)=>new Promise(resolve=>{const id=++dialogSequence;dialogs.set(id,resolve);postMessage({kind:'dialog',id,dialog:kind,message:String(message??''),initial:String(initial??'')});});
+  self.alert=message=>{void dialog('alert',message);};
+  self.confirm=message=>{void dialog('confirm',message);return false;};
+  self.prompt=(message,initial)=>{void dialog('prompt',message,initial);return null;};
   self.qijian=Object.freeze({get:key=>send('get',key),set:(key,value)=>send('set',key,value),context:()=>send('context'),
+    alert:message=>dialog('alert',message),confirm:message=>dialog('confirm',message),prompt:(message,initial)=>dialog('prompt',message,initial),
     render:(key,value)=>postMessage({kind:'render',key,value:String(value)}),onAction:callback=>{actionHandler=callback;},
     emit:(kind,state)=>emit(activeClick,kind,state),onCommand:callback=>{commandHandler=callback;}});
   self.addEventListener('message',event=>{
@@ -99,13 +106,14 @@ export function sandboxDocument({html,css,js,token,theme,realtime=false,embedded
       return;
     }
     if(m?.kind==='command'){try{Promise.resolve(commandHandler?.(m.command)).catch(()=>{});}catch{}return;}
+    if(m?.kind==='dialog-result'){const resolve=dialogs.get(m.id);if(resolve){dialogs.delete(m.id);resolve(m.value);}return;}
     const item=pending.get(m?.id);if(!item)return;pending.delete(m.id);
     if(m.ok)item.resolve(m.value);else item.reject(Error(m.error));
   });
   `+js
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'">
-<style>:root{${variables}}body{margin:0;padding:5px;background:var(--widget-page-background,var(--surface));color:var(--ink);font:12px var(--font-family,system-ui)}button{color:inherit;background:var(--field);border:1px solid var(--line);border-radius:var(--radius,0px)}</style>
+<style>:root{${variables}}body{margin:0;padding:5px;background:var(--widget-page-background,var(--surface));color:var(--ink);font:12px var(--font-family,system-ui)}button{color:inherit;background:var(--field);border:1px solid var(--line);border-radius:var(--radius,0px)}${pickerStyle}</style>
 <script>
 for(const block of ${encode([...embeddedStyles,{css,media:''}])}){
   if(!block.css)continue;
@@ -115,7 +123,7 @@ for(const block of ${encode([...embeddedStyles,{css,media:''}])}){
   document.head.appendChild(style);
 }
 </script></head>
-<body>${html}<script>
+<body>${html}<script>${pickerBootstrap}</script><script>
 const token=${encode(token)}, channel='qijian-widget-v1', realtimeChannel='qijian-widget-realtime-v1',realtime=${realtime===true};
 const blob=URL.createObjectURL(new Blob([${encode(worker)}],{type:'text/javascript'}));
 const worker=new Worker(blob); URL.revokeObjectURL(blob);
@@ -133,6 +141,11 @@ worker.onmessage=event=>{
   const m=event.data;
   if(m?.kind==='request'){parent.postMessage({channel,token,id:m.id,op:m.op,key:m.key,value:m.value},'*');return;}
   if(m?.kind==='render'&&typeof m.key==='string'&&typeof m.value==='string')render(m.key,m.value);
+  if(m?.kind==='dialog'&&['alert','confirm','prompt'].includes(m.dialog)){
+    window.__qijianPicker?.dialog(m.dialog,String(m.message||'').slice(0,2000),String(m.initial||'').slice(0,500),
+      value=>worker.postMessage({kind:'dialog-result',id:m.id,value}));
+    return;
+  }
   if(realtime&&m?.kind==='realtime'){
     const click=clicks.get(m.clickId);
     if(!click||Date.now()-click.at>10000||!['user_action','game_finished'].includes(m.event)||click.used.has(m.event))return;

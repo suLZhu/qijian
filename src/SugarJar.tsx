@@ -4,6 +4,7 @@ import {ChatHtmlPreview} from './ChatHtmlPreview'
 import {writeClipboardText} from './nativeSystem.mjs'
 import {readSugarJar,removeSugarCard,saveSugarCard,type SugarCard,type SugarCardInput} from './sugarJar.mjs'
 import {confirmDialog} from './uiDialog'
+import {SelectField} from './ThemedFields'
 import './SugarJar.css'
 
 type Assistant={id:string;name:string}
@@ -41,7 +42,7 @@ export function SugarJar({owner,assistants}:{owner:string;assistants:Assistant[]
     )}</div>}
     {draft?<form className="qj-sugar-form" onSubmit={save}>
       <label>卡片名称<input maxLength={64} value={draft.title} onChange={e=>setDraft({...draft,title:e.currentTarget.value})}/></label>
-      <label>类型<select value={draft.kind} onChange={e=>setDraft({...draft,kind:e.currentTarget.value==='html'?'html':'code'})}><option value="code">代码片段</option><option value="html">HTML 动画</option></select></label>
+      <label>类型<SelectField ariaLabel="类型" value={draft.kind} options={[{value:'code',label:'代码片段'},{value:'html',label:'HTML 动画'}]} onChange={next=>setDraft({...draft,kind:next==='html'?'html':'code'})}/></label>
       <ExpandableTextarea fieldLabel="源码" required maxLength={40000} value={draft.source} spellCheck={false} onChange={e=>setDraft({...draft,source:e.currentTarget.value})}/>
       <div className="qj-sugar-actions"><button type="button" onClick={()=>setDraft(null)}>取消</button><button type="submit">保存</button></div>
     </form>:card?<article className="qj-sugar-card" key={card.id}>
