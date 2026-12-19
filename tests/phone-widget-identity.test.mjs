@@ -105,3 +105,15 @@ test('219 添加组件无确认直接生成',()=>{
   const {items}=change(before,{operation:'create',title:'自动组件'},{html:'<b>x</b>'},undefined,()=>'auto1')
   assert.equal(items.at(-1).state.title,'自动组件')
 })
+
+test('224 create 空定位占位放行：空 id/name + slot:1 建五子棋成功',()=>{
+  const before=records()
+  const {id,items}=change(before,{operation:'create',id:'',name:'',slot:1,title:'五子棋'},undefined,'gomoku',()=>'gomoku-new')
+  assert.equal(id,'gomoku-new')
+  assert.equal(items.at(-1).state.game,'gomoku')
+  const html=change(before,{operation:'create',id:'  ',name:'',slot:3,title:'占位组件'},{html:'<b>x</b>'},undefined,()=>'n3')
+  assert.equal(html.items.at(-1).state.title,'占位组件')
+  // 非空 id 仍拦（防把更新误写成新建），更新定位照常
+  assert.throws(()=>change(before,{operation:'create',id:'bb',title:'误新建'},{html:'<b>x</b>'}),/不可指定/)
+  assert.equal(change(before,{operation:'update',slot:1,title:'新纸牌'}).id,'bb')
+})

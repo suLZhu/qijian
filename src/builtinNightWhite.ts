@@ -2,8 +2,9 @@ import {normalizeThemePack} from './themePack.mjs'
 
 export const NIGHT_WHITE_THEME_ID='qijian-night-white'
 
+let cached:ReturnType<typeof normalizeThemePack>|undefined
 export async function loadBuiltInNightWhite(){
-  return normalizeThemePack({
+  return cached??=normalizeThemePack({
     id:NIGHT_WHITE_THEME_ID,name:'夜白',description:'黑底冷白线条',
     tokens:{
       'home-layout':'night-white',

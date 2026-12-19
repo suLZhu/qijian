@@ -6,15 +6,16 @@ const css=name=>readFileSync(new URL(`../src/${name}`,import.meta.url),'utf8')
 const src=name=>readFileSync(new URL(`../src/${name}`,import.meta.url),'utf8')
 
 // 207 小手机 UI 精修：顾惟真机规格逐字锁定，防回归成悬浮胶囊/裸飘/分页点。
-test('paper index tabs sit upper-right, flush to edge, plain 212 border',()=>{
+test('paper index tabs sit upper-right, flush to edge, 224 rounded-left no frame',()=>{
   const phone=css('PhoneSpace.css')
   const tabs=phone.match(/\.mini-space-tabs\{([^}]*)\}/)[1]
   const top=Number(tabs.match(/top:(\d+)%/)[1])
   assert.ok(top>=18&&top<=22,`tab top ${top}% outside 18-22%`)
   assert.match(tabs,/right:0/)
-  assert.match(phone,/\.qj-preview \.mini-space-tabs button\.mini-space-tab\{width:16px;height:60px;border:1px solid var\(--skin-line-color/)
-  assert.match(phone,/button\.mini-space-tab\.is-active\{width:20px;background-color:transparent;[^}]*font-weight:700/)
-  assert.match(phone,/button\.mini-space-tab\.is-active::after\{[^}]*inline-size:3px;block-size:18px/)
+  assert.match(phone,/\.qj-preview \.mini-space-tabs button\.mini-space-tab\{width:13px;height:60px;border:none;border-radius:14px 0 0 14px/)
+  assert.match(phone,/button\.mini-space-tab\.is-active\{width:18px;background:var\(--mini-tab-bg[^}]*font-weight:700/)
+  assert.doesNotMatch(phone,/button\.mini-space-tab\.is-active::after/)
+  assert.doesNotMatch(phone,/mini-space-tab\.is-active \.mini-space-tab-dot\{box-shadow/)
   assert.match(phone,/\.mini-space-dot\{[^}]*animation:mini-space-breathe/)
   assert.match(phone,/\.mini-space-tabs\[data-folder-open\]\{visibility:hidden/)
 })
@@ -57,13 +58,13 @@ test('mini phone page has no bottom pagination dots',()=>{
   assert.match(layout,/const rootSwipe=showMainNav&&/)
 })
 
-test('221 tabs are narrow rectangles and the dock splits evenly',()=>{
+test('224 tabs are narrower rounded-left, active only longer, dock splits evenly',()=>{
   const phone=css('PhoneSpace.css')
-  assert.match(phone,/button\.mini-space-tab\{width:16px;height:60px;[^}]*border-radius:3px 0 0 3px/)
+  assert.match(phone,/button\.mini-space-tab\{width:13px;height:60px;[^}]*border-radius:14px 0 0 14px/)
   // 底栏左右对称出血+对称内边距，五等分不再被右侧签区留白挤偏
   assert.match(phone,/\.mini-phone \.phone-launcher-dock\{margin-inline:-12px -28px;padding:8px 12px /)
   assert.match(phone,/\.phone-launcher-dock\{[^}]*grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/)
   const base=css('base-layout.css')
-  assert.match(base,/\.mini-space-tabs button\.mini-space-tab\{inline-size:16px!important;block-size:60px!important;[^}]*border-radius:3px 0 0 3px!important\}/)
-  assert.match(base,/\.mini-space-tabs button\.mini-space-tab\.is-active\{inline-size:20px!important/)
+  assert.match(base,/\.mini-space-tabs button\.mini-space-tab\{inline-size:13px!important;block-size:60px!important;[^}]*border:none!important;border-radius:14px 0 0 14px!important\}/)
+  assert.match(base,/\.mini-space-tabs button\.mini-space-tab\.is-active\{inline-size:18px!important/)
 })

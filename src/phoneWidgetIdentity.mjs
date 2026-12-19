@@ -73,8 +73,12 @@ function matchWidget(items,order,{id,name,slot,title}){
 /** Updates have exactly one target and never fall back to creation. */
 export function changePhoneWidget(items,order,request,config,game,registry,makeId=()=>crypto.randomUUID()){
   if(!request||typeof request!=='object'||Array.isArray(request))throw Error('互动图标参数无效')
-  const {operation,id,slot}=request
-  const title=optionalTitle(request.title),name=optionalTitle(request.name)
+  const {operation,slot}=request
+  // 224：模型常把定位参数填空占位（id/name 空串、slot 默认 1）；
+  // 空值视为未指定，create 时 slot 定位无意义直接忽略，不再误报。
+  const id=typeof request.id==='string'&&request.id.trim()?request.id:undefined
+  const title=optionalTitle(request.title)
+  const name=typeof request.name==='string'&&!request.name.trim()?undefined:optionalTitle(request.name)
   // 图标完全可选：可传 emoji/icon 自选，不填由桌面自动生成占位（219）。
   const emojiRaw=request.emoji??request.icon
   if(emojiRaw!==undefined&&(typeof emojiRaw!=='string'||emojiRaw.trim().length>8))throw Error('emoji 需为 8 字以内的字符串，也可以不填')
@@ -82,7 +86,7 @@ export function changePhoneWidget(items,order,request,config,game,registry,makeI
   const patch=widgetConfigPatch(config)
   if(game!==undefined&&game!=='gomoku')throw Error('不支持的内置互动类型')
   if(operation==='create'){
-    if(id!==undefined||name!==undefined||slot!==undefined)throw Error('新建时不可指定已有图标')
+    if(id!==undefined||name!==undefined)throw Error('新建时不可指定已有图标（id/name 是更新定位；新建不用填，slot 会被忽略）')
     if(!title)throw Error('新建组件需要名称 title；图标可选，不填自动生成，也可传 emoji 自选')
     if(!game&&!patch?.html)throw Error('新建组件需要内容：html（自定义）或 game=gomoku（内置五子棋）；图标可选，不填自动生成')
     if(game&&patch)throw Error('内置棋盘不接受网页代码')

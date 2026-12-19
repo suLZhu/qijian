@@ -962,8 +962,8 @@ body .qj-preview .workflow-editor-actions{display:flex;gap:var(--ui-row-gap)}
 body .qj-preview .workflow-editor-actions>button{flex:1;block-size:var(--ui-control-height);min-block-size:var(--ui-control-height)}
 
 /* 素胚几何锁：旧页面散写大圆角一律压回骨架半径（圆形头像/开关滑块/
-   发送与图标圆钮/状态点为骨架例外） */
-body.qj-base .qj-preview :is(button,input,select,textarea):not(.qj-switch,.ui-switch,.mcp-card-switch,.tray-switch,.binding-switch,.life-workflow-switch,.qj-send,.qj-icon,.msg-check,.chat-display-option input,.settings-form-switch input,.syscap-row input,.memory-auto-switch input,.vendor-config-switch input,.tool-dash-auto input,.update-auto input,.backup-auto-toggle input,.mep-tool-row input,.injection-check input){
+   发送与图标圆钮/状态点/小手机侧签左圆角为骨架例外） */
+body.qj-base .qj-preview :is(button,input,select,textarea):not(.mini-space-tab,.qj-switch,.ui-switch,.mcp-card-switch,.tray-switch,.binding-switch,.life-workflow-switch,.qj-send,.qj-icon,.msg-check,.chat-display-option input,.settings-form-switch input,.syscap-row input,.memory-auto-switch input,.vendor-config-switch input,.tool-dash-auto input,.update-auto input,.backup-auto-toggle input,.mep-tool-row input,.injection-check input){
   border-radius:2px!important;
 }
 body.qj-base .qj-preview :is(.setting-card,.settings-inner-card,.settings-module-card,.backup-status,.backup-auto-card,.backup-big,.usage-panel,.project-card,.project-create,.emoji-panel,.chat-config-panel){
@@ -1192,17 +1192,17 @@ body .qj-preview .soft-select:is(.qj-select-wide,.is-wide,[data-wide]){
    只压在 16 边距带上（超出部分 ≤4px 且半透明），不侵入正文 */
 body .qj-preview .mini-space-tabs{right:0;gap:var(--ui-tab-item-gap)}
 body .qj-preview .mini-space-tabs button.mini-space-tab{
-  inline-size:16px!important;block-size:60px!important;
-  min-inline-size:16px!important;min-block-size:60px!important;
-  padding:0!important;border:1px solid var(--skin-line-color)!important;border-inline-end:0!important;
-  border-radius:3px 0 0 3px!important;
-  background:color-mix(in srgb,var(--skin-bg-overlay) 78%,transparent)!important;
+  inline-size:13px!important;block-size:60px!important;
+  min-inline-size:13px!important;min-block-size:60px!important;
+  padding:0!important;border:none!important;
+  border-radius:14px 0 0 14px!important;
+  background:color-mix(in srgb,var(--mini-tab-bg,var(--skin-bg-overlay)) 86%,var(--skin-text-secondary))!important;
   color:var(--skin-text-secondary)!important;box-shadow:none!important;
 }
 body .qj-preview .mini-space-tabs button.mini-space-tab.is-active{
-  inline-size:20px!important;min-inline-size:20px!important;
+  inline-size:18px!important;min-inline-size:18px!important;
+  background:var(--mini-tab-bg,var(--skin-bg-overlay))!important;
   color:var(--skin-text-primary)!important;font-weight:700;
-  border-color:var(--skin-line-active)!important;
 }
 body .qj-preview .mini-space-canvas{padding:16px}
 body .shell .mobile-menu-toggle.sidebar-edge-handle{
@@ -1320,9 +1320,9 @@ body .qj-preview .mini-space-tabs{right:0!important;transform:none!important}
 body .qj-preview .mini-space-tabs button.mini-space-tab{box-sizing:border-box;flex:none}
 /* 把手图标 12px；噗叽小猪是把手美术本身（33×29），不按图标压小。 */
 body .qj-preview .qj-shade-handle :is(svg,.ui-icon-image):not(.qj-shade-pig-trigger svg){inline-size:12px!important;block-size:12px!important}
-/* 221 索引签再收窄：16/20 宽 × 60 高，长方形直角带 3px 弧度。 */
-body .qj-preview .mini-space-tabs button.mini-space-tab{inline-size:16px!important;block-size:60px!important;min-inline-size:16px!important;min-block-size:60px!important;border-radius:3px 0 0 3px!important}
-body .qj-preview .mini-space-tabs button.mini-space-tab.is-active{inline-size:20px!important;min-inline-size:20px!important}
+/* 224 索引签：13/18 宽 × 60 高，贴右缘左端大圆角，无框，选中只变长。 */
+body .qj-preview .mini-space-tabs button.mini-space-tab{inline-size:13px!important;block-size:60px!important;min-inline-size:13px!important;min-block-size:60px!important;border:none!important;border-radius:14px 0 0 14px!important}
+body .qj-preview .mini-space-tabs button.mini-space-tab.is-active{inline-size:18px!important;min-inline-size:18px!important}
 /* 213: 邮票是会话入口，恢复显示（标题+日期行式入口） */
 /* 212 自查修正3：保存配置白字、Token选中断角黑线 */
 body .qj-preview .media-settings-actions>button:first-child{color:var(--skin-accent-text)!important}
@@ -1361,6 +1361,12 @@ body.qj-base .qj-preview :is(.ui-tabs-secondary,.vendor-tabs,.vendor-add-tabs,.m
 body.qj-base .qj-preview :is(.ui-tabs-secondary,.vendor-tabs,.vendor-add-tabs,.mep-tabs,.emoji-picker-tabs,.library-filter-tabs,.qj-token-periods) button{
   block-size:var(--ui-tab-secondary-height);min-block-size:var(--ui-tab-secondary-height);
   min-height:var(--ui-tab-secondary-height);padding:0 6px;background:transparent!important;
+}
+/* 224 Token 周期选中态：浅 accent 底 + 2px 下划线 + 加粗，一眼看出点中哪个 */
+body.qj-base .qj-preview .qj-token-periods button[aria-selected="true"]{
+  background:color-mix(in srgb,var(--skin-accent) 14%,transparent)!important;
+  box-shadow:inset 0 -2px 0 var(--skin-line-active);
+  color:var(--skin-text-primary);font-weight:700;
 }
 /* 双层页签：上层只留2px层间，下层负责到首内容的10px */
 body.qj-base .qj-preview :is(.qj-settings-tabs,.ap-tabs,.ui-tabs-primary,.workflow-assistant-strip):has(+ :is(.ui-tabs-secondary,.vendor-tabs,.library-filter-tabs,.qj-token-periods,.workflow-tabs,.settings-detail,.vendor-card,.resource-library)){

@@ -53,7 +53,8 @@ function KiteTail(){
  * 全局 .qj-no-chevron::before{content:none!important}（base-layout）会把
  * 伪元素线整条杀掉，真机上只剩看不见的可点空白、点开才是文字块
  * （2026-12-19 真机清单 14 根因）。风筝内联 SVG 在部分 Android WebView
- * 也不稳定渲染，只作装饰；线与题字不依赖它。
+ * 也不稳定渲染，只作装饰。224：不要「工作流·触发」题字与底色块，
+ * 就是一串虚线连着小风筝，透明底无边缘痕迹（顾惟真机反馈）。
  */
 export function ChatTaskLine({label,caption,children,kiteKey}:{label:string;caption?:string;children:ReactNode;kiteKey?:string}){
   const kite=kiteKey!==undefined
@@ -61,12 +62,10 @@ export function ChatTaskLine({label,caption,children,kiteKey}:{label:string;capt
   return <details className={'qj-chat-workflow qj-no-chevron'+(kite?' qj-chat-workflow-kite':'')}>
     <summary className="qj-no-chevron" data-no-chevron="" aria-label={label} title={label} data-kite-path={kite?variant:undefined}>
       <span className="qj-task-line-visual">
-        <span className="qj-task-line-rule" aria-hidden="true"/>
-        {kite&&<KiteThread side={0} variant={variant}/>}
+        {kite?<><KiteThread side={0} variant={variant}/><KiteTail/></>
+        :<><span className="qj-task-line-rule" aria-hidden="true"/>
         <span className="qj-task-line-caption">{caption||label}</span>
-        {kite&&<KiteThread side={1} variant={variant}/>}
-        <span className="qj-task-line-rule" aria-hidden="true"/>
-        {kite&&<KiteTail/>}
+        <span className="qj-task-line-rule" aria-hidden="true"/></>}
       </span>
     </summary>
     <div className="qj-chat-workflow-text">{children}</div>

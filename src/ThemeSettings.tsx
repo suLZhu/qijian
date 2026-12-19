@@ -1,9 +1,9 @@
 import {Capacitor} from '@capacitor/core'
 import {launcherVariantForTheme} from './themeLauncher.mjs'
 import {UiRange} from './UiRange'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_THEME, THEMES, type ThemePrefs } from './theme'
-import { getActivePackId, loadThemePacks, packFromZip, parseThemePack, removeThemePack, setActivePack, upsertThemePack, applyPackVars, type ThemePack } from './themePack.mjs'
+import { getActivePackId, loadThemePacks, packFromZip, parseThemePack, removeThemePack, setActivePack, upsertThemePack, applyPackVars, warmThemePackAssets, type ThemePack } from './themePack.mjs'
 import './ThemeSettings.css'
 import {BUILTIN_THEME_PACKS,builtInThemePack} from './builtinRadio'
 import { IconTrash } from './icons'
@@ -19,6 +19,15 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
   const [notice, setNotice] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
   const selection = useRef(0)
+
+  // 224：进主题页就空闲预载内置包（蜡笔/电台 zip 解包+图片转 data URL
+  // 不压在点击上），点切换时直接应用。失败静默，点击时照常重试报错。
+  useEffect(()=>{
+    const idle=(window as any).requestIdleCallback as ((cb:()=>void)=>number)|undefined
+    const run=()=>{for(const preset of BUILTIN_THEME_PACKS)void preset.load().then(warmThemePackAssets).catch(()=>{})}
+    const id=idle?idle(run):window.setTimeout(run,300)
+    return ()=>{if(idle)(window as any).cancelIdleCallback?.(id);else window.clearTimeout(id)}
+  },[])
 
   const update = (patch: Partial<ThemePrefs>) => onChange({ ...value, ...patch })
 

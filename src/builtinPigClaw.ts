@@ -2,8 +2,9 @@ import {normalizeThemePack} from './themePack.mjs'
 
 export const PIG_CLAW_THEME_ID='qijian-pig-claw'
 
+let cached:ReturnType<typeof normalizeThemePack>|undefined
 export async function loadBuiltInPigClaw(){
-  return normalizeThemePack({
+  return cached??=normalizeThemePack({
     id:PIG_CLAW_THEME_ID,
     name:'噗叽抓娃娃',
     description:'奶油色、毛绒娃娃和一台可以玩的小机器',

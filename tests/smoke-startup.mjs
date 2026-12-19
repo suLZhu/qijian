@@ -286,8 +286,9 @@ try {
   assert(phoneGeom.tabs.every(tab=>tab.rightGap===0&&tab.hit),'index tabs should be flush right and tappable: '+JSON.stringify(phoneGeom.tabs))
   // 208：把手不在签区——与三签零重叠且自身中心可点。
   assert(phoneGeom.handle&&!phoneGeom.handleOverlapsTab&&phoneGeom.handle.hit,'quick handle should avoid the tab column and stay tappable: '+JSON.stringify(phoneGeom.handle))
-  // 223 条目6：侧签再窄（选中 20 / 未选 16，长方形小弧度）。
-  assert(phoneGeom.tabs[0].width>=19&&phoneGeom.tabs[0].width<=21&&phoneGeom.tabs[1].width>=15&&phoneGeom.tabs[1].width<=17,'tab widths off spec: '+JSON.stringify(phoneGeom.tabs))
+  // 224 条目17：侧签再窄（选中 18 / 未选 13，左端大圆角、无框）。
+  assert(phoneGeom.tabs[0].width>=17&&phoneGeom.tabs[0].width<=19&&phoneGeom.tabs[1].width>=12&&phoneGeom.tabs[1].width<=14,'tab widths off spec: '+JSON.stringify(phoneGeom.tabs))
+  assert(phoneGeom.tabs.every(tab=>tab.radius.startsWith('14px')),'tab left radius off spec: '+JSON.stringify(phoneGeom.tabs))
   assert(phoneGeom.game.top>=phoneGeom.cal.bottom,'games card should stack below calendar card')
   assert(phoneGeom.cal.rightGap>=24&&phoneGeom.game.rightGap>=24,'cards should keep right clearance for tabs: '+JSON.stringify(phoneGeom))
   await page.click('[data-space-tab="space_1"]')

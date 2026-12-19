@@ -171,12 +171,16 @@ export function parseThemePack(text) {
   return normalizeThemePack(data)
 }
 
+let packsCacheRaw, packsCacheList
 export function loadThemePacks(storage = globalThis.localStorage) {
   try {
     const raw = storage?.getItem(PACKS_KEY)
+    if (storage === globalThis.localStorage && raw === packsCacheRaw && packsCacheList) return packsCacheList
     const list = raw ? JSON.parse(raw) : []
     if (!Array.isArray(list)) return []
-    return list.map((p) => { try { return normalizeThemePack(p) } catch { return null } }).filter(Boolean)
+    const packs = list.map((p) => { try { return normalizeThemePack(p) } catch { return null } }).filter(Boolean)
+    if (storage === globalThis.localStorage) { packsCacheRaw = raw; packsCacheList = packs }
+    return packs
   } catch { return [] }
 }
 
@@ -396,12 +400,14 @@ export function applyPackVars(pack, fallback){
   for(const key of SKELETON_GEOMETRY_DROP)delete vars[key]
   Object.assign(vars,SKELETON_GEOMETRY_VARS)
   for(const [key,value] of Object.entries(SKIN_BRIDGE_VARS))if(!(key in vars))vars[key]=value
-  for(const key of new Set([...PACK_VAR_NAMES,...appliedThemeKeys]))if(!(key in vars))root.style.removeProperty(key)
+  for(const key of new Set([...PACK_VAR_NAMES,...appliedThemeKeys]))if(!(key in vars)&&root.style.getPropertyValue?.(key))root.style.removeProperty(key)
   appliedThemeKeys=new Set(Object.keys(vars))
   applyPackFont(pack)
   // The document scope covers page shells and body-level dialogs alike. A
   // partial pack overrides its own values, not the active built-in fallback.
-  for(const [key,value] of Object.entries(vars)) root.style.setProperty(key,value)
+  // 224 差分写入：一次切换会 apply 两次（设置页即时 + App effect），
+  // 值没变的变量不重写，第二次近乎零成本，也少触发样式失效。
+  for(const [key,value] of Object.entries(vars))if(root.style.getPropertyValue?.(key)!==String(value))root.style.setProperty(key,value)
   globalThis.document.body?.classList.toggle('has-pack',!!pack)
   void applyDerivedPalette(pack)
 }
@@ -416,10 +422,34 @@ function applyPackFont(pack,id=FONT_STYLE_ID){
   if(pack?.font?.src){
     if(!el){el=doc.createElement('style');el.id=id;doc.head.appendChild(el)}
     // JSON quoting keeps the supplied data URL one CSS string.
-    el.textContent='@font-face{font-family:'+packedFontFamily(pack)+';src:url('+JSON.stringify(pack.font.src)+');font-display:swap}'
+    const css='@font-face{font-family:'+packedFontFamily(pack)+';src:url('+JSON.stringify(pack.font.src)+');font-display:swap}'
+    if(el.textContent!==css)el.textContent=css
   }else if(el){el.remove()}
 }
 export function applyAssistantPackFont(pack){applyPackFont(pack,ASSISTANT_FONT_STYLE_ID)}
+
+// 224 空闲预热：内置包解包后把图标/装饰图/字体先解码进缓存，
+// 点击切换时不再首帧解码几十张 data URL 图与 MB 级字体。
+const warmedPacks=new Set()
+export function warmThemePackAssets(pack){
+  const doc=globalThis.document
+  if(!doc||!pack||warmedPacks.has(pack.id))return
+  warmedPacks.add(pack.id)
+  const urls=new Set()
+  for(const value of Object.values(pack.icons||{}))if(typeof value==='string'&&value.startsWith('data:image'))urls.add(value)
+  for(const value of Object.values(pack.tokens||{})){
+    const match=typeof value==='string'&&/url\(\s*["']?(data:image[^"')]+)["']?\s*\)/.exec(value)
+    if(match)urls.add(match[1])
+  }
+  if(pack.background?.image?.startsWith?.('data:image'))urls.add(pack.background.image)
+  for(const url of urls){const img=new Image();img.src=url;img.decode?.().catch(()=>{})}
+  if(pack.font?.src&&globalThis.FontFace&&doc.fonts){
+    try{
+      const face=new FontFace(packedFontFamily(pack),'url('+JSON.stringify(pack.font.src)+')')
+      doc.fonts.add(face);void face.load().catch(()=>{})
+    }catch{/* 预热失败不影响切换 */}
+  }
+}
 
 // ── ZIP 美化包：pack.json + 同目录资源（图片 / 字体）──
 const MIME_BY_EXT = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf' }
@@ -539,7 +569,17 @@ async function imageAverageRgb(src) {
 }
 
 let paletteSeq = 0
+let paletteCache
 export async function applyDerivedPalette(pack) {
+  const cacheKey=pack?(pack.id||'')+'|'+(pack.background?.color||'')+'|'+(pack.background?.image?pack.background.image.length+':'+pack.background.image.slice(-64):''):''
+  // 同包重 apply 时 applyPackVars 已把派生变量摘掉，缓存命中也要差分写回，
+  // 只是省掉图片取色解码。
+  if(paletteCache?.key===cacheKey){
+    const root=globalThis.document?.documentElement
+    if(root)for(const [k,v] of paletteCache.entries)if(root.style.getPropertyValue?.(k)!==String(v))root.style.setProperty(k,v)
+    globalThis.document?.body?.classList.toggle('pack-dark',paletteCache.dark)
+    return paletteCache.palette
+  }
   const seq = ++paletteSeq
   const bg = pack?.background
   if (!bg) { globalThis.document?.body?.classList.remove('pack-dark'); return null }
@@ -553,7 +593,9 @@ export async function applyDerivedPalette(pack) {
   if (!root) return null
   const explicit = packCssVars(pack)
   const derived=packCssVars({tokens:Object.fromEntries(Object.entries(designAliases).map(([key,legacy])=>[legacy,palette['--'+key]||palette[({pageBg:'--page-bg',accentContrast:'--accent-contrast'})[legacy]||'--'+legacy]]).filter(([,v])=>v))})
-  for (const [k, v] of Object.entries({...palette,...derived})) if (k !== 'mode' && !(k in explicit)) root.style.setProperty(k, v)
+  const entries=Object.entries({...palette,...derived}).filter(([k])=>k!=='mode'&&!(k in explicit))
+  for (const [k, v] of entries) if (root.style.getPropertyValue?.(k)!==String(v)) root.style.setProperty(k, v)
   globalThis.document.body?.classList.toggle('pack-dark', palette.mode === 'dark')
+  paletteCache={key:cacheKey,entries,dark:palette.mode==='dark',palette}
   return palette
 }

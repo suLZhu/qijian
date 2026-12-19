@@ -89,7 +89,7 @@ const ThemeSettings = lazy(() => import('./ThemeSettings').then(module => ({ def
 import './ThemePage.css'
 import {syncNativeAppTheme} from './nativeAppTheme'
 import {CRAYON_THEME_ID} from './builtinCrayon'
-import {builtInThemePack} from './builtinRadio'
+import {BUILTIN_THEME_PACKS,builtInThemePack} from './builtinRadio'
 import {syncThemeLauncherIcon,syncThemeFavicon} from './themeLauncher.mjs'
 import { DEFAULT_THEME,themeStyle,type ThemePrefs,type CustomAssets,EMPTY_ASSETS } from './theme'
 import { ENABLE_THEME_SKINS,plainBaseStyle } from './plainBase'
@@ -135,7 +135,7 @@ import { GUIDE_BRIEF, GUIDE_MARKDOWN } from './guide.mjs'
 import { splitGuideSections } from './guideSections.mjs'
 import { OFFICIAL_RELEASES_API, evaluateUpdate } from './appUpdate.mjs'
 import { applyWebUpdate, compareVersions, currentBundle, liveUpdateSupported, notifyAppReady, resetToBuiltin } from './liveUpdate.mjs'
-import { themeWindowArt, applyPackVars, getActivePackId, retireBuiltInGingerbreadSelection, loadThemePacks, normalizeThemePack, setActivePack as setStoredActivePack, upsertThemePack, type ThemePack } from './themePack.mjs'
+import { themeWindowArt, applyPackVars, warmThemePackAssets, getActivePackId, retireBuiltInGingerbreadSelection, loadThemePacks, normalizeThemePack, setActivePack as setStoredActivePack, upsertThemePack, type ThemePack } from './themePack.mjs'
 type WorkspaceConfig = {
   person: string
   root: string
@@ -862,6 +862,13 @@ export default function App() {
     return ()=>window.clearTimeout(timer)
   },[])
   const [activePack,setActivePack]=useState<ThemePack|null>(()=>{const id=getActivePackId();return loadThemePacks().find(p=>p.id===id)||null})
+  useEffect(()=>{
+    if(!ENABLE_THEME_SKINS)return
+    const run=()=>{for(const preset of BUILTIN_THEME_PACKS)void preset.load().then(warmThemePackAssets).catch(()=>{})}
+    const idle=(window as any).requestIdleCallback as ((cb:()=>void,opts?:{timeout:number})=>number)|undefined
+    const timer=window.setTimeout(()=>{if(idle)idle(run,{timeout:3000});else run()},4000)
+    return ()=>window.clearTimeout(timer)
+  },[])
   // 211 素胚模式：主题包数据与选择保留，运行时注入旁路（见 plainBase.ts）。
   const skinPack=ENABLE_THEME_SKINS?activePack:null
   useEffect(()=>{ if(!ENABLE_THEME_SKINS){void syncThemeLauncherIcon(undefined);syncThemeFavicon(undefined,import.meta.env.BASE_URL);return} if(activePack||!builtInThemePack(getActivePackId())){void syncThemeLauncherIcon(activePack?.id);syncThemeFavicon(activePack?.id,import.meta.env.BASE_URL)} },[activePack?.id])
@@ -2299,7 +2306,7 @@ export default function App() {
       // The active assistant may manage only worldbook entries bound to itself.
       if (chatPrefs.toolsEnabled && !privateTurn && options.agent?.allowTools !== false) {
       openAITools.push({type:'function',function:{name:'phone_widget_mount',
-        description:'管理当前助手的小手机桌面小组件。图标完全可选：不填自动生成占位，也可传 emoji 自选，不需要固定图标素材。修改、重新生成或调整样式必须用 operation=update，按 id、准确旧名称 name 或桌面槽位 slot 找原组件，保留同一 ID 和本地存档。只传要替换的 HTML/CSS/JS 字段。新建用 operation=create，全自动生成、不弹他确认，权限全开不用等他点头，你自己探索着建也可以。五子棋用 game=gomoku 内置模板。自定义组件可调用 qijian.onAction、render、get/set、context；context 只读本助手的有限摘要，禁止外部网络。登录链接用 HTML 的绝对 HTTPS href，用户点击并确认后才由浏览器打开，可使用浏览器已有的登录状态；不要用脚本打开窗口。realtime 另需用户授权。',
+        description:'管理当前助手的小手机桌面小组件。新建 operation=create 只需 title 加 html 或 game，不要填 id/name/slot 定位参数（填了空值或默认 slot 也会被忽略）。图标完全可选：不填自动生成占位，也可传 emoji 自选，不需要固定图标素材。修改、重新生成或调整样式必须用 operation=update，按 id、准确旧名称 name 或桌面槽位 slot 找原组件，保留同一 ID 和本地存档。只传要替换的 HTML/CSS/JS 字段。新建用 operation=create，全自动生成、不弹他确认，权限全开不用等他点头，你自己探索着建也可以。五子棋用 game=gomoku 内置模板。自定义组件可调用 qijian.onAction、render、get/set、context；context 只读本助手的有限摘要，禁止外部网络。登录链接用 HTML 的绝对 HTTPS href，用户点击并确认后才由浏览器打开，可使用浏览器已有的登录状态；不要用脚本打开窗口。realtime 另需用户授权。',
         parameters:{type:'object',properties:{
           operation:{type:'string',enum:['update','create']},
           id:{type:'string',description:'更新时优先用原组件 ID'},
@@ -2741,10 +2748,14 @@ export default function App() {
                 // 与权限全开一致，不弹确认、不走 ask。
                 abortController.signal.throwIfAborted()
               }
-              if(operation==='create'&&slot!==undefined)throw Error('新建时不可指定已有图标')
-              const slotId=slot===undefined?undefined:resolveDesktopSlot(assistants,target,slot)
-              if(widgetId!==undefined&&slotId!==undefined&&widgetId!==slotId)throw Error('组件编号和桌面位置指向不同图标')
-              const id=mountPhoneWidget(target,{operation,id:widgetId??slotId,name,title,emoji:typeof rawEmoji==='string'?rawEmoji:typeof rawIcon==='string'?rawIcon:undefined},Object.keys(patch).length&&!game?patch:undefined,game)
+              // 224：create 不要求定位参数。模型常填 id/name 空串、slot 默认 1
+              // 占位，一律忽略（非空 id/name 由 changePhoneWidget 拦下防误更新）。
+              const createMode=operation==='create'
+              const slotId=createMode||slot===undefined?undefined:resolveDesktopSlot(assistants,target,slot)
+              const cleanId=typeof widgetId==='string'&&widgetId.trim()?widgetId:undefined
+              const cleanName=typeof name==='string'&&name.trim()?name:undefined
+              if(cleanId!==undefined&&slotId!==undefined&&cleanId!==slotId)throw Error('组件编号和桌面位置指向不同图标')
+              const id=mountPhoneWidget(target,{operation,id:cleanId??slotId,name:cleanName,title,emoji:typeof rawEmoji==='string'?rawEmoji:typeof rawIcon==='string'?rawIcon:undefined},Object.keys(patch).length&&!game?patch:undefined,game)
               const finalTitle=String(readPhoneLayout(target).find(row=>row.id===id)?.state.title||title||name||'互动组件')
               lastDesktopWidgetTitle=finalTitle
               ensureMiniPhoneAppItem(assistants,target,id,finalTitle,typeof rawEmoji==='string'?rawEmoji:typeof rawIcon==='string'?rawIcon:undefined)

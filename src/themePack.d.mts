@@ -34,6 +34,7 @@ export function setActivePack(id: string, storage?: Storage): void
 export function themeWindowArt(pack:ThemePack|null): Partial<Record<"record"|"flowers",string>>
 export function packCssVars(pack: ThemePack | null): Record<string, string>
 export function applyAssistantPackFont(pack: ThemePack | null): void
+export function warmThemePackAssets(pack:ThemePack|null|undefined):void
 export function applyPackVars(pack: ThemePack | null, fallback?: Record<string,string>): void
 export function packFromZip(buffer: ArrayBuffer | Uint8Array): Promise<ThemePack>
 
