@@ -78,7 +78,7 @@ try{
   buttons('.aggregate-foot button','取消').click()
   await until(()=>!q('.aggregate-name'),'无法退出聚合编辑')
   back()
-  ;(await until(()=>q('.vendor-kelivo-provider-row'),'未找到供应商')).click()
+  ;(await until(()=>q('.vendor-kelivo-provider-row:not(.vendor-subscription-row)'),'未找到供应商')).click()
   fitted(await until(()=>q('.vendor-config-fields'),'未找到配置表单'),'供应商详情设置')
   const input=q('.vendor-config-fields [aria-label="供应商名称"]')
   const style=getComputedStyle(input)
