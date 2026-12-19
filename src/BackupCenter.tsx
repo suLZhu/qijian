@@ -23,7 +23,7 @@ import {
   BACKUP_DIR_LABEL, BACKUP_KINDS, backupKind, backupFileName, kindFromFileName,
   localKeysForRestore, parseBackup, summarizeBackup,
 } from './backups.mjs'
-import { backupFilesAvailable, deleteBackupFile, listBackupFiles, readBackupFile, saveBackupFile } from './nativeSystem.mjs'
+import { backupFilesAvailable, deleteBackupFile, listBackupFiles, listBackupFilesStrict, readBackupFile, saveBackupFile } from './nativeSystem.mjs'
 import { syncVendorProfiles, type Vendor } from './vendors.mjs'
 import { parseKelivoModelConfigs, kelivoConfigsToVendors, kelivoImportSummary } from './kelivoImport.mjs'
 import type { ModelProfile } from './resourceBindings.mjs'
@@ -137,7 +137,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       if (native) {
         // 异名写入 + 读回校验（可解析+完整性清单），失败不动旧份。
         const savedName = await saveVerifiedBackupFile({
-          name, content, list: listBackupFiles, save: saveBackupFile,
+          name, content, list: listBackupFilesStrict, save: saveBackupFile,
           read: readBackupFile, remove: deleteBackupFile,
           validate: async (text: string) => { const parsed = parseBackup(text); if (parsed?.manifest) await verifyBackupManifest(parsed) },
         })
@@ -449,7 +449,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     try {
       const result = await runBackupPlan({
         people, storage: localStorage,
-        available: backupFilesAvailable, list: listBackupFiles,
+        available: backupFilesAvailable, list: listBackupFilesStrict,
         save: saveBackupFile, read: readBackupFile, remove: deleteBackupFile,
         build: buildBackupPayload, forceMode: 'manual',
       })

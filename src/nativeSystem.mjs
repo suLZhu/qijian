@@ -238,13 +238,22 @@ export function saveBackupFile(name, content) {
   try { return parse(b.saveBackup(String(name || ''), String(content || ''))) } catch { return null }
 }
 
-export function listBackupFiles() {
+// 严格版列目录：失败/返回形状不对就抛错，绝不把「读不到」伪装成空目录。
+// 写入路径必须用它——目录状态不明时避重名失效，而 Android 同名写是
+// 先删后写，照写会覆盖旧恢复点。展示路径可用下面的宽容版。
+export function listBackupFilesStrict() {
   const b = bridge()
-  if (!b || typeof b.listBackups !== 'function') return []
-  try {
-    const data = parse(b.listBackups())
-    return Array.isArray(data?.files) ? data.files.filter(f => f && typeof f.name === 'string') : []
-  } catch { return [] }
+  if (!b || typeof b.listBackups !== 'function') throw new Error('无法确认备份目录：本机备份服务不可用')
+  let data
+  try { data = parse(b.listBackups()) } catch { data = null }
+  if (!data || data.ok !== true || !Array.isArray(data.files)) {
+    throw new Error('无法确认备份目录' + (data?.error ? '：' + data.error : '：列目录失败'))
+  }
+  return data.files.filter(f => f && typeof f.name === 'string')
+}
+
+export function listBackupFiles() {
+  try { return listBackupFilesStrict() } catch { return [] }
 }
 
 export function readBackupFile(name) {

@@ -625,7 +625,7 @@ export default function App() {
           ])
           const result=await runBackupPlan({
             people:assistantsRef.current.map(a=>a.id),storage:localStorage,
-            available:native.backupFilesAvailable,list:native.listBackupFiles,
+            available:native.backupFilesAvailable,list:native.listBackupFilesStrict,
             save:native.saveBackupFile,read:native.readBackupFile,remove:native.deleteBackupFile,
             build:buildBackupPayload,
           })

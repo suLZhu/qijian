@@ -6,7 +6,7 @@ import './StartupErrorBoundary.css'
 import { isLocalMode } from './apiBase.mjs'
 import { localKeysForRestore, parseBackup, backupFileName, BACKUP_DIR_LABEL } from './backups.mjs'
 import { attachBackupManifest, verifyBackupManifest } from './backupManifest.mjs'
-import { bundleModeFromName, decodeBundle, mergeCategoryPayloads, parseBundle } from './backupPlan.mjs'
+import { bundleModeFromName, decodeBundle, mergeCategoryPayloads, parseBundle, saveVerifiedBackupFile } from './backupPlan.mjs'
 import { buildBackupPayload, savePreRestoreBackup } from './backupService.mjs'
 import { executeBackupRestore, needsRestoredSnapshotSync } from './backupRestore.mjs'
 import { applyBackupIndexed } from './backupIndexed.mjs'
@@ -15,7 +15,7 @@ import { prepareBackupStorage } from './backupStorage.mjs'
 import { prepareBackupMcp } from './backupMcp.mjs'
 import { snapshotTierFromName, SNAPSHOT_TIERS } from './autoSnapshot.mjs'
 import { exitSafeMode, lastCrash, safeModeState } from './safeMode.mjs'
-import { backupFilesAvailable, listBackupFiles, readBackupFile, saveBackupFile } from './nativeSystem.mjs'
+import { backupFilesAvailable, deleteBackupFile, listBackupFiles, listBackupFilesStrict, readBackupFile, saveBackupFile } from './nativeSystem.mjs'
 import { LEGACY_MEMORY_KEY } from './memoryDatabase.mjs'
 
 type BackupFile = { name: string; size: number; modifiedAt: number }
@@ -48,9 +48,12 @@ export default function SafeModePage() {
       const content = JSON.stringify(payload, null, 2)
       const name = backupFileName('full')
       if (native) {
-        const saved = saveBackupFile(name, content)
-        if (!saved?.ok) throw new Error(saved?.error || '写入下载目录失败')
-        setMessage('已保存到 ' + BACKUP_DIR_LABEL + (saved.name || name))
+        const savedName = await saveVerifiedBackupFile({
+          name, content, list: listBackupFilesStrict, save: saveBackupFile,
+          read: readBackupFile, remove: deleteBackupFile,
+          validate: async (text: string) => { const parsed = parseBackup(text); if (parsed?.manifest) await verifyBackupManifest(parsed) },
+        })
+        setMessage('已保存到 ' + BACKUP_DIR_LABEL + savedName)
         setFiles((listBackupFiles() as BackupFile[]).slice().sort((a, b) => Number(b.modifiedAt) - Number(a.modifiedAt)))
       } else {
         const url = URL.createObjectURL(new Blob([content], { type: 'application/json' }))

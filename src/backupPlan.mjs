@@ -8,8 +8,8 @@
 // 落盘仍是下载/栖间/ 下的 .json（原生桥只认 .json 文本）：束文件
 // {format:'qijian-backup-bundle', categories:{chat:{hash,rawBytes,gzBytes,
 // data:base64(gzip(JSON))}}}。旧三档快照 .json 不动，照常兼容恢复。
-import { BACKUP_KINDS, isDiagnosticLocalKey } from './backups.mjs'
-import { attachBackupManifest, canonicalJson } from './backupManifest.mjs'
+import { BACKUP_KINDS, isDiagnosticLocalKey, parseBackup } from './backups.mjs'
+import { attachBackupManifest, canonicalJson, verifyBackupManifest } from './backupManifest.mjs'
 
 export const BACKUP_CATEGORIES = [
   { id: 'chat', label: '聊天', kinds: ['chat'] },
@@ -320,11 +320,71 @@ export function uniqueBackupName(name, existingNames) {
   }
 }
 
+// 列目录的严格契约：list 必须返回数组；抛错、返回 {ok:false}、null
+// 都算目录状态不明。此时避重名失效，而原生同名写先删后写，照写会
+// 覆盖旧恢复点——所以中止写入并报明，绝不把读失败当空目录。
+export function requireBackupList(list) {
+  let result
+  try { result = list() } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new Error('无法确认备份目录现有文件，已中止写入，未覆盖任何旧备份' + (detail ? '（' + detail + '）' : ''), { cause: error })
+  }
+  if (!Array.isArray(result)) {
+    const detail = result?.error ? String(result.error) : '列目录失败'
+    throw new Error('无法确认备份目录现有文件，已中止写入，未覆盖任何旧备份（' + detail + '）')
+  }
+  return result
+}
+
+// 完整备份文件名（每周束/手动束/旧快照/整体分项）；每日增量不是。
+// 注意：文件名对上只说明「有个文件」，不证明能恢复——轮换与失败
+// 提醒只认下面回读验证过的。
+export function isCompleteBackupName(name) {
+  const text = String(name || '')
+  return isCompleteAutoBackupName(text) || /^栖间-手动备份-手动-/.test(text) || /^栖间-整体-/.test(text)
+}
+
+// 回读验证一份完整备份：束要四类齐全且逐类解压+哈希通过，整体
+// payload 要可解析、kind 为 full、完整性清单（若有）通过。
+// 返回 verified / corrupt（读到了但坏）/ unknown（读不到，无法确认）。
+export async function verifyCompleteBackupFile(name, read) {
+  let back
+  try { back = read(name) } catch { return 'unknown' }
+  if (!back?.ok || typeof back.content !== 'string') return 'unknown'
+  try {
+    const bundle = parseBundle(back.content)
+    if (bundle) {
+      if (!isCompleteBundleCategories(bundle.categories)) return 'corrupt'
+      for (const id of Object.keys(bundle.categories)) await decodeBundleCategory(bundle, id)
+      return 'verified'
+    }
+    const payload = parseBackup(back.content)
+    if (payload.kind !== 'full') return 'corrupt'
+    await verifyBackupManifest(payload)
+    return 'verified'
+  } catch { return 'corrupt' }
+}
+
+// 目录里回读验证过的完整备份 + 无法确认的名单。按新到旧逐份验，
+// 验到第一份好的就停（它就是要保护的恢复点，更旧的可以轮换），
+// 不必每次把所有大文件读一遍；一份好的都没有时才会全验完。
+export async function verifiedCompleteBackups(files, read) {
+  const verified = [], unknown = []
+  const candidates = (files || []).filter(file => isCompleteBackupName(file?.name))
+    .sort((a, b) => (Number(b.modifiedAt) || 0) - (Number(a.modifiedAt) || 0) || String(b.name).localeCompare(String(a.name)))
+  for (const file of candidates) {
+    const status = await verifyCompleteBackupFile(file.name, read)
+    if (status === 'verified') { verified.push(file.name); break }
+    if (status === 'unknown') unknown.push(file.name)
+  }
+  return { verified, unknown }
+}
+
 // 手动分项/整体备份落盘：先异名写入（避开已有文件，绝不同名覆盖旧份），
 // 再读回校验内容一致且可解析；失败清本次残文件、旧份一份不动、报明原因。
 // 只回读不够：同名覆盖后再发现坏了，旧份已经没了，所以异名在先。
 export async function saveVerifiedBackupFile({ name, content, list, save, read, remove, validate }) {
-  const existingNames = new Set((list() || []).map(file => file.name))
+  const existingNames = new Set(requireBackupList(list).map(file => file.name))
   const target = uniqueBackupName(name, existingNames)
   let attempted = target
   try {
@@ -342,21 +402,16 @@ export async function saveVerifiedBackupFile({ name, content, list, save, read, 
   }
 }
 
-// 目录里有没有一份能用的完整备份（每周束/手动束/旧快照/整体分项）。
-// 每日增量不是完整恢复点，不算「上一份有效备份还在」。
-export function hasValidBackupFile(files) {
-  return (files || []).some(file => {
-    const name = String(file?.name || '')
-    return isCompleteAutoBackupName(name) || /^栖间-手动备份-手动-/.test(name) || /^栖间-整体-/.test(name)
-  })
-}
-
-// 自动备份失败提醒文案（顾惟 2026-12-19 定）：当天最终没成功才提醒一次，
-// 重试过程不逐次报；没有有效旧份时明确说没有。
-export function backupFailureNotice(files) {
-  return hasValidBackupFile(files)
+// 自动备份失败提醒文案（顾惟 2026-12-19 定，咪咪复核后收紧）：当天
+// 最终没成功才提醒一次，重试不逐次报。只有回读验证过能恢复的旧份
+// 才说「还在」；只有坏文件/无法确认时如实说没有确认能恢复的旧备份，
+// 不把「有文件」说成「能恢复」。
+export function backupFailureNotice(files, verifiedNames) {
+  const verified = new Set(verifiedNames || [])
+  const hasVerified = (files || []).some(file => verified.has(file?.name) && isCompleteBackupName(file?.name))
+  return hasVerified
     ? '今天没备份成功，上一份有效备份还在。'
-    : '今天没备份成功，而且现在没有一份有效的旧备份。'
+    : '今天没备份成功，而且现在没有一份确认能恢复的旧备份。'
 }
 
 // 跑一次自动备份：生成 → 写入新文件 → 回读校验（内容一致+束可解析+
@@ -369,10 +424,29 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
   const state = readBackupPlanState(storage)
   if (!state.enabled && !forceMode) return { skipped: 'disabled', saved: [], pruned: [] }
   if (!available()) return { skipped: 'unavailable', saved: [], pruned: [] }
-  const existing = list()
+  const date = new Date(now)
+  let existing
+  try {
+    existing = requireBackupList(list)
+  } catch (error) {
+    // 目录状态不明就不覆盖：不写、不删。按状态判断本来到期才记失败
+    // 并提醒（文案不声称旧份能恢复——目录都读不到，无从确认）。
+    const dueMode = forceMode || dueBackupMode(state, now, [])
+    if (dueMode === 'daily' || dueMode === 'weekly') {
+      state.lastError = { at: now, mode: dueMode, message: error.message }
+      let notice = ''
+      const today = backupDateKey(date)
+      if (state.failureNotifiedDate !== today) {
+        state.failureNotifiedDate = today
+        notice = backupFailureNotice([], [])
+      }
+      writeBackupPlanState(storage, state)
+      if (notice) error.notice = notice
+    }
+    throw error
+  }
   const mode = forceMode || dueBackupMode(state, now, existing)
   if (!mode) return { skipped: 'not-due', saved: [], pruned: [] }
-  const date = new Date(now)
   const existingNames = new Set(existing.map(file => file.name))
   let attemptedName = ''
   try {
@@ -431,11 +505,24 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
     let index = readBundleIndex(storage).filter(entry => entry.name !== actualName)
     index.push(bundleIndexEntry(actualName, bundle))
     const pruned = []
-    // 保护刚验证的新份与最后一份完整恢复点（每日增量成功不许删掉
-    // 唯一每周全量）；其余超龄/超限旧自动备份这时才轮换。
-    const after = list()
-    const protect = [actualName, newestCompleteAutoBackupName(after)].filter(Boolean)
-    for (const pruneName of retentionPrunePlan(after, { now, protect })) if (remove(pruneName)) pruned.push(pruneName)
+    // 轮换只认回读验证过的完整恢复点：保护刚验证的新份；新份不是
+    // 完整恢复点（每日增量）时，保护最新一份验证过的旧全量，无法
+    // 确认（读不到）的全量也不删；一份验证过的都没有时所有全量都
+    // 不删——坏的更新文件不能按时间把旧的好份挤掉。目录读不到则
+    // 整轮不清理，新份已验证照常算成功。
+    let after = null
+    try { after = requireBackupList(list) } catch { after = null }
+    if (after) {
+      const actualComplete = isCompleteBundleCategories(bundle.categories)
+      const protect = [actualName]
+      if (!actualComplete) {
+        const { verified, unknown } = await verifiedCompleteBackups(after.filter(file => file.name !== actualName), read)
+        protect.push(...unknown)
+        if (verified.length) protect.push(verified[0])
+        else protect.push(...after.filter(file => isCompleteAutoBackupName(file.name)).map(file => file.name))
+      }
+      for (const pruneName of retentionPrunePlan(after, { now, protect })) if (remove(pruneName)) pruned.push(pruneName)
+    }
     if (pruned.length) index = index.filter(entry => !pruned.includes(entry.name))
     writeBundleIndex(storage, index)
     onProgress?.({ stage: 'done', percent: 100, label: '备份完成' })
@@ -445,7 +532,7 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
     // 误以为已存），旧备份一份不动，原因明示。
     let cleanupNote = ''
     if (attemptedName && !existingNames.has(attemptedName)) {
-      try { if (!remove(attemptedName) && list().some(file => file.name === attemptedName)) cleanupNote = '；本次未校验通过的文件未能删除：' + attemptedName }
+      try { if (!remove(attemptedName) && requireBackupList(list).some(file => file.name === attemptedName)) cleanupNote = '；本次未校验通过的文件未能删除：' + attemptedName }
       catch { cleanupNote = '；本次未校验通过的文件未能删除：' + attemptedName }
     }
     const reason = error instanceof Error ? error.message : String(error)
@@ -457,7 +544,12 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
       const today = backupDateKey(date)
       if (state.failureNotifiedDate !== today) {
         state.failureNotifiedDate = today
-        notice = backupFailureNotice(list())
+        // 提醒只认回读验证过的旧份；目录读不到/只有坏文件都如实说。
+        try {
+          const files = requireBackupList(list)
+          const { verified } = await verifiedCompleteBackups(files, read)
+          notice = backupFailureNotice(files, verified)
+        } catch { notice = backupFailureNotice([], []) }
       }
       writeBackupPlanState(storage, state)
     }

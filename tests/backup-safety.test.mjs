@@ -15,6 +15,8 @@ import { runAutoSnapshot } from '../src/autoSnapshot.mjs'
 import { collectBackupLocal, localKeysForRestore, makeBackupEnvelope, parseBackup } from '../src/backups.mjs'
 import { attachBackupManifest } from '../src/backupManifest.mjs'
 import { executeBackupRestore } from '../src/backupRestore.mjs'
+import { listBackupFiles, listBackupFilesStrict } from '../src/nativeSystem.mjs'
+
 
 const DAY = 864e5
 function memoryStorage(seed = {}) {
@@ -391,20 +393,119 @@ test('自动备份失败提醒去重与文案', async t => {
   const deps = { people: ['a'], storage, ...bridge, build: async () => payloadFixture('x') }
   // 无有效旧份：明确说没有。
   const first = await runBackupPlan({ ...deps, save: failSave, now: t0 }).catch(e => e)
-  assert.equal(first.notice, '今天没备份成功，而且现在没有一份有效的旧备份。')
+  assert.equal(first.notice, '今天没备份成功，而且现在没有一份确认能恢复的旧备份。')
   // 同日重试失败：不再提醒。
   const retry = await runBackupPlan({ ...deps, save: failSave, now: t0 + 3600e3 }).catch(e => e)
   assert.equal(retry.notice, undefined)
   assert.equal(readBackupPlanState(storage).failureNotifiedDate, '2026-12-19')
   // 次日失败：可再提醒。
   const nextDay = await runBackupPlan({ ...deps, save: failSave, now: t0 + DAY }).catch(e => e)
-  assert.equal(nextDay.notice, '今天没备份成功，而且现在没有一份有效的旧备份。')
+  assert.equal(nextDay.notice, '今天没备份成功，而且现在没有一份确认能恢复的旧备份。')
   // 成功后不提醒且清错误。
   const ok = await runBackupPlan({ ...deps, now: t0 + DAY + 3600e3 })
   assert.equal(ok.saved.length, 1)
   assert.equal(readBackupPlanState(storage).lastError, null)
   // 有有效旧份时文案。
-  assert.equal(backupFailureNotice([{ name: ok.saved[0] }]), '今天没备份成功，上一份有效备份还在。')
+  assert.equal(backupFailureNotice([{ name: ok.saved[0] }], [ok.saved[0]]), '今天没备份成功，上一份有效备份还在。')
+  // 只有文件名、没回读验证过，不许说还在。
+  assert.equal(backupFailureNotice([{ name: ok.saved[0] }]), '今天没备份成功，而且现在没有一份确认能恢复的旧备份。')
   assert.equal(backupFailureNotice([{ name: '栖间-自动备份-每日-2026-12-19-090000.json' }]),
-    '今天没备份成功，而且现在没有一份有效的旧备份。')
+    '今天没备份成功，而且现在没有一份确认能恢复的旧备份。')
+})
+
+// ── 咪咪复核 6ef1503 返工回归 ──
+test('坏的更新全量不能挤掉旧的好全量：每日增量轮换只认验证过的恢复点', async t => {
+  const bridge = await tempBridge(t)
+  const storage = memoryStorage()
+  const t0 = Date.parse('2026-11-01T09:00:00')
+  bridge._now = t0
+  const deps = { people: ['a'], storage, ...bridge, build: async () => payloadFixture('old') }
+  const goodName = (await runBackupPlan({ ...deps, now: t0 })).saved[0]
+  // 更新但损坏的全量（截断束），时间比好份新。
+  const corruptName = '栖间-自动备份-每周-2026-11-08-090000.json'
+  const goodContent = await bridge.diskContent(goodName)
+  await bridge.seed(corruptName, goodContent.slice(0, Math.floor(goodContent.length / 2)), t0 + 7 * DAY)
+  const t1 = t0 + 40 * DAY
+  bridge._meta.get(goodName).modifiedAt = t0
+  const state = readBackupPlanState(storage)
+  state.lastWeeklyAt = t1 - DAY
+  state.lastDailyDate = '2026-12-10'
+  storage.setItem('qijian.backupPlan.v1', JSON.stringify(state))
+  bridge._now = t1
+  const changed = payloadFixture('old')
+  changed.data.local['ai-home.local.memoryRecords'] = JSON.stringify([{ id: 'm-new', text: '记忆-new' }])
+  const daily = await runBackupPlan({ ...deps, now: t1, build: async () => changed })
+  assert.equal(daily.mode, 'daily')
+  assert.ok(!daily.pruned.includes(goodName), '旧的好全量不能被轮换删掉')
+  assert.ok((await bridge.diskNames()).includes(goodName))
+  assertRestoredMarker((await restoreBundleContent(await bridge.diskContent(goodName))).storage, 'old')
+  // 下一次备份失败：好份验证过，提醒才可以说「还在」。
+  const failed = await runBackupPlan({
+    ...deps, now: t1 + DAY, save: () => ({ ok: false, error: '空间不足' }),
+    build: async () => payloadFixture('newer'),
+  }).catch(e => e)
+  assert.equal(failed.notice, '今天没备份成功，上一份有效备份还在。')
+})
+
+test('只有损坏全量时失败提醒不冒充能恢复', async t => {
+  const bridge = await tempBridge(t)
+  const storage = memoryStorage()
+  const t0 = Date.parse('2026-12-19T09:00:00')
+  bridge._now = t0
+  await bridge.seed('栖间-自动备份-每周-2026-12-12-090000.json', '{"app":"qijian","format":"qijian-backup-bundle","categories":{}}', t0 - 7 * DAY)
+  const failed = await runBackupPlan({
+    people: ['a'], storage, ...bridge, now: t0,
+    save: () => ({ ok: false, error: '空间不足' }), build: async () => payloadFixture('x'),
+  }).catch(e => e)
+  assert.equal(failed.notice, '今天没备份成功，而且现在没有一份确认能恢复的旧备份。')
+})
+
+test('列目录失败：手动与自动备份都中止写入，不走同名覆盖，旧文件原样', async t => {
+  const bridge = await tempBridge(t)
+  const name = '栖间-整体-2026-12-19-091200.json'
+  const old = await saveVerifiedBackupFile({ ...manualDeps(bridge), name, content: JSON.stringify(payloadFixture('old')) })
+  let saveCalls = 0
+  const countingSave = (n, content) => { saveCalls++; return bridge.save(n, content) }
+  for (const badList of [
+    () => { throw new Error('MediaStore 查询失败') },
+    () => ({ ok: false, error: 'MediaStore 查询失败', files: [] }),
+    () => null,
+  ]) {
+    await assert.rejects(
+      saveVerifiedBackupFile({ ...manualDeps(bridge), list: badList, save: countingSave, name, content: JSON.stringify(payloadFixture('new')) }),
+      /无法确认备份目录.*中止写入.*未覆盖/)
+  }
+  assert.equal(saveCalls, 0, '目录不明时绝不能调用同名先删后写的 save')
+  assert.deepEqual(await bridge.diskNames(), [old])
+  assertRestoredMarker(await restoreManualContent(await bridge.diskContent(old)), 'old')
+  // 自动备份同样：list 失败不写、不删，提醒文案不声称旧份能恢复。
+  const storage = memoryStorage()
+  const failed = await runBackupPlan({
+    people: ['a'], storage, ...bridge, now: Date.parse('2026-12-19T10:00:00'),
+    list: () => { throw new Error('MediaStore 查询失败') }, save: countingSave,
+    build: async () => payloadFixture('new'),
+  }).catch(e => e)
+  assert.match(failed.message, /无法确认备份目录.*中止写入.*未覆盖/)
+  assert.equal(failed.notice, '今天没备份成功，而且现在没有一份确认能恢复的旧备份。')
+  assert.equal(saveCalls, 0)
+  assert.deepEqual(await bridge.diskNames(), [old])
+})
+
+test('原生桥列目录失败与空目录可区分（strict 抛错，展示版仍回空）', () => {
+  const previous = globalThis.AiHomeSystem
+  try {
+    globalThis.AiHomeSystem = {
+      status: () => '{}',
+      listBackups: () => JSON.stringify({ ok: false, error: 'MediaStore 查询失败', files: [] }),
+    }
+    assert.throws(() => listBackupFilesStrict(), /MediaStore 查询失败/)
+    assert.deepEqual(listBackupFiles(), [])
+    globalThis.AiHomeSystem.listBackups = () => JSON.stringify({ ok: true, files: [] })
+    assert.deepEqual(listBackupFilesStrict(), [])
+    globalThis.AiHomeSystem.listBackups = () => 'not-json'
+    assert.throws(() => listBackupFilesStrict(), /无法确认备份目录/)
+  } finally {
+    if (previous === undefined) delete globalThis.AiHomeSystem
+    else globalThis.AiHomeSystem = previous
+  }
 })

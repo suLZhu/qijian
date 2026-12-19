@@ -19,6 +19,7 @@ export declare function registerSystemHandlers(handler: SystemHandler): () => vo
 export declare function backupFilesAvailable(): boolean
 export declare function saveBackupFile(name: string, content: string): { ok: boolean; name?: string; path?: string; error?: string } | null
 export declare function listBackupFiles(): { name: string; size: number; modifiedAt: number }[]
+export declare function listBackupFilesStrict(): { name: string; size: number; modifiedAt: number }[]
 export declare function readBackupFile(name: string): { ok: boolean; name?: string; content?: string; error?: string } | null
 export declare function deleteBackupFile(name: string): boolean
 

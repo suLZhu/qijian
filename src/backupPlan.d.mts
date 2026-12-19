@@ -30,8 +30,11 @@ export function readBundleIndex(storage: any): any[]
 export function writeBundleIndex(storage: any, entries: any[]): void
 export function readBackupPlanState(storage: any): { enabled: boolean; lastDailyDate: string; lastWeeklyAt: number; hashes: Record<string, string>; lastError: { at: number; mode: string; message: string } | null; failureNotifiedDate: string }
 export function saveVerifiedBackupFile(deps: { name: string; content: string; list: () => any[]; save: (name: string, content: string) => any; read: (name: string) => any; remove: (name: string) => any; validate?: (content: string) => any }): Promise<string>
-export function hasValidBackupFile(files: any[]): boolean
-export function backupFailureNotice(files: any[]): string
+export function requireBackupList(list: () => any): any[]
+export function isCompleteBackupName(name: string): boolean
+export function verifyCompleteBackupFile(name: string, read: (name: string) => any): Promise<string>
+export function verifiedCompleteBackups(files: any[], read: (name: string) => any): Promise<{ verified: string[]; unknown: string[] }>
+export function backupFailureNotice(files: any[], verifiedNames?: string[]): string
 export function writeBackupPlanState(storage: any, state: any): void
 export function dueBackupMode(state: any, now?: number, files?: any[]): string
 export function runBackupPlan(deps: any): Promise<{ skipped?: string; mode?: string; saved: string[]; pruned: string[]; categories?: string[] }>

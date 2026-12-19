@@ -3,6 +3,7 @@
 // 只清理自己命名的快照文件，手动备份/恢复前保险永不自动删。
 import { parseBackup } from './backups.mjs'
 import { verifyBackupManifest } from './backupManifest.mjs'
+import { requireBackupList } from './backupPlan.mjs'
 
 export const AUTO_SNAPSHOT_STATE_KEY = 'qijian.autoSnapshot.v1'
 export const SNAPSHOT_TIERS = [
@@ -100,7 +101,13 @@ export async function runAutoSnapshot({ people, storage, now = Date.now(), avail
   const state = readAutoSnapshotState(storage)
   if (!state.enabled) return { skipped: 'disabled', saved: [], pruned: [] }
   if (!available()) return { skipped: 'unavailable', saved: [], pruned: [] }
-  const existing = list()
+  let existing
+  try { existing = requireBackupList(list) } catch (error) {
+    // 目录状态不明就不覆盖：不写、不删，原因记状态。
+    state.lastError = { at: now, message: error.message }
+    writeAutoSnapshotState(storage, state)
+    return { saved: [], pruned: [], errors: SNAPSHOT_TIERS.map(tier => ({ tier: tier.id, error: error.message })) }
+  }
   const due = force ? SNAPSHOT_TIERS.map(tier => tier.id) : dueSnapshotTiers(state, now, existing)
   if (!due.length) return { skipped: 'not-due', saved: [], pruned: [] }
   let content
@@ -136,7 +143,7 @@ export async function runAutoSnapshot({ people, storage, now = Date.now(), avail
     } catch (error) {
       let cleanupNote = ''
       if (attemptedName && !existingNames.has(attemptedName)) {
-        try { if (!remove(attemptedName) && list().some(file => file.name === attemptedName)) cleanupNote = '；本次未校验通过的文件未能删除：' + attemptedName }
+        try { if (!remove(attemptedName) && requireBackupList(list).some(file => file.name === attemptedName)) cleanupNote = '；本次未校验通过的文件未能删除：' + attemptedName }
         catch { cleanupNote = '；本次未校验通过的文件未能删除：' + attemptedName }
       }
       errors.push({ tier: tierId, error: (error instanceof Error ? error.message : String(error)) + '；该档旧快照已保留' + cleanupNote })
@@ -146,7 +153,9 @@ export async function runAutoSnapshot({ people, storage, now = Date.now(), avail
   writeAutoSnapshotState(storage, state)
   const pruned = []
   if (savedTiers.length) {
-    for (const name of snapshotPrunePlan(list(), { tiers: savedTiers, protect: saved })) {
+    let after = null
+    try { after = requireBackupList(list) } catch { after = null }
+    for (const name of after ? snapshotPrunePlan(after, { tiers: savedTiers, protect: saved }) : []) {
       if (remove(name)) pruned.push(name)
     }
   }
