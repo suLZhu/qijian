@@ -331,8 +331,18 @@ export async function readLocalState(storage = defaultStorage()) {
 // 字段引用判定）时，只写轻字段，跳过大字段的整包读回（回滚副本）+
 // 整包重写——假大库 4x 节流实测 2.1MB 大字段 get≈200ms、put≈300ms，
 // 而多数保存只改了轻设置。缓存里没有大字段时自动退回完整写。
+let pendingStateWrite = null
 export async function writeLocalState(state, storage = defaultStorage(), options = {}) {
-  return enqueue(async () => {
+  // 225：连点保存背靠背排队全量链——队列里未开始的只留最新一份，
+  // 旧等待者随最新一份落盘一起完成（最新状态即权威）。
+  if (pendingStateWrite) {
+    pendingStateWrite.state = state; pendingStateWrite.storage = storage; pendingStateWrite.options = options
+    return new Promise((resolve, reject) => pendingStateWrite.waiters.push({ resolve, reject }))
+  }
+  const job = pendingStateWrite = { state, storage, options, waiters: [] }
+  const run = enqueue(async () => {
+    pendingStateWrite = null
+    const { state, storage, options } = job
     if (!storage) throw new Error('本地存储不可用（隐私模式？）')
     const updatedAt = new Date().toISOString()
     if (!idbStateAvailable() && !memoryFallbackAllowed()) {
@@ -370,6 +380,8 @@ export async function writeLocalState(state, storage = defaultStorage(), options
     lastWarmup = { ok: true, migrated: true }
     return { updatedAt, storage: 'indexed' }
   })
+  run.then(value => job.waiters.forEach(w => w.resolve(value)), error => job.waiters.forEach(w => w.reject(error)))
+  return run
 }
 
 // 外部路径（固定记忆恢复/大聊天提升）删除快照里的聊天字段时，同步清掉
@@ -400,6 +412,7 @@ export function heavyLocalCached(key) { return heavyLocalCache.has(key) }
 // 写镜像键：小值同步写 localStorage（旧语义）；大值或配额不足时写
 // IndexedDB + 内存缓存，并清掉 localStorage 里的旧副本释放配额。
 // 返回 Promise（落盘完成），同步调用方可以不 await，缓存已即时更新。
+const pendingHeavyWrites = new Map()
 export function writeHeavyLocal(key, value, storage = defaultStorage()) {
   const text = String(value)
   // 无 IndexedDB 的真实浏览器不假装落盘：强制键也回退 localStorage 保数据。
@@ -407,18 +420,35 @@ export function writeHeavyLocal(key, value, storage = defaultStorage()) {
   if (!forceIndexed && text.length <= HEAVY_LOCAL_SPILL_CHARS) {
     try {
       storage?.setItem(key, text)
-      if (heavyLocalCache.delete(key)) void enqueue(() => idbDelete(localRecord(key))).catch(() => {})
+      // 取消同键未开始的大值写，防旧大值后跑覆盖新小值。
+      const pendingJob = pendingHeavyWrites.get(key)
+      if (pendingJob) { pendingJob.cancelled = true; pendingHeavyWrites.delete(key) }
+      if (heavyLocalCache.delete(key) || pendingJob) void enqueue(() => idbDelete(localRecord(key))).catch(() => {})
       return Promise.resolve('local')
     } catch { /* 配额不足 → spill */ }
   }
   heavyLocalCache.set(key, text)
-  return enqueue(async () => {
-    await idbSet(localRecord(key), text)
-    try { storage?.removeItem(key) } catch { /* 旧副本清不掉也以缓存/IDB 为准 */ }
+  // 225：同键连写只落最新一份，未开始的旧写直接被新值顶掉。
+  const pending = pendingHeavyWrites.get(key)
+  if (pending) {
+    pending.text = text; pending.storage = storage
+    return new Promise((resolve, reject) => pending.waiters.push({ resolve, reject }))
+  }
+  const job = { text, storage, waiters: [] }
+  pendingHeavyWrites.set(key, job)
+  const run = enqueue(async () => {
+    if (pendingHeavyWrites.get(key) === job) pendingHeavyWrites.delete(key)
+    if (job.cancelled) return 'local'
+    await idbSet(localRecord(key), job.text)
+    try { job.storage?.removeItem(key) } catch { /* 旧副本清不掉也以缓存/IDB 为准 */ }
     return 'indexed'
   })
+  run.then(value => job.waiters.forEach(w => w.resolve(value)), error => job.waiters.forEach(w => w.reject(error)))
+  return run
 }
 export function removeHeavyLocal(key, storage = defaultStorage()) {
+  const pendingJob = pendingHeavyWrites.get(key)
+  if (pendingJob) { pendingJob.cancelled = true; pendingHeavyWrites.delete(key) }
   heavyLocalCache.delete(key)
   try { storage?.removeItem(key) } catch { /* 忽略 */ }
   return enqueue(() => idbDelete(localRecord(key))).catch(() => {})

@@ -116,11 +116,15 @@ export function relievePulse(assistantId,{id,now=Date.now(),random=Math.random}=
   return save(assistantId,next,storage)?next:old
 }
 
+const clockFormatters=new Map()
 function localClock(now,timeZone){
   let p
   const options={year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}
-  try{p=new Intl.DateTimeFormat('en-CA',{...options,...(timeZone?{timeZone}:{})}).formatToParts(now)}
-  catch{p=new Intl.DateTimeFormat('en-CA',options).formatToParts(now)}
+  try{
+    let f=clockFormatters.get(timeZone||'')
+    if(!f){f=new Intl.DateTimeFormat('en-CA',{...options,...(timeZone?{timeZone}:{})});clockFormatters.set(timeZone||'',f)}
+    p=f.formatToParts(now)
+  }catch{p=new Intl.DateTimeFormat('en-CA',options).formatToParts(now)}
   const f=Object.fromEntries(p.map(x=>[x.type,x.value]))
   return {day:f.year+'-'+f.month+'-'+f.day,hour:+f.hour,minute:+f.minute}
 }

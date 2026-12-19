@@ -12,7 +12,7 @@ export async function fetchAllMemoryRecords(person, lifecycle, fetchApi = apiFet
     if (options.trash) params.set('trash','1')
     if (options.recall) params.set('recall','1')
     if (lifecycle) params.set('lifecycle',lifecycle)
-    if (options.includeEmbedding) params.set('includeEmbedding','1')
+    params.set('includeEmbedding',options.includeEmbedding?'1':'0')
     const response = await fetchApi('/api/memory/records?' + params, {credentials:'include'})
     const data = await response.json().catch(()=>({}))
     if (!response.ok) throw new Error(data.error || '读取记忆失败（HTTP ' + response.status + '）')

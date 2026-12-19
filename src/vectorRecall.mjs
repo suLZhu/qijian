@@ -322,6 +322,7 @@ export function sharedVectorIndexer(target, store = vectorStore()) {
 
 // 增量同步：desired 与已存比对，缺失/变更入队（新→旧优先），已删清行。
 // kinds 限定本次负责的种类，避免只同步消息时误删记忆行（反之亦然）。
+const vectorHashCache = new Map()
 export async function syncVectorIndex({ person, desired, kinds, store = vectorStore(), indexer, maxEnqueue = 1024 }) {
   const scope = new Set(kinds || [...new Set(desired.map(item => item.kind))])
   const existing = await store.getAll(person)
@@ -331,7 +332,12 @@ export async function syncVectorIndex({ person, desired, kinds, store = vectorSt
   if (stale.length) await store.deleteKeys(stale)
   const changed = desired.filter(item => {
     const row = byKey.get(item.key)
-    return !row || row.model !== item.model || row.hash !== hashText(item.text)
+    if (!row || row.model !== item.model) return true
+    // 225：文本没变不重算 hash（key->text/hash 缓存，字符串相等短路）。
+    const cached = vectorHashCache.get(item.key)
+    const hash = cached && cached.text === item.text ? cached.hash : hashText(item.text)
+    if (!cached || cached.text !== item.text) vectorHashCache.set(item.key, { text: item.text, hash })
+    return row.hash !== hash
   }).sort((a, b) => String(b.at).localeCompare(String(a.at)))
   const queued = indexer ? indexer.enqueue(changed.slice(0, maxEnqueue)) : 0
   return { desired: desired.length, existing: existing.length, stale: stale.length, changed: changed.length, queued, remaining: Math.max(0, changed.length - queued) }

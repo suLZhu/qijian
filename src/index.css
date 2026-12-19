@@ -68,3 +68,12 @@ html { -webkit-text-size-adjust:auto; text-size-adjust:auto; }
 textarea { resize: none !important; }
 
 body { font-family:var(--font-family,system-ui,"Noto Sans SC",sans-serif); }
+
+/* 225：长列表离屏行跳过渲染，连点切换不为不可见行付布局/绘制。 */
+.memory-record-list > li,
+.worldbook-entry-card,
+.qj-token-history-list > *,
+.vendor-kelivo-sheet-model {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 64px;
+}

@@ -47,3 +47,14 @@
 .qj-hold-talk{display:block;inline-size:calc(100% - var(--space-2));margin:var(--space-1);padding:calc(var(--space-1) + 2px) var(--space-2);border:var(--border-width) var(--border-style) var(--border-color);border-radius:var(--radius-control);background-color:transparent;color:var(--qj-ink);font:inherit;font-size:var(--chat-composer-font,var(--type-button));text-align:center;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .qj-hold-talk[aria-pressed="true"]{background-color:transparent;color:var(--text-secondary,var(--qj-ink))}
 .qj-compose-model>svg{flex:none}
+
+/* 225 第22条：输入框顶线恢复。旧四边渐变线会被主题包 background
+   简写整体覆盖（顶线消失）；顶边改伪元素单独绘制，不受 background
+   覆盖影响，五主题都在。 */
+.qj-compose-box{position:relative}
+.qj-compose-box::before{
+  content:"";position:absolute;inset-block-start:0;
+  inset-inline:calc(var(--bc-gap,10px) / 2);
+  block-size:1px;background:var(--bc-color,var(--border-color));
+  pointer-events:none;z-index:1;
+}

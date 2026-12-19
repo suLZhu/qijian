@@ -136,10 +136,10 @@ export function deleteWorkflow(id,storage=globalThis.localStorage){
   activeFor(storage,id)?.abort()
   return true
 }
+const wallFormatters=new Map()
 function wallParts(at,timeZone){
-  // Local timezone if no assistant-specific timezone is available. An invalid
-  // configured zone must not schedule against some other assistant's timezone.
-  const f=new Intl.DateTimeFormat('en-CA',{...(timeZone?{timeZone}:{}),year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+  let f=wallFormatters.get(timeZone||'')
+  if(!f){f=new Intl.DateTimeFormat('en-CA',{...(timeZone?{timeZone}:{}),year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});wallFormatters.set(timeZone||'',f)}
   return Object.fromEntries(f.formatToParts(at).map(part=>[part.type,part.value]))
 }
 function slotOf(row,now,timeZone,lastUserAt){

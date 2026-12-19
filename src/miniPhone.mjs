@@ -252,14 +252,28 @@ function countItems(list) {
 }
 // 已有自定义应用迁进 items（只迁一次，appsMigrated 标记）；新挂组件时
 // ensureAppItem 把单个应用补进自己房间。返回是否改动。
+function findAppItem(items, refId) {
+  for (const item of items || []) {
+    if (item?.props?.refId === refId) return item
+    const nested = item?.props?.children
+    if (Array.isArray(nested)) { const hit = findAppItem(nested, refId); if (hit) return hit }
+  }
+  return null
+}
 export function ensureAppItems(state, assistantId, widgets) {
   const space = spaceForAssistant(state, assistantId)
   if (!space) return false
   let changed = false
   for (const row of widgets || []) {
     if (!row?.id) continue
-    const exists = JSON.stringify(space.items).includes('"refId":"' + row.id + '"')
-    if (!exists) {
+    const existing = findAppItem(space.items, row.id)
+    if (existing) {
+      // 已有积木同步真实标题/图标，ref 与标题不一致时不再挂错名。
+      const title = str(row.title, 40), emoji = str(row.emoji, 8)
+      if (title && existing.props.title !== title) { existing.props.title = title; changed = true }
+      if (emoji && existing.props.emoji !== emoji) { existing.props.emoji = emoji; changed = true }
+    }
+    if (!existing) {
       space.items.push({
         id: 'app-' + row.id, type: 'widget', size: '1x1',
         props: { variant: 'app', title: str(row.title, 40), text: '', emoji: str(row.emoji, 8), bg: '', targetDate: '', code: '', refId: row.id },

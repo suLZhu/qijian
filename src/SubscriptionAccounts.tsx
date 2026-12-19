@@ -16,6 +16,10 @@ import { normalizeModelIds } from './subscriptionModels.mjs'
 import { accountVendorId, applyMergedAccountCatalog, matchGrokLogin, grokMergeSource, mergeGrokAccounts, reconcileAccountCatalog, removeAccountCatalog, subscriptionToken, PENDING_SUBSCRIPTION_DEVICE_KEY as DEVICE_KEY, readPendingSubscriptionDevice as readPendingDevice, type SubscriptionDevice as Device } from './subscriptionAccountCatalog.mjs'
 
 type Props = {
+  // 225 第24条：add=抽屉进来只走添加流程；account=列表栏点开看额度选模型。
+  mode?: 'all' | 'add' | 'account'
+  channelId?: string
+  accountId?: string
   vendors: Vendor[]
   setVendors: Dispatch<SetStateAction<Vendor[]>>
   setModelProfiles: Dispatch<SetStateAction<ModelProfile[]>>
@@ -75,7 +79,7 @@ const delay=(ms:number,signal:AbortSignal)=>new Promise<void>((resolve,reject)=>
   signal.addEventListener('abort',end,{once:true})
 })
 
-export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscriptions,setSubscriptions}:Props){
+export function SubscriptionAccounts({mode='all',channelId,accountId,vendors,setVendors,setModelProfiles,subscriptions,setSubscriptions}:Props){
   const [sync,setSync]=useState<Record<string,SyncState>>({})
   const [authBusy,setAuthBusy]=useState('')
   const [notice,setNotice]=useState('')
@@ -175,6 +179,15 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
         persist({...current,...catalog,lastVerified:gotModels.length?stamp():current.lastVerified})
       }
       const problem=[models,quota].find(x=>x.status==='rejected')
+      if(gotWindows?.length){
+        // 额度小字缓存：供应商列表栏直接显示剩多少，不必点开才知道。
+        try{
+          const key='ai-home.subscriptionQuota.v1'
+          const cache=JSON.parse(localStorage.getItem(key)||'{}')
+          cache[id]={windows:gotWindows,at:Date.now()}
+          localStorage.setItem(key,JSON.stringify(cache))
+        }catch{/* 缓存失败列表如实写点开看额度 */}
+      }
       setStatus(id,{loading:false,...(gotWindows&&{windows:gotWindows}),status:problem?shortError(problem.reason):'已自动同步'})
     }catch(e){if(live.current&&!signal.aborted)setStatus(id,{loading:false,status:shortError(e)})}
     finally{
@@ -355,6 +368,8 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
   }
 
   return <section id="subscription-accounts" className="qj-subscriptions" aria-label="订阅账号">
+    {mode==='account'&&<h3 className="sub-detail-heading">订阅剩余额度</h3>}
+    {mode==='add'&&<p className="sub-state">登录新的订阅账号，添加后会出现在供应商列表里，各占一栏。</p>}
     {notice&&<p className="sub-notice" role="alert">{notice}</p>}
     {oauth&&<div className="sub-auth-card">
       <b>在系统浏览器完成授权</b>
@@ -371,17 +386,19 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
         </form>
       </details>
     </div>}
-    {SUBSCRIPTION_CHANNELS.map(channel=>{
-      const accounts=subscriptions.filter(a=>a.channelId===channel.id&&!a.mergedInto)
+    {SUBSCRIPTION_CHANNELS.filter(channel=>mode==='all'||channel.id===(mode==='add'?channelId:subscriptions.find(a=>a.id===accountId)?.channelId)).map(channel=>{
+      const accounts=mode==='add'?[]:subscriptions.filter(a=>a.channelId===channel.id&&!a.mergedInto&&(mode!=='account'||a.id===accountId))
       const canLogin=browserLogin(channel.id)
       const Mark=marks[channel.id]
       return <section className="sub-channel" data-sub-channel={channel.id} key={channel.id}>
-        <header className="sub-channel-head"><Mark size={15}/><h3>{channel.name}</h3>
+        {mode!=='account'&&<header className="sub-channel-head"><Mark size={15}/><h3>{channel.name}</h3>
           <button type="button" className="sub-add" disabled={!canLogin||!!authBusy||!!oauth||!!device}
             onClick={canLogin?()=>login(channel.id):undefined}><IconPlus size={13}/> {canLogin&&authBusy===channel.id?'授权中':canLogin&&accounts.length?'添加账号':'登录'}</button>
-        </header>
+        </header>}
         {accounts.map(a=>{
-          const state=sync[a.id],windows=state?.windows||[]
+          const state=sync[a.id]
+          const cachedWindows:QuotaWindow[]=(()=>{try{const c=JSON.parse(localStorage.getItem('ai-home.subscriptionQuota.v1')||'{}');return Array.isArray(c?.[a.id]?.windows)?c[a.id].windows:[]}catch{return []}})()
+          const windows=state?.windows?.length?state.windows:cachedWindows
           const duplicate=channel.id==='grok'&&(windows.length||state?.status==='已自动同步')?grokMergeSource(subscriptions,a):undefined
           const available=normalizeModelIds(a.modelSource==='candidate'?a.pickedModels:[...a.availableModels,...a.pickedModels])
           return <article className="sub-account-card" data-subscription-id={a.id} key={a.id}>
@@ -412,7 +429,7 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
                 </div>
               })}
             </div>}
-            {a.loggedIn&&<details className="sub-models">
+            {a.loggedIn&&<details className="sub-models" open={mode==='account'||undefined}>
               <summary><span className="qj-disclosure-label">可用模型</span><small>已选 {a.pickedModels.length}</small><QjChevron/></summary>
               {a.modelSource==='candidate'&&<p className="sub-state">等待账号同步可用模型。</p>}
               {a.modelSource!=='candidate'&&!available.length&&<p className="sub-state">暂无模型目录</p>}
@@ -421,6 +438,8 @@ export function SubscriptionAccounts({vendors,setVendors,setModelProfiles,subscr
                 <input type="checkbox" aria-label={id} checked={a.pickedModels.includes(id)} onChange={event=>selectModel(a.id,id,event.target.checked)}/>
               </label>)}</div>
             </details>}
+            {mode==='account'&&a.loggedIn&&!!catalogRoutes[a.channelId]&&<button type="button" className="sub-refresh-quota"
+              disabled={state?.loading||!!authBusy} onClick={()=>void refreshAccount(a.id)}>{state?.loading?'刷新中…':'刷新额度'}</button>}
           </article>
         })}
       </section>

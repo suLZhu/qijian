@@ -50,3 +50,16 @@
   color:var(--accent-color);font:inherit;text-decoration:underline;text-underline-offset:.2em;
 }
 .qj-circle-tool-bubble{min-inline-size:0;font-size:inherit}
+
+/* 225 第26条：气泡内思考栏/工具栏收回内容宽度，不跟布局全宽撑满整屏；
+   短回复时不把气泡撑宽，长回复时不超过气泡内容宽。行高紧凑。 */
+:is(.qj-ai-bubble,.qj-circle-tool-bubble)>.qj-model-reasoning,
+.qj-message-tool-trace{
+  inline-size:fit-content;
+  max-inline-size:min(100%,36ch);
+  line-height:1.45;
+}
+.qj-model-reasoning.reasoning>summary{min-block-size:0;line-height:1.45}
+.qj-reasoning-body{line-height:1.45}
+.qj-tool-trace-row{justify-content:flex-start}
+.qj-message-tool-trace li+li{margin-block-start:.25em}

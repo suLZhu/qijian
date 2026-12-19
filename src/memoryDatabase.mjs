@@ -6,6 +6,11 @@ import { memoryPrivacyLevel } from './memoryPrivacy.mjs'
 export const MEMORY_DATABASE = 'qijian-memory-v1'
 export const MEMORY_DB_VERSION = 6
 let startupGate
+// 225：记忆数据版本号，写事务成功即 +1。列表分页/账本等读侧按版本缓存，
+// 版本没变不重读全库 getAll+sort。
+let dataVersion = 0
+export const memoryDataVersion = () => dataVersion
+export const bumpMemoryDataVersion = () => { dataVersion++ }
 export function gateMemoryDatabase(promise) { startupGate=promise }
 export const LEGACY_MEMORY_KEY = 'ai-home.local.memoryRecords'
 // Destroyed memories leave only this content-free marker in memoryControls.
@@ -179,7 +184,7 @@ export async function migrateLegacyMemories(db, storage = globalThis.localStorag
         }
       }
     }
-    tx.oncomplete = () => resolve(result)
+    tx.oncomplete = () => { bumpMemoryDataVersion(); resolve(result) }
     tx.onabort = tx.onerror = () => reject(failure || tx.error || new Error('记忆迁移失败，旧库未更改'))
   })
 }
@@ -261,7 +266,7 @@ export async function memoryTransaction(person, mutate, db, partition, controlId
         }
       }
     }
-    tx.oncomplete = () => resolve(result)
+    tx.oncomplete = () => { if (mutate) bumpMemoryDataVersion(); resolve(result) }
     tx.onabort = () => reject(failure || tx.error || new Error('记忆事务失败'))
   })
 }
@@ -284,7 +289,7 @@ export async function restoreLocalMemories(raw, db, tombstones = []) {
     }
     readItems.onsuccess = start
     readControls.onsuccess = start
-    tx.oncomplete = () => resolve(result)
+    tx.oncomplete = () => { bumpMemoryDataVersion(); resolve(result) }
     tx.onabort = () => reject(failure || tx.error || new Error('记忆恢复失败'))
   })
   const touched = await run((rows, controlRows, store, controls) => {

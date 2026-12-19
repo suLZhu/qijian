@@ -62,7 +62,13 @@ export function useChatBottomFollow<T extends HTMLElement>({
       document.removeEventListener('focusin',endIntent,true)
     }
   },[active,scope])
-  useLayoutEffect(()=>{if(active&&viewport.current)settle(viewport.current)})
+  // 225：高度没变不 settle，避免每渲染强制布局读；ResizeObserver 仍兜底。
+  useLayoutEffect(()=>{
+    const node=viewport.current
+    if(!active||!node)return
+    if(node.scrollHeight===last.current.height&&node.clientHeight===last.current.viewport)return
+    settle(node)
+  })
   const events:HTMLAttributes<T>=active?{
     tabIndex:0,
     onWheel:event=>{if(Math.abs(event.deltaY)>Math.abs(event.deltaX))intent()},

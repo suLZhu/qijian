@@ -175,15 +175,35 @@ export function appendDiagLog(list, snapshot) {
   return next.slice(0, MAX_DIAG_LOGS)
 }
 
+// 225：诊断 20 份每轮 parse+stringify 改内存缓存+增量序列化：
+// load 读缓存不解析整包；save 只 stringify 新的那份，旧份复用缓存串。
+const diagCache = new WeakMap()
+const diagStringCache = new WeakMap()
 export function loadDiagLogs(storage) {
+  const cached = storage && diagCache.get(storage)
+  if (cached) return cached.slice()
   try {
     const raw = JSON.parse(storage.getItem(DIAG_STORAGE_KEY) || '[]')
-    return Array.isArray(raw) ? raw.slice(0, MAX_DIAG_LOGS) : []
+    const logs = Array.isArray(raw) ? raw.slice(0, MAX_DIAG_LOGS) : []
+    if (storage) diagCache.set(storage, logs)
+    return logs.slice()
   } catch { return [] }
 }
 
 export function saveDiagLogs(storage, logs) {
-  try { storage.setItem(DIAG_STORAGE_KEY, JSON.stringify(Array.isArray(logs) ? logs.slice(0, MAX_DIAG_LOGS) : [])) } catch { /* 存储满时诊断静默降级 */ }
+  const next = Array.isArray(logs) ? logs.slice(0, MAX_DIAG_LOGS) : []
+  if (storage) diagCache.set(storage, next)
+  try {
+    const parts = next.map(log => {
+      if (log && typeof log === 'object') {
+        let text = diagStringCache.get(log)
+        if (text === undefined) { text = JSON.stringify(log); diagStringCache.set(log, text) }
+        return text
+      }
+      return JSON.stringify(log)
+    })
+    storage.setItem(DIAG_STORAGE_KEY, '[' + parts.join(',') + ']')
+  } catch { /* 存储满时诊断静默降级 */ }
 }
 
 // 复制诊断摘要（纯文本，默认不含完整私人聊天正文）。

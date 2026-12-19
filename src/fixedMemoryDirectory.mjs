@@ -1,4 +1,5 @@
-import {applyLargeChatRestore,readChatStorage} from './largeChatStore.mjs'
+import {applyLargeChatRestore,currentLargeChats,readChatStorage} from './largeChatStore.mjs'
+import {yieldToMain} from './perfYield.mjs'
 import {purgeStateHeavyFields} from './idbStateStore.mjs'
 import { fetchAlbumOriginal,publishAlbumOriginals } from './albumStore.mjs'
 import { MEMORY_PARTITION, memoryKey, mergeFixedMemoryRows } from './memorySchema.mjs'
@@ -131,7 +132,8 @@ function acknowledge(db,events) {
 
 async function recordChatJournal(db,epoch,chat,baseline=false) {
   const rows=chatJournalRows(chat)
-  const keys=Object.fromEntries(await Promise.all(rows.map(async row=>[JSON.stringify(row.key),await sha256(JSON.stringify(row.value))])))
+  const keys={}
+  for(const row of rows){keys[JSON.stringify(row.key)]=await sha256(JSON.stringify(row.value));await yieldToMain()}
   return new Promise((resolve,reject)=>{
     const tx=db.transaction([OUTBOX,JOURNAL_META],'readwrite')
     const meta=tx.objectStore(JOURNAL_META)
@@ -256,6 +258,7 @@ export async function bindFixedDirectory({bridge=memoryDirectoryBridge()}={}) {
   return result
 }
 
+let lastFlushedChatRef=null,lastFlushedAssistantsRaw=null,lastFlushedActiveRaw=null,lastFlushedEpoch=''
 export function flushFixedDirectory({bridge=memoryDirectoryBridge(),storage=globalThis.localStorage,db}={}) {
   return serialized(async()=>{
     const state=directoryState(storage)
@@ -264,7 +267,15 @@ export function flushFixedDirectory({bridge=memoryDirectoryBridge(),storage=glob
     if (!status?.bound || state.binding !== status.binding) return 0
     try {
       db ??= await warmupLocalMemory()
-      await recordChatJournal(db,state.epoch,readChat(storage))
+      // 225：聊天对象引用+助手小键都没变就跳过全聊天 stringify/parse/
+      // 逐会话哈希（旧实现每 20s 全量来一遍）；记忆 outbox 仍照常导出。
+      const chatRef=currentLargeChats()?.conversations
+      const assistantsRaw=storage.getItem(CHAT_KEYS.assistants)
+      const activeRaw=storage.getItem(CHAT_KEYS.activeConversationIds)
+      if(!chatRef||chatRef!==lastFlushedChatRef||assistantsRaw!==lastFlushedAssistantsRaw||activeRaw!==lastFlushedActiveRaw||state.epoch!==lastFlushedEpoch){
+        await recordChatJournal(db,state.epoch,readChat(storage))
+        lastFlushedChatRef=chatRef;lastFlushedAssistantsRaw=assistantsRaw;lastFlushedActiveRaw=activeRaw;lastFlushedEpoch=state.epoch
+      }
       const count=await flushBound(bridge,status.binding,db,state.epoch)
       await compactFixedLogs(bridge,status.binding,state.epoch)
       if (count) saveStatus(storage,status.binding,{error:null})

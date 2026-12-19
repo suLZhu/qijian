@@ -80,18 +80,26 @@ const doc=docs.get(key);if(!doc)return
 for(const t of doc.tokens){const set=postings.get(t);if(set){set.delete(key);if(!set.size)postings.delete(t)}}
 docs.delete(key)
 }
+const convSyncCache=new WeakMap() // messages ref -> {epoch,keys}
 function sync(conversations,{allow=()=>true,allowEpoch}={}){
 const seen=new Set();let added=0,removed=0
 for(const conv of Array.isArray(conversations)?conversations:[]){
 if(!conv?.id||!Array.isArray(conv.messages))continue
+// 225：会话 messages 引用+epoch 没变整会话跳过（每轮发送不再全遍历）。
+const cachedSync=convSyncCache.get(conv.messages)
+if(cachedSync&&cachedSync.epoch===allowEpoch&&cachedSync.convId===conv.id){
+for(const key of cachedSync.keys)seen.add(key)
+continue
+}
+const convKeys=[]
 conv.messages.forEach((msg,index)=>{
 if(!msg?.id||!['user','assistant'].includes(msg.role)||msg.nonFactual||msg.workflowFolded)return
 const key0=keyOf(conv.id,msg.id),prior=docs.get(key0)
-if(prior&&allowEpoch!==undefined&&prior.src===msg&&prior.index===index&&prior.epoch===allowEpoch){seen.add(key0);return}
+if(prior&&allowEpoch!==undefined&&prior.src===msg&&prior.index===index&&prior.epoch===allowEpoch){seen.add(key0);convKeys.push(key0);return}
 // 工作流正常对话消息（ai/fixed/handoff）可搜；折叠工具记录 nonFactual/workflowFolded 已排除
 const content=typeof msg.content==='string'?msg.content.trim():''
 if(!content||!allow(conv,msg))return
-const key=keyOf(conv.id,msg.id);seen.add(key)
+const key=keyOf(conv.id,msg.id);seen.add(key);convKeys.push(key)
 const old=docs.get(key)
 // 未变消息走字符串相等短路（引擎级比较），不再每轮逐字 JS 哈希全库；
 // 大库下每发一条的同步成本从 O(全部字符的 JS 循环) 降到引用/内存比较。
@@ -103,6 +111,7 @@ role:msg.role,at:msg.at||'',atMs:Date.parse(msg.at||'')||0,content:content.slice
 docs.set(key,doc);added++
 for(const t of tokens){let set=postings.get(t);if(!set)postings.set(t,set=new Set());set.add(key)}
 })
+convSyncCache.set(conv.messages,{epoch:allowEpoch,convId:conv.id,keys:convKeys})
 }
 if(docs.size!==seen.size)for(const key of [...docs.keys()])if(!seen.has(key)){remove(key);removed++}
 return{size:docs.size,added,removed}

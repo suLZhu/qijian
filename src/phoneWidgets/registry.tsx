@@ -21,7 +21,11 @@ export const phoneWidgets:Record<string,WidgetDefinition>={
     const raw=input as Record<string,unknown>|undefined
     const title=String(raw?.title||'自定义微件').slice(0,40)
     const emoji=typeof raw?.emoji==='string'?raw.emoji.trim().slice(0,8):''
-    if(raw?.game==='gomoku'||isGomokuTitle(title))return {title,...(emoji?{emoji}:{}),game:'gomoku',...(raw?.config===undefined?{}:{config:raw.config})}
+    // 225 第23条：有 html 内容的组件永不因标题变棋盘（账本标题含
+    // 「五子棋」曾被转成棋盘，点开账本也是五子棋）。只有显式
+    // game:'gomoku'，或标题命中且没有 html（旧版已装棋盘）才转。
+    const hasHtml=typeof (raw?.config as {html?:unknown}|undefined)?.html==='string'&&!!(raw!.config as {html:string}).html.trim()
+    if(!hasHtml&&(raw?.game==='gomoku'||isGomokuTitle(title)))return {title,...(emoji?{emoji}:{}),game:'gomoku',...(raw?.config===undefined?{}:{config:raw.config})}
     return {title,...(emoji?{emoji}:{}),config:normalizeSandboxConfig(raw?.config)}
   },render:({person,id,state,onEvent})=>state.game==='gomoku'?<GomokuGame key={person+':'+id} person={person} id={id} onEvent={onEvent}/>:<CustomSandboxWidget person={person} id={id} state={state} onEvent={onEvent}/>},
 }

@@ -82,10 +82,16 @@ export function collectLocalMemoryMaterial(conversations, since=null) {
   const result=[]
   // 放松：归档窗也是全部聊天记录的一部分，整理素材包含归档窗且不设会话数上限（私密仍排除）。
   for(const conversation of (conversations||[]).filter(row=>row?.id&&!isPrivateMemory(row))){
-    for(const message of (conversation.messages||[])){
+    const messages=conversation.messages||[]
+    // 增量游标：消息按时间追加，从尾部往前收 since 之后的新消息，
+    // 连续 200 条都早于 since 就停，不再全历史逐条判。
+    let staleRun=0
+    for(let i=messages.length-1;i>=0;i--){
+      const message=messages[i]
       if(sinceAt){
         const at=Date.parse(message.at||message.createdAt)||0
-        if(!at||at<=sinceAt)continue
+        if(!at||at<=sinceAt){if(++staleRun>=200)break;continue}
+        staleRun=0
       }
       if(!isOrganizeMessage(message))continue
       result.push({...message,organizeSession:conversation.id})

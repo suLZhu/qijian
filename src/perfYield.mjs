@@ -1,0 +1,37 @@
+// 主线程让行工具：长任务分片、真 idle 等待、交互感知。
+// 后台维护（备份/预载/扫描）只在用户没在操作时跑，交互一来就让行。
+let lastInteractionAt = Date.now()
+let listening = false
+export function noteInteraction() { lastInteractionAt = Date.now() }
+export function msSinceInteraction() { return lastInteractionAt ? Date.now() - lastInteractionAt : Infinity }
+export function watchInteractions() {
+  if (listening || typeof document === 'undefined') return
+  listening = true
+  for (const type of ['pointerdown','click', 'keydown', 'touchstart', 'wheel'])
+    document.addEventListener(type, noteInteraction, { passive: true, capture: true })
+}
+watchInteractions()
+export const yieldToMain = () => new Promise(resolve => {
+  if (typeof globalThis.scheduler?.yield === 'function') globalThis.scheduler.yield().then(resolve, resolve)
+  else setTimeout(resolve, 0)
+})
+// 等到真 idle 且距上次交互至少 quietMs；无 requestIdleCallback 时退化为定时检查。
+// 不设强制超时：用户一直在操作就一直等（下次启动/下个周期还会再试）。
+export async function waitForQuietIdle({ quietMs = 4000, pollMs = 1500, signal } = {}) {
+  watchInteractions()
+  for (;;) {
+    if (signal?.aborted) return false
+    if (typeof document !== 'undefined' && document.hidden) return true
+    const quietFor = msSinceInteraction()
+    if (quietFor >= quietMs) {
+      if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+        const idle = await new Promise(resolve => {
+          const id = window.requestIdleCallback(() => resolve(true), { timeout: 2000 })
+          setTimeout(() => { window.cancelIdleCallback?.(id); resolve(false) }, 2100)
+        })
+        if (idle && msSinceInteraction() >= quietMs) return true
+      } else return true
+    }
+    await new Promise(resolve => setTimeout(resolve, Math.min(pollMs, Math.max(200, quietMs - quietFor))))
+  }
+}

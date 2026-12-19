@@ -521,13 +521,16 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const writeDraft=(value:string)=>{if(props.draft!==undefined)props.onDraftChange?.(value);else setChatDraft(scope,value)}
   const voiceReady=!!(props.onSendVoice&&activeConversation?.id)
   const currentTokenConversations=data.conversations[person]||[]
-  const tokenRows=tokensOpen?collectTokenUsage([
+  const tokenRows=useMemo(()=>tokensOpen?collectTokenUsage([
     ...currentTokenConversations.map(c=>({assistantId:person,conversationId:c.id,messages:c.id===activeConversation?.id?actualMessages:c.messages})),
     ...(!activeConversation?[{assistantId:person,conversationId:'',messages:actualMessages}]:[]),
-  ]):[]
-  // 本窗累计：当前窗口全部消息各轮（实际输入+实际输出）之和，不是当前
-  // 上下文长度；最近一轮实际输入单独给出，接近当前窗口大小。
-  const windowTokenRows=tokensOpen?collectTokenUsage([{assistantId:person,conversationId:activeConversation?.id||'',messages:actualMessages}]):[]
+  ]):[],[tokensOpen,currentTokenConversations,person,activeConversation?.id,actualMessages])
+  const windowTokenRows=useMemo(()=>tokensOpen?collectTokenUsage([{assistantId:person,conversationId:activeConversation?.id||'',messages:actualMessages}]):[],
+    [tokensOpen,person,activeConversation?.id,actualMessages])
+  // 设置 Token 页记录只在该页打开时收集，memo 后连点/重渲染不重扫全库。
+  const settingsTokenRecords=useMemo(()=>section==='Token量'?collectTokenUsage(people.flatMap(id=>(data.conversations[id]||[]).map(c=>({
+    assistantId:id,conversationId:c.id,messages:c.messages
+  })))):[],[section,people,data.conversations])
   const windowTokenTotal=windowTokenRows.reduce((sum,r)=>sum+(r.total??0),0)
   const latestWindowInput=windowTokenRows.find(r=>r.promptTokens!==undefined)?.promptTokens
   const visibleChatScope=useRef('')
@@ -798,9 +801,9 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   const shadeDeepPage=settingsDetail||view==='theme'||view==='profile'||view==='memory-space'||view==='album'||(view==='phone'&&!!phoneApp)
   const shadeAvoidsTopRight=shadeDeepPage&&shadePosition.x>=50&&shadePosition.y!==null&&shadePosition.y<62
   const railStyle={'--qj-rail-x':shadePosition.x+'%',...(tintDefaultFlower?{'--qj-quick-flower-filter':'grayscale(1) sepia(1) saturate(3.1) hue-rotate(292deg) brightness(.72) contrast(1.25)'}:{}),...(shadeAvoidsTabs?{'--qj-rail-y':'calc(20% + 232px)'}:shadeAvoidsTopRight?{'--qj-rail-y':'calc(82% - 24px)'}:shadePosition.y===null?{}:{'--qj-rail-y':shadePosition.y+'%'})} as CSSProperties
-  const shadeChats=shadeOpen?people.flatMap(assistantId=>(data.conversations[assistantId]||[]).filter(chat=>!chat.archived)
+  const shadeChats=useMemo(()=>shadeOpen?people.flatMap(assistantId=>(data.conversations[assistantId]||[]).filter(chat=>!chat.archived)
     .map(chat=>({assistantId,id:chat.id,title:chat.title?.trim()||'未命名对话',at:conversationActivity(chat)})))
-    .sort((a,b)=>(Date.parse(b.at)||0)-(Date.parse(a.at)||0)):[]
+    .sort((a,b)=>(Date.parse(b.at)||0)-(Date.parse(a.at)||0)):[],[shadeOpen,people,data.conversations])
   const renderShade=()=><>
     <HomeShadeTrigger sceneTheme={sceneTheme} edge={shadeEdge} onPositionChange={moveShade} open={shadeOpen} onOpen={openChatShade}/>
     {shadeOpen&&<HomeShade sceneTheme={sceneTheme} edge={shadeEdge} onClose={()=>setShadeOpen(false)} showWorkflow={Boolean(props.renderWorkflow)} chats={shadeChats}
@@ -835,7 +838,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     translateReasoning:text=>messageLatest.current.props.onTranslateReasoning(text),
     phoneWidgetEvent:(event,signal)=>messageLatest.current.props.onPhoneWidgetEvent(event,signal),
   }),[])
-  const homeWindows=useMemo(()=>people.map(owner=>{
+  const homeWindows=useMemo(()=>view!=='home'?[]:people.map(owner=>{
     const conversations=data.conversations[owner]||[]
     const recent=liveConversations(conversations)[0]
     const pins=conversationPins[owner]||[]
@@ -850,7 +853,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
       sessions:liveConversations(conversations,pins).map(summarize),
       archived:conversations.filter(item=>item.archived).map(item=>({...summarize({item,at:conversationActivity(item)}),excerpt:recentInteraction(item)})),
     }
-  }),[people,data.conversations,data.activeIds,data.assistants,conversationPins,readLetters])
+  }),[view,people,data.conversations,data.activeIds,data.assistants,conversationPins,readLetters])
   const topLatest=useRef<any>(null)
   topLatest.current={props,go,openShadeDestination,setPerson,setSettingsAssistant,setSubsection,setSharedWidget,setPhoneNotice,nextChatAssistant,nextSettingsAssistant,phoneApp,people,settingsPerson,section,currentSettingsTab}
   const topBarActions=useMemo<AppTopBarActions>(()=>({
@@ -967,9 +970,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
               </SettingsDisclosure>
             </>
             if(name==='Token量') return <><TokenUsageSummary
-              records={collectTokenUsage(people.flatMap(id=>(data.conversations[id]||[]).map(c=>({
-                assistantId:id,conversationId:c.id,messages:c.messages
-              }))))} assistantName={displayName}/>
+              records={settingsTokenRecords} assistantName={displayName}/>
               <div key={settingsPerson}>{props.renderSettings?.('Token 金额',settingsPerson)}</div></>
             if(name==='聊天展示') return <ChatDisplaySettings compact
               injection={(slots)=><div key={settingsPerson}>{props.renderSettings?.('信息注入',settingsPerson,slots)}</div>}/>

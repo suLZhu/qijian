@@ -62,3 +62,7 @@
 .qj-subscriptions .sub-add{font-weight:650}
 .qj-subscriptions :is(.sub-auth-card,.sub-account-card,.sub-quotas){background-color:transparent;border:none;border-radius:2px;box-shadow:none}
 .qj-subscriptions .sub-models>summary::after{content:none!important}
+
+/* 225 第24条：订阅详情（额度+选模型+刷新额度） */
+.sub-detail-heading{font-size:14px;font-weight:500;color:var(--text-secondary,#8a7f6d);margin:4px 0 10px}
+.sub-refresh-quota{width:100%;min-height:44px;margin-top:14px;background:transparent;border:1px solid var(--border-color,#cbbfa8);border-radius:2px;color:inherit;font:inherit}

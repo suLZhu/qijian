@@ -54,14 +54,16 @@ return reachable[text.length]
 
 // 从用户消息里抽 4~8 字中文短语，统计跨消息/跨窗/跨天出现频次。
 // 只用于给已有记忆加权，噪声短语（语气/笑声/情绪）在此拦截。
-export function detectRepeatedMentions(conversations,{allow=()=>true,minMentions=3,limit=5}={}){
+function* detectRepeatedMentionsSteps(conversations,{allow=()=>true,minMentions=3,limit=5}={}){
 const phrases=new Map() // phrase -> {msgs:Map key->anchor, windows:Set, days:Set}
+let scanned=0
 for(const conv of Array.isArray(conversations)?conversations:[]){
 if(!conv?.id||!Array.isArray(conv.messages)||isPrivateMemory(conv))continue
 for(const msg of conv.messages){
 if(!msg?.id||msg.role!=='user'||msg.nonFactual||msg.taskRunId||isPrivateMemory(msg))continue
 const content=typeof msg.content==='string'?msg.content.trim():''
 if(content.length<6||content.length>500||SENSITIVE.test(content)||!allow(conv,msg))continue
+if(++scanned%300===0)yield
 const seen=new Set()
 for(const seg of norm(content).match(/[㐀-鿿]{4,}/g)||[]){
 for(let len=Math.min(8,seg.length);len>=4;len--){
@@ -103,6 +105,20 @@ quote:anchors.at(-1)?.quote||''})
 if(chosen.length>=limit)break
 }
 return chosen
+}
+export function detectRepeatedMentions(conversations,options={}){
+const steps=detectRepeatedMentionsSteps(conversations,options)
+let step=steps.next()
+while(!step.done)step=steps.next()
+return step.value
+}
+// 225：分片版，每 300 条用户消息让行一次，idle 里跑不冻连点。
+export async function detectRepeatedMentionsChunked(conversations,options={}){
+const {yieldToMain}=await import('./perfYield.mjs')
+const steps=detectRepeatedMentionsSteps(conversations,options)
+let step=steps.next()
+while(!step.done){await yieldToMain();step=steps.next()}
+return step.value
 }
 
 const keywordList=row=>String(row?.keywords||'').split(/[,，、\s]+/u).map(s=>s.trim()).filter(Boolean)
@@ -176,7 +192,7 @@ export const repeatWeightFor=mentions=>Math.min(0.6,Math.max(0,0.12*((Number(men
 
 export async function applyRepeatedMentionWeights(person,conversations,{allow,db,now=Date.now(),minMentions=3,limit=20}={}){
 if(!person)return{created:0,topics:[],weighted:0,rejected:0,activeLegacy:[]}
-const topics=detectRepeatedMentions(conversations,{allow,minMentions,limit})
+const topics=await detectRepeatedMentionsChunked(conversations,{allow,minMentions,limit})
 const stamp=new Date(now).toISOString()
 return memoryTransaction(person,(rows,store,controls,saveControl)=>{
 const cleaned=cleanupRows(rows,store,saveControl,stamp)

@@ -16,7 +16,11 @@ export type TokenUsageRecord={
   estimatedPromptTokens?:number;estimatedCompletionTokens?:number
 }
 const valid=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n)&&n>=0
-const encoder=new TextEncoder()
+// 225：估算不再 TextEncoder.encode 全文（大库每条都编码），按字符数估：
+// 中文约 0.75 token/字、英文约 0.25，混合取 0.6，本就是标注的估算值。
+const estimateTokens=(text:string)=>Math.ceil(text.length*0.6)
+// 消息对象不变则记录不变：WeakMap 缓存，render 反复 collect 只剩遍历。
+const recordCache=new WeakMap<object,TokenUsageRecord|null>()
 export function estimatedPartsTotal(parts:TurnTokens|undefined):number|undefined{
   if(!parts)return undefined
   const rows=tokenUsageParts(parts)
@@ -27,8 +31,11 @@ export function collectTokenUsage(sources:readonly Source[]):TokenUsageRecord[]{
   const entries=new Map<string,TokenUsageRecord>()
   for(const {assistantId,conversationId,messages} of sources){
     messages.forEach((message,index)=>{
+      const cacheKey=message as object
+      const cached=recordCache.get(cacheKey)
+      if(cached!==undefined){if(cached)entries.set(cached.key,cached);return}
       const {usage,turnTokens,reportedTurnTokens}=message
-      if(message.role!=='assistant'||message.taskRunId||(!usage&&!turnTokens))return
+      if(message.role!=='assistant'||message.taskRunId||(!usage&&!turnTokens)){recordCache.set(cacheKey,null);return}
       const key=JSON.stringify([assistantId,conversationId,message.id||index])
       const date=[usage?.at,message.at].find(value=>value&&Number.isFinite(Date.parse(value)))||''
       // The legacy per-round ledger can contain a partial sum. Modern turns use only
@@ -36,7 +43,7 @@ export function collectTokenUsage(sources:readonly Source[]):TokenUsageRecord[]{
       const reported=turnTokens?reportedTurnTokens:usage
       const total=valid(reported?.promptTokens)&&valid(reported?.completionTokens)
         ? reported.promptTokens+reported.completionTokens:undefined
-      if(total===undefined&&!turnTokens&&!valid(usage?.promptTokens)&&!valid(usage?.completionTokens))return
+      if(total===undefined&&!turnTokens&&!valid(usage?.promptTokens)&&!valid(usage?.completionTokens)){recordCache.set(cacheKey,null);return}
       const promptTokens=valid(reported?.promptTokens)?reported.promptTokens:undefined
       const completionTokens=valid(reported?.completionTokens)?reported.completionTokens:undefined
       // 缓存/思考：优先 reportedTurnTokens（新记录未返回即 undefined）；
@@ -53,15 +60,17 @@ export function collectTokenUsage(sources:readonly Source[]):TokenUsageRecord[]{
         valid(usage?.cacheReadTokens)?usage.cacheReadTokens:-1)
       const cachedPicked=pickReported(cachedPrimary>=0?cachedPrimary:undefined,cachedLegacy>=0?cachedLegacy:undefined)
       const reasoningTokens=pickReported(reported?.reasoningTokens,usage?.reasoningTokens)
-      entries.set(key,{key,assistantId,at:date,time:date?Date.parse(date):-Infinity,total,parts:turnTokens,
+      const record:TokenUsageRecord={key,assistantId,at:date,time:date?Date.parse(date):-Infinity,total,parts:turnTokens,
         model:typeof usage?.model==='string'&&usage.model.trim()?usage.model.trim():undefined,
         promptTokens,completionTokens,
         cachedTokens:promptTokens===undefined||cachedPicked===undefined?undefined:Math.min(promptTokens,cachedPicked),
         reasoningTokens,
         estimatedPromptTokens:estimatedPartsTotal(turnTokens),
         estimatedCompletionTokens:typeof message.content==='string'&&message.content
-          ?Math.ceil(encoder.encode(message.content).length/4):undefined,
-        calls:Array.isArray(usage?.rounds)&&usage.rounds.length?usage.rounds.length:1})
+          ?estimateTokens(message.content):undefined,
+        calls:Array.isArray(usage?.rounds)&&usage.rounds.length?usage.rounds.length:1}
+      recordCache.set(cacheKey,record)
+      entries.set(key,record)
     })
   }
   return [...entries.values()].reverse().sort((a,b)=>a.time===b.time?0:b.time-a.time)

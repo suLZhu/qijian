@@ -1,5 +1,5 @@
 import {ExpandableTextarea} from './ExpandableTextarea'
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import './WorldbookEditor.css'
 import { pushBackHandler } from './backStack.mjs'
 import { ASSISTANT_IDS, toAssistantId } from './assistantIdentity'
@@ -10,6 +10,13 @@ import { documentWorldbookSections, isWorldGroupMuted, setWorldGroupEnabled, wor
 import { IconClose, IconPlus, QjChevron } from './icons'
 
 // 数字输入：允许先把内容删空再输入新数字（输入框里保留空字符串，失焦才落回 0）。
+const worldbookHaystackCache=new WeakMap<object,string>()
+// 225：条目列表分页 60，几百条不一次全进 DOM。
+function WorldbookEntryList({entries,renderEntry}:{entries:WorldEntry[];renderEntry:(e:WorldEntry)=>ReactNode}){
+ const [limit,setLimit]=useState(60)
+ return <>{entries.slice(0,limit).map(renderEntry)}
+   {entries.length>limit&&<button type="button" className="qj-action" onClick={()=>setLimit(n=>n+60)}>查看更多（还有 {entries.length-limit} 条）</button>}</>
+}
 function NumberField({value,onChange,min,max}:{value:number;onChange:(n:number)=>void;min?:number;max?:number}){
  const [text,setText]=useState(String(value))
  const clamp=(n:number)=>Math.min(max??9999,Math.max(min??0,n))
@@ -178,8 +185,17 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
  }
  const exportFile=()=>{const blob=new Blob([JSON.stringify({format:'ai-home-worldbook',version:1,entries},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='worldbook.json';a.click();URL.revokeObjectURL(url)}
  const searchText=query.trim().toLocaleLowerCase()
- const visible=entries.map(raw=>normalize(raw,fallbackPerson,people)).filter(e=>(!searchText||
-   (e.title+' '+e.keywords+' '+e.content+' '+worldGroupName(e.groupName)).toLocaleLowerCase().includes(searchText)))
+ // 225：normalize 与搜索文本都 memo/缓存，每键不再全量重算拼全文。
+ const normalized=useMemo(()=>entries.map(raw=>normalize(raw,fallbackPerson,people)),[entries,fallbackPerson,people])
+ const visible=useMemo(()=>normalized.filter(e=>{
+   if(!searchText)return true
+   let haystack=worldbookHaystackCache.get(e)
+   if(haystack===undefined){
+     haystack=(e.title+' '+e.keywords+' '+e.content+' '+worldGroupName(e.groupName)).toLocaleLowerCase()
+     worldbookHaystackCache.set(e,haystack)
+   }
+   return haystack.includes(searchText)
+ }),[normalized,searchText])
  const deleting=useRef(new Set<string>())
  const remove=async(id:string)=>{
    if(deleting.current.has(id))return
@@ -263,10 +279,10 @@ export function WorldbookEditor({entries,onChange,personLabel,people=DEFAULT_PEO
            <input type="checkbox" checked={groupOn} aria-label={(groupOn?'停用分组：':'启用分组：')+name}
              onChange={event=>{const next=setWorldGroupEnabled(entriesRef.current,name,event.target.checked);entriesRef.current=next;onChange(next)}}/>
          </div>
-         {opened&&matches.map(renderEntry)}
+         {opened&&<WorldbookEntryList entries={matches} renderEntry={renderEntry}/>}
        </section>
      })}
-     {visible.filter(e=>!worldGroupName(e.groupName)).map(renderEntry)}
+     <WorldbookEntryList entries={visible.filter(e=>!worldGroupName(e.groupName))} renderEntry={renderEntry}/>
    </section>
  </div>
  <div className="worldbook-form-page" hidden={!showForm}>

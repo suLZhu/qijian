@@ -141,11 +141,24 @@ function snapshot(conversationId?: string): ToolCallRecord[] {
   return list
 }
 
-function persistCache() {
+// 225：每事件全量 sort+stringify 200 条改为 1s 防抖合并，隐藏时 flush。
+let persistTimer: ReturnType<typeof setTimeout> | undefined
+function persistCacheNow() {
   try {
     const list = [...records.values()].sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)).slice(0, MAX_CACHE_RECORDS)
     localStorage.setItem(CACHE_KEY, JSON.stringify(list))
   } catch { /* 存储满/隐私模式：缓存失败不影响聊天 */ }
+}
+function persistCache() {
+  if (persistTimer !== undefined) return
+  persistTimer = setTimeout(() => { persistTimer = undefined; persistCacheNow() }, 1000)
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && persistTimer !== undefined) {
+      clearTimeout(persistTimer); persistTimer = undefined; persistCacheNow()
+    }
+  })
 }
 
 // 刷新恢复：先读本地缓存立即出卡片，再向服务端对齐（服务端为准）。

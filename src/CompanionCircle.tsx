@@ -54,18 +54,26 @@ const chatMediaPath=(id:string)=>'/api/attachments/'+id
 const isMessage=(x:CircleMessage)=>typeof x.at==='string'&&typeof x.text==='string'&&typeof x.authorName==='string'&&(x.authorId===null||typeof x.authorId==='string')
 
 function useRows<T extends {id:string}>(key:string,validate:(row:T)=>boolean,onError:(message:string)=>void,active=true){
+  const rawCache=useRef<{raw:string;rows:T[]}|null>(null)
   function read():T[]{
-    const entries=JSON.parse((isHeavyLocalKey(key)?readHeavyLocal(key):localStorage.getItem(key))||'[]')
+    const raw=(isHeavyLocalKey(key)?readHeavyLocal(key):localStorage.getItem(key))||'[]'
+    // 225：原文没变不重 parse 全历史（每次保存/更新都整包解析是冻结源）。
+    if(rawCache.current?.raw===raw)return rawCache.current.rows
+    const entries=JSON.parse(raw)
     if(!Array.isArray(entries))throw Error('Invalid circle data')
-    return entries.filter((item):item is T=>item&&typeof item.id==='string'&&validate(item))
+    const rows=entries.filter((item):item is T=>item&&typeof item.id==='string'&&validate(item))
+    rawCache.current={raw,rows}
+    return rows
   }
   const [rows,setRows]=useState(()=>{try{return active?read():[]}catch{return []}})
   function update(transform:(before:T[])=>T[]){
     try{
       const next=transform(read())
+      const text=JSON.stringify(next)
+      rawCache.current={raw:text,rows:next}
       // 群聊记录超阈值 spill 进 IndexedDB（缓存同步可读）；小值旧语义。
-      if(isHeavyLocalKey(key))void writeHeavyLocal(key,JSON.stringify(next)).catch(()=>{})
-      else localStorage.setItem(key,JSON.stringify(next))
+      if(isHeavyLocalKey(key))void writeHeavyLocal(key,text).catch(()=>{})
+      else localStorage.setItem(key,text)
       setRows(next)
       return true
     }catch{onError('这台设备未能保存内容，原有记录没有更改。');return false}
@@ -259,8 +267,21 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     return pushBackHandler(()=>{dismissedMention.current=field.current?.selectionStart??null;setMentionCaret(null);return true})
   },[mentionOpen])
   const scrolling=useChatBottomFollow({viewport:log,content:entries,active:chatOpen,scope:groupKey,rows:'.qj-circle-message',onFollowChange:setFollowing})
-  const activeIds=new Set(members.map(a=>a.id))
-  const messages=history.filter(m=>m.authorId===null||activeIds.has(m.authorId))
+  const activeIds=useMemo(()=>new Set(members.map(a=>a.id)),[members])
+  const messages=useMemo(()=>history.filter(m=>m.authorId===null||activeIds.has(m.authorId)),[history,activeIds])
+  // 225 窗口化：只渲染近 40 条，点「加载更早」扩窗；草稿每键重渲染
+  // 也只碰这 40 行，不再全历史 DOM+lexer。
+  const [historyLimit,setHistoryLimit]=useState(40)
+  const visibleMessages=messages.slice(-historyLimit)
+  const memberById=useMemo(()=>new Map(members.map(m=>[m.id,m])),[members])
+  const toolsByMessage=useMemo(()=>{
+    const map=new Map<string,typeof toolCalls>()
+    if(showToolCalls)for(const call of toolCalls){
+      const list=map.get(call.messageId)
+      if(list)list.push(call);else map.set(call.messageId,[call])
+    }
+    return map
+  },[toolCalls,showToolCalls])
   const [messageAction,setMessageAction]=useState('')
   const [messageEdit,setMessageEdit]=useState<CircleMessage|null>(null)
   const [selected,setSelected]=useState<string[]|null>(null)
@@ -493,9 +514,11 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
     <div className="qj-circle-messages" ref={log} role="log" aria-label="群聊消息" {...scrolling.events}>
       <div className="qj-circle-entries" ref={entries}>
         {!messages.length&&<p className="qj-circle-chat-empty">打个招呼吧。</p>}
-        {messages.map((row,i)=>{
-          const member=row.authorId===null?me:members.find(member=>member.id===row.authorId)||{id:'',name:row.authorName}
-          const tools=showToolCalls&&row.authorId?callsForReply(toolCalls,toolConversationId,row.authorId,row.id,row.id):[]
+        {messages.length>visibleMessages.length&&<button type="button" className="qj-action qj-circle-load-older"
+          onClick={()=>setHistoryLimit(n=>n+40)}>加载更早消息（还有 {messages.length-visibleMessages.length} 条）</button>}
+        {visibleMessages.map((row,i)=>{
+          const member=row.authorId===null?me:memberById.get(row.authorId)||{id:'',name:row.authorName}
+          const tools=showToolCalls&&row.authorId?callsForReply(toolsByMessage.get(row.id)||[],toolConversationId,row.authorId,row.id,row.id):[]
           const parts=groupStickerParts(row.text,row.authorId===null?libraryStickerSources:authorStickerSources.get(row.authorId))
           const body=parts.map((part,index)=>
             typeof part==='string'?part:<img key={index} className="qj-chat-sticker" src={part.src} alt={part.alt} loading="lazy" referrerPolicy="no-referrer"/>)
@@ -503,7 +526,7 @@ export function CompanionCircle({assistants,avatarFrameTheme,avatarFrameRound=tr
             ?<img className="qj-chat-sticker" src={localAttachmentUrl(chatMediaPath(row.stickerId))} alt="图片表情" loading="lazy" decoding="async"/>:null
           const bare=parts.every(part=>typeof part!=='string'||!part.trim()||emojiOnly.test(part.trim()))
           return <Fragment key={row.id}>
-            {(i===0||Date.parse(row.at)-Date.parse(messages[i-1].at)>=5*60000||circleDay(new Date(row.at))!==circleDay(new Date(messages[i-1].at)))&&
+            {(i===0||Date.parse(row.at)-Date.parse(visibleMessages[i-1].at)>=5*60000||circleDay(new Date(row.at))!==circleDay(new Date(visibleMessages[i-1].at)))&&
               <time className="qj-circle-message-time" dateTime={row.at}>{chatTime(row.at)}</time>}
             <article className={'qj-circle-message'+(row.authorId===null?' is-mine':'')+(selected?' selecting':'')}
               onPointerDown={event=>{

@@ -10,6 +10,7 @@
 // data:base64(gzip(JSON))}}}。旧三档快照 .json 不动，照常兼容恢复。
 import { BACKUP_KINDS, isDiagnosticLocalKey, parseBackup } from './backups.mjs'
 import { attachBackupManifest, canonicalJson, verifyBackupManifest } from './backupManifest.mjs'
+import { yieldToMain } from './perfYield.mjs'
 
 export const BACKUP_CATEGORIES = [
   { id: 'chat', label: '聊天', kinds: ['chat'] },
@@ -161,6 +162,7 @@ export async function buildBundle({ mode, date = new Date(), categories, onProgr
   for (const category of BACKUP_CATEGORIES) {
     const payload = categories?.[category.id]
     if (!payload) continue
+    await yieldToMain()
     await attachBackupManifest(payload)
     const text = JSON.stringify(payload)
     const gz = await gzipText(text)
@@ -289,8 +291,9 @@ export function readBackupPlanState(storage) {
         : null,
       // 自动备份失败聊天提醒的去重日：同一天只提醒一次，跨天自然重置。
       failureNotifiedDate: String(raw.failureNotifiedDate || ''),
+      fingerprint: String(raw.fingerprint || ''),
     }
-  } catch { return { enabled: true, lastDailyDate: '', lastWeeklyAt: 0, hashes: {}, lastError: null, failureNotifiedDate: '' } }
+  } catch { return { enabled: true, lastDailyDate: '', lastWeeklyAt: 0, hashes: {}, lastError: null, failureNotifiedDate: '', fingerprint: '' } }
 }
 export function writeBackupPlanState(storage, state) {
   try { storage?.setItem(BACKUP_PLAN_STATE_KEY, JSON.stringify(state)) } catch { /* 配额满时下次重试 */ }
@@ -432,7 +435,7 @@ export function backupFailureNotice(files, verifiedNames) {
 // 写失败前把恢复点删光）。写入/回读/空间失败：清掉本次残文件、旧恢复
 // 点原样保留、原因记进状态供备份中心明示并向上抛。deps 与
 // autoSnapshot 同形状。
-export async function runBackupPlan({ people, storage, now = Date.now(), available, list, save, read, remove, build, forceMode = '', onProgress, lightVerify = false, validate }) {
+export async function runBackupPlan({ people, storage, now = Date.now(), available, list, save, read, remove, build, forceMode = '', onProgress, lightVerify = false, validate, fingerprint }) {
   const state = readBackupPlanState(storage)
   if (!state.enabled && !forceMode) return { skipped: 'disabled', saved: [], pruned: [] }
   if (!available()) return { skipped: 'unavailable', saved: [], pruned: [] }
@@ -462,6 +465,22 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
   const existingNames = new Set(existing.map(file => file.name))
   let attemptedName = ''
   try {
+    // 225：每日增量先用便宜指纹（计数/长度/抽样哈希/已有 manifest 状态）
+    // 判无变化，指纹与上次成功备份一致就跳过全量收集+哈希——旧实现每天
+    // 首次打开先把全库收集哈希一遍才知道没变化，正撞用户操作。指纹在
+    // 收集前取：收集期间的新变化会让下次指纹不同、明天照常备份，不漏。
+    // 每周全量不走指纹跳过（完整恢复点按周必存）。验证/轮换逻辑不变。
+    let currentFingerprint = ''
+    if ((mode === 'daily' || mode === 'weekly') && typeof fingerprint === 'function') {
+      // 周全量也收集前取指纹：备份期间的变化不进指纹，次日不会误跳过。
+      try { currentFingerprint = String(await fingerprint() || '') } catch { currentFingerprint = '' }
+      if (mode === 'daily' && currentFingerprint && state.fingerprint && currentFingerprint === state.fingerprint
+        && Object.keys(state.hashes || {}).length) {
+        state.lastDailyDate = backupDateKey(date)
+        writeBackupPlanState(storage, state)
+        return { skipped: 'unchanged-fingerprint', mode, saved: [], pruned: [] }
+      }
+    }
     onProgress?.({ stage: 'collect', percent: 10, label: '正在整理数据…' })
     const full = await build('full', people)
     if (validate) validate(full)
@@ -469,6 +488,7 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
     const hashes = {}
     for (const [i, c] of BACKUP_CATEGORIES.entries()) {
       onProgress?.({ stage: 'hash', percent: 20 + i * 5, label: '正在核对「' + c.label + '」有没有变化…' })
+      await yieldToMain()
       hashes[c.id] = await categoryHash(split[c.id])
     }
     let selected = split
@@ -477,6 +497,7 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
       if (!changed.length) {
         // 无变化不存新份，也不动旧份清理：现有恢复点仍代表当前数据。
         state.lastDailyDate = backupDateKey(date)
+        if (currentFingerprint) state.fingerprint = currentFingerprint
         writeBackupPlanState(storage, state)
         return { skipped: 'unchanged', mode, saved: [], pruned: [] }
       }
@@ -500,7 +521,7 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
     if (lightVerify) {
       for (const entry of Object.values(bundle.categories)) if (!entry?.hash || !entry?.data) throw new Error('备份读回校验失败')
     } else {
-      for (const id of Object.keys(bundle.categories)) await decodeBundleCategory(bundle, id)
+      for (const id of Object.keys(bundle.categories)) { await yieldToMain(); await decodeBundleCategory(bundle, id) }
     }
     // —— 到这里新份已验证可恢复，才允许记状态与轮换旧份 ——
     // 手动备份不更新增量基线/到期记录：手动文件被删后每日增量不能缺底。
@@ -509,6 +530,10 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
       state.lastDailyDate = backupDateKey(date)
       state.hashes = hashes
       state.lastError = null
+      if (!currentFingerprint && typeof fingerprint === 'function') {
+        try { currentFingerprint = String(await fingerprint() || '') } catch { /* 指纹取不到下次走全量判 */ }
+      }
+      if (currentFingerprint) state.fingerprint = currentFingerprint
       writeBackupPlanState(storage, state)
     } else if (state.lastError) {
       state.lastError = null

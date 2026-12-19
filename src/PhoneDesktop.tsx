@@ -233,7 +233,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     const app=ownApps.find(row=>row.id===refId)
     if(!app){setError('这个应用已不可用');return}
     setChoice(null);setOpenFolder(null)
-    onSelect({owner:app.owner,id:app.id,title:title||app.title})
+    onSelect({owner:app.owner,id:app.id,title:app.title||title})
   }
   const runIconAction=(item:MiniPhoneItem)=>{
     const action=item.props.action||{kind:'none',target:''}
@@ -277,7 +277,7 @@ export function PhoneDesktop({assistants,selected,open,onSelect,onEvent,desktopT
     // widget
     if(p.variant==='app'){
       const app=ownApps.find(row=>row.id===p.refId)
-      const title=p.title||app?.title||'应用'
+      const title=app?.title||p.title||'应用'
       const AppIcon=detailIcons?themedWidgetIcon(title):IconGamepad
       const shared=app?desktopPlayers(localStorage,app.owner,app.id,available).length>1:false
       return <button type="button" key={item.id} className={span+' mini-item-icon'} data-mini-item={item.id}

@@ -390,9 +390,11 @@ const memoryTabs = [
 ] as const
 
 function MemoryConfigFold({label,hint,children}:{label:string;hint?:string;children:React.ReactNode}){
-  return <details className="memory-config-fold">
+  // 225：首次展开才挂载子面板（旧实现全部常驻，各自拉记忆/全扫），展开后保留。
+  const [opened,setOpened]=useState(false)
+  return <details className="memory-config-fold" onToggle={e=>{if(e.currentTarget.open)setOpened(true)}}>
     <summary><span className="qj-disclosure-label">{label}</span>{hint&&<small>{hint}</small>}<QjChevron/></summary>
-    {children}
+    {opened&&children}
   </details>
 }
 

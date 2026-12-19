@@ -12,7 +12,52 @@ export function isPrivateMemory(record) {
     (Array.isArray(record?.history) && record.history.some(rev=>tagged(rev?.state)))
 }
 
+// 225：私密消息索引按 conversations 引用缓存（convId -> {privateConv, privateIds, indexById}），
+// records×messages 二次扫描降为建一次索引 + 每条查表。
+const privateIndexCache = new WeakMap()
+function privateIndex(conversations) {
+  let index = privateIndexCache.get(conversations)
+  if (index) return index
+  index = new Map()
+  for (const conv of conversations) {
+    if (!conv?.id) continue
+    const rows = Array.isArray(conv.messages) ? conv.messages : []
+    let privateIds = null, indexById = null
+    for (let i = 0; i < rows.length; i++) {
+      if (isPrivateMemory(rows[i])) { (privateIds ??= new Set()).add(rows[i].id) }
+    }
+    if (privateIds) {
+      indexById = new Map()
+      rows.forEach((m, i) => { if (m?.id) indexById.set(m.id, i) })
+    }
+    index.set(conv.id, { conv, privateConv: isPrivateMemory(conv), privateIds, indexById, rows })
+  }
+  privateIndexCache.set(conversations, index)
+  return index
+}
 export function hasPrivateMemorySource(record,conversations) {
+  if (!record || !Array.isArray(conversations)) return false
+  const index = privateIndex(conversations)
+  if (Array.isArray(record.life?.points) && record.life.points.some(point => {
+    const entry = index.get(point?.sessionId)
+    return entry && (entry.privateConv || entry.privateIds?.has(point?.messageId))
+  })) return true
+  const source = record.source
+  const sessionId = source?.sessionId || record.sourceConversationId
+  if (!sessionId) return false
+  const entry = index.get(sessionId)
+  if (!entry) return false
+  if (entry.privateConv) return true
+  if (!entry.privateIds) return false
+  const ids = new Set([source?.startMessageId, source?.endMessageId,
+    ...(Array.isArray(record.sourceMessageIds) ? record.sourceMessageIds : [])].filter(id => typeof id === 'string' && id))
+  const indexes = [...ids].map(id => entry.indexById.get(id)).filter(i => i !== undefined)
+  if (ids.size === 0 || indexes.length < ids.size) return true
+  const from = Math.min(...indexes), to = Math.max(...indexes)
+  for (let i = from; i <= to; i++) if (isPrivateMemory(entry.rows[i])) return true
+  return false
+}
+function hasPrivateMemorySourceLegacy(record,conversations) {
   if (!record || !Array.isArray(conversations)) return false
   if(Array.isArray(record.life?.points)&&record.life.points.some(point=>{
     const from=conversations.find(row=>row?.id===point?.sessionId)

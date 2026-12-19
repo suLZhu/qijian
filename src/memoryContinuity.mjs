@@ -1,6 +1,6 @@
 // Facts and handoff are kept on the current assistant's local partition.
 // No ranking can revive a database row explicitly marked untrue.
-import {memoryTransaction} from './memoryDatabase.mjs'
+import {memoryDataVersion,memoryTransaction} from './memoryDatabase.mjs'
 import {normalizeMemory,reviseMemory} from './memorySchema.mjs'
 import {canRecallMemory,isPrivateMemory} from './memoryPrivacy.mjs'
 import {eligibleForRecall} from './memoryActivity.mjs'
@@ -104,9 +104,18 @@ export function changeLocalMemoryFact(person,action,{db,now=Date.now(),privacyCo
   },db,undefined,[event,source].filter(Boolean))
 }
 
+const ledgerCache=new Map()
 export function memoryContinuityLedger(person,db) {
-  return memoryTransaction(person,undefined,db).then(rows=>rows.filter(row=>owns(row,person)&&
-    (row.factState==='retracted'||row.factState==='superseded'||!row.deletedAt&&(row.life?.v===1||row.event||row.eventId||row.lifecycle==='active'&&hasUnresolvedMemoryWork(row)))))
+  // 每轮发送都拉账本 getAll 全库；版本没变直接用缓存（写记忆即失效）。
+  const version=memoryDataVersion()
+  const cached=!db&&ledgerCache.get(person)
+  if(cached&&cached.version===version)return Promise.resolve(cached.rows)
+  return memoryTransaction(person,undefined,db).then(rows=>{
+    const ledger=rows.filter(row=>owns(row,person)&&
+      (row.factState==='retracted'||row.factState==='superseded'||!row.deletedAt&&(row.life?.v===1||row.event||row.eventId||row.lifecycle==='active'&&hasUnresolvedMemoryWork(row))))
+    if(!db)ledgerCache.set(person,{version,rows:ledger})
+    return ledger
+  })
 }
 
 export function historyAllowEpoch(ledger){

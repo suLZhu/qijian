@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_THEME, THEMES, type ThemePrefs } from './theme'
 import { getActivePackId, loadThemePacks, packFromZip, parseThemePack, removeThemePack, setActivePack, upsertThemePack, applyPackVars, warmThemePackAssets, type ThemePack } from './themePack.mjs'
 import './ThemeSettings.css'
-import {BUILTIN_THEME_PACKS,builtInThemePack} from './builtinRadio'
+import {BUILTIN_THEME_PACKS,EXPORTED_THEME_PACKS,builtInThemePack} from './builtinRadio'
 import { IconTrash } from './icons'
 import { confirmDialog } from './uiDialog'
 import { ENABLE_THEME_SKINS } from './plainBase'
@@ -23,10 +23,17 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
   // 224：进主题页就空闲预载内置包（蜡笔/电台 zip 解包+图片转 data URL
   // 不压在点击上），点切换时直接应用。失败静默，点击时照常重试报错。
   useEffect(()=>{
-    const idle=(window as any).requestIdleCallback as ((cb:()=>void)=>number)|undefined
-    const run=()=>{for(const preset of BUILTIN_THEME_PACKS)void preset.load().then(warmThemePackAssets).catch(()=>{})}
-    const id=idle?idle(run):window.setTimeout(run,300)
-    return ()=>{if(idle)(window as any).cancelIdleCallback?.(id);else window.clearTimeout(id)}
+    // 225：逐包 idle 预载，用户点切换时不与解包抢主线程。
+    let cancelled=false
+    void (async()=>{
+      const {waitForQuietIdle,yieldToMain}=await import('./perfYield.mjs')
+      for(const preset of BUILTIN_THEME_PACKS){
+        if(cancelled||!await waitForQuietIdle({quietMs:4000}))return
+        try{warmThemePackAssets(await preset.load())}catch{/* 点击时重试 */}
+        await yieldToMain()
+      }
+    })()
+    return ()=>{cancelled=true}
   },[])
 
   const update = (patch: Partial<ThemePrefs>) => onChange({ ...value, ...patch })
@@ -83,7 +90,7 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
   return <section className="theme-settings" aria-label="全局外观设置">
     {!ENABLE_THEME_SKINS&&<p className="theme-plain-notice" role="status">当前为素胚调试模式，皮肤层已暂存。主题选择会照常保存，恢复皮肤后生效。</p>}
     <div className="theme-pack-block">
-      <div className="theme-pack-head"><b>美化包</b><small>{customPacks.length ? `${BUILTIN_THEME_PACKS.length+1} 个内置 · ${customPacks.length} 个导入` : `${BUILTIN_THEME_PACKS.length+1} 个内置主题`}</small></div>
+      <div className="theme-pack-head"><b>美化包</b><small>{`${BUILTIN_THEME_PACKS.length+1} 个内置 · ${EXPORTED_THEME_PACKS.length} 个主题包${customPacks.length?' · '+customPacks.length+' 个导入':''}`}</small></div>
       <div className="theme-pack-list">
         <div className={'theme-pack-row theme-pack-builtin'+(builtInActive?' active':'')}>
           <button type="button" className="theme-pack-main" aria-pressed={builtInActive} onClick={()=>applyPack(null)}>
@@ -104,6 +111,23 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
             <span className="theme-pack-swatches" aria-hidden="true">{preset.colors.map(color=><i key={color} style={{background:color}}/>)}</span>
             <span className="theme-pack-text"><b>{preset.name}</b><small>内置主题 · {preset.hint}</small></span>
             <span className="theme-pack-state">{activeId===preset.id?'使用中':'应用'}</span>
+          </button>
+        </div>)}
+        {EXPORTED_THEME_PACKS.filter(preset=>!packs.some(pack=>pack.id===preset.id)).map(preset=><div key={preset.id} className="theme-pack-row">
+          <button type="button" className="theme-pack-main" onClick={async()=>{
+            setError('')
+            const request=++selection.current
+            try{
+              const pack=await preset.load()
+              if(selection.current!==request)return
+              setPacks(upsertThemePack(pack))
+              applyPack(pack)
+              setNotice('已装回并应用「'+pack.name+'」，之后在导入包里轮换使用')
+            }catch{if(selection.current===request)setError('主题包暂时无法装回：'+preset.name)}
+          }}>
+            <span className="theme-pack-swatches" aria-hidden="true">{preset.colors.map(color=><i key={color} style={{background:color}}/>)}</span>
+            <span className="theme-pack-text"><b>{preset.name}</b><small>主题包 · {preset.hint}</small></span>
+            <span className="theme-pack-state">装回</span>
           </button>
         </div>)}
         {customPacks.map(pack => <div className={'theme-pack-row' + (pack.id === activeId ? ' active' : '')} key={pack.id}>

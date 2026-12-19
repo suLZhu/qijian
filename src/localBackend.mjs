@@ -13,7 +13,7 @@ import { cleanupRepeatedMentions, repeatedBlockedControl } from './repeatedMenti
 import { emotionTurnId } from './emotionStore.mjs'
 import { inMemoryPartition, memoryIdempotencyKey, memoryKey, normalizeMemory, reviseMemory } from './memorySchema.mjs'
 import { eligibleForRecall, recordMemoryRecall, softArchiveMemory, tierForMemory } from './memoryActivity.mjs'
-import { memoryMigrationAudit, memoryTransaction, scanMemoryCandidates } from './memoryDatabase.mjs'
+import { memoryDataVersion, memoryMigrationAudit, memoryTransaction, scanMemoryCandidates } from './memoryDatabase.mjs'
 import { normalizeMcpHeaders } from './mcpCredentials.mjs'
 import { startLocalAgentRun, listLocalAgentRuns, getLocalAgentRun, cancelLocalAgentRun, subscribeLocalAgentEvents, isLocalAgentBusy } from './localAgentRuns.mjs'
 import { createMcpConnectionPool } from './server/mcpConnectionPool.mjs'
@@ -68,6 +68,7 @@ const K = {
 // 快照大字段已迁 IndexedDB（idbStateStore），不再有 4.5MB 上限；
 // 仅浏览器无 IndexedDB 回退旧路径时保留该保护（见 writeLocalState）。
 const MAX_TOOL_LOGS = 500
+const memoryListCache = new Map()
 const repeatedCleanupDone = new Set()
 
 function store() {
@@ -721,16 +722,29 @@ export async function localHandle(path, init) {
         })
         return json(200, {records: result.records, scanned: result.scanned, complete: true, candidate: true, days})
       }
-      const all = (await memoryTransaction(person)).map(record=>{
-        const tier = tierForMemory(record)
-        return {...record,tier,activityTier:tier}
-      })
+      // 225：单次全量排序后分页缓存（按记忆数据版本失效），每页不再
+      // 重读全库 getAll+sort；列表默认不带 embedding（显式 includeEmbedding=1 才带）。
+      const version = memoryDataVersion()
+      let cached = memoryListCache.get(person)
+      if (!cached || cached.version !== version) {
+        const all = (await memoryTransaction(person)).map(record=>{
+          const tier = tierForMemory(record)
+          const {embedding, ...rest} = record
+          return {...rest,tier,activityTier:tier,hasEmbedding:Array.isArray(embedding)&&embedding.length>0}
+        }).sort((a,b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')) || String(b.id || '').localeCompare(String(a.id || '')))
+        cached = {version, all}
+        memoryListCache.set(person, cached)
+      }
       const trash = q.get('trash') === '1'
-      const records = all.filter(r => (!r.deletedAt || trash) && (!lifecycle || r.lifecycle === lifecycle) && (!forRecall || eligibleForRecall(r)) && (!since || String(r.occurredAt || r.createdAt || '') >= since))
-        .sort((a,b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')) || String(b.id || '').localeCompare(String(a.id || '')))
+      const records = cached.all.filter(r => (!r.deletedAt || trash) && (!lifecycle || r.lifecycle === lifecycle) && (!forRecall || eligibleForRecall(r)) && (!since || String(r.occurredAt || r.createdAt || '') >= since))
         .slice(offset, offset + limit)
-      const includeEmbedding=!forRecall||q.get('includeEmbedding')==='1'
-      return json(200, { records:includeEmbedding?records:records.map(({embedding,...record})=>record), days })
+      // 默认带 embedding（备份/恢复契约不变）；列表轮询显式 includeEmbedding=0 才不带。
+      const wantEmbedding=q.get('includeEmbedding')==='1'||(q.get('includeEmbedding')!=='0'&&!forRecall)
+      if (wantEmbedding && records.some(r=>r.hasEmbedding)) {
+        const full = new Map((await memoryTransaction(person)).map(r=>[r.id,r.embedding]))
+        return json(200, { records:records.map(r=>({...r,embedding:full.get(r.id)})), days })
+      }
+      return json(200, { records, days })
     }
     if (p === '/api/memory/recall' && method === 'POST') {
       const {person, ids, sessionId, assistantMessageId} = await readBody(init)

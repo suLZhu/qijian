@@ -2,7 +2,7 @@ import {MaskedInput} from './MaskedInput'
 import {ExpandableTextarea} from './ExpandableTextarea'
 import {createPortal} from 'react-dom'
 import './ProviderManagement.css'
-import { lazy, useEffect,useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { lazy, useEffect,useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { IconActivity, IconCheckCheck, IconChat, IconClock, IconMemory, IconSparkles, IconPlus, IconChevronRight, QjChevron, IconClose, IconTrash, IconEye, IconEyeOff, IconArrowUp, IconArrowDown, IconSearch, IconCheck, IconRefresh, IconGrid, IconMore, IconStar, type IconComponent } from './icons'
 import { apiFetch } from './apiBase.mjs'
 import { chooseDialog, confirmDialog } from './uiDialog'
@@ -21,6 +21,12 @@ import type { ModelProfile } from './resourceBindings.mjs'
 const ModelSpecPage = lazy(() => import('./ModelSpecPage').then(module => ({ default: module.ModelSpecPage })))
 
 
+// 225：模型组分页 60，几百个模型不一次全渲染。
+function SheetModelList({models,renderModel}:{models:string[];renderModel:(id:string)=>ReactNode}){
+  const [limit,setLimit]=useState(60)
+  return <>{models.slice(0,limit).map(renderModel)}
+    {models.length>limit&&<button type="button" className="qj-action" onClick={()=>setLimit(n=>n+60)}>查看更多（还有 {models.length-limit} 个）</button>}</>
+}
 function groupModelsByName(ids: string[]): { id: string; label: string; models: string[] }[] {
   const FAMILY_ORDER = ['claude','gpt','grok','gemini','deepseek','qwen','kimi','glm','llama','mistral','doubao','yi','cohere','other'] as const
   const FAMILY_LABEL: Record<string,string> = {
@@ -139,14 +145,34 @@ function BalanceSettings({vendor,onChange}:{vendor:Vendor;onChange:(balance:Bala
   </div>
 }
 
-export function ProviderManagement({vendors,setVendors,setModelProfiles,section,onSection,subscriptionPage,aggregatePage}:{
+export type SubscriptionRow={id:string;channelId:string;label:string;identity?:string;loggedIn:boolean;mergedInto?:string}
+const SUB_BRAND:Record<string,string>={gpt:'ChatGPT',grok:'Grok',claude:'Claude',gemini:'Gemini'}
+function subscriptionQuotaLine(accountId:string){
+  try{
+    const cache=JSON.parse(localStorage.getItem('ai-home.subscriptionQuota.v1')||'{}')
+    const windows=cache?.[accountId]?.windows
+    if(Array.isArray(windows)&&windows.length){
+      const weekly=windows.find((w:any)=>/每周|7\s*天/.test(w?.label||''))||windows[0]
+      if(Number.isFinite(weekly?.remaining))return '周额度剩 '+Number(Math.max(0,Math.min(100,weekly.remaining)).toFixed(1))+'%'
+    }
+  }catch{/* 查不到如实写点开看额度 */}
+  return ''
+}
+export function ProviderManagement({vendors,setVendors,setModelProfiles,section,onSection,subscriptions,renderSubscriptionAccount,renderSubscriptionAdd,aggregatePage}:{
   vendors:Vendor[]; setVendors:React.Dispatch<React.SetStateAction<Vendor[]>>
   setModelProfiles:React.Dispatch<React.SetStateAction<ModelProfile[]>>
   section:string; onSection:(s:string)=>void
-  subscriptionPage?:ReactNode; aggregatePage?:ReactNode
+  subscriptions?:SubscriptionRow[]
+  renderSubscriptionAccount?:(accountId:string)=>ReactNode
+  renderSubscriptionAdd?:(channelId:string)=>ReactNode
+  aggregatePage?:ReactNode
 }) {
   // 列表 / 新增 / 某家详情各自是一个独立页面（section 驱动），不再在列表下面展开面板。
-  const showSubscription=section==='vendor:subscription'
+  // 225 第24条：订阅账号在列表各占一栏（vendor:sub:<id> 详情看额度选模型），
+  // +号抽屉的订阅入口只走添加流程（vendor:subadd:<channel>）。
+  const subAccountId=section.startsWith('vendor:sub:')?section.slice('vendor:sub:'.length):''
+  const subAddChannel=section.startsWith('vendor:subadd:')?section.slice('vendor:subadd:'.length):''
+  const showSubscription=!!subAccountId||!!subAddChannel
   const showAggregate=section==='vendor:aggregate'
   const showNew=section==='vendor:add'
   const activeId=section.startsWith('vendor:')&&!showNew&&!showSubscription&&!showAggregate?section.slice('vendor:'.length):''
@@ -305,15 +331,8 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
     onSection('vendor:add')
   }
   const openSubscription=(channelId:string)=>{
-    setAddDrawerOpen(false);subscriptionOrigin.current='vendor';onSection('vendor:subscription')
-    // 订阅页懒加载，渠道段出现后滚到对应渠道（功能不变，只定位）。
-    let tries=0
-    const locate=()=>{
-      const el=document.querySelector('[data-sub-channel="'+channelId+'"]')
-      if(el){el.scrollIntoView({block:'start'});return}
-      if(++tries<20)window.setTimeout(locate,100)
-    }
-    window.setTimeout(locate,50)
+    // 抽屉入口 = 增加新的订阅账号（添加流程），不是已添加账号的额度页。
+    setAddDrawerOpen(false);subscriptionOrigin.current='vendor';onSection('vendor:subadd:'+channelId)
   }
   const openVendorPage=(id:string)=>{
     setTab('config');resetEditUI()
@@ -445,7 +464,8 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
   const batchAction=batchIsFull?'全取消':'全选'
   const savedSelection=new Set(pickedModels.map(m=>m.id))
   const isModelSelected=(id:string)=>modelEdits.get(id)??savedSelection.has(id)
-  const sheetGroups=modelSheetOpen?groupModelsByName(visibleVendorModelIds([...remoteIds,...modelEdits.keys()],active?.models??[],modelSheetQuery)):[]
+  const sheetGroups=useMemo(()=>modelSheetOpen?groupModelsByName(visibleVendorModelIds([...remoteIds,...modelEdits.keys()],active?.models??[],modelSheetQuery)):[]
+    ,[modelSheetOpen,remoteIds,modelEdits,active?.models,modelSheetQuery])
   // A collapsed group is not on screen. It retains its draft selection and
   // has its own explicitly labeled toggle, but is outside the global toggle.
   const visibleModels=sheetGroups.flatMap(group=>sheetGroupOpen[group.id]?[]:group.models)
@@ -545,7 +565,25 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
               <span className={'vendor-kelivo-provider-status '+status[1]}>{status[0]}</span><IconChevronRight size={14}/>
             </button>
           }
+          const subRows=(subscriptions||[]).filter(a=>!a.mergedInto&&(!q||(SUB_BRAND[a.channelId]||a.label).toLowerCase().includes(q)||a.label.toLowerCase().includes(q)))
           return <>
+            {!showHidden&&!selectMode&&!sortMode&&subRows.length>0&&<div className="vendor-kelivo-provider-group vendor-subscription-group">
+              {subRows.map(a=>{
+                const brand=SUB_BRAND[a.channelId]||a.label
+                const sameChannel=subRows.filter(x=>x.channelId===a.channelId).length>1
+                const quota=a.loggedIn?subscriptionQuotaLine(a.id):''
+                const sub=a.loggedIn?(quota||'已登录 · 点开看额度'):'未授权 · 点开登录'
+                return <button type="button" className="vendor-kelivo-provider-row vendor-subscription-row" key={a.id}
+                  onClick={()=>onSection('vendor:sub:'+a.id)}>
+                  <span className="vendor-kelivo-provider-info vendor-subscription-info">
+                    <span className="vendor-subscription-head"><b>{brand}{sameChannel?' · '+a.label:''}</b>
+                    <span className="vendor-subscription-tag">订阅</span></span>
+                    <small>{sub}</small>
+                  </span>
+                  <IconChevronRight size={14}/>
+                </button>
+              })}
+            </div>}
             {showHidden&&<div className="vendor-kelivo-provider-group vendor-hidden-group">
               {hiddenVendors.length===0?<p className="muted vendor-kelivo-empty-hint">还没有隐藏的供应商。进入某家供应商详情，打开「隐藏」后就会出现在这里。</p>:hiddenVendors.map(row)}
             </div>}
@@ -604,7 +642,8 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
       </section>
     </div>}
 
-    {showSubscription&&<section className="vendor-subscription-page">{subscriptionPage}</section>}
+    {subAccountId&&<section className="vendor-subscription-page">{renderSubscriptionAccount?.(subAccountId)}</section>}
+    {subAddChannel&&<section className="vendor-subscription-page">{renderSubscriptionAdd?.(subAddChannel)}</section>}
     {showAggregate&&<section className="vendor-aggregate-page">{aggregatePage}</section>}
 
 
@@ -834,7 +873,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
                     </button>
                     <button type="button" className="vendor-model-selection-button" aria-label={g.label+' '+action} onClick={()=>changeSelection(g.models)}>{action}</button>
                   </div>
-                  {!sheetGroupOpen[g.id]&&g.models.map(id=>{
+                  {!sheetGroupOpen[g.id]&&<SheetModelList models={g.models} renderModel={id=>{
                     const brand=brandOf(id),BrandIcon=brand.icon
                     const name=modelNames.get(id)||id
                     return <label className="vendor-kelivo-sheet-model" key={id}>
@@ -842,7 +881,7 @@ export function ProviderManagement({vendors,setVendors,setModelProfiles,section,
                       <span className="vendor-kelivo-model-label"><b>{name}</b>{name!==id&&<small>{id}</small>}<ModelChips spec={inferModelSpec(id)} dense/></span>
                       <input type="checkbox" aria-label={id} checked={isModelSelected(id)} onChange={event=>changeSelection([id],event.currentTarget.checked)}/>
                     </label>
-                  })}
+                  }}/>}
                 </div>
               })}
               {!listState.loading&&!sheetGroups.length&&<p className="vendor-model-selection-empty">{modelSheetQuery.trim()?'没有匹配的模型。':'暂无可选模型，可刷新或手动添加。'}</p>}

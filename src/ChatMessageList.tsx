@@ -110,11 +110,23 @@ function sameArray(a: unknown, b: unknown) {
 }
 
 function rowPropsEqual(previous: RowProps, next: RowProps) {
+  // 225 比较器收窄：generatingMessageId/attachmentTick/sharedWidgetId
+  // 只在影响本行时才算变化，流式期间不再全行重渲染。
+  const id = next.message.id
+  if ((previous.generatingMessageId === id) !== (next.generatingMessageId === id)) return false
+  const hasAttachments = (next.message.attachments?.length ?? 0) > 0
+  if (hasAttachments && previous.attachmentTick !== next.attachmentTick) return false
+  const widgetIds = hasAttachments
+    ? next.message.attachments!.filter(a => a.type === 'application/x-qijian-widget').map(a => a.widgetId || a.assetId)
+    : []
+  if (widgetIds.length && widgetIds.includes(previous.sharedWidgetId ?? '') !== widgetIds.includes(next.sharedWidgetId ?? '')) return false
   const keys = Object.keys(next) as Array<keyof RowProps>
   if (keys.length !== Object.keys(previous).length) return false
-  return keys.every(key => key === 'calls' || key === 'workflowTrace'
-    ? sameArray(previous[key], next[key])
-    : previous[key] === next[key])
+  return keys.every(key => key === 'generatingMessageId' || key === 'attachmentTick' || key === 'sharedWidgetId'
+    ? true
+    : key === 'calls' || key === 'workflowTrace'
+      ? sameArray(previous[key], next[key])
+      : previous[key] === next[key])
 }
 
 const ChatMessageRow = memo(function ChatMessageRow(props: RowProps) {

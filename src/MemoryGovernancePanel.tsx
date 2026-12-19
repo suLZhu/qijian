@@ -30,6 +30,16 @@ function formatWhen(iso: string): string {
 }
 
 const foldSearch = (text: string) => text.normalize('NFKC').toLocaleLowerCase()
+// 225：搜索文本按记录对象缓存，输入每键不再给 6000 条拼全文 fold。
+const searchTextCache = new WeakMap<object, string>()
+function recordSearchText(record: MemoryRecord) {
+  let text = searchTextCache.get(record)
+  if (text === undefined) {
+    text = foldSearch([record.title, record.summary, record.content, record.keywords, record.category].join(' '))
+    searchTextCache.set(record, text)
+  }
+  return text
+}
 
 const emotionOptions = [
   { value: '', label: '全部' },
@@ -158,6 +168,12 @@ function MemoryRecordRow({ record, busy, actions, renderDetails, editor, jumpToL
   </li>
 }
 
+// 225：每月列表分页 60 条，当月几千条不一次全进 DOM。
+function MemoryMonthList({rows,children}:{rows:MemoryRecord[];children:(record:MemoryRecord)=>ReactNode}){
+  const [limit,setLimit]=useState(60)
+  return <><ul className="memory-record-list">{rows.slice(0,limit).map(children)}</ul>
+    {rows.length>limit&&<button type="button" className="qj-action" onClick={()=>setLimit(n=>n+60)}>查看更多（还有 {rows.length-limit} 条）</button>}</>
+}
 function MemoryRecordTimeline({records,searching,children}:{
   records:MemoryRecord[];searching:boolean;children:(record:MemoryRecord)=>ReactNode
 }) {
@@ -176,7 +192,7 @@ function MemoryRecordTimeline({records,searching,children}:{
       <div id={id+'-'+key} hidden={!open}>{open&&render()}</div>
     </section>
   }
-  function list(rows:MemoryRecord[]){return <ul className="memory-record-list">{rows.map(children)}</ul>}
+  function list(rows:MemoryRecord[]){return <MemoryMonthList rows={rows}>{children}</MemoryMonthList>}
   return <div className="memory-time-list" aria-label="按年月浏览记忆">
     {buckets.years.map(({year,months,count},i)=>{
       const render=()=>months.map(({month,records:rows},j)=>
@@ -196,7 +212,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
   sourceConversations?: MemorySourceConversation[]
   onTidy?: (records: MemoryRecord[]) => Promise<{ merged: number; archived: number; scanned: number }>
 }) {
-  const { records, error, loading, refresh } = useMemoryRecords(person)
+  const { records, error, loading, refresh } = useMemoryRecords(person, view === 'records')
   const [query, setQuery] = useState('')
   // 默认只看已生效：候选/已拒绝不混进日常列表（219 清单 12）。
   const [filter, setFilter] = useState<'全部' | 'trash' | 'fading' | 'open' | MemoryLifecycle>('active')
@@ -375,7 +391,7 @@ export function MemoryGovernancePanel({ person, onJumpToSource, onTidy, sourceCo
     if (filter === 'trash' ? !record.deletedAt : record.deletedAt || (filter === 'open' ? record.lifecycle!=='active'||!hasUnresolvedMemoryWork(record) : filter === 'fading' ? memoryRecallTier(record)!=='fading' : filter !== '全部' && record.lifecycle !== filter)) return false
     if (emotionEnabled && emotion && record.emotion?.primaryEmotion !== emotion && record.emotion?.secondaryEmotion !== emotion) return false
     if (!terms.length) return true
-    const text = foldSearch([record.title,record.summary,record.content,record.keywords,record.category].join(' '))
+    const text = recordSearchText(record)
     return terms.every(term => text.includes(term))
   }),[records,filter,emotion,emotionEnabled,terms])
   const resetFilters = () => {

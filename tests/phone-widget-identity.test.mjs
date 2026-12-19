@@ -9,8 +9,13 @@ import {readFileSync} from 'node:fs'
 
 const registry={
   memory:{sizes:['1×1']},
-  custom:{sizes:['2×2','4×2','4×4'],normalizeState:state=>state.game==='gomoku'||isGomokuTitle(state.title)
-    ? {title:state.title,...(state.emoji?{emoji:state.emoji}:{}),game:'gomoku'} : {title:state.title,...(state.emoji?{emoji:state.emoji}:{}),config:normalizeSandboxConfig(state.config)}},
+  // 与 registry.tsx 同口径（225 第23条）：有 html 内容永不因标题变棋盘。
+  custom:{sizes:['2×2','4×2','4×4'],normalizeState:state=>{
+    const hasHtml=typeof state.config?.html==='string'&&!!state.config.html.trim()
+    return !hasHtml&&(state.game==='gomoku'||isGomokuTitle(state.title))
+      ? {title:state.title,...(state.emoji?{emoji:state.emoji}:{}),game:'gomoku',...(state.config===undefined?{}:{config:state.config})}
+      : {title:state.title,...(state.emoji?{emoji:state.emoji}:{}),config:normalizeSandboxConfig(state.config)}
+  }},
 }
 const stub=(id,title,opts={})=>({id,type:'custom',size:'2×2',hidden:false,x:0,y:0,
   state:{title,config:{html:'<p>一</p>',css:'p{color:black}',js:'qijian.get("score")',realtime:true},...opts.state},...opts.item})
@@ -18,7 +23,7 @@ const records=()=>arrangePhoneLayout([
   {id:'memory',type:'memory',size:'1×1',hidden:false,x:0,y:0,state:{}},
   stub('aa','便签',{item:{x:2,y:3}}),
   stub('bb','纸牌',{item:{x:0,y:17,size:'4×4'}}),
-  stub('cc','隐形棋盘',{state:{game:'gomoku'},item:{x:0,y:6,hidden:true}}),
+  stub('cc','隐形棋盘',{state:{game:'gomoku',config:undefined},item:{x:0,y:6,hidden:true}}),
 ],registry)
 const order=['bb','builtin:memory','missing','aa','cc','bb']
 const change=(items,request,config,game,makeId=()=>assert.fail('不该分配新编号'))=>changePhoneWidget(items,order,request,config,game,registry,makeId)
@@ -68,7 +73,10 @@ test('仅显式新建时才分配编号；旧调用、无 HTML、无效类型均
   assert.throws(()=>change(before,{operation:'create',title:'新建但没有 HTML'}),/需要内容/)
   assert.throws(()=>change(before,{operation:'create',title:'不匹配',id:'bb'},{html:'<b>新</b>'}),/不可指定/)
   assert.throws(()=>change(before,{operation:'create',title:' 便签 '},{html:'<b>新</b>'}),/同名图标/)
-  assert.throws(()=>change(before,{operation:'update',id:'aa',title:'五子棋'}),/不可更换/)
+  // 225：带 html 的组件改名含「五子棋」不再变棋盘，也不报错。
+  const renamed=change(before,{operation:'update',id:'aa',title:'五子棋账本'})
+  assert.equal(renamed.items.find(row=>row.id==='aa').state.game,undefined)
+  assert.ok(renamed.items.find(row=>row.id==='aa').state.config.html)
   assert.throws(()=>change(before,{operation:'update',id:'cc'},{js:'1'}),/不接受网页代码/)
   assert.throws(()=>change(before,{operation:'update',id:'aa'},{html:' '}),/缺少微件 HTML/)
   const {id,items}=change(before,{operation:'create',title:'新便签'},{html:'<b>新</b>'},undefined,()=> 'new')
@@ -116,4 +124,25 @@ test('224 create 空定位占位放行：空 id/name + slot:1 建五子棋成功
   // 非空 id 仍拦（防把更新误写成新建），更新定位照常
   assert.throws(()=>change(before,{operation:'create',id:'bb',title:'误新建'},{html:'<b>x</b>'}),/不可指定/)
   assert.equal(change(before,{operation:'update',slot:1,title:'新纸牌'}).id,'bb')
+})
+
+test('225 第23条：账本（标题含五子棋、带 html）与五子棋各开各的，往返不串',()=>{
+  const ledger={id:'ledger',type:'custom',size:'2×2',hidden:false,x:0,y:0,
+    state:{title:'五子棋战绩账本',config:{html:'<p>账本内容</p>',css:'',js:''}}}
+  const board={id:'board',type:'custom',size:'2×2',hidden:false,x:2,y:0,
+    state:{title:'五子棋',game:'gomoku'}}
+  const items=arrangePhoneLayout([ledger,board],registry)
+  const byId=id=>items.find(row=>row.id===id)
+  assert.equal(byId('ledger').state.game,undefined)
+  assert.equal(byId('ledger').state.config.html,'<p>账本内容</p>')
+  assert.equal(byId('board').state.game,'gomoku')
+  // 存量已串：state 带 game 但 config.html 还在 -> 读回恢复账本
+  const crossed={...ledger,state:{...ledger.state,game:'gomoku'}}
+  const restored=arrangePhoneLayout([crossed,board],registry)
+  assert.equal(restored.find(row=>row.id==='ledger').state.game,undefined)
+  assert.equal(restored.find(row=>row.id==='ledger').state.config.html,'<p>账本内容</p>')
+  // 序列化往返后仍各开各的
+  const round=importPhoneLayout(serializePhoneLayoutForStorage(items),[],registry)
+  assert.equal(round.find(row=>row.id==='ledger').state.config.html,'<p>账本内容</p>')
+  assert.equal(round.find(row=>row.id==='board').state.game,'gomoku')
 })

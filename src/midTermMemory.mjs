@@ -14,11 +14,17 @@ const isDateKey = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.te
 // 与 chatTurnTokens.estimateTokenText 同口径：UTF-8 字节 / 4。
 export const estimateMidTermTokens = text => Math.ceil(new TextEncoder().encode(String(text || '')).length / 4)
 
+const dayFormatters = new Map()
 export function midTermDayKey(at, timeZone) {
 const date = new Date(at)
 if (Number.isNaN(date.getTime())) return ''
 try {
-const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timeZone || undefined, year: 'numeric', month: '2-digit', day: '2-digit'}).formatToParts(date)
+let formatter = dayFormatters.get(timeZone || '')
+if (!formatter) {
+formatter = new Intl.DateTimeFormat('en-CA', { timeZone: timeZone || undefined, year: 'numeric', month: '2-digit', day: '2-digit'})
+dayFormatters.set(timeZone || '', formatter)
+}
+const parts = formatter.formatToParts(date)
 const get = type => parts.find(part => part.type === type)?.value || ''
 return get('year') + '-' + get('month') + '-' + get('day')
 } catch { return date.toISOString().slice(0, 10)}

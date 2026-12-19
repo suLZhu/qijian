@@ -82,10 +82,15 @@ const kinds={start:'开始',progress:'进展',finish:'结果',feeling:'感受',g
 const nowIso=t=>new Date(t).toISOString()
 // Use the speaker's calendar only to separate occurrences. Keep the original
 // time phrase for display; never use this bucketing as proof the event happened.
+const occurrenceFormatters=new Map()
 function occurrence(phrase,at,zone){
   if(!phrase)return undefined
   let date
-  try{date=new Intl.DateTimeFormat('sv-SE',{year:'numeric',month:'2-digit',day:'2-digit',...(zone?{timeZone:zone}:{})}).format(at)}
+  try{
+    let f=occurrenceFormatters.get(zone||'')
+    if(!f){f=new Intl.DateTimeFormat('sv-SE',{year:'numeric',month:'2-digit',day:'2-digit',...(zone?{timeZone:zone}:{})});occurrenceFormatters.set(zone||'',f)}
+    date=f.format(at)
+  }
   catch{return undefined}
   const instant=Date.parse(date+'T00:00:00Z'), d=new Date(instant)
   if(!instant)return undefined

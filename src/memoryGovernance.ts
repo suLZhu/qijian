@@ -92,9 +92,22 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T
 }
 
+const inFlightRecords = new Map<string, Promise<MemoryRecord[]>>()
 export function fetchMemoryRecords(person: string, lifecycle?: MemoryLifecycle) {
-  return fetchAllMemoryRecords(person, lifecycle, apiFetch, {trash:isLocalMode()})
+  // 多个面板同开只发一份请求，不各自拉全库。
+  const key = person + '|' + (lifecycle || '')
+  let pending = inFlightRecords.get(key)
+  if (!pending) {
+    pending = fetchAllMemoryRecords(person, lifecycle, apiFetch, {trash:isLocalMode()})
+      .finally(() => { if (inFlightRecords.get(key) === pending) inFlightRecords.delete(key) })
+    inFlightRecords.set(key, pending)
+  }
+  return pending
 }
+const sameRecords = (a: MemoryRecord[], b: MemoryRecord[]) =>
+  a.length === b.length && a.every((r, i) => r.id === b[i].id && r.updatedAt === b[i].updatedAt
+    && r.lifecycle === b[i].lifecycle && r.deletedAt === b[i].deletedAt && r.title === b[i].title
+    && r.recallCount === b[i].recallCount && r.activityTier === b[i].activityTier)
 
 export function transitionMemoryRecord(id: string, lifecycle: MemoryLifecycle, person: string) {
   return request<{ record: MemoryRecord }>('/api/memory/records/' + encodeURIComponent(id) + '/transition', {
@@ -137,7 +150,7 @@ export function createMemoryRecord(person: string, input: { title: string; conte
 
 // Polling hook (8s). SSE tool events don't cover memory transitions yet, so a
 // light interval keeps the panel honest without hammering the API.
-export function useMemoryRecords(person: string) {
+export function useMemoryRecords(person: string, enabled = true) {
   const [records, setRecords] = useState<MemoryRecord[]>([])
   const [recordsPerson, setRecordsPerson] = useState(person)
   const [error, setError] = useState('')
@@ -146,11 +159,13 @@ export function useMemoryRecords(person: string) {
   const requestSequence = useRef(0)
 
   const refresh = useCallback(async () => {
+    if (!enabled) { setLoading(false); return }
     const sequence = ++requestSequence.current
     try {
       const list = await fetchMemoryRecords(person)
       if (!aliveRef.current || sequence !== requestSequence.current) return
-      setRecords(list)
+      // 8s 轮询等值守卫：没变化不换引用，整表不重渲染。
+      setRecords(old => sameRecords(old, list) ? old : list)
       setRecordsPerson(person)
       setError('')
     } catch (e) {
@@ -159,7 +174,7 @@ export function useMemoryRecords(person: string) {
       setRecordsPerson(person)
       setError(e instanceof Error ? e.message : '读取记忆记录失败')
     } finally { if (aliveRef.current && sequence === requestSequence.current) setLoading(false) }
-  }, [person])
+  }, [person, enabled])
 
   useEffect(() => {
     let cancelled = false

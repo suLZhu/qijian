@@ -1,4 +1,4 @@
-import {CHAT_KEYS, largeChatEnabled, readChatStorage, warmupLargeChats} from './largeChatStore.mjs'
+import {CHAT_KEYS, currentLargeChats, largeChatEnabled, readChatStorage, warmupLargeChats} from './largeChatStore.mjs'
 import {overlayIdbBackupLocal} from './idbStateStore.mjs'
 import { exportEmotionMemorySnapshot } from './emotionStore.mjs'
 import { LEGACY_MEMORY_KEY } from './memoryDatabase.mjs'
@@ -162,4 +162,46 @@ async function saveVerifiedFullBackup(people, label, action, options = {}) {
 // 恢复前保险：覆盖恢复前先把当前整体数据存一份并校验，存不好就不恢复。
 export async function savePreRestoreBackup(people, options = {}) {
   return saveVerifiedFullBackup(people, '恢复前保险', '恢复', options)
+}
+
+// 225 便宜指纹：不收集全库，只看 localStorage 各键长度+头中尾抽样哈希、
+// 聊天会话/消息计数与每会话末条 id/时间、记忆库条数。任一变化指纹就变；
+// 同长度同抽样的极端编辑可能漏判一天，每周全量仍兜底（不走指纹跳过）。
+const fnv = text => { let h = 5381; for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) >>> 0; return h.toString(36) }
+export async function cheapBackupFingerprint(storage = localStorage) {
+  const parts = []
+  try {
+    const keys = []
+    for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (k) keys.push(k) }
+    keys.sort()
+    for (const key of keys) {
+      if (key.startsWith('qijian.backupPlan') || key === 'ai-home.requestDiag.v1') continue
+      const value = storage.getItem(key) || ''
+      const sample = value.length <= 12288 ? value
+        : value.slice(0, 4096) + value.slice((value.length >> 1) - 2048, (value.length >> 1) + 2048) + value.slice(-4096)
+      parts.push(key + ':' + value.length + ':' + fnv(sample))
+    }
+  } catch { return '' }
+  try {
+    const chats = currentLargeChats()?.conversations
+    if (chats) for (const [person, list] of Object.entries(chats)) {
+      let messages = 0
+      const tails = (list || []).map(c => { messages += c.messages?.length || 0; const last = c.messages?.at(-1); return c.id + '/' + (c.messages?.length || 0) + '/' + (last?.id || '') + '/' + (last?.at || '') })
+      parts.push('chat:' + person + ':' + messages + ':' + fnv(tails.join('|')))
+    }
+  } catch { /* 聊天缓存未热时 LS 键长度已覆盖 */ }
+  try {
+    const { warmupLocalMemory } = await import('./memoryDatabase.mjs')
+    const db = await warmupLocalMemory()
+    const counts = await new Promise(resolve => {
+      const names = ['items', 'memoryControls', 'dreamNotes', 'emotionStates'].filter(n => db.objectStoreNames.contains(n))
+      if (!names.length) return resolve([])
+      const tx = db.transaction(names, 'readonly')
+      const reqs = names.map(n => tx.objectStore(n).count())
+      tx.oncomplete = () => resolve(reqs.map(r => r.result || 0))
+      tx.onabort = () => resolve([])
+    })
+    parts.push('memory:' + counts.join(','))
+  } catch { /* 记忆库不可用时不假装指纹完整 */ return '' }
+  return fnv(parts.join('\n')) + ':' + parts.length
 }
