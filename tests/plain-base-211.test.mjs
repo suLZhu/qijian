@@ -79,8 +79,8 @@ test('213 四层间距+箭头恢复+细线外框', () => {
     assert.ok(css.includes(token), 'base 缺少 ' + token)
   assert.doesNotMatch(css, /\.qj-window-stamp\{display:none/)
   assert.doesNotMatch(read('src/UiControls.tsx'), /uiSystem\.css/)
-  assert.match(read('android/app/build.gradle'), /versionCode 221/)
-  assert.match(read('android/app/build.gradle'), /6.70-test/)
+  assert.match(read('android/app/build.gradle'), /versionCode 222/)
+  assert.match(read('android/app/build.gradle'), /6\.71-test/)
 })
 
 test('214 源码级手术:图标走IconImage/无order/无逐段气泡框', () => {

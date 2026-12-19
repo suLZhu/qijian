@@ -1217,8 +1217,8 @@ body .shell .mobile-menu-toggle.sidebar-edge-handle{
 body.qj-base .qj-quick-surface{--qj-rail-grip-size:18px;--qj-rail-grip-height:38px}
 body.qj-base .qj-quick-surface button.qj-shade-handle{
   inline-size:18px;block-size:38px;padding:0;opacity:.85;
-  border:1px solid var(--skin-line-color);border-radius:4px;
-  background:color-mix(in srgb,var(--skin-bg-overlay) 78%,transparent);
+  /* Bare themed handle artwork; keep the button and focus ring. */
+  border:0;border-radius:0;background:transparent;
   color:var(--skin-text-secondary);box-shadow:none;
 }
 body.qj-base .qj-quick-surface .qj-shade-flower{inline-size:14px;block-size:14px}
