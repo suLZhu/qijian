@@ -79,7 +79,9 @@ try{
  T(!all('.qj-token-assistant-row').length&&!q('.qj-token-summary').textContent.includes('按助手'),'重复的按助手分节还在')
  const modelTwo=all('.qj-token-model-row').find(e=>e.querySelector('summary').textContent.includes('model-two'))
  modelTwo.querySelector('summary').click()
- await until(()=>modelTwo.open&&modelTwo.querySelectorAll('.qj-token-record').length===34,'展开模型明细应34条:'+modelTwo.querySelectorAll('.qj-token-record').length)
+ await until(()=>modelTwo.open&&modelTwo.querySelectorAll('.qj-token-record').length===30,'展开模型明细先分页30条:'+modelTwo.querySelectorAll('.qj-token-record').length)
+ modelTwo.querySelector('.qj-token-history-more').click()
+ await until(()=>modelTwo.querySelectorAll('.qj-token-record').length===34,'查看更多后应34条:'+modelTwo.querySelectorAll('.qj-token-record').length)
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>

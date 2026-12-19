@@ -1429,7 +1429,12 @@ export default function App() {
     }
     if (largeChatEnabled()) {
       const saved=currentLargeChats()
-      if (saved?.conversations===conversations&&saved.activeConversationIds===activeConversationIds) { accept(); return }
+      if (saved?.conversations===conversations&&saved.activeConversationIds===activeConversationIds) {
+        // 已落盘的就是当前聊天：清掉更早的旧 pending，免得它到期把旧聊天写回。
+        chatSavePendingRef.current=null
+        if(chatSaveTimerRef.current!==undefined){window.clearTimeout(chatSaveTimerRef.current);chatSaveTimerRef.current=undefined}
+        accept(); return
+      }
       if (saved?.conversations===conversations&&!chatSavePendingRef.current) { noteActiveConversationIds(activeConversationIds); accept(); return }
     } else if(largeChatPending())return
     chatSavePendingRef.current={conversations,activeConversationIds}

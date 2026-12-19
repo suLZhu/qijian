@@ -189,8 +189,8 @@ function TokenModelRow({model,list,a,input,output,cache,assistantName,pricing,on
   assistantName:(id:string)=>string;pricing:Record<string,ModelPrice>;onPrice:(model:string,next:ModelPrice)=>void
 }){
   const [open,setOpen]=useState(false)
-  return <details className="qj-token-model-row" onToggle={e=>setOpen(e.currentTarget.open)}>
-    <summary><span><b>{model}</b><small>{a.count} 次 · 入 {compactNum(input)} · 出 {compactNum(output)} · 缓存 {compactNum(cache)}</small></span>
+  return <details className="qj-token-model-row" open={open}>
+    <summary onClick={e=>{e.preventDefault();setOpen(v=>!v)}}><span><b>{model}</b><small>{a.count} 次 · 入 {compactNum(input)} · 出 {compactNum(output)} · 缓存 {compactNum(cache)}</small></span>
       <strong>{yuan(a.cost).replace('¥：','¥ ')}</strong><QjChevron/></summary>
     {open&&<TokenUsageList records={list} assistantName={assistantName} pricing={pricing} onPrice={onPrice}/>}
   </details>
