@@ -10,7 +10,7 @@ import { isAssistantBackupKind, scopeAssistantBackup } from './backupAssistant.m
 import { buildBackupPayload, savePreRestoreBackup } from './backupService.mjs'
 import { attachBackupManifest, verifyBackupManifest } from './backupManifest.mjs'
 import {
-  BACKUP_CATEGORIES, RETENTION, bundleIndexEntry, bundleModeFromName, bundleRestoreLabel, categoryOfLocalKey,
+  BACKUP_CATEGORIES, RETENTION, backupTextUnconfirmed, bundleIndexEntry, bundleModeFromName, bundleRestoreLabel, categoryOfLocalKey,
   decodeBundle, decodeBundleCategory, formatBytes, mergeCategoryPayloads, parseBundle,
   readBackupPlanState, readBundleIndex, runBackupPlan, saveVerifiedBackupFile, writeBackupPlanState, writeBundleIndex,
 } from './backupPlan.mjs'
@@ -68,6 +68,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
   const [operitAssistant, setOperitAssistant] = useState('')
   const [operitPrivate, setOperitPrivate] = useState(true)
   const [showAllBundles, setShowAllBundles] = useState(false)
+  const [unconfirmedNames, setUnconfirmedNames] = useState<Set<string>>(new Set())
   const operitBusy = useRef(false)
   const operitFile = useRef<HTMLInputElement>(null)
   const mounted = useRef(true)
@@ -79,7 +80,28 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     const list = listBackupFiles() as BackupFile[]
     if (!mounted.current) return
     setPlanError(readBackupPlanState(localStorage).lastError)
-    setFiles(list.slice().sort((a, b) => Number(b.modifiedAt) - Number(a.modifiedAt)))
+    const sorted = list.slice().sort((a, b) => Number(b.modifiedAt) - Number(a.modifiedAt))
+    setFiles(sorted)
+    // 无完整性清单的旧备份标「未确认」：只查列表里展示的几份非束文件，
+    // 空闲帧分片读，不堵页面；入口保留，照常能手动恢复。
+    const shown = sorted.slice(0, 12).filter(file => !bundleModeFromName(file.name))
+    const unconfirmed = new Set<string>()
+    let checkCursor = 0
+    const checkStep = () => {
+      if (!mounted.current) return
+      const file = shown[checkCursor++]
+      if (file) {
+        try {
+          const read = readBackupFile(file.name)
+          if (read?.ok && backupTextUnconfirmed(String(read.content || ''))) unconfirmed.add(file.name)
+        } catch { /* 读不到不标，恢复时再说 */ }
+      }
+      if (checkCursor < shown.length) {
+        const idle = (window as any).requestIdleCallback
+        if (idle) idle(checkStep, { timeout: 1000 }); else window.setTimeout(checkStep, 16)
+      } else setUnconfirmedNames(new Set(unconfirmed))
+    }
+    if (shown.length) checkStep(); else setUnconfirmedNames(new Set())
     // 表格索引先用已有索引立刻渲染；缺失束文件的重建要同步读整份备份
     // （可能数 MB）再 JSON.parse，逐个在空闲帧分片做，不堵点进工具箱。
     const names = new Set(list.map(file => file.name))
@@ -192,7 +214,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
       Object.keys(local).length ? Object.keys(local).length + ' 项本地设置' : '',
       summary.memoryCount ? summary.memoryCount + ' 条记忆' : '',
       summary.apiKeys ? summary.apiKeys + ' 把 API Key' : '',
-      integrity.verified ? '完整性清单校验通过' : '旧备份无完整性清单，未校验',
+      integrity.verified ? '完整性清单校验通过' : '未确认（旧备份无完整性清单，未校验）',
     ].filter(Boolean).join(' · ') || '空内容'
     const ok = await confirmDialog({
       title: '恢复' + (opts.label || kind.label),
@@ -573,7 +595,7 @@ export function BackupCenter({ people, assistants, onImportChats, vendors, setVe
     {native && <details className="backup-row backup-files">
       {rowHead('旧快照与本机备份', files.length ? '以前的备份文件都在这 · 共 ' + files.length + ' 份' : '还没有备份文件')}
       {files.slice(0, 12).map(file => <div className="backup-file" key={file.name}>
-        <span className="backup-file-text"><b>{file.name}</b><small>{formatDate(file.modifiedAt)} · {formatSize(file.size)}</small></span>
+        <span className="backup-file-text"><b>{file.name}</b><small>{formatDate(file.modifiedAt)} · {formatSize(file.size)}{unconfirmedNames.has(file.name) ? ' · 未确认（无完整性清单）' : ''}</small></span>
         <button type="button" className="backup-file-restore" disabled={!!busy} onClick={() => void restoreListed(file)}>恢复</button>
         <button data-icon-action="" type="button" className="backup-file-delete" aria-label={'删除 ' + file.name} onClick={() => void removeListed(file)}><IconTrash size={14}/></button>
       </div>)}

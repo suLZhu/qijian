@@ -33,7 +33,8 @@ export function saveVerifiedBackupFile(deps: { name: string; content: string; li
 export function requireBackupList(list: () => any): any[]
 export function isCompleteBackupName(name: string): boolean
 export function verifyCompleteBackupFile(name: string, read: (name: string) => any): Promise<string>
-export function verifiedCompleteBackups(files: any[], read: (name: string) => any): Promise<{ verified: string[]; unknown: string[] }>
+export function verifiedCompleteBackups(files: any[], read: (name: string) => any): Promise<{ verified: string[]; unknown: string[]; unconfirmed: string[] }>
+export function backupTextUnconfirmed(text: string): boolean
 export function backupFailureNotice(files: any[], verifiedNames?: string[]): string
 export function writeBackupPlanState(storage: any, state: any): void
 export function dueBackupMode(state: any, now?: number, files?: any[]): string

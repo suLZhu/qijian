@@ -345,8 +345,10 @@ export function isCompleteBackupName(name) {
 }
 
 // 回读验证一份完整备份：束要四类齐全且逐类解压+哈希通过，整体
-// payload 要可解析、kind 为 full、完整性清单（若有）通过。
-// 返回 verified / corrupt（读到了但坏）/ unknown（读不到，无法确认）。
+// payload 要可解析、kind 为 full、完整性清单通过。
+// 返回 verified / unconfirmed（无完整性清单的旧备份：能手动恢复，
+// 但没校验过，不算确认能恢复）/ corrupt（读到了但坏）/ unknown
+// （读不到，无法确认）。
 export async function verifyCompleteBackupFile(name, read) {
   let back
   try { back = read(name) } catch { return 'unknown' }
@@ -360,24 +362,34 @@ export async function verifyCompleteBackupFile(name, read) {
     }
     const payload = parseBackup(back.content)
     if (payload.kind !== 'full') return 'corrupt'
-    await verifyBackupManifest(payload)
-    return 'verified'
+    const integrity = await verifyBackupManifest(payload)
+    return integrity.verified ? 'verified' : 'unconfirmed'
   } catch { return 'corrupt' }
 }
 
-// 目录里回读验证过的完整备份 + 无法确认的名单。按新到旧逐份验，
-// 验到第一份好的就停（它就是要保护的恢复点，更旧的可以轮换），
-// 不必每次把所有大文件读一遍；一份好的都没有时才会全验完。
+// 这份备份文本是不是无完整性清单的旧备份（列表标「未确认」用）：
+// 束文件逐类哈希、带清单的 payload 都不算；解析不了的不标，恢复时
+// 本就会被拒绝。
+export function backupTextUnconfirmed(text) {
+  if (parseBundle(text)) return false
+  try { return !parseBackup(text)?.manifest } catch { return false }
+}
+
+// 目录里回读验证过的完整备份 + 无法确认/未确认的名单。按新到旧逐份
+// 验，验到第一份验证过的就停（它就是要保护的恢复点，更旧的可以
+// 轮换），不必每次把所有大文件读一遍；一份验证过的都没有时才会
+// 全验完。无清单旧份不算验证过，不能挡住更旧的已验证份被认出来。
 export async function verifiedCompleteBackups(files, read) {
-  const verified = [], unknown = []
+  const verified = [], unknown = [], unconfirmed = []
   const candidates = (files || []).filter(file => isCompleteBackupName(file?.name))
     .sort((a, b) => (Number(b.modifiedAt) || 0) - (Number(a.modifiedAt) || 0) || String(b.name).localeCompare(String(a.name)))
   for (const file of candidates) {
     const status = await verifyCompleteBackupFile(file.name, read)
     if (status === 'verified') { verified.push(file.name); break }
     if (status === 'unknown') unknown.push(file.name)
+    if (status === 'unconfirmed') unconfirmed.push(file.name)
   }
-  return { verified, unknown }
+  return { verified, unknown, unconfirmed }
 }
 
 // 手动分项/整体备份落盘：先异名写入（避开已有文件，绝不同名覆盖旧份），
@@ -516,8 +528,10 @@ export async function runBackupPlan({ people, storage, now = Date.now(), availab
       const actualComplete = isCompleteBundleCategories(bundle.categories)
       const protect = [actualName]
       if (!actualComplete) {
-        const { verified, unknown } = await verifiedCompleteBackups(after.filter(file => file.name !== actualName), read)
-        protect.push(...unknown)
+        const { verified, unknown, unconfirmed } = await verifiedCompleteBackups(after.filter(file => file.name !== actualName), read)
+        // 无清单旧份保留手动恢复入口、不被轮换删，但不拿它当删其他
+        // 全量的依据：已验证份照样保护，提醒也只认已验证份。
+        protect.push(...unknown, ...unconfirmed)
         if (verified.length) protect.push(verified[0])
         else protect.push(...after.filter(file => isCompleteAutoBackupName(file.name)).map(file => file.name))
       }

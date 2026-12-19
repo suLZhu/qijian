@@ -8,8 +8,9 @@ import { mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  backupFailureNotice, bundleFileName, bundleRestoreLabel, decodeBundle, mergeCategoryPayloads,
+  backupFailureNotice, backupTextUnconfirmed, bundleFileName, bundleRestoreLabel, decodeBundle, mergeCategoryPayloads,
   parseBundle, readBackupPlanState, retentionPrunePlan, runBackupPlan, saveVerifiedBackupFile, splitFullPayload,
+  verifiedCompleteBackups,
 } from '../src/backupPlan.mjs'
 import { runAutoSnapshot } from '../src/autoSnapshot.mjs'
 import { collectBackupLocal, localKeysForRestore, makeBackupEnvelope, parseBackup } from '../src/backups.mjs'
@@ -508,4 +509,67 @@ test('原生桥列目录失败与空目录可区分（strict 抛错，展示版�
     if (previous === undefined) delete globalThis.AiHomeSystem
     else globalThis.AiHomeSystem = previous
   }
+})
+
+// ── 无清单旧备份（咪咪复核 0e91435 最小收尾）：保留手动恢复入口标
+// 「未确认」，不作删其他全量或报「有效备份还在」的依据 ──
+test('无清单旧全量不挤掉已验证全量：每日轮换两者都留、都能真恢复', async t => {
+  const bridge = await tempBridge(t)
+  const storage = memoryStorage()
+  const t0 = Date.parse('2026-11-01T09:00:00')
+  bridge._now = t0
+  const deps = { people: ['a'], storage, ...bridge, build: async () => payloadFixture('good') }
+  const goodName = (await runBackupPlan({ ...deps, now: t0 })).saved[0]
+  // 更新的无清单旧全量（整份 payload、无 manifest），时间比已验证份新。
+  const legacyName = '栖间-自动快照-weekly-2026-11-08-090000.json'
+  await bridge.seed(legacyName, JSON.stringify(payloadFixture('legacy')), t0 + 7 * DAY)
+  const scan = await verifiedCompleteBackups(bridge.list(), bridge.read)
+  assert.deepEqual(scan.verified, [goodName], '无清单份不能挡住已验证份被认出来')
+  assert.deepEqual(scan.unconfirmed, [legacyName])
+  const t1 = t0 + 40 * DAY
+  bridge._meta.get(goodName).modifiedAt = t0
+  const state = readBackupPlanState(storage)
+  state.lastWeeklyAt = t1 - DAY
+  state.lastDailyDate = '2026-12-10'
+  storage.setItem('qijian.backupPlan.v1', JSON.stringify(state))
+  bridge._now = t1
+  const changed = payloadFixture('good')
+  changed.data.local['ai-home.local.memoryRecords'] = JSON.stringify([{ id: 'm-new', text: '记忆-new' }])
+  const daily = await runBackupPlan({ ...deps, now: t1, build: async () => changed })
+  assert.equal(daily.mode, 'daily')
+  assert.ok(!daily.pruned.includes(goodName), '不能因无清单份把已验证全量轮换掉')
+  assert.ok(!daily.pruned.includes(legacyName), '无清单旧份保留手动恢复入口，不被轮换删')
+  assertRestoredMarker((await restoreBundleContent(await bridge.diskContent(goodName))).storage, 'good')
+  assertRestoredMarker(await restoreManualContent(await bridge.diskContent(legacyName)), 'legacy')
+})
+
+test('只有无清单旧份时失败提醒不说「有效备份还在」', async t => {
+  const bridge = await tempBridge(t)
+  const storage = memoryStorage()
+  const t0 = Date.parse('2026-12-19T09:00:00')
+  bridge._now = t0
+  await bridge.seed('栖间-自动快照-weekly-2026-12-12-090000.json', JSON.stringify(payloadFixture('legacy')), t0 - 7 * DAY)
+  const failed = await runBackupPlan({
+    people: ['a'], storage, ...bridge, now: t0,
+    save: () => ({ ok: false, error: '空间不足' }), build: async () => payloadFixture('x'),
+  }).catch(e => e)
+  assert.equal(failed.notice, '今天没备份成功，而且现在没有一份确认能恢复的旧备份。')
+})
+
+test('无清单旧备份标「未确认」且手动恢复可走（真恢复）', async t => {
+  const bridge = await tempBridge(t)
+  const legacyText = JSON.stringify(payloadFixture('legacy'))
+  const withManifest = JSON.stringify(await attachBackupManifest(payloadFixture('new')))
+  assert.equal(backupTextUnconfirmed(legacyText), true)
+  assert.equal(backupTextUnconfirmed(withManifest), false)
+  assert.equal(backupTextUnconfirmed('not-json'), false)
+  // 列表标注与恢复确认文案（静态），恢复入口保留。
+  const source = await readFile(new URL('../src/BackupCenter.tsx', import.meta.url), 'utf8')
+  assert.match(source, /未确认（无完整性清单）/)
+  assert.match(source, /未确认（旧备份无完整性清单，未校验）/)
+  assert.match(source, /backupTextUnconfirmed/)
+  // 手动恢复真走通：无清单不等于拒绝恢复。
+  const name = '栖间-整体-2026-11-01-090000.json'
+  await bridge.seed(name, legacyText, Date.parse('2026-11-01T09:00:00'))
+  assertRestoredMarker(await restoreManualContent(await bridge.diskContent(name)), 'legacy')
 })
