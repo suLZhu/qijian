@@ -5,6 +5,7 @@ import {getGenDebugLog} from './generationDebug.mjs'
 import {IconRefresh,QjChevron} from './icons'
 import {loadDiagLogs,formatDiagSummary,type DiagSnapshot} from './requestDiag.mjs'
 import {loadToolDebug} from './toolDebug.mjs'
+import {clearErrorLog,formatErrorEntry,loadErrorLog,type ErrorLogEntry} from './safeMode.mjs'
 import './RequestDiagnostics.css'
 
 const groups=[
@@ -128,6 +129,33 @@ function ToolDebugSection(){
   </details>
 }
 
+// 31 应用报错：全局 error/unhandledrejection 统一记录，重启不丢，
+// 最近 30 条，展开看堆栈，可复制发给小满，可清空。
+function ErrorLogSection(){
+  const [open,setOpen]=useState(false)
+  const [rows,setRows]=useState<ErrorLogEntry[]>([])
+  const [copied,setCopied]=useState('')
+  const load=()=>{try{setRows(loadErrorLog(localStorage))}catch{setRows([])}}
+  return <details className="request-diagnostic-group" data-category="app-errors"
+    onToggle={e=>{const next=e.currentTarget.open;setOpen(next);if(next)load()}}>
+    <summary><span className="request-diagnostic-title">应用报错</span>
+      <small>闪过没看清的报错都在这 · 可复制</small>
+      <QjChevron className="request-diagnostic-chevron"/></summary>
+    {open&&<div className="request-diagnostic-content">
+      {!rows.length&&<p className="request-diagnostic-note">暂无报错记录</p>}
+      {rows.map((row,index)=><details key={row.at+'-'+index} className="request-diagnostic-row">
+        <summary><span className="request-diagnostic-title">{row.message}</span>
+          <span className="request-diagnostic-meta"><time>{compactDiagnosticTime(new Date(row.at).toISOString())}</time>
+          {row.count>1&&<span>重复 {row.count} 次</span>}</span>
+          <QjChevron className="request-diagnostic-chevron"/></summary>
+        <pre>{formatErrorEntry(row)}</pre>
+        <button type="button" onClick={()=>{try{void navigator.clipboard?.writeText(formatErrorEntry(row));setCopied(row.at+'-'+index)}catch{/* ignore */}}}>{copied===row.at+'-'+index?'已复制':'复制这条报错'}</button>
+      </details>)}
+      {rows.length>0&&<button type="button" onClick={()=>{clearErrorLog(localStorage);setRows([])}}>清空报错记录</button>}
+    </div>}
+  </details>
+}
+
 export function RequestDiagnostics({person,lastRouteInfo}:{person:string;lastRouteInfo?:string}){
   // 诊断记录可能很大：挂载后空闲再读，不阻塞点进工具箱的第一帧。
   const [{rows,recurring},setDiagnostics]=useState<{rows:Record<GroupId,Row[]>;recurring:Set<GroupId>}>(
@@ -164,6 +192,7 @@ export function RequestDiagnostics({person,lastRouteInfo}:{person:string;lastRou
       <DiagnosticGroup key={id} id={id} title={title} count={rows[id].length} failures={rows[id].filter(row=>row.failed).length}>
         {rows[id].map(row=><DiagnosticEntry key={row.id} row={row}/>)}
       </DiagnosticGroup>)}
+    <ErrorLogSection/>
     <ToolDebugSection/>
     {local&&<DiagnosticGroup id="maintenance" title="本机记忆维护">
       <DreamPanel key={person} person={person} diagnostic/>

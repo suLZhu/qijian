@@ -35,7 +35,7 @@ export function ledgerRecordHash(id) {
 // vendor 名优先，其次站点 host，订阅单独标记，都没有记「未记录来源」。
 export function ledgerEntriesFromUsage(assistantId, usage, baseId, vendors = []) {
   if (!usage || typeof usage !== 'object') return []
-  const vendorNames = new Map((vendors || []).map(v => [v.id, v.name]))
+  const vendorNames = vendors instanceof Map ? vendors : new Map((vendors || []).map(v => [v.id, v.name]))
   const rounds = Array.isArray(usage.rounds) && usage.rounds.length ? usage.rounds : [usage]
   const entries = []
   rounds.forEach((round, index) => {
@@ -78,6 +78,7 @@ export function usageBaseId(usage, fallback) {
 }
 
 export function ledgerEntriesFromConversations(assistantId, conversations, vendors = []) {
+  const vendorNames = vendors instanceof Map ? vendors : new Map((vendors || []).map(v => [v.id, v.name]))
   const entries = []
   for (const conversation of conversations || []) {
     const messages = conversation?.messages || []
@@ -85,7 +86,7 @@ export function ledgerEntriesFromConversations(assistantId, conversations, vendo
       if (message?.role !== 'assistant' || !message.usage) return
       const fallback = 'msg:' + assistantId + ':' + (conversation.id || '') + ':' + (message.id || index)
       entries.push(...ledgerEntriesFromUsage(assistantId, message.usage,
-        usageBaseId(message.usage, fallback), vendors))
+        usageBaseId(message.usage, fallback), vendorNames))
     })
   }
   return entries
@@ -94,12 +95,13 @@ export function ledgerEntriesFromConversations(assistantId, conversations, vendo
 // mediaUsage 是追加型列表：存量无 id 时用下标作 id（只追加不重排，稳定）；
 // 新记录在 recordMediaUsage 时就写入 ledgerId。
 export function ledgerEntriesFromMedia(assistantId, rows, vendors = []) {
+  const vendorNames = vendors instanceof Map ? vendors : new Map((vendors || []).map(v => [v.id, v.name]))
   const entries = []
   ;(rows || []).forEach((row, index) => {
     const usage = row?.usage
     if (!usage) return
     entries.push(...ledgerEntriesFromUsage(assistantId, usage,
-      usageBaseId(usage, 'media:' + assistantId + ':' + index), vendors))
+      usageBaseId(usage, 'media:' + assistantId + ':' + index), vendorNames))
   })
   return entries
 }
@@ -108,26 +110,83 @@ export function emptyTokenLedger() {
   return { version: 1, migratedAt: '', rows: {}, seen: [] }
 }
 
+// 31 卡顿修复：账本内存缓存 + 写合并。旧实现每条用量都全量
+// JSON.parse + stringify + localStorage 同步写盘（大库账本数百 KB），
+// agent/辅助请求连发时反复占主线程。现入账只改内存，1.2s 内合并
+// 一次写盘；切后台/关页面立即 flush。万一被杀进程丢了这 1.2s，
+// 用量本体还在聊天/media/agent 记录里，存量折算会补回来，不丢账。
+const ledgerCache = new WeakMap()
+let flushHooked = false
+
+function cacheFor(storage) {
+  if (!storage || (typeof storage !== 'object' && typeof storage !== 'function')) return null
+  let cache = ledgerCache.get(storage)
+  if (!cache) {
+    cache = { raw: undefined, ledger: null, dirty: false, timer: null }
+    ledgerCache.set(storage, cache)
+  }
+  return cache
+}
+
+function hookFlushOnHide() {
+  if (flushHooked || typeof window === 'undefined') return
+  flushHooked = true
+  const flushAll = () => { try { flushTokenLedger(globalThis.localStorage) } catch { /* ignore */ } }
+  window.addEventListener('pagehide', flushAll)
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAll() })
+}
+
 export function loadTokenLedger(storage) {
+  const cache = cacheFor(storage)
   try {
-    const raw = JSON.parse(storage?.getItem(TOKEN_LEDGER_KEY) || 'null')
-    if (!raw || typeof raw !== 'object' || raw.version !== 1) return emptyTokenLedger()
-    return {
-      version: 1,
-      migratedAt: text(raw.migratedAt),
-      rows: raw.rows && typeof raw.rows === 'object' ? raw.rows : {},
-      seen: Array.isArray(raw.seen) ? raw.seen.filter(s => typeof s === 'string') : [],
-    }
-  } catch { return emptyTokenLedger() }
+    const rawText = storage?.getItem(TOKEN_LEDGER_KEY) || null
+    if (cache?.ledger && (cache.dirty || cache.raw === rawText)) return cache.ledger
+    const raw = JSON.parse(rawText || 'null')
+    const ledger = (!raw || typeof raw !== 'object' || raw.version !== 1)
+      ? emptyTokenLedger()
+      : {
+        version: 1,
+        migratedAt: text(raw.migratedAt),
+        rows: raw.rows && typeof raw.rows === 'object' ? raw.rows : {},
+        seen: Array.isArray(raw.seen) ? raw.seen.filter(s => typeof s === 'string') : [],
+      }
+    if (cache) { cache.raw = rawText; cache.ledger = ledger; cache.dirty = false }
+    return ledger
+  } catch { return cache?.ledger || emptyTokenLedger() }
 }
 
 export function saveTokenLedger(storage, ledger) {
-  storage?.setItem(TOKEN_LEDGER_KEY, JSON.stringify(ledger))
+  const rawText = JSON.stringify(ledger)
+  storage?.setItem(TOKEN_LEDGER_KEY, rawText)
+  const cache = cacheFor(storage)
+  if (cache) {
+    cache.raw = rawText; cache.ledger = ledger; cache.dirty = false
+    if (cache.timer) { clearTimeout(cache.timer); cache.timer = null }
+  }
+}
+
+export function flushTokenLedger(storage) {
+  const cache = cacheFor(storage)
+  if (!cache?.dirty || !cache.ledger) return false
+  saveTokenLedger(storage, cache.ledger)
+  return true
+}
+
+function scheduleLedgerFlush(storage) {
+  const cache = cacheFor(storage)
+  if (!cache) { return }
+  cache.dirty = true
+  hookFlushOnHide()
+  if (cache.timer) return
+  cache.timer = setTimeout(() => {
+    cache.timer = null
+    try { flushTokenLedger(storage) } catch { /* 写不下时折算可补 */ }
+  }, 1200)
 }
 
 // 纯函数入账：只增不减，已见 id 跳过。返回实际新增条数。
-export function ingestTokenEntries(ledger, entries) {
-  const seen = new Set(ledger.seen)
+export function ingestTokenEntries(ledger, entries, sharedSeen) {
+  const seen = sharedSeen || new Set(ledger.seen)
   let added = 0
   for (const entry of entries || []) {
     if (!entry?.id || !entry.assistantId) continue
@@ -156,7 +215,7 @@ export function ingestTokenEntries(ledger, entries) {
     row.totalTokens += entry.promptTokens + entry.completionTokens
     if (entry.at > row.lastAt) row.lastAt = entry.at
   }
-  if (added) ledger.seen = [...seen]
+  if (added && !sharedSeen) ledger.seen = [...seen]
   return added
 }
 
@@ -177,7 +236,7 @@ export function recordTokenLedgerUsage(storage, assistantId, usage, fallbackId =
     const ledger = loadTokenLedger(storage)
     const added = ingestTokenEntries(ledger, entries)
     if (added) {
-      saveTokenLedger(storage, ledger)
+      scheduleLedgerFlush(storage)
       dispatchLedgerChanged(assistantId)
     }
     return added
@@ -189,6 +248,7 @@ export function recordTokenLedgerUsage(storage, assistantId, usage, fallbackId =
 // 只恢复聊天分类、账本比消息旧这类错位也能补齐，不丢历史。
 export function foldTokenLedgerStock(storage, { conversationsByAssistant = {}, mediaByAssistant = {}, agentMessagesByAssistant = {}, vendors = [], notify = true } = {}) {
   const ledger = loadTokenLedger(storage)
+  const seen = new Set(ledger.seen)
   let added = 0
   const assistants = new Set([
     ...Object.keys(conversationsByAssistant),
@@ -197,17 +257,66 @@ export function foldTokenLedgerStock(storage, { conversationsByAssistant = {}, m
   ])
   for (const assistantId of assistants) {
     added += ingestTokenEntries(ledger,
-      ledgerEntriesFromConversations(assistantId, conversationsByAssistant[assistantId], vendors))
+      ledgerEntriesFromConversations(assistantId, conversationsByAssistant[assistantId], vendors), seen)
     added += ingestTokenEntries(ledger,
-      ledgerEntriesFromMedia(assistantId, mediaByAssistant[assistantId], vendors))
+      ledgerEntriesFromMedia(assistantId, mediaByAssistant[assistantId], vendors), seen)
     for (const message of agentMessagesByAssistant[assistantId] || []) {
       if (!message?.usage) continue
       added += ingestTokenEntries(ledger, ledgerEntriesFromUsage(assistantId, message.usage,
-        usageBaseId(message.usage, 'run:' + (message.runId || 'unknown')), vendors))
+        usageBaseId(message.usage, 'run:' + (message.runId || 'unknown')), vendors), seen)
     }
   }
-  if (!ledger.migratedAt) ledger.migratedAt = new Date().toISOString()
-  saveTokenLedger(storage, ledger)
+  if (added) ledger.seen = [...seen]
+  const firstMigration = !ledger.migratedAt
+  if (firstMigration) ledger.migratedAt = new Date().toISOString()
+  // 31：无新增不写盘。旧实现每次打开 Token 页都全量 stringify +
+  // 同步写数百 KB，哪怕一条没加。
+  if (added || firstMigration) saveTokenLedger(storage, ledger)
+  if (added && notify) dispatchLedgerChanged('')
+  return { ledger, added }
+}
+
+// 分片异步折算（31）：页面先用缓存账本渲染，折算在后台每 2000 条
+// 消息让一次主线程，点进 Token 页不再同步冻结数百毫秒。
+export async function foldTokenLedgerStockAsync(storage, sources = {}, yieldFn) {
+  const { conversationsByAssistant = {}, mediaByAssistant = {}, agentMessagesByAssistant = {}, vendors = [], notify = true } = sources
+  const give = yieldFn || (() => new Promise(resolve => setTimeout(resolve, 0)))
+  const ledger = loadTokenLedger(storage)
+  const seen = new Set(ledger.seen)
+  const vendorNames = vendors instanceof Map ? vendors : new Map((vendors || []).map(v => [v.id, v.name]))
+  let added = 0
+  let scanned = 0
+  const assistants = new Set([
+    ...Object.keys(conversationsByAssistant),
+    ...Object.keys(mediaByAssistant),
+    ...Object.keys(agentMessagesByAssistant),
+  ])
+  for (const assistantId of assistants) {
+    for (const conversation of conversationsByAssistant[assistantId] || []) {
+      const messages = conversation?.messages || []
+      for (let index = 0; index < messages.length; index++) {
+        const message = messages[index]
+        if (message?.role === 'assistant' && message.usage) {
+          const fallback = 'msg:' + assistantId + ':' + (conversation.id || '') + ':' + (message.id || index)
+          added += ingestTokenEntries(ledger, ledgerEntriesFromUsage(assistantId, message.usage,
+            usageBaseId(message.usage, fallback), vendorNames), seen)
+        }
+        if (++scanned % 2000 === 0) await give()
+      }
+    }
+    added += ingestTokenEntries(ledger,
+      ledgerEntriesFromMedia(assistantId, mediaByAssistant[assistantId], vendorNames), seen)
+    for (const message of agentMessagesByAssistant[assistantId] || []) {
+      if (!message?.usage) continue
+      added += ingestTokenEntries(ledger, ledgerEntriesFromUsage(assistantId, message.usage,
+        usageBaseId(message.usage, 'run:' + (message.runId || 'unknown')), vendorNames), seen)
+    }
+    await give()
+  }
+  if (added) ledger.seen = [...seen]
+  const firstMigration = !ledger.migratedAt
+  if (firstMigration) ledger.migratedAt = new Date().toISOString()
+  if (added || firstMigration) saveTokenLedger(storage, ledger)
   if (added && notify) dispatchLedgerChanged('')
   return { ledger, added }
 }

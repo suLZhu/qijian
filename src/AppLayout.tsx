@@ -103,6 +103,7 @@ type AppLayoutProps = {
   launchIntro?:boolean
   openChatSignal?:number
   openSettingsSignal?:number
+  openDiagnosticsSignal?:number
   openSubscriptionSignal?:number
   onViewChange?:(view:Exclude<View,'circle-chat'>)=>void
   renderSystem?: (person:string) => ReactNode
@@ -338,6 +339,16 @@ export default function AppLayout(props:AppLayoutProps = {}) {
     setToolsOpen(false)
     setBindingPanel(null)
   }, [props.openSettingsSignal])
+  useEffect(() => {
+    if (!props.openDiagnosticsSignal) return
+    setShadeOpen(false)
+    settingsReturn.current='home'
+    setView('settings')
+    setSection('诊断')
+    setSubsection('')
+    setToolsOpen(false)
+    setBindingPanel(null)
+  }, [props.openDiagnosticsSignal])
   useEffect(()=>{
     if(!props.openSubscriptionSignal)return
     setShadeOpen(false)

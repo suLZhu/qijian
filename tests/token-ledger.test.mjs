@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   foldTokenLedgerStock, ingestTokenEntries, ledgerEntriesFromConversations,
   loadTokenLedger, recordTokenLedgerUsage, tokenLedgerRows, TOKEN_LEDGER_KEY,
+  flushTokenLedger, foldTokenLedgerStockAsync,
 } from '../src/tokenLedger.mjs'
 import { readMediaUsage, recordMediaUsage, usageRows } from '../src/usageLedger.mjs'
 
@@ -166,4 +167,46 @@ test('ingest 只增：负数/坏数据不扣账', () => {
   const [row] = tokenLedgerRows(ledger, 'yan')
   assert.equal(row.totalTokens, 0)
   assert.equal(row.calls, 1)
+})
+
+test('31 写合并：连发入账不逐条写盘，flush 后落盘且不双加', () => {
+  let writes = 0
+  const data = new Map()
+  const s = {
+    getItem: k => data.get(k) ?? null,
+    setItem: (k, v) => { if (k === TOKEN_LEDGER_KEY) writes++; data.set(k, String(v)) },
+    removeItem: k => data.delete(k),
+  }
+  for (let i = 0; i < 10; i++) recordTokenLedgerUsage(s, 'yan', { ...round(), ledgerId: 'burst-' + i })
+  assert.equal(writes, 0, '入账不应逐条同步写盘')
+  assert.equal(tokenLedgerRows(loadTokenLedger(s), 'yan')[0].calls, 10, '未落盘时读账也要看到最新')
+  assert.equal(flushTokenLedger(s), true)
+  assert.equal(writes, 1)
+  assert.equal(flushTokenLedger(s), false, '无待写时 flush 不写盘')
+  // 落盘后同记录重试不双加
+  assert.equal(recordTokenLedgerUsage(s, 'yan', { ...round(), ledgerId: 'burst-3' }), 0)
+})
+
+test('31 折算无新增不写盘；异步分片折算与同步结果一致', async () => {
+  let writes = 0
+  const data = new Map()
+  const s = {
+    getItem: k => data.get(k) ?? null,
+    setItem: (k, v) => { if (k === TOKEN_LEDGER_KEY) writes++; data.set(k, String(v)) },
+    removeItem: k => data.delete(k),
+  }
+  const messages = []
+  for (let i = 0; i < 5000; i++) messages.push(msg('m' + i, round()))
+  const conversations = { yan: [{ id: 'c1', messages }] }
+  let yields = 0
+  const first = await foldTokenLedgerStockAsync(s, { conversationsByAssistant: conversations, notify: false },
+    async () => { yields++ })
+  assert.equal(first.added, 5000)
+  assert.ok(yields >= 2, '大库折算必须分片让主线程，实际让行 ' + yields)
+  const writesAfterFirst = writes
+  const again = await foldTokenLedgerStockAsync(s, { conversationsByAssistant: conversations, notify: false },
+    async () => {})
+  assert.equal(again.added, 0)
+  assert.equal(writes, writesAfterFirst, '无新增折算不许写盘')
+  assert.equal(tokenLedgerRows(again.ledger, 'yan')[0].calls, 5000)
 })

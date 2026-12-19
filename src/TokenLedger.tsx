@@ -1,6 +1,6 @@
 import { readMediaUsage, MEDIA_USAGE_CHANGED } from './usageLedger.mjs'
 import {
-  foldTokenLedgerStock, loadTokenLedger, tokenLedgerRows,
+  foldTokenLedgerStockAsync, loadTokenLedger, tokenLedgerRows,
   TOKEN_LEDGER_CHANGED, type TokenLedgerRow,
 } from './tokenLedger.mjs'
 import { useEffect, useMemo, useState } from 'react'
@@ -71,6 +71,7 @@ function costOf(row: TokenLedgerRow, p: Price | undefined) {
 }
 
 const fmt = (n: number) => n.toLocaleString('zh-CN')
+let lastStockFoldAt = 0
 
 export function TokenLedgerPage({ person, conversations, models, vendors }: {
   person: string
@@ -79,12 +80,20 @@ export function TokenLedgerPage({ person, conversations, models, vendors }: {
   vendors?: { id: string; name: string }[]
 }) {
   const [pricing, setPricing] = useState<Record<string, Record<string, Price>>>(() => loadPricing())
-  const [revision, setRevision] = useState(0)
-
-  // 打开页面先把存量折算对账（幂等，seen 挡重复），之后用量出现时
-  // 入账事件实时刷新，不用重开页面。
-  const ledger = useMemo(() => {
-    try {
+  // 31：页面先读缓存账本立即渲染；存量折算分片在后台跑，不再同步
+  // 扫全库冻结数百毫秒。折算每会话至多一次（5 分钟内重开不重扫），
+  // 新用量走入账事件实时刷新。
+  const [ledger, setLedger] = useState(() => {
+    try { return loadTokenLedger(localStorage) } catch { return { version: 1 as const, migratedAt: '', rows: {}, seen: [] } }
+  })
+  useEffect(() => {
+    let alive = true
+    const bump = () => { try { setLedger(loadTokenLedger(localStorage)) } catch { /* ignore */ } }
+    window.addEventListener(TOKEN_LEDGER_CHANGED, bump)
+    window.addEventListener(MEDIA_USAGE_CHANGED, bump)
+    const now = Date.now()
+    if (now - lastStockFoldAt > 5 * 60 * 1000) {
+      lastStockFoldAt = now
       const assistants = new Set([...Object.keys(conversations), person])
       const mediaByAssistant: Record<string, unknown[]> = {}
       const agentMessagesByAssistant: Record<string, { usage?: unknown; runId?: string }[]> = {}
@@ -92,26 +101,18 @@ export function TokenLedgerPage({ person, conversations, models, vendors }: {
         try { mediaByAssistant[id] = readMediaUsage(localStorage, id) } catch { /* storage unavailable */ }
         try { agentMessagesByAssistant[id] = localAgentUsageMessages(id) } catch { /* storage unavailable */ }
       }
-      return foldTokenLedgerStock(localStorage, {
+      void foldTokenLedgerStockAsync(localStorage, {
         conversationsByAssistant: conversations as Record<string, unknown[]>,
         mediaByAssistant, agentMessagesByAssistant, vendors, notify: false,
-      }).ledger
-    } catch {
-      try { return loadTokenLedger(localStorage) } catch { return { version: 1 as const, migratedAt: '', rows: {}, seen: [] } }
+      }).then(result => { if (alive && result.added) setLedger(result.ledger) }).catch(() => { /* 折算失败账面照常显示 */ })
     }
-    // revision 变化时重读账本（实时入账后刷新）；conversations 变化不重扫，
-    // 新用量走入账事件，避免连点页面反复扫大库。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [person, revision])
-
-  useEffect(() => {
-    const bump = () => setRevision(value => value + 1)
-    window.addEventListener(TOKEN_LEDGER_CHANGED, bump)
-    window.addEventListener(MEDIA_USAGE_CHANGED, bump)
     return () => {
+      alive = false
       window.removeEventListener(TOKEN_LEDGER_CHANGED, bump)
       window.removeEventListener(MEDIA_USAGE_CHANGED, bump)
     }
+    // 只在挂载时折算一次；conversations/person 变化不重扫。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const rows = useMemo(() => tokenLedgerRows(ledger, person), [ledger, person])

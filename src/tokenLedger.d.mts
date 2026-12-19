@@ -31,3 +31,11 @@ export declare function foldTokenLedgerStock(storage: Storage, sources: {
   notify?: boolean
 }): { ledger: TokenLedger; added: number }
 export declare function tokenLedgerRows(ledger: TokenLedger, assistantId?: string): TokenLedgerRow[]
+export declare function flushTokenLedger(storage: Storage): boolean
+export declare function foldTokenLedgerStockAsync(storage: Storage, sources?: {
+  conversationsByAssistant?: Record<string, unknown[]>
+  mediaByAssistant?: Record<string, unknown[]>
+  agentMessagesByAssistant?: Record<string, Array<{ usage?: unknown; runId?: string }>>
+  vendors?: VendorName[]
+  notify?: boolean
+}, yieldFn?: () => Promise<void>): Promise<{ ledger: TokenLedger; added: number }>

@@ -73,6 +73,7 @@ const MediaSettings = lazy(() => import('./MediaSettings').then(module => ({ def
 import { readWeatherContext } from './weatherContext.mjs'
 import { recordMediaUsage, requestUsageSource, usageSite, type LedgerRound } from './usageLedger.mjs'
 import { recordTokenLedgerUsage } from './tokenLedger.mjs'
+import { ERROR_LOG_EVENT, formatErrorEntry, loadErrorLog, type ErrorLogEntry } from './safeMode.mjs'
 import {createChatToolMountPlan,TOOL_LOOKUP} from './chatToolMountPlan.mjs'
 import {buildCapabilities,CAPABILITIES_TOOL} from './capabilities.mjs'
 import { addTurnTokens, estimateTokenText, estimateToolFollowup, estimateTurnTokens, zeroTurnTokens, type TurnTokens } from './chatTurnTokens'
@@ -502,6 +503,25 @@ export default function App() {
   const [chatOpen, setChatOpen] = useState(false)
   const [openChatSignal, setOpenChatSignal] = useState(0)
   const [openSettingsSignal, setOpenSettingsSignal] = useState(0)
+  const [openDiagnosticsSignal, setOpenDiagnosticsSignal] = useState(0)
+  // 31 报错常驻横幅：全局报错进诊断日志后这里亮起，不自动消失，
+  // 可复制、可跳诊断页；点「知道了」才记 ack，重启不重复弹同一条。
+  const [errorNotice, setErrorNotice] = useState<ErrorLogEntry|null>(()=>{
+    try {
+      const ack = Number(localStorage.getItem('qijian.errorAck.v1')) || 0
+      const latest = loadErrorLog(localStorage)[0]
+      return latest && latest.at > ack ? latest : null
+    } catch { return null }
+  })
+  const [errorCopied, setErrorCopied] = useState(false)
+  useEffect(()=>{
+    const onError = (event: Event) => {
+      const entry = (event as CustomEvent).detail as ErrorLogEntry
+      if (entry?.message) { setErrorNotice(entry); setErrorCopied(false) }
+    }
+    window.addEventListener(ERROR_LOG_EVENT, onError)
+    return ()=>window.removeEventListener(ERROR_LOG_EVENT, onError)
+  },[])
   const [conversations,setConversations] = useState<Record<Person,Conversation[]>>(initialConversations)
   // 大聊天模式下镜像逻辑根本不走（见 loadCloudState 的门控），不要为了
   // 拿 owner 列表把整包会话 stringify+parse 一遍——那是启动峰值之一。
@@ -4585,6 +4605,7 @@ export default function App() {
     modelLabel={chatAggregate?(chatAggregate.chain?chatAggregate.name:activeLogicalId(routeState,person)):resolveModelConfig(bindings[person]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[person],vendors).model||'选择模型'}
     renderModelPicker={close=> <ModelPickerSheet profiles={modelProfiles} activeId={bindings[person]?.modelProfileId||defaultModelId||''} onPick={id=>{setBindings(old=>({...old,[person]:{...(old[person]||emptyBinding()),modelProfileId:id}}));close()}} onClose={close} vendors={vendors} routeState={routeState} setRouteState={setRouteState} subscriptions={subscriptions} person={person}/>}
     openSettingsSignal={openSettingsSignal}
+    openDiagnosticsSignal={openDiagnosticsSignal}
     openSubscriptionSignal={openSubscriptionSignal}
     openChatSignal={openChatSignal}
     onViewChange={onLayoutViewChange}
@@ -4835,6 +4856,7 @@ export default function App() {
   />
     {unlockCardView&&<div className="unlock-card" role="status"><div className="unlock-card-head">{characters[YANSHUO]?.avatar?<img src={characters[YANSHUO].avatar} alt=""/>:<span className="unlock-card-initial">言</span>}<b>{displayName(YANSHUO)}</b><span className="unlock-card-face">{unlockCardView.face}</span></div><div className="unlock-card-title">已解锁</div><p>{unlockCardView.message}</p>{unlockCardView.app&&<small>「{unlockCardView.app}」已放行</small>}<button type="button" onClick={()=>setUnlockCardView(null)}>知道了，别告诉他</button></div>}
     {toast&&(()=>{const env=['proactive_result','hearing_result'].includes(toast.kind)?parseTaskEnvelope(toast.content):null;return <div className="inbox-toast" role="status"><button type="button" className="inbox-toast-main" onClick={()=>openInboxMessage(toast)}><b><IconMail className="ui-icon-inline" size={14}/> {displayName(toast.person)} · {env?(toast.kind==='hearing_result'?'听觉消息':'主动消息'):toast.kind==='test'?'通知测试':'新消息'}</b><span>{env?env.answer||'（任务已完成，无文字总结）':toast.content}</span><small>{env?'点击查看结果会话':'点击打开聊天'}</small></button><button data-icon-action="" type="button" aria-label="收起消息" className="inbox-toast-dismiss" onClick={()=>setToast(null)}><IconClose size={15}/></button></div>})()}
+    {errorNotice&&<div className="cloud-status error fallback-notice" role="alert"><span><IconWarning className="ui-icon-inline" size={14}/> 刚刚报错了：{errorNotice.message}{errorNotice.count>1?`（重复 ${errorNotice.count} 次）`:''}。已记进 设置 → 诊断，不会消失。</span><button onClick={()=>{try{void navigator.clipboard?.writeText(formatErrorEntry(errorNotice));setErrorCopied(true)}catch{/* 复制不可用时去诊断页看 */}}}>{errorCopied?'已复制':'复制报错'}</button><button onClick={()=>setOpenDiagnosticsSignal(value=>value+1)}>去诊断</button><button onClick={()=>{try{localStorage.setItem('qijian.errorAck.v1',String(errorNotice.at))}catch{};setErrorNotice(null)}}>知道了</button></div>}
     {themeNotice&&<div className="cloud-status error fallback-notice" role="status"><span><IconWarning className="ui-icon-inline" size={14}/> {themeNotice}</span><button onClick={()=>{setOpenSettingsSignal(value=>value+1)}}>去导入</button><button onClick={()=>setThemeNotice('')}>知道了</button></div>}
     {fallbackNotice ? <div className="cloud-status error fallback-notice" role="status"><span><IconWarning className="ui-icon-inline" size={14}/> {fallbackNotice}</span><button onClick={()=>{setFallbackNotice('');setOpenSettingsSignal(value=>value+1)}}>去设置重新连接</button><button onClick={()=>setFallbackNotice('')}>知道了</button></div> : ((!isLocalMode()||cloudStatus==='error')&&cloudStatus!=='saved' && <div className={'cloud-status '+cloudStatus} role="status"><span>{cloudStatus==='saving'?(isLocalMode()?'本地保存中…':'云端保存中…'):cloudStatus==='error'?(isLocalMode()?'本地保存失败，请检查浏览器存储空间':'云端暂不可用，本地数据已保留'):'连接云端…'}</span>{cloudStatus==='error'&&<button onClick={retryCloudConnection}>{isLocalMode()?'重试保存':'重连云端'}</button>}</div>)}
     <UiDialogHost/>

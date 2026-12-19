@@ -28,8 +28,11 @@ try {
 // 安全模式不预热大聊天/记忆，只渲染自救页（导出备份/恢复快照/正常打开）。
 let safeMode = false
 try {
-  window.addEventListener('error', event => recordCrash(localStorage, event.error || event.message))
-  window.addEventListener('unhandledrejection', event => recordCrash(localStorage, event.reason))
+  // 31：全局报错统一进诊断日志（时间/页面/堆栈，重启不丢），界面横幅
+  // 常驻可复制，不许一闪而过没来得及截图。
+  const pageOf = () => { try { return location.pathname + location.hash } catch { return '' } }
+  window.addEventListener('error', event => recordCrash(localStorage, event.error || event.message, Date.now(), { source: 'window.onerror', page: pageOf() }))
+  window.addEventListener('unhandledrejection', event => recordCrash(localStorage, event.reason, Date.now(), { source: 'unhandledrejection', page: pageOf() }))
   safeMode = safeModeState(localStorage).active
   if (!safeMode && recordBootAttempt(localStorage).crashLoop) {
     enterSafeMode(localStorage, '主界面连续打开失败，已自动进入安全模式。')

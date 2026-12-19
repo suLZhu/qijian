@@ -214,9 +214,14 @@ export function loadThemePacks(storage = globalThis.localStorage) {
 
 export function saveThemePacks(list, storage = globalThis.localStorage) {
   const clean = (Array.isArray(list) ? list : []).map((p) => normalizeThemePack(p)).slice(0, 24)
-  try { storage?.setItem(PACKS_KEY, JSON.stringify(clean)) } catch { throw new Error('主题包太大，存不下，未导入。先删几个旧包再试。') }
-  // 回读校验，防假成功（写了但重启即丢）。
-  if (storage && loadThemePacks(storage).length !== clean.length) throw new Error('主题包保存校验失败，未导入。')
+  const rawText = JSON.stringify(clean)
+  try { storage?.setItem(PACKS_KEY, rawText) } catch { throw new Error('主题包太大，存不下，未导入。先删几个旧包再试。') }
+  // 回读校验，防假成功（写了但重启即丢）。32：只比对回读原文，
+  // 不再把数 MB 的包全量 JSON.parse+normalize 一遍（导入大包时
+  // 这一步和写盘叠在一起冻主线程）；校验通过顺手刷新缓存，
+  // 后续 loadThemePacks 直接命中。
+  if (storage && storage.getItem(PACKS_KEY) !== rawText) throw new Error('主题包保存校验失败，未导入。')
+  if (storage === globalThis.localStorage) { packsCacheRaw = rawText; packsCacheList = clean }
   return clean
 }
 

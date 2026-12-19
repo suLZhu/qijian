@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { attachBackupManifest, verifyBackupManifest, canonicalJson } from '../src/backupManifest.mjs'
 import { dueSnapshotTiers, runAutoSnapshot, snapshotFileName, snapshotPrunePlan, snapshotTierFromName, readAutoSnapshotState, latestSnapshotTimes } from '../src/autoSnapshot.mjs'
 import { savePreRestoreBackup } from '../src/backupService.mjs'
-import { enterSafeMode, exitSafeMode, markBootOk, recordBootAttempt, recordCrash, lastCrash, safeModeState } from '../src/safeMode.mjs'
+import { enterSafeMode, exitSafeMode, markBootOk, recordBootAttempt, recordCrash, lastCrash, safeModeState, loadErrorLog, recordError, clearErrorLog, formatErrorEntry } from '../src/safeMode.mjs'
 import { makeBackupEnvelope, parseBackup } from '../src/backups.mjs'
 
 function memoryStorage(seed = {}) {
@@ -142,4 +142,29 @@ test('自动快照状态丢失时认已有文件，不在同一天三档重存�
   // 等下一次到期存成功并回读校验通过后才轮换。
   assert.equal(result.pruned.length, 0)
   assert.equal(store.size, 12)
+})
+
+test('31 报错日志：统一记录、重复合并、重启可读、可清空', () => {
+  const data = new Map()
+  const storage = {
+    getItem: k => data.get(k) ?? null,
+    setItem: (k, v) => data.set(k, String(v)),
+    removeItem: k => data.delete(k),
+  }
+  const now = Date.now()
+  recordCrash(storage, new Error('boom-1'), now, { source: 'window.onerror', page: '/#chat' })
+  recordError(storage, new Error('boom-1'), { source: 'unhandledrejection', now: now + 1000 })
+  recordError(storage, new Error('boom-2'), { source: 'unhandledrejection', page: '/#settings', now: now + 2000 })
+  const log = loadErrorLog(storage)
+  assert.equal(log.length, 2, '同错 1 分钟内合并')
+  assert.equal(log[0].message, 'boom-2')
+  assert.equal(log[1].count, 2)
+  assert.equal(log[1].source, 'window.onerror')
+  assert.match(formatErrorEntry(log[1]), /boom-1/)
+  assert.match(formatErrorEntry(log[1]), /页面：\/#chat/)
+  // 上限 30 条
+  for (let i = 0; i < 40; i++) recordError(storage, new Error('e' + i), { now: now + 100000 + i * 61000 })
+  assert.equal(loadErrorLog(storage).length, 30)
+  clearErrorLog(storage)
+  assert.equal(loadErrorLog(storage).length, 0)
 })

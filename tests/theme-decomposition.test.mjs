@@ -84,7 +84,9 @@ test('旧版三套包（无 css）被识别为待重新导入，不静默', asyn
     const registry = read('src/builtinThemes.ts')
     assert.match(registry, /legacyExportedPack/)
     assert.match(read('src/App.tsx'), /已改成独立主题包/)
-    assert.match(read('src/ThemeSettings.tsx'), /旧版皮肤不完整/)
+    // 32：占位入口去掉，旧版已导入包在列表里标明待重新导入
+    assert.match(read('src/ThemeSettings.tsx'), /旧版 · 皮肤不完整/)
+    assert.doesNotMatch(read('src/ThemeSettings.tsx'), /EXPORTED_THEME_PACKS\.filter/)
     return
   }
   assert.equal(legacyExportedPack({ id: 'qijian-pig-claw' }), true)

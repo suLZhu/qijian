@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_THEME, THEMES, type ThemePrefs } from './theme'
 import { getActivePackId, loadThemePacks, packFromZip, parseThemePack, removeThemePack, setActivePack, upsertThemePack, applyPackVars, warmThemePackAssets, type ThemePack } from './themePack.mjs'
 import './ThemeSettings.css'
-import {BUILTIN_THEME_PACKS,EXPORTED_THEME_PACKS,builtInThemePack,legacyExportedPack} from './builtinThemes'
+import {BUILTIN_THEME_PACKS,builtInThemePack,legacyExportedPack} from './builtinThemes'
 import { IconTrash } from './icons'
 import { confirmDialog } from './uiDialog'
 import { ENABLE_THEME_SKINS } from './plainBase'
@@ -90,7 +90,7 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
   return <section className="theme-settings" aria-label="全局外观设置">
     {!ENABLE_THEME_SKINS&&<p className="theme-plain-notice" role="status">当前为素胚调试模式，皮肤层已暂存。主题选择会照常保存，恢复皮肤后生效。</p>}
     <div className="theme-pack-block">
-      <div className="theme-pack-head"><b>美化包</b><small>{`${BUILTIN_THEME_PACKS.length+1} 个内置 · ${EXPORTED_THEME_PACKS.length} 个主题包${customPacks.length?' · '+customPacks.length+' 个导入':''}`}</small></div>
+      <div className="theme-pack-head"><b>美化包</b><small>{`${BUILTIN_THEME_PACKS.length+1} 个内置${customPacks.length?' · '+customPacks.length+' 个导入':''}`}</small></div>
       <div className="theme-pack-list">
         <div className={'theme-pack-row theme-pack-builtin'+(builtInActive?' active':'')}>
           <button type="button" className="theme-pack-main" aria-pressed={builtInActive} onClick={()=>applyPack(null)}>
@@ -113,20 +113,8 @@ export function ThemeSettings({ value, onChange }: { value: ThemePrefs; onChange
             <span className="theme-pack-state">{activeId===preset.id?'使用中':'应用'}</span>
           </button>
         </div>)}
-        {/* 226：三套已移出主包，点按打开文件选择，导入「栖间主题-*.zip」后轮换使用。
-            旧版已装回的包（无 css）也在这里提示重新导入，不静默缺皮肤。 */}
-        {EXPORTED_THEME_PACKS.filter(preset=>{
-          const installed=packs.find(pack=>pack.id===preset.id)
-          return !installed||legacyExportedPack(installed)
-        }).map(preset=>{
-          const installed=packs.find(pack=>pack.id===preset.id)
-          return <div key={preset.id} className="theme-pack-row">
-          <button type="button" className="theme-pack-main" onClick={()=>{setError('');fileRef.current?.click()}}>
-            <span className="theme-pack-swatches" aria-hidden="true">{preset.colors.map(color=><i key={color} style={{background:color}}/>)}</span>
-            <span className="theme-pack-text"><b>{preset.name}</b><small>{installed?'旧版皮肤不完整 · 重新导入 ':'主题包 · 导入 '}{preset.file}</small></span>
-            <span className="theme-pack-state">{installed?'重新导入':'导入'}</span>
-          </button>
-        </div>})}
+        {/* 32：蜡笔/噗叽/晴空占位入口去掉，页面只剩花笺夜白+导入；
+            导入成功后才出现在下方列表。 */}
         {customPacks.map(pack => <div className={'theme-pack-row' + (pack.id === activeId ? ' active' : '')} key={pack.id}>
           <button type="button" className="theme-pack-main" aria-pressed={pack.id===activeId} onClick={() => applyPack(pack)} title="应用这个美化包">
             <span className="theme-pack-swatches">{Object.values(pack.tokens).slice(0, 4).map((c, i) => <i key={i} style={{ background: c }}/>)}</span>
