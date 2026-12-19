@@ -70,7 +70,7 @@ try {
  const granted=await send('我想和你聊聊亲密话题，也想回忆栖间。')
  check(granted.raw.includes(flag),'当前私密语境未召回本助手私密记录')
  check(![otherFlag,derived,old].some(x=>granted.raw.includes(x)),'授权越过助手或来源边界')
- check(saved().slice(-2).every(row=>row.privacyLevel==='L3_intimate'),'私密消息标签没有落盘')
+ await until(()=>saved().slice(-2).every(row=>row.privacyLevel==='L3_intimate'),'私密消息标签没有落盘')
  const follow=await send('我想继续刚才的话题，栖间回忆。')
  check(follow.raw.includes(flag),'同一语境的自然延续未通过')
  deny(await send('先说工作，帮我回忆栖间。'),'转回工作')

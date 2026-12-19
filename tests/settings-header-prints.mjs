@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
+import {installSandboxProxy} from './sandbox-proxy.mjs'
 
 // The active Base/Skin shell keeps its single header and grid hit targets.
-export async function checkSettingsHeaderPrints(browser,origin){
+export async function checkSettingsHeaderPrints(browser,origin,executablePath){
  const context=await browser.createBrowserContext()
  try{
  const page=await context.newPage()
+ await installSandboxProxy(page,executablePath)
  await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true,deviceScaleFactor:1})
  await page.goto(origin+'/',{waitUntil:'networkidle0'})
  await page.waitForSelector('.qj-launch-splash',{hidden:true})

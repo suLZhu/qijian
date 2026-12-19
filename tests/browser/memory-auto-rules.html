@@ -105,7 +105,7 @@ try{
   const dream=await until(()=>text('.memory-panel-section button','立即做一个梦'),'夜梦操作没显示')
   const runtime=q('[aria-label="自动整理开关"]')
   if(!direct||!runtime.checked||getComputedStyle(direct).borderRadius!==getComputedStyle(dream).borderRadius||
-      getComputedStyle(direct).minHeight!==getComputedStyle(dream).minHeight)throw Error('维护按钮没有共用细线控件规格')
+      getComputedStyle(direct).minHeight!==getComputedStyle(dream).minHeight)throw Error('维护按钮没有共用细线控件规格 direct='+(direct&&getComputedStyle(direct).borderRadius+'/'+getComputedStyle(direct).minHeight)+' dream='+getComputedStyle(dream).borderRadius+'/'+getComputedStyle(dream).minHeight+' checked='+runtime?.checked)
   const schedule=q('.memory-dream-schedule')
   if(!schedule||!schedule.querySelector('input[type=checkbox]').checked||schedule.querySelector('[aria-label="做梦时间几点"]').textContent.trim()!=='0'||schedule.querySelector('[aria-label="做梦时间几分"]').textContent.trim()!=='00')throw Error('做梦定时设置没有恢复原值')
   schedule.querySelector('input[type=checkbox]').click()
@@ -120,7 +120,7 @@ try{
   await until(()=>!readLocalAuto(owner).enabled,'普通自动整理开关没有保存')
   if(!readLocalAuto(sibling).enabled)throw Error('普通自动整理开关串到另一位助手')
   ;(await until(()=>text('.memory-config-fold>summary','整理与向量模型'),'缺少记忆模型')).click()
-  q('button[aria-label="向量模型"]').click()
+  ;(await until(()=>q('button[aria-label="向量模型"]'),'向量模型按钮没挂载')).click()
   const modelList=await until(()=>q('[role=listbox][aria-label="向量模型"]'),'向量模型列表没有打开')
   const names=[...modelList.querySelectorAll('[role=option]')].map(option=>option.textContent)
   if(!names.some(name=>name.includes('auto-test'))||names.some(name=>/unpicked-fixture|hidden-fixture/.test(name)))throw Error('记忆模型列表混入未选或隐藏的型号')

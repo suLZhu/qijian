@@ -105,8 +105,9 @@ try{
   await click('[aria-label="关闭图片预览"]')
   await until(()=>!q('.qj-chat-photo-view')&&q('.qj-circle-chat'),'关闭大图后没有留在同一群聊')
   if(!checkpoint){
-    const local=localStorage.getItem('ai-home.conversations')
-    assert(!local.includes('data:image/gif')&&local.includes('/api/attachments/'),'私聊没有使用可恢复的附件引用')
+    // 225：聊天镜像防抖落盘，等最新一份写下再验引用形态。
+    const local=await until(()=>{const v=localStorage.getItem('ai-home.conversations')||'';return v.includes('/api/attachments/')?v:null},'私聊没有使用可恢复的附件引用')
+    assert(!local.includes('data:image/gif'),'私聊镜像混入了动图 data URL')
     localStorage.removeItem('ai-home.imageStickers')
     sessionStorage.setItem('gif-chat-test-phase','reload')
     location.reload()

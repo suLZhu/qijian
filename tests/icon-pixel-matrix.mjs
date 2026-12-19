@@ -1,12 +1,14 @@
 import {strict as assert} from 'node:assert'
 import {readFileSync} from 'node:fs'
+import {installSandboxProxy} from './sandbox-proxy.mjs'
 
-export async function checkIconPixelMatrix(browser,origin){
+export async function checkIconPixelMatrix(browser,origin,executablePath){
   const expected=Object.keys(JSON.parse(readFileSync(new URL('../scripts/ui-icon-map.json',import.meta.url),'utf8')))
   for(const kind of ['base','paper','custom','native','native-dark']){
     const context=await browser.createBrowserContext()
     try{
       const page=await context.newPage()
+      await installSandboxProxy(page,executablePath)
       await page.setViewport({width:720,height:720,deviceScaleFactor:1})
       await page.goto(origin+'/tests/browser/icon-system-matrix.html?kind='+kind,{waitUntil:'networkidle0'})
       const list=await page.$$eval('[data-glyph] .ui-icon-image',async(nodes)=>{

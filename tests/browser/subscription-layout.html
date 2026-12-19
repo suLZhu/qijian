@@ -1,10 +1,9 @@
 <!doctype html><html><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="app"></div><pre id="result">RUNNING</pre><script type="module">
-import React,{useState} from 'react';import {createRoot} from 'react-dom/client';import {SubscriptionAccounts} from '/src/SubscriptionAccounts.tsx';import {ProviderManagement} from '/src/ProviderManagement.tsx';import '/src/index.css';
+import React,{useState} from 'react';import {createRoot} from 'react-dom/client';import {SubscriptionAccounts} from '/src/SubscriptionAccounts.tsx';import '/src/index.css';
 const wait=ms=>new Promise(r=>setTimeout(r,ms)),q=s=>document.querySelector(s);
 function App(){
- const [section,setSection]=useState('vendor:subscription')
- return React.createElement(ProviderManagement,{vendors:[],setVendors:()=>{},setModelProfiles:()=>{},section,onSection:setSection,
-   subscriptionPage:React.createElement(SubscriptionAccounts,{vendors:[],setVendors:()=>{},setModelProfiles:()=>{},subscriptions:[],setSubscriptions:()=>{}})})
+ // 225 第24条后渠道列表只在添加流程出现；布局契约直接验渠道列表本体。
+ return React.createElement(SubscriptionAccounts,{vendors:[],setVendors:()=>{},setModelProfiles:()=>{},subscriptions:[],setSubscriptions:()=>{}})
 }
 try{
  const root=createRoot(q('#app'))

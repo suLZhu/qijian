@@ -4,6 +4,7 @@ import puppeteer from 'puppeteer-core'
 import {createServer} from 'vite'
 import {checkIconPixelMatrix} from './icon-pixel-matrix.mjs'
 import {checkSettingsHeaderPrints} from './settings-header-prints.mjs'
+import {installSandboxProxy,isSandboxChrome} from './sandbox-proxy.mjs'
 
 const fixtures=[
   'system-setup-dialog','dialog-shell-unified','popups-compact-theme','feedback-visual-layout','voice-call','chat-composer-voice','chat-quick-grid','voice-call-entry','voice-call-permission','phone-call-native','voice-recognition-fallback','chat-history-vision-fallback','autonomy-simulated-call',
@@ -53,14 +54,15 @@ try{
   await server.listen()
   const address=server.httpServer.address()
   assert(address&&typeof address==='object','Regression server did not start')
+  const executablePath=process.env.CHROME_BIN||'/usr/bin/google-chrome'
   browser=await puppeteer.launch({
-    executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
+    executablePath,pipe:isSandboxChrome(executablePath),
     headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream'],
   })
   const origin='http://127.0.0.1:'+address.port
   if(!expanded&&!filter.length){
-    await checkIconPixelMatrix(browser,origin)
-    await checkSettingsHeaderPrints(browser,origin)
+    await checkIconPixelMatrix(browser,origin,executablePath)
+    await checkSettingsHeaderPrints(browser,origin,executablePath)
     console.log('PASS settings-header-prints')
   }
   const failures=[]
@@ -69,6 +71,7 @@ try{
     const context=await browser.createBrowserContext()
     try{
       const page=await context.newPage()
+      await installSandboxProxy(page,executablePath)
       const errors=[]
       page.on('pageerror',error=>errors.push(String(error)))
       await page.setViewport({width,height:852,isMobile:true,hasTouch:true})

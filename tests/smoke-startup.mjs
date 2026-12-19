@@ -5,6 +5,7 @@ import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
 import { strict as assert } from 'node:assert'
 import puppeteer from 'puppeteer-core'
+import {installSandboxProxy,isSandboxChrome} from './sandbox-proxy.mjs'
 
 // Deterministic local OpenAI-compatible endpoint. The app still uses its
 // real composer, model transport, streaming tool loop and desktop storage.
@@ -69,8 +70,9 @@ try {
   }
   assert(started,'Preview server never started')
   const executablePath=process.env.CHROME_BIN || '/usr/bin/google-chrome'
-  browser=await puppeteer.launch({executablePath,headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu']})
+  browser=await puppeteer.launch({executablePath,headless:true,pipe:isSandboxChrome(executablePath),args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu']})
   page=await browser.newPage()
+  await installSandboxProxy(page,executablePath)
   page.setDefaultTimeout(12000)
   await page.setViewport({width:393,height:852,deviceScaleFactor:2})
   page.on('pageerror', error=>errors.push('PAGE: '+error.stack))
