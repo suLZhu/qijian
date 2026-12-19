@@ -71,3 +71,5 @@ export function ChatTaskLine({label,caption,children,kiteKey}:{label:string;capt
     <div className="qj-chat-workflow-text">{children}</div>
   </details>
 }
+
+// 224 出包重触发（CI assemble 失败重试）
