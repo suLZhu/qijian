@@ -94,3 +94,7 @@
 .memory-corridor-search[data-open]{background-color:#fff;border:none;border-radius:2px;backdrop-filter:none;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
 .memory-corridor .memory-corridor-search button{min-inline-size:var(--ui-control-height);min-block-size:var(--ui-control-height);background-color:transparent!important;background-image:none!important;border:none!important;box-shadow:none!important;color:var(--text-secondary)}
 .memory-corridor-stage{border-radius:2px}
+
+/* 226：噗叽场景图默认隐藏是共用规则（花笺/夜白不能露出），留主包；
+   显示规则在噗叽主题包 theme.css。夜白同理在 NightWhiteSkin.css。 */
+.memory-corridor .memory-scene-plush{display:none}

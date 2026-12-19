@@ -6,7 +6,6 @@
 }
 .qj-circle-post p{margin:var(--space-2) 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .qj-circle-game {align-self:start}
-.qj-preview[data-scrapbook] .qj-circle-game{--qj-action-bg:var(--circle-game-bg,transparent);--qj-action-border:0;--qj-action-shadow:none}
 .qj-circle-calendar {padding-block:var(--space-1)}
 .qj-circle-calendar>header,.qj-circle-calendar>header strong,.qj-circle-actions,.qj-circle-todo,.qj-circle-todo>label{
   display:flex;align-items:center;gap:var(--space-1);min-inline-size:0
@@ -103,9 +102,6 @@
   max-block-size:14rem;object-fit:contain;border-radius:var(--radius-control);margin-block-start:var(--space-1)
 }
 .qj-circle-message.is-mine :is(p,.qj-circle-tool-bubble){background:var(--bubble-me-bg,var(--bubble-user,var(--bg-subtle)));border-color:var(--transparent)}
-/* Plain scrapbook chats show text directly on their paper. Custom themes
-   can opt into a stitch on the bubble, never a loose mark next to emoji. */
-.qj-preview-circle-chat[data-scrapbook] .qj-circle-message :is(p,.qj-circle-tool-bubble){border-color:transparent}
 .qj-preview-circle-chat[data-stitch-layout=corners] .qj-circle-message :is(p,.qj-circle-tool-bubble):not([data-circle-bare]){
   --circle-stitch:var(--bubble-stitch-ai,var(--divider-color));
   border-style:dashed;border-color:var(--circle-stitch);outline:0;

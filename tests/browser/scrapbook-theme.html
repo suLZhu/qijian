@@ -16,7 +16,7 @@ const initial={a:[row('a1','会话一',10),row('a2','会话二',9),row('a3','会
 const params=new URLSearchParams(location.search)
 const theme=params.get('theme')
 const native=theme==='crayon-native'
-const zipParam=params.get('zip')||(native||theme==='crayon'?'/src/assets/crayon-scrapbook.zip':null)
+const zipParam=params.get('zip')||(native||theme==='crayon'?'/theme-packs/dist/栖间主题-我的蜡笔本.zip':null)
 if(native)Capacitor.getPlatform=()=> 'android'
 let opened=''
 try{

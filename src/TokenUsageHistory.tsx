@@ -1,4 +1,4 @@
-import {memo,useMemo,useState} from 'react'
+import {memo,useState} from 'react'
 import {QjChevron} from './icons'
 import {SoftSelect} from './SoftSelect'
 import {tokenUsageParts,type TokenUsageRecord} from './tokenUsageHistory'
@@ -145,91 +145,5 @@ export function TokenUsageHistory({records,assistantName}:{records:readonly Toke
   return <section className="qj-token-history-page" aria-label="Token 使用明细">
     <TokenUsageList records={records.slice(0,limit)} assistantName={assistantName}/>
     {records.length>limit&&<button type="button" className="qj-token-history-more qj-action" onClick={()=>setLimit(n=>n+30)}>查看更多</button>}
-  </section>
-}
-
-type Period='today'|'week'|'month'|'all'
-const PERIODS:{value:Period;label:string}[]=[{value:'today',label:'今日'},{value:'week',label:'本周'},{value:'month',label:'本月'},{value:'all',label:'全部'}]
-function periodStart(period:Period,now=new Date()){
-  const start=new Date(now.getFullYear(),now.getMonth(),now.getDate())
-  if(period==='today')return start.getTime()
-  if(period==='week'){start.setDate(start.getDate()-((start.getDay()+6)%7));return start.getTime()}
-  if(period==='month')return new Date(now.getFullYear(),now.getMonth(),1).getTime()
-  return -Infinity
-}
-const fmt=(n:number)=>Math.round(n).toLocaleString('zh-CN')
-const compactNum=(n:number)=>n>=10000?(n/1000).toFixed(n>=100000?0:1).replace(/\.0$/,'')+'k':fmt(n)
-function priceFor(model:string,pricing:Record<string,ModelPrice>){return withDefaults(pricing[model]||seedFromUsagePricing(model))}
-function aggregate(records:readonly TokenUsageRecord[],pricing:Record<string,ModelPrice>){
-  let total=0,cost=0,costKnown=0,costEstimated=0,prompt=0,cached=0,cachedKnown=false
-  const priceCache=new Map<string,ModelPrice>()
-  for(const r of records){
-    total+=r.total??0;prompt+=r.promptTokens??0;cached+=r.cachedTokens??0
-    if(r.cachedTokens!==undefined)cachedKnown=true
-    let price=r.model?priceCache.get(r.model):undefined
-    if(r.model&&!price){price=priceFor(r.model,pricing);priceCache.set(r.model,price)}
-    const c=r.model&&price?recordCostInfo(r,price):undefined
-    if(c!==undefined){cost+=c.cost;costKnown++;if(c.estimated)costEstimated++}
-  }
-  return{total,cost,costKnown,costEstimated,prompt,cached,count:records.length,
-    hit:prompt&&cachedKnown?cached/prompt*100:undefined}
-}
-export function TokenUsageTotalCard({records,onOpen}:{records:readonly TokenUsageRecord[];onOpen:()=>void}){
-  const [pricing]=useState<Record<string,ModelPrice>>(loadModelPricing)
-  const a=useMemo(()=>aggregate(records.filter(r=>r.time>=periodStart('month')),pricing),[records,pricing])
-  return <button type="button" className="qj-token-total-card" onClick={onOpen} aria-label="Token 用量总计，查看汇总表">
-    <span><b>Token 用量总计</b><small>本月 {fmt(a.total)} · 缓存命中 {a.hit===undefined?'—':a.hit.toFixed(1)+'%'} · {a.count} 次</small></span>
-    <strong>{yuan(a.cost)}</strong>
-  </button>
-}
-// 225：模型行展开才挂载记录列表，折叠时全部记录不进 DOM（旧实现
-// details 里常驻上万条，点进 Token 页直接冻十几秒）。
-function TokenModelRow({model,list,a,input,output,cache,assistantName,pricing,onPrice}:{
-  model:string;list:TokenUsageRecord[];a:ReturnType<typeof aggregate>;input:number;output:number;cache:number
-  assistantName:(id:string)=>string;pricing:Record<string,ModelPrice>;onPrice:(model:string,next:ModelPrice)=>void
-}){
-  const [open,setOpen]=useState(false)
-  return <details className="qj-token-model-row" open={open}>
-    <summary onClick={e=>{e.preventDefault();setOpen(v=>!v)}}><span><b>{model}</b><small>{a.count} 次 · 入 {compactNum(input)} · 出 {compactNum(output)} · 缓存 {compactNum(cache)}</small></span>
-      <strong>{yuan(a.cost).replace('¥：','¥ ')}</strong><QjChevron/></summary>
-    {open&&<TokenUsageList records={list} assistantName={assistantName} pricing={pricing} onPrice={onPrice}/>}
-  </details>
-}
-export function TokenUsageSummary({records,assistantName}:{records:readonly TokenUsageRecord[];assistantName:(id:string)=>string}){
-  const [period,setPeriod]=useState<Period>('month')
-  const [pricing,setPricing]=useState<Record<string,ModelPrice>>(loadModelPricing)
-  const onPrice=(model:string,next:ModelPrice)=>{
-    const all={...pricing,[model]:next};setPricing(all)
-    try{localStorage.setItem(MODEL_PRICING_KEY,JSON.stringify(all))}catch{/* storage unavailable */}
-  }
-  const rows=useMemo(()=>records.filter(r=>period==='all'||r.time>=periodStart(period)),[records,period])
-  const all=useMemo(()=>aggregate(rows,pricing),[rows,pricing])
-  const models=useMemo(()=>{
-    const byModel=new Map<string,TokenUsageRecord[]>()
-    for(const r of rows){
-      const model=r.model||'未记录模型'
-      const list=byModel.get(model)
-      if(list)list.push(r);else byModel.set(model,[r])
-    }
-    return [...byModel.entries()].map(([model,list])=>({model,list,a:aggregate(list,pricing),
-      input:list.reduce((s,r)=>s+(r.promptTokens??0),0),output:list.reduce((s,r)=>s+(r.completionTokens??0),0),
-      cache:list.reduce((s,r)=>s+(r.cachedTokens??0),0)})).sort((x,y)=>y.a.total-x.a.total)
-  },[rows,pricing])
-  return <section className="qj-token-summary" aria-label="Token 汇总">
-    <div className="qj-token-periods" role="tablist" aria-label="统计周期">
-      {PERIODS.map(p=><button key={p.value} type="button" role="tab" aria-selected={period===p.value}
-        onClick={()=>setPeriod(p.value)}>{p.label}</button>)}
-    </div>
-    <div className="qj-token-overview">
-      <div><small>总用量</small><b>{fmt(all.total)}</b></div>
-      <div><small>总费用</small><b>{yuan(all.cost).replace('¥：','¥ ')}</b></div>
-      <div><small>请求次数</small><b>{all.count} 次</b></div>
-      <div><small>缓存命中</small><b>{all.hit===undefined?'—':all.hit.toFixed(1)+'%'}</b></div>
-    </div>
-    <h3>按模型</h3>
-    {models.length?models.map(({model,list,a,input,output,cache})=><TokenModelRow key={model} model={model} list={list} a={a}
-      input={input} output={output} cache={cache} assistantName={assistantName} pricing={pricing} onPrice={onPrice}/>)
-      :<p className="qj-token-history-empty">暂无 Token 用量记录</p>}
-    <p className="qj-token-summary-note">点模型行展开明细；价格按模型保存，与用量面板共用，费用按（实际输入-缓存命中）×输入单价+缓存命中×缓存单价+实际输出×输出单价。{all.costEstimated?'其中 '+all.costEstimated+' 条接口未上报，费用为估算。':''}{all.costKnown<all.count?'部分记录未设价格或接口未上报且无估算，未计入费用。':''}</p>
   </section>
 }

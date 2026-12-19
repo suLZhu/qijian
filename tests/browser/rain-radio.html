@@ -14,7 +14,7 @@ const messages=[{id:'u',role:'user',content:'这边还在下雨。',at:'2026-12-
 const localConversations={a:[{id:'c',title:'晴空聊天',messages},{id:'c2',title:'窗口 2',messages:messages.slice(0,1)},{id:'c3',title:'窗口 3',messages:[]}]}
 const all=s=>[...document.querySelectorAll(s)]
 try{
- const pack=await packFromZip(await (await fetch('/src/assets/rain-radio.zip')).arrayBuffer())
+ const pack=await packFromZip(await (await fetch('/theme-packs/dist/栖间主题-晴空电台.zip')).arrayBuffer())
  applyPackVars(pack)
  localStorage.setItem('ai-home.companionCircle.chat.v1.["a","b"]',JSON.stringify([
   {id:'g1',at:'2026-12-09T03:00:00Z',authorId:null,authorName:'我',text:'我在收听。'},

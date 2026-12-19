@@ -15,8 +15,7 @@
 @supports (color:color-mix(in srgb,black,white)) {
   .qj-preview.qj-preview-home {
     --window-paper:var(--home-letter-paper,color-mix(in srgb,var(--bg-subtle) 65%,var(--bg-surface)));
-  }
-}
+  }}
 body.base-ui .qj-preview-home {
   --window-ground:var(--home-page-ground,var(--bg-page));
   --window-ink:var(--home-ink,var(--text-primary));
@@ -46,8 +45,7 @@ body.base-ui .qj-home {
 }
 @media(max-width:22rem) {
   .qj-home {padding-block:var(--space-1) var(--space-3)}
-  .qj-home-people {gap:var(--space-4)}
-}
+  .qj-home-people {gap:var(--space-4)}}
 .qj-home-person {
   position:relative;isolation:isolate;
   display:grid;min-inline-size:0;inline-size:90%;justify-self:end;
@@ -231,8 +229,7 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
   }
   .qj-window-stamp::before{
     background:var(--home-stamp-paper,linear-gradient(140deg,var(--bg-surface),color-mix(in srgb,var(--bg-surface) 69%,var(--window-paper))));
-  }
-}
+  }}
 .qj-window-stamp>*{pointer-events:none}
 .qj-window-stamp-art {position:relative;grid-row:1;align-self:stretch;min-block-size:0;min-inline-size:0;overflow:hidden}
 .qj-window-stamp-print {position:absolute;inset:0;display:block;inline-size:100%;block-size:100%}
@@ -329,91 +326,10 @@ body.base-ui .qj-home[data-window-phase=dusk] .qj-window-art {mix-blend-mode:nor
 [data-stamp-motif=cats]{--stamp-pack-image:var(--home-stamp-art-cats,none);--stamp-pack-original:var(--home-stamp-original-cats,1)}
 .qj-window-stamp-art{background:var(--stamp-pack-image,none) center/contain no-repeat}
 .qj-window-stamp-print>*{opacity:var(--stamp-pack-original,1)}
-
-/* The ragged silhouette is baked into two lightweight, transparent paper images.
-   No clip path, filter, or mask is needed to paint either sheet in Android. */
-.qj-home[data-home-layout=scrapbook] .qj-home-people {
-  gap:clamp(8px,3.2vw,15px);
-}
-.qj-home[data-home-layout=scrapbook] .qj-home-person {
-  inline-size:89%;
-  margin-inline-end:var(--space-1);
-  --home-torn-sheet:var(--home-torn-secondary,linear-gradient(var(--window-paper),var(--window-paper)));
-}
-.qj-home[data-home-layout=scrapbook] .qj-home-person.is-main {
-  inline-size:100%;margin-inline-end:0;
-  --home-torn-sheet:var(--home-torn-main,linear-gradient(var(--window-paper),var(--window-paper)));
-}
-.qj-home[data-home-layout=scrapbook] .qj-window-card {
-  border:0;border-radius:0;outline:none;box-shadow:none;
-  padding:clamp(13px,4.2vw,20px) clamp(14px,4.4vw,21px) clamp(12px,3.6vw,17px);
-  background:var(--home-torn-sheet) center/100% 100% no-repeat;
-}
-.qj-home[data-home-layout=scrapbook] .is-main .qj-window-card{
-  padding-block-start:clamp(20px,6vw,29px);
-}
-.qj-home[data-home-layout=scrapbook] .qj-window-card::after,
-.qj-home[data-home-layout=scrapbook] .qj-window-letter::after,
-.qj-home[data-home-layout=scrapbook] .qj-window-scene::after { content:none }
-.qj-home[data-home-layout=scrapbook] .qj-window-pane {
-  border:0;border-radius:0;background-color:transparent;
-}
-.qj-home[data-home-layout=scrapbook] .qj-window-scene {
-  block-size:auto;aspect-ratio:2.9;border:0;background-color:transparent;
-}
-/* A soft print edge joins the art to the paper without clipping the original. */
-.qj-home[data-home-layout=scrapbook] .qj-window-scene::before{
-  content:"";position:absolute;inset:0;z-index:1;pointer-events:none;
-  box-shadow:inset 0 0 7px 2px var(--window-paper);
-}
-.qj-home[data-home-layout=scrapbook] .qj-window-art {filter:none;object-position:center;}
-.qj-home[data-home-layout=scrapbook] .qj-window-info {
-  grid-template-columns:minmax(0,1fr) auto;grid-template-areas:'state quick' 'subject subject';
-  padding:var(--space-1) var(--space-2);
-}
-.qj-home[data-home-layout=scrapbook] .qj-window-state {background-color:transparent;padding:0;}
-.qj-home[data-home-layout=scrapbook] .qj-window-mail {margin:0 var(--space-1);}
-.qj-home[data-home-layout=scrapbook] .qj-window-letter {padding-inline:var(--space-1);}
-.qj-home[data-home-layout=scrapbook] .qj-window-stamps {
-  gap:var(--space-1);justify-content:safe flex-end;
-}
-.qj-home[data-home-layout=scrapbook] .qj-window-letter[data-empty]{min-block-size:0;}
-.qj-home[data-home-layout=scrapbook] .qj-window-letter[data-empty] .qj-window-stamps{display:none;}
-.qj-home[data-home-layout=scrapbook] .qj-window-stamps .qj-window-stamp {
-  --stamp-width:min(clamp(38px,12vw,52px),calc((100% - 2 * var(--space-1)) / 3));
-}
-/* Archive is a little binder clip, not a second rectangular card. */
-.qj-home[data-home-layout=scrapbook] .qj-window-tab {position:absolute;inset-block-start:calc(-1 * var(--space-half));inset-inline-end:10%;z-index:2;min-block-size:var(--ui-control-height,32px);color:var(--home-binding-ink,var(--accent-color))}
-.qj-home[data-home-layout=scrapbook] .qj-window-tab-label {position:relative;align-self:start;border:0;margin:0;padding:0;display:grid;place-items:center;inline-size:26px;block-size:14px;min-block-size:0;margin-block-start:12px;border-radius:2px 2px 3px 3px;color:var(--window-paper);background:var(--home-binding-ink,var(--accent-color));box-shadow:none;font-size:9px;transform:rotate(7deg)}
-.qj-home[data-home-layout=scrapbook] .qj-window-tab-label::before{content:"";position:absolute;top:-9px;inline-size:12px;block-size:10px;border:none;border-bottom:0;border-radius:3px 3px 0 0;transform:perspective(18px) rotateX(-32deg);--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
-
-.qj-home[data-home-layout=scrapbook] .is-main .qj-window-scene{aspect-ratio:1.67}
-
-/* Keep the regular image paint path; the paper asset itself carries the tears. */
-.qj-home[data-stable-paint][data-home-layout=scrapbook] :is(.qj-window-pane,.qj-window-scene){
-  overflow:visible;background-color:transparent;
-}
-.qj-home[data-stable-paint][data-home-layout=scrapbook] .qj-window-stamp::before{-webkit-mask:none;mask:none;border:none!important;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
-
-/* The theme art stays outside the conversation/session markup. */
-body.base-ui .qj-preview-home[data-scrapbook],.qj-preview-home[data-scrapbook]{
-  background-image:var(--home-corner-head,none),var(--home-corner-foot,none),var(--page-paper,none);
-  background-position:center top,center bottom,center;
-  background-size:100% auto,100% auto,cover;
-  background-repeat:no-repeat;
-}
-.qj-preview-home[data-scrapbook] .qj-home-topbar{
-  --qj-header-row:clamp(42px,14vw,66px);
-}
 .qj-scrapbook-wordmark{
   display:block;inline-size:min(31%,132px);block-size:var(--qj-header-row);
   background:var(--home-wordmark-art,none) center/contain no-repeat;pointer-events:none;
 }
-.qj-home[data-home-layout=scrapbook] .qj-window-art[data-window-source]{
-  object-position:center;mix-blend-mode:normal;
-}
-
-.qj-home[data-home-layout=scrapbook] .qj-home-person:not(.is-main) .qj-window-art[data-window-source]{object-fit:contain;}
 
 /* 213 素胚首页：会话入口是行式细线框（标题+日期），不依赖 base-layout
    的装饰隐藏规则——邮票图/纸面遮罩/卡底装饰条都在这里关掉。

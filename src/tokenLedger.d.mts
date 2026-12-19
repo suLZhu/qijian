@@ -1,0 +1,33 @@
+export type TokenLedgerRow = {
+  assistantId: string; channelKey: string; channel: string; model: string
+  subscription: boolean; identified: boolean; sites: string[]
+  calls: number; promptTokens: number; completionTokens: number
+  cachedTokens: number; reasoningTokens: number; totalTokens: number; lastAt: string
+}
+export type TokenLedger = { version: 1; migratedAt: string; rows: Record<string, TokenLedgerRow>; seen: string[] }
+export type TokenLedgerEntry = {
+  id: string; assistantId: string; channelKey: string; channel: string; site: string
+  subscription: boolean; identified: boolean; model: string
+  promptTokens: number; completionTokens: number; cachedTokens: number; reasoningTokens: number; at: string
+}
+type VendorName = { id: string; name: string }
+export declare const TOKEN_LEDGER_KEY: string
+export declare const TOKEN_LEDGER_CHANGED: string
+export declare function ledgerRecordHash(id: string): string
+export declare function ledgerEntriesFromUsage(assistantId: string, usage: unknown, baseId: string, vendors?: VendorName[]): TokenLedgerEntry[]
+export declare function usageBaseId(usage: unknown, fallback: string): string
+export declare function ledgerEntriesFromConversations(assistantId: string, conversations: unknown[], vendors?: VendorName[]): TokenLedgerEntry[]
+export declare function ledgerEntriesFromMedia(assistantId: string, rows: unknown[], vendors?: VendorName[]): TokenLedgerEntry[]
+export declare function emptyTokenLedger(): TokenLedger
+export declare function loadTokenLedger(storage: Storage): TokenLedger
+export declare function saveTokenLedger(storage: Storage, ledger: TokenLedger): void
+export declare function ingestTokenEntries(ledger: TokenLedger, entries: TokenLedgerEntry[]): number
+export declare function recordTokenLedgerUsage(storage: Storage, assistantId: string, usage: unknown, fallbackId?: string): number
+export declare function foldTokenLedgerStock(storage: Storage, sources: {
+  conversationsByAssistant?: Record<string, unknown[]>
+  mediaByAssistant?: Record<string, unknown[]>
+  agentMessagesByAssistant?: Record<string, Array<{ usage?: unknown; runId?: string }>>
+  vendors?: VendorName[]
+  notify?: boolean
+}): { ledger: TokenLedger; added: number }
+export declare function tokenLedgerRows(ledger: TokenLedger, assistantId?: string): TokenLedgerRow[]

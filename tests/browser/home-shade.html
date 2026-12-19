@@ -152,7 +152,7 @@ try{
  const placed=center(restored.getBoundingClientRect())
  test(Math.abs(placed.x-target.x)<1&&Math.abs(placed.y-target.y)<1,'重新挂载没有恢复自由位置')
  root.unmount()
- const pack=await packFromZip(await (await fetch('/src/assets/crayon-scrapbook.zip')).arrayBuffer())
+ const pack=await packFromZip(await (await fetch('/theme-packs/dist/栖间主题-我的蜡笔本.zip')).arrayBuffer())
  applyPackVars(pack)
  root=createRoot(q('#app'))
  root.render(React.createElement(Layout,{homeLayout:'scrapbook',assistants:[{id:'a',name:'一号'},{id:'b',name:'二号'}]}))

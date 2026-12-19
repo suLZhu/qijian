@@ -1,0 +1,4 @@
+Qijian Crayon Regular is a locally bundled Latin / Chinese WOFF subset derived from LXGW Marker Gothic Regular v1.013.
+Upstream release: https://github.com/lxgw/LxgwMarkerGothic/releases/tag/v1.013
+Upstream archive SHA-256: 331b98db22a174d06e9a7d554744322ec1879ef3dc1dba37242b3ad74c7d1d0f
+Upstream copyright remains in the font and OFL-LXGW-Marker-Gothic.txt. The upstream outlines were not redrawn; the character set and web container were narrowed, and the local subset was renamed.

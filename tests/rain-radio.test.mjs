@@ -1,11 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
+import {readFileSync,mkdtempSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+const packDir=mkdtempSync(join(tmpdir(),'qijian-theme-packs-'))
+execFileSync('node',['scripts/build-theme-packs.mjs',packDir],{stdio:'ignore'})
 import {packFromZip,packCssVars,themeWindowArt,PACK_ICON_KEYS,MOOD_POSE_ICON_KEYS,PAGE_HEADER_ART_KEYS} from '../src/themePack.mjs'
 import {launcherVariantForTheme} from '../src/themeLauncher.mjs'
 const bytes=path=>readFileSync(new URL('../'+path,import.meta.url))
 test('sunny radio is a complete, offline skin and its pixel font never replaces body type',async()=>{
- const pack=await packFromZip(bytes('src/assets/rain-radio.zip'))
+ const pack=await packFromZip(readFileSync(join(packDir,'栖间主题-晴空电台.zip')))
  const css=packCssVars(pack)
  assert.equal(pack.id,'qijian-rain-radio')
  assert.equal(pack.name,'晴空电台')

@@ -53,7 +53,7 @@ export const SETTINGS_THEME_TAB_PAPER_SLOTS={
 const pageArtSlots=[...THEME_PAPER_SLOTS,...Object.values(SETTINGS_THEME_PAPER_SLOTS),...Object.values(SETTINGS_THEME_TAB_PAPER_SLOTS)]
 export const PAGE_HEADER_ART_KEYS=['page-header-art',...pageArtSlots.map(slot=>'page-header-art-'+slot)]
 export const PAGE_FOOTER_ART_KEYS=['page-footer-art',...pageArtSlots.map(slot=>'page-footer-art-'+slot)]
-const artTokens=['bg-image-page','relief-image',...pageArtSlots.map(slot=>'paper-'+slot),...PAGE_HEADER_ART_KEYS,...PAGE_FOOTER_ART_KEYS,'home-record-image','home-flowers-image','home-quick-art','home-wordmark-art','dream-cover-art','home-corner-head','home-corner-foot','home-torn-main','home-torn-secondary','settings-banner-art','select-paper-art','chat-paper-trim','gingerbread-garland','gingerbread-door','gingerbread-plaque','gingerbread-side-left','gingerbread-side-right','settings-foot-art',...stampMotifs.map(motif=>'home-stamp-art-'+motif)]
+const artTokens=['bg-image-page','relief-image',...pageArtSlots.map(slot=>'paper-'+slot),...PAGE_HEADER_ART_KEYS,...PAGE_FOOTER_ART_KEYS,'home-record-image','home-flowers-image','home-quick-art','home-wordmark-art','dream-cover-art','home-corner-head','home-corner-foot','home-torn-main','home-torn-secondary','settings-banner-art','select-paper-art','chat-paper-trim','gingerbread-garland','gingerbread-door','gingerbread-plaque','gingerbread-side-left','gingerbread-side-right','settings-foot-art','claw-doll-image','claw-bonus-image','memory-scene-image',...stampMotifs.map(motif=>'home-stamp-art-'+motif)]
 export const DESIGN_TOKEN_KEYS = ['bg-page','bg-surface','bg-subtle','bg-image-page','relief-image','relief-opacity','relief-native','utility-icon-size','border-color','border-width','border-style','divider-color','text-primary','text-secondary','accent-color','accent-text','radius-card','radius-control','radius-sheet','shadow-card','scrim',...homeColorTokens,...artTokens.filter(key=>key!=='bg-image-page'&&key!=='relief-image'),'home-layout','home-binding-ink','home-window-stitch','home-window-stitch-color','bubble-stitch','bubble-stitch-layout','bubble-stitch-me','bubble-stitch-ai','home-card-bg','home-pocket-bg','home-pocket-shadow','home-info-bg','settings-row-bg','settings-group-bg','settings-content-bg','settings-field-bg','settings-rule-style','settings-rule-color','home-pocket-seam','home-pane-seam','home-info-seam','home-state-seam','chat-paper-ground','chat-topbar-bg','chat-topbar-divider','chat-composer-bg','chat-composer-chrome','chat-composer-seam','chat-compose-model-bg','circle-game-bg',...Object.keys(densityRanges),...COMPONENT_TOKEN_KEYS]
 const designAliases = {'bg-page':'pageBg','bg-surface':'surface','bg-subtle':'field','border-color':'line','text-primary':'ink','text-secondary':'muted','accent-color':'accent','accent-text':'accentContrast'}
 function validDesignToken(key,value){
@@ -93,6 +93,20 @@ export const PACK_ICON_KEYS = [...MOOD_POSE_ICON_KEYS, "home", "chat", "user", "
 export const PACK_BUBBLE_STYLES = ['soft', 'outlined', 'bare', 'letter', 'frame', 'glass', 'comic', 'note', 'quill', 'pixel']
 
 const isColor = (v) => typeof v === 'string' && /^(#[0-9a-f]{3,8}|rgba?\(|hsla?\(|var\()/i.test(v.trim())
+
+export const AVATAR_FRAME_KEYS = ['guwei', 'yan', 'shuo', 'guweiRound', 'yanRound', 'shuoRound']
+export const PACK_CSS_LIMIT = 512 * 1024
+export function sanitizePackCss(css) {
+  const text = String(css || '')
+  if (text.length > PACK_CSS_LIMIT) throw new Error('主题包 CSS 太大（超过 512KB），未导入。')
+  return text
+    .replace(/@import\b[^;{]*(;|(?=\{))/gi, '')
+    .replace(/expression\s*\(/gi, 'invalid(')
+    .replace(/-moz-binding\s*:[^;}]*/gi, '')
+    .replace(/behavior\s*:[^;}]*/gi, '')
+    .replace(/url\(\s*(['"]?)\s*javascript:[^)]*\)/gi, 'none')
+    .replace(/<\/style/gi, '<\\/style')
+}
 
 export function normalizeThemePack(input) {
   if (!input || typeof input !== 'object') throw new Error('美化包必须是 JSON 对象。')
@@ -138,6 +152,18 @@ export function normalizeThemePack(input) {
     radius: input.controls.radius != null && Number.isFinite(Number(input.controls.radius)) ? Math.min(32, Math.max(0, Number(input.controls.radius))) : undefined,
     motionMs: input.controls.motionMs != null && Number.isFinite(Number(input.controls.motionMs)) ? Math.min(600, Math.max(0, Number(input.controls.motionMs))) : undefined,
   } : undefined
+  // 226：主题包自带 CSS（原主包里的主题专属规则随包走）。只剥能执行
+  // 脚本/外链拉取的部分；选择器作用域由包作者负责，导入即信任该文件。
+  const css = typeof input.css === 'string' && input.css.trim() ? sanitizePackCss(input.css) : undefined
+  const avatarFrames = {}
+  if (input.avatarFrames && typeof input.avatarFrames === 'object') {
+    for (const key of AVATAR_FRAME_KEYS) {
+      const value = input.avatarFrames[key]
+      if (typeof value === 'string' && /^(data:image\/|https:\/\/)/.test(value) && value.length < 400000) {
+        avatarFrames[key] = value
+      }
+    }
+  }
   const icons = {}
   if (input.icons && typeof input.icons === 'object') {
     for (const [key, value] of Object.entries(input.icons)) {
@@ -156,6 +182,8 @@ export function normalizeThemePack(input) {
     tokens, bubble, background, controls,
     font: font && (font.family || font.src) ? font : undefined,
     icons: Object.keys(icons).length ? icons : undefined,
+    css,
+    avatarFrames: Object.keys(avatarFrames).length ? avatarFrames : undefined,
   }
 }
 
@@ -239,6 +267,14 @@ export function themeWindowArt(pack) {
     if(path)result[slot]=path
   }
   return result
+}
+
+// 包美术槽位取图：token 值是 url(...)，渲染组件要裸 URL。
+export function themePackArt(pack, key) {
+  const value = pack?.tokens?.['--' + key]
+  if (typeof value !== 'string' || !validDesignToken(key, value) || value === 'none') return undefined
+  const path = value.trim().slice(4, -1).replace(/^["']|["']$/g, '')
+  return path || undefined
 }
 
 export function packCssVars(pack) {
@@ -389,10 +425,21 @@ const SKIN_BRIDGE_VARS={
 }
 let baseThemeVars={}
 let appliedThemeKeys=new Set()
+const PACK_CSS_STYLE_ID='qijian-pack-css'
+export function applyPackCss(pack){
+  const doc=globalThis.document
+  if(!doc)return
+  let el=doc.getElementById(PACK_CSS_STYLE_ID)
+  if(pack?.css){
+    if(!el){el=doc.createElement('style');el.id=PACK_CSS_STYLE_ID;doc.head.appendChild(el)}
+    if(el.textContent!==pack.css)el.textContent=pack.css
+  }else if(el){el.remove()}
+}
 export function applyPackVars(pack, fallback){
   if(fallback!==undefined)baseThemeVars={...fallback}
   const root=globalThis.document?.documentElement
   setThemeIcons(pack?.icons)
+  applyPackCss(pack)
   if(!root)return
   root.toggleAttribute?.('data-radio-theme',pack?.tokens['--home-layout']==='radio')
   root.toggleAttribute?.('data-gingerbread-theme',pack?.tokens['--home-layout']==='gingerbread')
@@ -452,7 +499,7 @@ export function warmThemePackAssets(pack){
 }
 
 // ── ZIP 美化包：pack.json + 同目录资源（图片 / 字体）──
-const MIME_BY_EXT = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf' }
+const MIME_BY_EXT = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf' }
 function mimeOf(name) { const ext = String(name).split('.').pop()?.toLowerCase() || ''; return MIME_BY_EXT[ext] || 'application/octet-stream' }
 
 export async function packFromZip(buffer) {
@@ -479,6 +526,23 @@ export async function packFromZip(buffer) {
   }
   if (raw.icons && typeof raw.icons === 'object') for (const key of Object.keys(raw.icons)) raw.icons[key] = resolve(raw.icons[key])
   if (raw.font && typeof raw.font === 'object') raw.font.src = resolve(raw.font.src)
+  if (raw.avatarFrames && typeof raw.avatarFrames === 'object') {
+    for (const key of Object.keys(raw.avatarFrames)) raw.avatarFrames[key] = resolve(raw.avatarFrames[key])
+  }
+  // 226：包内 theme.css 是主题专属规则本体，url() 相对引用在导入时
+  // 就地换成 data URL，之后整包只存一份 JSON，不依赖外部文件。
+  const cssName = names.find((n) => n === base + 'theme.css') || names.find((n) => /(^|\/)theme\.css$/i.test(n))
+  if (cssName && typeof raw.css !== 'string') {
+    const cssBase = cssName.includes('/') ? cssName.slice(0, cssName.lastIndexOf('/') + 1) : ''
+    raw.css = new TextDecoder().decode(files.get(cssName)).replace(
+      /url\(\s*(['"]?)([^"')]+)\1\s*\)/gi,
+      (whole, quote, ref) => {
+        const clean = ref.trim()
+        if (/^(data:|https?:|#)/i.test(clean)) return whole
+        const bytes = files.get(cssBase + clean) || files.get(base + clean) || files.get(clean)
+        return bytes ? 'url("' + bytesToDataUrl(bytes, mimeOf(clean)) + '")' : whole
+      })
+  }
   return normalizeThemePack(raw)
 }
 

@@ -49,7 +49,7 @@ import {WorkflowPanel} from './WorkflowPanel'
 import {acknowledgeWorkflowDelivery,pendingWorkflowDeliveries} from './workflowDelivery'
 import {readWorkflows,WORKFLOW_EVENT,WORKFLOW_STORAGE_KEY} from './workflows.mjs'
 import {isAssistantWorkflowTool,runAssistantWorkflowTool} from './workflowAssistantTools.mjs'
-import {hasMeaningfulWidgetHtml,isGomokuTitle} from './phoneWidgets/gomoku.mjs'
+import {hasMeaningfulWidgetHtml,isGomokuTitle,widgetRenderKind} from './phoneWidgets/gomoku.mjs'
 import { RichText } from './RichText'
 import {albumChatContext,widgetStorageKey} from './widgetContext.mjs'
 import { maintainFixedDirectory } from './fixedMemoryDirectory.mjs'
@@ -66,12 +66,13 @@ import { EMOTION_UPDATED, isCurrentEmotionReply, readLatestEmotion, readRecentTu
 import { readChatAttachment } from './chatAttachment'
 import {cacheSentChatThumbnails,readChatThumbnail,maintainChatThumbnails} from './chatThumbnailCache'
 const HearingSettings = lazy(() => import('./HearingSettings').then(module => ({ default: module.HearingSettings })))
-const UsageStats = lazy(() => import('./UsageStats').then(module => ({ default: module.UsageStats })))
+const TokenLedgerPage = lazy(() => import('./TokenLedger').then(module => ({ default: module.TokenLedgerPage })))
 import {SettingsInjection} from './SettingsInjection'
 import {loadChatInjection,type ChatInjectionPrefs} from './chatInjectionPrefs.mjs'
 const MediaSettings = lazy(() => import('./MediaSettings').then(module => ({ default: module.MediaSettings })))
 import { readWeatherContext } from './weatherContext.mjs'
 import { recordMediaUsage, requestUsageSource, usageSite, type LedgerRound } from './usageLedger.mjs'
+import { recordTokenLedgerUsage } from './tokenLedger.mjs'
 import {createChatToolMountPlan,TOOL_LOOKUP} from './chatToolMountPlan.mjs'
 import {buildCapabilities,CAPABILITIES_TOOL} from './capabilities.mjs'
 import { addTurnTokens, estimateTokenText, estimateToolFollowup, estimateTurnTokens, zeroTurnTokens, type TurnTokens } from './chatTurnTokens'
@@ -88,8 +89,7 @@ import { ApiBaseSettings, WebCacheSettings } from './SettingsMaintenancePanels'
 const ThemeSettings = lazy(() => import('./ThemeSettings').then(module => ({ default: module.ThemeSettings })))
 import './ThemePage.css'
 import {syncNativeAppTheme} from './nativeAppTheme'
-import {CRAYON_THEME_ID} from './builtinCrayon'
-import {BUILTIN_THEME_PACKS,builtInThemePack,exportedThemePack} from './builtinRadio'
+import {BUILTIN_THEME_PACKS,builtInThemePack,exportedThemePack,CRAYON_THEME_ID,legacyExportedPack} from './builtinThemes'
 import {syncThemeLauncherIcon,syncThemeFavicon} from './themeLauncher.mjs'
 import { DEFAULT_THEME,themeStyle,type ThemePrefs,type CustomAssets,EMPTY_ASSETS } from './theme'
 import { ENABLE_THEME_SKINS,plainBaseStyle } from './plainBase'
@@ -135,7 +135,7 @@ import { GUIDE_BRIEF, GUIDE_MARKDOWN } from './guide.mjs'
 import { splitGuideSections } from './guideSections.mjs'
 import { OFFICIAL_RELEASES_API, evaluateUpdate } from './appUpdate.mjs'
 import { applyWebUpdate, compareVersions, currentBundle, liveUpdateSupported, notifyAppReady, resetToBuiltin } from './liveUpdate.mjs'
-import { themeWindowArt, applyPackVars, warmThemePackAssets, getActivePackId, retireBuiltInGingerbreadSelection, loadThemePacks, normalizeThemePack, setActivePack as setStoredActivePack, upsertThemePack, type ThemePack } from './themePack.mjs'
+import { themeWindowArt, themePackArt, applyPackVars, warmThemePackAssets, getActivePackId, retireBuiltInGingerbreadSelection, loadThemePacks, normalizeThemePack, setActivePack as setStoredActivePack, upsertThemePack, type ThemePack } from './themePack.mjs'
 type WorkspaceConfig = {
   person: string
   root: string
@@ -247,7 +247,7 @@ function alignCardNames(cards:Record<string,CharacterCard>|null|undefined, names
 }
 type Tool = '人物设置' | '世界书' | '记忆面板' | '工作流' | '自主生活' | 'MCP' | '模型设置' | 'SKILL 技能库' | '工具调用看板' | '助手档案'
 type MessageAttachment = { name: string; type: string; size: number; preview?: string; dataUrl?: string; textContent?: string; assetId?: string; widgetId?: string; sticker?: boolean; voiceTranscript?: string; voiceRecognitionFailure?: VoiceRecognitionFailure }
-type TokenUsage = { rounds?: LedgerRound[]; ledgerRunId?: string; at?: string; model?: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; cacheReadTokens?: number; reasoningTokens?: number; elapsedMs?: number; preflightMs?: number; firstTokenMs?: number; streamMs?: number; tokensPerSecond?: number }
+type TokenUsage = { rounds?: LedgerRound[]; ledgerId?: string; ledgerRunId?: string; at?: string; model?: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; cacheReadTokens?: number; reasoningTokens?: number; elapsedMs?: number; preflightMs?: number; firstTokenMs?: number; streamMs?: number; tokensPerSecond?: number }
 type ChatMessage = { toolRunId?:string|null; toolTraceAlways?:boolean; turnTokens?:TurnTokens; reportedTurnTokens?:{promptTokens?:number;completionTokens?:number;cachedTokens?:number;reasoningTokens?:number}; nonFactual?:boolean; privacyLevel?:'L3_intimate'; role: 'user' | 'assistant'; content: string; at?: string; id?: string; contextNote?: string; taskDetails?: string; workflowFolded?:boolean; attachments?: MessageAttachment[]; usage?: TokenUsage; taskRunId?: string; reasoning?: string; historyVisionNotice?: string }
 type Conversation = { archived?:boolean; id:string; title:string; messages:ChatMessage[]; updatedAt:string; summary?:string; summaryThroughId?:string; summaryThrough?:number; summaryAt?:string; summaryKind?:'excerpt' }
 
@@ -863,6 +863,7 @@ export default function App() {
     return ()=>window.clearTimeout(timer)
   },[])
   const [activePack,setActivePack]=useState<ThemePack|null>(()=>{const id=getActivePackId();return loadThemePacks().find(p=>p.id===id)||null})
+  const [themeNotice,setThemeNotice]=useState('')
   useEffect(()=>{
     if(!ENABLE_THEME_SKINS)return
     // 225：逐包分片预载，只在真 idle 且 4s 没交互时解下一包，交互就让行；
@@ -908,17 +909,18 @@ export default function App() {
       const imported=loadThemePacks().find(p=>p.id===id)||null
       const builtIn=builtInThemePack(id)
       if(!builtIn){
-        // 第25条迁移：正用蜡笔/噗叽/晴空升级时自动装回为导入包，不丢选择。
-        const exported=!imported&&exportedThemePack(id)
-        if(exported){
-          void exported.load().then(pack=>{
-            upsertThemePack(pack)
-            if(!disposed&&revision===current)setActivePack(pack)
-          }).catch(()=>{if(!disposed&&revision===current)setActivePack(imported)})
-          return
-        }
+        // 226 主题分解：蜡笔/噗叽/晴空资产已移出主包。正用着升级时选择
+        // 不丢，但必须明确提示导入新版主题包文件，不许静默变素胚；
+        // 旧版已装回的包（无 css）同理，token 还在、皮肤规则要靠新包。
+        const exported=exportedThemePack(id)
+        if(exported&&(!imported||legacyExportedPack(imported))){
+          setThemeNotice('「'+exported.name+'」已改成独立主题包，应用内不再内置。'
+            +(imported?'当前这份是旧版，皮肤不完整；':'')
+            +'请到 设置 → 全局主题 导入「'+exported.file+'」，导入后自动恢复这套主题。')
+        }else setThemeNotice('')
         setActivePack(imported);return
       }
+      setThemeNotice('')
       void builtIn.load().then(pack=>{
         if(!disposed&&revision===current)setActivePack(pack)
       }).catch(()=>{
@@ -2857,8 +2859,9 @@ export default function App() {
               if(!['create','update'].includes(operation)||requestedGame!==undefined&&requestedGame!=='gomoku')throw Error('组件操作无效')
               const title=typeof rawTitle==='string'?rawTitle.trim():undefined
               const patch=Object.fromEntries(['html','css','js','realtime'].filter(key=>Object.hasOwn(args,key)).map(key=>[key,args[key]]))
-              // 传了 html 内容就不按标题自动判棋盘（账本串棋盘根因）。
-              const game=requestedGame==='gomoku'||operation==='create'&&title&&isGomokuTitle(title)&&!hasMeaningfulWidgetHtml(patch.html,patch.js)?'gomoku':undefined
+              // 内容优先：给了真内容 HTML 就按自定义组件，game 参数与
+              // 标题都不许把内容吞掉（先棋后账本串台根因）。
+              const game=!hasMeaningfulWidgetHtml(patch.html,patch.js)&&(requestedGame==='gomoku'||operation==='create'&&title&&isGomokuTitle(title))?'gomoku':undefined
               if(operation==='create'){
                 if(!title||title.length>40)throw Error('新建组件需要名称 title（1–40 字）；图标可选，不填自动生成')
                 if(!game&&(typeof patch.html!=='string'||!patch.html.trim()))throw Error('新建组件需要内容 html，或 game=gomoku；图标可选，不填自动生成')
@@ -2873,7 +2876,7 @@ export default function App() {
               const cleanId=typeof widgetId==='string'&&widgetId.trim()?widgetId:undefined
               const cleanName=typeof name==='string'&&name.trim()?name:undefined
               if(cleanId!==undefined&&slotId!==undefined&&cleanId!==slotId)throw Error('组件编号和桌面位置指向不同图标')
-              const id=mountPhoneWidget(target,{operation,id:cleanId??slotId,name:cleanName,title,emoji:typeof rawEmoji==='string'?rawEmoji:typeof rawIcon==='string'?rawIcon:undefined},Object.keys(patch).length&&!game?patch:undefined,game)
+              const id=mountPhoneWidget(target,{operation,id:cleanId??slotId,name:cleanName,title,emoji:typeof rawEmoji==='string'?rawEmoji:typeof rawIcon==='string'?rawIcon:undefined},Object.keys(patch).length?patch:undefined,game)
               const finalTitle=String(readPhoneLayout(target).find(row=>row.id===id)?.state.title||title||name||'互动组件')
               lastDesktopWidgetTitle=finalTitle
               ensureMiniPhoneAppItem(assistants,target,id,finalTitle,typeof rawEmoji==='string'?rawEmoji:typeof rawIcon==='string'?rawIcon:undefined)
@@ -3155,7 +3158,10 @@ export default function App() {
       const preflightMs=Math.max(0,Math.round(preflightFinishedAt-requestStartedAt))
       const firstTokenMs=firstTokenAt?Math.max(0,Math.round(firstTokenAt-upstreamStartedAt)):undefined
       const streamMs=firstTokenAt?Math.max(0,Math.round(performance.now()-firstTokenAt)):undefined
-      const finalUsage:TokenUsage|undefined=usageRounds.length?{...usageTotals,rounds:usageRounds,ledgerRunId:options.agent?.id,model:usageRounds.at(-1)?.model,at:new Date().toISOString(),elapsedMs,preflightMs,firstTokenMs,streamMs,tokensPerSecond:completionTokens&&streamMs?Math.round(completionTokens/(streamMs/1000)*10)/10:undefined}:undefined
+      const finalUsage:TokenUsage|undefined=usageRounds.length?{...usageTotals,rounds:usageRounds,ledgerId:crypto.randomUUID(),ledgerRunId:options.agent?.id,model:usageRounds.at(-1)?.model,at:new Date().toISOString(),elapsedMs,preflightMs,firstTokenMs,streamMs,tokensPerSecond:completionTokens&&streamMs?Math.round(completionTokens/(streamMs/1000)*10)/10:undefined}:undefined
+      // 226 累计账：用量一出现就入账（空回复/重新生成挪去 media 的副本
+      // 自带同一 ledgerId，seen 挡双加）；agent 的运行记录副本同理。
+      if(finalUsage)recordTokenLedgerUsage(localStorage,target,finalUsage)
       const reportedTurnTokens=turnTokens?{
         promptTokens:reportedRounds.length&&reportedRounds.every(round=>round.promptTokens!==undefined)?usageTotals.promptTokens:undefined,
         completionTokens:reportedRounds.length&&reportedRounds.every(round=>round.completionTokens!==undefined)?usageTotals.completionTokens:undefined,
@@ -3214,7 +3220,9 @@ export default function App() {
           })
         }
       }
-      if (regen?.originalUsage && !options.agent) recordMediaUsage(localStorage,target,regen.originalUsage)
+      if (regen?.originalUsage && !options.agent) recordMediaUsage(localStorage,target,
+        regen.originalUsage.ledgerId||regen.originalUsage.ledgerRunId?regen.originalUsage
+        :{...regen.originalUsage,ledgerId:'msg:'+target+':'+sendConversationId+':'+regen.replaceId})
       options.agent?.onResult({ answer, usage: finalUsage, model: finalUsage?.model, rounds: usageRounds.length, toolCalls: agentToolCalls })
       if(answer&&recentAlbum){
         try{localStorage.setItem(albumCursor,String(Math.max(recentAlbum.through,Number(localStorage.getItem(albumCursor))||0)))}catch{/* The reply already succeeded. */}
@@ -4271,7 +4279,7 @@ export default function App() {
     const owner=event.person
     const target=event.actor??owner
     const widget=readPhoneLayout(owner).find(row=>row.id===event.widgetId&&row.type==='custom'&&(!row.hidden||target===owner))
-    if(!widget||!desktopPlayers(localStorage,owner,event.widgetId,assistants.map(row=>row.id)).includes(target)||(widget.state.game==='gomoku')!==(event.game==='gomoku'))return null
+    if(!widget||!desktopPlayers(localStorage,owner,event.widgetId,assistants.map(row=>row.id)).includes(target)||(widgetRenderKind(widget.state)==='gomoku')!==(event.game==='gomoku'))return null
     const isGomoku=event.game==='gomoku'
     const board=isGomoku?readGomokuBridgeState(event.state):null
     if(isGomoku&&!board)return null
@@ -4565,8 +4573,9 @@ export default function App() {
     launchIntro
     vendorPageTitle={vendorPageTitle}
     homeLayout={skinPack?.tokens['--home-layout']}
-    avatarFrameTheme={ENABLE_THEME_SKINS?avatarFrameThemeForPack(skinPack?.id):undefined}
+    avatarFrameTheme={ENABLE_THEME_SKINS?avatarFrameThemeForPack(skinPack):undefined}
     homeWindowArt={themeWindowArt(skinPack)}
+    clawArt={{doll:themePackArt(skinPack,'claw-doll-image'),bonus:themePackArt(skinPack,'claw-bonus-image')}}
     stitchLayout={skinPack?.tokens['--bubble-stitch-layout']}
     radioAssistant={skinPack?.tokens['--home-layout']==='radio'}
     chatBackground={bgClass}
@@ -4754,7 +4763,7 @@ export default function App() {
         onTidyMemories={isLocalMode()?async records=>({...await runLocalMemoryMaintenance(target,readLocalAuto(target)),scanned:records.length}):undefined}/>
       if(section==='信息注入') return <SettingsInjection key={target} assistantId={target} legacyZone={timeZone} drafts={injectionDrafts.current} slots={slots}/>
       if(section==='可选云同步') return <><ApiBaseSettings onApplied={recheckAfterApiChange}/>{!isLocalMode()&&<button className="settings-logout" onClick={logout}>退出登录</button>}</>
-      if(section==='Token 金额') return <UsageStats person={target} conversations={conversations} vendors={vendors} models={Object.fromEntries(assistants.map(a=>[a.id,resolveModelConfig(bindings[a.id]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[a.id]||{endpoint:'',model:''},vendors).model]))}/>
+      if(section==='Token 金额') return <TokenLedgerPage person={target} conversations={conversations} vendors={vendors} models={Object.fromEntries(assistants.map(a=>[a.id,resolveModelConfig(bindings[a.id]?.modelProfileId||defaultModelId||'',modelProfiles,modelConfig[a.id]||{endpoint:'',model:''},vendors).model]))}/>
       if(section==='说明') return <>
         <section className="qj-about-version" aria-label="当前版本"><b>当前版本</b><span>{appVersion()}{appVersionCode() ? '（' + appVersionCode() + '）' : ''}</span></section>
         <details className="qj-settings-disclosure"><summary><b className="qj-disclosure-label">应用更新</b><QjChevron/></summary><div className="qj-settings-disclosure-content"><AppUpdateCard/></div></details>
@@ -4763,7 +4772,7 @@ export default function App() {
       if(section==='诊断') return <><RequestDiagnostics person={target} lastRouteInfo={lastRouteInfo}/><WebCacheSettings/></>
       return null
     }}
-    renderMemorySpace={(target,tab)=><MemorySpace key={target+':'+tab} person={target} initialTab={tab} illustratedDream={skinPack?.id===CRAYON_THEME_ID} radioDream={skinPack?.tokens['--home-layout']==='radio'} conversations={conversations[target]||[]}/>}
+    renderMemorySpace={(target,tab)=><MemorySpace key={target+':'+tab} person={target} initialTab={tab} illustratedDream={skinPack?.id===CRAYON_THEME_ID} radioDream={skinPack?.tokens['--home-layout']==='radio'} memorySceneImage={themePackArt(skinPack,'memory-scene-image')} conversations={conversations[target]||[]}/>}
     renderProfile={target=> <AssistantProfile key={target} person={target} displayName={displayName} setAssistants={setAssistants} characters={characters} setCharacters={setCharacters} userSettings={userSettings} setUserSettings={setUserSettings}/>}
     renderBackup={()=> <BackupCenter people={assistants.map(a=>a.id)} assistants={assistants}
       onImportChats={async(target:string, incoming:OperitChat[])=>{
@@ -4826,6 +4835,7 @@ export default function App() {
   />
     {unlockCardView&&<div className="unlock-card" role="status"><div className="unlock-card-head">{characters[YANSHUO]?.avatar?<img src={characters[YANSHUO].avatar} alt=""/>:<span className="unlock-card-initial">言</span>}<b>{displayName(YANSHUO)}</b><span className="unlock-card-face">{unlockCardView.face}</span></div><div className="unlock-card-title">已解锁</div><p>{unlockCardView.message}</p>{unlockCardView.app&&<small>「{unlockCardView.app}」已放行</small>}<button type="button" onClick={()=>setUnlockCardView(null)}>知道了，别告诉他</button></div>}
     {toast&&(()=>{const env=['proactive_result','hearing_result'].includes(toast.kind)?parseTaskEnvelope(toast.content):null;return <div className="inbox-toast" role="status"><button type="button" className="inbox-toast-main" onClick={()=>openInboxMessage(toast)}><b><IconMail className="ui-icon-inline" size={14}/> {displayName(toast.person)} · {env?(toast.kind==='hearing_result'?'听觉消息':'主动消息'):toast.kind==='test'?'通知测试':'新消息'}</b><span>{env?env.answer||'（任务已完成，无文字总结）':toast.content}</span><small>{env?'点击查看结果会话':'点击打开聊天'}</small></button><button data-icon-action="" type="button" aria-label="收起消息" className="inbox-toast-dismiss" onClick={()=>setToast(null)}><IconClose size={15}/></button></div>})()}
+    {themeNotice&&<div className="cloud-status error fallback-notice" role="status"><span><IconWarning className="ui-icon-inline" size={14}/> {themeNotice}</span><button onClick={()=>{setOpenSettingsSignal(value=>value+1)}}>去导入</button><button onClick={()=>setThemeNotice('')}>知道了</button></div>}
     {fallbackNotice ? <div className="cloud-status error fallback-notice" role="status"><span><IconWarning className="ui-icon-inline" size={14}/> {fallbackNotice}</span><button onClick={()=>{setFallbackNotice('');setOpenSettingsSignal(value=>value+1)}}>去设置重新连接</button><button onClick={()=>setFallbackNotice('')}>知道了</button></div> : ((!isLocalMode()||cloudStatus==='error')&&cloudStatus!=='saved' && <div className={'cloud-status '+cloudStatus} role="status"><span>{cloudStatus==='saving'?(isLocalMode()?'本地保存中…':'云端保存中…'):cloudStatus==='error'?(isLocalMode()?'本地保存失败，请检查浏览器存储空间':'云端暂不可用，本地数据已保留'):'连接云端…'}</span>{cloudStatus==='error'&&<button onClick={retryCloudConnection}>{isLocalMode()?'重试保存':'重连云端'}</button>}</div>)}
     <UiDialogHost/>
     <WebBrowser page={webPage} onClose={() => setWebPage(null)}/>

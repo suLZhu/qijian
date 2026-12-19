@@ -1,6 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
+import {readFileSync,mkdtempSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+const packDir=mkdtempSync(join(tmpdir(),'qijian-theme-packs-'))
+execFileSync('node',['scripts/build-theme-packs.mjs',packDir],{stdio:'ignore'})
+const crayonZip=()=>readFileSync(join(packDir,'栖间主题-我的蜡笔本.zip'))
 import {launcherVariantForTheme,syncThemeLauncherIcon} from '../src/themeLauncher.mjs'
 const source=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8')
 test('only the global scrapbook preset can request the preinstalled launcher; web is unchanged',async()=>{
@@ -33,14 +39,14 @@ test('native launcher aliases toggle only registered branded entries and never M
   assert.doesNotMatch(java,/MainActivity/)
 })
 
-test('the bundled crayon pack uses stored ZIP entries for older Android WebView',async()=>{
+test('the exported crayon pack uses stored ZIP entries for older Android WebView',async()=>{
   const {packFromZip}=await import('../src/themePack.mjs')
-  const zip=readFileSync(new URL('../src/assets/crayon-scrapbook.zip',import.meta.url))
+  const zip=crayonZip()
   const eocd=zip.lastIndexOf(Buffer.from([0x50,0x4b,0x05,0x06]))
   let offset=zip.readUInt32LE(eocd+16)
   for(let i=0;i<zip.readUInt16LE(eocd+10);i++){
     assert.equal(zip.readUInt32LE(offset),0x02014b50)
-    assert.equal(zip.readUInt16LE(offset+10),0,'bundled assets must not require WebView deflate')
+    assert.equal(zip.readUInt16LE(offset+10),0,'exported pack must not require WebView deflate')
     offset+=46+zip.readUInt16LE(offset+28)+zip.readUInt16LE(offset+30)+zip.readUInt16LE(offset+32)
   }
   const pack=await packFromZip(zip)
@@ -65,7 +71,7 @@ test('launcher refresh never disables an alias while the app is foregrounded',()
 
 test('scrapbook walls use the decoded image source and supply visible transparent chat trims',async()=>{
   const {packFromZip,themeWindowArt}=await import('../src/themePack.mjs')
-  const p=await packFromZip(readFileSync(new URL('../src/assets/crayon-scrapbook.zip',import.meta.url)))
+  const p=await packFromZip(crayonZip())
   const art=themeWindowArt(p)
   assert.ok(art.record.startsWith('data:image/webp;base64,'))
   assert.ok(art.flowers.startsWith('data:image/webp;base64,'))

@@ -48,7 +48,7 @@ function RecordCard({record,person,conversations,onClose}:{
     </article>
   </dialog>
 }
-function CorridorSpace({person,conversations}:{person:string;conversations:MemorySourceConversation[]}){
+function CorridorSpace({person,conversations,sceneImage}:{person:string;conversations:MemorySourceConversation[];sceneImage?:string}){
   const {records,error}=useMemoryRecords(person)
   const [detail,setDetail]=useState<string|null>(null)
   const visible=useMemo(()=>records.filter(row=>!row.deletedAt&&
@@ -57,7 +57,7 @@ function CorridorSpace({person,conversations}:{person:string;conversations:Memor
   const selected=visible.find(row=>row.id===detail)
   return <div className="phone-space memory-space phone-memory-space">
     <section data-memory-scene="corridor" aria-label="记忆台阶">
-      {error?<p role="alert">暂时读不到这片记忆。</p>:<MemoryCorridor records={visible} onOpen={setDetail}/>}
+      {error?<p role="alert">暂时读不到这片记忆。</p>:<MemoryCorridor records={visible} onOpen={setDetail} sceneImage={sceneImage}/>}
     </section>
     {selected&&<RecordCard key={selected.id} record={selected} person={person} conversations={conversations}
       onClose={()=>setDetail(null)}/>}
@@ -72,9 +72,9 @@ function DreamSpace({person,illustrated,radio}:{person:string;illustrated:boolea
     </section>
   </div>
 }
-export function MemorySpace({person,initialTab,conversations,illustratedDream=false,radioDream=false}:{
-  person:string;initialTab:MemorySpaceTab;conversations:MemorySourceConversation[];illustratedDream?:boolean;radioDream?:boolean
+export function MemorySpace({person,initialTab,conversations,illustratedDream=false,radioDream=false,memorySceneImage}:{
+  person:string;initialTab:MemorySpaceTab;conversations:MemorySourceConversation[];illustratedDream?:boolean;radioDream?:boolean;memorySceneImage?:string
 }){
   return initialTab==='dream'?<DreamSpace key={person} person={person} illustrated={illustratedDream} radio={radioDream}/>
-    :<CorridorSpace key={person} person={person} conversations={conversations}/>
+    :<CorridorSpace key={person} person={person} conversations={conversations} sceneImage={memorySceneImage}/>
 }

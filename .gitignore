@@ -39,3 +39,6 @@ android/app/src/main/assets/capacitor.config.json
 local.properties
 # 会话工作区（参考材料 + CDP 探针脚本，不入库）
 scratch-lutopia/
+
+# 226 主题包构建产物（源码在 theme-packs/）
+theme-packs/dist/

@@ -27,7 +27,7 @@ function readStampMotifs(){
   try{return JSON.parse(localStorage.getItem(WINDOW_STAMP_KEY)||'{}')}catch{return {}}
 }
 type HomeProps={
-  windows:WindowInfo[]; scrapbook?:boolean; radio?:boolean; gingerbread?:boolean; sceneTheme?:HomeSceneTheme; windowArt?:Partial<Record<"record"|"flowers",string>>; main:string; date?:Date; onPin:(owner:string)=>void
+  windows:WindowInfo[]; scrapbook?:boolean; radio?:boolean; gingerbread?:boolean; sceneTheme?:HomeSceneTheme; windowArt?:Partial<Record<"record"|"flowers",string>>; clawArt?:{doll?:string;bonus?:string}; main:string; date?:Date; onPin:(owner:string)=>void
   onChat:(owner:string,session?:string)=>void; onProfile:(owner:string)=>void
   onCreate?:(owner:string)=>void
   onPinSession?:(owner:string,session:string)=>void
@@ -71,7 +71,7 @@ function sessionTime(iso:string,date:Date){
   return year+(at.getMonth()+1)+'/'+at.getDate()+' '+time
 }
 
-export function WindowHome({scrapbook=false,radio=false,gingerbread=false,sceneTheme,windowArt,windows,main,date:dateProp,onPin,onChat,onProfile,onCreate,onPinSession,onRename,onArchive,onDelete}:HomeProps){
+export function WindowHome({scrapbook=false,radio=false,gingerbread=false,sceneTheme,windowArt,clawArt,windows,main,date:dateProp,onPin,onChat,onProfile,onCreate,onPinSession,onRename,onArchive,onDelete}:HomeProps){
   // The home clock lives here so its 15s tick never re-renders the shell.
   const [clock,setClock]=useState(()=>new Date())
   useEffect(()=>{
@@ -165,7 +165,7 @@ export function WindowHome({scrapbook=false,radio=false,gingerbread=false,sceneT
     <div className="qj-home-people">
       {sceneTheme==='pig-claw'&&<div className="qj-claw-marquee" aria-hidden="true"><span>✧</span><strong>噗叽抓娃娃</strong><span>✧</span></div>}
       {clawTheme&&<>
-        <ClawCabinet dolls={windows.map(({id,name})=>({id,name}))} caught={clawCaught} onCatch={collect}/>
+        <ClawCabinet dollImage={clawArt?.doll} bonusImage={clawArt?.bonus} dolls={windows.map(({id,name})=>({id,name}))} caught={clawCaught} onCatch={collect}/>
         <div className="qj-claw-prize" data-bonus-result={clawBonus||undefined} data-empty={visible.length===0||undefined}><div className="qj-claw-hatch-lip"><i/>取物口<i/></div>
           <p role="status">{clawNotice||(!visible.length?'抓到娃娃后，这里就会出现它的聊天卡。':'点卡片，去聊天。')}</p>
         </div>

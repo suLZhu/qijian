@@ -10,7 +10,7 @@ const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 const until=async(fn,msg)=>{for(let i=0;i<320;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,24))}throw Error(msg)}
 try{
  const people=[{id:'a',name:'甲'},{id:'b',name:'乙'}]
- const pack=await packFromZip(await (await fetch('/src/assets/crayon-scrapbook.zip')).arrayBuffer())
+ const pack=await packFromZip(await (await fetch('/theme-packs/dist/栖间主题-我的蜡笔本.zip')).arrayBuffer())
  applyPackVars(pack)
  localStorage.setItem('ai-home.companionCircle.chat.v1.["a","b"]',JSON.stringify([
    {id:'e',at:'2026-12-09T03:00:00Z',authorId:null,authorName:'我',text:'@😁'},

@@ -15,7 +15,7 @@ test('chat topbar phone/switch buttons carry no background block',()=>{
 test('pig-claw shade close handle is the pig, not the generic flower square',()=>{
   const shade=read('HomeShade.tsx')
   assert.match(shade,/qj-shade-close"[^>]*>\{sceneTheme==='pig-claw'\?<span className="qj-shade-pig-trigger"/)
-  assert.doesNotMatch(read('PigClawSkin.css'),/\.qj-shade-flower/)
+  assert.doesNotMatch(readFileSync(new URL('../theme-packs/pig/theme.css',import.meta.url),'utf8'),/\.qj-shade-flower/)
   // 把手图标 12px 规则豁免小猪美术
   assert.match(read('base-layout.css'),/:not\(\.qj-shade-pig-trigger svg\)\{inline-size:12px!important/)
 })

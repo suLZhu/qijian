@@ -4,10 +4,10 @@ import {openSettings} from "./openSettings.js"
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
-import {UsageStats} from '/src/UsageStats.tsx'
+import {TokenLedgerPage} from '/src/TokenLedger.tsx'
 const wait=ms=>new Promise(r=>setTimeout(r,ms)),q=s=>document.querySelector(s),find=(s,t)=>[...document.querySelectorAll(s)].find(e=>e.textContent.trim()===t)
 const people=['a','b'],names={a:'晏未晞',b:'言朔'},models={a:'model-yan',b:'model-shuo'}
-function Demo(){return React.createElement(AppLayout,{assistants:people.map(id=>({id,name:names[id]})),person:'a',renderSettings:(tab,person)=>tab==='Token 金额'?React.createElement(UsageStats,{person,conversations:{},models}):React.createElement('div',{'data-person':person},tab)})}
+function Demo(){return React.createElement(AppLayout,{assistants:people.map(id=>({id,name:names[id]})),person:'a',renderSettings:(tab,person)=>tab==='Token 金额'?React.createElement(TokenLedgerPage,{person,conversations:{},models}):React.createElement('div',{'data-person':person},tab)})}
 try{
  const root=createRoot(q('#app'));root.render(React.createElement(Demo));await wait(200)
  await openSettings();await wait(80)

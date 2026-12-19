@@ -5,6 +5,7 @@ import React from 'react'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
 import {avatarFrameThemeForPack} from '/src/ThemeAvatarFrames.ts'
+import {packFromZip} from '/src/themePack.mjs'
 import {CHAT_DISPLAY_KEY} from '/src/chatDisplayPrefs.mjs'
 import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
 import '/src/index.css'
@@ -16,7 +17,10 @@ try {
  const shape=params.get('shape')==='square'?'square':'circle'
  const mode=params.get('theme')||'flower'
  const id={crayon:'qijian-crayon-childbook',radio:'qijian-rain-radio',night:'qijian-night-white',pig:'qijian-pig-claw',other:'external-sample'}[mode]
- const avatarFrameTheme=avatarFrameThemeForPack(id)
+ // 226：蜡笔/晴空/噗叽的框在主题包里，导入后才有；花笺/夜白内置
+ const packFile={crayon:'栖间主题-我的蜡笔本.zip',radio:'栖间主题-晴空电台.zip',pig:'栖间主题-噗叽抓娃娃.zip'}[mode]
+ const pack=packFile?await packFromZip(await (await fetch('/theme-packs/dist/'+packFile)).arrayBuffer()):{id:mode==='flower'?undefined:id}
+ const avatarFrameTheme=avatarFrameThemeForPack(pack)
  const mate=params.get('mate')==='shuo'?'shuo':params.has('unknown')?'unknown':'yan'
  const mateId={yan:'assistant-yanweixi',shuo:'assistant-yanshuo',unknown:'assistant-other'}[mate]
  // Renamed display names (emulator shows 1号) must keep the frame via id.
@@ -32,8 +36,9 @@ try {
  const me=await wait(()=>q('.qj-message.mine>.qj-avatar'),'自己的头像不见了')
  const ai=await wait(()=>q('.qj-message:not(.mine)>.qj-avatar'),'助手的头像不见了')
  const shapeSuffix=shape==='circle'?'-round':''
- check(me.dataset.avatarFrame===(mode==='other'?undefined:mode+'-guwei'+shapeSuffix),'自己的头像框匹配错误')
- check(ai.dataset.avatarFrame===(mode==='other'||mate==='unknown'?undefined:mode+'-'+mate+shapeSuffix),'助手头像框匹配错误')
+ const frameName=person=>packFile?person+shapeSuffix:mode+'-'+person+shapeSuffix
+ check(me.dataset.avatarFrame===(mode==='other'?undefined:frameName('guwei')),'自己的头像框匹配错误')
+ check(ai.dataset.avatarFrame===(mode==='other'||mate==='unknown'?undefined:frameName(mate)),'助手头像框匹配错误')
  const framed=[me,ai].filter(node=>node.dataset.avatarFrame)
  for(const node of framed){
   const asset=getComputedStyle(node,'::after').backgroundImage.match(/url\("(.*)"\)/)?.[1]

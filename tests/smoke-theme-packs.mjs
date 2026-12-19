@@ -1,16 +1,22 @@
 import assert from 'node:assert/strict'
 import puppeteer from 'puppeteer-core'
 import {createServer} from 'vite'
+import {installSandboxProxy,isSandboxChrome} from './sandbox-proxy.mjs'
+const executablePath=process.env.CHROME_BIN||process.env.PUPPETEER_EXECUTABLE_PATH||'/usr/bin/google-chrome'
+import {execFileSync} from 'node:child_process'
+// 226：三套主题是独立包文件，夹具导入前先构建到 theme-packs/dist
+execFileSync('node',['scripts/build-theme-packs.mjs','theme-packs/dist'],{stdio:'ignore'})
 const server=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:0}})
 await server.listen()
 const host='http://127.0.0.1:'+server.httpServer.address().port
 let browser
 try {
-  browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage']})
+  browser=await puppeteer.launch({executablePath,pipe:isSandboxChrome(executablePath),args:['--no-sandbox','--disable-dev-shm-usage']})
   for(const theme of ['pig-claw','night-white'])for(const width of [320,390])for(const view of ['home','chat','phone','call','memory']){
     const context=await browser.createBrowserContext()
     try{
       const page=await context.newPage()
+      await installSandboxProxy(page,executablePath)
       await page.setViewport({width,height:820,isMobile:true,hasTouch:true})
       await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}])
       await page.goto(host+'/tests/browser/'+theme+'-skin.html?view='+view)
@@ -23,6 +29,7 @@ try {
   const context=await browser.createBrowserContext()
   try{
     const page=await context.newPage()
+      await installSandboxProxy(page,executablePath)
     await page.goto(host+'/tests/browser/masked-input-paste.html')
     await page.waitForSelector('#masked-fixture')
     await page.evaluate(()=>{

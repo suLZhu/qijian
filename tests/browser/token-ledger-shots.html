@@ -1,0 +1,28 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body class="base-ui"><div id="app" style="max-width:393px;margin:0 auto"></div>
+<script type="module">
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {TokenLedgerPage} from '/src/TokenLedger.tsx'
+import '/src/index.css'
+// 截图夹具：假数据两渠道三模型 + 定价，展开第一行看分项
+const usage=(model,vendor,p,c,cache,extra={})=>({model,vendor,promptTokens:p,completionTokens:c,cachedTokens:cache,totalTokens:p+c,...extra})
+const msg=(id,u)=>({id,role:'assistant',content:'好。',usage:u})
+const conversations={a:[{id:'c1',messages:[
+  msg('m1',usage('gpt-5.2','GPT 官方',120000,8000,96000)),
+  msg('m2',usage('gpt-5.2','GPT 官方',150000,12000,121000)),
+  msg('m3',usage('gpt-5.2-mini','GPT 官方',40000,3000,20000)),
+  msg('m4',usage('deepseek-v3.2','酒栈',90000,15000,70000)),
+  msg('m5',usage('deepseek-v3.2','酒栈',110000,18000,88000)),
+]}]}
+localStorage.setItem('ai-home.usagePricing',JSON.stringify({a:{
+  [JSON.stringify([JSON.stringify(['GPT 官方','']),'gpt-5.2',false])]:{mode:'perToken',price:'',inputPrice:'0.012',outputPrice:'0.072',cachePrice:'0.0012'},
+  [JSON.stringify([JSON.stringify(['酒栈','']),'deepseek-v3.2',false])]:{mode:'perToken',price:'',inputPrice:'0.002',outputPrice:'0.003',cachePrice:'0.0002'},
+}}))
+createRoot(document.querySelector('#app')).render(
+  React.createElement(TokenLedgerPage,{person:'a',conversations,models:{a:'gpt-5.2'}}))
+setTimeout(()=>{
+  document.querySelector('.qj-usage-model')?.setAttribute('open','')
+  document.body.dataset.ready='yes'
+},400)
+</script></body></html>

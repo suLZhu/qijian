@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {changePhoneWidget,phoneLauncherIds} from '../src/phoneWidgetIdentity.mjs'
 import {arrangePhoneLayout,phoneLayoutKey,importPhoneLayout,serializePhoneLayoutForStorage} from '../src/phoneGrid.mjs'
 import {normalizeSandboxConfig} from '../src/sandboxWidget.mjs'
-import {isGomokuTitle} from '../src/phoneWidgets/gomoku.mjs'
+import {hasMeaningfulWidgetHtml,isGomokuTitle,widgetRenderKind} from '../src/phoneWidgets/gomoku.mjs'
 import {widgetStorageKey} from '../src/widgetContext.mjs'
 import {readFileSync} from 'node:fs'
 
@@ -11,7 +11,7 @@ const registry={
   memory:{sizes:['1×1']},
   // 与 registry.tsx 同口径（225 第23条）：有 html 内容永不因标题变棋盘。
   custom:{sizes:['2×2','4×2','4×4'],normalizeState:state=>{
-    const hasHtml=typeof state.config?.html==='string'&&!!state.config.html.trim()
+    const hasHtml=hasMeaningfulWidgetHtml(state.config?.html,state.config?.js)
     return !hasHtml&&(state.game==='gomoku'||isGomokuTitle(state.title))
       ? {title:state.title,...(state.emoji?{emoji:state.emoji}:{}),game:'gomoku',...(state.config===undefined?{}:{config:state.config})}
       : {title:state.title,...(state.emoji?{emoji:state.emoji}:{}),config:normalizeSandboxConfig(state.config)}
@@ -145,4 +145,64 @@ test('225 第23条：账本（标题含五子棋、带 html）与五子棋各开
   const round=importPhoneLayout(serializePhoneLayoutForStorage(items),[],registry)
   assert.equal(round.find(row=>row.id==='ledger').state.config.html,'<p>账本内容</p>')
   assert.equal(round.find(row=>row.id==='board').state.game,'gomoku')
+})
+
+test('先棋后账本不串台：误带 game 的账本按内容建，交替/第三个/重启各开各的',()=>{
+  const ledgerHtml='<form><label>金额<input name="amount"></label><button>记一笔</button><ul><li>奶茶 12</li></ul></form>'
+  let n=0;const makeId=()=>'w'+(++n)
+  let items=arrangePhoneLayout([{id:'memory',type:'memory',size:'1×1',hidden:false,x:0,y:0,state:{}}],registry)
+  // 1) 先建五子棋
+  let r=changePhoneWidget(items,[],{operation:'create',title:'五子棋'},undefined,'gomoku',registry,makeId)
+  items=r.items;const gomokuId=r.id
+  // 2) 再建账本，模型误带 game=gomoku（存量形态）：内容必须赢
+  r=changePhoneWidget(items,[],{operation:'create',title:'奶油森林绿复古小账本'},{html:ledgerHtml},'gomoku',registry,makeId)
+  items=r.items;const ledgerId=r.id
+  assert.notEqual(ledgerId,gomokuId)
+  const byId=id=>items.find(row=>row.id===id)
+  assert.equal(widgetRenderKind(byId(gomokuId).state),'gomoku')
+  assert.equal(widgetRenderKind(byId(ledgerId).state),'custom')
+  assert.equal(byId(ledgerId).state.config.html,ledgerHtml)
+  assert.equal(byId(ledgerId).state.game,undefined)
+  // 3) 第三个独立组件
+  r=changePhoneWidget(items,[],{operation:'create',title:'心情打卡'},{html:'<button>打卡</button><p>今天也要好好生活呀，慢慢来。</p>'},undefined,registry,makeId)
+  items=r.items;const thirdId=r.id
+  // 4) 任意顺序交替打开（渲染分派）不串
+  for(const [id,kind] of [[ledgerId,'custom'],[gomokuId,'gomoku'],[thirdId,'custom'],[ledgerId,'custom'],[gomokuId,'gomoku']])
+    assert.equal(widgetRenderKind(byId(id).state),kind,id)
+  // 5) 重启：序列化再导入，ID/HTML/分派不变
+  const restored=importPhoneLayout(serializePhoneLayoutForStorage(items),[],registry)
+  const restoredById=id=>restored.find(row=>row.id===id)
+  assert.equal(widgetRenderKind(restoredById(gomokuId).state),'gomoku')
+  assert.equal(widgetRenderKind(restoredById(ledgerId).state),'custom')
+  assert.equal(restoredById(ledgerId).state.config.html,ledgerHtml)
+  assert.equal(widgetRenderKind(restoredById(thirdId).state),'custom')
+})
+
+test('存量串台恢复：带 game 标记的账本按内容渲染，更新 HTML 原位恢复不删存档',()=>{
+  const ledgerHtml='<table><tr><td>奶茶</td><td>12</td></tr></table><button>记一笔</button>'
+  // 存量形态 A：state 同时带 game 与账本 config
+  const stockA={title:'奶油森林绿复古小账本',game:'gomoku',config:{html:ledgerHtml}}
+  assert.equal(widgetRenderKind(stockA),'custom')
+  const items=arrangePhoneLayout([
+    {id:'memory',type:'memory',size:'1×1',hidden:false,x:0,y:0,state:{}},
+    {id:'ledger-stock',type:'custom',size:'2×2',hidden:false,x:0,y:0,state:stockA},
+    {id:'board-stock',type:'custom',size:'2×2',hidden:false,x:0,y:0,state:{title:'五子棋',game:'gomoku',config:{html:'黑棋 / 新开局'}}},
+  ],registry)
+  const byId=(list,id)=>list.find(row=>row.id===id)
+  assert.equal(widgetRenderKind(byId(items,'ledger-stock').state),'custom')
+  assert.equal(widgetRenderKind(byId(items,'board-stock').state),'gomoku')
+  // 存量形态 B：game 标记把 HTML 吞了，只剩标题；助手重新发 HTML 更新即原位恢复
+  const swallowed=arrangePhoneLayout([
+    {id:'memory',type:'memory',size:'1×1',hidden:false,x:0,y:0,state:{}},
+    {id:'ledger-stock',type:'custom',size:'2×2',hidden:false,x:0,y:0,state:{title:'奶油森林绿复古小账本',game:'gomoku'}},
+  ],registry)
+  const key=widgetStorageKey('assistant-a','ledger-stock')
+  const r=changePhoneWidget(swallowed,[],{operation:'update',id:'ledger-stock'},{html:ledgerHtml},'gomoku',registry)
+  assert.equal(r.id,'ledger-stock')
+  assert.equal(widgetStorageKey('assistant-a',r.id),key)
+  assert.equal(widgetRenderKind(byId(r.items,'ledger-stock').state),'custom')
+  assert.equal(byId(r.items,'ledger-stock').state.config.html,ledgerHtml)
+  assert.equal(byId(r.items,'ledger-stock').state.game,undefined)
+  // 占位 HTML 更新棋盘仍被拦，不误转
+  assert.throws(()=>changePhoneWidget(items,[],{operation:'update',id:'board-stock'},{html:'黑棋'},undefined,registry),/不接受网页代码/)
 })

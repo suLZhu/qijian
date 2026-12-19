@@ -11,7 +11,7 @@ function storage(entries=[]){
 }
 test('retired Gingerbread no longer ships or changes the launcher, but old shortcuts can still start the app',()=>{
  assert.equal(existsSync(new URL('../src/assets/gingerbread-christmas.zip',import.meta.url)),false)
- assert.doesNotMatch(source('src/builtinRadio.ts'),/loadBuiltInGingerbread|姜饼屋/)
+ assert.doesNotMatch(source('src/builtinThemes.ts'),/loadBuiltInGingerbread|姜饼屋/)
  assert.equal(launcherVariantForTheme(id),'default')
  const manifest=source('android/app/src/main/AndroidManifest.xml')
  const alias=manifest.match(/<activity-alias\s+android:name="\.LauncherGingerbread"[\s\S]*?<\/activity-alias>/)?.[0]

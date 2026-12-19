@@ -93,8 +93,7 @@
 }
 
 @supports (color:color-mix(in srgb,black,white)){
-  .qj-shade-actions,.qj-shade-chat-list{background:color-mix(in srgb,var(--home-page-ground,var(--bg-page)) 72%,transparent);-webkit-backdrop-filter:blur(var(--space-3));backdrop-filter:blur(var(--space-3))}
-}
+  .qj-shade-actions,.qj-shade-chat-list{background:color-mix(in srgb,var(--home-page-ground,var(--bg-page)) 72%,transparent);-webkit-backdrop-filter:blur(var(--space-3));backdrop-filter:blur(var(--space-3))}}
 
 .qj-wordmark{display:block;inline-size:100%;block-size:auto;aspect-ratio:184 / 90;object-fit:contain}
 .qj-wordmark-mask{
@@ -102,26 +101,3 @@
   -webkit-mask:url('./assets/qijian-wordmark.png') center/contain no-repeat;
   mask:url('./assets/qijian-wordmark.png') center/contain no-repeat;
 }
-
-/* The flower used a radial mask to frame a relief crop; a whole illustrated
-   icon must not pass through that mask. */
-.qj-quick-surface[data-scrapbook] .qj-shade-flower{
-  inline-size:clamp(17px,var(--space-6),22px);
-  border-radius:0;-webkit-mask-image:none;mask-image:none;filter:none;
-  background-position:center;background-size:contain;
-}
-/* The docked grip floats over the thread edge; it must not reserve a
-   one-sided 36px gutter, or the avatar on that side sits far from the
-   screen edge while the other side stays narrow. Chat pads stay mirrored. */
-
-
-/* The mascot paints the original drag/tap hit target, never another button. */
-.qj-shade-pig-trigger{
-  display:block;inline-size:33px;block-size:29px;pointer-events:none;
-  transform:rotate(-8deg);filter:drop-shadow(0 1px 1px #82503755);
-}
-.qj-shade-pig-trigger svg{display:block;width:100%;height:100%}
-.qj-shade-trigger[data-edge=left]>.qj-shade-pig-trigger{transform:rotate(8deg)}
-.qj-shade-trigger:active>.qj-shade-pig-trigger{transform:scale(.94)}
-.qj-shade-trigger:focus-visible>.qj-shade-pig-trigger{outline:2px solid #946149;outline-offset:2px;border-radius:2px}
-.qj-home-shade:has(>.qj-shade-pig){--qj-rail-top-safe:max(var(--app-safe-top,0px),36px)}

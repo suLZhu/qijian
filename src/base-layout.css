@@ -484,27 +484,6 @@ body .qj-preview .chat-display-stepper-row{
   min-block-size:var(--ui-row-height);font-size:var(--type-caption);color:var(--text-primary);
 }
 
-/* ---------- Token 量周期筛选：断角选中态 ---------- */
-body .qj-preview .qj-token-periods{display:flex;gap:4px;margin-block-end:var(--ui-tab-gap)}
-body .qj-preview .qj-token-periods button{
-  --bc-color:transparent;--bc-gap:8px;
-  flex:1;block-size:var(--ui-control-height);min-block-size:var(--ui-control-height);
-  border:none;border-radius:2px;background-color:transparent;color:var(--text-secondary);
-  font:inherit;font-size:var(--type-caption);cursor:pointer;padding:0 8px;
-  background-image:
-    linear-gradient(to right,var(--bc-color) 100%,transparent 100%),
-    linear-gradient(to right,var(--bc-color) 100%,transparent 100%),
-    linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),
-    linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);
-  background-position:top center,bottom center,left center,right center;
-  background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));
-  background-repeat:no-repeat;
-}
-body .qj-preview .qj-token-periods button[aria-selected="true"]{
-  --bc-color:var(--ui-accent-color);background-color:transparent;
-  color:var(--text-primary);font-weight:650;
-}
-
 /* ---------- 通用筛选/标签胶囊退役：断角选中态 ---------- */
 body .qj-preview :is(.library-filter-tabs,.tool-dash-chip-row,.memory-filter-row) button{
   border-radius:2px!important;min-block-size:var(--ui-control-height);
@@ -796,8 +775,7 @@ body .qj-preview .unlock-card>button{min-block-size:var(--ui-control-height);bor
    用法：皮肤层设 --skin-border-image:url("data:image/svg+xml,…")，
    并按素材设 --skin-border-image-slice / --skin-border-image-width。 */
 @supports (border-image-source:url("x")) {
-  .qj-broken-box{border-image-source:var(--skin-border-image)}
-}
+  .qj-broken-box{border-image-source:var(--skin-border-image)}}
 .qj-broken-box:focus-within::before,.qj-broken-box.is-active::before{--bc-color:var(--skin-line-active)}
 .qj-input,.qj-select{
   box-sizing:border-box;block-size:var(--ui-control-height);min-block-size:var(--ui-control-height);
@@ -1097,7 +1075,7 @@ body .qj-preview .tool-dash-policy .tool-dash-chip.active{
 body.plain-base .qj-preview :is(
   .ui-btn.is-active,.ui-tag.is-active,.qj-chip.is-active,
   .ui-filter-row>button.is-active,
-  .qj-token-periods button[aria-selected="true"],.tool-dash-chip.active,
+  .tool-dash-chip.active,
   .library-filter-tabs button.active,.vendor-model-card.picked,
   .vendor-kelivo-added-row.selected,.settings-tab.active,
   .qj-settings-tabs button[aria-selected=true],.ap-tabs button[aria-selected=true],
@@ -1304,7 +1282,6 @@ summary:has(>.qj-chevron)::before,summary:has(>.qj-chevron)::after{content:none!
 
 /* 212 自查修正：核心透明底不得冲掉断角渐变；切签不裁切；主按钮32 */
 body .qj-preview .mini-public-sugar,
-body .qj-preview .qj-token-periods button,
 body .qj-preview .media-settings-actions>button{
   --bc-color:var(--skin-line-color);--bc-gap:var(--skin-corner-gap,10px);
   background-color:var(--skin-bg-surface)!important;
@@ -1313,7 +1290,6 @@ body .qj-preview .media-settings-actions>button{
   background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap))!important;
   background-repeat:no-repeat!important;
 }
-body .qj-preview .qj-token-periods button[aria-selected="true"]{--bc-color:var(--skin-line-active);font-weight:700;color:var(--skin-text-primary)}
 body .qj-preview .media-settings-actions>button:first-child{background-color:var(--skin-accent)!important;background-image:none!important;color:var(--skin-accent-text);block-size:32px;min-block-size:32px;padding:0 14px;border:none;border-radius:2px}
 body .qj-preview .workflow-create{block-size:32px!important;min-block-size:32px!important;max-block-size:32px!important}
 body .qj-preview .mini-space-tabs{right:0!important;transform:none!important}
@@ -1354,26 +1330,20 @@ body.qj-base .qj-preview :is(.qj-settings-tabs,.ap-tabs,.ui-tabs-primary,.workfl
   block-size:var(--ui-tab-primary-height);min-block-size:var(--ui-tab-primary-height);
   min-height:var(--ui-tab-primary-height);padding:0 6px;background:transparent!important;
 }
-body.qj-base .qj-preview :is(.ui-tabs-secondary,.vendor-tabs,.vendor-add-tabs,.mep-tabs,.emoji-picker-tabs,.library-filter-tabs,.qj-token-periods){
+body.qj-base .qj-preview :is(.ui-tabs-secondary,.vendor-tabs,.vendor-add-tabs,.mep-tabs,.emoji-picker-tabs,.library-filter-tabs){
   margin-block:0 var(--ui-tab-gap);padding-block:0;gap:var(--ui-tab-item-gap);
   border-block-end:1px solid var(--skin-line-divider);background:transparent!important;
 }
-body.qj-base .qj-preview :is(.ui-tabs-secondary,.vendor-tabs,.vendor-add-tabs,.mep-tabs,.emoji-picker-tabs,.library-filter-tabs,.qj-token-periods) button{
+body.qj-base .qj-preview :is(.ui-tabs-secondary,.vendor-tabs,.vendor-add-tabs,.mep-tabs,.emoji-picker-tabs,.library-filter-tabs) button{
   block-size:var(--ui-tab-secondary-height);min-block-size:var(--ui-tab-secondary-height);
   min-height:var(--ui-tab-secondary-height);padding:0 6px;background:transparent!important;
 }
-/* 224 Token 周期选中态：浅 accent 底 + 2px 下划线 + 加粗，一眼看出点中哪个 */
-body.qj-base .qj-preview .qj-token-periods button[aria-selected="true"]{
-  background:color-mix(in srgb,var(--skin-accent) 14%,transparent)!important;
-  box-shadow:inset 0 -2px 0 var(--skin-line-active);
-  color:var(--skin-text-primary);font-weight:700;
-}
 /* 双层页签：上层只留2px层间，下层负责到首内容的10px */
-body.qj-base .qj-preview :is(.qj-settings-tabs,.ap-tabs,.ui-tabs-primary,.workflow-assistant-strip):has(+ :is(.ui-tabs-secondary,.vendor-tabs,.library-filter-tabs,.qj-token-periods,.workflow-tabs,.settings-detail,.vendor-card,.resource-library)){
+body.qj-base .qj-preview :is(.qj-settings-tabs,.ap-tabs,.ui-tabs-primary,.workflow-assistant-strip):has(+ :is(.ui-tabs-secondary,.vendor-tabs,.library-filter-tabs,.workflow-tabs,.settings-detail,.vendor-card,.resource-library)){
   margin-block-end:var(--ui-tab-stack-gap);
 }
 /* 页签后首块内容：清自身顶距，10px 由页签 margin 唯一承担 */
-body.qj-base .qj-preview :is(.qj-settings-tabs,.ap-tabs,.ui-tabs-primary,.ui-tabs-secondary,.vendor-tabs,.library-filter-tabs,.qj-token-periods)+ :is(*){
+body.qj-base .qj-preview :is(.qj-settings-tabs,.ap-tabs,.ui-tabs-primary,.ui-tabs-secondary,.vendor-tabs,.library-filter-tabs)+ :is(*){
   margin-block-start:0;
 }
 body.qj-base .qj-preview :is(.vendor-card,.resource-library):has(> :is(.vendor-tabs,.library-filter-tabs):first-child){
@@ -1387,7 +1357,7 @@ body.qj-base .qj-preview .qj-settings-tabs{
 /* ---- L3 分组小标题：上17 / 下6，首个清上距 ---- */
 body.qj-base .qj-preview :is(
   .settings-form h3,.theme-page h3,.mep-section,.wm-group-title,
-  .memory-config-group h3,.qj-autonomy-group h3,.qj-token-summary h3,
+  .memory-config-group h3,.qj-autonomy-group h3,
   .qj-usage-source>h3,.qj-relay-monitor>h3,.vendor-config-section-title,
   .workflow-block>h3,.settings-section-title,.qj-section-title
 ){

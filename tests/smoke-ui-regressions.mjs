@@ -2,6 +2,9 @@ import {strict as assert} from 'node:assert'
 import {readdirSync} from 'node:fs'
 import puppeteer from 'puppeteer-core'
 import {createServer} from 'vite'
+import {execFileSync} from 'node:child_process'
+// 226：三套主题是独立包文件，夹具导入前先构建到 theme-packs/dist
+execFileSync('node',['scripts/build-theme-packs.mjs','theme-packs/dist'],{stdio:'ignore'})
 import {checkIconPixelMatrix} from './icon-pixel-matrix.mjs'
 import {checkSettingsHeaderPrints} from './settings-header-prints.mjs'
 import {installSandboxProxy,isSandboxChrome} from './sandbox-proxy.mjs'

@@ -11,7 +11,7 @@ import React from 'react'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
 import {MemoryCorridor} from '/src/MemoryCorridor.tsx'
-import {builtInThemePack} from '/src/builtinRadio.ts'
+import {packFromZip,applyPackCss,themePackArt} from '/src/themePack.mjs'
 import {themeStyle,DEFAULT_THEME} from '/src/theme.ts'
 import {packCssVars} from '/src/themePack.mjs'
 import {phoneLayoutKey} from '/src/phoneGrid.mjs'
@@ -24,8 +24,10 @@ const button=(root,txt)=>all(root+' button').find(b=>b.textContent.trim()===txt)
 try{
  const params=new URL(location.href).searchParams
  const variant=params.get('view')||'chat', basic=params.has('default'), plain=params.has('plain')
- const pack=await builtInThemePack('qijian-pig-claw').load()
- check(pack.tokens['--home-layout']==='pig-claw'&&!pack.font,'主题没注册或重设字体')
+ // 226：噗叽是独立主题包，夹具走真实 zip 导入路径
+ const pack=await packFromZip(await (await fetch('/theme-packs/dist/栖间主题-噗叽抓娃娃.zip')).arrayBuffer())
+ if(!basic)applyPackCss(pack)
+ check(pack.tokens['--home-layout']==='pig-claw'&&!pack.font,'主题包没读对或重设字体')
  const sampleAvatar='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#b5c8da"/><circle cx="51" cy="41" r="21" fill="#d8a58b"/><path d="M25 98q3-38 27-38t26 38" fill="#f3ddb7"/><path d="M30 36q12-27 35-18l8 23-23-7Z" fill="#4e4751"/></svg>')
  const msgs=[{id:'a1',role:'assistant',content:'早呀。'},{id:'u1',role:'user',content:'抓到你啦！'}]
  const records=Array.from({length:10},(_,index)=>({id:'rec-'+index,title:index===0?'那天夹到了两只':'回廊里的一小步',summary:'有颗小糖落在台阶上。',occurredAt:'2026-12-'+String(10+index)}))
@@ -40,7 +42,8 @@ try{
    conversations:{a:[{id:'a-chat',title:'会话',messages:msgs}]},activeIds:{a:'a-chat'},
    renderWorkflow:()=>null,onVoiceTurn:async()=>new Blob([]),appearanceStyle:style,
    homeLayout:basic?undefined:pack.tokens['--home-layout'],chatBackground:plain?'plain':'theme',
-   renderMemorySpace:()=>React.createElement(MemoryCorridor,{records,onOpen:id=>{window.testPicked=id}}),
+   clawArt:{doll:themePackArt(pack,'claw-doll-image'),bonus:themePackArt(pack,'claw-bonus-image')},
+   renderMemorySpace:()=>React.createElement(MemoryCorridor,{records,onOpen:id=>{window.testPicked=id},sceneImage:themePackArt(pack,'memory-scene-image')}),
  }))
  await wait(()=>q('.qj-home'),'没有主页')
  check(q('.qj-preview').dataset.homeSceneTheme===(basic?undefined:'pig-claw'),'主题作用域错误')

@@ -472,27 +472,6 @@ body .qj-preview .chat-display-stepper-row{
   min-block-size:var(--ui-row-height);font-size:var(--type-caption);color:var(--text-primary);
 }
 
-/* ---------- Token 量周期筛选：断角选中态 ---------- */
-body .qj-preview .qj-token-periods{display:flex;gap:4px;margin-block-end:var(--ui-tab-gap)}
-body .qj-preview .qj-token-periods button{
-  --bc-color:transparent;--bc-gap:8px;
-  flex:1;block-size:var(--ui-control-height);min-block-size:var(--ui-control-height);
-  border:none;border-radius:2px;background-color:transparent;color:var(--text-secondary);
-  font:inherit;font-size:var(--type-caption);cursor:pointer;padding:0 8px;
-  background-image:
-    linear-gradient(to right,var(--bc-color) 100%,transparent 100%),
-    linear-gradient(to right,var(--bc-color) 100%,transparent 100%),
-    linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),
-    linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);
-  background-position:top center,bottom center,left center,right center;
-  background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));
-  background-repeat:no-repeat;
-}
-body .qj-preview .qj-token-periods button[aria-selected="true"]{
-  --bc-color:var(--ui-accent-color);background-color:var(--ui-selected-bg);
-  color:var(--text-primary);font-weight:650;
-}
-
 /* ---------- 通用筛选/标签胶囊退役：断角选中态 ---------- */
 body .qj-preview :is(.library-filter-tabs,.tool-dash-chip-row,.memory-filter-row) button{
   border-radius:2px!important;min-block-size:var(--ui-control-height);

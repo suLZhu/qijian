@@ -1,3 +1,4 @@
+import { recordTokenLedgerUsage } from './tokenLedger.mjs'
 // Local run lifecycle; the actual model executor is supplied by the app.
 // A run is never reported as successful before that executor returns a result.
 const KEY = 'ai-home.local.agentRuns'
@@ -48,6 +49,8 @@ export function recoverInterruptedLocalAgentRuns() {
     if (run?.status !== 'running' || active.has(run.id)) return run
     const interrupted = { ...run, status: 'failed', errorCode: 'INTERRUPTED', errorMessage: '应用上次运行中断，执行结果未知，请检查后手动重试。', updatedAt: at, finishedAt: at }
     recovered.push(interrupted)
+    // 226 累计账：中断留下的部分用量也入账，id 按运行记录对齐不双加。
+    if (run.usage && Object.keys(run.usage).length) recordTokenLedgerUsage(storage(), run.assistantId, run.usage, 'run:' + run.id)
     return interrupted
   })
   if (recovered.length) {
@@ -69,7 +72,7 @@ export function listLocalAgentRuns(person = '', limit = 30) {
 }
 export function getLocalAgentRun(id) { return read().find(row => row.id === id) || null }
 export function localAgentUsageMessages(person) {
-  return read().filter(run => run.assistantId === person && run.usage && Object.keys(run.usage).length > 0).map(run => ({ role: 'assistant', usage: run.usage }))
+  return read().filter(run => run.assistantId === person && run.usage && Object.keys(run.usage).length > 0).map(run => ({ role: 'assistant', usage: run.usage, runId: run.id }))
 }
 // Persist only usage actually reported by the provider, including partial failed runs.
 export function reportLocalAgentUsage(id, usage) {
@@ -104,11 +107,15 @@ export function startLocalAgentRun({ person, prompt, source = 'manual', conversa
     if (controller.signal.aborted) throw controller.signal.reason || new DOMException('已取消', 'AbortError')
     if (!result || typeof result.answer !== 'string' || !result.answer.trim()) throw new Error('执行器没有返回有效结果')
     const finished = update(id, { status: 'succeeded', answer: result.answer, usage: result.usage || {}, model: String(result.model || ''), rounds: Number(result.rounds) || 0, toolCalls: Number(result.toolCalls) || 0, finishedAt: new Date().toISOString() })
+    // 226 累计账：收尾才入账（中途 reportLocalAgentUsage 是累计快照，
+    // 提前入账会让 seen 挡掉后面的增量）；聊天消息副本同 id 不双加。
+    if (result.usage) recordTokenLedgerUsage(storage(), person, result.usage, 'run:' + id)
     publish('run_finished', finished)
   }).catch(error => {
     try {
       const cancelled = controller.signal.aborted
       const finished = update(id, { status: cancelled ? 'cancelled' : 'failed', errorCode: cancelled ? 'cancelled' : 'execution_failed', errorMessage: cancelled ? '运行已取消' : String(error?.message || error || '执行失败').slice(0, 500), finishedAt: new Date().toISOString() })
+      if (finished.usage && Object.keys(finished.usage).length) recordTokenLedgerUsage(storage(), person, finished.usage, 'run:' + id)
       publish('run_finished', finished)
     } catch { /* storage failure must not pretend the result was persisted */ }
   }).finally(() => active.delete(id))

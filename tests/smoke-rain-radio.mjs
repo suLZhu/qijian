@@ -1,14 +1,20 @@
 import assert from 'node:assert/strict'
 import puppeteer from 'puppeteer-core'
 import {createServer} from 'vite'
+import {installSandboxProxy,isSandboxChrome} from './sandbox-proxy.mjs'
+const executablePath=process.env.CHROME_BIN||process.env.PUPPETEER_EXECUTABLE_PATH||'/usr/bin/google-chrome'
+import {execFileSync} from 'node:child_process'
+// 226：三套主题是独立包文件，夹具导入前先构建到 theme-packs/dist
+execFileSync('node',['scripts/build-theme-packs.mjs','theme-packs/dist'],{stdio:'ignore'})
 const server=await createServer({server:{host:'127.0.0.1',port:0}})
 await server.listen()
 const origin='http://127.0.0.1:'+server.httpServer.address().port
-const browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/chromium',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']})
+const browser=await puppeteer.launch({executablePath,pipe:isSandboxChrome(executablePath),headless:true,args:['--no-sandbox','--disable-dev-shm-usage']})
 try{
  for(const width of [393,320]){
   const context=await browser.createBrowserContext()
   const page=await context.newPage()
+      await installSandboxProxy(page,executablePath)
   const errors=[];page.on('pageerror',error=>errors.push(error.message))
   await page.setViewport({width,height:852,isMobile:true,hasTouch:true})
   const q=sel=>page.waitForSelector(sel,{visible:true,timeout:9000})
@@ -20,6 +26,12 @@ try{
    await page.waitForFunction(label=>[...document.querySelectorAll('.theme-pack-main')].some(b=>b.querySelector('b')?.textContent===label),{},name)
    await page.evaluate(label=>[...document.querySelectorAll('.theme-pack-main')].find(b=>b.querySelector('b')?.textContent===label)?.click(),name)
    await page.waitForFunction(label=>[...document.querySelectorAll('.theme-pack-main[aria-pressed=true]')].some(b=>b.querySelector('b')?.textContent===label),{},name)
+  }
+  // 226：晴空/蜡笔是独立主题包，走文件导入后自动应用
+  const importPack=async(file,name)=>{
+   const input=await page.waitForSelector('.theme-pack-actions input[type=file]')
+   await input.uploadFile('theme-packs/dist/'+file)
+   await page.waitForFunction(label=>[...document.querySelectorAll('.theme-pack-main[aria-pressed=true]')].some(b=>b.querySelector('b')?.textContent===label),{timeout:15000},name)
   }
   const home=async()=>{
    await page.reload({waitUntil:'networkidle0'})
@@ -44,7 +56,7 @@ try{
   }
   await go('设置');await appearance()
   const settingsGrip=await gripState()
-  await apply('雨夜电台')
+  await importPack('栖间主题-晴空电台.zip','晴空电台')
   await samePosition(settingsGrip)
   await page.waitForSelector('html[data-radio-theme]')
   await page.evaluate(()=>document.fonts.ready)
@@ -77,7 +89,7 @@ try{
   await dream.asElement().click()
   await q('.dream-journal[data-dream-radio]')
   assert(await cover());await shot('dream')
-  await go('设置');await appearance();await apply('我的蜡笔本')
+  await go('设置');await appearance();await importPack('栖间主题-我的蜡笔本.zip','我的蜡笔本')
   await page.waitForSelector('html[data-radio-theme]',{hidden:true})
   await samePosition(settingsGrip)
   await home();await q('.qj-home[data-home-layout=scrapbook]')

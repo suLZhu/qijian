@@ -1,0 +1,157 @@
+/* ── from src/WindowHome.css ── */
+/* The ragged silhouette is baked into two lightweight, transparent paper images.
+   No clip path, filter, or mask is needed to paint either sheet in Android. */
+.qj-home[data-home-layout=scrapbook] .qj-home-people {
+  gap:clamp(8px,3.2vw,15px);
+}
+.qj-home[data-home-layout=scrapbook] .qj-home-person {
+  inline-size:89%;
+  margin-inline-end:var(--space-1);
+  --home-torn-sheet:var(--home-torn-secondary,linear-gradient(var(--window-paper),var(--window-paper)));
+}
+.qj-home[data-home-layout=scrapbook] .qj-home-person.is-main {
+  inline-size:100%;margin-inline-end:0;
+  --home-torn-sheet:var(--home-torn-main,linear-gradient(var(--window-paper),var(--window-paper)));
+}
+.qj-home[data-home-layout=scrapbook] .qj-window-card {
+  border:0;border-radius:0;outline:none;box-shadow:none;
+  padding:clamp(13px,4.2vw,20px) clamp(14px,4.4vw,21px) clamp(12px,3.6vw,17px);
+  background:var(--home-torn-sheet) center/100% 100% no-repeat;
+}
+.qj-home[data-home-layout=scrapbook] .is-main .qj-window-card{
+  padding-block-start:clamp(20px,6vw,29px);
+}
+.qj-home[data-home-layout=scrapbook] .qj-window-card::after,
+.qj-home[data-home-layout=scrapbook] .qj-window-letter::after,
+.qj-home[data-home-layout=scrapbook] .qj-window-scene::after { content:none }
+.qj-home[data-home-layout=scrapbook] .qj-window-pane {
+  border:0;border-radius:0;background-color:transparent;
+}
+.qj-home[data-home-layout=scrapbook] .qj-window-scene {
+  block-size:auto;aspect-ratio:2.9;border:0;background-color:transparent;
+}
+/* A soft print edge joins the art to the paper without clipping the original. */
+.qj-home[data-home-layout=scrapbook] .qj-window-scene::before{
+  content:"";position:absolute;inset:0;z-index:1;pointer-events:none;
+  box-shadow:inset 0 0 7px 2px var(--window-paper);
+}
+.qj-home[data-home-layout=scrapbook] .qj-window-art {filter:none;object-position:center;}
+.qj-home[data-home-layout=scrapbook] .qj-window-info {
+  grid-template-columns:minmax(0,1fr) auto;grid-template-areas:'state quick' 'subject subject';
+  padding:var(--space-1) var(--space-2);
+}
+.qj-home[data-home-layout=scrapbook] .qj-window-state {background-color:transparent;padding:0;}
+.qj-home[data-home-layout=scrapbook] .qj-window-mail {margin:0 var(--space-1);}
+.qj-home[data-home-layout=scrapbook] .qj-window-letter {padding-inline:var(--space-1);}
+.qj-home[data-home-layout=scrapbook] .qj-window-stamps {
+  gap:var(--space-1);justify-content:safe flex-end;
+}
+.qj-home[data-home-layout=scrapbook] .qj-window-letter[data-empty]{min-block-size:0;}
+.qj-home[data-home-layout=scrapbook] .qj-window-letter[data-empty] .qj-window-stamps{display:none;}
+.qj-home[data-home-layout=scrapbook] .qj-window-stamps .qj-window-stamp {
+  --stamp-width:min(clamp(38px,12vw,52px),calc((100% - 2 * var(--space-1)) / 3));
+}
+/* Archive is a little binder clip, not a second rectangular card. */
+.qj-home[data-home-layout=scrapbook] .qj-window-tab {position:absolute;inset-block-start:calc(-1 * var(--space-half));inset-inline-end:10%;z-index:2;min-block-size:var(--ui-control-height,32px);color:var(--home-binding-ink,var(--accent-color))}
+.qj-home[data-home-layout=scrapbook] .qj-window-tab-label {position:relative;align-self:start;border:0;margin:0;padding:0;display:grid;place-items:center;inline-size:26px;block-size:14px;min-block-size:0;margin-block-start:12px;border-radius:2px 2px 3px 3px;color:var(--window-paper);background:var(--home-binding-ink,var(--accent-color));box-shadow:none;font-size:9px;transform:rotate(7deg)}
+.qj-home[data-home-layout=scrapbook] .qj-window-tab-label::before{content:"";position:absolute;top:-9px;inline-size:12px;block-size:10px;border:none;border-bottom:0;border-radius:3px 3px 0 0;transform:perspective(18px) rotateX(-32deg);--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+.qj-home[data-home-layout=scrapbook] .is-main .qj-window-scene{aspect-ratio:1.67}
+/* Keep the regular image paint path; the paper asset itself carries the tears. */
+.qj-home[data-stable-paint][data-home-layout=scrapbook] :is(.qj-window-pane,.qj-window-scene){
+  overflow:visible;background-color:transparent;
+}
+.qj-home[data-stable-paint][data-home-layout=scrapbook] .qj-window-stamp::before{-webkit-mask:none;mask:none;border:none!important;--bc-color:var(--skin-line-color,var(--border-color));--bc-gap:10px;background-image:linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to right,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%),linear-gradient(to bottom,var(--bc-color) 100%,transparent 100%);background-position:top center,bottom center,left center,right center;background-size:calc(100% - var(--bc-gap)) 1px,calc(100% - var(--bc-gap)) 1px,1px calc(100% - var(--bc-gap)),1px calc(100% - var(--bc-gap));background-repeat:no-repeat}
+/* The theme art stays outside the conversation/session markup. */
+body.base-ui .qj-preview-home[data-scrapbook],.qj-preview-home[data-scrapbook]{
+  background-image:var(--home-corner-head,none),var(--home-corner-foot,none),var(--page-paper,none);
+  background-position:center top,center bottom,center;
+  background-size:100% auto,100% auto,cover;
+  background-repeat:no-repeat;
+}
+.qj-preview-home[data-scrapbook] .qj-home-topbar{
+  --qj-header-row:clamp(42px,14vw,66px);
+}
+.qj-home[data-home-layout=scrapbook] .qj-window-art[data-window-source]{
+  object-position:center;mix-blend-mode:normal;
+}
+.qj-home[data-home-layout=scrapbook] .qj-home-person:not(.is-main) .qj-window-art[data-window-source]{object-fit:contain;}
+
+/* ── from src/HomeShade.css ── */
+/* The flower used a radial mask to frame a relief crop; a whole illustrated
+   icon must not pass through that mask. */
+.qj-quick-surface[data-scrapbook] .qj-shade-flower{
+  inline-size:clamp(17px,var(--space-6),22px);
+  border-radius:0;-webkit-mask-image:none;mask-image:none;filter:none;
+  background-position:center;background-size:contain;
+}
+
+/* ── from src/CompanionCircle.css ── */
+.qj-preview[data-scrapbook] .qj-circle-game{--qj-action-bg:var(--circle-game-bg,transparent);--qj-action-border:0;--qj-action-shadow:none}
+/* Plain scrapbook chats show text directly on their paper. Custom themes
+   can opt into a stitch on the bubble, never a loose mark next to emoji. */
+.qj-preview-circle-chat[data-scrapbook] .qj-circle-message :is(p,.qj-circle-tool-bubble){border-color:transparent}
+
+/* ── from src/ChatTaskLine.css ── */
+.qj-preview[data-scrapbook] .qj-chat-workflow-kite > summary {
+  --skin-kite-ink:#453b30; --skin-kite-thread:#8b403d;
+  --skin-kite-alt:#416e98; --skin-kite-dashes:3 7; --skin-kite-stroke:1.65px;
+}
+.qj-preview[data-scrapbook] .qj-chat-workflow-kite .qj-kite-thread :is(.qj-kite-path-0,.qj-kite-path-2),
+.qj-preview[data-scrapbook] .qj-kite-tail .qj-kite-paper { display:none; }
+.qj-preview[data-scrapbook] :is(.qj-kite-tail .qj-kite-crayon,.qj-kite-thread .qj-kite-path-1,.qj-kite-stroke-alt) { display:inline; }
+
+/* ── from src/AppLayoutLayers.css ── */
+/* Optional composer artwork uses the replaced-content image directly.
+   The built-in crayon pack does not place a second plane beside the shortcut. */
+.qj-preview[data-scrapbook] .qj-composer::before{
+  content:var(--chat-paper-trim,none);display:block;pointer-events:none;
+  inline-size:min(40%,8rem);block-size:calc(var(--space-4) + var(--space-1));
+  margin-inline-start:auto;object-fit:contain;object-position:right;
+}
+.qj-preview[data-scrapbook] .qj-chat-title-line .qj-emotion-status{
+  border:0;color:var(--text-primary);max-inline-size:100%;
+}
+.qj-preview[data-scrapbook] .qj-send:is([aria-label="发送"],[aria-label="发送群聊消息"]){
+  background:var(--qj-send-bg,transparent);box-shadow:none;border:0;
+}
+/* The second-screen drawing lives in the original toolbar, too. */
+.qj-preview[data-scrapbook][data-theme-paper=circle]>.qj-topbar{
+  background-color:transparent;
+  border-block-end:var(--border-width) var(--settings-rule-style,var(--border-style)) var(--divider-color);
+}
+
+/* ── from src/SettingsGridSkins.css ── */
+body.qj-base .qj-preview[data-settings-surface=index][data-scrapbook] {
+  --skin-settings-ink:#453a30; --skin-settings-edge:#ba9a7460;
+  --skin-settings-paper:radial-gradient(ellipse at 5% 24%,#f0a58c37,transparent 24%),
+    radial-gradient(ellipse at 96% 56%,#97c3ed43,transparent 26%),
+    radial-gradient(ellipse at 8% 83%,#b3d68843,transparent 25%),
+    radial-gradient(circle,#a787642e .65px,transparent 1.2px) 0 0/4px 5px,#fff8e8;
+  --skin-settings-mast:url('assets/settings-grid/crayon-top.svg');
+  --skin-settings-foot:url('assets/settings-grid/crayon-foot.svg');
+  --skin-settings-foot-position:9px bottom; --skin-settings-foot-size:clamp(102px,45%,162px) auto;
+  --skin-settings-axis:url('assets/settings-grid/crayon-axis-red.svg') center top/11px 50% no-repeat,
+    url('assets/settings-grid/crayon-axis-blue.svg') center bottom/11px 50% no-repeat;
+}
+/* Separate hand-drawn strokes echo the reference without becoming a fixed ruler. */
+body.qj-base .qj-preview[data-settings-surface=index][data-scrapbook] .qj-settings-cell {
+  --skin-settings-card:url('assets/settings-grid/crayon-dashes.svg') left bottom/99% 100% no-repeat;
+  --skin-settings-card-inset:2px 5px 1px;
+}
+body.qj-base .qj-preview[data-settings-surface=index][data-scrapbook] .qj-settings-cell:nth-child(even) {--skin-settings-tilt:scaleX(-1)}
+body.qj-base .qj-preview[data-settings-surface=index][data-scrapbook] .qj-settings-cell:nth-child(4n+1)::before,
+body.qj-base .qj-preview[data-settings-surface=index][data-scrapbook] .qj-settings-cell:nth-child(4n+2)::before {filter:hue-rotate(178deg)}
+body.qj-base .qj-preview[data-settings-surface=index][data-scrapbook] .qj-settings-cell:nth-last-child(-n+2)::before {content:none}
+body.qj-base .qj-preview[data-settings-surface=index][data-scrapbook] .qj-settings-cell>span, body.qj-base .qj-preview[data-settings-surface=index][data-scrapbook] .qj-settings-cell>.ui-icon-image {
+  transform:rotate(var(--skin-settings-slant));transform-origin:left center;
+}
+body.qj-base .qj-preview[data-settings-surface=index][data-scrapbook] .qj-settings-cell:is(:nth-child(1),:nth-child(6),:nth-child(11))>span {
+  background:linear-gradient(176deg,transparent 39%,#ffe665a6 43% 87%,transparent 89%) left center/92% 100% no-repeat;
+}
+body.qj-base .qj-preview[data-settings-surface=index][data-scrapbook] .qj-settings-cell:is(:nth-child(5),:nth-child(9))::after {
+  content:"";inset:7px 8px 7px 5px;
+  border:2px solid var(--skin-settings-pencil,#c36351); border-radius:45% 54% 44% 51%/63% 48% 55% 43%;
+  transform:rotate(var(--skin-settings-slant));
+}
+body.qj-base .qj-preview[data-settings-surface=index][data-scrapbook] .qj-settings-cell:nth-child(9) {--skin-settings-pencil:#61874a}
+body.qj-base .qj-preview[data-settings-surface=index][data-scrapbook] .qj-settings-cell:active>span {background:linear-gradient(176deg,transparent 34%,#ffe45b 39% 91%,transparent 94%)}

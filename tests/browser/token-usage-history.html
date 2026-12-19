@@ -6,7 +6,7 @@ import '/src/App.css'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import AppLayout from '/src/AppLayout.tsx'
-import {UsageStats} from '/src/UsageStats.tsx'
+import {TokenLedgerPage} from '/src/TokenLedger.tsx'
 const q=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
 const T=(ok,why)=>{if(!ok)throw Error(why)}
 async function until(p,why){for(let i=0;i<60;i++){const v=p();if(v)return v;await new Promise(r=>setTimeout(r,40))}throw Error(why)}
@@ -22,7 +22,7 @@ const models={one:'model-one',two:'model-two'}
 localStorage.setItem('ai-home.usagePricing',JSON.stringify({one:{'*':{mode:'perCall',price:'2'}},two:{'*':{mode:'perCall',price:'3'}}}))
 createRoot(q('#app')).render(React.createElement(AppLayout,{
  assistants:[{id:'one',name:'一号'},{id:'two',name:'二号'}],person:'one',
- conversations,renderSettings:(tab,person)=>tab==='Token 金额'?React.createElement(UsageStats,{person,conversations,models}):null,
+ conversations,renderSettings:(tab,person)=>tab==='Token 金额'?React.createElement(TokenLedgerPage,{person,conversations,models}):null,
  activeIds:{one:'c'},assistantAppearanceStyle:{'--border-color':'#8a7099','--bg-surface':'#fff2fa'}
 }))
 try{
@@ -70,18 +70,16 @@ try{
  ;(await until(()=>all('.qj-settings-cell').find(e=>e.textContent.trim()==='Token量'),'外观与聊天入口未出现')).click()
  
  await until(()=>document.querySelector('.qj-topbar')?.textContent.includes('Token量'),'Token量页未打开')
- await until(()=>q('.qj-token-summary'),'汇总表未出现')
- const periods=all('.qj-token-periods button')
- T(periods.map(b=>b.textContent).join('|')==='今日|本周|本月|全部','周期切换缺失')
- periods[3].click()
- await until(()=>all('.qj-token-model-row').length===2,'按模型应两行:'+all('.qj-token-model-row').length)
- T(q('.qj-token-overview').textContent.includes('总用量')&&q('.qj-token-overview').textContent.includes('总费用')&&q('.qj-token-overview').textContent.includes('请求次数')&&q('.qj-token-overview').textContent.includes('缓存命中'),'总览四格缺失')
- T(!all('.qj-token-assistant-row').length&&!q('.qj-token-summary').textContent.includes('按助手'),'重复的按助手分节还在')
- const modelTwo=all('.qj-token-model-row').find(e=>e.querySelector('summary').textContent.includes('model-two'))
- modelTwo.querySelector('summary').click()
- await until(()=>modelTwo.open&&modelTwo.querySelectorAll('.qj-token-record').length===30,'展开模型明细先分页30条:'+modelTwo.querySelectorAll('.qj-token-record').length)
- modelTwo.querySelector('.qj-token-history-more').click()
- await until(()=>modelTwo.querySelectorAll('.qj-token-record').length===34,'查看更多后应34条:'+modelTwo.querySelectorAll('.qj-token-record').length)
+ await until(()=>q('.qj-usage-ledger'),'累计账未出现')
+ T(!q('.qj-token-periods')&&!q('.qj-usage-ledger').textContent.includes('今日')&&!q('.qj-usage-ledger').textContent.includes('本月'),'周期切换还在')
+ // 顶部助手切换保留：一号 12 条 model-one，二号的 model-two 不混进来
+ const metrics=all('.qj-usage-metrics b').map(e=>e.textContent.trim())
+ T(metrics[1]==='12','累计条数应为一号的12条:'+metrics.join('|'))
+ T(q('.qj-usage-ledger').textContent.includes('model-one')&&!q('.qj-usage-ledger').textContent.includes('model-two'),'助手账目串了')
+ T(q('.qj-usage-ledger').textContent.includes('累计 Token')&&q('.qj-usage-ledger').textContent.includes('输入 / 输出 / 缓存'),'累计分项缺失')
+ // 账本已落盘且重开不双加
+ const ledger=JSON.parse(localStorage.getItem('ai-home.tokenLedger.v1'))
+ T(ledger&&Object.values(ledger.rows).reduce((s,r)=>s+r.calls,0)===46,'账本总条数应为46')
  q('#result').textContent='PASS'
 }catch(e){q('#result').textContent='FAIL '+(e.stack||e)}
 </script></body></html>

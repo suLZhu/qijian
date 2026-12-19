@@ -23,7 +23,7 @@ import {ExpandableTextarea} from './ExpandableTextarea'
 import {PhotoAlbum} from './PhotoAlbum'
 import {addAlbumPhoto,ALBUM_LIMIT} from './albumStore.mjs'
 import { MessageEditDialog } from './MessageEditDialog'
-import { TokenUsageSummary,TokenUsageList } from './TokenUsageHistory'
+import { TokenUsageList } from './TokenUsageHistory'
 import { collectTokenUsage,RECENT_TOKEN_LIMIT } from './tokenUsageHistory'
 import { ChatDisplaySettings, messageAvatarStyle, useChatDisplay } from './ChatDisplay'
 import {StickerManager} from './StickerManager'
@@ -39,9 +39,7 @@ import './ChatStationery.css'
 import './FlowerNotes.css'
 import { defaultFlower, settingsReliefPlacement } from './layout/flowerNotes'
 import './ChatQuickPanels.css'
-import './RainRadio.css'
 import './Gingerbread.css'
-import './PigClawSkin.css'
 import './NightWhiteSkin.css'
 import './SettingsForm.css'
 import './SettingsPaper.css'
@@ -87,6 +85,7 @@ type AppLayoutProps = {
   homeLayout?:string
   avatarFrameTheme?:AvatarFrameTheme
   homeWindowArt?:Partial<Record<"record"|"flowers",string>>
+  clawArt?:{doll?:string;bonus?:string}
   stitchLayout?:string
   radioAssistant?:boolean
   assistantStitchLayout?:string
@@ -527,10 +526,6 @@ export default function AppLayout(props:AppLayoutProps = {}) {
   ]):[],[tokensOpen,currentTokenConversations,person,activeConversation?.id,actualMessages])
   const windowTokenRows=useMemo(()=>tokensOpen?collectTokenUsage([{assistantId:person,conversationId:activeConversation?.id||'',messages:actualMessages}]):[],
     [tokensOpen,person,activeConversation?.id,actualMessages])
-  // 设置 Token 页记录只在该页打开时收集，memo 后连点/重渲染不重扫全库。
-  const settingsTokenRecords=useMemo(()=>section==='Token量'?collectTokenUsage(people.flatMap(id=>(data.conversations[id]||[]).map(c=>({
-    assistantId:id,conversationId:c.id,messages:c.messages
-  })))):[],[section,people,data.conversations])
   const windowTokenTotal=windowTokenRows.reduce((sum,r)=>sum+(r.total??0),0)
   const latestWindowInput=windowTokenRows.find(r=>r.promptTokens!==undefined)?.promptTokens
   const visibleChatScope=useRef('')
@@ -913,7 +908,7 @@ export default function AppLayout(props:AppLayoutProps = {}) {
         chatOpen onBack={handleBack}
         transcribe={props.onTranscribeVoice?(file,signal)=>props.onTranscribeVoice!(person,file,signal):undefined}/>}
       {view==='home'&&<WindowHome
-        sceneTheme={sceneTheme} scrapbook={scrapbook} radio={radio} gingerbread={gingerbread} windowArt={props.homeWindowArt} main={mainOwner} onPin={pinWindow}
+        sceneTheme={sceneTheme} scrapbook={scrapbook} radio={radio} gingerbread={gingerbread} windowArt={props.homeWindowArt} clawArt={props.clawArt} main={mainOwner} onPin={pinWindow}
         windows={homeWindows}
         onChat={(owner,id)=>{
           if(!id&&props.onCreateConversation){createAssistantChat(owner);return}
@@ -969,9 +964,8 @@ export default function AppLayout(props:AppLayoutProps = {}) {
                 {()=>props.renderSettings?.('可选云同步',person)}
               </SettingsDisclosure>
             </>
-            if(name==='Token量') return <><TokenUsageSummary
-              records={settingsTokenRecords} assistantName={displayName}/>
-              <div key={settingsPerson}>{props.renderSettings?.('Token 金额',settingsPerson)}</div></>
+            // 226：Token 页只剩累计账（助手切换在顶栏），周期汇总已退役。
+            if(name==='Token量') return <div key={settingsPerson}>{props.renderSettings?.('Token 金额',settingsPerson)}</div>
             if(name==='聊天展示') return <ChatDisplaySettings compact
               injection={(slots)=><div key={settingsPerson}>{props.renderSettings?.('信息注入',settingsPerson,slots)}</div>}/>
             if(name==='表情包') return <StickerManager/>

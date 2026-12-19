@@ -21,12 +21,23 @@ export function isGomokuTitle(title){
 }
 
 export function hasMeaningfulWidgetHtml(html,js){
-  // 旧版已装棋盘的 config.html 只是占位（「黑棋 / 新开局」一类短文本）；
-  // 账本等真内容有交互元素/脚本/成段文本。有真内容永不因标题变棋盘。
+  // 旧版已装棋盘的 config.html 只是占位（「黑棋 / 新开局」一类）；
+  // 除占位外，任何写了内容的 HTML 都是真内容（小账本也可能只有
+  // 一小段），有真内容永不因标题/game 参数变棋盘。
   if(typeof js==='string'&&js.trim())return true
   if(typeof html!=='string'||!html.trim())return false
   if(/<(button|input|select|textarea|table|canvas|form|a|img|ul|ol|details)\b/i.test(html))return true
-  return html.replace(/<[^>]*>/g,'').trim().length>40
+  const text=html.replace(/<[^>]*>/g,'').trim()
+  if(!text)return false
+  return !/^(黑棋|白棋|五子棋|新开局|gomoku|[\s\/·|、，,：:.-])+$/i.test(text)
+}
+
+// 渲染分派唯一口径：有真内容 HTML 永远按自定义组件渲染，
+// 哪怕存量 state 还带着 game:'gomoku'（先棋后账本串台根因）。
+export function widgetRenderKind(state){
+  const cfg=state?.config
+  if(hasMeaningfulWidgetHtml(cfg?.html,cfg?.js))return 'custom'
+  return state?.game==='gomoku'?'gomoku':'custom'
 }
 
 export function gomokuPosition(moves){

@@ -1,3 +1,5 @@
+import { recordTokenLedgerUsage } from './tokenLedger.mjs'
+
 // Keep only a site name, never the URL path, query, auth info or keys.
 export function usageSite(endpoint) {
   try {
@@ -94,9 +96,14 @@ export function readMediaUsage(storage,person){
 }
 export function recordMediaUsage(storage,person,usage){
   try{
+    // 226 累计账：每条 media 用量落盘前先盖稳定 ledgerId 并实时入账；
+    // 重新生成挪过来的原用量自带 id（或调用方按原消息键补），seen 挡双加。
+    const stamped=usage&&typeof usage==='object'&&!usage.ledgerId&&!usage.ledgerRunId
+      ?{...usage,ledgerId:crypto.randomUUID()}:usage
     const rows=readMediaUsage(storage,person)
-    rows.push({role:'assistant',usage})
+    rows.push({role:'assistant',usage:stamped})
     storage.setItem('ai-home.mediaUsage.'+person,JSON.stringify(rows))
+    recordTokenLedgerUsage(storage,person,stamped)
     if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(MEDIA_USAGE_CHANGED,{detail:person}))
   }catch{/* storage unavailable */}
 }

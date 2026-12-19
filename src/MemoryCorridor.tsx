@@ -4,7 +4,7 @@ import type {MemoryRecord} from './memoryGovernance'
 import {corridorRecordDate,groupCorridorMemories} from './memoryCorridor.mjs'
 import {SoftSelect} from './SoftSelect'
 import scene from './assets/memory-corridor-scene.webp'
-import clothScene from './assets/pig-claw-memory-steps.svg'
+// 226：噗叽布艺场景图随主题包走（memory-scene-image 槽位）；原图与夜白图留主包。
 import nightScene from './assets/night-white-memory.svg'
 import './MemoryCorridor.css'
 
@@ -27,7 +27,7 @@ function pointAt(t:number){
   return {left:(x1+(x2-x1)*f)+'%',top:(y1+(y2-y1)*f)+'%'} as CSSProperties
 }
 
-export function MemoryCorridor({records,onOpen}:{records:MemoryRecord[];onOpen:(id:string)=>void}){
+export function MemoryCorridor({records,onOpen,sceneImage}:{records:MemoryRecord[];onOpen:(id:string)=>void;sceneImage?:string}){
   const [search,setSearch]=useState('')
   const [searchOpen,setSearchOpen]=useState(false)
   const [snow,setSnow]=useState(()=>localStorage.getItem('ai-home.corridorSnow')!=='off')
@@ -77,7 +77,7 @@ export function MemoryCorridor({records,onOpen}:{records:MemoryRecord[];onOpen:(
       }}>
       {snowing&&<span className="memory-snow" aria-hidden="true">{Array.from({length:36},(_,i)=><i key={i} style={{left:(i*37%100)+'%',animationDelay:(-(i*1.37%12))+'s',animationDuration:(9+i%5*1.6)+'s',width:2+i%3,height:2+i%3,opacity:.35+(i%4)*.14} as CSSProperties}/>)}</span>}
       <img className="memory-corridor-scene memory-scene-original" src={scene} alt="" aria-hidden="true" draggable={false}/>
-      <img className="memory-corridor-scene memory-scene-plush" src={clothScene} alt="" aria-hidden="true" draggable={false}/>
+      {sceneImage&&<img className="memory-corridor-scene memory-scene-plush" src={sceneImage} alt="" aria-hidden="true" draggable={false}/>}
       <img className="memory-corridor-scene memory-scene-night" src={nightScene} alt="" aria-hidden="true" draggable={false}/>
       {nextMonth&&<span className="memory-pavilion-beam" data-ready={atRoof||undefined} aria-hidden="true"/>}
       {active.records.map((record,i)=>{

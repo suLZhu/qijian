@@ -1,4 +1,5 @@
 import {arrangePhoneLayout} from './phoneGrid.mjs'
+import {hasMeaningfulWidgetHtml} from './phoneWidgets/gomoku.mjs'
 
 const ORIGINAL_BUILTINS=['builtin:memory','builtin:dream','builtin:album']
 // 216 情绪看板退役：builtin:mood 不再进启动器；旧排序里残留的该 id
@@ -89,11 +90,13 @@ export function changePhoneWidget(items,order,request,config,game,registry,makeI
     if(id!==undefined||name!==undefined)throw Error('新建时不可指定已有图标（id/name 是更新定位；新建不用填，slot 会被忽略）')
     if(!title)throw Error('新建组件需要名称 title；图标可选，不填自动生成，也可传 emoji 自选')
     if(!game&&!patch?.html)throw Error('新建组件需要内容：html（自定义）或 game=gomoku（内置五子棋）；图标可选，不填自动生成')
-    if(game&&patch)throw Error('内置棋盘不接受网页代码')
+    // 内容优先于 game 参数：模型误带 game=gomoku 又给了账本 HTML 时，
+    // 按自定义组件建，HTML 不许被丢弃（先棋后账本串台根因）。
+    const effectiveGame=hasMeaningfulWidgetHtml(patch?.html)?undefined:game
     if(custom(items).some(row=>!row.hidden&&titleKey(row.state.title)===titleKey(title)))throw Error('已有同名图标，请更新原图标或为新图标换个名称')
     const newId=makeId()
     const next=arrangePhoneLayout([...items,{id:newId,type:'custom',size:'2×2',x:0,y:0,hidden:false,
-      state:{title,...(emoji?{emoji}:{}),...(game?{game}:{config:patch})}}],registry)
+      state:{title,...(emoji?{emoji}:{}),...(effectiveGame?{game:effectiveGame}:{config:patch})}}],registry)
     return {id:newId,items:next}
   }
   if(operation!==undefined&&operation!=='update')throw Error('请选择新建或更新')
@@ -103,12 +106,18 @@ export function changePhoneWidget(items,order,request,config,game,registry,makeI
   if(title!==undefined&&titleKey(row.state.title)!==titleKey(title)&&
     custom(items).some(other=>other.id!==row.id&&!other.hidden&&titleKey(other.state.title)===titleKey(title)))throw Error('已有同名图标，请换个名称')
   const currentGame=row.state.game==='gomoku'?'gomoku':undefined
-  if(game&&game!==currentGame)throw Error('更新不可更换内置互动类型，请另行新建')
-  if(currentGame&&patch)throw Error('内置棋盘不接受网页代码')
+  // 明确给了真内容 HTML 就是要这个组件显示这份内容：存量串台组件
+  // （带 game 标记的账本）由此恢复成自定义，ID 与本地存档保留。
+  const contentWins=hasMeaningfulWidgetHtml(patch?.html)
+  if(game&&game!==currentGame&&!contentWins)throw Error('更新不可更换内置互动类型，请另行新建')
+  if(currentGame&&patch&&!contentWins)throw Error('内置棋盘不接受网页代码')
   const state={...row.state,...(title!==undefined?{title}:{}),...(emoji!==undefined?{emoji}:{}),...(patch?{config:{...row.state.config,...patch}}:{})}
+  if(contentWins)delete state.game
   const normalized=registry.custom.normalizeState?.(state)??state
-  if((normalized.game==='gomoku'?'gomoku':undefined)!==currentGame)throw Error('更新不可更换内置互动类型，请另行新建')
+  if(!contentWins&&(normalized.game==='gomoku'?'gomoku':undefined)!==currentGame)throw Error('更新不可更换内置互动类型，请另行新建')
   // Changing content must not pass through layout reflow, nor replace other row objects.
-  const next=items.map(item=>item===row?{...row,state:{...row.state,...normalized}}:item)
+  const merged={...row.state,...normalized}
+  if(contentWins)delete merged.game
+  const next=items.map(item=>item===row?{...row,state:merged}:item)
   return {id:row.id,items:next}
 }

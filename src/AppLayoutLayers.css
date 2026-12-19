@@ -70,7 +70,7 @@
   animation: qj-emotion-appear 180ms ease-out both;
 }
 @keyframes qj-emotion-appear { from { opacity: .35; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .qj-emotion-face,.qj-chat-mood-glyph { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .qj-emotion-face,.qj-chat-mood-glyph { animation: none; }}
 /* Light tap on touch devices: the emotion word shows beside the face, then fades. */
 .qj-emotion-label {
   margin-inline-start: calc(var(--space-1) / 2);
@@ -267,14 +267,6 @@ body.base-ui [data-settings-surface=detail] .chat-display-preview{
 :is(.qj-chat[data-stitch-layout=corners] .qj-message.mine :is(.qj-message-content>:is(p,.qj-user-sticker-bubble),.qj-user-voice-text))::after {
   inset:auto var(--space-1) 0 auto;
 }
-
-/* Optional composer artwork uses the replaced-content image directly.
-   The built-in crayon pack does not place a second plane beside the shortcut. */
-.qj-preview[data-scrapbook] .qj-composer::before{
-  content:var(--chat-paper-trim,none);display:block;pointer-events:none;
-  inline-size:min(40%,8rem);block-size:calc(var(--space-4) + var(--space-1));
-  margin-inline-start:auto;object-fit:contain;object-position:right;
-}
 /* The illustration is ink in the existing title bar, never another row.
    Separate stacking keeps it behind text and actions on old WebViews. */
 .qj-topbar{position:relative;isolation:isolate}
@@ -315,24 +307,11 @@ html:is([data-keyboard="open"],[data-keyboard-native="open"])
   block-size:var(--ui-control-height);inset-block-end:calc(var(--app-safe-bottom,0px) + var(--space-1));opacity:.22;
 }
 html:is([data-keyboard="open"],[data-keyboard-native="open"]) .qj-composer>.qj-paper-footer-print{visibility:hidden}
-.qj-preview[data-scrapbook] .qj-chat-title-line .qj-emotion-status{
-  border:0;color:var(--text-primary);max-inline-size:100%;
-}
-.qj-preview[data-scrapbook] .qj-send:is([aria-label="发送"],[aria-label="发送群聊消息"]){
-  background:var(--qj-send-bg,transparent);box-shadow:none;border:0;
-}
-
-/* The second-screen drawing lives in the original toolbar, too. */
-.qj-preview[data-scrapbook][data-theme-paper=circle]>.qj-topbar{
-  background-color:transparent;
-  border-block-end:var(--border-width) var(--settings-rule-style,var(--border-style)) var(--divider-color);
-}
 .qj-paper-header-print[data-page-print="circle"]{
   inset-inline:0;inline-size:100%;background-position:center;background-size:100% 100%;
 }
 @media (forced-colors:active),(prefers-contrast:more){
-  .qj-paper-header-print,.qj-paper-footer-print{display:none}
-}
+  .qj-paper-header-print,.qj-paper-footer-print{display:none}}
 
 .qj-chat-time-divider{
   display:block;align-self:center;text-align:center;color:var(--qj-muted);

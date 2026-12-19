@@ -2,7 +2,7 @@ import type {WidgetBridge} from '../phoneWidgetBridge.mjs'
 import {AlbumWidget} from './album'
 import {CustomSandboxWidget} from './custom'
 import {GomokuGame} from './GomokuGame'
-import {hasMeaningfulWidgetHtml,isGomokuTitle} from './gomoku.mjs'
+import {hasMeaningfulWidgetHtml,isGomokuTitle,widgetRenderKind} from './gomoku.mjs'
 import {normalizeSandboxConfig} from '../sandboxWidget.mjs'
 import type {AlbumPhoto} from '../albumStore.mjs'
 import type {ReactNode} from 'react'
@@ -28,7 +28,7 @@ export const phoneWidgets:Record<string,WidgetDefinition>={
     const hasHtml=hasMeaningfulWidgetHtml(cfg?.html,cfg?.js)
     if(!hasHtml&&(raw?.game==='gomoku'||isGomokuTitle(title)))return {title,...(emoji?{emoji}:{}),game:'gomoku',...(raw?.config===undefined?{}:{config:raw.config})}
     return {title,...(emoji?{emoji}:{}),config:normalizeSandboxConfig(raw?.config)}
-  },render:({person,id,state,onEvent})=>state.game==='gomoku'?<GomokuGame key={person+':'+id} person={person} id={id} onEvent={onEvent}/>:<CustomSandboxWidget person={person} id={id} state={state} onEvent={onEvent}/>},
+  },render:({person,id,state,onEvent})=>widgetRenderKind(state)==='gomoku'?<GomokuGame key={person+':'+id} person={person} id={id} onEvent={onEvent}/>:<CustomSandboxWidget person={person} id={id} state={state} onEvent={onEvent}/>},
 }
 export const defaultPhoneLayout:WidgetItem[]=[
   {id:'dream',type:'dream',size:'4×2',x:0,y:0,hidden:false,state:{}},
