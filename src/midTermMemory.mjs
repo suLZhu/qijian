@@ -84,6 +84,10 @@ bootstrapped: value.bootstrapped === true,
 lastRunAt: Number.isFinite(value.lastRunAt)? value.lastRunAt: 0,
 nextAttemptAt: Number.isFinite(value.nextAttemptAt)? value.nextAttemptAt: 0,
 lastCheckAt: Number.isFinite(value.lastCheckAt)? value.lastCheckAt: 0,
+emptyStreak: Number.isFinite(value.emptyStreak)? Math.max(0, Math.trunc(value.emptyStreak)): 0,
+lastStatus: typeof value.lastStatus === 'string'? value.lastStatus.slice(0, 40): '',
+lastError: typeof value.lastError === 'string'? value.lastError.slice(0, 200): '',
+lastSuccessAt: Number.isFinite(value.lastSuccessAt)? value.lastSuccessAt: 0,
 days,
 }
 }
@@ -200,7 +204,7 @@ const highlightFloor = shiftDayKey(today, -2)
 const highlightDays = days.filter(day => day.date >= highlightFloor && day.highlights.length)
 if (!detailDays.some(day => day.detail && cleanLine(day.detail)) &&!highlightDays.some(day => day.highlights.some(cleanLine))) return ''
 
-const header = '【中期记忆：最近几天的滚动摘要，背景参考；他当下说的话优先，摘要可能滞后于刚聊的内容】'
+const header = '【中期记忆：最近几天的滚动摘要，背景参考；他当下说的话优先，摘要可能滞后于刚聊的内容；只是背景，不要主动复述摘要里的事，除非与当前话题相关】'
 const budget = Math.max(120, budgetTokens) - estimateMidTermTokens(header) - 8
 const detailBudget = Math.floor(budget * 0.55)
 const detailLines = detailDays.filter(day => day.detail && cleanLine(day.detail))

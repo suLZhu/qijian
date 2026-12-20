@@ -2125,11 +2125,19 @@ export default function App() {
         // 已确认画像进动态尾部（候选不进）：用户画像最多 4 条、助手成长
         // 最多 2 条，只带结论不带证据原文，不打断缓存稳定前缀。
         const confirmedTraits=usable.filter(trait=>trait.status==='confirmed'&&trait.subject!=='relationship')
-        const profileLines=[...confirmedTraits.filter(t=>t.subject==='user').slice(0,4),
-          ...confirmedTraits.filter(t=>t.subject==='assistant').slice(0,2)]
+        // 画像不再每轮同六条原样塞：与本轮话题沾边的优先，其余按 6 小时
+        // 桶轮换 2+1 条作背景，避免助手反复提同一批画像结论。
+        const traitRelevant=(t:any)=>{const st=String(t.statement||'');return st.length>=2&&[...st].some((_,i)=>i+1<st.length&&text.includes(st.slice(i,i+2)))}
+        const rotateTraits=(rows:any[],take:number)=>{const rel=rows.filter(traitRelevant)
+          if(rel.length>=take)return rel.slice(0,take)
+          const rest=rows.filter(t=>!rel.includes(t));if(!rest.length)return rel
+          const start=Math.floor(Date.now()/21600000)%rest.length
+          return [...rel,...rest.slice(start),...rest.slice(0,start)].slice(0,take)}
+        const profileLines=[...rotateTraits(confirmedTraits.filter(t=>t.subject==='user'),3),
+          ...rotateTraits(confirmedTraits.filter(t=>t.subject==='assistant'),1)]
           .map(t=>(t.subject==='user'?'他：':'你：')+String(t.statement).slice(0,160))
         if(profileLines.length){
-          dreamContext+=(dreamContext?'\n':'')+'【已确认的长期画像，背景参考；他当下说的话优先】\n'+profileLines.join('\n')
+          dreamContext+=(dreamContext?'\n':'')+'【已确认的长期画像，背景参考；他当下说的话优先，不要主动复述画像结论】\n'+profileLines.join('\n')
           genDebug('profile_context',{assistantId:target,count:profileLines.length})
         }
         const allowedDreams=dreamDashboard.notes.filter(note=>!isPrivateMemory(note))

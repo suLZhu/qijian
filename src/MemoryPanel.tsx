@@ -22,7 +22,7 @@ import { LOCAL_MEMORY_RULES_CHANGED, localRuleSince, localTrigger, pendingStats,
 import { readMemoryModels, writeMemoryModels } from './memoryModels.mjs'
 import { readVectorConfig, writeVectorConfig } from './vectorRecall.mjs'
 import { MaskedInput } from './MaskedInput'
-import { correctMidTermDay, listMidTermDays, type MidTermDay } from './midTermMemory.mjs'
+import { correctMidTermDay, listMidTermDays, readMidTermState, type MidTermDay } from './midTermMemory.mjs'
 import { MemoryDebugPanel, MemoryEventsPanel } from './MemoryInsightPanels'
 
 const RUN_STATUS_TEXT: Record<string, string> = {
@@ -247,10 +247,16 @@ function MidTermCard({person,sourceConversations}:{person:string;sourceConversat
     const message=sourceConversations?.find(conv=>conv.id===ref.sessionId)?.messages.find(row=>row.id===ref.messageId)
     return message?{role:message.role,text:String(message.content||'').slice(0,160)}:null
   }
+  const organizeState=readMidTermState(person)
+  const organizeNote=organizeState.lastStatus==='failed'||organizeState.lastStatus==='empty'
+    ? '上次整理没成功：'+(organizeState.lastError||'原因未知')+'。证据已保留，会自动重试。'
+    : organizeState.lastSuccessAt?'上次整理成功：'+new Date(organizeState.lastSuccessAt).toLocaleString():''
   if(!days.length)return <section className="memory-auto" aria-label="中期摘要">
     <p className="tool-dash-note">还没有中期摘要。整理轮跑过之后，最近几天的详细摘要与每日重点会出现在这里，并固定注入聊天。</p>
+    {organizeNote&&<p className="tool-dash-note" role="status">{organizeNote}</p>}
   </section>
   return <section className="memory-auto memory-midterm" aria-label="中期摘要">
+    {organizeNote&&<p className="tool-dash-note" role="status">{organizeNote}</p>}
     {notice&&<p className="tool-dash-note" role="status">{notice}</p>}
     {[...days].reverse().map(day=><article key={day.date} className="memory-midterm-day">
       <div className="memory-midterm-head"><b>{day.date}</b>

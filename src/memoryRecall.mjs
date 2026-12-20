@@ -83,8 +83,14 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     const slow = tier==='archived'||tier==='fading'||record.manualArchive
     const direct = slow && hasDirectMemoryTopic(record,text,similarity)
     const strong = keyword > 0 || matches >= 3 || similarity >= 0.6 || exactNumeric
-    const penalty = (Date.parse(record.cooldownUntil) > now ? 0.25 : 1) * recallCooldownFactor(record, now, strong)
     const lastRecalled = Date.parse(record.lastRecalledAt || '') || 0
+    // 强相关不再无条件豁免冷却：同一旧事刚注入过、他又没明确问旧事时，
+    // 连轮重复注入正是「老重复提旧事」的来源；明确问（记得/上次/以前）
+    // 或记录在注入后更新过，照常浮现。
+    const explicitAsk = /记得|记不记得|上次|上回|以前|之前|那次|当时/u.test(text)
+    const updatedAfterRecall = (Date.parse(record.updatedAt || '') || 0) > lastRecalled
+    const recentlyInjected = lastRecalled > 0 && now - lastRecalled < 2 * 3600000 && !explicitAsk && !updatedAfterRecall
+    const penalty = (Date.parse(record.cooldownUntil) > now ? 0.25 : 1) * recallCooldownFactor(record, now, strong && explicitAsk)
     const weight = tier==='fading'?0.4:tier==='archived'?0.35:1
     const time = Date.parse(record.source?.occurredAt || record.occurredAt || record.updatedAt || record.createdAt) || 0
     const emotional = moods.some(key => emotionTerms[key].test(value) || record.emotion?.primaryEmotion === key)
@@ -95,7 +101,7 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     const stable = tier === 'pinned' || record.category === '相处潜规则' || record.channel === 'relationship'
     const unfinished = hasUnresolvedMemoryWork(record)
     const importance = (tier === 'pinned' ? 1.2 : 1) * (IMPORTANT_CATEGORIES.has(record.category) ? 1.15 : 1) * (unfinished ? 1.1 : 1)
-    return {record, tier, slow, direct, penalty, weight, keyword, matches, exactNumeric, similarity, time, emotionScore, primary, secondary, strong, lastRecalled,
+    return {record, tier, slow, direct, penalty, weight, keyword, matches, exactNumeric, similarity, time, emotionScore, primary, secondary, strong, lastRecalled, recentlyInjected,
       stable, unfinished, importance, timeFactor: recallTimeFactor(time, now)}
   })
   const hits = [], seen = new Set()
@@ -105,7 +111,8 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
   const pick = (channel, quota, rank, reason) => {
     // 敏感门控（221 整合）：sensitive 只允许话题明确命中（关键词命中）时进
     // facts 通道，stable/recent/unfinished 等主动通道一律不带。
-    const ranked = candidates.filter(item=>(!timeRange || channel==='stable' || (item.time>=timeRange.from && item.time<timeRange.to)) &&
+    const ranked = candidates.filter(item=>(channel==='stable' || !item.recentlyInjected) &&
+      (!timeRange || channel==='stable' || (item.time>=timeRange.from && item.time<timeRange.to)) &&
       (!item.slow||(channel==='facts'&&item.direct)) &&
       sensitiveRecallAllowed(item.record, {channel, keywordHit:item.keyword>0}))
       .map(item => ({item,score:rank(item)*item.penalty*item.weight}))
@@ -144,7 +151,14 @@ export function selectMemoryRecall(records, query, { now = Date.now(), vector, c
     return base > 0 ? base + decayedRepeatWeight(item.record, now) : base }
   const relevant = item => item.keyword > 0 || item.matches > 0 || item.similarity >= 0.35 || item.emotionScore >= 0.5
   // 稳定事实 2：置顶优先于相处规则，超额按冷却+最久未召回轮换（220 保留）。
-  pick('stable', quotas.stable, item => item.stable ? (item.tier === 'pinned' ? 2 : 1) + factual(item) * 0.5 : 0,
+  const stableCount = candidates.filter(item => item.stable).length
+  pick('stable', quotas.stable, item => {
+    if (!item.stable) return 0
+    // 稳定条数不超过配额时轮换不起来，同一两条会每轮必塞；无关且
+    // 24 小时内注入过就跳过，相关时照常。超配额时靠最久未召回轮换。
+    if (stableCount <= quotas.stable && factual(item) <= 0 && item.lastRecalled && now - item.lastRecalled < DAY) return 0
+    return (item.tier === 'pinned' ? 2 : 1) + factual(item) * 0.5
+  },
     item => ({stable:true, pinned:item.tier === 'pinned', relationship:item.record.category === '相处潜规则' || item.record.channel === 'relationship'}))
   // 未完成约定 1：只在与本轮相关时浮现，不无关催办。
   pick('unfinished', quotas.unfinished, item => item.unfinished && relevant(item)

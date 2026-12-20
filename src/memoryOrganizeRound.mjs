@@ -55,8 +55,13 @@ if (!msg?.id || !['user', 'assistant'].includes(msg.role) || msg.nonFactual || m
 isPrivateMemory(msg) || typeof msg.content!== 'string') continue
 const at = atMs(msg.at || msg.createdAt)
 if (!at || at > now || at <= since) continue
+// 敏感词不再整行丢弃（「工资打到银行卡了」曾整句消失且游标照样推进）：
+// 脱敏链接/长数字/凭据值后保留事件本身，私密窗与 L3 已在上层排除。
 const text = clip(msg.content, 300)
-if (text.length < 2 || SENSITIVE.test(text)) continue
+.replace(/https?:\/\/\S+/giu, '[链接]')
+.replace(/(密码|验证码|密钥|api[ _-]?key|token)\s*(?:是|为|[:：=])?\s*\S+/giu, '$1[已隐藏]')
+.replace(/\d[\d\s-]{5,}\d/gu, '[数字]')
+if (text.length < 2) continue
 if (allow &&!allow(conv, msg)) continue
 rows.push({ id: String(msg.id), sessionId: String(conv.id), role: msg.role, content: text, at, date: midTermDayKey(at, timeZone)})
 }
@@ -261,8 +266,12 @@ const memoryEvidence = profileDue
 since: profileState.bootstrapped? profileState.cursor || 0: 0, now: started})
 : []
 const evidence = [...memoryEvidence,...chatEvidence].sort((a, b) => a.at - b.at)
+const todayKey = midTermDayKey(started, timeZone)
+// 昨天只聊两三句也要整理：跨天未整理的用户证据不卡 4 条门槛，
+// 否则短聊永远进不了中期摘要，第二天就「记不住最近的事」。
+const crossedDay = chatEvidence.some(ref => ref.role === 'user' && ref.date && ref.date < todayKey)
 const enough = manual? evidence.length > 0
-: chatEvidence.length >= 4 || (profileDue && memoryEvidence.length >= 2)
+: chatEvidence.length >= 4 || crossedDay || (profileDue && memoryEvidence.length >= 2)
 if (!enough) {
 if (!manual) writeMidTermState(person, {...state, lastCheckAt: started}, storage)
 return { status: 'no-material', evidence: evidence.length, bootstrap}
@@ -306,12 +315,19 @@ sourceRefs: toRefs(event.sourceIds, day.date)})),
 dayCount++
 }
 
+// 模型返回空 days 不等于整理成功：首次不推进游标、退避重试同一段证据，
+// 连续第二次仍空才接受（纯闲聊确实无事可摘），避免材料被静默跳过。
+if (!dayCount && !parsed.traits.length && !parsed.facts.length && chatEvidence.some(ref => ref.role === 'user') && !(state.emptyStreak >= 1)) {
+writeMidTermState(person, {...state, emptyStreak: (state.emptyStreak || 0) + 1,
+nextAttemptAt: now() + 3600000, lastStatus: 'empty', lastError: '整理模型未产出摘要，已保留证据待重试'}, storage)
+return { status: 'failed', reason: '整理模型未产出摘要，已保留证据待重试', bootstrap}
+}
 const traitCount = profileDue && parsed.traits.length
 ? await applyProfileTraits(person, { traits: parsed.traits, evidence, now: now()}, db): 0
 const factCount = await applyFactCandidates(person, parsed.facts, evidence, now(), db)
 
 const cursor = Math.max(state.cursor || 0,...chatEvidence.map(ref => ref.at), 0)
-writeMidTermState(person, {...nextState, bootstrapped: true, cursor, lastRunAt: now(), nextAttemptAt: 0}, storage)
+writeMidTermState(person, {...nextState, bootstrapped: true, cursor, lastRunAt: now(), nextAttemptAt: 0, emptyStreak: 0, lastStatus: 'success', lastError: '', lastSuccessAt: now()}, storage)
 if (profileDue) {
 writeProfileState(person, {
 bootstrapped: true, lastRunAt: now(),
@@ -323,7 +339,7 @@ return { status: 'success', days: dayCount, traits: traitCount, facts: factCount
 evidence: evidence.length, bootstrap, profileDue, retried}
 } catch (error) {
 // 失败不推进游标、不写模板、不动已有摘要/画像，退避一小时；手动不受限。
-writeMidTermState(person, {...state, nextAttemptAt: now() + 3600000}, storage)
+writeMidTermState(person, {...state, nextAttemptAt: now() + 3600000, lastStatus: 'failed', lastError: error instanceof Error? error.message.slice(0, 200): '整理未完成'}, storage)
 return { status: 'failed', reason: error instanceof Error? error.message: '整理未完成', bootstrap}
 } finally { inFlight.delete(person)}
 }
